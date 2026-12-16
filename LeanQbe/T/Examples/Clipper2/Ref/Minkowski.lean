@@ -5,13 +5,16 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Clipper2.Ref.Core
+public import LeanQbe.T.Examples.Clipper2.Ref.CoreArith
 
 
 /-!
   LeanQbe.T.Examples.Clipper2.Ref.Minkowski: Faithful Lean 4 reference model of:
-  - `CPP/Clipper2Lib/include/clipper2/clipper.minkowski.h` (Fix M1)
+  - `CPP/Clipper2Lib/include/clipper2/clipper.minkowski.h` (commits `ff64004`, `97bf7a4`: exact
+    128-bit `CompareProducts` quad orientation, per-vertex & combined `±MAX_COORD` bounds check,
+    and `PathD` scaling/unscaling pipeline)
   - `CPP/Clipper2Lib/include/clipper2/clipper.export.h` (C-array serialization, Fix X2)
-  - `CPP/Clipper2Lib/include/clipper2/clipper.h` (`NearCollinear`, Fix X3)
+  - `CPP/Clipper2Lib/include/clipper2/clipper.h` (`NearCollinear` imported from `Ref.Core`)
   Strictly `[P-Ref]`-clean (`0` theorems/lemmas, `0` C0/Spec/Proof imports).
 -/
 
@@ -20,6 +23,8 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Clipper2.Ref
 
 @[expose] public section
+
+/-! ### Exact `Int` / `Rat` Minkowski Quad Model (`clipper.minkowski.h`) -/
 
 /-- Combine two points as `p + q` (MinkowskiSum) or `p - q` (MinkowskiDiff). -/
 def minkCombine (isSum : Bool) (p q : Point64) : Point64 :=
@@ -34,8 +39,8 @@ def quadArea2 (a b c d : Point64) : Int :=
 
 /--
   Orient a Minkowski parallelogram quad non-negatively (`area2 ≥ 0`), matching C++
-  `detail::Minkowski` (`clipper.minkowski.h:65-67`: `if (!IsPositive(quad)) std::reverse(...)`,
-  where `IsPositive` checks `Area >= 0`, retaining zero-area degenerate quads).
+  `detail::Minkowski` (`clipper.minkowski.h:90-94`, commit `ff64004`: exact 128-bit
+  `CompareProducts` orientation test, retaining zero-area degenerate quads).
 -/
 def orientMinkQuad (isSum : Bool) (pg pi qh qj : Point64) : Path64 :=
   let a := minkCombine isSum pg qh
@@ -46,7 +51,7 @@ def orientMinkQuad (isSum : Bool) (pg pi qh qj : Point64) : Path64 :=
   if a2 < 0 then #[d, c, b, a]
   else #[a, b, c, d]
 
-/-- Faithful translation of `detail::Minkowski` (`clipper.minkowski.h:20-72`). -/
+/-- Faithful exact-`Int` translation of `detail::Minkowski` (`clipper.minkowski.h:40-101`). -/
 def minkowskiQuads (pattern path : Path64) (isSum isClosed : Bool) : List Path64 :=
   let patLen := pattern.size
   let pathLen := path.size
@@ -66,6 +71,235 @@ def minkowskiQuads (pattern path : Path64) (isSum isClosed : Bool) : List Path64
     pathEdges.flatMap fun (pg, pi) =>
       patEdges.map fun (qh, qj) =>
         orientMinkQuad isSum pg pi qh qj
+
+/-! ### Exact Rational Geometry Predicates for Minkowski Coverage (`PointQ`) -/
+
+/-- Lift an integer `Point64` into exact rational `PointQ` (with `z = 0`). -/
+def pt64ToQ (p : Point64) : PointQ :=
+  ⟨(p.x : Rat), (p.y : Rat), 0⟩
+
+/-- Exact rational 2D point addition (`z = 0`). -/
+def addPtQ (a b : PointQ) : PointQ :=
+  ⟨a.x + b.x, a.y + b.y, 0⟩
+
+/-- Exact rational 2D point subtraction (`z = 0`). -/
+def subPtQ (a b : PointQ) : PointQ :=
+  ⟨a.x - b.x, a.y - b.y, 0⟩
+
+/-- Exact rational convex combination `(1 - t) * a + t * b` (`z = 0`). -/
+def lerpPtQ (a b : PointQ) (t : Rat) : PointQ :=
+  ⟨((1 : Rat) - t) * a.x + t * b.x, ((1 : Rat) - t) * a.y + t * b.y, 0⟩
+
+/-- Number of edges in `path` (`path.size` when closed, `path.size - 1` when open). -/
+def pathEdgeCount (path : Path64) (isClosed : Bool) : Nat :=
+  if path.size == 0 then 0
+  else if isClosed then path.size
+  else path.size - 1
+
+/-- Start vertex of the `k`-th path edge matching `detail::Minkowski`. -/
+def pathEdgeStart (path : Path64) (isClosed : Bool) (k : Nat) : Point64 :=
+  let delta := if isClosed then 0 else 1
+  let initG := if isClosed then path.size - 1 else 0
+  let i := k + delta
+  let g := if k == 0 then initG else i - 1
+  path[g]!
+
+/-- End vertex of the `k`-th path edge matching `detail::Minkowski`. -/
+def pathEdgeEnd (path : Path64) (isClosed : Bool) (k : Nat) : Point64 :=
+  let delta := if isClosed then 0 else 1
+  path[k + delta]!
+
+/-- Start vertex of the `j`-th pattern edge (closed) matching `detail::Minkowski`. -/
+def patEdgeStart (pattern : Path64) (j : Nat) : Point64 :=
+  let h := if j == 0 then pattern.size - 1 else j - 1
+  pattern[h]!
+
+/-- End vertex of the `j`-th pattern edge (closed) matching `detail::Minkowski`. -/
+def patEdgeEnd (pattern : Path64) (j : Nat) : Point64 :=
+  pattern[j]!
+
+/-- Predicate: `pt` lies on the closed piecewise-linear boundary of `path`. -/
+def onPathBoundaryQ (pt : PointQ) (path : Path64) (isClosed : Bool) : Prop :=
+  ∃ k, k < pathEdgeCount path isClosed ∧
+    ∃ u : Rat, 0 ≤ u ∧ u ≤ 1 ∧
+      pt = lerpPtQ (pt64ToQ (pathEdgeStart path isClosed k))
+        (pt64ToQ (pathEdgeEnd path isClosed k)) u
+
+/-- Predicate: `pt` lies in the convex hull of 4-vertex integer quad `q` over `PointQ`. -/
+def ptInQuadConvexHullQ (pt : PointQ) (q : Path64) : Prop :=
+  q.size = 4 ∧ pt.z = 0 ∧
+  ∃ w0 w1 w2 w3 : Rat,
+    0 ≤ w0 ∧ 0 ≤ w1 ∧ 0 ≤ w2 ∧ 0 ≤ w3 ∧
+    w0 + w1 + w2 + w3 = 1 ∧
+    pt.x = w0 * (q[0]!.x : Rat) + w1 * (q[1]!.x : Rat) +
+           w2 * (q[2]!.x : Rat) + w3 * (q[3]!.x : Rat) ∧
+    pt.y = w0 * (q[0]!.y : Rat) + w1 * (q[1]!.y : Rat) +
+           w2 * (q[2]!.y : Rat) + w3 * (q[3]!.y : Rat)
+
+/-! ### Track B: Fixed-Width `Int64` Minkowski & Combined Bounds (`ff64004`, `97bf7a4`) -/
+
+/-- Fixed-width `Int64` bounding box. -/
+structure RectI64 where
+  left : Int64
+  top : Int64
+  right : Int64
+  bottom : Int64
+  deriving Inhabited
+
+/-- Fixed-width `PointI64` combine (`p + q` or `p - q`). -/
+def minkCombineI64 (isSum : Bool) (p q : PointI64) : PointI64 :=
+  if isSum then ⟨p.x + q.x, p.y + q.y, 0⟩ else ⟨p.x - q.x, p.y - q.y, 0⟩
+
+/--
+  Exact 128-bit sum range check helper: returns `true` iff `|a + b| ≤ MAX_COORD` for arbitrary
+  `Int64` operands.
+-/
+def sumOkI64 (a b : Int64) : Bool :=
+  let s := subSigned128 (mulSigned64 a 1) (mulSigned64 b (-1))
+  s.hi == 0 && s.lo ≤ UInt64.ofNat MAX_COORD.toNat
+
+/-- Fixed-width `Int64` lower coordinate bound `MIN_COORD = -(2^61 - 1)`. -/
+def minCoordI64 : Int64 := Int64.ofInt MIN_COORD
+
+/-- Fixed-width `Int64` upper coordinate bound `MAX_COORD = 2^61 - 1`. -/
+def maxCoordI64 : Int64 := Int64.ofInt MAX_COORD
+
+/-- Exact `Int64` coordinate range check `MIN_COORD ≤ v ≤ MAX_COORD` (`clipper.minkowski.h:44`). -/
+def coordInRangeI64 (v : Int64) : Bool :=
+  minCoordI64 ≤ v && v ≤ maxCoordI64
+
+/--
+  Per-vertex `±MAX_COORD` checked bounding box of an `Array PointI64`, matching the loops in
+  `detail::MinkowskiCombinedBoundsInRange` (`clipper.minkowski.h:24-43`, commit `97bf7a4`).
+  Returns `none` iff any vertex lies outside `[MIN_COORD, MAX_COORD]` (eliminating both
+  `INT64_MAX` sentinel bypass and `-INT64_MIN` negation UB).
+-/
+def checkedBoundsPathI64 (path : Array PointI64) : Option RectI64 :=
+  path.foldl (fun (acc : Option RectI64) pt =>
+    match acc with
+    | none => none
+    | some r =>
+      if !coordInRangeI64 pt.x || !coordInRangeI64 pt.y then none
+      else
+        some
+          { left   := if pt.x < r.left then pt.x else r.left
+            top    := if pt.y < r.top then pt.y else r.top
+            right  := if pt.x > r.right then pt.x else r.right
+            bottom := if pt.y > r.bottom then pt.y else r.bottom })
+    (some
+      { left := maxCoordI64, top := maxCoordI64
+        right := minCoordI64, bottom := minCoordI64 })
+
+/--
+  Faithful translation of `detail::MinkowskiCombinedBoundsInRange` (`clipper.minkowski.h:21-51`,
+  commit `97bf7a4`): returns `true` if either input is empty; otherwise validates EVERY vertex of
+  `pattern` and `path` against `[MIN_COORD, MAX_COORD]` while accumulating exact min/max bounds,
+  and checks the 4 combined sum/diff extremes in overflow-free `Int64` arithmetic.
+-/
+def minkowskiCombinedBoundsI64 (pattern path : Array PointI64) (isSum : Bool) : Bool :=
+  if pattern.isEmpty || path.isEmpty then true
+  else
+    match checkedBoundsPathI64 pattern, checkedBoundsPathI64 path with
+    | some rp, some rq =>
+      if isSum then
+        coordInRangeI64 (rq.left + rp.left) && coordInRangeI64 (rq.right + rp.right) &&
+        coordInRangeI64 (rq.top + rp.top) && coordInRangeI64 (rq.bottom + rp.bottom)
+      else
+        coordInRangeI64 (rq.left - rp.right) && coordInRangeI64 (rq.right - rp.left) &&
+        coordInRangeI64 (rq.top - rp.bottom) && coordInRangeI64 (rq.bottom - rp.top)
+    | _, _ => false
+
+/--
+  Faithful fixed-width `Int64` translation of commit `ff64004` quad orientation
+  (`clipper.minkowski.h:81-95`) using exact 128-bit `compareProductsI64`.
+-/
+def orientMinkQuadI64 (isSum : Bool) (pg pi qh qj : PointI64) : Array PointI64 :=
+  let a := minkCombineI64 isSum pg qh
+  let b := minkCombineI64 isSum pi qh
+  let c := minkCombineI64 isSum pi qj
+  let d := minkCombineI64 isSum pg qj
+  let sgn := compareProductsI64 (pi.x - pg.x) (qj.y - qh.y) (pi.y - pg.y) (qj.x - qh.x)
+  let orient := if isSum then sgn else -sgn
+  if orient < 0 then #[d, c, b, a]
+  else #[a, b, c, d]
+
+/--
+  Faithful fixed-width `Int64` translation of `detail::Minkowski` (`clipper.minkowski.h:40-101`,
+  commit `ff64004`): checks `minkowskiCombinedBoundsI64`, combines in `Int64`, and orients each
+  quad with exact 128-bit `compareProductsI64`.
+-/
+def minkowskiQuadsI64 (pattern path : Array PointI64) (isSum isClosed : Bool) :
+    List (Array PointI64) :=
+  let patLen := pattern.size
+  let pathLen := path.size
+  if patLen == 0 || pathLen == 0 then []
+  else if !minkowskiCombinedBoundsI64 pattern path isSum then []
+  else
+    let delta := if isClosed then 0 else 1
+    let initG := if isClosed then pathLen - 1 else 0
+    let pathEdges : List (PointI64 × PointI64) :=
+      (List.range (pathLen - delta)).map fun k =>
+        let i := k + delta
+        let g := if k == 0 then initG else i - 1
+        (path[g]!, path[i]!)
+    let patEdges : List (PointI64 × PointI64) :=
+      (List.range patLen).map fun j =>
+        let h := if j == 0 then patLen - 1 else j - 1
+        (pattern[h]!, pattern[j]!)
+    pathEdges.flatMap fun (pg, pi) =>
+      patEdges.map fun (qh, qj) =>
+        orientMinkQuadI64 isSum pg pi qh qj
+
+/-! ### Track B: IEEE-754 Binary64 `MinkowskiSum`/`MinkowskiDiff` (`PathD`) Scaling Model -/
+
+/-- Exact rational power of ten `10^p` for integer `p` (positive, zero, or negative). -/
+def pow10Q (p : Int) : Rat :=
+  if p ≥ 0 then ((10 ^ p.toNat : Nat) : Rat)
+  else (1 : Rat) / ((10 ^ (-p).toNat : Nat) : Rat)
+
+/-- Scale a `PointQ` to `PointI64` via binary64 rounding `rn` (`ScalePaths<int64_t, double>`). -/
+def scalePointDToI64 (rn : Rat → Rat) (pt : PointQ) (sFl : Rat) : Option PointI64 :=
+  match scaleCoordDToI64 rn pt.x sFl, scaleCoordDToI64 rn pt.y sFl with
+  | some ix, some iy => some { x := ix, y := iy, z := 0 }
+  | _, _ => none
+
+/-- Scale every vertex of a `PathQ` to `PointI64`; returns `none` if any coordinate overflows. -/
+def scalePathDToI64 (rn : Rat → Rat) (path : PathQ) (sFl : Rat) : Option (Array PointI64) :=
+  path.foldl (fun acc pt =>
+    match acc, scalePointDToI64 rn pt sFl with
+    | some out, some p64 => some (out.push p64)
+    | _, _ => none) (some #[])
+
+/-- Unscale a single `Int64` coordinate back to binary64 (`double(v) * invScale`). -/
+def unscaleCoordI64ToD (rn : Rat → Rat) (v : Int64) (invSFl : Rat) : Rat :=
+  fmul64 rn (rn (v.toInt : Rat)) invSFl
+
+/-- Unscale `PointI64` back to `PointQ` via binary64 rounding `rn` (`ScalePaths<double>`). -/
+def unscalePointI64ToD (rn : Rat → Rat) (pt : PointI64) (invSFl : Rat) : PointQ :=
+  ⟨unscaleCoordI64ToD rn pt.x invSFl, unscaleCoordI64ToD rn pt.y invSFl, 0⟩
+
+/--
+  FIX M1 (`clipper.minkowski.h` `MinkowskiSum` / `MinkowskiDiff` for `PathD`):
+  Precision range guard matching `CheckPrecisionRange(decimal_places, error_code)`.
+-/
+def checkPrecisionRange (prec maxPrec : Int) : Bool :=
+  decide (-maxPrec ≤ prec ∧ prec ≤ maxPrec)
+
+/--
+  End-to-end IEEE-754 binary64 quad pipeline matching `MinkowskiSum(PathD)` /
+  `MinkowskiDiff(PathD)` (`clipper.minkowski.h:119-148`) before final `Union`.
+-/
+def minkowskiDQuads (rn : Rat → Rat) (pattern path : PathQ) (isSum isClosed : Bool)
+    (decimalPlaces : Int) : List PathQ :=
+  if !checkPrecisionRange decimalPlaces 8 then []
+  else
+    let sFl := rn (pow10Q decimalPlaces)
+    match scalePathDToI64 rn pattern sFl, scalePathDToI64 rn path sFl with
+    | some pat64, some path64 =>
+      let quads64 := minkowskiQuadsI64 pat64 path64 isSum isClosed
+      let invSFl := fdiv64 rn 1 sFl
+      quads64.map fun q => q.map fun pt => unscalePointI64ToD rn pt invSFl
+    | _, _ => []
 
 /-! ### Export C-Array Serialization (`clipper.export.h`) -/
 
@@ -133,18 +367,7 @@ def convertCPaths64 (useZ : Bool) (arr : List Int) : Option (List (List Point64)
       | none => none
   | _ => none
 
-/-! ### Top-Level Utilities (`clipper.h`, Fix X3) -/
-
-/-- Exact rational translation of fixed `NearCollinear` (`clipper.h:599-605`). -/
-def nearCollinearQ (p1 p2 p3 : Point64) (sinSqMin : Rat) : Bool :=
-  let d1 : Int := (p2.x - p1.x) * (p2.x - p1.x) + (p2.y - p1.y) * (p2.y - p1.y)
-  let d2 : Int := (p3.x - p2.x) * (p3.x - p2.x) + (p3.y - p2.y) * (p3.y - p2.y)
-  if d1 == 0 || d2 == 0 then true
-  else
-    let cp : Int := cross2 p1 p2 p3
-    decide (((cp * cp : Int) : Rat) < sinSqMin * ((d1 * d2 : Int) : Rat))
-
-/-! ### Export `InflatePathsD` Arc Tolerance Scaling & Precision Range Guard (Fix X1, M1) -/
+/-! ### Export `InflatePathsD` Arc Tolerance Scaling (Fix X1) -/
 
 /--
   FIX X1 (`clipper.export.h` `InflatePathsD` / `InflatePathD`):
@@ -153,13 +376,6 @@ def nearCollinearQ (p1 p2 p3 : Point64) (sinSqMin : Rat) : Bool :=
 -/
 def scaleArcTolerance (arcTol scale : Rat) : Rat :=
   arcTol * scale
-
-/--
-  FIX M1 (`clipper.minkowski.h` `MinkowskiSum` / `MinkowskiDiff` for `PathD`):
-  Precision range guard matching `CheckPrecisionRange(decimal_places, error_code)`.
--/
-def checkPrecisionRange (prec maxPrec : Int) : Bool :=
-  decide (-maxPrec ≤ prec ∧ prec ≤ maxPrec)
 
 end
 

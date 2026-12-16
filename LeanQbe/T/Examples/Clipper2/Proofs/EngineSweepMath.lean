@@ -6,31 +6,11 @@ module
 
 public import LeanQbe.T.Examples.Clipper2.Ref.Core
 public import LeanQbe.T.Examples.Clipper2.Ref.Engine
+public import LeanQbe.T.Examples.Clipper2.Proofs.EngineSweepBaseMath
 import LeanQbe.T.Examples.Clipper2.Proofs.CoreMath
-import Init.Omega
+import LeanQbe.T.Examples.Clipper2.Proofs.MicroKit
 
-
-/-!
-  LeanQbe.T.Examples.Clipper2.Proofs.EngineSweepMath: Machine-checked correctness proofs for
-  PolyClipping/Clipper2 issues `#24`, `#25`, `#27`, `#28` and the refined E2 (`CheckJoinLeft` /
-  `CheckJoinRight`) rounded-crossing Hausdorff bound, complementing
-  `LeanQbe.T.Examples.Clipper2.Proofs.EngineMath`.
-
-  Proves:
-  1. PolyClipping `#24` (`IsTwistARegion` bounding-box disjointness skip):
-     `bboxDisjoint_ring_zero_winding`, `ringBBoxDisjoint_zero_winding`,
-     and `bboxDisjoint_no_edge_enters_tri`.
-  2. PolyClipping `#25` (`ReuseableDataContainer64` duplicate-attach cycle cloning):
-     `dedupMinima_no_shared_vertex` and `dedupMinima_preserves_metadata`.
-  3. PolyClipping `#27` (`IsInputTriangleARegion` exact third-unit centroid):
-     `div3Floor_spec`, `crossCentroid3_eq_sum`, `centroid3_strictly_inside_triangle`,
-     and `issue27_halfUnit_fails_centroid3_succeeds`.
-  4. PolyClipping `#28` (`IsValidAelOrder` exact non-crossing side test when `i == 0`):
-     `isValidAelOrder_zeroTurn_exactX_all_y` and `issue28_concrete_order`.
-  5. Refined E2 (`CheckJoinLeft` / `CheckJoinRight` rounded-crossing Hausdorff bound):
-     `checkJoin_roundedCrossing_dist_bound` and
-     `checkJoin_identical_edges_rounded_crossing_nonzero_dist`.
--/
+/-! Exact-`ℚ` scanbeam `Union` winding equivalence & canonical idempotence. -/
 
 set_option autoImplicit false
 
@@ -40,905 +20,650 @@ open LeanQbe.T.Examples.Clipper2.Ref
 
 public section
 
-/-! ## 1. PolyClipping `#24`: `IsTwistARegion` Bounding-Box Disjointness Skip -/
+/-! ### Off-Boundary Winding Equivalence (`unionEdgesExactQ_winding_eq`) -/
 
-private theorem edgeWind2_side_identity (a b q2 : Point64) :
-    2 * ((b.x - a.x) * (q2.y - 2 * a.y) - (b.y - a.y) * (q2.x - 2 * a.x)) =
-      (2 * b.x - q2.x) * (q2.y - 2 * a.y) + (2 * a.x - q2.x) * (2 * b.y - q2.y) := by
-  grind
-
-private theorem edgeWind2_zero_of_y_lt (a b q2 : Point64)
-    (ha : 2 * a.y < q2.y) (hb : 2 * b.y < q2.y) :
-    edgeWind2 a b q2 = 0 := by
-  unfold edgeWind2; dsimp only
-  split <;> split <;> omega
-
-private theorem edgeWind2_zero_of_y_gt (a b q2 : Point64)
-    (ha : 2 * a.y > q2.y) (hb : 2 * b.y > q2.y) :
-    edgeWind2 a b q2 = 0 := by
-  unfold edgeWind2; dsimp only
-  split <;> split <;> omega
-
-private theorem edgeWind2_zero_of_x_gt (a b q2 : Point64)
-    (ha : 2 * a.x > q2.x) (hb : 2 * b.x > q2.x) :
-    edgeWind2 a b q2 = 0 := by
-  unfold edgeWind2; dsimp only
-  have hid := edgeWind2_side_identity a b q2
-  split
-  · next hay =>
-    split
-    · next hcond =>
-      have h1 : 0 ≤ (2 * b.x - q2.x) * (q2.y - 2 * a.y) :=
-        Int.mul_nonneg (by omega) (by omega)
-      have h2 : 0 < (2 * a.x - q2.x) * (2 * b.y - q2.y) :=
-        Int.mul_pos (by omega) (by omega)
-      omega
-    · rfl
-  · next hay =>
-    split
-    · next hcond =>
-      have h1 : (2 * b.x - q2.x) * (q2.y - 2 * a.y) < 0 :=
-        Int.mul_neg_of_pos_of_neg (by omega) (by omega)
-      have h2 : (2 * a.x - q2.x) * (2 * b.y - q2.y) ≤ 0 :=
-        Int.mul_nonpos_of_nonneg_of_nonpos (by omega) (by omega)
-      omega
-    · rfl
-
-private theorem edgeWind2_telescope_of_x_lt (a b q2 : Point64)
-    (ha : 2 * a.x < q2.x) (hb : 2 * b.x < q2.x) :
-    edgeWind2 a b q2 =
-      (if 2 * b.y ≤ q2.y then (0 : Int) else 1) -
-      (if 2 * a.y ≤ q2.y then (0 : Int) else 1) := by
-  unfold edgeWind2; dsimp only
-  have hid := edgeWind2_side_identity a b q2
-  by_cases hay : 2 * a.y ≤ q2.y <;> by_cases hby : 2 * b.y ≤ q2.y
-  · have hng : ¬ (2 * b.y > q2.y) := by omega
-    simp [hay, hby, hng]
-  · have h1 : (2 * b.x - q2.x) * (q2.y - 2 * a.y) ≤ 0 :=
-      Int.mul_nonpos_of_nonpos_of_nonneg (by omega) (by omega)
-    have h2 : (2 * a.x - q2.x) * (2 * b.y - q2.y) < 0 :=
-      Int.mul_neg_of_neg_of_pos (by omega) (by omega)
-    have hside :
-        (b.x - a.x) * (q2.y - 2 * a.y) - (b.y - a.y) * (q2.x - 2 * a.x) < 0 := by omega
-    have hgt : 2 * b.y > q2.y := by omega
-    simp [hay, hby, hgt, hside]
-  · have h1 : 0 < (2 * b.x - q2.x) * (q2.y - 2 * a.y) :=
-      Int.mul_pos_of_neg_of_neg (by omega) (by omega)
-    have h2 : 0 ≤ (2 * a.x - q2.x) * (2 * b.y - q2.y) :=
-      Int.mul_nonneg_of_nonpos_of_nonpos (by omega) (by omega)
-    have hside :
-        (b.x - a.x) * (q2.y - 2 * a.y) - (b.y - a.y) * (q2.x - 2 * a.x) > 0 := by omega
-    simp only [hay, hby, ↓reduceIte]
-    simp; omega
-  · simp [hay, hby]
-
-private theorem foldl_range_zero {g : Nat → Int} (n : Nat) (h : ∀ i < n, g i = 0) :
-    ∀ k, k ≤ n → (List.range k).foldl (fun acc i => acc + g i) 0 = 0 := by
-  intro k hk
-  induction k with
-  | zero => rfl
-  | succ m ih =>
-    rw [List.range_succ, List.foldl_append]
-    simp only [List.foldl_cons, List.foldl_nil]
-    rw [ih (by omega), h m (by omega)]
-    rfl
-
-private theorem foldl_range_telescope (f : Nat → Int) (n : Nat) :
-    ∀ k, k ≤ n →
-      (List.range k).foldl (fun acc i => acc + (f ((i + 1) % n) - f i)) 0 =
-        f (k % n) - f 0 := by
-  intro k hk
-  induction k with
-  | zero =>
-    have h0 : 0 % n = 0 := Nat.zero_mod n
-    simp [h0]
-  | succ m ih =>
-    rw [List.range_succ, List.foldl_append]
-    simp only [List.foldl_cons, List.foldl_nil]
-    rw [ih (by omega), Nat.mod_eq_of_lt (by omega : m < n)]
-    omega
-
-private theorem list_getElem_bang_mem {ring : List Point64} {i : Nat} (hi : i < ring.length) :
-    ring[i]! ∈ ring := by
-  rw [getElem!_pos (c := ring) (i := i) hi]
-  exact List.getElem_mem hi
-
-/--
-  MAIN THEOREM FOR POLYCLIPPING `#24` (`IsTwistARegion` bounding-box disjointness skip):
-  For ANY closed ring `ring` whose vertices all lie strictly left of `q2 / 2`, OR all strictly
-  right of `q2 / 2`, OR all strictly above `q2 / 2`, OR all strictly below `q2 / 2`, the exact
-  rational winding number `ringWind2 ring q2` is identically `0`.
--/
-theorem bboxDisjoint_ring_zero_winding (ring : List Point64) (q2 : Point64)
-    (hsep :
-      (∀ p ∈ ring, 2 * p.x < q2.x) ∨
-      (∀ p ∈ ring, 2 * p.x > q2.x) ∨
-      (∀ p ∈ ring, 2 * p.y < q2.y) ∨
-      (∀ p ∈ ring, 2 * p.y > q2.y)) :
-    ringWind2 ring q2 = 0 := by
-  unfold ringWind2
-  by_cases hn : ring.length = 0
-  · simp [hn]
-  · have hpos : 0 < ring.length := by omega
-    have hne : (ring.length == 0) = false := beq_false_of_ne hn
-    simp only [hne, Bool.false_eq_true, ↓reduceIte]
-    rcases hsep with hxlt | hxgt | hylt | hygt
-    · -- All vertices strictly left of `q2 / 2`: every edge telescopes via indicator `f`.
-      let f : Nat → Int := fun i =>
-        if 2 * ring[i]!.y ≤ q2.y then 0 else 1
-      have hstep : ∀ k, k ≤ ring.length →
-          (List.range k).foldl
-            (fun acc i => acc + edgeWind2 ring[i]! ring[(i + 1) % ring.length]! q2) 0 =
-          (List.range k).foldl
-            (fun acc i => acc + (f ((i + 1) % ring.length) - f i)) 0 := by
-        intro k hk
-        induction k with
-        | zero => rfl
-        | succ m ih =>
-          rw [List.range_succ, List.foldl_append, List.foldl_append]
-          simp only [List.foldl_cons, List.foldl_nil]
-          rw [ih (by omega)]
-          have ha : ring[m]! ∈ ring := list_getElem_bang_mem (by omega)
-          have hb : ring[(m + 1) % ring.length]! ∈ ring :=
-            list_getElem_bang_mem (Nat.mod_lt _ hpos)
-          rw [edgeWind2_telescope_of_x_lt _ _ _ (hxlt _ ha) (hxlt _ hb)]
-      rw [hstep ring.length (Nat.le_refl _),
-          foldl_range_telescope f ring.length ring.length (Nat.le_refl _),
-          Nat.mod_self]
-      omega
-    · refine foldl_range_zero ring.length ?_ ring.length (Nat.le_refl _)
-      intro i hi
-      exact edgeWind2_zero_of_x_gt _ _ _
-        (hxgt _ (list_getElem_bang_mem hi))
-        (hxgt _ (list_getElem_bang_mem (Nat.mod_lt _ hpos)))
-    · refine foldl_range_zero ring.length ?_ ring.length (Nat.le_refl _)
-      intro i hi
-      exact edgeWind2_zero_of_y_lt _ _ _
-        (hylt _ (list_getElem_bang_mem hi))
-        (hylt _ (list_getElem_bang_mem (Nat.mod_lt _ hpos)))
-    · refine foldl_range_zero ring.length ?_ ring.length (Nat.le_refl _)
-      intro i hi
-      exact edgeWind2_zero_of_y_gt _ _ _
-        (hygt _ (list_getElem_bang_mem hi))
-        (hygt _ (list_getElem_bang_mem (Nat.mod_lt _ hpos)))
-
-/-- Corollary linking `ringBBoxDisjoint` directly to `ringWind2 ring q2 = 0`. -/
-theorem ringBBoxDisjoint_zero_winding (ring : List Point64) (l r t b : Int) (q2 : Point64)
-    (hdisj : ringBBoxDisjoint ring l r t b = true)
-    (hl : 2 * l ≤ q2.x) (hr : q2.x ≤ 2 * r) (ht : 2 * t ≤ q2.y) (hb : q2.y ≤ 2 * b) :
-    ringWind2 ring q2 = 0 := by
-  unfold ringBBoxDisjoint at hdisj
-  simp only [Bool.or_eq_true, List.all_eq_true, decide_eq_true_eq] at hdisj
-  apply bboxDisjoint_ring_zero_winding
-  rcases hdisj with ((h1 | h2) | h3) | h4
-  · exact Or.inl fun p hp => by have := h1 p hp; omega
-  · exact Or.inr (Or.inl fun p hp => by have := h2 p hp; omega)
-  · exact Or.inr (Or.inr (Or.inl fun p hp => by have := h3 p hp; omega))
-  · exact Or.inr (Or.inr (Or.inr fun p hp => by have := h4 p hp; omega))
-
-private theorem rat_add_nonneg_of_nonneg {a b : Rat} (ha : 0 ≤ a) (hb : 0 ≤ b) : 0 ≤ a + b := by
-  have h1 : 0 + b ≤ a + b := Rat.add_le_add_right.mpr ha
-  rw [Rat.zero_add] at h1
-  exact Rat.le_trans hb h1
-
-private theorem rat_add_pos_of_nonneg_of_pos {a b : Rat} (ha : 0 ≤ a) (hb : 0 < b) :
-    0 < a + b := by
-  have hle : b ≤ a + b := by
-    have h1 : 0 + b ≤ a + b := Rat.add_le_add_right.mpr ha
-    rw [Rat.zero_add] at h1
-    exact h1
-  by_cases hlt : 0 < a + b
-  · exact hlt
-  · have hle0 : a + b ≤ 0 := Rat.not_lt.mp hlt
-    exact absurd hb (Rat.not_lt.mpr (Rat.le_trans hle hle0))
-
-private theorem rat_convex_lt {u v c s : Rat} (hs0 : 0 ≤ s) (hs1 : s ≤ 1)
-    (hu : u < c) (hv : v < c) : (1 - s) * u + s * v < c := by
-  rw [Rat.lt_iff_sub_pos]
-  have heq : c - ((1 - s) * u + s * v) = (1 - s) * (c - u) + s * (c - v) := by grind
-  rw [heq]
-  have hcu : 0 < c - u := (Rat.lt_iff_sub_pos _ _).mp hu
-  have hcv : 0 < c - v := (Rat.lt_iff_sub_pos _ _).mp hv
-  have h1s : 0 ≤ 1 - s := (Rat.le_iff_sub_nonneg _ _).mp hs1
-  by_cases hsz : s = 0
-  · subst hsz
-    have : (1 - (0 : Rat)) * (c - u) + (0 : Rat) * (c - v) = c - u := by grind
-    rw [this]; exact hcu
-  · have hspos : 0 < s := by
-      by_cases h : 0 < s
-      · exact h
-      · have hle : s ≤ 0 := Rat.not_lt.mp h
-        exact absurd (Rat.le_antisymm hle hs0) hsz
-    exact rat_add_pos_of_nonneg_of_pos
-      (Rat.mul_nonneg h1s (Rat.le_of_lt hcu)) (Rat.mul_pos hspos hcv)
-
-private theorem rat_convex_gt {u v c s : Rat} (hs0 : 0 ≤ s) (hs1 : s ≤ 1)
-    (hu : c < u) (hv : c < v) : c < (1 - s) * u + s * v := by
-  rw [Rat.lt_iff_sub_pos]
-  have heq : ((1 - s) * u + s * v) - c = (1 - s) * (u - c) + s * (v - c) := by grind
-  rw [heq]
-  have huc : 0 < u - c := (Rat.lt_iff_sub_pos _ _).mp hu
-  have hvc : 0 < v - c := (Rat.lt_iff_sub_pos _ _).mp hv
-  have h1s : 0 ≤ 1 - s := (Rat.le_iff_sub_nonneg _ _).mp hs1
-  by_cases hsz : s = 0
-  · subst hsz
-    have : (1 - (0 : Rat)) * (u - c) + (0 : Rat) * (v - c) = u - c := by grind
-    rw [this]; exact huc
-  · have hspos : 0 < s := by
-      by_cases h : 0 < s
-      · exact h
-      · have hle : s ≤ 0 := Rat.not_lt.mp h
-        exact absurd (Rat.le_antisymm hle hs0) hsz
-    exact rat_add_pos_of_nonneg_of_pos
-      (Rat.mul_nonneg h1s (Rat.le_of_lt huc)) (Rat.mul_pos hspos hvc)
-
-private theorem rat_intCast_lt {a b : Int} (h : a < b) : (a : Rat) < (b : Rat) := by
-  rw [Rat.lt_iff_sub_pos]
-  have heq : (b : Rat) - (a : Rat) = ((b - a : Int) : Rat) := by rw [Rat.intCast_sub]
-  rw [heq]
-  exact Rat.intCast_pos.mpr (by omega)
-
-/--
-  No-edge-entry theorem for PolyClipping `#24`: if `ringBBoxDisjoint ring l r t b = true`,
-  then NO closed edge `(ring[i], ring[(i + 1) % n])` of `ring` contains ANY rational point
-  inside the closed bounding box `[l, r] × [t, b]`.
--/
-theorem bboxDisjoint_no_edge_enters_tri (ring : List Point64) (l r t b : Int)
-    (hdisj : ringBBoxDisjoint ring l r t b = true)
-    (i : Nat) (hi : i < ring.length) (s : Rat) (hs0 : 0 ≤ s) (hs1 : s ≤ 1) :
-    let a := ring[i]!
-    let bPt := ring[(i + 1) % ring.length]!
-    let p := lerpPtQ a.toPointQ bPt.toPointQ s
-    ¬ ((l : Rat) ≤ p.x ∧ p.x ≤ (r : Rat) ∧ (t : Rat) ≤ p.y ∧ p.y ≤ (b : Rat)) := by
-  dsimp only
-  intro hbox
-  have hpos : 0 < ring.length := by omega
-  have ha : ring[i]! ∈ ring := list_getElem_bang_mem hi
-  have hb : ring[(i + 1) % ring.length]! ∈ ring := list_getElem_bang_mem (Nat.mod_lt _ hpos)
-  unfold ringBBoxDisjoint at hdisj
-  simp only [Bool.or_eq_true, List.all_eq_true, decide_eq_true_eq] at hdisj
-  rcases hbox with ⟨hxl, hxr, hyt, hyb⟩
-  dsimp only [lerpPtQ, Point64.toPointQ] at hxl hxr hyt hyb
-  rcases hdisj with ((h1 | h2) | h3) | h4
-  · have hlt := rat_convex_lt hs0 hs1
-      (rat_intCast_lt (h1 _ ha)) (rat_intCast_lt (h1 _ hb))
-    exact (Rat.not_lt.mpr hxl) hlt
-  · have hgt := rat_convex_gt hs0 hs1
-      (rat_intCast_lt (h2 _ ha)) (rat_intCast_lt (h2 _ hb))
-    exact (Rat.not_lt.mpr hxr) hgt
-  · have hlt := rat_convex_lt hs0 hs1
-      (rat_intCast_lt (h3 _ ha)) (rat_intCast_lt (h3 _ hb))
-    exact (Rat.not_lt.mpr hyt) hlt
-  · have hgt := rat_convex_gt hs0 hs1
-      (rat_intCast_lt (h4 _ ha)) (rat_intCast_lt (h4 _ hb))
-    exact (Rat.not_lt.mpr hyb) hgt
-
-/-! ## 2. PolyClipping `#25`: `ReuseableDataContainer64` Duplicate-Attach Cycle Cloning -/
-
-private theorem two_mul_tri_div2 (s : Nat) : 2 * (s * (s + 1) / 2) = s * (s + 1) := by
-  induction s with
-  | zero => rfl
-  | succ k ih =>
-    have hmul : (k + 1) * (k + 2) = k * (k + 1) + 2 * (k + 1) := by grind
-    rw [hmul]
-    omega
-
-private theorem cantorPair_inj {a1 b1 a2 b2 : Nat}
-    (h : cantorPair a1 b1 = cantorPair a2 b2) : a1 = a2 ∧ b1 = b2 := by
-  unfold cantorPair at h
-  have h1 := two_mul_tri_div2 (a1 + b1)
-  have h2 := two_mul_tri_div2 (a2 + b2)
-  have hdoub :
-      (a1 + b1) * (a1 + b1 + 1) + 2 * b1 = (a2 + b2) * (a2 + b2 + 1) + 2 * b2 := by omega
-  have hsum_eq : a1 + b1 = a2 + b2 := by
-    by_cases hlt : a1 + b1 < a2 + b2
-    · have hle1 : a1 + b1 + 1 ≤ a2 + b2 := by omega
-      have hle2 : a1 + b1 + 2 ≤ a2 + b2 + 1 := by omega
-      have hprod : (a1 + b1 + 1) * (a1 + b1 + 2) ≤ (a2 + b2) * (a2 + b2 + 1) :=
-        Nat.mul_le_mul hle1 hle2
-      have hexp :
-          (a1 + b1) * (a1 + b1 + 1) + 2 * (a1 + b1) + 2 =
-            (a1 + b1 + 1) * (a1 + b1 + 2) := by grind
-      omega
-    · by_cases hgt : a2 + b2 < a1 + b1
-      · have hle1 : a2 + b2 + 1 ≤ a1 + b1 := by omega
-        have hle2 : a2 + b2 + 2 ≤ a1 + b1 + 1 := by omega
-        have hprod : (a2 + b2 + 1) * (a2 + b2 + 2) ≤ (a1 + b1) * (a1 + b1 + 1) :=
-          Nat.mul_le_mul hle1 hle2
-        have hexp :
-            (a2 + b2) * (a2 + b2 + 1) + 2 * (a2 + b2) + 2 =
-              (a2 + b2 + 1) * (a2 + b2 + 2) := by grind
-        omega
-      · omega
-  rw [hsum_eq] at hdoub
-  omega
-
-private theorem countMinimaKey_cons (m : MinimaEntry) (l : List MinimaEntry) (c o : Nat) :
-    countMinimaKey (m :: l) c o =
-      countMinimaKey l c o + (if (m.cycleId == c && m.offset == o) = true then 1 else 0) := by
-  unfold countMinimaKey
-  rw [List.countP_cons]
-
-private theorem dedupMinimaAux_length (nextFreshId : Nat) (seen ms : List MinimaEntry) :
-    (dedupMinimaAux nextFreshId seen ms).length = ms.length := by
-  induction ms generalizing seen with
+private theorem edgeWindQ_xAt (a b q : PtQ) : (a.y ≤ q.y → q.y < b.y → edgeWindQ a b q = if xAtYQ a
+    b q.y < q.x then 1 else 0) ∧ (b.y ≤ q.y → q.y < a.y → edgeWindQ a b q = if xAtYQ a b q.y < q.x
+    then -1 else 0) ∧ ((a.y ≤ q.y ∧ b.y ≤ q.y) ∨ (q.y < a.y ∧ q.y < b.y) → edgeWindQ a b q = 0) :=
+    by
+  refine ⟨fun h1 h2 => ?_, fun h1 h2 => ?_, fun h => ?_⟩
+  · have hlt := rat_lt_of_le_of_lt h1 h2; have hdp := (Rat.lt_iff_sub_pos _ _).mp hlt
+    have hnh : a.y ≠ b.y := fun he => Rat.lt_irrefl (he ▸ hlt)
+    have hiff : crossPtQ a b q < 0 ↔ xAtYQ a b q.y < q.x := by
+      rw [crossPtQ_eq_xAtYQ hnh q]
+      refine ⟨fun hc => if hx : xAtYQ a b q.y < q.x then hx else absurd hc (Rat.not_lt.mpr
+        (Rat.mul_nonneg (Rat.le_of_lt hdp) ((Rat.le_iff_sub_nonneg _ _).mp (Rat.not_lt.mp hx)))),
+        fun hx => ?_⟩
+      have hm := Rat.mul_pos hdp ((Rat.lt_iff_sub_pos _ _).mp hx)
+      rw [Rat.lt_iff_sub_pos, Rat.sub_eq_add_neg 0, Rat.zero_add, ← Rat.mul_neg, r_neg_sub]
+      exact hm
+    unfold edgeWindQ; dsimp only; simp only [h1, h2, true_and, hiff, ↓reduceIte]
+  · have hlt := rat_lt_of_le_of_lt h1 h2; have hdp := (Rat.lt_iff_sub_pos _ _).mp hlt
+    have hnh : a.y ≠ b.y := fun he => Rat.lt_irrefl (he ▸ hlt)
+    have hid : crossPtQ a b q = (a.y - b.y) * (q.x - xAtYQ a b q.y) := by
+      rw [crossPtQ_eq_xAtYQ hnh q]; grind
+    have hiff : crossPtQ a b q > 0 ↔ xAtYQ a b q.y < q.x := by
+      rw [hid]; refine ⟨fun hc => if hx : xAtYQ a b q.y < q.x then hx else ?_, fun hx => Rat.mul_pos
+        hdp ((Rat.lt_iff_sub_pos _ _).mp hx)⟩
+      have hm := Rat.mul_nonneg (Rat.le_of_lt hdp) ((Rat.le_iff_sub_nonneg _ _).mp (Rat.not_lt.mp
+        hx))
+      rw [← r_neg_sub (xAtYQ a b q.y) q.x, Rat.mul_neg] at hm
+      exact absurd hc (Rat.not_lt.mpr ((Rat.le_iff_sub_nonneg _ _).mpr
+        (by rw [Rat.sub_eq_add_neg 0, Rat.zero_add]; exact hm)))
+    unfold edgeWindQ; dsimp only; simp only [Rat.not_le.mpr h2, h1, true_and, hiff, ↓reduceIte]
+  · unfold edgeWindQ; dsimp only
+    exact h.elim (fun p => by simp [p.1, Rat.not_lt.mpr p.2])
+      fun p => by simp [Rat.not_le.mpr p.1, Rat.not_le.mpr p.2]
+private theorem fillPred_zero (fr : FillRule) : fillPred fr 0 = false := by cases fr <;> rfl
+private theorem slabStepOpt_wind (fr : FillRule) (up dn : List DirectedEdgeQ) (yLo yHi yMid xm :
+    Rat) (q : PtQ) (wPrev wCurr : Int) (hyLo : yLo ≤ q.y) (hyHi : q.y < yHi) (hspan : ∀ x ∈ up ++
+    dn, x.a.y ≠ x.b.y) (e0 : DirectedEdgeQ) (hf : (up ++ dn).find? (fun e => decide (xAtYQ e.a e.b
+    yMid = xm)) = some e0) : totalWindingEdgesQ (slabStepOpt fr up dn yLo yHi yMid xm wPrev
+    wCurr).toList q = if xAtYQ e0.a e0.b q.y < q.x then (if fillPred fr wCurr then 1 else 0) - (if
+    fillPred fr wPrev then 1 else 0) else 0 := by
+  have hneY : yLo ≠ yHi := fun h => Rat.lt_irrefl (rat_lt_of_le_of_lt hyLo (h ▸ hyHi))
+  have hnh := hspan e0 (List.mem_of_find?_eq_some hf); unfold slabStepOpt; rw [hf]
+  have hwu : totalWindingEdgesQ [clipEdgeQ e0 yLo yHi] q = if xAtYQ e0.a e0.b q.y < q.x then 1 else
+      0 := by
+    unfold clipEdgeQ; rw [totalWindingEdgesQ_cons, (edgeWindQ_xAt _ _ q).1 hyLo hyHi,
+      xAtYQ_clip e0.a e0.b yLo yHi q.y hnh hneY]; exact Int.add_zero _
+  have hwd : totalWindingEdgesQ [clipEdgeQ e0 yHi yLo] q = if xAtYQ e0.a e0.b q.y < q.x then -1 else
+      0 := by
+    unfold clipEdgeQ; rw [totalWindingEdgesQ_cons, (edgeWindQ_xAt _ _ q).2.1 hyLo hyHi,
+      xAtYQ_symm hneY, xAtYQ_clip e0.a e0.b yLo yHi q.y hnh hneY]; exact Int.add_zero _
+  have h0 : totalWindingEdgesQ [] q = 0 := rfl
+  cases fillPred fr wPrev <;> cases fillPred fr wCurr <;> dsimp only <;>
+    by_cases hx : xAtYQ e0.a e0.b q.y < q.x <;> simp [hwu, hwd, h0, hx]
+private theorem pairwise_head_last_bounds {l : List Rat} {a z : Rat} (hpw : l.Pairwise (· < ·)) (ha
+    : l.head? = some a) (hz : l.getLast? = some z) : ∀ y ∈ l, a ≤ y ∧ y ≤ z := by
+  induction l generalizing a with
+  | nil => exact nomatch ha
+  | cons x xs ihl =>
+    injection ha with eax; subst eax; have p := List.pairwise_cons.mp hpw
+    cases xs with
+    | nil =>
+      simp only [List.getLast?_singleton, Option.some.injEq] at hz; subst hz
+      exact fun y hy => let ey := List.mem_singleton.mp hy; ⟨ey ▸ Rat.le_refl, ey ▸ Rat.le_refl⟩
+    | cons x2 xs2 =>
+      have hz' : (x2 :: xs2).getLast? = some z := by simpa using hz
+      exact fun y hy => (List.mem_cons.mp hy).elim (fun ey => ⟨ey ▸ Rat.le_refl, ey ▸ Rat.le_trans
+        (Rat.le_of_lt (p.1 x2 (List.mem_cons_self ..))) (ihl p.2 rfl hz' x2 (List.mem_cons_self
+        ..)).2⟩) fun hm => ⟨Rat.le_of_lt (p.1 y hm), (ihl p.2 rfl hz' y hm).2⟩
+private theorem winding_slab_decomp (l : List DirectedEdgeQ) (scanY : List Rat) (yLo yHi : Rat) (q :
+    PtQ) (hyLt : yLo < yHi) (hyLo : yLo ≤ q.y) (hyHi : q.y < yHi) (hle_y : ∀ y ∈ scanY, y ≤ yLo ∨
+    yHi ≤ y) (hall : ∀ e ∈ l, e.a.y ∈ scanY ∧ e.b.y ∈ scanY) : totalWindingEdgesQ l q = ((l.filter
+    fun e => decide (e.a.y ≤ yLo ∧ yHi ≤ e.b.y)).countP (fun e => decide (xAtYQ e.a e.b q.y < q.x))
+    : Int) - ((l.filter fun e => decide (e.b.y ≤ yLo ∧ yHi ≤ e.a.y)).countP (fun e => decide (xAtYQ
+    e.a e.b q.y < q.x)) : Int) := by
+  have hnhi : ∀ y, y ≤ yLo → ¬ (yHi ≤ y) := fun y hy h => Rat.lt_irrefl (rat_lt_of_lt_of_le hyLt
+    (Rat.le_trans h hy))
+  have hnlo : ∀ y, yHi ≤ y → ¬ (y ≤ yLo) := fun y hy h => Rat.lt_irrefl (rat_lt_of_lt_of_le hyLt
+    (Rat.le_trans hy h))
+  induction l with
   | nil => rfl
-  | cons m rest ih =>
-    unfold dedupMinimaAux
-    simp only [List.length_cons]
-    exact congrArg Nat.succ (ih (m :: seen))
+  | cons e rest ih =>
+    have he := hall e (List.mem_cons_self ..)
+    rw [totalWindingEdgesQ_cons, ih fun x hx => hall x (List.mem_cons_of_mem _ hx)]
+    rcases hle_y e.a.y he.1 with haL | haH <;> rcases hle_y e.b.y he.2 with hbL | hbH
+    · rw [(edgeWindQ_xAt e.a e.b q).2.2 (Or.inl ⟨Rat.le_trans haL hyLo, Rat.le_trans hbL hyLo⟩),
+        Int.zero_add]
+      simp [hnhi _ haL, hnhi _ hbL]
+    · rw [(edgeWindQ_xAt e.a e.b q).1 (Rat.le_trans haL hyLo) (rat_lt_of_lt_of_le hyHi hbH)]
+      simp only [List.filter_cons, haL, hbH, hnlo _ hbH, and_self, false_and, decide_true,
+        decide_false, Bool.false_eq_true, ↓reduceIte, List.countP_cons]
+      by_cases hx : xAtYQ e.a e.b q.y < q.x <;> simp [hx, Int.natCast_add] <;> grind
+    · rw [(edgeWindQ_xAt e.a e.b q).2.1 (Rat.le_trans hbL hyLo) (rat_lt_of_lt_of_le hyHi haH)]
+      simp only [List.filter_cons, hbL, haH, hnlo _ haH, and_self, false_and, decide_true,
+        decide_false, Bool.false_eq_true, ↓reduceIte, List.countP_cons]
+      by_cases hx : xAtYQ e.a e.b q.y < q.x <;> simp [hx, Int.natCast_add] <;> grind
+    · rw [(edgeWindQ_xAt e.a e.b q).2.2 (Or.inr ⟨rat_lt_of_lt_of_le hyHi haH, rat_lt_of_lt_of_le
+        hyHi hbH⟩), Int.zero_add]
+      simp [hnlo _ haH, hnlo _ hbH]
+private theorem winding_out_eq_slab (fr : FillRule) (es : List DirectedEdgeQ) (yLo yHi : Rat) (q :
+    PtQ) (hslab : (yLo, yHi) ∈ scanSlabsQ (scanYsQ es)) (hyLo : yLo ≤ q.y) (hyHi : q.y < yHi) :
+    totalWindingEdgesQ (unionEdgesExactQ fr es) q = totalWindingEdgesQ (slabEmitQ fr es yLo yHi) q
+    := by
+  have hpwY := scanYsQ_pairwise es; have hyLt := (scanSlabsQ_mem_props hpwY (yLo, yHi) hslab).1
+  have hfeq : ∀ l : List DirectedEdgeQ, totalWindingEdgesQ l q = totalWindingEdgesQ (l.filter fun e
+      => decide (edgeWindQ e.a e.b q ≠ 0)) q := fun l => by
+    induction l with
+    | nil => rfl
+    | cons e _ ih =>
+      rw [totalWindingEdgesQ_cons, ih]; simp only [List.filter_cons]
+      by_cases h0 : edgeWindQ e.a e.b q = 0 <;> simp [h0, totalWindingEdgesQ_cons]
+  rw [hfeq (unionEdgesExactQ fr es), hfeq (slabEmitQ fr es yLo yHi)]
+  refine totalWindingEdgesQ_nodup_eq _ _ q ((unionEdgesExactQ_nodup fr es).filter _)
+    ((slabEmitQ_spec fr es yLo yHi hyLt).2.2.filter _) fun e => ?_
+  simp only [List.mem_filter, decide_eq_true_eq]
+  refine ⟨fun p => ⟨?_, p.2⟩, fun p => ⟨(sortDedup_mem edgeQLt _ e).mpr (List.mem_flatMap.mpr ⟨(yLo,
+    yHi), hslab, p.1⟩), p.2⟩⟩
+  rcases unionEdgesExactQ_slab p.1 with ⟨a, b, hs, he_s, hab⟩
+  by_cases heq : (a, b) = (yLo, yHi)
+  · injection heq with h1 h2; subst h1 h2; exact he_s
+  · exfalso; have hm := (slabEmitQ_ends hab he_s).2.2
+    have hlo_e : a ≤ e.a.y ∧ a ≤ e.b.y := hm.2.2.elim (fun h => ⟨h.1 ▸ Rat.le_refl, h.2 ▸
+      Rat.le_of_lt hab⟩) fun h => ⟨h.1 ▸ Rat.le_of_lt hab, h.2 ▸ Rat.le_refl⟩
+    have hhi_e : e.a.y ≤ b ∧ e.b.y ≤ b := hm.2.2.elim (fun h => ⟨h.1 ▸ Rat.le_of_lt hab, h.2 ▸
+      Rat.le_refl⟩) fun h => ⟨h.1 ▸ Rat.le_refl, h.2 ▸ Rat.le_of_lt hab⟩
+    exact p.2 ((edgeWindQ_xAt e.a e.b q).2.2 ((scanSlabsQ_disjoint hpwY _ hs _ hslab heq).elim (fun
+      hle => Or.inl ⟨Rat.le_trans hhi_e.1 (Rat.le_trans hle hyLo), Rat.le_trans hhi_e.2
+      (Rat.le_trans hle hyLo)⟩) fun hle => Or.inr ⟨rat_lt_of_lt_of_le hyHi (Rat.le_trans hle
+      hlo_e.1), rat_lt_of_lt_of_le hyHi (Rat.le_trans hle hlo_e.2)⟩))
+private theorem slabSweepQ_winding_on_slab (fr : FillRule) (es : List DirectedEdgeQ)
+    (yLo yHi : Rat) (q : PtQ) (hslab : (yLo, yHi) ∈ scanSlabsQ (scanYsQ es))
+    (hyLo : yLo ≤ q.y) (hyHi : q.y < yHi) :
+    let up := slabUpQ es yLo yHi; let dn := slabDnQ es yLo yHi
+    totalWindingEdgesQ (slabEmitQ fr es yLo yHi) q =
+      if fillPred fr ((up.countP fun e => decide (xAtYQ e.a e.b q.y < q.x) : Int) -
+                      (dn.countP fun e => decide (xAtYQ e.a e.b q.y < q.x) : Int))
+      then 1 else 0 := by
+  dsimp only; rw [slabEmitQ_eq]
+  let up := slabUpQ es yLo yHi; let dn := slabDnQ es yLo yHi
+  let yMid := (yLo + yHi) / 2; let xs := slabXsQ up dn yMid
+  change totalWindingEdgesQ (slabSweepQ fr up dn yLo yHi yMid 0 xs) q = _
+  have hyLt := (scanSlabsQ_mem_props (scanYsQ_pairwise es) (yLo, yHi) hslab).1
+  have hsp := slabUpDn_span es yLo yHi; have hpwX : xs.Pairwise (· < ·) := sortDedup_rat_pairwise _
+  have hspan : ∀ x ∈ up ++ dn, x.a.y ≠ x.b.y := fun x hx => span_nh hyLt (hsp x hx).2
+  have hxs_m : ∀ x, x ∈ xs ↔ x ∈ (up ++ dn).map fun e => xAtYQ e.a e.b yMid := fun x =>
+    sortDedup_mem _ _ x
+  have hmono_x : ∀ e1 ∈ up ++ dn, ∀ e2 ∈ up ++ dn,
+      (xAtYQ e1.a e1.b yMid = xAtYQ e2.a e2.b yMid → xAtYQ e1.a e1.b q.y = xAtYQ e2.a e2.b q.y) ∧
+      (xAtYQ e1.a e1.b yMid < xAtYQ e2.a e2.b yMid → xAtYQ e1.a e1.b q.y ≤ xAtYQ e2.a e2.b q.y) :=
+    fun e1 h1 e2 h2 =>
+      let p1 := hsp e1 h1; let p2 := hsp e2 h2; let hm := mid_between hyLt
+      ⟨fun heq => slab_collinear_of_eq_at es yLo yHi yMid hslab hm.1 hm.2 e1 e2 p1.1 p2.1 p1.2 p2.2
+        heq q.y,
+       fun hlt => slab_order_preserved es yLo yHi q.y hslab hyLo (Rat.le_of_lt hyHi) e1 e2 p1.1 p2.1
+         p1.2 p2.2 hlt⟩
+  let isLeftX (xm : Rat) : Bool :=
+    match (up ++ dn).find? fun e => decide (xAtYQ e.a e.b yMid = xm) with
+    | none => false | some e => decide (xAtYQ e.a e.b q.y < q.x)
+  let netStep (xm : Rat) : Int :=
+    (up.countP fun e => decide (xAtYQ e.a e.b yMid = xm) : Int) -
+    (dn.countP fun e => decide (xAtYQ e.a e.b yMid = xm) : Int)
+  have hall_xs : ∀ xm ∈ xs, ∃ e ∈ up ++ dn, xAtYQ e.a e.b yMid = xm := fun xm hxm => List.mem_map.mp
+    ((hxs_m xm).mp hxm)
+  have hmono_l : ∀ x1 ∈ xs, ∀ x2 ∈ xs, x1 < x2 → isLeftX x2 = true → isLeftX x1 = true := by
+    intro x1 hx1 x2 _ hlt h2; rcases hall_xs x1 hx1 with ⟨e1, he1, he1x⟩
+    dsimp only [isLeftX] at h2 ⊢
+    cases hf1 : (up ++ dn).find? (fun e => decide (xAtYQ e.a e.b yMid = x1)) with
+    | none => have hc := List.find?_eq_none.mp hf1 e1 he1; simp [he1x] at hc
+    | some e1' =>
+      cases hf2 : (up ++ dn).find? (fun e => decide (xAtYQ e.a e.b yMid = x2)) with
+      | none => rw [hf2] at h2; cases h2
+      | some e2' =>
+        rw [hf2] at h2
+        have x1e : xAtYQ e1'.a e1'.b yMid = x1 :=
+          of_decide_eq_true (by simpa using List.find?_some hf1)
+        have x2e : xAtYQ e2'.a e2'.b yMid = x2 :=
+          of_decide_eq_true (by simpa using List.find?_some hf2)
+        exact decide_eq_true (rat_lt_of_le_of_lt ((hmono_x e1' (List.mem_of_find?_eq_some hf1) e2'
+          (List.mem_of_find?_eq_some hf2)).2 (x1e.symm ▸ x2e.symm ▸ hlt)) (of_decide_eq_true h2))
+  have htele : ∀ (xs' : List Rat) (wPrev : Int), xs'.Pairwise (· < ·) → (∀ xm ∈ xs', ∃ e ∈ up ++ dn,
+      xAtYQ e.a e.b yMid = xm) → (∀ x1 ∈ xs', ∀ x2 ∈ xs', x1 < x2 → isLeftX x2 = true → isLeftX x1 =
+      true) → totalWindingEdgesQ (slabSweepQ fr up dn yLo yHi yMid wPrev xs') q = (if fillPred fr
+      (wPrev + (xs'.filter isLeftX).foldl (fun acc xm => acc + netStep xm) 0) then 1 else 0) - (if
+      fillPred fr wPrev then 1 else 0) := by
+    intro xs'; induction xs' with
+    | nil => intro wPrev _ _ _; simp [slabSweepQ, totalWindingEdgesQ]
+    | cons xm rest ih =>
+      intro wPrev hpw hall hml; have p := List.pairwise_cons.mp hpw
+      rcases hall xm (List.mem_cons_self ..) with ⟨e1, he1, he1x⟩
+      cases hf : (up ++ dn).find? (fun e => decide (xAtYQ e.a e.b yMid = xm)) with
+      | none => have hc := List.find?_eq_none.mp hf e1 he1; simp [he1x] at hc
+      | some e0 =>
+        have hstep : slabStepW up dn yMid xm wPrev = wPrev + netStep xm := by
+          unfold slabStepW; dsimp only [netStep]; rw [Int.sub_eq_add_neg, Int.sub_eq_add_neg,
+            Int.add_assoc]
+        rw [slabSweepQ_cons, totalWindingEdgesQ_append, slabStepOpt_wind fr up dn yLo yHi yMid xm q
+          wPrev _ hyLo hyHi hspan e0 hf, hstep, ih (wPrev + netStep xm) p.2 (fun x hx => hall x
+          (List.mem_cons_of_mem _ hx)) fun x1 h1 x2 h2 => hml x1 (List.mem_cons_of_mem _ h1) x2
+          (List.mem_cons_of_mem _ h2)]
+        have hlf : isLeftX xm = decide (xAtYQ e0.a e0.b q.y < q.x) := by
+          show (match (up ++ dn).find? _ with | none => false | some e => _) = _; rw [hf]
+        by_cases hlt : xAtYQ e0.a e0.b q.y < q.x
+        · simp only [hlt, List.filter_cons, hlf.trans (decide_eq_true hlt), ↓reduceIte,
+            List.foldl_cons, Int.zero_add]
+          rw [foldl_int_shift netStep _ (netStep xm), ← Int.add_assoc, Int.add_comm (_ - _),
+            i_sub_add_sub]
+        · have hlF := hlf.trans (decide_eq_false hlt)
+          have hnil : rest.filter isLeftX = [] := List.filter_eq_nil_iff.mpr fun x hx h => by
+            have hm := hml xm (List.mem_cons_self ..) x (List.mem_cons_of_mem _ hx) (p.1 x hx) h
+            rw [hlF] at hm; cases hm
+          simp only [hlt, List.filter_cons, hlF, Bool.false_eq_true, ↓reduceIte, hnil,
+            List.foldl_nil, Int.add_zero, Int.sub_self]
+  have hxs_nd : (xs.filter isLeftX).Nodup :=
+    (List.Pairwise.imp (by intro a b h heq; subst heq; exact Rat.lt_irrefl h) hpwX).filter _
+  have h1 : ∀ (ls : List Rat) (v : Rat), ls.Nodup → ls.foldl (fun acc xm => acc + (if decide (v =
+      xm) = true then (1 : Int) else 0)) 0 = if v ∈ ls then 1 else 0 := fun ls v => by
+    induction ls with
+    | nil => exact fun _ => rfl
+    | cons y t iht =>
+      intro hnd'; have p := List.nodup_cons.mp hnd'
+      simp only [List.foldl_cons, Int.zero_add]; rw [foldl_int_shift, iht p.2]
+      by_cases hvy : v = y <;> simp [hvy, p.1]
+  have hcnt : ∀ (l : List DirectedEdgeQ), (∀ e ∈ l, e ∈ up ++ dn) → (l.countP fun e => decide (xAtYQ
+      e.a e.b q.y < q.x) : Int) = (xs.filter isLeftX).foldl (fun acc xm => acc + (l.countP fun e =>
+      decide (xAtYQ e.a e.b yMid = xm) : Int)) (0 : Int) := by
+    intro l; induction l with
+    | nil =>
+      intro _; simp only [List.countP_nil, Int.natCast_zero]; symm
+      induction xs.filter isLeftX with
+      | nil => rfl
+      | cons _ t iht => change t.foldl (fun acc _ => acc + (0 : Int)) (0 + 0) = 0; exact iht
+    | cons e rest ihl =>
+      intro hall; have hrec := ihl fun x hx => hall x (List.mem_cons_of_mem _ hx)
+      have hsplit : (xs.filter isLeftX).foldl (fun acc xm => acc + ((e :: rest).countP fun x =>
+          decide (xAtYQ x.a x.b yMid = xm) : Int)) (0 : Int) = (xs.filter isLeftX).foldl (fun acc xm
+          => acc + (if decide (xAtYQ e.a e.b yMid = xm) = true then (1 : Int) else 0)) 0 +
+          (xs.filter isLeftX).foldl (fun acc xm => acc + (rest.countP fun x => decide (xAtYQ x.a x.b
+          yMid = xm) : Int)) 0 := by
+        rw [← foldl_int_add]; congr 1; funext acc xm; simp only [List.countP_cons]
+        cases decide (xAtYQ e.a e.b yMid = xm) <;> simp [Int.natCast_add, Int.add_comm]
+      rw [hsplit, h1 (xs.filter isLeftX) (xAtYQ e.a e.b yMid) hxs_nd, ← hrec, List.countP_cons]
+      have he_all := hall e (List.mem_cons_self ..)
+      have hmem_iff : xAtYQ e.a e.b q.y < q.x ↔ xAtYQ e.a e.b yMid ∈ xs.filter isLeftX := by
+        simp only [List.mem_filter, (hxs_m _).mpr (List.mem_map.mpr ⟨e, he_all, rfl⟩), true_and,
+          isLeftX]
+        cases hf : (up ++ dn).find? (fun x => decide (xAtYQ x.a x.b yMid = xAtYQ e.a e.b yMid)) with
+        | none => have hc := List.find?_eq_none.mp hf e he_all; simp at hc
+        | some e0 =>
+          have hxe0 : xAtYQ e0.a e0.b yMid = xAtYQ e.a e.b yMid :=
+            of_decide_eq_true (by simpa using List.find?_some hf)
+          dsimp only; rw [(hmono_x e0 (List.mem_of_find?_eq_some hf) e he_all).1 hxe0]; simp
+      by_cases hlt : xAtYQ e.a e.b q.y < q.x
+      · simp only [decide_eq_true hlt, ↓reduceIte, hmem_iff.mp hlt, Int.natCast_add]; exact
+          Int.add_comm _ 1
+      · have hn : xAtYQ e.a e.b yMid ∉ xs.filter isLeftX := fun hm => hlt (hmem_iff.mpr hm)
+        simp only [List.mem_filter] at hn; simp [decide_eq_false hlt, hn]
+  have ht := htele xs 0 hpwX hall_xs hmono_l
+  rw [Int.zero_add, foldl_int_sub (xs.filter isLeftX), ← hcnt up fun _ h => List.mem_append_left _
+    h, ← hcnt dn fun _ h => List.mem_append_right _ h, fillPred_zero] at ht
+  rw [ht]; simp only [Bool.false_eq_true, ↓reduceIte, Int.sub_zero]; rfl
+/-- Exact off-boundary winding equivalence of `unionEdgesExactQ` across ALL of `ℚ²`. -/
+theorem unionEdgesExactQ_winding_eq (fr : FillRule) (es : List DirectedEdgeQ) (q : PtQ) (hoff : ∀ e
+    ∈ es, ptOnClosedSegQ q e.a e.b = false) : totalWindingEdgesQ (unionEdgesExactQ fr es) q = if
+    fillPred fr (totalWindingEdgesQ es q) then 1 else 0 := by
+  let _ := hoff; have hpwY := scanYsQ_pairwise es
+  have hendY : ∀ e ∈ es, e.a.y ∈ scanYsQ es ∧ e.b.y ∈ scanYsQ es := fun e hm =>
+    ⟨(sortDedup_mem _ _ _).mpr (List.mem_append_left _ (List.mem_flatMap.mpr ⟨e, hm, by simp⟩)),
+     (sortDedup_mem _ _ _).mpr (List.mem_append_left _ (List.mem_flatMap.mpr ⟨e, hm, by simp⟩))⟩
+  have hzero_all : ∀ l : List DirectedEdgeQ, (∀ e ∈ l, edgeWindQ e.a e.b q = 0) → totalWindingEdgesQ
+      l q = 0 := fun l => by
+    induction l with
+    | nil => exact fun _ => rfl
+    | cons e _ ih =>
+      intro h; rw [totalWindingEdgesQ_cons, h e (List.mem_cons_self ..),
+        ih fun x hx => h x (List.mem_cons_of_mem _ hx)]; rfl
+  cases hys : scanYsQ es with
+  | nil =>
+    have hes : es = [] := by
+      cases es with
+      | nil => rfl
+      | cons e _ => have hc := (hendY e (List.mem_cons_self ..)).1; rw [hys] at hc; cases hc
+    subst hes
+    rw [show unionEdgesExactQ fr [] = [] from rfl, show totalWindingEdgesQ [] q = 0 from rfl,
+      fillPred_zero]; rfl
+  | cons y0 ysRest =>
+    have hhead : (scanYsQ es).head? = some y0 := by rw [hys]; rfl
+    have ⟨yL, hlast⟩ : ∃ yL, (scanYsQ es).getLast? = some yL := by
+      cases hl : (scanYsQ es).getLast? with
+      | none => exact absurd (List.getLast?_eq_none_iff.mp hl) (by rw [hys]; simp)
+      | some y => exact ⟨y, rfl⟩
+    have hy_bds := pairwise_head_last_bounds hpwY hhead hlast
+    have hout_ends : ∀ e ∈ unionEdgesExactQ fr es, e.a.y ∈ scanYsQ es ∧ e.b.y ∈ scanYsQ es := fun e
+        he => by
+        rcases unionEdgesExactQ_slab he with ⟨a, b, hsl, hem, hab⟩
+        have pr := scanSlabsQ_mem_props hpwY _ hsl
+        exact ((slabEmitQ_ends hab hem).2.2.2.2).elim (fun h => ⟨h.1 ▸ pr.2.1, h.2 ▸ pr.2.2.1⟩) fun
+          h => ⟨h.1 ▸ pr.2.2.1, h.2 ▸ pr.2.1⟩
+    have h0_of : (∀ y1 ∈ scanYsQ es, ∀ y2 ∈ scanYsQ es, (y1 ≤ q.y ∧ y2 ≤ q.y) ∨ (q.y < y1 ∧ q.y <
+        y2)) → totalWindingEdgesQ (unionEdgesExactQ fr es) q = if fillPred fr (totalWindingEdgesQ es
+        q) then 1 else 0 := fun hsep => by
+      have hz : ∀ l, (∀ e ∈ l, e.a.y ∈ scanYsQ es ∧ e.b.y ∈ scanYsQ es) → totalWindingEdgesQ l q = 0
+        := fun l hl => hzero_all l fun e hm => (edgeWindQ_xAt e.a e.b q).2.2 (hsep _ (hl e hm).1 _
+        (hl e hm).2)
+      rw [hz es hendY, hz _ hout_ends, fillPred_zero]; rfl
+    rcases scanSlabsQ_cover q.y y0 yL hhead hlast with hlt0 | hgeL | ⟨yLo, yHi, hslab, hyLo, hyHi⟩
+    · exact h0_of fun _ h1 _ h2 => Or.inr ⟨rat_lt_of_lt_of_le hlt0 (hy_bds _ h1).1,
+        rat_lt_of_lt_of_le hlt0 (hy_bds _ h2).1⟩
+    · exact h0_of fun _ h1 _ h2 => Or.inl ⟨Rat.le_trans (hy_bds _ h1).2 hgeL, Rat.le_trans (hy_bds _
+        h2).2 hgeL⟩
+    · have slp := scanSlabsQ_mem_props hpwY (yLo, yHi) hslab
+      have hle_y : ∀ y ∈ scanYsQ es, y ≤ yLo ∨ yHi ≤ y := fun y hy => if h1 : y ≤ yLo then Or.inl h1
+        else if h2 : yHi ≤ y then Or.inr h2 else absurd ⟨Rat.not_le.mp h1, Rat.not_le.mp h2⟩
+        (slp.2.2.2 y hy)
+      rw [winding_out_eq_slab fr es yLo yHi q hslab hyLo hyHi, winding_slab_decomp es (scanYsQ es)
+        yLo yHi q slp.1 hyLo hyHi hle_y hendY]
+      exact slabSweepQ_winding_on_slab fr es yLo yHi q hslab hyLo hyHi
 
-private theorem dedupMinimaAux_getElem (nextFreshId : Nat) (seen ms : List MinimaEntry)
-    (i : Nat) (hi : i < ms.length) :
-    (dedupMinimaAux nextFreshId seen ms)[i]'(by rw [dedupMinimaAux_length]; exact hi) =
-      { ms[i] with
-        cycleId := clonedCycleId nextFreshId ms[i].cycleId
-          (countMinimaKey seen ms[i].cycleId ms[i].offset +
-           countMinimaKey (ms.take i) ms[i].cycleId ms[i].offset) } := by
-  induction ms generalizing seen i with
-  | nil => simp at hi
-  | cons m rest ih =>
-    cases i with
-    | zero =>
-      unfold dedupMinimaAux countMinimaKey
-      simp
-    | succ k =>
-      have hk : k < rest.length := by simp at hi; omega
-      have hrec := ih (m :: seen) k hk
-      unfold dedupMinimaAux
-      simp only [List.getElem_cons_succ]
-      rw [hrec]
-      have hsum :
-          countMinimaKey (m :: seen) rest[k].cycleId rest[k].offset +
-            countMinimaKey (rest.take k) rest[k].cycleId rest[k].offset =
-          countMinimaKey seen rest[k].cycleId rest[k].offset +
-            countMinimaKey ((m :: rest).take (k + 1)) rest[k].cycleId rest[k].offset := by
-        simp only [List.take_succ_cons]
-        rw [countMinimaKey_cons, countMinimaKey_cons]
-        omega
-      rw [hsum]
+/-! ### Exact Canonical Idempotence (`unionEdgesExactQ_idempotent`) -/
 
-private theorem dedupMinima_getElem (ms : List MinimaEntry) (nextFreshId i : Nat)
-    (hi : i < (dedupMinima ms nextFreshId).length) (him : i < ms.length) :
-    (dedupMinima ms nextFreshId)[i] =
-      { ms[i] with
-        cycleId := clonedCycleId nextFreshId ms[i].cycleId
-          (countMinimaKey (ms.take i) ms[i].cycleId ms[i].offset) } := by
-  have hgi := dedupMinimaAux_getElem nextFreshId [] ms i him
-  have hnil : countMinimaKey [] ms[i].cycleId ms[i].offset = 0 := rfl
-  rw [hnil, Nat.zero_add] at hgi
-  exact hgi
-
-private theorem countMinimaKey_take_lt {ms : List MinimaEntry} {i j : Nat}
-    (hij : i < j) (hj : j < ms.length)
-    (hcid : ms[i].cycleId = ms[j].cycleId) (hoff : ms[i].offset = ms[j].offset) :
-    countMinimaKey (ms.take i) ms[j].cycleId ms[j].offset <
-      countMinimaKey (ms.take j) ms[j].cycleId ms[j].offset := by
-  induction ms generalizing i j with
-  | nil => simp at hj
-  | cons m rest ih =>
-    cases j with
-    | zero => omega
-    | succ j' =>
-      have hj' : j' < rest.length := by simp at hj; omega
-      cases i with
-      | zero =>
-        simp only [List.getElem_cons_zero, List.getElem_cons_succ] at hcid hoff
-        simp only [List.take_zero, List.take_succ_cons, List.getElem_cons_succ]
-        rw [countMinimaKey_cons]
-        have hzero : countMinimaKey [] rest[j'].cycleId rest[j'].offset = 0 := rfl
-        have hmatch :
-            (m.cycleId == rest[j'].cycleId && m.offset == rest[j'].offset) = true := by
-          simp [hcid, hoff]
-        rw [hzero, hmatch]
-        simp
-      | succ i' =>
-        simp only [List.getElem_cons_succ] at hcid hoff ⊢
-        simp only [List.take_succ_cons]
-        rw [countMinimaKey_cons, countMinimaKey_cons]
-        have hlt := ih (by omega : i' < j') hj' hcid hoff
-        omega
-
-/--
-  MAIN THEOREM 1 FOR POLYCLIPPING `#25`:
-  Whenever all input cycle IDs are strictly below `nextFreshId`, NO two distinct entries in
-  `dedupMinima ms nextFreshId` can share the same `(cycleId, offset)` vertex identity.
--/
-theorem dedupMinima_no_shared_vertex (ms : List MinimaEntry) (nextFreshId : Nat)
-    (hfresh : ∀ m ∈ ms, m.cycleId < nextFreshId) :
-    ∀ (i j : Nat)
-      (hi : i < (dedupMinima ms nextFreshId).length)
-      (hj : j < (dedupMinima ms nextFreshId).length),
-      i ≠ j →
-      ¬ ((dedupMinima ms nextFreshId)[i].cycleId = (dedupMinima ms nextFreshId)[j].cycleId ∧
-         (dedupMinima ms nextFreshId)[i].offset = (dedupMinima ms nextFreshId)[j].offset) := by
-  have hlt_case :
-      ∀ (i j : Nat)
-        (hi : i < (dedupMinima ms nextFreshId).length)
-        (hj : j < (dedupMinima ms nextFreshId).length),
-        i < j →
-        ¬ ((dedupMinima ms nextFreshId)[i].cycleId = (dedupMinima ms nextFreshId)[j].cycleId ∧
-           (dedupMinima ms nextFreshId)[i].offset = (dedupMinima ms nextFreshId)[j].offset) := by
-    intro i j hi hj hij ⟨hcid_eq, hoff_eq⟩
-    have hlen : (dedupMinima ms nextFreshId).length = ms.length :=
-      dedupMinimaAux_length nextFreshId [] ms
-    have him : i < ms.length := by omega
-    have hjm : j < ms.length := by omega
-    have hgi := dedupMinima_getElem ms nextFreshId i hi him
-    have hgj := dedupMinima_getElem ms nextFreshId j hj hjm
-    rw [hgi, hgj] at hcid_eq hoff_eq
-    dsimp only at hcid_eq hoff_eq
-    let occI := countMinimaKey (ms.take i) ms[i].cycleId ms[i].offset
-    let occJ := countMinimaKey (ms.take j) ms[j].cycleId ms[j].offset
-    have hci_lt : ms[i].cycleId < nextFreshId := hfresh _ (List.getElem_mem him)
-    have hcj_lt : ms[j].cycleId < nextFreshId := hfresh _ (List.getElem_mem hjm)
-    change clonedCycleId nextFreshId ms[i].cycleId occI =
-           clonedCycleId nextFreshId ms[j].cycleId occJ at hcid_eq
-    unfold clonedCycleId at hcid_eq
-    by_cases hi0 : occI = 0 <;> by_cases hj0 : occJ = 0
-    · simp only [hi0, hj0, beq_self_eq_true, ↓reduceIte] at hcid_eq
-      have hstrict := countMinimaKey_take_lt hij hjm hcid_eq hoff_eq
-      have hi_eq : countMinimaKey (ms.take i) ms[j].cycleId ms[j].offset = occI := by
-        dsimp only [occI]; rw [hcid_eq, hoff_eq]
-      rw [hi_eq] at hstrict
-      change occI < occJ at hstrict
-      omega
-    · have hjB : (occJ == 0) = false := beq_false_of_ne hj0
-      simp only [hi0, hjB, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte] at hcid_eq
-      omega
-    · have hiB : (occI == 0) = false := beq_false_of_ne hi0
-      simp only [hiB, hj0, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte] at hcid_eq
-      omega
-    · have hiB : (occI == 0) = false := beq_false_of_ne hi0
-      have hjB : (occJ == 0) = false := beq_false_of_ne hj0
-      simp only [hiB, hjB, Bool.false_eq_true, ↓reduceIte] at hcid_eq
-      have hcp : cantorPair ms[i].cycleId occI = cantorPair ms[j].cycleId occJ := by omega
-      have ⟨hcid_orig, hocc_eq⟩ := cantorPair_inj hcp
-      have hstrict := countMinimaKey_take_lt hij hjm hcid_orig hoff_eq
-      have hi_eq : countMinimaKey (ms.take i) ms[j].cycleId ms[j].offset = occI := by
-        dsimp only [occI]; rw [hcid_orig, hoff_eq]
-      rw [hi_eq] at hstrict
-      change occI < occJ at hstrict
-      omega
-  intro i j hi hj hne hboth
-  by_cases hij : i < j
-  · exact hlt_case i j hi hj hij hboth
-  · exact hlt_case j i hj hi (by omega) ⟨hboth.1.symm, hboth.2.symm⟩
-
-/--
-  MAIN THEOREM 2 FOR POLYCLIPPING `#25`:
-  `dedupMinima` preserves list length and every entry's `offset`, `polytype`, and `isOpen`,
-  leaves first occurrences (`occ = 0`) with their original `cycleId`, and maps any two local
-  minima of the SAME cycle at the SAME duplicate attachment count `occ` to the SAME cloned
-  cycle ID.
--/
-theorem dedupMinima_preserves_metadata (ms : List MinimaEntry) (nextFreshId : Nat) :
-    (dedupMinima ms nextFreshId).length = ms.length ∧
-    (∀ (i : Nat) (hi : i < ms.length) (ho : i < (dedupMinima ms nextFreshId).length),
-      (dedupMinima ms nextFreshId)[i].offset = ms[i].offset ∧
-      (dedupMinima ms nextFreshId)[i].polytype = ms[i].polytype ∧
-      (dedupMinima ms nextFreshId)[i].isOpen = ms[i].isOpen ∧
-      (countMinimaKey (ms.take i) ms[i].cycleId ms[i].offset = 0 →
-        (dedupMinima ms nextFreshId)[i].cycleId = ms[i].cycleId)) ∧
-    (∀ (i j : Nat) (hi : i < ms.length) (hj : j < ms.length)
-       (hoi : i < (dedupMinima ms nextFreshId).length)
-       (hoj : j < (dedupMinima ms nextFreshId).length),
-      ms[i].cycleId = ms[j].cycleId →
-      countMinimaKey (ms.take i) ms[i].cycleId ms[i].offset =
-        countMinimaKey (ms.take j) ms[j].cycleId ms[j].offset →
-      (dedupMinima ms nextFreshId)[i].cycleId = (dedupMinima ms nextFreshId)[j].cycleId) := by
-  refine ⟨dedupMinimaAux_length nextFreshId [] ms, ?_, ?_⟩
-  · intro i hi ho
-    have hgi := dedupMinima_getElem ms nextFreshId i ho hi
-    rw [hgi]
-    dsimp only
-    refine ⟨rfl, rfl, rfl, ?_⟩
-    intro hocc0
-    rw [hocc0]
-    rfl
-  · intro i j hi hj hoi hoj hcid hocc
-    have hgi := dedupMinima_getElem ms nextFreshId i hoi hi
-    have hgj := dedupMinima_getElem ms nextFreshId j hoj hj
-    rw [hgi, hgj]
-    dsimp only
-    rw [hocc, hcid]
-
-/-! ## 3. PolyClipping `#27`: `IsInputTriangleARegion` Exact Third-Unit Centroid -/
-
-/-- Specification of overflow-safe Euclidean division by 3 of `s0 + s1 + s2`. -/
-theorem div3Floor_spec (s0 s1 s2 : Int) :
-    let (q, r) := div3Floor s0 s1 s2
-    s0 + s1 + s2 = 3 * q + r ∧ 0 ≤ r ∧ r < 3 := by
-  unfold div3Floor
-  dsimp only
-  omega
-
-/--
-  Exact centroid cross-product identities:
-  `crossCentroid3 a b c0 c1 c2` equals BOTH the sum of vertex cross products
-  `cross2 a b c0 + cross2 a b c1 + cross2 a b c2` AND the quotient-remainder form
-  `3 * cross2 a b ⟨qx, qy, 0⟩ + (b.x - a.x) * ry - (b.y - a.y) * rx`.
--/
-theorem crossCentroid3_eq_sum (a b c0 c1 c2 : Point64) :
-    let (qx, rx) := div3Floor c0.x c1.x c2.x
-    let (qy, ry) := div3Floor c0.y c1.y c2.y
-    crossCentroid3 a b c0 c1 c2 =
-      cross2 a b c0 + cross2 a b c1 + cross2 a b c2 ∧
-    crossCentroid3 a b c0 c1 c2 =
-      3 * cross2 a b ⟨qx, qy, 0⟩ + (b.x - a.x) * ry - (b.y - a.y) * rx := by
-  have hx := div3Floor_spec c0.x c1.x c2.x
-  have hy := div3Floor_spec c0.y c1.y c2.y
-  dsimp only at hx hy ⊢
-  unfold crossCentroid3 cross2
-  constructor <;> grind
-
-/--
-  MAIN THEOREM FOR POLYCLIPPING `#27`:
-  For ANY non-degenerate triangle `(c0, c1, c2)` (`cross2 c0 c1 c2 ≠ 0`), ALL THREE edge
-  cross products against the exact third-unit centroid equal `cross2 c0 c1 c2` — strictly
-  nonzero and strictly on the interior side of every triangle edge.
--/
-theorem centroid3_strictly_inside_triangle (c0 c1 c2 : Point64)
-    (hnd : cross2 c0 c1 c2 ≠ 0) :
-    crossCentroid3 c0 c1 c0 c1 c2 = cross2 c0 c1 c2 ∧
-    crossCentroid3 c1 c2 c0 c1 c2 = cross2 c0 c1 c2 ∧
-    crossCentroid3 c2 c0 c0 c1 c2 = cross2 c0 c1 c2 ∧
-    crossCentroid3 c0 c1 c0 c1 c2 ≠ 0 ∧
-    crossCentroid3 c1 c2 c0 c1 c2 ≠ 0 ∧
-    crossCentroid3 c2 c0 c0 c1 c2 ≠ 0 := by
-  have h1 : crossCentroid3 c0 c1 c0 c1 c2 = cross2 c0 c1 c2 := by
-    unfold crossCentroid3 cross2; grind
-  have h2 : crossCentroid3 c1 c2 c0 c1 c2 = cross2 c0 c1 c2 := by
-    unfold crossCentroid3 cross2; grind
-  have h3 : crossCentroid3 c2 c0 c0 c1 c2 = cross2 c0 c1 c2 := by
-    unfold crossCentroid3 cross2; grind
-  refine ⟨h1, h2, h3, ?_, ?_, ?_⟩ <;> omega
-
-/--
-  Concrete PolyClipping `#27` witness on unit right triangle `[(0,0), (1,0), (0,1)]`:
-  the half-unit rounded centroid `(1, 1)` lands ON the scaled hypotenuse `(2,0)-(0,2)`
-  (`cross2 = 0`), whereas exact `crossCentroid3` equals `1 ≠ 0` on all three edges.
--/
-theorem issue27_halfUnit_fails_centroid3_succeeds :
-    let c0 : Point64 := ⟨0, 0, 0⟩
-    let c1 : Point64 := ⟨1, 0, 0⟩
-    let c2 : Point64 := ⟨0, 1, 0⟩
-    roundRat ((2 : Rat) / 3) = 1 ∧
-    cross2 ⟨2, 0, 0⟩ ⟨0, 2, 0⟩ ⟨1, 1, 0⟩ = 0 ∧
-    crossCentroid3 c0 c1 c0 c1 c2 = 1 ∧
-    crossCentroid3 c1 c2 c0 c1 c2 = 1 ∧
-    crossCentroid3 c2 c0 c0 c1 c2 = 1 := by
-  refine ⟨?_, by decide, by decide, by decide, by decide⟩
-  have hmk : ((2 : Rat) / 3) = mkRat 2 3 := by
-    rw [Rat.mkRat_eq_div]; rfl
-  rw [hmk]
-  decide
-
-/-! ## 4. PolyClipping `#28`: `IsValidAelOrder` Exact Non-Crossing Side Test (`i == 0`) -/
-
-private theorem rat_ne_zero_of_pos {x : Rat} (hx : 0 < x) : x ≠ 0 := by
-  intro hz; rw [hz] at hx; exact Rat.lt_irrefl hx
-
-private theorem rat_intCast_le {a b : Int} (h : a ≤ b) : (a : Rat) ≤ (b : Rat) := by
-  rw [Rat.le_iff_sub_nonneg]
-  have heq : (b : Rat) - (a : Rat) = ((b - a : Int) : Rat) := by rw [Rat.intCast_sub]
-  rw [heq]
-  exact Rat.intCast_nonneg.mpr (by omega)
-
-/--
-  MAIN THEOREM FOR POLYCLIPPING `#28` (`IsValidAelOrder` exact non-crossing side test):
-  When `newcomer` is collinear with `resident.top` (`cross2 resident.top newcomer.bot
-  newcomer.top = 0`) and `s := cross2 resident.bot resident.top newcomer.bot ≠ 0`, the exact
-  rational x-order between `resident` and `newcomer` is strictly constant on the entire
-  interval `(resident.top.y, newcomer.bot.y]` and equals the sign of `s` (matching
-  `isValidAelOrderZeroTurn`).
--/
-theorem isValidAelOrder_zeroTurn_exactX_all_y (resident newcomer : ActiveEdge)
-    (hr_dy : resident.top.y < resident.bot.y)
-    (hn_dy : newcomer.top.y < newcomer.bot.y)
-    (hbot_lo : resident.top.y < newcomer.bot.y)
-    (hbot_hi : newcomer.bot.y ≤ resident.bot.y)
-    (hzero : cross2 resident.top newcomer.bot newcomer.top = 0)
-    (hs_ne : cross2 resident.bot resident.top newcomer.bot ≠ 0) :
-    let s := cross2 resident.bot resident.top newcomer.bot
-    ∀ y' : Rat, (resident.top.y : Rat) < y' → y' ≤ (newcomer.bot.y : Rat) →
-      (exactXQ resident y' < exactXQ newcomer y' ↔ s > 0) ∧
-      (exactXQ newcomer y' < exactXQ resident y' ↔ s < 0) ∧
-      (isValidAelOrderZeroTurn resident newcomer = true ↔
-        exactXQ resident y' < exactXQ newcomer y') ∧
-      (isValidAelOrderZeroTurn resident newcomer = false ↔
-        exactXQ newcomer y' < exactXQ resident y') := by
-  dsimp only
-  intro y' hy_lo hy_hi
-  have _ : y' ≤ (resident.bot.y : Rat) := Rat.le_trans hy_hi (rat_intCast_le hbot_hi)
-  let s : Int := cross2 resident.bot resident.top newcomer.bot
-  let dyR : Int := resident.bot.y - resident.top.y
-  let dyN : Int := newcomer.bot.y - newcomer.top.y
-  let dyNR : Int := newcomer.bot.y - resident.top.y
-  have hdyR_pos : (0 : Int) < dyR := by dsimp only [dyR]; omega
-  have hdyN_pos : (0 : Int) < dyN := by dsimp only [dyN]; omega
-  have hdyNR_pos : (0 : Int) < dyNR := by dsimp only [dyNR]; omega
-  have hdyRQ : (0 : Rat) < (dyR : Rat) := Rat.intCast_pos.mpr hdyR_pos
-  have hdyNQ : (0 : Rat) < (dyN : Rat) := Rat.intCast_pos.mpr hdyN_pos
-  have hdyNRQ : (0 : Rat) < (dyNR : Rat) := Rat.intCast_pos.mpr hdyNR_pos
-  have hneR : (dyR : Rat) ≠ 0 := rat_ne_zero_of_pos hdyRQ
-  have hneN : (dyN : Rat) ≠ 0 := rat_ne_zero_of_pos hdyNQ
-  have hneNR : (dyNR : Rat) ≠ 0 := rat_ne_zero_of_pos hdyNRQ
-  -- Anchor `exactXQ resident y'` at `resident.top`.
-  have hres_eq :
-      exactXQ resident y' =
-        (resident.top.x : Rat) +
-        ((resident.bot.x - resident.top.x : Int) : Rat) *
-          (y' - (resident.top.y : Rat)) / (dyR : Rat) := by
-    unfold exactXQ
-    dsimp only [dyR] at hneR ⊢
-    simp only [Rat.intCast_sub] at hneR ⊢
-    grind
-  -- Anchor `exactXQ newcomer y'` at `resident.top` using collinearity `hzero`.
-  have hzeroQ :
-      ((newcomer.bot.x : Rat) - (resident.top.x : Rat)) *
-        ((newcomer.top.y : Rat) - (newcomer.bot.y : Rat)) -
-      ((newcomer.bot.y : Rat) - (resident.top.y : Rat)) *
-        ((newcomer.top.x : Rat) - (newcomer.bot.x : Rat)) = 0 := by
-    have h0 : ((cross2 resident.top newcomer.bot newcomer.top : Int) : Rat) = 0 := by
-      rw [hzero]; rfl
-    unfold cross2 at h0
-    simp only [Rat.intCast_sub, Rat.intCast_mul] at h0
-    exact h0
-  have hnew_eq :
-      exactXQ newcomer y' =
-        (resident.top.x : Rat) +
-        ((newcomer.bot.x - resident.top.x : Int) : Rat) *
-          (y' - (resident.top.y : Rat)) / (dyNR : Rat) := by
-    unfold exactXQ
-    dsimp only [dyN, dyNR] at hneN hneNR ⊢
-    simp only [Rat.intCast_sub] at hneN hneNR ⊢
-    grind
-  -- Exact rational difference `exactXQ newcomer y' - exactXQ resident y'`.
-  have hdiff_num :
-      ((newcomer.bot.x - resident.top.x : Int) : Rat) * (dyR : Rat) -
-      ((resident.bot.x - resident.top.x : Int) : Rat) * (dyNR : Rat) = (s : Rat) := by
-    dsimp only [s, dyR, dyNR]; unfold cross2
-    simp only [Rat.intCast_sub, Rat.intCast_mul]
-    grind
-  have hfrac_sub : ∀ (a b d1 d2 : Rat), d1 ≠ 0 → d2 ≠ 0 →
-      a / d1 - b / d2 = (a * d2 - b * d1) / (d1 * d2) := by
-    intro a b d1 d2 hd1 hd2; grind
-  have hdiff :
-      exactXQ newcomer y' - exactXQ resident y' =
-        ((y' - (resident.top.y : Rat)) * (s : Rat)) / ((dyNR * dyR : Int) : Rat) := by
-    rw [hnew_eq, hres_eq]
-    have hcancel :
-        ((resident.top.x : Rat) +
-          ((newcomer.bot.x - resident.top.x : Int) : Rat) *
-            (y' - (resident.top.y : Rat)) / (dyNR : Rat)) -
-        ((resident.top.x : Rat) +
-          ((resident.bot.x - resident.top.x : Int) : Rat) *
-            (y' - (resident.top.y : Rat)) / (dyR : Rat)) =
-        (((newcomer.bot.x - resident.top.x : Int) : Rat) *
-          (y' - (resident.top.y : Rat))) / (dyNR : Rat) -
-        (((resident.bot.x - resident.top.x : Int) : Rat) *
-          (y' - (resident.top.y : Rat))) / (dyR : Rat) := by grind
-    rw [hcancel, hfrac_sub _ _ _ _ hneNR hneR, Rat.intCast_mul]
-    congr 1
-    rw [← hdiff_num]
-    grind
-  have hden_pos : (0 : Rat) < ((dyNR * dyR : Int) : Rat) :=
-    Rat.intCast_pos.mpr (Int.mul_pos hdyNR_pos hdyR_pos)
-  have hden_ne : ((dyNR * dyR : Int) : Rat) ≠ 0 := rat_ne_zero_of_pos hden_pos
-  have hdy'_pos : 0 < y' - (resident.top.y : Rat) := (Rat.lt_iff_sub_pos _ _).mp hy_lo
-  have hiff_pos : exactXQ resident y' < exactXQ newcomer y' ↔ s > 0 := by
-    rw [Rat.lt_iff_sub_pos, hdiff]
-    constructor
-    · intro hpos
-      have hmul :
-          0 < (((y' - (resident.top.y : Rat)) * (s : Rat)) / ((dyNR * dyR : Int) : Rat)) *
-              ((dyNR * dyR : Int) : Rat) := Rat.mul_pos hpos hden_pos
-      rw [Rat.div_mul_cancel hden_ne] at hmul
-      by_cases hs : s > 0
-      · exact hs
-      · have hs_le : (s : Rat) ≤ 0 := rat_intCast_le (by omega)
-        have hneg_s : 0 ≤ -(s : Rat) := by
-          have := (Rat.le_iff_sub_nonneg _ _).mp hs_le; grind
-        have hprod_le : (y' - (resident.top.y : Rat)) * (s : Rat) ≤ 0 := by
-          have hnn := Rat.mul_nonneg (Rat.le_of_lt hdy'_pos) hneg_s
-          rw [Rat.le_iff_sub_nonneg]
-          have : 0 - (y' - (resident.top.y : Rat)) * (s : Rat) =
-                 (y' - (resident.top.y : Rat)) * (-(s : Rat)) := by grind
-          rw [this]; exact hnn
-        exact absurd hmul (Rat.not_lt.mpr hprod_le)
-    · intro hs
-      rw [Rat.div_def]
-      exact Rat.mul_pos (Rat.mul_pos hdy'_pos (Rat.intCast_pos.mpr hs))
-        (Rat.inv_pos.mpr hden_pos)
-  have hiff_neg : exactXQ newcomer y' < exactXQ resident y' ↔ s < 0 := by
-    rw [Rat.lt_iff_sub_pos]
-    have hdiff_neg :
-        exactXQ resident y' - exactXQ newcomer y' =
-          ((y' - (resident.top.y : Rat)) * ((-s : Int) : Rat)) / ((dyNR * dyR : Int) : Rat) := by
-      rw [Rat.intCast_neg]
-      have : exactXQ resident y' - exactXQ newcomer y' =
-             -(exactXQ newcomer y' - exactXQ resident y') := by grind
-      rw [this, hdiff, Rat.div_def, Rat.div_def]; grind
-    rw [hdiff_neg]
-    constructor
-    · intro hpos
-      have hmul :
-          0 < (((y' - (resident.top.y : Rat)) * ((-s : Int) : Rat)) /
-                ((dyNR * dyR : Int) : Rat)) * ((dyNR * dyR : Int) : Rat) :=
-        Rat.mul_pos hpos hden_pos
-      rw [Rat.div_mul_cancel hden_ne] at hmul
-      by_cases hs : s < 0
-      · exact hs
-      · have hns_le : ((-s : Int) : Rat) ≤ 0 := rat_intCast_le (by omega)
-        have hpos_s : 0 ≤ -((-s : Int) : Rat) := by
-          have := (Rat.le_iff_sub_nonneg _ _).mp hns_le; grind
-        have hprod_le : (y' - (resident.top.y : Rat)) * ((-s : Int) : Rat) ≤ 0 := by
-          have hnn := Rat.mul_nonneg (Rat.le_of_lt hdy'_pos) hpos_s
-          rw [Rat.le_iff_sub_nonneg]
-          have : 0 - (y' - (resident.top.y : Rat)) * ((-s : Int) : Rat) =
-                 (y' - (resident.top.y : Rat)) * (-((-s : Int) : Rat)) := by grind
-          rw [this]; exact hnn
-        exact absurd hmul (Rat.not_lt.mpr hprod_le)
-    · intro hs
-      rw [Rat.div_def]
-      exact Rat.mul_pos (Rat.mul_pos hdy'_pos (Rat.intCast_pos.mpr (by omega : 0 < -s)))
-        (Rat.inv_pos.mpr hden_pos)
-  have hbool : isValidAelOrderZeroTurn resident newcomer = decide (s > 0) := by
-    unfold isValidAelOrderZeroTurn
-    rw [crossProductSign64_exact, crossProductSign64_exact, hzero]
-    have htri0 : triSign 0 = 0 := rfl
-    have hnh : resident.isHorizontal = false := by
-      unfold ActiveEdge.isHorizontal
-      exact beq_false_of_ne (by omega : resident.top.y ≠ resident.bot.y)
-    have hts_ne : triSign s ≠ 0 := by
-      unfold triSign
-      by_cases hp : s > 0 <;> by_cases hn : s < 0 <;> simp [hp, hn] <;> omega
-    have hts_neB : (triSign s != 0) = true := bne_iff_ne.mpr hts_ne
-    have hts_gt : decide (triSign s > 0) = decide (s > 0) := by
-      unfold triSign
-      by_cases hp : s > 0 <;> by_cases hn : s < 0 <;> simp [hp, hn] <;> omega
-    change (if (triSign 0 == 0 && !resident.isHorizontal && (triSign s != 0)) = true then
-              decide (triSign s > 0) else false) = decide (s > 0)
-    rw [htri0, hnh, hts_neB]
-    simp [hts_gt]
-  refine ⟨hiff_pos, hiff_neg, ?_, ?_⟩
-  · rw [hbool, decide_eq_true_eq]; exact hiff_pos.symm
-  · rw [hbool, decide_eq_false_iff_not, hiff_neg]
-    dsimp only [s] at hs_ne ⊢
-    omega
-
-/--
-  Concrete verification on PolyClipping `#28`'s `resident = (6,8)->(9,1)` and
-  `newcomer = (7,5)->(8,3)`: `cross2 = 0`, `s = -2 < 0`, `isValidAelOrderZeroTurn = false`,
-  and `exactX newcomer 5 = 7 < 51/7 = exactX resident 5`.
--/
-theorem issue28_concrete_order :
-    let resident : ActiveEdge := ⟨⟨6, 8, 0⟩, ⟨9, 1, 0⟩, 7⟩
-    let newcomer : ActiveEdge := ⟨⟨7, 5, 0⟩, ⟨8, 3, 0⟩, 7⟩
-    cross2 resident.top newcomer.bot newcomer.top = 0 ∧
-    cross2 resident.bot resident.top newcomer.bot < 0 ∧
-    isValidAelOrderZeroTurn resident newcomer = false ∧
-    exactX newcomer 5 < exactX resident 5 := by
-  refine ⟨by decide, by decide, by decide, ?_⟩
-  unfold exactX
-  dsimp only
-  rw [Rat.lt_iff_sub_pos]
-  have hsub :
-      (((6 : Int) : Rat) + (((9 - 6) * (8 - 5) : Int) : Rat) / ((8 - 1 : Int) : Rat)) -
-      (((7 : Int) : Rat) + (((8 - 7) * (5 - 5) : Int) : Rat) / ((5 - 3 : Int) : Rat)) =
-      ((2 : Int) : Rat) * ((7 : Int) : Rat)⁻¹ := by
-    rw [Rat.div_def, Rat.div_def]; grind
-  rw [hsub]
-  exact Rat.mul_pos (Rat.intCast_pos.mpr (by omega))
-    (Rat.inv_pos.mpr (Rat.intCast_pos.mpr (by omega)))
-
-/-! ## 5. Refined E2 (`CheckJoinLeft` / `CheckJoinRight` Rounded-Crossing Hausdorff Bound) -/
-
-private theorem rat_sq_nonneg (x : Rat) : 0 ≤ x * x := by
-  by_cases hx : 0 ≤ x
-  · exact Rat.mul_nonneg hx hx
-  · have hlt : x < 0 := Rat.not_le.mp hx
-    have hnx : 0 ≤ -x := by
-      have hpos := (Rat.lt_iff_sub_pos _ _).mp hlt
-      have heq : (0 : Rat) - x = -x := by grind
-      rw [heq] at hpos
-      exact Rat.le_of_lt hpos
-    have heq : x * x = (-x) * (-x) := by grind
-    rw [heq]
-    exact Rat.mul_nonneg hnx hnx
-
-private theorem rat_inv_nonneg_of_nonneg {x : Rat} (hx : 0 ≤ x) : 0 ≤ x⁻¹ := by
-  by_cases h0 : x = 0
-  · subst h0; rw [Rat.inv_zero]; exact Rat.le_refl
-  · have hpos : 0 < x := by
-      by_cases hlt : 0 < x
-      · exact hlt
-      · exact absurd (Rat.le_antisymm (Rat.not_lt.mp hlt) hx) h0
-    exact Rat.le_of_lt (Rat.inv_pos.mpr hpos)
-
-private theorem perpDistSqQ_nonneg (p a b : PointQ) : 0 ≤ perpDistSqQ p a b := by
-  unfold perpDistSqQ
-  rw [Rat.div_def]
-  exact Rat.mul_nonneg (rat_sq_nonneg _)
-    (rat_inv_nonneg_of_nonneg (rat_add_nonneg_of_nonneg (rat_sq_nonneg _) (rat_sq_nonneg _)))
-
-/--
-  MAIN THEOREM FOR REFINED E2 (`CheckJoinLeft` / `CheckJoinRight` Hausdorff bound):
-  Because `adjTop` lies trivially on the line `(adjBot, adjTop)`, for ANY rounded crossing `pt`
-  and ANY convex parameter `t ∈ [0, 1]`, the interpolated point `p(t) = (1 - t)·pt + t·adjTop`
-  satisfies:
-    `perpDistSqQ p(t) adjBot adjTop = (1 - t)^2 * perpDistSqQ pt adjBot adjTop`
-    `≤ perpDistSqQ pt adjBot adjTop ≤ τSq`.
-  Hence bounding `perpDistSqQ pt adjBot adjTop ≤ τSq` at `pt` bounds the entire merged edge.
--/
-theorem checkJoin_roundedCrossing_dist_bound
-    (pt adjBot adjTop : PointQ) (t τSq : Rat)
-    (ht0 : 0 ≤ t) (ht1 : t ≤ 1)
-    (hpt : perpDistSqQ pt adjBot adjTop ≤ τSq) :
-    perpDistSqQ (lerpPtQ pt adjTop t) adjBot adjTop =
-      (1 - t) * (1 - t) * perpDistSqQ pt adjBot adjTop ∧
-    perpDistSqQ (lerpPtQ pt adjTop t) adjBot adjTop ≤ perpDistSqQ pt adjBot adjTop ∧
-    perpDistSqQ (lerpPtQ pt adjTop t) adjBot adjTop ≤ τSq := by
-  have hcross :
-      crossQ adjBot adjTop (lerpPtQ pt adjTop t) = (1 - t) * crossQ adjBot adjTop pt := by
-    unfold crossQ lerpPtQ
-    grind
-  have hscale :
-      perpDistSqQ (lerpPtQ pt adjTop t) adjBot adjTop =
-        (1 - t) * (1 - t) * perpDistSqQ pt adjBot adjTop := by
-    unfold perpDistSqQ
-    rw [hcross, Rat.div_def, Rat.div_def]
-    grind
-  have hle_pt :
-      perpDistSqQ (lerpPtQ pt adjTop t) adjBot adjTop ≤ perpDistSqQ pt adjBot adjTop := by
-    rw [hscale, Rat.le_iff_sub_nonneg]
-    have hfac :
-        perpDistSqQ pt adjBot adjTop - (1 - t) * (1 - t) * perpDistSqQ pt adjBot adjTop =
-          (t * (2 - t)) * perpDistSqQ pt adjBot adjTop := by grind
-    rw [hfac]
-    have h2t : 0 ≤ 2 - t := by
-      have h1t : 0 ≤ 1 - t := (Rat.le_iff_sub_nonneg _ _).mp ht1
-      have h2eq : (2 : Rat) - t = 1 + (1 - t) := by grind
-      rw [h2eq]
-      exact rat_add_nonneg_of_nonneg (by decide : (0 : Rat) ≤ 1) h1t
-    exact Rat.mul_nonneg (Rat.mul_nonneg ht0 h2t) (perpDistSqQ_nonneg pt adjBot adjTop)
-  exact ⟨hscale, hle_pt, Rat.le_trans hle_pt hpt⟩
-
-/--
-  Concrete E2 witness from `Polygons.txt`: literally identical edges `(650,500) -> (700,100)`
-  after grid rounding of crossing `pt = (665, 378)` have `cross2 = -100 ≠ 0` (so zero-tolerance
-  `canJoinCollinearEdges` rejects them!), yet exact squared perpendicular distance is only
-  `4 / 65 > 0` (`≈ 0.0615`, well below sub-pixel rounding tolerance).
--/
-theorem checkJoin_identical_edges_rounded_crossing_nonzero_dist :
-    let adjBot : Point64 := ⟨650, 500, 0⟩
-    let adjTop : Point64 := ⟨700, 100, 0⟩
-    let pt     : Point64 := ⟨665, 378, 0⟩
-    let e      : ActiveEdge := ⟨pt, adjTop, 665⟩
-    let adj    : ActiveEdge := ⟨adjBot, adjTop, 665⟩
-    cross2 adjBot adjTop pt ≠ 0 ∧
-    canJoinCollinearEdges e adj pt = false ∧
-    perpDistSqQ pt.toPointQ adjBot.toPointQ adjTop.toPointQ = (4 : Rat) / 65 ∧
-    perpDistSqQ pt.toPointQ adjBot.toPointQ adjTop.toPointQ > 0 := by
-  have hdist :
-      perpDistSqQ (⟨665, 378, 0⟩ : Point64).toPointQ
-        (⟨650, 500, 0⟩ : Point64).toPointQ
-        (⟨700, 100, 0⟩ : Point64).toPointQ = (4 : Rat) / 65 := by
-    unfold perpDistSqQ crossQ Point64.toPointQ
-    dsimp only
-    rw [Rat.div_def, Rat.div_def]
-    grind
-  refine ⟨by decide, by decide, hdist, ?_⟩
-  rw [hdist]
-  show (0 : Rat) < (4 : Rat) / 65
-  rw [Rat.lt_iff_sub_pos]
-  have hsub : (4 : Rat) / 65 - 0 = ((4 : Int) : Rat) * ((65 : Int) : Rat)⁻¹ := by
-    rw [Rat.div_def]; grind
-  rw [hsub]
-  exact Rat.mul_pos (Rat.intCast_pos.mpr (by omega))
-    (Rat.inv_pos.mpr (Rat.intCast_pos.mpr (by omega)))
+private theorem segIntersectPtQ_sound {e1 e2 : DirectedEdgeQ} {p : PtQ} (hnh1 : e1.a.y ≠ e1.b.y)
+    (hnh2 : e2.a.y ≠ e2.b.y) (hint : segIntersectPtQ e1 e2 = some p) : ptOnClosedSegQ p e1.a e1.b =
+    true ∧ ptOnClosedSegQ p e2.a e2.b = true ∧ e1 ≠ e2 := by
+  have hdy1 := r_sub_ne_zero hnh1.symm; have hdy2 := r_sub_ne_zero hnh2.symm
+  unfold segIntersectPtQ at hint; dsimp only at hint
+  by_cases hd0 : ((e1.b.y - e1.a.y) * (e2.b.x - e2.a.x) -
+      (e2.b.y - e2.a.y) * (e1.b.x - e1.a.x)) == 0
+  · rw [ite_eq_left hd0] at hint; cases hint
+  · rw [ite_eq_right hd0] at hint
+    have hdet : (e1.b.y - e1.a.y) * (e2.b.x - e2.a.x) - (e2.b.y - e2.a.y) * (e1.b.x - e1.a.x) ≠ 0 :=
+      fun h => hd0 (beq_iff_eq.mpr h)
+    have cr := cramer_eval_eq e1.a.x e1.a.y (e1.b.x - e1.a.x) (e1.b.y - e1.a.y) e2.a.x e2.a.y
+      (e2.b.x - e2.a.x) (e2.b.y - e2.a.y) hdet
+    dsimp only at cr
+    generalize ((e1.a.x - e2.a.x) * (e2.b.y - e2.a.y) - (e1.a.y - e2.a.y) * (e2.b.x - e2.a.x)) / _ =
+      t1 at hint cr
+    generalize ((e1.a.x - e2.a.x) * (e1.b.y - e1.a.y) - (e1.a.y - e2.a.y) * (e1.b.x - e1.a.x)) / _ =
+      t2 at hint cr
+    by_cases hb : (decide (0 ≤ t1) && decide (t1 ≤ 1) && decide (0 ≤ t2) && decide (t2 ≤ 1)) = true
+    · rw [ite_eq_left hb] at hint; injection hint with hp; subst hp
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hb
+      have hb1 := rat_lerp_bounds e1.a.y e1.b.y t1 hb.1.1.1 hb.1.1.2
+      have hb2 := rat_lerp_bounds e2.a.y e2.b.y t2 hb.1.2 hb.2
+      have hx_at : ∀ (a b : PtQ) (t : Rat), b.y - a.y ≠ 0 → a.x + t * (b.x - a.x) = xAtYQ a b (a.y +
+          t * (b.y - a.y)) := fun a b t hdy => by
+        unfold xAtYQ; rw [Rat.add_comm a.y, r_add_sub_cancel, Rat.mul_assoc t,
+          Rat.mul_comm (b.y - a.y), ← Rat.mul_assoc t, r_mul_div_cancel hdy]
+      exact ⟨(ptOnClosedSegQ_iff hnh1 _).mpr ⟨hb1.1, hb1.2, hx_at e1.a e1.b t1 hdy1⟩,
+        (ptOnClosedSegQ_iff hnh2 _).mpr ⟨cr.2.symm ▸ hb2.1, cr.2.symm ▸ hb2.2,
+          by dsimp only; rw [cr.1, cr.2]; exact hx_at e2.a e2.b t2 hdy2⟩,
+        fun h => hdet (h ▸ Rat.sub_self)⟩
+    · rw [ite_eq_right hb] at hint; cases hint
+private theorem scanYsQ_union_subset (fr : FillRule) (es : List DirectedEdgeQ) : ∀ y ∈ scanYsQ
+    (unionEdgesExactQ fr es), y ∈ scanYsQ es := by
+  have hbf := unionEdgesExactQ_noZeroWidthBridges fr es; have hpwY := scanYsQ_pairwise es
+  have hends : ∀ {e}, e ∈ unionEdgesExactQ fr es → e.a.y ≠ e.b.y ∧ e.a.y ∈ scanYsQ es ∧ e.b.y ∈
+      scanYsQ es := fun he => by
+    rcases unionEdgesExactQ_slab he with ⟨a, b, hs, hem, hab⟩
+    have pr := scanSlabsQ_mem_props hpwY _ hs; have en := slabEmitQ_ends hab hem
+    exact ⟨en.2.1, en.2.2.2.2.elim (fun h => ⟨h.1 ▸ pr.2.1, h.2 ▸ pr.2.2.1⟩) fun h => ⟨h.1 ▸
+      pr.2.2.1, h.2 ▸ pr.2.1⟩⟩
+  intro y hy; unfold scanYsQ at hy
+  rcases List.mem_append.mp ((sortDedup_mem _ _ y).mp hy) with hend | hcr
+  · rcases List.mem_flatMap.mp hend with ⟨e, he, hy_e⟩
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hy_e
+    exact hy_e.elim (fun h => h ▸ (hends he).2.1) fun h => h ▸ (hends he).2.2
+  · rcases List.mem_flatMap.mp hcr with ⟨e1, he1, hcr'⟩
+    rcases List.mem_filterMap.mp hcr' with ⟨e2, he2, hopt⟩
+    cases hint : segIntersectPtQ e1 e2 with
+    | none => rw [hint] at hopt; cases hopt
+    | some p =>
+      rw [hint] at hopt; simp only [Option.map_some, Option.some.injEq] at hopt
+      have hsnd := segIntersectPtQ_sound (hends he1).1 (hends he2).1 hint
+      have hnot_st : ptStrictOnSegQ p e1.a e1.b = false := Bool.eq_false_iff.mpr fun h => by
+        have hf := hbf.2.2 e1 he1 e2 he2 hsnd.2.2 p h; rw [hsnd.2.1] at hf; cases hf
+      unfold ptStrictOnSegQ at hnot_st; rw [hsnd.1, Bool.and_true] at hnot_st; rw [← hopt]
+      by_cases ha : p = e1.a
+      · exact ha ▸ (hends he1).2.1
+      · by_cases hb : p = e1.b
+        · exact hb ▸ (hends he1).2.2
+        · simp [bne_iff_ne.mpr ha, bne_iff_ne.mpr hb] at hnot_st
+private theorem countP_uniq_one (l : List DirectedEdgeQ) (e : DirectedEdgeQ) (yMid xm : Rat) (hnd :
+    l.Nodup) (hm : e ∈ l) (hx : xAtYQ e.a e.b yMid = xm) (hu : ∀ e' ∈ l, xAtYQ e'.a e'.b yMid = xm →
+    e' = e) : l.countP (fun x => decide (xAtYQ x.a x.b yMid = xm)) = 1 := by
+  induction l with
+  | nil => exact nomatch hm
+  | cons y ys ihl =>
+    have p := List.nodup_cons.mp hnd; simp only [List.countP_cons]
+    refine (List.mem_cons.mp hm).elim (fun hey => ?_) (fun hmt => ?_)
+    · subst hey; simp [hx, List.countP_eq_zero.mpr fun z hz hd =>
+        p.1 ((hu z (List.mem_cons_of_mem _ hz) (of_decide_eq_true hd)) ▸ hz)]
+    · simp [show xAtYQ y.a y.b yMid ≠ xm from fun h => p.1 ((hu y (List.mem_cons_self ..) h) ▸ hmt),
+        ihl p.2 hmt fun z hz => hu z (List.mem_cons_of_mem _ hz)]
+private theorem slabEmitQ_idempotent_on_slab (fr fr' : FillRule) (es : List DirectedEdgeQ) (h1 :
+    fillPred fr' 1 = true) (h0 : fillPred fr' 0 = false) (yLo yHi : Rat) (hsl : (yLo, yHi) ∈
+    scanSlabsQ (scanYsQ es)) : slabEmitQ fr' (unionEdgesExactQ fr es) yLo yHi = slabEmitQ fr es yLo
+    yHi := by
+  have hpwY := scanYsQ_pairwise es; have hyLt := (scanSlabsQ_mem_props hpwY (yLo, yHi) hsl).1
+  have hneY : yLo ≠ yHi := fun h => Rat.lt_irrefl (h ▸ hyLt)
+  let yMid := (yLo + yHi) / 2
+  let up := slabUpQ es yLo yHi; let dn := slabDnQ es yLo yHi
+  let up' := slabUpQ (unionEdgesExactQ fr es) yLo yHi
+  let dn' := slabDnQ (unionEdgesExactQ fr es) yLo yHi
+  let emit := slabEmitQ fr es yLo yHi; let xs' := slabXsQ up' dn' yMid
+  have huniq := (slabEmitQ_spec fr es yLo yHi hyLt).2.1
+  have hspan : ∀ x ∈ up ++ dn, x.a.y ≠ x.b.y := fun x hx => span_nh hyLt (slabUpDn_span es yLo yHi x
+    hx).2
+  have hsl_eq : ∀ a b, (a, b) ∈ scanSlabsQ (scanYsQ es) → a ≤ yLo → yHi ≤ b → a = yLo ∧ b = yHi :=
+    fun a b hs' ha hb => if h : (a, b) = (yLo, yHi) then ⟨congrArg Prod.fst h, congrArg Prod.snd h⟩
+    else (scanSlabsQ_disjoint hpwY _ hs' _ hsl h).elim (fun hle => absurd (rat_lt_of_lt_of_le hyLt
+    (Rat.le_trans hb hle)) Rat.lt_irrefl) fun hle => absurd (rat_lt_of_lt_of_le hyLt (Rat.le_trans
+    hle ha)) Rat.lt_irrefl
+  have hdir : ∀ e, (e ∈ up' ↔ e ∈ emit ∧ e.a.y = yLo ∧ e.b.y = yHi) ∧ (e ∈ dn' ↔ e ∈ emit ∧ e.a.y =
+      yHi ∧ e.b.y = yLo) := fun e => by
+    show (e ∈ slabUpQ _ _ _ ↔ _) ∧ (e ∈ slabDnQ _ _ _ ↔ _)
+    unfold slabUpQ slabDnQ; simp only [List.mem_filter, decide_eq_true_eq]
+    have hback : e ∈ emit → e ∈ unionEdgesExactQ fr es := fun hem => (sortDedup_mem edgeQLt _ e).mpr
+      (List.mem_flatMap.mpr ⟨(yLo, yHi), hsl, hem⟩)
+    refine ⟨⟨fun p => ?_, fun p => ⟨hback p.1, p.2.1 ▸ Rat.le_refl, p.2.2 ▸ Rat.le_refl⟩⟩, ⟨fun p =>
+      ?_, fun p => ⟨hback p.1, p.2.2 ▸ Rat.le_refl, p.2.1 ▸ Rat.le_refl⟩⟩⟩
+    · rcases unionEdgesExactQ_slab p.1 with ⟨a, b, hs', hem', hlt'⟩
+      have c1 := p.2.1; have c2 := p.2.2
+      rcases (slabEmitQ_ends hlt' hem').2.2.2.2 with ⟨ea, eb⟩ | ⟨ea, eb⟩ <;>
+        (rw [ea] at c1; rw [eb] at c2)
+      · have ⟨e1, e2⟩ := hsl_eq a b hs' c1 c2; subst e1 e2; exact ⟨hem', ea, eb⟩
+      · exact absurd (rat_lt_of_lt_of_le hlt' (Rat.le_trans c1 (Rat.le_trans (Rat.le_of_lt hyLt)
+          c2))) Rat.lt_irrefl
+    · rcases unionEdgesExactQ_slab p.1 with ⟨a, b, hs', hem', hlt'⟩
+      have c1 := p.2.1; have c2 := p.2.2
+      rcases (slabEmitQ_ends hlt' hem').2.2.2.2 with ⟨ea, eb⟩ | ⟨ea, eb⟩ <;>
+        (rw [eb] at c1; rw [ea] at c2)
+      · exact absurd (rat_lt_of_lt_of_le hlt' (Rat.le_trans c1 (Rat.le_trans (Rat.le_of_lt hyLt)
+          c2))) Rat.lt_irrefl
+      · have ⟨e1, e2⟩ := hsl_eq a b hs' c1 c2; subst e1 e2; exact ⟨hem', ea, eb⟩
+  have hmem_s : ∀ e ∈ up' ++ dn', e ∈ emit := fun e he => (List.mem_append.mp he).elim (fun h =>
+    ((hdir e).1.mp h).1) fun h => ((hdir e).2.mp h).1
+  have hout_nd := unionEdgesExactQ_nodup fr es
+  have hup'_nd : up'.Nodup := hout_nd.filter _; have hdn'_nd : dn'.Nodup := hout_nd.filter _
+  have hxs' : ∀ x, x ∈ xs' ↔ ∃ e ∈ up' ++ dn', xAtYQ e.a e.b yMid = x := fun x => by
+    show x ∈ slabXsQ _ _ _ ↔ _; unfold slabXsQ; rw [sortDedup_mem, List.mem_map]
+  have hreemit : ∀ (xm : Rat) (isUp : Bool) (eDir : DirectedEdgeQ) (rest' : List Rat), eDir ∈ emit →
+    xAtYQ eDir.a eDir.b yMid = xm → (if isUp then eDir.a.y = yLo ∧ eDir.b.y = yHi else eDir.a.y =
+    yHi ∧ eDir.b.y = yLo) → (∃ e ∈ up' ++ dn', xAtYQ e.a e.b yMid = xm) ∧ slabSweepQ fr' up' dn' yLo
+    yHi yMid (if isUp then 0 else 1) (xm :: rest') = eDir :: slabSweepQ fr' up' dn' yLo yHi
+      yMid (if isUp then 1 else 0) rest' := fun xm isUp eDir rest' hem hxD hyD => by
+      have hfind : eDir ∈ up' ++ dn' → (up' ++ dn').find? (fun x => decide (xAtYQ x.a x.b yMid =
+          xm)) = some eDir := fun heTm => by
+        cases hf' : (up' ++ dn').find? (fun x => decide (xAtYQ x.a x.b yMid = xm)) with
+        | none => have hc := List.find?_eq_none.mp hf' eDir heTm; simp [hxD] at hc
+        | some e' =>
+          have he'x : xAtYQ e'.a e'.b yMid = xm :=
+            of_decide_eq_true (by simpa using List.find?_some hf')
+          exact congrArg some (huniq e' (hmem_s e' (List.mem_of_find?_eq_some hf')) eDir hem
+            (he'x.trans hxD.symm))
+      have hclip_self : ∀ y1 y2, eDir.a.y = y1 → eDir.b.y = y2 → y1 ≠ y2 → clipEdgeQ eDir y1 y2 =
+          eDir := fun y1 y2 ha hb hne => by
+        unfold clipEdgeQ; subst ha hb
+        have hpt : ∀ p : PtQ, xAtYQ eDir.a eDir.b p.y = p.x → ⟨xAtYQ eDir.a eDir.b p.y, p.y⟩ = p :=
+          fun p hx => by cases p; exact congrArg (PtQ.mk · _) hx
+        rw [hpt eDir.a (xAtYQ_left ..), hpt eDir.b (xAtYQ_right hne)]
+      cases isUp
+      · have hd_in : eDir ∈ dn' := (hdir eDir).2.mpr ⟨hem, hyD.1, hyD.2⟩
+        have hm_in := List.mem_append_right up' hd_in
+        have hcD := countP_uniq_one dn' eDir yMid xm hdn'_nd hd_in hxD fun e' he' hxe' => huniq e'
+          (((hdir e').2.mp he').1) eDir hem (hxe'.trans hxD.symm)
+        have hcU : up'.countP (fun x => decide (xAtYQ x.a x.b yMid = xm)) = 0 :=
+          List.countP_eq_zero.mpr fun e' he' hd => hneY ((((hdir e').1.mp he').2.1).symm.trans
+          ((huniq e' (((hdir e').1.mp he').1) eDir hem ((of_decide_eq_true hd).trans hxD.symm)) ▸
+          hyD.1))
+        refine ⟨⟨eDir, hm_in, hxD⟩, ?_⟩; rw [slabSweepQ_cons]; unfold slabStepW slabStepOpt
+        rw [hcU, hcD, hfind hm_in, show (if false = true then (0 : Int) else 1) + (0 : Nat) - (1 :
+          Nat) = 0 from rfl, show (if false = true then (0 : Int) else 1) = 1 from rfl, h1, h0]
+        exact congrArg (· :: _) (hclip_self yHi yLo hyD.1 hyD.2 hneY.symm)
+      · have hu_in : eDir ∈ up' := (hdir eDir).1.mpr ⟨hem, hyD.1, hyD.2⟩
+        have hm_in := List.mem_append_left dn' hu_in
+        have hcU := countP_uniq_one up' eDir yMid xm hup'_nd hu_in hxD fun e' he' hxe' => huniq e'
+          (((hdir e').1.mp he').1) eDir hem (hxe'.trans hxD.symm)
+        have hcD : dn'.countP (fun x => decide (xAtYQ x.a x.b yMid = xm)) = 0 :=
+          List.countP_eq_zero.mpr fun e' he' hd => hneY (((huniq e' (((hdir e').2.mp he').1) eDir
+          hem ((of_decide_eq_true hd).trans hxD.symm)) ▸ hyD.1).symm.trans (((hdir e').2.mp
+          he').2.1))
+        refine ⟨⟨eDir, hm_in, hxD⟩, ?_⟩; rw [slabSweepQ_cons]; unfold slabStepW slabStepOpt
+        rw [hcU, hcD, hfind hm_in, show (if true = true then (0 : Int) else 1) + (1 : Nat) - (0 :
+          Nat) = 1 from rfl, show (if true = true then (0 : Int) else 1) = 0 from rfl, h0, h1]
+        exact congrArg (· :: _) (hclip_self yLo yHi hyD.1 hyD.2 hneY)
+  have hloop : ∀ (xs0 : List Rat) (wPrev : Int), xs0.Pairwise (· < ·) → (∀ e ∈ slabSweepQ fr up dn
+    yLo yHi yMid wPrev xs0, e ∈ emit) → (∀ xm ∈ xs0, ∀ e ∈ emit, xAtYQ e.a e.b yMid = xm → e ∈
+    slabSweepQ fr up dn yLo yHi yMid wPrev xs0) → slabSweepQ fr' up' dn' yLo yHi yMid (if fillPred
+    fr wPrev then 1 else 0) (xs0.filter fun xm => decide (xm ∈ xs')) = slabSweepQ fr up dn yLo yHi
+      yMid wPrev xs0 := by
+    intro xs0; induction xs0 with
+    | nil => intro _ _ _ _; rfl
+    | cons xm rest ih =>
+      intro wPrev hpw hsub hback; have p := List.pairwise_cons.mp hpw
+      have hhead_x : ∀ e ∈ (slabStepOpt fr up dn yLo yHi yMid xm wPrev (slabStepW up dn yMid xm
+          wPrev)).toList, xAtYQ e.a e.b yMid = xm := fun e he => by
+        rcases slabStepOpt_isClip he with ⟨e0, he0, hx, hf⟩
+        exact (xAtYQ_clip_dir yMid (hspan e0 he0) hneY hf).trans hx
+      have hnot_rest : ∀ e ∈ slabSweepQ fr up dn yLo yHi yMid (slabStepW up dn yMid xm wPrev) rest,
+          xAtYQ e.a e.b yMid ≠ xm := fun e hm hxe => by
+        rcases (slabSweepQ_mem_spec fr up dn yLo yHi yMid hyLt hspan _ rest p.2).1 e hm
+          with ⟨x, hx, e', he', he'x, hf'⟩
+        rw [xAtYQ_clip_dir yMid (hspan e' he') hneY hf', he'x] at hxe
+        exact Rat.lt_irrefl (hxe ▸ p.1 x hx)
+      have hback_r : ∀ x ∈ rest, ∀ e ∈ emit, xAtYQ e.a e.b yMid = x → e ∈ slabSweepQ fr up dn yLo
+          yHi yMid (slabStepW up dn yMid xm wPrev) rest := fun x hx e he hxe => by
+          have hm := hback x (List.mem_cons_of_mem _ hx) e he hxe; rw [slabSweepQ_cons] at hm
+          exact (List.mem_append.mp hm).elim (fun hh => absurd ((hxe.symm.trans (hhead_x e hh)) ▸
+            p.1 x hx) Rat.lt_irrefl) id
+      have hrec := ih (slabStepW up dn yMid xm wPrev) p.2
+        (fun e he => hsub e (by rw [slabSweepQ_cons]; exact List.mem_append_right _ he)) hback_r
+      have hnin_of_none : slabStepOpt fr up dn yLo yHi yMid xm wPrev (slabStepW up dn yMid xm wPrev)
+          = none → xm ∉ xs' := fun hnone hm' => by
+        rcases (hxs' xm).mp hm' with ⟨e, he, hxe⟩
+        have hb := hback xm (List.mem_cons_self ..) e (hmem_s e he) hxe
+        rw [slabSweepQ_cons, hnone] at hb; exact hnot_rest e hb hxe
+      rw [slabSweepQ_cons] at hsub ⊢
+      generalize hwC : slabStepW up dn yMid xm wPrev = wCurr at hnin_of_none hrec hsub ⊢
+      cases hopt : slabStepOpt fr up dn yLo yHi yMid xm wPrev wCurr with
+      | none =>
+        simp only [List.filter_cons, hnin_of_none hopt, decide_false, Bool.false_eq_true,
+          ↓reduceIte, Option.toList_none, List.nil_append]
+        have hsame : fillPred fr wPrev = fillPred fr wCurr := by
+          unfold slabStepOpt at hopt
+          cases hf : (up ++ dn).find? (fun e => decide (xAtYQ e.a e.b yMid = xm)) with
+          | none =>
+            have hnone := List.find?_eq_none.mp hf
+            have hw_eq : wCurr = wPrev := by
+              rw [← hwC]; unfold slabStepW
+              rw [List.countP_eq_zero.mpr fun e he hd => by
+                    have hc := hnone e (List.mem_append_left _ he); simp [hd] at hc,
+                  List.countP_eq_zero.mpr fun e he hd => by
+                    have hc := hnone e (List.mem_append_right _ he); simp [hd] at hc]; simp
+            rw [hw_eq]
+          | some e0 =>
+            rw [hf] at hopt
+            cases hL : fillPred fr wPrev <;> cases hR : fillPred fr wCurr <;>
+              rw [hL, hR] at hopt <;> first | rfl | cases hopt
+        rw [hsame]; exact hrec
+      | some eDir =>
+        have hem : eDir ∈ emit := hsub eDir (by rw [hopt]; exact List.mem_cons_self ..)
+        have hmem : eDir ∈ (slabStepOpt fr up dn yLo yHi yMid xm wPrev wCurr).toList := by
+          rw [hopt]; exact List.mem_cons_self ..
+        rcases slabStepOpt_some fr up dn yLo yHi yMid xm wPrev wCurr eDir hmem with
+          ⟨e0, he0, hx0, hbr⟩
+        have hgo : ∀ (b : Bool), fillPred fr wPrev = !b → fillPred fr wCurr = b → IsClipOf eDir e0
+          yLo yHi → (if b then eDir.a.y = yLo ∧ eDir.b.y = yHi else eDir.a.y = yHi ∧ eDir.b.y = yLo)
+          → slabSweepQ fr' up' dn' yLo yHi yMid (if fillPred fr wPrev then 1 else 0) ((xm ::
+          rest).filter fun xm => decide (xm ∈ xs')) = (some eDir).toList ++ slabSweepQ fr up dn
+            yLo yHi yMid wCurr rest := fun b hL hR hcl hyD => by
+            have hxD := (xAtYQ_clip_dir yMid (hspan e0 he0) hneY hcl).trans hx0
+            have re := hreemit xm b eDir (rest.filter fun xm => decide (xm ∈ xs')) hem hxD hyD
+            rw [hL]; rw [hR] at hrec
+            cases b <;> (simp only [Bool.not_true, Bool.not_false, Bool.false_eq_true, ↓reduceIte,
+              List.filter_cons, (hxs' xm).mpr re.1, decide_true, Option.toList_some,
+              List.singleton_append]; exact re.2.trans (congrArg (eDir :: ·) hrec))
+        exact hbr.elim (fun h => hgo true h.1 h.2.1 (Or.inl h.2.2) ⟨h.2.2 ▸ rfl, h.2.2 ▸ rfl⟩) fun h
+          => hgo false h.1 h.2.1 (Or.inr h.2.2) ⟨h.2.2 ▸ rfl, h.2.2 ▸ rfl⟩
+  have hxs'_eq : xs' = (slabXsQ up dn yMid).filter (fun xm => decide (xm ∈ xs')) :=
+      pairwise_lt_eq_of_mem (fun a b => decide (a < b)) (fun a => (ratLt_spec a a a).1) (fun a b c
+      => (ratLt_spec a b c).2.1) _ _ (List.Pairwise.imp (fun h => decide_eq_true h)
+      (sortDedup_rat_pairwise _)) ((List.Pairwise.imp (fun h => decide_eq_true h)
+      (sortDedup_rat_pairwise _)).filter _) fun x => by
+        simp only [List.mem_filter, decide_eq_true_eq]; refine ⟨fun hx => ⟨?_, hx⟩, (·.2)⟩
+        rcases (hxs' x).mp hx with ⟨e, he, rfl⟩
+        have hem_e : e ∈ slabSweepQ fr up dn yLo yHi yMid 0 (slabXsQ up dn yMid) := hmem_s e he
+        rcases (slabSweepQ_mem_spec fr up dn yLo yHi yMid hyLt hspan 0 _
+          (sortDedup_rat_pairwise _)).1 e hem_e with ⟨xm, hxm, e0, he0, he0x, hf⟩
+        rwa [xAtYQ_clip_dir yMid (hspan e0 he0) hneY hf, he0x]
+  have hfin := hloop (slabXsQ up dn yMid) 0 (sortDedup_rat_pairwise _) (fun _ h => h) fun _ _ _ h _
+    => h
+  rw [fillPred_zero] at hfin
+  change slabSweepQ fr' up' dn' yLo yHi yMid 0 xs' = slabSweepQ fr up dn yLo yHi yMid 0 (slabXsQ up
+    dn yMid)
+  rw [hxs'_eq]; exact hfin
+/-- Exact canonical idempotence of `unionEdgesExactQ` (`Union(Union(X)) = Union(X)` literally!). -/
+theorem unionEdgesExactQ_idempotent (fr fr' : FillRule) (es : List DirectedEdgeQ) (h1 : fillPred fr'
+    1 = true) (h0 : fillPred fr' 0 = false) : unionEdgesExactQ fr' (unionEdgesExactQ fr es) =
+    unionEdgesExactQ fr es := by
+  have hpwY := scanYsQ_pairwise es; have hpwY' := scanYsQ_pairwise (unionEdgesExactQ fr es)
+  have hsubY := scanYsQ_union_subset fr es
+  have hnest : ∀ (a b a' b' : Rat), (a, b) ∈ scanSlabsQ (scanYsQ es) → (a', b') ∈ scanSlabsQ
+    (scanYsQ (unionEdgesExactQ fr es)) → a ≤ a' → b' ≤ b → a' = a ∧ b' = b := fun a b a' b' hsl
+      hsl' hlo hhi => by
+    have p' := scanSlabsQ_mem_props hpwY' (a', b') hsl'
+    have hno := (scanSlabsQ_mem_props hpwY (a, b) hsl).2.2.2
+    exact ⟨if h : a < a' then absurd ⟨h, rat_lt_of_lt_of_le p'.1 hhi⟩ (hno a' (hsubY a' p'.2.1))
+      else Rat.le_antisymm (Rat.not_lt.mp h) hlo, if h : b' < b then absurd ⟨rat_lt_of_le_of_lt hlo
+      p'.1, h⟩ (hno b' (hsubY b' p'.2.2.1)) else Rat.le_antisymm hhi (Rat.not_lt.mp h)⟩
+  unfold unionEdgesExactQ
+  apply sortDedup_eq_of_mem edgeQLt (fun a => (edgeQLt_spec a a a).1) (fun a b c => (edgeQLt_spec a
+    b c).2.1) (fun a b => (edgeQLt_spec a b b).2.2)
+  intro e; constructor
+  · intro he; rcases List.mem_flatMap.mp he with ⟨s', hsl', hem'⟩
+    have hyLt' := (scanSlabsQ_mem_props hpwY' s' hsl').1
+    rcases (slabEmitQ_spec fr' (unionEdgesExactQ fr es) s'.1 s'.2 hyLt').1 e hem' with
+      ⟨e0, he0_o, hs0, _⟩
+    rcases unionEdgesExactQ_slab he0_o with ⟨a, b, hsl, hem0, hyLt⟩
+    have hlu : a ≤ s'.1 ∧ s'.2 ≤ b := by
+      rcases (slabEmitQ_ends hyLt hem0).2.2.2.2 with ⟨ea, eb⟩ | ⟨ea, eb⟩ <;>
+        rcases hs0 with ⟨x1, x2⟩ | ⟨x1, x2⟩ <;> rw [ea, eb] at *
+      · exact ⟨x1, x2⟩
+      · exact absurd (rat_lt_of_lt_of_le hyLt (Rat.le_trans x1 (Rat.le_trans (Rat.le_of_lt hyLt')
+          x2))) Rat.lt_irrefl
+      · exact absurd (rat_lt_of_lt_of_le hyLt (Rat.le_trans x1 (Rat.le_trans (Rat.le_of_lt hyLt')
+          x2))) Rat.lt_irrefl
+      · exact ⟨x1, x2⟩
+    have heq := hnest a b s'.1 s'.2 hsl (by cases s'; exact hsl') hlu.1 hlu.2
+    have hsl_s' : s' ∈ scanSlabsQ (scanYsQ es) := by
+      cases s'; dsimp only at heq; rw [heq.1, heq.2]; exact hsl
+    change e ∈ slabEmitQ fr' (unionEdgesExactQ fr es) s'.1 s'.2 at hem'
+    rw [slabEmitQ_idempotent_on_slab fr fr' es h1 h0 s'.1 s'.2 (by cases s'; exact hsl_s')] at hem'
+    exact List.mem_flatMap.mpr ⟨s', hsl_s', hem'⟩
+  · intro he; rcases List.mem_flatMap.mp he with ⟨s, hsl, hem⟩
+    have he_o : e ∈ unionEdgesExactQ fr es := (sortDedup_mem edgeQLt _ e).mpr he
+    have p := scanSlabsQ_mem_props hpwY s hsl
+    have hab_in : s.1 ∈ scanYsQ (unionEdgesExactQ fr es) ∧ s.2 ∈ scanYsQ (unionEdgesExactQ fr es) :=
+        by
+      have ha_in : e.a.y ∈ scanYsQ (unionEdgesExactQ fr es) :=
+        (sortDedup_mem _ _ _).mpr (List.mem_append_left _ (List.mem_flatMap.mpr ⟨_, he_o, by simp⟩))
+      have hb_in : e.b.y ∈ scanYsQ (unionEdgesExactQ fr es) :=
+        (sortDedup_mem _ _ _).mpr (List.mem_append_left _ (List.mem_flatMap.mpr ⟨_, he_o, by simp⟩))
+      exact ((slabEmitQ_ends p.1 hem).2.2.2.2).elim (fun h => ⟨h.1 ▸ ha_in, h.2 ▸ hb_in⟩) fun h =>
+        ⟨h.2 ▸ hb_in, h.1 ▸ ha_in⟩
+    have hsl' : s ∈ scanSlabsQ (scanYsQ (unionEdgesExactQ fr es)) := by
+      cases s
+      exact scanSlabsQ_complete hpwY' _ _ hab_in.1 hab_in.2 p.1 fun y hy => p.2.2.2 y (hsubY y hy)
+    exact List.mem_flatMap.mpr ⟨s, hsl',
+      by change e ∈ slabEmitQ fr' (unionEdgesExactQ fr es) s.1 s.2
+         rw [slabEmitQ_idempotent_on_slab fr fr' es h1 h0 s.1 s.2 (by cases s; exact hsl)]
+         exact hem⟩
+/-- HEADLINE TRACK-A THEOREM 5 (`noZeroWidthBridges_and_union_idempotent_exact`). -/
+theorem noZeroWidthBridges_and_union_idempotent_exact (fr : FillRule) (subj : Array PathQ) :
+    NoZeroWidthBridgesQ (unionExactQ fr subj) ∧ (∀ q : PtQ, (∀ e ∈ pathsQToEdges subj,
+    ptOnClosedSegQ q e.a e.b = false) → totalWindingEdgesQ (unionExactQ fr subj) q = if fillPred fr
+    (totalWindingQ q subj) then 1 else 0) ∧ canonicalizeEdgesQ (unionExactQ fr subj) = unionExactQ
+    fr subj ∧ unionEdgesExactQ .nonZero (unionExactQ fr subj) = unionExactQ fr subj ∧ (∀ fr' :
+    FillRule, fillPred fr' 1 = true → fillPred fr' 0 = false → unionEdgesExactQ fr' (unionExactQ fr
+    subj) = unionExactQ fr subj) := by
+  refine ⟨unionEdgesExactQ_noZeroWidthBridges fr _, fun q hq => unionEdgesExactQ_winding_eq fr _ q
+    hq, ?_, unionEdgesExactQ_idempotent fr .nonZero _ rfl rfl, fun fr' h1 h0 =>
+    unionEdgesExactQ_idempotent fr fr' _ h1 h0⟩
+  unfold canonicalizeEdgesQ unionExactQ unionEdgesExactQ
+  exact sortDedup_eq_of_mem edgeQLt (fun a => (edgeQLt_spec a a a).1) (fun a b c => (edgeQLt_spec a
+    b c).2.1) (fun a b => (edgeQLt_spec a b b).2.2) _ _ fun x => sortDedup_mem edgeQLt _ x
 
 end
-
 end LeanQbe.T.Examples.Clipper2.Proofs

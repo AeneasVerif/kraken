@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Clipper2.Ref.Core
 import LeanQbe.T.Examples.Clipper2.Proofs.CoreMath
+import LeanQbe.T.Examples.Clipper2.Proofs.MicroKit
 
 /-!
   LeanQbe.T.Examples.Clipper2.Proofs.CorePipMath: Machine-checked `PointInPolygon` correctness
@@ -22,23 +23,6 @@ open LeanQbe.T.Examples.Clipper2.Ref
 
 /-! ## 0. Pure `Nat`/`Int`/`Bool` Micro-Kit -/
 
-private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem d_false {p : Prop} [Decidable p] (h : decide p = false) : ¬p := of_decide_eq_false h
-private theorem n_lt_of_sub_succ {a b k : Nat} (h : b - a = k + 1) : a < b :=
-  Nat.sub_pos_iff_lt.mp (h ▸ Nat.succ_pos k)
-private theorem n_eq_of_le_sub_zero {a b : Nat} (hle : a ≤ b) (h : b - a = 0) : a = b :=
-  Nat.le_antisymm hle (Nat.sub_eq_zero_iff_le.mp h)
-private theorem n_sub_succ_eq {a b k : Nat} (h : b - a = k + 1) : b - (a + 1) = k := by
-  rw [Nat.sub_add_eq, h]; rfl
-private theorem n_sub_succ_add1 {m r : Nat} (h : r + 1 ≤ m) : m - r = m - (r + 1) + 1 := by
-  rw [Nat.sub_add_eq]
-  exact (Nat.sub_add_cancel (Nat.le_sub_of_add_le' (Nat.add_comm r 1 ▸ h))).symm
-private theorem n_add1_comm (a b : Nat) : a + (b + 1) = a + 1 + b := by
-  rw [Nat.add_comm b 1, Nat.add_assoc]
-private theorem n_mod_add1 (first k n : Nat) :
-    ((first + k) % n + 1) % n = (first + 1 + k) % n := by
-  rw [Nat.add_mod ((first + k) % n) 1 n, Nat.mod_mod, ← Nat.add_mod (first + k) 1 n,
-    Nat.add_assoc first k 1, n_add1_comm]
 private theorem n_add_mod_shift_eq {first i n : Nat} (hn : 0 < n) (hi : i < n) :
     (first + (i + n - first % n) % n) % n = i := by
   rw [Nat.add_mod, Nat.mod_mod, ← Nat.add_mod]
@@ -57,46 +41,6 @@ private theorem n_last_idx {first n : Nat} (hn : 1 ≤ n) (hf : first < n) :
   have h : first + 1 + (n - 1) = n + first := by
     rw [Nat.add_assoc, Nat.add_comm 1 (n - 1), Nat.sub_add_cancel hn, Nat.add_comm]
   rw [h, Nat.add_mod_left, Nat.mod_eq_of_lt hf]
-private theorem i_lt_of_le_ne {a b : Int} (h1 : a ≤ b) (h2 : a ≠ b) : a < b :=
-  (Int.lt_or_eq_of_le h1).elim id (fun e => absurd e h2)
-private theorem i_sub_neg {a b : Int} (h : a < b) : a - b < 0 := by
-  rw [← Int.neg_sub b a]; exact Int.neg_neg_of_pos (Int.sub_pos.mpr h)
-private theorem i_sub_nonpos {a b : Int} (h : a ≤ b) : a - b ≤ 0 := by
-  rw [← Int.neg_sub b a]; exact Int.neg_nonpos_of_nonneg (Int.sub_nonneg.mpr h)
-private theorem i_min_le_l (a b : Int) : min a b ≤ a := by
-  change (if a ≤ b then a else b) ≤ a
-  by_cases h : a ≤ b
-  · rw [ite_eq_left h]; exact Int.le_refl _
-  · rw [ite_eq_right h]; exact Int.le_of_lt (Int.not_le.mp h)
-private theorem i_min_le_r (a b : Int) : min a b ≤ b := by
-  change (if a ≤ b then a else b) ≤ b
-  by_cases h : a ≤ b
-  · rw [ite_eq_left h]; exact h
-  · rw [ite_eq_right h]; exact Int.le_refl _
-private theorem i_le_max_l (a b : Int) : a ≤ max a b := by
-  change a ≤ (if a ≤ b then b else a)
-  by_cases h : a ≤ b
-  · rw [ite_eq_left h]; exact h
-  · rw [ite_eq_right h]; exact Int.le_refl _
-private theorem i_le_max_r (a b : Int) : b ≤ max a b := by
-  change b ≤ (if a ≤ b then b else a)
-  by_cases h : a ≤ b
-  · rw [ite_eq_left h]; exact Int.le_refl _
-  · rw [ite_eq_right h]; exact Int.le_of_lt (Int.not_le.mp h)
-private theorem i_not_min_le {a b x : Int} (ha : x < a) (hb : x < b) : ¬(min a b ≤ x) := by
-  change ¬((if a ≤ b then a else b) ≤ x)
-  by_cases h : a ≤ b
-  · rw [ite_eq_left h]; exact Int.not_le.mpr ha
-  · rw [ite_eq_right h]; exact Int.not_le.mpr hb
-private theorem i_not_le_max {a b x : Int} (ha : a < x) (hb : b < x) : ¬(x ≤ max a b) := by
-  change ¬(x ≤ (if a ≤ b then b else a))
-  by_cases h : a ≤ b
-  · rw [ite_eq_left h]; exact Int.not_le.mpr hb
-  · rw [ite_eq_right h]; exact Int.not_le.mpr ha
-private theorem i_min_le_of_le {a b x : Int} (h : a ≤ x ∨ b ≤ x) : min a b ≤ x :=
-  h.elim (Int.le_trans (i_min_le_l a b)) (Int.le_trans (i_min_le_r a b))
-private theorem i_le_max_of_le {a b x : Int} (h : x ≤ a ∨ x ≤ b) : x ≤ max a b :=
-  h.elim (fun h => Int.le_trans h (i_le_max_l a b)) (fun h => Int.le_trans h (i_le_max_r a b))
 private theorem i_not_box_sides {a b x : Int} (h : ¬(min a b ≤ x ∧ x ≤ max a b)) :
     (x < a ∧ x < b) ∨ (x > a ∧ x > b) := by
   by_cases h1 : x < a
@@ -121,28 +65,6 @@ private theorem i_and_gt_false {a b c : Int} (h : ¬(a > b ∧ a > c)) :
   simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
   exact Classical.byContradiction fun hn => h ⟨Classical.byContradiction fun h1 => hn (Or.inl h1),
     Classical.byContradiction fun h2 => hn (Or.inr h2)⟩
-private theorem i_add_pos_nn {a b : Int} (ha : 0 ≤ a) (hb : 0 < b) : 0 < a + b := by
-  have h1 : 0 + b < a + b ∨ 0 + b = a + b :=
-    (Int.lt_or_eq_of_le ha).elim (fun h => Or.inl (Int.add_lt_add_right h b))
-      (fun e => Or.inr (congrArg (· + b) e))
-  rw [Int.zero_add] at h1; exact h1.elim (Int.lt_trans hb) (fun e => e ▸ hb)
-private theorem triSign_eq_zero {z : Int} (h : triSign z = 0) : z = 0 := by
-  unfold triSign at h
-  by_cases hp : z > 0
-  · rw [ite_eq_left hp] at h; exact absurd h (d_false rfl)
-  · rw [ite_eq_right hp] at h
-    by_cases hn : z < 0
-    · rw [ite_eq_left hn] at h; exact absurd h (d_false rfl)
-    · exact Int.le_antisymm (Int.not_lt.mp hp) (Int.not_lt.mp hn)
-private theorem i_neg_add_self (c : Int) : -c + c = 0 := by
-  rw [Int.add_comm, ← Int.sub_eq_add_neg, Int.sub_self]
-private theorem i_sub_sub_cancel (a b c : Int) : (a - c) - (b - c) = a - b := by
-  rw [Int.sub_eq_add_neg, Int.sub_eq_add_neg, Int.sub_eq_add_neg, Int.neg_add, Int.neg_neg,
-    Int.add_assoc a (-c), Int.add_left_comm (-c) (-b) c, i_neg_add_self, Int.add_zero,
-    ← Int.sub_eq_add_neg]
-private theorem i_sub_add_sub (a b c : Int) : (a - c) + (c - b) = a - b := by
-  rw [Int.sub_eq_add_neg, Int.sub_eq_add_neg, Int.add_assoc, ← Int.add_assoc (-c) c (-b),
-    i_neg_add_self, Int.zero_add, ← Int.sub_eq_add_neg]
 private theorem cross2_decomp_pos (prev curr pt : Point64) :
     cross2 prev curr pt =
     (curr.x - pt.x) * (pt.y - prev.y) + (prev.x - pt.x) * (curr.y - pt.y) := by
@@ -284,7 +206,7 @@ theorem issue1071_pointInPolygonQ_isInside :
   let d : PointQ := ⟨mkRat (-704388) 1000000, mkRat (-479606) 1000000, 0⟩
   let poly : PathQ := #[a, b, c, d]
   have h0 : findFirstNotYQ pt poly 0 = 0 := by
-    rw [findFirstNotYQ]; simp [poly, pt, a]; decide
+    unfold findFirstNotYQ findFirstNotYQLoop; simp [poly, pt, a]; decide
   have hs : poly.size = 4 := rfl
   have g0 : poly[0]! = a := rfl
   have g1 : poly[1]! = b := rfl
@@ -391,26 +313,25 @@ private def onAnyEdgeFrom (pt : Point64) (polygon : Path64) (first m : Nat) : Bo
 private def effParity (pt v : Point64) (isAbove : Bool) : Bool :=
   if isAbove && v.y == pt.y then decide (v.x < pt.x) else false
 
-private theorem findFirstNotY64_spec (pt : Point64) (polygon : Path64) :
-    ∀ i, i ≤ polygon.size →
-      let f := findFirstNotY64 pt polygon i
+private theorem findFirstNotY64Loop_spec (pt : Point64) (polygon : Path64) :
+    ∀ rem i, polygon.size - i = rem → i ≤ polygon.size →
+      let f := findFirstNotY64Loop pt polygon rem i
       (f ≤ polygon.size) ∧
       (∀ j, i ≤ j → j < f → polygon[j]!.y = pt.y) ∧
       (f < polygon.size → polygon[f]!.y ≠ pt.y) := by
-  intro i
-  induction hlen : polygon.size - i generalizing i with
+  intro rem
+  induction rem with
   | zero =>
-    intro hle
+    intro i hlen hle
     have hi : i = polygon.size := n_eq_of_le_sub_zero hle hlen
     subst hi
-    unfold findFirstNotY64
-    simp only [Nat.lt_irrefl, ↓reduceDIte]
+    unfold findFirstNotY64Loop
     exact ⟨Nat.le_refl _, fun _ h1 h2 => absurd (Nat.lt_of_le_of_lt h1 h2) (Nat.lt_irrefl _),
-      fun h => False.elim h⟩
+      fun h => absurd h (Nat.lt_irrefl _)⟩
   | succ k ih =>
-    intro hle
+    intro i hlen _
     have hlt : i < polygon.size := n_lt_of_sub_succ hlen
-    unfold findFirstNotY64
+    unfold findFirstNotY64Loop
     simp only [hlt, ↓reduceDIte]
     by_cases hy : polygon[i].y = pt.y
     · simp only [hy, beq_self_eq_true, ↓reduceIte]
@@ -426,6 +347,14 @@ private theorem findFirstNotY64_spec (pt : Point64) (polygon : Path64) :
         fun _ h1 h2 => absurd (Nat.lt_of_le_of_lt h1 h2) (Nat.lt_irrefl _), ?_⟩
       intro _
       rw [getElem!_pos (c := polygon) (i := i) hlt]; exact hy
+
+private theorem findFirstNotY64_spec (pt : Point64) (polygon : Path64) :
+    ∀ i, i ≤ polygon.size →
+      let f := findFirstNotY64 pt polygon i
+      (f ≤ polygon.size) ∧
+      (∀ j, i ≤ j → j < f → polygon[j]!.y = pt.y) ∧
+      (f < polygon.size → polygon[f]!.y ≠ pt.y) :=
+  fun i hle => findFirstNotY64Loop_spec pt polygon (polygon.size - i) i rfl hle
 
 private theorem pip_crossing_branch_spec (pt prev curr : Point64) (isAbove : Bool)
     (hprev : if isAbove then prev.y ≤ pt.y else prev.y ≥ pt.y)
@@ -1295,6 +1224,41 @@ theorem pointInPolygon64_correct (pt : Point64) (polygon : Path64)
           simp only [hnotOn, Bool.false_eq_true, ↓reduceIte]
           have hvalFinal := bool_xor_close_same valEnd _ _ _ hvalEq hxor
           rw [hvalFinal]
+
+/--
+  TOTAL ASSUMPTION-FREE SPECIFICATION FOR `PointInPolygon` (Clipper2.Core):
+  Eliminates `hn` and `hproper` completely, covering ALL `Path64` inputs (including `size < 3`
+  and degenerate all-horizontal paths on `y = pt.y`):
+  - returns `.isOutside` if `polygon.size < 3` or every vertex has `y = pt.y`;
+  - otherwise returns `.isOn` iff `pt` lies on the boundary, `.isInside` iff off-boundary with
+    odd exact left-ray crossing parity, and `.isOutside` iff off-boundary with even parity.
+-/
+theorem pointInPolygon64_total_spec (pt : Point64) (polygon : Path64) :
+    pointInPolygon64 pt polygon =
+      if polygon.size < 3 ∨ (∀ i, i < polygon.size → polygon[i]!.y = pt.y) then .isOutside
+      else if onPolygonBoundary pt polygon then .isOn
+      else if rayCrossingParity pt polygon then .isInside
+      else .isOutside := by
+  split
+  · rename_i hdeg
+    rcases hdeg with hlt | hall
+    · unfold pointInPolygon64; simp [hlt]
+    · by_cases hlt : polygon.size < 3
+      · unfold pointInPolygon64; simp [hlt]
+      · unfold pointInPolygon64; dsimp only; simp only [hlt, ↓reduceIte]
+        have ⟨hf_le, _, hf_ne⟩ := findFirstNotY64_spec pt polygon 0 (Nat.zero_le _)
+        have hfeq : findFirstNotY64 pt polygon 0 = polygon.size := by
+          apply Nat.le_antisymm hf_le
+          exact Classical.byContradiction fun hlt' =>
+            hf_ne (Nat.lt_of_not_ge hlt') (hall _ (Nat.lt_of_not_ge hlt'))
+        rw [hfeq]; simp
+  · rename_i hnot
+    have hlt : ¬ polygon.size < 3 := fun h => hnot (Or.inl h)
+    have hall : ¬ ∀ i, i < polygon.size → polygon[i]!.y = pt.y := fun h => hnot (Or.inr h)
+    have hproper : ∃ i, i < polygon.size ∧ polygon[i]!.y ≠ pt.y :=
+      Classical.byContradiction fun hno =>
+        hall fun i hi => Classical.byContradiction fun hne => hno ⟨i, hi, hne⟩
+    exact pointInPolygon64_correct pt polygon (Nat.le_of_not_lt hlt) hproper
 
 end
 
