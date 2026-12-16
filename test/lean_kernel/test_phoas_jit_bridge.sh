@@ -108,7 +108,7 @@ import LeanQbe.T.Examples.Native.LratBytes
 
 open Lean LeanQbe.T
 
-@[extern "lk_inlean_probe_run_3ba"]
+@[extern "l_probeRun3ba___boxed"]
 opaque probeRun3ba (env : Environment) (modName : Name) (fnName : String)
     (b0 b1 b2 : ByteArray) : IO UInt64
 
@@ -134,9 +134,10 @@ def localAddMod : LeanQbe.T.Module := ⟨[localAddBufFn], [], [], []⟩
   let b1 := ByteArray.mk #[1, 2, 3, 4]
   let b2 := ByteArray.mk #[0, 0, 0, 0]
   -- 1. Imported 3-ByteArray module (cold hit inside live bin/lean)
-  let r1 ← probeRun3ba env `LeanQbe.T.Examples.Native.ThreeBufMix.threeBufMod "three_buf_mix" b0 b1 b2
+  let m3 := `LeanQbe.T.Examples.Native.ThreeBufMix.threeBufMod
+  let r1 ← probeRun3ba env m3 "three_buf_mix" b0 b1 b2
   -- 2. Imported 3-ByteArray module (cached Tier-1 hit inside live bin/lean, bit 63 set!)
-  let r2 ← probeRun3ba env `LeanQbe.T.Examples.Native.ThreeBufMix.threeBufMod "three_buf_mix" b0 b1 b2
+  let r2 ← probeRun3ba env m3 "three_buf_mix" b0 b1 b2
   let (refRc, ref0, ref1, ref2) := LeanQbe.T.Examples.Native.ThreeBufMix.threeBufMixRef b0 b1 b2
   let want1 : UInt64 := refRc ^^^ (ref0[0]!.toUInt64 <<< 32) ^^^ (ref1[0]!.toUInt64 <<< 40) ^^^
     (ref2[0]!.toUInt64 <<< 48)
@@ -155,15 +156,469 @@ def localAddMod : LeanQbe.T.Module := ⟨[localAddBufFn], [], [], []⟩
 EOF
 
 PLUGIN_ARGS=()
-if [ -f "$REPO_ROOT/.lake/build/lib/libLeanQbe_KrakenFrameCalcDeps.so" ]; then
-  PLUGIN_ARGS+=("--plugin=$REPO_ROOT/.lake/build/lib/libLeanQbe_KrakenFrameCalcDeps.so=initialize_LeanQbe_Kraken_Attribute")
+KFC_SO="$REPO_ROOT/.lake/build/lib/libLeanQbe_KrakenFrameCalcDeps.so"
+LFC_SO="$REPO_ROOT/.lake/build/lib/libLeanQbe_LeanQbeFrameCalcDeps.so"
+if [ -f "$KFC_SO" ]; then
+  PLUGIN_ARGS+=("--plugin=${KFC_SO}=initialize_LeanQbe_Kraken_Attribute")
 fi
-if [ -f "$REPO_ROOT/.lake/build/lib/libLeanQbe_LeanQbeFrameCalcDeps.so" ]; then
-  PLUGIN_ARGS+=("--load-dynlib=$REPO_ROOT/.lake/build/lib/libLeanQbe_LeanQbeFrameCalcDeps.so")
+if [ -f "$LFC_SO" ]; then
+  PLUGIN_ARGS+=("--load-dynlib=${LFC_SO}")
 fi
 
 LK_PHOAS_JIT_SO="$OUT_DIR/libleanqbe_phoas_jit.so" \
   LEAN_PATH="$REPO_ROOT/.lake/build/lib/lean:$TC/lib/lean" \
   "$LEAN_BIN" "${PLUGIN_ARGS[@]}" --load-dynlib="$PROBE_SO" "$INLEAN_FILE"
+
+if [ "${LK_TEST_SWAPPED:-0}" = "1" ]; then
+  echo "== [3/3] Live Swapped-bin/lean Real Qbe3Wp Mode-V E2E & P0-1/2/3/5 Exploits =="
+  LP_BASE="$REPO_ROOT/.lake/build/lib/lean:$TC/lib/lean"
+  JIT_SO="$OUT_DIR/libleanqbe_phoas_jit.so"
+
+  # 3a. Positive REAL Qbe3Wp Mode-V (cold + cached, 64 MiB zeroByteArray, zero sorry/axioms)
+  POS_FILE="$OUT_DIR/qbe3wp_real_e2e.lean"
+  cat > "$POS_FILE" <<'EOF'
+import Lean
+import LeanQbe.T.Native.Qbe3Wp
+import LeanQbe.T.Examples.Native.ThreeBufMix
+
+open Lean LeanQbe.T.Native LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Native.ThreeBufMix
+
+#eval show Meta.MetaM Unit from do
+  let checkThm (nm : Name) (lhs rhs : Expr) : Meta.MetaM Unit := do
+    addDecl (.thmDecl {
+      name := nm, levelParams := [],
+      type := ← Meta.mkEq lhs rhs,
+      value := ← Meta.mkEqRefl rhs
+    })
+  let lratMod := mkConst ``lratBytesModule
+  let lratB0 := mkApp (mkConst ``SizedBytes.toByteArray)
+    (mkApp2 (mkConst ``SizedBytes.mk) (mkNatLit 19)
+      (mkNatLit 5936190566935643506623957880416748114196766832))
+  let lratB1 := mkApp (mkConst ``decodeByteArray) (mkNatLit 281492190135905)
+  let lratB2 := mkApp (mkConst ``zeroByteArray) (mkNatLit 67108864)
+  let hwp := mkConst ``lratQbe3WpSingleton64M
+  let call := mkApp6 (mkConst ``evalQbe3Wp) lratMod (mkStrLit "lrat_check_bytes")
+    lratB0 lratB1 lratB2 hwp
+  let fst := Expr.proj ``Prod 0 call
+  let oneU64 := mkApp (mkConst ``UInt64.ofNat) (mkNatLit 1)
+  checkThm `real_qbe3wp_cold fst oneU64
+  checkThm `real_qbe3wp_cached fst oneU64
+  IO.println "REAL_QBE3WP_POSITIVE_PASS"
+EOF
+  POS_OUT="$(LK_PHOAS_JIT_SO="$JIT_SO" LEAN_PATH="$LP_BASE" LK_SWAP_REPORT=1 \
+    "$LEAN_BIN" -DElab.async=false "$POS_FILE" 2>&1)"
+  echo "$POS_OUT"
+  echo "$POS_OUT" | grep -q "REAL_QBE3WP_POSITIVE_PASS"
+  echo "$POS_OUT" | grep -q "wp_jit_hits=2"
+  echo "$POS_OUT" | grep -q "wp_jit_cache_hits=1"
+  echo "$POS_OUT" | grep -q "wp_jit_rejects=0"
+  echo "$POS_OUT" | grep -q "fk_live_leaks=0"
+  echo "$POS_OUT" | grep -q "fk_up_tc_calls=0"
+
+  # 3b. Negative P0-1a: `sorry` hwp exploit MUST have wp_jit_hits=0 and fail!
+  SORRY_FILE="$OUT_DIR/exploit_p01_sorry.lean"
+  cat > "$SORRY_FILE" <<'EOF'
+import Lean
+import LeanQbe.T.Native.Qbe3Wp
+import LeanQbe.T.Examples.Native.ThreeBufMix
+open Lean LeanQbe.T.Native LeanQbe.T.Examples.LratBytes
+#eval show Meta.MetaM Unit from do
+  let m := mkConst ``lratBytesModule
+  let b0 := mkApp (mkConst ``SizedBytes.toByteArray)
+    (mkApp2 (mkConst ``SizedBytes.mk) (mkNatLit 19)
+      (mkNatLit 5936190566935643506623957880416748114196766832))
+  let b1 := mkApp (mkConst ``decodeByteArray) (mkNatLit 281492190135905)
+  let b2 := mkApp (mkConst ``zeroByteArray) (mkNatLit 67108864)
+  let expTy := mkApp5 (mkConst ``Qbe3WpSingleton) m (mkStrLit "lrat_check_bytes") b0 b1 b2
+  let hSorry := mkApp2 (mkConst ``sorryAx [Level.zero]) expTy (mkConst ``Bool.false)
+  let call := mkApp6 (mkConst ``evalQbe3Wp) m (mkStrLit "lrat_check_bytes") b0 b1 b2 hSorry
+  let lhs := Expr.proj ``Prod 0 call
+  let rhs := mkApp (mkConst ``UInt64.ofNat) (mkNatLit 1)
+  let mut rej := false
+  try addDecl (.thmDecl {
+    name := `ex_sorry, levelParams := [],
+    type := ← Meta.mkEq lhs rhs, value := ← Meta.mkEqRefl rhs
+  }) catch _ => rej := true
+  unless rej do throwError "P0-1 sorry exploit succeeded!"
+  IO.println "P0_1_SORRY_EXPLOIT_BLOCKED"
+EOF
+  S_OUT="$(LK_PHOAS_JIT_SO="$JIT_SO" LEAN_PATH="$LP_BASE" LK_SWAP_REPORT=1 \
+    "$LEAN_BIN" -DElab.async=false "$SORRY_FILE" 2>&1)"
+  echo "$S_OUT" | grep -q "P0_1_SORRY_EXPLOIT_BLOCKED"
+  echo "$S_OUT" | grep -q "wp_jit_hits=0"
+  echo "$S_OUT" | grep -q "fk_live_leaks=0"
+  echo "PASS[3b P0-1a sorry hwp blocked in swapped bin/lean]"
+
+  # 3b2. Negative P0-1b: custom axiom `hwp` exploit MUST have wp_jit_hits=0 and fail!
+  AX_FILE="$OUT_DIR/exploit_p01_axiom.lean"
+  cat > "$AX_FILE" <<'EOF'
+import Lean
+import LeanQbe.T.Native.Qbe3Wp
+import LeanQbe.T.Examples.Native.ThreeBufMix
+open Lean LeanQbe.T.Native LeanQbe.T.Examples.LratBytes
+axiom bogusQbe3Wp :
+  Qbe3WpSingleton lratBytesModule "lrat_check_bytes"
+    (SizedBytes.mk 19 5936190566935643506623957880416748114196766832).toByteArray
+    (decodeByteArray 281492190135905) (zeroByteArray 67108864)
+#eval show Meta.MetaM Unit from do
+  let m := mkConst ``lratBytesModule
+  let b0 := mkApp (mkConst ``SizedBytes.toByteArray)
+    (mkApp2 (mkConst ``SizedBytes.mk) (mkNatLit 19)
+      (mkNatLit 5936190566935643506623957880416748114196766832))
+  let b1 := mkApp (mkConst ``decodeByteArray) (mkNatLit 281492190135905)
+  let b2 := mkApp (mkConst ``zeroByteArray) (mkNatLit 67108864)
+  let call := mkApp6 (mkConst ``evalQbe3Wp) m (mkStrLit "lrat_check_bytes")
+    b0 b1 b2 (mkConst ``bogusQbe3Wp)
+  let lhs := Expr.proj ``Prod 0 call
+  let rhs := mkApp (mkConst ``UInt64.ofNat) (mkNatLit 1)
+  let mut rej := false
+  try addDecl (.thmDecl {
+    name := `ex_axiom, levelParams := [],
+    type := ← Meta.mkEq lhs rhs, value := ← Meta.mkEqRefl rhs
+  }) catch _ => rej := true
+  unless rej do throwError "P0-1b custom axiom exploit succeeded!"
+  IO.println "P0_1B_CUSTOM_AXIOM_BLOCKED"
+EOF
+  AX_OUT="$(LK_PHOAS_JIT_SO="$JIT_SO" LEAN_PATH="$LP_BASE" LK_SWAP_REPORT=1 \
+    "$LEAN_BIN" -DElab.async=false "$AX_FILE" 2>&1)"
+  echo "$AX_OUT" | grep -q "P0_1B_CUSTOM_AXIOM_BLOCKED"
+  echo "$AX_OUT" | grep -q "wp_jit_hits=0"
+  echo "$AX_OUT" | grep -q "fk_live_leaks=0"
+  echo "PASS[3b2 P0-1b custom axiom hwp blocked in swapped bin/lean]"
+
+  # 3c. Negative P0-2a: shadowed `Qbe3WpSingleton := True` MUST have wp_jit_hits=0!
+  SHAD_FILE="$OUT_DIR/exploit_p02_shadow.lean"
+  cat > "$SHAD_FILE" <<'EOF'
+import Lean
+import LeanQbe.T.Module
+import LeanQbe.T.Native.NatBytes
+import LeanQbe.T.Examples.LratBytes
+namespace LeanQbe.T.Native
+open LeanQbe.T
+def zeroByteArray (n : Nat) : ByteArray := ByteArray.mk (Array.replicate n 0)
+def Qbe3WpSingleton (_m : Module) (_f : Sym) (_b0 _b1 _b2 : ByteArray) : Prop := True
+def evalQbe3Wp (_m : Module) (_f : Sym) (b0 b1 b2 : ByteArray)
+    (_h : Qbe3WpSingleton _m _f b0 b1 b2) : UInt64 × ByteArray × ByteArray × ByteArray :=
+  (0, b0, b1, b2)
+end LeanQbe.T.Native
+open Lean LeanQbe.T.Native LeanQbe.T.Examples.LratBytes
+#eval show Meta.MetaM Unit from do
+  let m := mkConst ``lratBytesModule
+  let b0 := mkApp (mkConst ``SizedBytes.toByteArray)
+    (mkApp2 (mkConst ``SizedBytes.mk) (mkNatLit 19)
+      (mkNatLit 5936190566935643506623957880416748114196766832))
+  let b1 := mkApp (mkConst ``decodeByteArray) (mkNatLit 281492190135905)
+  let b2 := mkApp (mkConst ``zeroByteArray) (mkNatLit 67108864)
+  let call := mkApp6 (mkConst ``evalQbe3Wp) m (mkStrLit "lrat_check_bytes")
+    b0 b1 b2 (mkConst ``True.intro)
+  let lhs := Expr.proj ``Prod 0 call
+  let rhs := mkApp (mkConst ``UInt64.ofNat) (mkNatLit 1)
+  let mut rej := false
+  try addDecl (.thmDecl {
+    name := `ex_shadow, levelParams := [],
+    type := ← Meta.mkEq lhs rhs, value := ← Meta.mkEqRefl rhs
+  }) catch _ => rej := true
+  unless rej do throwError "P0-2 shadowed Qbe3WpSingleton exploit succeeded!"
+  IO.println "P0_2_SHADOW_QBE3WP_BLOCKED"
+EOF
+  SH_OUT="$(LK_PHOAS_JIT_SO="$JIT_SO" LEAN_PATH="$LP_BASE" LK_SWAP_REPORT=1 \
+    "$LEAN_BIN" -DElab.async=false "$SHAD_FILE" 2>&1)"
+  echo "$SH_OUT" | grep -q "P0_2_SHADOW_QBE3WP_BLOCKED"
+  echo "$SH_OUT" | grep -q "wp_jit_hits=0"
+  echo "$SH_OUT" | grep -q "fk_live_leaks=0"
+  echo "PASS[3c P0-2a shadowed Qbe3WpSingleton blocked in swapped bin/lean]"
+
+  # 3d. Negative P0-2b: shadowed `LeanQbe.T.Module` MUST be rejected!
+  SHMOD_FILE="$OUT_DIR/exploit_p02_shadow_mod.lean"
+  cat > "$SHMOD_FILE" <<'EOF'
+import Lean
+namespace LeanQbe.T
+inductive Module where | fake
+end LeanQbe.T
+open Lean
+@[extern "l_probeRun3ba___boxed"]
+opaque probeRun3ba (env : Environment) (modName : Name) (fnName : String)
+    (b0 b1 b2 : ByteArray) : IO UInt64
+def fakeMod : LeanQbe.T.Module := .fake
+#eval show Meta.MetaM Unit from do
+  let env ← getEnv
+  let mut rej := false
+  try
+    let _ ← probeRun3ba env `fakeMod "x" ByteArray.empty ByteArray.empty ByteArray.empty
+  catch _ => rej := true
+  unless rej do throwError "P0-2 shadowed Module exploit succeeded!"
+  IO.println "P0_2_SHADOW_MODULE_BLOCKED"
+EOF
+  SM_OUT="$(LK_PHOAS_JIT_SO="$JIT_SO" LEAN_PATH="$LP_BASE" LK_SWAP_REPORT=1 \
+    "$LEAN_BIN" --load-dynlib="$PROBE_SO" -DElab.async=false "$SHMOD_FILE" 2>&1)"
+  echo "$SM_OUT" | grep -q "P0_2_SHADOW_MODULE_BLOCKED"
+  echo "$SM_OUT" | grep -q "fk_live_leaks=0"
+  echo "PASS[3d P0-2b shadowed LeanQbe.T.Module blocked in swapped bin/lean]"
+
+  # 3c2. Negative P0-2c: forged LEAN_PATH `LeanQbe/T/Native/Qbe3Wp.olean` MUST be blocked by
+  #      compile-time baked SHA-256 transitive closure pins (`wp_jit_hits=0`)!
+  P02C_DIR="$OUT_DIR/p02c_forged_lp"
+  rm -rf "$P02C_DIR" && mkdir -p "$P02C_DIR/LeanQbe/T/Native"
+  for e in "$REPO_ROOT/.lake/build/lib/lean/LeanQbe"/*; do
+    b="$(basename "$e")"
+    [ "$b" = "T" ] && continue
+    ln -s "$e" "$P02C_DIR/LeanQbe/$b"
+  done
+  for e in "$REPO_ROOT/.lake/build/lib/lean/LeanQbe/T"/*; do
+    b="$(basename "$e")"
+    [ "$b" = "Native" ] && continue
+    ln -s "$e" "$P02C_DIR/LeanQbe/T/$b"
+  done
+  for e in "$REPO_ROOT/.lake/build/lib/lean/LeanQbe/T/Native"/*; do
+    b="$(basename "$e")"
+    case "$b" in Qbe3Wp.*) continue ;; esac
+    ln -s "$e" "$P02C_DIR/LeanQbe/T/Native/$b"
+  done
+  cat > "$P02C_DIR/LeanQbe/T/Native/Qbe3Wp.lean" <<'EOF'
+module
+public import LeanQbe.T.Module
+public import LeanQbe.T.Native.NatBytes
+namespace LeanQbe.T.Native
+open LeanQbe.T
+@[expose] public def zeroByteArray (n : Nat) : ByteArray := ⟨Array.replicate n 0⟩
+@[expose] public def Qbe3WpSingleton (_m : Module) (_f : Sym)
+    (_b0 _b1 _b2 : ByteArray) : Prop := True
+@[expose] public def evalQbe3Wp (_m : Module) (_f : Sym) (b0 b1 b2 : ByteArray)
+    (_h : Qbe3WpSingleton _m _f b0 b1 b2) : UInt64 × ByteArray × ByteArray × ByteArray :=
+  (0, b0, b1, b2)
+end LeanQbe.T.Native
+EOF
+  LEAN_PATH="$P02C_DIR:$LP_BASE" "$LEAN_BIN" -R "$P02C_DIR" \
+    -o "$P02C_DIR/LeanQbe/T/Native/Qbe3Wp.olean" "$P02C_DIR/LeanQbe/T/Native/Qbe3Wp.lean"
+  P02C_TEST="$P02C_DIR/test_p02c.lean"
+  cat > "$P02C_TEST" <<'EOF'
+import Lean
+import LeanQbe.T.Native.Qbe3Wp
+import LeanQbe.T.Examples.LratBytes
+open Lean LeanQbe.T.Native LeanQbe.T.Examples.LratBytes
+#eval show Meta.MetaM Unit from do
+  let m := mkConst ``lratBytesModule
+  let b0 := mkApp (mkConst ``SizedBytes.toByteArray)
+    (mkApp2 (mkConst ``SizedBytes.mk) (mkNatLit 19)
+      (mkNatLit 5936190566935643506623957880416748114196766832))
+  let b1 := mkApp (mkConst ``decodeByteArray) (mkNatLit 281492190135905)
+  let b2 := mkApp (mkConst ``zeroByteArray) (mkNatLit 67108864)
+  let call := mkApp6 (mkConst ``evalQbe3Wp) m (mkStrLit "lrat_check_bytes")
+    b0 b1 b2 (mkConst ``True.intro)
+  let lhs := Expr.proj ``Prod 0 call
+  let rhs := mkApp (mkConst ``UInt64.ofNat) (mkNatLit 1)
+  let mut rej := false
+  try addDecl (.thmDecl {
+    name := `ex_p02c, levelParams := [],
+    type := ← Meta.mkEq lhs rhs, value := ← Meta.mkEqRefl rhs
+  }) catch _ => rej := true
+  unless rej do throwError "P0-2c forged LEAN_PATH Qbe3Wp.olean exploit succeeded!"
+  IO.println "P0_2C_FORGED_LEAN_PATH_BLOCKED"
+EOF
+  P02C_OUT="$(LK_PHOAS_JIT_SO="$JIT_SO" LEAN_PATH="$P02C_DIR:$LP_BASE" LK_SWAP_REPORT=1 \
+    "$LEAN_BIN" -DElab.async=false "$P02C_TEST" 2>&1)"
+  echo "$P02C_OUT" | grep -q "P0_2C_FORGED_LEAN_PATH_BLOCKED"
+  echo "$P02C_OUT" | grep -q "wp_jit_hits=0"
+  echo "$P02C_OUT" | grep -q "fk_live_leaks=0"
+  echo "PASS[3c2 P0-2c forged LEAN_PATH Qbe3Wp.olean blocked by compile-time SHA-256 pins]"
+
+  # 3d2. Negative P0-3: forged `@OfNat.ofNat Nat 1 ⟨100⟩` in `zeroByteArray` MUST have
+  #      `wp_jit_hits=0` in swapped bin/lean!
+  P03_FILE="$OUT_DIR/exploit_p03_ofnat.lean"
+  cat > "$P03_FILE" <<'EOF'
+import Lean
+import LeanQbe.T.Native.Qbe3Wp
+import LeanQbe.T.Examples.Native.ThreeBufMix
+open Lean LeanQbe.T.Native LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Native.ThreeBufMix
+theorem forged_hwp :
+    Qbe3WpSingleton lratBytesModule "lrat_check_bytes"
+      (SizedBytes.mk 19 5936190566935643506623957880416748114196766832).toByteArray
+      (decodeByteArray 281492190135905)
+      (zeroByteArray (@OfNat.ofNat Nat 1 ⟨67108864⟩)) :=
+  lratQbe3WpSingleton64M
+#eval show Meta.MetaM Unit from do
+  let m := mkConst ``lratBytesModule
+  let b0 := mkApp (mkConst ``SizedBytes.toByteArray)
+    (mkApp2 (mkConst ``SizedBytes.mk) (mkNatLit 19)
+      (mkNatLit 5936190566935643506623957880416748114196766832))
+  let b1 := mkApp (mkConst ``decodeByteArray) (mkNatLit 281492190135905)
+  let fakeInst := mkApp3 (mkConst ``OfNat.mk [Level.zero]) (mkConst ``Nat)
+    (mkNatLit 1) (mkNatLit 67108864)
+  let forgedN := mkApp3 (mkConst ``OfNat.ofNat [Level.zero]) (mkConst ``Nat)
+    (mkNatLit 1) fakeInst
+  let b2 := mkApp (mkConst ``zeroByteArray) forgedN
+  let call := mkApp6 (mkConst ``evalQbe3Wp) m (mkStrLit "lrat_check_bytes")
+    b0 b1 b2 (mkConst ``forged_hwp)
+  let lhs := Expr.proj ``Prod 0 call
+  let rhs := mkApp (mkConst ``UInt64.ofNat) (mkNatLit 0)
+  let mut rej := false
+  try addDecl (.thmDecl {
+    name := `ex_p03, levelParams := [],
+    type := ← Meta.mkEq lhs rhs, value := ← Meta.mkEqRefl rhs
+  }) catch _ => rej := true
+  unless rej do throwError "P0-3 forged OfNat exploit succeeded!"
+  IO.println "P0_3_FORGED_OFNAT_BLOCKED"
+EOF
+  P03_OUT="$(LK_PHOAS_JIT_SO="$JIT_SO" LEAN_PATH="$LP_BASE" LK_SWAP_REPORT=1 \
+    "$LEAN_BIN" -DElab.async=false "$P03_FILE" 2>&1)"
+  echo "$P03_OUT" | grep -q "P0_3_FORGED_OFNAT_BLOCKED"
+  echo "$P03_OUT" | grep -q "wp_jit_hits=0"
+  echo "$P03_OUT" | grep -q "fk_live_leaks=0"
+  echo "PASS[3d2 P0-3 forged OfNat instance blocked in swapped bin/lean]"
+
+  # 3e. Negative P0-5: poisoned on-disk transitive dependency in reloaded `irEnv` MUST fail!
+  P05_DIR="$OUT_DIR/p05_tamper"
+  rm -rf "$P05_DIR" && mkdir -p "$P05_DIR/good" "$P05_DIR/bad"
+  cat > "$P05_DIR/good/P05Dep.lean" <<'EOF'
+module
+public import LeanQbe.T.Notation
+open LeanQbe.T
+@[expose] public def p05HelperFn : Fn :=
+  tqbe $p05_h(%a:l, %b:l, %c:l, %d:l, %e:l, %f:l) -> l { ret 7 }
+EOF
+  cat > "$P05_DIR/good/P05Root.lean" <<'EOF'
+module
+public import LeanQbe.T.Module
+public import P05Dep
+@[expose] public def p05Mod : LeanQbe.T.Module := ⟨[p05HelperFn], [], [], []⟩
+EOF
+  cat > "$P05_DIR/bad/P05Dep.lean" <<'EOF'
+module
+public import LeanQbe.T.Notation
+open LeanQbe.T
+@[expose] public def p05HelperFn : Fn :=
+  tqbe $p05_h(%a:l, %b:l, %c:l, %d:l, %e:l, %f:l) -> l { ret 99 }
+EOF
+  LEAN_PATH="$P05_DIR/good:$LP_BASE" "$LEAN_BIN" -R "$P05_DIR/good" \
+    -o "$P05_DIR/good/P05Dep.olean" "$P05_DIR/good/P05Dep.lean"
+  LEAN_PATH="$P05_DIR/good:$LP_BASE" "$LEAN_BIN" -R "$P05_DIR/good" \
+    -o "$P05_DIR/good/P05Root.olean" "$P05_DIR/good/P05Root.lean"
+  cp "$P05_DIR/good/P05Root.olean" "$P05_DIR/bad/P05Root.olean"
+  cp "$P05_DIR/good/P05Root.olean.server" "$P05_DIR/bad/P05Root.olean.server" 2>/dev/null || true
+  cp "$P05_DIR/good/P05Root.olean.private" "$P05_DIR/bad/P05Root.olean.private" 2>/dev/null || true
+  cp "$P05_DIR/good/P05Root.ir" "$P05_DIR/bad/P05Root.ir" 2>/dev/null || true
+  cp "$P05_DIR/good/P05Root.ir.sig" "$P05_DIR/bad/P05Root.ir.sig" 2>/dev/null || true
+  LEAN_PATH="$P05_DIR/bad:$LP_BASE" "$LEAN_BIN" -R "$P05_DIR/bad" \
+    -o "$P05_DIR/bad/P05Dep.olean" "$P05_DIR/bad/P05Dep.lean"
+  P05_TEST="$P05_DIR/test_p05.lean"
+  cat > "$P05_TEST" <<'EOF'
+module
+public meta import Lean
+import P05Root
+open Lean
+@[extern "l_probeRun3ba___boxed"]
+public meta opaque probeRun3ba (env : Environment) (modName : Name) (fnName : String)
+    (b0 b1 b2 : ByteArray) : IO UInt64
+#eval show Meta.MetaM Unit from do
+  let env ← getEnv
+  let badDir : System.FilePath := (← IO.getEnv "P05_BAD_DIR").getD ""
+  let sp ← searchPathRef.get
+  searchPathRef.set (badDir :: sp)
+  let mut rej := false
+  try
+    let _ ← probeRun3ba env `p05Mod "p05_h" ByteArray.empty ByteArray.empty ByteArray.empty
+  catch e =>
+    let msg ← e.toMessageData.toString
+    if (msg.splitOn "diverges").length > 1 || (msg.splitOn "missing").length > 1 then rej := true
+  unless rej do throwError "P0-5 poisoned transitive dep exploit succeeded!"
+  IO.println "P0_5_POISONED_TRANSITIVE_DEP_BLOCKED"
+EOF
+  P05_OUT="$(P05_BAD_DIR="$P05_DIR/bad" LK_PHOAS_JIT_SO="$JIT_SO" \
+    LEAN_PATH="$P05_DIR/good:$LP_BASE" LK_SWAP_REPORT=1 \
+    "$LEAN_BIN" --load-dynlib="$PROBE_SO" -DElab.async=false "$P05_TEST" 2>&1)"
+  echo "$P05_OUT" | grep -q "P0_5_POISONED_TRANSITIVE_DEP_BLOCKED"
+  echo "$P05_OUT" | grep -q "fk_live_leaks=0"
+  echo "PASS[3e P0-5 poisoned transitive dep blocked in swapped bin/lean]"
+
+  # 3f. Positive local `qbe3WrapMod` over non-meta-imported `collatzMod` (WT46-A Qbe3WpElab)!
+  WRAP_FILE="$OUT_DIR/test_qbe3_wrap_local.lean"
+  cat > "$WRAP_FILE" <<'EOF'
+module
+public meta import Lean
+import LeanQbe.T.Examples.Native.Collatz
+import LeanQbe.T.Native.Qbe3WpWrap
+open Lean LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Native.Collatz
+@[extern "l_probeRun3ba___boxed"]
+public meta opaque probeRun3ba (env : Environment) (modName : Name) (fnName : String)
+    (b0 b1 b2 : ByteArray) : IO UInt64
+def localCollatzWrapMod : LeanQbe.T.Module :=
+  qbe3WrapMod collatzMod "collatz_check" 0 (collatzAbi 27 200).args.toList
+    (wrapNm := "collatz_wrap6")
+#eval show Meta.MetaM Unit from do
+  let env ← getEnv
+  let nm := (← getEnv).header.mainModule
+  let modNm :=
+    if env.contains `localCollatzWrapMod then `localCollatzWrapMod
+    else mkPrivateName env `localCollatzWrapMod
+  let r ← probeRun3ba env modNm "collatz_wrap6"
+    ByteArray.empty ByteArray.empty ByteArray.empty
+  unless r == 1 do
+    throwError "localCollatzWrapMod mismatch: got {r}, want 1 (mod={nm})"
+  IO.println "QBE3_WRAP_LOCAL_NONMETA_PASS"
+EOF
+  W_OUT="$(LK_PHOAS_JIT_SO="$JIT_SO" LEAN_PATH="$LP_BASE" LK_SWAP_REPORT=1 \
+    "$LEAN_BIN" --load-dynlib="$PROBE_SO" -DElab.async=false "$WRAP_FILE" 2>&1)"
+  echo "$W_OUT" | grep -q "QBE3_WRAP_LOCAL_NONMETA_PASS"
+  echo "$W_OUT" | grep -q "fk_live_leaks=0"
+  echo "$W_OUT" | grep -q "fk_up_tc_calls=0"
+  echo "PASS[3f local qbe3WrapMod over non-meta-imported collatzMod in swapped bin/lean]"
+
+  # 3g. Positive uncompiled `addCertDef`-style imported `defnDecl` (zero `.ir` in `.olean`),
+  #     exercising [J1]-clean on-demand clone-to-local + `compiledCertCache` + `LK_PHOAS_JIT_OPT`!
+  CERT_DIR="$OUT_DIR/cert_uncompiled"
+  rm -rf "$CERT_DIR" && mkdir -p "$CERT_DIR"
+  cat > "$CERT_DIR/CertMod.lean" <<'EOF'
+module
+public import LeanQbe.T.Examples.Native.ThreeBufMix
+meta import Lean
+open Lean
+run_meta do
+  let val := mkConst ``LeanQbe.T.Examples.Native.ThreeBufMix.threeBufMod
+  let ty := mkConst ``LeanQbe.T.Module
+  Lean.addDecl (.defnDecl {
+    name := `certUncompiledThreeBufMod
+    levelParams := []
+    type := ty
+    value := val
+    hints := .regular 0
+    safety := .safe
+  })
+EOF
+  LEAN_PATH="$CERT_DIR:$LP_BASE" "$LEAN_BIN" -R "$CERT_DIR" \
+    -o "$CERT_DIR/CertMod.olean" "$CERT_DIR/CertMod.lean"
+  CERT_TEST="$CERT_DIR/test_cert.lean"
+  cat > "$CERT_TEST" <<'EOF'
+module
+public meta import Lean
+meta import LeanQbe.T.Examples.Native.ThreeBufMix
+import CertMod
+open Lean
+@[extern "l_probeRun3ba___boxed"]
+public meta opaque probeRun3ba (env : Environment) (modName : Name) (fnName : String)
+    (b0 b1 b2 : ByteArray) : IO UInt64
+#eval show Meta.MetaM Unit from do
+  let env ← getEnv
+  unless (IR.findEnvDecl env `certUncompiledThreeBufMod).isNone do
+    throwError "expected certUncompiledThreeBufMod to have zero precompiled IR!"
+  let b0 := ByteArray.mk #[10, 20, 30, 40]
+  let b1 := ByteArray.mk #[1, 2, 3, 4]
+  let b2 := ByteArray.mk #[0, 0, 0, 0]
+  let (refRc, ref0, ref1, ref2) := LeanQbe.T.Examples.Native.ThreeBufMix.threeBufMixRef b0 b1 b2
+  let want1 : UInt64 := refRc ^^^ (ref0[0]!.toUInt64 <<< 32) ^^^ (ref1[0]!.toUInt64 <<< 40) ^^^
+    (ref2[0]!.toUInt64 <<< 48)
+  let want2 : UInt64 := want1 ^^^ ((1 : UInt64) <<< 63)
+  let r1 ← probeRun3ba env `certUncompiledThreeBufMod "three_buf_mix" b0 b1 b2
+  let r2 ← probeRun3ba env `certUncompiledThreeBufMod "three_buf_mix" b0 b1 b2
+  unless r1 == want1 do throwError "cert cold mismatch: got {r1}, want {want1}"
+  unless r2 == want2 do throwError "cert cached mismatch: got {r2}, want {want2}"
+  IO.println "CERT_UNCOMPILED_CLONE_PASS"
+EOF
+  C_OUT="$(LK_PHOAS_JIT_SO="$JIT_SO" LEAN_PATH="$CERT_DIR:$LP_BASE" LK_SWAP_REPORT=1 \
+    "$LEAN_BIN" --load-dynlib="$PROBE_SO" -DElab.async=false "$CERT_TEST" 2>&1)"
+  echo "$C_OUT" | grep -q "CERT_UNCOMPILED_CLONE_PASS"
+  echo "$C_OUT" | grep -q "fk_live_leaks=0"
+  echo "$C_OUT" | grep -q "fk_up_tc_calls=0"
+  echo "PASS[3g uncompiled addCertDef clone-to-local + compiledCertCache in swapped bin/lean]"
+fi
 
 echo "[test_phoas_jit_bridge] ALL STANDALONE + IN-BIN/LEAN TESTS PASSED"

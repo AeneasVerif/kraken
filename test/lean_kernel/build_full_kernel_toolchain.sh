@@ -187,8 +187,10 @@ fi
   -I"$TC/include" \
   -c "$SCRIPT_DIR/lk_lean_main.cpp" -o "$WORK_DIR/lk_lean_main.o"
 
-printf 'extern int lean_main(int, char**);\nint main(int argc, char** argv) { return lean_main(argc, argv); }\n' \
-  > "$WORK_DIR/lk_lean_entry.c"
+cat > "$WORK_DIR/lk_lean_entry.c" <<'EOF'
+extern int lean_main(int, char**);
+int main(int argc, char** argv) { return lean_main(argc, argv); }
+EOF
 "$CC_BIN" -O2 -c "$WORK_DIR/lk_lean_entry.c" -o "$WORK_DIR/lk_lean_entry.o"
 
 # 7. Redefine the 7 C-ABI kernel entrypoints inside a local copy of `libleancpp.a` to `__real_*`
@@ -307,4 +309,5 @@ t2_ns="$(date +%s%N)"
   -o "$SWAPPED_LEAN"
 t3_ns="$(date +%s%N)"
 lean_ms="$(( (t3_ns - t2_ns) / 1000000 ))"
-echo "[build_full_kernel_toolchain] mode=${MODE} sysroot=${TC} relink_ms=${elapsed_ms} lean_ms=${lean_ms} out=${SWAPPED_LC} lean=${SWAPPED_LEAN}"
+printf '[build_full_kernel_toolchain] mode=%s sysroot=%s relink_ms=%s lean_ms=%s out=%s lean=%s\n' \
+  "$MODE" "$TC" "$elapsed_ms" "$lean_ms" "$SWAPPED_LC" "$SWAPPED_LEAN"

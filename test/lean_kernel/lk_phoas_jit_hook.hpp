@@ -19,6 +19,18 @@ static void lk_qbe3wp_init_names(void) {
 static uint64_t lk_fk_qbe3wp_worker(
     void* rt, LkFkAccelCtx* actx, const uint64_t a[5], uint64_t hwp) {
   if (!lk_phoas_jit_eval_qbe3wp_expr || !g_expr_qbe3wp_singleton) return 0ULL;
+  /* P0-2: Require `Quot` initialized & unshadowed in upstream env, ro env, and lk_env. */
+  if (!lk_verify_quot_initialized(actx->upstream_env, actx->lk_env)) {
+    __atomic_fetch_add(&g_lk_err_env_unpinned_cnt, 1ULL, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&g_lk_wp_jit_reject_cnt, 1ULL, __ATOMIC_RELAXED);
+    return 0ULL;
+  }
+  /* P0-1: Require ground `hwp` (no fvar/mvar/levelMVar/levelParam). */
+  if (lk_ro_expr_is_ground(hwp) == 0u) {
+    __atomic_fetch_add(&g_lk_wp_jit_reject_cnt, 1ULL, __ATOMIC_RELAXED);
+    return 0ULL;
+  }
+
   LkFkTcStateBuf st{};
   if (lk_fk_tc_state_init(&st, rt, actx->lk_env) == 0u) return 0ULL;
 
@@ -31,14 +43,22 @@ static uint64_t lk_fk_qbe3wp_worker(
   bool ok = (exp_ty != 0ULL);
   if (ok) {
     u32 ce = 0u, de = 0u;
-    uint64_t h_ty = lk_fk_check(&st, hwp, LK_H_LIST_NIL, 1u, nullptr, &ce);
-    if (!h_ty || ce) {
-      if (h_ty) lk_fk_dec(rt, h_ty);
+    /* P2-7: Type-check `exp_ty` in empty `lctx` with `hooks = NULL` before `is_def_eq`. */
+    uint64_t exp_sort = lk_fk_check(&st, exp_ty, LK_H_LIST_NIL, 1u, nullptr, &ce);
+    if (!exp_sort || ce) {
+      if (exp_sort) lk_fk_dec(rt, exp_sort);
       ok = false;
     } else {
-      u32 eq = lk_fk_is_def_eq(&st, h_ty, exp_ty, nullptr, &de);
-      lk_fk_dec(rt, h_ty);
-      if (eq != 1u || de) ok = false;
+      lk_fk_dec(rt, exp_sort);
+      uint64_t h_ty = lk_fk_check(&st, hwp, LK_H_LIST_NIL, 1u, nullptr, &ce);
+      if (!h_ty || ce) {
+        if (h_ty) lk_fk_dec(rt, h_ty);
+        ok = false;
+      } else {
+        u32 eq = lk_fk_is_def_eq(&st, h_ty, exp_ty, nullptr, &de);
+        lk_fk_dec(rt, h_ty);
+        if (eq != 1u || de) ok = false;
+      }
     }
     lk_fk_dec(rt, exp_ty);
   }
@@ -63,12 +83,13 @@ static uint64_t lk_fk_qbe3wp_worker(
     LkObjRet lb0(lk_c0_to_lean_temp(a[2]));
     LkObjRet lb1(lk_c0_to_lean_temp(a[3]));
     LkObjRet lb2(lk_c0_to_lean_temp(a[4]));
+    LkObjRet lhwp(lk_c0_to_lean_temp(hwp));
     LkPhoasJitCode code{};
     LkPhoasJit3BufResult r{};
     char err[256] = {0};
     __atomic_fetch_add(&g_qbe3wp_active, 1u, __ATOMIC_RELEASE);
     lean_object* lres = lk_phoas_jit_eval_qbe3wp_expr(
-        actx->upstream_env, 1, lm.m_obj, lf.m_obj, lb0.m_obj, lb1.m_obj, lb2.m_obj,
+        actx->upstream_env, 1, lm.m_obj, lf.m_obj, lb0.m_obj, lb1.m_obj, lb2.m_obj, lhwp.m_obj,
         &code, &r, err, sizeof(err));
     __atomic_fetch_sub(&g_qbe3wp_active, 1u, __ATOMIC_ACQ_REL);
     if (lres) {

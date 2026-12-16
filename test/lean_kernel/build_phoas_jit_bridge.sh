@@ -88,6 +88,11 @@ while q_meta or q_rt:
             continue
         meta_seen.add(m)
         for imp in parse_imports(p)[1]:
+            if m == "LeanQbe.T.Native.QbePhoasJitBridgeElab" and (
+                imp.module == "LeanQbe.T.Native.Qbe3Wp"
+            ):
+                # Compile-time-only pin-baking import (never called at runtime in .so).
+                continue
             if imp.is_meta:
                 q_meta.append(imp.module)
             else:
@@ -106,7 +111,10 @@ while q_meta or q_rt:
 
 all_mods = sorted(rt_seen | meta_seen)
 out_path.write_text("\n".join(all_mods) + "\n", encoding="utf-8")
-print(f"[build_phoas_jit_bridge] closure: {len(all_mods)} local modules (rt={len(rt_seen)}, meta={len(meta_seen)})")
+print(
+    f"[build_phoas_jit_bridge] closure: {len(all_mods)} local modules "
+    f"(rt={len(rt_seen)}, meta={len(meta_seen)})"
+)
 PY
 
 # 2. Build all `:c.o.export` PIC object files via bounded Lake build (uses LAKE_CACHE_DIR!).
@@ -134,12 +142,26 @@ for m in "${BRIDGE_MODS[@]}"; do
   OBJ_FILES+=("$obj")
 done
 
+# Provide unreachable init stubs for compile-time-only `Qbe3Wp` pin-baking import so
+# `libleanqbe_phoas_jit.so` stays minimal (zero proof/FrameCalc modules linked).
+PIN_STUB_C="$OUT_DIR/lk_qbe3wp_pin_stub.c"
+cat > "$PIN_STUB_C" <<'EOF'
+#include <lean/lean.h>
+LEAN_EXPORT lean_object* runtime_initialize_LeanQbe_LeanQbe_T_Native_Qbe3Wp(uint8_t b) {
+  (void)b; return lean_io_result_mk_ok(lean_box(0));
+}
+LEAN_EXPORT lean_object* initialize_LeanQbe_LeanQbe_T_Native_Qbe3Wp(uint8_t b) {
+  (void)b; return lean_io_result_mk_ok(lean_box(0));
+}
+EOF
+"$CXX_BIN" -x c -O2 -fPIC -I"$TC/include" -c "$PIN_STUB_C" -o "$OUT_DIR/lk_qbe3wp_pin_stub.o"
+
 JIT_SO="$OUT_DIR/libleanqbe_phoas_jit.so"
 t0_ns="$(date +%s%N)"
 "$CXX_BIN" -shared -O2 "${LINK_LD_FLAGS[@]}" \
   -Wl,-Bsymbolic -Wl,--allow-shlib-undefined \
   -Wl,-soname,libleanqbe_phoas_jit.so \
-  "${OBJ_FILES[@]}" \
+  "${OBJ_FILES[@]}" "$OUT_DIR/lk_qbe3wp_pin_stub.o" \
   -o "$JIT_SO"
 t1_ns="$(date +%s%N)"
 link_ms="$(( (t1_ns - t0_ns) / 1000000 ))"
@@ -166,4 +188,5 @@ BRIDGE_SO="$OUT_DIR/liblk_phoas_jit_bridge.so"
   -o "$BRIDGE_SO"
 
 jit_kb="$(( $(stat -c%s "$JIT_SO") / 1024 ))"
-echo "[build_phoas_jit_bridge] OK link_ms=${link_ms} jit_so=${JIT_SO} (${jit_kb} KiB) bridge_so=${BRIDGE_SO}"
+printf '[build_phoas_jit_bridge] OK link_ms=%s jit_so=%s (%s KiB) bridge_so=%s\n' \
+  "$link_ms" "$JIT_SO" "$jit_kb" "$BRIDGE_SO"
