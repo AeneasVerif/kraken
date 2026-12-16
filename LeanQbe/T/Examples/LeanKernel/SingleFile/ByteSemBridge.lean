@@ -1498,7 +1498,7 @@ private def nvSfModelImage (arch : NativeArch) : CodeImage where
   text := ByteArray.mk #[0xC3]
   entries := [(lkSfArenaEntrySym, 0)]
 
-private def nvSfModelRoImage (arch : NativeArch) : RoCodeImage where
+private noncomputable def nvSfModelRoImage (arch : NativeArch) : RoCodeImage where
   arch := arch
   text := ByteArray.mk #[0xC3]
   codeSize := 1
@@ -1699,7 +1699,7 @@ private def nvSfModelDualWitness (arch : NativeArch) :
       · exact ⟨rfl, by decide, nvSfModelJitCopyXor_ok arch, nvSf_false_seqB8⟩
       · exact absurd he (by decide)
 
-private def nvSfModelDualWitnessRoAt (arch : NativeArch) :
+private noncomputable def nvSfModelDualWitnessRoAt (arch : NativeArch) :
     LkSingleFileDualWitnessCertRoAt (nvSfModelRoSem arch) (nvSfModelJitBackend arch) where
   image := nvSfModelRoImage arch
   entry := lkSfArenaEntrySym

@@ -183,8 +183,7 @@ private theorem head_wp_sub_bind {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   FC.Head.head_wp_sub ha hb (h (va - vb) rfl)
 
 private theorem lkHashStrBlocks_zero (bs : List UInt8) (i : Nat) (h : BitVec 64) :
-    lkHashStrBlocks bs i 0 h = h := by
-  conv => lhs; rw [lkHashStrBlocks.eq_def]
+    lkHashStrBlocks bs i 0 h = h := rfl
 
 private theorem lkHashStrBlocks_succ (bs : List UInt8) (i n : Nat) (h : BitVec 64) :
     lkHashStrBlocks bs i (n + 1) h =
@@ -192,7 +191,7 @@ private theorem lkHashStrBlocks_succ (bs : List UInt8) (i n : Nat) (h : BitVec 6
         ((h ^^^ (((lkHashStrBlock bs (i * 8) * 0xc6a4a7935bd1e995#64) ^^^
           ((lkHashStrBlock bs (i * 8) * 0xc6a4a7935bd1e995#64) >>> 47)) *
           0xc6a4a7935bd1e995#64)) * 0xc6a4a7935bd1e995#64) := by
-  conv => lhs; rw [lkHashStrBlocks.eq_def]
+  dsimp only [lkHashStrBlocks]
 
 private theorem le_8_64 : 8 ≤ 64 := by decide
 

@@ -1441,14 +1441,51 @@ theorem rank2_whnf {env lkenv tc inv den M Γext fl}
             hQ true hit 0#32 m5 hm5 fun _ => ⟨r', hdr', hdeq'⟩
         · rw [ite_eq_right hh0]
           have hrunLoop : ∀ m5, inv Δ lps k m5 →
-              cInc (lkTcFullStepPrev Γext (kBudget M k 2 (lkMDataDepth eE) - 1)) e
-                (fun m6 => ∃ n, leanTcWhnfLoop
-                  (lkTcFullStepPrev Γext (kBudget M k 2 (lkMDataDepth eE) - 1))
-                  rt tc st pool e Q n e m6) m5 := fun m5 hm5 => by
-            ext_call hs.inc_ok Δ lps k e m5 _ hm5 fun m6 hm6 =>
-              ⟨k + 1, whnfLoop_sound_aux hs hcut hprev hredNat
-                (rt := rt) (st := st) (pool := pool) (e := e) k k hk (Nat.le_refl k)
-                (lkMDataDepth eE) hQ e e' m6 hm6 hdV heT⟩
+              scopedRecDepthEnter (lkTcFullStepPrev Γext (kBudget M k 2 (lkMDataDepth eE) - 1)) tc
+                (mTcErrCode (lkTcFullStepPrev Γext (kBudget M k 2 (lkMDataDepth eE) - 1)) tc 14#32
+                  (fun ec m' => Q (false, 0#64, ec, ()) m'))
+                (cInc (lkTcFullStepPrev Γext (kBudget M k 2 (lkMDataDepth eE) - 1)) e
+                  (fun m6 => ∃ n, leanTcWhnfLoop
+                    (lkTcFullStepPrev Γext (kBudget M k 2 (lkMDataDepth eE) - 1))
+                    rt tc st pool e (fun res m' => scopedRecDepthExit tc (Q res) m') n e m6)) m5 :=
+            fun m5 hm5 => by
+              dsimp only [scopedRecDepthEnter]
+              obtain ⟨err1, Re1, hme1⟩ := hs.inv_err Δ lps k m5 hm5
+              refine ⟨err1, Re1, hme1, ?_⟩; dsimp only
+              by_cases herr1 : err1 ≠ 0#32
+              · rw [ite_eq_left herr1]
+                exact fullErrCode_inv hs hm5 fun ec m' hm' =>
+                  hQ false 0#64 ec m' hm' fun hc => by cases hc
+              · rw [ite_eq_right herr1]
+                obtain ⟨rd, maxRd, flV, Rr, hmr, hfle, hokR⟩ := hs.inv_rec Δ lps k m5 hm5
+                refine ⟨rd, maxRd, flV, Rr, hmr, ?_⟩
+                by_cases hult : rd.ult maxRd = false
+                · rw [ite_eq_left hult]
+                  ext_call hs.setErr_ok Δ lps k 14#32 0#64 0#64 0#64 m5 _ hm5 fun m5' hm5' =>
+                    fullErrCode_inv hs hm5' fun ec m' hm' =>
+                      hQ false 0#64 ec m' hm' fun hc => by cases hc
+                · rw [ite_eq_right hult]
+                  have hultT : rd.ult maxRd = true := by cases h : rd.ult maxRd <;> simp_all
+                  by_cases hfl0 : flV = 0#64
+                  · rw [ite_eq_left hfl0]
+                    ext_call hs.setErr_ok Δ lps k 17#32 0#64 0#64 0#64 m5 _ hm5 fun m5' hm5' =>
+                      fullErrCode_inv hs hm5' fun ec m' hm' =>
+                        hQ false 0#64 ec m' hm' fun hc => by cases hc
+                  · rw [ite_eq_right hfl0]; intro m5' hm5'
+                    have hflpos : 0 < flV.toNat := by
+                      have : flV.toNat ≠ 0 := fun hz => hfl0 (BitVec.eq_of_toNat_eq hz); omega
+                    cases k with
+                    | zero => omega
+                    | succ k' =>
+                      have hm5k' : inv Δ lps k' m5' :=
+                        hs.inv_mono (by omega) (hokR hultT hfl0 m5' hm5')
+                      ext_call hs.inc_ok Δ lps k' e m5' _ hm5k' fun m6 hm6 =>
+                        ⟨k' + 1, whnfLoop_sound_aux hs hcut hprev hredNat
+                          (rt := rt) (st := st) (pool := pool) (e := e)
+                          (k' + 1) k' hk (Nat.le_succ k') (lkMDataDepth eE)
+                          (fun ok r err m' hm' hr =>
+                            fullRecDepthExit_inv hs hm' fun m'' hm'' => hQ ok r err m'' hm'' hr)
+                          e e' m6 hm6 hdV heT⟩
           obtain ⟨hooks, Rhk, hmhk⟩ := hs.inv_hooks Δ lps k m4 hm4
           refine ⟨hooks, Rhk, hmhk, ?_⟩; dsimp only
           by_cases hhk : hooks ≠ 0#64

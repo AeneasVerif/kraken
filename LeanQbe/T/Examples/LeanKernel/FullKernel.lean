@@ -296,8 +296,14 @@ extern \"C\" u32 lk_fk_ind_err_to_ad_err(u32 ind_err) {
   if (ind_err == 4u) {
     return 2u;
   }
+  if (ind_err == 5u) {
+    return 4u;
+  }
   if (ind_err == 9u) {
     return 7u;
+  }
+  if (ind_err == 20u) {
+    return 5u;
   }
   return 13u;
 }
@@ -854,10 +860,15 @@ extern \"C\" u32 lk_fk_add_decl_lim(
     c0_mheap_free(&rt->mh, ad_st_raw);
     return 15u;
   }
+  /* Upstream 4.38.0 `scope_max_rec_depth` scales non-zero `max_rec_depth` by 16x (`<< 4`)
+     with clamp at `>= (1ULL << 60)` -> `UINT64_MAX`; `0` defaults to `16384` (1024 * 16). */
+  u64 eff_max_rd = (max_rec_depth == 0ULL) ? 16384ULL
+    : ((max_rec_depth >= 0x1000000000000000ULL) ? 0xFFFFFFFFFFFFFFFFULL
+       : (max_rec_depth << 4ULL));
   LkFkCtx *ctx = (LkFkCtx *)ctx_raw;
   ctx->st = ad_st;
   ctx->hooks = hooks;
-  ctx->max_rec_depth = max_rec_depth;
+  ctx->max_rec_depth = eff_max_rd;
   ctx->fuel = fuel;
   ctx->last_err = 0u;
   ctx->_pad = 0u;
@@ -1876,6 +1887,7 @@ ELF64 objects (fixes P1-2 alignment UB and exports all `lkFkShimL1Seeds` prototy
   "typedef struct { uint64_t opaque[200]; } LkFkRuntimeBuf;\n" ++
   "typedef struct { uint64_t opaque[8]; }   LkFkEnvBuf;\n" ++
   "typedef struct { uint64_t opaque[27]; }  LkFkTcStateBuf;\n" ++
+  "typedef struct { uint64_t opaque[15]; }  LkFkTypeCheckerBuf;\n" ++
   "typedef uint64_t (*LkFkAccelCb)(void *rt, void *wctx, uint64_t e, void *cb_ctx);\n" ++
   "typedef struct {\n" ++
   "  LkFkAccelCb accel_cb;\n" ++
@@ -1934,6 +1946,17 @@ ELF64 objects (fixes P1-2 alignment UB and exports all `lkFkShimL1Seeds` prototy
   "                            LkFkAccelHooks *hooks);\n" ++
   "uint32_t lk_fk_add_decl(void *st, uint64_t decl, uint32_t check,\n" ++
   "                        LkFkAccelHooks *hooks, uint32_t *out_err);\n" ++
+  "uint32_t lk_fk_tc_err_to_ad_err(uint32_t tc_err);\n" ++
+  "void     lk_tc_init(void *tc, void *st, uint32_t def_safety,\n" ++
+  "                    uint64_t max_rec_depth, uint64_t fuel, LkFkAccelHooks *hooks);\n" ++
+  "void     lk_tc_destroy(void *tc);\n" ++
+  "uint64_t lk_tc_whnf(void *tc, uint64_t e);\n" ++
+  "uint32_t lk_tc_is_def_eq(void *tc, uint64_t t, uint64_t s);\n" ++
+  "uint64_t lk_tc_check(void *tc, uint64_t e, uint64_t lparams);\n" ++
+  "uint64_t lk_lctx_mk_cdecl(void *rt, void *lctx, uint64_t fvar_id,\n" ++
+  "                          uint64_t user_name, uint64_t type, uint32_t bi);\n" ++
+  "uint64_t lk_lctx_mk_ldecl(void *rt, void *lctx, uint64_t fvar_id,\n" ++
+  "                          uint64_t user_name, uint64_t type, uint64_t val);\n" ++
   "void     lk_cpp0_accel_hooks_init(LkFkAccelHooks *hooks, LkFkAccelCb cb,\n" ++
   "                                  void *cb_ctx, uint32_t wp_mode);\n" ++
   "uint64_t lk_cpp0_mk_res_ok_pair_expr(void *rt, uint64_t res_ok_head,\n" ++

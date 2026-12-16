@@ -144,7 +144,7 @@ static_assert(sizeof(LkIndObjVec) == 24ULL, \"LkIndObjVec must be 24 bytes\");
 #define LK_IND_ERR_INVALID          2u
 #define LK_IND_ERR_DUP_UNIV_PARAM   3u
 #define LK_IND_ERR_DUP_NAME         4u
-#define LK_IND_ERR_HAS_MVAR_FVAR    5u
+#define LK_IND_ERR_HAS_MVAR         5u
 #define LK_IND_ERR_RESERVED_NESTED  6u
 #define LK_IND_ERR_NON_UNIFORM_OCC  7u
 #define LK_IND_ERR_PARAM_MISMATCH   8u
@@ -159,6 +159,7 @@ static_assert(sizeof(LkIndObjVec) == 24ULL, \"LkIndObjVec must be 24 bytes\");
 #define LK_IND_ERR_NESTED_RESTORE  17u
 #define LK_IND_ERR_INVALID_FLAG    18u
 #define LK_IND_ERR_LOOSE_BVAR      19u
+#define LK_IND_ERR_HAS_FVAR        20u
 
 #define LK_IND_TC_ERR_IDX          0xFFFFFFFFFFFFFFFDULL
 #define LK_IND_NOT_FOUND           0xFFFFFFFFFFFFFFFEULL
@@ -513,7 +514,8 @@ static inline expected<void, KernelErr> ind_check_struct(u64 e) {
   u32 r = lk_expr_check_structural(__lk_rt, e);
   if (r == 0u) { return expected<void, KernelErr>::ok(); }
   u32 err = (r == 15u) ? LK_IND_ERR_OOM
-    : ((r == 4u || r == 5u) ? LK_IND_ERR_HAS_MVAR_FVAR : LK_IND_ERR_INVALID);
+    : ((r == 4u) ? LK_IND_ERR_HAS_MVAR
+    : ((r == 5u) ? LK_IND_ERR_HAS_FVAR : LK_IND_ERR_INVALID));
   return expected<void, KernelErr>::err(err);
 }
 
@@ -828,14 +830,14 @@ extern \"C\" u32 lk_ind_check_no_mvar_fvar(u64 e) {
   if (e == 0ULL || (e & LK_SCALAR_MASK) != 0ULL) { return LK_IND_ERR_INVALID; }
   u64 hdr = *(u64 *)e;
   u32 tag = (u32)(hdr >> 56ULL);
-  if (tag == LK_EXPR_MVAR) { return LK_IND_ERR_HAS_MVAR_FVAR; }
-  if (tag == LK_EXPR_FVAR) { return LK_IND_ERR_HAS_MVAR_FVAR; }
+  if (tag == LK_EXPR_MVAR) { return LK_IND_ERR_HAS_MVAR; }
+  if (tag == LK_EXPR_FVAR) { return LK_IND_ERR_HAS_FVAR; }
   if (tag > LK_EXPR_PROJ) { return LK_IND_ERR_INVALID; }
   u64 cs = (hdr >> 32ULL) & 0xFFFFULL;
   u64 no = (hdr >> 48ULL) & 255ULL;
   if (cs < 16ULL + (no << 3ULL)) { return LK_IND_ERR_INVALID; }
-  if (lk_expr_has_mvar(e) != 0u) { return LK_IND_ERR_HAS_MVAR_FVAR; }
-  if (lk_expr_has_fvar(e) != 0u) { return LK_IND_ERR_HAS_MVAR_FVAR; }
+  if (lk_expr_has_mvar(e) != 0u) { return LK_IND_ERR_HAS_MVAR; }
+  if (lk_expr_has_fvar(e) != 0u) { return LK_IND_ERR_HAS_FVAR; }
   return LK_IND_OK;
 }
 
@@ -1645,7 +1647,7 @@ expected<void, KernelErr> add_inductive_fn::check_constructors(void) {
       bname nm(lk_ctor_decl_name(cnstr));
       bexpr t0(lk_ctor_decl_type(cnstr));
       if (ind_name_in_vec(m_s.pool, seen.ptr(), nm.raw()) != 0u) {
-        return expected<void, KernelErr>::err(LK_IND_ERR_DUP_NAME);
+        return expected<void, KernelErr>::err(LK_IND_ERR_INVALID);
       }
       TRY_VOID(seen.push_borrowed(nm.raw()));
       if (lk_env_contains(m_s.pool, m_s.env, nm.raw()) != 0u) {

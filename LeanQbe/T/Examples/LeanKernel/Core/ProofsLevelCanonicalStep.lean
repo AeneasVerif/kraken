@@ -1815,8 +1815,8 @@ theorem lkCanLeafFull_wp (cops : LkLevelCanonOps W)
                             simp [LkCanonFrame.work, lkCanonLevelWork, lkCanonIMaxWork]
                         · rw [har2, hwa1, hpr2, hpr1, hprp]
                           rcases hfr with ⟨l, rfl, rfl⟩ | ⟨u, v, vp, rfl, rfl⟩
-                          · simpa [lkCanonEvalFrames, lkCanonExpand] using heval
-                          · simpa [lkCanonEvalFrames, lkCanonExpandIMax] using heval
+                          · simpa [lkCanonEvalFrames] using heval
+                          · simpa [lkCanonEvalFrames] using heval
                       | some nm =>
                         cases imaxU? with
                         | none =>
@@ -1851,7 +1851,7 @@ theorem lkCanLeafFull_wp (cops : LkLevelCanonOps W)
                                 show (1#32 != 0#32) = true from rfl]
                           rw [hEmitEq]
                           rcases hl with rfl | rfl <;>
-                            simpa [lkCanonEvalFrames, lkCanonExpand] using heval
+                            simpa [lkCanonEvalFrames] using heval
                         | some u =>
                           dsimp only [lkCanLeafPre] at hemV
                           dsimp only [lkCanEmitVRes] at hres2
@@ -1877,8 +1877,8 @@ theorem lkCanLeafFull_wp (cops : LkLevelCanonOps W)
                               ?_⟩
                             rw [hp2Eq, hEmitEq]
                             rcases hv with rfl | rfl <;>
-                              (simp only [lkCanonEvalFrames, lkCanonExpandIMax, hct,
-                                ↓reduceIte] at heval ⊢; exact heval)
+                              (simp only [lkCanonEvalFrames, lkCanonExpandIMax_param,
+                                lkCanonExpandIMax_mvar, hct, ↓reduceIte] at heval ⊢; exact heval)
                           | false =>
                             rw [hct] at hrest2; simp only [Bool.false_eq_true, ↓reduceIte] at hrest2
                             rcases hrest2 with ⟨rfl, hp2Eq⟩
@@ -1889,8 +1889,9 @@ theorem lkCanLeafFull_wp (cops : LkLevelCanonOps W)
                             have hdl : (b.pathRecs.map Prod.fst ++ [nm]).dropLast =
                                 b.pathRecs.map Prod.fst := by simp
                             rcases hv with rfl | rfl <;>
-                              (simp only [lkCanonEvalFrames, lkCanonExpandIMax, hct,
-                                Bool.false_eq_true, ↓reduceIte, hdl] at heval ⊢; exact heval)
+                              (simp only [lkCanonEvalFrames, lkCanonExpandIMax_param,
+                                lkCanonExpandIMax_mvar, hct, Bool.false_eq_true, ↓reduceIte,
+                                hdl] at heval ⊢; exact heval)
                     have hih := ih ⟨b2, frs2, al2, nl2, pl2, top2, 0#32⟩ m2
                       (by simp only [LkCanLoopSt.meas, ↓reduceIte]; omega)
                       ⟨hR2, hN2, hal2, hnl2, hpl2, htop2, hsw2, Or.inl rfl,

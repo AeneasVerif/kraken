@@ -172,20 +172,17 @@ theorem lkCanonExpand_append (l : LkLevel) (path : List LkName) (k : Nat)
     (p acc : List LkCanonAtom) :
     lkCanonExpand l path k (p ++ acc) = p ++ lkCanonExpand l path k acc := by
   cases l with
-  | zero => simp [lkCanonExpand, lkCanonAddConst_append]
+  | zero => simp [lkCanonAddConst_append]
   | succ u =>
-    conv => lhs; unfold lkCanonExpand
-    conv => rhs; unfold lkCanonExpand
+    simp only [lkCanonExpand_succ]
     exact lkCanonExpand_append u path (k + 1) p acc
   | max u v =>
-    conv => lhs; unfold lkCanonExpand
-    conv => rhs; unfold lkCanonExpand
+    simp only [lkCanonExpand_max]
     rw [lkCanonExpand_append u path k p acc, lkCanonExpand_append v path k p _]
-  | param nm => simp [lkCanonExpand, lkCanonEmitVar_append]
-  | mvar nm => simp [lkCanonExpand, lkCanonEmitVar_append]
+  | param nm => simp [lkCanonEmitVar_append]
+  | mvar nm => simp [lkCanonEmitVar_append]
   | imax u v =>
-    conv => lhs; unfold lkCanonExpand
-    conv => rhs; unfold lkCanonExpand
+    simp only [lkCanonExpand_imax]
     exact lkCanonExpandIMax_append u v path k p acc
 termination_by 2 * sizeOf l
 
@@ -193,29 +190,22 @@ theorem lkCanonExpandIMax_append (u v : LkLevel) (path : List LkName) (k : Nat)
     (p acc : List LkCanonAtom) :
     lkCanonExpandIMax u v path k (p ++ acc) = p ++ lkCanonExpandIMax u v path k acc := by
   cases v with
-  | zero => simp [lkCanonExpandIMax, lkCanonAddConst_append]
+  | zero => simp [lkCanonAddConst_append]
   | succ v' =>
-    conv => lhs; unfold lkCanonExpandIMax
-    conv => rhs; unfold lkCanonExpandIMax
+    simp only [lkCanonExpandIMax_succ]
     rw [lkCanonExpand_append u path k p acc, lkCanonExpand_append v' path (k + 1) p _]
   | max v1 v2 =>
-    conv => lhs; unfold lkCanonExpandIMax
-    conv => rhs; unfold lkCanonExpandIMax
+    simp only [lkCanonExpandIMax_max]
     rw [lkCanonExpandIMax_append u v1 path k p acc, lkCanonExpandIMax_append u v2 path k p _]
   | imax v1 v2 =>
-    conv => lhs; unfold lkCanonExpandIMax
-    conv => rhs; unfold lkCanonExpandIMax
+    simp only [lkCanonExpandIMax_imax]
     rw [lkCanonExpandIMax_append u v2 path k p acc, lkCanonExpandIMax_append v1 v2 path k p _]
   | param nm =>
-    conv => lhs; unfold lkCanonExpandIMax
-    conv => rhs; unfold lkCanonExpandIMax
-    dsimp only
+    simp only [lkCanonExpandIMax_param]
     rw [lkCanonEmitVar_append nm k path p acc]
     exact lkCanonExpand_append u _ k p _
   | mvar nm =>
-    conv => lhs; unfold lkCanonExpandIMax
-    conv => rhs; unfold lkCanonExpandIMax
-    dsimp only
+    simp only [lkCanonExpandIMax_mvar]
     rw [lkCanonEmitVar_append nm k path p acc]
     exact lkCanonExpand_append u _ k p _
 termination_by 2 * (sizeOf u + sizeOf v) + 1
