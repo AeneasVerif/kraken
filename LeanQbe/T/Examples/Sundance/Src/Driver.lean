@@ -20,10 +20,8 @@ public import LeanQbe.T.Examples.Sundance.Src.KissatBridge
 public import LeanQbe.T.Examples.Sundance.Src.CdclT
 public import LeanQbe.T.Examples.Sundance.Src.BvTheoryElim
 public import LeanQbe.T.Examples.Sundance.Src.LiraSmt2
-import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Examples.Sundance.Src.DriverModelEval
 meta import LeanQbe.T.Examples.Sundance.Src.DriverRouter
-meta import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 meta import LeanQbe.T.Std.Alloc.Src.Slab
 meta import LeanQbe.T.Std.BigNum.Src.BigInt
 meta import LeanQbe.T.Std.BigNum.Src.BigRat
@@ -69,7 +67,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Sundance.Src.Driver
 
-open LeanQbe.T LeanQbe.T.Frontend.C0
+open LeanQbe.T
 open LeanQbe.T.Std.Alloc.Src LeanQbe.T.Std.BigNum.Src
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.GrindCheckers.CC LeanQbe.T.Examples.GrindCheckers.Linarith
@@ -139,15 +137,10 @@ private theorem wc {g : Fn} {gs : List Fn} (hg : g.Wf) (hgs : ∀ f ∈ gs, f.Wf
     ∀ f ∈ g :: gs, f.Wf :=
   fun _ hf => (List.mem_cons.mp hf).elim (fun h => h ▸ hg) (hgs _)
 
-private theorem lratBytesFns_wf_local : ∀ f ∈ lratBytesFns, f.Wf :=
-  wc (c0_wf_of_reify (f := lbParseDimacsHeader) rfl) <|
-  wc (c0_wf_of_reify (f := lbParseDimacsBody) rfl) <|
-  wc (c0_wf_of_reify (f := lbReadAddLits) rfl) <|
-  wc (c0_wf_of_reify (f := lbRatExhaustive) rfl) <|
-  wc (c0_wf_of_reify (f := lbRatCheck) rfl) <|
-  wc (c0_wf_of_reify (f := lbRupCheck) rfl) <|
-  wc (c0_wf_of_reify (f := lbCheckPrf) rfl) <|
-  wc (c0_wf_of_reify (f := lratCheckBytes) rfl) wn
+private theorem lratBytesFns_wf_local : ∀ f ∈ lratBytesFns, f.Wf := fun f hf =>
+  sundanceBvBackendModule_wf f
+    (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_right _ hf))))
 
 private theorem ccFns_wf_local : ∀ f ∈ cc_fns, f.Wf :=
   wc cc_init_arrays_wf <| wc cc_push_use_wf <| wc cc_build_uses_wf <| wc cc_find_wf <|
