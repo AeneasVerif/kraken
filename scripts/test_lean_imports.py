@@ -461,5 +461,66 @@ class TestLegacyProofRatchetGitNetDelta(unittest.TestCase):
                 self.assertEqual(errs, [], f"{label} ({sha}) unexpected errors: {errs}")
 
 
+class TestSingleImportLongLineHardening(unittest.TestCase):
+    """Audit R192 P2-1 regression tests for `_SINGLE_IMPORT_LINE_RE` and header scoping."""
+
+    def test_exempts_legitimate_long_single_line_header_imports(self) -> None:
+        long_mod = "LeanQbe.T.Examples.VeryLongSubsystemName." + "SubmoduleSegment." * 4 + "Core"
+        src = (
+            "module\n"
+            f"import {long_mod}\n"
+            f"public import {long_mod}\n"
+            f"private import {long_mod}\n"
+            f"public meta import {long_mod}\n"
+            f"private meta import {long_mod}\n"
+            f"import LeanQbe.«{'QuotedSeg' * 11}».Leaf\n"
+            "def ok : Nat := 1\n"
+        )
+        for line in src.splitlines()[1:-1]:
+            self.assertGreater(len(line), 100)
+        rep = li.audit_lean_source("LeanQbe/T/LongImpOk.lean", src)
+        self.assertEqual(rep["long_lines"], [])
+
+    def test_rejects_comment_attached_and_non_header_import_lines_over_100_cols(self) -> None:
+        # 1. `--` attached with no space (`import Foo--<100-chars>`)
+        dash_nospace = "module\nimport Foo--" + ("x" * 100) + "\ndef ok : Nat := 1\n"
+        rep1 = li.audit_lean_source("LeanQbe/T/BadDash.lean", dash_nospace)
+        self.assertEqual([x["line"] for x in rep1["long_lines"]], [2])
+
+        # 2. `/- ... -/` attached with no space (`import Foo/-<100-chars>-/`)
+        blk_nospace = "module\nimport Foo/-" + ("y" * 100) + "-/\ndef ok : Nat := 1\n"
+        rep2 = li.audit_lean_source("LeanQbe/T/BadBlk.lean", blk_nospace)
+        self.assertEqual([x["line"] for x in rep2["long_lines"]], [2])
+
+        # 3. Non-header block-comment line (`import https://...` and valid-looking `import Mod...`)
+        long_url = "https://example.com/" + ("a" * 95)
+        long_mod = "LeanQbe.T." + ("VeryLongSegment." * 6) + "Mod"
+        non_hdr_blk = (
+            "module\n"
+            "def ok : Nat := 1\n"
+            "/-\n"
+            f"import {long_url}\n"
+            f"import {long_mod}\n"
+            "-/\n"
+        )
+        rep3 = li.audit_lean_source("LeanQbe/T/BadNonHdrBlk.lean", non_hdr_blk)
+        self.assertEqual([x["line"] for x in rep3["long_lines"]], [4, 5])
+
+        # 4. Non-header multiline string literal starting with `import ...`
+        non_hdr_str = (
+            "module\n"
+            'def s : String := "\n'
+            f"import {long_mod}\n"
+            '"\n'
+        )
+        rep4 = li.audit_lean_source("LeanQbe/T/BadNonHdrStr.lean", non_hdr_str)
+        self.assertEqual([x["line"] for x in rep4["long_lines"]], [3])
+
+        # 5. Header import with spaced trailing `--` comment >100 cols is NOT exempted
+        spaced_cmt = "module\nimport Foo.Bar -- " + ("z" * 95) + "\ndef ok : Nat := 1\n"
+        rep5 = li.audit_lean_source("LeanQbe/T/BadSpacedCmt.lean", spaced_cmt)
+        self.assertEqual([x["line"] for x in rep5["long_lines"]], [2])
+
+
 if __name__ == "__main__":
     unittest.main()

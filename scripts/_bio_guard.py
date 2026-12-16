@@ -57,6 +57,8 @@ BIO_MAX_TRACKED_BYTES = 1024 * 1024
 COMMIT_MSG_MAX_BYTES = 64 * 1024
 GUARD_SCRIPT_MAX_BYTES = 96 * 1024
 CACHE_MAX_BYTES = 32 * 1024 * 1024
+ANCHOR_MAX_BASES = 64
+ANCHOR_MAX_TIPS_PER_BASE = 32
 REGULAR_FILE_MODES = frozenset({"100644", "100755"})
 
 FORBIDDEN_SUBSTR_STEMS = (
@@ -186,6 +188,10 @@ CONFIDENTIAL_DIGESTS: dict[int, dict[str, str]] = {
     78377: {"b93c4155473c00a7a78b31e61a575518deaf2e1d20aae5fd09ab40cb76bde28c": "bio_bdma_netlist_wrapper.v"},
 }
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+_GIT_SHA_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
+_BASE_CTRL_SPACE_RE = re.compile(r"[\x00-\x20\x7f]")
+_BASE_CTRL_SPACE_TRAIL_RE = re.compile(r"[\x00-\x20\x7f]+$")
+_BASE_CTRL_SPACE_RUN_RE = re.compile(r"[\x00-\x20\x7f]+")
 
 # Runtime globals configured in `main()` before optional `fork` worker sharding.
 root = Path(".")
@@ -217,12 +223,16 @@ def is_bio_netlist_dir_path(rel: str) -> bool:
 
 def _basename_parts(rel: str) -> tuple[str, str, list[str]]:
     base_low = posixpath.basename(rel).lower()
-    cleaned = re.sub(r"[\x00-\x20\x7f]+$", "", base_low).lstrip(".")
-    parts = [re.sub(r"[\x00-\x20\x7f]+", "", p) for p in cleaned.split(".")] if cleaned else [""]
+    if _BASE_CTRL_SPACE_RE.search(base_low):
+        cleaned = _BASE_CTRL_SPACE_TRAIL_RE.sub("", base_low).lstrip(".")
+        parts = [_BASE_CTRL_SPACE_RUN_RE.sub("", p) for p in cleaned.split(".")] if cleaned else [""]
+    else:
+        cleaned = base_low.lstrip(".")
+        parts = cleaned.split(".") if cleaned else [""]
     return base_low, parts[0], parts[1:]
 
 
-def check_forbidden_path(scope: str, rel: str) -> list[str]:
+def check_forbidden_path(scope: str, rel: str, *, _bio_guarded: bool | None = None) -> list[str]:
     if rel == PLACEHOLDER_REL:
         return []
     errs: list[str] = []
@@ -232,28 +242,30 @@ def check_forbidden_path(scope: str, rel: str) -> list[str]:
             f"{scope}: forbidden BIO netlist/companion stem in tracked path `{rel}` "
             "(keep confidential files outside the repo and use BAOCHIP_BIO_NETLIST_DIR)"
         )
-    if is_bio_guarded_path(rel) and (_PATH_CTRL_RE.search(rel) or any(seg != seg.strip() for seg in rel.split("/"))):
-        errs.append(f"{scope}: `{rel}` has forbidden leading/trailing whitespace or control characters under Bio/")
-    if is_bio_netlist_dir_path(rel):
-        final_ext = exts[-1] if exts else ""
-        embedded_bad = [e for e in exts if e in FORBIDDEN_BIO_TREE_EXTS or e == "json"]
-        if base_low.startswith(".") or final_ext not in BIO_NETLIST_ALLOWLIST_EXTS or embedded_bad:
-            errs.append(
-                f"{scope}: `{rel}` violates Bio/Netlist/ allowlist "
-                f"(only `{PLACEHOLDER_REL}` and non-hidden `.lean`/`.md` files are permitted)"
-            )
-    elif is_bio_guarded_path(rel):
-        bad_exts = [e for e in exts if e in FORBIDDEN_BIO_TREE_EXTS]
-        if bad_exts:
-            errs.append(
-                f"{scope}: forbidden Verilog/EDA/archive file `{rel}` under Bio/ "
-                f"(matched extension(s) {bad_exts}; only `{PLACEHOLDER_REL}` is permitted)"
-            )
+    bio_guarded = is_bio_guarded_path(rel) if _bio_guarded is None else _bio_guarded
+    if bio_guarded:
+        if _PATH_CTRL_RE.search(rel) or any(seg != seg.strip() for seg in rel.split("/")):
+            errs.append(f"{scope}: `{rel}` has forbidden leading/trailing whitespace or control characters under Bio/")
+        if is_bio_netlist_dir_path(rel):
+            final_ext = exts[-1] if exts else ""
+            embedded_bad = [e for e in exts if e in FORBIDDEN_BIO_TREE_EXTS or e == "json"]
+            if base_low.startswith(".") or final_ext not in BIO_NETLIST_ALLOWLIST_EXTS or embedded_bad:
+                errs.append(
+                    f"{scope}: `{rel}` violates Bio/Netlist/ allowlist "
+                    f"(only `{PLACEHOLDER_REL}` and non-hidden `.lean`/`.md` files are permitted)"
+                )
+        else:
+            bad_exts = [e for e in exts if e in FORBIDDEN_BIO_TREE_EXTS]
+            if bad_exts:
+                errs.append(
+                    f"{scope}: forbidden Verilog/EDA/archive file `{rel}` under Bio/ "
+                    f"(matched extension(s) {bad_exts}; only `{PLACEHOLDER_REL}` is permitted)"
+                )
     return errs
 
 
-def check_bio_mode(scope: str, mode: str, rel: str) -> list[str]:
-    if not is_bio_guarded_path(rel):
+def check_bio_mode(scope: str, mode: str, rel: str, *, _bio_guarded: bool | None = None) -> list[str]:
+    if not (is_bio_guarded_path(rel) if _bio_guarded is None else _bio_guarded):
         return []
     if mode == "120000":
         return [f"{scope}: forbidden symlink (mode 120000) under Bio path `{rel}`"]
@@ -354,60 +366,125 @@ def collect_tree_entries(tree_spec: str) -> tuple[list[tuple[str, str, str, int 
     return entries, []
 
 
+# Per-run memoization of `git merge-base --is-ancestor` (cleared at start of `main()`).
+_ANC_CACHE: dict[tuple[str, str], bool] = {}
+
+
+def _is_ancestor(anc_sha: str, desc_sha: str) -> bool:
+    if anc_sha == desc_sha:
+        return True
+    key = (anc_sha, desc_sha)
+    hit = _ANC_CACHE.get(key)
+    if hit is not None:
+        return hit
+    ok = run_git("merge-base", "--is-ancestor", anc_sha, desc_sha).returncode == 0
+    _ANC_CACHE[key] = ok
+    return ok
+
+
 def _discover_branch_base(head_sha: str) -> tuple[str | None, str | None]:
     for cand in ("andreser/experimental/lqbewip", "origin/andreser/experimental/lqbewip", "@{upstream}"):
         cand_res = run_git("rev-parse", "--verify", f"{cand}^{{commit}}")
         if cand_res.returncode == 0:
             cand_sha = cand_res.stdout.decode("ascii", errors="replace").strip()
-            if cand_sha != head_sha and run_git("merge-base", "--is-ancestor", head_sha, cand_sha).returncode != 0:
-                return cand_sha, cand
+            if cand_sha == head_sha:
+                continue
+            mb_res = run_git("merge-base", head_sha, cand_sha)
+            mb_sha = mb_res.stdout.decode("ascii", errors="replace").strip() if mb_res.returncode == 0 else ""
+            if mb_sha == head_sha:
+                _ANC_CACHE[(head_sha, cand_sha)] = True
+                continue
+            _ANC_CACHE[(head_sha, cand_sha)] = False
+            if mb_sha == cand_sha:
+                _ANC_CACHE[(cand_sha, head_sha)] = True
+            return cand_sha, cand
     return None, None
 
 
 def _wider_base(sha_a: str, lbl_a: str, sha_b: str, lbl_b: str) -> tuple[str | None, str]:
-    if sha_a == sha_b or run_git("merge-base", "--is-ancestor", sha_a, sha_b).returncode == 0:
+    if sha_a == sha_b:
         return sha_a, lbl_a
-    if run_git("merge-base", "--is-ancestor", sha_b, sha_a).returncode == 0:
+    if _is_ancestor(sha_b, sha_a):
         return sha_b, lbl_b
+    if _is_ancestor(sha_a, sha_b):
+        return sha_a, lbl_a
     mb = run_git("merge-base", sha_a, sha_b)
     mb_sha = mb.stdout.decode("ascii", errors="replace").strip() if mb.returncode == 0 else ""
     return (mb_sha, f"merge-base({lbl_a},{lbl_b})") if mb_sha else (None, f"disjoint({lbl_a},{lbl_b})")
 
 
-def resolve_history_range() -> tuple[list[str] | None, str, list[str]]:
+def resolve_history_range() -> tuple[list[str] | None, str, list[str], str | None, str | None]:
     head_res = run_git("rev-parse", "--verify", "HEAD^{commit}")
     if head_res.returncode != 0:
-        return None, "no-head", ["HEAD does not resolve to a valid commit"]
+        return None, "no-head", ["HEAD does not resolve to a valid commit"], None, None
     head_sha = head_res.stdout.decode("ascii", errors="replace").strip()
 
     if all_refs:
         if explicit_base:
             base_res = run_git("rev-parse", "--verify", f"{explicit_base}^{{commit}}")
             if base_res.returncode != 0:
-                return None, f"bad-base({explicit_base})", [f"--base ref `{explicit_base}` does not resolve to a valid commit"]
-            return ["--all", f"^{base_res.stdout.decode('ascii', 'replace').strip()}"], f"--all ^({explicit_base})", []
-        return ["--all"], "--all", []
+                return None, f"bad-base({explicit_base})", [f"--base ref `{explicit_base}` does not resolve to a valid commit"], None, None
+            return ["--all", f"^{base_res.stdout.decode('ascii', 'replace').strip()}"], f"--all ^({explicit_base})", [], None, head_sha
+        return ["--all"], "--all", [], None, head_sha
 
     disc_sha, disc_lbl = _discover_branch_base(head_sha)
     if explicit_base:
         base_res = run_git("rev-parse", "--verify", f"{explicit_base}^{{commit}}")
         if base_res.returncode != 0:
-            return None, f"bad-base({explicit_base})", [f"--base ref `{explicit_base}` does not resolve to a valid commit"]
+            return None, f"bad-base({explicit_base})", [f"--base ref `{explicit_base}` does not resolve to a valid commit"], None, None
         base_sha = base_res.stdout.decode("ascii", errors="replace").strip()
         if disc_sha is not None and disc_lbl is not None:
             chosen_sha, chosen_lbl = _wider_base(base_sha, explicit_base, disc_sha, disc_lbl)
-            return ([f"{chosen_sha}..HEAD"], f"{chosen_lbl}..HEAD", []) if chosen_sha else (["HEAD"], f"HEAD({chosen_lbl})", [])
+            return ([f"{chosen_sha}..HEAD"], f"{chosen_lbl}..HEAD", [], chosen_sha, head_sha) if chosen_sha else (["HEAD"], f"HEAD({chosen_lbl})", [], None, head_sha)
         h20 = run_git("rev-parse", "--verify", "HEAD~20^{commit}")
         if h20.returncode == 0:
             chosen_sha, chosen_lbl = _wider_base(base_sha, explicit_base, h20.stdout.decode("ascii", "replace").strip(), "HEAD~20")
-            return ([f"{chosen_sha}..HEAD"], f"{chosen_lbl}..HEAD", []) if chosen_sha else (["HEAD"], f"HEAD({chosen_lbl})", [])
-        return ["HEAD"], f"HEAD(widened-from:{explicit_base})", []
+            return ([f"{chosen_sha}..HEAD"], f"{chosen_lbl}..HEAD", [], chosen_sha, head_sha) if chosen_sha else (["HEAD"], f"HEAD({chosen_lbl})", [], None, head_sha)
+        return ["HEAD"], f"HEAD(widened-from:{explicit_base})", [], None, head_sha
 
     if disc_sha is not None and disc_lbl is not None:
-        return [f"{disc_sha}..HEAD"], f"{disc_lbl}..HEAD", []
-    if run_git("rev-parse", "--verify", "HEAD~20^{commit}").returncode == 0:
-        return ["HEAD~20..HEAD"], "HEAD~20..HEAD", []
-    return ["HEAD"], "HEAD(all reachable)", []
+        return [f"{disc_sha}..HEAD"], f"{disc_lbl}..HEAD", [], disc_sha, head_sha
+    h20 = run_git("rev-parse", "--verify", "HEAD~20^{commit}")
+    if h20.returncode == 0:
+        h20_sha = h20.stdout.decode("ascii", errors="replace").strip()
+        return [f"{h20_sha}..HEAD"], "HEAD~20..HEAD", [], h20_sha, head_sha
+    return ["HEAD"], "HEAD(all reachable)", [], None, head_sha
+
+
+def _is_dag_anchor_safe(has_replace_refs: bool) -> bool:
+    """Return True iff repo DAG is non-shallow with no grafts or replace refs."""
+    if has_replace_refs:
+        return False
+    res = run_git("rev-parse", "--is-shallow-repository", "--git-path", "info/grafts")
+    if res.returncode != 0:
+        return False
+    lines = res.stdout.decode("utf-8", errors="surrogateescape").splitlines()
+    if len(lines) != 2 or lines[0].strip() != "false":
+        return False
+    grafts_raw = lines[1].strip()
+    if not grafts_raw:
+        return False
+    grafts_path = Path(grafts_raw) if os.path.isabs(grafts_raw) else (root / grafts_raw)
+    return not (grafts_path.exists() or grafts_path.is_symlink())
+
+
+def _select_clean_anchor(
+    base_sha: str, head_sha: str, clean_anchors: dict[str, list[str]]
+) -> str | None:
+    """Pick newest cached clean anchor C for `base_sha` with `base_sha <= C <= head_sha`."""
+    if not (_GIT_SHA_RE.match(base_sha) and _GIT_SHA_RE.match(head_sha)):
+        return None
+    tips = clean_anchors.get(base_sha)
+    if not tips:
+        return None
+    if head_sha in tips and _is_ancestor(base_sha, head_sha):
+        return head_sha
+    for cand in reversed(tips):
+        if cand == head_sha or not _GIT_SHA_RE.match(cand):
+            continue
+        if _is_ancestor(cand, head_sha) and _is_ancestor(base_sha, cand):
+            return cand
+    return None
 
 
 def _has_gate_inst_candidate(data: bytes) -> bool:
@@ -695,11 +772,18 @@ def _blob_cache_key(sha: str, otype: str, size: int, contexts: list[Context]) ->
     if otype != "blob":
         return None
     modes: set[str] = set()
-    for kind, _sc, rel in contexts:
-        if kind != "path" or rel in GUARD_TEXT_REGEX_ALLOWLIST or rel in PINNED_PUBLIC_WRAPPER_SHA256:
+    for kind, sc, rel in contexts:
+        if kind != "path" or rel == PLACEHOLDER_REL:
             return None
-        low = rel.lower()
-        modes.add("md" if low.endswith(".md") else ("lean" if low.endswith(".lean") else "other"))
+        if rel in GUARD_SELF_SCRIPTS:
+            if sc.startswith("history(") and rel == GUARD_TEST_SCRIPT:
+                return None
+            modes.add("guard:" + rel)
+        elif rel in PINNED_PUBLIC_WRAPPER_SHA256:
+            modes.add("wrapper:" + rel)
+        else:
+            low = rel.lower()
+            modes.add("md" if low.endswith(".md") else ("lean" if low.endswith(".lean") else "other"))
     return ("+".join(sorted(modes)) + ":" + sha) if modes else None
 
 
@@ -711,41 +795,61 @@ def _dir_is_safe_owned(d: Path) -> bool:
     return stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and (st.st_mode & 0o022) == 0
 
 
-def _load_clean_blob_cache(script_key: str) -> tuple[Path | None, set[str]]:
+def _parse_clean_anchors(raw: object) -> dict[str, list[str]]:
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, list[str]] = {}
+    for base_k, tips_v in raw.items():
+        if not isinstance(base_k, str) or not _GIT_SHA_RE.match(base_k) or not isinstance(tips_v, list):
+            continue
+        valid_tips = [t for t in tips_v if isinstance(t, str) and _GIT_SHA_RE.match(t)]
+        if valid_tips:
+            out[base_k] = list(dict.fromkeys(valid_tips))[-ANCHOR_MAX_TIPS_PER_BASE:]
+    return out
+
+
+def _load_clean_blob_cache(script_key: str) -> tuple[Path | None, set[str], dict[str, list[str]]]:
     if os.environ.get("LEANQBE_NO_SCAN_CACHE") == "1" or extra_digest_args:
-        return None, set()
+        return None, set(), {}
     cache_home = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
     cache_dir = cache_home / "lean-qbe"
     cache_path = cache_dir / "bio_guard_scan_v14.json"
     if cache_home.is_symlink() or cache_dir.is_symlink() or (cache_dir.exists() and not _dir_is_safe_owned(cache_dir)):
-        return None, set()
+        return None, set(), {}
     if not cache_path.exists() and not cache_path.is_symlink():
-        return cache_path, set()
+        return cache_path, set(), {}
     try:
         fd = os.open(str(cache_path), os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
     except OSError:
-        return None, set()
+        return None, set(), {}
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or (st.st_mode & 0o022) != 0 or st.st_size > CACHE_MAX_BYTES:
-            return None, set()
+            return None, set(), {}
         with os.fdopen(fd, "r", encoding="utf-8") as fh:
             fd = -1
             raw_txt = fh.read(CACHE_MAX_BYTES + 1)
         if len(raw_txt) > CACHE_MAX_BYTES:
-            return cache_path, set()
+            return cache_path, set(), {}
         loaded = json.loads(raw_txt)
         if isinstance(loaded, dict) and loaded.get("script_key") == script_key and isinstance(loaded.get("clean_blobs"), list):
-            return cache_path, {x for x in loaded["clean_blobs"] if isinstance(x, str)}
+            blobs = {x for x in loaded["clean_blobs"] if isinstance(x, str)}
+            anchors = _parse_clean_anchors(loaded.get("clean_anchors"))
+            return cache_path, blobs, anchors
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError):
-        return cache_path, set()
+        return cache_path, set(), {}
     finally:
         if fd >= 0:
             os.close(fd)
-    return cache_path, set()
+    return cache_path, set(), {}
 
 
-def _save_clean_blob_cache(cache_path: Path | None, script_key: str, clean: set[str]) -> None:
+def _save_clean_blob_cache(
+    cache_path: Path | None,
+    script_key: str,
+    clean: set[str],
+    clean_anchors: dict[str, list[str]] | None = None,
+) -> None:
     if cache_path is None:
         return
     cache_dir = cache_path.parent
@@ -760,13 +864,21 @@ def _save_clean_blob_cache(cache_path: Path | None, script_key: str, clean: set[
         if not _dir_is_safe_owned(cache_dir) or cache_path.is_symlink():
             return
         items = sorted(clean)[-100000:]
+        anchors_out: dict[str, list[str]] = {}
+        if clean_anchors:
+            for base_k, tips_v in list(clean_anchors.items())[-ANCHOR_MAX_BASES:]:
+                if _GIT_SHA_RE.match(base_k) and tips_v:
+                    anchors_out[base_k] = list(dict.fromkeys(tips_v))[-ANCHOR_MAX_TIPS_PER_BASE:]
+        payload: dict[str, object] = {"script_key": script_key, "clean_blobs": items}
+        if anchors_out:
+            payload["clean_anchors"] = anchors_out
         cand_tmp = cache_path.with_name(f"{cache_path.name}.tmp.{os.getpid()}.{secrets.token_hex(4)}")
         fd = os.open(str(cand_tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         created_tmp = cand_tmp
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fd = -1
-                fh.write(json.dumps({"script_key": script_key, "clean_blobs": items}, separators=(",", ":")))
+                fh.write(json.dumps(payload, separators=(",", ":")))
         finally:
             if fd >= 0:
                 os.close(fd)
@@ -857,24 +969,47 @@ def _scan_shard_items(
 
 
 def compute_script_key(sh_path: Path, py_path: Path, dec_path: Path) -> str:
-    return hashlib.sha256(sh_path.read_bytes() + b"\0" + py_path.read_bytes() + b"\0" + dec_path.read_bytes()).hexdigest()
+    h = hashlib.sha256()
+    h.update(sh_path.read_bytes())
+    h.update(b"\0")
+    h.update(py_path.read_bytes())
+    h.update(b"\0")
+    h.update(dec_path.read_bytes())
+    h.update(b"\0")
+    h.update(PLACEHOLDER_CANONICAL_SHA256.encode("ascii"))
+    h.update(b"\0")
+    for sz in sorted(CONFIDENTIAL_DIGESTS):
+        for dg, nm in sorted(CONFIDENTIAL_DIGESTS[sz].items()):
+            h.update(f"cd:{sz}:{dg}:{nm}\0".encode("utf-8"))
+    for (sz, dg), nm in sorted(ALLOWED_BINARY_BLOBS.items()):
+        h.update(f"ab:{sz}:{dg}:{nm}\0".encode("utf-8"))
+    for rel, dg in sorted(PINNED_PUBLIC_WRAPPER_SHA256.items()):
+        h.update(f"pw:{rel}:{dg}\0".encode("utf-8"))
+    for stem in sorted(FORBIDDEN_SUBSTR_STEMS):
+        h.update(f"st:{stem}\0".encode("utf-8"))
+    for ext in sorted(FORBIDDEN_BIO_TREE_EXTS):
+        h.update(f"ex:{ext}\0".encode("utf-8"))
+    return h.hexdigest()
 
 
-def batch_scan_queued_objects(scan_queue: dict[str, tuple[str, int, list[Context]]]) -> tuple[list[str], int]:
-    if not scan_queue:
-        return [], 0
+def _current_script_key() -> str:
     dec_path = Path(_dec.__file__).resolve()
-    script_key = (
-        compute_script_key(script_self, py_self, dec_path)
-        if (
-            script_self.is_file()
-            and py_self.is_file()
-            and dec_path.is_file()
-            and (root / "scripts" / "check_bio_netlist_placeholder.sh").is_file()
-        )
-        else ""
-    )
-    cache_path, clean_cache = _load_clean_blob_cache(script_key) if script_key else (None, set())
+    if (
+        script_self.is_file()
+        and py_self.is_file()
+        and dec_path.is_file()
+        and (root / "scripts" / "check_bio_netlist_placeholder.sh").is_file()
+    ):
+        return compute_script_key(script_self, py_self, dec_path)
+    return ""
+
+
+def batch_scan_queued_objects(
+    scan_queue: dict[str, tuple[str, int, list[Context]]],
+    clean_cache: set[str],
+) -> tuple[list[str], int, list[str]]:
+    if not scan_queue:
+        return [], 0, []
     to_scan: list[tuple[str, str | None, str, int, list[Context]]] = []
     for sha, (otype, sz, contexts) in scan_queue.items():
         if otype not in ("blob", "commit") or sz in CONFIDENTIAL_DIGESTS:
@@ -885,7 +1020,7 @@ def batch_scan_queued_objects(scan_queue: dict[str, tuple[str, int, list[Context
             continue
         to_scan.append((sha, ckey, otype, sz, contexts))
     if not to_scan:
-        return [], 0
+        return [], 0, []
 
     errs: list[str] = []
     newly_clean: list[str] = []
@@ -909,14 +1044,12 @@ def batch_scan_queued_objects(scan_queue: dict[str, tuple[str, int, list[Context
     else:
         errs, newly_clean = _scan_shard_items(to_scan)
 
-    if not errs and newly_clean and cache_path is not None and script_key:
-        clean_cache.update(newly_clean)
-        _save_clean_blob_cache(cache_path, script_key, clean_cache)
-    return errs, len(to_scan)
+    return errs, len(to_scan), newly_clean
 
 
 def main(argv: list[str]) -> int:
     global root, explicit_base, all_refs, script_self, py_self, extra_digest_args
+    _ANC_CACHE.clear()
     root = Path(argv[1]).resolve()
     explicit_base = argv[2]
     all_refs = argv[3] == "1"
@@ -937,24 +1070,31 @@ def main(argv: list[str]) -> int:
     blob_cache: dict[str, bytes] = {}
     scan_queue: dict[str, tuple[str, int, list[Context]]] = {}
 
+    script_key = _current_script_key()
+    cache_path, clean_cache, clean_anchors = (
+        _load_clean_blob_cache(script_key) if script_key else (None, set(), {})
+    )
+
     def queue_obj_scan(kind: str, scope: str, rel: str, sha: str, otype: str, size: int) -> None:
+        ctx = (kind, scope, rel)
         entry = scan_queue.get(sha)
         if entry is None:
-            scan_queue[sha] = (otype, size, [(kind, scope, rel)])
-        else:
-            entry[2].append((kind, scope, rel))
+            scan_queue[sha] = (otype, size, [ctx])
+        elif ctx not in entry[2]:
+            entry[2].append(ctx)
 
-    def _record_path_blob(scope: str, rel: str, mode: str | None, sha: str, size: int | None, hist_note: bool = False) -> None:
-        errors.extend(check_forbidden_path(scope, rel))
+    def _record_path_blob(scope: str, rel: str, mode: str | None, sha: str, size: int | None, hist_note: bool = False, *, _bio_guarded: bool | None = None) -> None:
+        bio_guarded = is_bio_guarded_path(rel) if _bio_guarded is None else _bio_guarded
+        errors.extend(check_forbidden_path(scope, rel, _bio_guarded=bio_guarded))
         if mode is not None:
-            errors.extend(check_bio_mode(scope, mode, rel))
+            errors.extend(check_bio_mode(scope, mode, rel, _bio_guarded=bio_guarded))
             if rel == PLACEHOLDER_REL:
                 errors.extend(validate_canonical_placeholder(scope, mode, sha, blob_cache)[1])
         elif rel == PLACEHOLDER_REL:
             errors.extend(validate_canonical_placeholder(scope, "100644", sha, blob_cache)[1])
         if mode == "160000" or size is None:
             return
-        if is_bio_guarded_path(rel) and size > BIO_MAX_TRACKED_BYTES:
+        if bio_guarded and size > BIO_MAX_TRACKED_BYTES:
             tail = "; commit-then-revert leak blocked" if hist_note else " under Bio/ or tier1/Bao1xBioNetlist/"
             errors.append(f"{scope}: blob `{sha[:12]}` at `{rel}` is {size} B (> {BIO_MAX_TRACKED_BYTES} B 1 MiB limit{tail})")
         queue_obj_scan("path", scope, rel, sha, "blob", size)
@@ -988,10 +1128,15 @@ def main(argv: list[str]) -> int:
         errors.extend(ph_errs)
 
     # 2. Validate ALL HEAD entries.
+    head_clean_blobs: dict[tuple[str, str, str], bool] = {}
     for mode, objtype, sha, size, rel in head_entries:
-        if is_bio_guarded_path(rel) and objtype == "blob" and size is None:
+        bio_guarded = is_bio_guarded_path(rel)
+        err_before = len(errors)
+        if bio_guarded and objtype == "blob" and size is None:
             errors.append(f"HEAD: missing blob size for Bio path `{rel}` (fail-closed)")
-        _record_path_blob("HEAD", rel, mode, sha, size if objtype == "blob" else None)
+        _record_path_blob("HEAD", rel, mode, sha, size if objtype == "blob" else None, _bio_guarded=bio_guarded)
+        if objtype == "blob" and size is not None and len(errors) == err_before and rel != PLACEHOLDER_REL:
+            head_clean_blobs[(mode, sha, rel)] = bio_guarded
 
     # 3. Validate ALL index entries.
     bio_idx_count = 0
@@ -999,28 +1144,39 @@ def main(argv: list[str]) -> int:
         if mode == "160000":
             _record_path_blob("index", rel, mode, sha, None)
             continue
+        cached_bio = head_clean_blobs.get((mode, sha, rel))
+        if cached_bio is not None:
+            if cached_bio:
+                bio_idx_count += 1
+            continue
         info = obj_info.get(sha)
+        bio_guarded = is_bio_guarded_path(rel)
         if info is None or info[0] != "blob":
-            errors.extend(check_forbidden_path("index", rel))
-            errors.extend(check_bio_mode("index", mode, rel))
+            errors.extend(check_forbidden_path("index", rel, _bio_guarded=bio_guarded))
+            errors.extend(check_bio_mode("index", mode, rel, _bio_guarded=bio_guarded))
             errors.append(f"index: fail-closed missing or non-blob object `{sha}` for `{rel}` (got {info!r})")
             continue
-        if is_bio_guarded_path(rel):
+        if bio_guarded:
             bio_idx_count += 1
-        _record_path_blob("index", rel, mode, sha, info[1])
+        _record_path_blob("index", rel, mode, sha, info[1], _bio_guarded=bio_guarded)
 
-    # 4. Scan commit/tag/tree/blob history.
-    hist_args, hist_desc, range_errs = resolve_history_range()
+    # 4. Scan commit/tag/tree/blob history (with fail-closed Merkle-anchor delta acceleration).
+    hist_args, hist_desc, range_errs, base_sha, head_sha = resolve_history_range()
     errors.extend(range_errs)
     hist_blobs_checked = 0
+    dag_anchor_safe = False
+    anchor_sha: str | None = None
     if hist_args is not None:
         scope_h = f"history({hist_desc})"
         extra_revlist_refs: list[str] = []
         extra_log_refs: list[str] = []
         tree_refs_to_inspect: list[tuple[str, str]] = []
+        direct_tag_objs: list[tuple[str, str]] = []
+        direct_blob_objs: list[tuple[str, str]] = []
+        has_replace_refs = False
         fer_cmd = ["for-each-ref", "--format=%(objecttype)\t%(objectname)\t%(*objecttype)\t%(*objectname)\t%(refname)"]
         if not all_refs:
-            fer_cmd.extend(["refs/notes", "refs/stash", "refs/tags"])
+            fer_cmd.extend(["refs/notes", "refs/stash", "refs/tags", "refs/replace"])
         fer_res = run_git(*fer_cmd)
         if fer_res.returncode != 0:
             errors.append(f"{scope_h}: git for-each-ref failed: {fer_res.stderr.decode('utf-8', 'replace').strip()}")
@@ -1030,6 +1186,10 @@ def main(argv: list[str]) -> int:
                 if len(parts) < 5 or not parts[4]:
                     continue
                 r_ot, r_sha, p_ot, p_sha, refname = parts[:5]
+                if refname.startswith("refs/replace/"):
+                    has_replace_refs = True
+                    if not all_refs:
+                        continue
                 tree_sha = r_sha if r_ot == "tree" else (p_sha if p_ot == "tree" else "")
                 if tree_sha:
                     tree_refs_to_inspect.append((refname, tree_sha))
@@ -1037,75 +1197,126 @@ def main(argv: list[str]) -> int:
                     extra_revlist_refs.append(refname)
                     if r_ot == "commit" or p_ot == "commit":
                         extra_log_refs.append(refname)
+                    if r_ot == "tag":
+                        direct_tag_objs.append((r_sha, refname))
+                    if r_ot == "blob":
+                        direct_blob_objs.append((r_sha, refname))
+                    elif p_ot == "blob" and p_sha:
+                        direct_blob_objs.append((p_sha, refname))
 
-        rl_res = run_git("rev-list", "--objects", *hist_args, *extra_revlist_refs)
-        if rl_res.returncode != 0:
-            errors.append(f"{scope_h}: git rev-list --objects failed: {rl_res.stderr.decode('utf-8', 'replace').strip()}")
-        else:
-            hist_objs: list[tuple[str, str, bool]] = []
-            for raw_ln in rl_res.stdout.split(b"\n"):
-                if not raw_ln:
-                    continue
-                sha_b, sep, path_b = raw_ln.partition(b" ")
-                sha = sha_b.decode("ascii", errors="replace")
-                if sha:
-                    has_path = bool(sep and path_b)
-                    hist_objs.append((sha, path_b.decode("utf-8", errors="surrogateescape") if has_path else PATHLESS_BLOB_LABEL, has_path))
-            errors.extend(batch_object_info([s for s, _, _ in hist_objs], obj_info))
-            for sha, rel, has_path in hist_objs:
-                info = obj_info.get(sha)
-                if info is None:
-                    errors.append(f"{scope_h}: fail-closed missing object info for `{sha}` (`{rel}`)")
-                    continue
-                otype, sz = info
-                if otype == "tag":
-                    queue_obj_scan("tag", scope_h, f"<annotated-tag:{rel}>", sha, "tag", sz)
-                elif otype == "commit":
-                    queue_obj_scan("commit", scope_h, f"<commit:{sha[:12]}>", sha, "commit", sz)
-                elif otype == "blob":
+        dag_anchor_safe = (
+            not all_refs
+            and fer_res.returncode == 0
+            and base_sha is not None
+            and head_sha is not None
+            and bool(script_key)
+            and cache_path is not None
+            and _is_dag_anchor_safe(has_replace_refs)
+        )
+        if dag_anchor_safe and base_sha is not None and head_sha is not None:
+            anchor_sha = _select_clean_anchor(base_sha, head_sha, clean_anchors)
+
+        if anchor_sha is not None:
+            if anchor_sha == head_sha:
+                eff_revlist_args = [f"^{anchor_sha}", *extra_revlist_refs] if extra_revlist_refs else []
+                eff_log_args = [f"^{anchor_sha}", *extra_log_refs] if extra_log_refs else []
+            else:
+                eff_revlist_args = [f"{anchor_sha}..HEAD", *extra_revlist_refs]
+                eff_log_args = [f"{anchor_sha}..HEAD", *extra_log_refs]
+            if direct_tag_objs or direct_blob_objs:
+                errors.extend(
+                    batch_object_info(
+                        [s for s, _ in direct_tag_objs] + [s for s, _ in direct_blob_objs],
+                        obj_info,
+                    )
+                )
+                for sha, refname in direct_tag_objs:
+                    info = obj_info.get(sha)
+                    if info is None or info[0] != "tag":
+                        errors.append(f"{scope_h}: fail-closed missing or non-tag object `{sha}` (`{refname}`)")
+                        continue
+                    queue_obj_scan("tag", scope_h, f"<annotated-tag:{refname}>", sha, "tag", info[1])
+                for sha, refname in direct_blob_objs:
+                    info = obj_info.get(sha)
+                    if info is None or info[0] != "blob":
+                        errors.append(f"{scope_h}: fail-closed missing or non-blob object `{sha}` (`{refname}`)")
+                        continue
                     hist_blobs_checked += 1
-                    if has_path:
-                        _record_path_blob(scope_h, rel, None, sha, sz, hist_note=True)
-                    else:
-                        queue_obj_scan("pathless_blob", scope_h, PATHLESS_BLOB_LABEL, sha, "blob", sz)
-
-        raw_res = run_git("-c", "core.quotepath=false", "log", "-m", "--root", "--format=", "--raw", "-z", "--no-abbrev", "--no-renames", *hist_args, *extra_log_refs)
-        if raw_res.returncode != 0:
-            errors.append(f"{scope_h}: git log --raw failed: {raw_res.stderr.decode('utf-8', 'replace').strip()}")
+                    queue_obj_scan("pathless_blob", scope_h, PATHLESS_BLOB_LABEL, sha, "blob", info[1])
         else:
-            toks = raw_res.stdout.split(b"\0")
-            i, raw_entries, seen_raw = 0, [], set()
-            while i < len(toks):
-                tok = toks[i]; i += 1
-                if not tok:
-                    continue
-                tok_s = tok.lstrip(b"\n").decode("ascii", errors="replace")
-                if not tok_s.startswith(":"):
-                    continue
-                if i >= len(toks):
-                    errors.append(f"{scope_h}: malformed git log --raw trailing header"); break
-                rel = toks[i].decode("utf-8", errors="surrogateescape"); i += 1
-                parts = tok_s[1:].split()
-                if len(parts) < 5:
-                    errors.append(f"{scope_h}: malformed git log --raw header `{tok_s}`"); continue
-                new_mode, new_sha, status = parts[1], parts[3], parts[4]
-                if status == "D" or new_mode == "000000":
-                    continue
-                key = (new_mode, new_sha, rel)
-                if key not in seen_raw:
-                    seen_raw.add(key); raw_entries.append(key)
-            errors.extend(batch_object_info([s for m, s, _ in raw_entries if m != "160000"], obj_info))
-            for new_mode, new_sha, rel in raw_entries:
-                if new_mode == "160000":
-                    _record_path_blob(scope_h, rel, new_mode, new_sha, None, hist_note=True)
-                    continue
-                info = obj_info.get(new_sha)
-                if info is None or info[0] != "blob":
-                    errors.extend(check_forbidden_path(scope_h, rel))
-                    errors.extend(check_bio_mode(scope_h, new_mode, rel))
-                    errors.append(f"{scope_h}: fail-closed missing or non-blob object `{new_sha}` for `{rel}` (got {info!r})")
-                    continue
-                _record_path_blob(scope_h, rel, new_mode, new_sha, info[1], hist_note=True)
+            eff_revlist_args = [*hist_args, *extra_revlist_refs]
+            eff_log_args = [*hist_args, *extra_log_refs]
+
+        if eff_revlist_args:
+            rl_res = run_git("rev-list", "--objects", *eff_revlist_args)
+            if rl_res.returncode != 0:
+                errors.append(f"{scope_h}: git rev-list --objects failed: {rl_res.stderr.decode('utf-8', 'replace').strip()}")
+            else:
+                hist_objs: list[tuple[str, str, bool]] = []
+                for raw_ln in rl_res.stdout.split(b"\n"):
+                    if not raw_ln:
+                        continue
+                    sha_b, sep, path_b = raw_ln.partition(b" ")
+                    sha = sha_b.decode("ascii", errors="replace")
+                    if sha:
+                        has_path = bool(sep and path_b)
+                        hist_objs.append((sha, path_b.decode("utf-8", errors="surrogateescape") if has_path else PATHLESS_BLOB_LABEL, has_path))
+                errors.extend(batch_object_info([s for s, _, _ in hist_objs], obj_info))
+                for sha, rel, has_path in hist_objs:
+                    info = obj_info.get(sha)
+                    if info is None:
+                        errors.append(f"{scope_h}: fail-closed missing object info for `{sha}` (`{rel}`)")
+                        continue
+                    otype, sz = info
+                    if otype == "tag":
+                        queue_obj_scan("tag", scope_h, f"<annotated-tag:{rel}>", sha, "tag", sz)
+                    elif otype == "commit":
+                        queue_obj_scan("commit", scope_h, f"<commit:{sha[:12]}>", sha, "commit", sz)
+                    elif otype == "blob":
+                        hist_blobs_checked += 1
+                        if has_path:
+                            _record_path_blob(scope_h, rel, None, sha, sz, hist_note=True)
+                        else:
+                            queue_obj_scan("pathless_blob", scope_h, PATHLESS_BLOB_LABEL, sha, "blob", sz)
+
+        if eff_log_args:
+            raw_res = run_git("-c", "core.quotepath=false", "log", "-m", "--root", "--format=", "--raw", "-z", "--no-abbrev", "--no-renames", *eff_log_args)
+            if raw_res.returncode != 0:
+                errors.append(f"{scope_h}: git log --raw failed: {raw_res.stderr.decode('utf-8', 'replace').strip()}")
+            else:
+                toks = raw_res.stdout.split(b"\0")
+                i, raw_entries, seen_raw = 0, [], set()
+                while i < len(toks):
+                    tok = toks[i]; i += 1
+                    if not tok:
+                        continue
+                    tok_s = tok.lstrip(b"\n").decode("ascii", errors="replace")
+                    if not tok_s.startswith(":"):
+                        continue
+                    if i >= len(toks):
+                        errors.append(f"{scope_h}: malformed git log --raw trailing header"); break
+                    rel = toks[i].decode("utf-8", errors="surrogateescape"); i += 1
+                    parts = tok_s[1:].split()
+                    if len(parts) < 5:
+                        errors.append(f"{scope_h}: malformed git log --raw header `{tok_s}`"); continue
+                    new_mode, new_sha, status = parts[1], parts[3], parts[4]
+                    if status == "D" or new_mode == "000000":
+                        continue
+                    key = (new_mode, new_sha, rel)
+                    if key not in seen_raw:
+                        seen_raw.add(key); raw_entries.append(key)
+                errors.extend(batch_object_info([s for m, s, _ in raw_entries if m != "160000"], obj_info))
+                for new_mode, new_sha, rel in raw_entries:
+                    if new_mode == "160000":
+                        _record_path_blob(scope_h, rel, new_mode, new_sha, None, hist_note=True)
+                        continue
+                    info = obj_info.get(new_sha)
+                    if info is None or info[0] != "blob":
+                        errors.extend(check_forbidden_path(scope_h, rel))
+                        errors.extend(check_bio_mode(scope_h, new_mode, rel))
+                        errors.append(f"{scope_h}: fail-closed missing or non-blob object `{new_sha}` for `{rel}` (got {info!r})")
+                        continue
+                    _record_path_blob(scope_h, rel, new_mode, new_sha, info[1], hist_note=True)
 
         for refname, tree_sha in tree_refs_to_inspect:
             t_entries, t_errs = collect_tree_entries(tree_sha)
@@ -1114,7 +1325,7 @@ def main(argv: list[str]) -> int:
             for t_mode, t_ot, t_sha, t_sz, t_rel in t_entries:
                 _record_path_blob(t_scope, t_rel, t_mode, t_sha, t_sz if t_ot == "blob" else None)
 
-    scan_errs, scanned_live = batch_scan_queued_objects(scan_queue)
+    scan_errs, scanned_live, newly_clean = batch_scan_queued_objects(scan_queue, clean_cache)
     errors.extend(scan_errs)
 
     if errors:
@@ -1125,6 +1336,28 @@ def main(argv: list[str]) -> int:
         if len(deduped) > 40:
             print(f"  ... ({len(deduped) - 40} more errors omitted)", file=sys.stderr)
         return 1
+
+    if cache_path is not None and script_key:
+        cache_dirty = False
+        if newly_clean:
+            clean_cache.update(newly_clean)
+            cache_dirty = True
+        if dag_anchor_safe and base_sha is not None and head_sha is not None:
+            can_anchor = (
+                base_sha == head_sha
+                or anchor_sha == head_sha
+                or _is_ancestor(base_sha, head_sha)
+            )
+            if can_anchor:
+                tips = list(clean_anchors.get(base_sha, []))
+                if not tips or tips[-1] != head_sha:
+                    tips = [t for t in tips if t != head_sha]
+                    tips.append(head_sha)
+                    clean_anchors.pop(base_sha, None)
+                    clean_anchors[base_sha] = tips[-ANCHOR_MAX_TIPS_PER_BASE:]
+                    cache_dirty = True
+        if cache_dirty:
+            _save_clean_blob_cache(cache_path, script_key, clean_cache, clean_anchors)
 
     wt_path = root / PLACEHOLDER_REL
     if idx_blob is not None:
@@ -1147,10 +1380,11 @@ def main(argv: list[str]) -> int:
                         file=sys.stderr,
                     )
 
+    anchor_note = f", anchor={anchor_sha[:12]}" if anchor_sha is not None else ""
     print(
         f"check_bio_netlist_placeholder: OK "
         f"(placeholder={len(idx_blob or b'')} B mode=100644 sha256={PLACEHOLDER_CANONICAL_SHA256[:12]}... "
-        f"in HEAD & index, bio_tracked={bio_idx_count}, history={hist_desc}:{hist_blobs_checked} blobs, "
+        f"in HEAD & index, bio_tracked={bio_idx_count}, history={hist_desc}:{hist_blobs_checked} blobs{anchor_note}, "
         f"scanned={scanned_live}/{len(scan_queue)} objects, 0 forbidden companions/digests)"
     )
     return 0

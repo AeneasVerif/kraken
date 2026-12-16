@@ -321,14 +321,16 @@ def _j1b_cache_version() -> str:
     h = hashlib.sha256()
     this_path = Path(__file__).resolve()
     allowlists_path = this_path.parent / "allowlists.py"
-    lean_imports_mod = sys.modules.get(strip_lean_code_checked.__module__)
+    lean_imports_mod = sys.modules.get("lean_imports")
     lean_imports_file = getattr(lean_imports_mod, "__file__", None)
     lean_imports_path = (
         Path(lean_imports_file).resolve()
         if lean_imports_file
         else (this_path.parent.parent / "lean_imports.py")
     )
-    lexer_mod = sys.modules.get(is_allowed_banned_match.__module__)
+    lexer_mod = sys.modules.get("_lean_lexer") or sys.modules.get(
+        strip_lean_code_checked.__module__
+    )
     lexer_file = getattr(lexer_mod, "__file__", None)
     lexer_path = (
         Path(lexer_file).resolve()
@@ -439,7 +441,7 @@ def _j1b_git_blob_index(root: Path) -> tuple[dict[str, str], set[str]] | None:
     if not top_str or os.path.realpath(top_str) != os.path.realpath(root_str):
         return None
     ls_res = subprocess.run(
-        ["git", "-C", root_str, "ls-files", "-s", "-z", "--cached", "--", "*.lean"],
+        ["git", "-C", root_str, "ls-files", "-s", "-v", "-z", "--cached", "--", "*.lean"],
         capture_output=True,
         check=False,
         env=env,
@@ -468,12 +470,13 @@ def _j1b_git_blob_index(root: Path) -> tuple[dict[str, str], set[str]] | None:
         rel = path_b.decode("utf-8")
         parts = meta.split()
         if (
-            len(parts) == 3
-            and parts[0] in (b"100644", b"100755")
-            and parts[2] == b"0"
+            len(parts) == 4
+            and parts[0] == b"H"
+            and parts[1] in (b"100644", b"100755")
+            and parts[3] == b"0"
             and rel not in blob_by_rel
         ):
-            blob_by_rel[rel] = parts[1].decode("ascii")
+            blob_by_rel[rel] = parts[2].decode("ascii")
         else:
             dirty.add(rel)
     return blob_by_rel, dirty
