@@ -279,7 +279,8 @@ theorem lkSingleFile_seq_unbounded_consistent (H : OmegaInaccessible)
   fun (env, ()) m Q _ =>
     if env = 0#64 then Q (0#32, ()) m
     else ∃ (qi : BitVec 32) (R : Mem 64 → Prop),
-      (cell (t := i32) (env + 32#64) qi ⋆ R) m ∧ Q (if qi ≠ 0#32 then 1#32 else 0#32, ()) m
+      (cell (t := i32) (env + 32#64) qi ⋆ R) m ∧
+      Q (if (qi &&& 1#32) ≠ 0#32 then 1#32 else 0#32, ()) m
 
 theorem lk_sf_env_is_quot_init_wp (Γ : Env) :
     ∀ xs m Q X, lkSfEnvIsQuotInitSpec xs m Q X →
@@ -288,9 +289,9 @@ theorem lk_sf_env_is_quot_init_wp (Γ : Env) :
   unfold Func.wp lk_sf_env_is_quot_init_body; dsimp only [lkSfEnvIsQuotInitSpec] at h
   by_cases h0 : env = 0#64; · rw [ite_eq_left h0] at h; subst h0; sym => fsteps
   rw [ite_eq_right h0] at h; rcases h with ⟨qi, R, hm, hQ⟩
-  by_cases hq : qi ≠ 0#32; · rw [ite_eq_left hq] at hQ; sym => fsteps
+  by_cases hq : (qi &&& 1#32) ≠ 0#32; · rw [ite_eq_left hq] at hQ; sym => fsteps
   rw [ite_eq_right hq] at hQ
-  have hq0 : qi = 0#32 := Classical.not_not.mp hq; subst hq0; sym => fsteps
+  have hq0 : (qi &&& 1#32) = 0#32 := Classical.not_not.mp hq; sym => fsteps
 
 @[expose] def lkSfEnvTrustLevelSpec : Spec [i64] [i32] :=
   fun (env, ()) m Q _ =>
@@ -400,15 +401,15 @@ theorem lk_sf_env_find_local_wp (Γ : Env)
                      (slots.drop (idx.toNat + 1)) ⋆ Rs)) m := by
                 rw [hm32]; rw [hsp] at hms; framecalc using hms
               unfold LkEnvSlot.atPtr at hmSlot
-              have hst0' : (slots[idx.toNat]'(by omega)).state = 0#64 ∨
-                  (slots[idx.toNat]'(by omega)).state ≠ 0#64 := Classical.em _
+              have hst0' : ((slots[idx.toNat]'(by omega)).state &&& 3#64) = 0#64 ∨
+                  ((slots[idx.toNat]'(by omega)).state &&& 3#64) ≠ 0#64 := Classical.em _
               rw [hrem] at hpr; conv at hpr => lhs; unfold lkEnvFindSlot
               rw [List.getElem?_eq_getElem (by omega)] at hpr; dsimp only at hpr
               rcases hst0' with hst0 | hst0
               · rw [ite_eq_left hst0] at hpr; rw [← hpr] at hRes; dsimp only at hRes
                 have hgo := hBreak idx step hRes; clear ih hBreak hFall hJ hJbr; sym => fsteps
               · rw [ite_eq_right hst0] at hpr
-                by_cases hst1 : (slots[idx.toNat]'(by omega)).state = 1#64 ∧
+                by_cases hst1 : ((slots[idx.toNat]'(by omega)).state &&& 3#64) = 1#64 ∧
                     (slots[idx.toNat]'(by omega)).hash = h0
                 · rcases hst1 with ⟨hs1eq, hheq⟩
                   obtain ⟨knm, hknSome, _, hKnAt⟩ := hMeta idx.toNat (by omega) hs1eq
@@ -432,7 +433,7 @@ theorem lk_sf_env_find_local_wp (Γ : Env)
                           Option.getD_some] at hRes
                         clear ih; sym => fsteps
                       · rw [ite_eq_right hnmEq]
-                        have hneS : ¬ ((slots[idx.toNat]'(by omega)).state = 1#64 ∧
+                        have hneS : ¬ (((slots[idx.toNat]'(by omega)).state &&& 3#64) = 1#64 ∧
                             (slots[idx.toNat]'(by omega)).hash = h0 ∧
                             kns idx.toNat = some qnm) := by
                           rintro ⟨_, _, hs⟩; rw [hknSome] at hs
@@ -443,7 +444,7 @@ theorem lk_sf_env_find_local_wp (Γ : Env)
                           ⟨bv64_and_mask_lt hcap0 hpow, by dsimp only; rw [hs1]; omega,
                            by dsimp only; rw [hs1]; exact hpr⟩ (by rw [sep_emp])
                         clear ih; sym => fsteps
-                · have hneS : ¬ ((slots[idx.toNat]'(by omega)).state = 1#64 ∧
+                · have hneS : ¬ (((slots[idx.toNat]'(by omega)).state &&& 3#64) = 1#64 ∧
                       (slots[idx.toNat]'(by omega)).hash = h0 ∧
                       kns idx.toNat = some qnm) := fun ⟨a, b, _⟩ => hst1 ⟨a, b⟩
                   rw [ite_eq_right hneS] at hpr
@@ -452,7 +453,7 @@ theorem lk_sf_env_find_local_wp (Γ : Env)
                     ⟨bv64_and_mask_lt hcap0 hpow, by dsimp only; rw [hs1]; omega,
                      by dsimp only; rw [hs1]; exact hpr⟩ (by rw [sep_emp])
                   clear ih hBreak hFall hJ hJbr
-                  by_cases hs1eq : (slots[idx.toNat]'(by omega)).state = 1#64
+                  by_cases hs1eq : ((slots[idx.toNat]'(by omega)).state &&& 3#64) = 1#64
                   · have hhn : (slots[idx.toNat]'(by omega)).hash ≠ h0 :=
                       fun hh => hst1 ⟨hs1eq, hh⟩
                     sym => fsteps
@@ -519,20 +520,30 @@ private theorem sf_rehash_spec_mono {xs : Tup Val [i64, i64, i64]} {m : Mem 64}
       fun ne regs' na m1 h1 h2 h3 h4 h5 h6 h7 hm1 =>
         himp _ _ (hok ne regs' na m1 h1 h2 h3 h4 h5 h6 h7 hm1)⟩
 
+/-- Post-rehash wrapper for `lk_sf_env_insert_core_local`: clears cache bits in `env->quot_init`
+when `allowOw ≠ 0` before calling `lk_env_insert_slot`. -/
+@[expose] def lkSfEnvInsertSlotWrap (env cinfo name h0 : BitVec 64) (allowOw : BitVec 32)
+    (m : Mem 64) (Q : Post [i32]) : Prop :=
+  if allowOw = 0#32 then lkCps lkEnvInsertSlotSpec (env, name, h0, cinfo, ()) Q m
+  else ∃ (qi : BitVec 32) (Rq : Mem 64 → Prop),
+    (cell (t := i32) (env + 32#64) qi ⋆ Rq) m ∧
+    ∀ m', (cell (t := i32) (env + 32#64) (qi &&& 1#32) ⋆ Rq) m' →
+      lkCps lkEnvInsertSlotSpec (env, name, h0, cinfo, ()) Q m'
+
 /-- Local-only post-probe continuation of `lk_sf_env_insert_core_local` (ZERO `upstream_env`!). -/
-@[expose] def lkSfEnvInsertAfterLocalSpec (rt env cinfo name h0 : BitVec 64)
+@[expose] def lkSfEnvInsertAfterLocalSpec (rt env cinfo name h0 : BitVec 64) (allowOw : BitVec 32)
     (cap len tombs : BitVec 64) (m : Mem 64) (Q : Post [i32]) : Prop :=
   if cap = 0#64 then
     lkCps lkEnvRehashSpec (rt, env, 16#64, ()) (fun (ok, ()) m2 =>
       if ok = 0#64 then Q (1#32, ()) m2
-      else lkCps lkEnvInsertSlotSpec (env, name, h0, cinfo, ()) Q m2) m
+      else lkSfEnvInsertSlotWrap env cinfo name h0 allowOw m2 Q) m
   else if (cap * 3#64).ult ((len + tombs + 1#64) * 4#64) = true then
     let target := if cap.ule (len * 2#64) = true then cap <<< 1#64 else cap
     lkCps lkEnvRehashSpec (rt, env, target, ()) (fun (ok, ()) m2 =>
       if ok = 0#64 then Q (1#32, ()) m2
-      else lkCps lkEnvInsertSlotSpec (env, name, h0, cinfo, ()) Q m2) m
+      else lkSfEnvInsertSlotWrap env cinfo name h0 allowOw m2 Q) m
   else
-    lkCps lkEnvInsertSlotSpec (env, name, h0, cinfo, ()) Q m
+    lkSfEnvInsertSlotWrap env cinfo name h0 allowOw m Q
 
 /-- Exact local-only insertion spec (`lk_sf_env_insert_core_local`, ZERO `lk_up_*`!). -/
 @[expose] def lkSfEnvInsertCoreLocalSpec : Spec [i64, i64, i64, i64, i32] [i32] :=
@@ -559,13 +570,16 @@ private theorem sf_rehash_spec_mono {xs : Tup Val [i64, i64, i64]} {m : Mem 64}
                     lkCps lkIncSpec (cinfo, ()) (fun () m3 =>
                       (lkEnvFullMem env es cap len tombs qi tl ver upEnv upGen ⋆
                        lkEnvSlots es slots ⋆ R) m3 ∧
-                      ∀ m4, (lkEnvFullMem env es cap len tombs qi tl (ver + 1#64) upEnv upGen ⋆
+                      ∀ m4,
+                        (lkEnvFullMem env es cap len tombs (qi &&& 1#32) tl (ver + 1#64)
+                           upEnv upGen ⋆
                          lkEnvSlots es (slots.set j ⟨name, h0, cinfo, 1#64⟩) ⋆ R) m4 →
                         lkCps lkDecCoreSpec (rt, (slots[j]!).name, ()) (fun _ m5 =>
                         lkCps lkDecCoreSpec (rt, (slots[j]!).cinfo, ())
                           (fun _ m6 => Q (0#32, ()) m6) m5) m4) m2) m1
-                | none => lkSfEnvInsertAfterLocalSpec rt env cinfo name h0 cap len tombs m1 Q
-            else lkSfEnvInsertAfterLocalSpec rt env cinfo name h0 cap len tombs m1 Q) m0) m
+                | none =>
+                  lkSfEnvInsertAfterLocalSpec rt env cinfo name h0 allowOw cap len tombs m1 Q
+            else lkSfEnvInsertAfterLocalSpec rt env cinfo name h0 allowOw cap len tombs m1 Q) m0) m
 
 theorem lk_sf_env_insert_core_local_wp (Γ : Env)
     (hKind : Γ.Has "lk_cinfo_kind" lkCinfoKindSpec)
@@ -634,7 +648,7 @@ theorem lk_sf_env_insert_core_local_wp (Γ : Env)
               sym => fsteps_nogrp; ftactic =>
                 rintro ⟨_J1, ⟨⟩⟩ ⟨hJ1, _⟩; dsimp only [Blocks.get] at hJ1
                 have hAfterLocal :
-                    lkSfEnvInsertAfterLocalSpec rt env cinfo name h0 cap len tombs m0 Q →
+                    lkSfEnvInsertAfterLocalSpec rt env cinfo name h0 allowOw cap len tombs m0 Q →
                     (if cap ≠ 0#64 ∧ es ≠ 0#64 then
                       (lkEnvFullMem env es cap len tombs qi tl ver upEnv upGen ⋆
                        lkEnvSlots es slots ⋆ R) m0
@@ -657,10 +671,19 @@ theorem lk_sf_env_insert_core_local_wp (Γ : Env)
                   sym => fsteps_nogrp; ftactic =>
                     rintro ⟨_J3, ⟨⟩⟩ ⟨hJ3, _⟩; dsimp only [Blocks.get] at hJ3
                     have hIns : ∀ m2,
-                        lkCps lkEnvInsertSlotSpec (env, name, h0, cinfo, ()) Q m2 → _J3 () m2 :=
+                        lkSfEnvInsertSlotWrap env cinfo name h0 allowOw m2 Q → _J3 () m2 :=
                       fun m2 hs => by
-                        apply hJ3; sym => fsteps_nogrp; ftactic =>
-                          apply wp_call_of_spec; apply hSlot; exact hs
+                        apply hJ3; dsimp only [lkSfEnvInsertSlotWrap] at hs
+                        by_cases hao : allowOw = 0#32
+                        · rw [ite_eq_left hao] at hs; subst hao
+                          sym => fsteps; ftactic =>
+                            apply wp_call_of_spec; apply hSlot; exact hs
+                        · rw [ite_eq_right hao] at hs
+                          rcases hs with ⟨qi', Rq, hmq, hk⟩
+                          sym => fsteps; ftactic =>
+                            rename_i m3 hm3
+                            apply wp_call_of_spec; apply hSlot
+                            exact hk m3 (by framecalc using hm3)
                     clear hJ3
                     by_cases hc0' : cap = 0#64
                     · rw [ite_eq_left hc0'] at hAL; subst hc0'
@@ -703,7 +726,8 @@ theorem lk_sf_env_insert_core_local_wp (Γ : Env)
                     clear hm1Cap hKind hName hHash hRehash hSlot
                     rintro ⟨_Jbr, ⟨⟩⟩ ⟨hJbr, _⟩; dsimp only [Blocks.get] at hJbr
                     have hBreak : ∀ a b,
-                        lkSfEnvInsertAfterLocalSpec rt env cinfo name h0 cap len tombs m0 Q →
+                        lkSfEnvInsertAfterLocalSpec rt env cinfo name h0 allowOw cap len tombs
+                          m0 Q →
                         _Jbr (a, b, ()) m0 :=
                       fun a b hAL => hJbr (a, b, ()) m0
                         (hAfterLocal hAL (by rw [ite_eq_left hloc]; exact hm1))
@@ -740,7 +764,7 @@ theorem lk_sf_env_insert_core_local_wp (Γ : Env)
                       rw [hrem] at hpr; conv at hpr => lhs; unfold lkEnvFindSlot
                       rw [List.getElem?_eq_getElem (by omega)] at hpr; dsimp only at hpr
                       generalize hcurEq : (slots[idx0.toNat]'(by omega)) = curS at hmSlot hpr
-                      by_cases hst0 : curS.state = 0#64
+                      by_cases hst0 : (curS.state &&& 3#64) = 0#64
                       · rw [ite_eq_left hst0] at hpr; rw [← hpr] at hRes; dsimp only at hRes
                         have hgo := hBreak idx0 step0 hRes
                         clear ih hBreak hm1; sym => fsteps
@@ -758,7 +782,7 @@ theorem lk_sf_env_insert_core_local_wp (Γ : Env)
                               ⟨bv64_and_mask_lt hcap0 hpow, by dsimp only; rw [hs1]; omega,
                                by dsimp only; rw [hs1]; exact hpr'⟩ (by rw [sep_emp])
                             clear ih hJif hBreak hmSlot; sym => fsteps
-                          by_cases hst1 : curS.state = 1#64 ∧ curS.hash = h0
+                          by_cases hst1 : (curS.state &&& 3#64) = 1#64 ∧ curS.hash = h0
                           · rcases hst1 with ⟨hs1eq, hheq⟩
                             obtain ⟨knm, hknSome, _, hKnAt⟩ :=
                               hMeta idx0.toNat (by omega) (hcurEq.symm ▸ hs1eq)
@@ -782,22 +806,25 @@ theorem lk_sf_env_insert_core_local_wp (Γ : Env)
                                     refine wp_call_m hInc lkIncSpec_mono h2
                                       fun () m4 ⟨hm4, hP⟩ => ?_
                                     have hm4S : (curS.atPtr (es + idx0 * 32#64) ⋆
+                                        cell (t := i32) (env + 32#64) qi ⋆
                                         cell64 (env + 40#64) ver ⋆
-                                        (lkEnvStructMem env es cap len tombs qi tl ⋆
+                                        (cell64 env es ⋆ cell64 (env + 8#64) cap ⋆
+                                         cell64 (env + 16#64) len ⋆ cell64 (env + 24#64) tombs ⋆
+                                         cell (t := i32) (env + 36#64) tl ⋆
                                          cell64 (env + 48#64) upEnv ⋆
                                          cell64 (env + 56#64) upGen ⋆
                                          lkEnvSlots es (slots.take idx0.toNat) ⋆
                                          lkEnvSlots (es + BitVec.ofNat 64 ((idx0.toNat + 1) * 32))
                                            (slots.drop (idx0.toNat + 1)) ⋆ R)) m4 := by
                                       rw [hm32]; rw [hsp] at hm4; rw [hcurEq] at hm4
-                                      unfold lkEnvFullMem at hm4; framecalc using hm4
+                                      unfold lkEnvFullMem lkEnvStructMem at hm4; framecalc using hm4
                                     unfold LkEnvSlot.atPtr at hm4S; clear hm4
                                     sym => fsteps; ftactic =>
                                       rename_i m5 hm5
                                       have hdec1 := hP m5 (by
                                         rw [lkEnvSlots_set es slots idx0.toNat (by omega)]
-                                        unfold lkEnvFullMem LkEnvSlot.atPtr
-                                        rw [← hm32, ← hs1eq]; framecalc using hm5)
+                                        unfold lkEnvFullMem lkEnvStructMem LkEnvSlot.atPtr
+                                        rw [← hm32]; framecalc using hm5)
                                       refine wp_call_m hDec lkDecCoreSpec_mono hdec1 fun _ m6 h6 =>
                                         wp_call_m hDec lkDecCoreSpec_mono h6 fun _ _ hq => hq
                               by_cases hptrEq : curS.name = name
@@ -812,7 +839,7 @@ theorem lk_sf_env_insert_core_local_wp (Γ : Env)
                                     have hgo := hFound hnmEq
                                     clear hFound hJeq hCont hJif ih hBreak hmSlot; sym => fsteps
                                   · rw [ite_eq_right hnmEq]
-                                    have hneS : ¬ (curS.state = 1#64 ∧ curS.hash = h0 ∧
+                                    have hneS : ¬ ((curS.state &&& 3#64) = 1#64 ∧ curS.hash = h0 ∧
                                         kns idx0.toNat = some qnm) := by
                                       rintro ⟨_, _, hs⟩; rw [hknSome] at hs
                                       exact hnmEq (Option.some.inj hs)
@@ -822,11 +849,11 @@ theorem lk_sf_env_insert_core_local_wp (Γ : Env)
                                       have hc := hCont hpr
                                       clear hCont hJif hFound hJeq ih hBreak hmSlot; sym => fsteps
                                     clear hFound hJeq hCont hJif ih hBreak hmSlot; sym => fsteps
-                          · have hneS : ¬ (curS.state = 1#64 ∧ curS.hash = h0 ∧
+                          · have hneS : ¬ ((curS.state &&& 3#64) = 1#64 ∧ curS.hash = h0 ∧
                                 kns idx0.toNat = some qnm) := fun ⟨a, b, _⟩ => hst1 ⟨a, b⟩
                             rw [ite_eq_right hneS] at hpr
                             have hc := hCont hpr; clear hCont hJif ih hBreak
-                            by_cases hs1eq : curS.state = 1#64
+                            by_cases hs1eq : (curS.state &&& 3#64) = 1#64
                             · have hhn : curS.hash ≠ h0 := fun hh => hst1 ⟨hs1eq, hh⟩
                               sym => fsteps
                             · sym => fsteps

@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.LeanKernel.Runtime.Buffer
 public import LeanQbe.T.Examples.LeanKernel.Core.ExprMap
 public import LeanQbe.T.Examples.LeanKernel.Core.ForEach
 public import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
+public import LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
 public import LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 public import LeanQbe.T.Examples.LeanKernel.Env.Quot
 public import LeanQbe.T.Examples.LeanKernel.Env.AddDecl
@@ -45,6 +46,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Runtime.Buffer
 meta import LeanQbe.T.Examples.LeanKernel.Core.ExprMap
 meta import LeanQbe.T.Examples.LeanKernel.Core.ForEach
 meta import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
+meta import LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
 meta import LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 meta import LeanQbe.T.Examples.LeanKernel.Env.Quot
 meta import LeanQbe.T.Examples.LeanKernel.Env.AddDecl
@@ -102,6 +104,7 @@ open LeanQbe.T.Examples.LeanKernel.Runtime.RbMap
 open LeanQbe.T.Examples.LeanKernel.Runtime.Buffer
 open LeanQbe.T.Examples.LeanKernel.Core.ExprMap
 open LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
+open LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
 open LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 open LeanQbe.T.Examples.LeanKernel.Env.Quot
 open LeanQbe.T.Examples.LeanKernel.Env.AddDecl
@@ -1696,8 +1699,8 @@ theorem renameSymFn_wf (ren : Sym → Sym) {f : Fn} (hwf : f.Wf) : (renameSymFn 
 
 /-- Layer 1 base pool (x86-64 hardware `POPCNT`): 100% acyclic, `0` externs, `0` `callInd`. -/
 @[expose] def lkFkRtCoreEnv_fns : List Fn :=
-  lkEnvFullMod.fns ++ lkC0pp1Util_fns ++ lkRbMap_fns ++ lkBufferCore_fns ++ lkExprMap_fns ++
-  lkLocalCtx_fns ++ lkQuot_fns
+  lkEnvFullMod.fns ++ lkStd3CleanCache_fns ++ lkC0pp1Util_fns ++ lkRbMap_fns ++
+  lkBufferCore_fns ++ lkExprMap_fns ++ lkLocalCtx_fns ++ lkQuot_fns
 
 /-- Portable SWAR-`popcnt` Layer 1 base pool (`0` `OpCode.popcnt`, semantically verified via
 `replacePopcnt64Fn_wp` + `lk_popcnt64_swar_wp`, ready for AArch64 GPR ISA). -/
@@ -1820,6 +1823,13 @@ all top-level `lk_fk_*` C ABI entrypoints (`indBudget := 278528`, `maxBound ≤ 
   , "lk_thm_val_value", "lk_opaque_val_value", "lk_ax_val_is_unsafe"
   , "lk_expr_mk_app", "lk_expr_mk_lit", "lk_lit_mk_nat"
   , "lk_name_eq", "lk_cinfo_kind", "lk_cinfo_val", "lk_cinfo_lparams", "lk_cinfo_type"
+  , "lk_env_detach_upstream", "lk_env_add_const", "lk_env_set_const", "lk_env_erase"
+  , "lk_env_clean_valid", "lk_env_invalidate_clean", "lk_env_is_entry_clean"
+  , "lk_env_find_clean_cinfo", "lk_env_set_entry_clean"
+  , "lk_env_pins_cache_hit", "lk_env_pins_cache_set"
+  , "lk_env_update_clean_single", "lk_env_update_clean_induct_block"
+  , "lk_env_update_clean_quot_block", "lk_env_const_proof_fastpath"
+  , "lk_verify_module_clean_hints"
   ]
 
 /-- All seeds entering Layer 1 from Layers 1b, 2, 3a, 3b, and the host shim. -/
@@ -1915,6 +1925,21 @@ ELF64 objects (fixes P1-2 alignment UB and exports all `lkFkShimL1Seeds` prototy
   "  uint64_t      upstream_env;\n" ++
   "  uint64_t      upstream_gen;\n" ++
   "} LkFkEnv;\n" ++
+  "#define LK_FK_SLOT_STATE_MASK     3ULL\n" ++
+  "#define LK_FK_ENTRY_STD3_CLEAN    0x0000000100000000ULL\n" ++
+  "#define LK_FK_ENV_QUOT_INIT       0x00000001u\n" ++
+  "#define LK_FK_ENV_CLEAN_VALID     0x00000100u\n" ++
+  "#define LK_FK_ENV_PINS_VERIFIED   0x00000200u\n" ++
+  "#define LK_FK_HINT_BLK_SINGLE     0u\n" ++
+  "#define LK_FK_HINT_BLK_INDUCT     1u\n" ++
+  "#define LK_FK_HINT_BLK_QUOT       2u\n" ++
+  "typedef struct {\n" ++
+  "  uint32_t  kind;\n" ++
+  "  uint32_t  hint;\n" ++
+  "  uint64_t *names;\n" ++
+  "  uint64_t  num_names;\n" ++
+  "  uint64_t  body_obj;\n" ++
+  "} LkFkHintBlock;\n" ++
   "void     lk_fk_rt_init(void *rt);\n" ++
   "void     lk_fk_rt_destroy(void *rt);\n" ++
   "uint64_t lk_fk_rt_add_slab(void *rt, uint64_t base, uint64_t len);\n" ++
@@ -2007,18 +2032,36 @@ ELF64 objects (fixes P1-2 alignment UB and exports all `lkFkShimL1Seeds` prototy
   "uint64_t lk_thm_val_value(uint64_t v);\n" ++
   "uint64_t lk_opaque_val_value(uint64_t v);\n" ++
   "uint32_t lk_ax_val_is_unsafe(uint64_t v);\n" ++
+  "void     lk_env_detach_upstream(void *env);\n" ++
+  "uint32_t lk_env_add_const(void *rt, void *pool, void *env, uint64_t cinfo);\n" ++
+  "uint32_t lk_env_set_const(void *rt, void *pool, void *env, uint64_t cinfo);\n" ++
+  "uint32_t lk_env_erase(void *rt, void *pool, void *env, uint64_t name);\n" ++
+  "uint32_t lk_env_clean_valid(void *env);\n" ++
+  "void     lk_env_invalidate_clean(void *env);\n" ++
+  "uint32_t lk_env_is_entry_clean(void *pool, void *env, uint64_t name);\n" ++
+  "uint64_t lk_env_find_clean_cinfo(void *pool, void *env, uint64_t name);\n" ++
+  "uint32_t lk_env_set_entry_clean(void *pool, void *env, uint64_t name);\n" ++
+  "uint32_t lk_env_pins_cache_hit(void *env, uint64_t pins_ptr, uint64_t num_pins);\n" ++
+  "void     lk_env_pins_cache_set(void *env, uint64_t pins_ptr, uint64_t num_pins);\n" ++
+  "uint32_t lk_env_update_clean_single(void *rt, void *pool, void *env, uint64_t cinfo);\n" ++
+  "uint32_t lk_env_update_clean_induct_block(\n" ++
+  "    void *rt, void *pool, void *env, uint64_t *names, uint64_t num_names);\n" ++
+  "uint32_t lk_env_update_clean_quot_block(void *rt, void *pool, void *env);\n" ++
+  "uint32_t lk_env_const_proof_fastpath(\n" ++
+  "    void *rt, void *pool, void *env, uint64_t proof_o, uint64_t expected_ty);\n" ++
+  "uint32_t lk_verify_module_clean_hints(\n" ++
+  "    void *rt, void *pool, void *env, LkFkHintBlock *blocks, uint64_t num_blocks);\n" ++
   "#ifdef __cplusplus\n}\n#endif\n" ++
   "#endif\n"
 
 end
 
-#guard lkFkRtLive_fns.length == 465
-#guard lkFkRtLiveSwar_fns.length == 466
+#guard lkFkRtLiveSwar_fns.length == lkFkRtLive_fns.length + 1
 #guard lkFkAccHook_fns.length == 13
 #guard lkFkTcEngine_fns.length == 135
 #guard lkFkIndLayer_fns.length == 106
 #guard lkFkAdLayer_fns.length == 57
-#guard lkFullKernelMod.fns.length == 776
+#guard lkFullKernelMod.fns.length == lkFkRtLive_fns.length + 311
 #guard lkFkRtLiveMod.checkAcyclicTrie == true
 #guard lkFkRtLiveSwarMod.checkAcyclicTrie == true
 #guard lkFkAccHookMod.checkAcyclicTrie == true
@@ -2077,7 +2120,7 @@ theorem lkFkRtCoreEnv_fns_wf : ∀ f ∈ lkFkRtCoreEnv_fns, f.Wf := by
     Core.Expr.lkExprMod, Core.Level.lkLevelMod, Core.Name.lkNameMod,
     Runtime.MpzBridge.lkMpzBridgeMod, List.mem_append, or_assoc] at hf
   rcases hf with
-    h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
+    h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
   · exact Runtime.LeanObj.lkLeanObjMod_wf f (by simp [Runtime.LeanObj.lkLeanObjMod, h])
   · exact lkMpzLimbPrims_wf f h
   · exact Runtime.LeanObj.lkObj_fns_wf f h
@@ -2095,6 +2138,7 @@ theorem lkFkRtCoreEnv_fns_wf : ∀ f ∈ lkFkRtCoreEnv_fns, f.Wf := by
   · exact Env.Environment.lkEnv_fns_wf f h
   · exact Env.Environment.lkEnvRt_fns_wf f h
   · exact lkWhnfCore_fns_wf f h
+  · exact lkStd3CleanCache_fns_wf f h
   · exact lkC0pp1Util_fns_wf f h
   · exact lkRbMap_fns_wf f h
   · exact lkBufferCore_fns_wf f h

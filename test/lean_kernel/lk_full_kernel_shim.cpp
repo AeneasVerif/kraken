@@ -40,6 +40,7 @@ typedef int64_t i64;
 #include "lk_proof_gate.h"
 #include "lk_hook_abi.h"
 #include "lk_full_kernel_abi.h"
+#include "lk_std3_clean_hints.hpp"
 
 /* Non-trivial 8-byte RAII return wrapper matching lean::expr / lean::environment sret ABI. */
 struct LkObjRet {
@@ -1039,16 +1040,20 @@ static uint64_t lk_fk_mode_v_accel_worker_body(
       if (exp_ty == 0ULL) {
         ok = false;
       } else {
-        u32 chk_err = 0u;
-        uint64_t h_ty = lk_fk_check(&fresh_st, proof_arg, LK_H_LIST_NIL, 1u, nullptr, &chk_err);
-        if (h_ty == 0ULL || chk_err != 0u) {
-          if (h_ty != 0ULL) lk_fk_dec(rt, h_ty);
-          ok = false;
+        if (lk_std3_try_const_proof_fastpath(rt, actx->lk_env, proof_arg, exp_ty)) {
+          /* Verified ~200 ns top-level const-proof fast path hit. */
         } else {
-          u32 deq_err = 0u;
-          u32 deq = lk_fk_is_def_eq(&fresh_st, h_ty, exp_ty, nullptr, &deq_err);
-          lk_fk_dec(rt, h_ty);
-          if (deq != 1u || deq_err != 0u) ok = false;
+          u32 chk_err = 0u;
+          uint64_t h_ty = lk_fk_check(&fresh_st, proof_arg, LK_H_LIST_NIL, 1u, nullptr, &chk_err);
+          if (h_ty == 0ULL || chk_err != 0u) {
+            if (h_ty != 0ULL) lk_fk_dec(rt, h_ty);
+            ok = false;
+          } else {
+            u32 deq_err = 0u;
+            u32 deq = lk_fk_is_def_eq(&fresh_st, h_ty, exp_ty, nullptr, &deq_err);
+            lk_fk_dec(rt, h_ty);
+            if (deq != 1u || deq_err != 0u) ok = false;
+          }
         }
         lk_fk_dec(rt, exp_ty);
       }
@@ -1491,9 +1496,8 @@ static lean_object* lk_c0_to_lean_temp(uint64_t o) {
   return lk_c0_to_lean_iter(o, memo);
 }
 
-/* ---- Strict Structural ConstantInfo Comparator (for full-shadow) ---- */
+/* ---- Strict Structural ConstantInfo Comparator (full-shadow & !do_check overwrite diff) ---- */
 
-#ifdef LK_MODE_FULL_SHADOW
 static bool lk_cmp_name_list(uint64_t a, uint64_t b) {
   while ((a & 1ULL) == 0ULL && (b & 1ULL) == 0ULL) {
     if (lk_name_eq(nullptr, lk_ctor_get(a, 0u), lk_ctor_get(b, 0u)) != 1u) return false;
@@ -1518,11 +1522,13 @@ static bool lk_cmp_reducibility_hints(uint64_t a, uint64_t b) {
   return true;
 }
 
-static bool lk_cmp_cinfo_exact(void* rt, uint64_t ours, uint64_t up) {
+static bool lk_cmp_cinfo_exact(void* rt, uint64_t ours, uint64_t up, bool log_diff = true) {
   if (ours == 0ULL || up == 0ULL) return false;
   u32 k = lk_cinfo_kind(ours);
   if (k != lk_cinfo_kind(up)) {
-    fprintf(stderr, "CMP_DIFF kind %u vs %u\n", (unsigned)k, (unsigned)lk_cinfo_kind(up));
+    if (log_diff) {
+      fprintf(stderr, "CMP_DIFF kind %u vs %u\n", (unsigned)k, (unsigned)lk_cinfo_kind(up));
+    }
     return false;
   }
   uint64_t ov = lk_cinfo_val(ours);
@@ -1530,24 +1536,26 @@ static bool lk_cmp_cinfo_exact(void* rt, uint64_t ours, uint64_t up) {
   uint64_t onm = lk_ctor_get(lk_ctor_get(ov, 0u), 0u);
   uint64_t unm = lk_ctor_get(lk_ctor_get(uv, 0u), 0u);
   if (lk_name_eq(nullptr, onm, unm) != 1u) {
-    fprintf(stderr, "CMP_DIFF cinfo_name kind=%u\n", (unsigned)k);
+    if (log_diff) fprintf(stderr, "CMP_DIFF cinfo_name kind=%u\n", (unsigned)k);
     return false;
   }
   if (!lk_cmp_name_list(lk_cinfo_lparams(ours), lk_cinfo_lparams(up))) {
-    fprintf(stderr, "CMP_DIFF lparams kind=%u\n", (unsigned)k);
+    if (log_diff) fprintf(stderr, "CMP_DIFF lparams kind=%u\n", (unsigned)k);
     return false;
   }
   bool ty_ok = (lk_fk_expr_equal(rt, lk_cinfo_type(ours), lk_cinfo_type(up)) == 1u);
   if (!ty_ok) {
-    u32 eqv = lk_fk_expr_eqv(rt, lk_cinfo_type(ours), lk_cinfo_type(up));
-    fprintf(stderr, "CMP_DIFF type kind=%u eqv=%u\n", (unsigned)k, (unsigned)eqv);
-    if (lk_is_debug()) {
-      lean_object* o1 = lk_c0_to_lean_persistent(lk_cinfo_type(ours));
-      lean_object* o2 = lk_c0_to_lean_persistent(lk_cinfo_type(up));
-      lean_inc(o1); lean_inc(o2);
-      LkObjRet s1(l_Lean_Expr_dbgToString___boxed(o1));
-      LkObjRet s2(l_Lean_Expr_dbgToString___boxed(o2));
-      fprintf(stderr, "  OURS: %s\n  UP:   %s\n", lean_string_cstr(s1.m_obj), lean_string_cstr(s2.m_obj));
+    if (log_diff) {
+      u32 eqv = lk_fk_expr_eqv(rt, lk_cinfo_type(ours), lk_cinfo_type(up));
+      fprintf(stderr, "CMP_DIFF type kind=%u eqv=%u\n", (unsigned)k, (unsigned)eqv);
+      if (lk_is_debug()) {
+        lean_object* o1 = lk_c0_to_lean_persistent(lk_cinfo_type(ours));
+        lean_object* o2 = lk_c0_to_lean_persistent(lk_cinfo_type(up));
+        lean_inc(o1); lean_inc(o2);
+        LkObjRet s1(l_Lean_Expr_dbgToString___boxed(o1));
+        LkObjRet s2(l_Lean_Expr_dbgToString___boxed(o2));
+        fprintf(stderr, "  OURS: %s\n  UP:   %s\n", lean_string_cstr(s1.m_obj), lean_string_cstr(s2.m_obj));
+      }
     }
     return false;
   }
@@ -1596,8 +1604,10 @@ static bool lk_cmp_cinfo_exact(void* rt, uint64_t ours, uint64_t up) {
         lk_rec_val_k(ov) != lk_rec_val_k(uv) ||
         lk_rec_val_is_unsafe(ov) != lk_rec_val_is_unsafe(uv) ||
         !lk_cmp_name_list(lk_rec_val_all(ov), lk_rec_val_all(uv))) {
-      fprintf(stderr, "CMP_DIFF rec hdr k=%u/%u\n",
-              (unsigned)lk_rec_val_k(ov), (unsigned)lk_rec_val_k(uv));
+      if (log_diff) {
+        fprintf(stderr, "CMP_DIFF rec hdr k=%u/%u\n",
+                (unsigned)lk_rec_val_k(ov), (unsigned)lk_rec_val_k(uv));
+      }
       return false;
     }
     uint64_t r1 = lk_rec_val_rules(ov), r2 = lk_rec_val_rules(uv);
@@ -1606,8 +1616,10 @@ static bool lk_cmp_cinfo_exact(void* rt, uint64_t ours, uint64_t up) {
       if (lk_name_eq(nullptr, lk_rec_rule_ctor(x1), lk_rec_rule_ctor(x2)) != 1u ||
           lk_unbox(lk_rec_rule_nfields(x1)) != lk_unbox(lk_rec_rule_nfields(x2)) ||
           lk_fk_expr_equal(rt, lk_rec_rule_rhs(x1), lk_rec_rule_rhs(x2)) != 1u) {
-        u32 eqv = lk_fk_expr_eqv(rt, lk_rec_rule_rhs(x1), lk_rec_rule_rhs(x2));
-        fprintf(stderr, "CMP_DIFF rec rule rhs eqv=%u\n", (unsigned)eqv);
+        if (log_diff) {
+          u32 eqv = lk_fk_expr_eqv(rt, lk_rec_rule_rhs(x1), lk_rec_rule_rhs(x2));
+          fprintf(stderr, "CMP_DIFF rec rule rhs eqv=%u\n", (unsigned)eqv);
+        }
         return false;
       }
       r1 = lk_ctor_get(r1, 1u);
@@ -1617,6 +1629,8 @@ static bool lk_cmp_cinfo_exact(void* rt, uint64_t ours, uint64_t up) {
   }
   return false;
 }
+
+#ifdef LK_MODE_FULL_SHADOW
 static uint64_t lk_phm_count_node(lean_object* node) {
   if (!node || lean_is_scalar(node)) return 0ULL;
   unsigned tag = lean_obj_tag(node);
@@ -1676,6 +1690,45 @@ static int64_t lk_phm_count_delta(lean_object* after, lean_object* before) {
     }
   }
   return (int64_t)lk_phm_count_node(after) - (int64_t)lk_phm_count_node(before);
+}
+
+/* Exact read-only Lean 4.38.0 PersistentHashMap lookup (borrowed ConstantInfo* or nullptr). */
+static lean_object* lk_phm_find(lean_object* root, lean_object* name) {
+  if (!name) return nullptr;
+  uint64_t h = lean_is_scalar(name) ? 1723ULL : lean_ctor_get_uint64(name, 2u * sizeof(void*));
+  lean_object* node = root;
+  for (unsigned depth = 0u; depth < 14u; depth++) {
+    if (!node || lean_is_scalar(node)) return nullptr;
+    unsigned tag = lean_obj_tag(node);
+    if (tag == 0u /* PersistentHashMap.Node.entries */) {
+      lean_object* arr = lean_ctor_get(node, 0u);
+      size_t j = (size_t)(h & 31ULL);
+      if (j >= lean_array_size(arr)) return nullptr;
+      lean_object* e = lean_array_get_core(arr, j);
+      if (!e || lean_is_scalar(e)) return nullptr;
+      unsigned et = lean_obj_tag(e);
+      if (et == 0u /* Entry.entry */) {
+        lean_object* ek = lean_ctor_get(e, 0u);
+        return (ek && lean_name_eq(ek, name) != 0u) ? lean_ctor_get(e, 1u) : nullptr;
+      }
+      if (et != 1u /* Entry.ref */) return nullptr;
+      node = lean_ctor_get(e, 0u);
+      h >>= 5u;
+    } else if (tag == 1u /* PersistentHashMap.Node.collision */) {
+      lean_object* ks = lean_ctor_get(node, 0u);
+      lean_object* vs = lean_ctor_get(node, 1u);
+      size_t n = lean_array_size(ks);
+      if (n != lean_array_size(vs)) return nullptr;
+      for (size_t i = 0u; i < n; i++) {
+        lean_object* ek = lean_array_get_core(ks, i);
+        if (ek && lean_name_eq(ek, name) != 0u) return lean_array_get_core(vs, i);
+      }
+      return nullptr;
+    } else {
+      return nullptr;
+    }
+  }
+  return nullptr;
 }
 #endif
 
@@ -2005,25 +2058,33 @@ static lean_object* lk_add_decl_impl(
    * upstream `m_rc`). Any differing pre-existing entry still aborts as PREEXIST_VIOLATION. */
   LkHeapBuf<uint64_t> new_idxs;
   size_t num_new = 0u;
+  size_t num_overwrites = 0u;
   if (our_rc == 0u && env_inited && lk_env->entries && lk_env->cap > 0ULL) {
     for (uint64_t i = 0; i < lk_env->cap; i++) {
-      if (lk_env->entries[i].state == 1ULL /* LK_SLOT_USED */) {
+      if ((lk_env->entries[i].state & 3ULL) == 1ULL /* LK_SLOT_USED */) {
         LkObjRet nm_lean(lk_c0_to_lean_temp(lk_env->entries[i].name));
-        lean_inc(env);
-        lean_inc(nm_lean.m_obj);
-        LkObjRet prev_opt(lean_environment_find(env, nm_lean.m_obj));
-        if (prev_opt.m_obj && !lean_is_scalar(prev_opt.m_obj)) {
-          uint64_t prev_ci = lk_fk_import_obj(
-              rt, (uint64_t)(uintptr_t)lean_ctor_get(prev_opt.m_obj, 0u));
+        lean_object* map2_ci = lk_phm_find(map2_before, nm_lean.m_obj);
+        if (map2_ci != nullptr) {
+          uint64_t prev_ci = lk_fk_import_obj(rt, (uint64_t)(uintptr_t)map2_ci);
           bool same = (prev_ci != 0ULL) &&
-              lk_cmp_cinfo_exact(rt, lk_env->entries[i].cinfo, prev_ci);
+              lk_cmp_cinfo_exact(rt, lk_env->entries[i].cinfo, prev_ci, do_check != 0u);
           if (prev_ci != 0ULL) lk_fk_dec(rt, prev_ci);
-          if (!same) {
+          if (same) continue;
+          if (do_check) {
             lean_dec(map2_before);
             fprintf(stderr, "LK_FULL_SHADOW_PREEXIST_VIOLATION\n");
             abort();
           }
-          continue;
+          num_overwrites++;
+        } else if (do_check) {
+          lean_inc(env);
+          lean_inc(nm_lean.m_obj);
+          LkObjRet prev_opt(lean_environment_find(env, nm_lean.m_obj));
+          if (prev_opt.m_obj && !lean_is_scalar(prev_opt.m_obj)) {
+            lean_dec(map2_before);
+            fprintf(stderr, "LK_FULL_SHADOW_PREEXIST_VIOLATION\n");
+            abort();
+          }
         }
         if (num_new >= new_idxs.size()) {
           size_t ncap = (new_idxs.size() == 0u) ? 16u : (new_idxs.size() * 2u);
@@ -2048,7 +2109,7 @@ static lean_object* lk_add_decl_impl(
     lean_object* up_new_env = lean_ctor_get(up_res, 0u);
     bool up_quot_after =
         lean_ctor_get_uint8(up_new_env, lean_ctor_num_objs(up_new_env) * sizeof(void*)) != 0u;
-    bool our_quot_after = (lk_env->quot_init != 0u) || up_quot_before;
+    bool our_quot_after = ((lk_env->quot_init & 1u) != 0u) || up_quot_before;
     if (our_quot_after != up_quot_after) {
       lean_dec(map2_before);
       fprintf(stderr, "LK_FULL_SHADOW_QUOT_INIT_MISMATCH ours=%u up=%u\n",
@@ -2057,7 +2118,7 @@ static lean_object* lk_add_decl_impl(
     }
     lean_object* map2_after = lean_ctor_get(lean_ctor_get(up_new_env, 0u), 1u);
     int64_t up_added = lk_phm_count_delta(map2_after, map2_before);
-    uint64_t ours_added = (uint64_t)num_new;
+    uint64_t ours_added = (uint64_t)(num_new - num_overwrites);
     for (size_t k = 0; k < num_new; k++) {
       uint64_t i = new_idxs.data()[k];
       LkObjRet nm_lean(lk_c0_to_lean_temp(lk_env->entries[i].name));
@@ -2128,12 +2189,20 @@ static lean_object* lk_add_decl_impl(
     size_t num_new = 0u;
     if (env_inited && lk_env->entries && lk_env->cap > 0ULL) {
       for (uint64_t i = 0; i < lk_env->cap; i++) {
-        if (lk_env->entries[i].state == 1ULL /* LK_SLOT_USED */) {
+        if ((lk_env->entries[i].state & 3ULL) == 1ULL /* LK_SLOT_USED */) {
           LkObjRet nm_lean(lk_c0_to_lean_temp(lk_env->entries[i].name));
           lean_inc(env_ref.m_obj);
           lean_inc(nm_lean.m_obj);
           LkObjRet prev_opt(lean_environment_find(env_ref.m_obj, nm_lean.m_obj));
-          if (prev_opt.m_obj && !lean_is_scalar(prev_opt.m_obj)) continue;
+          if (prev_opt.m_obj && !lean_is_scalar(prev_opt.m_obj)) {
+            if (do_check) continue;
+            uint64_t prev_ci = lk_fk_import_obj(
+                rt, (uint64_t)(uintptr_t)lean_ctor_get(prev_opt.m_obj, 0u));
+            bool same = (prev_ci != 0ULL) &&
+                lk_cmp_cinfo_exact(rt, lk_env->entries[i].cinfo, prev_ci, false);
+            if (prev_ci != 0ULL) lk_fk_dec(rt, prev_ci);
+            if (same) continue;
+          }
           if (num_new >= new_idxs.size()) {
             size_t ncap = (new_idxs.size() == 0u) ? 16u : (new_idxs.size() * 2u);
             if (!new_idxs.resize(ncap)) abort();

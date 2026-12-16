@@ -537,6 +537,17 @@ structure CValHeapFaithful (den : LkHeapDen) (addrs : LkTcCallbackAddrs)
         (rc = 0#32 → ∃ lkenv', den.denEnv m2 envPtr lkenv' ∧ lkenv.addConst ci = some lkenv'))
       (fun _ _ _ _ => False)
 
+/-- Pure heap-preservation contract for `lk_env_update_clean_single`: updating the per-entry
+`LK_ENTRY_STD3_CLEAN` bit preserves `den.denEnv m' envPtr lkenv'` (ZERO CIC assumptions). -/
+@[expose] def CleanUpdFaithful (den : LkHeapDen)
+    (S_upd : Spec [i64, i64, i64, i64] [i32]) (rt pool envPtr declPtr : BitVec 64) : Prop :=
+  ∀ {lkenv' : LkEnv} {m2 : Mem 64} {Q : Post [i32]},
+    den.denEnv m2 envPtr lkenv' →
+    S_upd (rt, pool, envPtr, declPtr, ()) m2 Q (fun _ _ _ _ => False) →
+    S_upd (rt, pool, envPtr, declPtr, ()) m2
+      (fun r m3 => Q r m3 ∧ den.denEnv m3 envPtr lkenv')
+      (fun _ _ _ _ => False)
+
 /-- Pure heap-realization contract for `lk_env_add_quot` (`Env/Quot.lean`): mentions ZERO
 declarative CIC concepts (`Spec.VEnv`, `HasType`, `IsDefEq`, `WFStd3`). Connects
 `lkEnvIsQuotInitSpec` to `lkenv.quotInit` and (only when `lkenv.quotInit = false`) the

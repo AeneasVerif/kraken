@@ -187,7 +187,7 @@ private theorem lkEnvDestroySpec_monoN : SpecMono lkEnvDestroySpec := by
     | nil => intro m A B ⟨hk, ha⟩ hi; exact ⟨hk, hi _ ha⟩
     | cons s rest ih =>
       intro m A B ⟨hk, hbr⟩ hi; refine ⟨hk, ?_⟩
-      by_cases hs : s.state = 1#64
+      by_cases hs : (s.state &&& 3#64) = 1#64
       · rw [ite_eq_left hs] at hbr ⊢
         exact lkDecCoreSpec_mono _ _ _ _ _ _ hbr fun _ m1 ⟨hk1, h2⟩ =>
           ⟨hk1, lkDecCoreSpec_mono _ _ _ _ _ _ h2 fun _ m2 h3 => ih m2 A B h3 hi⟩
@@ -406,34 +406,34 @@ theorem lk_nested_state_destroy_rollback_sound (Γ : Env)
       (fun _ _ _ _ => False) := by
   let KeepA : Mem 64 → Prop := fun m' =>
     ∃ Rk, (lkIndObjVecMem (st + 296#64) addData addSz addCap ⋆ lkU64Array addData added ⋆ Rk) m'
-  have hStep : ∀ (ps : List (BitVec 64 × LkName)) (l t v : BitVec 64)
+  have hStep : ∀ (ps : List (BitVec 64 × LkName)) (qi0 : BitVec 32) (l t v : BitVec 64)
       (sl : List LkEnvSlot) (ce : LkEnv) (m0 : Mem 64)
       (Qrb : List LkEnvSlot → LkEnv → Mem 64 → Prop) (Qend : Mem 64 → Prop),
-      lkIndLiveRollbackChain rt pool env es cap qi tl upEnv upGen NatAt kns cinfoAt KeepA
+      lkIndLiveRollbackChain rt pool env es cap qi0 tl upEnv upGen NatAt kns cinfoAt KeepA
         ps l t v sl ce m0 Qrb →
       (∀ slF m1, Qrb slF (lkEnvRollbackPure ce (ps.map Prod.snd)) m1 →
         LkEnvSlotsRefines slF kns cinfoAt cap (lkEnvRollbackPure ce (ps.map Prod.snd)) →
         Qend m1) →
       lkIndRollbackEraseChain rt pool env KeepA (ps.map Prod.fst) m0 Qend := by
     intro ps; induction ps with
-    | nil => intro _ _ _ sl _ m0 _ _ ⟨hK, hRef, hQ⟩ hCont; exact ⟨hK, hCont sl m0 hQ hRef⟩
+    | nil => intro _ _ _ _ sl _ m0 _ _ ⟨hK, hRef, hQ⟩ hCont; exact ⟨hK, hCont sl m0 hQ hRef⟩
     | cons hd rest ih =>
       rcases hd with ⟨nmPtr, qnm⟩
-      intro l t v sl ce m0 Qrb Qend
+      intro qi0 l t v sl ce m0 Qrb Qend
         ⟨hK, henv0', hnm0, hcap0, hes0, hpow, hclt, hsl, hRef, hC, hD, hNm, hMeta, R, hmE, hM⟩ hCont
       refine ⟨hK, ?_⟩; dsimp only [lkCps, lkEnvEraseCoreSpec]
       rw [ite_eq_right (not_or.mpr ⟨henv0', hnm0⟩)]
-      refine ⟨es, cap, l, t, qi, tl, v, upEnv, upGen, R, ?_⟩
+      refine ⟨es, cap, l, t, qi0, tl, v, upEnv, upGen, R, ?_⟩
       rw [ite_eq_right (not_or.mpr ⟨hcap0, hes0⟩)]
       refine ⟨NatAt, sl, kns, qnm, hpow, hclt, hsl, hmE, hC, hD, hNm, hMeta, ?_⟩
       cases hfs : lkEnvFindSlot sl kns qnm.hash qnm (cap - 1#64)
           (qnm.hash &&& (cap - 1#64)) cap.toNat with
-      | none => rw [hfs] at hM; exact ih l t v sl (ce.erase qnm) m0 Qrb Qend hM hCont
+      | none => rw [hfs] at hM; exact ih qi0 l t v sl (ce.erase qnm) m0 Qrb Qend hM hCont
       | some j =>
         rw [hfs] at hM; intro m1 hm1
         exact lkCps_mono lkDecCoreSpec_mono (hM m1 hm1) fun _ _ h2 =>
           lkCps_mono lkDecCoreSpec_mono h2 fun _ m3 h3 =>
-            ih (l - 1#64) (t + 1#64) (v + 1#64) (sl.set j LkEnvSlot.tomb) (ce.erase qnm)
+            ih _ (l - 1#64) (t + 1#64) (v + 1#64) (sl.set j LkEnvSlot.tomb) (ce.erase qnm)
               m3 Qrb Qend h3 hCont
   have hAfterM : ∀ (Qa Qb : Post []) m1, (∀ m', Qa () m' → Qb () m') →
       lkNestedStateAfterRollback rt st Qa m1 → lkNestedStateAfterRollback rt st Qb m1 :=
@@ -465,7 +465,7 @@ theorem lk_nested_state_destroy_rollback_sound (Γ : Env)
   dsimp only [lkCps, lkEnvEraseVecSpec]; rw [ite_eq_right (not_or.mpr ⟨henv0, h296Ne⟩)]
   refine ⟨addData, addSz, addCap, ?_⟩; rw [ite_eq_right hdata0]
   refine ⟨added, hLenA, hFitA, ?_⟩; rw [← hMapFst]
-  refine hStep _ len tombs ver slots0 (lkEnvAddAll env0 addedCIs) m _ _ hChain ?_
+  refine hStep _ qi len tombs ver slots0 (lkEnvAddAll env0 addedCIs) m _ _ hChain ?_
   intro slotsF m1 hAR hRefF
   rw [hMapSnd] at hRefF
   have hRef0 : LkEnvSlotsRefines slotsF kns cinfoAt cap env0 :=
@@ -1129,7 +1129,7 @@ private theorem lkCinfoIsKindSpec_monoN (k : BitVec 32) : SpecMono (lkCinfoIsKin
   | [], m, _, K => Keep m ∧ K m
   | s :: rest, m, Q, K =>
     Keep m ∧
-    if s.state = 1#64 then
+    if (s.state &&& 3#64) = 1#64 then
       lkCps S_add (rt, pool, dst, s.cinfo, ()) (fun (rc, ()) m1 =>
         if rc ≠ 0#32 then
           lkCps lkEnvDestroySpec (rt, dst, ())
@@ -1152,7 +1152,7 @@ verifying `P1-16`: `upstream_env`/`upstream_gen` copied AFTER slot replay). -/
               (cell (t := i32) (src + 32#64) srcQi ⋆ cell (t := i32) (dst + 32#64) oldQi ⋆ R2) m2 ∧
               ∀ m3,
                 (cell (t := i32) (src + 32#64) srcQi ⋆
-                 cell (t := i32) (dst + 32#64) srcQi ⋆ R2) m3 →
+                 cell (t := i32) (dst + 32#64) (srcQi &&& 1#32) ⋆ R2) m3 →
                 let afterReplay (m4 : Mem 64) : Prop :=
                   ∃ (upEnv upGen oldUpE oldUpG : BitVec 64) (R4 : Mem 64 → Prop),
                     (cell64 (src + 48#64) upEnv ⋆ cell64 (src + 56#64) upGen ⋆
@@ -1247,7 +1247,7 @@ theorem lk_env_clone_for_nested_wp (Γ : Env)
                Rk)) m4 := by
             rw [hm32]; rw [hsp] at hmK; unfold LkEnvSlot.atPtr at hmK; framecalc using hmK
           clear hmK hmK0
-          by_cases hst1 : sl.state = 1#64
+          by_cases hst1 : (sl.state &&& 3#64) = 1#64
           · rw [ite_eq_left hst1] at hStep; sym => fsteps; ftactic =>
               refine wp_call_m hAdd hAddM hStep ?_; rintro ⟨rc, ⟨⟩⟩ m5 h5; dsimp only at h5
               by_cases hrc : rc ≠ 0#32
@@ -2098,7 +2098,7 @@ theorem nv_lk_nested_state_destroy_rollback : NvNestedRollbackProp := by
         · unfold lkEnvFindSlot; rw [hb0]; simp [slots0]
         · unfold lkEnvFindSlot; rw [hb1]
           simp only [slots0, kns, List.getElem?_cons_succ, List.getElem?_cons_zero]
-          rw [ite_eq_right (by decide : (1#64 : BitVec 64) ≠ 0#64),
+          rw [ite_eq_right (by decide : (1#64 &&& 3#64 : BitVec 64) ≠ 0#64),
             ite_eq_right (fun h => hnm (Option.some.inj h.2.2).symm)]
           have hnxt : (((nm.hash &&& 1#64) + 1#64) &&& 1#64).toNat = 0 := by
             rw [BitVec.toNat_and, BitVec.toNat_add, hb1,

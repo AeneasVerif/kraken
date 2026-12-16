@@ -25,6 +25,7 @@ public import LeanQbe.T.Examples.LeanKernel.Core.ForEach
 public import LeanQbe.T.Examples.LeanKernel.Env.Decl
 public import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 public import LeanQbe.T.Examples.LeanKernel.Env.Environment
+public import LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
 public import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
 import LeanQbe.T.FlatLemmas
@@ -61,6 +62,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Core.ForEach
 meta import LeanQbe.T.Examples.LeanKernel.Env.Decl
 meta import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 meta import LeanQbe.T.Examples.LeanKernel.Env.Environment
+meta import LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
 meta import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 meta import LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
 meta import LeanQbe.T.Native.Std3Guard
@@ -68,26 +70,12 @@ meta import LeanQbe.T.Native.Std3Guard
 /-!
 # Phase 1 Mutual Non-Nested Inductives (`Env/Inductive`, Wave 4 `c0++1` 1:1 Port)
 
-Architecture-isolated (`0` ISA imports, `0` `Accel/` imports, `0` `stackalloc`, acyclic, `<= 6`
-args, `<= std3`) `c0++1` (`contextParam` `LkRuntime *__lk_rt`) 1:1 port of upstream Lean `4.38.0`
-(`6cb9bf8b09`) `src/kernel/inductive.cpp` lines `119-874` and `1222-1250`:
-1. **Clean POD TypeChecker Callback Table (`LkIndTcOps`, `sizeof == 56`) & `LkIndState` (`288` B)**:
-   - Preserves `LkIndTcOps` (`56` B) and `LkIndState` (`288` B, prefix `+0..+248` & tail
-     `+264..+280`) byte-for-byte for `InductiveWp*` & `FullKernel` ABI compatibility.
-   - Replaces all 6 standalone `lk_ind_tc_*` C wrappers with `add_inductive_fn` methods
-     (`whnf`, `infer_type`, `tc_check`, `ensure_sort`, `ensure_type`, `is_def_eq`) returning
-     `expected<..., KernelErr>`.
-2. **Pre-Checks (`inductive.cpp:119-149, 1222-1250`)**:
-   - `lk_ind_check_no_nested_aux`, `lean::check_uniform_ind_occs` (1-pointer `[ctx]` capture),
-     `lean::precheck_decl` / `lk_ind_precheck_decl` (no mvar/fvar, no loose bvars, no `_nested`,
-     uniform occs).
-3. **1:1 Upstream `class add_inductive_fn` (`inductive.cpp:152-875`)**:
-   - Full 12-step Lean `4.38.0` pipeline using `expected<T, KernelErr>` + `TRY`/`TRY_VOID`
-     (closing `P1-14`), automatic 8B `.regHandle` RAII handles (`expr`/`name`/`level`/`obj`/
-     `obj_list`/`constant_info`/`IndVecBox`/`RawMemBox`/`IndStateBox`, closing `P1-15`),
-     `.sroa` `ScopedAxiomDecls` (issue 16649), `ScopedLctxCtx`, `ScopedEnvRollback` (backed by
-     `lkC0pp1Util_fns`'s `lk_env_erase_vec`), `lk_name_replace_prefix` (`Core/Name`), and
-     `lk_lctx_validate_fvars` (`TypeChecker/LocalCtx`).
+Architecture-isolated (`0` ISA / `0` `Accel/` imports, `0` `stackalloc`, acyclic, `<= 6` args,
+`<= std3`) `c0++1` port of Lean `4.38.0` (`6cb9bf8b09`)
+`src/kernel/inductive.cpp:119-874,1222-1250`:
+`LkIndTcOps` (`56` B), `LkIndState` (`288` B), pre-checks (`precheck_decl`), and full 12-step
+`class add_inductive_fn` with `ScopedAxiomDecls`, `ScopedLctxCtx`, `ScopedEnvRollback`, and
+atomic `[STD3-CLEAN-CACHE]` inductive-block clean marking.
 -/
 
 set_option autoImplicit false
@@ -103,7 +91,7 @@ open LeanQbe.T.Examples.LeanKernel.Core.Name LeanQbe.T.Examples.LeanKernel.Core.
   LeanQbe.T.Examples.LeanKernel.Core.Replace LeanQbe.T.Examples.LeanKernel.Core.Instantiate
   LeanQbe.T.Examples.LeanKernel.Core.Abstract LeanQbe.T.Examples.LeanKernel.Core.ForEach
 open LeanQbe.T.Examples.LeanKernel.Env.Decl LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
-  LeanQbe.T.Examples.LeanKernel.Env.Environment
+  LeanQbe.T.Examples.LeanKernel.Env.Environment LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
 open LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
 
@@ -296,6 +284,8 @@ extern \"C\" {
   u32 lk_expr_check_structural(LkRuntime *rt, u64 e);
   u32 lk_env_contains(BiPool *pool, LkEnv *env, u64 name);
   u32 lk_env_add_const(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo);
+  u32 lk_env_update_clean_induct_block(
+      LkRuntime *rt, BiPool *pool, LkEnv *env, u64 *names, u64 num_names);
   void lk_ngen_init(LkNameGen *ng, u64 prefix);
   void lk_ngen_destroy(LkRuntime *rt, LkNameGen *ng);
   void lk_lctx_init(LkLocalCtx *lctx, BiPool *pool);
@@ -2407,6 +2397,9 @@ expected<void, KernelErr> add_inductive_fn::run(void) {
   TRY_VOID(declare_recursors());
   TRY_VOID(check_recursors());
   rb.commit();
+  /* [STD3-CLEAN-CACHE] Atomic O(|B|) mutual-inductive block clean update. */
+  (void)lk_env_update_clean_induct_block(
+      __lk_rt, m_s.pool, m_s.env, m_s.added_names.data, m_s.added_names.size);
   return expected<void, KernelErr>::ok();
 }
 
@@ -2456,7 +2449,7 @@ extern \"C\" u32 lk_ind_add_core(
 `lkC0pp1Util_fns` (`lk_env_erase_vec`), and Phase 1 `Inductive` (`lkInd_fns`). -/
 @[expose] def lkIndMod : LeanQbe.T.Module :=
   { fns := lkLocalCtxFullMod.fns ++ lkDecl_fns ++ lkUpstreamEnv_fns ++ lkEnv_fns ++ lkEnvRt_fns ++
-      lkC0pp1Util_fns ++ lkInd_fns
+      lkStd3CleanCache_fns ++ lkC0pp1Util_fns ++ lkInd_fns
     externs := []
     exits := [] }
 

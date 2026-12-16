@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.LeanKernel.Runtime.Buffer
 public import LeanQbe.T.Examples.LeanKernel.Core.ExprMap
 public import LeanQbe.T.Examples.LeanKernel.Core.ForEach
 public import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
+public import LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
 public import LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 public import LeanQbe.T.Examples.LeanKernel.Env.Quot
 public import LeanQbe.T.Examples.LeanKernel.Env.AddDecl
@@ -47,6 +48,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Runtime.Buffer
 meta import LeanQbe.T.Examples.LeanKernel.Core.ExprMap
 meta import LeanQbe.T.Examples.LeanKernel.Core.ForEach
 meta import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
+meta import LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
 meta import LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 meta import LeanQbe.T.Examples.LeanKernel.Env.Quot
 meta import LeanQbe.T.Examples.LeanKernel.Env.AddDecl
@@ -113,6 +115,7 @@ open LeanQbe.T.Examples.LeanKernel.Core.Abstract
 open LeanQbe.T.Examples.LeanKernel.Core.ExprMap
 open LeanQbe.T.Examples.LeanKernel.Env.Decl
 open LeanQbe.T.Examples.LeanKernel.Env.Environment
+open LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
 open LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 open LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 open LeanQbe.T.Examples.LeanKernel.Env.Quot
@@ -161,7 +164,7 @@ u32 lk_sf_env_is_quot_init(LkEnv *env) {
   if ((u64)env == 0ULL) {
     return 0u;
   }
-  return (env->quot_init != 0u) ? 1u : 0u;
+  return ((env->quot_init & LK_ENV_FLAG_QUOT_INIT) != 0u) ? 1u : 0u;
 }
 
 u32 lk_sf_env_trust_level(LkEnv *env) {
@@ -183,7 +186,7 @@ u64 lk_sf_env_find_local(BiPool *pool, LkEnv *env, u64 name) {
     u64 idx = h & mask;
     u64 step = 0ULL;
     while (step < cap) {
-      u64 st = es[idx].state;
+      u64 st = es[idx].state & LK_SLOT_STATE_MASK;
       if (st == LK_SLOT_EMPTY) {
         break;
       }
@@ -235,7 +238,7 @@ u32 lk_sf_env_insert_core_local(
     u64 idx0 = h & mask0;
     u64 step0 = 0ULL;
     while (step0 < cap) {
-      u64 st0 = es0[idx0].state;
+      u64 st0 = es0[idx0].state & LK_SLOT_STATE_MASK;
       if (st0 == LK_SLOT_EMPTY) {
         break;
       }
@@ -256,6 +259,8 @@ u32 lk_sf_env_insert_core_local(
           es0[idx0].name = name;
           es0[idx0].hash = h;
           es0[idx0].cinfo = cinfo;
+          es0[idx0].state = LK_SLOT_USED;
+          env->quot_init = env->quot_init & LK_ENV_FLAG_QUOT_INIT;
           env->version = env->version + 1ULL;
           (void)lk_dec(rt, old_n);
           (void)lk_dec(rt, old_c);
@@ -275,6 +280,9 @@ u32 lk_sf_env_insert_core_local(
     if (lk_env_rehash(&rt->mh, env, target) == 0ULL) {
       return LK_ENV_OOM;
     }
+  }
+  if (allow_overwrite != 0u) {
+    env->quot_init = env->quot_init & LK_ENV_FLAG_QUOT_INIT;
   }
   return lk_env_insert_slot(env, name, h, cinfo);
 }
@@ -430,6 +438,8 @@ extern \"C\" {
       u64 expr_o, u64 rsl_wp_name, u64 eval_wp_name, LkSfWpTrigger *out);
   u32 lk_sf_check_expr_std3(LkRuntime *rt, LkEnv *env, u64 proof_o);
   u32 lk_sf_verify_env_pinned(LkRuntime *rt, LkEnv *env, LkSfPinEntry *pins, u64 num_pins);
+  u32 lk_env_const_proof_fastpath(
+      LkRuntime *rt, BiPool *pool, LkEnv *env, u64 proof_o, u64 expected_ty);
   u32 lk_sf_corevm_exec_cb(
       LkRuntime *rt, u64 prog_nat, u64 inbuf_nat, u64 scr_len,
       u64 *out_rc_nat, u64 *out_buf_nat);
@@ -961,6 +971,11 @@ extern \"C\" u32 lk_sf_mode_v_check_proof(
     return 0u;
   }
   lean::scoped_obj_ref own_exp(rt, exp_ty);
+  /* [STD3-CLEAN-CACHE] ~200 ns top-level const-proof fast path (skips inner LkTypeChecker). */
+  if (lk_env_const_proof_fastpath(
+        rt, (BiPool *)0ULL, env, trig->proof_expr, own_exp.raw()) != 0u) {
+    return 1u;
+  }
   LkTcState *tc_st = mctx->tc_st;
   lk_sf_sync_ctx_env(tc_st, env);
   u64 tc_raw = c0_mheap_malloc(&rt->mh, 120ULL);
@@ -1556,7 +1571,7 @@ and `lk_env_contains_rt` with `lk_sf_env_{find,contains}_rt_local` (`0` `lk_up_*
 including `lkWpHookMod` (`71` strictly read-only `CoreVM` + `ProofGate` + `DispatchWp` fns). -/
 @[expose] def lkSfRtCoreEnv_fns : List Fn :=
   lkCoreFullMod.fns ++ lkDecl_fns ++ lkSfEnvLocalCore_fns ++ lkSfEnvLocalRt_fns ++
-  lkWhnfCore_fns ++ lkC0pp1Util_fns ++ lkRbMap_fns ++ lkSfBufferCore_fns ++
+  lkStd3CleanCache_fns ++ lkWhnfCore_fns ++ lkC0pp1Util_fns ++ lkRbMap_fns ++ lkSfBufferCore_fns ++
   lkExprMap_fns ++ lkLocalCtx_fns ++ lkQuot_fns ++ lkWpHookMod.fns ++ lkSfDecodeLayer1_fns
 
 /-- Portable SWAR-`popcnt` Layer 1 base pool (`0` `OpCode.popcnt`, ready for AArch64). -/
@@ -1855,7 +1870,8 @@ theorem lkSfRtCoreEnv_fns_wf : ∀ f ∈ lkSfRtCoreEnv_fns, f.Wf := by
     Core.Expr.lkExprMod, Core.Level.lkLevelMod, Core.Name.lkNameMod,
     Runtime.MpzBridge.lkMpzBridgeMod, List.mem_append, or_assoc] at hf
   rcases hf with
-    h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
+    h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h |
+    h | h
   · exact Runtime.LeanObj.lkLeanObjMod_wf f (by simp [Runtime.LeanObj.lkLeanObjMod, h])
   · exact lkSfMpzLimbPrims_wf f h
   · exact Runtime.LeanObj.lkObj_fns_wf f h
@@ -1871,6 +1887,7 @@ theorem lkSfRtCoreEnv_fns_wf : ∀ f ∈ lkSfRtCoreEnv_fns, f.Wf := by
   · exact lkDecl_fns_wf f h
   · exact lkSfEnvLocalCore_fns_wf f h
   · exact lkSfEnvLocalRt_fns_wf f h
+  · exact lkStd3CleanCache_fns_wf f h
   · exact lkWhnfCore_fns_wf f h
   · exact lkC0pp1Util_fns_wf f h
   · exact lkRbMap_fns_wf f h

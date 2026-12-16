@@ -77,13 +77,13 @@ public section
 
 /-! ## 1. SingleFile 3-Object ELF64 Descriptors & External-Bound Helpers -/
 
-/-- Object 1 (`lk_sf_rt_core_env.o`, x86-64): Layer 1 (`554` fns) + Layer 1b (`13` fns). -/
+/-- Object 1 (`lk_sf_rt_core_env.o`, x86-64): Layer 1 (`592` fns) + Layer 1b (`13` fns). -/
 @[expose] def lkSfObj1Spec : FullKernelObjSpec :=
   { fileName := "lk_sf_rt_core_env.o"
     fnNames := (lkSfRtLive_fns ++ lkSfAccHook_fns).map Fn.name
     externNames := [] }
 
-/-- Object 1 (`lk_sf_rt_core_env.o`, AArch64 SWAR): Layer 1 SWAR (`555` fns) + Layer 1b (`13`). -/
+/-- Object 1 (`lk_sf_rt_core_env.o`, AArch64 SWAR): Layer 1 SWAR (`593` fns) + Layer 1b (`13`). -/
 @[expose] def lkSfObj1SwarSpec : FullKernelObjSpec :=
   { fileName := "lk_sf_rt_core_env.o"
     fnNames := (lkSfRtLiveSwar_fns ++ lkSfAccHook_fns).map Fn.name
@@ -1789,8 +1789,8 @@ end
 #guard lkSfObj2Spec.externNames.all (fun s => lkSfObj1Spec.fnNames.contains s)
 #guard lkSfObj3Spec.externNames.all
   (fun s => lkSfObj1Spec.fnNames.contains s || lkSfObj2Spec.fnNames.contains s)
-#guard lkSfObj1Spec.fnNames.length == 567
-#guard lkSfObj1SwarSpec.fnNames.length == 568
+#guard lkSfObj1Spec.fnNames.length == 605
+#guard lkSfObj1SwarSpec.fnNames.length == 606
 #guard lkSfObj2Spec.fnNames.length == 136
 #guard lkSfObj3Spec.fnNames.length == 158
 

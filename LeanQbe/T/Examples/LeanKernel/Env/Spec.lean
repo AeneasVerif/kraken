@@ -1168,7 +1168,7 @@ every used entry maps a **ground** expression (`lkExprIsGround e = true`) to a v
     ∃ (v0 u0 g0 : BitVec 64) (R : Mem 64 → Prop),
       (region env 40 ⋆ cell64 (env + 40#64) v0 ⋆ cell64 (env + 48#64) u0 ⋆
         cell64 (env + 56#64) g0 ⋆ R) m ∧
-      ∀ m', (lkEnvStructMem env 0#64 0#64 0#64 0#64 0#32 trust ⋆
+      ∀ m', (lkEnvStructMem env 0#64 0#64 0#64 0#64 0x100#32 trust ⋆
         cell64 (env + 40#64) 0#64 ⋆ cell64 (env + 48#64) 0#64 ⋆
         cell64 (env + 56#64) 0#64 ⋆ R) m' → Q () m'
 
@@ -1180,7 +1180,8 @@ every used entry maps a **ground** expression (`lkExprIsGround e = true`) to a v
   fun (env, ()) m Q _ =>
     ∃ (old : BitVec 32) (ver : BitVec 64) (R : Mem 64 → Prop),
       (cell (t := i32) (env + 32#64) old ⋆ cell64 (env + 40#64) ver ⋆ R) m ∧
-      ∀ m', (cell (t := i32) (env + 32#64) 1#32 ⋆ cell64 (env + 40#64) (ver + 1#64) ⋆ R) m' →
+      ∀ m', (cell (t := i32) (env + 32#64) (old ||| 1#32) ⋆
+        cell64 (env + 40#64) (ver + 1#64) ⋆ R) m' →
         Q () m'
 
 @[expose] def lkUpEnvIsQuotInitSpec : Spec [i64] [i32] :=
@@ -1204,29 +1205,29 @@ every used entry maps a **ground** expression (`lkExprIsGround e = true`) to a v
 
 @[expose] def lkEnvAttachUpstreamSpec : Spec [i64, i64, i64] [] :=
   fun (env, kenv, gen, ()) m Q _ =>
-    ∃ (ver oldUp oldGen : BitVec 64) (R : Mem 64 → Prop),
-      (cell64 (env + 40#64) ver ⋆ cell64 (env + 48#64) oldUp ⋆
-        cell64 (env + 56#64) oldGen ⋆ R) m ∧
+    ∃ (oldQi : BitVec 32) (ver oldUp oldGen : BitVec 64) (R : Mem 64 → Prop),
+      (cell (t := i32) (env + 32#64) oldQi ⋆ cell64 (env + 40#64) ver ⋆
+        cell64 (env + 48#64) oldUp ⋆ cell64 (env + 56#64) oldGen ⋆ R) m ∧
       ∀ m',
-        (cell64 (env + 40#64) (ver + 1#64) ⋆ cell64 (env + 48#64) kenv ⋆
-          cell64 (env + 56#64) gen ⋆ R) m' →
+        (cell (t := i32) (env + 32#64) (oldQi &&& 1#32) ⋆ cell64 (env + 40#64) (ver + 1#64) ⋆
+          cell64 (env + 48#64) kenv ⋆ cell64 (env + 56#64) gen ⋆ R) m' →
         Q () m'
 
 @[expose] def lkEnvDetachUpstreamSpec : Spec [i64] [] :=
   fun (env, ()) m Q _ =>
-    ∃ (ver oldUp oldGen : BitVec 64) (R : Mem 64 → Prop),
-      (cell64 (env + 40#64) ver ⋆ cell64 (env + 48#64) oldUp ⋆
-        cell64 (env + 56#64) oldGen ⋆ R) m ∧
+    ∃ (oldQi : BitVec 32) (ver oldUp oldGen : BitVec 64) (R : Mem 64 → Prop),
+      (cell (t := i32) (env + 32#64) oldQi ⋆ cell64 (env + 40#64) ver ⋆
+        cell64 (env + 48#64) oldUp ⋆ cell64 (env + 56#64) oldGen ⋆ R) m ∧
       ∀ m',
-        (cell64 (env + 40#64) (ver + 1#64) ⋆ cell64 (env + 48#64) 0#64 ⋆
-          cell64 (env + 56#64) 0#64 ⋆ R) m' →
+        (cell (t := i32) (env + 32#64) (oldQi &&& 1#32) ⋆ cell64 (env + 40#64) (ver + 1#64) ⋆
+          cell64 (env + 48#64) 0#64 ⋆ cell64 (env + 56#64) 0#64 ⋆ R) m' →
         Q () m'
 
 @[expose] def lkEnvIsQuotInitSpec : Spec [i64] [i32] :=
   fun (env, ()) m Q _ =>
     ∃ (q : BitVec 32) (upEnv : BitVec 64) (R : Mem 64 → Prop),
       (cell (t := i32) (env + 32#64) q ⋆ cell64 (env + 48#64) upEnv ⋆ R) m ∧
-      if q ≠ 0#32 then Q (1#32, ()) m
+      if (q &&& 1#32) ≠ 0#32 then Q (1#32, ()) m
       else if upEnv = 0#64 then Q (0#32, ()) m
       else lkUpEnvIsQuotInitSpec (upEnv, ()) m Q (fun _ _ _ _ => False)
 

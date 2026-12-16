@@ -803,13 +803,13 @@ private theorem lk2c_env_whnf_native_wp (Γ : Env)
                 unfold lkEnvStructMem at hm3
                 change (cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆
                   cell64 (pEnv + 16#64) 0#64 ⋆ cell64 (pEnv + 24#64) 0#64 ⋆
-                  cell (t := i32) (pEnv + 32#64) 0#32 ⋆ cell (t := i32) (pEnv + 36#64) 2#32 ⋆
+                  cell (t := i32) (pEnv + 32#64) 0x100#32 ⋆ cell (t := i32) (pEnv + 36#64) 2#32 ⋆
                   cell64 (pEnv + 40#64) 0#64 ⋆ cell64 (pEnv + 48#64) 0#64 ⋆
                   cell64 (pEnv + 56#64) 0#64 ⋆ (FSort ⋆ region pCtx 96 ⋆ FEnts)) m3 at hm3
                 let FEnvExt := cell64 (pEnv + 48#64) 0#64 ⋆ cell64 (pEnv + 56#64) 0#64
                 have hm3 : (cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆
                     cell64 (pEnv + 16#64) 0#64 ⋆ cell64 (pEnv + 24#64) 0#64 ⋆
-                    cell (t := i32) (pEnv + 32#64) 0#32 ⋆ cell (t := i32) (pEnv + 36#64) 2#32 ⋆
+                    cell (t := i32) (pEnv + 32#64) 0x100#32 ⋆ cell (t := i32) (pEnv + 36#64) 2#32 ⋆
                     cell64 (pEnv + 40#64) 0#64 ⋆
                     ((FEnvExt ⋆ FSort) ⋆ region pCtx 96 ⋆ FEnts)) m3 := by
                   dsimp only [FEnvExt]; sep_ac hm3
@@ -822,12 +822,12 @@ private theorem lk2c_env_whnf_native_wp (Γ : Env)
                   ftactic =>
                     apply wp_call_of_spec; apply hMarkQ
                     dsimp only [vals, Arg.val, lkEnvMarkQuotInitSpec]
-                    refine ⟨0#32, 0#64, FEnvRest,
-                      by change (cell (t := i32) (pEnv + 32#64) 0#32 ⋆
+                    refine ⟨0x100#32, 0#64, FEnvRest,
+                      by change (cell (t := i32) (pEnv + 32#64) 0x100#32 ⋆
                            cell64 (pEnv + 40#64) 0#64 ⋆ FEnvRest) m3
                          dsimp only [FEnvRest]; sep_ac hm3,
                       fun m4 hm4 => ?_⟩
-                    change (cell (t := i32) (pEnv + 32#64) 1#32 ⋆
+                    change (cell (t := i32) (pEnv + 32#64) (0x100#32 ||| 1#32) ⋆
                       cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆ FEnvRest) m4 at hm4
                     sym =>
                       fsteps_nogrp
@@ -839,14 +839,15 @@ private theorem lk2c_env_whnf_native_wp (Γ : Env)
                           cell (t := i32) (pEnv + 36#64) 2#32 ⋆
                           cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆ cell64 (pEnv + 56#64) 0#64 ⋆
                           FSort ⋆ region pCtx 96 ⋆ FEnts
-                        refine ⟨1#32, 0#64, FNoQUp,
-                          by change (cell (t := i32) (pEnv + 32#64) 1#32 ⋆
+                        refine ⟨0x100#32 ||| 1#32, 0#64, FNoQUp,
+                          by change (cell (t := i32) (pEnv + 32#64) (0x100#32 ||| 1#32) ⋆
                                cell64 (pEnv + 48#64) 0#64 ⋆ FNoQUp) m4
                              dsimp only [FNoQUp, FEnvRest, FEnvExt] at hm4 ⊢; sep_ac hm4, ?_⟩
-                        rw [ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)]
+                        rw [ite_eq_left
+                          (by decide : ((0x100#32 ||| 1#32 : BitVec 32) &&& 1#32) ≠ 0#32)]
                         let FEnvNoTL := cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆
                           cell64 (pEnv + 16#64) 0#64 ⋆ cell64 (pEnv + 24#64) 0#64 ⋆
-                          cell (t := i32) (pEnv + 32#64) 1#32 ⋆
+                          cell (t := i32) (pEnv + 32#64) (0x100#32 ||| 1#32) ⋆
                           cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆ cell64 (pEnv + 56#64) 0#64 ⋆
                           FSort ⋆ region pCtx 96 ⋆ FEnts
                         sym =>
@@ -862,7 +863,7 @@ private theorem lk2c_env_whnf_native_wp (Γ : Env)
                             rw [ite_eq_left rfl]
                             let FEnvAll := cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆
                               cell64 (pEnv + 16#64) 0#64 ⋆ cell64 (pEnv + 24#64) 0#64 ⋆
-                              cell (t := i32) (pEnv + 32#64) 1#32 ⋆
+                              cell (t := i32) (pEnv + 32#64) (0x100#32 ||| 1#32) ⋆
                               cell (t := i32) (pEnv + 36#64) 2#32 ⋆
                               cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆
                               (FEnvExt ⋆ FSort) ⋆ FEnts
@@ -904,7 +905,7 @@ private theorem lk2c_env_whnf_native_wp (Γ : Env)
                                     refine ⟨hdrS, edS, ⟨cell64 (pS + 8#64) 1#64 ⋆
                                       cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆
                                       cell64 (pEnv + 16#64) 0#64 ⋆ cell64 (pEnv + 24#64) 0#64 ⋆
-                                      cell (t := i32) (pEnv + 32#64) 1#32 ⋆
+                                      cell (t := i32) (pEnv + 32#64) (0x100#32 ||| 1#32) ⋆
                                       cell (t := i32) (pEnv + 36#64) 2#32 ⋆
                                       cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆ FEnvExt ⋆ FEnts ⋆
                                       lkWhnfCacheMem (pCtx + 8#64) 0#64 0#64 0#64 ⋆ FCtxRest, ?_⟩,
@@ -936,7 +937,7 @@ private theorem lk2c_env_whnf_native_wp (Γ : Env)
                                               cell64 (pEnv + 8#64) 0#64 ⋆
                                               cell64 (pEnv + 16#64) 0#64 ⋆
                                               cell64 (pEnv + 24#64) 0#64 ⋆
-                                              cell (t := i32) (pEnv + 32#64) 1#32 ⋆
+                                              cell (t := i32) (pEnv + 32#64) (0x100#32 ||| 1#32) ⋆
                                               cell (t := i32) (pEnv + 36#64) 2#32 ⋆
                                               cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆
                                               (FEnvExt ⋆ FSort) ⋆ FOuter
@@ -947,7 +948,7 @@ private theorem lk2c_env_whnf_native_wp (Γ : Env)
                                               cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆
                                               cell64 (pEnv + 16#64) 0#64 ⋆
                                               cell64 (pEnv + 24#64) 0#64 ⋆
-                                              cell (t := i32) (pEnv + 32#64) 1#32 ⋆
+                                              cell (t := i32) (pEnv + 32#64) (0x100#32 ||| 1#32) ⋆
                                               cell (t := i32) (pEnv + 36#64) 2#32 ⋆
                                               cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆ FEnvExt ⋆
                                               FOuter ⋆
@@ -1219,7 +1220,7 @@ def declHintsAbi : NativeAbi := .ofArgs #[.scratchPtr 0] #[256]
 def declHintsDom : NativeDom := nativeArenaDom declHintsAbi
 def declHintsPost : NativePost := fun _ obs => obs.rc = 0x109110710#64
 
-def envWhnfAbi : NativeAbi := .ofArgs #[.scratchPtr 0] #[256]
+def envWhnfAbi : NativeAbi := declHintsAbi
 def envWhnfDom : NativeDom := nativeArenaDom envWhnfAbi
 def envWhnfPost : NativePost := fun _ obs => obs.rc = 0x2017#64
 
