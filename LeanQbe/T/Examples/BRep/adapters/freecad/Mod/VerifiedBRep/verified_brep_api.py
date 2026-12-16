@@ -44,6 +44,7 @@ class BrepX64CallStats(ctypes.Structure):
         ("step_verify_x64_calls", ctypes.c_uint64),
         ("xform_prod_calls", ctypes.c_uint64),
         ("mink_prod_calls", ctypes.c_uint64),
+        ("pbt_calls", ctypes.c_uint64),
     ]
 
 
