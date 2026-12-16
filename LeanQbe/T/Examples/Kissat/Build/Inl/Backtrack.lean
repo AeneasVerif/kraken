@@ -2,13 +2,13 @@ module
 
 public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Backtrack
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Backtrack
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans1
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Heap.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Backtrack
-meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Backtrack
+meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans1
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Heap.Exports
 
 /-!

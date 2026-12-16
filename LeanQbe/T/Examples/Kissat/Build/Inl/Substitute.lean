@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Substitute
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Substitute
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans2
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Extend.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Substitute
-meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Substitute
+meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans2
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Extend.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports

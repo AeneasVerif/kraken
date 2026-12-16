@@ -880,9 +880,6 @@ public import LeanQbe.T.Examples.Cpc.SmtLib2.Ops
 public import LeanQbe.T.Examples.Cpc.SmtLib2.RealField
 public import LeanQbe.T.Examples.Cpc.SmtLib2.Sort
 public import LeanQbe.T.Examples.Cpc.SmtLib2.Value
-public import LeanQbe.T.Examples.Cpc.Spec.Validate
-public import LeanQbe.T.Examples.Cpc.Src.Header
-public import LeanQbe.T.Examples.Cpc.Src.Validate
 public import LeanQbe.T.Examples.Cpc.Stage1.CpcParse
 public import LeanQbe.T.Examples.Cpc.Stage1.Emit
 public import LeanQbe.T.Examples.Cpc.Stage1.Eval1Split
@@ -2018,7 +2015,6 @@ public import LeanQbe.T.Examples.Quartz.Wf
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.WireLemmas
 public import LeanQbe.T.Examples.Sundance.Ref.Corpus
 public import LeanQbe.T.Examples.Sundance.Ref.Wire
-public import LeanQbe.T.Examples.Sundance.Spec.Core
 public import LeanQbe.T.Examples.Sundance.Spec.SmtExt
 public import LeanQbe.T.Examples.Sundance.Spec.StepSound
 public import LeanQbe.T.Examples.Sundance.Src.Arena

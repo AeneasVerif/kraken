@@ -2,12 +2,12 @@ module
 
 public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Float64
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Float64
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans1
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Float64
-meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Float64
+meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans1
 
 /-!
 # Plan-Inlined Subsystem `Float64`

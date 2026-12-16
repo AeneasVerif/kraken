@@ -5,47 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.InlinePlan
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Float64
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Dimacs
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Limits
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arena
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Watch
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Heap
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Backtrack
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Clause
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Tiers
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Bump
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Internal
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.PropSearch
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Parse
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Collect
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Compact
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Reduce
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Deduce
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Minimize
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Learn
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Analyze
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Decide
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Restart
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Extend
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Lucky
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Vivify
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Backbone
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Transitive
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Substitute
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Dense
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Congruence
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Kitten
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Sweep
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Forward
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Gates
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Definition
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Eliminate
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Factor
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Reorder
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Probe
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Walk
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Search
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans1
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans2
 
 /-!
 # Whole-Module Pure-Data Kissat Inline Plan (`41` Subsystems)

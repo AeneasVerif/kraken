@@ -2,14 +2,14 @@ module
 
 public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Gates
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Gates
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans2
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Backbone.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Gates.Exports
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Gates
-meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Gates
+meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans2
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Backbone.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
 
