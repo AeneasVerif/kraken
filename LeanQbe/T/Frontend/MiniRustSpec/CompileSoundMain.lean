@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Frontend.MiniRustSpec.CompileSound
+public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundOps
 public import LeanQbe.T.Frontend.PhoasKit
 
 /-!
@@ -25,6 +25,14 @@ open Specr MiniRust
 open LeanQbe.T (Arg Tup Sym CmpOp OpCode Expr Env Cont Post XPost Closed vals)
 
 public section
+
+/-- Pointwise relation between `RegFrameState.locals` and QBE `SEnv QVal pf.localSTys`. -/
+@[expose] def RegEnvRel (pf : ParsedFn) (locals : SpecMap LocalName (Option (Value BasicProv)))
+    (qEnv : SEnv QVal pf.localSTys) : Prop :=
+  ∀ nm idx s,
+    findLocalIdx pf.localEntries nm = some (idx, s) →
+    ∀ v, locals.get nm = some (some v) →
+      ∃ sv : SVal QVal s, qEnv.get idx = some ⟨s, sv⟩ ∧ ValRel s v sv.eval
 
 /-! ## 1. `Tup`, `SEnv` & `findLocalIdx` Lookup / Update Lemmas -/
 

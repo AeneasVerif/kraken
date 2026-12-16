@@ -187,6 +187,8 @@ WRAP_SYMS=(
   "_ZN4lean12type_checkerC2ERKNS_11environmentERKNS_9local_ctxEPNS_11diagnosticsENS_17definition_safetyE"
   "lean_add_decl"
   "lean_add_decl_without_checking"
+  "lean_elab_add_decl"
+  "lean_elab_add_decl_without_checking"
   "lean_kernel_check"
   "lean_kernel_whnf"
   "lean_kernel_is_def_eq"

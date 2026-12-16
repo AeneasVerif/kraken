@@ -2266,6 +2266,7 @@ end R2P05UnsafeRec
             self.assertNotEqual(res_ur.returncode, 0, f"r3_ur passed!\n{res_ur.stdout}{res_ur.stderr}")
             self.assertIn("partial/opaque decl", res_ur.stderr, res_ur.stderr)
             fx.run_r157_ec2_checks(self, d, env)
+            fx.run_r182_p0_checks(self, d, env)
 
 
 if __name__ == "__main__":

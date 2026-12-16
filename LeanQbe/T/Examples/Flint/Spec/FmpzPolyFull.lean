@@ -54,15 +54,21 @@ def zPolyIntSumSpec (f : Nat → Int) : Nat → Int
   | 0 => 0
   | n + 1 => zPolyIntSumSpec f n + f n
 
-/-- Pure-integer Newton–Girard power sums of a monic integer polynomial `p`. -/
-def zPolyPowerSumSpec (p : FmpzPoly) : Nat → Int
-  | 0 => ((p.length - 1 : Nat) : Int)
-  | k + 1 =>
+/-- Structural fuel-indexed helper for `zPolyPowerSumSpec` (avoids WF `_unsafe_rec`). -/
+def zPolyPowerSumSpecAux (p : FmpzPoly) : Nat → Nat → Int
+  | 0, _ => ((p.length - 1 : Nat) : Int)
+  | _, 0 => ((p.length - 1 : Nat) : Int)
+  | fuel + 1, k + 1 =>
     let d := p.length - 1
     let jLim := min k d
-    let s := zPolyIntSumSpec (fun j => p.getD (d - (j + 1)) 0 * zPolyPowerSumSpec p (k - j)) jLim
+    let s := zPolyIntSumSpec
+      (fun j => p.getD (d - (j + 1)) 0 * zPolyPowerSumSpecAux p fuel (k - j)) jLim
     let extra : Int := if k + 1 ≤ d then ((k + 1 : Nat) : Int) * p.getD (d - (k + 1)) 0 else 0
     Int.neg (s + extra)
+
+/-- Pure-integer Newton–Girard power sums of a monic integer polynomial `p`. -/
+def zPolyPowerSumSpec (p : FmpzPoly) (k : Nat) : Int :=
+  zPolyPowerSumSpecAux p k k
 
 /-- Companion matrix `C_A` of monic `A ∈ Q[x]` (pure spec copy matching `companionMat`). -/
 def companionMatSpec (A : FmpqPoly) : FmpqMat :=

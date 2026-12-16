@@ -28,6 +28,11 @@ Correctness (`LeanQbe/T/IfOptLemmas.lean`): `ifOpt_wp`, `ifOpt_wf`, `Func.ifOpt_
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
 public section
 
@@ -37,6 +42,7 @@ namespace IfOptImpl
 
 /-! ## Local PHOAS label tagging and symbolic value keys -/
 
+set_option genInjectivity true in set_option genCtorIdx true in
 /-- Label representation for `IfOpt`: `outer` preserves enclosing labels, `loc` tags the current
 1-block `.group` binder for `checkDiamondWith`, and `tag` tags every `.group` binder with a unique
 binder `id` alongside its PHOAS label `lbl` for arbitrary-position diamond conversion. -/
@@ -87,27 +93,23 @@ abbrev freshIVals {V : Ty → Type} : (ts : List Ty) → Tup V ts → Nat → Tu
 /-! ## Safe speculative opcode whitelist and diamond pattern checker -/
 
 /-- Whitelist of pure, total, non-UB opcodes eligible for speculative hoisting in `IfOpt`. -/
-@[expose] def isSafeOp {sig rs : List Ty} : OpCode sig rs → Bool
-  | .copy _ => true
-  | .add t | .sub t | .mul t | .neg t => !t.hasFloat
-  | .and _ | .or _ | .xor _ | .not _ | .ternlog _ _ => true
-  | .shl t | .lshr t | .ashr t | .rotl t | .rotr t => !t.hasFloat
-  | .fshl _ | .fshr _ => true
-  | .clz _ | .cls _ | .rbit _ | .ctz _ | .popcnt _ => true
-  | .bswap t => t.bswapOk
-  | .cmp _ t _ _ => !t.hasFloat
-  | .select _ | .blend _ _ _ => true
-  | .ofBool _ => true
-  | .addc _ | .subb _ | .umulw _ | .smulw _ => true
-  | .mkpair _ _ | .unpair _ _ => true
-  | .zext m n | .sext m n => Nat.ble m n
-  | .trunc m n => Nat.ble n m
-  | .bitcast _ _ _ => true
-  | .shufd t _ | .shufb t | .alignr t _ | .blendw t _ => t.size != 0 && t.size % 128 == 0
-  | .sha256rnds2 | .sha256msg1 | .sha256msg2 => true
-  | .pcmpMask _ _ | .vmovemask _ | .splat _ _ | .insertLane _ _ _
-  | .extractLane _ _ _ | .perm128 _ _ | .permd _ _ => true
-  | _ => false
+@[expose] def isSafeOp {sig rs : List Ty} (code : OpCode sig rs) : Bool :=
+  let nf (t : Ty) : Bool := !t.hasFloat
+  let tr1 : Ty → Bool := fun _ => true
+  let tr2 : Ty → Ty → Bool := fun _ _ => true
+  let trn : Nat → Bool := fun _ => true
+  let fl1 : Ty → Bool := fun _ => false
+  let fln : Nat → Bool := fun _ => false
+  let s128 (t : Ty) : Bool := t.size != 0 && t.size % 128 == 0
+  let s128b (t : Ty) (_ : BitVec 8) : Bool := s128 t
+  let trb : Ty → BitVec 8 → Bool := fun _ _ => true
+  OpCode.casesOn (motive := fun _ _ _ => Bool) code
+    tr1 nf nf nf nf tr1 tr1 tr1 tr1 trb nf nf nf nf nf trn trn Ty.bswapOk trn trn trn trn trn
+    (fun _ t _ _ => nf t) tr1 (fun _ _ _ => true) Nat.ble Nat.ble (fun m n => Nat.ble n m) trn
+    trn trn trn trn fln fln fln fln fln fln fln fln tr2 tr2 (fun _ _ _ => true) s128b s128 s128b
+    s128b true true true (fun _ _ => true) tr1 tr2 (fun _ _ _ => true) (fun _ _ _ => true) trb tr2
+    fl1 fl1 fl1 fl1 fl1 fl1 fl1 fl1 (fun _ _ _ _ => false) (fun _ _ => false) (fun _ _ => false)
+    (fun _ _ => false) (fun _ _ => false) (fun _ _ => false) (fun _ _ => false) (fun _ => false) fl1
 
 /-- Type eligible for `select` conversion (leaves are `.bool` and `.bits`, no floats). -/
 @[expose] def isSelectTy (t : Ty) : Bool := !t.hasFloat
@@ -118,13 +120,15 @@ abbrev freshIVals {V : Ty → Type} : (ts : List Ty) → Tup V ts → Nat → Tu
 /-- Variant of `isSelectTy` optionally restricting to machine `.bits` (`8`/`16`/`32`/`64`) so
 post-`Legal` targets never see `.select .bool` or `.select (.pair ..)`. -/
 @[expose] def isSelectTyWith (bitsOnly : Bool) (t : Ty) : Bool :=
-  if bitsOnly then match t with | .bits n => [8, 16, 32, 64].contains n | _ => false
+  if bitsOnly then
+    Ty.casesOn t false (fun n => [8, 16, 32, 64].contains n) (fun _ => false) (fun _ _ => false)
   else isSelectTy t
 
 /-- Signature filter parameterized by `bitsOnly`. -/
 @[expose] def isSelectSigWith (bitsOnly : Bool) (ts : List Ty) : Bool :=
   ts.all (isSelectTyWith bitsOnly)
 
+set_option genInjectivity true in set_option genCtorIdx true in
 /-- Target recognized by `checkArm`: a local `.group` binder `loc`, an arbitrary-position tagged
 binder `tag`, or function return `ret`. -/
 inductive ArmTarget : Type
@@ -132,6 +136,7 @@ inductive ArmTarget : Type
   | tag (jId : Nat) (jTs : List Ty)
   | ret
 
+set_option genInjectivity true in set_option genCtorIdx true in
 /-- Plan for one arm of a matched diamond, permitting pure `.let_`s and bounded nested `.jnz`
 sub-diamonds up to `.jump` or `.ret`. -/
 inductive ArmPlan : Type
@@ -140,12 +145,14 @@ inductive ArmPlan : Type
   | let_ (rest : ArmPlan)
   | jnz (pT pE : ArmPlan)
 
+set_option genInjectivity true in set_option genCtorIdx true in
 /-- Post-store pure tail plan up to `.jump` or `.ret`. -/
 inductive StoreTail : Type
   | jump
   | ret
   | let_ (rest : StoreTail)
 
+set_option genInjectivity true in set_option genCtorIdx true in
 /-- Per-instruction action for hoisting a store-diamond arm prefix up to `.store`. -/
 inductive StoreStep : Type
   | let_ (rest : StoreStep)
@@ -160,6 +167,7 @@ structure StoreDiamondPlan : Type where
   storeTy : Ty
   numLoads : Nat
 
+set_option genInjectivity true in set_option genCtorIdx true in
 /-- Structural plan for a matched diamond inside a 1-block `.group` continuation. -/
 inductive DiamondPlan : Type
   | jnz (pT pE : ArmPlan)
@@ -169,6 +177,7 @@ inductive DiamondPlan : Type
   | store (rest : DiamondPlan)
   | call (rest : DiamondPlan)
 
+set_option genInjectivity true in
 /-- Tagged jump target discovered in a `jnz` arm during arbitrary-position conversion. -/
 structure TaggedTarget (L : List Ty → Type) where
   jTs : List Ty
@@ -180,7 +189,7 @@ structure TaggedTarget (L : List Ty → Type) where
     Nat → Expr (IVal V) (JLabel L) rs → Option (TaggedTarget L)
   | 0, _ => none
   | _ + 1, .jump (ts := ts) (.tag id lbl) _ => some ⟨ts, id, lbl⟩
-  | fuel + 1, .let_ _ k => findFirstJump fuel (k (dummyIVals _ 0))
+  | fuel + 1, .let_ (ts := ts) _ k => findFirstJump fuel (k (dummyIVals ts 0))
   | fuel + 1, .jnz _ t _ => findFirstJump fuel t
   | _ + 1, _ => none
 
@@ -193,23 +202,25 @@ structure TaggedTarget (L : List Ty → Type) where
     if isSafeOp op.code then
       match letFuel with
       | 0 => none
-      | letFuel' + 1 =>
-        (checkArm tgt jnzFuel letFuel' (next + ts.length) (k (dummyIVals ts next))).map
+      | lf + 1 =>
+        (checkArm tgt jnzFuel lf (next + ts.length) (k (dummyIVals ts next))).map
           fun (p, rem) => (.let_ p, rem)
     else none
   | _, letFuel, _, .jump (ts := ts) j _ =>
-    match tgt, j with
-    | .loc jId jTs, .loc id
-    | .tag jId jTs, .tag id _ =>
-      if id == jId && Ty.listBeq ts jTs then some (.jump, letFuel) else none
-    | _, _ => none
+    ArmTarget.casesOn tgt
+      (fun jId jTs => JLabel.casesOn (motive := fun _ => Option (ArmPlan × Nat)) j
+        (fun _ => none)
+        (fun id => if id == jId && Ty.listBeq ts jTs then some (.jump, letFuel) else none)
+        (fun _ _ => none))
+      (fun jId jTs => JLabel.casesOn (motive := fun _ => Option (ArmPlan × Nat)) j
+        (fun _ => none) (fun _ => none)
+        (fun id _ => if id == jId && Ty.listBeq ts jTs then some (.jump, letFuel) else none))
+      none
   | _, letFuel, _, .ret _ =>
-    match tgt with
-    | .ret => some (.ret, letFuel)
-    | _ => none
-  | jnzFuel + 1, letFuel, next, .jnz _ t e => do
+    ArmTarget.casesOn tgt (fun _ _ => none) (fun _ _ => none) (some (.ret, letFuel))
+  | jnzFuel + 1, letFuel, next, .jnz _ t e' => do
     let (pT, rem1) ← checkArm tgt jnzFuel letFuel next t
-    let (pE, rem2) ← checkArm tgt jnzFuel rem1 next e
+    let (pE, rem2) ← checkArm tgt jnzFuel rem1 next e'
     pure (.jnz pT pE, rem2)
   | _, _, _, _ => none
 
@@ -269,6 +280,7 @@ structure SymTbl : Type where
       else findSymOp es sig ts code args
     | _, _ => findSymOp es sig ts code args
 
+set_option backward.match.sparseCases true in
 /-- Intern a safe op into `tbl`, treating `.copy` transparently as an alias to its input key. -/
 @[expose] def SymTbl.internOp (tbl : SymTbl) : {sig ts : List Ty} →
     OpCode sig ts → Tup FKey sig → Tup FKey ts × SymTbl
@@ -302,7 +314,7 @@ structure StoreArmPlan : Type where
     Nat → Expr (IVal V) (JLabel L) rs → Option (TaggedTarget L)
   | 0, _ => none
   | _ + 1, .jump (ts := ts) (.tag id lbl) _ => some ⟨ts, id, lbl⟩
-  | fuel + 1, .let_ _ k => findFirstJumpStore fuel (k (dummyIVals _ 0))
+  | fuel + 1, .let_ (ts := ts) _ k => findFirstJumpStore fuel (k (dummyIVals ts 0))
   | fuel + 1, .load _ _ k => findFirstJumpStore fuel (k (.imm default, .var 0))
   | fuel + 1, .store _ _ k => findFirstJumpStore fuel k
   | _ + 1, _ => none
@@ -310,23 +322,22 @@ structure StoreArmPlan : Type where
 /-- Check that a post-`.store` tail consists of at most `letFuel` safe `.let_`s up to `tgt`. -/
 @[expose] def checkStoreTail {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (tgt : ArmTarget) : Nat → Expr (IVal V) (JLabel L) rs → Option StoreTail
-  | letFuel, .let_ op k =>
+  | letFuel, .let_ (ts := ts) op k =>
     if isSafeOp op.code then
       match letFuel with
       | 0 => none
-      | letFuel' + 1 =>
-        (checkStoreTail tgt letFuel' (k (dummyIVals _ 0))).map .let_
+      | lf + 1 => (checkStoreTail tgt lf (k (dummyIVals ts 0))).map .let_
     else none
   | _, .jump (ts := ts) j _ =>
-    match tgt, j with
-    | .loc jId jTs, .loc id
-    | .tag jId jTs, .tag id _ =>
-      if id == jId && Ty.listBeq ts jTs then some .jump else none
-    | _, _ => none
+    ArmTarget.casesOn tgt
+      (fun jId jTs => JLabel.casesOn (motive := fun _ => Option StoreTail) j (fun _ => none)
+        (fun id => if id == jId && Ty.listBeq ts jTs then some .jump else none) (fun _ _ => none))
+      (fun jId jTs => JLabel.casesOn (motive := fun _ => Option StoreTail) j
+        (fun _ => none) (fun _ => none)
+        (fun id _ => if id == jId && Ty.listBeq ts jTs then some .jump else none))
+      none
   | _, .ret _ =>
-    match tgt with
-    | .ret => some .ret
-    | _ => none
+    ArmTarget.casesOn tgt (fun _ _ => none) (fun _ _ => none) (some .ret)
   | _, _ => none
 
 /-- Check that an arm computes pure `isSafeOp` `.let_`s and matched pre-store `.load`s leading to a
@@ -339,11 +350,11 @@ single terminal `.store` followed by `checkStoreTail`. -/
     if isSafeOp op.code then
       match letFuel with
       | 0 => none
-      | letFuel' + 1 =>
+      | lf + 1 =>
         let (resKeys, tbl') := tbl.internOp op.code (tupIKeys op.args)
-        (checkStoreArm tgt allowNewLoads letFuel' loadFuel tbl' hits
-          (k (dummyKeyIVals ts resKeys))).map fun (ap, tbl'') =>
-          ({ ap with step := .let_ ap.step }, tbl'')
+        (checkStoreArm tgt allowNewLoads lf loadFuel tbl' hits
+          (k (dummyKeyIVals ts resKeys))).map fun (ap, t') =>
+            ({ ap with step := .let_ ap.step }, t')
     else none
   | letFuel, loadFuel, tbl, hits, .load t a k =>
     let aKey := ikey a
@@ -352,20 +363,19 @@ single terminal `.store` followed by `checkStoreTail`. -/
       let hits' := if hits.contains entry.slot then hits else entry.slot :: hits
       let lv : IVal V t := (.imm default, .var entry.vn)
       (checkStoreArm tgt allowNewLoads letFuel loadFuel tbl hits' (k lv)).map
-        fun (ap, tbl') => ({ ap with step := .loadReuse entry.slot ap.step }, tbl')
+        fun (ap, t') => ({ ap with step := .loadReuse entry.slot ap.step }, t')
     | none =>
       if allowNewLoads then
         match loadFuel with
         | 0 => none
-        | loadFuel' + 1 =>
+        | ldf + 1 =>
           let slot := tbl.loads.length
           let vn := tbl.vnNext
           let entry : SymLoadEntry := ⟨slot, t, aKey, vn⟩
           let tbl' : SymTbl := { tbl with vnNext := vn + 1, loads := tbl.loads ++ [entry] }
-          let hits' := slot :: hits
           let lv : IVal V t := (.imm default, .var vn)
-          (checkStoreArm tgt allowNewLoads letFuel loadFuel' tbl' hits' (k lv)).map
-            fun (ap, tbl'') => ({ ap with step := .loadEmit ap.step }, tbl'')
+          (checkStoreArm tgt allowNewLoads letFuel ldf tbl' (slot :: hits) (k lv)).map
+            fun (ap, t') => ({ ap with step := .loadEmit ap.step }, t')
       else none
   | letFuel, _, tbl, hits, .store (t := st) _ a tail =>
     (checkStoreTail tgt letFuel tail).map fun tailPlan =>
@@ -398,16 +408,15 @@ have `≤ 4` total safe `.let_`s and `≤ 2` nested `.jnz` levels jumping to `(.
     (checkDiamondWith bitsOnly jId jTs (next + ts.length) (k (dummyIVals ts next))).map .let_
   | .load _ _ k =>
     (checkDiamondWith bitsOnly jId jTs (next + 1) (k (.imm default, .var next))).map .load
-  | .store _ _ k =>
-    (checkDiamondWith bitsOnly jId jTs next k).map .store
+  | .store _ _ k => (checkDiamondWith bitsOnly jId jTs next k).map .store
   | .call _ (bs := bs) _ k _ =>
     (checkDiamondWith bitsOnly jId jTs (next + bs.length) (k (dummyIVals bs next))).map .call
-  | .jnz _ t e =>
+  | .jnz _ t e' =>
     if isSelectSigWith bitsOnly jTs then
-      match checkArm (.loc jId jTs) 2 4 next t, checkArm (.loc jId jTs) 2 4 next e with
-      | some (pT, _), some (pE, _) =>
-        some (.jnz pT pE)
-      | _, _ => (checkStoreArms bitsOnly (.loc jId jTs) next t e).map .jnzStore
+      let fallback (_ : Unit) := (checkStoreArms bitsOnly (.loc jId jTs) next t e').map .jnzStore
+      Option.casesOn (checkArm (.loc jId jTs) 2 4 next t) (fallback ()) fun rT =>
+        Option.casesOn (checkArm (.loc jId jTs) 2 4 next e') (fallback ()) fun rE =>
+          some (.jnz rT.1 rE.1)
     else none
   | _ => none
 
@@ -484,25 +493,41 @@ with key deduplication when `fKeyBeq (ikey aT) (ikey aE)`. -/
 
 /-- Hoist safe `.let_` instructions and bounded nested `.jnz` selects from a validated arm and
 pass its final argument tuple to `cont`. -/
-@[expose] def hoistArm {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (jTs : List Ty) :
-    ArmPlan → Nat → Expr (IVal V) (JLabel L) rs →
-    (Nat → Tup (Arg (IVal V)) jTs → Expr V L rs) → Expr V L rs
-  | .jump, next, .jump (ts := ts) _ args, cont =>
-    match listTyDecEq ts jTs with
-    | isTrue h => cont next (h ▸ args)
-    | isFalse _ => .hlt
-  | .ret, next, .ret vs, cont =>
-    match listTyDecEq rs jTs with
-    | isTrue h => cont next (h ▸ vs)
-    | isFalse _ => .hlt
-  | .let_ rest, next, .let_ (ts := ts) op k, cont =>
-    .let_ ⟨op.code, tupIOut op.args⟩ fun xs =>
-      hoistArm jTs rest (next + ts.length) (k (freshIVals ts xs next)) cont
-  | .jnz pT pE, next, .jnz c t e, cont =>
-    hoistArm jTs pT next t fun next₁ argsT =>
-    hoistArm jTs pE next₁ e fun next₂ argsE =>
-    emitSelectTupIVal (iout c) jTs next₂ argsT argsE cont
-  | _, _, _, _ => .hlt
+@[expose] def hoistArm {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (jTs : List Ty)
+    (plan : ArmPlan) (next : Nat) (e : Expr (IVal V) (JLabel L) rs)
+    (cont : Nat → Tup (Arg (IVal V)) jTs → Expr V L rs) : Expr V L rs :=
+  let h := Expr.hlt (V := V) (L := L) (rs := rs)
+  ArmPlan.casesOn plan
+    (Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+      (fun _ _ => h) (fun _ _ => h) (fun _ _ => h) (fun _ _ _ => h) (fun _ _ _ => h)
+      (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ => h)
+      (fun _ _ {_} _ _ => h) (fun _ _ _ => h)
+      (fun {ts} _ args => dite (ts = jTs) (h := listTyDecEq ts jTs)
+        (fun eq => cont next (eq ▸ args)) fun _ => h)
+      (fun _ => h) (fun _ {_} _ => h) h (fun _ _ => h))
+    (Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+      (fun _ _ => h) (fun _ _ => h) (fun _ _ => h) (fun _ _ _ => h) (fun _ _ _ => h)
+      (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ => h)
+      (fun _ _ {_} _ _ => h) (fun _ _ _ => h) (fun _ _ => h)
+      (fun vs => dite (rs = jTs) (h := listTyDecEq rs jTs)
+        (fun eq => cont next (eq ▸ vs)) fun _ => h)
+      (fun _ {_} _ => h) h (fun _ _ => h))
+    (fun rest => Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+      (fun {ts} op k => .let_ ⟨op.code, tupIOut op.args⟩ fun xs =>
+        hoistArm jTs rest (next + ts.length) (k (freshIVals ts xs next)) cont)
+      (fun _ _ => h) (fun _ _ => h) (fun _ _ _ => h) (fun _ _ _ => h)
+      (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ => h)
+      (fun _ _ {_} _ _ => h) (fun _ _ _ => h) (fun _ _ => h) (fun _ => h)
+      (fun _ {_} _ => h) h (fun _ _ => h))
+    (fun pT pE => Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+      (fun _ _ => h) (fun _ _ => h) (fun _ _ => h) (fun _ _ _ => h) (fun _ _ _ => h)
+      (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ => h)
+      (fun _ _ {_} _ _ => h)
+      (fun c t e' => hoistArm jTs pT next t fun next₁ argsT =>
+        hoistArm jTs pE next₁ e' fun next₂ argsE =>
+          emitSelectTupIVal (iout c) jTs next₂ argsT argsE cont)
+      (fun _ _ => h) (fun _ => h) (fun _ {_} _ => h) h (fun _ _ => h))
+  termination_by structural plan
 
 /-- Hoist two planned `.jnz` arms, emit elementwise `.select`s, and pass selected args to `fin`. -/
 @[expose] def hoistJnzArms {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (jTs : List Ty)
@@ -513,50 +538,75 @@ pass its final argument tuple to `cont`. -/
   emitSelectTup (iout c) jTs next₂ argsT argsE fin
 
 /-- Hoist a planned post-store pure tail up to `.jump` or `.ret`. -/
-@[expose] def hoistStoreTail {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (jTs : List Ty) :
-    StoreTail → Nat → Expr (IVal V) (JLabel L) rs →
-    (Nat → Tup (Arg (IVal V)) jTs → Expr V L rs) → Expr V L rs
-  | .jump, next, .jump (ts := ts) _ args, cont =>
-    match listTyDecEq ts jTs with
-    | isTrue h => cont next (h ▸ args)
-    | isFalse _ => .hlt
-  | .ret, next, .ret vs, cont =>
-    match listTyDecEq rs jTs with
-    | isTrue h => cont next (h ▸ vs)
-    | isFalse _ => .hlt
-  | .let_ rest, next, .let_ (ts := ts) op k, cont =>
-    .let_ ⟨op.code, tupIOut op.args⟩ fun xs =>
-      hoistStoreTail jTs rest (next + ts.length) (k (freshIVals ts xs next)) cont
-  | _, _, _, _ => .hlt
+@[expose] def hoistStoreTail {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (jTs : List Ty)
+    (plan : StoreTail) (next : Nat) (e : Expr (IVal V) (JLabel L) rs)
+    (cont : Nat → Tup (Arg (IVal V)) jTs → Expr V L rs) : Expr V L rs :=
+  let h := Expr.hlt (V := V) (L := L) (rs := rs)
+  StoreTail.casesOn plan
+    (Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+      (fun _ _ => h) (fun _ _ => h) (fun _ _ => h) (fun _ _ _ => h) (fun _ _ _ => h)
+      (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ => h)
+      (fun _ _ {_} _ _ => h) (fun _ _ _ => h)
+      (fun {ts} _ args => dite (ts = jTs) (h := listTyDecEq ts jTs)
+        (fun eq => cont next (eq ▸ args)) fun _ => h)
+      (fun _ => h) (fun _ {_} _ => h) h (fun _ _ => h))
+    (Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+      (fun _ _ => h) (fun _ _ => h) (fun _ _ => h) (fun _ _ _ => h) (fun _ _ _ => h)
+      (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ => h)
+      (fun _ _ {_} _ _ => h) (fun _ _ _ => h) (fun _ _ => h)
+      (fun vs => dite (rs = jTs) (h := listTyDecEq rs jTs)
+        (fun eq => cont next (eq ▸ vs)) fun _ => h)
+      (fun _ {_} _ => h) h (fun _ _ => h))
+    (fun rest => Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+      (fun {ts} op k => .let_ ⟨op.code, tupIOut op.args⟩ fun xs =>
+        hoistStoreTail jTs rest (next + ts.length) (k (freshIVals ts xs next)) cont)
+      (fun _ _ => h) (fun _ _ => h) (fun _ _ _ => h) (fun _ _ _ => h)
+      (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ => h)
+      (fun _ _ {_} _ _ => h) (fun _ _ _ => h) (fun _ _ => h) (fun _ => h)
+      (fun _ {_} _ => h) h (fun _ _ => h))
+  termination_by structural plan
 
 /-- Hoist a planned store-diamond arm prefix, emitting/reusing matched pre-store `.load`s and
 extracting the final `.store` value/address plus exit arguments. -/
 @[expose] def hoistStoreStep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (jTs : List Ty) (st : Ty) :
-    StoreStep → Nat → List ((t : Ty) × IVal V t) → Expr (IVal V) (JLabel L) rs →
-    (Nat → List ((t : Ty) × IVal V t) → Arg (IVal V) st → Arg (IVal V) i64 →
-      Tup (Arg (IVal V)) jTs → Expr V L rs) → Expr V L rs
-  | .let_ rest, next, loads, .let_ (ts := ts) op k, cont =>
-    .let_ ⟨op.code, tupIOut op.args⟩ fun xs =>
-      hoistStoreStep jTs st rest (next + ts.length) loads (k (freshIVals ts xs next)) cont
-  | .loadEmit rest, next, loads, .load t a k, cont =>
-    .load t (iout a) fun v =>
-      let iv : IVal V t := (.var v, .var next)
-      hoistStoreStep jTs st rest (next + 1) (loads ++ [⟨t, iv⟩]) (k iv) cont
-  | .loadReuse slot rest, next, loads, .load t _ k, cont =>
-    match loads[slot]? with
-    | some ⟨t', iv⟩ =>
-      match tyDecEq t' t with
-      | isTrue h => hoistStoreStep jTs st rest next loads (k (h ▸ iv)) cont
-      | isFalse _ => .hlt
-    | none => .hlt
-  | .store tail, next, loads, .store (t := st') v a k, cont =>
-    match tyDecEq st' st with
-    | isTrue h =>
-      hoistStoreTail jTs tail next k fun next' exitArgs =>
-        cont next' loads (h ▸ v) a exitArgs
-    | isFalse _ => .hlt
-  | _, _, _, _, _ => .hlt
+    (jTs : List Ty) (st : Ty) (plan : StoreStep) (next : Nat)
+    (loads : List ((t : Ty) × IVal V t)) (e : Expr (IVal V) (JLabel L) rs)
+    (cont : Nat → List ((t : Ty) × IVal V t) → Arg (IVal V) st → Arg (IVal V) i64 →
+      Tup (Arg (IVal V)) jTs → Expr V L rs) : Expr V L rs :=
+  let h := Expr.hlt (V := V) (L := L) (rs := rs)
+  StoreStep.casesOn plan
+    (fun rest => Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+      (fun {ts} op k => .let_ ⟨op.code, tupIOut op.args⟩ fun xs =>
+        hoistStoreStep jTs st rest (next + ts.length) loads (k (freshIVals ts xs next)) cont)
+      (fun _ _ => h) (fun _ _ => h) (fun _ _ _ => h) (fun _ _ _ => h)
+      (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ => h)
+      (fun _ _ {_} _ _ => h) (fun _ _ _ => h) (fun _ _ => h) (fun _ => h)
+      (fun _ {_} _ => h) h (fun _ _ => h))
+    (fun rest => Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+      (fun _ _ => h) (fun _ _ => h) (fun _ _ => h)
+      (fun t a k => .load t (iout a) fun v =>
+        let iv : IVal V t := (.var v, .var next)
+        hoistStoreStep jTs st rest (next + 1) (loads ++ [⟨t, iv⟩]) (k iv) cont)
+      (fun _ _ _ => h) (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ => h)
+      (fun _ _ {_} _ _ => h) (fun _ _ _ => h) (fun _ _ => h) (fun _ => h)
+      (fun _ {_} _ => h) h (fun _ _ => h))
+    (fun slot rest => Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+      (fun _ _ => h) (fun _ _ => h) (fun _ _ => h)
+      (fun t _ k => Option.casesOn loads[slot]? h fun p =>
+        dite (p.1 = t) (h := tyDecEq p.1 t)
+          (fun eq => hoistStoreStep jTs st rest next loads (k (eq ▸ p.2)) cont) fun _ => h)
+      (fun _ _ _ => h) (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ => h)
+      (fun _ _ {_} _ _ => h) (fun _ _ _ => h) (fun _ _ => h) (fun _ => h)
+      (fun _ {_} _ => h) h (fun _ _ => h))
+    (fun tail => Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+      (fun _ _ => h) (fun _ _ => h) (fun _ _ => h) (fun _ _ _ => h)
+      (fun {st'} v a k => dite (st' = st) (h := tyDecEq st' st) (fun eq =>
+        hoistStoreTail jTs tail next k fun next' exitArgs =>
+          cont next' loads (eq ▸ v) a exitArgs) fun _ => h)
+      (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ => h)
+      (fun _ _ {_} _ _ => h) (fun _ _ _ => h) (fun _ _ => h) (fun _ => h)
+      (fun _ {_} _ => h) h (fun _ _ => h))
+  termination_by structural plan
 
 /-- Hoist two planned store-diamond arms, select the stored value, emit a single sunk `.store`,
 and pass selected exit args to `fin`. -/
@@ -570,24 +620,51 @@ and pass selected exit args to `fin`. -/
 
 /-- Rewrite a planned diamond entry into hoisted `.let_`s + `.select`s + `.jump jLbl`. -/
 @[expose] def hoistDiamond {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {jTs : List Ty}
-    (jLbl : L jTs) : DiamondPlan → Nat → Expr (IVal V) (JLabel L) rs → Expr V L rs
-  | .jnz pT pE, next, .jnz c t e =>
-    hoistJnzArms jTs pT pE next c t e fun selArgs => .jump jLbl selArgs
-  | .jnzStore sp, next, .jnz c t e =>
-    hoistStoreArms jTs sp next c t e fun selArgs => .jump jLbl selArgs
-  | .let_ rest, next, .let_ (ts := ts) op k =>
-    .let_ ⟨op.code, tupIOut op.args⟩ fun xs =>
-      hoistDiamond jLbl rest (next + ts.length) (k (freshIVals ts xs next))
-  | .load rest, next, .load t a k =>
-    .load t (iout a) fun v =>
-      hoistDiamond jLbl rest (next + 1) (k (.var v, .var next))
-  | .store rest, next, .store v a k =>
-    .store (iout v) (iout a) (hoistDiamond jLbl rest next k)
-  | .call rest, next, .call f (bs := bs) (hint := h) args k =>
-    .call f (hint := h) (tupIOut args) fun xs =>
-      hoistDiamond jLbl rest (next + bs.length) (k (freshIVals bs xs next))
-  | _, _, _ => .hlt
+    (jLbl : L jTs) (plan : DiamondPlan) (next : Nat)
+    (e : Expr (IVal V) (JLabel L) rs) : Expr V L rs :=
+  let h := Expr.hlt (V := V) (L := L) (rs := rs)
+  DiamondPlan.casesOn plan
+    (fun pT pE => Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+      (fun _ _ => h) (fun _ _ => h) (fun _ _ => h) (fun _ _ _ => h) (fun _ _ _ => h)
+      (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ => h)
+      (fun _ _ {_} _ _ => h)
+      (fun c t e' => hoistJnzArms jTs pT pE next c t e' fun selArgs => .jump jLbl selArgs)
+      (fun _ _ => h) (fun _ => h) (fun _ {_} _ => h) h (fun _ _ => h))
+    (fun sp => Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+      (fun _ _ => h) (fun _ _ => h) (fun _ _ => h) (fun _ _ _ => h) (fun _ _ _ => h)
+      (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ => h)
+      (fun _ _ {_} _ _ => h)
+      (fun c t e' => hoistStoreArms jTs sp next c t e' fun selArgs => .jump jLbl selArgs)
+      (fun _ _ => h) (fun _ => h) (fun _ {_} _ => h) h (fun _ _ => h))
+    (fun rest => Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+      (fun {ts} op k => .let_ ⟨op.code, tupIOut op.args⟩ fun xs =>
+        hoistDiamond jLbl rest (next + ts.length) (k (freshIVals ts xs next)))
+      (fun _ _ => h) (fun _ _ => h) (fun _ _ _ => h) (fun _ _ _ => h)
+      (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ => h)
+      (fun _ _ {_} _ _ => h) (fun _ _ _ => h) (fun _ _ => h) (fun _ => h)
+      (fun _ {_} _ => h) h (fun _ _ => h))
+    (fun rest => Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+      (fun _ _ => h) (fun _ _ => h) (fun _ _ => h)
+      (fun t a k => .load t (iout a) fun v =>
+        hoistDiamond jLbl rest (next + 1) (k (.var v, .var next)))
+      (fun _ _ _ => h) (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ => h)
+      (fun _ _ {_} _ _ => h) (fun _ _ _ => h) (fun _ _ => h) (fun _ => h)
+      (fun _ {_} _ => h) h (fun _ _ => h))
+    (fun rest => Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+      (fun _ _ => h) (fun _ _ => h) (fun _ _ => h) (fun _ _ _ => h)
+      (fun v a k => .store (iout v) (iout a) (hoistDiamond jLbl rest next k))
+      (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ => h)
+      (fun _ _ {_} _ _ => h) (fun _ _ _ => h) (fun _ _ => h) (fun _ => h)
+      (fun _ {_} _ => h) h (fun _ _ => h))
+    (fun rest => Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+      (fun _ _ => h) (fun _ _ => h) (fun _ _ => h) (fun _ _ _ => h) (fun _ _ _ => h)
+      (fun f {_ bs} args k hint => .call f (hint := hint) (tupIOut args) fun xs =>
+        hoistDiamond jLbl rest (next + bs.length) (k (freshIVals bs xs next)))
+      (fun _ {_ _} _ _ _ => h) (fun _ {_ _} _ _ => h) (fun _ _ {_} _ _ => h)
+      (fun _ _ _ => h) (fun _ _ => h) (fun _ => h) (fun _ {_} _ => h) h (fun _ _ => h))
+  termination_by structural plan
 
+set_option backward.match.sparseCases true in
 /-- Attempt pure arbitrary-position `.jnz` diamond if-conversion. -/
 @[expose] def tryPureJnzDiamond {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (bitsOnly : Bool) (next : Nat) (c : Arg (IVal V) .bool)
@@ -630,14 +707,21 @@ tagged `.group` label or `.ret` (pure arms or common-address store-sinking diamo
     (bitsOnly : Bool) (next : Nat) (c : Arg (IVal V) .bool)
     (t e : Expr (IVal V) (JLabel L) rs) : Option (Expr V L rs) :=
   match tryPureJnzDiamond bitsOnly next c t e with
-  | some r => some r
+  | some e' => some e'
   | none => tryStoreJnzDiamond bitsOnly next c t e
 
 /-- True iff `e` is `.jump (ts := []) (.tag id _) ()` with `id == bId`. -/
-@[expose] def isJumpTag0 {V : Ty → Type} {L : List Ty → Type} (bId : Nat) {rs : List Ty} :
-    Expr (IVal V) (JLabel L) rs → Bool
-  | .jump (ts := []) (.tag id _) _ => id == bId
-  | _ => false
+@[expose] def isJumpTag0 {V : Ty → Type} {L : List Ty → Type} (bId : Nat) {rs : List Ty}
+    (e : Expr (IVal V) (JLabel L) rs) : Bool :=
+  Expr.casesOn (motive_1 := fun _ => Bool) e
+    (fun _ _ => false) (fun _ _ => false) (fun _ _ => false) (fun _ _ _ => false)
+    (fun _ _ _ => false) (fun _ {_ _} _ _ _ => false) (fun _ {_ _} _ _ _ => false)
+    (fun _ {_ _} _ _ => false) (fun _ _ {_} _ _ => false) (fun _ _ _ => false)
+    (fun {ts} j _ => List.casesOn (motive := fun ts => JLabel L ts → Bool) ts
+      (fun j => JLabel.casesOn (motive := fun _ => Bool) j
+        (fun _ => false) (fun _ => false) (fun id _ => id == bId))
+      (fun _ _ _ => false) j)
+    (fun _ => false) (fun _ {_} _ => false) false (fun _ _ => false)
 
 /-- True iff `e` has depth `< fuel`, contains no `.group`, and never jumps to `.tag bId _`. -/
 @[expose] def noTagJump {V : Ty → Type} {L : List Ty → Type} :
@@ -652,9 +736,10 @@ tagged `.group` label or `.ret` (pure arms or common-address store-sinking diamo
   | fuel + 1, bId, _, .callTable _ (bs := bs) _ _ k => noTagJump fuel bId (k (dummyIVals bs 0))
   | fuel + 1, bId, _, .callInd _ (bs := bs) _ k => noTagJump fuel bId (k (dummyIVals bs 0))
   | fuel + 1, bId, _, .jnz _ t e => noTagJump fuel bId t && noTagJump fuel bId e
-  | _ + 1, bId, _, .jump (.tag id _) _ => id != bId
-  | _ + 1, _, _, .jump _ _ | _ + 1, _, _, .ret _ | _ + 1, _, _, .exit _ _
-  | _ + 1, _, _, .hlt => true
+  | _ + 1, bId, _, .jump j _ =>
+    JLabel.casesOn (motive := fun _ => Bool) j
+      (fun _ => true) (fun _ => true) (fun id _ => id != bId)
+  | _ + 1, _, _, .ret _ | _ + 1, _, _, .exit _ _ | _ + 1, _, _, .hlt => true
   | _ + 1, _, _, .stackalloc _ _ _ _ | _ + 1, _, _, .group _ _ => false
 
 /-- True iff `e` has depth `< fuel` and contains no `.group`. -/
@@ -695,8 +780,7 @@ non-recursive fallback block `b0` tagged at `bId`. -/
     hasShortCand bId b0 fuel (next + ts.length) (k (dummyIVals ts next))
   | fuel + 1, next, .load _ _ k =>
     hasShortCand bId b0 fuel (next + 1) (k (.imm default, .var next))
-  | fuel + 1, next, .store _ _ k =>
-    hasShortCand bId b0 fuel next k
+  | fuel + 1, next, .store _ _ k => hasShortCand bId b0 fuel next k
   | fuel + 1, next, .call _ (bs := bs) _ k _ =>
     hasShortCand bId b0 fuel (next + bs.length) (k (dummyIVals bs next))
   | fuel + 1, next, .callTable _ (bs := bs) _ _ k =>
@@ -711,8 +795,7 @@ non-recursive fallback block `b0` tagged at `bId`. -/
       (tryJnzDiamond true next c t b0).isSome || hasShortCand bId b0 fuel next t
     else if isJumpTag0 bId t && noTagJump 32 bId e then
       (tryJnzDiamond true next c b0 e).isSome || hasShortCand bId b0 fuel next e
-    else
-      hasShortCand bId b0 fuel next t || hasShortCand bId b0 fuel next e
+    else hasShortCand bId b0 fuel next t || hasShortCand bId b0 fuel next e
   | _ + 1, _, _ => false
 
 /-- Check whether `.group (sig := [[]])` with block `b0` and entry `k` has an eligible
@@ -732,16 +815,12 @@ short-circuit guarded diamond. -/
     .let_ ⟨op.code, tupIOut op.args⟩ fun xs =>
       ifOptShort bId b0 fuel (next + ts.length) (k (freshIVals ts xs next))
   | fuel + 1, next, .roAddr sym k =>
-    .roAddr sym fun p =>
-      ifOptShort bId b0 fuel (next + 1) (k (.var p, .var next))
+    .roAddr sym fun p => ifOptShort bId b0 fuel (next + 1) (k (.var p, .var next))
   | fuel + 1, next, .fnAddr sym k =>
-    .fnAddr sym fun p =>
-      ifOptShort bId b0 fuel (next + 1) (k (.var p, .var next))
+    .fnAddr sym fun p => ifOptShort bId b0 fuel (next + 1) (k (.var p, .var next))
   | fuel + 1, next, .load t a k =>
-    .load t (iout a) fun v =>
-      ifOptShort bId b0 fuel (next + 1) (k (.var v, .var next))
-  | fuel + 1, next, .store v a k =>
-    .store (iout v) (iout a) (ifOptShort bId b0 fuel next k)
+    .load t (iout a) fun v => ifOptShort bId b0 fuel (next + 1) (k (.var v, .var next))
+  | fuel + 1, next, .store v a k => .store (iout v) (iout a) (ifOptShort bId b0 fuel next k)
   | fuel + 1, next, .call f (bs := bs) (hint := h) args k =>
     .call f (hint := h) (tupIOut args) fun xs =>
       ifOptShort bId b0 fuel (next + bs.length) (k (freshIVals bs xs next))
@@ -752,13 +831,11 @@ short-circuit guarded diamond. -/
     .callInd (iout fn) (tupIOut args) fun xs =>
       ifOptShort bId b0 fuel (next + bs.length) (k (freshIVals bs xs next))
   | fuel + 1, next, .jnz c t e =>
-    let fallback :=
+    let fallback (_ : Unit) :=
       .jnz (iout c) (ifOptShort bId b0 fuel next t) (ifOptShort bId b0 fuel next e)
-    (tryShortJnz bId b0 next c t e).getD fallback
+    (tryShortJnz bId b0 next c t e).getD (fallback ())
   | _ + 1, _, .jump j args =>
-    match unwrapJLabel j with
-    | some l => .jump l (tupIOut args)
-    | none => .hlt
+    Option.casesOn (unwrapJLabel j) .hlt fun l => .jump l (tupIOut args)
   | _ + 1, _, .ret vs => .ret (tupIOut vs)
   | _ + 1, _, .exit f args => .exit f (tupIOut args)
   | _ + 1, _, .hlt => .hlt
@@ -785,6 +862,7 @@ structure DeferCmp (V : Ty → Type) where
   lhs : Arg V (.bits n)
   rhs : Arg V (.bits n)
 
+set_option genInjectivity true in set_option genCtorIdx true in
 /-- Variable representation in `cmpSink`: either a regular bound operand tagged with a unique
 binder `id`, or a deferred `.bits` comparison (of type `.bool`). -/
 inductive SVal (V : Ty → Type) : Ty → Type
@@ -824,30 +902,64 @@ inductive SVal (V : Ty → Type) : Ty → Type
 /-- True iff `code` clobbers CPU condition flags on x86-64 (or Arm64): another compare,
 carry arithmetic, `.select`, shifts, bitwise logic, `mul`, `neg`, div/rem, or bit-count ops
 (leaving `add`/`sub` out since they often lower to flag-free `lea`). -/
-@[expose] def isCmpClobberOp {sig rs : List Ty} : OpCode sig rs → Bool
-  | .cmp _ _ _ _ | .addc _ | .subb _ | .select _
-  | .shl _ | .lshr _ | .ashr _ | .and _ | .or _ | .xor _
-  | .mul _ | .neg _ | .udiv _ | .sdiv _ | .urem _ | .srem _
-  | .clz _ | .cls _ | .ctz _ | .popcnt _ => true
-  | _ => false
+@[expose] def isCmpClobberOp {sig rs : List Ty} (code : OpCode sig rs) : Bool :=
+  let t1 : Ty → Bool := fun _ => true
+  let f1 : Ty → Bool := fun _ => false
+  let tn : Nat → Bool := fun _ => true
+  let fn : Nat → Bool := fun _ => false
+  let f2 : Ty → Ty → Bool := fun _ _ => false
+  let fb : Ty → BitVec 8 → Bool := fun _ _ => false
+  let fn2 : Nat → Nat → Bool := fun _ _ => false
+  OpCode.casesOn (motive := fun _ _ _ => Bool) code
+    f1 f1 f1 t1 t1 t1 t1 t1 f1 fb t1 t1 t1 f1 f1 fn fn f1 tn tn fn tn tn
+    (fun _ _ _ _ => true) t1 (fun _ _ _ => false) fn2 fn2 fn2 fn
+    tn tn fn fn tn tn tn tn fn fn fn fn f2 f2 (fun _ _ _ => false) fb f1 fb fb false false false
+    (fun _ _ => false) f1 f2 (fun _ _ _ => false) (fun _ _ _ => false) fb f2
+    f1 f1 f1 f1 f1 f1 f1 f1 (fun _ _ _ _ => false) (fun _ _ => false) (fun _ _ => false)
+    (fun _ _ => false) (fun _ _ => false) (fun _ _ => false) f2 (fun _ => false) f1
 
 /-- Non-recursive `.let_` step for `shouldDeferCmp`. -/
 @[expose] def shouldDeferCmpStep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (cid : Nat) (sawClobber : Bool) (next : Nat)
-    (rec : Bool → Nat → Expr (SVal V) L rs → Bool) :
-    {sig ts : List Ty} → OpCode sig ts → Tup (Arg (SVal V)) sig →
-    (Tup (SVal V) ts → Expr (SVal V) L rs) → Bool
-  | _, _, .select u, (cond, aT, aE, ()), k =>
-    if sargIsId cid cond && !sargIsId cid aT && !sargIsId cid aE then
-      sawClobber
-    else if sargIsId cid cond || sargIsId cid aT || sargIsId cid aE then
-      false
-    else
-      rec true (next + 1) (k (dummySVals [u] next))
-  | _, ts, code, args, k =>
-    if sargsHasId cid args then false
-    else
-      rec (sawClobber || isCmpClobberOp code) (next + ts.length) (k (dummySVals ts next))
+    (rec : Bool → Nat → Expr (SVal V) L rs → Bool)
+    {sig ts : List Ty} (code : OpCode sig ts) (args : Tup (Arg (SVal V)) sig)
+    (k : Tup (SVal V) ts → Expr (SVal V) L rs) : Bool :=
+  let n1 : ∀ t, Tup (Arg (SVal V)) [t] → Option (Bool × Bool × Bool) := fun _ _ => none
+  let n2 : ∀ t, Tup (Arg (SVal V)) [t, t] → Option (Bool × Bool × Bool) := fun _ _ => none
+  let n3 : ∀ t, Tup (Arg (SVal V)) [t, t, t] → Option (Bool × Bool × Bool) := fun _ _ => none
+  let nb1 : ∀ n, Tup (Arg (SVal V)) [.bits n] → Option (Bool × Bool × Bool) := fun _ _ => none
+  let nb2 : ∀ n, Tup (Arg (SVal V)) [.bits n, .bits n] → Option (Bool × Bool × Bool) :=
+    fun _ _ => none
+  let nb3 : ∀ n, Tup (Arg (SVal V)) [.bits n, .bits n, .bits n] → Option (Bool × Bool × Bool) :=
+    fun _ _ => none
+  let nc : ∀ n, Tup (Arg (SVal V)) [.bits n, .bits n, .bool] → Option (Bool × Bool × Bool) :=
+    fun _ _ => none
+  let nx : ∀ m (_ : Nat), Tup (Arg (SVal V)) [.bits m] → Option (Bool × Bool × Bool) :=
+    fun _ _ _ => none
+  let ns2 : ∀ t (_ : BitVec 8), Tup (Arg (SVal V)) [t, t] → Option (Bool × Bool × Bool) :=
+    fun _ _ _ => none
+  let nf1 : ∀ f (_ : Nat), Tup (Arg (SVal V)) [.float f] → Option (Bool × Bool × Bool) :=
+    fun _ _ _ => none
+  let ni1 : ∀ n (_ : Fmt), Tup (Arg (SVal V)) [.bits n] → Option (Bool × Bool × Bool) :=
+    fun _ _ _ => none
+  let sel? : Option (Bool × Bool × Bool) :=
+    OpCode.casesOn (motive := fun sig _ _ => Tup (Arg (SVal V)) sig → Option (Bool × Bool × Bool))
+      code n1 n2 n2 n2 n1 n2 n2 n2 n1 (fun _ _ _ => none) n2 n2 n2 n2 n2 nb3 nb3 n1
+      nb1 nb1 nb1 nb1 nb1 (fun _ _ _ _ _ => none)
+      (fun _ a => some (sargIsId cid a.1, sargIsId cid a.2.1, sargIsId cid a.2.2.1))
+      (fun _ _ _ _ => none) nx nx nx (fun _ _ => none) nc nc nb2 nb2 nb2 nb2 nb2 nb2
+      nb2 nb2 nb2 nb2 (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ _ => none)
+      (fun _ _ _ => none) n2 ns2 ns2 (fun _ => none) (fun _ => none) (fun _ => none)
+      (fun _ _ _ => none) n1 (fun _ _ _ => none) (fun _ _ _ _ => none) (fun _ _ _ _ => none)
+      ns2 (fun _ _ _ => none) n2 n2 n2 n2 n3 n1 n1 n1 (fun _ _ _ _ _ => none)
+      nf1 nf1 ni1 ni1 (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ => none) n1 args
+  Option.casesOn sel?
+    (if sargsHasId cid args then false
+     else rec (sawClobber || isCmpClobberOp code) (next + ts.length) (k (dummySVals ts next)))
+    (fun b =>
+      if b.1 && !b.2.1 && !b.2.2 then sawClobber
+      else if b.1 || b.2.1 || b.2.2 then false
+      else rec true (next + 1) (k (dummySVals ts next)))
 
 /-- Straight-line `.let_` lookahead: true iff `.bool` binder `cid` is first consumed as the
 condition of a `.select` (not as its value operands) after at least one flag-clobbering op
@@ -855,9 +967,13 @@ within `fuel` `.let_` bindings. -/
 @[expose] def shouldDeferCmp {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (cid : Nat) : Nat → Bool → Nat → Expr (SVal V) L rs → Bool
   | 0, _, _, _ => false
-  | fuel + 1, sawClobber, next, .let_ ⟨code, args⟩ k =>
-    shouldDeferCmpStep cid sawClobber next (shouldDeferCmp cid fuel) code args k
-  | _ + 1, _, _, _ => false
+  | f + 1, sawClobber, next, e =>
+    Expr.casesOn (motive_1 := fun _ => Bool) e
+      (fun op k => shouldDeferCmpStep cid sawClobber next (shouldDeferCmp cid f) op.code op.args k)
+      (fun _ _ => false) (fun _ _ => false) (fun _ _ _ => false) (fun _ _ _ => false)
+      (fun _ {_ _} _ _ _ => false) (fun _ {_ _} _ _ _ => false) (fun _ {_ _} _ _ => false)
+      (fun _ _ {_} _ _ => false) (fun _ _ _ => false) (fun _ _ => false) (fun _ => false)
+      (fun _ {_} _ => false) false (fun _ _ => false)
 
 /-- Look up an already-materialized deferred comparison by binder `id`. -/
 @[expose] def lookupMat {V : Ty → Type} (id : Nat) : List (Nat × V .bool) → Option (V .bool)
@@ -896,76 +1012,84 @@ mutual
 `.select` condition past intervening flag-clobbering ops, materializing them directly before
 that `.select`. -/
 @[expose] def cmpSink {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (next : Nat) (mat : List (Nat × V .bool)) : Expr (SVal V) L rs → Expr V L rs
-  | .let_ (ts := ts) ⟨code, args⟩ k =>
-    match code, args, k with
-    | .cmp co t m h, args, k =>
-      match t, m, h, args, k with
-      | .bits n, .bool, _, (a, b, ()), k =>
-        if shouldDeferCmp next 16 false (next + 1) (k (.val (.imm default) next, ())) then
-          let d : DeferCmp V := ⟨next, n, co, soutBits a, soutBits b⟩
-          cmpSink (next + 1) mat (k (.defer d, ()))
-        else
-          .let_ (op2 (.cmp co (.bits n) .bool rfl) (soutBits a) (soutBits b)) fun (v, ()) =>
-            cmpSink (next + 1) mat (k (.val (.var v) next, ()))
-      | .bool, m, h, args, k =>
-        matArgs mat args fun mat' args' =>
-          .let_ ⟨.cmp co .bool m h, args'⟩ fun xs =>
-            cmpSink (next + 1) mat' (k (freshSVals [m] xs next))
-      | .float f, m, h, args, k =>
-        matArgs mat args fun mat' args' =>
-          .let_ ⟨.cmp co (.float f) m h, args'⟩ fun xs =>
-            cmpSink (next + 1) mat' (k (freshSVals [m] xs next))
-      | .pair x y, m, h, args, k =>
-        matArgs mat args fun mat' args' =>
-          .let_ ⟨.cmp co (.pair x y) m h, args'⟩ fun xs =>
-            cmpSink (next + 1) mat' (k (freshSVals [m] xs next))
-    | code, args, k =>
-      matArgs mat args fun mat' args' =>
-        .let_ ⟨code, args'⟩ fun xs =>
-          cmpSink (next + ts.length) mat' (k (freshSVals ts xs next))
-  | .roAddr sym k =>
-    .roAddr sym fun p => cmpSink (next + 1) mat (k (.val (.var p) next))
-  | .fnAddr sym k =>
-    .fnAddr sym fun p => cmpSink (next + 1) mat (k (.val (.var p) next))
-  | .load t a k =>
-    matArg mat a fun mat' a' =>
-      .load t a' fun v => cmpSink (next + 1) mat' (k (.val (.var v) next))
-  | .store v a k =>
-    matArg mat v fun mat₁ v' =>
-    matArg mat₁ a fun mat₂ a' =>
-      .store v' a' (cmpSink next mat₂ k)
-  | .call f (bs := bs) (hint := h) args k =>
-    matArgs mat args fun mat' args' =>
+    (next : Nat) (mat : List (Nat × V .bool)) (e : Expr (SVal V) L rs) : Expr V L rs :=
+  Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+    (fun {ts} op k =>
+      let code := op.code
+      let args := op.args
+      let R := Option ((n : Nat) × CmpOp × Arg (SVal V) (.bits n) × Arg (SVal V) (.bits n) ×
+        PLift (ts = [.bool]))
+      let onCmp (co : CmpOp) (t m : Ty) (h : m = t.mask) :
+          Tup (Arg (SVal V)) [t, t] → Option ((n : Nat) × CmpOp × Arg (SVal V) (.bits n) ×
+            Arg (SVal V) (.bits n) × PLift ([m] = [.bool])) :=
+        Ty.casesOn (motive := fun t => (m : Ty) → m = t.mask → Tup (Arg (SVal V)) [t, t] →
+            Option ((n : Nat) × CmpOp × Arg (SVal V) (.bits n) × Arg (SVal V) (.bits n) ×
+              PLift ([m] = [.bool]))) t
+          (fun _ _ _ => none)
+          (fun n _ h a => some ⟨n, co, a.1, a.2.1, ⟨congrArg (fun x => [x]) h⟩⟩)
+          (fun _ _ _ _ => none) (fun _ _ _ _ _ => none) m h
+      let cmp? : R :=
+        let A := Arg (SVal V)
+        let Out (ts : List Ty) := Option ((n : Nat) × CmpOp × A (.bits n) × A (.bits n) ×
+          PLift (ts = [.bool]))
+        let M (sig ts : List Ty) (_ : OpCode sig ts) := Tup A sig → Out ts
+        let t1 : ∀ t, Tup A [t] → Out [t] := fun _ _ => none
+        let t2 : ∀ t, Tup A [t, t] → Out [t] := fun _ _ => none
+        let b1 : ∀ n, Tup A [.bits n] → Out [.bits n] := fun _ _ => none
+        let b2 : ∀ n, Tup A [.bits n, .bits n] → Out [.bits n] := fun _ _ => none
+        let bx : ∀ m n, Tup A [.bits m] → Out [.bits n] := fun _ _ _ => none
+        let s2 : ∀ t (_ : BitVec 8), Tup A [t, t] → Out [t] := fun _ _ _ => none
+        OpCode.casesOn (motive := M) code
+          t1 t2 t2 t2 t1 t2 t2 t2 t1 (fun _ _ _ => none) t2 t2 t2 t2 t2 (fun _ _ => none)
+          (fun _ _ => none) t1 b1 b1 b1 b1 b1 onCmp (fun _ _ => none) (fun _ _ _ _ => none) bx bx bx
+          (fun _ _ => none) (fun _ _ => none) (fun _ _ => none) (fun _ _ => none) (fun _ _ => none)
+          b2 b2 b2 b2 b2 b2 b2 b2 (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ _ => none)
+          (fun _ _ _ => none) t2 s2 s2 (fun _ => none) (fun _ => none) (fun _ => none)
+          (fun _ _ _ => none) (fun _ _ => none) (fun _ _ _ => none) (fun _ _ _ _ => none)
+          (fun _ _ _ _ => none) s2
+          (fun _ _ _ => none) t2 t2 t2 t2 (fun _ _ => none) t1 t1 t1 (fun _ _ _ _ _ => none)
+          (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none)
+          (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ => none) t1 args
+      Option.casesOn cmp?
+        (matArgs mat args fun mat' args' =>
+          .let_ ⟨code, args'⟩ fun xs => cmpSink (next + ts.length) mat' (k (freshSVals ts xs next)))
+        (fun p =>
+          if shouldDeferCmp next 16 false (next + 1)
+              (k (p.2.2.2.2.down.symm ▸
+                ((.val (.imm default) next, ()) : Tup (SVal V) [.bool]))) then
+            let d : DeferCmp V := ⟨next, p.1, p.2.1, soutBits p.2.2.1, soutBits p.2.2.2.1⟩
+            cmpSink (next + 1) mat
+              (k (p.2.2.2.2.down.symm ▸ ((.defer d, ()) : Tup (SVal V) [.bool])))
+          else
+            .let_ (op2 (.cmp p.2.1 (.bits p.1) .bool rfl) (soutBits p.2.2.1) (soutBits p.2.2.2.1))
+              fun r => cmpSink (next + 1) mat
+                (k (p.2.2.2.2.down.symm ▸ ((.val (.var r.1) next, ()) : Tup (SVal V) [.bool])))))
+    (fun sym k => .roAddr sym fun p => cmpSink (next + 1) mat (k (.val (.var p) next)))
+    (fun sym k => .fnAddr sym fun p => cmpSink (next + 1) mat (k (.val (.var p) next)))
+    (fun t a k => matArg mat a fun mat' a' =>
+      .load t a' fun v => cmpSink (next + 1) mat' (k (.val (.var v) next)))
+    (fun v a k => matArg mat v fun mat₁ v' => matArg mat₁ a fun mat₂ a' =>
+      .store v' a' (cmpSink next mat₂ k))
+    (fun f {_ bs} args k h => matArgs mat args fun mat' args' =>
       .call f (hint := h) args' fun xs =>
-        cmpSink (next + bs.length) mat' (k (freshSVals bs xs next))
-  | .callTable tbl (bs := bs) idx args k =>
-    matArg mat idx fun mat₁ idx' =>
-    matArgs mat₁ args fun mat' args' =>
-      .callTable tbl idx' args' fun xs =>
-        cmpSink (next + bs.length) mat' (k (freshSVals bs xs next))
-  | .callInd (bs := bs) fn args k =>
-    matArg mat fn fun mat₁ fn' =>
-    matArgs mat₁ args fun mat' args' =>
-      .callInd fn' args' fun xs =>
-        cmpSink (next + bs.length) mat' (k (freshSVals bs xs next))
-  | .stackalloc size align (ts := ts) body k =>
-    .stackalloc size align
+        cmpSink (next + bs.length) mat' (k (freshSVals bs xs next)))
+    (fun tbl {_ bs} idx args k => matArg mat idx fun mat₁ idx' =>
+      matArgs mat₁ args fun mat' args' => .callTable tbl idx' args' fun xs =>
+        cmpSink (next + bs.length) mat' (k (freshSVals bs xs next)))
+    (fun fn {_ bs} args k => matArg mat fn fun mat₁ fn' =>
+      matArgs mat₁ args fun mat' args' => .callInd fn' args' fun xs =>
+        cmpSink (next + bs.length) mat' (k (freshSVals bs xs next)))
+    (fun size align {ts} body k => .stackalloc size align
       (fun p d => cmpSink (next + 1) mat (body (.val (.var p) next) d))
-      (fun xs => cmpSink (next + ts.length) mat (k (freshSVals ts xs next)))
-  | .jnz c t e =>
-    matArg mat c fun mat' c' =>
-      .jnz c' (cmpSink next mat' t) (cmpSink next mat' e)
-  | .jump j args =>
-    matArgs mat args fun _ args' => .jump j args'
-  | .ret vs =>
-    matArgs mat vs fun _ vs' => .ret vs'
-  | .exit f args =>
-    matArgs mat args fun _ args' => .exit f args'
-  | .hlt => .hlt
-  | .group bodies k =>
-    .group (fun Js => cmpSinkB next mat (bodies Js))
-           (fun Js => cmpSink next mat (k Js))
+      (fun xs => cmpSink (next + ts.length) mat (k (freshSVals ts xs next))))
+    (fun c t e' => matArg mat c fun mat' c' => .jnz c' (cmpSink next mat' t) (cmpSink next mat' e'))
+    (fun j args => matArgs mat args fun _ args' => .jump j args')
+    (fun vs => matArgs mat vs fun _ vs' => .ret vs')
+    (fun f {_} args => matArgs mat args fun _ args' => .exit f args')
+    .hlt
+    (fun bodies k => .group (fun Js => cmpSinkB next mat (bodies Js))
+      (fun Js => cmpSink next mat (k Js)))
+  termination_by structural e
 
 /-- Block-list companion of `cmpSink`. -/
 @[expose] def cmpSinkB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
@@ -975,6 +1099,7 @@ that `.select`. -/
   | _, .cons (ts := ts) b bs =>
     .cons (fun xs => cmpSink (next + ts.length) mat (b (freshSVals ts xs next)))
       (cmpSinkB next mat bs)
+  termination_by structural _ bs => bs
 end
 
 /-- Closed-function pure `.bits` compare sinking next to `.select` consumers. -/
@@ -1012,13 +1137,11 @@ and diamonds at arbitrary AST positions (`.group` targets and `.ret`) are conver
       (fun p d => ifOptWith bitsOnly depth (next + 1) (body (.var p, .var next) (.outer d)))
       (fun xs => ifOptWith bitsOnly depth (next + ts.length) (k (freshIVals ts xs next)))
   | .jnz c t e =>
-    let fallback :=
+    let fallback (_ : Unit) :=
       .jnz (iout c) (ifOptWith bitsOnly depth next t) (ifOptWith bitsOnly depth next e)
-    if bitsOnly then (tryJnzDiamond bitsOnly next c t e).getD fallback else fallback
+    if bitsOnly then (tryJnzDiamond bitsOnly next c t e).getD (fallback ()) else fallback ()
   | .jump j args =>
-    match unwrapJLabel j with
-    | some l => .jump l (tupIOut args)
-    | none => .hlt
+    Option.casesOn (unwrapJLabel j) .hlt fun l => .jump l (tupIOut args)
   | .ret vs => .ret (tupIOut vs)
   | .exit f args => .exit f (tupIOut args)
   | .hlt => .hlt
@@ -1026,27 +1149,22 @@ and diamonds at arbitrary AST positions (`.group` targets and `.ret`) are conver
     if bitsOnly then
       match sig with
       | [] =>
-        .group
-          (fun Js => ifOptBWith true depth next (bodies (tagLabels depth Js)))
+        .group (fun Js => ifOptBWith true depth next (bodies (tagLabels depth Js)))
           (fun Js => ifOptWith true depth next (k (tagLabels depth Js)))
       | [ts] =>
         .group (sig := [ts])
           (fun Js => ifOptBWith true (depth + 1) next (bodies (tagLabels depth Js)))
-          (fun Js =>
-            (tryShortGroup depth next (bodies (tagLabels depth Js))
-              (k (tagLabels depth Js))).getD
-              (ifOptWith true (depth + 1) next (k (tagLabels depth Js))))
+          (fun Js => (tryShortGroup depth next (bodies (tagLabels depth Js))
+            (k (tagLabels depth Js))).getD
+            (ifOptWith true (depth + 1) next (k (tagLabels depth Js))))
       | _ :: _ :: rest =>
         .group
-          (fun Js =>
-            ifOptBWith true (depth + rest.length + 2) next (bodies (tagLabels depth Js)))
-          (fun Js =>
-            ifOptWith true (depth + rest.length + 2) next (k (tagLabels depth Js)))
+          (fun Js => ifOptBWith true (depth + rest.length + 2) next (bodies (tagLabels depth Js)))
+          (fun Js => ifOptWith true (depth + rest.length + 2) next (k (tagLabels depth Js)))
     else
       match sig with
       | [] =>
-        .group
-          (fun Js => ifOptBWith false depth next (bodies (Js.map fun _ l => .outer l)))
+        .group (fun Js => ifOptBWith false depth next (bodies (Js.map fun _ l => .outer l)))
           (fun Js => ifOptWith false depth next (k (Js.map fun _ l => .outer l)))
       | [ts] =>
         let plan? := checkDiamondWith false depth ts next (k (.loc depth, ()))
@@ -1058,11 +1176,10 @@ and diamonds at arbitrary AST positions (`.group` targets and `.ret`) are conver
             | none => ifOptWith false (depth + 1) next (k (.outer Js.1, ())))
       | _ :: _ :: rest =>
         .group
-          (fun Js =>
-            ifOptBWith false (depth + rest.length + 2) next
-              (bodies (Js.map fun _ l => .outer l)))
-          (fun Js =>
-            ifOptWith false (depth + rest.length + 2) next (k (Js.map fun _ l => .outer l)))
+          (fun Js => ifOptBWith false (depth + rest.length + 2) next
+            (bodies (Js.map fun _ l => .outer l)))
+          (fun Js => ifOptWith false (depth + rest.length + 2) next
+            (k (Js.map fun _ l => .outer l)))
 
 /-- Block-list companion of `ifOptWith`. -/
 @[expose] def ifOptBWith {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}

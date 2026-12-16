@@ -393,25 +393,47 @@ theorem bv32_zeroExtend64_toNat (x : BitVec 32) :
   rw [BitVec.zeroExtend_eq_setWidth]
   exact bv32_setWidth64_toNat x
 
+private theorem bv64_and_not_pow2_sub_one_toNat (x : BitVec 64) (k : Nat) (hk : k ≤ 64) :
+    (x &&& ~~~(BitVec.ofNat 64 (2 ^ k - 1))).toNat = x.toNat - x.toNat % 2 ^ k := by
+  have hrhs : x.toNat - x.toNat % 2 ^ k = (x.toNat >>> k) <<< k := by
+    rw [Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow, Nat.mul_comm]
+    have hdm := Nat.div_add_mod x.toNat (2 ^ k)
+    omega
+  rw [hrhs]
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [BitVec.testBit_toNat, BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_ofNat,
+    Nat.testBit_two_pow_sub_one, Nat.testBit_shiftLeft, Nat.testBit_shiftRight]
+  by_cases hi : i < 64
+  · by_cases hik : i < k
+    · have hge : ¬ (k ≤ i) := Nat.not_le.mpr hik
+      simp [hi, hik, hge]
+    · have hge : k ≤ i := Nat.le_of_not_lt hik
+      have hsub : k + (i - k) = i := Nat.add_sub_of_le hge
+      simp [hi, hik, hge, hsub, BitVec.testBit_toNat]
+  · have hge : k ≤ i := Nat.le_trans hk (Nat.le_of_not_lt hi)
+    have hsub : k + (i - k) = i := Nat.add_sub_of_le hge
+    simp [hi, hge, hsub, BitVec.testBit_toNat, BitVec.getLsbD_of_ge x i (Nat.le_of_not_lt hi)]
+
 theorem bv64_and_not3_toNat (x : BitVec 64) :
-    (x &&& ~~~3#64).toNat = x.toNat - x.toNat % 4 := by
-  grind
+    (x &&& ~~~3#64).toNat = x.toNat - x.toNat % 4 :=
+  bv64_and_not_pow2_sub_one_toNat x 2 (by decide)
 
 theorem bv64_and_not7_toNat (x : BitVec 64) :
-    (x &&& ~~~7#64).toNat = x.toNat - x.toNat % 8 := by
-  grind
+    (x &&& ~~~7#64).toNat = x.toNat - x.toNat % 8 :=
+  bv64_and_not_pow2_sub_one_toNat x 3 (by decide)
 
 theorem bv64_and_not15_toNat (x : BitVec 64) :
-    (x &&& ~~~15#64).toNat = x.toNat - x.toNat % 16 := by
-  grind
+    (x &&& ~~~15#64).toNat = x.toNat - x.toNat % 16 :=
+  bv64_and_not_pow2_sub_one_toNat x 4 (by decide)
 
 theorem bv64_and_not31_toNat (x : BitVec 64) :
-    (x &&& ~~~31#64).toNat = x.toNat - x.toNat % 32 := by
-  grind
+    (x &&& ~~~31#64).toNat = x.toNat - x.toNat % 32 :=
+  bv64_and_not_pow2_sub_one_toNat x 5 (by decide)
 
 theorem bv64_and_not63_toNat (x : BitVec 64) :
-    (x &&& ~~~63#64).toNat = x.toNat - x.toNat % 64 := by
-  grind
+    (x &&& ~~~63#64).toNat = x.toNat - x.toNat % 64 :=
+  bv64_and_not_pow2_sub_one_toNat x 6 (by decide)
 
 /-- Every byte list of length `4 * k` decodes to `k` little-endian `BitVec 32` words. -/
 theorem exists_words32 (k : Nat) (bs : List UInt8) (hlen : bs.length = 4 * k) :
@@ -495,30 +517,68 @@ end LeanQbe.T.FC
 
 end
 
-public meta section
+set_option compiler.extract_closed false
+set_option compiler.reuse false
+set_option genInjectivity false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genCtorIdx false
 
 namespace FC.C0
 
 open Lean Meta
 
+public meta section
+
 initialize c0KindMemoRef : IO.Ref (Std.HashMap Expr (Option Nat)) ← IO.mkRef {}
 
-initialize FC.registerAddrCacheClearer (c0KindMemoRef.set {})
+end
+
+meta section
+
+private initialize c0KindCacheRef : IO.Ref (Array (Expr × Option Nat)) ← IO.mkRef #[]
+
+initialize FC.registerAddrCacheClearer do
+  c0KindMemoRef.set {}
+  c0KindCacheRef.set #[]
+
+private def findCache (t : Expr) (arr : Array (Expr × Option Nat)) :
+    Nat → Nat → Option (Option Nat)
+  | 0, _ => none
+  | rem + 1, i =>
+    let (k, v) := arr[i]!
+    if k == t then some v else findCache t arr rem (i + 1)
+
+private def fastElemBytes? (t : Expr) : Option Nat :=
+  match t.constName? with
+  | some (.str (.str (.str .anonymous "LeanQbe") "T") s) =>
+    if s == "i8" then some 1
+    else if s == "i16" then some 2
+    else if s == "i32" then some 4
+    else if s == "i64" || s == "f64" then some 8
+    else none
+  | _ => none
 
 private def evalElemBytesMemo (t : Expr) : MetaM (Option Nat) := do
+  if let some n := fastElemBytes? t then return some n
   let cacheable := !t.hasFVar && !t.hasMVar && !t.hasLooseBVars
   if cacheable then
-    if let some res := (← c0KindMemoRef.get)[t]? then
+    let arr ← c0KindCacheRef.get
+    if let some res := findCache t arr arr.size 0 then
       return res
   let bytesWhnf ← whnf (mkApp (mkConst ``LeanQbe.T.Ty.bytes) t)
   let n? := match FC.natLit? bytesWhnf with
     | some n => if n > 0 then some n else none
     | none => none
   if cacheable then
-    c0KindMemoRef.modify fun m =>
-      let m := if m.size > 1024 then {} else m
-      m.insert t n?
+    c0KindCacheRef.modify fun arr =>
+      let arr := if arr.size > 1024 then #[] else arr
+      arr.push (t, n?)
   return n?
+
+end
+
+public meta section
 
 /-- Recognises `array (t := t) a xs` for any type `t` whose `t.bytes` evaluates to a positive
 numeral (memoized by `t`). -/
@@ -527,19 +587,19 @@ def arrayKind : FC.Array.Kind := fun e => do
   let t := e.getArg! 0
   let some n ← evalElemBytesMemo t | return none
   let nE := mkNatLit n
-  let hn ← mkEqRefl nE
+  let hn := mkApp2 (mkConst ``Eq.refl [Level.succ Level.zero]) (mkConst ``Nat) nE
   return some {
     addr := e.getArg! 1
     list := e.getArg! 2
     elemBytes := n
     elem := mkApp (mkConst ``LeanQbe.T.cell) t
     arr := mkApp (mkConst ``LeanQbe.T.array) t
-    isArray := mkAppN (mkConst ``LeanQbe.T.FC.array_isArray) #[t, nE, hn]
+    isArray := mkApp3 (mkConst ``LeanQbe.T.FC.array_isArray) t nE hn
   }
 
 @[frameproc LeanQbe.T.array] def arraySlice : FC.FrameProc :=
   FC.Array.proc arrayKind
 
-end FC.C0
-
 end
+
+end FC.C0

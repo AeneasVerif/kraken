@@ -321,6 +321,7 @@ public import LeanQbe.T.Arm64.Native.CtCheck
 public import LeanQbe.T.Arm64.Native.CtEnv
 public import LeanQbe.T.Arm64.Native.CtOpSound
 public import LeanQbe.T.Arm64.Native.CtSem
+public import LeanQbe.T.Arm64.Native.Qbe3WpByteSem
 public import LeanQbe.T.Arm64.Native.Realize
 public import LeanQbe.T.Arm64.Native.RealizeElab
 public import LeanQbe.T.Arm64.Native.RealizeRo
@@ -345,6 +346,7 @@ public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmGuestS03
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmGuestS04
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmGuestS05
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepBezierCert
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepBsp3D
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepDcel2D
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat.Bounds
@@ -366,6 +368,7 @@ public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Lit
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Meta
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.SBatch00
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.SBatch01
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepQuadricSsi
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepRurNfp
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepRurNfp.Bounds
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepRurNfp.Cert

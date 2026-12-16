@@ -902,33 +902,48 @@ never pruned. -/
 private def natSubArgs? (e : Expr) : Option (Expr × Expr) :=
   natBinArgs? ``HSub.hSub ``Nat.sub e
 
-private def collectNatSubExprGo (inOfNat : Bool) :
-    Nat → Expr → Array (Expr × Expr) → Array (Expr × Expr)
-  | 0, _, acc => acc
-  | fuel + 1, e, acc =>
-    let s := e.consumeMData
-    let acc :=
-      if inOfNat then
-        match natSubArgs? s with
-        | some (a, b) =>
-          if arrAny acc (fun p => p.1 == a && p.2 == b) then acc else acc.push (a, b)
-        | none => acc
-      else if isOfNat64 s then
-        collectNatSubExprGo true fuel (argAt s 1) acc
-      else acc
-    match s with
-    | .app f a => collectNatSubExprGo inOfNat fuel a (collectNatSubExprGo inOfNat fuel f acc)
-    | .lam _ d b _ | .forallE _ d b _ =>
-      collectNatSubExprGo inOfNat fuel b (collectNatSubExprGo inOfNat fuel d acc)
-    | .letE _ t v b _ =>
-      let acc := collectNatSubExprGo inOfNat fuel t acc
-      let acc := collectNatSubExprGo inOfNat fuel v acc
-      collectNatSubExprGo inOfNat fuel b acc
-    | .proj _ _ a => collectNatSubExprGo inOfNat fuel a acc
-    | _ => acc
+private def collectNatSubWorkGo :
+    Nat → Array (Bool × Expr) → Array (Option (Bool × Expr)) → Array (Expr × Expr) →
+    Array (Expr × Expr)
+  | 0, _, _, acc => acc
+  | fuel + 1, stk, vis, acc =>
+    if h : 0 < stk.size then
+      let (inOfNat, e) := stk[stk.size - 1]
+      let stk := stk.pop
+      let s := e.consumeMData
+      let slot := (s.hash.toNat * 2 + if inOfNat then 1 else 0) &&& 2047
+      let seen := if hv : slot < vis.size then
+          match vis[slot] with
+          | some (b, prev) => b == inOfNat && prev == s
+          | none => false
+        else false
+      if seen then
+        collectNatSubWorkGo fuel stk vis acc
+      else
+        let vis := if hv : slot < vis.size then vis.set slot (some (inOfNat, s)) else vis
+        let (inOfNat', acc) :=
+          if inOfNat then
+            match natSubArgs? s with
+            | some (a, b) =>
+              let hasPair := arrAny acc fun p => p.1 == a && p.2 == b
+              (true, if hasPair then acc else acc.push (a, b))
+            | none => (true, acc)
+          else if isOfNat64 s then (true, acc)
+          else (false, acc)
+        let stk :=
+          if !inOfNat && inOfNat' then stk.push (true, argAt s 1)
+          else match s with
+            | .app f a => (stk.push (inOfNat', f)).push (inOfNat', a)
+            | .lam _ d b _ | .forallE _ d b _ => (stk.push (inOfNat', d)).push (inOfNat', b)
+            | .letE _ t v b _ => ((stk.push (inOfNat', t)).push (inOfNat', v)).push (inOfNat', b)
+            | .proj _ _ a => stk.push (inOfNat', a)
+            | _ => stk
+        collectNatSubWorkGo fuel stk vis acc
+    else acc
 
 @[noinline] private def collectNatSubPairs (es : Array Expr) : Array (Expr × Expr) :=
-  arrFold es #[] fun acc root => collectNatSubExprGo false 128 root acc
+  let initStk := arrFold es (Array.mkEmpty es.size) fun stk r => stk.push (false, r)
+  collectNatSubWorkGo 65536 initStk (Array.replicate 2048 none) #[]
 
 private abbrev SubProofList := Array (Expr × Expr × Expr)
 
@@ -968,22 +983,25 @@ private abbrev Bv64Rewrite := Option (Expr × Expr × Bool)
     return some (e', ← mkExpEq pf e0 e', false)
   return none
 
-@[noinline] private def bv64SimpShiftLeftPure (e0 : Expr) : Bv64Rewrite :=
-  if !(e0.getAppNumArgs == 6 && isBv64Type (argAt e0 0) && isBv64Type (argAt e0 2)) then none
-  else
-    let tyR := argAt e0 1; let lhs := argAt e0 4; let rhs := argAt e0 5
-    match evalBvShiftAmt? tyR rhs with
-    | none => none
-    | some sh =>
-      if !(sh < 64) then none
-      else
-        let (shExp, pf) :=
-          if tyR.isConstOf ``Nat then
-            (rhs, mkApp2 (mkAcConst "bv64_shiftLeft_nat_eq_mul") lhs rhs)
-          else
-            let w' := tyR.appArg!
-            (mkToNat w' rhs, mkApp3 (mkAcConst "bv64_shiftLeft_bv_eq_mul") w' lhs rhs)
-        some (mkBv64Mul lhs (mkOfNat64 (mkNatPow2E shExp)), pf, false)
+@[noinline] private def bv64SimpShiftLeft (e0 : Expr) : MetaM Bv64Rewrite := do
+  if !(e0.getAppNumArgs == 6 && isBv64Type (argAt e0 0) && isBv64Type (argAt e0 2)) then
+    return none
+  let tyR := argAt e0 1; let lhs := argAt e0 4; let rhs := argAt e0 5
+  let some sh := evalBvShiftAmt? tyR rhs | return none
+  if !(sh < 64) then return none
+  let (shExp, pf) :=
+    if tyR.isConstOf ``Nat then
+      (rhs, mkApp2 (mkAcConst "bv64_shiftLeft_nat_eq_mul") lhs rhs)
+    else
+      let w' := tyR.appArg!
+      (mkToNat w' rhs, mkApp3 (mkAcConst "bv64_shiftLeft_bv_eq_mul") w' lhs rhs)
+  let lhsTy ← inferType lhs
+  let ty0 := if isBv64Type lhsTy then mkBv64Ty else lhsTy
+  let inst := mkApp2 (mkConst ``instHMul [Level.zero]) ty0
+    (mkApp (mkConst ``BitVec.instMul) (mkSymNatLit 64))
+  let e' := mkApp6 (mkConst ``HMul.hMul [Level.zero, Level.zero, Level.zero])
+    ty0 mkBv64Ty ty0 inst lhs (mkOfNat64 (mkNatPow2E shExp))
+  return some (e', pf, false)
 
 @[noinline] private def wrapEqPre (hPre? : Option Expr) (h : Expr) : MetaM Expr :=
   match hPre? with | none => pure h | some hp => mkEqTrans hp h
@@ -1082,7 +1100,7 @@ private abbrev Bv64Rewrite := Option (Expr × Expr × Bool)
     if e0.getAppNumArgs == 3 && natLitEq (argAt e0 1) 64 then
       return ← bv64SimpSetWidth e0 (argAt e0 0) (argAt e0 2)
     return none
-  | ``HShiftLeft.hShiftLeft => return bv64SimpShiftLeftPure e0
+  | ``HShiftLeft.hShiftLeft => bv64SimpShiftLeft e0
   | ``HShiftRight.hShiftRight => bv64SimpShiftRight e0
   | ``Nat.shiftRight =>
     if e0.getAppNumArgs == 2 && evalNatEq (argAt e0 1) 0 then

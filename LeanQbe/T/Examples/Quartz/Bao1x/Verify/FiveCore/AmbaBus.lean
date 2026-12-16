@@ -13,9 +13,9 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.System
 # Conservative Asynchronous AMBA Bus Model for Baochip-1x VexRiscv ↔ BIO
 (`LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.AmbaBus`)
 
-Synthesized from a 5-model independent standards & RTL audit against ARM AMBA
-(AXI4/AXI4-Lite IHI 0022, AHB IHI 0033, APB IHI 0024) and the taped-out Baochip-1x
-(`tapeout-a1`) interconnect (`cram_axi` → `p_axi_*` → Daric AHB/APB → `bio_bdma` `apbper[4..12]`):
+Synthesized against ARM AMBA specifications (AXI4/AXI4-Lite IHI 0022, AHB IHI 0033, APB IHI 0024)
+and the taped-out Baochip-1x (`tapeout-a1`) interconnect (`cram_axi` → `p_axi_*` → Daric AHB/APB →
+`bio_bdma` `apbper[4..12]`):
 
 1. **Explicit Hardware Assumption Ledger (`Bao1xBusAssumptions`):**
    Surfaces all 6 hardware/system assumptions (`A1 ClockOK`, `A2 DaricFabricFaithful`,
@@ -29,18 +29,26 @@ Synthesized from a 5-model independent standards & RTL audit against ARM AMBA
 3. **Minimal Auditable Bus State (`AmbaBusState`) & Per-Address FIFO (`CanCommit`):**
    - Single flat tagged queue `wq : List (Nat × BusOp)` with 1-line per-address FIFO
      (`CanCommit`), permitting arbitrary cross-address/cross-slave/CDC reordering.
-   - Unreset `pclkSnap : PclkSnap` (`PclkGlue.HostReadbackSync`) and unreset
-     `imemLatch : BitVec 32` (`HostSyncGlue.host_mem_rdata`) — NO default `0` values!
-   - `pclkCtrlEn : BitVec 4` (`apb_ac2r` `pclk`-domain readback shadow) and
-     `restartActive : BitVec 4` (deferred `a_restart` / `cdc_blinded` hazard window).
+   - Unreset `pclkSnap : PclkSnap` (`pclk`-domain status/FIFO readback latches) and unreset
+     `imemLatch : BitVec 32` (`host_mem_rdata`) — NO default `0` values!
+   - `pclkCtrlEn : BitVec 4` (`apb_ac2r` `pclk`-domain readback shadow),
+     `restartActive : BitVec 4` (split `a_restart` / `cdc_blinded` hazard window), and
+     sticky 1-bit `cfgTainted : Bool` (latched on unmodeled/malformed config writes for
+     multi-step post-havoc trace inclusion).
 4. **Total Pure-Safety Transition Relation (`AmbaBusStep`, zero vacuity) & Separated
    Liveness (`BusFair`):**
-   - Early `BRESP`/posting on `store`; blocking `load` may overtake any posted ops in `wq`;
+   - Early `BRESP`/posting on `store` with relational `NextPclkCtrlEnRel` (havoc on partial-strobe
+     or sub-word `SFR_CTRL` writes); blocking `load` may overtake any posted ops in `wq`;
      `SFR_RXF*` reads from `pclkSnap` and posts `.fifoPop`; `IMEM` reads return
-     `val ∈ {fresh, imemLatch}` and always refresh `imemLatch' := fresh`; malformed/out-of-spec
+     `val ∈ {fresh, imemLatch}` and always refresh `imemLatch' := fresh`; `SnapOfBioRel`
+     conservatively models registered `aggregated_events[31:24]` lag; `applyRestartReset` +
+     `finishRestart` model the split `aclk`-reset / `pclk`-ack restart window; `clkdiv_restart`
+     (`SFR_CTRL[11:8] ≠ 0`), concurrent same-core IMEM / same-FIFO writes, and malformed/unmodeled
      accesses havoc totally (`PSLVERR = 0`).
    - Proves `ambaBus_store_total`, `ambaBus_load_total`, `canCommit_head`,
-     `imem_double_read_exact`, and `imem_load_verify_sound` strictly `<= std3`.
+     `imem_double_read_exact`, `imem_load_verify_sound`,
+     `ambaBus_store_sfrCtrl_partialStrb_allows_update`, and
+     `ambaBus_restart_clears_fifo_while_active` strictly `<= std3`.
 -/
 
 set_option autoImplicit false
@@ -60,31 +68,49 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
 `AmbaBusStep` conservatively overapproximates taped-out Baochip-1x (`tapeout-a1`) silicon.
 Zero assumptions are buried inside transition rules. -/
 structure Bao1xBusAssumptions where
-  /-- **A1 (`ClockOK`):** `bio_bdma` `aclk` and `pclk` are free-running, synchronous, with
-      `f_aclk ≥ 2 * f_pclk` (every APB `SETUP`/`ACCESS` spans ≥ 2 `aclk` edges so `PerCoreGlue`
-      IMEM writes avoid drop/address-skew corruption and `CdcL2pBank` captures every pulse),
-      and CGU/RCU clocks remain stable during execution. -/
+  /-- **A1 (`ClockOK`):** `bio_bdma` clocks are free-running, synchronous, CGU-derived with
+      `f_aclk ≥ 3 * f_pclk` (so `cdc_level_to_pulse` 3-FF synchronizers capture every APB pulse
+      and the 2-FF IMEM synchronizer avoids drop/address-skew corruption), shared gated
+      `hclk = dmaclk`, and BIO clock gate (`iclksubgate[7]`) enabled and stable during execution,
+      with synchronous STA capture for `pclk` status latches (`pclkSnap`). Note: hardware reset
+      defaults CGU dividers to equal frequencies (`1:1`), requiring firmware CGU initialization
+      before the first BIO access (verified `8:1` + `iclksubgate[7] = 1` in
+      `Boot0ClockInitProof.lean`). -/
   clockOk              : Prop
-  /-- **A2 (`DaricFabricFaithful`):** Daric `p_axi_* → apbper[4..12]` (`NIC-400` →
-      `axi_ahb_bdg` → `ahb_syncdown` → `ahb_bmxif` → `apb_bdg` → `apb_mux`) delivers each
-      aligned 32-bit `cram_axi` `adapter0` AXI4-Lite beat 1:1 without merging, splitting,
-      duplicating, dropping, aliasing, or `AxPROT=0b010` filtering. (`cram_axi` `qAxiCrossbar`
-      + `adapter0` stripping `DbusAxi.AxCACHE = 0xF` is proven directly in Quartz.) -/
+  /-- **A2 (`DaricFabricFaithful`):** Daric `p_axi_* → apbper[4..12]` (single-outstanding
+      AXI4-Lite → AXI-to-AHB bridge + AHB sync-down → core AHB mux → core AHB matrix →
+      peripheral-subsystem AHB sync-down → peripheral-subsystem AHB matrix → AHB address demux →
+      AHB-to-APB bridge with `WB = 0` → APB mux → `apbper[4..12]`) delivers each aligned
+      contiguous-strobe VexRiscv beat 1:1 without merging, splitting, duplicating, dropping,
+      aliasing, or `AxPROT`/`HPROT` filtering, with VexRiscv stalling reads while
+      `pendingWrites ≠ 0`. (`cram_axi` `qAxiCrossbar` + `adapter0` stripping
+      `DbusAxi.AxCACHE = 0xF` is proven directly in Quartz.) -/
   daricFabricFaithful  : Prop
-  /-- **A3 (`SoleBioHost`):** Other SoC bus masters (uDMA, USB, JTAG debug, and BIO BDMA)
-      do not access `0x5012_4000..0x5012_CFFF` or VexRiscv's M2 SRAM mailbox slots. -/
+  /-- **A3 (`SoleBioHost`):** Firmware/system configuration discipline assumption (not
+      hardware-enforced): NVR core-select enables VexRiscv while holding the alternate CPU core
+      in reset, and other masters capable of reaching the BIO APB window or VexRiscv's M2 SRAM
+      mailbox (main DMA, cryptographic engine, JTAG debug, alternate CPU core, and BIO BDMA)
+      remain quiescent on `0x5012_4000..0x5012_CFFF` and VexRiscv mailbox slots. -/
   soleBioHost          : Prop
-  /-- **A4 (`BioResetOK`):** `reset_n` was held low for ≥ 4 `aclk` and ≥ 3 `pclk` cycles
-      before the first BIO access (initializing resettable FFs and clearing unreset CDC
-      synchronizers; `bioram1kx32`, `pclkSnap`, and `imemLatch` remain arbitrary!). -/
+  /-- **A4 (`BioResetOK`):** `reset_n` was held low for ≥ 4 `aclk` and ≥ 3 `pclk` cycles before
+      the first BIO access in functional non-test mode (scan/ATPG and BIST reset bypasses
+      inactive), initializing resettable registers (`sfr_dmareq_map = 0`, `sfr_etype = 0`, etc.)
+      and flushing unreset CDC synchronizers; `bioram1kx32`, `imemLatch`, and `pclkSnap`
+      (including unreset FIFO output stage `fdout`) remain conservatively unconstrained in
+      `AmbaBusState.Init`. -/
   bioResetOk           : Prop
-  /-- **A5 (`BioFirstEnableBenign`, E15):** Until its first `a_restart` completes, a newly
-      enabled BIO core has no shared-state side effects and is unstalled so synchronous
-      `a_restart` resets `picorv32` cleanly. -/
+  /-- **A5 (`BioFirstEnableBenign`, E15):** Newly enabled or restarted BIO cores have no
+      shared-state side effects and remain unstalled during the `ctl_action_sync → a_restart`
+      window (so synchronous `a_restart` resets `picorv32` cleanly), and consecutive `SFR_CTRL`
+      writes are separated by the `cdc_blinded` `ctl_action_sync_ack` recovery window
+      (`≥ 4 pclk + 3 aclk`, e.g., `≥ 2` intervening blocking APB transfers). -/
   bioFirstEnableBenign : Prop
-  /-- **A6 (`BioProgramDiscipline`):** Provable obligations discharged on all 4 BIO firmware
-      programs: Tier-1 `bioRefinableInstr`, `NoExt` (`addr[31:28] = 0`), and `BioMachine` §4
-      per-`aclk` single-writer FIFO/event freedom. -/
+  /-- **A6 (`BioProgramDiscipline`):** Tier-1 `bioRefinableInstr`, `NoExt` (`addr[31:28] = 0`,
+      ensuring unmodeled Path B external master accesses remain quiescent), per-`aclk`
+      single-writer FIFO/event freedom (`BioMachine` §4) including dynamic host-vs-core causal
+      disjointness (preventing same-`aclk` host-vs-core FIFO/event priority drops), and polling
+      discipline avoiding single-cycle `SFR_FLEVEL = 1` FIFO-refill transients without causal
+      event synchronization. -/
   bioProgramDiscipline : Prop
 
 /-- Conjunctive precondition asserting all 6 hardware/system bus assumptions. -/
@@ -94,12 +120,18 @@ def Bao1xBusAssumptions.holds (a : Bao1xBusAssumptions) : Prop :=
 
 /-- Canonical human-readable ledger of the 6 Baochip-1x AMBA bus assumptions. -/
 def canonicalBusAssumptionList : List (String × String) :=
-  [ ("A1 ClockOK",              "Free-running sync aclk/pclk, f_aclk >= 2*f_pclk, stable CGU")
-  , ("A2 DaricFabricFaithful",  "1:1 non-merging/dropping Daric p_axi->apbper[4..12], no PROT")
-  , ("A3 SoleBioHost",          "uDMA/USB/JTAG/BIO-BDMA quiescent on BIO pages & Vex mailbox")
-  , ("A4 BioResetOK",           "reset_n low >= 4 aclk and >= 3 pclk before first BIO access")
-  , ("A5 BioFirstEnableBenign", "E15: newly enabled cores side-effect-free & unstalled pre-rst")
-  , ("A6 BioProgramDiscipline", "bioRefinableInstr, NoExt, BioMachine s4 single-writer freedom") ]
+  [ ("A1 ClockOK",
+     "Sync CGU clocks f_aclk>=3*f_pclk (post-1:1 init), hclk=dmaclk, iclksubgate[7]=1, STA")
+  , ("A2 DaricFabricFaithful",
+     "1:1 single-out AXI4L->AHB->APB (WB=0)->apbper[4..12], no PROT, read-stall pendingWr")
+  , ("A3 SoleBioHost",
+     "FW/sys discipline: NVR Vex-select; DMA/crypto/JTAG/alt-CPU/BDMA quiescent on BIO+M2")
+  , ("A4 BioResetOK",
+     "Non-test reset_n low >=4 aclk & >=3 pclk; SFRs reset; RAM/imemLatch/pclkSnap/fdout arb")
+  , ("A5 BioFirstEnableBenign",
+     "E15 unstalled/side-effect-free pre-rst; SFR_CTRL writes spaced >=4 pclk+3 aclk")
+  , ("A6 BioProgramDiscipline",
+     "bioRefinableInstr, NoExt, s4/host-core causal disjointness, no FLEVEL=1 transient poll") ]
 
 theorem canonicalBusAssumptionList_count : canonicalBusAssumptionList.length = 6 := rfl
 
@@ -294,7 +326,11 @@ def decodeBioWrite (port : BioPort) (off : BitVec 12) (data : BitVec 32) : Optio
     match port with
     | .sfr =>
       match off with
-      | 0x000#12 => some (.setCoreCtrl (data.extractLsb' 0 4) (data.extractLsb' 4 4))
+      | 0x000#12 =>
+        if data.extractLsb' 8 4 == 0#4 then
+          some (.setCoreCtrl (data.extractLsb' 0 4) (data.extractLsb' 4 4))
+        else
+          none
       | 0x010#12 => some (.pushFifo ⟨0, by decide⟩ data)
       | 0x014#12 => some (.pushFifo ⟨1, by decide⟩ data)
       | 0x018#12 => some (.pushFifo ⟨2, by decide⟩ data)
@@ -420,8 +456,9 @@ def BusOp.sameKey : BusOp → BusOp → Bool
   | .fifoPop f1, .fifoPop f2 => f1 == f2
   | _, _                     => false
 
-/-- Unreset `PclkGlue.HostReadbackSync` (`pclk`-domain readback latches).
-Deliberately carries NO default `0` values so every proof quantifies over arbitrary reset state! -/
+/-- Unreset `pclk`-domain status and FIFO readback latches (`SFR_EVENT_STATUS`, `SFR_FLEVEL`,
+FIFO output stage `fdout`). Deliberately carries NO default `0` values so every proof quantifies
+over arbitrary reset state! -/
 structure PclkSnap where
   eventStatus : BitVec 32
   flevel      : BitVec 16
@@ -435,17 +472,25 @@ structure AmbaBusState where
   next          : Nat
   /-- `pclk`-domain shadow of `SFR_CTRL[3:0]` (`apb_ac2r.regularBits[3:0]`). -/
   pclkCtrlEn    : BitVec 4
-  /-- Unreset `PclkGlue` snapshot (`SFR_EVENT_STATUS`, `SFR_FLEVEL`, `SFR_RXF*`). -/
+  /-- Unreset `pclk`-domain snapshot (`SFR_EVENT_STATUS`, `SFR_FLEVEL`, `SFR_RXF*`). -/
   pclkSnap      : PclkSnap
-  /-- Unreset shared `HostSyncGlue.host_mem_rdata` IMEM readback latch. -/
+  /-- Unreset shared IMEM readback latch (`host_mem_rdata`). -/
   imemLatch     : BitVec 32
   /-- Active deferred `a_restart[3:0]` / `cdc_blinded` hazard window. -/
   restartActive : BitVec 4
+  /-- Sticky 1-bit latch set whenever an unmodeled/malformed write taints hidden config state. -/
+  cfgTainted    : Bool := false
 
 /-- Post-reset initial bus state predicate (`A4 BioResetOK`): queue empty, `pclkCtrlEn = 0`,
-`restartActive = 0`, while unreset `pclkSnap` and `imemLatch` are **unconstrained**. -/
+`restartActive = 0`, `cfgTainted = false`, while unreset `pclkSnap` and `imemLatch` are
+**unconstrained**. -/
 def AmbaBusState.Init (b : AmbaBusState) : Prop :=
-  b.wq = [] ∧ b.pclkCtrlEn = 0#4 ∧ b.restartActive = 0#4
+  b.wq = [] ∧ b.pclkCtrlEn = 0#4 ∧ (b.restartActive, b.cfgTainted) = (0#4, false)
+
+theorem AmbaBusState.Init.iff (b : AmbaBusState) :
+    b.Init ↔ b.wq = [] ∧ b.pclkCtrlEn = 0#4 ∧ b.restartActive = 0#4 ∧ b.cfgTainted = false := by
+  dsimp only [AmbaBusState.Init]
+  simp [Prod.mk.injEq]
 
 /-- 1-line Per-Address FIFO eligibility: entry `i` may commit iff no strictly older pending
 operation in `q` shares the same key (permitting arbitrary cross-address/cross-slave reordering). -/
@@ -485,64 +530,105 @@ inductive BusLabel where
 def hasPendingPop (q : List (Nat × BusOp)) (fid : FifoId) : Bool :=
   q.any fun p => p.2 == .fifoPop fid
 
+/-- Whether a posted queue entry is a write targeting BIO core `cid`'s IMEM APB slave page. -/
+def isWriteToImemPort (cid : CoreId) (entry : Nat × BusOp) : Bool :=
+  match entry.2 with
+  | .write bw =>
+    match decodeBioPort bw.addr with
+    | some (.imem c, _) => c == cid
+    | _ => false
+  | .fifoPop _ => false
+
+/-- Whether a posted queue entry is a modeled FIFO push targeting FIFO `fid`
+(either via main `SFR_TXF{fid}` or via the per-core FIFO alias page). -/
+def isWriteToFifoId (fid : FifoId) (entry : Nat × BusOp) : Bool :=
+  match entry.2 with
+  | .write bw =>
+    match decodeBioWriteAddr (bw.addr &&& ~~~3#32) bw.data with
+    | some (.pushFifo f _) => f == fid
+    | _ => false
+  | .fifoPop _ => false
+
+/-- Whether a posted `BusOp` is a modeled, aligned, full-strobe BIO operation
+(unmodeled/malformed operations latch `cfgTainted := true` on commit for multi-step
+post-havoc trace inclusion). -/
+def isModeledBusOp : BusOp → Bool
+  | .fifoPop _ => true
+  | .write w   =>
+    (w.addr &&& 3#32 == 0#32) && (w.strb == 0xF#4) && (decodeBioWriteAddr w.addr w.data).isSome
+
+/-- Whether posting store `w` hits the `SFR_CTRL` word with partial strobe or sub-word address. -/
+def storeTaintsCfg (w : BusWrite) : Bool :=
+  (w.addr &&& ~~~3#32 == HW_BIO_SFR_CTRL) && !(w.addr == HW_BIO_SFR_CTRL && w.strb == 0xF#4)
+
 /-- Semantics of committing one posted `BusOp` onto `(bio, imemLatch, restartActive)`.
-Out-of-spec, contending, or hazard-window operations transition totally (havoc = `True`). -/
+Out-of-spec, contending, tainted, or hazard-window ops transition totally (havoc = `True`). -/
 def CommitOpSem (b : AmbaBusState) (bio : BioSystem) (op : BusOp)
     (bio' : BioSystem) (imemLatch' : BitVec 32) (restartActive' : BitVec 4) : Prop :=
-  match op with
-  | .write w =>
-    if w.addr &&& 3#32 = 0#32 ∧ w.strb = 0xF#4 then
-      match decodeBioWriteAddr w.addr w.data with
-      | some (.setCoreCtrl en rst) =>
-        if b.restartActive = 0#4 ∧ (rst &&& ~~~en) = 0#4 then
-          bio' = applyHostAction bio (.setCoreCtrl en 0#4) ∧
-          imemLatch' = b.imemLatch ∧
-          restartActive' = rst
-        else
-          True
-      | some (.pushFifo fid v) =>
-        if b.restartActive.getLsbD fid.val = false ∧
-            (bio.shared.fifos.get fid).writable = true then
-          bio' = applyHostAction bio (.pushFifo fid v) ∧
+  if b.cfgTainted = true then
+    True
+  else
+    match op with
+    | .write w =>
+      if w.addr &&& 3#32 = 0#32 ∧ w.strb = 0xF#4 then
+        match decodeBioWriteAddr w.addr w.data with
+        | some (.setCoreCtrl en rst) =>
+          if b.restartActive = 0#4 ∧ (rst &&& ~~~en) = 0#4 then
+            bio' = applyHostAction bio (.setCoreCtrl en 0#4) ∧
+            imemLatch' = b.imemLatch ∧
+            restartActive' = rst
+          else
+            True
+        | some (.pushFifo fid v) =>
+          if b.restartActive.getLsbD fid.val = false ∧
+              (bio.shared.fifos.get fid).writable = true ∧
+              b.wq.countP (isWriteToFifoId fid) ≤ 1 then
+            bio' = applyHostAction bio (.pushFifo fid v) ∧
+            imemLatch' = b.imemLatch ∧
+            restartActive' = b.restartActive
+          else
+            True
+        | some (.writeImem cid word d) =>
+          if b.wq.countP (isWriteToImemPort cid) ≤ 1 then
+            bio' = applyHostAction bio (.writeImem cid word d) ∧
+            restartActive' = b.restartActive
+          else
+            True
+        | some (.clearFifos mask) =>
+          if b.restartActive = 0#4 then
+            bio' = applyHostAction bio (.clearFifos mask) ∧
+            imemLatch' = b.imemLatch ∧
+            restartActive' = b.restartActive
+          else
+            True
+        | some (.setEvents mask) =>
+          bio' = applyHostAction bio (.setEvents mask) ∧
           imemLatch' = b.imemLatch ∧
           restartActive' = b.restartActive
-        else
-          True
-      | some (.writeImem cid word d) =>
-        bio' = applyHostAction bio (.writeImem cid word d) ∧
-        restartActive' = b.restartActive
-      | some (.clearFifos mask) =>
-        if b.restartActive = 0#4 then
-          bio' = applyHostAction bio (.clearFifos mask) ∧
+        | some (.clearEvents mask) =>
+          bio' = applyHostAction bio (.clearEvents mask) ∧
           imemLatch' = b.imemLatch ∧
           restartActive' = b.restartActive
-        else
-          True
-      | some (.setEvents mask) =>
-        bio' = applyHostAction bio (.setEvents mask) ∧
+        | _ => True
+      else
+        True
+    | .fifoPop fid =>
+      if b.restartActive.getLsbD fid.val = false ∧
+          (bio.shared.fifos.get fid).readable = true then
+        bio' = applyHostAction bio (.popFifo fid) ∧
         imemLatch' = b.imemLatch ∧
         restartActive' = b.restartActive
-      | some (.clearEvents mask) =>
-        bio' = applyHostAction bio (.clearEvents mask) ∧
-        imemLatch' = b.imemLatch ∧
-        restartActive' = b.restartActive
-      | _ => True
-    else
-      True
-  | .fifoPop fid =>
-    if b.restartActive.getLsbD fid.val = false ∧
-        (bio.shared.fifos.get fid).readable = true then
-      bio' = applyHostAction bio (.popFifo fid) ∧
-      imemLatch' = b.imemLatch ∧
-      restartActive' = b.restartActive
-    else
-      True
+      else
+        True
 
 /-- Semantics of a blocking VexRiscv M0 IO load on a BIO address (`May overtake b.wq!`).
-Out-of-spec / unaligned / non-32-bit / unmapped loads havoc totally (`PSLVERR = 0`). -/
+Out-of-spec / unaligned / non-32-bit / unmapped loads havoc totally (`PSLVERR = 0`); once
+`b.cfgTainted = true`, loads havoc totally while preserving `b'.cfgTainted = true`. -/
 def LoadBioSem (b : AmbaBusState) (bio : BioSystem) (addr : BitVec 32) (bits : Nat)
     (val : BitVec 32) (ok : Bool) (b' : AmbaBusState) (bio' : BioSystem) : Prop :=
-  if addr &&& 3#32 = 0#32 ∧ bits = 32 then
+  if b.cfgTainted = true then
+    b'.cfgTainted = true
+  else if addr &&& 3#32 = 0#32 ∧ bits = 32 then
     match decodeBioRead addr with
     | .sfrCtrl =>
       ok = true ∧ val = b.pclkCtrlEn.zeroExtend 32 ∧ b' = b ∧ bio' = bio
@@ -588,25 +674,94 @@ def nextPclkCtrlEn (cur : BitVec 4) (w : BusWrite) : BitVec 4 :=
   else
     cur
 
+/-- Conservative next-state relation for `pclkCtrlEn` on a posted store `w`:
+exact `w.data[3:0]` on aligned full-word `SFR_CTRL` writes (`strb = 0xF`),
+unconstrained (havoc) on partial-strobe or sub-word writes to the `SFR_CTRL` word
+(covering APB slaves that ignore `PSTRB` and bridges that word-align `PADDR[1:0]`),
+and unchanged on all other addresses. -/
+def NextPclkCtrlEnRel (cur : BitVec 4) (w : BusWrite) (nxt : BitVec 4) : Prop :=
+  if (w.addr &&& ~~~3#32) = HW_BIO_SFR_CTRL then
+    (w.addr = HW_BIO_SFR_CTRL ∧ w.strb = 0xF#4) → nxt = w.data.extractLsb' 0 4
+  else
+    nxt = cur
+
+theorem nextPclkCtrlEn_rel (cur : BitVec 4) (w : BusWrite) :
+    NextPclkCtrlEnRel cur w (nextPclkCtrlEn cur w) := by
+  dsimp only [NextPclkCtrlEnRel, nextPclkCtrlEn]
+  split
+  · rintro ⟨hA, hS⟩; simp [hA, hS]
+  · rename_i hNe
+    have hNeAddr : w.addr ≠ HW_BIO_SFR_CTRL := by
+      intro hEq; rw [hEq] at hNe; exact hNe (by decide)
+    simp [hNeAddr]
+
+theorem storeTaintsCfg_aligned_full {addr data : BitVec 32} (hAl : (addr &&& 3#32) = 0#32) :
+    storeTaintsCfg { addr := addr, data := data, strb := 0xF#4 } = false := by
+  dsimp only [storeTaintsCfg]
+  have hMask : (addr &&& ~~~3#32) = addr := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    rw [BitVec.getLsbD_and, BitVec.getLsbD_not]
+    by_cases h01 : i < 2
+    · have hz := congrArg (fun x => x.getLsbD i) hAl
+      have h3 : (3#32).getLsbD i = true := by match i, h01 with | 0, _ | 1, _ => decide
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_zero, h3, Bool.and_true] at hz
+      rw [hz, h3]; rfl
+    · have h3 : (3#32).getLsbD i = false := by
+        simp only [BitVec.getLsbD, BitVec.toNat_ofNat, Nat.testBit, Nat.shiftRight_eq_div_pow]
+        have hp : 4 ≤ 2 ^ i := by
+          have := Nat.pow_le_pow_right (by omega : 0 < 2) (by omega : 2 ≤ i); omega
+        have hd : 3 / 2 ^ i = 0 := Nat.div_eq_of_lt (by omega)
+        simp [show 3 % 2 ^ 32 = 3 from rfl, hd]
+      simp only [hi, decide_true, h3, Bool.not_false, Bool.and_true]
+  rw [hMask]
+  cases h : (addr == HW_BIO_SFR_CTRL) <;> simp
+
 /-- Fresh `pclk`-domain snapshot sampled from `bio`. -/
 def snapOfBio (bio : BioSystem) : PclkSnap :=
   { eventStatus := hostReadEvents bio
     flevel      := hostReadFlevel bio
     fdout       := hostPeekFifo bio }
 
+/-- Conservative `pclk` snapshot relation: exact `flevel`, `fdout`, and `eventStatus[23:0]`;
+`eventStatus[31:24]` matches `hostReadEvents` when `fifoEvents = {}` (reset default) and
+is unconstrained when FIFO-level event triggers are configured (covering registered lag). -/
+def SnapOfBioRel (bio : BioSystem) (snap : PclkSnap) : Prop :=
+  snap.flevel = hostReadFlevel bio ∧
+  snap.fdout = hostPeekFifo bio ∧
+  snap.eventStatus.extractLsb' 0 24 = (hostReadEvents bio).extractLsb' 0 24 ∧
+  (bio.shared.fifoEvents = {} → snap.eventStatus = hostReadEvents bio)
+
+theorem snapOfBio_rel (bio : BioSystem) : SnapOfBioRel bio (snapOfBio bio) :=
+  ⟨rfl, rfl, rfl, fun _ => rfl⟩
+
+theorem snapOfBioRel_eventStatus_getLsbD {bio : BioSystem} {snap : PclkSnap}
+    (hRel : SnapOfBioRel bio snap) {i : Nat} (hi : i < 24) :
+    snap.eventStatus.getLsbD i = (hostReadEvents bio).getLsbD i := by
+  have hBit := congrArg (fun v => v.getLsbD i) hRel.2.2.1
+  simpa [BitVec.getLsbD_extractLsb', hi] using hBit
+
+theorem applyRestartReset_absurd_of_zero {mask : BitVec 4}
+    (hNz : mask ≠ 0#4) (hSub : (mask &&& ~~~0#4) = 0#4) : False := by
+  revert mask hNz hSub; decide
+
 /-- Total, pure-safety asynchronous AMBA bus transition relation connecting VexRiscv M0
 (`0x5012_4000..0x5012_CFFF`) and the 4-core BIO subsystem (`BioSystem`). -/
 inductive AmbaBusStep :
     AmbaBusState × BioSystem → BusLabel → AmbaBusState × BioSystem → Prop where
-  /-- 1. Posted Vex store (`DbusAxi` early `BRESP`, ignored `bResp`); updates `pclkCtrlEn` on
-      aligned full-strobe `SFR_CTRL` writes. Always enabled on `IsBioM0Addr w.addr`. -/
-  | store (b : AmbaBusState) (bio : BioSystem) (w : BusWrite)
-      (hAddr : IsBioM0Addr w.addr) :
+  /-- 1. Posted Vex store (`DbusAxi` early `BRESP`, ignored `bResp`); updates `pclkCtrlEn`
+      relationally (`NextPclkCtrlEnRel`, havoc on partial-strobe/sub-word `SFR_CTRL` writes or
+      tainted state) and latches `cfgTainted` on malformed `SFR_CTRL` writes. Always enabled on
+      `IsBioM0Addr w.addr`. -/
+  | store (b : AmbaBusState) (bio : BioSystem) (w : BusWrite) (pclkCtrlEn' : BitVec 4)
+      (hAddr : IsBioM0Addr w.addr)
+      (hCtrl : b.cfgTainted = true ∨ NextPclkCtrlEnRel b.pclkCtrlEn w pclkCtrlEn') :
       AmbaBusStep (b, bio) (.store w)
         ({ b with wq := b.wq ++ [(b.next, .write w)],
                   next := b.next + 1,
-                  pclkCtrlEn := nextPclkCtrlEn b.pclkCtrlEn w }, bio)
-  /-- 2. Commit any per-address-FIFO-eligible posted operation from `b.wq`. -/
+                  pclkCtrlEn := pclkCtrlEn',
+                  cfgTainted := b.cfgTainted || storeTaintsCfg w }, bio)
+  /-- 2. Commit any per-address-FIFO-eligible posted operation from `b.wq`; latches
+      `cfgTainted` if the committed operation is unmodeled or malformed. -/
   | commitOp (b : AmbaBusState) (bio bio' : BioSystem) (i : Fin b.wq.length)
       (imemLatch' : BitVec 32) (restartActive' : BitVec 4)
       (hFifo : CanCommit b.wq i)
@@ -614,25 +769,37 @@ inductive AmbaBusStep :
       AmbaBusStep (b, bio) .tau
         ({ b with wq := b.wq.eraseIdx i.val,
                   imemLatch := imemLatch',
-                  restartActive := restartActive' }, bio')
-  /-- 3. Close active `a_restart[3:0]` window atomically (`ctl_action_sync_ack`), resetting
+                  restartActive := restartActive',
+                  cfgTainted := b.cfgTainted || !isModeledBusOp (b.wq[i]).2 }, bio')
+  /-- 3a. Apply core and FIFO reset on any nonempty subset of `b.restartActive` while
+      the restart window remains open (models `a_restart` clearing cores and FIFOs on
+      `aclk` before the `pclk` self-clear acknowledge closes `restartActive`). -/
+  | applyRestartReset (b : AmbaBusState) (bio : BioSystem) (mask : BitVec 4)
+      (hNz  : mask ≠ 0#4)
+      (hSub : (mask &&& ~~~b.restartActive) = 0#4) :
+      AmbaBusStep (b, bio) .tau
+        (b, applyHostAction bio (.setCoreCtrl (packCoreEn bio.coreEnabled) mask))
+  /-- 3b. Close active `a_restart[3:0]` window atomically (`ctl_action_sync_ack`), resetting
       all selected BIO cores and FIFOs together while preserving `coreEnabled`. -/
   | finishRestart (b : AmbaBusState) (bio : BioSystem) (hAct : b.restartActive ≠ 0#4) :
       AmbaBusStep (b, bio) .tau
         ({ b with restartActive := 0#4 },
          applyHostAction bio (.setCoreCtrl (packCoreEn bio.coreEnabled) b.restartActive))
-  /-- 4. Atomically snapshot `aclk` status/FIFO outputs into `pclk`-domain `pclkSnap`. -/
-  | refreshPclkSnap (b : AmbaBusState) (bio : BioSystem) :
-      AmbaBusStep (b, bio) .tau ({ b with pclkSnap := snapOfBio bio }, bio)
+  /-- 4. Snapshot `aclk` status/FIFO outputs into `pclk`-domain `pclkSnap` (`SnapOfBioRel`,
+      or arbitrary snapshot once `b.cfgTainted = true`). -/
+  | refreshPclkSnap (b : AmbaBusState) (bio : BioSystem) (snap' : PclkSnap)
+      (hSnap : b.cfgTainted = true ∨ SnapOfBioRel bio snap') :
+      AmbaBusStep (b, bio) .tau ({ b with pclkSnap := snap' }, bio)
   /-- 5. Blocking Vex M0 IO load (may overtake ANY posted operations in `b.wq`!). -/
   | load (b b' : AmbaBusState) (bio bio' : BioSystem) (addr : BitVec 32) (bits : Nat)
       (val : BitVec 32) (ok : Bool)
       (hAddr : IsBioM0Addr addr)
       (hSem  : LoadBioSem b bio addr bits val ok b' bio') :
       AmbaBusStep (b, bio) (.load addr bits val ok) (b', bio')
-  /-- 6. Interleaved non-host BIO subsystem transition (`coreStep`/`quantumTick`/`pinChange`). -/
+  /-- 6. Interleaved BIO subsystem transition (`coreStep`/`quantumTick`/`pinChange` in clean
+      state, or any `BioEvent` including `.dmaReqSet` once `b.cfgTainted = true`). -/
   | bioStep (b : AmbaBusState) (bio : BioSystem) (ev : BioEvent)
-      (hEnv : IsEnvBioEvent b ev) :
+      (hEnv : b.cfgTainted = true ∨ IsEnvBioEvent b ev) :
       AmbaBusStep (b, bio) .tau (b, (stepSystem bio ev).1)
 
 /-- Reflexive-transitive closure of silent (`.tau`) bus/BIO transitions. -/
@@ -667,50 +834,55 @@ structure BusFair (tr : Nat → AmbaBusState × BioSystem) : Prop where
 theorem ambaBus_store_total (b : AmbaBusState) (bio : BioSystem) (w : BusWrite)
     (hAddr : IsBioM0Addr w.addr) :
     ∃ b' bio', AmbaBusStep (b, bio) (.store w) (b', bio') :=
-  ⟨_, _, AmbaBusStep.store b bio w hAddr⟩
+  ⟨_, _, AmbaBusStep.store b bio w (nextPclkCtrlEn b.pclkCtrlEn w) hAddr
+    (Or.inr (nextPclkCtrlEn_rel b.pclkCtrlEn w))⟩
 
 /-- **Zero-Vacuity Load Totality:** Every BIO-range load is always enabled (no deadlocks). -/
 theorem ambaBus_load_total (b : AmbaBusState) (bio : BioSystem) (addr : BitVec 32) (bits : Nat)
     (hAddr : IsBioM0Addr addr) :
     ∃ val ok b' bio', AmbaBusStep (b, bio) (.load addr bits val ok) (b', bio') := by
-  by_cases hAl : addr &&& 3#32 = 0#32 ∧ bits = 32
-  · cases hDec : decodeBioRead addr with
-    | sfrCtrl =>
-      refine ⟨b.pclkCtrlEn.zeroExtend 32, true, b, bio, .load _ _ _ _ _ _ _ _ hAddr ?_⟩
-      simp [LoadBioSem, hAl, hDec]
-    | cfginfo =>
-      refine ⟨SfrBank.cfginfoConstBv, true, b, bio, .load _ _ _ _ _ _ _ _ hAddr ?_⟩
-      simp [LoadBioSem, hAl, hDec]
-    | eventStatus =>
-      refine ⟨b.pclkSnap.eventStatus, true, b, bio, .load _ _ _ _ _ _ _ _ hAddr ?_⟩
-      simp [LoadBioSem, hAl, hDec]
-    | flevel =>
-      refine ⟨b.pclkSnap.flevel.zeroExtend 32, true, b, bio, .load _ _ _ _ _ _ _ _ hAddr ?_⟩
-      simp [LoadBioSem, hAl, hDec]
-    | rxf fid =>
-      refine ⟨b.pclkSnap.fdout fid, true,
-        { b with wq := b.wq ++ [(b.next, .fifoPop fid)], next := b.next + 1 }, bio,
-        .load _ _ _ _ _ _ _ _ hAddr ?_⟩
-      simp [LoadBioSem, hAl, hDec]
-    | imem cid word =>
-      let fresh := (bio.shared.imems.get cid).readWord word
-      refine ⟨fresh, true, { b with imemLatch := fresh }, bio,
-        .load _ _ _ _ _ _ _ _ hAddr ?_⟩
-      by_cases hEn : bio.coreEnabled.get cid = false
-      · simp [LoadBioSem, hAl, hDec, hEn, fresh]
-      · simp [LoadBioSem, hAl, hDec, hEn]
-    | zeroReg =>
-      refine ⟨0#32, true, b, bio, .load _ _ _ _ _ _ _ _ hAddr ?_⟩
-      simp [LoadBioSem, hAl, hDec]
-    | invalid =>
-      refine ⟨0#32, true, b, bio, .load _ _ _ _ _ _ _ _ hAddr ?_⟩
-      simp [LoadBioSem, hAl, hDec]
+  by_cases hT : b.cfgTainted = true
   · refine ⟨0#32, true, b, bio, .load _ _ _ _ _ _ _ _ hAddr ?_⟩
-    simp [LoadBioSem, hAl]
+    simp [LoadBioSem, hT]
+  · by_cases hAl : addr &&& 3#32 = 0#32 ∧ bits = 32
+    · cases hDec : decodeBioRead addr with
+      | sfrCtrl =>
+        refine ⟨b.pclkCtrlEn.zeroExtend 32, true, b, bio, .load _ _ _ _ _ _ _ _ hAddr ?_⟩
+        simp [LoadBioSem, hT, hAl, hDec]
+      | cfginfo =>
+        refine ⟨SfrBank.cfginfoConstBv, true, b, bio, .load _ _ _ _ _ _ _ _ hAddr ?_⟩
+        simp [LoadBioSem, hT, hAl, hDec]
+      | eventStatus =>
+        refine ⟨b.pclkSnap.eventStatus, true, b, bio, .load _ _ _ _ _ _ _ _ hAddr ?_⟩
+        simp [LoadBioSem, hT, hAl, hDec]
+      | flevel =>
+        refine ⟨b.pclkSnap.flevel.zeroExtend 32, true, b, bio, .load _ _ _ _ _ _ _ _ hAddr ?_⟩
+        simp [LoadBioSem, hT, hAl, hDec]
+      | rxf fid =>
+        refine ⟨b.pclkSnap.fdout fid, true,
+          { b with wq := b.wq ++ [(b.next, .fifoPop fid)], next := b.next + 1 }, bio,
+          .load _ _ _ _ _ _ _ _ hAddr ?_⟩
+        simp [LoadBioSem, hT, hAl, hDec]
+      | imem cid word =>
+        let fresh := (bio.shared.imems.get cid).readWord word
+        refine ⟨fresh, true, { b with imemLatch := fresh }, bio,
+          .load _ _ _ _ _ _ _ _ hAddr ?_⟩
+        by_cases hEn : bio.coreEnabled.get cid = false
+        · simp [LoadBioSem, hT, hAl, hDec, hEn, fresh]
+        · simp [LoadBioSem, hT, hAl, hDec, hEn]
+      | zeroReg =>
+        refine ⟨0#32, true, b, bio, .load _ _ _ _ _ _ _ _ hAddr ?_⟩
+        simp [LoadBioSem, hT, hAl, hDec]
+      | invalid =>
+        refine ⟨0#32, true, b, bio, .load _ _ _ _ _ _ _ _ hAddr ?_⟩
+        simp [LoadBioSem, hT, hAl, hDec]
+    · refine ⟨0#32, true, b, bio, .load _ _ _ _ _ _ _ _ hAddr ?_⟩
+      simp [LoadBioSem, hT, hAl]
 
-/-- Single aligned 32-bit `IMEM[cid][word]` load lemma (when core `cid` is disabled). -/
+/-- Single aligned 32-bit `IMEM[cid][word]` load lemma (when core `cid` is disabled and clean). -/
 theorem ambaBus_load_imem_disabled {b b' : AmbaBusState} {bio bio' : BioSystem}
     {cid : CoreId} {word : BitVec 10} {val : BitVec 32} {ok : Bool}
+    (hTaint : b.cfgTainted = false)
     (hDis : bio.coreEnabled.get cid = false)
     (hStep : AmbaBusStep (b, bio) (.load (imemWordAddr cid word) 32 val ok) (b', bio')) :
     let fresh := (bio.shared.imems.get cid).readWord word
@@ -721,29 +893,31 @@ theorem ambaBus_load_imem_disabled {b b' : AmbaBusState} {bio bio' : BioSystem}
     have ⟨_, hAl, _⟩ := imemWordAddr_props cid word
     have hDec := decodeBioRead_imemWordAddr cid word
     unfold LoadBioSem at hSem
-    simp only [hAl, hDec, hDis, and_self, ↓reduceIte] at hSem
+    simp only [hTaint, Bool.false_eq_true, hAl, hDec, hDis, and_self, ↓reduceIte] at hSem
     rcases hSem with ⟨hok, hbio, hval, hb'⟩
-    exact ⟨hok, hval, hb', hbio⟩
+    exact ⟨hok, hval, by simpa [hTaint] using hb', hbio⟩
 
 /-- **Double-Read Exactness (`imem_double_read_exact`):**
-Two consecutive 32-bit loads of `IMEM[cid][word]` (with core `cid` disabled and no intervening
-modification to `imemLatch` or `IMEM[cid][word]`) force the second load to return the exact
-current RAM word `(bio0.shared.imems.get cid).readWord word` regardless of arbitrary initial
-`b0.imemLatch`! -/
+Two consecutive 32-bit loads of `IMEM[cid][word]` (with core `cid` disabled, untainted bus, and
+no intervening modification to `imemLatch` or `IMEM[cid][word]`) force the second load to return
+the exact current RAM word `(bio0.shared.imems.get cid).readWord word` regardless of arbitrary
+initial `b0.imemLatch`! -/
 theorem imem_double_read_exact {b0 b1 b2 b3 : AmbaBusState} {bio0 bio1 bio2 bio3 : BioSystem}
     {cid : CoreId} {word : BitVec 10} {v1 v2 : BitVec 32} {ok1 ok2 : Bool}
+    (hTaint0 : b0.cfgTainted = false)
     (hDis0 : bio0.coreEnabled.get cid = false)
     (hRd1 : AmbaBusStep (b0, bio0) (.load (imemWordAddr cid word) 32 v1 ok1) (b1, bio1))
     (hMidLatch : b2.imemLatch = b1.imemLatch)
     (hMidRam : (bio2.shared.imems.get cid).readWord word =
                (bio0.shared.imems.get cid).readWord word)
+    (hTaint2 : b2.cfgTainted = false)
     (hDis2 : bio2.coreEnabled.get cid = false)
     (hRd2 : AmbaBusStep (b2, bio2) (.load (imemWordAddr cid word) 32 v2 ok2) (b3, bio3)) :
     ok1 = true ∧ ok2 = true ∧
     v2 = (bio0.shared.imems.get cid).readWord word ∧
     b3.imemLatch = (bio0.shared.imems.get cid).readWord word := by
-  have ⟨hok1, _, hb1, _⟩ := ambaBus_load_imem_disabled hDis0 hRd1
-  have ⟨hok2, hv2, hb3, _⟩ := ambaBus_load_imem_disabled hDis2 hRd2
+  have ⟨hok1, _, hb1, _⟩ := ambaBus_load_imem_disabled hTaint0 hDis0 hRd1
+  have ⟨hok2, hv2, hb3, _⟩ := ambaBus_load_imem_disabled hTaint2 hDis2 hRd2
   have hL2 : b2.imemLatch = (bio0.shared.imems.get cid).readWord word := by
     rw [hMidLatch, hb1]
   rw [hMidRam, hL2] at hv2
@@ -758,13 +932,45 @@ def isWriteToAddr (addr : BitVec 32) (entry : Nat × BusOp) : Bool :=
   | .write bw => (bw.addr &&& ~~~3#32) == (addr &&& ~~~3#32)
   | .fifoPop _ => false
 
+private theorem countP_le_of_imp {α : Type} (p q : α → Bool) :
+    ∀ l : List α, (∀ x ∈ l, p x = true → q x = true) → l.countP p ≤ l.countP q
+  | [], _ => Nat.le_refl 0
+  | x :: xs, hImp => by
+    have ih := countP_le_of_imp p q xs (fun y hy => hImp y (List.mem_cons_of_mem _ hy))
+    simp only [List.countP_cons]
+    cases hp : p x
+    · cases q x <;> simp <;> omega
+    · have hq := hImp x (List.mem_cons_self ..) hp
+      simp [hq]; omega
+
+/-- Queue entries restricted to `{imemWordAddr cid word, SFR_CTRL := 0}` have
+`countP (isWriteToImemPort cid) ≤ countP (isWriteToAddr (imemWordAddr cid word))`. -/
+theorem countP_isWriteToImemPort_le_isWriteToAddr {wq : List (Nat × BusOp)}
+    {cid : CoreId} {word : BitVec 10} {target : BitVec 32}
+    (hWq : ∀ e ∈ wq,
+      e.2 = .write { addr := imemWordAddr cid word, data := target, strb := 0xF#4 } ∨
+      e.2 = .write { addr := HW_BIO_SFR_CTRL, data := 0#32, strb := 0xF#4 }) :
+    wq.countP (isWriteToImemPort cid) ≤ wq.countP (isWriteToAddr (imemWordAddr cid word)) := by
+  apply countP_le_of_imp
+  intro e he hp
+  rcases hWq e he with hIm | hCtrl
+  · dsimp only [isWriteToAddr]; rw [hIm]; simp
+  · dsimp only [isWriteToImemPort] at hp
+    rw [hCtrl] at hp
+    dsimp only at hp
+    have hPort : decodeBioPort HW_BIO_SFR_CTRL = some (.sfr, 0x000#12) := by decide
+    rw [hPort] at hp
+    cases hp
+
 /-- Queue & core invariant maintained during `vexStage1`'s per-word IMEM `load_verify` loop:
-all 4 cores disabled, `restartActive = 0`, at most one posted write to `imemWordAddr cid word`
-(with payload `target`), and any other posted entry is a benign `SFR_CTRL := 0` write. -/
+all 4 cores disabled, `restartActive = 0`, `cfgTainted = false`, at most one posted write to
+`imemWordAddr cid word` (with payload `target`), and any other posted entry is a benign
+`SFR_CTRL := 0` write. -/
 def ImemVerifyPhaseInv (cid : CoreId) (word : BitVec 10) (old target : BitVec 32)
     (b : AmbaBusState) (bio : BioSystem) : Prop :=
   (∀ c : CoreId, bio.coreEnabled.get c = false) ∧
   b.restartActive = 0#4 ∧
+  b.cfgTainted = false ∧
   (∀ e ∈ b.wq,
     e.2 = .write { addr := imemWordAddr cid word, data := target, strb := 0xF#4 } ∨
     e.2 = .write { addr := HW_BIO_SFR_CTRL, data := 0#32, strb := 0xF#4 }) ∧
@@ -851,7 +1057,8 @@ private theorem tau_step_countP_mono (p : Nat × BusOp → Bool)
     cases hp : p b.wq[i]
     · have := countP_eraseIdx_of_false p b.wq i.val i.isLt hp; omega
     · have := countP_eraseIdx_of_true p b.wq i.val i.isLt hp; omega
-  | finishRestart _ _ _ | refreshPclkSnap _ _ | bioStep _ _ _ _ => exact Nat.le_refl _
+  | applyRestartReset _ _ _ _ _ | finishRestart _ _ _ | refreshPclkSnap _ _ _ _
+  | bioStep _ _ _ _ => exact Nat.le_refl _
 
 private theorem tau_steps_countP_mono (p : Nat × BusOp → Bool)
     {s0 s1 : AmbaBusState × BioSystem} (h : AmbaBusTauSteps s0 s1) :
@@ -869,21 +1076,24 @@ private theorem imemVerifyPhaseInv_tau_step {cid : CoreId} {word : BitVec 10}
        b0.wq.countP (isWriteToAddr (imemWordAddr cid word)) →
      b1.imemLatch = b0.imemLatch ∧
      (bio1.shared.imems.get cid).readWord word = (bio0.shared.imems.get cid).readWord word) := by
-  rcases hInv with ⟨hDis, hRst, hWq, hState⟩
+  rcases hInv with ⟨hDis, hRst, hTaint, hWq, hState⟩
   let addr := imemWordAddr cid word
   cases hStep with
+  | applyRestartReset _ _ mask hNz hSub =>
+    exact False.elim (applyRestartReset_absurd_of_zero hNz (hRst ▸ hSub))
   | finishRestart _ _ hAct =>
     exact absurd hRst hAct
-  | refreshPclkSnap _ _ =>
-    exact ⟨⟨hDis, hRst, hWq, hState⟩, fun _ => ⟨rfl, rfl⟩⟩
+  | refreshPclkSnap _ _ _ _ =>
+    exact ⟨⟨hDis, hRst, hTaint, hWq, hState⟩, fun _ => ⟨rfl, rfl⟩⟩
   | bioStep _ _ ev hEnv =>
+    have hEnv' : IsEnvBioEvent b0 ev := hEnv.resolve_left (by simp [hTaint])
     cases ev with
     | coreStep c clk =>
       have hc : bio0.coreEnabled.get c = false := hDis c
       have hSys : (stepSystem bio0 (.coreStep c clk)).1 = bio0 := by
         simp [stepSystem, hc]
       rw [hSys]
-      exact ⟨⟨hDis, hRst, hWq, hState⟩, fun _ => ⟨rfl, rfl⟩⟩
+      exact ⟨⟨hDis, hRst, hTaint, hWq, hState⟩, fun _ => ⟨rfl, rfl⟩⟩
     | quantumTick mask clkCounts =>
       have hRel : ∀ (sys : BioSystem) (c : CoreId),
           (∀ j, sys.coreEnabled.get j = false) →
@@ -911,12 +1121,13 @@ private theorem imemVerifyPhaseInv_tau_step {cid : CoreId} {word : BitVec 10}
           bio0.shared.imems := by
         change (releaseQuantumCore _ _ _ ⟨3, by decide⟩).shared.imems = bio0.shared.imems
         rw [r3.2, r2.2, r1.2, r0.2]
-      refine ⟨⟨fun c => by rw [hEnEq]; exact hDis c, hRst, hWq, ?_⟩, fun _ => ⟨rfl, by rw [hImEq]⟩⟩
+      refine ⟨⟨fun c => by rw [hEnEq]; exact hDis c, hRst, hTaint, hWq, ?_⟩,
+        fun _ => ⟨rfl, by rw [hImEq]⟩⟩
       rw [hImEq]; exact hState
     | pinChange _ =>
-      exact ⟨⟨hDis, hRst, hWq, hState⟩, fun _ => ⟨rfl, rfl⟩⟩
+      exact ⟨⟨hDis, hRst, hTaint, hWq, hState⟩, fun _ => ⟨rfl, rfl⟩⟩
     | dmaReqSet _ | host _ =>
-      exact False.elim hEnv
+      exact False.elim hEnv'
   | commitOp _ _ _ i imemLatch' restartActive' _ hSem =>
     have hMem : b0.wq[i] ∈ b0.wq := List.getElem_mem i.isLt
     have hEntry := hWq b0.wq[i] hMem
@@ -931,22 +1142,29 @@ private theorem imemVerifyPhaseInv_tau_step {cid : CoreId} {word : BitVec 10}
       have hCntDrop : (b0.wq.eraseIdx i.val).countP (isWriteToAddr addr) + 1 =
           b0.wq.countP (isWriteToAddr addr) :=
         countP_eraseIdx_of_true (isWriteToAddr addr) b0.wq i.val i.isLt hIsTrue
-      have hCntZero : (b0.wq.eraseIdx i.val).countP (isWriteToAddr addr) = 0 := by
+      have hCntLe1 : b0.wq.countP (isWriteToAddr addr) ≤ 1 := by
         rcases hState with ⟨h0, _⟩ | ⟨h1, _⟩
         · change b0.wq.countP (isWriteToAddr addr) = 0 at h0; omega
         · change b0.wq.countP (isWriteToAddr addr) = 1 at h1; omega
+      have hCntZero : (b0.wq.eraseIdx i.val).countP (isWriteToAddr addr) = 0 := by omega
+      have hPortLe : b0.wq.countP (isWriteToImemPort cid) ≤ 1 :=
+        Nat.le_trans (countP_isWriteToImemPort_le_isWriteToAddr hWq) hCntLe1
       have hAl := (imemWordAddr_props cid word).2.1
       have hDec := decodeBioWriteAddr_imemWordAddr cid word target
+      have hMod : isModeledBusOp (b0.wq[i]).2 = true := by
+        rw [hImem]; dsimp only [isModeledBusOp]; simp [hAl, hDec]
+      have hTaint' : (b0.cfgTainted || !isModeledBusOp (b0.wq[i]).2) = false := by
+        rw [hTaint, hMod]; rfl
       unfold CommitOpSem at hSem
       rw [hImem] at hSem
-      simp only [hAl, hDec, and_self, ↓reduceIte] at hSem
+      simp only [hTaint, Bool.false_eq_true, hAl, hDec, hPortLe, and_self, ↓reduceIte] at hSem
       rcases hSem with ⟨hBio', hRst'⟩
       have hEn' : ∀ c, bio1.coreEnabled.get c = false := by
         rw [hBio']; simp [applyHostAction, hDis cid]; exact hDis
       have hRam' : (bio1.shared.imems.get cid).readWord word = target := by
         rw [hBio']
         simp [applyHostAction, hDis cid, Vec4.get_set_same, WordMem.readWord_writeWord_same]
-      refine ⟨⟨hEn', hRst'.trans hRst, hWq', Or.inl ⟨hCntZero, hRam'⟩⟩, ?_⟩
+      refine ⟨⟨hEn', hRst'.trans hRst, hTaint', hWq', Or.inl ⟨hCntZero, hRam'⟩⟩, ?_⟩
       intro hCntEq
       change (b0.wq.eraseIdx i.val).countP (isWriteToAddr addr) =
         b0.wq.countP (isWriteToAddr addr) at hCntEq
@@ -958,13 +1176,18 @@ private theorem imemVerifyPhaseInv_tau_step {cid : CoreId} {word : BitVec 10}
       have hCntEq : (b0.wq.eraseIdx i.val).countP (isWriteToAddr addr) =
           b0.wq.countP (isWriteToAddr addr) :=
         countP_eraseIdx_of_false (isWriteToAddr addr) b0.wq i.val i.isLt hIsFalse
+      have hMod : isModeledBusOp (b0.wq[i]).2 = true := by
+        rw [hCtrl]; decide
+      have hTaint' : (b0.cfgTainted || !isModeledBusOp (b0.wq[i]).2) = false := by
+        rw [hTaint, hMod]; rfl
       unfold CommitOpSem at hSem
       rw [hCtrl] at hSem
       have hCtrlAl : (HW_BIO_SFR_CTRL &&& 3#32) = 0#32 := by decide
       have hCtrlDec : decodeBioWriteAddr HW_BIO_SFR_CTRL 0#32 =
           some (.setCoreCtrl 0#4 0#4) := rfl
       have hE15 : ((0#4 : BitVec 4) &&& ~~~0#4) = 0#4 := rfl
-      simp only [hCtrlAl, hCtrlDec, hRst, hE15, and_self, ↓reduceIte] at hSem
+      simp only [hTaint, Bool.false_eq_true, hCtrlAl, hCtrlDec, hRst, hE15,
+        and_self, ↓reduceIte] at hSem
       rcases hSem with ⟨hBio', hLatch', hRst'⟩
       have hEn' : ∀ c, bio1.coreEnabled.get c = false := by
         intro c
@@ -974,7 +1197,7 @@ private theorem imemVerifyPhaseInv_tau_step {cid : CoreId} {word : BitVec 10}
         | 0, _ | 1, _ | 2, _ | 3, _ => rfl
       have hIm' : bio1.shared.imems = bio0.shared.imems := by
         rw [hBio']; rfl
-      refine ⟨⟨hEn', hRst', hWq', ?_⟩, fun _ => ⟨hLatch', by rw [hIm']⟩⟩
+      refine ⟨⟨hEn', hRst', hTaint', hWq', ?_⟩, fun _ => ⟨hLatch', by rw [hIm']⟩⟩
       change (b0.wq.eraseIdx i.val).countP (isWriteToAddr addr) = 0 ∧ _ ∨
              (b0.wq.eraseIdx i.val).countP (isWriteToAddr addr) = 1 ∧ _
       rw [hCntEq, hIm']; exact hState
@@ -1041,25 +1264,25 @@ theorem imem_load_verify_sound {cid : CoreId} {word : BitVec 10} {old target : B
     (v2 = target →
       (bio3.shared.imems.get cid).readWord word = target ∧
       b3.wq.countP (isWriteToAddr (imemWordAddr cid word)) = 0) := by
-  have ⟨hok1, _, hb1, hbio1⟩ := ambaBus_load_imem_disabled (hInv0.1 cid) hRd1
+  have ⟨hok1, _, hb1, hbio1⟩ := ambaBus_load_imem_disabled hInv0.2.2.1 (hInv0.1 cid) hRd1
   have hInv1 : ImemVerifyPhaseInv cid word old target b1 bio1 := by
     rw [hb1, hbio1]; exact hInv0
   have ⟨hInv2, hPres⟩ := imemVerifyPhaseInv_tau_steps hInv1 hTau
-  have ⟨hok2, hv2, hb3, hbio3⟩ := ambaBus_load_imem_disabled (hInv2.1 cid) hRd2
+  have ⟨hok2, hv2, hb3, hbio3⟩ := ambaBus_load_imem_disabled hInv2.2.2.1 (hInv2.1 cid) hRd2
   have hInv3 : ImemVerifyPhaseInv cid word old target b3 bio3 := by
     rw [hb3, hbio3]; exact hInv2
   refine ⟨hok1, hok2, hInv3, fun hTarget => ?_⟩
-  rcases hInv3.2.2.2 with ⟨hCnt0, hRamT⟩ | ⟨hCnt1, hRamO⟩
+  rcases hInv3.2.2.2.2 with ⟨hCnt0, hRamT⟩ | ⟨hCnt1, hRamO⟩
   · exact ⟨hRamT, hCnt0⟩
   · have hCnt2 : b2.wq.countP (isWriteToAddr (imemWordAddr cid word)) = 1 := by
       rw [hb3] at hCnt1; exact hCnt1
     have hMono := tau_steps_countP_mono (isWriteToAddr (imemWordAddr cid word)) hTau
     dsimp only at hMono
     have hCnt1' : b1.wq.countP (isWriteToAddr (imemWordAddr cid word)) = 1 := by
-      rcases hInv1.2.2.2 with ⟨h0, _⟩ | ⟨h1, _⟩ <;> omega
+      rcases hInv1.2.2.2.2 with ⟨h0, _⟩ | ⟨h1, _⟩ <;> omega
     have ⟨hLatchEq, hRamEq⟩ := hPres (hCnt2.trans hCnt1'.symm)
     have hRam0 : (bio0.shared.imems.get cid).readWord word = old := by
-      rcases hInv0.2.2.2 with ⟨h0, _⟩ | ⟨_, hO⟩
+      rcases hInv0.2.2.2.2 with ⟨h0, _⟩ | ⟨_, hO⟩
       · have : b0.wq.countP (isWriteToAddr (imemWordAddr cid word)) = 1 := by
           rw [hb1] at hCnt1'; exact hCnt1'
         omega
@@ -1071,6 +1294,106 @@ theorem imem_load_verify_sound {cid : CoreId} {word : BitVec 10} {old target : B
     rw [hRam2, hLatch2] at hv2
     have hEqOld : v2 = old := by rcases hv2 with h | h <;> exact h
     exact absurd (hEqOld.symm.trans hTarget) hNe
+
+/-- **Soundness Regression 1 (`ambaBus_store_sfrCtrl_partialStrb_allows_update`):**
+Starting from `b.pclkCtrlEn = 0#4`, posting a partial-strobe write
+`{ addr := HW_BIO_SFR_CTRL, data := 0xF#32, strb := 0x1#4 }` CAN update `pclkCtrlEn` to `0xF#4`
+(covering APB slaves ignoring `PSTRB`) and latch `cfgTainted = true`, and a subsequent 32-bit
+load of `HW_BIO_SFR_CTRL` CAN return `val = 0xF#32, ok = true`. -/
+theorem ambaBus_store_sfrCtrl_partialStrb_allows_update
+    (b : AmbaBusState) (bio : BioSystem) (_hCtrl0 : b.pclkCtrlEn = 0#4) :
+    let w : BusWrite := { addr := HW_BIO_SFR_CTRL, data := 0xF#32, strb := 0x1#4 }
+    ∃ b1,
+      b1.pclkCtrlEn = 0xF#4 ∧
+      b1.cfgTainted = true ∧
+      AmbaBusStep (b, bio) (.store w) (b1, bio) ∧
+      AmbaBusStep (b1, bio) (.load HW_BIO_SFR_CTRL 32 0xF#32 true) (b1, bio) := by
+  let w : BusWrite := { addr := HW_BIO_SFR_CTRL, data := 0xF#32, strb := 0x1#4 }
+  have hAddr : IsBioM0Addr HW_BIO_SFR_CTRL := by unfold IsBioM0Addr HW_BIO_SFR_CTRL; decide
+  have hCtrl : NextPclkCtrlEnRel b.pclkCtrlEn w 0xF#4 := by
+    dsimp only [NextPclkCtrlEnRel, w]
+    have hMask : (HW_BIO_SFR_CTRL &&& ~~~3#32) = HW_BIO_SFR_CTRL := by decide
+    simp only [hMask, ↓reduceIte]
+    rintro ⟨_, hS⟩; cases hS
+  have hTaintW : storeTaintsCfg w = true := by decide
+  let b1 : AmbaBusState :=
+    { b with wq := b.wq ++ [(b.next, .write w)], next := b.next + 1,
+             pclkCtrlEn := 0xF#4, cfgTainted := b.cfgTainted || storeTaintsCfg w }
+  have hTaint1 : b1.cfgTainted = true := by dsimp only [b1]; rw [hTaintW]; simp
+  refine ⟨b1, rfl, hTaint1, AmbaBusStep.store b bio w 0xF#4 hAddr (Or.inr hCtrl), ?_⟩
+  refine AmbaBusStep.load b1 b1 bio bio HW_BIO_SFR_CTRL 32 0xF#32 true hAddr ?_
+  unfold LoadBioSem
+  simp [hTaint1]
+
+/-- **Soundness Regression 2 (`ambaBus_restart_clears_fifo_while_active`):**
+Starting from any `AmbaBusState.Init b0` with FIFO 0 holding 1 word `v`, posting and committing
+`SFR_CTRL (en = 1, rst = 1)` followed by `applyRestartReset` and `refreshPclkSnap` reaches a
+state `(b', bio')` where the restart window is still open (`b'.restartActive ≠ 0#4`) while
+`b'.pclkSnap.flevel = 0#16` (FIFO 0 cleared on `aclk` before `pclk` self-clear ack). -/
+theorem ambaBus_restart_clears_fifo_while_active (b0 : AmbaBusState) (v : BitVec 32)
+    (hInit : b0.Init) :
+    let bio0 := applyHostAction BioSystem.init (.pushFifo ⟨0, by decide⟩ v)
+    let w : BusWrite := { addr := HW_BIO_SFR_CTRL, data := 0x11#32, strb := 0xF#4 }
+    (bio0.shared.fifos.get ⟨0, by decide⟩).entries.length = 1 ∧
+    ∃ b1 b' bio',
+      AmbaBusStep (b0, bio0) (.store w) (b1, bio0) ∧
+      AmbaBusTauSteps (b1, bio0) (b', bio') ∧
+      b'.restartActive ≠ 0#4 ∧
+      b'.pclkSnap.flevel = 0#16 := by
+  rcases (AmbaBusState.Init.iff b0).mp hInit with ⟨hWq0, _, hRst0, hTaint0⟩
+  let bio0 := applyHostAction BioSystem.init (.pushFifo ⟨0, by decide⟩ v)
+  let w : BusWrite := { addr := HW_BIO_SFR_CTRL, data := 0x11#32, strb := 0xF#4 }
+  have hLen1 : (bio0.shared.fifos.get ⟨0, by decide⟩).entries.length = 1 := rfl
+  have hAddr : IsBioM0Addr HW_BIO_SFR_CTRL := by unfold IsBioM0Addr HW_BIO_SFR_CTRL; decide
+  have hAl : (HW_BIO_SFR_CTRL &&& 3#32) = 0#32 := by decide
+  have hStore : AmbaBusStep (b0, bio0) (.store w)
+      ({ b0 with wq := b0.wq ++ [(b0.next, .write w)], next := b0.next + 1,
+                 pclkCtrlEn := nextPclkCtrlEn b0.pclkCtrlEn w,
+                 cfgTainted := b0.cfgTainted || storeTaintsCfg w }, bio0) :=
+    AmbaBusStep.store b0 bio0 w (nextPclkCtrlEn b0.pclkCtrlEn w) hAddr
+      (Or.inr (nextPclkCtrlEn_rel b0.pclkCtrlEn w))
+  let b1 : AmbaBusState :=
+    { b0 with wq := b0.wq ++ [(b0.next, .write w)], next := b0.next + 1,
+              pclkCtrlEn := nextPclkCtrlEn b0.pclkCtrlEn w,
+              cfgTainted := b0.cfgTainted || storeTaintsCfg w }
+  have hTaint1 : b1.cfgTainted = false := by
+    dsimp only [b1, w]; rw [hTaint0, storeTaintsCfg_aligned_full hAl]; rfl
+  have hWq1 : b1.wq = [(b0.next, .write w)] := by dsimp only [b1]; rw [hWq0]; rfl
+  have hPos : 0 < b1.wq.length := by rw [hWq1]; simp
+  let idx0 : Fin b1.wq.length := ⟨0, hPos⟩
+  let bio1 := applyHostAction bio0 (.setCoreCtrl 1#4 0#4)
+  let b2 : AmbaBusState :=
+    { b1 with wq := b1.wq.eraseIdx idx0.val, imemLatch := b1.imemLatch, restartActive := 1#4,
+              cfgTainted := b1.cfgTainted || !isModeledBusOp (b1.wq[idx0]).2 }
+  have hCommit : AmbaBusStep (b1, bio0) .tau (b2, bio1) := by
+    refine AmbaBusStep.commitOp b1 bio0 bio1 idx0 b1.imemLatch 1#4
+      (canCommit_head b1.wq hPos) ?_
+    have hAt0 : (b1.wq[idx0]).2 = .write w := by
+      change (b1.wq[0]'hPos).2 = .write w; simp [hWq1]
+    unfold CommitOpSem; rw [hAt0]
+    have hDec : decodeBioWriteAddr HW_BIO_SFR_CTRL 0x11#32 = some (.setCoreCtrl 1#4 1#4) := rfl
+    have hE15 : ((1#4 : BitVec 4) &&& ~~~1#4) = 0#4 := rfl
+    have hRst1 : b1.restartActive = 0#4 := hRst0
+    simp only [w, hTaint1, Bool.false_eq_true, hAl, hDec, hRst1, hE15, and_self, ↓reduceIte,
+      bio1]
+  let bio2 := applyHostAction bio1 (.setCoreCtrl (packCoreEn bio1.coreEnabled) 1#4)
+  have hApply : AmbaBusStep (b2, bio1) .tau (b2, bio2) :=
+    AmbaBusStep.applyRestartReset b2 bio1 1#4 (by decide) (by change (1#4 &&& ~~~1#4) = 0#4; decide)
+  let b3 : AmbaBusState := { b2 with pclkSnap := snapOfBio bio2 }
+  have hSnap : AmbaBusStep (b2, bio2) .tau (b3, bio2) :=
+    AmbaBusStep.refreshPclkSnap b2 bio2 (snapOfBio bio2) (Or.inr (snapOfBio_rel bio2))
+  have hFlevel0 : b3.pclkSnap.flevel = 0#16 := by
+    have hL0 : (bio2.shared.fifos.get ⟨0, by decide⟩).level = 0#4 := rfl
+    have hL1 : (bio2.shared.fifos.get ⟨1, by decide⟩).level = 0#4 := rfl
+    have hL2 : (bio2.shared.fifos.get ⟨2, by decide⟩).level = 0#4 := rfl
+    have hL3 : (bio2.shared.fifos.get ⟨3, by decide⟩).level = 0#4 := rfl
+    change (bio2.shared.fifos.get ⟨3, by decide⟩).level ++
+      ((bio2.shared.fifos.get ⟨2, by decide⟩).level ++
+      ((bio2.shared.fifos.get ⟨1, by decide⟩).level ++
+       (bio2.shared.fifos.get ⟨0, by decide⟩).level)) = 0#16
+    rw [hL0, hL1, hL2, hL3]; decide
+  exact ⟨hLen1, b1, b3, bio2, hStore, .step hCommit (.step hApply (.step hSnap (.refl _))),
+    (by change (1#4 : BitVec 4) ≠ 0#4; decide), hFlevel0⟩
 
 end
 
@@ -1099,5 +1422,17 @@ end
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.imem_load_verify_sound
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.ambaBus_store_sfrCtrl_partialStrb_allows_update'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms ambaBus_store_sfrCtrl_partialStrb_allows_update
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.ambaBus_restart_clears_fifo_while_active'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms ambaBus_restart_clears_fifo_while_active
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore

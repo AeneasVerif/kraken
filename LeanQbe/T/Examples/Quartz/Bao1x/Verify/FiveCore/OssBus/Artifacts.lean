@@ -337,7 +337,8 @@ structure OssBusQuirk where
         "WSTRB input is declared but completely ignored; partial-strobe writes execute as full " ++
         "32-bit writes."
     , ambaBusImpact :=
-        "Conservatively covered by AmbaBus.lean:494 (w.strb != 0xF#4 havocs to True)." }
+        "Conservatively covered by AmbaBus.lean (NextPclkCtrlEnRel + CommitOpSem havoc " ++
+        "w.strb != 0xF#4 and latch cfgTainted)." }
   , { code := "M3"
     , location := "deps/soc_oss/apb.py:86-96 (AHB2APB DATA-PHASE-READ)"
     , kind := .apbProtocolViolation
@@ -395,7 +396,7 @@ structure OssBusQuirk where
     , location := "verilate/bao_soc.py:368-370,523-537 + apb.py:45,58-59"
     , kind := .simConfigNote
     , summary :=
-        "Verilator realistic=True runs f_aclk=800MHz, f_pclk=100MHz (8x>=2x, A1 holds); xsim " ++
+        "Verilator realistic=True runs f_aclk=800MHz, f_pclk=100MHz (8x>=3x, A1 holds); xsim " ++
         "runs 100/100MHz (violates A1). AHB2APB masks addr[31:24] (safe behind pxbar) and " ++
         "leaves ahb.sel=0 (APBACTIVE unused by bio_bdma)."
     , ambaBusImpact :=

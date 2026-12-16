@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.LeanLCNF.Runtime.Ref.BigNumMath
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Core
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Lib.AllocCompat
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Lib.NatAllocCompat
 public import LeanQbe.T.Logic.Arith
 public import LeanQbe.T.Logic.CanonicalEnv
 
@@ -28,6 +27,28 @@ open LeanQbe.T
 open LeanQbe.T.LeanLCNF.Runtime.Ref
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Lib
+
+/-- Non-progress-tracking `lcnf_nat_alloc` caller contract (matching `AllocCompat`). -/
+@[expose] def lcnfNatAllocSpec : Spec [i64, i64] [i64] := fun (rt, nlimbs, ()) m Q _ =>
+  let n' := max 1 nlimbs.toNat
+  let bytes := 16 + 8 * n'
+  ∃ (st : RtC0State) (R : Mem 64 → Prop),
+    nlimbs.toNat ≤ mpzMaxLimbs ∧ st.Bounded48 ∧
+    (st.hasFree bytes ∨ bytes ≤ st.rem) ∧
+    (rtC0Inv rt st ⋆ R) m ∧
+    ∀ p st' m',
+      let obj : LcnfObj :=
+        { addr := p
+          rc := 1#32
+          csSz := if bytes < 65536 then bytes else 0
+          other := 0
+          tag := mpzTag
+          cap := n'
+          arrSize := n'
+          limbs := List.replicate n' 0#64 }
+      obj.Wf → (p &&& 1#64) = 0#64 →
+      st'.PreservesMeta st → st'.rem ≤ st.rem → st'.Bounded48 →
+      (rtC0Inv rt st' ⋆ lcnfObjMem obj ⋆ R) m' → Q (p, ()) m'
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 
 /-! ### `Base` -/

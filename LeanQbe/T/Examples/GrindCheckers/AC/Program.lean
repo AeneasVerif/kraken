@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.GrindCheckers.AC.Bytes
+public import LeanQbe.T.Examples.GrindCheckers.AC.Wire
 public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -27,6 +27,9 @@ Implements `ac_check_bytes(prob, prob_len, cert, cert_len, work, work_len)` in p
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.GrindCheckers.AC
+
+export Common (exists_words32 array32_eq_bytes littleEndian_bytesOf32_eq_stream32
+  sizedBytes_eq_stream32_add bytes_split_at array32_split4 array32_join4_to_bytes)
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.GrindCheckers

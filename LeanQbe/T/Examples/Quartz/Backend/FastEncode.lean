@@ -651,9 +651,6 @@ theorem fastLookupLitVecBounded_eq {slot : Nat} {t : BinTree (Σ w : Nat, LitVec
   unfold fastLookupLitVecBounded fastLookupLitVec lookupLitVec
   by_cases hlt : idx < env.size
   · simp only [Nat.blt_eq.mpr hlt, ↓reduceIte, hm idx (Nat.lt_of_lt_of_le hlt hbd)]
-    cases env[idx]? with
-    | none => rfl
-    | some p => rfl
   · simp only [Bool.eq_false_iff.mpr (mt Nat.blt_eq.mp hlt), Bool.false_eq_true, ↓reduceIte,
       Array.getElem?_eq_none (Nat.le_of_not_lt hlt)]
 
@@ -679,7 +676,6 @@ theorem fastCompileWordOp_eq {g : Aig} {t : BinTree (Σ w : Nat, LitVec w)}
     fun w k hk => by
       dsimp only [fastLookupLitVec, lookupLitVec]
       rw [hm k hk]
-      cases env[k]? <;> rfl
   cases op with
   | const _ _ => rfl
   | not _ _ | extract _ _ _ _ | zext _ _ _ | sext _ _ _ | rep _ _ _ =>

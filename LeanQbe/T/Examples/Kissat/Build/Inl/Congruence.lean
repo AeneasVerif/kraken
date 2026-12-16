@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Congruence
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans2
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Clause.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Dense.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
@@ -13,7 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.Congruence.Exports
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Congruence
-meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Congruence
+meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans2
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Clause.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Dense.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports

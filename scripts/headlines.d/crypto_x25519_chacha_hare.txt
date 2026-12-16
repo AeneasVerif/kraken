@@ -1,14 +1,6 @@
 # One per line: <module to import> <fully qualified constant>.
-# Verified HareCrypto split bridges (`{Sha256,ChaChaPoly,Ed25519}Bridge`), RFC 7748 X25519 (`{Proofs,Cert}`), and ChaChaPoly `CoreProofs` (<= std3, 0 unsafe).
+# Verified HareCrypto `Ed25519Bridge` (`Sha256Bridge` & `ChaChaPolyBridge` live in `CryptoBridge` / `hare_crypto.txt`), RFC 7748 X25519 (`{Proofs,Cert}`), and ChaChaPoly `CoreProofs` (<= std3, 0 unsafe).
 # X25519 Pack64/ByteArrayLE bundles (`x25519Verified6`, `x25519_fastinterp_*`) reference @[extern] primitives and are excluded from pure audit_axioms.
-LeanQbe.T.Examples.HareCrypto.Sha256Bridge LeanQbe.T.Examples.HareCrypto.Sha256Bridge.sha256Mod_ok
-LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge.eq_At_split3
-LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge.chacha20XorCore_wp
-LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge.poly1305Mac_wp
-LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge.chacha20Xor_wp
-LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge.aeadSeal_wp
-LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge.aeadOpen_wp
-LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge.chaChaPolyMod_ok
 LeanQbe.T.Examples.HareCrypto.Ed25519Bridge LeanQbe.T.Examples.HareCrypto.Ed25519Bridge.ed25519ScalarmultBaseRaw_wp
 LeanQbe.T.Examples.HareCrypto.Ed25519Bridge LeanQbe.T.Examples.HareCrypto.Ed25519Bridge.ed25519DerivePubkey_wp
 LeanQbe.T.Examples.HareCrypto.Ed25519Bridge LeanQbe.T.Examples.HareCrypto.Ed25519Bridge.ed25519ScalarReduce_wp

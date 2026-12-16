@@ -528,8 +528,14 @@ extern \"C\" u32 lk_sf_ind_err_to_ad_err(u32 ind_err) {
   if (ind_err == 4u) {
     return 2u;
   }
+  if (ind_err == 5u) {
+    return 4u;
+  }
   if (ind_err == 9u) {
     return 7u;
+  }
+  if (ind_err == 20u) {
+    return 5u;
   }
   return 13u;
 }

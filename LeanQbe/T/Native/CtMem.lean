@@ -405,7 +405,7 @@ public theorem evalNativeArg_taintVal {sp₀ : BitVec 64} {ra : Int64} {abi : Na
        | .scratchLen j => decide (j < abi.scratch.size)) = true := by
     unfold NativeAbi.wellFormed at hwf
     simp only [Bool.and_eq_true, List.all_eq_true] at hwf
-    exact hwf.2.1
+    intro a ha; have h := hwf.2.1 a ha; cases a <;> exact h
   have hargOk := hall abi.args[i] (by simp [Array.getElem_mem])
   have hgetD_eq : ∀ k : Nat,
       (inBufs₁.getD k (0#64, [])).1 = (inBufs₂.getD k (0#64, [])).1 ∧
@@ -1010,16 +1010,38 @@ variable {Instr Const Env : Type}
 termination_by prog.length - k
 decreasing_by all_goals omega
 
+@[expose] public def checkFnEntriesGen (cfg : CtCheckCfg Instr Const Env)
+    (scrSizes : List Nat) (fns : List (CtFnSpecGen Env))
+    (prog : List (Kraken.Directive Instr Const)) (fn : CtFnSpecGen Env) :
+    List (Kraken.Label × Env) → Bool
+  | [] => true
+  | (lbl, startEnv) :: rest =>
+    (match findLabelIdxGen prog lbl with
+     | some k =>
+       (cfg.slots startEnv).all (fun p => cfg.slotInFrame fn.frameBound p.1) &&
+       checkWalkGen cfg scrSizes fns fn prog (k + 1) startEnv
+     | none => false) &&
+    checkFnEntriesGen cfg scrSizes fns prog fn rest
+
+private theorem checkFnEntriesGen_eq_all (cfg : CtCheckCfg Instr Const Env)
+    (scrSizes : List Nat) (fns : List (CtFnSpecGen Env))
+    (prog : List (Kraken.Directive Instr Const)) (fn : CtFnSpecGen Env) :
+    ∀ es, checkFnEntriesGen cfg scrSizes fns prog fn es =
+      es.all (fun (lbl, startEnv) =>
+        match findLabelIdxGen prog lbl with
+        | some k =>
+          (cfg.slots startEnv).all (fun p => cfg.slotInFrame fn.frameBound p.1) &&
+          checkWalkGen cfg scrSizes fns fn prog (k + 1) startEnv
+        | none => false)
+  | [] => rfl
+  | _ :: rest => by
+    simp only [checkFnEntriesGen, List.all_cons, checkFnEntriesGen_eq_all cfg scrSizes fns prog fn]
+
 @[expose] public def checkFnGen (cfg : CtCheckCfg Instr Const Env)
     (scrSizes : List Nat) (fns : List (CtFnSpecGen Env))
     (prog : List (Kraken.Directive Instr Const)) (fn : CtFnSpecGen Env) : Bool :=
   decide (fn.frameBound ≤ maxNativeStack) &&
-  ((fn.name, fn.entryEnv) :: fn.inv).all fun (lbl, startEnv) =>
-    match findLabelIdxGen prog lbl with
-    | some k =>
-      (cfg.slots startEnv).all (fun p => cfg.slotInFrame fn.frameBound p.1) &&
-      checkWalkGen cfg scrSizes fns fn prog (k + 1) startEnv
-    | none => false
+  checkFnEntriesGen cfg scrSizes fns prog fn ((fn.name, fn.entryEnv) :: fn.inv)
 
 /-- Whole-program constant-time checker permitting verified public-target indirect calls
 listed in each function's `indTargets`. -/
@@ -1378,6 +1400,7 @@ public theorem ctCheckWalk_sound_ind_gen
         checkWalkGen cfg (scrBufs.map (fun b => b.2.length)) fns f code (j + 1) invEnv = true := by
     intro f lbl invEnv hf hlu
     have hcf := hfnsOk f hf; unfold checkFnGen at hcf
+    rw [checkFnEntriesGen_eq_all] at hcf
     simp only [Bool.and_eq_true, List.all_eq_true] at hcf; unfold CtFnSpecGen.lookupInv at hlu
     cases hfd : f.inv.find? (fun p => p.1 == lbl) with
     | none => rw [hfd] at hlu; cases hlu
@@ -1570,6 +1593,7 @@ public theorem ctCheckWalk_sound_ind_gen
                     have hcalName : calSpec.name = callee := beq_iff_eq.mp
                       (List.find?_some (p := fun f : CtFnSpecGen Env => f.name == callee) hfd)
                     have hcfCal := hfnsOk calSpec hcalMem; unfold checkFnGen at hcfCal
+                    rw [checkFnEntriesGen_eq_all] at hcfCal
                     simp only [Bool.and_eq_true, List.all_eq_true] at hcfCal
                     have hcalEntryChk :=
                       hcfCal.2 (calSpec.name, calSpec.entryEnv) List.mem_cons_self
@@ -1628,6 +1652,7 @@ public theorem ctCheckWalk_sound_ind_gen
                         have hcalName : calSpec.name = tgt := beq_iff_eq.mp
                           (List.find?_some (p := fun f : CtFnSpecGen Env => f.name == tgt) hfd)
                         have hcfCal := hfnsOk calSpec hcalMem; unfold checkFnGen at hcfCal
+                        rw [checkFnEntriesGen_eq_all] at hcfCal
                         simp only [Bool.and_eq_true, List.all_eq_true] at hcfCal
                         have hcalEntryChk :=
                           hcfCal.2 (calSpec.name, calSpec.entryEnv) List.mem_cons_self
@@ -1741,6 +1766,7 @@ public theorem byteSem_constantTime_of_ctCheckInd_prefix_gen
     unfold ctCheckProgIndGen at hct; simp only [Bool.and_eq_true, List.all_eq_true] at hct
     exact hct.2 fn hfnMem
   unfold checkFnGen at hfnsOk
+  rw [checkFnEntriesGen_eq_all] at hfnsOk
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hfnsOk
   have hentChk := hfnsOk.2 (fn.name, fn.entryEnv) List.mem_cons_self
   cases hidx : findLabelIdxGen code fn.name with

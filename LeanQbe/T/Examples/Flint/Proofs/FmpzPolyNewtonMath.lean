@@ -580,7 +580,8 @@ public theorem zPolyPowerSum_eq_companionTrace {p : FmpzPoly} (hmon : zPolyIsMon
   | ind m ih =>
     cases m with
     | zero =>
-      unfold zPolyPowerSum qMatPow qMatTrace qMatOne
+      rw [zPolyPowerSum_zero]
+      unfold qMatPow qMatTrace qMatOne
       change ((d : Nat) : Rat) = _
       rw [hCrows]
       change ((d : Nat) : Rat) =
@@ -593,7 +594,7 @@ public theorem zPolyPowerSum_eq_companionTrace {p : FmpzPoly} (hmon : zPolyIsMon
               ((p.getD (d - (j + 1)) 0 * zPolyPowerSum p (m' - j) : Int) : Rat)) (min m' d) +
             if m' + 1 ≤ d then ((m' + 1 : Nat) : Rat) * (p.getD (d - (m' + 1)) 0 : Rat)
             else 0) := by
-        rw [zPolyPowerSum]; dsimp only
+        rw [zPolyPowerSum_succ]; dsimp only
         rw [show ∀ x : Int, x.neg = -x from fun _ => rfl, Rat.intCast_neg, Rat.intCast_add,
           intSum_cast_rat]
         split

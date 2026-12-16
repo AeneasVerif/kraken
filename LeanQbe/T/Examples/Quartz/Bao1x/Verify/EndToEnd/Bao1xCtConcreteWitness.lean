@@ -12,7 +12,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtWitnessComm
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtWitnessAddMulB
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtWitnessMemTraceEq
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtWitnessMemTraceNeq
-import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtWitnessAddMulA
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtWitnessMemPre0
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtWitnessMemPre1
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtWitnessMemEq0
@@ -51,6 +50,10 @@ set_option maxRecDepth 200000
 set_option exponentiation.threshold 20000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd
+
+public theorem addMulA_cycle_all (t : Nat) (ht : t < addMulCycles) :
+    CtCycleStep addMulCpuTrace addMulRamTrace addMulEnvTrace addMulAOutTrace addMulRa t :=
+  addMulA_cycle_all_shared t ht
 
 open LeanQbe.T.Rv32.Examples
 open LeanQbe.T.Examples.Quartz

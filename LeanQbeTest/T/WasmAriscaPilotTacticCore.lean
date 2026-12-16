@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.Examples.Arisca.WasmFull.Proof
+import LeanQbe.T.Examples.Arisca.WasmFull.Spec
 import LeanQbe.T.Examples.Bitblast.Ref.Aig
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.AigRefLemmas
 meta import LeanQbeTest.T.Common.AxiomAudit

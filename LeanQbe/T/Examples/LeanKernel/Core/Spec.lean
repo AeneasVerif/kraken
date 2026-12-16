@@ -137,16 +137,17 @@ it). -/
     (b 4 <<< 32) ||| (b 5 <<< 40) ||| (b 6 <<< 48) ||| (b 7 <<< 56)
 
 @[expose] def lkHashStrBlocks (bs : List UInt8) (i nblocks : Nat) (h : BitVec 64) : BitVec 64 :=
-  match nblocks with
-  | 0 => h
-  | n + 1 =>
-    let m : BitVec 64 := 0xc6a4a7935bd1e995#64
-    let k0 := lkHashStrBlock bs (i * 8)
-    let k1 := k0 * m
-    let k2 := k1 ^^^ (k1 >>> 47)
-    let k3 := k2 * m
-    let h' := (h ^^^ k3) * m
-    lkHashStrBlocks bs (i + 1) n h'
+  Nat.rec (motive := fun _ => Nat → BitVec 64 → BitVec 64)
+    (fun _ h => h)
+    (fun _ ih i h =>
+      let m : BitVec 64 := 0xc6a4a7935bd1e995#64
+      let k0 := lkHashStrBlock bs (i * 8)
+      let k1 := k0 * m
+      let k2 := k1 ^^^ (k1 >>> 47)
+      let k3 := k2 * m
+      let h' := (h ^^^ k3) * m
+      ih (i + 1) h')
+    nblocks i h
 
 @[expose] def lkHashStrTail (bs : List UInt8) (tailOff : Nat) : Nat → BitVec 64 → BitVec 64
   | 0, h => h
@@ -786,34 +787,91 @@ structure LkCanonAtom where
     let acc1 := lkCanonAddConst k path acc
     acc1 ++ [⟨some v, k, path ++ [v]⟩]
 
-mutual
+/-- Simultaneous `(expand l, fun exp_u => expandIMax u l)` via single-arg structural recursion
+(computable, non-mutual, 0 `WellFounded` overhead). -/
+@[expose] def lkCanonExpandPair : LkLevel →
+    (List LkName → Nat → List LkCanonAtom → List LkCanonAtom) ×
+    ((List LkName → Nat → List LkCanonAtom → List LkCanonAtom) →
+      List LkName → Nat → List LkCanonAtom → List LkCanonAtom)
+  | .zero =>
+    (fun path k acc => lkCanonAddConst k path acc,
+     fun _ path k acc => lkCanonAddConst k path acc)
+  | .succ u =>
+    let ih := lkCanonExpandPair u
+    (fun path k acc => ih.1 path (k + 1) acc,
+     fun expU path k acc => ih.1 path (k + 1) (expU path k acc))
+  | .max u v =>
+    let ih1 := lkCanonExpandPair u
+    let ih2 := lkCanonExpandPair v
+    (fun path k acc => ih2.1 path k (ih1.1 path k acc),
+     fun expU path k acc => ih2.2 expU path k (ih1.2 expU path k acc))
+  | .imax u v =>
+    let ih1 := lkCanonExpandPair u
+    let ih2 := lkCanonExpandPair v
+    (fun path k acc => ih2.2 ih1.1 path k acc,
+     fun expU path k acc => ih2.2 ih1.1 path k (ih2.2 expU path k acc))
+  | .param nm | .mvar nm =>
+    (fun path k acc => lkCanonEmitVar nm k path acc,
+     fun expU path k acc =>
+       let acc1 := lkCanonEmitVar nm k path acc
+       let path' := if path.contains nm then path else path ++ [nm]
+       expU path' k acc1)
+
 /-- Flat-atom expansion of Lean `4.38.0` `Lean.Level.Canonical.normalizeAux`
 (`Lean/Level.lean:483-501`). -/
 @[expose] def lkCanonExpand (l : LkLevel) (path : List LkName) (k : Nat)
     (acc : List LkCanonAtom) : List LkCanonAtom :=
-  match l with
-  | .zero => lkCanonAddConst k path acc
-  | .succ u => lkCanonExpand u path (k + 1) acc
-  | .max u v => lkCanonExpand v path k (lkCanonExpand u path k acc)
-  | .param v | .mvar v => lkCanonEmitVar v k path acc
-  | .imax u v => lkCanonExpandIMax u v path k acc
-termination_by 2 * sizeOf l
+  (lkCanonExpandPair l).1 path k acc
 
 /-- Flat-atom expansion of `imax u v` matching `Lean.Level.Canonical.normalizeAux`
 (`Lean/Level.lean:485,488-496`). -/
 @[expose] def lkCanonExpandIMax (u v : LkLevel) (path : List LkName) (k : Nat)
     (acc : List LkCanonAtom) : List LkCanonAtom :=
-  match v with
-  | .zero => lkCanonAddConst k path acc
-  | .succ v' => lkCanonExpand v' path (k + 1) (lkCanonExpand u path k acc)
-  | .max v1 v2 => lkCanonExpandIMax u v2 path k (lkCanonExpandIMax u v1 path k acc)
-  | .imax v1 v2 => lkCanonExpandIMax v1 v2 path k (lkCanonExpandIMax u v2 path k acc)
-  | .param nm | .mvar nm =>
-    let acc1 := lkCanonEmitVar nm k path acc
-    let path' := if path.contains nm then path else path ++ [nm]
-    lkCanonExpand u path' k acc1
-termination_by 2 * (sizeOf u + sizeOf v) + 1
-end
+  (lkCanonExpandPair v).2 (lkCanonExpand u) path k acc
+
+@[simp] theorem lkCanonExpand_zero (path : List LkName) (k : Nat) (acc : List LkCanonAtom) :
+    lkCanonExpand .zero path k acc = lkCanonAddConst k path acc := rfl
+@[simp] theorem lkCanonExpand_succ (u : LkLevel) (path : List LkName) (k : Nat)
+    (acc : List LkCanonAtom) :
+    lkCanonExpand (.succ u) path k acc = lkCanonExpand u path (k + 1) acc := rfl
+@[simp] theorem lkCanonExpand_max (u v : LkLevel) (path : List LkName) (k : Nat)
+    (acc : List LkCanonAtom) :
+    lkCanonExpand (.max u v) path k acc = lkCanonExpand v path k (lkCanonExpand u path k acc) := rfl
+@[simp] theorem lkCanonExpand_param (nm : LkName) (path : List LkName) (k : Nat)
+    (acc : List LkCanonAtom) :
+    lkCanonExpand (.param nm) path k acc = lkCanonEmitVar nm k path acc := rfl
+@[simp] theorem lkCanonExpand_mvar (nm : LkName) (path : List LkName) (k : Nat)
+    (acc : List LkCanonAtom) :
+    lkCanonExpand (.mvar nm) path k acc = lkCanonEmitVar nm k path acc := rfl
+@[simp] theorem lkCanonExpand_imax (u v : LkLevel) (path : List LkName) (k : Nat)
+    (acc : List LkCanonAtom) :
+    lkCanonExpand (.imax u v) path k acc = lkCanonExpandIMax u v path k acc := rfl
+
+@[simp] theorem lkCanonExpandIMax_zero (u : LkLevel) (path : List LkName) (k : Nat)
+    (acc : List LkCanonAtom) :
+    lkCanonExpandIMax u .zero path k acc = lkCanonAddConst k path acc := rfl
+@[simp] theorem lkCanonExpandIMax_succ (u v' : LkLevel) (path : List LkName) (k : Nat)
+    (acc : List LkCanonAtom) :
+    lkCanonExpandIMax u (.succ v') path k acc =
+      lkCanonExpand v' path (k + 1) (lkCanonExpand u path k acc) := rfl
+@[simp] theorem lkCanonExpandIMax_max (u v1 v2 : LkLevel) (path : List LkName) (k : Nat)
+    (acc : List LkCanonAtom) :
+    lkCanonExpandIMax u (.max v1 v2) path k acc =
+      lkCanonExpandIMax u v2 path k (lkCanonExpandIMax u v1 path k acc) := rfl
+@[simp] theorem lkCanonExpandIMax_imax (u v1 v2 : LkLevel) (path : List LkName) (k : Nat)
+    (acc : List LkCanonAtom) :
+    lkCanonExpandIMax u (.imax v1 v2) path k acc =
+      lkCanonExpandIMax v1 v2 path k (lkCanonExpandIMax u v2 path k acc) := rfl
+@[simp] theorem lkCanonExpandIMax_param (u : LkLevel) (nm : LkName) (path : List LkName) (k : Nat)
+    (acc : List LkCanonAtom) :
+    lkCanonExpandIMax u (.param nm) path k acc =
+      lkCanonExpand u (if path.contains nm then path else path ++ [nm]) k
+        (lkCanonEmitVar nm k path acc) := rfl
+@[simp] theorem lkCanonExpandIMax_mvar (u : LkLevel) (nm : LkName) (path : List LkName) (k : Nat)
+    (acc : List LkCanonAtom) :
+    lkCanonExpandIMax u (.mvar nm) path k acc =
+      lkCanonExpand u (if path.contains nm then path else path ++ [nm]) k
+        (lkCanonEmitVar nm k path acc) := rfl
 
 /-- Flat-atom Lean `4.38.0` `Canonical.NormLevel.le`: every atomic sublevel of `l1` is dominated
 by some atomic sublevel of `l2` (`Lean/Level.lean:542-561`). -/

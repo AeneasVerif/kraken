@@ -825,37 +825,54 @@ private theorem foldl_max_init {T : Target} {ctx : CompileCtx} {exits : List Sym
   | [], _ => Nat.le_refl _
   | x :: xs, a => Nat.le_trans (Nat.le_max_left a x.maxBound) (foldl_max_init xs _)
 
+theorem checkLinkListGenAux_cons_split {T : Target} {ctx : CompileCtx}
+    {exits : List Sym} {nX : Nat} {ext₀ : List (SigEntry × Nat)}
+    {c : CompiledChunkGen T ctx exits nX} {rest : List (CompiledChunkGen T ctx exits nX)}
+    (hc : checkLinkListGenAux ext₀ (c :: rest) = true) :
+    c.extCallees = ext₀ ∧
+      checkLinkListGenAux
+        ((c.fns.zipWith (fun f p => (f.sig, p.2)) c.compiled.bounds).reverse ++ ext₀)
+        rest = true := by
+  dsimp only [checkLinkListGenAux] at hc
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+  exact hc
+
+theorem linkCompiledListGen_bounds_le {T : Target} {ctx : CompileCtx}
+    {exits : List Sym} {nX : Nat} {c : CompiledChunkGen T ctx exits nX}
+    {rest : List (CompiledChunkGen T ctx exits nX)} {b₁ b₂ : List (Sym × Nat)}
+    (h₁ : ∀ p ∈ b₁, p.2 ≤ c.maxBound)
+    (h₂ : ∀ p ∈ b₂, p.2 ≤ rest.foldl (fun acc x => Nat.max acc x.maxBound) 0) :
+    ∀ p ∈ b₁ ++ b₂,
+      p.2 ≤ (c :: rest).foldl (fun acc x => Nat.max acc x.maxBound) 0 := by
+  intro p hp
+  simp only [List.foldl_cons, Nat.zero_max]
+  rcases List.mem_append.mp hp with hp₁ | hp₂
+  · exact Nat.le_trans (h₁ p hp₁) (foldl_max_init rest c.maxBound)
+  · exact Nat.le_trans (h₂ p hp₂) (foldl_max_mono rest 0 c.maxBound (Nat.zero_le _))
+
 /-- Link a validated list of `CompiledChunkGen`s into a single `CompiledGen` with zero
 recompilation. -/
 @[expose] def linkCompiledListGen {T : Target} {ctx : CompileCtx}
-    {exits : List Sym} {nX : Nat} (ext₀ : List (SigEntry × Nat)) :
+    {exits : List Sym} {nX : Nat} :
+    (ext₀ : List (SigEntry × Nat)) →
     (chunks : List (CompiledChunkGen T ctx exits nX)) →
     checkLinkListGenAux ext₀ chunks = true →
     CompiledGen T ctx ext₀ exits nX
       (chunks.flatMap (·.fns))
       (chunks.flatMap (·.hints))
-      (chunks.foldl (fun acc c => Nat.max acc c.maxBound) 0)
-  | [], _ =>
-    { fnCode := [], bounds := [], direct_eq := rfl, bounds_le := fun _ hm => nomatch hm }
-  | c :: rest, hc =>
-    have hc' : c.extCallees = ext₀ ∧
-        checkLinkListGenAux
-          ((c.fns.zipWith (fun f p => (f.sig, p.2)) c.compiled.bounds).reverse ++ ext₀)
-          rest = true := by
-      dsimp only [checkLinkListGenAux] at hc
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-      exact hc
-    let tail := linkCompiledListGen
-      ((c.fns.zipWith (fun f p => (f.sig, p.2)) c.compiled.bounds).reverse ++ ext₀)
-      rest hc'.2
-    { fnCode := c.compiled.fnCode ++ tail.fnCode
-      bounds := c.compiled.bounds ++ tail.bounds
-      direct_eq := compileModuleGenDirectAux_append (hc'.1 ▸ c.compiled.direct_eq) tail.direct_eq
-      bounds_le := fun p hp => by
-        simp only [List.foldl_cons, Nat.zero_max]
-        rcases List.mem_append.mp hp with hp₁ | hp₂
-        · exact Nat.le_trans (c.compiled.bounds_le p hp₁) (foldl_max_init rest c.maxBound)
-        · exact Nat.le_trans (tail.bounds_le p hp₂)
-            (foldl_max_mono rest 0 c.maxBound (Nat.zero_le _)) }
+      (chunks.foldl (fun acc c => Nat.max acc c.maxBound) 0) :=
+  fun ext₀ chunks =>
+    match chunks with
+    | [] => fun _ =>
+      { fnCode := [], bounds := [], direct_eq := rfl, bounds_le := fun _ hm => nomatch hm }
+    | c :: rest => fun hc =>
+      let hc' := checkLinkListGenAux_cons_split hc
+      let tail := linkCompiledListGen
+        ((c.fns.zipWith (fun f p => (f.sig, p.2)) c.compiled.bounds).reverse ++ ext₀)
+        rest hc'.2
+      { fnCode := c.compiled.fnCode ++ tail.fnCode
+        bounds := c.compiled.bounds ++ tail.bounds
+        direct_eq := compileModuleGenDirectAux_append (hc'.1 ▸ c.compiled.direct_eq) tail.direct_eq
+        bounds_le := linkCompiledListGen_bounds_le c.compiled.bounds_le tail.bounds_le }
 
 end LeanQbe.T

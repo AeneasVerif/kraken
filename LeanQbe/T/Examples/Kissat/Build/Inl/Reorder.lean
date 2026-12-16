@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Reorder
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Reorder
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans2
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Bump.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Heap.Exports
@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.Reorder.Exports
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Reorder
-meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Reorder
+meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans2
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Bump.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Heap.Exports

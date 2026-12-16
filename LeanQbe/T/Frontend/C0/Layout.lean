@@ -12,17 +12,22 @@ LSB-first non-straddling bitfield positions matching `gcc`/`clang` under SysV LP
 -/
 
 set_option autoImplicit false
-
-public section
+set_option compiler.extract_closed false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
 namespace LeanQbe.T.Frontend.C0
+
+public section
 
 /-- Location of a field within an aggregate (`struct` or `union`). -/
 inductive FieldLoc : Type
   | regular (byteOff : Nat) (ty : C0Type) (size : Nat)
   | bitfield (unitByteOff : Nat) (unitBytes : Nat) (localBitOff : Nat) (width : Nat)
       (declaredTy : C0Type)
-  deriving Repr, BEq, Inhabited
 
 /-- Resolved layout of a `struct` or `union`. -/
 structure AggregateLayout : Type where
@@ -30,39 +35,184 @@ structure AggregateLayout : Type where
   size : Nat
   align : Nat
   fields : List (String × FieldLoc)
-  deriving Repr, BEq, Inhabited
 
 /-- Type & aggregate layout environment for a C0 translation unit. -/
 structure LayoutEnv : Type where
   typedefs : Std.HashMap String C0Type := {}
   structs : Std.HashMap String AggregateLayout := {}
   unions : Std.HashMap String AggregateLayout := {}
-  deriving Inhabited
+
+/-- Resolved inline `static const` lookup table metadata and canonical entry values. -/
+structure ResolvedConstTable : Type where
+  name : String
+  elemTy : C0Type
+  elemBits : Nat
+  signed : Bool
+  isBool : Bool
+  vals : List Nat
+
+end
+
+/-! ## Compact Manual `Inhabited`, `BEq`, and `Repr` Instances (Opaque Bodies) -/
+
+public instance instInhabitedFieldLoc : Inhabited FieldLoc := ⟨.regular 0 .void 0⟩
+public instance instInhabitedAggregateLayout : Inhabited AggregateLayout :=
+  ⟨{ isUnion := false, size := 0, align := 1, fields := [] }⟩
+public instance instInhabitedLayoutEnv : Inhabited LayoutEnv := ⟨{}⟩
+public instance instInhabitedResolvedConstTable : Inhabited ResolvedConstTable :=
+  ⟨{ name := "", elemTy := .void, elemBits := 0, signed := false, isBool := false, vals := [] }⟩
+
+public def FieldLoc.beq (a b : FieldLoc) : Bool :=
+  match a, b with
+  | .regular o1 t1 s1, .regular o2 t2 s2 => o1 == o2 && t1 == t2 && s1 == s2
+  | .bitfield u1 ub1 l1 w1 t1, .bitfield u2 ub2 l2 w2 t2 =>
+    u1 == u2 && ub1 == ub2 && l1 == l2 && w1 == w2 && t1 == t2
+  | _, _ => false
+
+public instance instBEqFieldLoc : BEq FieldLoc := ⟨FieldLoc.beq⟩
+
+public def AggregateLayout.beq (a b : AggregateLayout) : Bool :=
+  a.isUnion == b.isUnion && a.size == b.size && a.align == b.align && a.fields == b.fields
+
+public instance instBEqAggregateLayout : BEq AggregateLayout := ⟨AggregateLayout.beq⟩
+
+public def ResolvedConstTable.beq (a b : ResolvedConstTable) : Bool :=
+  a.name == b.name && a.elemTy == b.elemTy && a.elemBits == b.elemBits &&
+    a.signed == b.signed && a.isBool == b.isBool && a.vals == b.vals
+
+public instance instBEqResolvedConstTable : BEq ResolvedConstTable := ⟨ResolvedConstTable.beq⟩
+
+public def FieldLoc.reprPrec (fl : FieldLoc) (_ : Nat) : Std.Format :=
+  .text (match fl with
+    | .regular off ty sz => s!"FieldLoc.regular({off}, {repr ty}, {sz})"
+    | .bitfield uo ub lo w ty => s!"FieldLoc.bitfield({uo}, {ub}, {lo}, {w}, {repr ty})")
+
+public def AggregateLayout.reprPrec (l : AggregateLayout) (_ : Nat) : Std.Format :=
+  .text s!"AggregateLayout(union={l.isUnion}, sz={l.size}, al={l.align}, n={l.fields.length})"
+
+public def ResolvedConstTable.reprPrec (r : ResolvedConstTable) (_ : Nat) : Std.Format :=
+  .text s!"ResolvedConstTable({r.name}, bits={r.elemBits}, n={r.vals.length})"
+
+public instance instReprFieldLoc : Repr FieldLoc := ⟨FieldLoc.reprPrec⟩
+public instance instReprAggregateLayout : Repr AggregateLayout := ⟨AggregateLayout.reprPrec⟩
+public instance instReprResolvedConstTable : Repr ResolvedConstTable :=
+  ⟨ResolvedConstTable.reprPrec⟩
+
+public section
 
 def alignUp (n a : Nat) : Nat :=
   if a ≤ 1 then n else ((n + a - 1) / a) * a
 
-/-- Expand `typedefRef` chains with a cycle limit. -/
-def resolveType (env : LayoutEnv) : C0Type → Except String C0Type :=
-  go 64
-where
-  go : Nat → C0Type → Except String C0Type
-    | 0, t => throw s!"cyclic typedef resolving {repr t}"
-    | fuel + 1, .typedefRef nm => do
-      match env.typedefs.get? nm with
-      | some t' => go fuel t'
-      | none => throw s!"unknown typedef '{nm}'"
-    | fuel + 1, .ptr elem => do pure (.ptr (← go fuel elem))
-    | fuel + 1, .fnPtr ret ps => do
-      pure (.fnPtr (← go fuel ret) (← ps.mapM (go fuel)))
-    | fuel + 1, .array elem len => do pure (.array (← go fuel elem) len)
-    | fuel + 1, .tuple elems => do pure (.tuple (← elems.mapM (go fuel)))
-    | _, t => pure t
+private def resolveTypeGo (env : LayoutEnv) : Nat → C0Type → Except String C0Type
+  | 0, t => throw s!"cyclic typedef resolving {repr t}"
+  | fuel + 1, .typedefRef nm => do
+    match env.typedefs.get? nm with
+    | some t' => resolveTypeGo env fuel t'
+    | none => throw s!"unknown typedef '{nm}'"
+  | fuel + 1, .ptr elem => do pure (.ptr (← resolveTypeGo env fuel elem))
+  | fuel + 1, .fnPtr ret ps => do
+    pure (.fnPtr (← resolveTypeGo env fuel ret) (← ps.mapM (resolveTypeGo env fuel)))
+  | fuel + 1, .array elem len => do pure (.array (← resolveTypeGo env fuel elem) len)
+  | fuel + 1, .tuple elems => do pure (.tuple (← elems.mapM (resolveTypeGo env fuel)))
+  | _, t => pure t
 
-mutual
-  /-- Compute `(sizeof, alignof)` in bytes under SysV LP64.
-  Trailing flexible arrays `T[]` contribute `size = 0` and `align = alignof(T)`. -/
-  partial def typeSizeAlign (env : LayoutEnv) (ty : C0Type) : Except String (Nat × Nat) := do
+/-- Expand `typedefRef` chains with a cycle limit. -/
+def resolveType (env : LayoutEnv) (ty : C0Type) : Except String C0Type :=
+  resolveTypeGo env 64 ty
+
+private def layoutUnionFields (env : LayoutEnv) (tsa : C0Type → Except String (Nat × Nat)) :
+    List FieldDecl → Nat → Nat → List (String × FieldLoc) →
+    Except String (Nat × Nat × List (String × FieldLoc))
+  | [], maxSize, maxAlign, outRev => pure (maxSize, maxAlign, outRev.reverse)
+  | f :: rest, maxSize, maxAlign, outRev => do
+    let fty ← resolveType env f.ty
+    match f.bitWidth with
+    | none =>
+      let (sz, al) ← tsa fty
+      let maxSize' := if sz > maxSize then sz else maxSize
+      let maxAlign' := if al > maxAlign then al else maxAlign
+      let outRev' := match f.name with
+        | some nm => (nm, FieldLoc.regular 0 fty sz) :: outRev
+        | none => outRev
+      layoutUnionFields env tsa rest maxSize' maxAlign' outRev'
+    | some w =>
+      let (unitBytes, al) ← tsa fty
+      let unitBits := unitBytes * 8
+      if w > unitBits then
+        throw s!"bitfield width {w} exceeds base type width {unitBits}"
+      if w > 0 then
+        let neededBytes := (w + 7) / 8
+        let ms1 := if neededBytes > maxSize then neededBytes else maxSize
+        let ms2 := if unitBytes > ms1 then unitBytes else ms1
+        let ma' := if al > maxAlign then al else maxAlign
+        let outRev' := match f.name with
+          | some nm => (nm, FieldLoc.bitfield 0 unitBytes 0 w fty) :: outRev
+          | none => outRev
+        layoutUnionFields env tsa rest ms2 ma' outRev'
+      else
+        layoutUnionFields env tsa rest maxSize maxAlign outRev
+
+private def layoutStructFields (env : LayoutEnv) (tsa : C0Type → Except String (Nat × Nat)) :
+    List FieldDecl → Nat → Nat → List (String × FieldLoc) →
+    Except String (Nat × Nat × List (String × FieldLoc))
+  | [], bitCursor, maxAlign, outRev => pure (bitCursor, maxAlign, outRev.reverse)
+  | f :: rest, bitCursor, maxAlign, outRev => do
+    let fty ← resolveType env f.ty
+    match f.bitWidth with
+    | none =>
+      match fty with
+      | .array _ none =>
+        if !rest.isEmpty then
+          throw "flexible array member must be the last field of a struct"
+      | _ => pure ()
+      let (sz, al) ← tsa fty
+      let byteOff := alignUp ((bitCursor + 7) / 8) al
+      let bitCursor' := (byteOff + sz) * 8
+      let maxAlign' := if al > maxAlign then al else maxAlign
+      let outRev' := match f.name with
+        | some nm => (nm, FieldLoc.regular byteOff fty sz) :: outRev
+        | none => outRev
+      layoutStructFields env tsa rest bitCursor' maxAlign' outRev'
+    | some w =>
+      let (unitBytes, al) ← tsa fty
+      let unitBits := unitBytes * 8
+      if unitBytes != 1 && unitBytes != 2 && unitBytes != 4 && unitBytes != 8 then
+        throw s!"unsupported bitfield storage unit size {unitBytes}"
+      if w > unitBits then
+        throw s!"bitfield width {w} exceeds base type width {unitBits}"
+      if w == 0 then
+        layoutStructFields env tsa rest (alignUp bitCursor unitBits) maxAlign outRev
+      else
+        let unitStart := (bitCursor / unitBits) * unitBits
+        let placedBit :=
+          if bitCursor + w ≤ unitStart + unitBits then bitCursor
+          else alignUp bitCursor unitBits
+        let unitByteOff := (placedBit / unitBits) * unitBytes
+        let localBitOff := placedBit % unitBits
+        let bitCursor' := placedBit + w
+        let maxAlign' := if al > maxAlign then al else maxAlign
+        let outRev' := match f.name with
+          | some nm => (nm, FieldLoc.bitfield unitByteOff unitBytes localBitOff w fty) :: outRev
+          | none => outRev
+        layoutStructFields env tsa rest bitCursor' maxAlign' outRev'
+
+private def layoutAggregateWith (env : LayoutEnv) (tsa : C0Type → Except String (Nat × Nat))
+    (isUnion : Bool) (fields : List FieldDecl) : Except String AggregateLayout := do
+  if isUnion then
+    let (maxSize, maxAlign, outFields) ← layoutUnionFields env tsa fields 0 1 []
+    pure {
+      isUnion := true, size := alignUp maxSize maxAlign, align := maxAlign, fields := outFields
+    }
+  else
+    let (bitCursor, maxAlign, outFields) ← layoutStructFields env tsa fields 0 1 []
+    let rawBytes := (bitCursor + 7) / 8
+    pure {
+      isUnion := false, size := alignUp rawBytes maxAlign, align := maxAlign, fields := outFields
+    }
+
+private def typeSizeAlignGo (env : LayoutEnv) : Nat → C0Type → Except String (Nat × Nat)
+  | 0, ty => throw s!"type layout recursion limit exceeded for {repr ty}"
+  | fuel + 1, ty => do
     match ← resolveType env ty with
     | .void => throw "cannot take size of void"
     | .bool => pure (1, 1)
@@ -75,10 +225,10 @@ mutual
     | .v8f64 => pure (64, 64)
     | .ptr _ | .fnPtr _ _ => pure (8, 8)
     | .array elem (some len) =>
-      let (sz, al) ← typeSizeAlign env elem
+      let (sz, al) ← typeSizeAlignGo env fuel elem
       pure (sz * len, al)
     | .array elem none =>
-      let (_, al) ← typeSizeAlign env elem
+      let (_, al) ← typeSizeAlignGo env fuel elem
       pure (0, al)
     | .structRef nm =>
       match env.structs.get? nm with
@@ -89,92 +239,22 @@ mutual
       | some lay => pure (lay.size, lay.align)
       | none => throw s!"incomplete or unknown union '{nm}'"
     | .anonAggregate isUnion fields =>
-      let lay ← layoutAggregate env isUnion fields
+      let lay ← layoutAggregateWith env (typeSizeAlignGo env fuel) isUnion fields
       pure (lay.size, lay.align)
     | .tuple _ =>
       throw "tuple types have no C memory layout"
     | .typedefRef nm =>
       throw s!"unresolved typedef '{nm}'"
 
-  /-- Lay out a `struct` or `union` under SysV LP64. -/
-  partial def layoutAggregate (env : LayoutEnv) (isUnion : Bool) (fields : List FieldDecl) :
-      Except String AggregateLayout := do
-    if isUnion then
-      let mut maxSize : Nat := 0
-      let mut maxAlign : Nat := 1
-      let mut outFields : List (String × FieldLoc) := []
-      for f in fields do
-        let fty ← resolveType env f.ty
-        match f.bitWidth with
-        | none =>
-          let (sz, al) ← typeSizeAlign env fty
-          if sz > maxSize then maxSize := sz
-          if al > maxAlign then maxAlign := al
-          if let some nm := f.name then
-            outFields := outFields ++ [(nm, .regular 0 fty sz)]
-        | some w =>
-          let (unitBytes, al) ← typeSizeAlign env fty
-          let unitBits := unitBytes * 8
-          if w > unitBits then
-            throw s!"bitfield width {w} exceeds base type width {unitBits}"
-          if w > 0 then
-            let neededBytes := (w + 7) / 8
-            if neededBytes > maxSize then maxSize := neededBytes
-            if unitBytes > maxSize then maxSize := unitBytes
-            if al > maxAlign then maxAlign := al
-            if let some nm := f.name then
-              outFields := outFields ++ [(nm, .bitfield 0 unitBytes 0 w fty)]
-      pure {
-        isUnion := true
-        size := alignUp maxSize maxAlign
-        align := maxAlign
-        fields := outFields
-      }
-    else
-      let mut bitCursor : Nat := 0
-      let mut maxAlign : Nat := 1
-      let mut outFields : List (String × FieldLoc) := []
-      let nFields := fields.length
-      for idx in [:nFields] do
-        let f := fields[idx]!
-        let fty ← resolveType env f.ty
-        match f.bitWidth with
-        | none =>
-          match fty with
-          | .array _ none =>
-            if idx + 1 != nFields then
-              throw "flexible array member must be the last field of a struct"
-          | _ => pure ()
-          let (sz, al) ← typeSizeAlign env fty
-          let byteOff := alignUp ((bitCursor + 7) / 8) al
-          bitCursor := (byteOff + sz) * 8
-          if al > maxAlign then maxAlign := al
-          if let some nm := f.name then
-            outFields := outFields ++ [(nm, .regular byteOff fty sz)]
-        | some w =>
-          let (unitBytes, al) ← typeSizeAlign env fty
-          let unitBits := unitBytes * 8
-          if unitBytes != 1 && unitBytes != 2 && unitBytes != 4 && unitBytes != 8 then
-            throw s!"unsupported bitfield storage unit size {unitBytes}"
-          if w > unitBits then
-            throw s!"bitfield width {w} exceeds base type width {unitBits}"
-          if w == 0 then
-            bitCursor := alignUp bitCursor unitBits
-          else
-            let unitStart := (bitCursor / unitBits) * unitBits
-            let placedBit :=
-              if bitCursor + w ≤ unitStart + unitBits then bitCursor
-              else alignUp bitCursor unitBits
-            let unitByteOff := (placedBit / unitBits) * unitBytes
-            let localBitOff := placedBit % unitBits
-            bitCursor := placedBit + w
-            if al > maxAlign then maxAlign := al
-            if let some nm := f.name then
-              outFields := outFields ++ [(nm, .bitfield unitByteOff unitBytes localBitOff w fty)]
-      let rawBytes := (bitCursor + 7) / 8
-      let totalSize := alignUp rawBytes maxAlign
-      pure { isUnion := false, size := totalSize, align := maxAlign, fields := outFields }
-end
+/-- Compute `(sizeof, alignof)` in bytes under SysV LP64.
+Trailing flexible arrays `T[]` contribute `size = 0` and `align = alignof(T)`. -/
+def typeSizeAlign (env : LayoutEnv) (ty : C0Type) : Except String (Nat × Nat) :=
+  typeSizeAlignGo env 10000 ty
+
+/-- Lay out a `struct` or `union` under SysV LP64. -/
+def layoutAggregate (env : LayoutEnv) (isUnion : Bool) (fields : List FieldDecl) :
+    Except String AggregateLayout :=
+  layoutAggregateWith env (typeSizeAlignGo env 10000) isUnion fields
 
 /-! ## LayoutEnv Construction -/
 
@@ -275,13 +355,20 @@ def bitfieldValueType (env : LayoutEnv) (declTy : C0Type) (width : Nat) : Except
   | .int false w => if w <= 32 && width < 32 then pure .i32 else pure (.int false w)
   | t => throw s!"unsupported bitfield type {repr t}"
 
-def isNullPtrConst : Expr → Bool
+private def isNullPtrConstGo : Expr → Bool
   | .null | .intLit 0 _ _ => true
-  | .cast (.ptr .void) e => isNullPtrConst e
+  | .cast (.ptr .void) e => isNullPtrConstGo e
   | _ => false
+
+def isNullPtrConst (e : Expr) : Bool :=
+  isNullPtrConstGo e
 
 private def isArithType : C0Type → Bool
   | .bool | .int _ _ | .f64 => true
+  | _ => false
+
+private def isPtrOrFnPtr : C0Type → Bool
+  | .ptr _ | .fnPtr _ _ => true
   | _ => false
 
 def condResultType (env : LayoutEnv) (t1 t2 : C0Type) (e1 e2 : Expr) : Except String C0Type := do
@@ -290,29 +377,61 @@ def condResultType (env : LayoutEnv) (t1 t2 : C0Type) (e1 e2 : Expr) : Except St
   if isArithType r1 && isArithType r2 then
     usualArithType r1 r2
   else
-    match r1, r2 with
-    | .ptr p1, .ptr p2 => pure (if p1 == .void then .ptr p2 else .ptr p1)
-    | .fnPtr ret1 ps1, .fnPtr ret2 ps2 =>
-      if ret1 == ret2 && ps1 == ps2 then pure (.fnPtr ret1 ps1)
-      else throw s!"incompatible '?:' function-pointer types {repr r1}, {repr r2}"
-    | .ptr .void, .fnPtr ret ps =>
-      if isNullPtrConst e1 then pure (.fnPtr ret ps)
+    match r1 with
+    | .ptr p1 =>
+      match r2 with
+      | .ptr p2 => pure (if p1 == .void then .ptr p2 else .ptr p1)
+      | .fnPtr ret ps =>
+        if p1 == .void && isNullPtrConst e1 then pure (.fnPtr ret ps)
+        else if isNullPtrConst e2 then pure r1
+        else throw s!"incompatible '?:' types {repr r1}, {repr r2}"
+      | _ =>
+        if isNullPtrConst e2 then pure r1
+        else throw s!"incompatible '?:' types {repr r1}, {repr r2}"
+    | .fnPtr ret1 ps1 =>
+      match r2 with
+      | .fnPtr ret2 ps2 =>
+        if ret1 == ret2 && ps1 == ps2 then pure (.fnPtr ret1 ps1)
+        else throw s!"incompatible '?:' function-pointer types {repr r1}, {repr r2}"
+      | .ptr .void =>
+        if isNullPtrConst e2 then pure (.fnPtr ret1 ps1)
+        else throw s!"incompatible '?:' types {repr r1}, {repr r2}"
+      | _ =>
+        if isNullPtrConst e2 then pure r1
+        else throw s!"incompatible '?:' types {repr r1}, {repr r2}"
+    | _ =>
+      if isPtrOrFnPtr r2 then
+        if isNullPtrConst e1 then pure r2
+        else throw s!"incompatible '?:' types {repr r1}, {repr r2}"
+      else if r1 == r2 then pure r1
       else throw s!"incompatible '?:' types {repr r1}, {repr r2}"
-    | .fnPtr ret ps, .ptr .void =>
-      if isNullPtrConst e2 then pure (.fnPtr ret ps)
-      else throw s!"incompatible '?:' types {repr r1}, {repr r2}"
-    | .ptr _, _ | .fnPtr _ _, _ =>
-      if isNullPtrConst e2 then pure r1
-      else throw s!"incompatible '?:' types {repr r1}, {repr r2}"
-    | _, .ptr _ | _, .fnPtr _ _ =>
-      if isNullPtrConst e1 then pure r2
-      else throw s!"incompatible '?:' types {repr r1}, {repr r2}"
-    | _, _ => if r1 == r2 then pure r1 else throw s!"incompatible '?:' types {repr r1}, {repr r2}"
 
-partial def inferExprType (env : LayoutEnv) (lookupVar : String → Except String C0Type)
-    (lookupFnRet : String → Except String C0Type) (e : Expr)
-    (decayArray : Bool := true) (forSizeof : Bool := false)
-    (isFnSym : String → Bool := fun _ => false) : Except String C0Type := do
+private def c0IntrinsicRetTy? (fn : String) : Option C0Type :=
+  if fn == "c0_rotl32" || fn == "c0_rotr32" || fn == "c0_clz32" ||
+      fn == "c0_ctz32" || fn == "c0_popcnt32" then some .u32
+  else if fn == "c0_rotl64" || fn == "c0_rotr64" || fn == "c0_clz64" ||
+      fn == "c0_ctz64" || fn == "c0_popcnt64" || fn == "c0_f64_to_bits" ||
+      fn == "c0_f64_to_u64_sat" then some .u64
+  else if fn == "c0_bits_to_f64" || fn == "c0_f64_abs" || fn == "c0_f64_sqrt" ||
+      fn == "c0_f64_fma" || fn == "c0_f64_min" || fn == "c0_f64_max" ||
+      fn == "c0_v4f64_hsum" || fn == "c0_v8f64_hsum" then some .f64
+  else if fn == "c0_v4f64_zero" || fn == "c0_v4f64_splat" || fn == "c0_v4f64_loadu" ||
+      fn == "c0_v4f64_loadu_f32" || fn == "c0_v4f64_add" || fn == "c0_v4f64_sub" ||
+      fn == "c0_v4f64_mul" || fn == "c0_v4f64_fma" || fn == "c0_v4f64_abs" then some .v4f64
+  else if fn == "c0_v8f64_zero" || fn == "c0_v8f64_splat" || fn == "c0_v8f64_loadu" ||
+      fn == "c0_v8f64_add" || fn == "c0_v8f64_sub" || fn == "c0_v8f64_mul" ||
+      fn == "c0_v8f64_fma" || fn == "c0_v8f64_abs" then some .v8f64
+  else if fn == "c0_v4f64_storeu" || fn == "c0_v8f64_storeu" ||
+      fn == "c0_prefetch0" || fn == "c0_prefetch1" then some .void
+  else none
+
+private def isPtrType : C0Type → Bool
+  | .ptr _ => true
+  | _ => false
+
+private def inferExprTypeGo (env : LayoutEnv) (lookupVar : String → Except String C0Type)
+    (lookupFnRet : String → Except String C0Type) (forSizeof : Bool)
+    (isFnSym : String → Bool) (decayArray : Bool) : Expr → Except String C0Type := fun e => do
   let maybeDecay (t : C0Type) : C0Type :=
     if decayArray then match t with | .array elem _ => .ptr elem | _ => t else t
   let fieldRes (agg : C0Type) (fld : String) : Except String C0Type := do
@@ -327,96 +446,91 @@ partial def inferExprType (env : LayoutEnv) (lookupVar : String → Except Strin
   | .var nm => pure (maybeDecay (← lookupVar nm))
   | .cast ty _ => resolveType env ty
   | .sizeofTy _ | .sizeofExpr _ | .offsetof _ _ => pure .u64
-  | .unary .pos sub | .unary .neg sub | .unary .bitnot sub =>
-    let t ← inferExprType env lookupVar lookupFnRet sub true forSizeof isFnSym
-    pure (if t == .f64 then .f64 else intPromote t)
-  | .unary .lognot _ => pure (if forSizeof then .i32 else .bool)
-  | .unary .deref p =>
-    let pt ← resolveType env (← inferExprType env lookupVar lookupFnRet p true forSizeof isFnSym)
-    match pt with
-    | .ptr elem => pure (maybeDecay (← resolveType env elem))
-    | .fnPtr ret ps => pure (.fnPtr ret ps)
-    | t => throw s!"cannot dereference {repr t}"
-  | .unary .addrOf sub =>
-    match sub with
-    | .var nm =>
-      if isFnSym nm then resolveType env (← lookupVar nm)
-      else pure (.ptr (← inferExprType env lookupVar lookupFnRet sub false forSizeof isFnSym))
-    | _ => pure (.ptr (← inferExprType env lookupVar lookupFnRet sub false forSizeof isFnSym))
+  | .unary op sub =>
+    match op with
+    | .pos | .neg | .bitnot =>
+      let t ← inferExprTypeGo env lookupVar lookupFnRet forSizeof isFnSym true sub
+      pure (if t == .f64 then .f64 else intPromote t)
+    | .lognot => pure (if forSizeof then .i32 else .bool)
+    | .deref =>
+      let pt ← resolveType env
+        (← inferExprTypeGo env lookupVar lookupFnRet forSizeof isFnSym true sub)
+      match pt with
+      | .ptr elem => pure (maybeDecay (← resolveType env elem))
+      | .fnPtr ret ps => pure (.fnPtr ret ps)
+      | t => throw s!"cannot dereference {repr t}"
+    | .addrOf =>
+      match sub with
+      | .var nm =>
+        if isFnSym nm then resolveType env (← lookupVar nm)
+        else pure (.ptr (← inferExprTypeGo env lookupVar lookupFnRet forSizeof isFnSym false sub))
+      | _ => pure (.ptr (← inferExprTypeGo env lookupVar lookupFnRet forSizeof isFnSym false sub))
   | .binary op a b =>
     match op with
     | .eq | .ne | .lt | .le | .gt | .ge | .logand | .logor =>
       pure (if forSizeof then .i32 else .bool)
     | .shl | .shr =>
-      pure (intPromote (← inferExprType env lookupVar lookupFnRet a true forSizeof isFnSym))
+      pure (intPromote (← inferExprTypeGo env lookupVar lookupFnRet forSizeof isFnSym true a))
     | .add =>
-      let ta ← resolveType env (← inferExprType env lookupVar lookupFnRet a true forSizeof isFnSym)
-      let tb ← resolveType env (← inferExprType env lookupVar lookupFnRet b true forSizeof isFnSym)
-      match ta, tb with
-      | .ptr _, _ => pure ta | _, .ptr _ => pure tb
-      | _, _ => usualArithType ta tb
+      let ta ← resolveType env
+        (← inferExprTypeGo env lookupVar lookupFnRet forSizeof isFnSym true a)
+      let tb ← resolveType env
+        (← inferExprTypeGo env lookupVar lookupFnRet forSizeof isFnSym true b)
+      if isPtrType ta then pure ta
+      else if isPtrType tb then pure tb
+      else usualArithType ta tb
     | .sub =>
-      let ta ← resolveType env (← inferExprType env lookupVar lookupFnRet a true forSizeof isFnSym)
-      let tb ← resolveType env (← inferExprType env lookupVar lookupFnRet b true forSizeof isFnSym)
-      match ta, tb with
-      | .ptr _, .ptr _ => pure .i64 | .ptr _, _ => pure ta
-      | _, _ => usualArithType ta tb
+      let ta ← resolveType env
+        (← inferExprTypeGo env lookupVar lookupFnRet forSizeof isFnSym true a)
+      let tb ← resolveType env
+        (← inferExprTypeGo env lookupVar lookupFnRet forSizeof isFnSym true b)
+      if isPtrType ta then
+        if isPtrType tb then pure .i64 else pure ta
+      else usualArithType ta tb
     | _ =>
-      let ta ← resolveType env (← inferExprType env lookupVar lookupFnRet a true forSizeof isFnSym)
-      let tb ← resolveType env (← inferExprType env lookupVar lookupFnRet b true forSizeof isFnSym)
+      let ta ← resolveType env
+        (← inferExprTypeGo env lookupVar lookupFnRet forSizeof isFnSym true a)
+      let tb ← resolveType env
+        (← inferExprTypeGo env lookupVar lookupFnRet forSizeof isFnSym true b)
       usualArithType ta tb
   | .ternary _ t f =>
-    let tt ← inferExprType env lookupVar lookupFnRet t true forSizeof isFnSym
-    let ft ← inferExprType env lookupVar lookupFnRet f true forSizeof isFnSym
+    let tt ← inferExprTypeGo env lookupVar lookupFnRet forSizeof isFnSym true t
+    let ft ← inferExprTypeGo env lookupVar lookupFnRet forSizeof isFnSym true f
     condResultType env tt ft t f
   | .field b fld =>
-    let tb ← inferExprType env lookupVar lookupFnRet b false forSizeof isFnSym
+    let tb ← inferExprTypeGo env lookupVar lookupFnRet forSizeof isFnSym false b
     fieldRes tb fld
   | .arrow p fld =>
-    let pt ← resolveType env (← inferExprType env lookupVar lookupFnRet p true forSizeof isFnSym)
+    let pt ← resolveType env
+      (← inferExprTypeGo env lookupVar lookupFnRet forSizeof isFnSym true p)
     match pt with
     | .ptr agg => fieldRes agg fld
     | t => throw s!"'->' on non-pointer {repr t}"
   | .index a _ =>
-    let aty ← resolveType env (← inferExprType env lookupVar lookupFnRet a true forSizeof isFnSym)
+    let aty ← resolveType env
+      (← inferExprTypeGo env lookupVar lookupFnRet forSizeof isFnSym true a)
     match aty with
     | .ptr elem | .array elem _ => pure (maybeDecay (← resolveType env elem))
     | t => throw s!"index on non-pointer {repr t}"
   | .call fn _ =>
-    match fn with
-    | "c0_rotl32" | "c0_rotr32" | "c0_clz32" | "c0_ctz32" | "c0_popcnt32" => pure .u32
-    | "c0_rotl64" | "c0_rotr64" | "c0_clz64" | "c0_ctz64" | "c0_popcnt64"
-    | "c0_f64_to_bits" | "c0_f64_to_u64_sat" => pure .u64
-    | "c0_bits_to_f64" | "c0_f64_abs" | "c0_f64_sqrt" | "c0_f64_fma"
-    | "c0_f64_min" | "c0_f64_max" | "c0_v4f64_hsum" | "c0_v8f64_hsum" => pure .f64
-    | "c0_v4f64_zero" | "c0_v4f64_splat" | "c0_v4f64_loadu" | "c0_v4f64_loadu_f32"
-    | "c0_v4f64_add" | "c0_v4f64_sub" | "c0_v4f64_mul"
-    | "c0_v4f64_fma" | "c0_v4f64_abs" => pure .v4f64
-    | "c0_v8f64_zero" | "c0_v8f64_splat" | "c0_v8f64_loadu"
-    | "c0_v8f64_add" | "c0_v8f64_sub" | "c0_v8f64_mul"
-    | "c0_v8f64_fma" | "c0_v8f64_abs" => pure .v8f64
-    | "c0_v4f64_storeu" | "c0_v8f64_storeu" => pure .void
-    | "c0_prefetch0" | "c0_prefetch1" => pure .void
-    | _ => resolveType env (← lookupFnRet fn)
+    match c0IntrinsicRetTy? fn with
+    | some t => pure t
+    | none => resolveType env (← lookupFnRet fn)
   | .callInd callee _ =>
-    let ct ← inferExprType env lookupVar lookupFnRet callee true forSizeof isFnSym
+    let ct ← inferExprTypeGo env lookupVar lookupFnRet forSizeof isFnSym true callee
     match ← resolveType env ct with
     | .fnPtr ret _ => resolveType env ret
     | t => throw s!"cannot call non-function-pointer value of type {repr t}"
 
-/-- Resolved inline `static const` lookup table metadata and canonical entry values. -/
-structure ResolvedConstTable : Type where
-  name : String
-  elemTy : C0Type
-  elemBits : Nat
-  signed : Bool
-  isBool : Bool
-  vals : List Nat
-  deriving Repr, BEq, Inhabited
+def inferExprType (env : LayoutEnv) (lookupVar : String → Except String C0Type)
+    (lookupFnRet : String → Except String C0Type) (e : Expr)
+    (decayArray : Bool := true) (forSizeof : Bool := false)
+    (isFnSym : String → Bool := fun _ => false) : Except String C0Type :=
+  inferExprTypeGo env lookupVar lookupFnRet forSizeof isFnSym decayArray e
 
 /-- Statically evaluate an integer constant expression in the given `LayoutEnv`,
 enum/const map, and extra non-scalar variable type map (e.g. for `sizeof(tbl)`). -/
-partial def evalConstIntExprWithVars (env : LayoutEnv) (consts : Std.HashMap String Int := {})
+def evalConstIntExprWithVars (env : LayoutEnv) (consts : Std.HashMap String Int := {})
     (varTy? : String → Option C0Type) : Expr → Except String Int :=
   evalConstIntWith consts.get? fun
     | .sizeofTy ty => do
@@ -440,7 +554,7 @@ partial def evalConstIntExprWithVars (env : LayoutEnv) (consts : Std.HashMap Str
 
 /-- Statically evaluate an integer constant expression in the given `LayoutEnv` and
 enum/const map. -/
-partial def evalConstIntExpr (env : LayoutEnv) (consts : Std.HashMap String Int := {}) :
+def evalConstIntExpr (env : LayoutEnv) (consts : Std.HashMap String Int := {}) :
     Expr → Except String Int :=
   evalConstIntExprWithVars env consts (fun _ => none)
 
@@ -531,27 +645,28 @@ def resolveConstStructTy (env : LayoutEnv) (consts : Std.HashMap String Int)
     pure (.array elem (some n))
   | other => pure other
 
-/-- Build a `LayoutEnv` from all `typedef`, `struct`/`union`, and `enum` declarations
-in a `TranslationUnit`, checking top-level `static const` tables and `_Static_assert`s. -/
-def buildLayoutEnv (tu : TranslationUnit) (allowRodata : Bool := false) :
-    Except String LayoutEnv := do
-  let mut env : LayoutEnv := {}
-  let mut constMap : Std.HashMap String Int := {}
-  let mut tblMap : Std.HashMap String ResolvedConstTable := {}
-  let mut csTyMap : Std.HashMap String C0Type := {}
-  for d in tu.decls do
+private def insertEnumConsts :
+    List (String × Int) → Std.HashMap String Int → Std.HashMap String Int
+  | [], m => m
+  | (nm, v) :: rest, m => insertEnumConsts rest (m.insert nm v)
+
+private def buildLayoutEnvGo (allowRodata : Bool) :
+    List Decl → LayoutEnv → Std.HashMap String Int → Std.HashMap String ResolvedConstTable →
+    Std.HashMap String C0Type → Except String LayoutEnv
+  | [], env, _, _, _ => pure env
+  | d :: rest, env, constMap, tblMap, csTyMap => do
     match d with
     | .typedef nm ty =>
-      env := { env with typedefs := env.typedefs.insert nm ty }
+      buildLayoutEnvGo allowRodata rest { env with typedefs := env.typedefs.insert nm ty }
+        constMap tblMap csTyMap
     | .structDef sd =>
       let lay ← layoutAggregate env sd.isUnion sd.fields
-      if sd.isUnion then
-        env := { env with unions := env.unions.insert sd.name lay }
-      else
-        env := { env with structs := env.structs.insert sd.name lay }
+      let env' :=
+        if sd.isUnion then { env with unions := env.unions.insert sd.name lay }
+        else { env with structs := env.structs.insert sd.name lay }
+      buildLayoutEnvGo allowRodata rest env' constMap tblMap csTyMap
     | .enumConsts items =>
-      for (nm, v) in items do
-        constMap := constMap.insert nm v
+      buildLayoutEnvGo allowRodata rest env (insertEnumConsts items constMap) tblMap csTyMap
     | .constTable td =>
       if constMap.contains td.name || tblMap.contains td.name || csTyMap.contains td.name then
         throw s!"duplicate top-level constant '{td.name}'"
@@ -566,15 +681,15 @@ def buildLayoutEnv (tu : TranslationUnit) (allowRodata : Bool := false) :
           lenExpr := td.lenExpr
         }
         let cty ← resolveConstStructTy env constMap sd
-        csTyMap := csTyMap.insert td.name cty
+        buildLayoutEnvGo allowRodata rest env constMap tblMap (csTyMap.insert td.name cty)
       else
         let r ← resolveConstTable env constMap td allowRodata
-        tblMap := tblMap.insert td.name r
+        buildLayoutEnvGo allowRodata rest env constMap (tblMap.insert td.name r) csTyMap
     | .constStruct sd =>
       if constMap.contains sd.name || tblMap.contains sd.name || csTyMap.contains sd.name then
         throw s!"duplicate top-level constant '{sd.name}'"
       let cty ← resolveConstStructTy env constMap sd
-      csTyMap := csTyMap.insert sd.name cty
+      buildLayoutEnvGo allowRodata rest env constMap tblMap (csTyMap.insert sd.name cty)
     | .staticAssert cond msg =>
       let tblTy? := fun nm =>
         match tblMap.get? nm with
@@ -583,191 +698,276 @@ def buildLayoutEnv (tu : TranslationUnit) (allowRodata : Bool := false) :
       let res ← evalConstIntExprWithVars env constMap tblTy? cond
       if res == 0 then
         throw s!"static assertion failed: \"{msg}\""
-    | _ => pure ()
-  pure env
+      buildLayoutEnvGo allowRodata rest env constMap tblMap csTyMap
+    | _ => buildLayoutEnvGo allowRodata rest env constMap tblMap csTyMap
 
-/-- Collect all resolved `static const` tables in a `TranslationUnit` in order. -/
-def buildConstTables (env : LayoutEnv) (tu : TranslationUnit) (allowRodata : Bool := false) :
-    Except String (List ResolvedConstTable) := do
-  let mut constMap : Std.HashMap String Int := {}
-  let mut seen : Std.HashSet String := {}
-  let mut out : List ResolvedConstTable := []
-  for d in tu.decls do
+/-- Build a `LayoutEnv` from all `typedef`, `struct`/`union`, and `enum` declarations
+in a `TranslationUnit`, checking top-level `static const` tables and `_Static_assert`s. -/
+def buildLayoutEnv (tu : TranslationUnit) (allowRodata : Bool := false) :
+    Except String LayoutEnv :=
+  buildLayoutEnvGo allowRodata tu.decls {} {} {} {}
+
+private def buildConstTablesGo (env : LayoutEnv) (allowRodata : Bool) :
+    List Decl → Std.HashMap String Int → Std.HashSet String → List ResolvedConstTable →
+    Except String (List ResolvedConstTable)
+  | [], _, _, outRev => pure outRev.reverse
+  | d :: rest, constMap, seen, outRev => do
     match d with
     | .enumConsts items =>
-      for (nm, v) in items do
-        constMap := constMap.insert nm v
+      buildConstTablesGo env allowRodata rest (insertEnumConsts items constMap) seen outRev
     | .constTable td =>
       if constMap.contains td.name || seen.contains td.name then
         throw s!"duplicate top-level constant '{td.name}'"
       if ← isConstStructElemTy env td.elemTy then
-        seen := seen.insert td.name
+        buildConstTablesGo env allowRodata rest constMap (seen.insert td.name) outRev
       else
         let r ← resolveConstTable env constMap td allowRodata
-        seen := seen.insert td.name
-        out := out ++ [r]
+        buildConstTablesGo env allowRodata rest constMap (seen.insert td.name) (r :: outRev)
     | .constStruct sd =>
       if constMap.contains sd.name || seen.contains sd.name then
         throw s!"duplicate top-level constant '{sd.name}'"
-      seen := seen.insert sd.name
-    | _ => pure ()
-  pure out
+      buildConstTablesGo env allowRodata rest constMap (seen.insert sd.name) outRev
+    | _ => buildConstTablesGo env allowRodata rest constMap seen outRev
+
+/-- Collect all resolved `static const` tables in a `TranslationUnit` in order. -/
+def buildConstTables (env : LayoutEnv) (tu : TranslationUnit) (allowRodata : Bool := false) :
+    Except String (List ResolvedConstTable) :=
+  buildConstTablesGo env allowRodata tu.decls {} {} []
 
 def setUnion (a b : Std.HashSet String) : Std.HashSet String :=
   b.fold (fun acc x => acc.insert x) a
 
-def lvalMutatedLocal : LVal → Option String
+private def lvalMutatedLocalGo : LVal → Option String
   | .var x => some x
-  | .dot b _ => lvalMutatedLocal b
+  | .dot b _ => lvalMutatedLocalGo b
   | _ => none
 
-partial def stmtHasBreak : Stmt → Bool
-  | .breakStmt => true
-  | .block ss => ss.any stmtHasBreak
-  | .ifStmt _ t e? => stmtHasBreak t || (e?.map stmtHasBreak |>.getD false)
-  | .labelStmt _ s => stmtHasBreak s
-  | _ => false
+def lvalMutatedLocal (lv : LVal) : Option String :=
+  lvalMutatedLocalGo lv
 
-partial def stmtHasContinue : Stmt → Bool
-  | .continueStmt => true
-  | .block ss => ss.any stmtHasContinue
-  | .ifStmt _ t e? => stmtHasContinue t || (e?.map stmtHasContinue |>.getD false)
-  | .switchStmt _ arms => arms.any (fun a => a.body.any stmtHasContinue)
-  | .labelStmt _ s => stmtHasContinue s
-  | _ => false
+private def listAny {α : Type} (p : α → Bool) : List α → Bool
+  | [] => false
+  | x :: xs => p x || listAny p xs
 
-partial def stmtHasAnyLabel : Stmt → Bool
-  | .labelStmt _ _ => true
-  | .block ss => ss.any stmtHasAnyLabel
-  | .ifStmt _ t e? => stmtHasAnyLabel t || (e?.map stmtHasAnyLabel |>.getD false)
-  | _ => false
+private def stmtHasBreakGo : Nat → Stmt → Bool
+  | 0, _ => false
+  | fuel + 1, s =>
+    match s with
+    | .breakStmt => true
+    | .block ss => listAny (stmtHasBreakGo fuel) ss
+    | .ifStmt _ t (some e) => stmtHasBreakGo fuel t || stmtHasBreakGo fuel e
+    | .ifStmt _ t none => stmtHasBreakGo fuel t
+    | .labelStmt _ inner => stmtHasBreakGo fuel inner
+    | _ => false
 
-partial def stmtHasGoto (lbl : String) : Stmt → Bool
-  | .gotoStmt l => l == lbl
-  | .block ss => ss.any (stmtHasGoto lbl)
-  | .ifStmt _ t e? => stmtHasGoto lbl t || (e?.map (stmtHasGoto lbl) |>.getD false)
-  | .whileStmt _ b | .doWhileStmt b _ | .forStmt _ _ _ b => stmtHasGoto lbl b
-  | .switchStmt _ arms => arms.any (fun a => a.body.any (stmtHasGoto lbl))
-  | .labelStmt _ s => stmtHasGoto lbl s
-  | _ => false
+def stmtHasBreak (s : Stmt) : Bool := stmtHasBreakGo 100000 s
+
+private def stmtHasContinueGo : Nat → Stmt → Bool
+  | 0, _ => false
+  | fuel + 1, s =>
+    match s with
+    | .continueStmt => true
+    | .block ss => listAny (stmtHasContinueGo fuel) ss
+    | .ifStmt _ t (some e) => stmtHasContinueGo fuel t || stmtHasContinueGo fuel e
+    | .ifStmt _ t none => stmtHasContinueGo fuel t
+    | .switchStmt _ arms => listAny (fun a => listAny (stmtHasContinueGo fuel) a.body) arms
+    | .labelStmt _ inner => stmtHasContinueGo fuel inner
+    | _ => false
+
+def stmtHasContinue (s : Stmt) : Bool := stmtHasContinueGo 100000 s
+
+private def stmtHasAnyLabelGo : Nat → Stmt → Bool
+  | 0, _ => false
+  | fuel + 1, s =>
+    match s with
+    | .labelStmt _ _ => true
+    | .block ss => listAny (stmtHasAnyLabelGo fuel) ss
+    | .ifStmt _ t (some e) => stmtHasAnyLabelGo fuel t || stmtHasAnyLabelGo fuel e
+    | .ifStmt _ t none => stmtHasAnyLabelGo fuel t
+    | _ => false
+
+def stmtHasAnyLabel (s : Stmt) : Bool := stmtHasAnyLabelGo 100000 s
+
+private def stmtHasGotoGo (lbl : String) : Nat → Stmt → Bool
+  | 0, _ => false
+  | fuel + 1, s =>
+    match s with
+    | .gotoStmt l => l == lbl
+    | .block ss => listAny (stmtHasGotoGo lbl fuel) ss
+    | .ifStmt _ t (some e) => stmtHasGotoGo lbl fuel t || stmtHasGotoGo lbl fuel e
+    | .ifStmt _ t none => stmtHasGotoGo lbl fuel t
+    | .whileStmt _ b | .doWhileStmt b _ | .forStmt _ _ _ b => stmtHasGotoGo lbl fuel b
+    | .switchStmt _ arms => listAny (fun a => listAny (stmtHasGotoGo lbl fuel) a.body) arms
+    | .labelStmt _ inner => stmtHasGotoGo lbl fuel inner
+    | _ => false
+
+def stmtHasGoto (lbl : String) (s : Stmt) : Bool := stmtHasGotoGo lbl 100000 s
 
 private def isConstTrueExpr : Expr → Bool
   | .boolLit true => true
   | .intLit v _ _ => v != 0
   | _ => false
 
-mutual
-  partial def stmtBlockFallThrough (ss : List Stmt) : Bool :=
-    ss.foldl (fun reach st =>
-      match st with
-      | .labelStmt _ inner => stmtMayFallThrough inner
-      | _ => reach && stmtMayFallThrough st) true
+private def stmtBlockFallThroughWith (mft : Stmt → Bool) : List Stmt → Bool → Bool
+  | [], reach => reach
+  | st :: rest, reach =>
+    let reach' := match st with
+      | .labelStmt _ inner => mft inner
+      | _ => reach && mft st
+    stmtBlockFallThroughWith mft rest reach'
 
-  partial def stmtMayFallThrough : Stmt → Bool
+private def stmtMayFallThroughGo : Nat → Stmt → Bool
+  | 0, _ => true
+  | fuel + 1, s =>
+    match s with
     | .retStmt _ | .breakStmt | .continueStmt | .gotoStmt _ => false
-    | .ifStmt _ t (some e) => stmtMayFallThrough t || stmtMayFallThrough e
+    | .ifStmt _ t (some e) => stmtMayFallThroughGo fuel t || stmtMayFallThroughGo fuel e
     | .ifStmt _ _ none => true
     | .whileStmt cond b => !(isConstTrueExpr cond && !stmtHasBreak b)
     | .forStmt _ none _ b => stmtHasBreak b
     | .switchStmt _ arms =>
-      if !(arms.any (·.hasDefault)) || arms.any (fun a => a.body.any stmtHasBreak) then true
+      if !(listAny (·.hasDefault) arms) ||
+          listAny (fun a => listAny stmtHasBreak a.body) arms then true
       else match arms.getLast? with
-        | some last => stmtBlockFallThrough last.body
+        | some last => stmtBlockFallThroughWith (stmtMayFallThroughGo fuel) last.body true
         | none => true
-    | .block ss => stmtBlockFallThrough ss
-    | .labelStmt _ s => stmtMayFallThrough s
+    | .block ss => stmtBlockFallThroughWith (stmtMayFallThroughGo fuel) ss true
+    | .labelStmt _ inner => stmtMayFallThroughGo fuel inner
     | _ => true
-end
 
-partial def stmtAlwaysExitsLoop (inNestedBreakScope : Bool) : Stmt → Bool
-  | .retStmt _ => true
-  | .breakStmt => !inNestedBreakScope
-  | .ifStmt _ t (some e) =>
-    stmtAlwaysExitsLoop inNestedBreakScope t && stmtAlwaysExitsLoop inNestedBreakScope e
-  | .labelStmt _ s => stmtAlwaysExitsLoop inNestedBreakScope s
-  | .block ss =>
-    let rec go : List Stmt → Bool
-      | [] => false
-      | st :: rest =>
-        if stmtAlwaysExitsLoop inNestedBreakScope st && !(rest.any stmtHasAnyLabel) then true
-        else go rest
-    go ss
-  | _ => false
+def stmtMayFallThrough (s : Stmt) : Bool := stmtMayFallThroughGo 100000 s
 
-partial def stmtMutatedLocals (onlyBackEdge inNestedBreakScope : Bool) (s : Stmt) :
+def stmtBlockFallThrough (ss : List Stmt) : Bool :=
+  stmtBlockFallThroughWith stmtMayFallThrough ss true
+
+private def blockAlwaysExitsWith (ael : Stmt → Bool) : List Stmt → Bool
+  | [] => false
+  | st :: rest =>
+    if ael st && !(listAny stmtHasAnyLabel rest) then true
+    else blockAlwaysExitsWith ael rest
+
+private def stmtAlwaysExitsLoopGo (inNestedBreakScope : Bool) : Nat → Stmt → Bool
+  | 0, _ => false
+  | fuel + 1, s =>
+    match s with
+    | .retStmt _ => true
+    | .breakStmt => !inNestedBreakScope
+    | .ifStmt _ t (some e) =>
+      stmtAlwaysExitsLoopGo inNestedBreakScope fuel t &&
+        stmtAlwaysExitsLoopGo inNestedBreakScope fuel e
+    | .labelStmt _ inner => stmtAlwaysExitsLoopGo inNestedBreakScope fuel inner
+    | .block ss => blockAlwaysExitsWith (stmtAlwaysExitsLoopGo inNestedBreakScope fuel) ss
+    | _ => false
+
+def stmtAlwaysExitsLoop (inNestedBreakScope : Bool) (s : Stmt) : Bool :=
+  stmtAlwaysExitsLoopGo inNestedBreakScope 100000 s
+
+private def blockMutatedWith (onlyBackEdge inNestedBreakScope : Bool)
+    (mutFn : Stmt → Std.HashSet String) (acc : Std.HashSet String) :
+    List Stmt → Std.HashSet String
+  | [] => acc
+  | st :: rest =>
+    let acc' := setUnion acc (mutFn st)
+    if onlyBackEdge && !stmtHasContinue st && stmtAlwaysExitsLoop inNestedBreakScope st &&
+        !(listAny stmtHasAnyLabel rest) then acc'
+    else blockMutatedWith onlyBackEdge inNestedBreakScope mutFn acc' rest
+
+private def stmtMutatedLocalsGo (onlyBackEdge : Bool) :
+    Nat → Bool → Stmt → Std.HashSet String
+  | 0, _, _ => {}
+  | fuel + 1, inNestedBreakScope, s =>
+    if onlyBackEdge && !stmtHasContinue s && stmtAlwaysExitsLoop inNestedBreakScope s then {}
+    else match s with
+    | .empty | .breakStmt | .continueStmt | .gotoStmt _ | .decl _ _ _
+    | .retStmt _ | .assumeStmt _ | .checkStmt _ _ | .assertStmt _ _
+    | .staticAssertStmt _ _ => {}
+    | .assign lv _ _ | .incDec lv _ =>
+      match lvalMutatedLocal lv with | some x => ({} : Std.HashSet String).insert x | none => {}
+    | .callStmt lhs _ _ | .callIndStmt lhs _ _ =>
+      lhs.foldl (fun acc tgt =>
+        match tgt with
+        | .lval lv => match lvalMutatedLocal lv with | some x => acc.insert x | none => acc
+        | .decl _ _ | .discard => acc) {}
+    | .ifStmt _ t e? =>
+      let mt := stmtMutatedLocalsGo onlyBackEdge fuel inNestedBreakScope t
+      match e? with
+      | some e => setUnion mt (stmtMutatedLocalsGo onlyBackEdge fuel inNestedBreakScope e)
+      | none => mt
+    | .whileStmt _ b | .doWhileStmt b _ => stmtMutatedLocalsGo onlyBackEdge fuel true b
+    | .forStmt init? _ step? b =>
+      let mi := match init? with
+        | some i => stmtMutatedLocalsGo onlyBackEdge fuel true i
+        | none => {}
+      let ms := match step? with
+        | some st => stmtMutatedLocalsGo onlyBackEdge fuel true st
+        | none => {}
+      setUnion mi (setUnion ms (stmtMutatedLocalsGo onlyBackEdge fuel true b))
+    | .switchStmt _ arms =>
+      arms.foldl (fun acc a =>
+        a.body.foldl (fun acc' st =>
+          setUnion acc' (stmtMutatedLocalsGo onlyBackEdge fuel true st)) acc) {}
+    | .block ss =>
+      blockMutatedWith onlyBackEdge inNestedBreakScope
+        (stmtMutatedLocalsGo onlyBackEdge fuel inNestedBreakScope) {} ss
+    | .labelStmt _ st => stmtMutatedLocalsGo onlyBackEdge fuel inNestedBreakScope st
+
+def stmtMutatedLocals (onlyBackEdge inNestedBreakScope : Bool) (s : Stmt) :
     Std.HashSet String :=
-  if onlyBackEdge && !stmtHasContinue s && stmtAlwaysExitsLoop inNestedBreakScope s then {} else
-  match s with
-  | .empty | .breakStmt | .continueStmt | .gotoStmt _ | .decl _ _ _
-  | .retStmt _ | .assumeStmt _ | .checkStmt _ _ | .assertStmt _ _
-  | .staticAssertStmt _ _ => {}
-  | .assign lv _ _ | .incDec lv _ =>
-    match lvalMutatedLocal lv with | some x => ({} : Std.HashSet String).insert x | none => {}
-  | .callStmt lhs _ _ | .callIndStmt lhs _ _ =>
-    lhs.foldl (fun acc tgt =>
-      match tgt with
-      | .lval lv => match lvalMutatedLocal lv with | some x => acc.insert x | none => acc
-      | .decl _ _ | .discard => acc) {}
-  | .ifStmt _ t e? =>
-    setUnion (stmtMutatedLocals onlyBackEdge inNestedBreakScope t)
-      (e?.map (stmtMutatedLocals onlyBackEdge inNestedBreakScope) |>.getD {})
-  | .whileStmt _ b | .doWhileStmt b _ => stmtMutatedLocals onlyBackEdge true b
-  | .forStmt init? _ step? b =>
-    let mi := init?.map (stmtMutatedLocals onlyBackEdge true) |>.getD {}
-    let ms := step?.map (stmtMutatedLocals onlyBackEdge true) |>.getD {}
-    setUnion mi (setUnion ms (stmtMutatedLocals onlyBackEdge true b))
-  | .switchStmt _ arms =>
-    arms.foldl (fun acc a =>
-      a.body.foldl (fun acc' st => setUnion acc' (stmtMutatedLocals onlyBackEdge true st)) acc) {}
-  | .block ss =>
-    let rec go (acc : Std.HashSet String) : List Stmt → Std.HashSet String
-      | [] => acc
-      | st :: rest =>
-        let acc' := setUnion acc (stmtMutatedLocals onlyBackEdge inNestedBreakScope st)
-        if onlyBackEdge && !stmtHasContinue st && stmtAlwaysExitsLoop inNestedBreakScope st &&
-           !(rest.any stmtHasAnyLabel) then acc'
-        else go acc' rest
-    go {} ss
-  | .labelStmt _ st => stmtMutatedLocals onlyBackEdge inNestedBreakScope st
+  stmtMutatedLocalsGo onlyBackEdge 100000 inNestedBreakScope s
 
+set_option compiler.extract_closed true in
 /-- Pack a list of `w`-bit values into a single 64-bit word (entry `k` at bit offset `k * w`). -/
 @[expose] def packBvList (w : Nat) (vals : List (BitVec w)) : BitVec 64 :=
   (vals.zipIdx).foldl (fun acc (v, k) => acc ||| (v.setWidth 64 <<< (k * w))) 0#64
 
+set_option compiler.extract_closed true in
 /-- Pack canonical natural-number table entries into a 64-bit word (`w` bits per entry). -/
 @[expose] def packBvListNat (w : Nat) (vals : List Nat) : BitVec 64 :=
   packBvList w (vals.map (BitVec.ofNat w))
 
-/-- Validate that a stack array type has explicit positive constant lengths on all dimensions. -/
-partial def validateFixedArrayDims (env : LayoutEnv) (ty : C0Type) : Except String Unit := do
-  match ← resolveType env ty with
-  | .array elem (some n) =>
-    if n == 0 then throw "zero-length stack array is not supported"
-    validateFixedArrayDims env elem
-  | .array _ none => throw "incomplete stack array without explicit length is not supported"
-  | .void => throw "array element type cannot be 'void'"
-  | _ => pure ()
+private def validateFixedArrayDimsGo (env : LayoutEnv) : Nat → C0Type → Except String Unit
+  | 0, _ => throw "stack array dimension nesting limit exceeded"
+  | fuel + 1, ty => do
+    match ← resolveType env ty with
+    | .array elem (some n) =>
+      if n == 0 then throw "zero-length stack array is not supported"
+      validateFixedArrayDimsGo env fuel elem
+    | .array _ none => throw "incomplete stack array without explicit length is not supported"
+    | .void => throw "array element type cannot be 'void'"
+    | _ => pure ()
 
-/-- True if aggregate `ty` cannot live in a single packed integer SSA register (`size ∉ {1,2,4,8}`
-or recursively contains a fixed array, `f64`, or non-register sub-aggregate). -/
-partial def aggregateNeedsStackMem (env : LayoutEnv) (ty : C0Type)
-    (fuel : Nat := 32) : Except String Bool := do
-  if fuel == 0 then return true
-  let rty ← resolveType env ty
-  let lay ← getAggregateLayout env rty
-  if lay.size != 1 && lay.size != 2 && lay.size != 4 && lay.size != 8 then
-    return true
-  for (_, loc) in lay.fields do
+/-- Validate that a stack array type has explicit positive constant lengths on all dimensions. -/
+def validateFixedArrayDims (env : LayoutEnv) (ty : C0Type) : Except String Unit :=
+  validateFixedArrayDimsGo env 10000 ty
+
+private def fieldsNeedStackMem (env : LayoutEnv) (recFn : C0Type → Except String Bool) :
+    List (String × FieldLoc) → Except String Bool
+  | [] => pure false
+  | (_, loc) :: rest => do
     match loc with
     | .regular _ fty _ =>
       let rf ← resolveType env fty
       match rf with
-      | .array _ _ | .f64 => return true
+      | .array _ _ | .f64 => pure true
       | .structRef _ | .unionRef _ | .anonAggregate _ _ =>
-        if ← aggregateNeedsStackMem env rf (fuel - 1) then return true
-      | _ => pure ()
-    | .bitfield _ _ _ _ _ => pure ()
-  return false
+        if ← recFn rf then pure true else fieldsNeedStackMem env recFn rest
+      | _ => fieldsNeedStackMem env recFn rest
+    | .bitfield _ _ _ _ _ => fieldsNeedStackMem env recFn rest
+
+private def aggregateNeedsStackMemGo (env : LayoutEnv) : Nat → C0Type → Except String Bool
+  | 0, _ => pure true
+  | fuel + 1, ty => do
+    let rty ← resolveType env ty
+    let lay ← getAggregateLayout env rty
+    if lay.size != 1 && lay.size != 2 && lay.size != 4 && lay.size != 8 then
+      return true
+    fieldsNeedStackMem env (aggregateNeedsStackMemGo env fuel) lay.fields
+
+/-- True if aggregate `ty` cannot live in a single packed integer SSA register (`size ∉ {1,2,4,8}`
+or recursively contains a fixed array, `f64`, or non-register sub-aggregate). -/
+def aggregateNeedsStackMem (env : LayoutEnv) (ty : C0Type)
+    (fuel : Nat := 32) : Except String Bool :=
+  aggregateNeedsStackMemGo env fuel ty
 
 /-- True if a local declaration of type `ty` is inherently `.memOnly` (stack-allocated via
 `Expr.stackalloc`): fixed-size arrays or aggregates failing `aggregateNeedsStackMem`. -/
@@ -781,85 +981,91 @@ def isMemOnlyLocalType (env : LayoutEnv) (ty : C0Type) : Except String Bool := d
     aggregateNeedsStackMem env rty
   | _ => pure false
 
-private partial def addrTargetRootsAtVar (nm : String) : Expr → Bool
+private def addrTargetRootsAtVar (nm : String) : Expr → Bool
   | .var x => x == nm
   | .field b _ => addrTargetRootsAtVar nm b
   | .index a _ => addrTargetRootsAtVar nm a
   | _ => false
 
-/-- True if expression `e` takes `&nm` (or `&nm.fld...` / `&nm[...]`). -/
-partial def exprTakesAddrOfLocal (nm : String) : Expr → Bool
-  | .unary .addrOf sub => addrTargetRootsAtVar nm sub || exprTakesAddrOfLocal nm sub
-  | .unary _ sub | .cast _ sub | .sizeofExpr sub | .field sub _ | .arrow sub _ =>
-    exprTakesAddrOfLocal nm sub
-  | .binary _ l r | .index l r => exprTakesAddrOfLocal nm l || exprTakesAddrOfLocal nm r
-  | .ternary c t f =>
-    exprTakesAddrOfLocal nm c || exprTakesAddrOfLocal nm t || exprTakesAddrOfLocal nm f
-  | .call _ args => args.any (exprTakesAddrOfLocal nm)
-  | .callInd callee args => exprTakesAddrOfLocal nm callee || args.any (exprTakesAddrOfLocal nm)
-  | _ => false
+private def exprTakesAddrOfLocalGo (nm : String) : Nat → Expr → Bool
+  | 0, _ => false
+  | fuel + 1, e =>
+    match e with
+    | .unary .addrOf sub => addrTargetRootsAtVar nm sub || exprTakesAddrOfLocalGo nm fuel sub
+    | .unary _ sub | .cast _ sub | .sizeofExpr sub | .field sub _ | .arrow sub _ =>
+      exprTakesAddrOfLocalGo nm fuel sub
+    | .binary _ l r | .index l r =>
+      exprTakesAddrOfLocalGo nm fuel l || exprTakesAddrOfLocalGo nm fuel r
+    | .ternary c t f =>
+      exprTakesAddrOfLocalGo nm fuel c || exprTakesAddrOfLocalGo nm fuel t ||
+        exprTakesAddrOfLocalGo nm fuel f
+    | .call _ args => listAny (exprTakesAddrOfLocalGo nm fuel) args
+    | .callInd callee args =>
+      exprTakesAddrOfLocalGo nm fuel callee || listAny (exprTakesAddrOfLocalGo nm fuel) args
+    | _ => false
 
-private partial def lvalTakesAddrOfLocal (nm : String) : LVal → Bool
+/-- True if expression `e` takes `&nm` (or `&nm.fld...` / `&nm[...]`). -/
+def exprTakesAddrOfLocal (nm : String) (e : Expr) : Bool :=
+  exprTakesAddrOfLocalGo nm 100000 e
+
+private def lvalTakesAddrOfLocal (nm : String) : LVal → Bool
   | .var _ => false
   | .deref p | .arrow p _ => exprTakesAddrOfLocal nm p
   | .index a i => exprTakesAddrOfLocal nm a || exprTakesAddrOfLocal nm i
   | .dot b _ => lvalTakesAddrOfLocal nm b
 
-mutual
-  /-- True if statement list `ss` takes the address of `nm` before `nm` is shadowed. -/
-  partial def stmtsTakeAddrOfLocal (nm : String) : List Stmt → Bool
-    | [] => false
-    | s :: rest =>
-      match s with
-      | .decl _ dnm init =>
-        let inInit := match init with
-          | .zeroInit => false
-          | .expr e => exprTakesAddrOfLocal nm e
-        if dnm == nm then inInit else inInit || stmtsTakeAddrOfLocal nm rest
-      | .callStmt lhs _ args =>
-        let inArgs := args.any (exprTakesAddrOfLocal nm)
-        let inLhs := lhs.any fun
-          | .lval lv => lvalTakesAddrOfLocal nm lv
-          | _ => false
-        let shadows := lhs.any fun
-          | .decl _ dnm => dnm == nm
-          | _ => false
-        if shadows then inArgs || inLhs
-        else inArgs || inLhs || stmtsTakeAddrOfLocal nm rest
-      | .callIndStmt lhs callee args =>
-        let inCallee := exprTakesAddrOfLocal nm callee
-        let inArgs := args.any (exprTakesAddrOfLocal nm)
-        let inLhs := lhs.any fun
-          | .lval lv => lvalTakesAddrOfLocal nm lv
-          | _ => false
-        let shadows := lhs.any fun
-          | .decl _ dnm => dnm == nm
-          | _ => false
-        if shadows then inCallee || inArgs || inLhs
-        else inCallee || inArgs || inLhs || stmtsTakeAddrOfLocal nm rest
-      | _ => stmtTakesAddrOfLocal nm s || stmtsTakeAddrOfLocal nm rest
+private def callTargetsTakeAddr (nm : String) : List CallTarget → Bool
+  | [] => false
+  | .lval lv :: rest => lvalTakesAddrOfLocal nm lv || callTargetsTakeAddr nm rest
+  | _ :: rest => callTargetsTakeAddr nm rest
 
-  /-- True if single statement `s` takes the address of `nm` (respecting inner shadowing). -/
-  partial def stmtTakesAddrOfLocal (nm : String) : Stmt → Bool
+private def callTargetsShadow (nm : String) : List CallTarget → Bool
+  | [] => false
+  | .decl _ dnm :: rest => dnm == nm || callTargetsShadow nm rest
+  | _ :: rest => callTargetsShadow nm rest
+
+private def stmtsTakeAddrWith (nm : String) (stmtFn : Stmt → Bool) : List Stmt → Bool
+  | [] => false
+  | s :: rest =>
+    match s with
+    | .decl _ dnm init =>
+      let inInit := match init with
+        | .zeroInit => false
+        | .expr e => exprTakesAddrOfLocal nm e
+      if dnm == nm then inInit else inInit || stmtsTakeAddrWith nm stmtFn rest
+    | .callStmt lhs _ args =>
+      let inArgs := listAny (exprTakesAddrOfLocal nm) args
+      let inLhs := callTargetsTakeAddr nm lhs
+      if callTargetsShadow nm lhs then inArgs || inLhs
+      else inArgs || inLhs || stmtsTakeAddrWith nm stmtFn rest
+    | .callIndStmt lhs callee args =>
+      let inCallee := exprTakesAddrOfLocal nm callee
+      let inArgs := listAny (exprTakesAddrOfLocal nm) args
+      let inLhs := callTargetsTakeAddr nm lhs
+      if callTargetsShadow nm lhs then inCallee || inArgs || inLhs
+      else inCallee || inArgs || inLhs || stmtsTakeAddrWith nm stmtFn rest
+    | _ => stmtFn s || stmtsTakeAddrWith nm stmtFn rest
+
+private def stmtTakesAddrOfLocalGo (nm : String) : Nat → Stmt → Bool
+  | 0, _ => false
+  | fuel + 1, s =>
+    match s with
     | .empty | .breakStmt | .continueStmt | .gotoStmt _ | .staticAssertStmt _ _ => false
-    | .block ss => stmtsTakeAddrOfLocal nm ss
+    | .block ss => stmtsTakeAddrWith nm (stmtTakesAddrOfLocalGo nm fuel) ss
     | .decl _ _ .zeroInit => false
     | .decl _ _ (.expr e) => exprTakesAddrOfLocal nm e
     | .assign lv _ rhs => lvalTakesAddrOfLocal nm lv || exprTakesAddrOfLocal nm rhs
     | .incDec lv _ => lvalTakesAddrOfLocal nm lv
     | .callStmt lhs _ args =>
-      args.any (exprTakesAddrOfLocal nm) || lhs.any fun
-        | .lval lv => lvalTakesAddrOfLocal nm lv
-        | _ => false
+      listAny (exprTakesAddrOfLocal nm) args || callTargetsTakeAddr nm lhs
     | .callIndStmt lhs callee args =>
-      exprTakesAddrOfLocal nm callee || args.any (exprTakesAddrOfLocal nm) || lhs.any fun
-        | .lval lv => lvalTakesAddrOfLocal nm lv
-        | _ => false
+      exprTakesAddrOfLocal nm callee || listAny (exprTakesAddrOfLocal nm) args ||
+        callTargetsTakeAddr nm lhs
     | .ifStmt c t e? =>
-      exprTakesAddrOfLocal nm c || stmtTakesAddrOfLocal nm t ||
-        (e?.map (stmtTakesAddrOfLocal nm) |>.getD false)
+      exprTakesAddrOfLocal nm c || stmtTakesAddrOfLocalGo nm fuel t ||
+        match e? with | some e => stmtTakesAddrOfLocalGo nm fuel e | none => false
     | .whileStmt c b | .doWhileStmt b c =>
-      exprTakesAddrOfLocal nm c || stmtTakesAddrOfLocal nm b
+      exprTakesAddrOfLocal nm c || stmtTakesAddrOfLocalGo nm fuel b
     | .forStmt init? cond? step? b =>
       let initList := match init? with
         | none => []
@@ -869,12 +1075,22 @@ mutual
         (match cond? with | some c => [.assumeStmt c] | none => []) ++
         (match step? with | some st => [st] | none => []) ++
         [b]
-      stmtsTakeAddrOfLocal nm (initList ++ tailStmts)
+      stmtsTakeAddrWith nm (stmtTakesAddrOfLocalGo nm fuel) (initList ++ tailStmts)
     | .switchStmt sc arms =>
-      exprTakesAddrOfLocal nm sc || arms.any fun a => stmtsTakeAddrOfLocal nm a.body
-    | .retStmt es => es.any (exprTakesAddrOfLocal nm)
-    | .labelStmt _ inner => stmtTakesAddrOfLocal nm inner
+      exprTakesAddrOfLocal nm sc ||
+        listAny (fun a => stmtsTakeAddrWith nm (stmtTakesAddrOfLocalGo nm fuel) a.body) arms
+    | .retStmt es => listAny (exprTakesAddrOfLocal nm) es
+    | .labelStmt _ inner => stmtTakesAddrOfLocalGo nm fuel inner
     | .assumeStmt c | .checkStmt c _ | .assertStmt c _ => exprTakesAddrOfLocal nm c
+
+/-- True if single statement `s` takes the address of `nm` (respecting inner shadowing). -/
+def stmtTakesAddrOfLocal (nm : String) (s : Stmt) : Bool :=
+  stmtTakesAddrOfLocalGo nm 100000 s
+
+/-- True if statement list `ss` takes the address of `nm` before `nm` is shadowed. -/
+def stmtsTakeAddrOfLocal (nm : String) (ss : List Stmt) : Bool :=
+  stmtsTakeAddrWith nm (stmtTakesAddrOfLocal nm) ss
+
 end
 
 end LeanQbe.T.Frontend.C0

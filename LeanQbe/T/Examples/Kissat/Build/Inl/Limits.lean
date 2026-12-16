@@ -2,13 +2,13 @@ module
 
 public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Limits
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Limits
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans1
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Limits
-meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Limits
+meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans1
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
 
 /-!

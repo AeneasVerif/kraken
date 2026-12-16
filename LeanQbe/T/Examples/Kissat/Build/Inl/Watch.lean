@@ -2,12 +2,12 @@ module
 
 public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Watch
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Watch
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans1
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Watch
-meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Watch
+meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans1
 
 /-!
 # Plan-Inlined Subsystem `Watch`

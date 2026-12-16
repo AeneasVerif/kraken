@@ -3,14 +3,13 @@ module
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.Legal
 import LeanQbe.T.Examples.LratBytes
-import LeanQbe.T.Examples.LratBytesSpec
 import LeanQbe.T.Examples.LratBytesLemmas
 import LeanQbeTest.T.Common.EmitKit
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.Legal
 meta import LeanQbe.T.Examples.LratBytes
-meta import LeanQbe.T.Examples.LratBytesSpec
+meta import LeanQbe.T.Examples.LratBytes.Spec.Prog
 meta import LeanQbeTest.T.Common.EmitKit
 
 /-!

@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBioHardwar
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0Handoff
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreSiliconBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreFromBoot0Entry
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0RealTrace
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus
 
 /-!
@@ -35,11 +36,15 @@ end-to-end non-vacuity witness **`fiveCore_demo_nonvacuous`** strictly `<= std3`
 1. **Conservative Asynchronous AMBA Bus & Substantive OSS Fabric Refinement (`AmbaBus`,
    `FiveCoreSpec`, `OssBus.RefinesAmbaBus`):**
    - `Bao1xBusAssumptions` (`6` explicit hardware/system assumptions `A1..A6`), with `A2`
-     (`daricFabricFaithful`) discharged substantively by
-     `OssBus.OssPath1FabricFaithful ∧ OssBus.OssPath2FabricFaithful` and `A6`
-     (`bioProgramDiscipline`) discharged by `bioProgs_errata_free`
-     (`fiveCore_bus_assumptions_oss_discharged`),
+     (`daricFabricFaithful`) discharged for the open-source BIO-sim fabrics by
+     `OssBus.OssPath1FabricFaithful ∧ OssBus.OssPath2FabricFaithful` (taped-out Daric RTL
+     remains outside scope) and `A6` (`bioProgramDiscipline`) static firmware obligations
+     discharged by `bioProgs_errata_free` (`fiveCore_bus_assumptions_oss_discharged`; dynamic
+     race freedom and causal polling discipline are discharged by `fiveCoreBioInv_race_free` and
+     `FiveCoreVexStage1Proof`),
    - `ambaBus_store_total`, `ambaBus_load_total`, `imem_double_read_exact`,
+     `imem_load_verify_sound`, `ambaBus_store_sfrCtrl_partialStrb_allows_update`,
+     `ambaBus_restart_clears_fifo_while_active`,
    - `bioProgs_assemble_exact`, `bioProgs_errata_free`, `vexStage1Code_assemble_exact`,
      `vexStage1Code_decode_exact`, `vexStage1_partition_and_rodata_exact`.
 2. **4-Core BIO ISA Pipeline & Necessity (`FiveCoreBioCoreProofs`, `FiveCoreBioIsaProof`):**
@@ -67,11 +72,15 @@ end-to-end non-vacuity witness **`fiveCore_demo_nonvacuous`** strictly `<= std3`
      `fiveCore_bioSilicon_imemLoad_and_all4_cores`, `fiveCore_dual_silicon_transfer`,
      `fiveCore_dual_silicon_self_nonvacuous`.
 7. **Unified Entry From First `boot0` Instruction `pc = 0x6000_0000` Onwards
-   (`FiveCoreFromBoot0Entry`):**
+   (`FiveCoreFromBoot0Entry`, `FiveCoreBoot0RealTrace`):**
    - `fiveCoreSteps_of_boot0Steps_nonBio`, `boot0Peripherals_disjoint_bioM0`,
      `boot0Step_pc_is_pc64`, `boot0FromEntry_boot0Steps`, `fiveCore_from_boot0_entry_endToEnd`,
      `fiveCore_from_boot0_entry_dual_silicon`, `fiveCore_boot0_entry_to_coreUser_nonBio`,
-     `fiveCore_from_boot0_entry_nonvacuous`.
+     `fiveCore_from_boot0_entry_nonvacuous`,
+   - Zero-hypothesis single-execution real POR (`22.3M+` steps, RFC 8032 Ed25519ph slot-3
+     `verify_prehashed`, developer `erase_secrets`, `jump_to(0x6002_0000)` → 5-core):
+     `fiveCore_boot0_real_por_run`, `fiveCore_from_boot0_real_por_endToEnd`,
+     `fiveCore_from_boot0_real_por_dual_silicon`, `fiveCore_from_boot0_real_por_nonvacuous`.
 -/
 
 set_option autoImplicit false
@@ -101,14 +110,17 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top
 @[expose] public section
 
 /-- Concrete `Bao1xBusAssumptions` witness whose:
-- `A2` (`daricFabricFaithful`) is discharged substantively by
+- `A2` (`daricFabricFaithful`) is discharged for the open-source BIO-sim fabrics by
   `OssBus.OssPath1FabricFaithful ∧ OssBus.OssPath2FabricFaithful` (`OssBus.RefinesAmbaBus`:
   universal Path 1 `4,892`-FF `qOssPxbar2x15Full` + `9 × 2,842`-FF `qBioChannel` multi-op trace
   refinement citing M1–M9, AND universal Path 2 `91`-FF `qOssAhbToAhbSync` + `56`-FF
-  `qOssAhbToApbBioMux` refinement across all 9 BIO ports `apbper[4..12]`), and
-- `A6` (`bioProgramDiscipline`) is discharged directly by the kernel-checked `bioProgs_errata_free`
-  certificate (`checkBioWords`, `checkBioRefinableWords`, `isBioNoQuantaAndNoExt` on all `25`
-  words across all `4` BIO cores). -/
+  `qOssAhbToApbBioMux` refinement across all 9 BIO ports `apbper[4..12]`; taped-out Daric RTL
+  remains outside scope), and
+- `A6` (`bioProgramDiscipline`) static per-instruction obligations are discharged directly by the
+  kernel-checked `bioProgs_errata_free` certificate (`checkBioWords`, `checkBioRefinableWords`,
+  `isBioNoQuantaAndNoExt` on all `25` words across all `4` BIO cores; dynamic inter-core race
+  freedom and causal host polling discipline are proved in `FiveCoreBioIsaProof` and
+  `FiveCoreVexStage1Proof`). -/
 def fiveCoreDemoBusAssumptions : Bao1xBusAssumptions where
   clockOk              := True
   daricFabricFaithful  := OssBus.OssPath1FabricFaithful ∧ OssBus.OssPath2FabricFaithful
@@ -386,5 +398,29 @@ depends on axioms: [propext, Classical.choice, Quot.sound] -/
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms fiveCore_from_boot0_entry_nonvacuous
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_boot0_real_por_run'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms fiveCore_boot0_real_por_run
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_from_boot0_real_por_endToEnd'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms fiveCore_from_boot0_real_por_endToEnd
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_from_boot0_real_por_dual_silicon'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms fiveCore_from_boot0_real_por_dual_silicon
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_from_boot0_real_por_nonvacuous'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms fiveCore_from_boot0_real_por_nonvacuous
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore

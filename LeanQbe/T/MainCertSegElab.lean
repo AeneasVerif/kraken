@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertFlat
-public import LeanQbe.T.MainCertSegFlat
 public meta import Lean
 public meta import LeanQbe.T.InlinePlanSeg
 public meta import LeanQbe.T.MainCertMeta

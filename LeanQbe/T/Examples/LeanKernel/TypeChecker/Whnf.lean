@@ -486,32 +486,36 @@ expected<expr, KernelErr> tc_whnf(LkTypeChecker *tc, bexpr e) {
       return expected<expr, KernelErr>::ok(std::move(ar));
     }
   }
-  expr t = e.to_owned();
-  while (true) {
-    TRY(expr t1, tc_whnf_core(tc, t.ref(), false, false));
-    TRY(optional<expr> v_opt, tc_reduce_nat(tc, t1.ref()));
-    if (v_opt.has_value()) {
-      expr v = std::move(v_opt).value_unchecked();
-      u32 ins = lk_expr_map_insert(__lk_rt, pool, &st->whnf_cache, e.raw(), v.raw());
-      if (ins == 2u) {
-        return expected<expr, KernelErr>::err(tc_fail_oom(tc));
+  {
+    ScopedRecDepth guard(tc);
+    TRY_VOID(tc_expect_guard(tc, guard.ok()));
+    expr t = e.to_owned();
+    while (true) {
+      TRY(expr t1, tc_whnf_core(tc, t.ref(), false, false));
+      TRY(optional<expr> v_opt, tc_reduce_nat(tc, t1.ref()));
+      if (v_opt.has_value()) {
+        expr v = std::move(v_opt).value_unchecked();
+        u32 ins = lk_expr_map_insert(__lk_rt, pool, &st->whnf_cache, e.raw(), v.raw());
+        if (ins == 2u) {
+          return expected<expr, KernelErr>::err(tc_fail_oom(tc));
+        }
+        return expected<expr, KernelErr>::ok(std::move(v));
       }
-      return expected<expr, KernelErr>::ok(std::move(v));
-    }
-    TRY(optional<expr> next_opt, tc_unfold_definition_ext(tc, t1.ref()));
-    if (next_opt.has_value()) {
-      if (tc->fuel == 0ULL) {
-        return expected<expr, KernelErr>::err(tc_fail_code(tc, LK_ERR_FUEL));
+      TRY(optional<expr> next_opt, tc_unfold_definition_ext(tc, t1.ref()));
+      if (next_opt.has_value()) {
+        if (tc->fuel == 0ULL) {
+          return expected<expr, KernelErr>::err(tc_fail_code(tc, LK_ERR_FUEL));
+        }
+        tc->fuel = tc->fuel - 1ULL;
+        expr next_t = std::move(next_opt).value_unchecked();
+        t.reset_adopt(next_t.steal());
+      } else {
+        u32 ins = lk_expr_map_insert(__lk_rt, pool, &st->whnf_cache, e.raw(), t1.raw());
+        if (ins == 2u) {
+          return expected<expr, KernelErr>::err(tc_fail_oom(tc));
+        }
+        return expected<expr, KernelErr>::ok(std::move(t1));
       }
-      tc->fuel = tc->fuel - 1ULL;
-      expr next_t = std::move(next_opt).value_unchecked();
-      t.reset_adopt(next_t.steal());
-    } else {
-      u32 ins = lk_expr_map_insert(__lk_rt, pool, &st->whnf_cache, e.raw(), t1.raw());
-      if (ins == 2u) {
-        return expected<expr, KernelErr>::err(tc_fail_oom(tc));
-      }
-      return expected<expr, KernelErr>::ok(std::move(t1));
     }
   }
   return expected<expr, KernelErr>::err(tc_fail_code(tc, LK_ERR_OTHER));

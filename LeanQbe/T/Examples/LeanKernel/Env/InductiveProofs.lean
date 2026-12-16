@@ -129,14 +129,15 @@ public section
     if e = 0#64 ∨ isTaggedScalar e = true then Q (2#32, ()) m
     else ∃ (hdr : LeanObjHdr) (Rh : Mem 64 → Prop),
       (LeanObjHdr.bytesRep.atPtr e hdr ⋆ Rh) m ∧
-      if hdr.tag.setWidth 32 = 2#32 ∨ hdr.tag.setWidth 32 = 1#32 then Q (5#32, ()) m
+      if hdr.tag.setWidth 32 = 2#32 then Q (5#32, ()) m
+      else if hdr.tag.setWidth 32 = 1#32 then Q (20#32, ()) m
       else if (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) then Q (2#32, ()) m
       else if hdr.csSz.toNat < 16 + hdr.other.toNat * 8 then Q (2#32, ()) m
       else ∃ (d : BitVec 64) (Rd : Mem 64 → Prop),
         (LeanObjHdr.bytesRep.atPtr e hdr ⋆
          cell64 (e + 8#64 + (hdr.other.setWidth 64 <<< 3)) d ⋆ Rd) m ∧
-        let bad := lkDataHasExprMVar d || lkDataHasLevelMVar d || lkDataHasFVar d
-        Q (if bad then 5#32 else 0#32, ()) m
+        let hasMv := lkDataHasExprMVar d || lkDataHasLevelMVar d
+        Q (if hasMv then 5#32 else if lkDataHasFVar d then 20#32 else 0#32, ()) m
 
 @[expose] def lkIndNameInListSpec : Spec [i64, i64, i64] [i32] :=
   fun (_pool, xs, target, ()) m Q _ =>
@@ -338,16 +339,17 @@ theorem lk_ind_check_no_mvar_fvar_wp (Γ : Env)
   have hmC : (cell64 e hdr.toWord ⋆ Rh) m := by rwa [← LeanObjHdr.bytesRep_atPtr_eq_cell64]
   have htag := ind_hdr_tag32 hdr
   by_cases ht2 : hdr.tag.setWidth 32 = 2#32
-  · rw [ite_eq_left (Or.inl ht2)] at hbr
+  · rw [ite_eq_left ht2] at hbr
     have ht2' : (hdr.toWord >>> 56).setWidth 32 = 2#32 := htag.trans ht2
     sym => fsteps
   have ht2' : (hdr.toWord >>> 56).setWidth 32 ≠ 2#32 := fun h => ht2 (htag.symm.trans h)
+  rw [ite_eq_right ht2] at hbr
   by_cases ht1 : hdr.tag.setWidth 32 = 1#32
-  · rw [ite_eq_left (Or.inr ht1)] at hbr
+  · rw [ite_eq_left ht1] at hbr
     have ht1' : (hdr.toWord >>> 56).setWidth 32 = 1#32 := htag.trans ht1
     sym => fsteps
   have ht1' : (hdr.toWord >>> 56).setWidth 32 ≠ 1#32 := fun h => ht1 (htag.symm.trans h)
-  rw [ite_eq_right (not_or.mpr ⟨ht2, ht1⟩)] at hbr
+  rw [ite_eq_right ht1] at hbr
   by_cases htgt : (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) = true
   · rw [ite_eq_left htgt] at hbr
     have hgt' := (ind_hdr_tag_gt hdr).mpr htgt; sym => fsteps
@@ -367,7 +369,7 @@ theorem lk_ind_check_no_mvar_fvar_wp (Γ : Env)
     dsimp only [vals, Arg.val, lkExprHasMVarSpec, lkExprDataSpec]
     refine ⟨hdr, d, Rd, hmD, ?_⟩
     cases hmv : (lkDataHasExprMVar d || lkDataHasLevelMVar d)
-    · simp only [hmv, Bool.false_eq_true, ↓reduceIte, Bool.false_or] at hQ ⊢
+    · simp only [hmv, Bool.false_eq_true, ↓reduceIte] at hQ ⊢
       sym => fsteps; ftactic =>
         apply wp_call_of_spec; apply hHasFVar
         dsimp only [vals, Arg.val, lkExprHasFVarSpec, lkExprDataSpec]
@@ -377,7 +379,7 @@ theorem lk_ind_check_no_mvar_fvar_wp (Γ : Env)
         · simp only [hfv, ↓reduceIte] at hQ ⊢
           have h10 : (1#32 : BitVec 32) ≠ 0#32 := by decide
           sym => fsteps
-    · simp only [hmv, Bool.true_or, ↓reduceIte] at hQ ⊢; sym => fsteps
+    · simp only [hmv, ↓reduceIte] at hQ ⊢; sym => fsteps
 
 theorem lk_ind_name_in_list_wp (Γ : Env)
     (hIsSc : Γ.Has "lk_is_scalar" lkIsScalarSpec)

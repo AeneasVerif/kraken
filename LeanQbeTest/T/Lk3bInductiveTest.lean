@@ -296,7 +296,7 @@ extern \"C\" u64 lk3b_test_helpers(u64 arena, u64 arena_len) {
   lk_inc(nA);
   u64 fDecl = lk_decl_mk_induct(rt, lk_list_nil(), lk_box(0ULL),
     lk_list_cons(rt, lk_indtype_mk(rt, nA, fItTy, lk_list_nil()), lk_list_nil()), 0u);
-  if (lk_ind_precheck_decl(rt, pool, fDecl) != LK_IND_ERR_HAS_MVAR_FVAR) {
+  if (lk_ind_precheck_decl(rt, pool, fDecl) != LK_IND_ERR_HAS_FVAR) {
     return 7ULL;
   }
   lk_dec(rt, fDecl);

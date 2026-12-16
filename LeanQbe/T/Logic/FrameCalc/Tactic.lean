@@ -16,190 +16,26 @@ Builds on `Frame` and `Repack`.
 -/
 
 set_option autoImplicit false
-
-public meta section
+set_option compiler.extract_closed false
+set_option compiler.reuse false
+set_option genInjectivity false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genCtorIdx false
 
 namespace FC
 
-open Lean Meta Elab Tactic
-open Lean.Elab.Tactic.Grind (GrindTacticM GrindTactic)
-
-/-- Run a framecalc body on a Grind goal: `body` returns the roots with their proof skeletons,
-`exit` assigns them once, and the residual goals are returned as Grind goals carrying the
-session's final E-graph. -/
-def runOn (g : Meta.Grind.Goal) (cfg : Config) (body : GrindContextM (Array (MVarId × Expr)))
-    (pendingDecls? : Option (LocalContext × LocalInstances × LocalContext) := none)
-    (internaliseResiduals : Bool := false) :
-    GrindTacticM (List Meta.Grind.Goal) := do
-  let opts ← getOptions
-  let cfg := { cfg with
-    check := cfg.check || framecalc.check.get opts
-    fastProp := cfg.fastProp && framecalc.fastProp.get opts }
-  let decl ← g.mvarId.getDecl
-  let st : FrameState := {
-    lctx := decl.lctx, insts := decl.localInstances, egoal := g, cfg, pendingDecls? }
-  let (residual, st') ← (do
-    let roots ← body
-    let residual ← exit roots
-    if internaliseResiduals && !residual.isEmpty then
-      ensureInternalised
-    return residual).run st
-  if ← isTracingEnabledFor `framecalc.addr then
-    let as := st'.addrStats
-    trace[framecalc.addr] "stats: cands={as.candidates} pruned={as.candidatesPruned} \
-      procs={as.procs} solver(arr={as.solverArray},bytes={as.solverBytes},match={as.solverMatch},\
-      rule={as.solverRule},disch={as.solverDischarge},other={as.solverOther},\
-      total={as.totalSolverCalls}) memo={as.memoHits} failed={as.failedHits} \
-      resets={as.addFactResets} addrOk={as.addrGrindSolved} rescue={as.addrGrindRescued} \
-      addrFail={as.addrGrindFailed} distinct={as.distinctRejects} falsePrune={as.pruneFalsePrunes}"
-  return residual.toList.map fun m => { st'.egoal with mvarId := m }
-
-/-! ## Isolated and ambient-fresh `GrindTacticM` runners -/
-
-/-- Run `body` on a fresh `Meta.Grind.Goal` inside the ambient `GrindTacticM` (reusing the
-ambient `Sym.State`, `Grind.Params`, and `Grind.Methods`), with lazy context internalisation.
-If residual goals are returned to `sym =>`, ensures pending pure hypotheses are internalised. -/
-def runFreshInAmbient (root : MVarId) (cfg : Config)
-    (body : GrindContextM (Array (MVarId × Expr))) :
-    GrindTacticM (List Meta.Grind.Goal) := do
-  let decl ← root.getDecl
-  let eg ← Elab.Tactic.Grind.liftGrindM do
-    let pm ← mkFreshExprMVarAt decl.lctx decl.localInstances (mkConst ``False)
-    Meta.Grind.mkGoal pm.mvarId!
-  runOn eg cfg body (pendingDecls? := some (decl.lctx, decl.localInstances, {}))
-    (internaliseResiduals := true)
-
-/-- A fresh Grind goal for `root` with lazy context internalisation (`by` mode). In `sym =>`
-mode the ambient goal's E-graph is used instead (`runSessionOn` / `runFreshInAmbient`). -/
-def runIsolated {α} (root : MVarId) (k : Meta.Grind.Goal → GrindTacticM α) : TermElabM α := do
-  let params ← Meta.Grind.mkDefaultParams {}
-  let decl ← root.getDecl
-  let (ctx, state, egoal) ← Meta.Grind.GrindM.run (params := params) do
-    let methods ← Meta.Grind.getMethods
-    let grindCtx ← readThe Meta.Grind.Context
-    let symCtx ← readThe Sym.Context
-    let pm ← mkFreshExprMVarAt decl.lctx decl.localInstances (mkConst ``False)
-    let g ← Meta.Grind.mkGoal pm.mvarId!
-    let ctx : Elab.Tactic.Grind.Context := {
-      elaborator := `framecalc, ctx := grindCtx, sctx := symCtx, methods, params, sym := true }
-    return (ctx, ({ grindState := ← get, symState := ← getThe Sym.State, goals := [] } :
-      Elab.Tactic.Grind.State), g)
-  let (a, _) ← Elab.Tactic.Grind.GrindTacticM.run (k egoal) ctx state
-  clearAddrCaches
-  return a
-
-/-! ## Public API -/
-
-/-- Frame a root goal list on an E-graph goal (`sym =>` mode). -/
-def runFrame (roots : List MVarId) (egoal : Meta.Grind.Goal) (cfg : Config := {}) :
-    GrindTacticM (List Meta.Grind.Goal) := do
-  if roots.isEmpty then throwError "framecalc: no goals"
-  runOn egoal cfg (frameRoots roots)
-
-/-- Frame a root goal list on a fresh E-graph (`by` mode and `MetaM` callers; rule 7 of §9:
-siblings share one context). -/
-def frameMeta (roots : List MVarId) (cfg : Config := {}) : TermElabM (List MVarId) := do
-  let some r0 := roots.head? | throwError "framecalc: no goals"
-  let decl ← r0.getDecl
-  runIsolated r0 fun eg =>
-    return (← runOn eg cfg (frameRoots roots)
-      (pendingDecls? := some (decl.lctx, decl.localInstances, {}))).map (·.mvarId)
-
-/-- Run a client session (§12) on a Grind goal, in `sym =>` mode: the session starts from the
-goal's E-graph and the ambient `Sym` state (hash-consing table, caches), and its continuation goals
-carry the E-graph it ended with, which covers every local definition and binder it added. A stepper
-therefore never rebuilds an E-graph: each step adds only its own declarations (§13). -/
-def runSessionOn (g : Meta.Grind.Goal) (cfg : Config) (k : GrindContextM Expr) :
-    GrindTacticM (List Meta.Grind.Goal) :=
-  runOn g cfg (sessionM g.mvarId k)
-
-/-- `runSessionOn` from `by` mode, on a fresh E-graph for `root`. -/
-def runSession (root : MVarId) (cfg : Config) (k : GrindContextM Expr) :
-    TermElabM (List MVarId) := do
-  let decl ← root.getDecl
-  runIsolated root fun eg =>
-    return (← runOn { eg with mvarId := root } cfg (sessionM root k)
-      (pendingDecls? := some (decl.lctx, decl.localInstances, {}))).map (·.mvarId)
-
-/-! ## Tactic syntax -/
+public section
 
 declare_syntax_cat fcRule
-syntax ident : fcRule
-syntax "→ " ident : fcRule
-syntax "← " ident : fcRule
-syntax "-" ident : fcRule
-
-/-- Elaborate a `using` term completely, running pending tactic blocks such as `‹…›`. -/
-def elabUsing (t : Term) : TermElabM Expr := do
-  let e ← Term.withSynthesize (Term.elabTerm t none)
-  instantiateMVars e
-
-/-- Resolve an `fcRule` identifier in the local context first (latest non-implementation-detail
-local declaration matching `id.getId`), falling back to a global declaration. -/
-private def elabRuleEntry (id : Ident) (kind : RuleKind) : TermElabM RuleEntry :=
-  withRef id do
-    let name := id.getId
-    let lctx ← getLCtx
-    if let some d := lctx.findDeclRev? fun d =>
-        if !d.isImplementationDetail && d.userName == name then some d else none then
-      analyzeRuleExpr d.userName d.toExpr kind none
-    else
-      analyzeRule (← realizeGlobalConstNoOverload id) kind none
-
-def elabConfig (u : Option Term) (rs : Option (Syntax.TSepArray `fcRule ",")) :
-    TermElabM Config := do
-  let mut extra := #[]
-  let mut disabled := #[]
-  if let some rs := rs then
-    for r in rs.getElems do
-      match r with
-      | `(fcRule| → $id:ident) =>
-        extra := extra.push (← elabRuleEntry id .fwd)
-      | `(fcRule| ← $id:ident) =>
-        extra := extra.push (← elabRuleEntry id .bwd)
-      | `(fcRule| - $id:ident) => disabled := disabled.push (← realizeGlobalConstNoOverload id)
-      | `(fcRule| $id:ident) =>
-        extra := extra.push (← elabRuleEntry id .eqn)
-      | _ => pure ()
-  let using? ← u.mapM elabUsing
-  let opts ← getOptions
-  return {
-    extra, disabled, using?,
-    check := framecalc.check.get opts
-    fastProp := framecalc.fastProp.get opts
-  }
-
-/-- Roots: the main goal plus every other goal sharing a metavariable with it. -/
-def rootsFor (gs : List MVarId) : MetaM (List MVarId) := do
-  let some g := gs.head? | return []
-  let mvs ← getMVarsNoDelayed (← instantiateMVars (← g.getType))
-  let mut out := [g]
-  for h in gs.tail do
-    let hm ← getMVarsNoDelayed (← instantiateMVars (← h.getType))
-    if hm.any (mvs.contains ·) then out := out ++ [h]
-  return out
+syntax (name := fcRuleIdent) ident : fcRule
+syntax (name := fcRuleFwd) "→ " ident : fcRule
+syntax (name := fcRuleBwd) "← " ident : fcRule
+syntax (name := fcRuleMinus) "-" ident : fcRule
 
 /-- Frame the main goal and every other goal that shares a metavariable with it, on a fresh
 E-graph built from the pure hypotheses. -/
 syntax (name := tacFramecalc) "framecalc" (" using " term:max)? (" [" fcRule,* "]")? : tactic
-
-@[tactic tacFramecalc] def evalTacFramecalc : Tactic := fun stx => do
-  let `(tactic| framecalc $[using $u]? $[[$rs,*]]?) := stx | throwUnsupportedSyntax
-  let gs ← getUnsolvedGoals
-  if gs.isEmpty then throwNoGoalsToBeSolved
-  let roots ← rootsFor gs
-  let cfg ← gs.head!.withContext (elabConfig u rs)
-  let residual ← frameMeta roots cfg
-  setGoals (residual ++ gs.filter (!roots.contains ·))
-
-/-! ### `sym =>` mode: the ambient goal's E-graph -/
-
-private def runGrindFramecalc (u : Option Term)
-    (rs : Option (Syntax.TSepArray `fcRule ",")) : GrindTacticM Unit := do
-  let g ← Elab.Tactic.Grind.getMainGoal
-  let cfg ← g.mvarId.withContext (elabConfig u rs)
-  let res ← runFrame [g.mvarId] g cfg
-  Elab.Tactic.Grind.replaceMainGoal res
 
 /-- Frame the main goal only, on that goal's existing E-graph, without re-internalising the
 local context. -/
@@ -208,914 +44,11 @@ syntax (name := grindFramecalc) "framecalc" (" using " term:max)? (" [" fcRule,*
 /-- Alias for `framecalc` in `sym =>` mode (reuses the ambient E-graph directly). -/
 syntax (name := grindFframe) "fframe" (" using " term:max)? (" [" fcRule,* "]")? : grind
 
-@[grind_tactic grindFramecalc] def evalGrindFramecalc : GrindTactic := fun stx => do
-  let `(grind| framecalc $[using $u]? $[[$rs,*]]?) := stx | throwUnsupportedSyntax
-  runGrindFramecalc u rs
-
-@[grind_tactic grindFframe] def evalGrindFframe : GrindTactic := fun stx => do
-  let `(grind| fframe $[using $u]? $[[$rs,*]]?) := stx | throwUnsupportedSyntax
-  runGrindFramecalc u rs
-
-/-! ## Post-store `pk` folding (`fold_pk`, `foldPkOnGoal`) -/
-
-/-- True if `e` has an atomized list-update shape (`List.set` or `... ++ List.drop ...`). -/
-def isReplacedShape (e : Expr) : Bool :=
-  let e0 := e.consumeMData
-  !e0.hasLooseBVars &&
-    (e0.isAppOfArity ``List.set 4 ||
-      ((e0.isAppOfArity ``HAppend.hAppend 6 || e0.isAppOfArity ``List.append 3) &&
-        e0.appArg!.consumeMData.isAppOfArity ``List.drop 3))
-
-/-- Hook for canonicalizing `List.set` index expressions (registered by `Std/List.lean`). -/
-abbrev FoldPkIdxCanon := MVarId → Expr → Meta.Grind.GrindM (Expr × Option Expr)
-
-initialize foldPkIdxCanonHookRef :
-    IO.Ref (Option Meta.Grind.Goal → Meta.Grind.GrindM FoldPkIdxCanon) ←
-  IO.mkRef fun _ => pure fun _ e => pure (e, none)
-
-private def isPkLenHyp (ty : Expr) : Bool :=
-  match ty.consumeMData.eq? with
-  | some (_, l, _) =>
-    let l0 := l.consumeMData
-    l0.isAppOfArity ``List.length 2 && l0.appArg!.consumeMData.isFVar
-  | none => false
-
-private def hasEGraphSelfLoop (egoal : Meta.Grind.Goal) (pk : Expr) :
-    Meta.Grind.GrindM Bool := do
-  let pkId := pk.fvarId!
-  let (res, _) ← Meta.Grind.GoalM.run egoal do
-    let key ← Meta.Grind.shareCommon pk
-    unless ← Meta.Grind.alreadyInternalized key do return false
-    Meta.Grind.foldEqc key false fun node acc => do
-      if acc then return true
-      return node.self.consumeMData != pk && node.self.containsFVar pkId
-  return res
-
-private partial def canonListSetIndices? (canonIdx : FoldPkIdxCanon) (mvarId : MVarId)
-    (e : Expr) : Meta.Grind.GrindM (Expr × Option Expr) := do
-  let e0 := e.consumeMData
-  let wrapMData (rhs : Expr) (pf : Expr) : MetaM Expr := do
-    mkExpectedTypeHint pf (← mkEq e rhs)
-  if e0.isAppOfArity ``List.set 4 then
-    let fn := e0.getAppFn
-    let α := e0.getArg! 0
-    let xs := e0.getArg! 1
-    let idx := e0.getArg! 2
-    let val := e0.getArg! 3
-    let (xs', hxs?) ← canonListSetIndices? canonIdx mvarId xs
-    let (idx', hidx?) ← canonIdx mvarId idx
-    if hxs?.isNone && hidx?.isNone then
-      return (e, none)
-    let (rhs, pf) ← mvarId.withContext do
-      let fnα := mkApp fn α
-      let pf ← match hxs?, hidx? with
-        | some hxs, none =>
-          mkCongrFun (← mkCongrFun (← mkCongrArg fnα hxs) idx) val
-        | none, some hidx =>
-          mkCongrFun (← mkCongrArg (mkApp fnα xs) hidx) val
-        | some hxs, some hidx =>
-          mkCongrFun (← mkCongr (← mkCongrArg fnα hxs) hidx) val
-        | none, none => unreachable!
-      let rhs := mkApp3 fnα xs' idx' val
-      pure (rhs, ← wrapMData rhs pf)
-    return (rhs, some pf)
-  if e0.isAppOfArity ``List.take 3 || e0.isAppOfArity ``List.drop 3 ||
-      e0.isAppOfArity ``List.cons 3 then
-    let xs := e0.getArg! 2
-    let (xs', hxs?) ← canonListSetIndices? canonIdx mvarId xs
-    let some hxs := hxs? | return (e, none)
-    let (rhs, pf) ← mvarId.withContext do
-      let rhs := mkApp e0.appFn! xs'
-      let pf ← mkCongrArg e0.appFn! hxs
-      pure (rhs, ← wrapMData rhs pf)
-    return (rhs, some pf)
-  if listAppendView? e0 |>.isSome then
-    let lhs := e0.appFn!.appArg!
-    let rhs0 := e0.appArg!
-    let (lhs', hl?) ← canonListSetIndices? canonIdx mvarId lhs
-    let (rhs', hr?) ← canonListSetIndices? canonIdx mvarId rhs0
-    if hl?.isNone && hr?.isNone then return (e, none)
-    let (res, pf) ← mvarId.withContext do
-      let pre := e0.appFn!.appFn!
-      let pf ← match hl?, hr? with
-        | some hl, none => mkCongrFun (← mkCongrArg pre hl) rhs0
-        | none, some hr => mkCongrArg (mkApp pre lhs) hr
-        | some hl, some hr => mkCongr (← mkCongrArg pre hl) hr
-        | none, none => unreachable!
-      let res := mkApp2 pre lhs' rhs'
-      pure (res, ← wrapMData res pf)
-    return (res, some pf)
-  return (e, none)
-
-private def topoSortPkEqs (eqs : Array (FVarId × FVarId × Expr)) :
-    Array (FVarId × FVarId × Expr) := Id.run do
-  let mut remaining := eqs
-  let mut out := #[]
-  while !remaining.isEmpty do
-    let mut picked? : Option Nat := none
-    for i in [:remaining.size] do
-      let pkId := remaining[i]!.1
-      let mut referenced := false
-      for j in [:remaining.size] do
-        if i != j && remaining[j]!.2.2.containsFVar pkId then
-          referenced := true
-          break
-      if !referenced then
-        picked? := some i
-        break
-    let some idx := picked? | break
-    out := out.push remaining[idx]!
-    remaining := remaining.eraseIdx! idx
-  return out
-
-private def mkFoldPkSimpCtx (hpk : Expr) (originName : Name) : MetaM Simp.Context := do
-  let mut thms : SimpTheorems := {}
-  thms ← thms.add (.other originName) #[] hpk
-  let congr ← Meta.getSimpCongrTheorems
-  Simp.mkContext
-    (config := {
-      zeta := false, zetaDelta := false, beta := false, eta := false,
-      iota := false, proj := false, decide := false, arith := false,
-      implicitDefEqProofs := false, failIfUnchanged := false
-    })
-    (simpTheorems := #[thms])
-    (congrTheorems := congr)
-
-private def rewriteExprWithHpk (mvarId : MVarId) (e hpk : Expr) (originName : Name) :
-    MetaM (Option (Expr × Expr)) := mvarId.withContext do
-  if let some rr ← observing? (mvarId.rewrite e hpk) then
-    if rr.mvarIds.isEmpty && rr.eNew != e then
-      return some (rr.eNew, rr.eqProof)
-  let ctx ← mkFoldPkSimpCtx hpk originName
-  let (r, _) ← Meta.simp e ctx
-  if r.expr != e then
-    return some (r.expr, ← r.getProof)
-  return none
-
-private def collectPkEqs (mvarId : MVarId) (egoal? : Option Meta.Grind.Goal)
-    (entryFVars? : Option (Std.HashSet FVarId)) :
-    Meta.Grind.GrindM (Array (FVarId × FVarId × Expr)) := do
-  let lctx ← mvarId.withContext getLCtx
-  let mut raw : Array (FVarId × FVarId × Expr) := #[]
-  for d? in lctx.decls.toList.reverse do
-    let some d := d? | continue
-    if d.isImplementationDetail || d.isLet then continue
-    if entryFVars?.any (·.contains d.fvarId) then continue
-    let ty ← mvarId.withContext do instantiateMVars d.type
-    let some (α, lhs, rhs) := ty.eq? | continue
-    let .fvar pkId := lhs.consumeMData | continue
-    let some pkDecl := lctx.find? pkId | continue
-    if pkDecl.isLet then continue
-    if let some entry := entryFVars? then
-      if entry.contains pkId then continue
-      if pkDecl.userName.eraseMacroScopes != `pk then continue
-    unless (← mvarId.withContext (whnfR α)).isAppOfArity ``List 1 do continue
-    let rhs ← mvarId.withContext do instantiateMVars rhs
-    unless isReplacedShape rhs do continue
-    if rhs.containsFVar pkId then continue
-    if let some eg := egoal? then
-      if ← mvarId.withContext (hasEGraphSelfLoop eg (.fvar pkId)) then continue
-    raw := raw.push (pkId, d.fvarId, rhs)
-  return topoSortPkEqs raw
-
-/-- Fold `pk = L` equations (newest-first in topological order) into the target and/or pure
-hypotheses of `mvarId`, canonicalizing `List.set` indices via `foldPkIdxCanonHookRef`.
-Returns `(newMVarId?, lctxChanged)`. -/
-def foldPkOnGoal (mvarId : MVarId) (loc : Location := .targets #[] true)
-    (egoal? : Option Meta.Grind.Goal := none)
-    (entryFVars? : Option (Std.HashSet FVarId) := none) :
-    Meta.Grind.GrindM (Option MVarId × Bool) := do
-  let mut eqs ← collectPkEqs mvarId egoal? entryFVars?
-  if eqs.isEmpty then
-    return (some mvarId, false)
-  let pkEqIds0 : Std.HashSet FVarId :=
-    eqs.foldl (init := {}) fun acc (_, hId, _) => acc.insert hId
-  let (simplifyTarget, hypIds0) ← mvarId.withContext do
-    match loc with
-    | .targets hyps st =>
-      let mut ids := #[]
-      let lctx ← getLCtx
-      for hStx in hyps do
-        let some d := lctx.findFromUserName? hStx.getId
-          | throwError "fold_pk: unknown hypothesis `{hStx}`"
-        ids := ids.push d.fvarId
-      pure (st, ids)
-    | .wildcard =>
-      let mut ids := #[]
-      for d in (← getLCtx) do
-        if d.isImplementationDetail || d.isLet || d.isAuxDecl then continue
-        if entryFVars?.any (·.contains d.fvarId) then continue
-        if pkEqIds0.contains d.fvarId then continue
-        let ty ← instantiateMVars d.type
-        if !(← isProp ty) || isPkLenHyp ty || (← isSpatialHyp ty) then continue
-        ids := ids.push d.fvarId
-      pure (true, ids)
-  let mut hypIds := hypIds0
-  let mut canonIdx? : Option FoldPkIdxCanon := none
-  let mut cur := mvarId
-  let mut lctxChanged := false
-  for i in [:eqs.size] do
-    let (pkId, hpkId, _) := eqs[i]!
-    let usedInTgt ← if simplifyTarget then
-        cur.withContext do return (← instantiateMVars (← cur.getType)).containsFVar pkId
-      else pure false
-    let usedInHyps ← if usedInTgt then pure true else
-      cur.withContext do
-        let lc ← getLCtx
-        hypIds.anyM fun fid => do
-          let some d := lc.find? fid | return false
-          return (← instantiateMVars d.type).containsFVar pkId
-    if !usedInTgt && !usedInHyps then continue
-    let hpkInfo? ← cur.withContext do
-      let some d := (← getLCtx).find? hpkId | return none
-      let some (_, _, rhs) := (← instantiateMVars d.type).eq? | return none
-      return some (d.toExpr, d.userName, ← instantiateMVars rhs)
-    let some (hpkPf, hpkName, rhs) := hpkInfo? | continue
-    let canonIdx ← match canonIdx? with
-      | some f => pure f
-      | none =>
-        let f ← cur.withContext <| (← foldPkIdxCanonHookRef.get) egoal?
-        canonIdx? := some f
-        pure f
-    let canonMVar := if !lctxChanged then egoal?.map (·.mvarId) |>.getD cur else cur
-    let (_, hL?) ← canonListSetIndices? canonIdx canonMVar rhs
-    let hpkCanon ← cur.withContext do
-      match hL? with
-      | some hL => mkEqTrans hpkPf hL
-      | none => pure hpkPf
-    if simplifyTarget then
-      let tgt ← cur.withContext do instantiateMVars (← cur.getType)
-      if tgt.containsFVar pkId then
-        if let some (eNew, eqPf) ← rewriteExprWithHpk cur tgt hpkCanon hpkName then
-          if eNew.isTrue then
-            let u ← cur.withContext (getLevel tgt)
-            cur.assign (mkApp4 (mkConst ``Eq.mpr [u]) tgt eNew eqPf (mkConst ``True.intro))
-            return (none, lctxChanged)
-          cur ← cur.replaceTargetEq eNew eqPf
-    for j in [:hypIds.size] do
-      let fid := hypIds[j]!
-      let ty? ← cur.withContext do
-        let some d := (← getLCtx).find? fid | return none
-        let ty ← instantiateMVars d.type
-        return if ty.containsFVar pkId then some ty else none
-      let some ty := ty? | continue
-      if let some (tyNew, eqPf) ← rewriteExprWithHpk cur ty hpkCanon hpkName then
-        let res ← cur.replaceLocalDecl fid tyNew eqPf
-        cur := res.mvarId
-        lctxChanged := true
-        let subst := res.subst
-        for k in [j + 1 : hypIds.size] do
-          if let .fvar newId := subst.get hypIds[k]! then
-            hypIds := hypIds.set! k newId
-        for k in [i + 1 : eqs.size] do
-          let (p, h, r) := eqs[k]!
-          let p' := match subst.get p with | .fvar n => n | _ => p
-          let h' := match subst.get h with | .fvar n => n | _ => h
-          eqs := eqs.set! k (p', h', r)
-  return (some cur, lctxChanged)
-
 /-- Fold post-store `pk = L` chains newest-first into the goal (generalizing `rw_pk_sets`). -/
-syntax (name := tacFoldPk) "fold_pk" (ppSpace Parser.Tactic.location)? : tactic
+syntax (name := tacFoldPk) "fold_pk" (ppSpace Lean.Parser.Tactic.location)? : tactic
 
 /-- Fold post-store `pk = L` chains newest-first inside `sym =>` mode. -/
-syntax (name := grindFoldPk) "fold_pk" (ppSpace Parser.Tactic.location)? : grind
-
-@[tactic tacFoldPk] def evalTacFoldPk : Tactic := fun stx => do
-  let loc := expandOptLocation stx[1]
-  let mvarId ← getMainGoal
-  let params ← Meta.Grind.mkDefaultParams {
-    ematch := 0, branches := 0, splits := 0, splitIte := false,
-    splitMatch := false, splitIndPred := false, splitImp := false,
-    ext := false, funext := false, mbtc := false
-  }
-  let (mNew?, _) ← Meta.Grind.GrindM.run (params := params) (foldPkOnGoal mvarId loc)
-  replaceMainGoal mNew?.toList
-
-@[grind_tactic grindFoldPk] def evalGrindFoldPk : GrindTactic := fun stx => do
-  let loc := expandOptLocation stx[1]
-  let g ← Elab.Tactic.Grind.getMainGoal
-  let (mNew?, lctxChanged) ← Elab.Tactic.Grind.liftGrindM <|
-    foldPkOnGoal g.mvarId loc (egoal? := some g)
-  match mNew? with
-  | none => Elab.Tactic.Grind.replaceMainGoal []
-  | some mNew =>
-    if mNew == g.mvarId then
-      Elab.Tactic.Grind.replaceMainGoal [g]
-    else if lctxChanged then
-      let g' ← Elab.Tactic.Grind.liftGrindM do
-        let g0 ← Meta.Grind.mkGoal mNew
-        let d ← mNew.getDecl
-        Meta.Grind.GoalM.run' g0 <|
-          withLCtx d.lctx d.localInstances (FC.internaliseDecls d.lctx {})
-      Elab.Tactic.Grind.replaceMainGoal [g']
-    else
-      Elab.Tactic.Grind.replaceMainGoal [{ g with mvarId := mNew }]
-
-/-! ## Reflective `O(N)` `⋆`-permutation & framing tactics (`sep_perm`, `fperm`, `sep_frame`) -/
-
-/-- Transparency-guarded memory comparison: never triggers default-transparency `isDefEq`.
-When `allowAssignTarget := true` and `mem` is an assignable metavariable (e.g. `{m}` in
-`probe_step_facts ... (by fperm hm)`), assigns `mem := hMem` safely. -/
-def sameMemSafe? (m1 m2 : Expr) (allowAssignTarget : Bool := false) : MetaM Bool := do
-  let m1 ← instantiateMVars m1
-  let m2 ← instantiateMVars m2
-  if m1 == m2 then return true
-  if allowAssignTarget then
-    if let .mvar id := m2.cleanupAnnotations then
-      if ← id.isAssignable then
-        return ← withReducibleZeta (isDefEq m2 m1)
-  if ← withNewMCtxDepth (withReducibleZeta (isDefEq m1 m2)) then return true
-  withNewMCtxDepth (withReducibleInstancesZeta (isDefEq m1 m2))
-
-/-- Wrap `pf` in `mkExpectedTypeHint` only when its inferred type is not already syntactically
-equal to `tgt`, avoiding duplicate copies of large goal expressions in `.olean.private`. -/
-def ensureExpectedType (pf tgt : Expr) : MetaM Expr := do
-  let tgt ← instantiateMVars tgt
-  if (← instantiateMVars (← inferType pf)) == tgt then return pf
-  mkExpectedTypeHint pf tgt
-
-/-- Transport `hPf : pPred hMem` to `pPred mem` when `hMem` and `mem` are safely defeq. -/
-private def castHeapMem (hPf pPred hMem mem : Expr) : MetaM Expr := do
-  if hMem == mem then return hPf
-  let hEq ← mkExpectedTypeHint (← mkEqRefl mem) (← mkEq hMem mem)
-  mkEqMP (← mkCongrArg pPred hEq) hPf
-
-/-- Resolve `[d1, d2, ...]` explicit unfold targets: local `let` bindings become `FVarId`s,
-global constants become `Name`s. -/
-def elabUnfoldTargets (ids : Array Ident) : TermElabM (Array Name × Array FVarId) := do
-  let mut consts : Array Name := #[]
-  let mut lets : Array FVarId := #[]
-  let lctx ← getLCtx
-  for id in ids do
-    let isLet? ← withRef id do
-      let name := id.getId
-      if let some d := lctx.findDeclRev? fun d =>
-          if !d.isImplementationDetail && d.isLet && d.userName == name then some d else none then
-        return Sum.inl d.fvarId
-      else
-        return Sum.inr (← realizeGlobalConstNoOverload id)
-    match isLet? with
-    | .inl fv => lets := lets.push fv
-    | .inr nm => consts := consts.push nm
-  return (consts, lets)
-
-/-- Prove `P = Q`, `P m = Q m`, or `P m ↔ Q m` by `O(N)` kernel-safe reflective `⋆`-permutation,
-returning structured mismatch diagnostics on failure. -/
-partial def proveSepPermExprWithDiag? (tgt0 : Expr)
-    (unfoldConsts : Array Name := #[]) (unfoldLets : Array FVarId := #[])
-    (allowFrameMVar : Bool := true)
-    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none) :
-    MetaM (Except (Option PermDiag) Expr) := do
-  let tgt := (← instantiateMVars tgt0).cleanupAnnotations
-  if let some (eqTy, lhs, rhs) := tgt.eq? then
-    let eqTyW ← whnfR eqTy
-    if let .forallE _ memTy body _ := eqTyW then
-      if !body.hasLooseBVars && body.isProp && (← isMemTy memTy) then
-        let sc ← mkSepCtx memTy
-        match ← sc.provePermEqWithDiag? lhs rhs (allowReducible := true)
-            unfoldConsts unfoldLets allowFrameMVar (extraAtomMatch? := extraAtomMatch?) with
-        | .ok pf? =>
-          let pf ← pGet pf? (← instantiateMVars lhs)
-          return .ok (← ensureExpectedType pf tgt0)
-        | .error diag => return .error (some diag)
-    if let (some (pL, mL), some (pR, mR)) := (← spatialView? lhs, ← spatialView? rhs) then
-      if ← sameMemSafe? mL mR then
-        let sc ← mkSepCtx (← inferType mL)
-        match ← sc.provePermEqWithDiag? pL pR (allowReducible := true)
-            unfoldConsts unfoldLets allowFrameMVar (extraAtomMatch? := extraAtomMatch?) with
-        | .ok pf? =>
-          let hPQ ← pGet pf? (← instantiateMVars pL)
-          let hApp ←
-            if mL == mR then mkCongrFun hPQ mL
-            else mkCongr hPQ (← mkExpectedTypeHint (← mkEqRefl mR) (← mkEq mL mR))
-          return .ok (← ensureExpectedType hApp tgt0)
-        | .error diag => return .error (some diag)
-  if tgt.isAppOfArity ``Iff 2 then
-    let propEq ← mkEq (tgt.getArg! 0) (tgt.getArg! 1)
-    match ← proveSepPermExprWithDiag? propEq unfoldConsts unfoldLets allowFrameMVar
-        extraAtomMatch? with
-    | .ok hEq =>
-      return .ok (← ensureExpectedType (← mkAppM ``iff_of_eq #[hEq]) tgt0)
-    | .error d => return .error d
-  return .error none
-
-/-- Prove `P = Q`, `P m = Q m`, or `P m ↔ Q m` by `O(N)` kernel-safe reflective `⋆`-permutation. -/
-partial def proveSepPermExpr? (tgt0 : Expr)
-    (unfoldConsts : Array Name := #[]) (unfoldLets : Array FVarId := #[])
-    (allowFrameMVar : Bool := true) : MetaM (Option Expr) := do
-  match ← proveSepPermExprWithDiag? tgt0 unfoldConsts unfoldLets allowFrameMVar with
-  | .ok pf => return some pf
-  | .error _ => return none
-
-def checkKernelPfIfEnabled (label : String) (pf tgt : Expr) : MetaM Unit := do
-  unless framecalc.check.get (← getOptions) do return
-  let pf ← instantiateMVars pf
-  let tgt ← instantiateMVars tgt
-  if !pf.hasMVar && !tgt.hasMVar then
-    let env ← getEnv
-    let lctx ← instantiateLCtxMVars (← getLCtx)
-    match Lean.Kernel.check env lctx pf with
-    | .error e =>
-      throwError "{label} G1: kernel rejected proof\n{e.toMessageData (← getOptions)}"
-    | .ok ty =>
-      unless Lean.Kernel.isDefEqGuarded env lctx ty tgt do
-        throwError "{label} G1: proof of{indentExpr ty}\nclaimed as{indentExpr tgt}"
-
-def checkSepPermKernelIfEnabled (label : String) (g : MVarId) (pf tgt : Expr) :
-    MetaM Unit :=
-  g.withContext (checkKernelPfIfEnabled label pf tgt)
-
-def runSepPermGoalCore (g : MVarId) (unfoldConsts : Array Name := #[])
-    (unfoldLets : Array FVarId := #[])
-    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none)
-    (label : String := "sep_perm") : MetaM Unit := g.withContext do
-  let tgt0 ← instantiateMVars (← g.getType)
-  match ← proveSepPermExprWithDiag? tgt0 unfoldConsts unfoldLets (allowFrameMVar := true)
-      extraAtomMatch? with
-  | .ok pf =>
-    let tgtInst ← instantiateMVars tgt0
-    checkSepPermKernelIfEnabled label g pf tgtInst
-    g.assign pf
-  | .error (some diag) =>
-    throwError "{label}: goal is not a `⋆`-permutation equality (reducible transparency):\
-      {indentExpr tgt0}{formatPermDiag diag label}"
-  | .error none =>
-    throwError "{label}: goal is not a `⋆`-permutation equality:{indentExpr tgt0}"
-
-def runSepPermGoal (g : MVarId) : MetaM Unit :=
-  runSepPermGoalCore g
-
-def runSepPermGoalStx (g : MVarId) (unfoldIds : Array Ident := #[])
-    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none)
-    (label : String := "sep_perm") : TermElabM Unit :=
-  g.withContext do
-    let (consts, lets) ← elabUnfoldTargets unfoldIds
-    runSepPermGoalCore g consts lets extraAtomMatch? label
-
-/-- Solve spatial target `qPred mem` from either an explicit proof term or context search
-using `O(N)` kernel-safe reflective permutation (with optional partial frame `?F`). -/
-def solveFpermSpatialExpr (label : String) (tgt0 qPred mem : Expr)
-    (hPf? : Option (Expr × String)) (unfoldConsts : Array Name) (unfoldLets : Array FVarId)
-    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none) : MetaM Expr := do
-  let sc ← mkSepCtx (← inferType mem)
-  if let some (hPf, hDesc) := hPf? then
-    let hTy := (← instantiateMVars (← inferType hPf)).cleanupAnnotations
-    let some (pPred, hMem) ← spatialView? hTy
-      | throwError "{label}: `{hDesc}` is not a spatial fact:{indentExpr hTy}"
-    unless ← sameMemSafe? hMem mem (allowAssignTarget := true) do
-      throwError "{label}: memory `{hMem}` of `{hDesc}` does not match goal memory `{mem}`"
-    let mem ← instantiateMVars mem
-    match ← sc.provePermEqWithDiag? pPred qPred (allowReducible := true)
-        unfoldConsts unfoldLets (allowFrameMVar := true) (extraAtomMatch? := extraAtomMatch?) with
-    | .ok eq? =>
-      let hPfM ← castHeapMem hPf pPred hMem mem
-      ensureExpectedType (← castHeap hPfM eq? mem) tgt0
-    | .error diag =>
-      throwError "{label}: `{hDesc}` is not a `⋆`-permutation of goal:\
-        {formatPermDiag diag label hDesc}"
-  else
-    let mut firstSameMem? : Option (LocalDecl × Expr) := none
-    for d? in (← getLCtx).decls.toList.reverse do
-      let some d := d? | continue
-      if d.isImplementationDetail then continue
-      let dTy := (← instantiateMVars d.type).cleanupAnnotations
-      let some (pPred, dMem) ← spatialView? dTy | continue
-      unless ← sameMemSafe? dMem mem do continue
-      if firstSameMem?.isNone then firstSameMem? := some (d, pPred)
-      let saved ← saveState
-      match ← sc.provePermEqWithDiag? pPred qPred (allowReducible := true)
-          unfoldConsts unfoldLets (allowFrameMVar := true) (computeDiag := false)
-          (extraAtomMatch? := extraAtomMatch?) with
-      | .ok eq? =>
-        let hPfM ← castHeapMem d.toExpr pPred dMem mem
-        return ← ensureExpectedType (← castHeap hPfM eq? mem) tgt0
-      | .error _ => restoreState saved
-    if let some (d, pPred) := firstSameMem? then
-      if let .error diag ← sc.provePermEqWithDiag? pPred qPred (allowReducible := true)
-          unfoldConsts unfoldLets (allowFrameMVar := true) (computeDiag := true)
-          (extraAtomMatch? := extraAtomMatch?) then
-        throwError "{label}: no spatial hypothesis in context matches{indentExpr tgt0}\n\
-          closest hypothesis `{d.userName}` mismatch:\
-          {formatPermDiag diag label d.userName.toString}"
-    throwError "{label}: no spatial hypothesis in context is a `⋆`-permutation of{indentExpr tgt0}"
-
-/-- Solve `Q m`, `m =*> Q`, `∃ F, (Q ⋆ F) m`, or `P = Q` via `O(N)` `SepTree` permutation. -/
-def solveFpermTargetExpr (label : String) (tgt0 : Expr) (hPf? : Option (Expr × String))
-    (unfoldConsts : Array Name) (unfoldLets : Array FVarId)
-    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none) : MetaM Expr := do
-  let tgt0 ← instantiateMVars tgt0
-  let tgt := tgt0.cleanupAnnotations
-  if hPf?.isNone then
-    match ← proveSepPermExprWithDiag? tgt0 unfoldConsts unfoldLets (allowFrameMVar := true)
-        extraAtomMatch? with
-    | .ok pf => return pf
-    | .error (some diag) =>
-      throwError "{label}: equality goal is not a `⋆`-permutation:{indentExpr tgt0}\
-        {formatPermDiag diag label}"
-    | .error none => pure ()
-  if tgt.isAppOf ``LeanQbe.T.FC.contains && tgt.getAppNumArgs ≥ 2 then
-    let args := tgt.getAppArgs
-    let mem := args[args.size - 2]!
-    let pPred := args[args.size - 1]!
-    let sc ← mkSepCtx (← inferType mem)
-    let fMV ← mkFreshExprMVar sc.predTy (userName := `F)
-    let sepPred := sc.mkSep pPred fMV
-    let pfSep ← solveFpermSpatialExpr label (mkApp sepPred mem) sepPred mem hPf?
-      unfoldConsts unfoldLets extraAtomMatch?
-    return ← ensureExpectedType (← mkAppM ``LeanQbe.T.FC.contains_of_sep #[pfSep]) tgt0
-  if tgt.isAppOfArity ``Exists 2 then
-    let α := tgt.getArg! 0
-    let p := tgt.getArg! 1
-    if ← isHeapPredTy α then
-      let fMV ← mkFreshExprMVar α (userName := `F)
-      let body := (mkApp p fMV).headBeta
-      if let some (qPred, mem) ← spatialView? body.cleanupAnnotations then
-        let pfBody ← solveFpermSpatialExpr label body qPred mem hPf?
-          unfoldConsts unfoldLets extraAtomMatch?
-        let u ← getLevel α
-        return ← ensureExpectedType
-          (mkApp4 (mkConst ``Exists.intro [u]) α p (← instantiateMVars fMV) pfBody) tgt0
-  let some (qPred, mem) ← spatialView? tgt
-    | throwError "{label}: expected spatial goal `Q m`, got{indentExpr tgt0}"
-  solveFpermSpatialExpr label tgt0 qPred mem hPf? unfoldConsts unfoldLets extraAtomMatch?
-
-def runFpermGoal (g : MVarId) (hStx? : Option Term) (unfoldIds : Array Ident := #[])
-    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none)
-    (label : String := "fperm") : TermElabM Unit := g.withContext do
-  let (unfoldConsts, unfoldLets) ← elabUnfoldTargets unfoldIds
-  let hPf? ← hStx?.mapM fun hStx => do
-    let pf ← elabUsing hStx
-    return (← instantiateMVars pf, (toString hStx.raw.prettyPrint).trimAscii.toString)
-  let tgt0 ← instantiateMVars (← g.getType)
-  let pf ← solveFpermTargetExpr label tgt0 hPf? unfoldConsts unfoldLets extraAtomMatch?
-  checkSepPermKernelIfEnabled label g pf (← instantiateMVars tgt0)
-  g.assign pf
-
-/-! ### Framing & `sep_mono` generalization (`sep_frame`) -/
-
-private structure AnalyzedImp where
-  mvars  : Array Expr
-  srcP   : Expr
-  tgtP   : Expr
-  impFn  : Expr
-
-/-- Analyze a spatial implication term `f : ∀ …, (m : Mem) → P m → Q m` (allowing `m` at any
-binder position before `h : P m`) into fresh metavariables, `(srcP, tgtP)`, and normalized
-`impFn : ∀ m, srcP m → tgtP m`. -/
-private def analyzeImpLemma (fExpr memTy : Expr) : MetaM (Option AnalyzedImp) := do
-  let fTy ← instantiateMVars (← inferType fExpr)
-  forallTelescopeReducing fTy fun xs body => do
-    if xs.size < 2 then return none
-    let hVar := xs.back!
-    let hTy := (← instantiateMVars (← inferType hVar)).cleanupAnnotations
-    let bodyClean := (← instantiateMVars body).cleanupAnnotations
-    unless hTy.isApp && bodyClean.isApp do return none
-    let mVar := bodyClean.appArg!
-    unless mVar.isFVar && hTy.appArg! == mVar do return none
-    let some mIdx := xs.findIdx? (· == mVar) | return none
-    if mIdx == xs.size - 1 then return none
-    unless ← sameMemSafe? (← inferType mVar) memTy do return none
-    let srcP0 := hTy.appFn!
-    let tgtP0 := bodyClean.appFn!
-    if srcP0.containsFVar mVar.fvarId! || tgtP0.containsFVar mVar.fvarId! then return none
-    -- Instantiate all binders except `mIdx` and `xs.size - 1` with fresh metavariables
-    let mut substXs : Array Expr := #[]
-    let mut mvars : Array Expr := #[]
-    for k in [:xs.size] do
-      if k == mIdx || k == xs.size - 1 then
-        substXs := substXs.push xs[k]!
-      else
-        let xDecl ← xs[k]!.fvarId!.getDecl
-        let xTy := xDecl.type.replaceFVars (xs.extract 0 k) substXs
-        let mv ← mkFreshExprMVar xTy (userName := xDecl.userName)
-        mvars := mvars.push mv
-        substXs := substXs.push mv
-    let srcP := srcP0.replaceFVars xs substXs
-    let tgtP := tgtP0.replaceFVars xs substXs
-    let impFn ← withLocalDeclD `m' memTy fun m' => do
-      withLocalDeclD `h' (mkApp srcP m') fun h' => do
-        let args := substXs.set! mIdx m' |>.set! (xs.size - 1) h'
-        mkLambdaFVars #[m', h'] (mkAppN fExpr args)
-    return some { mvars, srcP, tgtP, impFn }
-
-/-- Match a pattern atom list `pat` against unused atoms of `pool` (indexed by `availIdxs`),
-committing reducible+zeta unifications on unique match. Returns matched indices into `pool` and
-pointwise equalities `pat[k] = pool[idx]`. -/
-private def matchPatternSubset? (pool : Array Expr) (availIdxs : Array Nat) (pat : Array Expr) :
-    MetaM (Option (Array Nat × Array Pf)) := do
-  let saved ← saveState
-  let mut used := Array.replicate availIdxs.size false
-  let mut chosen : Array Nat := #[]
-  let mut eqs : Array Pf := #[]
-  for p0 in pat do
-    let p ← instantiateMVars p0
-    let mut found? : Option (Nat × Pf) := none
-    -- Prefer exact syntactic match first
-    for ai in [:availIdxs.size] do
-      if used[ai]! then continue
-      let poolIdx := availIdxs[ai]!
-      if pool[poolIdx]! == p then
-        found? := some (ai, none)
-        break
-    if found?.isNone then
-      for ai in [:availIdxs.size] do
-        if used[ai]! then continue
-        let poolIdx := availIdxs[ai]!
-        let cand := pool[poolIdx]!
-        let sProbe ← saveState
-        let ok ← withReducibleZeta (isDefEq p cand)
-        if ok then
-          let p' ← instantiateMVars p
-          let eqPf ← if p' == cand then pure none
-            else pure (some (← mkExpectedTypeHint (← mkEqRefl cand) (← mkEq p' cand)))
-          found? := some (ai, eqPf)
-          break
-        else
-          restoreState sProbe
-    match found? with
-    | some (ai, eqPf) =>
-      used := used.set! ai true
-      chosen := chosen.push availIdxs[ai]!
-      eqs := eqs.push eqPf
-    | none =>
-      restoreState saved
-      return none
-  return some (chosen, eqs)
-
-/-- Build right-associated conjunction of `steps` followed by optional `sharedPred`, and apply
-`sep_imp_l` / `Std.ExtHashMap.sep_mono` along the chain. -/
-private partial def applySepMonoChain (sc : SepCtx)
-    (steps : Array (Expr × Expr × Expr))
-    (shared? : Option (Expr × Expr × Option Expr))
-    (idx : Nat) (mem curH : Expr) : MetaM Expr := do
-  if hlt : idx < steps.size then
-    let (_, _, impFn) := steps[idx]
-    let isLast := idx + 1 == steps.size && shared?.isNone
-    if isLast then
-      return mkApp2 impFn mem curH
-    let tailIsId := idx + 1 == steps.size && (shared?.bind (·.2.2)).isNone
-    if tailIsId then
-      return ← mkAppM ``LeanQbe.T.FC.sep_imp_l #[impFn, curH]
-    let mut tailL : Expr := match shared? with
-      | some (shL, _, _) => shL
-      | none => steps.back!.1
-    let endIdx := if shared?.isSome then steps.size else steps.size - 1
-    for t in [idx + 1 : endIdx] do
-      let k := endIdx - 1 - (t - (idx + 1))
-      tailL := sc.mkSep steps[k]!.1 tailL
-    let tailImp ← withLocalDeclD `m' sc.memTy fun m' => do
-      withLocalDeclD `h' (mkApp tailL m') fun h' => do
-        let body ← applySepMonoChain sc steps shared? (idx + 1) m' h'
-        mkLambdaFVars #[m', h'] body
-    mkAppM ``Std.ExtHashMap.sep_mono #[impFn, tailImp, curH]
-  else
-    match shared? with
-    | some (_, _, some shImp) => return mkApp2 shImp mem curH
-    | _ => return curH
-
-private def foldGroupedPreds (sc : SepCtx) (preds : Array Expr)
-    (tail? : Option Expr) : Expr := Id.run do
-  match tail? with
-  | some t => preds.foldr (fun p acc => sc.mkSep p acc) t
-  | none =>
-    if preds.isEmpty then sc.empE
-    else preds.pop.foldr (fun p acc => sc.mkSep p acc) preds.back!
-
-/-- Select the best spatial hypothesis in context for `sep_frame` on heap `mem`:
-prefers the hypothesis with the most matched target atoms (ties broken newest-first). -/
-private def selectBestFrameHyp (sc : SepCtx) (mem qUnf : Expr)
-    (unfoldConsts : Array Name) (unfoldLets : Array FVarId) :
-    MetaM (Option (LocalDecl × Expr × Expr)) := do
-  let R ← sc.flattenAtomsReducible qUnf
-  let mut best? : Option (Nat × LocalDecl × Expr × Expr) := none
-  for d? in (← getLCtx).decls.toList.reverse do
-    let some d := d? | continue
-    if d.isImplementationDetail then continue
-    let dTy := (← instantiateMVars d.type).cleanupAnnotations
-    let some (pPred, dMem) ← spatialView? dTy | continue
-    unless ← sameMemSafe? dMem mem do continue
-    let pUnf ← unfoldExplicitTargets pPred unfoldConsts unfoldLets
-    let L ← sc.flattenAtomsReducible pUnf
-    let saved ← saveState
-    let res ← matchAtomsCore L R none false
-    restoreState saved
-    let score := res.matched.foldl (init := 0) fun acc m => if m.isSome then acc + 1 else acc
-    match best? with
-    | none => best? := some (score, d, pPred, dMem)
-    | some (bScore, _, _, _) =>
-      if score > bScore then
-        best? := some (score, d, pPred, dMem)
-  return best?.map fun (_, d, p, m) => (d, p, m)
-
-/-- Core implementation of `sep_frame`: cancels matching atoms in `O(N)` via kernel-safe
-lambda-abstracted reflective permutations, solves any unique frame `?F`, applies any explicit
-`using [f1, ...]` spatial implications via `sep_imp_l` / `sep_mono`, and returns residual subgoals
-(at most one implication subgoal `∀ m', remL m' → remR m'` plus unassigned `Prop` side-goals). -/
-def runSepFrameGoal (g : MVarId) (hStx? : Option Term) (unfoldIds : Array Ident := #[])
-    (usingTerms : Array Term := #[]) : TermElabM (List MVarId) := g.withContext do
-  let (unfoldConsts, unfoldLets) ← elabUnfoldTargets unfoldIds
-  let tgt0 ← instantiateMVars (← g.getType)
-  let tgt := tgt0.cleanupAnnotations
-  -- If no `using` lemmas and `fperm` closes outright (including `=`, `↔`, `=*>`, `∃ F`), fast-path!
-  if usingTerms.isEmpty then
-    let saved ← saveState
-    if (← observing? (runFpermGoal g hStx? unfoldIds)).isSome then
-      return []
-    restoreState saved
-  -- Unwrap `m =*> P` or `∃ F : Mem → Prop, Q m` if present
-  let mut wrapProof : Expr → MetaM Expr := pure
-  let mut workTgt0 := tgt0
-  if tgt.isAppOf ``LeanQbe.T.FC.contains && tgt.getAppNumArgs ≥ 2 then
-    let args := tgt.getAppArgs
-    let mem := args[args.size - 2]!
-    let pPred := args[args.size - 1]!
-    let sc ← mkSepCtx (← inferType mem)
-    let fMV ← mkFreshExprMVar sc.predTy (userName := `F)
-    workTgt0 := mkApp (sc.mkSep pPred fMV) mem
-    wrapProof := fun pf => do
-      mkExpectedTypeHint (← mkAppM ``LeanQbe.T.FC.contains_of_sep #[pf]) (← instantiateMVars tgt0)
-  else if tgt.isAppOfArity ``Exists 2 then
-    let α := tgt.getArg! 0
-    let p := tgt.getArg! 1
-    if ← isHeapPredTy α then
-      let fMV ← mkFreshExprMVar α (userName := `F)
-      let body := (mkApp p fMV).headBeta
-      if (← spatialView? body.cleanupAnnotations).isSome then
-        workTgt0 := body
-        wrapProof := fun pf => do
-          let u ← getLevel α
-          mkExpectedTypeHint
-            (mkApp4 (mkConst ``Exists.intro [u]) α p (← instantiateMVars fMV) pf)
-            (← instantiateMVars tgt0)
-  let some (qPred, mem) ← spatialView? workTgt0.cleanupAnnotations
-    | throwError "sep_frame: expected spatial goal `Q m`, got{indentExpr tgt0}"
-  let memTy ← inferType mem
-  let sc ← mkSepCtx memTy
-  let qUnf ← unfoldExplicitTargets qPred unfoldConsts unfoldLets
-  let (hPfRaw, pPred, hMem) ←
-    if let some hStx := hStx? then
-      let hPf ← elabUsing hStx
-      let hTy := (← instantiateMVars (← inferType hPf)).cleanupAnnotations
-      let some (pPred, hMem) ← spatialView? hTy
-        | throwError "sep_frame: `{hStx}` is not a spatial fact:{indentExpr hTy}"
-      unless ← sameMemSafe? hMem mem (allowAssignTarget := true) do
-        throwError "sep_frame: memory `{hMem}` of `{hStx}` does not match goal memory `{mem}`"
-      pure (hPf, pPred, hMem)
-    else
-      let some (d, pPred, dMem) ← selectBestFrameHyp sc mem qUnf unfoldConsts unfoldLets
-        | throwError "sep_frame: no spatial hypothesis about `{mem}` found in context"
-      pure (d.toExpr, pPred, dMem)
-  let mem ← instantiateMVars mem
-  let hPfMem ← castHeapMem hPfRaw pPred hMem mem
-  let pUnf ← unfoldExplicitTargets pPred unfoldConsts unfoldLets
-  let hPfUnf ← if pUnf == pPred then pure hPfMem
-    else mkExpectedTypeHint hPfMem (mkApp pUnf mem)
-  let L ← sc.flattenAtomsReducible pUnf
-  let R ← sc.flattenAtomsReducible qUnf
-  let frameIdx? ← match ← findUniqueFrameMVar? L R with
-    | some fi? => pure fi?
-    | none => pure none
-  let res ← matchAtomsCore L R frameIdx? (allowTargetMVars := true)
-  let R ← R.mapM instantiateMVars
-  let qUnf ← instantiateMVars qUnf
-  let mut matchedPairs : Array (Nat × Nat × Pf) := #[]
-  let mut remRIdxs : Array Nat := #[]
-  for j in [:R.size] do
-    if frameIdx? == some j then continue
-    match res.matched[j]! with
-    | some (i, eqPf) => matchedPairs := matchedPairs.push (i, j, eqPf)
-    | none => remRIdxs := remRIdxs.push j
-  let mut remLIdxs : Array Nat := #[]
-  for i in [:L.size] do
-    if !res.usedL[i]! then remLIdxs := remLIdxs.push i
-  -- Match explicit `using [f1, ...]` implication lemmas against remaining atoms
-  let mut monoSteps : Array (Expr × Expr × Expr) := #[]
-  let mut extraGoals : Array MVarId := #[]
-  for fTerm in usingTerms do
-    let fExpr ← Term.elabTerm fTerm none
-    let some ai ← analyzeImpLemma fExpr memTy
-      | throwError "sep_frame: `using` lemma `{fTerm}` must have type `∀ m, P m → Q m`"
-    let aiSrcU ← unfoldExplicitTargets ai.srcP unfoldConsts unfoldLets
-    let aiTgtU ← unfoldExplicitTargets ai.tgtP unfoldConsts unfoldLets
-    let patL ← sc.flattenAtomsReducible aiSrcU
-    let patR ← sc.flattenAtomsReducible aiTgtU
-    let some (chosenL, _) ← matchPatternSubset? L remLIdxs patL
-      | throwError "sep_frame: `using` lemma `{fTerm}` premise `{ai.srcP}` does not match source"
-    let some (chosenR, _) ← matchPatternSubset? R remRIdxs patR
-      | throwError "sep_frame: `using` lemma `{fTerm}` conclusion `{ai.tgtP}` does not match goal"
-    let srcPredInst ← instantiateMVars ai.srcP
-    let tgtPredInst ← instantiateMVars ai.tgtP
-    let impFnInst ← instantiateMVars ai.impFn
-    -- Wrap `impFnInst` to match canonical `chosenL`/`chosenR` if tree shapes differ
-    let stepSrc := sc.canon (chosenL.map (L[·]!))
-    let stepTgt := sc.canon (chosenR.map (R[·]!))
-    let eqSrc ← sc.provePermEq? stepSrc srcPredInst (allowReducible := true)
-    let eqTgt ← sc.provePermEq? tgtPredInst stepTgt (allowReducible := true)
-    let some eqSrc := eqSrc
-      | throwError "sep_frame: internal error aligning `using` premise `{fTerm}`"
-    let some eqTgt := eqTgt
-      | throwError "sep_frame: internal error aligning `using` conclusion `{fTerm}`"
-    let normImp ← if eqSrc.isNone && eqTgt.isNone then pure impFnInst else
-      withLocalDeclD `m' memTy fun m' =>
-        withLocalDeclD `h' (mkApp stepSrc m') fun h' => do
-          let h1 ← castHeap h' eqSrc m'
-          let h2 := mkApp2 impFnInst m' h1
-          let h3 ← castHeap h2 eqTgt m'
-          mkLambdaFVars #[m', h'] h3
-    for mv in ai.mvars do
-      let mid := mv.mvarId!
-      unless ← mid.isAssigned do
-        let mty ← instantiateMVars (← mid.getType)
-        unless ← isProp mty do
-          throwError
-            "sep_frame: `using` `{fTerm}` has undetermined non-Prop arg `{mv}`:{indentExpr mty}"
-        extraGoals := extraGoals.push mid
-    monoSteps := monoSteps.push (stepSrc, stepTgt, normImp)
-    remLIdxs := remLIdxs.filter (!chosenL.contains ·)
-    remRIdxs := remRIdxs.filter (!chosenR.contains ·)
-  -- Handle frame metavariable `?F` after `using` lemmas
-  let mut frameAssigned := false
-  if let some fIdx := frameIdx? then
-    unless remRIdxs.isEmpty do
-      let remRExprs := remRIdxs.map (R[·]!)
-      let msg := MessageData.joinSep (remRExprs.toList.map fun e => m!"{e}") "\n"
-      throwError "sep_frame: cannot solve frame `{R[fIdx]!}` while unmatched goal atoms remain:\
-        {indentD msg}"
-    let fVal := sc.canon (remLIdxs.map (L[·]!))
-    let fMV ← instantiateMVars R[fIdx]!
-    unless ← isDefEq fMV fVal do
-      throwError "sep_frame: failed to assign frame `{fMV}` to `{fVal}`"
-    -- Add the frame atoms to `matchedPairs` so they cancel cleanly
-    let qUnfInst ← instantiateMVars qUnf
-    let workTgtInst ← instantiateMVars workTgt0
-    if monoSteps.isEmpty then
-      let some eq? ← sc.provePermEq? pUnf qUnfInst (allowReducible := true)
-        | throwError "sep_frame: internal error closing frame permutation"
-      let pf0 ← ensureExpectedType (← castHeap hPfUnf eq? mem) workTgtInst
-      let pf ← wrapProof pf0
-      checkSepPermKernelIfEnabled "sep_frame" g pf (← instantiateMVars tgt0)
-      g.assign pf
-      return extraGoals.toList
-    -- When both `using` lemmas AND `?F` were used: frame atoms move into `shared`!
-    for i in remLIdxs do
-      matchedPairs := matchedPairs.push (i, fIdx, none)
-    remLIdxs := #[]
-    frameAssigned := true
-  -- Build optional residual implication subgoal for any still-unmatched atoms
-  let mut residualGoals : Array MVarId := #[]
-  let mut allSteps : Array (Expr × Expr × Expr) := #[]
-  if !remLIdxs.isEmpty || !remRIdxs.isEmpty then
-    let remLPred := sc.canon (remLIdxs.map (L[·]!))
-    let remRPred := sc.canon (remRIdxs.map (R[·]!))
-    let subTy ← withLocalDeclD `m' memTy fun m' => do
-      mkForallFVars #[m'] (← mkArrow (mkApp remLPred m') (mkApp remRPred m'))
-    let subMV ← mkFreshExprSyntheticOpaqueMVar subTy (tag := `sep_frame)
-    residualGoals := residualGoals.push subMV.mvarId!
-    allSteps := allSteps.push (remLPred, remRPred, subMV)
-  allSteps := allSteps ++ monoSteps
-  -- Shared unchanged atoms
-  let sharedL := matchedPairs.map (L[·.1]!)
-  let sharedR := matchedPairs.map fun (i, j, _) =>
-    if frameAssigned && frameIdx? == some j then L[i]! else R[j]!
-  let sharedEqs := matchedPairs.map (·.2.2)
-  let shared? : Option (Expr × Expr × Option Expr) ←
-    if sharedL.isEmpty then pure none
-    else
-      let shL := sc.canon sharedL
-      let shR := sc.canon sharedR
-      if sharedEqs.all Option.isNone then
-        pure (some (shL, shL, none))
-      else
-        let hCongr ← sc.atomsCongr sharedL sharedR sharedEqs
-        let shImp ← withLocalDeclD `m' memTy fun m' =>
-          withLocalDeclD `h' (mkApp shL m') fun h' => do
-            mkLambdaFVars #[m', h'] (← castHeap h' hCongr m')
-        pure (some (shL, shR, some shImp))
-  let qUnfFinal ← instantiateMVars qUnf
-  let workTgtFinal ← instantiateMVars workTgt0
-  if allSteps.isEmpty then
-    let some eq? ← sc.provePermEq? pUnf qUnfFinal (allowReducible := true)
-      | throwError "sep_frame: internal error proving final permutation"
-    let pf0 ← ensureExpectedType (← castHeap hPfUnf eq? mem) workTgtFinal
-    let pf ← wrapProof pf0
-    checkSepPermKernelIfEnabled "sep_frame" g pf (← instantiateMVars tgt0)
-    g.assign pf
-    return extraGoals.toList
-  let groupedL := foldGroupedPreds sc (allSteps.map (·.1)) (shared?.map (·.1))
-  let groupedR := foldGroupedPreds sc (allSteps.map (·.2.1)) (shared?.map (·.2.1))
-  let some eq1 ← sc.provePermEq? pUnf groupedL (allowReducible := true)
-    | throwError "sep_frame: internal error aligning source atoms `{pUnf}` with `{groupedL}`"
-  let h1 ← castHeap hPfUnf eq1 mem
-  let h2 ← applySepMonoChain sc allSteps shared? 0 mem h1
-  let some eq2 ← sc.provePermEq? groupedR qUnfFinal (allowReducible := true)
-    | throwError "sep_frame: internal error aligning framed result `{groupedR}` with `{qUnfFinal}`"
-  let h3 ← ensureExpectedType (← castHeap h2 eq2 mem) workTgtFinal
-  let pf ← wrapProof h3
-  checkSepPermKernelIfEnabled "sep_frame" g pf (← instantiateMVars tgt0)
-  g.assign pf
-  return (residualGoals ++ extraGoals).toList
-
-/-! ### Tactic & `sym =>` syntax declarations -/
+syntax (name := grindFoldPk) "fold_pk" (ppSpace Lean.Parser.Tactic.location)? : grind
 
 /-- Close a `P = Q` (or `P m = Q m` / `P m ↔ Q m`) `⋆`-tree permutation goal in `O(N)`,
 optionally unfolding explicit opaque wrappers `[d1, d2, ...]`. -/
@@ -1143,48 +76,1624 @@ syntax (name := tacSepFrame) "sep_frame" (ppSpace colGt "[" ident,* "]")?
 syntax (name := grindSepFrame) "sep_frame" (ppSpace colGt "[" ident,* "]")?
   (ppSpace colGt term)? (" using " "[" term,* "]")? : grind
 
-@[tactic tacSepPerm] def evalTacSepPerm : Tactic := fun stx => do
-  let `(tactic| sep_perm $[[$ids,*]]?) := stx | throwUnsupportedSyntax
+end
+
+meta section
+
+open Lean Meta Elab Tactic
+open Lean.Elab.Tactic.Grind (GrindTacticM GrindTactic)
+
+@[noinline] private def instMeta (e : Expr) : MetaM Expr := do
+  if !e.hasMVar then return e
+  let mctx ← getMCtx
+  let (e', mctx') := Lean.instantiateMVarsCore mctx e
+  setMCtx mctx'
+  return e'
+
+@[noinline] private def assignMVar (g : MVarId) (val : Expr) : MetaM Unit :=
+  modifyMCtx fun m => Lean.assignExp m g val
+
+@[noinline] private def isMVarAssigned (g : MVarId) : MetaM Bool :=
+  return ((← getMCtx).getExprAssignmentCore? g).isSome
+
+@[noinline] private def mvarTypeInst (g : MVarId) : MetaM Expr := do
+  instMeta (← g.getType)
+
+@[noinline] private def withCtxMeta {α : Type} (g : MVarId) (k : MetaM α) : MetaM α :=
+  g.withContext k
+
+@[noinline] private def withCtxTerm {α : Type} (g : MVarId) (k : TermElabM α) : TermElabM α :=
+  g.withContext k
+
+@[noinline] private def withCtxGrind {α : Type} (g : MVarId) (k : Meta.Grind.GrindM α) :
+    Meta.Grind.GrindM α :=
+  g.withContext k
+
+@[noinline] private def failMeta {α : Type} (msg : String) : MetaM α := do
+  throw (.error (← getRef) (MessageData.ofFormat msg))
+
+@[noinline] private def failMetaMd {α : Type} (md : MessageData) : MetaM α := do
+  throw (.error (← getRef) md)
+
+@[noinline] private def failMetaExpr {α : Type} (pre : String) (e : Expr)
+    (post : MessageData := .nil) : MetaM α :=
+  failMetaMd (MessageData.ofFormat pre ++ indentExpr e ++ post)
+
+@[noinline] private def failGrind {α : Type} (msg : String) : GrindTacticM α := do
+  throw (.error (← getRef) (MessageData.ofFormat msg))
+
+@[noinline] private def failTerm {α : Type} (msg : String) : TermElabM α := do
+  throw (.error (← getRef) (MessageData.ofFormat msg))
+
+@[noinline] private def mdStr (s : String) : MessageData := MessageData.ofFormat s
+@[noinline] private def mdExpr (e : Expr) : MessageData := MessageData.ofExpr e
+@[noinline] private def mdStx (s : Syntax) : MessageData := MessageData.ofSyntax s
+
+private def findLocalByName (name : Name) (wantLet : Bool) :
+    List (Option LocalDecl) → Option LocalDecl
+  | [] => none
+  | none :: rest => findLocalByName name wantLet rest
+  | some d :: rest =>
+    if !d.isImplementationDetail && d.userName == name && (!wantLet || d.isLet) then some d
+    else findLocalByName name wantLet rest
+
+private def gatherExprs (arr : Array Expr) (idxs : Array Nat) : Array Expr :=
+  let rec go (rem i : Nat) (acc : Array Expr) : Array Expr :=
+    match rem with
+    | 0 => acc
+    | r + 1 =>
+      if h : i < idxs.size then
+        go r (i + 1) (acc.push (arr.getD idxs[i] default))
+      else acc
+  go idxs.size 0 (Array.emptyWithCapacity idxs.size)
+
+private def hasMVarArr (xs : Array MVarId) (m : MVarId) : Bool :=
+  let rec go (rem i : Nat) : Bool :=
+    match rem with
+    | 0 => false
+    | r + 1 =>
+      if h : i < xs.size then
+        if xs[i] == m then true else go r (i + 1)
+      else false
+  go xs.size 0
+
+private def anyMVarIn (xs ys : Array MVarId) : Bool :=
+  let rec go (rem i : Nat) : Bool :=
+    match rem with
+    | 0 => false
+    | r + 1 =>
+      if h : i < xs.size then
+        if hasMVarArr ys xs[i] then true else go r (i + 1)
+      else false
+  go xs.size 0
+
+private def hasMVarList (xs : List MVarId) (m : MVarId) : Bool :=
+  match xs with
+  | [] => false
+  | x :: rest => if x == m then true else hasMVarList rest m
+
+private def filterNotIn (roots : List MVarId) : List MVarId → List MVarId → List MVarId
+  | [], accRev => accRev.reverse
+  | g :: rest, accRev =>
+    filterNotIn roots rest (if hasMVarList roots g then accRev else g :: accRev)
+
+private def hasFVarArr (xs : Array FVarId) (f : FVarId) : Bool :=
+  let rec go (rem i : Nat) : Bool :=
+    match rem with
+    | 0 => false
+    | r + 1 =>
+      if h : i < xs.size then
+        if xs[i] == f then true else go r (i + 1)
+      else false
+  go xs.size 0
+
+private def hasNatArr (xs : Array Nat) (n : Nat) : Bool :=
+  let rec go (rem i : Nat) : Bool :=
+    match rem with
+    | 0 => false
+    | r + 1 =>
+      if h : i < xs.size then
+        if xs[i] == n then true else go r (i + 1)
+      else false
+  go xs.size 0
+
+/-- Run a framecalc body on a Grind goal: `body` returns the roots with their proof skeletons,
+`exit` assigns them once, and the residual goals are returned as Grind goals carrying the
+session's final E-graph. -/
+public def runOn (g : Meta.Grind.Goal) (cfg : Config)
+    (body : GrindContextM (Array (MVarId × Expr)))
+    (pendingDecls? : Option (LocalContext × LocalInstances × LocalContext) := none)
+    (internaliseResiduals : Bool := false) :
+    GrindTacticM (List Meta.Grind.Goal) := do
+  let opts ← getOptions
+  let cfg := { cfg with
+    check := cfg.check || framecalc.check.get opts
+    fastProp := cfg.fastProp && framecalc.fastProp.get opts }
+  let decl ← g.mvarId.getDecl
+  let st : FrameState := {
+    lctx := decl.lctx, insts := decl.localInstances, egoal := g, cfg, pendingDecls? }
+  let (residual, st') ← (do
+    let roots ← body
+    let residual ← exit roots
+    if internaliseResiduals && !residual.isEmpty then
+      ensureInternalised
+    return residual).run st
+  if ← isTracingEnabledFor `framecalc.addr then
+    let as := st'.addrStats
+    let msg :=
+      s!"stats: cands={as.candidates} pruned={as.candidatesPruned} " ++
+      s!"procs={as.procs} solver(arr={as.solverArray},bytes={as.solverBytes}," ++
+      s!"match={as.solverMatch},rule={as.solverRule},disch={as.solverDischarge}," ++
+      s!"other={as.solverOther},total={as.totalSolverCalls}) memo={as.memoHits} " ++
+      s!"failed={as.failedHits} resets={as.addFactResets} addrOk={as.addrGrindSolved} " ++
+      s!"rescue={as.addrGrindRescued} addrFail={as.addrGrindFailed} " ++
+      s!"distinct={as.distinctRejects} falsePrune={as.pruneFalsePrunes}"
+    addTrace `framecalc.addr (MessageData.ofFormat msg)
+  return residual.toList.map fun m => { st'.egoal with mvarId := m }
+
+/-! ## Isolated and ambient-fresh `GrindTacticM` runners -/
+
+/-- Run `body` on a fresh `Meta.Grind.Goal` inside the ambient `GrindTacticM` (reusing the
+ambient `Sym.State`, `Grind.Params`, and `Grind.Methods`), with lazy context internalisation.
+If residual goals are returned to `sym =>`, ensures pending pure hypotheses are internalised. -/
+public def runFreshInAmbient (root : MVarId) (cfg : Config)
+    (body : GrindContextM (Array (MVarId × Expr))) :
+    GrindTacticM (List Meta.Grind.Goal) := do
+  let decl ← root.getDecl
+  let eg ← Elab.Tactic.Grind.liftGrindM do
+    let pm ← mkFreshExprMVarAt decl.lctx decl.localInstances (mkConst ``False)
+    Meta.Grind.mkGoal pm.mvarId!
+  runOn eg cfg body (pendingDecls? := some (decl.lctx, decl.localInstances, {}))
+    (internaliseResiduals := true)
+
+/-- A fresh Grind goal for `root` with lazy context internalisation (`by` mode). In `sym =>`
+mode the ambient goal's E-graph is used instead (`runSessionOn` / `runFreshInAmbient`). -/
+public def runIsolated {α} (root : MVarId) (k : Meta.Grind.Goal → GrindTacticM α) :
+    TermElabM α := do
+  let params ← Meta.Grind.mkDefaultParams {}
+  let decl ← root.getDecl
+  let (ctx, state, egoal) ← Meta.Grind.GrindM.run (params := params) do
+    let methods ← Meta.Grind.getMethods
+    let grindCtx ← readThe Meta.Grind.Context
+    let symCtx ← readThe Sym.Context
+    let pm ← mkFreshExprMVarAt decl.lctx decl.localInstances (mkConst ``False)
+    let g ← Meta.Grind.mkGoal pm.mvarId!
+    let ctx : Elab.Tactic.Grind.Context := {
+      elaborator := `framecalc, ctx := grindCtx, sctx := symCtx, methods, params, sym := true }
+    return (ctx, ({ grindState := ← get, symState := ← getThe Sym.State, goals := [] } :
+      Elab.Tactic.Grind.State), g)
+  let (a, _) ← Elab.Tactic.Grind.GrindTacticM.run (k egoal) ctx state
+  clearAddrCaches
+  return a
+
+/-! ## Public API -/
+
+/-- Frame a root goal list on an E-graph goal (`sym =>` mode). -/
+public def runFrame (roots : List MVarId) (egoal : Meta.Grind.Goal) (cfg : Config := {}) :
+    GrindTacticM (List Meta.Grind.Goal) := do
+  if roots.isEmpty then failGrind "framecalc: no goals"
+  runOn egoal cfg (frameRoots roots)
+
+/-- Frame a root goal list on a fresh E-graph (`by` mode and `MetaM` callers; rule 7 of §9:
+siblings share one context). -/
+public def frameMeta (roots : List MVarId) (cfg : Config := {}) : TermElabM (List MVarId) := do
+  let some r0 := roots.head? | failTerm "framecalc: no goals"
+  let decl ← r0.getDecl
+  runIsolated r0 fun eg =>
+    return (← runOn eg cfg (frameRoots roots)
+      (pendingDecls? := some (decl.lctx, decl.localInstances, {}))).map (·.mvarId)
+
+/-- Run a client session (§12) on a Grind goal, in `sym =>` mode: the session starts from the
+goal's E-graph and the ambient `Sym` state (hash-consing table, caches), and its continuation goals
+carry the E-graph it ended with, which covers every local definition and binder it added. A stepper
+therefore never rebuilds an E-graph: each step adds only its own declarations (§13). -/
+public def runSessionOn (g : Meta.Grind.Goal) (cfg : Config) (k : GrindContextM Expr) :
+    GrindTacticM (List Meta.Grind.Goal) :=
+  runOn g cfg (sessionM g.mvarId k)
+
+/-- `runSessionOn` from `by` mode, on a fresh E-graph for `root`. -/
+public def runSession (root : MVarId) (cfg : Config) (k : GrindContextM Expr) :
+    TermElabM (List MVarId) := do
+  let decl ← root.getDecl
+  runIsolated root fun eg =>
+    return (← runOn { eg with mvarId := root } cfg (sessionM root k)
+      (pendingDecls? := some (decl.lctx, decl.localInstances, {}))).map (·.mvarId)
+
+/-! ## Tactic helpers -/
+
+/-- Elaborate a `using` term completely, running pending tactic blocks such as `‹…›`. -/
+public def elabUsing (t : Term) : TermElabM Expr := do
+  let e ← Term.withSynthesize (Term.elabTerm t none)
+  instMeta e
+
+/-- Resolve an `fcRule` identifier in the local context first (latest non-implementation-detail
+local declaration matching `id.getId`), falling back to a global declaration. -/
+private def elabRuleEntry (id : Ident) (kind : RuleKind) : TermElabM RuleEntry :=
+  withRef id do
+    let lctx ← getLCtx
+    if let some d := findLocalByName id.getId false lctx.decls.toList.reverse then
+      analyzeRuleExpr d.userName d.toExpr kind none
+    else
+      analyzeRule (← realizeGlobalConstNoOverload id) kind none
+
+private def elabRulesList : List Syntax → Array RuleEntry → Array Name →
+    TermElabM (Array RuleEntry × Array Name)
+  | [], extra, disabled => return (extra, disabled)
+  | r :: rest, extra, disabled => do
+    let k := r.getKind
+    if k == ``fcRuleFwd then
+      let ent ← elabRuleEntry ⟨r.getArg 1⟩ .fwd
+      elabRulesList rest (extra.push ent) disabled
+    else if k == ``fcRuleBwd then
+      let ent ← elabRuleEntry ⟨r.getArg 1⟩ .bwd
+      elabRulesList rest (extra.push ent) disabled
+    else if k == ``fcRuleMinus then
+      let nm ← realizeGlobalConstNoOverload (r.getArg 1)
+      elabRulesList rest extra (disabled.push nm)
+    else if k == ``fcRuleIdent then
+      let ent ← elabRuleEntry ⟨r.getArg 0⟩ .eqn
+      elabRulesList rest (extra.push ent) disabled
+    else
+      elabRulesList rest extra disabled
+
+private def elabConfigCore (u : Option Term) (rules : Array Syntax) : TermElabM Config := do
+  let (extra, disabled) ← elabRulesList rules.toList #[] #[]
+  let using? ← match u with | some t => some <$> elabUsing t | none => pure none
+  let opts ← getOptions
+  return {
+    extra, disabled, using?,
+    check := framecalc.check.get opts
+    fastProp := framecalc.fastProp.get opts
+  }
+
+public def elabConfig (u : Option Term) (rs : Option (Syntax.TSepArray `fcRule ",")) :
+    TermElabM Config :=
+  elabConfigCore u (match rs with | some arr => arr.getElems.map (·.raw) | none => #[])
+
+private def rootsForLoop (mvs : Array MVarId) :
+    List MVarId → List MVarId → MetaM (List MVarId)
+  | [], accRev => return accRev.reverse
+  | h :: rest, accRev => do
+    let hm ← getMVarsNoDelayed (← mvarTypeInst h)
+    let accRev' := if anyMVarIn hm mvs then h :: accRev else accRev
+    rootsForLoop mvs rest accRev'
+
+/-- Roots: the main goal plus every other goal sharing a metavariable with it. -/
+public def rootsFor (gs : List MVarId) : MetaM (List MVarId) := do
+  let some g := gs.head? | return []
+  let mvs ← getMVarsNoDelayed (← mvarTypeInst g)
+  rootsForLoop mvs gs.tail [g]
+
+private def parseFramecalcArgs (stx : Syntax) : Option Term × Array Syntax :=
+  let uOpt := stx.getArg 1
+  let u? : Option Term := if uOpt.getNumArgs == 2 then some ⟨uOpt.getArg 1⟩ else none
+  let rsOpt := stx.getArg 2
+  let rs := if rsOpt.getNumArgs == 3 then (rsOpt.getArg 1).getSepArgs else #[]
+  (u?, rs)
+
+@[noinline] private def evalTacFramecalcCore (stx : Syntax) : TacticM Unit := do
+  let (u?, rs) := parseFramecalcArgs stx
+  let gs ← getUnsolvedGoals
+  if gs.isEmpty then throwNoGoalsToBeSolved
+  let roots ← rootsFor gs
+  let cfg ← withCtxTerm gs.head! (elabConfigCore u? rs)
+  let residual ← frameMeta roots cfg
+  setGoals (residual ++ filterNotIn roots gs [])
+
+@[tactic tacFramecalc] public def evalTacFramecalc : Tactic := fun stx => do
+  unless stx.isOfKind ``tacFramecalc do throw (.internal unsupportedSyntaxExceptionId)
+  evalTacFramecalcCore stx
+
+/-! ### `sym =>` mode: the ambient goal's E-graph -/
+
+@[noinline] private def runGrindFramecalc (stx : Syntax) : GrindTacticM Unit := do
+  let (u?, rs) := parseFramecalcArgs stx
+  let g ← Elab.Tactic.Grind.getMainGoal
+  let cfg ← withCtxTerm g.mvarId (elabConfigCore u? rs)
+  let res ← runFrame [g.mvarId] g cfg
+  Elab.Tactic.Grind.replaceMainGoal res
+
+@[grind_tactic grindFramecalc] public def evalGrindFramecalc : GrindTactic := fun stx => do
+  unless stx.isOfKind ``grindFramecalc do throw (.internal unsupportedSyntaxExceptionId)
+  runGrindFramecalc stx
+
+@[grind_tactic grindFframe] public def evalGrindFframe : GrindTactic := fun stx => do
+  unless stx.isOfKind ``grindFframe do throw (.internal unsupportedSyntaxExceptionId)
+  runGrindFramecalc stx
+
+/-! ## Post-store `pk` folding (`fold_pk`, `foldPkOnGoal`) -/
+
+/-- True if `e` has an atomized list-update shape (`List.set` or `... ++ List.drop ...`). -/
+public def isReplacedShape (e : Expr) : Bool :=
+  let e0 := e.consumeMData
+  !e0.hasLooseBVars &&
+    (e0.isAppOfArity ``List.set 4 ||
+      ((e0.isAppOfArity ``HAppend.hAppend 6 || e0.isAppOfArity ``List.append 3) &&
+        e0.appArg!.consumeMData.isAppOfArity ``List.drop 3))
+
+/-- Hook for canonicalizing `List.set` index expressions (registered by `Std/List.lean`). -/
+public abbrev FoldPkIdxCanon := MVarId → Expr → Meta.Grind.GrindM (Expr × Option Expr)
+
+public initialize foldPkIdxCanonHookRef :
+    IO.Ref (Option Meta.Grind.Goal → Meta.Grind.GrindM FoldPkIdxCanon) ←
+  IO.mkRef fun _ => pure fun _ e => pure (e, none)
+
+private def isPkLenHyp (ty : Expr) : Bool :=
+  match ty.consumeMData.eq? with
+  | some (_, l, _) =>
+    let l0 := l.consumeMData
+    l0.isAppOfArity ``List.length 2 && l0.appArg!.consumeMData.isFVar
+  | none => false
+
+private def hasEGraphSelfLoop (egoal : Meta.Grind.Goal) (pkId : FVarId) :
+    Meta.Grind.GrindM Bool := do
+  let pk := Expr.fvar pkId
+  let (res, _) ← Meta.Grind.GoalM.run egoal do
+    let key ← Meta.Grind.shareCommon pk
+    unless ← Meta.Grind.alreadyInternalized key do return false
+    Meta.Grind.foldEqc key false fun node acc => do
+      if acc then return true
+      return node.self.consumeMData != pk && node.self.containsFVar pkId
+  return res
+
+private def canonListSetIndicesGo (canonIdx : FoldPkIdxCanon) (mvarId : MVarId) :
+    Nat → Expr → Meta.Grind.GrindM (Expr × Option Expr)
+  | 0, e => return (e, none)
+  | fuel + 1, e => do
+    let e0 := e.consumeMData
+    let wrapMData (rhs : Expr) (pf : Expr) : MetaM Expr := do
+      mkExpectedTypeHint pf (← mkEq e rhs)
+    if e0.isAppOfArity ``List.set 4 then
+      let fn := e0.getAppFn
+      let α := e0.getArg! 0
+      let xs := e0.getArg! 1
+      let idx := e0.getArg! 2
+      let val := e0.getArg! 3
+      let (xs', hxs?) ← canonListSetIndicesGo canonIdx mvarId fuel xs
+      let (idx', hidx?) ← canonIdx mvarId idx
+      if hxs?.isNone && hidx?.isNone then
+        return (e, none)
+      let (rhs, pf) ← withCtxMeta mvarId do
+        let fnα := mkApp fn α
+        let pf ← match hxs?, hidx? with
+          | some hxs, none =>
+            mkCongrFun (← mkCongrFun (← mkCongrArg fnα hxs) idx) val
+          | none, some hidx =>
+            mkCongrFun (← mkCongrArg (mkApp fnα xs) hidx) val
+          | some hxs, some hidx =>
+            mkCongrFun (← mkCongr (← mkCongrArg fnα hxs) hidx) val
+          | none, none => mkEqRefl e
+        let rhs := mkApp3 fnα xs' idx' val
+        pure (rhs, ← wrapMData rhs pf)
+      return (rhs, some pf)
+    if e0.isAppOfArity ``List.take 3 || e0.isAppOfArity ``List.drop 3 ||
+        e0.isAppOfArity ``List.cons 3 then
+      let xs := e0.getArg! 2
+      let (xs', hxs?) ← canonListSetIndicesGo canonIdx mvarId fuel xs
+      let some hxs := hxs? | return (e, none)
+      let (rhs, pf) ← withCtxMeta mvarId do
+        let rhs := mkApp e0.appFn! xs'
+        let pf ← mkCongrArg e0.appFn! hxs
+        pure (rhs, ← wrapMData rhs pf)
+      return (rhs, some pf)
+    if (listAppendView? e0).isSome then
+      let lhs := e0.appFn!.appArg!
+      let rhs0 := e0.appArg!
+      let (lhs', hl?) ← canonListSetIndicesGo canonIdx mvarId fuel lhs
+      let (rhs', hr?) ← canonListSetIndicesGo canonIdx mvarId fuel rhs0
+      if hl?.isNone && hr?.isNone then return (e, none)
+      let (res, pf) ← withCtxMeta mvarId do
+        let pre := e0.appFn!.appFn!
+        let pf ← match hl?, hr? with
+          | some hl, none => mkCongrFun (← mkCongrArg pre hl) rhs0
+          | none, some hr => mkCongrArg (mkApp pre lhs) hr
+          | some hl, some hr => mkCongr (← mkCongrArg pre hl) hr
+          | none, none => mkEqRefl e
+        let res := mkApp2 pre lhs' rhs'
+        pure (res, ← wrapMData res pf)
+      return (res, some pf)
+    return (e, none)
+
+private def isPkRefByOther (arr : Array (FVarId × FVarId × Expr)) (i : Nat) (pkId : FVarId) :
+    Nat → Nat → Bool
+  | 0, _ => false
+  | r + 1, j =>
+    if h : j < arr.size then
+      if i != j && arr[j].2.2.containsFVar pkId then true
+      else isPkRefByOther arr i pkId r (j + 1)
+    else false
+
+private def findUnrefPkIdx (arr : Array (FVarId × FVarId × Expr)) : Nat → Nat → Option Nat
+  | 0, _ => none
+  | r + 1, i =>
+    if h : i < arr.size then
+      if !isPkRefByOther arr i arr[i].1 arr.size 0 then some i
+      else findUnrefPkIdx arr r (i + 1)
+    else none
+
+private def topoSortPkEqsGo :
+    Nat → Array (FVarId × FVarId × Expr) → Array (FVarId × FVarId × Expr) →
+    Array (FVarId × FVarId × Expr)
+  | 0, _, out => out
+  | fuel + 1, remaining, out =>
+    if remaining.isEmpty then out
+    else match findUnrefPkIdx remaining remaining.size 0 with
+      | none => out
+      | some idx =>
+        if h : idx < remaining.size then
+          topoSortPkEqsGo fuel (remaining.eraseIdx idx h) (out.push remaining[idx])
+        else out
+
+private def topoSortPkEqs (eqs : Array (FVarId × FVarId × Expr)) :
+    Array (FVarId × FVarId × Expr) :=
+  topoSortPkEqsGo eqs.size eqs #[]
+
+private def mkFoldPkSimpCtx (hpk : Expr) (originName : Name) : MetaM Simp.Context := do
+  let mut thms : SimpTheorems := {}
+  thms ← thms.add (.other originName) #[] hpk
+  let congr ← Meta.getSimpCongrTheorems
+  Simp.mkContext
+    (config := {
+      zeta := false, zetaDelta := false, beta := false, eta := false,
+      iota := false, proj := false, decide := false, arith := false,
+      implicitDefEqProofs := false, failIfUnchanged := false
+    })
+    (simpTheorems := #[thms])
+    (congrTheorems := congr)
+
+@[noinline] private def rewriteExprWithHpk (mvarId : MVarId) (e hpk : Expr) (originName : Name) :
+    MetaM (Option (Expr × Expr)) := withCtxMeta mvarId do
+  let saved ← saveState
+  let rwRes? ← try
+      let rr ← mvarId.rewrite e hpk
+      if rr.mvarIds.isEmpty && rr.eNew != e then pure (some (rr.eNew, rr.eqProof))
+      else restoreState saved; pure none
+    catch _ => restoreState saved; pure none
+  if rwRes?.isSome then return rwRes?
+  let ctx ← mkFoldPkSimpCtx hpk originName
+  let (r, _) ← Meta.simp e ctx
+  if r.expr != e then
+    return some (r.expr, ← r.getProof)
+  return none
+
+private def checkPkEqDecl (mvarId : MVarId) (lctx : LocalContext)
+    (egoal? : Option Meta.Grind.Goal) (entryFVars? : Option (Std.HashSet FVarId))
+    (d : LocalDecl) : Meta.Grind.GrindM (Option (FVarId × FVarId × Expr)) := do
+  if d.isImplementationDetail || d.isLet then return none
+  if entryFVars?.any (·.contains d.fvarId) then return none
+  let ty ← withCtxMeta mvarId (instMeta d.type)
+  let some (α, lhs, rhs) := ty.eq? | return none
+  let .fvar pkId := lhs.consumeMData | return none
+  let some pkDecl := lctx.find? pkId | return none
+  if pkDecl.isLet then return none
+  if let some entry := entryFVars? then
+    if entry.contains pkId || pkDecl.userName.eraseMacroScopes != `pk then return none
+  let isL ← withCtxMeta mvarId do return (← whnfR α).isAppOfArity ``List 1
+  if !isL then return none
+  let rhs ← withCtxMeta mvarId (instMeta rhs)
+  if !isReplacedShape rhs || rhs.containsFVar pkId then return none
+  if let some eg := egoal? then
+    if ← withCtxGrind mvarId (hasEGraphSelfLoop eg pkId) then return none
+  return some (pkId, d.fvarId, rhs)
+
+private def collectPkEqsLoop (mvarId : MVarId) (lctx : LocalContext)
+    (egoal? : Option Meta.Grind.Goal) (entryFVars? : Option (Std.HashSet FVarId)) :
+    List (Option LocalDecl) → Array (FVarId × FVarId × Expr) →
+    Meta.Grind.GrindM (Array (FVarId × FVarId × Expr))
+  | [], raw => return raw
+  | none :: rest, raw => collectPkEqsLoop mvarId lctx egoal? entryFVars? rest raw
+  | some d :: rest, raw => do
+    let keep ← checkPkEqDecl mvarId lctx egoal? entryFVars? d
+    let raw' := match keep with | some item => raw.push item | none => raw
+    collectPkEqsLoop mvarId lctx egoal? entryFVars? rest raw'
+
+private def collectPkEqs (mvarId : MVarId) (egoal? : Option Meta.Grind.Goal)
+    (entryFVars? : Option (Std.HashSet FVarId)) :
+    Meta.Grind.GrindM (Array (FVarId × FVarId × Expr)) := do
+  let lctx ← withCtxMeta mvarId getLCtx
+  let raw ← collectPkEqsLoop mvarId lctx egoal? entryFVars? lctx.decls.toList.reverse #[]
+  return topoSortPkEqs raw
+
+private def resolveTargetHyps (lctx : LocalContext) :
+    List Syntax → Array FVarId → MetaM (Array FVarId)
+  | [], acc => return acc
+  | hStx :: rest, acc => do
+    let some d := lctx.findFromUserName? hStx.getId
+      | failMeta s!"fold_pk: unknown hypothesis `{hStx.getId}`"
+    resolveTargetHyps lctx rest (acc.push d.fvarId)
+
+private def collectWildcardHyps (entryFVars? : Option (Std.HashSet FVarId))
+    (pkEqIds : Array FVarId) : List (Option LocalDecl) → Array FVarId → MetaM (Array FVarId)
+  | [], acc => return acc
+  | none :: rest, acc => collectWildcardHyps entryFVars? pkEqIds rest acc
+  | some d :: rest, acc => do
+    if d.isImplementationDetail || d.isLet || d.isAuxDecl ||
+        entryFVars?.any (·.contains d.fvarId) || hasFVarArr pkEqIds d.fvarId then
+      collectWildcardHyps entryFVars? pkEqIds rest acc
+    else
+      let ty ← instMeta d.type
+      if !(← isProp ty) || isPkLenHyp ty || (← isSpatialHyp ty) then
+        collectWildcardHyps entryFVars? pkEqIds rest acc
+      else
+        collectWildcardHyps entryFVars? pkEqIds rest (acc.push d.fvarId)
+
+private def anyHypUsesFVar (lc : LocalContext) (hypIds : Array FVarId) (pkId : FVarId) :
+    Nat → Nat → MetaM Bool
+  | 0, _ => return false
+  | r + 1, i => do
+    if h : i < hypIds.size then
+      match lc.find? hypIds[i] with
+      | some d =>
+        if (← instMeta d.type).containsFVar pkId then return true
+        anyHypUsesFVar lc hypIds pkId r (i + 1)
+      | none => anyHypUsesFVar lc hypIds pkId r (i + 1)
+    else return false
+
+private def applySubstHypIds (subst : FVarSubst) :
+    Nat → Nat → Array FVarId → Array FVarId
+  | 0, _, hypIds => hypIds
+  | r + 1, k, hypIds =>
+    if h : k < hypIds.size then
+      let hypIds' := match subst.get hypIds[k] with
+        | .fvar newId => hypIds.set k newId h
+        | _ => hypIds
+      applySubstHypIds subst r (k + 1) hypIds'
+    else hypIds
+
+private def applySubstEqs (subst : FVarSubst) :
+    Nat → Nat → Array (FVarId × FVarId × Expr) → Array (FVarId × FVarId × Expr)
+  | 0, _, eqs => eqs
+  | r + 1, k, eqs =>
+    if h : k < eqs.size then
+      let (p, hId, rhs) := eqs[k]
+      let p' := match subst.get p with | .fvar n => n | _ => p
+      let h' := match subst.get hId with | .fvar n => n | _ => hId
+      applySubstEqs subst r (k + 1) (eqs.set k (p', h', rhs) h)
+    else eqs
+
+private def rewriteHypsLoop (pkId : FVarId) (hpkCanon : Expr) (hpkName : Name) (eqIdx : Nat) :
+    Nat → Nat → MVarId → Bool → Array FVarId → Array (FVarId × FVarId × Expr) →
+    MetaM (MVarId × Bool × Array FVarId × Array (FVarId × FVarId × Expr))
+  | 0, _, cur, lctxChanged, hypIds, eqs => return (cur, lctxChanged, hypIds, eqs)
+  | r + 1, j, cur, lctxChanged, hypIds, eqs => do
+    if h : j < hypIds.size then
+      let fid := hypIds[j]
+      let ty? ← withCtxMeta cur do
+        let some d := (← getLCtx).find? fid | return none
+        let ty ← instMeta d.type
+        return if ty.containsFVar pkId then some ty else none
+      match ty? with
+      | none => rewriteHypsLoop pkId hpkCanon hpkName eqIdx r (j + 1) cur lctxChanged hypIds eqs
+      | some ty =>
+        match ← rewriteExprWithHpk cur ty hpkCanon hpkName with
+        | none => rewriteHypsLoop pkId hpkCanon hpkName eqIdx r (j + 1) cur lctxChanged hypIds eqs
+        | some (tyNew, eqPf) =>
+          let res ← cur.replaceLocalDecl fid tyNew eqPf
+          let subst := res.subst
+          let hypIds' := applySubstHypIds subst (hypIds.size - (j + 1)) (j + 1) hypIds
+          let eqs' := applySubstEqs subst (eqs.size - (eqIdx + 1)) (eqIdx + 1) eqs
+          rewriteHypsLoop pkId hpkCanon hpkName eqIdx r (j + 1) res.mvarId true hypIds' eqs'
+    else return (cur, lctxChanged, hypIds, eqs)
+
+private def foldPkLoop (simplifyTarget : Bool) (egoal? : Option Meta.Grind.Goal) :
+    Nat → Nat → MVarId → Bool → Option FoldPkIdxCanon → Array FVarId →
+    Array (FVarId × FVarId × Expr) → Meta.Grind.GrindM (Option MVarId × Bool)
+  | 0, _, cur, lctxChanged, _, _, _ => return (some cur, lctxChanged)
+  | r + 1, i, cur, lctxChanged, canonIdx?, hypIds, eqs => do
+    if h : i < eqs.size then
+      let (pkId, hpkId, _) := eqs[i]
+      let usedInTgt ← if simplifyTarget then
+          withCtxMeta cur do return (← mvarTypeInst cur).containsFVar pkId
+        else pure false
+      let usedInHyps ← if usedInTgt then pure true else
+        withCtxMeta cur do anyHypUsesFVar (← getLCtx) hypIds pkId hypIds.size 0
+      if !usedInTgt && !usedInHyps then
+        foldPkLoop simplifyTarget egoal? r (i + 1) cur lctxChanged canonIdx? hypIds eqs
+      else
+        let hpkInfo? ← withCtxMeta cur do
+          let some d := (← getLCtx).find? hpkId | return none
+          let some (_, _, rhs) := (← instMeta d.type).eq? | return none
+          return some (d.toExpr, d.userName, ← instMeta rhs)
+        match hpkInfo? with
+        | none => foldPkLoop simplifyTarget egoal? r (i + 1) cur lctxChanged canonIdx? hypIds eqs
+        | some (hpkPf, hpkName, rhs) =>
+          let (canonIdx, canonIdx?') ← match canonIdx? with
+            | some f => pure (f, some f)
+            | none =>
+              let f ← withCtxGrind cur ((← foldPkIdxCanonHookRef.get) egoal?)
+              pure (f, some f)
+          let canonMVar := if !lctxChanged then (egoal?.map (·.mvarId)).getD cur else cur
+          let (_, hL?) ← canonListSetIndicesGo canonIdx canonMVar 4096 rhs
+          let hpkCanon ← withCtxMeta cur do
+            match hL? with
+            | some hL => mkEqTrans hpkPf hL
+            | none => pure hpkPf
+          let curAfterTgt? ← if simplifyTarget then
+              let tgt ← withCtxMeta cur (mvarTypeInst cur)
+              if tgt.containsFVar pkId then
+                match ← rewriteExprWithHpk cur tgt hpkCanon hpkName with
+                | some (eNew, eqPf) =>
+                  if eNew.isTrue then
+                    let u ← withCtxMeta cur (getLevel tgt)
+                    assignMVar cur
+                      (mkApp4 (mkConst ``Eq.mpr [u]) tgt eNew eqPf (mkConst ``True.intro))
+                    pure none
+                  else
+                    pure (some (← cur.replaceTargetEq eNew eqPf))
+                | none => pure (some cur)
+              else pure (some cur)
+            else pure (some cur)
+          match curAfterTgt? with
+          | none => return (none, lctxChanged)
+          | some cur1 =>
+            let (cur2, lctxChanged', hypIds', eqs') ←
+              rewriteHypsLoop pkId hpkCanon hpkName i hypIds.size 0 cur1 lctxChanged hypIds eqs
+            foldPkLoop simplifyTarget egoal? r (i + 1) cur2 lctxChanged' canonIdx?' hypIds' eqs'
+    else return (some cur, lctxChanged)
+
+/-- Fold `pk = L` equations (newest-first in topological order) into the target and/or pure
+hypotheses of `mvarId`, canonicalizing `List.set` indices via `foldPkIdxCanonHookRef`.
+Returns `(newMVarId?, lctxChanged)`. -/
+public def foldPkOnGoal (mvarId : MVarId) (loc : Location := .targets #[] true)
+    (egoal? : Option Meta.Grind.Goal := none)
+    (entryFVars? : Option (Std.HashSet FVarId) := none) :
+    Meta.Grind.GrindM (Option MVarId × Bool) := do
+  let eqs ← collectPkEqs mvarId egoal? entryFVars?
+  if eqs.isEmpty then
+    return (some mvarId, false)
+  let pkEqIds0 : Array FVarId := eqs.map (·.2.1)
+  let (simplifyTarget, hypIds0) ← withCtxMeta mvarId do
+    match loc with
+    | .targets hyps st =>
+      let ids ← resolveTargetHyps (← getLCtx) hyps.toList #[]
+      pure (st, ids)
+    | .wildcard =>
+      let ids ← collectWildcardHyps entryFVars? pkEqIds0 (← getLCtx).decls.toList #[]
+      pure (true, ids)
+  foldPkLoop simplifyTarget egoal? eqs.size 0 mvarId false none hypIds0 eqs
+
+@[noinline] private def evalTacFoldPkCore (stx : Syntax) : TacticM Unit := do
+  let loc := expandOptLocation (stx.getArg 1)
+  let mvarId ← getMainGoal
+  let params ← Meta.Grind.mkDefaultParams {
+    ematch := 0, branches := 0, splits := 0, splitIte := false,
+    splitMatch := false, splitIndPred := false, splitImp := false,
+    ext := false, funext := false, mbtc := false
+  }
+  let (mNew?, _) ← Meta.Grind.GrindM.run (params := params) (foldPkOnGoal mvarId loc)
+  replaceMainGoal mNew?.toList
+
+@[tactic tacFoldPk] public def evalTacFoldPk : Tactic := fun stx => do
+  unless stx.isOfKind ``tacFoldPk do throw (.internal unsupportedSyntaxExceptionId)
+  evalTacFoldPkCore stx
+
+@[noinline] private def evalGrindFoldPkCore (stx : Syntax) : GrindTacticM Unit := do
+  let loc := expandOptLocation (stx.getArg 1)
+  let g ← Elab.Tactic.Grind.getMainGoal
+  let (mNew?, lctxChanged) ← Elab.Tactic.Grind.liftGrindM <|
+    foldPkOnGoal g.mvarId loc (egoal? := some g)
+  match mNew? with
+  | none => Elab.Tactic.Grind.replaceMainGoal []
+  | some mNew =>
+    if mNew == g.mvarId then
+      Elab.Tactic.Grind.replaceMainGoal [g]
+    else if lctxChanged then
+      let g' ← Elab.Tactic.Grind.liftGrindM do
+        let g0 ← Meta.Grind.mkGoal mNew
+        let d ← mNew.getDecl
+        Meta.Grind.GoalM.run' g0 <|
+          withLCtx d.lctx d.localInstances (FC.internaliseDecls d.lctx {})
+      Elab.Tactic.Grind.replaceMainGoal [g']
+    else
+      Elab.Tactic.Grind.replaceMainGoal [{ g with mvarId := mNew }]
+
+@[grind_tactic grindFoldPk] public def evalGrindFoldPk : GrindTactic := fun stx => do
+  unless stx.isOfKind ``grindFoldPk do throw (.internal unsupportedSyntaxExceptionId)
+  evalGrindFoldPkCore stx
+
+/-! ## Reflective `O(N)` `⋆`-permutation & framing tactics (`sep_perm`, `fperm`, `sep_frame`) -/
+
+/-- Transparency-guarded memory comparison: never triggers default-transparency `isDefEq`.
+When `allowAssignTarget := true` and `mem` is an assignable metavariable (e.g. `{m}` in
+`probe_step_facts ... (by fperm hm)`), assigns `mem := hMem` safely. -/
+public def sameMemSafe? (m1 m2 : Expr) (allowAssignTarget : Bool := false) : MetaM Bool := do
+  let m1 ← instMeta m1
+  let m2 ← instMeta m2
+  if m1 == m2 then return true
+  if allowAssignTarget then
+    if let .mvar id := m2.cleanupAnnotations then
+      if ← id.isAssignable then
+        return ← withReducibleZeta (isDefEq m2 m1)
+  if ← withNewMCtxDepth (withReducibleZeta (isDefEq m1 m2)) then return true
+  withNewMCtxDepth (withReducibleInstancesZeta (isDefEq m1 m2))
+
+/-- Wrap `pf` in `mkExpectedTypeHint` only when its inferred type is not already syntactically
+equal to `tgt`, avoiding duplicate copies of large goal expressions in `.olean.private`. -/
+public def ensureExpectedType (pf tgt : Expr) : MetaM Expr := do
+  let tgt ← instMeta tgt
+  if (← instMeta (← inferType pf)) == tgt then return pf
+  mkExpectedTypeHint pf tgt
+
+/-- Transport `hPf : pPred hMem` to `pPred mem` when `hMem` and `mem` are safely defeq. -/
+private def castHeapMem (hPf pPred hMem mem : Expr) : MetaM Expr := do
+  if hMem == mem then return hPf
+  let hEq ← mkExpectedTypeHint (← mkEqRefl mem) (← mkEq hMem mem)
+  mkEqMP (← mkCongrArg pPred hEq) hPf
+
+private def elabUnfoldLoop (revDecls : List (Option LocalDecl)) :
+    List Ident → Array Name → Array FVarId → TermElabM (Array Name × Array FVarId)
+  | [], consts, lets => return (consts, lets)
+  | id :: rest, consts, lets => do
+    let isLet? ← withRef id do
+      if let some d := findLocalByName id.getId true revDecls then
+        return Sum.inl d.fvarId
+      else
+        return Sum.inr (← realizeGlobalConstNoOverload id)
+    match isLet? with
+    | .inl fv => elabUnfoldLoop revDecls rest consts (lets.push fv)
+    | .inr nm => elabUnfoldLoop revDecls rest (consts.push nm) lets
+
+/-- Resolve `[d1, d2, ...]` explicit unfold targets: local `let` bindings become `FVarId`s,
+global constants become `Name`s. -/
+public def elabUnfoldTargets (ids : Array Ident) : TermElabM (Array Name × Array FVarId) := do
+  if ids.isEmpty then return (#[], #[])
+  elabUnfoldLoop (← getLCtx).decls.toList.reverse ids.toList #[] #[]
+
+@[noinline] private def proveSepPermEqOnly? (tgt0 : Expr)
+    (unfoldConsts : Array Name) (unfoldLets : Array FVarId) (allowFrameMVar : Bool)
+    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf))) :
+    MetaM (Except (Option PermDiag) Expr) := do
+  let tgt := (← instMeta tgt0).cleanupAnnotations
+  if let some (eqTy, lhs, rhs) := tgt.eq? then
+    let eqTyW ← whnfR eqTy
+    if let .forallE _ memTy body _ := eqTyW then
+      if !body.hasLooseBVars && body.isProp && (← isMemTy memTy) then
+        let sc ← mkSepCtx memTy
+        match ← sc.provePermEqWithDiag? lhs rhs (allowReducible := true)
+            unfoldConsts unfoldLets allowFrameMVar (extraAtomMatch? := extraAtomMatch?) with
+        | .ok pf? =>
+          let pf ← pGet pf? (← instMeta lhs)
+          return .ok (← ensureExpectedType pf tgt0)
+        | .error diag => return .error (some diag)
+    if let (some (pL, mL), some (pR, mR)) := (← spatialView? lhs, ← spatialView? rhs) then
+      if ← sameMemSafe? mL mR then
+        let sc ← mkSepCtx (← inferType mL)
+        match ← sc.provePermEqWithDiag? pL pR (allowReducible := true)
+            unfoldConsts unfoldLets allowFrameMVar (extraAtomMatch? := extraAtomMatch?) with
+        | .ok pf? =>
+          let hPQ ← pGet pf? (← instMeta pL)
+          let hApp ←
+            if mL == mR then mkCongrFun hPQ mL
+            else mkCongr hPQ (← mkExpectedTypeHint (← mkEqRefl mR) (← mkEq mL mR))
+          return .ok (← ensureExpectedType hApp tgt0)
+        | .error diag => return .error (some diag)
+  return .error none
+
+/-- Prove `P = Q`, `P m = Q m`, or `P m ↔ Q m` by `O(N)` kernel-safe reflective `⋆`-permutation,
+returning structured mismatch diagnostics on failure. -/
+public def proveSepPermExprWithDiag? (tgt0 : Expr)
+    (unfoldConsts : Array Name := #[]) (unfoldLets : Array FVarId := #[])
+    (allowFrameMVar : Bool := true)
+    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none) :
+    MetaM (Except (Option PermDiag) Expr) := do
+  let tgt := (← instMeta tgt0).cleanupAnnotations
+  if tgt.isAppOfArity ``Iff 2 then
+    let propEq ← mkEq (tgt.getArg! 0) (tgt.getArg! 1)
+    match ← proveSepPermEqOnly? propEq unfoldConsts unfoldLets allowFrameMVar extraAtomMatch? with
+    | .ok hEq =>
+      return .ok (← ensureExpectedType (← mkAppM ``iff_of_eq #[hEq]) tgt0)
+    | .error d => return .error d
+  proveSepPermEqOnly? tgt0 unfoldConsts unfoldLets allowFrameMVar extraAtomMatch?
+
+/-- Prove `P = Q`, `P m = Q m`, or `P m ↔ Q m` by `O(N)` kernel-safe reflective `⋆`-permutation. -/
+public def proveSepPermExpr? (tgt0 : Expr)
+    (unfoldConsts : Array Name := #[]) (unfoldLets : Array FVarId := #[])
+    (allowFrameMVar : Bool := true) : MetaM (Option Expr) := do
+  match ← proveSepPermExprWithDiag? tgt0 unfoldConsts unfoldLets allowFrameMVar with
+  | .ok pf => return some pf
+  | .error _ => return none
+
+private def instDeclPure (mctx : MetavarContext) (d : LocalDecl) : LocalDecl :=
+  let instE (e : Expr) : Expr := if !e.hasMVar then e else (Lean.instantiateMVarsCore mctx e).1
+  match d with
+  | .cdecl idx fv nm ty bi k => .cdecl idx fv nm (instE ty) bi k
+  | .ldecl idx fv nm ty val nd k => .ldecl idx fv nm (instE ty) (instE val) nd k
+
+private def declHasMVar : LocalDecl → Bool
+  | .cdecl _ _ _ ty _ _ => ty.hasMVar
+  | .ldecl _ _ _ ty val _ _ => ty.hasMVar || val.hasMVar
+
+private def instLCtxList (mctx : MetavarContext) :
+    List (Option LocalDecl) → LocalContext → LocalContext
+  | [], lctx => lctx
+  | none :: rest, lctx => instLCtxList mctx rest lctx
+  | some d :: rest, lctx =>
+    let lctx' := if declHasMVar d then lctx.modifyLocalDecl d.fvarId (instDeclPure mctx) else lctx
+    instLCtxList mctx rest lctx'
+
+public def checkKernelPfIfEnabled (label : String) (pf tgt : Expr) : MetaM Unit := do
+  unless framecalc.check.get (← getOptions) do return
+  let pf ← instMeta pf
+  let tgt ← instMeta tgt
+  if !pf.hasMVar && !tgt.hasMVar then
+    let env ← getEnv
+    let mctx ← getMCtx
+    let lctx0 ← getLCtx
+    let lctx := instLCtxList mctx lctx0.decls.toList lctx0
+    match Lean.Kernel.check env lctx pf with
+    | .error e =>
+      failMetaMd (mdStr s!"{label} G1: kernel rejected proof\n" ++
+        e.toMessageData (← getOptions))
+    | .ok ty =>
+      unless Lean.Kernel.isDefEqGuarded env lctx ty tgt do
+        failMetaMd (mdStr s!"{label} G1: proof of" ++ indentExpr ty ++
+          mdStr "\nclaimed as" ++ indentExpr tgt)
+
+public def checkSepPermKernelIfEnabled (label : String) (g : MVarId) (pf tgt : Expr) :
+    MetaM Unit :=
+  withCtxMeta g (checkKernelPfIfEnabled label pf tgt)
+
+public def runSepPermGoalCore (g : MVarId) (unfoldConsts : Array Name := #[])
+    (unfoldLets : Array FVarId := #[])
+    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none)
+    (label : String := "sep_perm") : MetaM Unit := withCtxMeta g do
+  let tgt0 ← mvarTypeInst g
+  match ← proveSepPermExprWithDiag? tgt0 unfoldConsts unfoldLets (allowFrameMVar := true)
+      extraAtomMatch? with
+  | .ok pf =>
+    let tgtInst ← instMeta tgt0
+    checkSepPermKernelIfEnabled label g pf tgtInst
+    assignMVar g pf
+  | .error (some diag) =>
+    failMetaExpr s!"{label}: goal is not a `⋆`-permutation equality (reducible transparency):"
+      tgt0 (formatPermDiag diag label)
+  | .error none =>
+    failMetaExpr s!"{label}: goal is not a `⋆`-permutation equality:" tgt0
+
+public def runSepPermGoal (g : MVarId) : MetaM Unit :=
+  runSepPermGoalCore g
+
+public def runSepPermGoalStx (g : MVarId) (unfoldIds : Array Ident := #[])
+    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none)
+    (label : String := "sep_perm") : TermElabM Unit :=
+  withCtxTerm g do
+    let (consts, lets) ← elabUnfoldTargets unfoldIds
+    runSepPermGoalCore g consts lets extraAtomMatch? label
+
+private def searchFpermHyps (sc : SepCtx) (tgt0 qPred mem : Expr)
+    (unfoldConsts : Array Name) (unfoldLets : Array FVarId)
+    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf))) :
+    List (Option LocalDecl) → Option (LocalDecl × Expr) →
+    MetaM (Except (Option (LocalDecl × Expr)) Expr)
+  | [], firstSameMem? => return .error firstSameMem?
+  | none :: rest, firstSameMem? =>
+    searchFpermHyps sc tgt0 qPred mem unfoldConsts unfoldLets extraAtomMatch? rest firstSameMem?
+  | some d :: rest, firstSameMem? => do
+    if d.isImplementationDetail then
+      searchFpermHyps sc tgt0 qPred mem unfoldConsts unfoldLets extraAtomMatch? rest firstSameMem?
+    else
+      let dTy := (← instMeta d.type).cleanupAnnotations
+      match ← spatialView? dTy with
+      | none =>
+        searchFpermHyps sc tgt0 qPred mem unfoldConsts unfoldLets extraAtomMatch? rest firstSameMem?
+      | some (pPred, dMem) =>
+        if !(← sameMemSafe? dMem mem) then
+          searchFpermHyps sc tgt0 qPred mem unfoldConsts unfoldLets extraAtomMatch?
+            rest firstSameMem?
+        else
+          let first' := firstSameMem?.orElse fun _ => some (d, pPred)
+          let saved ← saveState
+          match ← sc.provePermEqWithDiag? pPred qPred (allowReducible := true)
+              unfoldConsts unfoldLets (allowFrameMVar := true) (computeDiag := false)
+              (extraAtomMatch? := extraAtomMatch?) with
+          | .ok eq? =>
+            let hPfM ← castHeapMem d.toExpr pPred dMem mem
+            return .ok (← ensureExpectedType (← castHeap hPfM eq? mem) tgt0)
+          | .error _ =>
+            restoreState saved
+            searchFpermHyps sc tgt0 qPred mem unfoldConsts unfoldLets extraAtomMatch? rest first'
+
+/-- Solve spatial target `qPred mem` from either an explicit proof term or context search
+using `O(N)` kernel-safe reflective permutation (with optional partial frame `?F`). -/
+public def solveFpermSpatialExpr (label : String) (tgt0 qPred mem : Expr)
+    (hPf? : Option (Expr × String)) (unfoldConsts : Array Name) (unfoldLets : Array FVarId)
+    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none) : MetaM Expr := do
+  let sc ← mkSepCtx (← inferType mem)
+  if let some (hPf, hDesc) := hPf? then
+    let hTy := (← instMeta (← inferType hPf)).cleanupAnnotations
+    let some (pPred, hMem) ← spatialView? hTy
+      | failMetaExpr s!"{label}: `{hDesc}` is not a spatial fact:" hTy
+    unless ← sameMemSafe? hMem mem (allowAssignTarget := true) do
+      failMetaMd (mdStr s!"{label}: memory `" ++ mdExpr hMem ++
+        mdStr s!"` of `{hDesc}` does not match goal memory `" ++ mdExpr mem ++ mdStr "`")
+    let mem ← instMeta mem
+    match ← sc.provePermEqWithDiag? pPred qPred (allowReducible := true)
+        unfoldConsts unfoldLets (allowFrameMVar := true) (extraAtomMatch? := extraAtomMatch?) with
+    | .ok eq? =>
+      let hPfM ← castHeapMem hPf pPred hMem mem
+      ensureExpectedType (← castHeap hPfM eq? mem) tgt0
+    | .error diag =>
+      failMetaMd (MessageData.ofFormat s!"{label}: `{hDesc}` is not a `⋆`-permutation of goal:" ++
+        formatPermDiag diag label hDesc)
+  else
+    match ← searchFpermHyps sc tgt0 qPred mem unfoldConsts unfoldLets extraAtomMatch?
+        (← getLCtx).decls.toList.reverse none with
+    | .ok pf => return pf
+    | .error (some (d, pPred)) =>
+      if let .error diag ← sc.provePermEqWithDiag? pPred qPred (allowReducible := true)
+          unfoldConsts unfoldLets (allowFrameMVar := true) (computeDiag := true)
+          (extraAtomMatch? := extraAtomMatch?) then
+        failMetaExpr s!"{label}: no spatial hypothesis in context matches" tgt0
+          (MessageData.ofFormat s!"\nclosest hypothesis `{d.userName}` mismatch:" ++
+            formatPermDiag diag label d.userName.toString)
+      failMetaExpr s!"{label}: no spatial hypothesis in context is a `⋆`-permutation of" tgt0
+    | .error none =>
+      failMetaExpr s!"{label}: no spatial hypothesis in context is a `⋆`-permutation of" tgt0
+
+/-- Solve `Q m`, `m =*> Q`, `∃ F, (Q ⋆ F) m`, or `P = Q` via `O(N)` `SepTree` permutation. -/
+public def solveFpermTargetExpr (label : String) (tgt0 : Expr) (hPf? : Option (Expr × String))
+    (unfoldConsts : Array Name) (unfoldLets : Array FVarId)
+    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none) : MetaM Expr := do
+  let tgt0 ← instMeta tgt0
+  let tgt := tgt0.cleanupAnnotations
+  if hPf?.isNone then
+    match ← proveSepPermExprWithDiag? tgt0 unfoldConsts unfoldLets (allowFrameMVar := true)
+        extraAtomMatch? with
+    | .ok pf => return pf
+    | .error (some diag) =>
+      failMetaExpr s!"{label}: equality goal is not a `⋆`-permutation:" tgt0
+        (formatPermDiag diag label)
+    | .error none => pure ()
+  if tgt.isAppOf ``LeanQbe.T.FC.contains && tgt.getAppNumArgs ≥ 2 then
+    let args := tgt.getAppArgs
+    let mem := args[args.size - 2]!
+    let pPred := args[args.size - 1]!
+    let sc ← mkSepCtx (← inferType mem)
+    let fMV ← mkFreshExprMVar sc.predTy (userName := `F)
+    let sepPred := sc.mkSep pPred fMV
+    let pfSep ← solveFpermSpatialExpr label (mkApp sepPred mem) sepPred mem hPf?
+      unfoldConsts unfoldLets extraAtomMatch?
+    return ← ensureExpectedType (← mkAppM ``LeanQbe.T.FC.contains_of_sep #[pfSep]) tgt0
+  if tgt.isAppOfArity ``Exists 2 then
+    let α := tgt.getArg! 0
+    let p := tgt.getArg! 1
+    if ← isHeapPredTy α then
+      let fMV ← mkFreshExprMVar α (userName := `F)
+      let body := (mkApp p fMV).headBeta
+      if let some (qPred, mem) ← spatialView? body.cleanupAnnotations then
+        let pfBody ← solveFpermSpatialExpr label body qPred mem hPf?
+          unfoldConsts unfoldLets extraAtomMatch?
+        let u ← getLevel α
+        return ← ensureExpectedType
+          (mkApp4 (mkConst ``Exists.intro [u]) α p (← instMeta fMV) pfBody) tgt0
+  let some (qPred, mem) ← spatialView? tgt
+    | failMetaExpr s!"{label}: expected spatial goal `Q m`, got" tgt0
+  solveFpermSpatialExpr label tgt0 qPred mem hPf? unfoldConsts unfoldLets extraAtomMatch?
+
+public def runFpermGoal (g : MVarId) (hStx? : Option Term) (unfoldIds : Array Ident := #[])
+    (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none)
+    (label : String := "fperm") : TermElabM Unit := withCtxTerm g do
+  let (unfoldConsts, unfoldLets) ← elabUnfoldTargets unfoldIds
+  let hPf? ← match hStx? with
+    | some hStx =>
+      let pf ← elabUsing hStx
+      pure (some (← instMeta pf, (toString hStx.raw.prettyPrint).trimAscii.toString))
+    | none => pure none
+  let tgt0 ← mvarTypeInst g
+  let pf ← solveFpermTargetExpr label tgt0 hPf? unfoldConsts unfoldLets extraAtomMatch?
+  checkSepPermKernelIfEnabled label g pf (← instMeta tgt0)
+  assignMVar g pf
+
+/-! ### Framing & `sep_mono` generalization (`sep_frame`) -/
+
+private structure AnalyzedImp where
+  mvars  : Array Expr
+  srcP   : Expr
+  tgtP   : Expr
+  impFn  : Expr
+
+private def mkImpMVarsLoop (xs : Array Expr) (mIdx lastIdx : Nat) :
+    Nat → Nat → Array Expr → Array Expr → MetaM (Array Expr × Array Expr)
+  | 0, _, substXs, mvars => return (substXs, mvars)
+  | r + 1, k, substXs, mvars => do
+    if h : k < xs.size then
+      if k == mIdx || k == lastIdx then
+        mkImpMVarsLoop xs mIdx lastIdx r (k + 1) (substXs.push xs[k]) mvars
+      else
+        let xDecl ← xs[k].fvarId!.getDecl
+        let xTy := xDecl.type.replaceFVars (xs.extract 0 k) substXs
+        let mv ← mkFreshExprMVar xTy (userName := xDecl.userName)
+        mkImpMVarsLoop xs mIdx lastIdx r (k + 1) (substXs.push mv) (mvars.push mv)
+    else return (substXs, mvars)
+
+/-- Analyze a spatial implication term `f : ∀ …, (m : Mem) → P m → Q m` (allowing `m` at any
+binder position before `h : P m`) into fresh metavariables, `(srcP, tgtP)`, and normalized
+`impFn : ∀ m, srcP m → tgtP m`. -/
+private def analyzeImpLemma (fExpr memTy : Expr) : MetaM (Option AnalyzedImp) := do
+  let fTy ← instMeta (← inferType fExpr)
+  forallTelescopeReducing fTy fun xs body => do
+    if xs.size < 2 then return none
+    let lastIdx := xs.size - 1
+    let hVar := xs.back!
+    let hTy := (← instMeta (← inferType hVar)).cleanupAnnotations
+    let bodyClean := (← instMeta body).cleanupAnnotations
+    unless hTy.isApp && bodyClean.isApp do return none
+    let mVar := bodyClean.appArg!
+    unless mVar.isFVar && hTy.appArg! == mVar do return none
+    let some mIdx := xs.findIdx? (· == mVar) | return none
+    if mIdx == lastIdx then return none
+    unless ← sameMemSafe? (← inferType mVar) memTy do return none
+    let srcP0 := hTy.appFn!
+    let tgtP0 := bodyClean.appFn!
+    if srcP0.containsFVar mVar.fvarId! || tgtP0.containsFVar mVar.fvarId! then return none
+    let (substXs, mvars) ← mkImpMVarsLoop xs mIdx lastIdx xs.size 0 #[] #[]
+    let srcP := srcP0.replaceFVars xs substXs
+    let tgtP := tgtP0.replaceFVars xs substXs
+    let impFn ← withLocalDeclD `m' memTy fun m' => do
+      withLocalDeclD `h' (mkApp srcP m') fun h' => do
+        let args := (substXs.set! mIdx m').set! lastIdx h'
+        mkLambdaFVars #[m', h'] (mkAppN fExpr args)
+    return some { mvars, srcP, tgtP, impFn }
+
+private def findExactPatAtom (pool : Array Expr) (availIdxs : Array Nat) (used : Array Bool)
+    (p : Expr) : Nat → Nat → Option Nat
+  | 0, _ => none
+  | r + 1, ai =>
+    if h : ai < availIdxs.size then
+      if used.getD ai true then findExactPatAtom pool availIdxs used p r (ai + 1)
+      else
+        let poolIdx := availIdxs[ai]
+        if pool.getD poolIdx default == p then some ai
+        else findExactPatAtom pool availIdxs used p r (ai + 1)
+    else none
+
+private def findDefEqPatAtom (pool : Array Expr) (availIdxs : Array Nat) (used : Array Bool)
+    (p : Expr) : Nat → Nat → MetaM (Option (Nat × Pf))
+  | 0, _ => return none
+  | r + 1, ai => do
+    if h : ai < availIdxs.size then
+      if used.getD ai true then findDefEqPatAtom pool availIdxs used p r (ai + 1)
+      else
+        let poolIdx := availIdxs[ai]
+        let cand := pool.getD poolIdx default
+        let sProbe ← saveState
+        let ok ← withReducibleZeta (isDefEq p cand)
+        if ok then
+          let p' ← instMeta p
+          let eqPf ← if p' == cand then pure none
+            else pure (some (← mkExpectedTypeHint (← mkEqRefl cand) (← mkEq p' cand)))
+          return some (ai, eqPf)
+        else
+          restoreState sProbe
+          findDefEqPatAtom pool availIdxs used p r (ai + 1)
+    else return none
+
+private def matchPatLoop (pool : Array Expr) (availIdxs : Array Nat) (pat : Array Expr) :
+    Nat → Nat → Array Bool → Array Nat → Array Pf → MetaM (Option (Array Nat × Array Pf))
+  | 0, _, _, chosen, eqs => return some (chosen, eqs)
+  | r + 1, pi, used, chosen, eqs => do
+    if h : pi < pat.size then
+      let p ← instMeta pat[pi]
+      let found? ← match findExactPatAtom pool availIdxs used p availIdxs.size 0 with
+        | some ai => pure (some (ai, none))
+        | none => findDefEqPatAtom pool availIdxs used p availIdxs.size 0
+      match found? with
+      | some (ai, eqPf) =>
+        matchPatLoop pool availIdxs pat r (pi + 1)
+          (used.set! ai true) (chosen.push availIdxs[ai]!) (eqs.push eqPf)
+      | none => return none
+    else return some (chosen, eqs)
+
+/-- Match a pattern atom list `pat` against unused atoms of `pool` (indexed by `availIdxs`),
+committing reducible+zeta unifications on unique match. Returns matched indices into `pool` and
+pointwise equalities `pat[k] = pool[idx]`. -/
+private def matchPatternSubset? (pool : Array Expr) (availIdxs : Array Nat) (pat : Array Expr) :
+    MetaM (Option (Array Nat × Array Pf)) := do
+  let saved ← saveState
+  match ← matchPatLoop pool availIdxs pat pat.size 0 (Array.replicate availIdxs.size false) #[] #[]
+    with
+  | some res => return some res
+  | none =>
+    restoreState saved
+    return none
+
+private def buildTailL (sc : SepCtx) (steps : Array (Expr × Expr × Expr)) :
+    Nat → Nat → Expr → Expr
+  | 0, _, tailL => tailL
+  | r + 1, k, tailL =>
+    if h : k < steps.size then
+      buildTailL sc steps r (k - 1) (sc.mkSep steps[k].1 tailL)
+    else tailL
+
+/-- Build right-associated conjunction of `steps` followed by optional `sharedPred`, and apply
+`sep_imp_l` / `Std.ExtHashMap.sep_mono` along the chain. -/
+private def applySepMonoChain (sc : SepCtx) (steps : Array (Expr × Expr × Expr))
+    (shared? : Option (Expr × Expr × Option Expr)) :
+    Nat → Nat → Expr → Expr → MetaM Expr
+  | 0, _, mem, curH =>
+    match shared? with
+    | some (_, _, some shImp) => return mkApp2 shImp mem curH
+    | _ => return curH
+  | rem + 1, idx, mem, curH => do
+    if hlt : idx < steps.size then
+      let (_, _, impFn) := steps[idx]
+      let isLast := idx + 1 == steps.size && shared?.isNone
+      if isLast then
+        return mkApp2 impFn mem curH
+      let tailIsId := idx + 1 == steps.size && (shared?.bind (·.2.2)).isNone
+      if tailIsId then
+        return ← mkAppM ``LeanQbe.T.FC.sep_imp_l #[impFn, curH]
+      let tailL0 : Expr := match shared? with
+        | some (shL, _, _) => shL
+        | none => steps.back!.1
+      let endIdx := if shared?.isSome then steps.size else steps.size - 1
+      let count := endIdx - (idx + 1)
+      let tailL := buildTailL sc steps count (endIdx - 1) tailL0
+      let tailImp ← withLocalDeclD `m' sc.memTy fun m' => do
+        withLocalDeclD `h' (mkApp tailL m') fun h' => do
+          let body ← applySepMonoChain sc steps shared? rem (idx + 1) m' h'
+          mkLambdaFVars #[m', h'] body
+      mkAppM ``Std.ExtHashMap.sep_mono #[impFn, tailImp, curH]
+    else
+      match shared? with
+      | some (_, _, some shImp) => return mkApp2 shImp mem curH
+      | _ => return curH
+
+private def foldGroupedPreds (sc : SepCtx) (preds : Array Expr) (tail? : Option Expr) : Expr :=
+  let rec go : Nat → Nat → Expr → Expr
+    | 0, _, acc => acc
+    | r + 1, k, acc =>
+      if h : k < preds.size then go r (k - 1) (sc.mkSep preds[k] acc) else acc
+  match tail? with
+  | some t => go preds.size (preds.size - 1) t
+  | none =>
+    if preds.isEmpty then sc.empE
+    else go (preds.size - 1) (preds.size - 2) preds.back!
+
+private def countMatchedSome (xs : Array (Option (Nat × Pf))) : Nat :=
+  let rec go (rem i acc : Nat) : Nat :=
+    match rem with
+    | 0 => acc
+    | r + 1 =>
+      if h : i < xs.size then
+        go r (i + 1) (if xs[i].isSome then acc + 1 else acc)
+      else acc
+  go xs.size 0 0
+
+private def selectBestFrameHypLoop (sc : SepCtx) (mem : Expr) (R : Array Expr)
+    (unfoldConsts : Array Name) (unfoldLets : Array FVarId) :
+    List (Option LocalDecl) → Option (Nat × LocalDecl × Expr × Expr) →
+    MetaM (Option (Nat × LocalDecl × Expr × Expr))
+  | [], best? => return best?
+  | none :: rest, best? => selectBestFrameHypLoop sc mem R unfoldConsts unfoldLets rest best?
+  | some d :: rest, best? => do
+    if d.isImplementationDetail then
+      selectBestFrameHypLoop sc mem R unfoldConsts unfoldLets rest best?
+    else
+      let dTy := (← instMeta d.type).cleanupAnnotations
+      match ← spatialView? dTy with
+      | none => selectBestFrameHypLoop sc mem R unfoldConsts unfoldLets rest best?
+      | some (pPred, dMem) =>
+        if !(← sameMemSafe? dMem mem) then
+          selectBestFrameHypLoop sc mem R unfoldConsts unfoldLets rest best?
+        else
+          let pUnf ← unfoldExplicitTargets pPred unfoldConsts unfoldLets
+          let L ← sc.flattenAtomsReducible pUnf
+          let saved ← saveState
+          let res ← matchAtomsCore L R none false
+          restoreState saved
+          let score := countMatchedSome res.matched
+          let best' := match best? with
+            | none => some (score, d, pPred, dMem)
+            | some (bScore, _, _, _) =>
+              if score > bScore then some (score, d, pPred, dMem) else best?
+          selectBestFrameHypLoop sc mem R unfoldConsts unfoldLets rest best'
+
+/-- Select the best spatial hypothesis in context for `sep_frame` on heap `mem`:
+prefers the hypothesis with the most matched target atoms (ties broken newest-first). -/
+private def selectBestFrameHyp (sc : SepCtx) (mem qUnf : Expr)
+    (unfoldConsts : Array Name) (unfoldLets : Array FVarId) :
+    MetaM (Option (LocalDecl × Expr × Expr)) := do
+  let R ← sc.flattenAtomsReducible qUnf
+  let best? ← selectBestFrameHypLoop sc mem R unfoldConsts unfoldLets
+    (← getLCtx).decls.toList.reverse none
+  return best?.map fun (_, d, p, m) => (d, p, m)
+
+private def instExprArr (xs : Array Expr) : MetaM (Array Expr) :=
+  let rec go (rem i : Nat) (acc : Array Expr) : MetaM (Array Expr) := do
+    match rem with
+    | 0 => return acc
+    | r + 1 =>
+      if h : i < xs.size then
+        go r (i + 1) (acc.push (← instMeta xs[i]))
+      else return acc
+  go xs.size 0 (Array.emptyWithCapacity xs.size)
+
+private def partitionMatchedR (frameIdx? : Option Nat) (matched : Array (Option (Nat × Pf))) :
+    Nat → Nat → Array (Nat × Nat × Pf) → Array Nat → Array (Nat × Nat × Pf) × Array Nat
+  | 0, _, pairs, remR => (pairs, remR)
+  | r + 1, j, pairs, remR =>
+    if h : j < matched.size then
+      if frameIdx? == some j then partitionMatchedR frameIdx? matched r (j + 1) pairs remR
+      else match matched[j] with
+        | some (i, eqPf) =>
+          partitionMatchedR frameIdx? matched r (j + 1) (pairs.push (i, j, eqPf)) remR
+        | none => partitionMatchedR frameIdx? matched r (j + 1) pairs (remR.push j)
+    else (pairs, remR)
+
+private def collectUnusedL (usedL : Array Bool) : Nat → Nat → Array Nat → Array Nat
+  | 0, _, acc => acc
+  | r + 1, i, acc =>
+    if h : i < usedL.size then
+      collectUnusedL usedL r (i + 1) (if !usedL[i] then acc.push i else acc)
+    else acc
+
+private def filterOutNatArr (xs chosen : Array Nat) : Array Nat :=
+  let rec go (rem i : Nat) (acc : Array Nat) : Array Nat :=
+    match rem with
+    | 0 => acc
+    | r + 1 =>
+      if h : i < xs.size then
+        go r (i + 1) (if hasNatArr chosen xs[i] then acc else acc.push xs[i])
+      else acc
+  go xs.size 0 #[]
+
+private def collectImpExtraGoals (fTerm : Syntax) (mvars : Array Expr) :
+    Nat → Nat → Array MVarId → MetaM (Array MVarId)
+  | 0, _, extra => return extra
+  | r + 1, i, extra => do
+    if h : i < mvars.size then
+      let mv := mvars[i]
+      let mid := mv.mvarId!
+      if ← isMVarAssigned mid then
+        collectImpExtraGoals fTerm mvars r (i + 1) extra
+      else
+        let mty ← mvarTypeInst mid
+        unless ← isProp mty do
+          failMetaMd (mdStr "sep_frame: `using` `" ++ mdStx fTerm ++
+            mdStr "` has undetermined non-Prop arg `" ++ mdExpr mv ++
+            mdStr "`:" ++ indentExpr mty)
+        collectImpExtraGoals fTerm mvars r (i + 1) (extra.push mid)
+    else return extra
+
+private def elabUsingTermsLoop : List Term → Array (Syntax × Expr) →
+    TermElabM (Array (Syntax × Expr))
+  | [], acc => return acc
+  | fTerm :: rest, acc => do
+    let fExpr ← Term.elabTerm fTerm none
+    elabUsingTermsLoop rest (acc.push (fTerm.raw, fExpr))
+
+private def processUsingExprs (sc : SepCtx) (memTy : Expr) (L R : Array Expr)
+    (unfoldConsts : Array Name) (unfoldLets : Array FVarId) :
+    List (Syntax × Expr) → Array Nat → Array Nat → Array (Expr × Expr × Expr) → Array MVarId →
+    MetaM (Array Nat × Array Nat × Array (Expr × Expr × Expr) × Array MVarId)
+  | [], remL, remR, monoSteps, extraGoals => return (remL, remR, monoSteps, extraGoals)
+  | (fTerm, fExpr) :: rest, remL, remR, monoSteps, extraGoals => do
+    let some ai ← analyzeImpLemma fExpr memTy
+      | failMetaMd (mdStr "sep_frame: `using` lemma `" ++ mdStx fTerm ++
+          mdStr "` must have type `∀ m, P m → Q m`")
+    let aiSrcU ← unfoldExplicitTargets ai.srcP unfoldConsts unfoldLets
+    let aiTgtU ← unfoldExplicitTargets ai.tgtP unfoldConsts unfoldLets
+    let patL ← sc.flattenAtomsReducible aiSrcU
+    let patR ← sc.flattenAtomsReducible aiTgtU
+    let some (chosenL, _) ← matchPatternSubset? L remL patL
+      | failMetaMd (mdStr "sep_frame: `using` lemma `" ++ mdStx fTerm ++
+          mdStr "` premise `" ++ mdExpr ai.srcP ++ mdStr "` does not match source")
+    let some (chosenR, _) ← matchPatternSubset? R remR patR
+      | failMetaMd (mdStr "sep_frame: `using` lemma `" ++ mdStx fTerm ++
+          mdStr "` conclusion `" ++ mdExpr ai.tgtP ++ mdStr "` does not match goal")
+    let srcPredInst ← instMeta ai.srcP
+    let tgtPredInst ← instMeta ai.tgtP
+    let impFnInst ← instMeta ai.impFn
+    let stepSrc := sc.canon (gatherExprs L chosenL)
+    let stepTgt := sc.canon (gatherExprs R chosenR)
+    let some eqSrc ← sc.provePermEq? stepSrc srcPredInst (allowReducible := true)
+      | failMetaMd (mdStr "sep_frame: internal error aligning `using` premise `" ++
+          mdStx fTerm ++ mdStr "`")
+    let some eqTgt ← sc.provePermEq? tgtPredInst stepTgt (allowReducible := true)
+      | failMetaMd (mdStr "sep_frame: internal error aligning `using` conclusion `" ++
+          mdStx fTerm ++ mdStr "`")
+    let normImp ← if eqSrc.isNone && eqTgt.isNone then pure impFnInst else
+      withLocalDeclD `m' memTy fun m' =>
+        withLocalDeclD `h' (mkApp stepSrc m') fun h' => do
+          let h1 ← castHeap h' eqSrc m'
+          let h2 := mkApp2 impFnInst m' h1
+          let h3 ← castHeap h2 eqTgt m'
+          mkLambdaFVars #[m', h'] h3
+    let extraGoals' ← collectImpExtraGoals fTerm ai.mvars ai.mvars.size 0 extraGoals
+    let monoSteps' := monoSteps.push (stepSrc, stepTgt, normImp)
+    let remL' := filterOutNatArr remL chosenL
+    let remR' := filterOutNatArr remR chosenR
+    processUsingExprs sc memTy L R unfoldConsts unfoldLets rest remL' remR' monoSteps' extraGoals'
+
+private def pushFrameMatched (fIdx : Nat) (remLIdxs : Array Nat) :
+    Nat → Nat → Array (Nat × Nat × Pf) → Array (Nat × Nat × Pf)
+  | 0, _, acc => acc
+  | r + 1, k, acc =>
+    if h : k < remLIdxs.size then
+      pushFrameMatched fIdx remLIdxs r (k + 1) (acc.push (remLIdxs[k], fIdx, none))
+    else acc
+
+private def allPfNone (xs : Array Pf) : Bool :=
+  let rec go (rem i : Nat) : Bool :=
+    match rem with
+    | 0 => true
+    | r + 1 =>
+      if h : i < xs.size then
+        if xs[i].isSome then false else go r (i + 1)
+      else true
+  go xs.size 0
+
+private def buildSharedArrays (L R : Array Expr) (frameAssigned : Bool) (frameIdx? : Option Nat)
+    (pairs : Array (Nat × Nat × Pf)) : Array Expr × Array Expr × Array Pf :=
+  let rec go (rem k : Nat) (sL sR : Array Expr) (sEq : Array Pf) :
+      Array Expr × Array Expr × Array Pf :=
+    match rem with
+    | 0 => (sL, sR, sEq)
+    | r + 1 =>
+      if h : k < pairs.size then
+        let (i, j, eqPf) := pairs[k]
+        let eL := L.getD i default
+        let eR := if frameAssigned && frameIdx? == some j then eL else R.getD j default
+        go r (k + 1) (sL.push eL) (sR.push eR) (sEq.push eqPf)
+      else (sL, sR, sEq)
+  go pairs.size 0 (Array.emptyWithCapacity pairs.size)
+    (Array.emptyWithCapacity pairs.size) (Array.emptyWithCapacity pairs.size)
+
+private def splitStepPreds (steps : Array (Expr × Expr × Expr)) : Array Expr × Array Expr :=
+  let rec go (rem k : Nat) (ls rs : Array Expr) : Array Expr × Array Expr :=
+    match rem with
+    | 0 => (ls, rs)
+    | r + 1 =>
+      if h : k < steps.size then
+        let (l, rPred, _) := steps[k]
+        go r (k + 1) (ls.push l) (rs.push rPred)
+      else (ls, rs)
+  go steps.size 0 (Array.emptyWithCapacity steps.size) (Array.emptyWithCapacity steps.size)
+
+private def joinExprLines (xs : Array Expr) : MessageData :=
+  let rec go (rem i : Nat) (acc : List MessageData) : List MessageData :=
+    match rem with
+    | 0 => acc.reverse
+    | r + 1 =>
+      if h : i < xs.size then go r (i + 1) (mdExpr xs[i] :: acc)
+      else acc.reverse
+  MessageData.joinSep (go xs.size 0 []) "\n"
+
+@[noinline] private def runSepFrameMeta (g : MVarId) (hInfo? : Option (Syntax × Expr × String))
+    (unfoldConsts : Array Name) (unfoldLets : Array FVarId)
+    (usingExprs : Array (Syntax × Expr)) : MetaM (List MVarId) := do
+  let tgt0 ← mvarTypeInst g
+  let tgt := tgt0.cleanupAnnotations
+  if usingExprs.isEmpty then
+    let saved ← saveState
+    let hPf? := hInfo?.map fun (_, pf, desc) => (pf, desc)
+    let ok ← try
+        let pf ← solveFpermTargetExpr "fperm" tgt0 hPf? unfoldConsts unfoldLets none
+        checkSepPermKernelIfEnabled "fperm" g pf (← instMeta tgt0)
+        assignMVar g pf
+        pure true
+      catch _ => restoreState saved; pure false
+    if ok then return []
+  let (workTgt0, wrapProof) ← do
+    if tgt.isAppOf ``LeanQbe.T.FC.contains && tgt.getAppNumArgs ≥ 2 then
+      let args := tgt.getAppArgs
+      let mem := args[args.size - 2]!
+      let pPred := args[args.size - 1]!
+      let sc ← mkSepCtx (← inferType mem)
+      let fMV ← mkFreshExprMVar sc.predTy (userName := `F)
+      let wrap : Expr → MetaM Expr := fun pf => do
+        mkExpectedTypeHint (← mkAppM ``LeanQbe.T.FC.contains_of_sep #[pf]) (← instMeta tgt0)
+      pure (mkApp (sc.mkSep pPred fMV) mem, wrap)
+    else if tgt.isAppOfArity ``Exists 2 then
+      let α := tgt.getArg! 0
+      let p := tgt.getArg! 1
+      if ← isHeapPredTy α then
+        let fMV ← mkFreshExprMVar α (userName := `F)
+        let body := (mkApp p fMV).headBeta
+        if (← spatialView? body.cleanupAnnotations).isSome then
+          let wrap : Expr → MetaM Expr := fun pf => do
+            let u ← getLevel α
+            mkExpectedTypeHint
+              (mkApp4 (mkConst ``Exists.intro [u]) α p (← instMeta fMV) pf) (← instMeta tgt0)
+          pure (body, wrap)
+        else pure (tgt0, (pure : Expr → MetaM Expr))
+      else pure (tgt0, (pure : Expr → MetaM Expr))
+    else pure (tgt0, (pure : Expr → MetaM Expr))
+  let some (qPred, mem) ← spatialView? workTgt0.cleanupAnnotations
+    | failMetaExpr "sep_frame: expected spatial goal `Q m`, got" tgt0
+  let memTy ← inferType mem
+  let sc ← mkSepCtx memTy
+  let qUnf ← unfoldExplicitTargets qPred unfoldConsts unfoldLets
+  let (hPfRaw, pPred, hMem) ←
+    if let some (hStx, hPf, _) := hInfo? then
+      let hTy := (← instMeta (← inferType hPf)).cleanupAnnotations
+      let some (pPred, hMem) ← spatialView? hTy
+        | failMetaMd (mdStr "sep_frame: `" ++ mdStx hStx ++
+            mdStr "` is not a spatial fact:" ++ indentExpr hTy)
+      unless ← sameMemSafe? hMem mem (allowAssignTarget := true) do
+        failMetaMd (mdStr "sep_frame: memory `" ++ mdExpr hMem ++ mdStr "` of `" ++
+          mdStx hStx ++ mdStr "` does not match goal memory `" ++ mdExpr mem ++ mdStr "`")
+      pure (hPf, pPred, hMem)
+    else
+      let some (d, pPred, dMem) ← selectBestFrameHyp sc mem qUnf unfoldConsts unfoldLets
+        | failMetaMd (mdStr "sep_frame: no spatial hypothesis about `" ++ mdExpr mem ++
+            mdStr "` found in context")
+      pure (d.toExpr, pPred, dMem)
+  let mem ← instMeta mem
+  let hPfMem ← castHeapMem hPfRaw pPred hMem mem
+  let pUnf ← unfoldExplicitTargets pPred unfoldConsts unfoldLets
+  let hPfUnf ← if pUnf == pPred then pure hPfMem
+    else mkExpectedTypeHint hPfMem (mkApp pUnf mem)
+  let L ← sc.flattenAtomsReducible pUnf
+  let R ← sc.flattenAtomsReducible qUnf
+  let frameIdx? ← match ← findUniqueFrameMVar? L R with
+    | some fi? => pure fi?
+    | none => pure none
+  let res ← matchAtomsCore L R frameIdx? (allowTargetMVars := true)
+  let R ← instExprArr R
+  let qUnf ← instMeta qUnf
+  let (matchedPairs0, remRIdxs0) := partitionMatchedR frameIdx? res.matched R.size 0 #[] #[]
+  let remLIdxs0 := collectUnusedL res.usedL L.size 0 #[]
+  let (remLIdxs1, remRIdxs, monoSteps, extraGoals) ←
+    processUsingExprs sc memTy L R unfoldConsts unfoldLets usingExprs.toList
+      remLIdxs0 remRIdxs0 #[] #[]
+  let (matchedPairs, remLIdxs, frameAssigned, earlyDone?) ← do
+    if let some fIdx := frameIdx? then
+      unless remRIdxs.isEmpty do
+        let msg := joinExprLines (gatherExprs R remRIdxs)
+        failMetaMd (mdStr "sep_frame: cannot solve frame `" ++ mdExpr R[fIdx]! ++
+          mdStr "` while unmatched goal atoms remain:" ++ indentD msg)
+      let fVal := sc.canon (gatherExprs L remLIdxs1)
+      let fMV ← instMeta R[fIdx]!
+      unless ← isDefEq fMV fVal do
+        failMetaMd (mdStr "sep_frame: failed to assign frame `" ++ mdExpr fMV ++
+          mdStr "` to `" ++ mdExpr fVal ++ mdStr "`")
+      let qUnfInst ← instMeta qUnf
+      let workTgtInst ← instMeta workTgt0
+      if monoSteps.isEmpty then
+        let some eq? ← sc.provePermEq? pUnf qUnfInst (allowReducible := true)
+          | failMeta "sep_frame: internal error closing frame permutation"
+        let pf0 ← ensureExpectedType (← castHeap hPfUnf eq? mem) workTgtInst
+        let pf ← wrapProof pf0
+        checkSepPermKernelIfEnabled "sep_frame" g pf (← instMeta tgt0)
+        assignMVar g pf
+        pure (matchedPairs0, #[], true, some extraGoals.toList)
+      else
+        let mp' := pushFrameMatched fIdx remLIdxs1 remLIdxs1.size 0 matchedPairs0
+        pure (mp', #[], true, none)
+    else pure (matchedPairs0, remLIdxs1, false, none)
+  if let some doneRes := earlyDone? then
+    return doneRes
+  let (residualGoals, allSteps0) ← do
+    if !remLIdxs.isEmpty || !remRIdxs.isEmpty then
+      let remLPred := sc.canon (gatherExprs L remLIdxs)
+      let remRPred := sc.canon (gatherExprs R remRIdxs)
+      let subTy ← withLocalDeclD `m' memTy fun m' => do
+        mkForallFVars #[m'] (← mkArrow (mkApp remLPred m') (mkApp remRPred m'))
+      let subMV ← mkFreshExprSyntheticOpaqueMVar subTy (tag := `sep_frame)
+      pure (#[subMV.mvarId!], #[(remLPred, remRPred, subMV)])
+    else pure (#[], #[])
+  let allSteps := allSteps0 ++ monoSteps
+  let (sharedL, sharedR, sharedEqs) := buildSharedArrays L R frameAssigned frameIdx? matchedPairs
+  let shared? : Option (Expr × Expr × Option Expr) ←
+    if sharedL.isEmpty then pure none
+    else
+      let shL := sc.canon sharedL
+      let shR := sc.canon sharedR
+      if allPfNone sharedEqs then
+        pure (some (shL, shL, none))
+      else
+        let hCongr ← sc.atomsCongr sharedL sharedR sharedEqs
+        let shImp ← withLocalDeclD `m' memTy fun m' =>
+          withLocalDeclD `h' (mkApp shL m') fun h' => do
+            mkLambdaFVars #[m', h'] (← castHeap h' hCongr m')
+        pure (some (shL, shR, some shImp))
+  let qUnfFinal ← instMeta qUnf
+  let workTgtFinal ← instMeta workTgt0
+  if allSteps.isEmpty then
+    let some eq? ← sc.provePermEq? pUnf qUnfFinal (allowReducible := true)
+      | failMeta "sep_frame: internal error proving final permutation"
+    let pf0 ← ensureExpectedType (← castHeap hPfUnf eq? mem) workTgtFinal
+    let pf ← wrapProof pf0
+    checkSepPermKernelIfEnabled "sep_frame" g pf (← instMeta tgt0)
+    assignMVar g pf
+    return extraGoals.toList
+  let (stepLs, stepRs) := splitStepPreds allSteps
+  let groupedL := foldGroupedPreds sc stepLs (shared?.map (·.1))
+  let groupedR := foldGroupedPreds sc stepRs (shared?.map (·.2.1))
+  let some eq1 ← sc.provePermEq? pUnf groupedL (allowReducible := true)
+    | failMetaMd (mdStr "sep_frame: internal error aligning source atoms `" ++ mdExpr pUnf ++
+        mdStr "` with `" ++ mdExpr groupedL ++ mdStr "`")
+  let h1 ← castHeap hPfUnf eq1 mem
+  let h2 ← applySepMonoChain sc allSteps shared? allSteps.size 0 mem h1
+  let some eq2 ← sc.provePermEq? groupedR qUnfFinal (allowReducible := true)
+    | failMetaMd (mdStr "sep_frame: internal error aligning framed result `" ++ mdExpr groupedR ++
+        mdStr "` with `" ++ mdExpr qUnfFinal ++ mdStr "`")
+  let h3 ← ensureExpectedType (← castHeap h2 eq2 mem) workTgtFinal
+  let pf ← wrapProof h3
+  checkSepPermKernelIfEnabled "sep_frame" g pf (← instMeta tgt0)
+  assignMVar g pf
+  return (residualGoals ++ extraGoals).toList
+
+/-- Core implementation of `sep_frame`: cancels matching atoms in `O(N)` via kernel-safe
+lambda-abstracted reflective permutations, solves any unique frame `?F`, applies any explicit
+`using [f1, ...]` spatial implications via `sep_imp_l` / `sep_mono`, and returns residual subgoals
+(at most one implication subgoal `∀ m', remL m' → remR m'` plus unassigned `Prop` side-goals). -/
+public def runSepFrameGoal (g : MVarId) (hStx? : Option Term) (unfoldIds : Array Ident := #[])
+    (usingTerms : Array Term := #[]) : TermElabM (List MVarId) := withCtxTerm g do
+  let (unfoldConsts, unfoldLets) ← elabUnfoldTargets unfoldIds
+  let hInfo? ← match hStx? with
+    | some hStx =>
+      let hPf ← elabUsing hStx
+      pure (some (hStx.raw, ← instMeta hPf, (toString hStx.raw.prettyPrint).trimAscii.toString))
+    | none => pure none
+  let usingExprs ← elabUsingTermsLoop usingTerms.toList #[]
+  runSepFrameMeta g hInfo? unfoldConsts unfoldLets usingExprs
+
+/-! ### Tactic & `sym =>` elaborator entry points -/
+
+private def parseUnfoldOpt (opt : Syntax) : Array Ident :=
+  if opt.getNumArgs == 3 then
+    let arr := (opt.getArg 1).getSepArgs
+    let rec go (rem i : Nat) (acc : Array Ident) : Array Ident :=
+      match rem with
+      | 0 => acc
+      | r + 1 => if h : i < arr.size then go r (i + 1) (acc.push ⟨arr[i]⟩) else acc
+    go arr.size 0 (Array.emptyWithCapacity arr.size)
+  else #[]
+
+private def parseOptTermArg (opt : Syntax) : Option Term :=
+  if opt.getNumArgs == 1 then some ⟨opt.getArg 0⟩ else none
+
+private def parseUsingOpt (opt : Syntax) : Array Term :=
+  if opt.getNumArgs == 4 then
+    let arr := (opt.getArg 2).getSepArgs
+    let rec go (rem i : Nat) (acc : Array Term) : Array Term :=
+      match rem with
+      | 0 => acc
+      | r + 1 => if h : i < arr.size then go r (i + 1) (acc.push ⟨arr[i]⟩) else acc
+    go arr.size 0 (Array.emptyWithCapacity arr.size)
+  else #[]
+
+@[tactic tacSepPerm] public def evalTacSepPerm : Tactic := fun stx => do
+  unless stx.isOfKind ``tacSepPerm do throw (.internal unsupportedSyntaxExceptionId)
   let g ← getMainGoal
-  let unfoldIds := match ids with | some xs => xs.getElems | none => #[]
-  runSepPermGoalStx g unfoldIds
+  runSepPermGoalStx g (parseUnfoldOpt (stx.getArg 1))
   replaceMainGoal []
 
-@[grind_tactic grindSepPerm] def evalGrindSepPerm : GrindTactic := fun stx => do
-  let `(grind| sep_perm $[[$ids,*]]?) := stx | throwUnsupportedSyntax
+@[grind_tactic grindSepPerm] public def evalGrindSepPerm : GrindTactic := fun stx => do
+  unless stx.isOfKind ``grindSepPerm do throw (.internal unsupportedSyntaxExceptionId)
   let g ← Elab.Tactic.Grind.getMainGoal
-  let unfoldIds := match ids with | some xs => xs.getElems | none => #[]
-  runSepPermGoalStx g.mvarId unfoldIds
+  runSepPermGoalStx g.mvarId (parseUnfoldOpt (stx.getArg 1))
   Elab.Tactic.Grind.replaceMainGoal []
 
-@[tactic tacFperm] def evalTacFperm : Tactic := fun stx => do
-  let `(tactic| fperm $[[$ids,*]]? $[$h?]?) := stx | throwUnsupportedSyntax
+@[tactic tacFperm] public def evalTacFperm : Tactic := fun stx => do
+  unless stx.isOfKind ``tacFperm do throw (.internal unsupportedSyntaxExceptionId)
   let g ← getMainGoal
-  let unfoldIds := match ids with | some xs => xs.getElems | none => #[]
-  runFpermGoal g h? unfoldIds
+  runFpermGoal g (parseOptTermArg (stx.getArg 2)) (parseUnfoldOpt (stx.getArg 1))
   replaceMainGoal []
 
-@[grind_tactic grindFperm] def evalGrindFperm : GrindTactic := fun stx => do
-  let `(grind| fperm $[[$ids,*]]? $[$h?]?) := stx | throwUnsupportedSyntax
+@[grind_tactic grindFperm] public def evalGrindFperm : GrindTactic := fun stx => do
+  unless stx.isOfKind ``grindFperm do throw (.internal unsupportedSyntaxExceptionId)
   let g ← Elab.Tactic.Grind.getMainGoal
-  let unfoldIds := match ids with | some xs => xs.getElems | none => #[]
-  runFpermGoal g.mvarId h? unfoldIds
+  runFpermGoal g.mvarId (parseOptTermArg (stx.getArg 2)) (parseUnfoldOpt (stx.getArg 1))
   Elab.Tactic.Grind.replaceMainGoal []
 
-@[tactic tacSepFrame] def evalTacSepFrame : Tactic := fun stx => do
-  let `(tactic| sep_frame $[[$ids,*]]? $[$h?]? $[using [$us,*]]?) := stx | throwUnsupportedSyntax
+@[tactic tacSepFrame] public def evalTacSepFrame : Tactic := fun stx => do
+  unless stx.isOfKind ``tacSepFrame do throw (.internal unsupportedSyntaxExceptionId)
   let g ← getMainGoal
-  let unfoldIds := match ids with | some xs => xs.getElems | none => #[]
-  let usingTerms := match us with | some xs => xs.getElems | none => #[]
-  let subgoals ← runSepFrameGoal g h? unfoldIds usingTerms
+  let subgoals ← runSepFrameGoal g (parseOptTermArg (stx.getArg 2))
+    (parseUnfoldOpt (stx.getArg 1)) (parseUsingOpt (stx.getArg 3))
   replaceMainGoal subgoals
 
-@[grind_tactic grindSepFrame] def evalGrindSepFrame : GrindTactic := fun stx => do
-  let `(grind| sep_frame $[[$ids,*]]? $[$h?]? $[using [$us,*]]?) := stx | throwUnsupportedSyntax
+@[grind_tactic grindSepFrame] public def evalGrindSepFrame : GrindTactic := fun stx => do
+  unless stx.isOfKind ``grindSepFrame do throw (.internal unsupportedSyntaxExceptionId)
   let g ← Elab.Tactic.Grind.getMainGoal
-  let unfoldIds := match ids with | some xs => xs.getElems | none => #[]
-  let usingTerms := match us with | some xs => xs.getElems | none => #[]
-  let subgoals ← runSepFrameGoal g.mvarId h? unfoldIds usingTerms
+  let subgoals ← runSepFrameGoal g.mvarId (parseOptTermArg (stx.getArg 2))
+    (parseUnfoldOpt (stx.getArg 1)) (parseUsingOpt (stx.getArg 3))
   Elab.Tactic.Grind.replaceMainGoal (subgoals.map fun m => { g with mvarId := m })
+
+end
 
 end FC

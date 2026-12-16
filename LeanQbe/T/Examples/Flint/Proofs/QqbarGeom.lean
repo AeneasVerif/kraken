@@ -20,7 +20,6 @@ import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import Kraken.Separation
-import Init.Omega
 
 /-!
 # FrameCalc WP Proofs for FLINT `qqbar` Hull & Intersection Geometry (`11`–`14`)
@@ -47,6 +46,28 @@ open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.QqbarDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
+private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
+    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
+
+private theorem le_add_of_le_sub {a b c : Nat} (h1 : a ≤ c) (h2 : b ≤ c - a) : a + b ≤ c := by
+  have := Nat.add_le_add_left h2 a; rwa [Nat.add_sub_cancel' h1] at this
+
+private theorem q_geom_ptrs (p : BitVec 64) :
+    p + 1#64 * 24 = p + 24#64 ∧ p + 2#64 * 24 = p + 48#64 ∧ p + 3#64 * 24 = p + 72#64 ∧
+    p + 4#64 * 24 = p + 96#64 ∧ p + 5#64 * 24 = p + 120#64 ∧ p + 6#64 * 24 = p + 144#64 ∧
+    p + 7#64 * 24 = p + 168#64 ∧
+    p + 192#64 + 1#64 * 16 = p + 208#64 ∧ p + 192#64 + 2#64 * 16 = p + 224#64 ∧
+    p + 192#64 + 3#64 * 16 = p + 240#64 ∧ p + 192#64 + 4#64 * 16 = p + 256#64 ∧
+    p + 192#64 + 5#64 * 16 = p + 272#64 ∧ p + 192#64 + 6#64 * 16 = p + 288#64 ∧
+    p + 192#64 + 7#64 * 16 = p + 304#64 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+   by rw [BitVec.add_assoc]; rfl, by rw [BitVec.add_assoc]; rfl,
+   by rw [BitVec.add_assoc]; rfl, by rw [BitVec.add_assoc]; rfl,
+   by rw [BitVec.add_assoc]; rfl, by rw [BitVec.add_assoc]; rfl,
+   by rw [BitVec.add_assoc]; rfl⟩
+
 public section
 theorem qqbar_arb_hull_wp (Γ : Env)
     (hArbFin : Γ.Has "arb_is_finite" arbIsFiniteFullSpec)
@@ -71,18 +92,18 @@ theorem qqbar_arb_hull_wp (Γ : Env)
     refine wp_call_spec hArbIndet ?_; dsimp only [vals, Arg.val]
     refine ⟨st, ArbCtxPtrs ctx pool st scrPtr scrCap ⋆ ArbAt st xPtr vx ⋆ ArbAt st yPtr vy ⋆ R,
       hwf, fperm% hm, fun m1 hm1 => by
-        dsimp only; wp_unfold
+        dsimp only; fsteps_straight
         exact (hQ 1#64 st .indet m1 (Or.inr rfl) hwf (PoolState.Extends.refl st)).1 rfl
           (fun _ _ => trivial) (fun _ _ => trivial) (fperm% hm1)⟩)
     (fun J hJ => ?_)
   refine wp_call_spec hArbFin ?_; dsimp only [vals, Arg.val]
   refine ⟨st, vx, hwf, q_arbReads_of_arbAt (fperm% hm), ?_⟩
   dsimp only; fbranch hxInf hxFin
-  · wp_unfold; exact hJ () m rfl
+  · fsteps_straight; exact hJ () m rfl
   refine wp_call_spec hArbFin ?_; dsimp only [vals, Arg.val]
   refine ⟨st, vy, hwf, q_arbReads_of_arbAt (fperm% hm), ?_⟩
   dsimp only; fbranch hyInf hyFin
-  · wp_unfold; exact hJ () m rfl
+  · fsteps_straight; exact hJ () m rfl
   cases hvx : vx with
   | indet => simp [hvx, ArbVal.isFinite] at hxFin
   | ball bx =>
@@ -95,25 +116,26 @@ theorem qqbar_arb_hull_wp (Γ : Env)
   obtain ⟨hcap58, hscrPos, hscrFit, hctxA⟩ := arbCtxPtrs_to_acbCtx hmB
   have hldScr := arbCtxPtrs_load_scr hmB
   have hldCap := arbCtxPtrs_load_cap hmB
-  wp_unfold; refine ⟨scrPtr, hldScr, BitVec.ofNat 64 scrCap, hldCap, ?_⟩
+  fsteps_straight; refine wp_ld hldScr ?_; fsteps_straight; refine wp_ld hldCap ?_
   let JoinInv := HullJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st bx by_ R
   have hJoinBody := hull_join_body hcap58 hscrPos hscrFit hvx hvy hQ
-  refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val]
+  refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val, lift2]
   refine ⟨pool, scrPtr, scrCap,
     BiPool.At pool st ⋆ ArbSlot resPtr ⋆ ArbAt st xPtr (.ball bx) ⋆
       ArbAt st yPtr (.ball by_) ⋆ R, hcap58, hscrPos, hscrFit,
     by unfold AcbCtxPtrs at hctxA; fperm hctxA, fun aw m1 hawRes => ?_⟩
-  dsimp only; wp_unfold
+  dsimp only; fsteps_straight
   rcases hawRes with ⟨rfl, hm1⟩ | ⟨hawEq, hawNe, h48Le, hm1⟩
-  · refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val]
+  · refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val, lift2]
     refine ⟨pool, scrPtr, scrCap,
       BiPool.At pool st ⋆ ArbSlot resPtr ⋆ ArbAt st xPtr (.ball bx) ⋆
         ArbAt st yPtr (.ball by_) ⋆ R, hcap58, hscrPos, hscrFit, fperm% hm1,
       fun mw m2 hmwRes => ?_⟩
     dsimp only
     fjoin_vars (inv := JoinInv)
-    · intro hInv; wp_unfold; exact hJoinBody _ _ hInv
-    wp_unfold; refine ⟨fun h => absurd rfl h, fun _ => ?_⟩
+    · intro hInv; have hb := hJoinBody _ _ hInv; fsteps_straight
+      refine ⟨hb.1, ?_⟩; fsteps_straight; exact ⟨hb.2.1, hb.2.2⟩
+    fguard; fsteps_straight
     rcases hmwRes with ⟨_, hm2⟩ | ⟨_, _, h64Le, hm2⟩
     · exact hJ 0#64 m2 (hull_mw_oom0_pack hcap58 hscrPos hscrFit hwf
         (by unfold AcbCtxPtrs; fperm hm2))
@@ -128,19 +150,20 @@ theorem qqbar_arb_hull_wp (Γ : Env)
       48 := by decide
   rw [h48Al] at h48Le hm1
   have hsub1 := arbCtxPtrs_sub_bounds hcap58 hscrPos hscrFit h48Le
-  refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val]
+  refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val, lift2]
   refine ⟨pool, scrPtr + 48#64, scrCap - 48,
     region scrPtr 48 ⋆ BiPool.At pool st ⋆ ArbSlot resPtr ⋆
       ArbAt st xPtr (.ball bx) ⋆ ArbAt st yPtr (.ball by_) ⋆ R,
     hsub1.1, hsub1.2.1, hsub1.2.2, fperm% hm1, fun mw m2 hmwRes => ?_⟩
   dsimp only
   fjoin_vars (inv := JoinInv)
-  · intro hInv; wp_unfold; exact hJoinBody _ _ hInv
+  · intro hInv; have hb := hJoinBody _ _ hInv; fsteps_straight
+    refine ⟨hb.1, ?_⟩; fsteps_straight; exact ⟨hb.2.1, hb.2.2⟩
   fbranch hawNz hawZ; rotate_left 1
   · exact absurd hawZ hawNe
   fbranch hmwNz hmwZ; rotate_left 1
   · rcases hmwRes with ⟨_, hm2⟩ | ⟨_, hne, _⟩
-    · wp_unfold
+    · fsteps_straight
       exact hJ 0#64 m2 (hull_mw_oom_sub_pack hcap58 hscrPos hscrFit hwf h48Le
         (by unfold AcbCtxPtrs; fperm hm2))
     · exact absurd hmwZ hne
@@ -150,10 +173,10 @@ theorem qqbar_arb_hull_wp (Γ : Env)
     (((if (4 * 16 : BitVec 64).toNat = 0 then 8 else (4 * 16 : BitVec 64).toNat) + 7) / 8) * 8 =
       64 := by decide
   rw [h64Al] at h64Le hm2
-  have h112Le : 112 ≤ scrCap := by omega
+  have h112Le : 112 ≤ scrCap := le_add_of_le_sub h48Le h64Le
   have hsub2 := arbCtxPtrs_sub_bounds hcap58 hscrPos hscrFit h112Le
   rw [show scrPtr + 48#64 + 64#64 = scrPtr + 112#64 by rw [BitVec.add_assoc]; rfl,
-      show scrCap - 48 - 64 = scrCap - 112 by omega] at hm2
+      Nat.sub_sub scrCap 48 64] at hm2
   have hcarved := region_carve_hull_frame
     (fperm% hm2 : (region scrPtr 48 ⋆ region (scrPtr + 48#64) 64 ⋆ _) m2)
   obtain ⟨_, _, ⟨rfl, rfl⟩, hxU⟩ := q_arbAt_unpack
@@ -172,56 +195,50 @@ theorem qqbar_arb_hull_wp (Γ : Env)
     (ArfSlot (scrPtr + 24#64) ⋆ ArfAt st yPtr (.finite by_.mid) ⋆ _) m2)
   have hneRA0 := arf_ne_arbSlot_arfSlot (fperm% hyU :
     (ArbSlot resPtr ⋆ ArfSlot scrPtr ⋆ _) m2)
-  have ha1 : aw + BitVec.signExtend 64 (1 : BitVec 32) * 24 = scrPtr + 24#64 := by
-    rw [hawEq, show BitVec.signExtend 64 (1 : BitVec 32) * 24 = 24#64 by decide]
-  have hm1p : mw + BitVec.signExtend 64 (1 : BitVec 32) * 16 = scrPtr + 64#64 := by
-    rw [hmwEq, show BitVec.signExtend 64 (1 : BitVec 32) * 16 = 16#64 by
-      decide, BitVec.add_assoc]; rfl
-  have hm2p : mw + BitVec.signExtend 64 (2 : BitVec 32) * 16 = scrPtr + 80#64 := by
-    rw [hmwEq, show BitVec.signExtend 64 (2 : BitVec 32) * 16 = 32#64 by
-      decide, BitVec.add_assoc]; rfl
-  have hm3p : mw + BitVec.signExtend 64 (3 : BitVec 32) * 16 = scrPtr + 96#64 := by
-    rw [hmwEq, show BitVec.signExtend 64 (3 : BitVec 32) * 16 = 48#64 by
-      decide, BitVec.add_assoc]; rfl
+  have ha1 : scrPtr + 1#64 * 24 = scrPtr + 24#64 := rfl
+  have hm1p : scrPtr + 48#64 + 1#64 * 16 = scrPtr + 64#64 := by rw [BitVec.add_assoc]; rfl
+  have hm2p : scrPtr + 48#64 + 2#64 * 16 = scrPtr + 80#64 := by rw [BitVec.add_assoc]; rfl
+  have hm3p : scrPtr + 48#64 + 3#64 * 16 = scrPtr + 96#64 := by rw [BitVec.add_assoc]; rfl
   have hyUctx := acbCtxPtrs_to_arbCtx (m := m2) hsub2.1 hsub2.2.1 hsub2.2.2
     (by unfold AcbCtxPtrs; fperm hyU :
       (AcbCtxPtrs ctx pool st (scrPtr + 112#64) (scrCap - 112) ⋆ _) m2)
-  subst aw; subst hmwEq; wp_unfold
+  subst aw; subst hmwEq; fsteps_straight
   refine intersect_arf_add_wp hArfAdd hwf rfl rfl ⟨hneA0X, hneA0Y, hneXY⟩
     (fperm% hyUctx) (fun rc1 st1 sm es m3 hwf1 hExt1 hOk1 hF1 => ?_)
   dsimp only; fbranch hok1 hbad1; rotate_left 1
-  · wp_unfold; have h := hF1 hbad1
+  · fsteps_straight; have h := hF1 hbad1
     exact hJ 0#64 m3 (hull_arf_fail1_pack h112Le hwf1 hExt1 (fperm% h))
   obtain ⟨hSum0, hm3⟩ := hOk1 hok1
-  wp_unfold; rw [ha1, hm1p]
+  fsteps_straight; dsimp only; rw [ha1, hm1p]
   refine intersect_arf_sub_wp hArfSub hwf1 rfl rfl ⟨hneA1X, hneA1Y, hneXY⟩
     (fperm% hm3) (fun rc2 st2 dm ed m4 hwf2 hExt2 hOk2 hF2 => ?_)
   dsimp only; fbranch hok2 hbad2; rotate_left 1
-  · wp_unfold; have h := hF2 hbad2
+  · fsteps_straight; have h := hF2 hbad2
     exact hJ 0#64 m4 (hull_arf_fail2_pack h112Le hwf2 (PoolState.Extends.trans hExt1 hExt2) hExt2
       (fperm% h))
   obtain ⟨hDiff0, hm4⟩ := hOk2 hok2
   have hExt12 := PoolState.Extends.trans hExt1 hExt2
   have hldP : loadVal m4 i64 ctx = some pool :=
     arbCtxPtrs_load_pool (fperm% hm4 : (ArbCtxPtrs ctx pool st2 _ _ ⋆ _) m4)
-  wp_unfold; refine ⟨pool, hldP, ?_⟩
+  fsteps_straight; refine wp_ld hldP ?_
+  fsteps_straight; dsimp only; rw [ha1, hm2p]
   refine wp_call_spec hArfGetMag ?_; dsimp only [vals, Arg.val]
-  refine ⟨st2, dm, _, hwf2, arfReads_of_arfAt (by rw [ha1]; fperm hm4),
+  refine ⟨st2, dm, _, hwf2, arfReads_of_arfAt (fperm% hm4),
     by obtain ⟨_, _, _, ha⟩ := arbCtxPtrs_to_acbCtx
          (fperm% hm4 : (ArbCtxPtrs ctx pool st2 _ _ ⋆ _) m4)
-       unfold AcbCtxPtrs at ha; rw [hm2p]; fperm ha,
+       unfold AcbCtxPtrs at ha; fperm ha,
     fun v1 m5 hv1 _ hm5 => ?_⟩
-  wp_unfold; rw [hm2p, hm1p]
+  fsteps_straight; dsimp only; rw [hm2p, hm1p]
   refine intersect_mag_add_self_wp hMagAdd (fperm!% hm5) (fun v2 m6 hv2 hm6 => ?_)
-  wp_unfold; rw [hm2p]
+  fsteps_straight; dsimp only; rw [hm2p]
   refine intersect_mag_mul2_wp hMagMul2 (fperm% hm6) (fun v3 m7 hv3 hm7 => ?_)
-  wp_unfold
+  fsteps_straight
   refine intersect_mag_mul2_wp hMagMul2 (fperm% hm7) (fun es2 m8 hes2 hm8 => ?_)
-  wp_unfold; rw [hm3p]
+  fsteps_straight; dsimp only; rw [hm3p]
   refine intersect_mag_max_wp hMagMax (fperm% hm8) (fun m0 m9 hm0x hm0y hm9 => ?_)
-  wp_unfold; rw [hm3p, hm2p]
+  fsteps_straight; dsimp only; rw [hm3p, hm2p]
   refine intersect_mag_add_self_wp hMagAdd (fperm% hm9) (fun m1v m10 hm1 hm10 => ?_)
-  wp_unfold; rw [hm3p]
+  fsteps_straight; dsimp only; rw [hm3p]
   refine intersect_mag_add_self_wp hMagAdd (fperm% hm10) (fun m2v m11 hm2 hm11 => ?_)
   have hresU := q_arbSlot_unpack (fperm% hm11 : (ArbSlot resPtr ⋆ _) m11)
   refine wp_call_spec hArfSet ?_; dsimp only [vals, Arg.val]
@@ -230,9 +247,9 @@ theorem qqbar_arb_hull_wp (Γ : Env)
     fsep_apply [ArfAt.mono hExt2] at hresU
     fperm hresU, fun m12 hm12 => ?_⟩
   unfold ArfUnaryRest at hm12; simp only [hneRA0, ↓reduceIte] at hm12
-  wp_unfold; refine wp_call_spec hMagZero ?_; dsimp only [vals, Arg.val]
+  fsteps_straight; refine wp_call_spec hMagZero ?_; dsimp only [vals, Arg.val]
   refine ⟨_, fperm% hm12, fun m13 hm13 => ?_⟩
-  wp_unfold
+  fsteps_straight
   let vRes0 : ArbVal := match (generalizing := false) sm with
     | .finite q => .ball (RatBall.point q) | _ => .indet
   have hrel0 : match vRes0 with
@@ -269,7 +286,7 @@ theorem qqbar_arb_hull_wp (Γ : Env)
          ArfAt st2 xPtr (.finite bx.mid) ⋆ MagAt (xPtr + 24#64) (some bx.rad) ⋆
          ArfAt st2 yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) mB
     refine wp_join_group (fun _ mB => PostIf2Inv mB) (fun _ _ mB ⟨vB, hbxB, hbyB, hmB⟩ => by
-      wp_unfold;
+      fsteps_straight;
       exact hJ 1#64 mB (hull_post_collapse h112Le hwf2 hExt12 hbxB hbyB (fperm% hmB)))
       (fun J2 hJ2 => ?_)
     refine wp_call_spec hArbFin ?_; dsimp only [vals, Arg.val]
@@ -279,9 +296,9 @@ theorem qqbar_arb_hull_wp (Γ : Env)
       refine ⟨st2, _, hwf2,
         q_arbAt_to_slot_sep (fperm% hmA : (ArbAt st2 resPtr vA ⋆ _) mA),
         fun mB hmB => by
-          wp_unfold;
+          fsteps_straight;
           exact hJ2 () mB ⟨.indet, fun _ _ => trivial, fun _ _ => trivial, fperm% hmB⟩⟩
-    wp_unfold; cases hvAb : vA with
+    fsteps_straight; cases hvAb : vA with
     | indet => simp [hvAb, ArbVal.isFinite] at hFin2
     | ball br2 =>
       have hS := hSndA br2 hvAb
@@ -290,7 +307,7 @@ theorem qqbar_arb_hull_wp (Γ : Env)
   refine wp_call_spec hArbFin ?_; dsimp only [vals, Arg.val]
   refine ⟨st2, vRes1, hwf2, q_arbReads_of_arbAt (fperm% hm14), ?_⟩
   dsimp only; fbranch hFin1 hInf1; rotate_left 1
-  · wp_unfold
+  · fsteps_straight
     have hvInd : vRes1 = .indet := by
       cases vRes1 with
       | indet => rfl
@@ -308,12 +325,12 @@ theorem qqbar_arb_hull_wp (Γ : Env)
     (fperm% hm14 : (ArbAt st2 resPtr (.ball br1) ⋆ _) m14)
   obtain ⟨m2m, m2e, hwm2, hvm2, hlm20, hlm21⟩ := magAt_load_pair
     (fperm% hres1U : (MagAt (scrPtr + 96#64) m2v ⋆ _) m14)
-  wp_unfold; refine wp_call_spec hMagSet ?_; dsimp only [vals, Arg.val]
-  refine ⟨m2m, m2e, _, by rw [hm3p]; exact hlm20, by rw [hm3p]; exact hlm21, hwm2,
+  fsteps_straight; dsimp only; rw [hm3p]; refine wp_call_spec hMagSet ?_; dsimp only [vals, Arg.val]
+  refine ⟨m2m, m2e, _, hlm20, hlm21, hwm2,
     magAt_to_slot_sepQ
       (fperm% hres1U : (MagAt (resPtr + 24#64) (some br1.rad) ⋆ _) m14),
     fun m15 hm15 => ?_⟩
-  wp_unfold
+  fsteps_straight
   obtain ⟨vRes2, hrel2, hm15p⟩ := arb_pack_mid_mag (m := m15)
     (fun r hr => magWord_val_nonneg (hvm2.trans hr))
     (by rw [hvm2] at hm15; fperm hm15 :
@@ -343,7 +360,7 @@ theorem qqbar_acb_hull_wp (Γ : Env)
       (rc = 0#64 →
         (ArbCtxPtrs ctx pool stJ scrPtr scrCap ⋆ AcbSlot resPtr ⋆
           AcbAt stJ xPtr vx ⋆ AcbAt stJ yPtr vy ⋆ R) mJ))
-  · rintro ⟨stJ, vJ, hr01, hwfJ, hExtJ, h1, h0⟩; wp_unfold
+  · rintro ⟨stJ, vJ, hr01, hwfJ, hExtJ, h1, h0⟩; fsteps_straight
     rcases hr01 with rfl | rfl
     · exact (hQ 0#64 stJ vJ mJ (Or.inl rfl) hwfJ hExtJ).2 rfl (h0 rfl)
     · obtain ⟨hx, hy, hmJ⟩ := h1 rfl
@@ -356,42 +373,34 @@ theorem qqbar_acb_hull_wp (Γ : Env)
       ArbSlot (resPtr + 40#64) ⋆ ArbAt st (xPtr + 40#64) vx.2 ⋆ ArbAt st (yPtr + 40#64) vy.2 ⋆ R,
       hwf, fperm% h3,
       fun rc1 st1 vr1 m1 _ hwf1 hExt1 => ⟨fun h1 hx1 hy1 hm1 => ?_, fun h0 hm1 => ?_⟩⟩
-    · subst h1; dsimp only; fbranch hnz hz
-      · fsep_apply! [q_arbAt_mono hExt1] at hm1
-        wp_unfold
-        refine wp_call_spec hArbHull ?_; dsimp only [vals, Arg.val]
-        refine ⟨pool, scrPtr, scrCap, st1, vx.2, vy.2,
-          ArbAt st1 resPtr vr1 ⋆ ArbAt st1 xPtr vx.1 ⋆ ArbAt st1 yPtr vy.1 ⋆ R,
-          hwf1, fperm% hm1,
-          fun rc2 st2 vr2 m2 _ hwf2 hExt2 => ⟨fun h2 hx2 hy2 hm2 => ?_, fun h0 hm2 => ?_⟩⟩
-        · subst h2; dsimp only; fbranch hnz2 hz2
-          · wp_unfold
-            fsep_apply! [q_arbAt_mono hExt2] at hm2
-            fsep_apply! [q_acbAt_pack] at hm2
-            exact hJ 1#64 m2 ⟨st2, (vr1, vr2), Or.inr rfl, hwf2,
-              PoolState.Extends.trans hExt1 hExt2,
-              fun _ => ⟨fun w hw => ⟨hx1 w.1 hw.1, hx2 w.2 hw.2⟩,
-                fun w hw => ⟨hy1 w.1 hw.1, hy2 w.2 hw.2⟩, fperm% hm2⟩,
-              fun h => absurd h (by decide)⟩
-          · exact absurd hz2 (by decide)
-        · subst h0; dsimp only; fbranch hnz2 hz2
-          · exact absurd hnz2 (by decide)
-          · wp_unfold
-            fsep_apply [q_arbAt_to_slot_sep (p := resPtr)] at hm2
-            fsep_apply! [q_arbAt_mono hExt2] at hm2
-            fsep_apply! [q_acbSlot_pack, q_acbAt_pack] at hm2
-            exact hJ 0#64 m2 ⟨st2, (.indet, .indet), Or.inl rfl, hwf2,
-              PoolState.Extends.trans hExt1 hExt2,
-              fun h => absurd h (by decide), fun _ => fperm% hm2⟩
-      · exact absurd hz (by decide)
-    · subst h0; dsimp only; fbranch hnz hz
-      · exact absurd hnz (by decide)
-      · wp_unfold
-        fsep_apply! [q_arbAt_mono hExt1] at hm1
-        fsep_apply [q_acbSlot_pack (p := resPtr), q_acbAt_pack (p := xPtr),
-          q_acbAt_pack (p := yPtr)] at hm1
-        exact hJ 0#64 m1 ⟨st1, (.indet, .indet), Or.inl rfl, hwf1, hExt1,
-          fun h => absurd h (by decide), fun _ => fperm% hm1⟩
+    · subst h1; fguard; fsteps_straight
+      fsep_apply! [q_arbAt_mono hExt1] at hm1
+      refine wp_call_spec hArbHull ?_; dsimp only [vals, Arg.val]
+      refine ⟨pool, scrPtr, scrCap, st1, vx.2, vy.2,
+        ArbAt st1 resPtr vr1 ⋆ ArbAt st1 xPtr vx.1 ⋆ ArbAt st1 yPtr vy.1 ⋆ R,
+        hwf1, fperm% hm1,
+        fun rc2 st2 vr2 m2 _ hwf2 hExt2 => ⟨fun h2 hx2 hy2 hm2 => ?_, fun h0 hm2 => ?_⟩⟩
+      · subst h2; fguard; fsteps_straight
+        fsep_apply! [q_arbAt_mono hExt2] at hm2
+        fsep_apply! [q_acbAt_pack] at hm2
+        exact hJ 1#64 m2 ⟨st2, (vr1, vr2), Or.inr rfl, hwf2,
+          PoolState.Extends.trans hExt1 hExt2,
+          fun _ => ⟨fun w hw => ⟨hx1 w.1 hw.1, hx2 w.2 hw.2⟩,
+            fun w hw => ⟨hy1 w.1 hw.1, hy2 w.2 hw.2⟩, fperm% hm2⟩,
+          fun h => absurd h (by decide)⟩
+      · subst h0; fguard; fsteps_straight
+        fsep_apply [q_arbAt_to_slot_sep (p := resPtr)] at hm2
+        fsep_apply! [q_arbAt_mono hExt2] at hm2
+        fsep_apply! [q_acbSlot_pack, q_acbAt_pack] at hm2
+        exact hJ 0#64 m2 ⟨st2, (.indet, .indet), Or.inl rfl, hwf2,
+          PoolState.Extends.trans hExt1 hExt2,
+          fun h => absurd h (by decide), fun _ => fperm% hm2⟩
+    · subst h0; fguard; fsteps_straight
+      fsep_apply! [q_arbAt_mono hExt1] at hm1
+      fsep_apply [q_acbSlot_pack (p := resPtr), q_acbAt_pack (p := xPtr),
+        q_acbAt_pack (p := yPtr)] at hm1
+      exact hJ 0#64 m1 ⟨st1, (.indet, .indet), Or.inl rfl, hwf1, hExt1,
+        fun h => absurd h (by decide), fun _ => fperm% hm1⟩
 
 /-- Strengthened `qqbar_arb_intersect` contract preserving finiteness when `y` is finite. -/
 @[expose] def qqbarArbIntersectFinSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
@@ -431,7 +440,6 @@ theorem qqbar_acb_hull_wp (Γ : Env)
           (ArbCtxPtrs ctxPtr poolPtr st' scrPtr scrCap ⋆ AcbSlot resPtr ⋆
             AcbAt st' xPtr vx ⋆ AcbAt st' yPtr vy ⋆ R) m' → Q (0#64, ()) m')
 
-set_option maxRecDepth 2048 in
 theorem qqbar_arb_intersect_fin_wp (Γ : Env)
     (hArbFin : Γ.Has "arb_is_finite" arbIsFiniteFullSpec)
     (hArbSet : Γ.Has "arb_set" arbSetFullSpec)
@@ -461,7 +469,7 @@ theorem qqbar_arb_intersect_fin_wp (Γ : Env)
   dsimp only; fbranch hxInf hxFin
   · refine intersect_ret_arb_set hArbSet (vsrc := vy) (R := ArbAt st xPtr vx ⋆ R) hwf hneRY
       (fperm% hm) (fun m1 hm1 => by
-        wp_unfold
+        fsteps_straight
         exact (hQ 1#64 st vy m1 (Or.inr rfl) hwf (PoolState.Extends.refl st)).1 rfl
           (fun _ _ hy => hy) (fun h => h) (fperm% hm1))
   refine wp_join_group
@@ -472,7 +480,7 @@ theorem qqbar_arb_intersect_fin_wp (Γ : Env)
       intersect_ret_arb_set hArbSet (ctx := ctx) (pool := pool) (scrPtr := scrPtr)
         (scrCap := scrCap) (vsrc := vx) (R := ArbAt stJ yPtr vy ⋆ R) hwfJ hneRX
         (fperm% hmJ) (fun m1 hm1 => by
-          wp_unfold
+          fsteps_straight
           exact (hQ 1#64 stJ vx m1 (Or.inr rfl) hwfJ hExtJ).1 rfl (fun _ hx _ => hx)
             (fun _ => by
               cases hvx : vx with | ball _ => rfl | indet => simp [hvx, ArbVal.isFinite] at hxFin)
@@ -481,25 +489,25 @@ theorem qqbar_arb_intersect_fin_wp (Γ : Env)
   refine wp_call_spec hArbFin ?_; dsimp only [vals, Arg.val]
   refine ⟨st, vy, hwf, q_arbReads_of_arbAt (fperm% hm), ?_⟩
   dsimp only; fbranch hyInf hyFin
-  · wp_unfold; exact hJx () m ⟨st, hwf, PoolState.Extends.refl st, hm⟩
+  · fsteps_straight; exact hJx () m ⟨st, hwf, PoolState.Extends.refl st, hm⟩
   refine intersect_arb_con_wp hArbCon hwf (Ne.symm hneXY) (fperm% hm)
     (fun rc1 st1 m1 hwf1 hExt1 hm1 => ?_)
   dsimp only; fbranch hconYX hncYX
-  · wp_unfold; exact hJx () m1 ⟨st1, hwf1, hExt1, fperm% hm1⟩
+  · fsteps_straight; exact hJx () m1 ⟨st1, hwf1, hExt1, fperm% hm1⟩
   refine intersect_arb_con_wp hArbCon hwf1 hneXY (fperm% hm1)
     (fun rc2 st2 m2 hwf2 hExt2 hm2 => ?_)
   have hExt12 := PoolState.Extends.trans hExt1 hExt2
   dsimp only; fbranch hconXY hncXY
   · refine intersect_ret_arb_set hArbSet (scrCap := scrCap) (vsrc := vy)
       (R := ArbAt st2 xPtr vx ⋆ R) hwf2 hneRY (fperm% hm2) (fun m3 hm3 => by
-        wp_unfold
+        fsteps_straight
         exact (hQ 1#64 st2 vy m3 (Or.inr rfl) hwf2 hExt12).1 rfl (fun _ _ hy => hy) (fun h => h)
           (fperm% hm3))
   refine intersect_arb_ovl_wp hArbOvl hwf2 hneXY (fperm% hm2)
     (fun rc3 st3 m3 hwf3 hExt3 hm3 => ?_)
   have hExt13 := PoolState.Extends.trans hExt12 hExt3
   dsimp only; fbranch hdisj hovl
-  · wp_unfold; exact (hQ 0#64 st3 .indet m3 (Or.inl rfl) hwf3 hExt13).2 rfl (fperm% hm3)
+  · fsteps_straight; exact (hQ 0#64 st3 .indet m3 (Or.inl rfl) hwf3 hExt13).2 rfl (fperm% hm3)
   cases hvx : vx with
   | indet => simp [hvx, ArbVal.isFinite] at hxFin
   | ball bx =>
@@ -513,130 +521,127 @@ theorem qqbar_arb_intersect_fin_wp (Γ : Env)
     arbCtxPtrs_load_scr (fperm% hm3 : (ArbCtxPtrs ctx pool st3 scrPtr scrCap ⋆ _) m3)
   have hldCap :=
     arbCtxPtrs_load_cap (fperm% hm3 : (ArbCtxPtrs ctx pool st3 scrPtr scrCap ⋆ _) m3)
-  wp_unfold; refine ⟨scrPtr, hldScr, BitVec.ofNat 64 scrCap, hldCap, ?_⟩
+  fsteps_straight; refine wp_ld hldScr ?_; fsteps_straight; refine wp_ld hldCap ?_
   let JoinInv := IntersectJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st3 bx by_ R
   have hJoinBody := intersect_join_body hcap58 hscrPos hscrFit hvx hvy hExt13 hQ
   obtain ⟨h192Al, h128Al, h40Al⟩ := intersect_al_consts
   have hFail := intersect_mk_fail0 (ctx := ctx) (pool := pool) (resPtr := resPtr) (xPtr := xPtr)
     (yPtr := yPtr) (bx := bx) (by_ := by_) (R := R) hcap58 hscrPos hscrFit hwf3
-  refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val]
+  refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val, lift2]
   refine ⟨pool, scrPtr, scrCap,
     BiPool.At pool st3 ⋆ ArbSlot resPtr ⋆ ArbAt st3 xPtr (.ball bx) ⋆ ArbAt st3 yPtr (.ball by_) ⋆
       R,
     hcap58, hscrPos, hscrFit, by unfold AcbCtxPtrs at hctxA; fperm hctxA,
     fun aw m4 hawRes => ?_⟩
-  dsimp only; wp_unfold
+  dsimp only; fsteps_straight
   rcases hawRes with ⟨rfl, hm4⟩ | ⟨hawEq, hawNe, h192Le, hm4⟩
-  · refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val]
+  · refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val, lift2]
     refine ⟨pool, scrPtr, scrCap, _, hcap58, hscrPos, hscrFit, fperm% hm4, fun mw m5 hmwRes => ?_⟩
     dsimp only
     rcases hmwRes with ⟨_, hm5⟩ | ⟨_, _, h128Le, hm5⟩
-    · refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val]
+    · refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val, lift2]
       refine ⟨pool, scrPtr, scrCap, _, hcap58, hscrPos, hscrFit,
         fperm% hm5, fun cand m6 hcandRes => ?_⟩
-      dsimp only; wp_unfold
+      dsimp only; fsteps_straight
       have hldP : loadVal m6 i64 ctx = some pool := by
         rcases hcandRes with ⟨_, h⟩ | ⟨_, _, _, h⟩ <;> exact loadVal_cell64 (fperm% h)
-      refine ⟨pool, hldP, ?_⟩; fjoin_vars (inv := JoinInv)
-      · intro hI; wp_unfold; exact hJoinBody _ _ hI
-      fbranch h0 hnz; · exact absurd rfl h0
-      wp_unfold
+      refine wp_ld hldP ?_; fjoin_vars (inv := JoinInv)
+      · intro hI; have hb := hJoinBody _ _ hI; fsteps_straight
+        refine ⟨hb.1, ?_⟩; fsteps_straight; exact ⟨hb.2.1, hb.2.2⟩
+      fguard; fsteps_straight
       exact hJ 0#64 m6
         (intersect_oom_cand0_pack cand hcap58 hscrPos hscrFit hwf3 h40Al hFail hcandRes
           (fun _ h => fperm% h))
     · rw [h128Al] at h128Le hm5; have hs1 := arbCtxPtrs_sub_bounds hcap58 hscrPos hscrFit h128Le
-      refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val]
+      refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val, lift2]
       refine ⟨pool, scrPtr + 128#64, scrCap - 128, _, hs1.1, hs1.2.1, hs1.2.2,
         fperm% hm5, fun cand m6 hcandRes => ?_⟩
-      dsimp only; wp_unfold
+      dsimp only; fsteps_straight
       have hldP : loadVal m6 i64 ctx = some pool := by
         rcases hcandRes with ⟨_, h⟩ | ⟨_, _, _, h⟩ <;> exact loadVal_cell64 (fperm% h)
-      refine ⟨pool, hldP, ?_⟩; fjoin_vars (inv := JoinInv)
-      · intro hI; wp_unfold; exact hJoinBody _ _ hI
-      fbranch h0 hnz; · exact absurd rfl h0
-      wp_unfold
+      refine wp_ld hldP ?_; fjoin_vars (inv := JoinInv)
+      · intro hI; have hb := hJoinBody _ _ hI; fsteps_straight
+        refine ⟨hb.1, ?_⟩; fsteps_straight; exact ⟨hb.2.1, hb.2.2⟩
+      fguard; fsteps_straight
       exact hJ 0#64 m6
         (intersect_oom_cand_pack cand hcap58 hscrPos hscrFit hwf3 h128Le h40Al hFail hcandRes
           (fun _ h => fperm% h))
   rw [h192Al] at h192Le hm4; have hs1 := arbCtxPtrs_sub_bounds hcap58 hscrPos hscrFit h192Le
-  refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val]
+  refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val, lift2]
   refine ⟨pool, scrPtr + 192#64, scrCap - 192, _, hs1.1, hs1.2.1, hs1.2.2,
     fperm% hm4, fun mw m5 hmwRes => ?_⟩
   dsimp only
   rcases hmwRes with ⟨rfl, hm5⟩ | ⟨hmwEq, hmwNe, h128Le, hm5⟩
-  · refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val]
+  · refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val, lift2]
     refine ⟨pool, scrPtr + 192#64, scrCap - 192, _, hs1.1, hs1.2.1, hs1.2.2,
       fperm% hm5, fun cand m6 hcandRes => ?_⟩
-    dsimp only; wp_unfold
+    dsimp only; fsteps_straight
     have hldP : loadVal m6 i64 ctx = some pool := by
       rcases hcandRes with ⟨_, h⟩ | ⟨_, _, _, h⟩ <;> exact loadVal_cell64 (fperm% h)
-    refine ⟨pool, hldP, ?_⟩; fjoin_vars (inv := JoinInv)
-    · intro hI; wp_unfold; exact hJoinBody _ _ hI
-    fbranch hawNz hawZ; rotate_left 1
-    · exact absurd hawZ hawNe
-    fbranch h0 hnz; · exact absurd rfl h0
-    wp_unfold
+    refine wp_ld hldP ?_; fjoin_vars (inv := JoinInv)
+    · intro hI; have hb := hJoinBody _ _ hI; fsteps_straight
+      refine ⟨hb.1, ?_⟩; fsteps_straight; exact ⟨hb.2.1, hb.2.2⟩
+    fguard; fguard; fsteps_straight
     exact hJ 0#64 m6
       (intersect_oom_cand_pack cand hcap58 hscrPos hscrFit hwf3 h192Le h40Al hFail hcandRes
         (fun _ h => fperm% h))
-  rw [h128Al] at h128Le hm5; have h320Le : 320 ≤ scrCap := by omega
+  rw [h128Al] at h128Le hm5; have h320Le : 320 ≤ scrCap := le_add_of_le_sub h192Le h128Le
   have hs2 := arbCtxPtrs_sub_bounds hcap58 hscrPos hscrFit h320Le
   rw [show scrPtr + 192#64 + 128#64 = scrPtr + 320#64 by rw [BitVec.add_assoc]; rfl,
-      show scrCap - 192 - 128 = scrCap - 320 by omega] at hm5
-  refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val]
+      Nat.sub_sub scrCap 192 128] at hm5
+  refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val, lift2]
   refine ⟨pool, scrPtr + 320#64, scrCap - 320, _, hs2.1, hs2.2.1, hs2.2.2,
     fperm% hm5, fun cand m6 hcandRes => ?_⟩
-  dsimp only; wp_unfold
+  dsimp only; fsteps_straight
   have hldP : loadVal m6 i64 ctx = some pool := by
     rcases hcandRes with ⟨_, h⟩ | ⟨_, _, _, h⟩ <;> exact loadVal_cell64 (fperm% h)
-  refine ⟨pool, hldP, ?_⟩; fjoin_vars (inv := JoinInv)
-  · intro hI; wp_unfold; exact hJoinBody _ _ hI
-  fbranch hawNz hawZ; rotate_left 1
-  · exact absurd hawZ hawNe
-  fbranch hmwNz hmwZ; rotate_left 1
-  · exact absurd hmwZ hmwNe
+  refine wp_ld hldP ?_; fjoin_vars (inv := JoinInv)
+  · intro hI; have hb := hJoinBody _ _ hI; fsteps_straight
+    refine ⟨hb.1, ?_⟩; fsteps_straight; exact ⟨hb.2.1, hb.2.2⟩
+  fguard; fguard
   fbranch hcandNz hcandZ; rotate_left 1
   · rcases hcandRes with ⟨_, hm6⟩ | ⟨_, hne, _⟩
-    · have hm6' := region_merge_step (m := m6) (a := 192) (b := 128) (by omega)
+    · have hm6' := region_merge_step (m := m6) (a := 192) (b := 128) (by decide)
         (fperm% hm6 : (region scrPtr 192 ⋆ region (scrPtr + 192#64) 128 ⋆ _) m6)
       exact hJ 0#64 m6 (hFail 320 m6 h320Le (by unfold AcbCtxPtrs; fperm hm6'))
     · exact absurd hcandZ hne
   rcases hcandRes with ⟨hc0, _⟩ | ⟨hcandEq, _, h40Le, hm6⟩
   · exact absurd hc0 hcandNz
-  rw [h40Al] at h40Le hm6; have h360Le : 360 ≤ scrCap := by omega
+  rw [h40Al] at h40Le hm6; have h360Le : 360 ≤ scrCap := le_add_of_le_sub h320Le h40Le
   have hs3 := arbCtxPtrs_sub_bounds hcap58 hscrPos hscrFit h360Le
   rw [show scrPtr + 320#64 + 40#64 = scrPtr + 360#64 by rw [BitVec.add_assoc]; rfl,
-      show scrCap - 320 - 40 = scrCap - 360 by omega] at hm6
+      Nat.sub_sub scrCap 320 40] at hm6
   have hm6r := intersect_merge360 (p := scrPtr) (m := m6)
     (fperm% hm6 : (region scrPtr 192 ⋆ region _ 128 ⋆ region _ 40 ⋆ _) m6)
-  obtain ⟨ha1, ha2, ha3, ha4, ha5, ha6, ha7, hm1p, hm2p, hm3p, hm4p, hm5p, hm6p, hm7p⟩ :=
-    intersect_ptr_offsets hawEq hmwEq
   subst hcandEq; subst hmwEq; subst aw
+  obtain ⟨ha1, ha2, ha3, ha4, ha5, ha6, ha7, hm1p, hm2p, hm3p, hm4p, hm5p, hm6p, hm7p⟩ :=
+    q_geom_ptrs scrPtr
   refine wp_join_group (fun xs mJ => JoinInv xs.1 mJ)
-    (fun _ xs mJ hI => by wp_unfold; exact hJ xs.1 mJ hI) (fun Jbody hJbody => ?_)
-  wp_unfold
+    (fun _ xs mJ hI => by fsteps_straight; exact hJ xs.1 mJ hI) (fun Jbody hJbody => ?_)
+  fsteps_straight
   refine wp_join_group
     (fun _ mF => ∃ stF : PoolState, stF.Wf ∧ st3.Extends stF ∧
       (ArbCtxPtrs ctx pool stF (scrPtr + 360#64) (scrCap - 360) ⋆ region scrPtr 360 ⋆
        ArbSlot resPtr ⋆ ArbAt stF xPtr (.ball bx) ⋆ ArbAt stF yPtr (.ball by_) ⋆ R) mF)
     (fun _ _ mF ⟨stF, hwfF, hExtF, hmF⟩ => by
       refine wp_join_group (fun _ mF2 => JoinInv 1#64 mF2)
-        (fun _ _ mF2 hI => by wp_unfold; exact hJbody (1#64, ()) mF2 hI) (fun Jfb2 hJfb2 => ?_)
-      wp_unfold;
+        (fun _ _ mF2 hI => by fsteps_straight; exact hJbody (1#64, ()) mF2 hI)
+        (fun Jfb2 hJfb2 => ?_)
+      fsteps_straight;
       refine intersect_choose_best_cmp_wp hMagCmp rfl rfl (fperm% hmF) (fun _ => ?_)
       dsimp only; fbranch hbrA hbrB
       · refine intersect_ret_arb_set hArbSet (scrCap := scrCap - 360) (vsrc := .ball bx)
           (R := region scrPtr 360 ⋆ ArbAt stF yPtr (.ball by_) ⋆ R) hwfF hneRX
           (fperm% hmF) (fun mF2 hmF2 => by
-            wp_unfold; exact hJfb2 () mF2 ⟨stF, 360, .ball bx, Or.inr rfl, hwfF, hExtF, h360Le,
-              fun _ => ⟨fun _ h _ => h, rfl, fperm% hmF2⟩, fun h =>
-                absurd h (by decide)⟩)
+            fsteps_straight
+            exact hJfb2 () mF2 ⟨stF, 360, .ball bx, Or.inr rfl, hwfF, hExtF, h360Le,
+              fun _ => ⟨fun _ h _ => h, rfl, fperm% hmF2⟩, fun h => absurd h (by decide)⟩)
       · refine intersect_ret_arb_set hArbSet (scrCap := scrCap - 360) (vsrc := .ball by_)
           (R := region scrPtr 360 ⋆ ArbAt stF xPtr (.ball bx) ⋆ R) hwfF hneRY
           (fperm% hmF) (fun mF2 hmF2 => by
-            wp_unfold; exact hJfb2 () mF2 ⟨stF, 360, .ball by_, Or.inr rfl, hwfF, hExtF, h360Le,
-              fun _ => ⟨fun _ _ h => h, rfl, fperm% hmF2⟩, fun h =>
-                absurd h (by decide)⟩))
+            fsteps_straight
+            exact hJfb2 () mF2 ⟨stF, 360, .ball by_, Or.inr rfl, hwfF, hExtF, h360Le,
+              fun _ => ⟨fun _ _ h => h, rfl, fperm% hmF2⟩, fun h => absurd h (by decide)⟩))
     (fun Jfb hJfb => ?_)
   -- Phase A
   have hm6a := intersect_split_a01 (p := scrPtr) (m := m6)
@@ -645,7 +650,7 @@ theorem qqbar_arb_intersect_fin_wp (Γ : Env)
     q_arbAt_unpack (fperm% hm6a : (ArbAt _ xPtr _ ⋆ _) m6)
   obtain ⟨_, _, ⟨rfl, rfl⟩, hyU⟩ :=
     q_arbAt_unpack (fperm% hxU : (ArbAt _ yPtr _ ⋆ _) m6)
-  wp_unfold
+  fsteps_straight
   refine intersect_arf_set_mag_wp hArfSetMag hwf3 (fperm% hyU)
     (fun rcA st4 m7 hwf4 hExt4 hOkA hFA => ?_)
   dsimp only; fbranch h0z h1nz
@@ -653,7 +658,7 @@ theorem qqbar_arb_intersect_fin_wp (Γ : Env)
     exact hJfb () m7 ⟨st4, hwf4, hExt4,
       intersect_fb_pack hs3 hExt4 (by unfold AcbCtxPtrs; fperm h)⟩
   have hm7 := hOkA h1nz
-  wp_unfold; rw [ha1]
+  fsteps_straight; dsimp only; rw [ha1]
   refine intersect_arf_set_mag_wp hArfSetMag hwf4 (fperm% hm7)
     (fun rcB st5 m8 hwf5 hExt5 hOkB hFB => ?_)
   dsimp only; fbranch h0z2 h1nz2
@@ -672,8 +677,8 @@ theorem qqbar_arb_intersect_fin_wp (Γ : Env)
     hneA5A1⟩ :=
     intersect_phase_b_prep hs3 hExt4 hExt5 (m8 := m8) (by unfold AcbCtxPtrs; fperm hm8)
   refine wp_join_group (fun xs mJ => JoinInv xs.1 mJ)
-    (fun _ xs mJ hI => by wp_unfold; exact hJbody xs mJ hI) (fun Jelse hJelse => ?_)
-  wp_unfold; rw [ha2]
+    (fun _ xs mJ hI => by fsteps_straight; exact hJbody xs mJ hI) (fun Jelse hJelse => ?_)
+  fsteps_straight; dsimp only; rw [ha2]
   refine intersect_arf_sub_wp hArfSub hwf5 rfl rfl ⟨hneA2X, hneA2A0, hneXA0⟩
     (fperm% hm8ctx) (fun rc1 st6 vLx eLx m9 hwf6 hExt6 hOk1 hF1 => ?_)
   dsimp only; fbranch hk1 hb1; rotate_left 1
@@ -682,7 +687,7 @@ theorem qqbar_arb_intersect_fin_wp (Γ : Env)
   obtain ⟨hLx0, hm9⟩ := hOk1 hk1
   have hm9b := intersect_phase_b_mono2 hExt6
     (fperm% hm9 : (ArfAt _ yPtr _ ⋆ ArfAt _ (scrPtr + 24#64) _ ⋆ _) m9)
-  wp_unfold; rw [ha3, ha1, hm1p]
+  fsteps_straight; dsimp only; rw [ha3, ha1, hm1p]
   refine intersect_arf_sub_wp hArfSub hwf6 rfl rfl ⟨hneA3Y, hneA3A1, hneYA1⟩
     (fperm% hm9b) (fun rc2 st7 vLy eLy m10 hwf7 hExt7 hOk2 hF2 => ?_)
   dsimp only; fbranch hk2 hb2; rotate_left 1
@@ -691,7 +696,7 @@ theorem qqbar_arb_intersect_fin_wp (Γ : Env)
   obtain ⟨hLy0, hm10⟩ := hOk2 hk2
   have hm10b := intersect_phase_b_mono2 hExt7
     (fperm% hm10 : (ArfAt _ xPtr _ ⋆ ArfAt _ scrPtr _ ⋆ _) m10)
-  wp_unfold; rw [ha4, hm2p]
+  fsteps_straight; dsimp only; rw [ha4, hm2p]
   refine intersect_arf_add_wp hArfAdd hwf7 rfl rfl ⟨hneA4X, hneA4A0, hneXA0⟩
     (fperm% hm10b) (fun rc3 st8 vHx eHx m11 hwf8 hExt8 hOk3 hF3 => ?_)
   dsimp only; fbranch hk3 hb3; rotate_left 1
@@ -701,7 +706,7 @@ theorem qqbar_arb_intersect_fin_wp (Γ : Env)
   obtain ⟨hHx0, hm11⟩ := hOk3 hk3
   have hm11b := intersect_phase_b_mono2 hExt8
     (fperm% hm11 : (ArfAt _ yPtr _ ⋆ ArfAt _ (scrPtr + 24#64) _ ⋆ _) m11)
-  wp_unfold; rw [ha5, ha1, hm3p]
+  fsteps_straight; dsimp only; rw [ha5, ha1, hm3p]
   refine intersect_arf_add_wp hArfAdd hwf8 rfl rfl ⟨hneA5Y, hneA5A1, hneYA1⟩
     (fperm% hm11b) (fun rc4 st9 vHy eHy m12 hwf9 hExt9 hOk4 hF4 => ?_)
   dsimp only; fbranch hk4 hb4; rotate_left 1
@@ -717,50 +722,49 @@ theorem qqbar_arb_intersect_fin_wp (Γ : Env)
   fjoin_vars (inv := fun loM mLo =>
     IntersectLoInv ctx pool resPtr xPtr yPtr scrPtr scrCap st9 bx by_
     vLx vLy vHx vHy eLx eLy eHx eHy R loM mLo); rotate_left 1
-  · wp_unfold
+  · fsteps_straight; dsimp only
     refine intersect_lo_cmp_wp (xPtr := xPtr) (yPtr := yPtr) (bx := bx) (by_ := by_)
       hArfCmp hs3 hwf9 ha2 ha3 (fperm% h12a4)
       (fun rcC _ _ _ _ mLo hLoInv hge hlt => ?_)
     dsimp only; fbranch hbrA hbrB
-    · have := hge (by omega)
-      subst this; wp_unfold; exact hJ _ mLo hLoInv
-    · have := hlt (by omega)
-      subst this; wp_unfold; exact hJ _ mLo hLoInv
+    · have := hge hbrA
+      subst this; fsteps_straight; exact hJ _ mLo hLoInv
+    · have := hlt hbrB
+      subst this; fsteps_straight; exact hJ _ mLo hLoInv
   rintro ⟨stLo, loO, vLo, hwfLo, hExtLo, hLoCh, hmLo⟩
   fjoin_vars (inv := fun hiM mHi => IntersectHiInv ctx pool resPtr xPtr yPtr scrPtr loM loO scrCap
     stLo bx by_ vLo vHx vHy eLx eLy eHx eHy R hiM mHi); rotate_left 1
-  · wp_unfold
+  · fsteps_straight; dsimp only
     refine intersect_hi_cmp_wp (xPtr := xPtr) (yPtr := yPtr) (bx := bx) (by_ := by_)
       hArfCmp hs3 hwfLo ha4 ha5 (fperm% hmLo)
       (fun rcC _ _ _ _ mHi hHiInv hle hgt => ?_)
     dsimp only; fbranch hbrA hbrB
-    · have := hle (by omega)
-      subst this; wp_unfold; exact hJ _ mHi hHiInv
-    · have := hgt (by omega)
-      subst this; wp_unfold; exact hJ _ mHi hHiInv
+    · have := hle hbrA
+      subst this; fsteps_straight; exact hJ _ mHi hHiInv
+    · have := hgt hbrB
+      subst this; fsteps_straight; exact hJ _ mHi hHiInv
   rintro ⟨stHi, hiO, vHi, hwfHi, hExtHi, hHiCh, hmHi⟩
   have hLoSlots := hLoCh.imp (fun h => And.intro h.1 h.2.1) (fun h => And.intro h.1 h.2.1)
   have hHiSlots := hHiCh.imp (fun h => And.intro h.1 h.2.1) (fun h => And.intro h.1 h.2.1)
   have hExt3Hi := PoolState.Extends.trans hExt39 (PoolState.Extends.trans hExtLo hExtHi)
   have hmHiM := intersect_split_m45 (p := scrPtr) (m := mHi)
     (fperm% hmHi : (region (scrPtr + 256#64) 104 ⋆ _) mHi)
-  wp_unfold; rw [hm4p, hm1p]
+  fsteps_straight; dsimp only; rw [hm4p, hm1p]
   refine intersect_mag_max_wp hMagMax (fperm% hmHiM) (fun eLo m13 heLo1 heLo2 hm13 =>
     ?_)
-  wp_unfold; rw [hm5p, hm2p, hm3p]
+  fsteps_straight; dsimp only; rw [hm5p, hm2p, hm3p]
   refine intersect_mag_max_wp hMagMax (fperm% hm13) (fun eHi m14 heHi1 heHi2 hm14 => ?_)
   have hm14m := intersect_m14_collapse (p := scrPtr) (m14 := m14) (fperm% hm14)
   refine wp_join_group (fun xs mJ => JoinInv xs.1 mJ)
-    (fun _ xs mJ hI => by wp_unfold; exact hJelse xs mJ hI) (fun Jfin hJfin => ?_)
-  wp_unfold
+    (fun _ xs mJ hI => by fsteps_straight; exact hJelse xs mJ hI) (fun Jfin hJfin => ?_)
   obtain ⟨specLo, hldSLo, hfinLo⟩ :=
     arfAt_load_special_finite (fperm% hm14m : (ArfAt _ loM _ ⋆ _) m14)
   obtain ⟨specHi, hldSHi, hfinHi⟩ :=
     arfAt_load_special_finite (fperm% hm14m : (ArfAt _ hiM _ ⋆ _) m14)
-  refine ⟨specLo, hldSLo, ?_⟩; fbranch hspecLo0 hspecLoNz; rotate_left 1
-  · exact hJfin (0#64, ()) m14
+  fsteps_straight; refine wp_ld hldSLo ?_; fbranch hspecLo0 hspecLoNz; rotate_left 1
+  · fsteps_straight; exact hJfin (0#64, ()) m14
       (intersect_fail_c0_pack h360Le hwfHi hExt3Hi hLoSlots hHiSlots (fperm% hm14m))
-  refine ⟨specHi, hldSHi, ?_⟩; fbranch hspecHi0 hspecHiNz; rotate_left 1
+  fsteps_straight; refine wp_ld hldSHi ?_; fbranch hspecHi0 hspecHiNz; rotate_left 1
   · exact hJfin (0#64, ()) m14
       (intersect_fail_c0_pack h360Le hwfHi hExt3Hi hLoSlots hHiSlots (fperm% hm14m))
   obtain ⟨loMVal, hvLoEq⟩ := hfinLo hspecLo0; obtain ⟨hiMVal, hvHiEq⟩ := hfinHi hspecHi0
@@ -768,14 +772,14 @@ theorem qqbar_arb_intersect_fin_wp (Γ : Env)
     (fperm% hm14m : (region (scrPtr + 144#64) 48 ⋆ region (scrPtr + 288#64) 72 ⋆ _) m14)
   obtain ⟨hneA6Lo, hneA6Hi, hneLoHi, hneA7Hi, hneA7Lo⟩ :=
     intersect_c_ne (p := scrPtr) (loM := loM) (hiM := hiM) (m := m14) (fperm% hm14c)
-  rw [ha6, hm6p]
+  fsteps_straight; dsimp only; rw [ha6, hm6p]
   refine intersect_arf_add_wp hArfAdd hwfHi hvLoEq hvHiEq ⟨hneA6Lo, hneA6Hi, hneLoHi⟩
     (fperm% hm14c) (fun rc5 st10 vSum eSum m15 hwf10 hExt10 hOk5 hF5 => ?_)
   dsimp only; fbranch hk5 hb5; rotate_left 1
   · exact hJfin (0#64, ()) m15 (intersect_fail_5_pack h360Le hwf10 hExt3Hi hExt10 hLoSlots hHiSlots
       (by have h := hF5 hb5; fperm h))
   obtain ⟨hSum0, hm15⟩ := hOk5 hk5
-  wp_unfold; rw [ha7, hm7p]
+  fsteps_straight; dsimp only; rw [ha7, hm7p]
   refine intersect_arf_sub_wp hArfSub hwf10 hvHiEq hvLoEq ⟨hneA7Hi, hneA7Lo, Ne.symm hneLoHi⟩
     (fperm% hm15) (fun rc6 st11 vDif eDif m16 hwf11 hExt11 hOk6 hF6 => ?_)
   dsimp only; fbranch hk6 hb6; rotate_left 1
@@ -786,26 +790,26 @@ theorem qqbar_arb_intersect_fin_wp (Γ : Env)
   obtain ⟨hExt311, hneCA6, hcandU⟩ :=
     intersect_c_finish_prep (xPtr := xPtr) (yPtr := yPtr) (bx := bx) (by_ := by_)
       hExt3Hi hExt10 hExt11 hLoSlots hHiSlots (m16 := m16) (fperm% hm16)
-  wp_unfold
+  fsteps_straight; dsimp only
   refine intersect_cand_arf_set_wp hArfSet hwf11 rfl ha6 hneCA6 (fperm% hcandU)
     (fun m17 hm17 => ?_)
-  wp_unfold; refine wp_call_spec hMagZero ?_; dsimp only [vals, Arg.val]
+  fsteps_straight; refine wp_call_spec hMagZero ?_; dsimp only [vals, Arg.val]
   refine ⟨_, fperm% hm17, fun m18 hm18 => ?_⟩
-  wp_unfold
+  fsteps_straight
   refine intersect_cand_mul2_wp hArbMul2 hwf11 rfl (fperm% hm18)
     (fun vCand1 m19 hMulFin hMulMid hm19 => ?_)
-  wp_unfold
+  fsteps_straight; dsimp only
   refine intersect_arf_get_mag_wp hArfGetMag hs3 hwf11 rfl ha7 (fperm% hm19)
     (fun v0 m20 hv0 hm20 => ?_)
-  wp_unfold; rw [hm7p]
+  fsteps_straight; dsimp only; rw [hm7p]
   refine intersect_mag_add_self_wp hMagAdd (fperm% hm20) (fun v1 m21 hv1 hm21 => ?_)
-  wp_unfold
+  fsteps_straight
   refine intersect_mag_mul2_wp hMagMul2 (fperm% hm21) (fun v2 m22 hv2 hm22 => ?_)
-  wp_unfold; rw [hm6p]
+  fsteps_straight; dsimp only; rw [hm6p]
   refine intersect_mag_mul2_wp hMagMul2 (fperm% hm22) (fun v3 m23 hv3 hm23 => ?_)
-  wp_unfold; rw [hm4p]
+  fsteps_straight; dsimp only; rw [hm4p]
   refine intersect_mag_add_self_wp hMagAdd (fperm% hm23) (fun v4 m24 hv4 hm24 => ?_)
-  wp_unfold; rw [hm5p]
+  fsteps_straight; dsimp only; rw [hm5p]
   refine intersect_mag_add_self_wp hMagAdd (fperm% hm24) (fun v5 m25 hv5 hm25 => ?_)
   refine wp_join_group
     (fun _ mC => ∃ vCand2 : ArbVal,
@@ -815,7 +819,7 @@ theorem qqbar_arb_intersect_fin_wp (Γ : Env)
        ArbAt st11 (scrPtr + 320#64) vCand2 ⋆ region scrPtr 320 ⋆ R) mC)
     (fun _ _ mC ⟨vCand2, hSndC, hmC⟩ => by
       fjoin_vars (inv := fun bestP mB => (bestP = xPtr ∨ bestP = yPtr) ∧ mC = mB); rotate_left 1
-      · wp_unfold
+      · fsteps_straight
         refine intersect_choose_best_cmp_wp hMagCmp rfl rfl (fperm% hmC) (fun _ => ?_)
         dsimp only; fbranch hbrA hbrB
         · exact hJ xPtr mC ⟨Or.inl rfl, rfl⟩
@@ -841,15 +845,15 @@ theorem qqbar_arb_intersect_fin_wp (Γ : Env)
       · rw [hChEq]
         exact intersect_choose_set_cand hArbSet h360Le hwf11 hExt311 rfl hC2Fin hSndC
           hneRC (fperm% hmC)
-          (fun mF hmF => by wp_unfold; exact hJfin (1#64, ()) mF hmF)
+          (fun mF hmF => by fsteps_straight; exact hJfin (1#64, ()) mF hmF)
       · rw [hChEq]
         exact intersect_choose_set_ball hArbSet h360Le hwf11 hExt311 hneRX
           (Or.inl ⟨rfl, rfl⟩) (fun _ h _ => h) (fperm% hmC)
-          (fun mF hmF => by wp_unfold; exact hJfin (1#64, ()) mF hmF)
+          (fun mF hmF => by fsteps_straight; exact hJfin (1#64, ()) mF hmF)
       · rw [hChEq]
         exact intersect_choose_set_ball hArbSet h360Le hwf11 hExt311 hneRY
           (Or.inr ⟨rfl, rfl⟩) (fun _ _ h => h) (fperm% hmC)
-          (fun mF hmF => by wp_unfold; exact hJfin (1#64, ()) mF hmF))
+          (fun mF hmF => by fsteps_straight; exact hJfin (1#64, ()) mF hmF))
     (fun Jc hJc => ?_)
   refine intersect_choose_cand_cmp_wp hArbFin hwf11 rfl (fperm% hm25) ?_
   dsimp only; fbranch hcf hci; rotate_left 1
@@ -865,9 +869,9 @@ theorem qqbar_arb_intersect_fin_wp (Γ : Env)
   rw [hvc1] at hm25 hMulFin hMulMid
   have hm25u := intersect_cand_unpack_rad (fperm% hm25 :
     (ArbAt st11 (scrPtr + 320#64) (.ball bc1) ⋆ _) m25)
-  wp_unfold; rw [hm6p]
+  fsteps_straight; dsimp only; rw [hm6p]
   refine intersect_mag_add_dst_wp hMagAdd (fperm% hm25u) (fun vRad m26 hvRad hm26 => ?_)
-  wp_unfold
+  fsteps_straight
   obtain ⟨vCand2, hrelC2, hm26p⟩ := arb_pack_mid_mag_auto (m := m26)
     (fperm% hm26 : (ArfAt _ (scrPtr + 320#64) _ ⋆ MagAt _ vRad ⋆ _) m26)
   refine hJc () m26 ⟨vCand2, fun r hrx hry => ?_, intersect_m25_drop (fperm% hm26p)⟩
@@ -928,7 +932,7 @@ theorem qqbar_acb_intersect_fin_wp (Γ : Env)
       (rc = 0#64 →
         (ArbCtxPtrs ctx pool stJ scrPtr scrCap ⋆ AcbSlot resPtr ⋆
           AcbAt stJ xPtr vx ⋆ AcbAt stJ yPtr vy ⋆ R) mJ))
-  · rintro ⟨stJ, vJ, hr01, hwfJ, hExtJ, h1, h0⟩; wp_unfold
+  · rintro ⟨stJ, vJ, hr01, hwfJ, hExtJ, h1, h0⟩; fsteps_straight
     rcases hr01 with rfl | rfl
     · exact (hQ 0#64 stJ vJ mJ (Or.inl rfl) hwfJ hExtJ).2 rfl (h0 rfl)
     · obtain ⟨hi, hfin, hmJ⟩ := h1 rfl
@@ -941,45 +945,37 @@ theorem qqbar_acb_intersect_fin_wp (Γ : Env)
       ArbSlot (resPtr + 40#64) ⋆ ArbAt st (xPtr + 40#64) vx.2 ⋆ ArbAt st (yPtr + 40#64) vy.2 ⋆ R,
       hwf, fperm% h3,
       fun rc1 st1 vr1 m1 _ hwf1 hExt1 => ⟨fun h1 hi1 hfin1 hm1 => ?_, fun h0 hm1 => ?_⟩⟩
-    · subst h1; dsimp only; fbranch hnz hz
-      · fsep_apply! [q_arbAt_mono hExt1] at hm1
-        wp_unfold
-        refine wp_call_spec hArbInt ?_; dsimp only [vals, Arg.val]
-        refine ⟨pool, scrPtr, scrCap, st1, vx.2, vy.2,
-          ArbAt st1 resPtr vr1 ⋆ ArbAt st1 xPtr vx.1 ⋆ ArbAt st1 yPtr vy.1 ⋆ R,
-          hwf1, fperm% hm1,
-          fun rc2 st2 vr2 m2 _ hwf2 hExt2 => ⟨fun h2 hi2 hfin2 hm2 => ?_, fun h0 hm2 => ?_⟩⟩
-        · subst h2; dsimp only; fbranch hnz2 hz2
-          · wp_unfold
-            fsep_apply! [q_arbAt_mono hExt2] at hm2
-            fsep_apply! [q_acbAt_pack] at hm2
-            exact hJ 1#64 m2 ⟨st2, (vr1, vr2), Or.inr rfl, hwf2,
-              PoolState.Extends.trans hExt1 hExt2,
-              fun _ => ⟨fun w hwx hwy => ⟨hi1 w.1 hwx.1 hwy.1, hi2 w.2 hwx.2 hwy.2⟩,
-                fun hvyf => by
-                  simp only [AcbVal.isFinite, Bool.and_eq_true] at hvyf ⊢
-                  exact ⟨hfin1 hvyf.1, hfin2 hvyf.2⟩,
-                fperm% hm2⟩,
-              fun h => absurd h (by decide)⟩
-          · exact absurd hz2 (by decide)
-        · subst h0; dsimp only; fbranch hnz2 hz2
-          · exact absurd hnz2 (by decide)
-          · wp_unfold
-            fsep_apply [q_arbAt_to_slot_sep (p := resPtr)] at hm2
-            fsep_apply! [q_arbAt_mono hExt2] at hm2
-            fsep_apply! [q_acbSlot_pack, q_acbAt_pack] at hm2
-            exact hJ 0#64 m2 ⟨st2, (.indet, .indet), Or.inl rfl, hwf2,
-              PoolState.Extends.trans hExt1 hExt2,
-              fun h => absurd h (by decide), fun _ => fperm% hm2⟩
-      · exact absurd hz (by decide)
-    · subst h0; dsimp only; fbranch hnz hz
-      · exact absurd hnz (by decide)
-      · wp_unfold
-        fsep_apply! [q_arbAt_mono hExt1] at hm1
-        fsep_apply [q_acbSlot_pack (p := resPtr), q_acbAt_pack (p := xPtr),
-          q_acbAt_pack (p := yPtr)] at hm1
-        exact hJ 0#64 m1 ⟨st1, (.indet, .indet), Or.inl rfl, hwf1, hExt1,
-          fun h => absurd h (by decide), fun _ => fperm% hm1⟩
+    · subst h1; fguard; fsteps_straight
+      fsep_apply! [q_arbAt_mono hExt1] at hm1
+      refine wp_call_spec hArbInt ?_; dsimp only [vals, Arg.val]
+      refine ⟨pool, scrPtr, scrCap, st1, vx.2, vy.2,
+        ArbAt st1 resPtr vr1 ⋆ ArbAt st1 xPtr vx.1 ⋆ ArbAt st1 yPtr vy.1 ⋆ R,
+        hwf1, fperm% hm1,
+        fun rc2 st2 vr2 m2 _ hwf2 hExt2 => ⟨fun h2 hi2 hfin2 hm2 => ?_, fun h0 hm2 => ?_⟩⟩
+      · subst h2; fguard; fsteps_straight
+        fsep_apply! [q_arbAt_mono hExt2] at hm2
+        fsep_apply! [q_acbAt_pack] at hm2
+        exact hJ 1#64 m2 ⟨st2, (vr1, vr2), Or.inr rfl, hwf2,
+          PoolState.Extends.trans hExt1 hExt2,
+          fun _ => ⟨fun w hwx hwy => ⟨hi1 w.1 hwx.1 hwy.1, hi2 w.2 hwx.2 hwy.2⟩,
+            fun hvyf => by
+              simp only [AcbVal.isFinite, Bool.and_eq_true] at hvyf ⊢
+              exact ⟨hfin1 hvyf.1, hfin2 hvyf.2⟩,
+            fperm% hm2⟩,
+          fun h => absurd h (by decide)⟩
+      · subst h0; fguard; fsteps_straight
+        fsep_apply [q_arbAt_to_slot_sep (p := resPtr)] at hm2
+        fsep_apply! [q_arbAt_mono hExt2] at hm2
+        fsep_apply! [q_acbSlot_pack, q_acbAt_pack] at hm2
+        exact hJ 0#64 m2 ⟨st2, (.indet, .indet), Or.inl rfl, hwf2,
+          PoolState.Extends.trans hExt1 hExt2,
+          fun h => absurd h (by decide), fun _ => fperm% hm2⟩
+    · subst h0; fguard; fsteps_straight
+      fsep_apply! [q_arbAt_mono hExt1] at hm1
+      fsep_apply [q_acbSlot_pack (p := resPtr), q_acbAt_pack (p := xPtr),
+        q_acbAt_pack (p := yPtr)] at hm1
+      exact hJ 0#64 m1 ⟨st1, (.indet, .indet), Or.inl rfl, hwf1, hExt1,
+        fun h => absurd h (by decide), fun _ => fperm% hm1⟩
 
 theorem qqbar_acb_intersect_wp (Γ : Env)
     (hArbInt : Γ.Has "qqbar_arb_intersect" qqbarArbIntersectSpec) :
@@ -997,7 +993,7 @@ theorem qqbar_acb_intersect_wp (Γ : Env)
       (rc = 0#64 →
         (ArbCtxPtrs ctx pool stJ scrPtr scrCap ⋆ AcbSlot resPtr ⋆
           AcbAt stJ xPtr vx ⋆ AcbAt stJ yPtr vy ⋆ R) mJ))
-  · rintro ⟨stJ, vJ, hr01, hwfJ, hExtJ, h1, h0⟩; wp_unfold
+  · rintro ⟨stJ, vJ, hr01, hwfJ, hExtJ, h1, h0⟩; fsteps_straight
     rcases hr01 with rfl | rfl
     · exact (hQ 0#64 stJ vJ mJ (Or.inl rfl) hwfJ hExtJ).2 rfl (h0 rfl)
     · obtain ⟨hi, hmJ⟩ := h1 rfl
@@ -1010,41 +1006,33 @@ theorem qqbar_acb_intersect_wp (Γ : Env)
       ArbSlot (resPtr + 40#64) ⋆ ArbAt st (xPtr + 40#64) vx.2 ⋆ ArbAt st (yPtr + 40#64) vy.2 ⋆ R,
       hwf, fperm% h3,
       fun rc1 st1 vr1 m1 _ hwf1 hExt1 => ⟨fun h1 hi1 hm1 => ?_, fun h0 hm1 => ?_⟩⟩
-    · subst h1; dsimp only; fbranch hnz hz
-      · fsep_apply! [q_arbAt_mono hExt1] at hm1
-        wp_unfold
-        refine wp_call_spec hArbInt ?_; dsimp only [vals, Arg.val]
-        refine ⟨pool, scrPtr, scrCap, st1, vx.2, vy.2,
-          ArbAt st1 resPtr vr1 ⋆ ArbAt st1 xPtr vx.1 ⋆ ArbAt st1 yPtr vy.1 ⋆ R,
-          hwf1, fperm% hm1,
-          fun rc2 st2 vr2 m2 _ hwf2 hExt2 => ⟨fun h2 hi2 hm2 => ?_, fun h0 hm2 => ?_⟩⟩
-        · subst h2; dsimp only; fbranch hnz2 hz2
-          · wp_unfold
-            fsep_apply! [q_arbAt_mono hExt2] at hm2
-            fsep_apply! [q_acbAt_pack] at hm2
-            exact hJ 1#64 m2 ⟨st2, (vr1, vr2), Or.inr rfl, hwf2,
-              PoolState.Extends.trans hExt1 hExt2,
-              fun _ => ⟨fun w hwx hwy => ⟨hi1 w.1 hwx.1 hwy.1, hi2 w.2 hwx.2 hwy.2⟩, fperm% hm2⟩,
-              fun h => absurd h (by decide)⟩
-          · exact absurd hz2 (by decide)
-        · subst h0; dsimp only; fbranch hnz2 hz2
-          · exact absurd hnz2 (by decide)
-          · wp_unfold
-            fsep_apply [q_arbAt_to_slot_sep (p := resPtr)] at hm2
-            fsep_apply! [q_arbAt_mono hExt2] at hm2
-            fsep_apply! [q_acbSlot_pack, q_acbAt_pack] at hm2
-            exact hJ 0#64 m2 ⟨st2, (.indet, .indet), Or.inl rfl, hwf2,
-              PoolState.Extends.trans hExt1 hExt2,
-              fun h => absurd h (by decide), fun _ => fperm% hm2⟩
-      · exact absurd hz (by decide)
-    · subst h0; dsimp only; fbranch hnz hz
-      · exact absurd hnz (by decide)
-      · wp_unfold
-        fsep_apply! [q_arbAt_mono hExt1] at hm1
-        fsep_apply [q_acbSlot_pack (p := resPtr), q_acbAt_pack (p := xPtr),
-          q_acbAt_pack (p := yPtr)] at hm1
-        exact hJ 0#64 m1 ⟨st1, (.indet, .indet), Or.inl rfl, hwf1, hExt1,
-          fun h => absurd h (by decide), fun _ => fperm% hm1⟩
+    · subst h1; fguard; fsteps_straight
+      fsep_apply! [q_arbAt_mono hExt1] at hm1
+      refine wp_call_spec hArbInt ?_; dsimp only [vals, Arg.val]
+      refine ⟨pool, scrPtr, scrCap, st1, vx.2, vy.2,
+        ArbAt st1 resPtr vr1 ⋆ ArbAt st1 xPtr vx.1 ⋆ ArbAt st1 yPtr vy.1 ⋆ R,
+        hwf1, fperm% hm1,
+        fun rc2 st2 vr2 m2 _ hwf2 hExt2 => ⟨fun h2 hi2 hm2 => ?_, fun h0 hm2 => ?_⟩⟩
+      · subst h2; fguard; fsteps_straight
+        fsep_apply! [q_arbAt_mono hExt2] at hm2
+        fsep_apply! [q_acbAt_pack] at hm2
+        exact hJ 1#64 m2 ⟨st2, (vr1, vr2), Or.inr rfl, hwf2,
+          PoolState.Extends.trans hExt1 hExt2,
+          fun _ => ⟨fun w hwx hwy => ⟨hi1 w.1 hwx.1 hwy.1, hi2 w.2 hwx.2 hwy.2⟩, fperm% hm2⟩,
+          fun h => absurd h (by decide)⟩
+      · subst h0; fguard; fsteps_straight
+        fsep_apply [q_arbAt_to_slot_sep (p := resPtr)] at hm2
+        fsep_apply! [q_arbAt_mono hExt2] at hm2
+        fsep_apply! [q_acbSlot_pack, q_acbAt_pack] at hm2
+        exact hJ 0#64 m2 ⟨st2, (.indet, .indet), Or.inl rfl, hwf2,
+          PoolState.Extends.trans hExt1 hExt2,
+          fun h => absurd h (by decide), fun _ => fperm% hm2⟩
+    · subst h0; fguard; fsteps_straight
+      fsep_apply! [q_arbAt_mono hExt1] at hm1
+      fsep_apply [q_acbSlot_pack (p := resPtr), q_acbAt_pack (p := xPtr),
+        q_acbAt_pack (p := yPtr)] at hm1
+      exact hJ 0#64 m1 ⟨st1, (.indet, .indet), Or.inl rfl, hwf1, hExt1,
+        fun h => absurd h (by decide), fun _ => fperm% hm1⟩
 
 end
 

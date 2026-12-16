@@ -1,12 +1,46 @@
 module
 
--- Ported from bedrock2/src/bedrock2/ToCString.v at mit-plv/bedrock2@757f17c6083bf8d43b5293a0db545c8d0aa32a13
+-- Ported from bedrock2/src/bedrock2/ToCString.v
+-- at mit-plv/bedrock2@757f17c6083bf8d43b5293a0db545c8d0aa32a13
 
 public import LeanQbe.Bedrock2.Syntax
 
-@[expose] public section
+set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option backward.match.sparseCases false
+set_option genInjectivity false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genCtorIdx false
+
+public section
 
 namespace LeanQbe.Bedrock2
+
+private def splitWordsGo (acc : List String) (cur : List Char) : List Char → List String
+  | [] => (if cur.isEmpty then acc else String.ofList cur.reverse :: acc).reverse
+  | c :: cs =>
+    if c == ' ' || c == '\n' then
+      let acc' := if cur.isEmpty then acc else String.ofList cur.reverse :: acc
+      splitWordsGo acc' [] cs
+    else splitWordsGo acc (c :: cur) cs
+
+private def splitWords (s : String) : List String := splitWordsGo [] [] s.toList
+
+private def mapExcept {α β : Type} (f : α → Except String β) : List α → Except String (List β)
+  | [] => pure []
+  | x :: xs => do
+    let y ← f x
+    let ys ← mapExcept f xs
+    pure (y :: ys)
+
+private def checkEach {α : Type} (f : α → Except String Unit) : List α → Except String Unit
+  | [] => pure ()
+  | x :: xs => do f x; checkEach f xs
+
+private def optOr {α : Type} : Option α → Option α → Option α
+  | some x, _ => some x
+  | none, y => y
 
 def cPrelude (testHooks : Bool := false) : String :=
   r#"// Generated from Bedrock code. Avoid editing directly.
@@ -183,258 +217,318 @@ def cShamt (e : Expr) (s : String) : String :=
   | .literal v => if v % 2 ^ 64 < 32 then cLit v else "(" ++ s ++ "&(sizeof(br_word_t)*8-1))"
   | _ => "(" ++ cParen e s ++ "&(sizeof(br_word_t)*8-1))"
 
-def cExpr : Expr → String
+private def cExprGo : Expr → String
   | .literal v => "(br_word_t)" ++ cLit v
   | .var x => x
-  | .load s ea => "_br_load" ++ s.cSuffix ++ "(" ++ cExpr ea ++ ")"
-  | .inlinetable s t i => "({ " ++ cInlinetable t ++ cLoadtable s (cExpr i) ++ "; })"
-  | .op1 op e => cOp1 op (cParen e (cExpr e))
+  | .load s ea => "_br_load" ++ s.cSuffix ++ "(" ++ cExprGo ea ++ ")"
+  | .inlinetable s t i => "({ " ++ cInlinetable t ++ cLoadtable s (cExprGo i) ++ "; })"
+  | .op1 op e => cOp1 op (cParen e (cExprGo e))
   | .op op e1 e2 =>
-    let a := cParen e1 (cExpr e1)
+    let a := cParen e1 (cExprGo e1)
     match op with
-    | .slu | .sru | .srs => cBop a op (cShamt e2 (cExpr e2))
-    | .add | .sub | .mul | .and | .or | .xor => cBop a op (cOperand2 e2 (cExpr e2))
-    | _ => cBop a op (cParen e2 (cExpr e2))
-  | .ite c e1 e2 => cParen c (cExpr c) ++ " ? " ++ cParen e1 (cExpr e1) ++ " : " ++ cParen e2 (cExpr e2)
+    | .slu | .sru | .srs => cBop a op (cShamt e2 (cExprGo e2))
+    | .add | .sub | .mul | .and | .or | .xor => cBop a op (cOperand2 e2 (cExprGo e2))
+    | _ => cBop a op (cParen e2 (cExprGo e2))
+  | .ite c e1 e2 =>
+    cParen c (cExprGo c) ++ " ? " ++ cParen e1 (cExprGo e1) ++ " : " ++ cParen e2 (cExprGo e2)
 
-def Expr.vars : Expr → List String
+def cExpr (e : Expr) : String := cExprGo e
+
+private def exprVarsGo : Expr → List String
   | .literal _ => []
   | .var x => [x]
-  | .load _ ea => ea.vars
-  | .inlinetable _ _ i => i.vars
-  | .op1 _ e => e.vars
-  | .op _ e1 e2 => e1.vars ++ e2.vars
-  | .ite c e1 e2 => c.vars ++ (e1.vars ++ e2.vars)
+  | .load _ ea => exprVarsGo ea
+  | .inlinetable _ _ i => exprVarsGo i
+  | .op1 _ e => exprVarsGo e
+  | .op _ e1 e2 => exprVarsGo e1 ++ exprVarsGo e2
+  | .ite c e1 e2 => exprVarsGo c ++ (exprVarsGo e1 ++ exprVarsGo e2)
 
-def Cmd.vars : Cmd → List String
+def Expr.vars (e : Expr) : List String := exprVarsGo e
+
+private def cmdVarsGo : Cmd → List String
   | .skip => []
-  | .set x e => x :: e.vars
+  | .set x e => x :: exprVarsGo e
   | .unset x => [x]
-  | .store _ ea ev => ea.vars ++ ev.vars
-  | .stackalloc x _ b => x :: b.vars
-  | .cond e t f => e.vars ++ (t.vars ++ f.vars)
-  | .seq c1 c2 => c1.vars ++ c2.vars
-  | .while e c => e.vars ++ c.vars
-  | .call binds _ args | .interact binds _ args => binds ++ args.flatMap Expr.vars
+  | .store _ ea ev => exprVarsGo ea ++ exprVarsGo ev
+  | .stackalloc x _ b => x :: cmdVarsGo b
+  | .cond e t f => exprVarsGo e ++ (cmdVarsGo t ++ cmdVarsGo f)
+  | .seq c1 c2 => cmdVarsGo c1 ++ cmdVarsGo c2
+  | .while e c => exprVarsGo e ++ cmdVarsGo c
+  | .call binds _ args | .interact binds _ args => binds ++ args.flatMap exprVarsGo
+
+def Cmd.vars (c : Cmd) : List String := cmdVarsGo c
 
 def cCall (binds : List String) (f : String) (es : List String) : String :=
   match binds.getLast? with
   | none => f ++ "(" ++ ", ".intercalate es ++ ");\n"
-  | some r => r ++ " = " ++ f ++ "(" ++ ", ".intercalate (es ++ binds.dropLast.map ("&" ++ ·)) ++ ");\n"
+  | some r =>
+    let args := ", ".intercalate (es ++ binds.dropLast.map ("&" ++ ·))
+    r ++ " = " ++ f ++ "(" ++ args ++ ");\n"
 
-def cCmd (c : Cmd) (indent : String := "  ") (testHooks : Bool := false) : String :=
+private def cCmdGo (c : Cmd) (indent : String) (testHooks : Bool) : String :=
   match c with
-  | .store s ea ev => indent ++ "_br_store" ++ s.cSuffix ++ "(" ++ cExpr ea ++ ", " ++ cExpr ev ++ ");\n"
+  | .store s ea ev =>
+    indent ++ "_br_store" ++ s.cSuffix ++ "(" ++ cExprGo ea ++ ", " ++ cExprGo ev ++ ");\n"
   | .stackalloc x n body =>
     let tmp := "_br_stackalloc_" ++ x
-    indent ++ "uint8_t " ++ tmp ++ "[" ++ toString (max n 1) ++ "] = {0}; " ++ x ++ " = (br_word_t)&" ++ tmp ++ ";\n" ++
-    (if testHooks then indent ++ "_br_test_stackalloc(" ++ x ++ ", " ++ cLit n ++ ");\n" else "") ++
-    cCmd body indent testHooks
+    let sz := toString (max n 1)
+    let hdr := indent ++ "uint8_t " ++ tmp ++ "[" ++ sz ++ "] = {0}; " ++ x ++
+      " = (br_word_t)&" ++ tmp ++ ";\n"
+    let hook :=
+      if testHooks then indent ++ "_br_test_stackalloc(" ++ x ++ ", " ++ cLit n ++ ");\n" else ""
+    hdr ++ hook ++ cCmdGo body indent testHooks
   | .set x (.inlinetable s t ei) =>
-    indent ++ "{ " ++ cInlinetable t ++ " " ++ x ++ " = " ++ cLoadtable s (cExpr ei) ++ "; }\n"
-  | .set x ev => indent ++ x ++ " = " ++ cExpr ev ++ ";\n"
+    indent ++ "{ " ++ cInlinetable t ++ " " ++ x ++ " = " ++ cLoadtable s (cExprGo ei) ++ "; }\n"
+  | .set x ev => indent ++ x ++ " = " ++ cExprGo ev ++ ";\n"
   | .unset x => indent ++ "// unset " ++ x ++ "\n"
   | .cond eb t f =>
-    indent ++ "if (" ++ cExpr eb ++ ") {\n" ++
-      cCmd t ("  " ++ indent) testHooks ++
+    indent ++ "if (" ++ cExprGo eb ++ ") {\n" ++
+      cCmdGo t ("  " ++ indent) testHooks ++
     indent ++ "} else {\n" ++
-      cCmd f ("  " ++ indent) testHooks ++
+      cCmdGo f ("  " ++ indent) testHooks ++
     indent ++ "}\n"
   | .while eb b =>
-    indent ++ "while (" ++ cExpr eb ++ ") {\n" ++
-      cCmd b ("  " ++ indent) testHooks ++
+    indent ++ "while (" ++ cExprGo eb ++ ") {\n" ++
+      cCmdGo b ("  " ++ indent) testHooks ++
     indent ++ "}\n"
-  | .seq c1 c2 => cCmd c1 indent testHooks ++ cCmd c2 indent testHooks
+  | .seq c1 c2 => cCmdGo c1 indent testHooks ++ cCmdGo c2 indent testHooks
   | .skip => indent ++ "/*skip*/\n"
-  | .call binds f es => indent ++ cCall binds f (es.map cExpr)
-  | .interact binds a es => indent ++ cCall binds a (es.map cExpr)
+  | .call binds f es => indent ++ cCall binds f (es.map cExprGo)
+  | .interact binds a es => indent ++ cCall binds a (es.map cExprGo)
 
-def cKeywords : List String :=
-  ["auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else", "enum",
-   "extern", "float", "for", "goto", "if", "inline", "int", "long", "register", "restrict", "return",
-   "short", "signed", "sizeof", "static", "struct", "switch", "typedef", "union", "unsigned", "void",
-   "volatile", "while", "_Alignas", "_Alignof", "_Atomic", "_Bool", "_Complex", "_Generic",
-   "_Imaginary", "_Noreturn", "_Static_assert", "_Thread_local", "alignas", "alignof", "bool",
-   "constexpr", "false", "nullptr", "static_assert", "thread_local", "true", "typeof",
-   "typeof_unqual", "_BitInt", "_Decimal32", "_Decimal64", "_Decimal128", "asm"]
+def cCmd (c : Cmd) (indent : String := "  ") (testHooks : Bool := false) : String :=
+  cCmdGo c indent testHooks
 
-def cReservedNames : List String :=
-  ["BR_WORD_MAX", "_inlinetable", "memcpy", "assert", "NULL", "NDEBUG", "CHAR_BIT", "BITINT_MAXWIDTH"]
+def cKeywords : List String := splitWords "
+auto break case char const continue default do double else enum
+extern float for goto if inline int long register restrict return
+short signed sizeof static struct switch typedef union unsigned void
+volatile while _Alignas _Alignof _Atomic _Bool _Complex _Generic
+_Imaginary _Noreturn _Static_assert _Thread_local alignas alignof bool
+constexpr false nullptr static_assert thread_local true typeof
+typeof_unqual _BitInt _Decimal32 _Decimal64 _Decimal128 asm"
 
-def cPreludeHeaderFunctions : List String :=
-  ["memcpy", "memccpy", "memchr", "memcmp", "memset", "memset_explicit", "memmove", "memalignment",
-   "strcat", "strncat", "strchr", "strcmp", "strncmp", "strcoll", "strcpy", "strncpy", "strcspn",
-   "strdup", "strndup", "strerror", "strlen", "strpbrk", "strrchr", "strspn", "strstr", "strtok",
-   "strxfrm", "memcpy_s", "memmove_s", "memset_s", "strcpy_s", "strncpy_s", "strcat_s",
-   "strncat_s", "strtok_s", "strerror_s", "strerrorlen_s", "strnlen_s"]
+def cReservedNames : List String := splitWords
+  "BR_WORD_MAX _inlinetable memcpy assert NULL NDEBUG CHAR_BIT BITINT_MAXWIDTH"
 
-def cMathFunctionBases : List String :=
-  ["acos", "asin", "atan", "atan2", "cos", "sin", "tan", "acospi", "asinpi", "atanpi", "atan2pi",
-   "cospi", "sinpi", "tanpi", "acosh", "asinh", "atanh", "cosh", "sinh", "tanh", "exp", "exp10",
-   "exp10m1", "exp2", "exp2m1", "expm1", "frexp", "ilogb", "ldexp", "llogb", "log", "log10",
-   "log10p1", "log1p", "logp1", "log2", "log2p1", "logb", "modf", "scalbn", "scalbln", "cbrt",
-   "compoundn", "fabs", "hypot", "pow", "pown", "powr", "rootn", "rsqrt", "sqrt", "erf", "erfc",
-   "lgamma", "tgamma", "ceil", "floor", "nearbyint", "rint", "lrint", "llrint", "round", "lround",
-   "llround", "roundeven", "trunc", "fromfp", "ufromfp", "fromfpx", "ufromfpx", "fmod",
-   "remainder", "remquo", "copysign", "nan", "nextafter", "nexttoward", "nextup", "nextdown",
-   "canonicalize", "fdim", "fmax", "fmin", "fmaximum", "fminimum", "fmaximum_mag", "fminimum_mag",
-   "fmaximum_num", "fminimum_num", "fmaximum_mag_num", "fminimum_mag_num", "fma", "fadd", "dadd",
-   "fsub", "dsub", "fmul", "dmul", "fdiv", "ddiv", "ffma", "dfma", "fsqrt", "dsqrt", "getpayload",
-   "setpayload", "setpayloadsig", "totalorder", "totalordermag", "quantize", "samequantum",
-   "quantum", "llquantexp", "encodedec", "decodedec", "encodebin", "decodebin"]
+def cPreludeHeaderFunctions : List String := splitWords "
+memcpy memccpy memchr memcmp memset memset_explicit memmove memalignment
+strcat strncat strchr strcmp strncmp strcoll strcpy strncpy strcspn
+strdup strndup strerror strlen strpbrk strrchr strspn strstr strtok
+strxfrm memcpy_s memmove_s memset_s strcpy_s strncpy_s strcat_s
+strncat_s strtok_s strerror_s strerrorlen_s strnlen_s"
 
-def cComplexFunctionBases : List String :=
-  ["cacos", "casin", "catan", "ccos", "csin", "ctan", "cacosh", "casinh", "catanh", "ccosh",
-   "csinh", "ctanh", "cexp", "clog", "cabs", "cpow", "csqrt", "carg", "cimag", "conj", "cproj",
-   "creal", "cerf", "cerfc", "cexp2", "cexpm1", "clog10", "clog1p", "clog2", "clgamma", "ctgamma",
-   "csinpi", "ccospi", "ctanpi", "casinpi", "cacospi", "catanpi", "ccompoundn", "cpown", "cpowr",
-   "crootn", "crsqrt", "cexp10", "cexp10m1", "cexp2m1", "clog10p1", "clog2p1", "clogp1"]
+def cMathFunctionBases : List String := splitWords "
+acos asin atan atan2 cos sin tan acospi asinpi atanpi atan2pi
+cospi sinpi tanpi acosh asinh atanh cosh sinh tanh exp exp10
+exp10m1 exp2 exp2m1 expm1 frexp ilogb ldexp llogb log log10
+log10p1 log1p logp1 log2 log2p1 logb modf scalbn scalbln cbrt
+compoundn fabs hypot pow pown powr rootn rsqrt sqrt erf erfc
+lgamma tgamma ceil floor nearbyint rint lrint llrint round lround
+llround roundeven trunc fromfp ufromfp fromfpx ufromfpx fmod
+remainder remquo copysign nan nextafter nexttoward nextup nextdown
+canonicalize fdim fmax fmin fmaximum fminimum fmaximum_mag fminimum_mag
+fmaximum_num fminimum_num fmaximum_mag_num fminimum_mag_num fma fadd dadd
+fsub dsub fmul dmul fdiv ddiv ffma dfma fsqrt dsqrt getpayload
+setpayload setpayloadsig totalorder totalordermag quantize samequantum
+quantum llquantexp encodedec decodedec encodebin decodebin"
+
+def cComplexFunctionBases : List String := splitWords "
+cacos casin catan ccos csin ctan cacosh casinh catanh ccosh
+csinh ctanh cexp clog cabs cpow csqrt carg cimag conj cproj
+creal cerf cerfc cexp2 cexpm1 clog10 clog1p clog2 clgamma ctgamma
+csinpi ccospi ctanpi casinpi cacospi catanpi ccompoundn cpown cpowr
+crootn crsqrt cexp10 cexp10m1 cexp2m1 clog10p1 clog2p1 clogp1"
+
+private def cStdlibOtherNames : List String := splitWords "
+errno setjmp longjmp va_copy va_end signal raise setlocale localeconv
+imaxabs imaxdiv call_once kill_dependency
+remove rename tmpfile tmpnam fclose fflush fopen freopen setbuf
+setvbuf fprintf fscanf printf scanf snprintf sprintf sscanf vfprintf
+vfscanf vprintf vscanf vsnprintf vsprintf vsscanf fgetc fgets fputc
+fputs getc getchar gets putc putchar puts ungetc fread fwrite
+fgetpos fseek fsetpos ftell rewind clearerr feof ferror perror
+atof atoi atol atoll rand srand aligned_alloc calloc free
+free_sized free_aligned_sized malloc realloc abort atexit at_quick_exit
+exit _Exit getenv quick_exit system bsearch qsort abs labs llabs
+div ldiv lldiv mblen mbtowc wctomb mbstowcs wcstombs
+clock difftime mktime time timespec_get timespec_getres timegm asctime
+ctime gmtime gmtime_r localtime localtime_r
+mbrtoc8 c8rtomb mbrtoc16 c16rtomb mbrtoc32 c32rtomb
+fwprintf fwscanf swprintf swscanf vfwprintf vfwscanf vswprintf vswscanf
+vwprintf vwscanf wprintf wscanf fgetwc fgetws fputwc fputws fwide
+getwc getwchar putwc putwchar ungetwc wmemcpy wmemmove wmemcmp
+wmemchr wmemset btowc wctob mbsinit mbrlen mbrtowc wcrtomb mbsrtowcs
+wcsrtombs wctype wctrans
+tmpfile_s tmpnam_s fopen_s freopen_s fprintf_s fscanf_s printf_s scanf_s
+snprintf_s sprintf_s sscanf_s vfprintf_s vfscanf_s vprintf_s vscanf_s
+vsnprintf_s vsprintf_s vsscanf_s gets_s set_constraint_handler_s
+abort_handler_s ignore_handler_s getenv_s bsearch_s qsort_s wctomb_s
+mbstowcs_s wcstombs_s asctime_s ctime_s gmtime_s localtime_s fwprintf_s
+fwscanf_s snwprintf_s swprintf_s swscanf_s vfwprintf_s vfwscanf_s
+vsnwprintf_s vswprintf_s vswscanf_s vwprintf_s vwscanf_s wprintf_s
+wscanf_s wcrtomb_s mbsrtowcs_s wmemcpy_s wmemmove_s"
 
 def cStdlibExternalNames : List String :=
   cPreludeHeaderFunctions ++
-  cMathFunctionBases.flatMap (fun b => [b, b ++ "f", b ++ "l", b ++ "d32", b ++ "d64", b ++ "d128"]) ++
+  cMathFunctionBases.flatMap
+    (fun b => [b, b ++ "f", b ++ "l", b ++ "d32", b ++ "d64", b ++ "d128"]) ++
   cComplexFunctionBases.flatMap (fun b => [b, b ++ "f", b ++ "l"]) ++
-  (["add", "sub", "mul", "div", "fma", "sqrt"].flatMap fun o =>
+  ((splitWords "add sub mul div fma sqrt").flatMap fun o =>
     ["d32" ++ o ++ "d64", "d32" ++ o ++ "d128", "d64" ++ o ++ "d128"]) ++
-  ["errno", "setjmp", "longjmp", "va_copy", "va_end", "signal", "raise", "setlocale", "localeconv",
-   "imaxabs", "imaxdiv", "call_once", "kill_dependency",
-   "remove", "rename", "tmpfile", "tmpnam", "fclose", "fflush", "fopen", "freopen", "setbuf",
-   "setvbuf", "fprintf", "fscanf", "printf", "scanf", "snprintf", "sprintf", "sscanf", "vfprintf",
-   "vfscanf", "vprintf", "vscanf", "vsnprintf", "vsprintf", "vsscanf", "fgetc", "fgets", "fputc",
-   "fputs", "getc", "getchar", "gets", "putc", "putchar", "puts", "ungetc", "fread", "fwrite",
-   "fgetpos", "fseek", "fsetpos", "ftell", "rewind", "clearerr", "feof", "ferror", "perror",
-   "atof", "atoi", "atol", "atoll", "rand", "srand", "aligned_alloc", "calloc", "free",
-   "free_sized", "free_aligned_sized", "malloc", "realloc", "abort", "atexit", "at_quick_exit",
-   "exit", "_Exit", "getenv", "quick_exit", "system", "bsearch", "qsort", "abs", "labs", "llabs",
-   "div", "ldiv", "lldiv", "mblen", "mbtowc", "wctomb", "mbstowcs", "wcstombs",
-   "clock", "difftime", "mktime", "time", "timespec_get", "timespec_getres", "timegm", "asctime",
-   "ctime", "gmtime", "gmtime_r", "localtime", "localtime_r",
-   "mbrtoc8", "c8rtomb", "mbrtoc16", "c16rtomb", "mbrtoc32", "c32rtomb",
-   "fwprintf", "fwscanf", "swprintf", "swscanf", "vfwprintf", "vfwscanf", "vswprintf", "vswscanf",
-   "vwprintf", "vwscanf", "wprintf", "wscanf", "fgetwc", "fgetws", "fputwc", "fputws", "fwide",
-   "getwc", "getwchar", "putwc", "putwchar", "ungetwc", "wmemcpy", "wmemmove", "wmemcmp",
-   "wmemchr", "wmemset", "btowc", "wctob", "mbsinit", "mbrlen", "mbrtowc", "wcrtomb", "mbsrtowcs",
-   "wcsrtombs", "wctype", "wctrans",
-   "tmpfile_s", "tmpnam_s", "fopen_s", "freopen_s", "fprintf_s", "fscanf_s", "printf_s", "scanf_s",
-   "snprintf_s", "sprintf_s", "sscanf_s", "vfprintf_s", "vfscanf_s", "vprintf_s", "vscanf_s",
-   "vsnprintf_s", "vsprintf_s", "vsscanf_s", "gets_s", "set_constraint_handler_s",
-   "abort_handler_s", "ignore_handler_s", "getenv_s", "bsearch_s", "qsort_s", "wctomb_s",
-   "mbstowcs_s", "wcstombs_s", "asctime_s", "ctime_s", "gmtime_s", "localtime_s", "fwprintf_s",
-   "fwscanf_s", "snwprintf_s", "swprintf_s", "swscanf_s", "vfwprintf_s", "vfwscanf_s",
-   "vsnwprintf_s", "vswprintf_s", "vswscanf_s", "vwprintf_s", "vwscanf_s", "wprintf_s",
-   "wscanf_s", "wcrtomb_s", "mbsrtowcs_s", "wmemcpy_s", "wmemmove_s"]
+  cStdlibOtherNames
 
-def cStdlibExternalPrefixes : List String := ["cr_", "stdc_"]
+def cStdlibExternalPrefixes : List String := splitWords "cr_ stdc_"
 
 def cStdlibExternalLowerPrefixes : List String :=
-  ["is", "to", "str", "mem", "wcs", "fe", "atomic_", "cnd_", "mtx_", "thrd_", "tss_"]
+  splitWords "is to str mem wcs fe atomic_ cnd_ mtx_ thrd_ tss_"
+
+private def hasLowerAfterPrefix (x p : String) : Bool :=
+  if x.startsWith p then
+    match (x.toList.drop p.length).head? with
+    | some c => c.isLower
+    | none => false
+  else false
 
 def cExternalNameError? (x : String) : Option String :=
   if cStdlibExternalNames.contains x || cStdlibExternalPrefixes.any (x.startsWith ·) ||
-      cStdlibExternalLowerPrefixes.any (fun p =>
-        x.startsWith p && ((x.toList.drop p.length).head?.map Char.isLower).getD false) then
-    some s!"reserved external identifier '{x}'"
+      cStdlibExternalLowerPrefixes.any (hasLowerAfterPrefix x) then
+    some ("reserved external identifier '" ++ x ++ "'")
   else none
+
+private def isReservedIdentName (isFun : Bool) (x : String) (c : Char) (cs : List Char) : Bool :=
+  let headUpper := match cs.head? with | some ch => ch.isUpper | none => false
+  let upperMacro :=
+    x.all (fun ch => ch.isUpper || ch.isDigit || ch == '_') &&
+    (x.endsWith "_MAX" || x.endsWith "_MIN" || x.endsWith "_WIDTH" || x.endsWith "_C")
+  let funReserved :=
+    isFun && (c == '_' || x == "main" || x.startsWith "stdc_" ||
+      cPreludeHeaderFunctions.contains x ||
+      ((x.startsWith "str" || x.startsWith "mem" || x.startsWith "wcs") &&
+        match (cs.drop 2).head? with | some ch => ch.isLower | none => false))
+  cKeywords.contains x || cReservedNames.contains x || x.startsWith "_br_" ||
+    x.startsWith "__" || (c == '_' && headUpper) || x.endsWith "_t" ||
+    upperMacro || funReserved
 
 def cIdentError? (isFun : Bool) (x : String) : Option String :=
   match x.toList with
   | c :: cs =>
-    if !((c.isAlpha || c == '_') && cs.all (fun c => c.isAlphanum || c == '_')) then
-      some s!"invalid identifier '{x}'"
-    else if cKeywords.contains x || cReservedNames.contains x || x.startsWith "_br_" ||
-        x.startsWith "__" || (c == '_' && (cs.head?.map Char.isUpper).getD false) ||
-        x.endsWith "_t" ||
-        (x.all (fun c => c.isUpper || c.isDigit || c == '_') &&
-          ["_MAX", "_MIN", "_WIDTH", "_C"].any (x.endsWith ·)) ||
-        (isFun && (c == '_' || x == "main" || x.startsWith "stdc_" ||
-          cPreludeHeaderFunctions.contains x ||
-          (["str", "mem", "wcs"].any (x.startsWith ·) && ((cs.drop 2).head?.map Char.isLower).getD false))) then
-      some s!"reserved identifier '{x}'"
+    if !((c.isAlpha || c == '_') && cs.all (fun ch => ch.isAlphanum || ch == '_')) then
+      some ("invalid identifier '" ++ x ++ "'")
+    else if isReservedIdentName isFun x c cs then
+      some ("reserved identifier '" ++ x ++ "'")
     else none
-  | [] => some s!"invalid identifier '{x}'"
+  | [] => some ("invalid identifier '" ++ x ++ "'")
 
 def cCheckIdent (isFun : Bool) (x : String) : Except String Unit :=
   match cIdentError? isFun x with
   | some msg => throw msg
   | none => pure ()
 
-def Cmd.calls : Cmd → List (Bool × List String × String × List Expr)
-  | .stackalloc _ _ b | .while _ b => b.calls
-  | .cond _ t f | .seq t f => t.calls ++ f.calls
+private def cmdCallsGo : Cmd → List (Bool × List String × String × List Expr)
+  | .stackalloc _ _ b | .while _ b => cmdCallsGo b
+  | .cond _ t f | .seq t f => cmdCallsGo t ++ cmdCallsGo f
   | .call binds f args => [(true, binds, f, args)]
   | .interact binds a args => [(false, binds, a, args)]
   | _ => []
 
-def Cmd.stackallocDup : Cmd → List String × Option String
+def Cmd.calls (c : Cmd) : List (Bool × List String × String × List Expr) := cmdCallsGo c
+
+private def cmdStackallocDupGo : Cmd → List String × Option String
   | .stackalloc x _ b =>
-    let (xs, e) := b.stackallocDup
-    (x :: xs, e <|> if xs.contains x then some x else none)
+    let (xs, e) := cmdStackallocDupGo b
+    (x :: xs, optOr e (if xs.contains x then some x else none))
   | .seq c1 c2 =>
-    let (xs, e1) := c1.stackallocDup
-    let (ys, e2) := c2.stackallocDup
-    (xs ++ ys, e1 <|> e2 <|> xs.find? ys.contains)
-  | .cond _ t f => ([], t.stackallocDup.2 <|> f.stackallocDup.2)
-  | .while _ b => ([], b.stackallocDup.2)
+    let (xs, e1) := cmdStackallocDupGo c1
+    let (ys, e2) := cmdStackallocDupGo c2
+    (xs ++ ys, optOr (optOr e1 e2) (xs.find? ys.contains))
+  | .cond _ t f => ([], optOr (cmdStackallocDupGo t).2 (cmdStackallocDupGo f).2)
+  | .while _ b => ([], (cmdStackallocDupGo b).2)
   | _ => ([], none)
 
-def listUniqLast : List String → List String
+def Cmd.stackallocDup (c : Cmd) : List String × Option String := cmdStackallocDupGo c
+
+private def listUniqLastGo : List String → List String
   | [] => []
-  | a :: l => if l.contains a then listUniqLast l else a :: listUniqLast l
+  | a :: l => if l.contains a then listUniqLastGo l else a :: listUniqLastGo l
 
-def listFindDup : List String → Option String
+def listUniqLast (l : List String) : List String := listUniqLastGo l
+
+private def listFindDupGo : List String → Option String
   | [] => none
-  | a :: l => if l.contains a then some a else listFindDup l
+  | a :: l => if l.contains a then some a else listFindDupGo l
 
-def Expr.tableLengths : Expr → List Nat
+def listFindDup (l : List String) : Option String := listFindDupGo l
+
+private def exprTableLengthsGo : Expr → List Nat
   | .literal _ | .var _ => []
-  | .load _ ea => ea.tableLengths
-  | .inlinetable _ t i => t.length :: i.tableLengths
-  | .op1 _ e => e.tableLengths
-  | .op _ e1 e2 => e1.tableLengths ++ e2.tableLengths
-  | .ite c e1 e2 => c.tableLengths ++ (e1.tableLengths ++ e2.tableLengths)
+  | .load _ ea => exprTableLengthsGo ea
+  | .inlinetable _ t i => t.length :: exprTableLengthsGo i
+  | .op1 _ e => exprTableLengthsGo e
+  | .op _ e1 e2 => exprTableLengthsGo e1 ++ exprTableLengthsGo e2
+  | .ite c e1 e2 => exprTableLengthsGo c ++ (exprTableLengthsGo e1 ++ exprTableLengthsGo e2)
 
-def Cmd.exprs : Cmd → List Expr
+def Expr.tableLengths (e : Expr) : List Nat := exprTableLengthsGo e
+
+private def cmdExprsGo : Cmd → List Expr
   | .skip | .unset _ => []
   | .set _ e => [e]
   | .store _ ea ev => [ea, ev]
-  | .stackalloc _ _ b => b.exprs
-  | .cond e t f => e :: (t.exprs ++ f.exprs)
-  | .seq c1 c2 => c1.exprs ++ c2.exprs
-  | .while e c => e :: c.exprs
+  | .stackalloc _ _ b => cmdExprsGo b
+  | .cond e t f => e :: (cmdExprsGo t ++ cmdExprsGo f)
+  | .seq c1 c2 => cmdExprsGo c1 ++ cmdExprsGo c2
+  | .while e c => e :: cmdExprsGo c
   | .call _ _ args | .interact _ _ args => args
 
-def Cmd.stackallocSizes : Cmd → List Nat
-  | .stackalloc _ n b => n :: b.stackallocSizes
-  | .cond _ t f | .seq t f => t.stackallocSizes ++ f.stackallocSizes
-  | .while _ b => b.stackallocSizes
+def Cmd.exprs (c : Cmd) : List Expr := cmdExprsGo c
+
+private def cmdStackallocSizesGo : Cmd → List Nat
+  | .stackalloc _ n b => n :: cmdStackallocSizesGo b
+  | .cond _ t f | .seq t f => cmdStackallocSizesGo t ++ cmdStackallocSizesGo f
+  | .while _ b => cmdStackallocSizesGo b
   | _ => []
+
+def Cmd.stackallocSizes (c : Cmd) : List Nat := cmdStackallocSizesGo c
 
 def cCheckFunc (name : String) (f : Func) : Except String Unit := do
   cCheckIdent true name
   let vars := f.params ++ f.rets ++ f.body.vars
-  for x in vars do cCheckIdent false x
-  for (isCall, _, g, _) in f.body.calls do
+  checkEach (cCheckIdent false) vars
+  checkEach (fun (isCall, _, g, _) => do
     cCheckIdent true g
-    if !isCall && vars.contains g then throw s!"variable '{g}' in '{name}' shadows an interact action"
-  for e in f.body.exprs do
-    for n in e.tableLengths do
-      if n == 0 || n >= 2 ^ 31 then throw s!"inlinetable of length {n} in '{name}'"
-  for n in f.body.stackallocSizes do
-    if n >= 2 ^ 64 then throw s!"stackalloc of {n} bytes in '{name}'"
-  if let some x := listFindDup f.params then throw s!"duplicate parameter '{x}' in '{name}'"
+    if !isCall && vars.contains g then
+      throw ("variable '" ++ g ++ "' in '" ++ name ++ "' shadows an interact action"))
+    f.body.calls
+  checkEach (fun e =>
+    checkEach (fun n =>
+      if n == 0 || n >= 2 ^ 31 then
+        throw ("inlinetable of length " ++ toString n ++ " in '" ++ name ++ "'")
+      else pure ()) e.tableLengths) f.body.exprs
+  checkEach (fun n =>
+    if n >= 2 ^ 64 then
+      throw ("stackalloc of " ++ toString n ++ " bytes in '" ++ name ++ "'")
+    else pure ()) f.body.stackallocSizes
+  if let some x := listFindDup f.params then
+    throw ("duplicate parameter '" ++ x ++ "' in '" ++ name ++ "'")
   if let some x := f.body.stackallocDup.2 then
-    throw s!"duplicate stackalloc of '{x}' in one block of '{name}'"
+    throw ("duplicate stackalloc of '" ++ x ++ "' in one block of '" ++ name ++ "'")
 
-def renameOuts : List String → List String → Except String (List (String × String) × List String)
+private def renameOutsGo :
+    List String → List String → Except String (List (String × String) × List String)
   | [], used => pure ([], used)
   | o :: outs, used => do
-    let (rs, used) ← renameOuts outs used
+    let (rs, used) ← renameOutsGo outs used
     let o' := "_" ++ o
-    if used.contains o' then throw s!"rename_away_from '{o}' = '{o'}' collides"
-    if let some msg := cIdentError? false o' then throw s!"rename_away_from '{o}': {msg}"
+    if used.contains o' then throw ("rename_away_from '" ++ o ++ "' = '" ++ o' ++ "' collides")
+    if let some msg := cIdentError? false o' then
+      throw ("rename_away_from '" ++ o ++ "': " ++ msg)
     pure ((o, o') :: rs, o :: o' :: used)
 
-def fmtCDecl (rett : String) (args : List String) (name : String) (retptrs : List String) : String :=
+def renameOuts (outs used : List String) : Except String (List (String × String) × List String) :=
+  renameOutsGo outs used
+
+def fmtCDecl (rett : String) (args : List String) (name : String)
+    (retptrs : List String) : String :=
   let argstring := match args, retptrs with
     | [], [] => "void"
     | _, _ => ", ".intercalate (args.map ("br_word_t " ++ ·) ++ retptrs.map ("br_word_t* " ++ ·))
@@ -464,30 +558,42 @@ def cFunc (name : String) (f : Func) (testHooks : Bool := false) : Except String
   cCheckFunc name f
   cFuncUnchecked name f testHooks
 
+private def checkModuleFunc (fs : List (String × Func)) (names : List String)
+    (nf : String × Func) : Except String Unit := do
+  let (name, f) := nf
+  cCheckFunc name f
+  checkEach (fun x =>
+    if names.contains x then
+      throw ("variable '" ++ x ++ "' in '" ++ name ++ "' shadows a function")
+    else pure ()) (f.params ++ f.rets ++ f.body.vars)
+  checkEach (fun (isCall, binds, g, args) =>
+    if !isCall then
+      if names.contains g then
+        throw ("interact action '" ++ g ++ "' in '" ++ name ++ "' names a function")
+      else pure ()
+    else
+      match fs.lookup g with
+      | none => throw ("call to undefined function '" ++ g ++ "' in '" ++ name ++ "'")
+      | some gf =>
+        if gf.params.length != args.length || gf.rets.length != binds.length then
+          throw ("call to '" ++ g ++ "' in '" ++ name ++ "' has wrong arity")
+        else pure ()) f.body.calls
+
 def cModule (entry internal : List (String × Func)) (testHooks : Bool := false) :
     Except String String := do
   let fs := entry ++ internal
   let names := fs.map (·.1)
-  if let some g := listFindDup names then throw s!"duplicate function '{g}'"
-  for (name, _) in entry do
-    if let some msg := cExternalNameError? name then throw msg
-  for (name, f) in fs do
-    cCheckFunc name f
-    for x in f.params ++ f.rets ++ f.body.vars do
-      if names.contains x then throw s!"variable '{x}' in '{name}' shadows a function"
-    for (isCall, binds, g, args) in f.body.calls do
-      if !isCall then
-        if names.contains g then throw s!"interact action '{g}' in '{name}' names a function"
-      else
-        match fs.lookup g with
-        | none => throw s!"call to undefined function '{g}' in '{name}'"
-        | some gf =>
-          if gf.params.length != args.length || gf.rets.length != binds.length then
-            throw s!"call to '{g}' in '{name}' has wrong arity"
-  let eDecls ← entry.mapM fun (n, f) => return (← cHeader n f).1 ++ ";"
-  let iDecls ← internal.mapM fun (n, f) => return "static " ++ (← cHeader n f).1 ++ ";"
-  let eDefs ← entry.mapM fun (n, f) => cFuncUnchecked n f testHooks
-  let iDefs ← internal.mapM fun (n, f) => return "static " ++ (← cFuncUnchecked n f testHooks)
+  if let some g := listFindDup names then throw ("duplicate function '" ++ g ++ "'")
+  checkEach (fun (name, _) =>
+    match cExternalNameError? name with
+    | some msg => throw msg
+    | none => pure ()) entry
+  checkEach (checkModuleFunc fs names) fs
+  let eDecls ← mapExcept (fun (n, f) => do pure ((← cHeader n f).1 ++ ";")) entry
+  let iDecls ← mapExcept (fun (n, f) => do pure ("static " ++ (← cHeader n f).1 ++ ";")) internal
+  let eDefs ← mapExcept (fun (n, f) => cFuncUnchecked n f testHooks) entry
+  let iDefs ← mapExcept (fun (n, f) => do pure ("static " ++ (← cFuncUnchecked n f testHooks)))
+    internal
   return "\n".intercalate (cPrelude testHooks :: (eDecls ++ iDecls)) ++ "\n\n" ++
     "\n".intercalate (eDefs ++ iDefs)
 
@@ -495,9 +601,9 @@ def cWidthGuard (w : Nat) : Except String String := do
   let max ← match w with
     | 32 => pure "0xFFFFFFFFu"
     | 64 => pure "0xFFFFFFFFFFFFFFFFu"
-    | _ => throw s!"unsupported word width {w}"
+    | _ => throw ("unsupported word width " ++ toString w)
   return "#include <stdint.h>\n#if UINTPTR_MAX != " ++ max ++ "\n" ++
-    s!"#error \"this module requires {w}-bit words\"\n#endif\n"
+    "#error \"this module requires " ++ toString w ++ "-bit words\"\n#endif\n"
 
 def cModuleForWidth (w : Nat) (entry internal : List (String × Func)) (testHooks : Bool := false) :
     Except String String :=

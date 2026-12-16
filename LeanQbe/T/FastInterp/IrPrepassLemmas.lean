@@ -34,7 +34,7 @@ import LeanQbe.T.OptFlatCfgLemmas
 import LeanQbe.T.OptFlatLoopLemmas
 import LeanQbe.T.OptFlatBranchLemmas
 import LeanQbe.T.OptFlatPathCondLemmas
-import LeanQbe.T.OptFlatSimplifyGroupLemmas
+import LeanQbe.T.SimplifyGroupPlanLemmas
 import LeanQbe.T.DivConstLemmas
 import LeanQbe.T.MemLoadLemmas
 import LeanQbe.T.AssumeBitsLemmas

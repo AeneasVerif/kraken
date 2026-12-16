@@ -10,7 +10,9 @@ public import LeanQbe.T.Examples.LratBytes.Spec.Lib.TopContracts
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Leb128
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsScan
+public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RupSound
+public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RatSound
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.CheckSound
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_parse_dimacs_body
 import LeanQbe.T.Examples.LratBytes.Proofs.Prog.lb_read_add_lits
@@ -46,6 +48,63 @@ local fc_recipe! simpDimacs (d c) := "
 "
 
 /-! ## 1. Closed per-function correctness and exact module environment -/
+
+public theorem lbParseDimacsHeader_correct (Γ : Env) :
+    ∀ args m Q X, lbParseDimacsHeaderSpec args m Q X →
+      Func.spec Γ lbParseDimacsHeader args m Q X :=
+  Proofs.Prog.lb_parse_dimacs_header_wp Γ
+
+public theorem lbParseDimacsBody_correct (Γ : Env) :
+    ∀ args m Q X, lbParseDimacsBodySpec args m Q X →
+      Func.spec Γ lbParseDimacsBody args m Q X :=
+  Proofs.Prog.lb_parse_dimacs_body_wp Γ
+
+public theorem lbReadAddLits_correct (Γ : Env) :
+    ∀ args m Q X, lbReadAddLitsSpec args m Q X →
+      Func.spec Γ lbReadAddLits args m Q X :=
+  Proofs.Prog.lb_read_add_lits_wp Γ
+
+public theorem lbRatExhaustive_correct (Γ : Env) :
+    ∀ args m Q X, lbRatExhaustiveSpec args m Q X →
+      Func.spec Γ lbRatExhaustive args m Q X :=
+  Proofs.Prog.lb_rat_exhaustive_wp Γ
+
+public theorem lbRatCheck_correct (Γ : Env)
+    (hRatExh : ∀ args m Q X, lbRatExhaustiveSpec args m Q X →
+      Γ "lb_rat_exhaustive" [i64, i64, i64, i64] [i64] args m Q X) :
+    ∀ args m Q X, lbRatCheckSpec args m Q X →
+      Func.spec Γ lbRatCheck args m Q X :=
+  Proofs.Prog.lb_rat_check_wp Γ hRatExh
+
+public theorem lbRupCheck_correct (Γ : Env)
+    (hRatExh : ∀ args m Q X, lbRatExhaustiveSpec args m Q X →
+      Γ "lb_rat_exhaustive" [i64, i64, i64, i64] [i64] args m Q X)
+    (hRatChk : ∀ args m Q X, lbRatCheckSpec args m Q X →
+      Γ "lb_rat_check" [i64, i64, i64, i64, i64] [i64] args m Q X) :
+    ∀ args m Q X, lbRupCheckSpec args m Q X →
+      Func.spec Γ lbRupCheck args m Q X :=
+  Proofs.Prog.lb_rup_check_wp Γ hRatExh hRatChk
+
+public theorem lbCheckPrf_correct_of (Γ : Env)
+    (hReadAddLits : ∀ args m Q X,
+      lbReadAddLitsSpec args m Q X → Γ "lb_read_add_lits" [i64, i64] [i64] args m Q X)
+    (hRupCheck : ∀ args m Q X,
+      lbRupCheckSpec args m Q X → Γ "lb_rup_check" [i64, i64, i64, i64] [i64] args m Q X) :
+    ∀ args m Q X, lbCheckPrfSpec args m Q X → Func.spec Γ lbCheckPrf args m Q X :=
+  Proofs.Prog.lb_check_prf_wp Γ hReadAddLits hRupCheck
+
+public theorem lratCheckBytes_exact_of (Γ : Env)
+    (hParseHeader : ∀ args m Q X,
+      lbParseDimacsHeaderSpec args m Q X →
+      Γ "lb_parse_dimacs_header" [i64, i64, i64] [i64] args m Q X)
+    (hParseBody : ∀ args m Q X,
+      lbParseDimacsBodySpec args m Q X →
+      Γ "lb_parse_dimacs_body" [i64, i64] [i64] args m Q X)
+    (hCheckPrf : ∀ args m Q X,
+      lbCheckPrfSpec args m Q X →
+      Γ "lb_check_prf" [i64, i64] [i64] args m Q X) :
+    ∀ args m Q X, lratCheckBytesExactSpec args m Q X → Func.spec Γ lratCheckBytes args m Q X :=
+  Proofs.Prog.lrat_check_bytes_wp Γ hParseHeader hParseBody hCheckPrf
 
 public theorem lbCheckPrf_correct (Γ : Env)
     (hReadAddLits : ∀ args m Q X,

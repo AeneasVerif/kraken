@@ -169,17 +169,19 @@ static bool lb_ra_in_unit_interval(const BrepNumField *nf, const BrepRealAlg *ra
            (br_cmp(&ra->hi, r1) <= 0);
 }
 
-/* [P0-1] Verify EVERY loop vertex & ALG midpoint on a curved surface lies strictly in [0, 1]^2! */
+/* [P0-1 + R182-P1-1] Verify EVERY loop vertex AND EVERY continuous BREP_UV_SEG_ALG arc on a curved
+ * surface lies strictly inside [0, 1]^2 (exact algebraic resultant + Sturm + IVT, 0 double!). */
 static bool lb_check_curved_face_uv_domain(const BrepNumField *nf, const BrepFace *f,
                                            u32 face_idx, char *reason, size_t rsz) {
     if (f->n_loops == 0u || !f->loops) {
         snprintf(reason, rsz, "LiveBVH: curved face %u has empty/NULL loops", face_idx);
         return false;
     }
+    u32 d = nf->deg;
     BrepBigRat r0, r1; br_init(&r0); br_init(&r1);
     br_set_i64(&r0, 0, 1); br_set_i64(&r1, 1, 1);
-    BrepNfElem n0, n1; nfe_init(&n0, nf->deg); nfe_init(&n1, nf->deg);
-    nfe_set_i64(&n0, nf->deg, 0, 1); nfe_set_i64(&n1, nf->deg, 1, 1);
+    BrepNfElem n0, n1, nm1; nfe_init(&n0, d); nfe_init(&n1, d); nfe_init(&nm1, d);
+    nfe_set_i64(&n0, d, 0, 1); nfe_set_i64(&n1, d, 1, 1); nfe_set_i64(&nm1, d, -1, 1);
     bool ok = true;
     for (u32 l = 0; l < f->n_loops && ok; l++) {
         const BrepUvLoop *lp = &f->loops[l];
@@ -201,10 +203,14 @@ static bool lb_check_curved_face_uv_domain(const BrepNumField *nf, const BrepFac
                 break;
             }
             if (e->kind == BREP_UV_SEG_ALG) {
-                if (br_cmp(&r0, &e->mid_param) > 0 || br_cmp(&e->mid_param, &r1) > 0 ||
-                    !lb_ra_in_unit_interval(nf, &e->mid_val, &r0, &r1, &n0, &n1)) {
+                /* Certify ALL 4 unit-square inequalities over the ENTIRE algebraic arc:
+                 *   -u <= 0,  u - 1 <= 0,  -v <= 0,  v - 1 <= 0 */
+                if (!lb_alg_seg_certify_linear_ineq(nf, e, &nm1, &n0, &n0) ||
+                    !lb_alg_seg_certify_linear_ineq(nf, e, &n1,  &n0, &nm1) ||
+                    !lb_alg_seg_certify_linear_ineq(nf, e, &n0,  &nm1, &n0) ||
+                    !lb_alg_seg_certify_linear_ineq(nf, e, &n0,  &n1,  &nm1)) {
                     snprintf(reason, rsz,
-                             "LiveBVH: curved face %u loop %u seg %u ALG midpoint outside [0,1]^2",
+                             "LiveBVH: curved face %u loop %u seg %u ALG arc escapes [0,1]^2",
                              face_idx, l, i);
                     ok = false;
                     break;
@@ -212,7 +218,48 @@ static bool lb_check_curved_face_uv_domain(const BrepNumField *nf, const BrepFac
             }
         }
     }
-    nfe_clear(&n0); nfe_clear(&n1); br_clear(&r0); br_clear(&r1);
+    nfe_clear(&n0); nfe_clear(&n1); nfe_clear(&nm1); br_clear(&r0); br_clear(&r1);
+    return ok;
+}
+
+/* [R182-P1-1] Exact algebraic certification that a planar face's BREP_UV_SEG_ALG trim stays
+ * inside ALL 6 AABB half-spaces of f->bbox over its ENTIRE continuous real parameter range! */
+static bool lb_check_planar_alg_seg_in_bbox(const BrepNumField *nf, const BrepSurf *s,
+                                            const BrepUvSeg *e, const BrepIvBox3 *bbox) {
+    u32 d = nf->deg;
+    const BrepNfElem *o[3]  = { &s->origin.x, &s->origin.y, &s->origin.z };
+    const BrepNfElem *e1[3] = { &s->e1.x,     &s->e1.y,     &s->e1.z };
+    const BrepNfElem *e2[3] = { &s->e2.x,     &s->e2.y,     &s->e2.z };
+    u64 lo_ks[3] = { bbox->xmin_k, bbox->ymin_k, bbox->zmin_k };
+    u64 hi_ks[3] = { bbox->xmax_k, bbox->ymax_k, bbox->zmax_k };
+
+    BrepBigRat rlo, rhi; br_init(&rlo); br_init(&rhi);
+    BrepNfElem nlo, nhi, A, B, C;
+    nfe_init(&nlo, d); nfe_init(&nhi, d);
+    nfe_init(&A, d); nfe_init(&B, d); nfe_init(&C, d);
+    bool ok = true;
+
+    for (int ax = 0; ax < 3 && ok; ax++) {
+        br_set_double_exact(&rlo, key_to_f64(lo_ks[ax]));
+        br_set_double_exact(&rhi, key_to_f64(hi_ks[ax]));
+        nfe_set_rat(&nlo, d, &rlo);
+        nfe_set_rat(&nhi, d, &rhi);
+
+        /* Upper bound: e1[ax]*u + e2[ax]*v + (o[ax] - hi) <= 0 */
+        nfe_copy(&A, e1[ax]);
+        nfe_copy(&B, e2[ax]);
+        nfe_sub(&C, nf, o[ax], &nhi);
+        if (!lb_alg_seg_certify_linear_ineq(nf, e, &A, &B, &C)) { ok = false; break; }
+
+        /* Lower bound: (-e1[ax])*u + (-e2[ax])*v + (lo - o[ax]) <= 0 */
+        nfe_neg(&A, e1[ax]);
+        nfe_neg(&B, e2[ax]);
+        nfe_sub(&C, nf, &nlo, o[ax]);
+        if (!lb_alg_seg_certify_linear_ineq(nf, e, &A, &B, &C)) { ok = false; break; }
+    }
+
+    nfe_clear(&nlo); nfe_clear(&nhi); nfe_clear(&A); nfe_clear(&B); nfe_clear(&C);
+    br_clear(&rlo); br_clear(&rhi);
     return ok;
 }
 
@@ -535,18 +582,10 @@ static bool brep_cert_verify_face_bvh_enclosure(BrepCertReport *rep, const BrepS
                 }
                 if (e->kind == BREP_UV_SEG_ALG) {
                     all_rat_outer = false;
-                    double um = 0.0, vm = 0.0;
-                    lb_seg_mid_double(nf, e, &um, &vm);
-                    BrepBigRat rum, rvm; br_init(&rum); br_init(&rvm);
-                    br_set_double_exact(&rum, um); br_set_double_exact(&rvm, vm);
-                    BrepVec3Nf pt; v3_init(&pt, d);
-                    surf_eval_rat(&pt, nf, s, &rum, &rvm);
-                    bool ok = lb_vec3_nfe_in_box(rep, nf, &pt, &f->bbox);
-                    v3_clear(&pt); br_clear(&rum); br_clear(&rvm);
-                    if (!ok) {
+                    if (!lb_check_planar_alg_seg_in_bbox(nf, s, e, &f->bbox)) {
                         for (u32 k = 0; k < n_outer; k++) v3_clear(&outer_pts[k]);
                         snprintf(reason, rsz,
-                                 "LiveBVH: planar face %u curved-trim midpoint %u outside face bbox",
+                                 "LiveBVH: planar face %u curved-trim ALG arc %u escapes face bbox",
                                  face_idx, i);
                         return false;
                     }

@@ -409,7 +409,7 @@ def brepCheckExportLoopsPost (nLoops : Nat) : NativePost := fun ins obs =>
 
 -- 9. `brep_toponame_map_check_sorted`
 def brepTopoNameMapCheckSortedAbi (n : Nat) : NativeAbi :=
-  NativeAbi.ofBufArgs #[.roPtr, .val n.toUInt64]
+  NativeAbi.ofArgs #[.ptr 0, .imm n.toUInt64]
 
 def brepTopoNameMapCheckSortedDom (n : Nat) : NativeDom :=
   let abi := brepTopoNameMapCheckSortedAbi n
@@ -453,7 +453,7 @@ def brepTopoNameBsearchPost (n : Nat) : NativePost := fun ins obs =>
 
 -- 11. `brep_toponame_check_lineage` (flat-arena empty-output `n_c = 0` lineage domain)
 def brepTopoNameCheckLineageAbi (nFmap : Nat) (featId : UInt64) : NativeAbi :=
-  NativeAbi.ofBufArgs #[.roPtr, .roPtr, .val nFmap.toUInt64, .val featId]
+  NativeAbi.ofArgs #[.ptr 0, .ptr 1, .imm nFmap.toUInt64, .imm featId]
 
 def brepTopoNameCheckLineageDom (nFmap : Nat) (featId : UInt64) : NativeDom :=
   let abi := brepTopoNameCheckLineageAbi nFmap featId
@@ -1990,7 +1990,7 @@ theorem brepTopoNameMapCheckSorted_callSpec (n : Nat) :
   have hsum := arena_sum_le_of_dom hex.1
   have hwf := NativeAbi.wellFormed_of_guardDom hdom
   have h0lt : 0 < ins.size := by
-    simp [brepTopoNameMapCheckSortedAbi, NativeAbi.ofBufArgs, ofBufArgsList, NativeAbi.ofArgs,
+    simp [brepTopoNameMapCheckSortedAbi, NativeAbi.ofArgs,
       NativeAbi.wellFormed] at hwf; exact hwf.1
   obtain ⟨p0, restIn, rfl, rfl, hm0⟩ := arenaUnpack_1_0 h0lt hin hscr hm
   have hg0 : ins[0]? = some ins[0] := Array.getElem?_eq_getElem h0lt
@@ -2082,7 +2082,7 @@ theorem brepTopoNameCheckLineage_callSpec (nFmap : Nat) (featId : UInt64) :
     have hsum := arena_sum_le_of_dom hex.1
     have hwf := NativeAbi.wellFormed_of_guardDom hdom
     have h1lt : 1 < ins.size := by
-      simp [brepTopoNameCheckLineageAbi, NativeAbi.ofBufArgs, ofBufArgsList, NativeAbi.ofArgs,
+      simp [brepTopoNameCheckLineageAbi, NativeAbi.ofArgs,
         NativeAbi.wellFormed] at hwf; omega
     obtain ⟨p0, p1, restIn, rfl, rfl, hm0⟩ := arenaUnpack_2_0 h1lt hin hscr hm
     have hg0 : ins[0]? = some ins[0] := Array.getElem?_eq_getElem (by omega)
@@ -2099,7 +2099,7 @@ theorem brepTopoNameCheckLineage_callSpec (nFmap : Nat) (featId : UInt64) :
       framecalc using hm0
     have hwp := brep_toponame_check_lineage_emptyC_wp brepPureGprFullEnv
       (featId := featId.toBitVec) hL0 hNc0 hL1 hFit hm'
-    simp only [nativeArgs, brepTopoNameCheckLineageAbi, NativeAbi.ofBufArgs, ofBufArgsList,
+    simp only [nativeArgs, brepTopoNameCheckLineageAbi,
       NativeAbi.ofArgs, evalNativeArg, List.toList_toArray, List.getD,
       List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, hNFBv.1]
     refine wp_mono (fun rets _ ⟨hrc, hok⟩ => ?_) (fun _ _ _ _ h => h) _ m hwp

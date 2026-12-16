@@ -68,16 +68,21 @@ def zPolyIsPrimitive (p : FmpzPoly) : Prop :=
 def zPolyModCongr (p : Nat) (a b : FmpzPoly) : Prop :=
   ∀ i : Nat, (a.getD i 0).emod (p : Int) = (b.getD i 0).emod (p : Int)
 
-/-- Pure-integer Newton–Girard power-sum sequence `p_k` of a monic integer polynomial `p`
-matching `fmpz_poly_power_sums_naive` verbatim. -/
-def zPolyPowerSum (p : FmpzPoly) : Nat → Int
-  | 0 => ((p.length - 1 : Nat) : Int)
-  | k + 1 =>
+/-- Structural fuel-indexed helper for `zPolyPowerSum` (avoids WF `_unsafe_rec`). -/
+def zPolyPowerSumAux (p : FmpzPoly) : Nat → Nat → Int
+  | 0, _ => ((p.length - 1 : Nat) : Int)
+  | _, 0 => ((p.length - 1 : Nat) : Int)
+  | fuel + 1, k + 1 =>
     let d := p.length - 1
     let jLim := min k d
-    let s := intSum (fun j => p.getD (d - (j + 1)) 0 * zPolyPowerSum p (k - j)) jLim
+    let s := intSum (fun j => p.getD (d - (j + 1)) 0 * zPolyPowerSumAux p fuel (k - j)) jLim
     let extra : Int := if k + 1 ≤ d then ((k + 1 : Nat) : Int) * p.getD (d - (k + 1)) 0 else 0
     Int.neg (s + extra)
+
+/-- Pure-integer Newton–Girard power-sum sequence `p_k` of a monic integer polynomial `p`
+matching `fmpz_poly_power_sums_naive` verbatim. -/
+def zPolyPowerSum (p : FmpzPoly) (k : Nat) : Int :=
+  zPolyPowerSumAux p k k
 
 end
 
@@ -90,6 +95,35 @@ theorem intSum_congr {f g : Nat → Int} {n : Nat} (h : ∀ k, k < n → f k = g
   | succ m ih =>
     simp only [intSum]
     rw [ih (fun k hk => h k (by omega)), h m (by omega)]
+
+private theorem zPolyPowerSumAux_ge (p : FmpzPoly) :
+    ∀ fuel₁ fuel₂ k, k ≤ fuel₁ → k ≤ fuel₂ →
+      zPolyPowerSumAux p fuel₁ k = zPolyPowerSumAux p fuel₂ k
+  | 0, _, 0, _, _ => by cases ‹Nat› <;> rfl
+  | fuel₁ + 1, 0, 0, _, _ => rfl
+  | fuel₁ + 1, fuel₂ + 1, 0, _, _ => rfl
+  | 0, _, _ + 1, h1, _ => absurd h1 (by omega)
+  | _ + 1, 0, _ + 1, _, h2 => absurd h2 (by omega)
+  | fuel₁ + 1, fuel₂ + 1, k + 1, h1, h2 => by
+    simp only [zPolyPowerSumAux]
+    congr 2
+    apply intSum_congr; intro j _
+    rw [zPolyPowerSumAux_ge p fuel₁ fuel₂ (k - j) (by omega) (by omega)]
+
+theorem zPolyPowerSum_zero (p : FmpzPoly) :
+    zPolyPowerSum p 0 = ((p.length - 1 : Nat) : Int) := rfl
+
+theorem zPolyPowerSum_succ (p : FmpzPoly) (k : Nat) :
+    zPolyPowerSum p (k + 1) =
+      let d := p.length - 1
+      let jLim := min k d
+      let s := intSum (fun j => p.getD (d - (j + 1)) 0 * zPolyPowerSum p (k - j)) jLim
+      let extra : Int := if k + 1 ≤ d then ((k + 1 : Nat) : Int) * p.getD (d - (k + 1)) 0 else 0
+      Int.neg (s + extra) := by
+  simp only [zPolyPowerSum, zPolyPowerSumAux]
+  congr 2
+  apply intSum_congr; intro j _
+  rw [zPolyPowerSumAux_ge p k (k - j) (k - j) (Nat.sub_le k j) (Nat.le_refl _)]
 
 theorem intSum_zero (n : Nat) : intSum (fun _ => (0 : Int)) n = 0 := by
   induction n with

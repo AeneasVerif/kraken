@@ -854,7 +854,7 @@ theorem lean__add_inductive_fn__declare_recursors_wp (Γ Γc : Env) (hsub : EnvS
       (cListHead Γc cs fun cnstr => cCtorName Γc cnstr fun nm => cCtorType Γc cnstr fun t0 =>
       mRd64 (self + 8#64) fun pool =>
       cCall1 Γc "ind_name_in_vec" t3 i32 (pool, seen, nm, ()) fun dup m1 =>
-        if dup ≠ 0#32 then onErr 4#32 m1
+        if dup ≠ 0#32 then onErr 2#32 m1
         else
           (cPushBor Γc rt seen nm onErr <|
           mRd64 (self + 8#64) fun pool2 => mRd64 (self + 16#64) fun env2 =>
@@ -929,13 +929,14 @@ theorem lean__add_inductive_fn__check_constructors_wp (Γ Γc : Env) (hsub : Env
             by_cases h15 : r = 15#32
             · rw [ite_eq_left h15] at hC; subst h15
               sym => fsteps; ftactic => exact Or.inl ⟨rfl, hC⟩
-            · rw [ite_eq_right h15] at hC; by_cases h45 : r = 4#32 ∨ r = 5#32
-              · rw [ite_eq_left h45] at hC
-                rcases h45 with rfl | rfl <;> (sym => fsteps; ftactic => exact Or.inl ⟨rfl, hC⟩)
-              · rw [ite_eq_right h45] at hC
-                have h4n : r ≠ 4#32 := fun h => h45 (Or.inl h)
-                have h5n : r ≠ 5#32 := fun h => h45 (Or.inr h)
-                sym => fsteps; ftactic => exact Or.inl ⟨rfl, hC⟩)
+            · rw [ite_eq_right h15] at hC; by_cases h4 : r = 4#32
+              · rw [ite_eq_left h4] at hC; subst h4
+                sym => fsteps; ftactic => exact Or.inl ⟨rfl, hC⟩
+              · rw [ite_eq_right h4] at hC; by_cases h5 : r = 5#32
+                · rw [ite_eq_left h5] at hC; subst h5
+                  sym => fsteps; ftactic => exact Or.inl ⟨rfl, hC⟩
+                · rw [ite_eq_right h5] at hC
+                  sym => fsteps; ftactic => exact Or.inl ⟨rfl, hC⟩)
       rintro _ ⟨_, _, ⟨⟩⟩ _ (⟨rfl, hE⟩ | ⟨rfl, rfl, hC⟩)
       · dsimp only [Blocks.get]; exact wp_jnz_f rfl (by cdecs hsub hE; exact hE)
       dsimp only [Blocks.get, kAfter, lkAddIndChkCtorsAfterStruct] at hC ⊢

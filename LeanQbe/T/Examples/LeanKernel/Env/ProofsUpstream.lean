@@ -711,35 +711,73 @@ private theorem upCTrieChildPairs_map_fst (cs : List (BitVec 64 × UpCTrie)) :
         | none => 0#64
 
 /-- Read-only heap realization of `ConstTrie` in `m` (with distinct non-zero child pointers). -/
-@[expose] def UpCTrieAt (m : Mem 64) (p : BitVec 64) : UpCTrie → Prop
-  | .leaf k v =>
-    p ≠ 0#64 ∧ isTaggedScalar p = false ∧
-    (∃ hdr : LeanObjHdr, hdr.tag = 0#8 ∧ UpHdrAt m p hdr) ∧
-    ∃ kp : BitVec 64, UpCell64 m (p + 8#64) kp ∧ UpCell64 m (p + 16#64) v ∧ UpNameAt m kp k
-  | .inner k cs =>
-    p ≠ 0#64 ∧ isTaggedScalar p = false ∧
-    (∃ hdr : LeanObjHdr, hdr.tag = 1#8 ∧ UpHdrAt m p hdr) ∧
-    ∃ (kp arrP : BitVec 64),
-      UpCell64 m (p + 8#64) kp ∧ UpNameAt m kp k ∧ UpCell64 m (p + 16#64) arrP ∧
-      UpTrieChildrenAt m false arrP (upCTrieChildPairs cs) ∧
-      (∀ q, (hq : q ∈ cs) → UpCTrieAt m q.1 q.2) ∧
-      (cs.map Prod.fst).Nodup
-  | .node k v cs =>
-    p ≠ 0#64 ∧ isTaggedScalar p = false ∧
-    (∃ hdr : LeanObjHdr, hdr.tag = 2#8 ∧ UpHdrAt m p hdr) ∧
-    ∃ (kp arrP : BitVec 64),
-      UpCell64 m (p + 8#64) kp ∧ UpNameAt m kp k ∧
-      UpCell64 m (p + 16#64) v ∧ UpCell64 m (p + 24#64) arrP ∧
-      UpTrieChildrenAt m false arrP (upCTrieChildPairs cs) ∧
-      (∀ q, (hq : q ∈ cs) → UpCTrieAt m q.1 q.2) ∧
-      (cs.map Prod.fst).Nodup
-termination_by t => sizeOf t
-decreasing_by
-  all_goals
-    have hm := List.sizeOf_lt_of_mem hq
-    cases q
-    simp only [UpCTrie.inner.sizeOf_spec, UpCTrie.node.sizeOf_spec, Prod.mk.sizeOf_spec] at *
-    omega
+@[expose] def UpCTrieAt (m : Mem 64) (p : BitVec 64) (t : UpCTrie) : Prop :=
+  (measure (α := UpCTrie) sizeOf).wf.fix (C := fun _ => BitVec 64 → Prop) (fun t ih p =>
+    match t with
+    | .leaf k v =>
+      p ≠ 0#64 ∧ isTaggedScalar p = false ∧
+      (∃ hdr : LeanObjHdr, hdr.tag = 0#8 ∧ UpHdrAt m p hdr) ∧
+      ∃ kp : BitVec 64, UpCell64 m (p + 8#64) kp ∧ UpCell64 m (p + 16#64) v ∧ UpNameAt m kp k
+    | .inner k cs =>
+      p ≠ 0#64 ∧ isTaggedScalar p = false ∧
+      (∃ hdr : LeanObjHdr, hdr.tag = 1#8 ∧ UpHdrAt m p hdr) ∧
+      ∃ (kp arrP : BitVec 64),
+        UpCell64 m (p + 8#64) kp ∧ UpNameAt m kp k ∧ UpCell64 m (p + 16#64) arrP ∧
+        UpTrieChildrenAt m false arrP (upCTrieChildPairs cs) ∧
+        (∀ q, (hq : q ∈ cs) → ih q.2 (by
+          show sizeOf q.2 < sizeOf (UpCTrie.inner k cs)
+          have hm := List.sizeOf_lt_of_mem hq
+          cases q
+          simp only [UpCTrie.inner.sizeOf_spec, Prod.mk.sizeOf_spec] at *
+          omega) q.1) ∧
+        (cs.map Prod.fst).Nodup
+    | .node k v cs =>
+      p ≠ 0#64 ∧ isTaggedScalar p = false ∧
+      (∃ hdr : LeanObjHdr, hdr.tag = 2#8 ∧ UpHdrAt m p hdr) ∧
+      ∃ (kp arrP : BitVec 64),
+        UpCell64 m (p + 8#64) kp ∧ UpNameAt m kp k ∧
+        UpCell64 m (p + 16#64) v ∧ UpCell64 m (p + 24#64) arrP ∧
+        UpTrieChildrenAt m false arrP (upCTrieChildPairs cs) ∧
+        (∀ q, (hq : q ∈ cs) → ih q.2 (by
+          show sizeOf q.2 < sizeOf (UpCTrie.node k v cs)
+          have hm := List.sizeOf_lt_of_mem hq
+          cases q
+          simp only [UpCTrie.node.sizeOf_spec, Prod.mk.sizeOf_spec] at *
+          omega) q.1) ∧
+        (cs.map Prod.fst).Nodup) t p
+
+private theorem UpCTrieAt_leaf (m : Mem 64) (p : BitVec 64) (k : LkName) (v : BitVec 64) :
+    UpCTrieAt m p (.leaf k v) =
+      (p ≠ 0#64 ∧ isTaggedScalar p = false ∧
+       (∃ hdr : LeanObjHdr, hdr.tag = 0#8 ∧ UpHdrAt m p hdr) ∧
+       ∃ kp : BitVec 64, UpCell64 m (p + 8#64) kp ∧
+         UpCell64 m (p + 16#64) v ∧ UpNameAt m kp k) := by
+  unfold UpCTrieAt; rw [WellFounded.fix_eq]
+
+private theorem UpCTrieAt_inner (m : Mem 64) (p : BitVec 64) (k : LkName)
+    (cs : List (BitVec 64 × UpCTrie)) :
+    UpCTrieAt m p (.inner k cs) =
+      (p ≠ 0#64 ∧ isTaggedScalar p = false ∧
+       (∃ hdr : LeanObjHdr, hdr.tag = 1#8 ∧ UpHdrAt m p hdr) ∧
+       ∃ (kp arrP : BitVec 64),
+         UpCell64 m (p + 8#64) kp ∧ UpNameAt m kp k ∧ UpCell64 m (p + 16#64) arrP ∧
+         UpTrieChildrenAt m false arrP (upCTrieChildPairs cs) ∧
+         (∀ q, q ∈ cs → UpCTrieAt m q.1 q.2) ∧
+         (cs.map Prod.fst).Nodup) := by
+  unfold UpCTrieAt; rw [WellFounded.fix_eq]
+
+private theorem UpCTrieAt_node (m : Mem 64) (p : BitVec 64) (k : LkName) (v : BitVec 64)
+    (cs : List (BitVec 64 × UpCTrie)) :
+    UpCTrieAt m p (.node k v cs) =
+      (p ≠ 0#64 ∧ isTaggedScalar p = false ∧
+       (∃ hdr : LeanObjHdr, hdr.tag = 2#8 ∧ UpHdrAt m p hdr) ∧
+       ∃ (kp arrP : BitVec 64),
+         UpCell64 m (p + 8#64) kp ∧ UpNameAt m kp k ∧
+         UpCell64 m (p + 16#64) v ∧ UpCell64 m (p + 24#64) arrP ∧
+         UpTrieChildrenAt m false arrP (upCTrieChildPairs cs) ∧
+         (∀ q, q ∈ cs → UpCTrieAt m q.1 q.2) ∧
+         (cs.map Prod.fst).Nodup) := by
+  unfold UpCTrieAt; rw [WellFounded.fix_eq]
 
 private theorem upTrieScanRun_mem {cs : List (BitVec 64 × LkName)} {t : LkName} {j : Nat}
     (hne : upTrieScanRun cs t j ≠ 0#64) :
@@ -812,7 +850,7 @@ theorem lk_up_ctrie_find_wp (Γ : Env)
     dsimp only [Blocks.get] at hile hcur hres ⊢
     cases curT with
     | leaf k v =>
-      unfold UpCTrieAt at hcur
+      rw [UpCTrieAt_leaf] at hcur
       rcases hcur with ⟨ht0, htns, ⟨hdr, htg, ⟨Fh, hmh⟩⟩, _, _, ⟨Fv, hcv⟩, _⟩
       sym => fsteps_nogrp; ftactic =>
         apply wp_call_of_spec; apply hPtr; dsimp only [vals, Arg.val, lkUpIsPtrSpec]
@@ -835,7 +873,7 @@ theorem lk_up_ctrie_find_wp (Γ : Env)
             rw [hpred] at hres; dsimp only [upCTrieFindPure] at hres; rw [← hres] at hQ
             sym => fsteps
     | inner k cs =>
-      unfold UpCTrieAt at hcur
+      rw [UpCTrieAt_inner] at hcur
       rcases hcur with ⟨ht0, htns, ⟨hdr, htg, ⟨Fh, hmh⟩⟩, _, arrP, _, _, ⟨Fa, hca⟩, hCh, hSubs, _⟩
       sym => fsteps_nogrp; ftactic =>
         apply wp_call_of_spec; apply hPtr; dsimp only [vals, Arg.val, lkUpIsPtrSpec]
@@ -893,7 +931,7 @@ theorem lk_up_ctrie_find_wp (Γ : Env)
                       ⟨by dsimp only; rw [hm1_tn]; omega, hSubs (nxt, sub) hsubMem, hres⟩
                       (by rw [sep_emp])
     | node k v cs =>
-      unfold UpCTrieAt at hcur
+      rw [UpCTrieAt_node] at hcur
       rcases hcur with ⟨ht0, htns, ⟨hdr, htg, ⟨Fh, hmh⟩⟩, _, arrP, _, _, ⟨Fv, hcv⟩, ⟨Fa, hca⟩,
         hCh, hSubs, _⟩
       sym => fsteps_nogrp; ftactic =>
@@ -1013,45 +1051,91 @@ termination_by idx
       UpCell64 m (opt + 8#64) pair ∧ UpCell64 m (pair + 8#64) v
 
 /-- Read-only heap realization of `ImportedTree` in `m`. -/
-@[expose] def UpITreeAt (m : Mem 64) (p : BitVec 64) : UpITree → Prop
-  | .mod tr =>
-    p ≠ 0#64 ∧ isTaggedScalar p = false ∧
-    (∃ hdr : LeanObjHdr, hdr.tag = 0#8 ∧ UpHdrAt m p hdr) ∧
-    ∃ trP : BitVec 64, UpCell64 m (p + 16#64) trP ∧ UpCTrieAt m trP tr
-  | .merged k val? cs =>
-    p ≠ 0#64 ∧ isTaggedScalar p = false ∧
-    (∃ hdr : LeanObjHdr, hdr.tag = 1#8 ∧ UpHdrAt m p hdr) ∧
-    ∃ (kp optP csP : BitVec 64),
-      UpCell64 m (p + 8#64) kp ∧ UpNameAt m kp k ∧
-      UpCell64 m (p + 16#64) optP ∧ UpOptPairValAt m optP val? ∧
-      UpCell64 m (p + 24#64) csP ∧
-      UpTrieChildrenAt m true csP (upITreeChildPairs cs) ∧
-      (∀ q, (hq : q ∈ cs) → UpITreeAt m q.1 q.2) ∧
-      (cs.map Prod.fst).Nodup
-  | .lazy k val? cs? =>
-    p ≠ 0#64 ∧ isTaggedScalar p = false ∧
-    (∃ hdr : LeanObjHdr, hdr.tag = 2#8 ∧ UpHdrAt m p hdr) ∧
-    ∃ (kp optP thP : BitVec 64),
-      UpCell64 m (p + 8#64) kp ∧ UpNameAt m kp k ∧
-      UpCell64 m (p + 16#64) optP ∧ UpOptPairValAt m optP val? ∧
-      UpCell64 m (p + 24#64) thP ∧
-      thP ≠ 0#64 ∧ isTaggedScalar thP = false ∧
-      (∃ thdr : LeanObjHdr, thdr.tag = 251#8 ∧ UpHdrAt m thP thdr) ∧
-      match cs? with
-      | none => UpCell64 m (thP + 8#64) 0#64
-      | some cs =>
-        ∃ csP : BitVec 64, csP ≠ 0#64 ∧ UpCell64 m (thP + 8#64) csP ∧
-          UpTrieChildrenAt m true csP (upITreeChildPairs cs) ∧
-          (∀ q, (hq : q ∈ cs) → UpITreeAt m q.1 q.2) ∧
-          (cs.map Prod.fst).Nodup
-termination_by t => sizeOf t
-decreasing_by
-  all_goals
-    have hm := List.sizeOf_lt_of_mem hq
-    cases q
-    simp only [UpITree.merged.sizeOf_spec, UpITree.lazy.sizeOf_spec,
-      Option.some.sizeOf_spec, Prod.mk.sizeOf_spec] at *
-    omega
+@[expose] def UpITreeAt (m : Mem 64) (p : BitVec 64) (t : UpITree) : Prop :=
+  (measure (α := UpITree) sizeOf).wf.fix (C := fun _ => BitVec 64 → Prop) (fun t ih p =>
+    match t with
+    | .mod tr =>
+      p ≠ 0#64 ∧ isTaggedScalar p = false ∧
+      (∃ hdr : LeanObjHdr, hdr.tag = 0#8 ∧ UpHdrAt m p hdr) ∧
+      ∃ trP : BitVec 64, UpCell64 m (p + 16#64) trP ∧ UpCTrieAt m trP tr
+    | .merged k val? cs =>
+      p ≠ 0#64 ∧ isTaggedScalar p = false ∧
+      (∃ hdr : LeanObjHdr, hdr.tag = 1#8 ∧ UpHdrAt m p hdr) ∧
+      ∃ (kp optP csP : BitVec 64),
+        UpCell64 m (p + 8#64) kp ∧ UpNameAt m kp k ∧
+        UpCell64 m (p + 16#64) optP ∧ UpOptPairValAt m optP val? ∧
+        UpCell64 m (p + 24#64) csP ∧
+        UpTrieChildrenAt m true csP (upITreeChildPairs cs) ∧
+        (∀ q, (hq : q ∈ cs) → ih q.2 (by
+          show sizeOf q.2 < sizeOf (UpITree.merged k val? cs)
+          have hm := List.sizeOf_lt_of_mem hq
+          cases q
+          simp only [UpITree.merged.sizeOf_spec, Prod.mk.sizeOf_spec] at *
+          omega) q.1) ∧
+        (cs.map Prod.fst).Nodup
+    | .lazy k val? cs? =>
+      p ≠ 0#64 ∧ isTaggedScalar p = false ∧
+      (∃ hdr : LeanObjHdr, hdr.tag = 2#8 ∧ UpHdrAt m p hdr) ∧
+      ∃ (kp optP thP : BitVec 64),
+        UpCell64 m (p + 8#64) kp ∧ UpNameAt m kp k ∧
+        UpCell64 m (p + 16#64) optP ∧ UpOptPairValAt m optP val? ∧
+        UpCell64 m (p + 24#64) thP ∧
+        thP ≠ 0#64 ∧ isTaggedScalar thP = false ∧
+        (∃ thdr : LeanObjHdr, thdr.tag = 251#8 ∧ UpHdrAt m thP thdr) ∧
+        match cs? with
+        | none => UpCell64 m (thP + 8#64) 0#64
+        | some cs =>
+          ∃ csP : BitVec 64, csP ≠ 0#64 ∧ UpCell64 m (thP + 8#64) csP ∧
+            UpTrieChildrenAt m true csP (upITreeChildPairs cs) ∧
+            (∀ q, (hq : q ∈ cs) → ih q.2 (by
+              show sizeOf q.2 < sizeOf (UpITree.lazy k val? (some cs))
+              have hm := List.sizeOf_lt_of_mem hq
+              cases q
+              simp only [UpITree.lazy.sizeOf_spec, Option.some.sizeOf_spec,
+                Prod.mk.sizeOf_spec] at *
+              omega) q.1) ∧
+            (cs.map Prod.fst).Nodup) t p
+
+private theorem UpITreeAt_mod (m : Mem 64) (p : BitVec 64) (tr : UpCTrie) :
+    UpITreeAt m p (.mod tr) =
+      (p ≠ 0#64 ∧ isTaggedScalar p = false ∧
+       (∃ hdr : LeanObjHdr, hdr.tag = 0#8 ∧ UpHdrAt m p hdr) ∧
+       ∃ trP : BitVec 64, UpCell64 m (p + 16#64) trP ∧ UpCTrieAt m trP tr) := by
+  unfold UpITreeAt; rw [WellFounded.fix_eq]
+
+private theorem UpITreeAt_merged (m : Mem 64) (p : BitVec 64) (k : LkName)
+    (val? : Option (BitVec 64)) (cs : List (BitVec 64 × UpITree)) :
+    UpITreeAt m p (.merged k val? cs) =
+      (p ≠ 0#64 ∧ isTaggedScalar p = false ∧
+       (∃ hdr : LeanObjHdr, hdr.tag = 1#8 ∧ UpHdrAt m p hdr) ∧
+       ∃ (kp optP csP : BitVec 64),
+         UpCell64 m (p + 8#64) kp ∧ UpNameAt m kp k ∧
+         UpCell64 m (p + 16#64) optP ∧ UpOptPairValAt m optP val? ∧
+         UpCell64 m (p + 24#64) csP ∧
+         UpTrieChildrenAt m true csP (upITreeChildPairs cs) ∧
+         (∀ q, q ∈ cs → UpITreeAt m q.1 q.2) ∧
+         (cs.map Prod.fst).Nodup) := by
+  unfold UpITreeAt; rw [WellFounded.fix_eq]
+
+private theorem UpITreeAt_lazy (m : Mem 64) (p : BitVec 64) (k : LkName)
+    (val? : Option (BitVec 64)) (cs? : Option (List (BitVec 64 × UpITree))) :
+    UpITreeAt m p (.lazy k val? cs?) =
+      (p ≠ 0#64 ∧ isTaggedScalar p = false ∧
+       (∃ hdr : LeanObjHdr, hdr.tag = 2#8 ∧ UpHdrAt m p hdr) ∧
+       ∃ (kp optP thP : BitVec 64),
+         UpCell64 m (p + 8#64) kp ∧ UpNameAt m kp k ∧
+         UpCell64 m (p + 16#64) optP ∧ UpOptPairValAt m optP val? ∧
+         UpCell64 m (p + 24#64) thP ∧
+         thP ≠ 0#64 ∧ isTaggedScalar thP = false ∧
+         (∃ thdr : LeanObjHdr, thdr.tag = 251#8 ∧ UpHdrAt m thP thdr) ∧
+         match cs? with
+         | none => UpCell64 m (thP + 8#64) 0#64
+         | some cs =>
+           ∃ csP : BitVec 64, csP ≠ 0#64 ∧ UpCell64 m (thP + 8#64) csP ∧
+             UpTrieChildrenAt m true csP (upITreeChildPairs cs) ∧
+             (∀ q, q ∈ cs → UpITreeAt m q.1 q.2) ∧
+             (cs.map Prod.fst).Nodup) := by
+  unfold UpITreeAt; rw [WellFounded.fix_eq]; cases cs? <;> rfl
 
 @[expose] def lkUpITreeFindSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (_pool, tree, pathBuf, idx, ()) m Q _ =>
@@ -1086,7 +1170,7 @@ theorem lk_up_itree_find_wp (Γ : Env)
     dsimp only [Blocks.get] at hile hcur hres ⊢
     cases curT with
     | mod tr =>
-      unfold UpITreeAt at hcur
+      rw [UpITreeAt_mod] at hcur
       rcases hcur with ⟨ht0, htns, ⟨hdr, htg, ⟨Fh, hmh⟩⟩, trP, ⟨Ftr, hctr⟩, htr⟩
       conv at hres => lhs; unfold upITreeFindPure
       rw [← hres] at hQ
@@ -1104,7 +1188,7 @@ theorem lk_up_itree_find_wp (Γ : Env)
               apply wp_call_of_spec; apply hCTrie; dsimp only [vals, Arg.val, lkUpCTrieFindSpec]
               exact ⟨tr, pPtrs, pNms, htr, hile, hplen, hplt, hPath, hQ⟩
     | merged k val? cs =>
-      unfold UpITreeAt at hcur
+      rw [UpITreeAt_merged] at hcur
       rcases hcur with ⟨ht0, htns, ⟨hdr, htg, ⟨Fh, hmh⟩⟩, _, optP, csP, _, _,
         ⟨Fopt, hcopt⟩, hOpt, ⟨Fcs, hccs⟩, hCh, hSubs, _⟩
       sym => fsteps_nogrp; ftactic =>
@@ -1199,7 +1283,7 @@ theorem lk_up_itree_find_wp (Γ : Env)
                       ⟨by dsimp only; rw [hm1_tn]; omega, hSubs (nxt, sub) hsubMem, hres⟩
                       (by rw [sep_emp])
     | lazy k val? cs? =>
-      unfold UpITreeAt at hcur
+      rw [UpITreeAt_lazy] at hcur
       rcases hcur with ⟨ht0, htns, ⟨hdr, htg, ⟨Fh, hmh⟩⟩, _, optP, thP, _, _,
         ⟨Fopt, hcopt⟩, hOpt, ⟨Fth, hcth⟩, hth0, hthns, ⟨thdr, thtg, ⟨Fthh, hmth⟩⟩, hThVal⟩
       sym => fsteps_nogrp; ftactic =>
@@ -1339,7 +1423,7 @@ theorem lk_up_ctrie_find_noalloc_wp (Γ : Env)
     dsimp only [Blocks.get] at hile hcur hres ⊢
     cases curT with
     | leaf k v =>
-      unfold UpCTrieAt at hcur
+      rw [UpCTrieAt_leaf] at hcur
       rcases hcur with ⟨ht0, htns, ⟨hdr, htg, ⟨Fh, hmh⟩⟩, _, _, ⟨Fv, hcv⟩, _⟩
       sym => fsteps_nogrp; ftactic =>
         apply wp_call_of_spec; apply hPtr; dsimp only [vals, Arg.val, lkUpIsPtrSpec]
@@ -1362,7 +1446,7 @@ theorem lk_up_ctrie_find_noalloc_wp (Γ : Env)
             rw [hpred] at hres; dsimp only [upCTrieFindPure] at hres; rw [← hres] at hQ
             sym => fsteps
     | inner k cs =>
-      unfold UpCTrieAt at hcur
+      rw [UpCTrieAt_inner] at hcur
       rcases hcur with ⟨ht0, htns, ⟨hdr, htg, ⟨Fh, hmh⟩⟩, _, arrP, _, _, ⟨Fa, hca⟩, hCh, hSubs, _⟩
       sym => fsteps_nogrp; ftactic =>
         apply wp_call_of_spec; apply hPtr; dsimp only [vals, Arg.val, lkUpIsPtrSpec]
@@ -1421,7 +1505,7 @@ theorem lk_up_ctrie_find_noalloc_wp (Γ : Env)
                         ⟨by dsimp only; rw [hm1_tn]; omega, hSubs (nxt, sub) hsubMem, hres⟩
                         (by rw [sep_emp])
     | node k v cs =>
-      unfold UpCTrieAt at hcur
+      rw [UpCTrieAt_node] at hcur
       rcases hcur with ⟨ht0, htns, ⟨hdr, htg, ⟨Fh, hmh⟩⟩, _, arrP, _, _, ⟨Fv, hcv⟩, ⟨Fa, hca⟩,
         hCh, hSubs, _⟩
       sym => fsteps_nogrp; ftactic =>
@@ -1515,7 +1599,7 @@ theorem lk_up_itree_find_noalloc_wp (Γ : Env)
     dsimp only [Blocks.get] at hile hcur hres ⊢
     cases curT with
     | mod tr =>
-      unfold UpITreeAt at hcur
+      rw [UpITreeAt_mod] at hcur
       rcases hcur with ⟨ht0, htns, ⟨hdr, htg, ⟨Fh, hmh⟩⟩, trP, ⟨Ftr, hctr⟩, htr⟩
       conv at hres => lhs; unfold upITreeFindPure
       rw [← hres] at hQ
@@ -1534,7 +1618,7 @@ theorem lk_up_itree_find_noalloc_wp (Γ : Env)
               dsimp only [vals, Arg.val, lkUpCTrieFindNoallocSpec]
               exact ⟨tr, nm, htr, hNm, hile, hQ⟩
     | merged k val? cs =>
-      unfold UpITreeAt at hcur
+      rw [UpITreeAt_merged] at hcur
       rcases hcur with ⟨ht0, htns, ⟨hdr, htg, ⟨Fh, hmh⟩⟩, _, optP, csP, _, _,
         ⟨Fopt, hcopt⟩, hOpt, ⟨Fcs, hccs⟩, hCh, hSubs, _⟩
       sym => fsteps_nogrp; ftactic =>
@@ -1630,7 +1714,7 @@ theorem lk_up_itree_find_noalloc_wp (Γ : Env)
                         ⟨by dsimp only; rw [hm1_tn]; omega, hSubs (nxt, sub) hsubMem, hres⟩
                         (by rw [sep_emp])
     | lazy k val? cs? =>
-      unfold UpITreeAt at hcur
+      rw [UpITreeAt_lazy] at hcur
       rcases hcur with ⟨ht0, htns, ⟨hdr, htg, ⟨Fh, hmh⟩⟩, _, optP, thP, _, _,
         ⟨Fopt, hcopt⟩, hOpt, ⟨Fth, hcth⟩, hth0, hthns, ⟨thdr, thtg, ⟨Fthh, hmth⟩⟩, hThVal⟩
       sym => fsteps_nogrp; ftactic =>
