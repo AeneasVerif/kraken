@@ -345,6 +345,7 @@ public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmGuestS03
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmGuestS04
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmGuestS05
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepBezierCert
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepBsp3D
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepDcel2D
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat.Bounds

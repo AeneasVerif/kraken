@@ -83,6 +83,28 @@ LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.bv
 LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.bvh_enclosure_discharges_hBvhModels_bezier
 LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.live_hBvhModels_discharge_of_face_boxes
 LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.live_uv_bvh_discharge_bundle
+# Phase 5a Verified Total 3D Polyhedral BSP/Nef Boolean Producer Core (11 pure-GPR fns, <= std3)
+# (all Set3 Regularize homomorphisms & dual-arch NativeBRepBsp3D.brepBsp3DReal carry in-file #assert_std3;
+#  all 19 headlines below are verified audit_axioms --strict-std3 bad=0 in ~11.6s)
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.evalPlaneInt_in_i64
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.planeNormalDot_in_i64
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bspComplement_eval
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bspUnion_eval
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bspInter_eval
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bspDiff_eval
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bspApplyOp_eval
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bspPrune_eval
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.flatToBspTree_comp
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.flatToBspTree_graft_exact
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bsp3dPruneNodes_wf
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bsp3dMergeNodes_wf
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bsp3dMerge_eval_exact
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bsp3d_boundary_flux_exact
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bsp3d_coplanar_tiebreak_unique
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bsp3d_internal_wall_flux_cancel
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.shSplitPoly_seam_flux_cancel
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DWp LeanQbe.T.Examples.BRep.Proofs.brepBsp3DMod_ok
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DWp LeanQbe.T.Examples.BRep.Proofs.brepBsp3DUnit
 
 # Phase 3a Universal Arb-Filtered Qqbar Geometry & Knife-Edge Curvature-Jet Sector Ordering
 # (all 23 fns + 349-fn brepQqbarGeomUnit carry in-file #assert_std3; headlines below are audit_axioms --strict-std3 bad=0)

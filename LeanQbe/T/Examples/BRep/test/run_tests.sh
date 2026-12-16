@@ -91,6 +91,16 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror \
   -o "$BUILD_DIR/verified_dcel2d_test"
 "$BUILD_DIR/verified_dcel2d_test"
 
+echo "=== 2d. Emitting & running Phase-5a 3D Polyhedral BSP/Nef Boolean verified x86-64 suite (10 exports / 12 verified fns) ==="
+BSP3D_S="$BUILD_DIR/verified_brep_bsp3d_x64.S"
+BSP3D_O="$BUILD_DIR/verified_brep_bsp3d_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepCertsAsm.lean --target bsp3d --out "$BSP3D_S")
+gcc -c "$BSP3D_S" -o "$BSP3D_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror \
+  "$SCRIPT_DIR/verified_bsp3d_test.c" "$BSP3D_O" \
+  -o "$BUILD_DIR/verified_bsp3d_test"
+"$BUILD_DIR/verified_bsp3d_test"
+
 echo "=== 3. Running FreeCAD adapter + TNP test suite (live verified x86-64) ==="
 make -C "$BREP_ROOT/adapters/freecad" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" all
 "$BUILD_DIR/freecad_adapter_test"
