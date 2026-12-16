@@ -393,7 +393,7 @@ def KModel.ofModel (p : Prob) (M₀ : Model p.sig) : KModel :=
     sorts := rarrayOfArrayD p.resolvedSorts .bool, syms := rarrayOfArrayD symList.toArray dummySym }
 
 /-- Canonical `Rat`-backed default `KModel` for a known sort/symbol table. -/
-def KModel.ratDefault (sorts : Array SmtSort) (funs : Array FunSig) : KModel :=
+noncomputable def KModel.ratDefault (sorts : Array SmtSort) (funs : Array FunSig) : KModel :=
   let dummySym : KSymEntry Rat (fun _ => PUnit) (fun _ => PUnit) := ⟨[], .bool, True⟩
   let symArr := funs.map fun fs =>
     let v := @Value.defaultOf Rat instRealFieldRat (fun _ => PUnit) (fun _ => PUnit)

@@ -6,11 +6,13 @@ module
 
 public import LeanQbe.T.Native.Qbe3Wp
 public import LeanQbe.T.Native.Qbe3WpWrap
+public import LeanQbe.T.Native.Qbe3WpDetFloatMod
 public import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Native.Std3Guard
 public meta import Lean
 public meta import LeanQbe.T.Native.Qbe3Wp
 public meta import LeanQbe.T.Native.Qbe3WpWrap
+public meta import LeanQbe.T.Native.Qbe3WpDetFloatMod
 public meta import LeanQbe.T.Native.ExecConfig
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -434,9 +436,263 @@ public theorem nativeProc_returns_of_evalQbe3Wp_wrapped_out1_zero_canon {P : Nat
   exact nativeProc_returns_of_evalQbe3Wp_wrapped_out1_zero hext hfresh houts hscr0 h3 hdom
     (qbe3PackBufs_fit_of_lens bs P.abi.scratch hfit) hle hwp' hrc' hbuf' hrem
 
+/-- Canonical-`mod`/`fn` `O(1)` wrapper around `qbe3WpSingleton_detFloatMod_in2Scr1`. -/
+public theorem qbe3WpSingleton_detFloatMod_in2Scr1_canon {P : NativeProc} {mod : LeanQbe.T.Module}
+    {fn : LeanQbe.T.Sym} {w : Nat} {outsSpec : Array (Nat × Nat)} {sb0 sb1 : SizedBytes}
+    (hmod : detFloatMod P.unit.mod = mod) (hfn : P.fn = fn)
+    (hext : P.unit.mod.externs = []) (hno : P.unit.mod.noStackAlloc = true)
+    (habi : P.abi = (Qbe3Layout.in2Scr1 w outsSpec).abi)
+    (hdom : P.dom (sizedInputs #[sb0, sb1]) = true)
+    (hfit : sb0.len + sb1.len + w ≤ qbe3MaxBytes) :
+    Qbe3WpSingleton mod fn sb0.toByteArray sb1.toByteArray (zeroByteArray w) := by
+  subst hmod; subst hfn
+  have h1 : #[sb0.toByteArray.data.toList, sb1.toByteArray.data.toList] =
+      sizedInputs #[sb0, sb1] := by
+    simp [sizedInputs, SizedBytes.toByteArray_data_toList]
+  exact qbe3WpSingleton_detFloatMod_in2Scr1 hext hno habi sb0.toByteArray sb1.toByteArray
+    (h1 ▸ hdom) (by simpa [sizedBytes_toByteArray_size] using hfit)
+
+/-- Canonical-`mod`/`fn` `O(1)` wrapper around `qbe3WpSingleton_detFloatMod_in1Scr2`. -/
+public theorem qbe3WpSingleton_detFloatMod_in1Scr2_canon {P : NativeProc} {mod : LeanQbe.T.Module}
+    {fn : LeanQbe.T.Sym} {w0 w1 : Nat} {sb0 : SizedBytes}
+    (hmod : detFloatMod P.unit.mod = mod) (hfn : P.fn = fn)
+    (hext : P.unit.mod.externs = []) (hno : P.unit.mod.noStackAlloc = true)
+    (habi : P.abi = (Qbe3Layout.in1Scr2 w0 w1).abi)
+    (hdom : P.dom (sizedInputs #[sb0]) = true)
+    (hfit : sb0.len + w0 + w1 ≤ qbe3MaxBytes) :
+    Qbe3WpSingleton mod fn sb0.toByteArray (zeroByteArray w0) (zeroByteArray w1) := by
+  subst hmod; subst hfn
+  have h1 : #[sb0.toByteArray.data.toList] = sizedInputs #[sb0] := by
+    simp [sizedInputs, SizedBytes.toByteArray_data_toList]
+  exact qbe3WpSingleton_detFloatMod_in1Scr2 hext hno habi sb0.toByteArray
+    (h1 ▸ hdom) (by simpa [sizedBytes_toByteArray_size] using hfit)
+
+/-- Canonical-`mod`/`fn` `O(1)` wrapper around `qbe3WpSingleton_detFloatMod_in3Scr0`. -/
+public theorem qbe3WpSingleton_detFloatMod_in3Scr0_canon {P : NativeProc} {mod : LeanQbe.T.Module}
+    {fn : LeanQbe.T.Sym} {sb0 sb1 sb2 : SizedBytes}
+    (hmod : detFloatMod P.unit.mod = mod) (hfn : P.fn = fn)
+    (hext : P.unit.mod.externs = []) (hno : P.unit.mod.noStackAlloc = true)
+    (habi : P.abi = Qbe3Layout.in3Scr0.abi)
+    (hdom : P.dom (sizedInputs #[sb0, sb1, sb2]) = true)
+    (hfit : sb0.len + sb1.len + sb2.len ≤ qbe3MaxBytes) :
+    Qbe3WpSingleton mod fn sb0.toByteArray sb1.toByteArray sb2.toByteArray := by
+  subst hmod; subst hfn
+  have h1 : #[sb0.toByteArray.data.toList, sb1.toByteArray.data.toList,
+      sb2.toByteArray.data.toList] = sizedInputs #[sb0, sb1, sb2] := by
+    simp [sizedInputs, SizedBytes.toByteArray_data_toList]
+  exact qbe3WpSingleton_detFloatMod_in3Scr0 hext hno habi sb0.toByteArray sb1.toByteArray
+    sb2.toByteArray (h1 ▸ hdom) (by simpa [sizedBytes_toByteArray_size] using hfit)
+
+/-- Canonical-`mod`/`fn` wrapper around `nativeProc_returns_of_detFloatMod_in2Scr1_noOut`. -/
+public theorem nativeProc_returns_of_detFloatMod_in2Scr1_noOut_canon {P : NativeProc}
+    {mod : LeanQbe.T.Module} {fn : LeanQbe.T.Sym} {w : Nat} {sb0 sb1 : SizedBytes} {rc : UInt64}
+    (hmod : detFloatMod P.unit.mod = mod) (hfn : P.fn = fn)
+    (hext : P.unit.mod.externs = [])
+    (habi : P.abi = (Qbe3Layout.in2Scr1 w #[]).abi)
+    (hdom : P.dom (sizedInputs #[sb0, sb1]) = true)
+    (hfit : sb0.len + sb1.len + w ≤ qbe3MaxBytes)
+    (hwp : Qbe3WpSingleton mod fn sb0.toByteArray sb1.toByteArray (zeroByteArray w))
+    (hrc : (evalQbe3Wp mod fn sb0.toByteArray sb1.toByteArray (zeroByteArray w) hwp).1 = rc) :
+    P.Returns (sizedInputs #[sb0, sb1]) ⟨rc.toBitVec, sizedOutputs #[]⟩ := by
+  subst hmod; subst hfn
+  exact nativeProc_returns_of_detFloatMod_in2Scr1_noOut hext habi hdom hfit hwp hrc
+
+/-- Canonical-`mod`/`fn` wrapper around `nativeProc_returns_of_detFloatMod_in2Scr1_out1`. -/
+public theorem nativeProc_returns_of_detFloatMod_in2Scr1_out1_canon {P : NativeProc}
+    {mod : LeanQbe.T.Module} {fn : LeanQbe.T.Sym} {w outLen : Nat} {sb0 sb1 : SizedBytes}
+    {rc : UInt64} {pfxLen pfxNat outNat : Nat}
+    (hmod : detFloatMod P.unit.mod = mod) (hfn : P.fn = fn)
+    (hext : P.unit.mod.externs = [])
+    (habi : P.abi = (Qbe3Layout.in2Scr1 w #[(0, outLen)]).abi)
+    (hdom : P.dom (sizedInputs #[sb0, sb1]) = true)
+    (hfit : sb0.len + sb1.len + w ≤ qbe3MaxBytes)
+    (hle : outLen ≤ w)
+    (hwp : Qbe3WpSingleton mod fn sb0.toByteArray sb1.toByteArray (zeroByteArray w))
+    (hrc : (evalQbe3Wp mod fn sb0.toByteArray sb1.toByteArray (zeroByteArray w) hwp).1 = rc)
+    (hb2 : (evalQbe3Wp mod fn sb0.toByteArray sb1.toByteArray (zeroByteArray w) hwp).2.2.2 =
+      paddedByteArray pfxLen pfxNat w)
+    (hrem : pfxNat % (Nat.shiftLeft 1 (8 * min outLen pfxLen)) =
+      outNat % (Nat.shiftLeft 1 (8 * outLen))) :
+    P.Returns (sizedInputs #[sb0, sb1]) ⟨rc.toBitVec, sizedOutputs #[⟨outLen, outNat⟩]⟩ := by
+  subst hmod; subst hfn
+  exact nativeProc_returns_of_detFloatMod_in2Scr1_out1 hext habi hdom hfit hle hwp hrc hb2 hrem
+
+/-- Canonical-`mod`/`fn` wrapper around `nativeProc_returns_of_detFloatMod_in2Scr1_out1_zero`. -/
+public theorem nativeProc_returns_of_detFloatMod_in2Scr1_out1_zero_canon {P : NativeProc}
+    {mod : LeanQbe.T.Module} {fn : LeanQbe.T.Sym} {w outLen : Nat} {sb0 sb1 : SizedBytes}
+    {rc : UInt64} {outNat : Nat}
+    (hmod : detFloatMod P.unit.mod = mod) (hfn : P.fn = fn)
+    (hext : P.unit.mod.externs = [])
+    (habi : P.abi = (Qbe3Layout.in2Scr1 w #[(0, outLen)]).abi)
+    (hdom : P.dom (sizedInputs #[sb0, sb1]) = true)
+    (hfit : sb0.len + sb1.len + w ≤ qbe3MaxBytes)
+    (hle : outLen ≤ w)
+    (hwp : Qbe3WpSingleton mod fn sb0.toByteArray sb1.toByteArray (zeroByteArray w))
+    (hrc : (evalQbe3Wp mod fn sb0.toByteArray sb1.toByteArray (zeroByteArray w) hwp).1 = rc)
+    (hb2 : (evalQbe3Wp mod fn sb0.toByteArray sb1.toByteArray (zeroByteArray w) hwp).2.2.2 =
+      zeroByteArray w)
+    (hrem : outNat % (Nat.shiftLeft 1 (8 * outLen)) = 0) :
+    P.Returns (sizedInputs #[sb0, sb1]) ⟨rc.toBitVec, sizedOutputs #[⟨outLen, outNat⟩]⟩ := by
+  subst hmod; subst hfn
+  exact nativeProc_returns_of_detFloatMod_in2Scr1_out1_zero hext habi hdom hfit hle hwp hrc hb2 hrem
+
+/-- Canonical-`mod`/`fn` wrapper around `nativeProc_returns_of_detFloatMod_in1Scr2`. -/
+public theorem nativeProc_returns_of_detFloatMod_in1Scr2_canon {P : NativeProc}
+    {mod : LeanQbe.T.Module} {fn : LeanQbe.T.Sym} {w0 w1 : Nat} {sb0 : SizedBytes} {rc : UInt64}
+    (hmod : detFloatMod P.unit.mod = mod) (hfn : P.fn = fn)
+    (hext : P.unit.mod.externs = [])
+    (habi : P.abi = (Qbe3Layout.in1Scr2 w0 w1).abi)
+    (hdom : P.dom (sizedInputs #[sb0]) = true)
+    (hfit : sb0.len + w0 + w1 ≤ qbe3MaxBytes)
+    (hwp : Qbe3WpSingleton mod fn sb0.toByteArray (zeroByteArray w0) (zeroByteArray w1))
+    (hrc : (evalQbe3Wp mod fn sb0.toByteArray (zeroByteArray w0) (zeroByteArray w1) hwp).1 = rc) :
+    P.Returns (sizedInputs #[sb0]) ⟨rc.toBitVec, sizedOutputs #[]⟩ := by
+  subst hmod; subst hfn
+  exact nativeProc_returns_of_detFloatMod_in1Scr2 hext habi hdom hfit hwp hrc
+
+/-- Canonical-`mod`/`fn` wrapper around `nativeProc_returns_of_detFloatMod_in3Scr0`. -/
+public theorem nativeProc_returns_of_detFloatMod_in3Scr0_canon {P : NativeProc}
+    {mod : LeanQbe.T.Module} {fn : LeanQbe.T.Sym} {sb0 sb1 sb2 : SizedBytes} {rc : UInt64}
+    (hmod : detFloatMod P.unit.mod = mod) (hfn : P.fn = fn)
+    (hext : P.unit.mod.externs = [])
+    (habi : P.abi = Qbe3Layout.in3Scr0.abi)
+    (hdom : P.dom (sizedInputs #[sb0, sb1, sb2]) = true)
+    (hfit : sb0.len + sb1.len + sb2.len ≤ qbe3MaxBytes)
+    (hwp : Qbe3WpSingleton mod fn sb0.toByteArray sb1.toByteArray sb2.toByteArray)
+    (hrc : (evalQbe3Wp mod fn sb0.toByteArray sb1.toByteArray sb2.toByteArray hwp).1 = rc) :
+    P.Returns (sizedInputs #[sb0, sb1, sb2]) ⟨rc.toBitVec, sizedOutputs #[]⟩ := by
+  subst hmod; subst hfn
+  exact nativeProc_returns_of_detFloatMod_in3Scr0 hext habi hdom hfit hwp hrc
+
+/-- Canonical-`wMod` + explicit-buffer wrapper around `qbe3WpSingleton_detFloatMod_wrapped`. -/
+public theorem qbe3WpSingleton_detFloatMod_wrapped_canon {P : NativeProc} {wMod : LeanQbe.T.Module}
+    {wrapNm : LeanQbe.T.Sym} {bs : Array SizedBytes} {b0 b1 b2 : ByteArray}
+    (hwMod : qbe3WrapMod (detFloatMod P.unit.mod) wrapNm P.fn bs.size P.abi.args.toList = wMod)
+    (hext : P.unit.mod.externs = []) (hno : P.unit.mod.noStackAlloc = true)
+    (hfresh : wrapNm ∉ P.unit.mod.fns.map LeanQbe.T.Fn.name)
+    (h3 : bs.size + P.abi.scratch.size ≤ 3)
+    (hdom : P.dom (sizedInputs bs) = true)
+    (hfit : qbe3PackSlotLen bs P.abi.scratch 0 + qbe3PackSlotLen bs P.abi.scratch 1 +
+            qbe3PackSlotLen bs P.abi.scratch 2 ≤ qbe3MaxBytes)
+    (hpack : qbe3PackBufs bs P.abi.scratch = (b0, b1, b2)) :
+    Qbe3WpSingleton wMod wrapNm b0 b1 b2 := by
+  subst hwMod
+  have h := qbe3WpSingleton_detFloatMod_wrapped hext hno hfresh h3 hdom
+    (qbe3PackBufs_fit_of_lens bs P.abi.scratch hfit)
+  simpa [hpack] using h
+
+/-- Canonical-`wMod` + explicit-buffer wrapper around
+`nativeProc_returns_of_detFloatMod_wrapped_noOut`. -/
+public theorem nativeProc_returns_of_detFloatMod_wrapped_noOut_canon {P : NativeProc}
+    {wMod : LeanQbe.T.Module} {wrapNm : LeanQbe.T.Sym} {bs : Array SizedBytes}
+    {b0 b1 b2 : ByteArray} {rc : UInt64}
+    (hwMod : qbe3WrapMod (detFloatMod P.unit.mod) wrapNm P.fn bs.size P.abi.args.toList = wMod)
+    (hext : P.unit.mod.externs = [])
+    (hfresh : wrapNm ∉ P.unit.mod.fns.map LeanQbe.T.Fn.name)
+    (houts : P.abi.outs = #[])
+    (h3 : bs.size + P.abi.scratch.size ≤ 3)
+    (hdom : P.dom (sizedInputs bs) = true)
+    (hfit : qbe3PackSlotLen bs P.abi.scratch 0 + qbe3PackSlotLen bs P.abi.scratch 1 +
+            qbe3PackSlotLen bs P.abi.scratch 2 ≤ qbe3MaxBytes)
+    (hpack : qbe3PackBufs bs P.abi.scratch = (b0, b1, b2))
+    (hwp : Qbe3WpSingleton wMod wrapNm b0 b1 b2)
+    (hrc : (evalQbe3Wp wMod wrapNm b0 b1 b2 hwp).1 = rc) :
+    P.Returns (sizedInputs bs) ⟨rc.toBitVec, sizedOutputs #[]⟩ := by
+  subst hwMod
+  have hwp' : let p := qbe3PackBufs bs P.abi.scratch
+      Qbe3WpSingleton (qbe3WrapMod (detFloatMod P.unit.mod) wrapNm P.fn bs.size P.abi.args.toList)
+        wrapNm p.1 p.2.1 p.2.2 := by simpa [hpack] using hwp
+  have hrc' : let p := qbe3PackBufs bs P.abi.scratch
+      (evalQbe3Wp (qbe3WrapMod (detFloatMod P.unit.mod) wrapNm P.fn bs.size P.abi.args.toList)
+        wrapNm p.1 p.2.1 p.2.2 hwp').1 = rc := by
+    dsimp only; revert hwp'; rw [hpack]; intro _; exact hrc
+  exact nativeProc_returns_of_detFloatMod_wrapped_noOut hext hfresh houts h3 hdom
+    (qbe3PackBufs_fit_of_lens bs P.abi.scratch hfit) hwp' hrc'
+
+/-- Canonical-`wMod` + explicit-buffer wrapper around
+`nativeProc_returns_of_detFloatMod_wrapped_out1`. -/
+public theorem nativeProc_returns_of_detFloatMod_wrapped_out1_canon {P : NativeProc}
+    {wMod : LeanQbe.T.Module} {wrapNm : LeanQbe.T.Sym} {bs : Array SizedBytes}
+    {b0 b1 b2 : ByteArray} {outLen w : Nat} {rc : UInt64} {pfxLen pfxNat outNat : Nat}
+    (hwMod : qbe3WrapMod (detFloatMod P.unit.mod) wrapNm P.fn bs.size P.abi.args.toList = wMod)
+    (hext : P.unit.mod.externs = [])
+    (hfresh : wrapNm ∉ P.unit.mod.fns.map LeanQbe.T.Fn.name)
+    (houts : P.abi.outs = #[(0, outLen)])
+    (hscr0 : P.abi.scratch[0]? = some w)
+    (h3 : bs.size + P.abi.scratch.size ≤ 3)
+    (hdom : P.dom (sizedInputs bs) = true)
+    (hfit : qbe3PackSlotLen bs P.abi.scratch 0 + qbe3PackSlotLen bs P.abi.scratch 1 +
+            qbe3PackSlotLen bs P.abi.scratch 2 ≤ qbe3MaxBytes)
+    (hle : outLen ≤ w)
+    (hpack : qbe3PackBufs bs P.abi.scratch = (b0, b1, b2))
+    (hwp : Qbe3WpSingleton wMod wrapNm b0 b1 b2)
+    (hrc : (evalQbe3Wp wMod wrapNm b0 b1 b2 hwp).1 = rc)
+    (hbuf : qbe3OutBuf (evalQbe3Wp wMod wrapNm b0 b1 b2 hwp) bs.size =
+      paddedByteArray pfxLen pfxNat w)
+    (hrem : pfxNat % (Nat.shiftLeft 1 (8 * min outLen pfxLen)) =
+      outNat % (Nat.shiftLeft 1 (8 * outLen))) :
+    P.Returns (sizedInputs bs) ⟨rc.toBitVec, sizedOutputs #[⟨outLen, outNat⟩]⟩ := by
+  subst hwMod
+  have hwp' : let p := qbe3PackBufs bs P.abi.scratch
+      Qbe3WpSingleton (qbe3WrapMod (detFloatMod P.unit.mod) wrapNm P.fn bs.size P.abi.args.toList)
+        wrapNm p.1 p.2.1 p.2.2 := by simpa [hpack] using hwp
+  have hrc' : let p := qbe3PackBufs bs P.abi.scratch
+      (evalQbe3Wp (qbe3WrapMod (detFloatMod P.unit.mod) wrapNm P.fn bs.size P.abi.args.toList)
+        wrapNm p.1 p.2.1 p.2.2 hwp').1 = rc := by
+    dsimp only; revert hwp'; rw [hpack]; intro _; exact hrc
+  have hbuf' : let p := qbe3PackBufs bs P.abi.scratch
+      qbe3OutBuf (evalQbe3Wp (qbe3WrapMod (detFloatMod P.unit.mod) wrapNm P.fn bs.size
+        P.abi.args.toList) wrapNm p.1 p.2.1 p.2.2 hwp') bs.size =
+        paddedByteArray pfxLen pfxNat w := by
+    dsimp only; clear hrc'; revert hwp'; rw [hpack]; intro _; exact hbuf
+  exact nativeProc_returns_of_detFloatMod_wrapped_out1 hext hfresh houts hscr0 h3 hdom
+    (qbe3PackBufs_fit_of_lens bs P.abi.scratch hfit) hle hwp' hrc' hbuf' hrem
+
+/-- Canonical-`wMod` + explicit-buffer wrapper around
+`nativeProc_returns_of_detFloatMod_wrapped_out1_zero`. -/
+public theorem nativeProc_returns_of_detFloatMod_wrapped_out1_zero_canon {P : NativeProc}
+    {wMod : LeanQbe.T.Module} {wrapNm : LeanQbe.T.Sym} {bs : Array SizedBytes}
+    {b0 b1 b2 : ByteArray} {outLen w : Nat} {rc : UInt64} {outNat : Nat}
+    (hwMod : qbe3WrapMod (detFloatMod P.unit.mod) wrapNm P.fn bs.size P.abi.args.toList = wMod)
+    (hext : P.unit.mod.externs = [])
+    (hfresh : wrapNm ∉ P.unit.mod.fns.map LeanQbe.T.Fn.name)
+    (houts : P.abi.outs = #[(0, outLen)])
+    (hscr0 : P.abi.scratch[0]? = some w)
+    (h3 : bs.size + P.abi.scratch.size ≤ 3)
+    (hdom : P.dom (sizedInputs bs) = true)
+    (hfit : qbe3PackSlotLen bs P.abi.scratch 0 + qbe3PackSlotLen bs P.abi.scratch 1 +
+            qbe3PackSlotLen bs P.abi.scratch 2 ≤ qbe3MaxBytes)
+    (hle : outLen ≤ w)
+    (hpack : qbe3PackBufs bs P.abi.scratch = (b0, b1, b2))
+    (hwp : Qbe3WpSingleton wMod wrapNm b0 b1 b2)
+    (hrc : (evalQbe3Wp wMod wrapNm b0 b1 b2 hwp).1 = rc)
+    (hbuf : qbe3OutBuf (evalQbe3Wp wMod wrapNm b0 b1 b2 hwp) bs.size = zeroByteArray w)
+    (hrem : outNat % (Nat.shiftLeft 1 (8 * outLen)) = 0) :
+    P.Returns (sizedInputs bs) ⟨rc.toBitVec, sizedOutputs #[⟨outLen, outNat⟩]⟩ := by
+  subst hwMod
+  have hwp' : let p := qbe3PackBufs bs P.abi.scratch
+      Qbe3WpSingleton (qbe3WrapMod (detFloatMod P.unit.mod) wrapNm P.fn bs.size P.abi.args.toList)
+        wrapNm p.1 p.2.1 p.2.2 := by simpa [hpack] using hwp
+  have hrc' : let p := qbe3PackBufs bs P.abi.scratch
+      (evalQbe3Wp (qbe3WrapMod (detFloatMod P.unit.mod) wrapNm P.fn bs.size P.abi.args.toList)
+        wrapNm p.1 p.2.1 p.2.2 hwp').1 = rc := by
+    dsimp only; revert hwp'; rw [hpack]; intro _; exact hrc
+  have hbuf' : let p := qbe3PackBufs bs P.abi.scratch
+      qbe3OutBuf (evalQbe3Wp (qbe3WrapMod (detFloatMod P.unit.mod) wrapNm P.fn bs.size
+        P.abi.args.toList) wrapNm p.1 p.2.1 p.2.2 hwp') bs.size = zeroByteArray w := by
+    dsimp only; clear hrc'; revert hwp'; rw [hpack]; intro _; exact hbuf
+  exact nativeProc_returns_of_detFloatMod_wrapped_out1_zero hext hfresh houts hscr0 h3 hdom
+    (qbe3PackBufs_fit_of_lens bs P.abi.scratch hfit) hle hwp' hrc' hbuf' hrem
+
 public section
 /-- Attribute registering a `unit.mod.opsDet = true` proof for `O(1)` lookup in `Qbe3WpElab`. -/
 syntax (name := qbeOpsDetAttr) "qbe_ops_det" (ppSpace ident)? : attr
+/-- Attribute registering a `unit.mod.noStackAlloc = true` proof for `O(1)` lookup in
+`Qbe3WpElab`'s `detFloatMod` path. -/
+syntax (name := qbeNoStackAllocAttr) "qbe_no_stack_alloc" (ppSpace ident)? : attr
+/-- Attribute registering a pre-defined `detFloatMod unit.mod` constant for `O(1)` imported
+JIT code-cache hits in `Qbe3WpElab`. -/
+syntax (name := qbeDetFloatModAttr) "qbe_det_float_mod" (ppSpace ident)? : attr
 end
 
 #assert_std3 qbeUnit_opsDet_of_exprOpsDet
@@ -468,6 +724,18 @@ end
 #assert_std3 nativeProc_returns_of_evalQbe3Wp_wrapped_noOut_canon
 #assert_std3 nativeProc_returns_of_evalQbe3Wp_wrapped_out1_canon
 #assert_std3 nativeProc_returns_of_evalQbe3Wp_wrapped_out1_zero_canon
+#assert_std3 qbe3WpSingleton_detFloatMod_in2Scr1_canon
+#assert_std3 qbe3WpSingleton_detFloatMod_in1Scr2_canon
+#assert_std3 qbe3WpSingleton_detFloatMod_in3Scr0_canon
+#assert_std3 nativeProc_returns_of_detFloatMod_in2Scr1_noOut_canon
+#assert_std3 nativeProc_returns_of_detFloatMod_in2Scr1_out1_canon
+#assert_std3 nativeProc_returns_of_detFloatMod_in2Scr1_out1_zero_canon
+#assert_std3 nativeProc_returns_of_detFloatMod_in1Scr2_canon
+#assert_std3 nativeProc_returns_of_detFloatMod_in3Scr0_canon
+#assert_std3 qbe3WpSingleton_detFloatMod_wrapped_canon
+#assert_std3 nativeProc_returns_of_detFloatMod_wrapped_noOut_canon
+#assert_std3 nativeProc_returns_of_detFloatMod_wrapped_out1_canon
+#assert_std3 nativeProc_returns_of_detFloatMod_wrapped_out1_zero_canon
 
 /-! ## 2. `MetaM` Zero-Axiom `evalQbe3Wp` Proof-Term Builder -/
 
@@ -524,6 +792,92 @@ initialize registerBuiltinAttribute {
     setEnv (qbeOpsDetExt.addEntry env { unitConst := uc, thmConst := decl })
 }
 
+/-- Persistent registry of `@[qbe_no_stack_alloc]` theorems (`unit.mod.noStackAlloc = true`). -/
+initialize qbeNoStackAllocExt :
+    SimplePersistentEnvExtension QbeOpsDetEntry (Array QbeOpsDetEntry) ←
+  registerSimplePersistentEnvExtension {
+    name := `LeanQbe.T.Native.qbeNoStackAllocExt
+    addEntryFn := fun arr e => arr.push e
+    addImportedFn := fun xss => xss.foldl (init := #[]) (· ++ ·)
+  }
+
+/-- Look up a registered `unit.mod.noStackAlloc = true` theorem for `unitConst` (newest first). -/
+def findQbeNoStackAlloc? (env : Environment) (unitConst : Name) : Option Name :=
+  if unitConst == .anonymous then none
+  else (qbeNoStackAllocExt.getState env).reverse.findSome? fun e =>
+    if e.unitConst == unitConst then some e.thmConst else none
+
+initialize registerBuiltinAttribute {
+  ref := by exact decl_name%
+  name := `qbeNoStackAllocAttr
+  descr := "Register a `unit.mod.noStackAlloc = true` proof for `Qbe3WpElab`'s `detFloatMod` path"
+  applicationTime := .afterTypeChecking
+  add := fun decl stx kind => do
+    unless kind == .global do
+      throwError "qbe_no_stack_alloc: attribute must be global"
+    let env ← getEnv
+    let env' := env.setExporting false
+    let some ci := env'.find? decl | throwError "qbe_no_stack_alloc: unknown `{decl}`"
+    let explicitUnit ← if stx[1].isNone then pure none else
+      some <$> Elab.realizeGlobalConstNoOverloadWithInfo stx[1][0]
+    let inferredUnit : Option Name :=
+      match ci.type.consumeMData.getAppFnArgs with
+      | (``Eq, #[_, lhs, _]) =>
+        match lhs.consumeMData.getAppFnArgs with
+        | (``LeanQbe.T.Module.noStackAlloc, #[m]) =>
+          match m.consumeMData.getAppFnArgs with
+          | (``QbeUnit.mod, #[u]) => unitConst? env u
+          | _ => none
+        | _ => none
+      | _ => none
+    let some uc := explicitUnit.orElse (fun _ => inferredUnit)
+      | throwError "qbe_no_stack_alloc: cannot determine `QbeUnit` constant for `{decl}`"
+    setEnv (qbeNoStackAllocExt.addEntry env { unitConst := uc, thmConst := decl })
+}
+
+/-- Persistent registry of `@[qbe_det_float_mod]` constants (`detFloatMod unit.mod`). -/
+initialize qbeDetFloatModExt :
+    SimplePersistentEnvExtension QbeOpsDetEntry (Array QbeOpsDetEntry) ←
+  registerSimplePersistentEnvExtension {
+    name := `LeanQbe.T.Native.qbeDetFloatModExt
+    addEntryFn := fun arr e => arr.push e
+    addImportedFn := fun xss => xss.foldl (init := #[]) (· ++ ·)
+  }
+
+/-- Look up a registered `detFloatMod unit.mod` constant for `unitConst` (newest first). -/
+def findQbeDetFloatMod? (env : Environment) (unitConst : Name) : Option Name :=
+  if unitConst == .anonymous then none
+  else (qbeDetFloatModExt.getState env).reverse.findSome? fun e =>
+    if e.unitConst == unitConst then some e.thmConst else none
+
+initialize registerBuiltinAttribute {
+  ref := by exact decl_name%
+  name := `qbeDetFloatModAttr
+  descr := "Register a pre-defined `detFloatMod unit.mod` constant for `Qbe3WpElab`"
+  applicationTime := .afterTypeChecking
+  add := fun decl stx kind => do
+    unless kind == .global do
+      throwError "qbe_det_float_mod: attribute must be global"
+    let env ← getEnv
+    let env' := env.setExporting false
+    let some ci := env'.find? decl | throwError "qbe_det_float_mod: unknown `{decl}`"
+    let explicitUnit ← if stx[1].isNone then pure none else
+      some <$> Elab.realizeGlobalConstNoOverloadWithInfo stx[1][0]
+    let inferredUnit : Option Name :=
+      match ci.value? with
+      | some val =>
+        match val.consumeMData.getAppFnArgs with
+        | (``detFloatMod, #[m]) =>
+          match m.consumeMData.getAppFnArgs with
+          | (``QbeUnit.mod, #[u]) => unitConst? env u
+          | _ => none
+        | _ => none
+      | none => none
+    let some uc := explicitUnit.orElse (fun _ => inferredUnit)
+      | throwError "qbe_det_float_mod: cannot determine `QbeUnit` constant for `{decl}`"
+    setEnv (qbeDetFloatModExt.addEntry env { unitConst := uc, thmConst := decl })
+}
+
 private inductive Qbe3CallShape where
   | directIn2Scr1 (w : Nat) (outLen? : Option Nat)
   | directIn1Scr2 (w0 w1 : Nat)
@@ -541,6 +895,7 @@ structure Qbe3BatchPrep where
   numIns : Nat
   hext : Lean.Expr
   hdet : Lean.Expr
+  useDetFloat : Bool := false
   private shape : Qbe3CallShape
   wrapNm : String := ""
   hfresh? : Option Lean.Expr := none
@@ -603,20 +958,25 @@ private def findLocalModConst? (env : Environment) (modVal : Lean.Expr) : Option
       | .defnInfo v => if v.value == modVal then some nm else none
       | _ => none
 
-/-- Recover a monomorphic `Module` constant from a registered `@[qbe_ops_det]` theorem type
-`Module.opsDet <mc> = true`, when present. -/
-private def extractModConstFromOpsDet? (env : Environment) (uc : Name) : Option Lean.Expr := do
-  let thm ← findQbeOpsDet? env uc
-  let ci ← env.find? thm
-  match ci.type.consumeMData.getAppFnArgs with
-  | (``Eq, #[_, lhs, _]) =>
-    match lhs.consumeMData.getAppFnArgs with
-    | (``LeanQbe.T.Module.opsDet, #[m]) =>
-      match m.consumeMData with
-      | .const mc [] => some (mkConst mc)
+/-- Recover a monomorphic `Module` constant from a registered `@[qbe_ops_det]` or
+`@[qbe_no_stack_alloc]` theorem type, when present. -/
+private def extractModConstFromOpsDet? (env : Environment) (uc : Name) : Option Lean.Expr :=
+  let fromThm (thm? : Option Name) (predConst : Name) : Option Lean.Expr := do
+    let thm ← thm?
+    let ci ← env.find? thm
+    match ci.type.consumeMData.getAppFnArgs with
+    | (``Eq, #[_, lhs, _]) =>
+      match lhs.consumeMData.getAppFnArgs with
+      | (c, #[m]) =>
+        if c == predConst then
+          match m.consumeMData with
+          | .const mc [] => some (mkConst mc)
+          | _ => none
+        else none
       | _ => none
     | _ => none
-  | _ => none
+  (fromThm (findQbeOpsDet? env uc) ``LeanQbe.T.Module.opsDet).orElse fun _ =>
+    fromThm (findQbeNoStackAlloc? env uc) ``LeanQbe.T.Module.noStackAlloc
 
 /-- Ensure `modVal : Module` is represented by a monomorphic `Expr.const c []` so the in-kernel
 `evalQbe3Wp` PHOAS JIT bridge receives a constant name (reusing any matching local `def` or
@@ -633,16 +993,32 @@ private def ensureModConst (modVal : Lean.Expr) : MetaM Lean.Expr := do
       value := modVal, hints := .abbrev, safety := .safe })
     return mkConst nm
 
-private def resolveOpsDetProof (env : Environment) (unit modE : Lean.Expr) (uc : Name) :
-    MetaM Lean.Expr := do
+private def tryResolveOpsDetProof (env : Environment) (unit modE : Lean.Expr) (uc : Name) :
+    MetaM (Option Lean.Expr) := do
   if let some thm := findQbeOpsDet? env uc then
     let c := mkConst thm
     let expTy ← mkEq (mkApp (mkConst ``LeanQbe.T.Module.opsDet) modE) (mkConst ``Bool.true)
     if (Kernel.check env {} c >>= fun ty => Kernel.isDefEq env {} ty expTy) matches .ok true then
+      return some c
+  -- Skip expensive `exprOpsDet` walk when the unit is explicitly registered for `detFloatMod`.
+  if (findQbeNoStackAlloc? env uc).isSome || (findQbeDetFloatMod? env uc).isSome then
+    return none
+  if (← kWhnf env (mkApp (mkConst ``LeanQbe.T.Module.exprOpsDet) modE)).isConstOf ``Bool.true then
+    return some (mkApp2 (mkConst ``qbeUnit_opsDet_of_exprOpsDet) unit
+      (← mkEqRefl (mkConst ``Bool.true)))
+  return none
+
+private def resolveNoStackAllocProof (env : Environment) (unit modE : Lean.Expr) (uc : Name) :
+    MetaM Lean.Expr := do
+  if let some thm := findQbeNoStackAlloc? env uc then
+    let c := mkConst thm
+    let expTy ← mkEq (mkApp (mkConst ``LeanQbe.T.Module.noStackAlloc) modE) (mkConst ``Bool.true)
+    if (Kernel.check env {} c >>= fun ty => Kernel.isDefEq env {} ty expTy) matches .ok true then
       return c
-  kBoolTrue env "module is not operationally deterministic (`opsDet`)"
-    (mkApp (mkConst ``LeanQbe.T.Module.exprOpsDet) modE)
-  return mkApp2 (mkConst ``qbeUnit_opsDet_of_exprOpsDet) unit (← mkEqRefl (mkConst ``Bool.true))
+  kBoolTrue env "module uses `stackalloc` (`noStackAlloc` required for `detFloatMod`)"
+    (mkApp (mkConst ``moduleExprNoStackAlloc) modE)
+  return mkApp2 (mkConst ``qbeUnit_noStackAlloc_of_exprNoStackAlloc) unit
+    (← mkEqRefl (mkConst ``Bool.true))
 
 private def mkFreshWrapName (env : Environment) (modE : Lean.Expr) :
     MetaM (String × Lean.Expr) := do
@@ -660,8 +1036,10 @@ private def mkFreshWrapName (env : Environment) (modE : Lean.Expr) :
 private def mkDecideLeProof (a b : Lean.Expr) : MetaM Lean.Expr := do
   return mkApp3 (mkConst ``Nat.le_of_ble_eq_true) a b (← mkEqRefl (mkConst ``Bool.true))
 
-/-- Hoist per-unit/per-proc `Qbe3Wp` preparation once per `runExecBatch`. May register one
-transparent safe `Module` helper `def` when `qbe3WrapMod` or an anonymous `QbeUnit` is used. -/
+/-- Hoist per-unit/per-proc `Qbe3Wp` preparation once per `runExecBatch`. Uses `opsDet` directly
+for integer modules and falls back to `detFloatMod` for floating-point/SIMD `noStackAlloc` modules.
+May register one transparent safe `Module` helper `def` when `qbe3WrapMod`, uncached `detFloatMod`,
+or an anonymous `QbeUnit` is used. -/
 def prepareQbe3Batch (proc unit modE : Lean.Expr) (uc : Name)
     (fn : String) (abi : NativeAbi) (numIns : Nat) : MetaM Qbe3BatchPrep := do
   let env := (← getEnv).setExporting false
@@ -673,21 +1051,29 @@ def prepareQbe3Batch (proc unit modE : Lean.Expr) (uc : Name)
     | some mc => if eqDef mc rawMod then mc else rawMod
     | none => rawMod
   let hext ← kExternsEmpty env baseMod
-  let hdet ← resolveOpsDetProof env unitCanon baseMod uc
+  let (useDetFloat, hdet, targetMod) ← match ← tryResolveOpsDetProof env unitCanon baseMod uc with
+    | some hOps => pure (false, hOps, baseMod)
+    | none =>
+      let hno ← resolveNoStackAllocProof env unitCanon baseMod uc
+      let detApp := mkApp (mkConst ``detFloatMod) baseMod
+      let detMod := match findQbeDetFloatMod? env uc with
+        | some dc => if eqDef (mkConst dc) detApp then mkConst dc else detApp
+        | none => detApp
+      pure (true, hno, detMod)
   let shape ← classifyQbe3Shape abi numIns
   match shape with
   | .wrapped _ =>
     let (wrapNm, hfresh) ← mkFreshWrapName env baseMod
     let argsListE := mkApp2 (mkConst ``Array.toList [Level.zero]) (mkConst ``NativeArg)
       (mkApp (mkConst ``NativeAbi.args) (mkApp (mkConst ``NativeProc.abi) proc))
-    let wModVal := mkApp5 (mkConst ``qbe3WrapMod) baseMod (mkStrLit wrapNm) (mkStrLit fn)
+    let wModVal := mkApp5 (mkConst ``qbe3WrapMod) targetMod (mkStrLit wrapNm) (mkStrLit fn)
       (mkRawNatLit numIns) argsListE
     let callModConst ← ensureModConst wModVal
-    return { proc, unitCanon, callModConst, fn, abi, numIns, hext, hdet, shape,
+    return { proc, unitCanon, callModConst, fn, abi, numIns, hext, hdet, useDetFloat, shape,
              wrapNm, hfresh? := some hfresh }
   | _ =>
-    let callModConst ← ensureModConst baseMod
-    return { proc, unitCanon, callModConst, fn, abi, numIns, hext, hdet, shape }
+    let callModConst ← ensureModConst targetMod
+    return { proc, unitCanon, callModConst, fn, abi, numIns, hext, hdet, useDetFloat, shape }
 
 private def mkSbExpr (b : ByteArray) : Lean.Expr :=
   mkApp2 (mkConst ``SizedBytes.mk) (mkRawNatLit b.size) (mkRawNatLit (encodeByteArray b))
@@ -806,7 +1192,9 @@ def runQbe3Item (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
       let sumE := mkNatAdd (mkNatAdd (mkApp (mkConst ``SizedBytes.len) sb0E)
         (mkApp (mkConst ``SizedBytes.len) sb1E)) (mkRawNatLit w)
       let hfit ← mkDecideLeProof sumE maxE
-      let hwp := mkAppN (mkConst ``qbe3WpSingleton_of_in2Scr1_canon)
+      let hwpC := if prep.useDetFloat then ``qbe3WpSingleton_detFloatMod_in2Scr1_canon
+        else ``qbe3WpSingleton_of_in2Scr1_canon
+      let hwp := mkAppN (mkConst hwpC)
         #[prep.proc, prep.callModConst, fnLit, mkRawNatLit w, outsSpecE, sb0E, sb1E,
           hmodRefl, hfnRefl, prep.hext, prep.hdet, habi, hdom, hfit]
       pure (fnLit, b0E, b1E, b2E, hwp, outLen?.map (·, w))
@@ -821,7 +1209,9 @@ def runQbe3Item (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
       let sumE := mkNatAdd (mkNatAdd (mkApp (mkConst ``SizedBytes.len) sb0E) (mkRawNatLit w0))
         (mkRawNatLit w1)
       let hfit ← mkDecideLeProof sumE maxE
-      let hwp := mkAppN (mkConst ``qbe3WpSingleton_of_in1Scr2_canon)
+      let hwpC := if prep.useDetFloat then ``qbe3WpSingleton_detFloatMod_in1Scr2_canon
+        else ``qbe3WpSingleton_of_in1Scr2_canon
+      let hwp := mkAppN (mkConst hwpC)
         #[prep.proc, prep.callModConst, fnLit, mkRawNatLit w0, mkRawNatLit w1, sb0E,
           hmodRefl, hfnRefl, prep.hext, prep.hdet, habi, hdom, hfit]
       pure (fnLit, b0E, b1E, b2E, hwp, none)
@@ -834,7 +1224,9 @@ def runQbe3Item (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
       let sumE := mkNatAdd (mkNatAdd (mkApp (mkConst ``SizedBytes.len) sb0E)
         (mkApp (mkConst ``SizedBytes.len) sb1E)) (mkApp (mkConst ``SizedBytes.len) sb2E)
       let hfit ← mkDecideLeProof sumE maxE
-      let hwp := mkAppN (mkConst ``qbe3WpSingleton_of_in3Scr0_canon)
+      let hwpC := if prep.useDetFloat then ``qbe3WpSingleton_detFloatMod_in3Scr0_canon
+        else ``qbe3WpSingleton_of_in3Scr0_canon
+      let hwp := mkAppN (mkConst hwpC)
         #[prep.proc, prep.callModConst, fnLit, sb0E, sb1E, sb2E,
           hmodRefl, hfnRefl, prep.hext, prep.hdet, habi, hdom, hfit]
       pure (fnLit, b0E, b1E, b2E, hwp, none)
@@ -850,7 +1242,9 @@ def runQbe3Item (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
         scratchE)) (mkRawNatLit 3)
       let hfit ← mkDecideLeProof (mkSlotLenSum bsE scratchE) maxE
       let hpack ← mkPackBufsProof sbEs prep.abi.scratch
-      let hwp := mkAppN (mkConst ``qbe3WpSingleton_of_wrapped_canon)
+      let hwpC := if prep.useDetFloat then ``qbe3WpSingleton_detFloatMod_wrapped_canon
+        else ``qbe3WpSingleton_of_wrapped_canon
+      let hwp := mkAppN (mkConst hwpC)
         #[prep.proc, prep.callModConst, wrapLit, bsE, b0E, b1E, b2E,
           hmodRefl, prep.hext, prep.hdet, hfresh, h3, hdom, hfit, hpack]
       pure (wrapLit, b0E, b1E, b2E, hwp, outInfo?)
@@ -870,7 +1264,9 @@ def runQbe3Item (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
       let sumE := mkNatAdd (mkNatAdd (mkApp (mkConst ``SizedBytes.len) sb0E)
         (mkApp (mkConst ``SizedBytes.len) sb1E)) (mkRawNatLit w)
       let hfit ← mkDecideLeProof sumE maxE
-      let hRet := mkAppN (mkConst ``nativeProc_returns_of_evalQbe3Wp_in2Scr1_noOut_canon)
+      let retC := if prep.useDetFloat then ``nativeProc_returns_of_detFloatMod_in2Scr1_noOut_canon
+        else ``nativeProc_returns_of_evalQbe3Wp_in2Scr1_noOut_canon
+      let hRet := mkAppN (mkConst retC)
         #[prep.proc, prep.callModConst, fnLit, mkRawNatLit w, sb0E, sb1E, rcE,
           hmodRefl, hfnRefl, prep.hext, habi, hdom, hfit, hwp, hrc]
       pure (#[], obsE, hRet)
@@ -891,7 +1287,10 @@ def runQbe3Item (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
         | none =>
           let hb2 ← mkEqRefl (mkApp (mkConst ``zeroByteArray) (mkRawNatLit w))
           let hrem ← mkEqRefl (mkRawNatLit 0)
-          pure <| mkAppN (mkConst ``nativeProc_returns_of_evalQbe3Wp_in2Scr1_out1_zero_canon)
+          let retC := if prep.useDetFloat then
+              ``nativeProc_returns_of_detFloatMod_in2Scr1_out1_zero_canon
+            else ``nativeProc_returns_of_evalQbe3Wp_in2Scr1_out1_zero_canon
+          pure <| mkAppN (mkConst retC)
             #[prep.proc, prep.callModConst, fnLit, mkRawNatLit w, mkRawNatLit outLen,
               sb0E, sb1E, rcE, mkRawNatLit outNat,
               hmodRefl, hfnRefl, prep.hext, habi, hdom, hfit, hle, hwp, hrc, hb2, hrem]
@@ -900,7 +1299,10 @@ def runQbe3Item (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
             (mkRawNatLit pfxLen) (mkRawNatLit pfxNat) (mkRawNatLit w))
           let remVal := outNat % (Nat.shiftLeft 1 (8 * outLen))
           let hrem ← mkEqRefl (mkRawNatLit remVal)
-          pure <| mkAppN (mkConst ``nativeProc_returns_of_evalQbe3Wp_in2Scr1_out1_canon)
+          let retC := if prep.useDetFloat then
+              ``nativeProc_returns_of_detFloatMod_in2Scr1_out1_canon
+            else ``nativeProc_returns_of_evalQbe3Wp_in2Scr1_out1_canon
+          pure <| mkAppN (mkConst retC)
             #[prep.proc, prep.callModConst, fnLit, mkRawNatLit w, mkRawNatLit outLen,
               sb0E, sb1E, rcE, mkRawNatLit pfxLen, mkRawNatLit pfxNat, mkRawNatLit outNat,
               hmodRefl, hfnRefl, prep.hext, habi, hdom, hfit, hle, hwp, hrc, hb2, hrem]
@@ -914,7 +1316,9 @@ def runQbe3Item (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
       let sumE := mkNatAdd (mkNatAdd (mkApp (mkConst ``SizedBytes.len) sb0E) (mkRawNatLit w0))
         (mkRawNatLit w1)
       let hfit ← mkDecideLeProof sumE maxE
-      let hRet := mkAppN (mkConst ``nativeProc_returns_of_evalQbe3Wp_in1Scr2_canon)
+      let retC := if prep.useDetFloat then ``nativeProc_returns_of_detFloatMod_in1Scr2_canon
+        else ``nativeProc_returns_of_evalQbe3Wp_in1Scr2_canon
+      let hRet := mkAppN (mkConst retC)
         #[prep.proc, prep.callModConst, fnLit, mkRawNatLit w0, mkRawNatLit w1, sb0E, rcE,
           hmodRefl, hfnRefl, prep.hext, habi, hdom, hfit, hwp, hrc]
       pure (#[], obsE, hRet)
@@ -925,7 +1329,9 @@ def runQbe3Item (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
       let sumE := mkNatAdd (mkNatAdd (mkApp (mkConst ``SizedBytes.len) sb0E)
         (mkApp (mkConst ``SizedBytes.len) sb1E)) (mkApp (mkConst ``SizedBytes.len) sb2E)
       let hfit ← mkDecideLeProof sumE maxE
-      let hRet := mkAppN (mkConst ``nativeProc_returns_of_evalQbe3Wp_in3Scr0_canon)
+      let retC := if prep.useDetFloat then ``nativeProc_returns_of_detFloatMod_in3Scr0_canon
+        else ``nativeProc_returns_of_evalQbe3Wp_in3Scr0_canon
+      let hRet := mkAppN (mkConst retC)
         #[prep.proc, prep.callModConst, fnLit, sb0E, sb1E, sb2E, rcE,
           hmodRefl, hfnRefl, prep.hext, habi, hdom, hfit, hwp, hrc]
       pure (#[], obsE, hRet)
@@ -943,7 +1349,10 @@ def runQbe3Item (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
       | none =>
         let obsE ← mkObsExpr rc #[]
         let houts ← mkEqRefl mkOutsSpec0
-        let hRet := mkAppN (mkConst ``nativeProc_returns_of_evalQbe3Wp_wrapped_noOut_canon)
+        let retC := if prep.useDetFloat then
+            ``nativeProc_returns_of_detFloatMod_wrapped_noOut_canon
+          else ``nativeProc_returns_of_evalQbe3Wp_wrapped_noOut_canon
+        let hRet := mkAppN (mkConst retC)
           #[prep.proc, prep.callModConst, wrapLit, bsE, b0E, b1E, b2E, rcE,
             hmodRefl, prep.hext, hfresh, houts, h3, hdom, hfit, hpack, hwp, hrc]
         pure (#[], obsE, hRet)
@@ -961,7 +1370,10 @@ def runQbe3Item (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
           | none =>
             let hbuf ← mkEqRefl (mkApp (mkConst ``zeroByteArray) (mkRawNatLit w))
             let hrem ← mkEqRefl (mkRawNatLit 0)
-            pure <| mkAppN (mkConst ``nativeProc_returns_of_evalQbe3Wp_wrapped_out1_zero_canon)
+            let retC := if prep.useDetFloat then
+                ``nativeProc_returns_of_detFloatMod_wrapped_out1_zero_canon
+              else ``nativeProc_returns_of_evalQbe3Wp_wrapped_out1_zero_canon
+            pure <| mkAppN (mkConst retC)
               #[prep.proc, prep.callModConst, wrapLit, bsE, b0E, b1E, b2E,
                 mkRawNatLit outLen, mkRawNatLit w, rcE, mkRawNatLit outNat,
                 hmodRefl, prep.hext, hfresh, houts, hscr0, h3, hdom, hfit, hle,
@@ -971,7 +1383,10 @@ def runQbe3Item (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
               (mkRawNatLit pfxLen) (mkRawNatLit pfxNat) (mkRawNatLit w))
             let remVal := outNat % (Nat.shiftLeft 1 (8 * outLen))
             let hrem ← mkEqRefl (mkRawNatLit remVal)
-            pure <| mkAppN (mkConst ``nativeProc_returns_of_evalQbe3Wp_wrapped_out1_canon)
+            let retC := if prep.useDetFloat then
+                ``nativeProc_returns_of_detFloatMod_wrapped_out1_canon
+              else ``nativeProc_returns_of_evalQbe3Wp_wrapped_out1_canon
+            pure <| mkAppN (mkConst retC)
               #[prep.proc, prep.callModConst, wrapLit, bsE, b0E, b1E, b2E,
                 mkRawNatLit outLen, mkRawNatLit w, rcE,
                 mkRawNatLit pfxLen, mkRawNatLit pfxNat, mkRawNatLit outNat,
@@ -1018,7 +1433,9 @@ def runQbe3Probe (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
       let sumE := mkNatAdd (mkNatAdd (mkApp (mkConst ``SizedBytes.len) sb0E)
         (mkApp (mkConst ``SizedBytes.len) sb1E)) (mkRawNatLit w)
       let hfit ← mkDecideLeProof sumE maxE
-      let hwp := mkAppN (mkConst ``qbe3WpSingleton_of_in2Scr1_canon)
+      let hwpC := if prep.useDetFloat then ``qbe3WpSingleton_detFloatMod_in2Scr1_canon
+        else ``qbe3WpSingleton_of_in2Scr1_canon
+      let hwp := mkAppN (mkConst hwpC)
         #[prep.proc, prep.callModConst, fnLit, mkRawNatLit w, outsSpecE, sb0E, sb1E,
           hmodRefl, hfnRefl, prep.hext, prep.hdet, habi, hdom, hfit]
       pure (fnLit, b0E, b1E, b2E, hwp)
@@ -1033,7 +1450,9 @@ def runQbe3Probe (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
       let sumE := mkNatAdd (mkNatAdd (mkApp (mkConst ``SizedBytes.len) sb0E) (mkRawNatLit w0))
         (mkRawNatLit w1)
       let hfit ← mkDecideLeProof sumE maxE
-      let hwp := mkAppN (mkConst ``qbe3WpSingleton_of_in1Scr2_canon)
+      let hwpC := if prep.useDetFloat then ``qbe3WpSingleton_detFloatMod_in1Scr2_canon
+        else ``qbe3WpSingleton_of_in1Scr2_canon
+      let hwp := mkAppN (mkConst hwpC)
         #[prep.proc, prep.callModConst, fnLit, mkRawNatLit w0, mkRawNatLit w1, sb0E,
           hmodRefl, hfnRefl, prep.hext, prep.hdet, habi, hdom, hfit]
       pure (fnLit, b0E, b1E, b2E, hwp)
@@ -1046,7 +1465,9 @@ def runQbe3Probe (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
       let sumE := mkNatAdd (mkNatAdd (mkApp (mkConst ``SizedBytes.len) sb0E)
         (mkApp (mkConst ``SizedBytes.len) sb1E)) (mkApp (mkConst ``SizedBytes.len) sb2E)
       let hfit ← mkDecideLeProof sumE maxE
-      let hwp := mkAppN (mkConst ``qbe3WpSingleton_of_in3Scr0_canon)
+      let hwpC := if prep.useDetFloat then ``qbe3WpSingleton_detFloatMod_in3Scr0_canon
+        else ``qbe3WpSingleton_of_in3Scr0_canon
+      let hwp := mkAppN (mkConst hwpC)
         #[prep.proc, prep.callModConst, fnLit, sb0E, sb1E, sb2E,
           hmodRefl, hfnRefl, prep.hext, prep.hdet, habi, hdom, hfit]
       pure (fnLit, b0E, b1E, b2E, hwp)
@@ -1062,7 +1483,9 @@ def runQbe3Probe (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
         scratchE)) (mkRawNatLit 3)
       let hfit ← mkDecideLeProof (mkSlotLenSum bsE scratchE) maxE
       let hpack ← mkPackBufsProof sbEs prep.abi.scratch
-      let hwp := mkAppN (mkConst ``qbe3WpSingleton_of_wrapped_canon)
+      let hwpC := if prep.useDetFloat then ``qbe3WpSingleton_detFloatMod_wrapped_canon
+        else ``qbe3WpSingleton_of_wrapped_canon
+      let hwp := mkAppN (mkConst hwpC)
         #[prep.proc, prep.callModConst, wrapLit, bsE, b0E, b1E, b2E,
           hmodRefl, prep.hext, prep.hdet, hfresh, h3, hdom, hfit, hpack]
       pure (wrapLit, b0E, b1E, b2E, hwp)

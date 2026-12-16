@@ -14,6 +14,7 @@ public meta import LeanQbe.T.Examples.Sundance.Tactic.Encode
 public meta import LeanQbe.T.Examples.Sundance.Tactic.RefuteCheckCoreExt
 public meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge
 public meta import LeanQbe.T.Examples.Sundance.Ref.Wire
+public meta import SundanceTactic.Checker
 public meta import SundanceTactic.Model
 public meta import SundanceTactic.Preprocess
 public meta import SundanceTactic.Reify
@@ -52,7 +53,8 @@ The checker runs through the realizations of `checkCoreExtUnit` (`checkCoreExtIn
 The checker workspace is `checkWorkLen` bytes; after a native rejection `runChecker` probes the
 larger workspaces of `checkWorkLens` (unattested) and attests only an accepting one.
 
-Either way the proof has exactly one observation axiom (`_interp_obs_*` or `_native_obs_*`).
+Either way the proof depends only on Lean's standard three axioms (`<= std3`, `0` observation
+axioms).
 -/
 
 set_option autoImplicit false

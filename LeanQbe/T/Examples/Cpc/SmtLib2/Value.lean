@@ -288,8 +288,9 @@ public theorem nonempty (R : Type) [RealField R] (U D : Nat → Type)
   | .regLan    => ⟨fun _ => False⟩
   | .dt id     => hD id
 
-/-- Computable default value at every sort given inhabitants for `U` and `D`. -/
-@[expose] public def defaultOf (R : Type) [RealField R] (U D : Nat → Type)
+/-- Default value at every sort given inhabitants for `U` and `D` (`noncomputable` since
+`Value R U D .bool = Prop`). -/
+@[expose] public noncomputable def defaultOf (R : Type) [RealField R] (U D : Nat → Type)
     (uDef : ∀ id, U id) (dDef : ∀ id, D id) : (σ : SmtSort) → Value R U D σ
   | .bool      => False
   | .int       => 0

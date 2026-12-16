@@ -6,6 +6,8 @@ module
 
 public import LeanQbeTest.T.GrindCheckersACX64
 public import LeanQbeAttest
+public import LeanQbe.T.Native.Qbe3WpElab
+import LeanQbe.T.FlatLemmas
 import Common.MetaBench
 import Common.ExecJit
 import Common.BenchCases
@@ -13,6 +15,7 @@ import LeanQbe.T.Examples.GrindCheckers.BenchHarness
 meta import Lean
 meta import LeanQbeNative
 meta import LeanQbeAttest
+meta import LeanQbe.T.Native.Qbe3WpElab
 meta import LeanQbeTest.T.GrindCheckersACX64
 meta import Common.MetaBench
 meta import Common.ExecJit
@@ -33,6 +36,11 @@ namespace AcBench
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec
 open LeanQbe.T.Examples.GrindCheckers.AC
 open LeanQbeTest.T.GrindCheckersACX64
+
+/-- Pre-proved `acUnit.mod.opsDet = true` (`O(1)` lookup in `Qbe3WpElab` instead of re-reducing
+`exprOpsDet` on every benchmark repetition). -/
+@[qbe_ops_det] public theorem acUnit_opsDet : acUnit.mod.opsDet = true :=
+  qbeUnit_opsDet_of_exprOpsDet acUnit (by t_kernel_rfl)
 
 /-- Mode 1 specialization of `ac_chain_sound` for `Std.Associative` + `Std.Commutative`
 (`flags = 1`), keeping the attested proof term compact (`O(1)` overhead). -/
@@ -207,7 +215,7 @@ private def benchC0AndAttest (label : String) (kind : BenchKind) (goalTy : Expr)
     name := thmName, levelParams := [], type := goalTy, value := prfVal
   }
   addDecl decl
-  auditAttestedObsAxioms label thmName "_native_obs"
+  auditAttestedObsAxioms label thmName
 
   let bestKer ← checkDeclsBestOf envWithObs #[decl] 5 (← getOptions)
   setEnv envBefore

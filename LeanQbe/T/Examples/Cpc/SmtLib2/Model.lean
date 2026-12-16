@@ -136,7 +136,7 @@ uninterpreted `M.divR a` for `b = 0`. -/
 
 /-- Canonical computable `Rat`-backed model for any signature `sig`, parameterized by the
 division/modulo-by-zero interpretations `divZ`, `modZ`, `divR`. -/
-@[expose] public def ratDefault (sig : Sig)
+@[expose] public noncomputable def ratDefault (sig : Sig)
     (divZ : Int → Int := fun _ => 0)
     (modZ : Int → Int := fun _ => 0)
     (divR : Rat → Rat := fun _ => 0) : Model sig where

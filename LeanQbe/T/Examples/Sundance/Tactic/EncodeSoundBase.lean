@@ -498,7 +498,7 @@ theorem funs_get {F : EncState} (hF : F.Small) (hi : F.Inv) {m : Nat} {e : SymEn
   h ▸ v
 
 /-- The default function value of a signature. -/
-def dfltFun (c : Ctx) (G : FunSig) : FunVal Rat c.sorts.U c.sorts.U G.args G.ret :=
+noncomputable def dfltFun (c : Ctx) (G : FunSig) : FunVal Rat c.sorts.U c.sorts.U G.args G.ret :=
   FunVal.const _ (Value.defaultOf Rat _ _ c.sorts.dflt c.sorts.dflt _)
 
 /-- The function of the bound-variable values `acc ++ [x₁, …]` given by `F`, curried over the

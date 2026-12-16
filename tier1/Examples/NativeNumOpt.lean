@@ -9,6 +9,8 @@ public import LeanQbe.T.Examples.NumOpt.Proc.DualShard
 public import LeanQbe.T.Examples.NumOpt.Proc.L0CardChecker
 public import LeanQbe.T.Examples.GrindCheckers.Common.Wire64
 public import LeanQbeAttest
+public import LeanQbe.T.Native.Qbe3WpElab
+public import LeanQbe.T.Native.Qbe3WpDetFloatMod
 public import Tier1.Host.None
 public import Tier1.PostKit
 public import Bench.NumOpt.Cases
@@ -16,12 +18,10 @@ import LeanQbe.T.FlatLemmas
 import Init.Grind
 public meta import Lean
 public meta import LeanQbeAttest
-public meta import LeanQbe.T.Native.InterpCodec
+public meta import LeanQbe.T.Native.Qbe3WpElab
 public meta import LeanQbe.T.Examples.NumOpt.Proc
 public meta import LeanQbe.T.Examples.NumOpt.Proc.DualShard
 public meta import LeanQbe.T.Examples.NumOpt.Proc.L0CardChecker
-public meta import LeanQbe.T.Examples.NumOpt.Src.Convex.Checker
-public meta import LeanQbe.T.Examples.NumOpt.Src.Convex.VerifiedSolver
 public meta import Tier1.Host.None
 public meta import Tier1.PostKit
 public meta import Bench.NumOpt.Cases
@@ -59,35 +59,21 @@ open LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
 open LeanQbe.T.Examples.GrindCheckers.Common
 open Bench.NumOpt
 
-/-! ## 1. Pre-Encoded `InterpRealization`s (Checked Once by Kernel) -/
+/-! ## 1. `O(1)` `noStackAlloc` & `detFloatMod` Registrations for `Qbe3WpElab` (`<= std3`) -/
 
-elab "bwen_checker_flat_nat%" : term =>
-  return Lean.mkRawNatLit
-    (encodeModuleToNat LeanQbe.T.Examples.NumOpt.Src.Checker.bwenCheckerMod)
+@[qbe_no_stack_alloc] public theorem bwenCheckerUnit_noStackAlloc :
+    bwenCheckerUnit.mod.noStackAlloc = true :=
+  qbeUnit_noStackAlloc_of_exprNoStackAlloc bwenCheckerUnit (by t_kernel_rfl)
 
-set_option maxRecDepth 200000 in
-public theorem bwenCheckerFlatNat_eq :
-    bwen_checker_flat_nat% = encodeModuleToNat bwenCheckerUnit.mod := by
-  t_kernel_rfl
+@[expose, qbe_det_float_mod] public def bwenCheckerDetFloatMod : LeanQbe.T.Module :=
+  detFloatMod bwenCheckerUnit.mod
 
-/-- Pre-reduced `InterpRealization` for `bwenCheckerUnit` (`39` fns, checked once by kernel). -/
-@[expose, interp_realization] public noncomputable def bwenCheckerInterpRealLit :
-    InterpRealization bwenCheckerUnit :=
-  .ofEncodedNat bwenCheckerUnit bwen_checker_flat_nat% rfl bwenCheckerFlatNat_eq
+@[qbe_no_stack_alloc] public theorem bwenVerifiedSolverUnit_noStackAlloc :
+    bwenVerifiedSolverUnit.mod.noStackAlloc = true :=
+  qbeUnit_noStackAlloc_of_exprNoStackAlloc bwenVerifiedSolverUnit (by t_kernel_rfl)
 
-elab "bwen_vsolv_flat_nat%" : term =>
-  return Lean.mkRawNatLit
-    (encodeModuleToNat LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver.bwenVerifiedSolverMod)
-
-set_option maxRecDepth 200000 in
-public theorem bwenVerifiedSolverFlatNat_eq :
-    bwen_vsolv_flat_nat% = encodeModuleToNat bwenVerifiedSolverUnit.mod := by
-  t_kernel_rfl
-
-/-- Pre-reduced `InterpRealization` for `bwenVerifiedSolverUnit` (`58` fns, checked once). -/
-@[expose, interp_realization] public noncomputable def bwenVerifiedSolverInterpRealLit :
-    InterpRealization bwenVerifiedSolverUnit :=
-  .ofEncodedNat bwenVerifiedSolverUnit bwen_vsolv_flat_nat% rfl bwenVerifiedSolverFlatNat_eq
+@[expose, qbe_det_float_mod] public def bwenVerifiedSolverDetFloatMod : LeanQbe.T.Module :=
+  detFloatMod bwenVerifiedSolverUnit.mod
 
 /-! ## 2. Semantic Optimality Predicates & `O(1)` Kernel Postcondition Bridges (`<= std3`) -/
 
