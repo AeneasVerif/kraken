@@ -123,7 +123,11 @@ if ! AUDIT_BIN="$(python3 -B "$REPO_ROOT/scripts/_common.py" find-audit-axioms "
     echo "ERROR: audit_axioms build did not produce executable: $AUDIT_BIN" >&2
     exit 1
   fi
-  AUDIT_KEY="$(cat "$REPO_ROOT/lean-toolchain" "$REPO_ROOT/scripts/AuditAxioms.lean" | sha256sum | cut -c1-16)"
+  if [ -f "$REPO_ROOT/scripts/AuditAxiomsIR.lean" ]; then
+    AUDIT_KEY="$(cat "$REPO_ROOT/lean-toolchain" "$REPO_ROOT/scripts/AuditAxioms.lean" "$REPO_ROOT/scripts/AuditAxiomsIR.lean" | sha256sum | cut -c1-16)"
+  else
+    AUDIT_KEY="$(cat "$REPO_ROOT/lean-toolchain" "$REPO_ROOT/scripts/AuditAxioms.lean" | sha256sum | cut -c1-16)"
+  fi
   printf '%s\n' "$AUDIT_KEY" >"$REPO_ROOT/.lake/build/bin/audit_axioms.key" 2>/dev/null || true
   CACHE_DIR="${AUDIT_AXIOMS_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/lean-qbe}"
   if mkdir -p "$CACHE_DIR" 2>/dev/null; then

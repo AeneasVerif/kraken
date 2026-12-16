@@ -625,7 +625,12 @@ def run_axiom_audit(
 
     # Safe fallback when compiled `audit_axioms` isn't built yet: run
     # `scripts/AuditAxioms.lean` per active group via `lake env lean --run`.
+    # Note: `AuditAxioms.lean` imports `scripts.AuditAxiomsIR`, so this path
+    # requires `scripts/AuditAxiomsIR.olean` (build via `lake build audit_axioms`
+    # or `lake build AuditAxiomsIR`); if absent, a non-zero exit is annotated below.
     audit_src = resolve_script(wt, "AuditAxioms.lean", SCRIPTS_DIR)
+    ir_src = audit_src.parent / "AuditAxiomsIR.lean"
+    ir_olean = wt / ".lake" / "build" / "lib" / "lean" / "scripts" / "AuditAxiomsIR.olean"
     if not audit_src.is_file():
         return {
             "status": "fail",
@@ -658,6 +663,12 @@ def run_axiom_audit(
             )
             out_s = res.stdout.strip()
             err_s = res.stderr.strip()
+            if res.returncode != 0 and ir_src.is_file() and not ir_olean.is_file():
+                hint = (
+                    f"missing {ir_olean}; build `lake build audit_axioms` "
+                    "(or `lake build AuditAxiomsIR`)"
+                )
+                err_s = f"{err_s}\n{hint}" if err_s else hint
             if out_s:
                 stdout_parts.append(out_s)
             if err_s:

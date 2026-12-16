@@ -910,7 +910,8 @@ def _collect_reach_violations(
 def _is_test_or_driver_rel(rel: str) -> bool:
     """Return True for test/driver `.lean` files permitted to import `LeanQbeTest.*`."""
     return rel.startswith(("LeanQbeTest/", "LeanQbeBootstrap0Test/", "test/", "tools/")) or (
-        rel.startswith("scripts/") and rel != "scripts/AuditAxioms.lean"
+        rel.startswith("scripts/")
+        and rel not in ("scripts/AuditAxioms.lean", "scripts/AuditAxiomsIR.lean")
     )
 
 
