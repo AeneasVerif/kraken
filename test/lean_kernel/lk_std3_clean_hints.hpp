@@ -4,7 +4,7 @@
 // and `lk_std3_clean_cache_test.cpp`.
 //
 // Zero-trust rule: Mode 3B delegates all soundness checks strictly to verified
-// LeanQbe ELF64 `lk_fk_verify_module_clean_hints` (no host-side trust of hint bits!).
+// LeanQbe ELF64 `lk_verify_module_clean_hints` (no host-side trust of hint bits!).
 
 #ifndef LK_STD3_CLEAN_HINTS_HPP
 #define LK_STD3_CLEAN_HINTS_HPP
@@ -168,7 +168,11 @@ static inline uint32_t lk_std3_clean_mode3b_verify_ext(
 static inline bool lk_std3_try_const_proof_fastpath(
     void* rt, LkFkEnvBuf* lk_env, uint64_t proof_o, uint64_t expected_ty,
     uint64_t* hit_counter = nullptr) noexcept {
-  if (!lk_env || lk_env_clean_valid(lk_env) == 0u) return false;
+  if (!lk_env || lk_env_clean_valid(lk_env) == 0u ||
+      proof_o == 0ULL || (proof_o & 1ULL) != 0ULL ||
+      expected_ty == 0ULL || (expected_ty & 1ULL) != 0ULL) {
+    return false;
+  }
   if (lk_env_const_proof_fastpath(rt, nullptr, lk_env, proof_o, expected_ty) != 0u) {
     if (hit_counter) __atomic_fetch_add(hit_counter, 1ULL, __ATOMIC_RELAXED);
     return true;

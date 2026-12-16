@@ -60,7 +60,8 @@ echo "[std3_clean_test] Emitting verified ELF64 objects via $FK_EMIT_IMPORT..."
   {
     printf 'import %s\n' "$FK_EMIT_IMPORT"
     printf '#eval show IO Unit from do\n'
-    printf '  let some dir ← IO.getEnv "LK_FK_EMIT_DIR" | throw (IO.userError "missing LK_FK_EMIT_DIR")\n'
+    printf '  let some dir ← IO.getEnv "LK_FK_EMIT_DIR"\n'
+    printf '    | throw (IO.userError "missing LK_FK_EMIT_DIR")\n'
     printf '  let _ ← %s dir\n' "$FK_EMIT_FN"
   } | LK_FK_EMIT_DIR="$OBJS_DIR" lake env lean --stdin >/dev/null
 )

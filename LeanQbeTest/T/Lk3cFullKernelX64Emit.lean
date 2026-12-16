@@ -39,7 +39,7 @@ Strictly X64-isolated (`checkEnvNoArm`), `<= std3`, `0` `maxHeartbeats`, **ZERO 
 1. Combines all 5 strictly stratified DAG certificates directly on the REAL Lean 4.38.0 (`c0++1`)
    source modules (`MatMod = SourceMod` and `BudgetMod.toModule.fns = (sccOrder
    lkFkTcEngine_fns).flatten` proved via `map_toFn_eq_of_reify_eq`):
-   - Layer 1: `lkFkRtX64Cert` (`lkFkRtLiveMod`, `465` fns, `maxBound ≤ 4096`)
+   - Layer 1: `lkFkRtX64Cert` (`lkFkRtLiveMod`, `506` fns, `maxBound ≤ 4096`)
    - Layer 1b: `lkFkAccX64Cert` (`lkFkAccHookMod`, `13` fns, `indBudget := 2048`, `≤ 8192`)
    - Layer 2: `lkFkTcX64SccCert` (`lkFkTcX64BudgetMod`, `135` fns, `maxBound ≤ 131072`)
    - Layer 3a: `lkFkIndX64Cert` (`lkFkIndLayerMod`, `106` fns, `indBudget := 163840`, `≤ 262144`)
@@ -86,7 +86,7 @@ run_cmd do
 
 /-! ## 2. Layer Cardinalities, Ceilings, Cross-Layer & `indBudget` Bound Theorems (`<= std3`) -/
 
-theorem lkFkRtX64_len : lkFkRtLiveMod.fns.length = 465 := by t_kernel_rfl
+theorem lkFkRtX64_len : lkFkRtLiveMod.fns.length = 506 := by t_kernel_rfl
 theorem lkFkAccX64_len : lkFkAccHookMod.fns.length = 13 := by t_kernel_rfl
 theorem lkFkTcX64_len : lkFkTcX64BudgetMod.fns.length = 135 := by t_kernel_rfl
 theorem lkFkIndX64_len : lkFkIndLayerMod.fns.length = 106 := by t_kernel_rfl
