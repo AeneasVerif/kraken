@@ -4,7 +4,6 @@ import Kraken.SeparationTactics
 import Kraken.Tactics
 public import Kraken.X64.OmniSemantics
 import Kraken.X64.Parser
-import Std.Tactic.BVDecide
 public import Kraken.X64.Sep
 
 open Kraken (WellFormedLayout)
@@ -48,6 +47,10 @@ theorem roundTrip_correct [WellFormedLayout roundTrip] (v : UInt64) (R : DataMem
   refine .done _ ⟨rfl, ?_⟩
   simp only [RegZmms.set512, RegZmms.get512, AvxReg.base, BitVec.ofNat_toNat,
     BitVec.ofInt_ofBytes_toBytes 64 8 rfl, BitVec.replaceLow, BitVec.drop]
-  bv_decide
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.append_eq, BitVec.getLsbD_setWidth, BitVec.getLsbD_append,
+    BitVec.getLsbD_ofNat, BitVec.getLsbD_extractLsb']
+  simp [hi, show i < 128 by lia, show i < 512 by lia]
 
 end Examples.X64.Movsd
