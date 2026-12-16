@@ -282,6 +282,9 @@ u64 brep_make_polar_array_nf(BrepCtx *ctx,
 u64 brep_export_step_ap214(const BrepShell *sh,
                            const char *path,
                            const char *product_name);
+u64 brep_export_step_ap242(const BrepShell *sh,
+                           const char *path,
+                           const char *product_name);
 
 #ifdef __cplusplus
 }

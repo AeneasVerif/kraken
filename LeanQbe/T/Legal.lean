@@ -353,21 +353,21 @@ def TFlat.isLegal (target : LegalTarget) {rs : List Ty}
     (Γ : List (Ty × VarKind)) (Δ : List (List Ty)) (tf : TFlat rs) : Bool :=
   TFlat.casesOn (motive_1 := fun _ => Bool) tf
     (fun {ts} op k =>
-      let defaultArm : Bool :=
+      let defaultArm (_ : Unit) : Bool :=
         target.isLegalOp op.code (isUniformImmShift op.code op.args) && target.isLegalSig ts &&
           checkLegalArgs Γ op.args && k.isLegal target (pushNormal ts Γ) Δ
       let d1 {α : Type} {a : α → List Ty} : (x : α) → Tup (Arg K) (a x) → Bool :=
-        fun _ _ => defaultArm
+        fun _ _ => defaultArm ()
       let d2 {α β : Type} {a : α → β → List Ty} : (x : α) → (y : β) → Tup (Arg K) (a x y) → Bool :=
-        fun _ _ _ => defaultArm
+        fun _ _ _ => defaultArm ()
       let d3 {α β γ : Type} {a : α → β → γ → List Ty} :
           (x : α) → (y : β) → (z : γ) → Tup (Arg K) (a x y z) → Bool :=
-        fun _ _ _ _ => defaultArm
-      let d0 {a : List Ty} : Tup (Arg K) a → Bool := fun _ => defaultArm
+        fun _ _ _ _ => defaultArm ()
+      let d0 {a : List Ty} : Tup (Arg K) a → Bool := fun _ => defaultArm ()
       let ⟨code, args⟩ := op
       OpCode.casesOn (motive := fun s _ _ => Tup (Arg K) s → Bool) code
         d1 d1 d1 d1 d1 d1 d1 d1 d1 d2 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1
-        (fun _ _ _ _ _ => defaultArm) d1 (fun _ _ _ _ => defaultArm)
+        (fun _ _ _ _ _ => defaultArm ()) d1 (fun _ _ _ _ => defaultArm ())
         d2 d2 d2 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1
         (fun a b xs =>
           let chkIn (u : Ty) : Arg K u → Bool
@@ -388,9 +388,9 @@ def TFlat.isLegal (target : LegalTarget) {rs : List Ty}
             let ka := if target.isLegalTy a then VarKind.normal else .unpackedBridge
             let kb := if target.isLegalTy b then VarKind.normal else .unpackedBridge
             k.isLegal target (pushTypes [(a, ka), (b, kb)] Γ) Δ)
-        (fun _ _ _ _ => defaultArm) d2 d1 d2 d2 d0 d0 d0
+        (fun _ _ _ _ => defaultArm ()) d2 d1 d2 d2 d0 d0 d0
         d2 d1 d2 d3 d3 d2 d2 d1 d1 d1 d1 d1 d1 d1 d1
-        (fun _ _ _ _ _ => defaultArm) d2 d2 d2 d2 d2 d2 d1 d1
+        (fun _ _ _ _ _ => defaultArm ()) d2 d2 d2 d2 d2 d2 d1 d1
         args)
     (fun _ k => target.isLegalTy i64 && k.isLegal target ((i64, .normal) :: Γ) Δ)
     (fun _ k => target.isLegalTy i64 && k.isLegal target ((i64, .normal) :: Γ) Δ)

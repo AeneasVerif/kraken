@@ -14,13 +14,13 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Closed Whole-Module `ModuleOk` & `QbeUnit` for Verified STEP AP214 Serializer
+# Closed Whole-Module `ModuleOk` & `QbeUnit` for Verified STEP AP214 Ed.3 / AP242 Serializer
   (`BRep/Proofs/StepExportUnit.lean`)
 
-Packages all `29` pure-GPR dual-arch (`Amd64` + `Arm64`) canonical `GeomVert`-ID STEP AP214
-serializer functions from `BRep/Src/StepExport.lean` into:
+Packages all `33` pure-GPR dual-arch (`Amd64` + `Arm64`) canonical `GeomVert`-ID STEP AP214 Ed.3
+/ AP242 serializer functions from `BRep/Src/StepExport.lean` into:
 * `brepStepExportMod_ok : ModuleOk brepStepExportEnv brepStepExportMod`
-  (`29` functions, `0` externs, `0` exits, `0` rodata, acyclic, `<= std3`, `0 sorry`)
+  (`33` functions, `0` externs, `0` exits, `0` rodata, acyclic, `<= std3`, `0 sorry`)
 * `brepStepExportUnit : QbeUnit` (ready for dual-arch `Amd64` + `Arm64` `Realization byteSem`!)
 -/
 
@@ -45,7 +45,9 @@ public theorem brepStepExport_allFns_wf : AllFns Fn.Wf brepStepExportMod.fns := 
     brep_step_put_chunk_wf, brep_step_put_str16_wf, brep_step_dec_len_wf,
     brep_step_put_u64_wf, brep_step_put_u64_zpad6_wf, brep_step_put_u64_fixed6_wf,
     brep_step_put_fixed6_wf, brep_step_put_ref_wf, brep_step_put_fixed6_sep_wf,
-    brep_step_put_bool_wf, brep_step_emit_header_wf, brep_step_emit_footer_wf,
+    brep_step_put_bool_wf, brep_step_emit_root_prod_wf, brep_step_emit_root_units_wf,
+    brep_step_emit_root_origin_wf, brep_step_emit_header_wf, brep_step_emit_header_ap242_wf,
+    brep_step_emit_footer_wf,
     brep_step_validate_verts_edges_wf, brep_step_validate_topo_wf, brep_step_validate_loops_wf,
     brep_step_emit_vert_one_wf, brep_step_emit_verts_wf, brep_step_emit_edge_one_wf,
     brep_step_emit_edges_wf, brep_step_emit_hes_wf, brep_step_emit_loop_one_wf,
@@ -57,8 +59,8 @@ public theorem brepStepExportSpecs_sigs :
     brepStepExportSpecs.map SpecEntry.sig = brepStepExportMod.fns.map Fn.sig := by
   rfl
 
-/-- Unconditional closed `29`-function `ModuleOk` for the verified canonical `GeomVert`-ID
-STEP AP214 serializer (`<= std3`, `0 sorry`). -/
+/-- Unconditional closed `33`-function `ModuleOk` for the verified canonical `GeomVert`-ID
+STEP AP214 Ed.3 / AP242 serializer (`<= std3`, `0 sorry`). -/
 public theorem brepStepExportMod_ok :
     ModuleOk brepStepExportEnv brepStepExportMod :=
   ModuleOk.ofCanonicalSigs brepStepExportMod_checkAcyclic brepStepExport_allFns_wf

@@ -80,7 +80,6 @@ Leaf verification suite (`rdeps == 0`, M6 private imports only, `<= std3`) cover
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbeTest.T.RepPolyFunctorOwnedPilotTest
 
@@ -1307,7 +1306,7 @@ theorem sc_dtor_spec (Γ : Env) (pCnt : BitVec 64) (hp : pCnt ≠ 0#64) :
   · have hkPos : 0 < k := hwf.2 rfl
     simp only [↓reduceIte] at hm ⊢; dsimp only [Func.wp, sc_dtor_body]
     sym => fsteps; tactic =>
-      apply hQ (k - 1) _ rfl; have h1 : k = (k - 1) + 1 := by omega
+      apply hQ (k - 1) _ rfl; have h1 : k = (k - 1) + 1 := (Nat.sub_add_cancel hkPos).symm
       have hsub1 : BitVec.ofNat 32 k + 4294967295#32 = BitVec.ofNat 32 (k - 1) := by
         conv => lhs; arg 1; rw [h1]
         rw [BitVec.ofNat_add]; wnf_omega
@@ -1967,9 +1966,9 @@ theorem mdb_u32_dtor_mem_spec (Γ : Env) (h poolBase : BitVec 64) (poolCap : Nat
             cell64 (p + 16#64) (BitVec.ofNat 64 st.core.xs.length) ⋆
             cell64 (p + 24#64) (BitVec.ofNat 64 st.core.cap) ⋆
             cell64 (p + 32#64) st.tag0 ⋆ cell64 (p + 40#64) st.tag1) ⋆
-            (AllocHeapInv h poolBase poolCap live ⋆ R_fr)) m := by framecalc
+            (AllocHeapInv h poolBase poolCap live ⋆ R_fr)) m := fperm% hm
         have hReg := cells6_to_region48_frame hCells
-        framecalc using hReg
+        fperm hReg
   · dsimp only [Func.wp, mdb_u32_dtor_mem_body]
     sym =>
       fsteps
@@ -1979,8 +1978,7 @@ theorem mdb_u32_dtor_mem_spec (Γ : Env) (h poolBase : BitVec 64) (poolCap : Nat
             ((cell64 p h ⋆ cell64 (p + 8#64) st.core.buf ⋆
               cell64 (p + 16#64) (BitVec.ofNat 64 st.core.xs.length) ⋆
               cell64 (p + 24#64) (BitVec.ofNat 64 st.core.cap) ⋆
-              cell64 (p + 32#64) st.tag0 ⋆ cell64 (p + 40#64) st.tag1) ⋆ R_fr)) m := by
-          framecalc
+              cell64 (p + 32#64) st.tag0 ⋆ cell64 (p + 40#64) st.tag1) ⋆ R_fr)) m := fperm% hm
         apply step_wp_call (bs := []) (Q' := fun _ m1 =>
           ∃ live',
             live' = (if st.core.buf = 0#64 then live else LiveAllocMap.erase live st.core.buf) ∧
@@ -2001,9 +1999,9 @@ theorem mdb_u32_dtor_mem_spec (Γ : Env) (h poolBase : BitVec 64) (poolCap : Nat
                   cell64 (p + 16#64) (BitVec.ofNat 64 st.core.xs.length) ⋆
                   cell64 (p + 24#64) (BitVec.ofNat 64 st.core.cap) ⋆
                   cell64 (p + 32#64) st.tag0 ⋆ cell64 (p + 40#64) st.tag1) ⋆
-                  (AllocHeapInv h poolBase poolCap live' ⋆ R_fr)) m2 := by framecalc
+                  (AllocHeapInv h poolBase poolCap live' ⋆ R_fr)) m2 := fperm% hm2
               have hReg := cells6_to_region48_frame hCells
-              framecalc using hReg
+              fperm hReg
 
 def mdbRelocateZeroLeakSpec (poolBase : BitVec 64) (poolCap : Nat) :
     Spec [i64, i64, i64, i64, i64] [] :=

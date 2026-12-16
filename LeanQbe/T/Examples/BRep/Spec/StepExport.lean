@@ -9,15 +9,17 @@ public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.Bytes
 
 /-!
-# Arch-Free `Spec.XFree` Contracts & Pure Reference Encoder for Verified STEP AP214 Export
+# Arch-Free `Spec.XFree` Contracts & Pure Reference Encoder for STEP AP214 Ed.3 / AP242 Export
   (`BRep/Spec/StepExport.lean`)
 
-Pure Lean specification of the canonical `GeomVert`-ID-keyed ISO-10303-21 / AP214 serializer
-and exit-insensitive (`Spec.XFree`) separation-logic contracts for all `29` pure-GPR dual-arch
-(`Amd64` + `Arm64`) functions in `BRep/Src/StepExport.lean`:
-* Closed-form 6-tier pairwise-disjoint canonical STEP entity IDs (`cp_id(i) = 10 + 2*i`,
-  `vp_id(i) = 10 + 2*i + 1`, zero vertex aliasing!).
-* Pure byte-level ISO-10303-21 AP214 ASCII reference encoder (`stepExportBytes`).
+Pure Lean specification of the canonical `GeomVert`-ID-keyed ISO-10303-21 / AP214 Ed.3 / AP242
+serializer (v2) and exit-insensitive (`Spec.XFree`) separation-logic contracts for all `33`
+pure-GPR dual-arch (`Amd64` + `Arm64`) functions in `BRep/Src/StepExport.lean`:
+* Full `#1..#17` AP214 Ed.3 / AP242 root context + `ABSR` / `SDR` root entities.
+* Closed-form 6-tier pairwise-disjoint canonical STEP entity IDs (`cp_id(i) = 20 + 2*i`,
+  `vp_id(i) = 20 + 2*i + 1`, disjoint from `#1..#17`, zero vertex aliasing!).
+* ISO 10303-42 `CONICAL_SURFACE` `(radius, semi_angle_rad)` emission.
+* Pure byte-level ISO-10303-21 AP214 Ed.3 / AP242 ASCII reference encoder (`stepExportBytes`).
 * Sticky overflow-sentinel buffer state (`StepBufState`) forming an exact monoid homomorphism
   with strict `[buf, buf + cap)` bounds safety.
 
@@ -113,22 +115,22 @@ public structure StepSceneModel where
 
 /-! ## 2. Closed-Form 6-Tier Canonical STEP Entity ID Bijection -/
 
-/-- Tier 1a: canonical `CARTESIAN_POINT` entity ID for `GeomVert i` (`10 + 2*i`). -/
-@[expose] public def stepCpId (i : Nat) : Nat := 10 + 2 * i
+/-- Tier 1a: canonical `CARTESIAN_POINT` entity ID for `GeomVert i` (`20 + 2*i`, `> 17`). -/
+@[expose] public def stepCpId (i : Nat) : Nat := 20 + 2 * i
 
-/-- Tier 1b: canonical `VERTEX_POINT` entity ID for `GeomVert i` (`10 + 2*i + 1`). -/
-@[expose] public def stepVpId (i : Nat) : Nat := 10 + 2 * i + 1
+/-- Tier 1b: canonical `VERTEX_POINT` entity ID for `GeomVert i` (`20 + 2*i + 1`). -/
+@[expose] public def stepVpId (i : Nat) : Nat := 20 + 2 * i + 1
 
 /-- Explicit inverse mapping a Tier-1 `CARTESIAN_POINT` entity ID back to its `GeomVert` index. -/
 @[expose] public def geomVertOfCpId (id : Nat) : Option Nat :=
-  if 10 ≤ id ∧ (id - 10) % 2 = 0 then some ((id - 10) / 2) else none
+  if 20 ≤ id ∧ (id - 20) % 2 = 0 then some ((id - 20) / 2) else none
 
 /-- Explicit inverse mapping a Tier-1 `VERTEX_POINT` entity ID back to its `GeomVert` index. -/
 @[expose] public def geomVertOfVpId (id : Nat) : Option Nat :=
-  if 10 ≤ id ∧ (id - 10) % 2 = 1 then some ((id - 10) / 2) else none
+  if 20 ≤ id ∧ (id - 20) % 2 = 1 then some ((id - 20) / 2) else none
 
 /-- Base ID for Tier 2 (edges: `DIRECTION`, `VECTOR`, `LINE`, `EDGE_CURVE`). -/
-@[expose] public def stepEdgeBase (nv : Nat) : Nat := 10 + 2 * nv
+@[expose] public def stepEdgeBase (nv : Nat) : Nat := 20 + 2 * nv
 
 @[expose] public def stepEdgeDirId (nv e : Nat) : Nat := stepEdgeBase nv + 4 * e
 @[expose] public def stepEdgeVecId (nv e : Nat) : Nat := stepEdgeBase nv + 4 * e + 1
@@ -176,6 +178,14 @@ public structure StepSceneModel where
 
 @[expose] public def stepMsbId (nv ne nh nl nf s : Nat) : Nat :=
   stepShellBase nv ne nh nl nf + 2 * s + 1
+
+/-- Root `ADVANCED_BREP_SHAPE_REPRESENTATION` entity ID (`shellBase + 2 * ns`). -/
+@[expose] public def stepAbsrId (nv ne nh nl nf ns : Nat) : Nat :=
+  stepShellBase nv ne nh nl nf + 2 * ns
+
+/-- Root `SHAPE_DEFINITION_REPRESENTATION` entity ID (`shellBase + 2 * ns + 1`). -/
+@[expose] public def stepSdrId (nv ne nh nl nf ns : Nat) : Nat :=
+  stepAbsrId nv ne nh nl nf ns + 1
 
 /-! ## 3. Pure Byte-Level STEP AP214 ASCII Reference Encoder -/
 
@@ -231,16 +241,76 @@ public structure StepSceneModel where
 @[expose] public def stepRangeBytes (n : Nat) (f : Nat → List UInt8) : List UInt8 :=
   (List.range n).flatMap f
 
-/-- Canonical ISO-10303-21 / AP214 header + `DATA;` section opener (`214` bytes). -/
-@[expose] public def stepHeaderBytes : List UInt8 :=
+/-- Shared AP214 Ed.3 / AP242 product entities `#3..#8` (`261` bytes). -/
+@[expose] public def stepRootProdBytes : List UInt8 :=
+  asciiBytes
+    ("#3=PRODUCT_CONTEXT('',#1,'mechanical');\n" ++
+     "#4=PRODUCT('brep','brep','',(#3));\n" ++
+     "#5=PRODUCT_DEFINITION_FORMATION('','',#4);\n" ++
+     "#6=PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');\n" ++
+     "#7=PRODUCT_DEFINITION('design','',#5,#6);\n" ++
+     "#8=PRODUCT_DEFINITION_SHAPE('','',#7);\n")
+
+/-- Shared ASCII-sorted SI unit & uncertainty entities `#9..#12` (`285` bytes). -/
+@[expose] public def stepRootUnitsBytes : List UInt8 :=
+  asciiBytes
+    ("#9=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n" ++
+     "#10=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));\n" ++
+     "#11=(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT());\n" ++
+     "#12=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),#9," ++
+       "'distance_accuracy_value','confusion accuracy');\n")
+
+/-- Shared ASCII-sorted 3D context & origin placement entities `#13..#17` (`312` bytes). -/
+@[expose] public def stepRootOriginBytes : List UInt8 :=
+  asciiBytes
+    ("#13=(GEOMETRIC_REPRESENTATION_CONTEXT(3)" ++
+       "GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#12))" ++
+       "GLOBAL_UNIT_ASSIGNED_CONTEXT((#9,#10,#11))" ++
+       "REPRESENTATION_CONTEXT('Context #1','3D Context'));\n" ++
+     "#14=CARTESIAN_POINT('',(0.,0.,0.));\n" ++
+     "#15=DIRECTION('',(0.,0.,1.));\n" ++
+     "#16=DIRECTION('',(1.,0.,0.));\n" ++
+     "#17=AXIS2_PLACEMENT_3D('',#14,#15,#16);\n")
+
+/-- AP214 Ed.3 header prefix (`ISO-10303-21;`..`DATA;` + `#1..#2`, `347` bytes). -/
+@[expose] public def stepHeaderAp214PrefixBytes : List UInt8 :=
   asciiBytes
     ("ISO-10303-21;\n" ++
      "HEADER;\n" ++
      "FILE_DESCRIPTION(('LeanQbe BRep AP214'),'2;1');\n" ++
      "FILE_NAME('brep.stp','2026-12-14T00:00:00',('brep'),(''),'','','');\n" ++
-     "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\n" ++
+     "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }'));\n" ++
      "ENDSEC;\n" ++
-     "DATA;\n")
+     "DATA;\n" ++
+     "#1=APPLICATION_CONTEXT('automotive design');\n" ++
+     "#2=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2009,#1);\n")
+
+/-- AP242 header prefix (`ISO-10303-21;`..`DATA;` + `#1..#2`, `417` bytes). -/
+@[expose] public def stepHeaderAp242PrefixBytes : List UInt8 :=
+  asciiBytes
+    ("ISO-10303-21;\n" ++
+     "HEADER;\n" ++
+     "FILE_DESCRIPTION(('LeanQbe BRep AP242'),'2;1');\n" ++
+     "FILE_NAME('brep.stp','2026-12-14T00:00:00',('brep'),(''),'','','');\n" ++
+     "FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF " ++
+       "{ 1 0 10303 442 1 1 4 }'));\n" ++
+     "ENDSEC;\n" ++
+     "DATA;\n" ++
+     "#1=APPLICATION_CONTEXT('managed model based 3d engineering');\n" ++
+     "#2=APPLICATION_PROTOCOL_DEFINITION('international standard'," ++
+       "'ap242_managed_model_based_3d_engineering',2013,#1);\n")
+
+/-- Canonical ISO-10303-21 / AP214 Ed.3 header + `DATA;` + `#1..#17` context (`1205` bytes). -/
+@[expose] public def stepHeaderBytes : List UInt8 :=
+  stepHeaderAp214PrefixBytes ++ stepRootProdBytes ++ stepRootUnitsBytes ++ stepRootOriginBytes
+
+/-- Canonical ISO-10303-21 / AP242 header + `DATA;` + `#1..#17` context (`1275` bytes). -/
+@[expose] public def stepHeaderAp242Bytes : List UInt8 :=
+  stepHeaderAp242PrefixBytes ++ stepRootProdBytes ++ stepRootUnitsBytes ++ stepRootOriginBytes
+
+/-- Schema-selected header bytes for scene `sc` (`flags % 2 = 1` selects AP242, else AP214 Ed.3). -/
+@[expose] public def stepSceneHeaderBytes (sc : StepSceneModel) : List UInt8 :=
+  if sc.flags % 2 = 1 then stepHeaderAp242Bytes else stepHeaderBytes
 
 /-- Canonical ISO-10303-21 footer (`26` bytes). -/
 @[expose] public def stepFooterBytes : List UInt8 :=
@@ -346,8 +416,9 @@ public structure StepSceneModel where
       fixed6U64Bytes fc.rMajorUm ++ asciiBytes ");\n"
   else if fc.surfKind = 4 then
     stepRefBytes fsurf ++ asciiBytes "=CONICAL_SURFACE('f_" ++ decNatBytes f ++
-      asciiBytes "'," ++ stepRefBytes fax2 ++ asciiBytes ",0.000000," ++
-      fixed6U64Bytes fc.rMajorUm ++ asciiBytes ");\n"
+      asciiBytes "'," ++ stepRefBytes fax2 ++ asciiBytes "," ++
+      fixed6U64Bytes fc.rMajorUm ++ asciiBytes "," ++
+      fixed6U64Bytes fc.rMinorUm ++ asciiBytes ");\n"
   else if fc.surfKind = 5 then
     stepRefBytes fsurf ++ asciiBytes "=TOROIDAL_SURFACE('f_" ++ decNatBytes f ++
       asciiBytes "'," ++ stepRefBytes fax2 ++ asciiBytes "," ++
@@ -398,12 +469,26 @@ public structure StepSceneModel where
   stepRefBytes msbId ++ asciiBytes "=MANIFOLD_SOLID_BREP('solid_" ++ decNatBytes si ++
     asciiBytes "'," ++ stepRefBytes csId ++ asciiBytes ");\n"
 
-@[expose] public def stepShellsBytes (sc : StepSceneModel) : List UInt8 :=
-  stepRangeBytes sc.nSheets fun s => stepShellOneBytes sc s
+/-- Emit `ADVANCED_BREP_SHAPE_REPRESENTATION` + `SHAPE_DEFINITION_REPRESENTATION` roots. -/
+@[expose] public def stepAbsrSdrBytes (sc : StepSceneModel) : List UInt8 :=
+  let absrId := stepAbsrId sc.verts.length sc.edges.length sc.hes.length sc.loops.length
+    sc.faces.length sc.nSheets
+  let sdrId := stepSdrId sc.verts.length sc.edges.length sc.hes.length sc.loops.length
+    sc.faces.length sc.nSheets
+  stepRefBytes absrId ++ asciiBytes "=ADVANCED_BREP_SHAPE_REPRESENTATION('brep',(#17" ++
+    stepRangeBytes sc.nSheets (fun k =>
+      asciiBytes "," ++ stepRefBytes (stepMsbId sc.verts.length sc.edges.length sc.hes.length
+        sc.loops.length sc.faces.length k)) ++
+    asciiBytes "),#13);\n" ++
+  stepRefBytes sdrId ++ asciiBytes "=SHAPE_DEFINITION_REPRESENTATION(#8," ++
+    stepRefBytes absrId ++ asciiBytes ");\n"
 
-/-- Complete canonical ISO-10303-21 / AP214 ASCII byte stream for scene `sc`. -/
+@[expose] public def stepShellsBytes (sc : StepSceneModel) : List UInt8 :=
+  (stepRangeBytes sc.nSheets fun s => stepShellOneBytes sc s) ++ stepAbsrSdrBytes sc
+
+/-- Complete canonical ISO-10303-21 / AP214 Ed.3 or AP242 ASCII byte stream for scene `sc`. -/
 @[expose] public def stepExportBytes (sc : StepSceneModel) : List UInt8 :=
-  stepHeaderBytes ++
+  stepSceneHeaderBytes sc ++
   stepVertsBytes sc ++
   stepEdgesBytes sc ++
   stepHesBytes sc ++
@@ -694,13 +779,49 @@ writable `region`; otherwise `pos = stepOvf` and `[bufPtr, bufPtr + cap)` stays 
 
 /-! ## 7. `Spec.XFree` Contracts — Tier C Framing & Validation (`11`–`15`) -/
 
-/-- 11. `brep_step_emit_header(buf, cap, pos) -> pos'` appends `stepHeaderBytes`. -/
+/-- 11a. `brep_step_emit_root_prod(buf, cap, pos) -> pos'` appends `stepRootProdBytes`. -/
+@[expose] public def brepStepEmitRootProdSpec : Spec [i64, i64, i64] [i64] :=
+  fun (bufPtr, capBv, posBv, ()) m Q _ =>
+    ∃ (emitted : List UInt8) (R : Mem 64 → Prop),
+      (StepBufState bufPtr capBv.toNat posBv emitted ⋆ R) m ∧
+      ∀ (pos' : BitVec 64) (m' : Mem 64),
+        (StepBufState bufPtr capBv.toNat pos' (emitted ++ stepRootProdBytes) ⋆ R) m' →
+        Q (pos', ()) m'
+
+/-- 11b. `brep_step_emit_root_units(buf, cap, pos) -> pos'` appends `stepRootUnitsBytes`. -/
+@[expose] public def brepStepEmitRootUnitsSpec : Spec [i64, i64, i64] [i64] :=
+  fun (bufPtr, capBv, posBv, ()) m Q _ =>
+    ∃ (emitted : List UInt8) (R : Mem 64 → Prop),
+      (StepBufState bufPtr capBv.toNat posBv emitted ⋆ R) m ∧
+      ∀ (pos' : BitVec 64) (m' : Mem 64),
+        (StepBufState bufPtr capBv.toNat pos' (emitted ++ stepRootUnitsBytes) ⋆ R) m' →
+        Q (pos', ()) m'
+
+/-- 11c. `brep_step_emit_root_origin(buf, cap, pos) -> pos'` appends `stepRootOriginBytes`. -/
+@[expose] public def brepStepEmitRootOriginSpec : Spec [i64, i64, i64] [i64] :=
+  fun (bufPtr, capBv, posBv, ()) m Q _ =>
+    ∃ (emitted : List UInt8) (R : Mem 64 → Prop),
+      (StepBufState bufPtr capBv.toNat posBv emitted ⋆ R) m ∧
+      ∀ (pos' : BitVec 64) (m' : Mem 64),
+        (StepBufState bufPtr capBv.toNat pos' (emitted ++ stepRootOriginBytes) ⋆ R) m' →
+        Q (pos', ()) m'
+
+/-- 11. `brep_step_emit_header(buf, cap, pos) -> pos'` appends `stepHeaderBytes` (AP214 Ed.3). -/
 @[expose] public def brepStepEmitHeaderSpec : Spec [i64, i64, i64] [i64] :=
   fun (bufPtr, capBv, posBv, ()) m Q _ =>
     ∃ (emitted : List UInt8) (R : Mem 64 → Prop),
       (StepBufState bufPtr capBv.toNat posBv emitted ⋆ R) m ∧
       ∀ (pos' : BitVec 64) (m' : Mem 64),
         (StepBufState bufPtr capBv.toNat pos' (emitted ++ stepHeaderBytes) ⋆ R) m' →
+        Q (pos', ()) m'
+
+/-- 11d. `brep_step_emit_header_ap242(buf, cap, pos) -> pos'` appends `stepHeaderAp242Bytes`. -/
+@[expose] public def brepStepEmitHeaderAp242Spec : Spec [i64, i64, i64] [i64] :=
+  fun (bufPtr, capBv, posBv, ()) m Q _ =>
+    ∃ (emitted : List UInt8) (R : Mem 64 → Prop),
+      (StepBufState bufPtr capBv.toNat posBv emitted ⋆ R) m ∧
+      ∀ (pos' : BitVec 64) (m' : Mem 64),
+        (StepBufState bufPtr capBv.toNat pos' (emitted ++ stepHeaderAp242Bytes) ⋆ R) m' →
         Q (pos', ()) m'
 
 /-- 12. `brep_step_emit_footer(buf, cap, pos) -> pos'` appends `stepFooterBytes`. -/
@@ -966,8 +1087,16 @@ writable `region`; otherwise `pos = stepOvf` and `[bufPtr, bufPtr + cap)` stays 
       spec := brepStepPutFixed6SepSpec }
   , { name := "brep_step_put_bool", as := [i64, i64, i64, i64], rs := [i64],
       spec := brepStepPutBoolSpec }
+  , { name := "brep_step_emit_root_prod", as := [i64, i64, i64], rs := [i64],
+      spec := brepStepEmitRootProdSpec }
+  , { name := "brep_step_emit_root_units", as := [i64, i64, i64], rs := [i64],
+      spec := brepStepEmitRootUnitsSpec }
+  , { name := "brep_step_emit_root_origin", as := [i64, i64, i64], rs := [i64],
+      spec := brepStepEmitRootOriginSpec }
   , { name := "brep_step_emit_header", as := [i64, i64, i64], rs := [i64],
       spec := brepStepEmitHeaderSpec }
+  , { name := "brep_step_emit_header_ap242", as := [i64, i64, i64], rs := [i64],
+      spec := brepStepEmitHeaderAp242Spec }
   , { name := "brep_step_emit_footer", as := [i64, i64, i64], rs := [i64],
       spec := brepStepEmitFooterSpec }
   , { name := "brep_step_validate_verts_edges", as := [i64], rs := [i64],

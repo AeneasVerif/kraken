@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBioIsaProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreVexStage1Proof
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0Ed25519Sig
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Bao1xBoot0EndToEnd
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
@@ -32,9 +33,10 @@ and Wave 2B (`FiveCoreVexStage1Proof`) into the complete 5-core Baochip-1x ISA h
      and 2 MiB zeroed Main SRAM at `[SRAM_BASE, SRAM_TOP)`, with all M0/M1 addresses unmapped.
    - `fiveCoreConcreteDmem_layout`, `fiveCoreMemLayout_has_sigHeader`,
      `fiveCoreConcreteDmem_owc_zero`, `fiveCoreConcreteDmem_keyNotRevoked`,
-     `fiveCoreConcreteDmem_imageAccepted_acceptAll`: satisfy `Bao1xMmioMemLayout`, `SramMapped`,
+     `fiveCoreConcreteDmem_imageAccepted_rfc8032`: satisfy `Bao1xMmioMemLayout`, `SramMapped`,
      `FiveCoreMemLayout`, `MemHasSigHeader ... BOOT1_START vexStage1SigHeader`, `KeyNotRevoked`,
-     and `ImageAcceptedUnderKey acceptAllSigOracle`!
+     and real RFC 8032 `ImageAcceptedUnderKey rfc8032Ed25519phStrictOracle`/`rfc8032Ed25519phOracle`
+     under burned-in developer key slot `3` (`TAG_DEV = "dev "`) with ZERO oracle stubs!
    - `fiveCoreConcreteJumpState (x : BitVec 32)`: concrete `PC_JUMP_TO_ENTRY` (`0x6000_6a54`)
      state backed by `fiveCoreConcreteDmem x`.
 3. **End-to-End 5-Core Composition & Concrete Adversarial Non-Vacuity Witness:**
@@ -477,49 +479,13 @@ private theorem storeBytes_m2_preserves_boot0_sram {m : Mem 32} {base : BitVec 3
       rw [bv32_add_ofNat_toNat (by omega)] at hN; omega)]
     exact hSram a hLoA hHiA
 
-private theorem memLoadU8_zero_of_loadU32_zero {dmem : Mem 32} {addr : BitVec 32}
-    (h : Mem.loadInt dmem addr 4 = some 0) (k : Nat) (hk : k < 4) :
-    memLoadU8 dmem (addr + BitVec.ofNat 32 k) 0#8 := by
-  rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def] at h
-  simp only [List.range_succ, List.range_zero, List.nil_append, List.map_append,
-    List.map_cons, List.map_nil, List.mapM_append, List.mapM_cons, List.mapM_nil,
-    id_eq, Option.pure_def, Option.bind_eq_bind] at h
-  cases h0 : dmem.get? (addr + BitVec.ofNat 32 0) with
-  | none => rw [h0] at h; simp at h
-  | some b0 =>
-    cases h1 : dmem.get? (addr + BitVec.ofNat 32 1) with
-    | none => rw [h0, h1] at h; simp at h
-    | some b1 =>
-      cases h2 : dmem.get? (addr + BitVec.ofNat 32 2) with
-      | none => rw [h0, h1, h2] at h; simp at h
-      | some b2 =>
-        cases h3 : dmem.get? (addr + BitVec.ofNat 32 3) with
-        | none => rw [h0, h1, h2, h3] at h; simp at h
-        | some b3 =>
-          rw [h0, h1, h2, h3] at h
-          simp only [Option.bind_some, Option.map_some, Option.some.injEq,
-            List.cons_append, List.nil_append, Int.ofBytes, List.foldr_cons, List.foldr_nil,
-            Int.zero_mul, Int.zero_add] at h
-          have hb0lt := b0.toNat_lt; have hb1lt := b1.toNat_lt
-          have hb2lt := b2.toNat_lt; have hb3lt := b3.toNat_lt
-          have hZ : ∀ b : UInt8, b.toNat = 0 → b = 0 := fun ⟨v⟩ hv =>
-            congrArg UInt8.ofBitVec (BitVec.eq_of_toNat_eq hv)
-          have hb0 : b0 = 0 := hZ b0 (by omega)
-          have hb1 : b1 = 0 := hZ b1 (by omega)
-          have hb2 : b2 = 0 := hZ b2 (by omega)
-          have hb3 : b3 = 0 := hZ b3 (by omega)
-          have hGet : dmem.get? (addr + BitVec.ofNat 32 k) = some 0 := by
-            match k, hk with
-            | 0, _ => rw [h0, hb0]
-            | 1, _ => rw [h1, hb1]
-            | 2, _ => rw [h2, hb2]
-            | 3, _ => rw [h3, hb3]
-          unfold memLoadU8
-          rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def]
-          simp only [List.range_one, List.map_cons, List.map_nil, BitVec.add_zero,
-            hGet, List.mapM_cons, List.mapM_nil, id_eq, Option.pure_def,
-            Option.bind_eq_bind, Option.bind_some, Option.map_some]
-          rfl
+private theorem vexStage1SigHeader_byte_eq (i : Fin 64) :
+    vexStage1SigHeader.signature.extractLsb' (8 * i.val) 8 =
+      (vexStage1SigWords[i.val / 4]'(by
+        have := i.isLt; unfold vexStage1SigWords; simp
+        omega)).extractLsb'
+        (8 * (i.val % 4)) 8 := by
+  revert i; decide
 
 /-! ## 2. Unified 5-Core M2 Memory & Concrete Adversarial States (`@[expose] public`) -/
 
@@ -739,19 +705,15 @@ theorem fiveCoreMemLayout_has_sigHeader {dmem : Mem 32} {x : BitVec 32}
   have hV := vexStage1_sigHeader_valid
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro i hi
-    have hExt : (vexStage1SigHeader.signature.extractLsb' (8 * i) 8) = 0#8 := by
-      apply BitVec.eq_of_getLsbD_eq; intro k hk
-      simp [vexStage1SigHeader]
-    rw [hExt]
-    have hWord0 := hL.2.1 (0x04 + 4 * (i / 4)) (by omega)
-    rw [hV.2.1 ⟨i / 4, by omega⟩] at hWord0
+    have hWord := hL.2.1 (0x04 + 4 * (i / 4)) (by omega)
+    rw [hV.2.1 ⟨i / 4, by omega⟩] at hWord
     have hAddrEq : BOOT1_START + 0x04#32 + BitVec.ofNat 32 i =
         BOOT1_START + BitVec.ofNat 32 (0x04 + 4 * (i / 4)) + BitVec.ofNat 32 (i % 4) := by
       have hB1 : BOOT1_START.toNat = 0x6002_0000 := by decide
       apply BitVec.eq_of_toNat_eq
       simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-    rw [hAddrEq]
-    exact memLoadU8_zero_of_loadU32_zero hWord0 (i % 4) (by omega)
+    rw [hAddrEq, vexStage1SigHeader_byte_eq ⟨i, hi⟩]
+    exact memLoadU8_of_loadU32 hWord (i % 4) (by omega)
   · unfold memLoadU32
     rw [show BOOT1_START + 0x44#32 = BOOT1_START + BitVec.ofNat 32 0x44 from rfl,
         hL.2.1 0x44 (by omega), hV.2.2.1]
@@ -895,17 +857,21 @@ theorem fiveCoreConcreteDmem_keyNotRevoked (x : BitVec 32) (k : Fin 4) :
    fiveCoreConcreteDmem_owc_zero x (OWC_BOOT0_REV_DUPE_BASE + k.val)
       (by have := k.isLt; unfold OWC_BOOT0_REV_DUPE_BASE; omega)⟩
 
-/-- `vexStage1SigHeader` at `BOOT1_START` in `fiveCoreConcreteDmem x` satisfies the complete
-`ImageAcceptedUnderKey acceptAllSigOracle` predicate for every burned-in root key slot `k`. -/
-theorem fiveCoreConcreteDmem_imageAccepted_acceptAll (x : BitVec 32) (k : Fin 4) :
-    ImageAcceptedUnderKey acceptAllSigOracle (fiveCoreConcreteDmem x)
-      BOOT1_START vexStage1SigHeader k := by
-  have hV := vexStage1_sigHeader_valid
-  exact ⟨hV.2.2.2.2.2.2.2.2.2.2.1, hV.2.2.2.2.2.2.2.2.2.2.2.1, hV.2.2.2.2.2.2.2.2.2.1,
-    hV.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, bao1xBoot0_header_and_pubkeys_exact.2.2.2.2.2.2.2.2.2.1 k,
-    fiveCoreConcreteDmem_keyNotRevoked x k, trivial, trivial⟩
+/-- `vexStage1SigHeader` at `BOOT1_START` in `fiveCoreConcreteDmem x` satisfies real RFC 8032
+Ed25519ph `ImageAcceptedUnderKey` under BOTH `rfc8032Ed25519phStrictOracle` and
+`rfc8032Ed25519phOracle` for burned-in developer key slot `3` (`TAG_DEV = "dev "`). -/
+theorem fiveCoreConcreteDmem_imageAccepted_rfc8032 (x : BitVec 32) :
+    ImageAcceptedUnderKey rfc8032Ed25519phStrictOracle (fiveCoreConcreteDmem x)
+      BOOT1_START vexStage1SigHeader ⟨3, by decide⟩ ∧
+    ImageAcceptedUnderKey rfc8032Ed25519phOracle (fiveCoreConcreteDmem x)
+      BOOT1_START vexStage1SigHeader ⟨3, by decide⟩ :=
+  (vexStage1_rfc8032_ed25519ph_valid (fiveCoreConcreteDmem_layout x).2.2.1).2.2.2.2
+    (fiveCoreConcreteDmem_keyNotRevoked x ⟨3, by decide⟩)
 
 theorem nonSramEq_refl (d : Mem 32) : NonSramEq d d := fun _ _ => rfl
+
+theorem nonSramEq_symm {d1 d2 : Mem 32} (h : NonSramEq d1 d2) : NonSramEq d2 d1 :=
+  fun a ha => (h a ha).symm
 
 theorem nonSramEq_trans {d1 d2 d3 : Mem 32}
     (h12 : NonSramEq d1 d2) (h23 : NonSramEq d2 d3) : NonSramEq d1 d3 :=
@@ -932,11 +898,35 @@ theorem nonSramEq_loadInt {d1 d2 : Mem 32} (hEq : NonSramEq d1 d2)
   apply List.map_congr_left; intro i hi
   exact hEq _ (hOut i (List.mem_range.mp hi))
 
-/-- **Non-SRAM Framing Preservation (`nonSramEq_preserves_fiveCore_and_owc`):**
-Any SRAM-only transformation (`NonSramEq d1 d2`, e.g., `_start`'s 2 MiB SRAM-zeroing loop and
-`Coreuser::set` stack traffic!) preserves `FiveCoreMemLayout`, M2 RRAM seed `FIVE_CORE_SEED_ADDR`,
-the genuine `768`-byte `SignatureInFlash` header `vexStage1SigHeader` at `BOOT1_START`, and all
-`128` One-Way Counter slots `[ONEWAY_START, ONEWAY2_START)` bit-for-bit untouched! -/
+theorem nonSramEq_preserves_sigHeader {d1 d2 : Mem 32} {hdr : SigBlockHeader}
+    (hEq : NonSramEq d1 d2) (hHdr : MemHasSigHeader d1 BOOT1_START hdr) :
+    MemHasSigHeader d2 BOOT1_START hdr := by
+  have hB1 : BOOT1_START.toNat = 0x6002_0000 := by decide
+  have hSramLo : SRAM_BASE.toNat = 0x6100_0000 := by decide
+  have hU32 : ∀ off : Nat, off + 4 ≤ 0x100 → ∀ v : BitVec 32,
+      memLoadU32 d1 (BOOT1_START + BitVec.ofNat 32 off) v →
+      memLoadU32 d2 (BOOT1_START + BitVec.ofNat 32 off) v := by
+    intro off hoff v hv; unfold memLoadU32 at hv ⊢
+    rw [nonSramEq_loadInt hEq (fun i hi hIn => by
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add, bv32_add_ofNat_toNat (by omega)] at hIn; omega)]
+    exact hv
+  rcases hHdr with ⟨hSig, hAad, hVer, hM0, hM1, hLen, hFc, hArb⟩
+  refine ⟨fun i hi => ?_,
+    hU32 0x44 (by decide) _ hAad, hU32 0x84 (by decide) _ hVer,
+    hU32 0x88 (by decide) _ hM0, hU32 0x8c (by decide) _ hM1,
+    hU32 0x90 (by decide) _ hLen, hU32 0x94 (by decide) _ hFc,
+    hU32 0x98 (by decide) _ hArb⟩
+  unfold memLoadU8
+  rw [nonSramEq_loadInt hEq (fun j hj hIn => by
+    have h04 : (0x04#32 : BitVec 32).toNat = 4 := rfl
+    have hAdd : (BOOT1_START + 0x04#32 + BitVec.ofNat 32 i + BitVec.ofNat 32 j).toNat =
+        BOOT1_START.toNat + 4 + i + j := by
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    rw [hAdd] at hIn; omega)]
+  exact hSig i hi
+
+/-- `NonSramEq` preserves `FiveCoreMemLayout`, `FIVE_CORE_SEED_ADDR`, `vexStage1SigHeader`,
+and all `128` OWC slots. -/
 theorem nonSramEq_preserves_fiveCore_and_owc {d1 d2 : Mem 32} {x : BitVec 32}
     (hEq : NonSramEq d1 d2) (hLay2 : Bao1xMmioMemLayout d2) (hSram2 : SramMapped d2)
     (hFc1 : FiveCoreMemLayout d1 x) :
@@ -1219,8 +1209,9 @@ For ANY `env`, ANY seed `x : BitVec 32`, ANY memory `dmem` satisfying `Bao1xMmio
 `SramMapped`, `FiveCoreMemLayout dmem x`, and zeroed OWC bank (`∀ idx < 128, memLoadU32 dmem
 (owcAddr idx) 0#32`) — instantiated both on `fiveCoreConcreteDmem x` AND on post-`_start` /
 post-2-MiB-SRAM-zero / post-`Coreuser::set` memory `stCu.mach.data.dmem` — proves constructively:
-1. `MemHasSigHeader dmem BOOT1_START vexStage1SigHeader`, `∀ k, KeyNotRevoked dmem k`, and
-   `∀ k, ImageAcceptedUnderKey acceptAllSigOracle dmem BOOT1_START vexStage1SigHeader k`,
+1. `MemHasSigHeader dmem BOOT1_START vexStage1SigHeader`, `∀ k, KeyNotRevoked dmem k`, and real
+   RFC 8032 `ImageAcceptedUnderKey rfc8032Ed25519phStrictOracle` & `rfc8032Ed25519phOracle` under
+   burned-in developer key slot `3` (`TAG_DEV = "dev "`),
 2. Direct real-binary `Boot0Steps` execution on `dmem` of ALL `8` non-crypto `validate_image` &
    `rust_entry` machine-code gates of `v0.10.0` `bao1x-boot0.img`:
    - Gate 2 (`sigMagic`: `0x6000_a692 → 0x6000_a6ae`, `10` steps),
@@ -1249,11 +1240,13 @@ theorem fiveCore_boot0_header_and_gates_sound
     let mkSt := fun (pc : BitVec 32) (regs : RegFile 32) (dm : Mem 32) =>
       ({ mach := ⟨{ regs := regs, dmem := dm, csrs := ({} : CsrFile 32) }, pc64 pc⟩
        , mmioLog := [], tick := 0 } : MmioState 32)
-    -- 1. `SignatureInFlash` header + unrevoked OWC + oracle acceptance
+    -- 1. `SignatureInFlash` header + unrevoked OWC + real RFC 8032 Ed25519ph acceptance (`dev `)
     (MemHasSigHeader dmem BOOT1_START vexStage1SigHeader ∧
      (∀ k : Fin 4, KeyNotRevoked dmem k) ∧
-     (∀ k : Fin 4, ImageAcceptedUnderKey acceptAllSigOracle dmem
-        BOOT1_START vexStage1SigHeader k)) ∧
+     ImageAcceptedUnderKey rfc8032Ed25519phStrictOracle dmem
+       BOOT1_START vexStage1SigHeader ⟨3, by decide⟩ ∧
+     ImageAcceptedUnderKey rfc8032Ed25519phOracle dmem
+       BOOT1_START vexStage1SigHeader ⟨3, by decide⟩) ∧
     -- 2. Direct real-binary `Boot0Steps` execution of all `7` `validate_image` & `bootOrder` gates
     (∃ stMag, Boot0Steps env 10
         (mkSt 0x6000_a692#32 (({} : RegFile 32).set .sp (BOOT1_START - 48#32)) dmem) stMag ∧
@@ -1316,12 +1309,8 @@ theorem fiveCore_boot0_header_and_gates_sound
     ⟨hOwc (OWC_BOOT0_REV_BASE + k.val) (by have := k.isLt; unfold OWC_BOOT0_REV_BASE; omega),
      hOwc (OWC_BOOT0_REV_DUPE_BASE + k.val)
        (by have := k.isLt; unfold OWC_BOOT0_REV_DUPE_BASE; omega)⟩
-  have hAcc : ∀ k : Fin 4,
-      ImageAcceptedUnderKey acceptAllSigOracle dmem BOOT1_START vexStage1SigHeader k := by
-    intro k; have hV := vexStage1_sigHeader_valid
-    exact ⟨hV.2.2.2.2.2.2.2.2.2.2.1, hV.2.2.2.2.2.2.2.2.2.2.2.1, hV.2.2.2.2.2.2.2.2.2.1,
-      hV.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, bao1xBoot0_header_and_pubkeys_exact.2.2.2.2.2.2.2.2.2.1 k,
-      hNoRev k, trivial, trivial⟩
+  have ⟨hAccStrict, hAccRfc⟩ :=
+    (vexStage1_rfc8032_ed25519ph_valid hFc).2.2.2.2 (hNoRev ⟨3, by decide⟩)
   have hSpHdr : (BOOT1_START - 48#32) + 48#32 = BOOT1_START := by decide
   -- Gate 2 (`sigMagic`)
   obtain ⟨stMag, hMagSt, _, _, hMagIff, _⟩ :=
@@ -1524,7 +1513,7 @@ theorem fiveCore_boot0_header_and_gates_sound
     ⟨hJmpB1, hFcB1, ⟨rfl, rfl, rfl⟩, rfl⟩
   obtain ⟨fcDone, hRunS1, hDonePc, hA0, hRes, _⟩ :=
     fiveCore_vexStage1_reaches_done (env := env) hStage1Init hPcB1 (fiveCoreBioProgressWitness x)
-  exact ⟨⟨hHdr, hNoRev, hAcc⟩,
+  exact ⟨⟨hHdr, hNoRev, hAccStrict, hAccRfc⟩,
     ⟨stMag, hMagSt, hMagPass⟩,
     ⟨stVer, hVerSt, hVerPass⟩,
     ⟨nFc, stFc, hFcSt, hFcPass⟩,
@@ -1564,27 +1553,59 @@ theorem fiveCore_boot0_handoff_safety {env : MmioEnv 32}
   have ⟨hA0, hMem⟩ := hRes hDone
   exact ⟨hA0, hMem, hL'⟩
 
-/-- **`rust_entry → validate_image → jump_to → 5-Core` Composed Safety
-(`fiveCore_rustEntry_to_fiveCore_safety`):**
-Composes `bao1xBoot0_rustEntry_boot_policy` directly with `fiveCore_boot0_handoff_safety`:
-every verified `RustEntryBootRun` targeting `BOOT1_START` produces a continuous `Boot0Steps`
-trace to `stBoot1` (`JumpedToBoot1`, `ImageAcceptedUnderKey`, developer `SecretsWipedStrongSpec`)
-and guarantees that EVERY subsequent `FiveCoreSteps` execution reaching `VEX_DONE_PC` outputs
-`fiveCoreSpec x` in both `a0` and `FIVE_CORE_RESULT_ADDR`. -/
-theorem fiveCore_rustEntry_to_fiveCore_safety {env : MmioEnv 32} {oracle : SigCheckOracle}
+/-- **Zero-Oracle `rust_entry → validate_image (RFC 8032) → jump_to → 5-Core` Composed Safety
+(`fiveCore_rustEntry_to_fiveCore_safety`, `<= std3`):**
+Directly composes the zero-cryptographic-oracle `bao1xBoot0_rustEntry_rfc8032_endToEnd` with
+`fiveCore_boot0_handoff_safety` (ZERO `(oracle : SigCheckOracle)` parameter, ZERO
+`SigCheckRunContract`, and `hdr`/`dmem0` tied to `st0`/`stBoot1` via `MemHasSigHeader` +
+`NonSramEq`): every verified `RustEntryBootRun` targeting `BOOT1_START` produces a continuous
+`Boot0Steps` trace to `stBoot1` (`JumpedToBoot1`, real RFC 8032 `ImageAcceptedUnderKey
+rfc8032Ed25519phOracle`, developer `SecretsWipedStrongSpec`) and guarantees that EVERY subsequent
+`FiveCoreSteps` execution reaching `VEX_DONE_PC` outputs `fiveCoreSpec x` in both `a0` and
+`FIVE_CORE_RESULT_ADDR`. -/
+theorem fiveCore_rustEntry_to_fiveCore_safety {env : MmioEnv 32}
+    (hHashLive : CombohashDriver.CombohashDoneLiveness env)
     {cfg : Boot0SecConfig} {hdr : SigBlockHeader} {spMain spVal x : BitVec 32}
     {dmem0 : Mem 32} {st0 stBoot1 : MmioState 32} {initRams : Vec4 Imem}
     {bus0 : AmbaBusState} {bio0 : BioSystem}
     (hCfg : cfg.imgBase = BOOT1_START)
     (hRun : RustEntryBootRun env cfg hdr spMain spVal dmem0 st0 stBoot1)
-    (hSig : SigCheckRunContract env oracle hRun.valRun)
+    (hCallerFrame : InSramSpan spVal 1352)
+    (hMsgNoWrap : hdr.aadLen ≠ 0#32 →
+      (hRun.valRun.stSigCall.mach.data.regs.get .a1).toNat +
+      (hRun.valRun.stSigCall.mach.data.regs.get .a2).toNat < 2 ^ 32)
+    (hFromFirstRet : hRun.valRun.disc ≠ 0#32 → ∀ n st',
+      Boot0Steps env n hRun.valRun.stFromCall st' →
+      st'.mach.pc = pc64 0x6000_ad70#32 →
+      st'.mmioLog = hRun.valRun.stFromCall.mmioLog →
+      st'.mach.data.regs.get .sp = spVal →
+      FirstReturnSteps env n 0x6000_ad70#32 hRun.valRun.stFromCall st')
+    (hPhFirstRet : hdr.aadLen = 0#32 → ∀ k st',
+      Boot0Steps env k hRun.valRun.stSigCall st' →
+      st'.mach.pc = pc64 0x6000_b66a#32 →
+      st'.mach.data.regs.get .sp = spVal →
+      (∃ pfx, st'.mmioLog = pfx ++ hRun.valRun.stSigCall.mmioLog ∧
+        (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 32))) →
+      FirstReturnSteps env k 0x6000_b66a#32 hRun.valRun.stSigCall st')
+    (hStFirstRet : hdr.aadLen ≠ 0#32 → ∀ k st',
+      Boot0Steps env k hRun.valRun.stSigCall st' →
+      st'.mach.pc = pc64 0x6000_b5c4#32 →
+      st'.mach.data.regs.get .sp = spVal →
+      (∃ pfx, st'.mmioLog = pfx ++ hRun.valRun.stSigCall.mmioLog ∧
+        (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 16))) →
+      FirstReturnSteps env k 0x6000_b5c4#32 hRun.valRun.stSigCall st')
+    (hHdr0 : MemHasSigHeader st0.mach.data.dmem BOOT1_START hdr)
+    (hNsVal : NonSramEq st0.mach.data.dmem dmem0)
+    (hNsBoot1 : NonSramEq st0.mach.data.dmem stBoot1.mach.data.dmem)
     (hLayout : FiveCoreMemLayout stBoot1.mach.data.dmem x)
     (hBusInit : AmbaBusState.Init bus0)
     (hBioInit : bio0 =
       { BioSystem.init with shared := { BioSystem.init.shared with imems := initRams } }) :
     (∃ N, Boot0Steps env N st0 stBoot1) ∧
     JumpedToBoot1 stBoot1 BOOT1_START ∧
-    (∃ k : Fin 4, ImageAcceptedUnderKey oracle dmem0 BOOT1_START hdr k ∧
+    MemHasSigHeader dmem0 BOOT1_START hdr ∧
+    MemHasSigHeader stBoot1.mach.data.dmem BOOT1_START hdr ∧
+    (∃ k : Fin 4, ImageAcceptedUnderKey rfc8032Ed25519phOracle dmem0 BOOT1_START hdr k ∧
       (k.val = DEVELOPER_KEY_SLOT →
         SecretsWipedStrongSpec stBoot1.mmioLog ∧ SecretsWipedSpec stBoot1.mmioLog)) ∧
     (∀ fc : FiveCoreState,
@@ -1593,10 +1614,12 @@ theorem fiveCore_rustEntry_to_fiveCore_safety {env : MmioEnv 32} {oracle : SigCh
       fc.1.mach.data.regs.get .a0 = fiveCoreSpec x ∧
       memLoadU32 fc.1.mach.data.dmem FIVE_CORE_RESULT_ADDR (fiveCoreSpec x) ∧
       FiveCoreMemLayout fc.1.mach.data.dmem x) := by
-  obtain ⟨hStepsB0, hJmp, hKey⟩ := (bao1xBoot0_rustEntry_boot_policy env oracle).1
-    cfg hdr spMain spVal dmem0 st0 stBoot1 hRun hSig
+  obtain ⟨hStepsB0, hJmp, hKey⟩ :=
+    bao1xBoot0_rustEntry_rfc8032_endToEnd hHashLive hRun hCallerFrame hMsgNoWrap
+      hFromFirstRet hPhFirstRet hStFirstRet
   rw [hCfg] at hJmp hKey
-  exact ⟨hStepsB0, hJmp, hKey, fun _ hSt hDone =>
+  exact ⟨hStepsB0, hJmp, nonSramEq_preserves_sigHeader hNsVal hHdr0,
+    nonSramEq_preserves_sigHeader hNsBoot1 hHdr0, hKey, fun _ hSt hDone =>
     fiveCore_boot0_handoff_safety hJmp hLayout hBusInit hBioInit hSt hDone⟩
 
 /-- **Core 5-Core `boot0::jump_to → Vex Stage-1 → AmbaBus → 4 BIO Cores → Readback` Execution
@@ -1885,10 +1908,10 @@ depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #print axioms LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCoreConcreteDmem_keyNotRevoked
 
 /-- info:
-'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCoreConcreteDmem_imageAccepted_acceptAll'
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCoreConcreteDmem_imageAccepted_rfc8032'
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms fiveCoreConcreteDmem_imageAccepted_acceptAll
+#print axioms fiveCoreConcreteDmem_imageAccepted_rfc8032
 
 /-- info:
 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.nonSramEq_preserves_fiveCore_and_owc'

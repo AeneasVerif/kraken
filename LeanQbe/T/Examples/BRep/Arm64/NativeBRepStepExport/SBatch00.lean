@@ -16,7 +16,7 @@ meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Bounds
 
 /-!
-# `BRepStepExport` AAPCS64 Arm64 Cert Batch `SBatch00` (`00..01`, `[0..16)`, `16` fns)
+# `BRepStepExport` AAPCS64 Arm64 Cert Batch `SBatch00` (`00..02`, `[0..22)`, `22` fns)
 -/
 
 set_option autoImplicit false
@@ -33,6 +33,10 @@ seg_cert! cert00 armTarget armLayout armLegalTarget armLabelClean fnSlice0
 
 seg_cert! cert01 armTarget armLayout armLegalTarget armLabelClean fnSlice1
   (hints := live) (ext := ext1) (chunkSize := 1) (maxDirs := 600) (maxBound := 2048)
+  (pruneExt := true)
+
+seg_cert! cert02 armTarget armLayout armLegalTarget armLabelClean fnSlice2
+  (hints := live) (ext := ext2) (chunkSize := 1) (maxDirs := 600) (maxBound := 2048)
   (pruneExt := true)
 
 end LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport

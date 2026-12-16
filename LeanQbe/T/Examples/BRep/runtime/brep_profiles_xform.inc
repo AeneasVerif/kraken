@@ -747,10 +747,12 @@ u64 brep_make_mirror_plane_rat(BrepCtx *ctx,
 }
 
 /* ============================================================================
- * 5. ISO 10303-214 AP214 STEP Root Export Helper
+ * 5. ISO 10303-214/242 STEP Root Export Helper
+ *    (brep_export_step_ap214 moved to brep_exact_core.c; brep_export_step_ap242
+ *     lives here and emits AP242 MIM LF Ed.1 with canonical ASCII-sorted units.)
  * ============================================================================ */
 
-u64 brep_export_step_ap214(const BrepShell *sh,
+u64 brep_export_step_ap242(const BrepShell *sh,
                            const char *path,
                            const char *product_name) {
     if (!sh || !path) return BREP_ERR_DEGENERATE;
@@ -826,7 +828,24 @@ u64 brep_export_step_ap214(const BrepShell *sh,
     }
 
     size_t prefix_len = (size_t)(last_endsec - buf);
-    if (fwrite(buf, 1u, prefix_len, out) != prefix_len) {
+    const char *old_sc = "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));";
+    const char *new_sc =
+        "FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }'));";
+    const char *sc_hit = strstr(buf, old_sc);
+    if (sc_hit && sc_hit < last_endsec) {
+        size_t pre1 = (size_t)(sc_hit - buf);
+        size_t old_len = strlen(old_sc);
+        size_t new_len = strlen(new_sc);
+        size_t tail_len = prefix_len - (pre1 + old_len);
+        if (fwrite(buf, 1u, pre1, out) != pre1 ||
+            fwrite(new_sc, 1u, new_len, out) != new_len ||
+            fwrite(sc_hit + old_len, 1u, tail_len, out) != tail_len) {
+            fclose(out);
+            free(msb_ids);
+            free(buf);
+            return BREP_ERR_OOM;
+        }
+    } else if (fwrite(buf, 1u, prefix_len, out) != prefix_len) {
         fclose(out);
         free(msb_ids);
         free(buf);
@@ -855,8 +874,9 @@ u64 brep_export_step_ap214(const BrepShell *sh,
     u32 absr_id = nid++;
     u32 sdr_id  = nid++;
 
-    fprintf(out, "#%u=APPLICATION_CONTEXT('automotive design');\n", app_ctx);
-    fprintf(out, "#%u=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#%u);\n",
+    fprintf(out, "#%u=APPLICATION_CONTEXT('managed model based 3d engineering');\n", app_ctx);
+    fprintf(out, "#%u=APPLICATION_PROTOCOL_DEFINITION('international standard',"
+                 "'ap242_managed_model_based_3d_engineering_mim_lf',2013,#%u);\n",
             app_pd, app_ctx);
     fprintf(out, "#%u=PRODUCT_CONTEXT('',#%u,'mechanical');\n", prod_ctx, app_ctx);
     fprintf(out, "#%u=PRODUCT('%s','%s','',(#%u));\n", prod_id, clean_name, clean_name, prod_ctx);
@@ -867,7 +887,7 @@ u64 brep_export_step_ap214(const BrepShell *sh,
     fprintf(out, "#%u=PRODUCT_DEFINITION_SHAPE('','',#%u);\n", pds_id, pd_id);
     fprintf(out, "#%u=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n", len_u);
     fprintf(out, "#%u=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));\n", ang_u);
-    fprintf(out, "#%u=(NAMED_UNIT(*)SOLID_ANGLE_UNIT()SI_UNIT($,.STERADIAN.));\n", sa_u);
+    fprintf(out, "#%u=(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT());\n", sa_u);
     fprintf(out, "#%u=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),#%u,'distance_accuracy_value','confusion accuracy');\n",
             unc_id, len_u);
     fprintf(out, "#%u=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#%u))GLOBAL_UNIT_ASSIGNED_CONTEXT((#%u,#%u,#%u))REPRESENTATION_CONTEXT('Context #1','3D Context with UNIT and UNCERTAINTY'));\n",

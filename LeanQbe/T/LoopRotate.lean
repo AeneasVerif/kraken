@@ -1465,23 +1465,25 @@ def markColdContJumps {rs : List Ty} (tgt : Nat) (tf : TFlat rs) (p : RotPlan) :
         let p' :=
           if kp > 0 || RotPlan.listHasRot rb.1 || rk.1.hasRot then .groupKeep rb.1 rk.1 else .leaf
         (p', rb.2.1 + rk.2.1, kp)
-      let fallback := keepCase [] .leaf
-      RotPlan.casesOn p fallback (fun _ => fallback) (fun _ => fallback) (fun _ => fallback)
-        (fun _ => fallback) (fun _ _ => fallback) keepCase
+      let fallback (_ : Unit) := keepCase [] .leaf
+      RotPlan.casesOn p (fallback ()) (fun _ => fallback ()) (fun _ => fallback ())
+        (fun _ => fallback ()) (fun _ => fallback ()) (fun _ _ => fallback ()) keepCase
         (fun dir' hdr' cm' xm' contP' exitP' entryP' =>
-          TBlocks.casesOn (motive_2 := fun _ _ => RotPlan × Nat × Nat) bs fallback fun b' bs' =>
+          TBlocks.casesOn (motive_2 := fun _ _ => RotPlan × Nat × Nat) bs (fallback ())
+            fun b' bs' =>
             TBlocks.casesOn (motive_2 := fun _ _ => RotPlan × Nat × Nat) bs'
               (let rk := markColdContJumps (tgt + 1) k entryP'
                (.groupRot dir' hdr' cm' xm' contP' exitP' rk.1,
                 countBackJumps (tgt + 1) b' + rk.2.1, rk.2.2))
-              (fun _ _ => fallback))
+              (fun _ _ => fallback ()))
         (fun dir' hdr' cm' xm' jm' joinP' contP' exitP' entryP' =>
-          TBlocks.casesOn (motive_2 := fun _ _ => RotPlan × Nat × Nat) bs fallback fun b' bs' =>
+          TBlocks.casesOn (motive_2 := fun _ _ => RotPlan × Nat × Nat) bs (fallback ())
+            fun b' bs' =>
             TBlocks.casesOn (motive_2 := fun _ _ => RotPlan × Nat × Nat) bs'
               (let rk := markColdContJumps (tgt + 1) k entryP'
                (.groupRotJoin dir' hdr' cm' xm' jm' joinP' contP' exitP' rk.1,
                 countBackJumps (tgt + 1) b' + rk.2.1, rk.2.2))
-              (fun _ _ => fallback)))
+              (fun _ _ => fallback ())))
 termination_by structural tf
 
 /-- Block-list companion for `markColdContJumps`. -/

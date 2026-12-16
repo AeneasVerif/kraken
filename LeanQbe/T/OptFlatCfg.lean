@@ -696,10 +696,10 @@ termination_by structural tf
     (fun _ {_} _ _ _ _ => none) (fun _ {_} _ _ _ => none) (fun _ _ _ _ _ => none)
     (fun _ t e =>
       if isSelectSigWith bitsOnly jTs then
-        let fallback :=
+        let fallback (_ : Unit) :=
           (checkStoreArmsFlat bitsOnly (.loc jId jTs) inVD inVE inLD inLE outVD t e).map .jnzStore
-        Option.casesOn (checkArmFlat (.loc jId jTs) 2 4 inLD inLE t) fallback fun rT =>
-          Option.casesOn (checkArmFlat (.loc jId jTs) 2 4 inLD inLE e) fallback fun rE =>
+        Option.casesOn (checkArmFlat (.loc jId jTs) 2 4 inLD inLE t) (fallback ()) fun rT =>
+          Option.casesOn (checkArmFlat (.loc jId jTs) 2 4 inLD inLE e) (fallback ()) fun rE =>
             some (.jnz rT.1 rE.1)
       else none)
     (fun {_} _ _ => none) (fun _ => none) (fun _ {_} _ => none) none (fun {_} _ _ => none)
@@ -711,11 +711,11 @@ termination_by structural tf
     (cont : Nat → Arg (IVal K) (.pair a b) → TFlat rs) : TFlat rs :=
   let vx := iout x
   let vy := iout y
-  let emit :=
+  let emit (_ : Unit) :=
     .let_ ⟨.mkpair a b, (idxArg outVD vx, idxArg outVD vy, ())⟩
       (cont (outVD + 1) (.var (.var outVD, .var outVD)))
-  Arg.casesOn vx (fun _ => emit) fun cx =>
-    Arg.casesOn vy (fun _ => emit) fun cy => cont outVD (.imm (cx, cy))
+  Arg.casesOn vx (fun _ => emit ()) fun cx =>
+    Arg.casesOn vy (fun _ => emit ()) fun cy => cont outVD (.imm (cx, cy))
 
 /-- Direct `TFlat` mirror of `IfOptImpl.splitPairIVal`. -/
 @[expose] def splitPairIValFlat {rs : List Ty} {a b : Ty}
@@ -1321,11 +1321,12 @@ termination_by structural fuel
       (fun _ _ _ _ _ => .hlt)
       (fun c t e =>
         let c' := iout (resolveEnvArg inVD inVE c)
-        let fallback :=
-          .jnz (idxArg outVD c')
+        Option.casesOn
+          (tryShortJnzFlat bId b0 inVD0 inVE0 c' t e inVD inVE inLD inLE outVD outLD)
+          (.jnz (idxArg outVD c')
             (ifOptShortFlat bId b0 inVD0 inVE0 fuel' t inVD inVE inLD inLE outVD outLD)
-            (ifOptShortFlat bId b0 inVD0 inVE0 fuel' e inVD inVE inLD inLE outVD outLD)
-        (tryShortJnzFlat bId b0 inVD0 inVE0 c' t e inVD inVE inLD inLE outVD outLD).getD fallback)
+            (ifOptShortFlat bId b0 inVD0 inVE0 fuel' e inVD inVE inLD inLE outVD outLD))
+          id)
       (fun {ts} j args =>
         Option.casesOn (resolveLabel inLD inLE ts j) .hlt fun jl =>
           Option.casesOn (unwrapJLabel jl) .hlt fun l =>
@@ -1395,13 +1396,14 @@ mutual
         inLD inLE (outVD + ts.length) outLD)
   | .jnz c t e, inVD, inVE, inLD, inLE, outVD, outLD =>
     let c' := iout (resolveEnvArg inVD inVE c)
-    let fallback :=
+    let fallback (_ : Unit) :=
       .jnz (idxArg outVD c')
         (ifOptWithFlat bitsOnly depth t inVD inVE inLD inLE outVD outLD)
         (ifOptWithFlat bitsOnly depth e inVD inVE inLD inLE outVD outLD)
     if bitsOnly then
-      (tryJnzDiamondFlat bitsOnly c' t e inVD inVE inLD inLE outVD outLD).getD fallback
-    else fallback
+      Option.casesOn (tryJnzDiamondFlat bitsOnly c' t e inVD inVE inLD inLE outVD outLD)
+        (fallback ()) id
+    else fallback ()
   | .jump (ts := ts) j args, inVD, inVE, inLD, inLE, outVD, outLD =>
     Option.casesOn (resolveLabel inLD inLE ts j) .hlt fun jl =>
       Option.casesOn (unwrapJLabel jl) .hlt fun l =>
@@ -1503,18 +1505,19 @@ termination_by structural ts
 @[expose] def shouldDeferCmpFlatStep (cid : Nat) (sawClobber : Bool) (curD : Nat) {rs : List Ty}
     (rec : Bool → Nat → TFlat rs → Bool)
     {sig ts : List Ty} (code : OpCode sig ts) (args : Tup (Arg K) sig) (k : TFlat rs) : Bool :=
-  let fallback : Bool :=
+  let fallback (_ : Unit) : Bool :=
     if flatArgsHasLevel cid curD args then false
     else rec (sawClobber || isCmpClobberOp code) (curD + ts.length) k
-  let d1 {α : Type} {a : α → List Ty} : (x : α) → Tup (Arg K) (a x) → Bool := fun _ _ => fallback
+  let d1 {α : Type} {a : α → List Ty} : (x : α) → Tup (Arg K) (a x) → Bool :=
+    fun _ _ => fallback ()
   let d2 {α β : Type} {a : α → β → List Ty} : (x : α) → (y : β) → Tup (Arg K) (a x y) → Bool :=
-    fun _ _ _ => fallback
+    fun _ _ _ => fallback ()
   let d3 {α β γ : Type} {a : α → β → γ → List Ty} :
-      (x : α) → (y : β) → (z : γ) → Tup (Arg K) (a x y z) → Bool := fun _ _ _ _ => fallback
-  let d0 {a : List Ty} : Tup (Arg K) a → Bool := fun _ => fallback
+      (x : α) → (y : β) → (z : γ) → Tup (Arg K) (a x y z) → Bool := fun _ _ _ _ => fallback ()
+  let d0 {a : List Ty} : Tup (Arg K) a → Bool := fun _ => fallback ()
   OpCode.casesOn (motive := fun s _ _ => Tup (Arg K) s → Bool) code
     d1 d1 d1 d1 d1 d1 d1 d1 d1 d2 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1
-    (fun _ _ _ _ _ => fallback)
+    (fun _ _ _ _ _ => fallback ())
     (fun _ xs =>
       let cond := xs.1
       let aT := xs.2.1
@@ -1527,11 +1530,11 @@ termination_by structural ts
         false
       else
         rec true (curD + 1) k)
-    (fun _ _ _ _ => fallback)
+    (fun _ _ _ _ => fallback ())
     d2 d2 d2 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1
-    d2 d2 (fun _ _ _ _ => fallback) d2 d1 d2 d2 d0 d0 d0
+    d2 d2 (fun _ _ _ _ => fallback ()) d2 d1 d2 d2 d0 d0 d0
     d2 d1 d2 d3 d3 d2 d2 d1 d1 d1 d1 d1 d1 d1 d1
-    (fun _ _ _ _ _ => fallback) d2 d2 d2 d2 d2 d2 d1 d1
+    (fun _ _ _ _ _ => fallback ()) d2 d2 d2 d2 d2 d2 d1 d1
     args
 
 /-- Direct `TFlat` mirror of `IfOptImpl.shouldDeferCmp`. -/
@@ -1589,7 +1592,7 @@ mutual
     (mat : List (Nat × Nat)) : TFlat rs :=
   TFlat.casesOn (motive_1 := fun _ => TFlat rs) tf
     (fun {ts} op k =>
-      let defaultArm : TFlat rs :=
+      let defaultArm (_ : Unit) : TFlat rs :=
         let args' := resolveEnvArgs inVD inVE op.args
         matArgsFlat outVD mat args' fun od' mat' margs =>
           let wrapped := freshSVals ts (Tup.levels ts od') inVD
@@ -1597,19 +1600,19 @@ mutual
             (cmpSinkWithFlat k (inVD + ts.length) (insertTupEnv inVD inVE wrapped)
               (od' + ts.length) mat')
       let d1 {α : Type} {a : α → List Ty} : (x : α) → Tup (Arg K) (a x) → TFlat rs :=
-        fun _ _ => defaultArm
+        fun _ _ => defaultArm ()
       let d2 {α β : Type} {a : α → β → List Ty} :
-          (x : α) → (y : β) → Tup (Arg K) (a x y) → TFlat rs := fun _ _ _ => defaultArm
+          (x : α) → (y : β) → Tup (Arg K) (a x y) → TFlat rs := fun _ _ _ => defaultArm ()
       let d3 {α β γ : Type} {a : α → β → γ → List Ty} :
           (x : α) → (y : β) → (z : γ) → Tup (Arg K) (a x y z) → TFlat rs :=
-        fun _ _ _ _ => defaultArm
-      let d0 {a : List Ty} : Tup (Arg K) a → TFlat rs := fun _ => defaultArm
+        fun _ _ _ _ => defaultArm ()
+      let d0 {a : List Ty} : Tup (Arg K) a → TFlat rs := fun _ => defaultArm ()
       let ⟨code, args⟩ := op
       OpCode.casesOn (motive := fun s _ _ => Tup (Arg K) s → TFlat rs) code
         d1 d1 d1 d1 d1 d1 d1 d1 d1 d2 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1
         (fun co t m _ xs =>
           Ty.casesOn (motive := fun u => Tup (Arg K) [u, u] → TFlat rs) t
-            (fun _ => defaultArm)
+            (fun _ => defaultArm ())
             (fun n xs =>
               Ty.casesOn m
                 (let a' := soutBits (resolveEnvArg inVD inVE xs.1)
@@ -1621,13 +1624,13 @@ mutual
                    let inVE' := inVE.insert inVD ⟨.bool, .val (.var outVD) inVD⟩
                    .let_ ⟨.cmp co (.bits n) .bool rfl, (idxArg outVD a', idxArg outVD b', ())⟩
                      (cmpSinkWithFlat k (inVD + 1) inVE' (outVD + 1) mat))
-                (fun _ => defaultArm) (fun _ => defaultArm) (fun _ _ => defaultArm))
-            (fun _ _ => defaultArm) (fun _ _ _ => defaultArm) xs)
-        d1 (fun _ _ _ _ => defaultArm)
+                (fun _ => defaultArm ()) (fun _ => defaultArm ()) (fun _ _ => defaultArm ()))
+            (fun _ _ => defaultArm ()) (fun _ _ _ => defaultArm ()) xs)
+        d1 (fun _ _ _ _ => defaultArm ())
         d2 d2 d2 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1
-        d2 d2 (fun _ _ _ _ => defaultArm) d2 d1 d2 d2 d0 d0 d0
+        d2 d2 (fun _ _ _ _ => defaultArm ()) d2 d1 d2 d2 d0 d0 d0
         d2 d1 d2 d3 d3 d2 d2 d1 d1 d1 d1 d1 d1 d1 d1
-        (fun _ _ _ _ _ => defaultArm) d2 d2 d2 d2 d2 d2 d1 d1
+        (fun _ _ _ _ _ => defaultArm ()) d2 d2 d2 d2 d2 d2 d1 d1
         args)
     (fun sym k =>
       let inVE' := inVE.insert inVD ⟨i64, .val (.var outVD) inVD⟩

@@ -808,7 +808,7 @@ theorem LegalTarget.nativeTy_legalTys {target : LegalTarget} {u : Ty}
       if h : s.beq (.pair a b) then k (Ty.beq_iff_eq.mp h ▸ xs)
       else if (factorLanes s (.pair a b)).isNone then k (encodeImm target (.pair a b) default)
       else
-        let fb :=
+        let fb (_ : Unit) :=
           legalSplat target s xs a fun ra =>
           legalSplat target s xs b fun rb =>
           combineLegalPair target a b ra rb k
@@ -818,9 +818,9 @@ theorem LegalTarget.nativeTy_legalTys {target : LegalTarget} {u : Ty}
               let x' : Arg V s :=
                 (cast (by rw [target.nativeTy_legalTys hs]) xs : Tup (Arg V) [s]).1
               .let_ (op1 (.splat s (.pair a b)) x') fun r => k (tupToPacked hkp (.var r.1, ()))
-            else fb
-          else fb
-        else fb)
+            else fb ()
+          else fb ()
+        else fb ())
     k
   termination_by structural v
 
@@ -849,7 +849,7 @@ theorem LegalTarget.nativeTy_legalTys {target : LegalTarget} {u : Ty}
       else Option.casesOn (factorLanes e a) (k (encodeImm target e default)) fun na =>
         Option.casesOn (factorLanes e b) (k (encodeImm target e default)) fun nb =>
           if i < na + nb then
-            let fb := splitLegalPair target a b xs fun xa xb =>
+            let fb (_ : Unit) := splitLegalPair target a b xs fun xa xb =>
               if i < na then legalExtractLane target e a i xa k
               else legalExtractLane target e b (i - na) xb k
             if hkp : target.keepsPacked (.pair a b) then
@@ -858,9 +858,9 @@ theorem LegalTarget.nativeTy_legalTys {target : LegalTarget} {u : Ty}
                   let hle := target.nativeTy_legalTys he
                   .let_ (op1 (.extractLane (.pair a b) e i) (packedToTup hkp xs).1) fun r =>
                     k (cast (by rw [hle.symm]) (show Tup (Arg V) [e] from (.var r.1, ())))
-                else fb
-              else fb
-            else fb
+                else fb ()
+              else fb ()
+            else fb ()
           else k (encodeImm target e default))
     i xs k
   termination_by structural v
@@ -890,7 +890,7 @@ theorem LegalTarget.nativeTy_legalTys {target : LegalTarget} {u : Ty}
       else Option.casesOn (factorLanes e a) (k xs) fun na =>
         Option.casesOn (factorLanes e b) (k xs) fun nb =>
           if i < na + nb then
-            let fb := splitLegalPair target a b xs fun xa xb =>
+            let fb (_ : Unit) := splitLegalPair target a b xs fun xa xb =>
               if i < na then
                 legalInsertLane target e ys a i xa fun xa' => combineLegalPair target a b xa' xb k
               else
@@ -903,9 +903,9 @@ theorem LegalTarget.nativeTy_legalTys {target : LegalTarget} {u : Ty}
                     (cast (by rw [target.nativeTy_legalTys he]) ys : Tup (Arg V) [e]).1
                   .let_ (op2 (.insertLane (.pair a b) e i) (packedToTup hkp xs).1 y') fun r =>
                     k (tupToPacked hkp (.var r.1, ()))
-                else fb
-              else fb
-            else fb
+                else fb ()
+              else fb ()
+            else fb ()
           else k xs)
     i xs k
   termination_by structural v
@@ -934,7 +934,7 @@ theorem LegalTarget.nativeTy_legalTys {target : LegalTarget} {u : Ty}
     (fun a b xs ys k =>
       if h : a.beq b then
         if ha : a.size == 128 then
-          let fb :=
+          let fb (_ : Unit) :=
             let heq := Ty.beq_iff_eq.mp h
             splitLegalPair target a b xs fun x0 x1 =>
             splitLegalPair target a b ys fun y0 y1 =>
@@ -949,8 +949,8 @@ theorem LegalTarget.nativeTy_legalTys {target : LegalTarget} {u : Ty}
             if target.vecIntOpSupported (.perm128 (.pair a b) imm) (.pair a b) false then
               .let_ (op2 (.perm128 (.pair a b) imm) (packedToTup hkp xs).1 (packedToTup hkp ys).1)
                 fun r => k (tupToPacked hkp (.var r.1, ()))
-            else fb
-          else fb
+            else fb ()
+          else fb ()
         else k xs
       else k xs)
     xs ys k
@@ -993,7 +993,7 @@ theorem LegalTarget.nativeTy_legalTys {target : LegalTarget} {u : Ty}
       let hT := Ty.beq_iff_eq.mp ht
       let idx8 : Tup (Arg V) (target.legalTys v8i32) := hIdx ▸ idxL
       let src8 : Tup (Arg V) (target.legalTys v8i32) := hT ▸ srcL
-      let fb :=
+      let fb (_ : Unit) :=
         let w := target.widenWidth 32
         splitLegalToLeaves target v8i32 idx8 fun fi =>
         splitLegalToLeaves target v8i32 src8 fun fs =>
@@ -1014,8 +1014,8 @@ theorem LegalTarget.nativeTy_legalTys {target : LegalTarget} {u : Ty}
         if target.vecIntOpSupported (.permd v8i32 v8i32) v8i32 false then
           .let_ (op2 (.permd v8i32 v8i32) (packedToTup hkp idx8).1 (packedToTup hkp src8).1)
             fun r => k (hT.symm ▸ tupToPacked hkp (.var r.1, ()), ())
-        else fb
-      else fb
+        else fb ()
+      else fb ()
     else k (srcL, ())
   else k (srcL, ())
 
@@ -1069,7 +1069,7 @@ trees down to scalar `fcvt`, or emit encoded `default` on mismatched/non-float l
         (Tup (Arg V) (target.legalTys d) → Expr V L rs) → Expr V L rs) d
       (defRes .bool) (fun n => defRes (.bits n)) (fun g => defRes (.float g))
       (fun d1 d2 cont =>
-        let fallback :=
+        let fallback (_ : Unit) :=
           splitLegalPair target s1 s2 a fun a1 a2 =>
           legalVfcvt target s1 d1 a1 fun r1 =>
           legalVfcvt target s2 d2 a2 fun r2 =>
@@ -1079,9 +1079,9 @@ trees down to scalar `fcvt`, or emit encoded `default` on mismatched/non-float l
             if target.vecFloatOpSupported (.vfcvt (.pair s1 s2) (.pair d1 d2)) (.pair d1 d2) then
               .let_ (op1 (.vfcvt (.pair s1 s2) (.pair d1 d2)) (packedToTup hks a).1) fun r =>
                 cont (tupToPacked hkd (.var r.1, ()))
-            else fallback
-          else fallback
-        else fallback) cont)
+            else fallback ()
+          else fallback ()
+        else fallback ()) cont)
     d a cont
   termination_by structural s
 
@@ -1431,7 +1431,7 @@ set_option backward.match.sparseCases true in
       let la := legalArg target args.1
       if heq : t = u then k (heq ▸ la, ())
       else
-        let fb :=
+        let fb (_ : Unit) :=
           splitLegalToLeaves target t la fun fx =>
           packLeavesToWords64 target t fx fun words =>
           unpackWords64ToLeaves target words 0 u fun fu =>
@@ -1447,8 +1447,8 @@ set_option backward.match.sparseCases true in
             let x' : Arg V t := (cast (by rw [hlt]) la : Tup (Arg V) [t]).1
             .let_ (op1 (.bitcast t u h) x') fun r =>
               k (cast (by simp [LVar, hlu]) (show Tup (Arg V) [u] from (.var r.1, ())), ())
-          else fb
-        else fb)
+          else fb ()
+        else fb ())
     (fun t imm args k => legalShufd target imm t (legalArg target args.1) fun r => k (r, ()))
     (fun t args k =>
       legalShufb target t (legalArg target args.1) (legalArg target args.2.1) fun r => k (r, ()))

@@ -1460,11 +1460,11 @@ static u32 mink_step_emit_edge_geom(FILE *fp, u32 *next_id, u32 ctx2d_id,
 }
 
 /* ============================================================================
- * 7. Public AP214 STEP Exporter (`brep_minkowski_export_step_ap214`)
+ * 7. Public AP214 Ed.3 & AP242 STEP Exporters (`brep_minkowski_export_step_*`)
  * ============================================================================ */
 
-u64 brep_minkowski_export_step_ap214(const BrepShell *sh, const char *path,
-                                     const char *model_name) {
+static u64 mink_export_step_impl(const BrepShell *sh, const char *path,
+                                 const char *model_name, bool is_ap242) {
     if (!sh || !path || sh->n_faces == 0u || sh->n_sheets == 0u) return BREP_ERR_DEGENERATE;
     FILE *fp = fopen(path, "w");
     if (!fp) return BREP_ERR_OOM;
@@ -1472,15 +1472,29 @@ u64 brep_minkowski_export_step_ap214(const BrepShell *sh, const char *path,
     char safe_name[128];
     mink_step_sanitize_str(model_name, safe_name, sizeof(safe_name));
 
+    const char *desc_str = is_ap242
+        ? "LeanQbe Exact Algebraic B-Rep STEP AP242"
+        : "LeanQbe Exact Algebraic B-Rep STEP AP214 Ed3";
+    const char *schema_hdr = is_ap242
+        ? "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }"
+        : "AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }";
+    const char *apd_schema = is_ap242
+        ? "ap242_managed_model_based_3d_engineering_mim_lf"
+        : "automotive_design";
+    const char *app_ctx_str = is_ap242
+        ? "managed model based 3d engineering"
+        : "core data for automotive mechanical design processes";
+    int apd_year = is_ap242 ? 2013 : 2010;
+
     fprintf(fp,
             "ISO-10303-21;\nHEADER;\n"
-            "FILE_DESCRIPTION(('LeanQbe Exact Algebraic B-Rep STEP AP214'),'2;1');\n"
-            "FILE_NAME('%s','2026-12-14T00:00:00',('LeanQbe'),('LeanQbe'),"
-            "'LeanQbe brep_minkowski AP214 Exporter','LeanQbe BRep','');\n"
-            "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\n"
+            "FILE_DESCRIPTION(('%s'),'2;1');\n"
+            "FILE_NAME('%s','2026-12-15T00:00:00',('LeanQbe'),('LeanQbe'),"
+            "'LeanQbe brep_minkowski STEP Exporter','LeanQbe BRep','');\n"
+            "FILE_SCHEMA(('%s'));\n"
             "ENDSEC;\nDATA;\n"
-            "#1=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#2);\n"
-            "#2=APPLICATION_CONTEXT('core data for automotive mechanical design processes');\n"
+            "#1=APPLICATION_PROTOCOL_DEFINITION('international standard','%s',%d,#2);\n"
+            "#2=APPLICATION_CONTEXT('%s');\n"
             "#3=SHAPE_DEFINITION_REPRESENTATION(#4,#10);\n"
             "#4=PRODUCT_DEFINITION_SHAPE('','',#5);\n"
             "#5=PRODUCT_DEFINITION('design','',#6,#9);\n"
@@ -1503,7 +1517,8 @@ u64 brep_minkowski_export_step_ap214(const BrepShell *sh, const char *path,
             "#20=PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#7));\n"
             "#21=( GEOMETRIC_REPRESENTATION_CONTEXT(2) PARAMETRIC_REPRESENTATION_CONTEXT() "
             "REPRESENTATION_CONTEXT('2D SPACE','') );\n",
-            safe_name, safe_name, safe_name);
+            desc_str, safe_name, schema_hdr, apd_schema, apd_year, app_ctx_str,
+            safe_name, safe_name);
 
     const u32 ctx2d_id = 21u;
     u32 next_id = 22u;
@@ -1583,67 +1598,8 @@ u64 brep_minkowski_export_step_ap214(const BrepShell *sh, const char *path,
         fprintf(fp, "#%u=EDGE_CURVE('',#%u,#%u,#%u,.T.);\n", gc_ec[gcid], gv_vp[gc->v_start], gv_vp[gc->v_end], crv_id);
     }
 
-    /* 5. Emit ADVANCED_FACEs using exact 3D HalfEdge loops */
-    u32 *face_af = (u32 *)mink_step_calloc(sh->n_faces ? sh->n_faces : 1u, sizeof(u32));
-    u8  *he_vis  = (u8  *)mink_step_calloc(sh->n_hes   ? sh->n_hes   : 1u, sizeof(u8));
-    for (u32 fi = 0u; fi < sh->n_faces; fi++) {
-        const BrepFace *f = &sh->faces[fi];
-        if (f->surf_id >= sh->n_surfs || face_sf[fi].surf_ent_id == 0u) continue;
-        const BrepSurf *s = &sh->surfs[f->surf_id];
-        u32 fb_cap = 8u, n_fb = 0u;
-        u32 *fb_ids = (u32 *)mink_step_calloc(fb_cap, sizeof(u32));
-
-        for (u32 h = 0u; h < sh->n_hes; h++) {
-            if (he_vis[h] || sh->hes[h].face_id != fi) continue;
-            u32 oe_cap = 16u, n_oe = 0u;
-            u32 *oe_ids = (u32 *)mink_step_calloc(oe_cap, sizeof(u32));
-            u32 cur = h, guard = 0u, lidx = sh->hes[h].loop_idx;
-            bool is_hole = (lidx > 0u) || (lidx < f->n_loops && f->loops[lidx].is_hole);
-            while (!he_vis[cur] && guard++ <= sh->n_hes) {
-                he_vis[cur] = 1u;
-                const BrepHalfEdge *he = &sh->hes[cur];
-                u32 gcid = he->geom_curve_id;
-                u32 ec_id = (he->topo_edge_id < sh->n_tedges && te_ec[he->topo_edge_id] != 0u)
-                          ? te_ec[he->topo_edge_id] : ((gcid < sh->n_gcurves) ? gc_ec[gcid] : 0u);
-                if (ec_id != 0u && gcid < sh->n_gcurves) {
-                    const BrepGeomCurve *gc = &sh->gcurves[gcid];
-                    bool sense_t;
-                    if (gc->v_start != gc->v_end) {
-                        sense_t = (he->src_geom_vert == gc->v_start && he->dst_geom_vert == gc->v_end);
-                    } else if (he->loop_idx < f->n_loops && he->seg_idx < f->loops[he->loop_idx].n_segs) {
-                        bool cr = f->loops[he->loop_idx].segs[he->seg_idx].curve_reversed;
-                        sense_t = (f->orient < 0) ? cr : !cr;
-                    } else {
-                        sense_t = true;
-                    }
-                    u32 oe_id = next_id++;
-                    fprintf(fp, "#%u=ORIENTED_EDGE('',*,*,#%u,%s);\n", oe_id, ec_id, sense_t ? ".T." : ".F.");
-                    if (n_oe == oe_cap) { oe_cap *= 2u; oe_ids = (u32 *)mink_step_realloc(oe_ids, (size_t)oe_cap * sizeof(u32)); }
-                    oe_ids[n_oe++] = oe_id;
-                }
-                cur = he->next_he;
-                if (cur == h || cur >= sh->n_hes) break;
-            }
-            if (n_oe > 0u) {
-                u32 el_id = next_id++;
-                fprintf(fp, "#%u=EDGE_LOOP('',(", el_id);
-                for (u32 k = 0u; k < n_oe; k++) fprintf(fp, "%s#%u", (k == 0u) ? "" : ",", oe_ids[k]);
-                fprintf(fp, "));\n");
-                u32 fb_id = next_id++;
-                fprintf(fp, "#%u=%s('',#%u,.T.);\n", fb_id, is_hole ? "FACE_BOUND" : "FACE_OUTER_BOUND", el_id);
-                if (n_fb == fb_cap) { fb_cap *= 2u; fb_ids = (u32 *)mink_step_realloc(fb_ids, (size_t)fb_cap * sizeof(u32)); }
-                fb_ids[n_fb++] = fb_id;
-            }
-            free(oe_ids);
-        }
-        face_af[fi] = next_id++;
-        fprintf(fp, "#%u=ADVANCED_FACE('',(", face_af[fi]);
-        for (u32 k = 0u; k < n_fb; k++) fprintf(fp, "%s#%u", (k == 0u) ? "" : ",", fb_ids[k]);
-        fprintf(fp, "),#%u,%s);\n", face_sf[fi].surf_ent_id, ((s->orient * f->orient) >= 0) ? ".T." : ".F.");
-        free(fb_ids);
-    }
-
-    /* 6. Per-sheet bounding box, signed volume & cavity assignment */
+    /* 4b. Per-sheet bounding box, signed volume & cavity assignment BEFORE emitting faces so
+     * cavity CLOSED_SHELLs orient faces outward from the void and pair with AIC 514 WR5 (.F.)! */
     u32 ns = sh->n_sheets;
     u32 *sheet_cs  = (u32 *)mink_step_calloc(ns, sizeof(u32));
     double *sh_vol = (double *)mink_step_calloc(ns, sizeof(double));
@@ -1710,6 +1666,72 @@ u64 brep_minkowski_export_step_ap214(const BrepShell *sh, const char *path,
         }
     }
 
+    /* 5. Emit ADVANCED_FACEs using exact 3D HalfEdge loops (cavity sheets flipped outward
+     * from the void so ORIENTED_CLOSED_SHELL(..., .F.) satisfies ISO 10303-514 AIC 514 WR5!) */
+    u32 *face_af = (u32 *)mink_step_calloc(sh->n_faces ? sh->n_faces : 1u, sizeof(u32));
+    u8  *he_vis  = (u8  *)mink_step_calloc(sh->n_hes   ? sh->n_hes   : 1u, sizeof(u8));
+    for (u32 fi = 0u; fi < sh->n_faces; fi++) {
+        const BrepFace *f = &sh->faces[fi];
+        if (f->surf_id >= sh->n_surfs || face_sf[fi].surf_ent_id == 0u) continue;
+        const BrepSurf *s = &sh->surfs[f->surf_id];
+        bool is_cav = (f->sheet_id < ns && sh_is_cav[f->sheet_id] != 0u);
+        u32 fb_cap = 8u, n_fb = 0u;
+        u32 *fb_ids = (u32 *)mink_step_calloc(fb_cap, sizeof(u32));
+
+        for (u32 h = 0u; h < sh->n_hes; h++) {
+            if (he_vis[h] || sh->hes[h].face_id != fi) continue;
+            u32 oe_cap = 16u, n_oe = 0u;
+            u32 *oe_ids = (u32 *)mink_step_calloc(oe_cap, sizeof(u32));
+            u32 cur = h, guard = 0u, lidx = sh->hes[h].loop_idx;
+            bool is_hole = (lidx > 0u) || (lidx < f->n_loops && f->loops[lidx].is_hole);
+            while (!he_vis[cur] && guard++ <= sh->n_hes) {
+                he_vis[cur] = 1u;
+                const BrepHalfEdge *he = &sh->hes[cur];
+                u32 gcid = he->geom_curve_id;
+                u32 ec_id = (he->topo_edge_id < sh->n_tedges && te_ec[he->topo_edge_id] != 0u)
+                          ? te_ec[he->topo_edge_id] : ((gcid < sh->n_gcurves) ? gc_ec[gcid] : 0u);
+                if (ec_id != 0u && gcid < sh->n_gcurves) {
+                    const BrepGeomCurve *gc = &sh->gcurves[gcid];
+                    bool sense_t;
+                    if (gc->v_start != gc->v_end) {
+                        sense_t = (he->src_geom_vert == gc->v_start && he->dst_geom_vert == gc->v_end);
+                    } else if (he->loop_idx < f->n_loops && he->seg_idx < f->loops[he->loop_idx].n_segs) {
+                        bool cr = f->loops[he->loop_idx].segs[he->seg_idx].curve_reversed;
+                        sense_t = (f->orient < 0) ? cr : !cr;
+                    } else {
+                        sense_t = true;
+                    }
+                    u32 oe_id = next_id++;
+                    fprintf(fp, "#%u=ORIENTED_EDGE('',*,*,#%u,%s);\n", oe_id, ec_id, sense_t ? ".T." : ".F.");
+                    if (n_oe == oe_cap) { oe_cap *= 2u; oe_ids = (u32 *)mink_step_realloc(oe_ids, (size_t)oe_cap * sizeof(u32)); }
+                    oe_ids[n_oe++] = oe_id;
+                }
+                cur = he->next_he;
+                if (cur == h || cur >= sh->n_hes) break;
+            }
+            if (n_oe > 0u) {
+                u32 el_id = next_id++;
+                fprintf(fp, "#%u=EDGE_LOOP('',(", el_id);
+                for (u32 k = 0u; k < n_oe; k++) fprintf(fp, "%s#%u", (k == 0u) ? "" : ",", oe_ids[k]);
+                fprintf(fp, "));\n");
+                u32 fb_id = next_id++;
+                fprintf(fp, "#%u=%s('',#%u,%s);\n", fb_id,
+                        is_hole ? "FACE_BOUND" : "FACE_OUTER_BOUND",
+                        el_id, is_cav ? ".F." : ".T.");
+                if (n_fb == fb_cap) { fb_cap *= 2u; fb_ids = (u32 *)mink_step_realloc(fb_ids, (size_t)fb_cap * sizeof(u32)); }
+                fb_ids[n_fb++] = fb_id;
+            }
+            free(oe_ids);
+        }
+        bool af_same_sense = ((s->orient * f->orient) >= 0);
+        if (is_cav) af_same_sense = !af_same_sense;
+        face_af[fi] = next_id++;
+        fprintf(fp, "#%u=ADVANCED_FACE('',(", face_af[fi]);
+        for (u32 k = 0u; k < n_fb; k++) fprintf(fp, "%s#%u", (k == 0u) ? "" : ",", fb_ids[k]);
+        fprintf(fp, "),#%u,%s);\n", face_sf[fi].surf_ent_id, af_same_sense ? ".T." : ".F.");
+        free(fb_ids);
+    }
+
     /* 7. Emit CLOSED_SHELL per sheet + MANIFOLD_SOLID_BREP / BREP_WITH_VOIDS */
     for (u32 s = 0u; s < ns; s++) {
         u32 n_sf = 0u;
@@ -1734,7 +1756,8 @@ u64 brep_minkowski_export_step_ap214(const BrepShell *sh, const char *path,
         for (u32 c = 0u; c < ns; c++) {
             if (!sh_is_cav[c] || sheet_cs[c] == 0u || sh_parent[c] != s) continue;
             u32 ocs_id = next_id++;
-            fprintf(fp, "#%u=ORIENTED_CLOSED_SHELL('',*,#%u,.T.);\n", ocs_id, sheet_cs[c]);
+            /* ISO 10303-514 AIC 514 WR5: void ORIENTED_CLOSED_SHELL orientation MUST be .F. */
+            fprintf(fp, "#%u=ORIENTED_CLOSED_SHELL('',*,#%u,.F.);\n", ocs_id, sheet_cs[c]);
             void_ocs[n_voids++] = ocs_id;
         }
         u32 sol_id = next_id++;
@@ -1759,4 +1782,14 @@ u64 brep_minkowski_export_step_ap214(const BrepShell *sh, const char *path,
     free(te_ec); free(gc_ec); free(face_sf); free(gv_cp); free(gv_vp);
     free(gv_used); free(gc_f0); free(gc_f1);
     return (n_solids > 0u) ? BREP_OK : BREP_ERR_DEGENERATE;
+}
+
+u64 brep_minkowski_export_step_ap214(const BrepShell *sh, const char *path,
+                                     const char *model_name) {
+    return mink_export_step_impl(sh, path, model_name, false);
+}
+
+u64 brep_minkowski_export_step_ap242(const BrepShell *sh, const char *path,
+                                     const char *model_name) {
+    return mink_export_step_impl(sh, path, model_name, true);
 }

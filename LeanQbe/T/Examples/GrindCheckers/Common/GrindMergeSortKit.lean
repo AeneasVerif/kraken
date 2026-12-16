@@ -25,7 +25,6 @@ Arch-free, `<= std3`, zero `public import` of tactic modules.
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Common
@@ -133,7 +132,22 @@ theorem mergePass_mid_hi_bounds {lo w n : BitVec 64}
     let mid := if (lo + w).toNat < n.toNat then lo + w else n
     let hi := if (lo + w + w).toNat < n.toNat then lo + w + w else n
     lo.toNat ≤ mid.toNat ∧ mid.toNat ≤ hi.toNat ∧ hi.toNat ≤ n.toNat ∧ lo.toNat < hi.toNat := by
-  dsimp only; split <;> split <;> omega
+  dsimp only
+  by_cases hm : (lo + w).toNat < n.toNat
+  · rw [ite_eq_left hm]
+    by_cases hh : (lo + w + w).toNat < n.toNat
+    · rw [ite_eq_left hh]
+      exact ⟨hlow ▸ Nat.le_add_right _ _,
+        by rw [hlow, hlow2]; exact Nat.le_add_right _ _, Nat.le_of_lt hh,
+        by rw [hlow2]
+           exact Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right hwpos) (Nat.le_add_right _ _)⟩
+    · rw [ite_eq_right hh]
+      exact ⟨hlow ▸ Nat.le_add_right _ _, Nat.le_of_lt hm, Nat.le_refl _, hlo⟩
+  · rw [ite_eq_right hm]
+    have hh : ¬ (lo + w + w).toNat < n.toNat := fun h =>
+      hm (Nat.lt_of_le_of_lt (by rw [hlow, hlow2]; exact Nat.le_add_right _ _) h)
+    rw [ite_eq_right hh]
+    exact ⟨Nat.le_of_lt hlo, Nat.le_refl _, Nat.le_refl _, hlo⟩
 
 theorem range_map_succ {α : Type} (f : Nat → α) (k : Nat) :
     (List.range (k + 1)).map f = (List.range k).map f ++ [f k] := by
@@ -169,10 +183,13 @@ theorem listMerge_step_p {α : Type} {ss ds0 ds1 pk : List α} {lo mid hi p q o 
       (((pk.drop lo).take ((o + 1) - lo)) ++ ((ss.drop (p + 1)).take (mid - (p + 1))) ++
         ((ss.drop q).take (hi - q)))
       ((ss.drop lo).take (hi - lo)) := by
+  have ho_eq' : o = p + (q - mid) := by rw [ho_eq, Nat.add_sub_of_le hlo_p]
+  have ha := merge_stepP_arith hlo_p hp_lt hmid_q hq_hi hhi_d ho_eq'
+  have hms : mid ≤ ss.length := Nat.le_trans hmid_q (Nat.le_trans hq_hi hhi_s)
   refine ⟨?_, ?_⟩
-  · rw [hpkeq, List.take_set_of_le (by omega)]; exact hpref
-  · rw [hpkeq, drop_take_set_succ' ds1 lo o _ (by omega) (by omega)]
-    rw [drop_take_cons_left ss p mid hp_lt (by omega)] at hperm
+  · rw [hpkeq, List.take_set_of_le ha.2.2.2.2.1]; exact hpref
+  · rw [hpkeq, drop_take_set_succ' ds1 lo o _ ha.2.2.2.2.1 ha.2.1]
+    rw [drop_take_cons_left ss p mid hp_lt hms] at hperm
     exact perm_step_left hperm
 
 theorem listMerge_step_q {α : Type} {ss ds0 ds1 pk : List α} {lo mid hi p q o : Nat}
@@ -191,9 +208,11 @@ theorem listMerge_step_q {α : Type} {ss ds0 ds1 pk : List α} {lo mid hi p q o 
       (((pk.drop lo).take ((o + 1) - lo)) ++ ((ss.drop p).take (mid - p)) ++
         ((ss.drop (q + 1)).take (hi - (q + 1))))
       ((ss.drop lo).take (hi - lo)) := by
+  have ho_eq' : o = p + (q - mid) := by rw [ho_eq, Nat.add_sub_of_le hlo_p]
+  have ha := merge_stepQ_arith hlo_p hp_mid hmid_q hq_lt hhi_d ho_eq'
   refine ⟨?_, ?_⟩
-  · rw [hpkeq, List.take_set_of_le (by omega)]; exact hpref
-  · rw [hpkeq, drop_take_set_succ' ds1 lo o _ (by omega) (by omega)]
+  · rw [hpkeq, List.take_set_of_le ha.2.2.2.2.1]; exact hpref
+  · rw [hpkeq, drop_take_set_succ' ds1 lo o _ ha.2.2.2.2.1 ha.2.1]
     rw [drop_take_cons_left ss q hi hq_lt hhi_s] at hperm
     exact perm_step_right hperm
 
@@ -204,7 +223,7 @@ theorem listMerge_pass_combine {α : Type} {ss ds ds' : List α} {lo hi : Nat}
     (hrun : List.Perm ((ds'.drop lo).take (hi - lo)) ((ss.drop lo).take (hi - lo))) :
     List.Perm (ds'.take hi) (ss.take hi) := by
   have hsplit : ∀ xs : List α, xs.take hi = xs.take lo ++ (xs.drop lo).take (hi - lo) :=
-    fun xs => by conv => lhs; rw [show hi = lo + (hi - lo) by omega, List.take_add]
+    fun xs => by conv => lhs; rw [(Nat.add_sub_of_le hlo).symm, List.take_add]
   rw [hsplit ds', hsplit ss, htk]
   exact hprev.append hrun
 
@@ -407,11 +426,15 @@ theorem nat_mul_lt_pow64 {k n : Nat} (hk : k ≤ 64) (hn : n < 2 ^ 33) : k * n <
 
 theorem bv64_mul24_eq (x : BitVec 64) (hx : x.toNat < 2 ^ 30) :
     BitVec.ofNat 64 (8 * (3 * x.toNat)) = 3#64 * x * 8#64 := by
+  have hx33 : x.toNat < 2 ^ 33 := Nat.lt_trans hx (by decide)
   apply BitVec.eq_of_toNat_eq
   have h3x : (3#64 * x).toNat = 3 * x.toNat := by
-    rw [BitVec.toNat_mul, show (3#64 : BitVec 64).toNat = 3 from rfl, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_mul, show (3#64 : BitVec 64).toNat = 3 from rfl,
+      Nat.mod_eq_of_lt (nat_mul_lt_pow64 (by decide) hx33)]
+  have h24 : 8 * (3 * x.toNat) < 2 ^ 64 := by
+    rw [← Nat.mul_assoc]; exact nat_mul_lt_pow64 (by decide) hx33
   rw [BitVec.toNat_mul, h3x, show (8#64 : BitVec 64).toNat = 8 from rfl,
-    BitVec.toNat_ofNat, Nat.mul_comm (3 * x.toNat) 8, Nat.mod_eq_of_lt (by omega)]
+    BitVec.toNat_ofNat, Nat.mul_comm (3 * x.toNat) 8, Nat.mod_eq_of_lt h24]
 
 theorem array64_split_soa3_sort (work cap : BitVec 64) (ws : List (BitVec 64))
     (R : Mem 64 → Prop) {mem : Mem 64}
@@ -427,27 +450,29 @@ theorem array64_split_soa3_sort (work cap : BitVec 64) (ws : List (BitVec 64))
       (array (t := i64) work a ⋆ array (t := i64) (work + 3#64 * cap * 8#64) b ⋆ R) m' →
       ∃ ws' : List (BitVec 64), ws'.length = ws.length ∧
         ws'.take (3 * cap.toNat) = a ∧ (array (t := i64) work ws' ⋆ R) m') := by
-  have hfit : 8 * ws.length ≤ 2 ^ 64 := by omega
-  have h3le : 3 * cap.toNat ≤ ws.length := by omega
+  have hfit : 8 * ws.length ≤ 2 ^ 64 := by
+    rw [hwl, ← Nat.mul_assoc]
+    exact Nat.le_of_lt (nat_mul_lt_pow64 (by decide) (Nat.lt_trans hcapLt (by decide)))
+  have h3le : 3 * cap.toNat ≤ ws.length := by
+    rw [hwl]; exact Nat.mul_le_mul_right _ (by decide)
+  have h6eq : 6 * cap.toNat = 3 * cap.toNat + 3 * cap.toNat := by
+    rw [← Nat.add_mul]
   have htmpAddr : work + BitVec.ofNat 64 (8 * (3 * cap.toNat)) = work + 3#64 * cap * 8#64 := by
-    congr 1; apply BitVec.eq_of_toNat_eq
-    have h3c : (3#64 * cap).toNat = 3 * cap.toNat := by
-      rw [BitVec.toNat_mul, show (3#64 : BitVec 64).toNat = 3 from rfl,
-        Nat.mod_eq_of_lt (by omega)]
-    rw [BitVec.toNat_mul, h3c, show (8#64 : BitVec 64).toNat = 8 from rfl,
-      BitVec.toNat_ofNat, Nat.mul_comm (3 * cap.toNat) 8, Nat.mod_eq_of_lt (by omega)]
+    rw [bv64_mul24_eq cap hcapLt]
   have hsplit := array64_split work ws (3 * cap.toNat) h3le hfit
   simp only [array64_eq_array] at hsplit
   rw [htmpAddr] at hsplit
-  refine ⟨h3le, List.length_take_of_le h3le, by rw [List.length_drop, hwl]; omega,
-    by rw [hsplit] at hm; framecalc using hm, fun a b m' hal hbl hm' => ?_⟩
-  have habLen : (a ++ b).length = ws.length := by rw [List.length_append, hal, hbl, hwl]; omega
+  refine ⟨h3le, List.length_take_of_le h3le,
+    by rw [List.length_drop, hwl, h6eq, Nat.add_sub_cancel_left],
+    by rw [hsplit] at hm; fperm hm, fun a b m' hal hbl hm' => ?_⟩
+  have habLen : (a ++ b).length = ws.length := by
+    rw [List.length_append, hal, hbl, hwl, h6eq]
   refine ⟨a ++ b, habLen, List.take_left' hal, ?_⟩
   have hsp := array64_split work (a ++ b) (3 * cap.toNat)
-    (by rw [List.length_append, hal]; omega) (habLen ▸ hfit)
+    (by rw [List.length_append, hal]; exact Nat.le_add_right _ _) (habLen ▸ hfit)
   simp only [array64_eq_array] at hsp
   rw [htmpAddr, List.take_left' hal, List.drop_left' hal] at hsp
-  rw [hsp]; framecalc using hm'
+  rw [hsp]; fperm hm'
 
 end
 
@@ -510,7 +535,7 @@ public theorem wp_drain_slice_u32 (Γ : Env)
       (array (t := i32) src ss ⋆ array (t := i32) dst ds2 ⋆ R) ml)
     (fun (idx, _, ()) _ => endIdx.toNat - idx.toNat)
     (fun J hJ => hJ (idxInit, oInit, ()) mlInit
-      ⟨dsInit, rfl, Nat.le_refl _, hidxEnd, by omega, rfl,
+      ⟨dsInit, rfl, Nat.le_refl _, hidxEnd, by rw [Nat.sub_self, Nat.add_zero], rfl,
         by rw [Nat.sub_self, slice32_zero, List.append_nil], hml⟩)
     (fun J ((idx : BitVec 64), (o : BitVec 64), ()) ml hi ih => ?_)
   rcases hi with ⟨ds2, hdl2, hloIdx, hidxLe, hoEq, htkLo, hslEq, hml2⟩
@@ -521,11 +546,13 @@ public theorem wp_drain_slice_u32 (Γ : Env)
         rename_i hlt mm pk hpkeq hpk hmem
         have hidx1 : (idx + 1).toNat = idx.toNat + 1 := by wnf_omega
         have ho1 : (o + 1).toNat = o.toNat + 1 := by wnf_omega
-        refine ⟨pk, by wnf_omega, by wnf_omega, by wnf_omega, by wnf_omega, ?_, ?_, by framecalc⟩
+        refine ⟨pk, by wnf_omega, by wnf_omega, by wnf_omega, by wnf_omega, ?_, ?_, fperm% hmem⟩
         · rw [hpkeq, List.take_set_of_le (by wnf_omega)]; exact htkLo
-        · have hsub : idx.toNat + 1 - idxInit.toNat = (idx.toNat - idxInit.toNat) + 1 := by omega
+        · have hsub : idx.toNat + 1 - idxInit.toNat = (idx.toNat - idxInit.toNat) + 1 :=
+            @Nat.sub_add_comm idx.toNat 1 idxInit.toNat hloIdx
           have hget : ss[idxInit.toNat + (idx.toNat - idxInit.toNat)]'(by wnf_omega) =
-              ss[idx.toNat]'(by wnf_omega) := by congr 1; omega
+              ss[idx.toNat]'(by wnf_omega) := by
+            congr 1; exact Nat.add_sub_of_le hloIdx
           rw [ho1, hidx1, hpkeq, slice32_set_snoc _ _ _ _ (by wnf_omega) (by wnf_omega),
             hslEq, hsub, slice32_snoc ss idxInit.toNat (idx.toNat - idxInit.toNat) (by wnf_omega),
             hget, List.append_assoc]
