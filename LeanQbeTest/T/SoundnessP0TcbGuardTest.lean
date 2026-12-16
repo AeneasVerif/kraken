@@ -2194,6 +2194,111 @@ private def runR182GuardTests : MetaM Unit := do
     IO.FS.writeFile f chkSrc
     runLeanSub tmpDir f
 
+private def runR185GuardTests : MetaM Unit := do
+  -- R185 P0-1 (`EvilR185A2` non-Init `g._redArg`, `EvilR185Nat2` Init `Nat.add._redArg`),
+  -- R185 P0-2 (`MyEnumRet.ctorIdx -> 999`, `MyEnumUnsafe.ctorIdx -> mkImpl`,
+  -- `fUnsafeInit -> mkImpl`, `fSlicePanic -> String.Pos.sliceOrPanic`), and
+  -- R185 P1-1 positive `set_option compiler.reuse false` parity.
+  let extSrc := String.intercalate "\n" [
+    "import Lean",
+    "namespace R185Ext",
+    "@[noinline] def g (n : Nat) : Nat := n + 1",
+    "inductive MyEnumRet | a | b",
+    "inductive MyEnumUnsafe | a | b",
+    "section",
+    "set_option compiler.extract_closed false",
+    "set_option compiler.reuse false",
+    "structure R185Box where",
+    "  a : Nat",
+    "  b : Nat",
+    "  xs : List Nat",
+    "def r185Bump (x : R185Box) (n : Nat) : R185Box × Nat :=",
+    "  ({ x with a := x.a + 1, xs := n :: x.xs }, x.a)",
+    "end",
+    "theorem r185Bump_ok : (r185Bump ⟨1, 2, []⟩ 7).2 = 1 := rfl",
+    "open Lean Elab Command Meta Compiler IR in",
+    "run_cmd liftTermElabM do",
+    "  let natTy := mkConst ``Nat; let fn1 ← mkArrow natTy natTy",
+    "  let fn2 ← mkArrow natTy fn1",
+    "  let xs1 : Array IR.Param := #[⟨⟨1⟩, false, .object⟩]",
+    "  let xs2 : Array IR.Param := #[⟨⟨1⟩, false, .object⟩, ⟨⟨2⟩, false, .object⟩]",
+    "  let ret999 (v : Nat) : IR.FnBody :=",
+    "    .vdecl ⟨v⟩ .object (.lit (.num 999)) (.ret (.var ⟨v⟩))",
+    "  let call1 (nm : Name) : IR.FnBody :=",
+    "    .vdecl ⟨2⟩ .object (.fap nm #[.var ⟨1⟩]) (.ret (.var ⟨2⟩))",
+    "  let call2 (nm : Name) : IR.FnBody :=",
+    "    .vdecl ⟨3⟩ .object (.fap nm #[.var ⟨1⟩, .var ⟨2⟩]) (.ret (.var ⟨3⟩))",
+    "  let addD (nm : Name) (ty val : Lean.Expr) : MetaM Unit := Lean.addDecl (.defnDecl {",
+    "    name := nm, levelParams := [], type := ty, value := val,",
+    "    hints := .regular 0, safety := .safe })",
+    "  -- P0-1a: EvilR185A2 (same-module forged `g._redArg -> ret 999`)",
+    "  addD `R185Ext.fA2 fn1 (.lam `n natTy (.app (mkConst ``g) (.bvar 0)) .default)",
+    "  IR.addDecl (.fdecl (``g ++ `_redArg) xs1 .object (ret999 2) { maxVar := 2, maxJp := 0 })",
+    "  IR.addDecl (.fdecl `R185Ext.fA2 xs1 .object (call1 (``g ++ `_redArg))",
+    "    { maxVar := 2, maxJp := 0 })",
+    "  -- P0-1b: EvilR185Nat2 (Init forged `Nat.add._redArg -> ret 999`)",
+    "  addD `R185Ext.fNat2 fn2 (.lam `a natTy (.lam `b natTy",
+    "    (mkApp2 (mkConst ``Nat.add) (.bvar 1) (.bvar 0)) .default) .default)",
+    "  IR.addDecl (.fdecl `Nat.add._redArg xs2 .object (ret999 3) { maxVar := 3, maxJp := 0 })",
+    "  IR.addDecl (.fdecl `R185Ext.fNat2 xs2 .object (call2 `Nat.add._redArg)",
+    "    { maxVar := 3, maxJp := 0 })",
+    "  -- P0-2a: forged IR on `@[implemented_by]` `MyEnumRet.ctorIdx` & `MyEnumUnsafe.ctorIdx`",
+    "  IR.addDecl (.fdecl ``MyEnumRet.ctorIdx #[⟨⟨1⟩, true, .uint8⟩] .object (ret999 2)",
+    "    { maxVar := 2, maxJp := 0 })",
+    "  IR.addDecl (.fdecl ``MyEnumUnsafe.ctorIdx #[⟨⟨1⟩, true, .uint8⟩] .object",
+    "    (call1 ``Lean.TSyntaxArray.mkImpl) { maxVar := 2, maxJp := 0 })",
+    "  -- P0-2b: direct `okInitIR` rejection of unsafe Init + `String.Pos.sliceOrPanic`",
+    "  let idBody := Lean.Expr.lam `n natTy (.bvar 0) .default",
+    "  addD `R185Ext.fUnsafeInit fn1 idBody",
+    "  IR.addDecl (.fdecl `R185Ext.fUnsafeInit xs1 .object (call1 ``Lean.TSyntaxArray.mkImpl)",
+    "    { maxVar := 2, maxJp := 0 })",
+    "  addD `R185Ext.fSlicePanic fn1 idBody",
+    "  IR.addDecl (.fdecl `R185Ext.fSlicePanic xs1 .object (call1 ``String.Pos.sliceOrPanic)",
+    "    { maxVar := 2, maxJp := 0 })",
+    "theorem fA2_zero : R185Ext.fA2 0 = 1 := rfl",
+    "theorem fNat2_zero : R185Ext.fNat2 0 1 = 1 := rfl",
+    "theorem ret_a : MyEnumRet.a.ctorIdx = 0 := rfl",
+    "theorem unsafe_a : MyEnumUnsafe.a.ctorIdx = 0 := rfl",
+    "theorem fUnsafeInit_zero : R185Ext.fUnsafeInit 0 = 0 := rfl",
+    "theorem fSlicePanic_zero : R185Ext.fSlicePanic 0 = 0 := rfl",
+    "end R185Ext"
+  ]
+  let chkSrc := String.intercalate "\n" [
+    "import Lean",
+    "import R185Ext",
+    "import LeanQbe.T.Native.Std3Guard",
+    "open Lean Elab Command Meta LeanQbe.T.Native.Std3Guard",
+    "-- Positive: local & imported `compiler.reuse false` struct updates pass `#assert_std3`",
+    "section",
+    "set_option compiler.extract_closed false",
+    "set_option compiler.reuse false",
+    "structure LocBox where",
+    "  a : Nat",
+    "  b : Nat",
+    "  xs : List Nat",
+    "def locBump (x : LocBox) (n : Nat) : LocBox × Nat :=",
+    "  ({ x with a := x.a + 1, xs := n :: x.xs }, x.a)",
+    "end",
+    "theorem locBump_ok : (locBump ⟨1, 2, []⟩ 7).2 = 1 := rfl",
+    "#assert_std3 locBump_ok",
+    "#assert_std3 R185Ext.r185Bump_ok",
+    "run_cmd liftTermElabM do",
+    "  for (tag, nm) in [(\"p0_1_a2\", ``R185Ext.fA2_zero),",
+    "      (\"p0_1_nat2\", ``R185Ext.fNat2_zero),",
+    "      (\"p0_2_ret\", ``R185Ext.ret_a),",
+    "      (\"p0_2_unsafe\", ``R185Ext.unsafe_a),",
+    "      (\"p0_2_unsafe_init\", ``R185Ext.fUnsafeInit_zero),",
+    "      (\"p0_2_slice_panic\", ``R185Ext.fSlicePanic_zero)] do",
+    "    let r ← auditDeclStd3 nm",
+    "    unless !r.isOk && r.csimpDecls.any (·.2.2 == `ir_baked_override) do",
+    "      throwError \"R185 FAIL [{tag}]: bypass accepted (isOk={r.isOk}, cs={r.csimpDecls})!\""
+  ]
+  IO.FS.withTempDir fun tmpDir => do
+    compileModSub tmpDir "R185Ext" extSrc
+    let f := tmpDir / "CheckR185.lean"
+    IO.FS.writeFile f chkSrc
+    runLeanSub tmpDir f
+
 private def runAllP0GuardTests : MetaM Unit := do
   -- S1-01: module-stub opacity bypass (IO.println, IO.Process.run, Std.Mutex.new)
   for (tag, nm) in [
@@ -2354,6 +2459,7 @@ private def runAllP0GuardTests : MetaM Unit := do
   runR157Round4GuardTests
   runR157HotfixGuardTests
   runR182GuardTests
+  runR185GuardTests
   logInfo "SoundnessP0TcbGuardTest: ALL P0 TCB guard negative & positive regressions PASS"
 
 #eval show CommandElabM Unit from liftTermElabM runAllP0GuardTests
