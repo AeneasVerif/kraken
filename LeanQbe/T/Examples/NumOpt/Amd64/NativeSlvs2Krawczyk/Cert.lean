@@ -7,46 +7,17 @@ module
 
 public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Examples.NumOpt.Slvs.Build.Slvs2Krawczyk.Flat
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg00
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg01
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg02
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg03
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg04
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg05
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg06
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg07
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg08
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg09
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg10
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg11
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg12
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg13
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg14
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg15
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg16
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg17
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg18
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg19
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg20
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg21
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg22
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg23
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg24
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg25
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg26
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg27
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg28
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg29
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg30
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg31
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.Seg32
+public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.SBatch00
+public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.SBatch01
+public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.SBatch02
+public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.SBatch03
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module SysV x86-64 `LinkedCert` (`NativeSlvs2Krawczyk.Cert`)
 
 Assembles `slvs2KrawczykX64Cert : LinkedCert x64Target ... slvs2KrawczykMod [] [] 0 2048`
-over all `56` functions from `33` parallel `Seg*` shards via
+over all `56` functions from `33` slices (`4` `SBatch*` batches) via
 `LinkedCert.ofSegs`, and exposes `10` chunk-aligned slices (`ds0..ds9`).
 -/
 

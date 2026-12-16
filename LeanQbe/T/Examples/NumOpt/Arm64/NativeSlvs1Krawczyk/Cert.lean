@@ -7,33 +7,17 @@ module
 
 public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Examples.NumOpt.Slvs.Build.KrawczykCheck.Flat
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg00
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg01
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg02
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg03
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg04
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg05
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg06
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg07
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg08
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg09
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg10
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg11
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg12
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg13
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg14
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg15
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg16
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg17
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg18
-public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.Seg19
+public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.SBatch00
+public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.SBatch01
+public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.SBatch02
+public import LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1Krawczyk.SBatch03
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module AAPCS64 Arm64 `LinkedCert` (`NativeSlvs1Krawczyk.Cert`)
 
 Assembles `slvs1KrawczykArm64Cert : LinkedCert armTarget ... slvs1KrawczykMod [] [] 0 2048`
-over all `33` functions from `20` parallel `Seg*` shards via
+over all `33` functions from `20` slices (`4` `SBatch*` batches) via
 `LinkedCert.ofSegs`, and exposes `6` chunk-aligned slices (`ds0..ds5`).
 -/
 
