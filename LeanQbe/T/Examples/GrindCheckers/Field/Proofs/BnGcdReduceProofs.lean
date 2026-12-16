@@ -1266,7 +1266,9 @@ public theorem frat_bn_reduce_and_store_wp (Γ : Env)
     have hnPos : 0 < nVal := (limbLenNat_pos_iff nVal).mp (htln_eq ▸ htlnPos)
     fcall! hGcd using hmS
     rename_i ga1 gb1 q1 r1 g1 m1 hgl100 hgVal hga1L hgb1L hq1L hr1L hg1L
-    rw [hscr99, ← hscrBase, hscr300, hscr200] at hm
+    rw [show (8 : BitVec 64) * 99 = 792#64 from bv8_mul_99, ← hscrBase,
+      show (8 : BitVec 64) * 300 = 2400#64 from bv8_mul_300,
+      show (8 : BitVec 64) * 200 = 1600#64 from bv8_mul_200] at hm
     rw [show trimLenLoop t2 ln0.toNat = tln from rfl,
       show trimLenLoop t1 ld0.toNat = tld from rfl,
       htln_to, htld_to, hn_take, hd_take] at hgl100 hgVal
