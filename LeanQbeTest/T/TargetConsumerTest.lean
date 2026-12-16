@@ -3,6 +3,7 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Target
 import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Target
 meta import Kraken.Mem
 
 /-!
@@ -61,7 +62,7 @@ theorem trie_cross_module_rfl :
     (((Trie.empty.insert (2 ^ 80 + 5) (42 : Nat)).insert 7 99).erase 7).find? 7 = none := by
   exact ⟨by t_kernel_rfl, by t_kernel_rfl⟩
 
-def sampleHintsExpr : Lean.Expr :=
+meta def sampleHintsExpr : Lean.Expr :=
   Lean.toExpr ({ dest := Trie.empty.insert 0 (.gpr (2 : Nat)), nslots := 2 } : Hints Nat Nat Bool)
 
 #assert_std3 backendOk_cross_module_rfl

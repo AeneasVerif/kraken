@@ -185,6 +185,7 @@ M3_ALLOWLIST_EXACT_PATHS: frozenset[str] = frozenset(
 )
 M3_EXACT_PAIR_ALLOWLIST: dict[str, frozenset[str]] = {
     "LeanQbe/T/FlatLemmas.lean": frozenset({"Lean.Elab.Tactic.Basic"}),
+    "LeanQbe/T/Trie.lean": frozenset({"Lean.ToExpr"}),
 }
 M4_PROOF_EXACT_MODS: frozenset[str] = frozenset(
     {"LeanQbe.T.Logic.ControlComb", "Kraken.SeparationTactics"}

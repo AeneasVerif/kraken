@@ -946,9 +946,8 @@ private theorem QTerm.eval_app {c : Ctx} {funs : List FnSig} {env : List (SVal c
       QTerm.evalArgs c funs env sig.args args (c.funVal f sig) := by
   have hg : funs.getD f default = sig := by simp [List.getD_eq_getElem?_getD, hf]
   dsimp only [QTerm.eval]
-  split
-  · generalize funs.getD f default = d at *; subst hg; rfl
-  · rename_i hn; exact absurd (by rw [hg]) hn
+  rw [dite_eq_left (congrArg FnSig.ret hg)]
+  generalize funs.getD f default = d at *; subst hg; rfl
 
 private theorem decl_bool (st : EncState) : Srt.DeclOk st.nU st.bvs .bool := declOk_bool _ _
 private theorem decl_int (st : EncState) : Srt.DeclOk st.nU st.bvs .int := declOk_int _ _
@@ -1404,9 +1403,11 @@ private noncomputable def FnSig.lowerFun (c : Ctx) (N : Nat) :
   | [], r, v => Srt.upUflia c N r v
   | s :: ss, r, f => fun x => FnSig.lowerFun c N ss r (f (Srt.downUflia c N s x))
 
-private def mkRArrayRange {α : Type} (f : Nat → α) : Nat → Nat → Lean.RArray α
-  | lo, 0 | lo, 1 => .leaf (f lo)
-  | lo, n + 2 => .branch (lo + 1) (.leaf (f lo)) (mkRArrayRange f (lo + 1) (n + 1))
+private def mkRArrayRange {α : Type} (f : Nat → α) (lo n : Nat) : Lean.RArray α :=
+  Nat.rec (fun lo => .leaf (f lo))
+    (fun k ih lo =>
+      Nat.casesOn k (.leaf (f lo)) fun _ => .branch (lo + 1) (.leaf (f lo)) (ih (lo + 1)))
+    n lo
 
 private theorem mkRArrayRange_get {α : Type} (f : Nat → α) :
     ∀ (n lo i : Nat), i < n → (mkRArrayRange f lo n).get (lo + i) = f (lo + i)

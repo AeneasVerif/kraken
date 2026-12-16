@@ -1,6 +1,7 @@
 module
 
-public import Lean.ToExpr
+public meta import Lean.ToExpr
+meta import Lean.Elab.Deriving.ToExpr
 
 /-!
 # Structural `O(log n)` Binary `Nat`-Keyed Trie
@@ -12,16 +13,16 @@ binary trie with `Lean.ToExpr` deriving and verified `find?`/`insert`/`erase` la
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T
+
+@[expose] public section
 
 /-- Structural `O(log n)` binary trie (`rfl`-safe: no `WellFounded.fix`,
 `fuel := n + 1` on `insert`). -/
 inductive Trie (α : Type) where
   | empty
   | node (val : Option α) (even odd : Trie α)
-  deriving DecidableEq, Repr, Inhabited, Lean.ToExpr
+  deriving DecidableEq, Repr, Inhabited
 
 def Trie.find? {α : Type} : Trie α → Nat → Option α
   | .empty, _ => none
@@ -139,5 +140,13 @@ theorem Trie.getD_erase {α : Type} (t : Trie α) (i j : Nat) (d : α) :
 theorem Trie.getD_erase_ne {α : Type} (t : Trie α) {i j : Nat} (d : α) (h : j ≠ i) :
     (t.erase i).getD j d = t.getD j d := by
   grind
+
+end
+
+public meta section
+
+deriving instance Lean.ToExpr for Trie
+
+end
 
 end LeanQbe.T

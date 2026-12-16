@@ -1,6 +1,6 @@
 module
 
-public import Lean.ToExpr
+meta import Lean.Elab.Deriving.ToExpr
 public import Kraken.OmniSemantics
 public import LeanQbe.T.Slice
 public import LeanQbe.T.Trie
@@ -138,6 +138,7 @@ deriving instance Repr for Move
 deriving instance DecidableEq for Move
 deriving instance Hashable for SlotWidth
 deriving instance Hashable for VariantHint
+public meta section
 deriving instance Lean.ToExpr for SlotWidth
 deriving instance Lean.ToExpr for Loc
 deriving instance Lean.ToExpr for VariantHint
@@ -145,13 +146,11 @@ deriving instance Lean.ToExpr for Move
 deriving instance Lean.ToExpr for PreStep
 deriving instance Lean.ToExpr for SymArg
 deriving instance Lean.ToExpr for Entry
-
 def Hints.natChunkToExpr (ns : List Nat) : Lean.Expr :=
   let natTy := Lean.mkConst ``Nat
   ns.foldr (fun n acc =>
     Lean.mkApp3 (Lean.mkConst ``List.cons [.zero]) natTy (Lean.toExpr n) acc)
     (Lean.mkApp (Lean.mkConst ``List.nil [.zero]) natTy)
-
 def Hints.splitChunks {α : Type _} (sz : Nat) (xs : List α) : Array (List α) :=
   let rec go : Nat → List α → Array (List α) → Array (List α)
     | 0, _, acc => acc
@@ -159,7 +158,6 @@ def Hints.splitChunks {α : Type _} (sz : Nat) (xs : List α) : Array (List α) 
       List.casesOn cur acc fun _ _ => go fuel (cur.drop sz) (acc.push (cur.take sz))
     termination_by structural fuel => fuel
   go (xs.length + 1) xs #[]
-
 def Hints.mergeAppendExpr (chunks : Array Lean.Expr) (lo hi : Nat) : Lean.Expr :=
   let natTy := Lean.mkConst ``Nat
   let nilE := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) natTy
@@ -172,13 +170,11 @@ def Hints.mergeAppendExpr (chunks : Array Lean.Expr) (lo hi : Nat) : Lean.Expr :
       else chunks[lo]!
     termination_by structural fuel
   go (hi - lo + 1) lo hi
-
 /-- Encode `List Nat` as a balanced tree of `List.append` over `≤ 128`-element chunks so kernel
 typechecking never exceeds `maxRecDepth` on large `Hints.crossData` payloads. -/
 def balancedListNatToExpr (ns : List Nat) : Lean.Expr :=
   let cs := (Hints.splitChunks 128 ns).map Hints.natChunkToExpr
   Hints.mergeAppendExpr cs 0 cs.size
-
 instance {R V C : Type} [Lean.ToExpr R] [Lean.ToExpr V] [Lean.ToExpr C] :
     Lean.ToExpr (Hints R V C) where
   toTypeExpr := Lean.mkApp3 (Lean.mkConst ``Hints)
@@ -190,6 +186,7 @@ instance {R V C : Type} [Lean.ToExpr R] [Lean.ToExpr V] [Lean.ToExpr C] :
       Lean.toExpr h.deadFlags, Lean.toExpr h.mulHiIps, Lean.toExpr h.flagOnlyBool,
       Lean.toExpr h.nslots, Lean.toExpr h.saved,
       balancedListNatToExpr h.crossData, Lean.toExpr h.allocBytes, Lean.toExpr h.outSlots]
+end
 
 section
 @[expose] public section
@@ -291,7 +288,10 @@ inductive PDst (Reg VReg Cond : Type) : Ty → Type where
 end
 end
 
-deriving instance Hashable, Lean.ToExpr for AddrScale
+deriving instance Hashable for AddrScale
+public meta section
+deriving instance Lean.ToExpr for AddrScale
+end
 deriving instance Repr for AluShift
 
 @[expose] def tupFlatMap {F : Ty → Type} {α : Type} (f : {t : Ty} → F t → List α) :
