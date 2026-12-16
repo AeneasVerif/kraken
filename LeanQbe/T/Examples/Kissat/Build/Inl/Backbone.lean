@@ -2,14 +2,14 @@ module
 
 public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Backbone
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Backbone
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans2
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Backbone.Exports
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Backbone
-meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Backbone
+meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans2
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
 

@@ -68,6 +68,44 @@ private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
 
 public section
 
+private theorem zPolyIntSumSpec_congr {f g : Nat → Int} {n : Nat}
+    (h : ∀ k, k < n → f k = g k) : zPolyIntSumSpec f n = zPolyIntSumSpec g n := by
+  induction n with
+  | zero => rfl
+  | succ m ih =>
+    simp only [zPolyIntSumSpec]
+    rw [ih (fun k hk => h k (by omega)), h m (by omega)]
+
+private theorem zPolyPowerSumSpecAux_ge (p : FmpzPoly) :
+    ∀ fuel₁ fuel₂ k, k ≤ fuel₁ → k ≤ fuel₂ →
+      zPolyPowerSumSpecAux p fuel₁ k = zPolyPowerSumSpecAux p fuel₂ k
+  | 0, _, 0, _, _ => by cases ‹Nat› <;> rfl
+  | _ + 1, 0, 0, _, _ => rfl
+  | _ + 1, _ + 1, 0, _, _ => rfl
+  | 0, _, _ + 1, h1, _ => absurd h1 (by omega)
+  | _ + 1, 0, _ + 1, _, h2 => absurd h2 (by omega)
+  | fuel₁ + 1, fuel₂ + 1, k + 1, h1, h2 => by
+    simp only [zPolyPowerSumSpecAux]
+    congr 2
+    apply zPolyIntSumSpec_congr; intro j _
+    rw [zPolyPowerSumSpecAux_ge p fuel₁ fuel₂ (k - j) (by omega) (by omega)]
+
+theorem zPolyPowerSumSpec_zero (p : FmpzPoly) :
+    zPolyPowerSumSpec p 0 = ((p.length - 1 : Nat) : Int) := rfl
+
+theorem zPolyPowerSumSpec_succ (p : FmpzPoly) (k : Nat) :
+    zPolyPowerSumSpec p (k + 1) =
+      let d := p.length - 1
+      let jLim := min k d
+      let s := zPolyIntSumSpec
+        (fun j => p.getD (d - (j + 1)) 0 * zPolyPowerSumSpec p (k - j)) jLim
+      let extra : Int := if k + 1 ≤ d then ((k + 1 : Nat) : Int) * p.getD (d - (k + 1)) 0 else 0
+      Int.neg (s + extra) := by
+  simp only [zPolyPowerSumSpec, zPolyPowerSumSpecAux]
+  congr 2
+  apply zPolyIntSumSpec_congr; intro j _
+  rw [zPolyPowerSumSpecAux_ge p k (k - j) (k - j) (Nat.sub_le k j) (Nat.le_refl _)]
+
 /-- `fmpz_poly_power_sums_naive(pool, ps, monic, max_k) -> {0, 1}`: exact pure-integer
 Newton–Girard power sums `zPolyPowerSumSpec M k`. -/
 theorem fmpz_poly_power_sums_naive_wp (Γ : Env)
@@ -319,7 +357,7 @@ theorem fmpz_poly_power_sums_naive_wp (Γ : Env)
               have hkEq : k.toNat = (k.toNat - 1) + 1 := by omega
               have hdef : -(zPolyPowerSumSpec M k.toNat) =
                   zacc + if k.toNat ≤ d then (k.toNat : Int) * M.getD (d - k.toNat) 0 else 0 := by
-                conv => lhs; rw [hkEq, zPolyPowerSumSpec]
+                conv => lhs; rw [hkEq, zPolyPowerSumSpec_succ]
                 rw [show ∀ x : Int, x.neg = -x from fun _ => rfl, Int.neg_neg]
                 simp only [← hkEq, hzacc, d]
               have hOuterJF := hJ
@@ -443,7 +481,7 @@ theorem fmpz_poly_power_sums_naive_wp (Γ : Env)
     refine hJ 1#64 _ ⟨st0, psWs0.set 0 p0, [(d : Int)], hwf0, hExt0, by simp, by decide,
       by change 1 ≤ maxK.toNat + 1; omega, rfl, ?_, fun r hr => by
         have hr0 : r = 0 := by change r < 1 at hr; omega
-        subst hr0; simp [zPolyPowerSumSpec, d],
+        subst hr0; simp [zPolyPowerSumSpec_zero, d],
         by rw [show BitVec.ofNat 64 (8 * 0) = 0 * 8 by decide] at hm1; fperm hm1⟩
     rw [show (1#64 : BitVec 64).toNat = 1 from rfl,
       List.take_succ_eq_append_getElem (by simp; omega),

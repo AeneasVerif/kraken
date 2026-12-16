@@ -40,171 +40,267 @@ standard axioms only.
 -/
 
 set_option autoImplicit false
-
-public section
+set_option compiler.extract_closed false
+set_option compiler.reuse false
+set_option backward.match.sparseCases false
+set_option genInjectivity false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genCtorIdx false
 
 namespace LeanQbe.T.Frontend.C0
 
+public section
+
+/-- `c0_layout_lemmas! "<C0 source>"`: see the module documentation. -/
+syntax (name := c0LayoutLemmasCmd) "c0_layout_lemmas! " str : command
+
+/-- `c0_decl_and_layout! [pfx] "<C0 source>"`: elaborate both `c0_layout_lemmas!` and `c0_decl!`
+from a single combined C0 source string without duplicating struct definitions. -/
+syntax (name := c0DeclAndLayoutCmd) "c0_decl_and_layout! " (ident)? str : command
+
+end
+
+meta section
+
 open Lean Elab Command
 
+@[noinline] private def failLayoutCmd {α : Type} (msg : String) : CommandElabM α := do
+  throw (.error (← getRef) (MessageData.ofFormat msg))
+
 /-- A scalar struct field: C name, byte offset, and width in bits. -/
-meta structure LayoutField where
+public structure LayoutField where
   name : String
   off : Nat
   bits : Nat
 
 /-- Scalar view of a resolved C0 field type (`none` for aggregates, arrays, floats, bitfields). -/
-meta def scalarBits (env : LayoutEnv) (ty : C0Type) : Option Nat :=
+public def scalarBits (env : LayoutEnv) (ty : C0Type) : Option Nat :=
   match resolveType env ty with
   | .ok (.int _ b) => if b == 8 || b == 16 || b == 32 || b == 64 then some b else none
   | .ok (.ptr _) | .ok (.fnPtr _ _) => some 64
   | _ => none
 
+private def layoutFieldsEntries (env : LayoutEnv)
+    (goSub : String → Nat → AggregateLayout → List LayoutField)
+    (pfx : String) (baseOff : Nat) : List (String × FieldLoc) → List LayoutField
+  | [] => []
+  | (nm, loc) :: rest =>
+    let full := if pfx.isEmpty then nm else pfx ++ "_" ++ nm
+    let cur :=
+      match loc with
+      | .regular off ty _ =>
+        let absOff := baseOff + off
+        match scalarBits env ty with
+        | some b => [⟨full, absOff, b⟩]
+        | none =>
+          match resolveType env ty with
+          | .ok (.structRef tag) =>
+            match env.structs.get? tag with
+            | some subLay => goSub full absOff subLay
+            | none => []
+          | .ok (.anonAggregate false fields) =>
+            match layoutAggregate env false fields with
+            | .ok subLay => goSub full absOff subLay
+            | .error _ => []
+          | _ => []
+      | .bitfield .. => []
+    cur ++ layoutFieldsEntries env goSub pfx baseOff rest
+
+private def layoutFieldsGo (env : LayoutEnv) :
+    Nat → String → Nat → AggregateLayout → List LayoutField
+  | 0, _, _, _ => []
+  | fuel + 1, pfx, baseOff, lay =>
+    if lay.isUnion then []
+    else layoutFieldsEntries env (layoutFieldsGo env fuel) pfx baseOff lay.fields
+
 /-- Scalar fields of an aggregate layout, recursively flattening embedded non-union structs
 (`structRef` / `anonAggregate false`) to `<outer>_<inner>` at exact offset `o_outer + o_inner`.
 Flat structs keep their exact C field names/offsets; unions, arrays, floats, and bitfields are
 skipped (not owned). -/
-meta def layoutFields (env : LayoutEnv) (lay : AggregateLayout) : List LayoutField :=
-  go 64 "" 0 lay
-where
-  go : Nat → String → Nat → AggregateLayout → List LayoutField
-    | 0, _, _, _ => []
-    | fuel + 1, pfx, baseOff, lay =>
-      if lay.isUnion then []
-      else lay.fields.flatMap fun (nm, loc) =>
-        let full := if pfx.isEmpty then nm else s!"{pfx}_{nm}"
-        match loc with
-        | .regular off ty _ =>
-          let absOff := baseOff + off
-          match scalarBits env ty with
-          | some b => [⟨full, absOff, b⟩]
-          | none =>
-            match resolveType env ty with
-            | .ok (.structRef tag) =>
-              match env.structs.get? tag with
-              | some subLay => go fuel full absOff subLay
-              | none => []
-            | .ok (.anonAggregate false fields) =>
-              match layoutAggregate env false fields with
-              | .ok subLay => go fuel full absOff subLay
-              | .error _ => []
-            | _ => []
-        | .bitfield .. => []
+public def layoutFields (env : LayoutEnv) (lay : AggregateLayout) : List LayoutField :=
+  layoutFieldsGo env 64 "" 0 lay
 
-/-- All named, non-union struct layouts of a translation unit (typedef name preferred). -/
-meta def structLayouts (tu : TranslationUnit) (env : LayoutEnv) :
-    Except String (List (String × AggregateLayout)) := do
-  let mut out : List (String × AggregateLayout) := []
-  for d in tu.decls do
+private def hasLayoutKey (k : String) : List (String × AggregateLayout) → Bool
+  | [] => false
+  | (nm, _) :: rest => nm == k || hasLayoutKey k rest
+
+private def filterOutLayoutKey (k : String) :
+    List (String × AggregateLayout) → List (String × AggregateLayout)
+  | [] => []
+  | e :: rest =>
+    if e.1 == k then filterOutLayoutKey k rest else e :: filterOutLayoutKey k rest
+
+private def structLayoutsGo (env : LayoutEnv) :
+    List Decl → List (String × AggregateLayout) →
+    Except String (List (String × AggregateLayout))
+  | [], out => .ok out
+  | d :: rest, out =>
     match d with
     | .typedef nm ty =>
       match resolveType env ty with
       | .ok (.anonAggregate false fields) =>
-        out := out ++ [(nm, ← layoutAggregate env false fields)]
+        match layoutAggregate env false fields with
+        | .ok lay => structLayoutsGo env rest (out ++ [(nm, lay)])
+        | .error err => .error err
       | .ok (.structRef tag) =>
-        if let some lay := env.structs.get? tag then
-          out := (out.filter (·.1 != tag)) ++ [(nm, lay)]
-      | _ => pure ()
+        match env.structs.get? tag with
+        | some lay => structLayoutsGo env rest (filterOutLayoutKey tag out ++ [(nm, lay)])
+        | none => structLayoutsGo env rest out
+      | _ => structLayoutsGo env rest out
     | .structDef sd =>
-      if !sd.isUnion && !(out.any (·.1 == sd.name)) then
-        if let some lay := env.structs.get? sd.name then out := out ++ [(sd.name, lay)]
-    | _ => pure ()
-  return out
+      if !sd.isUnion && !hasLayoutKey sd.name out then
+        match env.structs.get? sd.name with
+        | some lay => structLayoutsGo env rest (out ++ [(sd.name, lay)])
+        | none => structLayoutsGo env rest out
+      else
+        structLayoutsGo env rest out
+    | _ => structLayoutsGo env rest out
 
-private meta def q (s : String) : String := s!"«{s}»"
+/-- All named, non-union struct layouts of a translation unit (typedef name preferred). -/
+public def structLayouts (tu : TranslationUnit) (env : LayoutEnv) :
+    Except String (List (String × AggregateLayout)) :=
+  structLayoutsGo env tu.decls []
 
-private meta def addrOf (f : LayoutField) : String :=
-  if f.off == 0 then "p" else s!"(p + {f.off})"
+private def q (s : String) : String := "«" ++ s ++ "»"
 
-private meta def memTy : String := "Std.ExtHashMap (BitVec 64) UInt8"
+private def addrOf (f : LayoutField) : String :=
+  if f.off == 0 then "p" else "(p + " ++ toString f.off ++ ")"
+
+private def memTy : String := "Std.ExtHashMap (BitVec 64) UInt8"
+
+private def mapFieldLines : List LayoutField → List String
+  | [] => []
+  | f :: rest => ("  " ++ q f.name ++ " : BitVec " ++ toString f.bits) :: mapFieldLines rest
+
+private def mapCellLines : List LayoutField → List String
+  | [] => []
+  | f :: rest =>
+    ("LeanQbe.T.cell (t := .bits " ++ toString f.bits ++ ") " ++ addrOf f ++ " s." ++ q f.name) ::
+      mapCellLines rest
+
+private def mapLoadCmds (sQ hyps : String) : List LayoutField → List String
+  | [] => []
+  | f :: rest =>
+    let bS := toString f.bits
+    let cmd :=
+      "@[c0_load] theorem " ++ sQ ++ "." ++ q ("load_" ++ f.name) ++ " " ++ hyps ++ "\n" ++
+      "    (h : (" ++ sQ ++ ".At p s ⋆ R) m) :\n" ++
+      "    LeanQbe.T.loadVal m (.bits " ++ bS ++ ") " ++ addrOf f ++
+      " = some s." ++ q f.name ++ " := by\n" ++
+      "  unfold " ++ sQ ++
+      ".At at h; exact LeanQbe.T.loadVal_cell (by decide) (by framecalc using h)"
+    cmd :: mapLoadCmds sQ hyps rest
+
+private def mapStoreCmds (sQ hyps : String) (isSingle : Bool) : List LayoutField → List String
+  | [] => []
+  | f :: rest =>
+    let bS := toString f.bits
+    let a := addrOf f
+    let fQ := q f.name
+    let upd := if isSingle then "{ " ++ fQ ++ " := v }" else "{ s with " ++ fQ ++ " := v }"
+    let cmd :=
+      "@[c0_store] theorem " ++ sQ ++ "." ++ q ("store_" ++ f.name) ++ " " ++ hyps ++
+      " (v : BitVec " ++ bS ++ ")\n" ++
+      "    (h : (" ++ sQ ++ ".At p s ⋆ R) m) :\n" ++
+      "    LeanQbe.T.storeOk m (.bits " ++ bS ++ ") " ++ a ++ " ∧\n" ++
+      "      (" ++ sQ ++ ".At p " ++ upd ++ " ⋆ R)\n" ++
+      "        (LeanQbe.T.storeMem m (.bits " ++ bS ++ ") " ++ a ++ " v) := by\n" ++
+      "  unfold " ++ sQ ++ ".At at h ⊢\n" ++
+      "  obtain ⟨hok, h'⟩ := LeanQbe.T.store_cell (t := .bits " ++ bS ++ ") (a := " ++ a ++
+      ") v (by decide)\n    (show (LeanQbe.T.cell " ++ a ++ " s." ++ fQ ++
+      " ⋆ _) m by framecalc using h)\n" ++
+      "  exact ⟨hok, by dsimp only; framecalc using h'⟩"
+    cmd :: mapStoreCmds sQ hyps isSingle rest
 
 /-- Lean source of all declarations generated for struct `S` with fields `fs`. -/
-meta def layoutCommands (S : String) (size : Nat) (fs : List LayoutField) : List String :=
+public def layoutCommands (S : String) (size : Nat) (fs : List LayoutField) : List String :=
   let sQ := q S
-  let struct := s!"structure {sQ} where\n" ++
-    String.intercalate "\n" (fs.map fun f => s!"  {q f.name} : BitVec {f.bits}")
-  let cellOf (f : LayoutField) :=
-    s!"LeanQbe.T.cell (t := .bits {f.bits}) {addrOf f} s.{q f.name}"
-  let atBody := String.intercalate " ⋆\n    " (fs.map cellOf)
-  let sizeDef := s!"def {sQ}.sizeof : Nat := {size}"
-  let atDef := s!"def {sQ}.At (p : BitVec 64) (s : {sQ}) : {memTy} → Prop :=\n    {atBody}"
-  let hyps := s!"\{p : BitVec 64} \{s : {sQ}} \{R : {memTy} → Prop} \{m : {memTy}}"
-  let loads := fs.map fun f =>
-    s!"@[c0_load] theorem {sQ}.{q ("load_" ++ f.name)} {hyps}\n" ++
-    s!"    (h : ({sQ}.At p s ⋆ R) m) :\n" ++
-    s!"    LeanQbe.T.loadVal m (.bits {f.bits}) {addrOf f} = some s.{q f.name} := by\n" ++
-    s!"  unfold {sQ}.At at h; exact LeanQbe.T.loadVal_cell (by decide) (by framecalc using h)"
-  let upd (f : LayoutField) :=
-    if fs.length == 1 then s!"\{ {q f.name} := v }" else s!"\{ s with {q f.name} := v }"
-  let stores := fs.map fun f =>
-    let a := addrOf f
-    s!"@[c0_store] theorem {sQ}.{q ("store_" ++ f.name)} {hyps} (v : BitVec {f.bits})\n" ++
-    s!"    (h : ({sQ}.At p s ⋆ R) m) :\n" ++
-    s!"    LeanQbe.T.storeOk m (.bits {f.bits}) {a} ∧\n" ++
-    s!"      ({sQ}.At p {upd f} ⋆ R)\n" ++
-    s!"        (LeanQbe.T.storeMem m (.bits {f.bits}) {a} v) := by\n" ++
-    s!"  unfold {sQ}.At at h ⊢\n" ++
-    s!"  obtain ⟨hok, h'⟩ := LeanQbe.T.store_cell (t := .bits {f.bits}) (a := {a}) v " ++
-    s!"(by decide)\n    (show (LeanQbe.T.cell {a} s.{q f.name} ⋆ _) m by framecalc using h)\n" ++
-    s!"  exact ⟨hok, by dsimp only; framecalc using h'⟩"
-  [struct, sizeDef, atDef] ++ loads ++ stores
+  let struct := "structure " ++ sQ ++ " where\n" ++ String.intercalate "\n" (mapFieldLines fs)
+  let atBody := String.intercalate " ⋆\n    " (mapCellLines fs)
+  let sizeDef := "def " ++ sQ ++ ".sizeof : Nat := " ++ toString size
+  let atDef := "def " ++ sQ ++ ".At (p : BitVec 64) (s : " ++ sQ ++ ") : " ++ memTy ++
+    " → Prop :=\n    " ++ atBody
+  let hyps := "{p : BitVec 64} {s : " ++ sQ ++ "} {R : " ++ memTy ++ " → Prop} {m : " ++
+    memTy ++ "}"
+  let isSingle := match fs with | [_] => true | _ => false
+  [struct, sizeDef, atDef] ++ mapLoadCmds sQ hyps fs ++ mapStoreCmds sQ hyps isSingle fs
 
 /-- Parse and elaborate one generated command. -/
-meta def elabGenerated (src : String) : CommandElabM Unit := do
+public def elabGenerated (src : String) : CommandElabM Unit := do
   match Parser.runParserCategory (← getEnv) `command src "<c0_layout_lemmas!>" with
   | .ok stx => elabCommand stx
-  | .error err => throwError "c0_layout_lemmas!: generated code does not parse: {err}\n{src}"
+  | .error err =>
+    failLayoutCmd ("c0_layout_lemmas!: generated code does not parse: " ++ err ++ "\n" ++ src)
 
-private meta def checkFieldNamesUnique (S : String) (fs : List LayoutField) :
-    CommandElabM Unit := do
-  let mut seen : Std.HashSet String := {}
-  for f in fs do
-    if seen.contains f.name then
-      throwError "c0_layout_lemmas!: duplicate flattened field '{f.name}' in struct '{S}'"
-    seen := seen.insert f.name
+private def strInList (x : String) : List String → Bool
+  | [] => false
+  | y :: ys => x == y || strInList x ys
+
+private def checkFieldNamesUniqueGo (S : String) :
+    List LayoutField → List String → CommandElabM Unit
+  | [], _ => pure ()
+  | f :: rest, seen => do
+    if strInList f.name seen then
+      failLayoutCmd ("c0_layout_lemmas!: duplicate flattened field '" ++ f.name ++
+        "' in struct '" ++ S ++ "'")
+    checkFieldNamesUniqueGo S rest (f.name :: seen)
+
+private def elabGeneratedList : List String → CommandElabM Unit
+  | [] => pure ()
+  | cmd :: rest => do
+    elabGenerated cmd
+    elabGeneratedList rest
+
+private def elabLayoutsGo (env : LayoutEnv) :
+    List (String × AggregateLayout) → Nat → CommandElabM Nat
+  | [], emitted => pure emitted
+  | (S, lay) :: rest, emitted => do
+    let fs := layoutFields env lay
+    if fs.isEmpty then
+      elabLayoutsGo env rest emitted
+    else
+      checkFieldNamesUniqueGo S fs []
+      elabGeneratedList (layoutCommands S lay.size fs)
+      elabLayoutsGo env rest (emitted + 1)
 
 /-- Generate layout structures, footprints, and `c0_load` / `c0_store` lemmas for `src`. -/
-meta def elabC0Layout (src : String) : CommandElabM Unit := do
+public def elabC0Layout (src : String) : CommandElabM Unit := do
   let hdrMap := getC0Headers (← getEnv)
   let tu ← match parseC0 src hdrMap with
     | .ok tu => pure tu
-    | .error err => throwError err
+    | .error err => failLayoutCmd err
   let env ← match buildLayoutEnv tu with
     | .ok e => pure e
-    | .error err => throwError err
+    | .error err => failLayoutCmd err
   let lays ← match structLayouts tu env with
     | .ok l => pure l
-    | .error err => throwError err
-  if lays.isEmpty then throwError "c0_layout_lemmas!: no struct definitions found"
-  let mut emitted : Nat := 0
-  for (S, lay) in lays do
-    let fs := layoutFields env lay
-    if fs.isEmpty then continue
-    checkFieldNamesUnique S fs
-    for cmd in layoutCommands S lay.size fs do
-      elabGenerated cmd
-    emitted := emitted + 1
+    | .error err => failLayoutCmd err
+  if lays.isEmpty then failLayoutCmd "c0_layout_lemmas!: no struct definitions found"
+  let emitted ← elabLayoutsGo env lays 0
   if emitted == 0 then
-    throwError "c0_layout_lemmas!: no struct definitions with scalar fields found"
+    failLayoutCmd "c0_layout_lemmas!: no struct definitions with scalar fields found"
 
 /-- Elaborate both struct layout lemmas (`elabC0Layout`) and C0 module functions (`elabC0Module`)
 from a single combined C0 source string. -/
-meta def elabC0DeclAndLayout (modPrefix? : Option Name) (src : String)
+public def elabC0DeclAndLayout (modPrefix? : Option Name) (src : String)
     (exits : List Sym := []) (forceExpose : Bool := false)
     (registerShapes : Bool := true) (emitModule : Bool := true) : CommandElabM Unit := do
   elabC0Layout src
   elabC0Module modPrefix? src exits forceExpose registerShapes emitModule
 
-/-- `c0_layout_lemmas! "<C0 source>"`: see the module documentation. -/
-syntax "c0_layout_lemmas! " str : command
+@[command_elab c0LayoutLemmasCmd] public def elabC0LayoutCmd : CommandElab := fun stx => do
+  unless stx.isOfKind ``c0LayoutLemmasCmd do throw (.internal unsupportedSyntaxExceptionId)
+  let src : TSyntax `str := ⟨stx.getArg 1⟩
+  elabC0Layout src.getString
 
-/-- `c0_decl_and_layout! [pfx] "<C0 source>"`: elaborate both `c0_layout_lemmas!` and `c0_decl!`
-from a single combined C0 source string without duplicating struct definitions. -/
-syntax "c0_decl_and_layout! " (ident)? str : command
+@[command_elab c0DeclAndLayoutCmd] public def elabC0DeclAndLayoutCmd : CommandElab := fun stx => do
+  unless stx.isOfKind ``c0DeclAndLayoutCmd do throw (.internal unsupportedSyntaxExceptionId)
+  let pfxOpt := stx.getArg 1
+  let pfx? : Option Name := if pfxOpt.getNumArgs == 1 then some (pfxOpt.getArg 0).getId else none
+  let src : TSyntax `str := ⟨stx.getArg 2⟩
+  elabC0DeclAndLayout pfx? src.getString
 
-elab_rules : command
-  | `(c0_layout_lemmas! $src:str) => elabC0Layout src.getString
-  | `(c0_decl_and_layout! $[$pfx:ident]? $src:str) =>
-    elabC0DeclAndLayout (pfx.map (·.getId)) src.getString
+end
 
 end LeanQbe.T.Frontend.C0

@@ -289,6 +289,7 @@ public import LeanQbe.T.Amd64.Native.CtEnv
 public import LeanQbe.T.Amd64.Native.CtInstrSound
 public import LeanQbe.T.Amd64.Native.CtOpSound
 public import LeanQbe.T.Amd64.Native.CtSem
+public import LeanQbe.T.Amd64.Native.Qbe3WpByteSem
 public import LeanQbe.T.Amd64.Native.QbePhoasJitBridge
 public import LeanQbe.T.Amd64.Native.Realize
 public import LeanQbe.T.Amd64.Native.RealizeElab
@@ -339,6 +340,7 @@ public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Lit
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Meta
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.SBatch00
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.SBatch01
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepQuadricSsi
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepRurNfp
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepRurNfp.Bounds
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepRurNfp.Cert

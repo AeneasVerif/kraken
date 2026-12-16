@@ -1,13 +1,19 @@
 module
 
-public import LeanQbe.T.Wasm.BulkLower
+public import LeanQbe.T.Wasm.BulkLowerCore
+public import LeanQbe.T.Wasm.BulkLowerWf
+public import LeanQbe.T.Wasm.BulkLowerSupport
+public import LeanQbe.T.Module
 public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.WnfTactics
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 public import LeanQbe.T.Logic.C0Grind
 public import LeanQbe.T.Logic.PeelTactics
 meta import Lean.Meta.Match.MatcherApp.Basic
-meta import LeanQbe.T.Wasm.BulkLower
+meta import LeanQbe.T.Wasm.BulkLowerCore
+meta import LeanQbe.T.Wasm.BulkLowerWf
+meta import LeanQbe.T.Wasm.BulkLowerSupport
+meta import LeanQbe.T.Module
 
 /-!
 # Proof Automation for WebAssembly Lowering & Memory Safety (`LeanQbe.T.Wasm.WasmTactics`)

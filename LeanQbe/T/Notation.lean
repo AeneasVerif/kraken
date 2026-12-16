@@ -905,6 +905,7 @@ private def mkInitCtx (V L : Lean.Expr) (rs? : Option (List Lean.Expr)) (rsExpr 
 
 @[noinline] private def expectExpectedType (expectedType? : Option Lean.Expr) :
     TermElabM Lean.Expr := do
+  Lean.Elab.Term.tryPostponeIfNoneOrMVar expectedType?
   match expectedType? with
   | some ty => pure ty
   | none => mkFreshTypeMVar

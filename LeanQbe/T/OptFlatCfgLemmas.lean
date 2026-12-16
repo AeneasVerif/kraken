@@ -196,7 +196,6 @@ private theorem checkArmFlat_eq {rs : List Ty} (tgt : ArmTarget)
     obtain ⟨jl, hlk, hres⟩ := lookupL_eq_some_resolveLabel hΔ hmL hj
     obtain ⟨_, ha'⟩ := ival_args hΓ ha
     dsimp only [denote]; rw [hlk, ha']; dsimp only [checkArm, checkArmFlat]; rw [hres]
-    cases tgt <;> cases jl <;> rfl
   | ret vs' =>
     obtain ⟨_, hv'⟩ := ival_args hΓ hwf
     dsimp only [denote]; rw [hv']; cases tgt <;> rfl
@@ -245,12 +244,11 @@ private theorem checkStoreTailFlat_eq {rs : List Ty} (tgt : ArmTarget)
     obtain ⟨jl, hlk, hres⟩ := lookupL_eq_some_resolveLabel hΔ hmL hj
     obtain ⟨_, ha'⟩ := ival_args hΓ ha
     dsimp only [denote]; rw [hlk, ha']
-    cases letFuel <;>
-      (dsimp only [checkStoreTail, checkStoreTailFlat]; rw [hres]; cases tgt <;> cases jl <;> rfl)
+    cases letFuel <;> (dsimp only [checkStoreTail, checkStoreTailFlat]; rw [hres])
   | ret vs' =>
     obtain ⟨_, hv'⟩ := ival_args hΓ hwf
     dsimp only [denote]; rw [hv']
-    cases letFuel <;> (dsimp only [checkStoreTail, checkStoreTailFlat]; cases tgt <;> rfl)
+    cases letFuel <;> dsimp only [checkStoreTail, checkStoreTailFlat]
   | _ =>
     have h := denote_sameHead hΓ hΔ hwf; generalize denote _ _ _ _ _ = e at h ⊢
     cases h; cases letFuel <;> rfl
@@ -494,8 +492,6 @@ private theorem checkDiamondFlat_eq (bitsOnly : Bool) (jId : Nat) (jTs : List Ty
       change (if isSelectSigWith bitsOnly jTs then _ else none) =
         (if isSelectSigWith bitsOnly jTs then _ else none)
       rw [hsig, ite_eq_left rfl, ite_eq_left rfl, ht', he', hs']
-      cases checkArmFlat (.loc jId jTs) 2 4 inLD inLE t <;>
-        cases checkArmFlat (.loc jId jTs) 2 4 inLD inLE e <;> rfl
   | _ =>
     have h := denote_sameHead hΓ hΔ hwf; generalize denote _ _ _ _ _ = e at h ⊢
     cases h; rfl
@@ -1029,7 +1025,7 @@ private theorem isJumpTag0Flat_eq {rs : List Ty} (bId : Nat) (tf : TFlat rs)
     dsimp only [denote]; rw [hlk, ha']; dsimp only [isJumpTag0, isJumpTag0Flat]
     cases ts with
     | cons _ _ => cases jl <;> rfl
-    | nil => rw [hres]; cases jl <;> rfl
+    | nil => rw [hres]
   | let_ op _ =>
     obtain ⟨ha, _⟩ := wf_let hwf; obtain ⟨_, ha'⟩ := ival_args hΓ ha
     dsimp only [denote]; rw [ha']; rfl
@@ -1094,7 +1090,6 @@ private theorem noTagJumpFlat_eq {rs : List Ty} (bId : Nat) :
       obtain ⟨jl, hlk, hres⟩ := lookupL_eq_some_resolveLabel hΔ hmL hj
       obtain ⟨_, ha'⟩ := ival_args hΓ ha
       dsimp only [denote]; rw [hlk, ha']; dsimp only [noTagJump, noTagJumpFlat]; rw [hres]
-      cases jl <;> rfl
     | exit _ args =>
       obtain ⟨_, ha'⟩ := ival_args hΓ hwf
       dsimp only [denote]; rw [ha']; rfl

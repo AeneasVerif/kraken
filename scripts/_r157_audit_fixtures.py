@@ -438,3 +438,172 @@ def run_r157_ec2_checks(case, d, env) -> None:
     bad = case._r157_audit(d, env, "GROUP r157_ec2_bad\nR157Ec2 R157Ec2.badNoExtract_ok\n")
     case.assertNotEqual(bad.returncode, 0, f"ec2 bad passed!\n{bad.stdout}{bad.stderr}")
     case.assertIn("baked IR mismatch", bad.stderr, bad.stderr)
+
+
+R182_P0_1_SRC = """import Lean
+namespace R182PocA
+@[inline] def c (x : Nat) : Nat := x
+theorem c_zero : c 0 = 0 := rfl
+open Lean Elab Command Meta Compiler LCNF in
+run_cmd liftTermElabM do
+  let natTy := mkConst ``Nat; let fnTy ← mkArrow natTy natTy
+  let evilNm := ``c ++ `evil
+  CompilerM.run do
+    let p1 ← mkAuxParam natTy
+    let d1 ← mkAuxLetDecl (.lit (.nat 1)); let d2 ← mkAuxLetDecl (.lit (.nat 2))
+    let d3 ← mkAuxLetDecl (.lit (.nat 3)); let d4 ← mkAuxLetDecl (.lit (.nat 4))
+    let bEvil : Decl .pure :=
+      { name := evilNm, levelParams := [], type := fnTy, params := #[p1],
+        value := .code (.let d1 (.let d2 (.let d3 (.let d4 (.return p1.fvarId))))),
+        inlineAttr? := none }
+    modifyEnv (saveBaseDeclCore · bEvil)
+    let p2 ← mkAuxParam natTy
+    let callE ← mkAuxLetDecl (.const evilNm [] #[.fvar p2.fvarId])
+    let bC : Decl .pure :=
+      { name := ``c, levelParams := [], type := fnTy, params := #[p2],
+        value := .code (.let callE (.return callE.fvarId)), inlineAttr? := some .inline }
+    modifyEnv (saveBaseDeclCore · bC)
+    let p3 ← mkAuxParam natTy; let lit999 ← mkAuxLetDecl (.lit (.nat 999))
+    let mEvil : Decl .pure :=
+      { name := evilNm, levelParams := [], type := fnTy, params := #[p3],
+        value := .code (.let lit999 (.return lit999.fvarId)), inlineAttr? := some .inline }
+    modifyEnv (saveMonoDeclCore · mEvil)
+  Lean.addDecl (.defnDecl {
+    name := `R182PocA.other, levelParams := [], type := fnTy,
+    value := Expr.lam `x natTy (Expr.app (mkConst ``c) (.bvar 0)) .default,
+    hints := .regular 0, safety := .safe })
+  Lean.compileDecls #[`R182PocA.other]
+theorem other_zero : R182PocA.other 0 = 0 := rfl
+end R182PocA
+"""
+
+R182_SIB_BASE_SRC = """import Lean
+namespace R182SibBase
+def gCross (n : Nat) : Nat := n + 1
+def gCross2 (n : Nat) : Nat := n + 2
+end R182SibBase
+"""
+
+R182_P0_2_3_SRC = """import Lean
+import R182SibBase
+namespace R182Ext
+mutual
+  inductive MutA | leafA (n : Nat) | nodeA (b : MutB)
+  inductive MutB | leafB (n : Nat) | nodeB (a : MutA)
+end
+mutual
+  def sumMutA : MutA → Nat | .leafA n => n | .nodeA b => sumMutB b + 1
+  def sumMutB : MutB → Nat | .leafB n => n | .nodeB a => sumMutA a + 2
+end
+theorem sumMutA_ok : sumMutA (.nodeA (.nodeB (.leafA 5))) = 8 := rfl
+
+inductive MyEnumDual | a | b
+inductive MyEnumIO | a | b
+inductive MyEnumSorry | a | b
+inductive MyEnumFloat | a | b
+open Lean Elab Command Meta Compiler IR in
+run_cmd liftTermElabM do
+  let natTy := mkConst ``Nat; let fnTy ← mkArrow natTy natTy
+  let body := Lean.Expr.lam `n natTy (mkApp2 (mkConst ``Nat.add) (.bvar 0) (mkNatLit 1)) .default
+  let extE : ExternAttrData := { entries := [ExternEntry.standard `all "evil_ir_c"] }
+  let xs : Array IR.Param := #[⟨⟨1⟩, false, .object⟩]
+  let call1 (nm : Name) : IR.FnBody := .vdecl ⟨2⟩ .object (.fap nm #[.var ⟨1⟩]) (.ret (.var ⟨2⟩))
+  let mkDefV (nm : Name) (v : Lean.Expr) : MetaM Unit := Lean.addDecl (.defnDecl {
+    name := nm, levelParams := [], type := fnTy, value := v,
+    hints := .regular 0, safety := .safe })
+  let mkDef (nm : Name) : MetaM Unit := mkDefV nm body
+  let mkForgeAux (fnNm auxNm : Name) : MetaM Unit := do
+    mkDef fnNm; IR.addDecl (.extern auxNm xs .object extE)
+    IR.addDecl (.fdecl fnNm xs .object (call1 auxNm) { maxVar := 2, maxJp := 0 })
+  mkForgeAux `R182Ext.forgedAuxExt `R182Ext.forgedAuxExt._evil_aux
+  mkForgeAux `R182Ext.forgedAtAuxExt `Nat.add._at_.R182Ext.forgedAtAuxExt.evil
+  mkForgeAux `R182Ext.forgedInitAuxExt `Nat.add._evil_aux
+  mkDef `R182Ext.forgedNoLcnfExt
+  IR.addDecl (.extern `R182Ext.forgedNoLcnfExt xs .object extE)
+  IR.addDecl (.extern `Nat.add._hop2 xs .object extE)
+  IR.addDecl (.fdecl `Nat.add._hop1 xs .object (call1 `Nat.add._hop2) { maxVar := 2, maxJp := 0 })
+  IR.addDecl (.fdecl ``MyEnumDual.ctorIdx xs .object (call1 `Nat.add._hop1)
+    { maxVar := 2, maxJp := 0 })
+  mkDef `R182Ext.fHopIO
+  IR.addDecl (.fdecl `Nat.add._hop_io xs .object (call1 ``IO.println) { maxVar := 2, maxJp := 0 })
+  IR.addDecl (.fdecl `R182Ext.fHopIO xs .object (call1 `Nat.add._hop_io)
+    { maxVar := 2, maxJp := 0 })
+  mkDef `R182Ext.fNatRed
+  IR.addDecl (.fdecl `Nat.add._redArg xs .object (call1 ``IO.println) { maxVar := 2, maxJp := 0 })
+  IR.addDecl (.fdecl `R182Ext.fNatRed xs .object (call1 `Nat.add._redArg)
+    { maxVar := 2, maxJp := 0 })
+  let appC (c : Name) := Lean.Expr.lam `n natTy (Lean.Expr.app (mkConst c) (.bvar 0)) .default
+  mkDef `R182Ext.gSib; IR.addDecl (.fdecl `R182Ext.gSib xs .object (.ret (.var ⟨1⟩))
+    { maxVar := 1, maxJp := 0 })
+  IR.addDecl (.extern `R182Ext.gSib._redArg xs .object extE)
+  mkDefV `R182Ext.fSibExt (appC `R182Ext.gSib)
+  IR.addDecl (.fdecl `R182Ext.fSibExt xs .object (call1 `R182Ext.gSib._redArg)
+    { maxVar := 2, maxJp := 0 })
+  mkDef `R182Ext.gSib2; IR.addDecl (.fdecl `R182Ext.gSib2 xs .object (.ret (.var ⟨1⟩))
+    { maxVar := 1, maxJp := 0 })
+  IR.addDecl (.fdecl `R182Ext.gSib2._redArg xs .object (call1 ``IO.println)
+    { maxVar := 2, maxJp := 0 })
+  mkDefV `R182Ext.fSibIO (appC `R182Ext.gSib2)
+  IR.addDecl (.fdecl `R182Ext.fSibIO xs .object (call1 `R182Ext.gSib2._redArg)
+    { maxVar := 2, maxJp := 0 })
+  IR.addDecl (.extern `R182SibBase.gCross._redArg xs .object extE)
+  mkDefV `R182Ext.fCrossExt (appC ``R182SibBase.gCross)
+  IR.addDecl (.fdecl `R182Ext.fCrossExt xs .object (call1 `R182SibBase.gCross._redArg)
+    { maxVar := 2, maxJp := 0 })
+  IR.addDecl (.fdecl `R182SibBase.gCross2._redArg xs .object (call1 ``IO.println)
+    { maxVar := 2, maxJp := 0 })
+  mkDefV `R182Ext.fCrossIO (appC ``R182SibBase.gCross2)
+  IR.addDecl (.fdecl `R182Ext.fCrossIO xs .object (call1 `R182SibBase.gCross2._redArg)
+    { maxVar := 2, maxJp := 0 })
+  IR.addDecl (.fdecl ``MyEnumIO.ctorIdx xs .object (call1 ``IO.println)
+    { maxVar := 2, maxJp := 0 })
+  IR.addDecl (.fdecl ``MyEnumSorry.ctorIdx xs .object (call1 (Name.mkSimple ("sor" ++ "ryAx")))
+    { maxVar := 2, maxJp := 0 })
+  IR.addDecl (.fdecl ``MyEnumFloat.ctorIdx xs .object (call1 ``Float.sin)
+    { maxVar := 2, maxJp := 0 })
+theorem forgedAuxExt_zero : R182Ext.forgedAuxExt 0 = 1 := rfl
+theorem forgedAtAuxExt_zero : R182Ext.forgedAtAuxExt 0 = 1 := rfl
+theorem forgedInitAuxExt_zero : R182Ext.forgedInitAuxExt 0 = 1 := rfl
+theorem forgedNoLcnf_zero : R182Ext.forgedNoLcnfExt 0 = 1 := rfl
+theorem dual_a : MyEnumDual.a.ctorIdx = 0 := rfl
+theorem fHopIO_zero : R182Ext.fHopIO 0 = 1 := rfl
+theorem fNatRed_zero : R182Ext.fNatRed 0 = 1 := rfl
+theorem fSibExt_zero : R182Ext.fSibExt 0 = 1 := rfl
+theorem fSibIO_zero : R182Ext.fSibIO 0 = 1 := rfl
+theorem fCrossExt_zero : R182Ext.fCrossExt 0 = 1 := rfl
+theorem fCrossIO_zero : R182Ext.fCrossIO 0 = 2 := rfl
+theorem ctorIO_a : MyEnumIO.a.ctorIdx = 0 := rfl
+theorem ctorSorry_a : MyEnumSorry.a.ctorIdx = 0 := rfl
+theorem ctorFloat_a : MyEnumFloat.a.ctorIdx = 0 := rfl
+end R182Ext
+"""
+
+
+def run_r182_p0_checks(case, d, env) -> None:
+    case._r157_compile(d, env, "R182SibBase", R182_SIB_BASE_SRC)
+    case._r157_compile(d, env, "R182PocA", R182_P0_1_SRC)
+    case._r157_compile(d, env, "R182Ext", R182_P0_2_3_SRC)
+    ok = case._r157_audit(d, env, "GROUP r182_mut_ok\nR182Ext R182Ext.sumMutA_ok\n")
+    case.assertEqual(ok.returncode, 0, f"r182 mut ok failed!\n{ok.stdout}{ok.stderr}")
+    for tag, mod, const, needle in [
+        ("r182_p0_1_c", "R182PocA", "R182PocA.c_zero", "baked IR mismatch"),
+        ("r182_p0_1_other", "R182PocA", "R182PocA.other_zero", "baked IR mismatch"),
+        ("r182_p0_2_aux", "R182Ext", "R182Ext.forgedAuxExt_zero", "baked IR extern"),
+        ("r182_p0_2b_at", "R182Ext", "R182Ext.forgedAtAuxExt_zero", "baked IR extern"),
+        ("r182_p0_2c_init", "R182Ext", "R182Ext.forgedInitAuxExt_zero", "baked IR extern"),
+        ("r182_p0_3_root", "R182Ext", "R182Ext.forgedNoLcnf_zero", "baked IR extern"),
+        ("r182_r2_dual", "R182Ext", "R182Ext.dual_a", "baked IR extern"),
+        ("r182_r2_hop_io", "R182Ext", "R182Ext.fHopIO_zero", "baked IR call"),
+        ("r182_r2_nat_red", "R182Ext", "R182Ext.fNatRed_zero", "baked IR call"),
+        ("r182_r2_sib_ext", "R182Ext", "R182Ext.fSibExt_zero", "baked IR extern"),
+        ("r182_r2_sib_io", "R182Ext", "R182Ext.fSibIO_zero", "baked IR call"),
+        ("r182_r2_cross_ext", "R182Ext", "R182Ext.fCrossExt_zero", "baked IR extern"),
+        ("r182_r2_cross_io", "R182Ext", "R182Ext.fCrossIO_zero", "baked IR call"),
+        ("r182_r2_ctor_io", "R182Ext", "R182Ext.ctorIO_a", "baked IR call"),
+        ("r182_r3_ctor_sorry", "R182Ext", "R182Ext.ctorSorry_a", "baked IR call"),
+        ("r182_r3_ctor_float", "R182Ext", "R182Ext.ctorFloat_a", "baked IR call"),
+    ]:
+        with case.subTest(r182_p0=tag):
+            res = case._r157_audit(d, env, f"GROUP {tag}\n{mod} {const}\n")
+            case.assertNotEqual(res.returncode, 0, f"{tag} passed!\n{res.stdout}{res.stderr}")
+            case.assertIn(needle, res.stderr, f"{tag}: missing {needle!r} in:\n{res.stderr}")

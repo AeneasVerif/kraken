@@ -12,6 +12,12 @@ used by `LeanQbe.T.Logic.FrameCalc.FastProp`.
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option compiler.reuse false
+set_option genInjectivity false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genCtorIdx false
 
 meta section
 
@@ -50,10 +56,12 @@ open Lean Meta
 @[noinline] public meta def fcNat (s : String) : Expr :=
   mkConst (.mkStr3 "FC" "NatFast" s)
 
+@[noinline] private def mkHBinFn (cls : Name) (t1 t2 t3 inst : Expr) : Expr :=
+  mkApp4 (mkConst cls [Level.zero, Level.zero, Level.zero]) t1 t2 t3 inst
+
 @[noinline] public meta def mkStdNatBinFn (hCls instCls instNat : Name) : Expr :=
   let nat := k0 ``Nat
-  mkApp4 (mkConst hCls [Level.zero, Level.zero, Level.zero]) nat nat nat
-    (mkApp2 (mkConst instCls [Level.zero]) nat (k0 instNat))
+  mkHBinFn hCls nat nat nat (mkApp2 (mkConst instCls [Level.zero]) nat (k0 instNat))
 
 @[noinline] public meta def mkNatDiv (a b : Expr) : Expr :=
   mkApp2 (mkStdNatBinFn ``HDiv.hDiv ``instHDiv ``Nat.instDiv) a b
@@ -109,21 +117,54 @@ open Lean Meta
 @[inline] public meta def isEmptyEGoal (g : Meta.Grind.Goal) : Bool :=
   g.nextIdx ≤ 6 && g.facts.isEmpty && !g.inconsistent
 
-/-- Read-only lookup of `e`'s internalized key in the E-graph. Never mutates `egoal`. -/
-@[noinline] public meta def findKey? (e : Expr) (useCanon : Bool := true) :
-    Meta.Grind.GoalM (Option Expr) := do
-  let g ← get
+private structure GEnv where
+  gRef      : IO.Ref Meta.Grind.Goal
+  gMeth     : Meta.Grind.MethodsRef
+  gCtx      : Meta.Grind.Context
+  gSt       : IO.Ref Meta.Grind.State
+  sCtx      : Meta.Sym.Context
+  sSt       : IO.Ref Meta.Sym.State
+  mCtx      : Meta.Context
+  mSt       : IO.Ref Meta.State
+  cCtx      : Core.Context
+  cSt       : IO.Ref Core.State
+  errRef    : IO.Ref (Option Exception)
+
+private abbrev FastM := ReaderT GEnv BaseIO
+
+@[noinline] private def withGEnv {α : Type} (k : FastM α) : Meta.Grind.GoalM α :=
+  fun gRef gMeth gCtx gSt sCtx sSt mCtx mSt cCtx cSt => do
+    let errRef ← IO.mkRef (none : Option Exception)
+    let res ← k { gRef, gMeth, gCtx, gSt, sCtx, sSt, mCtx, mSt, cCtx, cSt, errRef }
+    if let some ex ← errRef.get then throw ex
+    return res
+
+@[noinline] private def catchGoal {α : Type} (d : α) (k : Meta.Grind.GoalM α) : FastM α :=
+  fun e => do
+    if (← e.errRef.get).isSome then return d
+    match ← (k e.gRef e.gMeth e.gCtx e.gSt e.sCtx e.sSt e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
+    | .ok v => return v
+    | .error ex => e.errRef.set (some ex); return d
+
+private def findKeyR (e : Expr) (useCanon : Bool := true) : FastM (Option Expr) := fun ev => do
+  if (← ev.errRef.get).isSome then return none
+  let g ← ev.gRef.get
   if g.nextIdx ≤ 6 && g.facts.isEmpty && !g.inconsistent then return none
   if e.hasExprMVar then return none
-  let k ← Meta.Grind.shareCommon e
-  if ← Meta.Grind.alreadyInternalized k then return some k
+  let k ← catchGoal e (Meta.Grind.shareCommon e) ev
+  if ← catchGoal false (Meta.Grind.alreadyInternalized k) ev then return some k
   if !useCanon then return none
   unless e.isApp || e.isProj || e.isMData do return none
-  let ec ← Meta.Grind.canon e
+  let ec ← catchGoal e (Meta.Grind.canon e) ev
   if ec == e then return none
-  let k' ← Meta.Grind.shareCommon ec
-  if ← Meta.Grind.alreadyInternalized k' then return some k'
+  let k' ← catchGoal ec (Meta.Grind.shareCommon ec) ev
+  if ← catchGoal false (Meta.Grind.alreadyInternalized k') ev then return some k'
   return none
+
+/-- Read-only lookup of `e`'s internalized key in the E-graph. Never mutates `egoal`. -/
+@[noinline] public meta def findKey? (e : Expr) (useCanon : Bool := true) :
+    Meta.Grind.GoalM (Option Expr) :=
+  withGEnv (findKeyR e useCanon)
 
 /-- Single shared read-only E-graph equivalence-class node collector (up to `limit` nodes). -/
 @[noinline] public meta def collectEqcNodes (key : Expr) (limit : Nat := 64) :
@@ -134,40 +175,62 @@ open Lean Meta
   return acc
 
 @[noinline] public meta def egraphSameClassGoal? (a b : Expr) :
-    Meta.Grind.GoalM (Option Expr) := do
-  let some ka ← findKey? a | return none
-  let some kb ← findKey? b | return none
-  unless ← Meta.Grind.isEqv ka kb do return none
-  return some (← Meta.Grind.mkEqProof ka kb)
+    Meta.Grind.GoalM (Option Expr) :=
+  withGEnv do
+    let some ka ← findKeyR a | return none
+    let some kb ← findKeyR b | return none
+    if !(← catchGoal false (Meta.Grind.isEqv ka kb)) then return none
+    let pf ← catchGoal default (Meta.Grind.mkEqProof ka kb)
+    return some pf
 
-@[noinline] public meta partial def egraphRootsGoal (es : Array Expr) (i : Nat := 0)
-    (acc : Array (Option Expr) := #[]) : Meta.Grind.GoalM (Array (Option Expr)) := do
-  if h : i < es.size then
-    let r? ← match ← findKey? es[i] with
-      | some k => pure (some (← Meta.Grind.getRoot k))
-      | none => pure none
-    egraphRootsGoal es (i + 1) (acc.push r?)
-  else return acc
+private def egraphRootsR (es : Array Expr) (i : Nat) (acc : Array (Option Expr)) :
+    Nat → FastM (Array (Option Expr))
+  | 0 => return acc
+  | rem + 1 => do
+    if h : i < es.size then
+      let r? ← match ← findKeyR es[i] with
+        | some k => pure (some (← catchGoal k (Meta.Grind.getRoot k)))
+        | none => pure none
+      egraphRootsR es (i + 1) (acc.push r?) rem
+    else return acc
+
+@[noinline] public meta def egraphRootsGoal (es : Array Expr) (i : Nat := 0)
+    (acc : Array (Option Expr) := #[]) : Meta.Grind.GoalM (Array (Option Expr)) :=
+  withGEnv (egraphRootsR es i acc (es.size - i))
 
 @[noinline] private def filterAddrSibs (k e : Expr) (nodes : Array Expr) : Array Expr :=
-  nodes.filter fun cand =>
-    cand != k && cand != e &&
-      (isAppArity cand ``HAdd.hAdd 6 || isAppArity cand ``HSub.hSub 6 ||
-       isAppArity cand ``BitVec.ofInt 2 || isAppArity cand ``BitVec.setWidth 3)
+  let rec go (i : Nat) (acc : Array Expr) : Nat → Array Expr
+    | 0 => acc
+    | rem + 1 =>
+      if h : i < nodes.size then
+        let cand := nodes[i]
+        let ok := cand != k && cand != e &&
+          (isAppArity cand ``HAdd.hAdd 6 || isAppArity cand ``HSub.hSub 6 ||
+           isAppArity cand ``BitVec.ofInt 2 || isAppArity cand ``BitVec.setWidth 3)
+        go (i + 1) (if ok then acc.push cand else acc) rem
+      else acc
+  go 0 #[] nodes.size
 
-@[noinline] public meta partial def egraphAddrClassesGoal (es : Array Expr) (limit : Nat)
+private def egraphAddrClassesR (es : Array Expr) (limit i : Nat)
+    (acc : Array (Option (Expr × Array Expr))) :
+    Nat → FastM (Array (Option (Expr × Array Expr)))
+  | 0 => return acc
+  | rem + 1 => do
+    if h : i < es.size then
+      let e := es[i]
+      let item? ← match ← findKeyR e with
+        | none => pure none
+        | some k =>
+          let root ← catchGoal k (Meta.Grind.getRoot k)
+          let nodes ← catchGoal #[] (collectEqcNodes k limit)
+          pure (some (root, filterAddrSibs k e nodes))
+      egraphAddrClassesR es limit (i + 1) (acc.push item?) rem
+    else return acc
+
+@[noinline] public meta def egraphAddrClassesGoal (es : Array Expr) (limit : Nat)
     (i : Nat := 0) (acc : Array (Option (Expr × Array Expr)) := #[]) :
-    Meta.Grind.GoalM (Array (Option (Expr × Array Expr))) := do
-  if h : i < es.size then
-    let e := es[i]
-    let item? ← match ← findKey? e with
-      | none => pure none
-      | some k =>
-        let root ← Meta.Grind.getRoot k
-        let nodes ← collectEqcNodes k limit
-        pure (some (root, filterAddrSibs k e nodes))
-    egraphAddrClassesGoal es limit (i + 1) (acc.push item?)
-  else return acc
+    Meta.Grind.GoalM (Array (Option (Expr × Array Expr))) :=
+  withGEnv (egraphAddrClassesR es limit i acc (es.size - i))
 
 /-! ### `BitVec` affine normalizer & direct equality/disequality proof builder -/
 
@@ -176,33 +239,29 @@ open Lean Meta
 
 @[noinline] private def mkBVAddFn (w : Nat) : Expr :=
   let bvTy := mkBVTy w
-  let inst := mkApp2 (mkConst ``instHAdd [Level.zero]) bvTy
-    (mkApp (mkConst ``BitVec.instAdd) (mkNatLit w))
-  mkApp4 (mkConst ``HAdd.hAdd [Level.zero, Level.zero, Level.zero]) bvTy bvTy bvTy inst
+  mkHBinFn ``HAdd.hAdd bvTy bvTy bvTy
+    (mkApp2 (mkConst ``instHAdd [Level.zero]) bvTy (mkApp (k0 ``BitVec.instAdd) (mkNatLit w)))
 
 @[noinline] private def mkBVAdd (w : Nat) (x y : Expr) : Expr :=
   mkApp2 (mkBVAddFn w) x y
 
 @[noinline] private def mkBVMulFn (w : Nat) : Expr :=
   let bvTy := mkBVTy w
-  let inst := mkApp2 (mkConst ``instHMul [Level.zero]) bvTy
-    (mkApp (mkConst ``BitVec.instMul) (mkNatLit w))
-  mkApp4 (mkConst ``HMul.hMul [Level.zero, Level.zero, Level.zero]) bvTy bvTy bvTy inst
+  mkHBinFn ``HMul.hMul bvTy bvTy bvTy
+    (mkApp2 (mkConst ``instHMul [Level.zero]) bvTy (mkApp (k0 ``BitVec.instMul) (mkNatLit w)))
 
 @[noinline] private def mkBVMul (w : Nat) (x y : Expr) : Expr :=
   mkApp2 (mkBVMulFn w) x y
 
 @[noinline] private def mkBVNatShlFn (w : Nat) : Expr :=
   let bvTy := mkBVTy w
-  let inst := mkApp (mkConst ``BitVec.instHShiftLeftNat) (mkNatLit w)
-  mkApp4 (mkConst ``HShiftLeft.hShiftLeft [Level.zero, Level.zero, Level.zero])
-    bvTy (mkConst ``Nat) bvTy inst
+  mkHBinFn ``HShiftLeft.hShiftLeft bvTy (k0 ``Nat) bvTy
+    (mkApp (k0 ``BitVec.instHShiftLeftNat) (mkNatLit w))
 
 @[noinline] private def mkBVBvShlFn (w ws : Nat) : Expr :=
   let bvTy := mkBVTy w
-  let sTy := mkBVTy ws
-  let inst := mkApp2 (mkConst ``BitVec.instHShiftLeft) (mkNatLit w) (mkNatLit ws)
-  mkApp4 (mkConst ``HShiftLeft.hShiftLeft [Level.zero, Level.zero, Level.zero]) bvTy sTy bvTy inst
+  mkHBinFn ``HShiftLeft.hShiftLeft bvTy (mkBVTy ws) bvTy
+    (mkApp2 (k0 ``BitVec.instHShiftLeft) (mkNatLit w) (mkNatLit ws))
 
 @[noinline] private def mkBVRefl (bvTy a : Expr) : Expr :=
   mkApp2 (mkConst ``Eq.refl [Level.one]) bvTy a
@@ -220,37 +279,54 @@ private def chainBVEq (bvTy a b c : Expr) (h1? h2? : Option Expr) : Option Expr 
   | none, some h2 => some h2
   | some h1, some h2 => some (mkBVTrans bvTy a b c h1 h2)
 
+@[noinline] private def isNatEq (e : Expr) (w : Nat) : Bool :=
+  match natLitOf? e with | some n => n == w | none => false
+
+@[noinline] private def isBvW (e : Expr) (w : Nat) : Bool :=
+  match bitVecWidth? e with | some n => n == w | none => false
+
+@[noinline] private def appFnName? (e : Expr) (k : Nat) : Option Name :=
+  if e.getAppNumArgs == k then
+    match e.getAppFn with | .const n _ => some n | _ => none
+  else none
+
 @[noinline] private def isBVLitHead (w : Nat) (e : Expr) : Bool :=
-  ((isAppArity e ``OfNat.ofNat 3 || isAppArity e ``Nat.cast 3 ||
-      isAppArity e ``NatCast.natCast 3) &&
-    bitVecWidth? (argAt e 0) == some w) ||
-  (isAppArity e ``BitVec.ofNat 2 && natLitOf? (argAt e 0) == some w)
+  match appFnName? e 3 with
+  | some fn =>
+    (fn == ``OfNat.ofNat || fn == ``Nat.cast || fn == ``NatCast.natCast) && isBvW (argAt e 0) w
+  | none => isAppArity e ``BitVec.ofNat 2 && isNatEq (argAt e 0) w
 
 @[noinline] private def isBVAddSub (w : Nat) (e : Expr) : Bool :=
-  (isAppArity e ``HAdd.hAdd 6 || isAppArity e ``HSub.hSub 6) &&
-    bitVecWidth? (argAt e 0) == some w &&
-    bitVecWidth? (argAt e 1) == some w && bitVecWidth? (argAt e 2) == some w
+  match appFnName? e 6 with
+  | some fn =>
+    (fn == ``HAdd.hAdd || fn == ``HSub.hSub) &&
+      isBvW (argAt e 0) w && isBvW (argAt e 1) w && isBvW (argAt e 2) w
+  | none => false
 
 @[noinline] private def pickBVAliasPure (w : Nat) (key e : Expr) (nodes : Array Expr) :
     Option Expr :=
-  let rec go (i : Nat) (addSub? : Option Expr) : Option Expr :=
-    if h : i < nodes.size then
-      let cand := nodes[i]
-      if cand == key || cand == e then go (i + 1) addSub?
-      else if isBVLitHead w cand then some cand
-      else if addSub?.isNone && isBVAddSub w cand &&
-          argAt cand 4 != key && argAt cand 4 != e &&
-          argAt cand 5 != key && argAt cand 5 != e then
-        go (i + 1) (some cand)
-      else go (i + 1) addSub?
-    else addSub?
-  go 0 none
+  let rec go (i : Nat) (addSub? : Option Expr) : Nat → Option Expr
+    | 0 => addSub?
+    | rem + 1 =>
+      if h : i < nodes.size then
+        let cand := nodes[i]
+        if cand == key || cand == e then go (i + 1) addSub? rem
+        else if isBVLitHead w cand then some cand
+        else if addSub?.isNone && isBVAddSub w cand &&
+            argAt cand 4 != key && argAt cand 4 != e &&
+            argAt cand 5 != key && argAt cand 5 != e then
+          go (i + 1) (some cand) rem
+        else go (i + 1) addSub? rem
+      else addSub?
+  go 0 none nodes.size
 
-@[noinline] private def egraphBVAliasGoal? (w : Nat) (e : Expr) :
-    Meta.Grind.GoalM (Option (Expr × Expr)) := do
-  let some key ← findKey? e | return none
-  let some alt := pickBVAliasPure w key e (← collectEqcNodes key 64) | return none
-  return some (alt, ← Meta.Grind.mkEqProof key alt)
+@[noinline] private def egraphBVAliasR (w : Nat) (e : Expr) :
+    FastM (Option (Expr × Expr)) := do
+  let some key ← findKeyR e | return none
+  let nodes ← catchGoal #[] (collectEqcNodes key 64)
+  let some alt := pickBVAliasPure w key e nodes | return none
+  let pf ← catchGoal default (Meta.Grind.mkEqProof key alt)
+  return some (alt, pf)
 
 private structure AffineNorm where
   base? : Option Expr
@@ -282,18 +358,18 @@ private structure AffineNorm where
     { base? := some baseOut, off := c,
       pf? := chainBVEq bvTy e mid (mkBVAdd w baseOut (mkBVOfNat w c)) hCongr? (some hFold) }
 
-@[noinline] private def foldBVAddPure? (w : Nat) (e : Expr) (na nb : AffineNorm) :
-    Option AffineNorm :=
+@[noinline] private def prepBinFold (w : Nat) (e : Expr) (na nb : AffineNorm) :
+    Expr × Nat × Expr × Expr × Expr × Expr × Option Expr × Expr :=
   let bvTy := mkBVTy w
-  let mod := 2 ^ w
-  let wLit := mkNatLit w
-  let a := argAt e 4
-  let b := argAt e 5
   let f := e.appFn!.appFn!
   let a' := na.normExpr w
   let b' := nb.normExpr w
-  let hCongr? := mkBinCongr1? bvTy bvTy f a a' b b' na.pf? nb.pf?
-  let mid := mkApp2 f a' b'
+  let hCongr? := mkBinCongr1? bvTy bvTy f (argAt e 4) a' (argAt e 5) b' na.pf? nb.pf?
+  (bvTy, 2 ^ w, mkNatLit w, f, a', b', hCongr?, mkApp2 f a' b')
+
+@[noinline] private def foldBVAddPure? (w : Nat) (e : Expr) (na nb : AffineNorm) :
+    Option AffineNorm :=
+  let (bvTy, mod, wLit, f, a', b', hCongr?, mid) := prepBinFold w e na nb
   match na.base?, nb.base? with
   | none, none =>
     some (mkConstOffFold w bvTy e mid hCongr? "ofNat_add" na.off nb.off ((na.off + nb.off) % mod))
@@ -350,16 +426,7 @@ private structure AffineNorm where
 
 @[noinline] private def foldBVSubPure? (w : Nat) (e : Expr) (na nb : AffineNorm) :
     Option AffineNorm :=
-  let bvTy := mkBVTy w
-  let mod := 2 ^ w
-  let wLit := mkNatLit w
-  let a := argAt e 4
-  let b := argAt e 5
-  let f := e.appFn!.appFn!
-  let a' := na.normExpr w
-  let b' := nb.normExpr w
-  let hCongr? := mkBinCongr1? bvTy bvTy f a a' b b' na.pf? nb.pf?
-  let mid := mkApp2 f a' b'
+  let (bvTy, mod, wLit, _, a', _, hCongr?, mid) := prepBinFold w e na nb
   match na.base?, nb.base? with
   | none, none =>
     some (mkConstOffFold w bvTy e mid hCongr? "ofNat_sub" na.off nb.off
@@ -381,16 +448,7 @@ private structure AffineNorm where
 
 @[noinline] private def foldBVMulPure? (w : Nat) (e : Expr) (na nb : AffineNorm) :
     Option AffineNorm :=
-  let bvTy := mkBVTy w
-  let mod := 2 ^ w
-  let wLit := mkNatLit w
-  let a := argAt e 4
-  let b := argAt e 5
-  let f := e.appFn!.appFn!
-  let a' := na.normExpr w
-  let b' := nb.normExpr w
-  let hCongr? := mkBinCongr1? bvTy bvTy f a a' b b' na.pf? nb.pf?
-  let mid := mkApp2 f a' b'
+  let (bvTy, mod, wLit, _, a', b', hCongr?, mid) := prepBinFold w e na nb
   match na.base?, nb.base? with
   | none, none =>
     some (mkConstOffFold w bvTy e mid hCongr? "ofNat_mul" na.off nb.off ((na.off * nb.off) % mod))
@@ -429,72 +487,86 @@ private structure AffineNorm where
 
 @[noinline] private def stepBVPreRecPure? (w : Nat) (e : Expr) (fuel : Nat) :
     Option (AffineNorm ⊕ (Expr × Expr)) :=
-  let mod := 2 ^ w
-  let wLit := mkNatLit w
-  if isAppArity e ``OfNat.ofNat 3 && bitVecWidth? (argAt e 0) == some w &&
-      (argAt e 2).isAppOf ``BitVec.instOfNat then
-    match natLitOf? (argAt e 1) with
-    | some n =>
-      if n < mod then some (.inl { base? := none, off := n, pf? := none })
-      else
-        let cm := n % mod
-        some (.inl { base? := none, off := cm,
-                     pf? := some (mkApp4 (fcBV "ofNat_mod") wLit (mkNatLit n) (mkNatLit cm)
-                       (mkNatRefl (mkNatLit cm))) })
-    | none => none
-  else if fuel > 0 && isAppArity e ``BitVec.ofInt 2 && natLitOf? (argAt e 0) == some w then
-    let arg := argAt e 1
-    if isAppArity arg ``Int.ofBytes 1 && isAppArity arg.appArg! ``Int.toBytes 2 then
-      let bs := arg.appArg!
-      match natLitOf? (argAt bs 0) with
+  match e.getAppFn with
+  | .const fn _ =>
+    let mod := 2 ^ w
+    let wLit := mkNatLit w
+    let nArgs := e.getAppNumArgs
+    if nArgs == 3 && fn == ``OfNat.ofNat && isBvW (argAt e 0) w &&
+        (argAt e 2).isAppOf ``BitVec.instOfNat then
+      match natLitOf? (argAt e 1) with
       | some n =>
-        let vInt := argAt bs 1
-        if w == 8 * n && isAppArity vInt ``BitVec.toInt 2 &&
-            natLitOf? (argAt vInt 0) == some w then
-          let x := argAt vInt 1
-          some (.inr (x, mkApp4 (k0 ``BitVec.ofInt_ofBytes_toBytes)
-            wLit (mkNatLit n) (mkNatRefl wLit) x))
+        if n < mod then some (.inl { base? := none, off := n, pf? := none })
+        else
+          let cm := n % mod
+          some (.inl { base? := none, off := cm,
+                       pf? := some (mkApp4 (fcBV "ofNat_mod") wLit (mkNatLit n) (mkNatLit cm)
+                         (mkNatRefl (mkNatLit cm))) })
+      | none => none
+    else if fuel == 0 then none
+    else if nArgs == 2 && fn == ``BitVec.ofInt && isNatEq (argAt e 0) w then
+      let arg := argAt e 1
+      if isAppArity arg ``Int.ofBytes 1 && isAppArity arg.appArg! ``Int.toBytes 2 then
+        let bs := arg.appArg!
+        match natLitOf? (argAt bs 0) with
+        | some n =>
+          let vInt := argAt bs 1
+          if w == 8 * n && isAppArity vInt ``BitVec.toInt 2 && isNatEq (argAt vInt 0) w then
+            let x := argAt vInt 1
+            some (.inr (x, mkApp4 (k0 ``BitVec.ofInt_ofBytes_toBytes)
+              wLit (mkNatLit n) (mkNatRefl wLit) x))
+          else none
+        | none => none
+      else none
+    else if nArgs == 3 && isNatEq (argAt e 0) w && isNatEq (argAt e 1) w then
+      let thm? :=
+        if fn == ``BitVec.setWidth then some "setWidth_self"
+        else if fn == ``BitVec.zeroExtend then some "zeroExtend_self"
+        else if fn == ``BitVec.truncate then some "truncate_self"
         else none
+      match thm? with
+      | some thm => let x := argAt e 2; some (.inr (x, mkApp2 (fcBV thm) wLit x))
       | none => none
     else none
-  else if fuel > 0 && (isAppArity e ``BitVec.setWidth 3 ||
-      isAppArity e ``BitVec.zeroExtend 3 || isAppArity e ``BitVec.truncate 3) &&
-      natLitOf? (argAt e 0) == some w && natLitOf? (argAt e 1) == some w then
-    let x := argAt e 2
-    let thm :=
-      if isAppArity e ``BitVec.setWidth 3 then "setWidth_self"
-      else if isAppArity e ``BitVec.zeroExtend 3 then "zeroExtend_self"
-      else "truncate_self"
-    some (.inr (x, mkApp2 (fcBV thm) wLit x))
-  else none
+  | _ => none
 
 /-- Tags: `0=ofNat, 1=natCast, 2=neg, 3=add, 4=sub, 5=mul, 6=shlNat, 7=shlBv`. -/
 @[noinline] private def classifyBVOpPure? (w : Nat) (e : Expr) (fuel : Nat) :
     Option (UInt8 × Nat × Expr × Expr × Expr) :=
-  let d := mkConst ``Nat
-  if isAppArity e ``BitVec.ofNat 2 && natLitOf? (argAt e 0) == some w then
-    some (0, 0, mkApp (k0 ``BitVec.ofNat) (mkNatLit w), e.appArg!, d)
-  else if (isAppArity e ``Nat.cast 3 || isAppArity e ``NatCast.natCast 3) &&
-      bitVecWidth? (argAt e 0) == some w then
-    some (1, 0, e.appFn!, e.appArg!, d)
-  else if isAppArity e ``Neg.neg 3 && bitVecWidth? (argAt e 0) == some w then
-    some (2, 0, e.appFn!, e.appArg!, d)
-  else if (isAppArity e ``HAdd.hAdd 6 || isAppArity e ``HSub.hSub 6 ||
-      isAppArity e ``HMul.hMul 6) && bitVecWidth? (argAt e 0) == some w &&
-      bitVecWidth? (argAt e 1) == some w && bitVecWidth? (argAt e 2) == some w then
-    if isAppArity e ``HAdd.hAdd 6 then some (3, 0, d, argAt e 4, argAt e 5)
-    else if isAppArity e ``HSub.hSub 6 then some (4, 0, d, argAt e 4, argAt e 5)
-    else if e.appFn!.appFn! == mkBVMulFn w then some (5, 0, d, argAt e 4, argAt e 5)
+  match e.getAppFn with
+  | .const fn _ =>
+    let nArgs := e.getAppNumArgs
+    let d := k0 ``Nat
+    if nArgs == 2 then
+      if fn == ``BitVec.ofNat && isNatEq (argAt e 0) w then
+        some (0, 0, mkApp (k0 ``BitVec.ofNat) (mkNatLit w), e.appArg!, d)
+      else none
+    else if nArgs == 3 then
+      if !isBvW (argAt e 0) w then none
+      else if fn == ``Nat.cast || fn == ``NatCast.natCast then some (1, 0, e.appFn!, e.appArg!, d)
+      else if fn == ``Neg.neg then some (2, 0, e.appFn!, e.appArg!, d)
+      else none
+    else if nArgs == 6 then
+      if !isBvW (argAt e 0) w then none
+      else if fn == ``HShiftLeft.hShiftLeft then
+        if fuel == 0 || argAt e 2 != argAt e 0 then none
+        else
+          let sTy := argAt e 1
+          let f := e.appFn!.appFn!
+          if sTy.isConstOf ``Nat && f == mkBVNatShlFn w then some (6, 0, f, argAt e 4, argAt e 5)
+          else match bitVecWidth? sTy with
+            | some ws =>
+              if f == mkBVBvShlFn w ws then some (7, ws, f, argAt e 4, argAt e 5) else none
+            | none => none
+      else if isBvW (argAt e 1) w && isBvW (argAt e 2) w then
+        if fn == ``HAdd.hAdd then some (3, 0, d, argAt e 4, argAt e 5)
+        else if fn == ``HSub.hSub then some (4, 0, d, argAt e 4, argAt e 5)
+        else if fn == ``HMul.hMul && e.appFn!.appFn! == mkBVMulFn w then
+          some (5, 0, d, argAt e 4, argAt e 5)
+        else none
+      else none
     else none
-  else if fuel > 0 && isAppArity e ``HShiftLeft.hShiftLeft 6 &&
-      bitVecWidth? (argAt e 0) == some w && argAt e 2 == argAt e 0 then
-    let sTy := argAt e 1
-    let f := e.appFn!.appFn!
-    if sTy.isConstOf ``Nat && f == mkBVNatShlFn w then some (6, 0, f, argAt e 4, argAt e 5)
-    else match bitVecWidth? sTy with
-      | some ws => if f == mkBVBvShlFn w ws then some (7, ws, f, argAt e 4, argAt e 5) else none
-      | none => none
-  else none
+  | _ => none
 
 @[noinline] private def finishNatToBVPure (w : Nat) (isOfNat : Bool) (e castFn nExpr : Expr)
     (n : Nat) (hn? : Option Expr) : AffineNorm :=
@@ -543,50 +615,63 @@ private structure AffineNorm where
     let h1 := chainBVEq bvTy e shlBvLit shlNat hShBv? (some hBvToNat)
     (mulExpr, chainBVEq bvTy e shlNat mulExpr h1 (some hToMul))
 
-private partial def affineNormGoal
-    (evalNat? : Expr → Meta.Grind.GoalM (Option (Nat × Option Expr)))
-    (w : Nat) (e : Expr) (fuel : Nat := 4) (visited : Array Expr := #[]) :
-    Meta.Grind.GoalM AffineNorm := do
-  let bvTy := mkBVTy w
-  match stepBVPreRecPure? w e fuel with
-  | some (.inl res) => return res
-  | some (.inr (x, h)) =>
-    let nx ← affineNormGoal evalNat? w x (fuel - 1) visited
-    return { nx with pf? := chainBVEq bvTy e x (nx.normExpr w) (some h) nx.pf? }
-  | none => pure ()
-  if let some (tag, ws, fn, a, b) := classifyBVOpPure? w e fuel then
-    if tag ≤ 1 then
-      if let some (n, hn?) ← evalNat? a then
-        return finishNatToBVPure w (tag == 0) e fn a n hn?
-    else if tag == 2 then
-      let na ← affineNormGoal evalNat? w a fuel visited
-      if na.base?.isNone then return finishNegBVPure w e fn a na
-    else if tag ≤ 5 then
-      let na ← affineNormGoal evalNat? w a fuel visited
-      let nb ← affineNormGoal evalNat? w b fuel visited
-      let folded? :=
-        if tag == 3 then foldBVAddPure? w e na nb
-        else if tag == 4 then foldBVSubPure? w e na nb
-        else foldBVMulPure? w e na nb
-      if let some r := folded? then return r
-    else if tag == 6 then
-      if let some (sVal, hs?) ← evalNat? b then
-        if sVal < w then
-          let (mulExpr, hStep) := mkBVShlToMulPure w none e a b fn sVal hs?
-          let nMul ← affineNormGoal evalNat? w mulExpr (fuel - 1) visited
+private def arrContainsExpr (xs : Array Expr) (x : Expr) : Bool :=
+  let rec go : Nat → Bool
+    | 0 => false
+    | i + 1 => xs[i]! == x || go i
+  go xs.size
+
+private def affineNormIO
+    (instE : Expr → BaseIO Expr)
+    (evalNat : Expr → BaseIO (Option (Nat × Option Expr)))
+    (aliasFn : Nat → Expr → BaseIO (Option (Expr × Expr)))
+    (hasErr : BaseIO Bool)
+    (w : Nat) (e0 : Expr) (fuel : Nat) (visited : Array Expr) :
+    Nat → BaseIO AffineNorm
+  | 0 => return { base? := some e0, off := 0, pf? := none }
+  | depth + 1 => do
+    if ← hasErr then return { base? := some e0, off := 0, pf? := none }
+    let e := (← instE e0).consumeMData
+    let bvTy := mkBVTy w
+    match stepBVPreRecPure? w e fuel with
+    | some (.inl res) => return res
+    | some (.inr (x, h)) =>
+      let nx ← affineNormIO instE evalNat aliasFn hasErr w x (fuel - 1) visited depth
+      return { nx with pf? := chainBVEq bvTy e x (nx.normExpr w) (some h) nx.pf? }
+    | none => pure ()
+    if let some (tag, ws, fn, a, b) := classifyBVOpPure? w e fuel then
+      if tag ≤ 1 then
+        if let some (n, hn?) ← evalNat a then
+          return finishNatToBVPure w (tag == 0) e fn a n hn?
+      else if tag == 2 then
+        let na ← affineNormIO instE evalNat aliasFn hasErr w a fuel visited depth
+        if na.base?.isNone then return finishNegBVPure w e fn a na
+      else if tag ≤ 5 then
+        let na ← affineNormIO instE evalNat aliasFn hasErr w a fuel visited depth
+        let nb ← affineNormIO instE evalNat aliasFn hasErr w b fuel visited depth
+        let folded? :=
+          if tag == 3 then foldBVAddPure? w e na nb
+          else if tag == 4 then foldBVSubPure? w e na nb
+          else foldBVMulPure? w e na nb
+        if let some r := folded? then return r
+      else if tag == 6 then
+        if let some (sVal, hs?) ← evalNat b then
+          if sVal < w then
+            let (mulExpr, hStep) := mkBVShlToMulPure w none e a b fn sVal hs?
+            let nMul ← affineNormIO instE evalNat aliasFn hasErr w mulExpr (fuel - 1) visited depth
+            return { nMul with pf? := chainBVEq bvTy e mulExpr (nMul.normExpr w) hStep nMul.pf? }
+      else
+        let ns ← affineNormIO instE evalNat aliasFn hasErr ws b (fuel - 1) visited depth
+        if ns.base?.isNone && ns.off < w then
+          let (mulExpr, hStep) := mkBVShlToMulPure w (some ws) e a b fn ns.off ns.pf?
+          let nMul ← affineNormIO instE evalNat aliasFn hasErr w mulExpr (fuel - 1) visited depth
           return { nMul with pf? := chainBVEq bvTy e mulExpr (nMul.normExpr w) hStep nMul.pf? }
-    else
-      let ns ← affineNormGoal evalNat? ws b (fuel - 1) visited
-      if ns.base?.isNone && ns.off < w then
-        let (mulExpr, hStep) := mkBVShlToMulPure w (some ws) e a b fn ns.off ns.pf?
-        let nMul ← affineNormGoal evalNat? w mulExpr (fuel - 1) visited
-        return { nMul with pf? := chainBVEq bvTy e mulExpr (nMul.normExpr w) hStep nMul.pf? }
-  if fuel > 0 && !visited.contains e then
-    if let some (alt, hEq) ← egraphBVAliasGoal? w e then
-      let nAlt ← affineNormGoal evalNat? w alt (fuel - 1) (visited.push e)
-      if nAlt.base? != some e then
-        return { nAlt with pf? := chainBVEq bvTy e alt (nAlt.normExpr w) (some hEq) nAlt.pf? }
-  return { base? := some e, off := 0, pf? := none }
+    if fuel > 0 && !arrContainsExpr visited e then
+      if let some (alt, hEq) ← aliasFn w e then
+        let nAlt ← affineNormIO instE evalNat aliasFn hasErr w alt (fuel - 1) (visited.push e) depth
+        if nAlt.base? != some e then
+          return { nAlt with pf? := chainBVEq bvTy e alt (nAlt.normExpr w) (some hEq) nAlt.pf? }
+    return { base? := some e, off := 0, pf? := none }
 
 @[noinline] private def mkBVNegProof (bvTy a b a' b' : Expr) (hA? hB? : Option Expr)
     (hNe : Expr) : Expr :=
@@ -643,143 +728,170 @@ private partial def affineNormGoal
 
 @[noinline] public meta def fastBitVecEqGoal?
     (evalNat? : Expr → Meta.Grind.GoalM (Option (Nat × Option Expr)))
-    (w : Nat) (a b : Expr) : Meta.Grind.GoalM (Option (Bool × Expr)) := do
-  let na ← affineNormGoal evalNat? w a
-  let nb ← affineNormGoal evalNat? w b
-  match na.base?, nb.base? with
-  | none, none => return some (finishBVConstEqPure w a b na nb)
-  | some baseA, some baseB =>
-    let baseEq? : Option (Option Expr) ←
-      if baseA == baseB then pure (some none)
-      else pure ((← egraphSameClassGoal? baseA baseB).map some)
-    let some hBase? := baseEq? | return none
-    return some (finishBVBaseEqPure w a b baseA baseB na nb hBase?)
-  | _, _ => return none
+    (w : Nat) (a b : Expr) : Meta.Grind.GoalM (Option (Bool × Expr)) :=
+  withGEnv fun ev => do
+    let hasErr : BaseIO Bool := return (← ev.errRef.get).isSome
+    let evalN (x : Expr) : BaseIO (Option (Nat × Option Expr)) := catchGoal none (evalNat? x) ev
+    let aliasF (w' : Nat) (x : Expr) : BaseIO (Option (Expr × Expr)) := egraphBVAliasR w' x ev
+    let na ← affineNormIO pure evalN aliasF hasErr w a 4 #[] 128
+    let nb ← affineNormIO pure evalN aliasF hasErr w b 4 #[] 128
+    if ← hasErr then return none
+    match na.base?, nb.base? with
+    | none, none => return some (finishBVConstEqPure w a b na nb)
+    | some baseA, some baseB =>
+      let baseEq? : Option (Option Expr) ←
+        if baseA == baseB then pure (some none)
+        else
+          match ← findKeyR baseA true ev, ← findKeyR baseB true ev with
+          | some ka, some kb =>
+            if ← catchGoal false (Meta.Grind.isEqv ka kb) ev then
+              pure (some (some (← catchGoal default (Meta.Grind.mkEqProof ka kb) ev)))
+            else pure none
+          | _, _ => pure none
+      let some hBase? := baseEq? | return none
+      return some (finishBVBaseEqPure w a b baseA baseB na nb hBase?)
+    | _, _ => return none
 
 /-! ### Pure `MetaM` affine `BitVec` equality solver (zero `Meta.Grind`) -/
 
-private partial def evalNatPureMeta? (e0 : Expr) (fuel : Nat := 16) :
-    MetaM (Option (Nat × Option Expr)) := do
-  if fuel == 0 then return none
-  let e := e0.consumeMData
-  if let some n := natLitOf? e then
-    let nLit := mkNatLit n
-    if e == nLit then return some (n, none)
-    return some (n, some (← mkExpectedTypeHint (mkNatRefl nLit) (← mkEq e0 nLit)))
-  if e.isFVar then
-    if let some d := (← getLCtx).find? e.fvarId! then
-      if let some val := d.value? then
-        if let some (n, _) ← evalNatPureMeta? val (fuel - 1) then
-          let nLit := mkNatLit n
-          return some (n, some (← mkExpectedTypeHint (mkNatRefl nLit) (← mkEq e0 nLit)))
-    return none
-  let evalBin (op : Nat → Nat → Option Nat) : MetaM (Option (Nat × Option Expr)) := do
-    let some (na, _) ← evalNatPureMeta? (argAt e 4) (fuel - 1) | return none
-    let some (nb, _) ← evalNatPureMeta? (argAt e 5) (fuel - 1) | return none
-    let some n := op na nb | return none
-    let nLit := mkNatLit n
-    return some (n, some (← mkExpectedTypeHint (mkNatRefl nLit) (← mkEq e0 nLit)))
-  if (argAt e 0).isConstOf ``Nat then
-    if isAppArity e ``HAdd.hAdd 6 then return ← evalBin (fun a b => some (a + b))
-    if isAppArity e ``HSub.hSub 6 then return ← evalBin (fun a b => some (a - b))
-    if isAppArity e ``HMul.hMul 6 then return ← evalBin (fun a b => some (a * b))
-    if isAppArity e ``HDiv.hDiv 6 then return ← evalBin (fun a b => some (a / b))
-    if isAppArity e ``HMod.hMod 6 then return ← evalBin (fun a b => some (a % b))
-    if isAppArity e ``HPow.hPow 6 then
-      return ← evalBin (fun a b => if b ≤ 64 then some (a ^ b) else none)
-  if e.isConst && !e.hasMVar then
-    let eW ← withReducible (whnf e)
-    if eW != e then
-      if let some (n, _) ← evalNatPureMeta? eW (fuel - 1) then
-        let nLit := mkNatLit n
-        return some (n, some (← mkExpectedTypeHint (mkNatRefl nLit) (← mkEq e0 nLit)))
-  return none
+private structure MEnv where
+  mCtx   : Meta.Context
+  mSt    : IO.Ref Meta.State
+  cCtx   : Core.Context
+  cSt    : IO.Ref Core.State
+  errRef : IO.Ref (Option Exception)
 
-private def lctxBVAliasMeta? (w : Nat) (e : Expr) : MetaM (Option (Expr × Expr)) := do
+private abbrev MetaFastM := ReaderT MEnv BaseIO
+
+@[noinline] private def withMEnv {α : Type} (k : MetaFastM α) : MetaM α :=
+  fun mCtx mSt cCtx cSt => do
+    let errRef ← IO.mkRef (none : Option Exception)
+    let res ← k { mCtx, mSt, cCtx, cSt, errRef }
+    if let some ex ← errRef.get then throw ex
+    return res
+
+@[noinline] private def catchMetaF {α : Type} (d : α) (k : MetaM α) : MetaFastM α :=
+  fun e => do
+    if (← e.errRef.get).isSome then return d
+    match ← (k e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
+    | .ok v => return v
+    | .error ex => e.errRef.set (some ex); return d
+
+@[noinline] private def instExprF (e : Expr) : MetaFastM Expr := fun ev => do
+  if (← ev.errRef.get).isSome || !e.hasMVar then return e
+  let s ← ev.mSt.get
+  let (e', mctx') := Lean.instantiateMVarsCore s.mctx e
+  ev.mSt.set { s with mctx := mctx' }
+  return e'
+
+@[noinline] private def mkNatEqHintF (e0 : Expr) (n : Nat) :
+    MetaFastM (Option (Nat × Option Expr)) := do
+  let nLit := mkNatLit n
+  let h ← catchMetaF default do
+    mkExpectedTypeHint (mkNatRefl nLit) (← mkEq e0 nLit)
+  return some (n, some h)
+
+private def evalNatPureF (e0 : Expr) : Nat → MetaFastM (Option (Nat × Option Expr))
+  | 0 => return none
+  | fuel + 1 => fun ev => do
+    if (← ev.errRef.get).isSome then return none
+    let e := e0.consumeMData
+    if let some n := natLitOf? e then
+      let nLit := mkNatLit n
+      if e == nLit then return some (n, none)
+      return ← mkNatEqHintF e0 n ev
+    if e.isFVar then
+      if let some d := ev.mCtx.lctx.find? e.fvarId! then
+        if let some val := d.value? then
+          if let some (n, _) ← evalNatPureF val fuel ev then
+            return ← mkNatEqHintF e0 n ev
+      return none
+    if let some fn := appFnName? e 6 then
+      if (argAt e 0).isConstOf ``Nat then
+        let binKind : UInt8 :=
+          if fn == ``HAdd.hAdd then 1 else if fn == ``HSub.hSub then 2
+          else if fn == ``HMul.hMul then 3 else if fn == ``HDiv.hDiv then 4
+          else if fn == ``HMod.hMod then 5 else if fn == ``HPow.hPow then 6 else 0
+        if binKind != 0 then
+          let some (na, _) ← evalNatPureF (argAt e 4) fuel ev | return none
+          let some (nb, _) ← evalNatPureF (argAt e 5) fuel ev | return none
+          let n? : Option Nat :=
+            if binKind == 1 then some (na + nb)
+            else if binKind == 2 then some (na - nb)
+            else if binKind == 3 then some (na * nb)
+            else if binKind == 4 then some (na / nb)
+            else if binKind == 5 then some (na % nb)
+            else if nb ≤ 64 then some (na ^ nb) else none
+          let some n := n? | return none
+          return ← mkNatEqHintF e0 n ev
+    if e.isConst && !e.hasMVar then
+      let eW ← catchMetaF e (withReducible (whnf e)) ev
+      if eW != e then
+        if let some (n, _) ← evalNatPureF eW fuel ev then
+          return ← mkNatEqHintF e0 n ev
+    return none
+
+private def scanLctxAliasF (decls : PersistentArray (Option LocalDecl)) (w : Nat)
+    (e bvTy : Expr) (fid : FVarId) : Nat → MetaFastM (Option (Expr × Expr))
+  | 0 => return none
+  | i + 1 => fun ev => do
+    if (← ev.errRef.get).isSome then return none
+    match decls[i]! with
+    | some d =>
+      if !d.isImplementationDetail && !d.isLet then
+        let ty ← instExprF d.type ev
+        if let some (eqTy, lhs, rhs) := ty.consumeMData.eq? then
+          if bitVecWidth? eqTy == some w then
+            let l0 := lhs.consumeMData
+            let r0 := rhs.consumeMData
+            let isAliasRhs (r : Expr) : Bool :=
+              !r.containsFVar fid && (isBVAddSub w r || isBVLitHead w r || r.isFVar)
+            if l0 == e && isAliasRhs r0 then return some (r0, d.toExpr)
+            if r0 == e && isAliasRhs l0 then return some (l0, mkBVSymm bvTy l0 r0 d.toExpr)
+      scanLctxAliasF decls w e bvTy fid i ev
+    | none => scanLctxAliasF decls w e bvTy fid i ev
+
+private def lctxBVAliasF (w : Nat) (e : Expr) : MetaFastM (Option (Expr × Expr)) := fun ev => do
   let .fvar fid := e.consumeMData | return none
-  let lctx ← getLCtx
+  let lctx := ev.mCtx.lctx
   let bvTy := mkBVTy w
   if let some d := lctx.find? fid then
     if let some val := d.value? then
-      let val' ← instantiateMVars val
+      let val' ← instExprF val ev
       if !val'.containsFVar fid then
-        return some (val', ← mkExpectedTypeHint (mkBVRefl bvTy val') (← mkEq e val'))
-  let isAliasRhs (r : Expr) : Bool :=
-    !r.containsFVar fid && (isBVAddSub w r || isBVLitHead w r || r.isFVar)
-  for d? in lctx.decls.toList.reverse do
-    let some d := d? | continue
-    if d.isImplementationDetail || d.isLet then continue
-    let some (eqTy, lhs, rhs) := (← instantiateMVars d.type).consumeMData.eq? | continue
-    unless bitVecWidth? eqTy == some w do continue
-    let l0 := lhs.consumeMData
-    let r0 := rhs.consumeMData
-    if l0 == e && isAliasRhs r0 then return some (r0, d.toExpr)
-    if r0 == e && isAliasRhs l0 then return some (l0, mkBVSymm bvTy l0 r0 d.toExpr)
-  return none
+        let h ← catchMetaF default (do mkExpectedTypeHint (mkBVRefl bvTy val') (← mkEq e val')) ev
+        return some (val', h)
+  scanLctxAliasF lctx.decls w e bvTy fid lctx.decls.size ev
 
-private partial def affineNormMeta (w : Nat) (e0 : Expr) (useLctxEqs : Bool := true)
-    (fuel : Nat := 6) (visited : Array Expr := #[]) : MetaM AffineNorm := do
-  let e := (← instantiateMVars e0).consumeMData
-  let bvTy := mkBVTy w
-  match stepBVPreRecPure? w e fuel with
-  | some (.inl res) => return res
-  | some (.inr (x, h)) =>
-    let nx ← affineNormMeta w x useLctxEqs (fuel - 1) visited
-    return { nx with pf? := chainBVEq bvTy e x (nx.normExpr w) (some h) nx.pf? }
-  | none => pure ()
-  if let some (tag, ws, fn, a, b) := classifyBVOpPure? w e fuel then
-    if tag ≤ 1 then
-      if let some (n, hn?) ← evalNatPureMeta? a then
-        return finishNatToBVPure w (tag == 0) e fn a n hn?
-    else if tag == 2 then
-      let na ← affineNormMeta w a useLctxEqs fuel visited
-      if na.base?.isNone then return finishNegBVPure w e fn a na
-    else if tag ≤ 5 then
-      let na ← affineNormMeta w a useLctxEqs fuel visited
-      let nb ← affineNormMeta w b useLctxEqs fuel visited
-      let folded? :=
-        if tag == 3 then foldBVAddPure? w e na nb
-        else if tag == 4 then foldBVSubPure? w e na nb
-        else foldBVMulPure? w e na nb
-      if let some r := folded? then return r
-    else if tag == 6 then
-      if let some (sVal, hs?) ← evalNatPureMeta? b then
-        if sVal < w then
-          let (mulExpr, hStep) := mkBVShlToMulPure w none e a b fn sVal hs?
-          let nMul ← affineNormMeta w mulExpr useLctxEqs (fuel - 1) visited
-          return { nMul with pf? := chainBVEq bvTy e mulExpr (nMul.normExpr w) hStep nMul.pf? }
-    else
-      let ns ← affineNormMeta ws b useLctxEqs (fuel - 1) visited
-      if ns.base?.isNone && ns.off < w then
-        let (mulExpr, hStep) := mkBVShlToMulPure w (some ws) e a b fn ns.off ns.pf?
-        let nMul ← affineNormMeta w mulExpr useLctxEqs (fuel - 1) visited
-        return { nMul with pf? := chainBVEq bvTy e mulExpr (nMul.normExpr w) hStep nMul.pf? }
-  if useLctxEqs && fuel > 0 && !visited.contains e then
-    if let some (alt, hEq) ← lctxBVAliasMeta? w e then
-      let nAlt ← affineNormMeta w alt useLctxEqs (fuel - 1) (visited.push e)
-      if nAlt.base? != some e then
-        return { nAlt with pf? := chainBVEq bvTy e alt (nAlt.normExpr w) (some hEq) nAlt.pf? }
-  return { base? := some e, off := 0, pf? := none }
+@[noinline] private def checkBaseDefEqMeta (bvTy baseA baseB : Expr) : MetaM (Option Expr) := do
+  if ← withNewMCtxDepth (withReducibleAndInstances (withConfig
+      (fun c => { c with zeta := true, zetaDelta := true }) (isDefEq baseA baseB))) then
+    return some (← mkExpectedTypeHint (mkBVRefl bvTy baseB) (← mkEq baseA baseB))
+  return none
 
 /-- Decide modular affine `BitVec w` equality/disequality in pure `MetaM` (zero `Meta.Grind`),
 optionally expanding local `let` bindings and `x = rhs` pointer equalities from `lctx`. -/
 @[noinline] public meta def fastBitVecEqMeta? (w : Nat) (a b : Expr)
-    (useLctxEqs : Bool := true) : MetaM (Option (Bool × Expr)) := do
-  let bvTy := mkBVTy w
-  let na ← affineNormMeta w a useLctxEqs
-  let nb ← affineNormMeta w b useLctxEqs
-  match na.base?, nb.base? with
-  | none, none => return some (finishBVConstEqPure w a b na nb)
-  | some baseA, some baseB =>
-    let baseEq? : Option (Option Expr) ←
-      if baseA == baseB then pure (some none)
-      else if ← withNewMCtxDepth (withReducibleAndInstances (withConfig
-          (fun c => { c with zeta := true, zetaDelta := true }) (isDefEq baseA baseB))) then
-        pure (some (some (← mkExpectedTypeHint (mkBVRefl bvTy baseB) (← mkEq baseA baseB))))
-      else pure none
-    let some hBase? := baseEq? | return none
-    return some (finishBVBaseEqPure w a b baseA baseB na nb hBase?)
-  | _, _ => return none
+    (useLctxEqs : Bool := true) : MetaM (Option (Bool × Expr)) :=
+  withMEnv fun ev => do
+    let bvTy := mkBVTy w
+    let hasErr : BaseIO Bool := return (← ev.errRef.get).isSome
+    let instE (x : Expr) : BaseIO Expr := instExprF x ev
+    let evalN (x : Expr) : BaseIO (Option (Nat × Option Expr)) := evalNatPureF x 16 ev
+    let aliasF (w' : Nat) (x : Expr) : BaseIO (Option (Expr × Expr)) :=
+      if useLctxEqs then lctxBVAliasF w' x ev else return none
+    let na ← affineNormIO instE evalN aliasF hasErr w a 6 #[] 128
+    let nb ← affineNormIO instE evalN aliasF hasErr w b 6 #[] 128
+    if ← hasErr then return none
+    match na.base?, nb.base? with
+    | none, none => return some (finishBVConstEqPure w a b na nb)
+    | some baseA, some baseB =>
+      let baseEq? : Option (Option Expr) ←
+        if baseA == baseB then pure (some none)
+        else pure ((← catchMetaF none (checkBaseDefEqMeta bvTy baseA baseB) ev).map some)
+      let some hBase? := baseEq? | return none
+      return some (finishBVBaseEqPure w a b baseA baseB na nb hBase?)
+    | _, _ => return none
 
 /-! ### Pure `BitVec.toNat` widening, shift, mask, and word-bound helpers -/
 
@@ -787,36 +899,40 @@ optionally expanding local `let` bindings and `x = rhs` pointer equalities from 
   let ok? (e : Expr) := match natLitOf? e with
     | some n => if n < 2 ^ ws then some n else none
     | none => none
-  if isAppArity c ``OfNat.ofNat 3 && bitVecWidth? (argAt c 0) == some ws &&
+  if isAppArity c ``OfNat.ofNat 3 && isBvW (argAt c 0) ws &&
       (argAt c 2).isAppOf ``BitVec.instOfNat then ok? (argAt c 1)
-  else if isAppArity c ``BitVec.ofNat 2 && natLitOf? (argAt c 0) == some ws then ok? (argAt c 1)
+  else if isAppArity c ``BitVec.ofNat 2 && isNatEq (argAt c 0) ws then ok? (argAt c 1)
   else none
+
+private def canonBvLitsGo (e : Expr) : Nat → Expr
+  | 0 => e
+  | fuel + 1 =>
+    let e0 := e.consumeMData
+    if isAppArity e0 ``OfNat.ofNat 3 then
+      let ty := argAt e0 0
+      let inst := argAt e0 2
+      if inst.isAppOf ``BitVec.instOfNat then
+        match bitVecWidth? ty, natLitOf? (argAt e0 1) with
+        | some w, some n => mkBVOfNat w n
+        | _, _ => e0
+      else if ty.isConstOf ``Nat && inst.isAppOf ``instOfNatNat then
+        match natLitOf? (argAt e0 1) with
+        | some n => mkNatLit n
+        | none => e0
+      else e0
+    else match e0 with
+      | .app f a =>
+        let f' := canonBvLitsGo f fuel
+        let a' := canonBvLitsGo a fuel
+        if f' == f && a' == a then e0 else mkApp f' a'
+      | _ => e0
 
 /-- Pure defEq canonicalizer rewriting `OfNat.ofNat (BitVec w) n (BitVec.instOfNat ...)` to
 `BitVec.ofNat w n` and `OfNat.ofNat Nat n (instOfNatNat ...)` to `mkNatLit n` inside index
 expressions so syntactic `Expr` comparisons match `1#64`/`(1 : BitVec 64)` and `8`/`mkNatLit 8`
 identically across E-graph and `lctx` terms. -/
-@[noinline] public meta partial def canonBvLits (e : Expr) (fuel : Nat := 24) : Expr :=
-  if fuel == 0 then e else
-  let e0 := e.consumeMData
-  if isAppArity e0 ``OfNat.ofNat 3 then
-    let ty := argAt e0 0
-    let inst := argAt e0 2
-    if inst.isAppOf ``BitVec.instOfNat then
-      match bitVecWidth? ty, natLitOf? (argAt e0 1) with
-      | some w, some n => mkBVOfNat w n
-      | _, _ => e0
-    else if ty.isConstOf ``Nat && inst.isAppOf ``instOfNatNat then
-      match natLitOf? (argAt e0 1) with
-      | some n => mkNatLit n
-      | none => e0
-    else e0
-  else match e0 with
-    | .app f a =>
-      let f' := canonBvLits f (fuel - 1)
-      let a' := canonBvLits a (fuel - 1)
-      if f' == f && a' == a then e0 else mkApp f' a'
-    | _ => e0
+@[noinline] public meta def canonBvLits (e : Expr) (fuel : Nat := 24) : Expr :=
+  canonBvLitsGo e fuel
 
 @[noinline] public meta def bvAddSides? (w : Nat) (e : Expr) : Option (Expr × Expr) :=
   if isAppArity e ``HAdd.hAdd 6 && e.appFn!.appFn! == mkBVAddFn w then
@@ -843,10 +959,10 @@ identically across E-graph and `lctx` terms. -/
   else none
 
 @[noinline] public meta def bvOfNatArg? (w : Nat) (e : Expr) : Option Expr :=
-  if isAppArity e ``BitVec.ofNat 2 && natLitOf? (argAt e 0) == some w then
+  if isAppArity e ``BitVec.ofNat 2 && isNatEq (argAt e 0) w then
     some (argAt e 1)
   else if (isAppArity e ``Nat.cast 3 || isAppArity e ``NatCast.natCast 3) &&
-      bitVecWidth? (argAt e 0) == some w && (argAt e 1).isAppOf ``BitVec.instNatCast then
+      isBvW (argAt e 0) w && (argAt e 1).isAppOf ``BitVec.instNatCast then
     some (argAt e 2)
   else none
 
@@ -898,58 +1014,69 @@ identically across E-graph and `lctx` terms. -/
   if let some n := bvLitVal? w arg then
     let nLit := mkNatLit n
     some (nLit, mkApp4 (fcNat "bv_ofNat_toNat_lit") wE nLit nLit (mkNatRefl nLit))
-  else if isAppArity arg ``BitVec.ofNat 2 && natLitOf? (argAt arg 0) == some w then
-    match natLitOf? (argAt arg 1) with
-    | some n =>
-      let c := n % (2 ^ w)
-      let cLit := mkNatLit c
-      some (cLit, mkApp4 (fcNat "bv_ofNat_toNat_lit") wE (mkNatLit n) cLit (mkNatRefl cLit))
-    | none => none
-  else if isAppArity arg ``BitVec.setWidth 3 || isAppArity arg ``BitVec.zeroExtend 3 then
-    match natLitOf? (argAt arg 0), natLitOf? (argAt arg 1) with
-    | some v, some w' =>
-      if w' == w && v ≤ w then
-        let vE := argAt arg 0
-        let x := argAt arg 2
-        some (mkApp2 (k0 ``BitVec.toNat) vE x, mkApp4 (fcNat "bv_setWidth_toNat_le") vE wE x bt)
-      else none
-    | _, _ => none
-  else if isAppArity arg ``HShiftRight.hShiftRight 6 &&
-      bitVecWidth? (argAt arg 0) == some w && argAt arg 2 == argAt arg 0 then
-    let sTy := argAt arg 1
-    let inst := argAt arg 3
-    let x := argAt arg 4
-    let sArg := argAt arg 5
-    if sTy.isConstOf ``Nat && inst == mkApp (k0 ``BitVec.instHShiftRightNat) (mkNatLit w) then
-      (natLitOf? sArg).bind (mkUshrToNatStep none wE x)
-    else match bitVecWidth? sTy with
-      | some ws =>
-        if inst == mkApp2 (k0 ``BitVec.instHShiftRight) (mkNatLit w) (mkNatLit ws) then
-          (bvLitVal? ws sArg).bind (mkUshrToNatStep (some ws) wE x)
+  else
+    match arg.getAppFn with
+    | .const fn _ =>
+      let nArgs := arg.getAppNumArgs
+      if nArgs == 2 && fn == ``BitVec.ofNat && isNatEq (argAt arg 0) w then
+        match natLitOf? (argAt arg 1) with
+        | some n =>
+          let c := n % (2 ^ w)
+          let cLit := mkNatLit c
+          some (cLit, mkApp4 (fcNat "bv_ofNat_toNat_lit") wE (mkNatLit n) cLit (mkNatRefl cLit))
+        | none => none
+      else if nArgs == 3 && (fn == ``BitVec.setWidth || fn == ``BitVec.zeroExtend) then
+        match natLitOf? (argAt arg 0), natLitOf? (argAt arg 1) with
+        | some v, some w' =>
+          if w' == w && v ≤ w then
+            let vE := argAt arg 0
+            let x := argAt arg 2
+            some (mkApp2 (k0 ``BitVec.toNat) vE x, mkApp4 (fcNat "bv_setWidth_toNat_le") vE wE x bt)
+          else none
+        | _, _ => none
+      else if nArgs == 6 && isBvW (argAt arg 0) w && argAt arg 2 == argAt arg 0 then
+        if fn == ``HShiftRight.hShiftRight then
+          let sTy := argAt arg 1
+          let inst := argAt arg 3
+          let x := argAt arg 4
+          let sArg := argAt arg 5
+          if sTy.isConstOf ``Nat && inst == mkApp (k0 ``BitVec.instHShiftRightNat) (mkNatLit w) then
+            (natLitOf? sArg).bind (mkUshrToNatStep none wE x)
+          else match bitVecWidth? sTy with
+            | some ws =>
+              if inst == mkApp2 (k0 ``BitVec.instHShiftRight) (mkNatLit w) (mkNatLit ws) then
+                (bvLitVal? ws sArg).bind (mkUshrToNatStep (some ws) wE x)
+              else none
+            | none => none
+        else if fn == ``HAnd.hAnd && argAt arg 1 == argAt arg 0 &&
+            argAt arg 3 == mkApp2 (mkConst ``instHAndOfAndOp [Level.zero]) (mkBVTy w)
+              (mkApp (k0 ``BitVec.instAndOp) (mkNatLit w)) then
+          let x := argAt arg 4
+          match bvLitVal? w (argAt arg 5) with
+          | some m =>
+            let p := m + 1
+            let k := p.log2
+            if m > 0 && k ≤ w && 2 ^ k == p then
+              let pLit := mkNatLit p
+              some (mkNatMod (mkApp2 (k0 ``BitVec.toNat) wE x) pLit,
+                mkApp8 (fcNat "bv_and_mask_toNat") wE (mkNatLit m) (mkNatLit k) pLit x
+                  bt (mkNatRefl pLit) (mkNatRefl pLit))
+            else none
+          | none => none
         else none
-      | none => none
-  else if isAppArity arg ``HAnd.hAnd 6 &&
-      bitVecWidth? (argAt arg 0) == some w && argAt arg 1 == argAt arg 0 &&
-      argAt arg 2 == argAt arg 0 &&
-      argAt arg 3 == mkApp2 (mkConst ``instHAndOfAndOp [Level.zero]) (mkBVTy w)
-        (mkApp (k0 ``BitVec.instAndOp) (mkNatLit w)) then
-    let x := argAt arg 4
-    match bvLitVal? w (argAt arg 5) with
-    | some m =>
-      let p := m + 1
-      let k := p.log2
-      if m > 0 && k ≤ w && 2 ^ k == p then
-        let pLit := mkNatLit p
-        some (mkNatMod (mkApp2 (k0 ``BitVec.toNat) wE x) pLit,
-          mkApp8 (fcNat "bv_and_mask_toNat") wE (mkNatLit m) (mkNatLit k) pLit x
-            bt (mkNatRefl pLit) (mkNatRefl pLit))
       else none
-    | none => none
-  else none
+    | _ => none
 
 @[noinline] private def mkBvUbPure (w : Nat) (wE bvE : Expr) : Nat × Expr :=
   let hi := 2 ^ w - 1
   (hi, mkApp4 (fcNat "bv_toNat_le_const") wE (mkNatLit hi) bvE (mkBoolRefl ``Bool.true))
+
+@[noinline] private def uintToNatInfo? (fn : Name) : Option (Nat × Name × Name) :=
+  if fn == ``UInt8.toNat then some (8, ``UInt8, ``UInt8.toBitVec)
+  else if fn == ``UInt16.toNat then some (16, ``UInt16, ``UInt16.toBitVec)
+  else if fn == ``UInt32.toNat then some (32, ``UInt32, ``UInt32.toBitVec)
+  else if fn == ``UInt64.toNat then some (64, ``UInt64, ``UInt64.toBitVec)
+  else none
 
 @[noinline] public meta def directWordUpper? (e : Expr) : Option (Nat × Expr) :=
   if isAppArity e ``BitVec.toNat 2 then
@@ -960,13 +1087,7 @@ identically across E-graph and `lctx` terms. -/
   else
     let fn := e.appFn!.constName!
     let x := e.appArg!
-    let uintInfo? : Option (Nat × Name) :=
-      if fn == ``UInt8.toNat then some (8, ``UInt8.toBitVec)
-      else if fn == ``UInt16.toNat then some (16, ``UInt16.toBitVec)
-      else if fn == ``UInt32.toNat then some (32, ``UInt32.toBitVec)
-      else if fn == ``UInt64.toNat then some (64, ``UInt64.toBitVec)
-      else none
-    if let some (w, toBv) := uintInfo? then
+    if let some (w, _, toBv) := uintToNatInfo? fn then
       some (mkBvUbPure w (mkNatLit w) (mkApp (k0 toBv) x))
     else if fn == ``USize.toNat then
       some (18446744073709551615, mkApp (fcNat "usize_toNat_le64") x)
@@ -986,11 +1107,9 @@ identically across E-graph and `lctx` terms. -/
   else
     let fn := e.appFn!.constName!
     let ty? : Option Expr :=
-      if fn == ``UInt8.toNat then some (k0 ``UInt8)
-      else if fn == ``UInt16.toNat then some (k0 ``UInt16)
-      else if fn == ``UInt32.toNat then some (k0 ``UInt32)
-      else if fn == ``UInt64.toNat then some (k0 ``UInt64)
-      else if fn == ``USize.toNat then some (k0 ``USize) else none
+      match uintToNatInfo? fn with
+      | some (_, tyNm, _) => some (k0 tyNm)
+      | none => if fn == ``USize.toNat then some (k0 ``USize) else none
     ty?.map (Level.one, ·, e.appFn!, e.appArg!, false)
 
 end FC.FastPropBv

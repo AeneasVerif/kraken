@@ -937,7 +937,7 @@ theorem singleStepEquiv_aiger_of_miterEquiv {In State Out : QType}
   constructor
   · apply BitVec.eq_of_getLsbD_eq
     intro j hj
-    simp only [applyRMap, getLsbD_bvOfFn _ _ hj]
+    simp only [aigerNetStep, applyRMap, getLsbD_bvOfFn _ _ hj]
     have hj1 : j < g1.L := by omega
     have hRelJ := hNextRel.1 ⟨j, hj1⟩
     have hEnt := hPermEnt ⟨j, hj⟩
@@ -961,7 +961,7 @@ theorem singleStepEquiv_aiger_of_miterEquiv {In State Out : QType}
     simpa [sI, Bool.xor] using hRelJ
   · apply BitVec.eq_of_getLsbD_eq
     intro j hj
-    simp only [getLsbD_bvOfFn _ _ hj]
+    simp only [aigerNetStep, getLsbD_bvOfFn _ _ hj]
     have hj0 : j < g0.O := by omega
     have hOJ := congrFun hOutEq ⟨j, hj0⟩
     have hGO := hGoldOut ⟨j, hj0⟩

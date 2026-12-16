@@ -94,28 +94,74 @@ end LeanQbe.T.FC
 
 end
 
-public meta section
+set_option compiler.extract_closed false
+set_option compiler.reuse false
+set_option genInjectivity false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genCtorIdx false
+
+meta section
 
 namespace FC
 
 open Lean Meta
 
-/-- Turn `eq : lhs = rhsAtomsCanon` into `∀ m, rhsAtomsCanon m → lhs m`. -/
-def eqImp (memTy : Expr) (rhsAtomsCanon : Expr) (eq : Expr) : MetaM Expr := do
-  withLocalDeclD `m memTy fun m => do
-    withLocalDeclD `h (mkApp rhsAtomsCanon m) fun hh => do
-      mkLambdaFVars #[m, hh] (← mkEqMPR (← mkCongrFun eq m) hh)
+private structure LEnv where
+  fRef   : IO.Ref FrameState
+  gtCtx  : Lean.Elab.Tactic.Grind.Context
+  gtSt   : IO.Ref Lean.Elab.Tactic.Grind.State
+  tCtx   : Elab.Term.Context
+  tSt    : IO.Ref Elab.Term.State
+  mCtx   : Meta.Context
+  mSt    : IO.Ref Meta.State
+  cCtx   : Core.Context
+  cSt    : IO.Ref Core.State
+  errRef : IO.Ref (Option Exception)
 
-/-- A list as repack leaves it after an update (`xs.set k v`,
-`xs.take off ++ ys ++ xs.drop (off + len)`, or `ys ++ xs.drop len`): `xs` and a proof that the
-updated list has length `xs.length`. -/
-def replacedLen? (L : Expr) : FC.GrindContextM (Option (Expr × Expr)) := do
+private abbrev ListM := ReaderT LEnv BaseIO
+
+@[noinline] private def withLEnv {α : Type} (k : ListM α) : FC.GrindContextM α :=
+  fun fRef gtCtx gtSt tCtx tSt mCtx mSt cCtx cSt => do
+    let errRef ← IO.mkRef (none : Option Exception)
+    let res ← k { fRef, gtCtx, gtSt, tCtx, tSt, mCtx, mSt, cCtx, cSt, errRef }
+    if let some ex ← errRef.get then throw ex
+    return res
+
+@[noinline] private def catchGC {α : Type} (d : α) (k : FC.GrindContextM α) : ListM α :=
+  fun e => do
+    if (← e.errRef.get).isSome then return d
+    match ← (k e.fRef e.gtCtx e.gtSt e.tCtx e.tSt e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
+    | .ok v => return v
+    | .error ex => e.errRef.set (some ex); return d
+
+@[noinline] private def catchCtxMeta {α : Type} (d : α) (k : MetaM α) : ListM α :=
+  fun e => do
+    if (← e.errRef.get).isSome then return d
+    let s ← e.fRef.get
+    match ← (withLCtx s.lctx s.insts k e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
+    | .ok v => return v
+    | .error ex => e.errRef.set (some ex); return d
+
+@[noinline] private def instMeta (e : Expr) : MetaM Expr := do
+  if !e.hasMVar then return e
+  let (e', mctx') := Lean.instantiateMVarsCore (← getMCtx) e
+  modify fun s => { s with mctx := mctx' }
+  return e'
+
+@[noinline] private def dischargeL (prop : Expr) : ListM (Option Expr) :=
+  catchGC none (FC.discharge? prop)
+
+@[noinline] private def mkListLen (xs : Expr) : MetaM Expr :=
+  mkAppM ``List.length #[xs]
+
+private def replacedLenCore (L : Expr) : ListM (Option (Expr × Expr)) := do
   if L.isAppOfArity ``List.set 4 then
     let α := L.getArg! 0
     let xs := L.getArg! 1
     let i := L.getArg! 2
     let v := L.getArg! 3
-    let pf ← FC.withCtx (mkAppOptM ``List.length_set #[α, xs, i, v])
+    let pf ← catchCtxMeta default (mkAppOptM ``List.length_set #[α, xs, i, v])
     return some (xs, pf)
   unless L.isAppOfArity ``HAppend.hAppend 6 do return none
   let lhs := L.appFn!.appArg!
@@ -123,7 +169,7 @@ def replacedLen? (L : Expr) : FC.GrindContextM (Option (Expr × Expr)) := do
   unless rhs.isAppOfArity ``List.drop 3 do return none
   let k := rhs.appFn!.appArg!
   let xs := rhs.appArg!
-  let xsLen ← FC.withCtx (mkAppM ``List.length #[xs])
+  let xsLen ← catchCtxMeta default (mkListLen xs)
   if lhs.isAppOfArity ``HAppend.hAppend 6 then
     let pre := lhs.appFn!.appArg!
     let ys := lhs.appArg!
@@ -131,14 +177,20 @@ def replacedLen? (L : Expr) : FC.GrindContextM (Option (Expr × Expr)) := do
         k.appFn!.appArg! == pre.appFn!.appArg! then
       let off := pre.appFn!.appArg!
       let len := k.appArg!
-      let some p1 ← FC.discharge? (← FC.withCtx (mkAppM ``LE.le #[k, xsLen])) | return none
-      let some p2 ← FC.discharge? (← FC.withCtx do mkEq (← mkAppM ``List.length #[ys]) len)
-        | return none
-      let pf ← FC.withCtx (mkAppM ``LeanQbe.T.FC.length_slice_replace #[xs, ys, off, len, p1, p2])
+      let p1Ty ← catchCtxMeta default (mkAppM ``LE.le #[k, xsLen])
+      let some p1 ← dischargeL p1Ty | return none
+      let p2Ty ← catchCtxMeta default (do mkEq (← mkListLen ys) len)
+      let some p2 ← dischargeL p2Ty | return none
+      let pf ← catchCtxMeta default
+        (mkAppM ``LeanQbe.T.FC.length_slice_replace #[xs, ys, off, len, p1, p2])
       return some (xs, pf)
-  let some p1 ← FC.discharge? (← FC.withCtx (mkAppM ``LE.le #[k, xsLen])) | return none
-  let some p2 ← FC.discharge? (← FC.withCtx do mkEq (← mkAppM ``List.length #[lhs]) k) | return none
-  return some (xs, ← FC.withCtx (mkAppM ``LeanQbe.T.FC.length_prefix_replace #[xs, lhs, k, p1, p2]))
+  let p1Ty ← catchCtxMeta default (mkAppM ``LE.le #[k, xsLen])
+  let some p1 ← dischargeL p1Ty | return none
+  let p2Ty ← catchCtxMeta default (do mkEq (← mkListLen lhs) k)
+  let some p2 ← dischargeL p2Ty | return none
+  let pf ← catchCtxMeta default
+    (mkAppM ``LeanQbe.T.FC.length_prefix_replace #[xs, lhs, k, p1, p2])
+  return some (xs, pf)
 
 private def hasReplacedShape (e : Expr) : Bool :=
   (e.find? FC.isReplacedShape).isSome
@@ -147,126 +199,117 @@ private structure AtomizeCache where
   replaced : Std.HashMap Expr (Expr × Expr) := {}
   failed   : Std.HashSet Expr := {}
 
-private def atomizeOne (L : Expr) :
-    StateT AtomizeCache FC.GrindContextM (Option (Expr × Expr)) := do
-  let st ← get
+private def atomizeOne (cacheRef : IO.Ref AtomizeCache) (L : Expr) :
+    ListM (Option (Expr × Expr)) := do
+  let st ← cacheRef.get
   if let some res := st.replaced[L]? then
     return some res
   if st.failed.contains L then
     return none
-  let some (xs, hl) ← liftM (replacedLen? L) | do
-    modify fun s => { s with failed := s.failed.insert L }
+  let some (xs, hl) ← replacedLenCore L | do
+    cacheRef.modify fun s => { s with failed := s.failed.insert L }
     return none
-  let listTy ← liftM <| FC.withCtx (whnfR (← inferType L))
+  let listTy ← catchCtxMeta default (do whnfR (← inferType L))
   unless listTy.isAppOfArity ``List 1 do
-    modify fun s => { s with failed := s.failed.insert L }
+    cacheRef.modify fun s => { s with failed := s.failed.insert L }
     return none
-  let res ← liftM do
-    let exPf ← FC.withCtx do
-      let p ← withLocalDeclD `pk listTy fun x => do mkLambdaFVars #[x] (← mkEq x L)
-      mkAppOptM ``Exists.intro #[listTy, p, L, ← mkEqRefl L]
-    let (pk, hx) ← FC.openExists exPf m!"updated list" `pk
-    FC.addFact (← FC.withCtx (inferType hx)) hx
-    let hpkTy ← FC.withCtx do
-      mkEq (← mkAppM ``List.length #[pk]) (← mkAppM ``List.length #[xs])
-    let hpkPf ← FC.withCtx do
-      mkEqTrans (← mkCongrArg (← mkAppOptM ``List.length #[listTy.appArg!]) hx) hl
-    FC.checkPf "atomizeHyp.len" hpkPf hpkTy
-    discard <| FC.addHave `hpk hpkTy hpkPf
-    return (pk, hx)
-  modify fun s => { s with replaced := s.replaced.insert L res }
+  let exPf ← catchCtxMeta default do
+    let p ← withLocalDeclD `pk listTy fun x => do mkLambdaFVars #[x] (← mkEq x L)
+    mkAppOptM ``Exists.intro #[listTy, p, L, ← mkEqRefl L]
+  let (pk, hx) ← catchGC (default, default)
+    (FC.openExists exPf (MessageData.ofFormat "updated list") `pk)
+  let hxTy ← catchCtxMeta default (inferType hx)
+  catchGC () (FC.addFact hxTy hx)
+  let (hpkTy, hpkPf) ← catchCtxMeta (default, default) do
+    let ty ← mkEq (← mkListLen pk) (← mkListLen xs)
+    let lenFn ← mkAppOptM ``List.length #[listTy.appArg!]
+    let pf ← mkEqTrans (← mkCongrArg lenFn hx) hl
+    return (ty, pf)
+  catchGC () (FC.checkPf "atomizeHyp.len" hpkPf hpkTy)
+  let _ ← catchGC default (FC.addHave `hpk hpkTy hpkPf)
+  let res := (pk, hx)
+  cacheRef.modify fun s => { s with replaced := s.replaced.insert L res }
   return some res
 
-/-- Rewrite every replaceable list expression (`isReplacedShape` with `replacedLen?`) in
-non-dependent, non-proof, non-type argument positions of `e`, returning `(e', eq?)` where
-`eq? = some (pf : e' = e)` (or `none` when `e' == e`). Skips proofs, types, binders,
-projections, and dependent arguments (e.g. `GetElem.getElem`'s list/index/proof args) so the
-built congruence proof is always kernel-valid even when proofs contain `let`-unfolded list
-updates or structural length lemmas (`List.length_set`). -/
-private partial def atomizeExpr (sc? : Option SepCtx) (e : Expr) :
-    StateT AtomizeCache FC.GrindContextM (Expr × Pf) := do
-  if let .mdata _ inner := e then
-    let (r, hr) ← atomizeExpr sc? inner
-    return if hr.isSome then (r, hr) else (e, none)
-  if let some sc := sc? then
-    if let some (p, q) := sc.isSep? e then
-      let (p', hp) ← atomizeExpr sc? p
-      let (q', hq) ← atomizeExpr sc? q
-      if hp.isNone && hq.isNone then
-        return (e, none)
-      let sepFn := e.appFn!.appFn!
-      let pf ← liftM <| FC.withCtx do
-        match hp, hq with
-        | some hp, none => return some (← mkCongrFun (← mkCongrArg sepFn hp) q)
-        | none, some hq => return some (← mkCongrArg (mkApp sepFn p) hq)
-        | some hp, some hq => return some (← mkCongr (← mkCongrArg sepFn hp) hq)
-        | none, none => return none
-      return (mkApp2 sepFn p' q', pf)
-  if !e.isApp then
-    return (e, none)
-  if FC.isReplacedShape e then
-    if let some (pk, hx) ← atomizeOne e then
-      return (pk, some hx)
-  else if !hasReplacedShape e then
-    return (e, none)
-  let fn := e.getAppFn
-  let args := e.getAppArgs
-  let info ← liftM <| FC.withCtx (getFunInfoNArgs fn args.size)
-  let mut lhs := fn
-  let mut pf : Pf := none
-  for i in [0:args.size] do
+private def combineCongrStep (lhs a : Expr) (pf ha? : Pf) : ListM Pf := do
+  match pf, ha? with
+  | none, none => return none
+  | some hf, none => return some (← catchCtxMeta default (mkCongrFun hf a))
+  | none, some ha => return some (← catchCtxMeta default (mkCongrArg lhs ha))
+  | some hf, some ha => return some (← catchCtxMeta default (mkCongr hf ha))
+
+private def atomizeArgsLoop (stepRec : Expr → ListM (Expr × Pf))
+    (args : Array Expr) (info : FunInfo) :
+    Nat → Nat → Expr → Pf → ListM (Expr × Pf)
+  | 0, _, lhs, pf => pure (lhs, pf)
+  | rem + 1, i, lhs, pf => do
     let a := args[i]!
     let pInfo? := info.paramInfo[i]?
     let dep := (pInfo?.map (fun p => p.hasFwdDeps || p.isProp || p.isInstance)).getD true ||
       info.resultDeps.contains i
-    let mut a' := a
-    let mut ha? : Pf := none
-    if !dep && hasReplacedShape a then
-      let skip ← liftM <| FC.withCtx do
-        return (← isProof a) || (← isType a)
-      unless skip do
-        let (r, hr) ← atomizeExpr sc? a
-        a' := r
-        ha? := hr
-    match pf, ha? with
-    | none, none => pure ()
-    | some hf, none =>
-      pf := some (← liftM <| FC.withCtx (mkCongrFun hf a))
-    | none, some ha =>
-      pf := some (← liftM <| FC.withCtx (mkCongrArg lhs ha))
-    | some hf, some ha =>
-      pf := some (← liftM <| FC.withCtx (mkCongr hf ha))
-    lhs := mkApp lhs a'
-  if pf.isNone then
-    return (e, none)
-  return (lhs, pf)
+    let (a', ha?) ←
+      if !dep && hasReplacedShape a then
+        let skip ← catchCtxMeta true (do return (← isProof a) || (← isType a))
+        if skip then pure (a, none) else stepRec a
+      else pure (a, none)
+    let pf' ← combineCongrStep lhs a pf ha?
+    atomizeArgsLoop stepRec args info rem (i + 1) (mkApp lhs a') pf'
 
-/-- Client API (§13): name every updated list in a heap fact `h`. Each updated list `L` in a
-non-dependent data position becomes an opaque variable `pk` (opened from `∃ pk, pk = L`, so the
-equation stays available as `pk_h : pk = L`) with `hpk : pk.length = xs.length`; returns `h`
-transported to the `pk` spelling by structural congruence (never abstracting into proofs or
-dependent arguments). Heap terms and length goals then stay over atoms however many stores
-follow. `pk` must not be a `let`: Grind's preprocessor unfolds local definitions, and every
-certificate would spell out the list's whole update history, doubling with each store. -/
-def atomizeHyp (h : Expr) : FC.GrindContextM Expr := do
-  let ty ← FC.withCtx do return (← instantiateMVars (← inferType h)).headBeta
-  let (pred, mem?) ← FC.withCtx do
-    if let some (p, m) ← FC.spatialView? ty then
-      return (p, some m)
-    return (ty, none)
+private def atomizeExprGo (cacheRef : IO.Ref AtomizeCache) (sc? : Option SepCtx) :
+    Nat → Expr → ListM (Expr × Pf)
+  | 0, e => pure (e, none)
+  | fuel + 1, e => do
+    if let .mdata _ inner := e then
+      let (r, hr) ← atomizeExprGo cacheRef sc? fuel inner
+      return if hr.isSome then (r, hr) else (e, none)
+    if let some sc := sc? then
+      if let some (p, q) := sc.isSep? e then
+        let (p', hp) ← atomizeExprGo cacheRef sc? fuel p
+        let (q', hq) ← atomizeExprGo cacheRef sc? fuel q
+        if hp.isNone && hq.isNone then
+          return (e, none)
+        let sepFn := e.appFn!.appFn!
+        let pf ← catchCtxMeta none do
+          match hp, hq with
+          | some hp, none => return some (← mkCongrFun (← mkCongrArg sepFn hp) q)
+          | none, some hq => return some (← mkCongrArg (mkApp sepFn p) hq)
+          | some hp, some hq => return some (← mkCongr (← mkCongrArg sepFn hp) hq)
+          | none, none => return none
+        return (mkApp2 sepFn p' q', pf)
+    if !e.isApp then
+      return (e, none)
+    if FC.isReplacedShape e then
+      if let some (pk, hx) ← atomizeOne cacheRef e then
+        return (pk, some hx)
+    else if !hasReplacedShape e then
+      return (e, none)
+    let fn := e.getAppFn
+    let args := e.getAppArgs
+    let info ← catchCtxMeta ({ paramInfo := #[], resultDeps := #[] } : FunInfo)
+      (getFunInfoNArgs fn args.size)
+    let (lhs, pf) ← atomizeArgsLoop (atomizeExprGo cacheRef sc? fuel) args info args.size 0 fn none
+    if pf.isNone then return (e, none)
+    return (lhs, pf)
+
+private def atomizeHypCore (h : Expr) : ListM Expr := fun ev => do
+  let ty ← catchCtxMeta default (do return (← instMeta (← inferType h)).headBeta) ev
+  let (pred, mem?) ← catchCtxMeta (ty, none) (do
+    if let some (p, m) ← FC.spatialView? ty then return (p, some m)
+    return (ty, none)) ev
   unless hasReplacedShape pred do return h
-  let sc? := (← get).sc?
-  let ((pred', eq?), _) ← (atomizeExpr sc? pred).run {}
+  let sc? := (← ev.fRef.get).sc?
+  let cacheRef ← IO.mkRef ({} : AtomizeCache)
+  let (pred', eq?) ← atomizeExprGo cacheRef sc? 65536 pred ev
   let some eq := eq? | return h
   match mem? with
   | some m =>
-    let eqTy ← FC.withCtx (mkCongrFun eq m)
+    let eqTy ← catchCtxMeta default (mkCongrFun eq m) ev
     let ty' := mkApp pred' m
-    FC.checkEq "atomizeHyp" (some eqTy) ty' ty
-    FC.withCtx (mkEqMPR eqTy h)
+    catchGC () (FC.checkEq "atomizeHyp" (some eqTy) ty' ty) ev
+    catchCtxMeta h (mkEqMPR eqTy h) ev
   | none =>
-    FC.checkEq "atomizeHyp" (some eq) pred' pred
-    FC.withCtx (mkEqMPR eq h)
+    catchGC () (FC.checkEq "atomizeHyp" (some eq) pred' pred) ev
+    catchCtxMeta h (mkEqMPR eq h) ev
 
 /-! ## Multi-hop `List.set` DAG resolution (`proveListSetChainEq?`) -/
 
@@ -293,70 +336,98 @@ private def pushListEq (m : Std.HashMap FVarId (Array (Expr × Expr))) (fv : FVa
   let prev := m[fv]?.getD #[]
   m.insert fv (prev.push (rhs, pf))
 
+private def collectListChainLoop (aTy : Expr) (decls : Array (Option LocalDecl)) :
+    Nat → Nat → Nat →
+    Std.HashMap FVarId (Array (Expr × Expr)) → Std.HashMap FVarId Nat →
+    MetaM (Std.HashMap FVarId (Array (Expr × Expr)) × Std.HashMap FVarId Nat)
+  | 0, _, _, eqMap, orderMap => pure (eqMap, orderMap)
+  | rem + 1, i, pos, eqMap, orderMap => do
+    match decls[i]! with
+    | none => collectListChainLoop aTy decls rem (i + 1) pos eqMap orderMap
+    | some d =>
+      let orderMap := orderMap.insert d.fvarId pos
+      let pos' := pos + 1
+      if d.isImplementationDetail then
+        collectListChainLoop aTy decls rem (i + 1) pos' eqMap orderMap
+      else
+        let ty ← instMeta d.type
+        if ty.hasExprMVar then
+          collectListChainLoop aTy decls rem (i + 1) pos' eqMap orderMap
+        else if d.isLet then
+          match d.value? with
+          | none => collectListChainLoop aTy decls rem (i + 1) pos' eqMap orderMap
+          | some val =>
+            if !(← sameListTy aTy ty) then
+              collectListChainLoop aTy decls rem (i + 1) pos' eqMap orderMap
+            else
+              let val ← instMeta val
+              let eqMap ←
+                if !val.hasExprMVar && isListChainNode val then
+                  let pf ← mkExpectedTypeHint (← mkEqRefl d.toExpr) (← mkEq d.toExpr val)
+                  pure (pushListEq eqMap d.fvarId val pf)
+                else pure eqMap
+              collectListChainLoop aTy decls rem (i + 1) pos' eqMap orderMap
+        else if let some (α, l, r) := ty.eq? then
+          if !(← sameListTy aTy α) then
+            collectListChainLoop aTy decls rem (i + 1) pos' eqMap orderMap
+          else
+            let l0 := l.consumeMData
+            let r0 := r.consumeMData
+            let eqMap ←
+              if l0.isFVar && isListChainNode r then
+                let pf ← if l0 == l then pure d.toExpr
+                  else mkExpectedTypeHint d.toExpr (← mkEq l0 r)
+                pure (pushListEq eqMap l0.fvarId! r pf)
+              else if r0.isFVar && isListChainNode l then
+                let sym ← mkEqSymm d.toExpr
+                let pf ← if r0 == r then pure sym else mkExpectedTypeHint sym (← mkEq r0 l)
+                pure (pushListEq eqMap r0.fvarId! l pf)
+              else pure eqMap
+            collectListChainLoop aTy decls rem (i + 1) pos' eqMap orderMap
+        else
+          collectListChainLoop aTy decls rem (i + 1) pos' eqMap orderMap
+
 private def collectListChainMap (aTy : Expr) :
     MetaM (Std.HashMap FVarId (Array (Expr × Expr)) × Std.HashMap FVarId Nat) := do
-  let lctx ← getLCtx
-  let mut eqMap : Std.HashMap FVarId (Array (Expr × Expr)) := {}
-  let mut orderMap : Std.HashMap FVarId Nat := {}
-  let mut pos : Nat := 0
-  for d in lctx do
-    orderMap := orderMap.insert d.fvarId pos
-    pos := pos + 1
-    if d.isImplementationDetail then continue
-    let ty ← instantiateMVars d.type
-    if ty.hasExprMVar then continue
-    if d.isLet then
-      let some val := d.value? | continue
-      unless ← sameListTy aTy ty do continue
-      let val ← instantiateMVars val
-      if !val.hasExprMVar && isListChainNode val then
-        let pf ← mkExpectedTypeHint (← mkEqRefl d.toExpr) (← mkEq d.toExpr val)
-        eqMap := pushListEq eqMap d.fvarId val pf
-    else if let some (α, l, r) := ty.eq? then
-      unless ← sameListTy aTy α do continue
-      let l0 := l.consumeMData
-      let r0 := r.consumeMData
-      if l0.isFVar && isListChainNode r then
-        let pf ← if l0 == l then pure d.toExpr else mkExpectedTypeHint d.toExpr (← mkEq l0 r)
-        eqMap := pushListEq eqMap l0.fvarId! r pf
-      else if r0.isFVar && isListChainNode l then
-        let sym ← mkEqSymm d.toExpr
-        let pf ← if r0 == r then pure sym else mkExpectedTypeHint sym (← mkEq r0 l)
-        eqMap := pushListEq eqMap r0.fvarId! l pf
-  return (eqMap, orderMap)
+  let decls := (← getLCtx).decls.toArray
+  collectListChainLoop aTy decls decls.size 0 0 {} {}
 
-private def mkAppCongrArgs (fn : Expr) (argsA argsB : Array Expr)
-    (pfs : Array FC.Pf) : MetaM FC.Pf := do
-  let mut lhs := fn
-  let mut pf : FC.Pf := none
-  for i in [:argsA.size] do
+private def mkAppCongrLoop (argsA argsB : Array Expr) (pfs : Array FC.Pf) :
+    Nat → Nat → Expr → FC.Pf → MetaM FC.Pf
+  | 0, _, _, pf => pure pf
+  | rem + 1, i, lhs, pf => do
     let a := argsA[i]!
     let b := argsB[i]!
     let ha? := pfs[i]!
-    match pf, ha? with
-    | none, none => pure ()
-    | some hf, none => pf := some (← mkCongrFun hf a)
-    | none, some ha => pf := some (← mkCongrArg lhs ha)
-    | some hf, some ha => pf := some (← mkCongr hf ha)
-    lhs := mkApp lhs b
-  return pf
+    let pf' ← match pf, ha? with
+      | none, none => pure none
+      | some hf, none => pure (some (← mkCongrFun hf a))
+      | none, some ha => pure (some (← mkCongrArg lhs ha))
+      | some hf, some ha => pure (some (← mkCongr hf ha))
+    mkAppCongrLoop argsA argsB pfs rem (i + 1) (mkApp lhs b) pf'
+
+private def mkAppCongrArgs (fn : Expr) (argsA argsB : Array Expr)
+    (pfs : Array FC.Pf) : MetaM FC.Pf :=
+  mkAppCongrLoop argsA argsB pfs argsA.size 0 fn none
 
 private structure ListChainState where
   active : Std.HashSet (Expr × Expr) := {}
   memo   : Std.HashMap (Expr × Expr) (Option FC.Pf) := {}
 
-private abbrev ListChainM := StateT ListChainState FC.GrindContextM
-
 private def sameElemTy (a b : Expr) : MetaM Bool := do
   if a == b then return true
   withNewMCtxDepth (withReducible (isDefEq a b))
 
+private def allArgsSame (argsA argsB : Array Expr) : Nat → Nat → Bool
+  | 0, _ => true
+  | rem + 1, i => argsA[i]! == argsB[i]! && allArgsSame argsA argsB rem (i + 1)
+
 private def finishCongr (a0 b0 fn : Expr) (argsA argsB : Array Expr) (pfs : Array FC.Pf) :
-    FC.GrindContextM FC.Pf := FC.withCtx do
+    ListM FC.Pf := catchCtxMeta none do
   let pf? ← mkAppCongrArgs fn argsA argsB pfs
   if a0 == b0 && pf?.isNone then
     return none
-  let allSame := (Array.range argsA.size).all fun i => argsA[i]! == argsB[i]!
+  let allSame := allArgsSame argsA argsB argsA.size 0
   match pf? with
   | none =>
     if allSame && fn.appArg! == b0.getAppArgs[0]! then return none
@@ -369,76 +440,68 @@ private structure ListChainCtx where
   eqMap          : Std.HashMap FVarId (Array (Expr × Expr))
   orderMap       : Std.HashMap FVarId Nat
   proveTakeDrop? : Expr → Expr → FC.GrindContextM (Option Expr)
+  stRef          : IO.Ref ListChainState
 
 private def wrapListChainRes (x y x0 y0 : Expr) (res? : Option FC.Pf) :
-    FC.GrindContextM (Option FC.Pf) := do
+    ListM (Option FC.Pf) := do
   match res? with
   | none => return none
   | some none =>
     if x == y then return some none
-    return some (some (← FC.withCtx (mkExpectedTypeHint (← mkEqRefl x0) (← mkEq x y))))
+    let pf ← catchCtxMeta default (do mkExpectedTypeHint (← mkEqRefl x0) (← mkEq x y))
+    return some (some pf)
   | some (some pf) =>
     if x0 == x && y0 == y then return some (some pf)
-    return some (some (← FC.withCtx (mkExpectedTypeHint pf (← mkEq x y))))
+    let pf' ← catchCtxMeta default (do mkExpectedTypeHint pf (← mkEq x y))
+    return some (some pf')
 
-mutual
+@[noinline] private def proveArgL (a b : Expr) : ListM (Option FC.Pf) :=
+  catchGC none (FC.proveArgEq? a b true false)
 
-private partial def matchListStruct? (ctx : ListChainCtx) (fuel : Nat) (a0 b0 : Expr) :
-    ListChainM (Option FC.Pf) := do
-  if a0.isAppOfArity ``List.set 4 && b0.isAppOfArity ``List.set 4 then
-    let fnA := a0.getAppFn
-    let fnB := b0.getAppFn
-    unless fnA.constLevels! == fnB.constLevels! do return none
-    let α := a0.getArg! 0
-    unless ← liftM (FC.withCtx (sameElemTy α (b0.getArg! 0))) do return none
+@[noinline] private def checkListAppHdr (a0 b0 : Expr) (nm : Name) (arity : Nat) :
+    ListM (Option Expr) := do
+  unless a0.isAppOfArity nm arity && b0.isAppOfArity nm arity do return none
+  let fnA := a0.getAppFn
+  let fnB := b0.getAppFn
+  unless fnA.constLevels! == fnB.constLevels! do return none
+  let α := a0.getArg! 0
+  unless ← catchCtxMeta false (sameElemTy α (b0.getArg! 0)) do return none
+  return some (mkApp fnA α)
+
+private def matchListStruct (stepRec : Expr → Expr → ListM (Option FC.Pf)) (a0 b0 : Expr) :
+    ListM (Option FC.Pf) := do
+  if let some fn ← checkListAppHdr a0 b0 ``List.set 4 then
     let (xs, i, v) := (a0.getArg! 1, a0.getArg! 2, a0.getArg! 3)
     let (xs', i', v') := (b0.getArg! 1, b0.getArg! 2, b0.getArg! 3)
-    let some hi? ← liftM (FC.proveArgEq? i i' true false) | return none
-    let some hxs? ← proveListChainGo ctx fuel xs xs' | return none
-    let some hv? ← liftM (FC.proveArgEq? v v' true false) | return none
-    let fn := mkApp fnA α
-    return some (← liftM (finishCongr a0 b0 fn #[xs, i, v] #[xs', i', v'] #[hxs?, hi?, hv?]))
-  if a0.isAppOfArity ``List.replicate 3 && b0.isAppOfArity ``List.replicate 3 then
-    let fnA := a0.getAppFn
-    let fnB := b0.getAppFn
-    unless fnA.constLevels! == fnB.constLevels! do return none
-    let α := a0.getArg! 0
-    unless ← liftM (FC.withCtx (sameElemTy α (b0.getArg! 0))) do return none
+    let some hi? ← proveArgL i i' | return none
+    let some hxs? ← stepRec xs xs' | return none
+    let some hv? ← proveArgL v v' | return none
+    return some (← finishCongr a0 b0 fn #[xs, i, v] #[xs', i', v'] #[hxs?, hi?, hv?])
+  if let some fn ← checkListAppHdr a0 b0 ``List.replicate 3 then
     let (n, v) := (a0.getArg! 1, a0.getArg! 2)
     let (n', v') := (b0.getArg! 1, b0.getArg! 2)
-    let some hn? ← liftM (FC.proveArgEq? n n' true false) | return none
-    let some hv? ← liftM (FC.proveArgEq? v v' true false) | return none
-    let fn := mkApp fnA α
-    return some (← liftM (finishCongr a0 b0 fn #[n, v] #[n', v'] #[hn?, hv?]))
-  if (a0.isAppOfArity ``List.take 3 && b0.isAppOfArity ``List.take 3) ||
-      (a0.isAppOfArity ``List.drop 3 && b0.isAppOfArity ``List.drop 3) then
-    let fnA := a0.getAppFn
-    let fnB := b0.getAppFn
-    unless fnA.constLevels! == fnB.constLevels! do return none
-    let α := a0.getArg! 0
-    unless ← liftM (FC.withCtx (sameElemTy α (b0.getArg! 0))) do return none
+    let some hn? ← proveArgL n n' | return none
+    let some hv? ← proveArgL v v' | return none
+    return some (← finishCongr a0 b0 fn #[n, v] #[n', v'] #[hn?, hv?])
+  let tdFn? ← match ← checkListAppHdr a0 b0 ``List.take 3 with
+    | some fn => pure (some fn)
+    | none => checkListAppHdr a0 b0 ``List.drop 3
+  if let some fn := tdFn? then
     let (n, xs) := (a0.getArg! 1, a0.getArg! 2)
     let (n', xs') := (b0.getArg! 1, b0.getArg! 2)
-    let some hn? ← liftM (FC.proveArgEq? n n' true false) | return none
-    let some hxs? ← proveListChainGo ctx fuel xs xs' | return none
-    let fn := mkApp fnA α
-    return some (← liftM (finishCongr a0 b0 fn #[n, xs] #[n', xs'] #[hn?, hxs?]))
-  if a0.isAppOfArity ``List.cons 3 && b0.isAppOfArity ``List.cons 3 then
-    let fnA := a0.getAppFn
-    let fnB := b0.getAppFn
-    unless fnA.constLevels! == fnB.constLevels! do return none
-    let α := a0.getArg! 0
-    unless ← liftM (FC.withCtx (sameElemTy α (b0.getArg! 0))) do return none
+    let some hn? ← proveArgL n n' | return none
+    let some hxs? ← stepRec xs xs' | return none
+    return some (← finishCongr a0 b0 fn #[n, xs] #[n', xs'] #[hn?, hxs?])
+  if let some fn ← checkListAppHdr a0 b0 ``List.cons 3 then
     let (x, xs) := (a0.getArg! 1, a0.getArg! 2)
     let (x', xs') := (b0.getArg! 1, b0.getArg! 2)
-    let some hx? ← liftM (FC.proveArgEq? x x' true false) | return none
-    let some hxs? ← proveListChainGo ctx fuel xs xs' | return none
-    let fn := mkApp fnA α
-    return some (← liftM (finishCongr a0 b0 fn #[x, xs] #[x', xs'] #[hx?, hxs?]))
+    let some hx? ← proveArgL x x' | return none
+    let some hxs? ← stepRec xs xs' | return none
+    return some (← finishCongr a0 b0 fn #[x, xs] #[x', xs'] #[hx?, hxs?])
   if let (some (xs, ys), some (xs', ys')) := (FC.listAppendView? a0, FC.listAppendView? b0) then
-    let some hxs? ← proveListChainGo ctx fuel xs xs' | return none
-    let some hys? ← proveListChainGo ctx fuel ys ys' | return none
-    let pf? ← liftM <| FC.withCtx do
+    let some hxs? ← stepRec xs xs' | return none
+    let some hys? ← stepRec ys ys' | return none
+    let pf? ← catchCtxMeta none do
       let pre := a0.appFn!.appFn!
       let pf? ← mkAppCongrArgs pre #[xs, ys] #[xs', ys'] #[hxs?, hys?]
       let tgtEq ← mkEq a0 b0
@@ -450,89 +513,140 @@ private partial def matchListStruct? (ctx : ListChainCtx) (fuel : Nat) (a0 b0 : 
     return some pf?
   return none
 
-private partial def tryExpandListFVar (ctx : ListChainCtx) (fuel : Nat) (isLeft : Bool)
-    (fv : FVarId) (other : Expr) : ListChainM (Option FC.Pf) := do
-  let some eqs := ctx.eqMap[fv]? | return none
-  for (rhs, pf) in eqs do
-    let res? ←
-      if isLeft then proveListChainGo ctx (fuel - 1) rhs other
-      else proveListChainGo ctx (fuel - 1) other rhs
-    if let some hRest? := res? then
-      let h? ← liftM <| FC.withCtx do
+private def tryExpandLoop (stepSub : Expr → Expr → ListM (Option FC.Pf))
+    (isLeft : Bool) (other : Expr) (eqs : Array (Expr × Expr)) :
+    Nat → Nat → ListM (Option FC.Pf)
+  | 0, _ => pure none
+  | rem + 1, i => do
+    let (rhs, pf) := eqs[i]!
+    let res? ← if isLeft then stepSub rhs other else stepSub other rhs
+    match res? with
+    | some hRest? =>
+      let h? ← catchCtxMeta none do
         let p ← if isLeft then pure pf else mkEqSymm pf
         if isLeft then FC.pTrans (some p) hRest?
         else FC.pTrans hRest? (some p)
       return some h?
-  return none
+    | none => tryExpandLoop stepSub isLeft other eqs rem (i + 1)
 
-private partial def proveListChainGo (ctx : ListChainCtx) (fuel : Nat) (x y : Expr) :
-    ListChainM (Option FC.Pf) := do
-  if x == y then return some none
-  let x0 := x.consumeMData
-  let y0 := y.consumeMData
-  if x0 == y0 then return ← liftM (wrapListChainRes x y x0 y0 (some none))
-  if let some pf ← liftM (FC.egraphEq? x0 y0) then
-    return ← liftM (wrapListChainRes x y x0 y0 (some (some pf)))
-  if let some cached := (← get).memo[(x0, y0)]? then
-    return ← liftM (wrapListChainRes x y x0 y0 cached)
-  if (← get).active.contains (x0, y0) then return none
-  modify fun s => { s with active := s.active.insert (x0, y0) }
-  let res? ← try
-    if let some pf? ← matchListStruct? ctx fuel x0 y0 then
-      pure (some pf?)
-    else if fuel == 0 then
-      pure none
-    else
-      let leftFv? :=
-        if x0.isFVar && ctx.eqMap.contains x0.fvarId! then some x0.fvarId! else none
-      let rightFv? :=
-        if y0.isFVar && ctx.eqMap.contains y0.fvarId! then some y0.fvarId! else none
-      let mut ans? : Option FC.Pf := none
-      match leftFv?, rightFv? with
-      | some lf, some rf =>
-        let ordL := ctx.orderMap[lf]?.getD 0
-        let ordR := ctx.orderMap[rf]?.getD 0
-        if ordL ≥ ordR then
-          ans? ← tryExpandListFVar ctx fuel true lf y0
-          if ans?.isNone then ans? ← tryExpandListFVar ctx fuel false rf x0
-        else
-          ans? ← tryExpandListFVar ctx fuel false rf x0
-          if ans?.isNone then ans? ← tryExpandListFVar ctx fuel true lf y0
-      | some lf, none =>
-        ans? ← tryExpandListFVar ctx fuel true lf y0
-      | none, some rf =>
-        ans? ← tryExpandListFVar ctx fuel false rf x0
-      | none, none => pure ()
-      if ans?.isNone then
-        if let some pf ← liftM (ctx.proveTakeDrop? x0 y0) then
-          ans? := some (some pf)
-        else if let some pf ← liftM (ctx.proveTakeDrop? y0 x0) then
-          ans? := some (some (← FC.withCtx (mkEqSymm pf)))
-      pure ans?
-  finally
-    modify fun s => { s with active := s.active.erase (x0, y0) }
-  if res?.isSome || fuel > 0 then
-    modify fun s => { s with memo := s.memo.insert (x0, y0) res? }
-  liftM (wrapListChainRes x y x0 y0 res?)
+private def tryExpandListFVar (ctx : ListChainCtx)
+    (stepSub : Expr → Expr → ListM (Option FC.Pf))
+    (isLeft : Bool) (fv : FVarId) (other : Expr) : ListM (Option FC.Pf) := do
+  let some eqs := ctx.eqMap[fv]? | return none
+  tryExpandLoop stepSub isLeft other eqs eqs.size 0
+
+private def proveListChainGo (ctx : ListChainCtx) :
+    Nat → Nat → Expr → Expr → ListM (Option FC.Pf)
+  | 0, _, _, _ => pure none
+  | totalFuel + 1, expandFuel, x, y => do
+    if x == y then return some none
+    let x0 := x.consumeMData
+    let y0 := y.consumeMData
+    if x0 == y0 then return ← wrapListChainRes x y x0 y0 (some none)
+    if let some pf ← catchGC none (FC.egraphEq? x0 y0) then
+      return ← wrapListChainRes x y x0 y0 (some (some pf))
+    let st ← ctx.stRef.get
+    if let some cached := st.memo[(x0, y0)]? then
+      return ← wrapListChainRes x y x0 y0 cached
+    if st.active.contains (x0, y0) then return none
+    ctx.stRef.modify fun s => { s with active := s.active.insert (x0, y0) }
+    let stepSame := proveListChainGo ctx totalFuel expandFuel
+    let res? ←
+      if let some pf? ← matchListStruct stepSame x0 y0 then
+        pure (some pf?)
+      else if expandFuel == 0 then
+        pure none
+      else
+        let stepExp := proveListChainGo ctx totalFuel (expandFuel - 1)
+        let leftFv? :=
+          if x0.isFVar && ctx.eqMap.contains x0.fvarId! then some x0.fvarId! else none
+        let rightFv? :=
+          if y0.isFVar && ctx.eqMap.contains y0.fvarId! then some y0.fvarId! else none
+        let ans? ← match leftFv?, rightFv? with
+          | some lf, some rf =>
+            let ordL := ctx.orderMap[lf]?.getD 0
+            let ordR := ctx.orderMap[rf]?.getD 0
+            if ordL ≥ ordR then
+              match ← tryExpandListFVar ctx stepExp true lf y0 with
+              | some r => pure (some r)
+              | none => tryExpandListFVar ctx stepExp false rf x0
+            else
+              match ← tryExpandListFVar ctx stepExp false rf x0 with
+              | some r => pure (some r)
+              | none => tryExpandListFVar ctx stepExp true lf y0
+          | some lf, none => tryExpandListFVar ctx stepExp true lf y0
+          | none, some rf => tryExpandListFVar ctx stepExp false rf x0
+          | none, none => pure none
+        match ans? with
+        | some r => pure (some r)
+        | none =>
+          if let some pf ← catchGC none (ctx.proveTakeDrop? x0 y0) then
+            pure (some (some pf))
+          else if let some pf ← catchGC none (ctx.proveTakeDrop? y0 x0) then
+            pure (some (some (← catchCtxMeta default (mkEqSymm pf))))
+          else pure none
+    ctx.stRef.modify fun s =>
+      let active' := s.active.erase (x0, y0)
+      let memo' := if res?.isSome || expandFuel > 0 then s.memo.insert (x0, y0) res? else s.memo
+      { active := active', memo := memo' }
+    wrapListChainRes x y x0 y0 res?
+
+private def proveListSetChainEqCore (aTy a b : Expr)
+    (proveTakeDrop? : Expr → Expr → FC.GrindContextM (Option Expr)) :
+    ListM (Option Expr) := do
+  let (eqMap, orderMap) ← catchCtxMeta ({}, {}) (collectListChainMap aTy)
+  if eqMap.isEmpty && !isStructuralListHead a && !isStructuralListHead b then
+    return none
+  let stRef ← IO.mkRef ({} : ListChainState)
+  let ctx : ListChainCtx := { eqMap, orderMap, proveTakeDrop?, stRef }
+  let res? ← proveListChainGo ctx 65536 32 a b
+  match res? with
+  | some (some pf) => return some pf
+  | some none => return some (← catchCtxMeta default (mkEqRefl a))
+  | none => return none
+
+end FC
 
 end
+
+public meta section
+
+namespace FC
+
+open Lean Meta
+
+/-- Turn `eq : lhs = rhsAtomsCanon` into `∀ m, rhsAtomsCanon m → lhs m`. -/
+def eqImp (memTy : Expr) (rhsAtomsCanon : Expr) (eq : Expr) : MetaM Expr := do
+  withLocalDeclD `m memTy fun m => do
+    withLocalDeclD `h (mkApp rhsAtomsCanon m) fun hh => do
+      mkLambdaFVars #[m, hh] (← mkEqMPR (← mkCongrFun eq m) hh)
+
+/-- A list as repack leaves it after an update (`xs.set k v`,
+`xs.take off ++ ys ++ xs.drop (off + len)`, or `ys ++ xs.drop len`): `xs` and a proof that the
+updated list has length `xs.length`. -/
+def replacedLen? (L : Expr) : FC.GrindContextM (Option (Expr × Expr)) :=
+  withLEnv (replacedLenCore L)
+
+/-- Client API (§13): name every updated list in a heap fact `h`. Each updated list `L` in a
+non-dependent data position becomes an opaque variable `pk` (opened from `∃ pk, pk = L`, so the
+equation stays available as `pk_h : pk = L`) with `hpk : pk.length = xs.length`; returns `h`
+transported to the `pk` spelling by structural congruence (never abstracting into proofs or
+dependent arguments). Heap terms and length goals then stay over atoms however many stores
+follow. `pk` must not be a `let`: Grind's preprocessor unfolds local definitions, and every
+certificate would spell out the list's whole update history, doubling with each store. -/
+def atomizeHyp (h : Expr) : FC.GrindContextM Expr :=
+  withLEnv (atomizeHypCore h)
 
 /-- Bounded-fuel (`fuel := 32`) structural matcher for multi-hop `List.set`, `List.replicate`,
 and `take`/`drop`/`++`/`cons` DAG chains in `lctx`, without unfolding terms into Grind. -/
 def proveListSetChainEq? (aTy a b : Expr)
     (proveTakeDrop? : Expr → Expr → FC.GrindContextM (Option Expr)) :
-    FC.GrindContextM (Option Expr) := do
-  let (eqMap, orderMap) ← FC.withCtx (collectListChainMap aTy)
-  if eqMap.isEmpty && !isStructuralListHead a && !isStructuralListHead b then
-    return none
-  let ctx : ListChainCtx := { eqMap, orderMap, proveTakeDrop? }
-  let (res?, _) ← (proveListChainGo ctx 32 a b).run {}
-  match res? with
-  | some (some pf) => return some pf
-  | some none => return some (← FC.withCtx (mkEqRefl a))
-  | none => return none
+    FC.GrindContextM (Option Expr) :=
+  withLEnv (proveListSetChainEqCore aTy a b proveTakeDrop?)
 
 end FC
+
+end
 
 meta section
 
@@ -543,23 +657,29 @@ private def hasMod2Pow64 (e : Expr) : Bool :=
     sub.isAppOfArity ``HMod.hMod 6 &&
     (sub.getArg! 5).isAppOfArity ``HPow.hPow 6).isSome
 
+private def wnfCanonLoop (env : FC.Wnf.IntervalEnv)
+    (tier2 : Expr → Sym.SymM (Option Expr)) :
+    Nat → Expr → Option Expr → Array FC.Wnf.RetainedWrap →
+    Sym.SymM (Expr × Option Expr × Array FC.Wnf.RetainedWrap)
+  | 0, cur, pfAcc?, lastWraps => pure (cur, pfAcc?, lastWraps)
+  | rem + 1, cur, pfAcc?, lastWraps => do
+    let (next, pf?, activeWraps) ← FC.Wnf.wnfExprSym cur env tier2
+    match pf? with
+    | none => pure (cur, pfAcc?, lastWraps)
+    | some pf =>
+      if next == cur then pure (cur, pfAcc?, lastWraps)
+      else
+        let pfTyped ← mkExpectedTypeHint pf (← mkEq cur next)
+        let pfAcc?' ← match pfAcc? with
+          | none => pure (some pfTyped)
+          | some acc => pure (some (← mkEqTrans acc pfTyped))
+        wnfCanonLoop env tier2 rem next pfAcc?' activeWraps
+
 private def runWnfCanonIdx (mvarId : MVarId) (idx : Expr) (env : FC.Wnf.IntervalEnv)
     (tier2 : Expr → Sym.SymM (Option Expr)) : Sym.SymM (Expr × Option Expr) :=
   mvarId.withContext do
-    let origIdx ← instantiateMVars idx
-    let mut cur := origIdx
-    let mut pfAcc? : Option Expr := none
-    let mut lastWraps : Array FC.Wnf.RetainedWrap := #[]
-    for _ in [:2] do
-      let (next, pf?, activeWraps) ← FC.Wnf.wnfExprSym cur env tier2
-      let some pf := pf? | break
-      if next == cur then break
-      let pfTyped ← mkExpectedTypeHint pf (← mkEq cur next)
-      pfAcc? ← match pfAcc? with
-        | none => pure (some pfTyped)
-        | some acc => pure (some (← mkEqTrans acc pfTyped))
-      cur := next
-      lastWraps := activeWraps
+    let origIdx ← FC.instMeta idx
+    let (cur, pfAcc?, lastWraps) ← wnfCanonLoop env tier2 2 origIdx none #[]
     let some pfAcc := pfAcc? | return (origIdx, none)
     if cur == origIdx then return (origIdx, none)
     if !lastWraps.isEmpty && !(cur.isRawNatLit || cur.nat?.isSome) &&
@@ -573,7 +693,7 @@ private def mkCanonListSetIdxFactory (egoal? : Option Meta.Grind.Goal) :
   let envCacheRef ← IO.mkRef (none : Option (MVarId × FC.Wnf.IntervalEnv))
   let tier2For ← FC.Wnf.mkGrindTier2Factory egoal?
   return fun mvarId idx => do
-    let idx ← instantiateMVars idx
+    let idx ← FC.instMeta idx
     if idx.isRawNatLit || idx.nat?.isSome then
       return (idx, none)
     let env ← match ← envCacheRef.get with
@@ -592,7 +712,5 @@ private def mkCanonListSetIdxFactory (egoal? : Option Meta.Grind.Goal) :
 initialize
   FC.listSetChainEqHookRef.set FC.proveListSetChainEq?
   FC.foldPkIdxCanonHookRef.set mkCanonListSetIdxFactory
-
-end
 
 end

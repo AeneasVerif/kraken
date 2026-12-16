@@ -11,12 +11,13 @@ import LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiCert
 import LeanQbe.T.Examples.BRep.Amd64.NativeBRepProfilesCert
 import LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert
 import LeanQbe.T.Examples.BRep.Amd64.NativeBRepRurNfp
+import LeanQbe.T.Examples.BRep.Amd64.NativeBRepBsp3D
 import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk
 import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk
 
 /-!
 Standalone unified emitter invoked via `lake env lean --run scripts/EmitBRepAsm.lean`:
-emits kernel-verified SysV x86-64 `.byte` machine-code assembly directly from ALL 11
+emits kernel-verified SysV x86-64 `.byte` machine-code assembly directly from ALL 12
 closed host-free `Realization byteSem` `CodeImage`s (`<= std3`, `0 sorry`, `0` relocations):
 * `pure_gpr_full`     (`NativeBRepPureGprFull.brepPureGprFullImg`, 43 exported fns)
 * `exact_rat`         (`NativeBRepExactRat.brepExactRatImg`, 21 exported fns)
@@ -27,6 +28,7 @@ closed host-free `Realization byteSem` `CodeImage`s (`<= std3`, `0 sorry`, `0` r
 * `profiles_cert`     (`NativeBRepProfilesCert.brepProfilesCertImg`, 9 exported fns)
 * `bezier_cert`       (`NativeBRepBezierCert.brepBezierCertImg`, 5 exported fns)
 * `rur_nfp`           (`NativeBRepRurNfp.brepRurNfpImg`, 23 exported fns / 349 total)
+* `bsp3d`             (`NativeBRepBsp3D.brepBsp3DImg`, 10 exported fns / 12 total)
 * `slvs1_krawczyk`    (`NativeSlvs1Krawczyk.slvs1KrawczykImg`, 3 exported fns)
 * `slvs2_krawczyk`    (`NativeSlvs2Krawczyk.slvs2KrawczykImg`, 6 exported fns / 56 total)
 
@@ -55,6 +57,7 @@ private def directTargets : List TargetDesc :=
   let imgProf := LeanQbe.T.Examples.BRep.Amd64.NativeBRepProfilesCert.brepProfilesCertImg
   let imgBez := LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert.brepBezierCertImg
   let imgRurNfp := LeanQbe.T.Examples.BRep.Amd64.NativeBRepRurNfp.brepRurNfpImg
+  let imgBsp3d := LeanQbe.T.Examples.BRep.Amd64.NativeBRepBsp3D.brepBsp3DImg
   let imgSlvs := LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk.slvs1KrawczykImg
   let imgSlvs2 := LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.slvs2KrawczykImg
   [ { name := "pure_gpr_full"
@@ -111,6 +114,12 @@ private def directTargets : List TargetDesc :=
       defaultFile := "verified_brep_rur_nfp_x64.S"
       bytes := imgRurNfp.text
       entries := imgRurNfp.entries }
+  , { name := "bsp3d"
+      thmName := "LeanQbe.T.Examples.BRep.Amd64.NativeBRepBsp3D.brepBsp3DReal"
+      baseSym := "brep_bsp3d_img_base"
+      defaultFile := "verified_brep_bsp3d_x64.S"
+      bytes := imgBsp3d.text
+      entries := imgBsp3d.entries }
   , { name := "slvs1_krawczyk"
       thmName := "LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk.slvs1KrawczykReal"
       baseSym := "slvs1_krawczyk_img_base"

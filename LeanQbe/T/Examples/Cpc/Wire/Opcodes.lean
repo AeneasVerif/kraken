@@ -22,7 +22,12 @@ entries inside unused slots; existing numeric codes must never be renumbered or 
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option backward.match.sparseCases false
 set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
 namespace LeanQbe.T.Examples.Cpc.Wire
 
@@ -185,7 +190,81 @@ inductive NodeOp where
   | reComp
   | reRange
   | reDiff
-  deriving DecidableEq, BEq, Inhabited
+
+protected def NodeOp.ctorIdx (x : NodeOp) : Nat :=
+  NodeOp.casesOn x (nat_lit 0) (nat_lit 1) (nat_lit 2) (nat_lit 3) (nat_lit 4) (nat_lit 5)
+    (nat_lit 6) (nat_lit 7) (nat_lit 8) (nat_lit 9) (nat_lit 10) (nat_lit 11) (nat_lit 12)
+    (nat_lit 13) (nat_lit 14) (nat_lit 15) (nat_lit 16) (nat_lit 17) (nat_lit 18) (nat_lit 19)
+    (nat_lit 20) (nat_lit 21) (nat_lit 22) (nat_lit 23) (nat_lit 24) (nat_lit 25) (nat_lit 26)
+    (nat_lit 27) (nat_lit 28) (nat_lit 29) (nat_lit 30) (nat_lit 31) (nat_lit 32) (nat_lit 33)
+    (nat_lit 34) (nat_lit 35) (nat_lit 36) (nat_lit 37) (nat_lit 38) (nat_lit 39) (nat_lit 40)
+    (nat_lit 41) (nat_lit 42) (nat_lit 43) (nat_lit 44) (nat_lit 45) (nat_lit 46) (nat_lit 47)
+    (nat_lit 48) (nat_lit 49) (nat_lit 50) (nat_lit 51) (nat_lit 52) (nat_lit 53) (nat_lit 54)
+    (nat_lit 55) (nat_lit 56) (nat_lit 57) (nat_lit 58) (nat_lit 59) (nat_lit 60) (nat_lit 61)
+    (nat_lit 62) (nat_lit 63) (nat_lit 64) (nat_lit 65) (nat_lit 66) (nat_lit 67) (nat_lit 68)
+    (nat_lit 69) (nat_lit 70) (nat_lit 71) (nat_lit 72) (nat_lit 73) (nat_lit 74) (nat_lit 75)
+    (nat_lit 76) (nat_lit 77) (nat_lit 78) (nat_lit 79) (nat_lit 80) (nat_lit 81) (nat_lit 82)
+    (nat_lit 83) (nat_lit 84) (nat_lit 85) (nat_lit 86) (nat_lit 87) (nat_lit 88) (nat_lit 89)
+    (nat_lit 90) (nat_lit 91) (nat_lit 92) (nat_lit 93) (nat_lit 94) (nat_lit 95) (nat_lit 96)
+    (nat_lit 97) (nat_lit 98) (nat_lit 99) (nat_lit 100) (nat_lit 101) (nat_lit 102)
+    (nat_lit 103) (nat_lit 104) (nat_lit 105) (nat_lit 106) (nat_lit 107) (nat_lit 108)
+    (nat_lit 109) (nat_lit 110) (nat_lit 111) (nat_lit 112) (nat_lit 113) (nat_lit 114)
+    (nat_lit 115) (nat_lit 116) (nat_lit 117) (nat_lit 118) (nat_lit 119) (nat_lit 120)
+    (nat_lit 121) (nat_lit 122) (nat_lit 123) (nat_lit 124) (nat_lit 125) (nat_lit 126)
+    (nat_lit 127) (nat_lit 128) (nat_lit 129) (nat_lit 130) (nat_lit 131) (nat_lit 132)
+    (nat_lit 133) (nat_lit 134) (nat_lit 135) (nat_lit 136) (nat_lit 137) (nat_lit 138)
+    (nat_lit 139) (nat_lit 140) (nat_lit 141) (nat_lit 142) (nat_lit 143) (nat_lit 144)
+    (nat_lit 145)
+
+end
+
+private def NodeOp.ofNatRows : Array (Array NodeOp) :=
+  Array.mk
+    [Array.mk [.symRef, .symApp, .boolTrue, .boolFalse, .intPos, .intNeg, .bvLit, .strLit,
+       .not, .and, .or, .xor, .implies, .eq, .distinct, .ite],
+     Array.mk [.intNegOp, .intAbs, .intAdd, .intSub, .intMul, .intDiv, .intMod, .intDivTotal,
+       .intModTotal, .intLe, .intLt, .intGe, .intGt, .intPow2, .intLog2, .intIsPow2],
+     Array.mk [.toReal, .toInt, .isInt, .realNegOp, .realAbs, .realAdd, .realSub, .realMul,
+       .realDiv, .realDivTotal, .realLe, .realLt, .realGe, .realGt, .realLit, .bvnot],
+     Array.mk [.bvneg, .bvnego, .bvand, .bvor, .bvxor, .bvnand, .bvnor, .bvxnor, .bvadd,
+       .bvsub, .bvmul, .bvudiv, .bvurem, .bvsdiv, .bvsrem, .bvsmod],
+     Array.mk [.bvshl, .bvlshr, .bvashr, .bvcomp, .bvconcat, .bvextract, .bvZeroExtend,
+       .bvSignExtend, .bvRepeat, .bvRotateLeft, .bvRotateRight, .bvult, .bvule, .bvugt, .bvuge,
+       .bvslt],
+     Array.mk [.bvsle, .bvsgt, .bvsge, .bvuaddo, .bvsaddo, .bvumulo, .bvsmulo, .bvusubo,
+       .bvssubo, .bvsdivo, .intToBv, .ubvToInt, .sbvToInt, .bvSize, .arraySelect, .arrayStore],
+     Array.mk [.arrayConst, .purify, .intDivByZero, .modByZero, .realDivByZero, .arrayDeqDiff,
+       .quantSkolemize, .forallOp, .existsOp, .lambdaOp, .dtTester, .dtUpdater, .seqEmpty,
+       .seqUnit, .seqConcat, .seqLen],
+     Array.mk [.seqExtract, .seqIndexOf, .seqAt, .seqNth, .seqContains, .seqPrefixOf,
+       .seqSuffixOf, .seqReplace, .seqReplaceAll, .seqUpdate, .seqRev, .strLt, .strLe,
+       .strToCode, .strFromCode, .strToInt],
+     Array.mk [.strFromInt, .strToUpper, .strToLower, .strIsDigit, .strInRe, .strToRe, .reNone,
+       .reAll, .reAllChar, .reConcat, .reUnion, .reInter, .reStar, .rePlus, .reOpt, .reComp],
+     Array.mk [.reRange, .reDiff]]
+
+public section
+
+def NodeOp.ofNat (n : Nat) : NodeOp :=
+  (NodeOp.ofNatRows.getD (n >>> 4) (Array.mk [])).getD (n &&& 15) .symRef
+
+theorem NodeOp.ofNat_ctorIdx (x : NodeOp) : NodeOp.ofNat x.ctorIdx = x := by
+  cases x <;> rfl
+
+end
+
+@[expose] public section
+
+instance instDecidableEqNodeOp : DecidableEq NodeOp := fun x y =>
+  if h : x.ctorIdx = y.ctorIdx then
+    isTrue ((NodeOp.ofNat_ctorIdx x).symm.trans
+      ((congrArg NodeOp.ofNat h).trans (NodeOp.ofNat_ctorIdx y)))
+  else
+    isFalse fun heq => h (congrArg NodeOp.ctorIdx heq)
+
+instance instBEqNodeOp : BEq NodeOp := ⟨fun x y => x.ctorIdx == y.ctorIdx⟩
+
+instance instInhabitedNodeOp : Inhabited NodeOp := ⟨.symRef⟩
 
 /-- Wire `u16` code for `NodeOp`. Append-only; never renumber existing entries. -/
 def NodeOp.toUInt16 (op : NodeOp) : UInt16 :=
@@ -216,9 +295,8 @@ def NodeOp.toUInt16 (op : NodeOp) : UInt16 :=
     0x00C4 0x00C5 0x00C6 0x00C7 0x00C8 0x00C9 0x00CA 0x00CB 0x00CC 0x00CD
     0x00CE 0x00CF 0x00D0 0x00D1 0x00D2 0x00D3 0x00D4 0x00D5
 
-/-- Decode a wire `u16` code into `NodeOp`, failing closed on unassigned codes. -/
-def NodeOp.ofUInt16? (u : UInt16) : Option NodeOp :=
-  ((Array.mk
+def NodeOp.ofUInt16Rows : Array (Array (Option NodeOp)) :=
+  Array.mk
     [Array.mk [some .symRef, some .symApp, some .boolTrue, some .boolFalse, some .intPos,
        some .intNeg, some .bvLit, some .strLit, some .not, some .and, some .or, some .xor,
        some .implies, some .eq, some .distinct, some .ite],
@@ -252,7 +330,11 @@ def NodeOp.ofUInt16? (u : UInt16) : Option NodeOp :=
        some .strToUpper, some .strToLower, some .strIsDigit, some .strInRe, some .strToRe,
        some .reNone, some .reAll, some .reAllChar, some .reConcat, some .reUnion, some .reInter],
      Array.mk [some .reStar, some .rePlus, some .reOpt, some .reComp, some .reRange,
-       some .reDiff]]).getD (u.toNat >>> 4) (Array.mk [])).getD (u.toNat &&& 15) none
+       some .reDiff]]
+
+/-- Decode a wire `u16` code into `NodeOp`, failing closed on unassigned codes. -/
+def NodeOp.ofUInt16? (u : UInt16) : Option NodeOp :=
+  (NodeOp.ofUInt16Rows.getD (u.toNat >>> 4) (Array.mk [])).getD (u.toNat &&& 15) none
 
 end
 
@@ -455,7 +537,88 @@ inductive StepOp where
   | stringReduction
   | reUnfoldPos
   | reUnfoldNeg
-  deriving DecidableEq, BEq, Inhabited
+
+protected def StepOp.ctorIdx (x : StepOp) : Nat :=
+  StepOp.casesOn x (nat_lit 0) (nat_lit 1) (nat_lit 2) (nat_lit 3) (nat_lit 4) (nat_lit 5)
+    (nat_lit 6) (nat_lit 7) (nat_lit 8) (nat_lit 9) (nat_lit 10) (nat_lit 11) (nat_lit 12)
+    (nat_lit 13) (nat_lit 14) (nat_lit 15) (nat_lit 16) (nat_lit 17) (nat_lit 18) (nat_lit 19)
+    (nat_lit 20) (nat_lit 21) (nat_lit 22) (nat_lit 23) (nat_lit 24) (nat_lit 25) (nat_lit 26)
+    (nat_lit 27) (nat_lit 28) (nat_lit 29) (nat_lit 30) (nat_lit 31) (nat_lit 32) (nat_lit 33)
+    (nat_lit 34) (nat_lit 35) (nat_lit 36) (nat_lit 37) (nat_lit 38) (nat_lit 39) (nat_lit 40)
+    (nat_lit 41) (nat_lit 42) (nat_lit 43) (nat_lit 44) (nat_lit 45) (nat_lit 46) (nat_lit 47)
+    (nat_lit 48) (nat_lit 49) (nat_lit 50) (nat_lit 51) (nat_lit 52) (nat_lit 53) (nat_lit 54)
+    (nat_lit 55) (nat_lit 56) (nat_lit 57) (nat_lit 58) (nat_lit 59) (nat_lit 60) (nat_lit 61)
+    (nat_lit 62) (nat_lit 63) (nat_lit 64) (nat_lit 65) (nat_lit 66) (nat_lit 67) (nat_lit 68)
+    (nat_lit 69) (nat_lit 70) (nat_lit 71) (nat_lit 72) (nat_lit 73) (nat_lit 74) (nat_lit 75)
+    (nat_lit 76) (nat_lit 77) (nat_lit 78) (nat_lit 79) (nat_lit 80) (nat_lit 81) (nat_lit 82)
+    (nat_lit 83) (nat_lit 84) (nat_lit 85) (nat_lit 86) (nat_lit 87) (nat_lit 88) (nat_lit 89)
+    (nat_lit 90) (nat_lit 91) (nat_lit 92) (nat_lit 93) (nat_lit 94) (nat_lit 95) (nat_lit 96)
+    (nat_lit 97) (nat_lit 98) (nat_lit 99) (nat_lit 100) (nat_lit 101) (nat_lit 102)
+    (nat_lit 103) (nat_lit 104) (nat_lit 105) (nat_lit 106) (nat_lit 107) (nat_lit 108)
+    (nat_lit 109) (nat_lit 110) (nat_lit 111) (nat_lit 112) (nat_lit 113) (nat_lit 114)
+    (nat_lit 115) (nat_lit 116) (nat_lit 117) (nat_lit 118) (nat_lit 119) (nat_lit 120)
+    (nat_lit 121) (nat_lit 122) (nat_lit 123) (nat_lit 124) (nat_lit 125) (nat_lit 126)
+    (nat_lit 127) (nat_lit 128) (nat_lit 129) (nat_lit 130) (nat_lit 131) (nat_lit 132)
+    (nat_lit 133) (nat_lit 134) (nat_lit 135) (nat_lit 136) (nat_lit 137) (nat_lit 138)
+    (nat_lit 139) (nat_lit 140) (nat_lit 141) (nat_lit 142) (nat_lit 143) (nat_lit 144)
+
+end
+
+private def StepOp.ofNatRows : Array (Array StepOp) :=
+  Array.mk
+    [Array.mk [.assume, .lemma, .push, .pop, .refl, .symm, .trans, .cong, .naryCong,
+       .eqResolve, .trueIntro, .trueElim, .falseIntro, .falseElim, .eqRefl, .andIntro],
+     Array.mk [.andElim, .impliesElim, .modusPonens, .contra, .split, .notNotElim, .notAnd,
+       .notOrElim, .notImpliesElim1, .notImpliesElim2, .equivElim1, .equivElim2,
+       .notEquivElim1, .notEquivElim2, .xorElim1, .xorElim2],
+     Array.mk [.notXorElim1, .notXorElim2, .iteElim1, .iteElim2, .notIteElim1, .notIteElim2,
+       .processScope, .iteEq, .boolDoubleNotElim, .boolImplFalse1, .boolImplTrue2,
+       .iteElseFalse, .cnfAndPos, .cnfAndNeg, .cnfOrPos, .cnfOrNeg],
+     Array.mk [.cnfImpliesPos, .cnfImpliesNeg1, .cnfImpliesNeg2, .cnfEquivPos1, .cnfEquivPos2,
+       .cnfEquivNeg1, .cnfEquivNeg2, .cnfXorPos1, .cnfXorPos2, .cnfXorNeg1, .cnfXorNeg2,
+       .cnfItePos1, .cnfItePos2, .cnfItePos3, .cnfIteNeg1, .cnfIteNeg2],
+     Array.mk [.cnfIteNeg3, .resolution, .chainResolution, .chainMResolution, .factoring,
+       .reordering, .eval1, .distinctValues, .distinctCardConflict, .absorb, .rare, .subAc,
+       .subCc, .subLrat, .subLfk, .subBvp],
+     Array.mk [.subCrp, .subLia, .subArt, .arithSumUb, .arithMultPos, .arithMultNeg,
+       .intTightUb, .intTightLb, .arithTrichotomy, .arithMultSign, .arithMultTangent,
+       .arithMultAbsComparison, .arithIntEqConflict, .bvRepeatElim, .bvBitwiseSlicing,
+       .bvUmuloElim],
+     Array.mk [.bvSmuloElim, .bvConcatMergeConst, .ubvToIntElim, .intToBvElim, .ufInt2BvBv2Nat,
+       .ufBv2NatGeqElim, .ufSbvToIntElim, .bvMultSltMult1, .bvMultSltMult2,
+       .bvExtractMultLeadingBit, .arraysReadOverWrite, .arraysReadOverWriteContra,
+       .arraysReadOverWrite1, .arraysExt, .instantiate, .skolemize],
+     Array.mk [.skolemIntro, .alphaEquiv, .betaReduce, .existsElim, .gen, .quantVarReordering,
+       .quantUnusedVars, .quantMergePrenex, .quantMiniscopeAnd, .quantMiniscopeOr,
+       .quantMiniscopeIte, .quantVarElimEq, .quantDtSplit, .dtSplit, .dtInjective, .dtClash],
+     Array.mk [.dtCollapseSelector, .dtCollapseTester, .dtCollapseUpdater, .dtCycle,
+       .dtTesterSplit, .dtConsEq, .dtUpdaterElim, .stringLengthPos, .stringLengthNonEmpty,
+       .stringCodeInj, .stringSeqUnitInj, .stringDecompose, .stringExt, .stringConcatEq,
+       .stringReduction, .reUnfoldPos],
+     Array.mk [.reUnfoldNeg]]
+
+public section
+
+def StepOp.ofNat (n : Nat) : StepOp :=
+  (StepOp.ofNatRows.getD (n >>> 4) (Array.mk [])).getD (n &&& 15) .assume
+
+theorem StepOp.ofNat_ctorIdx (x : StepOp) : StepOp.ofNat x.ctorIdx = x := by
+  cases x <;> rfl
+
+end
+
+@[expose] public section
+
+instance instDecidableEqStepOp : DecidableEq StepOp := fun x y =>
+  if h : x.ctorIdx = y.ctorIdx then
+    isTrue ((StepOp.ofNat_ctorIdx x).symm.trans
+      ((congrArg StepOp.ofNat h).trans (StepOp.ofNat_ctorIdx y)))
+  else
+    isFalse fun heq => h (congrArg StepOp.ctorIdx heq)
+
+instance instBEqStepOp : BEq StepOp := ⟨fun x y => x.ctorIdx == y.ctorIdx⟩
+
+instance instInhabitedStepOp : Inhabited StepOp := ⟨.assume⟩
 
 /-- Wire `u16` opcode for `StepOp`. Append-only; never renumber existing entries. -/
 def StepOp.toUInt16 (op : StepOp) : UInt16 :=
@@ -492,9 +655,8 @@ def StepOp.toUInt16 (op : StepOp) : UInt16 :=
     -- Strings & Regex
     0x00E0 0x00E1 0x00E2 0x00E3 0x00E4 0x00E5 0x00E6 0x00E7 0x00E8 0x00E9
 
-/-- Decode a wire `u16` opcode into `StepOp`, failing closed on `0x0000` and unassigned codes. -/
-def StepOp.ofUInt16? (u : UInt16) : Option StepOp :=
-  ((Array.mk
+def StepOp.ofUInt16Rows : Array (Array (Option StepOp)) :=
+  Array.mk
     [Array.mk [none, some .assume, some .lemma, some .push, some .pop],
      Array.mk [some .refl, some .symm, some .trans, some .cong, some .naryCong, some .eqResolve,
        some .trueIntro, some .trueElim, some .falseIntro, some .falseElim, some .eqRefl],
@@ -534,8 +696,11 @@ def StepOp.ofUInt16? (u : UInt16) : Option StepOp :=
        some .dtConsEq, some .dtUpdaterElim],
      Array.mk [some .stringLengthPos, some .stringLengthNonEmpty, some .stringCodeInj,
        some .stringSeqUnitInj, some .stringDecompose, some .stringExt, some .stringConcatEq,
-       some .stringReduction, some .reUnfoldPos, some .reUnfoldNeg]]).getD
-    (u.toNat >>> 4) (Array.mk [])).getD (u.toNat &&& 15) none
+       some .stringReduction, some .reUnfoldPos, some .reUnfoldNeg]]
+
+/-- Decode a wire `u16` opcode into `StepOp`, failing closed on `0x0000` and unassigned codes. -/
+def StepOp.ofUInt16? (u : UInt16) : Option StepOp :=
+  (StepOp.ofUInt16Rows.getD (u.toNat >>> 4) (Array.mk [])).getD (u.toNat &&& 15) none
 
 end
 
@@ -570,7 +735,32 @@ inductive RareOp where
   | width -- `0x0E`: `WIDTH rn r` (numeric reg := bit-width of term `r`)
   | gnum  -- `0x0F`: `GNUM rel e1 e2` (numeric guard)
   | glit  -- `0x10`: `GLIT p r e` (wide-literal limb predicate)
-  deriving DecidableEq, BEq, Inhabited
+
+protected def RareOp.ctorIdx (x : RareOp) : Nat :=
+  RareOp.casesOn x (nat_lit 0) (nat_lit 1) (nat_lit 2) (nat_lit 3) (nat_lit 4) (nat_lit 5)
+    (nat_lit 6) (nat_lit 7) (nat_lit 8) (nat_lit 9) (nat_lit 10) (nat_lit 11) (nat_lit 12)
+    (nat_lit 13) (nat_lit 14) (nat_lit 15) (nat_lit 16)
+
+def RareOp.ofNatArr : Array RareOp :=
+  Array.mk [.endOp, .concl, .prem, .var, .app, .appv, .list, .const, .num, .numx, .bvlit, .bvx,
+    .sort, .numv, .width, .gnum, .glit]
+
+def RareOp.ofNat (n : Nat) : RareOp :=
+  RareOp.ofNatArr.getD n .endOp
+
+theorem RareOp.ofNat_ctorIdx (x : RareOp) : RareOp.ofNat x.ctorIdx = x := by
+  cases x <;> rfl
+
+instance instDecidableEqRareOp : DecidableEq RareOp := fun x y =>
+  if h : x.ctorIdx = y.ctorIdx then
+    isTrue ((RareOp.ofNat_ctorIdx x).symm.trans
+      ((congrArg RareOp.ofNat h).trans (RareOp.ofNat_ctorIdx y)))
+  else
+    isFalse fun heq => h (congrArg RareOp.ctorIdx heq)
+
+instance instBEqRareOp : BEq RareOp := ⟨fun x y => x.ctorIdx == y.ctorIdx⟩
+
+instance instInhabitedRareOp : Inhabited RareOp := ⟨.endOp⟩
 
 /-- Wire `u8` opcode for `RareOp`. -/
 def RareOp.toUInt8 (op : RareOp) : UInt8 := UInt8.ofNat op.ctorIdx
@@ -594,7 +784,30 @@ end
 /-- RARE RPN numeric expression sub-opcodes (Ruling 4). -/
 inductive RareExprOp where
   | pushr | pushi | add | sub | mul | pow2 | div | mod
-  deriving DecidableEq, BEq, Inhabited
+
+protected def RareExprOp.ctorIdx (x : RareExprOp) : Nat :=
+  RareExprOp.casesOn x (nat_lit 0) (nat_lit 1) (nat_lit 2) (nat_lit 3) (nat_lit 4) (nat_lit 5)
+    (nat_lit 6) (nat_lit 7)
+
+def RareExprOp.ofNatArr : Array RareExprOp :=
+  Array.mk [.pushr, .pushi, .add, .sub, .mul, .pow2, .div, .mod]
+
+def RareExprOp.ofNat (n : Nat) : RareExprOp :=
+  RareExprOp.ofNatArr.getD n .pushr
+
+theorem RareExprOp.ofNat_ctorIdx (x : RareExprOp) : RareExprOp.ofNat x.ctorIdx = x := by
+  cases x <;> rfl
+
+instance instDecidableEqRareExprOp : DecidableEq RareExprOp := fun x y =>
+  if h : x.ctorIdx = y.ctorIdx then
+    isTrue ((RareExprOp.ofNat_ctorIdx x).symm.trans
+      ((congrArg RareExprOp.ofNat h).trans (RareExprOp.ofNat_ctorIdx y)))
+  else
+    isFalse fun heq => h (congrArg RareExprOp.ctorIdx heq)
+
+instance instBEqRareExprOp : BEq RareExprOp := ⟨fun x y => x.ctorIdx == y.ctorIdx⟩
+
+instance instInhabitedRareExprOp : Inhabited RareExprOp := ⟨.pushr⟩
 
 def RareExprOp.toUInt8 (op : RareExprOp) : UInt8 := UInt8.ofNat op.ctorIdx
 
@@ -604,7 +817,29 @@ def RareExprOp.ofUInt8? (u : UInt8) : Option RareExprOp :=
 /-- RARE numeric guard relation codes (`GNUM`, Ruling 4). -/
 inductive RareRel where
   | eq | ne | lt | le
-  deriving DecidableEq, BEq, Inhabited
+
+protected def RareRel.ctorIdx (x : RareRel) : Nat :=
+  RareRel.casesOn x (nat_lit 0) (nat_lit 1) (nat_lit 2) (nat_lit 3)
+
+def RareRel.ofNatArr : Array RareRel :=
+  Array.mk [.eq, .ne, .lt, .le]
+
+def RareRel.ofNat (n : Nat) : RareRel :=
+  RareRel.ofNatArr.getD n .eq
+
+theorem RareRel.ofNat_ctorIdx (x : RareRel) : RareRel.ofNat x.ctorIdx = x := by
+  cases x <;> rfl
+
+instance instDecidableEqRareRel : DecidableEq RareRel := fun x y =>
+  if h : x.ctorIdx = y.ctorIdx then
+    isTrue ((RareRel.ofNat_ctorIdx x).symm.trans
+      ((congrArg RareRel.ofNat h).trans (RareRel.ofNat_ctorIdx y)))
+  else
+    isFalse fun heq => h (congrArg RareRel.ctorIdx heq)
+
+instance instBEqRareRel : BEq RareRel := ⟨fun x y => x.ctorIdx == y.ctorIdx⟩
+
+instance instInhabitedRareRel : Inhabited RareRel := ⟨.eq⟩
 
 def RareRel.toUInt8 (op : RareRel) : UInt8 := UInt8.ofNat op.ctorIdx
 
@@ -614,7 +849,30 @@ def RareRel.ofUInt8? (u : UInt8) : Option RareRel :=
 /-- RARE wide-literal predicate codes (`GLIT`, Ruling 4). -/
 inductive RareLitPred where
   | zero | one | ones | pow2 | pos | neg | odd | eqNum
-  deriving DecidableEq, BEq, Inhabited
+
+protected def RareLitPred.ctorIdx (x : RareLitPred) : Nat :=
+  RareLitPred.casesOn x (nat_lit 0) (nat_lit 1) (nat_lit 2) (nat_lit 3) (nat_lit 4) (nat_lit 5)
+    (nat_lit 6) (nat_lit 7)
+
+def RareLitPred.ofNatArr : Array RareLitPred :=
+  Array.mk [.zero, .one, .ones, .pow2, .pos, .neg, .odd, .eqNum]
+
+def RareLitPred.ofNat (n : Nat) : RareLitPred :=
+  RareLitPred.ofNatArr.getD n .zero
+
+theorem RareLitPred.ofNat_ctorIdx (x : RareLitPred) : RareLitPred.ofNat x.ctorIdx = x := by
+  cases x <;> rfl
+
+instance instDecidableEqRareLitPred : DecidableEq RareLitPred := fun x y =>
+  if h : x.ctorIdx = y.ctorIdx then
+    isTrue ((RareLitPred.ofNat_ctorIdx x).symm.trans
+      ((congrArg RareLitPred.ofNat h).trans (RareLitPred.ofNat_ctorIdx y)))
+  else
+    isFalse fun heq => h (congrArg RareLitPred.ctorIdx heq)
+
+instance instBEqRareLitPred : BEq RareLitPred := ⟨fun x y => x.ctorIdx == y.ctorIdx⟩
+
+instance instInhabitedRareLitPred : Inhabited RareLitPred := ⟨.zero⟩
 
 def RareLitPred.toUInt8 (op : RareLitPred) : UInt8 := UInt8.ofNat op.ctorIdx
 
@@ -624,7 +882,29 @@ def RareLitPred.ofUInt8? (u : UInt8) : Option RareLitPred :=
 /-- RARE computed bit-vector literal kinds (`BVX`, Ruling 4). -/
 inductive RareBvxKind where
   | val | zero | ones | pow2 | negPow2
-  deriving DecidableEq, BEq, Inhabited
+
+protected def RareBvxKind.ctorIdx (x : RareBvxKind) : Nat :=
+  RareBvxKind.casesOn x (nat_lit 0) (nat_lit 1) (nat_lit 2) (nat_lit 3) (nat_lit 4)
+
+def RareBvxKind.ofNatArr : Array RareBvxKind :=
+  Array.mk [.val, .zero, .ones, .pow2, .negPow2]
+
+def RareBvxKind.ofNat (n : Nat) : RareBvxKind :=
+  RareBvxKind.ofNatArr.getD n .val
+
+theorem RareBvxKind.ofNat_ctorIdx (x : RareBvxKind) : RareBvxKind.ofNat x.ctorIdx = x := by
+  cases x <;> rfl
+
+instance instDecidableEqRareBvxKind : DecidableEq RareBvxKind := fun x y =>
+  if h : x.ctorIdx = y.ctorIdx then
+    isTrue ((RareBvxKind.ofNat_ctorIdx x).symm.trans
+      ((congrArg RareBvxKind.ofNat h).trans (RareBvxKind.ofNat_ctorIdx y)))
+  else
+    isFalse fun heq => h (congrArg RareBvxKind.ctorIdx heq)
+
+instance instBEqRareBvxKind : BEq RareBvxKind := ⟨fun x y => x.ctorIdx == y.ctorIdx⟩
+
+instance instInhabitedRareBvxKind : Inhabited RareBvxKind := ⟨.val⟩
 
 def RareBvxKind.toUInt8 (op : RareBvxKind) : UInt8 := UInt8.ofNat op.ctorIdx
 
@@ -634,7 +914,30 @@ def RareBvxKind.ofUInt8? (u : UInt8) : Option RareBvxKind :=
 /-- RARE sort guard kinds (`SORT`, Ruling 4). -/
 inductive RareSortGuard where
   | bool | int | real | bv | same | seq
-  deriving DecidableEq, BEq, Inhabited
+
+protected def RareSortGuard.ctorIdx (x : RareSortGuard) : Nat :=
+  RareSortGuard.casesOn x (nat_lit 0) (nat_lit 1) (nat_lit 2) (nat_lit 3) (nat_lit 4)
+    (nat_lit 5)
+
+def RareSortGuard.ofNatArr : Array RareSortGuard :=
+  Array.mk [.bool, .int, .real, .bv, .same, .seq]
+
+def RareSortGuard.ofNat (n : Nat) : RareSortGuard :=
+  RareSortGuard.ofNatArr.getD n .bool
+
+theorem RareSortGuard.ofNat_ctorIdx (x : RareSortGuard) : RareSortGuard.ofNat x.ctorIdx = x := by
+  cases x <;> rfl
+
+instance instDecidableEqRareSortGuard : DecidableEq RareSortGuard := fun x y =>
+  if h : x.ctorIdx = y.ctorIdx then
+    isTrue ((RareSortGuard.ofNat_ctorIdx x).symm.trans
+      ((congrArg RareSortGuard.ofNat h).trans (RareSortGuard.ofNat_ctorIdx y)))
+  else
+    isFalse fun heq => h (congrArg RareSortGuard.ctorIdx heq)
+
+instance instBEqRareSortGuard : BEq RareSortGuard := ⟨fun x y => x.ctorIdx == y.ctorIdx⟩
+
+instance instInhabitedRareSortGuard : Inhabited RareSortGuard := ⟨.bool⟩
 
 def RareSortGuard.toUInt8 (op : RareSortGuard) : UInt8 := UInt8.ofNat op.ctorIdx
 

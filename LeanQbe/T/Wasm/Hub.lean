@@ -3,7 +3,6 @@ module
 public import LeanQbe.T.Wasm.Ast
 public import LeanQbe.T.Wasm.BinaryProv
 public import LeanQbe.T.Wasm.BulkAudit
-public import LeanQbe.T.Wasm.BulkLower
 public import LeanQbe.T.Wasm.BulkLowerCore
 public import LeanQbe.T.Wasm.BulkLowerSupport
 public import LeanQbe.T.Wasm.BulkLowerWf

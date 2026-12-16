@@ -18,9 +18,15 @@ public import LeanQbe.T.Examples.Kissat.Spec.Internal
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten
 public import LeanQbe.T.Examples.Kissat.Spec.Search
 import LeanQbe.T.Examples.Cec.Proofs.Header
-import LeanQbe.T.Examples.Cec.Proofs.AigStrash
+import LeanQbe.T.Examples.Cec.Proofs.AigStrash.cec_mk_and
+import LeanQbe.T.Examples.Cec.Proofs.AigStrash.cec_aig_xor
+import LeanQbe.T.Examples.Cec.Proofs.AigStrash.cec_aig_or
+import LeanQbe.T.Examples.Cec.Proofs.AigStrash.cec_strash_step
 import LeanQbe.T.Examples.Cec.Proofs.ConeSat
-import LeanQbe.T.Examples.Cec.Proofs.ConeSim
+import LeanQbe.T.Examples.Cec.Proofs.ConeSim.cec_sim_cut_word
+import LeanQbe.T.Examples.Cec.Proofs.ConeSim.cec_sim_map_cut_cone
+import LeanQbe.T.Examples.Cec.Proofs.ConeSim.cec_sim_chunk
+import LeanQbe.T.Examples.Cec.Proofs.ConeSim.cec_check_equiv_sim
 import LeanQbe.T.Examples.Cec.Proofs.Driver
 
 /-!
@@ -34,6 +40,71 @@ extern rows, `0` waivers, `0` `Kissat.Proof.*` imports, `0` `public section`) an
 -/
 
 set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.Cec.Proofs.AigStrash
+
+open LeanQbe.T
+open LeanQbe.T.Examples.Cec.Src.AigStrash
+open LeanQbe.T.Examples.Cec.Spec.AigStrash
+open LeanQbe.T.Examples.Cec.Spec.Header
+
+@[expose] public def deps : List SpecEntry :=
+  [ ⟨"cec_subst_lit", [i64, i32], [i32], cecSubstLitSpec, true⟩
+  , ⟨"bv_hash_pair", [i32, i32], [i32], cecBvHashPairSpec, true⟩ ]
+
+public theorem specs_sigs :
+    Spec.AigStrash.specs.map SpecEntry.sig = cec_strash_fns.map Fn.sig := rfl
+
+public theorem cert :
+    SegCert deps cec_strash_fns Spec.AigStrash.specs := by
+  intro Γ hDeps hSat
+  have hMkAnd := hSat.has (List.mem_of_getElem? (i := 0) rfl) (by xfree)
+  exact ⟨⟨⟨rfl, rfl, rfl⟩,
+      cec_mk_and_wp Γ (hDeps.has (List.mem_of_getElem? (i := 1) rfl) (by xfree))⟩,
+    ⟨⟨rfl, rfl, rfl⟩, cec_aig_xor_wp Γ hMkAnd⟩,
+    ⟨⟨rfl, rfl, rfl⟩, cec_aig_or_wp Γ hMkAnd⟩,
+    ⟨⟨rfl, rfl, rfl⟩,
+      cec_strash_step_wp Γ (hDeps.has (List.mem_of_getElem? (i := 0) rfl) (by xfree)) hMkAnd⟩,
+    trivial⟩
+
+end LeanQbe.T.Examples.Cec.Proofs.AigStrash
+
+namespace LeanQbe.T.Examples.Cec.Proofs.ConeSim
+
+open LeanQbe.T
+open LeanQbe.T.Examples.Cec.Src.ConeSim
+open LeanQbe.T.Examples.Cec.Spec.ConeSim
+open LeanQbe.T.Examples.Cec.Spec.Header
+open LeanQbe.T.Examples.Cec.Spec.ConeSat
+
+/-- External callee contracts consumed by `Cec.Src.ConeSim.cec_sim_fns`. -/
+@[expose] public def deps : List SpecEntry :=
+  [ ⟨"cec_hint_u32", [i64], [.bool, i32], cecHintU32Spec, true⟩
+  , ⟨"cec_subst_lit", [i64, i32], [i32], cecSubstLitSpec, true⟩
+  , ⟨"cec_read_cone", [i64, i32], [.bool], cecReadConeSpec, true⟩
+  , ⟨"cec_clear_local", [i64, i32], [], cecClearLocalSpec, true⟩ ]
+
+public theorem specs_sigs :
+    Spec.ConeSim.specs.map SpecEntry.sig = cec_sim_fns.map Fn.sig := rfl
+
+/-- Full segment certificate for all `4` C0 functions in `Cec.Src.ConeSim`. -/
+public theorem cert :
+    SegCert deps cec_sim_fns Spec.ConeSim.specs := by
+  intro Γ hDeps hSat
+  have hClear := hDeps.has (List.mem_of_getElem? (i := 3) rfl) (by xfree)
+  exact ⟨⟨⟨rfl, rfl, rfl⟩, cec_sim_cut_word_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩,
+      cec_sim_map_cut_cone_wp Γ (hDeps.has (List.mem_of_getElem? (i := 0) rfl) (by xfree))
+        (hDeps.has (List.mem_of_getElem? (i := 2) rfl) (by xfree)) hClear⟩,
+    ⟨⟨rfl, rfl, rfl⟩,
+      cec_sim_chunk_wp Γ (hSat.has (List.mem_of_getElem? (i := 0) rfl) (by xfree))⟩,
+    ⟨⟨rfl, rfl, rfl⟩,
+      cec_check_equiv_sim_wp Γ (hDeps.has (List.mem_of_getElem? (i := 1) rfl) (by xfree))
+        (hSat.has (List.mem_of_getElem? (i := 1) rfl) (by xfree)) hClear
+        (hSat.has (List.mem_of_getElem? (i := 2) rfl) (by xfree))⟩,
+    trivial⟩
+
+end LeanQbe.T.Examples.Cec.Proofs.ConeSim
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Full
 

@@ -1261,3 +1261,19 @@ theorem simplifyGroupPlanFlatFn_toFn (f : TFlatFn) (hwf : f.wfCheck = true) :
 end SgpImpl
 
 end LeanQbe.T
+
+public section
+
+namespace LeanQbe.T.OptFlatSimplifyGroup
+
+export LeanQbe.T.SgpImpl
+  (simplifyGroupWithPlanFlat_wfCheck simplifyGroupPlanFlat_wfCheck
+   simplifyGroupWithPlanFlat_callsOkTF simplifyGroupPlanFlat_callsOkTF simplifyGroupPlanFlat_callsOk
+   simplifyGroupWithPlanFlat_spec simplifyGroupPlanFlat_spec
+   denoteFunc_simplifyGroupWithPlanFlat simplifyGroupWithPlanFlat_eq
+   denoteFunc_simplifyGroupPlanFlat simplifyGroupPlanFlat_eq
+   simplifyGroupPlanFlatFn_wfCheck simplifyGroupPlanFlatFn_toFn)
+
+end LeanQbe.T.OptFlatSimplifyGroup
+
+end

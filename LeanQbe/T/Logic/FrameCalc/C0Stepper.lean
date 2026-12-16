@@ -42,6 +42,12 @@ internal `meta` stepping and call-framing routines live in
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option compiler.reuse false
+set_option genInjectivity false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genCtorIdx false
 
 public section
 
@@ -112,16 +118,19 @@ initialize registerTraceClass `fstep
 
 /-- Regression gate: the heartbeat budget (thousands) of a single `fstep`; `0` is off. A step over
 budget means per-step cost is growing with the program (terms or contexts blowing up). -/
-register_option fstep.stepBudget : Nat := {
-  defValue := 0
-  descr := "fsteps: fail when a single step uses more than this many thousand heartbeats (0 = off)"
-}
+initialize fstep.stepBudget : Lean.Option Nat ←
+  Lean.Option.register `fstep.stepBudget {
+    defValue := 0
+    descr :=
+      "fsteps: fail when a single step uses more than this many thousand heartbeats (0 = off)"
+  }
 
-register_option framecalc.fcall.v2 : Bool := {
-  defValue := true
-  descr :=
-    "framecalc: enable fcall v2 (*Mem unfold, ExtraFrame inference, ArrSet merge repack)"
-}
+initialize framecalc.fcall.v2 : Lean.Option Bool ←
+  Lean.Option.register `framecalc.fcall.v2 {
+    defValue := true
+    descr :=
+      "framecalc: enable fcall v2 (*Mem unfold, ExtraFrame inference, ArrSet merge repack)"
+  }
 
 end FC.C0Stepper
 
@@ -133,6 +142,44 @@ namespace FC.C0Stepper
 
 open Lean Meta Elab Tactic
 open Lean.Elab.Tactic.Grind (GrindTacticM GrindTactic)
+
+private def optTermAt (stx : Syntax) (argIdx subIdx : Nat) : Option Term :=
+  let s := stx[argIdx]
+  if s.getNumArgs > subIdx then some ⟨s[subIdx]⟩ else none
+
+private def binderIdent? (s : Syntax) : Option Ident :=
+  if s.getNumArgs == 1 && s[0].isIdent then some ⟨s[0]⟩ else none
+
+private def parseFguardArgs (stx : Syntax) : Option Ident × Option Ident :=
+  let opt := stx[1]
+  if opt.getNumArgs == 3 then
+    let opt2 := opt[2]
+    let h2? := if opt2.getNumArgs == 1 then binderIdent? opt2[0] else none
+    (binderIdent? opt[1], h2?)
+  else (none, none)
+
+private def parseFguardOkIdent? (stx : Syntax) : Option Ident :=
+  let opt := stx[2]
+  if opt.getNumArgs == 2 then binderIdent? opt[1] else none
+
+private def parseFguardSplitArgs (stx : Syntax) :
+    Ident × Option Ident × TSyntax `Lean.Parser.Tactic.tacticSeq :=
+  let hT := (binderIdent? stx[1]).getD (mkIdent `hc)
+  let optF := stx[2]
+  let hF? := if optF.getNumArgs == 2 then binderIdent? optF[1] else none
+  (hT, hF?, ⟨stx[4]⟩)
+
+@[noinline] private def runGrindFcallStx (stx : Syntax) (forceV2 explicitV2 tbl ind : Bool) :
+    GrindTacticM Unit := do
+  let v2 := forceV2 || framecalc.fcall.v2.get (← getOptions)
+  runGrindFcallImpl (optTermAt stx 1 0) (optTermAt stx 2 1)
+    (v2 := v2) (tbl := tbl) (ind := ind) (explicitV2 := explicitV2)
+
+@[noinline] private def runTacFcallStx (stx : Syntax) (forceV2 explicitV2 tbl ind : Bool) :
+    TacticM Unit := do
+  let v2 := forceV2 || framecalc.fcall.v2.get (← getOptions)
+  runTacFcallImpl (optTermAt stx 1 0) (optTermAt stx 2 1)
+    (v2 := v2) (tbl := tbl) (ind := ind) (explicitV2 := explicitV2)
 
 /-- Auto-frame a `wp … (.call …)` call site against `spec?` (or a unique context callee spec). -/
 public def runFcallGoal (g : Meta.Grind.Goal) (spec? : Option Expr) (using? : Option Expr)
@@ -155,13 +202,11 @@ public def runFcallIndGoal (g : Meta.Grind.Goal) (spec? : Option Expr) (using? :
   let v2 := v2 || framecalc.fcall.v2.get (← getOptions)
   runFcallIndGoalImpl g spec? using? (pendingDecls? := pendingDecls?) (v2 := v2)
 
-@[grind_tactic ftacticTac] public def evalFtactic : GrindTactic := fun stx => do
-  let `(grind| ftactic => $seq:tacticSeq) := stx | throwUnsupportedSyntax
-  runFtacticImpl seq
+@[grind_tactic ftacticTac] public def evalFtactic : GrindTactic := fun stx =>
+  runFtacticImpl ⟨stx[2]⟩
 
-@[grind_tactic fstepTac] public def evalFstep : GrindTactic := fun stx => do
-  let `(grind| fstep $[using $u]?) := stx | throwUnsupportedSyntax
-  runFstepVecImpl u
+@[grind_tactic fstepTac] public def evalFstep : GrindTactic := fun stx =>
+  runFstepVecImpl (optTermAt stx 1 1)
 
 /-- `fstep` on all goals to a fixpoint: what is left is the goals it cannot step (postconditions
 or stuck memory steps). -/
@@ -178,112 +223,86 @@ or stuck memory steps). -/
 @[grind_tactic grindFstepsStraightBangTac] public def evalGrindFstepsStraightBang : GrindTactic :=
   fun _ => runGrindFstepsStraightImpl true
 
-private def guardBinderToIdent? (b : TSyntax `fcGuardBinder) : Option Ident :=
-  if b.raw.getNumArgs == 1 && b.raw[0].isIdent then some ⟨b.raw[0]⟩ else none
-
-@[tactic tacFguard] public def evalTacFguard : Tactic := fun stx => do
-  let `(tactic| fguard $[=> $b1 $[$b2]?]?) := stx | throwUnsupportedSyntax
-  let h1? := b1.bind guardBinderToIdent?
-  let h2? := (b2.bind id).bind guardBinderToIdent?
+@[tactic tacFguard] public def evalTacFguard : Tactic := fun stx =>
+  let (h1?, h2?) := parseFguardArgs stx
   runFguardImpl h1? h2?
 
-@[grind_tactic grindFguard] public def evalGrindFguard : GrindTactic := fun stx => do
-  let `(grind| fguard $[=> $b1 $[$b2]?]?) := stx | throwUnsupportedSyntax
-  let h1? := b1.bind guardBinderToIdent?
-  let h2? := (b2.bind id).bind guardBinderToIdent?
+@[grind_tactic grindFguard] public def evalGrindFguard : GrindTactic := fun stx =>
+  let (h1?, h2?) := parseFguardArgs stx
   runGrindGuardTac (runFguardImpl h1? h2?)
 
-@[tactic tacFguardOk] public def evalTacFguardOk : Tactic := fun stx => do
-  let `(tactic| fguard_ok $herr $[=> $bOk]?) := stx | throwUnsupportedSyntax
-  runFguardOkImpl herr (bOk.bind guardBinderToIdent?)
+@[tactic tacFguardOk] public def evalTacFguardOk : Tactic := fun stx =>
+  runFguardOkImpl ⟨stx[1]⟩ (parseFguardOkIdent? stx)
 
-@[grind_tactic grindFguardOk] public def evalGrindFguardOk : GrindTactic := fun stx => do
-  let `(grind| fguard_ok $herr $[=> $bOk]?) := stx | throwUnsupportedSyntax
-  runGrindGuardTac (runFguardOkImpl herr (bOk.bind guardBinderToIdent?))
+@[grind_tactic grindFguardOk] public def evalGrindFguardOk : GrindTactic := fun stx =>
+  runGrindGuardTac (runFguardOkImpl ⟨stx[1]⟩ (parseFguardOkIdent? stx))
 
-@[tactic tacFguardSplit] public def evalTacFguardSplit : Tactic := fun stx => do
-  let `(tactic| fguard_split $bT $[, $bF]? => $tac:tacticSeq) := stx | throwUnsupportedSyntax
-  let hT := (guardBinderToIdent? bT).getD (mkIdent `hc)
-  runFguardSplitTacImpl hT (bF.bind guardBinderToIdent?) tac
+@[tactic tacFguardSplit] public def evalTacFguardSplit : Tactic := fun stx =>
+  let (hT, hF?, tac) := parseFguardSplitArgs stx
+  runFguardSplitTacImpl hT hF? tac
 
-@[tactic tacFguardSplitPair] public def evalTacFguardSplitPair : Tactic := fun stx => do
-  let `(tactic| fguard_split $bT $bF) := stx | throwUnsupportedSyntax
-  runFguardImpl (guardBinderToIdent? bT) (guardBinderToIdent? bF)
+@[tactic tacFguardSplitPair] public def evalTacFguardSplitPair : Tactic := fun stx =>
+  runFguardImpl (binderIdent? stx[1]) (binderIdent? stx[2])
 
-@[grind_tactic grindFguardSplit] public def evalGrindFguardSplit : GrindTactic := fun stx => do
-  let `(grind| fguard_split $bT $[, $bF]? => $tac:tacticSeq) := stx | throwUnsupportedSyntax
-  let hT := (guardBinderToIdent? bT).getD (mkIdent `hc)
-  runGrindGuardTac (runFguardSplitTacImpl hT (bF.bind guardBinderToIdent?) tac)
+@[grind_tactic grindFguardSplit] public def evalGrindFguardSplit : GrindTactic := fun stx =>
+  let (hT, hF?, tac) := parseFguardSplitArgs stx
+  runGrindGuardTac (runFguardSplitTacImpl hT hF? tac)
 
 @[grind_tactic grindFguardSplitPair] public def evalGrindFguardSplitPair : GrindTactic :=
-  fun stx => do
-    let `(grind| fguard_split $bT $bF) := stx | throwUnsupportedSyntax
-    runGrindGuardTac (runFguardImpl (guardBinderToIdent? bT) (guardBinderToIdent? bF))
+  fun stx => runGrindGuardTac (runFguardImpl (binderIdent? stx[1]) (binderIdent? stx[2]))
 
-@[grind_tactic grindFcallTac] public def evalGrindFcall : GrindTactic := fun stx => do
-  let `(grind| fcall $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax
-  runGrindFcallImpl h u (v2 := framecalc.fcall.v2.get (← getOptions))
+@[grind_tactic grindFcallTac] public def evalGrindFcall : GrindTactic := fun stx =>
+  runGrindFcallStx stx false false false false
 
-@[tactic tacFcall] public def evalTacFcall : Tactic := fun stx => do
-  let `(tactic| fcall $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax
-  runTacFcallImpl h u (v2 := framecalc.fcall.v2.get (← getOptions))
+@[tactic tacFcall] public def evalTacFcall : Tactic := fun stx =>
+  runTacFcallStx stx false false false false
 
-@[grind_tactic grindFcallV2Tac] public def evalGrindFcallV2 : GrindTactic := fun stx => do
-  let `(grind| fcall! $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax
-  runGrindFcallImpl h u (v2 := true) (explicitV2 := true)
+@[grind_tactic grindFcallV2Tac] public def evalGrindFcallV2 : GrindTactic := fun stx =>
+  runGrindFcallStx stx true true false false
 
-@[tactic tacFcallV2] public def evalTacFcallV2 : Tactic := fun stx => do
-  let `(tactic| fcall! $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax
-  runTacFcallImpl h u (v2 := true) (explicitV2 := true)
+@[tactic tacFcallV2] public def evalTacFcallV2 : Tactic := fun stx =>
+  runTacFcallStx stx true true false false
 
-@[grind_tactic grindFcallV2OomTac] public def evalGrindFcallV2Oom : GrindTactic := fun stx => do
-  let `(grind| fcall! $h $[using $u]? (on_fail := $ftac:tacticSeq)) := stx | throwUnsupportedSyntax
-  runGrindFcallImpl (some h) u (v2 := true) (onFail? := some ftac) (explicitV2 := true)
+@[grind_tactic grindFcallV2OomTac] public def evalGrindFcallV2Oom : GrindTactic := fun stx =>
+  runGrindFcallImpl (some ⟨stx[1]⟩) (optTermAt stx 2 1)
+    (v2 := true) (onFail? := some ⟨stx[6]⟩) (explicitV2 := true)
 
-@[tactic tacFcallV2Oom] public def evalTacFcallV2Oom : Tactic := fun stx => do
-  let `(tactic| fcall! $h $[using $u]? (on_fail := $ftac:tacticSeq)) := stx | throwUnsupportedSyntax
-  runTacFcallImpl (some h) u (v2 := true) (onFail? := some ftac) (explicitV2 := true)
+@[tactic tacFcallV2Oom] public def evalTacFcallV2Oom : Tactic := fun stx =>
+  runTacFcallImpl (some ⟨stx[1]⟩) (optTermAt stx 2 1)
+    (v2 := true) (onFail? := some ⟨stx[6]⟩) (explicitV2 := true)
 
 @[grind_tactic grindFcallV2OomAutoTac] public def evalGrindFcallV2OomAuto : GrindTactic :=
-  fun stx => do
-    let `(grind| fcall! $[using $u]? (on_fail := $ftac:tacticSeq)) := stx | throwUnsupportedSyntax
-    runGrindFcallImpl none u (v2 := true) (onFail? := some ftac) (explicitV2 := true)
+  fun stx =>
+    runGrindFcallImpl none (optTermAt stx 1 1)
+      (v2 := true) (onFail? := some ⟨stx[5]⟩) (explicitV2 := true)
 
-@[tactic tacFcallV2OomAuto] public def evalTacFcallV2OomAuto : Tactic := fun stx => do
-  let `(tactic| fcall! $[using $u]? (on_fail := $ftac:tacticSeq)) := stx | throwUnsupportedSyntax
-  runTacFcallImpl none u (v2 := true) (onFail? := some ftac) (explicitV2 := true)
+@[tactic tacFcallV2OomAuto] public def evalTacFcallV2OomAuto : Tactic := fun stx =>
+  runTacFcallImpl none (optTermAt stx 1 1)
+    (v2 := true) (onFail? := some ⟨stx[5]⟩) (explicitV2 := true)
 
-@[grind_tactic grindFcallTblTac] public def evalGrindFcallTbl : GrindTactic := fun stx => do
-  let `(grind| fcall_tbl $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax
-  runGrindFcallImpl h u (v2 := framecalc.fcall.v2.get (← getOptions)) (tbl := true)
+@[grind_tactic grindFcallTblTac] public def evalGrindFcallTbl : GrindTactic := fun stx =>
+  runGrindFcallStx stx false false true false
 
-@[tactic tacFcallTbl] public def evalTacFcallTbl : Tactic := fun stx => do
-  let `(tactic| fcall_tbl $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax
-  runTacFcallImpl h u (v2 := framecalc.fcall.v2.get (← getOptions)) (tbl := true)
+@[tactic tacFcallTbl] public def evalTacFcallTbl : Tactic := fun stx =>
+  runTacFcallStx stx false false true false
 
-@[grind_tactic grindFcallTblV2Tac] public def evalGrindFcallTblV2 : GrindTactic := fun stx => do
-  let `(grind| fcall_tbl! $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax
-  runGrindFcallImpl h u (v2 := true) (tbl := true)
+@[grind_tactic grindFcallTblV2Tac] public def evalGrindFcallTblV2 : GrindTactic := fun stx =>
+  runGrindFcallStx stx true false true false
 
-@[tactic tacFcallTblV2] public def evalTacFcallTblV2 : Tactic := fun stx => do
-  let `(tactic| fcall_tbl! $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax
-  runTacFcallImpl h u (v2 := true) (tbl := true)
+@[tactic tacFcallTblV2] public def evalTacFcallTblV2 : Tactic := fun stx =>
+  runTacFcallStx stx true false true false
 
-@[grind_tactic grindFcallIndTac] public def evalGrindFcallInd : GrindTactic := fun stx => do
-  let `(grind| fcall_ind $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax
-  runGrindFcallImpl h u (v2 := framecalc.fcall.v2.get (← getOptions)) (ind := true)
+@[grind_tactic grindFcallIndTac] public def evalGrindFcallInd : GrindTactic := fun stx =>
+  runGrindFcallStx stx false false false true
 
-@[tactic tacFcallInd] public def evalTacFcallInd : Tactic := fun stx => do
-  let `(tactic| fcall_ind $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax
-  runTacFcallImpl h u (v2 := framecalc.fcall.v2.get (← getOptions)) (ind := true)
+@[tactic tacFcallInd] public def evalTacFcallInd : Tactic := fun stx =>
+  runTacFcallStx stx false false false true
 
-@[grind_tactic grindFcallIndV2Tac] public def evalGrindFcallIndV2 : GrindTactic := fun stx => do
-  let `(grind| fcall_ind! $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax
-  runGrindFcallImpl h u (v2 := true) (ind := true)
+@[grind_tactic grindFcallIndV2Tac] public def evalGrindFcallIndV2 : GrindTactic := fun stx =>
+  runGrindFcallStx stx true false false true
 
-@[tactic tacFcallIndV2] public def evalTacFcallIndV2 : Tactic := fun stx => do
-  let `(tactic| fcall_ind! $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax
-  runTacFcallImpl h u (v2 := true) (ind := true)
+@[tactic tacFcallIndV2] public def evalTacFcallIndV2 : Tactic := fun stx =>
+  runTacFcallStx stx true false false true
 
 end FC.C0Stepper
 

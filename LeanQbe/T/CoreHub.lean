@@ -189,7 +189,6 @@ public import LeanQbe.T.Frontend.MiniRustSpec.AeneasToRegBase
 public import LeanQbe.T.Frontend.MiniRustSpec.BasicMemBridge
 public import LeanQbe.T.Frontend.MiniRustSpec.BasicMemCodec
 public import LeanQbe.T.Frontend.MiniRustSpec.Compile
-public import LeanQbe.T.Frontend.MiniRustSpec.CompileSound
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundMain
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundOps
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileSoundThm
@@ -286,7 +285,6 @@ public import LeanQbe.T.LicmRoLemmas
 public import LeanQbe.T.LinkBudgetCore
 public import LeanQbe.T.LinkBudgetLfp
 public import LeanQbe.T.LinkLfp
-public import LeanQbe.T.LinkParamEnv
 public import LeanQbe.T.LinkRec
 public import LeanQbe.T.LinkRecLemmas
 public import LeanQbe.T.LinkScc
@@ -450,7 +448,6 @@ public import LeanQbe.T.MainCertSccElab
 public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.MainCertSegElab
-public import LeanQbe.T.MainCertSegFlat
 public import LeanQbe.T.MainCertSegStaged
 public import LeanQbe.T.MainCertSlices
 public import LeanQbe.T.MainChunkHints
@@ -505,6 +502,9 @@ public import LeanQbe.T.Native.Machine
 public import LeanQbe.T.Native.NatBytes
 public import LeanQbe.T.Native.NatBytesCore
 public import LeanQbe.T.Native.Portable
+public import LeanQbe.T.Native.Qbe3Wp
+public import LeanQbe.T.Native.Qbe3WpByteSemCommon
+public import LeanQbe.T.Native.Qbe3WpWrap
 public import LeanQbe.T.Native.QbePhoasJitBridge
 public import LeanQbe.T.Native.QbePhoasJitBridgeElab
 public import LeanQbe.T.Native.RealizeCommonElab
@@ -555,7 +555,6 @@ public import LeanQbe.T.OptFlatPlanKit
 public import LeanQbe.T.OptFlatPlanKitLemmas
 public import LeanQbe.T.OptFlatSimKit
 public import LeanQbe.T.OptFlatSimplifyGroup
-public import LeanQbe.T.OptFlatSimplifyGroupLemmas
 public import LeanQbe.T.OptFlatValue
 public import LeanQbe.T.OptFlatValueLemmas
 public import LeanQbe.T.OptLemmas
@@ -741,8 +740,6 @@ public import LeanQbe.T.WfLemmas
 public import LeanQbe.T.Xcap.Bridge
 public import LeanQbe.T.Xcap.BridgeRo
 public import LeanQbe.T.Xcap.Core
-public import LeanQbe.T.Xcap.Lfp
-public import LeanQbe.T.Xcap.Link
 public import LeanQbe.T.XedCore
 public import LeanQbe.T.ZeroPeel
 public import LeanQbe.T.ZeroPeelAffine

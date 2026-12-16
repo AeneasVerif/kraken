@@ -187,7 +187,6 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Core
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Lib.AllocCompat
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Lib.NatAllocCompat
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 public import LeanQbe.T.LeanLCNF.Sem.Closures

@@ -20,7 +20,6 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.WPLemmas
 import Kraken.Separation
-import Init.Omega
 meta import Lean
 meta import LeanQbe.T.Logic.FrameCalc.Repack
 meta import LeanQbe.T.Logic.C0Grind
@@ -59,6 +58,75 @@ open LeanQbe.T.Examples.Flint.Spec.QqbarRootsDeps
 open LeanQbe.T.Examples.Flint.Src.QqbarRoots
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
+private theorem dfs_rat_add_lt_add_left {a b c : Rat} (h : b < c) : a + b < a + c := by
+  rw [Rat.add_comm a b, Rat.add_comm a c]; exact Rat.add_lt_add_right.mpr h
+private theorem dfs_rat_add_le_add_left {a b c : Rat} (h : b ≤ c) : a + b ≤ a + c := by
+  rw [Rat.add_comm a b, Rat.add_comm a c]; exact Rat.add_le_add_right.mpr h
+private theorem dfs_rat_sub_le_sub {a b c d : Rat} (h1 : a ≤ c) (h2 : d ≤ b) : a - b ≤ c - d := by
+  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]
+  exact Rat.le_trans (Rat.add_le_add_right.mpr h1) (dfs_rat_add_le_add_left (Rat.neg_le_neg h2))
+private theorem dfs_rat_lt_of_lt_of_le {a b c : Rat} (h1 : a < b) (h2 : b ≤ c) : a < c :=
+  Decidable.byContradiction fun h => Rat.not_lt.mpr (Rat.le_trans h2 (Rat.not_lt.mp h)) h1
+private theorem dfs_rat_lt_of_le_of_lt {a b c : Rat} (h1 : a ≤ b) (h2 : b < c) : a < c :=
+  Decidable.byContradiction fun h => Rat.not_lt.mpr (Rat.le_trans (Rat.not_lt.mp h) h1) h2
+private theorem dfs_rat_lt_trans {a b c : Rat} (h1 : a < b) (h2 : b < c) : a < c :=
+  dfs_rat_lt_of_lt_of_le h1 (Rat.le_of_lt h2)
+private theorem dfs_rat_add_self (a : Rat) : a + a = 2 * a := by
+  rw [show (2 : Rat) = 1 + 1 from Rat.natCast_add 1 1, Rat.add_mul, Rat.one_mul]
+private theorem dfs_rat_mul2_div2 (a : Rat) : (2 * a) / 2 = a := by
+  rw [Rat.div_def, Rat.mul_comm (2 : Rat) a, Rat.mul_assoc, Rat.mul_inv_cancel _ (by decide),
+    Rat.mul_one]
+private theorem dfs_rat_div2_lt {a b : Rat} (h : a < b) : a / 2 < b / 2 := by
+  rw [Rat.div_def, Rat.div_def]
+  exact Rat.mul_lt_mul_of_pos_right h (Rat.inv_pos.mpr (by decide : (0 : Rat) < 2))
+private theorem dfs_rat_mid_props {a b : Rat} (h : a < b) :
+    a < (a + b) / 2 ∧ (a + b) / 2 < b ∧
+    b - (a + b) / 2 = (b - a) / 2 ∧ (a + b) / 2 - a = (b - a) / 2 := by
+  have h1 : a < (a + b) / 2 := by
+    conv => lhs; rw [← dfs_rat_mul2_div2 a, ← dfs_rat_add_self]
+    exact dfs_rat_div2_lt (dfs_rat_add_lt_add_left h)
+  have h2 : (a + b) / 2 < b := by
+    conv => rhs; rw [← dfs_rat_mul2_div2 b, ← dfs_rat_add_self]
+    exact dfs_rat_div2_lt (Rat.add_lt_add_right.mpr h)
+  have hsub : ∀ x y : Rat, x / 2 - y / 2 = (x - y) / 2 := fun x y => by
+    rw [Rat.div_def, Rat.div_def, Rat.div_def, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg,
+      ← Rat.neg_mul, ← Rat.add_mul]
+  have h3 : b - (a + b) / 2 = (b - a) / 2 := by
+    conv => lhs; arg 1; rw [← dfs_rat_mul2_div2 b, ← dfs_rat_add_self]
+    rw [hsub]; congr 1
+    rw [Rat.sub_eq_add_neg, Rat.neg_add, Rat.add_comm (-a) (-b), ← Rat.add_assoc,
+      Rat.add_assoc b b (-b), Rat.add_neg_cancel, Rat.add_zero, ← Rat.sub_eq_add_neg]
+  have h4 : (a + b) / 2 - a = (b - a) / 2 := by
+    conv => lhs; arg 2; rw [← dfs_rat_mul2_div2 a, ← dfs_rat_add_self]
+    rw [hsub]; congr 1
+    rw [Rat.sub_eq_add_neg, Rat.neg_add, Rat.add_comm a b, Rat.add_assoc b a,
+      ← Rat.add_assoc a (-a), Rat.add_neg_cancel, Rat.zero_add, ← Rat.sub_eq_add_neg]
+  exact ⟨h1, h2, h3, h4⟩
+private theorem dfs_meas_add_lt {A B C D E : Nat} (h : C < D) :
+    A + (B + C) < A + (B + E) + D := by
+  rw [Nat.add_assoc A, Nat.add_assoc B]
+  exact Nat.add_lt_add_left (Nat.add_lt_add_left (Nat.lt_of_lt_of_le h (Nat.le_add_left D E)) B) A
+private theorem dfs_lt_snoc {α : Type _} {l : List α} {x : α} {k : Nat} (h : k < l.length) :
+    k < (l ++ [x]).length := by
+  rw [List.length_append, List.length_singleton]; exact Nat.lt_succ_of_lt h
+private theorem dfs_nat_sub_add_sub {a b c : Nat} (h1 : a ≤ b) (h2 : b ≤ c) :
+    (b - a) + (c - b) = c - a :=
+  Nat.eq_sub_of_add_eq
+    (by rw [Nat.add_comm (b - a), Nat.add_assoc, Nat.sub_add_cancel h1, Nat.sub_add_cancel h2])
+private theorem dfs_creal_lt_trans {a b c : CReal} (h1 : a < b) (h2 : b < c) : a < c :=
+  ⟨CReal.le_trans h1.1 h2.1, fun he => h1.2 (CReal.le_antisymm h1.1 (he ▸ h2.1))⟩
+private theorem dfs_nat_2k1_lt {k s : Nat} (hk : k < s) : 2 * k + 1 < 2 * s := by
+  have h : 2 * (k + 1) ≤ 2 * s := Nat.mul_le_mul_left 2 hk
+  rw [Nat.mul_succ] at h; exact Nat.lt_of_lt_of_le (Nat.lt_succ_self _) h
+private theorem dfs_nat_mul8_2k (k : Nat) : 8 * (2 * k) = 16 * k := by
+  rw [← Nat.mul_assoc]
+private theorem dfs_nat_mul32_le64 {n : Nat} (h : n < 2 ^ 56) : 32 * n ≤ 2 ^ 64 :=
+  Nat.le_of_lt (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide))
+private theorem dfs_nat_mul16_le64 {n : Nat} (h : n < 2 ^ 56) : 16 * n ≤ 2 ^ 64 :=
+  Nat.le_of_lt (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide))
+private theorem dfs_nat_mul8_le64 {n : Nat} (h : n < 2 ^ 58) : 8 * n ≤ 2 ^ 64 :=
+  Nat.le_of_lt (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide))
+
 public section
 
 /-! ## Private DFS Stack Representation, Measure, & Transition Lemmas -/
@@ -92,11 +160,11 @@ structure DfsItem where
 
 @[expose] def DfsOutWf (P : FmpzPoly) (ivals : List (Rat × Rat)) (encs : List AcbVal)
     (rs : List CReal) : Prop :=
-  ∃ (_ : ivals.length = rs.length) (_ : encs.length = rs.length),
+  ∃ (hiv : ivals.length = rs.length) (henc : encs.length = rs.length),
     (∀ (i : Nat) (hi : i < rs.length),
-      let iv := ivals[i]'(by omega)
+      let iv := ivals[i]'(hiv.symm ▸ hi)
       let r := rs[i]'hi
-      let enc := encs[i]'(by omega)
+      let enc := encs[i]'(henc.symm ▸ hi)
       iv.1 < iv.2 ∧ evalZPoly P iv.1 * evalZPoly P iv.2 < 0 ∧
       CReal.ofRat iv.1 < r ∧ r < CReal.ofRat iv.2 ∧ evalZPolyC P (r, 0) = (0, 0) ∧
       (∀ r2 : CReal, CReal.ofRat iv.1 ≤ r2 → r2 ≤ CReal.ofRat iv.2 →
@@ -112,7 +180,7 @@ structure DfsItem where
 
 @[expose] def DfsVStackWf (stk : List DfsItem) (wsV : List (BitVec 64)) : Prop :=
   ∀ (k : Nat) (hk : k < stk.length) (h2 : 2 * k + 1 < wsV.length),
-    wsV[2 * k]'(by omega) = BitVec.ofNat 64 (stk[k]'hk).vlo ∧
+    wsV[2 * k]'(Nat.lt_of_succ_lt h2) = BitVec.ofNat 64 (stk[k]'hk).vlo ∧
     wsV[2 * k + 1]'h2 = BitVec.ofNat 64 (stk[k]'hk).vhi
 
 theorem dfsSumVar_ge_len {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
@@ -124,8 +192,8 @@ theorem dfsSumVar_ge_len {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
     have he := hwf e (List.mem_cons_self ..)
     have hr := ih fun x hx => hwf x (List.mem_cons_of_mem e hx)
     simp only [dfsSumVar, List.map_cons, List.sum_cons, List.length_cons] at *
-    have : 1 ≤ e.vlo - e.vhi := by have := he.2.2.2.2.2.2.2; omega
-    omega
+    have h1 : 1 ≤ e.vlo - e.vhi := Nat.sub_pos_of_lt he.2.2.2.2.2.2.2
+    rw [Nat.add_comm]; exact Nat.add_le_add h1 hr
 
 theorem dfsSumVar_append (a b : List DfsItem) :
     dfsSumVar (a ++ b) = dfsSumVar a + dfsSumVar b := by
@@ -141,8 +209,9 @@ theorem dfs_item_steps_le {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
   apply ratHalvingSteps_mono δ hδ
   have h1 := he.1; have h2 := he.2.2.1
   have hcast : ((2 * B : Int) : Rat) = (B : Rat) - ((-B : Int) : Rat) := by
-    rw [Rat.intCast_mul, Rat.intCast_neg]; grind
-  rw [hcast]; grind
+    rw [Rat.intCast_mul, Rat.intCast_neg, Rat.sub_eq_add_neg, Rat.neg_neg,
+      show ((2 : Int) : Rat) = 2 from rfl, ← dfs_rat_add_self]
+  rw [hcast]; exact dfs_rat_sub_le_sub h2 h1
 
 theorem dfs_measure_pop_leaf {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
     {δ : Rat} (hδ : 0 < δ) {W : Nat} {rest : List DfsItem} {top : DfsItem}
@@ -153,9 +222,20 @@ theorem dfs_measure_pop_leaf {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
   rw [dfsSumVar_append, dfsSumSteps_append, List.length_append, List.length_singleton]
   have hv1 : dfsSumVar [top] = 1 := by simp [dfsSumVar, htop]
   rw [hv1]
+  have hle : rest.length ≤ 2 * dfsSumVar rest :=
+    Nat.le_trans hge (Nat.le_mul_of_pos_left _ (by decide))
   have hsub : (2 * dfsSumVar rest - rest.length) + 1 =
-      2 * (dfsSumVar rest + 1) - (rest.length + 1) := by omega
-  rw [← hsub, Nat.add_mul, Nat.one_mul]; omega
+      2 * (dfsSumVar rest + 1) - (rest.length + 1) := by
+    rw [Nat.mul_add, Nat.mul_one,
+      show 2 * dfsSumVar rest + 2 = (2 * dfsSumVar rest + 1) + 1 from rfl,
+      Nat.add_sub_add_right, Nat.sub_add_comm hle]
+  rw [← hsub, Nat.add_mul, Nat.one_mul]
+  apply Nat.add_lt_add_right
+  rw [Nat.add_right_comm _ (3 * W + 4)]
+  have h := dfs_meas_add_lt (A := (2 * dfsSumVar rest - rest.length) * (3 * W + 4))
+    (B := dfsSumSteps δ hδ rest) (C := 0) (D := 3 * W + 4) (E := dfsSumSteps δ hδ [top])
+    (Nat.add_pos_right _ (by decide))
+  simpa only [Nat.add_zero] using h
 
 theorem dfs_measure_split_one {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
     {δ : Rat} (hδ : 0 < δ) {W : Nat} {rest : List DfsItem} {top n1 : DfsItem}
@@ -170,7 +250,7 @@ theorem dfs_measure_split_one {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
     List.length_append, List.length_append, List.length_singleton, List.length_singleton]
   have hvEq : dfsSumVar [n1] = dfsSumVar [top] := by simp [dfsSumVar, hvar]
   have hsLt : dfsSumSteps δ hδ [n1] < dfsSumSteps δ hδ [top] := by simp [dfsSumSteps]; exact hlt
-  rw [hvEq]; omega
+  rw [hvEq]; exact Nat.add_lt_add_right (Nat.add_lt_add_left (Nat.add_lt_add_left hsLt _) _) 1
 
 theorem dfs_measure_split_two {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
     {δ : Rat} (hδ : 0 < δ) {rest : List DfsItem} {top n1 n2 : DfsItem}
@@ -183,24 +263,38 @@ theorem dfs_measure_split_two {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
   have hge := dfsSumVar_ge_len hrest
   have hs1 : ratHalvingSteps δ hδ (n1.hi - n1.lo) ≤ W := dfs_item_steps_le hδ hn1
   have hs2 : ratHalvingSteps δ hδ (n2.hi - n2.lo) ≤ W := dfs_item_steps_le hδ hn2
-  have hv1 : 1 ≤ n1.vlo - n1.vhi := by have := hn1.2.2.2.2.2.2.2; omega
-  have hv2 : 1 ≤ n2.vlo - n2.vhi := by have := hn2.2.2.2.2.2.2.2; omega
+  have hv1 : 1 ≤ n1.vlo - n1.vhi := Nat.sub_pos_of_lt hn1.2.2.2.2.2.2.2
+  have hv2 : 1 ≤ n2.vlo - n2.vhi := Nat.sub_pos_of_lt hn2.2.2.2.2.2.2.2
   unfold dfsMeasure
   rw [dfsSumVar_append, dfsSumVar_append, dfsSumSteps_append, dfsSumSteps_append,
     List.length_append, List.length_append]
-  have hvEq : dfsSumVar [n1, n2] = dfsSumVar [top] := by simp [dfsSumVar]; omega
-  have hstLe : dfsSumSteps δ hδ [n1, n2] ≤ 2 * W := by simp [dfsSumSteps]; omega
-  have htopV : 2 ≤ dfsSumVar [top] := by simp [dfsSumVar]; omega
+  have hvEq : dfsSumVar [n1, n2] = dfsSumVar [top] := by
+    simp only [dfsSumVar, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+    exact hvar
+  have hstLe : dfsSumSteps δ hδ [n1, n2] ≤ 2 * W := by
+    simp only [dfsSumSteps, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+    rw [Nat.two_mul]; exact Nat.add_le_add hs1 hs2
+  have htopV : 2 ≤ dfsSumVar [top] := by
+    simp only [dfsSumVar, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero,
+      ← hvar]; exact Nat.add_le_add hv1 hv2
   have hl1 : [n1, n2].length = 2 := rfl
   have hl2 : [top].length = 1 := rfl
   rw [hvEq, hl1, hl2]
+  have hbig : rest.length + 2 ≤ 2 * (dfsSumVar rest + dfsSumVar [top]) :=
+    Nat.le_trans (Nat.add_le_add hge htopV) (Nat.le_mul_of_pos_left _ (by decide))
   have hsum : (2 * (dfsSumVar rest + dfsSumVar [top]) - (rest.length + 2)) + 1 =
-      2 * (dfsSumVar rest + dfsSumVar [top]) - (rest.length + 1) := by omega
+      2 * (dfsSumVar rest + dfsSumVar [top]) - (rest.length + 1) := by
+    rw [show rest.length + 2 = (rest.length + 1) + 1 from rfl, ← Nat.sub_sub,
+      Nat.sub_add_cancel (Nat.sub_pos_of_lt (Nat.lt_of_lt_of_le (Nat.lt_succ_self _) hbig))]
   have hmul : (2 * (dfsSumVar rest + dfsSumVar [top]) - (rest.length + 2)) * (3 * W + 4) +
       (3 * W + 4) =
       (2 * (dfsSumVar rest + dfsSumVar [top]) - (rest.length + 1)) * (3 * W + 4) := by
     rw [← hsum, Nat.add_mul, Nat.one_mul]
-  omega
+  rw [← hmul]; apply Nat.add_lt_add_right
+  have hltW : dfsSumSteps δ hδ [n1, n2] < 3 * W + 4 :=
+    Nat.lt_of_le_of_lt (Nat.le_trans hstLe (Nat.mul_le_mul_right W (by decide : 2 ≤ 3)))
+      (Nat.lt_add_of_pos_right (by decide))
+  rw [Nat.add_right_comm _ (3 * W + 4)]; exact dfs_meas_add_lt hltW
 
 theorem dfs_measure_split_three {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
     {δ : Rat} (hδ : 0 < δ) {rest : List DfsItem} {top n1 n2 n3 : DfsItem}
@@ -214,25 +308,41 @@ theorem dfs_measure_split_three {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
   have hs1 : ratHalvingSteps δ hδ (n1.hi - n1.lo) ≤ W := dfs_item_steps_le hδ hn1
   have hs2 : ratHalvingSteps δ hδ (n2.hi - n2.lo) ≤ W := dfs_item_steps_le hδ hn2
   have hs3 : ratHalvingSteps δ hδ (n3.hi - n3.lo) ≤ W := dfs_item_steps_le hδ hn3
-  have hv1 : 1 ≤ n1.vlo - n1.vhi := by have := hn1.2.2.2.2.2.2.2; omega
-  have hv2 : 1 ≤ n2.vlo - n2.vhi := by have := hn2.2.2.2.2.2.2; omega
-  have hv3 : 1 ≤ n3.vlo - n3.vhi := by have := hn3.2.2.2.2.2.2.2; omega
+  have hv1 : 1 ≤ n1.vlo - n1.vhi := Nat.sub_pos_of_lt hn1.2.2.2.2.2.2.2
+  have hv2 : 1 ≤ n2.vlo - n2.vhi := Nat.sub_pos_of_lt hn2.2.2.2.2.2.2.2
+  have hv3 : 1 ≤ n3.vlo - n3.vhi := Nat.sub_pos_of_lt hn3.2.2.2.2.2.2.2
   unfold dfsMeasure
   rw [dfsSumVar_append, dfsSumVar_append, dfsSumSteps_append, dfsSumSteps_append,
     List.length_append, List.length_append]
-  have hvEq : dfsSumVar [n1, n2, n3] = dfsSumVar [top] := by simp [dfsSumVar]; omega
-  have hstLe : dfsSumSteps δ hδ [n1, n2, n3] ≤ 3 * W := by simp [dfsSumSteps]; omega
-  have htopV : 3 ≤ dfsSumVar [top] := by simp [dfsSumVar]; omega
+  have hvEq : dfsSumVar [n1, n2, n3] = dfsSumVar [top] := by
+    simp only [dfsSumVar, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+    rw [← Nat.add_assoc]; exact hvar
+  have hstLe : dfsSumSteps δ hδ [n1, n2, n3] ≤ 3 * W := by
+    simp only [dfsSumSteps, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+    rw [show 3 * W = W + (W + W) by rw [Nat.succ_mul, Nat.two_mul, Nat.add_comm (W + W)]]
+    exact Nat.add_le_add hs1 (Nat.add_le_add hs2 hs3)
+  have htopV : 3 ≤ dfsSumVar [top] := by
+    simp only [dfsSumVar, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero,
+      ← hvar]; exact Nat.add_le_add (Nat.add_le_add hv1 hv2) hv3
   have hl1 : [n1, n2, n3].length = 3 := rfl
   have hl2 : [top].length = 1 := rfl
   rw [hvEq, hl1, hl2]
+  have hbig : rest.length + 3 ≤ 2 * (dfsSumVar rest + dfsSumVar [top]) :=
+    Nat.le_trans (Nat.add_le_add hge htopV) (Nat.le_mul_of_pos_left _ (by decide))
   have hsum : (2 * (dfsSumVar rest + dfsSumVar [top]) - (rest.length + 3)) + 2 =
-      2 * (dfsSumVar rest + dfsSumVar [top]) - (rest.length + 1) := by omega
+      2 * (dfsSumVar rest + dfsSumVar [top]) - (rest.length + 1) := by
+    rw [show rest.length + 3 = (rest.length + 1) + 2 from rfl, ← Nat.sub_sub,
+      Nat.sub_add_cancel (Nat.le_sub_of_add_le' (Nat.add_comm 2 _ ▸ hbig))]
   have hmul : (2 * (dfsSumVar rest + dfsSumVar [top]) - (rest.length + 3)) * (3 * W + 4) +
       2 * (3 * W + 4) =
       (2 * (dfsSumVar rest + dfsSumVar [top]) - (rest.length + 1)) * (3 * W + 4) := by
     rw [← hsum, Nat.add_mul]
-  omega
+  rw [← hmul]; apply Nat.add_lt_add_right
+  have hltW : dfsSumSteps δ hδ [n1, n2, n3] < 2 * (3 * W + 4) :=
+    Nat.lt_of_le_of_lt (Nat.le_trans hstLe (Nat.le_add_right _ 4))
+      (Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (Nat.add_pos_right _ (by decide)))
+        (Nat.le_of_eq (Nat.two_mul _).symm))
+  rw [Nat.add_right_comm _ (2 * (3 * W + 4))]; exact dfs_meas_add_lt hltW
 
 theorem dfs_out_nodup {P : FmpzPoly} {ivals : List (Rat × Rat)} {encs : List AcbVal}
     {rs : List CReal} (h : DfsOutWf P ivals encs rs) : rs.Nodup := by
@@ -243,14 +353,16 @@ theorem dfs_out_nodup {P : FmpzPoly} {ivals : List (Rat × Rat)} {encs : List Ac
     rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
     · have h1 := (hEach i hi).2.2.2.1
       have h2 := (hEach j hj).2.2.1
-      have h3 : CReal.ofRat (ivals[i]'(by omega)).2 < CReal.ofRat (ivals[j]'(by omega)).1 :=
-        (CReal.ofRat_lt_iff _ _).mpr (hAsc i j (by omega) (by omega) hlt)
-      rw [heq] at h1; grind
+      have h3 : CReal.ofRat (ivals[i]'(hivL.symm ▸ hi)).2 <
+          CReal.ofRat (ivals[j]'(hivL.symm ▸ hj)).1 :=
+        (CReal.ofRat_lt_iff _ _).mpr (hAsc i j (hivL.symm ▸ hi) (hivL.symm ▸ hj) hlt)
+      rw [heq] at h1; exact (dfs_creal_lt_trans (dfs_creal_lt_trans h1 h3) h2).2 rfl
     · have h1 := (hEach j hj).2.2.2.1
       have h2 := (hEach i hi).2.2.1
-      have h3 : CReal.ofRat (ivals[j]'(by omega)).2 < CReal.ofRat (ivals[i]'(by omega)).1 :=
-        (CReal.ofRat_lt_iff _ _).mpr (hAsc j i (by omega) (by omega) hgt)
-      rw [← heq] at h1; grind
+      have h3 : CReal.ofRat (ivals[j]'(hivL.symm ▸ hj)).2 <
+          CReal.ofRat (ivals[i]'(hivL.symm ▸ hi)).1 :=
+        (CReal.ofRat_lt_iff _ _).mpr (hAsc j i (hivL.symm ▸ hj) (hivL.symm ▸ hi) hgt)
+      rw [← heq] at h1; exact (dfs_creal_lt_trans (dfs_creal_lt_trans h1 h3) h2).2 rfl
   have haux : ∀ (l : List CReal),
       (∀ i j (hi : i < l.length) (hj : j < l.length), i ≠ j → l[i]'hi ≠ l[j]'hj) → l.Nodup := by
     intro l; induction l with
@@ -258,9 +370,11 @@ theorem dfs_out_nodup {P : FmpzPoly} {ivals : List (Rat × Rat)} {encs : List Ac
     | cons a as ih =>
       intro hd
       refine List.nodup_cons.mpr ⟨fun hm => ?_, ih fun i j hi hj hne =>
-        hd (i + 1) (j + 1) (by simp; omega) (by simp; omega) (by omega)⟩
+        hd (i + 1) (j + 1) (Nat.succ_lt_succ hi) (Nat.succ_lt_succ hj)
+          (fun e => hne (Nat.succ.inj e))⟩
       obtain ⟨k, hk, heq⟩ := List.getElem_of_mem hm
-      exact hd 0 (k + 1) (by simp) (by simp; omega) (by omega) heq.symm
+      exact hd 0 (k + 1) (Nat.succ_pos _) (Nat.succ_lt_succ hk)
+        (Nat.zero_ne_add_one k) heq.symm
   exact haux rs hdist
 
 theorem dfs_region128_to_bigRatSlots8 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
@@ -297,27 +411,26 @@ theorem dfs_v_st_split2 {vStPtr : BitVec 64} {wsV : List (BitVec 64)} {k : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hk : 2 * k + 1 < wsV.length)
     (hm : (array64 vStPtr wsV ⋆ R) m) :
     (array64 vStPtr (wsV.take (2 * k)) ⋆
-     cell64 (vStPtr + BitVec.ofNat 64 (16 * k)) (wsV[2 * k]'(by omega)) ⋆
+     cell64 (vStPtr + BitVec.ofNat 64 (16 * k)) (wsV[2 * k]'(Nat.lt_of_succ_lt hk)) ⋆
      cell64 (vStPtr + BitVec.ofNat 64 (16 * k + 8)) (wsV[2 * k + 1]'hk) ⋆
      array64 (vStPtr + BitVec.ofNat 64 (16 * k + 16)) (wsV.drop (2 * k + 2)) ⋆ R) m := by
-  have h1 : wsV = wsV.take (2 * k) ++ [wsV[2 * k]'(by
-    omega), wsV[2 * k + 1]'hk] ++ wsV.drop (2 * k + 2) := by
-    have hD : wsV.drop (2 * k) = wsV[2 * k]'(by
-      omega) :: wsV[2 * k + 1]'hk :: wsV.drop (2 * k + 2) := by
-      rw [List.drop_eq_getElem_cons (by omega : 2 * k < wsV.length), List.drop_eq_getElem_cons hk]
+  have hk0 : 2 * k < wsV.length := Nat.lt_of_succ_lt hk
+  have h1 : wsV = wsV.take (2 * k) ++ [wsV[2 * k]'hk0, wsV[2 * k + 1]'hk] ++
+      wsV.drop (2 * k + 2) := by
+    have hD : wsV.drop (2 * k) = wsV[2 * k]'hk0 :: wsV[2 * k + 1]'hk :: wsV.drop (2 * k + 2) := by
+      rw [List.drop_eq_getElem_cons hk0, List.drop_eq_getElem_cons hk]
     calc wsV = wsV.take (2 * k) ++ wsV.drop (2 * k) := (List.take_append_drop (2 * k) wsV).symm
-      _ = wsV.take (2 * k) ++ [wsV[2 * k]'(by omega), wsV[2 * k + 1]'hk] ++ wsV.drop (2 * k + 2) :=
-        by
+      _ = wsV.take (2 * k) ++ [wsV[2 * k]'hk0, wsV[2 * k + 1]'hk] ++ wsV.drop (2 * k + 2) := by
         rw [hD]; simp [List.append_assoc]
   rw [h1, array64_append, array64_append] at hm
   simp only [array64] at hm
-  have ht : (wsV.take (2 * k)).length = 2 * k := by simp; omega
-  have h8 : 8 * (2 * k) = 16 * k := by omega
+  have ht : (wsV.take (2 * k)).length = 2 * k := List.length_take_of_le (Nat.le_of_lt hk0)
+  have h8 : 8 * (2 * k) = 16 * k := dfs_nat_mul8_2k k
   have ha1 : vStPtr + BitVec.ofNat 64 (16 * k) + 8 = vStPtr + BitVec.ofNat 64 (16 * k + 8) := by
     rw [BitVec.add_assoc, show (8 : BitVec 64) = BitVec.ofNat 64 8 from rfl, ← BitVec.ofNat_add]
-  have ha2 : 8 * (wsV.take (2 * k) ++ [wsV[2 * k]'(by
-    omega), wsV[2 * k + 1]'hk]).length = 16 * k + 16 := by
-    simp [ht]; omega
+  have ha2 : 8 * (wsV.take (2 * k) ++ [wsV[2 * k]'hk0, wsV[2 * k + 1]'hk]).length =
+      16 * k + 16 := by
+    rw [List.length_append, ht, List.length_cons, List.length_singleton, Nat.mul_add, h8]
   rw [ha2, ht, h8, ha1] at hm
   fperm hm
 
@@ -332,40 +445,45 @@ theorem dfs_v_st_merge2 {vStPtr : BitVec 64} {wsV : List (BitVec 64)} {k : Nat}
   intro wsV'
   have hlen : wsV'.length = wsV.length := by simp [wsV']
   refine ⟨hlen, ?_⟩
+  have hk0 : 2 * k < wsV.length := Nat.lt_of_succ_lt hk
+  have ht : (wsV.take (2 * k)).length = 2 * k := List.length_take_of_le (Nat.le_of_lt hk0)
+  have hll : (wsV.take (2 * k) ++ [v0, v1]).length = 2 * k + 2 := by
+    rw [List.length_append, ht]; rfl
   have heq : wsV' = wsV.take (2 * k) ++ [v0, v1] ++ wsV.drop (2 * k + 2) := by
     apply List.ext_getElem
-    · simp [wsV']; omega
+    · rw [hlen, List.length_append, hll, List.length_drop, Nat.add_sub_cancel' hk]
     · intro idx hi1 hi2
-      have hiL : idx < wsV.length := by simp [wsV'] at hi1; exact hi1
       by_cases hlt : idx < 2 * k
-      · simp only [wsV', List.getElem_set, show 2 * k + 1 ≠ idx by omega,
-          show 2 * k ≠ idx by omega, ↓reduceIte]
-        rw [List.getElem_append_left (by simp; omega), List.getElem_append_left (by simp; omega),
-          List.getElem_take]
+      · simp only [wsV', List.getElem_set, Nat.ne_of_gt (Nat.lt_succ_of_lt hlt),
+          Nat.ne_of_gt hlt, ↓reduceIte]
+        rw [List.getElem_append_left (hll.symm ▸ Nat.lt_of_lt_of_le hlt (Nat.le_add_right _ _)),
+          List.getElem_append_left (ht.symm ▸ hlt), List.getElem_take]
       · by_cases he0 : idx = 2 * k
         · subst he0
-          simp only [wsV', List.getElem_set, show 2 * k + 1 ≠ 2 * k by omega, ↓reduceIte]
-          rw [List.getElem_append_left (by simp; omega), List.getElem_append_right (by simp; omega)]
-          simp [show 2 * k - min (2 * k) wsV.length = 0 by omega]
+          simp only [wsV', List.getElem_set, Nat.ne_of_gt (Nat.lt_succ_self _), ↓reduceIte]
+          rw [List.getElem_append_left (hll.symm ▸ Nat.lt_add_of_pos_right (by decide)),
+            List.getElem_append_right (Nat.le_of_eq ht)]
+          simp only [ht, Nat.sub_self, List.getElem_cons_zero]
         · by_cases he1 : idx = 2 * k + 1
           · subst he1
             simp only [wsV', List.getElem_set, ↓reduceIte]
-            rw [List.getElem_append_left (by simp; omega), List.getElem_append_right (by
-              simp; omega)]
-            simp [show 2 * k + 1 - min (2 * k) wsV.length = 1 by omega]
-          · simp only [wsV', List.getElem_set, show 2 * k + 1 ≠ idx by omega,
-              show 2 * k ≠ idx by omega, ↓reduceIte]
-            rw [List.getElem_append_right (by simp; omega), List.getElem_drop]
-            congr 1; simp; omega
+            rw [List.getElem_append_left (hll.symm ▸ Nat.add_lt_add_left (by decide) _),
+              List.getElem_append_right (ht.symm ▸ Nat.le_succ _)]
+            simp only [ht, Nat.add_sub_cancel_left, List.getElem_cons_succ, List.getElem_cons_zero]
+          · have hge2 : 2 * k + 2 ≤ idx := Nat.lt_of_le_of_ne
+              (Nat.lt_of_le_of_ne (Nat.not_lt.mp hlt) (Ne.symm he0)) (Ne.symm he1)
+            simp only [wsV', List.getElem_set, Ne.symm he1, Ne.symm he0, ↓reduceIte]
+            rw [List.getElem_append_right (hll.symm ▸ hge2), List.getElem_drop]
+            congr 1; rw [hll, Nat.add_sub_cancel' hge2]
   rw [heq, array64_append, array64_append]
   simp only [array64]
-  have ht : (wsV.take (2 * k)).length = 2 * k := by simp; omega
-  have ha1 : vStPtr + BitVec.ofNat 64 (8 * (2 * k)) + 8 = vStPtr + BitVec.ofNat 64 (16 * k + 8) :=
-    by
-    rw [show 8 * (2 * k) = 16 * k by omega, BitVec.add_assoc,
+  have ha1 : vStPtr + BitVec.ofNat 64 (8 * (2 * k)) + 8 =
+      vStPtr + BitVec.ofNat 64 (16 * k + 8) := by
+    rw [dfs_nat_mul8_2k, BitVec.add_assoc,
       show (8 : BitVec 64) = BitVec.ofNat 64 8 from rfl, ← BitVec.ofNat_add]
-  have ha2 : 8 * ((wsV.take (2 * k) ++ [v0, v1]).length) = 16 * k + 16 := by simp [ht]; omega
-  rw [ha2, ht, ha1, show 8 * (2 * k) = 16 * k by omega]
+  have ha2 : 8 * ((wsV.take (2 * k) ++ [v0, v1]).length) = 16 * k + 16 := by
+    rw [hll, Nat.mul_add, dfs_nat_mul8_2k]
+  rw [ha2, ht, ha1, dfs_nat_mul8_2k]
   fperm hm
 
 theorem dfs_vStackWf_push {stk : List DfsItem} {wsV : List (BitVec 64)}
@@ -375,14 +493,16 @@ theorem dfs_vStackWf_push {stk : List DfsItem} {wsV : List (BitVec 64)}
   intro k hk h2
   simp only [List.length_append, List.length_singleton] at hk
   by_cases hlt : k < stk.length
-  · have h2old : 2 * k + 1 < wsV.length := by omega
+  · have h2kLt : 2 * k + 1 < 2 * stk.length := dfs_nat_2k1_lt hlt
+    have h2old : 2 * k + 1 < wsV.length := Nat.lt_trans h2kLt (Nat.lt_of_succ_lt hlen)
     have hOld := hWf k hlt h2old
     rw [List.getElem_append_left hlt]
-    simp only [List.getElem_set, show 2 * stk.length + 1 ≠ 2 * k by omega,
-      show 2 * stk.length ≠ 2 * k by omega, show 2 * stk.length + 1 ≠ 2 * k + 1 by omega,
-      show 2 * stk.length ≠ 2 * k + 1 by omega, ↓reduceIte]
+    simp only [List.getElem_set,
+      Nat.ne_of_gt (Nat.lt_trans (Nat.lt_succ_self _) (Nat.lt_succ_of_lt h2kLt)),
+      Nat.ne_of_gt (Nat.lt_trans (Nat.lt_succ_self _) h2kLt),
+      Nat.ne_of_gt (Nat.lt_succ_of_lt h2kLt), Nat.ne_of_gt h2kLt, ↓reduceIte]
     exact hOld
-  · have heq : k = stk.length := by omega
+  · have heq : k = stk.length := Nat.le_antisymm (Nat.le_of_lt_succ hk) (Nat.not_lt.mp hlt)
     subst heq
     rw [List.getElem_append_right (Nat.le_refl _)]
     simp
@@ -410,24 +530,25 @@ theorem dfs_push_call {rs : List Ty} {Γ : Env}
         wp Γ Q X (k ()) m') :
     wp Γ Q X (Expr.call (as := [i64, i64, i64, i64, i64]) (bs := []) "qqbar_sturm_push"
       (Arg.var ivStPtr, Arg.var vStPtr, Arg.var sp, Arg.var loPtr, Arg.var hiPtr, ()) k) m := by
-  have h2k : 2 * sp.toNat + 1 < wsV.length := by omega
+  have h2k : 2 * sp.toNat + 1 < wsV.length := hwsLen.symm ▸ dfs_nat_2k1_lt hspLt
   have hIvSp : QqbarIsoIntervalSlotsAt (ivStPtr + BitVec.ofNat 64 (32 * sp.toNat)) (stCap -
     sp.toNat) =
       (QqbarIsoIntervalSlot (ivStPtr + BitVec.ofNat 64 (32 * sp.toNat)) ⋆
        QqbarIsoIntervalSlotsAt (ivStPtr + BitVec.ofNat 64 (32 * (sp.toNat + 1))) (stCap -
          (sp.toNat + 1))) := by
-    have hn : stCap - sp.toNat = (stCap - (sp.toNat + 1)) + 1 := by omega
+    have hn : stCap - sp.toNat = (stCap - (sp.toNat + 1)) + 1 := by
+      rw [← Nat.sub_sub, Nat.sub_add_cancel (Nat.sub_pos_of_lt hspLt)]
     conv => lhs; rw [hn]
     change QqbarIsoIntervalSlot (ivStPtr + BitVec.ofNat 64 (32 * sp.toNat)) ⋆
       QqbarIsoIntervalSlotsAt (ivStPtr + BitVec.ofNat 64 (32 * sp.toNat) + 32#64) (stCap -
         (sp.toNat + 1)) = _
     rw [BitVec.add_assoc, show (32#64 : BitVec 64) = BitVec.ofNat 64 32 from rfl,
-      ← BitVec.ofNat_add, show 32 * sp.toNat + 32 = 32 * (sp.toNat + 1) by omega]
+      ← BitVec.ofNat_add, Nat.mul_succ]
   rw [hIvSp] at hm
   have hVsp := dfs_v_st_split2 h2k (fperm% hm : (array64 vStPtr wsV ⋆ _) m)
   refine wp_call_spec hPush ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, qLo, qHi, wsV[2 * sp.toNat]'(by omega), wsV[2 * sp.toNat + 1]'h2k, _,
-    hwf, by omega, by fperm hVsp, fun m1 hm1 => ?_⟩
+  refine ⟨st, qLo, qHi, wsV[2 * sp.toNat]'(Nat.lt_of_succ_lt h2k), wsV[2 * sp.toNat + 1]'h2k, _,
+    hwf, Nat.lt_trans hspLt hstCapLt, by fperm hVsp, fun m1 hm1 => ?_⟩
   have hIvApp :=
     (qqbarIsoIntervalArrayAt_append_one (st := st) (ivs := stk.map fun e => (e.lo, e.hi))
     (iv := (qLo, qHi)) (p := ivStPtr) (m := m1)).mp
@@ -438,10 +559,9 @@ theorem dfs_conserves_bump {ar0 : ArenaState} {al : Nat} {d : BitVec 64 → Prop
     (hd : ∀ k, d k ↔ inRange (ar0.bufPtr + BitVec.ofNat 64 ar0.top) al k) :
     ar0.Conserves (ar0.bump al) (fun _ => False) d := by
   intro k
-  have hr1 : (ar0.bump al).retired k ↔ ar0.retired k := Iff.rfl
   have hdel : ar0.Delta (ar0.bump al) k ↔ inRange (ar0.bufPtr + BitVec.ofNat 64 ar0.top) al k := by
-    simp only [ArenaState.Delta, ArenaState.bump]; rw [show ar0.top + al - ar0.top = al by omega]
-  have hdk := hd k; grind
+    simp only [ArenaState.Delta, ArenaState.bump, Nat.add_sub_cancel_left]
+  simp only [false_or, hd k, hdel]; exact or_comm
 
 theorem dfs_conserves_merge {ar0 ar1 ar2 : ArenaState} {d0 d1 d2 : BitVec 64 → Prop}
     (hwf2 : ar2.Wf) (h12 : ar0.Extends ar1) (h23 : ar1.Extends ar2)
@@ -450,20 +570,37 @@ theorem dfs_conserves_merge {ar0 ar1 ar2 : ArenaState} {d0 d1 d2 : BitVec 64 →
     ar0.Conserves ar2 d0 (fun k => d1 k ∨ d2 k) := by
   intro k
   have h1 := hc1 k; have h2 := hc2 k
-  have hcap2 : ar2.top < 2 ^ 58 := by have := hwf2.1; have := hwf2.2.1; omega
+  have hcap2 : ar2.top < 2 ^ 58 := Nat.lt_of_le_of_lt hwf2.1 hwf2.2.1
   have hd : ar0.Delta ar2 k ↔ ar0.Delta ar1 k ∨ ar1.Delta ar2 k := by
     unfold ArenaState.Delta
     have hbuf1 : ar1.bufPtr = ar0.bufPtr := h12.1
     have htop1 : ar0.top ≤ ar1.top := h12.2.2.1
     have htop2 : ar1.top ≤ ar2.top := h23.2.2.1
     rw [hbuf1]
-    have hsum : ar2.top - ar0.top = (ar1.top - ar0.top) + (ar2.top - ar1.top) := by omega
-    rw [hsum, inRange_add_iff (by omega)]
+    have hsum : ar2.top - ar0.top = (ar1.top - ar0.top) + (ar2.top - ar1.top) := by
+      rw [← Nat.sub_add_comm htop1, Nat.add_sub_cancel' htop2]
+    have hfit : (ar1.top - ar0.top) + (ar2.top - ar1.top) ≤ 2 ^ 64 :=
+      Nat.le_of_lt (hsum ▸ Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hcap2) (by decide))
+    rw [hsum, inRange_add_iff hfit]
     have hadd : ar0.bufPtr + BitVec.ofNat 64 ar0.top + BitVec.ofNat 64 (ar1.top - ar0.top) =
         ar0.bufPtr + BitVec.ofNat 64 ar1.top := by
-      rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.add_sub_cancel' htop1]
     rw [hadd]
-  grind
+  simp only [false_or] at h2
+  have hR1 : ar1.retired k → d0 k ∨ ar0.retired k ∨ ar0.Delta ar2 k :=
+    fun r1 => (h1.mp (.inr r1)).imp id (Or.imp id (hd.mpr ∘ .inl))
+  have hTo2 : ar1.retired k → (d1 k ∨ d2 k) ∨ ar2.retired k :=
+    fun r1 => (h2.mpr (.inl r1)).imp .inr id
+  exact ⟨fun | .inl (.inl hd1) => (h1.mp (.inl hd1)).imp id (Or.imp id (hd.mpr ∘ .inl))
+             | .inl (.inr hd2) =>
+                 (h2.mp (.inl hd2)).elim hR1 (fun d => .inr (.inr (hd.mpr (.inr d))))
+             | .inr hr2 =>
+                 (h2.mp (.inr hr2)).elim hR1 (fun d => .inr (.inr (hd.mpr (.inr d)))),
+         fun | .inl h0 => (h1.mpr (.inl h0)).elim (fun d => .inl (.inl d)) hTo2
+             | .inr (.inl hr0) => (h1.mpr (.inr (.inl hr0))).elim (fun d => .inl (.inl d)) hTo2
+             | .inr (.inr hdel) => (hd.mp hdel).elim
+                 (fun d1 => (h1.mpr (.inr (.inr d1))).elim (fun d => .inl (.inl d)) hTo2)
+                 (fun d2 => (h2.mpr (.inr d2)).imp .inr id)⟩
 
 theorem dfs_qqbarCtx_enter_frame {ctxPtr polyPtr arbPtr poolPtr arenaPtr scrPtr : BitVec 64}
     {scrCap : Nat} {st : PoolState} {ar : ArenaState} {R : Mem 64 → Prop} {m : Mem 64}
@@ -841,9 +978,17 @@ theorem dfs_sturm_var_lt_bound {S : List FmpzPoly} {x : Rat} :
     | nil => intro _; simp [sturmVarAux]
     | cons s ss ih =>
       intro last; simp only [sturmVarAux, List.length_cons]
-      split
-      · exact Nat.le_succ_of_le (ih last)
-      · split <;> (have := ih s; omega)
+      by_cases hs0 : s = 0
+      · simp only [hs0, ↓reduceIte]; exact Nat.le_succ_of_le (ih last)
+      · simp only [hs0, ↓reduceIte]
+        by_cases h1 : last = 0
+        · simp only [h1, ne_eq, not_true_eq_false, false_and, ↓reduceIte, Nat.zero_add]
+          exact Nat.le_succ_of_le (ih s)
+        · by_cases h2 : s = last
+          · simp only [h2, ne_eq, not_true_eq_false, and_false, ↓reduceIte, Nat.zero_add]
+            exact Nat.le_succ_of_le (ih last)
+          · simp only [h1, h2, ne_eq, not_false_eq_true, and_self, ↓reduceIte]
+            rw [Nat.add_comm]; exact Nat.succ_le_succ (ih s)
   have h := haux (S.map fun p => zPolySgnRat p x) 0
   simp only [List.length_map] at h; exact h
 
@@ -928,20 +1073,20 @@ theorem dfs_stack_pop_mem {st : PoolState} {ivStPtr vStPtr curLoPtr curHiPtr : B
     i64 curHiPtr hnH) i64 (curHiPtr + 8#64) hdH
   rw [show storeMem (storeMem (storeMem (storeMem m i64 curLoPtr hnL) i64 (curLoPtr + 8#64) hdL)
     i64 curHiPtr hnH) i64 (curHiPtr + 8#64) hdH = m4 from rfl] at hm4
-  have h2k : 2 * rest.length + 1 < wsV.length := by omega
+  have h2k : 2 * rest.length + 1 < wsV.length := hwsLen.symm ▸ dfs_nat_2k1_lt hCap
   have hTopV := hVWf rest.length (by simp) h2k
   simp only [List.getElem_append_right (Nat.le_refl _), Nat.sub_self,
     List.getElem_cons_zero] at hTopV
   have hldV0 : loadVal m4 i64 (vStPtr + BitVec.ofNat 64 (16 * rest.length)) =
       some (BitVec.ofNat 64 top.vlo) := by
-    have h1 := loadVal_array64 (i := 2 * rest.length) (by omega)
+    have h1 := loadVal_array64 (i := 2 * rest.length) (Nat.lt_of_succ_lt h2k)
       (fperm% hm4 : (array64 vStPtr wsV ⋆ _) m4)
-    rw [show 8 * (2 * rest.length) = 16 * rest.length by omega, hTopV.1] at h1; exact h1
+    rw [dfs_nat_mul8_2k, hTopV.1] at h1; exact h1
   have hldV1 : loadVal m4 i64 (vStPtr + BitVec.ofNat 64 (16 * rest.length + 8)) =
       some (BitVec.ofNat 64 top.vhi) := by
     have h1 := loadVal_array64 (i := 2 * rest.length + 1) h2k
       (fperm% hm4 : (array64 vStPtr wsV ⋆ _) m4)
-    rw [show 8 * (2 * rest.length + 1) = 16 * rest.length + 8 by omega, hTopV.2] at h1; exact h1
+    rw [Nat.mul_succ, dfs_nat_mul8_2k, hTopV.2] at h1; exact h1
   have hSlL := sep_mono (P := BigRat.AtRat st (ivStPtr + BitVec.ofNat 64 (32 * rest.length)) top.lo)
     (P' := BigRat.Slot (ivStPtr + BitVec.ofNat 64 (32 * rest.length)))
     (fun _ h => q_bigRatAtRat_to_slot h)
@@ -960,16 +1105,17 @@ theorem dfs_stack_pop_mem {st : PoolState} {ivStPtr vStPtr curLoPtr curHiPtr : B
       QqbarIsoIntervalArrayAt st ivStPtr (rest.map fun e => (e.lo, e.hi)) ⋆
       array64 vStPtr wsV ⋆ BigRat.AtRat st curLoPtr top.lo ⋆ BigRat.AtRat st curHiPtr top.hi ⋆
         R) m4 := by
-    have hn : stCap - rest.length = (stCap - (rest.length + 1)) + 1 := by omega
+    have hn : stCap - rest.length = (stCap - (rest.length + 1)) + 1 := by
+      rw [← Nat.sub_sub, Nat.sub_add_cancel (Nat.sub_pos_of_lt hCap)]
     rw [hn]
     unfold QqbarIsoIntervalSlotsAt
     have ha32 : ivStPtr + BitVec.ofNat 64 (32 * rest.length) + 32#64 =
         ivStPtr + BitVec.ofNat 64 (32 * (rest.length + 1)) := by
       rw [BitVec.add_assoc, show (32#64 : BitVec 64) = BitVec.ofNat 64 32 from rfl,
-        ← BitVec.ofNat_add, show 32 * rest.length + 32 = 32 * (rest.length + 1) by omega]
+        ← BitVec.ofNat_add, Nat.mul_succ]
     rw [ha32]; fperm hSlH
   have hVWfRest : DfsVStackWf rest wsV := fun k hk h2 => by
-    have h0 := hVWf k (by simp; omega) h2
+    have h0 := hVWf k (dfs_lt_snoc hk) h2
     rw [List.getElem_append_left hk] at h0; exact h0
   have ha24 : ivStPtr + BitVec.ofNat 64 (32 * rest.length) + 16#64 + 8#64 =
       ivStPtr + BitVec.ofNat 64 (32 * rest.length) + 24#64 := by rw [BitVec.add_assoc]; rfl
@@ -1007,7 +1153,8 @@ theorem dfs_copy_iv_to_tmp {st : PoolState} {tmpIvPtr curLoPtr curHiPtr : BitVec
        BigRat.Slot (tmpIvPtr + BitVec.ofNat 64 (32 * ivals.length) + 16#64) ⋆
        QqbarIsoIntervalSlotsAt (tmpIvPtr + BitVec.ofNat 64 (32 * (ivals.length + 1)))
          (deg - (ivals.length + 1))) := by
-    have hn : deg - ivals.length = (deg - (ivals.length + 1)) + 1 := by omega
+    have hn : deg - ivals.length = (deg - (ivals.length + 1)) + 1 := by
+      rw [← Nat.sub_sub, Nat.sub_add_cancel (Nat.sub_pos_of_lt hlt)]
     conv => lhs; rw [hn]
     change QqbarIsoIntervalSlot (tmpIvPtr + BitVec.ofNat 64 (32 * ivals.length)) ⋆
       QqbarIsoIntervalSlotsAt (tmpIvPtr + BitVec.ofNat 64 (32 * ivals.length) + 32#64)
@@ -1015,7 +1162,7 @@ theorem dfs_copy_iv_to_tmp {st : PoolState} {tmpIvPtr curLoPtr curHiPtr : BitVec
     have ha32 : tmpIvPtr + BitVec.ofNat 64 (32 * ivals.length) + 32#64 =
         tmpIvPtr + BitVec.ofNat 64 (32 * (ivals.length + 1)) := by
       rw [BitVec.add_assoc, show (32#64 : BitVec 64) = BitVec.ofNat 64 32 from rfl,
-        ← BitVec.ofNat_add, show 32 * ivals.length + 32 = 32 * (ivals.length + 1) by omega]
+        ← BitVec.ofNat_add, Nat.mul_succ]
     rw [ha32]; unfold QqbarIsoIntervalSlot; rfl
   rw [hIvSp] at hm
   obtain ⟨hnL, hdL, hld1, hs1, hld2, hs2, hm2⟩ := dfs_copy_bigRat_slot
@@ -1076,47 +1223,49 @@ theorem dfs_leaf_post {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
   obtain ⟨hivL, hencL, hEach, hAsc⟩ := hOut
   refine ⟨⟨by simp [hivL], by simp [hencL], fun i hi => ?_, fun i j hi hj hij => ?_⟩,
     ⟨fun e he => hStk.1 e (by simp [he]), fun i j hi hj hij => by
-      have h0 := hStk.2 i j (by simp; omega) (by simp; omega) hij
+      have h0 := hStk.2 i j (dfs_lt_snoc hi)
+        (dfs_lt_snoc hj) hij
       rw [List.getElem_append_left hi, List.getElem_append_left hj] at h0; exact h0⟩,
     fun i hi k hk => ?_⟩
   · simp only [List.length_append, List.length_singleton] at hi
     by_cases hlt : i < rs.length
-    · simp only [List.getElem_append_left (by omega : i < ivals.length),
-        List.getElem_append_left (by omega : i < encs.length), List.getElem_append_left hlt]
+    · simp only [List.getElem_append_left (hivL.symm ▸ hlt),
+        List.getElem_append_left (hencL.symm ▸ hlt), List.getElem_append_left hlt]
       exact hEach i hlt
-    · have heq : i = rs.length := by omega
+    · have heq : i = rs.length := Nat.le_antisymm (Nat.le_of_lt_succ hi) (Nat.not_lt.mp hlt)
       subst heq
-      simp only [List.getElem_append_right (by omega : ivals.length ≤ rs.length),
-        List.getElem_append_right (by omega : encs.length ≤ rs.length),
+      simp only [List.getElem_append_right (Nat.le_of_eq hivL),
+        List.getElem_append_right (Nat.le_of_eq hencL),
         List.getElem_append_right (Nat.le_refl _),
-        show rs.length - ivals.length = 0 by omega, show rs.length - encs.length = 0 by omega,
-        Nat.sub_self, List.getElem_cons_zero]
+        hivL, hencL, Nat.sub_self, List.getElem_cons_zero]
       exact ⟨hLH, hIvt, hr⟩
   · simp only [List.length_append, List.length_singleton] at hi hj
     by_cases hjL : j < ivals.length
-    · rw [List.getElem_append_left (by omega), List.getElem_append_left hjL]
-      exact hAsc i j (by omega) hjL hij
-    · have hjEq : j = ivals.length := by omega
+    · have hiL := Nat.lt_trans hij hjL
+      rw [List.getElem_append_left hiL, List.getElem_append_left hjL]
+      exact hAsc i j hiL hjL hij
+    · have hjEq : j = ivals.length := Nat.le_antisymm (Nat.le_of_lt_succ hj) (Nat.not_lt.mp hjL)
       subst hjEq
-      rw [List.getElem_append_left (by omega), List.getElem_append_right (Nat.le_refl _)]
+      rw [List.getElem_append_left hij, List.getElem_append_right (Nat.le_refl _)]
       simp only [Nat.sub_self, List.getElem_cons_zero]
-      have hL := hLeft i (by omega) rest.length (by simp)
+      have hL := hLeft i hij rest.length (by simp)
       simp only [List.getElem_append_right (Nat.le_refl _), Nat.sub_self,
         List.getElem_cons_zero] at hL
-      grind
+      exact dfs_rat_lt_trans hL hLo
   · simp only [List.length_append, List.length_singleton] at hi
     by_cases hiL : i < ivals.length
     · rw [List.getElem_append_left hiL]
-      have h0 := hLeft i hiL k (by simp; omega)
+      have h0 := hLeft i hiL k (dfs_lt_snoc hk)
       rw [List.getElem_append_left hk] at h0; exact h0
-    · have hiEq : i = ivals.length := by omega
+    · have hiEq : i = ivals.length := Nat.le_antisymm (Nat.le_of_lt_succ hi) (Nat.not_lt.mp hiL)
       subst hiEq
       rw [List.getElem_append_right (Nat.le_refl _)]
       simp only [Nat.sub_self, List.getElem_cons_zero]
-      have h0 := hStk.2 k rest.length (by simp; omega) (by simp) (by omega)
+      have h0 := hStk.2 k rest.length
+        (dfs_lt_snoc hk) (by simp) hk
       rw [List.getElem_append_left hk, List.getElem_append_right (Nat.le_refl _)] at h0
       simp only [Nat.sub_self, List.getElem_cons_zero] at h0
-      grind
+      exact dfs_rat_lt_of_lt_of_le hHi h0
 
 theorem dfs_sm_nz_push_math {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
     {δ : Rat} (hδ : 0 < δ) {ivals : List (Rat × Rat)} {rest : List DfsItem} {top : DfsItem}
@@ -1141,15 +1290,15 @@ theorem dfs_sm_nz_push_math {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
       dfsMeasure δ hδ (ratHalvingSteps δ hδ ((2 * B : Int) : Rat)) (rest ++ [top]) := by
   intro mid vm rItem lItem addR addL stk'
   have hTop := hStk.1 top (by simp)
-  have hloM : top.lo < mid := by dsimp [mid]; have := hTop.2.1; grind
-  have hMhi : mid < top.hi := by dsimp [mid]; have := hTop.2.1; grind
+  obtain ⟨hloM, hMhi, hRhalf, hLhalf⟩ := dfs_rat_mid_props hTop.2.1
   have hvmLe : vm ≤ top.vlo := by
     rw [hTop.2.2.2.2.2.1]; exact sturm_var_mono hS hSimp hloM hTop.2.2.2.1 hMidNe
   have hvmGe : top.vhi ≤ vm := by
     rw [hTop.2.2.2.2.2.2.1]; exact sturm_var_mono hS hSimp hMhi hMidNe hTop.2.2.2.2.1
   have hRestMem : ∀ e ∈ rest, DfsItemWf P S B e := fun e he => hStk.1 e (by simp [he])
   have hRestRight : ∀ (k : Nat) (hk : k < rest.length), top.hi ≤ (rest[k]'hk).lo := fun k hk => by
-    have h0 := hStk.2 k rest.length (by simp; omega) (by simp) (by omega)
+    have h0 := hStk.2 k rest.length
+      (dfs_lt_snoc hk) (by simp) hk
     rw [List.getElem_append_left hk, List.getElem_append_right (Nat.le_refl _)] at h0
     simpa using h0
   have hOutLeft : ∀ (i : Nat) (hi : i < ivals.length), (ivals[i]'hi).2 < top.lo := fun i hi => by
@@ -1177,37 +1326,52 @@ theorem dfs_sm_nz_push_math {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
         fun i j hi hj hij => by
           simp only [List.length_append, List.length_cons, List.length_nil] at hi hj
           by_cases hjR : j < rest.length
-          · have hiR : i < rest.length := by omega
+          · have hiR := Nat.lt_trans hij hjR
             rw [List.getElem_append_left hiR, List.getElem_append_left hjR]
-            have h0 := hStk.2 i j (by simp; omega) (by simp; omega) hij
+            have h0 := hStk.2 i j (dfs_lt_snoc hiR)
+              (dfs_lt_snoc hjR) hij
             rw [List.getElem_append_left hiR, List.getElem_append_left hjR] at h0; exact h0
-          · by_cases hiR : i < rest.length
-            · rw [List.getElem_append_left hiR, List.getElem_append_right (by omega)]
+          · have hjGe := Nat.not_lt.mp hjR
+            by_cases hiR : i < rest.length
+            · rw [List.getElem_append_left hiR, List.getElem_append_right hjGe]
               have hhr := hRestRight i hiR
-              have hidx : j - rest.length = 0 ∨ j - rest.length = 1 := by omega
-              rcases hidx with h0 | h1
+              have hlt2 : j - rest.length < 2 := Nat.sub_lt_left_of_lt_add hjGe hj
+              by_cases h0 : j - rest.length = 0
               · simp only [h0, List.getElem_cons_zero]; exact hhr
-              · simp only [h1, List.getElem_cons_succ,
-                  List.getElem_cons_zero]; exact Rat.le_trans (Rat.le_of_lt hMhi) hhr
-            · have hiEq : i = rest.length := by omega
-              have hjEq : j = rest.length + 1 := by omega
+              · have h1 : j - rest.length = 1 :=
+                  Nat.le_antisymm (Nat.le_of_lt_succ hlt2) (Nat.pos_of_ne_zero h0)
+                simp only [h1, List.getElem_cons_succ, List.getElem_cons_zero]
+                exact Rat.le_trans (Rat.le_of_lt hMhi) hhr
+            · have hiGe := Nat.not_lt.mp hiR
+              have hjLt2 : j < rest.length + 2 := hj
+              have hiEq : i = rest.length := Nat.le_antisymm
+                (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le hij (Nat.le_of_lt_succ hjLt2))) hiGe
+              have hjEq : j = rest.length + 1 :=
+                Nat.le_antisymm (Nat.le_of_lt_succ hjLt2) (hiEq ▸ hij)
               subst hiEq; subst hjEq
-              rw [List.getElem_append_right (Nat.le_refl _), List.getElem_append_right (by omega)]
-              simp [rItem, lItem, show rest.length + 1 - rest.length = 1 by omega]⟩,
+              rw [List.getElem_append_right (Nat.le_refl _),
+                List.getElem_append_right (Nat.le_succ _)]
+              simp [rItem, lItem, Nat.add_sub_cancel_left]⟩,
         fun i hi k hk => by
           simp only [List.length_append, List.length_cons, List.length_nil] at hk
           by_cases hkR : k < rest.length
           · rw [List.getElem_append_left hkR]
-            have h0 := hLeft i hi k (by
-              simp; omega); rw [List.getElem_append_left hkR] at h0; exact h0
-          · rw [List.getElem_append_right (by omega)]
-            have hidx : k - rest.length = 0 ∨ k - rest.length = 1 := by omega
-            rcases hidx with h0 | h1
-            · simp only [h0, List.getElem_cons_zero]; have := hOutLeft i hi; dsimp [rItem]; grind
-            · simp only [h1, List.getElem_cons_succ, List.getElem_cons_zero]; exact hOutLeft i hi,
-        by rw [dfsSumVar_append, dfsSumVar_append]; simp [dfsSumVar, rItem, lItem]; omega,
-        dfs_measure_split_two hδ hRestMem (hrWf hr) (hlWf hl) (by dsimp [rItem, lItem]; omega)⟩
-    · have hvmEq : vm = top.vlo := by omega
+            have h0 := hLeft i hi k (dfs_lt_snoc hkR)
+            rw [List.getElem_append_left hkR] at h0; exact h0
+          · have hkGe := Nat.not_lt.mp hkR
+            rw [List.getElem_append_right hkGe]
+            have hlt2 : k - rest.length < 2 := Nat.sub_lt_left_of_lt_add hkGe hk
+            by_cases h0 : k - rest.length = 0
+            · simp only [h0, List.getElem_cons_zero]; exact dfs_rat_lt_trans (hOutLeft i hi) hloM
+            · have h1 : k - rest.length = 1 :=
+                Nat.le_antisymm (Nat.le_of_lt_succ hlt2) (Nat.pos_of_ne_zero h0)
+              simp only [h1, List.getElem_cons_succ, List.getElem_cons_zero]; exact hOutLeft i hi,
+        by rw [dfsSumVar_append, dfsSumVar_append]
+           simp only [dfsSumVar, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+             Nat.add_zero, rItem, lItem]; rw [dfs_nat_sub_add_sub hvmGe hvmLe],
+        dfs_measure_split_two hδ hRestMem (hrWf hr) (hlWf hl)
+          (dfs_nat_sub_add_sub hvmGe hvmLe)⟩
+    · have hvmEq : vm = top.vlo := Nat.le_antisymm hvmLe (Nat.not_lt.mp hl)
       have hEq : stk' = rest ++ [rItem] := by simp [stk', addR, addL, hr, hl]
       rw [hEq]
       refine ⟨⟨fun e he => by
@@ -1217,27 +1381,30 @@ theorem dfs_sm_nz_push_math {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
         fun i j hi hj hij => by
           simp only [List.length_append, List.length_singleton] at hi hj
           by_cases hjR : j < rest.length
-          · have hiR : i < rest.length := by omega
+          · have hiR := Nat.lt_trans hij hjR
             rw [List.getElem_append_left hiR, List.getElem_append_left hjR]
-            have h0 := hStk.2 i j (by simp; omega) (by simp; omega) hij
+            have h0 := hStk.2 i j (dfs_lt_snoc hiR)
+              (dfs_lt_snoc hjR) hij
             rw [List.getElem_append_left hiR, List.getElem_append_left hjR] at h0; exact h0
-          · have hjEq : j = rest.length := by omega
-            have hiR : i < rest.length := by omega
-            subst hjEq; rw [List.getElem_append_left hiR, List.getElem_append_right (Nat.le_refl _)]
-            simpa [rItem] using hRestRight i hiR⟩,
+          · have hjEq : j = rest.length :=
+              Nat.le_antisymm (Nat.le_of_lt_succ hj) (Nat.not_lt.mp hjR)
+            subst hjEq; rw [List.getElem_append_left hij, List.getElem_append_right (Nat.le_refl _)]
+            simpa [rItem] using hRestRight i hij⟩,
         fun i hi k hk => by
           simp only [List.length_append, List.length_singleton] at hk
           by_cases hkR : k < rest.length
           · rw [List.getElem_append_left hkR]
-            have h0 := hLeft i hi k (by
-              simp; omega); rw [List.getElem_append_left hkR] at h0; exact h0
-          · have hkEq : k = rest.length := by omega
+            have h0 := hLeft i hi k (dfs_lt_snoc hkR)
+            rw [List.getElem_append_left hkR] at h0; exact h0
+          · have hkEq : k = rest.length :=
+              Nat.le_antisymm (Nat.le_of_lt_succ hk) (Nat.not_lt.mp hkR)
             subst hkEq; rw [List.getElem_append_right (Nat.le_refl _)]
-            have := hOutLeft i hi; simp [rItem]; grind,
+            simpa [rItem] using dfs_rat_lt_trans (hOutLeft i hi) hloM,
         by rw [dfsSumVar_append, dfsSumVar_append]; simp [dfsSumVar, rItem, hvmEq],
-        dfs_measure_split_one hδ hRestMem (by dsimp [rItem]; omega) hGapTop
-          (by dsimp [rItem, mid]; grind)⟩
-  · have hl : vm < top.vlo := by omega
+        dfs_measure_split_one hδ hRestMem (by dsimp only [rItem]; rw [hvmEq]) hGapTop
+          (hRhalf ▸ Rat.le_refl)⟩
+  · have hvmEq : vm = top.vhi := Nat.le_antisymm (Nat.not_lt.mp hr) hvmGe
+    have hl : vm < top.vlo := hvmEq.symm ▸ hTop.2.2.2.2.2.2.2
     have hEq : stk' = rest ++ [lItem] := by simp [stk', addR, addL, hr, hl]
     rw [hEq]
     refine ⟨⟨fun e he => by
@@ -1247,26 +1414,26 @@ theorem dfs_sm_nz_push_math {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
       fun i j hi hj hij => by
         simp only [List.length_append, List.length_singleton] at hi hj
         by_cases hjR : j < rest.length
-        · have hiR : i < rest.length := by omega
+        · have hiR := Nat.lt_trans hij hjR
           rw [List.getElem_append_left hiR, List.getElem_append_left hjR]
-          have h0 := hStk.2 i j (by simp; omega) (by simp; omega) hij
+          have h0 := hStk.2 i j (dfs_lt_snoc hiR)
+            (dfs_lt_snoc hjR) hij
           rw [List.getElem_append_left hiR, List.getElem_append_left hjR] at h0; exact h0
-        · have hjEq : j = rest.length := by omega
-          have hiR : i < rest.length := by omega
-          subst hjEq; rw [List.getElem_append_left hiR, List.getElem_append_right (Nat.le_refl _)]
-          simpa [lItem] using Rat.le_trans (Rat.le_of_lt hMhi) (hRestRight i hiR)⟩,
+        · have hjEq : j = rest.length := Nat.le_antisymm (Nat.le_of_lt_succ hj) (Nat.not_lt.mp hjR)
+          subst hjEq; rw [List.getElem_append_left hij, List.getElem_append_right (Nat.le_refl _)]
+          simpa [lItem] using Rat.le_trans (Rat.le_of_lt hMhi) (hRestRight i hij)⟩,
       fun i hi k hk => by
         simp only [List.length_append, List.length_singleton] at hk
         by_cases hkR : k < rest.length
         · rw [List.getElem_append_left hkR]
-          have h0 := hLeft i hi k (by
-            simp; omega); rw [List.getElem_append_left hkR] at h0; exact h0
-        · have hkEq : k = rest.length := by omega
+          have h0 := hLeft i hi k (dfs_lt_snoc hkR)
+          rw [List.getElem_append_left hkR] at h0; exact h0
+        · have hkEq : k = rest.length := Nat.le_antisymm (Nat.le_of_lt_succ hk) (Nat.not_lt.mp hkR)
           subst hkEq; rw [List.getElem_append_right (Nat.le_refl _)]
           simpa [lItem] using hOutLeft i hi,
-      by rw [dfsSumVar_append, dfsSumVar_append]; simp [dfsSumVar, lItem]; omega,
-      dfs_measure_split_one hδ hRestMem (by dsimp [lItem]; omega) hGapTop
-        (by dsimp [lItem, mid]; grind)⟩
+      by rw [dfsSumVar_append, dfsSumVar_append]; simp [dfsSumVar, lItem, hvmEq],
+      dfs_measure_split_one hδ hRestMem (by dsimp only [lItem]; rw [hvmEq]) hGapTop
+        (hLhalf ▸ Rat.le_refl)⟩
 
 theorem dfs_sm_zero_push_math {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
     {δ : Rat} (hδ : 0 < δ) {ivals : List (Rat × Rat)} {rest : List DfsItem} {top : DfsItem}
@@ -1297,23 +1464,26 @@ theorem dfs_sm_zero_push_math {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
     rw [hTop.2.2.2.2.2.1]; exact sturm_var_mono hS hSimp hLoMl hTop.2.2.2.1 hMlNe
   have hvmrGe : top.vhi ≤ vmr := by
     rw [hTop.2.2.2.2.2.2.1]; exact sturm_var_mono hS hSimp hMrHi hMrNe hTop.2.2.2.2.1
-  have hvmrLt : vmr < vml := by omega
+  have hvmrLt : vmr < vml := Nat.lt_of_sub_pos (hDiff1.symm ▸ Nat.zero_lt_one)
   have hRestMem : ∀ e ∈ rest, DfsItemWf P S B e := fun e he => hStk.1 e (by simp [he])
   have hRestRight : ∀ (k : Nat) (hk : k < rest.length), top.hi ≤ (rest[k]'hk).lo := fun k hk => by
-    have h0 := hStk.2 k rest.length (by simp; omega) (by simp) (by omega)
+    have h0 := hStk.2 k rest.length
+      (dfs_lt_snoc hk) (by simp) hk
     rw [List.getElem_append_left hk, List.getElem_append_right (Nat.le_refl _)] at h0
     simpa using h0
   have hOutLeft : ∀ (i : Nat) (hi : i < ivals.length), (ivals[i]'hi).2 < top.lo := fun i hi => by
     have h0 := hLeft i hi rest.length (by simp)
     simpa [List.getElem_append_right (Nat.le_refl _)] using h0
+  have hLoMr : top.lo ≤ mr := Rat.le_of_lt (dfs_rat_lt_trans hLoMl hMlMr)
+  have hMlHi : ml ≤ top.hi := Rat.le_of_lt (dfs_rat_lt_trans hMlMr hMrHi)
   have hrWf : top.vhi < vmr → DfsItemWf P S B rItem := fun hlt =>
-    ⟨by have := hTop.1; grind, hMrHi, hTop.2.2.1,
+    ⟨Rat.le_trans hTop.1 hLoMr, hMrHi, hTop.2.2.1,
       hMrNe, hTop.2.2.2.2.1, rfl, hTop.2.2.2.2.2.2.1, hlt⟩
   have hmWf : DfsItemWf P S B mItem :=
-    ⟨by have := hTop.1; grind, hMlMr,
-      by have := hTop.2.2.1; grind, hMlNe, hMrNe, rfl, rfl, hvmrLt⟩
+    ⟨Rat.le_trans hTop.1 (Rat.le_of_lt hLoMl), hMlMr,
+      Rat.le_trans (Rat.le_of_lt hMrHi) hTop.2.2.1, hMlNe, hMrNe, rfl, rfl, hvmrLt⟩
   have hlWf : vml < top.vlo → DfsItemWf P S B lItem := fun hlt =>
-    ⟨hTop.1, hLoMl, by have := hTop.2.2.1; grind,
+    ⟨hTop.1, hLoMl, Rat.le_trans hMlHi hTop.2.2.1,
       hTop.2.2.2.1, hMlNe, hTop.2.2.2.2.2.1, rfl, hlt⟩
   have hOrd : ∀ (add : List DfsItem),
       (∀ e ∈ add, top.lo ≤ e.lo ∧ e.hi ≤ top.hi) →
@@ -1328,25 +1498,36 @@ theorem dfs_sm_zero_push_math {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
       fun i j hi hj hij => by
         simp only [List.length_append] at hi hj
         by_cases hjR : j < rest.length
-        · have hiR : i < rest.length := by omega
+        · have hiR := Nat.lt_trans hij hjR
           rw [List.getElem_append_left hiR, List.getElem_append_left hjR]
-          have h0 := hStk.2 i j (by simp; omega) (by simp; omega) hij
+          have h0 := hStk.2 i j (dfs_lt_snoc hiR)
+            (dfs_lt_snoc hjR) hij
           rw [List.getElem_append_left hiR, List.getElem_append_left hjR] at h0; exact h0
-        · by_cases hiR : i < rest.length
-          · rw [List.getElem_append_left hiR, List.getElem_append_right (by omega)]
+        · have hjGe := Nat.not_lt.mp hjR
+          by_cases hiR : i < rest.length
+          · rw [List.getElem_append_left hiR, List.getElem_append_right hjGe]
             exact Rat.le_trans (hBnd _ (List.getElem_mem _)).2 (hRestRight i hiR)
-          · rw [List.getElem_append_right (by omega), List.getElem_append_right (by omega)]
-            exact hAddOrd (i - rest.length) (j - rest.length) (by omega) (by omega) (by omega)⟩,
+          · have hiGe := Nat.not_lt.mp hiR
+            rw [List.getElem_append_right hiGe, List.getElem_append_right hjGe]
+            exact hAddOrd (i - rest.length) (j - rest.length)
+              (Nat.sub_lt_left_of_lt_add hiGe hi)
+              (Nat.sub_lt_left_of_lt_add hjGe hj)
+              (Nat.sub_lt_sub_right hiGe hij)⟩,
       fun i hi k hk => by
         simp only [List.length_append] at hk
         by_cases hkR : k < rest.length
         · rw [List.getElem_append_left hkR]
-          have h0 := hLeft i hi k (by
-            simp; omega); rw [List.getElem_append_left hkR] at h0; exact h0
-        · rw [List.getElem_append_right (by omega)]
-          have h1 := hOutLeft i hi
-          have h2 := (hBnd (add[k - rest.length]'(by omega)) (List.getElem_mem (by omega))).1
-          grind⟩
+          have h0 := hLeft i hi k
+            (dfs_lt_snoc hkR)
+          rw [List.getElem_append_left hkR] at h0; exact h0
+        · have hkGe := Nat.not_lt.mp hkR
+          have hkSub := Nat.sub_lt_left_of_lt_add hkGe hk
+          rw [List.getElem_append_right hkGe]
+          exact dfs_rat_lt_of_lt_of_le (hOutLeft i hi)
+            (hBnd (add[k - rest.length]'hkSub) (List.getElem_mem hkSub)).1⟩
+  have hSum3 : (vmr - top.vhi) + (vml - vmr) + (top.vlo - vml) = top.vlo - top.vhi := by
+    rw [dfs_nat_sub_add_sub hvmrGe (Nat.le_of_lt hvmrLt),
+      dfs_nat_sub_add_sub (Nat.le_trans hvmrGe (Nat.le_of_lt hvmrLt)) hvmlLe]
   refine ⟨hvmrGe, hvmrLt, hvmlLe, ?_⟩
   by_cases hr : top.vhi < vmr
   · by_cases hl : vml < top.vlo
@@ -1355,57 +1536,85 @@ theorem dfs_sm_zero_push_math {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
       have hSO := hOrd [rItem, mItem, lItem]
         (fun e he => by
           simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-          rcases he with rfl | rfl | rfl <;> dsimp [rItem, mItem, lItem] <;>
-            exact ⟨by grind, by grind⟩)
+          rcases he with rfl | rfl | rfl
+          · exact ⟨hLoMr, Rat.le_refl⟩
+          · exact ⟨Rat.le_of_lt hLoMl, Rat.le_of_lt hMrHi⟩
+          · exact ⟨Rat.le_refl, hMlHi⟩)
         (fun i j hi hj hij => by
           simp only [List.length_cons, List.length_nil] at hi hj
-          rcases (by omega : (i = 0 ∧ j = 1) ∨ (i = 0 ∧ j = 2) ∨ (i = 1 ∧ j = 2)) with
-            ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-          · exact Rat.le_refl
-          · exact Rat.le_of_lt hMlMr
-          · exact Rat.le_refl)
+          match i, j with
+          | 0, 1 => exact Rat.le_refl
+          | 0, 2 => exact Rat.le_of_lt hMlMr
+          | 1, 2 => exact Rat.le_refl
+          | 0, 0 | 1, 0 | 1, 1 | 2, 0 | 2, 1 | 2, 2 => exact absurd hij (by decide)
+          | n + 3, _ => exact absurd hi (Nat.not_lt.mpr (Nat.le_add_left 3 n))
+          | _, n + 3 => exact absurd hj (Nat.not_lt.mpr (Nat.le_add_left 3 n)))
         (fun e he => by
           simp only [List.mem_cons, List.not_mem_nil, or_false] at he
           rcases he with rfl | rfl | rfl; exact hrWf hr; exact hmWf; exact hlWf hl)
       exact ⟨hSO.1, hSO.2, by
-        rw [dfsSumVar_append, dfsSumVar_append]; simp [dfsSumVar, rItem, mItem, lItem]; omega,
-        dfs_measure_split_three hδ hRestMem (hrWf hr) hmWf (hlWf hl)
-          (by dsimp [rItem, mItem, lItem]; omega)⟩
-    · have hEq : stk' = rest ++ [rItem, mItem] := by simp [stk', addR, addL, hr, hl]
+        rw [dfsSumVar_append, dfsSumVar_append]
+        simp only [dfsSumVar, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+          Nat.add_zero, rItem, mItem, lItem]
+        rw [← Nat.add_assoc (vmr - top.vhi), hSum3],
+        dfs_measure_split_three hδ hRestMem (hrWf hr) hmWf (hlWf hl) hSum3⟩
+    · have hvmlEq : vml = top.vlo := Nat.le_antisymm hvmlLe (Nat.not_lt.mp hl)
+      have hSum2 : (vmr - top.vhi) + (vml - vmr) = top.vlo - top.vhi := by
+        rw [← hSum3, hvmlEq, Nat.sub_self, Nat.add_zero]
+      have hEq : stk' = rest ++ [rItem, mItem] := by simp [stk', addR, addL, hr, hl]
       rw [hEq]
       have hSO := hOrd [rItem, mItem]
         (fun e he => by
           simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-          rcases he with rfl | rfl <;> dsimp [rItem, mItem] <;> exact ⟨by grind, by grind⟩)
+          rcases he with rfl | rfl
+          · exact ⟨hLoMr, Rat.le_refl⟩
+          · exact ⟨Rat.le_of_lt hLoMl, Rat.le_of_lt hMrHi⟩)
         (fun i j hi hj hij => by
           simp only [List.length_cons, List.length_nil] at hi hj
-          have hi0 : i = 0 := by omega
-          have hj1 : j = 1 := by omega
-          subst hi0; subst hj1; exact Rat.le_refl)
+          match i, j with
+          | 0, 1 => exact Rat.le_refl
+          | 0, 0 | 1, 0 | 1, 1 => exact absurd hij (by decide)
+          | n + 2, _ => exact absurd hi (Nat.not_lt.mpr (Nat.le_add_left 2 n))
+          | _, n + 2 => exact absurd hj (Nat.not_lt.mpr (Nat.le_add_left 2 n)))
         (fun e he => by
           simp only [List.mem_cons, List.not_mem_nil, or_false] at he
           rcases he with rfl | rfl; exact hrWf hr; exact hmWf)
       exact ⟨hSO.1, hSO.2, by
-        rw [dfsSumVar_append, dfsSumVar_append]; simp [dfsSumVar, rItem, mItem]; omega,
-        dfs_measure_split_two hδ hRestMem (hrWf hr) hmWf (by dsimp [rItem, mItem]; omega)⟩
-  · have hl : vml < top.vlo := by omega
+        rw [dfsSumVar_append, dfsSumVar_append]
+        simp only [dfsSumVar, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+          Nat.add_zero, rItem, mItem]; rw [hSum2],
+        dfs_measure_split_two hδ hRestMem (hrWf hr) hmWf hSum2⟩
+  · have hvmrEq : vmr = top.vhi := Nat.le_antisymm (Nat.not_lt.mp hr) hvmrGe
+    have hSum2 : (vml - vmr) + (top.vlo - vml) = top.vlo - top.vhi := by
+      rw [← hSum3, hvmrEq, Nat.sub_self, Nat.zero_add]
+    have hl : vml < top.vlo := by
+      have hpos : 0 < top.vlo - vml := by
+        have h2 : 1 + 1 ≤ 1 + (top.vlo - vml) := by rw [← hSum2, hDiff1] at hGe2; exact hGe2
+        exact Nat.le_of_add_le_add_left h2
+      exact Nat.lt_of_sub_pos hpos
     have hEq : stk' = rest ++ [mItem, lItem] := by simp [stk', addR, addL, hr, hl]
     rw [hEq]
     have hSO := hOrd [mItem, lItem]
       (fun e he => by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-        rcases he with rfl | rfl <;> dsimp [mItem, lItem] <;> exact ⟨by grind, by grind⟩)
+        rcases he with rfl | rfl
+        · exact ⟨Rat.le_of_lt hLoMl, Rat.le_of_lt hMrHi⟩
+        · exact ⟨Rat.le_refl, hMlHi⟩)
       (fun i j hi hj hij => by
         simp only [List.length_cons, List.length_nil] at hi hj
-        have hi0 : i = 0 := by omega
-        have hj1 : j = 1 := by omega
-        subst hi0; subst hj1; exact Rat.le_refl)
+        match i, j with
+        | 0, 1 => exact Rat.le_refl
+        | 0, 0 | 1, 0 | 1, 1 => exact absurd hij (by decide)
+        | n + 2, _ => exact absurd hi (Nat.not_lt.mpr (Nat.le_add_left 2 n))
+        | _, n + 2 => exact absurd hj (Nat.not_lt.mpr (Nat.le_add_left 2 n)))
       (fun e he => by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at he
         rcases he with rfl | rfl; exact hmWf; exact hlWf hl)
     exact ⟨hSO.1, hSO.2, by
-      rw [dfsSumVar_append, dfsSumVar_append]; simp [dfsSumVar, mItem, lItem]; omega,
-      dfs_measure_split_two hδ hRestMem hmWf (hlWf hl) (by dsimp [mItem, lItem]; omega)⟩
+      rw [dfsSumVar_append, dfsSumVar_append]
+      simp only [dfsSumVar, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+        Nat.add_zero, mItem, lItem]; rw [hSum2],
+      dfs_measure_split_two hδ hRestMem hmWf (hlWf hl) hSum2⟩
 
 theorem dfs_cleanup_arena_scr
     {ctxPtr polyPtr arbPtr poolPtr arenaPtr scrPtr rwPtr : BitVec 64}
@@ -1473,7 +1682,7 @@ theorem dfs_collapse_to_err {st : PoolState}
       QqbarIsoIntervalArrayAt st ivStPtr (stk.map fun e => (e.lo, e.hi)) ⋆
       QqbarIsoIntervalSlotsAt (ivStPtr + BitVec.ofNat 64 (32 * stk.length)) (stCap - stk.length) ⋆
       array64 vStPtr wsV ⋆ R) (m := m)).mp (fperm% h1)
-  rw [show ivals.length + (deg - ivals.length) = deg by omega] at h2
+  rw [Nat.add_sub_cancel' hivLe] at h2
   have h3 := sep_mono (P := AcbArrayAt st tmpEncPtr encs) (P' := AcbSlotsAt tmpEncPtr encs.length)
     (fun _ h => acbArrayAt_to_slots h) (by
       fperm h2 : (AcbArrayAt st tmpEncPtr encs ⋆ _) m)
@@ -1482,7 +1691,7 @@ theorem dfs_collapse_to_err {st : PoolState}
       QqbarIsoIntervalArrayAt st ivStPtr (stk.map fun e => (e.lo, e.hi)) ⋆
       QqbarIsoIntervalSlotsAt (ivStPtr + BitVec.ofNat 64 (32 * stk.length)) (stCap - stk.length) ⋆
       array64 vStPtr wsV ⋆ R) (m := m)).mp (fperm% h3)
-  rw [show encs.length + (deg - encs.length) = deg by omega] at h4
+  rw [Nat.add_sub_cancel' hencLe] at h4
   have h5 := sep_mono (P := QqbarIsoIntervalArrayAt st ivStPtr (stk.map fun e => (e.lo, e.hi)))
     (P' := QqbarIsoIntervalSlotsAt ivStPtr stk.length)
     (fun _ h => by have := qqbarIsoIntervalArrayAt_to_slots h; simp at this; exact this)
@@ -1490,18 +1699,19 @@ theorem dfs_collapse_to_err {st : PoolState}
   have h6 := (qqbarIsoIntervalSlotsAt_append ivStPtr stk.length (stCap - stk.length)
     (R := QqbarIsoIntervalSlotsAt tmpIvPtr deg ⋆ AcbSlotsAt tmpEncPtr deg ⋆
       array64 vStPtr wsV ⋆ R) (m := m)).mp (fperm% h5)
-  rw [show stk.length + (stCap - stk.length) = stCap by omega] at h6
+  rw [Nat.add_sub_cancel' hstkLe] at h6
   have h7 := sep_mono (P := region ivStPtr (32 * stCap))
     (P' := MemDom (inRange ivStPtr (32 * stCap)))
-    (fun _ h => region_to_memDom (by omega) h)
-    (qqbarIsoIntervalSlotsAt_to_region stCap ivStPtr (by omega)
+    (fun _ h => region_to_memDom (dfs_nat_mul32_le64 hstCapLt) h)
+    (qqbarIsoIntervalSlotsAt_to_region stCap ivStPtr (dfs_nat_mul32_le64 hstCapLt)
       (fperm% h6 : (QqbarIsoIntervalSlotsAt ivStPtr stCap ⋆ _) m))
   have h8 := sep_mono (P := array64 vStPtr wsV)
     (P' := MemDom (inRange vStPtr (16 * stCap)))
     (fun _ h => by
-      have hr := array64_to_region (by omega) h
-      rw [hwsLen, show 8 * (2 * stCap) = 16 * stCap by omega] at hr
-      exact region_to_memDom (by omega) hr)
+      have hr := array64_to_region
+        (by rw [hwsLen, dfs_nat_mul8_2k]; exact dfs_nat_mul16_le64 hstCapLt) h
+      rw [hwsLen, dfs_nat_mul8_2k] at hr
+      exact region_to_memDom (dfs_nat_mul16_le64 hstCapLt) hr)
     (fperm% h7 : (array64 vStPtr wsV ⋆ _) m)
   fperm h8
 
@@ -1571,7 +1781,7 @@ theorem dfs_push_step_mem {st : PoolState} {ivStPtr vStPtr : BitVec 64}
         BitVec.ofNat 64 (16 * stk.length)) (BitVec.ofNat 64 e.vlo))
         i64 (vStPtr + BitVec.ofNat 64 (16 * stk.length + 8)) (BitVec.ofNat 64 e.vhi)) := by
   intro wsV'
-  have h2k : 2 * stk.length + 1 < wsV.length := by omega
+  have h2k : 2 * stk.length + 1 < wsV.length := hwsLen.symm ▸ dfs_nat_2k1_lt hspLen
   obtain ⟨hs1, hs2, hlen, hwf', harr⟩ := dfs_v_st_store2 (e := e) hVWf h2k (fperm% hm :
     (array64 vStPtr (wsV.take (2 * stk.length)) ⋆
      cell64 (vStPtr + BitVec.ofNat 64 (16 * stk.length)) 0#64 ⋆
@@ -1657,8 +1867,12 @@ theorem dfs_alloc_arena_call {rs : List Ty} {Γ : Env}
   refine ⟨ar0, _, har0, fperm% hu, fun ptr m1 hRes => ?_⟩
   have hAl : (((if (BitVec.ofNat 64 nBytes).toNat = 0 then 8
       else (BitVec.ofNat 64 nBytes).toNat) + 7) / 8) * 8 = nBytes := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    split <;> omega
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hnLt (by decide))]
+    simp only [Nat.ne_of_gt hnPos, ↓reduceIte]
+    have hd := Nat.div_add_mod nBytes 8; rw [hMul8, Nat.add_zero] at hd
+    conv => lhs; rw [← hd]
+    rw [Nat.mul_add_div (by decide : 0 < 8), show 7 / 8 = 0 from rfl, Nat.add_zero,
+      Nat.mul_comm, hd]
   rw [hAl] at hRes
   rcases hRes with ⟨h0, hm1⟩ | ⟨hptrEq, hne, _, har1, hExt, hm1⟩
   · have hctx := qqbarCtxPtrs_pack h1 h2 h3 (fperm% hm1 :
@@ -1682,7 +1896,7 @@ theorem dfs_region_to_array64_sep (n : Nat) (p : BitVec 64) (hlt : n < 2 ^ 58)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (region p (8 * n) ⋆ R) m) :
     ∃ ws : List (BitVec 64), ws.length = n ∧ (array64 p ws ⋆ R) m := by
   obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
-  obtain ⟨ws, hlen, harr⟩ := region_to_array64 (k := n) (by omega) h1
+  obtain ⟨ws, hlen, harr⟩ := region_to_array64 (k := n) (dfs_nat_mul8_le64 hlt) h1
   exact ⟨ws, hlen, sep_iff.mpr ⟨m1, m2, hu, hd, harr, h2⟩⟩
 
 theorem dfs_ivSlots_to_memDom {p : BitVec 64} {n : Nat} {R : Mem 64 → Prop} {m : Mem 64}
@@ -1771,9 +1985,9 @@ theorem dfs_list_snoc {α : Type} :
         (hIvLen : ivals.length = found.toNat) → (hEncLen : encs.length = found.toNat) →
         (hRsLen : rs.length = found.toNat) → found.toNat ≤ P.length - 1 →
         (∀ (i : Nat) (hi : i < found.toNat),
-          let iv := ivals[i]'(by omega)
-          let r := rs[i]'(by omega)
-          let enc := encs[i]'(by omega)
+          let iv := ivals[i]'(hIvLen.symm ▸ hi)
+          let r := rs[i]'(hRsLen.symm ▸ hi)
+          let enc := encs[i]'(hEncLen.symm ▸ hi)
           iv.1 < iv.2 ∧ evalZPoly P iv.1 * evalZPoly P iv.2 < 0 ∧
           CReal.ofRat iv.1 < r ∧ r < CReal.ofRat iv.2 ∧ evalZPolyC P (r, 0) = (0, 0) ∧
           (∀ r2 : CReal, CReal.ofRat iv.1 ≤ r2 → r2 ≤ CReal.ofRat iv.2 →

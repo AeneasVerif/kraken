@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.PropSearch
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.PropSearch
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans1
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.PropSearch
-meta import LeanQbe.T.Examples.Kissat.Build.Oracle.PropSearch
+meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans1
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports

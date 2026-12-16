@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Eliminate
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Eliminate
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans2
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Gates.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Dense.Exports
@@ -17,7 +17,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.Eliminate.Exports
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Eliminate
-meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Eliminate
+meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans2
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Gates.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Dense.Exports

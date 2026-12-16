@@ -2,12 +2,12 @@ module
 
 public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Kitten
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Kitten
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans2
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Kitten.Exports
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Kitten
-meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Kitten
+meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Plans2
 
 /-!
 # Plan-Inlined Subsystem `Kitten`
