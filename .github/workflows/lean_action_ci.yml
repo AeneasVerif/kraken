@@ -4,7 +4,7 @@ on:
   push:
   pull_request:
   workflow_dispatch:
-  merge_queue:
+  merge_group:
 
 jobs:
   build-core:
