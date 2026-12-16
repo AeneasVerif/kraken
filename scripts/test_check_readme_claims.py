@@ -1386,6 +1386,26 @@ class TestCompactSchemaDefaultsAndSync(unittest.TestCase):
             untracked_md.unlink()
             self.assertEqual(crc.run_checks(repo, fast=True, verify_headlines=False), [])
 
+    def test_check_stale_tcb_doc_claims(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            doc = root / "LeanQbe-README.md"
+            _write(
+                doc,
+                "All solver backends route via LeanQbe.Attest (zero `libkissat_qbe.so`, and zero\n"
+                "  `_leanqbe.bv_solve.ax` axioms).\n",
+            )
+            self.assertEqual(crc.check_stale_tcb_doc_claims(root, [doc]), [])
+
+            _write(
+                doc,
+                "Plain `bv_decide_qbe` loads `libkissat_qbe.so` and mints `_leanqbe.bv_solve.ax`.\n",
+            )
+            errs = crc.check_stale_tcb_doc_claims(root, [doc])
+            self.assertEqual(len(errs), 2, errs)
+            self.assertTrue(any("libkissat_qbe.so" in e for e in errs), errs)
+            self.assertTrue(any("_leanqbe.bv_solve.ax" in e for e in errs), errs)
+
 
 if __name__ == "__main__":
     unittest.main()

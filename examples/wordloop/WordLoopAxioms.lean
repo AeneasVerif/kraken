@@ -4,10 +4,13 @@ import WordLoop
 meta import Lean
 
 /-!
-# Check: no declaration of `WordLoop` depends on any axiom
+# Check: no declaration of `WordLoop` depends on unexpected axioms
 
-The only exceptions are the `injEq` lemmas that Lean generates for every constructor. Each states
-an equality of propositions, so it needs `propext`; nothing in `WordLoop` uses them.
+All declarations in `WordLoop` are axiom-free, with two narrow exceptions:
+1. Lean-generated constructor `injEq` lemmas (proposition equality uses `propext`; unused in
+   `WordLoop`).
+2. `Program.{findFuelAux,findFuel,eval,eval_sound}`, which use `WellFounded.fixF`
+   (`Classical.choice` on Lean 4.38 `6cb9bf8b`, where `Acc.rec` is `Prop`-only).
 -/
 
 open Lean Elab Command in

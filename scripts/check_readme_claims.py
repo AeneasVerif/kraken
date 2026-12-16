@@ -166,6 +166,17 @@ _FORBIDDEN_DOC_TERMS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("sky130", re.compile(r"\bsky130\b", re.IGNORECASE)),
     ("AsmAndJit", re.compile(r"\bAsmAndJit\b")),
 )
+_RETIRED_TCB_DOC_TERMS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("libkissat_qbe.so", re.compile(r"\blibkissat_qbe\.so\b")),
+    (
+        "_leanqbe.bv_solve.ax",
+        re.compile(r"(?<![A-Za-z0-9_])_leanqbe\.bv_solve\.ax(?![A-Za-z0-9_])"),
+    ),
+)
+_RETIRED_TCB_NEGATION_RE = re.compile(
+    r"\b(?:zero|no|0|retired|removed|eliminated|without|never|formerly)\b",
+    re.IGNORECASE,
+)
 _DUAL_STACK_RE = re.compile(
     r"`?([0-9][0-9,]*)\s*B`?\s*/\s*`?([0-9][0-9,]*)\s*B`?(?:\s+host)?\s+stack"
 )
@@ -1638,6 +1649,31 @@ def check_forbidden_doc_terms(root: Path, doc_paths: list[Path]) -> list[str]:
     return errors
 
 
+def check_stale_tcb_doc_claims(root: Path, doc_paths: list[Path]) -> list[str]:
+    """Check 8b: Reject affirmative mentions of retired TCB paths (`libkissat_qbe.so`, `_leanqbe.bv_solve.ax`)."""
+    errors: list[str] = []
+    seen: set[Path] = set()
+    for doc_path in doc_paths:
+        if doc_path in seen or not doc_path.is_file():
+            continue
+        seen.add(doc_path)
+        rel_doc = doc_path.relative_to(root)
+        text = doc_path.read_text(encoding="utf-8")
+        for label, pat in _RETIRED_TCB_DOC_TERMS:
+            for m in pat.finditer(text):
+                prefix = text[max(0, m.start() - 48) : m.start()]
+                # Scope negation check to the current clause/sentence (handling line wraps).
+                clause = re.split(r"[.;!?]", prefix)[-1]
+                if _RETIRED_TCB_NEGATION_RE.search(clause):
+                    continue
+                lineno = text.count("\n", 0, m.start()) + 1
+                errors.append(
+                    f"{rel_doc}:{lineno}: stale retired TCB claim '{label}' "
+                    "(affirmative mention; bv_decide_qbe certifies via LeanQbe.Attest)"
+                )
+    return errors
+
+
 def _extract_claims_stack_bounds(
     root: Path,
     *,
@@ -1941,6 +1977,16 @@ def run_checks(
                 check_doc_lean_paths(root, doc_targets, _resolve_cache=resolve_cache)
             )
             errors.extend(check_forbidden_doc_terms(root, doc_targets))
+            errors.extend(
+                check_stale_tcb_doc_claims(
+                    root,
+                    [
+                        *doc_targets,
+                        root / "docs" / "details_and_claims.md",
+                        root / "bv_decide_qbe" / "README.md",
+                    ],
+                )
+            )
             errors.extend(
                 check_readme_stack_bounds(
                     root, readme_path, readme_text, _stripped_cache=stripped_cache
