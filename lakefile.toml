@@ -302,6 +302,10 @@ name = "leanqbe-arm64"
 root = "MainArm64"
 
 # Optional compiled single-session `.olean` axiom and `isUnsafe` auditor (Step 4 of check.sh).
+[[lean_lib]]
+name = "AuditAxiomsIR"
+roots = ["scripts.AuditAxiomsIR"]
+
 [[lean_exe]]
 name = "audit_axioms"
 root = "scripts.AuditAxioms"
