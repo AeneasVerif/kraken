@@ -37,11 +37,11 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Pure Semantic Soundness & `LkLiveHeapInvCore` Memory Bridges (`SingleFile/UnivTcCicRuntimeWpBase`)
+# Pure Semantic Soundness & Read-Only `LkLiveHeapInv` Bridges (`SingleFile/UnivTcCicRuntimeWpBase`)
 
 Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `<= std3`, `0` `sorry`,
 `0` `maxHeartbeats`, `#assert_std3` on 100% of public declarations) foundation for
-`SingleFile/UnivTcCicRuntimeWp`:
+`SingleFile/UnivTcCicRuntimeWpCore` and `SingleFile/UnivTcCicRuntimeWp`:
 
 1. **Pure Lean `4.38.0` Universe-Level, `LkExpr.eqv`, & Literal Typing Soundness**:
    - `lkLevel_isAlwaysZero_toVLevel`: `u.isAlwaysZero = true → u'.IsZero`.
@@ -51,17 +51,19 @@ Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `<= std3`, `0
      equivalence soundness (`VLevel.Equiv l1 l2`).
    - `trExprS_of_eqv`: alpha/binder-info-invariant `LkExpr.eqv` preserves `TrExprS`.
    - `EnvLitTypesOk` & `tcInferPost_of_litTypePure`: `lkLitTypePure l` satisfies `TcInferPost`.
-2. **`LkLiveHeapInvCore` Object-Mutation & Read-Only View Bridges**:
-   - `LkLiveObjAt H p`, `LkDecNonFreeAt H p`, and `live*In_liveObjAt`.
-   - `lkLiveHeapInvCore_inc_step`, `lkLiveHeapInvCore_dec_nonfree_step`,
-     `lkLiveHeapInvCore_alloc_ctor_step`, `lkLiveHeapInvCore_alloc_str_step`.
-   - `lkLiveHeapInvCore_extract_hdr`, `lkLiveHeapInvCore_extract_ctor_field`,
-     `lkLiveHeapInvCore_extract_expr_data`, `lkLiveHeapInvCore_extract_level_data`.
-   - `lkLiveHeapInvCore_to_natMem`, `lkLiveHeapInvCore_to_natPairCompat`,
-     `lkLiveHeapInvCore_to_intPairCompat`, `lkLiveHeapInvCore_to_stringMemAt`,
-     `lkLiveHeapInvCore_to_nameMemAt`, `lkLiveHeapInvCore_to_levelMemAt`,
-     `lkLiveHeapInvCore_to_literalMemAt`, `lkLiveHeapInvCore_to_exprMemAt`,
-     `lkExprMemDet_of_empty_mdata`, and `lkLiveHeapInvCore_to_appSpineMem`.
+2. **Tracked Heap Predicates & Read-Only View Bridges (`LkLiveHeapInv` / `lkHeapObjsMem`)**:
+   - `LkHeapMpzBounded` and `liveExprIn_heap_some`.
+   - `lkLiveHeapInv_extract_hdr`, `lkLiveHeapInv_extract_ctor_field`,
+     `lkLiveHeapInv_extract_expr_data`, `lkLiveHeapInv_extract_level_data`,
+     `lkLiveHeapInv_to_natMem`, and `lkLiveHeapInv_to_appSpineMem`.
+   - `lkHeapObjsMem_sep2`, `lkHeapObjsMem_to_natMem`, `lkHeapObjsMem_to_natPairCompat`,
+     `lkHeapObjsMem_to_stringMemAt`, `lkHeapObjsMem_to_nameMemAt`,
+     `lkHeapObjsMem_to_levelMemAt`, `lkHeapObjsMem_to_listMemAt`,
+     `lkHeapObjsMem_to_literalMemAt`, `LkExprEmptyMData`, `lkHeapObjsMem_to_exprMemAt`,
+     and `lkIntPairCompat_false`.
+   - `LkNoNonMissingSyntaxMData`, `lkMDataMemAt_det_no_syntax`,
+     `lkExprMemDet_of_no_nonmissing_syntax`, and exact `↔` characterization
+     `lkExprMemDet_iff_no_nonmissing_syntax` (ZERO byte-scanning `hEmptyMd`!).
 -/
 
 set_option autoImplicit false
@@ -976,35 +978,13 @@ theorem tcInferPost_of_litTypePure {env : SpecVEnv} {lkenv : LkEnv} {lps : List 
       .lit, htrTy, hLit.str_lit_hasType lps.length Δ.toVCtx bs,
       hLit.str_type_sort lps.length Δ.toVCtx⟩
 
-/-! ## 2. `LkLiveHeapInvCore` Live-Object Predicates & Mutation Transitions -/
-
-/-- Pointer `p` is null, a tagged scalar, or a live object in tracked heap `H`. -/
-@[expose] def LkLiveObjAt (H : LkHeapMap) (p : BitVec 64) : Prop :=
-  p = 0#64 ∨ isTaggedScalar p = true ∨ ∃ o, H p = some o
-
-/-- Pointer `p` is safely decrementable in-place without freeing (`0`, tagged scalar, or live
-object in `H` with `lkRcIsLastRef o.hdr.rc = false`). -/
-@[expose] def LkDecNonFreeAt (H : LkHeapMap) (p : BitVec 64) : Prop :=
-  p = 0#64 ∨ isTaggedScalar p = true ∨ ∃ o, H p = some o ∧ lkRcIsLastRef o.hdr.rc = false
-
-theorem lkLiveObjAt_mono_on {S : BitVec 64 → Prop} {H H' : LkHeapMap}
-    (hm : LkHeapLeOn S H H') {p : BitVec 64} (hS : S p) (h : LkLiveObjAt H p) :
-    LkLiveObjAt H' p := by
-  rcases h with rfl | hsc | ⟨o, ho⟩
-  · exact Or.inl rfl
-  · exact Or.inr (Or.inl hsc)
-  · obtain ⟨o', ho', _⟩ := hm p o hS ho
-    exact Or.inr (Or.inr ⟨o', ho'⟩)
+/-! ## 2. Tracked Heap `LkHeapMpzBounded` & Read-Only `LkLiveHeapInv` / `lkHeapObjsMem` Bridges -/
 
 /-- Every heap `LkMpz` object in `H` satisfies the limb-count bound `< lkMaxMpzLimbs`
 (required by `LkNatMem` / `lk_nat_size_in_bytes` / `lk_nat_beq`). -/
 @[expose] def LkHeapMpzBounded (H : LkHeapMap) : Prop :=
   ∀ p o mpA mpS mpD ls lc, H p = some o → o.pay = .mpz mpA mpS mpD ls lc →
     ls.length < lkMaxMpzLimbs
-
-theorem lkLiveObjAt_mono {H H' : LkHeapMap} (hm : H ⊆_heap H') {p : BitVec 64}
-    (h : LkLiveObjAt H p) : LkLiveObjAt H' p :=
-  lkLiveObjAt_mono_on (S := fun _ => True) hm.to_on trivial h
 
 private theorem liveCtor_heap_some {H : LkHeapMap} {p : BitVec 64} {tag : Nat}
     {objs : List (BitVec 64)} {sc : List UInt8}
@@ -1015,68 +995,6 @@ private theorem liveCtor_heap_some {H : LkHeapMap} {p : BitVec 64} {tag : Nat}
   rcases hc with ⟨hne, hns, ⟨o, ho, ht, hoth, hp⟩ | ⟨_, hpers, _⟩⟩
   · exact ⟨hne, hns, o, ho, ht, hoth, hp⟩
   · cases hpers
-
-theorem liveStrIn_liveObjAt {H : LkHeapMap} {p : BitVec 64} {bs : List UInt8}
-    (h : LiveStrIn H p bs) : LkLiveObjAt H p := by
-  rcases h with ⟨_, _, _, ⟨o, _, _, _, ho, _⟩ | ⟨_, _, _, _, hpers, _⟩⟩
-  · exact Or.inr (Or.inr ⟨o, ho⟩)
-  · cases hpers
-
-theorem liveNatIn_liveObjAt {H : LkHeapMap} {p : BitVec 64} {n : Nat}
-    (h : LiveNatIn H p n) : LkLiveObjAt H p := by
-  rcases h with hden | hpers
-  · rcases hden with ⟨_, hp⟩ | ⟨_, o, _, _, _, _, _, ho, _⟩
-    · rw [hp]; exact Or.inr (Or.inl (by
-        unfold isTaggedScalar lkBox
-        have h1 : (((BitVec.ofNat 64 n <<< 1) ||| 1#64) &&& 1#64) = 1#64 := by
-          apply BitVec.eq_of_getLsbD_eq; intro i hi
-          cases i with
-          | zero => simp
-          | succ j =>
-            have hj : (1#64 : BitVec 64).getLsbD (j + 1) = false := by simp [BitVec.getLsbD_one]
-            simp [BitVec.getLsbD_and, hj]
-        rw [h1]; rfl))
-    · exact Or.inr (Or.inr ⟨o, ho⟩)
-  · rcases hpers with ⟨_, _, _, _, hnone, _⟩; cases hnone
-
-theorem liveNameIn_liveObjAt {H : LkHeapMap} {p : BitVec 64} {nm : LkName}
-    (h : LiveNameIn H p nm) : LkLiveObjAt H p := by
-  cases nm with
-  | anonymous => rw [h]; exact Or.inr (Or.inl (by decide))
-  | str _ _ | num _ _ =>
-    rcases h with ⟨_, _, hc, _⟩
-    obtain ⟨_, _, o, ho, _⟩ := liveCtor_heap_some hc
-    exact Or.inr (Or.inr ⟨o, ho⟩)
-
-theorem liveLpsIn_liveObjAt {H : LkHeapMap} {p : BitVec 64} {lps : List LkName}
-    (h : LiveLpsIn H p lps) : LkLiveObjAt H p := by
-  cases lps with
-  | nil => rw [h]; exact Or.inr (Or.inl (by decide))
-  | cons _ _ =>
-    rcases h with ⟨_, _, hc, _⟩
-    obtain ⟨_, _, o, ho, _⟩ := liveCtor_heap_some hc
-    exact Or.inr (Or.inr ⟨o, ho⟩)
-
-theorem liveLevelIn_liveObjAt {H : LkHeapMap} {p : BitVec 64} {u : LkLevel}
-    (h : LiveLevelIn H p u) : LkLiveObjAt H p := by
-  cases u with
-  | zero => rw [h]; exact Or.inr (Or.inl (by decide))
-  | succ _ | param _ | mvar _ =>
-    rcases h with ⟨_, hc, _⟩
-    obtain ⟨_, _, o, ho, _⟩ := liveCtor_heap_some hc
-    exact Or.inr (Or.inr ⟨o, ho⟩)
-  | max _ _ | imax _ _ =>
-    rcases h with ⟨_, _, hc, _⟩
-    obtain ⟨_, _, o, ho, _⟩ := liveCtor_heap_some hc
-    exact Or.inr (Or.inr ⟨o, ho⟩)
-
-theorem liveLitIn_liveObjAt {H : LkHeapMap} {p : BitVec 64} {l : LkLiteral}
-    (h : LiveLitIn H p l) : LkLiveObjAt H p := by
-  cases l with
-  | natVal _ | strVal _ =>
-    rcases h with ⟨_, hc, _⟩
-    obtain ⟨_, _, o, ho, _⟩ := liveCtor_heap_some hc
-    exact Or.inr (Or.inr ⟨o, ho⟩)
 
 theorem liveExprIn_heap_some {H : LkHeapMap} {p : BitVec 64} {e : LkExpr}
     (h : LiveExprIn H p e) :
@@ -1094,260 +1012,6 @@ theorem liveExprIn_heap_some {H : LkHeapMap} {p : BitVec 64} {e : LkExpr}
   | letE _ _ _ _ _ =>
     rcases h with ⟨_, _, _, _, hc, _⟩; obtain ⟨hn, hns, o, ho, _⟩ := liveCtor_heap_some hc
     exact ⟨hn, hns, o, ho⟩
-
-theorem liveExprIn_liveObjAt {H : LkHeapMap} {p : BitVec 64} {e : LkExpr}
-    (h : LiveExprIn H p e) : LkLiveObjAt H p :=
-  Or.inr (Or.inr (liveExprIn_heap_some h).2.2)
-
-/-! ### `lkHeapObjsMem` Replacement, Extraction, & `LkLiveHeapInvCore` Transitions -/
-
-private theorem lkHeapObjsMem_replace {H : LkHeapMap} :
-    ∀ {addrs : List (BitVec 64)} {p : BitVec 64} {o o' : LkHeapObj} {m : Mem 64},
-      addrs.Nodup → p ∈ addrs → H p = some o → lkHeapObjsMem H addrs m →
-      ∃ R, (o.atPtr p ⋆ R) m ∧
-        ∀ m', (o'.atPtr p ⋆ R) m' → lkHeapObjsMem (H.insert p o') addrs m'
-  | [], _, _, _, _, _, hmem, _, _ => nomatch hmem
-  | a :: as, p, o, o', m, hnd, hmem, ho, hm => by
-    have hnd' := List.nodup_cons.mp hnd
-    have hcongr : ∀ {H1 H2 : LkHeapMap} {xs : List (BitVec 64)},
-        (∀ x ∈ xs, H1 x = H2 x) → lkHeapObjsMem H1 xs = lkHeapObjsMem H2 xs := by
-      intro H1 H2 xs heq
-      induction xs with
-      | nil => rfl
-      | cons y ys ihy =>
-        funext m0; dsimp only [lkHeapObjsMem]
-        rw [heq y List.mem_cons_self, ihy fun z hz => heq z (List.mem_cons_of_mem _ hz)]
-    dsimp only [lkHeapObjsMem] at hm
-    rcases List.mem_cons.mp hmem with rfl | hmem'
-    · rw [ho] at hm
-      refine ⟨lkHeapObjsMem H as, hm, fun m' hm' => ?_⟩
-      dsimp only [lkHeapObjsMem]
-      rw [show (H.insert p o') p = some o' by simp [LkHeapMap.insert]]
-      have heq : lkHeapObjsMem (H.insert p o') as = lkHeapObjsMem H as :=
-        hcongr fun x hx => by
-          have hne : x ≠ p := fun h => hnd'.1 (h ▸ hx)
-          simp [LkHeapMap.insert, hne]
-      rwa [heq]
-    · have hne : a ≠ p := fun h => hnd'.1 (h ▸ hmem')
-      obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
-      obtain ⟨R, hR, hrep⟩ := lkHeapObjsMem_replace hnd'.2 hmem' ho h2
-      have hcomb : (o.atPtr p ⋆ (Eq m1 ⋆ R)) m := by
-        have h0 : (Eq m1 ⋆ (o.atPtr p ⋆ R)) m := sep_iff.mpr ⟨m1, m2, hu, hd, rfl, hR⟩
-        fperm h0
-      refine ⟨Eq m1 ⋆ R, hcomb, fun m' hm' => ?_⟩
-      have h0 : (Eq m1 ⋆ (o'.atPtr p ⋆ R)) m' := by fperm hm'
-      obtain ⟨m1', m2', hu', hd', hm1', hm2'⟩ := sep_iff.mp h0
-      subst hm1'
-      dsimp only [lkHeapObjsMem]
-      rw [show (H.insert p o') a = H a by simp [LkHeapMap.insert, hne]]
-      exact sep_iff.mpr ⟨m1, m2', hu', hd', h1, hrep m2' hm2'⟩
-
-private theorem lkObjPayload_wf_hdr_congr {h1 h2 : LeanObjHdr} {cap : Nat} {pay : LkObjPayload}
-    (ht : h1.tag = h2.tag) (hoth : h1.other = h2.other) (hwf : pay.Wf h1 cap) :
-    pay.Wf h2 cap := by
-  cases pay <;> simp only [LkObjPayload.Wf] at hwf ⊢ <;> (try rw [← ht]) <;>
-    (try rw [← hoth]) <;> exact hwf
-
-private theorem lkLiveHeapInvCore_rc_step {rt p : BitVec 64} {H : LkHeapMap} {o : LkHeapObj}
-    {hdr' : LeanObjHdr} {F : Mem 64 → Prop} {m : Mem 64}
-    (hcore : (LkLiveHeapInvCore rt H ⋆ F) m) (ho : H p = some o)
-    (hrc' : hdr'.rc ≠ 0#32) (ht : hdr'.tag = o.hdr.tag) (hoth : hdr'.other = o.hdr.other)
-    (hcs : hdr'.csSz = o.hdr.csSz) :
-    ∃ R, (LeanObjHdr.bytesRep.atPtr p o.hdr ⋆ R) m ∧
-      ∀ m', (LeanObjHdr.bytesRep.atPtr p hdr' ⋆ R) m' →
-        (LkLiveHeapInvCore rt (H.insert p { o with hdr := hdr' }) ⋆ F) m' := by
-  obtain ⟨mC, mF, huCF, hdCF, ⟨regs, live, rm, addrs, hnd, hdom, hwf, hmC⟩, hF⟩ := sep_iff.mp hcore
-  have hmem : p ∈ addrs := (hdom p).mp ⟨o, ho⟩
-  obtain ⟨mM, mO, huMO, hdMO, hM, hO⟩ := sep_iff.mp hmC
-  obtain ⟨RO, hRO, hrepO⟩ := lkHeapObjsMem_replace (o' := { o with hdr := hdr' }) hnd hmem ho hO
-  dsimp only [LkHeapObj.atPtr] at hRO
-  have hcomb : (LeanObjHdr.bytesRep.atPtr p o.hdr ⋆
-      (o.pay.atPtr p o.cap ⋆ RO ⋆ Eq mM ⋆ F)) m := by
-    have h1 : ((Eq mM ⋆ ((LeanObjHdr.bytesRep.atPtr p o.hdr ⋆ o.pay.atPtr p o.cap) ⋆ RO)) ⋆ F) m :=
-      sep_iff.mpr ⟨mC, mF, huCF, hdCF, sep_iff.mpr ⟨mM, mO, huMO, hdMO, rfl, hRO⟩, hF⟩
-    fperm h1
-  refine ⟨o.pay.atPtr p o.cap ⋆ RO ⋆ Eq mM ⋆ F, hcomb, fun m' hm' => ?_⟩
-  have h1 : ((Eq mM ⋆ (({ o with hdr := hdr' }).atPtr p ⋆ RO)) ⋆ F) m' := by
-    dsimp only [LkHeapObj.atPtr]; fperm hm'
-  obtain ⟨mC', mF', hu', hd', hC', hF'⟩ := sep_iff.mp h1
-  obtain ⟨mM', mO', hu2, hd2, hmM', hO'⟩ := sep_iff.mp hC'
-  subst hmM'
-  refine sep_iff.mpr ⟨mC', mF', hu', hd',
-    ⟨regs, live, rm, addrs, hnd, ?_, ?_, sep_iff.mpr ⟨mM, mO', hu2, hd2, hM, hrepO mO' hO'⟩⟩, hF'⟩
-  · intro q
-    by_cases hqp : q = p
-    · subst hqp; simp [LkHeapMap.insert, hmem]
-    · simp [LkHeapMap.insert, hqp, hdom q]
-  · intro q oq hq
-    by_cases hqp : q = p
-    · subst hqp; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hq; subst hq
-      have w := hwf q o ho
-      refine ⟨w.1, w.2.1, w.2.2.1, hrc', w.2.2.2.2.1,
-        lkObjPayload_wf_hdr_congr ht.symm hoth.symm w.2.2.2.2.2.1, ?_, w.2.2.2.2.2.2.2⟩
-      intro objs sc hpay
-      simpa [hcs] using w.2.2.2.2.2.2.1 objs sc hpay
-    · simp only [LkHeapMap.insert, hqp, ↓reduceIte] at hq
-      exact hwf q oq hq
-
-/-- **`lkIncSpec` Transition over `LkLiveHeapInvCore rt H`:** for ANY `LkLiveObjAt H o`,
-compiled `lk_inc(o)` preserves `LkLiveHeapInvCore rt H ⋆ F` with `H' = H.incAtN o 1` and
-`H ⊆_heap H'`. -/
-theorem lkLiveHeapInvCore_inc_step {rt o : BitVec 64} {H : LkHeapMap} {F : Mem 64 → Prop}
-    {m : Mem 64} {Q : Post []} {X : XPost}
-    (hobj : LkLiveObjAt H o) (hm : (LkLiveHeapInvCore rt H ⋆ F) m)
-    (hQ : ∀ m', (LkLiveHeapInvCore rt (H.incAtN o 1) ⋆ F) m' → Q () m') :
-    lkIncSpec (o, ()) m Q X := by
-  dsimp only [lkIncSpec]
-  by_cases hskip : o = 0#64 ∨ isTaggedScalar o = true
-  · rw [ite_eq_left hskip]
-    have hnone : H o = none := by
-      cases ho : H o with
-      | none => rfl
-      | some obj =>
-        have hwf := lkLiveHeapInv_wf (lkLiveHeapInv_of_core hm) o obj ho
-        rcases hskip with h0 | hsc
-        · exact absurd h0 hwf.1
-        · rw [hwf.2] at hsc; cases hsc
-    have heq : H.incAtN o 1 = H := by unfold LkHeapMap.incAtN; rw [hnone]
-    exact hQ m (heq.symm ▸ hm)
-  · rw [ite_eq_right hskip]
-    rcases hobj with h0 | hsc | ⟨obj, hobj⟩
-    · exact absurd (Or.inl h0) hskip
-    · exact absurd (Or.inr hsc) hskip
-    · have hrc0 : obj.hdr.rc ≠ 0#32 := by
-        obtain ⟨_, _, _, _, ⟨_, _, _, _, _, _, hwf, _⟩, _⟩ := sep_iff.mp hm
-        exact (hwf o obj hobj).2.2.2.1
-      have hrc' := lkIncRcN_never_zero obj.hdr 1 hrc0
-      have hflds : (lkIncRcN obj.hdr 1).tag = obj.hdr.tag ∧
-          (lkIncRcN obj.hdr 1).other = obj.hdr.other ∧
-          (lkIncRcN obj.hdr 1).csSz = obj.hdr.csSz := by
-        unfold lkIncRcN
-        split
-        · exact ⟨rfl, rfl, rfl⟩
-        · split
-          · split <;> exact ⟨rfl, rfl, rfl⟩
-          · split
-            · exact ⟨rfl, rfl, rfl⟩
-            · split <;> exact ⟨rfl, rfl, rfl⟩
-      obtain ⟨R, hR, hrep⟩ := lkLiveHeapInvCore_rc_step hm hobj hrc' hflds.1 hflds.2.1 hflds.2.2
-      refine ⟨obj.hdr, R, hR, fun m' hm' => ?_⟩
-      have hincEq : H.incAtN o 1 = H.insert o { obj with hdr := lkIncRcN obj.hdr 1 } := by
-        unfold LkHeapMap.incAtN; rw [hobj]
-      exact hQ m' (hincEq ▸ hrep m' hm')
-
-/-- **Non-Freeing `lkDecCoreSpec` Transition over `LkLiveHeapInvCore rt H`:** for ANY
-`LkDecNonFreeAt H o` (`0`, scalar, or shared/sticky object with `lkRcIsLastRef = false`),
-compiled `lk_dec(rt, o)` preserves `LkLiveHeapInvCore rt H ⋆ F` with exact `H.decSharedAt o`! -/
-theorem lkLiveHeapInvCore_dec_nonfree_step {rt o : BitVec 64} {H : LkHeapMap} {F : Mem 64 → Prop}
-    {m : Mem 64} {Q : Post [i32]} {X : XPost}
-    (hobj : LkDecNonFreeAt H o) (hm : (LkLiveHeapInvCore rt H ⋆ F) m)
-    (hQ : ∀ r m', (LkLiveHeapInvCore rt (H.decSharedAt o) ⋆ F) m' → Q (r, ()) m') :
-    lkDecCoreSpec (rt, o, ()) m Q X := by
-  right; dsimp only [lkDecNonFreeSpec]
-  by_cases hskip : o = 0#64 ∨ isTaggedScalar o = true
-  · rw [ite_eq_left hskip]
-    have hnone : H o = none := by
-      cases ho : H o with
-      | none => rfl
-      | some obj =>
-        have hwf := lkLiveHeapInv_wf (lkLiveHeapInv_of_core hm) o obj ho
-        rcases hskip with h0 | hsc
-        · exact absurd h0 hwf.1
-        · rw [hwf.2] at hsc; cases hsc
-    have heq : H.decSharedAt o = H := by unfold LkHeapMap.decSharedAt; rw [hnone]
-    exact hQ 0#32 m (heq.symm ▸ hm)
-  · rw [ite_eq_right hskip]
-    rcases hobj with h0 | hsc | ⟨obj, hobj, hnotLast⟩
-    · exact absurd (Or.inl h0) hskip
-    · exact absurd (Or.inr hsc) hskip
-    · have hrc0 : obj.hdr.rc ≠ 0#32 := by
-        obtain ⟨_, _, _, _, ⟨_, _, _, _, _, _, hwf, _⟩, _⟩ := sep_iff.mp hm
-        exact (hwf o obj hobj).2.2.2.1
-      have hrc' := lkDecRc1_never_zero obj.hdr hrc0
-      have hflds : (lkDecRc1 obj.hdr).tag = obj.hdr.tag ∧
-          (lkDecRc1 obj.hdr).other = obj.hdr.other ∧
-          (lkDecRc1 obj.hdr).csSz = obj.hdr.csSz := by
-        unfold lkDecRc1
-        split
-        · exact ⟨rfl, rfl, rfl⟩
-        · split <;> exact ⟨rfl, rfl, rfl⟩
-      obtain ⟨R, hR, hrep⟩ := lkLiveHeapInvCore_rc_step hm hobj hrc' hflds.1 hflds.2.1 hflds.2.2
-      refine ⟨obj.hdr, R, hnotLast, hR, fun m' hm' => ?_⟩
-      have hdecEq : H.decSharedAt o = H.insert o { obj with hdr := lkDecRc1 obj.hdr } := by
-        unfold LkHeapMap.decSharedAt; rw [hobj]
-      exact hQ 0#32 m' (hdecEq ▸ hrep m' hm')
-
-/-- Fresh constructor insertion into `LkLiveHeapInvCore rt H` after `lk_alloc_ctor` /
-`lk_level_mk_succ` / `lk_expr_mk_sort` / `lk_name_mk_str` / `lk_expr_mk_const`! -/
-theorem lkLiveHeapInvCore_alloc_obj {rt p : BitVec 64} {H : LkHeapMap}
-    {regs' : List RegionEntry} {live : AllocMap} {rm : LkRtMeta}
-    {addrs : List (BitVec 64)} {eo : LkHeapObj} {F : Mem 64 → Prop} {m' : Mem 64}
-    (hnd : addrs.Nodup) (hdom : ∀ q, (∃ o, H q = some o) ↔ q ∈ addrs)
-    (hwf : ∀ q o, H q = some o →
-      q ≠ 0#64 ∧ isTaggedScalar q = false ∧ q.toNat % 16 = 0 ∧
-      o.hdr.rc ≠ 0#32 ∧ live q = some o.cap ∧ o.pay.Wf o.hdr o.cap ∧
-      LkObjCsSzWf o ∧
-      (∀ mpD lcap, o.pay.mpzBuf? = some (mpD, lcap) →
-        mpD ≠ 0#64 ∧ mpD ≠ q ∧ live mpD = some lcap))
-    (hp0 : p ≠ 0#64) (hns : isTaggedScalar p = false) (hal : p.toNat % 16 = 0)
-    (hrc : eo.hdr.rc ≠ 0#32) (hliveNone : live p = none)
-    (heoWf : eo.pay.Wf eo.hdr eo.cap) (heoCs : LkObjCsSzWf eo)
-    (heoMpz : eo.pay.mpzBuf? = none)
-    (hm' : (MultiHeapInv rt regs' (live.insert p eo.cap) ⋆
-      lkRtMetaMem rt { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat } ⋆
-      eo.atPtr p ⋆ lkHeapObjsMem H addrs ⋆ F) m') :
-    H p = none ∧ H ⊆_heap H.insert p eo ∧
-    (LkLiveHeapInvCore rt (H.insert p eo) ⋆ F) m' := by
-  have hHnone : H p = none := by
-    cases hp : H p with
-    | none => rfl
-    | some o =>
-      have hl := (hwf p o hp).2.2.2.2.1
-      rw [hliveNone] at hl; cases hl
-  have hpNotMem : p ∉ addrs := fun hm => by
-    obtain ⟨o, ho⟩ := (hdom p).mpr hm; rw [hHnone] at ho; cases ho
-  refine ⟨hHnone, lkHeapLe_of_alloc hHnone, ?_⟩
-  have hcongr : lkHeapObjsMem (H.insert p eo) addrs = lkHeapObjsMem H addrs := by
-    suffices ∀ xs : List (BitVec 64), p ∉ xs →
-        lkHeapObjsMem (H.insert p eo) xs = lkHeapObjsMem H xs from
-      this addrs hpNotMem
-    intro xs hnot
-    induction xs with
-    | nil => rfl
-    | cons y ys ih =>
-      funext m0; dsimp only [lkHeapObjsMem]
-      have hne : y ≠ p := fun h => hnot (h ▸ List.mem_cons_self)
-      rw [show (H.insert p eo) y = H y by simp [LkHeapMap.insert, hne],
-        ih fun hm => hnot (List.mem_cons_of_mem _ hm)]
-  have hcoreMem : ((MultiHeapInv rt regs' (live.insert p eo.cap) ⋆
-      lkRtMetaMem rt { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat } ⋆
-      lkHeapObjsMem (H.insert p eo) (p :: addrs)) ⋆ F) m' := by
-    dsimp only [lkHeapObjsMem]
-    rw [show (H.insert p eo) p = some eo by simp [LkHeapMap.insert], hcongr]
-    fperm hm'
-  obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hcoreMem
-  refine sep_iff.mpr ⟨m1, m2, hu, hd,
-    ⟨regs', live.insert p eo.cap,
-      { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat }, p :: addrs,
-      List.nodup_cons.mpr ⟨hpNotMem, hnd⟩, ?_, ?_, h1⟩, h2⟩
-  · intro q
-    by_cases hqp : q = p
-    · subst hqp; simp [LkHeapMap.insert]
-    · simp [LkHeapMap.insert, hqp, hdom q]
-  · intro q oq hq
-    by_cases hqp : q = p
-    · subst hqp; simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at hq; subst hq
-      refine ⟨hp0, hns, hal, hrc, by simp [AllocMap.insert], heoWf, heoCs, ?_⟩
-      intro _ _ hc; rw [heoMpz] at hc; cases hc
-    · simp only [LkHeapMap.insert, hqp, ↓reduceIte] at hq
-      have w := hwf q oq hq
-      refine ⟨w.1, w.2.1, w.2.2.1, w.2.2.2.1, by simp [AllocMap.insert, hqp, w.2.2.2.2.1],
-        w.2.2.2.2.2.1, w.2.2.2.2.2.2.1, fun mpD lcap hmb => ?_⟩
-      have wm := w.2.2.2.2.2.2.2 mpD lcap hmb
-      have hmpNe : mpD ≠ p := fun hc => by rw [hc, hliveNone] at wm; cases wm.2.2
-      exact ⟨wm.1, wm.2.1, by simp [AllocMap.insert, hmpNe, wm.2.2]⟩
-
-/-! ## 3. Read-Only Extraction Bridges from `LkLiveHeapInvCore` / `LkLiveHeapInv` -/
 
 theorem lkLiveHeapInv_extract_hdr {rt p : BitVec 64} {H : LkHeapMap} {o : LkHeapObj} {m : Mem 64}
     (hinv : LkLiveHeapInv rt H m) (ho : H p = some o) :
@@ -2091,13 +1755,109 @@ private theorem lkExprMemAt_tag_eq {NatAt : BitVec 64 → Nat → Prop}
   have hh : hdr1 = hdr2 := upHdrAt_det ⟨_, by fperm hm1⟩ ⟨_, by fperm hm2⟩
   rw [← ht1, ← ht2, hh]
 
-/-- **`LkExprMemDet` for All 12 Constructors Including `.mdata []`:** if every tag-10 (`Expr.mdata`)
-object in `m` has `mdata = 1#64` (empty list `[]`), `lkExprMemAt` is 100% deterministic! -/
-theorem lkExprMemDet_of_empty_mdata {NatAt : BitVec 64 → Nat → Prop} {m : Mem 64}
+/-- Exact necessary-and-sufficient condition for `Core.LkExprMemDet NatAt (fun _ _ => False) m`:
+no `.mdata` expression view in `m` contains a non-missing `LkSyntax` (whose `LkSourceInfo` is
+erased by `Core.lkSyntaxMemAt`). Notice `fl = 10#64`, `'\n'` in strings, `.mdata []`, and all
+`ofString`/`ofBool`/`ofName`/`ofNat`/`ofSyntax .missing` metadata entries satisfy this cleanly! -/
+@[expose] def LkNoNonMissingSyntaxMData (NatAt : BitVec 64 → Nat → Prop) (m : Mem 64) : Prop :=
+  ∀ p md e' k s,
+    lkExprMemAt NatAt (fun _ _ => False) m (.mdata md e') p →
+    (k, .ofSyntax s) ∈ md → s = .missing
+
+private theorem lkDataValueMemAt_tag {NatAt : BitVec 64 → Nat → Prop} {m : Mem 64}
+    {p : BitVec 64} {v : LkDataValue} (hv : lkDataValueMemAt NatAt (fun _ _ => False) m v p) :
+    ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
+      (LeanObjHdr.bytesRep.atPtr p hdr ⋆ R) m ∧
+      match v with
+      | .ofString _ => hdr.tag = 0#8
+      | .ofBool _ => hdr.tag = 1#8
+      | .ofName _ => hdr.tag = 2#8
+      | .ofNat _ => hdr.tag = 3#8
+      | .ofInt _ => False
+      | .ofSyntax _ => hdr.tag = 5#8 := by
+  cases v with
+  | ofString _ => rcases hv with ⟨_, hdr, sp, R, ht, hm, _⟩; exact ⟨hdr, _, by fperm hm, ht⟩
+  | ofBool _ => rcases hv with ⟨_, hdr, R, ht, hm⟩; exact ⟨hdr, _, by fperm hm, ht⟩
+  | ofName _ => rcases hv with ⟨_, hdr, np, R, ht, hm, _⟩; exact ⟨hdr, _, by fperm hm, ht⟩
+  | ofNat _ => rcases hv with ⟨_, hdr, np, R, ht, hm, _⟩; exact ⟨hdr, _, by fperm hm, ht⟩
+  | ofInt _ => rcases hv with ⟨_, _, _, _, _, _, hf⟩; exact False.elim hf
+  | ofSyntax _ => rcases hv with ⟨_, hdr, sp, R, ht, hm, _⟩; exact ⟨hdr, _, by fperm hm, ht⟩
+
+private theorem lkDataValueMemAt_det_no_syntax {NatAt : BitVec 64 → Nat → Prop} {m : Mem 64}
     (hNatDet : ∀ p k1 k2, NatAt p k1 → NatAt p k2 → k1 = k2)
-    (hEmptyMd : ∀ p (hdr : LeanObjHdr) (mp : BitVec 64) (R : Mem 64 → Prop),
-      hdr.tag = 10#8 → (LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) mp ⋆ R) m →
-      mp = 1#64) :
+    {p : BitVec 64} {v1 v2 : LkDataValue}
+    (h1 : lkDataValueMemAt NatAt (fun _ _ => False) m v1 p)
+    (h2 : lkDataValueMemAt NatAt (fun _ _ => False) m v2 p)
+    (hns1 : ∀ s, v1 = .ofSyntax s → s = .missing)
+    (hns2 : ∀ s, v2 = .ofSyntax s → s = .missing) : v1 = v2 := by
+  have hNmDet := lkNameMemDet_of_nat_det (m := m) hNatDet
+  obtain ⟨hdr1, _, hm1, ht1⟩ := lkDataValueMemAt_tag h1
+  obtain ⟨hdr2, _, hm2, ht2⟩ := lkDataValueMemAt_tag h2
+  have hh : hdr1 = hdr2 := upHdrAt_det ⟨_, hm1⟩ ⟨_, hm2⟩
+  subst hh
+  cases v1 <;> cases v2
+  all_goals try (rw [ht1] at ht2; cases ht2)
+  all_goals try exact False.elim ht1
+  all_goals try exact False.elim ht2
+  · rcases h1 with ⟨_, _, sp1, _, _, hm1', hs1⟩
+    rcases h2 with ⟨_, _, sp2, _, _, hm2', hs2⟩
+    have hsp : sp1 = sp2 := upCell64_det ⟨_, by fperm hm1'⟩ ⟨_, by fperm hm2'⟩
+    subst hsp; rw [lkStringMemAt_det hs1 hs2]
+  · rename_i b1 b2
+    rcases h1 with ⟨_, _, _, _, hm1'⟩; rcases h2 with ⟨_, _, _, _, hm2'⟩
+    have hb : (if b1 then (1#8 : BitVec 8) else 0#8) = if b2 then 1#8 else 0#8 :=
+      lkCell8_det (by fperm hm1') (by fperm hm2')
+    cases b1 <;> cases b2 <;> simp at hb <;> rfl
+  · rcases h1 with ⟨_, _, np1, _, _, hm1', hn1⟩
+    rcases h2 with ⟨_, _, np2, _, _, hm2', hn2⟩
+    have hnp : np1 = np2 := upCell64_det ⟨_, by fperm hm1'⟩ ⟨_, by fperm hm2'⟩
+    subst hnp; rw [hNmDet _ _ _ hn1 hn2]
+  · rcases h1 with ⟨_, _, np1, _, _, hm1', hn1⟩
+    rcases h2 with ⟨_, _, np2, _, _, hm2', hn2⟩
+    have hnp : np1 = np2 := upCell64_det ⟨_, by fperm hm1'⟩ ⟨_, by fperm hm2'⟩
+    subst hnp; rw [hNatDet _ _ _ hn1 hn2]
+  · rename_i s1 s2
+    rw [hns1 s1 rfl, hns2 s2 rfl]
+
+/-- Full determinism of `lkMDataMemAt` whenever all `ofSyntax` entries in `md1`/`md2` are
+`.missing` (covers `ofString`, `ofBool`, `ofName`, `ofNat`, `ofInt`=`False`, `ofSyntax .missing`).
+-/
+theorem lkMDataMemAt_det_no_syntax {NatAt : BitVec 64 → Nat → Prop} {m : Mem 64}
+    (hNatDet : ∀ p k1 k2, NatAt p k1 → NatAt p k2 → k1 = k2) :
+    ∀ {md1 md2 : LkMData} {mp : BitVec 64},
+      lkMDataMemAt NatAt (fun _ _ => False) m md1 mp →
+      lkMDataMemAt NatAt (fun _ _ => False) m md2 mp →
+      (∀ k s, (k, .ofSyntax s) ∈ md1 → s = .missing) →
+      (∀ k s, (k, .ofSyntax s) ∈ md2 → s = .missing) →
+      md1 = md2
+  | [], [], _, _, _, _, _ => rfl
+  | [], _ :: _, _, h1, h2, _, _ => by subst h1; exact absurd h2.1 (by decide)
+  | _ :: _, [], _, h1, h2, _, _ => by subst h2; exact absurd h1.1 (by decide)
+  | (k1, v1) :: xs, (k2, v2) :: ys, mp, h1, h2, hns1, hns2 => by
+    have hNmDet := lkNameMemDet_of_nat_det (m := m) hNatDet
+    rcases h1 with ⟨_, _, hp1, tp1, _, _, hm1, ⟨_, _, kp1, vp1, _, hme1, hk1, hv1⟩, htl1⟩
+    rcases h2 with ⟨_, _, hp2, tp2, _, _, hm2, ⟨_, _, kp2, vp2, _, hme2, hk2, hv2⟩, htl2⟩
+    have hhp : hp1 = hp2 := upCell64_det ⟨_, by fperm hm1⟩ ⟨_, by fperm hm2⟩
+    have htp : tp1 = tp2 := upCell64_det ⟨_, by fperm hm1⟩ ⟨_, by fperm hm2⟩
+    subst hhp; subst htp
+    have hkp : kp1 = kp2 := upCell64_det ⟨_, by fperm hme1⟩ ⟨_, by fperm hme2⟩
+    have hvp : vp1 = vp2 := upCell64_det ⟨_, by fperm hme1⟩ ⟨_, by fperm hme2⟩
+    subst hkp; subst hvp
+    have hkEq : k1 = k2 := hNmDet _ _ _ hk1 hk2
+    have hvEq : v1 = v2 := lkDataValueMemAt_det_no_syntax hNatDet hv1 hv2
+      (fun s hs => hns1 k1 s (hs ▸ List.mem_cons_self))
+      (fun s hs => hns2 k2 s (hs ▸ List.mem_cons_self))
+    have htlEq := lkMDataMemAt_det_no_syntax hNatDet htl1 htl2
+      (fun k s hm => hns1 k s (List.mem_cons_of_mem _ hm))
+      (fun k s hm => hns2 k s (List.mem_cons_of_mem _ hm))
+    rw [hkEq, hvEq, htlEq]
+
+/-- **`LkExprMemDet` for All 12 Constructors Without Byte-Scanning `hEmptyMd`:**
+proves `LkExprMemDet NatAt (fun _ _ => False) m` directly from `hNatDet` and
+`LkNoNonMissingSyntaxMData NatAt m`! -/
+theorem lkExprMemDet_of_no_nonmissing_syntax {NatAt : BitVec 64 → Nat → Prop} {m : Mem 64}
+    (hNatDet : ∀ p k1 k2, NatAt p k1 → NatAt p k2 → k1 = k2)
+    (hNoSyn : LkNoNonMissingSyntaxMData NatAt m) :
     LkExprMemDet NatAt (fun _ _ => False) m := by
   have hNmDet := lkNameMemDet_of_nat_det (m := m) hNatDet
   have hLvDet := lkLevelMemDet_of_nat_det (m := m) hNatDet
@@ -2198,20 +1958,16 @@ theorem lkExprMemDet_of_empty_mdata {NatAt : BitVec 64 → Nat → Prop} {m : Me
     have htag := lkExprMemAt_tag_eq h1 h2
     cases e2 <;> try (simp [lkExprTag] at htag)
     rename_i md2 ch2
-    rcases h1 with ⟨_, hdr1', mp1, ep1, _, ht1', _, hm1', hmd1, hch1⟩
-    rcases h2 with ⟨_, hdr2', mp2, ep2, _, ht2', _, hm2', hmd2, hch2⟩
-    have hmp1 : mp1 = 1#64 := hEmptyMd p hdr1' mp1 _ ht1' (by fperm hm1')
-    have hmp2 : mp2 = 1#64 := hEmptyMd p hdr2' mp2 _ ht2' (by fperm hm2')
-    have hmd1nil : md1 = [] := by
-      cases md1 with
-      | nil => rfl
-      | cons _ _ => rw [hmp1] at hmd1; exact absurd hmd1.1 (by decide)
-    have hmd2nil : md2 = [] := by
-      cases md2 with
-      | nil => rfl
-      | cons _ _ => rw [hmp2] at hmd2; exact absurd hmd2.1 (by decide)
+    have hns1 : ∀ k s, (k, .ofSyntax s) ∈ md1 → s = .missing :=
+      fun k s hm => hNoSyn p md1 ch1 k s h1 hm
+    have hns2 : ∀ k s, (k, .ofSyntax s) ∈ md2 → s = .missing :=
+      fun k s hm => hNoSyn p md2 ch2 k s h2 hm
+    rcases h1 with ⟨_, _, mp1, ep1, _, _, _, hm1', hmd1, hch1⟩
+    rcases h2 with ⟨_, _, mp2, ep2, _, _, _, hm2', hmd2, hch2⟩
+    have hmp : mp1 = mp2 := upCell64_det ⟨_, by fperm hm1'⟩ ⟨_, by fperm hm2'⟩
     have hep : ep1 = ep2 := upCell64_det ⟨_, by fperm hm1'⟩ ⟨_, by fperm hm2'⟩
-    subst hmd1nil; subst hmd2nil; subst hep; rw [ih ep1 _ hch1 hch2]
+    subst hmp; subst hep
+    rw [lkMDataMemAt_det_no_syntax hNatDet hmd1 hmd2 hns1 hns2, ih ep1 _ hch1 hch2]
   | proj sn1 i1 ch1 ih =>
     have htag := lkExprMemAt_tag_eq h1 h2
     cases e2 <;> try (simp [lkExprTag] at htag)
@@ -2222,6 +1978,68 @@ theorem lkExprMemDet_of_empty_mdata {NatAt : BitVec 64 → Nat → Prop} {m : Me
     have hep : ep1 = ep2 := upCell64_det ⟨_, by fperm hm1'⟩ ⟨_, by fperm hm2'⟩
     subst hsp; subst hip; subst hep
     rw [hNmDet _ _ _ hsn1 hsn2, hNatDet _ _ _ hi1 hi2, ih ep1 _ hch1 hch2]
+
+private def lkFlipSourceInfo : LkSourceInfo → LkSourceInfo
+  | .none => .synthetic 0 0 false
+  | .synthetic _ _ _ => .none
+  | .original _ _ _ _ => .none
+
+private def lkFlipSyntaxInfo : LkSyntax → LkSyntax
+  | .missing => .missing
+  | .node i k a => .node (lkFlipSourceInfo i) k a
+  | .atom i v => .atom (lkFlipSourceInfo i) v
+  | .ident i r v pr => .ident (lkFlipSourceInfo i) r v pr
+
+private def lkFlipMDataEntry : LkName × LkDataValue → LkName × LkDataValue
+  | (k, .ofSyntax s) => (k, .ofSyntax (lkFlipSyntaxInfo s))
+  | kv => kv
+
+/-- **Exact `↔` Characterization of `Core.LkExprMemDet`:** when `NatAt` is functional and
+`IntAt = False`, `LkExprMemDet` holds IF AND ONLY IF `LkNoNonMissingSyntaxMData` holds (so
+`LkNoNonMissingSyntaxMData` is the provably sharpest possible precondition for `lkExprEqvSpec`!). -/
+theorem lkExprMemDet_iff_no_nonmissing_syntax {NatAt : BitVec 64 → Nat → Prop} {m : Mem 64}
+    (hNatDet : ∀ p k1 k2, NatAt p k1 → NatAt p k2 → k1 = k2) :
+    LkExprMemDet NatAt (fun _ _ => False) m ↔ LkNoNonMissingSyntaxMData NatAt m := by
+  refine ⟨fun hDet p md e' k s hExpr hMem => Classical.byContradiction fun hne => ?_,
+    lkExprMemDet_of_no_nonmissing_syntax hNatDet⟩
+  have hflipNe : lkFlipSyntaxInfo s ≠ s := by
+    cases s with
+    | missing => exact absurd rfl hne
+    | node i _ _ => cases i <;> intro hc <;> cases hc
+    | atom i _ => cases i <;> intro hc <;> cases hc
+    | ident i _ _ _ => cases i <;> intro hc <;> cases hc
+  have hmdNe : md.map lkFlipMDataEntry ≠ md := by
+    suffices ∀ xs : LkMData, (k, .ofSyntax s) ∈ xs → xs.map lkFlipMDataEntry ≠ xs from
+      this md hMem
+    intro xs hM; induction xs with
+    | nil => cases hM
+    | cons kv rest ih =>
+      rcases List.mem_cons.mp hM with rfl | htl
+      · intro hc; injection hc with hhd _
+        dsimp only [lkFlipMDataEntry] at hhd
+        injection hhd with _ hv; injection hv with hs; exact hflipNe hs
+      · intro hc; injection hc with _ hrest; exact ih htl hrest
+  have hflipList : ∀ {xs : LkMData} {mp : BitVec 64},
+      lkMDataMemAt NatAt (fun _ _ => False) m xs mp →
+      lkMDataMemAt NatAt (fun _ _ => False) m (xs.map lkFlipMDataEntry) mp := by
+    intro xs; induction xs with
+    | nil => intro mp h; exact h
+    | cons kv rest ih =>
+      intro mp ⟨h1, hdr, hp, tp, R, ht, hm, hkv, htl⟩
+      refine ⟨h1, hdr, hp, tp, R, ht, hm, ?_, ih htl⟩
+      rcases kv with ⟨k0, v0⟩
+      cases v0 with
+      | ofString _ | ofBool _ | ofName _ | ofNat _ | ofInt _ => exact hkv
+      | ofSyntax s0 =>
+        rcases hkv with ⟨h2, hdrE, kpE, vpE, RE, hmE, hkE, h3, hdrD, spD, RD, htD, hmD, hs0⟩
+        refine ⟨h2, hdrE, kpE, vpE, RE, hmE, hkE, h3, hdrD, spD, RD, htD, hmD, ?_⟩
+        cases s0 <;> exact hs0
+  rcases hExpr with ⟨hns, hdr, mp, ep, R, ht, ho, hm, hmd, hch⟩
+  have hExpr' : lkExprMemAt NatAt (fun _ _ => False) m (.mdata (md.map lkFlipMDataEntry) e') p :=
+    ⟨hns, hdr, mp, ep, R, ht, ho, hm, hflipList hmd, hch⟩
+  have heq := hDet p (.mdata md e') (.mdata (md.map lkFlipMDataEntry) e')
+    ⟨hns, hdr, mp, ep, R, ht, ho, hm, hmd, hch⟩ hExpr'
+  injection heq with hmdEq _; exact hmdNe hmdEq.symm
 
 private theorem lkLiveHeapInv_nonApp_hdr {rt e : BitVec 64} {H : LkHeapMap} {eE : LkExpr}
     {m : Mem 64} (hinv : LkLiveHeapInv rt H m) (he : LiveExprIn H e eE)
@@ -2281,22 +2099,8 @@ end
 #assert_std3 trExprS_of_eqv
 #assert_std3 EnvLitTypesOk
 #assert_std3 tcInferPost_of_litTypePure
-#assert_std3 LkLiveObjAt
-#assert_std3 LkDecNonFreeAt
 #assert_std3 LkHeapMpzBounded
-#assert_std3 lkLiveObjAt_mono_on
-#assert_std3 lkLiveObjAt_mono
-#assert_std3 liveStrIn_liveObjAt
-#assert_std3 liveNatIn_liveObjAt
-#assert_std3 liveNameIn_liveObjAt
-#assert_std3 liveLpsIn_liveObjAt
-#assert_std3 liveLevelIn_liveObjAt
-#assert_std3 liveLitIn_liveObjAt
 #assert_std3 liveExprIn_heap_some
-#assert_std3 liveExprIn_liveObjAt
-#assert_std3 lkLiveHeapInvCore_inc_step
-#assert_std3 lkLiveHeapInvCore_dec_nonfree_step
-#assert_std3 lkLiveHeapInvCore_alloc_obj
 #assert_std3 lkLiveHeapInv_extract_hdr
 #assert_std3 lkLiveHeapInv_extract_ctor_field
 #assert_std3 lkLiveHeapInv_extract_expr_data
@@ -2313,7 +2117,10 @@ end
 #assert_std3 LkExprEmptyMData
 #assert_std3 lkHeapObjsMem_to_exprMemAt
 #assert_std3 lkIntPairCompat_false
-#assert_std3 lkExprMemDet_of_empty_mdata
+#assert_std3 LkNoNonMissingSyntaxMData
+#assert_std3 lkMDataMemAt_det_no_syntax
+#assert_std3 lkExprMemDet_of_no_nonmissing_syntax
+#assert_std3 lkExprMemDet_iff_no_nonmissing_syntax
 #assert_std3 lkLiveHeapInv_to_appSpineMem
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicRuntimeWpBase
