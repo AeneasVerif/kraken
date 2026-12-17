@@ -29,6 +29,7 @@ import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.Pack64VM
 import LeanQbe.T.FastInterp.Pack64Lemmas
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.ProcessUtil
 meta import LeanQbe.T.Module
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.PrintC
@@ -47,6 +48,7 @@ meta import LeanQbe.T.FastInterp.Pack64VM
 meta import LeanQbe.T.FastInterp.Pack64Lemmas
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.Common.ProcessUtil
 
 /-!
 # BoringSSL-Ready C++0 `virtual` Methods, Virtual Destructors, & `call_table` Tests (`exp/CO-2`)
@@ -84,14 +86,7 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.FastInterp
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Frontend.C0.Cpp
-
-private def strHas (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def errHas {α : Type} (res : Except String α) (needle : String) : Bool :=
-  match res with
-  | .error msg => strHas msg needle
-  | .ok _ => false
+open LeanQbeTest.T.Common.ProcessUtil (strHas errHas)
 
 /-! ## 1. BoringSSL 4-Subsystem C++0 Polymorphic Showcase (`bsslMod`) -/
 

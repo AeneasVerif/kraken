@@ -8,11 +8,13 @@ import LeanQbe.T.Frontend.C0.Cpp.Obj.Hierarchy
 import LeanQbe.T.Frontend.C0.Cpp.Lower
 import LeanQbe.T.Frontend.C0.Cpp.Elab
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.ProcessUtil
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0.Cpp.Obj.Hierarchy
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
+meta import LeanQbeTest.T.Common.ProcessUtil
 
 /-!
 # Regression Suite: `Obj.Hierarchy` Canonical Type Equality (`Cpp0HierarchyCanonTest`)
@@ -35,14 +37,7 @@ namespace LeanQbeTest.T.Cpp0HierarchyCanonTest
 
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
-
-private def strHas (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def errHas {α : Type} (r : Except String α) (needle : String) : Bool :=
-  match r with
-  | .ok _ => false
-  | .error msg => strHas msg needle
+open LeanQbeTest.T.Common.ProcessUtil (strHas errHas)
 
 /-! ## 1. Direct `qualTypeCanonEq` & `paramTypesEqCore` Unit Checks -/
 

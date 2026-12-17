@@ -18,6 +18,7 @@ import LeanQbe.T.FastInterp.EntryRo
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.C0TestKit
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
@@ -33,6 +34,7 @@ meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.EntryRo
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # Audit R98 C++0 Soundness Regression & Adversarial Suite (`SoundnessR98Cpp0Test`)
@@ -52,60 +54,10 @@ open _root_.Std
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 open LeanQbe.T.Std.Alloc.Src.Slab
+open LeanQbeTest.T.Common.C0TestKit (strHas errHas topoSortFns zeroMemRegion runFlatRoOn
+  assertEqIO fnLastParamIs fnLastParamIsI64 fnLastParamIsI32 runCmdChecked assertNoArchImports)
 
-private def strHas (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def errHas {α : Type} (res : Except String α) (needle : String) : Bool :=
-  match res with
-  | .error msg => strHas msg needle
-  | .ok _ => false
-
--- Architecture-isolation guard: generic frontend soundness test imports 0 X64/Arm64 modules!
-#eval show Lean.CoreM Unit from do
-  let mods := (← Lean.getEnv).allImportedModuleNames
-  let arch := mods.filter fun m =>
-    let s := m.toString
-    s.startsWith "Kraken.X64" || s.startsWith "Kraken.AArch64" ||
-      s.startsWith "LeanQbe.T.Amd64" || s.startsWith "LeanQbe.T.Arm64"
-  if !arch.isEmpty then
-    throwError "SoundnessR98Cpp0Test leaked arch imports: {arch.toList}"
-
-private def topoSortFns : Nat → List Fn → List Fn → List Fn
-  | 0, done, rem => done ++ rem
-  | _, done, [] => done
-  | k + 1, done, rem =>
-    let sigs := done.map Fn.sig
-    let (ready, wait) := rem.partition fun f => f.checkCallsOk sigs ["c0_abort"]
-    if ready.isEmpty then done ++ rem
-    else topoSortFns k (done ++ ready) wait
-
-private def zeroMemRegion (base : BitVec 64) (len : Nat) : Mem 64 :=
-  (List.replicate len (0 : UInt8)).At base
-
-private def runFlatOn (m : LeanQbe.T.Module) (fn : Sym) (argTys retTys : List Ty)
-    (args : Tup Val argTys) (m0 : Mem 64) (fuel : Nat := 1200000) :
-    IO (Tup Val retTys × Mem 64) :=
-  match interpModuleRoFullAuto m fuel fn argTys retTys args m0 (base := 0x1000_0000#64) with
-  | .ok res m' => pure (res, m')
-  | .ub => throw (IO.userError s!"FlatInterpRo {fn}: ub")
-  | .outOfFuel => throw (IO.userError s!"FlatInterpRo {fn}: outOfFuel")
-  | .exit f _ _ => throw (IO.userError s!"FlatInterpRo {fn}: exit {f}")
-
-private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
-  if got != exp then
-    throw (IO.userError s!"{msg}: got {repr got}, expected {repr exp}")
-
-private def fnLastParamIs (fns : List Fn) (nm : String) (ty : Ty) : Bool :=
-  match fns.find? (·.name == nm) with
-  | some f => f.as.getLast? == some ty
-  | none => false
-
-private def fnLastParamIsI64 (fns : List Fn) (nm : String) : Bool :=
-  fnLastParamIs fns nm i64
-
-private def fnLastParamIsI32 (fns : List Fn) (nm : String) : Bool :=
-  fnLastParamIs fns nm i32
+#eval assertNoArchImports "SoundnessR98Cpp0Test"
 
 /-! ## 1. Stackalloc-Free Alias & Positive Parity Module (`FlatInterp`, `FastInterp`, `PrintC`) -/
 
@@ -230,14 +182,14 @@ private def r98AliasMod : LeanQbe.T.Module :=
 -- 1.1 `FlatInterp` parity on `r98AliasMod`
 #eval show IO Unit from do
   let m0 := zeroMemRegion 0#64 1024
-  let ((r13, ()), m1) ← runFlatOn r98AliasMod "test_r98_p13_alias_probes"
+  let ((r13, ()), m1) ← runFlatRoOn r98AliasMod "test_r98_p13_alias_probes"
     [i64, i64] [i32] (64#64, 192#64, ()) m0
   assertEqIO r13 899#32 "FlatInterp P0-13 alias_probes"
   -- Seed arr_in = [10, 20, 30] at 256, s1 = {3, 4} at 320, s2 = {5, 6} at 352, out_slot at 384
   let m2 := storeMem (storeMem (storeMem m1 i32 256#64 10#32) i32 260#64 20#32) i32 264#64 30#32
   let m3 := storeMem (storeMem m2 i64 320#64 3#64) i64 328#64 4#64
   let m4 := storeMem (storeMem m3 i64 352#64 5#64) i64 360#64 6#64
-  let ((r09, ()), _) ← runFlatOn r98AliasMod "test_r98_p09_p10_safe_caller_ptrs"
+  let ((r09, ()), _) ← runFlatRoOn r98AliasMod "test_r98_p09_p10_safe_caller_ptrs"
     [i64, i64, i64, i64] [i32] (256#64, 320#64, 352#64, 384#64, ()) m4
   -- p_opt1->a(3) + p_opt2->b(6) + p_exp->a(3) + err_v(5) + v_span(10+20+20=50) +
   -- v_minmax(10+30+20=60) + v_sink(3) + v_pair(6) = 136
@@ -521,31 +473,31 @@ private def r98StackFullMod : LeanQbe.T.Module :=
   let poolCap : Nat := 65536
   let sc : BitVec 64 := BitVec.ofNat 64 poolCap
   let m0 := zeroMemRegion 0#64 (poolCap + 1024)
-  let ((h, ()), mh0) ← runFlatOn r98StackFullMod "c0_heap_init" [i64, i64] [i64]
+  let ((h, ()), mh0) ← runFlatRoOn r98StackFullMod "c0_heap_init" [i64, i64] [i64]
     (0#64, BitVec.ofNat 64 poolCap, ()) m0
   assertEqIO (h != 0#64) true "r98Stack c0_heap_init"
   let free0 := loadVal mh0 i32 (h + 76#64)
 
-  let ((r13u, ()), m1) ← runFlatOn r98StackFullMod "test_r98_p13_poly_uptr"
+  let ((r13u, ()), m1) ← runFlatRoOn r98StackFullMod "test_r98_p13_poly_uptr"
     [i64, i64] [i32] (h, sc + 64#64, ()) mh0
   assertEqIO r13u 799#32 "FlatInterp P0-13 poly_uptr"
   assertEqIO (loadVal m1 i64 (h + 56#64)) (some 0#64) "P0-13 poly_uptr live_allocs == 0"
 
-  let ((r14, ()), m2) ← runFlatOn r98StackFullMod "test_r98_p14_goto_loop_dtors"
+  let ((r14, ()), m2) ← runFlatRoOn r98StackFullMod "test_r98_p14_goto_loop_dtors"
     [i64] [i32] (h, ()) m1
   assertEqIO r14 60#32 "FlatInterp P0-14 goto_loop_dtors"
   assertEqIO (loadVal m2 i64 (h + 56#64)) (some 0#64) "P0-14 live_allocs == 0"
   assertEqIO (loadVal m2 i64 (h + 64#64)) (some 0#64) "P0-14 live_bytes == 0"
 
-  let ((r15a, ()), m3) ← runFlatOn r98StackFullMod "test_r98_p15_safe_moves"
+  let ((r15a, ()), m3) ← runFlatRoOn r98StackFullMod "test_r98_p15_safe_moves"
     [i64, i32] [i32] (h, 0#32, ()) m2
   assertEqIO r15a 131#32 "FlatInterp P0-15 safe_moves(0)"
-  let ((r15b, ()), m4) ← runFlatOn r98StackFullMod "test_r98_p15_safe_moves"
+  let ((r15b, ()), m4) ← runFlatRoOn r98StackFullMod "test_r98_p15_safe_moves"
     [i64, i32] [i32] (h, 1#32, ()) m3
   assertEqIO r15b 132#32 "FlatInterp P0-15 safe_moves(1)"
   assertEqIO (loadVal m4 i64 (h + 56#64)) (some 0#64) "P0-15 live_allocs == 0"
 
-  let ((rLoc, ()), m5) ← runFlatOn r98StackFullMod "test_r98_p09_p12_local_non_escaping"
+  let ((rLoc, ()), m5) ← runFlatRoOn r98StackFullMod "test_r98_p09_p12_local_non_escaping"
     [] [i32] () m4
   assertEqIO rLoc 76#32 "FlatInterp P0-9..12 local_non_escaping"
   assertEqIO (loadVal m5 i64 (h + 56#64)) (some 0#64) "r98Stack live_allocs == 0"
@@ -553,12 +505,6 @@ private def r98StackFullMod : LeanQbe.T.Module :=
   assertEqIO (loadVal m5 i32 (h + 76#64)) free0 "r98Stack free_pages restored"
 
 -- 2.2 `PrintC` C99 + `gcc -std=c99 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined`
-private def runCmdChecked (exe : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd := exe, args := args }
-  if out.exitCode != 0 then
-    throw (IO.userError s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
-  pure out.stdout
-
 private def r98AsanDriver : String :=
   "#include <stdio.h>\n" ++
   "#include <stdlib.h>\n" ++
@@ -655,14 +601,21 @@ private def r98RaiiBoxSym : SymbolTable :=
   }
   { classes := ({} : Std.HashMap String ClassInfo).insert "RaiiBox" boxCi }
 
+mutual
 private def r98HasGuardedBoxDtor : CppStmt → Bool
   | .ifStmt (.var condNm)
       (.block [.exprStmt (.methodCall (.var "b") "RaiiBox__dtor" [])]) none =>
     condNm == "__cpp_alive_b"
-  | .block ss => ss.any r98HasGuardedBoxDtor
-  | .ifStmt _ t e? => r98HasGuardedBoxDtor t || (e?.map r98HasGuardedBoxDtor |>.getD false)
+  | .block ss => r98HasGuardedBoxDtorList ss
+  | .ifStmt _ t e? =>
+    r98HasGuardedBoxDtor t || match e? with | some e => r98HasGuardedBoxDtor e | none => false
   | .labelStmt _ inner => r98HasGuardedBoxDtor inner
   | _ => false
+
+private def r98HasGuardedBoxDtorList : List CppStmt → Bool
+  | [] => false
+  | s :: rest => r98HasGuardedBoxDtor s || r98HasGuardedBoxDtorList rest
+end
 
 private def r98PruneGotoIntoLoopPreservesDtor (loopKind : Nat) : Bool := Id.run do
   let boxTy : QualType := QualType.plain (.structTag ["RaiiBox"] false)

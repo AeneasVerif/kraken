@@ -19,6 +19,7 @@ import LeanQbe.T.PrintC
 import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
+import LeanQbeTest.T.Common.ProcessUtil
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Frontend.C0.ProjectElab
@@ -29,6 +30,7 @@ meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.Common.ProcessUtil
 
 /-!
 # C++0 PR-CPP-4 Full 7-Pass End-to-End Integration & Verified Mini-Lean-Kernel Test Suite
@@ -69,24 +71,9 @@ open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 open scoped LeanQbe.T.FC
+open LeanQbeTest.T.Common.ProcessUtil (strHas errHas assertNoArchImports)
 
-private def strHas (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def errHas {α : Type} (res : Except String α) (needle : String) : Bool :=
-  match res with
-  | .error msg => strHas msg needle
-  | .ok _ => false
-
--- Architecture-isolation guard: generic frontend & E2E tests must import 0 X64/Arm64 modules!
-#eval show Lean.CoreM Unit from do
-  let mods := (← Lean.getEnv).allImportedModuleNames
-  let arch := mods.filter fun m =>
-    let s := m.toString
-    s.startsWith "Kraken.X64" || s.startsWith "Kraken.AArch64" ||
-      s.startsWith "LeanQbe.T.Amd64" || s.startsWith "LeanQbe.T.Arm64"
-  if !arch.isEmpty then
-    throwError "Cpp0EndToEndTest leaked arch imports: {arch.toList}"
+#eval assertNoArchImports "Cpp0EndToEndTest"
 
 /-! ## 1. Reusable Header (`cpp0_header!`) + Mini-Lean-Kernel Showcase -/
 

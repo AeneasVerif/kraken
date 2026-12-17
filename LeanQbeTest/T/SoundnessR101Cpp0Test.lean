@@ -18,6 +18,7 @@ import LeanQbe.T.FastInterp.EntryRo
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.C0TestKit
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
@@ -33,6 +34,7 @@ meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.EntryRo
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # Audit R101 + R102 C++0 Soundness Regression & Adversarial Suite (`SoundnessR101Cpp0Test`)
@@ -70,60 +72,11 @@ open _root_.Std
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 open LeanQbe.T.Std.Alloc.Src.Slab
+open LeanQbeTest.T.Common.C0TestKit (strHas errHas topoSortFns zeroMemRegion runFlatRoOn
+  assertEqIO fnLastParamIs fnLastParamIsI64 fnLastParamIsI32 filterNoStackAllocMod runCmdChecked
+  assertNoArchImports)
 
-private def strHas (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def errHas {α : Type} (res : Except String α) (needle : String) : Bool :=
-  match res with
-  | .error msg => strHas msg needle
-  | .ok _ => false
-
--- Architecture-isolation guard: generic frontend soundness test imports 0 X64/Arm64 modules!
-#eval show Lean.CoreM Unit from do
-  let mods := (← Lean.getEnv).allImportedModuleNames
-  let arch := mods.filter fun m =>
-    let s := m.toString
-    s.startsWith "Kraken.X64" || s.startsWith "Kraken.AArch64" ||
-      s.startsWith "LeanQbe.T.Amd64" || s.startsWith "LeanQbe.T.Arm64"
-  if !arch.isEmpty then
-    throwError "SoundnessR101Cpp0Test leaked arch imports: {arch.toList}"
-
-private def topoSortFns : Nat → List Fn → List Fn → List Fn
-  | 0, done, rem => done ++ rem
-  | _, done, [] => done
-  | k + 1, done, rem =>
-    let sigs := done.map Fn.sig
-    let (ready, wait) := rem.partition fun f => f.checkCallsOk sigs ["c0_abort"]
-    if ready.isEmpty then done ++ rem
-    else topoSortFns k (done ++ ready) wait
-
-private def zeroMemRegion (base : BitVec 64) (len : Nat) : Mem 64 :=
-  (List.replicate len (0 : UInt8)).At base
-
-private def runFlatOn (m : LeanQbe.T.Module) (fn : Sym) (argTys retTys : List Ty)
-    (args : Tup Val argTys) (m0 : Mem 64) (fuel : Nat := 1200000) :
-    IO (Tup Val retTys × Mem 64) :=
-  match interpModuleRoFullAuto m fuel fn argTys retTys args m0 (base := 0x1000_0000#64) with
-  | .ok res m' => pure (res, m')
-  | .ub => throw (IO.userError s!"FlatInterpRo {fn}: ub")
-  | .outOfFuel => throw (IO.userError s!"FlatInterpRo {fn}: outOfFuel")
-  | .exit f _ _ => throw (IO.userError s!"FlatInterpRo {fn}: exit {f}")
-
-private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
-  if got != exp then
-    throw (IO.userError s!"{msg}: got {repr got}, expected {repr exp}")
-
-private def fnLastParamIs (fns : List Fn) (nm : String) (ty : Ty) : Bool :=
-  match fns.find? (·.name == nm) with
-  | some f => f.as.getLast? == some ty
-  | none => false
-
-private def fnLastParamIsI64 (fns : List Fn) (nm : String) : Bool :=
-  fnLastParamIs fns nm i64
-
-private def fnLastParamIsI32 (fns : List Fn) (nm : String) : Bool :=
-  fnLastParamIs fns nm i32
+#eval assertNoArchImports "SoundnessR101Cpp0Test"
 
 /-! ## 1. `[R101 P0-9, P1-5, P1-6]` Multi-TU Isolation & Dispatch Parity Module -/
 
@@ -483,41 +436,35 @@ private def r101FullMod : LeanQbe.T.Module :=
   let sc : BitVec 64 := BitVec.ofNat 64 poolCap
   let m0 := zeroMemRegion 0#64 (poolCap + 2048)
 
-  let ((mP09, ()), _) ← runFlatOn r101MultiMod "test_r101_p0_9_static_vs_extern" [] [i32] () m0
+  let ((mP09, ()), _) ← runFlatRoOn r101MultiMod "test_r101_p0_9_static_vs_extern" [] [i32] () m0
   assertEqIO mP09 1020#32 "FlatInterp R101 P0-9 static_vs_extern"
 
-  let ((mP15, ()), _) ← runFlatOn r101MultiMod "test_r101_p1_5_ctor_dtor_multi_tu"
+  let ((mP15, ()), _) ← runFlatRoOn r101MultiMod "test_r101_p1_5_ctor_dtor_multi_tu"
     [i64] [i32] (64#64, ()) m0
   assertEqIO mP15 20401132#32 "FlatInterp R101 P1-5 ctor_dtor_multi_tu"
 
-  let ((mP16, ()), _) ← runFlatOn r101MultiMod "test_r101_p1_6_static_ov_sibling" [] [i32] () m0
+  let ((mP16, ()), _) ← runFlatRoOn r101MultiMod "test_r101_p1_6_static_ov_sibling" [] [i32] () m0
   assertEqIO mP16 60917#32 "FlatInterp R101 P1-6 static_ov_sibling"
 
-  let ((h, ()), mh0) ← runFlatOn r101FullMod "c0_heap_init" [i64, i64] [i64]
+  let ((h, ()), mh0) ← runFlatRoOn r101FullMod "c0_heap_init" [i64, i64] [i64]
     (0#64, BitVec.ofNat 64 poolCap, ()) m0
   assertEqIO (h != 0#64) true "r101 c0_heap_init"
   let free0 := loadVal mh0 i32 (h + 76#64)
 
-  let ((rAlias, ()), m1) ← runFlatOn r101FullMod "test_r101_p03_p04_alias" [] [i32] () mh0
+  let ((rAlias, ()), m1) ← runFlatRoOn r101FullMod "test_r101_p03_p04_alias" [] [i32] () mh0
   assertEqIO rAlias 3601#32 "FlatInterp R101 P0-3 alias"
 
-  let ((rPar, ()), m2) ← runFlatOn r101FullMod "test_r101_p14_p17_r102_parity"
+  let ((rPar, ()), m2) ← runFlatRoOn r101FullMod "test_r101_p14_p17_r102_parity"
     [i64] [i32] (h, ()) m1
   assertEqIO rPar 9269#32 "FlatInterp R101 P1-4/P1-7 + R102 parity"
   assertEqIO (loadVal m2 i64 (h + 56#64)) (some 0#64) "r101 live_allocs == 0"
   assertEqIO (loadVal m2 i64 (h + 64#64)) (some 0#64) "r101 live_bytes == 0"
   assertEqIO (loadVal m2 i32 (h + 76#64)) free0 "r101 free_pages restored"
 
-  let ((rFast, ()), _) ← runFlatOn r101FullMod "test_r101_fast_parity" [i64] [i32] (sc, ()) m2
+  let ((rFast, ()), _) ← runFlatRoOn r101FullMod "test_r101_fast_parity" [i64] [i32] (sc, ()) m2
   assertEqIO rFast 9052#32 "FlatInterp R101 fast_parity"
 
 -- 3.2 Unfused & Fused `FastInterp.RB64` parity on stackalloc-free entry points
-private def filterNoStackAllocMod (m : LeanQbe.T.Module) : LeanQbe.T.Module :=
-  let kept := m.fns.foldl (fun (acc : List Fn) (f : Fn) =>
-    let sigs := acc.map Fn.sig
-    if f.noStackAlloc && f.checkCallsOk sigs m.exits then acc ++ [f] else acc) []
-  { m with fns := kept }
-
 private def runFastMod (m : LeanQbe.T.Module) (fused : Bool)
     (calls : List (Sym × List UInt64 × UInt32)) : IO Unit := do
   let sub := filterNoStackAllocMod m
@@ -548,12 +495,6 @@ private def runFastMod (m : LeanQbe.T.Module) (fused : Bool)
       [ ("test_r101_fast_parity", [64], 9052) ]
 
 -- 3.3 `PrintC` C99 + `gcc -std=c99 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined`
-private def runCmdChecked (exe : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd := exe, args := args }
-  if out.exitCode != 0 then
-    throw (IO.userError s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
-  pure out.stdout
-
 private def r101AsanDriver : String :=
   "#include <stdio.h>\n" ++
   "#include <stdlib.h>\n" ++

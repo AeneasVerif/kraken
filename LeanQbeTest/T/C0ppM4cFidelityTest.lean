@@ -14,6 +14,7 @@ import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.C0TestKit
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
@@ -26,6 +27,7 @@ meta import LeanQbe.T.FlatInterpRo
 meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # `C0PP-M4c` Fidelity Verification Suite (6 Upstream Porting-Fidelity Additions)
@@ -54,49 +56,10 @@ namespace LeanQbeTest.T.C0ppM4cFidelityTest
 open _root_.Std
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
+open LeanQbeTest.T.Common.C0TestKit (strHas errHas topoSortFns zeroMemRegion runFlatRoOn
+  assertEqIO filterNoStackAllocMod runCmdChecked assertNoArchImports)
 
-private def strHas (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def errHas {α : Type} (res : Except String α) (needle : String) : Bool :=
-  match res with
-  | .error msg => strHas msg needle
-  | .ok _ => false
-
--- Architecture-isolation guard: 0 X64/Arm64 imports!
-#eval show Lean.CoreM Unit from do
-  let mods := (← Lean.getEnv).allImportedModuleNames
-  let arch := mods.filter fun m =>
-    let s := m.toString
-    s.startsWith "Kraken.X64" || s.startsWith "Kraken.AArch64" ||
-      s.startsWith "LeanQbe.T.Amd64" || s.startsWith "LeanQbe.T.Arm64"
-  if !arch.isEmpty then
-    throwError "C0ppM4cFidelityTest leaked arch imports: {arch.toList}"
-
-private def topoSortFns : Nat → List Fn → List Fn → List Fn
-  | 0, done, rem => done ++ rem
-  | _, done, [] => done
-  | k + 1, done, rem =>
-    let sigs := done.map Fn.sig
-    let (ready, wait) := rem.partition fun f => f.checkCallsOk sigs ["c0_abort"]
-    if ready.isEmpty then done ++ rem
-    else topoSortFns k (done ++ ready) wait
-
-private def zeroMemRegion (base : BitVec 64) (len : Nat) : Mem 64 :=
-  (List.replicate len (0 : UInt8)).At base
-
-private def runFlatOn (m : LeanQbe.T.Module) (fn : Sym) (argTys retTys : List Ty)
-    (args : Tup Val argTys) (m0 : Mem 64) (fuel : Nat := 1200000) :
-    IO (Tup Val retTys × Mem 64) :=
-  match interpModuleRoFullAuto m fuel fn argTys retTys args m0 (base := 0x1000_0000#64) with
-  | .ok res m' => pure (res, m')
-  | .ub => throw (IO.userError s!"FlatInterpRo {fn}: ub")
-  | .outOfFuel => throw (IO.userError s!"FlatInterpRo {fn}: outOfFuel")
-  | .exit f _ _ => throw (IO.userError s!"FlatInterpRo {fn}: exit {f}")
-
-private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
-  if got != exp then
-    throw (IO.userError s!"{msg}: got {repr got}, expected {repr exp}")
+#eval assertNoArchImports "C0ppM4cFidelityTest"
 
 /-! ## 1. Stackalloc-Free Positive Module (`M4c #1-#5` + `CopySem` Temp Checks) -/
 
@@ -711,26 +674,20 @@ private def m4cFastMod : LeanQbe.T.Module :=
 -- 1.1 `FlatInterp` parity on `m4cFastMod`
 #eval show IO Unit from do
   let m0 := zeroMemRegion 0#64 512
-  let ((r1, ()), m1) ← runFlatOn m4cFastMod "test_m4c_raii_opt_exp"
+  let ((r1, ()), m1) ← runFlatRoOn m4cFastMod "test_m4c_raii_opt_exp"
     [i64, i64, i64, i64] [i64] (32#64, 64#64, 96#64, 128#64, ()) m0
   assertEqIO r1 1295#64 "FlatInterp test_m4c_raii_opt_exp"
-  let ((r2, ()), m2) ← runFlatOn m4cFastMod "test_m4c_inherit_and_tc_pattern"
+  let ((r2, ()), m2) ← runFlatRoOn m4cFastMod "test_m4c_inherit_and_tc_pattern"
     [i64, i64, i64] [i64] (32#64, 64#64, 96#64, ()) m1
   assertEqIO r2 2117#64 "FlatInterp test_m4c_inherit_and_tc_pattern"
-  let ((r3, ()), m3) ← runFlatOn m4cFastMod "test_m4c_arrow_and_if_init"
+  let ((r3, ()), m3) ← runFlatRoOn m4cFastMod "test_m4c_arrow_and_if_init"
     [i64, i64] [i64] (160#64, 192#64, ()) m2
   assertEqIO r3 137#64 "FlatInterp test_m4c_arrow_and_if_init"
-  let ((r4, ()), _) ← runFlatOn m4cFastMod "test_m4c_mutable_const"
+  let ((r4, ()), _) ← runFlatRoOn m4cFastMod "test_m4c_mutable_const"
     [i64, i64] [i64] (256#64, 320#64, ()) m3
   assertEqIO r4 129#64 "FlatInterp test_m4c_mutable_const"
 
 -- 1.2 Unfused & Fused `FastInterp.RB64` parity on stackalloc-free subset of `m4cFastMod`
-private def filterNoStackAllocMod (m : LeanQbe.T.Module) : LeanQbe.T.Module :=
-  let kept := m.fns.foldl (fun (acc : List Fn) (f : Fn) =>
-    let sigs := acc.map Fn.sig
-    if f.noStackAlloc && f.checkCallsOk sigs m.exits then acc ++ [f] else acc) []
-  { m with fns := kept }
-
 private def runM4cFastSuite (fused : Bool) : IO Unit := do
   let fastSub := filterNoStackAllocMod m4cFastMod
   let prog ← match FastInterp.RB64.compileModuleOpt fastSub fused fused true with
@@ -812,7 +769,7 @@ private def m4cOptOnlyMod : LeanQbe.T.Module :=
 
 #eval show IO Unit from do
   let m0 := zeroMemRegion 0#64 128
-  let ((r, ()), _) ← runFlatOn m4cOptOnlyMod "test_m4c_opt_only"
+  let ((r, ()), _) ← runFlatRoOn m4cOptOnlyMod "test_m4c_opt_only"
     [i64, i64] [i64] (0#64, 32#64, ()) m0
   assertEqIO r 142#64 "FlatInterp test_m4c_opt_only"
   for fused in [false, true] do
@@ -925,7 +882,7 @@ private def m4cMemMod : LeanQbe.T.Module :=
 
 #eval show IO Unit from do
   let m0 := zeroMemRegion 0#64 128
-  let ((r, ()), _) ← runFlatOn m4cMemMod "test_m4c_mem_features"
+  let ((r, ()), _) ← runFlatRoOn m4cMemMod "test_m4c_mem_features"
     [i64, i64] [i64] (0#64, 32#64, ()) m0
   assertEqIO r 401#64 "FlatInterp test_m4c_mem_features"
 
@@ -1000,16 +957,11 @@ private def m4cMultiTuMod : LeanQbe.T.Module :=
 
 #eval show IO Unit from do
   let m0 := zeroMemRegion 0#64 64
-  let ((r, ()), _) ← runFlatOn m4cMultiTuMod "test_m4c_multitu_static_tbl" [i64] [i64] (2#64, ()) m0
+  let ((r, ()), _) ←
+    runFlatRoOn m4cMultiTuMod "test_m4c_multitu_static_tbl" [i64] [i64] (2#64, ()) m0
   assertEqIO r 164#64 "FlatInterp test_m4c_multitu_static_tbl(2)"
 
 /-! ## 5. `PrintC` C99 + `gcc -std=c99 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined` -/
-
-private def runCmdChecked (exe : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd := exe, args := args }
-  if out.exitCode != 0 then
-    throw (IO.userError s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
-  pure out.stdout
 
 private def m4cAsanDriver : String :=
   "#include <stdio.h>\n" ++
