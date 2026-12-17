@@ -32,7 +32,6 @@ crossbar) against `OssBus.PxbarCore.qOssPxbar1x9Bio` via all 5 verified x86-64 J
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 2048
 set_option leanqbe.exec.policy "auto"
 set_option leanqbe.exec.interpFuel 200000000
 
@@ -81,7 +80,6 @@ end
 
 public section
 
-set_option maxHeartbeats 700000 in
 run_meta do
   certifyBijectiveZeroGapNativeX64 liveNs "oss_pxbar_1x9_bio" ossPxbar1x9BioSynthPin.fileName
     "oss_pxbar_1x9_bio" false

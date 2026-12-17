@@ -17,15 +17,10 @@ public import LeanQbe.T.Examples.BRep.Proofs.MasterBridgeBvh
 import LeanQbe.T.Examples.BRep.Proofs.Dcel2DMath
 import LeanQbe.T.Examples.BRep.Proofs.BezierCertMath
 import LeanQbe.T.Examples.Flint.Proofs.RealAlgebra
-import Init.Grind.Ring.Field
-import Init.Grind.Ordered.Ring
-import Init.Grind.Ordered.Field
 import Init.Data.Rat.Lemmas
-import Init.Grind.Ordered.Rat
-import Init.Grind
-import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Proofs.CRealBridge
 
 /-!
 # Live Silicon `uv_loops_ok` & `hBvhModels` Mechanical Discharge Bridge
@@ -71,186 +66,157 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (
+  bsp_inv_one lb_zero_lt_one mp_sq_le_implies_abs_le)
 
-/-! ## 0. Local `noncomputable` `Lean.Grind` Ordered-Field Setup for `CReal` (`0` `CReal.pow`) -/
+/-! ## 0. Pure-Kernel `CReal` Micro-Kit -/
 
-private noncomputable def cRealPowNC (x : CReal) : Nat → CReal
-  | 0 => (1 : CReal)
-  | n + 1 => x * cRealPowNC x n
+private local instance : Std.Associative (α := CReal) (· + ·) := ⟨CReal.add_assoc⟩
+private local instance : Std.Commutative (α := CReal) (· + ·) := ⟨CReal.add_comm⟩
+private local instance : Std.Associative (α := CReal) (· * ·) := ⟨CReal.mul_assoc⟩
+private local instance : Std.Commutative (α := CReal) (· * ·) := ⟨CReal.mul_comm⟩
 
-private noncomputable def cRealZPowNC (x : CReal) : Int → CReal
-  | .ofNat n => cRealPowNC x n
-  | .negSucc n => (cRealPowNC x (n + 1))⁻¹
+private theorem c_two_eq : (2 : CReal) = 1 + 1 := by
+  change CReal.ofRat (2 : Rat) = CReal.ofRat 1 + CReal.ofRat 1
+  rw [← CReal.ofRat_add]
+  exact congrArg CReal.ofRat (by
+    change ((2 : Nat) : Rat) = ((1 : Nat) : Rat) + ((1 : Nat) : Rat); rw [← Rat.natCast_add])
 
-private noncomputable local instance : Pow CReal Nat := ⟨cRealPowNC⟩
-private noncomputable local instance : Pow CReal Int := ⟨cRealZPowNC⟩
+private theorem c_two_pos : (0 : CReal) < 2 := cReal_ofRat_lt_iff.mpr (by decide)
 
-private theorem lb_inv_one : (1 : CReal)⁻¹ = 1 := by
-  have h := CReal.mul_inv_cancel CReal.one_ne_zero
-  rwa [CReal.one_mul] at h
+private theorem c_add_le {a b c d : CReal} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
+  CReal.le_trans (CReal.add_le_add_right c h1) (CReal.add_le_add_left b h2)
 
-private theorem lb_inv_inv (a : CReal) : a⁻¹⁻¹ = a := by
-  by_cases ha : a = 0
-  · subst ha; rw [CReal.inv_zero, CReal.inv_zero]
-  · have hne : a⁻¹ ≠ 0 := fun h0 => by
-      have h := CReal.mul_inv_cancel ha
-      rw [h0, CReal.mul_zero] at h
-      exact CReal.one_ne_zero h.symm
-    have h1 := CReal.mul_inv_cancel hne
-    have h2 := congrArg (a * ·) h1
-    rw [← CReal.mul_assoc, CReal.mul_inv_cancel ha, CReal.one_mul, CReal.mul_one] at h2
-    exact h2
+private theorem c_le_lt {a b c : CReal} (h1 : a ≤ b) (h2 : b < c) : a < c :=
+  ⟨CReal.le_trans h1 h2.1, fun heq => h2.2 (CReal.le_antisymm h2.1 (heq ▸ h1))⟩
 
-private noncomputable local instance : Lean.Grind.Field CReal where
-  nsmul := ⟨fun (n : Nat) (a : CReal) => (n : CReal) * a⟩
-  zsmul := ⟨fun (i : Int) (a : CReal) => (i : CReal) * a⟩
-  add_assoc := CReal.add_assoc
-  add_comm := CReal.add_comm
-  add_zero := CReal.add_zero
-  neg_add_cancel := CReal.neg_add_cancel
-  sub_eq_add_neg := CReal.sub_eq_add_neg
-  mul_assoc := CReal.mul_assoc
-  mul_comm := CReal.mul_comm
-  mul_one := CReal.mul_one
-  one_mul := CReal.one_mul
-  left_distrib := CReal.mul_add
-  right_distrib := CReal.add_mul
-  zero_mul := CReal.zero_mul
-  mul_zero := CReal.mul_zero
-  pow_zero _ := rfl
-  pow_succ a n := CReal.mul_comm a (cRealPowNC a n)
-  ofNat_succ n := by
-    change CReal.ofRat ((n + 1 : Nat) : Rat) = CReal.ofRat (n : Rat) + CReal.ofRat 1
-    rw [Rat.natCast_add, CReal.ofRat_add]; rfl
-  intCast_neg i := by
-    change CReal.ofRat ((-i : Int) : Rat) = -CReal.ofRat (i : Rat)
-    rw [Rat.intCast_neg, CReal.ofRat_neg]
-  neg_zsmul i a := by
-    change CReal.ofRat ((-i : Int) : Rat) * a = -(CReal.ofRat (i : Rat) * a)
-    rw [Rat.intCast_neg, CReal.ofRat_neg, CReal.neg_mul]
-  div_eq_mul_inv := CReal.div_eq_mul_inv
-  zero_ne_one := CReal.one_ne_zero.symm
-  inv_zero := CReal.inv_zero
-  mul_inv_cancel := CReal.mul_inv_cancel
-  zpow_zero _ := rfl
-  zpow_succ a n := by
-    rw [← Int.natCast_add_one]
-    exact CReal.mul_comm a (cRealPowNC a n)
-  zpow_neg a n := by
-    cases n with
-    | ofNat k =>
-      cases k with
-      | zero => exact lb_inv_one.symm
-      | succ j => rfl
-    | negSucc j =>
-      change cRealPowNC a (j + 1) = (cRealPowNC a (j + 1))⁻¹⁻¹
-      exact (lb_inv_inv _).symm
+private theorem c_add_le_lt {a b c d : CReal} (h1 : a ≤ b) (h2 : c < d) : a + c < b + d :=
+  c_le_lt (CReal.add_le_add_right c h1)
+    ⟨CReal.add_le_add_left b h2.1, fun heq => h2.2 (by
+      have h := congrArg (-b + ·) heq
+      rwa [← CReal.add_assoc, CReal.neg_add_cancel, CReal.zero_add,
+        ← CReal.add_assoc, CReal.neg_add_cancel, CReal.zero_add] at h)⟩
 
-private local instance : Lean.Grind.IsCharP CReal 0 :=
-  Lean.Grind.IsCharP.mk' 0 CReal fun x => by
-    change CReal.ofRat (x : Rat) = CReal.ofRat 0 ↔ x % 0 = 0
-    rw [CReal.ofRat_inj, Nat.mod_zero]
-    constructor
-    · intro h
-      apply Classical.byContradiction; intro hne
-      have hpos : (0 : Rat) < (x : Rat) := Rat.natCast_pos.mpr (Nat.pos_of_ne_zero hne)
-      rw [h] at hpos; exact absurd hpos (by decide)
-    · intro h; subst h; rfl
+private theorem c_sub_pos {a b : CReal} (h : a < b) : (0 : CReal) < b - a := by
+  have h1 := c_add_le_lt (CReal.le_refl (-a)) h
+  rw [CReal.add_comm (-a) a, CReal.add_neg_cancel, CReal.add_comm (-a) b,
+    ← CReal.sub_eq_add_neg] at h1
+  exact h1
 
-private local instance : Lean.Grind.NoNatZeroDivisors CReal :=
-  Lean.Grind.Field.noNatZeroDivisors.ofIsCharPZero
+private theorem c_sub_add_cancel (a b : CReal) : a - b + b = a := by
+  rw [CReal.sub_eq_add_neg, CReal.add_assoc, CReal.neg_add_cancel, CReal.add_zero]
 
-private local instance : Std.IsLinearOrder CReal where
-  le_refl := CReal.le_refl
-  le_trans _ _ _ := CReal.le_trans
-  le_antisymm _ _ := CReal.le_antisymm
-  le_total := CReal.le_total
+private theorem c_add_sub_cancel (a b : CReal) : a + b - b = a := by
+  rw [CReal.sub_eq_add_neg, CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero]
 
-private theorem lb_lt_iff (a b : CReal) : a < b ↔ a ≤ b ∧ ¬ b ≤ a := by
-  change (a ≤ b ∧ a ≠ b) ↔ a ≤ b ∧ ¬ b ≤ a
-  constructor
-  · rintro ⟨hle, hne⟩; exact ⟨hle, fun hba => hne (CReal.le_antisymm hle hba)⟩
-  · rintro ⟨hle, hnle⟩; exact ⟨hle, fun heq => hnle (heq ▸ CReal.le_refl a)⟩
+private theorem c_lerp_const (t a : CReal) : ((1 : CReal) - t) * a + t * a = a := by
+  rw [← CReal.add_mul, c_sub_add_cancel, CReal.one_mul]
 
-private local instance : Std.LawfulOrderLT CReal where
-  lt_iff := lb_lt_iff
+private theorem c_bilerp_const (s t a : CReal) :
+    ((1 : CReal) - s) * ((1 : CReal) - t) * a + s * ((1 : CReal) - t) * a +
+      ((1 : CReal) - s) * t * a + s * t * a = a := by
+  calc ((1 : CReal) - s) * ((1 : CReal) - t) * a + s * ((1 : CReal) - t) * a +
+        ((1 : CReal) - s) * t * a + s * t * a
+      = (((1 : CReal) - s) * (((1 : CReal) - t) * a) + s * (((1 : CReal) - t) * a)) +
+        (((1 : CReal) - s) * (t * a) + s * (t * a)) := by ac_rfl
+    _ = ((1 : CReal) - t) * a + t * a := by rw [c_lerp_const, c_lerp_const]
+    _ = a := c_lerp_const t a
 
-private local instance : Lean.Grind.OrderedAdd CReal where
-  add_le_left_iff := fun {a b} c => by
-    constructor
-    · exact CReal.add_le_add_right c
-    · intro h
-      have h' := CReal.add_le_add_right (-c) h
-      rwa [CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero,
-        CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero] at h'
+private theorem c_stereo_recomb (C A B c s : CReal) :
+    ((C + A) + (C + B) - (C + A + B)) + ((C + A + B) - (C + B)) * c +
+      ((C + A + B) - (C + A)) * s = C + A * c + B * s := by
+  have h1 : (C + A) + (C + B) - (C + A + B) = C := by
+    rw [CReal.sub_eq_add_neg]
+    calc C + A + (C + B) + -(C + A + B)
+        = (C + A + B + -(C + A + B)) + C := by ac_rfl
+      _ = C := by rw [CReal.add_neg_cancel, CReal.zero_add]
+  have h2 : (C + A + B) - (C + B) = A := by
+    rw [CReal.sub_eq_add_neg]
+    calc C + A + B + -(C + B)
+        = (C + B + -(C + B)) + A := by ac_rfl
+      _ = A := by rw [CReal.add_neg_cancel, CReal.zero_add]
+  have h3 : (C + A + B) - (C + A) = B := by rw [CReal.add_comm (C + A) B, c_add_sub_cancel]
+  rw [h1, h2, h3]
 
-private theorem lb_zero_lt_one : (0 : CReal) < 1 :=
-  ⟨(CReal.ofRat_le_iff 0 1).mpr (by decide), CReal.one_ne_zero.symm⟩
+private theorem c_stereo_wsum (u : CReal) :
+    ((1 : CReal) - u) * ((1 : CReal) - u) +
+      (2 : CReal) * u * ((1 : CReal) - u) + (2 : CReal) * (u * u) = (1 : CReal) + u * u := by
+  rw [c_two_eq, CReal.sub_mul, CReal.mul_sub, CReal.mul_sub, CReal.add_mul, CReal.add_mul,
+    CReal.add_mul, CReal.mul_sub]
+  simp only [CReal.one_mul, CReal.mul_one, CReal.sub_eq_add_neg, CReal.neg_add, CReal.neg_neg]
+  calc 1 + -u + (-u + u * u) + (u + -(u * u) + (u + -(u * u))) + (u * u + u * u)
+      = (u + -u) + (u + -u) + (u * u + -(u * u)) + (u * u + -(u * u)) + (1 + u * u) := by ac_rfl
+    _ = 1 + u * u := by
+        rw [CReal.add_neg_cancel, CReal.add_neg_cancel, CReal.zero_add,
+          CReal.zero_add, CReal.zero_add, CReal.zero_add]
 
-private theorem lb_mul_lt_of_pos_left {a b c : CReal} (h : a < b) (hc : (0 : CReal) < c) :
-    c * a < c * b := by
-  refine ⟨CReal.mul_le_mul_of_nonneg_left h.1 hc.1, fun heq => ?_⟩
-  have hprod : c * (b - a) = 0 := by rw [CReal.mul_sub, heq, CReal.sub_self]
-  rcases CReal.mul_eq_zero_iff.mp hprod with hc0 | hba0
-  · exact hc.2 hc0.symm
-  · exact h.2 (CReal.sub_eq_zero_iff.mp hba0).symm
+private theorem c_stereo_circle_num (u : CReal) :
+    ((1 : CReal) - u * u) * ((1 : CReal) - u * u) + ((2 : CReal) * u) * ((2 : CReal) * u) =
+      ((1 : CReal) + u * u) * ((1 : CReal) + u * u) := by
+  have h4 : (2 : CReal) * u * ((2 : CReal) * u) =
+      u * u + u * u + u * u + u * u := by
+    rw [c_two_eq, CReal.add_mul, CReal.one_mul, CReal.add_mul, CReal.mul_add]
+    ac_rfl
+  rw [h4, CReal.sub_mul, CReal.mul_sub, CReal.mul_sub, CReal.add_mul, CReal.mul_add, CReal.mul_add]
+  simp only [CReal.one_mul, CReal.mul_one, CReal.sub_eq_add_neg, CReal.neg_add, CReal.neg_neg]
+  calc 1 + -(u * u) + (-(u * u) + u * u * (u * u)) + (u * u + u * u + u * u + u * u)
+      = (u * u + -(u * u)) + (u * u + -(u * u)) +
+        (1 + u * u + (u * u + u * u * (u * u))) := by ac_rfl
+    _ = 1 + u * u + (u * u + u * u * (u * u)) := by
+        rw [CReal.add_neg_cancel, CReal.zero_add, CReal.zero_add]
 
-private local instance : Lean.Grind.OrderedRing CReal where
-  zero_lt_one := lb_zero_lt_one
-  mul_lt_mul_of_pos_left := lb_mul_lt_of_pos_left
-  mul_lt_mul_of_pos_right := fun {a b c} h hc => by
-    rw [CReal.mul_comm a c, CReal.mul_comm b c]; exact lb_mul_lt_of_pos_left h hc
+private theorem c_stereo_1d_num (a b c u : CReal) :
+    c * ((1 : CReal) + u * u) + a * ((1 : CReal) - u * u) + b * ((2 : CReal) * u) =
+    ((1 : CReal) - u) * ((1 : CReal) - u) * (c + a) +
+      (2 : CReal) * u * ((1 : CReal) - u) * (c + a + b) + (2 : CReal) * (u * u) * (c + b) := by
+  have hA : ((1 : CReal) - u) * ((1 : CReal) - u) + (2 : CReal) * u * ((1 : CReal) - u) =
+      (1 : CReal) - u * u := by
+    rw [c_two_eq, CReal.sub_mul, CReal.mul_sub, CReal.mul_sub, CReal.add_mul, CReal.add_mul,
+      CReal.mul_sub]
+    simp only [CReal.one_mul, CReal.mul_one, CReal.sub_eq_add_neg, CReal.neg_add, CReal.neg_neg]
+    calc 1 + -u + (-u + u * u) + (u + -(u * u) + (u + -(u * u)))
+        = (u + -u) + (u + -u) + (u * u + -(u * u)) + (1 + -(u * u)) := by ac_rfl
+      _ = 1 + -(u * u) := by
+          rw [CReal.add_neg_cancel, CReal.add_neg_cancel, CReal.zero_add,
+            CReal.zero_add, CReal.zero_add]
+  have hB : (2 : CReal) * u * ((1 : CReal) - u) + (2 : CReal) * (u * u) = (2 : CReal) * u := by
+    rw [CReal.mul_sub, CReal.mul_one, CReal.sub_eq_add_neg]
+    calc (2 : CReal) * u + -((2 : CReal) * u * u) + (2 : CReal) * (u * u)
+        = (2 : CReal) * u + ((2 : CReal) * (u * u) + -((2 : CReal) * (u * u))) := by
+            rw [CReal.mul_assoc]; ac_rfl
+      _ = (2 : CReal) * u := by rw [CReal.add_neg_cancel, CReal.add_zero]
+  symm
+  calc ((1 : CReal) - u) * ((1 : CReal) - u) * (c + a) +
+        (2 : CReal) * u * ((1 : CReal) - u) * (c + a + b) + (2 : CReal) * (u * u) * (c + b)
+      = c * (((1 : CReal) - u) * ((1 : CReal) - u) + (2 : CReal) * u * ((1 : CReal) - u) +
+          (2 : CReal) * (u * u)) +
+        a * (((1 : CReal) - u) * ((1 : CReal) - u) + (2 : CReal) * u * ((1 : CReal) - u)) +
+        b * ((2 : CReal) * u * ((1 : CReal) - u) + (2 : CReal) * (u * u)) := by
+          simp only [CReal.mul_add]; ac_rfl
+    _ = c * ((1 : CReal) + u * u) + a * ((1 : CReal) - u * u) + b * ((2 : CReal) * u) := by
+          rw [c_stereo_wsum, hA, hB]
 
-private theorem lb_mul_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    (0 : CReal) < a * b := by
-  have := lb_mul_lt_of_pos_left hb ha
-  rwa [CReal.mul_zero] at this
-
-private theorem lb_inv_pos {b : CReal} (hb : (0 : CReal) < b) : (0 : CReal) < b⁻¹ := by
-  apply Classical.byContradiction; intro hnp
-  have hle : b⁻¹ ≤ (0 : CReal) := by
-    rcases CReal.le_total b⁻¹ 0 with h | h
-    · exact h
-    · exfalso; apply hnp
-      refine ⟨h, fun h0 => ?_⟩
-      have hc := CReal.mul_inv_cancel hb.2.symm
-      rw [← h0, CReal.mul_zero] at hc
-      exact CReal.one_ne_zero hc.symm
-  have hm := CReal.mul_le_mul_of_nonneg_left hle hb.1
-  rw [CReal.mul_inv_cancel hb.2.symm, CReal.mul_zero] at hm
-  exact lb_zero_lt_one.2 (CReal.le_antisymm lb_zero_lt_one.1 hm)
+private theorem c_triple_sub (a b c : CReal) :
+    (a + c - b) + (b - c) = a ∧ (a + c - b) + (b - c) + (b - a) = b ∧
+    (a + c - b) + (b - a) = c := by
+  refine ⟨?_, ?_, ?_⟩
+  · simp only [CReal.sub_eq_add_neg]
+    calc a + c + -b + (b + -c) = (b + -b) + (c + -c) + a := by ac_rfl
+      _ = a := by rw [CReal.add_neg_cancel, CReal.add_neg_cancel, CReal.zero_add, CReal.zero_add]
+  · simp only [CReal.sub_eq_add_neg]
+    calc a + c + -b + (b + -c) + (b + -a) = (a + -a) + (b + -b) + (c + -c) + b := by ac_rfl
+      _ = b := by
+          rw [CReal.add_neg_cancel, CReal.add_neg_cancel, CReal.add_neg_cancel,
+            CReal.zero_add, CReal.zero_add, CReal.zero_add]
+  · simp only [CReal.sub_eq_add_neg]
+    calc a + c + -b + (b + -a) = (a + -a) + (b + -b) + c := by ac_rfl
+      _ = c := by rw [CReal.add_neg_cancel, CReal.add_neg_cancel, CReal.zero_add, CReal.zero_add]
 
 private theorem lb_div_le_iff {a b c : CReal} (hb : (0 : CReal) < b) :
-    a / b ≤ c ↔ a ≤ c * b := by
-  constructor
-  · intro h
-    have hm := CReal.mul_le_mul_of_nonneg_right h hb.1
-    have hcan : a / b * b = a := by
-      rw [CReal.div_eq_mul_inv, CReal.mul_assoc, CReal.mul_comm b⁻¹ b,
-        CReal.mul_inv_cancel hb.2.symm, CReal.mul_one]
-    rwa [hcan] at hm
-  · intro h
-    have hinv := lb_inv_pos hb
-    have hm := CReal.mul_le_mul_of_nonneg_right h hinv.1
-    rw [CReal.mul_assoc, CReal.mul_inv_cancel hb.2.symm, CReal.mul_one,
-      ← CReal.div_eq_mul_inv] at hm
-    exact hm
+    a / b ≤ c ↔ a ≤ c * b := cReal_div_le_iff hb
 
 private theorem lb_le_div_iff {a b c : CReal} (hb : (0 : CReal) < b) :
-    c ≤ a / b ↔ c * b ≤ a := by
-  constructor
-  · intro h
-    have hm := CReal.mul_le_mul_of_nonneg_right h hb.1
-    have hcan : a / b * b = a := by
-      rw [CReal.div_eq_mul_inv, CReal.mul_assoc, CReal.mul_comm b⁻¹ b,
-        CReal.mul_inv_cancel hb.2.symm, CReal.mul_one]
-    rwa [hcan] at hm
-  · intro h
-    have hinv := lb_inv_pos hb
-    have hm := CReal.mul_le_mul_of_nonneg_right h hinv.1
-    rw [CReal.mul_assoc, CReal.mul_inv_cancel hb.2.symm, CReal.mul_one,
-      ← CReal.div_eq_mul_inv] at hm
-    exact hm
+    c ≤ a / b ↔ c * b ≤ a := cReal_le_div_iff hb
 
 /-! ## 1. Live `NativeBRepDcel2D` (`Dcel2DAllOk`) → `uv_loops_ok` Bridge -/
 
@@ -312,14 +278,14 @@ public theorem dcel2d_check_all_discharges_uv_loops_ok
   have hStar := dcelCyclicOrder_star_injective hTw hOrd
   have hEuler := euler_of_dcel2dEulerOk hEu
   have hBij := dcelFaceCycles_bounded_bijection hFC hMrg
-  refine ⟨fun e he => ?_, hPart.2.1, hPart.2.2, ⟨by omega, hStar.2⟩, hBij.1,
+  refine ⟨fun e he => ?_, hPart.2.1, hPart.2.2, ⟨hStLen.trans hHeLen.symm, hStar.2⟩, hBij.1,
     fun c hc hOri0 hNotUnb => ?_, hEuler.1, hEuler.2⟩
   · obtain ⟨htw, hne, hinv⟩ := hTwInv e he
     obtain ⟨hnx, hpr, hnp, hpn⟩ := hNpBij e he
     exact ⟨htw, hnx, hpr, hne, hinv, hnp, hpn⟩
   · have hCycC := hCy.2.2.2.2.2.2.2.2.2.1 c hc
     rcases hCycC.2.2.2.1 with ⟨h1, _⟩ | ⟨_, _, hUnb | ⟨_, hNe, hrep, htw, hTwFid⟩⟩
-    · omega
+    · exact absurd (hOri0.symm.trans h1) (by decide)
     · exact absurd hNotUnb hUnb.1
     · exact ⟨hNe, hrep, htw, hTwFid⟩
 
@@ -420,18 +386,21 @@ private theorem cRealWeightedSum_bounds (lo hi : CReal) :
       (∀ x ∈ xs, lo ≤ x ∧ x ≤ hi) →
       lo * cRealWeightedSum ws (xs.map fun _ => (1 : CReal)) ≤ cRealWeightedSum ws xs ∧
       cRealWeightedSum ws xs ≤ hi * cRealWeightedSum ws (xs.map fun _ => (1 : CReal))
-  | [], [], _, _, _ => by simp [cRealWeightedSum, CReal.mul_zero]
+  | [], [], _, _, _ => by simp [cRealWeightedSum, CReal.mul_zero, CReal.le_refl]
   | w :: ws, x :: xs, hlen, hw, hx => by
       simp only [List.map_cons, cRealWeightedSum]
       have hw0 : (0 : CReal) ≤ w := hw w (by simp)
       have hx0 : lo ≤ x ∧ x ≤ hi := hx x (by simp)
-      have hlo0 : lo * w ≤ w * x := by
-        have := CReal.mul_le_mul_of_nonneg_left hx0.1 hw0; grind
-      have hhi0 : w * x ≤ hi * w := by
-        have := CReal.mul_le_mul_of_nonneg_left hx0.2 hw0; grind
+      have hlo0 : lo * (w * 1) ≤ w * x := by
+        rw [CReal.mul_one, CReal.mul_comm lo w]
+        exact CReal.mul_le_mul_of_nonneg_left hx0.1 hw0
+      have hhi0 : w * x ≤ hi * (w * 1) := by
+        rw [CReal.mul_one, CReal.mul_comm hi w]
+        exact CReal.mul_le_mul_of_nonneg_left hx0.2 hw0
       have hrest := cRealWeightedSum_bounds lo hi ws xs (by simpa using hlen)
         (fun a ha => hw a (by simp [ha])) (fun a ha => hx a (by simp [ha]))
-      constructor <;> grind
+      rw [CReal.mul_add, CReal.mul_add]
+      exact ⟨c_add_le hlo0 hrest.1, c_add_le hhi0 hrest.2⟩
   | [], _ :: _, hlen, _, _ => by simp at hlen
   | _ :: _, [], hlen, _, _ => by simp at hlen
 
@@ -493,28 +462,36 @@ public theorem bvh_enclosure_discharges_hBvhModels_plane (O e1 e2 : Pt3)
         InBox3 (convexCombPt3 ws vs) box) := by
   refine ⟨fun u v hulo huhi hvlo hvhi => ?_, fun vs hvs ws hl hnn hpos =>
     convexComb_inBox3 hl hnn hpos hvs⟩
-  have hduPos : (0 : CReal) < u1 - u0 := by grind
-  have hdvPos : (0 : CReal) < v1 - v0 := by grind
+  have hduPos : (0 : CReal) < u1 - u0 := c_sub_pos hu
+  have hdvPos : (0 : CReal) < v1 - v0 := c_sub_pos hv
   let s : CReal := (u - u0) / (u1 - u0)
   let t : CReal := (v - v0) / (v1 - v0)
-  have hs0 : (0 : CReal) ≤ s := (lb_le_div_iff hduPos).mpr (by grind)
-  have hs1 : s ≤ (1 : CReal) := (lb_div_le_iff hduPos).mpr (by grind)
-  have ht0 : (0 : CReal) ≤ t := (lb_le_div_iff hdvPos).mpr (by grind)
-  have ht1 : t ≤ (1 : CReal) := (lb_div_le_iff hdvPos).mpr (by grind)
+  have hs0 : (0 : CReal) ≤ s :=
+    (lb_le_div_iff hduPos).mpr (by rw [CReal.zero_mul]; exact CReal.sub_nonneg_iff.mpr hulo)
+  have hs1 : s ≤ (1 : CReal) := (lb_div_le_iff hduPos).mpr (by
+    rw [CReal.one_mul, CReal.sub_eq_add_neg, CReal.sub_eq_add_neg]
+    exact CReal.add_le_add_right (-u0) huhi)
+  have ht0 : (0 : CReal) ≤ t :=
+    (lb_le_div_iff hdvPos).mpr (by rw [CReal.zero_mul]; exact CReal.sub_nonneg_iff.mpr hvlo)
+  have ht1 : t ≤ (1 : CReal) := (lb_div_le_iff hdvPos).mpr (by
+    rw [CReal.one_mul, CReal.sub_eq_add_neg, CReal.sub_eq_add_neg]
+    exact CReal.add_le_add_right (-v0) hvhi)
   have hduNe : u1 - u0 ≠ (0 : CReal) := hduPos.2.symm
   have hdvNe : v1 - v0 ≠ (0 : CReal) := hdvPos.2.symm
   have hcanU : (u1 - u0) * (u1 - u0)⁻¹ = (1 : CReal) := CReal.mul_inv_cancel hduNe
   have hcanV : (v1 - v0) * (v1 - v0)⁻¹ = (1 : CReal) := CReal.mul_inv_cancel hdvNe
+  have hlerp_inv : ∀ a b x : CReal, (b - a) * (b - a)⁻¹ = 1 →
+      ((1 : CReal) - (x - a) * (b - a)⁻¹) * a + (x - a) * (b - a)⁻¹ * b = x := fun a b x hc => by
+    calc ((1 : CReal) - (x - a) * (b - a)⁻¹) * a + (x - a) * (b - a)⁻¹ * b
+        = a + (x - a) * ((b - a) * (b - a)⁻¹) := by
+            rw [CReal.sub_mul (1 : CReal), CReal.one_mul, CReal.sub_mul b a (b - a)⁻¹]
+            rw [CReal.mul_sub (x - a)]
+            simp only [CReal.sub_eq_add_neg]; ac_rfl
+      _ = x := by rw [hc, CReal.mul_one, CReal.add_comm, c_sub_add_cancel]
   have huEq : ((1 : CReal) - s) * u0 + s * u1 = u := by
-    dsimp only [s]; rw [CReal.div_eq_mul_inv]
-    calc ((1 : CReal) - (u - u0) * (u1 - u0)⁻¹) * u0 + (u - u0) * (u1 - u0)⁻¹ * u1
-        = u0 + (u - u0) * ((u1 - u0) * (u1 - u0)⁻¹) := by grind
-      _ = u := by rw [hcanU]; grind
+    dsimp only [s]; rw [CReal.div_eq_mul_inv]; exact hlerp_inv u0 u1 u hcanU
   have hvEq : ((1 : CReal) - t) * v0 + t * v1 = v := by
-    dsimp only [t]; rw [CReal.div_eq_mul_inv]
-    calc ((1 : CReal) - (v - v0) * (v1 - v0)⁻¹) * v0 + (v - v0) * (v1 - v0)⁻¹ * v1
-        = v0 + (v - v0) * ((v1 - v0) * (v1 - v0)⁻¹) := by grind
-      _ = v := by rw [hcanV]; grind
+    dsimp only [t]; rw [CReal.div_eq_mul_inv]; exact hlerp_inv v0 v1 v hcanV
   let ws : List CReal :=
     [((1 : CReal) - s) * ((1 : CReal) - t), s * ((1 : CReal) - t),
      ((1 : CReal) - s) * t, s * t]
@@ -522,25 +499,65 @@ public theorem bvh_enclosure_discharges_hBvhModels_plane (O e1 e2 : Pt3)
     [planePatchEval O e1 e2 u0 v0, planePatchEval O e1 e2 u1 v0,
      planePatchEval O e1 e2 u0 v1, planePatchEval O e1 e2 u1 v1]
   have hSum1 : cRealWeightedSum ws (vs.map fun _ => (1 : CReal)) = (1 : CReal) := by
-    simp only [ws, vs, List.map_cons, List.map_nil, cRealWeightedSum]; grind
+    simp only [ws, vs, List.map_cons, List.map_nil, cRealWeightedSum, CReal.add_zero]
+    rw [← CReal.add_assoc, ← CReal.add_assoc]
+    exact c_bilerp_const s t 1
   have hCombEq : convexCombPt3 ws vs = planePatchEval O e1 e2 u v := by
     unfold convexCombPt3
     rw [hSum1]
     have hdiv1 : ∀ x : CReal, x / (1 : CReal) = x := fun x => by
-      rw [CReal.div_eq_mul_inv]
-      have h1 : (1 : CReal)⁻¹ = (1 : CReal) := lb_inv_one
-      rw [h1, CReal.mul_one]
+      rw [CReal.div_eq_mul_inv, bsp_inv_one, CReal.mul_one]
+    have hcoord : ∀ a b c : CReal,
+        ((1 : CReal) - s) * ((1 : CReal) - t) * (a + (u0 * b + v0 * c)) +
+          (s * ((1 : CReal) - t) * (a + (u1 * b + v0 * c)) +
+          (((1 : CReal) - s) * t * (a + (u0 * b + v1 * c)) +
+          (s * t * (a + (u1 * b + v1 * c)) + 0))) =
+        a + (u * b + v * c) := fun a b c => by
+      rw [CReal.add_zero, ← huEq, ← hvEq]
+      have h1 : (((1 : CReal) - s) * ((1 : CReal) - t) * a + s * ((1 : CReal) - t) * a +
+          ((1 : CReal) - s) * t * a + s * t * a) = a := c_bilerp_const s t a
+      have h2 : (((1 : CReal) - s) * ((1 : CReal) - t) * (u0 * b) +
+          ((1 : CReal) - s) * t * (u0 * b)) = ((1 : CReal) - s) * u0 * b := by
+        calc _ = ((1 : CReal) - s) * (((1 : CReal) - t) * (u0 * b) + t * (u0 * b)) := by
+                simp only [CReal.mul_add]; ac_rfl
+          _ = ((1 : CReal) - s) * u0 * b := by rw [c_lerp_const, CReal.mul_assoc]
+      have h3 : (s * ((1 : CReal) - t) * (u1 * b) + s * t * (u1 * b)) = s * u1 * b := by
+        calc _ = s * (((1 : CReal) - t) * (u1 * b) + t * (u1 * b)) := by
+                simp only [CReal.mul_add]; ac_rfl
+          _ = s * u1 * b := by rw [c_lerp_const, CReal.mul_assoc]
+      have h4 : (((1 : CReal) - s) * ((1 : CReal) - t) * (v0 * c) +
+          s * ((1 : CReal) - t) * (v0 * c)) = ((1 : CReal) - t) * v0 * c := by
+        calc _ = ((1 : CReal) - t) * (((1 : CReal) - s) * (v0 * c) + s * (v0 * c)) := by
+                simp only [CReal.mul_add]; ac_rfl
+          _ = ((1 : CReal) - t) * v0 * c := by rw [c_lerp_const, CReal.mul_assoc]
+      have h5 : (((1 : CReal) - s) * t * (v1 * c) + s * t * (v1 * c)) = t * v1 * c := by
+        calc _ = t * (((1 : CReal) - s) * (v1 * c) + s * (v1 * c)) := by
+                simp only [CReal.mul_add]; ac_rfl
+          _ = t * v1 * c := by rw [c_lerp_const, CReal.mul_assoc]
+      calc _ = (((1 : CReal) - s) * ((1 : CReal) - t) * a + s * ((1 : CReal) - t) * a +
+              ((1 : CReal) - s) * t * a + s * t * a) +
+              (((((1 : CReal) - s) * ((1 : CReal) - t) * (u0 * b) +
+                ((1 : CReal) - s) * t * (u0 * b)) +
+                (s * ((1 : CReal) - t) * (u1 * b) + s * t * (u1 * b))) +
+              ((((1 : CReal) - s) * ((1 : CReal) - t) * (v0 * c) +
+                s * ((1 : CReal) - t) * (v0 * c)) +
+                (((1 : CReal) - s) * t * (v1 * c) + s * t * (v1 * c)))) := by
+              simp only [CReal.mul_add]; ac_rfl
+        _ = a + ((((1 : CReal) - s) * u0 + s * u1) * b +
+              (((1 : CReal) - t) * v0 + t * v1) * c) := by
+              rw [h1, h2, h3, h4, h5, ← CReal.add_mul, ← CReal.add_mul]
     simp only [hdiv1, ws, vs, List.map_cons, List.map_nil, cRealWeightedSum,
       planePatchEval, pt3Add, pt3Scale]
-    refine Prod.ext ?_ (Prod.ext ?_ ?_) <;> (rw [← huEq, ← hvEq]; grind)
+    exact Prod.ext (hcoord O.1 e1.1 e2.1) (Prod.ext (hcoord O.2.1 e1.2.1 e2.2.1)
+      (hcoord O.2.2 e1.2.2 e2.2.2))
   rw [← hCombEq]
   refine convexComb_inBox3 rfl ?_ (by rw [hSum1]; exact lb_zero_lt_one) ?_
   · intro w hw
     simp only [ws, List.mem_cons, List.not_mem_nil, or_false] at hw
     rcases hw with rfl | rfl | rfl | rfl
-    · exact CReal.mul_nonneg (by grind) (by grind)
-    · exact CReal.mul_nonneg hs0 (by grind)
-    · exact CReal.mul_nonneg (by grind) ht0
+    · exact CReal.mul_nonneg (CReal.sub_nonneg_iff.mpr hs1) (CReal.sub_nonneg_iff.mpr ht1)
+    · exact CReal.mul_nonneg hs0 (CReal.sub_nonneg_iff.mpr ht1)
+    · exact CReal.mul_nonneg (CReal.sub_nonneg_iff.mpr hs1) ht0
     · exact CReal.mul_nonneg hs0 ht0
   · intro p hp
     simp only [vs, List.mem_cons, List.not_mem_nil, or_false] at hp
@@ -562,26 +579,45 @@ public theorem stereoArc90_range_and_circle {u : CReal} (hu0 : (0 : CReal) ≤ u
     (0 : CReal) ≤ liveStereoSin u ∧ liveStereoSin u ≤ (1 : CReal) ∧
     liveStereoCos u * liveStereoCos u + liveStereoSin u * liveStereoSin u = (1 : CReal) := by
   have hu2 : (0 : CReal) ≤ u * u := CReal.sq_nonneg u
-  have hden : (0 : CReal) < (1 : CReal) + u * u := by grind
+  have hden : (0 : CReal) < (1 : CReal) + u * u := by
+    have h := c_add_le_lt hu2 lb_zero_lt_one; rwa [CReal.zero_add, CReal.add_comm] at h
   have hne : (1 : CReal) + u * u ≠ (0 : CReal) := hden.2.symm
   have hcan : ((1 : CReal) + u * u) * ((1 : CReal) + u * u)⁻¹ = (1 : CReal) :=
     CReal.mul_inv_cancel hne
   have hu2le1 : u * u ≤ (1 : CReal) := by
-    have := CReal.mul_le_mul_of_nonneg_left hu1 hu0; grind
+    have h1 := CReal.mul_le_mul_of_nonneg_left hu1 hu0
+    rw [CReal.mul_one] at h1
+    exact CReal.le_trans h1 hu1
   have h1muSq : (0 : CReal) ≤ ((1 : CReal) - u) * ((1 : CReal) - u) := CReal.sq_nonneg _
-  refine ⟨(lb_le_div_iff hden).mpr (by grind),
-          (lb_div_le_iff hden).mpr (by grind),
-          (lb_le_div_iff hden).mpr (by grind),
-          (lb_div_le_iff hden).mpr (by grind), ?_⟩
+  have h2u_le : (2 : CReal) * u ≤ (1 : CReal) + u * u := by
+    have hid : (1 : CReal) + u * u - (2 : CReal) * u = ((1 : CReal) - u) * ((1 : CReal) - u) := by
+      rw [c_two_eq, CReal.add_mul, CReal.sub_mul, CReal.mul_sub, CReal.mul_sub]
+      simp only [CReal.one_mul, CReal.mul_one, CReal.sub_eq_add_neg, CReal.neg_add, CReal.neg_neg]
+      ac_rfl
+    exact CReal.sub_nonneg_iff.mp (hid ▸ h1muSq)
+  have h1mu2_le : (1 : CReal) - u * u ≤ (1 : CReal) + u * u := by
+    have h1 := CReal.add_le_add_left (1 : CReal) (CReal.neg_le_neg hu2)
+    rw [CReal.neg_zero, CReal.add_zero, ← CReal.sub_eq_add_neg] at h1
+    have h2 := CReal.add_le_add_left (1 : CReal) hu2
+    rw [CReal.add_zero] at h2
+    exact CReal.le_trans h1 h2
+  refine ⟨(lb_le_div_iff hden).mpr (by rw [CReal.zero_mul]; exact CReal.sub_nonneg_iff.mpr hu2le1),
+          (lb_div_le_iff hden).mpr (by rw [CReal.one_mul]; exact h1mu2_le),
+          (lb_le_div_iff hden).mpr (by rw [CReal.zero_mul]; exact CReal.mul_nonneg c_two_pos.1 hu0),
+          (lb_div_le_iff hden).mpr (by rw [CReal.one_mul]; exact h2u_le), ?_⟩
   unfold liveStereoCos liveStereoSin
   rw [CReal.div_eq_mul_inv, CReal.div_eq_mul_inv]
   calc ((1 : CReal) - u * u) * ((1 : CReal) + u * u)⁻¹ *
           (((1 : CReal) - u * u) * ((1 : CReal) + u * u)⁻¹) +
         (2 : CReal) * u * ((1 : CReal) + u * u)⁻¹ *
           ((2 : CReal) * u * ((1 : CReal) + u * u)⁻¹)
-      = (((1 : CReal) + u * u) * ((1 : CReal) + u * u)⁻¹) *
-        (((1 : CReal) + u * u) * ((1 : CReal) + u * u)⁻¹) := by grind
-    _ = (1 : CReal) := by rw [hcan]; grind
+      = (((1 : CReal) - u * u) * ((1 : CReal) - u * u) + ((2 : CReal) * u) * ((2 : CReal) * u)) *
+          (((1 : CReal) + u * u)⁻¹ * ((1 : CReal) + u * u)⁻¹) := by
+          rw [CReal.add_mul]; congr 1 <;> ac_rfl
+    _ = (((1 : CReal) + u * u) * ((1 : CReal) + u * u)⁻¹) *
+        (((1 : CReal) + u * u) * ((1 : CReal) + u * u)⁻¹) := by
+          rw [c_stereo_circle_num]; ac_rfl
+    _ = (1 : CReal) := by rw [hcan, CReal.one_mul]
 
 /-- **Core `(1, 1, 2)` Stereographic Convex-Hull Identity:**
 for ANY `a, b, c : CReal` and `u ∈ [0, 1]`, `c + a * liveStereoCos u + b * liveStereoSin u` is a
@@ -594,11 +630,13 @@ private theorem stereo1d_ctrl_bounds {a b c lo hi u : CReal}
     lo ≤ c + a * liveStereoCos u + b * liveStereoSin u ∧
     c + a * liveStereoCos u + b * liveStereoSin u ≤ hi := by
   have hden : (0 : CReal) < (1 : CReal) + u * u := by
-    have := CReal.sq_nonneg u; grind
+    have h := c_add_le_lt (CReal.sq_nonneg u) lb_zero_lt_one
+    rwa [CReal.zero_add, CReal.add_comm] at h
   have hw0 : (0 : CReal) ≤ ((1 : CReal) - u) * ((1 : CReal) - u) := CReal.sq_nonneg _
   have hw1 : (0 : CReal) ≤ (2 : CReal) * u * ((1 : CReal) - u) :=
-    CReal.mul_nonneg (CReal.mul_nonneg (by grind) hu0) (by grind)
-  have hw2 : (0 : CReal) ≤ (2 : CReal) * (u * u) := CReal.mul_nonneg (by grind) (CReal.sq_nonneg u)
+    CReal.mul_nonneg (CReal.mul_nonneg c_two_pos.1 hu0) (CReal.sub_nonneg_iff.mpr hu1)
+  have hw2 : (0 : CReal) ≤ (2 : CReal) * (u * u) :=
+    CReal.mul_nonneg c_two_pos.1 (CReal.sq_nonneg u)
   have hNumEq :
       c + a * liveStereoCos u + b * liveStereoSin u =
       (((1 : CReal) - u) * ((1 : CReal) - u) * (c + a) +
@@ -613,29 +651,37 @@ private theorem stereo1d_ctrl_bounds {a b c lo hi u : CReal}
         = c * (((1 : CReal) + u * u) * ((1 : CReal) + u * u)⁻¹) +
           a * (((1 : CReal) - u * u) * ((1 : CReal) + u * u)⁻¹) +
           b * ((2 : CReal) * u * ((1 : CReal) + u * u)⁻¹) := by rw [hcan, CReal.mul_one]
-      _ = _ := by grind
+      _ = (c * ((1 : CReal) + u * u) + a * ((1 : CReal) - u * u) + b * ((2 : CReal) * u)) *
+          ((1 : CReal) + u * u)⁻¹ := by
+          simp only [CReal.add_mul, CReal.mul_assoc]
+      _ = _ := by rw [c_stereo_1d_num]
   rw [hNumEq]
-  have hWsum : ((1 : CReal) - u) * ((1 : CReal) - u) +
-      (2 : CReal) * u * ((1 : CReal) - u) + (2 : CReal) * (u * u) = (1 : CReal) + u * u := by grind
+  have hWsum := c_stereo_wsum u
   have hL0 := CReal.mul_le_mul_of_nonneg_left h0.1 hw0
   have hL1 := CReal.mul_le_mul_of_nonneg_left h1.1 hw1
   have hL2 := CReal.mul_le_mul_of_nonneg_left h2.1 hw2
   have hU0 := CReal.mul_le_mul_of_nonneg_left h0.2 hw0
   have hU1 := CReal.mul_le_mul_of_nonneg_left h1.2 hw1
   have hU2 := CReal.mul_le_mul_of_nonneg_left h2.2 hw2
-  exact ⟨(lb_le_div_iff hden).mpr (by rw [← hWsum]; grind),
-         (lb_div_le_iff hden).mpr (by rw [← hWsum]; grind)⟩
+  refine ⟨(lb_le_div_iff hden).mpr ?_, (lb_div_le_iff hden).mpr ?_⟩
+  · rw [← hWsum, CReal.mul_add, CReal.mul_add]
+    have hsum := c_add_le (c_add_le hL0 hL1) hL2
+    rw [CReal.mul_comm lo, CReal.mul_comm lo, CReal.mul_comm lo]
+    exact hsum
+  · rw [← hWsum, CReal.mul_comm hi, CReal.add_mul, CReal.add_mul]
+    exact c_add_le (c_add_le hU0 hU1) hU2
 
 /-- Helper: linear interpolation `(1 - v)*p0 + v*p1` stays in `[lo, hi]` on `v ∈ [0, 1]`. -/
 private theorem lerp1d_bounds {p0 p1 lo hi v : CReal}
     (hv0 : (0 : CReal) ≤ v) (hv1 : v ≤ 1)
     (h0 : lo ≤ p0 ∧ p0 ≤ hi) (h1 : lo ≤ p1 ∧ p1 ≤ hi) :
     lo ≤ ((1 : CReal) - v) * p0 + v * p1 ∧ ((1 : CReal) - v) * p0 + v * p1 ≤ hi := by
-  have hm0L := CReal.mul_le_mul_of_nonneg_left h0.1 (by grind : (0 : CReal) ≤ (1 : CReal) - v)
+  have hm0L := CReal.mul_le_mul_of_nonneg_left h0.1 (CReal.sub_nonneg_iff.mpr hv1)
   have hm1L := CReal.mul_le_mul_of_nonneg_left h1.1 hv0
-  have hm0U := CReal.mul_le_mul_of_nonneg_left h0.2 (by grind : (0 : CReal) ≤ (1 : CReal) - v)
+  have hm0U := CReal.mul_le_mul_of_nonneg_left h0.2 (CReal.sub_nonneg_iff.mpr hv1)
   have hm1U := CReal.mul_le_mul_of_nonneg_left h1.2 hv0
-  exact ⟨by grind, by grind⟩
+  exact ⟨by have h := c_add_le hm0L hm1L; rwa [c_lerp_const] at h,
+         by have h := c_add_le hm0U hm1U; rwa [c_lerp_const] at h⟩
 
 /-- Helper: 3-point `(1,1,2)` stereographic combination on `u ∈ [0, 1]` and linear `v ∈ [0, 1]`. -/
 private theorem stereo21_inBox3 (P : Nat → Nat → Pt3) (eval : CReal → CReal → Pt3)
@@ -672,8 +718,12 @@ private theorem stereo21_inBox3 (P : Nat → Nat → Pt3) (eval : CReal → CRea
       (hc 1 0 (by decide) (by decide)) (hc 1 1 (by decide) (by decide))
     have hb2 := lerp1d_bounds hv0 hv1
       (hc 2 0 (by decide) (by decide)) (hc 2 1 (by decide) (by decide))
+    have ⟨ht0, ht1, ht2⟩ := c_triple_sub
+      (((1 : CReal) - v) * c (P 0 0) + v * c (P 0 1))
+      (((1 : CReal) - v) * c (P 1 0) + v * c (P 1 1))
+      (((1 : CReal) - v) * c (P 2 0) + v * c (P 2 1))
     exact stereo1d_ctrl_bounds hu0 hu1
-      ⟨by grind, by grind⟩ ⟨by grind, by grind⟩ ⟨by grind, by grind⟩
+      (by rw [ht0]; exact hb0) (by rw [ht1]; exact hb1) (by rw [ht2]; exact hb2)
   obtain ⟨hxE, hyE, hzE⟩ := hEq u v
   have hx := hAxis (·.1) box.xmin box.xmax
     (fun i j hi hj => ⟨(hCtrl i j hi hj).1, (hCtrl i j hi hj).2.1⟩)
@@ -722,16 +772,24 @@ private theorem stereo22_inBox3 (P : Nat → Nat → Pt3) (eval : CReal → CRea
           (c (P i 1) - c (P i 2)) * liveStereoCos v + (c (P i 1) - c (P i 0)) * liveStereoSin v ∧
         (c (P i 0) + c (P i 2) - c (P i 1)) +
           (c (P i 1) - c (P i 2)) * liveStereoCos v + (c (P i 1) - c (P i 0)) * liveStereoSin v ≤
-          CReal.ofRat hi := fun i hi3 =>
-      stereo1d_ctrl_bounds hv0 hv1
-        ⟨by have := hc i 0 hi3 (by decide); grind, by have := hc i 0 hi3 (by decide); grind⟩
-        ⟨by have := hc i 1 hi3 (by decide); grind, by have := hc i 1 hi3 (by decide); grind⟩
-        ⟨by have := hc i 2 hi3 (by decide); grind, by have := hc i 2 hi3 (by decide); grind⟩
+          CReal.ofRat hi := fun i hi3 => by
+      have ⟨ht0, ht1, ht2⟩ := c_triple_sub (c (P i 0)) (c (P i 1)) (c (P i 2))
+      exact stereo1d_ctrl_bounds hv0 hv1
+        (by rw [ht0]; exact hc i 0 hi3 (by decide))
+        (by rw [ht1]; exact hc i 1 hi3 (by decide))
+        (by rw [ht2]; exact hc i 2 hi3 (by decide))
     have hg0 := hgi 0 (by decide)
     have hg1 := hgi 1 (by decide)
     have hg2 := hgi 2 (by decide)
+    have ⟨ht0, ht1, ht2⟩ := c_triple_sub
+      ((c (P 0 0) + c (P 0 2) - c (P 0 1)) + (c (P 0 1) - c (P 0 2)) * liveStereoCos v +
+        (c (P 0 1) - c (P 0 0)) * liveStereoSin v)
+      ((c (P 1 0) + c (P 1 2) - c (P 1 1)) + (c (P 1 1) - c (P 1 2)) * liveStereoCos v +
+        (c (P 1 1) - c (P 1 0)) * liveStereoSin v)
+      ((c (P 2 0) + c (P 2 2) - c (P 2 1)) + (c (P 2 1) - c (P 2 2)) * liveStereoCos v +
+        (c (P 2 1) - c (P 2 0)) * liveStereoSin v)
     exact stereo1d_ctrl_bounds hu0 hu1
-      ⟨by grind, by grind⟩ ⟨by grind, by grind⟩ ⟨by grind, by grind⟩
+      (by rw [ht0]; exact hg0) (by rw [ht1]; exact hg1) (by rw [ht2]; exact hg2)
   obtain ⟨hxE, hyE, hzE⟩ := hEq u v
   have hx := hAxis (·.1) box.xmin box.xmax
     (fun i j hi hj => ⟨(hCtrl i j hi hj).1, (hCtrl i j hi hj).2.1⟩)
@@ -781,9 +839,53 @@ public theorem bvh_enclosure_discharges_hBvhModels_cylinder
     InBox3 (cylPatchEval O e1 e2 ax R z0 z1 u v) box := by
   refine stereo21_inBox3 (cylCtrlPt O e1 e2 ax R z0 z1) (cylPatchEval O e1 e2 ax R z0 z1)
     (fun u' v' => ?_) hCtrl hu0 hu1 hv0 hv1
+  have h1 : ∀ o a b c : CReal,
+      let f0 := ((1 : CReal) - v') * (o + (R * (1 * a + 0 * b) + z0 * c)) +
+        v' * (o + (R * (1 * a + 0 * b) + z1 * c))
+      let f1 := ((1 : CReal) - v') * (o + (R * (1 * a + 1 * b) + z0 * c)) +
+        v' * (o + (R * (1 * a + 1 * b) + z1 * c))
+      let f2 := ((1 : CReal) - v') * (o + (R * (0 * a + 1 * b) + z0 * c)) +
+        v' * (o + (R * (0 * a + 1 * b) + z1 * c))
+      o + (R * (liveStereoCos u' * a + liveStereoSin u' * b) +
+        (((1 : CReal) - v') * z0 + v' * z1) * c) =
+      (f0 + f2 - f1) + (f1 - f2) * liveStereoCos u' + (f1 - f0) * liveStereoSin u' := by
+    intro o a b c
+    let C := o + (((1 : CReal) - v') * z0 + v' * z1) * c
+    have hf0 : ((1 : CReal) - v') * (o + (R * (1 * a + 0 * b) + z0 * c)) +
+        v' * (o + (R * (1 * a + 0 * b) + z1 * c)) = C + R * a := by
+      dsimp only [C]
+      simp only [CReal.one_mul, CReal.zero_mul, CReal.add_zero, CReal.mul_add, CReal.add_mul]
+      calc _ = (((1 : CReal) - v') * o + v' * o) + (((1 : CReal) - v') * (R * a) + v' * (R * a)) +
+            (((1 : CReal) - v') * z0 * c + v' * z1 * c) := by ac_rfl
+        _ = o + (R * a) + (((1 : CReal) - v') * z0 * c + v' * z1 * c) := by
+            rw [c_lerp_const, c_lerp_const]
+        _ = _ := by ac_rfl
+    have hf1 : ((1 : CReal) - v') * (o + (R * (1 * a + 1 * b) + z0 * c)) +
+        v' * (o + (R * (1 * a + 1 * b) + z1 * c)) = C + R * a + R * b := by
+      dsimp only [C]
+      simp only [CReal.one_mul, CReal.mul_add, CReal.add_mul]
+      calc _ = (((1 : CReal) - v') * o + v' * o) +
+            (((1 : CReal) - v') * (R * a) + v' * (R * a)) +
+            (((1 : CReal) - v') * (R * b) + v' * (R * b)) +
+            (((1 : CReal) - v') * z0 * c + v' * z1 * c) := by ac_rfl
+        _ = o + (R * a) + (R * b) + (((1 : CReal) - v') * z0 * c + v' * z1 * c) := by
+            rw [c_lerp_const, c_lerp_const, c_lerp_const]
+        _ = _ := by ac_rfl
+    have hf2 : ((1 : CReal) - v') * (o + (R * (0 * a + 1 * b) + z0 * c)) +
+        v' * (o + (R * (0 * a + 1 * b) + z1 * c)) = C + R * b := by
+      dsimp only [C]
+      simp only [CReal.one_mul, CReal.zero_mul, CReal.zero_add, CReal.mul_add, CReal.add_mul]
+      calc _ = (((1 : CReal) - v') * o + v' * o) + (((1 : CReal) - v') * (R * b) + v' * (R * b)) +
+            (((1 : CReal) - v') * z0 * c + v' * z1 * c) := by ac_rfl
+        _ = o + (R * b) + (((1 : CReal) - v') * z0 * c + v' * z1 * c) := by
+            rw [c_lerp_const, c_lerp_const]
+        _ = _ := by ac_rfl
+    dsimp only
+    rw [hf0, hf1, hf2, c_stereo_recomb]
+    dsimp only [C]; simp only [CReal.mul_add]; ac_rfl
   simp only [cylPatchEval, cylCtrlPt, stereoCu, stereoSu, pt3Add, pt3Scale, beq_self_eq_true,
     show (1 == 0) = false by decide, ↓reduceIte, Bool.false_eq_true]
-  exact ⟨by grind, by grind, by grind⟩
+  exact ⟨h1 O.1 e1.1 e2.1 ax.1, h1 O.2.1 e1.2.1 e2.2.1 ax.2.1, h1 O.2.2 e1.2.2 e2.2.2 ax.2.2⟩
 
 /-- Exact cone patch `O + k*z(v)*(c(u)*e1 + s(u)*e2) + z(v)*ax` (mirrors `surf_eval_rat`). -/
 @[expose] public noncomputable def conePatchEval (O e1 e2 ax : Pt3) (k z0 z1 u v : CReal) : Pt3 :=
@@ -812,9 +914,58 @@ public theorem bvh_enclosure_discharges_hBvhModels_cone
     InBox3 (conePatchEval O e1 e2 ax k z0 z1 u v) box := by
   refine stereo21_inBox3 (coneCtrlPt O e1 e2 ax k z0 z1) (conePatchEval O e1 e2 ax k z0 z1)
     (fun u' v' => ?_) hCtrl hu0 hu1 hv0 hv1
+  have h1 : ∀ o a b c : CReal,
+      let f0 := ((1 : CReal) - v') * (o + (k * z0 * (1 * a + 0 * b) + z0 * c)) +
+        v' * (o + (k * z1 * (1 * a + 0 * b) + z1 * c))
+      let f1 := ((1 : CReal) - v') * (o + (k * z0 * (1 * a + 1 * b) + z0 * c)) +
+        v' * (o + (k * z1 * (1 * a + 1 * b) + z1 * c))
+      let f2 := ((1 : CReal) - v') * (o + (k * z0 * (0 * a + 1 * b) + z0 * c)) +
+        v' * (o + (k * z1 * (0 * a + 1 * b) + z1 * c))
+      o + (k * (((1 : CReal) - v') * z0 + v' * z1) *
+        (liveStereoCos u' * a + liveStereoSin u' * b) +
+        (((1 : CReal) - v') * z0 + v' * z1) * c) =
+      (f0 + f2 - f1) + (f1 - f2) * liveStereoCos u' + (f1 - f0) * liveStereoSin u' := by
+    intro o a b c
+    let zv := ((1 : CReal) - v') * z0 + v' * z1
+    let C := o + zv * c
+    have hf0 : ((1 : CReal) - v') * (o + (k * z0 * (1 * a + 0 * b) + z0 * c)) +
+        v' * (o + (k * z1 * (1 * a + 0 * b) + z1 * c)) = C + k * zv * a := by
+      dsimp only [C, zv]
+      simp only [CReal.one_mul, CReal.zero_mul, CReal.add_zero, CReal.mul_add, CReal.add_mul]
+      calc _ = (((1 : CReal) - v') * o + v' * o) +
+            (((1 : CReal) - v') * (k * z0 * a) + v' * (k * z1 * a) +
+            (((1 : CReal) - v') * (z0 * c) + v' * (z1 * c))) := by ac_rfl
+        _ = o + (((1 : CReal) - v') * (k * z0 * a) + v' * (k * z1 * a) +
+            (((1 : CReal) - v') * (z0 * c) + v' * (z1 * c))) := by rw [c_lerp_const]
+        _ = _ := by ac_rfl
+    have hf1 : ((1 : CReal) - v') * (o + (k * z0 * (1 * a + 1 * b) + z0 * c)) +
+        v' * (o + (k * z1 * (1 * a + 1 * b) + z1 * c)) = C + k * zv * a + k * zv * b := by
+      dsimp only [C, zv]
+      simp only [CReal.one_mul, CReal.mul_add, CReal.add_mul]
+      calc _ = (((1 : CReal) - v') * o + v' * o) +
+            (((1 : CReal) - v') * (k * z0 * a) + v' * (k * z1 * a) +
+            (((1 : CReal) - v') * (k * z0 * b) + v' * (k * z1 * b)) +
+            (((1 : CReal) - v') * (z0 * c) + v' * (z1 * c))) := by ac_rfl
+        _ = o + (((1 : CReal) - v') * (k * z0 * a) + v' * (k * z1 * a) +
+            (((1 : CReal) - v') * (k * z0 * b) + v' * (k * z1 * b)) +
+            (((1 : CReal) - v') * (z0 * c) + v' * (z1 * c))) := by rw [c_lerp_const]
+        _ = _ := by ac_rfl
+    have hf2 : ((1 : CReal) - v') * (o + (k * z0 * (0 * a + 1 * b) + z0 * c)) +
+        v' * (o + (k * z1 * (0 * a + 1 * b) + z1 * c)) = C + k * zv * b := by
+      dsimp only [C, zv]
+      simp only [CReal.one_mul, CReal.zero_mul, CReal.zero_add, CReal.mul_add, CReal.add_mul]
+      calc _ = (((1 : CReal) - v') * o + v' * o) +
+            (((1 : CReal) - v') * (k * z0 * b) + v' * (k * z1 * b) +
+            (((1 : CReal) - v') * (z0 * c) + v' * (z1 * c))) := by ac_rfl
+        _ = o + (((1 : CReal) - v') * (k * z0 * b) + v' * (k * z1 * b) +
+            (((1 : CReal) - v') * (z0 * c) + v' * (z1 * c))) := by rw [c_lerp_const]
+        _ = _ := by ac_rfl
+    dsimp only
+    rw [hf0, hf1, hf2, c_stereo_recomb]
+    dsimp only [C, zv]; simp only [CReal.mul_add]; ac_rfl
   simp only [conePatchEval, coneCtrlPt, stereoCu, stereoSu, pt3Add, pt3Scale, beq_self_eq_true,
     show (1 == 0) = false by decide, ↓reduceIte, Bool.false_eq_true]
-  exact ⟨by grind, by grind, by grind⟩
+  exact ⟨h1 O.1 e1.1 e2.1 ax.1, h1 O.2.1 e1.2.1 e2.2.1 ax.2.1, h1 O.2.2 e1.2.2 e2.2.2 ax.2.2⟩
 
 /-- Exact sphere octant patch (`hemi = false` south, `hemi = true` north;
 mirrors `surf_eval_rat`). -/
@@ -846,10 +997,92 @@ public theorem bvh_enclosure_discharges_hBvhModels_sphere
     InBox3 (spherePatchEval O e1 e2 ax R hemi u v) box := by
   refine stereo22_inBox3 (sphereCtrlPt O e1 e2 ax R hemi) (spherePatchEval O e1 e2 ax R hemi)
     (fun u' v' => ?_) hCtrl hu0 hu1 hv0 hv1
-  cases hemi <;>
-    simp only [spherePatchEval, sphereCtrlPt, stereoCu, stereoSu, pt3Add, pt3Scale,
-      Bool.false_eq_true, ↓reduceIte] <;>
-    exact ⟨by grind, by grind, by grind⟩
+  have hS : ∀ o a b c : CReal,
+      let f (x y p q : CReal) := o + (R * x * (p * a + q * b) + R * y * c)
+      let g (p q : CReal) := (f 0 (-1) p q + f 1 0 p q - f 1 (-1) p q) +
+        (f 1 (-1) p q - f 1 0 p q) * liveStereoCos v' +
+        (f 1 (-1) p q - f 0 (-1) p q) * liveStereoSin v'
+      o + (R * liveStereoSin v' * (liveStereoCos u' * a + liveStereoSin u' * b) +
+        -(R * liveStereoCos v') * c) =
+      (g 1 0 + g 0 1 - g 1 1) + (g 1 1 - g 0 1) * liveStereoCos u' +
+        (g 1 1 - g 1 0) * liveStereoSin u' := by
+    intro o a b c
+    have hg : ∀ p q : CReal,
+        let f (x y : CReal) := o + (R * x * (p * a + q * b) + R * y * c)
+        (f 0 (-1) + f 1 0 - f 1 (-1)) + (f 1 (-1) - f 1 0) * liveStereoCos v' +
+          (f 1 (-1) - f 0 (-1)) * liveStereoSin v' =
+        o + (-(R * c) * liveStereoCos v') + (R * (p * a + q * b)) * liveStereoSin v' := by
+      intro p q
+      have h0 : o + (R * 0 * (p * a + q * b) + R * -1 * c) = o + -(R * c) := by
+        rw [CReal.mul_zero, CReal.zero_mul, CReal.zero_add, CReal.mul_neg, CReal.mul_one,
+          CReal.neg_mul]
+      have h1 : o + (R * 1 * (p * a + q * b) + R * -1 * c) =
+          o + -(R * c) + R * (p * a + q * b) := by
+        rw [CReal.mul_one, CReal.mul_neg, CReal.mul_one, CReal.neg_mul]; ac_rfl
+      have h2 : o + (R * 1 * (p * a + q * b) + R * 0 * c) = o + R * (p * a + q * b) := by
+        rw [CReal.mul_one, CReal.mul_zero, CReal.zero_mul, CReal.add_zero]
+      dsimp only
+      rw [h0, h1, h2, c_stereo_recomb]
+    dsimp only
+    rw [hg 1 0, hg 0 1, hg 1 1]
+    have h10 : o + -(R * c) * liveStereoCos v' + R * (1 * a + 0 * b) * liveStereoSin v' =
+        (o + -(R * c) * liveStereoCos v') + R * liveStereoSin v' * a := by
+      rw [CReal.one_mul, CReal.zero_mul, CReal.add_zero]; ac_rfl
+    have h01 : o + -(R * c) * liveStereoCos v' + R * (0 * a + 1 * b) * liveStereoSin v' =
+        (o + -(R * c) * liveStereoCos v') + R * liveStereoSin v' * b := by
+      rw [CReal.zero_mul, CReal.one_mul, CReal.zero_add]; ac_rfl
+    have h11 : o + -(R * c) * liveStereoCos v' + R * (1 * a + 1 * b) * liveStereoSin v' =
+        (o + -(R * c) * liveStereoCos v') + R * liveStereoSin v' * a +
+          R * liveStereoSin v' * b := by
+      rw [CReal.one_mul, CReal.one_mul, CReal.mul_add, CReal.add_mul]; ac_rfl
+    rw [h10, h01, h11, c_stereo_recomb]
+    simp only [CReal.mul_add, CReal.neg_mul]; ac_rfl
+  have hN : ∀ o a b c : CReal,
+      let f (x y p q : CReal) := o + (R * x * (p * a + q * b) + R * y * c)
+      let g (p q : CReal) := (f 1 0 p q + f 0 1 p q - f 1 1 p q) +
+        (f 1 1 p q - f 0 1 p q) * liveStereoCos v' +
+        (f 1 1 p q - f 1 0 p q) * liveStereoSin v'
+      o + (R * liveStereoCos v' * (liveStereoCos u' * a + liveStereoSin u' * b) +
+        R * liveStereoSin v' * c) =
+      (g 1 0 + g 0 1 - g 1 1) + (g 1 1 - g 0 1) * liveStereoCos u' +
+        (g 1 1 - g 1 0) * liveStereoSin u' := by
+    intro o a b c
+    have hg : ∀ p q : CReal,
+        let f (x y : CReal) := o + (R * x * (p * a + q * b) + R * y * c)
+        (f 1 0 + f 0 1 - f 1 1) + (f 1 1 - f 0 1) * liveStereoCos v' +
+          (f 1 1 - f 1 0) * liveStereoSin v' =
+        o + R * (p * a + q * b) * liveStereoCos v' + (R * c) * liveStereoSin v' := by
+      intro p q
+      have h0 : o + (R * 1 * (p * a + q * b) + R * 0 * c) = o + R * (p * a + q * b) := by
+        rw [CReal.mul_one, CReal.mul_zero, CReal.zero_mul, CReal.add_zero]
+      have h1 : o + (R * 1 * (p * a + q * b) + R * 1 * c) =
+          o + R * (p * a + q * b) + R * c := by
+        rw [CReal.mul_one, CReal.add_assoc]
+      have h2 : o + (R * 0 * (p * a + q * b) + R * 1 * c) = o + R * c := by
+        rw [CReal.mul_zero, CReal.zero_mul, CReal.zero_add, CReal.mul_one]
+      dsimp only
+      rw [h0, h1, h2, c_stereo_recomb]
+    dsimp only
+    rw [hg 1 0, hg 0 1, hg 1 1]
+    have h10 : o + R * (1 * a + 0 * b) * liveStereoCos v' + R * c * liveStereoSin v' =
+        (o + R * c * liveStereoSin v') + R * liveStereoCos v' * a := by
+      rw [CReal.one_mul, CReal.zero_mul, CReal.add_zero]; ac_rfl
+    have h01 : o + R * (0 * a + 1 * b) * liveStereoCos v' + R * c * liveStereoSin v' =
+        (o + R * c * liveStereoSin v') + R * liveStereoCos v' * b := by
+      rw [CReal.zero_mul, CReal.one_mul, CReal.zero_add]; ac_rfl
+    have h11 : o + R * (1 * a + 1 * b) * liveStereoCos v' + R * c * liveStereoSin v' =
+        (o + R * c * liveStereoSin v') + R * liveStereoCos v' * a +
+          R * liveStereoCos v' * b := by
+      rw [CReal.one_mul, CReal.one_mul, CReal.mul_add, CReal.add_mul]; ac_rfl
+    rw [h10, h01, h11, c_stereo_recomb]
+    simp only [CReal.mul_add]; ac_rfl
+  cases hemi
+  · simp only [spherePatchEval, sphereCtrlPt, stereoCu, stereoSu, pt3Add, pt3Scale,
+      Bool.false_eq_true, ↓reduceIte, CReal.neg_zero]
+    exact ⟨hS O.1 e1.1 e2.1 ax.1, hS O.2.1 e1.2.1 e2.2.1 ax.2.1, hS O.2.2 e1.2.2 e2.2.2 ax.2.2⟩
+  · simp only [spherePatchEval, sphereCtrlPt, stereoCu, stereoSu, pt3Add, pt3Scale,
+      ↓reduceIte]
+    exact ⟨hN O.1 e1.1 e2.1 ax.1, hN O.2.1 e1.2.1 e2.2.1 ax.2.1, hN O.2.2 e1.2.2 e2.2.2 ax.2.2⟩
 
 /-- **Analytic Implicit Sphere Enclosure (`sphere_analytic_radius_inBox3`):**
 any point `p ∈ ℝ³` on the sphere `distSq O p = R²` (`0 ≤ R`) lies inside any `Box3Rat` enclosing
@@ -860,27 +1093,47 @@ public theorem sphere_analytic_radius_inBox3 (O p : Pt3) {R : CReal} {box : Box3
     (hyLo : CReal.ofRat box.ymin ≤ O.2.1 - R) (hyHi : O.2.1 + R ≤ CReal.ofRat box.ymax)
     (hzLo : CReal.ofRat box.zmin ≤ O.2.2 - R) (hzHi : O.2.2 + R ≤ CReal.ofRat box.zmax) :
     InBox3 p box := by
-  have hSqLe : ∀ d : CReal, d * d ≤ R * R → -R ≤ d ∧ d ≤ R := fun d h => by
-    have hfac : (R - d) * (R + d) ≥ (0 : CReal) := by grind
-    constructor
-    · apply Classical.byContradiction; intro hlt
-      have h1 : R + d < (0 : CReal) := by grind
-      have h2 : (0 : CReal) < R - d := by grind
-      have h3 : (R - d) * (-(R + d)) > (0 : CReal) := lb_mul_pos h2 (by grind)
-      grind
-    · apply Classical.byContradiction; intro hgt
-      have h1 : R - d < (0 : CReal) := by grind
-      have h2 : (0 : CReal) < R + d := by grind
-      have h3 : (-(R - d)) * (R + d) > (0 : CReal) := lb_mul_pos (by grind) h2
-      grind
-  unfold distSq at hOn
+  dsimp only [distSq] at hOn
   have hxSq := CReal.sq_nonneg (O.1 - p.1)
   have hySq := CReal.sq_nonneg (O.2.1 - p.2.1)
   have hzSq := CReal.sq_nonneg (O.2.2 - p.2.2)
-  have hbx := hSqLe (p.1 - O.1) (by grind)
-  have hby := hSqLe (p.2.1 - O.2.1) (by grind)
-  have hbz := hSqLe (p.2.2 - O.2.2) (by grind)
-  exact ⟨by grind, by grind, by grind, by grind, by grind, by grind⟩
+  have hsym : ∀ a b : CReal, (b - a) * (b - a) = (a - b) * (a - b) := fun a b => by
+    have hneg : b - a = -(a - b) := by
+      rw [CReal.sub_eq_add_neg, CReal.sub_eq_add_neg, CReal.neg_add, CReal.neg_neg, CReal.add_comm]
+    rw [hneg, CReal.neg_mul, CReal.mul_neg, CReal.neg_neg]
+  have hxle : (p.1 - O.1) * (p.1 - O.1) ≤ R * R := by
+    rw [hsym, ← hOn]
+    have h := CReal.add_le_add_left ((O.1 - p.1) * (O.1 - p.1)) (CReal.add_nonneg hySq hzSq)
+    rwa [CReal.add_zero, ← CReal.add_assoc] at h
+  have hyle : (p.2.1 - O.2.1) * (p.2.1 - O.2.1) ≤ R * R := by
+    rw [hsym, ← hOn]
+    have h := CReal.add_le_add_left ((O.2.1 - p.2.1) * (O.2.1 - p.2.1)) (CReal.add_nonneg hxSq hzSq)
+    rw [CReal.add_zero] at h
+    have heq : (O.2.1 - p.2.1) * (O.2.1 - p.2.1) +
+        ((O.1 - p.1) * (O.1 - p.1) + (O.2.2 - p.2.2) * (O.2.2 - p.2.2)) =
+        (O.1 - p.1) * (O.1 - p.1) + (O.2.1 - p.2.1) * (O.2.1 - p.2.1) +
+        (O.2.2 - p.2.2) * (O.2.2 - p.2.2) := by ac_rfl
+    rwa [heq] at h
+  have hzle : (p.2.2 - O.2.2) * (p.2.2 - O.2.2) ≤ R * R := by
+    rw [hsym, ← hOn]
+    have h := CReal.add_le_add_right ((O.2.2 - p.2.2) * (O.2.2 - p.2.2))
+      (CReal.add_nonneg hxSq hySq)
+    rwa [CReal.zero_add] at h
+  have hbx := mp_sq_le_implies_abs_le hR hxle
+  have hby := mp_sq_le_implies_abs_le hR hyle
+  have hbz := mp_sq_le_implies_abs_le hR hzle
+  have hshift : ∀ {lo hi o x : CReal}, lo ≤ o - R → o + R ≤ hi → -R ≤ x - o → x - o ≤ R →
+      lo ≤ x ∧ x ≤ hi := fun {lo hi o x} hlo hhi h1 h2 =>
+    ⟨CReal.le_trans hlo (by
+       have h := CReal.add_le_add_left o h1
+       rwa [← CReal.sub_eq_add_neg, CReal.add_comm o, c_sub_add_cancel] at h),
+     CReal.le_trans (by
+       have h := CReal.add_le_add_left o h2
+       rwa [CReal.add_comm o (x - o), c_sub_add_cancel] at h) hhi⟩
+  have ⟨hx1, hx2⟩ := hshift hxLo hxHi hbx.1 hbx.2
+  have ⟨hy1, hy2⟩ := hshift hyLo hyHi hby.1 hby.2
+  have ⟨hz1, hz2⟩ := hshift hzLo hzHi hbz.1 hbz.2
+  exact ⟨hx1, hx2, hy1, hy2, hz1, hz2⟩
 
 /-- Minor-circle `(rho, zeta)` for torus minor quadrant `qv ∈ {0, 1, 2, 3}`
 (mirrors `surf_eval_rat`). -/
@@ -941,11 +1194,95 @@ public theorem bvh_enclosure_discharges_hBvhModels_torus
     InBox3 (torusPatchEval O e1 e2 ax R r qv u v) box := by
   refine stereo22_inBox3 (torusCtrlPt O e1 e2 ax R r qv) (torusPatchEval O e1 e2 ax R r qv)
     (fun u' v' => ?_) hCtrl hu0 hu1 hv0 hv1
-  have hmod : qv % 4 = 0 ∨ qv % 4 = 1 ∨ qv % 4 = 2 ∨ qv % 4 = 3 := by omega
-  rcases hmod with hm | hm | hm | hm <;>
-    simp only [torusPatchEval, torusCtrlPt, torusMinorRho, torusMinorZeta, torusCtrlRho,
-      torusCtrlZeta, hm, stereoCu, stereoSu, pt3Add, pt3Scale] <;>
-    exact ⟨by grind, by grind, by grind⟩
+  have hT : ∀ (s1 s2 s3 s4 : CReal) (o a b c : CReal),
+      let f (x y p q : CReal) := o + ((R + r * x) * (p * a + q * b) + r * y * c)
+      let c0 := s1 * liveStereoCos v' + s2 * liveStereoSin v'
+      let z0 := s3 * liveStereoCos v' + s4 * liveStereoSin v'
+      let g (p q : CReal) :=
+        (f s1 s3 p q + f s2 s4 p q - f (s1 + s2) (s3 + s4) p q) +
+        (f (s1 + s2) (s3 + s4) p q - f s2 s4 p q) * liveStereoCos v' +
+        (f (s1 + s2) (s3 + s4) p q - f s1 s3 p q) * liveStereoSin v'
+      o + ((R + r * c0) * (liveStereoCos u' * a + liveStereoSin u' * b) + r * z0 * c) =
+      (g 1 0 + g 0 1 - g 1 1) + (g 1 1 - g 0 1) * liveStereoCos u' +
+        (g 1 1 - g 1 0) * liveStereoSin u' := by
+    intro s1 s2 s3 s4 o a b c
+    have hg : ∀ p q : CReal,
+        let f (x y : CReal) := o + ((R + r * x) * (p * a + q * b) + r * y * c)
+        (f s1 s3 + f s2 s4 - f (s1 + s2) (s3 + s4)) +
+          (f (s1 + s2) (s3 + s4) - f s2 s4) * liveStereoCos v' +
+          (f (s1 + s2) (s3 + s4) - f s1 s3) * liveStereoSin v' =
+        (o + R * (p * a + q * b)) +
+          (r * s1 * (p * a + q * b) + r * s3 * c) * liveStereoCos v' +
+          (r * s2 * (p * a + q * b) + r * s4 * c) * liveStereoSin v' := by
+      intro p q
+      let B0 := o + R * (p * a + q * b)
+      let A1 := r * s1 * (p * a + q * b) + r * s3 * c
+      let A2 := r * s2 * (p * a + q * b) + r * s4 * c
+      have h0 : o + ((R + r * s1) * (p * a + q * b) + r * s3 * c) = B0 + A1 := by
+        dsimp only [B0, A1]; simp only [CReal.add_mul, CReal.mul_add]; ac_rfl
+      have h2 : o + ((R + r * s2) * (p * a + q * b) + r * s4 * c) = B0 + A2 := by
+        dsimp only [B0, A2]; simp only [CReal.add_mul, CReal.mul_add]; ac_rfl
+      have h1 : o + ((R + r * (s1 + s2)) * (p * a + q * b) + r * (s3 + s4) * c) =
+          B0 + A1 + A2 := by
+        dsimp only [B0, A1, A2]; simp only [CReal.add_mul, CReal.mul_add]; ac_rfl
+      dsimp only
+      rw [h0, h1, h2, c_stereo_recomb]
+    dsimp only
+    rw [hg 1 0, hg 0 1, hg 1 1]
+    let rad := R + r * (s1 * liveStereoCos v' + s2 * liveStereoSin v')
+    let Base := o + r * (s3 * liveStereoCos v' + s4 * liveStereoSin v') * c
+    have h10 : o + R * (1 * a + 0 * b) +
+          (r * s1 * (1 * a + 0 * b) + r * s3 * c) * liveStereoCos v' +
+          (r * s2 * (1 * a + 0 * b) + r * s4 * c) * liveStereoSin v' = Base + rad * a := by
+      dsimp only [Base, rad]
+      simp only [CReal.one_mul, CReal.zero_mul, CReal.add_zero, CReal.mul_add, CReal.add_mul]
+      ac_rfl
+    have h01 : o + R * (0 * a + 1 * b) +
+          (r * s1 * (0 * a + 1 * b) + r * s3 * c) * liveStereoCos v' +
+          (r * s2 * (0 * a + 1 * b) + r * s4 * c) * liveStereoSin v' = Base + rad * b := by
+      dsimp only [Base, rad]
+      simp only [CReal.one_mul, CReal.zero_mul, CReal.zero_add, CReal.mul_add, CReal.add_mul]
+      ac_rfl
+    have h11 : o + R * (1 * a + 1 * b) +
+          (r * s1 * (1 * a + 1 * b) + r * s3 * c) * liveStereoCos v' +
+          (r * s2 * (1 * a + 1 * b) + r * s4 * c) * liveStereoSin v' =
+        Base + rad * a + rad * b := by
+      dsimp only [Base, rad]
+      simp only [CReal.one_mul, CReal.mul_add, CReal.add_mul]
+      ac_rfl
+    rw [h10, h01, h11, c_stereo_recomb]
+    dsimp only [Base, rad]; simp only [CReal.mul_add, CReal.add_mul]; ac_rfl
+  have hmod : qv % 4 = 0 ∨ qv % 4 = 1 ∨ qv % 4 = 2 ∨ qv % 4 = 3 := by
+    have hlt : qv % 4 < 4 := Nat.mod_lt qv (by decide)
+    match qv % 4, hlt with
+    | 0, _ => exact Or.inl rfl
+    | 1, _ => exact Or.inr (Or.inl rfl)
+    | 2, _ => exact Or.inr (Or.inr (Or.inl rfl))
+    | 3, _ => exact Or.inr (Or.inr (Or.inr rfl))
+    | _ + 4, h =>
+      exact absurd (Nat.lt_of_succ_lt_succ (Nat.lt_of_succ_lt_succ
+        (Nat.lt_of_succ_lt_succ (Nat.lt_of_succ_lt_succ h)))) (Nat.not_lt_zero _)
+  rcases hmod with hm | hm | hm | hm
+  · simp only [torusPatchEval, torusCtrlPt, torusMinorRho, torusMinorZeta, torusCtrlRho,
+      torusCtrlZeta, hm, stereoCu, stereoSu, pt3Add, pt3Scale]
+    refine ⟨?_, ?_, ?_⟩ <;>
+      simpa only [CReal.one_mul, CReal.zero_mul, CReal.add_zero, CReal.zero_add] using
+        hT 1 0 0 1 _ _ _ _
+  · simp only [torusPatchEval, torusCtrlPt, torusMinorRho, torusMinorZeta, torusCtrlRho,
+      torusCtrlZeta, hm, stereoCu, stereoSu, pt3Add, pt3Scale, CReal.neg_zero]
+    refine ⟨?_, ?_, ?_⟩ <;>
+      simpa only [CReal.one_mul, CReal.zero_mul, CReal.add_zero, CReal.zero_add,
+        CReal.neg_mul] using hT 0 (-1) 1 0 _ _ _ _
+  · simp only [torusPatchEval, torusCtrlPt, torusMinorRho, torusMinorZeta, torusCtrlRho,
+      torusCtrlZeta, hm, stereoCu, stereoSu, pt3Add, pt3Scale, CReal.neg_zero]
+    refine ⟨?_, ?_, ?_⟩ <;>
+      simpa only [CReal.one_mul, CReal.zero_mul, CReal.add_zero, CReal.zero_add,
+        CReal.neg_mul] using hT (-1) 0 0 (-1) _ _ _ _
+  · simp only [torusPatchEval, torusCtrlPt, torusMinorRho, torusMinorZeta, torusCtrlRho,
+      torusCtrlZeta, hm, stereoCu, stereoSu, pt3Add, pt3Scale, CReal.neg_zero]
+    refine ⟨?_, ?_, ?_⟩ <;>
+      simpa only [CReal.one_mul, CReal.zero_mul, CReal.add_zero, CReal.zero_add,
+        CReal.neg_mul] using hT 0 1 (-1) 0 _ _ _ _
 
 /-- Exact one-sheeted hyperboloid patch (mirrors `surf_eval_rat`). -/
 @[expose] public noncomputable def hypPatchEval (O e1 e2 ax : Pt3)
@@ -976,9 +1313,82 @@ public theorem bvh_enclosure_discharges_hBvhModels_hyperboloid
     InBox3 (hypPatchEval O e1 e2 ax R0 sl z0 z1 u v) box := by
   refine stereo21_inBox3 (hypCtrlPt O e1 e2 ax R0 sl z0 z1) (hypPatchEval O e1 e2 ax R0 sl z0 z1)
     (fun u' v' => ?_) hCtrl hu0 hu1 hv0 hv1
+  have hH : ∀ o a b c : CReal,
+      let f (p q z : CReal) := o + ((R0 * p - sl * z * q) * a + ((R0 * q + sl * z * p) * b + z * c))
+      let g (p q : CReal) := ((1 : CReal) - v') * f p q z0 + v' * f p q z1
+      let zv := ((1 : CReal) - v') * z0 + v' * z1
+      o + ((R0 * liveStereoCos u' - sl * zv * liveStereoSin u') * a +
+        ((R0 * liveStereoSin u' + sl * zv * liveStereoCos u') * b + zv * c)) =
+      (g 1 0 + g 0 1 - g 1 1) + (g 1 1 - g 0 1) * liveStereoCos u' +
+        (g 1 1 - g 1 0) * liveStereoSin u' := by
+    intro o a b c
+    let zv := ((1 : CReal) - v') * z0 + v' * z1
+    let C := o + zv * c
+    let A := R0 * a + sl * zv * b
+    let B := -(sl * zv * a) + R0 * b
+    have hf0 : ((1 : CReal) - v') *
+          (o + ((R0 * 1 - sl * z0 * 0) * a + ((R0 * 0 + sl * z0 * 1) * b + z0 * c))) +
+        v' * (o + ((R0 * 1 - sl * z1 * 0) * a + ((R0 * 0 + sl * z1 * 1) * b + z1 * c))) =
+        C + A := by
+      dsimp only [C, A, zv]
+      simp only [CReal.mul_one, CReal.mul_zero, CReal.sub_zero, CReal.zero_add,
+        CReal.mul_add, CReal.add_mul]
+      calc _ = (((1 : CReal) - v') * o + v' * o) +
+            (((1 : CReal) - v') * (R0 * a) + v' * (R0 * a)) +
+            (((1 : CReal) - v') * (sl * z0 * b) + v' * (sl * z1 * b)) +
+            (((1 : CReal) - v') * (z0 * c) + v' * (z1 * c)) := by ac_rfl
+        _ = o + (R0 * a) + (((1 : CReal) - v') * (sl * z0 * b) + v' * (sl * z1 * b)) +
+            (((1 : CReal) - v') * (z0 * c) + v' * (z1 * c)) := by
+            rw [c_lerp_const, c_lerp_const]
+        _ = _ := by ac_rfl
+    have hf2 : ((1 : CReal) - v') *
+          (o + ((R0 * 0 - sl * z0 * 1) * a + ((R0 * 1 + sl * z0 * 0) * b + z0 * c))) +
+        v' * (o + ((R0 * 0 - sl * z1 * 1) * a + ((R0 * 1 + sl * z1 * 0) * b + z1 * c))) =
+        C + B := by
+      dsimp only [C, B, zv]
+      simp only [CReal.mul_one, CReal.mul_zero, CReal.zero_sub, CReal.add_zero,
+        CReal.neg_mul, CReal.mul_neg, CReal.mul_add, CReal.add_mul, CReal.neg_add]
+      calc _ = (((1 : CReal) - v') * o + v' * o) +
+            (((1 : CReal) - v') * (R0 * b) + v' * (R0 * b)) +
+            (-(((1 : CReal) - v') * (sl * z0 * a)) + -(v' * (sl * z1 * a))) +
+            (((1 : CReal) - v') * (z0 * c) + v' * (z1 * c)) := by ac_rfl
+        _ = o + (R0 * b) + (-(((1 : CReal) - v') * (sl * z0 * a)) + -(v' * (sl * z1 * a))) +
+            (((1 : CReal) - v') * (z0 * c) + v' * (z1 * c)) := by
+            rw [c_lerp_const, c_lerp_const]
+        _ = _ := by ac_rfl
+    have hf1 : ((1 : CReal) - v') *
+          (o + ((R0 * 1 - sl * z0 * 1) * a + ((R0 * 1 + sl * z0 * 1) * b + z0 * c))) +
+        v' * (o + ((R0 * 1 - sl * z1 * 1) * a + ((R0 * 1 + sl * z1 * 1) * b + z1 * c))) =
+        C + A + B := by
+      dsimp only [C, A, B, zv]
+      have hsub1 : (R0 * 1 - sl * z0 * 1) * a = R0 * a + -(sl * z0 * a) := by
+        rw [CReal.mul_one, CReal.mul_one, CReal.sub_mul, CReal.sub_eq_add_neg]
+      have hsub2 : (R0 * 1 - sl * z1 * 1) * a = R0 * a + -(sl * z1 * a) := by
+        rw [CReal.mul_one, CReal.mul_one, CReal.sub_mul, CReal.sub_eq_add_neg]
+      rw [hsub1, hsub2]
+      simp only [CReal.mul_one, CReal.mul_add, CReal.add_mul, CReal.mul_neg, CReal.neg_add]
+      calc _ = (((1 : CReal) - v') * o + v' * o) +
+            (((1 : CReal) - v') * (R0 * a) + v' * (R0 * a)) +
+            (((1 : CReal) - v') * (R0 * b) + v' * (R0 * b)) +
+            (((1 : CReal) - v') * (sl * z0 * b) + v' * (sl * z1 * b)) +
+            (-(((1 : CReal) - v') * (sl * z0 * a)) + -(v' * (sl * z1 * a))) +
+            (((1 : CReal) - v') * (z0 * c) + v' * (z1 * c)) := by ac_rfl
+        _ = o + (R0 * a) + (R0 * b) +
+            (((1 : CReal) - v') * (sl * z0 * b) + v' * (sl * z1 * b)) +
+            (-(((1 : CReal) - v') * (sl * z0 * a)) + -(v' * (sl * z1 * a))) +
+            (((1 : CReal) - v') * (z0 * c) + v' * (z1 * c)) := by
+            rw [c_lerp_const, c_lerp_const, c_lerp_const]
+        _ = _ := by ac_rfl
+    dsimp only
+    rw [hf0, hf1, hf2, c_stereo_recomb]
+    dsimp only [C, A, B, zv]
+    rw [CReal.sub_mul (R0 * liveStereoCos u')]
+    simp only [CReal.mul_add, CReal.add_mul, CReal.sub_eq_add_neg,
+      CReal.neg_mul, CReal.mul_neg, CReal.neg_add]
+    ac_rfl
   simp only [hypPatchEval, hypCtrlPt, stereoCu, stereoSu, pt3Add, pt3Scale, beq_self_eq_true,
     show (1 == 0) = false by decide, ↓reduceIte, Bool.false_eq_true]
-  exact ⟨by grind, by grind, by grind⟩
+  exact ⟨hH O.1 e1.1 e2.1 ax.1, hH O.2.1 e1.2.1 e2.2.1 ax.2.1, hH O.2.2 e1.2.2 e2.2.2 ax.2.2⟩
 
 /-! ### 7. Live `NativeBRepBezierCert` (`CtrlNetBoxCertOk`) → `InBox3` & `hBvhModels` -/
 
@@ -1021,9 +1431,18 @@ public theorem bvh_enclosure_discharges_hBvhModels_bezier
   refine ⟨hDenPos, ?_⟩
   unfold InBox3 shiftedBezierEvalPt3 bezierEval3D
   dsimp only
-  exact ⟨(CReal.ofRat_le_iff _ _).mpr (by grind), (CReal.ofRat_le_iff _ _).mpr (by grind),
-         (CReal.ofRat_le_iff _ _).mpr (by grind), (CReal.ofRat_le_iff _ _).mpr (by grind),
-         (CReal.ofRat_le_iff _ _).mpr (by grind), (CReal.ofRat_le_iff _ _).mpr (by grind)⟩
+  exact ⟨(CReal.ofRat_le_iff _ _).mpr
+      (Rat.le_trans hbx0 ((Rat.add_le_add_left (c := (ox : Rat))).mpr hxLo)),
+    (CReal.ofRat_le_iff _ _).mpr
+      (Rat.le_trans ((Rat.add_le_add_left (c := (ox : Rat))).mpr hxHi) hbx1),
+    (CReal.ofRat_le_iff _ _).mpr
+      (Rat.le_trans hby0 ((Rat.add_le_add_left (c := (oy : Rat))).mpr hyLo)),
+    (CReal.ofRat_le_iff _ _).mpr
+      (Rat.le_trans ((Rat.add_le_add_left (c := (oy : Rat))).mpr hyHi) hby1),
+    (CReal.ofRat_le_iff _ _).mpr
+      (Rat.le_trans hbz0 ((Rat.add_le_add_left (c := (oz : Rat))).mpr hzLo)),
+    (CReal.ofRat_le_iff _ _).mpr
+      (Rat.le_trans ((Rat.add_le_add_left (c := (oz : Rat))).mpr hzHi) hbz1)⟩
 
 /-- Corollary specializing `bvh_enclosure_discharges_hBvhModels_bezier` to degree-`(3,3)` bicubic
 rational Bézier patches (`n = 16`, `(u, v) ∈ [0, 1]²`). -/

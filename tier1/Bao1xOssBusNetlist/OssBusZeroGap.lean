@@ -752,9 +752,10 @@ private def mkPkgSbEqZ (ns : Name) (pfx : String) (pkgName : Name) (pkg : ModWor
     let lhs := mkApp encFnC fnExprs[i]!
     let ty ← mkEq lhs litE
     let nm := ns ++ Name.mkSimple s!"_chk_{pfx}_pkgFn_{i}"
-    addDecl <| .thmDecl
-      { name := nm, levelParams := [], type := ty
-      , value := Tier1.PostKit.mkDefEqRefl sbTy lhs litE }
+    Core.withCurrHeartbeats do
+      addDecl <| .thmDecl
+        { name := nm, levelParams := [], type := ty
+        , value := Tier1.PostKit.mkDefEqRefl sbTy lhs litE }
     eqPrfs := eqPrfs.push (mkConst nm)
   let nilSb := mkApp (mkConst ``List.nil [.zero]) sbTy
   let mut hMap := mkApp2 (mkConst ``Eq.refl [.succ .zero])
@@ -992,23 +993,16 @@ def certifyBijectiveZeroGapNativeX64 {In State Out : QType} {pkg : ModWordPkg}
     let hWHdrSp := mkSbConcatEqZ wHdr40 wRest0 wordWitSb
     let mkHdrRd (o : Nat) := mkApp (mkConst ``UInt32.toNat)
       (mkApp2 (mkConst ``rdU32At) (mkApp (mkConst ``SizedBytes.toList) wHdr40) (mkNatLit o))
-    let hWordHdr ← addThmC (ns ++ Name.mkSimple s!"_chk_{pfx}_whdr")
-      (← inferType (mkAppN (mkConst ``mwwHdr_of_split_gen)
+    let hWordHdr ← do
+      let p := mkAppN (mkConst ``mwwHdr_of_split_gen)
         #[outSzE, stSzE, outSzE, wHdr40, wRest0, wordWitSb,
           Tier1.PostKit.mkSbValidProof wHdr40, Tier1.PostKit.mkSbValidProof wRest0, hWHdrSp,
           ← mkDecideProof (← mkLe (mkNatLit 40) (mkApp (mkConst ``SizedBytes.len) wHdr40)),
           Tier1.PostKit.mkDefEqRefl natTy (mkHdrRd 24) outSzE,
           Tier1.PostKit.mkDefEqRefl natTy (mkHdrRd 28) stSzE,
           Tier1.PostKit.mkDefEqRefl natTy (mkHdrRd 32) stSzE,
-          Tier1.PostKit.mkDefEqRefl natTy (mkHdrRd 36) outSzE]))
-      (mkAppN (mkConst ``mwwHdr_of_split_gen)
-        #[outSzE, stSzE, outSzE, wHdr40, wRest0, wordWitSb,
-          Tier1.PostKit.mkSbValidProof wHdr40, Tier1.PostKit.mkSbValidProof wRest0, hWHdrSp,
-          ← mkDecideProof (← mkLe (mkNatLit 40) (mkApp (mkConst ``SizedBytes.len) wHdr40)),
-          Tier1.PostKit.mkDefEqRefl natTy (mkHdrRd 24) outSzE,
-          Tier1.PostKit.mkDefEqRefl natTy (mkHdrRd 28) stSzE,
-          Tier1.PostKit.mkDefEqRefl natTy (mkHdrRd 32) stSzE,
-          Tier1.PostKit.mkDefEqRefl natTy (mkHdrRd 36) outSzE])
+          Tier1.PostKit.mkDefEqRefl natTy (mkHdrRd 36) outSzE]
+      addThmC (ns ++ Name.mkSimple s!"_chk_{pfx}_whdr") (← inferType p) p
     let oHdr20 := sliceOrig 0 20; let oBody := sliceOrig 20 origBA.size
     let hOSp := mkSbConcatEqZ oHdr20 oBody origSb
     let hOrigA ← do

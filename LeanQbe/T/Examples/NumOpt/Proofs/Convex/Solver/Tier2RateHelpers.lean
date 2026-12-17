@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.Tier2PreNormRate
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.SolverHelpers
 import LeanQbe.T.FlatLemmas
+import Init.Data.Rat.Lemmas
 
 /-!
 # `NumOpt.Proofs.Solver.Tier2RateHelpers`: Shared Tier-2 Drift, Sublevel & Block-Step Kit

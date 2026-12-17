@@ -21,6 +21,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2 WP Proofs — Sheet Watertightness & Zero-Bignum Disjoint-BVH Certifier
@@ -51,18 +52,10 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.CertCheck
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv32_eq_nat bv32_zext64_eq_v2 bv32_zext64_toNat_m
+  bv64_add_stride bv64_pos_of_ne filter_take_succ_len wp_load32_m wp_load64_bz zext32_eq_toNat)
 
 /-! ## Private BitVec, Load & Array-Split Helpers -/
-
-private theorem bv64_add_stride (p : BitVec 64) (s i : Nat) :
-    p + BitVec.ofNat 64 s + BitVec.ofNat 64 (s * i) = p + BitVec.ofNat 64 (s * (i + 1)) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.mul_succ, Nat.add_comm]
-
-private theorem bv32_zext64_toNat (n : Nat) (hn : n < 2 ^ 32) :
-    (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = n := by
-  have : (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = (n % 2 ^ 32) % 2 ^ 64 := by
-    simp [BitVec.zeroExtend, BitVec.toNat_setWidth]
-  rw [this, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (Nat.lt_trans hn (by decide))]
 
 private theorem bv64_ptr_mul (p k s : BitVec 64) (sn : Nat) (hs : s.toNat = sn) :
     p + k * s = p + BitVec.ofNat 64 (sn * k.toNat) := by
@@ -73,7 +66,7 @@ private theorem bv64_ptr_mul_zext32 (p s : BitVec 64) (sn n : Nat) (hn : n < 2 ^
     (hs : s.toNat = sn) :
     p + BitVec.setWidth 64 (BitVec.ofNat 32 n) * s = p + BitVec.ofNat 64 (sn * n) := by
   subst hs; congr 1; apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, BitVec.toNat_ofNat, bv32_zext64_toNat _ hn, Nat.mul_comm]
+  rw [BitVec.toNat_mul, BitVec.toNat_ofNat, bv32_zext64_toNat_m _ hn, Nat.mul_comm]
 
 private theorem bv64_add_one_toNat (x : BitVec 64) {n : Nat} (hlt : x.toNat < n)
     (hn : n < 2 ^ 64) : (x + 1).toNat = x.toNat + 1 := by
@@ -84,56 +77,24 @@ private theorem bv64_add_one_toNat (x : BitVec 64) {n : Nat} (hlt : x.toNat < n)
 private theorem sub_succ_lt {a b n : Nat} (h : a = b + 1) (hlt : b < n) : n - a < n - b := by
   rw [h]; exact Nat.sub_lt_sub_left hlt (Nat.lt_succ_self b)
 
-private theorem bv64_ne_zero_pos {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat :=
-  Nat.pos_of_ne_zero fun h0 => h (BitVec.eq_of_toNat_eq h0)
-
 private theorem zext32_lt_of_lt {n : Nat} {lim : BitVec 64} (hn : n < 2 ^ 32)
     (h : (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat < lim.toNat) : n < lim.toNat := by
-  rwa [bv32_zext64_toNat _ hn] at h
+  rwa [bv32_zext64_toNat_m _ hn] at h
 
 private theorem zext32_lt_ofNat {n len : Nat} (hn : n < 2 ^ 32) (hlen : len < 2 ^ 56)
     (h : (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat < (BitVec.ofNat 64 len).toNat) :
     n < len := by
-  rw [bv32_zext64_toNat _ hn, BitVec.toNat_ofNat,
+  rw [bv32_zext64_toNat_m _ hn, BitVec.toNat_ofNat,
     Nat.mod_eq_of_lt (Nat.lt_trans hlen (by decide))] at h
   exact h
 
-private theorem bv32_ofNat_eq_nat {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32)
-    (h : BitVec.ofNat 32 a = BitVec.ofNat 32 b) : a = b := by
-  have h1 := congrArg BitVec.toNat h
-  rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at h1
-  exact h1
-
-private theorem bv32_zext64_eq_bv64 {a : Nat} {x : BitVec 64} (ha : a < 2 ^ 32)
-    (h : BitVec.zeroExtend 64 (BitVec.ofNat 32 a) = x) : a = x.toNat := by
-  have h1 := congrArg BitVec.toNat h
-  rwa [bv32_zext64_toNat _ ha] at h1
-
 private theorem bv32_zext64_ne_bv64 {a : Nat} {x : BitVec 64} (ha : a < 2 ^ 32)
     (h : BitVec.zeroExtend 64 (BitVec.ofNat 32 a) ≠ x) : a ≠ x.toNat :=
-  fun heq => h (BitVec.eq_of_toNat_eq (by rw [bv32_zext64_toNat _ ha, heq]))
-
-private theorem bv32_zext64_eq_nat {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32)
-    (h : BitVec.zeroExtend 64 (BitVec.ofNat 32 a) = BitVec.zeroExtend 64 (BitVec.ofNat 32 b)) :
-    a = b := by
-  have h1 := congrArg BitVec.toNat h
-  rwa [bv32_zext64_toNat _ ha, bv32_zext64_toNat _ hb] at h1
+  fun heq => h (BitVec.eq_of_toNat_eq (by rw [bv32_zext64_toNat_m _ ha, heq]))
 
 private theorem loadVal_cell32 {a : BitVec 64} {v : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (cell (t := i32) a v ⋆ R) m) : loadVal m i32 a = some v :=
   loadVal_cell (t := i32) (by decide) h
-
-private theorem wp_load64 {Γ : Env} {rs : List Ty} {Q : Cont rs}
-    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {v : BitVec 64} {k : BitVec 64 → Expr Val Cont rs}
-    (h : loadVal m i64 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i64 (Arg.var a) k) m := ⟨v, h, hk⟩
-
-private theorem wp_load32 {Γ : Env} {rs : List Ty} {Q : Cont rs}
-    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {v : BitVec 32} {k : BitVec 32 → Expr Val Cont rs}
-    (h : loadVal m i32 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i32 (Arg.var a) k) m := ⟨v, h, hk⟩
 
 private theorem bvhNodeArrayAt_split {p : BitVec 64} {surfs : List (Pt3 → CReal)} :
     ∀ (ns : List BvhNodeModel) (i : Nat) (hi : i < ns.length),
@@ -589,12 +550,12 @@ public theorem brep_check_disjoint_item_wp (Γ : Env)
   rcases unpack_disjoint_item_mem hm with
     ⟨pa, pb, sa, sb, ⟨hA56, hB56, hSA56, hSB56, hNa32, hNb32⟩,
      ⟨lViewPa, lViewPb, lViewSa, lViewSb, lViewNa, lViewNb⟩, ⟨lItNa, lItNb, lItRsn⟩, hmUnp⟩
-  fsteps_straight; apply wp_load32 lItNa
-  fsteps_straight; apply wp_load32 lItNb
-  fsteps_straight; apply wp_load64 lViewNa; fguard_ok hQ6 => hNaLtBv
-  fsteps_straight; apply wp_load64 lViewNb; fguard_ok hQ6 => hNbLtBv
-  fsteps_straight; apply wp_load64 lViewPa
-  fsteps_straight; apply wp_load64 lViewPb
+  fsteps_straight; apply wp_load32_m lItNa
+  fsteps_straight; apply wp_load32_m lItNb
+  fsteps_straight; apply wp_load64_bz lViewNa; fguard_ok hQ6 => hNaLtBv
+  fsteps_straight; apply wp_load64_bz lViewNb; fguard_ok hQ6 => hNbLtBv
+  fsteps_straight; apply wp_load64_bz lViewPa
+  fsteps_straight; apply wp_load64_bz lViewPb
   have hna : it.nodeA < nodesA.length := zext32_lt_ofNat hNa32 hA56 hNaLtBv
   have hnb : it.nodeB < nodesB.length := zext32_lt_ofNat hNb32 hB56 hNbLtBv
   rcases bvhNode_focus_pair hA56 hB56 hSA56 hSB56 hNa32 hNb32 hna hnb hmUnp with
@@ -603,21 +564,21 @@ public theorem brep_check_disjoint_item_wp (Γ : Env)
      ⟨lALeft, lARight, lAFlags, lBLeft, lBRight, lBFlags⟩, hmFlat, hPackBack⟩
   let nodA := nodesA[it.nodeA]'hna
   let nodB := nodesB[it.nodeB]'hnb
-  fsteps_straight; apply wp_load64 lAx0; fsteps_straight; apply wp_load64 lAx1
+  fsteps_straight; apply wp_load64_bz lAx0; fsteps_straight; apply wp_load64_bz lAx1
   refine wp_axis_guard hQ6 fun ⟨hAx0, hAx1, hAxLe⟩ => ?_
-  fsteps_straight; apply wp_load64 lAy0; fsteps_straight; apply wp_load64 lAy1
+  fsteps_straight; apply wp_load64_bz lAy0; fsteps_straight; apply wp_load64_bz lAy1
   refine wp_axis_guard hQ6 fun ⟨hAy0, hAy1, hAyLe⟩ => ?_
-  fsteps_straight; apply wp_load64 lAz0; fsteps_straight; apply wp_load64 lAz1
+  fsteps_straight; apply wp_load64_bz lAz0; fsteps_straight; apply wp_load64_bz lAz1
   refine wp_axis_guard hQ6 fun ⟨hAz0, hAz1, hAzLe⟩ => ?_
-  fsteps_straight; apply wp_load64 lBx0; fsteps_straight; apply wp_load64 lBx1
+  fsteps_straight; apply wp_load64_bz lBx0; fsteps_straight; apply wp_load64_bz lBx1
   refine wp_axis_guard hQ6 fun ⟨hBx0, hBx1, hBxLe⟩ => ?_
-  fsteps_straight; apply wp_load64 lBy0; fsteps_straight; apply wp_load64 lBy1
+  fsteps_straight; apply wp_load64_bz lBy0; fsteps_straight; apply wp_load64_bz lBy1
   refine wp_axis_guard hQ6 fun ⟨hBy0, hBy1, hByLe⟩ => ?_
-  fsteps_straight; apply wp_load64 lBz0; fsteps_straight; apply wp_load64 lBz1
+  fsteps_straight; apply wp_load64_bz lBz0; fsteps_straight; apply wp_load64_bz lBz1
   refine wp_axis_guard hQ6 fun ⟨hBz0, hBz1, hBzLe⟩ => ?_
   have hWfA : nodA.bbox.Wf := ⟨hAx0, hAx1, hAy0, hAy1, hAz0, hAz1, hAxLe, hAyLe, hAzLe⟩
   have hWfB : nodB.bbox.Wf := ⟨hBx0, hBx1, hBy0, hBy1, hBz0, hBz1, hBxLe, hByLe, hBzLe⟩
-  fsteps_straight; apply wp_load32 lItRsn
+  fsteps_straight; apply wp_load32_m lItRsn
   fguard_split _ =>
     -- reason == BREP_PRUNE_AABB (1)
     apply wp_call_of_spec; apply hBox; dsimp only [vals, Arg.val]
@@ -633,16 +594,16 @@ public theorem brep_check_disjoint_item_wp (Γ : Env)
     fsteps_straight; exact hQ6
   fguard_split _ =>
     -- reason == BREP_PRUNE_IMPLICIT_A (3)
-    apply wp_load32 lAFlags; fguard_ok hQ6 => hLeafA
-    fsteps_straight; apply wp_load32 lARight; fguard_ok hQ6 => hCntA1Bv
-    fsteps_straight; apply wp_load32 lALeft; fguard_ok hQ6 => hSaLtBv
-    have hCntA1 : nodA.rightOrCnt = 1 := bv32_ofNat_eq_nat hRA32 (by decide) hCntA1Bv
+    apply wp_load32_m lAFlags; fguard_ok hQ6 => hLeafA
+    fsteps_straight; apply wp_load32_m lARight; fguard_ok hQ6 => hCntA1Bv
+    fsteps_straight; apply wp_load32_m lALeft; fguard_ok hQ6 => hSaLtBv
+    have hCntA1 : nodA.rightOrCnt = 1 := bv32_eq_nat hRA32 (by decide) hCntA1Bv
     have hsaLt : nodA.leftOrFirst < surfsA.length := hSA ▸ zext32_lt_of_lt hLA32 hSaLtBv
     obtain ⟨RestImp, hmImp, hUnImp⟩ := implicit_pack_zext32 hWfB hLA32 hsaLt
       (Frame := IvBox3RawAt (pa + BitVec.setWidth 64 (BitVec.ofNat 32 it.nodeA) * 64) nodA.bbox ⋆
         SurfProxyArrayAt sb surfsB ⋆ RestCore)
       (by fperm hmFlat)
-    fsteps_straight; apply wp_load64 lViewSa; fsteps_straight
+    fsteps_straight; apply wp_load64_bz lViewSa; fsteps_straight
     apply wp_call_of_spec; apply hImp; dsimp only [vals, Arg.val]
     refine ⟨surfsA[nodA.leftOrFirst]'hsaLt, nodB.bbox, RestImp, hmImp, ?_⟩
     intro rc m2 hrc hNonZero hm2
@@ -657,16 +618,16 @@ public theorem brep_check_disjoint_item_wp (Γ : Env)
       exact hNonZero rfl pt (hBoxB pt hB) hEq0
   fguard_split _ =>
     -- reason == BREP_PRUNE_IMPLICIT_B (4)
-    apply wp_load32 lBFlags; fguard_ok hQ6 => hLeafB
-    fsteps_straight; apply wp_load32 lBRight; fguard_ok hQ6 => hCntB1Bv
-    fsteps_straight; apply wp_load32 lBLeft; fguard_ok hQ6 => hSbLtBv
-    have hCntB1 : nodB.rightOrCnt = 1 := bv32_ofNat_eq_nat hRB32 (by decide) hCntB1Bv
+    apply wp_load32_m lBFlags; fguard_ok hQ6 => hLeafB
+    fsteps_straight; apply wp_load32_m lBRight; fguard_ok hQ6 => hCntB1Bv
+    fsteps_straight; apply wp_load32_m lBLeft; fguard_ok hQ6 => hSbLtBv
+    have hCntB1 : nodB.rightOrCnt = 1 := bv32_eq_nat hRB32 (by decide) hCntB1Bv
     have hsbLt : nodB.leftOrFirst < surfsB.length := hSB ▸ zext32_lt_of_lt hLB32 hSbLtBv
     obtain ⟨RestImp, hmImp, hUnImp⟩ := implicit_pack_zext32 hWfA hLB32 hsbLt
       (Frame := IvBox3RawAt (pb + BitVec.setWidth 64 (BitVec.ofNat 32 it.nodeB) * 64) nodB.bbox ⋆
         SurfProxyArrayAt sa surfsA ⋆ RestCore)
       (by fperm hmFlat)
-    fsteps_straight; apply wp_load64 lViewSb; fsteps_straight
+    fsteps_straight; apply wp_load64_bz lViewSb; fsteps_straight
     apply wp_call_of_spec; apply hImp; dsimp only [vals, Arg.val]
     refine ⟨surfsB[nodB.leftOrFirst]'hsbLt, nodA.bbox, RestImp, hmImp, ?_⟩
     intro rc m2 hrc hNonZero hm2
@@ -700,8 +661,8 @@ public theorem brep_check_disjoint_items_all_wp (Γ : Env)
     loadVal_cell64 (by fperm hm)
   have lItems : loadVal m i64 (witPtr + 16#64) = some itemsPtr :=
     loadVal_cell64 (by fperm hm)
-  fsteps_straight; apply wp_load64 lCnt; fguard_ok hQ6 => hCntNe0
-  fsteps_straight; apply wp_load64 lItems; fguard_ok hQ6 => hPtrNe0
+  fsteps_straight; apply wp_load64_bz lCnt; fguard_ok hQ6 => hCntNe0
+  fsteps_straight; apply wp_load64_bz lItems; fguard_ok hQ6 => hPtrNe0
   have hNonEmpty : items ≠ [] := fun h0 => by subst h0; exact hCntNe0 rfl
   let Rwit : Mem 64 → Prop :=
     cell64 witPtr mode ⋆ cell64 (witPtr + 8#64) (BitVec.ofNat 64 items.length) ⋆
@@ -923,13 +884,6 @@ private theorem int_mod2_eq_zero_of_bv64_and1 (x : BitVec 64) (h : (x &&& 1#64) 
   · rw [Int.sub_emod, show ((2 ^ 64 : Nat) : Int) % 2 = 0 by decide, Int.sub_zero, Int.emod_emod]
     exact_mod_cast hnat
 
-private theorem filter_take_succ_len_cc {α : Type} (p : α → Bool) (xs : List α)
-    (i : Nat) (hi : i < xs.length) :
-    ((xs.take (i + 1)).filter p).length =
-      ((xs.take i).filter p).length + (if p (xs[i]'hi) then 1 else 0) := by
-  rw [List.take_succ_eq_append_getElem hi, List.filter_append, List.length_append]
-  cases hp : p (xs[i]'hi) <;> simp [hp]
-
 private def HalfEdgeOk (s : SheetRef) (j : Nat) : Prop :=
   let n := s.halfEdges.length
   let d : HalfEdgeRef := ⟨0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false⟩
@@ -1047,10 +1001,10 @@ public theorem brep_check_sheet_topo_wp (Γ : Env) :
   fguard_ok hQ6 => hHeLeBv; fguard_ok hQ6 => hTvLeBv; fguard_ok hQ6 => hTeLeBv
   fguard_ok hQ6 => hFacLeBv; fguard_ok hQ6 => hRngLeBv
   fguard_ok hQ6 => hChiLe2Bv; fguard_ok hQ6 => hChiAnd0
-  have hHePos : 0 < s.halfEdges.length := hLen ▸ bv64_ne_zero_pos hHeNe0
-  have hTvPos : 0 < s.numTopoVerts := hTv ▸ bv64_ne_zero_pos hTvNe0
-  have hTePos : 0 < s.numTopoEdges := hTe ▸ bv64_ne_zero_pos hTeNe0
-  have hFacPos : 0 < s.faces.length := hFac ▸ bv64_ne_zero_pos hFacNe0
+  have hHePos : 0 < s.halfEdges.length := hLen ▸ bv64_pos_of_ne hHeNe0
+  have hTvPos : 0 < s.numTopoVerts := hTv ▸ bv64_pos_of_ne hTvNe0
+  have hTePos : 0 < s.numTopoEdges := hTe ▸ bv64_pos_of_ne hTeNe0
+  have hFacPos : 0 < s.faces.length := hFac ▸ bv64_pos_of_ne hFacNe0
   have hHeLe : s.halfEdges.length ≤ 0x1FFFFFFF := hLen ▸ hHeLeBv
   have hChiEq : ((nTv - nTe) + (nFaces - nRings)).toInt = s.eulerChar := by
     unfold SheetRef.eulerChar; rw [hTv, hTe, hFac, hRng]
@@ -1077,79 +1031,79 @@ public theorem brep_check_sheet_topo_wp (Γ : Env) :
       have hNp1 := bv64_add_one_toNat nonpole (Nat.lt_of_le_of_lt hNpLeI hiLt) hLen64
       have hI := halfEdgeArrayAt_loads hm i hiLt
       let hi := s.halfEdges[i.toNat]'hiLt
-      fsteps_straight; apply wp_load32 hI.ldSrc
-      fsteps_straight; apply wp_load32 hI.ldDst
-      fsteps_straight; apply wp_load32 hI.ldTe
-      fsteps_straight; apply wp_load32 hI.ldFi
+      fsteps_straight; apply wp_load32_m hI.ldSrc
+      fsteps_straight; apply wp_load32_m hI.ldDst
+      fsteps_straight; apply wp_load32_m hI.ldTe
+      fsteps_straight; apply wp_load32_m hI.ldFi
       fguard_ok hQ6 => hSrcBv; fguard_ok hQ6 => hDstBv
       fguard_ok hQ6 => hTeBv; fguard_ok hQ6 => hFiBv
       have hSrcLt : hi.srcVert < s.numTopoVerts := hTv ▸ zext32_lt_of_lt hI.src32 hSrcBv
       have hDstLt : hi.dstVert < s.numTopoVerts := hTv ▸ zext32_lt_of_lt hI.dst32 hDstBv
       have hTeLt : hi.topoEdge < s.numTopoEdges := hTe ▸ zext32_lt_of_lt hI.te32 hTeBv
       have hFiLt : hi.faceIdx < s.faces.length := hFac ▸ zext32_lt_of_lt hI.fi32 hFiBv
-      fsteps_straight; apply wp_load32 hI.ldNx
-      fsteps_straight; apply wp_load32 hI.ldPr
+      fsteps_straight; apply wp_load32_m hI.ldNx
+      fsteps_straight; apply wp_load32_m hI.ldPr
       fguard_ok hQ6 => hNxLtBv; fguard_ok hQ6 => hPrLtBv
       fguard_ok hQ6 => hNxNeBv; fguard_ok hQ6 => hPrNeBv
       have hNxLt : hi.next < s.halfEdges.length := hLen ▸ zext32_lt_of_lt hI.nx32 hNxLtBv
       have hPrLt : hi.prev < s.halfEdges.length := hLen ▸ zext32_lt_of_lt hI.pr32 hPrLtBv
       let nxtBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 hi.next)
       let prvBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 hi.prev)
-      have hNxToNat : nxtBv.toNat = hi.next := bv32_zext64_toNat _ hI.nx32
-      have hPrToNat : prvBv.toNat = hi.prev := bv32_zext64_toNat _ hI.pr32
+      have hNxToNat : nxtBv.toNat = hi.next := bv32_zext64_toNat_m _ hI.nx32
+      have hPrToNat : prvBv.toNat = hi.prev := bv32_zext64_toNat_m _ hI.pr32
       have hNxNe : hi.next ≠ i.toNat := bv32_zext64_ne_bv64 hI.nx32 hNxNeBv
       have hPrNe : hi.prev ≠ i.toNat := bv32_zext64_ne_bv64 hI.pr32 hPrNeBv
       have hNx := halfEdgeArrayAt_loads hm nxtBv (hNxToNat ▸ hNxLt)
       have hPr := halfEdgeArrayAt_loads hm prvBv (hPrToNat ▸ hPrLt)
-      fsteps_straight; apply wp_load32 hNx.ldPr; fguard_ok hQ6 => hNxPrBv
-      fsteps_straight; apply wp_load32 hPr.ldNx; fguard_ok hQ6 => hPrNxBv
-      fsteps_straight; apply wp_load32 hNx.ldSrc; fguard_ok hQ6 => hNxSrcBv
-      fsteps_straight; apply wp_load32 hNx.ldFi; fguard_ok hQ6 => hNxFiBv
-      fsteps_straight; apply wp_load32 hNx.ldGvs
-      fsteps_straight; apply wp_load32 hI.ldGvd; fguard_ok hQ6 => hNxGvsBv
+      fsteps_straight; apply wp_load32_m hNx.ldPr; fguard_ok hQ6 => hNxPrBv
+      fsteps_straight; apply wp_load32_m hPr.ldNx; fguard_ok hQ6 => hPrNxBv
+      fsteps_straight; apply wp_load32_m hNx.ldSrc; fguard_ok hQ6 => hNxSrcBv
+      fsteps_straight; apply wp_load32_m hNx.ldFi; fguard_ok hQ6 => hNxFiBv
+      fsteps_straight; apply wp_load32_m hNx.ldGvs
+      fsteps_straight; apply wp_load32_m hI.ldGvd; fguard_ok hQ6 => hNxGvsBv
       have hNxPrevEq : (s.halfEdges[hi.next]'hNxLt).prev = i.toNat := by
-        simpa [hNxToNat] using bv32_zext64_eq_bv64 hNx.pr32 hNxPrBv
+        simpa [hNxToNat] using zext32_eq_toNat hNx.pr32 hNxPrBv
       have hPrNextEq : (s.halfEdges[hi.prev]'hPrLt).next = i.toNat := by
-        simpa [hPrToNat] using bv32_zext64_eq_bv64 hPr.nx32 hPrNxBv
+        simpa [hPrToNat] using zext32_eq_toNat hPr.nx32 hPrNxBv
       have hNxSrcEq : (s.halfEdges[hi.next]'hNxLt).srcVert = hi.dstVert := by
-        simpa [hNxToNat] using bv32_zext64_eq_nat hNx.src32 hI.dst32 hNxSrcBv
+        simpa [hNxToNat] using bv32_zext64_eq_v2 hNx.src32 hI.dst32 hNxSrcBv
       have hNxFiEq : (s.halfEdges[hi.next]'hNxLt).faceIdx = hi.faceIdx := by
-        simpa [hNxToNat] using bv32_zext64_eq_nat hNx.fi32 hI.fi32 hNxFiBv
+        simpa [hNxToNat] using bv32_zext64_eq_v2 hNx.fi32 hI.fi32 hNxFiBv
       have hNxGvsEq : (s.halfEdges[hi.next]'hNxLt).geomVertS = hi.geomVertD := by
-        simpa [hNxToNat] using bv32_ofNat_eq_nat hNx.gvs32 hI.gvd32 hNxGvsBv
-      fsteps_straight; apply wp_load32 hI.ldPole; fguard_ok hQ6 => _
+        simpa [hNxToNat] using bv32_eq_nat hNx.gvs32 hI.gvd32 hNxGvsBv
+      fsteps_straight; apply wp_load32_m hI.ldPole; fguard_ok hQ6 => _
       clear hNx hPr hSrcBv hDstBv hTeBv hFiBv hNxLtBv hPrLtBv hNxNeBv hPrNeBv
         hNxPrBv hPrNxBv hNxSrcBv hNxFiBv hNxGvsBv
       fguard => hIp0 hIpNe0
       · -- ip == 0ULL branch (non-pole)
         have hPoleFalse : hi.isPoleEdge = false := bv32_bool_zext64_eq_zero hIp0
-        fsteps_straight; apply wp_load32 hI.ldTw
+        fsteps_straight; apply wp_load32_m hI.ldTw
         fguard_ok hQ6 => hTwLtBv; fguard_ok hQ6 => hTwNeBv
         have hTwLt : hi.twin < s.halfEdges.length := hLen ▸ zext32_lt_of_lt hI.tw32 hTwLtBv
         let twBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 hi.twin)
-        have hTwToNat : twBv.toNat = hi.twin := bv32_zext64_toNat _ hI.tw32
+        have hTwToNat : twBv.toNat = hi.twin := bv32_zext64_toNat_m _ hI.tw32
         have hTwNe : hi.twin ≠ i.toNat := bv32_zext64_ne_bv64 hI.tw32 hTwNeBv
         have hTw := halfEdgeArrayAt_loads hm twBv (hTwToNat ▸ hTwLt)
         let tw := s.halfEdges[twBv.toNat]'(hTwToNat ▸ hTwLt)
-        fsteps_straight; apply wp_load32 hTw.ldPole; fguard_ok hQ6 => hTwPoleBv
-        fsteps_straight; apply wp_load32 hTw.ldTw; fguard_ok hQ6 => hTwTwBv
-        fsteps_straight; apply wp_load32 hTw.ldSrc; fguard_ok hQ6 => hTwSrcBv
-        fsteps_straight; apply wp_load32 hTw.ldDst; fguard_ok hQ6 => hTwDstBv
-        fsteps_straight; apply wp_load32 hTw.ldGvs
-        fsteps_straight; apply wp_load32 hI.ldGvd; fguard_ok hQ6 => hTwGvsBv
-        fsteps_straight; apply wp_load32 hTw.ldGvd
-        fsteps_straight; apply wp_load32 hI.ldGvs; fguard_ok hQ6 => hTwGvdBv
-        fsteps_straight; apply wp_load32 hTw.ldTe; fguard_ok hQ6 => hTwTeBv
-        fsteps_straight; apply wp_load32 hTw.ldGc
-        fsteps_straight; apply wp_load32 hI.ldGc; fguard_ok hQ6 => hTwGcBv
+        fsteps_straight; apply wp_load32_m hTw.ldPole; fguard_ok hQ6 => hTwPoleBv
+        fsteps_straight; apply wp_load32_m hTw.ldTw; fguard_ok hQ6 => hTwTwBv
+        fsteps_straight; apply wp_load32_m hTw.ldSrc; fguard_ok hQ6 => hTwSrcBv
+        fsteps_straight; apply wp_load32_m hTw.ldDst; fguard_ok hQ6 => hTwDstBv
+        fsteps_straight; apply wp_load32_m hTw.ldGvs
+        fsteps_straight; apply wp_load32_m hI.ldGvd; fguard_ok hQ6 => hTwGvsBv
+        fsteps_straight; apply wp_load32_m hTw.ldGvd
+        fsteps_straight; apply wp_load32_m hI.ldGvs; fguard_ok hQ6 => hTwGvdBv
+        fsteps_straight; apply wp_load32_m hTw.ldTe; fguard_ok hQ6 => hTwTeBv
+        fsteps_straight; apply wp_load32_m hTw.ldGc
+        fsteps_straight; apply wp_load32_m hI.ldGc; fguard_ok hQ6 => hTwGcBv
         have hTwPole : tw.isPoleEdge = false := bv32_bool_eq_zero hTwPoleBv
-        have hTwTwEq : tw.twin = i.toNat := bv32_zext64_eq_bv64 hTw.tw32 hTwTwBv
-        have hTwSrcEq : tw.srcVert = hi.dstVert := bv32_zext64_eq_nat hTw.src32 hI.dst32 hTwSrcBv
-        have hTwDstEq : tw.dstVert = hi.srcVert := bv32_zext64_eq_nat hTw.dst32 hI.src32 hTwDstBv
-        have hTwGvsEq : tw.geomVertS = hi.geomVertD := bv32_ofNat_eq_nat hTw.gvs32 hI.gvd32 hTwGvsBv
-        have hTwGvdEq : tw.geomVertD = hi.geomVertS := bv32_ofNat_eq_nat hTw.gvd32 hI.gvs32 hTwGvdBv
-        have hTwTeEq : tw.topoEdge = hi.topoEdge := bv32_zext64_eq_nat hTw.te32 hI.te32 hTwTeBv
-        have hTwGcEq : tw.geomCurve = hi.geomCurve := bv32_ofNat_eq_nat hTw.gc32 hI.gc32 hTwGcBv
+        have hTwTwEq : tw.twin = i.toNat := zext32_eq_toNat hTw.tw32 hTwTwBv
+        have hTwSrcEq : tw.srcVert = hi.dstVert := bv32_zext64_eq_v2 hTw.src32 hI.dst32 hTwSrcBv
+        have hTwDstEq : tw.dstVert = hi.srcVert := bv32_zext64_eq_v2 hTw.dst32 hI.src32 hTwDstBv
+        have hTwGvsEq : tw.geomVertS = hi.geomVertD := bv32_eq_nat hTw.gvs32 hI.gvd32 hTwGvsBv
+        have hTwGvdEq : tw.geomVertD = hi.geomVertS := bv32_eq_nat hTw.gvd32 hI.gvs32 hTwGvdBv
+        have hTwTeEq : tw.topoEdge = hi.topoEdge := bv32_zext64_eq_v2 hTw.te32 hI.te32 hTwTeBv
+        have hTwGcEq : tw.geomCurve = hi.geomCurve := bv32_eq_nat hTw.gc32 hI.gc32 hTwGcBv
         clear hTw hTwPoleBv hTwTwBv hTwSrcBv hTwDstBv hTwGvsBv hTwGvdBv hTwTeBv hTwGcBv
           hTwLtBv hTwNeBv
         let dHe : HalfEdgeRef := ⟨0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false⟩
@@ -1186,9 +1140,9 @@ public theorem brep_check_sheet_topo_wp (Γ : Env) :
             fguard => hjNeI hjEqI
             · fguard => hjNeTw hjEqTw
               · have hJ := halfEdgeArrayAt_loads hm j hjLt
-                fsteps_straight; apply wp_load32 hJ.ldPole
+                fsteps_straight; apply wp_load32_m hJ.ldPole
                 fguard => hjPole0 hjPoleNe0
-                · fsteps_straight; apply wp_load32 hJ.ldTe
+                · fsteps_straight; apply wp_load32_m hJ.ldTe
                   fguard_ok hQ6 => hjTeNeBv
                   fsteps_straight
                   exact ihJ _ _ (sub_succ_lt hj1 hjLt) (hStepJ fun _ _ _ heq =>
@@ -1201,7 +1155,7 @@ public theorem brep_check_sheet_topo_wp (Γ : Env) :
                 exact ihJ _ _ (sub_succ_lt hj1 hjLt)
                   (hStepJ fun _ hnt => absurd (by
                     have h1 := congrArg BitVec.toNat hjEqTw
-                    rwa [bv32_zext64_toNat _ hI.tw32] at h1) hnt)
+                    rwa [bv32_zext64_toNat_m _ hI.tw32] at h1) hnt)
             · fsteps_straight
               exact ihJ _ _ (sub_succ_lt hj1 hjLt)
                 (hStepJ fun hni => absurd (congrArg BitVec.toNat hjEqI) hni)
@@ -1209,7 +1163,7 @@ public theorem brep_check_sheet_topo_wp (Γ : Env) :
             fsteps_straight
             refine ih _ _ (sub_succ_lt hi1 hiLt) ⟨rfl, hi1 ▸ Nat.succ_le_of_lt hiLt, ?_,
               fun k hk => ?_⟩
-            · dsimp only; rw [hi1, hNp1, filter_take_succ_len_cc _ _ _ hiLt]
+            · dsimp only; rw [hi1, hNp1, filter_take_succ_len _ _ _ hiLt]
               change nonpole.toNat + 1 = _ + if !hi.isPoleEdge then 1 else 0
               rw [hPoleFalse, hNpCur]; simp
             · dsimp only at hk; rw [hi1] at hk
@@ -1224,14 +1178,14 @@ public theorem brep_check_sheet_topo_wp (Γ : Env) :
               · exact hOkCur k (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hk) hkEq)
       · -- ip != 0ULL branch (pole)
         have hPoleTrue : hi.isPoleEdge = true := bv32_bool_zext64_ne_zero hIpNe0
-        fsteps_straight; apply wp_load32 hI.ldGvs
-        fsteps_straight; apply wp_load32 hI.ldGvd
+        fsteps_straight; apply wp_load32_m hI.ldGvs
+        fsteps_straight; apply wp_load32_m hI.ldGvd
         fguard_ok hQ6 => hGvsEqBv
-        have hGvsEq : hi.geomVertS = hi.geomVertD := bv32_ofNat_eq_nat hI.gvs32 hI.gvd32 hGvsEqBv
+        have hGvsEq : hi.geomVertS = hi.geomVertD := bv32_eq_nat hI.gvs32 hI.gvd32 hGvsEqBv
         fsteps_straight
         refine ih _ _ (sub_succ_lt hi1 hiLt) ⟨rfl, hi1 ▸ Nat.succ_le_of_lt hiLt, ?_,
           fun k hk => ?_⟩
-        · dsimp only; rw [hi1, filter_take_succ_len_cc _ _ _ hiLt]
+        · dsimp only; rw [hi1, filter_take_succ_len _ _ _ hiLt]
           change nonpole.toNat = _ + if !hi.isPoleEdge then 1 else 0
           rw [hPoleTrue, hNpCur]; simp
         · dsimp only at hk; rw [hi1] at hk

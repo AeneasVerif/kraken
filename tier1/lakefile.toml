@@ -166,6 +166,7 @@ roots = [
   "Examples.NativeCollatz",
   "Examples.NativeLrat",
   "Examples.NativeLimbs",
+  "Examples.NativeNumOptInterpLit",
   "Examples.NativeNumOpt",
   "Examples.NativeCec.FastBvMiter",
   "Examples.NativeCec.CecCore",

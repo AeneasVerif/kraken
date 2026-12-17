@@ -84,11 +84,12 @@ private theorem wordListToBytesLE_length (ws : List (BitVec 32)) :
   induction ws with
   | nil => rfl
   | cons _ rest ih =>
-    simp only [wordListToBytesLE, List.length_append, List.length_cons, List.length_nil, ih]; omega
+    simp only [wordListToBytesLE, List.length_append, List.length_cons, List.length_nil, ih]
+    rw [Nat.mul_add, Nat.add_comm 4]
 
 private theorem wordListToBytesLE_getD (ws : List (BitVec 32)) (i : Nat) (hi : i < 4 * ws.length) :
     (wordListToBytesLE ws).getD i 0 =
-      UInt8.ofBitVec ((ws[i / 4]'(by omega)).extractLsb' (8 * (i % 4)) 8) := by
+      UInt8.ofBitVec ((ws[i / 4]'(Nat.div_lt_of_lt_mul hi)).extractLsb' (8 * (i % 4)) 8) := by
   induction ws generalizing i with
   | nil => simp at hi
   | cons w rest ih =>
@@ -99,19 +100,28 @@ private theorem wordListToBytesLE_getD (ws : List (BitVec 32)) (i : Nat) (hi : i
     by_cases hlt : i < 4
     · have hd0 : i / 4 = 0 := Nat.div_eq_of_lt hlt
       have hm : i % 4 = i := Nat.mod_eq_of_lt hlt
-      rw [List.getD_eq_getElem?_getD, List.getElem?_append_left (by omega)]
+      rw [List.getD_eq_getElem?_getD, List.getElem?_append_left (hLen4 ▸ hlt)]
       simp only [hd0, hm, List.getElem_cons_zero]
       match i, hlt with
       | 0, _ | 1, _ | 2, _ | 3, _ => rfl
-    · have hi' : i - 4 < 4 * rest.length := by simp only [List.length_cons] at hi; omega
-      have hSub : i / 4 = (i - 4) / 4 + 1 := by omega
-      have hMod : i % 4 = (i - 4) % 4 := by omega
-      rw [List.getD_eq_getElem?_getD, List.getElem?_append_right (by omega), hLen4]
+    · have hge : 4 ≤ i := Nat.le_of_not_lt hlt
+      have hi' : i - 4 < 4 * rest.length := by
+        simp only [List.length_cons, Nat.mul_add] at hi
+        exact Nat.sub_lt_left_of_lt_add hge (by rwa [Nat.add_comm])
+      have hSub : i / 4 = (i - 4) / 4 + 1 := Nat.div_eq_sub_div (by decide) hge
+      have hMod : i % 4 = (i - 4) % 4 := Nat.mod_eq_sub_mod hge
+      rw [List.getD_eq_getElem?_getD, List.getElem?_append_right (hLen4 ▸ hge), hLen4]
       rw [← List.getD_eq_getElem?_getD, ih (i - 4) hi']
       simp only [hSub, hMod, List.getElem_cons_succ]
 
 private theorem u8_eq_of_toNat_eq {a b : UInt8} (h : a.toNat = b.toNat) : a = b := by
   cases a; cases b; exact congrArg UInt8.ofBitVec (BitVec.eq_of_toNat_eq h)
+
+private theorem ed_div256_pack {b r : Nat} (hb : b < 256) : (b + 256 * r) / 256 = r := by
+  rw [Nat.add_mul_div_left _ _ (by decide), Nat.div_eq_of_lt hb, Nat.zero_add]
+
+private theorem ed_mod256_pack {b r : Nat} (hb : b < 256) : (b + 256 * r) % 256 = b := by
+  rw [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hb]
 
 /-- Extract exact byte `k < 4` (`memLoadU8`) from any 4-byte little-endian `Mem.loadInt`. -/
 public theorem memLoadU8_of_loadU32 {dmem : Mem 32} {addr w : BitVec 32}
@@ -140,20 +150,31 @@ public theorem memLoadU8_of_loadU32 {dmem : Mem 32} {addr w : BitVec 32}
           have hb0 := b0.toNat_lt; have hb1 := b1.toNat_lt
           have hb2 := b2.toNat_lt; have hb3 := b3.toNat_lt
           have hW : w.toNat =
-              b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)) := by omega
+              b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)) :=
+            Int.ofNat.inj (by
+              simpa only [Int.ofNat_eq_natCast, Int.natCast_add, Int.natCast_mul,
+                show ((256 : Nat) : Int) = 256 from rfl, Int.add_comm, Int.mul_comm] using h.symm)
           have hGet : dmem.get? (addr + BitVec.ofNat 32 k) =
               some (UInt8.ofBitVec (w.extractLsb' (8 * k) 8)) := by
             have hEx : (w.extractLsb' (8 * k) 8).toNat = (w.toNat / 2 ^ (8 * k)) % 256 := by
               rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
             match k, hk with
             | 0, _ => rw [h0]; exact congrArg some (u8_eq_of_toNat_eq (by
-                change b0.toNat = (w.extractLsb' 0 8).toNat; rw [hEx, hW]; omega))
+                change b0.toNat = (w.extractLsb' 0 8).toNat
+                rw [hEx, hW, Nat.pow_zero, Nat.div_one, ed_mod256_pack hb0]))
             | 1, _ => rw [h1]; exact congrArg some (u8_eq_of_toNat_eq (by
-                change b1.toNat = (w.extractLsb' 8 8).toNat; rw [hEx, hW]; omega))
+                change b1.toNat = (w.extractLsb' 8 8).toNat
+                rw [hEx, hW, show 2 ^ (8 * 1) = 256 from rfl, ed_div256_pack hb0,
+                    ed_mod256_pack hb1]))
             | 2, _ => rw [h2]; exact congrArg some (u8_eq_of_toNat_eq (by
-                change b2.toNat = (w.extractLsb' 16 8).toNat; rw [hEx, hW]; omega))
+                change b2.toNat = (w.extractLsb' 16 8).toNat
+                rw [hEx, hW, show 2 ^ (8 * 2) = 256 * 256 from rfl, ← Nat.div_div_eq_div_mul,
+                    ed_div256_pack hb0, ed_div256_pack hb1, ed_mod256_pack hb2]))
             | 3, _ => rw [h3]; exact congrArg some (u8_eq_of_toNat_eq (by
-                change b3.toNat = (w.extractLsb' 24 8).toNat; rw [hEx, hW]; omega))
+                change b3.toNat = (w.extractLsb' 24 8).toNat
+                rw [hEx, hW, show 2 ^ (8 * 3) = 256 * 256 * 256 from rfl, ← Nat.div_div_eq_div_mul,
+                    ← Nat.div_div_eq_div_mul, ed_div256_pack hb0, ed_div256_pack hb1,
+                    ed_div256_pack hb2, Nat.mod_eq_of_lt hb3]))
           unfold memLoadU8
           rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def]
           simp only [List.range_one, List.map_cons, List.map_nil, BitVec.add_zero,
@@ -175,17 +196,22 @@ public theorem vexStage1_signedPayload_memReadsBytes {dmem : Mem 32} {x : BitVec
   intro i hi
   rw [vexStage1SignedPayloadBytes_length] at hi
   have hSz : vexStage1Bytes.size = 1056 := vexStage1_partition_and_rodata_exact.2.2.2.1
-  have hB1 : BOOT1_START.toNat = 0x6002_0000 := by decide
   have hU : UNSIGNED_LEN = 132 := rfl
-  have hWord := hL.2.1 (UNSIGNED_LEN + 4 * (i / 4)) (by omega)
-  rw [vexStage1Bytes_signedWord_eq (i / 4) (by omega)] at hWord
-  have hByte := memLoadU8_of_loadU32 hWord (i % 4) (by omega)
+  have hQ : i / 4 < 231 := Nat.div_lt_of_lt_mul hi
+  have hOffLe : UNSIGNED_LEN + 4 * (i / 4) + 4 ≤ vexStage1Bytes.size := by
+    rw [hSz, hU]
+    exact Nat.add_le_add_right
+      (Nat.add_le_add_left (Nat.mul_le_mul_left 4 (Nat.le_sub_one_of_lt hQ)) 132) 4
+  have hWord := hL.2.1 (UNSIGNED_LEN + 4 * (i / 4)) hOffLe
+  rw [vexStage1Bytes_signedWord_eq (i / 4) hQ] at hWord
+  have hByte := memLoadU8_of_loadU32 hWord (i % 4) (Nat.mod_lt i (by decide))
   have hAddrEq : BOOT1_START + BitVec.ofNat 32 UNSIGNED_LEN + BitVec.ofNat 32 i =
       BOOT1_START + BitVec.ofNat 32 (UNSIGNED_LEN + 4 * (i / 4)) + BitVec.ofNat 32 (i % 4) := by
-    apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    rw [BitVec.add_assoc, BitVec.add_assoc, ← BitVec.ofNat_add, ← BitVec.ofNat_add,
+        Nat.add_assoc, Nat.div_add_mod]
   rw [hAddrEq]
   have hGetD := wordListToBytesLE_getD vexStage1SignedWords i
-    (by rw [vexStage1SignedWords_length]; omega)
+    (by rw [vexStage1SignedWords_length]; exact hi)
   change dmem.loadInt _ 1 = some ((vexStage1SignedPayloadBytes.getD i 0).toNat : Int)
   unfold vexStage1SignedPayloadBytes
   rw [hGetD]
@@ -206,7 +232,8 @@ private theorem fePowOnesStep_eq (z : Nat) :
         ← Nat.pow_add]
     have h1 : 1 ≤ 2 ^ n := Nat.one_le_two_pow
     have he1 : 2 * 2 ^ n = 2 ^ (n + 1) := by rw [Nat.pow_succ, Nat.mul_comm]
-    have he2 : 2 ^ n + (2 ^ n - 1) = 2 ^ (n + 1) - 1 := by rw [Nat.pow_succ]; omega
+    have he2 : 2 ^ n + (2 ^ n - 1) = 2 ^ (n + 1) - 1 := by
+      rw [Nat.pow_succ, Nat.mul_two, Nat.add_sub_assoc h1]
     rw [he1, he2]
 
 private def checkOnes (k z : Nat) : Nat → List Nat → Bool
@@ -226,7 +253,8 @@ private theorem checkOnes_sound (k z : Nat) :
           ← Nat.pow_mul, ← Nat.pow_add, pow2_chunk_exp]
     have ih := checkOnes_sound k z (m + 1) nxt rest hnxt hrest
     have hlast : (nxt :: rest).getLastD acc = rest.getLastD nxt := by cases rest <;> rfl
-    have hlen : m + 1 + rest.length = m + (nxt :: rest).length := by simp; omega
+    have hlen : m + 1 + rest.length = m + (nxt :: rest).length := by
+      rw [List.length_cons, Nat.add_assoc, Nat.add_comm 1]
     rw [hlast, ih, hlen]
 
 private def checkPow252m3 (z : Nat) (ws : List Nat) (res : Nat) : Bool :=
@@ -578,36 +606,30 @@ private def vexHCkpt8 : ExtPoint :=
 
 /-! ## 4. Kernel-Checked SHA-512, Point-Decode, Scalar-Mult & RFC 8032 Validity Proofs -/
 
-set_option maxRecDepth 8192 in
 private theorem vexPayBlk_lo :
     Block512.ofBytesBE (sha512Pad vexStage1SignedPayloadBytes) 0 = vexPayBlk0 ∧
     Block512.ofBytesBE (sha512Pad vexStage1SignedPayloadBytes) 128 = vexPayBlk1 ∧
     Block512.ofBytesBE (sha512Pad vexStage1SignedPayloadBytes) 256 = vexPayBlk2 ∧
     Block512.ofBytesBE (sha512Pad vexStage1SignedPayloadBytes) 384 = vexPayBlk3 :=
-  ⟨block512EqB_eq (by decide), block512EqB_eq (by decide),
-   block512EqB_eq (by decide), block512EqB_eq (by decide)⟩
+  ⟨block512EqB_eq (by decide +kernel), block512EqB_eq (by decide +kernel),
+   block512EqB_eq (by decide +kernel), block512EqB_eq (by decide +kernel)⟩
 
-set_option maxRecDepth 8192 in
 private theorem vexPayBlk4_eq :
     Block512.ofBytesBE (sha512Pad vexStage1SignedPayloadBytes) 512 = vexPayBlk4 :=
-  block512EqB_eq (by decide)
+  block512EqB_eq (by decide +kernel)
 
-set_option maxRecDepth 8192 in
 private theorem vexPayBlk5_eq :
     Block512.ofBytesBE (sha512Pad vexStage1SignedPayloadBytes) 640 = vexPayBlk5 :=
-  block512EqB_eq (by decide)
+  block512EqB_eq (by decide +kernel)
 
-set_option maxRecDepth 8192 in
 private theorem vexPayBlk6_eq :
     Block512.ofBytesBE (sha512Pad vexStage1SignedPayloadBytes) 768 = vexPayBlk6 :=
-  block512EqB_eq (by decide)
+  block512EqB_eq (by decide +kernel)
 
-set_option maxRecDepth 8192 in
 private theorem vexPayBlk7_eq :
     Block512.ofBytesBE (sha512Pad vexStage1SignedPayloadBytes) 896 = vexPayBlk7 :=
-  block512EqB_eq (by decide)
+  block512EqB_eq (by decide +kernel)
 
-set_option maxRecDepth 8192 in
 public theorem vexStage1_sha512_payload :
     sha512 vexStage1SignedPayloadBytes = vexStage1PhDigest := by
   have hPadLen : (sha512Pad vexStage1SignedPayloadBytes).length = 1024 := by
@@ -620,25 +642,25 @@ public theorem vexStage1_sha512_payload :
   have hB4 := vexPayBlk4_eq; have hB5 := vexPayBlk5_eq
   have hB6 := vexPayBlk6_eq; have hB7 := vexPayBlk7_eq
   have hS1 : sha512Compress initState512 vexPayBlk0 = vexPaySt1 := by
-    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide)
+    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide +kernel)
   have hS2 : sha512Compress vexPaySt1 vexPayBlk1 = vexPaySt2 := by
-    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide)
+    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide +kernel)
   have hS3 : sha512Compress vexPaySt2 vexPayBlk2 = vexPaySt3 := by
-    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide)
+    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide +kernel)
   have hS4 : sha512Compress vexPaySt3 vexPayBlk3 = vexPaySt4 := by
-    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide)
+    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide +kernel)
   have hS5 : sha512Compress vexPaySt4 vexPayBlk4 = vexPaySt5 := by
-    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide)
+    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide +kernel)
   have hS6 : sha512Compress vexPaySt5 vexPayBlk5 = vexPaySt6 := by
-    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide)
+    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide +kernel)
   have hS7 : sha512Compress vexPaySt6 vexPayBlk6 = vexPaySt7 := by
-    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide)
+    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide +kernel)
   have hS8 : sha512Compress vexPaySt7 vexPayBlk7 = vexPaySt8 := by
-    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide)
+    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide +kernel)
   unfold sha512; dsimp only; rw [hDiv]
   dsimp only [sha512CompressBlocks]
   rw [hB0, hS1, hB1, hS2, hB2, hS3, hB3, hS4, hB4, hS5, hB5, hS6, hB6, hS7, hB7, hS8]
-  exact beq_iff_eq.mp (by decide)
+  exact beq_iff_eq.mp (by decide +kernel)
 
 private theorem vexStage1_sig_take32 :
     (bv512ToLEBytes vexStage1SigHeader.signature).take 32 = bv256ToLEBytes vexStage1SigLo256 := by
@@ -646,7 +668,7 @@ private theorem vexStage1_sig_take32 :
   apply List.ext_getElem (by simp [natToLEBytes_length])
   intro i hi _
   have h32 : i < 32 := by simp [natToLEBytes_length] at hi; exact hi
-  revert i h32; decide
+  revert i h32; decide +kernel
 
 private theorem vexStage1_sig_drop32 :
     (bv512ToLEBytes vexStage1SigHeader.signature).drop 32 = bv256ToLEBytes vexStage1SigHi256 := by
@@ -654,9 +676,8 @@ private theorem vexStage1_sig_drop32 :
   apply List.ext_getElem (by simp [natToLEBytes_length])
   intro i hi _
   have h32 : i < 32 := by simp [natToLEBytes_length] at hi; exact hi
-  revert i h32; decide
+  revert i h32; decide +kernel
 
-set_option maxRecDepth 8192 in
 private theorem vexStage1_sha512_chal :
     sha512 (ed25519phDom2 1 [] ++ (bv512ToLEBytes vexStage1SigHeader.signature).take 32 ++
       bv256ToLEBytes (bao1xBoot0Pubkeys ⟨3, by decide⟩).pk ++ vexStage1PhDigest) =
@@ -665,36 +686,37 @@ private theorem vexStage1_sha512_chal :
   let msg := ed25519phDom2 1 [] ++ bv256ToLEBytes vexStage1SigLo256 ++
     bv256ToLEBytes (bao1xBoot0Pubkeys ⟨3, by decide⟩).pk ++ vexStage1PhDigest
   change sha512 msg = vexStage1HDigest
-  have hPadLen : (sha512Pad msg).length = 256 := by decide
+  have hPadLen : (sha512Pad msg).length = 256 := by decide +kernel
   have hDiv : (sha512Pad msg).length / 128 = 2 := by rw [hPadLen]
-  have hB0 : Block512.ofBytesBE (sha512Pad msg) 0 = vexChalBlk0 := block512EqB_eq (by decide)
-  have hB1 : Block512.ofBytesBE (sha512Pad msg) 128 = vexChalBlk1 := block512EqB_eq (by decide)
+  have hB0 : Block512.ofBytesBE (sha512Pad msg) 0 = vexChalBlk0 :=
+    block512EqB_eq (by decide +kernel)
+  have hB1 : Block512.ofBytesBE (sha512Pad msg) 128 = vexChalBlk1 :=
+    block512EqB_eq (by decide +kernel)
   have hS1 : sha512Compress initState512 vexChalBlk0 = vexChalSt1 := by
-    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide)
+    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide +kernel)
   have hS2 : sha512Compress vexChalSt1 vexChalBlk1 = vexChalSt2 := by
-    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide)
+    rw [← sha512Compress_unrolled_eq]; exact state512EqB_eq (by decide +kernel)
   unfold sha512; dsimp only; rw [hDiv]
   dsimp only [sha512CompressBlocks]; rw [hB0, hS1, hB1, hS2]
-  exact beq_iff_eq.mp (by decide)
+  exact beq_iff_eq.mp (by decide +kernel)
 
-set_option maxRecDepth 4096 in
 private theorem vexStage1_smul_S : edScalarmult vexS_nat edPointBase = vexSCkpt8 := by
   have c1 : edSmulChunk 32 224 vexS_nat edPointBase edPointNeutral = vexSCkpt1 :=
-    edPointEqB_eq (by decide)
+    edPointEqB_eq (by decide +kernel)
   have c2 : edSmulChunk 32 192 vexS_nat edPointBase vexSCkpt1 = vexSCkpt2 :=
-    edPointEqB_eq (by decide)
+    edPointEqB_eq (by decide +kernel)
   have c3 : edSmulChunk 32 160 vexS_nat edPointBase vexSCkpt2 = vexSCkpt3 :=
-    edPointEqB_eq (by decide)
+    edPointEqB_eq (by decide +kernel)
   have c4 : edSmulChunk 32 128 vexS_nat edPointBase vexSCkpt3 = vexSCkpt4 :=
-    edPointEqB_eq (by decide)
+    edPointEqB_eq (by decide +kernel)
   have c5 : edSmulChunk 32 96 vexS_nat edPointBase vexSCkpt4 = vexSCkpt5 :=
-    edPointEqB_eq (by decide)
+    edPointEqB_eq (by decide +kernel)
   have c6 : edSmulChunk 32 64 vexS_nat edPointBase vexSCkpt5 = vexSCkpt6 :=
-    edPointEqB_eq (by decide)
+    edPointEqB_eq (by decide +kernel)
   have c7 : edSmulChunk 32 32 vexS_nat edPointBase vexSCkpt6 = vexSCkpt7 :=
-    edPointEqB_eq (by decide)
+    edPointEqB_eq (by decide +kernel)
   have c8 : edSmulChunk 32 0 vexS_nat edPointBase vexSCkpt7 = vexSCkpt8 :=
-    edPointEqB_eq (by decide)
+    edPointEqB_eq (by decide +kernel)
   unfold edScalarmult
   rw [show (256 : Nat) = 32 + 224 by decide, edScalarmultAux_split, c1,
       show (224 : Nat) = 32 + 192 by decide, edScalarmultAux_split, c2,
@@ -706,24 +728,23 @@ private theorem vexStage1_smul_S : edScalarmult vexS_nat edPointBase = vexSCkpt8
       show (32 : Nat) = 32 + 0 by decide, edScalarmultAux_split, c8]
   rfl
 
-set_option maxRecDepth 4096 in
 private theorem vexStage1_smul_h : edScalarmult vexH_nat vexDevA_pt = vexHCkpt8 := by
   have c1 : edSmulChunk 32 224 vexH_nat vexDevA_pt edPointNeutral = vexHCkpt1 :=
-    edPointEqB_eq (by decide)
+    edPointEqB_eq (by decide +kernel)
   have c2 : edSmulChunk 32 192 vexH_nat vexDevA_pt vexHCkpt1 = vexHCkpt2 :=
-    edPointEqB_eq (by decide)
+    edPointEqB_eq (by decide +kernel)
   have c3 : edSmulChunk 32 160 vexH_nat vexDevA_pt vexHCkpt2 = vexHCkpt3 :=
-    edPointEqB_eq (by decide)
+    edPointEqB_eq (by decide +kernel)
   have c4 : edSmulChunk 32 128 vexH_nat vexDevA_pt vexHCkpt3 = vexHCkpt4 :=
-    edPointEqB_eq (by decide)
+    edPointEqB_eq (by decide +kernel)
   have c5 : edSmulChunk 32 96 vexH_nat vexDevA_pt vexHCkpt4 = vexHCkpt5 :=
-    edPointEqB_eq (by decide)
+    edPointEqB_eq (by decide +kernel)
   have c6 : edSmulChunk 32 64 vexH_nat vexDevA_pt vexHCkpt5 = vexHCkpt6 :=
-    edPointEqB_eq (by decide)
+    edPointEqB_eq (by decide +kernel)
   have c7 : edSmulChunk 32 32 vexH_nat vexDevA_pt vexHCkpt6 = vexHCkpt7 :=
-    edPointEqB_eq (by decide)
+    edPointEqB_eq (by decide +kernel)
   have c8 : edSmulChunk 32 0 vexH_nat vexDevA_pt vexHCkpt7 = vexHCkpt8 :=
-    edPointEqB_eq (by decide)
+    edPointEqB_eq (by decide +kernel)
   unfold edScalarmult
   rw [show (256 : Nat) = 32 + 224 by decide, edScalarmultAux_split, c1,
       show (224 : Nat) = 32 + 192 by decide, edScalarmultAux_split, c2,

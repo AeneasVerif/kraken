@@ -383,22 +383,6 @@ private theorem qp_mul_load_coeff {st st' : PoolState} {p idx : BitVec 64} {P : 
     (by rw [hlen', ← hU.1]; exact hilt) (by rw [← hU.1]; exact hilt)
   simpa [hU.1] using h1
 
-private theorem qp_add1_toNat {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs} (h : loadVal m i64 p = some v)
-    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-private theorem wp_st {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs} (h : storeOk m t p)
-    (hk : wp Γ Q X k (storeMem m t p v)) :
-    wp Γ Q X (.store (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs} (h : storeOk m t p)
-    (hk : wp Γ Q X k (storeMem m t p v)) :
-    wp Γ Q X (.store (t := t) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
 public section
 
 /-- `fmpq_poly_mul(ctx, res, a, b) -> {0, 1}` (capacity-and-`ctx`-pointer-preserving mode). -/
@@ -566,7 +550,7 @@ theorem fmpq_poly_mul_cap_wp (Γ : Env)
       · rw [houtNat] at hklt
         obtain ⟨hstK, hmk1⟩ := qp_array64_store_idx (i := k) (v := 1#64) (by omega)
           (fperm% hmk : (array64 tmp tmpWs ⋆ _) mk)
-        have hk1 : (k + 1#64).toNat = k.toNat + 1 := qp_add1_toNat (by omega)
+        have hk1 : (k + 1#64).toNat = k.toNat + 1 := fk_add1_tn (by omega)
         fsteps_straight; dsimp only; refine wp_st_imm hstK ?_; fsteps_straight
         refine hBack (k + 1#64) _ (by omega) ⟨tmpWs.set k.toNat 1#64, by omega,
           by simp [htmpWsLen], by rw [hk1]; exact qp_mul_zero_take_step (by omega) htmpZero,
@@ -595,7 +579,7 @@ theorem fmpq_poly_mul_cap_wp (Γ : Env)
             obtain ⟨cA', vA, hldPA, hldAi, hAiDen⟩ :=
               qp_mul_load_coeff hExt0I hda hnA hzA hgA hPA hilt
                 (fperm% hmi : (WithDom (FmpqPolyAtCap st a A allocA) dA ⋆ _) mi)
-            have hi1 : (i + 1#64).toNat = i.toNat + 1 := qp_add1_toNat (by omega)
+            have hi1 : (i + 1#64).toNat = i.toNat + 1 := fk_add1_tn (by omega)
             refine ⟨cA', hldPA, vA, hldAi, ?_⟩
             refine wp_join_state0 (α := Unit) (fun _ mN =>
               ∃ (stN : PoolState) (tmpN : List (BitVec 64)) (zN : FmpzPoly),
@@ -639,7 +623,7 @@ theorem fmpq_poly_mul_cap_wp (Γ : Env)
                   obtain ⟨cB', vB, hldPB, hldBj, hBjDen⟩ :=
                     qp_mul_load_coeff hExt0J hdb hnB hzB hgB hPB hjlt
                       (fperm% hmj : (WithDom (FmpqPolyAtCap st b B allocB) dB ⋆ _) mj)
-                  have hj1 : (j + 1#64).toNat = j.toNat + 1 := qp_add1_toNat (by omega)
+                  have hj1 : (j + 1#64).toNat = j.toNat + 1 := fk_add1_tn (by omega)
                   refine ⟨cB', hldPB, vB, hldBj, ?_⟩
                   refine wp_join_state0 (α := Unit) (fun _ mN =>
                     ∃ (stN : PoolState) (tmpN : List (BitVec 64)) (zN : FmpzPoly),
@@ -764,7 +748,7 @@ theorem fmpq_poly_mul_cap_wp (Γ : Env)
                   obtain ⟨hstK, hmk1⟩ := qp_array64_store_idx (i := k)
                     (v := tmpI[k.toNat]'(by omega)) (by omega)
                     (fperm% hmk : (array64 cRes0 wsK ⋆ _) mk)
-                  have hk1 : (k + 1#64).toNat = k.toNat + 1 := qp_add1_toNat (by omega)
+                  have hk1 : (k + 1#64).toNat = k.toNat + 1 := fk_add1_tn (by omega)
                   fsteps_straight; refine wp_ld hldPRes ?_; fsteps_straight
                   refine wp_ld hldTmpK ?_; fsteps_straight; dsimp only; refine wp_st hstK ?_
                   fsteps_straight

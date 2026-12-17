@@ -133,7 +133,7 @@ private theorem lineRatAt_to_slots3 {st : PoolState} {p : BitVec 64} {a b c : Ra
   have h3 := CsScrubAt.scrub (p := p + 32#64) h2
   fperm h3
 
-private theorem bigRat_atRat_copy_seq {st : PoolState} {dst src : BitVec 64} {q : Rat}
+public theorem bigRat_atRat_copy_seq {st : PoolState} {dst src : BitVec 64} {q : Rat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (BigRat.Slot dst ⋆ BigRat.AtRat st src q ⋆ R) m) :
     ∃ hn hd : BitVec 64,

@@ -46,10 +46,8 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext
 /-! ## Private Shared Pool, Scratch, & Arithmetic Helpers -/
 
 private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem bv64_ofNat_tn {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
 private theorem bv64_biMax_tn {n : Nat} (h : n < biMaxLimbs) : (BitVec.ofNat 64 n).toNat = n :=
-  bv64_ofNat_tn (Nat.lt_trans h (d_true rfl))
+  fk_ofNat64 (Nat.lt_trans h (d_true rfl))
 private theorem nat_biMax_lt58 {n : Nat} (h : n < biMaxLimbs) : n < 2 ^ 58 :=
   Nat.lt_trans h (d_true rfl)
 private theorem list_getD_eq_getElem {α : Type _} {xs : List α} {d : α} {i : Nat}
@@ -82,9 +80,7 @@ private theorem nat_dm4 (a b : Nat) : 3 * a + 2 * b + 1 + b = 3 * a + 3 * b + 1 
   rw [Nat.add_right_comm (3 * a + 2 * b), Nat.add_assoc (3 * a), nat_3m]
 private theorem bv64_mul_tn {c a : Nat} (hc : c < 2 ^ 64) (ha : a < 2 ^ 64) (hca : c * a < 2 ^ 64) :
     (BitVec.ofNat 64 c * BitVec.ofNat 64 a).toNat = c * a := by
-  rw [BitVec.toNat_mul, bv64_ofNat_tn hc, bv64_ofNat_tn ha, Nat.mod_eq_of_lt hca]
-private theorem bv64_add_tn {x y : BitVec 64} (h : x.toNat + y.toNat < 2 ^ 64) :
-    (x + y).toNat = x.toNat + y.toNat := by rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
+  rw [BitVec.toNat_mul, fk_ofNat64 hc, fk_ofNat64 ha, Nat.mod_eq_of_lt hca]
 private theorem bi_oom_divmod_need_bv {na nb : Nat} (ha : na < biMaxLimbs) (hb : nb < biMaxLimbs) :
     (3#64 * BitVec.ofNat 64 na + 3#64 * BitVec.ofNat 64 nb + 1#64).toNat = 3 * na + 3 * nb + 1 := by
   have h3a : 3 * na < 2 ^ 58 :=
@@ -96,9 +92,9 @@ private theorem bi_oom_divmod_need_bv {na nb : Nat} (ha : na < biMaxLimbs) (hb :
   have hm3b : (3#64 * BitVec.ofNat 64 nb).toNat = 3 * nb :=
     bv64_mul_tn (d_true rfl) (Nat.lt_trans hb (d_true rfl)) (Nat.lt_trans h3b (d_true rfl))
   have hm3ab : (3#64 * BitVec.ofNat 64 na + 3#64 * BitVec.ofNat 64 nb).toNat = 3 * na + 3 * nb := by
-    rw [bv64_add_tn (by rw [hm3a, hm3b]; exact Nat.lt_trans (Nat.add_lt_add h3a h3b) (d_true rfl)),
+    rw [fk_add_tn (by rw [hm3a, hm3b]; exact Nat.lt_trans (Nat.add_lt_add h3a h3b) (d_true rfl)),
       hm3a, hm3b]
-  rw [bv64_add_tn (by
+  rw [fk_add_tn (by
     rw [hm3ab, show (1#64).toNat = 1 from rfl]
     exact Nat.lt_trans (Nat.add_lt_add_right (Nat.add_lt_add h3a h3b) 1) (d_true rfl)), hm3ab]; rfl
 private theorem isInlineInt_natAbs_le {z : Int} (h : isInlineInt z) : z.natAbs ≤ 2 ^ 62 := by
@@ -118,21 +114,6 @@ private theorem limbsVal_pos_of_top {xs : List (BitVec 64)} {k : Nat}
   rw [heq, limbsVal_take_succ hk]; rw [getElem!_pos xs (k - 1) hk] at htop
   exact Nat.add_pos_right _ (Nat.mul_pos (Nat.two_pow_pos _) (bv64_ne_zero_toNat_pos htop))
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
 private theorem br_pack_at {st : PoolState} {pool out hn hd : BitVec 64} {q : BigRat}
     {R : Mem 64 → Prop} {m : Mem 64} (hdn : BigInt.Denotes st hn q.num)
     (hdd : BigInt.Denotes st hd (q.den : Int))
@@ -143,8 +124,8 @@ private theorem br_pack_at {st : PoolState} {pool out hn hd : BitVec 64} {q : Bi
 private theorem bi_oom_pool_free_bv {st : PoolState} (hwf : st.Wf) :
     (BitVec.ofNat 64 st.limbs.length - BitVec.ofNat 64 st.len).toNat = st.freeLimbs := by
   rcases hwf with ⟨hle, hlt, _⟩; unfold PoolState.freeLimbs
-  have h1 := bv64_ofNat_tn (Nat.lt_trans hlt (d_true rfl))
-  have h2 := bv64_ofNat_tn (Nat.lt_trans (Nat.lt_of_le_of_lt hle hlt) (d_true rfl))
+  have h1 := fk_ofNat64 (Nat.lt_trans hlt (d_true rfl))
+  have h2 := fk_ofNat64 (Nat.lt_trans (Nat.lt_of_le_of_lt hle hlt) (d_true rfl))
   rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, h1, h2]; exact hle), h1, h2]
 
 private theorem bi_oom_bv64_hdr_sign_bit {n : Nat} {z : Int} (hn : n < biMaxLimbs) :
@@ -670,7 +651,7 @@ theorem bi_pack_limbs_oom_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec)
           · exact hoom
           · exfalso
             have hneed : (BitVec.ofNat 64 (biLimbs z) + 1#64).toNat = biLimbs z + 1 := by
-              rw [← BitVec.ofNat_add, bv64_ofNat_tn (Nat.lt_trans (Nat.add_lt_add_right hltM 1)
+              rw [← BitVec.ofNat_add, fk_ofNat64 (Nat.lt_trans (Nat.add_lt_add_right hltM 1)
                 (d_true rfl))]
             rw [show (1 : BitVec 64) = 1#64 from rfl, hfr, hneed] at hgeNeed; exact hnotFree hgeNeed
 
@@ -802,7 +783,7 @@ theorem bi_neg_oom_wp (Γ : Env) (hMag1 : Γ.Has "bi_from_mag1" biFromMag1Spec)
                 ((BitVec.ofNat 64 (2 * n + if za < 0 then 1 else 0) >>> (1 : Nat)) + 1).toNat =
                 n + 1 := by
               rw [hdecLen, show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl, ← BitVec.ofNat_add,
-                bv64_ofNat_tn (Nat.lt_trans (Nat.add_lt_add_right hnm 1) (d_true rfl))]
+                fk_ofNat64 (Nat.lt_trans (Nat.add_lt_add_right hnm 1) (d_true rfl))]
             dsimp only [lift2, Arg.val] at hgeNeed
             rw [show (BitVec.toNat (1 : BitVec 64) % 64) = 1 by decide, hfr, hneed] at hgeNeed
             exact hfree hgeNeed
@@ -914,7 +895,7 @@ theorem bi_add_core_oom_wp (Γ : Env) (hNegOom : Γ.Has "bi_neg" biNegOomSpec)
             (BitVec.ofNat 64 na + BitVec.ofNat 64 nb + BitVec.ofNat 64 maxn + 1#64).toNat =
             na + nb + maxn + 1 := by
           rw [show (1#64 : BitVec 64) = BitVec.ofNat 64 1 from rfl,
-            ← BitVec.ofNat_add, ← BitVec.ofNat_add, ← BitVec.ofNat_add, bv64_ofNat_tn hneedLt64]
+            ← BitVec.ofNat_add, ← BitVec.ofNat_add, ← BitVec.ofNat_add, fk_ofNat64 hneedLt64]
         fsteps_straight; refine wp_ld hldScrC ?_
         fbranch htooBig hscrOk
         · exact hoom
@@ -922,7 +903,7 @@ theorem bi_add_core_oom_wp (Γ : Env) (hNegOom : Γ.Has "bi_neg" biNegOomSpec)
             rw [show (1 : BitVec 64) = 1#64 from rfl] at hscrOk
             change (BitVec.ofNat 64 na + BitVec.ofNat 64 nb + BitVec.ofNat 64 maxn + 1#64).toNat ≤
               _ at hscrOk
-            rw [hneedBv, bv64_ofNat_tn (Nat.lt_trans hwf3 (d_true rfl))] at hscrOk; exact hscrOk
+            rw [hneedBv, fk_ofNat64 (Nat.lt_trans hwf3 (d_true rfl))] at hscrOk; exact hscrOk
           have hscrA : na + nb + (maxn + 1) ≤ st.scratch.length := by
             rw [← Nat.add_assoc]; exact hscr
           have hldScrP : loadVal m i64 (pool + 24#64) = some st.scratchPtr := by
@@ -1249,14 +1230,14 @@ theorem bi_mul_oom_wp (Γ : Env) (hMag1Oom : Γ.Has "bi_from_mag1" biFromMag1Oom
       (Nat.mul_lt_mul_of_pos_left (Nat.add_lt_add hnaMax hnbMax) (d_true rfl)) (d_true rfl)
     have hneedBv : (2#64 * (BitVec.ofNat 64 na + BitVec.ofNat 64 nb)).toNat = 2 * (na + nb) := by
       rw [show (2#64 : BitVec 64) = BitVec.ofNat 64 2 from rfl,
-        ← BitVec.ofNat_add, ← BitVec.ofNat_mul, bv64_ofNat_tn h2abLt64]
+        ← BitVec.ofNat_add, ← BitVec.ofNat_mul, fk_ofNat64 h2abLt64]
     fsteps_straight; refine wp_ld hldScrC ?_
     fbranch hscrLt hscrOk
     · exact hoom
     have hscr : 2 * (na + nb) ≤ st.scratch.length := by
       rw [show (2 : BitVec 64) = 2#64 from rfl] at hscrOk
       change (2#64 * (BitVec.ofNat 64 na + BitVec.ofNat 64 nb)).toNat ≤ _ at hscrOk
-      rw [hneedBv, bv64_ofNat_tn (Nat.lt_trans hwf3 (d_true rfl))] at hscrOk; exact hscrOk
+      rw [hneedBv, fk_ofNat64 (Nat.lt_trans hwf3 (d_true rfl))] at hscrOk; exact hscrOk
     have hscr2 : na + nb + (na + nb) ≤ st.scratch.length := by rw [← Nat.two_mul]; exact hscr
     have hldScrP : loadVal m i64 (pool + 24#64) = some st.scratchPtr := by
       unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (fperm% hm)
@@ -1765,7 +1746,7 @@ theorem bi_divmod_oom_wp (Γ : Env) (hMag1Oom : Γ.Has "bi_from_mag1" biFromMag1
     have hscr : 3 * na + 3 * nb + 1 ≤ st.scratch.length := by
       rw [show (3 : BitVec 64) = 3#64 from rfl, show (1 : BitVec 64) = 1#64 from rfl] at hscrOk
       change (3#64 * BitVec.ofNat 64 na + 3#64 * BitVec.ofNat 64 nb + 1#64).toNat ≤ _ at hscrOk
-      rw [hneedBv, bv64_ofNat_tn (Nat.lt_trans hwf3 (d_true rfl))] at hscrOk; exact hscrOk
+      rw [hneedBv, fk_ofNat64 (Nat.lt_trans hwf3 (d_true rfl))] at hscrOk; exact hscrOk
     have hldScrP : loadVal m i64 (pool + 24#64) = some st.scratchPtr := by
       unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (fperm% hm)
     fsteps_straight; refine wp_ld hldScrP ?_
@@ -1975,7 +1956,7 @@ private theorem bi_gcd_oom_loop_wp {Γ : Env} (hDiv : Γ.Has "bn_divmod" bnDivMo
       have hnrLe : nr ≤ nvBv.toNat := trimLenLoop_le rBuf' nvBv.toNat
       have hnrMax : nr ≤ maxn := Nat.le_trans hnrLe hnvLe
       have hnrToNat : (BitVec.ofNat 64 nr).toNat = nr :=
-        bv64_ofNat_tn (Nat.lt_of_le_of_lt hnrLe nvBv.isLt)
+        fk_ofNat64 (Nat.lt_of_le_of_lt hnrLe nvBv.isLt)
       have hnrVal : limbsVal (rBuf'.take nr) =
           limbsVal (uBuf.take nuBv.toNat) % limbsVal (vBuf.take nvBv.toNat) :=
         (limbsVal_trimLenLoop rBuf' nvBv.toNat (hr'Max.symm ▸ hnvLe)).trans hr'Val
@@ -2212,7 +2193,7 @@ theorem bi_gcd_oom_wp (Γ : Env) (hIsNeg : Γ.Has "bi_is_neg" biIsNegSpec)
       · exact hoom
       have hscr : 4 * maxn ≤ st.scratch.length := by
         rw [show (4 : BitVec 64) = 4#64 from rfl] at hscrOk
-        rw [hneedBv, bv64_ofNat_tn (Nat.lt_trans hwf3 (d_true rfl))] at hscrOk; exact hscrOk
+        rw [hneedBv, fk_ofNat64 (Nat.lt_trans hwf3 (d_true rfl))] at hscrOk; exact hscrOk
       have hldScrP : loadVal m i64 (pool + 24#64) = some st.scratchPtr := by
         unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (fperm% hm)
       fsteps_straight; refine wp_ld hldScrP ?_; let s1 := st.scratch.take maxn

@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.CaHeap
 public import LeanQbe.T.Examples.Flint.Proofs.CaTailKit
 public import LeanQbe.T.Examples.Flint.Proofs.CaSqrtReuse
 public import LeanQbe.T.Examples.Flint.Proofs.CaTrans
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -184,10 +185,6 @@ private theorem caComplexDiv_add_left {a b d : CComplex} (hd : d ≠ (0, 0)) :
 private theorem caExp_reg144_to_slot {p : BitVec 64} {m : Mem 64} (h : region p 144 m) :
     CaFullSlot p m := caHdrSlot_to_caFullSlot h
 
-private theorem caExp_bv64_ofNat_toNat {n : Nat} (h : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
 private theorem caExp_cMul_i_pi : CComplex.cMul (0, 1) (cPi, 0) = (0, cPi) := by
   apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind
 
@@ -200,7 +197,7 @@ private theorem caExp_nonrat_fieldIdx_ne_zero {L : CaCtxLayout} {cs : CaCtxState
   have hCap : L.fieldCap < 2 ^ 24 := hcsWf.1.2.2.2.2.2.2.1
   have hLen : cs.fields.length ≤ L.fieldCap := hcsWf.2.2.1
   have h1 := congrArg BitVec.toNat h
-  rw [caExp_bv64_ofNat_toNat (by omega), show (0#64 : BitVec 64).toNat = 0 from rfl] at h1
+  rw [fk_ofNat64 (by omega), show (0#64 : BitVec 64).toNat = 0 from rfl] at h1
   subst h1; exact hNeQq hcsWf.2.2.2.2.1
 
 private theorem caExp_kind_of_tag2 {k : CaExtKind} (h : caExtTag k = 2#64) : k = .constLog2 := by
@@ -211,7 +208,6 @@ private theorem caExp_kind_of_tag3 {k : CaExtKind} (h : caExtTag k = 3#64) :
   cases k with
   | expOf arg => exact ⟨arg, rfl⟩
   | _ => dsimp only [caExtTag] at h; exact absurd h (by decide)
-
 
 /-! ## 2. Sub-helpers for `ca_exp_single_wp` (Fn 45) -/
 
@@ -426,7 +422,7 @@ private theorem caExpSingle_try_ipi (Γ : Env) (hT : CaTransLaws)
     fsteps_straight; refine ⟨BitVec.ofNat 64 tag, hRdR.2.1, ?_⟩
     fguard_split h0 _
     · exfalso; have h1 := congrArg BitVec.toNat h0; have hPos : 0 < tag := hwfR.1
-      rw [caExp_bv64_ofNat_toNat hwfR.2, show (0#64 : BitVec 64).toNat = 0 from rfl] at h1; omega
+      rw [fk_ofNat64 hwfR.2, show (0#64 : BitVec 64).toNat = 0 from rfl] at h1; omega
     · fsteps_straight; exact hJ1 st4 ar5 cs4 m4 hStep05 hDrop4
   | nf fi _ =>
     fsteps_straight; refine ⟨0#64, hRdR.2.1, ?_⟩; fguard
@@ -639,7 +635,7 @@ private theorem caExpSingle_try_log (Γ : Env) (hT : CaTransLaws)
   have hkBv : (BitVec.ofNat 64 k).toNat = k := by
     have : csK.exts.length ≤ L.extCap := hcsKWf.2.1
     have : L.extCap < 2 ^ 24 := hcsKWf.1.2.2.2.2.1
-    exact caExp_bv64_ofNat_toNat (by omega)
+    exact fk_ofNat64 (by omega)
   refine wp_call_spec hSetGen ?_; dsimp only [vals, Arg.val]
   refine ⟨L, stK, arK, csK, _, hStepK.1, hStepK.2.2.1, fperm% hmK,
     fun rc1 st1 ar1 cs1 genE m1 hrc1 hStep1 hExts1 => ?_⟩
@@ -690,7 +686,7 @@ private theorem caExpSingle_try_log (Γ : Env) (hT : CaTransLaws)
     fsteps_straight; refine ⟨BitVec.ofNat 64 tag, hRdR.2.1, ?_⟩
     fguard_split h0 _
     · exfalso; have h1 := congrArg BitVec.toNat h0; have hPos : 0 < tag := hwfR.1
-      rw [caExp_bv64_ofNat_toNat hwfR.2, show (0#64 : BitVec 64).toNat = 0 from rfl] at h1; omega
+      rw [fk_ofNat64 hwfR.2, show (0#64 : BitVec 64).toNat = 0 from rfl] at h1; omega
     · fsteps_straight; exact hJl m2 ⟨st2, ar2, cs2, hStep02, hDrop2⟩
   | nf fi _ =>
     fsteps_straight; refine ⟨0#64, hRdR.2.1, ?_⟩; fguard
@@ -1012,7 +1008,7 @@ private theorem caExpSingle_try_exp (Γ : Env) (hT : CaTransLaws)
     fsteps_straight; refine ⟨BitVec.ofNat 64 tag, hRdR.2.1, ?_⟩
     fguard_split h0 _
     · exfalso; have h1 := congrArg BitVec.toNat h0; have hPos : 0 < tag := hwfR.1
-      rw [caExp_bv64_ofNat_toNat hwfR.2, show (0#64 : BitVec 64).toNat = 0 from rfl] at h1; omega
+      rw [fk_ofNat64 hwfR.2, show (0#64 : BitVec 64).toNat = 0 from rfl] at h1; omega
     · fsteps_straight; exact hJe m1 ⟨st1, ar1, cs1, hStep01, hDrop1⟩
   | nf fi _ =>
     fsteps_straight; refine ⟨0#64, hRdR.2.1, ?_⟩; fguard
@@ -1068,7 +1064,7 @@ private theorem caExpSingle_try_exp (Γ : Env) (hT : CaTransLaws)
     have hkBv : (BitVec.ofNat 64 k).toNat = k := by
       have : csK.exts.length ≤ L.extCap := hcsKWf.2.1
       have : L.extCap < 2 ^ 24 := hcsKWf.1.2.2.2.2.1
-      exact caExp_bv64_ofNat_toNat (by omega)
+      exact fk_ofNat64 (by omega)
     refine wp_call_spec hSetGen ?_; dsimp only [vals, Arg.val]
     refine ⟨L, st1, ar1, cs1, _, hStep01.1, hStep01.2.2.1, fperm% hDrop1,
       fun rcG st2 ar2 cs2 genE m2 hrcG hStepG hExtsG => ?_⟩
@@ -1104,22 +1100,6 @@ private theorem caExpSingle_try_exp (Γ : Env) (hT : CaTransLaws)
         have hNone := hDenRZ _ (caDen_mono_ctx hcsWf hStepK.2.2.2.2.1 hDenX) hzxNe (h0 ▸ hDenArg)
         dsimp only [caDen] at hNone; cases hNone
     · subst h0P; fsteps_straight; exact hFail st3 ar3 cs3 _ m3 hStep03 (fperm% hm3)
-
-private theorem caExpSingle_list_set_take {α : Type _} {xs ys : List α} {v : Nat}
-    (hv : v < ys.length) (hvX : v < xs.length) (hpref : xs.take v = ys.take v) :
-    (xs.set v (ys[v]'hv)).take (v + 1) = ys.take (v + 1) := by
-  apply List.ext_getElem
-  · simp [Nat.min_eq_left (Nat.succ_le_of_lt hvX), Nat.min_eq_left (Nat.succ_le_of_lt hv)]
-  · intro j h1 h2
-    simp only [List.getElem_take]
-    by_cases hje : j = v
-    · subst hje; simp [List.getElem_set_self]
-    · have hjlt : j < v := by simp only [List.length_take, List.length_set] at h1; omega
-      rw [List.getElem_set_ne (Ne.symm hje)]
-      have h3 := congrArg (fun l => l[j]?) hpref
-      rw [List.getElem?_take_of_lt hjlt, List.getElem?_take_of_lt hjlt,
-        List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)] at h3
-      exact Option.some.inj h3
 
 private theorem caExpSingle_unscale_wp (Γ : Env)
     (hAlloc : Γ.Has "ca_field_arena_alloc" caFieldArenaAllocSpec)
@@ -1314,7 +1294,7 @@ private theorem caExpSingle_unscale_wp (Γ : Env)
       refine wp_ca_arena_alloc_opt (al := 8) hAlloc hStepK.2.2.1 rfl 8#64 rfl (by decide)
         (fperm% hmK) (fun ufslot ar1 m1 har1 hE1 hm1 => ?_)
       have hBytesEq : (BitVec.ofNat 64 es.length * 8#64).toNat = 8 * es.length := by
-        rw [BitVec.toNat_mul, caExp_bv64_ofNat_toNat (by omega),
+        rw [BitVec.toNat_mul, fk_ofNat64 (by omega),
           show (8#64 : BitVec 64).toNat = 8 from rfl, Nat.mod_eq_of_lt (by omega)]
         exact Nat.mul_comm _ _
       have hAlEq : ((if (BitVec.ofNat 64 es.length * 8#64).toNat = 0 then 8
@@ -1356,8 +1336,8 @@ private theorem caExpSingle_unscale_wp (Γ : Env)
             (by dsimp only [MemU]; exact fperm% hm2A))
         (fun Ju ⟨ui, cur⟩ mlU ⟨huiLe, hcurLen, hpref⟩ hmlU ihU => ?_)
       simp only [Blocks.get]; dsimp only [MemU] at hmlU
-      have huiNat := caExp_bv64_ofNat_toNat (n := ui) (by omega)
-      have hlenNat := caExp_bv64_ofNat_toNat (n := es.length) (by omega)
+      have huiNat := fk_ofNat64 (n := ui) (by omega)
+      have hlenNat := fk_ofNat64 (n := es.length) (by omega)
       fguard_split huiLt huiGe
       · have huiLt' : ui < es.length := by rw [huiNat, hlenNat] at huiLt; exact huiLt
         obtain ⟨_, hUnpU⟩ :=
@@ -1391,7 +1371,7 @@ private theorem caExpSingle_unscale_wp (Γ : Env)
         exact ihU (ui + 1, cur.set ui (target[ui]'(by simp [target, huiLt']))) mU1
           (by dsimp only; omega)
           ⟨by omega, by simp [hcurLen],
-           caExpSingle_list_set_take (by simp [target, huiLt']) (by omega) hpref⟩
+           fk_set_take (by simp [target, huiLt']) (by omega) hpref⟩
           (by dsimp only [MemU]; exact fperm% hmU1)
       · have huiEq : ui = es.length := by rw [huiNat, hlenNat] at huiGe; omega
         subst huiEq
@@ -1407,7 +1387,7 @@ private theorem caExpSingle_unscale_wp (Γ : Env)
           have heiLt : ei < csK.exts.length := hFWf.2.1 ei heiMem
           have hCap : L.extCap < 2 ^ 24 := hcsKWf.1.2.2.2.2.1
           have hLen : csK.exts.length ≤ L.extCap := hcsKWf.2.1
-          rw [caExp_bv64_ofNat_toNat (by omega)]; exact heiLt
+          rw [fk_ofNat64 (by omega)]; exact heiLt
         refine wp_call_spec hFieldFromExts ?_; dsimp only [vals, Arg.val]
         refine ⟨L, stK, ar2, csK, wUf, target, _, hStep02.1, har2,
           by simp [target, hlenNat], hTargetBnd, fperm% hmlU,
@@ -1424,7 +1404,7 @@ private theorem caExpSingle_unscale_wp (Γ : Env)
         have hufiNat : (BitVec.ofNat 64 ufi).toNat = ufi := by
           have : cs3.fields.length ≤ L.fieldCap := hcs3Wf.2.2.1
           have : L.fieldCap < 2 ^ 24 := hcs3Wf.1.2.2.2.2.2.2.1
-          exact caExp_bv64_ofNat_toNat (by omega)
+          exact fk_ofNat64 (by omega)
         fsep_apply [caTrans_unaryPre_mono hStepF.2.1 hStepF.2.2.2.2.1] at hm3
         have hLiftPre : (CaCtxFullAt L ctx st3 ar3 cs3 ⋆
             CaUnaryPre L st3 cs3 arg xPtr (.mpolyQ fi Nx Dx)
@@ -1503,7 +1483,7 @@ theorem ca_exp_single_wp (Γ : Env) (hT : CaTransLaws)
       have hNz : BitVec.ofNat 64 tag ≠ 0#64 := fun h => by
         have h1 := congrArg BitVec.toNat h
         have hPos : 0 < tag := hwfX.1
-        rw [caExp_bv64_ofNat_toNat hwfX.2, show (0#64 : BitVec 64).toNat = 0 from rfl] at h1
+        rw [fk_ofNat64 hwfX.2, show (0#64 : BitVec 64).toNat = 0 from rfl] at h1
         omega
       exact ⟨BitVec.ofNat 64 tag, hRdX0.2.1, ⟨fun h => absurd h hNz, fun h => absurd rfl (h tag)⟩⟩
   obtain ⟨spX, hldSp, hSpIff⟩ := hldSpX
@@ -1641,10 +1621,10 @@ theorem ca_exp_single_wp (Γ : Env) (hT : CaTransLaws)
   have hcsKWf : csK.Wf L :=
     (caCtxFullAt_unpack (fperm% hmlK : (CaCtxFullAt L ctx stK arK csK ⋆ _) mlK)).1
   have hkNat : (BitVec.ofNat 64 k).toNat = k := by
-    have : L.extCap < 2 ^ 24 := hcsKWf.1.2.2.2.2.1; exact caExp_bv64_ofNat_toNat (by omega)
+    have : L.extCap < 2 ^ 24 := hcsKWf.1.2.2.2.2.1; exact fk_ofNat64 (by omega)
   have hlenNat : (BitVec.ofNat 64 csK.exts.length).toNat = csK.exts.length := by
     have : csK.exts.length ≤ L.extCap := hcsKWf.2.1; have : L.extCap < 2 ^ 24 := hcsKWf.1.2.2.2.2.1
-    exact caExp_bv64_ofNat_toNat (by omega)
+    exact fk_ofNat64 (by omega)
   fsteps_straight
   refine ⟨BitVec.ofNat 64 csK.exts.length, caCtxFullAt_load_extLen (fperm% hmlK), ?_⟩
   fguard_split hkLt hkGe
@@ -1793,7 +1773,7 @@ theorem ca_exp_single_wp (Γ : Env) (hT : CaTransLaws)
     have heIdxBv : (BitVec.ofNat 64 eidx).toNat = eidx := by
       have : cs3.exts.length ≤ L.extCap := hcs3Wf.2.1
       have : L.extCap < 2 ^ 24 := hcs3Wf.1.2.2.2.2.1
-      exact caExp_bv64_ofNat_toNat (by omega)
+      exact fk_ofNat64 (by omega)
     fsep_apply [caTrans_unaryPre_to_caFullSlot] at hm3
     refine wp_call_spec hSetGen ?_; dsimp only [vals, Arg.val]
     refine ⟨L, stU, ar3, cs3, _, hStep03.1, har3, fperm% hm3,

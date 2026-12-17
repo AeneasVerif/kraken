@@ -49,16 +49,6 @@ open LeanQbe.T.Examples.Flint.Src.Groebner
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {va : Arg Val i64} {k : Expr Val Cont rs}
-    (hok : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p va.val)) :
-    wp Γ Q X (.store (t := i64) va (Arg.var p) k) m := ⟨hok, hk⟩
-
 private theorem wp_grp1 {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {b : Tup Cont [ts] → Tup Val ts → Expr Val Cont rs} {e : Tup Cont [ts] → Expr Val Cont rs}
     (h : ∀ J : Cont ts, (∀ xs m', wp Γ Q X (b (J, ()) xs) m' → J xs m') →
@@ -66,7 +56,6 @@ private theorem wp_grp1 {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {
     wp Γ Q X (.group (sig := [ts]) (fun Js => .cons (b Js) .nil) e) m :=
   fun ⟨J, ⟨⟩⟩ ⟨hJ, _⟩ => h J hJ
 
-private theorem gb_lt64 {n : Nat} (h : n < 2 ^ 56) : n < 2 ^ 64 := Nat.lt_trans h (by decide)
 private theorem gb_int_add4 (a b c d : Int) : (a + b) + (c + d) = (a + c) + (b + d) := by
   rw [Int.add_assoc, ← Int.add_assoc b c d, Int.add_comm b c, Int.add_assoc c b d, ← Int.add_assoc]
 private theorem gb_int_add_sub_cancel_left (a b : Int) : (a + b) - a = b := by
@@ -85,7 +74,7 @@ private theorem gb_ptr_mul40 (p k : BitVec 64) :
   rw [BitVec.toNat_mul, BitVec.toNat_ofNat, show (40 : BitVec 64).toNat = 40 from rfl, Nat.mul_comm]
 private theorem gb_bv_zero_of_le0 {n : Nat} (h56 : n < 2 ^ 56)
     (h : (BitVec.ofNat 64 n).toNat ≤ (0 : BitVec 64).toNat) : n = 0 := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (gb_lt64 h56)] at h
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (fk_lt64_56 h56)] at h
   exact Nat.eq_zero_of_le_zero h
 
 public section
@@ -1798,7 +1787,7 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
       Func.wp Γ fmpz_mpoly_buchberger.body xs m Q X := by
   rintro ⟨ctxPtr, outPtr, outLenPtr, inPtr, inLen, maxGens, ⟨⟩⟩ m Q X
     ⟨st, ar, nv, InGs, wLen, dOut, R, hst, har, hnv56, hInLen, hMaxLt, hInNv, hm, hQ⟩
-  have hnv64 : nv < 2 ^ 64 := gb_lt64 hnv56
+  have hnv64 : nv < 2 ^ 64 := fk_lt64_56 hnv56
   have hInCan : ∀ g ∈ InGs, mpolyIsCanonical g :=
     fmpzMpolyArrayAt_all_can (fperm% hm : (FmpzMpolyArrayAt st inPtr InGs ⋆ _) m)
   have hInAll : ∀ g ∈ InGs, g.nvars = nv ∧ mpolyIsCanonical g :=
@@ -1822,7 +1811,7 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
   fbranch hInZ hInNz
   · have hInNil : InGs = [] := List.eq_nil_of_length_eq_zero (by rw [hInLen, hInZ]; rfl)
     obtain ⟨hstL, hmL⟩ := store_cell64 (a := outLenPtr) (m := m) 0#64 (fperm% hmCtx)
-    fsteps_straight; refine wp_st hstL ?_; dsimp only [Arg.val]; fsteps_straight
+    fsteps_straight; refine wp_st_arg hstL ?_; dsimp only [Arg.val]; fsteps_straight
     generalize hmLEq : storeMem m i64 outLenPtr 0#64 = mL at hmL ⊢
     obtain ⟨dO', hmC⟩ := buchberger_inlen0_pack (mL := mL) (fperm% hmL)
     exact (hQ 1#64 st ar [] dO' mL (Or.inr (Or.inl rfl)) hst (PoolState.Extends.refl st) har
@@ -1873,8 +1862,7 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
               (fun g hg => by rw [(hOutInv g hg).1]; exact hnv64) hml
           · have hCntLt : OutGs.length < maxGens.toNat := hCntEq.symm ▸ hRoom
             have hCnt1 : (cnt + 1#64).toNat = OutGs.length + 1 := by
-              rw [BitVec.toNat_add, ← hCntEq, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hCntLt) (gb_lt64 hMaxLt))]
+              rw [fk_add1_56 (hCntEq ▸ hCntLt) hMaxLt, hCntEq]
             have hOutAddr : outPtr + cnt * 40 = outPtr + BitVec.ofNat 64 (40 * OutGs.length) := by
               rw [gb_ptr_mul40, hCntEq]
             have hmUnpCtx := mpolyCtxPtrs_unpack (fperm% hFG :
@@ -1887,9 +1875,9 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
               mpolySlot_init_nv0 hnv64 harL (arPtr := arenaPtr) (ar := arL)
                 (fperm% hmSl : (FlintArenaAt arenaPtr arL ⋆
                    FmpzMpolySlot (outPtr + BitVec.ofNat 64 (40 * OutGs.length)) ⋆ _) ml)
-            fsteps_straight; rw [hOutAddr]; refine wp_st hsNv ?_; dsimp only [Arg.val]
-            fsteps_straight; rw [hOutAddr]; refine wp_st hsAl ?_; dsimp only [Arg.val]
-            fsteps_straight; rw [hOutAddr]; refine wp_st hsLn ?_; dsimp only [Arg.val]
+            fsteps_straight; rw [hOutAddr]; refine wp_st_arg hsNv ?_; dsimp only [Arg.val]
+            fsteps_straight; rw [hOutAddr]; refine wp_st_arg hsAl ?_; dsimp only [Arg.val]
+            fsteps_straight; rw [hOutAddr]; refine wp_st_arg hsLn ?_; dsimp only [Arg.val]
             have hml3Eq' : storeMem (storeMem (storeMem ml i64
                 (outPtr + BitVec.ofNat 64 (40 * OutGs.length) + 32) (BitVec.ofNat 64 nv))
                 i64 (outPtr + BitVec.ofNat 64 (40 * OutGs.length) + 24) 0)
@@ -1945,13 +1933,13 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
             fbranch h3 h4; · exact absurd h3 hRemNe
             obtain ⟨hs0, hs1, hs2, hs3, hs4, hr0, hr1, hr2, hr3, hr4, dSpI, dRemI, hInitFC⟩ :=
               buchberger_init_two_slots (nv := nv) hmRem
-            fsteps_straight; refine wp_st hs0 ?_; dsimp only [Arg.val]; fsteps_straight
-            refine wp_st hs1 ?_; dsimp only [Arg.val]; fsteps_straight; refine wp_st hs2 ?_
-            dsimp only [Arg.val]; fsteps_straight; refine wp_st hs3 ?_; dsimp only [Arg.val]
-            fsteps_straight; refine wp_st hs4 ?_; dsimp only [Arg.val]; refine wp_st hr0 ?_
-            dsimp only [Arg.val]; fsteps_straight; refine wp_st hr1 ?_; dsimp only [Arg.val]
-            fsteps_straight; refine wp_st hr2 ?_; dsimp only [Arg.val]; fsteps_straight
-            refine wp_st hr3 ?_; dsimp only [Arg.val]; fsteps_straight; refine wp_st hr4 ?_
+            fsteps_straight; refine wp_st_arg hs0 ?_; dsimp only [Arg.val]; fsteps_straight
+            refine wp_st_arg hs1 ?_; dsimp only [Arg.val]; fsteps_straight; refine wp_st_arg hs2 ?_
+            dsimp only [Arg.val]; fsteps_straight; refine wp_st_arg hs3 ?_; dsimp only [Arg.val]
+            fsteps_straight; refine wp_st_arg hs4 ?_; dsimp only [Arg.val]; refine wp_st_arg hr0 ?_
+            dsimp only [Arg.val]; fsteps_straight; refine wp_st_arg hr1 ?_; dsimp only [Arg.val]
+            fsteps_straight; refine wp_st_arg hr2 ?_; dsimp only [Arg.val]; fsteps_straight
+            refine wp_st_arg hr3 ?_; dsimp only [Arg.val]; fsteps_straight; refine wp_st_arg hr4 ?_
             dsimp only [Arg.val]; fsteps_straight
             generalize hmInit2Eq : storeMem (storeMem (storeMem (storeMem (storeMem
               (storeMem (storeMem (storeMem (storeMem (storeMem mRem i64 spPtr 0#64)
@@ -1997,7 +1985,7 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
                 have hj1 : (j + 1#64).toNat = j.toNat + 1 := by
                   rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
                     Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt
-                      (Nat.succ_le_of_lt (Nat.lt_of_lt_of_le hjOutO hOutOLe)) (gb_lt64 hMaxLt))]
+                      (Nat.succ_le_of_lt (Nat.lt_of_lt_of_le hjOutO hOutOLe)) (fk_lt64_56 hMaxLt))]
                 fsteps_straight
                 fwhile_vars (μ := fun _ i => j.toNat - i.toNat) (inv := fun cntJ i mJ =>
                   buchbergerLoop2Inv ctxPtr outPtr outLenPtr inPtr spPtr remPtr wLen st ar nv
@@ -2010,10 +1998,8 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
                   fbranch hiLt hiGe
                   · have hijLt : i.toNat < j.toNat := hiLt
                     have hiOutJ : i.toNat < OutJ.length := Nat.lt_trans hijLt hjOut
-                    have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
-                      rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                        Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt
-                          (Nat.succ_le_of_lt (Nat.lt_of_lt_of_le hiOutJ hOutJLe)) (gb_lt64 hMaxLt))]
+                    have hi1 : (i + 1#64).toNat = i.toNat + 1 :=
+                      fk_add1_56 (Nat.lt_of_lt_of_le hiOutJ hOutJLe) hMaxLt
                     let Gi := OutJ[i.toNat]'hiOutJ; let Gj := OutJ[j.toNat]'hjOut
                     have hGiInv := hOutJInv Gi (List.getElem_mem hiOutJ)
                     have hGjInv := hOutJInv Gj (List.getElem_mem hjOut)
@@ -2081,7 +2067,7 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
                                     (WithDom (FmpzMpolyAt st2 remPtr Rem) dRem2 ⋆ _) m2)
                                 obtain ⟨hstL2, hmL2⟩ := store_cell64 (a := outLenPtr) (m := m2)
                                   cntJ (fperm% hRemSl)
-                                fsteps_straight; refine wp_st hstL2 ?_; dsimp only [Arg.val]
+                                fsteps_straight; refine wp_st_arg hstL2 ?_; dsimp only [Arg.val]
                                 fsteps_straight
                                 generalize hmL2Eq : storeMem m2 i64 outLenPtr cntJ = mL2 at hmL2 ⊢
                                 rw [show cntJ = BitVec.ofNat 64 OutJ.length by rw [hCntJ]; simp]
@@ -2095,7 +2081,7 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
                                   rw [BitVec.toNat_add, ← hCntJ,
                                     show (1#64 : BitVec 64).toNat = 1 from rfl,
                                     Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt
-                                      (Nat.succ_le_of_lt hCntJLt) (gb_lt64 hMaxLt))]
+                                      (Nat.succ_le_of_lt hCntJLt) (fk_lt64_56 hMaxLt))]
                                 have hOutAddr2 : outPtr + cntJ * 40 =
                                     outPtr + BitVec.ofNat 64 (40 * OutJ.length) := by
                                   rw [gb_ptr_mul40, hCntJ]
@@ -2105,10 +2091,10 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
                                     (FlintPolyCtxAt ctxPtr st2 ar2 ⋆
                                      FmpzMpolySlotsAt (outPtr + BitVec.ofNat 64 (40 * OutJ.length))
                                        (maxGens.toNat - OutJ.length) ⋆ _) m2)
-                                fsteps_straight; rw [hOutAddr2]; refine wp_st hsNv2 ?_
+                                fsteps_straight; rw [hOutAddr2]; refine wp_st_arg hsNv2 ?_
                                 dsimp only [Arg.val]; fsteps_straight; rw [hOutAddr2]
-                                refine wp_st hsAl2 ?_; dsimp only [Arg.val]; fsteps_straight
-                                rw [hOutAddr2]; refine wp_st hsLn2 ?_; dsimp only [Arg.val]
+                                refine wp_st_arg hsAl2 ?_; dsimp only [Arg.val]; fsteps_straight
+                                rw [hOutAddr2]; refine wp_st_arg hsLn2 ?_; dsimp only [Arg.val]
                                 rw [← hm3Eq]; fsteps_straight; refine wp_ld hldAr3 ?_
                                 fsteps_straight; refine wp_call_spec hSet ?_
                                 dsimp only [vals, Arg.val]; rw [hOutAddr2]
@@ -2213,7 +2199,7 @@ theorem fmpz_mpoly_buchberger_wp (Γ : Env)
                        hC.elim (hPairsO i' j' hi'j') (fun h => by simp at h)⟩,
                      hOutOInv, hEqO, hmO⟩
               · obtain ⟨hstL1, hmL1⟩ := store_cell64 (a := outLenPtr) (m := mO) cntO (fperm% hmO)
-                fsteps_straight; refine wp_st hstL1 ?_; dsimp only [Arg.val]; fsteps_straight
+                fsteps_straight; refine wp_st_arg hstL1 ?_; dsimp only [Arg.val]; fsteps_straight
                 generalize hmL1Eq : storeMem mO i64 outLenPtr cntO = mL1 at hmL1 ⊢
                 have hCntObv : cntO = BitVec.ofNat 64 OutO.length := by rw [hCntO]; simp
                 rw [hCntObv] at hmL1

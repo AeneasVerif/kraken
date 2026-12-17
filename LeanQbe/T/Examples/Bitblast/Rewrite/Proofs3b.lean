@@ -237,8 +237,11 @@ private theorem outDag_nd_bounds {cfg : RwCfg} {s : RwState} (hInv : OutDagInv c
     {x : Nat} (hx : x < s.nn) :
     5 * x + 1 < s.outNd.length ∧ 5 * x + 2 < s.outNd.length := by
   have hle := Nat.lt_of_lt_of_le hx hInv.nnLe
+  have h5 : 5 * x + 5 ≤ 5 * cfg.ndCap := by
+    rw [← Nat.mul_succ]; exact Nat.mul_le_mul_left 5 (Nat.succ_le_of_lt hle)
   rw [hInv.outNdLen]
-  exact ⟨by omega, by omega⟩
+  exact ⟨Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide) _) h5,
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide) _) h5⟩
 
 private theorem outDag_bconst_of_idx0 {cfg : RwCfg} {s : RwState} {x : BitVec 32}
     {ex : BVLogicalExpr} (hInv : OutDagInv cfg s)
@@ -263,7 +266,7 @@ private theorem ndW_idx2_one_of_ne_zero {s : RwState} {x : BitVec 32}
   rw [ndW_of_getElem hbi] at hlt2 ⊢
   have hne : (s.outNd[5 * x.toNat + 2]'hbi).toNat ≠ 0 :=
     fun hz => h (BitVec.eq_of_toNat_eq hz)
-  omega
+  exact Nat.le_antisymm (Nat.le_of_lt_succ hlt2) (Nat.pos_of_ne_zero hne)
 
 private theorem ndW_idx2_zero_of_ne_one {s : RwState} {x : BitVec 32}
     (hlt2 : ndW s.outNd (5 * x.toNat + 2) < 2)
@@ -273,7 +276,26 @@ private theorem ndW_idx2_zero_of_ne_one {s : RwState} {x : BitVec 32}
   rw [ndW_of_getElem hbi] at hlt2 ⊢
   have hne : (s.outNd[5 * x.toNat + 2]'hbi).toNat ≠ 1 :=
     fun h1 => h (BitVec.eq_of_toNat_eq h1)
-  omega
+  exact Nat.eq_zero_of_le_zero
+    (Nat.le_of_lt_succ (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hlt2) hne))
+
+private theorem idx2_canon_eq {cap : Nat} {x : BitVec 32}
+    (hCap : cap < 0x0FFFFFFF) (hx : x.toNat < cap) :
+    (x.toNat % 18446744073709551616 * 5 + 2) * 4 % 18446744073709551616 / 4 =
+      5 * x.toNat + 2 := by
+  have hxlt : x.toNat < 0x0FFFFFFF := Nat.lt_trans hx hCap
+  have hx64 : x.toNat < 18446744073709551616 := Nat.lt_trans hxlt (by decide)
+  have h4 : (x.toNat * 5 + 2) * 4 < 18446744073709551616 :=
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul_right 4
+      (Nat.add_le_add_right (Nat.mul_le_mul_right 5 (Nat.le_of_lt hxlt)) 2)) (by decide)
+  rw [Nat.mod_eq_of_lt hx64, Nat.mod_eq_of_lt h4, Nat.mul_div_cancel _ (by decide), Nat.mul_comm]
+
+private theorem idx2_lt_len {cap len x : Nat} (hx : x < cap) (hLen : len = 5 * cap) :
+    5 * x + 2 < len := by
+  rw [hLen]
+  have h5 : 5 * x + 5 ≤ 5 * cap := by
+    rw [← Nat.mul_succ]; exact Nat.mul_le_mul_left 5 (Nat.succ_le_of_lt hx)
+  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide) _) h5
 
 public theorem ndW_idx2_eq_idx2 {s : RwState} {cap : Nat} {x y : BitVec 32}
     (hCap : cap < 0x0FFFFFFF) (hx : x.toNat < cap) (hy : y.toNat < cap)
@@ -287,11 +309,9 @@ public theorem ndW_idx2_eq_idx2 {s : RwState} {cap : Nat} {x y : BitVec 32}
       s.outNd[(y.toNat % 2 ^ 64 * (5 % 2 ^ 64) + 2) % 2 ^ 64 *
         (4 % 2 ^ 64) % 2 ^ 64 / 4]'hby) :
     ndW s.outNd (5 * x.toNat + 2) = ndW s.outNd (5 * y.toNat + 2) := by
-  have hx2 : (x.toNat % 18446744073709551616 * 5 + 2) * 4 %
-      18446744073709551616 / 4 = 5 * x.toNat + 2 := by omega
-  have hy2 : (y.toNat % 18446744073709551616 * 5 + 2) * 4 %
-      18446744073709551616 / 4 = 5 * y.toNat + 2 := by omega
-  rw [ndW_of_getElem (by omega), ndW_of_getElem (by omega)]
+  have hx2 := idx2_canon_eq hCap hx
+  have hy2 := idx2_canon_eq hCap hy
+  rw [ndW_of_getElem (idx2_lt_len hx hLen), ndW_of_getElem (idx2_lt_len hy hLen)]
   exact congrArg BitVec.toNat (by simpa [hx2, hy2] using h)
 
 private theorem ndW_idx2_eq_idx2_canon {s : RwState} {x y : BitVec 32}
@@ -328,7 +348,7 @@ public theorem rw_opt_bnot_wp (Γ : Env)
     (hRaw : Γ.Has "rw_emit_raw" rwEmitRawSpec) :
     ∀ xs m Q X, rwOptBnotSpec xs m Q X → Func.wp Γ rw_opt_bnot_body xs m Q X := by
   rintro ⟨stPtr, a, ⟨⟩⟩ mem Q X ⟨cfg, s, ea, R, rfl, hCfg, hInv, hm, ha, hga, hQ⟩
-  unfold Func.wp rw_opt_bnot_body
+  dsimp only [Func.wp, rw_opt_bnot_body]
   have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe; have hndLen := hInv.outNdLen
   have ⟨_, ha_nd2⟩ := outDag_nd_bounds hInv ha
   have hBox : OptBoolCtx cfg s (fun env => !(ea.eval env)) R Q := ⟨hCfg, hInv, hQ⟩
@@ -648,7 +668,7 @@ public theorem rw_opt_gate_wp (Γ : Env)
     (hRaw : Γ.Has "rw_emit_raw" rwEmitRawSpec) :
     ∀ xs m Q X, rwOptGateSpec xs m Q X → Func.wp Γ rw_opt_gate_body xs m Q X := by
   rintro ⟨stPtr, op, a0, b0, ⟨⟩⟩ mem Q X ⟨cfg, s, eT, R, rfl, hCfg, hInv, hm, hop, hwf, hdec, hQ⟩
-  unfold Func.wp rw_opt_gate_body
+  dsimp only [Func.wp, rw_opt_gate_body]
   obtain ⟨ha0, hb0, ea0, eb0, hga0, hgb0, hgAnd, hgXor, hgBeq, hgOr⟩ :=
     decode_gate_eq hInv hop.1 hop.2 hwf hdec
   have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe; have hndLen := hInv.outNdLen
@@ -878,7 +898,7 @@ public theorem rw_opt_ite_wp (Γ : Env)
     ∀ xs m Q X, rwOptIteSpec xs m Q X → Func.wp Γ rw_opt_ite_body xs m Q X := by
   rintro ⟨stPtr, d0, l0, r0, ⟨⟩⟩ mem Q X
     ⟨cfg, s, ed0, el0, er0, R, rfl, hCfg, hInv, hm, hd0, hl0, hr0, hgd0, hgl0, hgr0, hQ⟩
-  unfold Func.wp rw_opt_ite_body
+  dsimp only [Func.wp, rw_opt_ite_body]
   have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe; have hndLen := hInv.outNdLen
   let fT : BVExpr.Assignment → Bool :=
     fun env => if ed0.eval env then el0.eval env else er0.eval env
@@ -1067,7 +1087,7 @@ public theorem rw_opt_ult_lsb_wp (Γ : Env)
     (hRaw : Γ.Has "rw_emit_raw" rwEmitRawSpec) :
     ∀ xs m Q X, rwOptUltLsbSpec xs m Q X → Func.wp Γ rw_opt_ult_lsb_body xs m Q X := by
   rintro ⟨stPtr, op, a, b, ⟨⟩⟩ mem Q X ⟨cfg, s, eT, R, rfl, hCfg, hInv, hm, hop, hwf, hdec, hQ⟩
-  unfold Func.wp rw_opt_ult_lsb_body
+  dsimp only [Func.wp, rw_opt_ult_lsb_body]
   obtain ⟨ha, aw, ea, hga, hwa, hUlt, hLsb⟩ := decode_ult_lsb_eq hInv hop hwf hdec
   have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe
   have hndLen := hInv.outNdLen; have hok0Len := hInv.ok0Len; have hok1Len := hInv.ok1Len

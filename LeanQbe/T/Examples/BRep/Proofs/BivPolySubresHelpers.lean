@@ -26,6 +26,9 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
+import LeanQbe.T.Examples.BRep.Proofs.BivPolyWallWp
+import LeanQbe.T.Examples.BRep.Proofs.CRealBridge
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.10b WP Combinators — Collins–Brown Subresultant PRS Helpers
@@ -53,44 +56,15 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.BivPoly
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.BRep.Proofs.BivPolyWallKit (arena_retire_pred bivPolyAt_mono
+  bivPolyAt_retire_to_empty bivPolyEmptySlot_pack fmpzPolyArrayAt_append fmpzPolyArrayAt_snoc
+  fmpzPolyArrayAt_split_idx fmpzPolyAt_to_withDom_slotCap fmpzPolySlot_to_withDom_slotCap
+  region24_init_slot withDom_atCap_to_at withDom_slotCap_to_slot)
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (creal_mul_zero)
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv24_add bv24_step bv24_zero bv_ofNat_toNat_lt
+  bv_sub_toNat n_lt64_of_56 n_sub_succ_lt region24_to_cells wp_ld wp_ld64)
 
 /-! ## 1. Private Arithmetic, WP, Heap, Arena, & `fmpz_poly` Helpers -/
-
-private theorem wp_ld64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {R : Mem 64 → Prop} {k : Val i64 → Expr Val Cont rs}
-    (h : (cell64 p v ⋆ R) m) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, loadVal_cell64 h, hk⟩
-
-private theorem wp_ld64_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem creal_mul_zero (x : CReal) : x * (0 : CReal) = (0 : CReal) := by
-  have h1 : x * 0 + x * 0 = x * 0 := by rw [← CReal.mul_add, CReal.add_zero]
-  have h2 := congrArg (· + -(x * 0)) h1
-  rwa [CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero] at h2
-
-private theorem n_lt64_of_56 {n : Nat} (h : n < 2 ^ 56) : n < 2 ^ 64 :=
-  Nat.lt_trans h (by decide)
-
-private theorem bv_ofNat_toNat_lt {n : Nat} (h : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
-private theorem n_sub_succ_lt {a b : Nat} (h : b < a) : a - (b + 1) < a - b :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self b)
-
-private theorem bv24_add (p : BitVec 64) (a b : Nat) :
-    p + BitVec.ofNat 64 (24 * a) + BitVec.ofNat 64 (24 * b) =
-      p + BitVec.ofNat 64 (24 * (a + b)) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.mul_add]
-
-private theorem bv24_step (p : BitVec 64) (k : Nat) :
-    p + BitVec.ofNat 64 (24 * k) + 24#64 = p + BitVec.ofNat 64 (24 * (k + 1)) := by
-  have h := bv24_add p k 1; simpa using h
-
-private theorem bv24_zero (p : BitVec 64) : p + BitVec.ofNat 64 (24 * 0) = p := by simp
 
 public theorem bv24_mul_eq (k : BitVec 64) :
     k * (24 : BitVec 64) = BitVec.ofNat 64 (24 * k.toNat) := by
@@ -118,10 +92,6 @@ private theorem bv_sub1_toNat {a : BitVec 64} (h : 0 < a.toNat) :
     (a - (1 : BitVec 64)).toNat = a.toNat - 1 :=
   BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
 
-private theorem bv_sub_toNat {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
-    (a - b).toNat = a.toNat - b.toNat :=
-  BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
-
 public theorem bv_add1_toNat {a : BitVec 64} (h : a.toNat + 1 < 2 ^ 64) :
     (a + (1 : BitVec 64)).toNat = a.toNat + 1 := by
   rw [BitVec.toNat_add, show ((1 : BitVec 64) : BitVec 64).toNat = 1 by decide,
@@ -135,41 +105,8 @@ public theorem bv_ofNat_sub1 {n : Nat} (h1 : 0 < n) (h2 : n < 2 ^ 56) :
   rw [bv_sub1_toNat (hn.symm ▸ h1), hn,
     bv_ofNat_toNat_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) h64)]
 
-private theorem region24_to_cells {p : BitVec 64} {m : Mem 64} (hm : region p 24 m) :
-    ∃ w0 w1 w2 : BitVec 64, (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2) m := by
-  obtain ⟨xs, hlen, hxs⟩ := region_to_array64 3 (by decide) hm
-  rcases xs with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;> simp at hlen
-  refine ⟨w0, w1, w2, ?_⟩
-  simp only [array64] at hxs
-  have h1 : p + 8 = p + 8#64 := rfl
-  have h2 : p + 8 + 8 = p + 16#64 := by rw [BitVec.add_assoc]; rfl
-  rw [h2, h1] at hxs; fperm hxs
-
 private theorem region24_to_bivEmptySlot {p : BitVec 64} {m : Mem 64} (hm : region p 24 m) :
     BivPolyEmptySlot p m := region24_to_cells hm
-
-private theorem region24_init_slot {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region p 24 ⋆ R) m) :
-    storeOk m i64 p ∧
-    storeOk (storeMem m i64 p 0#64) i64 (p + 8#64) ∧
-    storeOk (storeMem (storeMem m i64 p 0#64) i64 (p + 8#64) 0#64) i64 (p + 16#64) ∧
-    (FmpzPolySlot p ⋆ R)
-      (storeMem (storeMem (storeMem m i64 p 0#64) i64 (p + 8#64) 0#64) i64 (p + 16#64) 0#64) := by
-  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, hr, hm2⟩
-  obtain ⟨w0, w1, w2, hcells⟩ := region24_to_cells hr
-  have hflat : (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆ R) m := by
-    have h0 := sep_iff.mpr ⟨m1, m2, hu, hd, hcells, hm2⟩; fperm h0
-  obtain ⟨hst0, hm1⟩ := store_cell64 0#64 (fperm% hflat : (cell64 p w0 ⋆ _) m)
-  let m1' := storeMem m i64 p 0#64
-  obtain ⟨hst1, hm2'⟩ := store_cell64 0#64 (fperm% hm1 : (cell64 (p + 8#64) w1 ⋆ _) m1')
-  let m2' := storeMem m1' i64 (p + 8#64) 0#64
-  obtain ⟨hst2, hm3⟩ := store_cell64 0#64 (fperm% hm2' : (cell64 (p + 16#64) w2 ⋆ _) m2')
-  let m3' := storeMem m2' i64 (p + 16#64) 0#64
-  refine ⟨hst0, hst1, hst2, ?_⟩
-  have h0 : ((cell64 p 0#64 ⋆ cell64 (p + 8#64) 0#64 ⋆ cell64 (p + 16#64) 0#64) ⋆ R) m3' := by
-    fperm hm3
-  rcases sep_iff.mp h0 with ⟨ma, mb, hua, hda, hma, hmb⟩
-  exact sep_iff.mpr ⟨ma, mb, hua, hda, fmpzPolyEmptySlot_to_slot ⟨0#64, hma⟩, hmb⟩
 
 public theorem subres_init_4slots {p0 p1 p2 p3 : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (region p0 24 ⋆ region p1 24 ⋆ region p2 24 ⋆ region p3 24 ⋆ R) m) :
@@ -200,15 +137,6 @@ public theorem subres_init_4slots {p0 p1 p2 p3 : BitVec 64} {R : Mem 64 → Prop
     (R := FmpzPolySlot p0 ⋆ FmpzPolySlot p1 ⋆ FmpzPolySlot p2 ⋆ R) (by fperm hm3)
   exact ⟨a0, a1, a2, b0, b1, b2, c0, c1, c2, d0, d1, d2, by fperm hm4⟩
 
-private theorem arena_retire_pred {arenaPtr : BitVec 64} {ar : ArenaState}
-    {P R : Mem 64 → Prop} {m : Mem 64} (hArWf : ar.Wf)
-    (hm : (FlintArenaAt arenaPtr ar ⋆ P ⋆ R) m) :
-    ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (FlintArenaAt arenaPtr ar' ⋆ R) m := by
-  obtain ⟨D, hD⟩ := withDom_intro (by fperm hm : (P ⋆ (FlintArenaAt arenaPtr ar ⋆ R)) m)
-  have hM := withDom_toMemDom hD
-  exact ⟨ar.retire D, ArenaState.Wf.retire hArWf, ArenaState.Extends.retire ar D,
-    arena_absorb_memDom (by fperm hM)⟩
-
 public theorem ctx_retire_pred {ctxPtr : BitVec 64} {st : PoolState} {ar : ArenaState}
     {P R : Mem 64 → Prop} {m : Mem 64} (hArWf : ar.Wf)
     (hm : (FlintPolyCtxAt ctxPtr st ar ⋆ P ⋆ R) m) :
@@ -221,45 +149,6 @@ public theorem ctx_retire_pred {ctxPtr : BitVec 64} {st : PoolState} {ar : Arena
   exact ⟨ar', hAr'Wf, hExt,
     flintPolyCtx_repack (poolPtr := poolPtr) (arenaPtr := arenaPtr) (m := m) (by fperm hRet)⟩
 
-private theorem fmpzPolyArrayAt_append {st : PoolState} (p : BitVec 64) (A B : BivZPoly) :
-    FmpzPolyArrayAt st p (A ++ B) =
-      (FmpzPolyArrayAt st p A ⋆ FmpzPolyArrayAt st (p + BitVec.ofNat 64 (24 * A.length)) B) := by
-  induction A generalizing p with
-  | nil =>
-    funext m; apply propext
-    simp only [List.nil_append, List.length_nil, bv24_zero, FmpzPolyArrayAt]
-    constructor <;> intro h <;> fperm h
-  | cons c cs ih =>
-    funext m; apply propext
-    simp only [List.cons_append, List.length_cons, FmpzPolyArrayAt, ih (p + 24#64)]
-    have hp : p + 24#64 + BitVec.ofNat 64 (24 * cs.length) =
-        p + BitVec.ofNat 64 (24 * (cs.length + 1)) := by
-      have := bv24_add p 1 cs.length; simpa [Nat.add_comm] using this
-    rw [hp]
-    constructor <;> intro h <;> fperm h
-
-private theorem fmpzPolyArrayAt_snoc {st : PoolState} (p : BitVec 64) (A : BivZPoly)
-    (c : FmpzPoly) :
-    FmpzPolyArrayAt st p (A ++ [c]) =
-      (FmpzPolyArrayAt st p A ⋆ FmpzPolyAt st (p + BitVec.ofNat 64 (24 * A.length)) c) := by
-  rw [fmpzPolyArrayAt_append]
-  funext m; apply propext; simp only [FmpzPolyArrayAt]
-  constructor <;> intro h <;> fperm h
-
-private theorem fmpzPolyArrayAt_split_idx {st : PoolState} (p : BitVec 64) {F : BivZPoly}
-    {i : Nat} (hi : i < F.length) :
-    FmpzPolyArrayAt st p F =
-      (FmpzPolyArrayAt st p (F.take i) ⋆
-       FmpzPolyAt st (p + BitVec.ofNat 64 (24 * i)) (F[i]'hi) ⋆
-       FmpzPolyArrayAt st (p + BitVec.ofNat 64 (24 * (i + 1))) (F.drop (i + 1))) := by
-  have hsp : F = F.take i ++ (F[i]'hi :: F.drop (i + 1)) := by
-    have h1 := (List.take_append_drop i F).symm
-    rw [List.drop_eq_getElem_cons hi] at h1; exact h1
-  have h1 := congrArg (FmpzPolyArrayAt st p) hsp
-  rw [h1, fmpzPolyArrayAt_append, List.length_take_of_le (Nat.le_of_lt hi)]
-  funext m; apply propext; simp only [FmpzPolyArrayAt, bv24_step]
-  constructor <;> intro h <;> fperm h
-
 private theorem fmpzPolyArrayAt_mono {st st' : PoolState} (hExt : st.Extends st') :
     ∀ {p : BitVec 64} {F : BivZPoly} {m : Mem 64},
       FmpzPolyArrayAt st p F m → FmpzPolyArrayAt st' p F m
@@ -267,39 +156,6 @@ private theorem fmpzPolyArrayAt_mono {st st' : PoolState} (hExt : st.Extends st'
   | _, _ :: _, _, hm => by
     rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, h1, h2⟩
     exact sep_iff.mpr ⟨m1, m2, hu, hd, FmpzPolyAt.mono hExt h1, fmpzPolyArrayAt_mono hExt h2⟩
-
-private theorem bivPolyAt_mono {st st' : PoolState} {p : BitVec 64} {F : BivZPoly}
-    {m : Mem 64} (hExt : st.Extends st') (hm : BivPolyAt st p F m) : BivPolyAt st' p F m := by
-  rcases hm with ⟨hN, cPtr, alloc, hLe, h56, hB⟩
-  refine ⟨hN, cPtr, alloc, hLe, h56, ?_⟩
-  fsep_apply [fmpzPolyArrayAt_mono hExt] at hB
-  fperm hB
-
-private theorem fmpzPolyAt_to_withDom_slotCap {st : PoolState} {p : BitVec 64} {P : FmpzPoly}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (FmpzPolyAt st p P ⋆ R) m) :
-    ∃ (al : Nat) (D : BitVec 64 → Prop), (WithDom (FmpzPolySlotCap p al) D ⋆ R) m := by
-  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, hP, hm2⟩
-  obtain ⟨al, hcap⟩ := fmpzPolyAt_to_atCap hP
-  obtain ⟨D, hD⟩ := withDom_intro
-    (sep_iff.mpr ⟨m1, m2, hu, hd, fmpzPolyAtCap_to_slotCap hcap, hm2⟩)
-  exact ⟨al, D, hD⟩
-
-private theorem fmpzPolySlot_to_withDom_slotCap {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (FmpzPolySlot p ⋆ R) m) :
-    ∃ (al : Nat) (D : BitVec 64 → Prop), (WithDom (FmpzPolySlotCap p al) D ⋆ R) m := by
-  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, ⟨al, hcap⟩, hm2⟩
-  obtain ⟨D, hD⟩ := withDom_intro (sep_iff.mpr ⟨m1, m2, hu, hd, hcap, hm2⟩)
-  exact ⟨al, D, hD⟩
-
-private theorem withDom_atCap_to_at {st : PoolState} {p : BitVec 64} {P : FmpzPoly}
-    {al : Nat} {D : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (WithDom (FmpzPolyAtCap st p P al) D ⋆ R) m) : (FmpzPolyAt st p P ⋆ R) m :=
-  sep_mono (fun _ h => fmpzPolyAtCap_to_at h) (withDom_elim hm)
-
-private theorem withDom_slotCap_to_slot {p : BitVec 64} {al : Nat}
-    {D : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (WithDom (FmpzPolySlotCap p al) D ⋆ R) m) : (FmpzPolySlot p ⋆ R) m :=
-  sep_mono (fun _ h => fmpzPolySlotCap_to_slot h) (withDom_elim hm)
 
 public theorem fmpzPolyAt_to_slot_sep {st : PoolState} {p : BitVec 64} {P : FmpzPoly}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (FmpzPolyAt st p P ⋆ R) m) :
@@ -313,32 +169,6 @@ public theorem fmpzPolyEmptySlot_to_slot_sep {p : BitVec 64} {R : Mem 64 → Pro
 private theorem fmpzPolyAt_isNormal {st : PoolState} {p : BitVec 64} {P : FmpzPoly}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (FmpzPolyAt st p P ⋆ R) m) : zPolyIsNormal P := by
   rcases sep_iff.mp hm with ⟨_, _, _, _, h1, _⟩; exact h1.1
-
-private theorem bivPolyEmptySlot_pack {p c l a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (cell64 p c ⋆ cell64 (p + 8#64) l ⋆ cell64 (p + 16#64) a ⋆ R) m) :
-    (BivPolyEmptySlot p ⋆ R) m := by
-  have h0 : ((cell64 p c ⋆ cell64 (p + 8#64) l ⋆ cell64 (p + 16#64) a) ⋆ R) m := by fperm hm
-  rcases sep_iff.mp h0 with ⟨m1, m2, hu, hd, hm1, hm2⟩
-  exact sep_iff.mpr ⟨m1, m2, hu, hd, ⟨c, l, a, hm1⟩, hm2⟩
-
-private theorem bivPolyAt_retire_to_empty {ctxPtr p : BitVec 64} {st : PoolState}
-    {ar : ArenaState} {F : BivZPoly} {R : Mem 64 → Prop} {m : Mem 64} (hArWf : ar.Wf)
-    (hm : (FlintPolyCtxAt ctxPtr st ar ⋆ BivPolyAt st p F ⋆ R) m) :
-    ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧
-      (FlintPolyCtxAt ctxPtr st ar' ⋆ BivPolyEmptySlot p ⋆ R) m := by
-  have hmB : (BivPolyAt st p F ⋆ (FlintPolyCtxAt ctxPtr st ar ⋆ R)) m := by fperm hm
-  rcases sep_iff.mp hmB with ⟨mB, mR, huB, hdB, ⟨_, cPtr, alloc, _, _, hB⟩, hmR⟩
-  have hFlat : (FlintPolyCtxAt ctxPtr st ar ⋆
-      (FmpzPolyArrayAt st cPtr F ⋆
-        FmpzPolySlotsAt (cPtr + BitVec.ofNat 64 (24 * F.length)) (alloc - F.length)) ⋆
-      (cell64 p cPtr ⋆ cell64 (p + 8#64) (BitVec.ofNat 64 F.length) ⋆
-       cell64 (p + 16#64) (BitVec.ofNat 64 alloc) ⋆ R)) m := by
-    have h0 := sep_iff.mpr ⟨mB, mR, huB, hdB, hB, hmR⟩; fperm h0
-  obtain ⟨ar', hAr'Wf, hExt, hRet⟩ := ctx_retire_pred hArWf hFlat
-  have hEm := bivPolyEmptySlot_pack (fperm% hRet :
-    (cell64 p cPtr ⋆ cell64 (p + 8#64) (BitVec.ofNat 64 F.length) ⋆
-     cell64 (p + 16#64) (BitVec.ofNat 64 alloc) ⋆ _) m)
-  exact ⟨ar', hAr'Wf, hExt, fperm% hEm⟩
 
 public theorem bivPolyAt_load_len {st : PoolState} {p : BitVec 64} {F : BivZPoly}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (BivPolyAt st p F ⋆ R) m) :
@@ -1104,7 +934,7 @@ private theorem wp_subres_div_arr_oom {Γ : Env} {Q : Post [i64]} {X : XPost}
       fsep_apply [fmpzPolyAt_to_slot (p := tmpPtr)] at hm2
       exact hOk st1 ar2 Qp m2 hSt1Wf hStS1 hAr2Wf (ArenaState.Extends.trans hArS1 hArS2) hQpMul
         (fperm% hm2))
-  refine wp_ld64_eq hLd1 ?_; fsteps_straight; refine wp_ld64_eq hLd2 ?_; fsteps_straight
+  refine wp_ld hLd1 ?_; fsteps_straight; refine wp_ld hLd2 ?_; fsteps_straight
   exact hCall
 
 public theorem wp_subres_pow_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -1417,13 +1247,13 @@ public theorem wp_subres_div_r_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
             Nat.le_antisymm (Nat.le_of_lt_succ h1') (Nat.le_of_not_lt hlt)
           subst heq; rw [List.getElem_append_right (hRdivLen ▸ Nat.le_refl _)]
           simp only [hRdivLen, Nat.sub_self, List.getElem_cons_zero]; exact ⟨hcjN, hcjMul⟩
-      · intro _ hJoinJ; fsteps_straight; refine wp_ld64_eq hLdRCJ ?_; fsteps_straight
+      · intro _ hJoinJ; fsteps_straight; refine wp_ld hLdRCJ ?_; fsteps_straight
         apply wp_zpoly_is_zero_sep hIsZero hStJWf (by fperm hmJSp)
         · intro hElem0; fguard; fsteps_straight
           refine hJoinJ mJ ⟨stJ, arJ, [], hStJWf, hStJExt, hArJWf, hArJExt, rfl,
             by rw [hElem0]; simp [zPolyMul, zPolyMulRaw, zPolyNormalise], ?_⟩
           rw [fmpzPolyArrayAt_snoc, hRdivLen]; rw [hElem0, bv24_mul_eq] at hmJSp; fperm hmJSp
-        · intro _; fguard; fsteps_straight; refine wp_ld64_eq hLdRCJ ?_; fsteps_straight
+        · intro _; fguard; fsteps_straight; refine wp_ld hLdRCJ ?_; fsteps_straight
           let RFj : PoolState → Mem 64 → Prop := fun st_ =>
             cell64 (rPtr + 8#64) (BitVec.ofNat 64 Rcur.length) ⋆
             cell64 (rPtr + 16#64) (BitVec.ofNat 64 raCap) ⋆ FmpzPolyArrayAt st_ rcPtr Rdiv ⋆
@@ -1771,7 +1601,7 @@ public theorem wp_subres_base_b1 {Γ : Env} {Q : Post [i64]} {X : XPost}
       hResPInt, hResPEv, hmP⟩
     dsimp only [loadField8]; fsteps_straight
     obtain ⟨_, _, hLdALenP⟩ := bivPolyAt_load_len (fperm% hmP : (BivPolyAt stP aPtr A0 ⋆ _) mP)
-    refine wp_ld64_eq hLdALenP ?_; fsteps_straight
+    refine wp_ld hLdALenP ?_; fsteps_straight
     fguard => hpLt hpGe
     · fsteps_straight
       have hpLtNat : p.toNat < A0.length - 1 := by rwa [hA0Sub1] at hpLt
@@ -1808,7 +1638,6 @@ public theorem wp_subres_base_b1 {Γ : Env} {Q : Post [i64]} {X : XPost}
     exact hJP 0#64 mO1 ⟨Nat.zero_le _, st, arO1, zPolyOne, hStWf, PoolState.Extends.refl st,
       hArO1Wf, hArO1S, fun n => by rw [evalZPolyInt_one, BitVec.toNat_zero]; rfl,
       fun s => by rw [evalZPolyCReal_one, BitVec.toNat_zero, crealPow_zero], fperm% hmO1⟩
-
 
 #assert_std3 bv24_mul_eq
 #assert_std3 bv_ult_eq_true_lt

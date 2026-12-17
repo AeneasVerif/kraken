@@ -251,10 +251,10 @@ public theorem region_to_cell64 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 6
 public theorem tls13BothRo_cert_verify_labels {ro : RoState} (hRo : Tls13BothRo ro) :
     ∃ (sPtr cPtr : BitVec 64) (R_s R_c : Mem 64 → Prop),
       ro.addr
-        "__cpp0_ro_LeanQbe_T_Examples_BoringSsl_Src_Ssl_Tls13Both_bssl_tls13_both_4ca93eb6_str_0"
+        "__cpp0_ro_LeanQbe_T_Examples_BoringSsl_Src_Ssl_Tls13Both_bssl_tls13_both_9d2e4b51_str_0"
         = some sPtr ∧
       ro.addr
-        "__cpp0_ro_LeanQbe_T_Examples_BoringSsl_Src_Ssl_Tls13Both_bssl_tls13_both_4ca93eb6_str_1"
+        "__cpp0_ro_LeanQbe_T_Examples_BoringSsl_Src_Ssl_Tls13Both_bssl_tls13_both_9d2e4b51_str_1"
         = some cPtr ∧
       (Eq ((CbsCbb.asciiBytes "TLS 1.3, server CertificateVerify").At sPtr) ⋆ R_s) ro.mem ∧
       (Eq ((CbsCbb.asciiBytes "TLS 1.3, client CertificateVerify").At cPtr) ⋆ R_c) ro.mem := by

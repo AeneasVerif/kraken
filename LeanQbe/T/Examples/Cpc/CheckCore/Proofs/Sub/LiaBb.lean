@@ -10,17 +10,10 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.StepInv
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.DagProj
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubLink
-import LeanQbe.T.Examples.GrindCheckers.Linarith.Bytes
-import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofs
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
@@ -293,20 +286,27 @@ private theorem bb_path_match_close {cert : List UInt8} {pathWs : List (BitVec 6
   · refine Or.inr ⟨by rw [hvc]; rfl, hpath.symm ▸ List.mem_map.mpr ⟨d, List.mem_range.mpr hdLt, ?_⟩⟩
     rw [hpv, hd1, ← hcc]; rfl
 
+private theorem wp_let_tail2 {α β : Type} {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {f : α → β → Expr Val Cont [i64]} {a : α} {b : β}
+    (h : ∀ k1 k2, a = k1 → b = k2 → wp Γ Q X (f k1 k2) m) : wp Γ Q X (f a b) m := h a b rfl rfl
+private theorem wp_let_tail3 {α β γ : Type} {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {f : α → β → γ → Expr Val Cont [i64]} {a : α} {b : β} {c : γ}
+    (h : ∀ k1 k2 k3, a = k1 → b = k2 → c = k3 → wp Γ Q X (f k1 k2 k3) m) :
+    wp Γ Q X (f a b c) m := h a b c rfl rfl rfl
 private theorem cpc_match_bb_path_bound_cap_wp (Γ : Env)
     (hAuxRd32 : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
     (hAuxRd64 : Γ.Has "cpc_aux_rd64" cpcAuxRd64Spec) :
     ∀ xs m Q X, cpcMatchBbPathBoundCapSpec xs m Q X →
       Func.wp Γ cpc_match_bb_path_bound_body xs m Q X := by
   rintro ⟨pathPtr, depthBv, vmapPtr, nVarsBv, hypPtr, ⟨⟩⟩ m Q X
-    ⟨certPtr, cert, vmapOff, hypOff, hypBs, h, pathWs, path, F,
-     hcertFit, _hpathFit, hdepLe, h3dLe, _hnvPos, hnvLe, hvmapPtr, hvmapEnd,
-     hhypPtr, hhypEnd, hhypSlice, hdec, hpathEq, _hdir01, hm, hQ⟩
+    ⟨certPtr, cert, vmapOff, hypOff, hypBs, h, pathWs, path, F, hcertFit, _hpathFit, hdepLe, h3dLe,
+     _hnvPos, hnvLe, hvmapPtr, hvmapEnd, hhypPtr, hhypEnd, hhypSlice, hdec, hpathEq, _hdir01, hm,
+     hQ⟩
   have herr0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl) (fun hc => absurd hc (by decide))
   have hmCert : (bytes certPtr cert ⋆ (array (t := i64) pathPtr pathWs ⋆ F)) m := by fperm hm
   have hmPath : (array (t := i64) pathPtr pathWs ⋆ (bytes certPtr cert ⋆ F)) m := by fperm hm
   have h8 : 8 ≤ hypBs.length := decodeOneLfkHyp_ge8 hdec
-  unfold Func.wp cpc_match_bb_path_bound_body; fsteps_straight
+  dsimp only [Func.wp, cpc_match_bb_path_bound_body]; fsteps_straight
   refine wp_call_aux_rd64_off hAuxRd64 hhypPtr (offN := 0) rfl hcertFit
     (Nat.le_trans (Nat.add_le_add_left h8 hypOff) hhypEnd) hmCert ?_
   rw [Nat.add_zero]; generalize hhhDef : auxRd64 cert hypOff = hhdrBv
@@ -407,13 +407,12 @@ public theorem cpc_match_bb_path_bound_wp (Γ : Env)
     (hAuxRd32 : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
     (hAuxRd64 : Γ.Has "cpc_aux_rd64" cpcAuxRd64Spec) :
     ∀ xs m Q X, cpcMatchBbPathBoundSpec xs m Q X →
-      Func.wp Γ cpc_match_bb_path_bound_body xs m Q X := by
-  rintro xs m Q X ⟨certPtr, cert, vmapOff, hypOff, hypBs, h, pathWs, path, F,
-    hc, hp, hd, h3, h0, hle, hvp, hve, hhp, hhe, hhs, hdec, hpe, hdir, hm, hQ⟩
-  exact cpc_match_bb_path_bound_cap_wp Γ hAuxRd32 hAuxRd64 xs m Q X
-    ⟨certPtr, cert, vmapOff, hypOff, hypBs, h, pathWs, path, F,
-     hc, hp, hd, h3, h0, Nat.le_trans hle (by decide), hvp, hve, hhp, hhe, hhs, hdec,
-     hpe, hdir, hm, hQ⟩
+      Func.wp Γ cpc_match_bb_path_bound_body xs m Q X := fun xs m Q X
+    ⟨certPtr, cert, vmapOff, hypOff, hypBs, h, pathWs, path, F, hc, hp, hd, h3, h0, hle, hvp, hve,
+      hhp, hhe, hhs, hdec, hpe, hdir, hm, hQ⟩ =>
+  cpc_match_bb_path_bound_cap_wp Γ hAuxRd32 hAuxRd64 xs m Q X
+    ⟨certPtr, cert, vmapOff, hypOff, hypBs, h, pathWs, path, F, hc, hp, hd, h3, h0,
+     Nat.le_trans hle (by decide), hvp, hve, hhp, hhe, hhs, hdec, hpe, hdir, hm, hQ⟩
 
 /-! ## 4. `cpc_check_bb_leaf_wp` (`12`) -/
 
@@ -860,6 +859,23 @@ private def BbLeafHypJust (d : DagView) (premTerms : List TermId) (concl : TermI
    bbPathBoundMatchesHyp
     (auxVmapTids (cert.drop (auxOff + vmapOff)) 1 (nVars - 1)) path hyp)
 
+private c0_subexpr_slice! bbLeafSlice from cpc_check_bb_leaf_body at []
+  cut [kLeafIter at [after_call "cpc_cert_aux_off", after_call "cpc_aux_rd32",
+         after_call "cpc_aux_rd32", after_call "cpc_aux_rd32", after_call "cpc_aux_rd32",
+         to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
+         to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_group, body 0,
+         after_call "cpc_aux_rd64", after_call "cpc_aux_rd64", to_jnz, jnzF, to_jnz, jnzF,
+         to_jnz, jnzF, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_jnz, jnzF,
+         after_call "cpc_aux_rd32", to_jnz, jnzF, after_call "cpc_validate_vmap", to_jnz, jnzF,
+         to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_loop, body 0, to_jnz, jnzT],
+       kLeafFinish at [after_call "cpc_cert_aux_off", after_call "cpc_aux_rd32",
+         after_call "cpc_aux_rd32", after_call "cpc_aux_rd32", after_call "cpc_aux_rd32",
+         to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
+         to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_group, body 0,
+         after_call "cpc_aux_rd64", after_call "cpc_aux_rd64", to_jnz, jnzF, to_jnz, jnzF,
+         to_jnz, jnzF, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_jnz, jnzF,
+         after_call "cpc_aux_rd32", to_jnz, jnzF, after_call "cpc_validate_vmap", to_jnz, jnzF,
+         to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_loop, body 0, to_jnz, jnzF]]
 public theorem cpc_check_bb_leaf_wp (Γ : Env)
     (hAuxOff : Γ.Has "cpc_cert_aux_off" cpcCertAuxOffSpec)
     (hAuxRd32 : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
@@ -868,14 +884,11 @@ public theorem cpc_check_bb_leaf_wp (Γ : Env)
     (hJust : Γ.Has "cpc_justify_lfk_hyp" cpcJustifyLfkHypSpec)
     (hPath : Γ.Has "cpc_match_bb_path_bound" cpcMatchBbPathBoundCapSpec)
     (hLfk : Γ.Has "lfk_check_bytes" lfkCheckBytesSpec) :
-    ∀ xs m Q X, cpcCheckBbLeafSpec xs m Q X →
-      Func.wp Γ cpc_check_bb_leaf_body xs m Q X := by
+    ∀ xs m Q X, cpcCheckBbLeafSpec xs m Q X → Func.wp Γ cpc_check_bb_leaf_body xs m Q X := by
   rintro ⟨workPtr, stepPtr, nodePtr, pathPtr, depthBv, leafWork, ⟨⟩⟩ m Q X
-    ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen,
-     in0, cert, p, rom, c, allSorts, allSyms, allNodes, stepIdx, pos,
-     ws, s, premTerms, nodeOff, pathWs, path, leafRem, F,
-     hstepPtr, hact, hnodePtr, hnodeEnd, hdepLe, hpwLen, hpathLe, hlwGe, hlwSum,
-     hpathEq, hdir01, hm, hQ⟩
+    ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c, allSorts, allSyms,
+     allNodes, stepIdx, pos, ws, s, premTerms, nodeOff, pathWs, path, leafRem, F, hstepPtr, hact,
+     hnodePtr, hnodeEnd, hdepLe, hpwLen, hpathLe, hlwGe, hlwSum, hpathEq, hdir01, hm, hQ⟩
   let d : DagView := ⟨p, c⟩; let wl := computeWorkLayout p.header.nNodes.toNat c.header
   let auxOff := c.header.layout.auxOff; let auxBytes := c.header.auxBytes.toNat
   have herr0 : ∀ m', BbLeafMem in0Ptr certPtr workPtr pathPtr leafWork in0 cert
@@ -894,7 +907,9 @@ public theorem cpc_check_bb_leaf_wp (Γ : Env)
   have hauxBytesBvN : (BitVec.setWidth 64 ch.aux_bytes).toNat = auxBytes := by
     have : ch.toWire.auxBytes.toNat = ch.aux_bytes.toNat := rfl
     rw [bv32_setWidth64_toNat, ← this, ← hcHdr]
-  unfold Func.wp cpc_check_bb_leaf_body; frecipe bb_st hmSt; rw [hstCert]
+  fsplit_wp bbLeafSlice_eq
+  refine wp_let_tail2 fun kLeafIter kLeafFinish hkLeafIter hkLeafFinish => ?_
+  unfold bbLeafSlice; frecipe bb_st hmSt; rw [hstCert]
   fsteps_straight; c0_hcall hAuxOff
   refine ⟨cert, _, hcf, hcertFit, hmCert, ?_⟩; rw [← hcHdr]; frecipe bb_ch ch hmCh
   have rdN : ∀ (o : Nat) {a : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont [i64]},
@@ -1074,7 +1089,7 @@ public theorem cpc_check_bb_leaf_wp (Γ : Env)
   rcases hx with ⟨hhiLe, hposLe, hmL, hs, hhsLen, hhsStart, hhsEnd, hhsChain, hhsAll⟩
   (try dsimp only [Blocks.get]); fsteps_straight
   refine wp_jnz_split' (fun hhiLtB => ?_) (fun hhiGeB => ?_)
-  · have hhiLt : hi.toNat < nHypsBv.toNat := cpc_bv_ult_true hhiLtB
+  · rw [← hkLeafIter]; have hhiLt : hi.toNat < nHypsBv.toNat := cpc_bv_ult_true hhiLtB
     have herr0L : Q (0#64, ()) ml := herr0 ml hmL; fguard_ok herr0L => hposLtB
     have hposLt : posW.toNat < lpLenBv.toNat / 8 := by
       change posW.toNat < plenWBv.toNat at hposLtB; rwa [hplenWN] at hposLtB
@@ -1207,7 +1222,8 @@ public theorem cpc_check_bb_leaf_wp (Γ : Env)
         exact hJk mlJ ⟨hmJ, Or.inl hj⟩
       · fsteps_straight
         exact hJk ml ⟨hmL, Or.inr (hhypMatch (hhyp01.resolve_left (of_decide_eq_false hhoNeB)))⟩
-  · have hhiEq : hi.toNat = nHypsBv.toNat := Nat.le_antisymm hhiLe (cpc_bv_ult_false hhiGeB)
+  · rw [← hkLeafFinish]
+    have hhiEq : hi.toNat = nHypsBv.toNat := Nat.le_antisymm hhiLe (cpc_bv_ult_false hhiGeB)
     have herr0L : Q (0#64, ()) ml := herr0 ml hmL; fguard_ok herr0L => hposEqB
     have hposEq : posW.toNat = lpLenBv.toNat / 8 := by rw [hposEqB, hplenWN]
     rcases bb_leaf_lfk_mem_pack (auxOff := auxOff) (lpOff := lpOffBv.toNat)
@@ -1924,18 +1940,31 @@ local fc_recipe! bb_push6 (stNew dIdx dLt kv dir child) := "
   fsteps_straight; refine wp_store_ds hm5 (idx := (spBv).toNat) (w := 0#64)
     (by simp [hdsL, hspLt32]) rfl hpDsS fun m6 hm6 => ?_"
 
+private c0_subexpr_slice! bbSubSlice from cpc_check_sub_lia_bb_body at []
+  cut [kBbExit at [after_call "cpc_cert_aux_off", to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
+         after_call "cpc_rd_u32", after_call "cpc_rd_u32", after_call "cpc_rd_u32",
+         to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
+         to_loop, body 0, to_jnz, jnzF, to_jnz, jnzF, to_loop, body 0, to_group, body 0],
+       kBbTag0 at [after_call "cpc_cert_aux_off", to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
+         after_call "cpc_rd_u32", after_call "cpc_rd_u32", after_call "cpc_rd_u32",
+         to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
+         to_loop, body 0, to_jnz, jnzF, to_jnz, jnzF, to_loop, body 0, to_group, entry,
+         to_jnz, jnzT, to_jnz, jnzT, after_call "cpc_aux_rd32", to_group, entry, to_jnz, jnzT],
+       kBbTagNe0 at [after_call "cpc_cert_aux_off", to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
+         after_call "cpc_rd_u32", after_call "cpc_rd_u32", after_call "cpc_rd_u32",
+         to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
+         to_loop, body 0, to_jnz, jnzF, to_jnz, jnzF, to_loop, body 0, to_group, entry,
+         to_jnz, jnzT, to_jnz, jnzT, after_call "cpc_aux_rd32", to_group, entry, to_jnz, jnzF]]
 public theorem cpc_check_sub_lia_bb_wp (Γ : Env)
     (hRd32 : Γ.Has "cpc_rd_u32" cpcRdU32Spec) (hRd64 : Γ.Has "cpc_rd_u64" cpcRdU64Spec)
     (hNodeSp : Γ.Has "cpc_node_spack" cpcNodeSpackSpec)
     (hAuxOff : Γ.Has "cpc_cert_aux_off" cpcCertAuxOffSpec)
     (hAuxRd32 : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
     (hLeaf : Γ.Has "cpc_check_bb_leaf" cpcCheckBbLeafSpec) :
-    ∀ xs m Q X, cpcCheckSubLiaBbSpec xs m Q X →
-      Func.wp Γ cpc_check_sub_lia_bb_body xs m Q X := by
+    ∀ xs m Q X, cpcCheckSubLiaBbSpec xs m Q X → Func.wp Γ cpc_check_sub_lia_bb_body xs m Q X := by
   rintro ⟨workPtr, stepPtr, ⟨⟩⟩ m Q X
-    ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen,
-     in0, cert, p, rom, c, allSorts, allSyms, allNodes, stepIdx, pos,
-     ws, s, premTerms, F, hstepPtr, hact, hm, hQ⟩
+    ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c, allSorts, allSyms,
+     allNodes, stepIdx, pos, ws, s, premTerms, F, hstepPtr, hact, hm, hQ⟩
   let d : DagView := ⟨p, c⟩; let wl := computeWorkLayout p.header.nNodes.toNat c.header
   let remScr := workLen.toNat - wl.scratchOff
   let totNodes := p.header.nNodes.toNat + c.header.nNodesX.toNat
@@ -1959,11 +1988,10 @@ public theorem cpc_check_sub_lia_bb_wp (Γ : Env)
   have hmPh := bytes_focus_probHdr hpf.1 hin0Le64 hmIn0
   have hmCh := bytes_focus_certHdr hcf.1 hcertLe64 hmCert
   have hmSh0 := bytes_focus_stepHdr (off := stepOff + 4 * pos) hshEnd hcertLe64 hmCert
-  rw [← hstepPtr] at hmSh0
-  obtain ⟨Rst, hmSt⟩ : ∃ Rst, (bytes workPtr ws.state.toBytes ⋆ Rst) m := by
-    have hmWs := hm; focus_slice .state at hmWs; (try dsimp only [Ws.Store.get] at hmWs); fperm hmWs
-  unfold Func.wp cpc_check_sub_lia_bb_body
-  frecipe bb_st hmSt; frecipe bb_st hmSt; rw [hstIn0, hstCert]
+  rw [← hstepPtr] at hmSh0; obtain ⟨Rst, hmSt⟩ := cpcWork_focus_state hm
+  fsplit_wp bbSubSlice_eq
+  refine wp_let_tail3 fun kBbExit kBbTag0 kBbTagNe0 hkBbExit hkBbTag0 hkBbTagNe0 => ?_
+  unfold bbSubSlice; frecipe bb_st hmSt; frecipe bb_st hmSt; rw [hstIn0, hstCert]
   fsteps_straight; c0_hcall hAuxOff
   refine ⟨cert, _, hcf, hcertFit, hmCert, ?_⟩; rw [← hcHdr]
   frecipe bb_ch ch hmCh; iterate 4 (frecipe bb_sh sh hmSh0)
@@ -2067,7 +2095,8 @@ public theorem cpc_check_sub_lia_bb_wp (Γ : Env)
     have herr0L : Q (0#64, ()) ml := herr0 ml (hUnCarv di ds pw ml hmL)
     refine wp_join0_same (spBv = 0#64 ∨ budBv = 0#64)
       (fun _ _ => by
-        (try dsimp only [Blocks.get]); fsteps_straight; refine wp_join_same (ts := [i64])
+        (try dsimp only [Blocks.get]); rw [← hkBbExit]
+        fsteps_straight; refine wp_join_same (ts := [i64])
           (fun y => (y.1 = 0#64 ∨ y.1 = 1#64) ∧ (y.1 = 1#64 → spBv = 0#64))
           (fun _ y hy => by
             rcases y with ⟨retV, ⟨⟩⟩; dsimp only at hy; rcases hy with ⟨hr01, hrImp⟩
@@ -2135,7 +2164,8 @@ public theorem cpc_check_sub_lia_bb_wp (Γ : Env)
         exact ihD (sp', dep', budBv - (1 : BitVec 64), ()) ml' hbudSub hP)
       (fun Js hJs => ?_)
     refine wp_jnz_split' (fun htag0B => ?_) (fun htagNe0B => ?_)
-    · have htag0 : auxRd32 cert (treeBase + 24 * idxBv.toNat) = 0#64 :=
+    · rw [← hkBbTag0]
+      have htag0 : auxRd32 cert (treeBase + 24 * idxBv.toNat) = 0#64 :=
         htagDef.trans (of_decide_eq_true htag0B)
       have hdepSp1 : depBv.toNat = spBv.toNat - 1 := by
         rcases (hInv.2.2.2.2 hspPos).2.2.2 with ⟨_, hd⟩ | ⟨_, _, hne, _⟩ | ⟨_, _, hne, _⟩
@@ -2185,7 +2215,8 @@ public theorem cpc_check_sub_lia_bb_wp (Γ : Env)
       have hspSubN : (spBv - (1 : BitVec 64)).toNat = spBv.toNat - 1 := cpc_bv64_sub1_toNat hspPos
       refine hJs (spBv - (1 : BitVec 64), depBv, ()) mlL ⟨di, ds, pw, hmL'', ?_⟩
       rw [hspSubN, hdepSp1]; exact bbSynDfsInv_pop hInv hspPos (Nat.le_of_eq hdepSp1.symm) hleafOk
-    · have htagNe : auxRd32 cert (treeBase + 24 * idxBv.toNat) ≠ 0#64 :=
+    · rw [← hkBbTagNe0]
+      have htagNe : auxRd32 cert (treeBase + 24 * idxBv.toNat) ≠ 0#64 :=
         htagDef ▸ of_decide_eq_false htagNe0B
       fsteps_straight; refine rdT 4 hnptrEq rfl (by decide) ?_
       fsteps_straight; refine rdT 8 hnptrEq rfl (by decide) ?_

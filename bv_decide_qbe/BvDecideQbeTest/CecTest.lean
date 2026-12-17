@@ -150,7 +150,6 @@ private def verifyWitnessKernelUnsat (_label : String) (e : BVLogicalExpr)
   return axNm
 
 private def runAllCore : CoreM Unit := do
-  let hasNatCec ← MetaM.run' hostHasNativeCecRealization
   -- 1. Check ZERO per-goal conclusion axioms across all 7 CEC theorems:
   --    `<= 256`-gate miters (`rca_eq_ks_8`) replay in-kernel (`<= std3`, 0 custom axioms),
   --    while `> 256`-gate miters (`16..128`-bit) certify via `runExec` (`cecProc`:
@@ -159,6 +158,8 @@ private def runAllCore : CoreM Unit := do
     ``rca_eq_ks_8, ``rca_eq_bk_16, ``cla_eq_csel_32,
     ``ks_eq_skl_64, ``bk_eq_hc_128, ``csa_ks_eq_bk_64, ``cskip_eq_lf_64
   ]
+  let vk ← isVerifiedKernelModeCore
+  let hasNatCec ← MetaM.run' hostHasNativeCecRealization
   let allAxs ← collectAxiomsBatch thms
   for ax in allAxs[0]! do
     if !stdAxioms.contains ax then
@@ -167,15 +168,18 @@ private def runAllCore : CoreM Unit := do
     let nm := thms[i]!
     let axs := allAxs[i]!
     checkAttestOrStd3AxiomList nm axs
-    if i > 0 then
+    if vk then
+      for ax in axs do
+        if !stdAxioms.contains ax then
+          throwError "expected 0 minted axioms (<= std3) in {nm}, found {ax}"
+    else if i > 0 then
       if hasNatCec then
         assertTrue s!"{nm}: expected LeanQbeAttest _native_obs (got {axs.toList})"
           (axs.any (·.toString.contains "_native_obs"))
       else
         assertTrue s!"{nm}: expected LeanQbeAttest _interp_obs (got {axs.toList})"
           (axs.any (·.toString.contains "_interp_obs"))
-  IO.println
-    s!"CEC tactic axiom audit OK ({thms.size} theorems, 0 per-goal conclusion axioms)"
+  IO.println s!"CEC tactic axiom audit OK (vk={vk}, {thms.size} theorems)"
 
   -- 1b. Verify `runExec` `cecProc` attestation (`maxKernelFraigGates := 0`), `.interpOnly`
   --     fallback via `runExec`, and shared `T2a` `checkBvpAriscaCertWithStats` (`ariscaProc`)
@@ -189,8 +193,11 @@ private def runAllCore : CoreM Unit := do
     | .unsat wit zeroAx =>
       assertTrue "maxKernelFraigGates=0 selects runExec witness" (!zeroAx)
       let axNm ← verifyWitnessKernelUnsat "cec_auto_16" eAdd16 wit
-      assertTrue "cec runExec minted LeanQbeAttest observation axiom"
-        (axNm.toString.contains "_native_obs" || axNm.toString.contains "_interp_obs")
+      if vk then
+        assertTrue "cec runExec minted 0 observation axioms (<= std3)" (axNm == .anonymous)
+      else
+        assertTrue s!"cec runExec minted observation axiom (got {axNm})"
+          (axNm.toString.contains "_native_obs" || axNm.toString.contains "_interp_obs")
     | _ => throwError "expected .unsat from solveBvpCecWithStats"
 
     -- Explicit `.interpOnly` fallback on `cecProc` via `runExec` (`0` Code.load calls)
@@ -207,8 +214,12 @@ private def runAllCore : CoreM Unit := do
     | .unsat witInterp zeroAxInterp =>
       assertTrue ".interpOnly maxKernelFraigGates=0 selects runExec witness" (!zeroAxInterp)
       let axInterp ← verifyWitnessKernelUnsat "cec_interp_4" eAdd4 witInterp
-      assertTrue ".interpOnly cec minted _interp_obs"
-        (axInterp.toString.contains "_interp_obs")
+      if vk then
+        assertTrue ".interpOnly cec minted 0 observation axioms (<= std3)"
+          (axInterp == .anonymous)
+      else
+        assertTrue s!".interpOnly cec minted _interp_obs (got {axInterp})"
+          (axInterp.toString.contains "_interp_obs")
     | _ => throwError "expected .unsat from .interpOnly solveBvpCecWithStats"
 
     -- Shared `T2a` `checkBvpAriscaCertWithStats` (`ariscaProc`, 0 Wasm execution)
@@ -225,8 +236,12 @@ private def runAllCore : CoreM Unit := do
     let some (t2aWit, _, _) ← checkBvpAriscaCertWithStats encRefl8.words artBA
       | throwError "expected T2a checkBvpAriscaCertWithStats to accept valid ART v1.5 miter cert"
     let arAxNm ← verifyWitnessKernelUnsat "arisca_check_refl8" eRefl8 t2aWit
-    assertTrue "T2a arisca_check runExec minted LeanQbeAttest observation axiom"
-      (arAxNm.toString.contains "_native_obs" || arAxNm.toString.contains "_interp_obs")
+    if vk then
+      assertTrue "T2a arisca_check runExec minted 0 observation axioms (<= std3)"
+        (arAxNm == .anonymous)
+    else
+      assertTrue s!"T2a arisca_check minted obs axiom (got {arAxNm})"
+        (arAxNm.toString.contains "_native_obs" || arAxNm.toString.contains "_interp_obs")
     -- Corrupt ART v1.5 certificate must be rejected with 0 minted axioms
     let attPreBad := countAttestObsAxioms (← getEnv)
     let badArt := artBA.set! 0 0xFF

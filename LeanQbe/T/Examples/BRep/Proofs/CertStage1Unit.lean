@@ -22,6 +22,7 @@ public import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckUnit
 
 /-!
 # Closed Whole-Module `ModuleOk` & `QbeUnit` for the 32-Function Pure-GPR B-Rep Kernel
@@ -48,6 +49,7 @@ open LeanQbe.T.Examples.BRep.Src.QuadricSurf
 open LeanQbe.T.Examples.BRep.Src.TopoName
 open LeanQbe.T.Examples.BRep.Src.CertStage1
 open LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckUnitKit (sat_of_sub)
 
 @[expose] public def brepCertStage1Specs : List SpecEntry :=
   brepTier0Specs ++
@@ -77,10 +79,6 @@ private theorem tableImpl_append {Γ : Env} :
       ⟨h1, tableImpl_append (Nat.succ.inj hlen) h1s h2⟩
   | [], _, _ :: _, _, hlen, _, _ => by simp at hlen
   | _ :: _, _, [], _, hlen, _, _ => by simp at hlen
-
-private theorem sat_of_sub {Γ : Env} {s1 s2 : List SpecEntry}
-    (h : Γ.Sat s2) (hSub : ∀ e, e ∈ s1 → e ∈ s2) : Γ.Sat s1 :=
-  fun e he => h e (hSub e he)
 
 public theorem brepCertStage1Mod_checkAcyclic : brepCertStage1Mod.checkAcyclic = true := by
   decide +kernel

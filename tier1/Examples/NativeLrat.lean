@@ -57,6 +57,7 @@ def runExecLrat (workLen : Nat) (cnfBytes prfBytes : ByteArray) :
 
 open LeanQbe.T.Native.Std3Guard in
 def auditLratDemo (posThms rejThms : List Name) : MetaM Unit := do
+  let vk ← LeanQbe.Attest.isVerifiedKernelMode
   let isNatObs (n : Name) : Bool :=
     (n.toString.splitOn "_native_obs").length > 1 &&
     (n.toString.splitOn "_native_obs_unpinned").length == 1
@@ -73,29 +74,40 @@ def auditLratDemo (posThms rejThms : List Name) : MetaM Unit := do
   unless rcRatRej == 0 do throwError "expected rc=0 on nvRatRejectOmitBytes, got {rcRatRej}"
   let imgs ← LeanQbe.Attest.loadedImages
   let expectNat := rejRes.mechanism matches .native _
-  if expectNat then
-    unless imgs == 1 do throwError "expected loadedImages=1 for {repr rejRes.mechanism}, got {imgs}"
+  if vk then
+    unless imgs == 0 do
+      throwError "expected loadedImages=0 for {repr rejRes.mechanism}, got {imgs}"
+  else if expectNat then
+    unless imgs == 1 do
+      throwError "expected loadedImages=1 for {repr rejRes.mechanism}, got {imgs}"
   else
-    unless imgs == 0 do throwError "expected loadedImages=0 for {repr rejRes.mechanism}, got {imgs}"
+    unless imgs == 0 do
+      throwError "expected loadedImages=0 for {repr rejRes.mechanism}, got {imgs}"
   for thm in posThms do
     let axs ← collectAxioms thm
-    if expectNat then
-      unless axs.any isNatObs && !axs.any isIntObs do
-        throwError "{thm}: expected _native_obs axiom, got {axs}"
-    else if rejRes.mechanism == .interp then
-      unless axs.any isIntObs && !axs.any isNatObs do
-        throwError "{thm}: expected _interp_obs axiom, got {axs}"
-    for ax in axs do
-      unless isObs ax || allowedStd3Axioms.contains ax do
-        throwError "{thm}: unexpected axiom {ax}"
+    if vk then
+      unless (axs.filter isObs).isEmpty do
+        throwError "{thm}: expected 0 obs axioms (<= std3), got {axs}"
+      for ax in axs do
+        unless allowedStd3Axioms.contains ax do throwError "{thm}: unexpected axiom {ax}"
+    else
+      if expectNat then
+        unless axs.any isNatObs && !axs.any isIntObs do
+          throwError "{thm}: expected _native_obs axiom, got {axs}"
+      else if rejRes.mechanism == .interp then
+        unless axs.any isIntObs && !axs.any isNatObs do
+          throwError "{thm}: expected _interp_obs axiom, got {axs}"
+      for ax in axs do
+        unless isObs ax || allowedStd3Axioms.contains ax do
+          throwError "{thm}: unexpected axiom {ax}"
   for thm in rejThms do
     let axs ← collectAxioms thm
     for ax in axs do
       unless allowedStd3Axioms.contains ax do
         throwError "{thm}: unexpected axiom {ax}"
   IO.println ("LratDemo (mechanism=" ++ s!"{repr rejRes.mechanism}" ++
-    s!", loadedImages={imgs}" ++
-    "): RUP+del & non-RUP RAT attested PASS (reject rc=" ++ s!"{rcRej},{rcRatRej}" ++ ")")
+    s!", loadedImages={imgs}, vk={vk}" ++
+    "): RUP+del & non-RUP RAT PASS (reject rc=" ++ s!"{rcRej},{rcRatRej}" ++ ")")
 
 end
 

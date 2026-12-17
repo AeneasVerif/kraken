@@ -87,35 +87,6 @@ private theorem rat_inBall_mid {mid rad : Rat} (hr : 0 ≤ rad) :
   · have := (Rat.add_le_add_left (c := mid)).mpr hr
     simpa [Rat.add_zero] using this
 
-private theorem wp_store2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {ctx v1 v2 : BitVec 64} {k : Expr Val Cont rs}
-    (h1 : storeOk m i64 (ctx + 8#64))
-    (h2 : storeOk (storeMem m i64 (ctx + 8#64) v1) i64 (ctx + 16#64))
-    (hk : wp Γ Q X k (storeMem (storeMem m i64 (ctx + 8#64) v1) i64 (ctx + 16#64) v2)) :
-    wp Γ Q X (.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 8)) fun p1 =>
-      .store (t := i64) (Arg.var v1) (Arg.var p1.1)
-        (.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 16)) fun p2 =>
-        .store (t := i64) (Arg.var v2) (Arg.var p2.1) k)) m := by
-  fsteps_straight; exact ⟨h1, by fsteps_straight; exact ⟨h2, hk⟩⟩
-
-private theorem wp_load64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {R : Mem 64 → Prop} {k : Val i64 → Expr Val Cont rs}
-    (hm : (cell64 p v ⋆ R) m) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m :=
-  ⟨v, loadVal_cell64 hm, hk⟩
-
-private theorem wp_ctx_loads {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {ctx s c : BitVec 64} {R : Mem 64 → Prop}
-    {k : Val i64 → Val i64 → Expr Val Cont rs}
-    (hm : (cell64 (ctx + 8#64) s ⋆ cell64 (ctx + 16#64) c ⋆ R) m)
-    (hk : wp Γ Q X (k s c) m) :
-    wp Γ Q X (.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 8)) fun p1 =>
-      .load i64 (Arg.var p1.1) fun v1 =>
-      .let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 16)) fun p2 =>
-      .load i64 (Arg.var p2.1) fun v2 => k v1 v2) m := by
-  fsteps_straight; refine wp_load64 (fperm% hm) ?_
-  fsteps_straight; exact wp_load64 (fperm% hm) hk
-
 private theorem arbCmpPair_extract {st : PoolState} {x y : BitVec 64} {vx vy : ArbVal}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (ArbCmpPair st x y vx vy ⋆ R) m) :
     ArbReads st m x vx ∧ ArbReads st m y vy := by

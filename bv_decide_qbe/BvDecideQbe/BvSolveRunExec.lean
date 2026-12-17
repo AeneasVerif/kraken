@@ -29,6 +29,8 @@ public meta import Tier1.Host
 public meta import Tier1.PostKit
 public meta import Lean.Elab.Tactic.Grind.Basic
 meta import LeanQbe.T.Native.Std3GuardElab
+import LeanQbe.T.Native.Qbe3WpElab
+meta import LeanQbe.T.Native.Qbe3WpElab
 
 /-!
 # `LeanQbeAttest`-Backed `bv_solve_bytes_buf` Dispatch (`BvDecideQbe.BvSolveRunExec`)
@@ -41,11 +43,17 @@ Bucket-1A `bvSolveBufUnit`, `0` `.imm` args, `opsDet = true`):
   doubling via minimal `ProbeSlices` (`3456 + 2 * (numAtoms + 1)` bytes).
 - Direct UNSAT goals (`tryDirectRunExec := true`) execute `runExec` once (`1×` solve, zero double
   execution) and roll back via `saveState`/`restoreState` on non-UNSAT (`rc ≠ 20`), guaranteeing
-  strictly `0` axioms on SAT/CEGAR/timeout/OOM and a single pinned `_native_obs` (or `_interp_obs`)
-  axiom lifted via `BvSolveBridge.unsat_of_bv_solve_buf_packed` on UNSAT.
+  strictly `0` axioms on SAT/CEGAR/timeout/OOM and zero minted observation axioms (`<= std3`)
+  via `Qbe3Wp` lifted by `BvSolveBridge.unsat_of_bv_solve_buf_packed` on UNSAT.
 -/
 
 set_option autoImplicit false
+
+/-- Register `bvSolveBufUnit_opsDet` for `O(1)` lookup in `Qbe3WpElab` (`483`-fn `bvSolveBufUnit`).
+-/
+@[qbe_ops_det] public theorem BvDecideQbe.BvSolveRunExec.bvSolveBufUnit_opsDet_reg :
+    LeanQbe.T.Examples.Native.NativeBvSolveProc.bvSolveBufUnit.mod.opsDet = true :=
+  LeanQbe.T.Examples.Native.NativeBvSolveProc.bvSolveBufUnit_opsDet
 
 public meta section
 

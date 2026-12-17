@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.MainGen
 public import LeanQbe.T.MainFlat
 public import LeanQbe.T.MainHints
+public import LeanQbe.T.InlinePlan
 public import LeanQbe.T.Native.Arena
 public import LeanQbe.T.Native.InterpVM
 public import LeanQbe.T.Native.VerifiedImage
@@ -107,12 +108,25 @@ def compileSummaryToDirs (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     throw "phoas-jit: rodata sections are not supported in standalone JIT"
   let fm := ms.fm
   let sigInfo ← checkEntrySig fm fnName
-  let flatFns := fm.fns.toList
-  if flatFns.isEmpty then
+  let flatFns0 := fm.fns.toList
+  if flatFns0.isEmpty then
     throw "phoas-jit: empty module"
-  for f in flatFns do
+  for f in flatFns0 do
     if !f.wfCheck then
       throw s!"phoas-jit: flat wfCheck failed for '{f.name}'"
+  let hasRegAbi (f : TFlatFn) : Bool :=
+    (I.assignArgs (lt.legalSig f.as)).isSome && (I.assignRets (lt.legalSig f.rs)).isSome
+  let flatFns :=
+    if flatFns0.all hasRegAbi then flatFns0
+    else
+      let badNames := flatFns0.filterMap fun f =>
+        if f.name != fnName && !hasRegAbi f then some f.name else none
+      if badNames.isEmpty then flatFns0
+      else
+        let fns0 := flatFns0.map TFlatFn.toFn
+        let plan : InlPlan := fns0.map fun f => (f.name, badNames)
+        let kept := (inlineFnsPlan plan [] fns0).filter fun f => !badNames.contains f.name
+        kept.map fun f => ⟨f.name, f.as, f.rs, reifyFunc f.body⟩
   let tables ← collectCallTablesFlat flatFns
   let earlyFns := flatFns.map (earlyOptFlatWith cfg)
   let allSupported := earlyFns.all (·.supportsSourceTables lt)

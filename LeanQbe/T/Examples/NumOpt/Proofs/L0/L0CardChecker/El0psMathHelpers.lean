@@ -9,7 +9,6 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.MathHelpers
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0El0psTricks
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
 import LeanQbe.T.Examples.NumOpt.Interval.Float64ModelBridge2
-import Init.Grind
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -49,21 +48,118 @@ theorem f64ValRat_pow2_neg48 : f64ValRat 0x3CF0000000000000#64 = pow2Z (-48) := 
   have hM : f64Mant 0x3CF0000000000000#64 = 0 := by decide
   unfold f64ValRat f64MagRat
   rw [hS, hE, hM]
-  simp only [Bool.false_eq_true, ↓reduceIte, beq_iff_eq, show (975 : Nat) ≠ 0 by omega,
+  simp only [Bool.false_eq_true, ↓reduceIte, beq_iff_eq, show (975 : Nat) ≠ 0 by decide,
     Nat.add_zero]
   rw [← pow2Nat_eq_natCast 52, ← pow2Z_ofNat 52, ← pow2Z_add]
   rfl
 
-private theorem rat_lt_of_lt_of_le {x y z : Rat} (h1 : x < y) (h2 : y ≤ z) : x < z := by
-  grind
+private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
+private local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
+
+private theorem r_tr {a b c : Rat} (h1 : a ≤ b) (h2 : b ≤ c) : a ≤ c := Rat.le_trans h1 h2
+private theorem r_al {a b c : Rat} (h : a ≤ b) : c + a ≤ c + b := Rat.add_le_add_left.mpr h
+private theorem r_ar {a b c : Rat} (h : a ≤ b) : a + c ≤ b + c := Rat.add_le_add_right.mpr h
+private theorem r_add_le {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
+  r_tr (r_ar h1) (r_al h2)
+private theorem r_sub_le {a b c d : Rat} (h1 : a ≤ b) (h2 : d ≤ c) : a - c ≤ b - d := by
+  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; exact r_add_le h1 (Rat.neg_le_neg h2)
+private theorem r_sub_zero (a : Rat) : a - 0 = a := by
+  rw [Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
+private theorem r_sub_nn {a b : Rat} (h : b ≤ a) : 0 ≤ a - b := by
+  have h1 := r_sub_le h (Rat.le_refl (a := b)); rwa [Rat.sub_self] at h1
+private theorem r_le_of_sub_nn {a b : Rat} (h : 0 ≤ a - b) : b ≤ a := by
+  have h1 := r_ar (c := b) h; rwa [Rat.zero_add, Rat.sub_add_cancel] at h1
+private theorem r_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
+  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
+private theorem r_mul_sub (a b c : Rat) : a * (b - c) = a * b - a * c := by
+  rw [Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_neg, ← Rat.sub_eq_add_neg]
+private theorem r_two_eq : (2 : Rat) = 1 + 1 := by
+  change ((2 : Nat) : Rat) = ((1 : Nat) : Rat) + ((1 : Nat) : Rat); rw [← Rat.natCast_add]
+private theorem r_two_mul (a : Rat) : 2 * a = a + a := by rw [r_two_eq, Rat.add_mul, Rat.one_mul]
+private theorem r_sq_sub (a b : Rat) : (a - b) * (a - b) = a * a + ((-2) * (a * b) + b * b) := by
+  rw [r_sub_mul, r_mul_sub, r_mul_sub, Rat.mul_comm b a]
+  simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg, Rat.neg_mul, r_two_mul]; ac_rfl
+private theorem r_half_two : (1 / 2 : Rat) * 2 = 1 := by
+  rw [Rat.div_def, Rat.one_mul, Rat.inv_mul_cancel 2 (by decide)]
+private theorem r_max_sub_max (x μ : Rat) :
+    max (0 : Rat) (x - μ) - max (0 : Rat) (μ - x) = x - μ := by
+  change (if (0 : Rat) ≤ x - μ then x - μ else 0) -
+         (if (0 : Rat) ≤ μ - x then μ - x else 0) = x - μ
+  by_cases h1 : (0 : Rat) ≤ x - μ
+  · have hle : μ ≤ x := r_le_of_sub_nn h1
+    by_cases h2 : (0 : Rat) ≤ μ - x
+    · have heq : x = μ := Rat.le_antisymm (r_le_of_sub_nn h2) hle
+      rw [ite_eq_left h1, ite_eq_left h2, heq, Rat.sub_self, Rat.sub_self]
+    · rw [ite_eq_left h1, ite_eq_right h2, r_sub_zero]
+  · have h2 : (0 : Rat) ≤ μ - x :=
+      r_sub_nn (Rat.le_of_lt (Rat.not_le.mp fun hx => h1 (r_sub_nn hx)))
+    rw [ite_eq_right h1, ite_eq_left h2, Rat.sub_eq_add_neg 0, Rat.zero_add, Rat.sub_eq_add_neg,
+      Rat.neg_add, Rat.neg_neg, Rat.add_comm, ← Rat.sub_eq_add_neg]
+private theorem r_max0_eq_of_le {a : Rat} (h : 0 ≤ a) : max (0 : Rat) a = a := by
+  change (if (0 : Rat) ≤ a then a else 0) = a; rw [ite_eq_left h]
+private theorem r_max0_eq_zero {a : Rat} (h : a ≤ 0) : max (0 : Rat) a = 0 := by
+  change (if (0 : Rat) ≤ a then a else 0) = 0
+  by_cases h0 : (0 : Rat) ≤ a
+  · rw [ite_eq_left h0, Rat.le_antisymm h h0]
+  · rw [ite_eq_right h0]
+private theorem rat_lt_of_lt_of_le {x y z : Rat} (h1 : x < y) (h2 : y ≤ z) : x < z :=
+  Rat.not_le.mp fun h => Rat.not_le.mpr h1 (r_tr h2 h)
+private theorem r_le_lt {x y z : Rat} (h1 : x ≤ y) (h2 : y < z) : x < z :=
+  Rat.not_le.mp fun h => Rat.not_le.mpr h2 (r_tr h h1)
+private theorem r_quad_dual {n : Nat} (y mv res θ : RVec n) (hres : res = vecSub y mv) :
+    dot y θ - (1 / 2) * normSq θ ≤ (1 / 2) * normSq res + dot mv θ := by
+  have hns : normSq (vecSub res θ) = normSq res - 2 * dot res θ + normSq θ := by
+    unfold normSq dot vecSub ratSq
+    rw [finSum_congr (g := fun i => res i * res i + ((-2) * (res i * θ i) + θ i * θ i))
+        (fun i => r_sq_sub _ _), finSum_add, finSum_add, finSum_mul_left]
+    simp only [Rat.sub_eq_add_neg, Rat.neg_mul]; ac_rfl
+  have hdot : dot res θ = dot y θ - dot mv θ := by
+    rw [hres]; unfold dot vecSub; rw [← finSum_sub]; exact finSum_congr fun i => r_sub_mul _ _ _
+  have hnn : 0 ≤ (1 / 2) * normSq (vecSub res θ) :=
+    Rat.mul_nonneg (rat_div_nonneg (by decide) (by decide)) (normSq_nonneg _)
+  apply r_le_of_sub_nn
+  have heq : (1 / 2) * normSq res + dot mv θ - (dot y θ - (1 / 2) * normSq θ) =
+      (1 / 2) * normSq (vecSub res θ) := by
+    rw [hns, hdot, Rat.mul_add, r_mul_sub, ← Rat.mul_assoc, r_half_two, Rat.one_mul]
+    simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]; ac_rfl
+  rwa [heq]
+private theorem r_eval_combine {dLo fit muK lam1 c1 mpNeg ub uSum mpSum obj : Rat}
+    (hdec : fit - muK + lam1 - c1 - (uSum + mpSum) ≤ obj)
+    (hsum : uSum + mpSum ≤ ub - mpNeg)
+    (hDbd : dLo ≤ fit - muK + lam1 + mpNeg - (c1 + ub)) : dLo ≤ obj := by
+  have h1 := r_sub_le (Rat.le_refl (a := fit - muK + lam1 - c1)) hsum
+  have heq : fit - muK + lam1 - c1 - (ub - mpNeg) = fit - muK + lam1 + mpNeg - (c1 + ub) := by
+    simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]; ac_rfl
+  rw [heq] at h1
+  exact r_tr hDbd (r_tr h1 hdec)
+private theorem r_contra_gap {uM dLo g obj δ : Rat}
+    (hGap : uM - dLo ≤ g) (hU : obj ≤ uM) (hD : dLo + δ ≤ obj) (hscr : g < δ) : False := by
+  have h1 : uM - dLo < δ := r_le_lt hGap hscr
+  have h2 := Rat.add_lt_add_right (c := dLo).mpr h1
+  rw [Rat.sub_add_cancel, Rat.add_comm δ dLo] at h2
+  exact Rat.not_le.mpr (rat_lt_of_lt_of_le h2 hD) hU
+private theorem r_sub_eq_of_sub_eq {a b c : Rat} (h : a - b = c) : b = a - c := by
+  have h1 := congrArg (· + b - c) h
+  simp only [Rat.sub_eq_add_neg] at h1
+  rw [show a + -b + b + -c = a + -c + (-b + b) by ac_rfl,
+    show c + b + -c = b + (c + -c) by ac_rfl,
+    Rat.neg_add_cancel, Rat.add_neg_cancel, Rat.add_zero, Rat.add_zero] at h1
+  rw [Rat.sub_eq_add_neg]; exact h1.symm
 
 private theorem rat_eq_of_abs_sub_le_zero {x y : Rat} (h : (x - y).abs ≤ 0) : x = y := by
-  rw [rat_abs_eq] at h; split at h <;> grind
+  have h0 : (x - y).abs = 0 := Rat.le_antisymm h (rat_abs_nonneg _)
+  have h1 := rat_le_abs (x - y); have h2 := rat_neg_le_abs (x - y)
+  rw [h0] at h1 h2
+  have h2' := Rat.neg_le_neg h2; rw [Rat.neg_neg, Rat.neg_zero] at h2'
+  have hz : x - y = 0 := Rat.le_antisymm h1 h2'
+  have heq := congrArg (· + y) hz; rwa [Rat.sub_add_cancel, Rat.zero_add] at heq
 
 private theorem f64Sign_false_lt_2_63 {a : BitVec 64} (h : f64Sign a = false) :
     a.toNat < 2 ^ 63 := by
   unfold f64Sign at h
-  rw [BitVec.getLsbD_eq_getElem?_getD, BitVec.getElem?_eq_getElem (by omega)] at h
+  rw [BitVec.getLsbD_eq_getElem?_getD, BitVec.getElem?_eq_getElem (by decide)] at h
   simp only [Option.getD_some, BitVec.getElem_eq_testBit_toNat] at h
   have hlt64 : a.toNat < 2 * 2 ^ 63 := by
     have h264 : 2 ^ 64 = 2 * 2 ^ 63 := by decide
@@ -72,7 +168,7 @@ private theorem f64Sign_false_lt_2_63 {a : BitVec 64} (h : f64Sign a = false) :
   have hle1 : a.toNat / 2 ^ 63 ≤ 1 :=
     Nat.le_of_lt_succ (Nat.div_lt_of_lt_mul (by rw [Nat.mul_comm]; exact hlt64))
   have hdiv0 : a.toNat / 2 ^ 63 = 0 := Classical.byContradiction fun hne => by
-    have heq1 : a.toNat / 2 ^ 63 = 1 := by omega
+    have heq1 : a.toNat / 2 ^ 63 = 1 := Nat.le_antisymm hle1 (Nat.pos_of_ne_zero hne)
     have htb : a.toNat.testBit 63 = true := by
       unfold Nat.testBit; rw [Nat.shiftRight_eq_div_pow, heq1]; decide
     rw [htb] at h; cases h
@@ -81,7 +177,7 @@ private theorem f64Sign_false_lt_2_63 {a : BitVec 64} (h : f64Sign a = false) :
 private theorem f64Sign_eq_false_of_lt {y : BitVec 64} (h : y.toNat < 2 ^ 63) :
     f64Sign y = false := by
   unfold f64Sign
-  rw [BitVec.getLsbD_eq_getElem?_getD, BitVec.getElem?_eq_getElem (by omega)]
+  rw [BitVec.getLsbD_eq_getElem?_getD, BitVec.getElem?_eq_getElem (by decide)]
   simp only [Option.getD_some, BitVec.getElem_eq_testBit_toNat]
   exact Nat.testBit_lt_two_pow h
 
@@ -119,7 +215,9 @@ theorem f64Mul_pow2_neg48_exact {a : BitVec 64}
     | true =>
       have hmag := f64MagRat_nonneg a
       unfold f64ValRat at haGe1; rw [hs] at haGe1; simp only [↓reduceIte] at haGe1
-      grind
+      have hle0 : -f64MagRat a ≤ 0 := by
+        have h := Rat.neg_le_neg hmag; rwa [Rat.neg_zero] at h
+      exact absurd (r_tr haGe1 hle0) (by decide)
   have hExpLt : f64Exp a < 2047 := (f64IsFinite_iff_exp_lt a).mp haF
   have hMantLt : f64Mant a < 2 ^ 52 := by
     unfold f64Mant
@@ -127,7 +225,7 @@ theorem f64Mul_pow2_neg48_exact {a : BitVec 64}
     rw [BitVec.toNat_and, hm, Nat.and_two_pow_sub_one_eq_mod]
     exact Nat.mod_lt _ (by decide)
   have hExpGe : 1023 ≤ f64Exp a := Classical.byContradiction fun hlt => by
-    have hle : f64Exp a ≤ 1022 := by omega
+    have hle : f64Exp a ≤ 1022 := Nat.le_of_lt_succ (Nat.not_le.mp hlt)
     unfold f64ValRat f64MagRat at haGe1
     rw [hSign] at haGe1; simp only [Bool.false_eq_true, ↓reduceIte] at haGe1
     by_cases he0 : f64Exp a = 0
@@ -136,7 +234,7 @@ theorem f64Mul_pow2_neg48_exact {a : BitVec 64}
       rw [← pow2Nat_eq_natCast 52, ← pow2Z_ofNat 52] at hm1
       have hmul := Rat.mul_lt_mul_of_pos_right hm1 (pow2Z_pos (-1074))
       rw [← pow2Z_add] at hmul
-      have hle1 : pow2Z ((52 : Int) + -1074) ≤ pow2Z 0 := pow2Z_le_of_le (by omega)
+      have hle1 : pow2Z ((52 : Int) + -1074) ≤ pow2Z 0 := pow2Z_le_of_le (by decide)
       rw [pow2Z_zero] at hle1
       exact (Rat.not_lt.mpr haGe1) (rat_lt_of_lt_of_le hmul hle1)
     · have hne : (f64Exp a == 0) = false := by simp [he0]
@@ -147,8 +245,10 @@ theorem f64Mul_pow2_neg48_exact {a : BitVec 64}
       rw [← pow2Nat_eq_natCast 53, ← pow2Z_ofNat 53] at hm1
       have hmul := Rat.mul_lt_mul_of_pos_right hm1 (pow2Z_pos ((f64Exp a : Int) - 1075))
       rw [← pow2Z_add] at hmul
-      have hle1 : pow2Z ((53 : Int) + ((f64Exp a : Int) - 1075)) ≤ pow2Z 0 :=
-        pow2Z_le_of_le (by omega)
+      have hle1 : pow2Z ((53 : Int) + ((f64Exp a : Int) - 1075)) ≤ pow2Z 0 := by
+        apply pow2Z_le_of_le
+        have hi : (f64Exp a : Int) ≤ 1022 := Int.ofNat_le.mpr hle
+        exact Int.le_trans (Int.add_le_add_left (Int.sub_le_sub_right hi 1075) 53) (by decide)
       rw [pow2Z_zero] at hle1
       exact (Rat.not_lt.mpr haGe1) (rat_lt_of_lt_of_le hmul hle1)
   have haToNat : a.toNat = f64Exp a * 2 ^ 52 + f64Mant a := by
@@ -159,17 +259,19 @@ theorem f64Mul_pow2_neg48_exact {a : BitVec 64}
     rw [← h1, f64_bits_decomp a]
   let y : BitVec 64 := a - 0x0300000000000000#64
   have hsubNat : (0x0300000000000000#64 : BitVec 64).toNat = 48 * 2 ^ 52 := by decide
+  have h48Le : 48 ≤ f64Exp a := Nat.le_trans (by decide) hExpGe
   have hyToNat : y.toNat = (f64Exp a - 48) * 2 ^ 52 + f64Mant a := by
     have hge : (0x0300000000000000#64 : BitVec 64) ≤ a := by
       rw [BitVec.le_def, hsubNat, haToNat]
-      exact Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) (Nat.le_add_right _ _)
+      exact Nat.le_trans (Nat.mul_le_mul_right _ h48Le) (Nat.le_add_right _ _)
     dsimp only [y]
     rw [BitVec.toNat_sub_of_le hge, haToNat, hsubNat, Nat.sub_mul,
-      ← Nat.sub_add_comm (Nat.mul_le_mul_right _ (by omega))]
+      ← Nat.sub_add_comm (Nat.mul_le_mul_right _ h48Le)]
   have hyLt63 : y.toNat < 2 ^ 63 := by
     have h263 : 2 ^ 63 = 2047 * 2 ^ 52 + 2 ^ 52 := by decide
     rw [hyToNat, h263]
-    have h1 : (f64Exp a - 48) * 2 ^ 52 ≤ 2047 * 2 ^ 52 := Nat.mul_le_mul_right _ (by omega)
+    have h1 : (f64Exp a - 48) * 2 ^ 52 ≤ 2047 * 2 ^ 52 :=
+      Nat.mul_le_mul_right _ (Nat.le_trans (Nat.sub_le _ _) (Nat.le_of_lt hExpLt))
     exact Nat.add_lt_add_of_le_of_lt h1 hMantLt
   have hySign : f64Sign y = false := f64Sign_eq_false_of_lt hyLt63
   have hyBits : y.toNat = f64Exp y * 2 ^ 52 + f64Mant y := by
@@ -197,15 +299,20 @@ theorem f64Mul_pow2_neg48_exact {a : BitVec 64}
     rw [Nat.mul_add_mod_self_right, Nat.mod_eq_of_lt hyMantLt,
       Nat.mul_add_mod_self_right, Nat.mod_eq_of_lt hMantLt] at heq
     exact heq
-  have hyFin : f64IsFinite y = true := (f64IsFinite_iff_exp_lt y).mpr (by rw [hyExp]; omega)
+  have hyFin : f64IsFinite y = true :=
+    (f64IsFinite_iff_exp_lt y).mpr (by rw [hyExp]; exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) hExpLt)
   have hyVal : f64ValRat y = f64ValRat a * pow2Z (-48) := by
     unfold f64ValRat f64MagRat
     rw [hSign, hySign, hyExp, hyMant]
-    have heNe : (f64Exp a == 0) = false := by simp [show f64Exp a ≠ 0 by omega]
-    have he'Ne : ((f64Exp a - 48) == 0) = false := by simp [show f64Exp a - 48 ≠ 0 by omega]
+    have heNe : (f64Exp a == 0) = false := by
+      simp [Nat.ne_of_gt (Nat.lt_of_lt_of_le (by decide : 0 < 1023) hExpGe)]
+    have he'Ne : ((f64Exp a - 48) == 0) = false := by
+      simp [Nat.ne_of_gt (Nat.sub_pos_of_lt (Nat.lt_of_lt_of_le (by decide : 48 < 1023) hExpGe))]
     simp only [Bool.false_eq_true, ↓reduceIte, heNe, he'Ne]
     rw [Rat.mul_assoc, ← pow2Z_add]
-    congr 2; omega
+    congr 2
+    rw [Int.ofNat_sub h48Le, Int.sub_eq_add_neg, Int.sub_eq_add_neg, Int.add_assoc,
+      Int.add_comm _ (-1075 : Int), ← Int.add_assoc, ← Int.sub_eq_add_neg]; rfl
   have hNear := fmul_isNearestF64 haF f64IsFinite_pow2_neg48 hmulF
   rw [f64ValRat_pow2_neg48] at hNear
   have hle0 := hNear.2 y hyFin
@@ -220,7 +327,7 @@ theorem f64_u64_mul_pow2_neg48_exact {mt : BitVec 64}
     (hmulF : f64IsFinite (f64Mul (f64OfInt (mt.toNat : Int)) 0x3CF0000000000000#64) = true) :
     f64ValRat (f64Mul (f64OfInt (mt.toNat : Int)) 0x3CF0000000000000#64) =
       (mt.toNat : Rat) * pow2Z (-48) := by
-  have hflt := uitofp64_exact_lt_2_53 mt.toNat (by omega)
+  have hflt := uitofp64_exact_lt_2_53 mt.toNat (Nat.lt_of_le_of_lt hhi (by decide))
   have haGe1 : (1 : Rat) ≤ f64ValRat (f64OfInt (mt.toNat : Int)) := by
     rw [hflt.2]; exact Rat.natCast_le_natCast.mpr h1
   have h := f64Mul_pow2_neg48_exact hflt.1 haGe1 hmulF
@@ -239,18 +346,8 @@ theorem cachedDualBound_of_single_cut {P : UnifiedProb} {lam0 : RVec P.p} {nd : 
     CachedDualBound P lam0 nd fitBit cjWs := by
   refine ⟨hfitF, fun j hj => (hC j hj).1, fun β hβ hF0 => ?_⟩
   have hquad : dot P.y θ - (1 / 2) * normSq θ ≤
-      (1 / 2) * normSq (P.res β) + dot (P.matVec β) θ := by
-    have hns : normSq (vecSub (P.res β) θ) =
-        normSq (P.res β) - 2 * dot (P.res β) θ + normSq θ := by
-      unfold normSq dot vecSub ratSq
-      rw [finSum_congr (g := fun i => P.res β i * P.res β i +
-          ((-2) * (P.res β i * θ i) + θ i * θ i)) (fun i => by grind),
-        finSum_add, finSum_add, finSum_mul_left]; grind
-    have hdot : dot (P.res β) θ = dot P.y θ - dot (P.matVec β) θ := by
-      unfold dot UnifiedProb.res vecSub; rw [← finSum_sub]
-      exact finSum_congr fun i => by grind
-    have hnn := normSq_nonneg (vecSub (P.res β) θ)
-    grind
+      (1 / 2) * normSq (P.res β) + dot (P.matVec β) θ :=
+    r_quad_dual P.y (P.matVec β) (P.res β) θ rfl
   have hmv : dot (P.matVec β) θ = finSum (fun j : Fin P.p => β j * P.xtVec θ j) :=
     unifiedL0_dot_matVec P β θ
   have hcoord : finSum (fun j : Fin P.p => β j * P.xtVec θ j) -
@@ -259,21 +356,48 @@ theorem cachedDualBound_of_single_cut {P : UnifiedProb} {lam0 : RVec P.p} {nd : 
         if β j ≠ 0 then f64ValRat (cjWs.getD j.val 0#64) - lam0 j else 0) := by
     rw [← finSum_sub]; refine finSum_le fun j => ?_
     by_cases hz : β j = 0
-    · rw [hz, unifiedL0_penCoord_zero P j]; simp; grind
+    · rw [hz, unifiedL0_penCoord_zero P j]
+      simp [Rat.zero_mul, Rat.add_zero, Rat.sub_self]
     · have hne1 : nd.raw j ≠ 1#8 := fun h1 => hz (hF0 j h1)
       have hfc := (hC j hne1).2 (β j) (hβ j).1 (hβ j).2
-      simp only [hz, ne_eq, not_false_eq_true, ↓reduceIte]; grind
-  have hpen : finSum (fun j : Fin P.p => P.penCoord j (β j) + if β j ≠ 0 then lam0 j else 0) =
-      finSum (fun j : Fin P.p => P.penCoord j (β j)) +
-        finSum (fun j : Fin P.p => if β j ≠ 0 then lam0 j else 0) := finSum_add _ _
+      rw [Rat.mul_comm] at hfc
+      simp only [hz, ne_eq, not_false_eq_true, ↓reduceIte]
+      have h1 := r_sub_le (r_ar (c := -P.penCoord j (β j)) hfc) (Rat.le_refl (a := lam0 j))
+      have hL : β j * P.xtVec θ j + -P.penCoord j (β j) - lam0 j =
+          β j * P.xtVec θ j - (P.penCoord j (β j) + lam0 j) := by
+        simp only [Rat.sub_eq_add_neg, Rat.neg_add]; ac_rfl
+      have hR : P.penCoord j (β j) + f64ValRat (cjWs.getD j.val 0#64) + -P.penCoord j (β j) -
+          lam0 j = f64ValRat (cjWs.getD j.val 0#64) - lam0 j := by
+        simp only [Rat.sub_eq_add_neg]
+        rw [show P.penCoord j (β j) + f64ValRat (cjWs.getD j.val 0#64) + -P.penCoord j (β j) +
+              -lam0 j =
+            (P.penCoord j (β j) + -P.penCoord j (β j)) +
+              (f64ValRat (cjWs.getD j.val 0#64) + -lam0 j) by ac_rfl,
+          Rat.add_neg_cancel, Rat.zero_add]
+      rwa [hL, hR] at h1
   unfold unifiedL0Obj
   have hnzP : finSum (fun j : Fin P.p =>
       (if β j = 0 then (0 : Rat) else lam0 j) + P.penCoord j (β j)) =
-      finSum (fun j : Fin P.p => P.penCoord j (β j)) +
-        finSum (fun j : Fin P.p => if β j ≠ 0 then lam0 j else 0) := by
-    rw [← finSum_add]; refine finSum_congr fun j => ?_
-    by_cases h : β j = 0 <;> (simp [h]; grind)
-  rw [hnzP]; grind
+      finSum (fun j : Fin P.p => P.penCoord j (β j) + if β j ≠ 0 then lam0 j else 0) :=
+    finSum_congr fun j => by
+      by_cases h : β j = 0 <;> simp [h, Rat.add_comm]
+  rw [hnzP]
+  have h1 := r_sub_le (r_tr hfitLe hquad) hcoord
+  rw [hmv] at h1
+  have heq : (1 / 2) * normSq (P.res β) + finSum (fun j => β j * P.xtVec θ j) -
+      (finSum (fun j => β j * P.xtVec θ j) -
+        finSum (fun j => P.penCoord j (β j) + if β j ≠ 0 then lam0 j else 0)) =
+      (1 / 2) * normSq (P.res β) +
+        finSum (fun j => P.penCoord j (β j) + if β j ≠ 0 then lam0 j else 0) := by
+    simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+    rw [show (1 / 2) * normSq (P.res β) + finSum (fun j => β j * P.xtVec θ j) +
+          (-(finSum (fun j => β j * P.xtVec θ j)) +
+            finSum (fun j => P.penCoord j (β j) + if β j ≠ 0 then lam0 j else 0)) =
+        (1 / 2) * normSq (P.res β) +
+          finSum (fun j => P.penCoord j (β j) + if β j ≠ 0 then lam0 j else 0) +
+          (finSum (fun j => β j * P.xtVec θ j) + -(finSum (fun j => β j * P.xtVec θ j))) by ac_rfl,
+      Rat.add_neg_cancel, Rat.add_zero]
+  rwa [heq] at h1
 
 /-- Kelley Outer-Approximation multi-cut `CachedDualBound` (`EL0PS-4`, directly using
 `Spec.kelleyDataFit` from `L0El0psTricks.lean`!). -/
@@ -295,18 +419,9 @@ theorem cachedDualBound_of_kelley_multicut {P : UnifiedProb} {lam0 : RVec P.p} {
   have hfit_t : ∀ t : Fin T,
       dataFitDual P.y (θ t) ≤ (1 / 2) * normSq (P.res β) +
         finSum (fun j : Fin P.p => β j * P.xtVec (θ t) j) := fun t => by
-    have hdot : dot (P.res β) (θ t) = dot P.y (θ t) - dot (P.matVec β) (θ t) := by
-      unfold dot UnifiedProb.res vecSub; rw [← finSum_sub]
-      exact finSum_congr fun i => by grind
-    have hns : normSq (vecSub (P.res β) (θ t)) =
-        normSq (P.res β) - 2 * dot (P.res β) (θ t) + normSq (θ t) := by
-      unfold normSq dot vecSub ratSq
-      rw [finSum_congr (g := fun i => P.res β i * P.res β i +
-          ((-2) * (P.res β i * θ t i) + θ t i * θ t i)) (fun i => by grind),
-        finSum_add, finSum_add, finSum_mul_left]; grind
-    have hnn := normSq_nonneg (vecSub (P.res β) (θ t))
-    rw [unifiedL0_dot_matVec P β (θ t)] at hdot
-    unfold dataFitDual; grind
+    unfold dataFitDual
+    rw [← unifiedL0_dot_matVec P β (θ t)]
+    exact r_quad_dual P.y (P.matVec β) (P.res β) (θ t) rfl
   have hfit_agg : kelleyDataFit P.y w θ ≤
       (1 / 2) * normSq (P.res β) + finSum (fun j : Fin P.p => β j * vAgg j) := by
     unfold kelleyDataFit
@@ -322,44 +437,68 @@ theorem cachedDualBound_of_kelley_multicut {P : UnifiedProb} {lam0 : RVec P.p} {
       rw [Rat.mul_add, ← finSum_mul_left]
     have h3 : finSum (fun t => w t * ((1 / 2) * normSq (P.res β))) =
         (1 / 2) * normSq (P.res β) := by
-      rw [finSum_congr (g := fun t => ((1 / 2) * normSq (P.res β)) * w t) (fun _ => by grind),
-        finSum_mul_left, hw1]; grind
+      rw [finSum_congr (g := fun t => ((1 / 2) * normSq (P.res β)) * w t)
+          (fun _ => Rat.mul_comm _ _),
+        finSum_mul_left, hw1, Rat.mul_one]
     have h4 : finSum (fun t => finSum (fun j => w t * (β j * P.xtVec (θ t) j))) =
         finSum (fun j => β j * vAgg j) := by
       rw [finSum_swap]; refine finSum_congr fun j => ?_
       dsimp only [vAgg]; rw [← finSum_mul_left]
-      exact finSum_congr fun t => by grind
-    grind
+      exact finSum_congr fun t => by ac_rfl
+    rwa [h2, h3, h4] at h1
   have hcoord : finSum (fun j : Fin P.p => β j * vAgg j) -
       finSum (fun j : Fin P.p => P.penCoord j (β j) + if β j ≠ 0 then lam0 j else 0) ≤
       finSum (fun j : Fin P.p =>
         if β j ≠ 0 then f64ValRat (cjWs.getD j.val 0#64) - lam0 j else 0) := by
     rw [← finSum_sub]; refine finSum_le fun j => ?_
     by_cases hz : β j = 0
-    · rw [hz, unifiedL0_penCoord_zero P j]; simp; grind
+    · rw [hz, unifiedL0_penCoord_zero P j]
+      simp [Rat.zero_mul, Rat.add_zero, Rat.sub_self]
     · have hne1 : nd.raw j ≠ 1#8 := fun h1 => hz (hF0 j h1)
       obtain ⟨ct, hct, hctSum⟩ := (hC j hne1).2
       have hterm : finSum (fun t : Fin T => w t * (β j * P.xtVec (θ t) j - P.penCoord j (β j))) ≤
           finSum (fun t : Fin T => w t * ct t) :=
-        finSum_le fun t => Rat.mul_le_mul_of_nonneg_left
-          (by have := hct t (β j) (hβ j).1 (hβ j).2; grind) (hw t)
+        finSum_le fun t => Rat.mul_le_mul_of_nonneg_left (by
+          have h := hct t (β j) (hβ j).1 (hβ j).2
+          rw [Rat.mul_comm] at h
+          have h1 := r_ar (c := -P.penCoord j (β j)) h
+          rw [Rat.add_comm (P.penCoord j (β j)), Rat.add_assoc, Rat.add_neg_cancel, Rat.add_zero,
+            ← Rat.sub_eq_add_neg] at h1
+          exact h1) (hw t)
       have hL : finSum (fun t : Fin T => w t * (β j * P.xtVec (θ t) j - P.penCoord j (β j))) =
           β j * vAgg j - P.penCoord j (β j) := by
         rw [finSum_congr (g := fun t => β j * (w t * P.xtVec (θ t) j) -
-            P.penCoord j (β j) * w t) (fun _ => by grind),
-          finSum_sub, finSum_mul_left, finSum_mul_left, hw1]; dsimp only [vAgg]; grind
-      simp only [hz, ne_eq, not_false_eq_true, ↓reduceIte]; grind
-  have hpen : finSum (fun j : Fin P.p => P.penCoord j (β j) + if β j ≠ 0 then lam0 j else 0) =
-      finSum (fun j : Fin P.p => P.penCoord j (β j)) +
-        finSum (fun j : Fin P.p => if β j ≠ 0 then lam0 j else 0) := finSum_add _ _
+            P.penCoord j (β j) * w t) (fun t => by rw [r_mul_sub]; congr 1 <;> ac_rfl),
+          finSum_sub, finSum_mul_left, finSum_mul_left, hw1, Rat.mul_one]
+      rw [hL] at hterm
+      simp only [hz, ne_eq, not_false_eq_true, ↓reduceIte]
+      have h1 := r_sub_le (r_tr hterm hctSum) (Rat.le_refl (a := lam0 j))
+      have heq : β j * vAgg j - P.penCoord j (β j) - lam0 j =
+          β j * vAgg j - (P.penCoord j (β j) + lam0 j) := by
+        simp only [Rat.sub_eq_add_neg, Rat.neg_add]; ac_rfl
+      rwa [heq] at h1
   unfold unifiedL0Obj
   have hnzP : finSum (fun j : Fin P.p =>
       (if β j = 0 then (0 : Rat) else lam0 j) + P.penCoord j (β j)) =
-      finSum (fun j : Fin P.p => P.penCoord j (β j)) +
-        finSum (fun j : Fin P.p => if β j ≠ 0 then lam0 j else 0) := by
-    rw [← finSum_add]; refine finSum_congr fun j => ?_
-    by_cases h : β j = 0 <;> (simp [h]; grind)
-  rw [hnzP]; grind
+      finSum (fun j : Fin P.p => P.penCoord j (β j) + if β j ≠ 0 then lam0 j else 0) :=
+    finSum_congr fun j => by
+      by_cases h : β j = 0 <;> simp [h, Rat.add_comm]
+  rw [hnzP]
+  have h1 := r_sub_le (r_tr hfitLe hfit_agg) hcoord
+  have heq : (1 / 2) * normSq (P.res β) + finSum (fun j => β j * vAgg j) -
+      (finSum (fun j => β j * vAgg j) -
+        finSum (fun j => P.penCoord j (β j) + if β j ≠ 0 then lam0 j else 0)) =
+      (1 / 2) * normSq (P.res β) +
+        finSum (fun j => P.penCoord j (β j) + if β j ≠ 0 then lam0 j else 0) := by
+    simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+    rw [show (1 / 2) * normSq (P.res β) + finSum (fun j => β j * vAgg j) +
+          (-(finSum (fun j => β j * vAgg j)) +
+            finSum (fun j => P.penCoord j (β j) + if β j ≠ 0 then lam0 j else 0)) =
+        (1 / 2) * normSq (P.res β) +
+          finSum (fun j => P.penCoord j (β j) + if β j ≠ 0 then lam0 j else 0) +
+          (finSum (fun j => β j * vAgg j) + -(finSum (fun j => β j * vAgg j))) by ac_rfl,
+      Rat.add_neg_cancel, Rat.add_zero]
+  rwa [heq] at h1
 
 theorem cachedDualBound_mono_fix0 {P : UnifiedProb} {lam0 : RVec P.p}
     {nd nd' : L0C1Node P.p} {fitBit : BitVec 64} {cjWs : List (BitVec 64)}
@@ -398,7 +537,7 @@ private theorem l0c1_finSum_partition_el {p : Nat} {flags : BitVec 64} {compId :
         if bit64Test nd.mm g.val = true ∧ nd.raw j = BitVec.ofNat 8 (3 + g.val) then h j
         else 0) = 0 := by
       rw [finSum_congr (g := fun _ => (0 : Rat)) (fun g => by simp [hno g]), finSum_zero]
-    rw [hz, ite_eq_left h0]; grind
+    rw [hz, ite_eq_left h0, Rat.add_zero]
   · have hno : ∀ g : Fin 64, nd.raw j ≠ BitVec.ofNat 8 (3 + g.val) :=
       fun g heq => (bv8_3_add_ne g).2.1 (heq.symm.trans h1)
     have hz : finSum (fun g : Fin 64 =>
@@ -406,7 +545,7 @@ private theorem l0c1_finSum_partition_el {p : Nat} {flags : BitVec 64} {compId :
         else 0) = 0 := by
       rw [finSum_congr (g := fun _ => (0 : Rat)) (fun g => by simp [hno g]), finSum_zero]
     have hne0 : ¬(nd.raw j = 0#8) := by rw [h1]; decide
-    rw [hz, ite_eq_right hne0, h1z j h1]; grind
+    rw [hz, ite_eq_right hne0, h1z j h1, Rat.add_zero]
   · have hno : ∀ g : Fin 64, nd.raw j ≠ BitVec.ofNat 8 (3 + g.val) :=
       fun g heq => (bv8_3_add_ne g).2.2 (heq.symm.trans h2)
     have hz : finSum (fun g : Fin 64 =>
@@ -414,7 +553,7 @@ private theorem l0c1_finSum_partition_el {p : Nat} {flags : BitVec 64} {compId :
         else 0) = 0 := by
       rw [finSum_congr (g := fun _ => (0 : Rat)) (fun g => by simp [hno g]), finSum_zero]
     have hne0 : ¬(nd.raw j = 0#8) := by rw [h2]; decide
-    rw [hz, ite_eq_right hne0, h2z j h2]; grind
+    rw [hz, ite_eq_right hne0, h2z j h2, Rat.add_zero]
   · have hne0 : ¬(nd.raw j = 0#8) := by rw [hraw0]; exact (bv8_3_add_ne g0).1
     have hg0t : bit64Test nd.mm g0.val = true := (bit64Test_eq_true _ _).mpr hbit0
     have huniq : finSum (fun g : Fin 64 =>
@@ -426,7 +565,7 @@ private theorem l0c1_finSum_partition_el {p : Nat} {flags : BitVec 64} {compId :
       · have hneq : nd.raw j ≠ BitVec.ofNat 8 (3 + g.val) :=
           fun heq => hgg (bv8_3_add_inj (heq.symm.trans hraw0))
         simp [hgg, hneq]
-    rw [huniq, finSum_ite_eq, ite_eq_right hne0]; grind
+    rw [huniq, finSum_ite_eq, ite_eq_right hne0, Rat.zero_add]
 
 private theorem l0c1_cached_decomp_sum {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
     {K : Nat} {dmin : Rat} {compId : Fin P.p → Nat}
@@ -455,8 +594,8 @@ private theorem l0c1_cached_decomp_sum {P : UnifiedProb} {lam0 : RVec P.p} {flag
   have hbase := hcb.2.2 β hfeas.1 hcons.1
   have hcap : (l0c1CardMode flags K).cap = K := by unfold l0c1CardMode; split <;> rfl
   have hcard : supportCount β ≤ K := by have := cardFeas_le_cap hfeas.2.1; rwa [hcap] at this
-  have hfix_le : finCount (fun j : Fin P.p => nd.raw j == 2#8) ≤ supportCount β := by
-    have h1 := l0c1_fixed1_add_mp_le_support hcons; omega
+  have hfix_le : finCount (fun j : Fin P.p => nd.raw j == 2#8) ≤ supportCount β :=
+    Nat.le_trans (Nat.le_add_right _ _) (l0c1_fixed1_add_mp_le_support hcons)
   have hrem_cnt : finCount (fun j : Fin P.p => decide (nd.raw j ≠ 1#8 ∧ nd.raw j ≠ 2#8 ∧ β j ≠ 0)) =
       supportCount β - finCount (fun j : Fin P.p => nd.raw j == 2#8) := by
     have hsplit : (fun j : Fin P.p => decide (β j ≠ 0)) =
@@ -476,9 +615,10 @@ private theorem l0c1_cached_decomp_sum {P : UnifiedProb} {lam0 : RVec P.p} {flag
     have hsupp : supportCount β = finCount (fun j : Fin P.p => decide (β j ≠ 0)) := by
       unfold supportCount; refine finCount_congr fun j => ?_
       by_cases hz : β j = 0 <;> simp [hz]
-    rw [hsupp, hsplit, hadd]; omega
+    rw [hsupp, hsplit, hadd, Nat.add_sub_cancel_left]
   have hrem_le : finCount (fun j : Fin P.p => decide (nd.raw j ≠ 1#8 ∧ nd.raw j ≠ 2#8 ∧ β j ≠ 0)) ≤
-      K - finCount (fun j : Fin P.p => nd.raw j == 2#8) := by omega
+      K - finCount (fun j : Fin P.p => nd.raw j == 2#8) := by
+    rw [hrem_cnt]; exact Nat.sub_le_sub_right hcard _
   have hmu_term :
       (finCount (fun j : Fin P.p => decide (nd.raw j ≠ 1#8 ∧ nd.raw j ≠ 2#8 ∧ β j ≠ 0)) : Rat) * μ ≤
         ((K - finCount (fun j : Fin P.p => nd.raw j == 2#8) : Nat) : Rat) * μ :=
@@ -496,24 +636,53 @@ private theorem l0c1_cached_decomp_sum {P : UnifiedProb} {lam0 : RVec P.p} {flag
         finSum (fun j : Fin P.p =>
           if decide (nd.raw j ≠ 1#8 ∧ nd.raw j ≠ 2#8 ∧ β j ≠ 0) = true then μ else 0) from by
         rw [Rat.mul_comm, ← finSum_mul_left]
-        refine finSum_congr fun _ => by split <;> grind]
+        refine finSum_congr fun _ => by split <;> simp [Rat.mul_one, Rat.mul_zero]]
     rw [← finSum_sub, ← finSum_add, ← finSum_add]
     refine finSum_congr fun j => ?_
     dsimp only [f]
     by_cases h1 : nd.raw j = 1#8
     · have hz := hcons.1 j h1
-      simp [hz]; grind
+      have hne2 : nd.raw j ≠ 2#8 := by rw [h1]; decide
+      simp [hne2, hz, r_sub_zero, Rat.add_zero]
     · by_cases h2 : nd.raw j = 2#8
       · have hnz := hcons.2.1 j h2
-        simp [h2, hnz]; grind
+        simp [h2, hnz, Rat.add_zero]
       · by_cases hz : β j = 0
-        · simp [h1, h2, hz]; grind
-        · simp [h1, h2, hz]; grind
+        · simp [h1, h2, hz, r_sub_zero, Rat.add_zero]
+        · simp only [h1, h2, hz, ↓reduceIte, ne_eq, not_false_eq_true, and_self,
+            decide_eq_true_eq, r_sub_zero, Rat.zero_add, Rat.sub_add_cancel]
   have hpart := l0c1_finSum_partition_el hwf f
     (fun j h1 => by dsimp only [f]; simp [h1])
     (fun j h2 => by dsimp only [f]; simp [h2])
   rw [hpart] at hsum_eq
-  grind
+  rw [hsum_eq] at hbase
+  have h1 := r_sub_le (Rat.le_refl (a := f64ValRat fitBit))
+    (r_al (c := finSum (fun j => if nd.raw j = 2#8 then C j else 0) -
+      finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) +
+      (finSum (fun j => if nd.raw j = 0#8 then f j else 0) +
+       finSum (fun g : Fin 64 =>
+         if bit64Test nd.mm g.val then
+           finSum (fun j => if nd.raw j = BitVec.ofNat 8 (3 + g.val) then f j else 0)
+         else 0))) hmu_term)
+  have heq : f64ValRat fitBit - (finSum (fun j => if nd.raw j = 2#8 then C j else 0) -
+      finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) +
+      (finSum (fun j => if nd.raw j = 0#8 then f j else 0) +
+       finSum (fun g : Fin 64 =>
+         if bit64Test nd.mm g.val then
+           finSum (fun j => if nd.raw j = BitVec.ofNat 8 (3 + g.val) then f j else 0)
+         else 0)) +
+      ((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) * μ) =
+      f64ValRat fitBit - ((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) * μ +
+      finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) -
+      finSum (fun j => if nd.raw j = 2#8 then C j else 0) -
+      (finSum (fun j => if nd.raw j = 0#8 then f j else 0) +
+       finSum (fun g : Fin 64 =>
+         if bit64Test nd.mm g.val then
+           finSum (fun j => if nd.raw j = BitVec.ofNat 8 (3 + g.val) then f j else 0)
+         else 0)) := by
+    simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]; ac_rfl
+  rw [heq] at h1
+  exact r_tr h1 hbase
 
 /-- Helper: bound the `MUST_PICK` sum under `COMP_DISTINCT` for `EvalCjTopPost`. -/
 private theorem l0c1_mp_cd_bound {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
@@ -558,11 +727,7 @@ private theorem l0c1_mp_cd_bound {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
     have hne2 : nd.raw j0 ≠ 2#8 := by rw [hraw0]; exact (bv8_3_add_ne g).2.2
     have hfj0 : f j0 = C j0 - lam0 j0 - μ := by dsimp only [f]; simp [hne1, hne2, hnz0]
     have hmg := hmp g hg j0 hraw0
-    have hmx : max (0 : Rat) (mpMax g - μ) - max (0 : Rat) (μ - mpMax g) = mpMax g - μ := by
-      change (if (0 : Rat) ≤ mpMax g - μ then mpMax g - μ else 0) -
-             (if (0 : Rat) ≤ μ - mpMax g then μ - mpMax g else 0) = mpMax g - μ
-      split <;> split <;> grind
-    rw [hfj0, hmx]; grind
+    rw [hfj0, r_max_sub_max]; exact r_sub_le hmg Rat.le_refl
   · simp [hg]
 
 /-- Helper: bound the `UNDEC` sum under `COMP_DISTINCT` using per-cluster caps `clG`. -/
@@ -658,7 +823,8 @@ private theorem l0c1_mp_noncd_bound {P : UnifiedProb} {lam0 : RVec P.p}
         · subst hj; simp only [hraw0, ↓reduceIte]
           have hne1 : nd.raw j ≠ 1#8 := by rw [hraw0]; exact (bv8_3_add_ne g).2.1
           have hne2 : nd.raw j ≠ 2#8 := by rw [hraw0]; exact (bv8_3_add_ne g).2.2
-          have hmg := hmp g hg j hraw0; dsimp only [f]; simp [hne1, hne2, hnz0]; grind
+          have hmg := hmp g hg j hraw0; dsimp only [f]; simp [hne1, hne2, hnz0]
+          exact r_sub_le hmg Rat.le_refl
         · simp only [hj, ↓reduceIte]
           by_cases hrj : nd.raw j = BitVec.ofNat 8 (3 + g.val)
           · simp only [hrj, ↓reduceIte]
@@ -666,7 +832,11 @@ private theorem l0c1_mp_noncd_bound {P : UnifiedProb} {lam0 : RVec P.p}
             · dsimp only [f]; simp [hz]
             · have hne1 : nd.raw j ≠ 1#8 := by rw [hrj]; exact (bv8_3_add_ne g).2.1
               have hne2 : nd.raw j ≠ 2#8 := by rw [hrj]; exact (bv8_3_add_ne g).2.2
-              have hmg := hmp g hg j hrj; dsimp only [f]; simp [hne1, hne2, hz]; grind
+              have hmg := hmp g hg j hrj; dsimp only [f]; simp [hne1, hne2, hz]
+              have hle : mpMax g - μ ≤ 0 := by
+                have h := r_sub_le (Rat.le_of_lt hlt) (Rat.le_refl (a := μ))
+                rwa [Rat.sub_self] at h
+              exact r_tr (r_sub_le hmg Rat.le_refl) hle
           · simp [hrj]
       have hsum_le := Rat.le_trans (finSum_le hle_j) (by rw [finSum_ite_eq]; exact Rat.le_refl)
       have hnn : 0 ≤ finSum (fun j : Fin P.p =>
@@ -675,14 +845,15 @@ private theorem l0c1_mp_noncd_bound {P : UnifiedProb} {lam0 : RVec P.p}
           split
           · exact L0BwenProb.rat_max_ge_left _ _
           · exact Rat.le_refl
-      have hmx : max (0 : Rat) (μ - mpMax g) = μ - mpMax g := by
-        change (if (0 : Rat) ≤ μ - mpMax g then μ - mpMax g else 0) = μ - mpMax g
-        split <;> grind
-      rw [hmx]; grind
-    · have hmx : max (0 : Rat) (μ - mpMax g) = 0 := by
-        change (if (0 : Rat) ≤ μ - mpMax g then μ - mpMax g else 0) = 0
-        split <;> grind
-      rw [hmx, show ∀ a : Rat, a - 0 = a from fun _ => by grind]
+      rw [r_max0_eq_of_le (r_sub_nn (Rat.le_of_lt hlt))]
+      have h1 := r_sub_le hnn (Rat.le_refl (a := μ - mpMax g))
+      have h0 : (0 : Rat) - (μ - mpMax g) = mpMax g - μ := by
+        rw [Rat.sub_eq_add_neg 0, Rat.zero_add, Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg,
+          Rat.add_comm, ← Rat.sub_eq_add_neg]
+      rw [h0] at h1; exact r_tr hsum_le h1
+    · rw [r_max0_eq_zero (by
+        have h := r_sub_le (Rat.not_lt.mp hlt) (Rat.le_refl (a := mpMax g))
+        rwa [Rat.sub_self] at h), r_sub_zero]
       refine finSum_le fun j => ?_
       by_cases hrj : nd.raw j = BitVec.ofNat 8 (3 + g.val)
       · simp only [hrj, ↓reduceIte]
@@ -692,7 +863,7 @@ private theorem l0c1_mp_noncd_bound {P : UnifiedProb} {lam0 : RVec P.p}
           have hne2 : nd.raw j ≠ 2#8 := by rw [hrj]; exact (bv8_3_add_ne g).2.2
           dsimp only [f]; simp [hne1, hne2, hz]; exact L0BwenProb.rat_max_ge_right _ _
       · simp [hrj]
-  · simp [hg]; grind
+  · simp [hg, Rat.sub_self]
 
 /-- Split non-`COMP_DISTINCT` `EvalCjTopPost` conjugate sum into `FIXED1` + `UNDEC` + `MP`. -/
 private theorem l0c1_noncd_conj_split {P : UnifiedProb} {flags : BitVec 64} {compId : Fin P.p → Nat}
@@ -716,8 +887,10 @@ private theorem l0c1_noncd_conj_split {P : UnifiedProb} {flags : BitVec 64} {com
     rw [← finSum_add]; refine finSum_congr fun j => ?_
     dsimp only [hM]
     by_cases h1 : nd.raw j = 1#8
-    · simp [h1]; grind
-    · by_cases h2 : nd.raw j = 2#8 <;> (simp [h1, h2]; grind)
+    · simp [h1, Rat.add_zero]
+    · by_cases h2 : nd.raw j = 2#8
+      · simp [h2, Rat.add_zero]
+      · simp [h1, h2, Rat.zero_add]
   have hpart := l0c1_finSum_partition_el hwf hM
     (fun j h1 => by dsimp only [hM]; simp [h1])
     (fun j h2 => by dsimp only [hM]; simp [h2])
@@ -747,7 +920,7 @@ private theorem l0c1_noncd_conj_split {P : UnifiedProb} {flags : BitVec 64} {com
           dsimp only [hM]; simp [hr, hne0, hne1, hne2]
         · simp [hr]
       · simp [hg]
-  rw [h1, hpart, hA, hB]; grind
+  rw [h1, hpart, hA, hB, Rat.add_assoc]
 
 /-! ## 4. Weak Duality & All 4 Verified `EL0PS-1/2/4` Screening Soundness Theorems -/
 
@@ -797,8 +970,13 @@ theorem l0c1_eval_cj_weak_duality {P : UnifiedProb} {lam0 : RVec P.p} {flags : B
           if bit64Test nd.mm g.val then max 0 (mpMax g - μ) - max 0 (μ - mpMax g) else 0) =
         finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
         finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) := by
-      rw [← finSum_sub]; refine finSum_congr fun g => by split <;> grind
-    rw [hsubMp] at hmpB; dsimp only [C, clG, mpMax, μ] at *; grind
+      rw [← finSum_sub]; refine finSum_congr fun g => by split <;> simp [Rat.sub_self]
+    rw [hsubMp] at hmpB; dsimp only [C, clG, mpMax, μ] at *
+    have hsum := r_add_le hundB hmpB
+    rw [Rat.sub_eq_add_neg, ← Rat.add_assoc, ← Rat.sub_eq_add_neg] at hsum
+    rw [Rat.add_assoc (finSum (fun j => if nd.raw j = 2#8 then f64ValRat (cjWs.getD j.val 0#64)
+      else 0))] at hDbd
+    exact r_eval_combine hdec hsum hDbd
   · simp only [hcd, Bool.false_eq_true, ↓reduceIte] at hDbd
     have hmpB := l0c1_mp_noncd_bound μ hcons hmpP'
     have hundB : finSum (fun j : Fin P.p =>
@@ -816,7 +994,12 @@ theorem l0c1_eval_cj_weak_duality {P : UnifiedProb} {lam0 : RVec P.p} {flags : B
         · simp [hz]; exact (hDprop j hu).2.2
       · simp [hu]
     have hsp := l0c1_noncd_conj_split hwf C D (fun j => max 0 (C j - lam0 j - μ))
-    dsimp only [C, D, mpMax, μ] at *; rw [hsp] at hDbd; grind
+    dsimp only [C, D, mpMax, μ] at *; rw [hsp] at hDbd
+    have hsum := r_add_le hundB hmpB
+    rw [Rat.sub_eq_add_neg, ← Rat.add_assoc, ← Rat.sub_eq_add_neg] at hsum
+    rw [Rat.add_assoc (finSum (fun j => if nd.raw j = 2#8 then f64ValRat (cjWs.getD j.val 0#64)
+      else 0))] at hDbd
+    exact r_eval_combine hdec hsum hDbd
 
 /-- **Rule 1 (`FIX0`) Soundness from `CachedDualBound` + `EvalCjTopPost` (`<= std3`):** -/
 theorem l0c1_eval_cj_fix0_sound {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
@@ -886,25 +1069,30 @@ theorem l0c1_eval_cj_fix0_sound {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bit
     have hle := l0c1_fixed1_add_mp_le_support hcons'
     have hc := cardFeas_le_cap hfeas.2.1
     have hcap : (l0c1CardMode flags K).cap = K := by unfold l0c1CardMode; split <;> rfl
-    rw [hcap] at hc; omega
+    rw [hcap] at hc
+    exact Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans hle hc)
   have hdec' := l0c1_cached_decomp_sum hwf' hfeas hcons' hcb' hμ
-  have hsubK : ((K - finCount (fun j : Fin P.p => nd.raw j == 2#8) : Nat) : Rat) -
-      ((K - finCount (fun j : Fin P.p => nd'.raw j == 2#8) : Nat) : Rat) = 1 := by
+  have hsubK : ((K - finCount (fun j : Fin P.p => nd.raw j == 2#8) : Nat) : Rat) =
+      ((K - finCount (fun j : Fin P.p => nd'.raw j == 2#8) : Nat) : Rat) + 1 := by
     have h1 : K - finCount (fun j : Fin P.p => nd.raw j == 2#8) =
-        (K - finCount (fun j : Fin P.p => nd'.raw j == 2#8)) + 1 := by omega
-    rw [h1, Rat.natCast_add]; grind
+        (K - finCount (fun j : Fin P.p => nd'.raw j == 2#8)) + 1 := by
+      rw [hk1']
+      have hlt : finCount (fun j : Fin P.p => nd.raw j == 2#8) < K := by
+        rw [hk1'] at hk1Le'; exact Nat.lt_of_succ_le hk1Le'
+      rw [Nat.sub_add_eq, Nat.sub_add_cancel (Nat.sub_pos_of_lt hlt)]
+    rw [h1, Rat.natCast_add]; rfl
   have hlam' : finSum (fun j : Fin P.p => if nd'.raw j = 2#8 then lam0 j else 0) =
       finSum (fun j : Fin P.p => if nd.raw j = 2#8 then lam0 j else 0) + lam0 j₀ := by
     rw [← finSum_ite_eq j₀ (lam0 j₀), ← finSum_add]
     refine finSum_congr fun j => ?_; dsimp only [nd']; by_cases hj : j = j₀
-    · subst hj; simp [hu]; grind
-    · simp [hj]; grind
+    · subst hj; simp [hu, Rat.zero_add]
+    · simp [hj, Rat.add_zero]
   have hC' : finSum (fun j : Fin P.p => if nd'.raw j = 2#8 then C j else 0) =
       finSum (fun j : Fin P.p => if nd.raw j = 2#8 then C j else 0) + C j₀ := by
     rw [← finSum_ite_eq j₀ (C j₀), ← finSum_add]
     refine finSum_congr fun j => ?_; dsimp only [nd']; by_cases hj : j = j₀
-    · subst hj; simp [hu]; grind
-    · simp [hj]; grind
+    · subst hj; simp [hu, Rat.zero_add]
+    · simp [hj, Rat.add_zero]
   have hmp' : ∀ g : Fin 64, bit64Test nd'.mm g.val = true →
       ∀ j : Fin P.p, nd'.raw j = BitVec.ofNat 8 (3 + g.val) → C j - lam0 j ≤ mpMax g := by
     intro g hg j hj; dsimp only [nd'] at hj
@@ -912,9 +1100,14 @@ theorem l0c1_eval_cj_fix0_sound {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bit
       subst h; simp only [↓reduceIte] at hj; exact (bv8_3_add_ne g).2.2 hj.symm
     simp only [hne, ↓reduceIte] at hj; exact (hmpP g (by rw [bit64Test_eq_raw]; exact hg)).2.2 j hj
   have hmuE : ((K - finCount (fun j : Fin P.p => nd'.raw j == 2#8) : Nat) : Rat) * μ =
-      ((K - finCount (fun j : Fin P.p => nd.raw j == 2#8) : Nat) : Rat) * μ - μ := by grind
+      ((K - finCount (fun j : Fin P.p => nd.raw j == 2#8) : Nat) : Rat) * μ - μ := by
+    rw [hsubK, Rat.add_mul, Rat.one_mul, Rat.add_sub_cancel]
   dsimp only at hdec'
   rw [hmuE, hlam', hC'] at hdec'
+  have hscr' : f64ValRat (tfWs.getD 1 0#64) < lam0 j₀ + μ - C j₀ := by
+    have h := Rat.add_lt_add_right (c := -C j₀).mpr hscr
+    rwa [Rat.add_comm (C j₀), Rat.add_assoc, Rat.add_neg_cancel, Rat.add_zero,
+      ← Rat.sub_eq_add_neg] at h
   by_cases hcd : l0c1HasCompDist flags = true
   · simp only [hcd, ↓reduceIte] at hDbd
     have hmpB := l0c1_mp_cd_bound μ hcd hwf' hfeas hcons' hmp'
@@ -929,10 +1122,58 @@ theorem l0c1_eval_cj_fix0_sound {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bit
           if bit64Test nd.mm g.val then max 0 (mpMax g - μ) - max 0 (μ - mpMax g) else 0) =
         finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
         finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) := by
-      rw [← finSum_sub]; refine finSum_congr fun g => by split <;> grind
+      rw [← finSum_sub]; refine finSum_congr fun g => by split <;> simp [Rat.sub_self]
     rw [hsubMp] at hmpB
-    dsimp only [nd', C, clG, mpMax, μ] at hmpB hundB hdec' hDbd hGap hscr ⊢
-    grind
+    dsimp only [nd', C, clG, mpMax, μ] at hmpB hundB hdec' hDbd hGap hscr' ⊢
+    have hsum := r_add_le hundB hmpB
+    rw [Rat.sub_eq_add_neg, ← Rat.add_assoc, ← Rat.sub_eq_add_neg] at hsum
+    have hD2 : f64ValRat dLoBit + (lam0 j₀ + f64ValRat muB - f64ValRat (cjWs.getD j₀.val 0#64)) ≤
+        f64ValRat fitBit - (((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) *
+          f64ValRat muB - f64ValRat muB) +
+        (finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) + lam0 j₀) +
+        finSum (fun g : Fin 64 =>
+          if bit64Test nd.mm g.val then max 0 (f64ValRat muB - f64ValRat (mmaxWs.getD g.val 0#64))
+          else 0) -
+        ((finSum (fun j => if nd.raw j = 2#8 then f64ValRat (cjWs.getD j.val 0#64) else 0) +
+          f64ValRat (cjWs.getD j₀.val 0#64)) +
+         (finSum (fun c : Fin nComps => f64ValRat (clgWs.getD c.val 0#64)) +
+          finSum (fun g : Fin 64 =>
+            if bit64Test nd.mm g.val then
+              max 0 (f64ValRat (mmaxWs.getD g.val 0#64) - f64ValRat muB)
+            else 0))) := by
+      have h := r_ar (c := lam0 j₀ + f64ValRat muB - f64ValRat (cjWs.getD j₀.val 0#64)) hDbd
+      have heq :
+          f64ValRat fitBit -
+            ((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) * f64ValRat muB +
+            finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) +
+            finSum (fun g : Fin 64 =>
+              if bit64Test nd.mm g.val then
+                max 0 (f64ValRat muB - f64ValRat (mmaxWs.getD g.val 0#64))
+              else 0) -
+            (finSum (fun j => if nd.raw j = 2#8 then f64ValRat (cjWs.getD j.val 0#64) else 0) +
+              finSum (fun c : Fin nComps => f64ValRat (clgWs.getD c.val 0#64)) +
+              finSum (fun g : Fin 64 =>
+                if bit64Test nd.mm g.val then
+                  max 0 (f64ValRat (mmaxWs.getD g.val 0#64) - f64ValRat muB)
+                else 0)) +
+            (lam0 j₀ + f64ValRat muB - f64ValRat (cjWs.getD j₀.val 0#64)) =
+          f64ValRat fitBit - (((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) *
+              f64ValRat muB - f64ValRat muB) +
+            (finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) + lam0 j₀) +
+            finSum (fun g : Fin 64 =>
+              if bit64Test nd.mm g.val then
+                max 0 (f64ValRat muB - f64ValRat (mmaxWs.getD g.val 0#64))
+              else 0) -
+            ((finSum (fun j => if nd.raw j = 2#8 then f64ValRat (cjWs.getD j.val 0#64) else 0) +
+              f64ValRat (cjWs.getD j₀.val 0#64)) +
+             (finSum (fun c : Fin nComps => f64ValRat (clgWs.getD c.val 0#64)) +
+              finSum (fun g : Fin 64 =>
+                if bit64Test nd.mm g.val then
+                  max 0 (f64ValRat (mmaxWs.getD g.val 0#64) - f64ValRat muB)
+                else 0))) := by
+        simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]; ac_rfl
+      rwa [heq] at h
+    exact r_contra_gap hGap hU (r_eval_combine hdec' hsum hD2) hscr'
   · simp only [hcd, Bool.false_eq_true, ↓reduceIte] at hDbd
     have hmpB := l0c1_mp_noncd_bound μ hcons' hmp'
     have hmpEq : finSum (fun g : Fin 64 =>
@@ -974,8 +1215,67 @@ theorem l0c1_eval_cj_fix0_sound {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bit
         · simp [hu']
     have hsp := l0c1_noncd_conj_split hwf C D (fun j => max 0 (C j - lam0 j - μ))
     rw [hmpEq] at hmpB; rw [hsp] at hDbd
-    dsimp only [nd', C, D, mpMax, μ] at hmpB hundB hdec' hDbd hGap hscr ⊢
-    grind
+    dsimp only [nd', C, D, mpMax, μ] at hmpB hundB hdec' hDbd hGap hscr' ⊢
+    have hsum := r_add_le hundB hmpB
+    rw [Rat.sub_eq_add_neg, ← Rat.add_assoc, ← Rat.sub_eq_add_neg] at hsum
+    have hD2 : f64ValRat dLoBit + (lam0 j₀ + f64ValRat muB - f64ValRat (cjWs.getD j₀.val 0#64)) ≤
+        f64ValRat fitBit - (((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) *
+          f64ValRat muB - f64ValRat muB) +
+        (finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) + lam0 j₀) +
+        finSum (fun g : Fin 64 =>
+          if bit64Test nd.mm g.val then max 0 (f64ValRat muB - f64ValRat (mmaxWs.getD g.val 0#64))
+          else 0) -
+        ((finSum (fun j => if nd.raw j = 2#8 then f64ValRat (cjWs.getD j.val 0#64) else 0) +
+          f64ValRat (cjWs.getD j₀.val 0#64)) +
+         (finSum (fun j => if nd.raw j = 0#8 then f64ValRat (tmpBetaWs.getD j.val 0#64) else 0) +
+          finSum (fun g : Fin 64 =>
+            if bit64Test nd.mm g.val then
+              finSum (fun j =>
+                if nd.raw j = BitVec.ofNat 8 (3 + g.val) then
+                  max 0 (f64ValRat (cjWs.getD j.val 0#64) - lam0 j - f64ValRat muB)
+                else 0)
+            else 0))) := by
+      have h := r_ar (c := lam0 j₀ + f64ValRat muB - f64ValRat (cjWs.getD j₀.val 0#64)) hDbd
+      have heq :
+          f64ValRat fitBit -
+            ((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) * f64ValRat muB +
+            finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) +
+            finSum (fun g : Fin 64 =>
+              if bit64Test nd.mm g.val then
+                max 0 (f64ValRat muB - f64ValRat (mmaxWs.getD g.val 0#64))
+              else 0) -
+            (finSum (fun j => if nd.raw j = 2#8 then f64ValRat (cjWs.getD j.val 0#64) else 0) +
+              finSum (fun j =>
+                if nd.raw j = 0#8 then f64ValRat (tmpBetaWs.getD j.val 0#64) else 0) +
+              finSum (fun g : Fin 64 =>
+                if bit64Test nd.mm g.val then
+                  finSum (fun j =>
+                    if nd.raw j = BitVec.ofNat 8 (3 + g.val) then
+                      max 0 (f64ValRat (cjWs.getD j.val 0#64) - lam0 j - f64ValRat muB)
+                    else 0)
+                else 0)) +
+            (lam0 j₀ + f64ValRat muB - f64ValRat (cjWs.getD j₀.val 0#64)) =
+          f64ValRat fitBit - (((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) *
+              f64ValRat muB - f64ValRat muB) +
+            (finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) + lam0 j₀) +
+            finSum (fun g : Fin 64 =>
+              if bit64Test nd.mm g.val then
+                max 0 (f64ValRat muB - f64ValRat (mmaxWs.getD g.val 0#64))
+              else 0) -
+            ((finSum (fun j => if nd.raw j = 2#8 then f64ValRat (cjWs.getD j.val 0#64) else 0) +
+              f64ValRat (cjWs.getD j₀.val 0#64)) +
+             (finSum (fun j =>
+                if nd.raw j = 0#8 then f64ValRat (tmpBetaWs.getD j.val 0#64) else 0) +
+              finSum (fun g : Fin 64 =>
+                if bit64Test nd.mm g.val then
+                  finSum (fun j =>
+                    if nd.raw j = BitVec.ofNat 8 (3 + g.val) then
+                      max 0 (f64ValRat (cjWs.getD j.val 0#64) - lam0 j - f64ValRat muB)
+                    else 0)
+                else 0))) := by
+        simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]; ac_rfl
+      rwa [heq] at h
+    exact r_contra_gap hGap hU (r_eval_combine hdec' hsum hD2) hscr'
 
 /-- **Rule 2a (`FIX1` when `!COMP_DISTINCT`) Soundness via Outward Cancellation (`<= std3`):**
 Notice that `D j₀` (`tmpBeta[j₀]`) cancels identically with `conj_hi` inside `EvalCjTopPost`! -/
@@ -1013,7 +1313,7 @@ theorem l0c1_eval_cj_fix1_noncd_sound {P : UnifiedProb} {lam0 : RVec P.p} {flags
     rw [← finSum_ite_eq j₀ (D j₀), ← finSum_add]
     refine finSum_le fun j => ?_
     by_cases hj : j = j₀
-    · subst hj; simp [hu, hbz]; grind
+    · subst hj; simp [hu, hbz, Rat.zero_add]
     · simp only [hj, ↓reduceIte, Rat.add_zero]
       by_cases hu' : nd.raw j = 0#8
       · have h01 : (0#8 : BitVec 8) ≠ 1#8 := by decide
@@ -1024,7 +1324,121 @@ theorem l0c1_eval_cj_fix1_noncd_sound {P : UnifiedProb} {lam0 : RVec P.p} {flags
         · simp [hz]; exact (hDprop j hu').2.2
       · simp [hu']
   have hsp := l0c1_noncd_conj_split hwf C D (fun j => max 0 (C j - lam0 j - μ))
-  dsimp only [C, D, mpMax, μ] at *; rw [hsp] at hDbd; grind
+  dsimp only [C, D, mpMax, μ] at *; rw [hsp] at hDbd
+  have hundB' : finSum (fun j =>
+      if nd.raw j = 0#8 then
+        (if nd.raw j = 1#8 then 0 else if nd.raw j = 2#8 then 0
+         else if β j ≠ 0 then f64ValRat (cjWs.getD j.val 0#64) - lam0 j - f64ValRat muB else 0)
+      else 0) ≤
+      finSum (fun j => if nd.raw j = 0#8 then f64ValRat (tmpBetaWs.getD j.val 0#64) else 0) -
+        f64ValRat (tmpBetaWs.getD j₀.val 0#64) := by
+    have h := r_ar (c := -f64ValRat (tmpBetaWs.getD j₀.val 0#64)) hundB
+    rwa [Rat.add_assoc, Rat.add_neg_cancel, Rat.add_zero, ← Rat.sub_eq_add_neg] at h
+  have hsum := r_add_le hundB' hmpB
+  have hsum' :
+      finSum (fun j =>
+        if nd.raw j = 0#8 then
+          (if nd.raw j = 1#8 then 0 else if nd.raw j = 2#8 then 0
+           else if β j ≠ 0 then f64ValRat (cjWs.getD j.val 0#64) - lam0 j - f64ValRat muB else 0)
+        else 0) +
+      finSum (fun g : Fin 64 =>
+        if bit64Test nd.mm g.val then
+          finSum (fun j =>
+            if nd.raw j = BitVec.ofNat 8 (3 + g.val) then
+              (if nd.raw j = 1#8 then 0 else if nd.raw j = 2#8 then 0
+               else if β j ≠ 0 then f64ValRat (cjWs.getD j.val 0#64) - lam0 j - f64ValRat muB
+               else 0)
+            else 0)
+        else 0) ≤
+      (finSum (fun j => if nd.raw j = 0#8 then f64ValRat (tmpBetaWs.getD j.val 0#64) else 0) +
+       finSum (fun g : Fin 64 =>
+         if bit64Test nd.mm g.val then
+           finSum (fun j =>
+             if nd.raw j = BitVec.ofNat 8 (3 + g.val) then
+               max 0 (f64ValRat (cjWs.getD j.val 0#64) - lam0 j - f64ValRat muB)
+             else 0)
+         else 0) - f64ValRat (tmpBetaWs.getD j₀.val 0#64)) -
+      finSum (fun g : Fin 64 =>
+        if bit64Test nd.mm g.val then max 0 (f64ValRat muB - f64ValRat (mmaxWs.getD g.val 0#64))
+        else 0) := by
+    have heq :
+        finSum (fun j => if nd.raw j = 0#8 then f64ValRat (tmpBetaWs.getD j.val 0#64) else 0) -
+          f64ValRat (tmpBetaWs.getD j₀.val 0#64) +
+        (finSum (fun g : Fin 64 =>
+          if bit64Test nd.mm g.val then
+            finSum (fun j =>
+              if nd.raw j = BitVec.ofNat 8 (3 + g.val) then
+                max 0 (f64ValRat (cjWs.getD j.val 0#64) - lam0 j - f64ValRat muB)
+              else 0)
+          else 0) -
+         finSum (fun g : Fin 64 =>
+           if bit64Test nd.mm g.val then
+             max 0 (f64ValRat muB - f64ValRat (mmaxWs.getD g.val 0#64))
+           else 0)) =
+        (finSum (fun j => if nd.raw j = 0#8 then f64ValRat (tmpBetaWs.getD j.val 0#64) else 0) +
+         finSum (fun g : Fin 64 =>
+           if bit64Test nd.mm g.val then
+             finSum (fun j =>
+               if nd.raw j = BitVec.ofNat 8 (3 + g.val) then
+                 max 0 (f64ValRat (cjWs.getD j.val 0#64) - lam0 j - f64ValRat muB)
+               else 0)
+           else 0) - f64ValRat (tmpBetaWs.getD j₀.val 0#64)) -
+        finSum (fun g : Fin 64 =>
+          if bit64Test nd.mm g.val then max 0 (f64ValRat muB - f64ValRat (mmaxWs.getD g.val 0#64))
+          else 0) := by simp only [Rat.sub_eq_add_neg]; ac_rfl
+    rwa [heq] at hsum
+  have hD2 : f64ValRat dLoBit + f64ValRat (tmpBetaWs.getD j₀.val 0#64) ≤
+      f64ValRat fitBit - ((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) * f64ValRat muB +
+      finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) +
+      finSum (fun g : Fin 64 =>
+        if bit64Test nd.mm g.val then max 0 (f64ValRat muB - f64ValRat (mmaxWs.getD g.val 0#64))
+        else 0) -
+      (finSum (fun j => if nd.raw j = 2#8 then f64ValRat (cjWs.getD j.val 0#64) else 0) +
+       (finSum (fun j => if nd.raw j = 0#8 then f64ValRat (tmpBetaWs.getD j.val 0#64) else 0) +
+        finSum (fun g : Fin 64 =>
+          if bit64Test nd.mm g.val then
+            finSum (fun j =>
+              if nd.raw j = BitVec.ofNat 8 (3 + g.val) then
+                max 0 (f64ValRat (cjWs.getD j.val 0#64) - lam0 j - f64ValRat muB)
+              else 0)
+          else 0) - f64ValRat (tmpBetaWs.getD j₀.val 0#64))) := by
+    have h := r_ar (c := f64ValRat (tmpBetaWs.getD j₀.val 0#64)) hDbd
+    have heq :
+        f64ValRat fitBit -
+          ((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) * f64ValRat muB +
+          finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) +
+          finSum (fun g : Fin 64 =>
+            if bit64Test nd.mm g.val then
+              max 0 (f64ValRat muB - f64ValRat (mmaxWs.getD g.val 0#64))
+            else 0) -
+          (finSum (fun j => if nd.raw j = 2#8 then f64ValRat (cjWs.getD j.val 0#64) else 0) +
+           finSum (fun j => if nd.raw j = 0#8 then f64ValRat (tmpBetaWs.getD j.val 0#64) else 0) +
+           finSum (fun g : Fin 64 =>
+             if bit64Test nd.mm g.val then
+               finSum (fun j =>
+                 if nd.raw j = BitVec.ofNat 8 (3 + g.val) then
+                   max 0 (f64ValRat (cjWs.getD j.val 0#64) - lam0 j - f64ValRat muB)
+                 else 0)
+             else 0)) + f64ValRat (tmpBetaWs.getD j₀.val 0#64) =
+        f64ValRat fitBit -
+          ((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) * f64ValRat muB +
+          finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) +
+          finSum (fun g : Fin 64 =>
+            if bit64Test nd.mm g.val then
+              max 0 (f64ValRat muB - f64ValRat (mmaxWs.getD g.val 0#64))
+            else 0) -
+          (finSum (fun j => if nd.raw j = 2#8 then f64ValRat (cjWs.getD j.val 0#64) else 0) +
+           (finSum (fun j => if nd.raw j = 0#8 then f64ValRat (tmpBetaWs.getD j.val 0#64) else 0) +
+            finSum (fun g : Fin 64 =>
+              if bit64Test nd.mm g.val then
+                finSum (fun j =>
+                  if nd.raw j = BitVec.ofNat 8 (3 + g.val) then
+                    max 0 (f64ValRat (cjWs.getD j.val 0#64) - lam0 j - f64ValRat muB)
+                  else 0)
+              else 0) - f64ValRat (tmpBetaWs.getD j₀.val 0#64))) := by
+      simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]; ac_rfl
+    rwa [heq] at h
+  exact r_contra_gap hGap hU (r_eval_combine hdec hsum' hD2) hscr
 
 /-- **Rule 2b (`FIX1` when `COMP_DISTINCT`) Soundness via Intra-Cluster Cancellation (`<= std3`):**
 Handles intra-cluster `FIX1` even after prior ops in the same `l0c1_apply_screen_ops` loop refined
@@ -1090,15 +1504,77 @@ theorem l0c1_eval_cj_fix1_cd_sound {P : UnifiedProb} {lam0 : RVec P.p} {flags : 
           by_cases hc : c = ⟨compId j₀, hcompBd j₀⟩
           · subst hc; simp
           · have hne : c.val ≠ compId j₀ := fun h => hc (Fin.ext h)
-            simp [hc, hne]; grind), finSum_ite_eq]
+            simp [hc, hne, Rat.sub_self]), finSum_ite_eq]
     have hDj0Le : D j₀ ≤ clG (compId j₀) :=
       (hclP hcd (compId j₀) (hcompBd j₀)).2.2 j₀ rfl (hcurUnd j₀ huCur)
     have hsubMp : finSum (fun g : Fin 64 =>
           if bit64Test nd.mm g.val then max 0 (mpMax g - μ) - max 0 (μ - mpMax g) else 0) =
         finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
         finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) := by
-      rw [← finSum_sub]; refine finSum_congr fun g => by split <;> grind
-    rw [hsubMp] at hmpB; dsimp only [C, D, clG, mpMax, μ] at *; grind
+      rw [← finSum_sub]; refine finSum_congr fun g => by split <;> simp [Rat.sub_self]
+    rw [hsubMp] at hmpB
+    have hclEq : finSum (fun c : Fin nComps => clG' c.val) =
+        finSum (fun c : Fin nComps => clG c.val) - (clG (compId j₀) - secHi) :=
+      r_sub_eq_of_sub_eq hclDiff
+    rw [hclEq] at hundB
+    have hsum := r_add_le hundB hmpB
+    have hsum' :
+        finSum (fun j =>
+          if nd.raw j = 0#8 then
+            (if nd.raw j = 1#8 then 0 else if nd.raw j = 2#8 then 0
+             else if β j ≠ 0 then C j - lam0 j - μ else 0)
+          else 0) +
+        finSum (fun g : Fin 64 =>
+          if bit64Test nd.mm g.val then
+            finSum (fun j =>
+              if nd.raw j = BitVec.ofNat 8 (3 + g.val) then
+                (if nd.raw j = 1#8 then 0 else if nd.raw j = 2#8 then 0
+                 else if β j ≠ 0 then C j - lam0 j - μ else 0)
+              else 0)
+          else 0) ≤
+        (finSum (fun c : Fin nComps => clG c.val) +
+         finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
+         (clG (compId j₀) - secHi)) -
+        finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) := by
+      have heq :
+          finSum (fun c : Fin nComps => clG c.val) - (clG (compId j₀) - secHi) +
+          (finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
+           finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0)) =
+          (finSum (fun c : Fin nComps => clG c.val) +
+           finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
+           (clG (compId j₀) - secHi)) -
+          finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) := by
+        simp only [Rat.sub_eq_add_neg]; ac_rfl
+      rwa [heq] at hsum
+    have hD2 : f64ValRat dLoBit + (clG (compId j₀) - secHi) ≤
+        f64ValRat fitBit - ((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) * μ +
+        finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) +
+        finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) -
+        (finSum (fun j => if nd.raw j = 2#8 then C j else 0) +
+         (finSum (fun c : Fin nComps => clG c.val) +
+          finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
+          (clG (compId j₀) - secHi))) := by
+      have h := r_ar (c := clG (compId j₀) - secHi) hDbd
+      have heq :
+          f64ValRat fitBit - ((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) * μ +
+            finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) +
+            finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) -
+            (finSum (fun j => if nd.raw j = 2#8 then C j else 0) +
+              finSum (fun c : Fin nComps => clG c.val) +
+              finSum (fun g : Fin 64 =>
+                if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0)) +
+            (clG (compId j₀) - secHi) =
+          f64ValRat fitBit - ((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) * μ +
+            finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) +
+            finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) -
+            (finSum (fun j => if nd.raw j = 2#8 then C j else 0) +
+             (finSum (fun c : Fin nComps => clG c.val) +
+              finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
+              (clG (compId j₀) - secHi))) := by
+        simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]; ac_rfl
+      rwa [heq] at h
+    exact r_contra_gap hGap hU (r_eval_combine hdec hsum' hD2)
+      (rat_lt_of_lt_of_le hscr (r_sub_le hDj0Le Rat.le_refl))
   exact ⟨hnz0, fun j hcj hne => (hfeas.2.2.2 hcd j j₀ hne hcj).resolve_right hnz0⟩
 
 /-- **Rule 3 (`MP_COMP` under `COMP_DISTINCT`) Soundness (`<= std3`):** -/
@@ -1156,16 +1632,76 @@ theorem l0c1_eval_cj_mp_comp_sound {P : UnifiedProb} {lam0 : RVec P.p} {flags : 
       (fun c => by
         dsimp only [clG', c₀]
         by_cases hc : c = ⟨cid, hcidLt⟩
-        · subst hc; simp; grind
+        · subst hc; simp [r_sub_zero]
         · have hne : c.val ≠ cid := fun h => hc (Fin.ext h)
-          simp [hc, hne]; grind), finSum_ite_eq]
+          simp [hc, hne, Rat.sub_self]), finSum_ite_eq]
   have hDj1Le : D j₁ ≤ clG cid := (hclP hcd cid hcidLt).2.2 j₁ hcj1 (hcurUnd j₁ hu1)
   have hsubMp : finSum (fun g : Fin 64 =>
         if bit64Test nd.mm g.val then max 0 (mpMax g - μ) - max 0 (μ - mpMax g) else 0) =
       finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
       finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) := by
-    rw [← finSum_sub]; refine finSum_congr fun g => by split <;> grind
-  rw [hsubMp] at hmpB; dsimp only [C, D, clG, mpMax, μ] at *; grind
+    rw [← finSum_sub]; refine finSum_congr fun g => by split <;> simp [Rat.sub_self]
+  rw [hsubMp] at hmpB
+  have hclEq : finSum (fun c : Fin nComps => clG' c.val) =
+      finSum (fun c : Fin nComps => clG c.val) - clG cid :=
+    r_sub_eq_of_sub_eq hclDiff
+  rw [hclEq] at hundB
+  have hsum := r_add_le hundB hmpB
+  have hsum' :
+      finSum (fun j =>
+        if nd.raw j = 0#8 then
+          (if nd.raw j = 1#8 then 0 else if nd.raw j = 2#8 then 0
+           else if β j ≠ 0 then C j - lam0 j - μ else 0)
+        else 0) +
+      finSum (fun g : Fin 64 =>
+        if bit64Test nd.mm g.val then
+          finSum (fun j =>
+            if nd.raw j = BitVec.ofNat 8 (3 + g.val) then
+              (if nd.raw j = 1#8 then 0 else if nd.raw j = 2#8 then 0
+               else if β j ≠ 0 then C j - lam0 j - μ else 0)
+            else 0)
+        else 0) ≤
+      (finSum (fun c : Fin nComps => clG c.val) +
+       finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
+       clG cid) -
+      finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) := by
+    have heq :
+        finSum (fun c : Fin nComps => clG c.val) - clG cid +
+        (finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
+         finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0)) =
+        (finSum (fun c : Fin nComps => clG c.val) +
+         finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
+         clG cid) -
+        finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) := by
+      simp only [Rat.sub_eq_add_neg]; ac_rfl
+    rwa [heq] at hsum
+  have hD2 : f64ValRat dLoBit + clG cid ≤
+      f64ValRat fitBit - ((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) * μ +
+      finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) +
+      finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) -
+      (finSum (fun j => if nd.raw j = 2#8 then C j else 0) +
+       (finSum (fun c : Fin nComps => clG c.val) +
+        finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
+        clG cid)) := by
+    have h := r_ar (c := clG cid) hDbd
+    have heq :
+        f64ValRat fitBit - ((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) * μ +
+          finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) +
+          finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) -
+          (finSum (fun j => if nd.raw j = 2#8 then C j else 0) +
+            finSum (fun c : Fin nComps => clG c.val) +
+            finSum (fun g : Fin 64 =>
+              if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0)) + clG cid =
+        f64ValRat fitBit - ((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) * μ +
+          finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) +
+          finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) -
+          (finSum (fun j => if nd.raw j = 2#8 then C j else 0) +
+           (finSum (fun c : Fin nComps => clG c.val) +
+            finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
+            clG cid)) := by
+      simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]; ac_rfl
+    rwa [heq] at h
+  exact r_contra_gap hGap hU (r_eval_combine hdec hsum' hD2) (rat_lt_of_lt_of_le hscr1 hDj1Le)
 
 /-- **Rule 4 (`MP_DOM0` under `COMP_DISTINCT` on pre-existing `mm0` group `g₀`, `<= std3`):** -/
 theorem l0c1_eval_cj_mp_dom0_sound {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
@@ -1211,11 +1747,7 @@ theorem l0c1_eval_cj_mp_dom0_sound {P : UnifiedProb} {lam0 : RVec P.p} {flags : 
     refine finSum_le fun g => ?_
     by_cases hg : bit64Test nd.mm g.val = true
     · simp only [hg, ↓reduceIte]
-      have hmx : ∀ x : Rat, max (0 : Rat) (x - μ) - max (0 : Rat) (μ - x) = x - μ := fun x => by
-        change (if (0 : Rat) ≤ x - μ then x - μ else 0) -
-               (if (0 : Rat) ≤ μ - x then μ - x else 0) = x - μ
-        split <;> split <;> grind
-      rw [hmx]
+      rw [r_max_sub_max]
       by_cases hgg : g = g₀
       · subst hgg; dsimp only [mpMax']; simp only [↓reduceIte]
         have huniq : ∀ j : Fin P.p, nd.raw j = BitVec.ofNat 8 (3 + g.val) → j ≠ j₀ → β j = 0 :=
@@ -1252,7 +1784,7 @@ theorem l0c1_eval_cj_mp_dom0_sound {P : UnifiedProb} {lam0 : RVec P.p} {flags : 
         have hne1 : nd.raw j1 ≠ 1#8 := by rw [hraw1]; exact (bv8_3_add_ne g).2.1
         have hne2 : nd.raw j1 ≠ 2#8 := by rw [hraw1]; exact (bv8_3_add_ne g).2.2
         have hmg := (hmpP g (by rw [bit64Test_eq_raw]; exact hg)).2.2 j1 hraw1
-        dsimp only [f]; simp [hne1, hne2, hnz1]; grind
+        dsimp only [f]; simp [hne1, hne2, hnz1]; exact r_sub_le hmg Rat.le_refl
     · simp [hg]
   have hmpDiff :
       (finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
@@ -1261,20 +1793,75 @@ theorem l0c1_eval_cj_mp_dom0_sound {P : UnifiedProb} {lam0 : RVec P.p} {flags : 
         if bit64Test nd.mm g.val then max 0 (mpMax' g - μ) - max 0 (μ - mpMax' g) else 0) =
       mpMax g₀ - (C j₀ - lam0 j₀) := by
     rw [← finSum_sub, ← finSum_sub]
-    have hmx : ∀ x : Rat, max (0 : Rat) (x - μ) - max (0 : Rat) (μ - x) = x - μ := fun x => by
-      change (if (0 : Rat) ≤ x - μ then x - μ else 0) -
-             (if (0 : Rat) ≤ μ - x then μ - x else 0) = x - μ
-      split <;> split <;> grind
     rw [finSum_congr (g := fun g : Fin 64 =>
         if g = g₀ then mpMax g₀ - (C j₀ - lam0 j₀) else 0)
       (fun g => by
         by_cases hgg : g = g₀
-        · subst hgg; dsimp only [mpMax']; simp only [hg0, ↓reduceIte, hmx]; grind
+        · subst hgg; dsimp only [mpMax']
+          simp only [hg0, ↓reduceIte, r_max_sub_max]
+          simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+          rw [show mpMax g + -μ + (-(C j₀) + lam0 j₀ + μ) =
+              mpMax g + (-(C j₀) + lam0 j₀) + (-μ + μ) by ac_rfl,
+            Rat.neg_add_cancel, Rat.add_zero]
         · dsimp only [mpMax']; simp only [hgg, ↓reduceIte]
-          by_cases hg : bit64Test nd.mm g.val = true <;> simp [hg] <;> grind), finSum_ite_eq]
-  have hDbd' := hDbd
-  dsimp only [C, D, clG, mpMax, μ, f] at hdec hundB hmpB' hmpDiff hDbd' hGap hscr ⊢
-  grind
+          by_cases hg : bit64Test nd.mm g.val = true <;> simp [hg, Rat.sub_self]), finSum_ite_eq]
+  have hmpEq : finSum (fun g : Fin 64 =>
+        if bit64Test nd.mm g.val then max 0 (mpMax' g - μ) - max 0 (μ - mpMax' g) else 0) =
+      (finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
+       finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0)) -
+      (mpMax g₀ - (C j₀ - lam0 j₀)) :=
+    r_sub_eq_of_sub_eq hmpDiff
+  rw [hmpEq] at hmpB'
+  have hsum := r_add_le hundB hmpB'
+  have hsum' :
+      finSum (fun j => if nd.raw j = 0#8 then f j else 0) +
+      finSum (fun g : Fin 64 =>
+        if bit64Test nd.mm g.val then
+          finSum (fun j => if nd.raw j = BitVec.ofNat 8 (3 + g.val) then f j else 0)
+        else 0) ≤
+      (finSum (fun c : Fin nComps => clG c.val) +
+       finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
+       (mpMax g₀ - (C j₀ - lam0 j₀))) -
+      finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) := by
+    have heq :
+        finSum (fun c : Fin nComps => clG c.val) +
+        (finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
+         finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) -
+         (mpMax g₀ - (C j₀ - lam0 j₀))) =
+        (finSum (fun c : Fin nComps => clG c.val) +
+         finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
+         (mpMax g₀ - (C j₀ - lam0 j₀))) -
+        finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) := by
+      simp only [Rat.sub_eq_add_neg]; ac_rfl
+    rwa [heq] at hsum
+  have hD2 : f64ValRat dLoBit + (mpMax g₀ - (C j₀ - lam0 j₀)) ≤
+      f64ValRat fitBit - ((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) * μ +
+      finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) +
+      finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) -
+      (finSum (fun j => if nd.raw j = 2#8 then C j else 0) +
+       (finSum (fun c : Fin nComps => clG c.val) +
+        finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
+        (mpMax g₀ - (C j₀ - lam0 j₀)))) := by
+    have h := r_ar (c := mpMax g₀ - (C j₀ - lam0 j₀)) hDbd
+    have heq :
+        f64ValRat fitBit - ((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) * μ +
+          finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) +
+          finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) -
+          (finSum (fun j => if nd.raw j = 2#8 then C j else 0) +
+            finSum (fun c : Fin nComps => clG c.val) +
+            finSum (fun g : Fin 64 =>
+              if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0)) +
+          (mpMax g₀ - (C j₀ - lam0 j₀)) =
+        f64ValRat fitBit - ((K - finCount (fun j => nd.raw j == 2#8) : Nat) : Rat) * μ +
+          finSum (fun j => if nd.raw j = 2#8 then lam0 j else 0) +
+          finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (μ - mpMax g) else 0) -
+          (finSum (fun j => if nd.raw j = 2#8 then C j else 0) +
+           (finSum (fun c : Fin nComps => clG c.val) +
+            finSum (fun g : Fin 64 => if bit64Test nd.mm g.val then max 0 (mpMax g - μ) else 0) -
+            (mpMax g₀ - (C j₀ - lam0 j₀)))) := by
+      simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]; ac_rfl
+    rwa [heq] at h
+  exact r_contra_gap hGap hU (r_eval_combine hdec hsum' hD2) hscr
 
 /-! ## 5. `L0C1PoolInv` Preservation for `l0c1_apply_screen_ops` & `OP_MULTICUT_PRUNE` -/
 
@@ -1303,7 +1890,11 @@ theorem l0c1_poolInv_screen_top_step {P : UnifiedProb} {lam0 : RVec P.p} {flags 
       rcases hnd with rfl | hr
       · by_cases hle : unifiedL0Obj P lam0 β ≤ pool.pHi (M - 1)
         · exact Or.inr (Or.inl ⟨ndNew, List.mem_cons_self, hsound β hβ hcons hle⟩)
-        · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨hfull, hMpos, by grind⟩)))
+        · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨hfull, hMpos,
+            r_tr (by
+              have h := r_sub_le (Rat.le_of_lt (Rat.not_le.mp hle))
+                (Rat.le_refl (a := unifiedL0Obj P lam0 β))
+              rwa [Rat.sub_self] at h) htol⟩)))
       · exact Or.inr (Or.inl ⟨nd, List.mem_cons_of_mem _ hr, hcons⟩)
     · cases htl
     · exact Or.inr (Or.inr (Or.inr (Or.inl hcut)))

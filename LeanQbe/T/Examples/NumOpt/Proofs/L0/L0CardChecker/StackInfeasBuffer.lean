@@ -15,15 +15,13 @@ import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
 
 /-!
-# `NumOpt.Proofs.L0CardChecker.StackInfeasBuffer`: WP Proofs for Functions 16–17 (`<= std3`)
+# `NumOpt.Proofs.L0CardChecker.StackInfeasBuffer`: WP Proof for Function 17 (`<= std3`)
 
-Verifies:
-1. `l0c1_step_infeas_collapse` (`OP_INFEAS`, `OP_COLLAPSE0`, `OP_COLLAPSE1`) via
-   `StepHelpers.{l0c1_poolInv_infeas, l0c1_poolInv_collapse0, l0c1_poolInv_collapse1}`.
-2. `l0c1_step_buffer_leaf` (`OP_DUAL_PRUNE`, `OP_CLOSE_LEAF`) via
-   `StepHelpers.l0c1_poolInv_buffer_leaf`, appending to the `B_tile = 16` tile buffer.
+Verifies `l0c1_step_buffer_leaf` (`OP_DUAL_PRUNE`, `OP_CLOSE_LEAF`) via
+`StepHelpers.l0c1_poolInv_buffer_leaf`, appending to the `B_tile = 16` tile buffer.
 -/
 
 set_option autoImplicit false
@@ -47,28 +45,30 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StepHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.TileColStepHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
-open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (bv8_eq_of_setWidth32_eq
-  bv8_ne_of_setWidth32_ne finCount_fin64_step finCount_lt_full finCount_lt_zero i8_row_take_getD
-  i8_row_take_len wp_join_group_eb wp_with_mem)
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (bv_sub1_toNat)
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (
+  bv8_eq_of_setWidth32_eq bv8_ne_of_setWidth32_ne bv_pos_of_ne0 finCount_lt_full
+  finCount_lt_zero i8_row_take_getD i8_row_take_len lift_ro_from_R list_row_take_len
+  n_add_lt128 n_align8_le n_le_align8 n_lt_succ_ne n_sub1_add1 n_sub1_lt n_sub_lt
+  sos1_prod_lt wp_join_group_eb wp_with_mem)
 
-/-! ## 1. Pure Helpers: Support Lower Bound, Box Infeasibility, Row Splits, & State Splits -/
+/-! ## 1. Pure Arithmetic & State-Split Helpers -/
 
-private theorem decodeL0C1Stack_congr {p stride : Nat}
-    {a1 a2 : List (BitVec 8)} {m1 m2 : List (BitVec 64)} :
-    ∀ k : Nat,
-      (∀ r < k, ∀ j : Fin p, a1.getD (r * stride + j.val) 0#8 = a2.getD (r * stride + j.val) 0#8) →
-      (∀ r < k, m1.getD r 0#64 = m2.getD r 0#64) →
-      decodeL0C1Stack p stride a1 m1 k = decodeL0C1Stack p stride a2 m2 k
-  | 0, _, _ => rfl
-  | k + 1, ha, hm => by
-    simp only [decodeL0C1Stack]; congr 1
-    · unfold decodeL0C1Node; congr 1
-      · funext j; exact ha k (Nat.lt_succ_self k) j
-      · exact hm k (Nat.lt_succ_self k)
-    · exact decodeL0C1Stack_congr k (fun r hr => ha r (by omega)) (fun r hr => hm r (by omega))
+private theorem bv_inc (x : BitVec 64) {b B : Nat} (hlt : x.toNat < b) (hb : b ≤ B)
+    (hB : decide (B < 2 ^ 64) = true) : (x + 1).toNat = x.toNat + 1 :=
+  bv64_add1_toNat x (Nat.lt_of_le_of_lt hlt (Nat.lt_of_le_of_lt hb (of_decide_eq_true hB)))
 
-/-- Lower bound on `supportCount β`: every `FIXED1` coordinate and every active SOS1 group
-contributes a distinct nonzero entry of `β`! -/
+private theorem n_lt32_of_lt16 {t : Nat} (ht : t < 16) : t < 32 := Nat.lt_trans ht (by decide)
+private theorem n_16add_lt32 {t : Nat} (ht : t < 16) : 16 + t < 32 :=
+  Nat.lt_of_lt_of_le (Nat.add_lt_add_left ht 16) (by decide)
+private theorem n_lt128_of_lt16 {t : Nat} (ht : t < 16) : t < 128 := Nat.lt_trans ht (by decide)
+private theorem n_16add_lt128 {t : Nat} (ht : t < 16) : 16 + t < 128 := n_add_lt128 ht rfl
+private theorem n_ne_16add {t c : Nat} (ht : t < 16) : t ≠ 16 + c :=
+  Nat.ne_of_lt (Nat.lt_of_lt_of_le ht (Nat.le_add_right 16 c))
+private theorem n_16add_ne_of_lt16 {t c : Nat} (hc : c < 16) : 16 + t ≠ c :=
+  Nat.ne_of_gt (Nat.lt_of_lt_of_le hc (Nat.le_add_right 16 t))
+private theorem n_16add_inj_ne {t c : Nat} (hne : t ≠ c) : 16 + t ≠ 16 + c :=
+  fun h => hne (Nat.add_left_cancel h)
 
 private def bufStShield (stPtr : BitVec 64) (st : BwenL0C1StateStruct) : Mem 64 → Prop :=
   Shield (array64 stPtr [st.cert.certified, st.cert.D_lo, st.cert.P_hi, st.cert.gap_hi] ⋆
@@ -217,7 +217,7 @@ private theorem l0c1StMem_join_buf (stPtr : BitVec 64) (st : BwenL0C1StateStruct
 
 public section
 
-/-! ## 3. `l0c1_step_buffer_leaf_wp` (Function 17) -/
+/-! ## 2. `l0c1_step_buffer_leaf_wp` (Function 17) -/
 
 private c0_subexpr! bufLeafPostJoinSub from l0c1_step_buffer_leaf_body at
   [to_group 1, entry, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_group 1, body 0]
@@ -251,83 +251,78 @@ private theorem tileBufMatches_append_leaf
     TileBufMatches P.n P.p stFin.stride.toNat sbFin stFin.tileCnt.toNat
       (tileLeaves ++ [lfNew]) := by
   intro tfFin tuFin stFin sbFin
-  refine ⟨by dsimp only [stFin]; rw [htc1]; omega,
+  have htc16 : st0.tileCnt.toNat < 16 := htcLt
+  have hStrGe : P.p ≤ bwenAlign8 P.p := n_le_align8 P.p
+  have hcTu1 : st0.tileCnt.toNat < sb0.tileU64Ws.length := hTuL ▸ n_lt32_of_lt16 htc16
+  have hcTu2 : 16 + st0.tileCnt.toNat < (sb0.tileU64Ws.set st0.tileCnt.toNat k1B).length := by
+    rw [List.length_set, hTuL]; exact n_16add_lt32 htc16
+  have hcTf1 : st0.tileCnt.toNat < sb0.tileF64Ws.length := hTfL ▸ n_lt128_of_lt16 htc16
+  have hcTf2 : 16 + st0.tileCnt.toNat < (sb0.tileF64Ws.set st0.tileCnt.toNat muB).length := by
+    rw [List.length_set, hTfL]; exact n_16add_lt128 htc16
+  refine ⟨by dsimp only [stFin]; rw [htc1]; exact htcLt,
     by dsimp only [stFin]; rw [List.length_append, List.length_singleton, hTileM.2.1, htc1],
     fun t ht => ?_⟩
   have htlL : tileLeaves.length = st0.tileCnt.toNat := hTileM.2.1
   by_cases hlt : t < st0.tileCnt.toNat
-  · have htOld : t < tileLeaves.length := by omega
+  · have htOld : t < tileLeaves.length := htlL ▸ hlt
+    have ht16 : t < 16 := Nat.lt_trans hlt htc16
+    have htNe : t ≠ st0.tileCnt.toNat := Nat.ne_of_lt hlt
     rw [List.getElem_append_left htOld]
     have hmOld := hTileM.2.2 t htOld
     have hndPres : decodeL0C1Node P.p stFin.stride.toNat taFin (tuFin.drop 16) t =
         decodeL0C1Node P.p st0.stride.toNat sb0.tileAssignBs (sb0.tileU64Ws.drop 16) t := by
       unfold decodeL0C1Node; congr 1
       · funext k; dsimp only [stFin]
-        rw [hStrEq, hRejGet t (by unfold l0c1TileB at *; omega) k.val (by unfold bwenAlign8; omega),
-          ite_eq_right (by omega)]
+        rw [hStrEq, hRejGet t ht16 k.val (Nat.lt_of_lt_of_le k.isLt hStrGe), ite_eq_right htNe]
       · rw [list_getD_drop_eq, list_getD_drop_eq]; dsimp only [tuFin]
-        rw [list_set_getD_eq _ _ _ _ _ (by simp [hTuL]; unfold l0c1TileB at *; omega),
-          ite_eq_right (by omega),
-          list_set_getD_eq _ _ _ _ _ (by rw [hTuL]; unfold l0c1TileB at *; omega),
-          ite_eq_right (by unfold l0c1TileB at *; omega)]
+        rw [list_set_getD_eq _ _ _ _ _ hcTu2, ite_eq_right (n_16add_inj_ne htNe),
+          list_set_getD_eq _ _ _ _ _ hcTu1, ite_eq_right (n_16add_ne_of_lt16 htc16)]
     have htfT : tfFin.getD t 0#64 = sb0.tileF64Ws.getD t 0#64 := by
       dsimp only [tfFin]
-      rw [list_set_getD_eq _ _ _ _ _ (by simp [hTfL]; unfold l0c1TileB at *; omega),
-        ite_eq_right (by omega),
-        list_set_getD_eq _ _ _ _ _ (by rw [hTfL]; unfold l0c1TileB at *; omega),
-        ite_eq_right (by omega)]
+      rw [list_set_getD_eq _ _ _ _ _ hcTf2, ite_eq_right (n_ne_16add ht16),
+        list_set_getD_eq _ _ _ _ _ hcTf1, ite_eq_right htNe]
     have htf16T : tfFin.getD (16 + t) 0#64 = sb0.tileF64Ws.getD (16 + t) 0#64 := by
       dsimp only [tfFin]
-      rw [list_set_getD_eq _ _ _ _ _ (by simp [hTfL]; unfold l0c1TileB at *; omega),
-        ite_eq_right (by omega),
-        list_set_getD_eq _ _ _ _ _ (by rw [hTfL]; unfold l0c1TileB at *; omega),
-        ite_eq_right (by unfold l0c1TileB at *; omega)]
+      rw [list_set_getD_eq _ _ _ _ _ hcTf2, ite_eq_right (n_16add_inj_ne htNe),
+        list_set_getD_eq _ _ _ _ _ hcTf1, ite_eq_right (n_16add_ne_of_lt16 htc16)]
     have htuT : tuFin.getD t 0#64 = sb0.tileU64Ws.getD t 0#64 := by
       dsimp only [tuFin]
-      rw [list_set_getD_eq _ _ _ _ _ (by simp [hTuL]; unfold l0c1TileB at *; omega),
-        ite_eq_right (by omega),
-        list_set_getD_eq _ _ _ _ _ (by rw [hTuL]; unfold l0c1TileB at *; omega),
-        ite_eq_right (by omega)]
+      rw [list_set_getD_eq _ _ _ _ _ hcTu2, ite_eq_right (n_ne_16add ht16),
+        list_set_getD_eq _ _ _ _ _ hcTu1, ite_eq_right htNe]
     have htu16T : tuFin.getD (16 + t) 0#64 = sb0.tileU64Ws.getD (16 + t) 0#64 := by
       dsimp only [tuFin]
-      rw [list_set_getD_eq _ _ _ _ _ (by simp [hTuL]; unfold l0c1TileB at *; omega),
-        ite_eq_right (by omega),
-        list_set_getD_eq _ _ _ _ _ (by rw [hTuL]; unfold l0c1TileB at *; omega),
-        ite_eq_right (by unfold l0c1TileB at *; omega)]
+      rw [list_set_getD_eq _ _ _ _ _ hcTu2, ite_eq_right (n_16add_inj_ne htNe),
+        list_set_getD_eq _ _ _ _ _ hcTu1, ite_eq_right (n_16add_ne_of_lt16 htc16)]
     dsimp only [sbFin]; rw [hndPres, htfT, htf16T, htuT, htu16T]; exact hmOld
-  · have hteq : t = tileLeaves.length := by
-      rw [List.length_append, List.length_singleton] at ht; omega
-    have hteqC : t = st0.tileCnt.toNat := by omega
-    rw [List.getElem_append_right (by omega)];
+  · rw [List.length_append, List.length_singleton] at ht
+    have hteqC : t = st0.tileCnt.toNat :=
+      Nat.le_antisymm (Nat.le_of_lt_succ (htlL ▸ ht)) (Nat.le_of_not_lt hlt)
+    have hteq : t = tileLeaves.length := htlL ▸ hteqC
+    rw [List.getElem_append_right (Nat.le_of_eq hteq.symm)]
     simp only [hteq, Nat.sub_self, List.getElem_singleton]
+    have h16Ne : 16 + st0.tileCnt.toNat ≠ st0.tileCnt.toNat := (n_ne_16add htc16).symm
     have hndN : lfNew.nd = decodeL0C1Node P.p stFin.stride.toNat taFin (tuFin.drop 16) t := by
       unfold decodeL0C1Node; cases hnd : lfNew.nd with
       | mk raw mm =>
         congr 1
         · funext k; dsimp only [stFin]
-          rw [hStrEq, hteqC, hRejGet st0.tileCnt.toNat htcLt k.val (by unfold bwenAlign8; omega),
-            ite_eq_left rfl]; have h := (hdaAll k).symm; rwa [hnd] at h
+          rw [hStrEq, hteqC, hRejGet st0.tileCnt.toNat htcLt k.val
+            (Nat.lt_of_lt_of_le k.isLt hStrGe), ite_eq_left rfl]
+          have h := (hdaAll k).symm; rwa [hnd] at h
         · rw [list_getD_drop_eq, hteqC]; dsimp only [tuFin]
-          rw [list_set_getD_eq _ _ _ _ _ (by simp [hTuL]; unfold l0c1TileB at *; omega),
-            ite_eq_left (by omega), hnd]
+          rw [list_set_getD_eq _ _ _ _ _ hcTu2, ite_eq_left rfl, hnd]
     have htfT : tfFin.getD t 0#64 = muB := by
       dsimp only [tfFin]; rw [hteqC]
-      rw [list_set_getD_eq _ _ _ _ _ (by simp [hTfL]; unfold l0c1TileB at *; omega),
-        ite_eq_right (by omega),
-        list_set_getD_eq _ _ _ _ _ (by rw [hTfL]; unfold l0c1TileB at *; omega), ite_eq_left rfl]
+      rw [list_set_getD_eq _ _ _ _ _ hcTf2, ite_eq_right h16Ne.symm,
+        list_set_getD_eq _ _ _ _ _ hcTf1, ite_eq_left rfl]
     have htf16T : tfFin.getD (16 + t) 0#64 = cutB := by
-      dsimp only [tfFin]; rw [hteqC]
-      rw [list_set_getD_eq _ _ _ _ _ (by simp [hTfL]; unfold l0c1TileB at *; omega),
-        ite_eq_left rfl]
+      dsimp only [tfFin]; rw [hteqC, list_set_getD_eq _ _ _ _ _ hcTf2, ite_eq_left rfl]
     have htuT : tuFin.getD t 0#64 = k1B := by
       dsimp only [tuFin]; rw [hteqC]
-      rw [list_set_getD_eq _ _ _ _ _ (by simp [hTuL]; unfold l0c1TileB at *; omega),
-        ite_eq_right (by omega),
-        list_set_getD_eq _ _ _ _ _ (by rw [hTuL]; unfold l0c1TileB at *; omega), ite_eq_left rfl]
+      rw [list_set_getD_eq _ _ _ _ _ hcTu2, ite_eq_right h16Ne.symm,
+        list_set_getD_eq _ _ _ _ _ hcTu1, ite_eq_left rfl]
     have htu16T : tuFin.getD (16 + t) 0#64 = lfNew.nd.mm := by
-      dsimp only [tuFin]; rw [hteqC]
-      rw [list_set_getD_eq _ _ _ _ _ (by simp [hTuL]; unfold l0c1TileB at *; omega),
-        ite_eq_left rfl]
+      dsimp only [tuFin]; rw [hteqC, list_set_getD_eq _ _ _ _ _ hcTu2, ite_eq_left rfl]
     dsimp only [sbFin]; rw [← hteq, htfT, htf16T, htuT]
     exact ⟨hndN, hmuF, hmuEq, hcutF, hcutEq, hk1Eq, htu16T, fun _ => trivial⟩
 
@@ -340,7 +335,7 @@ private theorem buf_leaf_post_join_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {topRow daInit : List (BitVec 8)} {dthInit : List (BitVec 64)}
     {R RprobSh RsbSh : Mem 64 → Prop} {mJ : Mem 64}
     (hCertRo : ∀ mR, R mR → ∃ Rw, (array64 certWPtr certWs ⋆ Rw) mR)
-    (hPn : ps.n.toNat = P.n) (hPp : ps.p.toNat = P.p)
+    (hPn : ps.n.toNat = P.n) (_hPp : ps.p.toNat = P.p)
     (hnM : P.n ≤ bwenMaxDim) (hpM : P.p ≤ l0c1MaxP)
     (hStrEq : st0.stride.toNat = bwenAlign8 P.p)
     (_hSaL : sb0.stackAssignBs.length = st0.maxDepth.toNat * bwenAlign8 P.p)
@@ -350,16 +345,16 @@ private theorem buf_leaf_post_join_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hTfL : sb0.tileF64Ws.length = 128) (hTuL : sb0.tileU64Ws.length = 32)
     (_hsbWf : L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb0)
     (hclenEq : clenW.toNat = certWs.length)
-    (hM1 : 1 ≤ st0.poolM.toNat) (hspPos : 0 < st0.sp.toNat) (hspLe : st0.sp.toNat ≤
+    (hM1 : 1 ≤ st0.poolM.toNat) (_hspPos : 0 < st0.sp.toNat) (hspLe : st0.sp.toNat ≤
       st0.maxDepth.toNat)
     (hspm1 : (st0.sp - 1#64).toNat = st0.sp.toNat - 1)
-    (htcLt : st0.tileCnt.toNat < l0c1TileB) (htcLt16 : st0.tileCnt.toNat < 16)
+    (htcLt : st0.tileCnt.toNat < l0c1TileB) (_htcLt16 : st0.tileCnt.toNat < 16)
     (htc1 : (st0.tileCnt + 1#64).toNat = st0.tileCnt.toNat + 1)
-    (hcur1 : (st0.curPos + 1#64).toNat = st0.curPos.toNat + 1)
+    (_hcur1 : (st0.curPos + 1#64).toNat = st0.curPos.toNat + 1)
     (hcurN : (st0.curPos + 1#64 + ps.n).toNat = st0.curPos.toNat + 1 + P.n)
     (hcurFit : st0.curPos.toNat + 1 + P.n ≤ certWs.length)
     (hProdTile : l0c1TileB * bwenAlign8 P.p < 2 ^ 40)
-    (h0BV : ((0 : BitVec 64)).toNat = 0)
+    (_h0BV : ((0 : BitVec 64)).toNat = 0)
     (hPtSelf : L0C1PtEq st0 st0)
     (htopPtr' : st0.pStackAssign + (st0.sp - 1#64) * st0.stride = topPtr)
     (_htopDef : topRow = (sb0.stackAssignBs.drop ((st0.sp.toNat - 1) *
@@ -467,18 +462,17 @@ private theorem buf_leaf_post_join_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     wp Γ Q X (bufLeafPostJoinSub certWPtr stPtr ps.n ps.p st0.cardK st0.stride topPtr
       (sb0.stackMmWs.getD (st0.sp.toNat - 1) 0#64) muB cutB k1B) mJ := by
   unfold bufLeafPostJoinSub
-  have hStrGe : P.p ≤ bwenAlign8 P.p := by unfold bwenAlign8; omega
+  have hStrGe : P.p ≤ bwenAlign8 P.p := n_le_align8 P.p
   let ndTop : L0C1Node P.p := decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs
     (st0.sp.toNat - 1)
-  -- Join after `(muB, cutB, k1B)`: check finite/bounds, copy `top` → `tile_assign[slot]` & `cert_w`
-  -- → `tile_theta[slot]`, store scalars!
   sym => fsteps_nogrp; fstep; ftactic =>
     have hJeJoin : J () mJ := by
       apply hJ () mJ; sym => fsteps_nogrp; tactic =>
         exact hErrRet (st0.curPos + 1#64) _ (by framecalc)
     clear hJ
     sym => fsteps_nogrp; ftactic =>
-      have hk1LeK : k1B.toNat ≤ st0.cardK.toNat := by omega
+      have hk1LeK : k1B.toNat ≤ st0.cardK.toNat := by
+        first | assumption | exact Nat.le_of_not_lt (by assumption)
       have hmuF : f64IsFinite muB = true := (f64IsFinite_iff_expMask muB).mpr (by assumption)
       have hmuNN : 0 ≤ f64ValRat muB := (fcmpLeaf_ge_zero_iff hmuF).mp (by assumption)
       have hcutF : f64IsFinite cutB = true := (f64IsFinite_iff_expMask cutB).mpr (by assumption)
@@ -507,9 +501,8 @@ private theorem buf_leaf_post_join_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         have hmJ' := hmJ
         rw [hTopSplit, hDaSplit, hDthSplit] at hmJ'
         unfold bufCopySh; dsimp only [RtopRest, RdaRest, RdthRest]; unfold Shield
-        exact sep_cast hmJ' (by ac_rfl)
+        fperm hmJ'
       clear hmJ
-      -- Copy `j < p`: `da[j] = top[j]`!
       have h8eq_b : (8#64 : BitVec 64) = 8 := rfl
       try rw [h8eq_b]
       generalize hdaPtr : st0.pTileAssign + st0.tileCnt * st0.stride = daPtr
@@ -526,13 +519,13 @@ private theorem buf_leaf_post_join_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             da1.length = bwenAlign8 P.p ∧ jBV.toNat ≤ P.p ∧
             ∀ k : Fin P.p, k.val < jBV.toNat → da1.getD k.val 0#8 = ndTop.raw k)
         (fun (jBV, ()) _ => P.p - jBV.toNat)
-        (fun J1 hJ1 => by sym => fsteps; tactic => exact ⟨daInit, hmSpl, hdaL, by omega, fun _ h =>
-          by omega⟩)
+        (fun J1 hJ1 => by sym => fsteps; tactic =>
+          exact ⟨daInit, hmSpl, hdaL, Nat.zero_le _, fun _ h => by simp at h⟩)
         (fun J1 (jBV, ()) m1 ⟨da1, hm1, hda1L, hjLe1, hdaCopy⟩ ih1 => ?_)
       by_cases hjDone1 : P.p ≤ jBV.toNat
-      · -- Exit `da` copy → copy `i < n`: `dth[i] = cert_w[cur_pos + i]`!
+      · have hjEq1 : jBV.toNat = P.p := Nat.le_antisymm hjLe1 hjDone1
         have hdaAll : ∀ k : Fin P.p, da1.getD k.val 0#8 = ndTop.raw k := fun k =>
-          hdaCopy k (by omega)
+          hdaCopy k (hjEq1.symm ▸ k.isLt)
         sym =>
           fsteps_nogrp
           ftactic =>
@@ -547,21 +540,10 @@ private theorem buf_leaf_post_join_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       R) m2 ∧
                   dth2.length = P.n ∧ iBV.toNat ≤ P.n)
               (fun (iBV, ()) _ => P.n - iBV.toNat)
-              (fun J2 hJ2 => by sym => fsteps; tactic => exact ⟨dthInit, hm1, hdthL, by omega⟩)
+              (fun J2 hJ2 => by sym => fsteps; tactic =>
+                exact ⟨dthInit, hm1, hdthL, Nat.zero_le _⟩)
               (fun J2 (iBV, ()) m2 ⟨dth2, hm2, hdth2L, hiLe2⟩ ih2 => ?_)
-            have hCert2 : ∃ Rw, (array64 certWPtr certWs ⋆ Rw) m2 := by
-              let P2 : Mem 64 → Prop :=
-                cell64 (stPtr + 120#64) st0.pTileTheta ⋆
-                  cell64 (stPtr + 264#64) (st0.curPos + 1#64) ⋆
-                array (t := i8) topPtr topRow ⋆ array (t := i8) daPtr da1 ⋆ array64 dthPtr dth2 ⋆
-                bufCopySh probPtr stPtr ps st0 sb0 RprobSh RtopRest RdaRest RdthRest RsbSh
-              have h : (R ⋆ P2) m2 := by dsimp only [P2]; exact sep_cast hm2 (by ac_rfl)
-              rcases sep_iff.mp h with ⟨mA, mB, rfl, hdisj, hR, hP⟩
-              obtain ⟨Rw, hRw⟩ := hCertRo mA hR
-              exact ⟨Rw ⋆ P2, (by
-                have h' := sep_iff.mpr ⟨mA, mB, rfl, hdisj, hRw, hP⟩
-                exact sep_cast h' (by ac_rfl))⟩
-            obtain ⟨Rw2, hRw2⟩ := hCert2
+            obtain ⟨Rw2, hRw2⟩ := lift_ro_from_R hm2 hCertRo
             by_cases hiDone2 : P.n ≤ iBV.toNat
             · have hm2Full : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos,
                 ps.pLamNeg,
@@ -574,8 +556,7 @@ private theorem buf_leaf_post_join_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   array64 dthPtr dth2 ⋆ RdthRest ⋆
                   array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆ RsbSh ⋆
                     R) m2 := by
-                unfold bufCopySh Shield at hm2; dsimp only [bufStCells];
-                exact sep_cast hm2 (by ac_rfl)
+                unfold bufCopySh Shield at hm2; dsimp only [bufStCells]; fperm hm2
               clear hm2 hRw2
               sym =>
                 fsteps_nogrp
@@ -588,14 +569,17 @@ private theorem buf_leaf_post_join_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       bwenAlign8 P.p)
                   let thFin := sb0.tileThetaWs.take (st0.tileCnt.toNat * P.n) ++
                     dth2 ++ sb0.tileThetaWs.drop (st0.tileCnt.toNat * P.n + P.n)
-                  have hthFinL : thFin.length = l0c1TileB * P.n := by
-                    simp only [thFin, List.length_append, List.length_take, List.length_drop,
-                      hdth2L, hThL]
-                    have h1 : st0.tileCnt.toNat * P.n + P.n = (st0.tileCnt.toNat + 1) * P.n :=
-                      (Nat.succ_mul _ _).symm
-                    have h2 : (st0.tileCnt.toNat + 1) * P.n ≤ l0c1TileB * P.n :=
+                  have htcN1 : st0.tileCnt.toNat * P.n ≤ sb0.tileThetaWs.length :=
+                    hThL ▸ Nat.mul_le_mul_right P.n (Nat.le_of_lt htcLt)
+                  have htcN2 : st0.tileCnt.toNat * P.n + P.n ≤ sb0.tileThetaWs.length :=
+                    hThL ▸ (Nat.succ_mul st0.tileCnt.toNat P.n).symm ▸
                       Nat.mul_le_mul_right P.n htcLt
-                    omega
+                  have htkThL : (sb0.tileThetaWs.take (st0.tileCnt.toNat * P.n)).length =
+                      st0.tileCnt.toNat * P.n := List.length_take_of_le htcN1
+                  have hthFinL : thFin.length = l0c1TileB * P.n := by
+                    dsimp only [thFin]
+                    rw [List.length_append, List.length_append, htkThL, hdth2L, List.length_drop,
+                      Nat.add_sub_of_le htcN2, hThL]
                   have hThRej : (array64 (st0.pTileTheta + st0.tileCnt * ps.n * 8#64) dth2 ⋆
                       (array64 st0.pTileTheta (sb0.tileThetaWs.take (st0.tileCnt.toNat * P.n)) ⋆
                        array64 (st0.pTileTheta + BitVec.ofNat 64 (8 * (st0.tileCnt.toNat * P.n +
@@ -604,23 +588,22 @@ private theorem buf_leaf_post_join_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       array64 st0.pTileTheta thFin := by
                     symm
                     have hsp := array64_row_split_16 (base := st0.pTileTheta) hthFinL htcLt hPn hnM
-                    have h1 : (sb0.tileThetaWs.take (st0.tileCnt.toNat * P.n)).length =
-                      st0.tileCnt.toNat * P.n := by
-                      rw [List.length_take, hThL];
-                      exact Nat.min_eq_left (Nat.mul_le_mul_right P.n (Nat.le_of_lt htcLt))
                     have htk : thFin.take (st0.tileCnt.toNat * P.n) =
                       sb0.tileThetaWs.take (st0.tileCnt.toNat * P.n) := by
                       dsimp only [thFin]; rw [List.append_assoc,
-                        List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
+                        List.take_append_of_le_length (Nat.le_of_eq htkThL.symm),
+                        List.take_of_length_le (Nat.le_of_eq htkThL)]
                     have hmd : (thFin.drop (st0.tileCnt.toNat * P.n)).take P.n = dth2 := by
                       dsimp only [thFin]; rw [List.append_assoc,
-                        List.drop_append_of_le_length (by omega), List.drop_of_length_le (by omega),
-                        List.nil_append, List.take_append_of_le_length (by omega),
-                          List.take_of_length_le (by omega)]
+                        List.drop_append_of_le_length (Nat.le_of_eq htkThL.symm),
+                        List.drop_of_length_le (Nat.le_of_eq htkThL), List.nil_append,
+                        List.take_append_of_le_length (Nat.le_of_eq hdth2L.symm),
+                        List.take_of_length_le (Nat.le_of_eq hdth2L)]
                     have hdr : thFin.drop (st0.tileCnt.toNat * P.n + P.n) =
                       sb0.tileThetaWs.drop (st0.tileCnt.toNat * P.n + P.n) := by
-                      dsimp only [thFin]; rw [List.drop_append_of_le_length (by simp [h1, hdth2L]),
-                        List.drop_of_length_le (by simp [h1, hdth2L]), List.nil_append]
+                      dsimp only [thFin]
+                      rw [List.drop_append_of_le_length (by simp [htkThL, hdth2L]),
+                        List.drop_of_length_le (by simp [htkThL, hdth2L]), List.nil_append]
                     rw [htk, hmd, hdr] at hsp; exact hsp
                   let tfFin := (sb0.tileF64Ws.set st0.tileCnt.toNat muB).set (16 +
                     st0.tileCnt.toNat) cutB
@@ -637,17 +620,16 @@ private theorem buf_leaf_post_join_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat)
                         ⟨ndTop, kind, f64ValRat cutB, f64ValRat muB, k1B.toNat⟩ := by
                     rcases hCutOk with ⟨hPF, hCE⟩ | ⟨hmm0, hDec, a, haLt, hCE, hCons⟩
-                    · exact ⟨.dualPrune, hmuNN, hk1Eq, hk1LeK, hPF, by omega, hCE⟩
+                    · exact ⟨.dualPrune, hmuNN, hk1Eq, hk1LeK, hPF, hM1, hCE⟩
                     · exact ⟨.closeLeaf a, hmuNN, hk1Eq, hk1LeK, haLt, hmm0, hCE, hDec, hCons⟩
                   obtain ⟨kindNew, hLfValid⟩ := hLeafEx
                   let lfNew : L0C1TileLeaf P.p :=
                     ⟨ndTop, kindNew, f64ValRat cutB, f64ValRat muB, k1B.toNat⟩
                   refine hQ true stFin sbFin _ hPtSelf rfl rfl rfl
-                    (by dsimp only [stFin]; rw [hspm1]; omega)
+                    (by dsimp only [stFin]; rw [hspm1]; exact Nat.le_trans (Nat.sub_le _ 1) hspLe)
                     rfl rfl rfl rfl rfl rfl
-                    (hMkWf taFin thFin tfFin tuFin hRejDa.1 hthFinL (by
-                      simp [tfFin,
-                      hTfL]) (by simp [tuFin, hTuL]))
+                    (hMkWf taFin thFin tfFin tuFin hRejDa.1 hthFinL
+                      (by simp [tfFin, hTfL]) (by simp [tuFin, hTuL]))
                     (hPack _ _ _ _ _ _ _ _ _ (by
                       have hTopS : (array (t := i8) topPtr topRow ⋆ RtopRest) =
                           array (t := i8) st0.pStackAssign sb0.stackAssignBs := by
@@ -662,369 +644,41 @@ private theorem buf_leaf_post_join_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       dsimp only [tfFin, tuFin, ndTop, decodeL0C1Node]
                       clear hm2Full; framecalc))
                     fun _ => ?_
-                  refine ⟨by dsimp only [stFin]; rw [hcurN]; omega,
-                    by dsimp only [stFin]; rw [hcurN]; omega,
+                  refine ⟨by
+                      dsimp only [stFin]; rw [hcurN, Nat.add_assoc]; exact Nat.le_add_right _ _,
+                    by dsimp only [stFin]; rw [hcurN, hclenEq]; exact hcurFit,
                     by dsimp only [stFin]; exact hcurN,
                     by dsimp only [stFin]; exact htc1,
                     tileLeaves ++ [lfNew], ?_, ?_⟩
-                  · -- `TileBufMatches` for `tileLeaves ++ [lfNew]`!
-                    exact tileBufMatches_append_leaf (lfNew := lfNew) (thFin := thFin)
+                  · exact tileBufMatches_append_leaf (lfNew := lfNew) (thFin := thFin)
                       hStrEq htcLt htc1 hTfL hTuL hTileM hRejDa.2.1 hdaAll hmuF rfl hcutF rfl rfl
-                  · -- `L0C1PoolInv` via `l0c1_poolInv_buffer_leaf`!
-                    dsimp only [stFin, sbFin]; rw [hStrEq, hspm1]
+                  · dsimp only [stFin, sbFin]; rw [hStrEq, hspm1]
                     exact l0c1_poolInv_buffer_leaf (lf := lfNew) hInv0 rfl hLfValid
-            · have hiLt : iBV.toNat < P.n := by omega
-              have hi1 := bv64_add1_toNat iBV (by unfold bwenMaxDim at hnM; omega)
+            · have hiLt : iBV.toNat < P.n := Nat.lt_of_not_ge hiDone2
+              have hi1 := bv_inc iBV hiLt hnM rfl
               sym =>
                 fsteps_nogrp
-                · tactic => rw [hi1]; omega
+                · tactic => rw [hi1]; exact n_sub_lt hiLt
                 · tactic =>
                     rename_i pk hpk _ hmPost
-                    exact ⟨pk, sep_cast hmPost (by ac_rfl),
-                      (by rw [hpk, List.length_set, hdth2L]), (by rw [hi1]; omega)⟩
-      · have hjLt : jBV.toNat < P.p := by omega
-        have hj1 := bv64_add1_toNat jBV (by unfold l0c1MaxP at hpM; omega)
+                    exact ⟨pk, fperm% hmPost,
+                      by rw [hpk, List.length_set, hdth2L], hi1.symm ▸ hiLt⟩
+      · have hjLt : jBV.toNat < P.p := Nat.lt_of_not_ge hjDone1
+        have hj1 := bv_inc jBV hjLt hpM rfl
+        have hjTop : jBV.toNat < topRow.length := htopL ▸ Nat.lt_of_lt_of_le hjLt hStrGe
+        have hjDa : jBV.toNat < da1.length := hda1L ▸ Nat.lt_of_lt_of_le hjLt hStrGe
         sym =>
           fsteps_nogrp
-          · tactic => rw [hj1]; omega
+          · tactic => rw [hj1]; exact n_sub_lt hjLt
           · tactic =>
               rename_i pk hpk _ hmPost
-              let v := topRow[jBV.toNat]'(by omega)
-              refine ⟨pk, by exact sep_cast hmPost (by ac_rfl), by rw [hpk, List.length_set, hda1L],
-                by rw [hj1]; omega, fun k hk => ?_⟩
-              rw [hj1] at hk; rw [hpk]; rw [list_set_getD_eq _ _ _ _ _ (by omega)]
+              refine ⟨pk, fperm% hmPost, by rw [hpk, List.length_set, hda1L],
+                hj1.symm ▸ hjLt, fun k hk => ?_⟩
+              rw [hj1] at hk; rw [hpk]; rw [list_set_getD_eq _ _ _ _ _ hjDa]
               by_cases hkj : k.val = jBV.toNat
               · simp only [hkj, ↓reduceIte]
-                rw [getElem_eq_getD topRow 0#8 (by omega) hkj.symm]; exact hTopEq k
-              · simp only [hkj, ↓reduceIte]; exact hdaCopy k (by omega)
-
-private theorem buf_tag9_pack {A B C D E F G H I J K L M N : Mem 64 → Prop} :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ (F ⋆ G) ⋆ H ⋆ I ⋆ J ⋆ K ⋆ L ⋆ M ⋆ N) =
-    (F ⋆ (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ G ⋆ H ⋆ I ⋆ J ⋆ K ⋆ L ⋆ M ⋆ N)) := by ac_rfl
-
-private theorem l0c1_step_buffer_tag9_wp (Γ : Env)
-    (probPtr certWPtr clenW stPtr : BitVec 64) (mem : Mem 64) (Q : Post [.bool]) (X : XPost)
-    (hpre : l0c1StepBufferLeafSpec (probPtr, certWPtr, clenW, 9#64, stPtr, ()) mem Q X) :
-    Func.wp Γ l0c1_step_buffer_leaf_body (probPtr, certWPtr, clenW, 9#64, stPtr, ()) mem Q X := by
-  rcases hpre with
-    ⟨ps, pb, P, lam0, compId, certWs, st0, sb0, tileLeaves, tol, extra, R, hm, hCertRo, _hTag, hVal,
-     hclenEq, hclen58, hcurLe, hsbWf, hStrEq, hspLe, hmdLe, hKLe, hM1, hMM, hplenLe, hPoolFin,
-     hTileM, hInv0, hQ⟩
-  unfold Func.wp l0c1_step_buffer_leaf_body
-  let pool := decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat
-  have hPn := hVal.hn; have hPp := hVal.hp; have hnM := hVal.hnM; have hpM := hVal.hpM
-  have hn1M : P.n ≤ 1048576 := by unfold bwenMaxDim at hnM; exact hnM
-  have hp16k : P.p ≤ 16384 := by unfold l0c1MaxP at hpM; exact hpM
-  have hM64 : st0.poolM.toNat ≤ 64 := by unfold l0c1MaxM at hMM; exact hMM
-  have hPtSelf : L0C1PtEq st0 st0 := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  have hStrGe : P.p ≤ bwenAlign8 P.p := by unfold bwenAlign8; omega
-  have hProdStack : st0.maxDepth.toNat * bwenAlign8 P.p < 2 ^ 40 := by
-    have h1 : bwenAlign8 P.p ≤ 16392 := by unfold bwenAlign8 l0c1MaxP at *; omega
-    have h2 : st0.maxDepth.toNat ≤ 16386 := by unfold l0c1MaxP at hpM; omega
-    have := Nat.mul_le_mul h2 h1; omega
-  have hProdTile : l0c1TileB * bwenAlign8 P.p < 2 ^ 40 := by
-    unfold l0c1TileB bwenAlign8 l0c1MaxP at *; omega
-  have hSaL : sb0.stackAssignBs.length = st0.maxDepth.toNat * bwenAlign8 P.p := hsbWf.2.2.2.2.2.1
-  have hTaL : sb0.tileAssignBs.length = l0c1TileB * bwenAlign8 P.p := hsbWf.2.2.2.2.2.2.2.1
-  have hThL : sb0.tileThetaWs.length = l0c1TileB * P.n := hsbWf.2.2.2.2.2.2.2.2.1
-  have hTfL : sb0.tileF64Ws.length = 128 := hsbWf.2.2.2.2.2.2.2.2.2.1
-  have hTuL : sb0.tileU64Ws.length = 32 := hsbWf.2.2.2.2.2.2.2.2.2.2.1
-  have hMmL : sb0.stackMmWs.length = st0.maxDepth.toNat := hsbWf.2.2.2.2.2.2.1
-  have hPhiL : sb0.poolPHiWs.length = st0.poolM.toNat := hsbWf.1
-  have hBetaL : sb0.poolBetaWs.length = st0.poolM.toNat * P.p := hsbWf.2.1
-  let RprobSh : Mem 64 → Prop :=
-    Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-      array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-      array64 ps.pHi pb.hiWs)
-  let RsbSh : Mem 64 → Prop :=
-    Shield (array64 st0.pWork2n sb0.w2nWs ⋆ array64 st0.pColNormHi sb0.colNormHiWs ⋆
-      array (t := i8) st0.pColNormOk sb0.colNormOkBs ⋆
-      array64 st0.pTileClG sb0.tileClGWs ⋆ array64 st0.pTileMpMax sb0.tileMpMaxWs ⋆
-      array64 st0.pTileMpCnt sb0.tileMpCntWs ⋆ array64 st0.pCjBuf sb0.cjWs ⋆
-      array64 st0.pTmpBeta sb0.tmpBetaWs)
-  have hPack : ∀ (errC sp' tc' curP' : BitVec 64) (ta' : List (BitVec 8))
-      (th' tf' tu' : List (BitVec 64)) (m' : Mem 64),
-      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-          ps.pRho, ps.pLo, ps.pHi] ⋆ RprobSh ⋆
-        bufStCells stPtr st0 errC sp' tc' curP' ⋆
-        array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
-        array (t := i8) st0.pStackAssign sb0.stackAssignBs ⋆ array64 st0.pStackMm sb0.stackMmWs ⋆
-        array (t := i8) st0.pTileAssign ta' ⋆ array64 st0.pTileTheta th' ⋆
-        array64 st0.pTileF64 tf' ⋆ array64 st0.pTileU64 tu' ⋆ RsbSh ⋆ R) m' →
-      (L0C1ProbMem probPtr ps pb ⋆
-        L0C1StateMem stPtr
-          { st0 with cert :=
-            { st0.cert with err_code := errC }, sp := sp', tileCnt := tc', curPos := curP' }
-          { sb0 with tileAssignBs := ta', tileThetaWs := th', tileF64Ws := tf', tileU64Ws := tu' } ⋆
-            R) m' := by
-    intro errC sp' tc' curP' ta' th' tf' tu' m' hm'
-    unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords L0C1StateMem
-    rw [← l0c1StMem_join_buf stPtr st0 errC sp' tc' curP']
-    dsimp only [RprobSh, RsbSh] at hm'; unfold Shield at hm'; exact sep_cast hm' (by ac_rfl)
-  have hMkWf : ∀ (ta' : List (BitVec 8)) (th' tf' tu' : List (BitVec 64)),
-      ta'.length = l0c1TileB * bwenAlign8 P.p → th'.length = l0c1TileB * P.n →
-      tf'.length = 128 → tu'.length = 32 →
-      L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat
-        { sb0 with tileAssignBs := ta', tileThetaWs := th', tileF64Ws := tf', tileU64Ws := tu' } :=
-    fun ta' th' tf' tu' h1 h2 h3 h4 =>
-      ⟨hsbWf.1, hsbWf.2.1, hsbWf.2.2.1, hsbWf.2.2.2.1, hsbWf.2.2.2.2.1,
-       hsbWf.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.1, h1, h2, h3, h4,
-       hsbWf.2.2.2.2.2.2.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.1,
-       hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-       hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
-  have hErrRet : ∀ (curP' : BitVec 64) (m' : Mem 64),
-      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-          ps.pRho, ps.pLo, ps.pHi] ⋆ RprobSh ⋆
-        bufStCells stPtr st0 8#64 st0.sp st0.tileCnt curP' ⋆
-        array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
-        array (t := i8) st0.pStackAssign sb0.stackAssignBs ⋆ array64 st0.pStackMm sb0.stackMmWs ⋆
-        array (t := i8) st0.pTileAssign sb0.tileAssignBs ⋆ array64 st0.pTileTheta sb0.tileThetaWs ⋆
-        array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆ RsbSh ⋆ R) m' →
-      Q (false, ()) m' := by
-    intro curP' m' hm'
-    exact hQ false { st0 with cert := { st0.cert with err_code := 8#64 }, curPos := curP' } sb0 m'
-      hPtSelf rfl rfl rfl hspLe rfl rfl rfl rfl rfl rfl hsbWf
-      (hPack 8#64 st0.sp st0.tileCnt curP' sb0.tileAssignBs sb0.tileThetaWs sb0.tileF64Ws
-        sb0.tileU64Ws m' hm')
-      (fun h => nomatch h)
-  have hCertM : ∃ Rw, (array64 certWPtr certWs ⋆ Rw) mem := by
-    have h : (R ⋆ (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st0 sb0)) mem :=
-      sep_cast hm (by ac_rfl)
-    rcases sep_iff.mp h with ⟨m1, m2, rfl, hdisj, hR, hP⟩
-    obtain ⟨Rw, hRw⟩ := hCertRo m1 hR
-    exact ⟨Rw ⋆ (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st0 sb0),
-      sep_cast (sep_iff.mpr ⟨m1, m2, rfl, hdisj, hRw, hP⟩) (by ac_rfl)⟩
-  obtain ⟨Rw0, hRw0⟩ := hCertM
-  have hmU : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-        ps.pRho, ps.pLo, ps.pHi] ⋆ RprobSh ⋆
-      bufStCells stPtr st0 st0.cert.err_code st0.sp st0.tileCnt st0.curPos ⋆
-      array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
-      array (t := i8) st0.pStackAssign sb0.stackAssignBs ⋆ array64 st0.pStackMm sb0.stackMmWs ⋆
-      array (t := i8) st0.pTileAssign sb0.tileAssignBs ⋆ array64 st0.pTileTheta sb0.tileThetaWs ⋆
-      array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆ RsbSh ⋆ R) mem := by
-    unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords L0C1StateMem at hm
-    rw [l0c1StMem_split_buf] at hm; dsimp only [RprobSh, RsbSh]; unfold Shield;
-    exact sep_cast hm (by ac_rfl)
-  clear hm
-  have h0BV : ((0 : BitVec 64)).toNat = 0 := rfl
-  have h16BV : ((16 : BitVec 64)).toNat = 16 := rfl
-  have hcur1 : (st0.curPos + 1#64).toNat = st0.curPos.toNat + 1 :=
-    bv64_add1_toNat st0.curPos (by omega)
-  have hcurN : (st0.curPos + 1#64 + ps.n).toNat = st0.curPos.toNat + 1 + P.n := by
-    rw [BitVec.toNat_add, hcur1, hPn]; exact Nat.mod_eq_of_lt (by unfold bwenMaxDim at hnM; omega)
-  by_cases hG : st0.sp.toNat = 0 ∨ 16 ≤ st0.tileCnt.toNat ∨ clenW.toNat < st0.curPos.toNat + 1 + P.n
-  · sym => fsteps_nogrp; fstep; ftactic =>
-      have hJe : J () mem := by
-        apply hJ () mem; sym => fsteps_nogrp; tactic =>
-          exact hErrRet st0.curPos _ (by exact sep_cast (by assumption) (by ac_rfl))
-      clear hJ; sym => fsteps_nogrp
-  have hspPos : 0 < st0.sp.toNat := by omega
-  have htcLt16 : st0.tileCnt.toNat < 16 := by omega
-  have htcLt : st0.tileCnt.toNat < l0c1TileB := htcLt16
-  have hcurFit : st0.curPos.toNat + 1 + P.n ≤ certWs.length := by omega
-  have hspm1 : (st0.sp - 1#64).toNat = st0.sp.toNat - 1 := by
-    rw [BitVec.toNat_sub]; have : (1#64 : BitVec 64).toNat = 1 := rfl; omega
-  have htc1 : (st0.tileCnt + 1#64).toNat = st0.tileCnt.toNat + 1 :=
-    bv64_add1_toNat st0.tileCnt (by unfold l0c1TileB at *; omega)
-  let ndTop : L0C1Node P.p := decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs
-    (st0.sp.toNat - 1)
-  let restStack : List (L0C1Node P.p) := decodeL0C1Stack P.p (bwenAlign8 P.p) sb0.stackAssignBs
-    sb0.stackMmWs (st0.sp.toNat - 1)
-  have hStackDecomp : decodeL0C1Stack P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs
-    st0.sp.toNat =
-      ndTop :: restStack := by
-    rw [hStrEq, show st0.sp.toNat = (st0.sp.toNat - 1) + 1 by omega]; rfl
-  rw [hStackDecomp] at hInv0
-  -- Split `top` from `stack_assign`, `da` from `tile_assign`, `dth` from `tile_theta`!
-  have hTopSplit := array_i8_row_split (base := st0.pStackAssign) (rBV := st0.sp - 1#64) (sBV :=
-    st0.stride)
-    hSaL (by rw [hspm1]; omega) hStrEq hProdStack
-  let topRow := (sb0.stackAssignBs.drop ((st0.sp.toNat - 1) * bwenAlign8 P.p)).take (bwenAlign8 P.p)
-  have htopRowL : topRow.length = bwenAlign8 P.p := i8_row_take_len hSaL (by omega)
-  have hTopEq : ∀ k : Fin P.p, topRow.getD k.val 0#8 = ndTop.raw k := fun k => by
-    dsimp only [topRow]; exact i8_row_take_getD (by omega)
-  have hDaSplit := array_i8_row_split (base := st0.pTileAssign) (rBV := st0.tileCnt) (sBV :=
-    st0.stride)
-    hTaL htcLt hStrEq hProdTile
-  let daInit := (sb0.tileAssignBs.drop (st0.tileCnt.toNat * bwenAlign8 P.p)).take (bwenAlign8 P.p)
-  have hdaL : daInit.length = bwenAlign8 P.p := i8_row_take_len hTaL htcLt
-  have hDthSplit := array64_row_split_16 (base := st0.pTileTheta) hThL htcLt hPn hnM
-  let dthInit := (sb0.tileThetaWs.drop (st0.tileCnt.toNat * P.n)).take P.n
-  have hdthL : dthInit.length = P.n := by
-    simp only [dthInit, List.length_take, List.length_drop, hThL]
-    have h1 : st0.tileCnt.toNat * P.n + P.n = (st0.tileCnt.toNat + 1) * P.n :=
-      (Nat.succ_mul _ _).symm
-    have h2 : (st0.tileCnt.toNat + 1) * P.n ≤ l0c1TileB * P.n := Nat.mul_le_mul_right P.n htcLt
-    omega
-  -- Step past guard, load `top, mm, w_arg`, advance `cur_pos += 1`, join `(mu, cut, k1)`!
-  sym => fsteps_nogrp; fstep; ftactic =>
-    have hJe : J () mem := by
-      apply hJ () mem; sym => fsteps_nogrp; tactic =>
-        exact hErrRet st0.curPos _ (by exact sep_cast (by assumption) (by ac_rfl))
-    clear hJ
-    sym => fsteps_nogrp; ftactic =>
-      refine wp_join_group_eb (ts := [f64, f64, i64])
-        (fun (muB, cutB, k1B, ()) mJ =>
-          (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-              ps.pRho, ps.pLo, ps.pHi] ⋆ RprobSh ⋆
-            bufStCells stPtr st0 st0.cert.err_code st0.sp st0.tileCnt (st0.curPos + 1#64) ⋆
-            array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
-            array (t := i8) st0.pStackAssign sb0.stackAssignBs ⋆
-              array64 st0.pStackMm sb0.stackMmWs ⋆
-            array (t := i8) st0.pTileAssign sb0.tileAssignBs ⋆
-              array64 st0.pTileTheta sb0.tileThetaWs ⋆
-            array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆ RsbSh ⋆
-              R) mJ ∧
-          k1B.toNat = finCount (fun j : Fin P.p => ndTop.raw j == 2#8) ∧
-          ((pool.len = st0.poolM.toNat ∧ f64ValRat cutB = pool.pHi (st0.poolM.toNat - 1)) ∨
-           (ndTop.mm = 0#64 ∧ (∀ j : Fin P.p, ndTop.raw j = 1#8 ∨ ndTop.raw j = 2#8) ∧
-            ∃ a < pool.len, f64ValRat cutB = pool.pHi a ∧ L0C1NodeConsistent ndTop (pool.beta a))))
-        (fun Jb hJb => ?_)
-        (fun _ (muB, cutB, k1B, ()) mJ ⟨hmJ, hk1Eq, hCutOk⟩ => ?_)
-      · -- Branches `tag == 9` (`DUAL_PRUNE`) vs `tag == 10` (`CLOSE_LEAF`)!
-        sym =>
-          fsteps_nogrp
-          · tactic =>
-              exact hErrRet (st0.curPos +
-                1#64) _ (by exact sep_cast (by assumption) (by ac_rfl))
-          · ftactic =>
-              have hPoolFull : pool.len = st0.poolM.toNat := by
-                have h : st0.poolLen = st0.poolM := by assumption
-                simp only [pool, decodePool, TopMPool.len, List.length_map, List.length_range]
-                exact congrArg BitVec.toNat h
-              let RtopRest : Mem 64 → Prop :=
-                Shield (array (t := i8) st0.pStackAssign (sb0.stackAssignBs.take ((st0.sp.toNat -
-                  1) * bwenAlign8 P.p)) ⋆
-                  array (t := i8) (st0.pStackAssign + BitVec.ofNat 64 ((st0.sp.toNat - 1) *
-                    bwenAlign8 P.p + bwenAlign8 P.p))
-                    (sb0.stackAssignBs.drop ((st0.sp.toNat - 1) * bwenAlign8 P.p + bwenAlign8 P.p)))
-              refine wp_with_mem fun m9 hm9 => ?_
-              have hm9Full : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos,
-                ps.pLamNeg,
-                    ps.pRho, ps.pLo, ps.pHi] ⋆ RprobSh ⋆
-                  bufStCells stPtr st0 st0.cert.err_code st0.sp st0.tileCnt (st0.curPos + 1#64) ⋆
-                  array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
-                  array (t := i8) st0.pStackAssign sb0.stackAssignBs ⋆
-                  array64 st0.pStackMm sb0.stackMmWs ⋆
-                  array (t := i8) st0.pTileAssign sb0.tileAssignBs ⋆
-                    array64 st0.pTileTheta sb0.tileThetaWs ⋆
-                  array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆ RsbSh ⋆
-                    R) m9 := by
-                rw [hm9]; clear hm9; dsimp only [bufStCells];
-                exact sep_cast (by assumption) (by ac_rfl)
-              have hmTopOnly : (array (t := i8) (st0.pStackAssign + (st0.sp - 1#64) *
-                st0.stride) topRow ⋆
-                  bufTag9Sh probPtr stPtr ps st0 sb0 RprobSh RtopRest RsbSh R) m9 := by
-                have h := hm9Full; rw [hTopSplit, hspm1] at h
-                unfold bufTag9Sh; dsimp only [RtopRest, topRow] at h ⊢; unfold Shield
-                exact buf_tag9_pack ▸ h
-              have hRej9 : Unit → (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY,
-                ps.pLamPos, ps.pLamNeg,
-                    ps.pRho, ps.pLo, ps.pHi] ⋆ RprobSh ⋆
-                  bufStCells stPtr st0 st0.cert.err_code st0.sp st0.tileCnt (st0.curPos + 1#64) ⋆
-                  array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
-                  array (t := i8) st0.pStackAssign sb0.stackAssignBs ⋆
-                  array64 st0.pStackMm sb0.stackMmWs ⋆
-                  array (t := i8) st0.pTileAssign sb0.tileAssignBs ⋆
-                    array64 st0.pTileTheta sb0.tileThetaWs ⋆
-                  array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆ RsbSh ⋆
-                    R) m9 := fun _ => hm9Full
-              clear hm9Full hm9 hTopSplit hDaSplit hDthSplit
-              refine wp_loop_inv_same (m := m9) (ts := [i64, i64])
-                (fun (k1, jBV, ()) => jBV.toNat ≤ P.p ∧
-                  k1.toNat = finCount (fun k : Fin P.p =>
-                    decide (k.val < jBV.toNat) && (ndTop.raw k == 2#8)))
-                (fun (_, jBV, ()) => P.p - jBV.toNat)
-                (fun J1 hJ1 => by sym => fsteps; all_goals tactic =>
-                  first | exact ⟨by rw [h0BV]; omega, by rw [h0BV,
-                    finCount_lt_zero]⟩ | (rw [h0BV]; omega) | rw [h0BV, finCount_lt_zero])
-                (fun J1 (k1, jBV, ()) ⟨hjLe, hk1E⟩ ih1 => ?_)
-              by_cases hjDone : P.p ≤ jBV.toNat
-              · have hm9Exit := hRej9 ()
-                clear hmTopOnly
-                sym =>
-                  fsteps_nogrp
-                  tactic =>
-                    refine ⟨hm9Exit,
-                      by rw [show jBV.toNat = P.p by omega, finCount_lt_full] at hk1E; exact hk1E,
-                      Or.inl ⟨hPoolFull, ?_⟩⟩
-                    have hge : sb0.poolPHiWs[st0.poolM.toNat - 1]'(by rw [hsbWf.1]; omega) =
-                        sb0.poolPHiWs.getD (st0.poolM.toNat - 1) 0#64 :=
-                      getElem_eq_getD sb0.poolPHiWs 0#64 (by rw [hsbWf.1]; omega) rfl
-                    have hplEqM : st0.poolLen.toNat = st0.poolM.toNat := by
-                      dsimp only [pool, decodePool, TopMPool.len] at hPoolFull; simp at hPoolFull;
-                      exact hPoolFull
-                    rw [hge]; unfold pool decodePool TopMPool.pHi
-                    simp [List.getD_eq_getElem?_getD, hplEqM,
-                      show st0.poolM.toNat - 1 < st0.poolM.toNat by omega, decodePoolEntry]
-              · clear hRej9 hPack hMkWf hErrRet hQ hInv0 hTileM hVal hCertRo hRw0 hStackDecomp
-                have hjLt : jBV.toNat < P.p := by omega
-                have hj1 := bv64_add1_toNat jBV (by omega)
-                let jF : Fin P.p := ⟨jBV.toNat, hjLt⟩
-                have hk1B : k1.toNat ≤ P.p := by rw [hk1E]; exact finCount_le_card _
-                have hk1Inc : (k1 + 1).toNat = k1.toNat + 1 := bv64_add1_toNat k1 (by omega)
-                sym =>
-                  fsteps
-                  all_goals tactic =>
-                    first
-                    | (rw [hj1]; omega)
-                    | (have hs2 : ndTop.raw jF = 2#8 := by
-                         rw [← hTopEq jF, ← getElem_eq_getD topRow 0#8 (by omega) rfl]
-                         have h1 : BitVec.setWidth 32 (topRow[jBV.toNat]'(by omega)) = 2 := by
-                           assumption
-                         exact bv8_eq_of_setWidth32_eq (b := 2#8) h1
-                       exact ⟨by rw [hj1]; omega, (by
-                         rw [hj1, hk1Inc, finCount_lt_step_eq hjLt, hk1E]; simp [jF, hs2])⟩)
-                    | (have hne2 : ndTop.raw jF ≠ 2#8 := by
-                         rw [← hTopEq jF, ← getElem_eq_getD topRow 0#8 (by omega) rfl]
-                         have h1 : BitVec.setWidth 32 (topRow[jBV.toNat]'(by omega)) ≠ 2 := by
-                           assumption
-                         exact bv8_ne_of_setWidth32_ne (b := 2#8) h1
-                       exact ⟨by rw [hj1]; omega, (by
-                         rw [hj1, finCount_lt_step_eq hjLt, hk1E]; simp [jF, hne2])⟩)
-      have hmmGet : sb0.stackMmWs[st0.sp.toNat -
-        1]'(hMmL ▸ Nat.lt_of_lt_of_le (Nat.sub_lt hspPos Nat.one_pos) hspLe) =
-          sb0.stackMmWs.getD (st0.sp.toNat - 1) 0#64 :=
-        getElem_eq_getD sb0.stackMmWs 0#64 (hMmL ▸ Nat.lt_of_lt_of_le (Nat.sub_lt hspPos
-          Nat.one_pos) hspLe) rfl
-      rw [hmmGet]
-      have hQPost : ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
-          L0C1PtEq st' st0 →
-          st'.poolLen = st0.poolLen → st'.leavesChecked = st0.leavesChecked →
-            st'.minDLo = st0.minDLo →
-          st'.sp.toNat ≤ st0.maxDepth.toNat →
-          sb'.poolPHiWs = sb0.poolPHiWs → sb'.poolBetaWs = sb0.poolBetaWs →
-          sb'.stackAssignBs = sb0.stackAssignBs → sb'.stackMmWs = sb0.stackMmWs →
-          sb'.colNormHiWs = sb0.colNormHiWs → sb'.colNormOkBs = sb0.colNormOkBs →
-          L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
-          (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
-          (ok = true →
-            st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
-            st'.curPos.toNat = st0.curPos.toNat + 1 + P.n ∧
-            st'.tileCnt.toNat = st0.tileCnt.toNat + 1 ∧
-            ∃ tileLeaves' : List (L0C1TileLeaf P.p),
-              TileBufMatches P.n P.p st'.stride.toNat sb' st'.tileCnt.toNat tileLeaves' ∧
-              L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-                st0.poolM.toNat
-                (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tol
-                (decodeL0C1Stack P.p st'.stride.toNat sb0.stackAssignBs sb0.stackMmWs st'.sp.toNat)
-                  tileLeaves' extra) →
-          Q (ok, ()) m' := by
-        intro ok st' sb' m' hpt h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 hwf hm' hok
-        refine hQ ok st' sb' m' hpt h1 h2 h3 h4 h5 h6 h9 h10 h7 h8 hwf hm' fun ht => ?_
-        obtain ⟨c1, c2, cEq, c3, tl', htm, hinv⟩ := hok ht
-        refine ⟨c1, c2, by simp [l0c1OpBodyWords, cEq]; omega, c3, tl', htm, ?_⟩
-        dsimp only; rw [h1, h5, h6, h7, h8]; exact hinv
-      have hPost9 := buf_leaf_post_join_wp (Γ := Γ) (X := X) (muB := muB)
-        (topPtr := st0.pStackAssign + (st0.sp - 1) * st0.stride)
-        hCertRo hPn hPp hnM hpM hStrEq hSaL hMmL hTaL hThL hTfL hTuL
-        hsbWf hclenEq hM1 hspPos hspLe hspm1 htcLt htcLt16 htc1 hcur1 hcurN (by omega) hProdTile
-          h0BV
-        hPtSelf rfl rfl rfl rfl htopRowL hdaL hdthL (by rw [hTopSplit, hspm1]; ac_rfl)
-        (by rw [hDaSplit]; ac_rfl) (by rw [hDthSplit]; ac_rfl) hTopEq hTileM hInv0
-        hmJ hk1Eq hCutOk hPack hMkWf hErrRet hQPost
-      exact hPost9
+                rw [getElem_eq_getD topRow 0#8 hjTop hkj.symm]; exact hTopEq k
+              · simp only [hkj, ↓reduceIte]; exact hdaCopy k (n_lt_succ_ne hk hkj)
 
 private c0_subexpr! bufTag10Loop1Sub from l0c1_step_buffer_leaf_body at
   [to_group 1, entry, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
@@ -1051,7 +705,7 @@ private theorem buf_tag10_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (_hStrEq : st0.stride.toNat = bwenAlign8 P.p)
     (hsbWf : L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb0)
     (hPoolFin : PoolWordsFinite P.p st0.poolLen.toNat sb0.poolPHiWs sb0.poolBetaWs)
-    (h0BV : ((0 : BitVec 64)).toNat = 0)
+    (_h0BV : ((0 : BitVec 64)).toNat = 0)
     (htopPtr : st0.pStackAssign + (st0.sp - 1#64) * st0.stride = topPtr)
     (htopRowL : topRow.length = bwenAlign8 P.p)
     (hTopEq : ∀ k : Fin P.p, topRow.getD k.val 0#8 =
@@ -1073,7 +727,7 @@ private theorem buf_tag10_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
         array (t := i8) (st0.pStackAssign + (st0.sp - 1#64) * st0.stride) topRow ⋆
         bufTag10Sh probPtr stPtr ps st0 sb0 RprobSh RtopRest RsbSh R) m10)
-    (hErr10 : ∀ m', (cell64 (stPtr + 32#64) 8#64 ⋆
+    (_hErr10 : ∀ m', (cell64 (stPtr + 32#64) 8#64 ⋆
         cell64 (stPtr + 56#64) st0.pPoolPHi ⋆ cell64 (stPtr + 64#64) st0.pPoolBeta ⋆
         cell64 (stPtr + 200#64) st0.poolM ⋆ cell64 (stPtr + 240#64) st0.poolLen ⋆
         array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
@@ -1096,7 +750,7 @@ private theorem buf_tag10_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     wp Γ Q X (bufTag10Loop2Sub stPtr ps.p topPtr (Jb, ()) k1 jCarry st0.poolLen) m10 := by
   unfold bufTag10Loop2Sub
   subst htopPtr
-  have hStrGe : P.p ≤ bwenAlign8 P.p := by unfold bwenAlign8; omega
+  have hStrGe : P.p ≤ bwenAlign8 P.p := n_le_align8 P.p
   let ndTop : L0C1Node P.p := decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs
     (st0.sp.toNat - 1)
   let pool := decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat
@@ -1104,13 +758,12 @@ private theorem buf_tag10_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (fun (_, hitA, aBV, ()) => aBV.toNat ≤ st0.poolLen.toNat ∧
       (hitA.toNat < st0.poolLen.toNat → L0C1NodeConsistent ndTop (pool.beta hitA.toNat)))
     (fun (_, _, aBV, ()) => st0.poolLen.toNat - aBV.toNat)
-    (fun J2 hJ2 => by sym => fsteps; tactic => exact ⟨by omega, fun h => by omega⟩)
+    (fun J2 hJ2 => by sym => fsteps; tactic =>
+      exact ⟨Nat.zero_le _, fun h => absurd h (Nat.lt_irrefl _)⟩)
     (fun J2 (_jc, hitA, aBV, ()) ⟨haLe, hHitOk⟩ ih2 => ?_)
   have hPhiL : sb0.poolPHiWs.length = st0.poolM.toNat := hsbWf.1
   by_cases haDone : st0.poolLen.toNat ≤ aBV.toNat
-  · have hm1Nat : (st0.poolM - 1#64).toNat = st0.poolM.toNat - 1 := by
-      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr
-        (by change 1 ≤ st0.poolM.toNat; omega))]; rfl
+  · have hm1Nat : (st0.poolM - 1#64).toNat = st0.poolM.toNat - 1 := bv_sub1_toNat hM1
     sym =>
       fsteps_nogrp
       ftactic =>
@@ -1127,31 +780,33 @@ private theorem buf_tag10_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           (fun Js hJs => ?_)
         sym =>
           fsteps_nogrp
-          · -- `hit_a < st->pool_len`: direct pool hit (`closeLeaf`)
-            tactic =>
-              have hHitLt : hitA.toNat < st0.poolLen.toNat := by omega
+          · tactic =>
+              have hHitLt : hitA.toNat < st0.poolLen.toNat := by
+                first | assumption | exact Nat.lt_of_not_ge (by assumption)
+              have hHitPhi : hitA.toNat < sb0.poolPHiWs.length :=
+                hPhiL ▸ Nat.lt_of_lt_of_le hHitLt hplLeM
               refine Or.inr ⟨hitA.toNat, hHitLt, ?_, hHitOk hHitLt⟩
-              rw [getElem_eq_getD sb0.poolPHiWs 0#64 (by rw [hsbWf.1]; omega) rfl]
+              rw [getElem_eq_getD sb0.poolPHiWs 0#64 hHitPhi rfl]
               unfold pool decodePool TopMPool.pHi
               simp [List.getD_eq_getElem?_getD, hHitLt, decodePoolEntry]
-          · -- `hit_a >= st->pool_len`: check `st->pool_len == st->pool_M` (eviction fallback!)
-            tactic =>
+          · tactic =>
               have hEqM : st0.poolLen = st0.poolM := by assumption
+              have hMm1Lt : st0.poolM.toNat - 1 < st0.poolM.toNat := n_sub1_lt hM1
+              have hMm1Phi : st0.poolM.toNat - 1 < sb0.poolPHiWs.length := hPhiL ▸ hMm1Lt
               refine Or.inl ⟨by simp [pool, decodePool, TopMPool.len, hEqM], ?_⟩
-              rw [getElem_eq_getD sb0.poolPHiWs 0#64 (by rw [hsbWf.1]; omega) rfl]
+              rw [getElem_eq_getD sb0.poolPHiWs 0#64 hMm1Phi rfl]
               unfold pool decodePool TopMPool.pHi
-              simp [List.getD_eq_getElem?_getD, hEqM,
-                show st0.poolM.toNat - 1 < st0.poolM.toNat by omega, decodePoolEntry]
+              simp [List.getD_eq_getElem?_getD, hEqM, hMm1Lt, decodePoolEntry]
           · tactic => framecalc
-  · have haLt : aBV.toNat < st0.poolLen.toNat := by omega
-    have ha1 : (aBV + 1).toNat = aBV.toNat + 1 :=
-      bv64_add1_toNat aBV (by unfold l0c1MaxM at hMM; omega)
+  · have haLt : aBV.toNat < st0.poolLen.toNat := Nat.lt_of_not_ge haDone
+    have haM : aBV.toNat < st0.poolM.toNat := Nat.lt_of_lt_of_le haLt hplLeM
+    have ha1 : (aBV + 1).toNat = aBV.toNat + 1 := bv_inc aBV haM hMM rfl
     have hPbSplit := array64_col_split (base := st0.pPoolBeta) (xs := sb0.poolBetaWs)
       (n := P.p) (p := st0.poolM.toNat) (jBV := aBV) (nBV := ps.p)
-      (by rw [hsbWf.2.1, Nat.mul_comm]) (by omega) hPp
-      (by unfold bwenMaxDim l0c1MaxP at *; omega) (by unfold l0c1MaxM l0c1MaxP at *; omega)
+      (by rw [hsbWf.2.1, Nat.mul_comm]) haM hPp
+      (Nat.le_trans hpM (by decide)) (Nat.le_trans hMM (by decide))
     let pbRow := (sb0.poolBetaWs.drop (aBV.toNat * P.p)).take P.p
-    have hpbRowL : pbRow.length = P.p := col_take_len (by rw [hsbWf.2.1, Nat.mul_comm]) (by omega)
+    have hpbRowL : pbRow.length = P.p := col_take_len (by rw [hsbWf.2.1, Nat.mul_comm]) haM
     let RpbRest : Mem 64 → Prop :=
       Shield (cell64 (stPtr + 32#64) st0.cert.err_code ⋆
         cell64 (stPtr + 56#64) st0.pPoolPHi ⋆ cell64 (stPtr + 64#64) st0.pPoolBeta ⋆
@@ -1168,7 +823,7 @@ private theorem buf_tag10_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             array (t := i8) (st0.pStackAssign + (st0.sp - 1#64) * st0.stride) topRow ⋆
             array64 (st0.pPoolBeta + aBV * ps.p * 8#64) pbRow ⋆ RpbRest) m10 := by
           have h := hmTop; rw [hPbSplit] at h
-          dsimp only [pbRow, RpbRest]; unfold Shield; exact sep_cast h (by ac_rfl)
+          dsimp only [pbRow, RpbRest]; unfold Shield; fperm h
         clear hmTop
         have h8eq10 : (8#64 : BitVec 64) = 8 := rfl
         try rw [h8eq10] at hmInner ⊢
@@ -1179,69 +834,68 @@ private theorem buf_tag10_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               (ndTop.raw k = 1#8 → pool.beta aBV.toNat k = 0) ∧
               (ndTop.raw k = 2#8 → pool.beta aBV.toNat k ≠ 0)))
           (fun (jBV, _, ()) => P.p - jBV.toNat)
-          (fun J3 hJ3 => by sym => fsteps; tactic => exact ⟨by omega, fun _ _ h => by omega⟩)
+          (fun J3 hJ3 => by sym => fsteps; tactic =>
+            exact ⟨Nat.zero_le _, fun _ _ h => by simp at h⟩)
           (fun J3 (jBV, cons, ()) ⟨hjLe3, hConsSo⟩ ih3 => ?_)
         by_cases hjDone3 : P.p ≤ jBV.toNat
-        · have hConsFull : cons = true → L0C1NodeConsistent ndTop (pool.beta aBV.toNat) := by
+        · have hjEq3 : jBV.toNat = P.p := Nat.le_antisymm hjLe3 hjDone3
+          have hConsFull : cons = true → L0C1NodeConsistent ndTop (pool.beta aBV.toNat) := by
             intro hc
-            refine ⟨fun k hk => (hConsSo hc k (by omega)).1 hk,
-              fun k hk => (hConsSo hc k (by omega)).2 hk,
+            refine ⟨fun k hk => (hConsSo hc k (hjEq3.symm ▸ k.isLt)).1 hk,
+              fun k hk => (hConsSo hc k (hjEq3.symm ▸ k.isLt)).2 hk,
               fun g hbt => by rw [hmm0] at hbt; simp at hbt⟩
           sym =>
             fsteps
             all_goals tactic =>
               first
-              | ((try dsimp only); rw [ha1]; omega)
+              | ((try dsimp only); rw [ha1]; exact n_sub_lt haLt)
               | (have hcT : cons = true := by assumption
-                 exact ⟨by rw [ha1]; omega, fun _ => hConsFull hcT⟩)
-              | exact ⟨by rw [ha1]; omega, hHitOk⟩
-        · have hjLt3 : jBV.toNat < P.p := by omega
-          have hj1 : (jBV + 1).toNat = jBV.toNat + 1 :=
-            bv64_add1_toNat jBV (by unfold l0c1MaxP at hpM; omega)
+                 exact ⟨ha1.symm ▸ haLt, fun _ => hConsFull hcT⟩)
+              | exact ⟨ha1.symm ▸ haLt, hHitOk⟩
+        · have hjLt3 : jBV.toNat < P.p := Nat.lt_of_not_ge hjDone3
+          have hj1 : (jBV + 1).toNat = jBV.toNat + 1 := bv_inc jBV hjLt3 hpM rfl
           let jF : Fin P.p := ⟨jBV.toNat, hjLt3⟩
+          have hjPb : jBV.toNat < pbRow.length := hpbRowL ▸ hjLt3
+          have hjTop : jBV.toNat < topRow.length := htopRowL ▸ Nat.lt_of_lt_of_le hjLt3 hStrGe
           have hpbFin : f64IsFinite (sb0.poolBetaWs.getD (aBV.toNat * P.p + jBV.toNat) 0#64) =
-            true :=
-            (hPoolFin aBV.toNat haLt).2 jF
-          have hpbRowGet : pbRow[jBV.toNat]'(by omega) = sb0.poolBetaWs.getD (aBV.toNat * P.p +
-            jBV.toNat) 0#64 := by
-            rw [getElem_eq_getD pbRow 0#64 (by omega) rfl]
+              true := (hPoolFin aBV.toNat haLt).2 jF
+          have hpbRowGet : pbRow[jBV.toNat]'hjPb = sb0.poolBetaWs.getD (aBV.toNat * P.p +
+              jBV.toNat) 0#64 := by
+            rw [getElem_eq_getD pbRow 0#64 hjPb rfl]
             dsimp only [pbRow]; exact col_take_getD hjLt3
-          have hTopRaw : topRow[jBV.toNat]'(by omega) = ndTop.raw jF := by
-            rw [getElem_eq_getD topRow 0#8 (by omega) rfl]; exact hTopEq jF
+          have hTopRaw : topRow[jBV.toNat]'hjTop = ndTop.raw jF := by
+            rw [getElem_eq_getD topRow 0#8 hjTop rfl]; exact hTopEq jF
           sym =>
             fsteps
             all_goals tactic =>
               first
-              | ((try dsimp only); rw [hj1]; omega)
-              | exact ⟨by rw [hj1]; omega, fun (h : false = true) => nomatch h⟩
-              | exact ⟨by rw [hj1]; omega, fun hc k hk => by
+              | ((try dsimp only); rw [hj1]; exact n_sub_lt hjLt3)
+              | exact ⟨hj1.symm ▸ hjLt3, fun (h : false = true) => nomatch h⟩
+              | exact ⟨hj1.symm ▸ hjLt3, fun hc k hk => by
                   rw [hj1] at hk
                   by_cases hkj : k.val = jBV.toNat
                   · have hkf : k = jF := Fin.ext hkj; subst hkf
                     have hpbEq : pool.beta aBV.toNat jF =
                       f64ValRat (sb0.poolBetaWs.getD (aBV.toNat * P.p + jBV.toNat) 0#64) := by
-                      unfold pool decodePool TopMPool.beta;
+                      unfold pool decodePool TopMPool.beta
                       simp [List.getD_eq_getElem?_getD, haLt, decodePoolEntry, jF]
                     refine ⟨fun hs1 => ?_, fun hs2 => ?_⟩
                     · first
-                      | (have hne1 : BitVec.setWidth 32 (topRow[jBV.toNat]'(by omega)) ≠ 1 := by
+                      | (have hne1 : BitVec.setWidth 32 (topRow[jBV.toNat]'hjTop) ≠ 1 := by
                           assumption
                          exact absurd hs1 (by
-                           rw [← hTopRaw]; exact bv8_ne_of_setWidth32_ne (b :=
-                           1#8) hne1))
+                           rw [← hTopRaw]; exact bv8_ne_of_setWidth32_ne (b := 1#8) hne1))
                       | (have hne0F : fcmpLeaf .ne .d (sb0.poolBetaWs.getD (aBV.toNat * P.p +
                           jBV.toNat) 0#64) 0#64 = false := by
                            rw [← hpbRowGet]; assumption
                          refine Classical.byContradiction fun hnz => ?_
                          rw [hpbEq] at hnz
-                         have h1 := (fcmpLeaf_ne_zero_iff hpbFin).mpr hnz
-                         rw [h1] at hne0F; cases hne0F)
+                         rw [(fcmpLeaf_ne_zero_iff hpbFin).mpr hnz] at hne0F; cases hne0F)
                     · first
-                      | (have hne2 : BitVec.setWidth 32 (topRow[jBV.toNat]'(by omega)) ≠ 2 := by
+                      | (have hne2 : BitVec.setWidth 32 (topRow[jBV.toNat]'hjTop) ≠ 2 := by
                           assumption
                          exact absurd hs2 (by
-                           rw [← hTopRaw]; exact bv8_ne_of_setWidth32_ne (b :=
-                           2#8) hne2))
+                           rw [← hTopRaw]; exact bv8_ne_of_setWidth32_ne (b := 2#8) hne2))
                       | (have heq0F : fcmpLeaf .eq .d (sb0.poolBetaWs.getD (aBV.toNat * P.p +
                           jBV.toNat) 0#64) 0#64 = false := by
                            rw [← hpbRowGet]; assumption
@@ -1249,7 +903,7 @@ private theorem buf_tag10_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                          have h1 := (fcmpLeaf_eq_rat_eq hpbFin f64IsFinite_zero).mpr
                            (by rwa [f64ValRat_zero])
                          rw [h1] at heq0F; cases heq0F)
-                  · exact hConsSo hc k (by omega)⟩
+                  · exact hConsSo hc k (n_lt_succ_ne hk hkj)⟩
 
 private theorem buf_tag10_loop1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {Jb : Cont [f64, f64, i64]}
@@ -1306,7 +960,7 @@ private theorem buf_tag10_loop1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     wp Γ Q X (bufTag10Loop1Sub stPtr ps.p topPtr (Jb, ())) m10 := by
   unfold bufTag10Loop1Sub
   subst htopPtr
-  have hStrGe : P.p ≤ bwenAlign8 P.p := by unfold bwenAlign8; omega
+  have hStrGe : P.p ≤ bwenAlign8 P.p := n_le_align8 P.p
   let ndTop : L0C1Node P.p := decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs
     (st0.sp.toNat - 1)
   refine wp_loop_inv_same (m := m10) (ts := [i64, i64])
@@ -1315,89 +969,148 @@ private theorem buf_tag10_loop1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       ∀ k : Fin P.p, k.val < jBV.toNat → ndTop.raw k = 1#8 ∨ ndTop.raw k = 2#8)
     (fun (_, jBV, ()) => P.p - jBV.toNat)
     (fun J1 hJ1 => by sym => fsteps; tactic =>
-      exact ⟨by omega, by rw [h0BV, finCount_lt_zero], fun _ h => by omega⟩)
+      exact ⟨Nat.zero_le _, by rw [h0BV, finCount_lt_zero], fun _ h => by simp at h⟩)
     (fun J1 (k1, jBV, ()) ⟨hjLe, hk1E, hDec⟩ ih1 => ?_)
   by_cases hjDone : P.p ≤ jBV.toNat
-  · have hjEq : jBV.toNat = P.p := by omega
+  · have hjEq : jBV.toNat = P.p := Nat.le_antisymm hjLe hjDone
     rw [hjEq, finCount_lt_full] at hk1E
     have hAllDec : ∀ k : Fin P.p, ndTop.raw k = 1#8 ∨ ndTop.raw k = 2#8 := fun k =>
-      hDec k (by omega)
+      hDec k (hjEq.symm ▸ k.isLt)
     sym =>
       fsteps_nogrp
       ftactic =>
-        have hLoop2 := buf_tag10_loop2_wp (Γ := Γ) (X := X) (Jb := Jb)
+        exact buf_tag10_loop2_wp (Γ := Γ) (X := X) (Jb := Jb)
           (topPtr := st0.pStackAssign + (st0.sp - 1#64) * st0.stride) (jCarry := jBV)
           hPp hpM hM1 hMM hplLeM hStrEq hsbWf hPoolFin h0BV
           rfl htopRowL hTopEq hmm0 hAllDec hk1E hmTop hErr10
           (fun cutB hk1B hEx => hJb cutB k1 hk1B hAllDec hEx)
-        exact hLoop2
-  · have hjLt : jBV.toNat < P.p := by omega
-    have hj1 : (jBV + 1).toNat = jBV.toNat + 1 :=
-      bv64_add1_toNat jBV (by unfold l0c1MaxP at hpM; omega)
+  · have hjLt : jBV.toNat < P.p := Nat.lt_of_not_ge hjDone
+    have hj1 : (jBV + 1).toNat = jBV.toNat + 1 := bv_inc jBV hjLt hpM rfl
     let jF : Fin P.p := ⟨jBV.toNat, hjLt⟩
-    have hk1B : k1.toNat ≤ P.p := by rw [hk1E]; exact finCount_le_card _
+    have hjTop : jBV.toNat < topRow.length := htopRowL ▸ Nat.lt_of_lt_of_le hjLt hStrGe
+    have hk1B : k1.toNat ≤ P.p := hk1E ▸ finCount_le_card _
     have hk1Inc : (k1 + 1).toNat = k1.toNat + 1 :=
-      bv64_add1_toNat k1 (by unfold l0c1MaxP at hpM; omega)
+      bv64_add1_toNat k1 (Nat.lt_of_le_of_lt (Nat.add_le_add_right hk1B 1)
+        (Nat.lt_of_le_of_lt (Nat.add_le_add_right hpM 1) (by decide)))
     sym =>
       fsteps
       all_goals tactic =>
         first
-        | ((try dsimp only); rw [hj1]; omega)
+        | ((try dsimp only); rw [hj1]; exact n_sub_lt hjLt)
         | (have hs2 : ndTop.raw jF = 2#8 := by
-             rw [← hTopEq jF, ← getElem_eq_getD topRow 0#8 (by omega) rfl]
-             have h1 : BitVec.setWidth 32 (topRow[jBV.toNat]'(by omega)) = 2 := by assumption
+             rw [← hTopEq jF, ← getElem_eq_getD topRow 0#8 hjTop rfl]
+             have h1 : BitVec.setWidth 32 (topRow[jBV.toNat]'hjTop) = 2 := by assumption
              exact bv8_eq_of_setWidth32_eq (b := 2#8) h1
            have hDecStep : ∀ k : Fin P.p, k.val < (jBV + 1).toNat → ndTop.raw k = 1#8 ∨
              ndTop.raw k = 2#8 := by
              intro k hk; rw [hj1] at hk
              by_cases hkj : k.val = jBV.toNat
              · exact Or.inr (by rw [show k = jF from Fin.ext hkj]; exact hs2)
-             · exact hDec k (by omega)
+             · exact hDec k (n_lt_succ_ne hk hkj)
            first
-           | exact ⟨by rw [hj1]; omega, (by
+           | exact ⟨hj1.symm ▸ hjLt, (by
                rw [hj1, hk1Inc, finCount_lt_step_eq hjLt, hk1E]; simp [jF, hs2]), hDecStep⟩
            | exact hDecStep
            | (rw [hj1, hk1Inc, finCount_lt_step_eq hjLt, hk1E]; simp [jF, hs2]; done))
         | (have hs1 : ndTop.raw jF = 1#8 := by
-             rw [← hTopEq jF, ← getElem_eq_getD topRow 0#8 (by omega) rfl]
-             have h1 : BitVec.setWidth 32 (topRow[jBV.toNat]'(by omega)) = 1 := by assumption
+             rw [← hTopEq jF, ← getElem_eq_getD topRow 0#8 hjTop rfl]
+             have h1 : BitVec.setWidth 32 (topRow[jBV.toNat]'hjTop) = 1 := by assumption
              exact bv8_eq_of_setWidth32_eq (b := 1#8) h1
            have hDecStep : ∀ k : Fin P.p, k.val < (jBV + 1).toNat → ndTop.raw k = 1#8 ∨
              ndTop.raw k = 2#8 := by
              intro k hk; rw [hj1] at hk
              by_cases hkj : k.val = jBV.toNat
              · exact Or.inl (by rw [show k = jF from Fin.ext hkj]; exact hs1)
-             · exact hDec k (by omega)
+             · exact hDec k (n_lt_succ_ne hk hkj)
            first
-           | exact ⟨by rw [hj1]; omega, by rw [hj1, finCount_lt_step_eq hjLt, hk1E]; simp [jF, hs1],
+           | exact ⟨hj1.symm ▸ hjLt, by rw [hj1, finCount_lt_step_eq hjLt, hk1E]; simp [jF, hs1],
                hDecStep⟩
            | exact hDecStep
            | (rw [hj1, finCount_lt_step_eq hjLt, hk1E]; simp [jF, hs1]; done))
         | (framecalc; done)
 
-private theorem l0c1_step_buffer_tag10_wp (Γ : Env)
+private theorem buf_tag9_pack {A B C D E F G H I J K L M N : Mem 64 → Prop} :
+    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ (F ⋆ G) ⋆ H ⋆ I ⋆ J ⋆ K ⋆ L ⋆ M ⋆ N) =
+    (F ⋆ (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ G ⋆ H ⋆ I ⋆ J ⋆ K ⋆ L ⋆ M ⋆ N)) := by ac_rfl
+
+private def bufProbSh (ps : BwenL0C1ProbStruct) (pb : L0C1ProbBufs) : Mem 64 → Prop :=
+  Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
+    array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
+    array64 ps.pHi pb.hiWs)
+
+private def bufSbSh (st0 : BwenL0C1StateStruct) (sb0 : L0C1Bufs) : Mem 64 → Prop :=
+  Shield (array64 st0.pWork2n sb0.w2nWs ⋆ array64 st0.pColNormHi sb0.colNormHiWs ⋆
+    array (t := i8) st0.pColNormOk sb0.colNormOkBs ⋆
+    array64 st0.pTileClG sb0.tileClGWs ⋆ array64 st0.pTileMpMax sb0.tileMpMaxWs ⋆
+    array64 st0.pTileMpCnt sb0.tileMpCntWs ⋆ array64 st0.pCjBuf sb0.cjWs ⋆
+    array64 st0.pTmpBeta sb0.tmpBetaWs)
+
+private theorem buf_pack_mem {probPtr stPtr : BitVec 64} {ps : BwenL0C1ProbStruct}
+    {pb : L0C1ProbBufs} {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {R : Mem 64 → Prop}
+    (errC sp' tc' curP' : BitVec 64) (ta' : List (BitVec 8))
+    (th' tf' tu' : List (BitVec 64)) (m' : Mem 64)
+    (hm' : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
+        ps.pRho, ps.pLo, ps.pHi] ⋆ bufProbSh ps pb ⋆
+      bufStCells stPtr st0 errC sp' tc' curP' ⋆
+      array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
+      array (t := i8) st0.pStackAssign sb0.stackAssignBs ⋆ array64 st0.pStackMm sb0.stackMmWs ⋆
+      array (t := i8) st0.pTileAssign ta' ⋆ array64 st0.pTileTheta th' ⋆
+      array64 st0.pTileF64 tf' ⋆ array64 st0.pTileU64 tu' ⋆ bufSbSh st0 sb0 ⋆ R) m') :
+    (L0C1ProbMem probPtr ps pb ⋆
+      L0C1StateMem stPtr
+        { st0 with cert :=
+          { st0.cert with err_code := errC }, sp := sp', tileCnt := tc', curPos := curP' }
+        { sb0 with tileAssignBs := ta', tileThetaWs := th', tileF64Ws := tf', tileU64Ws := tu' } ⋆
+          R) m' := by
+  unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords L0C1StateMem
+  rw [← l0c1StMem_join_buf stPtr st0 errC sp' tc' curP']
+  unfold bufProbSh bufSbSh Shield at hm'; fperm hm'
+
+private theorem buf_unpack_mem {probPtr stPtr : BitVec 64} {ps : BwenL0C1ProbStruct}
+    {pb : L0C1ProbBufs} {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {R : Mem 64 → Prop}
+    {mem : Mem 64} (hm : (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st0 sb0 ⋆ R) mem) :
+    (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
+        ps.pRho, ps.pLo, ps.pHi] ⋆ bufProbSh ps pb ⋆
+      bufStCells stPtr st0 st0.cert.err_code st0.sp st0.tileCnt st0.curPos ⋆
+      array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
+      array (t := i8) st0.pStackAssign sb0.stackAssignBs ⋆ array64 st0.pStackMm sb0.stackMmWs ⋆
+      array (t := i8) st0.pTileAssign sb0.tileAssignBs ⋆ array64 st0.pTileTheta sb0.tileThetaWs ⋆
+      array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆
+      bufSbSh st0 sb0 ⋆ R) mem := by
+  unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords L0C1StateMem at hm
+  rw [l0c1StMem_split_buf] at hm; unfold bufProbSh bufSbSh Shield; fperm hm
+
+private theorem buf_mk_wf {n p M maxD : Nat} {sb0 : L0C1Bufs}
+    (hsbWf : L0C1BufsWf n p M maxD sb0)
+    (ta' : List (BitVec 8)) (th' tf' tu' : List (BitVec 64))
+    (h1 : ta'.length = l0c1TileB * bwenAlign8 p) (h2 : th'.length = l0c1TileB * n)
+    (h3 : tf'.length = 128) (h4 : tu'.length = 32) :
+    L0C1BufsWf n p M maxD
+      { sb0 with tileAssignBs := ta', tileThetaWs := th', tileF64Ws := tf', tileU64Ws := tu' } :=
+  ⟨hsbWf.1, hsbWf.2.1, hsbWf.2.2.1, hsbWf.2.2.2.1, hsbWf.2.2.2.2.1,
+   hsbWf.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.1, h1, h2, h3, h4,
+   hsbWf.2.2.2.2.2.2.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.1,
+   hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+   hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+
+private theorem l0c1_step_buffer_tag9_wp (Γ : Env)
     (probPtr certWPtr clenW stPtr : BitVec 64) (mem : Mem 64) (Q : Post [.bool]) (X : XPost)
-    (hpre : l0c1StepBufferLeafSpec (probPtr, certWPtr, clenW, 10#64, stPtr, ()) mem Q X) :
-    Func.wp Γ l0c1_step_buffer_leaf_body (probPtr, certWPtr, clenW, 10#64, stPtr, ()) mem Q X := by
+    (hpre : l0c1StepBufferLeafSpec (probPtr, certWPtr, clenW, 9#64, stPtr, ()) mem Q X) :
+    Func.wp Γ l0c1_step_buffer_leaf_body (probPtr, certWPtr, clenW, 9#64, stPtr, ()) mem Q X := by
   rcases hpre with
     ⟨ps, pb, P, lam0, compId, certWs, st0, sb0, tileLeaves, tol, extra, R, hm, hCertRo, _hTag, hVal,
-     hclenEq, hclen58, hcurLe, hsbWf, hStrEq, hspLe, hmdLe, hKLe, hM1, hMM, hplenLe, hPoolFin,
+     hclenEq, hclen58, hcurLe, hsbWf, hStrEq, hspLe, hmdLe, _hKLe, hM1, hMM, _hplenLe, _hPoolFin,
      hTileM, hInv0, hQ⟩
-  unfold Func.wp l0c1_step_buffer_leaf_body
   let pool := decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat
   have hPn := hVal.hn; have hPp := hVal.hp; have hnM := hVal.hnM; have hpM := hVal.hpM
-  have hn1M : P.n ≤ 1048576 := by unfold bwenMaxDim at hnM; exact hnM
-  have hp16k : P.p ≤ 16384 := by unfold l0c1MaxP at hpM; exact hpM
-  have hM64 : st0.poolM.toNat ≤ 64 := by unfold l0c1MaxM at hMM; exact hMM
-  have hPtSelf : L0C1PtEq st0 st0 := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  have hStrGe : P.p ≤ bwenAlign8 P.p := by unfold bwenAlign8; omega
-  have hProdStack : st0.maxDepth.toNat * bwenAlign8 P.p < 2 ^ 40 := by
-    have h1 : bwenAlign8 P.p ≤ 16392 := by unfold bwenAlign8 l0c1MaxP at *; omega
-    have h2 : st0.maxDepth.toNat ≤ 16386 := by unfold l0c1MaxP at hpM; omega
-    have := Nat.mul_le_mul h2 h1; omega
-  have hProdTile : l0c1TileB * bwenAlign8 P.p < 2 ^ 40 := by
-    unfold l0c1TileB bwenAlign8 l0c1MaxP at *; omega
+  have hn1M : P.n ≤ 1048576 := hnM; have hp16k : P.p ≤ 16384 := hpM
+  have hM64 : st0.poolM.toNat ≤ 64 := hMM
+  have hPtSelf : L0C1PtEq st0 st0 := l0c1PtEq_refl st0
+  have hStrGe : P.p ≤ bwenAlign8 P.p := n_le_align8 P.p
+  have hProdStack : st0.maxDepth.toNat * bwenAlign8 P.p < 2 ^ 40 := sos1_prod_lt hpM hmdLe
+  have hProdTile : l0c1TileB * bwenAlign8 P.p < 2 ^ 40 :=
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 16
+      (Nat.le_trans (n_align8_le P.p) (Nat.add_le_add_right hpM 7))) (by decide)
   have hSaL : sb0.stackAssignBs.length = st0.maxDepth.toNat * bwenAlign8 P.p := hsbWf.2.2.2.2.2.1
   have hTaL : sb0.tileAssignBs.length = l0c1TileB * bwenAlign8 P.p := hsbWf.2.2.2.2.2.2.2.1
   have hThL : sb0.tileThetaWs.length = l0c1TileB * P.n := hsbWf.2.2.2.2.2.2.2.2.1
@@ -1405,186 +1118,352 @@ private theorem l0c1_step_buffer_tag10_wp (Γ : Env)
   have hTuL : sb0.tileU64Ws.length = 32 := hsbWf.2.2.2.2.2.2.2.2.2.2.1
   have hMmL : sb0.stackMmWs.length = st0.maxDepth.toNat := hsbWf.2.2.2.2.2.2.1
   have hPhiL : sb0.poolPHiWs.length = st0.poolM.toNat := hsbWf.1
-  have hBetaL : sb0.poolBetaWs.length = st0.poolM.toNat * P.p := hsbWf.2.1
-  let RprobSh : Mem 64 → Prop :=
-    Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-      array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-      array64 ps.pHi pb.hiWs)
-  let RsbSh : Mem 64 → Prop :=
-    Shield (array64 st0.pWork2n sb0.w2nWs ⋆ array64 st0.pColNormHi sb0.colNormHiWs ⋆
-      array (t := i8) st0.pColNormOk sb0.colNormOkBs ⋆
-      array64 st0.pTileClG sb0.tileClGWs ⋆ array64 st0.pTileMpMax sb0.tileMpMaxWs ⋆
-      array64 st0.pTileMpCnt sb0.tileMpCntWs ⋆ array64 st0.pCjBuf sb0.cjWs ⋆
-      array64 st0.pTmpBeta sb0.tmpBetaWs)
-  have hPack : ∀ (errC sp' tc' curP' : BitVec 64) (ta' : List (BitVec 8))
-      (th' tf' tu' : List (BitVec 64)) (m' : Mem 64),
-      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-          ps.pRho, ps.pLo, ps.pHi] ⋆ RprobSh ⋆
-        bufStCells stPtr st0 errC sp' tc' curP' ⋆
-        array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
-        array (t := i8) st0.pStackAssign sb0.stackAssignBs ⋆ array64 st0.pStackMm sb0.stackMmWs ⋆
-        array (t := i8) st0.pTileAssign ta' ⋆ array64 st0.pTileTheta th' ⋆
-        array64 st0.pTileF64 tf' ⋆ array64 st0.pTileU64 tu' ⋆ RsbSh ⋆ R) m' →
-      (L0C1ProbMem probPtr ps pb ⋆
-        L0C1StateMem stPtr
-          { st0 with cert :=
-            { st0.cert with err_code := errC }, sp := sp', tileCnt := tc', curPos := curP' }
-          { sb0 with tileAssignBs := ta', tileThetaWs := th', tileF64Ws := tf', tileU64Ws := tu' } ⋆
-            R) m' := by
-    intro errC sp' tc' curP' ta' th' tf' tu' m' hm'
-    unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords L0C1StateMem
-    rw [← l0c1StMem_join_buf stPtr st0 errC sp' tc' curP']
-    dsimp only [RprobSh, RsbSh] at hm'; unfold Shield at hm'; exact sep_cast hm' (by ac_rfl)
-  have hMkWf : ∀ (ta' : List (BitVec 8)) (th' tf' tu' : List (BitVec 64)),
-      ta'.length = l0c1TileB * bwenAlign8 P.p → th'.length = l0c1TileB * P.n →
-      tf'.length = 128 → tu'.length = 32 →
-      L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat
-        { sb0 with tileAssignBs := ta', tileThetaWs := th', tileF64Ws := tf', tileU64Ws := tu' } :=
-    fun ta' th' tf' tu' h1 h2 h3 h4 =>
-      ⟨hsbWf.1, hsbWf.2.1, hsbWf.2.2.1, hsbWf.2.2.2.1, hsbWf.2.2.2.2.1,
-       hsbWf.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.1, h1, h2, h3, h4,
-       hsbWf.2.2.2.2.2.2.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.1,
-       hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-       hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+  have hPack := buf_pack_mem (probPtr := probPtr) (stPtr := stPtr) (ps := ps) (pb := pb)
+    (st0 := st0) (sb0 := sb0) (R := R)
+  have hMkWf := buf_mk_wf hsbWf
   have hErrRet : ∀ (curP' : BitVec 64) (m' : Mem 64),
       (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-          ps.pRho, ps.pLo, ps.pHi] ⋆ RprobSh ⋆
+          ps.pRho, ps.pLo, ps.pHi] ⋆ bufProbSh ps pb ⋆
         bufStCells stPtr st0 8#64 st0.sp st0.tileCnt curP' ⋆
         array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
         array (t := i8) st0.pStackAssign sb0.stackAssignBs ⋆ array64 st0.pStackMm sb0.stackMmWs ⋆
         array (t := i8) st0.pTileAssign sb0.tileAssignBs ⋆ array64 st0.pTileTheta sb0.tileThetaWs ⋆
-        array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆ RsbSh ⋆ R) m' →
-      Q (false, ()) m' := by
-    intro curP' m' hm'
-    exact hQ false { st0 with cert := { st0.cert with err_code := 8#64 }, curPos := curP' } sb0 m'
+        array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆
+        bufSbSh st0 sb0 ⋆ R) m' →
+      Q (false, ()) m' := fun curP' m' hm' =>
+    hQ false { st0 with cert := { st0.cert with err_code := 8#64 }, curPos := curP' } sb0 m'
       hPtSelf rfl rfl rfl hspLe rfl rfl rfl rfl rfl rfl hsbWf
       (hPack 8#64 st0.sp st0.tileCnt curP' sb0.tileAssignBs sb0.tileThetaWs sb0.tileF64Ws
-        sb0.tileU64Ws m' hm')
-      (fun h => nomatch h)
-  have hCertM : ∃ Rw, (array64 certWPtr certWs ⋆ Rw) mem := by
-    have h : (R ⋆ (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st0 sb0)) mem :=
-      sep_cast hm (by ac_rfl)
-    rcases sep_iff.mp h with ⟨m1, m2, rfl, hdisj, hR, hP⟩
-    obtain ⟨Rw, hRw⟩ := hCertRo m1 hR
-    exact ⟨Rw ⋆ (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st0 sb0),
-      sep_cast (sep_iff.mpr ⟨m1, m2, rfl, hdisj, hRw, hP⟩) (by ac_rfl)⟩
-  obtain ⟨Rw0, hRw0⟩ := hCertM
-  have hmU : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-        ps.pRho, ps.pLo, ps.pHi] ⋆ RprobSh ⋆
-      bufStCells stPtr st0 st0.cert.err_code st0.sp st0.tileCnt st0.curPos ⋆
-      array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
-      array (t := i8) st0.pStackAssign sb0.stackAssignBs ⋆ array64 st0.pStackMm sb0.stackMmWs ⋆
-      array (t := i8) st0.pTileAssign sb0.tileAssignBs ⋆ array64 st0.pTileTheta sb0.tileThetaWs ⋆
-      array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆ RsbSh ⋆ R) mem := by
-    unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords L0C1StateMem at hm
-    rw [l0c1StMem_split_buf] at hm; dsimp only [RprobSh, RsbSh]; unfold Shield;
-    exact sep_cast hm (by ac_rfl)
+        sb0.tileU64Ws m' hm') (fun h => nomatch h)
+  obtain ⟨Rw0, hRw0⟩ := lift_ro_from_R hm hCertRo
+  have hmU := buf_unpack_mem hm
   clear hm
   have h0BV : ((0 : BitVec 64)).toNat = 0 := rfl
   have h16BV : ((16 : BitVec 64)).toNat = 16 := rfl
+  have hcurLt58 : st0.curPos.toNat < 2 ^ 58 := Nat.lt_of_le_of_lt (hclenEq ▸ hcurLe) hclen58
   have hcur1 : (st0.curPos + 1#64).toNat = st0.curPos.toNat + 1 :=
-    bv64_add1_toNat st0.curPos (by omega)
+    bv64_add1_toNat st0.curPos (Nat.lt_trans (Nat.add_lt_add_right hcurLt58 1) (by decide))
   have hcurN : (st0.curPos + 1#64 + ps.n).toNat = st0.curPos.toNat + 1 + P.n := by
-    rw [BitVec.toNat_add, hcur1, hPn]; exact Nat.mod_eq_of_lt (by unfold bwenMaxDim at hnM; omega)
+    rw [BitVec.toNat_add, hcur1, hPn]
+    exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt
+      (Nat.add_le_add (Nat.le_of_lt (Nat.add_lt_add_right hcurLt58 1)) hnM) (by decide))
   by_cases hG : st0.sp.toNat = 0 ∨ 16 ≤ st0.tileCnt.toNat ∨ clenW.toNat < st0.curPos.toNat + 1 + P.n
   · sym => fsteps_nogrp; fstep; ftactic =>
       have hJe : J () mem := by
         apply hJ () mem; sym => fsteps_nogrp; tactic =>
-          exact hErrRet st0.curPos _ (by exact sep_cast (by assumption) (by ac_rfl))
+          exact hErrRet st0.curPos _ (by framecalc)
       clear hJ; sym => fsteps_nogrp
-  have hspPos : 0 < st0.sp.toNat := by omega
-  have htcLt16 : st0.tileCnt.toNat < 16 := by omega
+  have hspPos : 0 < st0.sp.toNat := Nat.pos_of_ne_zero fun h => hG (Or.inl h)
+  have htcLt16 : st0.tileCnt.toNat < 16 := Nat.lt_of_not_ge fun h => hG (Or.inr (Or.inl h))
   have htcLt : st0.tileCnt.toNat < l0c1TileB := htcLt16
-  have hcurFit : st0.curPos.toNat + 1 + P.n ≤ certWs.length := by omega
-  have hspm1 : (st0.sp - 1#64).toNat = st0.sp.toNat - 1 := by
-    rw [BitVec.toNat_sub]; have : (1#64 : BitVec 64).toNat = 1 := rfl; omega
+  have hcurFit : st0.curPos.toNat + 1 + P.n ≤ certWs.length :=
+    hclenEq ▸ Nat.le_of_not_lt fun h => hG (Or.inr (Or.inr h))
+  have hspm1 : (st0.sp - 1#64).toNat = st0.sp.toNat - 1 := bv_sub1_toNat hspPos
+  have hspM1Lt : st0.sp.toNat - 1 < st0.maxDepth.toNat :=
+    Nat.lt_of_lt_of_le (n_sub1_lt hspPos) hspLe
   have htc1 : (st0.tileCnt + 1#64).toNat = st0.tileCnt.toNat + 1 :=
-    bv64_add1_toNat st0.tileCnt (by unfold l0c1TileB at *; omega)
+    bv_inc st0.tileCnt htcLt16 (Nat.le_refl 16) rfl
   let ndTop : L0C1Node P.p := decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs
     (st0.sp.toNat - 1)
   let restStack : List (L0C1Node P.p) := decodeL0C1Stack P.p (bwenAlign8 P.p) sb0.stackAssignBs
     sb0.stackMmWs (st0.sp.toNat - 1)
   have hStackDecomp : decodeL0C1Stack P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs
-    st0.sp.toNat =
-      ndTop :: restStack := by
-    rw [hStrEq, show st0.sp.toNat = (st0.sp.toNat - 1) + 1 by omega]; rfl
+    st0.sp.toNat = ndTop :: restStack := by rw [hStrEq, n_sub1_add1 hspPos]; rfl
   rw [hStackDecomp] at hInv0
-  -- Split `top` from `stack_assign`, `da` from `tile_assign`, `dth` from `tile_theta`!
   have hTopSplit := array_i8_row_split (base := st0.pStackAssign) (rBV := st0.sp - 1#64) (sBV :=
-    st0.stride)
-    hSaL (by rw [hspm1]; omega) hStrEq hProdStack
+    st0.stride) hSaL (hspm1.symm ▸ hspM1Lt) hStrEq hProdStack
   let topRow := (sb0.stackAssignBs.drop ((st0.sp.toNat - 1) * bwenAlign8 P.p)).take (bwenAlign8 P.p)
-  have htopRowL : topRow.length = bwenAlign8 P.p := i8_row_take_len hSaL (by omega)
+  have htopRowL : topRow.length = bwenAlign8 P.p := i8_row_take_len hSaL hspM1Lt
   have hTopEq : ∀ k : Fin P.p, topRow.getD k.val 0#8 = ndTop.raw k := fun k => by
-    dsimp only [topRow]; exact i8_row_take_getD (by omega)
+    dsimp only [topRow]; exact i8_row_take_getD (Nat.lt_of_lt_of_le k.isLt hStrGe)
   have hDaSplit := array_i8_row_split (base := st0.pTileAssign) (rBV := st0.tileCnt) (sBV :=
-    st0.stride)
-    hTaL htcLt hStrEq hProdTile
+    st0.stride) hTaL htcLt hStrEq hProdTile
   let daInit := (sb0.tileAssignBs.drop (st0.tileCnt.toNat * bwenAlign8 P.p)).take (bwenAlign8 P.p)
   have hdaL : daInit.length = bwenAlign8 P.p := i8_row_take_len hTaL htcLt
   have hDthSplit := array64_row_split_16 (base := st0.pTileTheta) hThL htcLt hPn hnM
   let dthInit := (sb0.tileThetaWs.drop (st0.tileCnt.toNat * P.n)).take P.n
-  have hdthL : dthInit.length = P.n := by
-    simp only [dthInit, List.length_take, List.length_drop, hThL]
-    have h1 : st0.tileCnt.toNat * P.n + P.n = (st0.tileCnt.toNat + 1) * P.n :=
-      (Nat.succ_mul _ _).symm
-    have h2 : (st0.tileCnt.toNat + 1) * P.n ≤ l0c1TileB * P.n := Nat.mul_le_mul_right P.n htcLt
-    omega
-  -- Step past guard, load `top, mm, w_arg`, advance `cur_pos += 1`, join `(mu, cut, k1)`!
+  have hdthL : dthInit.length = P.n := list_row_take_len hThL htcLt
   sym => fsteps_nogrp; fstep; ftactic =>
     have hJe : J () mem := by
       apply hJ () mem; sym => fsteps_nogrp; tactic =>
-        exact hErrRet st0.curPos _ (by exact sep_cast (by assumption) (by ac_rfl))
+        exact hErrRet st0.curPos _ (by framecalc)
     clear hJ
     sym => fsteps_nogrp; ftactic =>
       refine wp_join_group_eb (ts := [f64, f64, i64])
         (fun (muB, cutB, k1B, ()) mJ =>
           (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-              ps.pRho, ps.pLo, ps.pHi] ⋆ RprobSh ⋆
+              ps.pRho, ps.pLo, ps.pHi] ⋆ bufProbSh ps pb ⋆
             bufStCells stPtr st0 st0.cert.err_code st0.sp st0.tileCnt (st0.curPos + 1#64) ⋆
             array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
             array (t := i8) st0.pStackAssign sb0.stackAssignBs ⋆
               array64 st0.pStackMm sb0.stackMmWs ⋆
             array (t := i8) st0.pTileAssign sb0.tileAssignBs ⋆
               array64 st0.pTileTheta sb0.tileThetaWs ⋆
-            array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆ RsbSh ⋆
-              R) mJ ∧
+            array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆
+              bufSbSh st0 sb0 ⋆ R) mJ ∧
           k1B.toNat = finCount (fun j : Fin P.p => ndTop.raw j == 2#8) ∧
           ((pool.len = st0.poolM.toNat ∧ f64ValRat cutB = pool.pHi (st0.poolM.toNat - 1)) ∨
            (ndTop.mm = 0#64 ∧ (∀ j : Fin P.p, ndTop.raw j = 1#8 ∨ ndTop.raw j = 2#8) ∧
-            ∃ a < pool.len, f64ValRat cutB = pool.pHi a ∧ L0C1NodeConsistent ndTop (pool.beta a))))
+            ∃ a < pool.len, f64ValRat cutB = pool.pHi a ∧
+              L0C1NodeConsistent ndTop (pool.beta a))))
         (fun Jb hJb => ?_)
         (fun _ (muB, cutB, k1B, ()) mJ ⟨hmJ, hk1Eq, hCutOk⟩ => ?_)
-      · -- Branches `tag == 9` (`DUAL_PRUNE`) vs `tag == 10` (`CLOSE_LEAF`)!
-        sym => fsteps_nogrp; fstep; ftactic =>
+      · sym =>
+          fsteps_nogrp
+          · tactic => exact hErrRet (st0.curPos + 1#64) _ (by framecalc)
+          · ftactic =>
+              have hPoolFull : pool.len = st0.poolM.toNat := by
+                have h : st0.poolLen = st0.poolM := by assumption
+                simp only [pool, decodePool, TopMPool.len, List.length_map, List.length_range]
+                exact congrArg BitVec.toNat h
+              let RtopRest : Mem 64 → Prop :=
+                Shield (array (t := i8) st0.pStackAssign (sb0.stackAssignBs.take ((st0.sp.toNat -
+                  1) * bwenAlign8 P.p)) ⋆
+                  array (t := i8) (st0.pStackAssign + BitVec.ofNat 64 ((st0.sp.toNat - 1) *
+                    bwenAlign8 P.p + bwenAlign8 P.p))
+                    (sb0.stackAssignBs.drop ((st0.sp.toNat - 1) * bwenAlign8 P.p +
+                      bwenAlign8 P.p)))
+              refine wp_with_mem fun m9 hm9 => ?_
+              have hm9Full : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos,
+                ps.pLamNeg,
+                    ps.pRho, ps.pLo, ps.pHi] ⋆ bufProbSh ps pb ⋆
+                  bufStCells stPtr st0 st0.cert.err_code st0.sp st0.tileCnt (st0.curPos + 1#64) ⋆
+                  array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
+                  array (t := i8) st0.pStackAssign sb0.stackAssignBs ⋆
+                  array64 st0.pStackMm sb0.stackMmWs ⋆
+                  array (t := i8) st0.pTileAssign sb0.tileAssignBs ⋆
+                    array64 st0.pTileTheta sb0.tileThetaWs ⋆
+                  array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆
+                    bufSbSh st0 sb0 ⋆ R) m9 := by
+                rw [hm9]; clear hm9; framecalc
+              have hmTopOnly : (array (t := i8) (st0.pStackAssign + (st0.sp - 1#64) *
+                st0.stride) topRow ⋆
+                  bufTag9Sh probPtr stPtr ps st0 sb0 (bufProbSh ps pb) RtopRest
+                    (bufSbSh st0 sb0) R) m9 := by
+                have h := hm9Full; rw [hTopSplit, hspm1] at h
+                unfold bufTag9Sh; dsimp only [RtopRest, topRow] at h ⊢; unfold Shield
+                exact buf_tag9_pack ▸ h
+              have hRej9 : Unit → _ := fun _ => hm9Full
+              clear hm9Full hm9 hTopSplit hDaSplit hDthSplit hmU
+              refine wp_loop_inv_same (m := m9) (ts := [i64, i64])
+                (fun (k1, jBV, ()) => jBV.toNat ≤ P.p ∧
+                  k1.toNat = finCount (fun k : Fin P.p =>
+                    decide (k.val < jBV.toNat) && (ndTop.raw k == 2#8)))
+                (fun (_, jBV, ()) => P.p - jBV.toNat)
+                (fun J1 hJ1 => by sym => fsteps; all_goals tactic =>
+                  first
+                  | exact ⟨by rw [h0BV]; exact Nat.zero_le _, by rw [h0BV, finCount_lt_zero]⟩
+                  | (rw [h0BV]; exact Nat.zero_le _)
+                  | rw [h0BV, finCount_lt_zero])
+                (fun J1 (k1, jBV, ()) ⟨hjLe, hk1E⟩ ih1 => ?_)
+              by_cases hjDone : P.p ≤ jBV.toNat
+              · have hm9Exit := hRej9 ()
+                have hjEq : jBV.toNat = P.p := Nat.le_antisymm hjLe hjDone
+                have hMm1Lt : st0.poolM.toNat - 1 < st0.poolM.toNat := n_sub1_lt hM1
+                have hMm1Phi : st0.poolM.toNat - 1 < sb0.poolPHiWs.length := hPhiL ▸ hMm1Lt
+                have hm1M : (st0.poolM - 1#64).toNat = st0.poolM.toNat - 1 := bv_sub1_toNat hM1
+                clear hmTopOnly hRej9 hPack hMkWf hErrRet hQ hInv0 hTileM hVal hCertRo hRw0
+                  hStackDecomp
+                sym =>
+                  fsteps_nogrp
+                  tactic =>
+                    refine ⟨hm9Exit,
+                      by rw [hjEq, finCount_lt_full] at hk1E; exact hk1E,
+                      Or.inl ⟨hPoolFull, ?_⟩⟩
+                    have hge : sb0.poolPHiWs[st0.poolM.toNat - 1]'hMm1Phi =
+                        sb0.poolPHiWs.getD (st0.poolM.toNat - 1) 0#64 :=
+                      getElem_eq_getD sb0.poolPHiWs 0#64 hMm1Phi rfl
+                    have hplEqM : st0.poolLen.toNat = st0.poolM.toNat := by
+                      dsimp only [pool, decodePool, TopMPool.len] at hPoolFull; simp at hPoolFull
+                      exact hPoolFull
+                    rw [hge]; unfold pool decodePool TopMPool.pHi
+                    simp [List.getD_eq_getElem?_getD, hplEqM, hMm1Lt, decodePoolEntry]
+              · clear hRej9 hPack hMkWf hErrRet hQ hInv0 hTileM hVal hCertRo hRw0 hStackDecomp
+                have hjLt : jBV.toNat < P.p := Nat.lt_of_not_ge hjDone
+                have hj1 := bv_inc jBV hjLt hpM rfl
+                let jF : Fin P.p := ⟨jBV.toNat, hjLt⟩
+                have hjTop : jBV.toNat < topRow.length :=
+                  htopRowL ▸ Nat.lt_of_lt_of_le hjLt hStrGe
+                have hk1B : k1.toNat ≤ P.p := hk1E ▸ finCount_le_card _
+                have hk1Inc : (k1 + 1).toNat = k1.toNat + 1 :=
+                  bv64_add1_toNat k1 (Nat.lt_of_le_of_lt (Nat.add_le_add_right hk1B 1)
+                    (Nat.lt_of_le_of_lt (Nat.add_le_add_right hpM 1) (by decide)))
+                sym =>
+                  fsteps
+                  all_goals tactic =>
+                    first
+                    | (rw [hj1]; exact n_sub_lt hjLt)
+                    | (have hs2 : ndTop.raw jF = 2#8 := by
+                         rw [← hTopEq jF, ← getElem_eq_getD topRow 0#8 hjTop rfl]
+                         have h1 : BitVec.setWidth 32 (topRow[jBV.toNat]'hjTop) = 2 := by
+                           assumption
+                         exact bv8_eq_of_setWidth32_eq (b := 2#8) h1
+                       exact ⟨hj1.symm ▸ hjLt, (by
+                         rw [hj1, hk1Inc, finCount_lt_step_eq hjLt, hk1E]; simp [jF, hs2])⟩)
+                    | (have hne2 : ndTop.raw jF ≠ 2#8 := by
+                         rw [← hTopEq jF, ← getElem_eq_getD topRow 0#8 hjTop rfl]
+                         have h1 : BitVec.setWidth 32 (topRow[jBV.toNat]'hjTop) ≠ 2 := by
+                           assumption
+                         exact bv8_ne_of_setWidth32_ne (b := 2#8) h1
+                       exact ⟨hj1.symm ▸ hjLt, (by
+                         rw [hj1, finCount_lt_step_eq hjLt, hk1E]; simp [jF, hne2])⟩)
+      have hmmGet : sb0.stackMmWs[st0.sp.toNat - 1]'(hMmL ▸ hspM1Lt) =
+          sb0.stackMmWs.getD (st0.sp.toNat - 1) 0#64 :=
+        getElem_eq_getD sb0.stackMmWs 0#64 (hMmL ▸ hspM1Lt) rfl
+      rw [hmmGet]
+      refine buf_leaf_post_join_wp (Γ := Γ) (X := X) (muB := muB)
+        (topPtr := st0.pStackAssign + (st0.sp - 1) * st0.stride)
+        hCertRo hPn hPp hnM hpM hStrEq hSaL hMmL hTaL hThL hTfL hTuL
+        hsbWf hclenEq hM1 hspPos hspLe hspm1 htcLt htcLt16 htc1 hcur1 hcurN hcurFit hProdTile h0BV
+        hPtSelf rfl rfl rfl rfl htopRowL hdaL hdthL (by rw [hTopSplit, hspm1]; ac_rfl)
+        (by rw [hDaSplit]; ac_rfl) (by rw [hDthSplit]; ac_rfl) hTopEq hTileM hInv0
+        hmJ hk1Eq hCutOk hPack hMkWf hErrRet ?_
+      intro ok st' sb' m' hpt h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 hwf hm' hok
+      refine hQ ok st' sb' m' hpt h1 h2 h3 h4 h5 h6 h9 h10 h7 h8 hwf hm' fun ht => ?_
+      obtain ⟨c1, c2, cEq, c3, tl', htm, hinv⟩ := hok ht
+      refine ⟨c1, c2, by change _ = st0.curPos.toNat + (1 + P.n); rw [cEq, Nat.add_assoc],
+        c3, tl', htm, ?_⟩
+      dsimp only; rw [h1, h5, h6, h7, h8]; exact hinv
+
+private theorem l0c1_step_buffer_tag10_wp (Γ : Env)
+    (probPtr certWPtr clenW stPtr : BitVec 64) (mem : Mem 64) (Q : Post [.bool]) (X : XPost)
+    (hpre : l0c1StepBufferLeafSpec (probPtr, certWPtr, clenW, 10#64, stPtr, ()) mem Q X) :
+    Func.wp Γ l0c1_step_buffer_leaf_body (probPtr, certWPtr, clenW, 10#64, stPtr, ()) mem Q X := by
+  rcases hpre with
+    ⟨ps, pb, P, lam0, compId, certWs, st0, sb0, tileLeaves, tol, extra, R, hm, hCertRo, _hTag, hVal,
+     hclenEq, hclen58, hcurLe, hsbWf, hStrEq, hspLe, hmdLe, _hKLe, hM1, hMM, hplenLe, hPoolFin,
+     hTileM, hInv0, hQ⟩
+  let pool := decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat
+  have hPn := hVal.hn; have hPp := hVal.hp; have hnM := hVal.hnM; have hpM := hVal.hpM
+  have hn1M : P.n ≤ 1048576 := hnM; have hp16k : P.p ≤ 16384 := hpM
+  have hM64 : st0.poolM.toNat ≤ 64 := hMM
+  have hPtSelf : L0C1PtEq st0 st0 := l0c1PtEq_refl st0
+  have hStrGe : P.p ≤ bwenAlign8 P.p := n_le_align8 P.p
+  have hProdStack : st0.maxDepth.toNat * bwenAlign8 P.p < 2 ^ 40 := sos1_prod_lt hpM hmdLe
+  have hProdTile : l0c1TileB * bwenAlign8 P.p < 2 ^ 40 :=
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 16
+      (Nat.le_trans (n_align8_le P.p) (Nat.add_le_add_right hpM 7))) (by decide)
+  have hSaL : sb0.stackAssignBs.length = st0.maxDepth.toNat * bwenAlign8 P.p := hsbWf.2.2.2.2.2.1
+  have hTaL : sb0.tileAssignBs.length = l0c1TileB * bwenAlign8 P.p := hsbWf.2.2.2.2.2.2.2.1
+  have hThL : sb0.tileThetaWs.length = l0c1TileB * P.n := hsbWf.2.2.2.2.2.2.2.2.1
+  have hTfL : sb0.tileF64Ws.length = 128 := hsbWf.2.2.2.2.2.2.2.2.2.1
+  have hTuL : sb0.tileU64Ws.length = 32 := hsbWf.2.2.2.2.2.2.2.2.2.2.1
+  have hMmL : sb0.stackMmWs.length = st0.maxDepth.toNat := hsbWf.2.2.2.2.2.2.1
+  have hPack := buf_pack_mem (probPtr := probPtr) (stPtr := stPtr) (ps := ps) (pb := pb)
+    (st0 := st0) (sb0 := sb0) (R := R)
+  have hMkWf := buf_mk_wf hsbWf
+  have hErrRet : ∀ (curP' : BitVec 64) (m' : Mem 64),
+      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
+          ps.pRho, ps.pLo, ps.pHi] ⋆ bufProbSh ps pb ⋆
+        bufStCells stPtr st0 8#64 st0.sp st0.tileCnt curP' ⋆
+        array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
+        array (t := i8) st0.pStackAssign sb0.stackAssignBs ⋆ array64 st0.pStackMm sb0.stackMmWs ⋆
+        array (t := i8) st0.pTileAssign sb0.tileAssignBs ⋆ array64 st0.pTileTheta sb0.tileThetaWs ⋆
+        array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆
+        bufSbSh st0 sb0 ⋆ R) m' →
+      Q (false, ()) m' := fun curP' m' hm' =>
+    hQ false { st0 with cert := { st0.cert with err_code := 8#64 }, curPos := curP' } sb0 m'
+      hPtSelf rfl rfl rfl hspLe rfl rfl rfl rfl rfl rfl hsbWf
+      (hPack 8#64 st0.sp st0.tileCnt curP' sb0.tileAssignBs sb0.tileThetaWs sb0.tileF64Ws
+        sb0.tileU64Ws m' hm') (fun h => nomatch h)
+  obtain ⟨Rw0, hRw0⟩ := lift_ro_from_R hm hCertRo
+  have hmU := buf_unpack_mem hm
+  clear hm
+  have h0BV : ((0 : BitVec 64)).toNat = 0 := rfl
+  have h16BV : ((16 : BitVec 64)).toNat = 16 := rfl
+  have hcurLt58 : st0.curPos.toNat < 2 ^ 58 := Nat.lt_of_le_of_lt (hclenEq ▸ hcurLe) hclen58
+  have hcur1 : (st0.curPos + 1#64).toNat = st0.curPos.toNat + 1 :=
+    bv64_add1_toNat st0.curPos (Nat.lt_trans (Nat.add_lt_add_right hcurLt58 1) (by decide))
+  have hcurN : (st0.curPos + 1#64 + ps.n).toNat = st0.curPos.toNat + 1 + P.n := by
+    rw [BitVec.toNat_add, hcur1, hPn]
+    exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt
+      (Nat.add_le_add (Nat.le_of_lt (Nat.add_lt_add_right hcurLt58 1)) hnM) (by decide))
+  by_cases hG : st0.sp.toNat = 0 ∨ 16 ≤ st0.tileCnt.toNat ∨ clenW.toNat < st0.curPos.toNat + 1 + P.n
+  · sym => fsteps_nogrp; fstep; ftactic =>
+      have hJe : J () mem := by
+        apply hJ () mem; sym => fsteps_nogrp; tactic =>
+          exact hErrRet st0.curPos _ (by framecalc)
+      clear hJ; sym => fsteps_nogrp
+  have hspPos : 0 < st0.sp.toNat := Nat.pos_of_ne_zero fun h => hG (Or.inl h)
+  have htcLt16 : st0.tileCnt.toNat < 16 := Nat.lt_of_not_ge fun h => hG (Or.inr (Or.inl h))
+  have htcLt : st0.tileCnt.toNat < l0c1TileB := htcLt16
+  have hcurFit : st0.curPos.toNat + 1 + P.n ≤ certWs.length :=
+    hclenEq ▸ Nat.le_of_not_lt fun h => hG (Or.inr (Or.inr h))
+  have hspm1 : (st0.sp - 1#64).toNat = st0.sp.toNat - 1 := bv_sub1_toNat hspPos
+  have hspM1Lt : st0.sp.toNat - 1 < st0.maxDepth.toNat :=
+    Nat.lt_of_lt_of_le (n_sub1_lt hspPos) hspLe
+  have htc1 : (st0.tileCnt + 1#64).toNat = st0.tileCnt.toNat + 1 :=
+    bv_inc st0.tileCnt htcLt16 (Nat.le_refl 16) rfl
+  let ndTop : L0C1Node P.p := decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs
+    (st0.sp.toNat - 1)
+  let restStack : List (L0C1Node P.p) := decodeL0C1Stack P.p (bwenAlign8 P.p) sb0.stackAssignBs
+    sb0.stackMmWs (st0.sp.toNat - 1)
+  have hStackDecomp : decodeL0C1Stack P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs
+    st0.sp.toNat = ndTop :: restStack := by rw [hStrEq, n_sub1_add1 hspPos]; rfl
+  rw [hStackDecomp] at hInv0
+  have hTopSplit := array_i8_row_split (base := st0.pStackAssign) (rBV := st0.sp - 1#64) (sBV :=
+    st0.stride) hSaL (hspm1.symm ▸ hspM1Lt) hStrEq hProdStack
+  let topRow := (sb0.stackAssignBs.drop ((st0.sp.toNat - 1) * bwenAlign8 P.p)).take (bwenAlign8 P.p)
+  have htopRowL : topRow.length = bwenAlign8 P.p := i8_row_take_len hSaL hspM1Lt
+  have hTopEq : ∀ k : Fin P.p, topRow.getD k.val 0#8 = ndTop.raw k := fun k => by
+    dsimp only [topRow]; exact i8_row_take_getD (Nat.lt_of_lt_of_le k.isLt hStrGe)
+  have hDaSplit := array_i8_row_split (base := st0.pTileAssign) (rBV := st0.tileCnt) (sBV :=
+    st0.stride) hTaL htcLt hStrEq hProdTile
+  let daInit := (sb0.tileAssignBs.drop (st0.tileCnt.toNat * bwenAlign8 P.p)).take (bwenAlign8 P.p)
+  have hdaL : daInit.length = bwenAlign8 P.p := i8_row_take_len hTaL htcLt
+  have hDthSplit := array64_row_split_16 (base := st0.pTileTheta) hThL htcLt hPn hnM
+  let dthInit := (sb0.tileThetaWs.drop (st0.tileCnt.toNat * P.n)).take P.n
+  have hdthL : dthInit.length = P.n := list_row_take_len hThL htcLt
+  sym => fsteps_nogrp; fstep; ftactic =>
+    have hJe : J () mem := by
+      apply hJ () mem; sym => fsteps_nogrp; tactic =>
+        exact hErrRet st0.curPos _ (by framecalc)
+    clear hJ
+    sym => fsteps_nogrp; ftactic =>
+      refine wp_join_group_eb (ts := [f64, f64, i64])
+        (fun (muB, cutB, k1B, ()) mJ =>
+          (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
+              ps.pRho, ps.pLo, ps.pHi] ⋆ bufProbSh ps pb ⋆
+            bufStCells stPtr st0 st0.cert.err_code st0.sp st0.tileCnt (st0.curPos + 1#64) ⋆
+            array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
+            array (t := i8) st0.pStackAssign sb0.stackAssignBs ⋆
+              array64 st0.pStackMm sb0.stackMmWs ⋆
+            array (t := i8) st0.pTileAssign sb0.tileAssignBs ⋆
+              array64 st0.pTileTheta sb0.tileThetaWs ⋆
+            array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆
+              bufSbSh st0 sb0 ⋆ R) mJ ∧
+          k1B.toNat = finCount (fun j : Fin P.p => ndTop.raw j == 2#8) ∧
+          ((pool.len = st0.poolM.toNat ∧ f64ValRat cutB = pool.pHi (st0.poolM.toNat - 1)) ∨
+           (ndTop.mm = 0#64 ∧ (∀ j : Fin P.p, ndTop.raw j = 1#8 ∨ ndTop.raw j = 2#8) ∧
+            ∃ a < pool.len, f64ValRat cutB = pool.pHi a ∧
+              L0C1NodeConsistent ndTop (pool.beta a))))
+        (fun Jb hJb => ?_)
+        (fun _ (muB, cutB, k1B, ()) mJ ⟨hmJ, hk1Eq, hCutOk⟩ => ?_)
+      · sym => fsteps_nogrp; fstep; ftactic =>
           refine wp_with_mem fun m10 hm10 => ?_
           have hm10Full : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos,
             ps.pLamNeg,
-                ps.pRho, ps.pLo, ps.pHi] ⋆ RprobSh ⋆
+                ps.pRho, ps.pLo, ps.pHi] ⋆ bufProbSh ps pb ⋆
               bufStCells stPtr st0 st0.cert.err_code st0.sp st0.tileCnt (st0.curPos + 1#64) ⋆
               array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
               array (t := i8) st0.pStackAssign sb0.stackAssignBs ⋆
               array64 st0.pStackMm sb0.stackMmWs ⋆
               array (t := i8) st0.pTileAssign sb0.tileAssignBs ⋆
                 array64 st0.pTileTheta sb0.tileThetaWs ⋆
-              array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆ RsbSh ⋆
-                R) m10 := by
-            rw [hm10]; clear hm10; dsimp only [bufStCells];
-            exact sep_cast (by assumption) (by ac_rfl)
+              array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆
+                bufSbSh st0 sb0 ⋆ R) m10 := by
+            rw [hm10]; clear hm10; framecalc
           have hJe10 : J () m10 := by
             apply hJ () m10; sym => fsteps_nogrp; tactic =>
-              exact hErrRet (st0.curPos + 1#64) _ (by exact sep_cast (by assumption) (by ac_rfl))
-          clear hJ hm10
+              exact hErrRet (st0.curPos + 1#64) _ (by framecalc)
+          clear hJ hm10 hmU
           sym => fsteps_nogrp; ftactic =>
             have hmm0 : ndTop.mm = 0#64 := by
               dsimp only [ndTop, decodeL0C1Node]
-              rw [← getElem_eq_getD sb0.stackMmWs 0#64 (by omega) rfl]; assumption
-            have hplPos : 0 < st0.poolLen.toNat := by
-              have hne : ¬ st0.poolLen = 0 := by assumption
-              have : st0.poolLen.toNat ≠ 0 := fun h => hne (BitVec.eq_of_toNat_eq h); omega
+              rw [← getElem_eq_getD sb0.stackMmWs 0#64 (hMmL ▸ hspM1Lt) rfl]; assumption
             let RtopRest : Mem 64 → Prop :=
-              Shield (array (t := i8) st0.pStackAssign (sb0.stackAssignBs.take ((st0.sp.toNat - 1) *
-                bwenAlign8 P.p)) ⋆
+              Shield (array (t := i8) st0.pStackAssign (sb0.stackAssignBs.take ((st0.sp.toNat -
+                1) * bwenAlign8 P.p)) ⋆
                 array (t := i8) (st0.pStackAssign + BitVec.ofNat 64 ((st0.sp.toNat - 1) *
                   bwenAlign8 P.p + bwenAlign8 P.p))
                   (sb0.stackAssignBs.drop ((st0.sp.toNat - 1) * bwenAlign8 P.p + bwenAlign8 P.p)))
@@ -1593,25 +1472,24 @@ private theorem l0c1_step_buffer_tag10_wp (Γ : Env)
                 cell64 (stPtr + 200#64) st0.poolM ⋆ cell64 (stPtr + 240#64) st0.poolLen ⋆
                 array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
                 array (t := i8) (st0.pStackAssign + (st0.sp - 1#64) * st0.stride) topRow ⋆
-                bufTag10Sh probPtr stPtr ps st0 sb0 RprobSh RtopRest RsbSh R) m10 := by
+                bufTag10Sh probPtr stPtr ps st0 sb0 (bufProbSh ps pb) RtopRest
+                  (bufSbSh st0 sb0) R) m10 := by
               have h := hm10Full; rw [hTopSplit, hspm1] at h
-              unfold bufTag10Sh; dsimp only [bufStCells, RtopRest, topRow] at h ⊢; unfold Shield;
-              exact sep_cast h (by ac_rfl)
+              unfold bufTag10Sh; dsimp only [bufStCells, RtopRest, topRow] at h ⊢; unfold Shield
+              fperm h
             have hErr10 : ∀ m', (cell64 (stPtr + 32#64) 8#64 ⋆
                 cell64 (stPtr + 56#64) st0.pPoolPHi ⋆ cell64 (stPtr + 64#64) st0.pPoolBeta ⋆
                 cell64 (stPtr + 200#64) st0.poolM ⋆ cell64 (stPtr + 240#64) st0.poolLen ⋆
                 array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
                 array (t := i8) (st0.pStackAssign + (st0.sp - 1#64) * st0.stride) topRow ⋆
-                bufTag10Sh probPtr stPtr ps st0 sb0 RprobSh RtopRest RsbSh R) m' →
+                bufTag10Sh probPtr stPtr ps st0 sb0 (bufProbSh ps pb) RtopRest
+                  (bufSbSh st0 sb0) R) m' →
                 Q (false, ()) m' := fun m' hm' => hErrRet (st0.curPos + 1#64) m' (by
-                  unfold bufTag10Sh at hm'; dsimp only [bufStCells, RtopRest, topRow] at hm' ⊢;
-                  unfold Shield at hm'
-                  rw [hTopSplit, hspm1]; exact sep_cast hm' (by ac_rfl))
+                  unfold bufTag10Sh at hm'; dsimp only [bufStCells, RtopRest, topRow] at hm' ⊢
+                  unfold Shield at hm'; rw [hTopSplit, hspm1]; fperm hm')
             have hRej10 : Unit → _ := fun _ => hm10Full
             clear hm10Full hTopSplit hDaSplit hDthSplit
-            -- Delegate Loop 1 (`j < p`) + Loop 2 (`a < pool_len`) + Loop 3 (`j < p`) to
-            -- `buf_tag10_loop1_wp`!
-            have hLoop1 := buf_tag10_loop1_wp (Γ := Γ) (X := X) (Jb := Jb)
+            exact buf_tag10_loop1_wp (Γ := Γ) (X := X) (Jb := Jb)
               (topPtr := st0.pStackAssign + (st0.sp - 1) * st0.stride)
               hPp hpM hM1 hMM hplenLe hStrEq hsbWf hPoolFin h0BV
               rfl htopRowL hTopEq hmm0 hmTop hErr10
@@ -1621,49 +1499,23 @@ private theorem l0c1_step_buffer_tag10_wp (Γ : Env)
                   · exact Or.inl hEvict
                   · exact Or.inr ⟨hmm0, hAllDec, a,
                       by simp [pool, decodePool, TopMPool.len]; exact ha, h1, h2⟩⟩)
-            exact hLoop1
-      have hmmGet : sb0.stackMmWs[st0.sp.toNat -
-        1]'(hMmL ▸ Nat.lt_of_lt_of_le (Nat.sub_lt hspPos Nat.one_pos) hspLe) =
+      have hmmGet : sb0.stackMmWs[st0.sp.toNat - 1]'(hMmL ▸ hspM1Lt) =
           sb0.stackMmWs.getD (st0.sp.toNat - 1) 0#64 :=
-        getElem_eq_getD sb0.stackMmWs 0#64 (hMmL ▸ Nat.lt_of_lt_of_le (Nat.sub_lt hspPos
-          Nat.one_pos) hspLe) rfl
+        getElem_eq_getD sb0.stackMmWs 0#64 (hMmL ▸ hspM1Lt) rfl
       rw [hmmGet]
-      have hQPost : ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
-          L0C1PtEq st' st0 →
-          st'.poolLen = st0.poolLen → st'.leavesChecked = st0.leavesChecked →
-            st'.minDLo = st0.minDLo →
-          st'.sp.toNat ≤ st0.maxDepth.toNat →
-          sb'.poolPHiWs = sb0.poolPHiWs → sb'.poolBetaWs = sb0.poolBetaWs →
-          sb'.stackAssignBs = sb0.stackAssignBs → sb'.stackMmWs = sb0.stackMmWs →
-          sb'.colNormHiWs = sb0.colNormHiWs → sb'.colNormOkBs = sb0.colNormOkBs →
-          L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
-          (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
-          (ok = true →
-            st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
-            st'.curPos.toNat = st0.curPos.toNat + 1 + P.n ∧
-            st'.tileCnt.toNat = st0.tileCnt.toNat + 1 ∧
-            ∃ tileLeaves' : List (L0C1TileLeaf P.p),
-              TileBufMatches P.n P.p st'.stride.toNat sb' st'.tileCnt.toNat tileLeaves' ∧
-              L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-                st0.poolM.toNat
-                (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tol
-                (decodeL0C1Stack P.p st'.stride.toNat sb0.stackAssignBs sb0.stackMmWs st'.sp.toNat)
-                  tileLeaves' extra) →
-          Q (ok, ()) m' := by
-        intro ok st' sb' m' hpt h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 hwf hm' hok
-        refine hQ ok st' sb' m' hpt h1 h2 h3 h4 h5 h6 h9 h10 h7 h8 hwf hm' fun ht => ?_
-        obtain ⟨c1, c2, cEq, c3, tl', htm, hinv⟩ := hok ht
-        refine ⟨c1, c2, by simp [l0c1OpBodyWords, cEq]; omega, c3, tl', htm, ?_⟩
-        dsimp only; rw [h1, h5, h6, h7, h8]; exact hinv
-      have hPost10 := buf_leaf_post_join_wp (Γ := Γ) (X := X) (muB := muB)
+      refine buf_leaf_post_join_wp (Γ := Γ) (X := X) (muB := muB)
         (topPtr := st0.pStackAssign + (st0.sp - 1) * st0.stride)
         hCertRo hPn hPp hnM hpM hStrEq hSaL hMmL hTaL hThL hTfL hTuL
-        hsbWf hclenEq hM1 hspPos hspLe hspm1 htcLt htcLt16 htc1 hcur1 hcurN (by omega) hProdTile
-          h0BV
+        hsbWf hclenEq hM1 hspPos hspLe hspm1 htcLt htcLt16 htc1 hcur1 hcurN hcurFit hProdTile h0BV
         hPtSelf rfl rfl rfl rfl htopRowL hdaL hdthL (by rw [hTopSplit, hspm1]; ac_rfl)
         (by rw [hDaSplit]; ac_rfl) (by rw [hDthSplit]; ac_rfl) hTopEq hTileM hInv0
-        hmJ hk1Eq hCutOk hPack hMkWf hErrRet hQPost
-      exact hPost10
+        hmJ hk1Eq hCutOk hPack hMkWf hErrRet ?_
+      intro ok st' sb' m' hpt h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 hwf hm' hok
+      refine hQ ok st' sb' m' hpt h1 h2 h3 h4 h5 h6 h9 h10 h7 h8 hwf hm' fun ht => ?_
+      obtain ⟨c1, c2, cEq, c3, tl', htm, hinv⟩ := hok ht
+      refine ⟨c1, c2, by change _ = st0.curPos.toNat + (1 + P.n); rw [cEq, Nat.add_assoc],
+        c3, tl', htm, ?_⟩
+      dsimp only; rw [h1, h5, h6, h7, h8]; exact hinv
 
 theorem l0c1_step_buffer_leaf_wp (Γ : Env) :
     ∀ xs m Q X, l0c1StepBufferLeafSpec xs m Q X →

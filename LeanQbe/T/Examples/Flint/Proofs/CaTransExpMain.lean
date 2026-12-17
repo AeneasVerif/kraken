@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.CaHeap
 public import LeanQbe.T.Examples.Flint.Proofs.CaTailKit
 public import LeanQbe.T.Examples.Flint.Proofs.CaSqrtReuse
 public import LeanQbe.T.Examples.Flint.Proofs.CaTrans
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -52,46 +53,9 @@ open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.CaDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_ld32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : BitVec 32} {k : Val i32 → Expr Val Cont rs}
-    (h : loadVal m i32 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i32 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : BitVec 32} {k : Expr Val Cont rs}
-    (h : storeOk m i32 p) (hk : wp Γ Q X k (storeMem m i32 p v)) :
-    wp Γ Q X (.store (t := i32) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st32_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : BitVec 32} {k : Expr Val Cont rs}
-    (h : storeOk m i32 p) (hk : wp Γ Q X k (storeMem m i32 p v)) :
-    wp Γ Q X (.store (t := i32) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem cem_bv64_ofNat_lt {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
 private theorem cem_bv64_ofNat_le_lt56 {n m : Nat} (h1 : n ≤ m) (h2 : m < 2 ^ 56) :
     (BitVec.ofNat 64 n).toNat = n :=
-  cem_bv64_ofNat_lt (Nat.lt_trans (Nat.lt_of_le_of_lt h1 h2) (by decide))
-
-private theorem cem_bv64_ofNat_succ (n : Nat) :
-    BitVec.ofNat 64 n + 1 = BitVec.ofNat 64 (n + 1) :=
-  (BitVec.ofNat_add n 1).symm
+  fk_ofNat64 (Nat.lt_trans (Nat.lt_of_le_of_lt h1 h2) (by decide))
 
 private theorem cem_len_lt56 {n m t : Nat} (h1 : m = n) (h2 : m + t < 2 ^ 56) : n < 2 ^ 56 :=
   Nat.lt_of_le_of_lt (h1 ▸ Nat.le_add_right m t) h2
@@ -171,26 +135,6 @@ private theorem bv32_ofNat_eq_zero_of_lt {e : Nat} (hlt : e < 2 ^ 32)
   have h1 := congrArg BitVec.toNat h0
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt] at h1
   simpa using h1
-
-private theorem list_set_take_prefix {α : Type _} {xs ys : List α} {v : Nat}
-    (hv : v < ys.length) (hvX : v < xs.length) (hpref : xs.take v = ys.take v) :
-    (xs.set v (ys[v]'hv)).take (v + 1) = ys.take (v + 1) := by
-  apply List.ext_getElem
-  · simp [Nat.min_eq_left (Nat.succ_le_of_lt hvX), Nat.min_eq_left (Nat.succ_le_of_lt hv)]
-  · intro j h1 h2
-    simp only [List.getElem_take]
-    by_cases hje : j = v
-    · subst hje; simp [List.getElem_set_self]
-    · have hjlt : j < v := by
-        simp only [List.length_take, List.length_set] at h1
-        exact (Nat.le_iff_lt_or_eq.mp
-          (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le h1 (Nat.min_le_left _ _)))).resolve_right hje
-      rw [List.getElem_set_ne (Ne.symm hje)]
-      have h3 := congrArg (fun l => l[j]?) hpref
-      rw [List.getElem?_take_of_lt hjlt, List.getElem?_take_of_lt hjlt,
-        List.getElem?_eq_getElem (Nat.lt_trans hjlt hvX),
-        List.getElem?_eq_getElem (Nat.lt_trans hjlt hv)] at h3
-      exact Option.some.inj h3
 
 private theorem evalMpolyC_take_succ_em (nv : Nat) (ts : List MpolyTerm) (env : Nat → CComplex)
     {i : Nat} (hi : i < ts.length) :
@@ -597,13 +541,13 @@ private theorem caExp_build_term_wp (Γ : Env)
         refine wp_st32_imm hsE2 ?_; fsteps_straight
         generalize storeMem mE1 i32 (eD + BitVec.ofNat 64 (4 * v)) (0#32 : BitVec 32) =
           mE2 at hmE2 ⊢
-        rw [cem_bv64_ofNat_succ]
+        rw [fk_ofNat_succ]
         refine ihV (v + 1, curN.set v (tiEnc[v]'(by simp [tiEnc, htiLen, hvLt'])), curD.set v 0#32)
           mE2 (Nat.sub_lt_sub_left hvLt' (Nat.lt_succ_self v))
           ⟨Nat.succ_le_of_lt hvLt', by simp [hLenN], by simp [hLenD],
-           list_set_take_prefix (by simp [tiEnc, htiLen, hvLt']) hvLtN hPrN,
+           fk_set_take (by simp [tiEnc, htiLen, hvLt']) hvLtN hPrN,
            by have h0 : (0#32 : BitVec 32) = zEnc[v]'(by simp [zEnc, hvLt']) := by simp [zEnc]
-              rw [h0]; exact list_set_take_prefix (by simp [zEnc, hvLt']) hvLtD hPrD⟩
+              rw [h0]; exact fk_set_take (by simp [zEnc, hvLt']) hvLtD hPrD⟩
           (by dsimp only [MemV]; fperm hmE2)
       -- Loop exit (`v = nv`): store `length = 1` for num and den, pack `CaFullReduceAt`, call
       -- `hCont`!
@@ -862,7 +806,7 @@ private theorem caExp_term_step_wp (Γ : Env) (hT : CaTransLaws)
       · subst h1M; fguard; fsteps_straight
         fsep_apply [caFullAt_to_caFullSlot (p := term), caFullAt_to_caFullSlot (p := efac),
           caTrans_unaryPre_mono hStepM.2.1 hStepM.2.2.2.2.1] at hmM
-        rw [cem_bv64_ofNat_succ]
+        rw [fk_ofNat_succ]
         refine hNext stM arM csM accM mM hStepM0 hwfM (fun h => hscM (hscAccE h) (hscE1 h))
           (fun hLN => ?_) (fperm% hmM)
         have hAccEq := hDenAcc hLN
@@ -892,7 +836,7 @@ private theorem caExp_ld_special {st : PoolState} {cs : CaCtxState} {xPtr : BitV
   | special tag =>
     have hNz : BitVec.ofNat 64 tag ≠ 0#64 := fun h => by
       have h1 := congrArg BitVec.toNat h
-      rw [cem_bv64_ofNat_lt hwfX.2, show (0#64 : BitVec 64).toNat = 0 from rfl] at h1
+      rw [fk_ofNat64 hwfX.2, show (0#64 : BitVec 64).toNat = 0 from rfl] at h1
       exact Nat.ne_of_gt hwfX.1 h1
     exact ⟨BitVec.ofNat 64 tag, hRd.2.1, ⟨fun h => absurd h hNz, fun h => absurd rfl (h tag)⟩⟩
 
@@ -901,7 +845,7 @@ private theorem caExp_field_ne_zero {L : CaCtxLayout} {cs : CaCtxState} {fi : Na
     (hNeQQ : cs.fields[fi]? ≠ some .qq) (h0 : BitVec.ofNat 64 fi = 0) : False := by
   have h1 : fi < L.fieldCap := Nat.lt_of_lt_of_le hfiLt hcsWf.2.2.1
   have h2 := congrArg BitVec.toNat h0
-  rw [cem_bv64_ofNat_lt (Nat.lt_trans (Nat.lt_trans h1 hcsWf.1.2.2.2.2.2.2.1) (by decide)),
+  rw [fk_ofNat64 (Nat.lt_trans (Nat.lt_trans h1 hcsWf.1.2.2.2.2.2.2.1) (by decide)),
     show (0 : BitVec 64).toNat = 0 from rfl] at h2
   subst h2; exact hNeQQ hcsWf.2.2.2.2.1
 
@@ -1213,7 +1157,7 @@ theorem ca_exp_wp (Γ : Env) (hT : CaTransLaws)
         · have he0 : dTerm.exp[v]'hvExp = 0 :=
             bv32_ofNat_eq_zero_of_lt (hU32D' dTerm (by rw [hDxEq]; exact List.mem_cons_self ..) _
               (List.getElem_mem _)) hEv0
-          fsteps_straight; rw [cem_bv64_ofNat_succ]
+          fsteps_straight; rw [fk_ofNat_succ]
           refine ihV (v + 1) m (Nat.sub_lt_sub_left hvLt' (Nat.lt_succ_self v))
             ⟨Nat.succ_le_of_lt hvLt', fun j hj hjl => ?_⟩
             (by have h0 : MemD (v + 1) m := rfl; fperm h0)

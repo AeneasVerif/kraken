@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Spec.Convex.Tier2BlockBase
+import Init.Data.Rat.Lemmas
 
 /-!
 # `NumOpt.Spec.Tier2BlockConvergence`: Disjoint-Block Perturbed CD Contraction (`<= std3`)

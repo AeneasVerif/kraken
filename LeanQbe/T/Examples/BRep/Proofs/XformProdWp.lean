@@ -17,14 +17,12 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
-import Init.Omega
 
 /-!
 # FrameCalc V2.10 Shell & Array Producer WP Proofs & Closed `QbeUnit`
@@ -46,11 +44,10 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Native
 open LeanQbe.T.FC
-open LeanQbe.T.C0Grind
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.XformProd
 open LeanQbe.T.Examples.BRep.Spec
-open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Half-Edge, Shell-Header, & Array-Slice Separation-Logic Helpers -/
 
@@ -58,8 +55,46 @@ private theorem wp_store64_eq_w {Γ : Env} {rs : List Ty} {Q : Cont rs}
     {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
     {v v' a : BitVec 64} {k : Expr Val Cont rs}
     (hv : v = v') (hok : storeOk m i64 a) (hk : wp Γ Q X k (storeMem m i64 a v')) :
-    wp Γ Q X (Expr.store (t := i64) (Arg.var v) (Arg.var a) k) m := by
-  subst hv; exact ⟨hok, hk⟩
+    wp Γ Q X (Expr.store (t := i64) (Arg.var v) (Arg.var a) k) m := hv ▸ ⟨hok, hk⟩
+
+private theorem bv64_ofNat_add_w (a b : Nat) :
+    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) :=
+  (BitVec.ofNat_add (n := 64) a b).symm
+
+private theorem bv64_inc_w {i : BitVec 64} {n : Nat} (hi : i.toNat < n) (hn : n < 2 ^ 64) :
+    (i + 1).toNat = i.toNat + 1 :=
+  bv64_add1_toNat_xp (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hi) hn)
+
+private theorem loop_dec_w {i : BitVec 64} {n : Nat} (hi : i.toNat < n)
+    (hi1 : (i + 1).toNat = i.toNat + 1) : n - (i + 1).toNat < n - i.toNat := by
+  rw [hi1]; exact Nat.sub_lt_sub_left hi (Nat.lt_succ_self _)
+
+private theorem extend_prefix_w {n m : Nat} {P : (k : Nat) → k < n → Prop}
+    (hmn : m < n) (hPrev : ∀ k (hk : k < n), k < m → P k hk) (hCur : P m hmn) :
+    ∀ k (hk : k < n), k < m + 1 → P k hk := by
+  intro k hk hkm1
+  rcases Nat.eq_or_lt_of_le (Nat.le_of_lt_succ hkm1) with rfl | hkm
+  · exact hCur
+  · exact hPrev k hk hkm
+
+private theorem pos_of_bv_ne0 {x : BitVec 64} (h : x ≠ 0) : 0 < x.toNat :=
+  Nat.pos_of_ne_zero fun h0 => h (BitVec.eq_of_toNat_eq h0)
+
+private theorem inI64_of_bounds_w {v A : Int} (h : -A ≤ v ∧ v ≤ A) (hA : A ≤ 2 ^ 62) :
+    xformInI64Range v :=
+  ⟨Int.le_trans (by decide : -(2 ^ 63 : Int) ≤ -(2 ^ 62 : Int))
+     (Int.le_trans (Int.neg_le_neg hA) h.1),
+   Int.lt_of_le_of_lt (Int.le_trans h.2 hA) (by decide : (2 ^ 62 : Int) < 2 ^ 63)⟩
+
+private theorem abs_add_le_w {a b A B : Int}
+    (ha : -A ≤ a ∧ a ≤ A) (hb : -B ≤ b ∧ b ≤ B) : -(A + B) ≤ a + b ∧ a + b ≤ A + B :=
+  ⟨by rw [Int.neg_add]; exact Int.add_le_add ha.1 hb.1, Int.add_le_add ha.2 hb.2⟩
+
+private theorem abs_sub_le_w {a b A B : Int}
+    (ha : -A ≤ a ∧ a ≤ A) (hb : -B ≤ b ∧ b ≤ B) : -(A + B) ≤ a - b ∧ a - b ≤ A + B := by
+  have hnb : -B ≤ -b ∧ -b ≤ B :=
+    ⟨Int.neg_le_neg hb.2, by rw [← Int.neg_neg B]; exact Int.neg_le_neg hb.1⟩
+  rw [Int.sub_eq_add_neg]; exact abs_add_le_w ha hnb
 
 private theorem fail6_wt_post {P : Prop} {Q : Cont [i64]} {m : Mem 64} (hN : ¬ P)
     (hQ : XpHoldQ (∀ rc, (rc = 1#64 ∨ rc = 6#64) → (rc = 1#64 ↔ P) → Q (rc, ()) m)) :
@@ -164,21 +199,15 @@ private theorem xformHeSlot_store {p : BitVec 64} (h : XformHeModel)
         cell64 (p + 24#64) w3 ⋆ cell64 (p + 32#64) w4 ⋆ cell64 (p + 40#64) w5 ⋆
         cell64 (p + 48#64) w6 ⋆ cell64 (p + 56#64) w7) ⋆ R) m :=
       sep_iff.mpr ⟨ma, mb, hu, hdj, harr, hmb⟩
-    obtain ⟨ok0, m1⟩ := store_cell64 (BitVec.ofNat 64 h.v0) (fperm% h0 : (cell64 p w0 ⋆ _) m)
-    obtain ⟨ok1, m2⟩ := store_cell64 (BitVec.ofNat 64 h.v1)
-      (fperm% m1 : (cell64 (p + 8#64) w1 ⋆ _) _)
-    obtain ⟨ok2, m3⟩ := store_cell64 (BitVec.ofNat 64 h.twin)
-      (fperm% m2 : (cell64 (p + 16#64) w2 ⋆ _) _)
-    obtain ⟨ok3, m4⟩ := store_cell64 (BitVec.ofNat 64 h.next)
-      (fperm% m3 : (cell64 (p + 24#64) w3 ⋆ _) _)
-    obtain ⟨ok4, m5⟩ := store_cell64 (BitVec.ofNat 64 h.prev)
-      (fperm% m4 : (cell64 (p + 32#64) w4 ⋆ _) _)
-    obtain ⟨ok5, m6⟩ := store_cell64 (BitVec.ofNat 64 h.face)
-      (fperm% m5 : (cell64 (p + 40#64) w5 ⋆ _) _)
-    obtain ⟨ok6, m7⟩ := store_cell64 (BitVec.ofNat 64 h.edge)
-      (fperm% m6 : (cell64 (p + 48#64) w6 ⋆ _) _)
-    obtain ⟨ok7, m8⟩ := store_cell64 (BitVec.ofNat 64 h.flags)
-      (fperm% m7 : (cell64 (p + 56#64) w7 ⋆ _) _)
+    let bn := BitVec.ofNat 64
+    obtain ⟨ok0, m1⟩ := store_cell64 (bn h.v0) (fperm% h0 : (cell64 p w0 ⋆ _) m)
+    obtain ⟨ok1, m2⟩ := store_cell64 (bn h.v1) (fperm% m1 : (cell64 (p + 8#64) _ ⋆ _) _)
+    obtain ⟨ok2, m3⟩ := store_cell64 (bn h.twin) (fperm% m2 : (cell64 (p + 16#64) _ ⋆ _) _)
+    obtain ⟨ok3, m4⟩ := store_cell64 (bn h.next) (fperm% m3 : (cell64 (p + 24#64) _ ⋆ _) _)
+    obtain ⟨ok4, m5⟩ := store_cell64 (bn h.prev) (fperm% m4 : (cell64 (p + 32#64) _ ⋆ _) _)
+    obtain ⟨ok5, m6⟩ := store_cell64 (bn h.face) (fperm% m5 : (cell64 (p + 40#64) _ ⋆ _) _)
+    obtain ⟨ok6, m7⟩ := store_cell64 (bn h.edge) (fperm% m6 : (cell64 (p + 48#64) _ ⋆ _) _)
+    obtain ⟨ok7, m8⟩ := store_cell64 (bn h.flags) (fperm% m7 : (cell64 (p + 56#64) _ ⋆ _) _)
     refine ⟨ok0, ok1, ok2, ok3, ok4, ok5, ok6, ok7, ?_⟩
     obtain ⟨mA, mB, hu', hdj', hA', hB'⟩ := sep_iff.mp (by
       show ((cell64 p (BitVec.ofNat 64 h.v0) ⋆ cell64 (p + 8#64) (BitVec.ofNat 64 h.v1) ⋆
@@ -199,7 +228,9 @@ private theorem xformHeArrayAt_append {p : BitVec 64} (xs ys : List XformHeModel
   | cons x xs ih =>
     funext m
     have hptr : p + 64#64 + BitVec.ofNat 64 (64 * xs.length) =
-        p + BitVec.ofNat 64 (64 * (xs.length + 1)) := by rw [BitVec.add_assoc]; congr 1; wnf_omega
+        p + BitVec.ofNat 64 (64 * (xs.length + 1)) := by
+      rw [BitVec.add_assoc, show (64#64 : BitVec 64) = BitVec.ofNat 64 64 from rfl,
+        bv64_ofNat_add_w, Nat.add_comm, ← Nat.mul_succ]
     simp only [List.cons_append, XformHeArrayAt, List.length_cons]
     rw [ih (p := p + 64#64), hptr]; exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
 
@@ -212,10 +243,11 @@ private theorem xformHeSlots_split_add {p : BitVec 64} (a b : Nat) :
     exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
   | succ k ih =>
     funext m
-    have h1 : k + 1 + b = (k + b) + 1 := by omega
     have hPtr : p + 64#64 + BitVec.ofNat 64 (64 * k) =
-        p + BitVec.ofNat 64 (64 * (k + 1)) := by rw [BitVec.add_assoc]; congr 1; wnf_omega
-    rw [h1]; simp only [XformHeSlots]; rw [ih (p := p + 64#64), hPtr]
+        p + BitVec.ofNat 64 (64 * (k + 1)) := by
+      rw [BitVec.add_assoc, show (64#64 : BitVec 64) = BitVec.ofNat 64 64 from rfl,
+        bv64_ofNat_add_w, Nat.add_comm, ← Nat.mul_succ]
+    rw [Nat.succ_add]; simp only [XformHeSlots]; rw [ih (p := p + 64#64), hPtr]
     exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
 
 private theorem xformHeSlots_append_one {base : BitVec 64} {xs : List XformHeModel}
@@ -241,19 +273,22 @@ private theorem xformHeSlots_append_one {base : BitVec 64} {xs : List XformHeMod
     (XformHeArrayAt base (xs ++ [h]) ⋆
       XformHeSlots (base + BitVec.ofNat 64 (64 * (xs.length + 1))) (rem - 1) ⋆ R) m8 := by
   dsimp only
-  obtain ⟨k, hk⟩ : ∃ k, rem = k + 1 := ⟨rem - 1, by omega⟩
-  rw [hk] at hm; simp only [XformHeSlots] at hm
-  have hSl : (XformHeSlot (base + BitVec.ofNat 64 (64 * xs.length)) ⋆
-      (XformHeArrayAt base xs ⋆
-       XformHeSlots (base + BitVec.ofNat 64 (64 * xs.length) + 64#64) k ⋆ R)) m := by fperm hm
-  obtain ⟨ok0, ok1, ok2, ok3, ok4, ok5, ok6, ok7, hm8⟩ :=
-    xformHeSlot_store h hv0 hv1 htw hnx hpv hfc hed hfl hSl
-  refine ⟨ok0, ok1, ok2, ok3, ok4, ok5, ok6, ok7, ?_⟩
-  rw [xformHeArrayAt_append]; simp only [XformHeArrayAt]
-  have hPtr : base + BitVec.ofNat 64 (64 * xs.length) + 64#64 =
-      base + BitVec.ofNat 64 (64 * (xs.length + 1)) := by rw [BitVec.add_assoc]; congr 1; wnf_omega
-  have hkEq : rem - 1 = k := by omega
-  rw [← hPtr, hkEq]; fperm hm8
+  cases rem with
+  | zero => exact absurd hrem (Nat.lt_irrefl 0)
+  | succ k =>
+    simp only [XformHeSlots, Nat.add_sub_cancel] at hm ⊢
+    have hSl : (XformHeSlot (base + BitVec.ofNat 64 (64 * xs.length)) ⋆
+        (XformHeArrayAt base xs ⋆
+         XformHeSlots (base + BitVec.ofNat 64 (64 * xs.length) + 64#64) k ⋆ R)) m := by fperm hm
+    obtain ⟨ok0, ok1, ok2, ok3, ok4, ok5, ok6, ok7, hm8⟩ :=
+      xformHeSlot_store h hv0 hv1 htw hnx hpv hfc hed hfl hSl
+    refine ⟨ok0, ok1, ok2, ok3, ok4, ok5, ok6, ok7, ?_⟩
+    rw [xformHeArrayAt_append]; simp only [XformHeArrayAt]
+    have hPtr : base + BitVec.ofNat 64 (64 * xs.length) + 64#64 =
+        base + BitVec.ofNat 64 (64 * (xs.length + 1)) := by
+      rw [BitVec.add_assoc, show (64#64 : BitVec 64) = BitVec.ofNat 64 64 from rfl,
+        bv64_ofNat_add_w, ← Nat.mul_succ]
+    rw [← hPtr]; fperm hm8
 
 private theorem xformShellOutAt_loads {p vPtr pPtr hPtr : BitVec 64}
     {capV nV capF nF capH nH nE pad : Nat} {ds : Int}
@@ -305,16 +340,12 @@ private theorem xformShellOutAt_store_counts {p vPtr pPtr hPtr : BitVec 64}
       cell64 (p + 64#64) (BitVec.ofNat 64 nH) ⋆ cell64 (p + 72#64) (BitVec.ofNat 64 nE) ⋆
       cell64 (p + 80#64) (BitVec.ofInt 64 ds) ⋆ cell64 (p + 88#64) (BitVec.ofNat 64 pad)) ⋆ R) m :=
     sep_iff.mpr ⟨ma, mb, hu, hdj, harr, hmb⟩
-  obtain ⟨ok1, m1⟩ := store_cell64 (BitVec.ofNat 64 nV')
-    (fperm% h0 : (cell64 (p + 16#64) (BitVec.ofNat 64 nV) ⋆ _) m)
-  obtain ⟨ok2, m2⟩ := store_cell64 (BitVec.ofNat 64 nF')
-    (fperm% m1 : (cell64 (p + 40#64) (BitVec.ofNat 64 nF) ⋆ _) _)
-  obtain ⟨ok3, m3⟩ := store_cell64 (BitVec.ofNat 64 nH')
-    (fperm% m2 : (cell64 (p + 64#64) (BitVec.ofNat 64 nH) ⋆ _) _)
-  obtain ⟨ok4, m4⟩ := store_cell64 (BitVec.ofNat 64 nE')
-    (fperm% m3 : (cell64 (p + 72#64) (BitVec.ofNat 64 nE) ⋆ _) _)
-  obtain ⟨ok5, m5⟩ := store_cell64 (BitVec.ofInt 64 ds')
-    (fperm% m4 : (cell64 (p + 80#64) (BitVec.ofInt 64 ds) ⋆ _) _)
+  let bn := BitVec.ofNat 64; let bi := BitVec.ofInt 64
+  obtain ⟨ok1, m1⟩ := store_cell64 (bn nV') (fperm% h0 : (cell64 (p + 16#64) _ ⋆ _) m)
+  obtain ⟨ok2, m2⟩ := store_cell64 (bn nF') (fperm% m1 : (cell64 (p + 40#64) _ ⋆ _) _)
+  obtain ⟨ok3, m3⟩ := store_cell64 (bn nH') (fperm% m2 : (cell64 (p + 64#64) _ ⋆ _) _)
+  obtain ⟨ok4, m4⟩ := store_cell64 (bn nE') (fperm% m3 : (cell64 (p + 72#64) _ ⋆ _) _)
+  obtain ⟨ok5, m5⟩ := store_cell64 (bi ds') (fperm% m4 : (cell64 (p + 80#64) _ ⋆ _) _)
   refine ⟨ok1, ok2, ok3, ok4, ok5, ?_⟩
   obtain ⟨mA, mB, hu', hdj', hA', hB'⟩ := sep_iff.mp (by
     show ((cell64 p vPtr ⋆ cell64 (p + 8#64) (BitVec.ofNat 64 capV) ⋆
@@ -335,52 +366,38 @@ private theorem bv64_mul_ofNat_xp {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64
   rw [BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
     Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb, Nat.mod_eq_of_lt h]
 
-private theorem bv64_add_ofNat_xp {a b : Nat} (h : a + b < 2 ^ 64) :
-    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) := by
-  have ha : a % 2 ^ 64 = a := Nat.mod_eq_of_lt (by omega)
-  have hb : b % 2 ^ 64 = b := Nat.mod_eq_of_lt (by omega)
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    ha, hb, Nat.mod_eq_of_lt h]
+private theorem sub_split_mul_k {k n cap : Nat} (hle : (k + 1) * n ≤ cap) :
+    cap - k * n = n + (cap - (k + 1) * n) := by
+  have h1 : (k + 1) * n = k * n + n := by rw [Nat.add_mul, Nat.one_mul]
+  have h : cap = k * n + (n + (cap - (k + 1) * n)) := by
+    rw [← Nat.add_assoc, ← h1, Nat.add_sub_of_le hle]
+  exact (congrArg (· - k * n) h).trans (Nat.add_sub_cancel_left _ _)
+
+private theorem ptr_split_mul_k (s : Nat) (p : BitVec 64) (k n : Nat) :
+    p + BitVec.ofNat 64 (s * ((k + 1) * n)) =
+      p + BitVec.ofNat 64 (s * (k * n)) + BitVec.ofNat 64 (s * n) := by
+  rw [BitVec.add_assoc, bv64_ofNat_add_w, ← Nat.mul_add, Nat.add_mul, Nat.one_mul]
 
 private theorem xformVertSlots_split_k {p : BitVec 64} {k n cap : Nat}
     (hle : (k + 1) * n ≤ cap) :
     XformVertSlots (p + BitVec.ofNat 64 (32 * (k * n))) (cap - k * n) =
       (XformVertSlots (p + BitVec.ofNat 64 (32 * (k * n))) n ⋆
        XformVertSlots (p + BitVec.ofNat 64 (32 * ((k + 1) * n))) (cap - (k + 1) * n)) := by
-  have hP : p + BitVec.ofNat 64 (32 * ((k + 1) * n)) =
-      p + BitVec.ofNat 64 (32 * (k * n)) + BitVec.ofNat 64 (32 * n) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    rw [Nat.add_mul, Nat.one_mul]; c0_grind
-  have hS : cap - k * n = n + (cap - (k + 1) * n) := by
-    rw [Nat.add_mul, Nat.one_mul] at hle ⊢; omega
-  rw [hP, hS, xformVertSlots_split_add]
+  rw [ptr_split_mul_k 32, sub_split_mul_k hle, xformVertSlots_split_add]
 
 private theorem xformPlaneSlots_split_k {p : BitVec 64} {k n cap : Nat}
     (hle : (k + 1) * n ≤ cap) :
     XformPlaneSlots (p + BitVec.ofNat 64 (64 * (k * n))) (cap - k * n) =
       (XformPlaneSlots (p + BitVec.ofNat 64 (64 * (k * n))) n ⋆
        XformPlaneSlots (p + BitVec.ofNat 64 (64 * ((k + 1) * n))) (cap - (k + 1) * n)) := by
-  have hP : p + BitVec.ofNat 64 (64 * ((k + 1) * n)) =
-      p + BitVec.ofNat 64 (64 * (k * n)) + BitVec.ofNat 64 (64 * n) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    rw [Nat.add_mul, Nat.one_mul]; c0_grind
-  have hS : cap - k * n = n + (cap - (k + 1) * n) := by
-    rw [Nat.add_mul, Nat.one_mul] at hle ⊢; omega
-  rw [hP, hS, xformPlaneSlots_split_add]
+  rw [ptr_split_mul_k 64, sub_split_mul_k hle, xformPlaneSlots_split_add]
 
 private theorem xformHeSlots_split_k {p : BitVec 64} {k n cap : Nat}
     (hle : (k + 1) * n ≤ cap) :
     XformHeSlots (p + BitVec.ofNat 64 (64 * (k * n))) (cap - k * n) =
       (XformHeSlots (p + BitVec.ofNat 64 (64 * (k * n))) n ⋆
        XformHeSlots (p + BitVec.ofNat 64 (64 * ((k + 1) * n))) (cap - (k + 1) * n)) := by
-  have hP : p + BitVec.ofNat 64 (64 * ((k + 1) * n)) =
-      p + BitVec.ofNat 64 (64 * (k * n)) + BitVec.ofNat 64 (64 * n) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    rw [Nat.add_mul, Nat.one_mul]; c0_grind
-  have hS : cap - k * n = n + (cap - (k + 1) * n) := by
-    rw [Nat.add_mul, Nat.one_mul] at hle ⊢; omega
-  rw [hP, hS, xformHeSlots_split_add]
+  rw [ptr_split_mul_k 64, sub_split_mul_k hle, xformHeSlots_split_add]
 
 private theorem bv64_ptr_kn32 {p k : BitVec 64} {n : Nat} (hn : n < 2 ^ 64)
     (h : k.toNat * n < 2 ^ 64) :
@@ -443,98 +460,105 @@ private theorem xformVertSlots_step_ro {base srcPtr : BitVec 64} {vs xs : List X
       XformVertSlots (base + BitVec.ofNat 64 (32 * (xs.length + 1))) (rem - 1) ⋆ Eq mR) m4 := by
   dsimp only
   obtain ⟨ok0, ok1, ok2, ok3, hm4⟩ := xformVertSlots_append_one hrem v hx hy hz hw hm
-  obtain ⟨k, hk⟩ : ∃ k, rem = k + 1 := ⟨rem - 1, by omega⟩
-  rw [hk] at hm; simp only [XformVertSlots] at hm
-  obtain ⟨ma, mb, hu, hdj, ⟨ws, hlen, harr⟩, hmb⟩ :=
-    sep_iff.mp (fperm% hm : (XformVertSlot (base + BitVec.ofNat 64 (32 * xs.length)) ⋆ _) m)
-  match ws, hlen, harr with
-  | [w0, w1, w2, w3], _, harr =>
-    rw [array64_four_eq_w] at harr
-    have h0 : ((cell64 (base + BitVec.ofNat 64 (32 * xs.length)) w0 ⋆
-        cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 8#64) w1 ⋆
-        cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 16#64) w2 ⋆
-        cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 24#64) w3) ⋆
-        (XformVertArrayAt base xs ⋆
-         XformVertSlots (base + BitVec.ofNat 64 (32 * xs.length) + 32#64) k ⋆ Eq mR)) m :=
-      sep_iff.mpr ⟨ma, mb, hu, hdj, harr, by fperm hmb⟩
-    obtain ⟨_, hm1⟩ := store_cell64 (BitVec.ofInt 64 v.x)
-      (fperm% h0 : (cell64 (base + BitVec.ofNat 64 (32 * xs.length)) w0 ⋆ _) m)
-    obtain ⟨_, hm2⟩ := store_cell64 (BitVec.ofInt 64 v.y)
-      (fperm% hm1 : (cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 8#64) w1 ⋆ _) _)
-    have hRo1 := xformVertRoArrayAt_frame (R := Eq mR)
-      (P := cell64 (base + BitVec.ofNat 64 (32 * xs.length)) (BitVec.ofInt 64 v.x) ⋆
-        cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 8#64) w1 ⋆
-        cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 16#64) w2 ⋆
-        cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 24#64) w3 ⋆
-        XformVertArrayAt base xs ⋆
-        XformVertSlots (base + BitVec.ofNat 64 (32 * xs.length) + 32#64) k)
-      (by fperm hm1) (fun _ h => h ▸ hRo0)
-    have hRo2 := xformVertRoArrayAt_frame (R := Eq mR)
-      (P := cell64 (base + BitVec.ofNat 64 (32 * xs.length)) (BitVec.ofInt 64 v.x) ⋆
-        cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 8#64) (BitVec.ofInt 64 v.y) ⋆
-        cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 16#64) w2 ⋆
-        cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 24#64) w3 ⋆
-        XformVertArrayAt base xs ⋆
-        XformVertSlots (base + BitVec.ofNat 64 (32 * xs.length) + 32#64) k)
-      (by fperm hm2) (fun _ h => h ▸ hRo0)
-    exact ⟨ok0, ok1, ok2, ok3, hRo1, hRo2, hm4⟩
+  cases rem with
+  | zero => exact absurd hrem (Nat.lt_irrefl 0)
+  | succ k =>
+    simp only [XformVertSlots] at hm
+    obtain ⟨ma, mb, hu, hdj, ⟨ws, hlen, harr⟩, hmb⟩ :=
+      sep_iff.mp (fperm% hm : (XformVertSlot (base + BitVec.ofNat 64 (32 * xs.length)) ⋆ _) m)
+    match ws, hlen, harr with
+    | [w0, w1, w2, w3], _, harr =>
+      rw [array64_four_eq_w] at harr
+      have h0 : ((cell64 (base + BitVec.ofNat 64 (32 * xs.length)) w0 ⋆
+          cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 8#64) w1 ⋆
+          cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 16#64) w2 ⋆
+          cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 24#64) w3) ⋆
+          (XformVertArrayAt base xs ⋆
+           XformVertSlots (base + BitVec.ofNat 64 (32 * xs.length) + 32#64) k ⋆ Eq mR)) m :=
+        sep_iff.mpr ⟨ma, mb, hu, hdj, harr, by fperm hmb⟩
+      obtain ⟨_, hm1⟩ := store_cell64 (BitVec.ofInt 64 v.x)
+        (fperm% h0 : (cell64 (base + BitVec.ofNat 64 (32 * xs.length)) w0 ⋆ _) m)
+      obtain ⟨_, hm2⟩ := store_cell64 (BitVec.ofInt 64 v.y)
+        (fperm% hm1 : (cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 8#64) w1 ⋆ _) _)
+      have hRo1 := xformVertRoArrayAt_frame (R := Eq mR)
+        (P := cell64 (base + BitVec.ofNat 64 (32 * xs.length)) (BitVec.ofInt 64 v.x) ⋆
+          cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 8#64) w1 ⋆
+          cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 16#64) w2 ⋆
+          cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 24#64) w3 ⋆
+          XformVertArrayAt base xs ⋆
+          XformVertSlots (base + BitVec.ofNat 64 (32 * xs.length) + 32#64) k)
+        (by fperm hm1) (fun _ h => h ▸ hRo0)
+      have hRo2 := xformVertRoArrayAt_frame (R := Eq mR)
+        (P := cell64 (base + BitVec.ofNat 64 (32 * xs.length)) (BitVec.ofInt 64 v.x) ⋆
+          cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 8#64) (BitVec.ofInt 64 v.y) ⋆
+          cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 16#64) w2 ⋆
+          cell64 (base + BitVec.ofNat 64 (32 * xs.length) + 24#64) w3 ⋆
+          XformVertArrayAt base xs ⋆
+          XformVertSlots (base + BitVec.ofNat 64 (32 * xs.length) + 32#64) k)
+        (by fperm hm2) (fun _ h => h ▸ hRo0)
+      exact ⟨ok0, ok1, ok2, ok3, hRo1, hRo2, hm4⟩
 
-private theorem xformLinearArrayVerts_len (vs : List XformVertModel) (dx dy dz : Int) :
-    ∀ k : Nat, (xformLinearArrayVerts vs dx dy dz k).length = k * vs.length
-  | 0 => by simp [xformLinearArrayVerts]
-  | k + 1 => by
-      simp only [xformLinearArrayVerts, List.length_append, List.length_map,
-        xformLinearArrayVerts_len vs dx dy dz k]; rw [Nat.add_mul, Nat.one_mul]
+private theorem xformLinearArrayVerts_len (vs : List XformVertModel) (dx dy dz : Int) (k : Nat) :
+    (xformLinearArrayVerts vs dx dy dz k).length = k * vs.length := by
+  induction k with
+  | zero => simp [xformLinearArrayVerts]
+  | succ k ih =>
+    simp only [xformLinearArrayVerts, List.length_append, List.length_map, ih]
+    rw [Nat.add_mul, Nat.one_mul]
 
-private theorem xformLinearArrayPlanes_len (pls : List XformPlaneModel) (dx dy dz : Int) :
-    ∀ k : Nat, (xformLinearArrayPlanes pls dx dy dz k).length = k * pls.length
-  | 0 => by simp [xformLinearArrayPlanes]
-  | k + 1 => by
-      simp only [xformLinearArrayPlanes, List.length_append, List.length_map,
-        xformLinearArrayPlanes_len pls dx dy dz k]; rw [Nat.add_mul, Nat.one_mul]
+private theorem xformLinearArrayPlanes_len (pls : List XformPlaneModel) (dx dy dz : Int) (k : Nat) :
+    (xformLinearArrayPlanes pls dx dy dz k).length = k * pls.length := by
+  induction k with
+  | zero => simp [xformLinearArrayPlanes]
+  | succ k ih =>
+    simp only [xformLinearArrayPlanes, List.length_append, List.length_map, ih]
+    rw [Nat.add_mul, Nat.one_mul]
 
-private theorem xformPolarArrayVerts_append (vs : List XformVertModel) :
-    ∀ (ms1 ms2 : List XformMat3Model),
-      xformPolarArrayVerts vs (ms1 ++ ms2) =
-        xformPolarArrayVerts vs ms1 ++ xformPolarArrayVerts vs ms2
-  | [], _ => by simp [xformPolarArrayVerts]
-  | m :: ms1, ms2 => by
-      simp only [List.cons_append, xformPolarArrayVerts, xformPolarArrayVerts_append vs ms1 ms2,
-        List.append_assoc]
+private theorem xformPolarArrayVerts_append (vs : List XformVertModel)
+    (ms1 ms2 : List XformMat3Model) :
+    xformPolarArrayVerts vs (ms1 ++ ms2) =
+      xformPolarArrayVerts vs ms1 ++ xformPolarArrayVerts vs ms2 := by
+  induction ms1 with
+  | nil => simp [xformPolarArrayVerts]
+  | cons _ _ ih =>
+    simp only [List.cons_append, xformPolarArrayVerts, ih, List.append_assoc]
 
-private theorem xformPolarArrayVerts_len (vs : List XformVertModel) :
-    ∀ (ms : List XformMat3Model), (xformPolarArrayVerts vs ms).length = ms.length * vs.length
-  | [] => by simp [xformPolarArrayVerts]
-  | m :: ms => by
-      simp only [xformPolarArrayVerts, List.length_append, List.length_map, List.length_cons,
-        xformPolarArrayVerts_len vs ms]; rw [Nat.add_mul, Nat.one_mul, Nat.add_comm]
+private theorem xformPolarArrayVerts_len (vs : List XformVertModel)
+    (ms : List XformMat3Model) : (xformPolarArrayVerts vs ms).length = ms.length * vs.length := by
+  induction ms with
+  | nil => simp [xformPolarArrayVerts]
+  | cons _ _ ih =>
+    simp only [xformPolarArrayVerts, List.length_append, List.length_map, List.length_cons, ih]
+    rw [Nat.add_mul, Nat.one_mul, Nat.add_comm]
 
-private theorem xformPolarArrayPlanes_append (pls : List XformPlaneModel) :
-    ∀ (idx : Nat) (ms1 ms2 : List XformMat3Model),
-      xformPolarArrayPlanes pls idx (ms1 ++ ms2) =
-        xformPolarArrayPlanes pls idx ms1 ++ xformPolarArrayPlanes pls (idx + ms1.length) ms2
-  | _, [], _ => by simp [xformPolarArrayPlanes]
-  | idx, m :: ms1, ms2 => by
-      simp only [List.cons_append, xformPolarArrayPlanes, List.length_cons,
-        xformPolarArrayPlanes_append pls (idx + 1) ms1 ms2, List.append_assoc]
-      rw [show idx + 1 + ms1.length = idx + (ms1.length + 1) by omega]
+private theorem xformPolarArrayPlanes_append (pls : List XformPlaneModel)
+    (idx : Nat) (ms1 ms2 : List XformMat3Model) :
+    xformPolarArrayPlanes pls idx (ms1 ++ ms2) =
+      xformPolarArrayPlanes pls idx ms1 ++ xformPolarArrayPlanes pls (idx + ms1.length) ms2 := by
+  induction ms1 generalizing idx with
+  | nil => simp [xformPolarArrayPlanes]
+  | cons _ ms1 ih =>
+    simp only [List.cons_append, xformPolarArrayPlanes, List.length_cons, ih (idx + 1),
+      List.append_assoc]
+    rw [Nat.add_assoc, Nat.add_comm 1 ms1.length]
 
-private theorem xformPolarArrayPlanes_len (pls : List XformPlaneModel) :
-    ∀ (idx : Nat) (ms : List XformMat3Model),
-      (xformPolarArrayPlanes pls idx ms).length = ms.length * pls.length
-  | _, [] => by simp [xformPolarArrayPlanes]
-  | idx, m :: ms => by
-      simp only [xformPolarArrayPlanes, List.length_append, List.length_map, List.length_cons,
-        xformPolarArrayPlanes_len pls (idx + 1) ms]; rw [Nat.add_mul, Nat.one_mul, Nat.add_comm]
+private theorem xformPolarArrayPlanes_len (pls : List XformPlaneModel)
+    (idx : Nat) (ms : List XformMat3Model) :
+    (xformPolarArrayPlanes pls idx ms).length = ms.length * pls.length := by
+  induction ms generalizing idx with
+  | nil => simp [xformPolarArrayPlanes]
+  | cons _ _ ih =>
+    simp only [xformPolarArrayPlanes, List.length_append, List.length_map, List.length_cons,
+      ih (idx + 1)]
+    rw [Nat.add_mul, Nat.one_mul, Nat.add_comm]
 
 private theorem nat_mul_lt64_of_max {a b : Nat} (ha : a ≤ xformMaxCopies)
-    (hb : b ≤ xformMaxCount) : a * b < 2 ^ 64 := by
-  have h1 : a * b ≤ xformMaxCopies * xformMaxCount := Nat.mul_le_mul ha hb
-  unfold xformMaxCopies xformMaxCount at h1; omega
+    (hb : b ≤ xformMaxCount) : a * b < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt (Nat.mul_le_mul ha hb) (by decide)
 
 private theorem nat_mul_succ_lt64 {k a b : Nat} (hk : k < a) (h : a * b < 2 ^ 64) :
-    (k + 1) * b < 2 ^ 64 := by
-  have := Nat.mul_le_mul_right b (show k + 1 ≤ a by omega); omega
+    (k + 1) * b < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt (Nat.mul_le_mul_right b (Nat.succ_le_of_lt hk)) h
 
 /-! ## 2. `check_shell_watertight_wp` (`8`) & `emit_he_copy_wp` (`Helper 4`) -/
 
@@ -552,59 +576,54 @@ private def XformHeValidAt (hes : List XformHeModel) (nV nF nE k : Nat)
 public theorem brep_xform_check_shell_watertight_wp (Γ : Env) :
     ∀ xs m Q X, brepXformCheckShellWatertightSpec xs m Q X →
       Func.wp Γ brep_xform_check_shell_watertight.body xs m Q X := by
-  dsimp [brep_xform_check_shell_watertight]
+  dsimp only [brep_xform_check_shell_watertight]
   rintro ⟨hePtr, nHeBv, nVBv, nFBv, nEBv, ⟨⟩⟩ m Q X ⟨hes, rfl, hArr, hQ0⟩
   have hQ : XpHoldQ _ := ⟨hQ0⟩; clear hQ0
-  have hLenLt := hArr.1
-  have hLen64 := bv64_ofNat_toNat_xp (n := hes.length) (by omega)
+  have hHLt := Nat.lt_trans (k := 2 ^ 64) hArr.1 (by decide)
+  have hLen64 := bv64_ofNat_toNat_xp hHLt; have hMod := Nat.mod_eq_of_lt hHLt
   have hMaxN : (0x0FFFFFFF : BitVec 64).toNat = xformMaxCount := rfl
   have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-  unfold Func.wp brep_xform_check_shell_watertight_body
+  dsimp only [Func.wp, brep_xform_check_shell_watertight_body]
   sym =>
     fsteps_nogrp
     · ftactic =>
         have h0 : hes.length = 0 := by have := congrArg BitVec.toNat hc; rwa [hLen64] at this
-        exact fail6_wt_post (fun hw => by have := hw.1; omega) hQ
-    · ftactic => exact fail6_wt_post (fun hw => by have := hw.2.1; omega) hQ
+        exact fail6_wt_post (fun hw => Nat.ne_of_gt hw.1 h0) hQ
     · ftactic =>
-        have h0 : nVBv.toNat = 0 := congrArg BitVec.toNat hc
-        exact fail6_wt_post (fun hw => by have := hw.2.2.1; omega) hQ
-    · ftactic => exact fail6_wt_post (fun hw => by have := hw.2.2.2.1; omega) hQ
+        rw [hMaxN, hMod] at hc
+        exact fail6_wt_post (fun hw => Nat.not_le_of_gt hc hw.2.1) hQ
     · ftactic =>
-        have h0 : nFBv.toNat = 0 := congrArg BitVec.toNat hc
-        exact fail6_wt_post (fun hw => by have := hw.2.2.2.2.1; omega) hQ
-    · ftactic => exact fail6_wt_post (fun hw => by have := hw.2.2.2.2.2.1; omega) hQ
+        exact fail6_wt_post (fun hw => Nat.ne_of_gt hw.2.2.1 (congrArg BitVec.toNat hc)) hQ
+    · ftactic => exact fail6_wt_post (fun hw => Nat.not_le_of_gt hc hw.2.2.2.1) hQ
     · ftactic =>
-        have h0 : nEBv.toNat = 0 := congrArg BitVec.toNat hc
-        exact fail6_wt_post (fun hw => by have := hw.2.2.2.2.2.2.1; omega) hQ
-    · ftactic => exact fail6_wt_post (fun hw => by have := hw.2.2.2.2.2.2.2.1; omega) hQ
+        exact fail6_wt_post (fun hw => Nat.ne_of_gt hw.2.2.2.2.1 (congrArg BitVec.toNat hc)) hQ
+    · ftactic => exact fail6_wt_post (fun hw => Nat.not_le_of_gt hc hw.2.2.2.2.2.1) hQ
+    · ftactic =>
+        exact fail6_wt_post (fun hw => Nat.ne_of_gt hw.2.2.2.2.2.2.1 (congrArg BitVec.toNat hc)) hQ
+    · ftactic => exact fail6_wt_post (fun hw => Nat.not_le_of_gt hc hw.2.2.2.2.2.2.2.1) hQ
     ftactic =>
     rename_i hHeNz hHeLe hVNz hVLe hFNz hFLe hENz
-    have hHePos : 0 < hes.length := Classical.byContradiction fun h0 =>
-      hHeNz (by rw [show hes.length = 0 by omega]; rfl)
-    have hVPos : 0 < nVBv.toNat := Classical.byContradiction fun h0 =>
-      hVNz (BitVec.eq_of_toNat_eq (by omega))
-    have hFPos : 0 < nFBv.toNat := Classical.byContradiction fun h0 =>
-      hFNz (BitVec.eq_of_toNat_eq (by omega))
-    have hEPos : 0 < nEBv.toNat := Classical.byContradiction fun h0 =>
-      hENz (BitVec.eq_of_toNat_eq (by omega))
-    have hHeMax : hes.length ≤ xformMaxCount := by omega
-    have hVMax : nVBv.toNat ≤ xformMaxCount := by omega
-    have hFMax : nFBv.toNat ≤ xformMaxCount := by omega
-    have hEMax : nEBv.toNat ≤ xformMaxCount := by omega
+    have hHePos : 0 < hes.length := hLen64 ▸ pos_of_bv_ne0 hHeNz
+    have hVPos := pos_of_bv_ne0 hVNz; have hFPos := pos_of_bv_ne0 hFNz
+    have hEPos := pos_of_bv_ne0 hENz
+    rw [hMaxN, hMod] at hHeLe
+    have hHeMax : hes.length ≤ xformMaxCount := Nat.not_lt.mp hHeLe
+    have hVMax : nVBv.toNat ≤ xformMaxCount := Nat.not_lt.mp hVLe
+    have hFMax : nFBv.toNat ≤ xformMaxCount := Nat.not_lt.mp hFLe
+    have hEMax : nEBv.toNat ≤ xformMaxCount := Nat.not_lt.mp hc
     floop_inv
       (inv := fun (i, ()) ml =>
         ml = m ∧ i.toNat ≤ hes.length ∧
         ∀ (k : Nat) (hk : k < hes.length), k < i.toNat →
           XformHeValidAt hes nVBv.toNat nFBv.toNat nEBv.toNat k hk)
       (μ := fun (i, ()) => hes.length - i.toNat)
-    · fjump; exact ⟨rfl, by omega, fun _ _ hk => by omega⟩
+    · fjump; exact ⟨rfl, Nat.zero_le _, fun _ _ hk => False.elim (Nat.not_lt_zero _ hk)⟩
     · rename_i ih hiLe hPrev
       sym =>
         fsteps_nogrp
         · ftactic =>
-          have hiLt : i.toNat < hes.length := by omega
-          have hi1Nat := bv64_add1_toNat_xp (x := i) (by omega)
+          have hiLt : i.toNat < hes.length := by rwa [hMod] at hc
+          have hi1Nat := bv64_inc_w hiLt hHLt
           have hHi := hArr.2 i.toNat hiLt
           rw [← bv64_mul64_xp] at hHi
           rcases hHi with ⟨hv0_64, hv1_64, htw_64, hnx_64, hpv_64, hfc_64, hed_64, _,
@@ -622,40 +641,43 @@ public theorem brep_xform_check_shell_watertight_wp (Γ : Env) :
             fsteps_nogrp; ftactic => apply wp_load64_xp lfc
             fsteps_nogrp; ftactic => apply wp_load64_xp led
             fsteps_nogrp
-            · ftactic =>
-                exact fail6_wt_post (fun hw => by
-                  have := (hw.2.2.2.2.2.2.2.2 i.toNat hiLt).1; omega) hQ
-            · ftactic =>
-                exact fail6_wt_post (fun hw => by
-                  have := (hw.2.2.2.2.2.2.2.2 i.toNat hiLt).2.1; omega) hQ
+            · ftactic => rw [Nat.mod_eq_of_lt hv0_64] at hc; exact (fail6_wt_post (fun hw => by
+                have h := (hw.2.2.2.2.2.2.2.2 i.toNat hiLt).1
+                first | exact hc h | exact Nat.not_lt_of_ge hc h) hQ)
+            · ftactic => rw [Nat.mod_eq_of_lt hv1_64] at hc; exact (fail6_wt_post (fun hw => by
+                have h := (hw.2.2.2.2.2.2.2.2 i.toNat hiLt).2.1
+                first | exact hc h | exact Nat.not_lt_of_ge hc h) hQ)
             · ftactic =>
                 have hn := congrArg BitVec.toNat hc; rw [hv0N, hv1N] at hn
                 exact fail6_wt_post (fun hw => (hw.2.2.2.2.2.2.2.2 i.toNat hiLt).2.2.1 hn) hQ
-            · ftactic =>
-                exact fail6_wt_post (fun hw => by
-                  have := (hw.2.2.2.2.2.2.2.2 i.toNat hiLt).2.2.2.1; omega) hQ
-            · ftactic =>
-                exact fail6_wt_post (fun hw => by
-                  have := (hw.2.2.2.2.2.2.2.2 i.toNat hiLt).2.2.2.2.1; omega) hQ
-            · ftactic =>
-                exact fail6_wt_post (fun hw => by
-                  obtain ⟨htw, _⟩ := (hw.2.2.2.2.2.2.2.2 i.toNat hiLt).2.2.2.2.2; omega) hQ
+            · ftactic => rw [Nat.mod_eq_of_lt hfc_64] at hc; exact (fail6_wt_post (fun hw => by
+                have h := (hw.2.2.2.2.2.2.2.2 i.toNat hiLt).2.2.2.1
+                first | exact hc h | exact Nat.not_lt_of_ge hc h) hQ)
+            · ftactic => rw [Nat.mod_eq_of_lt hed_64] at hc; exact (fail6_wt_post (fun hw => by
+                have h := (hw.2.2.2.2.2.2.2.2 i.toNat hiLt).2.2.2.2.1
+                first | exact hc h | exact Nat.not_lt_of_ge hc h) hQ)
+            · ftactic => rw [Nat.mod_eq_of_lt htw_64, hMod] at hc; exact (fail6_wt_post
+                (fun hw => by
+                  obtain ⟨htw, _⟩ := (hw.2.2.2.2.2.2.2.2 i.toNat hiLt).2.2.2.2.2
+                  first | exact hc htw | exact Nat.not_lt_of_ge hc htw) hQ)
             · ftactic =>
                 have hn := congrArg BitVec.toNat hc; rw [htwN] at hn
                 exact fail6_wt_post (fun hw => by
                   obtain ⟨_, _, _, hne, _⟩ := (hw.2.2.2.2.2.2.2.2 i.toNat hiLt).2.2.2.2.2
                   exact hne hn) hQ
-            · ftactic =>
-                exact fail6_wt_post (fun hw => by
-                  obtain ⟨_, hnx, _⟩ := (hw.2.2.2.2.2.2.2.2 i.toNat hiLt).2.2.2.2.2; omega) hQ
+            · ftactic => rw [Nat.mod_eq_of_lt hnx_64, hMod] at hc; exact (fail6_wt_post
+                (fun hw => by
+                  obtain ⟨_, hnx, _⟩ := (hw.2.2.2.2.2.2.2.2 i.toNat hiLt).2.2.2.2.2
+                  first | exact hc hnx | exact Nat.not_lt_of_ge hc hnx) hQ)
             · ftactic =>
                 have hn := congrArg BitVec.toNat hc; rw [hnxN] at hn
                 exact fail6_wt_post (fun hw => by
                   obtain ⟨_, _, _, _, hne, _⟩ := (hw.2.2.2.2.2.2.2.2 i.toNat hiLt).2.2.2.2.2
                   exact hne hn) hQ
-            · ftactic =>
-                exact fail6_wt_post (fun hw => by
-                  obtain ⟨_, _, hpv, _⟩ := (hw.2.2.2.2.2.2.2.2 i.toNat hiLt).2.2.2.2.2; omega) hQ
+            · ftactic => rw [Nat.mod_eq_of_lt hpv_64, hMod] at hc; exact (fail6_wt_post
+                (fun hw => by
+                  obtain ⟨_, _, hpv, _⟩ := (hw.2.2.2.2.2.2.2.2 i.toNat hiLt).2.2.2.2.2
+                  first | exact hc hpv | exact Nat.not_lt_of_ge hc hpv) hQ)
             · ftactic =>
                 have hn := congrArg BitVec.toNat hc; rw [hpvN] at hn
                 exact fail6_wt_post (fun hw => by
@@ -664,9 +686,25 @@ public theorem brep_xform_check_shell_watertight_wp (Γ : Env) :
             ftactic =>
             rename_i hv0L hv1L hvNe hfcL hedL htwL htwNe hnxL hnxNe hpvL
             have hpvNe := hc
-            have htwLt : (hes[i.toNat]'hiLt).twin < hes.length := by omega
-            have hnxLt : (hes[i.toNat]'hiLt).next < hes.length := by omega
-            have hpvLt : (hes[i.toNat]'hiLt).prev < hes.length := by omega
+            rw [Nat.mod_eq_of_lt hv0_64] at hv0L; rw [Nat.mod_eq_of_lt hv1_64] at hv1L
+            rw [Nat.mod_eq_of_lt hfc_64] at hfcL; rw [Nat.mod_eq_of_lt hed_64] at hedL
+            rw [Nat.mod_eq_of_lt htw_64, hMod] at htwL
+            rw [Nat.mod_eq_of_lt hnx_64, hMod] at hnxL
+            rw [Nat.mod_eq_of_lt hpv_64, hMod] at hpvL
+            have hv0Lt : (hes[i.toNat]'hiLt).v0 < nVBv.toNat := by
+              first | exact hv0L | exact Nat.lt_of_not_ge hv0L | exact Classical.not_not.mp hv0L
+            have hv1Lt : (hes[i.toNat]'hiLt).v1 < nVBv.toNat := by
+              first | exact hv1L | exact Nat.lt_of_not_ge hv1L | exact Classical.not_not.mp hv1L
+            have hfcLt : (hes[i.toNat]'hiLt).face < nFBv.toNat := by
+              first | exact hfcL | exact Nat.lt_of_not_ge hfcL | exact Classical.not_not.mp hfcL
+            have hedLt : (hes[i.toNat]'hiLt).edge < nEBv.toNat := by
+              first | exact hedL | exact Nat.lt_of_not_ge hedL | exact Classical.not_not.mp hedL
+            have htwLt : (hes[i.toNat]'hiLt).twin < hes.length := by
+              first | exact htwL | exact Nat.lt_of_not_ge htwL | exact Classical.not_not.mp htwL
+            have hnxLt : (hes[i.toNat]'hiLt).next < hes.length := by
+              first | exact hnxL | exact Nat.lt_of_not_ge hnxL | exact Classical.not_not.mp hnxL
+            have hpvLt : (hes[i.toNat]'hiLt).prev < hes.length := by
+              first | exact hpvL | exact Nat.lt_of_not_ge hpvL | exact Classical.not_not.mp hpvL
             have hTw : XformHeRoAt (hePtr + BitVec.ofNat 64 (hes[i.toNat]'hiLt).twin * 64)
                 (hes[(hes[i.toNat]'hiLt).twin]'htwLt) m := by
               rw [bv64_mul64_xp, htwN]; exact hArr.2 (hes[i.toNat]'hiLt).twin htwLt
@@ -739,64 +777,58 @@ public theorem brep_xform_check_shell_watertight_wp (Γ : Env) :
                   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, h1⟩ :=
                     (hw.2.2.2.2.2.2.2.2 i.toNat hiLt).2.2.2.2.2
                   exact hc ((hEqN2 hnxfc_64 hfc_64).mpr h1)) hQ
-              · ftactic => omega
+              · ftactic => exact loop_dec_w hiLt hi1Nat
               · ftactic =>
                 rename_i hTwTwBv hTwV0Bv hTwV1Bv hTwEdBv hNxPvBv hPvNxBv hNxV0Bv
-                refine ⟨rfl, by omega, fun k hk hkl => ?_⟩
-                by_cases hke : k = i.toNat
-                · subst hke
-                  exact ⟨by omega, by omega,
-                    fun h => hvNe ((hEqN2 hv0_64 hv1_64).mpr h),
-                    by omega, by omega, htwLt, hnxLt, hpvLt,
-                    fun h => htwNe ((hEqN htw_64).mpr h),
-                    fun h => hnxNe ((hEqN hnx_64).mpr h),
-                    fun h => hpvNe ((hEqN hpv_64).mpr h),
-                    (hEqN htwtw_64).mp hTwTwBv, (hEqN2 htwv0_64 hv1_64).mp hTwV0Bv,
-                    (hEqN2 htwv1_64 hv0_64).mp hTwV1Bv,
-                    (hEqN2 htwed_64 hed_64).mp hTwEdBv,
-                    (hEqN hnxpv_64).mp hNxPvBv, (hEqN hpvnx_64).mp hPvNxBv,
-                    (hEqN2 hnxv0_64 hv1_64).mp hNxV0Bv,
-                    (hEqN2 hnxfc_64 hfc_64).mp hc⟩
-                · exact hPrev k hk (by omega)
+                have hCur : XformHeValidAt hes nVBv.toNat nFBv.toNat nEBv.toNat i.toNat hiLt :=
+                  ⟨hv0Lt, hv1Lt, fun h => hvNe ((hEqN2 hv0_64 hv1_64).mpr h),
+                   hfcLt, hedLt, htwLt, hnxLt, hpvLt,
+                   fun h => htwNe ((hEqN htw_64).mpr h),
+                   fun h => hnxNe ((hEqN hnx_64).mpr h),
+                   fun h => hpvNe ((hEqN hpv_64).mpr h),
+                   (hEqN htwtw_64).mp hTwTwBv, (hEqN2 htwv0_64 hv1_64).mp hTwV0Bv,
+                   (hEqN2 htwv1_64 hv0_64).mp hTwV1Bv, (hEqN2 htwed_64 hed_64).mp hTwEdBv,
+                   (hEqN hnxpv_64).mp hNxPvBv, (hEqN hpvnx_64).mp hPvNxBv,
+                   (hEqN2 hnxv0_64 hv1_64).mp hNxV0Bv, (hEqN2 hnxfc_64 hfc_64).mp hc⟩
+                rw [hi1Nat]
+                exact ⟨rfl, Nat.succ_le_of_lt hiLt, extend_prefix_w hiLt hPrev hCur⟩
         · ftactic =>
-          have hiEq : i.toNat = hes.length := by omega
+          rw [hMod] at hc
+          have hiEq : i.toNat = hes.length := Nat.le_antisymm hiLe (Nat.not_lt.mp hc)
           exact hQ.val 1#64 (Or.inl rfl)
             ⟨fun _ => ⟨hHePos, hHeMax, hVPos, hVMax, hFPos, hFMax, hEPos, hEMax,
-              fun k hk => hPrev k hk (by omega)⟩, fun _ => rfl⟩
+              fun k hk => hPrev k hk (hiEq ▸ hk)⟩, fun _ => rfl⟩
 
 public theorem brep_xform_emit_he_copy_wp (Γ : Env) :
     ∀ xs m Q X, brepXformEmitHeCopySpec xs m Q X →
       Func.wp Γ brep_xform_emit_he_copy.body xs m Q X := by
-  dsimp [brep_xform_emit_he_copy]
+  dsimp only [brep_xform_emit_he_copy]
   rintro ⟨srcPtr, dstPtr, copyBv, mirBv, ⟨⟩⟩ m Q X
     ⟨vs, pls, hes, nE, R, hW, hV64, hF64, hH64, hE64, hm, hRoR, hQ0⟩
   have hQ : XpHoldQ _ := ⟨hQ0⟩; clear hQ0
   obtain ⟨mP, mR, hu, hdj, hPm, hRm⟩ := sep_iff.mp hm
   have hmEq : (XformHeSlots dstPtr hes.length ⋆ Eq mR) m := sep_iff.mpr ⟨mP, mR, hu, hdj, hPm, rfl⟩
   have hEqR0 : (Eq mR ⋆ XformHeSlots dstPtr hes.length) m := by fperm hmEq
-  have hSh0 := hRoR mR hRm
   obtain ⟨vPtr, pPtr, hPtr, _, hNE64, _, _, hLnV0, _, hLnF0, hLh0, hLnH0, hLnE0, _,
-    hVRo0, hPRo0, hHeRo0⟩ := hSh0
+    hVRo0, hPRo0, hHeRo0⟩ := hRoR mR hRm
   have lnV := loadVal_frame hEqR0 hLnV0; have lnF := loadVal_frame hEqR0 hLnF0
   have lhPtr := loadVal_frame hEqR0 hLh0; have lnH := loadVal_frame hEqR0 hLnH0
   have lnE := loadVal_frame hEqR0 hLnE0
-  have hLenLt := hHeRo0.1
-  have hLen64 := bv64_ofNat_toNat_xp (n := hes.length) (by omega)
+  have hVLt := Nat.lt_trans (k := 2 ^ 64) hVRo0.1 (by decide)
+  have hPLt := Nat.lt_trans (k := 2 ^ 64) hPRo0.1 (by decide)
+  have hHLt := Nat.lt_trans (k := 2 ^ 64) hHeRo0.1 (by decide); have hMod := Nat.mod_eq_of_lt hHLt
   have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-  have hMulLe : ∀ (a : Nat), a < 2 ^ 64 → copyBv.toNat * a < 2 ^ 64 →
-      copyBv * BitVec.ofNat 64 a = BitVec.ofNat 64 (copyBv.toNat * a) := fun a ha h => by
+  have hMulLe : ∀ (a : Nat), a < 2 ^ 64 → (copyBv.toNat + 1) * a < 2 ^ 64 →
+      copyBv * BitVec.ofNat 64 a = BitVec.ofNat 64 (copyBv.toNat * a) := fun a ha h1 => by
+    have h := Nat.lt_of_le_of_lt (Nat.mul_le_mul_right a (Nat.le_succ _)) h1
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_mul, bv64_ofNat_toNat_xp ha, bv64_ofNat_toNat_xp h, Nat.mod_eq_of_lt h]
-  have hVOff := hMulLe vs.length (by have := hVRo0.1; omega)
-    (by rw [Nat.add_mul, Nat.one_mul] at hV64; omega)
-  have hFOff := hMulLe pls.length (by have := hPRo0.1; omega)
-    (by rw [Nat.add_mul, Nat.one_mul] at hF64; omega)
-  have hHOff := hMulLe hes.length (by omega) (by rw [Nat.add_mul, Nat.one_mul] at hH64; omega)
-  have hEOff := hMulLe nE hNE64 (by rw [Nat.add_mul, Nat.one_mul] at hE64; omega)
+  have hVOff := hMulLe vs.length hVLt hV64; have hFOff := hMulLe pls.length hPLt hF64
+  have hHOff := hMulLe hes.length hHLt hH64; have hEOff := hMulLe nE hNE64 hE64
   let mirB : Bool := decide (mirBv ≠ 0#64)
   let fHe := xformEmitHe (copyBv.toNat * vs.length) (copyBv.toNat * pls.length)
     (copyBv.toNat * hes.length) (copyBv.toNat * nE) mirB
-  unfold Func.wp brep_xform_emit_he_copy_body
+  dsimp only [Func.wp, brep_xform_emit_he_copy_body]
   sym =>
     fsteps_nogrp; ftactic => apply wp_load64_xp lhPtr
     fsteps_nogrp; ftactic => apply wp_load64_xp lnH
@@ -811,15 +843,15 @@ public theorem brep_xform_emit_he_copy_wp (Γ : Env) :
         (XformHeArrayAt dstPtr ((hes.take i.toNat).map fHe) ⋆
          XformHeSlots (dstPtr + BitVec.ofNat 64 (64 * i.toNat)) (hes.length - i.toNat) ⋆ Eq mR) ml)
       (μ := fun (i, ()) => hes.length - i.toNat)
-    · fjump; refine ⟨by omega, ?_⟩
+    · fjump; refine ⟨Nat.zero_le _, ?_⟩
       simp only [h0N, List.take_zero, List.map_nil, XformHeArrayAt, Nat.mul_zero,
         BitVec.add_zero, Nat.sub_zero]; fperm hmEq
     · rename_i ml ih hiLe hMem
       sym =>
         fsteps_nogrp
         · ftactic =>
-          have hiLt : i.toNat < hes.length := by omega
-          have hi1Nat := bv64_add1_toNat_xp (x := i) (by omega)
+          have hiLt : i.toNat < hes.length := by rwa [hMod] at hc
+          have hi1Nat := bv64_inc_w hiLt hHLt
           have hHeRo' := xformHeRoArrayAt_frame (R := Eq mR)
             (P := XformHeArrayAt dstPtr _ ⋆ XformHeSlots _ _) (by fperm hMem)
             (fun _ h => h ▸ hHeRo0)
@@ -829,13 +861,14 @@ public theorem brep_xform_emit_he_copy_wp (Γ : Env) :
           rcases hW.2.2.2.2.2.2.2.2 i.toNat hiLt with
             ⟨hv0L, hv1L, _, hfcL, hedL, htwL, hnxL, hpvL, _⟩
           have hLenTake : ((hes.take i.toNat).map fHe).length = i.toNat := by
-            rw [List.length_map, List.length_take_of_le (by omega)]
+            rw [List.length_map, List.length_take_of_le (Nat.le_of_lt hiLt)]
           have hMem' : (XformHeArrayAt dstPtr ((hes.take i.toNat).map fHe) ⋆
               XformHeSlots (dstPtr + BitVec.ofNat 64 (64 * ((hes.take i.toNat).map fHe).length))
                 (hes.length - i.toNat) ⋆ Eq mR) ml := by rwa [hLenTake]
           have hBnd : ∀ (x a : Nat), x < a → (copyBv.toNat + 1) * a < 2 ^ 64 →
               x + copyBv.toNat * a < 2 ^ 64 := fun x a hx htot => by
-            rw [Nat.add_mul, Nat.one_mul] at htot; omega
+            rw [Nat.add_comm _ 1, Nat.add_mul, Nat.one_mul] at htot
+            exact Nat.lt_trans (k := 2 ^ 64) (Nat.add_lt_add_right hx _) htot
           have hElemBnd :
               let e := fHe (hes[i.toNat]'hiLt)
               e.v0 < 2 ^ 64 ∧ e.v1 < 2 ^ 64 ∧ e.twin < 2 ^ 64 ∧ e.next < 2 ^ 64 ∧
@@ -843,21 +876,19 @@ public theorem brep_xform_emit_he_copy_wp (Γ : Env) :
             dsimp only [fHe, xformEmitHe]; split
             · exact ⟨hBnd _ _ hv1L hV64, hBnd _ _ hv0L hV64, hBnd _ _ htwL hH64,
                 hBnd _ _ hpvL hH64, hBnd _ _ hnxL hH64, hBnd _ _ hfcL hF64,
-                hBnd _ _ hedL hE64, by dsimp; omega⟩
+                hBnd _ _ hedL hE64, (by decide : 1 < 2 ^ 64)⟩
             · exact ⟨hBnd _ _ hv0L hV64, hBnd _ _ hv1L hV64, hBnd _ _ htwL hH64,
                 hBnd _ _ hnxL hH64, hBnd _ _ hpvL hH64, hBnd _ _ hfcL hF64,
-                hBnd _ _ hedL hE64, by dsimp; omega⟩
+                hBnd _ _ hedL hE64, (by decide : 0 < 2 ^ 64)⟩
           obtain ⟨ok0, ok1, ok2, ok3, ok4, ok5, ok6, ok7, hNextMem⟩ :=
-            xformHeSlots_append_one (by omega) (fHe (hes[i.toNat]'hiLt))
+            xformHeSlots_append_one (Nat.sub_pos_of_lt hiLt) (fHe (hes[i.toNat]'hiLt))
               hElemBnd.1 hElemBnd.2.1 hElemBnd.2.2.1 hElemBnd.2.2.2.1
               hElemBnd.2.2.2.2.1 hElemBnd.2.2.2.2.2.1 hElemBnd.2.2.2.2.2.2.1
               hElemBnd.2.2.2.2.2.2.2 hMem'
-          rw [hLenTake] at ok0 ok1 ok2 ok3 ok4 ok5 ok6 ok7 hNextMem
-          rw [← bv64_mul64_xp] at ok0 ok1 ok2 ok3 ok4 ok5 ok6 ok7 hNextMem
+          rw [hLenTake, ← bv64_mul64_xp] at ok0 ok1 ok2 ok3 ok4 ok5 ok6 ok7 hNextMem
           have hTakeSnoc : (hes.take (i.toNat + 1)).map fHe =
               (hes.take i.toNat).map fHe ++ [fHe (hes[i.toNat]'hiLt)] := by
             rw [List.take_succ_eq_append_getElem hiLt, List.map_append, List.map_singleton]
-          have hSub : hes.length - i.toNat - 1 = hes.length - (i.toNat + 1) := by omega
           sym =>
             fsteps_nogrp; ftactic => apply wp_load64_xp lv0
             fsteps_nogrp; ftactic => apply wp_load64_xp lv1
@@ -876,13 +907,16 @@ public theorem brep_xform_emit_he_copy_wp (Γ : Env) :
             · rintro _Je ⟨⟩ m1 hm1
               sym =>
                 fsteps_nogrp
-                · ftactic => omega
-                · ftactic => rw [hi1Nat]; exact ⟨by omega, hm1⟩
+                · ftactic => exact loop_dec_w hiLt hi1Nat
+                · ftactic => rw [hi1Nat]; exact ⟨Nat.succ_le_of_lt hiLt, hm1⟩
             · intro _Je _hJe
+              have hAddOff : ∀ {x a},
+                  copyBv * BitVec.ofNat 64 a = BitVec.ofNat 64 (copyBv.toNat * a) →
+                  BitVec.ofNat 64 x + copyBv * BitVec.ofNat 64 a =
+                    BitVec.ofNat 64 (x + copyBv.toNat * a) := fun h => by rw [h, bv64_ofNat_add_w]
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                  have hMir0 : mirBv = 0#64 := hc
                   have hFe : fHe (hes[i.toNat]'hiLt) =
                       ⟨(hes[i.toNat]'hiLt).v0 + copyBv.toNat * vs.length,
                        (hes[i.toNat]'hiLt).v1 + copyBv.toNat * vs.length,
@@ -891,33 +925,19 @@ public theorem brep_xform_emit_he_copy_wp (Γ : Env) :
                        (hes[i.toNat]'hiLt).prev + copyBv.toNat * hes.length,
                        (hes[i.toNat]'hiLt).face + copyBv.toNat * pls.length,
                        (hes[i.toNat]'hiLt).edge + copyBv.toNat * nE, 0⟩ := by
-                    simp [fHe, xformEmitHe, mirB, hMir0]
+                    simp [fHe, xformEmitHe, mirB, hc]
                   rw [hFe] at ok1 ok2 ok3 ok4 ok5 ok6 ok7 hNextMem
                   sym =>
-                    fsteps_nogrp; ftactic =>
-                      apply wp_store64_eq_w
-                        (by rw [hVOff, bv64_add_ofNat_xp (hBnd _ _ hv0L hV64)]) ok0
-                    fsteps_nogrp; ftactic =>
-                      apply wp_store64_eq_w
-                        (by rw [hVOff, bv64_add_ofNat_xp (hBnd _ _ hv1L hV64)]) ok1
-                    fsteps_nogrp; ftactic =>
-                      apply wp_store64_eq_w
-                        (by rw [hHOff, bv64_add_ofNat_xp (hBnd _ _ htwL hH64)]) ok2
-                    fsteps_nogrp; ftactic =>
-                      apply wp_store64_eq_w
-                        (by rw [hHOff, bv64_add_ofNat_xp (hBnd _ _ hnxL hH64)]) ok3
-                    fsteps_nogrp; ftactic =>
-                      apply wp_store64_eq_w
-                        (by rw [hHOff, bv64_add_ofNat_xp (hBnd _ _ hpvL hH64)]) ok4
-                    fsteps_nogrp; ftactic =>
-                      apply wp_store64_eq_w
-                        (by rw [hFOff, bv64_add_ofNat_xp (hBnd _ _ hfcL hF64)]) ok5
-                    fsteps_nogrp; ftactic =>
-                      apply wp_store64_eq_w
-                        (by rw [hEOff, bv64_add_ofNat_xp (hBnd _ _ hedL hE64)]) ok6
+                    fsteps_nogrp; ftactic => apply wp_store64_eq_w (hAddOff hVOff) ok0
+                    fsteps_nogrp; ftactic => apply wp_store64_eq_w (hAddOff hVOff) ok1
+                    fsteps_nogrp; ftactic => apply wp_store64_eq_w (hAddOff hHOff) ok2
+                    fsteps_nogrp; ftactic => apply wp_store64_eq_w (hAddOff hHOff) ok3
+                    fsteps_nogrp; ftactic => apply wp_store64_eq_w (hAddOff hHOff) ok4
+                    fsteps_nogrp; ftactic => apply wp_store64_eq_w (hAddOff hFOff) ok5
+                    fsteps_nogrp; ftactic => apply wp_store64_eq_w (hAddOff hEOff) ok6
                     fsteps_nogrp; ftactic => apply wp_store64_xp ok7
                     fsteps_nogrp
-                    ftactic => rw [hTakeSnoc, hFe]; rw [hSub] at hNextMem; exact hNextMem
+                    ftactic => rw [hTakeSnoc, hFe]; rw [Nat.sub_sub] at hNextMem; exact hNextMem
                 · ftactic =>
                   have hMirNe0 : mirBv ≠ 0#64 := hc
                   have hFe : fHe (hes[i.toNat]'hiLt) =
@@ -931,32 +951,19 @@ public theorem brep_xform_emit_he_copy_wp (Γ : Env) :
                     simp [fHe, xformEmitHe, mirB, hMirNe0]
                   rw [hFe] at ok1 ok2 ok3 ok4 ok5 ok6 ok7 hNextMem
                   sym =>
-                    fsteps_nogrp; ftactic =>
-                      apply wp_store64_eq_w
-                        (by rw [hVOff, bv64_add_ofNat_xp (hBnd _ _ hv1L hV64)]) ok0
-                    fsteps_nogrp; ftactic =>
-                      apply wp_store64_eq_w
-                        (by rw [hVOff, bv64_add_ofNat_xp (hBnd _ _ hv0L hV64)]) ok1
-                    fsteps_nogrp; ftactic =>
-                      apply wp_store64_eq_w
-                        (by rw [hHOff, bv64_add_ofNat_xp (hBnd _ _ htwL hH64)]) ok2
-                    fsteps_nogrp; ftactic =>
-                      apply wp_store64_eq_w
-                        (by rw [hHOff, bv64_add_ofNat_xp (hBnd _ _ hpvL hH64)]) ok3
-                    fsteps_nogrp; ftactic =>
-                      apply wp_store64_eq_w
-                        (by rw [hHOff, bv64_add_ofNat_xp (hBnd _ _ hnxL hH64)]) ok4
-                    fsteps_nogrp; ftactic =>
-                      apply wp_store64_eq_w
-                        (by rw [hFOff, bv64_add_ofNat_xp (hBnd _ _ hfcL hF64)]) ok5
-                    fsteps_nogrp; ftactic =>
-                      apply wp_store64_eq_w
-                        (by rw [hEOff, bv64_add_ofNat_xp (hBnd _ _ hedL hE64)]) ok6
+                    fsteps_nogrp; ftactic => apply wp_store64_eq_w (hAddOff hVOff) ok0
+                    fsteps_nogrp; ftactic => apply wp_store64_eq_w (hAddOff hVOff) ok1
+                    fsteps_nogrp; ftactic => apply wp_store64_eq_w (hAddOff hHOff) ok2
+                    fsteps_nogrp; ftactic => apply wp_store64_eq_w (hAddOff hHOff) ok3
+                    fsteps_nogrp; ftactic => apply wp_store64_eq_w (hAddOff hHOff) ok4
+                    fsteps_nogrp; ftactic => apply wp_store64_eq_w (hAddOff hFOff) ok5
+                    fsteps_nogrp; ftactic => apply wp_store64_eq_w (hAddOff hEOff) ok6
                     fsteps_nogrp; ftactic => apply wp_store64_xp ok7
                     fsteps_nogrp
-                    ftactic => rw [hTakeSnoc, hFe]; rw [hSub] at hNextMem; exact hNextMem
+                    ftactic => rw [hTakeSnoc, hFe]; rw [Nat.sub_sub] at hNextMem; exact hNextMem
         · ftactic =>
-          have hiEq : i.toNat = hes.length := by omega
+          rw [hMod] at hc
+          have hiEq : i.toNat = hes.length := Nat.le_antisymm hiLe (Nat.not_lt.mp hc)
           rw [hiEq, List.take_length, Nat.sub_self] at hMem
           simp only [XformHeSlots] at hMem
           exact hQ.val ml (sep_eq_mem_weaken hRm (by fperm hMem))
@@ -973,21 +980,19 @@ public theorem brep_xform_produce_shell_wp (Γ : Env)
     (hEmit : Γ.Has "brep_xform_emit_he_copy" brepXformEmitHeCopySpec) :
     ∀ xs m Q X, brepXformProduceShellSpec xs m Q X →
       Func.wp Γ brep_xform_produce_shell.body xs m Q X := by
-  dsimp [brep_xform_produce_shell]
+  dsimp only [brep_xform_produce_shell]
   rintro ⟨srcPtr, matPtr, instBv, outPtr, ⟨⟩⟩ m Q X
     ⟨vs, pls, hes, nE, mat, vOutPtr, pOutPtr, hOutPtr, capV, nV0, capF, nF0, capH, nH0, nE0,
      pad0, ds0, R, hCapVLt, hCapFLt, hCapHLt, hm, hRoR, hQ0⟩
   have hQ : XpHoldQ _ := ⟨hQ0⟩; clear hQ0
-  have hmSp : ((XformShellOutAt outPtr vOutPtr pOutPtr hOutPtr capV nV0 capF nF0 capH nH0 nE0 ds0
-      pad0 ⋆ XformVertSlots vOutPtr capV ⋆ XformPlaneSlots pOutPtr capF ⋆
-      XformHeSlots hOutPtr capH) ⋆ R) m := by fperm hm
+  let hdr := XformShellOutAt outPtr vOutPtr pOutPtr hOutPtr
+    capV nV0 capF nF0 capH nH0 nE0 ds0 pad0
+  let sSlots := XformVertSlots vOutPtr capV ⋆ XformPlaneSlots pOutPtr capF ⋆
+    XformHeSlots hOutPtr capH
+  have hmSp : ((hdr ⋆ sSlots) ⋆ R) m := by fperm hm
   obtain ⟨mP, mR, hu, hdj, hPm, hRm⟩ := sep_iff.mp hmSp
-  have hmEq : ((XformShellOutAt outPtr vOutPtr pOutPtr hOutPtr capV nV0 capF nF0 capH nH0 nE0 ds0
-      pad0 ⋆ XformVertSlots vOutPtr capV ⋆ XformPlaneSlots pOutPtr capF ⋆
-      XformHeSlots hOutPtr capH) ⋆ Eq mR) m := sep_iff.mpr ⟨mP, mR, hu, hdj, hPm, rfl⟩
-  have hEqR0 : (Eq mR ⋆ (XformShellOutAt outPtr vOutPtr pOutPtr hOutPtr capV nV0 capF nF0 capH nH0
-      nE0 ds0 pad0 ⋆ XformVertSlots vOutPtr capV ⋆ XformPlaneSlots pOutPtr capF ⋆
-      XformHeSlots hOutPtr capH)) m := by fperm hmEq
+  have hmEq : ((hdr ⋆ sSlots) ⋆ Eq mR) m := sep_iff.mpr ⟨mP, mR, hu, hdj, hPm, rfl⟩
+  have hEqR0 : (Eq mR ⋆ (hdr ⋆ sSlots)) m := by fperm hmEq
   have ⟨hSh0, hRoM0⟩ := hRoR mR hRm
   obtain ⟨vInPtr, pInPtr, hInPtr, _, hNE64, _, hLvIn0, hLnV0, hLpIn0, hLnF0, hLhIn0, hLnH0, hLnE0,
     _, hVRo0, hPRo0, hHRo0⟩ := hSh0
@@ -1001,13 +1006,14 @@ public theorem brep_xform_produce_shell_wp (Γ : Env)
   have hRoM := xformMat3RoAt_frame (R := Eq mR) hmEq (fun _ h => h ▸ hRoM0)
   obtain ⟨hCapV64, hCapF64, hCapH64, _, lOutV, lCapV, lOutP, lCapF, lOutH, lCapH⟩ :=
     xformShellOutAt_loads (fperm% hm : (XformShellOutAt outPtr _ _ _ _ _ _ _ _ _ _ _ _ ⋆ _) m)
-  have hLenV64 := bv64_ofNat_toNat_xp (n := vs.length) (by have := hVRo.1; omega)
-  have hLenF64 := bv64_ofNat_toNat_xp (n := pls.length) (by have := hPRo.1; omega)
-  have hLenH64 := bv64_ofNat_toNat_xp (n := hes.length) (by have := hHRo.1; omega)
+  have hVLt := Nat.lt_trans (k := 2 ^ 64) hVRo.1 (by decide)
+  have hPLt := Nat.lt_trans (k := 2 ^ 64) hPRo.1 (by decide)
+  have hHLt := Nat.lt_trans (k := 2 ^ 64) hHRo.1 (by decide)
+  have hLenV64 := bv64_ofNat_toNat_xp hVLt; have hLenF64 := bv64_ofNat_toNat_xp hPLt
   have hCapVToN := bv64_ofNat_toNat_xp hCapV64; have hCapFToN := bv64_ofNat_toNat_xp hCapF64
-  have hCapHToN := bv64_ofNat_toNat_xp hCapH64; have hNEToN := bv64_ofNat_toNat_xp hNE64
-  have h1R : xformInI64Range 1 := by unfold xformInI64Range; omega
-  unfold Func.wp brep_xform_produce_shell_body
+  have hNEToN := bv64_ofNat_toNat_xp hNE64
+  have h1R : xformInI64Range 1 := ⟨by decide, by decide⟩
+  dsimp only [Func.wp, brep_xform_produce_shell_body]
   apply wp_call_of_spec; apply hDet
   dsimp only [vals, Arg.val, brepXformMatDetSignSpec]
   refine ⟨mat, hRoM, fun kind hK hRig hMir hNot => ?_⟩
@@ -1041,21 +1047,30 @@ public theorem brep_xform_produce_shell_wp (Γ : Env)
         sym =>
           fsteps_nogrp; ftactic => apply wp_load64_xp lCapV
           fsteps_nogrp
-          · ftactic => exact fail5_sh_post (fun h => by have := h.2.2.1; omega) hQ
+          · ftactic =>
+              rw [Nat.mod_eq_of_lt hCapV64, Nat.mod_eq_of_lt hVLt] at hc
+              exact fail5_sh_post (fun h => Nat.not_le_of_gt hc h.2.2.1) hQ
           ftactic =>
+          rw [Nat.mod_eq_of_lt hCapV64, Nat.mod_eq_of_lt hVLt] at hc
+          have hCV : vs.length ≤ capV := Nat.not_lt.mp hc
           sym =>
             fsteps_nogrp; ftactic => apply wp_load64_xp lCapF
             fsteps_nogrp
-            · ftactic => exact fail5_sh_post (fun h => by have := h.2.2.2.1; omega) hQ
+            · ftactic =>
+                rw [Nat.mod_eq_of_lt hCapF64, Nat.mod_eq_of_lt hPLt] at hc
+                exact fail5_sh_post (fun h => Nat.not_le_of_gt hc h.2.2.2.1) hQ
             ftactic =>
+            rw [Nat.mod_eq_of_lt hCapF64, Nat.mod_eq_of_lt hPLt] at hc
+            have hCF : pls.length ≤ capF := Nat.not_lt.mp hc
             sym =>
               fsteps_nogrp; ftactic => apply wp_load64_xp lCapH
               fsteps_nogrp
-              · ftactic => exact fail5_sh_post (fun h => by have := h.2.2.2.2.1; omega) hQ
+              · ftactic =>
+                  rw [Nat.mod_eq_of_lt hCapH64, Nat.mod_eq_of_lt hHLt] at hc
+                  exact fail5_sh_post (fun h => Nat.not_le_of_gt hc h.2.2.2.2.1) hQ
               ftactic =>
-              have hCV : vs.length ≤ capV := by omega
-              have hCF : pls.length ≤ capF := by omega
-              have hCH : hes.length ≤ capH := by omega
+              rw [Nat.mod_eq_of_lt hCapH64, Nat.mod_eq_of_lt hHLt] at hc
+              have hCH : hes.length ≤ capH := Nat.not_lt.mp hc
               sym =>
                 fsteps_nogrp; ftactic => apply wp_load64_xp lvIn
                 fsteps_nogrp
@@ -1094,22 +1109,22 @@ public theorem brep_xform_produce_shell_wp (Γ : Env)
                           fsteps_nogrp; ftactic => apply wp_load64_xp lCapV
                           fsteps_nogrp
                           ftactic =>
+                          dsimp only [sSlots] at hmEq
                           apply wp_call_of_spec; apply hAppV
                           dsimp only [vals, Arg.val, brepXformApplyPointsSpec]
                           refine ⟨mat, vs,
-                            ((XformShellOutAt outPtr vOutPtr pOutPtr hOutPtr capV nV0 capF nF0
-                              capH nH0 nE0 ds0 pad0 ⋆ XformPlaneSlots pOutPtr capF ⋆
-                              XformHeSlots hOutPtr capH) ⋆ Eq mR),
-                            rfl, by omega, by rw [hCapVToN]; fperm hmEq,
+                            ((hdr ⋆ XformPlaneSlots pOutPtr capF ⋆ XformHeSlots hOutPtr capH) ⋆
+                              Eq mR),
+                            rfl, by rwa [hCapVToN], by rw [hCapVToN]; fperm hmEq,
                             fun _ h =>
                               ⟨xformMat3RoAt_frame h (fun _ h0 => h0 ▸ hRoM0),
                                xformVertRoArrayAt_frame h (fun _ h0 => h0 ▸ hVRo0)⟩,
                             fun rc1 m1 _ hIff1 hOk1 _ => ?_⟩
-                          have hRc1 : rc1 = 1#64 := hIff1.mpr ⟨hOkM, hVWfOk, by omega⟩
+                          have hRc1 : rc1 = 1#64 :=
+                            hIff1.mpr ⟨hOkM, hVWfOk, by rwa [hCapVToN]⟩
                           subst hRc1; have hm1 := hOk1 rfl
                           obtain ⟨_, _, _, _, _, _, lOutP1, lCapF1, _, _⟩ :=
-                            xformShellOutAt_loads (fperm% hm1 :
-                              (XformShellOutAt outPtr _ _ _ _ _ _ _ _ _ _ _ _ ⋆ _) m1)
+                            xformShellOutAt_loads (fperm% hm1 : (hdr ⋆ _) m1)
                           have lpIn1 := loadVal_sep3_eq hm1 hLpIn0
                           sym =>
                             fsteps_nogrp; ftactic => apply wp_load64_xp lpIn1
@@ -1120,31 +1135,27 @@ public theorem brep_xform_produce_shell_wp (Γ : Env)
                             apply wp_call_of_spec; apply hAppP
                             dsimp only [vals, Arg.val, brepXformApplyPlanesSpec]
                             refine ⟨mat, pls,
-                              ((XformShellOutAt outPtr vOutPtr pOutPtr hOutPtr capV nV0 capF nF0
-                                capH nH0 nE0 ds0 pad0 ⋆
-                               XformVertArrayAt vOutPtr (vs.map (xformApplyVert mat)) ⋆
-                               XformVertSlots (vOutPtr + BitVec.ofNat 64 (32 * vs.length))
-                                 (BitVec.toNat (BitVec.ofNat 64 capV) - vs.length) ⋆
-                               XformHeSlots hOutPtr capH) ⋆ Eq mR),
-                              rfl, by omega, by rw [hCapFToN]; fperm hm1,
+                              ((hdr ⋆ XformVertArrayAt vOutPtr (vs.map (xformApplyVert mat)) ⋆
+                                XformVertSlots (vOutPtr + BitVec.ofNat 64 (32 * vs.length))
+                                  (BitVec.toNat (BitVec.ofNat 64 capV) - vs.length) ⋆
+                                XformHeSlots hOutPtr capH) ⋆ Eq mR),
+                              rfl, by rwa [hCapFToN], by rw [hCapFToN]; fperm hm1,
                               fun _ h =>
                                 ⟨xformMat3RoAt_frame h (fun _ h0 => h0 ▸ hRoM0),
                                  xformPlaneRoArrayAt_frame h (fun _ h0 => h0 ▸ hPRo0)⟩,
                               fun rc2 m2 _ hIff2 hOk2 _ => ?_⟩
-                            have hRc2 : rc2 = 1#64 := hIff2.mpr ⟨hOkM, hPWfOk, by omega⟩
+                            have hRc2 : rc2 = 1#64 :=
+                              hIff2.mpr ⟨hOkM, hPWfOk, by rwa [hCapFToN]⟩
                             subst hRc2
                             obtain ⟨mirN, hMirR, hMirM, hm2⟩ := hOk2 rfl
                             obtain ⟨_, _, _, _, _, _, _, _, lOutH2, _⟩ :=
-                              xformShellOutAt_loads (fperm% hm2 :
-                                (XformShellOutAt outPtr _ _ _ _ _ _ _ _ _ _ _ _ ⋆ _) m2)
+                              xformShellOutAt_loads (fperm% hm2 : (hdr ⋆ _) m2)
                             sym =>
                               fsteps_nogrp
                               ftactic =>
                               apply wp_join_group (ts := [i64, i64])
-                                (P := fun (mirV, dsV, ()) mJ =>
-                                  mJ = m2 ∧
-                                  (XformOrthoRigid mat →
-                                    mirV = 0#64 ∧ dsV = BitVec.ofInt 64 1) ∧
+                                (P := fun (mirV, dsV, ()) mJ => mJ = m2 ∧
+                                  (XformOrthoRigid mat → mirV = 0#64 ∧ dsV = BitVec.ofInt 64 1) ∧
                                   (XformOrthoMirror mat →
                                     mirV = 1#64 ∧ dsV = BitVec.ofInt 64 (-1)))
                               · rintro _Jm ⟨mirV, dsV, ⟨⟩⟩ mJ ⟨rfl, hDR, hDM⟩
@@ -1156,26 +1167,20 @@ public theorem brep_xform_produce_shell_wp (Γ : Env)
                                     (XformOrthoMirror mat → mirB = true ∧ dsI = -1) := by
                                   rcases hOkM with hR | hM
                                   · obtain ⟨hmv, hdv⟩ := hDR hR
-                                    have hNM := fun h =>
-                                      xform_ortho_rigid_mirror_disjoint ⟨hR, h⟩
+                                    have hNM := fun h => xform_ortho_rigid_mirror_disjoint ⟨hR, h⟩
                                     have hmb : mirB = false := by simp [mirB, hmv]
                                     have hds : dsI = 1 := by simp [dsI, hmb]
                                     exact ⟨by rw [hMirR hR, hmb]; rfl, by rw [hdv, hds],
                                       fun _ => ⟨hmb, hds⟩, fun h => False.elim (hNM h)⟩
                                   · obtain ⟨hmv, hdv⟩ := hDM hM
-                                    have hNR := fun h =>
-                                      xform_ortho_rigid_mirror_disjoint ⟨h, hM⟩
+                                    have hNR := fun h => xform_ortho_rigid_mirror_disjoint ⟨h, hM⟩
                                     have hmb : mirB = true := by simp [mirB, hmv]
                                     have hds : dsI = -1 := by simp [dsI, hmb]
                                     exact ⟨by rw [hMirM hM, hmb]; rfl, by rw [hdv, hds],
                                       fun h => False.elim (hNR h), fun _ => ⟨hmb, hds⟩⟩
-                                have hSpH : XformHeSlots hOutPtr capH =
-                                    (XformHeSlots hOutPtr hes.length ⋆
-                                     XformHeSlots (hOutPtr + BitVec.ofNat 64 (64 * hes.length))
-                                       (capH - hes.length)) := by
-                                  rw [← xformHeSlots_split_add,
-                                    show hes.length + (capH - hes.length) = capH by omega]
-                                rw [hSpH] at hm2
+                                rw [show XformHeSlots hOutPtr capH = _ from
+                                  (Nat.add_sub_of_le hCH ▸
+                                    xformHeSlots_split_add hes.length (capH - hes.length))] at hm2
                                 sym =>
                                   fsteps_nogrp; ftactic => apply wp_load64_xp lOutH2
                                   fsteps_nogrp
@@ -1183,33 +1188,25 @@ public theorem brep_xform_produce_shell_wp (Γ : Env)
                                   apply wp_call_of_spec; apply hEmit
                                   dsimp only [vals, Arg.val, brepXformEmitHeCopySpec]
                                   refine ⟨vs, pls, hes, nE,
-                                    ((XformShellOutAt outPtr vOutPtr pOutPtr hOutPtr capV nV0
-                                      capF nF0 capH nH0 nE0 ds0 pad0 ⋆
-                                     XformVertArrayAt vOutPtr (vs.map (xformApplyVert mat)) ⋆
-                                     XformVertSlots (vOutPtr + BitVec.ofNat 64 (32 * vs.length))
-                                       (BitVec.toNat (BitVec.ofNat 64 capV) - vs.length) ⋆
-                                     XformPlaneArrayAt pOutPtr
-                                       (pls.map (xformApplyPlane mat instBv.toNat mirN)) ⋆
-                                     XformPlaneSlots (pOutPtr + BitVec.ofNat 64 (64 * pls.length))
-                                       (BitVec.toNat (BitVec.ofNat 64 capF) - pls.length) ⋆
-                                     XformHeSlots (hOutPtr + BitVec.ofNat 64 (64 * hes.length))
-                                       (capH - hes.length)) ⋆ Eq mR),
-                                    hWTok,
-                                    by have := hVRo.1; simp; omega,
-                                    by have := hPRo.1; simp; omega,
-                                    by have := hHRo.1; simp; omega, by simp; omega,
-                                    by fperm hm2,
+                                    ((hdr ⋆ XformVertArrayAt vOutPtr (vs.map (xformApplyVert mat)) ⋆
+                                      XformVertSlots (vOutPtr + BitVec.ofNat 64 (32 * vs.length))
+                                        (BitVec.toNat (BitVec.ofNat 64 capV) - vs.length) ⋆
+                                      XformPlaneArrayAt pOutPtr
+                                        (pls.map (xformApplyPlane mat instBv.toNat mirN)) ⋆
+                                      XformPlaneSlots (pOutPtr + BitVec.ofNat 64 (64 * pls.length))
+                                        (BitVec.toNat (BitVec.ofNat 64 capF) - pls.length) ⋆
+                                      XformHeSlots (hOutPtr + BitVec.ofNat 64 (64 * hes.length))
+                                        (capH - hes.length)) ⋆ Eq mR),
+                                    hWTok, by simpa using hVLt, by simpa using hPLt,
+                                    by simpa using hHLt, by simpa using hNE64, by fperm hm2,
                                     fun _ h => xformShellInRoAt_frame h
                                       (fun _ h0 => h0 ▸ (hRoR mR hRm).1),
                                     fun m3 hm3 => ?_⟩
                                   obtain ⟨ok1, ok2, ok3, ok4, ok5, hm4⟩ :=
                                     xformShellOutAt_store_counts vs.length pls.length
-                                      hes.length nE dsI (by have := hVRo.1; omega)
-                                      (by have := hPRo.1; omega) (by have := hHRo.1; omega)
-                                      hNE64
-                                      (by dsimp [dsI]; split <;> (unfold xformInI64Range; omega))
-                                      (fperm% hm3 :
-                                        (XformShellOutAt outPtr _ _ _ _ _ _ _ _ _ _ _ _ ⋆ _) m3)
+                                      hes.length nE dsI hVLt hPLt hHLt hNE64
+                                      (by dsimp only [dsI]; split <;> exact ⟨by decide, by decide⟩)
+                                      (fperm% hm3 : (hdr ⋆ _) m3)
                                   sym =>
                                     fsteps_nogrp; ftactic => apply wp_store64_xp ok1
                                     fsteps_nogrp; ftactic => apply wp_store64_xp ok2
@@ -1265,84 +1262,78 @@ public theorem brep_xform_produce_shell_wp (Γ : Env)
 public theorem brep_xform_shift_copy_verts_wp (Γ : Env) :
     ∀ xs m Q X, brepXformShiftCopyVertsSpec xs m Q X →
       Func.wp Γ brep_xform_shift_copy_verts.body xs m Q X := by
-  dsimp [brep_xform_shift_copy_verts]
+  dsimp only [brep_xform_shift_copy_verts]
   rintro ⟨srcPtr, nVBv, dstPtr, sxBv, syBv, szBv, ⟨⟩⟩ m Q X
     ⟨vs, R, rfl, hVWf, hsx, hsy, hsz, hm, hRoR, hQ0⟩
   have hQ : XpHoldQ _ := ⟨hQ0⟩; clear hQ0
   obtain ⟨mP, mR, hu, hdj, hPm, hRm⟩ := sep_iff.mp hm
   have hmEq : (XformVertSlots dstPtr vs.length ⋆ Eq mR) m := sep_iff.mpr ⟨mP, mR, hu, hdj, hPm, rfl⟩
   have hRo0 := hRoR mR hRm
-  have hLenLt := hRo0.1
-  have hLen64 := bv64_ofNat_toNat_xp (n := vs.length) (by omega)
+  have hVLt := Nat.lt_trans (k := 2 ^ 64) hRo0.1 (by decide); have hMod := Nat.mod_eq_of_lt hVLt
   have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
   let sx := sxBv.toInt; let sy := syBv.toInt; let sz := szBv.toInt
   have hAdd : ∀ (v : Int) (s : BitVec 64),
       BitVec.ofInt 64 v + s = BitVec.ofInt 64 (v + s.toInt) := fun v s => by
     rw [← bv64_ofInt_add_xp, BitVec.ofInt_toInt]
-  unfold Func.wp brep_xform_shift_copy_verts_body
+  dsimp only [Func.wp, brep_xform_shift_copy_verts_body]
   floop_inv
     (inv := fun (i, ()) ml =>
       i.toNat ≤ vs.length ∧
       (XformVertArrayAt dstPtr ((vs.take i.toNat).map (xformShiftVert sx sy sz)) ⋆
        XformVertSlots (dstPtr + BitVec.ofNat 64 (32 * i.toNat)) (vs.length - i.toNat) ⋆ Eq mR) ml)
     (μ := fun (i, ()) => vs.length - i.toNat)
-  · fjump; refine ⟨by omega, ?_⟩
+  · fjump; refine ⟨Nat.zero_le _, ?_⟩
     simp only [h0N, List.take_zero, List.map_nil, XformVertArrayAt, Nat.mul_zero,
       BitVec.add_zero, Nat.sub_zero]; fperm hmEq
   · rename_i ml ih hiLe hMem
     sym =>
       fsteps_nogrp
       · ftactic =>
-        have hiLt : i.toNat < vs.length := by omega
-        have hi1Nat := bv64_add1_toNat_xp (x := i) (by omega)
+        have hiLt : i.toNat < vs.length := by rwa [hMod] at hc
+        have hi1Nat := bv64_inc_w hiLt hVLt
         have hRoV' := xformVertRoArrayAt_frame (R := Eq mR)
           (P := XformVertArrayAt dstPtr _ ⋆ XformVertSlots _ _) (by fperm hMem)
           (fun _ h => h ▸ hRo0)
         have hVi := hRoV'.2 i.toNat hiLt
         rw [← bv64_mul32_xp] at hVi
         rcases hVi with ⟨_, _, _, _, lx, _, _, _⟩
-        have hWi := hVWf.2 i.toNat hiLt
+        rcases hVWf.2 i.toNat hiLt with ⟨h1, h2, h3, _⟩
         have hLenTake : ((vs.take i.toNat).map (xformShiftVert sx sy sz)).length = i.toNat := by
-          rw [List.length_map, List.length_take_of_le (by omega)]
+          rw [List.length_map, List.length_take_of_le (Nat.le_of_lt hiLt)]
         have hMem' : (XformVertArrayAt dstPtr ((vs.take i.toNat).map (xformShiftVert sx sy sz)) ⋆
             XformVertSlots (dstPtr + BitVec.ofNat 64
               (32 * ((vs.take i.toNat).map (xformShiftVert sx sy sz)).length))
               (vs.length - i.toNat) ⋆ Eq mR) ml := by rwa [hLenTake]
-        have hBnd : xformInI64Range ((vs[i.toNat]'hiLt).x + sx) ∧
-            xformInI64Range ((vs[i.toNat]'hiLt).y + sy) ∧
-            xformInI64Range ((vs[i.toNat]'hiLt).z + sz) ∧ xformInI64Range 1 := by
-          rcases hWi with ⟨h1, h2, h3, _⟩
-          unfold xformInCoordBound xformCoordBound at h1 h2 h3 hsx hsy hsz
-          unfold xformInI64Range; exact ⟨by omega, by omega, by omega, by omega⟩
-        obtain ⟨ok0, ok1, ok2, ok3, hRo1, hRo2, hNextMem⟩ := xformVertSlots_step_ro (by omega)
-          (xformShiftVert sx sy sz (vs[i.toNat]'hiLt)) hBnd.1 hBnd.2.1 hBnd.2.2.1 hBnd.2.2.2
-          hRo0 hMem'
-        rw [hLenTake] at ok0 ok1 ok2 ok3 hRo1 hRo2 hNextMem
-        rw [← bv64_mul32_xp] at ok0 ok1 ok2 ok3 hRo1 hRo2 hNextMem
+        obtain ⟨ok0, ok1, ok2, ok3, hRo1, hRo2, hNextMem⟩ :=
+          xformVertSlots_step_ro (Nat.sub_pos_of_lt hiLt)
+            (xformShiftVert sx sy sz (vs[i.toNat]'hiLt))
+            (inI64_of_bounds_w (abs_add_le_w h1 hsx) (by decide))
+            (inI64_of_bounds_w (abs_add_le_w h2 hsy) (by decide))
+            (inI64_of_bounds_w (abs_add_le_w h3 hsz) (by decide))
+            (⟨by decide, by decide⟩ : xformInI64Range 1) hRo0 hMem'
+        rw [hLenTake, ← bv64_mul32_xp] at ok0 ok1 ok2 ok3 hRo1 hRo2 hNextMem
         have hVi1 := hRo1.2 i.toNat hiLt; rw [← bv64_mul32_xp] at hVi1
-        have ly := hVi1.2.2.2.2.2.1
         have hVi2 := hRo2.2 i.toNat hiLt; rw [← bv64_mul32_xp] at hVi2
-        have lz := hVi2.2.2.2.2.2.2.1
         have hTakeSnoc : (vs.take (i.toNat + 1)).map (xformShiftVert sx sy sz) =
             (vs.take i.toNat).map (xformShiftVert sx sy sz) ++
               [xformShiftVert sx sy sz (vs[i.toNat]'hiLt)] := by
           rw [List.take_succ_eq_append_getElem hiLt, List.map_append, List.map_singleton]
-        have hSub : vs.length - i.toNat - 1 = vs.length - (i.toNat + 1) := by omega
         sym =>
           fsteps_nogrp; ftactic => apply wp_load64_xp lx
           fsteps_nogrp; ftactic => apply wp_store64_eq_w (hAdd _ sxBv) ok0
-          fsteps_nogrp; ftactic => apply wp_load64_xp ly
+          fsteps_nogrp; ftactic => apply wp_load64_xp hVi1.2.2.2.2.2.1
           fsteps_nogrp; ftactic => apply wp_store64_eq_w (hAdd _ syBv) ok1
-          fsteps_nogrp; ftactic => apply wp_load64_xp lz
+          fsteps_nogrp; ftactic => apply wp_load64_xp hVi2.2.2.2.2.2.2.1
           fsteps_nogrp; ftactic => apply wp_store64_eq_w (hAdd _ szBv) ok2
           fsteps_nogrp; ftactic => apply wp_store64_xp ok3
           fsteps_nogrp
-          · ftactic => omega
+          · ftactic => exact loop_dec_w hiLt hi1Nat
           · ftactic =>
-              refine ⟨by omega, ?_⟩
-              rw [hi1Nat, hTakeSnoc]; rw [hSub] at hNextMem; exact hNextMem
+              rw [hi1Nat, hTakeSnoc]; rw [Nat.sub_sub] at hNextMem
+              exact ⟨Nat.succ_le_of_lt hiLt, hNextMem⟩
       · ftactic =>
-        have hiEq : i.toNat = vs.length := by omega
+        rw [hMod] at hc
+        have hiEq : i.toNat = vs.length := Nat.le_antisymm hiLe (Nat.not_lt.mp hc)
         rw [hiEq, List.take_length, Nat.sub_self] at hMem
         simp only [XformVertSlots] at hMem
         exact hQ.val ml (sep_eq_mem_weaken hRm (by fperm hMem))
@@ -1350,7 +1341,7 @@ public theorem brep_xform_shift_copy_verts_wp (Γ : Env) :
 public theorem brep_xform_shift_copy_planes_wp (Γ : Env) :
     ∀ xs m Q X, brepXformShiftCopyPlanesSpec xs m Q X →
       Func.wp Γ brep_xform_shift_copy_planes.body xs m Q X := by
-  dsimp [brep_xform_shift_copy_planes]
+  dsimp only [brep_xform_shift_copy_planes]
   rintro ⟨srcPtr, dstPtr, copyBv, dxBv, dyBv, dzBv, ⟨⟩⟩ m Q X
     ⟨vs, pls, hes, nE, R, hPWf, hCpLt, hdxB, hdyB, hdzB, hsxB, hsyB, hszB, hm, hRoR, hQ0⟩
   have hQ : XpHoldQ _ := ⟨hQ0⟩; clear hQ0
@@ -1358,16 +1349,13 @@ public theorem brep_xform_shift_copy_planes_wp (Γ : Env) :
   have hmEq : (XformPlaneSlots dstPtr pls.length ⋆ Eq mR) m :=
     sep_iff.mpr ⟨mP, mR, hu, hdj, hPm, rfl⟩
   have hEqR0 : (Eq mR ⋆ XformPlaneSlots dstPtr pls.length) m := by fperm hmEq
-  have hSh0 := hRoR mR hRm
-  obtain ⟨_, pPtr, _, _, _, _, _, _, hLp0, hLnF0, _, _, _, _, _, hPRo0, _⟩ := hSh0
+  obtain ⟨_, pPtr, _, _, _, _, _, _, hLp0, hLnF0, _, _, _, _, _, hPRo0, _⟩ := hRoR mR hRm
   have lpPtr := loadVal_frame hEqR0 hLp0; have lnF := loadVal_frame hEqR0 hLnF0
-  have hLenLt := hPRo0.1
-  have hLen64 := bv64_ofNat_toNat_xp (n := pls.length) (by omega)
+  have hPLt := Nat.lt_trans (k := 2 ^ 64) hPRo0.1 (by decide); have hMod := Nat.mod_eq_of_lt hPLt
   have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-  let dx := dxBv.toInt; let dy := dyBv.toInt; let dz := dzBv.toInt
-  let sx : Int := (copyBv.toNat : Int) * dx
-  let sy : Int := (copyBv.toNat : Int) * dy
-  let sz : Int := (copyBv.toNat : Int) * dz
+  let sx : Int := (copyBv.toNat : Int) * dxBv.toInt
+  let sy : Int := (copyBv.toNat : Int) * dyBv.toInt
+  let sz : Int := (copyBv.toNat : Int) * dzBv.toInt
   have hCpEq : copyBv = BitVec.ofInt 64 (copyBv.toNat : Int) := by
     rw [← bv64_ofNat_eq_ofInt_xp]; exact (bv64_ofNat_toNat_eq_xp copyBv).symm
   have hSxBv : copyBv * dxBv = BitVec.ofInt 64 sx := by
@@ -1377,7 +1365,7 @@ public theorem brep_xform_shift_copy_planes_wp (Γ : Env) :
   have hSzBv : copyBv * dzBv = BitVec.ofInt 64 sz := by
     rw [hCpEq, ← bv64_ofInt_toInt_eq_xp dzBv, bv64_ofInt_mul_xp]
   let fPl := xformShiftPlane sx sy sz copyBv.toNat
-  unfold Func.wp brep_xform_shift_copy_planes_body
+  dsimp only [Func.wp, brep_xform_shift_copy_planes_body]
   sym =>
     fsteps_nogrp; ftactic => apply wp_load64_xp lpPtr
     fsteps_nogrp; ftactic => apply wp_load64_xp lnF
@@ -1390,15 +1378,15 @@ public theorem brep_xform_shift_copy_planes_wp (Γ : Env) :
          XformPlaneSlots (dstPtr + BitVec.ofNat 64 (64 * i.toNat)) (pls.length - i.toNat) ⋆
          Eq mR) ml)
       (μ := fun (i, ()) => pls.length - i.toNat)
-    · fjump; refine ⟨by omega, ?_⟩
+    · fjump; refine ⟨Nat.zero_le _, ?_⟩
       simp only [h0N, List.take_zero, List.map_nil, XformPlaneArrayAt, Nat.mul_zero,
         BitVec.add_zero, Nat.sub_zero]; fperm hmEq
     · rename_i ml ih hiLe hMem
       sym =>
         fsteps_nogrp
         · ftactic =>
-          have hiLt : i.toNat < pls.length := by omega
-          have hi1Nat := bv64_add1_toNat_xp (x := i) (by omega)
+          have hiLt : i.toNat < pls.length := by rwa [hMod] at hc
+          have hi1Nat := bv64_inc_w hiLt hPLt
           have hPRo' := xformPlaneRoArrayAt_frame (R := Eq mR)
             (P := XformPlaneArrayAt dstPtr _ ⋆ XformPlaneSlots _ _) (by fperm hMem)
             (fun _ h => h ▸ hPRo0)
@@ -1411,24 +1399,21 @@ public theorem brep_xform_shift_copy_planes_wp (Γ : Env) :
               ((pls[i.toNat]'hiLt).a * sx + (pls[i.toNat]'hiLt).b * sy +
                (pls[i.toNat]'hiLt).c * sz)) := by
             have hd := hPWi.2.2.2.2.1; simp only [Bool.false_eq_true, ↓reduceIte] at hd
-            unfold xformInPlaneD38Bound xformPlaneD38Bound at hd
-            dsimp only [sx, sy, sz, dx, dy, dz]; unfold xformInI64Range; omega
+            exact inI64_of_bounds_w (abs_sub_le_w hd hDot) (by decide)
           have hLenTake : ((pls.take i.toNat).map fPl).length = i.toNat := by
-            rw [List.length_map, List.length_take_of_le (by omega)]
+            rw [List.length_map, List.length_take_of_le (Nat.le_of_lt hiLt)]
           have hMem' : (XformPlaneArrayAt dstPtr ((pls.take i.toNat).map fPl) ⋆
               XformPlaneSlots (dstPtr + BitVec.ofNat 64
                 (64 * ((pls.take i.toNat).map fPl).length)) (pls.length - i.toNat) ⋆ Eq mR) ml := by
             rwa [hLenTake]
           obtain ⟨ok0, ok1, ok2, ok3, ok4, ok5, ok6, ok7, hNextMem⟩ :=
-            xformPlaneSlots_append_one (by omega) (fPl (pls[i.toNat]'hiLt))
-              haR hbR hcR hdR (by dsimp only [fPl, xformShiftPlane]; unfold xformInI64Range; omega)
-              copyBv.isLt hSfidLt (by dsimp only [fPl, xformShiftPlane]; decide) hMem'
-          rw [hLenTake] at ok0 ok1 ok2 ok3 ok4 ok5 ok6 ok7 hNextMem
-          rw [← bv64_mul64_xp] at ok0 ok1 ok2 ok3 ok4 ok5 ok6 ok7 hNextMem
+            xformPlaneSlots_append_one (Nat.sub_pos_of_lt hiLt) (fPl (pls[i.toNat]'hiLt))
+              haR hbR hcR hdR (⟨by decide, by decide⟩ : xformInI64Range 1)
+              copyBv.isLt hSfidLt (by decide : 0 < 2 ^ 64) hMem'
+          rw [hLenTake, ← bv64_mul64_xp] at ok0 ok1 ok2 ok3 ok4 ok5 ok6 ok7 hNextMem
           have hTakeSnoc : (pls.take (i.toNat + 1)).map fPl =
               (pls.take i.toNat).map fPl ++ [fPl (pls[i.toNat]'hiLt)] := by
             rw [List.take_succ_eq_append_getElem hiLt, List.map_append, List.map_singleton]
-          have hSub : pls.length - i.toNat - 1 = pls.length - (i.toNat + 1) := by omega
           sym =>
             fsteps_nogrp; ftactic => apply wp_load64_xp lpa
             fsteps_nogrp; ftactic => apply wp_load64_xp lpb
@@ -1439,22 +1424,21 @@ public theorem brep_xform_shift_copy_planes_wp (Γ : Env) :
             fsteps_nogrp; ftactic => apply wp_store64_xp ok1
             fsteps_nogrp; ftactic => apply wp_store64_xp ok2
             fsteps_nogrp; ftactic =>
-              apply wp_store64_eq_w
-                (v' := BitVec.ofInt 64 (fPl (pls[i.toNat]'hiLt)).d) (by
-                  rw [hSxBv, hSyBv, hSzBv]
-                  simp only [bv64_ofInt_mul_xp, bv64_ofInt_add_xp, bv64_ofInt_sub_xp]; rfl) ok3
+              apply wp_store64_eq_w (v' := BitVec.ofInt 64 (fPl (pls[i.toNat]'hiLt)).d)
+                (by rw [hSxBv, hSyBv, hSzBv]; simp only [bv64_ofInt_mul_xp, bv64_ofInt_add_xp,
+                  bv64_ofInt_sub_xp]; rfl) ok3
             fsteps_nogrp; ftactic => apply wp_store64_xp ok4
-            fsteps_nogrp; ftactic =>
-              apply wp_store64_eq_w (bv64_ofNat_toNat_eq_xp copyBv).symm ok5
+            fsteps_nogrp; ftactic => apply wp_store64_eq_w (bv64_ofNat_toNat_eq_xp copyBv).symm ok5
             fsteps_nogrp; ftactic => apply wp_store64_xp ok6
             fsteps_nogrp; ftactic => apply wp_store64_xp ok7
             fsteps_nogrp
-            · ftactic => omega
+            · ftactic => exact loop_dec_w hiLt hi1Nat
             · ftactic =>
-                refine ⟨by omega, ?_⟩
-                rw [hi1Nat, hTakeSnoc]; rw [hSub] at hNextMem; exact hNextMem
+                rw [hi1Nat, hTakeSnoc]; rw [Nat.sub_sub] at hNextMem
+                exact ⟨Nat.succ_le_of_lt hiLt, hNextMem⟩
         · ftactic =>
-          have hiEq : i.toNat = pls.length := by omega
+          rw [hMod] at hc
+          have hiEq : i.toNat = pls.length := Nat.le_antisymm hiLe (Nat.not_lt.mp hc)
           rw [hiEq, List.take_length, Nat.sub_self] at hMem
           simp only [XformPlaneSlots] at hMem
           exact hQ.val ml (sep_eq_mem_weaken hRm (by fperm hMem))
@@ -1462,9 +1446,10 @@ public theorem brep_xform_shift_copy_planes_wp (Γ : Env) :
 private theorem linear_step_prod_i64 {nc : Nat} {d : Int}
     (hNc : nc ≤ xformMaxCopies) (hd : xformInCoordBound d) :
     xformInI64Range (((nc - 1 : Nat) : Int) * d) := by
-  have h1 : xformInCoordBound ((nc - 1 : Nat) : Int) := by
-    unfold xformMaxCopies at hNc; unfold xformInCoordBound xformCoordBound; omega
-  have := xform_coord_prod_bound h1 hd; unfold xformInI64Range; omega
+  have h1 : xformInCoordBound ((nc - 1 : Nat) : Int) :=
+    ⟨Int.le_trans (by decide) (Int.natCast_nonneg _),
+     Int.le_trans (Int.ofNat_le.mpr (Nat.le_trans (Nat.sub_le nc 1) hNc)) (by decide)⟩
+  exact inI64_of_bounds_w (xform_coord_prod_bound h1 hd) (by decide)
 
 private theorem bv64_nc_sub_d_eq {nCpBv dBv : BitVec 64} (hPos : 1 ≤ nCpBv.toNat) :
     nCpBv * dBv - dBv = BitVec.ofInt 64 (((nCpBv.toNat - 1 : Nat) : Int) * dBv.toInt) := by
@@ -1472,8 +1457,7 @@ private theorem bv64_nc_sub_d_eq {nCpBv dBv : BitVec 64} (hPos : 1 ≤ nCpBv.toN
     rw [← bv64_ofNat_eq_ofInt_xp]; exact bv64_ofNat_toNat_eq_xp nCpBv
   have hAlg : ((nCpBv.toNat - 1 : Nat) : Int) * dBv.toInt =
       (nCpBv.toNat : Int) * dBv.toInt - dBv.toInt := by
-    have h1 : ((nCpBv.toNat - 1 : Nat) : Int) = (nCpBv.toNat : Int) - 1 := by omega
-    rw [h1, Int.sub_mul, Int.one_mul]
+    rw [Int.ofNat_sub hPos, Int.natCast_one, Int.sub_mul, Int.one_mul]
   rw [hAlg]
   simp only [← bv64_ofInt_sub_xp, ← bv64_ofInt_mul_xp, hNc, BitVec.ofInt_toInt]
 
@@ -1485,6 +1469,13 @@ private theorem bv64_nc_sub_d_toNat {nCpBv dBv : BitVec 64} (hPos : 1 ≤ nCpBv.
   rw [← bv64_nc_sub_d_eq hPos]
   simp only [BitVec.toNat_sub, BitVec.toNat_mul, Nat.mod_add_mod, Nat.add_mod_mod]
 
+private theorem fail5_mod_r {a b lim : Nat} {P : Prop} {OkM : Mem 64 → Prop}
+    {Q : Cont [i64]} {m : Mem 64} (hb : b < 2 ^ 64) (hab : a * b < 2 ^ 64)
+    (hc : lim < a * (b % 2 ^ 64) % 2 ^ 64) (hGe : P → a * b ≤ lim)
+    (hQ : XpHoldQ (∀ rc m', (rc = 1#64 ∨ rc = 5#64 ∨ rc = 6#64) → (rc = 1#64 ↔ P) →
+      (rc = 1#64 → OkM m') → (rc ≠ 1#64 → m' = m) → Q (rc, ()) m')) : Q (5#64, ()) m :=
+  fail5_sh_post (fun h => Nat.not_lt_of_ge (hGe h) (nat_mul_mod_r hb hab ▸ hc)) hQ
+
 public theorem brep_xform_produce_linear_array_wp (Γ : Env)
     (hWT : Γ.Has "brep_xform_check_shell_watertight" brepXformCheckShellWatertightSpec)
     (hVWf : Γ.Has "brep_xform_check_verts_wf" brepXformCheckVertsWfSpec)
@@ -1494,26 +1485,23 @@ public theorem brep_xform_produce_linear_array_wp (Γ : Env)
     (hEmit : Γ.Has "brep_xform_emit_he_copy" brepXformEmitHeCopySpec) :
     ∀ xs m Q X, brepXformProduceLinearArraySpec xs m Q X →
       Func.wp Γ brep_xform_produce_linear_array.body xs m Q X := by
-  dsimp [brep_xform_produce_linear_array]
+  dsimp only [brep_xform_produce_linear_array]
   rintro ⟨srcPtr, dxBv, dyBv, dzBv, nCpBv, outPtr, ⟨⟩⟩ m Q X
     ⟨vs, pls, hes, nE, vOutPtr, pOutPtr, hOutPtr, capV, nV0, capF, nF0, capH, nH0, nE0,
      pad0, ds0, R, hCapVLt, hCapFLt, hCapHLt, hm, hRoR, hQ0⟩
   dsimp only at hQ0
   have hQ : XpHoldQ _ := ⟨hQ0⟩; clear hQ0
   let dx := dxBv.toInt; let dy := dyBv.toInt; let dz := dzBv.toInt; let nc := nCpBv.toNat
-  have hmSp : ((XformShellOutAt outPtr vOutPtr pOutPtr hOutPtr capV nV0 capF nF0 capH nH0 nE0 ds0
-      pad0 ⋆ XformVertSlots vOutPtr capV ⋆ XformPlaneSlots pOutPtr capF ⋆
-      XformHeSlots hOutPtr capH) ⋆ R) m := by fperm hm
+  let hdr := XformShellOutAt outPtr vOutPtr pOutPtr hOutPtr
+    capV nV0 capF nF0 capH nH0 nE0 ds0 pad0
+  let sSlots := XformVertSlots vOutPtr capV ⋆ XformPlaneSlots pOutPtr capF ⋆
+    XformHeSlots hOutPtr capH
+  have hmSp : ((hdr ⋆ sSlots) ⋆ R) m := by fperm hm
   obtain ⟨mP, mR, hu, hdj, hPm, hRm⟩ := sep_iff.mp hmSp
-  have hmEq : ((XformShellOutAt outPtr vOutPtr pOutPtr hOutPtr capV nV0 capF nF0 capH nH0 nE0 ds0
-      pad0 ⋆ XformVertSlots vOutPtr capV ⋆ XformPlaneSlots pOutPtr capF ⋆
-      XformHeSlots hOutPtr capH) ⋆ Eq mR) m := sep_iff.mpr ⟨mP, mR, hu, hdj, hPm, rfl⟩
-  have hEqR0 : (Eq mR ⋆ (XformShellOutAt outPtr vOutPtr pOutPtr hOutPtr capV nV0 capF nF0 capH nH0
-      nE0 ds0 pad0 ⋆ XformVertSlots vOutPtr capV ⋆ XformPlaneSlots pOutPtr capF ⋆
-      XformHeSlots hOutPtr capH)) m := by fperm hmEq
-  have hSh0 := hRoR mR hRm
+  have hmEq : ((hdr ⋆ sSlots) ⋆ Eq mR) m := sep_iff.mpr ⟨mP, mR, hu, hdj, hPm, rfl⟩
+  have hEqR0 : (Eq mR ⋆ (hdr ⋆ sSlots)) m := by fperm hmEq
   obtain ⟨vInPtr, pInPtr, hInPtr, _, hNE64, _, hLvIn0, hLnV0, hLpIn0, hLnF0, hLhIn0, hLnH0, hLnE0,
-    _, hVRo0, hPRo0, hHRo0⟩ := hSh0
+    _, hVRo0, hPRo0, hHRo0⟩ := hRoR mR hRm
   have lvIn := loadVal_frame hEqR0 hLvIn0; have lnV := loadVal_frame hEqR0 hLnV0
   have lpIn := loadVal_frame hEqR0 hLpIn0; have lnF := loadVal_frame hEqR0 hLnF0
   have lhIn := loadVal_frame hEqR0 hLhIn0; have lnH := loadVal_frame hEqR0 hLnH0
@@ -1523,30 +1511,24 @@ public theorem brep_xform_produce_linear_array_wp (Γ : Env)
   have hHRo := xformHeRoArrayAt_frame (R := Eq mR) hmEq (fun _ h => h ▸ hHRo0)
   obtain ⟨hCapV64, hCapF64, hCapH64, _, lOutV, lCapV, lOutP, lCapF, lOutH, lCapH⟩ :=
     xformShellOutAt_loads (fperm% hm : (XformShellOutAt outPtr _ _ _ _ _ _ _ _ _ _ _ _ ⋆ _) m)
-  have hMaxN : (0x0FFFFFFF : BitVec 64).toNat = xformMaxCount := rfl
-  have hMaxC : (4096 : BitVec 64).toNat = xformMaxCopies := rfl
+  have hVLt := Nat.lt_trans (k := 2 ^ 64) hVRo0.1 (by decide)
+  have hPLt := Nat.lt_trans (k := 2 ^ 64) hPRo0.1 (by decide)
+  have hHLt := Nat.lt_trans (k := 2 ^ 64) hHRo0.1 (by decide)
   have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-  have h1N : BitVec.toNat (1 : BitVec 64) = 1 := rfl
-  have hLenV64 := bv64_ofNat_toNat_xp (n := vs.length) (by have := hVRo.1; omega)
-  have hLenF64 := bv64_ofNat_toNat_xp (n := pls.length) (by have := hPRo.1; omega)
-  have hLenH64 := bv64_ofNat_toNat_xp (n := hes.length) (by have := hHRo.1; omega)
-  have hCapVToN := bv64_ofNat_toNat_xp hCapV64; have hCapFToN := bv64_ofNat_toNat_xp hCapF64
-  have hCapHToN := bv64_ofNat_toNat_xp hCapH64; have hNEToN := bv64_ofNat_toNat_xp hNE64
-  unfold Func.wp brep_xform_produce_linear_array_body
+  have hLenV64 := bv64_ofNat_toNat_xp hVLt; have hLenF64 := bv64_ofNat_toNat_xp hPLt
+  have hNEToN := bv64_ofNat_toNat_xp hNE64
+  dsimp only [Func.wp, brep_xform_produce_linear_array_body]
   sym =>
     fsteps_nogrp
-    · ftactic =>
-        have h0 : nc = 0 := congrArg BitVec.toNat hc
-        exact fail6_sh_post (fun h => by have := h.1.1; omega) hQ
-    · ftactic => exact fail6_sh_post (fun h => by have := h.1.2.1; omega) hQ
+    · ftactic => exact fail6_sh_post (fun h => Nat.ne_of_gt h.1.1 (congrArg BitVec.toNat hc)) hQ
+    · ftactic => exact fail6_sh_post (fun h => Nat.not_le_of_gt hc h.1.2.1) hQ
     · ftactic => exact fail6_sh_post (fun h => bv64_bv_coord_fail_xp hc h.1.2.2.1) hQ
     · ftactic => exact fail6_sh_post (fun h => bv64_bv_coord_fail_xp hc h.1.2.2.2.1) hQ
     · ftactic => exact fail6_sh_post (fun h => bv64_bv_coord_fail_xp hc h.1.2.2.2.2.1) hQ
     ftactic =>
     rename_i hNcNz hNcLe hDxOk hDyOk
-    have hNcPos : 1 ≤ nc := by
-      have h0 : nc ≠ 0 := fun h => hNcNz (BitVec.eq_of_toNat_eq h); omega
-    have hNcMax : nc ≤ xformMaxCopies := by omega
+    have hNcPos : 1 ≤ nc := pos_of_bv_ne0 hNcNz
+    have hNcMax : nc ≤ xformMaxCopies := Nat.not_lt.mp hNcLe
     have hdxB := bv64_bv_coord_ok_xp hDxOk; have hdyB := bv64_bv_coord_ok_xp hDyOk
     have hdzB := bv64_bv_coord_ok_xp hc
     have hMaxDxR := linear_step_prod_i64 hNcMax hdxB
@@ -1557,15 +1539,12 @@ public theorem brep_xform_produce_linear_array_wp (Γ : Env)
     · rintro _Jnz ⟨⟩ mJ ⟨rfl, hStepNz⟩
       sym =>
         fsteps_nogrp
-        · ftactic =>
-            rw [← bv64_nc_sub_d_toNat hNcPos] at hc
-            exact fail6_sh_post (fun h => bv64_coord_fail_xp hMaxDxR hc h.1.2.2.2.2.2.2.1) hQ
-        · ftactic =>
-            rw [← bv64_nc_sub_d_toNat hNcPos] at hc
-            exact fail6_sh_post (fun h => bv64_coord_fail_xp hMaxDyR hc h.1.2.2.2.2.2.2.2.1) hQ
-        · ftactic =>
-            rw [← bv64_nc_sub_d_toNat hNcPos] at hc
-            exact fail6_sh_post (fun h => bv64_coord_fail_xp hMaxDzR hc h.1.2.2.2.2.2.2.2.2) hQ
+        · ftactic => rw [← bv64_nc_sub_d_toNat hNcPos] at hc; exact (fail6_sh_post
+            (fun h => bv64_coord_fail_xp hMaxDxR hc h.1.2.2.2.2.2.2.1) hQ)
+        · ftactic => rw [← bv64_nc_sub_d_toNat hNcPos] at hc; exact (fail6_sh_post
+            (fun h => bv64_coord_fail_xp hMaxDyR hc h.1.2.2.2.2.2.2.2.1) hQ)
+        · ftactic => rw [← bv64_nc_sub_d_toNat hNcPos] at hc; exact (fail6_sh_post
+            (fun h => bv64_coord_fail_xp hMaxDzR hc h.1.2.2.2.2.2.2.2.2) hQ)
         ftactic =>
         rename_i hMxOk hMyOk
         rw [← bv64_nc_sub_d_toNat hNcPos] at hMxOk hMyOk hc
@@ -1589,26 +1568,14 @@ public theorem brep_xform_produce_linear_array_wp (Γ : Env)
           sym =>
             fsteps_nogrp
             · ftactic => exact fail6_sh_post (fun h => hc (hIffWT.mpr h.2.1)) hQ
-            · ftactic =>
-                rename_i hRc1; have hWTok := hIffWT.mp hRc1
-                have hTotV64 := nat_mul_lt64_of_max hNcMax hWTok.2.2.2.1
-                rw [nat_mul_mod_r (by have := hVRo0.1; omega) hTotV64, hMaxN] at hc
-                exact fail5_sh_post (fun h => Nat.not_lt_of_ge h.2.2.1 hc) hQ
-            · ftactic =>
-                rename_i hRc1 _; have hWTok := hIffWT.mp hRc1
-                have hTotF64 := nat_mul_lt64_of_max hNcMax hWTok.2.2.2.2.2.1
-                rw [nat_mul_mod_r (by have := hPRo0.1; omega) hTotF64, hMaxN] at hc
-                exact fail5_sh_post (fun h => Nat.not_lt_of_ge h.2.2.2.1 hc) hQ
-            · ftactic =>
-                rename_i hRc1 _ _; have hWTok := hIffWT.mp hRc1
-                have hTotH64 := nat_mul_lt64_of_max hNcMax hWTok.2.1
-                rw [nat_mul_mod_r (by have := hHRo0.1; omega) hTotH64, hMaxN] at hc
-                exact fail5_sh_post (fun h => Nat.not_lt_of_ge h.2.2.2.2.1 hc) hQ
-            · ftactic =>
-                rename_i hRc1 _ _ _; have hWTok := hIffWT.mp hRc1
-                have hTotE64 := nat_mul_lt64_of_max hNcMax hWTok.2.2.2.2.2.2.2.1
-                rw [nat_mul_mod_r hNE64 hTotE64, hMaxN] at hc
-                exact fail5_sh_post (fun h => Nat.not_lt_of_ge h.2.2.2.2.2.1 hc) hQ
+            · ftactic => rename_i r1; exact (fail5_mod_r hVLt
+                (nat_mul_lt64_of_max hNcMax (hIffWT.mp r1).2.2.2.1) hc (·.2.2.1) hQ)
+            · ftactic => rename_i r1 _; exact (fail5_mod_r hPLt
+                (nat_mul_lt64_of_max hNcMax (hIffWT.mp r1).2.2.2.2.2.1) hc (·.2.2.2.1) hQ)
+            · ftactic => rename_i r1 _ _; exact (fail5_mod_r hHLt
+                (nat_mul_lt64_of_max hNcMax (hIffWT.mp r1).2.1) hc (·.2.2.2.2.1) hQ)
+            · ftactic => rename_i r1 _ _ _; exact (fail5_mod_r hNE64
+                (nat_mul_lt64_of_max hNcMax (hIffWT.mp r1).2.2.2.2.2.2.2.1) hc (·.2.2.2.2.2.1) hQ)
             ftactic =>
             rename_i hRc1 hTVh hTFh hTHh
             have hWTok := hIffWT.mp hRc1
@@ -1617,60 +1584,42 @@ public theorem brep_xform_produce_linear_array_wp (Γ : Env)
             have hTotF64 := nat_mul_lt64_of_max hNcMax hWTok.2.2.2.2.2.1
             have hTotH64 := nat_mul_lt64_of_max hNcMax hWTok.2.1
             have hTotE64 := nat_mul_lt64_of_max hNcMax hWTok.2.2.2.2.2.2.2.1
-            have hMulV : nCpBv * BitVec.ofNat 64 vs.length = BitVec.ofNat 64 (nc * vs.length) := by
-              rw [hNcEq, bv64_mul_ofNat_xp nCpBv.isLt (by have := hVRo0.1; omega) hTotV64]
-            have hMulF :
-                nCpBv * BitVec.ofNat 64 pls.length = BitVec.ofNat 64 (nc * pls.length) := by
-              rw [hNcEq, bv64_mul_ofNat_xp nCpBv.isLt (by have := hPRo0.1; omega) hTotF64]
-            have hMulH :
-                nCpBv * BitVec.ofNat 64 hes.length = BitVec.ofNat 64 (nc * hes.length) := by
-              rw [hNcEq, bv64_mul_ofNat_xp nCpBv.isLt (by have := hHRo0.1; omega) hTotH64]
-            have hMulE : nCpBv * BitVec.ofNat 64 nE = BitVec.ofNat 64 (nc * nE) := by
-              rw [hNcEq, bv64_mul_ofNat_xp nCpBv.isLt hNE64 hTotE64]
-            have hTVM : nc * vs.length ≤ xformMaxCount := by
-              rw [nat_mul_mod_r (by have := hVRo0.1; omega) hTotV64, hMaxN] at hTVh
-              exact Nat.le_of_not_lt hTVh
-            have hTFM : nc * pls.length ≤ xformMaxCount := by
-              rw [nat_mul_mod_r (by have := hPRo0.1; omega) hTotF64, hMaxN] at hTFh
-              exact Nat.le_of_not_lt hTFh
-            have hTHM : nc * hes.length ≤ xformMaxCount := by
-              rw [nat_mul_mod_r (by have := hHRo0.1; omega) hTotH64, hMaxN] at hTHh
-              exact Nat.le_of_not_lt hTHh
-            have hTEM : nc * nE ≤ xformMaxCount := by
-              rw [nat_mul_mod_r hNE64 hTotE64, hMaxN] at hc; exact Nat.le_of_not_lt hc
+            have hMulV : nCpBv * BitVec.ofNat 64 vs.length = BitVec.ofNat 64 (nc * vs.length) :=
+              hNcEq ▸ bv64_mul_ofNat_xp nCpBv.isLt hVLt hTotV64
+            have hMulF : nCpBv * BitVec.ofNat 64 pls.length = BitVec.ofNat 64 (nc * pls.length) :=
+              hNcEq ▸ bv64_mul_ofNat_xp nCpBv.isLt hPLt hTotF64
+            have hMulH : nCpBv * BitVec.ofNat 64 hes.length = BitVec.ofNat 64 (nc * hes.length) :=
+              hNcEq ▸ bv64_mul_ofNat_xp nCpBv.isLt hHLt hTotH64
+            have hMulE : nCpBv * BitVec.ofNat 64 nE = BitVec.ofNat 64 (nc * nE) :=
+              hNcEq ▸ bv64_mul_ofNat_xp nCpBv.isLt hNE64 hTotE64
+            have hTVM := Nat.le_of_not_lt (nat_mul_mod_r hVLt hTotV64 ▸ hTVh)
+            have hTFM := Nat.le_of_not_lt (nat_mul_mod_r hPLt hTotF64 ▸ hTFh)
+            have hTHM := Nat.le_of_not_lt (nat_mul_mod_r hHLt hTotH64 ▸ hTHh)
+            have hTEM := Nat.le_of_not_lt (nat_mul_mod_r hNE64 hTotE64 ▸ hc)
             sym =>
               fsteps_nogrp; ftactic => apply wp_load64_xp lCapV
               fsteps_nogrp
-              · ftactic =>
-                  rw [nat_mul_mod_r (by have := hVRo0.1; omega) hTotV64,
-                    Nat.mod_eq_of_lt hCapV64] at hc
-                  exact fail5_sh_post (fun h => Nat.not_lt_of_ge h.2.2.2.2.2.2.1 hc) hQ
+              · ftactic => rw [Nat.mod_eq_of_lt hCapV64] at hc; exact (
+                  fail5_mod_r hVLt hTotV64 hc (·.2.2.2.2.2.2.1) hQ)
               ftactic =>
-              have hCV : nc * vs.length ≤ capV := by
-                rw [nat_mul_mod_r (by have := hVRo0.1; omega) hTotV64,
-                  Nat.mod_eq_of_lt hCapV64] at hc; exact Nat.le_of_not_lt hc
+              rw [Nat.mod_eq_of_lt hCapV64] at hc
+              have hCV := Nat.le_of_not_lt (nat_mul_mod_r hVLt hTotV64 ▸ hc)
               sym =>
                 fsteps_nogrp; ftactic => apply wp_load64_xp lCapF
                 fsteps_nogrp
-                · ftactic =>
-                    rw [nat_mul_mod_r (by have := hPRo0.1; omega) hTotF64,
-                      Nat.mod_eq_of_lt hCapF64] at hc
-                    exact fail5_sh_post (fun h => Nat.not_lt_of_ge h.2.2.2.2.2.2.2.1 hc) hQ
+                · ftactic => rw [Nat.mod_eq_of_lt hCapF64] at hc; exact (
+                    fail5_mod_r hPLt hTotF64 hc (·.2.2.2.2.2.2.2.1) hQ)
                 ftactic =>
-                have hCF : nc * pls.length ≤ capF := by
-                  rw [nat_mul_mod_r (by have := hPRo0.1; omega) hTotF64,
-                    Nat.mod_eq_of_lt hCapF64] at hc; exact Nat.le_of_not_lt hc
+                rw [Nat.mod_eq_of_lt hCapF64] at hc
+                have hCF := Nat.le_of_not_lt (nat_mul_mod_r hPLt hTotF64 ▸ hc)
                 sym =>
                   fsteps_nogrp; ftactic => apply wp_load64_xp lCapH
                   fsteps_nogrp
-                  · ftactic =>
-                      rw [nat_mul_mod_r (by have := hHRo0.1; omega) hTotH64,
-                        Nat.mod_eq_of_lt hCapH64] at hc
-                      exact fail5_sh_post (fun h => Nat.not_lt_of_ge h.2.2.2.2.2.2.2.2.1 hc) hQ
+                  · ftactic => rw [Nat.mod_eq_of_lt hCapH64] at hc; exact (
+                      fail5_mod_r hHLt hTotH64 hc (·.2.2.2.2.2.2.2.2.1) hQ)
                   ftactic =>
-                  have hCH : nc * hes.length ≤ capH := by
-                    rw [nat_mul_mod_r (by have := hHRo0.1; omega) hTotH64,
-                      Nat.mod_eq_of_lt hCapH64] at hc; exact Nat.le_of_not_lt hc
+                  rw [Nat.mod_eq_of_lt hCapH64] at hc
+                  have hCH := Nat.le_of_not_lt (nat_mul_mod_r hHLt hTotH64 ▸ hc)
                   sym =>
                     fsteps_nogrp; ftactic => apply wp_load64_xp lvIn
                     fsteps_nogrp
@@ -1694,9 +1643,8 @@ public theorem brep_xform_produce_linear_array_wp (Γ : Env)
                         simp only [ne_eq] at hIffP
                         sym =>
                           fsteps_nogrp
-                          · ftactic =>
-                              exact fail6_sh_post
-                                (fun h => hc (hIffP.mpr h.2.2.2.2.2.2.2.2.2.2)) hQ
+                          · ftactic => exact fail6_sh_post (fun h =>
+                              hc (hIffP.mpr h.2.2.2.2.2.2.2.2.2.2)) hQ
                           ftactic =>
                           have hPWfOk := hIffP.mp hc
                           sym =>
@@ -1705,8 +1653,6 @@ public theorem brep_xform_produce_linear_array_wp (Γ : Env)
                             fsteps_nogrp; ftactic => apply wp_load64_xp lOutH
                             fsteps_nogrp
                             ftactic =>
-                            let hdr := XformShellOutAt outPtr vOutPtr pOutPtr hOutPtr
-                              capV nV0 capF nF0 capH nH0 nE0 ds0 pad0
                             let vA (j : Nat) := XformVertArrayAt vOutPtr
                               (xformLinearArrayVerts vs dx dy dz j)
                             let vS (j : Nat) := XformVertSlots
@@ -1728,8 +1674,9 @@ public theorem brep_xform_produce_linear_array_wp (Γ : Env)
                                 (hdr ⋆ vA k.toNat ⋆ vS k.toNat ⋆ pA k.toNat ⋆ pS k.toNat ⋆
                                  hA k.toNat ⋆ hS k.toNat ⋆ Eq mR) ml)
                               (μ := fun (k, ()) => nc - k.toNat)
-                            · fjump; refine ⟨by omega, ?_⟩
-                              dsimp only [hdr, vA, vS, pA, pS, hA, hS]
+                            · fjump; refine ⟨Nat.zero_le _, ?_⟩
+                              dsimp only [sSlots] at hmEq
+                              dsimp only [vA, vS, pA, pS, hA, hS]
                               simp only [h0N, xformLinearArrayVerts, xformLinearArrayPlanes,
                                 xformArrayHes, XformVertArrayAt, XformPlaneArrayAt,
                                 XformHeArrayAt, Nat.zero_mul, Nat.mul_zero, BitVec.add_zero,
@@ -1738,43 +1685,32 @@ public theorem brep_xform_produce_linear_array_wp (Γ : Env)
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
-                                  have hkLt : k.toNat < nc := by omega
-                                  have hk1Nat := bv64_add1_toNat_xp (x := k)
-                                    (by unfold xformMaxCopies at hNcMax; omega)
-                                  have hk1V := Nat.le_trans
-                                    (Nat.mul_le_mul_right _ (show k.toNat + 1 ≤ nc by omega)) hCV
-                                  have hk1F := Nat.le_trans
-                                    (Nat.mul_le_mul_right _ (show k.toNat + 1 ≤ nc by omega)) hCF
-                                  have hk1H := Nat.le_trans
-                                    (Nat.mul_le_mul_right _ (show k.toNat + 1 ≤ nc by omega)) hCH
+                                  have hkLt : k.toNat < nc := hc
+                                  have hk1Nat := bv64_inc_w hkLt nCpBv.isLt
+                                  have hk1Le := Nat.succ_le_of_lt hkLt
+                                  have hk1V := Nat.le_trans (Nat.mul_le_mul_right _ hk1Le) hCV
+                                  have hk1F := Nat.le_trans (Nat.mul_le_mul_right _ hk1Le) hCF
+                                  have hk1H := Nat.le_trans (Nat.mul_le_mul_right _ hk1Le) hCH
                                   have lvInK := loadVal_sep7_eq hMem hLvIn0
-                                  have hSpV : vS k.toNat =
-                                      (XformVertSlots (vOutPtr +
-                                         BitVec.ofNat 64 (32 * (k.toNat * vs.length))) vs.length ⋆
-                                       vS (k.toNat + 1)) := xformVertSlots_split_k hk1V
-                                  rw [hSpV] at hMem
+                                  rw [show vS k.toNat = _ from xformVertSlots_split_k hk1V] at hMem
                                   have hSxK := xform_linear_step_k_bound hkLt hMxB
                                   have hSyK := xform_linear_step_k_bound hkLt hMyB
                                   have hSzK := xform_linear_step_k_bound hkLt hMzB
                                   have hKm : ∀ (d : BitVec 64),
                                       xformInCoordBound ((k.toNat : Int) * d.toInt) →
                                       (k * d).toInt = (k.toNat : Int) * d.toInt := fun d hB => by
-                                    rw [← bv64_ofInt_toInt_xp (v := (k.toNat : Int) * d.toInt) (by
-                                      unfold xformInCoordBound xformCoordBound at hB
-                                      unfold xformInI64Range; omega)]
+                                    rw [← bv64_ofInt_toInt_xp (inI64_of_bounds_w hB (by decide))]
                                     congr 1
                                     simp only [← bv64_ofInt_mul_xp, BitVec.ofInt_toInt,
                                       ← bv64_ofNat_eq_ofInt_xp, bv64_ofNat_toNat_eq_xp]
-                                  have hkDx := hKm dxBv hSxK
-                                  have hkDy := hKm dyBv hSyK
+                                  have hkDx := hKm dxBv hSxK; have hkDy := hKm dyBv hSyK
                                   have hkDz := hKm dzBv hSzK
                                   sym =>
                                     fsteps_nogrp; ftactic => apply wp_load64_xp lvInK
                                     fsteps_nogrp
                                     ftactic =>
-                                    rw [bv64_ptr_kn32 (by have := hVRo0.1; omega)
-                                      (Nat.lt_of_le_of_lt
-                                        (Nat.mul_le_mul_right _ (Nat.le_of_lt hkLt)) hTotV64)]
+                                    rw [bv64_ptr_kn32 hVLt (Nat.lt_of_le_of_lt
+                                      (Nat.mul_le_mul_right _ (Nat.le_of_lt hkLt)) hTotV64)]
                                     apply wp_call_of_spec; apply hShV
                                     dsimp only [vals, Arg.val, brepXformShiftCopyVertsSpec]
                                     refine ⟨vs,
@@ -1796,24 +1732,19 @@ public theorem brep_xform_produce_linear_array_wp (Γ : Env)
                                     have hm1' : (hdr ⋆ vA (k.toNat + 1) ⋆ vS (k.toNat + 1) ⋆
                                         pA k.toNat ⋆ pS k.toNat ⋆ hA k.toNat ⋆ hS k.toNat ⋆
                                         Eq mR) m1 := by rw [← hJV]; fperm hm1
-                                    have hSpP : pS k.toNat =
-                                        (XformPlaneSlots (pOutPtr +
-                                           BitVec.ofNat 64 (64 * (k.toNat * pls.length)))
-                                           pls.length ⋆
-                                         pS (k.toNat + 1)) := xformPlaneSlots_split_k hk1F
-                                    rw [hSpP] at hm1'
+                                    rw [show pS k.toNat = _ from xformPlaneSlots_split_k hk1F]
+                                      at hm1'
                                     sym =>
                                       fsteps_nogrp
                                       ftactic =>
-                                      rw [bv64_ptr_kn64 (by have := hPRo0.1; omega)
-                                        (Nat.lt_of_le_of_lt
-                                          (Nat.mul_le_mul_right _ (Nat.le_of_lt hkLt)) hTotF64)]
+                                      rw [bv64_ptr_kn64 hPLt (Nat.lt_of_le_of_lt
+                                        (Nat.mul_le_mul_right _ (Nat.le_of_lt hkLt)) hTotF64)]
                                       apply wp_call_of_spec; apply hShP
                                       dsimp only [vals, Arg.val, brepXformShiftCopyPlanesSpec]
                                       refine ⟨vs, pls, hes, nE,
                                         ((hdr ⋆ vA (k.toNat + 1) ⋆ vS (k.toNat + 1) ⋆ pA k.toNat ⋆
                                           pS (k.toNat + 1) ⋆ hA k.toNat ⋆ hS k.toNat) ⋆ Eq mR),
-                                        hPWfOk, by omega, hdxB, hdyB,
+                                        hPWfOk, Nat.lt_of_lt_of_le hkLt hNcMax, hdxB, hdyB,
                                         hdzB, hSxK, hSyK, hSzK, by fperm hm1',
                                         fun _ h => xformShellInRoAt_frame h
                                           (fun _ h0 => h0 ▸ hRoR mR hRm),
@@ -1829,30 +1760,23 @@ public theorem brep_xform_produce_linear_array_wp (Γ : Env)
                                       have hm2' : (hdr ⋆ vA (k.toNat + 1) ⋆ vS (k.toNat + 1) ⋆
                                           pA (k.toNat + 1) ⋆ pS (k.toNat + 1) ⋆ hA k.toNat ⋆
                                           hS k.toNat ⋆ Eq mR) m2 := by rw [← hJP]; fperm hm2
-                                      have hSpH : hS k.toNat =
-                                          (XformHeSlots (hOutPtr +
-                                             BitVec.ofNat 64 (64 * (k.toNat * hes.length)))
-                                             hes.length ⋆
-                                           hS (k.toNat + 1)) := xformHeSlots_split_k hk1H
-                                      rw [hSpH] at hm2'
+                                      rw [show hS k.toNat = _ from xformHeSlots_split_k hk1H]
+                                        at hm2'
                                       sym =>
                                         fsteps_nogrp
                                         ftactic =>
-                                        rw [bv64_ptr_kn64 (by have := hHRo0.1; omega)
-                                          (Nat.lt_of_le_of_lt
-                                            (Nat.mul_le_mul_right _ (Nat.le_of_lt hkLt)) hTotH64)]
+                                        rw [bv64_ptr_kn64 hHLt (Nat.lt_of_le_of_lt
+                                          (Nat.mul_le_mul_right _ (Nat.le_of_lt hkLt)) hTotH64)]
                                         apply wp_call_of_spec; apply hEmit
                                         dsimp only [vals, Arg.val, brepXformEmitHeCopySpec]
                                         refine ⟨vs, pls, hes, nE,
                                           ((hdr ⋆ vA (k.toNat + 1) ⋆ vS (k.toNat + 1) ⋆
                                             pA (k.toNat + 1) ⋆ pS (k.toNat + 1) ⋆ hA k.toNat ⋆
                                             hS (k.toNat + 1)) ⋆ Eq mR),
-                                          hWTok,
-                                          nat_mul_succ_lt64 hkLt hTotV64,
+                                          hWTok, nat_mul_succ_lt64 hkLt hTotV64,
                                           nat_mul_succ_lt64 hkLt hTotF64,
                                           nat_mul_succ_lt64 hkLt hTotH64,
-                                          nat_mul_succ_lt64 hkLt hTotE64,
-                                          by fperm hm2',
+                                          nat_mul_succ_lt64 hkLt hTotE64, by fperm hm2',
                                           fun _ h => xformShellInRoAt_frame h
                                             (fun _ h0 => h0 ▸ hRoR mR hRm),
                                           fun m3 hm3 => ?_⟩
@@ -1866,19 +1790,19 @@ public theorem brep_xform_produce_linear_array_wp (Γ : Env)
                                           rw [xformHeArrayAt_append, xformArrayHes_length]
                                         sym =>
                                           fsteps_nogrp
-                                          · ftactic => omega
+                                          · ftactic => exact loop_dec_w hkLt hk1Nat
                                           · ftactic =>
-                                              refine ⟨by omega, ?_⟩
-                                              rw [hk1Nat, ← hJH]; fperm hm3
+                                              rw [hk1Nat, ← hJH]
+                                              exact ⟨hk1Le, by fperm hm3⟩
                                 · ftactic =>
-                                  have hkEq : k.toNat = nc := by omega
+                                  have hkEq : k.toNat = nc :=
+                                    Nat.le_antisymm hkLe (Nat.not_lt.mp hc)
                                   rw [hkEq] at hMem
                                   dsimp only [hdr, vA, vS, pA, pS, hA, hS] at hMem
                                   obtain ⟨ok1, ok2, ok3, ok4, ok5, hmF⟩ :=
                                     xformShellOutAt_store_counts (nc * vs.length)
                                       (nc * pls.length) (nc * hes.length) (nc * nE) 1
-                                      hTotV64 hTotF64 hTotH64 hTotE64
-                                      (by unfold xformInI64Range; omega)
+                                      hTotV64 hTotF64 hTotH64 hTotE64 ⟨by decide, by decide⟩
                                       (fperm% hMem :
                                         (XformShellOutAt outPtr _ _ _ _ _ _ _ _ _ _ _ _ ⋆ _) ml)
                                   sym =>
@@ -1908,23 +1832,20 @@ public theorem brep_xform_produce_linear_array_wp (Γ : Env)
             have hdy0 : dy = 0 := by rw [← BitVec.toInt_zero]; exact congrArg BitVec.toInt h0y
             have hdz0 : dz = 0 := by rw [← BitVec.toInt_zero]; exact congrArg BitVec.toInt h0z
             exact fail6_sh_post (fun h => by
-              rcases h.1.2.2.2.2.2.1 (by omega) with hx | hy | hz
+              rcases h.1.2.2.2.2.2.1 hGt1 with hx | hy | hz
               · exact hx hdx0
               · exact hy hdy0
               · exact hz hdz0) hQ
         · ftactic =>
-            refine ⟨rfl, fun _ => ?_⟩
-            apply Classical.byContradiction; intro hAll
-            exact hc ((bv64_or3_eq_zero_iff_xp dxBv dyBv dzBv).mpr
-              ⟨BitVec.eq_of_toInt_eq (by
-                 rw [BitVec.toInt_zero]; exact Classical.byContradiction fun h => hAll (Or.inl h)),
-               BitVec.eq_of_toInt_eq (by
-                 rw [BitVec.toInt_zero]
-                 exact Classical.byContradiction fun h => hAll (Or.inr (Or.inl h))),
-               BitVec.eq_of_toInt_eq (by
-                 rw [BitVec.toInt_zero]
-                 exact Classical.byContradiction fun h => hAll (Or.inr (Or.inr h)))⟩)
-        · ftactic => exact ⟨rfl, fun h => by omega⟩
+            refine ⟨rfl, fun _ => Classical.byContradiction fun hAll => hc
+              ((bv64_or3_eq_zero_iff_xp dxBv dyBv dzBv).mpr
+                ⟨BitVec.eq_of_toInt_eq (by rw [BitVec.toInt_zero]; exact
+                   Classical.byContradiction fun h => hAll (Or.inl h)),
+                 BitVec.eq_of_toInt_eq (by rw [BitVec.toInt_zero]; exact
+                   Classical.byContradiction fun h => hAll (Or.inr (Or.inl h))),
+                 BitVec.eq_of_toInt_eq (by rw [BitVec.toInt_zero]; exact
+                   Classical.byContradiction fun h => hAll (Or.inr (Or.inr h)))⟩)⟩
+        · ftactic => exact ⟨rfl, fun h => absurd h hc⟩
 
 /-! ## 5. `brep_xform_produce_polar_array_wp` (`11`) -/
 
@@ -1940,8 +1861,7 @@ private theorem planesWf_of_anyScaled {mats : List XformMat3Model} {pls : List X
     cases hAny : xformAnyScaled mats
     · rw [hAny] at hd; exact hd
     · rw [hAny] at hd; simp only [↓reduceIte] at hd
-      unfold xformInPlaneD26Bound xformPlaneD26Bound at hd
-      unfold xformInPlaneD38Bound xformPlaneD38Bound; omega
+      exact ⟨Int.le_trans (by decide) hd.1, Int.le_trans hd.2 (by decide)⟩
   · have hAnyT : xformAnyScaled mats = true := by
       unfold xformAnyScaled; rw [List.any_eq_true]
       exact ⟨mats[k]'hk, List.getElem_mem hk, by simp [hs]⟩
@@ -1955,6 +1875,13 @@ private theorem xformAnyScaled_take_succ (mats : List XformMat3Model) {k : Nat}
   rw [List.take_succ_eq_append_getElem hk, List.any_append, List.any_cons, List.any_nil,
     Bool.or_false]
 
+private theorem fail5_mod_lr {a b lim : Nat} {P : Prop} {OkM : Mem 64 → Prop}
+    {Q : Cont [i64]} {m : Mem 64} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) (hab : a * b < 2 ^ 64)
+    (hc : lim < a % 2 ^ 64 * (b % 2 ^ 64) % 2 ^ 64) (hGe : P → a * b ≤ lim)
+    (hQ : XpHoldQ (∀ rc m', (rc = 1#64 ∨ rc = 5#64 ∨ rc = 6#64) → (rc = 1#64 ↔ P) →
+      (rc = 1#64 → OkM m') → (rc ≠ 1#64 → m' = m) → Q (rc, ()) m')) : Q (5#64, ()) m :=
+  fail5_sh_post (fun h => Nat.not_lt_of_ge (hGe h) (nat_mod_mul_mod ha hb hab ▸ hc)) hQ
+
 public theorem brep_xform_produce_polar_array_wp (Γ : Env)
     (hDet : Γ.Has "brep_xform_mat_det_sign" brepXformMatDetSignSpec)
     (hWT : Γ.Has "brep_xform_check_shell_watertight" brepXformCheckShellWatertightSpec)
@@ -1965,7 +1892,7 @@ public theorem brep_xform_produce_polar_array_wp (Γ : Env)
     (hEmit : Γ.Has "brep_xform_emit_he_copy" brepXformEmitHeCopySpec) :
     ∀ xs m Q X, brepXformProducePolarArraySpec xs m Q X →
       Func.wp Γ brep_xform_produce_polar_array.body xs m Q X := by
-  dsimp [brep_xform_produce_polar_array]
+  dsimp only [brep_xform_produce_polar_array]
   rintro ⟨srcPtr, matsPtr, nCpBv, outPtr, ⟨⟩⟩ m Q X
     ⟨vs, pls, hes, nE, mats, vOutPtr, pOutPtr, hOutPtr, capV, nV0, capF, nF0, capH, nH0, nE0,
      pad0, ds0, R, rfl, hCapVLt, hCapFLt, hCapHLt, hm, hRoR, hQ0⟩
@@ -1993,29 +1920,30 @@ public theorem brep_xform_produce_polar_array_wp (Γ : Env)
   have hRoMats := xformMat3RoArrayAt_frame (R := Eq mR) hmEq (fun _ h => h ▸ hRoMats0)
   obtain ⟨hCapV64, hCapF64, hCapH64, _, lOutV, lCapV, lOutP, lCapF, lOutH, lCapH⟩ :=
     xformShellOutAt_loads (fperm% hm : (XformShellOutAt outPtr _ _ _ _ _ _ _ _ _ _ _ _ ⋆ _) m)
-  have hNcLt : nc < 2 ^ 64 := by have := hRoMats0.1; omega
-  have hVLt : vs.length < 2 ^ 64 := by have := hVRo0.1; omega
-  have hPLt : pls.length < 2 ^ 64 := by have := hPRo0.1; omega
-  have hHLt : hes.length < 2 ^ 64 := by have := hHRo0.1; omega
-  have hMaxN : (0x0FFFFFFF : BitVec 64).toNat = xformMaxCount := rfl
+  have hNcLt := Nat.lt_trans (k := 2 ^ 64) hRoMats0.1 (by decide)
+  have hVLt := Nat.lt_trans (k := 2 ^ 64) hVRo0.1 (by decide)
+  have hPLt := Nat.lt_trans (k := 2 ^ 64) hPRo0.1 (by decide)
+  have hHLt := Nat.lt_trans (k := 2 ^ 64) hHRo0.1 (by decide)
   have hMaxC : (4096 : BitVec 64).toNat = xformMaxCopies := rfl
   have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-  have hNc64 := bv64_ofNat_toNat_xp hNcLt; have hLenV64 := bv64_ofNat_toNat_xp hVLt
-  have hLenF64 := bv64_ofNat_toNat_xp hPLt; have hLenH64 := bv64_ofNat_toNat_xp hHLt
+  have hNc64 := bv64_ofNat_toNat_xp hNcLt; have hNcMod := Nat.mod_eq_of_lt hNcLt
+  have hLenV64 := bv64_ofNat_toNat_xp hVLt; have hLenF64 := bv64_ofNat_toNat_xp hPLt
   have hNEToN := bv64_ofNat_toNat_xp hNE64
-  have h1R : xformInI64Range 1 := by unfold xformInI64Range; omega
-  unfold Func.wp brep_xform_produce_polar_array_body
+  have h1R : xformInI64Range 1 := ⟨by decide, by decide⟩
+  dsimp only [Func.wp, brep_xform_produce_polar_array_body]
   sym =>
     fsteps_nogrp
     · ftactic =>
         have h0 : nc = 0 := by have := congrArg BitVec.toNat hc; rwa [hNc64] at this
-        exact fail6_sh_post (fun h => by have := h.1.1; omega) hQ
-    · ftactic => exact fail6_sh_post (fun h => by have := h.1.2.1; omega) hQ
+        exact fail6_sh_post (fun h => Nat.ne_of_gt h.1.1 h0) hQ
+    · ftactic =>
+        rw [hMaxC, hNcMod] at hc
+        exact fail6_sh_post (fun h => Nat.not_le_of_gt hc h.1.2.1) hQ
     ftactic =>
     rename_i hNcNz
-    have hNcPos : 1 ≤ nc := Classical.byContradiction fun h0 =>
-      hNcNz (by rw [show mats.length = 0 by omega]; rfl)
-    have hNcMax : nc ≤ xformMaxCopies := by omega
+    have hNcPos : 1 ≤ nc := by rw [show nc = _ from hNc64.symm]; exact pos_of_bv_ne0 hNcNz
+    rw [hMaxC, hNcMod] at hc
+    have hNcMax : nc ≤ xformMaxCopies := Nat.not_lt.mp hc
     sym =>
       fsteps_nogrp; ftactic => apply wp_load64_xp lnV
       fsteps_nogrp; ftactic => apply wp_load64_xp lnF
@@ -2031,24 +1959,14 @@ public theorem brep_xform_produce_polar_array_wp (Γ : Env)
       sym =>
         fsteps_nogrp
         · ftactic => exact fail6_sh_post (fun h => hc (hIffWT.mpr h.2.1)) hQ
-        · ftactic =>
-            rename_i hRc1; have hWTok := hIffWT.mp hRc1
-            rw [nat_mod_mul_mod hNcLt hVLt (nat_mul_lt64_of_max hNcMax hWTok.2.2.2.1), hMaxN] at hc
-            exact fail5_sh_post (fun h => Nat.not_lt_of_ge h.2.2.1 hc) hQ
-        · ftactic =>
-            rename_i hRc1 _; have hWTok := hIffWT.mp hRc1
-            rw [nat_mod_mul_mod hNcLt hPLt
-              (nat_mul_lt64_of_max hNcMax hWTok.2.2.2.2.2.1), hMaxN] at hc
-            exact fail5_sh_post (fun h => Nat.not_lt_of_ge h.2.2.2.1 hc) hQ
-        · ftactic =>
-            rename_i hRc1 _ _; have hWTok := hIffWT.mp hRc1
-            rw [nat_mod_mul_mod hNcLt hHLt (nat_mul_lt64_of_max hNcMax hWTok.2.1), hMaxN] at hc
-            exact fail5_sh_post (fun h => Nat.not_lt_of_ge h.2.2.2.2.1 hc) hQ
-        · ftactic =>
-            rename_i hRc1 _ _ _; have hWTok := hIffWT.mp hRc1
-            rw [nat_mod_mul_mod hNcLt hNE64
-              (nat_mul_lt64_of_max hNcMax hWTok.2.2.2.2.2.2.2.1), hMaxN] at hc
-            exact fail5_sh_post (fun h => Nat.not_lt_of_ge h.2.2.2.2.2.1 hc) hQ
+        · ftactic => rename_i r1; exact (fail5_mod_lr hNcLt hVLt
+            (nat_mul_lt64_of_max hNcMax (hIffWT.mp r1).2.2.2.1) hc (·.2.2.1) hQ)
+        · ftactic => rename_i r1 _; exact (fail5_mod_lr hNcLt hPLt
+            (nat_mul_lt64_of_max hNcMax (hIffWT.mp r1).2.2.2.2.2.1) hc (·.2.2.2.1) hQ)
+        · ftactic => rename_i r1 _ _; exact (fail5_mod_lr hNcLt hHLt
+            (nat_mul_lt64_of_max hNcMax (hIffWT.mp r1).2.1) hc (·.2.2.2.2.1) hQ)
+        · ftactic => rename_i r1 _ _ _; exact (fail5_mod_lr hNcLt hNE64
+            (nat_mul_lt64_of_max hNcMax (hIffWT.mp r1).2.2.2.2.2.2.2.1) hc (·.2.2.2.2.2.1) hQ)
         ftactic =>
         rename_i hRc1 hTVh hTFh hTHh
         have hWTok := hIffWT.mp hRc1
@@ -2060,59 +1978,48 @@ public theorem brep_xform_produce_polar_array_wp (Γ : Env)
         have hMulF := bv64_mul_ofNat_xp hNcLt hPLt hTotF64
         have hMulH := bv64_mul_ofNat_xp hNcLt hHLt hTotH64
         have hMulE := bv64_mul_ofNat_xp hNcLt hNE64 hTotE64
-        have hTVM : nc * vs.length ≤ xformMaxCount := by
-          rw [nat_mod_mul_mod hNcLt hVLt hTotV64, hMaxN] at hTVh; exact Nat.le_of_not_lt hTVh
-        have hTFM : nc * pls.length ≤ xformMaxCount := by
-          rw [nat_mod_mul_mod hNcLt hPLt hTotF64, hMaxN] at hTFh; exact Nat.le_of_not_lt hTFh
-        have hTHM : nc * hes.length ≤ xformMaxCount := by
-          rw [nat_mod_mul_mod hNcLt hHLt hTotH64, hMaxN] at hTHh; exact Nat.le_of_not_lt hTHh
-        have hTEM : nc * nE ≤ xformMaxCount := by
-          rw [nat_mod_mul_mod hNcLt hNE64 hTotE64, hMaxN] at hc; exact Nat.le_of_not_lt hc
+        have hTVM := Nat.le_of_not_lt (nat_mod_mul_mod hNcLt hVLt hTotV64 ▸ hTVh)
+        have hTFM := Nat.le_of_not_lt (nat_mod_mul_mod hNcLt hPLt hTotF64 ▸ hTFh)
+        have hTHM := Nat.le_of_not_lt (nat_mod_mul_mod hNcLt hHLt hTotH64 ▸ hTHh)
+        have hTEM := Nat.le_of_not_lt (nat_mod_mul_mod hNcLt hNE64 hTotE64 ▸ hc)
         sym =>
           fsteps_nogrp; ftactic => apply wp_load64_xp lCapV
           fsteps_nogrp
-          · ftactic =>
-              rw [nat_mod_mul_mod hNcLt hVLt hTotV64, Nat.mod_eq_of_lt hCapV64] at hc
-              exact fail5_sh_post (fun h => Nat.not_lt_of_ge h.2.2.2.2.2.2.1 hc) hQ
+          · ftactic => rw [Nat.mod_eq_of_lt hCapV64] at hc; exact (
+              fail5_mod_lr hNcLt hVLt hTotV64 hc (·.2.2.2.2.2.2.1) hQ)
           ftactic =>
-          have hCV : nc * vs.length ≤ capV := by
-            rw [nat_mod_mul_mod hNcLt hVLt hTotV64, Nat.mod_eq_of_lt hCapV64] at hc
-            exact Nat.le_of_not_lt hc
+          rw [Nat.mod_eq_of_lt hCapV64] at hc
+          have hCV := Nat.le_of_not_lt (nat_mod_mul_mod hNcLt hVLt hTotV64 ▸ hc)
           sym =>
             fsteps_nogrp; ftactic => apply wp_load64_xp lCapF
             fsteps_nogrp
-            · ftactic =>
-                rw [nat_mod_mul_mod hNcLt hPLt hTotF64, Nat.mod_eq_of_lt hCapF64] at hc
-                exact fail5_sh_post (fun h => Nat.not_lt_of_ge h.2.2.2.2.2.2.2.1 hc) hQ
+            · ftactic => rw [Nat.mod_eq_of_lt hCapF64] at hc; exact (
+                fail5_mod_lr hNcLt hPLt hTotF64 hc (·.2.2.2.2.2.2.2.1) hQ)
             ftactic =>
-            have hCF : nc * pls.length ≤ capF := by
-              rw [nat_mod_mul_mod hNcLt hPLt hTotF64, Nat.mod_eq_of_lt hCapF64] at hc
-              exact Nat.le_of_not_lt hc
+            rw [Nat.mod_eq_of_lt hCapF64] at hc
+            have hCF := Nat.le_of_not_lt (nat_mod_mul_mod hNcLt hPLt hTotF64 ▸ hc)
             sym =>
               fsteps_nogrp; ftactic => apply wp_load64_xp lCapH
               fsteps_nogrp
-              · ftactic =>
-                  rw [nat_mod_mul_mod hNcLt hHLt hTotH64, Nat.mod_eq_of_lt hCapH64] at hc
-                  exact fail5_sh_post (fun h => Nat.not_lt_of_ge h.2.2.2.2.2.2.2.2.1 hc) hQ
+              · ftactic => rw [Nat.mod_eq_of_lt hCapH64] at hc; exact (
+                  fail5_mod_lr hNcLt hHLt hTotH64 hc (·.2.2.2.2.2.2.2.2.1) hQ)
               ftactic =>
-              have hCH : nc * hes.length ≤ capH := by
-                rw [nat_mod_mul_mod hNcLt hHLt hTotH64, Nat.mod_eq_of_lt hCapH64] at hc
-                exact Nat.le_of_not_lt hc
+              rw [Nat.mod_eq_of_lt hCapH64] at hc
+              have hCH := Nat.le_of_not_lt (nat_mod_mul_mod hNcLt hHLt hTotH64 ▸ hc)
               floop_inv
                   (inv := fun (anySc, k, ()) ml =>
                     ml = m ∧ k.toNat ≤ nc ∧
                     decide (anySc ≠ 0#64) = xformAnyScaled (mats.take k.toNat) ∧
                     ∀ (j : Nat) (hj : j < nc), j < k.toNat → XformOrthoRigid (mats[j]'hj))
                   (μ := fun (_, k, _) => nc - k.toNat)
-              · fjump; refine ⟨rfl, by omega, by simp [xformAnyScaled],
-                  fun _ _ hj => by omega⟩
+              · fjump; exact ⟨rfl, Nat.zero_le _, by simp [xformAnyScaled],
+                  fun _ _ hj => False.elim (Nat.not_lt_zero _ hj)⟩
               · rename_i ih hkLe hAnySc hPrevM
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
-                    have hkLt : k.toNat < nc := by omega
-                    have hk1Nat := bv64_add1_toNat_xp (x := k)
-                      (by unfold xformMaxCopies at hNcMax; omega)
+                    have hkLt : k.toNat < nc := by rwa [hNcMod] at hc
+                    have hk1Nat := bv64_inc_w hkLt hNcLt
                     have hMk := hRoMats.2 k.toNat hkLt
                     rw [← bv64_mul128_xp] at hMk
                     apply wp_call_of_spec; apply hDet
@@ -2133,12 +2040,11 @@ public theorem brep_xform_produce_polar_array_wp (Γ : Env)
                       · rintro _Ja ⟨anySc', ⟨⟩⟩ m1 ⟨rfl, hAny'⟩
                         sym =>
                           fsteps_nogrp
-                          · ftactic => omega
+                          · ftactic => exact loop_dec_w hkLt hk1Nat
                           · ftactic =>
-                              refine ⟨rfl, by omega, by rwa [hk1Nat], fun j hj hjl => ?_⟩
-                              by_cases hje : j = k.toNat
-                              · subst hje; exact hRigK
-                              · exact hPrevM j hj (by omega)
+                              rw [hk1Nat]
+                              exact ⟨rfl, Nat.succ_le_of_lt hkLt, hAny',
+                                extend_prefix_w hkLt hPrevM hRigK⟩
                       · intro _Ja _hJa
                         sym =>
                           fsteps_nogrp; ftactic => apply wp_load64_xp lsK
@@ -2146,18 +2052,18 @@ public theorem brep_xform_produce_polar_array_wp (Γ : Env)
                           · ftactic =>
                               have hne : (mats[k.toNat]'hkLt).s ≠ 1 :=
                                 fun h => hc ((bv64_ofInt_eq_iff_xp hsRK h1R).mpr h)
-                              refine ⟨rfl, ?_⟩
-                              rw [xformAnyScaled_take_succ mats hkLt]; simp [hne]
+                              exact ⟨rfl, by rw [xformAnyScaled_take_succ mats hkLt]; simp [hne]⟩
                           · ftactic =>
                               have heq : (mats[k.toNat]'hkLt).s = 1 :=
                                 (bv64_ofInt_eq_iff_xp hsRK h1R).mp hc
-                              refine ⟨rfl, ?_⟩
-                              rw [xformAnyScaled_take_succ mats hkLt]; simp [heq, hAnySc]
+                              exact ⟨rfl, by
+                                rw [xformAnyScaled_take_succ mats hkLt]; simp [heq, hAnySc]⟩
                   · ftactic =>
-                    have hkEq : k.toNat = nc := by omega
+                    rw [hNcMod] at hc
+                    have hkEq : k.toNat = nc := Nat.le_antisymm hkLe (Nat.not_lt.mp hc)
                     rw [hkEq, List.take_length] at hAnySc
                     have hMatsOk : XformPolarMatsValid mats :=
-                      ⟨hNcPos, hNcMax, fun j hj => hPrevM j hj (by omega)⟩
+                      ⟨hNcPos, hNcMax, fun j hj => hPrevM j hj (hkEq ▸ hj)⟩
                     sym =>
                       fsteps_nogrp; ftactic => apply wp_load64_xp lvIn
                       fsteps_nogrp
@@ -2167,9 +2073,8 @@ public theorem brep_xform_produce_polar_array_wp (Γ : Env)
                       refine ⟨vs, rfl, hVRo, fun rcV _ hIffV => ?_⟩
                       sym =>
                         fsteps_nogrp
-                        · ftactic =>
-                            exact fail6_sh_post
-                              (fun h => hc (hIffV.mpr h.2.2.2.2.2.2.2.2.2.1)) hQ
+                        · ftactic => exact fail6_sh_post (fun h =>
+                            hc (hIffV.mpr h.2.2.2.2.2.2.2.2.2.1)) hQ
                         ftactic =>
                         have hVWfOk := hIffV.mp hc
                         sym =>
@@ -2182,9 +2087,8 @@ public theorem brep_xform_produce_polar_array_wp (Γ : Env)
                           rw [hAnySc] at hIffP
                           sym =>
                             fsteps_nogrp
-                            · ftactic =>
-                                exact fail6_sh_post
-                                  (fun h => hc (hIffP.mpr h.2.2.2.2.2.2.2.2.2.2)) hQ
+                            · ftactic => exact fail6_sh_post (fun h =>
+                                hc (hIffP.mpr h.2.2.2.2.2.2.2.2.2.2)) hQ
                             ftactic =>
                             have hPWfOk := hIffP.mp hc
                             sym =>
@@ -2214,7 +2118,7 @@ public theorem brep_xform_produce_polar_array_wp (Γ : Env)
                                   (hdr ⋆ vA k.toNat ⋆ vS k.toNat ⋆ pA k.toNat ⋆ pS k.toNat ⋆
                                    hA k.toNat ⋆ hS k.toNat ⋆ Eq mR) ml)
                                 (μ := fun (k, ()) => nc - k.toNat)
-                              · fjump; refine ⟨by omega, ?_⟩
+                              · fjump; refine ⟨Nat.zero_le _, ?_⟩
                                 dsimp only [sSlots] at hmEq
                                 dsimp only [vA, vS, pA, pS, hA, hS]
                                 simp only [h0N, List.take_zero, xformPolarArrayVerts,
@@ -2225,18 +2129,15 @@ public theorem brep_xform_produce_polar_array_wp (Γ : Env)
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
-                                    have hkLt : k.toNat < nc := by omega
-                                    have hk1Nat := bv64_add1_toNat_xp (x := k)
-                                      (by unfold xformMaxCopies at hNcMax; omega)
-                                    have hk1Le : k.toNat + 1 ≤ nc := by omega
+                                    have hkLt : k.toNat < nc := by rwa [hNcMod] at hc
+                                    have hk1Nat := bv64_inc_w hkLt hNcLt
+                                    have hk1Le := Nat.succ_le_of_lt hkLt
                                     have hk1V := Nat.le_trans (Nat.mul_le_mul_right _ hk1Le) hCV
                                     have hk1F := Nat.le_trans (Nat.mul_le_mul_right _ hk1Le) hCF
                                     have hk1H := Nat.le_trans (Nat.mul_le_mul_right _ hk1Le) hCH
                                     have lvInK := loadVal_sep7_eq hMem hLvIn0
-                                    have hSpV : vS k.toNat = (XformVertSlots (vOutPtr +
-                                        BitVec.ofNat 64 (32 * (k.toNat * vs.length))) vs.length ⋆
-                                        vS (k.toNat + 1)) := xformVertSlots_split_k hk1V
-                                    rw [hSpV] at hMem
+                                    rw [show vS k.toNat = _ from xformVertSlots_split_k hk1V]
+                                      at hMem
                                     have hRoMk : ∀ {P : Mem 64 → Prop} {m'}, (P ⋆ Eq mR) m' →
                                         XformMat3RoAt (matsPtr + k * 128)
                                           (mats[k.toNat]'hkLt) m' := fun h => by
@@ -2254,13 +2155,14 @@ public theorem brep_xform_produce_polar_array_wp (Γ : Env)
                                       refine ⟨mats[k.toNat]'hkLt, vs,
                                         ((hdr ⋆ vA k.toNat ⋆ vS (k.toNat + 1) ⋆ pA k.toNat ⋆
                                           pS k.toNat ⋆ hA k.toNat ⋆ hS k.toNat) ⋆ Eq mR),
-                                        rfl, by rw [hLenV64]; have := hVRo0.1; omega,
+                                        rfl, by rw [hLenV64]; exact hVRo0.1,
                                         by rw [hLenV64]; fperm hMem,
                                         fun _ h => ⟨hRoMk h, xformVertRoArrayAt_frame h
                                           (fun _ h0 => h0 ▸ hVRo0)⟩,
                                         fun rc1 m1 _ hIff1 hOk1 _ => ?_⟩
                                       have hRc1 : rc1 = 1#64 := hIff1.mpr
-                                        ⟨Or.inl (hMatsOk.2.2 k.toNat hkLt), hVWfOk, by omega⟩
+                                        ⟨Or.inl (hMatsOk.2.2 k.toNat hkLt), hVWfOk,
+                                         by rw [hLenV64]; exact Nat.le_refl _⟩
                                       subst hRc1; have hm1 := hOk1 rfl
                                       rw [hLenV64, Nat.sub_self] at hm1
                                       simp only [XformVertSlots] at hm1
@@ -2272,17 +2174,14 @@ public theorem brep_xform_produce_polar_array_wp (Γ : Env)
                                         rw [List.take_succ_eq_append_getElem hkLt,
                                           xformPolarArrayVerts_append, xformVertArrayAt_append,
                                           xformPolarArrayVerts_len,
-                                          List.length_take_of_le (by omega)]
+                                          List.length_take_of_le (Nat.le_of_lt hkLt)]
                                         simp [xformPolarArrayVerts]
                                       have hm1' : (hdr ⋆ vA (k.toNat + 1) ⋆ vS (k.toNat + 1) ⋆
                                           pA k.toNat ⋆ pS k.toNat ⋆ hA k.toNat ⋆ hS k.toNat ⋆
                                           Eq mR) m1 := by rw [← hJV]; fperm hm1
                                       have lpIn1 := loadVal_sep7_eq hm1' hLpIn0
-                                      have hSpP : pS k.toNat = (XformPlaneSlots (pOutPtr +
-                                          BitVec.ofNat 64 (64 * (k.toNat * pls.length)))
-                                          pls.length ⋆ pS (k.toNat + 1)) :=
-                                        xformPlaneSlots_split_k hk1F
-                                      rw [hSpP] at hm1'
+                                      rw [show pS k.toNat = _ from xformPlaneSlots_split_k hk1F]
+                                        at hm1'
                                       sym =>
                                         fsteps_nogrp; ftactic => apply wp_load64_xp lpIn1
                                         fsteps_nogrp
@@ -2294,14 +2193,15 @@ public theorem brep_xform_produce_polar_array_wp (Γ : Env)
                                         refine ⟨mats[k.toNat]'hkLt, pls,
                                           ((hdr ⋆ vA (k.toNat + 1) ⋆ vS (k.toNat + 1) ⋆ pA k.toNat ⋆
                                             pS (k.toNat + 1) ⋆ hA k.toNat ⋆ hS k.toNat) ⋆ Eq mR),
-                                          rfl, by rw [hLenF64]; have := hPRo0.1; omega,
+                                          rfl, by rw [hLenF64]; exact hPRo0.1,
                                           by rw [hLenF64]; fperm hm1',
                                           fun _ h => ⟨hRoMk h, xformPlaneRoArrayAt_frame h
                                             (fun _ h0 => h0 ▸ hPRo0)⟩,
                                           fun rc2 m2 _ hIff2 hOk2 _ => ?_⟩
                                         have hRc2 : rc2 = 1#64 := hIff2.mpr
                                           ⟨Or.inl (hMatsOk.2.2 k.toNat hkLt),
-                                           planesWf_of_anyScaled hPWfOk hkLt, by omega⟩
+                                           planesWf_of_anyScaled hPWfOk hkLt,
+                                           by rw [hLenF64]; exact Nat.le_refl _⟩
                                         subst hRc2
                                         obtain ⟨mirN, hMirR, _, hm2⟩ := hOk2 rfl
                                         have hMir0 : mirN = 0 := hMirR (hMatsOk.2.2 k.toNat hkLt)
@@ -2315,16 +2215,14 @@ public theorem brep_xform_produce_polar_array_wp (Γ : Env)
                                           rw [List.take_succ_eq_append_getElem hkLt,
                                             xformPolarArrayPlanes_append,
                                             xformPlaneArrayAt_append, xformPolarArrayPlanes_len,
-                                            List.length_take_of_le (by omega), Nat.zero_add]
+                                            List.length_take_of_le (Nat.le_of_lt hkLt),
+                                            Nat.zero_add]
                                           simp [xformPolarArrayPlanes]
                                         have hm2' : (hdr ⋆ vA (k.toNat + 1) ⋆ vS (k.toNat + 1) ⋆
                                             pA (k.toNat + 1) ⋆ pS (k.toNat + 1) ⋆ hA k.toNat ⋆
                                             hS k.toNat ⋆ Eq mR) m2 := by rw [← hJP]; fperm hm2
-                                        have hSpH : hS k.toNat = (XformHeSlots (hOutPtr +
-                                            BitVec.ofNat 64 (64 * (k.toNat * hes.length)))
-                                            hes.length ⋆ hS (k.toNat + 1)) :=
-                                          xformHeSlots_split_k hk1H
-                                        rw [hSpH] at hm2'
+                                        rw [show hS k.toNat = _ from xformHeSlots_split_k hk1H]
+                                          at hm2'
                                         sym =>
                                           fsteps_nogrp
                                           ftactic =>
@@ -2352,20 +2250,21 @@ public theorem brep_xform_produce_polar_array_wp (Γ : Env)
                                             rw [xformHeArrayAt_append, xformArrayHes_length]
                                           sym =>
                                             fsteps_nogrp
-                                            · ftactic => omega
+                                            · ftactic => exact loop_dec_w hkLt hk1Nat
                                             · ftactic =>
-                                                refine ⟨by omega, ?_⟩
-                                                rw [hk1Nat, ← hJH]; fperm hm3
+                                                rw [hk1Nat, ← hJH]
+                                                exact ⟨hk1Le, by fperm hm3⟩
                                   · ftactic =>
-                                    have hkEq2 : k.toNat = nc := by omega
+                                    rw [hNcMod] at hc
+                                    have hkEq2 : k.toNat = nc :=
+                                      Nat.le_antisymm hkLe2 (Nat.not_lt.mp hc)
                                     rw [hkEq2] at hMem
                                     dsimp only [hdr, vA, vS, pA, pS, hA, hS] at hMem
                                     rw [List.take_length] at hMem
                                     obtain ⟨ok1, ok2, ok3, ok4, ok5, hmF⟩ :=
                                       xformShellOutAt_store_counts (nc * vs.length)
                                         (nc * pls.length) (nc * hes.length) (nc * nE) 1
-                                        hTotV64 hTotF64 hTotH64 hTotE64
-                                        (by unfold xformInI64Range; omega)
+                                        hTotV64 hTotF64 hTotH64 hTotE64 ⟨by decide, by decide⟩
                                         (fperm% hMem :
                                           (XformShellOutAt outPtr _ _ _ _ _ _ _ _ _ _ _ _ ⋆ _) ml)
                                     sym =>
@@ -2422,8 +2321,7 @@ public theorem brepXformProdSegCert :
     hOwn.has (e := ⟨"brep_xform_shift_copy_planes", [i64, i64, i64, i64, i64, i64], [i64],
       brepXformShiftCopyPlanesSpec, false⟩) (by simp [brepXformProdSpecs]) (by xfree)
   simp only [TableImpl, brepXformProd_fns, brepXformProdSpecs]
-  exact ⟨
-    ⟨⟨rfl, rfl, rfl⟩, brep_xform_mat_det_sign_wp Γ⟩,
+  exact ⟨⟨⟨rfl, rfl, rfl⟩, brep_xform_mat_det_sign_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_xform_check_ortho_mat_wp Γ hDet⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_xform_make_cayley_rot_z_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_xform_make_cayley_quat_wp Γ⟩,
@@ -2442,12 +2340,10 @@ public theorem brepXformProdSegCert :
     ⟨⟨rfl, rfl, rfl⟩, brep_xform_produce_polar_array_wp Γ hDet hWT hVWf hPWf hAppV hAppP hEmit⟩,
     trivial⟩
 
-public theorem brepXformProdMod_checkAcyclic :
-    brepXformProdMod.checkAcyclic = true := by
+public theorem brepXformProdMod_checkAcyclic : brepXformProdMod.checkAcyclic = true := by
   decide +kernel
 
-public theorem brepXformProd_allFns_wf :
-    AllFns Fn.Wf brepXformProdMod.fns := by
+public theorem brepXformProd_allFns_wf : AllFns Fn.Wf brepXformProdMod.fns := by
   simp only [AllFns, brepXformProdMod, brepXformProd_fns]
   exact ⟨brep_xform_mat_det_sign_wf, brep_xform_check_ortho_mat_wf,
     brep_xform_make_cayley_rot_z_wf, brep_xform_make_cayley_quat_wf,
@@ -2460,8 +2356,7 @@ public theorem brepXformProd_allFns_wf :
     brep_xform_produce_polar_array_wf, trivial⟩
 
 public theorem brepXformProdSpecs_sigs :
-    brepXformProdSpecs.map SpecEntry.sig = brepXformProdMod.fns.map Fn.sig := by
-  rfl
+    brepXformProdSpecs.map SpecEntry.sig = brepXformProdMod.fns.map Fn.sig := rfl
 
 public theorem brepXformProdMod_ok :
     ModuleOk brepXformProdEnv brepXformProdMod :=

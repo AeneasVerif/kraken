@@ -1767,10 +1767,8 @@ private theorem runMemBitCore_slots_agree {desc : MemBitKernelDesc} {ns : Nat} {
         rw [bitAddrDisjRange_slots_agree hD hP, bitAddrDisjRange_slots_agree hA hP,
           bitAddrDisjRange_slots_agree hB hP]
 
-public section
-
 /-- Main Wave-2 soundness theorem directly against `BankCfg` / `stepBank` / `PackedStepRel`. -/
-theorem checkMemBitKernelAt_packedStepRel_sound {P : Prog} {fn : FnInfo}
+public theorem checkMemBitKernelAt_packedStepRel_sound {P : Prog} {fn : FnInfo}
     {slice : Array Instr} {liveIn : Array (Array Bool)} {desc : MemBitKernelDesc}
     {c : BankCfg} {ex : MemBitExit} {hi' mem' : ByteArray} {hhi : c.hi.size < USize.size}
     (hwf : Prog.wf P = true) (hbound : fn.entry.toNat + fn.codeLen.toNat ≤ P.code.size)
@@ -1788,7 +1786,7 @@ theorem checkMemBitKernelAt_packedStepRel_sound {P : Prog} {fn : FnInfo}
   exact ⟨pcEnd, hiEnd, hpcEnd, hloc.toPackedStepRel hbank, hag, hESz, hhi'Sz, hmem'Sz⟩
 
 /-- Direct multi-step `VM.stepSafe` soundness theorem for `MemBitKernel`. -/
-theorem checkMemBitKernelAt_vmStepSafe_sound {P : Prog} {fn : FnInfo}
+public theorem checkMemBitKernelAt_vmStepSafe_sound {P : Prog} {fn : FnInfo}
     {slice : Array Instr} {liveIn : Array (Array Bool)} {desc : MemBitKernelDesc}
     {s : VM.State} {ex : MemBitExit} {hi' mem' : ByteArray} {hhi : s.hi.size < USize.size}
     (hwf : Prog.wf P = true) (hbound : fn.entry.toNat + fn.codeLen.toNat ≤ P.code.size)
@@ -1806,7 +1804,7 @@ theorem checkMemBitKernelAt_vmStepSafe_sound {P : Prog} {fn : FnInfo}
   exact ⟨pcEnd, hiEnd, hpcEnd, hloc.toVMSafeSteps s.stk s.retCount, hag, hESz, hhi'Sz, hmem'Sz⟩
 
 /-- Side-table validator soundness (matching `checkMemSideTable_sound`). -/
-theorem checkMemBitSideTable_sound {P : Prog} {entries : Array (Nat × MemBitKernelDesc)}
+public theorem checkMemBitSideTable_sound {P : Prog} {entries : Array (Nat × MemBitKernelDesc)}
     (hchk : checkMemBitSideTable P entries = true) {i : Nat} {fnIdx : Nat}
     {desc : MemBitKernelDesc} (hget : entries[i]? = some (fnIdx, desc)) :
     ∃ fn, P.fns[fnIdx]? = some fn ∧
@@ -1821,7 +1819,7 @@ theorem checkMemBitSideTable_sound {P : Prog} {entries : Array (Nat × MemBitKer
 
 /-- Flat-`ByteArray` `execMemBitKernelHi` refines `execMemBitKernelFrame` under dirty
 `FrameLiveRel` (matching `execMemKernelHi_refines_frame`). -/
-theorem execMemBitKernelHi_refines_frame {ns : UInt16} {hdrRow exitRow : Array Bool}
+public theorem execMemBitKernelHi_refines_frame {ns : UInt16} {hdrRow exitRow : Array Bool}
     {desc : MemBitKernelDesc} {af : List UInt64} {hi mem hi' mem' : ByteArray} {ex : MemBitExit}
     (hhi : hi.size < USize.size) (hrel : FrameLiveRel ns hdrRow af hi)
     (hbounds : MemBitDescSlotsInBounds ns.toNat desc)
@@ -1862,7 +1860,5 @@ theorem execMemBitKernelHi_refines_frame {ns : UInt16} {hdrRow exitRow : Array B
       have hok0 := hrel.slotOk hs
       rw [getSlotD_eq hok0 hhi]
       exact hrel.get hs (hprop s.toNat hs hlv (fun h => hsi (UInt16.toNat.inj h))) hok0 hhi
-
-end
 
 end LeanQbe.T.FastInterp

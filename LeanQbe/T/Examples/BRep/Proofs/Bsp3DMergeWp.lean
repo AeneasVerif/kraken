@@ -22,7 +22,7 @@ import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
-import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.10 Merge & Polygon-Classification WP Proofs (`BRep/Proofs/Bsp3DMergeWp.lean`)
@@ -48,8 +48,65 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.Bsp3D
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv64_add_ofNat)
 
 /-! ## 1. Buffer, Slot-Append, & Arithmetic Helpers -/
+
+private theorem bsp3dMaxCount_lt_pow64 : bsp3dMaxCount < 2 ^ 64 := by decide
+
+private theorem bsp3d_lt_pow64_of_le_max {n : Nat} (h : n ≤ bsp3dMaxCount) : n < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt h bsp3dMaxCount_lt_pow64
+
+private theorem bsp3d_lt_pow64_of_lt_pow57 {n : Nat} (h : n < 2 ^ 57) : n < 2 ^ 64 :=
+  Nat.lt_trans h (by decide)
+
+private theorem bsp3d_i64_range_0 : bsp3dInI64Range 0 := by unfold bsp3dInI64Range; decide
+
+private theorem bsp3d_i64_range_2 : bsp3dInI64Range 2 := by unfold bsp3dInI64Range; decide
+
+private theorem bsp3d_i64_range_sgn (z : Int) : bsp3dInI64Range (bspIntSign z) := by
+  unfold bspIntSign bsp3dInI64Range; split
+  · decide
+  · split <;> decide
+
+private theorem bv64_sub_mod_eq {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) (hle : b ≤ a) :
+    (2 ^ 64 - b % 2 ^ 64 + a) % 2 ^ 64 = a - b := by
+  have h : (BitVec.ofNat 64 a - BitVec.ofNat 64 b).toNat = a - b := by
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr
+      (by rw [bv64_ofNat_toNat_b3 ha, bv64_ofNat_toNat_b3 hb]; exact hle)),
+      bv64_ofNat_toNat_b3 ha, bv64_ofNat_toNat_b3 hb]
+  rw [BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.add_mod_mod] at h
+  exact h
+
+private theorem bsp3d_lt_of_le_succ_ne {j k : Nat} (hj : j < k + 1) (hne : j ≠ k) : j < k :=
+  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hj) hne
+
+private theorem bsp3d_sub_split_eq {a b cap : Nat} (hFit : a + b ≤ cap) :
+    cap - a = b + (cap - (a + b)) := by
+  have h1 : a + (cap - a) = a + (b + (cap - (a + b))) := by
+    rw [Nat.add_sub_of_le (Nat.le_trans (Nat.le_add_right a b) hFit),
+      ← Nat.add_assoc, Nat.add_sub_of_le hFit]
+  exact Nat.add_left_cancel h1
+
+private theorem bsp3d_child_add_lt_pow64 {nA c bLen : Nat}
+    (hSum : nA + bLen < 2 ^ 64) (hc : c = 0 ∨ c < bLen) : nA + c < 2 ^ 64 := by
+  rcases hc with rfl | hlt
+  · exact Nat.lt_of_le_of_lt (Nat.le_add_right nA bLen) hSum
+  · exact Nat.lt_trans (Nat.add_lt_add_left hlt nA) hSum
+
+private theorem bsp3d_wf_childNeg_lt {b : List Bsp3DNodeModel} {j : Nat}
+    (hWfB : Bsp3DFlatWf b) (hj : j < b.length) :
+    (b[j]'hj).childNeg = 0 ∨ (b[j]'hj).childNeg < b.length := by
+  rcases hWfB.2.2 j hj with ⟨_, _, h0, _⟩ | ⟨_, _, _, hlt, _⟩
+  · exact Or.inl h0
+  · exact Or.inr hlt
+
+private theorem bsp3d_wf_childPos_lt {b : List Bsp3DNodeModel} {j : Nat}
+    (hWfB : Bsp3DFlatWf b) (hj : j < b.length) :
+    (b[j]'hj).childPos = 0 ∨ (b[j]'hj).childPos < b.length := by
+  rcases hWfB.2.2 j hj with ⟨_, _, _, h0⟩ | ⟨_, _, _, _, _, hlt, _⟩
+  · exact Or.inl h0
+  · exact Or.inr hlt
 
 private theorem bsp3dBufAt_loads {p dstPtr : BitVec 64} {cap count pad : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -95,10 +152,13 @@ private theorem bsp3dNodeSlots_split_add {p : BitVec 64} (m n : Nat) :
     exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
   | succ k ih =>
     funext mem
-    have h1 : k + 1 + n = (k + n) + 1 := by omega
+    have h1 : k + 1 + n = (k + n) + 1 := Nat.succ_add k n
     have hPtr : p + 64#64 + BitVec.ofNat 64 (64 * k) =
         p + BitVec.ofNat 64 (64 * (k + 1)) := by
-      rw [BitVec.add_assoc]; congr 1; wnf_omega
+      rw [BitVec.add_assoc]; congr 1
+      apply BitVec.eq_of_toNat_eq
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+      rw [Nat.add_mod_mod, Nat.mod_add_mod, Nat.mul_succ, Nat.add_comm]
     rw [h1]
     simp only [Bsp3DNodeSlots]
     rw [ih (p := p + 64#64), hPtr]
@@ -139,7 +199,10 @@ private theorem bsp3dNodeSlots_append_one {base : BitVec 64} {xs : List Bsp3DNod
   rw [bsp3dNodeArrayAt_snoc]
   have hPtr : base + BitVec.ofNat 64 (64 * xs.length) + 64#64 =
       base + BitVec.ofNat 64 (64 * (xs.length + 1)) := by
-    rw [BitVec.add_assoc]; congr 1; wnf_omega
+    rw [BitVec.add_assoc]; congr 1
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    rw [Nat.mod_add_mod, Nat.add_mod_mod, Nat.mul_succ]
   rw [← hPtr]; fperm hm8
 
 private theorem bsp3dShiftNodeB_range {nA op : Nat} {nd : Bsp3DNodeModel}
@@ -152,8 +215,10 @@ private theorem bsp3dShiftNodeB_range {nA op : Nat} {nd : Bsp3DNodeModel}
     s.isLeaf < 2 ^ 64 ∧ s.solid < 2 ^ 64 ∧ s.childNeg < 2 ^ 64 ∧ s.childPos < 2 ^ 64 := by
   unfold bsp3dShiftNodeB
   split
-  · refine ⟨ha, hb, hc, hd, hl, ?_, by dsimp only; omega, by dsimp only; omega⟩
-    dsimp only; split <;> omega
+  · refine ⟨ha, hb, hc, hd, hl, ?_, by dsimp only; decide, by dsimp only; decide⟩
+    dsimp only; split
+    · exact Nat.lt_of_le_of_lt (Nat.sub_le 1 nd.solid) (by decide)
+    · exact hs
   · exact ⟨ha, hb, hc, hd, hl, hs, hcn, hcp⟩
 
 private theorem bsp3dShiftNodeB_fields (nA op : Nat) (nd : Bsp3DNodeModel) :
@@ -161,20 +226,15 @@ private theorem bsp3dShiftNodeB_fields (nA op : Nat) (nd : Bsp3DNodeModel) :
     s.a = nd.a ∧ s.b = nd.b ∧ s.c = nd.c ∧ s.d = nd.d ∧ s.isLeaf = nd.isLeaf := by
   unfold bsp3dShiftNodeB; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-private theorem bv64_add_ofNat_b3 {a b : Nat} (h : a + b < 2 ^ 64) :
-    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_add, bv64_ofNat_toNat_b3 (by omega), bv64_ofNat_toNat_b3 (by omega),
-      bv64_ofNat_toNat_b3 h, Nat.mod_eq_of_lt h]
-
 private theorem bv64_sub1_ofNat_b3 {s : Nat} (hs : s ≤ 1) :
     (1 : BitVec 64) - BitVec.ofNat 64 s = BitVec.ofNat 64 (1 - s) := by
+  have hs64 : s < 2 ^ 64 := Nat.lt_of_le_of_lt hs (by decide)
+  have h1s64 : 1 - s < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.sub_le 1 s) (by decide)
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-        rw [show BitVec.toNat (1 : BitVec 64) = 1 from rfl,
-            bv64_ofNat_toNat_b3 (by omega)]; omega)),
+        rw [show BitVec.toNat (1 : BitVec 64) = 1 from rfl, bv64_ofNat_toNat_b3 hs64]; exact hs)),
       show BitVec.toNat (1 : BitVec 64) = 1 from rfl,
-      bv64_ofNat_toNat_b3 (by omega), bv64_ofNat_toNat_b3 (by omega)]
+      bv64_ofNat_toNat_b3 hs64, bv64_ofNat_toNat_b3 h1s64]
 
 private theorem classifyPolyAux_iff_exists (verts : List Bsp3DVertModel) (vStart : Nat)
     (pl : Plane3D) :
@@ -200,7 +260,7 @@ private theorem classifyPolyAux_iff_exists (verts : List Bsp3DVertModel) (vStart
           · exact Or.inl (Or.inl h)
           · by_cases hjk : j = k
             · subst hjk; exact Or.inl (Or.inr hlt)
-            · exact Or.inr ⟨j, by omega, hlt⟩
+            · exact Or.inr ⟨j, bsp3d_lt_of_le_succ_ne hj hjk, hlt⟩
       · rw [ih.2, Bool.or_eq_true, decide_eq_true_eq]
         constructor
         · rintro ((h | h) | ⟨j, hj, hgt⟩)
@@ -211,7 +271,7 @@ private theorem classifyPolyAux_iff_exists (verts : List Bsp3DVertModel) (vStart
           · exact Or.inl (Or.inl h)
           · by_cases hjk : j = k
             · subst hjk; exact Or.inl (Or.inr hgt)
-            · exact Or.inr ⟨j, by omega, hgt⟩
+            · exact Or.inr ⟨j, bsp3d_lt_of_le_succ_ne hj hjk, hgt⟩
 
 /-! ## 2. `brep_bsp3d_graft_part_b_wp` (`6a`) -/
 
@@ -221,15 +281,15 @@ public theorem brep_bsp3d_graft_part_b_wp (Γ : Env) :
   dsimp [brep_bsp3d_graft_part_b]
   rintro ⟨bPtr, nBBv, nABv, opBv, dstPtr, ⟨⟩⟩ m Q X
     ⟨b, R, rfl, hWfB, hSumMax, hOpLe, hm0, hRro, hQ⟩
-  have hMaxV : bsp3dMaxCount = 0x0FFFFFFF := rfl
-  have hLenB64 := bv64_ofNat_toNat_b3 (n := b.length) (by omega)
+  have hSum64 : nABv.toNat + b.length < 2 ^ 64 := bsp3d_lt_pow64_of_le_max hSumMax
+  have hLenB64 := bv64_ofNat_toNat_b3 (n := b.length) (bsp3d_lt_pow64_of_le_max hWfB.2.1)
   have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
   have h1N : BitVec.toNat (1 : BitVec 64) = 1 := rfl
   have h2N : BitVec.toNat (2 : BitVec 64) = 2 := rfl
   let baseB : BitVec 64 := dstPtr + BitVec.ofNat 64 (64 * nABv.toNat)
   let partB : List Bsp3DNodeModel := b.map (bsp3dShiftNodeB nABv.toNat opBv.toNat)
   have hPartBLen : partB.length = b.length := List.length_map _
-  unfold Func.wp brep_bsp3d_graft_part_b_body
+  dsimp only [Func.wp, brep_bsp3d_graft_part_b_body]
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -240,7 +300,7 @@ public theorem brep_bsp3d_graft_part_b_wp (Γ : Env) :
            Bsp3DNodeSlots (baseB + BitVec.ofNat 64 (64 * j.toNat)) (b.length - j.toNat) ⋆ R) ml)
         (μ := fun (j, ()) => b.length - j.toNat)
       · fjump
-        refine ⟨by omega, ?_⟩
+        refine ⟨Nat.zero_le _, ?_⟩
         rw [h0N]
         simp only [List.take_zero, Bsp3DNodeArrayAt, Nat.mul_zero, BitVec.add_zero, Nat.sub_zero]
         fperm hm0
@@ -248,8 +308,9 @@ public theorem brep_bsp3d_graft_part_b_wp (Γ : Env) :
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hjLt : j.toNat < b.length := by omega
-              have hj1Nat := bv64_add1_toNat_b3 (x := j) (by omega)
+              have hjLt : j.toNat < b.length := by rw [← hLenB64]; assumption
+              have hj1Nat := bv64_add1_toNat_b3 (x := j)
+                (bsp3d_lt_pow64_of_le_max (Nat.le_trans (Nat.succ_le_of_lt hjLt) hWfB.2.1))
               have hRoB := bsp3dNodeRoArrayAt_frame
                 (fperm% hInv : ((Bsp3DNodeArrayAt baseB (partB.take j.toNat) ⋆
                   Bsp3DNodeSlots (baseB + BitVec.ofNat 64 (64 * j.toNat))
@@ -264,23 +325,20 @@ public theorem brep_bsp3d_graft_part_b_wp (Γ : Env) :
                   baseB + BitVec.ofNat 64 (64 * j.toNat) := by
                 dsimp only [baseB]; rw [BitVec.add_assoc]; congr 1
                 apply BitVec.eq_of_toNat_eq; c0_grind
-              have hNbSR : bsp3dInI64Range nbS.a ∧ bsp3dInI64Range nbS.b ∧
-                  bsp3dInI64Range nbS.c ∧ bsp3dInI64Range nbS.d ∧ nbS.isLeaf < 2 ^ 64 ∧
-                  nbS.solid < 2 ^ 64 ∧ nbS.childNeg < 2 ^ 64 ∧ nbS.childPos < 2 ^ 64 := by
-                have hCnB : nABv.toNat + nb.childNeg < 2 ^ 64 := by
-                  rcases hWfB.2.2 j.toNat hjLt with ⟨_, _, h0, _⟩ | ⟨_, _, _, hlt, _⟩ <;>
-                    dsimp only [nb] at * <;> omega
-                have hCpB : nABv.toNat + nb.childPos < 2 ^ 64 := by
-                  rcases hWfB.2.2 j.toNat hjLt with ⟨_, _, _, h0⟩ | ⟨_, _, _, _, _, hlt, _⟩ <;>
-                    dsimp only [nb] at * <;> omega
-                exact bsp3dShiftNodeB_range hbaR hbbR hbcR hbdR hbL64 hbS64 hCnB hCpB
+              have hCnB : nABv.toNat + nb.childNeg < 2 ^ 64 :=
+                bsp3d_child_add_lt_pow64 hSum64 (bsp3d_wf_childNeg_lt hWfB hjLt)
+              have hCpB : nABv.toNat + nb.childPos < 2 ^ 64 :=
+                bsp3d_child_add_lt_pow64 hSum64 (bsp3d_wf_childPos_lt hWfB hjLt)
+              have hNbSR :=
+                bsp3dShiftNodeB_range (op := opBv.toNat) hbaR hbbR hbcR hbdR hbL64 hbS64 hCnB hCpB
               have hTakeLen : (partB.take j.toNat).length = j.toNat :=
-                List.length_take_of_le (by omega)
+                List.length_take_of_le (hPartBLen.symm ▸ hjLe)
               have hTakeSucc : partB.take (j.toNat + 1) = partB.take j.toNat ++ [nbS] := by
-                rw [List.take_succ_eq_append_getElem (by omega)]; simp [partB, nbS, nb]
+                rw [List.take_succ_eq_append_getElem (hPartBLen.symm ▸ hjLt)]
+                simp [partB, nbS, nb]
               have hStep := bsp3dNodeSlots_append_one (base := baseB) (xs := partB.take j.toNat)
-                (rem := b.length - j.toNat) (by omega) nbS hNbSR.1 hNbSR.2.1 hNbSR.2.2.1
-                hNbSR.2.2.2.1 hNbSR.2.2.2.2.1 hNbSR.2.2.2.2.2.1 hNbSR.2.2.2.2.2.2.1
+                (rem := b.length - j.toNat) (Nat.sub_pos_of_lt hjLt) nbS hNbSR.1 hNbSR.2.1
+                hNbSR.2.2.1 hNbSR.2.2.2.1 hNbSR.2.2.2.2.1 hNbSR.2.2.2.2.2.1 hNbSR.2.2.2.2.2.2.1
                 hNbSR.2.2.2.2.2.2.2 (by rw [hTakeLen]; fperm hInv)
               rw [hTakeLen] at hStep
               obtain ⟨ok0, ok1, ok2, ok3, ok4, ok5, ok6, ok7, hNext⟩ := hStep
@@ -328,11 +386,13 @@ public theorem brep_bsp3d_graft_part_b_wp (Γ : Env) :
                         have hJ1 : (j + (1 : BitVec 64)).toNat = j.toNat + 1 := hj1Nat
                         sym =>
                           fsteps_nogrp
-                          · ftactic => omega
                           · ftactic =>
-                              refine ⟨by omega, ?_⟩
-                              rw [hJ1, hTakeSucc,
-                                  show b.length - (j.toNat + 1) = b.length - j.toNat - 1 by omega]
+                              change b.length - (j + 1).toNat < b.length - j.toNat
+                              rw [hJ1]
+                              exact Nat.sub_lt_sub_left hjLt (Nat.lt_succ_self _)
+                          · ftactic =>
+                              refine ⟨hJ1 ▸ Nat.succ_le_of_lt hjLt, ?_⟩
+                              rw [hJ1, hTakeSucc, ← Nat.sub_sub]
                               fperm hNext
                   · intro Jnb hJnb
                     sym =>
@@ -348,7 +408,7 @@ public theorem brep_bsp3d_graft_part_b_wp (Γ : Env) :
                           have hSolLe : nb.solid ≤ 1 := by
                             rcases hWfB.2.2 j.toNat hjLt with ⟨_, hs, _, _⟩ | ⟨h0, _⟩
                             · exact hs
-                            · dsimp only [nb] at hL1; omega
+                            · exact absurd (h0.symm.trans hL1) (by decide)
                           exact ⟨rfl,
                             by unfold nbS bsp3dShiftNodeB; simp [hL1, hOp2]
                                exact bv64_sub1_ofNat_b3 hSolLe,
@@ -368,21 +428,15 @@ public theorem brep_bsp3d_graft_part_b_wp (Γ : Env) :
                       · ftactic =>
                           have hLNe1 : nb.isLeaf ≠ 1 := fun h =>
                             (by assumption : BitVec.ofNat 64 nb.isLeaf ≠ 1) (by simp [h])
-                          have hCnB : nABv.toNat + nb.childNeg < 2 ^ 64 := by
-                            rcases hWfB.2.2 j.toNat hjLt with ⟨h1, _⟩ | ⟨_, _, _, hlt, _⟩ <;>
-                              dsimp only [nb] at * <;> omega
-                          have hCpB : nABv.toNat + nb.childPos < 2 ^ 64 := by
-                            rcases hWfB.2.2 j.toNat hjLt with ⟨h1, _⟩ | ⟨_, _, _, _, _, hlt, _⟩ <;>
-                              dsimp only [nb] at * <;> omega
                           have hAddCn : nABv + BitVec.ofNat 64 nb.childNeg =
                               BitVec.ofNat 64 (nABv.toNat + nb.childNeg) :=
                             BitVec.eq_of_toNat_eq (by
-                              rw [BitVec.toNat_add, bv64_ofNat_toNat_b3 (by omega),
+                              rw [BitVec.toNat_add, bv64_ofNat_toNat_b3 hbCn64,
                                   bv64_ofNat_toNat_b3 hCnB, Nat.mod_eq_of_lt hCnB])
                           have hAddCp : nABv + BitVec.ofNat 64 nb.childPos =
                               BitVec.ofNat 64 (nABv.toNat + nb.childPos) :=
                             BitVec.eq_of_toNat_eq (by
-                              rw [BitVec.toNat_add, bv64_ofNat_toNat_b3 (by omega),
+                              rw [BitVec.toNat_add, bv64_ofNat_toNat_b3 hbCp64,
                                   bv64_ofNat_toNat_b3 hCpB, Nat.mod_eq_of_lt hCpB])
                           sym =>
                             ftactic => apply wp_load64_b3 lbCn
@@ -397,7 +451,8 @@ public theorem brep_bsp3d_graft_part_b_wp (Γ : Env) :
                                 by unfold nbS bsp3dShiftNodeB; simp [beq_false_of_ne hLNe1]
                                    exact hAddCp⟩
           · ftactic =>
-              have hjEnd : j.toNat = b.length := by omega
+              have hjEnd : j.toNat = b.length :=
+                Nat.le_antisymm hjLe (Nat.le_of_not_lt (by rw [← hLenB64]; assumption))
               rw [hjEnd, ← hPartBLen, List.take_length, hPartBLen, Nat.sub_self] at hInv
               simp only [Bsp3DNodeSlots] at hInv
               fperm hInv
@@ -415,6 +470,26 @@ private theorem bv64_eq_nat_b3 {v : BitVec 64} (k : Nat) (hk : k < 2 ^ 64)
     (h : v = BitVec.ofNat 64 k) : v.toNat = k := by
   rw [h, bv64_ofNat_toNat_b3 hk]
 
+private theorem bsp3d_ptr_mul64_add (p : BitVec 64) (a b : Nat) :
+    p + BitVec.ofNat 64 (64 * a) + BitVec.ofNat 64 (64 * b) =
+      p + BitVec.ofNat 64 (64 * (a + b)) := by
+  rw [BitVec.add_assoc]; congr 1
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+  rw [Nat.mod_add_mod, Nat.add_mod_mod, Nat.mul_add]
+
+private theorem bsp3d_cond_eq_true {c : Bool} (h : BitVec.ofNat 64 (if c then 1 else 0) = 1#64) :
+    c = true := by
+  cases c with
+  | true => rfl
+  | false => exact absurd h (by decide)
+
+private theorem bsp3d_cond_eq_false {c : Bool} (h : BitVec.ofNat 64 (if c then 1 else 0) ≠ 1#64) :
+    c = false := by
+  cases c with
+  | true => exact absurd rfl h
+  | false => rfl
+
 private theorem fail5_iff_b3 {P : Prop} (h : ¬ P) : ((5 : BitVec 64) = 1#64 ↔ P) :=
   ⟨fun h5 => absurd h5 (by decide), fun hp => False.elim (h hp)⟩
 
@@ -427,12 +502,13 @@ private theorem bsp3dShiftNodeB_wf0_range {a b : List Bsp3DNodeModel} {op : Nat}
     bsp3dInI64Range b0S.a ∧ bsp3dInI64Range b0S.b ∧ bsp3dInI64Range b0S.c ∧
     bsp3dInI64Range b0S.d ∧ b0S.isLeaf < 2 ^ 64 ∧ b0S.solid < 2 ^ 64 ∧
     b0S.childNeg < 2 ^ 64 ∧ b0S.childPos < 2 ^ 64 := by
-  have hCnB : a.length + (b[0]'hb0Lt).childNeg < 2 ^ 64 := by
-    have hM := hWfB.2.1; unfold bsp3dMaxCount at hM
-    rcases hWfB.2.2 0 hb0Lt with ⟨_, _, h0, _⟩ | ⟨_, _, _, hlt, _⟩ <;> omega
-  have hCpB : a.length + (b[0]'hb0Lt).childPos < 2 ^ 64 := by
-    have hM := hWfB.2.1; unfold bsp3dMaxCount at hM
-    rcases hWfB.2.2 0 hb0Lt with ⟨_, _, _, h0⟩ | ⟨_, _, _, _, _, hlt, _⟩ <;> omega
+  have hSum64 : a.length + b.length < 2 ^ 64 :=
+    Nat.lt_trans (Nat.add_lt_add haLen
+      (Nat.lt_of_le_of_lt hWfB.2.1 (show bsp3dMaxCount < 2 ^ 57 by decide))) (by decide)
+  have hCnB : a.length + (b[0]'hb0Lt).childNeg < 2 ^ 64 :=
+    bsp3d_child_add_lt_pow64 hSum64 (bsp3d_wf_childNeg_lt hWfB hb0Lt)
+  have hCpB : a.length + (b[0]'hb0Lt).childPos < 2 ^ 64 :=
+    bsp3d_child_add_lt_pow64 hSum64 (bsp3d_wf_childPos_lt hWfB hb0Lt)
   exact bsp3dShiftNodeB_range hRo.1 hRo.2.1 hRo.2.2.1 hRo.2.2.2.1 hRo.2.2.2.2.1 hRo.2.2.2.2.2
     hCnB hCpB
 
@@ -469,12 +545,16 @@ public theorem brep_bsp3d_boolean_merge_wp (Γ : Env)
   dsimp [brep_bsp3d_boolean_merge]
   rintro ⟨aPtr, nABv, bPtr, nBBv, opBv, outPtr, ⟨⟩⟩ m Q X
     ⟨a, b, dstPtr, cap, count0, pad, R, rfl, rfl, haLen, hbLen, hCapLt, hm0, hRro, hQ⟩
-  have hLenA64 := bv64_ofNat_toNat_b3 (n := a.length) (by omega)
-  have hLenB64 := bv64_ofNat_toNat_b3 (n := b.length) (by omega)
+  have hLenA64 := bv64_ofNat_toNat_b3 (n := a.length) (bsp3d_lt_pow64_of_lt_pow57 haLen)
+  have hLenB64 := bv64_ofNat_toNat_b3 (n := b.length) (bsp3d_lt_pow64_of_lt_pow57 hbLen)
+  have hSum64 : a.length + b.length < 2 ^ 64 :=
+    Nat.lt_trans (Nat.add_lt_add haLen hbLen) (by decide)
+  have hSumBv := bv64_add_ofNat (a := a.length) (b := b.length) hSum64
+  have hSumToN : (BitVec.ofNat 64 a.length + BitVec.ofNat 64 b.length).toNat =
+      a.length + b.length := by rw [hSumBv, bv64_ofNat_toNat_b3 hSum64]
   have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
   have h2N : BitVec.toNat (2 : BitVec 64) = 2 := rfl
   have hMaxN : BitVec.toNat (0x0FFFFFFF : BitVec 64) = bsp3dMaxCount := rfl
-  have hMaxV : bsp3dMaxCount = 0x0FFFFFFF := rfl
   have hmSp : ((Bsp3DBufAt outPtr dstPtr cap count0 pad ⋆ Bsp3DNodeSlots dstPtr cap) ⋆ R) m := by
     fperm hm0
   have hRoA0 := bsp3dNodeRoArrayAt_frame hmSp (fun mR h => (hRro mR h).1)
@@ -482,15 +562,15 @@ public theorem brep_bsp3d_boolean_merge_wp (Γ : Env)
   obtain ⟨hCap64, _, _, lDst, lCap⟩ :=
     bsp3dBufAt_loads (fperm% hm0 : (Bsp3DBufAt outPtr dstPtr cap count0 pad ⋆ _) m)
   have hCap64N := bv64_ofNat_toNat_b3 hCap64
-  unfold Func.wp brep_bsp3d_boolean_merge_body
+  dsimp only [Func.wp, brep_bsp3d_boolean_merge_body]
   sym =>
     fsteps_nogrp
     · ftactic => exact Or.inr (Or.inr rfl)
-    · ftactic => exact fail6_iff_b3 fun h => by have := h.1; omega
+    · ftactic => exact fail6_iff_b3 fun h => Nat.not_le_of_gt (by assumption) h.1
     · ftactic => intro h; exact absurd h (by decide)
     · ftactic => intro _; rfl
     ftactic =>
-      have hOpLe : opBv.toNat ≤ 2 := by omega
+      have hOpLe : opBv.toNat ≤ 2 := Nat.le_of_not_lt (by assumption)
       apply wp_call_of_spec; apply hWf
       dsimp only [vals, Arg.val, brepBsp3DCheckTreeWfSpec]
       refine ⟨a, rfl, hRoA0, fun rcA _ hWfAIff => ?_⟩
@@ -514,26 +594,33 @@ public theorem brep_bsp3d_boolean_merge_wp (Γ : Env)
             · ftactic => intro h; exact absurd h (by decide)
             · ftactic => intro _; rfl
             · ftactic => exact Or.inr (Or.inl rfl)
-            · ftactic => exact fail5_iff_b3 fun h => by have := h.2.2.2.1; omega
+            · ftactic =>
+                refine fail5_iff_b3 fun h => ?_
+                have hGt : bsp3dMaxCount < a.length + b.length := by
+                  rw [← hMaxN, ← Nat.mod_eq_of_lt hSum64]; assumption
+                exact Nat.not_le_of_gt hGt h.2.2.2.1
             · ftactic => intro h; exact absurd h (by decide)
             · ftactic => intro _; rfl
             ftactic =>
               have hWfB : Bsp3DFlatWf b := hWfBIff.mp (by assumption)
-              have hSumLeMax : a.length + b.length ≤ bsp3dMaxCount := by omega
-              have hSumBv := bv64_add_ofNat_b3 (a := a.length) (b := b.length) (by omega)
-              have hSumToN : (BitVec.ofNat 64 a.length + BitVec.ofNat 64 b.length).toNat =
-                  a.length + b.length := by rw [hSumBv, bv64_ofNat_toNat_b3 (by omega)]
+              have hSumLeMax : a.length + b.length ≤ bsp3dMaxCount :=
+                Nat.le_of_not_lt (by rw [← hMaxN, ← Nat.mod_eq_of_lt hSum64]; assumption)
               sym =>
                 ftactic => apply wp_load64_b3 lDst
                 fsteps_nogrp
                 ftactic => apply wp_load64_b3 lCap
                 fsteps_nogrp
                 · ftactic => exact Or.inr (Or.inl rfl)
-                · ftactic => exact fail5_iff_b3 fun h => by have := h.2.2.2.2; omega
+                · ftactic =>
+                    refine fail5_iff_b3 fun h => ?_
+                    have hGt : cap < a.length + b.length := by
+                      rw [← hCap64N, ← Nat.mod_eq_of_lt hSum64]; assumption
+                    exact Nat.not_le_of_gt hGt h.2.2.2.2
                 · ftactic => intro h; exact absurd h (by decide)
                 · ftactic => intro _; rfl
                 ftactic =>
-                  have hSumLeCap : a.length + b.length ≤ cap := by omega
+                  have hSumLeCap : a.length + b.length ≤ cap :=
+                    Nat.le_of_not_lt (by rw [← hCap64N, ← Nat.mod_eq_of_lt hSum64]; assumption)
                   have hb0Lt : 0 < b.length := hWfB.1
                   let b0 := b[0]'hb0Lt
                   let b0S := bsp3dShiftNodeB a.length opBv.toNat b0
@@ -588,7 +675,7 @@ public theorem brep_bsp3d_boolean_merge_wp (Γ : Env)
                                    (cap - i.toNat) ⋆ R) ml)
                               (μ := fun (i, ()) => a.length - i.toNat)
                             · fjump
-                              refine ⟨by omega, ?_⟩
+                              refine ⟨Nat.zero_le _, ?_⟩
                               rw [h0N]
                               simp only [List.take_zero, Bsp3DNodeArrayAt, Nat.mul_zero,
                                 BitVec.add_zero, Nat.sub_zero]
@@ -597,8 +684,10 @@ public theorem brep_bsp3d_boolean_merge_wp (Γ : Env)
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
-                                    have hiLt : i.toNat < a.length := by omega
-                                    have hi1Nat := bv64_add1_toNat_b3 (x := i) (by omega)
+                                    have hiLt : i.toNat < a.length := by rw [← hLenA64]; assumption
+                                    have hi1Nat := bv64_add1_toNat_b3 (x := i)
+                                      (bsp3d_lt_pow64_of_le_max
+                                        (Nat.le_trans (Nat.succ_le_of_lt hiLt) hWfA.2.1))
                                     have hRoA := bsp3dNodeRoArrayAt_frame
                                       (fperm% hInvA : ((Bsp3DBufAt outPtr dstPtr cap count0 pad
                                         ⋆ Bsp3DNodeArrayAt dstPtr (partA.take i.toNat) ⋆
@@ -612,13 +701,17 @@ public theorem brep_bsp3d_boolean_merge_wp (Γ : Env)
                                       if nd.isLeaf == 1 &&
                                           bsp3dShouldGraftB opBv.toNat nd.solid then b0S else nd
                                     have hTakeLen : (partA.take i.toNat).length = i.toNat :=
-                                      List.length_take_of_le (by omega)
+                                      List.length_take_of_le (hPartALen.symm ▸ hiLe)
                                     have hTakeSucc : partA.take (i.toNat + 1) =
                                         partA.take i.toNat ++ [outNd] := by
-                                      rw [List.take_succ_eq_append_getElem (by omega)]
+                                      rw [List.take_succ_eq_append_getElem (hPartALen.symm ▸ hiLt)]
                                       simp [partA, outNd, nd]
+                                    have hiLtCap : i.toNat < cap :=
+                                      Nat.lt_of_lt_of_le hiLt
+                                        (Nat.le_trans (Nat.le_add_right _ _) hSumLeCap)
                                     have hStepM := bsp3dNodeSlots_append_one_r (base := dstPtr)
-                                      (xs := partA.take i.toNat) (rem := cap - i.toNat) (by omega)
+                                      (xs := partA.take i.toNat) (rem := cap - i.toNat)
+                                      (Nat.sub_pos_of_lt hiLtCap)
                                       outNd (by
                                         dsimp only [outNd]; split
                                         · exact hb0SR
@@ -692,45 +785,37 @@ public theorem brep_bsp3d_boolean_merge_wp (Γ : Env)
                                                         i.toNat + 1 := hi1Nat
                                                     sym =>
                                                       fsteps_nogrp
-                                                      · ftactic => omega
                                                       · ftactic =>
-                                                          refine ⟨by omega, ?_⟩
-                                                          rw [hI1, hTakeSucc,
-                                                              show cap - (i.toNat + 1) =
-                                                                cap - i.toNat - 1 by omega]
+                                                          change a.length - (i + 1).toNat <
+                                                            a.length - i.toNat
+                                                          rw [hI1]
+                                                          exact Nat.sub_lt_sub_left hiLt
+                                                            (Nat.lt_succ_self _)
+                                                      · ftactic =>
+                                                          refine ⟨hI1 ▸ Nat.succ_le_of_lt hiLt, ?_⟩
+                                                          rw [hI1, hTakeSucc, ← Nat.sub_sub]
                                                           fperm hNextA
                                               · intro Jo hJo
                                                 sym =>
                                                   fsteps
                                                   · ftactic =>
-                                                      have hG1 : gFlag = 1 :=
-                                                        bv64_ofNat_eq_nat_b3 1
-                                                          (by dsimp [gFlag]; split <;> omega)
-                                                          (by omega) (by assumption)
+                                                      have hCt := bsp3d_cond_eq_true
+                                                        (by assumption :
+                                                          BitVec.ofNat 64 gFlag = 1#64)
                                                       have hOutEq : outNd = b0S := by
-                                                        dsimp only [outNd, gFlag] at hG1 ⊢
-                                                        split at hG1
-                                                        · rename_i hc'; simp [hc']
-                                                        · omega
+                                                        dsimp only [outNd]; simp [hCt]
                                                       rw [hOutEq]
-                                                      exact ⟨rfl, by rw [← hb0Flds.1],
-                                                        by rw [← hb0Flds.2.1],
-                                                        by rw [← hb0Flds.2.2.1],
-                                                        by rw [← hb0Flds.2.2.2.1],
-                                                        by rw [← hb0Flds.2.2.2.2], rfl, rfl, rfl⟩
+                                                      exact ⟨rfl, hb0Flds.1.symm ▸ rfl,
+                                                        hb0Flds.2.1.symm ▸ rfl,
+                                                        hb0Flds.2.2.1.symm ▸ rfl,
+                                                        hb0Flds.2.2.2.1.symm ▸ rfl,
+                                                        hb0Flds.2.2.2.2.symm ▸ rfl, rfl, rfl, rfl⟩
                                                   · ftactic =>
-                                                      have hG0 : gFlag = 0 := by
-                                                        dsimp only [gFlag]; split
-                                                        · rename_i hc'
-                                                          exact False.elim ((by assumption :
-                                                            BitVec.ofNat 64 gFlag ≠ 1)
-                                                            (by dsimp only [gFlag]; simp [hc']))
-                                                        · rfl
+                                                      have hCf := bsp3d_cond_eq_false
+                                                        (by assumption :
+                                                          BitVec.ofNat 64 gFlag ≠ 1#64)
                                                       have hOutEq : outNd = nd := by
-                                                        dsimp only [outNd, gFlag] at hG0 ⊢
-                                                        split at hG0
-                                                        · omega
-                                                        · rename_i hc'; simp [hc']
+                                                        dsimp only [outNd]; simp [hCf]
                                                       rw [hOutEq]
                                                       exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl,
                                                         rfl, rfl⟩
@@ -738,56 +823,48 @@ public theorem brep_bsp3d_boolean_merge_wp (Γ : Env)
                                           sym =>
                                             fsteps
                                             · ftactic =>
-                                                have hL1 : nd.isLeaf = 1 :=
-                                                  bv64_ofNat_eq_nat_b3 1 hL64 (by omega)
-                                                    (by assumption)
-                                                have hOp0 : opBv.toNat = 0 :=
-                                                  bv64_eq_nat_b3 0 (by omega)
-                                                    (by assumption : opBv = 0)
-                                                have hS0 : nd.solid = 0 :=
-                                                  bv64_ofNat_eq_nat_b3 0 hS64 (by omega)
-                                                    (by assumption)
+                                                have hL1 := bv64_ofNat_eq_nat_b3 1 hL64
+                                                  (by decide) (by assumption)
+                                                have hOp0 := bv64_eq_nat_b3 0 (by decide)
+                                                  (by assumption : opBv = 0)
+                                                have hS0 := bv64_ofNat_eq_nat_b3 0 hS64
+                                                  (by decide) (by assumption)
                                                 exact ⟨rfl, by
-                                                  dsimp only [gFlag, bsp3dShouldGraftB]
+                                                  dsimp only [gFlag, bsp3dShouldGraftB, nd]
                                                   simp [hL1, hOp0, hS0]⟩
                                             · ftactic =>
-                                                have hL1 : nd.isLeaf = 1 :=
-                                                  bv64_ofNat_eq_nat_b3 1 hL64 (by omega)
-                                                    (by assumption)
-                                                have hOp0 : opBv.toNat = 0 :=
-                                                  bv64_eq_nat_b3 0 (by omega)
-                                                    (by assumption : opBv = 0)
-                                                have hSNe0 : nd.solid ≠ 0 := fun h =>
+                                                have hL1 := bv64_ofNat_eq_nat_b3 1 hL64
+                                                  (by decide) (by assumption)
+                                                have hOp0 := bv64_eq_nat_b3 0 (by decide)
+                                                  (by assumption : opBv = 0)
+                                                have hSNe0 : (a[i.toNat]'hiLt).solid ≠ 0 := fun h =>
                                                   (by assumption : BitVec.ofNat 64 nd.solid ≠ 0)
-                                                    (by simp [h])
+                                                    (by simp [nd, h])
                                                 exact ⟨rfl, by
-                                                  dsimp only [gFlag, bsp3dShouldGraftB]
+                                                  dsimp only [gFlag, bsp3dShouldGraftB, nd]
                                                   simp [hL1, hOp0, beq_false_of_ne hSNe0]⟩
                                             · ftactic =>
-                                                have hL1 : nd.isLeaf = 1 :=
-                                                  bv64_ofNat_eq_nat_b3 1 hL64 (by omega)
-                                                    (by assumption)
+                                                have hL1 := bv64_ofNat_eq_nat_b3 1 hL64
+                                                  (by decide) (by assumption)
                                                 have hOpNe0 : opBv.toNat ≠ 0 := fun h =>
                                                   (by assumption : opBv ≠ 0)
                                                     (BitVec.eq_of_toNat_eq (by rw [h, h0N]))
-                                                have hS1 : nd.solid = 1 :=
-                                                  bv64_ofNat_eq_nat_b3 1 hS64 (by omega)
-                                                    (by assumption)
+                                                have hS1 := bv64_ofNat_eq_nat_b3 1 hS64
+                                                  (by decide) (by assumption)
                                                 exact ⟨rfl, by
-                                                  dsimp only [gFlag, bsp3dShouldGraftB]
+                                                  dsimp only [gFlag, bsp3dShouldGraftB, nd]
                                                   simp [hL1, beq_false_of_ne hOpNe0, hS1]⟩
                                             · ftactic =>
-                                                have hL1 : nd.isLeaf = 1 :=
-                                                  bv64_ofNat_eq_nat_b3 1 hL64 (by omega)
-                                                    (by assumption)
+                                                have hL1 := bv64_ofNat_eq_nat_b3 1 hL64
+                                                  (by decide) (by assumption)
                                                 have hOpNe0 : opBv.toNat ≠ 0 := fun h =>
                                                   (by assumption : opBv ≠ 0)
                                                     (BitVec.eq_of_toNat_eq (by rw [h, h0N]))
-                                                have hSNe1 : nd.solid ≠ 1 := fun h =>
+                                                have hSNe1 : (a[i.toNat]'hiLt).solid ≠ 1 := fun h =>
                                                   (by assumption : BitVec.ofNat 64 nd.solid ≠ 1)
-                                                    (by simp [h])
+                                                    (by simp [nd, h])
                                                 exact ⟨rfl, by
-                                                  dsimp only [gFlag, bsp3dShouldGraftB]
+                                                  dsimp only [gFlag, bsp3dShouldGraftB, nd]
                                                   simp [hL1, beq_false_of_ne hOpNe0,
                                                     beq_false_of_ne hSNe1]⟩
                                             · ftactic =>
@@ -798,15 +875,12 @@ public theorem brep_bsp3d_boolean_merge_wp (Γ : Env)
                                                   dsimp only [gFlag]
                                                   simp [beq_false_of_ne hLNe1]⟩
                                 · ftactic =>
-                                    have hiEnd : i.toNat = a.length := by omega
+                                    have hiEnd : i.toNat = a.length :=
+                                      Nat.le_antisymm hiLe
+                                        (Nat.le_of_not_lt (by rw [← hLenA64]; assumption))
                                     rw [hiEnd, ← hPartALen, List.take_length, hPartALen] at hInvA
-                                    have hCapSplit : cap - a.length =
-                                        b.length + (cap - (a.length + b.length)) := by omega
-                                    rw [hCapSplit, bsp3dNodeSlots_split_add] at hInvA
-                                    rw [show dstPtr + BitVec.ofNat 64 (64 * a.length) +
-                                        BitVec.ofNat 64 (64 * b.length) =
-                                        dstPtr + BitVec.ofNat 64 (64 * (a.length + b.length)) by
-                                      rw [BitVec.add_assoc]; congr 1; wnf_omega] at hInvA
+                                    rw [bsp3d_sub_split_eq hSumLeCap,
+                                      bsp3dNodeSlots_split_add, bsp3d_ptr_mul64_add] at hInvA
                                     let buf0 := Bsp3DBufAt outPtr dstPtr cap count0 pad
                                     let tSl := Bsp3DNodeSlots
                                       (dstPtr + BitVec.ofNat 64 (64 * (a.length + b.length)))
@@ -844,8 +918,9 @@ public theorem brep_bsp3d_boolean_merge_wp (Γ : Env)
                                     have hCntLt : bsp3dPrunedCount
                                         (bsp3dGraftNodes a b opBv.toNat) < 2 ^ 64 := by
                                       unfold bsp3dPrunedCount; dsimp only; split
-                                      · omega
-                                      · have hPL := (bsp3dPruneNodes_wf hWfG).2.1; omega
+                                      · decide
+                                      · exact bsp3d_lt_pow64_of_le_max
+                                          (bsp3dPruneNodes_wf hWfG).2.1
                                     obtain ⟨okCnt, hmFin⟩ := bsp3dBufAt_store_count
                                       (bsp3dPrunedCount (bsp3dGraftNodes a b opBv.toNat)) hCntLt
                                       (fperm% hmPr : (buf0 ⋆ _) mPr)
@@ -863,12 +938,13 @@ public theorem brep_bsp3d_boolean_merge_wp (Γ : Env)
                           fsteps
                           · ftactic =>
                               have hL1 : b0.isLeaf = 1 :=
-                                bv64_ofNat_eq_nat_b3 1 hb0L64 (by omega) (by assumption)
+                                bv64_ofNat_eq_nat_b3 1 hb0L64 (by decide) (by assumption)
                               have hOp2 : opBv.toNat = 2 :=
-                                bv64_eq_nat_b3 2 (by omega) (by assumption : opBv = 2)
+                                bv64_eq_nat_b3 2 (by decide) (by assumption : opBv = 2)
                               have hSolLe : b0.solid ≤ 1 := by
-                                rcases hWfB.2.2 0 hb0Lt with ⟨_, hs, _, _⟩ | ⟨h0, _⟩ <;>
-                                  dsimp only [b0] at * <;> omega
+                                rcases hWfB.2.2 0 hb0Lt with ⟨_, hs, _, _⟩ | ⟨h0, _⟩
+                                · exact hs
+                                · exact absurd (h0.symm.trans hL1) (by decide)
                               exact ⟨rfl,
                                 by unfold b0S bsp3dShiftNodeB; simp [hL1, hOp2]
                                    exact bv64_sub1_ofNat_b3 hSolLe,
@@ -876,7 +952,7 @@ public theorem brep_bsp3d_boolean_merge_wp (Γ : Env)
                                 by unfold b0S bsp3dShiftNodeB; simp [hL1]⟩
                           · ftactic =>
                               have hL1 : b0.isLeaf = 1 :=
-                                bv64_ofNat_eq_nat_b3 1 hb0L64 (by omega) (by assumption)
+                                bv64_ofNat_eq_nat_b3 1 hb0L64 (by decide) (by assumption)
                               have hOpNe2 : opBv.toNat ≠ 2 := fun h =>
                                 (by assumption : opBv ≠ 2)
                                   (BitVec.eq_of_toNat_eq (by rw [h, h2N]))
@@ -888,12 +964,10 @@ public theorem brep_bsp3d_boolean_merge_wp (Γ : Env)
                           · ftactic =>
                               have hLNe1 : b0.isLeaf ≠ 1 := fun h =>
                                 (by assumption : BitVec.ofNat 64 b0.isLeaf ≠ 1) (by simp [h])
-                              have hCnB : a.length + b0.childNeg < 2 ^ 64 := by
-                                rcases hWfB.2.2 0 hb0Lt with ⟨h1, _⟩ | ⟨_, _, _, hlt, _⟩ <;>
-                                  dsimp only [b0] at * <;> omega
-                              have hCpB : a.length + b0.childPos < 2 ^ 64 := by
-                                rcases hWfB.2.2 0 hb0Lt with ⟨h1, _⟩ | ⟨_, _, _, _, _, hlt, _⟩ <;>
-                                  dsimp only [b0] at * <;> omega
+                              have hCnB : a.length + b0.childNeg < 2 ^ 64 :=
+                                bsp3d_child_add_lt_pow64 hSum64 (bsp3d_wf_childNeg_lt hWfB hb0Lt)
+                              have hCpB : a.length + b0.childPos < 2 ^ 64 :=
+                                bsp3d_child_add_lt_pow64 hSum64 (bsp3d_wf_childPos_lt hWfB hb0Lt)
                               sym =>
                                 ftactic => apply wp_load64_b3 lb0Cn
                                 fsteps_nogrp
@@ -904,9 +978,9 @@ public theorem brep_bsp3d_boolean_merge_wp (Γ : Env)
                                     by unfold b0S bsp3dShiftNodeB
                                        simp [beq_false_of_ne hLNe1]; rfl,
                                     by unfold b0S bsp3dShiftNodeB; simp [beq_false_of_ne hLNe1]
-                                       exact bv64_add_ofNat_b3 hCnB,
+                                       exact bv64_add_ofNat hCnB,
                                     by unfold b0S bsp3dShiftNodeB; simp [beq_false_of_ne hLNe1]
-                                       exact bv64_add_ofNat_b3 hCpB⟩
+                                       exact bv64_add_ofNat hCpB⟩
 
 #assert_std3 brep_bsp3d_boolean_merge_wp
 
@@ -948,49 +1022,55 @@ public theorem brep_bsp3d_classify_poly_wp (Γ : Env)
   rintro ⟨polyPtr, vertsPtr, nVertsBv, planePtr, ⟨⟩⟩ m Q X
     ⟨poly, verts, plNd, rfl, hPoly, hVerts, hPl, hQ⟩
   have hVLen := hVerts.1
-  have hVLen64 := bv64_ofNat_toNat_b3 (n := verts.length) (by omega)
-  have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-  have h1N : BitVec.toNat (1 : BitVec 64) = 1 := rfl
-  have h3N : BitVec.toNat (3 : BitVec 64) = 3 := rfl
+  have hVLen64 := bv64_ofNat_toNat_b3 (n := verts.length) (Nat.lt_trans hVLen (by decide))
   have hMaxN : BitVec.toNat (0x0FFFFFFF : BitVec 64) = bsp3dMaxCount := rfl
-  have hMaxV : bsp3dMaxCount = 0x0FFFFFFF := rfl
   rcases hPoly with ⟨hpaR, hpbR, hpcR, hpdR, hvs64, hvc64, _, _,
     lpa, lpb, lpc, lpd, lvs, lvc, _, _⟩
   have ⟨hqaR, hqbR, hqcR, hqdR, _, _, _, _, lqa, lqb, lqc, lqd, _, _, _, _⟩ := hPl
   have hvsN := bv64_ofNat_toNat_b3 hvs64
   have hvcN := bv64_ofNat_toNat_b3 hvc64
-  unfold Func.wp brep_bsp3d_classify_poly_body
+  dsimp only [Func.wp, brep_bsp3d_classify_poly_body]
   sym =>
     fsteps_nogrp
-    · ftactic => rintro ⟨hPWf, _⟩; have := hPWf.1; omega
+    · ftactic =>
+        rintro ⟨hPWf, _⟩
+        have hGt : bsp3dMaxCount < verts.length := by rw [← hMaxN, ← hVLen64]; assumption
+        exact False.elim (Nat.not_le_of_gt hGt hPWf.1)
     · ftactic => intro _; rfl
     ftactic =>
-      have hVLeMax : verts.length ≤ bsp3dMaxCount := by omega
+      have hVLeMax : verts.length ≤ bsp3dMaxCount :=
+        Nat.le_of_not_lt (by rw [← hMaxN, ← hVLen64]; assumption)
       sym =>
         ftactic => apply wp_load64_b3 lvs
         fsteps_nogrp
         ftactic => apply wp_load64_b3 lvc
         fsteps_nogrp
-        · ftactic => rintro ⟨hPWf, _⟩; have := hPWf.2.1; omega
-        · ftactic => intro _; rfl
-        · ftactic => rintro ⟨hPWf, _⟩; have := hPWf.2.2.1; omega
+        · ftactic =>
+            rintro ⟨hPWf, _⟩
+            have hLt : poly.vCount < 3 := by rw [← hvcN]; assumption
+            exact False.elim (Nat.not_le_of_gt hLt hPWf.2.1)
         · ftactic => intro _; rfl
         · ftactic =>
-            have hVsLe : poly.vStart ≤ verts.length := by omega
-            have hSubN : (BitVec.ofNat 64 verts.length - BitVec.ofNat 64 poly.vStart).toNat =
-                verts.length - poly.vStart := by
-              rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hVLen64, hvsN]; omega)),
-                  hVLen64, hvsN]
-            rintro ⟨hPWf, _⟩; have := hPWf.2.2.2.1; omega
+            rintro ⟨hPWf, _⟩
+            have hGt : verts.length < poly.vStart := by rw [← hVLen64, ← hvsN]; assumption
+            exact False.elim (Nat.not_le_of_gt hGt hPWf.2.2.1)
+        · ftactic => intro _; rfl
+        · ftactic =>
+            have hVsLe : poly.vStart ≤ verts.length :=
+              Nat.le_of_not_lt (by rw [← hVLen64, ← hvsN]; assumption)
+            have hSubM := bv64_sub_mod_eq (Nat.lt_trans hVLen (by decide)) hvs64 hVsLe
+            rintro ⟨hPWf, _⟩
+            have hGt : verts.length - poly.vStart < poly.vCount := by
+              rw [← hSubM, ← hvcN]; assumption
+            exact False.elim (Nat.not_le_of_gt hGt hPWf.2.2.2.1)
         · ftactic => intro _; rfl
         ftactic =>
-          have hVcGe3 : 3 ≤ poly.vCount := by omega
-          have hVsLe : poly.vStart ≤ verts.length := by omega
-          have hSubN : (BitVec.ofNat 64 verts.length - BitVec.ofNat 64 poly.vStart).toNat =
-              verts.length - poly.vStart := by
-            rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hVLen64, hvsN]; omega)),
-                hVLen64, hvsN]
-          have hVcLe : poly.vCount ≤ verts.length - poly.vStart := by omega
+          have hVcGe3 : 3 ≤ poly.vCount := Nat.le_of_not_lt (by rw [← hvcN]; assumption)
+          have hVsLe : poly.vStart ≤ verts.length :=
+            Nat.le_of_not_lt (by rw [← hVLen64, ← hvsN]; assumption)
+          have hSubM := bv64_sub_mod_eq (Nat.lt_trans hVLen (by decide)) hvs64 hVsLe
+          have hVcLe : poly.vCount ≤ verts.length - poly.vStart :=
+            Nat.le_of_not_lt (by rw [← hSubM, ← hvcN]; assumption)
           sym =>
             ftactic => apply wp_load64_b3 lpa
             fsteps_nogrp
@@ -1092,23 +1172,32 @@ public theorem brep_bsp3d_classify_poly_wp (Γ : Env)
                         0 < evalPlaneInt (verts.getD (poly.vStart + j) default).pt plNd.plane))
                     (μ := fun (_, _, k, ()) => poly.vCount - k.toNat)
                   · fjump
-                    refine ⟨rfl, by omega, fun _ hj => by omega, Or.inl rfl, Or.inl rfl,
-                      ⟨fun h => absurd h (by decide), fun ⟨_, hj, _⟩ => by omega⟩,
-                      ⟨fun h => absurd h (by decide), fun ⟨_, hj, _⟩ => by omega⟩⟩
+                    refine ⟨rfl, Nat.zero_le _, fun _ hj => absurd hj (Nat.not_lt_zero _),
+                      Or.inl rfl, Or.inl rfl,
+                      ⟨fun h => absurd h (by decide),
+                        fun ⟨_, hj, _⟩ => absurd hj (Nat.not_lt_zero _)⟩,
+                      ⟨fun h => absurd h (by decide),
+                        fun ⟨_, hj, _⟩ => absurd hj (Nat.not_lt_zero _)⟩⟩
                   · rename_i ih hkLe hPrevB hNegB hPosB hNegIff hPosIff
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have hkLt : k.toNat < poly.vCount := by omega
-                          have hk1Nat := bv64_add1_toNat_b3 (x := k) (by omega)
+                          have hkLt : k.toNat < poly.vCount := by rw [← hvcN]; assumption
+                          have hVcMax : poly.vCount ≤ bsp3dMaxCount :=
+                            Nat.le_trans hVcLe (Nat.le_trans (Nat.sub_le _ _) hVLeMax)
+                          have hk1Nat := bv64_add1_toNat_b3 (x := k)
+                            (bsp3d_lt_pow64_of_le_max
+                              (Nat.le_trans (Nat.succ_le_of_lt hkLt) hVcMax))
                           have hviLt : poly.vStart + k.toNat < verts.length :=
                             Nat.lt_of_lt_of_le (Nat.add_lt_add_left (Nat.lt_of_lt_of_le hkLt hVcLe)
                               poly.vStart) (by rw [Nat.add_sub_cancel' hVsLe]; exact Nat.le_refl _)
+                          have hvi64 : poly.vStart + k.toNat < 2 ^ 64 :=
+                            bsp3d_lt_pow64_of_le_max (Nat.le_trans (Nat.le_of_lt hviLt) hVLeMax)
                           have hviBv : BitVec.ofNat 64 poly.vStart + k =
                               BitVec.ofNat 64 (poly.vStart + k.toNat) := by
                             apply BitVec.eq_of_toNat_eq
-                            rw [BitVec.toNat_add, hvsN, bv64_ofNat_toNat_b3 (by omega),
-                                Nat.mod_eq_of_lt (by omega)]
+                            rw [BitVec.toNat_add, hvsN, bv64_ofNat_toNat_b3 hvi64,
+                                Nat.mod_eq_of_lt hvi64]
                           have hVRo := hVerts.2 (poly.vStart + k.toNat) hviLt
                           let vt := verts[poly.vStart + k.toNat]'hviLt
                           have hGetV : verts.getD (poly.vStart + k.toNat) default = vt := by
@@ -1116,7 +1205,7 @@ public theorem brep_bsp3d_classify_poly_wp (Γ : Env)
                           have hPtrV : vertsPtr + (BitVec.ofNat 64 poly.vStart + k) *
                               (32 : BitVec 64) =
                               vertsPtr + BitVec.ofNat 64 (32 * (poly.vStart + k.toNat)) := by
-                            rw [hviBv, bv64_mul32_b3, bv64_ofNat_toNat_b3 (by omega)]
+                            rw [hviBv, bv64_mul32_b3, bv64_ofNat_toNat_b3 hvi64]
                           rcases hVRo with ⟨hvxR, hvyR, hvzR, _, lvx, lvy, lvz, _⟩
                           rw [← hPtrV] at lvx lvy lvz
                           sym =>
@@ -1146,38 +1235,26 @@ public theorem brep_bsp3d_classify_poly_wp (Γ : Env)
                                     have hSEq := hSGood ⟨hPlNdBnd, hVB⟩
                                     have hS2 : s = (2 : BitVec 64) := by assumption
                                     rw [hSEq] at hS2
-                                    have hSgnR : bsp3dInI64Range
-                                        (bspIntSign (evalPlaneInt vt.pt plNd.plane)) := by
-                                      unfold bspIntSign bsp3dInI64Range
-                                      split
-                                      · omega
-                                      · split <;> omega
-                                    have h2R : bsp3dInI64Range 2 := by
-                                      unfold bsp3dInI64Range; omega
-                                    have hEq2 := (bv64_ofInt_eq_iff_b3 hSgnR h2R).mp hS2
+                                    have hEq2 := (bv64_ofInt_eq_iff_b3
+                                      (bsp3d_i64_range_sgn _) bsp3d_i64_range_2).mp hS2
                                     unfold bspIntSign at hEq2
                                     split at hEq2
-                                    · omega
-                                    · split at hEq2 <;> omega
+                                    · exact absurd hEq2 (by decide)
+                                    · split at hEq2 <;> exact absurd hEq2 (by decide)
                                 · ftactic => intro _; rfl
                                 ftactic =>
                                   have hVB : vt.pt.Bounded := Classical.byContradiction fun hnb =>
                                     (by assumption : s ≠ (2 : BitVec 64))
                                       (hSBad fun ⟨_, hb⟩ => hnb hb)
                                   have hSEq := hSGood ⟨hPlNdBnd, hVB⟩
-                                  have hSgnR : bsp3dInI64Range
-                                      (bspIntSign (evalPlaneInt vt.pt plNd.plane)) := by
-                                    unfold bspIntSign bsp3dInI64Range
-                                    split
-                                    · omega
-                                    · split <;> omega
-                                  have h0R : bsp3dInI64Range 0 := by unfold bsp3dInI64Range; omega
+                                  have hSgnR := bsp3d_i64_range_sgn (evalPlaneInt vt.pt plNd.plane)
+                                  have h0R := bsp3d_i64_range_0
                                   have hPrevB' : ∀ j, j < k.toNat + 1 →
                                       (verts.getD (poly.vStart + j) default).pt.Bounded := by
                                     intro j hj
                                     by_cases hjk : j = k.toNat
                                     · subst hjk; rw [hGetV]; exact hVB
-                                    · exact hPrevB j (by omega)
+                                    · exact hPrevB j (bsp3d_lt_of_le_succ_ne hj hjk)
                                   have hK1 : (k + (1 : BitVec 64)).toNat = k.toNat + 1 := hk1Nat
                                   apply wp_join_group (ts := [i64, i64])
                                     (P := fun (hn', hp', ()) ml' =>
@@ -1192,9 +1269,14 @@ public theorem brep_bsp3d_classify_poly_wp (Γ : Env)
                                   · rintro _Jk ⟨hn', hp', ⟨⟩⟩ ml' ⟨rfl, hnb', hpb', hni', hpi'⟩
                                     sym =>
                                       fsteps_nogrp
-                                      · ftactic => omega
                                       · ftactic =>
-                                          exact ⟨rfl, by omega, by rw [hK1]; exact hPrevB', hnb',
+                                          change poly.vCount - (k + 1).toNat <
+                                            poly.vCount - k.toNat
+                                          rw [hK1]
+                                          exact Nat.sub_lt_sub_left hkLt (Nat.lt_succ_self _)
+                                      · ftactic =>
+                                          exact ⟨rfl, hK1 ▸ Nat.succ_le_of_lt hkLt,
+                                            by rw [hK1]; exact hPrevB', hnb',
                                             hpb', by rw [hK1]; exact hni', by rw [hK1]; exact hpi'⟩
                                   · intro Jk hJk
                                     sym =>
@@ -1207,16 +1289,19 @@ public theorem brep_bsp3d_classify_poly_wp (Γ : Env)
                                           have hEvNeg : evalPlaneInt vt.pt plNd.plane < 0 := by
                                             unfold bspIntSign at hNeg; split at hNeg
                                             · assumption
-                                            · split at hNeg <;> omega
+                                            · split at hNeg <;> exact absurd hNeg (by decide)
                                           refine ⟨rfl, Or.inr rfl, hPosB,
-                                            ⟨fun _ => ⟨k.toNat, by omega, by rwa [hGetV]⟩,
+                                            ⟨fun _ => ⟨k.toNat, Nat.lt_succ_self _,
+                                              by rwa [hGetV]⟩,
                                              fun _ => rfl⟩, ?_⟩
                                           rw [hPosIff]
-                                          exact ⟨fun ⟨j, hj, hgt⟩ => ⟨j, by omega, hgt⟩,
+                                          exact ⟨fun ⟨j, hj, hgt⟩ => ⟨j, Nat.lt_succ_of_lt hj, hgt⟩,
                                             fun ⟨j, hj, hgt⟩ => by
                                               by_cases hjk : j = k.toNat
-                                              · subst hjk; rw [hGetV] at hgt; omega
-                                              · exact ⟨j, by omega, hgt⟩⟩
+                                              · subst hjk; rw [hGetV] at hgt
+                                                exact absurd (Int.lt_trans hgt hEvNeg)
+                                                  (Int.lt_irrefl _)
+                                              · exact ⟨j, bsp3d_lt_of_le_succ_ne hj hjk, hgt⟩⟩
                                       · ftactic =>
                                           have hSge : s.slt 0#64 = false := by assumption
                                           have hSgt : (0#64 : BitVec 64).slt s = true := by
@@ -1226,19 +1311,22 @@ public theorem brep_bsp3d_classify_poly_wp (Γ : Env)
                                             (bv64_ofInt_slt_true_iff_b3 h0R hSgnR).mp hSgt
                                           have hEvPos : 0 < evalPlaneInt vt.pt plNd.plane := by
                                             unfold bspIntSign at hPos; split at hPos
-                                            · omega
+                                            · exact absurd hPos (by decide)
                                             · split at hPos
                                               · assumption
-                                              · omega
+                                              · exact absurd hPos (by decide)
                                           refine ⟨rfl, hNegB, Or.inr rfl, ?_,
-                                            ⟨fun _ => ⟨k.toNat, by omega, by rwa [hGetV]⟩,
+                                            ⟨fun _ => ⟨k.toNat, Nat.lt_succ_self _,
+                                              by rwa [hGetV]⟩,
                                              fun _ => rfl⟩⟩
                                           rw [hNegIff]
-                                          exact ⟨fun ⟨j, hj, hlt⟩ => ⟨j, by omega, hlt⟩,
+                                          exact ⟨fun ⟨j, hj, hlt⟩ => ⟨j, Nat.lt_succ_of_lt hj, hlt⟩,
                                             fun ⟨j, hj, hlt⟩ => by
                                               by_cases hjk : j = k.toNat
-                                              · subst hjk; rw [hGetV] at hlt; omega
-                                              · exact ⟨j, by omega, hlt⟩⟩
+                                              · subst hjk; rw [hGetV] at hlt
+                                                exact absurd (Int.lt_trans hEvPos hlt)
+                                                  (Int.lt_irrefl _)
+                                              · exact ⟨j, bsp3d_lt_of_le_succ_ne hj hjk, hlt⟩⟩
                                       · ftactic =>
                                           have hSge : s.slt 0#64 = false := by assumption
                                           have hSle : (0#64 : BitVec 64).slt s = false := by
@@ -1249,24 +1337,32 @@ public theorem brep_bsp3d_classify_poly_wp (Γ : Env)
                                           have hLe :=
                                             (bv64_ofInt_slt_false_iff_b3 h0R hSgnR).mp hSle
                                           have hEv0 : evalPlaneInt vt.pt plNd.plane = 0 := by
-                                            unfold bspIntSign at hGe hLe; split at hGe
-                                            · omega
-                                            · split at hLe <;> omega
+                                            by_cases h1 : evalPlaneInt vt.pt plNd.plane < 0
+                                            · simp [bspIntSign, h1] at hGe
+                                            · by_cases h2 : 0 < evalPlaneInt vt.pt plNd.plane
+                                              · simp [bspIntSign, h1, h2] at hLe
+                                              · exact Int.le_antisymm (Int.not_lt.mp h2)
+                                                  (Int.not_lt.mp h1)
                                           refine ⟨rfl, hNegB, hPosB, ?_, ?_⟩
                                           · rw [hNegIff]
-                                            exact ⟨fun ⟨j, hj, hlt⟩ => ⟨j, by omega, hlt⟩,
+                                            exact ⟨fun ⟨j, hj, hlt⟩ =>
+                                                ⟨j, Nat.lt_succ_of_lt hj, hlt⟩,
                                               fun ⟨j, hj, hlt⟩ => by
                                                 by_cases hjk : j = k.toNat
-                                                · subst hjk; rw [hGetV] at hlt; omega
-                                                · exact ⟨j, by omega, hlt⟩⟩
+                                                · subst hjk; rw [hGetV, hEv0] at hlt
+                                                  exact absurd hlt (Int.lt_irrefl _)
+                                                · exact ⟨j, bsp3d_lt_of_le_succ_ne hj hjk, hlt⟩⟩
                                           · rw [hPosIff]
-                                            exact ⟨fun ⟨j, hj, hgt⟩ => ⟨j, by omega, hgt⟩,
+                                            exact ⟨fun ⟨j, hj, hgt⟩ =>
+                                                ⟨j, Nat.lt_succ_of_lt hj, hgt⟩,
                                               fun ⟨j, hj, hgt⟩ => by
                                                 by_cases hjk : j = k.toNat
-                                                · subst hjk; rw [hGetV] at hgt; omega
-                                                · exact ⟨j, by omega, hgt⟩⟩
+                                                · subst hjk; rw [hGetV, hEv0] at hgt
+                                                  exact absurd hgt (Int.lt_irrefl _)
+                                                · exact ⟨j, bsp3d_lt_of_le_succ_ne hj hjk, hgt⟩⟩
                       · ftactic =>
-                          have hkEnd : k.toNat = poly.vCount := by omega
+                          have hkEnd : k.toNat = poly.vCount :=
+                            Nat.le_antisymm hkLe (Nat.le_of_not_lt (by rw [← hvcN]; assumption))
                           have hPolyWf : Bsp3DPolyWf verts poly :=
                             ⟨hVLeMax, hVcGe3, hVsLe, hVcLe, hPolyPlBnd,
                               by rw [← hkEnd]; exact hPrevB⟩
@@ -1287,43 +1383,32 @@ public theorem brep_bsp3d_classify_poly_wp (Γ : Env)
                               BitVec.ofInt 64 (planeNormalDot poly.plane plNd.plane) := by
                             rw [bv64_ofInt_mul_b3, bv64_ofInt_mul_b3, bv64_ofInt_mul_b3,
                                 bv64_ofInt_add_b3, bv64_ofInt_add_b3]; rfl
-                          have h0R : bsp3dInI64Range 0 := by unfold bsp3dInI64Range; omega
+                          have h0R := bsp3d_i64_range_0
+                          have mkN0 : hasNeg ≠ 1 → (classifyPolyAux verts poly.vStart plNd.plane
+                              poly.vCount false false).1 = false := fun h =>
+                            Bool.eq_false_iff.mpr fun ht => h (hHN.mp ht)
+                          have mkP0 : hasPos ≠ 1 → (classifyPolyAux verts poly.vStart plNd.plane
+                              poly.vCount false false).2 = false := fun h =>
+                            Bool.eq_false_iff.mpr fun ht => h (hHP.mp ht)
                           sym =>
                             fsteps
                             · ftactic =>
-                                intro _
-                                have hN1 := hHN.mpr (by assumption)
-                                have hP1 := hHP.mpr (by assumption)
-                                unfold classifyPoly; simp [hN1, hP1, PlaneSide.toNat]
+                                intro _; unfold classifyPoly
+                                simp [hHN.mpr (by assumption), hHP.mpr (by assumption),
+                                  PlaneSide.toNat]
+                            · ftactic => intro hn; exact False.elim (hn ⟨hPolyWf, hPlNdBnd⟩)
+                            · ftactic =>
+                                intro _; unfold classifyPoly
+                                simp [hHN.mpr (by assumption), mkP0 (by assumption),
+                                  PlaneSide.toNat]
+                            · ftactic => intro hn; exact False.elim (hn ⟨hPolyWf, hPlNdBnd⟩)
+                            · ftactic =>
+                                intro _; unfold classifyPoly
+                                simp [mkN0 (by assumption), hHP.mpr (by assumption),
+                                  PlaneSide.toNat]
                             · ftactic => intro hn; exact False.elim (hn ⟨hPolyWf, hPlNdBnd⟩)
                             · ftactic =>
                                 intro _
-                                have hN1 := hHN.mpr (by assumption)
-                                have hP0 : (classifyPolyAux verts poly.vStart plNd.plane
-                                    poly.vCount false false).2 = false :=
-                                  Bool.eq_false_iff.mpr fun ht =>
-                                    (by assumption : hasPos ≠ 1) (hHP.mp ht)
-                                unfold classifyPoly; simp [hN1, hP0, PlaneSide.toNat]
-                            · ftactic => intro hn; exact False.elim (hn ⟨hPolyWf, hPlNdBnd⟩)
-                            · ftactic =>
-                                intro _
-                                have hN0 : (classifyPolyAux verts poly.vStart plNd.plane
-                                    poly.vCount false false).1 = false :=
-                                  Bool.eq_false_iff.mpr fun ht =>
-                                    (by assumption : hasNeg ≠ 1) (hHN.mp ht)
-                                have hP1 := hHP.mpr (by assumption)
-                                unfold classifyPoly; simp [hN0, hP1, PlaneSide.toNat]
-                            · ftactic => intro hn; exact False.elim (hn ⟨hPolyWf, hPlNdBnd⟩)
-                            · ftactic =>
-                                intro _
-                                have hN0 : (classifyPolyAux verts poly.vStart plNd.plane
-                                    poly.vCount false false).1 = false :=
-                                  Bool.eq_false_iff.mpr fun ht =>
-                                    (by assumption : hasNeg ≠ 1) (hHN.mp ht)
-                                have hP0 : (classifyPolyAux verts poly.vStart plNd.plane
-                                    poly.vCount false false).2 = false :=
-                                  Bool.eq_false_iff.mpr fun ht =>
-                                    (by assumption : hasPos ≠ 1) (hHP.mp ht)
                                 have hSgt : (0#64 : BitVec 64).slt
                                     (BitVec.ofInt 64 poly.a * BitVec.ofInt 64 plNd.a +
                                      BitVec.ofInt 64 poly.b * BitVec.ofInt 64 plNd.b +
@@ -1331,18 +1416,12 @@ public theorem brep_bsp3d_classify_poly_wp (Γ : Env)
                                   assumption
                                 rw [hDotEq] at hSgt
                                 have hDPos := (bv64_ofInt_slt_true_iff_b3 h0R hDotR).mp hSgt
-                                unfold classifyPoly; simp [hN0, hP0, hDPos, PlaneSide.toNat]
+                                unfold classifyPoly
+                                simp [mkN0 (by assumption), mkP0 (by assumption), hDPos,
+                                  PlaneSide.toNat]
                             · ftactic => intro hn; exact False.elim (hn ⟨hPolyWf, hPlNdBnd⟩)
                             · ftactic =>
                                 intro _
-                                have hN0 : (classifyPolyAux verts poly.vStart plNd.plane
-                                    poly.vCount false false).1 = false :=
-                                  Bool.eq_false_iff.mpr fun ht =>
-                                    (by assumption : hasNeg ≠ 1) (hHN.mp ht)
-                                have hP0 : (classifyPolyAux verts poly.vStart plNd.plane
-                                    poly.vCount false false).2 = false :=
-                                  Bool.eq_false_iff.mpr fun ht =>
-                                    (by assumption : hasPos ≠ 1) (hHP.mp ht)
                                 have hSlt : (BitVec.ofInt 64 poly.a * BitVec.ofInt 64 plNd.a +
                                      BitVec.ofInt 64 poly.b * BitVec.ofInt 64 plNd.b +
                                      BitVec.ofInt 64 poly.c * BitVec.ofInt 64 plNd.c).slt 0#64
@@ -1350,20 +1429,13 @@ public theorem brep_bsp3d_classify_poly_wp (Γ : Env)
                                 rw [hDotEq] at hSlt
                                 have hDNeg := (bv64_ofInt_slt_true_iff_b3 hDotR h0R).mp hSlt
                                 unfold classifyPoly
-                                simp [hN0, hP0, hDNeg,
-                                      show ¬ 0 < planeNormalDot poly.plane plNd.plane by omega,
+                                simp [mkN0 (by assumption), mkP0 (by assumption), hDNeg,
+                                      show ¬ 0 < planeNormalDot poly.plane plNd.plane from
+                                        fun h => Int.lt_irrefl _ (Int.lt_trans h hDNeg),
                                       PlaneSide.toNat]
                             · ftactic => intro hn; exact False.elim (hn ⟨hPolyWf, hPlNdBnd⟩)
                             · ftactic =>
                                 intro _
-                                have hN0 : (classifyPolyAux verts poly.vStart plNd.plane
-                                    poly.vCount false false).1 = false :=
-                                  Bool.eq_false_iff.mpr fun ht =>
-                                    (by assumption : hasNeg ≠ 1) (hHN.mp ht)
-                                have hP0 : (classifyPolyAux verts poly.vStart plNd.plane
-                                    poly.vCount false false).2 = false :=
-                                  Bool.eq_false_iff.mpr fun ht =>
-                                    (by assumption : hasPos ≠ 1) (hHP.mp ht)
                                 have h1 : (0#64 : BitVec 64).slt
                                     (BitVec.ofInt 64 poly.a * BitVec.ofInt 64 plNd.a +
                                      BitVec.ofInt 64 poly.b * BitVec.ofInt 64 plNd.b +
@@ -1376,8 +1448,11 @@ public theorem brep_bsp3d_classify_poly_wp (Γ : Env)
                                 rw [hDotEq] at h1 h2
                                 have hLe := (bv64_ofInt_slt_false_iff_b3 h0R hDotR).mp h1
                                 have hGe := (bv64_ofInt_slt_false_iff_b3 hDotR h0R).mp h2
-                                have hD0 : planeNormalDot poly.plane plNd.plane = 0 := by omega
-                                unfold classifyPoly; simp [hN0, hP0, hD0, PlaneSide.toNat]
+                                have hD0 : planeNormalDot poly.plane plNd.plane = 0 :=
+                                  Int.le_antisymm hLe hGe
+                                unfold classifyPoly
+                                simp [mkN0 (by assumption), mkP0 (by assumption), hD0,
+                                  PlaneSide.toNat]
                             · ftactic => intro hn; exact False.elim (hn ⟨hPolyWf, hPlNdBnd⟩)
 
 #assert_std3 brep_bsp3d_classify_poly_wp
@@ -1390,47 +1465,56 @@ public theorem brep_bsp3d_check_poly_wf_wp (Γ : Env) :
   dsimp [brep_bsp3d_check_poly_wf]
   rintro ⟨polyPtr, vertsPtr, nVertsBv, ⟨⟩⟩ m Q X ⟨poly, verts, rfl, hPoly, hVerts, hQ⟩
   have hVLen := hVerts.1
-  have hVLen64 := bv64_ofNat_toNat_b3 (n := verts.length) (by omega)
-  have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-  have h3N : BitVec.toNat (3 : BitVec 64) = 3 := rfl
+  have hVLen64 := bv64_ofNat_toNat_b3 (n := verts.length) (Nat.lt_trans hVLen (by decide))
   have hMaxN : BitVec.toNat (0x0FFFFFFF : BitVec 64) = bsp3dMaxCount := rfl
-  have hMaxV : bsp3dMaxCount = 0x0FFFFFFF := rfl
   rcases hPoly with ⟨hpaR, hpbR, hpcR, hpdR, hvs64, hvc64, _, _,
     lpa, lpb, lpc, lpd, lvs, lvc, _, _⟩
   have hvsN := bv64_ofNat_toNat_b3 hvs64
   have hvcN := bv64_ofNat_toNat_b3 hvc64
-  unfold Func.wp brep_bsp3d_check_poly_wf_body
+  dsimp only [Func.wp, brep_bsp3d_check_poly_wf_body]
   sym =>
     fsteps_nogrp
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_b3 fun h => by have := h.1; omega
+    · ftactic =>
+        refine fail6_iff_b3 fun h => ?_
+        have hGt : bsp3dMaxCount < verts.length := by rw [← hMaxN, ← hVLen64]; assumption
+        exact Nat.not_le_of_gt hGt h.1
     ftactic =>
-      have hVLeMax : verts.length ≤ bsp3dMaxCount := by omega
+      have hVLeMax : verts.length ≤ bsp3dMaxCount :=
+        Nat.le_of_not_lt (by rw [← hMaxN, ← hVLen64]; assumption)
       sym =>
         ftactic => apply wp_load64_b3 lvc
         fsteps_nogrp
         · ftactic => exact Or.inr rfl
-        · ftactic => exact fail6_iff_b3 fun h => by have := h.2.1; omega
+        · ftactic =>
+            refine fail6_iff_b3 fun h => ?_
+            have hLt : poly.vCount < 3 := by rw [← hvcN]; assumption
+            exact Nat.not_le_of_gt hLt h.2.1
         ftactic =>
-          have hVcGe3 : 3 ≤ poly.vCount := by omega
+          have hVcGe3 : 3 ≤ poly.vCount := Nat.le_of_not_lt (by rw [← hvcN]; assumption)
           sym =>
             ftactic => apply wp_load64_b3 lvs
             fsteps_nogrp
             · ftactic => exact Or.inr rfl
-            · ftactic => exact fail6_iff_b3 fun h => by have := h.2.2.1; omega
+            · ftactic =>
+                refine fail6_iff_b3 fun h => ?_
+                have hGt : verts.length < poly.vStart := by rw [← hVLen64, ← hvsN]; assumption
+                exact Nat.not_le_of_gt hGt h.2.2.1
             · ftactic => exact Or.inr rfl
             · ftactic =>
-                have hVsLe : poly.vStart ≤ verts.length := by omega
-                have hSubN : (BitVec.ofNat 64 verts.length - BitVec.ofNat 64 poly.vStart).toNat =
-                    verts.length - poly.vStart := by
-                  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), hVLen64, hvsN]
-                exact fail6_iff_b3 fun h => by have := h.2.2.2.1; omega
+                have hVsLe : poly.vStart ≤ verts.length :=
+                  Nat.le_of_not_lt (by rw [← hVLen64, ← hvsN]; assumption)
+                have hSubM := bv64_sub_mod_eq (Nat.lt_trans hVLen (by decide)) hvs64 hVsLe
+                refine fail6_iff_b3 fun h => ?_
+                have hGt : verts.length - poly.vStart < poly.vCount := by
+                  rw [← hSubM, ← hvcN]; assumption
+                exact Nat.not_le_of_gt hGt h.2.2.2.1
             ftactic =>
-              have hVsLe : poly.vStart ≤ verts.length := by omega
-              have hSubN : (BitVec.ofNat 64 verts.length - BitVec.ofNat 64 poly.vStart).toNat =
-                  verts.length - poly.vStart := by
-                rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), hVLen64, hvsN]
-              have hVcLe : poly.vCount ≤ verts.length - poly.vStart := by omega
+              have hVsLe : poly.vStart ≤ verts.length :=
+                Nat.le_of_not_lt (by rw [← hVLen64, ← hvsN]; assumption)
+              have hSubM := bv64_sub_mod_eq (Nat.lt_trans hVLen (by decide)) hvs64 hVsLe
+              have hVcLe : poly.vCount ≤ verts.length - poly.vStart :=
+                Nat.le_of_not_lt (by rw [← hSubM, ← hvcN]; assumption)
               sym =>
                 ftactic => apply wp_load64_b3 lpa
                 fsteps_nogrp
@@ -1443,27 +1527,21 @@ public theorem brep_bsp3d_check_poly_wf_wp (Γ : Env) :
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
                     have hBad := bv64_coord_fail_b3 hpaR (by assumption)
-                    exact fail6_iff_b3 fun h => by
-                      have h1 := h.2.2.2.2.1; unfold Plane3D.Bounded Bsp3DPolyModel.plane at h1
-                      dsimp only at h1; omega
+                    exact fail6_iff_b3 fun h => hBad ⟨h.2.2.2.2.1.1, h.2.2.2.2.1.2.1⟩
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
                     have hBad := bv64_coord_fail_b3 hpbR (by assumption)
-                    exact fail6_iff_b3 fun h => by
-                      have h1 := h.2.2.2.2.1; unfold Plane3D.Bounded Bsp3DPolyModel.plane at h1
-                      dsimp only at h1; omega
+                    exact fail6_iff_b3 fun h => hBad ⟨h.2.2.2.2.1.2.2.1, h.2.2.2.2.1.2.2.2.1⟩
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
                     have hBad := bv64_coord_fail_b3 hpcR (by assumption)
-                    exact fail6_iff_b3 fun h => by
-                      have h1 := h.2.2.2.2.1; unfold Plane3D.Bounded Bsp3DPolyModel.plane at h1
-                      dsimp only at h1; omega
+                    exact fail6_iff_b3 fun h =>
+                      hBad ⟨h.2.2.2.2.1.2.2.2.2.1, h.2.2.2.2.1.2.2.2.2.2.1⟩
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
                     have hBad := bv64_planeD_fail_b3 hpdR (by assumption)
-                    exact fail6_iff_b3 fun h => by
-                      have h1 := h.2.2.2.2.1; unfold Plane3D.Bounded Bsp3DPolyModel.plane at h1
-                      dsimp only at h1; omega
+                    exact fail6_iff_b3 fun h =>
+                      hBad ⟨h.2.2.2.2.1.2.2.2.2.2.2.1, h.2.2.2.2.1.2.2.2.2.2.2.2.1⟩
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
                     have ⟨hza, hzb, hzc⟩ := (bv64_or3_eq_zero_iff_b3
@@ -1492,26 +1570,32 @@ public theorem brep_bsp3d_check_poly_wf_wp (Γ : Env) :
                           ∀ j, j < k.toNat → (verts.getD (poly.vStart + j) default).pt.Bounded)
                         (μ := fun (k, ()) => poly.vCount - k.toNat)
                       · fjump
-                        exact ⟨rfl, by omega, fun j hj => by omega⟩
+                        exact ⟨rfl, Nat.zero_le _, fun _ hj => absurd hj (Nat.not_lt_zero _)⟩
                       · rename_i ih hkLe hPrevB
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
-                              have hkLt : k.toNat < poly.vCount := by omega
-                              have hK1Nat := bv64_add1_toNat_b3 (x := k) (by omega)
+                              have hkLt : k.toNat < poly.vCount := by rw [← hvcN]; assumption
+                              have hVcMax : poly.vCount ≤ bsp3dMaxCount :=
+                                Nat.le_trans hVcLe (Nat.le_trans (Nat.sub_le _ _) hVLeMax)
+                              have hK1Nat := bv64_add1_toNat_b3 (x := k)
+                                (bsp3d_lt_pow64_of_le_max
+                                  (Nat.le_trans (Nat.succ_le_of_lt hkLt) hVcMax))
                               have hViLt : poly.vStart + k.toNat < verts.length :=
                                 Nat.lt_of_lt_of_le
                                   (Nat.add_lt_add_left (Nat.lt_of_lt_of_le hkLt hVcLe) poly.vStart)
                                   (by rw [Nat.add_sub_cancel' hVsLe]; exact Nat.le_refl _)
+                              have hVi64 : poly.vStart + k.toNat < 2 ^ 64 :=
+                                bsp3d_lt_pow64_of_le_max
+                                  (Nat.le_trans (Nat.le_of_lt hViLt) hVLeMax)
                               have hViBv : BitVec.ofNat 64 poly.vStart + k =
                                   BitVec.ofNat 64 (poly.vStart + k.toNat) := by
                                 apply BitVec.eq_of_toNat_eq
                                 rw [BitVec.toNat_add, hvsN,
-                                    bv64_ofNat_toNat_b3 (by omega),
-                                    Nat.mod_eq_of_lt (by omega)]
+                                    bv64_ofNat_toNat_b3 hVi64, Nat.mod_eq_of_lt hVi64]
                               have hViN : (BitVec.ofNat 64 poly.vStart + k).toNat =
                                   poly.vStart + k.toNat := by
-                                rw [hViBv, bv64_ofNat_toNat_b3 (by omega)]
+                                rw [hViBv, bv64_ofNat_toNat_b3 hVi64]
                               have hVRo := hVerts.2 (poly.vStart + k.toNat) hViLt
                               let vt := verts[poly.vStart + k.toNat]'hViLt
                               have hGetV : verts.getD (poly.vStart + k.toNat) default = vt := by
@@ -1536,42 +1620,43 @@ public theorem brep_bsp3d_check_poly_wf_wp (Γ : Env) :
                                     exact fail6_iff_b3 fun h => by
                                       have hB := h.2.2.2.2.2 k.toNat hkLt
                                       rw [hGetV] at hB
-                                      unfold Pt3Int.Bounded Bsp3DVertModel.pt at hB
-                                      dsimp only [vt] at hB hBad; omega
+                                      exact hBad ⟨hB.1, hB.2.1⟩
                                 · ftactic => exact Or.inr rfl
                                 · ftactic =>
                                     have hBad := bv64_coord_fail_b3 hvyR (by assumption)
                                     exact fail6_iff_b3 fun h => by
                                       have hB := h.2.2.2.2.2 k.toNat hkLt
                                       rw [hGetV] at hB
-                                      unfold Pt3Int.Bounded Bsp3DVertModel.pt at hB
-                                      dsimp only [vt] at hB hBad; omega
+                                      exact hBad ⟨hB.2.2.1, hB.2.2.2.1⟩
                                 · ftactic => exact Or.inr rfl
                                 · ftactic =>
                                     have hBad := bv64_coord_fail_b3 hvzR (by assumption)
                                     exact fail6_iff_b3 fun h => by
                                       have hB := h.2.2.2.2.2 k.toNat hkLt
                                       rw [hGetV] at hB
-                                      unfold Pt3Int.Bounded Bsp3DVertModel.pt at hB
-                                      dsimp only [vt] at hB hBad; omega
+                                      exact hBad ⟨hB.2.2.2.2.1, hB.2.2.2.2.2⟩
                                 · ftactic =>
                                     have hK1 : (k + (1 : BitVec 64)).toNat = k.toNat + 1 := hK1Nat
-                                    omega
+                                    change poly.vCount - (k + 1).toNat < poly.vCount - k.toNat
+                                    rw [hK1]
+                                    exact Nat.sub_lt_sub_left hkLt (Nat.lt_succ_self _)
                                 · ftactic =>
                                     rename_i hvxOk hvyOk
                                     have hvxB := bv64_coord_ok_b3 hvxR hvxOk
                                     have hvyB := bv64_coord_ok_b3 hvyR hvyOk
                                     have hvzB := bv64_coord_ok_b3 hvzR (by assumption)
                                     have hK1 : (k + (1 : BitVec 64)).toNat = k.toNat + 1 := hK1Nat
-                                    refine ⟨rfl, by omega, fun j hj => ?_⟩
+                                    refine ⟨rfl, hK1 ▸ Nat.succ_le_of_lt hkLt, fun j hj => ?_⟩
                                     rw [hK1] at hj
                                     by_cases hjk : j = k.toNat
                                     · subst hjk; rw [hGetV]
                                       exact ⟨hvxB.1, hvxB.2, hvyB.1, hvyB.2, hvzB.1, hvzB.2⟩
-                                    · exact hPrevB j (by omega)
+                                    · exact hPrevB j (bsp3d_lt_of_le_succ_ne hj hjk)
                           · ftactic => exact Or.inl rfl
                           · ftactic =>
-                              have hkEnd : k.toNat = poly.vCount := by omega
+                              have hkEnd : k.toNat = poly.vCount :=
+                                Nat.le_antisymm hkLe
+                                  (Nat.le_of_not_lt (by rw [← hvcN]; assumption))
                               exact ⟨fun _ => ⟨hVLeMax, hVcGe3, hVsLe, hVcLe, hPolyPlBnd,
                                 by rw [← hkEnd]; exact hPrevB⟩, fun _ => rfl⟩
 

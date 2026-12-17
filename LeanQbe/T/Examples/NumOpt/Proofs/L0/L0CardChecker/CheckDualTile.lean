@@ -49,23 +49,26 @@ open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (r_add r_le_add_r)
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (bv8_eq_of_setWidth32_eq
-  bv8_ne_of_setWidth32_ne finSum_lt_full_eq finSum_lt_zero_eq wp_join_same_eb)
+  bv8_ne_of_setWidth32_ne bv_pos_of_ne0 finSum_lt_full_eq finSum_lt_zero_eq n_add_lt128
+  n_align8_le_16392 n_le_align8 n_lt_succ_iff_ne n_lt_succ_ne n_mul_add_lt n_sub_lt
+  wp_join_same_eb)
 
 /-! ## 1. Pure `FIXED0`-Skip & Dual-Tile Finalization Helpers -/
 
+private theorem bv_inc (x : BitVec 64) {b B : Nat} (hlt : x.toNat < b) (hb : b ≤ B)
+    (hB : decide (B < 2 ^ 64) = true) : (x + 1).toNat = x.toNat + 1 :=
+  bv64_add1_toNat x (Nat.lt_of_le_of_lt hlt (Nat.lt_of_le_of_lt hb (of_decide_eq_true hB)))
+
+private theorem n_tadd_lt128 {t c : Nat} (ht : t < 16) (hc : decide (c + 16 ≤ 128) = true) :
+    t + c < 128 := Nat.add_comm c t ▸ n_add_lt128 ht hc
+
 private theorem rat_sub_nonneg {a b : Rat} (h : b ≤ a) : (0 : Rat) ≤ a - b := by
-  have := Rat.add_le_add_right (c := -b).mpr h;
+  have := Rat.add_le_add_right (c := -b).mpr h
   rwa [Rat.add_neg_cancel, ← Rat.sub_eq_add_neg] at this
 
 private theorem rat_sub_nonpos {a b : Rat} (h : a ≤ b) : a - b ≤ (0 : Rat) := by
-  have := Rat.add_le_add_right (c := -b).mpr h;
+  have := Rat.add_le_add_right (c := -b).mpr h
   rwa [Rat.add_neg_cancel, ← Rat.sub_eq_add_neg] at this
-
-private theorem rat_sub_pos {a b : Rat} (h : b < a) : (0 : Rat) < a - b :=
-  Rat.not_le.mp fun hle => Rat.not_lt.mpr (by
-    have := Rat.add_le_add_right (c := b).mpr hle
-    rwa [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero,
-      Rat.zero_add] at this) h
 
 private theorem rat_max_eq_left {a b : Rat} (h : b ≤ a) : max a b = a := by
   show (if a ≤ b then b else a) = a
@@ -97,8 +100,7 @@ private theorem finCount_lt_step_false {p : Nat} {j : Nat} (hj : j < p) {q : Fin
     refine finSum_congr fun k => ?_
     by_cases hk : k.val = j
     · have hkf : k = ⟨j, hj⟩ := Fin.ext hk; subst hkf; simp [hf]
-    · have hiff : (k.val < j + 1) ↔ (k.val < j) := by omega
-      simp [hiff]
+    · simp [n_lt_succ_iff_ne hk]
   exact Rat.natCast_inj.mp hrat
 
 /-- **`FIXED0`-Skip Soundness (`act_mask == 0`):** If every leaf `t < cnt` has `raw j == 1#8`
@@ -113,14 +115,13 @@ private theorem tileColScanInv_skip_fixed0 {P : UnifiedProb} {lam0 : RVec P.p}
   intro t ht
   rcases hInv t ht with ⟨hthF, hmuF, hmu0, hk1, hdfF, hdfLe, hctF, hct0, hflF, hchF, hbn0,
     C, hC, hflLe, hmode, hmp⟩
-  have hf0 : (decodeL0C1Node P.p (bwenAlign8 P.p) sb.tileAssignBs (sb.tileU64Ws.drop 16) t).raw ⟨j,
-    hj⟩ = 1#8 :=
-    hAllF0 t ht
+  have hf0 : (decodeL0C1Node P.p (bwenAlign8 P.p) sb.tileAssignBs (sb.tileU64Ws.drop 16) t).raw
+      ⟨j, hj⟩ = 1#8 := hAllF0 t ht
   refine ⟨hthF, hmuF, hmu0, hk1, hdfF, hdfLe, hctF, hct0, hflF, hchF, hbn0, C, ?_, ?_, ?_, ?_⟩
   · intro k hk hne
     by_cases hkj : k.val = j
     · have hkf : k = ⟨j, hj⟩ := Fin.ext hkj; subst hkf; exact absurd hf0 hne
-    · exact hC k (by omega) hne
+    · exact hC k (n_lt_succ_ne hk hkj) hne
   · rw [rangeSum_step_zero hj (by simp [hf0])]; exact hflLe
   · by_cases hcd : l0c1HasCompDist flags = true
     · rw [ite_eq_left hcd] at hmode ⊢
@@ -129,16 +130,15 @@ private theorem tileColScanInv_skip_fixed0 {P : UnifiedProb} {lam0 : RVec P.p}
       · obtain ⟨hcF, hc0, hcLe⟩ := hmode.2 c hc
         refine ⟨hcF, hc0, fun k hk hck h0 => ?_⟩
         by_cases hkj : k.val = j
-        · have hkf : k = ⟨j, hj⟩ := Fin.ext hkj; subst hkf; rw [hf0] at h0;
+        · have hkf : k = ⟨j, hj⟩ := Fin.ext hkj; subst hkf; rw [hf0] at h0
           exact absurd h0 (by decide)
-        · exact hcLe k (by omega) hck h0
+        · exact hcLe k (n_lt_succ_ne hk hkj) hck h0
     · rw [ite_eq_right hcd] at hmode ⊢
       rw [rangeSum_step_zero hj (by simp [hf0])]; exact hmode
   · intro hmm g
     obtain ⟨hcnt, hmax⟩ := hmp hmm g
     have hneG : (decodeL0C1Node P.p (bwenAlign8 P.p) sb.tileAssignBs (sb.tileU64Ws.drop 16) t).raw
-      ⟨j, hj⟩ ≠
-        BitVec.ofNat 8 (3 + g.val) := by
+        ⟨j, hj⟩ ≠ BitVec.ofNat 8 (3 + g.val) := by
       rw [hf0]; exact (bv8_3_add_ne g).2.1.symm
     refine ⟨?_, fun hpos => ?_⟩
     · rw [finCount_lt_step_false hj (by simp [hneG])]; exact hcnt
@@ -146,7 +146,7 @@ private theorem tileColScanInv_skip_fixed0 {P : UnifiedProb} {lam0 : RVec P.p}
       refine ⟨hmF, fun k hk hkg => ?_⟩
       by_cases hkj : k.val = j
       · have hkf : k = ⟨j, hj⟩ := Fin.ext hkj; subst hkf; exact absurd hkg hneG
-      · exact hmLe k (by omega) hkg
+      · exact hmLe k (n_lt_succ_ne hk hkj) hkg
 
 private theorem actMask_or_bit {mask : BitVec 64} {t k : Nat} (ht : t < 64) (hk : k < 64) :
     (((mask ||| (1#64 <<< t)) >>> k) &&& 1#64) = 1#64 ↔
@@ -165,7 +165,8 @@ private theorem actMask_or_bit {mask : BitVec 64} {t k : Nat} (ht : t < 64) (hk 
         simp only [BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_one, Nat.add_zero]
         by_cases hlt : k < t
         · simp [hlt, hk] at h0 ⊢; exact h0
-        · have hsub : k - t ≠ 0 := by omega
+        · have hsub : k - t ≠ 0 := Nat.ne_of_gt
+            (Nat.sub_pos_of_lt (Nat.lt_of_le_of_ne (Nat.le_of_not_lt hlt) (Ne.symm he)))
           simp [hlt, hsub, hk] at h0 ⊢; exact h0
       | succ b' => simp [BitVec.getLsbD_and, BitVec.getLsbD_one]
   · intro h
@@ -183,24 +184,6 @@ private theorem actMask_or_bit {mask : BitVec 64} {t k : Nat} (ht : t < 64) (hk 
       · simp [ht]
     | succ b' => simp [BitVec.getLsbD_and, BitVec.getLsbD_one]
 
-private theorem actMask_eq_zero_iff (mask : BitVec 64) (cnt : Nat) (_hcnt : cnt ≤ 64)
-    (hHi : ∀ k : Nat, cnt ≤ k → k < 64 → mask.getLsbD k = false) :
-    mask = 0#64 ↔ ∀ t < cnt, ((mask >>> t) &&& 1#64) ≠ 1#64 := by
-  constructor
-  · intro h0 t _ h1; rw [h0] at h1; simp at h1
-  · intro hall
-    apply BitVec.eq_of_getLsbD_eq; intro k hk
-    simp only [BitVec.getLsbD_zero]
-    by_cases hlt : k < cnt
-    · cases hm : mask.getLsbD k
-      · rfl
-      · exfalso; apply hall k hlt
-        apply BitVec.eq_of_getLsbD_eq; intro b _
-        cases b with
-        | zero => simp [hm, hk]
-        | succ b' => simp
-    · exact hHi k (by omega) hk
-
 private theorem rangeSum_eq_finSum {p : Nat} (f : Fin p → Rat) :
     rangeSum 0 p f = finSum f := rangeSum_full f
 
@@ -213,22 +196,7 @@ private theorem finSum_fin64_step {g : Nat} (hg : g < 64) (f : Fin 64 → Rat) :
   by_cases hkg : k.val = g
   · have hkf : k = ⟨g, hg⟩ := Fin.ext hkg; subst hkf; simp; exact (Rat.zero_add _).symm
   · have hne : k ≠ ⟨g, hg⟩ := fun h => hkg (congrArg Fin.val h)
-    have hiff : (k.val < g + 1) ↔ (k.val < g) := by omega
-    simp [hne, hiff]; exact (Rat.add_zero _).symm
-
-private theorem finCount_pos_exists {p : Nat} {q : Fin p → Bool}
-    (h : 0 < finCount q) : ∃ j : Fin p, q j = true := by
-  refine Classical.byContradiction fun hno => ?_
-  have h0 : finCount q = 0 := by
-    have hrat : (finCount q : Rat) = 0 := by
-      rw [finCount_cast_rat]
-      have hz : (fun j : Fin p => if q j = true then (1 : Rat) else 0) = fun _ => 0 :=
-        funext fun j => by
-          have hf : q j = false := Bool.eq_false_iff.mpr fun ht => hno ⟨j, ht⟩
-          simp [hf]
-      rw [hz]; exact finSum_zero
-    exact Rat.natCast_inj.mp hrat
-  omega
+    simp [hne, n_lt_succ_iff_ne hkg]; exact (Rat.add_zero _).symm
 
 /-- Connects finished per-leaf accumulators (`conj_hi`, `bonus_lo`, `d_lo`, `gap_hi ≤ tol`)
 to `lf.cut - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit` via `l0c1_node_weak_duality`! -/
@@ -567,8 +535,6 @@ private theorem cdt_fin_dlo_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     rw [(hTfKeep0 tBV.toNat htLt).1]; exact hlfMatch.2.2.1
   have hcutEq : lf.cut = f64ValRat (sbJ.tileF64Ws.getD (16 + tBV.toNat) 0#64) := by
     rw [(hTfKeep0 tBV.toNat htLt).2]; exact hlfMatch.2.2.2.2.1
-  have hk1Eq : lf.k1 = (sbJ.tileU64Ws.getD tBV.toNat 0#64).toNat := by
-    rw [hTuJ]; exact hlfMatch.2.2.2.2.2.1
   have htfL : sbJ.tileF64Ws.length = 128 := hWfJ.2.2.2.2.2.2.2.2.2.1
   let clGFn : Nat → Rat := fun c => f64ValRat (sbJ.tileClGWs.getD (tBV.toNat * P.p + c) 0#64)
   let mpMaxFn : Fin 64 → Rat := fun g => f64ValRat (sbJ.tileMpMaxWs.getD (tBV.toNat * 64 +
@@ -583,7 +549,6 @@ private theorem cdt_fin_dlo_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         if lf.nd.raw k = 1#8 then 0
         else if lf.nd.raw k = 2#8 then C k
         else max 0 (C k - lam0 k - lf.mu))
-  -- Compute `d_lo`, `gap_hi`, check `gap_hi <= tol`, update `min_D_lo` & `leaves_checked`!
   sym =>
     fsteps_nogrp
     fcall hAddLo; rename_i flBn hFlBn
@@ -604,18 +569,12 @@ private theorem cdt_fin_dlo_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         obtain ⟨_, hFlBnF, hDfLe⟩ := hDfFlBn hDfFlBnF
         obtain ⟨_, hBn2F, hFlBnLe⟩ := hFlBn hFlBnF
         obtain ⟨_, _, hGapGe⟩ := hGapHi hgapF
-        have h32 : sbJ.tileF64Ws[tBV.toNat + 32]'(by
-          rw [htfL]; omega) = sbJ.tileF64Ws.getD (32 +
-          tBV.toNat) 0#64 :=
-          getElem_eq_getD sbJ.tileF64Ws 0#64 (by rw [htfL]; omega) (by omega)
-        have h64 : sbJ.tileF64Ws[tBV.toNat + 64]'(by
-          rw [htfL]; omega) = sbJ.tileF64Ws.getD (64 +
-          tBV.toNat) 0#64 :=
-          getElem_eq_getD sbJ.tileF64Ws 0#64 (by rw [htfL]; omega) (by omega)
-        have h16 : sbJ.tileF64Ws[tBV.toNat + 16]'(by
-          rw [htfL]; omega) = sbJ.tileF64Ws.getD (16 +
-          tBV.toNat) 0#64 :=
-          getElem_eq_getD sbJ.tileF64Ws 0#64 (by rw [htfL]; omega) (by omega)
+        have h32Lt : tBV.toNat + 32 < sbJ.tileF64Ws.length := htfL ▸ n_tadd_lt128 ht16' rfl
+        have h64Lt : tBV.toNat + 64 < sbJ.tileF64Ws.length := htfL ▸ n_tadd_lt128 ht16' rfl
+        have h16Lt : tBV.toNat + 16 < sbJ.tileF64Ws.length := htfL ▸ n_tadd_lt128 ht16' rfl
+        have h32 := getElem_eq_getD sbJ.tileF64Ws 0#64 h32Lt (Nat.add_comm _ 32)
+        have h64 := getElem_eq_getD sbJ.tileF64Ws 0#64 h64Lt (Nat.add_comm _ 64)
+        have h16 := getElem_eq_getD sbJ.tileF64Ws 0#64 h16Lt (Nat.add_comm _ 16)
         rw [h32] at hDfLe; rw [h64] at hFlBnLe; rw [h16] at hGapGe
         have hLeafSound : ∀ β : RVec P.p,
             L0C1Feas P st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId β →
@@ -645,7 +604,6 @@ private theorem cdt_fin_dlo_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]
               exact Rat.add_le_add_right.mpr h1))
             hGapGe hgapLeTol
-        -- Two paths for `if (lc == 0 || d_lo < min_D_lo) min_D_lo = d_lo`, then `lc++`!
         have ht1' : (tBV + 1).toNat = tBV.toNat + 1 := ht1
         sym =>
           fsteps_nogrp; fstep
@@ -660,15 +618,15 @@ private theorem cdt_fin_dlo_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               apply hJ () m'
               sym =>
                 fsteps_nogrp
-                · tactic => rw [ht1']; omega
+                · tactic => rw [ht1']; exact n_sub_lt htLt
                 · tactic =>
-                    exact ⟨lc + 1#64, md', by framecalc, by rw [ht1']; omega,
-                     by rw [hlcInc, ht1']; omega,
+                    exact ⟨lc + 1#64, md', by framecalc, ht1'.symm ▸ htLt,
+                     by rw [hlcInc, ht1', hlcEq, Nat.add_assoc],
                      fun k hk hktLt => by
                        rw [ht1'] at hktLt
                        by_cases hkt : k = tBV.toNat
                        · subst hkt; exact hLeafSound
-                       · exact hDoneOk k hk (by omega)⟩
+                       · exact hDoneOk k hk (n_lt_succ_ne hktLt hkt)⟩
             clear hJ
             sym =>
               fsteps_nogrp; fstep
@@ -869,11 +827,16 @@ private theorem cdt_fin_mm_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             max 0 (mpMaxFn g - lf.mu) else 0) else 0) ≤ f64ValRat ys.1)) →
       Jm ys mT) :
     wp Γ Q X (cdtFinMmSub stPtr compDB tBV
-      (sbJ.tileF64Ws[96 + tBV.toNat]'(by rw [htfL]; omega))
-      (sbJ.tileF64Ws[tBV.toNat]'(by rw [htfL]; omega))
-      conj1 (sbJ.tileU64Ws[tBV.toNat + 16]'(by rw [htuL]; omega)) (Jm, ())) mT := by
+      (sbJ.tileF64Ws[96 + tBV.toNat]'(htfL ▸ n_add_lt128 ht16' rfl))
+      (sbJ.tileF64Ws[tBV.toNat]'(htfL ▸ Nat.lt_trans ht16' (by decide)))
+      conj1 (sbJ.tileU64Ws[tBV.toNat + 16]'(htuL ▸
+        Nat.lt_of_lt_of_le (Nat.add_lt_add_right ht16' 16) (by decide))) (Jm, ())) mT := by
   unfold cdtFinMmSub
   have h0BV : ((0 : BitVec 64)).toNat = 0 := rfl
+  have h96Lt : 96 + tBV.toNat < sbJ.tileF64Ws.length := htfL ▸ n_add_lt128 ht16' rfl
+  have ht0Lt : tBV.toNat < sbJ.tileF64Ws.length := htfL ▸ Nat.lt_trans ht16' (by decide)
+  have hu16Lt : tBV.toNat + 16 < sbJ.tileU64Ws.length :=
+    htuL ▸ Nat.lt_of_lt_of_le (Nat.add_lt_add_right ht16' 16) (by decide)
   let mpMaxFn : Fin 64 → Rat := fun g =>
     f64ValRat (sbJ.tileMpMaxWs.getD (tBV.toNat * 64 + g.val) 0#64)
   refine wp_loop_inv_same (ts := [f64, f64, i64])
@@ -894,9 +857,7 @@ private theorem cdt_fin_mm_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       sym =>
         fsteps_nogrp
         tactic =>
-          have hbnGet : sbJ.tileF64Ws[96 + tBV.toNat]'(by rw [htfL]; omega) =
-              sbJ.tileF64Ws.getD (96 + tBV.toNat) 0#64 :=
-            getElem_eq_getD sbJ.tileF64Ws 0#64 (by rw [htfL]; omega) rfl
+          have hbnGet := getElem_eq_getD sbJ.tileF64Ws 0#64 h96Lt rfl
           exact ⟨fun _ hg => by simp at hg, fun _ => by
             rw [h0BV, finSum_lt_zero_eq, hbnGet, hbn0]
             exact Rat.le_refl,
@@ -907,20 +868,20 @@ private theorem cdt_fin_mm_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   clear hConj1' hbn0
   by_cases hgDone : 64 ≤ gBV.toNat
   · sym => fsteps; tactic =>
-      have hgEq : gBV.toNat = 64 := by omega
-      refine ⟨fun g hbt => hMpSo g (by omega) hbt,
+      have hgEq : gBV.toNat = 64 := Nat.le_antisymm hgLe hgDone
+      refine ⟨fun g hbt => hMpSo g (hgEq.symm ▸ g.isLt) hbt,
         fun hF => by have h := hBnG hF; rwa [hgEq, finSum_lt_full_eq] at h,
         fun hF => by have h := hChG hF; rwa [hgEq, finSum_lt_full_eq] at h⟩
-  · have hgLt : gBV.toNat < 64 := by omega
-    have hg1 := bv64_add1_toNat gBV (by omega)
+  · have hgLt : gBV.toNat < 64 := Nat.lt_of_not_ge hgDone
+    have hg1 := bv_inc gBV hgLt (Nat.le_refl 64) rfl
     let gF : Fin 64 := ⟨gBV.toNat, hgLt⟩
-    have hSlotLt : tBV.toNat * 64 + gBV.toNat < l0c1TileB * 64 := by
-      have : (tBV.toNat + 1) * 64 ≤ l0c1TileB * 64 := Nat.mul_le_mul_right 64 ht16
-      rw [Nat.succ_mul] at this; omega
-    have hSlotLt' : 64 * tBV.toNat + gBV.toNat < sbJ.tileMpCntWs.length := by
-      rw [hmcntL']; unfold l0c1TileB at hSlotLt; omega
-    have hSlotLtM : 64 * tBV.toNat + gBV.toNat < sbJ.tileMpMaxWs.length := by
-      rw [hmmaxL']; unfold l0c1TileB at hSlotLt; omega
+    have hSlotLt : tBV.toNat * 64 + gBV.toNat < l0c1TileB * 64 := n_mul_add_lt ht16 hgLt
+    have hSlotComm : 64 * tBV.toNat + gBV.toNat = tBV.toNat * 64 + gBV.toNat := by
+      rw [Nat.mul_comm]
+    have hSlotLt' : 64 * tBV.toNat + gBV.toNat < sbJ.tileMpCntWs.length :=
+      hmcntL' ▸ hSlotComm.symm ▸ hSlotLt
+    have hSlotLtM : 64 * tBV.toNat + gBV.toNat < sbJ.tileMpMaxWs.length :=
+      hmmaxL' ▸ hSlotComm.symm ▸ hSlotLt
     sym =>
       fsteps_nogrp; fstep
       ftactic =>
@@ -942,19 +903,15 @@ private theorem cdt_fin_mm_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           apply hJ (chN, bnN, ()) mT
           sym =>
             fsteps_nogrp
-            · tactic => rw [hg1]; omega
+            · tactic => rw [hg1]; exact n_sub_lt hgLt
             · tactic =>
-                exact ⟨by rw [hg1]; omega, fun g hg => hMp' g (by rwa [hg1] at hg),
+                exact ⟨hg1.symm ▸ hgLt, fun g hg => hMp' g (by rwa [hg1] at hg),
                   fun hF => by rw [hg1]; exact hBn' hF,
                   fun hF => by rw [hg1]; exact hCh' hF⟩
         clear hJ ihg hJm
-        have hu16Eq : sbJ.tileU64Ws[tBV.toNat + 16]'(by rw [htuL]; omega) =
-            sbJ.tileU64Ws.getD (16 + tBV.toNat) 0#64 :=
-          getElem_eq_getD sbJ.tileU64Ws 0#64 (by rw [htuL]; omega) (by omega)
-        by_cases hbit0 : ((sbJ.tileU64Ws[tBV.toNat +
-          16]'(by rw [htuL]; omega) >>> gBV.toNat) &&& 1#64) = 0#64
-        · -- `((mm >> g) & 1) == 0`: skip!
-          have hbtF : bit64Test lf.nd.mm gF.val = false := by
+        have hu16Eq := getElem_eq_getD sbJ.tileU64Ws 0#64 hu16Lt (Nat.add_comm _ 16)
+        by_cases hbit0 : ((sbJ.tileU64Ws[tBV.toNat + 16]'hu16Lt >>> gBV.toNat) &&& 1#64) = 0#64
+        · have hbtF : bit64Test lf.nd.mm gF.val = false := by
             refine Bool.eq_false_iff.mpr fun h => ?_
             rw [bit64Test_eq_true, ← hmmEq, ← hu16Eq] at h
             rw [hbit0] at h; cases h
@@ -963,9 +920,8 @@ private theorem cdt_fin_mm_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             · tactic =>
                 intro g hg hbt
                 by_cases hgg : g.val = gBV.toNat
-                · have hgf : g = gF := Fin.ext hgg; subst hgf; rw [hbtF] at hbt;
-                  cases hbt
-                · exact hMpSo g (by omega) hbt
+                · have hgf : g = gF := Fin.ext hgg; subst hgf; rw [hbtF] at hbt; cases hbt
+                · exact hMpSo g (n_lt_succ_ne hg hgg) hbt
             · tactic =>
                 intro hBF; have hp := hBnG hBF
                 rw [finSum_fin64_step hgLt]; simp [gF, hbtF, Rat.add_zero]; exact hp
@@ -975,10 +931,7 @@ private theorem cdt_fin_mm_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 · rw [ite_eq_left hcd] at hp ⊢
                   rw [finSum_fin64_step hgLt]; simp [gF, hbtF, Rat.add_zero]; exact hp
                 · rw [ite_eq_right hcd] at hp ⊢; exact hp
-        ·
-          -- `((mm >> g) & 1) != 0`: verified `cnt > 0` & `mg` finite, branch on `mg <
-          -- mu` vs `comp_d && mg > mu`!
-          have hbtT : bit64Test lf.nd.mm gF.val = true := by
+        · have hbtT : bit64Test lf.nd.mm gF.val = true := by
             rw [bit64Test_eq_true, ← hmmEq, ← hu16Eq]
             exact bit_test_ne_zero_iff.mp hbit0
           clear hu16Eq
@@ -990,22 +943,13 @@ private theorem cdt_fin_mm_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   gF.val) 0#64).toNat := by
                   have hEq : sbJ.tileMpCntWs[64 * tBV.toNat + gBV.toNat]'hSlotLt' =
                       sbJ.tileMpCntWs.getD (tBV.toNat * 64 + gF.val) 0#64 :=
-                    getElem_eq_getD sbJ.tileMpCntWs 0#64 hSlotLt'
-                      (by dsimp only [gF]; omega)
-                  rw [← hEq]
-                  have hne : sbJ.tileMpCntWs[64 * tBV.toNat + gBV.toNat]'hSlotLt' ≠ 0 :=
-                    by assumption
-                  have : (sbJ.tileMpCntWs[64 * tBV.toNat + gBV.toNat]'hSlotLt').toNat ≠
-                    0 :=
-                    fun hz => hne (BitVec.eq_of_toNat_eq hz)
-                  omega
+                    getElem_eq_getD sbJ.tileMpCntWs 0#64 hSlotLt' hSlotComm
+                  rw [← hEq]; exact bv_pos_of_ne0 (by assumption)
                 have hMpG : ∀ j : Fin P.p, lf.nd.raw j = BitVec.ofNat 8 (3 + gF.val) →
-                  C j - lam0 j ≤ mpMaxFn gF := by
-                  intro j hjr
-                  exact ((hmp' gF).2 hcntPos).2 j j.isLt (by rw [← hndEq]; exact hjr)
+                  C j - lam0 j ≤ mpMaxFn gF := fun j hjr =>
+                  ((hmp' gF).2 hcntPos).2 j j.isLt (by rw [← hndEq]; exact hjr)
                 have hmgF : f64IsFinite (sbJ.tileMpMaxWs.getD (tBV.toNat * 64 +
-                  gF.val) 0#64) = true :=
-                  ((hmp' gF).2 hcntPos).1
+                  gF.val) 0#64) = true := ((hmp' gF).2 hcntPos).1
                 have hStepMp : ∀ g : Fin 64,
                   g.val < gBV.toNat + 1 → bit64Test lf.nd.mm g.val = true →
                     ∀ j : Fin P.p, lf.nd.raw j = BitVec.ofNat 8 (3 + g.val) →
@@ -1013,64 +957,45 @@ private theorem cdt_fin_mm_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   intro g hg hbt
                   by_cases hgg : g.val = gBV.toNat
                   · have hgf : g = gF := Fin.ext hgg; subst hgf; exact hMpG
-                  · exact hMpSo g (by omega) hbt
-                have hmpG : sbJ.tileMpMaxWs[64 * tBV.toNat + gBV.toNat]'hSlotLtM =
-                    sbJ.tileMpMaxWs.getD (tBV.toNat * 64 + gF.val) 0#64 :=
-                  getElem_eq_getD sbJ.tileMpMaxWs 0#64 hSlotLtM
-                    (by dsimp only [gF]; omega)
-                have hmuG : sbJ.tileF64Ws[tBV.toNat]'(by rw [htfL]; omega) =
-                    sbJ.tileF64Ws.getD tBV.toNat 0#64 :=
-                  getElem_eq_getD sbJ.tileF64Ws 0#64 (by rw [htfL]; omega) rfl
+                  · exact hMpSo g (n_lt_succ_ne hg hgg) hbt
+                have hmpG := getElem_eq_getD sbJ.tileMpMaxWs 0#64 hSlotLtM hSlotComm
+                have hmuG := getElem_eq_getD sbJ.tileF64Ws 0#64 ht0Lt rfl
                 clear hmp' hMpSo hMpG hcntPos hndEq
                 sym =>
                   fsteps
                   all_goals ftactic => try exact hErrFin _ lc md _ (by framecalc)
-                  ·
-                    -- `mg < mu`, `bg = sub_lo(mu, mg)`: `bg > 0` vs `!(bg > 0)` vs
-                    -- `!is_finite(bg)`!
-                    fcall hSubLo; rename_i bg hBg
+                  · fcall hSubLo; rename_i bg hBg
                     fsteps
-                    · -- `bg > 0`: `bnN = add_lo(bnG, bg)`!
-                      fcall hAddLo; rename_i bnN hBnN
+                    · fcall hAddLo; rename_i bnN hBnN
                       fsteps
                       · tactic => exact hStepMp
                       · tactic =>
                           intro hN
                           have hmgLt : mpMaxFn gF < lf.mu :=
-                            cdt_mm_lt_of_cmp hmgF hmuF hmuEq (by
-                              rw [← hmpG,
-                              ← hmuG]; assumption)
+                            cdt_mm_lt_of_cmp hmgF hmuF hmuEq (by rw [← hmpG, ← hmuG]; assumption)
                           have hbgF : f64IsFinite bg = true :=
                             (f64IsFinite_iff_expMask bg).mpr (by assumption)
                           have hbgLe : f64ValRat bg ≤ lf.mu - mpMaxFn gF := by
-                            have h := (hBg hbgF).2.2; rw [hmuG, hmpG, ← hmuEq] at h;
-                            exact h
+                            have h := (hBg hbgF).2.2; rw [hmuG, hmpG, ← hmuEq] at h; exact h
                           exact cdt_mm_step_bn_lt (mpMaxFn := mpMaxFn)
                             hgLt hbtT hmgLt hbgLe hBnG hBnN hN
                       · tactic =>
                           exact cdt_mm_step_ch_zero (mpMaxFn := mpMaxFn) hgLt hbtT
                             (fun _ => Rat.le_of_lt (cdt_mm_lt_of_cmp hmgF hmuF hmuEq
                               (by rw [← hmpG, ← hmuG]; assumption))) hChG
-                    ·
-                      -- `!(bg > 0)`: `fsteps` auto-applied `hJgNext` (3 obligations:
-                      -- `hStepMp`, `bnG`, `chG`)!
-                      tactic => exact hStepMp
+                    · tactic => exact hStepMp
                     · tactic =>
                         intro hBF
                         rw [finSum_fin64_step hgLt]; simp only [gF, hbtT, ↓reduceIte]
-                        exact Rat.le_trans (hBnG hBF)
-                          (r_le_add_r (rat_le_max_left 0 _))
+                        exact Rat.le_trans (hBnG hBF) (r_le_add_r (rat_le_max_left 0 _))
                     · tactic =>
                         exact cdt_mm_step_ch_zero (mpMaxFn := mpMaxFn) hgLt hbtT
                           (fun _ => Rat.le_of_lt (cdt_mm_lt_of_cmp hmgF hmuF hmuEq
                             (by rw [← hmpG, ← hmuG]; assumption))) hChG
-                    · -- `!is_finite(bg)`: err = 5!
-                      tactic => exact hErrFin 5#64 lc md _ (by framecalc)
-                  · -- `!(mg < mu)` & `comp_d && mg > mu`: `eg = sub_hi(mg, mu)`!
-                    fcall hSubHiPos; rename_i eg hEg1 hEg2
+                    · tactic => exact hErrFin 5#64 lc md _ (by framecalc)
+                  · fcall hSubHiPos; rename_i eg hEg1 hEg2
                     fsteps
-                    · -- `eg > 0`: `chN = add_hi(chG, eg)`!
-                      fcall hAddHi; rename_i chN hChN
+                    · fcall hAddHi; rename_i chN hChN
                       fsteps
                       · tactic => exact hStepMp
                       · tactic =>
@@ -1080,36 +1005,26 @@ private theorem cdt_fin_mm_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       · tactic =>
                           intro hN
                           have hmgGt : lf.mu < mpMaxFn gF :=
-                            cdt_mm_gt_of_cmp hmgF hmuF hmuEq (by
-                              rw [← hmpG,
-                              ← hmuG]; assumption)
+                            cdt_mm_gt_of_cmp hmgF hmuF hmuEq (by rw [← hmpG, ← hmuG]; assumption)
                           have hegF : f64IsFinite eg = true :=
                             (f64IsFinite_iff_expMask eg).mpr (by assumption)
                           have hegGe : mpMaxFn gF - lf.mu ≤ f64ValRat eg := by
-                            have h := (hEg1 hegF).2.2; rw [hmuG, hmpG, ← hmuEq] at h;
-                            exact h
+                            have h := (hEg1 hegF).2.2; rw [hmuG, hmpG, ← hmuEq] at h; exact h
                           exact cdt_mm_step_ch_gt (mpMaxFn := mpMaxFn)
                             hgLt hbtT hmgGt hegGe hChG hChN hN
                     all_goals tactic =>
                       first
                       | exact hErrFin 5#64 lc md _ (by framecalc)
                       | (have hmgGt : lf.mu < mpMaxFn gF :=
-                           cdt_mm_gt_of_cmp hmgF hmuF hmuEq (by
-                             rw [← hmpG,
-                             ← hmuG]; assumption)
+                           cdt_mm_gt_of_cmp hmgF hmuF hmuEq (by rw [← hmpG, ← hmuG]; assumption)
                          have hgt0 : fcmpLeaf .gt .d eg 0#64 = true :=
-                           hEg2 (by rwa [hmpG]) (by rwa [hmuG]) (by
-                             rw [hmuG, hmpG,
-                             ← hmuEq]; exact hmgGt)
+                           hEg2 (by rwa [hmpG]) (by rwa [hmuG])
+                             (by rw [hmuG, hmpG, ← hmuEq]; exact hmgGt)
                          have hf : fcmpLeaf .gt .d eg 0#64 = false := by assumption
                          rw [hgt0] at hf; cases hf)
-                  -- `!(mg < mu)` & `!(comp_d && mg > mu)`: `fsteps` auto-applied
-                  -- `hJgNext` (3 obligations per branch)!
                   all_goals tactic =>
                     have hmgGe : lf.mu ≤ mpMaxFn gF :=
-                      cdt_mm_ge_of_cmp_false hmgF hmuF hmuEq (by
-                        rw [← hmpG,
-                        ← hmuG]; assumption)
+                      cdt_mm_ge_of_cmp_false hmgF hmuF hmuEq (by rw [← hmpG, ← hmuG]; assumption)
                     first
                     | exact hStepMp
                     | (intro (hBF : f64IsFinite bnG = true)
@@ -1212,10 +1127,10 @@ private theorem cdt_fin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           f64IsFinite (sbJ.tileMpMaxWs.getD slot 0#64) = true ∧
           ∀ k : Fin P.p, k.val < P.p → nd.raw k = BitVec.ofNat 8 (3 + g.val) →
             C k - lam0 k ≤ f64ValRat (sbJ.tileMpMaxWs.getD slot 0#64)))
-    (hmu0Eq : mu0 = sbJ.tileF64Ws[tBV.toNat]'(by
-      have h := hWfJ.2.2.2.2.2.2.2.2.2.1; unfold l0c1TileB at *; omega))
-    (hbn0Eq : bonus0 = sbJ.tileF64Ws[96 + tBV.toNat]'(by
-      have h := hWfJ.2.2.2.2.2.2.2.2.2.1; unfold l0c1TileB at *; omega))
+    (hmu0Eq : mu0 = sbJ.tileF64Ws[tBV.toNat]'(hWfJ.2.2.2.2.2.2.2.2.2.1 ▸
+      Nat.lt_trans ht16 (by decide)))
+    (hbn0Eq : bonus0 = sbJ.tileF64Ws[96 + tBV.toNat]'(hWfJ.2.2.2.2.2.2.2.2.2.1 ▸
+      n_add_lt128 ht16 rfl))
     (hConj1 : let htLen : tBV.toNat < tileLeaves.length := by rw [hTileM.2.1]; exact htLt
       let lf := tileLeaves[tBV.toNat]'htLen
       let clGFn : Nat → Rat := fun c => f64ValRat (sbJ.tileClGWs.getD (tBV.toNat * P.p + c) 0#64)
@@ -1245,7 +1160,7 @@ private theorem cdt_fin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     wp Γ Q X (cdtFinTailSub stPtr tolBit compDB stJ.pTileF64 stJ.pTileU64 (Jt,
       ()) tBV bonus0 mu0 conj1) mT := by
   unfold cdtFinTailSub
-  have h0BV : ((0 : BitVec 64)).toNat = 0 := rfl; have ht16' : tBV.toNat < 16 := ht16
+  have ht16' : tBV.toNat < 16 := ht16
   have htLen : tBV.toNat < tileLeaves.length := by rw [hTileM.2.1]; exact htLt
   let lf := tileLeaves[tBV.toNat]'htLen
   have hlfMatch := hTileM.2.2 tBV.toNat htLen; have hlfOk := hLeafOk lf (List.getElem_mem htLen)
@@ -1280,7 +1195,9 @@ private theorem cdt_fin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         else if lf.nd.raw k = 2#8 then C k
         else max 0 (C k - lam0 k - lf.mu))
   rw [hmu0Eq, hbn0Eq]; unfold cdtFinMem at hmT hErrFin iht
-  -- Join `(conj2, bonus2)` after optional `if (mm != 0)` SOS1 loop!
+  have hu16Lt : tBV.toNat + 16 < sbJ.tileU64Ws.length :=
+    htuL ▸ Nat.lt_of_lt_of_le (Nat.add_lt_add_right ht16' 16) (by decide)
+  have h96Lt : 96 + tBV.toNat < sbJ.tileF64Ws.length := htfL ▸ n_add_lt128 ht16' rfl
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -1298,35 +1215,25 @@ private theorem cdt_fin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             else 0) ≤ f64ValRat conj2))
         (fun Jm hJm => ?_)
         (fun _ (conj2, bonus2, ()) ⟨hMpFinal, hBn2, hCh2⟩ => ?_)
-      · -- Branches of `if (mm != 0)`: loop `g < 64` vs skip!
-        have hConj1' : f64IsFinite conj1 = true → baseConj ≤ f64ValRat conj1 := hConj1
+      · have hConj1' : f64IsFinite conj1 = true → baseConj ≤ f64ValRat conj1 := hConj1
         clear hConj1 hmu0Eq hbn0Eq hValid hStrEq htolF hLeafOk _hPtJ _htcJ hTaJ hTuJ hTfKeep0
           hDoneOk hdfLe hflLe hC hmode hlfMatch hlfOk hcutEq hk1Eq
         generalize hBaseConjEq : baseConj = bc at hConj1' hJm ⊢
         clear hBaseConjEq
         sym =>
           fsteps_nogrp
-          · -- `mm != 0`: loop `g < 64`!
-            ftactic =>
-              have hu16Eq0 : sbJ.tileU64Ws[tBV.toNat + 16]'(by rw [htuL]; omega) =
-                  sbJ.tileU64Ws.getD (16 + tBV.toNat) 0#64 :=
-                getElem_eq_getD sbJ.tileU64Ws 0#64 (by rw [htuL]; omega) (by omega)
-              have hmmNe : lf.nd.mm ≠ 0#64 := by
-                rw [← hmmEq, ← hu16Eq0]; assumption
+          · ftactic =>
+              have hu16Eq0 := getElem_eq_getD sbJ.tileU64Ws 0#64 hu16Lt (Nat.add_comm _ 16)
+              have hmmNe : lf.nd.mm ≠ 0#64 := by rw [← hmmEq, ← hu16Eq0]; assumption
               have hmp' := hmp (by rw [← hndEq]; exact hmmNe)
               clear hmp hu16Eq0 hmmNe
               fsplit_wp (cdt_fin_mm_loop_wp hAddLo hAddHi hSubLo hSubHiPos hCompD htfL htuL
                 hmmaxL' hmcntL' ht16 ht16' hndEq hmuEq hmuF hmmEq hbn0 hConj1' hmp' hmT hErrFin
                 hJm)
-          · -- `mm == 0`: all `bit64Test` are false!
-            tactic =>
-              have hu16Eq0 : sbJ.tileU64Ws[tBV.toNat + 16]'(by rw [htuL]; omega) =
-                  sbJ.tileU64Ws.getD (16 + tBV.toNat) 0#64 :=
-                getElem_eq_getD sbJ.tileU64Ws 0#64 (by rw [htuL]; omega) (by omega)
+          · tactic =>
+              have hu16Eq0 := getElem_eq_getD sbJ.tileU64Ws 0#64 hu16Lt (Nat.add_comm _ 16)
               have hmm0 : lf.nd.mm = 0#64 := by rw [← hmmEq, ← hu16Eq0]; assumption
-              have hbnGet0 : sbJ.tileF64Ws[96 + tBV.toNat]'(by rw [htfL]; omega) =
-                  sbJ.tileF64Ws.getD (96 + tBV.toNat) 0#64 :=
-                getElem_eq_getD sbJ.tileF64Ws 0#64 (by rw [htfL]; omega) rfl
+              have hbnGet0 := getElem_eq_getD sbJ.tileF64Ws 0#64 h96Lt rfl
               exact cdt_mm_zero_inv hmm0 (by rw [hbnGet0]; exact hbn0) hConj1'
       fsplit_wp (cdt_fin_dlo_wp hAddLo hSubLo (has_f64SubHi_of_pos hSubHiPos) hValid hStrEq htolF
         hTileM hLeafOk
@@ -1345,8 +1252,8 @@ private theorem cdt_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {tileLeaves : List (L0C1TileLeaf P.p)} {R : Mem 64 → Prop} {mJ : Mem 64}
     (hPp : ps.p.toNat = P.p) (hpM : P.p ≤ l0c1MaxP) (_hp16k : P.p ≤ 16384)
     (h0BV : ((0 : BitVec 64)).toNat = 0)
-    (hbPos : 0 < st0.tileCnt.toNat) (hbLe16 : st0.tileCnt.toNat ≤ l0c1TileB)
-    (hbLe16' : st0.tileCnt.toNat ≤ 16)
+    (_hbPos : 0 < st0.tileCnt.toNat) (hbLe16 : st0.tileCnt.toNat ≤ l0c1TileB)
+    (_hbLe16' : st0.tileCnt.toNat ≤ 16)
     (hStrEq : st0.stride.toNat = bwenAlign8 P.p)
     (htolF : f64IsFinite tolBit = true) (_htolNN : 0 ≤ f64ValRat tolBit)
     (hLcWrap : st0.leavesChecked.toNat + st0.tileCnt.toNat < 2 ^ 60)
@@ -1405,13 +1312,13 @@ private theorem cdt_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                      tileCnt := tc', leavesChecked := lc', minDLo := md' } sbJ ⋆ R) m' := by
     intro errC tc' lc' md' m' hm'
     unfold L0C1StateMem; rw [← l0c1StMem_join_cdt stPtr stJ errC tc' lc' md']
-    dsimp only [RfinSh] at hm'; unfold Shield at hm'; exact sep_cast hm' (by ac_rfl)
+    dsimp only [RfinSh] at hm'; unfold Shield at hm'; fperm hm'
   have hmJFin : (cdtStCells stPtr stJ stJ.cert.err_code stJ.tileCnt stJ.leavesChecked stJ.minDLo ⋆
       array64 stJ.pTileF64 sbJ.tileF64Ws ⋆ array64 stJ.pTileU64 sbJ.tileU64Ws ⋆
       array64 stJ.pTileClG sbJ.tileClGWs ⋆ array64 stJ.pTileMpMax sbJ.tileMpMaxWs ⋆
       array64 stJ.pTileMpCnt sbJ.tileMpCntWs ⋆ RfinSh) mJ := by
     unfold L0C1StateMem at hmJ; rw [l0c1StMem_split_cdt] at hmJ
-    dsimp only [RfinSh]; unfold Shield; exact sep_cast hmJ (by ac_rfl)
+    dsimp only [RfinSh]; unfold Shield; fperm hmJ
   have hFlagsJ : stJ.flags = st0.flags := hPtJ.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hNCompsJ : stJ.nComps = st0.nComps := hPtJ.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hErrFin : ∀ (errC lc md : BitVec 64) (m' : Mem 64),
@@ -1445,12 +1352,12 @@ private theorem cdt_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         (fun (tBV, ()) _ => st0.tileCnt.toNat - tBV.toNat)
         (fun Jt hJt => by
           sym => fsteps; tactic =>
-            exact ⟨stJ.leavesChecked, stJ.minDLo, hmJFin, by omega, by rw [hlcJ, h0BV]; omega,
-              fun _ _ hk => by omega⟩)
+            exact ⟨stJ.leavesChecked, stJ.minDLo, hmJFin, Nat.zero_le _,
+              by rw [hlcJ, h0BV, Nat.add_zero],
+              fun _ _ hk => by simp at hk⟩)
         (fun Jt (tBV, ()) mT ⟨lc, md, hmT, htLe, hlcEq, hDoneOk⟩ iht => ?_)
       by_cases htDone : st0.tileCnt.toNat ≤ tBV.toNat
-      · -- Exit finalization loop (`t == b_cnt`): `st->tile_cnt = 0; return true;`
-        have htEq : tBV.toNat = st0.tileCnt.toNat := by omega
+      · have htEq : tBV.toNat = st0.tileCnt.toNat := Nat.le_antisymm htLe htDone
         sym =>
           fsteps_nogrp
           tactic =>
@@ -1458,42 +1365,34 @@ private theorem cdt_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               { stJ with tileCnt := 0#64, leavesChecked := lc, minDLo := md }
             refine hQ true stFin sbJ _ hPtJ hplJ hspJ hcurJ hPhiJ hBetaJ hSaJ hSmJ hWfJ
               (hPackFin stJ.cert.err_code 0#64 lc md _ (by framecalc))
-              fun _ => ⟨rfl, by dsimp only [stFin]; omega, hCnJ, fun lf hmem => ?_⟩
+              fun _ => ⟨rfl, by dsimp only [stFin]; rw [hlcEq, htEq], hCnJ, fun lf hmem => ?_⟩
             rcases List.getElem_of_mem hmem with ⟨k, hk, rfl⟩
-            exact hDoneOk k hk (by rw [hTileM.2.1] at hk; omega)
-      · -- Body (`t < b_cnt`): cluster-max loop + mp-group loop + `d_lo` / `gap_hi ≤ tol`!
-        have htLt : tBV.toNat < st0.tileCnt.toNat := by omega
-        have ht16 : tBV.toNat < l0c1TileB := by omega
+            exact hDoneOk k hk (by rw [hTileM.2.1] at hk; rwa [htEq])
+      · have htLt : tBV.toNat < st0.tileCnt.toNat := Nat.lt_of_not_ge htDone
+        have ht16 : tBV.toNat < l0c1TileB := Nat.lt_of_lt_of_le htLt hbLe16
+        have ht16' : tBV.toNat < 16 := ht16
         have htLen : tBV.toNat < tileLeaves.length := by rw [hTileM.2.1]; exact htLt
-        have ht1 := bv64_add1_toNat tBV (by unfold l0c1TileB at *; omega)
-        have hlcInc : (lc + 1#64).toNat = lc.toNat + 1 := bv64_add1_toNat lc (by omega)
+        have ht1 := bv_inc tBV ht16' (Nat.le_refl 16) rfl
+        have hlcInc : (lc + 1#64).toNat = lc.toNat + 1 :=
+          bv64_add1_toNat lc (Nat.lt_trans (by
+            rw [hlcEq, Nat.add_assoc]
+            exact Nat.lt_of_le_of_lt (Nat.add_le_add_left htLt _) hLcWrap) (by decide))
         let lf := tileLeaves[tBV.toNat]'htLen
         have hlfMatch := hTileM.2.2 tBV.toNat htLen
-        have hlfOk := hLeafOk lf (List.getElem_mem htLen)
         have hScanT := hScanJ tBV.toNat htLt
-        rcases hScanT with ⟨_, hmuF, hmu0, hk1Le, hdfF, hdfLe, _, _, hflF, hchF, hbn0,
+        rcases hScanT with ⟨_, _, _, _, _, hdfLe, _, _, _, _, hbn0,
           C, hC, hflLe, hmode, hmp⟩
         have hndEq : lf.nd = decodeL0C1Node P.p (bwenAlign8 P.p) sbJ.tileAssignBs
           (sbJ.tileU64Ws.drop 16) tBV.toNat := by
           rw [hTaJ, hTuJ, ← hStrEq]; exact hlfMatch.1
         have hmuEq : lf.mu = f64ValRat (sbJ.tileF64Ws.getD tBV.toNat 0#64) := by
           rw [(hTfKeep0 tBV.toNat htLt).1]; exact hlfMatch.2.2.1
-        have hcutEq : lf.cut = f64ValRat (sbJ.tileF64Ws.getD (16 + tBV.toNat) 0#64) := by
-          rw [(hTfKeep0 tBV.toNat htLt).2]; exact hlfMatch.2.2.2.2.1
         have hk1Eq : lf.k1 = (sbJ.tileU64Ws.getD tBV.toNat 0#64).toNat := by
           rw [hTuJ]; exact hlfMatch.2.2.2.2.2.1
-        have hmmEq : sbJ.tileU64Ws.getD (16 + tBV.toNat) 0#64 = lf.nd.mm := by
-          rw [hTuJ]; exact hlfMatch.2.2.2.2.2.2.1
         have htfL : sbJ.tileF64Ws.length = 128 := hWfJ.2.2.2.2.2.2.2.2.2.1
-        have htuL : sbJ.tileU64Ws.length = 32 := hWfJ.2.2.2.2.2.2.2.2.2.2.1
         have hclgL : sbJ.tileClGWs.length = l0c1TileB * P.p := hWfJ.2.2.2.2.2.2.2.2.2.2.2.1
-        have hmmaxL : sbJ.tileMpMaxWs.length = l0c1TileB * 64 := hWfJ.2.2.2.2.2.2.2.2.2.2.2.2.1
-        have hmcntL : sbJ.tileMpCntWs.length = l0c1TileB * 64 := hWfJ.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-        have hmmaxL' : sbJ.tileMpMaxWs.length = 1024 := by rw [hmmaxL]; rfl
-        have hmcntL' : sbJ.tileMpCntWs.length = 1024 := by rw [hmcntL]; rfl
+        have h80Lt : tBV.toNat + 80 < sbJ.tileF64Ws.length := htfL ▸ n_tadd_lt128 ht16' rfl
         let clGFn : Nat → Rat := fun c => f64ValRat (sbJ.tileClGWs.getD (tBV.toNat * P.p + c) 0#64)
-        let mpMaxFn : Fin 64 → Rat := fun g =>
-          f64ValRat (sbJ.tileMpMaxWs.getD (tBV.toNat * 64 + g.val) 0#64)
         let baseConj : Rat :=
           ((st0.cardK.toNat - lf.k1 : Nat) : Rat) * lf.mu +
           if l0c1HasCompDist st0.flags then
@@ -1507,16 +1406,13 @@ private theorem cdt_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         sym =>
           fsteps_nogrp
           ftactic =>
-            -- Join `conj1` after optional `if (comp_d)` cluster-max sum!
             refine wp_join_same_eb (ts := [f64])
               (fun (conj1, ()) => f64IsFinite conj1 = true → baseConj ≤ f64ValRat conj1)
               (fun Jc hJc => ?_)
               (fun _ (conj1, ()) hConj1 => ?_)
-            · -- Branches of `if (comp_d)`: sum `cg[0..n_comps)` vs skip!
-              sym =>
+            · sym =>
                 fsteps_nogrp
-                · -- `comp_d == true`: loop `c < n_comps`!
-                  ftactic =>
+                · ftactic =>
                     have hcdT : l0c1HasCompDist st0.flags = true := by
                       rw [← hCompD]; assumption
                     have hVcd := hValid.2.2.2.2; rw [ite_eq_left hcdT] at hVcd
@@ -1533,31 +1429,31 @@ private theorem cdt_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       (fun (_, cBV, ()) => st0.nComps.toNat - cBV.toNat)
                       (fun Jcl hJcl => by
                         sym => fsteps; tactic =>
-                          refine ⟨by omega, fun _ => ?_⟩
+                          refine ⟨Nat.zero_le _, fun _ => ?_⟩
                           rw [h0BV, finSum_lt_zero_eq, Rat.add_zero]
-                          rw [getElem_eq_getD sbJ.tileF64Ws 0#64 (by unfold l0c1TileB at *; omega)
-                            rfl]
-                          have h1 := hmode.1;
-                          rw [rangeSum_eq_finSum, ← hndEq, ← hmuEq, ← hk1Eq] at h1
-                          rw [Nat.add_comm 80 tBV.toNat] at h1; exact h1)
+                          rw [getElem_eq_getD sbJ.tileF64Ws 0#64 h80Lt (Nat.add_comm _ 80)]
+                          have h1 := hmode.1
+                          rwa [rangeSum_eq_finSum, ← hndEq, ← hmuEq, ← hk1Eq] at h1)
                       (fun Jcl (chC, cBV, ()) ⟨hcLe, hchC⟩ ihcl => ?_)
                     by_cases hcDone : st0.nComps.toNat ≤ cBV.toNat
                     · sym => fsteps; tactic =>
                         intro hF; have h := hchC hF
-                        rw [show cBV.toNat = st0.nComps.toNat by omega, finSum_lt_full_eq] at h
-                        dsimp only [baseConj]; rw [ite_eq_left hcdT]; grind
-                    · have hcLt : cBV.toNat < st0.nComps.toNat := by omega
-                      have hc1 := bv64_add1_toNat cBV (by unfold l0c1MaxP at hpM; omega)
-                      have hclIdx : tBV.toNat * P.p + cBV.toNat < l0c1TileB * P.p := by
-                        have : (tBV.toNat + 1) * P.p ≤ l0c1TileB * P.p :=
-                          Nat.mul_le_mul_right P.p ht16
-                        rw [Nat.succ_mul] at this; omega
-                      have hclIdx' : cBV.toNat + tBV.toNat * ps.p.toNat < sbJ.tileClGWs.length := by
-                        rw [hclgL, hPp]; omega
-                      have hclLt61 : cBV.toNat + tBV.toNat * ps.p.toNat < 2 ^ 61 := by
-                        unfold l0c1TileB l0c1MaxP at *; omega
+                        rw [Nat.le_antisymm hcLe hcDone, finSum_lt_full_eq] at h
+                        dsimp only [baseConj]; rw [ite_eq_left hcdT]; rwa [Rat.add_assoc] at h
+                    · have hcLt : cBV.toNat < st0.nComps.toNat := Nat.lt_of_not_ge hcDone
+                      have hcLtP : cBV.toNat < P.p := Nat.lt_of_lt_of_le hcLt hncLeP
+                      have hc1 := bv_inc cBV hcLtP hpM rfl
+                      have hclIdx : tBV.toNat * P.p + cBV.toNat < l0c1TileB * P.p :=
+                        n_mul_add_lt ht16 hcLtP
+                      have hclComm : cBV.toNat + tBV.toNat * ps.p.toNat =
+                          tBV.toNat * P.p + cBV.toNat := by
+                        rw [hPp, Nat.add_comm]
+                      have hclIdx' : cBV.toNat + tBV.toNat * ps.p.toNat < sbJ.tileClGWs.length :=
+                        hclgL ▸ hclComm.symm ▸ hclIdx
+                      have hclLt61 : cBV.toNat + tBV.toNat * ps.p.toNat < 2 ^ 61 :=
+                        Nat.lt_of_lt_of_le (hclComm.symm ▸ hclIdx)
+                          (Nat.le_trans (Nat.mul_le_mul_left l0c1TileB hpM) (by decide))
                       have hcgF := (hmode.2 cBV.toNat hcLt).1
-                      have hcg0 := (hmode.2 cBV.toNat hcLt).2.1
                       have hstepSum :
                           finSum (fun c : Fin st0.nComps.toNat =>
                             if c.val < cBV.toNat + 1 then clGFn c.val else 0) =
@@ -1570,11 +1466,10 @@ private theorem cdt_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             (finSum_ite_eq cF _).symm, ← finSum_add]
                         refine finSum_congr fun c => ?_
                         by_cases hcc : c.val = cBV.toNat
-                        · have hcf : c = cF := Fin.ext hcc; subst hcf; simp [cF];
+                        · have hcf : c = cF := Fin.ext hcc; subst hcf; simp [cF]
                           exact (Rat.zero_add _).symm
                         · have hne : c ≠ cF := fun h => hcc (congrArg Fin.val h)
-                          have hiff : (c.val < cBV.toNat + 1) ↔ (c.val < cBV.toNat) := by omega
-                          simp [hne, hiff]; exact (Rat.add_zero _).symm
+                          simp [hne, n_lt_succ_iff_ne hcc]; exact (Rat.add_zero _).symm
                       sym =>
                         fsteps_nogrp
                         ftactic =>
@@ -1590,11 +1485,8 @@ private theorem cdt_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                 fsteps_nogrp
                                 · fcall hAddHi; rename_i chN hChN; fsteps_nogrp; tactic =>
                                     intro hN; obtain ⟨hCF, _, hAddLe⟩ := hChN hN
-                                    have hcgEq : sbJ.tileClGWs[cBV.toNat + tBV.toNat *
-                                      ps.p.toNat]'hclIdx' =
-                                        sbJ.tileClGWs.getD (tBV.toNat * P.p + cBV.toNat) 0#64 :=
-                                      getElem_eq_getD sbJ.tileClGWs 0#64 hclIdx'
-                                        (by rw [hPp]; omega)
+                                    have hcgEq :=
+                                      getElem_eq_getD sbJ.tileClGWs 0#64 hclIdx' hclComm
                                     rw [hcgEq] at hAddLe
                                     have hprev := hchC hCF; rw [hstepSum]; dsimp only [clGFn]
                                     exact Rat.le_trans (by
@@ -1608,43 +1500,55 @@ private theorem cdt_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                         dsimp only [clGFn] at h; exact Rat.not_le.mp h)
                                       have hf : fcmpLeaf .gt .d (sbJ.tileClGWs[cBV.toNat + tBV.toNat
                                         * ps.p.toNat]'hclIdx') 0#64 = false := by assumption
-                                      have hcgEq : sbJ.tileClGWs[cBV.toNat + tBV.toNat *
-                                        ps.p.toNat]'hclIdx' =
-                                          sbJ.tileClGWs.getD (tBV.toNat * P.p + cBV.toNat) 0#64 :=
-                                        getElem_eq_getD sbJ.tileClGWs 0#64 hclIdx'
-                                          (by rw [hPp]; omega)
-                                      rw [hcgEq] at hf
-                                      rw [hgt] at hf; cases hf
+                                      have hcgEq :=
+                                        getElem_eq_getD sbJ.tileClGWs 0#64 hclIdx' hclComm
+                                      rw [hcgEq, hgt] at hf; cases hf
                                     have hprev := hchC hCF; rw [hstepSum, ← Rat.add_assoc]
                                     exact Rat.le_trans (Rat.le_trans (Rat.add_le_add_left.mpr
                                       hcgLe0) (by rw [Rat.add_zero]; exact Rat.le_refl)) hprev)
                             (fun _ (chN, ()) hChN => by
                               sym =>
                                 fsteps_nogrp
-                                · tactic => rw [hc1]; omega
+                                · tactic => rw [hc1]; exact n_sub_lt hcLt
                                 · tactic =>
-                                    exact ⟨by rw [hc1]; omega, fun hF =>
+                                    exact ⟨hc1.symm ▸ hcLt, fun hF =>
                                       by rw [hc1]; exact hChN hF⟩)
-                · -- `comp_d == false`: skip!
-                  tactic =>
+                · tactic =>
                     have hcdF : l0c1HasCompDist st0.flags = false := by
                       rw [← hCompD]; assumption
                     intro _
                     dsimp only [baseConj]; rw [ite_eq_right (by rw [hcdF]; decide)]
                     rw [ite_eq_right (by rw [hcdF]; decide)] at hmode
-                    rw [getElem_eq_getD sbJ.tileF64Ws 0#64 (by unfold l0c1TileB at *; omega) rfl,
-                      Nat.add_comm tBV.toNat 80]
+                    rw [getElem_eq_getD sbJ.tileF64Ws 0#64 h80Lt (Nat.add_comm _ 80)]
                     rw [rangeSum_eq_finSum, ← hndEq, ← hmuEq, ← hk1Eq] at hmode; exact hmode
-            -- Tail (`if (mm != 0)` SOS1 loop + `d_lo` check + `min_D_lo` update) via
-            -- `cdt_fin_tail_wp`!
-            have hbnEqT : sbJ.tileF64Ws[tBV.toNat + 96]'(by omega) = sbJ.tileF64Ws[96 +
-              tBV.toNat]'(by omega) := by
-              congr 1; omega
+            have hbnEqT : sbJ.tileF64Ws[tBV.toNat + 96]'(htfL ▸ n_tadd_lt128 ht16' rfl) =
+                sbJ.tileF64Ws[96 + tBV.toNat]'(htfL ▸ n_add_lt128 ht16' rfl) := by
+              congr 1; exact Nat.add_comm _ 96
             have hTail := cdt_fin_tail_wp (X :=
               X) hAddLo hAddHi hSubLo hSubHiPos hValid hStrEq htolF hCompD hTileM hLeafOk
               hPtJ htcJ hTaJ hTuJ hTfKeep0 hWfJ hmT htLt ht16 ht1 hlcEq hlcInc hDoneOk
               hdfLe hflLe hbn0 hC hmode hmp rfl hbnEqT hConj1 hErrFin iht
             fsplit_wp hTail
+
+private def cdtAllBufsSh (probPtr : BitVec 64) (ps : BwenL0C1ProbStruct) (pb : L0C1ProbBufs)
+    (st0 : BwenL0C1StateStruct) (sb0 : L0C1Bufs) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Shield (L0C1ProbMem probPtr ps pb ⋆ array64 st0.pPoolPHi sb0.poolPHiWs ⋆
+    array64 st0.pPoolBeta sb0.poolBetaWs ⋆ array64 st0.pWork2n sb0.w2nWs ⋆
+    array64 st0.pColNormHi sb0.colNormHiWs ⋆ array (t := i8) st0.pColNormOk sb0.colNormOkBs ⋆
+    array (t := i8) st0.pStackAssign sb0.stackAssignBs ⋆ array64 st0.pStackMm sb0.stackMmWs ⋆
+    array (t := i8) st0.pTileAssign sb0.tileAssignBs ⋆ array64 st0.pTileTheta sb0.tileThetaWs ⋆
+    array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆
+    array64 st0.pTileClG sb0.tileClGWs ⋆ array64 st0.pTileMpMax sb0.tileMpMaxWs ⋆
+    array64 st0.pTileMpCnt sb0.tileMpCntWs ⋆ array64 st0.pCjBuf sb0.cjWs ⋆
+    array64 st0.pTmpBeta sb0.tmpBetaWs ⋆ R)
+
+private theorem cdt_unpack_all {probPtr stPtr : BitVec 64} {ps : BwenL0C1ProbStruct}
+    {pb : L0C1ProbBufs} {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {R : Mem 64 → Prop}
+    {m : Mem 64} (hm : (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st0 sb0 ⋆ R) m) :
+    (cdtStCells stPtr st0 st0.cert.err_code st0.tileCnt st0.leavesChecked st0.minDLo ⋆
+      cdtAllBufsSh probPtr ps pb st0 sb0 R) m := by
+  unfold L0C1StateMem at hm; rw [l0c1StMem_split_cdt] at hm
+  unfold cdtAllBufsSh Shield; fperm hm
 
 public section
 
@@ -1661,60 +1565,30 @@ theorem l0c1_check_dual_tile_wp (Γ : Env)
     ⟨ps, pb, P, lam0Ws, compWs, st0, sb0, tileLeaves, R, hm, hRo, hVal, hlam0L, hcompL,
      hsbWf, hStrEq, hKLe, hM1, hMM, hplenLe, htolF, htolNN, hCs, hCn0, hLcWrap, hTileM,
      ⟨hValid, hlam0Fin, hLeafOk⟩, hQ⟩
-  unfold Func.wp l0c1_check_dual_tile_body
   let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
   let compId : Fin P.p → Nat := fun k =>
     if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
   have hPn := hVal.hn; have hPp := hVal.hp; have hpM := hVal.hpM
-  have hp16k : P.p ≤ 16384 := by unfold l0c1MaxP at hpM; exact hpM
+  have hp16k : P.p ≤ 16384 := hpM
   have hPtSelf : L0C1PtEq st0 st0 := l0c1PtEq_refl st0
   have h0BV : ((0 : BitVec 64)).toNat = 0 := rfl
   have h16BV : ((16 : BitVec 64)).toNat = 16 := rfl
-  -- Fast path: `b_cnt == 0`
+  have hmInitCdt := cdt_unpack_all hm
   by_cases hCnt0 : st0.tileCnt = 0#64
-  · have htlNil : tileLeaves = [] := by
-      have hl : tileLeaves.length = 0 := by rw [hTileM.2.1, hCnt0]; rfl
-      exact List.eq_nil_of_length_eq_zero hl
-    have hmCdt : (cdtStCells stPtr st0 st0.cert.err_code st0.tileCnt st0.leavesChecked st0.minDLo ⋆
-        Shield (L0C1ProbMem probPtr ps pb ⋆ array64 st0.pPoolPHi sb0.poolPHiWs ⋆
-          array64 st0.pPoolBeta sb0.poolBetaWs ⋆ array64 st0.pWork2n sb0.w2nWs ⋆
-          array64 st0.pColNormHi sb0.colNormHiWs ⋆ array (t := i8) st0.pColNormOk sb0.colNormOkBs ⋆
-          array (t := i8) st0.pStackAssign sb0.stackAssignBs ⋆ array64 st0.pStackMm sb0.stackMmWs ⋆
-          array (t := i8) st0.pTileAssign sb0.tileAssignBs ⋆
-            array64 st0.pTileTheta sb0.tileThetaWs ⋆
-          array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆
-          array64 st0.pTileClG sb0.tileClGWs ⋆ array64 st0.pTileMpMax sb0.tileMpMaxWs ⋆
-          array64 st0.pTileMpCnt sb0.tileMpCntWs ⋆ array64 st0.pCjBuf sb0.cjWs ⋆
-          array64 st0.pTmpBeta sb0.tmpBetaWs ⋆ R)) mem := by
-      unfold L0C1StateMem at hm; rw [l0c1StMem_split_cdt] at hm; unfold Shield; framecalc
+  · have htlNil : tileLeaves = [] :=
+      List.eq_nil_of_length_eq_zero (by rw [hTileM.2.1, hCnt0]; rfl)
     sym =>
       fsteps_nogrp
       tactic =>
         refine hQ true st0 sb0 mem hPtSelf rfl rfl rfl rfl rfl rfl rfl hsbWf hm fun _ =>
           ⟨hCnt0, by rw [hCnt0]; simp, hCn0,
             fun lf hmem => by rw [htlNil] at hmem; cases hmem⟩
-  -- Non-empty tile: `1 ≤ b_cnt ≤ 16`
-  have hbPos : 0 < st0.tileCnt.toNat := by
-    have : st0.tileCnt.toNat ≠ 0 := fun h => hCnt0 (BitVec.eq_of_toNat_eq h); omega
+  have hbPos : 0 < st0.tileCnt.toNat := bv_pos_of_ne0 hCnt0
   have hbLe16 : st0.tileCnt.toNat ≤ l0c1TileB := hTileM.1
   have hbLe16' : st0.tileCnt.toNat ≤ 16 := hbLe16
-  -- Step 1: check `b_cnt == 0` / `b_cnt > 16`, then call `l0c1_tile_prep(prob, st)`!
-  have hmInitCdt : (cdtStCells stPtr st0 st0.cert.err_code st0.tileCnt st0.leavesChecked st0.minDLo
-    ⋆
-      Shield (L0C1ProbMem probPtr ps pb ⋆ array64 st0.pPoolPHi sb0.poolPHiWs ⋆
-        array64 st0.pPoolBeta sb0.poolBetaWs ⋆ array64 st0.pWork2n sb0.w2nWs ⋆
-        array64 st0.pColNormHi sb0.colNormHiWs ⋆ array (t := i8) st0.pColNormOk sb0.colNormOkBs ⋆
-        array (t := i8) st0.pStackAssign sb0.stackAssignBs ⋆ array64 st0.pStackMm sb0.stackMmWs ⋆
-        array (t := i8) st0.pTileAssign sb0.tileAssignBs ⋆ array64 st0.pTileTheta sb0.tileThetaWs ⋆
-        array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆
-        array64 st0.pTileClG sb0.tileClGWs ⋆ array64 st0.pTileMpMax sb0.tileMpMaxWs ⋆
-        array64 st0.pTileMpCnt sb0.tileMpCntWs ⋆ array64 st0.pCjBuf sb0.cjWs ⋆
-        array64 st0.pTmpBeta sb0.tmpBetaWs ⋆ R)) mem := by
-    unfold L0C1StateMem at hm; rw [l0c1StMem_split_cdt] at hm; unfold Shield; framecalc
   sym =>
     fsteps_nogrp
     ftactic =>
-      -- Call `l0c1_tile_prep(prob, st)`
       refine head_wp_call (vs := (probPtr, stPtr, ())) rfl
         (hPrep (probPtr, stPtr, ()) mem _ X
           ⟨ps, pb, P, lam0, compId, st0, sb0, R, hm, hVal, hValid, hsbWf, hbLe16, hKLe, hCs,
@@ -1727,7 +1601,6 @@ theorem l0c1_check_dual_tile_wp (Γ : Env)
       obtain ⟨hScan0, hTau0⟩ := hPrepPost rfl
       have hCn1 : ColNormCacheOk P pb sb1.colNormHiWs sb1.colNormOkBs := by
         rw [hCnH1, hCnO1]; exact hCn0
-      -- Step 2: Column scan loop `j < p` calling `l0c1_tile_col_step` when `act_mask != 0`!
       have hWfNode : ∀ t < st0.tileCnt.toNat,
           L0C1NodeWf st0.flags compId
             (decodeL0C1Node P.p (bwenAlign8 P.p) sb1.tileAssignBs (sb1.tileU64Ws.drop 16) t) := by
@@ -1754,7 +1627,7 @@ theorem l0c1_check_dual_tile_wp (Γ : Env)
             array64 st1.pTileMpMax sb1.tileMpMaxWs ⋆ array64 st1.pTileMpCnt sb1.tileMpCntWs ⋆
             array64 st1.pCjBuf sb1.cjWs ⋆ array64 st1.pTmpBeta sb1.tmpBetaWs ⋆ R)) m1 := by
         unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords L0C1StateMem at hm1
-        rw [l0c1StMem_split_cdt] at hm1; unfold Shield; framecalc
+        rw [l0c1StMem_split_cdt] at hm1; unfold Shield; fperm hm1
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -1785,13 +1658,12 @@ theorem l0c1_check_dual_tile_wp (Γ : Env)
               sym => fsteps; tactic =>
                 exact ⟨st1, sb1, hPt1, hpl1, hsp1, htc1, hcur1, hlc1, hmd1,
                   hPhi1, hBeta1, hSa1, hSm1, hTa1, hTh1, hTu1,
-                  fun _ _ => ⟨rfl, rfl, rfl, rfl⟩, hWf1, hm1, by omega, hCn1, hScan0⟩)
+                  fun _ _ => ⟨rfl, rfl, rfl, rfl⟩, hWf1, hm1, Nat.zero_le _, hCn1, hScan0⟩)
             (fun Jj (jBV, ()) mJ ⟨stJ, sbJ, hPtJ, hplJ, hspJ, htcJ, hcurJ, hlcJ, hmdJ,
               hPhiJ, hBetaJ, hSaJ, hSmJ, hTaJ, hThJ, hTuJ, hTfKeepJ, hWfJ, hmJ, hjLe, hCnJ,
                 hScanJ⟩ ihj => ?_)
           by_cases hjDone : P.p ≤ jBV.toNat
-          · -- Exit column loop (`j == p`): finalize all `t < b_cnt` leaves via `cdt_fin_wp`!
-            have hjEqP : jBV.toNat = P.p := by omega
+          · have hjEqP : jBV.toNat = P.p := Nat.le_antisymm hjLe hjDone
             rw [hjEqP] at hScanJ
             have hCompDEq : decide ((st1.flags &&& 2#64) != 0#64) = l0c1HasCompDist st0.flags := by
               unfold l0c1HasCompDist l0c1FlagCompDist
@@ -1806,9 +1678,8 @@ theorem l0c1_check_dual_tile_wp (Γ : Env)
                   (fun t ht => ⟨(hTfKeepJ t ht).1.trans (hMu1 t ht).1,
                     (hTfKeepJ t ht).2.1.trans (hMu1 t ht).2⟩)
                   hWfJ hmJ hCnJ hScanJ hQ)
-          · -- Body (`j < p`): compute `act_mask`, skip if `0`, else call `l0c1_tile_col_step`!
-            have hjLt : jBV.toNat < P.p := by omega
-            have hj1 := bv64_add1_toNat jBV (by unfold l0c1MaxP at hpM; omega)
+          · have hjLt : jBV.toNat < P.p := Nat.lt_of_not_ge hjDone
+            have hj1 := bv_inc jBV hjLt hpM rfl
             have hmJAct : (cdtStCells stPtr stJ stJ.cert.err_code stJ.tileCnt stJ.leavesChecked
               stJ.minDLo ⋆
                 array (t := i8) stJ.pTileAssign sbJ.tileAssignBs ⋆
@@ -1822,15 +1693,13 @@ theorem l0c1_check_dual_tile_wp (Γ : Env)
                   array64 stJ.pTileU64 sbJ.tileU64Ws ⋆ array64 stJ.pTileClG sbJ.tileClGWs ⋆
                   array64 stJ.pTileMpMax sbJ.tileMpMaxWs ⋆ array64 stJ.pTileMpCnt sbJ.tileMpCntWs ⋆
                   array64 stJ.pCjBuf sbJ.cjWs ⋆ array64 stJ.pTmpBeta sbJ.tmpBetaWs ⋆ R)) mJ := by
-              unfold L0C1StateMem at hmJ; rw [l0c1StMem_split_cdt] at hmJ; unfold Shield; framecalc
+              unfold L0C1StateMem at hmJ; rw [l0c1StMem_split_cdt] at hmJ; unfold Shield; fperm hmJ
             have hStrJ : stJ.stride.toNat = bwenAlign8 P.p :=
               hPtJ.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hStrEq
             have hTaJL : sbJ.tileAssignBs.length = l0c1TileB * bwenAlign8 P.p :=
               hWfJ.2.2.2.2.2.2.2.1
-            have hTaJL' : sbJ.tileAssignBs.length = 16 * bwenAlign8 P.p := by
-              unfold l0c1TileB at hTaJL; exact hTaJL
-            have hStr16k : bwenAlign8 P.p ≤ 16392 := by unfold bwenAlign8 l0c1MaxP at *; omega
-            have hStrGe : P.p ≤ bwenAlign8 P.p := by unfold bwenAlign8; omega
+            have hStr16k : bwenAlign8 P.p ≤ 16392 := n_align8_le_16392 hp16k
+            have hStrGe : P.p ≤ bwenAlign8 P.p := n_le_align8 P.p
             sym =>
               fsteps_nogrp
               ftactic =>
@@ -1841,12 +1710,11 @@ theorem l0c1_check_dual_tile_wp (Γ : Env)
                         sbJ.tileAssignBs.getD (k * bwenAlign8 P.p + jBV.toNat) 0#8 ≠ 1#8) ∧
                     (∀ k : Nat, tBV.toNat ≤ k → k < 64 → actMask.getLsbD k = false))
                   (fun (_, tBV, ()) => st0.tileCnt.toNat - tBV.toNat)
-                  (fun Jm hJm => by sym => fsteps; tactic => exact ⟨by omega, fun _ hk =>
-                    by omega, fun k _ _ => BitVec.getLsbD_zero⟩)
+                  (fun Jm hJm => by sym => fsteps; tactic => exact ⟨Nat.zero_le _,
+                    fun _ hk => by simp at hk, fun _ _ _ => BitVec.getLsbD_zero⟩)
                   (fun Jm (actMask, tBV, ()) ⟨htLe, hMaskOk, hHi0⟩ ihm => ?_)
                 by_cases htDone : st0.tileCnt.toNat ≤ tBV.toNat
-                · -- Exit inner `t < b_cnt` loop: join after `if (act_mask != 0)` then `j = j + 1`!
-                  have htEq : tBV.toNat = st0.tileCnt.toNat := by omega
+                · have htEq : tBV.toNat = st0.tileCnt.toNat := Nat.le_antisymm htLe htDone
                   sym =>
                     fsteps_nogrp
                     ftactic =>
@@ -1878,18 +1746,15 @@ theorem l0c1_check_dual_tile_wp (Γ : Env)
                             hScanN⟩ => by
                           sym =>
                             fsteps_nogrp
-                            · tactic => rw [hj1]; omega
+                            · tactic => rw [hj1]; exact n_sub_lt hjLt
                             · tactic =>
                                 exact ⟨stN, sbN, hPtN, hplN, hspN, htcN, hcurN, hlcN, hmdN,
                                   hPhiN, hBetaN, hSaN, hSmN, hTaN, hThN, hTuN, hTfKeepN, hWfN, hmN,
-                                  by rw [hj1]; omega, hCnN, by rw [hj1]; exact hScanN⟩)
+                                  hj1.symm ▸ hjLt, hCnN, by rw [hj1]; exact hScanN⟩)
                         (fun Jnj hJnj => by
                           sym =>
                             fsteps_nogrp
-                            ·
-                              -- `act_mask != 0`: call `l0c1_tile_col_step(prob, lam0, comp_id, j,
-                              -- act_mask, st)`!
-                              ftactic =>
+                            · ftactic =>
                                 refine head_wp_call (vs :=
                                   (probPtr, lam0Ptr, compPtr, jBV, actMask, stPtr, ())) rfl
                                   (hColStep (probPtr, lam0Ptr, compPtr, jBV, actMask, stPtr,
@@ -1914,15 +1779,16 @@ theorem l0c1_check_dual_tile_wp (Γ : Env)
                                           exact hWfNode t ht,
                                         by rw [hPtJ.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
                                             hPtJ.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                                            hPtJ.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, htcJ];
-                                            exact hScanJ,
+                                            hPtJ.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, htcJ]
+                                           exact hScanJ,
                                         fun t ht => by
                                           rw [htcJ] at ht
                                           rw [hThJ, ← hTh1, (hTfKeepJ t ht).2.2.2,
                                             hPtJ.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
                                           exact hTau0 t ht,
                                         fun t ht => by
-                                          rw [htcJ] at ht; rw [hStrJ]; exact hMaskOk t (by omega)⟩,
+                                          rw [htcJ] at ht; rw [hStrJ]
+                                          exact hMaskOk t (htEq.symm ▸ ht)⟩,
                                       fun okC stC sbC mC hPtC hplC hspC htcC hcurC hlcC hmdC
                                         hPhiC hBetaC hSaC hSmC hTaC hThC hTuC hTfC hWfC hmC
                                           hPostC => ?_⟩)
@@ -1958,38 +1824,34 @@ theorem l0c1_check_dual_tile_wp (Γ : Env)
                                       hPtJ.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
                                         htcJ] at hScanC
                                     exact hScanC
-                            ·
-                              -- `act_mask == 0`: SKIP column `j` completely via
-                              -- `tileColScanInv_skip_fixed0`!
-                              tactic =>
+                            · tactic =>
                                 have hM0 : actMask = 0#64 := by assumption
                                 have hAllF0 : ∀ t < st0.tileCnt.toNat,
                                     sbJ.tileAssignBs.getD (t * bwenAlign8 P.p + jBV.toNat) 0#8 =
                                       1#8 := by
                                   intro t ht
                                   refine Classical.byContradiction fun hne => ?_
-                                  have h1 := (hMaskOk t (by omega)).mpr hne
+                                  have h1 := (hMaskOk t (htEq.symm ▸ ht)).mpr hne
                                   rw [hM0] at h1; simp at h1
                                 exact ⟨stJ, sbJ, hPtJ, hplJ, hspJ, htcJ, hcurJ, hlcJ, hmdJ,
                                   hPhiJ, hBetaJ, hSaJ, hSmJ, hTaJ, hThJ, hTuJ, hTfKeepJ, hWfJ, hmJ,
                                   hCnJ, tileColScanInv_skip_fixed0 hjLt hScanJ hAllF0⟩)
-                · -- Body of inner `t < b_cnt`: test `tile_assign[t*stride+j] != 1`
-                  have htLt : tBV.toNat < st0.tileCnt.toNat := by omega
-                  have ht16 : tBV.toNat < l0c1TileB := by omega
+                · have htLt : tBV.toNat < st0.tileCnt.toNat := Nat.lt_of_not_ge htDone
+                  have ht16 : tBV.toNat < l0c1TileB := Nat.lt_of_lt_of_le htLt hbLe16
                   have ht16' : tBV.toNat < 16 := ht16
-                  have ht1 := bv64_add1_toNat tBV (by unfold l0c1TileB at *; omega)
+                  have ht64 : tBV.toNat < 64 := Nat.lt_trans ht16' (by decide)
+                  have ht1 := bv_inc tBV ht16' (Nat.le_refl 16) rfl
                   have hIdxLt : tBV.toNat * bwenAlign8 P.p + jBV.toNat < sbJ.tileAssignBs.length :=
-                    by
-                    rw [hTaJL]; have : (tBV.toNat + 1) * bwenAlign8 P.p ≤ l0c1TileB *
-                      bwenAlign8 P.p := Nat.mul_le_mul_right _ ht16
-                    rw [Nat.succ_mul] at this; omega
+                    hTaJL ▸ n_mul_add_lt ht16 (Nat.lt_of_lt_of_le hjLt hStrGe)
                   have hStr1Eq : st1.stride.toNat = bwenAlign8 P.p := by
                     rw [hPt1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hStrEq
+                  have hIdxComm : jBV.toNat + tBV.toNat * st1.stride.toNat =
+                      tBV.toNat * bwenAlign8 P.p + jBV.toNat := by
+                    rw [hStr1Eq, Nat.add_comm]
                   have hIdxLt' : jBV.toNat + tBV.toNat * st1.stride.toNat <
-                    sbJ.tileAssignBs.length := by
-                    rw [hStr1Eq]; omega
+                    sbJ.tileAssignBs.length := hIdxComm.symm ▸ hIdxLt
                   have hMulB : tBV.toNat * st1.stride.toNat ≤ 262272 := by
-                    rw [hStr1Eq]; exact Nat.mul_le_mul (show tBV.toNat ≤ 16 by omega) hStr16k
+                    rw [hStr1Eq]; exact Nat.mul_le_mul (Nat.le_of_lt ht16') hStr16k
                   sym =>
                     fsteps_nogrp; fstep
                     ftactic =>
@@ -2002,15 +1864,12 @@ theorem l0c1_check_dual_tile_wp (Γ : Env)
                         apply hJ (am', ()) mJ
                         sym =>
                           fsteps_nogrp
-                          · tactic => rw [ht1]; omega
+                          · tactic => rw [ht1]; exact n_sub_lt htLt
                           · tactic =>
-                              exact ⟨by rw [ht1]; omega, fun k hk => hM' k (by rwa [ht1] at hk),
+                              exact ⟨ht1.symm ▸ htLt, fun k hk => hM' k (by rwa [ht1] at hk),
                                 fun k hk h64 => hH' k (by rwa [ht1] at hk) h64⟩
                       clear hJ
-                      have hEqTa : sbJ.tileAssignBs[jBV.toNat + tBV.toNat *
-                        st1.stride.toNat]'hIdxLt' =
-                          sbJ.tileAssignBs.getD (tBV.toNat * bwenAlign8 P.p + jBV.toNat) 0#8 :=
-                        getElem_eq_getD sbJ.tileAssignBs 0#8 hIdxLt' (by rw [hStr1Eq]; omega)
+                      have hEqTa := getElem_eq_getD sbJ.tileAssignBs 0#8 hIdxLt' hIdxComm
                       by_cases hF0 : sbJ.tileAssignBs.getD (tBV.toNat * bwenAlign8 P.p +
                         jBV.toNat) 0#8 = 1#8
                       · have h32Eq : BitVec.setWidth 32 (sbJ.tileAssignBs[jBV.toNat + tBV.toNat *
@@ -2025,11 +1884,11 @@ theorem l0c1_check_dual_tile_wp (Γ : Env)
                                 intro h1; have h0 := congrArg (fun bv => bv.getLsbD 0) h1
                                 simp only [BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight,
                                   BitVec.getLsbD_one, Nat.add_zero] at h0
-                                have hf := hHi0 tBV.toNat (Nat.le_refl _)
-                                  (by unfold l0c1TileB at *; omega)
+                                have hf := hHi0 tBV.toNat (Nat.le_refl _) ht64
                                 simp [hf] at h0
-                              · exact hMaskOk k (by omega)
-                          · tactic => intro k hk hlt64; exact hHi0 k (by omega) hlt64
+                              · exact hMaskOk k (n_lt_succ_ne hk hkt)
+                          · tactic =>
+                              intro k hk hlt64; exact hHi0 k (Nat.le_of_succ_le hk) hlt64
                       · have h32Ne : BitVec.setWidth 32 (sbJ.tileAssignBs[jBV.toNat + tBV.toNat *
                           st1.stride.toNat]'hIdxLt') ≠ 1#32 := by
                           rw [hEqTa]; intro h; exact hF0 (bv8_eq_of_setWidth32_eq h)
@@ -2037,20 +1896,21 @@ theorem l0c1_check_dual_tile_wp (Γ : Env)
                           fsteps_nogrp
                           · tactic =>
                               intro k hk
-                              have hmod : tBV.toNat % 64 = tBV.toNat := Nat.mod_eq_of_lt (by omega)
+                              have hk64 : k < 64 := Nat.lt_of_lt_of_le hk ht64
+                              have hmod : tBV.toNat % 64 = tBV.toNat := Nat.mod_eq_of_lt ht64
                               rw [hmod, show (1 : BitVec 64) = 1#64 from rfl,
-                                actMask_or_bit (by unfold l0c1TileB at *; omega)
-                                  (by unfold l0c1TileB at *; omega)]
+                                actMask_or_bit ht64 hk64]
                               by_cases hkt : k = tBV.toNat
                               · subst hkt; simp only [or_true, true_iff]; exact hF0
-                              · simp [hkt, hMaskOk k (by omega)]
+                              · simp [hkt, hMaskOk k (n_lt_succ_ne hk hkt)]
                           · tactic =>
                               intro k hk hlt64
-                              have hmod : tBV.toNat % 64 = tBV.toNat := Nat.mod_eq_of_lt (by omega)
+                              have hmod : tBV.toNat % 64 = tBV.toNat := Nat.mod_eq_of_lt ht64
                               rw [hmod, show (1 : BitVec 64) = 1#64 from rfl]
                               simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
-                                BitVec.getLsbD_one, hHi0 k (by omega) hlt64, Bool.false_or]
-                              have hne : k - tBV.toNat ≠ 0 := by omega
+                                BitVec.getLsbD_one, hHi0 k (Nat.le_of_succ_le hk) hlt64,
+                                Bool.false_or]
+                              have hne : k - tBV.toNat ≠ 0 := Nat.ne_of_gt (Nat.sub_pos_of_lt hk)
                               simp [hne]
 
 end

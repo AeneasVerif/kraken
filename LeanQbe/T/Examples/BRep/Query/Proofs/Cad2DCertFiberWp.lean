@@ -24,6 +24,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.10 Vertical Fiber-Lift WP Proofs (`BRep/Query/Proofs/Cad2DCertFiberWp.lean`)
@@ -51,173 +52,19 @@ open LeanQbe.T.Examples.BRep.Query.Ref
 open LeanQbe.T.Examples.BRep.Query.Src.Cad2DCert
 open LeanQbe.T.Examples.BRep.Query.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv64_eq_const_iff_mc bv64_mul32_bz
+  bv_ofNat_toNat_lt fail6_iff_prof slt_false_toInt wp_load64_bz)
+open LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertKit (barArr_at_bv_ce bv64_add1_toNat_c2
+  bv64_mul64_cf bv64_neg_ofInt_c2 bv64_ofInt_eq_iff_ce bv64_ofInt_toInt_c2 bv64_pack_hi_cf
+  bv64_pack_lo_cf bv64_sle_false_c2 bv64_sle_true_c2 cad2dInI64Range_of_bounds evalRaw_in_i64_cf
+  termArr_slice_ce)
 
 /-! ## 1. Private Load, BitVec, Slice, & Count Helpers -/
-
-private theorem wp_load64_cf {Γ : Env} {rs : List Ty} {Q : Cont rs}
-    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {v : BitVec 64} {k : BitVec 64 → Expr Val Cont rs}
-    (h : loadVal m i64 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i64 (Arg.var a) k) m := ⟨v, h, hk⟩
-
-private theorem cad2dInI64Range_of_bounds_cf {v : Int}
-    (hlo : -9223372036854775808 ≤ v) (hhi : v < 9223372036854775808) :
-    cad2dInI64Range v := by
-  unfold cad2dInI64Range
-  have h63 : (2 ^ 63 : Int) = 9223372036854775808 := by decide
-  rw [h63]; exact ⟨hlo, hhi⟩
-
-private theorem bv64_ofNat_toNat_cf {n : Nat} (hn : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
-
-private theorem bv64_add1_toNat_cf {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + (1 : BitVec 64)).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
-
-private theorem bv64_mul32_cf (base i : BitVec 64) :
-    base + i * (32 : BitVec 64) = base + BitVec.ofNat 64 (32 * i.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-
-private theorem bv64_mul64_cf (base i : BitVec 64) :
-    base + i * (64 : BitVec 64) = base + BitVec.ofNat 64 (64 * i.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-
-private theorem bv64_ofInt_toInt_cf {v : Int} (hv : cad2dInI64Range v) :
-    (BitVec.ofInt 64 v).toInt = v := by
-  rw [BitVec.toInt_ofInt, Int.bmod_def]
-  unfold cad2dInI64Range at hv; omega
-
-private theorem bv64_slt_false_cf {a b : BitVec 64} (h : a.slt b = false) :
-    b.toInt ≤ a.toInt := by
-  have hlt := BitVec.slt_iff_toInt_lt (x := a) (y := b)
-  rw [h] at hlt
-  have hnot : ¬ (a.toInt < b.toInt) := fun hc => by cases hlt.mpr hc
-  omega
-
-private theorem bv64_sle_true_cf {a b : BitVec 64} (h : a.sle b = true) :
-    a.toInt ≤ b.toInt :=
-  BitVec.sle_iff_toInt_le.mp h
-
-private theorem bv64_sle_false_cf {a b : BitVec 64} (h : a.sle b = false) :
-    b.toInt < a.toInt := by
-  have hle := BitVec.sle_iff_toInt_le (x := a) (y := b)
-  rw [h] at hle
-  have hnot : ¬ (a.toInt ≤ b.toInt) := fun hc => by cases hle.mpr hc
-  omega
-
-private theorem bv64_ofInt_eq_iff_cf {a b : Int}
-    (ha : cad2dInI64Range a) (hb : cad2dInI64Range b) :
-    BitVec.ofInt 64 a = BitVec.ofInt 64 b ↔ a = b := by
-  constructor
-  · intro h
-    have hi := congrArg BitVec.toInt h
-    rwa [bv64_ofInt_toInt_cf ha, bv64_ofInt_toInt_cf hb] at hi
-  · intro h; subst h; rfl
-
-private theorem bv64_ofNat_eq_iff_cf {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
-    BitVec.ofNat 64 a = BitVec.ofNat 64 b ↔ a = b := by
-  constructor
-  · intro h
-    have hn := congrArg BitVec.toNat h
-    rwa [bv64_ofNat_toNat_cf ha, bv64_ofNat_toNat_cf hb] at hn
-  · intro h; subst h; rfl
-
-private theorem bv64_neg_ofInt_cf (v : Int) :
-    -(BitVec.ofInt 64 v) = BitVec.ofInt 64 (-v) := by
-  apply BitVec.eq_of_toInt_eq
-  rw [BitVec.toInt_neg, BitVec.toInt_ofInt, BitVec.toInt_ofInt]
-  simp only [Int.bmod_def]; omega
-
-private theorem bv64_pack_lo_cf (n s : Nat) (hn : n < 2 ^ 32) (_hs : s < 2 ^ 32) :
-    (((BitVec.ofNat 64 s <<< (32 % 64)) ||| BitVec.ofNat 64 n) &&&
-      0xFFFFFFFF#64).toNat = n := by
-  have h1 : (((BitVec.ofNat 64 s <<< (32 % 64)) ||| BitVec.ofNat 64 n) &&&
-      0xFFFFFFFF#64) = BitVec.ofNat 64 n := by
-    apply BitVec.eq_of_getLsbD_eq; intro k
-    have hMask : (0xFFFFFFFF#64 : BitVec 64).getLsbD k = decide (k < 32) := by
-      have hEq : (0xFFFFFFFF#64 : BitVec 64) = BitVec.ofNat 64 (2 ^ 32 - 1) := by decide
-      rw [hEq, BitVec.getLsbD_ofNat, Nat.testBit_two_pow_sub_one]
-      by_cases hk : k < 32
-      · simp [hk, show k < 64 by omega]
-      · simp [hk]
-    simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
-      BitVec.getLsbD_ofNat, hMask]
-    by_cases hk : k < 32
-    · simp [hk, show k < 64 by omega]
-    · have hnt : n.testBit k = false :=
-        Nat.testBit_lt_two_pow
-          (Nat.lt_of_lt_of_le hn (Nat.pow_le_pow_right (by decide) (by omega)))
-      simp [hk, hnt]
-  rw [h1, bv64_ofNat_toNat_cf (by omega)]
-
-private theorem bv64_pack_hi_cf (n s : Nat) (hn : n < 2 ^ 32) (hs : s < 2 ^ 32) :
-    (((BitVec.ofNat 64 s <<< (32 % 64)) ||| BitVec.ofNat 64 n) >>> 32#64).toNat = s := by
-  have hShift : (((BitVec.ofNat 64 s <<< (32 % 64)) ||| BitVec.ofNat 64 n) >>> 32#64) =
-      (((BitVec.ofNat 64 s <<< 32) ||| BitVec.ofNat 64 n) >>> 32) := rfl
-  rw [hShift]
-  have h1 : (((BitVec.ofNat 64 s <<< 32) ||| BitVec.ofNat 64 n) >>> 32) =
-      BitVec.ofNat 64 s := by
-    apply BitVec.eq_of_getLsbD_eq; intro k
-    simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
-      BitVec.getLsbD_ofNat]
-    by_cases hk : k < 32
-    · have hnt : n.testBit (32 + k) = false :=
-        Nat.testBit_lt_two_pow
-          (Nat.lt_of_lt_of_le hn (Nat.pow_le_pow_right (by decide) (by omega)))
-      have hsub : 32 + k - 32 = k := by omega
-      simp [show 32 + k < 64 by omega, show 32 ≤ 32 + k by omega, hsub, hnt,
-        show k < 64 by omega]
-    · have hst : s.testBit k = false :=
-        Nat.testBit_lt_two_pow
-          (Nat.lt_of_lt_of_le hs (Nat.pow_le_pow_right (by decide) (by omega)))
-      by_cases hk64 : 32 + k < 64
-      · have hsub : 32 + k - 32 = k := by omega
-        have hnt : n.testBit (32 + k) = false :=
-          Nat.testBit_lt_two_pow
-            (Nat.lt_of_lt_of_le hn (Nat.pow_le_pow_right (by decide) (by omega)))
-        simp [hk64, hsub, hst, hnt]
-      · simp [hk64, hst]
-  rw [h1, bv64_ofNat_toNat_cf (by omega)]
-
-private theorem fail6_iff_cf {P : Prop} (hNot : ¬ P) :
-    (6#64 : BitVec 64) = 1#64 ↔ P :=
-  ⟨fun h => absurd h (by decide), fun hp => False.elim (hNot hp)⟩
-
-private theorem barArr_at_bv_cf {p : BitVec 64} {bs : List Cad2DBarrierModel} {m : Mem 64}
-    (hArr : Cad2DBarrierArrayAt p bs m) (k : BitVec 64) (hk : k.toNat < bs.length) :
-    Cad2DBarrierAt (p + k * (32 : BitVec 64)) (bs[k.toNat]'hk) m := by
-  rw [bv64_mul32_cf]; exact hArr.2 k.toNat hk
 
 private theorem spanArr_at_bv_cf {p : BitVec 64} {sps : List Cad2DFiberSpanModel} {m : Mem 64}
     (hArr : Cad2DFiberSpanArrayAt p sps m) (k : BitVec 64) (hk : k.toNat < sps.length) :
     Cad2DFiberSpanAt (p + k * (64 : BitVec 64)) (sps[k.toNat]'hk) m := by
   rw [bv64_mul64_cf]; exact hArr.2 k.toNat hk
-
-private theorem termArr_slice_cf {p : BitVec 64} {pool : List Cad2DTermModel} {m : Mem 64}
-    (hArr : Cad2DTermArrayAt p pool m) {off len : Nat}
-    (hOff : off ≤ pool.length) (hLen : len ≤ pool.length - off) :
-    Cad2DTermArrayAt (p + BitVec.ofNat 64 off * (32 : BitVec 64))
-      (cad2dSliceTerms pool off len) m ∧
-    (cad2dSliceTerms pool off len).length = len := by
-  have hSlen : (cad2dSliceTerms pool off len).length = len := by
-    unfold cad2dSliceTerms; rw [List.length_take, List.length_drop]; omega
-  refine ⟨⟨by have := hArr.1; omega, fun i hi => ?_⟩, hSlen⟩
-  have hIdx : off + i < pool.length := by omega
-  have hGet : (cad2dSliceTerms pool off len)[i]'hi = pool[off + i]'hIdx := by
-    simp only [cad2dSliceTerms, List.getElem_take, List.getElem_drop]
-  rw [hGet]
-  have hAddr : p + BitVec.ofNat 64 off * (32 : BitVec 64) + BitVec.ofNat 64 (32 * i) =
-      p + BitVec.ofNat 64 (32 * (off + i)) := by
-    rw [BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq
-    have hP := hArr.1
-    rw [BitVec.toNat_add, BitVec.toNat_mul,
-      bv64_ofNat_toNat_cf (by omega), show (32 : BitVec 64).toNat = 32 from rfl,
-      bv64_ofNat_toNat_cf (by omega), bv64_ofNat_toNat_cf (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-    omega
-  rw [hAddr]; exact hArr.2 (off + i) hIdx
 
 private theorem countFiberRoots_take_succ_cf (spans : List Cad2DFiberSpanModel)
     (i : Nat) (hi : i < spans.length) :
@@ -230,12 +77,6 @@ private theorem countFiberRoots_take_succ_cf (spans : List Cad2DFiberSpanModel)
   · simp [h]
   · simp [h]
 
-private theorem evalRaw_in_i64_cf (terms : List Cad2DTermModel) (s : Nat)
-    (xLo xHi yLo yHi : Int) :
-    cad2dInI64Range (cad2dEvalBivIvRaw terms s xLo xHi yLo yHi) := by
-  rcases evalBivIvRaw_cases terms s xLo xHi yLo yHi with h | h | h <;> rw [h] <;>
-    exact cad2dInI64Range_of_bounds_cf (by decide) (by decide)
-
 /-! ## 2. `bq_cad2d_check_one_barrier_nz_wp` (`12b`) -/
 
 public theorem bq_cad2d_check_one_barrier_nz_wp (Γ : Env)
@@ -245,36 +86,36 @@ public theorem bq_cad2d_check_one_barrier_nz_wp (Γ : Env)
   dsimp [bq_cad2d_check_one_barrier_nz]
   rintro ⟨poolPtr, nPoolBv, barPtr, hdrPtr, spPtr, ⟨⟩⟩ m Q X
     ⟨pool, bar, hdr, sp, rfl, hArrP, hB, hHdr, hSp, hQ⟩
-  have hLenP := bv64_ofNat_toNat_cf (n := pool.length) (by have := hArrP.1; omega)
-  have hOffN := bv64_ofNat_toNat_cf hB.1
-  have hLenN := bv64_ofNat_toNat_cf hB.2.1
-  have hShN := bv64_ofNat_toNat_cf hHdr.2.2.2.1
-  have hXsI := bv64_ofInt_toInt_cf hHdr.1
-  have hY0I := bv64_ofInt_toInt_cf hSp.1
-  have hY1I := bv64_ofInt_toInt_cf hSp.2.1
+  have hLenP := bv_ofNat_toNat_lt (n := pool.length) (by have := hArrP.1; omega)
+  have hOffN := bv_ofNat_toNat_lt hB.1
+  have hLenN := bv_ofNat_toNat_lt hB.2.1
+  have hShN := bv_ofNat_toNat_lt hHdr.2.2.2.1
+  have hXsI := bv64_ofInt_toInt_c2 hHdr.1
+  have hY0I := bv64_ofInt_toInt_c2 hSp.1
+  have hY1I := bv64_ofInt_toInt_c2 hSp.2.1
   have hMaxT : (64 : BitVec 64).toNat = cad2dMaxTerms := rfl
   have hMaxS : (16 : BitVec 64).toNat = cad2dMaxShift := rfl
-  have h0R : cad2dInI64Range 0 := cad2dInI64Range_of_bounds_cf (by omega) (by omega)
+  have h0R : cad2dInI64Range 0 := cad2dInI64Range_of_bounds (by omega) (by omega)
   unfold Func.wp bq_cad2d_check_one_barrier_nz_body
   sym =>
-    ftactic => apply wp_load64_cf hB.2.2.2.2.1
+    ftactic => apply wp_load64_bz hB.2.2.2.2.1
     fsteps_nogrp
-    ftactic => apply wp_load64_cf hB.2.2.2.2.2.1
+    ftactic => apply wp_load64_bz hB.2.2.2.2.2.1
     fsteps_nogrp
-    ftactic => apply wp_load64_cf hHdr.2.2.2.2.2.2.2.2.2.2.2.1
+    ftactic => apply wp_load64_bz hHdr.2.2.2.2.2.2.2.2.2.2.2.1
     fsteps_nogrp
     · ftactic => exact Or.inr rfl
     · ftactic =>
         have h0 : bar.termLen = 0 := by
           have hn := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 bar.termLen = 0)
           rwa [hLenN] at hn
-        exact fail6_iff_cf fun hOk => by have := hOk.1; omega
+        exact fail6_iff_prof fun hOk => by have := hOk.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cf fun hOk => by have := hOk.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cf fun hOk => by have := hOk.2.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.2.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.1; omega
     · ftactic => exact Or.inr rfl
     · ftactic =>
         have hOffLe : bar.termOff ≤ pool.length := by omega
@@ -282,7 +123,7 @@ public theorem bq_cad2d_check_one_barrier_nz_wp (Γ : Env)
             pool.length - bar.termOff := by
           rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr
               (by rw [hLenP, hOffN]; exact hOffLe)), hLenP, hOffN]
-        exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.2.1; omega
+        exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.1; omega
     ftactic =>
       have hTLpos : 1 ≤ bar.termLen := Classical.byContradiction fun h0 =>
         (by assumption : BitVec.ofNat 64 bar.termLen ≠ 0)
@@ -295,7 +136,7 @@ public theorem bq_cad2d_check_one_barrier_nz_wp (Γ : Env)
         rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr
             (by rw [hLenP, hOffN]; exact hOffLe)), hLenP, hOffN]
       have hLenRem : bar.termLen ≤ pool.length - bar.termOff := by omega
-      have hSl := termArr_slice_cf hArrP hOffLe hLenRem
+      have hSl := termArr_slice_ce hArrP hOffLe hLenRem
       have hPLo := bv64_pack_lo_cf bar.termLen hdr.scaleShift
         (by unfold cad2dMaxTerms at hTLle; omega)
         (by unfold cad2dMaxShift at hShLe; omega)
@@ -303,11 +144,11 @@ public theorem bq_cad2d_check_one_barrier_nz_wp (Γ : Env)
         (by unfold cad2dMaxTerms at hTLle; omega)
         (by unfold cad2dMaxShift at hShLe; omega)
       sym =>
-        ftactic => apply wp_load64_cf hHdr.2.2.2.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hHdr.2.2.2.2.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_cf hSp.2.2.2.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hSp.2.2.2.2.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_cf hSp.2.2.2.2.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hSp.2.2.2.2.2.2.2.2.2.1
         fsteps_nogrp
         ftactic =>
           apply wp_call_of_spec; apply hCore
@@ -321,14 +162,14 @@ public theorem bq_cad2d_check_one_barrier_nz_wp (Γ : Env)
             fsteps_nogrp
             · ftactic => exact Or.inr rfl
             · ftactic =>
-                have hZ := (bv64_ofInt_eq_iff_cf hEvR h0R).mp (by assumption)
-                exact fail6_iff_cf fun hOk => hOk.2.2.2.2.2 hZ
+                have hZ := (bv64_ofInt_eq_iff_ce hEvR h0R).mp (by assumption)
+                exact fail6_iff_prof fun hOk => hOk.2.2.2.2.2 hZ
             · ftactic => exact Or.inl rfl
             · ftactic =>
                 have hNz : cad2dEvalBivIvRaw (cad2dSliceTerms pool bar.termOff bar.termLen)
                     hdr.scaleShift hdr.xSample hdr.xSample sp.yLo sp.yHi ≠ 0 :=
                   fun h0 => (by assumption : BitVec.ofInt 64 _ ≠ 0)
-                    ((bv64_ofInt_eq_iff_cf hEvR h0R).mpr h0)
+                    ((bv64_ofInt_eq_iff_ce hEvR h0R).mpr h0)
                 exact ⟨fun _ => ⟨hTLpos, hTLle, hShLe, hOffLe, hLenRem, hNz⟩, fun _ => rfl⟩
 
 #assert_std3 bq_cad2d_check_one_barrier_nz_wp
@@ -343,56 +184,56 @@ public theorem bq_cad2d_check_root_span_wp (Γ : Env)
   dsimp [bq_cad2d_check_root_span]
   rintro ⟨poolPtr, nPoolBv, barPtr, nBarBv, hdrPtr, spPtr, ⟨⟩⟩ m Q X
     ⟨pool, barriers, hdr, sp, rfl, rfl, hArrP, hArrB, hHdr, hSp, hQ⟩
-  have hLenP := bv64_ofNat_toNat_cf (n := pool.length) (by have := hArrP.1; omega)
-  have hLenB := bv64_ofNat_toNat_cf (n := barriers.length) (by have := hArrB.1; omega)
+  have hLenP := bv_ofNat_toNat_lt (n := pool.length) (by have := hArrP.1; omega)
+  have hLenB := bv_ofNat_toNat_lt (n := barriers.length) (by have := hArrB.1; omega)
   have hMaxP : (4096 : BitVec 64).toNat = cad2dMaxPool := rfl
   have hMaxB : (256 : BitVec 64).toNat = cad2dMaxBarriers := rfl
   have hMaxS : (16 : BitVec 64).toNat = cad2dMaxShift := rfl
   have hMaxT : (64 : BitVec 64).toNat = cad2dMaxTerms := rfl
-  have h1R : cad2dInI64Range 1 := cad2dInI64Range_of_bounds_cf (by omega) (by omega)
-  have hm1R : cad2dInI64Range (-1) := cad2dInI64Range_of_bounds_cf (by omega) (by omega)
-  have hXsI := bv64_ofInt_toInt_cf hHdr.1
-  have hShN := bv64_ofNat_toNat_cf hHdr.2.2.2.1
-  have hY0I := bv64_ofInt_toInt_cf hSp.1
-  have hY1I := bv64_ofInt_toInt_cf hSp.2.1
-  have hBidxN := bv64_ofNat_toNat_cf hSp.2.2.2.1
+  have h1R : cad2dInI64Range 1 := cad2dInI64Range_of_bounds (by omega) (by omega)
+  have hm1R : cad2dInI64Range (-1) := cad2dInI64Range_of_bounds (by omega) (by omega)
+  have hXsI := bv64_ofInt_toInt_c2 hHdr.1
+  have hShN := bv_ofNat_toNat_lt hHdr.2.2.2.1
+  have hY0I := bv64_ofInt_toInt_c2 hSp.1
+  have hY1I := bv64_ofInt_toInt_c2 hSp.2.1
+  have hBidxN := bv_ofNat_toNat_lt hSp.2.2.2.1
   unfold Func.wp bq_cad2d_check_root_span_body
   sym =>
-    ftactic => apply wp_load64_cf hHdr.2.2.2.2.2.2.2.2.1
+    ftactic => apply wp_load64_bz hHdr.2.2.2.2.2.2.2.2.1
     fsteps_nogrp
-    ftactic => apply wp_load64_cf hHdr.2.2.2.2.2.2.2.2.2.2.2.1
+    ftactic => apply wp_load64_bz hHdr.2.2.2.2.2.2.2.2.2.2.2.1
     fsteps_nogrp
-    ftactic => apply wp_load64_cf hSp.2.2.2.2.2.2.2.2.1
+    ftactic => apply wp_load64_bz hSp.2.2.2.2.2.2.2.2.1
     fsteps_nogrp
-    ftactic => apply wp_load64_cf hSp.2.2.2.2.2.2.2.2.2.1
+    ftactic => apply wp_load64_bz hSp.2.2.2.2.2.2.2.2.2.1
     fsteps_nogrp
-    ftactic => apply wp_load64_cf hSp.2.2.2.2.2.2.2.2.2.2.2.1
+    ftactic => apply wp_load64_bz hSp.2.2.2.2.2.2.2.2.2.2.2.1
     fsteps_nogrp
-    ftactic => apply wp_load64_cf hSp.2.2.2.2.2.2.2.2.2.2.2.2.1
+    ftactic => apply wp_load64_bz hSp.2.2.2.2.2.2.2.2.2.2.2.2.1
     fsteps_nogrp
-    ftactic => apply wp_load64_cf hSp.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    ftactic => apply wp_load64_bz hSp.2.2.2.2.2.2.2.2.2.2.2.2.2.1
     fsteps_nogrp
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cf fun hOk => by have := hOk.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cf fun hOk => by have := hOk.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cf fun hOk => by have := hOk.2.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.2.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cf fun hOk => by rcases hOk.2.2.2.2 with ⟨hb, _⟩; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by rcases hOk.2.2.2.2 with ⟨hb, _⟩; omega
     · ftactic => exact Or.inr rfl
     · ftactic =>
-        have h := bv64_sle_true_cf (a := BitVec.ofInt 64 sp.yHi)
+        have h := bv64_sle_true_c2 (a := BitVec.ofInt 64 sp.yHi)
           (b := BitVec.ofInt 64 sp.yLo) (by assumption)
         rw [hY0I, hY1I] at h
-        exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.1; omega
+        exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.1; omega
     ftactic =>
       have hPle : pool.length ≤ cad2dMaxPool := by omega
       have hShLe : hdr.scaleShift ≤ cad2dMaxShift := by omega
       have hBle : barriers.length ≤ cad2dMaxBarriers := by omega
       have hBidxLt : sp.barrierIdx < barriers.length := by omega
       have hYlt : sp.yLo < sp.yHi := by
-        have h := bv64_sle_false_cf (a := BitVec.ofInt 64 sp.yHi)
+        have h := bv64_sle_false_c2 (a := BitVec.ofInt 64 sp.yHi)
           (b := BitVec.ofInt 64 sp.yLo) (by assumption)
         rw [hY0I, hY1I] at h; omega
       apply wp_join_group (ts := [])
@@ -405,59 +246,59 @@ public theorem bq_cad2d_check_root_span_wp (Γ : Env)
           · ftactic =>
               have hNe1 : sp.loSign ≠ 1 := fun h1 =>
                 (by assumption : BitVec.ofInt 64 sp.loSign ≠ 1)
-                  ((bv64_ofInt_eq_iff_cf hSp.2.2.2.2.1 h1R).mpr h1)
+                  ((bv64_ofInt_eq_iff_ce hSp.2.2.2.2.1 h1R).mpr h1)
               have hNem1 : sp.loSign ≠ -1 := fun hm1 =>
                 (by assumption : BitVec.ofInt 64 sp.loSign ≠ -(1 : BitVec 64))
-                  ((bv64_ofInt_eq_iff_cf hSp.2.2.2.2.1 hm1R).mpr hm1)
-              exact fail6_iff_cf fun hOk => by
+                  ((bv64_ofInt_eq_iff_ce hSp.2.2.2.2.1 hm1R).mpr hm1)
+              exact fail6_iff_prof fun hOk => by
                 rcases hOk.2.2.2.2 with ⟨_, _, _, _, _, hOr, _⟩
                 rcases hOr with h | h <;> contradiction
           · ftactic =>
               have hm1 : sp.loSign = -1 :=
-                (bv64_ofInt_eq_iff_cf hSp.2.2.2.2.1 hm1R).mp (by assumption)
+                (bv64_ofInt_eq_iff_ce hSp.2.2.2.2.1 hm1R).mp (by assumption)
               exact ⟨rfl, Or.inr hm1⟩
           · ftactic =>
               have h1 : sp.loSign = 1 :=
-                (bv64_ofInt_eq_iff_cf hSp.2.2.2.2.1 h1R).mp (by assumption)
+                (bv64_ofInt_eq_iff_ce hSp.2.2.2.2.1 h1R).mp (by assumption)
               exact ⟨rfl, Or.inl h1⟩
       rintro _Jlo ⟨⟩ ml ⟨hml, hLoOr⟩; subst ml
       have hNloR : cad2dInI64Range (-sp.loSign) :=
-        cad2dInI64Range_of_bounds_cf (by rcases hLoOr with h | h <;> omega)
+        cad2dInI64Range_of_bounds (by rcases hLoOr with h | h <;> omega)
           (by rcases hLoOr with h | h <;> omega)
       let rb := barriers[sp.barrierIdx]'hBidxLt
       have hRB : Cad2DBarrierAt (barPtr + BitVec.ofNat 64 sp.barrierIdx * (32 : BitVec 64))
           rb m := by
-        rw [bv64_mul32_cf, hBidxN]; exact hArrB.2 sp.barrierIdx hBidxLt
-      have hROffN := bv64_ofNat_toNat_cf hRB.1
-      have hRLenN := bv64_ofNat_toNat_cf hRB.2.1
+        rw [bv64_mul32_bz, hBidxN]; exact hArrB.2 sp.barrierIdx hBidxLt
+      have hROffN := bv_ofNat_toNat_lt hRB.1
+      have hRLenN := bv_ofNat_toNat_lt hRB.2.1
       sym =>
         fsteps_nogrp
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have hNe : sp.hiSign ≠ -sp.loSign := fun hEq => by
               apply (by assumption : BitVec.ofInt 64 sp.hiSign ≠ -(BitVec.ofInt 64 sp.loSign))
-              rw [bv64_neg_ofInt_cf]
-              exact (bv64_ofInt_eq_iff_cf hSp.2.2.2.2.2.1 hNloR).mpr hEq
-            exact fail6_iff_cf fun hOk => by
+              rw [bv64_neg_ofInt_c2]
+              exact (bv64_ofInt_eq_iff_ce hSp.2.2.2.2.2.1 hNloR).mpr hEq
+            exact fail6_iff_prof fun hOk => by
               rcases hOk.2.2.2.2 with ⟨_, _, _, _, _, _, hHi, _⟩; exact hNe hHi
-        ftactic => apply wp_load64_cf hRB.2.2.2.2.1
+        ftactic => apply wp_load64_bz hRB.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_cf hRB.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hRB.2.2.2.2.2.1
         fsteps_nogrp
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h0 : rb.termLen = 0 := by
               have hn := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 rb.termLen = 0)
               rwa [hRLenN] at hn
-            exact fail6_iff_cf fun hOk => by
+            exact fail6_iff_prof fun hOk => by
               rcases hOk.2.2.2.2 with ⟨_, h1, _⟩; have : 1 ≤ rb.termLen := h1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
-            exact fail6_iff_cf fun hOk => by
+            exact fail6_iff_prof fun hOk => by
               rcases hOk.2.2.2.2 with ⟨_, _, h1, _⟩; have : rb.termLen ≤ cad2dMaxTerms := h1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
-            exact fail6_iff_cf fun hOk => by
+            exact fail6_iff_prof fun hOk => by
               rcases hOk.2.2.2.2 with ⟨_, _, _, h1, _⟩; have : rb.termOff ≤ pool.length := h1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
@@ -466,14 +307,14 @@ public theorem bq_cad2d_check_root_span_wp (Γ : Env)
                 pool.length - rb.termOff := by
               rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr
                   (by rw [hLenP, hROffN]; exact hROffLe)), hLenP, hROffN]
-            exact fail6_iff_cf fun hOk => by
+            exact fail6_iff_prof fun hOk => by
               rcases hOk.2.2.2.2 with ⟨_, _, _, _, h1, _⟩
               have : rb.termLen ≤ pool.length - rb.termOff := h1; omega
         ftactic =>
           have hHiEq : sp.hiSign = -sp.loSign := by
             have hBv : BitVec.ofInt 64 sp.hiSign = -(BitVec.ofInt 64 sp.loSign) := by assumption
-            rw [bv64_neg_ofInt_cf] at hBv
-            exact (bv64_ofInt_eq_iff_cf hSp.2.2.2.2.2.1 hNloR).mp hBv
+            rw [bv64_neg_ofInt_c2] at hBv
+            exact (bv64_ofInt_eq_iff_ce hSp.2.2.2.2.2.1 hNloR).mp hBv
           have hRTLpos : 1 ≤ rb.termLen := Classical.byContradiction fun h0 =>
             (by assumption : BitVec.ofNat 64 rb.termLen ≠ 0)
               (BitVec.eq_of_toNat_eq (by rw [hRLenN]; change rb.termLen = 0; omega))
@@ -484,7 +325,7 @@ public theorem bq_cad2d_check_root_span_wp (Γ : Env)
             rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr
                 (by rw [hLenP, hROffN]; exact hROffLe)), hLenP, hROffN]
           have hRLenRem : rb.termLen ≤ pool.length - rb.termOff := by omega
-          have hRSl := termArr_slice_cf hArrP hROffLe hRLenRem
+          have hRSl := termArr_slice_ce hArrP hROffLe hRLenRem
           have hRPLo := bv64_pack_lo_cf rb.termLen hdr.scaleShift
             (by unfold cad2dMaxTerms at hRTLle; omega) (by unfold cad2dMaxShift at hShLe; omega)
           have hRPHi := bv64_pack_hi_cf rb.termLen hdr.scaleShift
@@ -503,13 +344,13 @@ public theorem bq_cad2d_check_root_span_wp (Γ : Env)
                 have hNe : cad2dEvalBivIvRaw (cad2dSliceTerms pool rb.termOff rb.termLen)
                     hdr.scaleShift hdr.xSample hdr.xSample sp.yLo sp.yLo ≠ sp.loSign :=
                   fun hEq => (by assumption : BitVec.ofInt 64 _ ≠ BitVec.ofInt 64 _)
-                    ((bv64_ofInt_eq_iff_cf hEvLoR hSp.2.2.2.2.1).mpr hEq)
-                exact fail6_iff_cf fun hOk => by
+                    ((bv64_ofInt_eq_iff_ce hEvLoR hSp.2.2.2.2.1).mpr hEq)
+                exact fail6_iff_prof fun hOk => by
                   rcases hOk.2.2.2.2 with ⟨_, _, _, _, _, _, _, hLo, _⟩; exact hNe hLo
             ftactic =>
               have hEvLoOk : cad2dEvalBivIvRaw (cad2dSliceTerms pool rb.termOff rb.termLen)
                   hdr.scaleShift hdr.xSample hdr.xSample sp.yLo sp.yLo = sp.loSign :=
-                (bv64_ofInt_eq_iff_cf hEvLoR hSp.2.2.2.2.1).mp (by assumption)
+                (bv64_ofInt_eq_iff_ce hEvLoR hSp.2.2.2.2.1).mp (by assumption)
               apply wp_call_of_spec; apply hCore
               dsimp only [vals, Arg.val, bqCad2dEvalBivIvCoreSpec]
               refine ⟨cad2dSliceTerms pool rb.termOff rb.termLen,
@@ -524,13 +365,13 @@ public theorem bq_cad2d_check_root_span_wp (Γ : Env)
                     have hNe : cad2dEvalBivIvRaw (cad2dSliceTerms pool rb.termOff rb.termLen)
                         hdr.scaleShift hdr.xSample hdr.xSample sp.yHi sp.yHi ≠ sp.hiSign :=
                       fun hEq => (by assumption : BitVec.ofInt 64 _ ≠ BitVec.ofInt 64 _)
-                        ((bv64_ofInt_eq_iff_cf hEvHiR hSp.2.2.2.2.2.1).mpr hEq)
-                    exact fail6_iff_cf fun hOk => by
+                        ((bv64_ofInt_eq_iff_ce hEvHiR hSp.2.2.2.2.2.1).mpr hEq)
+                    exact fail6_iff_prof fun hOk => by
                       rcases hOk.2.2.2.2 with ⟨_, _, _, _, _, _, _, _, hHi, _⟩; exact hNe hHi
                 ftactic =>
                   have hEvHiOk : cad2dEvalBivIvRaw (cad2dSliceTerms pool rb.termOff rb.termLen)
                       hdr.scaleShift hdr.xSample hdr.xSample sp.yHi sp.yHi = sp.hiSign :=
-                    (bv64_ofInt_eq_iff_cf hEvHiR hSp.2.2.2.2.2.1).mp (by assumption)
+                    (bv64_ofInt_eq_iff_ce hEvHiR hSp.2.2.2.2.2.1).mp (by assumption)
                   floop_inv
                     (inv := fun (j, ()) ml =>
                       ml = m ∧ j.toNat ≤ barriers.length ∧
@@ -554,11 +395,11 @@ public theorem bq_cad2d_check_root_span_wp (Γ : Env)
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  have hj1 := bv64_add1_toNat_cf (x := j)
+                                  have hj1 := bv64_add1_toNat_c2 (x := j)
                                     (by unfold cad2dMaxBarriers at hBle; omega)
                                   rw [hj1]; omega
                               · ftactic =>
-                                  have hj1 := bv64_add1_toNat_cf (x := j)
+                                  have hj1 := bv64_add1_toNat_c2 (x := j)
                                     (by unfold cad2dMaxBarriers at hBle; omega)
                                   refine ⟨rfl, by rw [hj1]; omega, fun k hk hkj hkne => ?_⟩
                                   rw [hj1] at hkj
@@ -572,7 +413,7 @@ public theorem bq_cad2d_check_root_span_wp (Γ : Env)
                                   have hjNe : j.toNat ≠ sp.barrierIdx := fun hEq =>
                                     (by assumption : j ≠ BitVec.ofNat 64 sp.barrierIdx)
                                       (BitVec.eq_of_toNat_eq (by rw [hBidxN]; exact hEq))
-                                  have hB := barArr_at_bv_cf hArrB j hjLt
+                                  have hB := barArr_at_bv_ce hArrB j hjLt
                                   apply wp_call_of_spec; apply hBarNz
                                   dsimp only [vals, Arg.val, bqCad2dCheckOneBarrierNzSpec]
                                   refine ⟨pool, barriers[j.toNat]'hjLt, hdr, sp, rfl,
@@ -582,7 +423,7 @@ public theorem bq_cad2d_check_root_span_wp (Γ : Env)
                                     fsteps_nogrp
                                     · ftactic => exact Or.inr rfl
                                     · ftactic =>
-                                        exact fail6_iff_cf fun hOk => by
+                                        exact fail6_iff_prof fun hOk => by
                                           rcases hOk.2.2.2.2 with ⟨_, _, _, _, _, _, _, _, _, hO⟩
                                           have hJ := hO j.toNat hjLt hjNe
                                           exact (by assumption : rb' ≠ 1#64)
@@ -618,23 +459,23 @@ public theorem bq_cad2d_check_one_fiber_span_wp (Γ : Env)
   dsimp [bq_cad2d_check_one_fiber_span]
   rintro ⟨poolPtr, nPoolBv, barPtr, nBarBv, hdrPtr, spPtr, ⟨⟩⟩ m Q X
     ⟨pool, barriers, hdr, sp, rfl, rfl, hArrP, hArrB, hHdr, hSp, hQ⟩
-  have hLenP := bv64_ofNat_toNat_cf (n := pool.length) (by have := hArrP.1; omega)
-  have hLenB := bv64_ofNat_toNat_cf (n := barriers.length) (by have := hArrB.1; omega)
+  have hLenP := bv_ofNat_toNat_lt (n := pool.length) (by have := hArrP.1; omega)
+  have hLenB := bv_ofNat_toNat_lt (n := barriers.length) (by have := hArrB.1; omega)
   have hMaxP : (4096 : BitVec 64).toNat = cad2dMaxPool := rfl
   have hMaxB : (256 : BitVec 64).toNat = cad2dMaxBarriers := rfl
   have hMaxS : (16 : BitVec 64).toNat = cad2dMaxShift := rfl
   have hMaxT : (64 : BitVec 64).toNat = cad2dMaxTerms := rfl
   have hNegIv : (-(1073741824 : BitVec 64)).toInt = -cad2dMaxIv := by decide
   have hPosIv : (1073741824 : BitVec 64).toInt = cad2dMaxIv := by decide
-  have h1R : cad2dInI64Range 1 := cad2dInI64Range_of_bounds_cf (by omega) (by omega)
-  have hm1R : cad2dInI64Range (-1) := cad2dInI64Range_of_bounds_cf (by omega) (by omega)
-  have hXsI := bv64_ofInt_toInt_cf hHdr.1
-  have hYd0I := bv64_ofInt_toInt_cf hHdr.2.1
-  have hYd1I := bv64_ofInt_toInt_cf hHdr.2.2.1
-  have hShN := bv64_ofNat_toNat_cf hHdr.2.2.2.1
-  have hY0I := bv64_ofInt_toInt_cf hSp.1
-  have hY1I := bv64_ofInt_toInt_cf hSp.2.1
-  have hKindN := bv64_ofNat_toNat_cf hSp.2.2.1
+  have h1R : cad2dInI64Range 1 := cad2dInI64Range_of_bounds (by omega) (by omega)
+  have hm1R : cad2dInI64Range (-1) := cad2dInI64Range_of_bounds (by omega) (by omega)
+  have hXsI := bv64_ofInt_toInt_c2 hHdr.1
+  have hYd0I := bv64_ofInt_toInt_c2 hHdr.2.1
+  have hYd1I := bv64_ofInt_toInt_c2 hHdr.2.2.1
+  have hShN := bv_ofNat_toNat_lt hHdr.2.2.2.1
+  have hY0I := bv64_ofInt_toInt_c2 hSp.1
+  have hY1I := bv64_ofInt_toInt_c2 hSp.2.1
+  have hKindN := bv_ofNat_toNat_lt hSp.2.2.1
   unfold Func.wp bq_cad2d_check_one_fiber_span_body
   sym =>
     fsteps_nogrp
@@ -643,17 +484,17 @@ public theorem bq_cad2d_check_one_fiber_span_wp (Γ : Env)
         have h0 : pool.length = 0 := by
           have hn := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 pool.length = 0)
           rwa [hLenP] at hn
-        exact fail6_iff_cf fun hOk => by have := hOk.1; omega
+        exact fail6_iff_prof fun hOk => by have := hOk.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cf fun hOk => by have := hOk.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.1; omega
     · ftactic => exact Or.inr rfl
     · ftactic =>
         have h0 : barriers.length = 0 := by
           have hn := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 barriers.length = 0)
           rwa [hLenB] at hn
-        exact fail6_iff_cf fun hOk => by have := hOk.2.2.1; omega
+        exact fail6_iff_prof fun hOk => by have := hOk.2.2.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.1; omega
     ftactic =>
       have hPpos : 1 ≤ pool.length := Classical.byContradiction fun h0 =>
         (by assumption : BitVec.ofNat 64 pool.length ≠ 0)
@@ -664,94 +505,94 @@ public theorem bq_cad2d_check_one_fiber_span_wp (Γ : Env)
           (BitVec.eq_of_toNat_eq (by rw [hLenB]; change barriers.length = 0; omega))
       have hBle : barriers.length ≤ cad2dMaxBarriers := by omega
       sym =>
-        ftactic => apply wp_load64_cf hHdr.2.2.2.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hHdr.2.2.2.2.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_cf hHdr.2.2.2.2.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hHdr.2.2.2.2.2.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_cf hHdr.2.2.2.2.2.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hHdr.2.2.2.2.2.2.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_cf hHdr.2.2.2.2.2.2.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hHdr.2.2.2.2.2.2.2.2.2.2.2.1
         fsteps_nogrp
         · ftactic => exact Or.inr rfl
-        · ftactic => exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.2.1; omega
+        · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
               (BitVec.ofInt 64 hdr.xSample).slt (-(1073741824 : BitVec 64)) = true)
             rw [hXsI, hNegIv] at h
-            exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
               (1073741824 : BitVec 64).slt (BitVec.ofInt 64 hdr.xSample) = true)
             rw [hXsI, hPosIv] at h
-            exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
               (BitVec.ofInt 64 hdr.yDomLo).slt (-(1073741824 : BitVec 64)) = true)
             rw [hYd0I, hNegIv] at h
-            exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
-            have h := bv64_sle_true_cf (a := BitVec.ofInt 64 hdr.yDomHi)
+            have h := bv64_sle_true_c2 (a := BitVec.ofInt 64 hdr.yDomHi)
               (b := BitVec.ofInt 64 hdr.yDomLo) (by assumption)
             rw [hYd0I, hYd1I] at h
-            exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
               (1073741824 : BitVec 64).slt (BitVec.ofInt 64 hdr.yDomHi) = true)
             rw [hYd1I, hPosIv] at h
-            exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.1; omega
         ftactic =>
           have hShLe : hdr.scaleShift ≤ cad2dMaxShift := by omega
           have hHdrB : -cad2dMaxIv ≤ hdr.xSample ∧ hdr.xSample ≤ cad2dMaxIv ∧
               -cad2dMaxIv ≤ hdr.yDomLo ∧ hdr.yDomLo < hdr.yDomHi ∧ hdr.yDomHi ≤ cad2dMaxIv := by
-            have h1 := bv64_slt_false_cf (a := BitVec.ofInt 64 hdr.xSample)
+            have h1 := slt_false_toInt (a := BitVec.ofInt 64 hdr.xSample)
               (b := -(1073741824 : BitVec 64)) (by assumption)
-            have h2 := bv64_slt_false_cf (a := (1073741824 : BitVec 64))
+            have h2 := slt_false_toInt (a := (1073741824 : BitVec 64))
               (b := BitVec.ofInt 64 hdr.xSample) (by assumption)
-            have h3 := bv64_slt_false_cf (a := BitVec.ofInt 64 hdr.yDomLo)
+            have h3 := slt_false_toInt (a := BitVec.ofInt 64 hdr.yDomLo)
               (b := -(1073741824 : BitVec 64)) (by assumption)
-            have h4 := bv64_sle_false_cf (a := BitVec.ofInt 64 hdr.yDomHi)
+            have h4 := bv64_sle_false_c2 (a := BitVec.ofInt 64 hdr.yDomHi)
               (b := BitVec.ofInt 64 hdr.yDomLo) (by assumption)
-            have h5 := bv64_slt_false_cf (a := (1073741824 : BitVec 64))
+            have h5 := slt_false_toInt (a := (1073741824 : BitVec 64))
               (b := BitVec.ofInt 64 hdr.yDomHi) (by assumption)
             rw [hXsI, hNegIv] at h1; rw [hXsI, hPosIv] at h2
             rw [hYd0I, hNegIv] at h3; rw [hYd0I, hYd1I] at h4; rw [hYd1I, hPosIv] at h5; omega
           sym =>
-            ftactic => apply wp_load64_cf hSp.2.2.2.2.2.2.2.2.1
+            ftactic => apply wp_load64_bz hSp.2.2.2.2.2.2.2.2.1
             fsteps_nogrp
-            ftactic => apply wp_load64_cf hSp.2.2.2.2.2.2.2.2.2.1
+            ftactic => apply wp_load64_bz hSp.2.2.2.2.2.2.2.2.2.1
             fsteps_nogrp
-            ftactic => apply wp_load64_cf hSp.2.2.2.2.2.2.2.2.2.2.1
+            ftactic => apply wp_load64_bz hSp.2.2.2.2.2.2.2.2.2.2.1
             fsteps_nogrp
             · ftactic => exact Or.inr rfl
             · ftactic =>
                 have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
                   (BitVec.ofInt 64 sp.yLo).slt (BitVec.ofInt 64 hdr.yDomLo) = true)
                 rw [hY0I, hYd0I] at h
-                exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.1; omega
+                exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.1; omega
             · ftactic => exact Or.inr rfl
             · ftactic =>
-                have h := bv64_sle_true_cf (a := BitVec.ofInt 64 sp.yHi)
+                have h := bv64_sle_true_c2 (a := BitVec.ofInt 64 sp.yHi)
                   (b := BitVec.ofInt 64 sp.yLo) (by assumption)
                 rw [hY0I, hY1I] at h
-                exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.2.1; omega
+                exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.2.1; omega
             · ftactic => exact Or.inr rfl
             · ftactic =>
                 have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
                   (BitVec.ofInt 64 hdr.yDomHi).slt (BitVec.ofInt 64 sp.yHi) = true)
                 rw [hY1I, hYd1I] at h
-                exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.2.2.1; omega
+                exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.2.2.1; omega
             · ftactic =>
                 have hSpB : hdr.yDomLo ≤ sp.yLo ∧ sp.yLo < sp.yHi ∧ sp.yHi ≤ hdr.yDomHi := by
-                  have h1 := bv64_slt_false_cf (a := BitVec.ofInt 64 sp.yLo)
+                  have h1 := slt_false_toInt (a := BitVec.ofInt 64 sp.yLo)
                     (b := BitVec.ofInt 64 hdr.yDomLo) (by assumption)
-                  have h2 := bv64_sle_false_cf (a := BitVec.ofInt 64 sp.yHi)
+                  have h2 := bv64_sle_false_c2 (a := BitVec.ofInt 64 sp.yHi)
                     (b := BitVec.ofInt 64 sp.yLo) (by assumption)
-                  have h3 := bv64_slt_false_cf (a := BitVec.ofInt 64 hdr.yDomHi)
+                  have h3 := slt_false_toInt (a := BitVec.ofInt 64 hdr.yDomHi)
                     (b := BitVec.ofInt 64 sp.yHi) (by assumption)
                   rw [hY0I, hYd0I] at h1; rw [hY0I, hY1I] at h2; rw [hY1I, hYd1I] at h3; omega
                 have hKind0 : sp.kind = cad2dSpanSector := by
@@ -771,7 +612,7 @@ public theorem bq_cad2d_check_one_fiber_span_wp (Γ : Env)
                     fsteps_nogrp
                     · ftactic =>
                         have hjLt : j.toNat < barriers.length := by omega
-                        have hB := barArr_at_bv_cf hArrB j hjLt
+                        have hB := barArr_at_bv_ce hArrB j hjLt
                         apply wp_call_of_spec; apply hBarNz
                         dsimp only [vals, Arg.val, bqCad2dCheckOneBarrierNzSpec]
                         refine ⟨pool, barriers[j.toNat]'hjLt, hdr, sp, rfl,
@@ -781,7 +622,7 @@ public theorem bq_cad2d_check_one_fiber_span_wp (Γ : Env)
                           fsteps_nogrp
                           · ftactic => exact Or.inr rfl
                           · ftactic =>
-                              exact fail6_iff_cf fun hOk => by
+                              exact fail6_iff_prof fun hOk => by
                                 rcases hOk.2.2.2.2.2.2.2.2.2.2.2.2.2 with ⟨_, hA⟩ | ⟨hR, _⟩
                                 · have hJ := hA j.toNat hjLt
                                   exact (by assumption : rb ≠ 1#64)
@@ -789,12 +630,12 @@ public theorem bq_cad2d_check_one_fiber_span_wp (Γ : Env)
                                       hJ.2.2.2.2⟩)
                                 · rw [hKind0] at hR; cases hR
                           · ftactic =>
-                              have hj1 := bv64_add1_toNat_cf (x := j)
+                              have hj1 := bv64_add1_toNat_c2 (x := j)
                                 (by unfold cad2dMaxBarriers at hBle; omega)
                               rw [hj1]; omega
                           · ftactic =>
                               have hOkJ := hiffb.mp (by assumption)
-                              have hj1 := bv64_add1_toNat_cf (x := j)
+                              have hj1 := bv64_add1_toNat_c2 (x := j)
                                 (by unfold cad2dMaxBarriers at hBle; omega)
                               refine ⟨rfl, by rw [hj1]; omega, fun k hk hkj => ?_⟩
                               rw [hj1] at hkj
@@ -815,25 +656,25 @@ public theorem bq_cad2d_check_one_fiber_span_wp (Γ : Env)
             · ftactic =>
                 have hNe0 : sp.kind ≠ cad2dSpanSector := fun h0 =>
                   (by assumption : BitVec.ofNat 64 sp.kind ≠ 0)
-                    ((bv64_ofNat_eq_iff_cf hSp.2.2.1 (by decide)).mpr h0)
+                    ((bv64_eq_const_iff_mc hSp.2.2.1 (by decide)).mpr h0)
                 have hNe1 : sp.kind ≠ cad2dSpanRoot := fun h1 =>
                   (by assumption : BitVec.ofNat 64 sp.kind ≠ 1)
-                    ((bv64_ofNat_eq_iff_cf hSp.2.2.1 (by decide)).mpr h1)
-                exact fail6_iff_cf fun hOk => by
+                    ((bv64_eq_const_iff_mc hSp.2.2.1 (by decide)).mpr h1)
+                exact fail6_iff_prof fun hOk => by
                   rcases hOk.2.2.2.2.2.2.2.2.2.2.2.2.2 with ⟨h0, _⟩ | ⟨h1, _⟩
                   · exact hNe0 h0
                   · exact hNe1 h1
             ftactic =>
               have hSpB : hdr.yDomLo ≤ sp.yLo ∧ sp.yLo < sp.yHi ∧ sp.yHi ≤ hdr.yDomHi := by
-                have h1 := bv64_slt_false_cf (a := BitVec.ofInt 64 sp.yLo)
+                have h1 := slt_false_toInt (a := BitVec.ofInt 64 sp.yLo)
                   (b := BitVec.ofInt 64 hdr.yDomLo) (by assumption)
-                have h2 := bv64_sle_false_cf (a := BitVec.ofInt 64 sp.yHi)
+                have h2 := bv64_sle_false_c2 (a := BitVec.ofInt 64 sp.yHi)
                   (b := BitVec.ofInt 64 sp.yLo) (by assumption)
-                have h3 := bv64_slt_false_cf (a := BitVec.ofInt 64 hdr.yDomHi)
+                have h3 := slt_false_toInt (a := BitVec.ofInt 64 hdr.yDomHi)
                   (b := BitVec.ofInt 64 sp.yHi) (by assumption)
                 rw [hY0I, hYd0I] at h1; rw [hY0I, hY1I] at h2; rw [hY1I, hYd1I] at h3; omega
               have hKind1 : sp.kind = cad2dSpanRoot :=
-                (bv64_ofNat_eq_iff_cf hSp.2.2.1 (by decide)).mp (by assumption)
+                (bv64_eq_const_iff_mc hSp.2.2.1 (by decide)).mp (by assumption)
               apply wp_call_of_spec; apply hRootSp
               dsimp only [vals, Arg.val, bqCad2dCheckRootSpanSpec]
               refine ⟨pool, barriers, hdr, sp, rfl, rfl, hArrP, hArrB, hHdr, hSp, ?_⟩
@@ -842,7 +683,7 @@ public theorem bq_cad2d_check_one_fiber_span_wp (Γ : Env)
                 fsteps_nogrp
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    exact fail6_iff_cf fun hOk => by
+                    exact fail6_iff_prof fun hOk => by
                       rcases hOk.2.2.2.2.2.2.2.2.2.2.2.2.2 with ⟨h0, _⟩ | ⟨_, hPay⟩
                       · rw [hKind1] at h0; cases h0
                       · exact (by assumption : rr ≠ 1#64)
@@ -865,20 +706,20 @@ public theorem bq_cad2d_check_fiber_lift_wp (Γ : Env)
   dsimp [bq_cad2d_check_fiber_lift]
   rintro ⟨poolPtr, nPoolBv, barPtr, nBarBv, hdrPtr, spansPtr, ⟨⟩⟩ m Q X
     ⟨pool, barriers, hdr, spans, rfl, rfl, hNspEq, hArrP, hArrB, hHdr, hArrS, hQ⟩
-  have hLenP := bv64_ofNat_toNat_cf (n := pool.length) (by have := hArrP.1; omega)
-  have hLenB := bv64_ofNat_toNat_cf (n := barriers.length) (by have := hArrB.1; omega)
+  have hLenP := bv_ofNat_toNat_lt (n := pool.length) (by have := hArrP.1; omega)
+  have hLenB := bv_ofNat_toNat_lt (n := barriers.length) (by have := hArrB.1; omega)
   have hMaxP : (4096 : BitVec 64).toNat = cad2dMaxPool := rfl
   have hMaxB : (256 : BitVec 64).toNat = cad2dMaxBarriers := rfl
   have hMaxS : (16 : BitVec 64).toNat = cad2dMaxShift := rfl
   have hMaxSp : (256 : BitVec 64).toNat = cad2dMaxSpans := rfl
   have hNegIv : (-(1073741824 : BitVec 64)).toInt = -cad2dMaxIv := by decide
   have hPosIv : (1073741824 : BitVec 64).toInt = cad2dMaxIv := by decide
-  have hXsI := bv64_ofInt_toInt_cf hHdr.1
-  have hYd0I := bv64_ofInt_toInt_cf hHdr.2.1
-  have hYd1I := bv64_ofInt_toInt_cf hHdr.2.2.1
-  have hShN := bv64_ofNat_toNat_cf hHdr.2.2.2.1
-  have hNspN := bv64_ofNat_toNat_cf hHdr.2.2.2.2.1
-  have hExpN := bv64_ofNat_toNat_cf hHdr.2.2.2.2.2.1
+  have hXsI := bv64_ofInt_toInt_c2 hHdr.1
+  have hYd0I := bv64_ofInt_toInt_c2 hHdr.2.1
+  have hYd1I := bv64_ofInt_toInt_c2 hHdr.2.2.1
+  have hShN := bv_ofNat_toNat_lt hHdr.2.2.2.1
+  have hNspN := bv_ofNat_toNat_lt hHdr.2.2.2.2.1
+  have hExpN := bv_ofNat_toNat_lt hHdr.2.2.2.2.2.1
   unfold Func.wp bq_cad2d_check_fiber_lift_body
   sym =>
     fsteps_nogrp
@@ -887,17 +728,17 @@ public theorem bq_cad2d_check_fiber_lift_wp (Γ : Env)
         have h0 : pool.length = 0 := by
           have hn := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 pool.length = 0)
           rwa [hLenP] at hn
-        exact fail6_iff_cf fun hOk => by have := hOk.1; omega
+        exact fail6_iff_prof fun hOk => by have := hOk.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cf fun hOk => by have := hOk.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.1; omega
     · ftactic => exact Or.inr rfl
     · ftactic =>
         have h0 : barriers.length = 0 := by
           have hn := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 barriers.length = 0)
           rwa [hLenB] at hn
-        exact fail6_iff_cf fun hOk => by have := hOk.2.2.1; omega
+        exact fail6_iff_prof fun hOk => by have := hOk.2.2.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.1; omega
     ftactic =>
       have hPpos : 1 ≤ pool.length := Classical.byContradiction fun h0 =>
         (by assumption : BitVec.ofNat 64 pool.length ≠ 0)
@@ -908,58 +749,58 @@ public theorem bq_cad2d_check_fiber_lift_wp (Γ : Env)
           (BitVec.eq_of_toNat_eq (by rw [hLenB]; change barriers.length = 0; omega))
       have hBle : barriers.length ≤ cad2dMaxBarriers := by omega
       sym =>
-        ftactic => apply wp_load64_cf hHdr.2.2.2.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hHdr.2.2.2.2.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_cf hHdr.2.2.2.2.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hHdr.2.2.2.2.2.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_cf hHdr.2.2.2.2.2.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hHdr.2.2.2.2.2.2.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_cf hHdr.2.2.2.2.2.2.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hHdr.2.2.2.2.2.2.2.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_cf hHdr.2.2.2.2.2.2.2.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hHdr.2.2.2.2.2.2.2.2.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_cf hHdr.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hHdr.2.2.2.2.2.2.2.2.2.2.2.2.2.1
         fsteps_nogrp
         · ftactic => exact Or.inr rfl
-        · ftactic => exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.2.1; omega
+        · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h0 : hdr.nSpans = 0 := by
               have hn := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 hdr.nSpans = 0)
               rwa [hNspN] at hn
-            exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
-        · ftactic => exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.2.2.2.1; omega
+        · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
               (BitVec.ofInt 64 hdr.xSample).slt (-(1073741824 : BitVec 64)) = true)
             rw [hXsI, hNegIv] at h
-            exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
               (1073741824 : BitVec 64).slt (BitVec.ofInt 64 hdr.xSample) = true)
             rw [hXsI, hPosIv] at h
-            exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
               (BitVec.ofInt 64 hdr.yDomLo).slt (-(1073741824 : BitVec 64)) = true)
             rw [hYd0I, hNegIv] at h
-            exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
-            have h := bv64_sle_true_cf (a := BitVec.ofInt 64 hdr.yDomHi)
+            have h := bv64_sle_true_c2 (a := BitVec.ofInt 64 hdr.yDomHi)
               (b := BitVec.ofInt 64 hdr.yDomLo) (by assumption)
             rw [hYd0I, hYd1I] at h
-            exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
               (1073741824 : BitVec 64).slt (BitVec.ofInt 64 hdr.yDomHi) = true)
             rw [hYd1I, hPosIv] at h
-            exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.2.2.1; omega
         ftactic =>
           have hShLe : hdr.scaleShift ≤ cad2dMaxShift := by omega
           have hSpPos : 1 ≤ spans.length := Classical.byContradiction fun h0 =>
@@ -968,15 +809,15 @@ public theorem bq_cad2d_check_fiber_lift_wp (Γ : Env)
           have hSpLe : spans.length ≤ cad2dMaxSpans := by omega
           have hHdrB : -cad2dMaxIv ≤ hdr.xSample ∧ hdr.xSample ≤ cad2dMaxIv ∧
               -cad2dMaxIv ≤ hdr.yDomLo ∧ hdr.yDomLo < hdr.yDomHi ∧ hdr.yDomHi ≤ cad2dMaxIv := by
-            have h1 := bv64_slt_false_cf (a := BitVec.ofInt 64 hdr.xSample)
+            have h1 := slt_false_toInt (a := BitVec.ofInt 64 hdr.xSample)
               (b := -(1073741824 : BitVec 64)) (by assumption)
-            have h2 := bv64_slt_false_cf (a := (1073741824 : BitVec 64))
+            have h2 := slt_false_toInt (a := (1073741824 : BitVec 64))
               (b := BitVec.ofInt 64 hdr.xSample) (by assumption)
-            have h3 := bv64_slt_false_cf (a := BitVec.ofInt 64 hdr.yDomLo)
+            have h3 := slt_false_toInt (a := BitVec.ofInt 64 hdr.yDomLo)
               (b := -(1073741824 : BitVec 64)) (by assumption)
-            have h4 := bv64_sle_false_cf (a := BitVec.ofInt 64 hdr.yDomHi)
+            have h4 := bv64_sle_false_c2 (a := BitVec.ofInt 64 hdr.yDomHi)
               (b := BitVec.ofInt 64 hdr.yDomLo) (by assumption)
-            have h5 := bv64_slt_false_cf (a := (1073741824 : BitVec 64))
+            have h5 := slt_false_toInt (a := (1073741824 : BitVec 64))
               (b := BitVec.ofInt 64 hdr.yDomHi) (by assumption)
             rw [hXsI, hNegIv] at h1; rw [hXsI, hPosIv] at h2
             rw [hYd0I, hNegIv] at h3; rw [hYd0I, hYd1I] at h4; rw [hYd1I, hPosIv] at h5; omega
@@ -1013,18 +854,18 @@ public theorem bq_cad2d_check_fiber_lift_wp (Γ : Env)
                   let sp := spans[i.toNat]'hiLt
                   have hS : Cad2DFiberSpanAt (spansPtr + i * (64 : BitVec 64)) sp m :=
                     spanArr_at_bv_cf hArrS i hiLt
-                  have hY0I := bv64_ofInt_toInt_cf hS.1
-                  have hY1I := bv64_ofInt_toInt_cf hS.2.1
+                  have hY0I := bv64_ofInt_toInt_c2 hS.1
+                  have hY1I := bv64_ofInt_toInt_c2 hS.2.1
                   sym =>
-                    ftactic => apply wp_load64_cf hS.2.2.2.2.2.2.2.2.1
+                    ftactic => apply wp_load64_bz hS.2.2.2.2.2.2.2.2.1
                     fsteps_nogrp
-                    ftactic => apply wp_load64_cf hS.2.2.2.2.2.2.2.2.2.1
+                    ftactic => apply wp_load64_bz hS.2.2.2.2.2.2.2.2.2.1
                     fsteps_nogrp
-                    ftactic => apply wp_load64_cf hS.2.2.2.2.2.2.2.2.2.2.1
+                    ftactic => apply wp_load64_bz hS.2.2.2.2.2.2.2.2.2.2.1
                     fsteps_nogrp
                     · ftactic => exact Or.inr rfl
                     · ftactic =>
-                        exact fail6_iff_cf fun hOk => by
+                        exact fail6_iff_prof fun hOk => by
                           by_cases h0 : 0 < i.toNat
                           · have hEq := (hPrevSt h0 (by omega)).1
                             have hAdj := (hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (i.toNat - 1)
@@ -1040,10 +881,10 @@ public theorem bq_cad2d_check_fiber_lift_wp (Γ : Env)
                             rw [hEq]; congr 1; dsimp [sp]; simp only [hi0]; exact hF
                     · ftactic => exact Or.inr rfl
                     · ftactic =>
-                        have h := bv64_sle_true_cf (a := BitVec.ofInt 64 sp.yHi)
+                        have h := bv64_sle_true_c2 (a := BitVec.ofInt 64 sp.yHi)
                           (b := BitVec.ofInt 64 sp.yLo) (by assumption)
                         rw [hY0I, hY1I] at h
-                        exact fail6_iff_cf fun hOk => by
+                        exact fail6_iff_prof fun hOk => by
                           have hSpOk := hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 i.toNat hiLt
                           have h1 : sp.yLo < sp.yHi := hSpOk.2.2.2.2.2.2.2.2.2.2.2.1
                           omega
@@ -1052,7 +893,7 @@ public theorem bq_cad2d_check_fiber_lift_wp (Γ : Env)
                         have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
                           (BitVec.ofInt 64 hdr.yDomHi).slt (BitVec.ofInt 64 sp.yHi) = true)
                         rw [hY1I, hYd1I] at h
-                        exact fail6_iff_cf fun hOk => by
+                        exact fail6_iff_prof fun hOk => by
                           have hSpOk := hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 i.toNat hiLt
                           have h1 : sp.yHi ≤ hdr.yDomHi := hSpOk.2.2.2.2.2.2.2.2.2.2.2.2.1
                           omega
@@ -1065,11 +906,11 @@ public theorem bq_cad2d_check_fiber_lift_wp (Γ : Env)
                         constructor
                         · intro hi0
                           rw [(hInit0 hi0).1] at hEqBv
-                          exact (bv64_ofInt_eq_iff_cf hS.1 hHdr.2.1).mp hEqBv
+                          exact (bv64_ofInt_eq_iff_ce hS.1 hHdr.2.1).mp hEqBv
                         · intro h0
                           have hSprev := hArrS.2 (i.toNat - 1) (by omega)
                           rw [(hPrevSt h0 (by omega)).1] at hEqBv
-                          exact ((bv64_ofInt_eq_iff_cf hS.1 hSprev.2.1).mp hEqBv).symm
+                          exact ((bv64_ofInt_eq_iff_ce hS.1 hSprev.2.1).mp hEqBv).symm
                       apply wp_join_group (ts := [i64, i64])
                         (P := fun (pr', rc', ()) ml =>
                           ml = m ∧ (pr' = 1#64 ↔ sp.kind = cad2dSpanRoot) ∧
@@ -1090,16 +931,16 @@ public theorem bq_cad2d_check_fiber_lift_wp (Γ : Env)
                           fsteps_nogrp
                           · ftactic => exact Or.inr rfl
                           · ftactic =>
-                              exact fail6_iff_cf fun hOk =>
+                              exact fail6_iff_prof fun hOk =>
                                 (by assumption : r1 ≠ 1#64)
                                   (hiff1.mpr (hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 i.toNat hiLt))
                           · ftactic =>
-                              have hi1 := bv64_add1_toNat_cf (x := i)
+                              have hi1 := bv64_add1_toNat_c2 (x := i)
                                 (by unfold cad2dMaxSpans at hSpLe; omega)
                               rw [hi1]; omega
                           · ftactic =>
                               have hOneOk := hiff1.mp (by assumption)
-                              have hi1 := bv64_add1_toNat_cf (x := i)
+                              have hi1 := bv64_add1_toNat_c2 (x := i)
                                 (by unfold cad2dMaxSpans at hSpLe; omega)
                               refine ⟨rfl, by rw [hi1]; omega, fun h0 => by rw [hi1] at h0; omega,
                                 fun _ him => ?_, fun _ h0 => ?_, by rw [hi1]; exact hRcNext,
@@ -1132,8 +973,8 @@ public theorem bq_cad2d_check_fiber_lift_wp (Γ : Env)
                           · ftactic => exact Or.inr rfl
                           · ftactic =>
                               have hK1 : sp.kind = cad2dSpanRoot :=
-                                (bv64_ofNat_eq_iff_cf hS.2.2.1 (by decide)).mp (by assumption)
-                              exact fail6_iff_cf fun hOk => by
+                                (bv64_eq_const_iff_mc hS.2.2.1 (by decide)).mp (by assumption)
+                              exact fail6_iff_prof fun hOk => by
                                 by_cases h0 : 0 < i.toNat
                                 · have hP1 : prevRoot = 1#64 := by
                                     rcases (hPrevSt h0 (by omega)).2.2 with h | h
@@ -1150,7 +991,7 @@ public theorem bq_cad2d_check_fiber_lift_wp (Γ : Env)
                                   rw [hF] at hK1; cases hK1
                           · ftactic =>
                               have hK1 : sp.kind = cad2dSpanRoot :=
-                                (bv64_ofNat_eq_iff_cf hS.2.2.1 (by decide)).mp (by assumption)
+                                (bv64_eq_const_iff_mc hS.2.2.1 (by decide)).mp (by assumption)
                               have hP0 : prevRoot = 0#64 := by assumption
                               have hiPos : 0 < i.toNat := Classical.byContradiction fun h0 => by
                                 have h1 := (hInit0 (by omega)).2; rw [hP0] at h1; cases h1
@@ -1165,7 +1006,7 @@ public theorem bq_cad2d_check_fiber_lift_wp (Γ : Env)
                                   (spans.take i.toNat)
                                 have h2 := List.length_take_le i.toNat spans
                                 omega
-                              have hRc1 := bv64_add1_toNat_cf (x := rootCnt)
+                              have hRc1 := bv64_add1_toNat_c2 (x := rootCnt)
                                 (by unfold cad2dMaxSpans at hSpLe; omega)
                               refine ⟨rfl, ⟨fun _ => hK1, fun _ => rfl⟩, Or.inr rfl,
                                 fun hi0 => by omega, fun _ ⟨hR, _⟩ => hPrevNR hR, ?_⟩
@@ -1174,7 +1015,7 @@ public theorem bq_cad2d_check_fiber_lift_wp (Γ : Env)
                               simp [hK1']
                           · ftactic =>
                               have hK0 : sp.kind = cad2dSpanSector :=
-                                (bv64_ofNat_eq_iff_cf hS.2.2.1 (by decide)).mp (by assumption)
+                                (bv64_eq_const_iff_mc hS.2.2.1 (by decide)).mp (by assumption)
                               refine ⟨rfl,
                                 ⟨fun h => (by cases h), fun h => (by rw [hK0] at h; cases h)⟩,
                                 Or.inl rfl, fun _ => hK0,
@@ -1187,11 +1028,11 @@ public theorem bq_cad2d_check_fiber_lift_wp (Γ : Env)
                           · ftactic =>
                               have hNe1 : sp.kind ≠ cad2dSpanRoot := fun h1 =>
                                 (by assumption : BitVec.ofNat 64 sp.kind ≠ 1)
-                                  ((bv64_ofNat_eq_iff_cf hS.2.2.1 (by decide)).mpr h1)
+                                  ((bv64_eq_const_iff_mc hS.2.2.1 (by decide)).mpr h1)
                               have hNe0 : sp.kind ≠ cad2dSpanSector := fun h0 =>
                                 (by assumption : BitVec.ofNat 64 sp.kind ≠ 0)
-                                  ((bv64_ofNat_eq_iff_cf hS.2.2.1 (by decide)).mpr h0)
-                              exact fail6_iff_cf fun hOk => by
+                                  ((bv64_eq_const_iff_mc hS.2.2.1 (by decide)).mpr h0)
+                              exact fail6_iff_prof fun hOk => by
                                 rcases (hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
                                     i.toNat hiLt).2.2.2.2.2.2.2.2.2.2.2.2.2 with
                                     ⟨h0, _⟩ | ⟨h1, _⟩
@@ -1204,7 +1045,7 @@ public theorem bq_cad2d_check_fiber_lift_wp (Γ : Env)
                     Nat.sub_lt hSpPos Nat.zero_lt_one
                   have hLastCur : curY = BitVec.ofInt 64 (spans[spans.length - 1]'hLastLt).yHi := by
                     have h := (hPrevSt (by omega) (by omega)).1; simp only [hiEq] at h; exact h
-                  exact fail6_iff_cf fun hOk => by
+                  exact fail6_iff_prof fun hOk => by
                     apply (by assumption : curY ≠ BitVec.ofInt 64 hdr.yDomHi)
                     rw [hLastCur]; congr 1
                     exact (hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hSpPos).1
@@ -1220,14 +1061,14 @@ public theorem bq_cad2d_check_fiber_lift_wp (Γ : Env)
                   have hLR : (spans[spans.length - 1]'hLastLt).kind = cad2dSpanRoot := by
                     have h := (hPrevSt (by omega) (by omega)).2.1.mp hP1
                     simp only [hiEq] at h; exact h
-                  exact fail6_iff_cf fun hOk => by
+                  exact fail6_iff_prof fun hOk => by
                     have hLS := (hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hSpPos).2
                     rw [hLS] at hLR; cases hLR
               · ftactic => exact Or.inr rfl
               · ftactic =>
                   have hiEq : i.toNat = spans.length := by omega
                   rw [hiEq, List.take_length] at hRootCnt
-                  exact fail6_iff_cf fun hOk => by
+                  exact fail6_iff_prof fun hOk => by
                     apply (by assumption : rootCnt ≠ BitVec.ofNat 64 hdr.expectedRoots)
                     apply BitVec.eq_of_toNat_eq
                     rw [hRootCnt, hExpN]; exact hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
@@ -1242,7 +1083,7 @@ public theorem bq_cad2d_check_fiber_lift_wp (Γ : Env)
                   have hLastYHi : (spans[spans.length - 1]'hLastLt).yHi = hdr.yDomHi := by
                     have hBv : curY = BitVec.ofInt 64 hdr.yDomHi := by assumption
                     rw [hLastCur] at hBv
-                    exact (bv64_ofInt_eq_iff_cf hSlast.2.1 hHdr.2.2.1).mp hBv
+                    exact (bv64_ofInt_eq_iff_ce hSlast.2.1 hHdr.2.2.1).mp hBv
                   have hLastSec : (spans[spans.length - 1]'hLastLt).kind = cad2dSpanSector := by
                     have hP0 : prevRoot = 0#64 := by assumption
                     have hNR : (spans[spans.length - 1]'hLastLt).kind ≠ cad2dSpanRoot :=

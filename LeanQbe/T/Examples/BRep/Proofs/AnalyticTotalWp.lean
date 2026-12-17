@@ -26,6 +26,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.10 WP Proofs & Closed `QbeUnit` for Track `T2b` (`BRep/Proofs/AnalyticTotalWp.lean`)
@@ -51,16 +52,13 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.AnalyticTotal
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv64_add_stride ofNat64_toNat_eq)
 
 /-! ## 1. Array, Slot, Buffer & Pure-List Composition Helpers -/
 
 private theorem getD_eq_getElem_at {α : Type} {xs : List α} {i : Nat} {d : α} (hi : i < xs.length) :
     xs.getD i d = xs[i]'hi := by
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]; rfl
-
-private theorem ptr_stride_cons (base : BitVec 64) (s k : Nat) :
-    base + BitVec.ofNat 64 s + BitVec.ofNat 64 (s * k) = base + BitVec.ofNat 64 (s * (k + 1)) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.mul_succ, Nat.add_comm]
 
 private theorem ptr_stride_succ (base : BitVec 64) (s k : Nat) :
     base + BitVec.ofNat 64 (s * k) + BitVec.ofNat 64 s = base + BitVec.ofNat 64 (s * (k + 1)) := by
@@ -129,7 +127,7 @@ private theorem gen_arr_append {α : Type} {s : Nat}
       exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
   | cons x rest ih =>
       funext m; simp only [List.cons_append, hC, List.length_cons]
-      rw [ih (base := base + BitVec.ofNat 64 s), ptr_stride_cons base s rest.length]
+      rw [ih (base := base + BitVec.ofNat 64 s), bv64_add_stride base s rest.length]
       exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
 
 private theorem gen_arr_snoc {α : Type} {s : Nat}
@@ -172,7 +170,7 @@ private theorem gen_slots_add {s : Nat} {Sl : BitVec 64 → Mem 64 → Prop}
       exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
   | succ k ih =>
       funext m; rw [Nat.succ_add, hS, hS, ih (base := base + BitVec.ofNat 64 s),
-        ptr_stride_cons base s k]
+        bv64_add_stride base s k]
       exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
 
 private theorem gen_slots_uncons {s : Nat} {Sl : BitVec 64 → Mem 64 → Prop}
@@ -452,9 +450,6 @@ private theorem setWidth32_ofNat64 (n : Nat) :
 private theorem setWidth32_eq_ofNat32 (x : BitVec 64) :
     BitVec.setWidth 32 x = BitVec.ofNat 32 x.toNat := by
   apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-
-private theorem ofNat64_toNat_eq (x : BitVec 64) : BitVec.ofNat 64 x.toNat = x :=
-  BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt x.isLt])
 
 private theorem atotalPinchTwinArrayAt_append {base : BitVec 64}
     (xs ys : List AtotalPinchTwinModel) :

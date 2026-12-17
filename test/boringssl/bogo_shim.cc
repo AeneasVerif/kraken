@@ -1,18 +1,28 @@
-// Upstream BoGo (`ssl/test/runner`) shim linking LeanQbe BoringSSL X64 binary.
+// Upstream BoGo (`ssl/test/runner`) shim linking LeanQbe verified BoringSSL M7.
+// Drives handshakes, arbitrary-chunk `SSL_read`/`SSL_write`, `-read-size`,
+// `-async` (`O_NONBLOCK` + `poll()` on `SSL_ERROR_WANT_{READ,WRITE}`),
+// `-implicit-handshake`, `-max-send-fragment`, `KeyUpdate`, and 2-stage
+// `SSL_shutdown` strictly through the verified M7 `bssl_ssl_*` BIO API and
+// mandatory `bssl_os_rand` CSPRNG callback over a trivial `fd_bio_{read,write}`
+// socket pipe.
+
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <poll.h>
+#include <sys/random.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
-#include <iostream>
 #include <string>
 #include <vector>
 
@@ -26,13 +36,35 @@ using i16 = int16_t;
 using i32 = int32_t;
 using i64 = int64_t;
 #include "bssl_tls13.hpp"
+#include "bssl_tls13_m7b.hpp"
 }  // namespace lqbe
 
 extern "C" {
-int32_t bssl_ssl_handshake_init(lqbe::SSL_HANDSHAKE *hs, uint16_t cipher_id,
-                                uint8_t *tr_buf, size_t tr_cap,
-                                const uint8_t *ch1, size_t ch1_len);
-int32_t bssl_ssl_set_trusted_root(lqbe::SSL_HANDSHAKE *hs, const uint8_t *root_pk32);
+int32_t bssl_bio_init(lqbe::BSSL_BIO *bio, const lqbe::BIO_METHOD *method,
+                      void *ptr);
+int32_t bssl_ssl_init(lqbe::BSSL_SSL *ssl);
+void bssl_ssl_set_bio(lqbe::BSSL_SSL *ssl, lqbe::BSSL_BIO *rbio,
+                      lqbe::BSSL_BIO *wbio);
+int32_t bssl_ssl_set_rand(lqbe::BSSL_SSL *ssl, lqbe::bssl_rand_fn fn,
+                          void *ctx);
+uint32_t bssl_ssl_set_mode(lqbe::BSSL_SSL *ssl, uint32_t mode);
+int32_t bssl_ssl_set_max_send_fragment(lqbe::BSSL_SSL *ssl, size_t max_frag);
+void bssl_ssl_set_verify_mode(lqbe::BSSL_SSL *ssl, uint32_t mode);
+int32_t bssl_ssl_set_arena(lqbe::BSSL_SSL *ssl, uint8_t *arena,
+                           size_t arena_cap);
+int32_t bssl_ssl_set_connect_state(lqbe::BSSL_SSL *ssl);
+int32_t bssl_ssl_set_accept_state(lqbe::BSSL_SSL *ssl,
+                                  const lqbe::BSSL_SERVER_CRED *cred);
+int32_t bssl_ssl_is_init_finished(const lqbe::BSSL_SSL *ssl);
+int32_t bssl_ssl_do_handshake(lqbe::BSSL_SSL *ssl);
+int32_t bssl_ssl_read(lqbe::BSSL_SSL *ssl, uint8_t *buf, int32_t num);
+int32_t bssl_ssl_write(lqbe::BSSL_SSL *ssl, const uint8_t *buf, int32_t num);
+int32_t bssl_ssl_key_update(lqbe::BSSL_SSL *ssl, int32_t request_type);
+int32_t bssl_ssl_shutdown(lqbe::BSSL_SSL *ssl);
+int32_t bssl_ssl_get_error(const lqbe::BSSL_SSL *ssl, int32_t ret_code);
+
+int32_t bssl_ssl_set_trusted_root(lqbe::SSL_HANDSHAKE *hs,
+                                  const uint8_t *root_pk32);
 int32_t bssl_x509_extract_ed25519_cert(const uint8_t *cert_der, size_t cert_len,
                                        size_t *out_tbs_off, size_t *out_tbs_len,
                                        uint8_t *out_pub32, size_t *out_sig_off);
@@ -40,34 +72,6 @@ int32_t bssl_tls13_set_sni(lqbe::SSL_HANDSHAKE *hs, const uint8_t *host,
                            size_t host_len);
 int32_t bssl_tls13_set_alpn(lqbe::SSL_HANDSHAKE *hs, const uint8_t *protos,
                             size_t protos_len);
-int32_t bssl_tls13_close_notify(lqbe::SSL_HANDSHAKE *hs, uint8_t *out_rec,
-                                size_t *out_len);
-int32_t bssl_tls13_build_client_hello_rec(lqbe::SSL_HANDSHAKE *hs,
-                                          const uint8_t *sess_id, size_t sid_len,
-                                          uint8_t *out_rec, size_t *out_rec_len,
-                                          size_t out_cap);
-int32_t bssl_tls13_client_recv_record(lqbe::SSL_HANDSHAKE *hs, const uint8_t *rec,
-                                      size_t rec_len, uint8_t *out_rec,
-                                      size_t *out_len);
-int32_t bssl_tls13_client_feed_bytes(lqbe::SSL_HANDSHAKE *hs, const uint8_t *data,
-                                     size_t data_len, uint8_t *out_rec,
-                                     size_t *out_rec_len, size_t out_cap);
-int32_t bssl_tls13_app_send_record(lqbe::SSL_HANDSHAKE *hs, const uint8_t *pt,
-                                   size_t pt_len, uint8_t *out_rec,
-                                   size_t *out_rec_len);
-int32_t bssl_tls13_app_recv_record(lqbe::SSL_HANDSHAKE *hs, const uint8_t *rec,
-                                   size_t rec_len, uint8_t *out_pt,
-                                   size_t *out_len);
-int32_t bssl_tls13_send_key_update(lqbe::SSL_HANDSHAKE *hs, uint8_t req_upd,
-                                   uint8_t *out_rec, size_t *out_rec_len);
-int32_t bssl_tls13_server_init(lqbe::SSL_SERVER_CTX *ctx, uint8_t *tr_buf,
-                               size_t tr_cap, uint8_t *work_buf, size_t work_cap,
-                               const lqbe::BSSL_SERVER_CRED *cred);
-int32_t bssl_tls13_server_step(lqbe::SSL_SERVER_CTX *ctx, const uint8_t *in,
-                               size_t in_len, uint8_t *out, size_t *out_len);
-int32_t bssl_tls13_server_feed_bytes(lqbe::SSL_SERVER_CTX *ctx, const uint8_t *data,
-                                     size_t data_len, uint8_t *out,
-                                     size_t *out_len, size_t out_cap);
 uint64_t ed25519_derive_pubkey_bytes(const uint8_t *seed, uint64_t slen,
                                      const uint8_t *u0, uint64_t l0,
                                      uint8_t *out_pub, uint64_t out_cap);
@@ -75,10 +79,92 @@ uint64_t ed25519_derive_pubkey_bytes(const uint8_t *seed, uint64_t slen,
 
 namespace {
 
-static bool write_all(int fd, const uint8_t *buf, size_t n) {
+// ============================================================================
+// OS Entropy Callback (`bssl_os_rand`) & Trivial POSIX `fd_bio` Pipe (~40 LOC)
+// ============================================================================
+static int32_t bssl_os_rand(void *, uint8_t *out, size_t len) {
+  size_t off = 0;
+  while (off < len) {
+    ssize_t n = getrandom(out + off, len - off, 0);
+    if (n > 0) {
+      off += static_cast<size_t>(n);
+      continue;
+    }
+    if (n < 0 && errno == EINTR) continue;
+    // Fallback to /dev/urandom if getrandom(2) is unavailable
+    std::ifstream f("/dev/urandom", std::ios::binary);
+    if (!f) return 0;
+    f.read(reinterpret_cast<char *>(out + off),
+           static_cast<std::streamsize>(len - off));
+    return f.good() ? 1 : 0;
+  }
+  return 1;
+}
+
+static int32_t fd_bio_read(void *b, uint8_t *dst, int32_t len) {
+  auto *bio = reinterpret_cast<lqbe::BSSL_BIO *>(b);
+  bio->flags &= ~(lqbe::BSSL_BIO_FLAGS_RWS | lqbe::BSSL_BIO_FLAGS_SHOULD_RETRY);
+  ssize_t r = recv(bio->num, dst, static_cast<size_t>(len), 0);
+  if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+    bio->flags |= lqbe::BSSL_BIO_FLAGS_READ | lqbe::BSSL_BIO_FLAGS_SHOULD_RETRY;
+    return -1;
+  }
+  return static_cast<int32_t>(r);
+}
+
+static int32_t fd_bio_write(void *b, const uint8_t *src, int32_t len) {
+  auto *bio = reinterpret_cast<lqbe::BSSL_BIO *>(b);
+  bio->flags &= ~(lqbe::BSSL_BIO_FLAGS_RWS | lqbe::BSSL_BIO_FLAGS_SHOULD_RETRY);
+  ssize_t w = send(bio->num, src, static_cast<size_t>(len), 0);
+  if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+    bio->flags |=
+        lqbe::BSSL_BIO_FLAGS_WRITE | lqbe::BSSL_BIO_FLAGS_SHOULD_RETRY;
+    return -1;
+  }
+  return static_cast<int32_t>(w);
+}
+
+static int64_t fd_bio_ctrl(void *, int32_t cmd, int64_t, void *) {
+  return (cmd == lqbe::BSSL_BIO_CTRL_FLUSH) ? 1 : 0;
+}
+
+static const lqbe::BIO_METHOD kFdBioMethod = {
+    0x0505,        &fd_bio_write, nullptr, &fd_bio_read, nullptr,
+    &fd_bio_ctrl,  nullptr,       nullptr, nullptr,
+};
+
+static bool wait_for_io(int fd, int32_t err) {
+  pollfd pfd{};
+  pfd.fd = fd;
+  pfd.events = (err == lqbe::BSSL_ERROR_WANT_WRITE) ? POLLOUT : POLLIN;
+  for (;;) {
+    int rc = poll(&pfd, 1, -1);
+    if (rc > 0) return true;
+    if (rc < 0 && errno == EINTR) continue;
+    return false;
+  }
+}
+
+template <typename Fn>
+static int32_t retry_ssl_io(int fd, lqbe::BSSL_SSL *ssl, Fn &&fn) {
+  for (;;) {
+    int32_t rc = fn();
+    if (rc > 0) return rc;
+    int32_t err = bssl_ssl_get_error(ssl, rc);
+    if (err == lqbe::BSSL_ERROR_WANT_READ ||
+        err == lqbe::BSSL_ERROR_WANT_WRITE) {
+      if (!wait_for_io(fd, err)) return -1;
+      continue;
+    }
+    return rc;
+  }
+}
+
+static bool write_all_blocking(int fd, const uint8_t *buf, size_t n) {
   size_t off = 0;
   while (off < n) {
     ssize_t w = send(fd, buf + off, n - off, 0);
+    if (w < 0 && errno == EINTR) continue;
     if (w <= 0) return false;
     off += static_cast<size_t>(w);
   }
@@ -86,6 +172,10 @@ static bool write_all(int fd, const uint8_t *buf, size_t n) {
 }
 
 static void close_socket_gracefully(int fd) {
+  int flags = fcntl(fd, F_GETFL, 0);
+  if (flags >= 0 && (flags & O_NONBLOCK) != 0) {
+    fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
+  }
   shutdown(fd, SHUT_WR);
   char buf[1024];
   while (recv(fd, buf, sizeof(buf), 0) > 0) {
@@ -93,46 +183,11 @@ static void close_socket_gracefully(int fd) {
   close(fd);
 }
 
-static size_t pop_read_buf(lqbe::SSL_HANDSHAKE *hs, uint8_t *dst, size_t n) {
-  if (hs->read_buf == nullptr || hs->read_buf_len == 0) return 0;
-  size_t take = std::min(n, hs->read_buf_len);
-  std::memcpy(dst, hs->read_buf, take);
-  size_t rem = hs->read_buf_len - take;
-  if (rem > 0) std::memmove(hs->read_buf, hs->read_buf + take, rem);
-  hs->read_buf_len = rem;
-  return take;
-}
-
-static bool read_all_buffered(int fd, lqbe::SSL_HANDSHAKE *hs, uint8_t *buf, size_t n) {
-  size_t off = pop_read_buf(hs, buf, n);
-  while (off < n) {
-    ssize_t r = recv(fd, buf + off, n - off, 0);
-    if (r <= 0) return false;
-    off += static_cast<size_t>(r);
-  }
-  return true;
-}
-
-// Read one TLS record from `hs->read_buf` + TCP stream; returns -1 on clean
-// EOF before header, 0 on malformed/truncated read, 1 on success.
-static int recv_tls_record_buffered(int fd, lqbe::SSL_HANDSHAKE *hs,
-                                    std::vector<uint8_t> &rec) {
-  uint8_t hdr[5];
-  if (pop_read_buf(hs, hdr, 1) == 0) {
-    ssize_t first = recv(fd, hdr, 1, 0);
-    if (first == 0) return -1;
-    if (first < 0) return 0;
-  }
-  if (!read_all_buffered(fd, hs, hdr + 1, 4)) return 0;
-  size_t body = (static_cast<size_t>(hdr[3]) << 8) | static_cast<size_t>(hdr[4]);
-  rec.resize(5 + body);
-  std::memcpy(rec.data(), hdr, 5);
-  if (body > 0 && !read_all_buffered(fd, hs, rec.data() + 5, body)) return 0;
-  return 1;
-}
-
+// ============================================================================
+// PEM / PKCS#8 Helpers (Ed25519 Test Keys)
+// ============================================================================
 static std::vector<uint8_t> b64_decode(const std::string &in) {
-  static const int T[256] = {
+  static const int T[128] = {
       -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
       -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
       -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,62,-1,-1,-1,63,
@@ -162,7 +217,10 @@ static bool load_pem_der(const std::string &path, std::vector<uint8_t> &der) {
   std::string line, body;
   bool in_block = false;
   while (std::getline(f, line)) {
-    if (line.rfind("-----BEGIN ", 0) == 0) { in_block = true; continue; }
+    if (line.rfind("-----BEGIN ", 0) == 0) {
+      in_block = true;
+      continue;
+    }
     if (line.rfind("-----END ", 0) == 0) break;
     if (in_block) body += line;
   }
@@ -173,7 +231,6 @@ static bool load_pem_der(const std::string &path, std::vector<uint8_t> &der) {
 
 static bool extract_ed25519_seed_from_pkcs8(const std::vector<uint8_t> &pkcs8,
                                             uint8_t seed32[32]) {
-  // Verify PKCS#8 Ed25519 OID 1.3.101.112 (`06 03 2b 65 70`) is present.
   static const uint8_t kEdOid[] = {0x06, 0x03, 0x2b, 0x65, 0x70};
   bool found = false;
   for (size_t i = 0; i + sizeof(kEdOid) <= pkcs8.size(); i++) {
@@ -183,7 +240,6 @@ static bool extract_ed25519_seed_from_pkcs8(const std::vector<uint8_t> &pkcs8,
     }
   }
   if (!found || pkcs8.size() < 34) return false;
-  // Standard PKCS#8 wraps raw 32-byte seed inside OCTET STRING (`04 20 <32B>`).
   if (pkcs8[pkcs8.size() - 34] == 0x04 && pkcs8[pkcs8.size() - 33] == 0x20) {
     std::memcpy(seed32, pkcs8.data() + pkcs8.size() - 32, 32);
     return true;
@@ -191,17 +247,18 @@ static bool extract_ed25519_seed_from_pkcs8(const std::vector<uint8_t> &pkcs8,
   return false;
 }
 
-static void fill_urand(uint8_t *dst, size_t n) {
-  std::ifstream f("/dev/urandom", std::ios::binary);
-  if (f) f.read(reinterpret_cast<char *>(dst), static_cast<std::streamsize>(n));
-}
-
+// ============================================================================
+// BoGo CLI Flag Parsing & Alert Reporting
+// ============================================================================
 struct ShimConfig {
   int port = -1;
   uint64_t shim_id = 0;
   bool ipv6 = false;
   bool is_handshaker_supported = false;
   bool is_server = false;
+  bool async = false;
+  bool implicit_handshake = false;
+  bool handshake_twice = false;
   bool shim_writes_first = false;
   bool shim_shuts_down = false;
   bool check_close_notify = false;
@@ -220,7 +277,7 @@ struct ShimConfig {
   int expect_peer_signature_algorithm = 0;
   int resume_count = 0;
   int max_send_fragment = 16384;
-  int read_size = 0;
+  int read_size = 16384;
   std::string key_file;
   std::string cert_file;
   std::string trust_cert;
@@ -267,6 +324,12 @@ static int parse_args(int argc, char **argv, ShimConfig &cfg) {
       cfg.is_handshaker_supported = true;
     } else if (a == "-server") {
       cfg.is_server = true;
+    } else if (a == "-async") {
+      cfg.async = true;
+    } else if (a == "-implicit-handshake") {
+      cfg.implicit_handshake = true;
+    } else if (a == "-handshake-twice" || a == "-no-op-extra-handshake") {
+      cfg.handshake_twice = true;
     } else if (a == "-key-file") {
       if (!need_val(cfg.key_file)) return 1;
     } else if (a == "-cert-file") {
@@ -307,8 +370,9 @@ static int parse_args(int argc, char **argv, ShimConfig &cfg) {
       cfg.expect_no_peer_cert = true;
     } else if (a == "-expect-no-session" || a == "-expect-no-session-id" ||
                a == "-expect-no-secure-renegotiation" ||
-               a == "-expect-no-server-name" || a == "-no-ticket") {
-      // Stateless TLS 1.3-only core with no tickets, SNI echo, or renegotiation.
+               a == "-expect-no-server-name" || a == "-no-ticket" ||
+               a == "-enable-all-curves") {
+      // Compatible with TLS 1.3 core.
     } else if (a == "-shim-writes-first") {
       cfg.shim_writes_first = true;
     } else if (a == "-shim-initial-write") {
@@ -331,10 +395,6 @@ static int parse_args(int argc, char **argv, ShimConfig &cfg) {
       if (!need_int(cfg.read_size)) return 1;
     } else if (a == "-write-different-record-sizes") {
       cfg.write_different_record_sizes = true;
-    } else if (a == "-implicit-handshake" || a == "-async" ||
-               a == "-no-op-extra-handshake" || a == "-handshake-twice" ||
-               a == "-enable-all-curves") {
-      // Wire-compatible flags for streaming TLS 1.3 shim.
     } else if (a == "-curves") {
       int v = 0;
       if (!need_int(v)) return 1;
@@ -359,26 +419,32 @@ static int parse_args(int argc, char **argv, ShimConfig &cfg) {
     std::fprintf(stderr, "unsupported: -resume-count %d\n", cfg.resume_count);
     return 89;
   }
-  if (cfg.min_version > 0x0304 || (cfg.max_version != 0 && cfg.max_version < 0x0304)) {
+  if (cfg.min_version > 0x0304 ||
+      (cfg.max_version != 0 && cfg.max_version < 0x0304)) {
     std::fprintf(stderr, "unsupported TLS version range\n");
     return 89;
   }
   if (!cfg.curves.empty() &&
       !contains_int(cfg.curves, lqbe::BSSL_GROUP_X25519) &&
       !contains_int(cfg.curves, lqbe::BSSL_GROUP_SECP256R1)) {
-    std::fprintf(stderr, "unsupported curves (neither X25519 nor P-256 requested)\n");
+    std::fprintf(stderr, "unsupported curves\n");
     return 89;
   }
-  if (!cfg.signing_prefs.empty() && !contains_int(cfg.signing_prefs, 0x0807)) {
-    std::fprintf(stderr, "unsupported signing-prefs (Ed25519 not included)\n");
+  if (!cfg.signing_prefs.empty() &&
+      !contains_int(cfg.signing_prefs, lqbe::BSSL_SIGN_ED25519)) {
+    std::fprintf(stderr, "unsupported signing-prefs\n");
     return 89;
   }
-  if (!cfg.verify_prefs.empty() && !contains_int(cfg.verify_prefs, 0x0807)) {
-    std::fprintf(stderr, "unsupported verify-prefs (Ed25519 not included)\n");
+  if (!cfg.verify_prefs.empty() &&
+      !contains_int(cfg.verify_prefs, lqbe::BSSL_SIGN_ED25519)) {
+    std::fprintf(stderr, "unsupported verify-prefs\n");
     return 89;
   }
   if (cfg.max_send_fragment <= 0 || cfg.max_send_fragment > 16384) {
     cfg.max_send_fragment = 16384;
+  }
+  if (cfg.read_size <= 0 || cfg.read_size > 32768) {
+    cfg.read_size = 16384;
   }
   return 0;
 }
@@ -412,15 +478,20 @@ static int connect_runner(const ShimConfig &cfg) {
   for (int i = 0; i < 8; i++) {
     id_le[i] = static_cast<uint8_t>((cfg.shim_id >> (8 * i)) & 0xFF);
   }
-  if (!write_all(fd, id_le, 8)) {
+  if (!write_all_blocking(fd, id_le, 8)) {
     close(fd);
     return -1;
+  }
+  if (cfg.async) {
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags >= 0) fcntl(fd, F_SETFL, flags | O_NONBLOCK);
   }
   return fd;
 }
 
-static void report_alert(int rc, bool peer_alert = false) {
-  int ad = rc < 0 ? -rc : 80;
+static void report_ssl_error(const lqbe::BSSL_SSL &ssl) {
+  int ad = ssl.err_code > 0 ? ssl.err_code : 80;
+  bool peer_alert = ssl.srv.hs.peer_alert_received != 0u;
   if (peer_alert) {
     switch (ad) {
       case 10: std::fprintf(stderr, ":SSLV3_ALERT_UNEXPECTED_MESSAGE:\n"); return;
@@ -496,8 +567,8 @@ static bool check_handshake_expectations(const ShimConfig &cfg,
                          ? static_cast<int>(hs.selected_group)
                          : static_cast<int>(lqbe::BSSL_GROUP_X25519);
   if (cfg.expect_curve_id != 0 && cfg.expect_curve_id != actual_group) {
-    std::fprintf(stderr, "curve_id was %04x, wanted %04x\n",
-                 actual_group, cfg.expect_curve_id);
+    std::fprintf(stderr, "curve_id was %04x, wanted %04x\n", actual_group,
+                 cfg.expect_curve_id);
     return false;
   }
   int peer_sig = hs.negotiated_sig_alg != 0u
@@ -524,137 +595,256 @@ static bool check_handshake_expectations(const ShimConfig &cfg,
   return true;
 }
 
-static bool app_send_chunked(int fd, lqbe::SSL_HANDSHAKE *hs, const uint8_t *data,
-                             size_t len, size_t max_frag,
-                             std::vector<uint8_t> &out_buf) {
-  size_t off = 0;
-  while (off < len) {
-    size_t chunk = std::min(len - off, max_frag);
-    size_t slen = 0;
-    int rc = bssl_tls13_app_send_record(hs, data + off, chunk, out_buf.data(), &slen);
-    if (slen > 0 && !write_all(fd, out_buf.data(), slen)) return false;
-    if (rc != 1) {
-      if (rc < 0) report_alert(rc, hs->peer_alert_received != 0u);
+static bool ssl_write_all(int fd, lqbe::BSSL_SSL *ssl, const uint8_t *data,
+                          size_t len) {
+  if (len == 0) {
+    int32_t rc = retry_ssl_io(fd, ssl, [&] {
+      return bssl_ssl_write(ssl, data, 0);
+    });
+    if (rc < 0) {
+      report_ssl_error(*ssl);
       return false;
     }
-    off += chunk;
+    return true;
+  }
+  size_t off = 0;
+  while (off < len) {
+    int32_t chunk = static_cast<int32_t>(
+        std::min<size_t>(len - off, 1024ULL * 1024ULL));
+    int32_t rc = retry_ssl_io(fd, ssl, [&] {
+      return bssl_ssl_write(ssl, data + off, chunk);
+    });
+    if (rc <= 0) {
+      report_ssl_error(*ssl);
+      return false;
+    }
+    off += static_cast<size_t>(rc);
   }
   return true;
 }
 
-static void send_close_notify(int fd, lqbe::SSL_HANDSHAKE *hs,
-                              std::vector<uint8_t> &out_buf) {
-  if (hs->dead != 0u || hs->state != lqbe::BSSL_STATE_DONE) return;
-  size_t olen = 0;
-  if (bssl_tls13_close_notify(hs, out_buf.data(), &olen) == 1 && olen > 0) {
-    write_all(fd, out_buf.data(), olen);
+static bool ssl_do_shutdown(int fd, lqbe::BSSL_SSL *ssl,
+                            bool check_close_notify) {
+  // Stage 1: emit local close_notify
+  int32_t rc = -1;
+  for (;;) {
+    rc = bssl_ssl_shutdown(ssl);
+    if (rc >= 0) break;
+    int32_t err = bssl_ssl_get_error(ssl, rc);
+    if (err == lqbe::BSSL_ERROR_WANT_READ ||
+        err == lqbe::BSSL_ERROR_WANT_WRITE) {
+      if (!wait_for_io(fd, err)) return false;
+      continue;
+    }
+    report_ssl_error(*ssl);
+    return false;
+  }
+  if (!check_close_notify || rc == 1) return true;
+  // Stage 2: await peer close_notify
+  for (;;) {
+    rc = bssl_ssl_shutdown(ssl);
+    if (rc == 1) return true;
+    int32_t err = bssl_ssl_get_error(ssl, rc);
+    if (err == lqbe::BSSL_ERROR_WANT_READ ||
+        err == lqbe::BSSL_ERROR_WANT_WRITE) {
+      if (!wait_for_io(fd, err)) return false;
+      continue;
+    }
+    if (ssl->err_code != 0) {
+      report_ssl_error(*ssl);
+    } else {
+      std::fprintf(stderr, "Unexpected SSL_shutdown result: %d != 1\n", rc);
+    }
+    return false;
   }
 }
 
-static int run_app_exchange(int fd, lqbe::SSL_HANDSHAKE *hs, const ShimConfig &cfg,
-                            std::vector<uint8_t> &out_buf) {
-  size_t max_frag = static_cast<size_t>(cfg.max_send_fragment);
-  std::vector<uint8_t> rec;
-  std::vector<uint8_t> pt(32768);
+static int run_session(int fd, const ShimConfig &cfg) {
+  if (cfg.is_server && cfg.verify_peer) {
+    std::fprintf(stderr, "unsupported: server -verify-peer\n");
+    return 89;
+  }
+  if (!cfg.is_server && cfg.verify_peer && cfg.trust_cert.empty()) {
+    std::fprintf(stderr, "verify_peer without trust_cert\n");
+    return 1;
+  }
 
-  if (cfg.write_different_record_sizes) {
-    static const size_t kRecordSizes[] = {
-        0, 1, 255, 256, 257, 16383, 16384, 16385, 32767, 32768, 32769};
-    std::vector<uint8_t> payload(32769, 0x42u);
-    for (size_t sz : kRecordSizes) {
-      if (!app_send_chunked(fd, hs, payload.data(), sz, max_frag, out_buf)) {
+  std::vector<uint8_t> cert_der, pkcs8_der;
+  lqbe::BSSL_SERVER_CRED cred{};
+  if (cfg.is_server) {
+    if (cfg.cert_file.empty() || cfg.key_file.empty() ||
+        !load_pem_der(cfg.cert_file, cert_der) ||
+        !load_pem_der(cfg.key_file, pkcs8_der)) {
+      std::fprintf(stderr, "missing or unreadable server cert/key\n");
+      return 89;
+    }
+    if (!extract_ed25519_seed_from_pkcs8(pkcs8_der, cred.priv_seed)) {
+      std::fprintf(stderr, "non-Ed25519 server key\n");
+      return 89;
+    }
+    uint8_t dummy = 0;
+    if (ed25519_derive_pubkey_bytes(cred.priv_seed, 32, &dummy, 0, cred.pubkey,
+                                    32) != 1ULL) {
+      return 1;
+    }
+    cred.cert_der = cert_der.data();
+    cred.cert_der_len = cert_der.size();
+  }
+
+  auto ssl_box = std::vector<lqbe::BSSL_SSL>(1);
+  lqbe::BSSL_SSL *ssl = ssl_box.data();
+  std::vector<uint8_t> arena(131072);
+  lqbe::BSSL_BIO fd_bio{};
+  if (!bssl_bio_init(&fd_bio, &kFdBioMethod, nullptr)) return 1;
+  fd_bio.num = fd;
+
+  if (!bssl_ssl_init(ssl) ||
+      !bssl_ssl_set_arena(ssl, arena.data(), arena.size()) ||
+      !bssl_ssl_set_rand(ssl, &bssl_os_rand, nullptr) ||
+      !bssl_ssl_set_max_send_fragment(
+          ssl, static_cast<size_t>(cfg.max_send_fragment))) {
+    return 1;
+  }
+  bssl_ssl_set_bio(ssl, &fd_bio, &fd_bio);
+  bssl_ssl_set_mode(ssl, lqbe::BSSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
+  if (cfg.verify_peer) {
+    bssl_ssl_set_verify_mode(ssl, lqbe::BSSL_VERIFY_PEER);
+  }
+
+  if (cfg.is_server) {
+    if (!bssl_ssl_set_accept_state(ssl, &cred)) return 1;
+  } else {
+    if (!bssl_ssl_set_connect_state(ssl)) return 1;
+    for (int c : cfg.curves) {
+      if (c == lqbe::BSSL_GROUP_X25519 || c == lqbe::BSSL_GROUP_SECP256R1) {
+        ssl->srv.hs.selected_group = static_cast<uint16_t>(c);
+        break;
+      }
+    }
+    if (!cfg.host_name.empty()) {
+      if (cfg.host_name.size() > 64) {
+        std::fprintf(stderr, "host_name exceeds 64B buffer\n");
+        return 89;
+      }
+      if (!bssl_tls13_set_sni(
+              &ssl->srv.hs,
+              reinterpret_cast<const uint8_t *>(cfg.host_name.data()),
+              cfg.host_name.size())) {
         return 1;
       }
     }
-    send_close_notify(fd, hs, out_buf);
-    return 0;
+    if (!cfg.advertise_alpn.empty()) {
+      if (cfg.advertise_alpn.size() > 32) {
+        std::fprintf(stderr, "advertise_alpn exceeds 32B buffer\n");
+        return 89;
+      }
+      if (!bssl_tls13_set_alpn(
+              &ssl->srv.hs,
+              reinterpret_cast<const uint8_t *>(cfg.advertise_alpn.data()),
+              cfg.advertise_alpn.size())) {
+        return 1;
+      }
+    }
+    if (!cfg.trust_cert.empty()) {
+      std::vector<uint8_t> trust_der;
+      size_t tbs_off = 0, tbs_len = 0, sig_off = 0;
+      uint8_t root_pk[32];
+      if (load_pem_der(cfg.trust_cert, trust_der) &&
+          bssl_x509_extract_ed25519_cert(trust_der.data(), trust_der.size(),
+                                         &tbs_off, &tbs_len, root_pk,
+                                         &sig_off) == 1) {
+        if (!bssl_ssl_set_trusted_root(&ssl->srv.hs, root_pk)) return 1;
+      } else if (cfg.verify_peer) {
+        std::fprintf(stderr, "unsupported non-Ed25519 trust_cert\n");
+        return 89;
+      }
+    }
+  }
+
+  bool checked_hs = false;
+  auto ensure_hs_checked = [&]() -> bool {
+    if (!checked_hs && bssl_ssl_is_init_finished(ssl) == 1) {
+      checked_hs = true;
+      return check_handshake_expectations(cfg, ssl->srv.hs, cfg.is_server);
+    }
+    return true;
+  };
+
+  if (!cfg.implicit_handshake) {
+    int32_t rc = retry_ssl_io(fd, ssl, [&] { return bssl_ssl_do_handshake(ssl); });
+    if (rc != 1) {
+      report_ssl_error(*ssl);
+      return 1;
+    }
+    if (cfg.handshake_twice) {
+      if (retry_ssl_io(fd, ssl, [&] { return bssl_ssl_do_handshake(ssl); }) != 1) {
+        report_ssl_error(*ssl);
+        return 1;
+      }
+    }
+    if (!ensure_hs_checked()) return 1;
+  }
+
+  if (cfg.write_different_record_sizes) {
+    static const size_t kSizes[] = {0,     1,     255,   256,   257,   16383,
+                                    16384, 16385, 32767, 32768, 32769};
+    std::vector<uint8_t> payload(32769, 0x42u);
+    for (size_t sz : kSizes) {
+      if (!ssl_write_all(fd, ssl, payload.data(), sz)) return 1;
+      if (!ensure_hs_checked()) return 1;
+    }
+    return ssl_do_shutdown(fd, ssl, cfg.check_close_notify) ? 0 : 1;
   }
 
   if (cfg.shim_writes_first) {
     for (int i = 0; i < cfg.repeat_shim_initial_write; i++) {
-      if (!app_send_chunked(
-              fd, hs,
+      if (!ssl_write_all(
+              fd, ssl,
               reinterpret_cast<const uint8_t *>(cfg.shim_initial_write.data()),
-              cfg.shim_initial_write.size(), max_frag, out_buf)) {
-        std::fprintf(stderr, "shim_writes_first failed\n");
+              cfg.shim_initial_write.size())) {
         return 1;
       }
+      if (!ensure_hs_checked()) return 1;
     }
   }
 
   if (cfg.shim_shuts_down) {
-    send_close_notify(fd, hs, out_buf);
-    if (cfg.check_close_notify) {
-      for (;;) {
-        int rr = recv_tls_record_buffered(fd, hs, rec);
-        if (rr <= 0) {
-          std::fprintf(stderr, "Unexpected SSL_shutdown result: -1 != 1\n");
-          return 1;
-        }
-        size_t olen = 0;
-        int rc = bssl_tls13_app_recv_record(hs, rec.data(), rec.size(),
-                                            pt.data(), &olen);
-        if (rc == 0) return 0;
-        if (rc < 0) {
-          if (olen > 0) write_all(fd, pt.data(), olen);
-          report_alert(rc, hs->peer_alert_received != 0u);
-          return 1;
-        }
-        if (rc == 2 && olen > 0) {
-          if (!write_all(fd, pt.data(), olen)) return 1;
-        }
-      }
-    }
-    return 0;
+    return ssl_do_shutdown(fd, ssl, cfg.check_close_notify) ? 0 : 1;
   }
 
+  std::vector<uint8_t> buf(static_cast<size_t>(cfg.read_size));
   bool got_close_notify = false;
   for (;;) {
-    if (cfg.key_update_before_read) {
-      size_t klen = 0;
-      int krc = bssl_tls13_send_key_update(hs, 0, out_buf.data(), &klen);
-      if (klen > 0 && !write_all(fd, out_buf.data(), klen)) return 1;
-      if (krc != 1) {
-        if (krc < 0) report_alert(krc, hs->peer_alert_received != 0u);
+    if (cfg.key_update_before_read && bssl_ssl_is_init_finished(ssl) == 1) {
+      if (!bssl_ssl_key_update(ssl, 0)) {
+        report_ssl_error(*ssl);
         return 1;
       }
     }
-    int rr = recv_tls_record_buffered(fd, hs, rec);
-    if (rr == -1) break;
-    if (rr == 0) {
-      std::fprintf(stderr, "app recv_tls_record read error\n");
-      return 1;
-    }
-    size_t olen = 0;
-    int rc = bssl_tls13_app_recv_record(hs, rec.data(), rec.size(),
-                                        pt.data(), &olen);
+    int32_t rc = retry_ssl_io(fd, ssl, [&] {
+      return bssl_ssl_read(ssl, buf.data(), cfg.read_size);
+    });
+    if (!ensure_hs_checked()) return 1;
     if (rc == 0) {
-      got_close_notify = true;
+      int32_t err = bssl_ssl_get_error(ssl, rc);
+      if (err == lqbe::BSSL_ERROR_ZERO_RETURN) {
+        got_close_notify = true;
+      }
       break;
     }
     if (rc < 0) {
-      if (olen > 0) write_all(fd, pt.data(), olen);
-      report_alert(rc, hs->peer_alert_received != 0u);
+      report_ssl_error(*ssl);
       return 1;
     }
-    if (rc == 2) {
-      if (olen > 0 && !write_all(fd, pt.data(), olen)) return 1;
-      continue;
-    }
-    if (rc == 1 && olen > 0) {
-      if (cfg.key_update) {
-        size_t klen = 0;
-        int krc = bssl_tls13_send_key_update(hs, 0, out_buf.data(), &klen);
-        if (klen > 0 && !write_all(fd, out_buf.data(), klen)) return 1;
-        if (krc != 1) {
-          if (krc < 0) report_alert(krc, hs->peer_alert_received != 0u);
-          return 1;
-        }
-      }
-      for (size_t i = 0; i < olen; i++) pt[i] ^= 0xffu;
-      if (!app_send_chunked(fd, hs, pt.data(), olen, max_frag, out_buf)) {
+    if (cfg.key_update) {
+      if (!bssl_ssl_key_update(ssl, 0)) {
+        report_ssl_error(*ssl);
         return 1;
       }
+    }
+    for (int32_t i = 0; i < rc; i++) buf[static_cast<size_t>(i)] ^= 0xffu;
+    if (!ssl_write_all(fd, ssl, buf.data(), static_cast<size_t>(rc))) {
+      return 1;
     }
   }
 
@@ -662,174 +852,7 @@ static int run_app_exchange(int fd, lqbe::SSL_HANDSHAKE *hs, const ShimConfig &c
     std::fprintf(stderr, "Unexpected SSL_shutdown result: -1 != 1\n");
     return 1;
   }
-  send_close_notify(fd, hs, out_buf);
-  return 0;
-}
-
-static int run_client(int fd, const ShimConfig &cfg) {
-  if (cfg.verify_peer && cfg.trust_cert.empty()) {
-    std::fprintf(stderr, "verify_peer without trust_cert\n");
-    return 1;
-  }
-  lqbe::SSL_HANDSHAKE hs{};
-  std::vector<uint8_t> tr_buf(65536), work_buf(65552), hs_buf(65536);
-  std::vector<uint8_t> read_buf(65536), out_buf(65536), sid(32);
-
-  if (bssl_ssl_handshake_init(&hs, 0x1301u, tr_buf.data(), tr_buf.size(),
-                              nullptr, 0) != 1) {
-    std::fprintf(stderr, "handshake_init failed\n");
-    return 1;
-  }
-  hs.work_buf = work_buf.data();
-  hs.work_cap = work_buf.size();
-  hs.hs_buf = hs_buf.data();
-  hs.hs_buf_cap = hs_buf.size();
-  hs.read_buf = read_buf.data();
-  hs.read_buf_cap = read_buf.size();
-
-  // Pick preferred supported curve from `-curves` (X25519 or P-256).
-  for (int c : cfg.curves) {
-    if (c == lqbe::BSSL_GROUP_X25519 || c == lqbe::BSSL_GROUP_SECP256R1) {
-      hs.selected_group = static_cast<uint16_t>(c);
-      break;
-    }
-  }
-
-  if (!cfg.host_name.empty()) {
-    if (cfg.host_name.size() > 64) {
-      std::fprintf(stderr, "host_name exceeds 64B buffer\n");
-      return 89;
-    }
-    if (bssl_tls13_set_sni(&hs,
-                           reinterpret_cast<const uint8_t *>(cfg.host_name.data()),
-                           cfg.host_name.size()) != 1) {
-      std::fprintf(stderr, "bssl_tls13_set_sni failed\n");
-      return 1;
-    }
-  }
-  if (!cfg.advertise_alpn.empty()) {
-    if (cfg.advertise_alpn.size() > 32) {
-      std::fprintf(stderr, "advertise_alpn exceeds 32B buffer\n");
-      return 89;
-    }
-    if (bssl_tls13_set_alpn(
-            &hs, reinterpret_cast<const uint8_t *>(cfg.advertise_alpn.data()),
-            cfg.advertise_alpn.size()) != 1) {
-      std::fprintf(stderr, "bssl_tls13_set_alpn failed\n");
-      return 1;
-    }
-  }
-
-  if (!cfg.trust_cert.empty()) {
-    std::vector<uint8_t> trust_der;
-    size_t tbs_off = 0, tbs_len = 0, sig_off = 0;
-    uint8_t root_pk[32];
-    if (load_pem_der(cfg.trust_cert, trust_der) &&
-        bssl_x509_extract_ed25519_cert(trust_der.data(), trust_der.size(),
-                                       &tbs_off, &tbs_len, root_pk, &sig_off) == 1) {
-      if (bssl_ssl_set_trusted_root(&hs, root_pk) != 1) {
-        std::fprintf(stderr, "failed to set Ed25519 trusted root\n");
-        return 1;
-      }
-    } else if (cfg.verify_peer) {
-      std::fprintf(stderr, "unsupported non-Ed25519 trust_cert with -verify-peer\n");
-      return 89;
-    }
-  }
-  fill_urand(hs.client_random, 32);
-  fill_urand(hs.ecdhe_private, 32);
-  fill_urand(sid.data(), 32);
-
-  size_t olen = 0;
-  if (bssl_tls13_build_client_hello_rec(&hs, sid.data(), 32, out_buf.data(), &olen,
-                                        out_buf.size()) != 1) {
-    std::fprintf(stderr, "build_client_hello_rec failed\n");
-    return 1;
-  }
-  if (!write_all(fd, out_buf.data(), olen)) {
-    std::fprintf(stderr, "write ClientHello failed\n");
-    return 1;
-  }
-
-  uint8_t chunk[4096];
-  while (hs.state != lqbe::BSSL_STATE_DONE) {
-    ssize_t n = recv(fd, chunk, sizeof(chunk), 0);
-    if (n <= 0) {
-      std::fprintf(stderr, "EOF/read error during client handshake\n");
-      return 1;
-    }
-    olen = 0;
-    int rc = bssl_tls13_client_feed_bytes(&hs, chunk, static_cast<size_t>(n),
-                                          out_buf.data(), &olen, out_buf.size());
-    if (olen > 0 && !write_all(fd, out_buf.data(), olen)) return 1;
-    if (rc < 0) {
-      report_alert(rc, hs.peer_alert_received != 0u);
-      return 1;
-    }
-  }
-
-  if (!check_handshake_expectations(cfg, hs, false)) return 1;
-  return run_app_exchange(fd, &hs, cfg, out_buf);
-}
-
-static int run_server(int fd, const ShimConfig &cfg) {
-  if (cfg.verify_peer) {
-    std::fprintf(stderr, "unsupported: server -verify-peer\n");
-    return 89;
-  }
-  std::vector<uint8_t> cert_der, pkcs8_der;
-  if (cfg.cert_file.empty() || cfg.key_file.empty() ||
-      !load_pem_der(cfg.cert_file, cert_der) ||
-      !load_pem_der(cfg.key_file, pkcs8_der)) {
-    std::fprintf(stderr, "missing or unreadable server cert/key\n");
-    return 89;
-  }
-  lqbe::BSSL_SERVER_CRED cred{};
-  if (!extract_ed25519_seed_from_pkcs8(pkcs8_der, cred.priv_seed)) {
-    std::fprintf(stderr, "non-Ed25519 server key\n");
-    return 89;
-  }
-  uint8_t dummy = 0;
-  if (ed25519_derive_pubkey_bytes(cred.priv_seed, 32, &dummy, 0,
-                                  cred.pubkey, 32) != 1) {
-    return 1;
-  }
-  cred.cert_der = cert_der.data();
-  cred.cert_der_len = cert_der.size();
-
-  lqbe::SSL_SERVER_CTX ctx{};
-  std::vector<uint8_t> tr_buf(65536), work_buf(65552), hs_buf(65536);
-  std::vector<uint8_t> read_buf(65536), out_buf(65536);
-  if (bssl_tls13_server_init(&ctx, tr_buf.data(), tr_buf.size(),
-                             work_buf.data(), work_buf.size(), &cred) != 1) {
-    return 1;
-  }
-  ctx.hs.hs_buf = hs_buf.data();
-  ctx.hs.hs_buf_cap = hs_buf.size();
-  ctx.hs.read_buf = read_buf.data();
-  ctx.hs.read_buf_cap = read_buf.size();
-  fill_urand(ctx.hs.server_random, 32);
-  fill_urand(ctx.hs.ecdhe_private, 32);
-
-  uint8_t chunk[4096];
-  while (ctx.srv_state != lqbe::BSSL_SRV_DONE) {
-    ssize_t n = recv(fd, chunk, sizeof(chunk), 0);
-    if (n <= 0) {
-      std::fprintf(stderr, "EOF/read error during server handshake\n");
-      return 1;
-    }
-    size_t olen = 0;
-    int rc = bssl_tls13_server_feed_bytes(&ctx, chunk, static_cast<size_t>(n),
-                                          out_buf.data(), &olen, out_buf.size());
-    if (olen > 0 && !write_all(fd, out_buf.data(), olen)) return 1;
-    if (rc < 0) {
-      report_alert(rc, ctx.hs.peer_alert_received != 0u);
-      return 1;
-    }
-  }
-
-  if (!check_handshake_expectations(cfg, ctx.hs, true)) return 1;
-  return run_app_exchange(fd, &ctx.hs, cfg, out_buf);
+  return ssl_do_shutdown(fd, ssl, false) ? 0 : 1;
 }
 
 }  // namespace
@@ -856,7 +879,7 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "connect failed\n");
     return 1;
   }
-  int rc = cfg.is_server ? run_server(fd, cfg) : run_client(fd, cfg);
+  int rc = run_session(fd, cfg);
   close_socket_gracefully(fd);
   return rc;
 }

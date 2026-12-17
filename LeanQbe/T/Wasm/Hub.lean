@@ -14,6 +14,7 @@ public import LeanQbe.T.Wasm.GuestLinkKit
 public import LeanQbe.T.Wasm.HostGuestLink
 public import LeanQbe.T.Wasm.Lower
 public import LeanQbe.T.Wasm.LowerCore
+public import LeanQbe.T.Wasm.LowerOpsDet
 public import LeanQbe.T.Wasm.LowerSupport
 public import LeanQbe.T.Wasm.LowerWf
 public import LeanQbe.T.Wasm.Normalize

@@ -107,7 +107,7 @@ private theorem expTerm_succ (r : Rat) (k : Nat) :
       (ratPow r k / (natFact k : Rat)) * r / ((k + 1 : Nat) : Rat) := by
   rw [ratPow_succ, natFact_succ, Rat.natCast_mul]
   have hfPos : (0 : Rat) < (natFact k : Rat) := Rat.natCast_pos.mpr (natFact_pos k)
-  have hkPos : (0 : Rat) < ((k + 1 : Nat) : Rat) := Rat.natCast_pos.mpr (by omega)
+  have hkPos : (0 : Rat) < ((k + 1 : Nat) : Rat) := Rat.natCast_pos.mpr (Nat.succ_pos k)
   grind
 
 private theorem altExpPolyQ_even_le_one {r : Rat} (hr0 : 0 ≤ r) (hr1 : r ≤ 1) :
@@ -119,18 +119,17 @@ private theorem altExpPolyQ_even_le_one {r : Rat} (hr0 : 0 ≤ r) (hr1 : r ≤ 1
       have hstep : altExpPolyQ (2 * (m + 1)) r =
           altExpPolyQ (2 * m) r - ratPow r (2 * m + 1) / (natFact (2 * m + 1) : Rat) +
             ratPow r (2 * m + 2) / (natFact (2 * m + 2) : Rat) := by
-        rw [show 2 * (m + 1) = (2 * m + 1) + 1 by omega, altExpPolyQ_succ, altExpPolyQ_succ]
-        have h1 : (2 * m + 1) % 2 ≠ 0 := by omega
-        have h2 : (2 * m + 1 + 1) % 2 = 0 := by omega
+        rw [Nat.mul_succ, altExpPolyQ_succ, altExpPolyQ_succ]
+        have h1 : (2 * m + 1) % 2 ≠ 0 := by rw [Nat.mul_add_mod]; decide
+        have h2 : (2 * m + 1 + 1) % 2 = 0 := by rw [Nat.add_assoc, Nat.mul_add_mod]
         simp only [h1, h2, ↓reduceIte]
       rw [hstep]
       have hterm := expTerm_succ r (2 * m + 1)
-      rw [show (2 * m + 1) + 1 = 2 * m + 2 by omega] at hterm
       rw [hterm]
       have htNN : 0 ≤ ratPow r (2 * m + 1) / (natFact (2 * m + 1) : Rat) :=
         rat_div_nonneg (ratPow_nonneg hr0 _) (Rat.natCast_pos.mpr (natFact_pos _))
-      have hdGe1 : (1 : Rat) ≤ ((2 * m + 2 : Nat) : Rat) := by
-        have := Rat.natCast_le_natCast.mpr (show 1 ≤ 2 * m + 2 by omega); exact this
+      have hdGe1 : (1 : Rat) ≤ ((2 * m + 2 : Nat) : Rat) :=
+        Rat.natCast_le_natCast.mpr (Nat.succ_le_succ (Nat.zero_le _))
       have hsub : (ratPow r (2 * m + 1) / (natFact (2 * m + 1) : Rat)) * r /
           ((2 * m + 2 : Nat) : Rat) ≤
           ratPow r (2 * m + 1) / (natFact (2 * m + 1) : Rat) := by
@@ -152,22 +151,11 @@ private theorem bv64_lshr1_lt {s : BitVec 64} (h : 0 < s.toNat) :
   have h1 : (s >>> (1 : BitVec 64)).toNat = s.toNat / 2 := by
     rw [show s >>> (1 : BitVec 64) = s >>> (1 : Nat) from rfl, BitVec.toNat_ushiftRight,
       Nat.shiftRight_eq_div_pow]
-  omega
+  rw [h1]; exact Nat.div_lt_self h (by decide)
 
 private theorem bv64_and1_ne_zero_iff (i : BitVec 64) :
-    (i &&& (1 : BitVec 64)) ≠ (0 : BitVec 64) ↔ i.toNat % 2 = 1 := by
-  have h1 : (i &&& (1 : BitVec 64)).toNat = i.toNat % 2 := by
-    change (i &&& 1#64).toNat = i.toNat % 2
-    rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 by decide,
-      Nat.and_two_pow_sub_one_eq_mod]
-  constructor
-  · intro hne
-    have hne0 : (i &&& (1 : BitVec 64)).toNat ≠ 0 := fun h0 =>
-      hne (BitVec.eq_of_toNat_eq (by simpa using h0))
-    omega
-  · intro hodd heq
-    have h0 : (i &&& (1 : BitVec 64)).toNat = 0 := by rw [heq]; rfl
-    omega
+    (i &&& (1 : BitVec 64)) ≠ (0 : BitVec 64) ↔ i.toNat % 2 = 1 :=
+  ⟨bv64_mod2_eq1, fun hodd heq => by rw [bv64_mod2_eq0 heq] at hodd; cases hodd⟩
 
 private theorem fcmpLeaf_ge_rat {a b : BitVec 64}
     (ha : f64IsFinite a = true) (hb : f64IsFinite b = true)
@@ -257,10 +245,10 @@ private theorem expTerm_step_lo {r : Rat} {tLo mLo tLo' : BitVec 64} {k : Nat}
     exact rat_div_nonneg
       (Rat.mul_nonneg (rat_div_nonneg (ratPow_nonneg hrNN k) (Rat.natCast_pos.mpr (natFact_pos k)))
         hrNN)
-      (Rat.natCast_pos.mpr (by omega))
+      (Rat.natCast_pos.mpr (Nat.succ_pos k))
   · obtain ⟨htF, hmul⟩ := hmLo hmF
     obtain ⟨_, htLe⟩ := htLoI htF
-    have hkPos : (0 : Rat) < ((k + 1 : Nat) : Rat) := Rat.natCast_pos.mpr (by omega)
+    have hkPos : (0 : Rat) < ((k + 1 : Nat) : Rat) := Rat.natCast_pos.mpr (Nat.succ_pos k)
     refine Rat.le_trans hdiv ?_
     rw [rat_div_le_iff hkPos]
     have hcan : (ratPow r k / (natFact k : Rat)) * r / ((k + 1 : Nat) : Rat) *
@@ -282,7 +270,7 @@ private theorem expTerm_step_hi {r : Rat} {tHi mHi tHi' : BitVec 64} {k : Nat}
   obtain ⟨htF, hmul⟩ := hmHi hmF
   have htGe := htHiI htF
   rw [expTerm_succ]
-  have hkPos : (0 : Rat) < ((k + 1 : Nat) : Rat) := Rat.natCast_pos.mpr (by omega)
+  have hkPos : (0 : Rat) < ((k + 1 : Nat) : Rat) := Rat.natCast_pos.mpr (Nat.succ_pos k)
   refine Rat.le_trans ?_ hdiv
   rw [rat_div_le_iff hkPos]
   have hcan : f64ValRat mHi / ((k + 1 : Nat) : Rat) * ((k + 1 : Nat) : Rat) = f64ValRat mHi := by
@@ -342,14 +330,12 @@ private theorem iv_exp_s15_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       · fcall hMulLo; rename_i mLo hmLo; fsteps_nogrp
         fcall hDivLo; rename_i dLo hdLo; fsteps_nogrp
         ftactic =>
-          have hiLe : i.toNat ≤ 15 := by
-            have h : i.toNat ≤ (15 : BitVec 64).toNat := by assumption
-            simpa using h
-          have hfiEx := uitofp64_exact_lt_2_53 i.toNat (by omega)
+          have hiLe : i.toNat ≤ 15 := by assumption
+          have hfiEx := uitofp64_exact_lt_2_53 i.toNat (Nat.lt_of_le_of_lt hiLe (by decide))
           have hfiVal : f64ValRat (packFloat .d
               (Float.Model.UnpackedFloat.ofInt .binary64 (i.toNat : Int))) = (i.toNat : Rat) :=
             hfiEx.2
-          have hiEqK : (i.toNat - 1) + 1 = i.toNat := by omega
+          have hiEqK : (i.toNat - 1) + 1 = i.toNat := Nat.sub_add_cancel hi1
           refine wp_join_let _ _ (fun (tLo', ()) m' =>
             m' = mem ∧ (f64IsFinite tLo' = true →
               0 ≤ f64ValRat tLo' ∧
@@ -398,7 +384,7 @@ private theorem iv_exp_s15_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     tactic =>
                       have hodd : i.toNat % 2 = 1 :=
                         (bv64_and1_ne_zero_iff i).mp (by assumption)
-                      have hne0 : ¬((i.toNat - 1 + 1) % 2 = 0) := by omega
+                      have hne0 : ¬((i.toNat - 1 + 1) % 2 = 0) := by rw [hiEqK, hodd]; decide
                       exact hJsS _ mem ⟨rfl,
                         fun hf => by
                           rw [← hiEqK, expEvenQ_succ]
@@ -410,14 +396,8 @@ private theorem iv_exp_s15_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                           rw [hiEqK]; grind⟩
                   · fcall hAddLo; rename_i evLo' hevLo'; fsteps_nogrp
                     tactic =>
-                      have hev : i.toNat % 2 = 0 := by
-                        have h0 : (i &&& (1 : BitVec 64)) = (0 : BitVec 64) := by assumption
-                        by_cases hpar : i.toNat % 2 = 0
-                        · exact hpar
-                        · exfalso
-                          have hodd : i.toNat % 2 = 1 := by omega
-                          exact (bv64_and1_ne_zero_iff i).mpr hodd h0
-                      have h0e : (i.toNat - 1 + 1) % 2 = 0 := by omega
+                      have hev : i.toNat % 2 = 0 := bv64_mod2_eq0 (by assumption)
+                      have h0e : (i.toNat - 1 + 1) % 2 = 0 := by rw [hiEqK]; exact hev
                       exact hJsS _ mem ⟨rfl,
                         fun hf => by
                           obtain ⟨heF, htF, hadd⟩ := hevLo' hf
@@ -430,23 +410,23 @@ private theorem iv_exp_s15_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               sym =>
                 fsteps_nogrp
                 · tactic =>
-                    have hi1N : (i + 1).toNat = i.toNat + 1 := by
-                      rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                        Nat.mod_eq_of_lt (by omega)]
-                    rw [hi1N]; omega
+                    have hi1N : (i + 1).toNat = i.toNat + 1 :=
+                      Index64.bv64_add1_toNat
+                        (Nat.lt_of_le_of_lt (Nat.add_le_add_right hiLe 1) (by decide))
+                    rw [hi1N]
+                    exact Nat.sub_lt_sub_left (Nat.lt_of_le_of_lt hiLe (by decide))
+                      (Nat.lt_succ_self _)
                 · tactic =>
-                    have hi1N : (i + 1).toNat = i.toNat + 1 := by
-                      rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                        Nat.mod_eq_of_lt (by omega)]
-                    refine ⟨by rw [hi1N]; omega, by rw [hi1N]; omega, ?_, ?_, ?_, ?_⟩ <;>
-                      (rw [hi1N, show i.toNat + 1 - 1 = i.toNat by omega]; assumption)
+                    have hi1N : (i + 1).toNat = i.toNat + 1 :=
+                      Index64.bv64_add1_toNat
+                        (Nat.lt_of_le_of_lt (Nat.add_le_add_right hiLe 1) (by decide))
+                    refine ⟨by rw [hi1N]; exact Nat.succ_pos _,
+                      by rw [hi1N]; exact Nat.add_le_add_right hiLe 1, ?_, ?_, ?_, ?_⟩ <;>
+                      (rw [hi1N, Nat.add_sub_cancel]; assumption)
       · -- Exit loop (`i = 16`): `s15_lo`, scale by `2^{-k2}`, clamp `lo ≥ 0`
         fcall hSubLo; rename_i s15Lo0 hs15Lo0; fsteps_nogrp
         ftactic =>
-          have hi16Eq : i.toNat = 16 := by
-            have hnot : ¬i.toNat ≤ (15 : BitVec 64).toNat := by assumption
-            have h15 : (15 : BitVec 64).toNat = 15 := rfl
-            omega
+          have hi16Eq : i.toNat = 16 := Nat.le_antisymm hi16 (Nat.lt_of_not_ge (by assumption))
           refine wp_join_let _ _ (fun (s15Lo, ()) m' =>
             m' = mem ∧ (f64IsFinite s15Lo = true →
               0 ≤ f64ValRat s15Lo ∧
@@ -560,7 +540,7 @@ private theorem iv_exp_lo_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       · tactic =>
                           have hcLe : (k2 + step).toNat ≤ 1022 := by
                             have h : k2.toNat + step.toNat ≤ 1022 := by assumption
-                            rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]; exact h
+                            rw [Index64.bv64_add_toNat (Nat.lt_of_le_of_lt h (by decide))]; exact h
                           exact hJsK _ mem ⟨rfl, hcLe⟩
                       · tactic => exact hJsK _ mem ⟨rfl, hk2Bd⟩
                     · tactic => exact hJsK _ mem ⟨rfl, hk2Bd⟩
@@ -590,7 +570,8 @@ private theorem iv_exp_lo_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                           (by assumption)) f64ValRat_pt7_le
                       obtain ⟨_, hk2LnF, hsub⟩ := hrHi hrHiF
                       obtain ⟨_, _, hmul⟩ := hk2Ln hk2LnF
-                      have hk2Ex := uitofp64_exact_lt_2_53 k2.toNat (by omega)
+                      have hk2Ex := uitofp64_exact_lt_2_53 k2.toNat
+                        (Nat.lt_of_le_of_lt hk2Bd (by decide))
                       have hk2Val : f64ValRat (packFloat .d
                           (Float.Model.UnpackedFloat.ofInt .binary64 (k2.toNat : Int))) =
                           (k2.toNat : Rat) := hk2Ex.2
@@ -636,14 +617,12 @@ private theorem iv_exp_s14_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       · fcall hMulLo; rename_i mLo hmLo; fsteps_nogrp
         fcall hDivLo; rename_i dLo hdLo; fsteps_nogrp
         ftactic =>
-          have hiLe : i.toNat ≤ 14 := by
-            have h : i.toNat ≤ (14 : BitVec 64).toNat := by assumption
-            simpa using h
-          have hfiEx := uitofp64_exact_lt_2_53 i.toNat (by omega)
+          have hiLe : i.toNat ≤ 14 := by assumption
+          have hfiEx := uitofp64_exact_lt_2_53 i.toNat (Nat.lt_of_le_of_lt hiLe (by decide))
           have hfiVal : f64ValRat (packFloat .d
               (Float.Model.UnpackedFloat.ofInt .binary64 (i.toNat : Int))) = (i.toNat : Rat) :=
             hfiEx.2
-          have hiEqK : (i.toNat - 1) + 1 = i.toNat := by omega
+          have hiEqK : (i.toNat - 1) + 1 = i.toNat := Nat.sub_add_cancel hi1
           refine wp_join_let _ _ (fun (tLo', ()) m' =>
             m' = mem ∧ (f64IsFinite tLo' = true →
               0 ≤ f64ValRat tLo' ∧
@@ -692,7 +671,7 @@ private theorem iv_exp_s14_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     tactic =>
                       have hodd : i.toNat % 2 = 1 :=
                         (bv64_and1_ne_zero_iff i).mp (by assumption)
-                      have hne0 : ¬((i.toNat - 1 + 1) % 2 = 0) := by omega
+                      have hne0 : ¬((i.toNat - 1 + 1) % 2 = 0) := by rw [hiEqK, hodd]; decide
                       exact hJsS _ mem ⟨rfl,
                         fun hf => by
                           rw [← hiEqK, expEvenQ_succ]
@@ -704,14 +683,8 @@ private theorem iv_exp_s14_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                           rw [hiEqK]; grind⟩
                   · fcall hAddHi; rename_i evHi' hevHi'; fsteps_nogrp
                     tactic =>
-                      have hev : i.toNat % 2 = 0 := by
-                        have h0 : (i &&& (1 : BitVec 64)) = (0 : BitVec 64) := by assumption
-                        by_cases hpar : i.toNat % 2 = 0
-                        · exact hpar
-                        · exfalso
-                          have hodd : i.toNat % 2 = 1 := by omega
-                          exact (bv64_and1_ne_zero_iff i).mpr hodd h0
-                      have h0e : (i.toNat - 1 + 1) % 2 = 0 := by omega
+                      have hev : i.toNat % 2 = 0 := bv64_mod2_eq0 (by assumption)
+                      have h0e : (i.toNat - 1 + 1) % 2 = 0 := by rw [hiEqK]; exact hev
                       exact hJsS _ mem ⟨rfl,
                         fun hf => by
                           obtain ⟨heF, htF, hadd⟩ := hevHi' hf
@@ -724,24 +697,24 @@ private theorem iv_exp_s14_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               sym =>
                 fsteps_nogrp
                 · tactic =>
-                    have hi1N : (i + 1).toNat = i.toNat + 1 := by
-                      rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                        Nat.mod_eq_of_lt (by omega)]
-                    rw [hi1N]; omega
+                    have hi1N : (i + 1).toNat = i.toNat + 1 :=
+                      Index64.bv64_add1_toNat
+                        (Nat.lt_of_le_of_lt (Nat.add_le_add_right hiLe 1) (by decide))
+                    rw [hi1N]
+                    exact Nat.sub_lt_sub_left (Nat.lt_of_le_of_lt hiLe (by decide))
+                      (Nat.lt_succ_self _)
                 · tactic =>
-                    have hi1N : (i + 1).toNat = i.toNat + 1 := by
-                      rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                        Nat.mod_eq_of_lt (by omega)]
-                    refine ⟨by rw [hi1N]; omega, by rw [hi1N]; omega, ?_, ?_, ?_, ?_⟩ <;>
-                      (rw [hi1N, show i.toNat + 1 - 1 = i.toNat by omega]; assumption)
+                    have hi1N : (i + 1).toNat = i.toNat + 1 :=
+                      Index64.bv64_add1_toNat
+                        (Nat.lt_of_le_of_lt (Nat.add_le_add_right hiLe 1) (by decide))
+                    refine ⟨by rw [hi1N]; exact Nat.succ_pos _,
+                      by rw [hi1N]; exact Nat.add_le_add_right hiLe 1, ?_, ?_, ?_, ?_⟩ <;>
+                      (rw [hi1N, Nat.add_sub_cancel]; assumption)
       · -- Exit loop (`i = 15`): `s14_hi`, scale by `2^{-k1}`, clamp `hi ≤ 1`
         fcall hSubHi; rename_i s14Hi hs14Hi; fsteps_nogrp
         fcall hMulHi; rename_i hiRaw hhiRaw; fsteps_nogrp
         ftactic =>
-          have hi15Eq : i.toNat = 15 := by
-            have hnot : ¬i.toNat ≤ (14 : BitVec 64).toNat := by assumption
-            have h14 : (14 : BitVec 64).toNat = 14 := rfl
-            omega
+          have hi15Eq : i.toNat = 15 := Nat.le_antisymm hi15 (Nat.lt_of_not_ge (by assumption))
           fjoin_tup (fun (_ : Tup Val []) m' => m' = mem)
           · rintro ⟨⟩ m' hm'; subst m'
             sym => fsteps; tactic => exact hFail _ _ _ (by assumption)
@@ -836,7 +809,7 @@ private theorem iv_exp_hi_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 · tactic =>
                     have hcLe : (k1 + step).toNat ≤ 1022 := by
                       have h : k1.toNat + step.toNat ≤ 1022 := by assumption
-                      rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]; exact h
+                      rw [Index64.bv64_add_toNat (Nat.lt_of_le_of_lt h (by decide))]; exact h
                     exact hJsK _ mem ⟨rfl, hcLe⟩
                 · tactic => exact hJsK _ mem ⟨rfl, hk1Bd⟩
               · tactic => exact hJsK _ mem ⟨rfl, hk1Bd⟩
@@ -860,7 +833,8 @@ private theorem iv_exp_hi_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 have hk1LnLe : f64ValRat k1Ln ≤ f64ValRat xLo :=
                   (fcmpLeaf_eq_rat_le hk1LnF hxLoF).mp (by assumption)
                 obtain ⟨_, _, hk1Mul⟩ := hk1Ln hk1LnF
-                have hk1Ex := uitofp64_exact_lt_2_53 k1.toNat (by omega)
+                have hk1Ex := uitofp64_exact_lt_2_53 k1.toNat
+                  (Nat.lt_of_le_of_lt hk1Bd (by decide))
                 have hk1Val : f64ValRat (packFloat .d
                     (Float.Model.UnpackedFloat.ofInt .binary64 (k1.toNat : Int))) =
                     (k1.toNat : Rat) := hk1Ex.2
@@ -915,11 +889,11 @@ public theorem iv_exp_neg_f64_wp (Γ : Env)
     (hDivLo : Γ.Has "f64_div_lo" f64DivLoSpec) (hDivHi : Γ.Has "f64_div_hi" f64DivHiSpec) :
     ∀ xs m Q X, ivExpNegF64Spec xs m Q X → Func.wp Γ iv_exp_neg_f64_body xs m Q X := by
   rintro ⟨xLo, xHi, loPtr, hiPtr, ⟨⟩⟩ mem Q X ⟨lo0, hi0, R, hMem, hPost⟩
-  have hMemR : (cell64 loPtr lo0 ⋆ (cell64 hiPtr hi0 ⋆ R)) mem := sep_cast hMem (by fperm)
+  have hMemR : (cell64 loPtr lo0 ⋆ (cell64 hiPtr hi0 ⋆ R)) mem := fperm% hMem
   have hFail : ∀ lo' hi' m',
       (cell64 loPtr lo' ⋆ (cell64 hiPtr hi' ⋆ R)) m' → Q (false, ()) m' := fun lo' hi' m' hm =>
-    hPost false lo' hi' m' (sep_cast hm (by fperm)) (fun h => Bool.noConfusion h)
-  unfold Func.wp iv_exp_neg_f64_body
+    hPost false lo' hi' m' (fperm% hm) (fun h => Bool.noConfusion h)
+  dsimp only [Func.wp, iv_exp_neg_f64_body]
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -944,7 +918,7 @@ public theorem iv_exp_neg_f64_wp (Γ : Env)
               rwa [f64ValRat_709] at h
             have hminLe1 : f64ValRat ruqMinNormBits ≤ 1 := by
               rw [f64ValRat_ruqMinNorm]; exact pow2Z_neg_nat_le_one 1022
-            exact hPost true _ _ _ (sep_cast (by assumption) (by fperm)) fun _ =>
+            exact hPost true _ _ _ (by fperm) fun _ =>
               ⟨hxLoF, hxHiF, f64IsFinite_zero_c, f64IsFinite_minNorm_c,
                ⟨hxLo0, hxLe,
                 by change 0 ≤ f64ValRat 0#64; rw [f64ValRat_zero]; exact Rat.le_refl,
@@ -963,7 +937,7 @@ public theorem iv_exp_neg_f64_wp (Γ : Env)
                 f64IsFinite lo' = true → f64IsFinite hi' = true →
                 ExpNegBracket (f64ValRat xLo) (f64ValRat xHi) (f64ValRat lo') (f64ValRat hi') →
                 Q (true, ()) m' := fun lo' hi' m' hm hloF hhiF hbr =>
-              hPost true lo' hi' m' (sep_cast hm (by fperm)) fun _ =>
+              hPost true lo' hi' m' (fperm% hm) fun _ =>
                 ⟨hxLoF, hxHiF, hloF, hhiF, hbr⟩
             exact iv_exp_hi_wp hAddLo hAddHi hSubLo hSubHi hMulLo hMulHi hDivLo hDivHi hMemR
               hxLoF hxLo0 hxLe hFail hOk

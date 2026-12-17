@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0CardDuality
-import Init.Grind
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -37,6 +36,42 @@ either cardinality-capped (`‖β‖₀ ≤ q`) or exact-cardinality (`‖β‖�
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.NumOpt.Spec
+
+private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
+private local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
+private theorem r_add_le_r {a b : Rat} (h : a ≤ b) (c : Rat) : a + c ≤ b + c :=
+  Rat.add_le_add_right.mpr h
+private theorem r_add_le_l {a b : Rat} (h : a ≤ b) (c : Rat) : c + a ≤ c + b :=
+  Rat.add_le_add_left.mpr h
+private theorem r_add_le {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
+  Rat.le_trans (r_add_le_r h1 c) (r_add_le_l h2 b)
+private theorem r_sub_le {a b c d : Rat} (h1 : a ≤ b) (h2 : d ≤ c) : a - c ≤ b - d := by
+  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; exact r_add_le h1 (Rat.neg_le_neg h2)
+private theorem r_sub_zero (a : Rat) : a - 0 = a := by
+  rw [Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
+private theorem r_zero_sub (a : Rat) : 0 - a = -a := by rw [Rat.sub_eq_add_neg, Rat.zero_add]
+private theorem r_sub_np {a b : Rat} (h : a ≤ b) : a - b ≤ 0 := by
+  have := r_add_le_r h (-b); rwa [Rat.add_neg_cancel, ← Rat.sub_eq_add_neg] at this
+private theorem r_add_sub_add_r (a b c : Rat) : a + c - (b + c) = a - b := by
+  simp only [Rat.sub_eq_add_neg, Rat.neg_add]
+  rw [show a + c + (-b + -c) = (a + -b) + (c + -c) by ac_rfl, Rat.add_neg_cancel, Rat.add_zero]
+private theorem r_not_le {a b : Rat} (h : a < b) : ¬(b ≤ a) := Rat.not_le.mpr h
+private theorem r_lt_le {a b c : Rat} (h1 : a < b) (h2 : b ≤ c) : a < c :=
+  Rat.not_le.mp fun h => Rat.not_le.mpr h1 (Rat.le_trans h2 h)
+private theorem r_le_lt {a b c : Rat} (h1 : a ≤ b) (h2 : b < c) : a < c :=
+  Rat.not_le.mp fun h => Rat.not_le.mpr h2 (Rat.le_trans h h1)
+private theorem r_ne_pos {a : Rat} (h : 0 < a) : a ≠ 0 := fun hz => r_not_le h (hz ▸ Rat.le_refl)
+private theorem r_ne_neg {a : Rat} (h : a < 0) : a ≠ 0 := fun hz => r_not_le h (hz ▸ Rat.le_refl)
+private theorem r_neg_pos {a : Rat} (h : a < 0) : 0 < -a := by
+  have := Rat.neg_lt_neg h; rwa [Rat.neg_zero] at this
+private theorem r_neg_neg_lt {a : Rat} (h : 0 < a) : -a < 0 := by
+  have := Rat.neg_lt_neg h; rwa [Rat.neg_zero] at this
+private theorem r_le_neg {a b : Rat} (h : b ≤ -a) : a ≤ -b := by
+  have := Rat.neg_le_neg h; rwa [Rat.neg_neg] at this
+private theorem r_sub_le_trans {a b c d t : Rat} (h1 : a ≤ b) (h2 : c ≤ d) (h3 : b - c ≤ t) :
+    a - d ≤ t := Rat.le_trans (r_sub_le h1 h2) h3
 
 /-! ## 1. Support Equivalence, `TopMPool`, & Sorted Pool Operations -/
 
@@ -166,10 +201,12 @@ theorem poolThreshold_eq_some_iff {p : Nat} {M : Nat} {pool : TopMPool p} {U : R
   unfold poolThreshold
   by_cases h : M = 0 ∨ pool.len < M
   · simp only [h, ↓reduceIte, reduceCtorEq, false_iff]
-    omega
+    rintro ⟨hM, hle, _⟩; exact h.elim (Nat.ne_of_gt hM) (Nat.not_lt.mpr hle)
   · simp only [h, ↓reduceIte, Option.some.injEq]
     constructor
-    · intro heq; exact ⟨by omega, by omega, heq.symm⟩
+    · intro heq
+      exact ⟨Nat.pos_of_ne_zero (fun h0 => h (Or.inl h0)),
+        Nat.le_of_not_lt (fun hlt => h (Or.inr hlt)), heq.symm⟩
     · intro ⟨_, _, heq⟩; exact heq.symm
 
 end
@@ -185,7 +222,7 @@ private theorem getD_mem_of_lt {α : Type} (l : List α) (d : α) {i : Nat} (hi 
     | zero => exact List.mem_cons_self
     | succ k =>
       simp only [List.length_cons] at hi
-      exact List.mem_cons_of_mem a (ih (by omega))
+      exact List.mem_cons_of_mem a (ih (Nat.lt_of_succ_lt_succ hi))
 
 private theorem exists_getD_of_mem {α : Type} (l : List α) (d : α) {x : α} (hx : x ∈ l) :
     ∃ i : Nat, i < l.length ∧ l.getD i d = x := by
@@ -196,7 +233,7 @@ private theorem exists_getD_of_mem {α : Type} (l : List α) (d : α) {x : α} (
     rcases hx with rfl | ht
     · exact ⟨0, by simp, rfl⟩
     · rcases ih ht with ⟨k, hk, heq⟩
-      exact ⟨k + 1, by simp; omega, heq⟩
+      exact ⟨k + 1, Nat.succ_lt_succ hk, heq⟩
 
 private theorem getD_take_of_lt {α : Type} (l : List α) (d : α) {n i : Nat} (hi : i < n) :
     (l.take n).getD i d = l.getD i d := by
@@ -204,17 +241,16 @@ private theorem getD_take_of_lt {α : Type} (l : List α) (d : α) {n i : Nat} (
   | nil => simp
   | cons a t ih =>
     cases n with
-    | zero => omega
+    | zero => exact absurd hi (Nat.not_lt_zero _)
     | succ n =>
       cases i with
       | zero => rfl
-      | succ k => exact ih (by omega)
+      | succ k => exact ih (Nat.lt_of_succ_lt_succ hi)
 
 private theorem pairwise_iff_getD {α : Type} (R : α → α → Prop) (l : List α) (d : α) :
     l.Pairwise R ↔ ∀ a b : Nat, a < b → b < l.length → R (l.getD a d) (l.getD b d) := by
   induction l with
-  | nil =>
-    simp
+  | nil => simp
   | cons x xs ih =>
     rw [List.pairwise_cons, ih]
     constructor
@@ -222,20 +258,17 @@ private theorem pairwise_iff_getD {α : Type} (R : α → α → Prop) (l : List
       cases a with
       | zero =>
         cases b with
-        | zero => omega
-        | succ b' =>
-          simp only [List.length_cons] at hb
-          exact hx (xs.getD b' d) (getD_mem_of_lt xs d (by omega))
+        | zero => exact absurd hab (Nat.not_lt_zero _)
+        | succ b' => exact hx (xs.getD b' d) (getD_mem_of_lt xs d (Nat.lt_of_succ_lt_succ hb))
       | succ a' =>
         cases b with
-        | zero => omega
-        | succ b' =>
-          simp only [List.length_cons] at hb
-          exact hxs a' b' (by omega) (by omega)
+        | zero => exact absurd hab (Nat.not_lt_zero _)
+        | succ b' => exact hxs a' b' (Nat.lt_of_succ_lt_succ hab) (Nat.lt_of_succ_lt_succ hb)
     · intro h
-      refine ⟨fun y hy => ?_, fun a b hab hb => h (a + 1) (b + 1) (by omega) (by simp; omega)⟩
+      refine ⟨fun y hy => ?_, fun a b hab hb => h (a + 1) (b + 1) (Nat.succ_lt_succ hab)
+        (Nat.succ_lt_succ hb)⟩
       rcases exists_getD_of_mem xs d hy with ⟨k, hk, rfl⟩
-      exact h 0 (k + 1) (Nat.zero_lt_succ k) (by simp; omega)
+      exact h 0 (k + 1) (Nat.zero_lt_succ k) (Nat.succ_lt_succ hk)
 
 private theorem pairwise_take {α : Type} {R : α → α → Prop} {l : List α}
     (hp : l.Pairwise R) (n : Nat) : (l.take n).Pairwise R := by
@@ -267,8 +300,7 @@ private theorem insertSorted_mem {p : Nat} (e x : TopMEntry p) (l : List (TopMEn
     unfold insertSorted
     split
     · simp [List.mem_cons]
-    · simp only [List.mem_cons, ih]
-      grind
+    · simp only [List.mem_cons, ih, or_left_comm]
 
 private theorem insertSorted_sorted {p : Nat} (e : TopMEntry p) (l : List (TopMEntry p))
     (hs : l.Pairwise (fun x y => x.pHi ≤ y.pHi)) :
@@ -284,12 +316,12 @@ private theorem insertSorted_sorted {p : Nat} (e : TopMEntry p) (l : List (TopME
       simp only [List.mem_cons] at hz
       rcases hz with rfl | hys
       · exact hle
-      · have := hc.1 z hys; grind
+      · exact Rat.le_trans hle (hc.1 z hys)
     · simp only [hle, ↓reduceIte, List.pairwise_cons]
       refine ⟨fun z hz => ?_, ih hc.2⟩
       rw [insertSorted_mem] at hz
       rcases hz with rfl | hys
-      · grind
+      · exact Rat.le_of_lt (Rat.not_le.mp hle)
       · exact hc.1 z hys
 
 private theorem insertSorted_distinct {p : Nat} (e : TopMEntry p) (l : List (TopMEntry p))
@@ -352,10 +384,7 @@ private theorem removeAt_length {α : Type} (idx : Nat) (l : List α) (h : idx <
   | cons x xs ih =>
     cases idx with
     | zero => simp [removeAt]
-    | succ k =>
-      simp only [List.length_cons] at h
-      have hk := ih k (by omega)
-      simp only [removeAt, List.length_cons]; omega
+    | succ k => exact congrArg (· + 1) (ih k (Nat.lt_of_succ_lt_succ h))
 
 private theorem removeAt_mem_subset {α : Type} {idx : Nat} {l : List α} {x : α}
     (hx : x ∈ removeAt idx l) : x ∈ l := by
@@ -391,15 +420,13 @@ private theorem removeAt_mem_of_ne {α : Type} (l : List α) (d : α) {idx a : N
     | zero =>
       cases a with
       | zero => exact absurd rfl hne
-      | succ a' =>
-        simp only [List.length_cons] at ha
-        exact getD_mem_of_lt xs d (by omega)
+      | succ a' => exact getD_mem_of_lt xs d (Nat.lt_of_succ_lt_succ ha)
     | succ k =>
       cases a with
       | zero => exact List.mem_cons_self
       | succ a' =>
-        simp only [List.length_cons] at ha
-        exact List.mem_cons_of_mem x (ih (by omega) (by omega))
+        exact List.mem_cons_of_mem x (ih (Nat.lt_of_succ_lt_succ ha)
+          (fun h => hne (congrArg (· + 1) h)))
 
 private theorem removeAt_not_suppEq {p : Nat} (l : List (TopMEntry p))
     (hd : l.Pairwise (fun x y => ¬ suppEq x.beta y.beta))
@@ -420,9 +447,9 @@ private theorem removeAt_not_suppEq {p : Nat} (l : List (TopMEntry p))
       simp only [List.length_cons] at hidx
       rcases hx with rfl | ht
       · intro hEq
-        have hmem := getD_mem_of_lt t (defaultTopMEntry p) (by omega : k < t.length)
+        have hmem := getD_mem_of_lt t (defaultTopMEntry p) (Nat.lt_of_succ_lt_succ hidx)
         exact hc.1 _ hmem (suppEq_trans (suppEq_symm hEq) hsame)
-      · exact ih hc.2 (by omega) hsame x ht
+      · exact ih hc.2 (Nat.lt_of_succ_lt_succ hidx) hsame x ht
 
 private theorem topMPoolValid_iff_pairwise {m p : Nat} (P : L0BwenProb m p) (mode : CardMode)
     (M : Nat) (pool : TopMPool p) :
@@ -439,8 +466,9 @@ private theorem topMPoolValid_iff_pairwise {m p : Nat} (P : L0BwenProb m p) (mod
         pool.entries (defaultTopMEntry p)]
   constructor
   · intro ⟨hlen, hfeas, hdist, hsort⟩
-    refine ⟨hlen, fun e he => ?_, fun a b hab hb => hdist a b (by omega) hb (by omega),
-      fun a b hab hb => hsort a b (by omega) hb⟩
+    refine ⟨hlen, fun e he => ?_,
+      fun a b hab hb => hdist a b (Nat.lt_trans hab hb) hb (Nat.ne_of_lt hab),
+      fun a b hab hb => hsort a b (Nat.le_of_lt hab) hb⟩
     rcases exists_getD_of_mem pool.entries (defaultTopMEntry p) he with ⟨a, ha, rfl⟩
     exact hfeas a ha
   · intro ⟨hlen, hfeas, hdist, hsort⟩
@@ -449,10 +477,11 @@ private theorem topMPoolValid_iff_pairwise {m p : Nat} (P : L0BwenProb m p) (mod
     · by_cases hlt : a < b
       · exact hdist a b hlt hb
       · intro heq
-        exact hdist b a (by omega) ha (suppEq_symm heq)
+        exact hdist b a (Nat.lt_of_le_of_ne (Nat.le_of_not_lt hlt) (Ne.symm hne)) ha
+          (suppEq_symm heq)
     · by_cases heq : a = b
       · subst heq; exact Rat.le_refl
-      · exact hsort a b (by omega) hb
+      · exact hsort a b (Nat.lt_of_le_of_ne hab heq) hb
 
 /-! ## 3. 3-Clause Single-Pass Invariant `L0TopMPoolInv` & All Transitions -/
 
@@ -527,7 +556,7 @@ private theorem poolInsertDistinct_last_le {m p : Nat} {P : L0BwenProb m p} {mod
     (poolInsertDistinct M pool e).len = M ∧
     (poolInsertDistinct M pool e).pHi (M - 1) ≤ pool.pHi (M - 1) := by
   have hM_eq : pool.entries.length = M := hfull
-  have hpos_len : 0 < pool.entries.length := by omega
+  have hpos_len : 0 < pool.entries.length := hM_eq ▸ hMpos
   have hle_last' : e.pHi ≤ (pool.entries.getD (pool.entries.length - 1)
       (defaultTopMEntry p)).pHi := by rw [hM_eq]; exact hle_last
   have hexact : (insertSorted e pool.entries).take M =
@@ -535,13 +564,14 @@ private theorem poolInsertDistinct_last_le {m p : Nat} {P : L0BwenProb m p} {mod
     rw [← hM_eq]; exact insertSorted_take_exact e pool.entries hpos_len hle_last'
   have hnew_len : (poolInsertDistinct M pool e).len = M := by
     unfold poolInsertDistinct TopMPool.len
-    rw [hexact, insertSorted_length, List.length_take]; omega
+    rw [hexact, insertSorted_length, List.length_take, hM_eq,
+      Nat.min_eq_left (Nat.sub_le M 1), Nat.sub_add_cancel hMpos]
   refine ⟨hnew_len, ?_⟩
   let lastE := (poolInsertDistinct M pool e).entries.getD (M - 1) (defaultTopMEntry p)
+  have hMsub : M - 1 < M := Nat.sub_lt hMpos Nat.zero_lt_one
   have hmem : lastE ∈ insertSorted e (pool.entries.take (M - 1)) := by
     have hm := getD_mem_of_lt (poolInsertDistinct M pool e).entries (defaultTopMEntry p)
-      (i := M - 1)
-      (by rw [show (poolInsertDistinct M pool e).entries.length = M from hnew_len]; omega)
+      (i := M - 1) (by change M - 1 < (poolInsertDistinct M pool e).len; rw [hnew_len]; exact hMsub)
     change lastE ∈ (insertSorted e pool.entries).take M at hm
     rwa [hexact] at hm
   rw [insertSorted_mem] at hmem
@@ -551,10 +581,10 @@ private theorem poolInsertDistinct_last_le {m p : Nat} {P : L0BwenProb m p} {mod
   · rcases exists_getD_of_mem (pool.entries.take (M - 1)) (defaultTopMEntry p) htake
       with ⟨k, hk, hkeq⟩
     rw [List.length_take] at hk
-    have hklt : k < M - 1 := by omega
+    have hklt : k < M - 1 := (Nat.lt_min.mp hk).1
     rw [getD_take_of_lt pool.entries (defaultTopMEntry p) hklt] at hkeq
     rw [← hkeq]
-    exact hv.2.2.2 k (M - 1) (by omega) (by omega)
+    exact hv.2.2.2 k (M - 1) (Nat.le_of_lt hklt) (hfull ▸ hMsub)
 
 private theorem poolInsertDistinct_covers_step {m p : Nat} {P : L0BwenProb m p} {mode : CardMode}
     {M : Nat} {pool : TopMPool p} {tol : Rat} {stack : List (Fin p → NodeState)}
@@ -574,7 +604,7 @@ private theorem poolInsertDistinct_covers_step {m p : Nat} {P : L0BwenProb m p} 
   rcases hfit with hlt | ⟨hfull, hMpos, hle_last⟩
   · have htake_eq : (insertSorted e pool.entries).take M = insertSorted e pool.entries := by
       apply List.take_of_length_le
-      rw [insertSorted_length]; unfold TopMPool.len at hlt; omega
+      rw [insertSorted_length]; exact Nat.succ_le_of_lt hlt
     rcases hcov with ⟨a, ha, hsupp, hgap⟩ | hopen | ⟨hfull', _, _⟩
     · have hmem :
           pool.entries.getD a (defaultTopMEntry p) ∈ (poolInsertDistinct M pool e).entries := by
@@ -586,9 +616,9 @@ private theorem poolInsertDistinct_covers_step {m p : Nat} {P : L0BwenProb m p} 
       · unfold TopMPool.beta; rw [heq]; exact hsupp
       · unfold TopMPool.pHi; rw [heq]; exact hgap
     · exact Or.inr (Or.inl hopen)
-    · omega
+    · exact absurd hfull' (Nat.ne_of_lt hlt)
   · have hM_eq : pool.entries.length = M := hfull
-    have hpos_len : 0 < pool.entries.length := by omega
+    have hpos_len : 0 < pool.entries.length := hM_eq ▸ hMpos
     have hle_last' : e.pHi ≤ (pool.entries.getD (pool.entries.length - 1)
         (defaultTopMEntry p)).pHi := by rw [hM_eq]; exact hle_last
     have hexact : (insertSorted e pool.entries).take M =
@@ -597,11 +627,12 @@ private theorem poolInsertDistinct_covers_step {m p : Nat} {P : L0BwenProb m p} 
     have ⟨hnew_len, hnew_last_le⟩ := poolInsertDistinct_last_le hv e hfull hMpos hle_last
     rcases hcov with ⟨a, ha, hsupp, hgap⟩ | hopen | ⟨_, _, hcut⟩
     · by_cases hlast : a = M - 1
-      · subst hlast; exact Or.inr (Or.inr ⟨hnew_len, hMpos, by grind⟩)
-      · have halt : a < M - 1 := by omega
+      · subst hlast
+        exact Or.inr (Or.inr ⟨hnew_len, hMpos, r_sub_le_trans hnew_last_le Rat.le_refl hgap⟩)
+      · have halt : a < M - 1 := Nat.lt_of_le_of_ne (Nat.le_sub_one_of_lt (hfull ▸ ha)) hlast
         have hmem_take : pool.entries.getD a (defaultTopMEntry p) ∈ pool.entries.take (M - 1) := by
           rw [← getD_take_of_lt pool.entries (defaultTopMEntry p) halt]
-          apply getD_mem_of_lt; rw [List.length_take]; omega
+          apply getD_mem_of_lt; rw [List.length_take]; exact Nat.lt_min.mpr ⟨halt, ha⟩
         have hmem : pool.entries.getD a (defaultTopMEntry p) ∈
             (poolInsertDistinct M pool e).entries := by
           unfold poolInsertDistinct; rw [hexact, insertSorted_mem]
@@ -612,7 +643,7 @@ private theorem poolInsertDistinct_covers_step {m p : Nat} {P : L0BwenProb m p} 
         · unfold TopMPool.beta; rw [heq]; exact hsupp
         · unfold TopMPool.pHi; rw [heq]; exact hgap
     · exact Or.inr (Or.inl hopen)
-    · exact Or.inr (Or.inr ⟨hnew_len, hMpos, by grind⟩)
+    · exact Or.inr (Or.inr ⟨hnew_len, hMpos, r_sub_le_trans hnew_last_le Rat.le_refl hcut⟩)
 
 private theorem poolUpdateSameSupp_valid {m p : Nat} {P : L0BwenProb m p} {mode : CardMode}
     {M : Nat} {pool : TopMPool p} (hv : TopMPoolValid P mode M pool)
@@ -624,11 +655,9 @@ private theorem poolUpdateSameSupp_valid {m p : Nat} {P : L0BwenProb m p} {mode 
   rcases hv' with ⟨hlen, hfeas_all, hpw_dist, hpw_sort⟩
   have hlen_upd : (poolUpdateSameSupp pool idx e).len = pool.len := by
     unfold poolUpdateSameSupp TopMPool.len
-    rw [insertSorted_length]
-    have hr := removeAt_length idx pool.entries hidx
-    omega
+    rw [insertSorted_length]; exact removeAt_length idx pool.entries hidx
   rw [topMPoolValid_iff_pairwise]
-  refine ⟨by omega, fun x hx => ?_,
+  refine ⟨hlen_upd ▸ hlen, fun x hx => ?_,
     insertSorted_distinct e _ (removeAt_pairwise idx hpw_dist)
       (removeAt_not_suppEq pool.entries hpw_dist hidx hsame),
     insertSorted_sorted e _ (removeAt_pairwise idx hpw_sort)⟩
@@ -646,22 +675,24 @@ private theorem poolUpdateSameSupp_last_le {m p : Nat} {P : L0BwenProb m p} {mod
     (poolUpdateSameSupp pool idx e).pHi (M - 1) ≤ pool.pHi (M - 1) := by
   have hlen_upd : (poolUpdateSameSupp pool idx e).len = pool.len := by
     unfold poolUpdateSameSupp TopMPool.len
-    rw [insertSorted_length]
-    have hr := removeAt_length idx pool.entries hidx
-    omega
-  refine ⟨by omega, ?_⟩
+    rw [insertSorted_length]; exact removeAt_length idx pool.entries hidx
+  have hnewM : (poolUpdateSameSupp pool idx e).len = M := hlen_upd.trans hfull
+  have hMsub : M - 1 < M := Nat.sub_lt hMpos Nat.zero_lt_one
+  refine ⟨hnewM, ?_⟩
   let lastE := (poolUpdateSameSupp pool idx e).entries.getD (M - 1) (defaultTopMEntry p)
   have hmem : lastE ∈ insertSorted e (removeAt idx pool.entries) :=
     getD_mem_of_lt (poolUpdateSameSupp pool idx e).entries (defaultTopMEntry p)
-      (i := M - 1) (by change M - 1 < (poolUpdateSameSupp pool idx e).len; omega)
+      (i := M - 1) (by change M - 1 < (poolUpdateSameSupp pool idx e).len; exact hnewM ▸ hMsub)
   rw [insertSorted_mem] at hmem
   change lastE.pHi ≤ pool.pHi (M - 1)
-  have hlenM : pool.entries.length = M := hfull
   rcases hmem with heq | hrem
-  · rw [heq]; have hidx_le := hv.2.2.2 idx (M - 1) (by omega) (by omega); grind
+  · rw [heq]
+    exact Rat.le_trans hle
+      (hv.2.2.2 idx (M - 1) (Nat.le_sub_one_of_lt (hfull ▸ hidx)) (hfull ▸ hMsub))
   · rcases exists_getD_of_mem pool.entries (defaultTopMEntry p) (removeAt_mem_subset hrem)
       with ⟨k, hk, hkeq⟩
-    rw [← hkeq]; exact hv.2.2.2 k (M - 1) (by omega) (by omega)
+    rw [← hkeq]
+    exact hv.2.2.2 k (M - 1) (Nat.le_sub_one_of_lt (hfull ▸ hk)) (hfull ▸ hMsub)
 
 private theorem poolUpdateSameSupp_covers_step {m p : Nat} {P : L0BwenProb m p} {mode : CardMode}
     {M : Nat} {pool : TopMPool p} {tol : Rat} {stack : List (Fin p → NodeState)}
@@ -687,7 +718,7 @@ private theorem poolUpdateSameSupp_covers_step {m p : Nat} {P : L0BwenProb m p} 
         with ⟨a', ha', hget⟩
       refine Or.inl ⟨a', ha', ?_, ?_⟩
       · unfold TopMPool.beta; rw [hget]; exact suppEq_trans hsupp (suppEq_symm hsame)
-      · unfold TopMPool.pHi; rw [hget]; grind
+      · unfold TopMPool.pHi; rw [hget]; exact r_sub_le_trans hle Rat.le_refl hgap
     · have hmem : pool.entries.getD a (defaultTopMEntry p) ∈
           (poolUpdateSameSupp pool idx e).entries := by
         unfold poolUpdateSameSupp; rw [insertSorted_mem]
@@ -699,7 +730,7 @@ private theorem poolUpdateSameSupp_covers_step {m p : Nat} {P : L0BwenProb m p} 
       · unfold TopMPool.pHi; rw [hget]; exact hgap
   · exact Or.inr (Or.inl hopen)
   · have ⟨hlen_upd, hlast_le⟩ := poolUpdateSameSupp_last_le hv idx hidx e hle hfull hMpos
-    exact Or.inr (Or.inr ⟨hlen_upd, hMpos, by grind⟩)
+    exact Or.inr (Or.inr ⟨hlen_upd, hMpos, r_sub_le_trans hlast_le Rat.le_refl hcut⟩)
 
 /-- **Single-Pass Distinct-Support Insertion (`<= std3`):**
 Inserting a feasible candidate `e` whose support is distinct from all entries currently in `pool`
@@ -745,14 +776,15 @@ public theorem l0_topm_prune {m p : Nat} {P : L0BwenProb m p} {mode : CardMode}
     (hprune : U_M - P.cardNodeDualObj ν mode.cap θ μ ≤ tol) :
     L0TopMPoolInv P mode M pool tol rest := by
   have ⟨hMpos, hge, hUeq⟩ := poolThreshold_eq_some_iff.mp hthresh
-  have hfull : pool.len = M := by have := hinv.1.1; omega
+  have hfull : pool.len = M := Nat.le_antisymm hinv.1.1 hge
   refine ⟨hinv.1, fun β hβ hmode => ?_⟩
   rcases hinv.2 β hβ hmode with hpool | ⟨b, hb, hcons⟩ | hcut
   · exact Or.inl hpool
   · simp only [List.mem_cons] at hb
     rcases hb with rfl | hrest
     · have hw := P.l0_card_mu_weak_duality hβ hcons (cardFeas_le_cap hmode) θ hμ
-      exact Or.inr (Or.inr ⟨hfull, hMpos, by grind⟩)
+      exact Or.inr (Or.inr ⟨hfull, hMpos,
+        hUeq ▸ r_sub_le_trans Rat.le_refl (Rat.le_trans hw.1 hw.2) hprune⟩)
     · exact Or.inr (Or.inl ⟨b, hrest, hcons⟩)
   · exact Or.inr (Or.inr hcut)
 
@@ -787,7 +819,7 @@ public theorem l0_topm_screen {m p : Nat} {P : L0BwenProb m p} {mode : CardMode}
     (hG : U_M - P.cardNodeDualObj ν mode.cap θ μ ≤ G) :
     L0TopMPoolInv P mode M pool tol (P.cardScreenAssign ν θ μ G :: rest) := by
   have ⟨hMpos, hge, hUeq⟩ := poolThreshold_eq_some_iff.mp hthresh
-  have hfull : pool.len = M := by have := hinv.1.1; omega
+  have hfull : pool.len = M := Nat.le_antisymm hinv.1.1 hge
   refine ⟨hinv.1, fun β hβ hmode => ?_⟩
   rcases hinv.2 β hβ hmode with hpool | ⟨b, hb, hcons⟩ | hcut
   · exact Or.inl hpool
@@ -796,7 +828,8 @@ public theorem l0_topm_screen {m p : Nat} {P : L0BwenProb m p} {mode : CardMode}
     · by_cases hU : P.primalL0Obj β ≤ U_M
       · exact Or.inr (Or.inl ⟨P.cardScreenAssign b θ μ G, by simp,
           P.l0_card_screen_simultaneous_sound hβ hcons (cardFeas_le_cap hmode) hμ hU hG⟩)
-      · exact Or.inr (Or.inr ⟨hfull, hMpos, by grind⟩)
+      · exact Or.inr (Or.inr ⟨hfull, hMpos,
+          Rat.le_trans (hUeq ▸ r_sub_np (Rat.le_of_lt (Rat.not_le.mp hU))) htol⟩)
     · exact Or.inr (Or.inl ⟨b, List.mem_cons_of_mem _ hrest, hcons⟩)
   · exact Or.inr (Or.inr hcut)
 
@@ -813,7 +846,7 @@ public theorem l0_topm_screen_partial {m p : Nat} {P : L0BwenProb m p} {mode : C
       (ν j = .undec ∧ ν' j = .fixed1 ∧ P.lam0 j + μ + G < P.conjCoord j (P.xtVec θ j))) :
     L0TopMPoolInv P mode M pool tol (ν' :: rest) := by
   have ⟨hMpos, hge, hUeq⟩ := poolThreshold_eq_some_iff.mp hthresh
-  have hfull : pool.len = M := by have := hinv.1.1; omega
+  have hfull : pool.len = M := Nat.le_antisymm hinv.1.1 hge
   refine ⟨hinv.1, fun β hβ hmode => ?_⟩
   rcases hinv.2 β hβ hmode with hpool | ⟨b, hb, hcons⟩ | hcut
   · exact Or.inl hpool
@@ -830,7 +863,8 @@ public theorem l0_topm_screen_partial {m p : Nat} {P : L0BwenProb m p} {mode : C
           exact ⟨fun hf => (by cases hf),
             fun _ => P.l0_card_screen_fix1_sound hβ hcons (cardFeas_le_cap hmode)
               hμ hU hG j hu hscr⟩
-      · exact Or.inr (Or.inr ⟨hfull, hMpos, by grind⟩)
+      · exact Or.inr (Or.inr ⟨hfull, hMpos,
+          Rat.le_trans (hUeq ▸ r_sub_np (Rat.le_of_lt (Rat.not_le.mp hU))) htol⟩)
     · exact Or.inr (Or.inl ⟨b, List.mem_cons_of_mem _ hrest, hcons⟩)
   · exact Or.inr (Or.inr hcut)
 
@@ -942,7 +976,7 @@ public theorem l0_topm_close_leaf {m p : Nat} {P : L0BwenProb m p} {mode : CardM
     rcases hb with rfl | hrest
     · have hsupp := consistent_leaf_suppEq hleaf hcons hcons_a
       have hw := P.l0_node_weak_duality hβ hcons θ
-      exact Or.inl ⟨a, ha, hsupp, by grind⟩
+      exact Or.inl ⟨a, ha, hsupp, r_sub_le_trans Rat.le_refl hw hgap⟩
     · exact Or.inr (Or.inl ⟨b, hrest, hcons⟩)
   · exact Or.inr (Or.inr hcut)
 
@@ -960,9 +994,7 @@ public theorem l0_topm_infeasible_zero_box {m p : Nat} {P : L0BwenProb m p} {mod
   · exact Or.inl hpool
   · simp only [List.mem_cons] at hb
     rcases hb with rfl | hrest
-    · have hbox := hβ j
-      have hnz := (hcons j).2 hf1
-      exact False.elim (hnz (by grind))
+    · exact False.elim ((hcons j).2 hf1 (Rat.le_antisymm (hhi ▸ (hβ j).2) (hlo ▸ (hβ j).1)))
     · exact Or.inr (Or.inl ⟨b, hrest, hcons⟩)
   · exact Or.inr (Or.inr hcut)
 
@@ -981,36 +1013,40 @@ private theorem nodeDualObj_leaf_eq {m p : Nat} (P : L0BwenProb m p)
     rw [hxt]
     cases hs : ν j with
     | undec => exact absurd hs (hleaf j)
-      | fixed0 =>
-        simp only [L0BwenProb.nodeConjCoord]
-        have hcj0 : (leafBwenProb P ν).conjCoord j (P.xtVec θ j) = 0 := by
-          unfold BwenProblem.conjCoord BwenProblem.penCoord ratPosPart ratNegPart ratSq
-          dsimp only [leafBwenProb]
-          simp only [hs, ↓reduceIte]
-          split
-          · have hcl :
-                ratClamp 0 0 (ratSoftAsym (P.lamPos j) (P.lamNeg j) (P.xtVec θ j) /
-                  P.rho j) = 0 := by
-              unfold ratClamp; split <;> (try split) <;> grind
-            rw [hcl]; simp; grind
-          · simp; grind
-        rw [hcj0]; grind
-      | fixed1 =>
-        simp only [L0BwenProb.nodeConjCoord, ↓reduceIte]
-        have hcj : (leafBwenProb P ν).conjCoord j (P.xtVec θ j) =
-            P.conjCoord j (P.xtVec θ j) := by
-          unfold BwenProblem.conjCoord
-          dsimp only [leafBwenProb]
-          simp only [hs]
-          rfl
-        rw [hcj]
-  rw [h1]; grind
+    | fixed0 =>
+      simp only [L0BwenProb.nodeConjCoord, reduceCtorEq, ↓reduceIte, r_sub_zero]
+      symm; unfold BwenProblem.conjCoord BwenProblem.penCoord ratPosPart ratNegPart ratSq
+      dsimp only [leafBwenProb]; simp only [hs, ↓reduceIte]
+      split
+      · have hcl : ∀ x : Rat, ratClamp 0 0 x = 0 := fun x => by
+          unfold ratClamp; by_cases h1 : x < 0
+          · simp only [h1, ↓reduceIte]
+          · by_cases h2 : 0 < x
+            · simp only [h1, h2, ↓reduceIte]
+            · simp only [h1, h2, ↓reduceIte]
+              exact Rat.le_antisymm (Rat.not_lt.mp h2) (Rat.not_lt.mp h1)
+        rw [hcl]
+        simp only [Rat.le_refl, ↓reduceIte, Rat.neg_zero, Rat.mul_zero, Rat.add_zero, r_sub_zero]
+      · simp only [Rat.le_refl, ↓reduceIte, Rat.neg_zero, Rat.mul_zero, Rat.add_zero,
+          r_sub_zero, and_self]
+    | fixed1 =>
+      simp only [L0BwenProb.nodeConjCoord, ↓reduceIte]
+      have hcj : (leafBwenProb P ν).conjCoord j (P.xtVec θ j) = P.conjCoord j (P.xtVec θ j) := by
+        unfold BwenProblem.conjCoord; dsimp only [leafBwenProb]; simp only [hs]; rfl
+      rw [hcj]
+  rw [h1]; simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]; ac_rfl
 
 private theorem rat_posPart_le_abs (x : Rat) : ratPosPart x ≤ x.abs := by
-  unfold ratPosPart; rw [rat_abs_eq]; split <;> grind
+  unfold ratPosPart; rw [rat_abs_eq]; by_cases h : 0 ≤ x
+  · simp only [h, ↓reduceIte]; exact Rat.le_refl
+  · simp only [h, ↓reduceIte]; exact Rat.le_of_lt (r_neg_pos (Rat.not_le.mp h))
 
 private theorem rat_negPart_le_abs (x : Rat) : ratNegPart x ≤ x.abs := by
-  unfold ratNegPart; rw [rat_abs_eq]; split <;> grind
+  unfold ratNegPart; rw [rat_abs_eq]; by_cases h : x ≤ 0
+  · simp only [h, ↓reduceIte]; by_cases h0 : 0 ≤ x
+    · rw [ite_eq_left h0, Rat.le_antisymm h h0, Rat.neg_zero]; exact Rat.le_refl
+    · rw [ite_eq_right h0]; exact Rat.le_refl
+  · simp only [h, ↓reduceIte, Rat.le_of_lt (Rat.not_le.mp h)]
 
 private theorem obj_setCoord_zero_step_le {m p : Nat} (P : L0BwenProb m p) (acc : RVec p)
     (j : Fin p) (hz0 : acc j = 0) {z δ : Rat}
@@ -1019,38 +1055,50 @@ private theorem obj_setCoord_zero_step_le {m p : Nat} (P : L0BwenProb m p) (acc 
       (P.lamNeg j).abs + P.rho j / 2 + 1) ≤ δ) :
     P.obj (setCoord acc j z) ≤ P.obj acc + δ := by
   have hsub := P.toBwenProblem.obj_setCoord_sub acc j z
-  rw [hz0, P.penCoord_zero j] at hsub
-  have heq : z - 0 = z := by grind
-  rw [heq] at hsub
-  have hcsq_nn : 0 ≤ P.colSq j / 2 :=
-    rat_div_nonneg (normSq_nonneg _) (by decide : (0 : Rat) < 2)
-  have hrho_nn : 0 ≤ P.rho j / 2 :=
-    rat_div_nonneg (P.hrho j) (by decide : (0 : Rat) < 2)
+  rw [hz0, P.penCoord_zero j, r_sub_zero, r_sub_zero] at hsub
+  have hcsq_nn : 0 ≤ P.colSq j / 2 := rat_div_nonneg (normSq_nonneg _) (by decide : (0 : Rat) < 2)
+  have hrho_nn : 0 ≤ P.rho j / 2 := rat_div_nonneg (P.hrho j) (by decide : (0 : Rat) < 2)
   have hsq_le : ratSq z ≤ z.abs := by
     rw [← rat_abs_sq z]; unfold ratSq
     have h1 := Rat.mul_le_mul_of_nonneg_left habs (rat_abs_nonneg z)
-    grind
+    rwa [Rat.mul_one] at h1
   have h1 : (P.colSq j / 2) * ratSq z ≤ z.abs * (P.colSq j / 2) := by
-    have := Rat.mul_le_mul_of_nonneg_left hsq_le hcsq_nn; grind
+    rw [Rat.mul_comm z.abs]; exact Rat.mul_le_mul_of_nonneg_left hsq_le hcsq_nn
   have h2 : -(P.corr acc j * z) ≤ z.abs * (P.corr acc j).abs := by
     have ha := rat_le_abs (-(P.corr acc j * z))
-    rw [rat_abs_neg, rat_abs_mul] at ha; grind
+    rwa [rat_abs_neg, rat_abs_mul, Rat.mul_comm (P.corr acc j).abs z.abs] at ha
   have h3 : P.penCoord j z ≤
       z.abs * ((P.lamPos j).abs + (P.lamNeg j).abs + P.rho j / 2) := by
     unfold BwenProblem.penCoord
     have hp1 : P.lamPos j * ratPosPart z ≤ z.abs * (P.lamPos j).abs := by
-      have hm1 := Rat.mul_le_mul_of_nonneg_right (rat_le_abs (P.lamPos j)) (rat_posPart_nonneg z)
-      have hm2 := Rat.mul_le_mul_of_nonneg_left (rat_posPart_le_abs z) (rat_abs_nonneg (P.lamPos j))
-      grind
+      rw [Rat.mul_comm z.abs]
+      exact Rat.le_trans (Rat.mul_le_mul_of_nonneg_right (rat_le_abs _) (rat_posPart_nonneg z))
+        (Rat.mul_le_mul_of_nonneg_left (rat_posPart_le_abs z) (rat_abs_nonneg _))
     have hp2 : P.lamNeg j * ratNegPart z ≤ z.abs * (P.lamNeg j).abs := by
-      have hm1 := Rat.mul_le_mul_of_nonneg_right (rat_le_abs (P.lamNeg j)) (rat_negPart_nonneg z)
-      have hm2 := Rat.mul_le_mul_of_nonneg_left (rat_negPart_le_abs z) (rat_abs_nonneg (P.lamNeg j))
-      grind
+      rw [Rat.mul_comm z.abs]
+      exact Rat.le_trans (Rat.mul_le_mul_of_nonneg_right (rat_le_abs _) (rat_negPart_nonneg z))
+        (Rat.mul_le_mul_of_nonneg_left (rat_negPart_le_abs z) (rat_abs_nonneg _))
     have hp3 : (P.rho j / 2) * ratSq z ≤ z.abs * (P.rho j / 2) := by
-      have := Rat.mul_le_mul_of_nonneg_left hsq_le hrho_nn; grind
-    grind
-  have hznn : 0 ≤ z.abs := rat_abs_nonneg z
-  grind
+      rw [Rat.mul_comm z.abs]; exact Rat.mul_le_mul_of_nonneg_left hsq_le hrho_nn
+    rw [Rat.mul_add, Rat.mul_add]; exact r_add_le (r_add_le hp1 hp2) hp3
+  have hsum : P.obj (setCoord acc j z) - P.obj acc ≤ δ := by
+    rw [hsub, Rat.sub_eq_add_neg (P.colSq j / 2 * ratSq z)]
+    have hs := r_add_le (r_add_le h1 h2) h3
+    have hnn := rat_abs_nonneg z
+    have hstep := r_add_le_r hs z.abs
+    have hle_tot := Rat.le_trans
+      (by have := r_add_le_l hnn (P.colSq j / 2 * ratSq z + -(P.corr acc j * z) + P.penCoord j z)
+          rwa [Rat.add_zero] at this)
+      (Rat.le_trans hstep (by
+        rw [show z.abs * (P.colSq j / 2) + z.abs * (P.corr acc j).abs +
+              z.abs * ((P.lamPos j).abs + (P.lamNeg j).abs + P.rho j / 2) + z.abs =
+            z.abs * (P.colSq j / 2 + (P.corr acc j).abs + (P.lamPos j).abs +
+              (P.lamNeg j).abs + P.rho j / 2 + 1) by
+          simp only [Rat.mul_add, Rat.mul_one]; ac_rfl]
+        exact hbd))
+    exact hle_tot
+  have hfin := r_add_le_r hsum (P.obj acc)
+  rwa [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero, Rat.add_comm] at hfin
 
 /-- **Constructive Open-`fixed1` Leaf Perturbation (`0 < tol_pert`, `<= std3`):**
 For any complete leaf `ν` whose `fixed1` coordinates have non-degenerate boxes
@@ -1091,56 +1139,65 @@ public theorem l0_leaf_perturb_consistent {m p : Nat} (P : L0BwenProb m p)
       let L := P.colSq j / 2 + (P.corr acc j).abs + (P.lamPos j).abs +
         (P.lamNeg j).abs + P.rho j / 2 + 1
       have hL_pos : 0 < L := by
-        have h1 : 0 ≤ P.colSq j / 2 := rat_div_nonneg (normSq_nonneg _) (by decide : (0 : Rat) < 2)
-        have h2 := rat_abs_nonneg (P.corr acc j)
-        have h3 := rat_abs_nonneg (P.lamPos j)
-        have h4 := rat_abs_nonneg (P.lamNeg j)
-        have h5 : 0 ≤ P.rho j / 2 := rat_div_nonneg (P.hrho j) (by decide : (0 : Rat) < 2)
-        grind
+        have hnn : 0 ≤ P.colSq j / 2 + (P.corr acc j).abs + (P.lamPos j).abs +
+            (P.lamNeg j).abs + P.rho j / 2 :=
+          Rat.add_nonneg (Rat.add_nonneg (Rat.add_nonneg
+            (Rat.add_nonneg (rat_div_nonneg (normSq_nonneg _) (by decide : (0 : Rat) < 2))
+              (rat_abs_nonneg _)) (rat_abs_nonneg _)) (rat_abs_nonneg _))
+            (rat_div_nonneg (P.hrho j) (by decide : (0 : Rat) < 2))
+        have h1 := r_add_le_r hnn 1; rw [Rat.zero_add] at h1
+        exact r_lt_le (by decide : (0 : Rat) < 1) h1
       let r := if 1 ≤ δ / L then (1 : Rat) else δ / L
       have hr_pos : 0 < r := by
         have hdL : 0 < δ / L := rat_div_pos hδ hL_pos
-        dsimp only [r]; split <;> grind
-      have hr_le1 : r ≤ 1 := by dsimp only [r]; split <;> grind
-      have hr_le_dL : r ≤ δ / L := by dsimp only [r]; split <;> grind
+        dsimp only [r]; by_cases h : 1 ≤ δ / L
+        · simp only [h, ↓reduceIte]; decide
+        · simp only [h, ↓reduceIte]; exact hdL
+      have hr_le1 : r ≤ 1 := by
+        dsimp only [r]; by_cases h : 1 ≤ δ / L
+        · simp only [h, ↓reduceIte]; exact Rat.le_refl
+        · simp only [h, ↓reduceIte]; exact Rat.le_of_lt (Rat.not_le.mp h)
+      have hr_le_dL : r ≤ δ / L := by
+        dsimp only [r]; by_cases h : 1 ≤ δ / L
+        · simp only [h, ↓reduceIte]
+        · simp only [h, ↓reduceIte]; exact Rat.le_refl
       let z := if 0 < P.hi j then (if P.hi j ≤ r then P.hi j else r)
                else (if -r ≤ P.lo j then P.lo j else -r)
-      have hz_mem : P.lo j ≤ z ∧ z ≤ P.hi j := by
+      have hz_props : (P.lo j ≤ z ∧ z ≤ P.hi j) ∧ z ≠ 0 ∧ z.abs ≤ r := by
         have hz0 := P.hzero j
-        rcases hne hcond.1 with hlo | hhi
-        · dsimp only [z]
-          by_cases hhi' : 0 < P.hi j
-          · simp only [hhi', ↓reduceIte]; split <;> grind
-          · simp only [hhi', ↓reduceIte]; split <;> grind
-        · dsimp only [z]; simp only [hhi, ↓reduceIte]; split <;> grind
-      have hz_ne0 : z ≠ 0 := by
-        rcases hne hcond.1 with hlo | hhi
-        · dsimp only [z]
-          by_cases hhi' : 0 < P.hi j
-          · simp only [hhi', ↓reduceIte]; split <;> grind
-          · simp only [hhi', ↓reduceIte]; split <;> grind
-        · dsimp only [z]; simp only [hhi, ↓reduceIte]; split <;> grind
-      have hz_abs_le_r : z.abs ≤ r := by
-        rw [rat_abs_eq]; dsimp only [z]
+        have hnr : -r < 0 := r_neg_neg_lt hr_pos
+        dsimp only [z]
         by_cases hhi' : 0 < P.hi j
-        · simp only [hhi', ↓reduceIte]; split <;> split <;> grind
-        · simp only [hhi', ↓reduceIte]; split <;> split <;> grind
-      have hz_abs_le1 : z.abs ≤ 1 := by grind
+        · simp only [hhi', ↓reduceIte]; by_cases hle : P.hi j ≤ r
+          · simp only [hle, ↓reduceIte]
+            exact ⟨⟨Rat.le_trans hz0.1 (Rat.le_of_lt hhi'), Rat.le_refl⟩, r_ne_pos hhi',
+              by rw [rat_abs_eq, ite_eq_left (Rat.le_of_lt hhi')]; exact hle⟩
+          · simp only [hle, ↓reduceIte]
+            exact ⟨⟨Rat.le_trans hz0.1 (Rat.le_of_lt hr_pos), Rat.le_of_lt (Rat.not_le.mp hle)⟩,
+              r_ne_pos hr_pos,
+              by rw [rat_abs_eq, ite_eq_left (Rat.le_of_lt hr_pos)]; exact Rat.le_refl⟩
+        · have hlo : P.lo j < 0 := (hne hcond.1).resolve_right hhi'
+          simp only [hhi', ↓reduceIte]; by_cases hle : -r ≤ P.lo j
+          · simp only [hle, ↓reduceIte]
+            exact ⟨⟨Rat.le_refl, Rat.le_trans (Rat.le_of_lt hlo) hz0.2⟩, r_ne_neg hlo,
+              by rw [rat_abs_eq, ite_eq_right (r_not_le hlo)]
+                 have h1 := Rat.neg_le_neg hle; rwa [Rat.neg_neg] at h1⟩
+          · simp only [hle, ↓reduceIte]
+            exact ⟨⟨Rat.le_of_lt (Rat.not_le.mp hle), Rat.le_trans (Rat.le_of_lt hnr) hz0.2⟩,
+              r_ne_neg hnr,
+              by rw [rat_abs_eq, ite_eq_right (r_not_le hnr), Rat.neg_neg]; exact Rat.le_refl⟩
       have hbd : z.abs * L ≤ δ := by
-        have h1 : z.abs * L ≤ r * L :=
-          Rat.mul_le_mul_of_nonneg_right hz_abs_le_r (Rat.le_of_lt hL_pos)
-        have h2 : r * L ≤ (δ / L) * L :=
-          Rat.mul_le_mul_of_nonneg_right hr_le_dL (Rat.le_of_lt hL_pos)
-        have h3 : (δ / L) * L = δ := by grind
-        grind
-      refine ⟨P.toBwenProblem.setCoord_boxFeas hbox j hz_mem, ?_, ?_, ?_⟩
+        have h1 := Rat.mul_le_mul_of_nonneg_right hz_props.2.2 (Rat.le_of_lt hL_pos)
+        have h2 := Rat.mul_le_mul_of_nonneg_right hr_le_dL (Rat.le_of_lt hL_pos)
+        rw [Rat.div_def, Rat.mul_assoc, Rat.inv_mul_cancel _ (r_ne_pos hL_pos), Rat.mul_one] at h2
+        exact Rat.le_trans h1 h2
+      refine ⟨P.toBwenProblem.setCoord_boxFeas hbox j hz_props.1, ?_, ?_, ?_⟩
       · intro i hij; simp [setCoord, hij]
-      · intro _; change setCoord acc j z j ≠ 0; simp [setCoord]; exact hz_ne0
-      · exact obj_setCoord_zero_step_le P acc j hcond.2 hz_abs_le1 hbd
+      · intro _; change setCoord acc j z j ≠ 0; simp [setCoord]; exact hz_props.2.1
+      · exact obj_setCoord_zero_step_le P acc j hcond.2 (Rat.le_trans hz_props.2.2 hr_le1) hbd
     · simp only [hcond]
-      refine ⟨hbox, fun _ _ => rfl, ?_, by grind⟩
-      intro hf1 hz0
-      exact hcond ⟨hf1, hz0⟩
+      refine ⟨hbox, fun _ _ => rfl, fun hf1 hz0 => hcond ⟨hf1, hz0⟩, ?_⟩
+      have := r_add_le_l (Rat.le_of_lt hδ) (P.obj acc); rwa [Rat.add_zero] at this
   have hfold : ∀ (l : List (Fin p)) (init : RVec p),
       P.BoxFeas init →
       (∀ j : Fin p, ν j = .fixed0 → init j = 0) →
@@ -1153,10 +1210,9 @@ public theorem l0_leaf_perturb_consistent {m p : Nat} (P : L0BwenProb m p)
     induction l with
     | nil =>
       intro init hbox hz0
-      refine ⟨hbox, hz0, fun j _ h => ?_, by simp; grind⟩
-      rcases h with hm | hnz
-      · cases hm
-      · exact hnz
+      refine ⟨hbox, hz0, fun j _ h => h.elim (fun hm => by cases hm) id, ?_⟩
+      rw [List.length_nil, show ((0 : Nat) : Rat) = 0 from rfl, Rat.zero_mul, Rat.add_zero]
+      exact Rat.le_refl
     | cons a t ih =>
       intro init hbox hz0
       simp only [List.foldl_cons, List.length_cons]
@@ -1164,8 +1220,7 @@ public theorem l0_leaf_perturb_consistent {m p : Nat} (P : L0BwenProb m p)
       have hz0_step : ∀ j : Fin p, ν j = .fixed0 → stepFn init a j = 0 := by
         intro j hj
         by_cases hja : j = a
-        · subst hja
-          dsimp only [stepFn]
+        · subst hja; dsimp only [stepFn]
           have hne1 : ¬(ν j = .fixed1 ∧ init j = 0) := by rw [hj]; simp
           simp only [hne1, ↓reduceIte]; exact hz0 j hj
         · rw [hs.2.1 j hja]; exact hz0 j hj
@@ -1178,24 +1233,18 @@ public theorem l0_leaf_perturb_consistent {m p : Nat} (P : L0BwenProb m p)
         · by_cases hja : j = a
           · subst hja; exact iht.2.2.1 j hf1 (Or.inr (hs.2.2.1 hf1))
           · exact iht.2.2.1 j hf1 (Or.inr (by rw [hs.2.1 j hja]; exact hnz))
-      · have hlen_cast : ((t.length + 1 : Nat) : Rat) * δ = (t.length : Rat) * δ + δ := by
-          rw [Rat.natCast_add]; grind
-        grind
+      · rw [Rat.natCast_add, Rat.add_mul, show ((1 : Nat) : Rat) = 1 from rfl, Rat.one_mul,
+          show P.obj init + ((t.length : Rat) * δ + δ) = P.obj init + δ + (t.length : Rat) * δ by
+            ac_rfl]
+        exact Rat.le_trans iht.2.2.2 (r_add_le_r hs.2.2.2 _)
   have hbox_init : P.BoxFeas β_leaf := by
-    intro j
-    have hj := hfeas j
-    dsimp only [leafBwenProb] at hj
+    intro j; have hj := hfeas j; dsimp only [leafBwenProb] at hj
     by_cases h0 : ν j = .fixed0
-    · simp only [h0, ↓reduceIte] at hj
-      have hbz : β_leaf j = 0 := by grind
-      rw [hbz]; exact P.hzero j
+    · simp only [h0, ↓reduceIte] at hj; rw [Rat.le_antisymm hj.2 hj.1]; exact P.hzero j
     · simp only [h0, ↓reduceIte] at hj; exact hj
   have hz0_init : ∀ j : Fin p, ν j = .fixed0 → β_leaf j = 0 := by
-    intro j hj
-    have hjb := hfeas j
-    dsimp only [leafBwenProb] at hjb
-    simp only [hj, ↓reduceIte] at hjb
-    grind
+    intro j hj; have hjb := hfeas j; dsimp only [leafBwenProb] at hjb
+    simp only [hj, ↓reduceIte] at hjb; exact Rat.le_antisymm hjb.2 hjb.1
   have hall := hfold (List.finRange p) β_leaf hbox_init hz0_init
   refine ⟨(List.finRange p).foldl stepFn β_leaf, hall.1, fun j => ?_, ?_⟩
   · exact ⟨hall.2.1 j, fun hf1 => hall.2.2.1 j hf1 (Or.inl (List.mem_finRange j))⟩
@@ -1210,30 +1259,37 @@ public theorem l0_leaf_perturb_consistent {m p : Nat} (P : L0BwenProb m p)
         refine finSum_le fun j => ?_
         cases hs : ν j with
         | undec => exact absurd hs (hleaf j)
-        | fixed0 =>
-          have hz := hall.2.1 j hs
-          simp [hz]
+        | fixed0 => simp [hall.2.1 j hs]
         | fixed1 =>
           simp only [↓reduceIte]
           by_cases hz : (List.finRange p).foldl stepFn β_leaf j = 0
           · simp [hz, P.hlam0 j]
           · simp [hz]
-      grind
-    have hlen : (List.finRange p).length = p := List.length_finRange
-    have hobj_le := hall.2.2.2
-    rw [hlen] at hobj_le
+      rw [show (1 / 2) * normSq (P.res ((List.finRange p).foldl stepFn β_leaf)) +
+            (finSum (fun j => if (List.finRange p).foldl stepFn β_leaf j = 0 then 0 else P.lam0 j) +
+              finSum (fun j => P.penCoord j ((List.finRange p).foldl stepFn β_leaf j))) =
+          ((1 / 2) * normSq (P.res ((List.finRange p).foldl stepFn β_leaf)) +
+            finSum (fun j => P.penCoord j ((List.finRange p).foldl stepFn β_leaf j))) +
+            finSum (fun j => if (List.finRange p).foldl stepFn β_leaf j = 0 then 0 else P.lam0 j)
+          by ac_rfl]
+      exact r_add_le_l hlam_le _
+    have hobj_le := hall.2.2.2; rw [List.length_finRange] at hobj_le
     have hp_le : (p : Rat) * δ ≤ tol_pert := by
       dsimp only [δ]
       have h1 : (p : Rat) * (tol_pert / ((p + 1 : Nat) : Rat)) =
-          ((p : Rat) / ((p + 1 : Nat) : Rat)) * tol_pert := by grind
+          ((p : Rat) / ((p + 1 : Nat) : Rat)) * tol_pert := by
+        rw [Rat.div_def, Rat.div_def]; ac_rfl
       have h2 : (p : Rat) / ((p + 1 : Nat) : Rat) ≤ 1 := by
-        rw [rat_div_le_iff hp_pos]
-        have hlt : p ≤ p + 1 := Nat.le_succ p
-        have hlt_r : (p : Rat) ≤ ((p + 1 : Nat) : Rat) := Rat.natCast_le_natCast.mpr hlt
-        grind
+        rw [rat_div_le_iff hp_pos, Rat.one_mul]
+        exact Rat.natCast_le_natCast.mpr (Nat.le_succ p)
+      rw [h1]
       have h3 := Rat.mul_le_mul_of_nonneg_right h2 (Rat.le_of_lt hpos)
-      grind
-    grind
+      rwa [Rat.one_mul] at h3
+    rw [← hobj_eq]
+    exact Rat.le_trans hprimal_le (by
+      rw [show P.obj β_leaf + leafL0Const P ν + tol_pert =
+          (P.obj β_leaf + tol_pert) + leafL0Const P ν by ac_rfl]
+      exact r_add_le_r (Rat.le_trans hobj_le (r_add_le_l hp_le _)) _)
 
 /-- **Leaf Closure from `leafBwenProb` (`0 < tol_pert`, `<= std3`):**
 Combines `l0_leaf_perturb_consistent`, `l0_topm_insert_distinct` / `l0_topm_update_same_supp`,
@@ -1253,15 +1309,25 @@ public theorem l0_topm_close_leaf_bwen {m p : Nat} {P : L0BwenProb m p} {mode : 
   rcases l0_leaf_perturb_consistent P ν hleaf hne0 β_leaf hfeas hpert_pos with
     ⟨β_pert, hbox_p, hcons_p, hobj_p⟩
   have hdual_eq := nodeDualObj_leaf_eq P ν hleaf θ_leaf
-  have hleaf_gap : P.primalL0Obj β_pert - P.nodeDualObj ν θ_leaf ≤ tol := by grind
+  have hleaf_gap : P.primalL0Obj β_pert - P.nodeDualObj ν θ_leaf ≤ tol := by
+    rw [hdual_eq]
+    have h1 := r_sub_le hobj_p (Rat.le_refl (a := (leafBwenProb P ν).dualObj θ_leaf +
+      leafL0Const P ν))
+    rw [show (leafBwenProb P ν).obj β_leaf + leafL0Const P ν + tol_pert -
+        ((leafBwenProb P ν).dualObj θ_leaf + leafL0Const P ν) =
+        ((leafBwenProb P ν).obj β_leaf + tol_pert) + leafL0Const P ν -
+        ((leafBwenProb P ν).dualObj θ_leaf + leafL0Const P ν) by ac_rfl,
+      r_add_sub_add_r,
+      show (leafBwenProb P ν).obj β_leaf + tol_pert - (leafBwenProb P ν).dualObj θ_leaf =
+        ((leafBwenProb P ν).obj β_leaf - (leafBwenProb P ν).dualObj θ_leaf) + tol_pert by
+        simp only [Rat.sub_eq_add_neg]; ac_rfl] at h1
+    exact Rat.le_trans h1 (Rat.le_trans (r_add_le_r hgap tol_pert) htol)
   by_cases hmode_p : CardFeas mode β_pert
   · by_cases hex : ∃ a : Nat, a < pool.len ∧ suppEq β_pert (pool.beta a)
     · rcases hex with ⟨a, ha, hsupp_a⟩
       have hcons_a : Consistent ν (pool.beta a) := by
-        intro j
-        have h1 := hcons_p j
-        have hs := (hsupp_a j)
-        exact ⟨fun hf0 => hs.mp (h1.1 hf0), fun hf1 => fun hz => h1.2 hf1 (hs.mpr hz)⟩
+        intro j; have h1 := hcons_p j; have hs := hsupp_a j
+        exact ⟨fun hf0 => hs.mp (h1.1 hf0), fun hf1 hz => h1.2 hf1 (hs.mpr hz)⟩
       by_cases hle : P.primalL0Obj β_pert ≤ pool.pHi a
       · let e : TopMEntry p := ⟨β_pert, P.primalL0Obj β_pert⟩
         have hupd := l0_topm_update_same_supp hinv a ha e hbox_p hmode_p Rat.le_refl hsupp_a hle
@@ -1275,15 +1341,15 @@ public theorem l0_topm_close_leaf_bwen {m p : Nat} {P : L0BwenProb m p} {mode : 
           unfold TopMPool.pHi; rw [hget]; exact hleaf_gap
         exact ⟨poolUpdateSameSupp pool a e,
           l0_topm_close_leaf hupd hleaf a' ha' hcons_a' θ_leaf hgap_a'⟩
-      · exact ⟨pool, l0_topm_close_leaf hinv hleaf a ha hcons_a θ_leaf (by grind)⟩
+      · exact ⟨pool, l0_topm_close_leaf hinv hleaf a ha hcons_a θ_leaf
+          (r_sub_le_trans (Rat.le_of_lt (Rat.not_le.mp hle)) Rat.le_refl hleaf_gap)⟩
     · have hdist : ∀ a : Nat, a < pool.len → ¬ suppEq β_pert (pool.beta a) :=
         fun a ha hs => hex ⟨a, ha, hs⟩
       by_cases hlt : pool.len < M
       · let e : TopMEntry p := ⟨β_pert, P.primalL0Obj β_pert⟩
         have hins := l0_topm_insert_distinct hinv e hbox_p hmode_p Rat.le_refl hdist (Or.inl hlt)
         have htake_eq : (insertSorted e pool.entries).take M = insertSorted e pool.entries := by
-          apply List.take_of_length_le
-          rw [insertSorted_length]; unfold TopMPool.len at hlt; omega
+          apply List.take_of_length_le; rw [insertSorted_length]; exact Nat.succ_le_of_lt hlt
         have he_mem : e ∈ (poolInsertDistinct M pool e).entries := by
           unfold poolInsertDistinct; rw [htake_eq, insertSorted_mem]; exact Or.inl rfl
         rcases exists_getD_of_mem (poolInsertDistinct M pool e).entries (defaultTopMEntry p) he_mem
@@ -1294,19 +1360,18 @@ public theorem l0_topm_close_leaf_bwen {m p : Nat} {P : L0BwenProb m p} {mode : 
           unfold TopMPool.pHi; rw [hget]; exact hleaf_gap
         exact ⟨poolInsertDistinct M pool e,
           l0_topm_close_leaf hins hleaf a' ha' hcons_a' θ_leaf hgap_a'⟩
-      · have hfull : pool.len = M := by have := hinv.1.1; omega
+      · have hfull : pool.len = M := Nat.le_antisymm hinv.1.1 (Nat.le_of_not_lt hlt)
         by_cases hle : P.primalL0Obj β_pert ≤ pool.pHi (M - 1)
         · let e : TopMEntry p := ⟨β_pert, P.primalL0Obj β_pert⟩
           have hins := l0_topm_insert_distinct hinv e hbox_p hmode_p Rat.le_refl hdist
             (Or.inr ⟨hfull, hM, hle⟩)
           have he_mem : e ∈ (poolInsertDistinct M pool e).entries := by
             have hM_eq : pool.entries.length = M := hfull
-            have hpos_len : 0 < pool.entries.length := by omega
             have hle_last' : e.pHi ≤ (pool.entries.getD (pool.entries.length - 1)
                 (defaultTopMEntry p)).pHi := by rw [hM_eq]; exact hle
             have hexact : (insertSorted e pool.entries).take M =
                 insertSorted e (pool.entries.take (M - 1)) := by
-              rw [← hM_eq]; exact insertSorted_take_exact e pool.entries hpos_len hle_last'
+              rw [← hM_eq]; exact insertSorted_take_exact e pool.entries (hM_eq ▸ hM) hle_last'
             unfold poolInsertDistinct; rw [hexact, insertSorted_mem]; exact Or.inl rfl
           rcases exists_getD_of_mem (poolInsertDistinct M pool e).entries (defaultTopMEntry p)
             he_mem with ⟨a', ha', hget⟩
@@ -1317,9 +1382,10 @@ public theorem l0_topm_close_leaf_bwen {m p : Nat} {P : L0BwenProb m p} {mode : 
           exact ⟨poolInsertDistinct M pool e,
             l0_topm_close_leaf hins hleaf a' ha' hcons_a' θ_leaf hgap_a'⟩
         · have hthresh : poolThreshold M pool = some (pool.pHi (M - 1)) :=
-            poolThreshold_eq_some_iff.mpr ⟨hM, by omega, rfl⟩
+            poolThreshold_eq_some_iff.mpr ⟨hM, hfull ▸ Nat.le_refl M, rfl⟩
           have hprune : pool.pHi (M - 1) - P.cardNodeDualObj ν mode.cap θ_leaf 0 ≤ tol := by
-            rw [P.cardNodeDualObj_mu_zero ν mode.cap θ_leaf]; grind
+            rw [P.cardNodeDualObj_mu_zero ν mode.cap θ_leaf]
+            exact r_sub_le_trans (Rat.le_of_lt (Rat.not_le.mp hle)) Rat.le_refl hleaf_gap
           exact ⟨pool, l0_topm_prune hinv hthresh θ_leaf Rat.le_refl hprune⟩
   · refine ⟨pool, hinv.1, fun β hβ hmode => ?_⟩
     rcases hinv.2 β hβ hmode with hpool | ⟨b, hb, hcons⟩ | hcut
@@ -1327,12 +1393,11 @@ public theorem l0_topm_close_leaf_bwen {m p : Nat} {P : L0BwenProb m p} {mode : 
     · simp only [List.mem_cons] at hb
       rcases hb with rfl | hrest
       · exfalso
-        have hsupp := consistent_leaf_suppEq hleaf hcons hcons_p
-        have hcnt := suppEq_supportCount hsupp
+        have hcnt := suppEq_supportCount (consistent_leaf_suppEq hleaf hcons hcons_p)
         apply hmode_p
         cases mode with
-        | atMost q => unfold CardFeas at hmode ⊢; omega
-        | exact q => unfold CardFeas at hmode ⊢; omega
+        | atMost q => unfold CardFeas at hmode ⊢; rwa [← hcnt]
+        | exact q => unfold CardFeas at hmode ⊢; rwa [← hcnt]
       · exact Or.inr (Or.inl ⟨b, hrest, hcons⟩)
     · exact Or.inr (Or.inr hcut)
 
@@ -1353,41 +1418,42 @@ private theorem fin_pigeonhole_lt {M k : Nat} (hlt : k < M) (g : Fin M → Fin k
       by_cases hex2 : ∃ j : Fin M, j ≠ i0 ∧ (g j).val = k
       · rcases hex2 with ⟨j0, hjne, hj0⟩
         exact ⟨i0, j0, fun h => hjne h.symm, Fin.ext (hi0.trans hj0.symm)⟩
-      · have hM2 : k < M - 1 := by omega
+      · have hMpos : 1 ≤ M := Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.zero_le _) hlt)
+        have hM2 : k < M - 1 := by
+          have h1 := Nat.lt_of_succ_lt_succ ((Nat.sub_add_cancel hMpos).symm ▸ hlt); exact h1
         let skip : Fin (M - 1) → Fin M := fun t =>
-          if ht : t.val < i0.val then ⟨t.val, by omega⟩ else ⟨t.val + 1, by omega⟩
+          if ht : t.val < i0.val then ⟨t.val, Nat.lt_trans ht i0.isLt⟩
+          else ⟨t.val + 1, Nat.lt_of_lt_of_le (Nat.succ_lt_succ t.isLt)
+            (Nat.le_of_eq (Nat.sub_add_cancel hMpos))⟩
         have hskip_ne : ∀ t : Fin (M - 1), skip t ≠ i0 := by
-          intro t heq
-          dsimp only [skip] at heq
-          split at heq
-          · have hval := congrArg Fin.val heq; dsimp only at hval; omega
-          · have hval := congrArg Fin.val heq; dsimp only at hval; omega
+          intro t heq; dsimp only [skip] at heq
+          by_cases ht : t.val < i0.val
+          · simp only [ht, ↓reduceDIte] at heq
+            exact Nat.ne_of_lt ht (by simpa using congrArg Fin.val heq)
+          · simp only [ht, ↓reduceDIte] at heq
+            have hval : t.val + 1 = i0.val := by simpa using congrArg Fin.val heq
+            exact Nat.not_lt.mpr (Nat.le_of_not_lt ht) (hval ▸ Nat.lt_succ_self t.val)
         have hskip_inj : ∀ t₁ t₂ : Fin (M - 1), skip t₁ = skip t₂ → t₁ = t₂ := by
-          intro t₁ t₂ heq
-          dsimp only [skip] at heq
+          intro t₁ t₂ heq; dsimp only [skip] at heq
           by_cases h1 : t₁.val < i0.val <;> by_cases h2 : t₂.val < i0.val <;>
             simp only [h1, h2, ↓reduceDIte] at heq
-          · have hval := congrArg Fin.val heq; dsimp only at hval; exact Fin.ext hval
-          · have hval := congrArg Fin.val heq; dsimp only at hval; omega
-          · have hval := congrArg Fin.val heq; dsimp only at hval; omega
-          · have hval := congrArg Fin.val heq; dsimp only at hval; exact Fin.ext (by omega)
+          · exact Fin.ext (by simpa using congrArg Fin.val heq)
+          · have hval : t₁.val = t₂.val + 1 := by simpa using congrArg Fin.val heq
+            rw [hval] at h1; exact False.elim (h2 (Nat.lt_of_succ_lt h1))
+          · have hval : t₁.val + 1 = t₂.val := by simpa using congrArg Fin.val heq
+            rw [← hval] at h2; exact False.elim (h1 (Nat.lt_of_succ_lt h2))
+          · exact Fin.ext (Nat.succ.inj (by simpa using congrArg Fin.val heq))
         let g' : Fin (M - 1) → Fin k := fun t =>
-          ⟨(g (skip t)).val, by
-            have hlt' := (g (skip t)).isLt
-            have hne' : (g (skip t)).val ≠ k := fun h => hex2 ⟨skip t, hskip_ne t, h⟩
-            omega⟩
+          ⟨(g (skip t)).val, Nat.lt_of_le_of_ne (Nat.le_of_lt_succ (g (skip t)).isLt)
+            (fun h => hex2 ⟨skip t, hskip_ne t, h⟩)⟩
         rcases ih hM2 g' with ⟨t₁, t₂, htne, hgeq⟩
-        refine ⟨skip t₁, skip t₂, fun h => htne (hskip_inj t₁ t₂ h), ?_⟩
-        have hval := congrArg Fin.val hgeq
-        exact Fin.ext hval
+        have hv := congrArg Fin.val hgeq
+        exact ⟨skip t₁, skip t₂, fun h => htne (hskip_inj t₁ t₂ h), Fin.ext hv⟩
     · let g' : Fin M → Fin k := fun i =>
-        ⟨(g i).val, by
-          have hlt' := (g i).isLt
-          have hne' : (g i).val ≠ k := fun h => hex ⟨i, h⟩
-          omega⟩
-      rcases ih (by omega : k < M) g' with ⟨i, j, hij, hgeq⟩
-      have hval := congrArg Fin.val hgeq
-      exact ⟨i, j, hij, Fin.ext hval⟩
+        ⟨(g i).val, Nat.lt_of_le_of_ne (Nat.le_of_lt_succ (g i).isLt) (fun h => hex ⟨i, h⟩)⟩
+      rcases ih (Nat.lt_of_succ_lt hlt) g' with ⟨i, j, hij, hgeq⟩
+      have hv := congrArg Fin.val hgeq
+      exact ⟨i, j, hij, Fin.ext hv⟩
 
 public section
 
@@ -1423,8 +1489,8 @@ public theorem l0_topm_stack_empty_rashomon_opt {m p : Nat} {P : L0BwenProb m p}
     rcases hinv.2 β hβ hmode with ⟨a, ha, hs, _⟩ | ⟨_, hmem, _⟩ | ⟨hfull, hMpos, hcut⟩
     · exact False.elim (hnot a ha hs)
     · simp at hmem
-    · have hobj := (hinv.1.2.1 (M - 1) (by omega)).2.2
-      exact ⟨hfull, hMpos, hcut, by grind⟩
+    · have hobj := (hinv.1.2.1 (M - 1) (by rw [hfull]; exact Nat.sub_lt hMpos Nat.zero_lt_one)).2.2
+      exact ⟨hfull, hMpos, hcut, r_sub_le_trans hobj Rat.le_refl hcut⟩
   · intro a ha β hβ hmode hsupp
     have hobj_a := (hinv.1.2.1 a ha).2.2
     rcases hinv.2 β hβ hmode with ⟨b, hb, hsb, hgap⟩ | ⟨_, hmem, _⟩ | ⟨hfull, hMpos, hcut⟩
@@ -1434,23 +1500,25 @@ public theorem l0_topm_stack_empty_rashomon_opt {m p : Nat} {P : L0BwenProb m p}
         · exfalso
           exact hinv.1.2.2.1 a b ha hb heq (suppEq_trans (suppEq_symm hsupp) hsb)
       subst hab
-      exact ⟨hgap, by grind⟩
+      exact ⟨hgap, r_sub_le_trans hobj_a Rat.le_refl hgap⟩
     · simp at hmem
-    · have hsort := hinv.1.2.2.2 a (M - 1) (by omega) (by omega)
-      exact ⟨by grind, by grind⟩
+    · have hsort := hinv.1.2.2.2 a (M - 1) (Nat.le_sub_one_of_lt (hfull ▸ ha))
+        (by rw [hfull]; exact Nat.sub_lt hMpos Nat.zero_lt_one)
+      have hgap := r_sub_le_trans hsort Rat.le_refl hcut
+      exact ⟨hgap, r_sub_le_trans hobj_a Rat.le_refl hgap⟩
   · intro f hf hdistinct
     have hle := hinv.1.1
     by_cases heq : pool.len = M
     · exact heq
     · exfalso
-      have hlt : pool.len < M := by omega
+      have hlt : pool.len < M := Nat.lt_of_le_of_ne hle heq
       have hmap : ∀ i : Fin M, ∃ a : Fin pool.len, suppEq (f i) (pool.beta a.val) := by
         intro i
         rcases hinv.2 (f i) (hf i).1 (hf i).2 with
           ⟨a, ha, hs, _⟩ | ⟨_, hmem, _⟩ | ⟨hfull, _, _⟩
         · exact ⟨⟨a, ha⟩, hs⟩
         · simp at hmem
-        · omega
+        · exact absurd hfull heq
       let g : Fin M → Fin pool.len := fun i => Classical.choose (hmap i)
       have hg : ∀ i : Fin M, suppEq (f i) (pool.beta (g i).val) :=
         fun i => Classical.choose_spec (hmap i)
@@ -1497,7 +1565,7 @@ public theorem l0_topm_nondeg_exact_card {m p q M : Nat} {P : L0BwenProb m p} {p
         · by_cases h2 : β₂ j = 0 <;> simp [h1, h2]
         · have h2 := hsub j h1; simp [h1, h2]
       unfold supportCount at hc1 hc2 htot
-      omega
+      exact Nat.add_left_cancel (n := q) (by rw [← hc1, ← hsum, htot, hc2, Nat.add_zero, hc1])
     have hall := (finCount_eq_zero_iff _).mp hdiff0
     intro j
     constructor
@@ -1510,7 +1578,7 @@ public theorem l0_topm_nondeg_exact_card {m p q M : Nat} {P : L0BwenProb m p} {p
       by_cases h1 : β₁ j = 0
       · exact h1
       · exact absurd h2 (hsub j h1)
-  refine ⟨fun a ha => (hv.2.1 a ha).2.1, fun γ hlt hc => by unfold CardFeas at hc; omega, ?_, ?_⟩
+  refine ⟨fun a ha => (hv.2.1 a ha).2.1, fun γ hlt hc => Nat.ne_of_lt hlt hc, ?_, ?_⟩
   · intro β₁ β₂ hc1 hc2 hne
     constructor
     · by_cases h : ∃ j₁ : Fin p, β₁ j₁ ≠ 0 ∧ β₂ j₁ = 0
@@ -1549,7 +1617,7 @@ public theorem l0_topm_nondeg_exact_card {m p q M : Nat} {P : L0BwenProb m p} {p
         | fixed1 =>
           by_cases hbz : β j = 0 <;> simp [hbz]
       unfold supportCount at hcard
-      omega
+      exact Nat.add_left_cancel (n := q) (by rw [← hcard, ← hsum, htot, hfix1, Nat.add_zero, hcard])
     have hall := (finCount_eq_zero_iff _).mp hdiff0
     intro j
     refine ⟨fun hf0 => h0s j hf0, fun hf1 hbz => ?_⟩
@@ -1586,20 +1654,14 @@ public theorem l0_topm_nondeg_min_effect {p : Nat} {δ_min : Rat} (hδ : 0 < δ_
     · have h2 : β₂ j ≠ 0 := fun hz => hj ⟨fun _ => hz, fun _ => h1⟩
       rcases hm2 j with h2z | h2ge
       · exact absurd h2z h2
-      · rw [h1]
-        have heq : ((0 : Rat) - β₂ j).abs = (β₂ j).abs := by
-          have : (0 : Rat) - β₂ j = -(β₂ j) := by grind
-          rw [this, rat_abs_neg]
-        rw [heq]; exact h2ge
+      · rw [h1, r_zero_sub, rat_abs_neg]; exact h2ge
     · have h2 : β₂ j = 0 := by
         by_cases hz : β₂ j = 0
         · exact hz
         · exact False.elim (hj ⟨fun h => absurd h h1, fun h => absurd h hz⟩)
       rcases hm1 j with h1z | h1ge
       · exact absurd h1z h1
-      · rw [h2]
-        have heq : β₁ j - (0 : Rat) = β₁ j := by grind
-        rw [heq]; exact h1ge
+      · rw [h2, r_sub_zero]; exact h1ge
   · intro β hm
     constructor
     · unfold supportCount l1Norm
@@ -1755,15 +1817,16 @@ public theorem l0_topm_min_effect_prune {m p : Nat} {P : L0BwenProb m p} {mode :
     (hthresh : poolThreshold M pool = some U_M) (θ : RVec m) (hμ : 0 ≤ μ)
     (hprune : U_M - P.cardNodeDualObj ν mode.cap θ μ ≤ tol) :
     L0TopMMinEffectPoolInv P mode δ_min M pool tol rest := by
-  have ⟨hMpos, _, _⟩ := poolThreshold_eq_some_iff.mp hthresh
-  have hfull : pool.len = M := by have := hinv.1.1.1; omega
+  have ⟨hMpos, hge, hUeq⟩ := poolThreshold_eq_some_iff.mp hthresh
+  have hfull : pool.len = M := Nat.le_antisymm hinv.1.1.1 hge
   refine ⟨hinv.1, fun β hβ hmode hm => ?_⟩
   rcases hinv.2 β hβ hmode hm with hpool | ⟨b, hb, hcons⟩ | hcut
   · exact Or.inl hpool
   · simp only [List.mem_cons] at hb
     rcases hb with rfl | hrest
     · have hw := P.l0_card_mu_weak_duality hβ hcons (cardFeas_le_cap hmode) θ hμ
-      exact Or.inr (Or.inr ⟨hfull, hMpos, by grind⟩)
+      exact Or.inr (Or.inr ⟨hfull, hMpos,
+        hUeq ▸ r_sub_le_trans Rat.le_refl (Rat.le_trans hw.1 hw.2) hprune⟩)
     · exact Or.inr (Or.inl ⟨b, hrest, hcons⟩)
   · exact Or.inr (Or.inr hcut)
 
@@ -1793,8 +1856,8 @@ public theorem l0_topm_min_effect_screen {m p : Nat} {P : L0BwenProb m p} {mode 
     (hthresh : poolThreshold M pool = some U_M) (htol : 0 ≤ tol) (θ : RVec m) (hμ : 0 ≤ μ)
     (hG : U_M - P.cardNodeDualObj ν mode.cap θ μ ≤ G) :
     L0TopMMinEffectPoolInv P mode δ_min M pool tol (P.cardScreenAssign ν θ μ G :: rest) := by
-  have ⟨hMpos, _, _⟩ := poolThreshold_eq_some_iff.mp hthresh
-  have hfull : pool.len = M := by have := hinv.1.1.1; omega
+  have ⟨hMpos, hge, hUeq⟩ := poolThreshold_eq_some_iff.mp hthresh
+  have hfull : pool.len = M := Nat.le_antisymm hinv.1.1.1 hge
   refine ⟨hinv.1, fun β hβ hmode hm => ?_⟩
   rcases hinv.2 β hβ hmode hm with hpool | ⟨b, hb, hcons⟩ | hcut
   · exact Or.inl hpool
@@ -1803,7 +1866,8 @@ public theorem l0_topm_min_effect_screen {m p : Nat} {P : L0BwenProb m p} {mode 
     · by_cases hU : P.primalL0Obj β ≤ U_M
       · exact Or.inr (Or.inl ⟨P.cardScreenAssign b θ μ G, by simp,
           P.l0_card_screen_simultaneous_sound hβ hcons (cardFeas_le_cap hmode) hμ hU hG⟩)
-      · exact Or.inr (Or.inr ⟨hfull, hMpos, by grind⟩)
+      · exact Or.inr (Or.inr ⟨hfull, hMpos,
+          Rat.le_trans (hUeq ▸ r_sub_np (Rat.le_of_lt (Rat.not_le.mp hU))) htol⟩)
     · exact Or.inr (Or.inl ⟨b, List.mem_cons_of_mem _ hrest, hcons⟩)
   · exact Or.inr (Or.inr hcut)
 
@@ -1819,8 +1883,8 @@ public theorem l0_topm_min_effect_screen_partial {m p : Nat} {P : L0BwenProb m p
       (ν j = .undec ∧ ν' j = .fixed0 ∧ P.conjCoord j (P.xtVec θ j) + G < P.lam0 j + μ) ∨
       (ν j = .undec ∧ ν' j = .fixed1 ∧ P.lam0 j + μ + G < P.conjCoord j (P.xtVec θ j))) :
     L0TopMMinEffectPoolInv P mode δ_min M pool tol (ν' :: rest) := by
-  have ⟨hMpos, _, _⟩ := poolThreshold_eq_some_iff.mp hthresh
-  have hfull : pool.len = M := by have := hinv.1.1.1; omega
+  have ⟨hMpos, hge, hUeq⟩ := poolThreshold_eq_some_iff.mp hthresh
+  have hfull : pool.len = M := Nat.le_antisymm hinv.1.1.1 hge
   refine ⟨hinv.1, fun β hβ hmode hm => ?_⟩
   rcases hinv.2 β hβ hmode hm with hpool | ⟨b, hb, hcons⟩ | hcut
   · exact Or.inl hpool
@@ -1837,7 +1901,8 @@ public theorem l0_topm_min_effect_screen_partial {m p : Nat} {P : L0BwenProb m p
           exact ⟨fun hf => (by cases hf),
             fun _ => P.l0_card_screen_fix1_sound hβ hcons (cardFeas_le_cap hmode)
               hμ hU hG j hu hscr⟩
-      · exact Or.inr (Or.inr ⟨hfull, hMpos, by grind⟩)
+      · exact Or.inr (Or.inr ⟨hfull, hMpos,
+          Rat.le_trans (hUeq ▸ r_sub_np (Rat.le_of_lt (Rat.not_le.mp hU))) htol⟩)
     · exact Or.inr (Or.inl ⟨b, List.mem_cons_of_mem _ hrest, hcons⟩)
   · exact Or.inr (Or.inr hcut)
 
@@ -1933,7 +1998,10 @@ public theorem l0_topm_min_effect_infeasible_box {m p : Nat} {P : L0BwenProb m p
       rcases hm j with hz | hge
       · exact hnz hz
       · rw [rat_abs_eq] at hge
-        split at hge <;> grind
+        by_cases h0 : 0 ≤ β j
+        · simp only [h0, ↓reduceIte] at hge; exact r_not_le hhi (Rat.le_trans hge hbox.2)
+        · simp only [h0, ↓reduceIte] at hge
+          exact r_not_le hlo (Rat.le_trans hbox.1 (r_le_neg hge))
     · exact Or.inr (Or.inl ⟨b, hrest, hcons⟩)
   · exact Or.inr (Or.inr hcut)
 
@@ -1953,7 +2021,7 @@ public theorem l0_topm_min_effect_close_leaf {m p : Nat} {P : L0BwenProb m p} {m
     rcases hb with rfl | hrest
     · have hsupp := consistent_leaf_suppEq hleaf hcons hcons_a
       have hw := P.l0_node_weak_duality hβ hcons θ
-      exact Or.inl ⟨a, ha, hsupp, by grind⟩
+      exact Or.inl ⟨a, ha, hsupp, r_sub_le_trans Rat.le_refl hw hgap⟩
     · exact Or.inr (Or.inl ⟨b, hrest, hcons⟩)
   · exact Or.inr (Or.inr hcut)
 
@@ -1977,61 +2045,42 @@ public theorem l0_min_effect_leaf_complete {m p : Nat} (P : L0BwenProb m p)
         β j ≤ minEffectLeafHi P ν (fun i => decide (0 ≤ β i)) δ_min j) := by
   constructor
   · intro signs hbox β hfeas
-    have hbox_p : P.BoxFeas β := by
-      intro j
+    have hcoord : ∀ j : Fin p,
+        (P.lo j ≤ β j ∧ β j ≤ P.hi j) ∧
+        ((ν j = .fixed0 → β j = 0) ∧ (ν j = .fixed1 → β j ≠ 0)) ∧
+        (β j = 0 ∨ δ_min ≤ (β j).abs) := fun j => by
       have hj := hfeas j
-      dsimp only [minEffectLeafBwenProb] at hj
-      unfold minEffectLeafLo minEffectLeafHi at hj
+      dsimp only [minEffectLeafBwenProb] at hj; unfold minEffectLeafLo minEffectLeafHi at hj
       cases hs : ν j with
       | undec => exact absurd hs (hleaf j)
       | fixed0 =>
-        simp only [hs] at hj
-        have hbz : β j = 0 := by grind
-        rw [hbz]; exact P.hzero j
+        simp only [hs, ↓reduceIte] at hj
+        have hbz : β j = 0 := Rat.le_antisymm hj.2 hj.1
+        exact ⟨hbz ▸ P.hzero j, ⟨fun _ => hbz, fun h => by cases h⟩, Or.inl hbz⟩
       | fixed1 =>
-        simp only [hs] at hj
-        have hne : (NodeState.fixed1 = NodeState.fixed0) = False := by decide
-        simp only [hne, ↓reduceIte] at hj
+        simp only [hs, reduceCtorEq, ↓reduceIte] at hj
         by_cases hsg : signs j = true
-        · simp only [hsg, ↓reduceIte] at hj; split at hj <;> grind
-        · simp only [hsg, Bool.false_eq_true, ↓reduceIte] at hj; split at hj <;> grind
-    have hcons : Consistent ν β := by
-      intro j
-      have hj := hfeas j
-      dsimp only [minEffectLeafBwenProb] at hj
-      unfold minEffectLeafLo minEffectLeafHi at hj
-      cases hs : ν j with
-      | undec => exact absurd hs (hleaf j)
-      | fixed0 =>
-        simp only [hs] at hj
-        exact ⟨fun _ => by grind, fun hf => by cases hf⟩
-      | fixed1 =>
-        simp only [hs] at hj
-        have hne : (NodeState.fixed1 = NodeState.fixed0) = False := by decide
-        simp only [hne, ↓reduceIte] at hj
-        refine ⟨fun hf => (by cases hf), fun _ hz => ?_⟩
-        by_cases hsg : signs j = true
-        · simp only [hsg, ↓reduceIte] at hj; split at hj <;> grind
-        · simp only [hsg, Bool.false_eq_true, ↓reduceIte] at hj; split at hj <;> grind
-    have hmin : MinEffectFeas δ_min β := by
-      intro j
-      have hj := hfeas j
-      dsimp only [minEffectLeafBwenProb] at hj
-      unfold minEffectLeafLo minEffectLeafHi at hj
-      cases hs : ν j with
-      | undec => exact absurd hs (hleaf j)
-      | fixed0 =>
-        simp only [hs] at hj
-        exact Or.inl (by grind)
-      | fixed1 =>
-        simp only [hs] at hj
-        have hne : (NodeState.fixed1 = NodeState.fixed0) = False := by decide
-        simp only [hne, ↓reduceIte] at hj
-        right
-        rw [rat_abs_eq]
-        by_cases hsg : signs j = true
-        · simp only [hsg, ↓reduceIte] at hj; split at hj <;> split <;> grind
-        · simp only [hsg, Bool.false_eq_true, ↓reduceIte] at hj; split at hj <;> split <;> grind
+        · simp only [hsg, ↓reduceIte] at hj
+          have hge : δ_min ≤ β j ∧ P.lo j ≤ β j := by
+            by_cases h : P.lo j ≤ δ_min
+            · simp only [h, ↓reduceIte] at hj; exact ⟨hj.1, Rat.le_trans h hj.1⟩
+            · simp only [h, ↓reduceIte] at hj
+              exact ⟨Rat.le_trans (Rat.le_of_lt (Rat.not_le.mp h)) hj.1, hj.1⟩
+          have hpos : 0 < β j := r_lt_le hδ hge.1
+          exact ⟨⟨hge.2, hj.2⟩, ⟨fun h => (by cases h), fun _ => r_ne_pos hpos⟩,
+            Or.inr (by rw [rat_abs_eq, ite_eq_left (Rat.le_of_lt hpos)]; exact hge.1)⟩
+        · simp only [hsg, Bool.false_eq_true, ↓reduceIte] at hj
+          have hle : β j ≤ -δ_min ∧ β j ≤ P.hi j := by
+            by_cases h : -δ_min ≤ P.hi j
+            · simp only [h, ↓reduceIte] at hj; exact ⟨hj.2, Rat.le_trans hj.2 h⟩
+            · simp only [h, ↓reduceIte] at hj
+              exact ⟨Rat.le_trans hj.2 (Rat.le_of_lt (Rat.not_le.mp h)), hj.2⟩
+          have hneg : β j < 0 := r_le_lt hle.1 (r_neg_neg_lt hδ)
+          exact ⟨⟨hj.1, hle.2⟩, ⟨fun h => (by cases h), fun _ => r_ne_neg hneg⟩,
+            Or.inr (by
+              rw [rat_abs_eq, ite_eq_right (r_not_le hneg)]
+              have := Rat.neg_le_neg hle.1; rwa [Rat.neg_neg] at this)⟩
+    have hcons : Consistent ν β := fun j => (hcoord j).2.1
     have hobj_eq :
         P.primalL0Obj β = (minEffectLeafBwenProb P ν signs δ_min hbox).obj β + leafL0Const P ν := by
       unfold L0BwenProb.primalL0Obj BwenProblem.obj L0BwenProb.primalL0Coord leafL0Const
@@ -2044,32 +2093,29 @@ public theorem l0_min_effect_leaf_complete {m p : Nat} (P : L0BwenProb m p)
         refine finSum_congr fun j => ?_
         cases hs : ν j with
         | undec => exact absurd hs (hleaf j)
-        | fixed0 => have hz := (hcons j).1 hs; simp [hz]
-        | fixed1 => have hnz := (hcons j).2 hs; simp [hnz]
-      rw [finSum_congr (fun j => hpen j)] at *
-      grind
-    exact ⟨hbox_p, hcons, hmin, hobj_eq⟩
+        | fixed0 => simp [(hcons j).1 hs]
+        | fixed1 => simp [(hcons j).2 hs]
+      rw [hlam, finSum_congr (fun j => hpen j)]; ac_rfl
+    exact ⟨fun j => (hcoord j).1, hcons, fun j => (hcoord j).2.2, hobj_eq⟩
   · intro β hbox hcons hm j
     unfold minEffectLeafLo minEffectLeafHi
     cases hs : ν j with
     | undec => exact absurd hs (hleaf j)
-    | fixed0 =>
-      simp only [↓reduceIte]
-      have hz := (hcons j).1 hs; grind
+    | fixed0 => simp only [↓reduceIte, (hcons j).1 hs]; exact ⟨Rat.le_refl, Rat.le_refl⟩
     | fixed1 =>
-      have hne : (NodeState.fixed1 = NodeState.fixed0) = False := by decide
-      simp only [hne, ↓reduceIte]
-      have hnz := (hcons j).2 hs
+      simp only [reduceCtorEq, ↓reduceIte]
       rcases hm j with hz | hge
-      · exact absurd hz hnz
+      · exact absurd hz ((hcons j).2 hs)
       · rw [rat_abs_eq] at hge
         by_cases h0 : 0 ≤ β j
-        · simp only [h0, decide_true] at hge ⊢
-          have hbj := hbox j
-          split <;> exact ⟨by grind, by grind⟩
-        · simp only [h0, decide_false, Bool.false_eq_true] at hge ⊢
-          have hbj := hbox j
-          split <;> exact ⟨by grind, by grind⟩
+        · simp only [h0, ↓reduceIte, decide_true] at hge ⊢
+          by_cases h : P.lo j ≤ δ_min
+          · simp only [h, ↓reduceIte]; exact ⟨hge, (hbox j).2⟩
+          · simp only [h, ↓reduceIte]; exact hbox j
+        · simp only [h0, ↓reduceIte, decide_false, Bool.false_eq_true] at hge ⊢
+          by_cases h : -δ_min ≤ P.hi j
+          · simp only [h, ↓reduceIte]; exact ⟨(hbox j).1, r_le_neg hge⟩
+          · simp only [h, ↓reduceIte]; exact hbox j
 
 end
 
@@ -2092,7 +2138,7 @@ private theorem min_effect_signsplit_weak_duality {m p : Nat} (P : L0BwenProb m 
   have hprimal := (hcomplete.1 signs hbox β hfeas).2.2.2
   refine ⟨hbox, hprimal, fun θ => ?_⟩
   have hwd := (minEffectLeafBwenProb P ν signs δ_min hbox).bwen_weak_duality hfeas θ
-  grind
+  rw [hprimal]; exact r_add_le_r hwd _
 
 public section
 
@@ -2115,8 +2161,8 @@ public theorem l0_topm_min_effect_prune_signsplit {m p : Nat} {P : L0BwenProb m 
           U_M - ((minEffectLeafBwenProb P ν signs δ_min hbox).dualObj θ +
             leafL0Const P ν) ≤ tol)) :
     L0TopMMinEffectPoolInv P mode δ_min M pool tol rest := by
-  have ⟨hMpos, _, _⟩ := poolThreshold_eq_some_iff.mp hthresh
-  have hfull : pool.len = M := by have := hinv.1.1.1; omega
+  have ⟨hMpos, hge, hUeq⟩ := poolThreshold_eq_some_iff.mp hthresh
+  have hfull : pool.len = M := Nat.le_antisymm hinv.1.1.1 hge
   refine ⟨hinv.1, fun β hβ hmode hm => ?_⟩
   rcases hinv.2 β hβ hmode hm with hpool | ⟨b, hb, hcons⟩ | hcut
   · exact Or.inl hpool
@@ -2125,10 +2171,9 @@ public theorem l0_topm_min_effect_prune_signsplit {m p : Nat} {P : L0BwenProb m 
     · rcases min_effect_signsplit_weak_duality P b hleaf δ_min hδ hβ hcons hm with
         ⟨hbox, _, hwd⟩
       rcases hsigns (fun i => decide (0 ≤ β i)) with ⟨j, hinf⟩ | hdual
-      · exact False.elim (by have := hbox j; grind)
+      · exact False.elim (r_not_le hinf (hbox j))
       · rcases hdual hbox with ⟨θ, hprune⟩
-        have hw := hwd θ
-        exact Or.inr (Or.inr ⟨hfull, hMpos, by grind⟩)
+        exact Or.inr (Or.inr ⟨hfull, hMpos, hUeq ▸ r_sub_le_trans Rat.le_refl (hwd θ) hprune⟩)
     · exact Or.inr (Or.inl ⟨b, hrest, hcons⟩)
   · exact Or.inr (Or.inr hcut)
 
@@ -2160,10 +2205,9 @@ public theorem l0_topm_min_effect_close_leaf_pool_signsplit {m p : Nat} {P : L0B
       rcases min_effect_signsplit_weak_duality P b hleaf δ_min hδ hβ hcons hm with
         ⟨hbox, _, hwd⟩
       rcases hsigns (fun i => decide (0 ≤ β i)) with ⟨j, hinf⟩ | hdual
-      · exact False.elim (by have := hbox j; grind)
+      · exact False.elim (r_not_le hinf (hbox j))
       · rcases hdual hbox with ⟨θ, hgap⟩
-        have hw := hwd θ
-        exact Or.inl ⟨a, ha, hsupp, by grind⟩
+        exact Or.inl ⟨a, ha, hsupp, r_sub_le_trans Rat.le_refl (hwd θ) hgap⟩
     · exact Or.inr (Or.inl ⟨b, hrest, hcons⟩)
   · exact Or.inr (Or.inr hcut)
 
@@ -2213,25 +2257,24 @@ public theorem l0_topm_min_effect_close_leaf_signsplit {m p : Nat} {P : L0BwenPr
       · rcases min_effect_signsplit_weak_duality P b hleaf δ_min hδ hβ hcons hm with
           ⟨hbox, _, hwd⟩
         rcases hsigns (fun i => decide (0 ≤ β i)) with ⟨j, hinf⟩ | hdual
-        · exact False.elim (by have := hbox j; grind)
+        · exact False.elim (r_not_le hinf (hbox j))
         · rcases hdual hbox with ⟨θ, hgap | ⟨U_M, hthresh, hprune⟩⟩
-          · have hw := hwd θ
+          · have hgap' : P.primalL0Obj β_leaf - P.primalL0Obj β ≤ tol := by
+              rw [hobj_p]
+              exact r_sub_le_trans Rat.le_refl (hwd θ) (by rw [r_add_sub_add_r]; exact hgap)
             rcases hpool_cov with ⟨a, ha, hcons_a, hle_a⟩ | ⟨hfull', hMpos', hle_cut⟩
-            · have hsupp := consistent_leaf_suppEq hleaf hcons hcons_a
-              exact Or.inl ⟨a, ha, hsupp, by grind⟩
-            · exact Or.inr (Or.inr ⟨hfull', hMpos', by grind⟩)
-          · have hw := hwd θ
-            have ⟨hfull', hMpos', hle_last⟩ := hcut_mon U_M hthresh
-            exact Or.inr (Or.inr ⟨hfull', hMpos', by grind⟩)
+            · exact Or.inl ⟨a, ha, consistent_leaf_suppEq hleaf hcons hcons_a,
+                r_sub_le_trans hle_a Rat.le_refl hgap'⟩
+            · exact Or.inr (Or.inr ⟨hfull', hMpos', r_sub_le_trans hle_cut Rat.le_refl hgap'⟩)
+          · have ⟨hfull', hMpos', hle_last⟩ := hcut_mon U_M hthresh
+            exact Or.inr (Or.inr ⟨hfull', hMpos', r_sub_le_trans hle_last (hwd θ) hprune⟩)
       · exact Or.inr (Or.inl ⟨b, hrest, hcons⟩)
     · exact Or.inr (Or.inr hcut)
   by_cases hmode_p : CardFeas mode β_leaf
   · by_cases hex : ∃ a : Nat, a < pool.len ∧ suppEq β_leaf (pool.beta a)
     · rcases hex with ⟨a, ha, hsupp_a⟩
       have hcons_a : Consistent ν (pool.beta a) := by
-        intro j
-        have h1 := hcons_p j
-        have hs := hsupp_a j
+        intro j; have h1 := hcons_p j; have hs := hsupp_a j
         exact ⟨fun hf0 => hs.mp (h1.1 hf0), fun hf1 hz => h1.2 hf1 (hs.mpr hz)⟩
       by_cases hle : P.primalL0Obj β_leaf ≤ pool.pHi a
       · let e : TopMEntry p := ⟨β_leaf, P.primalL0Obj β_leaf⟩
@@ -2248,15 +2291,13 @@ public theorem l0_topm_min_effect_close_leaf_signsplit {m p : Nat} {P : L0BwenPr
         refine ⟨poolUpdateSameSupp pool a e, closeAt _ hupd (fun U_M hthresh => ?_)
           (Or.inl ⟨a', ha', hcons_a', hle_a'⟩)⟩
         have ⟨hMpos, hge, hUeq⟩ := poolThreshold_eq_some_iff.mp hthresh
-        have hfull : pool.len = M := by have := hinv.1.1.1; omega
-        have ⟨hlen_u, hlast_u⟩ :=
-          poolUpdateSameSupp_last_le hinv.1.1 a ha e hle hfull hMpos
-        exact ⟨hlen_u, hMpos, by grind⟩
+        have hfull : pool.len = M := Nat.le_antisymm hinv.1.1.1 hge
+        have ⟨hlen_u, hlast_u⟩ := poolUpdateSameSupp_last_le hinv.1.1 a ha e hle hfull hMpos
+        exact ⟨hlen_u, hMpos, hUeq ▸ hlast_u⟩
       · refine ⟨pool, closeAt pool hinv (fun U_M hthresh => ?_)
-          (Or.inl ⟨a, ha, hcons_a, by grind⟩)⟩
+          (Or.inl ⟨a, ha, hcons_a, Rat.le_of_lt (Rat.not_le.mp hle)⟩)⟩
         have ⟨hMpos, hge, hUeq⟩ := poolThreshold_eq_some_iff.mp hthresh
-        have hfull : pool.len = M := by have := hinv.1.1.1; omega
-        exact ⟨hfull, hMpos, by grind⟩
+        exact ⟨Nat.le_antisymm hinv.1.1.1 hge, hMpos, hUeq ▸ Rat.le_refl⟩
     · have hdist : ∀ a : Nat, a < pool.len → ¬ suppEq β_leaf (pool.beta a) :=
         fun a ha hs => hex ⟨a, ha, hs⟩
       by_cases hlt : pool.len < M
@@ -2264,8 +2305,7 @@ public theorem l0_topm_min_effect_close_leaf_signsplit {m p : Nat} {P : L0BwenPr
         have hins := l0_topm_min_effect_insert_distinct hinv e hbox_p hmode_p hmin_p
           Rat.le_refl hdist (Or.inl hlt)
         have htake_eq : (insertSorted e pool.entries).take M = insertSorted e pool.entries := by
-          apply List.take_of_length_le
-          rw [insertSorted_length]; unfold TopMPool.len at hlt; omega
+          apply List.take_of_length_le; rw [insertSorted_length]; exact Nat.succ_le_of_lt hlt
         have he_mem : e ∈ (poolInsertDistinct M pool e).entries := by
           unfold poolInsertDistinct; rw [htake_eq, insertSorted_mem]; exact Or.inl rfl
         rcases exists_getD_of_mem (poolInsertDistinct M pool e).entries (defaultTopMEntry p) he_mem
@@ -2276,20 +2316,18 @@ public theorem l0_topm_min_effect_close_leaf_signsplit {m p : Nat} {P : L0BwenPr
           unfold TopMPool.pHi; rw [hget]; exact Rat.le_refl
         refine ⟨poolInsertDistinct M pool e, closeAt _ hins (fun U_M hthresh => ?_)
           (Or.inl ⟨a', ha', hcons_a', hle_a'⟩)⟩
-        have ⟨_, hge, _⟩ := poolThreshold_eq_some_iff.mp hthresh
-        omega
-      · have hfull : pool.len = M := by have := hinv.1.1.1; omega
+        exact absurd hlt (Nat.not_lt.mpr (poolThreshold_eq_some_iff.mp hthresh).2.1)
+      · have hfull : pool.len = M := Nat.le_antisymm hinv.1.1.1 (Nat.le_of_not_lt hlt)
         by_cases hle : P.primalL0Obj β_leaf ≤ pool.pHi (M - 1)
         · let e : TopMEntry p := ⟨β_leaf, P.primalL0Obj β_leaf⟩
           have hins := l0_topm_min_effect_insert_distinct hinv e hbox_p hmode_p hmin_p
             Rat.le_refl hdist (Or.inr ⟨hfull, hM, hle⟩)
           have hM_eq : pool.entries.length = M := hfull
-          have hpos_len : 0 < pool.entries.length := by omega
           have hle_last' : e.pHi ≤ (pool.entries.getD (pool.entries.length - 1)
               (defaultTopMEntry p)).pHi := by rw [hM_eq]; exact hle
           have hexact : (insertSorted e pool.entries).take M =
               insertSorted e (pool.entries.take (M - 1)) := by
-            rw [← hM_eq]; exact insertSorted_take_exact e pool.entries hpos_len hle_last'
+            rw [← hM_eq]; exact insertSorted_take_exact e pool.entries (hM_eq ▸ hM) hle_last'
           have he_mem : e ∈ (poolInsertDistinct M pool e).entries := by
             unfold poolInsertDistinct; rw [hexact, insertSorted_mem]; exact Or.inl rfl
           rcases exists_getD_of_mem (poolInsertDistinct M pool e).entries (defaultTopMEntry p)
@@ -2302,23 +2340,22 @@ public theorem l0_topm_min_effect_close_leaf_signsplit {m p : Nat} {P : L0BwenPr
             (Or.inl ⟨a', ha', hcons_a', hle_a'⟩)⟩
           have ⟨_, _, hUeq⟩ := poolThreshold_eq_some_iff.mp hthresh
           have ⟨hlen_i, hlast_i⟩ := poolInsertDistinct_last_le hinv.1.1 e hfull hM hle
-          exact ⟨hlen_i, hM, by grind⟩
+          exact ⟨hlen_i, hM, hUeq ▸ hlast_i⟩
         · refine ⟨pool, closeAt pool hinv (fun U_M hthresh => ?_)
-            (Or.inr ⟨hfull, hM, by grind⟩)⟩
+            (Or.inr ⟨hfull, hM, Rat.le_of_lt (Rat.not_le.mp hle)⟩)⟩
           have ⟨_, _, hUeq⟩ := poolThreshold_eq_some_iff.mp hthresh
-          exact ⟨hfull, hM, by grind⟩
+          exact ⟨hfull, hM, hUeq ▸ Rat.le_refl⟩
   · refine ⟨pool, hinv.1, fun β hβ hmode hm => ?_⟩
     rcases hinv.2 β hβ hmode hm with hpool | ⟨b, hb, hcons⟩ | hcut
     · exact Or.inl hpool
     · simp only [List.mem_cons] at hb
       rcases hb with rfl | hrest
       · exfalso
-        have hsupp := consistent_leaf_suppEq hleaf hcons hcons_p
-        have hcnt := suppEq_supportCount hsupp
+        have hcnt := suppEq_supportCount (consistent_leaf_suppEq hleaf hcons hcons_p)
         apply hmode_p
         cases mode with
-        | atMost q => unfold CardFeas at hmode ⊢; omega
-        | exact q => unfold CardFeas at hmode ⊢; omega
+        | atMost q => unfold CardFeas at hmode ⊢; rwa [← hcnt]
+        | exact q => unfold CardFeas at hmode ⊢; rwa [← hcnt]
       · exact Or.inr (Or.inl ⟨b, hrest, hcons⟩)
     · exact Or.inr (Or.inr hcut)
 
@@ -2366,8 +2403,9 @@ public theorem l0_topm_min_effect_rashomon_opt {m p : Nat} {P : L0BwenProb m p}
     rcases hinv.2 β hβ hmode hm with ⟨a, ha, hs, _⟩ | ⟨_, hmem, _⟩ | ⟨hfull, hMpos, hcut⟩
     · exact False.elim (hnot a ha hs)
     · simp at hmem
-    · have hobj := (hinv.1.1.2.1 (M - 1) (by omega)).2.2
-      exact ⟨hfull, hMpos, hcut, by grind⟩
+    · have hobj := (hinv.1.1.2.1 (M - 1)
+        (by rw [hfull]; exact Nat.sub_lt hMpos Nat.zero_lt_one)).2.2
+      exact ⟨hfull, hMpos, hcut, r_sub_le_trans hobj Rat.le_refl hcut⟩
   · intro a ha β hβ hmode hm hsupp
     have hobj_a := (hinv.1.1.2.1 a ha).2.2
     rcases hinv.2 β hβ hmode hm with ⟨b, hb, hsb, hgap⟩ | ⟨_, hmem, _⟩ | ⟨hfull, hMpos, hcut⟩
@@ -2377,23 +2415,25 @@ public theorem l0_topm_min_effect_rashomon_opt {m p : Nat} {P : L0BwenProb m p}
         · exfalso
           exact hinv.1.1.2.2.1 a b ha hb heq (suppEq_trans (suppEq_symm hsupp) hsb)
       subst hab
-      exact ⟨hgap, by grind⟩
+      exact ⟨hgap, r_sub_le_trans hobj_a Rat.le_refl hgap⟩
     · simp at hmem
-    · have hsort := hinv.1.1.2.2.2 a (M - 1) (by omega) (by omega)
-      exact ⟨by grind, by grind⟩
+    · have hsort := hinv.1.1.2.2.2 a (M - 1) (Nat.le_sub_one_of_lt (hfull ▸ ha))
+        (by rw [hfull]; exact Nat.sub_lt hMpos Nat.zero_lt_one)
+      have hgap := r_sub_le_trans hsort Rat.le_refl hcut
+      exact ⟨hgap, r_sub_le_trans hobj_a Rat.le_refl hgap⟩
   · intro f hf hdistinct
     have hle := hinv.1.1.1
     by_cases heq : pool.len = M
     · exact heq
     · exfalso
-      have hlt : pool.len < M := by omega
+      have hlt : pool.len < M := Nat.lt_of_le_of_ne hle heq
       have hmap : ∀ i : Fin M, ∃ a : Fin pool.len, suppEq (f i) (pool.beta a.val) := by
         intro i
         rcases hinv.2 (f i) (hf i).1 (hf i).2.1 (hf i).2.2 with
           ⟨a, ha, hs, _⟩ | ⟨_, hmem, _⟩ | ⟨hfull, _, _⟩
         · exact ⟨⟨a, ha⟩, hs⟩
         · simp at hmem
-        · omega
+        · exact absurd hfull heq
       let g : Fin M → Fin pool.len := fun i => Classical.choose (hmap i)
       have hg : ∀ i : Fin M, suppEq (f i) (pool.beta (g i).val) :=
         fun i => Classical.choose_spec (hmap i)

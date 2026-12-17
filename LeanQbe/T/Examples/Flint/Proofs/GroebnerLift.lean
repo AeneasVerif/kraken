@@ -47,21 +47,6 @@ open LeanQbe.T.Examples.Flint.Src.Groebner
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {t : Ty} {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs}
-    (h : loadVal m t p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {t : Ty} {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs}
-    (h : storeOk m t p) (hk : wp Γ Q X k (storeMem m t p v)) :
-    wp Γ Q X (.store (t := t) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {t : Ty} {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs}
-    (h : storeOk m t p) (hk : wp Γ Q X k (storeMem m t p v)) :
-    wp Γ Q X (.store (t := t) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
 public section
 
 private theorem liftVar_isCanonical_local (p : FmpzMpoly) (hp : mpolyIsCanonical p) :

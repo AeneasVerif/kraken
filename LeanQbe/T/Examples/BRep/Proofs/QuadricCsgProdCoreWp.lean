@@ -22,6 +22,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.10 Core WP Proofs for Track `T2a` (`P6-5`) `QuadricCsgProd`
@@ -52,6 +53,8 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.QuadricCsgProd
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv64_ofInt_toInt_eq_b3 bv64_ofNat_eq_ofInt_qc
+  bv64_zero_sub_ofInt_b3 int_sq_nonneg ofNat64_toNat_eq)
 
 /-! ## 1. Shared Load/Store, BitVec, Range, & Separation-Logic Helpers -/
 public structure QcHoldQ (P : Prop) : Prop where val : P
@@ -154,18 +157,9 @@ public theorem bv64_ofInt_sub_qc (a b : Int) :
   apply BitVec.eq_of_toInt_eq
   rw [BitVec.toInt_sub, BitVec.toInt_ofInt, BitVec.toInt_ofInt, BitVec.toInt_ofInt]
   simp only [Int.bmod_def]; omega
-private theorem bv64_zero_sub_ofInt_qc (a : Int) :
-    0#64 - BitVec.ofInt 64 a = BitVec.ofInt 64 (-a) := by
-  have h0 : (0#64 : BitVec 64) = BitVec.ofInt 64 0 := rfl; rw [h0, bv64_ofInt_sub_qc]; simp
 public theorem bv64_neg_ofInt_qc (a : Int) : -(BitVec.ofInt 64 a) = BitVec.ofInt 64 (-a) := by
   have h : -(BitVec.ofInt 64 a) = 0#64 - BitVec.ofInt 64 a := by simp
-  rw [h, bv64_zero_sub_ofInt_qc]
-private theorem bv64_ofInt_toInt_eq_qc (x : BitVec 64) : BitVec.ofInt 64 x.toInt = x :=
-  BitVec.ofInt_toInt
-private theorem bv64_ofNat_toNat_eq_qc (x : BitVec 64) : BitVec.ofNat 64 x.toNat = x :=
-  BitVec.eq_of_toNat_eq (bv64_ofNat_toNat_qc x.isLt)
-private theorem bv64_ofNat_eq_ofInt_qc (n : Nat) : BitVec.ofNat 64 n = BitVec.ofInt 64 (n : Int) :=
-  BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, BitVec.toNat_ofInt]; omega)
+  rw [h, bv64_zero_sub_ofInt_b3]
 private theorem bv64_shift_le_iff_qc {v : Int} (hv : qcsgInI64Range v) {B : Nat} (hB : B < 2 ^ 60) :
     ((BitVec.ofInt 64 v).toNat + B) % 2 ^ 64 ≤ 2 * B ↔ (-(B : Int) ≤ v ∧ v ≤ (B : Int)) := by
   have h := bv64_ofInt_toNat_int_qc hv; unfold qcsgInI64Range at hv; split at h
@@ -341,8 +335,6 @@ public theorem fail2_eval_post {P : Prop} {v : Int} {Q : Cont [i64]} {m : Mem 64
   hQ.val 2#64 (Or.inr (Or.inr (Or.inr rfl))) (fail2_ne2_iff_qc hN) (fun h => absurd rfl h)
 
 /-! ## 2. Analytic Surface Validator, Sign/Grad Evaluators, & Point-in-Solid WP (`1`–`4`) -/
-private theorem qc_sq_nonneg (a : Int) : 0 ≤ a * a :=
-  if h : 0 ≤ a then Int.mul_nonneg h h else Int.mul_nonneg_of_nonpos_of_nonpos (by omega) (by omega)
 private theorem qcsg_int_sign_cases (v : Int) :
     qcsgIntSign v = -1 ∨ qcsgIntSign v = 0 ∨ qcsgIntSign v = 1 := by
   unfold qcsgIntSign
@@ -381,7 +373,7 @@ public theorem qc_mul_le {a b A B : Int} (ha : -A ≤ a ∧ a ≤ A) (hb : -B �
   have _ := Int.mul_nonneg (a := A + a) (b := B - b) (by omega) (by omega)
   constructor <;> grind
 public theorem qc_sq_le {a A : Int} (ha : -A ≤ a ∧ a ≤ A) : 0 ≤ a * a ∧ a * a ≤ A * A :=
-  ⟨qc_sq_nonneg a, by
+  ⟨int_sq_nonneg a, by
     have _ := Int.mul_nonneg (a := A - a) (b := A + a) (by omega) (by omega); grind⟩
 public theorem qc_norm3_le {a b c A : Int} (ha : -A ≤ a ∧ a ≤ A) (hb : -A ≤ b ∧ b ≤ A)
     (hc : -A ≤ c ∧ c ≤ A) : 0 ≤ a * a + b * b + c * c ∧ a * a + b * b + c * c ≤ 3 * (A * A) := by
@@ -759,8 +751,8 @@ public theorem brep_qcsg_eval_surf_sign_wp (Γ : Env)
       have hAllOk : QcsgSurfOk s ∧ qcsgInEvalBound xBv.toInt ∧ qcsgInEvalBound yBv.toInt ∧
           qcsgInEvalBound zBv.toInt := ⟨hSOk, hxOk, hyOk, hzOk⟩
       have hRawR := qcsg_surfEvalRaw_in_i64 hSOk hxOk hyOk hzOk; have hR0 := qc_i64_zero
-      have hXEq := (bv64_ofInt_toInt_eq_qc xBv).symm; have hYEq := (bv64_ofInt_toInt_eq_qc yBv).symm
-      have hZEq := (bv64_ofInt_toInt_eq_qc zBv).symm
+      have hXEq := (bv64_ofInt_toInt_eq_b3 xBv).symm; have hYEq := (bv64_ofInt_toInt_eq_b3 yBv).symm
+      have hZEq := (bv64_ofInt_toInt_eq_b3 zBv).symm
       have hXti := bv64_ofInt_toInt_qc (bv64_toInt_inRange_qc xBv)
       have hYti := bv64_ofInt_toInt_qc (bv64_toInt_inRange_qc yBv)
       have hZti := bv64_ofInt_toInt_qc (bv64_toInt_inRange_qc zBv)
@@ -904,9 +896,9 @@ public theorem brep_qcsg_eval_surf_grad_wp (Γ : Env)
     ftactic =>
       have hNe2 : sgnV ≠ 2#64 := by assumption
       have hAllOk := hIff.mp hNe2; have ⟨hSOk, hxOk, hyOk, hzOk⟩ := hAllOk
-      have hXEq : xBv = BitVec.ofInt 64 xBv.toInt := (bv64_ofInt_toInt_eq_qc xBv).symm
-      have hYEq : yBv = BitVec.ofInt 64 yBv.toInt := (bv64_ofInt_toInt_eq_qc yBv).symm
-      have hZEq : zBv = BitVec.ofInt 64 zBv.toInt := (bv64_ofInt_toInt_eq_qc zBv).symm
+      have hXEq : xBv = BitVec.ofInt 64 xBv.toInt := (bv64_ofInt_toInt_eq_b3 xBv).symm
+      have hYEq : yBv = BitVec.ofInt 64 yBv.toInt := (bv64_ofInt_toInt_eq_b3 yBv).symm
+      have hZEq : zBv = BitVec.ofInt 64 zBv.toInt := (bv64_ofInt_toInt_eq_b3 zBv).symm
       let g := qcsgEvalSurfGrad s xBv.toInt yBv.toInt zBv.toInt
       have hSgnEq : sgnV = BitVec.ofInt 64 g.sign := by
         have hv := hVal hNe2
@@ -1085,9 +1077,9 @@ public theorem brep_qcsg_point_in_analytic_solid_wp (Γ : Env)
   rintro ⟨surfsPtr, nSurfsBv, xBv, yBv, zBv, ⟨⟩⟩ m Q X ⟨surfs, hArr, hNS, hQ0⟩
   have hQ : QcHoldQ _ := ⟨hQ0⟩; clear hQ0; have hLenLt := hArr.1
   have h0N : (0 : BitVec 64).toNat = 0 := rfl; have hMaxN : (4096 : BitVec 64).toNat = 4096 := rfl
-  have hXEq : xBv = BitVec.ofInt 64 xBv.toInt := (bv64_ofInt_toInt_eq_qc xBv).symm
-  have hYEq : yBv = BitVec.ofInt 64 yBv.toInt := (bv64_ofInt_toInt_eq_qc yBv).symm
-  have hZEq : zBv = BitVec.ofInt 64 zBv.toInt := (bv64_ofInt_toInt_eq_qc zBv).symm
+  have hXEq : xBv = BitVec.ofInt 64 xBv.toInt := (bv64_ofInt_toInt_eq_b3 xBv).symm
+  have hYEq : yBv = BitVec.ofInt 64 yBv.toInt := (bv64_ofInt_toInt_eq_b3 yBv).symm
+  have hZEq : zBv = BitVec.ofInt 64 zBv.toInt := (bv64_ofInt_toInt_eq_b3 zBv).symm
   unfold Func.wp brep_qcsg_point_in_analytic_solid_body
   sym =>
     fsteps_nogrp

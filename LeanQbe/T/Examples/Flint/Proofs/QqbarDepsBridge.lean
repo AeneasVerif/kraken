@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Flint.Spec.QqbarFull
 public import LeanQbe.T.Examples.Flint.Spec.FmpqMatFull
 public import LeanQbe.T.Examples.Flint.Spec.FmpzPolyFull
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRefine
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Examples.Flint.Proofs.QqbarFactor
 import LeanQbe.T.Examples.Flint.Proofs.QqbarSqfree
 import LeanQbe.T.Examples.Flint.Proofs.QqbarQuad
@@ -67,21 +68,6 @@ open LeanQbe.T.Examples.Flint.Src.FmpzPoly
 open LeanQbe.T.Examples.Flint.Src.Qqbar
 open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.QqbarDeps
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
 
 @[expose] public section
 
@@ -1170,7 +1156,6 @@ theorem fmpz_poly_evaluate_fmpq_cap_wp (Γ : Env)
 
 #assert_std3 fmpz_poly_evaluate_fmpq_cap_wp
 
-
 /-! ## 5. Domain-Preserving Wrappers for `power_sums_naive`, `power_sums_to_poly`, `mulmod_monic` -/
 
 private theorem qdb_bi_dom {pool0 : BitVec 64} {st0 st' : PoolState} {mR0 m0 m' : Mem 64}
@@ -1884,7 +1869,6 @@ private theorem comp_pow_deg1_ptrs_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
       exact hJ reH m2 ⟨st2, hwf2, PoolState.Extends.trans hExt1 hExt12, hreRes,
         fperm% hm2M⟩
 
-
 private theorem comp_pow_binpow_dom_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
     (hMulModA : Γ.Has "fmpz_poly_mulmod_monic" fmpzPolyMulmodMonicInplaceADomSpecMod)
     (hMulModSq : Γ.Has "fmpz_poly_mulmod_monic" fmpzPolyMulmodMonicSqDomSpecMod)
@@ -2136,8 +2120,6 @@ private theorem comp_pow_binpow_dom_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
   · exact hJ 1#64 e m0 ⟨st1, accWs0, pwrWs0, accZ0, pwrZ0, 0, 1, hwf1, hExt1,
       PoolState.Extends.refl st1, Or.inr rfl, haccL0, hpwrL0,
       fun _ => ⟨haccZL0, hpwrZL0, haccDen0, hpwrDen0, by simp, hEvAcc0, fun _ => hEvPwr0⟩, hm0⟩
-
-
 
 theorem fmpz_poly_composed_pow_monic_ptrs_wp (Γ : Env)
     (hNegOom : Γ.Has "bi_neg" biNegOomSpec) (hPow : Γ.Has "fmpz_poly_pow_bi" fmpzPolyPowBiSpec)

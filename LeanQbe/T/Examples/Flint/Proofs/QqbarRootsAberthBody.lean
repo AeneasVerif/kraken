@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Flint.Spec.QqbarRootsFull
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsMath
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsHeap
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsSturmCore
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -45,8 +46,6 @@ open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Src.QqbarRoots
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext
 
-private theorem qa_mul8_le64 {n : Nat} (h : n < 2 ^ 58) : 8 * n ≤ 2 ^ 64 :=
-  Nat.le_of_lt (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide))
 private theorem qa_mul8_lt64 {n : Nat} (h : n < 2 ^ 54) : 8 * n < 2 ^ 64 :=
   Nat.lt_trans (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide)
 private theorem qa_mul80_lt64 {n : Nat} (h : n < 2 ^ 54) : 80 * n < 2 ^ 64 :=
@@ -56,8 +55,6 @@ private theorem qa_mul104_lt64 {n : Nat} (h : n < 2 ^ 54) : 104 * n < 2 ^ 64 :=
 private theorem qa_add1_lt54 {x : BitVec 64} {n : Nat} (hle : x.toNat ≤ n) (hn : n < 2 ^ 54) :
     (x + 1#64).toNat = x.toNat + 1 :=
   q_bv64_add1_toNat (Nat.lt_trans (Nat.succ_lt_succ (Nat.lt_of_le_of_lt hle hn)) (by decide))
-private theorem qa_sub_succ_lt {n k : Nat} (h : k < n) : n - (k + 1) < n - k :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self k)
 private theorem qa_creal_mul_zero (c : CReal) : c * (0 : CReal) = 0 := by
   have hz : c * 0 + c * 0 = c * 0 := by rw [← CReal.mul_add, CReal.add_zero]
   simpa [CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero] using congrArg (· + -(c * 0)) hz
@@ -165,10 +162,10 @@ theorem qa_fmpzPolyAt_memDom {p cPtr : BitVec 64} {P : FmpzPoly}
   have hHr : region p 24 mH := qa_cells3_to_region24 hH
   have hAr : region cPtr (8 * (hs.length + tail.length)) mA := by
     have hlen : (hs ++ tail).length = hs.length + tail.length := List.length_append
-    simpa [hlen] using array64_to_region (hlen.symm ▸ qa_mul8_le64 hlt) hA
+    simpa [hlen] using array64_to_region (hlen.symm ▸ fk_mul8_le64 hlt) hA
   intro k
   rw [← hu, union_eq, mem_union_iff, region_to_memDom (by decide) hHr k,
-    region_to_memDom (qa_mul8_le64 hlt) hAr k]
+    region_to_memDom (fk_mul8_le64 hlt) hAr k]
 
 theorem qa_withDom_sep_pack {P Q : Mem 64 → Prop} {d1 d2 : BitVec 64 → Prop}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (WithDom P d1 ⋆ WithDom Q d2 ⋆ R) m) :
@@ -387,10 +384,10 @@ theorem qa_fmpzPolyBufAt_unpack {p : BitVec 64} {n : Nat} {ws : List (BitVec 64)
       cell64 (p + 16#64) (BitVec.ofNat 64 ws.length)) ⋆ array64 cPtr ws) m1 := fperm% hsep
   obtain ⟨mH, mA, huHA, hdHA, hH, hA⟩ := sep_iff.mp h0
   have hHr : region p 24 mH := qa_cells3_to_region24 hH
-  have hAr : region cPtr (8 * ws.length) mA := array64_to_region (qa_mul8_le64 hlt) hA
+  have hAr : region cPtr (8 * ws.length) mA := array64_to_region (fk_mul8_le64 hlt) hA
   have hdEq : ∀ k, d k ↔ inRange p 24 k ∨ inRange cPtr (8 * ws.length) k := fun k => by
     rw [← hdom k, ← huHA, union_eq, mem_union_iff,
-      region_to_memDom (by decide) hHr k, region_to_memDom (qa_mul8_le64 hlt) hAr k]
+      region_to_memDom (by decide) hHr k, region_to_memDom (fk_mul8_le64 hlt) hAr k]
   exact ⟨cPtr, hle, hlt, hdEq, fperm% (sep_iff.mpr ⟨m1, m2, hu, hd, hsep, hR⟩)⟩
 
 theorem qa_pack_qqbarIsoAt_withDom {st : PoolState} {p cPtr : BitVec 64}
@@ -490,14 +487,14 @@ theorem qa_region_to_array64_sep (n : Nat) (p : BitVec 64) (hlt : n < 2 ^ 58)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (region p (8 * n) ⋆ R) m) :
     ∃ ws : List (BitVec 64), ws.length = n ∧ (array64 p ws ⋆ R) m := by
   obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
-  obtain ⟨ws, hlen, harr⟩ := region_to_array64 (k := n) (qa_mul8_le64 hlt) h1
+  obtain ⟨ws, hlen, harr⟩ := region_to_array64 (k := n) (fk_mul8_le64 hlt) h1
   exact ⟨ws, hlen, sep_iff.mpr ⟨m1, m2, hu, hd, harr, h2⟩⟩
 
 theorem qa_array64_to_region_sep {p : BitVec 64} {ws : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64} (hlt : ws.length < 2 ^ 58)
     (hm : (array64 p ws ⋆ R) m) : (region p (8 * ws.length) ⋆ R) m := by
   obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
-  exact sep_iff.mpr ⟨m1, m2, hu, hd, array64_to_region (qa_mul8_le64 hlt) h1, h2⟩
+  exact sep_iff.mpr ⟨m1, m2, hu, hd, array64_to_region (fk_mul8_le64 hlt) h1, h2⟩
 
 theorem qa_fmpzPolyBufAt_pack_atCap {st : PoolState} {p cPtr : BitVec 64}
     {P : FmpzPoly} {hs : List (BitVec 64)} {d : BitVec 64 → Prop}
@@ -657,7 +654,6 @@ theorem qa_append_iso_withDom {st : PoolState} {p : BitVec 64}
   exact sep_mono (fun m0 ⟨h1, h2⟩ => ⟨fperm%
     ((qqbarIsoArrayAt_append_one rs p r (R := emp) (m := m0)).mp (fperm% h1)), h2⟩) hP1
 
-
 /-! ## Factored Phase Helpers for `qqbar_roots_fmpq_poly` -/
 
 @[expose] def QaRootsPost (ctxPtr polyPtr arbPtr poolPtr arenaPtr scrPtr rootsPtr pPtr : BitVec 64)
@@ -782,7 +778,7 @@ theorem qa_sort_roots_wp {Γ : Env}
       · rintro _ mExJ ⟨stE, rsE, hrsELen, hCertE, hwfE, hExt0E, hmExJ⟩
         have hidx1' := qa_add1_lt54 (Nat.le_trans hidxLe hdCap) hcapLt
         fsteps_straight
-        exact hBackIdx (idx + 1#64) mExJ (hidx1' ▸ qa_sub_succ_lt hidxNat)
+        exact hBackIdx (idx + 1#64) mExJ (hidx1' ▸ fk_sub_dec hidxNat)
           ⟨stE, rsE, hidx1' ▸ Nat.le_add_left 1 _, hidx1' ▸ hidxNat,
            hrsELen, hCertE, hwfE, hExt0E, hmExJ⟩
       · intro _ hJ24
@@ -1116,7 +1112,7 @@ private theorem qa_init_complex_elem_wp {rs : List Ty} {Γ : Env}
     have hk1 := qa_add1_lt54
       (Nat.le_trans (Nat.le_of_lt hkNat) (Nat.le_trans (Nat.sub_le _ _) hdCap)) hcapLt
     fsteps_straight
-    refine hBackK iN okN (k + 1#64) mN (hk1 ▸ qa_sub_succ_lt hkNat)
+    refine hBackK iN okN (k + 1#64) mN (hk1 ▸ fk_sub_dec hkNat)
       ⟨stN, arN, dRootsN, hokN01, hk1 ▸ hkNat,
        hwfN, hExt0N, harN, hExtAr0N, hCons0N, fun h1 => ?_, fun h0 => fperm% [ctxAt] (hNFl h0)⟩
     obtain ⟨Pnew, hdenPbN, hmNOk⟩ := hNOk h1
@@ -1174,7 +1170,7 @@ private theorem qa_init_complex_elem_wp {rs : List Ty} {Γ : Env}
           have hi1 := qa_add1_lt54 hiLe hplen54
           have htk' := q_list_take_set_eq htkC hiPb rfl hiWsC
           dsimp only [lift2, Arg.val]; fsteps_straight
-          exact hBackCp (i + 1#64) _ (hi1 ▸ qa_sub_succ_lt hiNat)
+          exact hBackCp (i + 1#64) _ (hi1 ▸ fk_sub_dec hiNat)
             ⟨wsC.set i.toNat (wsPb[i.toNat]'hiPb),
               hi1 ▸ hiNat, by simp [hwsCL], by rw [hi1]; exact htk', fperm% hmSt⟩
         · have hiEq : i.toNat = plen := Nat.le_antisymm hiLe (hplenBv ▸ higeC)
@@ -1713,7 +1709,7 @@ private theorem qa_filter_aberth_loop_wp {rs : List Ty} {Γ : Env}
     · rintro _ okN ocN mN hInv
       have hkF1 := qa_add1_lt54 hkFLe hd54
       fsteps_straight
-      exact hBackF okN ocN (kF + 1#64) mN (hkF1 ▸ qa_sub_succ_lt hkFNat)
+      exact hBackF okN ocN (kF + 1#64) mN (hkF1 ▸ fk_sub_dec hkFNat)
         ⟨hkF1 ▸ hkFNat, by rw [hkF1]; exact hInv⟩
     · intro _ hJ24f
       have hArbF := qqbarCtxPtrs_to_arbCtx (fperm% [ctxAt] hmF1 :
@@ -2033,7 +2029,7 @@ theorem qa_run_aberth_branch_wp {rs : List Ty} {Γ : Env}
           have hiC1 := qa_add1_lt54 hiCLe hplen54
           have htk' := q_list_take_set_eq htkC hiPb rfl hiWsC
           dsimp only [lift2, Arg.val]; fsteps_straight
-          exact hBackC (iC + 1#64) _ (hiC1 ▸ qa_sub_succ_lt hiCNat)
+          exact hBackC (iC + 1#64) _ (hiC1 ▸ fk_sub_dec hiCNat)
             ⟨wsC.set iC.toNat (wsPb[iC.toNat]'hiPb),
               hiC1 ▸ hiCNat, by simp [hwsCL], by rw [hiC1]; exact htk', fperm% hmSt⟩
         · have hiCEq : iC.toNat = plen := Nat.le_antisymm hiCLe (hplenBv ▸ hiCGe)

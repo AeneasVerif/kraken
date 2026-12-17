@@ -50,37 +50,6 @@ open LeanQbe.T.Examples.Flint.Src.FmpzMpoly
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_ld32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : BitVec 32} {k : Val i32 → Expr Val Cont rs}
-    (h : loadVal m i32 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i32 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (hok : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨hok, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (hok : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨hok, hk⟩
-
-private theorem wp_st32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : BitVec 32} {k : Expr Val Cont rs}
-    (hok : storeOk m i32 p) (hk : wp Γ Q X k (storeMem m i32 p v)) :
-    wp Γ Q X (.store (t := i32) (Arg.var v) (Arg.var p) k) m := ⟨hok, hk⟩
-
-private theorem qc_bv_add1_lt {i : BitVec 64} {n : Nat}
-    (hlt : i.toNat < n) (hn : n < 2 ^ 56) : (i + 1#64).toNat = i.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-    Nat.mod_eq_of_lt (Nat.lt_trans (Nat.succ_lt_succ hlt) (Nat.lt_trans (Nat.succ_lt_succ hn)
-      (by decide)))]
-
 private theorem mpolyAtCap_wd_mono {s1 s2 : PoolState} {p : BitVec 64} {P : FmpzMpoly}
     {al : Nat} {d : BitVec 64 → Prop} {m : Mem 64} (hExt : s1.Extends s2)
     (h : WithDom (FmpzMpolyAtCap s1 p P al) d m) : WithDom (FmpzMpolyAtCap s2 p P al) d m :=
@@ -959,7 +928,7 @@ theorem q_canon_branch5a_wp_rel (Rel : FmpzMpolyQ → FmpzMpolyQ → Prop)
               hiLtApp (by fperm hmSc1 : (array64 cQ1 (csS ++ cTailQ1) ⋆ _) mSc1)
             rw [List.set_append_left (h := hiLtCs)] at hmSc2
             have hi1 : (i + 1#64).toNat = i.toNat + 1 :=
-              qc_bv_add1_lt hiLt (Nat.lt_of_le_of_lt (hlenQ1 ▸ halQ1 ▸ Nat.le_add_right _ _) hltQ1)
+              fk_add1_56 hiLt (Nat.lt_of_le_of_lt (hlenQ1 ▸ halQ1 ▸ Nat.le_add_right _ _) hltQ1)
             fsep_apply! [mpolyAtCap_wd_mono hExtSS1] at hmSc2
             fsteps_straight; refine wp_ld hldCQ1 ?_; fsteps_straight; dsimp only
             refine wp_st hstSc ?_; fsteps_straight
@@ -1760,7 +1729,7 @@ theorem q_canon_branch5b_wp_rel (Rel : FmpzMpolyQ → FmpzMpolyQ → Prop)
               hiLtApp (by fperm hmSc1 : (array64 cQ2 (csS ++ cTailQ2) ⋆ _) mSc1)
             rw [List.set_append_left (h := hiLtCs)] at hmSc2
             have hi1 : (i + 1#64).toNat = i.toNat + 1 :=
-              qc_bv_add1_lt hiLt (Nat.lt_of_le_of_lt (hlenQ2 ▸ halQ2 ▸ Nat.le_add_right _ _) hltQ2)
+              fk_add1_56 hiLt (Nat.lt_of_le_of_lt (hlenQ2 ▸ halQ2 ▸ Nat.le_add_right _ _) hltQ2)
             fsep_apply! [mpolyAtCap_wd_mono hExtSS1] at hmSc2
             fsteps_straight; refine wp_ld hldCQ1 ?_; fsteps_straight; dsimp only
             refine wp_st hstSc ?_; fsteps_straight
@@ -1932,7 +1901,7 @@ private theorem qc_exp_idx_info {i v : BitVec 64} {n al nv : Nat}
     Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_left _ (by decide : 0 < 4)) hbytes
   have hmul64 : i.toNat * nv < 2 ^ 64 :=
     Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hidxLt) halnv64
-  refine ⟨qc_bv_add1_lt hiLt (Nat.lt_of_le_of_lt hnAl hal56), ?_, hidxLt, h1⟩
+  refine ⟨fk_add1_56 hiLt (Nat.lt_of_le_of_lt hnAl hal56), ?_, hidxLt, h1⟩
   rw [BitVec.toNat_add, BitVec.toNat_mul, hnvNat, Nat.mod_eq_of_lt hmul64,
     Nat.mod_eq_of_lt (Nat.lt_trans hidxLt halnv64)]
 
@@ -2293,7 +2262,7 @@ theorem q_canon_phase3_wp_rel (Rel : FmpzMpolyQ → FmpzMpolyQ → Prop)
                       hesDLen (hXvDnv ▸ hbytesD) (by fperm hflD) i hi2Lt
                     have hevNat := q_canon_phase3_exp_toNat hXvDnv hvLt hlenED hu32D i.toNat hi2Lt
                     have hi21 : (i + 1#64).toNat = i.toNat + 1 :=
-                      qc_bv_add1_lt hi2Lt (Nat.lt_of_le_of_lt hnAlD hltD)
+                      fk_add1_56 hi2Lt (Nat.lt_of_le_of_lt hnAlD hltD)
                     fsteps_straight; refine wp_ld hldED ?_; fsteps_straight; refine wp_ld32 hldEv ?_
                     fjoin_vars (inv := fun minE2' m2' =>
                       m2' = mv ∧ (∀ t ∈ Xv.num.terms, minE2'.toNat ≤ t.exp.getD v.toNat 0) ∧
@@ -2337,7 +2306,7 @@ theorem q_canon_phase3_wp_rel (Rel : FmpzMpolyQ → FmpzMpolyQ → Prop)
                   hesNLen (hXvnv ▸ hbytesN) (by fperm hflD) i hi1Lt
                 have hevNat := q_canon_phase3_exp_toNat hXvnv hvLt hlenEN hu32N i.toNat hi1Lt
                 have hi11 : (i + 1#64).toNat = i.toNat + 1 :=
-                  qc_bv_add1_lt hi1Lt (Nat.lt_of_le_of_lt hnAlN hltN)
+                  fk_add1_56 hi1Lt (Nat.lt_of_le_of_lt hnAlN hltN)
                 fsteps_straight; refine wp_ld hldEN ?_; fsteps_straight; refine wp_ld32 hldEv ?_
                 fjoin_vars (inv := fun minE' m1' =>
                   m1' = mv ∧ ∀ j (hj : j < i.toNat + 1),

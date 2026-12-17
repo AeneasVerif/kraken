@@ -21,7 +21,7 @@ import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
-import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.10 Core WP Proofs for Phase 5a 3D Polyhedral BSP/Nef (`BRep/Proofs/Bsp3DCoreWp.lean`)
@@ -50,6 +50,10 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.Bsp3D
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv64_add_stride bv64_eq0_nat_b3
+  bv64_ofInt_add_bz bv64_ofInt_sub_bz bv64_ofInt_toInt_eq_b3 bv64_or_eq_zero_iff_b3
+  bv64_pos_of_ne bv64_zero_sub_ofInt_b3 bv_sub1_toNat n_pred_lt n_sub_succ_lt
+  nat_lt_of_lt_succ_ne_v2 nat_pos_of_bv64_ne_v2)
 
 /-! ## 1. Reusable Load/Store, BitVec, & Separation-Logic Array Helpers -/
 
@@ -81,24 +85,106 @@ public theorem bv64_mul32_b3 (base i : BitVec 64) :
     base + i * (32 : BitVec 64) = base + BitVec.ofNat 64 (32 * i.toNat) := by
   congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
 
+private theorem bsp3dInI64Range_zero : bsp3dInI64Range 0 := ⟨by decide, by decide⟩
+
+private theorem bsp3dInI64Range_two : bsp3dInI64Range 2 := ⟨by decide, by decide⟩
+
+private theorem lt64_of_lt57 {n : Nat} (h : n < 2 ^ 57) : n < 2 ^ 64 :=
+  Nat.lt_trans h (by decide)
+
+private theorem lt64_of_le_max {n : Nat} (h : n ≤ bsp3dMaxCount) : n < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt h (by decide)
+
+private theorem succ_lt64_of_lt57 {i n : Nat} (hi : i < n) (hn : n < 2 ^ 57) : i + 1 < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hi) (lt64_of_lt57 hn)
+
+private theorem bv64_stride64_add (p : BitVec 64) (k : Nat) :
+    p + BitVec.ofNat 64 (64 * k) + 64#64 = p + BitVec.ofNat 64 (64 * (k + 1)) := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.mul_succ]
+
+private theorem bspIntSign_inRange (v : Int) : bsp3dInI64Range (bspIntSign v) := by
+  unfold bspIntSign; split
+  · exact ⟨by decide, by decide⟩
+  · split <;> exact ⟨by decide, by decide⟩
+
+private theorem bspIntSign_ne_two (v : Int) : bspIntSign v ≠ 2 := by
+  unfold bspIntSign; split
+  · decide
+  · split <;> decide
+
+private theorem bspIntSign_eq_zero {v : Int} (h : bspIntSign v = 0) : v = 0 := by
+  by_cases h1 : v < 0
+  · simp [bspIntSign, h1] at h
+  · by_cases h2 : 0 < v
+    · simp [bspIntSign, h1, h2] at h
+    · exact Int.le_antisymm (Int.not_lt.mp h2) (Int.not_lt.mp h1)
+
+private theorem bspIntSign_neg_of_lt {v : Int} (h : bspIntSign v < 0) : v < 0 := by
+  by_cases h1 : v < 0
+  · exact h1
+  · by_cases h2 : 0 < v <;> simp [bspIntSign, h1, h2] at h
+
+private theorem bspIntSign_pos_of_ge_ne {v : Int}
+    (hge : 0 ≤ bspIntSign v) (hne : bspIntSign v ≠ 0) : 0 < v := by
+  by_cases h1 : v < 0
+  · simp [bspIntSign, h1] at hge
+  · by_cases h2 : 0 < v
+    · exact h2
+    · simp [bspIntSign, h1, h2] at hne
+
+private theorem bspIntSign_pos {v : Int} (h : 0 < v) : bspIntSign v = 1 := by
+  unfold bspIntSign; simp [h, Int.not_lt.mpr (Int.le_of_lt h)]
+
+private theorem le1_eq0_or_eq1 {n : Nat} (h : n ≤ 1) : n = 0 ∨ n = 1 := by
+  cases n with
+  | zero => exact Or.inl rfl
+  | succ k =>
+      cases k with
+      | zero => exact Or.inr rfl
+      | succ _ => exact absurd h (Nat.not_le_of_gt (Nat.succ_lt_succ (Nat.zero_lt_succ _)))
+
 public theorem bv64_ofInt_toInt_b3 {v : Int} (hv : bsp3dInI64Range v) :
     (BitVec.ofInt 64 v).toInt = v := by
   rw [BitVec.toInt_ofInt, Int.bmod_def]
-  unfold bsp3dInI64Range at hv; omega
+  have hPow : ((2 ^ 64 : Nat) : Int) = (2 ^ 64 : Int) := by decide
+  have hHalf : ((2 ^ 64 : Int) + 1) / 2 = (2 ^ 63 : Int) := by decide
+  rw [hPow, hHalf]
+  by_cases h0 : 0 ≤ v
+  · have hlt : v < (2 ^ 64 : Int) := Int.lt_trans hv.2 (by decide)
+    rw [Int.emod_eq_of_lt h0 hlt]
+    simp only [hv.2, ↓reduceIte]
+  · have hneg : v < 0 := Int.lt_of_not_ge h0
+    have hge : 0 ≤ v + (2 ^ 64 : Int) :=
+      Int.le_trans (by decide : (0 : Int) ≤ -(2 ^ 63 : Int) + (2 ^ 64 : Int))
+        (Int.add_le_add_right hv.1 _)
+    have hlt : v + (2 ^ 64 : Int) < (2 ^ 64 : Int) :=
+      Int.zero_add (2 ^ 64 : Int) ▸ Int.add_lt_add_right hneg (2 ^ 64 : Int)
+    have hmod : v % (2 ^ 64 : Int) = v + (2 ^ 64 : Int) := by
+      rw [← Int.add_emod_right, Int.emod_eq_of_lt hge hlt]
+    have hnotlt : ¬ (v + (2 ^ 64 : Int) < (2 ^ 63 : Int)) :=
+      Int.not_lt.mpr (Int.le_trans (by decide : (2 ^ 63 : Int) ≤ -(2 ^ 63 : Int) + (2 ^ 64 : Int))
+        (Int.add_le_add_right hv.1 _))
+    rw [hmod]
+    simp only [hnotlt, ↓reduceIte, Int.add_sub_cancel]
 
-public theorem bv64_toInt_inRange_b3 (x : BitVec 64) : bsp3dInI64Range x.toInt := by
-  unfold bsp3dInI64Range
-  have h1 := x.le_toInt
-  have h2 := x.toInt_lt
-  constructor <;> omega
+public theorem bv64_toInt_inRange_b3 (x : BitVec 64) : bsp3dInI64Range x.toInt :=
+  ⟨x.le_toInt, x.toInt_lt⟩
 
 private theorem bv64_ofInt_toNat_int_b3 {v : Int} (hv : bsp3dInI64Range v) :
     ((BitVec.ofInt 64 v).toNat : Int) = if 0 ≤ v then v else v + 2 ^ 64 := by
   have h1 := bv64_ofInt_toInt_b3 hv
   rw [BitVec.toInt_eq_toNat_cond] at h1
-  have hlt := (BitVec.ofInt 64 v).isLt
-  unfold bsp3dInI64Range at hv
-  split at h1 <;> split <;> omega
+  have hPow : ((2 ^ 64 : Nat) : Int) = (2 ^ 64 : Int) := by decide
+  have hlt : ((BitVec.ofInt 64 v).toNat : Int) < (2 ^ 64 : Int) :=
+    hPow ▸ Int.ofNat_lt.mpr (BitVec.ofInt 64 v).isLt
+  rw [hPow] at h1
+  split at h1
+  · have hv0 : 0 ≤ v := h1 ▸ Int.natCast_nonneg _
+    simp only [hv0, ↓reduceIte]; exact h1
+  · have hvneg : v < 0 := h1 ▸ Int.sub_neg_of_lt hlt
+    have hnot : ¬ (0 ≤ v) := Int.not_le.mpr hvneg
+    simp only [hnot, ↓reduceIte]
+    exact (Int.sub_add_cancel _ _).symm.trans (congrArg (· + (2 ^ 64 : Int)) h1)
 
 public theorem bv64_ofInt_eq_iff_b3 {a b : Int}
     (ha : bsp3dInI64Range a) (hb : bsp3dInI64Range b) :
@@ -112,7 +198,7 @@ public theorem bv64_ofInt_eq_iff_b3 {a b : Int}
 public theorem bv64_ofInt_eq_zero_iff_b3 {v : Int} (hv : bsp3dInI64Range v) :
     BitVec.ofInt 64 v = 0#64 ↔ v = 0 := by
   have hz : (0#64 : BitVec 64) = BitVec.ofInt 64 0 := rfl
-  rw [hz]; exact bv64_ofInt_eq_iff_b3 hv (by unfold bsp3dInI64Range; omega)
+  rw [hz]; exact bv64_ofInt_eq_iff_b3 hv bsp3dInI64Range_zero
 
 public theorem bv64_ofInt_slt_true_iff_b3 {a b : Int}
     (ha : bsp3dInI64Range a) (hb : bsp3dInI64Range b) :
@@ -122,52 +208,70 @@ public theorem bv64_ofInt_slt_true_iff_b3 {a b : Int}
 public theorem bv64_ofInt_slt_false_iff_b3 {a b : Int}
     (ha : bsp3dInI64Range a) (hb : bsp3dInI64Range b) :
     (BitVec.ofInt 64 a).slt (BitVec.ofInt 64 b) = false ↔ b ≤ a := by
-  have h := bv64_ofInt_slt_true_iff_b3 ha hb
-  cases hcmp : (BitVec.ofInt 64 a).slt (BitVec.ofInt 64 b)
-  · simp only [hcmp, Bool.false_eq_true, false_iff] at h
-    exact ⟨fun _ => by omega, fun _ => rfl⟩
-  · simp only [hcmp, true_iff] at h
-    exact ⟨fun hf => (by cases hf), fun hle => by omega⟩
+  rw [Bool.eq_false_iff, ne_eq, bv64_ofInt_slt_true_iff_b3 ha hb, Int.not_lt]
 
 public theorem bv64_ofInt_mul_b3 (a b : Int) :
     BitVec.ofInt 64 a * BitVec.ofInt 64 b = BitVec.ofInt 64 (a * b) :=
   (BitVec.ofInt_mul (n := 64) (x := a) (y := b)).symm
 
 public theorem bv64_ofInt_add_b3 (a b : Int) :
-    BitVec.ofInt 64 a + BitVec.ofInt 64 b = BitVec.ofInt 64 (a + b) := by
-  apply BitVec.eq_of_toInt_eq
-  rw [BitVec.toInt_add, BitVec.toInt_ofInt, BitVec.toInt_ofInt, BitVec.toInt_ofInt]
-  simp only [Int.bmod_def]; omega
-
-private theorem bv64_ofInt_sub_b3 (a b : Int) :
-    BitVec.ofInt 64 a - BitVec.ofInt 64 b = BitVec.ofInt 64 (a - b) := by
-  apply BitVec.eq_of_toInt_eq
-  rw [BitVec.toInt_sub, BitVec.toInt_ofInt, BitVec.toInt_ofInt, BitVec.toInt_ofInt]
-  simp only [Int.bmod_def]; omega
-
-private theorem bv64_zero_sub_ofInt_b3 (a : Int) :
-    0#64 - BitVec.ofInt 64 a = BitVec.ofInt 64 (-a) := by
-  have h0 : (0#64 : BitVec 64) = BitVec.ofInt 64 0 := rfl
-  rw [h0, bv64_ofInt_sub_b3]; simp
+    BitVec.ofInt 64 a + BitVec.ofInt 64 b = BitVec.ofInt 64 (a + b) :=
+  bv64_ofInt_add_bz a b
 
 private theorem bv64_shift_le_iff_b3 {v : Int} (hv : bsp3dInI64Range v)
     {B : Nat} (hB : B < 2 ^ 60) :
     ((BitVec.ofInt 64 v).toNat + B) % 2 ^ 64 ≤ 2 * B ↔
       (-(B : Int) ≤ v ∧ v ≤ (B : Int)) := by
   have h := bv64_ofInt_toNat_int_b3 hv
-  unfold bsp3dInI64Range at hv
-  split at h
-  · have hnat : (BitVec.ofInt 64 v).toNat = v.toNat := by omega
-    have hlt : (BitVec.ofInt 64 v).toNat + B < 2 ^ 64 := by omega
-    rw [Nat.mod_eq_of_lt hlt]; omega
-  · have hsum : (BitVec.ofInt 64 v).toNat + B =
-        if (-(B : Int) ≤ v) then (v + (B : Int)).toNat + 2 ^ 64
-        else (v + (B : Int) + 2 ^ 64).toNat := by
-      split <;> omega
-    rw [hsum]
-    split
-    · rw [Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]; omega
-    · rw [Nat.mod_eq_of_lt (by omega)]; omega
+  generalize (BitVec.ofInt 64 v).toNat = x at h ⊢
+  by_cases hv0 : 0 ≤ v
+  · simp only [hv0, ↓reduceIte] at h
+    have hx63 : x < 2 ^ 63 := Int.ofNat_lt.mp (h.symm ▸ hv.2)
+    have hlt : x + B < 2 ^ 64 :=
+      Nat.lt_of_lt_of_le (Nat.add_lt_add hx63 hB) (by decide)
+    rw [Nat.mod_eq_of_lt hlt, Nat.two_mul, Nat.add_le_add_iff_right]
+    have hneg : -(B : Int) ≤ v :=
+      Int.le_trans (Int.neg_nonpos_of_nonneg (Int.natCast_nonneg B)) hv0
+    exact ⟨fun hle => ⟨hneg, h ▸ Int.ofNat_le.mpr hle⟩,
+      fun ⟨_, hle⟩ => Int.ofNat_le.mp (h.symm ▸ hle)⟩
+  · simp only [hv0, ↓reduceIte] at h
+    have hvneg : v < 0 := Int.lt_of_not_ge hv0
+    have hvleB : v ≤ (B : Int) :=
+      Int.le_trans (Int.le_of_lt hvneg) (Int.natCast_nonneg B)
+    by_cases hge : -(B : Int) ≤ v
+    · have hvb0 : 0 ≤ v + (B : Int) := by
+        have := Int.add_le_add_right hge (B : Int)
+        rwa [Int.add_left_neg] at this
+      let d := (v + (B : Int)).toNat
+      have hdInt : (d : Int) = v + (B : Int) := Int.toNat_of_nonneg hvb0
+      have hdLtB : d < B := Int.ofNat_lt.mp (by
+        rw [hdInt]; simpa using Int.add_lt_add_right hvneg (B : Int))
+      have hdLt64 : d < 2 ^ 64 := Nat.lt_trans (Nat.lt_trans hdLtB hB) (by decide)
+      have hxB : x + B = d + 2 ^ 64 := Int.ofNat.inj (by
+        have hPow : ((2 ^ 64 : Nat) : Int) = (2 ^ 64 : Int) := by decide
+        simp only [Int.ofNat_eq_natCast, Int.natCast_add, h, hdInt, hPow, Int.add_right_comm])
+      rw [hxB, Nat.add_mod_right, Nat.mod_eq_of_lt hdLt64]
+      have hdLe2B : d ≤ 2 * B :=
+        Nat.le_trans (Nat.le_of_lt hdLtB) (Nat.le_mul_of_pos_left B (by decide))
+      exact ⟨fun _ => ⟨hge, hvleB⟩, fun _ => hdLe2B⟩
+    · have hltNeg : v < -(B : Int) := Int.lt_of_not_ge hge
+      have hvbNeg : v + (B : Int) < 0 := by
+        have := Int.add_lt_add_right hltNeg (B : Int)
+        rwa [Int.add_left_neg] at this
+      have hxBLt : x + B < 2 ^ 64 := Int.ofNat_lt.mp (by
+        have hPow : ((2 ^ 64 : Nat) : Int) = (2 ^ 64 : Int) := by decide
+        rw [Int.natCast_add, h, Int.add_right_comm, hPow]
+        exact Int.zero_add (2 ^ 64 : Int) ▸ Int.add_lt_add_right hvbNeg (2 ^ 64 : Int))
+      rw [Nat.mod_eq_of_lt hxBLt]
+      have hxGe63 : 2 ^ 63 ≤ x := Int.ofNat_le.mp (by
+        rw [h]
+        exact Int.le_trans (by decide : ((2 ^ 63 : Nat) : Int) ≤ -(2 ^ 63 : Int) + 2 ^ 64)
+          (Int.add_le_add_right hv.1 _))
+      have h2BLt : 2 * B < x + B := Nat.lt_of_lt_of_le
+        (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left hB (by decide))
+          (by decide : 2 * 2 ^ 60 ≤ 2 ^ 63))
+        (Nat.le_trans hxGe63 (Nat.le_add_right x B))
+      exact ⟨fun hle => absurd hle (Nat.not_le_of_gt h2BLt), fun ⟨h1, _⟩ => absurd h1 hge⟩
 
 public theorem bv64_coord_ok_b3 {v : Int} (hv : bsp3dInI64Range v)
     (h : ¬ BitVec.toNat (524288 : BitVec 64) <
@@ -176,7 +280,7 @@ public theorem bv64_coord_ok_b3 {v : Int} (hv : bsp3dInI64Range v)
   have h1 : BitVec.toNat (262144 : BitVec 64) = 262144 := rfl
   have h2 : BitVec.toNat (524288 : BitVec 64) = 524288 := rfl
   rw [h1, h2] at h
-  exact (bv64_shift_le_iff_b3 hv (B := 262144) (by omega)).mp (by omega)
+  exact (bv64_shift_le_iff_b3 hv (B := 262144) (by decide)).mp (Nat.le_of_not_lt h)
 
 public theorem bv64_coord_fail_b3 {v : Int} (hv : bsp3dInI64Range v)
     (h : BitVec.toNat (524288 : BitVec 64) <
@@ -186,8 +290,8 @@ public theorem bv64_coord_fail_b3 {v : Int} (hv : bsp3dInI64Range v)
   have h2 : BitVec.toNat (524288 : BitVec 64) = 524288 := rfl
   rw [h1, h2] at h
   intro hb
-  have hle := (bv64_shift_le_iff_b3 hv (B := 262144) (by omega)).mpr hb
-  omega
+  have hle := (bv64_shift_le_iff_b3 hv (B := 262144) (by decide)).mpr hb
+  exact Nat.not_lt_of_ge hle h
 
 private theorem bv64_bv_coord_ok_b3 {x : BitVec 64}
     (h : ¬ BitVec.toNat (524288 : BitVec 64) <
@@ -214,7 +318,7 @@ public theorem bv64_planeD_ok_b3 {v : Int} (hv : bsp3dInI64Range v)
   have h1 : BitVec.toNat (274877906944 : BitVec 64) = 274877906944 := rfl
   have h2 : BitVec.toNat (549755813888 : BitVec 64) = 549755813888 := rfl
   rw [h1, h2] at h
-  exact (bv64_shift_le_iff_b3 hv (B := 274877906944) (by omega)).mp (by omega)
+  exact (bv64_shift_le_iff_b3 hv (B := 274877906944) (by decide)).mp (Nat.le_of_not_lt h)
 
 public theorem bv64_planeD_fail_b3 {v : Int} (hv : bsp3dInI64Range v)
     (h : BitVec.toNat (549755813888 : BitVec 64) <
@@ -224,30 +328,12 @@ public theorem bv64_planeD_fail_b3 {v : Int} (hv : bsp3dInI64Range v)
   have h2 : BitVec.toNat (549755813888 : BitVec 64) = 549755813888 := rfl
   rw [h1, h2] at h
   intro hb
-  have hle := (bv64_shift_le_iff_b3 hv (B := 274877906944) (by omega)).mpr hb
-  omega
-
-private theorem bv64_or_eq_zero_iff_b3 (x y : BitVec 64) :
-    (x ||| y) = 0#64 ↔ x = 0#64 ∧ y = 0#64 := by
-  constructor
-  · intro h
-    constructor
-    · apply BitVec.eq_of_getElem_eq; intro k hk
-      have h1 := congrArg (fun b : BitVec 64 => b[k]'hk) h
-      simp only [BitVec.getElem_or, BitVec.getElem_zero, Bool.or_eq_false_iff] at h1 ⊢
-      exact h1.1
-    · apply BitVec.eq_of_getElem_eq; intro k hk
-      have h1 := congrArg (fun b : BitVec 64 => b[k]'hk) h
-      simp only [BitVec.getElem_or, BitVec.getElem_zero, Bool.or_eq_false_iff] at h1 ⊢
-      exact h1.2
-  · rintro ⟨rfl, rfl⟩; rfl
+  have hle := (bv64_shift_le_iff_b3 hv (B := 274877906944) (by decide)).mpr hb
+  exact Nat.not_lt_of_ge hle h
 
 public theorem bv64_or3_eq_zero_iff_b3 (x y z : BitVec 64) :
     ((x ||| y) ||| z) = 0#64 ↔ x = 0#64 ∧ y = 0#64 ∧ z = 0#64 := by
   rw [bv64_or_eq_zero_iff_b3, bv64_or_eq_zero_iff_b3, and_assoc]
-
-private theorem bv64_ofInt_toInt_eq_b3 (x : BitVec 64) :
-    BitVec.ofInt 64 x.toInt = x := BitVec.ofInt_toInt
 
 public theorem fail6_iff_b3 {P : Prop} (hNot : ¬ P) :
     (6#64 : BitVec 64) = 1#64 ↔ P :=
@@ -375,8 +461,8 @@ public theorem bsp3dNodeArrayAt_append {p : BitVec 64} (xs ys : List Bsp3DNodeMo
   | cons x xs ih =>
     funext m
     have hptr : p + 64#64 + BitVec.ofNat 64 (64 * xs.length) =
-        p + BitVec.ofNat 64 (64 * (xs.length + 1)) := by
-      rw [BitVec.add_assoc]; congr 1; wnf_omega
+        p + BitVec.ofNat 64 (64 * (xs.length + 1)) :=
+      bv64_add_stride p 64 xs.length
     simp only [List.cons_append, Bsp3DNodeArrayAt, List.length_cons]
     rw [ih (p := p + 64#64), hptr]
     exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
@@ -390,8 +476,8 @@ public theorem bsp3dNodeArrayAt_split {p : BitVec 64} (nodes : List Bsp3DNodeMod
   have hEq : nodes = nodes.take i ++ (nodes[i]'hi :: nodes.drop (i + 1)) := by
     rw [← List.drop_eq_getElem_cons hi, List.take_append_drop]
   have hLen : (nodes.take i).length = i := List.length_take_of_le (Nat.le_of_lt hi)
-  have hPtr : p + BitVec.ofNat 64 (64 * i) + 64#64 = p + BitVec.ofNat 64 (64 * (i + 1)) := by
-    rw [BitVec.add_assoc]; congr 1; wnf_omega
+  have hPtr : p + BitVec.ofNat 64 (64 * i) + 64#64 = p + BitVec.ofNat 64 (64 * (i + 1)) :=
+    bv64_stride64_add p i
   have hLhs : Bsp3DNodeArrayAt p nodes =
       Bsp3DNodeArrayAt p (nodes.take i ++ (nodes[i]'hi :: nodes.drop (i + 1))) :=
     congrArg (Bsp3DNodeArrayAt p) hEq
@@ -462,8 +548,9 @@ public theorem bsp3dNodeRoArrayAt_frame {P R : Mem 64 → Prop} {m : Mem 64}
 
 public theorem bsp3dNodeSlots_split_head {p : BitVec 64} {n : Nat} (hn : 0 < n) :
     Bsp3DNodeSlots p n = (Bsp3DNodeSlot p ⋆ Bsp3DNodeSlots (p + 64#64) (n - 1)) := by
-  obtain ⟨k, rfl⟩ : ∃ k, n = k + 1 := ⟨n - 1, by omega⟩
-  simp [Bsp3DNodeSlots]
+  cases n with
+  | zero => exact absurd hn (Nat.lt_irrefl 0)
+  | succ k => simp [Bsp3DNodeSlots]
 
 public theorem bsp3dNodeArrayAt_snoc {p : BitVec 64} (xs : List Bsp3DNodeModel)
     (x : Bsp3DNodeModel) :
@@ -484,12 +571,12 @@ public theorem brep_bsp3d_eval_plane_wp (Γ : Env) :
   have hxR := bv64_toInt_inRange_b3 xBv
   have hyR := bv64_toInt_inRange_b3 yBv
   have hzR := bv64_toInt_inRange_b3 zBv
-  have h0R : bsp3dInI64Range 0 := by unfold bsp3dInI64Range; omega
+  have h0R : bsp3dInI64Range 0 := bsp3dInI64Range_zero
   let pt : Pt3Int := ⟨xBv.toInt, yBv.toInt, zBv.toInt⟩
   have hxEq : xBv = BitVec.ofInt 64 pt.x := (bv64_ofInt_toInt_eq_b3 xBv).symm
   have hyEq : yBv = BitVec.ofInt 64 pt.y := (bv64_ofInt_toInt_eq_b3 yBv).symm
   have hzEq : zBv = BitVec.ofInt 64 pt.z := (bv64_ofInt_toInt_eq_b3 zBv).symm
-  unfold Func.wp brep_bsp3d_eval_plane_body
+  dsimp only [Func.wp, brep_bsp3d_eval_plane_body]
   sym =>
     ftactic => apply wp_load64_b3 la
     fsteps_nogrp
@@ -595,8 +682,7 @@ public theorem brep_bsp3d_eval_plane_wp (Γ : Env) :
             BitVec.ofInt 64 nd.d) = true := by assumption
         rw [hValEq] at hslt
         have hPos := (bv64_ofInt_slt_true_iff_b3 h0R hValR).mp hslt
-        have hSgn : bspIntSign (evalPlaneInt pt nd.plane) = 1 := by
-          unfold bspIntSign; simp [hPos, show ¬ evalPlaneInt pt nd.plane < 0 by omega]
+        have hSgn : bspIntSign (evalPlaneInt pt nd.plane) = 1 := bspIntSign_pos hPos
         rw [hSgn]; decide
     · ftactic =>
         rename_i hAOk hBOk hCOk hNzBv hDOk hXOk hYOk hZOk _
@@ -639,7 +725,7 @@ public theorem brep_bsp3d_eval_plane_wp (Γ : Env) :
         rw [hValEq] at h1 h2
         have hGe := (bv64_ofInt_slt_false_iff_b3 hValR h0R).mp h1
         have hLe := (bv64_ofInt_slt_false_iff_b3 h0R hValR).mp h2
-        have hZero : evalPlaneInt pt nd.plane = 0 := by omega
+        have hZero : evalPlaneInt pt nd.plane = 0 := Int.le_antisymm hLe hGe
         have hSgn : bspIntSign (evalPlaneInt pt nd.plane) = 0 := by
           unfold bspIntSign; simp [hZero]
         rw [hSgn]; decide
@@ -677,10 +763,9 @@ public theorem brep_bsp3d_check_tree_wf_wp (Γ : Env) :
   dsimp [brep_bsp3d_check_tree_wf]
   rintro ⟨nodesPtr, nBv, ⟨⟩⟩ m Q X ⟨nodes, rfl, hArr, hQ⟩
   have hLenLt := hArr.1
-  have hLen64 := bv64_ofNat_toNat_b3 (n := nodes.length) (by omega)
+  have hLen64 := bv64_ofNat_toNat_b3 (lt64_of_lt57 hLenLt)
   have hMaxN : (0x0FFFFFFF : BitVec 64).toNat = bsp3dMaxCount := rfl
-  have hMaxV : bsp3dMaxCount = 0x0FFFFFFF := rfl
-  unfold Func.wp brep_bsp3d_check_tree_wf_body
+  dsimp only [Func.wp, brep_bsp3d_check_tree_wf_body]
   sym =>
     fsteps_nogrp
     · ftactic => exact Or.inr rfl
@@ -688,16 +773,20 @@ public theorem brep_bsp3d_check_tree_wf_wp (Γ : Env) :
         have h0 : nodes.length = 0 := by
           have hn := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 nodes.length = 0#64)
           rwa [hLen64] at hn
-        exact fail6_iff_b3 fun hWf => by have := hWf.1; omega
+        exact fail6_iff_b3 fun hWf => Nat.ne_of_gt hWf.1 h0
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_b3 fun hWf => by have := hWf.2.1; omega
+    · ftactic =>
+        have hGt : (0x0FFFFFFF : BitVec 64).toNat < (BitVec.ofNat 64 nodes.length).toNat := by
+          assumption
+        rw [hMaxN, hLen64] at hGt
+        exact fail6_iff_b3 fun hWf => Nat.not_le_of_gt hGt hWf.2.1
     ftactic =>
-      have hPos : 0 < nodes.length := Classical.byContradiction fun h0 => by
-        have hne : BitVec.ofNat 64 nodes.length ≠ 0#64 := by assumption
-        have hz : nodes.length = 0 := by omega
-        exact hne (by simp [hz])
-      have hLeMax : nodes.length ≤ bsp3dMaxCount := by omega
-      have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
+      have hPos : 0 < nodes.length :=
+        nat_pos_of_bv64_ne_v2 (by assumption : BitVec.ofNat 64 nodes.length ≠ 0#64)
+      have hNotGt : ¬ (0x0FFFFFFF : BitVec 64).toNat < (BitVec.ofNat 64 nodes.length).toNat := by
+        assumption
+      rw [hMaxN, hLen64] at hNotGt
+      have hLeMax : nodes.length ≤ bsp3dMaxCount := Nat.le_of_not_lt hNotGt
       have h1N : BitVec.toNat (1 : BitVec 64) = 1 := rfl
       floop_inv
         (inv := fun (i, ()) ml =>
@@ -706,13 +795,13 @@ public theorem brep_bsp3d_check_tree_wf_wp (Γ : Env) :
             Bsp3DNodeWf nodes.length k (nodes[k]'hk))
         (μ := fun (i, ()) => nodes.length - i.toNat)
       · fjump
-        exact ⟨rfl, by omega, fun _ _ hk => by omega⟩
+        exact ⟨rfl, Nat.zero_le _, fun _ _ hk => absurd hk (Nat.not_lt_zero _)⟩
       · rename_i ih hiLe hPrev
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hiLt : i.toNat < nodes.length := by omega
-              have hi1Nat := bv64_add1_toNat_b3 (x := i) (by omega)
+              have hiLt : i.toNat < nodes.length := by rw [← hLen64]; assumption
+              have hi1Nat := bv64_add1_toNat_b3 (x := i) (succ_lt64_of_lt57 hiLt hLenLt)
               have hNd := nodeRoArr_at_bv hArr i hiLt
               let nd := nodes[i.toNat]'hiLt
               rcases hNd with ⟨haR, hbR, hcR, hdR, hL64, hS64, hCn64, hCp64,
@@ -737,12 +826,12 @@ public theorem brep_bsp3d_check_tree_wf_wp (Γ : Env) :
                     have hI1 : (i + (1 : BitVec 64)).toNat = i.toNat + 1 := hi1Nat
                     sym =>
                       fsteps_nogrp
-                      · ftactic => omega
+                      · ftactic => rw [hI1]; exact n_sub_succ_lt hiLt
                       · ftactic =>
-                          refine ⟨rfl, by omega, fun k hk hlt => ?_⟩
+                          refine ⟨rfl, hI1.symm ▸ Nat.succ_le_of_lt hiLt, fun k hk hlt => ?_⟩
                           by_cases hki : k = i.toNat
                           · subst hki; exact hCur
-                          · exact hPrev k hk (by omega)
+                          · exact hPrev k hk (nat_lt_of_lt_succ_ne_v2 (hI1 ▸ hlt) hki)
                   · intro J hJ
                     sym =>
                       fsteps_nogrp
@@ -752,9 +841,14 @@ public theorem brep_bsp3d_check_tree_wf_wp (Γ : Env) :
                             have h := congrArg BitVec.toNat
                               (by assumption : BitVec.ofNat 64 nd.isLeaf = 1#64)
                             rwa [hLtoN] at h
-                          dsimp only [nd] at hL1
+                          have hSGt : (1 : BitVec 64).toNat <
+                              (BitVec.ofNat 64 nd.solid).toNat := by assumption
+                          rw [h1N, hStoN] at hSGt
+                          dsimp only [nd] at hL1 hSGt
                           exact fail6_iff_b3 fun hWf => by
-                            rcases hWf.2.2 i.toNat hiLt with ⟨_, hSol, _, _⟩ | ⟨h0, _⟩ <;> omega
+                            rcases hWf.2.2 i.toNat hiLt with ⟨_, hSol, _, _⟩ | ⟨h0, _⟩
+                            · exact Nat.not_le_of_gt hSGt hSol
+                            · exact Nat.zero_ne_one (h0.symm.trans hL1)
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
                           have hL1 : nd.isLeaf = 1 := by
@@ -767,7 +861,7 @@ public theorem brep_bsp3d_check_tree_wf_wp (Γ : Env) :
                           exact fail6_iff_b3 fun hWf => by
                             rcases hWf.2.2 i.toNat hiLt with ⟨_, _, hCn0, _⟩ | ⟨h0, _⟩
                             · exact hCnNe hCn0
-                            · omega
+                            · exact Nat.zero_ne_one (h0.symm.trans hL1)
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
                           have hL1 : nd.isLeaf = 1 := by
@@ -780,7 +874,7 @@ public theorem brep_bsp3d_check_tree_wf_wp (Γ : Env) :
                           exact fail6_iff_b3 fun hWf => by
                             rcases hWf.2.2 i.toNat hiLt with ⟨_, _, _, hCp0⟩ | ⟨h0, _⟩
                             · exact hCpNe hCp0
-                            · omega
+                            · exact Nat.zero_ne_one (h0.symm.trans hL1)
                       · ftactic =>
                           have hL1 : nd.isLeaf = 1 := by
                             have h := congrArg BitVec.toNat
@@ -794,7 +888,10 @@ public theorem brep_bsp3d_check_tree_wf_wp (Γ : Env) :
                             have h := congrArg BitVec.toNat
                               (by assumption : BitVec.ofNat 64 nd.childPos = 0#64)
                             rwa [hCptoN] at h
-                          have hSolLe : nd.solid ≤ 1 := by dsimp only [nd]; omega
+                          have hNotSGt : ¬ (1 : BitVec 64).toNat <
+                              (BitVec.ofNat 64 nd.solid).toNat := by assumption
+                          rw [h1N, hStoN] at hNotSGt
+                          have hSolLe : nd.solid ≤ 1 := Nat.le_of_not_lt hNotSGt
                           exact ⟨rfl, Or.inl ⟨hL1, hSolLe, hCn0, hCp0⟩⟩
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
@@ -818,7 +915,7 @@ public theorem brep_bsp3d_check_tree_wf_wp (Γ : Env) :
                           dsimp only [nd] at hL0 hSNe0
                           exact fail6_iff_b3 fun hWf => by
                             rcases hWf.2.2 i.toNat hiLt with ⟨h1, _⟩ | ⟨_, hS0, _⟩
-                            · omega
+                            · exact Nat.zero_ne_one (hL0.symm.trans h1)
                             · exact hSNe0 hS0
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
@@ -826,48 +923,76 @@ public theorem brep_bsp3d_check_tree_wf_wp (Γ : Env) :
                             have h := congrArg BitVec.toNat
                               (by assumption : BitVec.ofNat 64 nd.isLeaf = 0#64)
                             rwa [hLtoN] at h
-                          dsimp only [nd] at hL0
+                          have hCnLe : (BitVec.ofNat 64 nd.childNeg).toNat ≤ i.toNat := by
+                            assumption
+                          rw [hCntoN] at hCnLe
+                          dsimp only [nd] at hL0 hCnLe
                           exact fail6_iff_b3 fun hWf => by
-                            rcases hWf.2.2 i.toNat hiLt with ⟨h1, _⟩ | ⟨_, _, hGt, _⟩ <;> omega
+                            rcases hWf.2.2 i.toNat hiLt with ⟨h1, _⟩ | ⟨_, _, hGt, _⟩
+                            · exact Nat.zero_ne_one (hL0.symm.trans h1)
+                            · exact Nat.not_lt_of_ge hCnLe hGt
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
                           have hL0 : nd.isLeaf = 0 := by
                             have h := congrArg BitVec.toNat
                               (by assumption : BitVec.ofNat 64 nd.isLeaf = 0#64)
                             rwa [hLtoN] at h
-                          dsimp only [nd] at hL0
+                          have hCnGe : (BitVec.ofNat 64 nodes.length).toNat ≤
+                              (BitVec.ofNat 64 nd.childNeg).toNat := by assumption
+                          rw [hLen64, hCntoN] at hCnGe
+                          dsimp only [nd] at hL0 hCnGe
                           exact fail6_iff_b3 fun hWf => by
-                            rcases hWf.2.2 i.toNat hiLt with ⟨h1, _⟩ | ⟨_, _, _, hLt, _⟩ <;> omega
+                            rcases hWf.2.2 i.toNat hiLt with ⟨h1, _⟩ | ⟨_, _, _, hLt, _⟩
+                            · exact Nat.zero_ne_one (hL0.symm.trans h1)
+                            · exact Nat.not_lt_of_ge hCnGe hLt
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
                           have hL0 : nd.isLeaf = 0 := by
                             have h := congrArg BitVec.toNat
                               (by assumption : BitVec.ofNat 64 nd.isLeaf = 0#64)
                             rwa [hLtoN] at h
-                          dsimp only [nd] at hL0
+                          have hCpLe : (BitVec.ofNat 64 nd.childPos).toNat ≤ i.toNat := by
+                            assumption
+                          rw [hCptoN] at hCpLe
+                          dsimp only [nd] at hL0 hCpLe
                           exact fail6_iff_b3 fun hWf => by
-                            rcases hWf.2.2 i.toNat hiLt with
-                              ⟨h1, _⟩ | ⟨_, _, _, _, hGt, _⟩ <;> omega
+                            rcases hWf.2.2 i.toNat hiLt with ⟨h1, _⟩ | ⟨_, _, _, _, hGt, _⟩
+                            · exact Nat.zero_ne_one (hL0.symm.trans h1)
+                            · exact Nat.not_lt_of_ge hCpLe hGt
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
                           have hL0 : nd.isLeaf = 0 := by
                             have h := congrArg BitVec.toNat
                               (by assumption : BitVec.ofNat 64 nd.isLeaf = 0#64)
                             rwa [hLtoN] at h
-                          dsimp only [nd] at hL0
+                          have hCpGe : (BitVec.ofNat 64 nodes.length).toNat ≤
+                              (BitVec.ofNat 64 nd.childPos).toNat := by assumption
+                          rw [hLen64, hCptoN] at hCpGe
+                          dsimp only [nd] at hL0 hCpGe
                           exact fail6_iff_b3 fun hWf => by
-                            rcases hWf.2.2 i.toNat hiLt with ⟨h1, _⟩ | ⟨_, _, _, _, _, hLt, _⟩ <;>
-                              omega
+                            rcases hWf.2.2 i.toNat hiLt with ⟨h1, _⟩ | ⟨_, _, _, _, _, hLt, _⟩
+                            · exact Nat.zero_ne_one (hL0.symm.trans h1)
+                            · exact Nat.not_lt_of_ge hCpGe hLt
                       · ftactic =>
                           rename_i _ hL0Bv hS0Bv hCnGtBv hCnLtBv hCpGtBv
                           have hL0 : nd.isLeaf = 0 := by
                             have h := congrArg BitVec.toNat hL0Bv; rwa [hLtoN] at h
                           have hS0 : nd.solid = 0 := by
                             have h := congrArg BitVec.toNat hS0Bv; rwa [hStoN] at h
-                          have hCnGt : i.toNat < nd.childNeg := by dsimp only [nd]; omega
-                          have hCnLt : nd.childNeg < nodes.length := by dsimp only [nd]; omega
-                          have hCpGt : i.toNat < nd.childPos := by dsimp only [nd]; omega
-                          have hCpLt : nd.childPos < nodes.length := by dsimp only [nd]; omega
+                          have hCnGt : i.toNat < nd.childNeg :=
+                            Nat.lt_of_not_ge (by rwa [Nat.mod_eq_of_lt hCn64] at hCnGtBv)
+                          have hCnLt : nd.childNeg < nodes.length :=
+                            Nat.lt_of_not_ge (by
+                              rwa [Nat.mod_eq_of_lt (lt64_of_lt57 hLenLt),
+                                Nat.mod_eq_of_lt hCn64] at hCnLtBv)
+                          have hCpGt : i.toNat < nd.childPos :=
+                            Nat.lt_of_not_ge (by rwa [Nat.mod_eq_of_lt hCp64] at hCpGtBv)
+                          have hCpLt : nd.childPos < nodes.length := by
+                            have hCpNotGe : ¬ nodes.length % 2 ^ 64 ≤
+                                nd.childPos % 2 ^ 64 := by assumption
+                            rw [Nat.mod_eq_of_lt (lt64_of_lt57 hLenLt),
+                              Nat.mod_eq_of_lt hCp64] at hCpNotGe
+                            exact Nat.lt_of_not_ge hCpNotGe
                           sym =>
                             ftactic => apply wp_load64_b3 la
                             fsteps_nogrp
@@ -882,21 +1007,21 @@ public theorem brep_bsp3d_check_tree_wf_wp (Γ : Env) :
                                 have hBad := bv64_coord_fail_b3 haR (by assumption)
                                 exact fail6_iff_b3 fun hWf => by
                                   rcases hWf.2.2 i.toNat hiLt with ⟨h1, _⟩ | ⟨_, _, _, _, _, _, hB⟩
-                                  · dsimp only [nd] at hL0; omega
+                                  · exact Nat.zero_ne_one (hL0.symm.trans h1)
                                   · exact hBad ⟨hB.1, hB.2.1⟩
                             · ftactic => exact Or.inr rfl
                             · ftactic =>
                                 have hBad := bv64_coord_fail_b3 hbR (by assumption)
                                 exact fail6_iff_b3 fun hWf => by
                                   rcases hWf.2.2 i.toNat hiLt with ⟨h1, _⟩ | ⟨_, _, _, _, _, _, hB⟩
-                                  · dsimp only [nd] at hL0; omega
+                                  · exact Nat.zero_ne_one (hL0.symm.trans h1)
                                   · exact hBad ⟨hB.2.2.1, hB.2.2.2.1⟩
                             · ftactic => exact Or.inr rfl
                             · ftactic =>
                                 have hBad := bv64_coord_fail_b3 hcR (by assumption)
                                 exact fail6_iff_b3 fun hWf => by
                                   rcases hWf.2.2 i.toNat hiLt with ⟨h1, _⟩ | ⟨_, _, _, _, _, _, hB⟩
-                                  · dsimp only [nd] at hL0; omega
+                                  · exact Nat.zero_ne_one (hL0.symm.trans h1)
                                   · exact hBad ⟨hB.2.2.2.2.1, hB.2.2.2.2.2.1⟩
                             · ftactic => exact Or.inr rfl
                             · ftactic =>
@@ -908,7 +1033,7 @@ public theorem brep_bsp3d_check_tree_wf_wp (Γ : Env) :
                                 have hcZ := (bv64_ofInt_eq_zero_iff_b3 hcR).mp hc0
                                 exact fail6_iff_b3 fun hWf => by
                                   rcases hWf.2.2 i.toNat hiLt with ⟨h1, _⟩ | ⟨_, _, _, _, _, _, hB⟩
-                                  · dsimp only [nd] at hL0; omega
+                                  · exact Nat.zero_ne_one (hL0.symm.trans h1)
                                   · rcases hB.2.2.2.2.2.2.2.2 with h | h | h
                                     · exact h haZ
                                     · exact h hbZ
@@ -918,7 +1043,7 @@ public theorem brep_bsp3d_check_tree_wf_wp (Γ : Env) :
                                 have hBad := bv64_planeD_fail_b3 hdR (by assumption)
                                 exact fail6_iff_b3 fun hWf => by
                                   rcases hWf.2.2 i.toNat hiLt with ⟨h1, _⟩ | ⟨_, _, _, _, _, _, hB⟩
-                                  · dsimp only [nd] at hL0; omega
+                                  · exact Nat.zero_ne_one (hL0.symm.trans h1)
                                   · exact hBad ⟨hB.2.2.2.2.2.2.1, hB.2.2.2.2.2.2.2.1⟩
                             · ftactic =>
                                 rename_i hAOk hBOk hCOk hNzBv
@@ -945,8 +1070,11 @@ public theorem brep_bsp3d_check_tree_wf_wp (Γ : Env) :
                                     hdOk.1, hdOk.2, hNz⟩⟩⟩
           · ftactic => exact Or.inl rfl
           · ftactic =>
-              have hiEnd : i.toNat = nodes.length := by omega
-              exact ⟨fun _ => ⟨hPos, hLeMax, fun k hk => hPrev k hk (by omega)⟩, fun _ => rfl⟩
+              have hNotLt : ¬ i.toNat < (BitVec.ofNat 64 nodes.length).toNat := by assumption
+              rw [hLen64] at hNotLt
+              have hiEnd : i.toNat = nodes.length := Nat.le_antisymm hiLe (Nat.le_of_not_lt hNotLt)
+              exact ⟨fun _ => ⟨hPos, hLeMax, fun k hk => hPrev k hk (hiEnd.symm ▸ hk)⟩,
+                fun _ => rfl⟩
 
 #assert_std3 brep_bsp3d_check_tree_wf_wp
 
@@ -960,7 +1088,7 @@ public theorem brep_bsp3d_point_in_tree_wp (Γ : Env)
   dsimp [brep_bsp3d_point_in_tree]
   rintro ⟨nodesPtr, nBv, xBv, yBv, zBv, ⟨⟩⟩ m Q X ⟨nodes, rfl, hArr, hQ⟩
   have hLenLt := hArr.1
-  have hLen64 := bv64_ofNat_toNat_b3 (n := nodes.length) (by omega)
+  have hLen64 := bv64_ofNat_toNat_b3 (lt64_of_lt57 hLenLt)
   have hxR := bv64_toInt_inRange_b3 xBv
   have hyR := bv64_toInt_inRange_b3 yBv
   have hzR := bv64_toInt_inRange_b3 zBv
@@ -968,7 +1096,7 @@ public theorem brep_bsp3d_point_in_tree_wp (Γ : Env)
   have hxEq : xBv = BitVec.ofInt 64 pt.x := (bv64_ofInt_toInt_eq_b3 xBv).symm
   have hyEq : yBv = BitVec.ofInt 64 pt.y := (bv64_ofInt_toInt_eq_b3 yBv).symm
   have hzEq : zBv = BitVec.ofInt 64 pt.z := (bv64_ofInt_toInt_eq_b3 zBv).symm
-  unfold Func.wp brep_bsp3d_point_in_tree_body
+  dsimp only [Func.wp, brep_bsp3d_point_in_tree_body]
   apply wp_call_of_spec
   apply hWf; dsimp only [vals, Arg.val, brepBsp3DCheckTreeWfSpec]
   refine ⟨nodes, rfl, hArr, fun rcWf hRcWf hWfIff => ?_⟩
@@ -1028,7 +1156,7 @@ public theorem brep_bsp3d_point_in_tree_wp (Γ : Env)
                     have hSolLe : nd.solid ≤ 1 := by
                       rcases hTreeWf.2.2 idx.toNat hIdxLt with ⟨_, hSol, _, _⟩ | ⟨h0, _⟩
                       · exact hSol
-                      · dsimp only [nd] at hL1; omega
+                      · exact absurd (h0.symm.trans hL1) Nat.zero_ne_one
                     sym =>
                       ftactic => apply wp_load64_b3 lS
                       fsteps_nogrp
@@ -1039,8 +1167,7 @@ public theorem brep_bsp3d_point_in_tree_wp (Γ : Env)
                           simp only [hL1, ↓reduceIte, bspTreeEvalInt]
                           have hEq : (if ((nodes[idx.toNat]'hIdxLt).solid == 1) = true
                               then 1 else 0) = (nodes[idx.toNat]'hIdxLt).solid := by
-                            rcases (show (nodes[idx.toNat]'hIdxLt).solid = 0 ∨
-                                (nodes[idx.toNat]'hIdxLt).solid = 1 by omega) with h0 | h1
+                            rcases le1_eq0_or_eq1 hSolLe with h0 | h1
                             · simp [h0]
                             · simp [h1]
                           rw [hEq]
@@ -1061,48 +1188,32 @@ public theorem brep_bsp3d_point_in_tree_wp (Γ : Env)
                     refine ⟨nd, nodeRoArr_at_bv hArr idx hIdxLt, fun s hSGood _ => ?_⟩
                     have hSEq : s = BitVec.ofInt 64 (bspIntSign (evalPlaneInt pt nd.plane)) :=
                       hSGood ⟨hPlBnd, hPtBnd⟩
-                    have hSgnR : bsp3dInI64Range (bspIntSign (evalPlaneInt pt nd.plane)) := by
-                      unfold bspIntSign bsp3dInI64Range
-                      split
-                      · omega
-                      · split <;> omega
-                    have h0R : bsp3dInI64Range 0 := by unfold bsp3dInI64Range; omega
+                    have hSgnR := bspIntSign_inRange (evalPlaneInt pt nd.plane)
+                    have h0R : bsp3dInI64Range 0 := bsp3dInI64Range_zero
                     have hSNe2 : s ≠ (2 : BitVec 64) := by
                       intro hS2; rw [hSEq] at hS2
-                      have h2R : bsp3dInI64Range 2 := by unfold bsp3dInI64Range; omega
-                      have hEq2 := (bv64_ofInt_eq_iff_b3 hSgnR h2R).mp hS2
-                      unfold bspIntSign at hEq2
-                      split at hEq2
-                      · omega
-                      · split at hEq2 <;> omega
+                      exact bspIntSign_ne_two _
+                        ((bv64_ofInt_eq_iff_b3 hSgnR bsp3dInI64Range_two).mp hS2)
                     sym =>
                       fsteps
                       · ftactic =>
                           intro _
                           have hS0 : s = (0 : BitVec 64) := by assumption
                           rw [hSEq] at hS0
-                          have hEq0 := (bv64_ofInt_eq_zero_iff_b3 hSgnR).mp hS0
-                          have hEv0 : evalPlaneInt pt nd.plane = 0 := by
-                            unfold bspIntSign at hEq0
-                            split at hEq0
-                            · omega
-                            · split at hEq0 <;> omega
+                          have hEv0 := bspIntSign_eq_zero
+                            ((bv64_ofInt_eq_zero_iff_b3 hSgnR).mp hS0)
                           rw [← hEvalEq, flatToBspTree_unfold hTreeWf hIdxLt]
                           have hL0 := hIntWf.1
                           simp only [nd] at hL0 hEv0
                           simp only [hL0, show (0 : Nat) ≠ 1 by decide, ↓reduceIte,
-                                     bspTreeEvalInt, hEv0, show ¬ (0 : Int) < 0 by omega]
+                                     bspTreeEvalInt, hEv0, show ¬ (0 : Int) < 0 by decide]
                           rfl
                       · ftactic => intro hn; exact False.elim (hn ⟨hTreeWf, hPtBnd⟩)
                       · ftactic =>
                           have hSlt : s.slt 0#64 = true := by assumption
                           rw [hSEq] at hSlt
-                          have hNeg := (bv64_ofInt_slt_true_iff_b3 hSgnR h0R).mp hSlt
-                          have hEvNeg : evalPlaneInt pt nd.plane < 0 := by
-                            unfold bspIntSign at hNeg
-                            split at hNeg
-                            · assumption
-                            · split at hNeg <;> omega
+                          have hEvNeg := bspIntSign_neg_of_lt
+                            ((bv64_ofInt_slt_true_iff_b3 hSgnR h0R).mp hSlt)
                           have hUnf : bspTreeEvalInt (flatToBspTree nodes idx.toNat) pt =
                               bspTreeEvalInt (flatToBspTree nodes nd.childNeg) pt := by
                             rw [flatToBspTree_unfold hTreeWf hIdxLt]
@@ -1113,10 +1224,11 @@ public theorem brep_bsp3d_point_in_tree_wp (Γ : Env)
                           sym =>
                             ftactic => apply wp_load64_b3 lCn
                             fsteps_nogrp
-                            · ftactic => dsimp only [nd] at hIntWf; omega
                             · ftactic =>
-                                dsimp only [nd] at hIntWf
-                                exact ⟨rfl, by omega, by rw [hCntoN, ← hUnf, hEvalEq]⟩
+                                rw [hCntoN]; exact Nat.sub_lt_sub_left hIdxLt hIntWf.2.2.1
+                            · ftactic =>
+                                exact ⟨rfl, hCntoN.symm ▸ hIntWf.2.2.2.1,
+                                  by rw [hCntoN, ← hUnf, hEvalEq]⟩
                       · ftactic =>
                           have hSge : s.slt 0#64 = false := by assumption
                           have hSne : s ≠ (0 : BitVec 64) := by assumption
@@ -1124,28 +1236,24 @@ public theorem brep_bsp3d_point_in_tree_wp (Γ : Env)
                           have hGe := (bv64_ofInt_slt_false_iff_b3 hSgnR h0R).mp hSge
                           have hNe0 : bspIntSign (evalPlaneInt pt nd.plane) ≠ 0 :=
                             fun h => hSne ((bv64_ofInt_eq_zero_iff_b3 hSgnR).mpr h)
-                          have hEvPos : 0 < evalPlaneInt pt nd.plane := by
-                            unfold bspIntSign at hGe hNe0
-                            split at hGe
-                            · omega
-                            · split at hGe
-                              · assumption
-                              · omega
+                          have hEvPos := bspIntSign_pos_of_ge_ne hGe hNe0
                           have hUnf : bspTreeEvalInt (flatToBspTree nodes idx.toNat) pt =
                               bspTreeEvalInt (flatToBspTree nodes nd.childPos) pt := by
                             rw [flatToBspTree_unfold hTreeWf hIdxLt]
                             have hL0 := hIntWf.1
-                            have hNotNeg : ¬ evalPlaneInt pt nd.plane < 0 := by omega
+                            have hNotNeg : ¬ evalPlaneInt pt nd.plane < 0 :=
+                              Int.not_lt.mpr (Int.le_of_lt hEvPos)
                             simp only [nd] at hL0 hEvPos hNotNeg ⊢
                             simp only [hL0, show (0 : Nat) ≠ 1 by decide, ↓reduceIte,
                                        bspTreeEvalInt, hNotNeg, hEvPos]
                           sym =>
                             ftactic => apply wp_load64_b3 lCp
                             fsteps_nogrp
-                            · ftactic => dsimp only [nd] at hIntWf; omega
                             · ftactic =>
-                                dsimp only [nd] at hIntWf
-                                exact ⟨rfl, by omega, by rw [hCptoN, ← hUnf, hEvalEq]⟩
+                                rw [hCptoN]; exact Nat.sub_lt_sub_left hIdxLt hIntWf.2.2.2.2.1
+                            · ftactic =>
+                                exact ⟨rfl, hCptoN.symm ▸ hIntWf.2.2.2.2.2.1,
+                                  by rw [hCptoN, ← hUnf, hEvalEq]⟩
 
 #assert_std3 brep_bsp3d_point_in_tree_wp
 
@@ -1195,17 +1303,19 @@ private theorem bsp3dCompInv_step {srcPtr dstPtr : BitVec 64} {nodes : List Bsp3
       (bsp3dCompNode nd).childNeg < 2 ^ 64 ∧ (bsp3dCompNode nd).childPos < 2 ^ 64 := by
     intro nd ha hb hc hd hl hs hcn hcp
     unfold bsp3dCompNode; split
-    · exact ⟨ha, hb, hc, hd, hl, by dsimp only; omega, hcn, hcp⟩
+    · exact ⟨ha, hb, hc, hd, hl,
+        Nat.lt_of_le_of_lt (Nat.sub_le 1 nd.solid) (by decide), hcn, hcp⟩
     · exact ⟨ha, hb, hc, hd, hl, hs, hcn, hcp⟩
   rcases hInv with ⟨rfl, hInPlace⟩ | ⟨hOutBuf, hRro⟩
   · have hDrop : nodes.drop k = nodes[k]'hk :: nodes.drop (k + 1) :=
       List.drop_eq_getElem_cons hk
     have hRo : Bsp3DNodeRoAt (dstPtr + BitVec.ofNat 64 (64 * k)) (nodes[k]'hk) ml := by
       have hkL : k < ((nodes.take k).map bsp3dCompNode ++ nodes.drop k).length := by
-        rw [List.length_append, hLenTake, List.length_drop]; omega
+        rw [List.length_append, hLenTake, List.length_drop, Nat.add_sub_of_le (Nat.le_of_lt hk)]
+        exact hk
       have hElem : ((nodes.take k).map bsp3dCompNode ++ nodes.drop k)[k]'hkL = nodes[k]'hk := by
-        simp only [List.getElem_append_right (show ((nodes.take k).map bsp3dCompNode).length ≤ k
-          by omega), hLenTake, Nat.sub_self, List.getElem_drop, Nat.add_zero]
+        simp only [List.getElem_append_right (Nat.le_of_eq hLenTake),
+          hLenTake, Nat.sub_self, List.getElem_drop, Nat.add_zero]
       have hRaw := bsp3dNodeArrayAt_roAt hInPlace hkL
       rwa [hElem] at hRaw
     have ⟨ha, hb, hc, hd, hl, hs, hcn, hcp, _⟩ := hRo
@@ -1229,9 +1339,7 @@ private theorem bsp3dCompInv_step {srcPtr dstPtr : BitVec 64} {nodes : List Bsp3
     refine ⟨hRo, ok0, ok1, ok2, ok3, ok4, ok5, ok6, ok7, Or.inl ⟨rfl, ?_⟩⟩
     rw [hTakeSucc, bsp3dNodeArrayAt_append, List.length_append, hLenTake, List.length_singleton,
         bsp3dNodeArrayAt_snoc, hLenTake]
-    have hPtr : dstPtr + BitVec.ofNat 64 (64 * k) + 64#64 =
-        dstPtr + BitVec.ofNat 64 (64 * (k + 1)) := by
-      rw [BitVec.add_assoc]; congr 1; wnf_omega
+    have hPtr := bv64_stride64_add dstPtr k
     rw [← hPtr]; fperm hm8
   · have hRoArr := bsp3dNodeRoArrayAt_frame
       (fperm% hOutBuf : ((Bsp3DNodeArrayAt dstPtr ((nodes.take k).map bsp3dCompNode) ⋆
@@ -1240,7 +1348,7 @@ private theorem bsp3dCompInv_step {srcPtr dstPtr : BitVec 64} {nodes : List Bsp3
     have ⟨ha, hb, hc, hd, hl, hs, hcn, hcp, _⟩ := hRo
     have hCR := hNdCRange (nodes[k]'hk) ha hb hc hd hl hs hcn hcp
     have hSlotsEq := bsp3dNodeSlots_split_head (p := dstPtr + BitVec.ofNat 64 (64 * k))
-      (n := cap - k) (by omega)
+      (n := cap - k) (Nat.sub_pos_of_lt (Nat.lt_of_lt_of_le hk hCap))
     rw [hSlotsEq] at hOutBuf
     have hSlot : (Bsp3DNodeSlot (dstPtr + BitVec.ofNat 64 (64 * k)) ⋆
         (Bsp3DNodeArrayAt dstPtr ((nodes.take k).map bsp3dCompNode) ⋆
@@ -1252,10 +1360,8 @@ private theorem bsp3dCompInv_step {srcPtr dstPtr : BitVec 64} {nodes : List Bsp3
         hCR.2.2.2.2.2.2.1 hCR.2.2.2.2.2.2.2 hSlot
     refine ⟨hRo, ok0, ok1, ok2, ok3, ok4, ok5, ok6, ok7, Or.inr ⟨?_, hRro⟩⟩
     rw [hTakeSucc, bsp3dNodeArrayAt_snoc, hLenTake]
-    have hPtr : dstPtr + BitVec.ofNat 64 (64 * k) + 64#64 =
-        dstPtr + BitVec.ofNat 64 (64 * (k + 1)) := by
-      rw [BitVec.add_assoc]; congr 1; wnf_omega
-    have hSub : cap - k - 1 = cap - (k + 1) := by omega
+    have hPtr := bv64_stride64_add dstPtr k
+    have hSub : cap - k - 1 = cap - (k + 1) := Nat.sub_sub cap k 1
     rw [← hPtr, ← hSub]; fperm hm8
 
 public theorem brep_bsp3d_complement_wp (Γ : Env)
@@ -1264,12 +1370,12 @@ public theorem brep_bsp3d_complement_wp (Γ : Env)
       Func.wp Γ brep_bsp3d_complement.body xs m Q X := by
   dsimp [brep_bsp3d_complement]
   rintro ⟨srcPtr, nSrcBv, dstPtr, capBv, ⟨⟩⟩ m Q X ⟨nodes, R, rfl, hLenLt, hCapLt, hCompM, hQ⟩
-  have hLen64 := bv64_ofNat_toNat_b3 (n := nodes.length) (by omega)
+  have hLen64 := bv64_ofNat_toNat_b3 (lt64_of_lt57 hLenLt)
   have hRoM : Bsp3DNodeRoArrayAt srcPtr nodes m := by
     rcases hCompM with ⟨_, hIn⟩ | ⟨hOut, hRro⟩
     · exact bsp3dNodeArrayAt_to_roArray hLenLt hIn
     · exact bsp3dNodeRoArrayAt_frame hOut hRro
-  unfold Func.wp brep_bsp3d_complement_body
+  dsimp only [Func.wp, brep_bsp3d_complement_body]
   apply wp_call_of_spec
   apply hWf; dsimp only [vals, Arg.val, brepBsp3DCheckTreeWfSpec]
   refine ⟨nodes, rfl, hRoM, fun rcWf hRcWf hWfIff => ?_⟩
@@ -1284,20 +1390,22 @@ public theorem brep_bsp3d_complement_wp (Γ : Env)
     · ftactic => intro _; rfl
     · ftactic => exact Or.inr (Or.inl rfl)
     · ftactic =>
-        have hCapFail : capBv.toNat < nodes.length := by omega
-        exact ⟨fun h => absurd h (by decide), fun h => by omega⟩
+        have hCapFail : capBv.toNat < nodes.length := by rw [← hLen64]; assumption
+        exact ⟨fun h => absurd h (by decide), fun h => absurd h.2 (Nat.not_le_of_gt hCapFail)⟩
     · ftactic => intro h; exact absurd h (by decide)
     · ftactic => intro _; rfl
     ftactic =>
       have hTreeWf : Bsp3DFlatWf nodes := hWfIff.mp (by assumption)
-      have hCapOk : nodes.length ≤ capBv.toNat := by omega
+      have hNotCap : ¬ capBv.toNat < (BitVec.ofNat 64 nodes.length).toNat := by assumption
+      rw [hLen64] at hNotCap
+      have hCapOk : nodes.length ≤ capBv.toNat := Nat.le_of_not_lt hNotCap
       floop_inv
         (inv := fun (i, ()) ml =>
           i.toNat ≤ nodes.length ∧ bsp3dCompInv srcPtr dstPtr nodes capBv.toNat i.toNat R ml)
         (μ := fun (i, ()) => nodes.length - i.toNat)
       · fjump
         have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-        refine ⟨by omega, ?_⟩
+        refine ⟨Nat.zero_le _, ?_⟩
         rw [h0N]
         rcases hCompM with ⟨rfl, hIn⟩ | ⟨hOut, hRro⟩
         · exact Or.inl ⟨rfl, by simpa using hIn⟩
@@ -1309,8 +1417,8 @@ public theorem brep_bsp3d_complement_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hiLt : i.toNat < nodes.length := by omega
-              have hi1Nat := bv64_add1_toNat_b3 (x := i) (by omega)
+              have hiLt : i.toNat < nodes.length := by rw [← hLen64]; assumption
+              have hi1Nat := bv64_add1_toNat_b3 (x := i) (succ_lt64_of_lt57 hiLt hLenLt)
               have hStep := bsp3dCompInv_step hiLt hCapOk hInv (hTreeWf.2.2 i.toNat hiLt)
               rcases hStep with ⟨hRo, ok0, ok1, ok2, ok3, ok4, ok5, ok6, ok7, hInvNext⟩
               rcases hRo with ⟨_, _, _, _, hL64, hS64, _, _, la, lb, lc, ld, lL, lS, lCn, lCp⟩
@@ -1388,8 +1496,9 @@ public theorem brep_bsp3d_complement_wp (Γ : Env)
                         have hI1 : (i + (1 : BitVec 64)).toNat = i.toNat + 1 := hi1Nat
                         sym =>
                           fsteps_nogrp
-                          · ftactic => omega
-                          · ftactic => exact ⟨by omega, by rw [hI1]; exact hInvNext⟩
+                          · ftactic => rw [hI1]; exact n_sub_succ_lt hiLt
+                          · ftactic =>
+                              exact ⟨hI1.symm ▸ Nat.succ_le_of_lt hiLt, by rw [hI1]; exact hInvNext⟩
                   · intro J hJ
                     sym =>
                       fsteps
@@ -1401,14 +1510,16 @@ public theorem brep_bsp3d_complement_wp (Γ : Env)
                           have hSolLe : nd.solid ≤ 1 := by
                             rcases hTreeWf.2.2 i.toNat hiLt with ⟨_, hs, _, _⟩ | ⟨h0, _⟩
                             · exact hs
-                            · dsimp only [nd] at hL1; omega
+                            · exact absurd (h0.symm.trans hL1) Nat.zero_ne_one
                           have hSub : 1#64 - BitVec.ofNat 64 nd.solid =
                               BitVec.ofNat 64 (1 - nd.solid) := by
                             apply BitVec.eq_of_toNat_eq
                             rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-                                  rw [show (1#64 : BitVec 64).toNat = 1 from rfl, hStoN]; omega)),
+                                  rw [show (1#64 : BitVec 64).toNat = 1 from rfl, hStoN]
+                                  exact hSolLe)),
                                 show (1#64 : BitVec 64).toNat = 1 from rfl, hStoN,
-                                bv64_ofNat_toNat_b3 (by omega)]
+                                bv64_ofNat_toNat_b3
+                                  (Nat.lt_of_le_of_lt (Nat.sub_le 1 nd.solid) (by decide))]
                           exact ⟨rfl, by unfold bsp3dCompNode; simp [hL1]; exact hSub⟩
                       · ftactic =>
                           have hLNe1 : nd.isLeaf ≠ 1 := fun h =>
@@ -1419,7 +1530,9 @@ public theorem brep_bsp3d_complement_wp (Γ : Env)
           · ftactic => exact ⟨fun _ => ⟨hTreeWf, hCapOk⟩, fun _ => rfl⟩
           · ftactic =>
               intro _
-              have hiEnd : i.toNat = nodes.length := by omega
+              have hNotLt : ¬ i.toNat < (BitVec.ofNat 64 nodes.length).toNat := by assumption
+              rw [hLen64] at hNotLt
+              have hiEnd : i.toNat = nodes.length := Nat.le_antisymm hiLe (Nat.le_of_not_lt hNotLt)
               unfold bsp3dCompInv at hInv
               rw [hiEnd, List.take_length, List.drop_length, List.append_nil] at hInv
               rcases hInv with ⟨rfl, hIn⟩ | ⟨hOut, _⟩
@@ -1434,7 +1547,10 @@ public theorem brep_bsp3d_complement_wp (Γ : Env)
 private theorem bv64_ofInt_eq_neg_iff_b3 {a b : Int}
     (ha : bsp3dInI64Range a) (hb : -bsp3dPlaneDBound ≤ b ∧ b ≤ bsp3dPlaneDBound) :
     BitVec.ofInt 64 a = 0#64 - BitVec.ofInt 64 b ↔ a = -b := by
-  have hnbR : bsp3dInI64Range (-b) := by unfold bsp3dInI64Range bsp3dPlaneDBound at *; omega
+  have hnbR : bsp3dInI64Range (-b) :=
+    ⟨Int.le_trans (by decide : -(2 ^ 63 : Int) ≤ -bsp3dPlaneDBound) (Int.neg_le_neg hb.2),
+     Int.lt_of_le_of_lt (Int.neg_neg bsp3dPlaneDBound ▸ Int.neg_le_neg hb.1)
+       (by decide : bsp3dPlaneDBound < 2 ^ 63)⟩
   rw [bv64_zero_sub_ofInt_b3, bv64_ofInt_eq_iff_b3 ha hnbR]
 
 private theorem bv64_xor_eq_zero_iff_b3 (x y : BitVec 64) :
@@ -1547,9 +1663,9 @@ private theorem bsp3dPrune_cn1_bounds {cur : List Bsp3DNodeModel} (hwf : Bsp3DFl
     exact ⟨hGt, hLt⟩
   · simp only [hLn, beq_self_eq_true, ↓reduceIte]
     split
-    · exact ⟨by omega, hLt1⟩
+    · exact ⟨Nat.lt_trans hGt hGt1, hLt1⟩
     · split
-      · exact ⟨by omega, hLt2⟩
+      · exact ⟨Nat.lt_trans hGt hGt2, hLt2⟩
       · exact ⟨hGt, hLt⟩
 
 private theorem bsp3dPrune_cp1_bounds {cur : List Bsp3DNodeModel} (hwf : Bsp3DFlatWf cur)
@@ -1573,9 +1689,9 @@ private theorem bsp3dPrune_cp1_bounds {cur : List Bsp3DNodeModel} (hwf : Bsp3DFl
     exact ⟨hGt, hLt⟩
   · simp only [hLp, beq_self_eq_true, ↓reduceIte]
     split
-    · exact ⟨by omega, hLt2⟩
+    · exact ⟨Nat.lt_trans hGt hGt2, hLt2⟩
     · split
-      · exact ⟨by omega, hLt1⟩
+      · exact ⟨Nat.lt_trans hGt hGt1, hLt1⟩
       · exact ⟨hGt, hLt⟩
 
 private theorem planeBounded_to_dBounds {pl : Plane3D} (h : pl.Bounded) :
@@ -1584,8 +1700,11 @@ private theorem planeBounded_to_dBounds {pl : Plane3D} (h : pl.Bounded) :
     (-bsp3dPlaneDBound ≤ pl.c ∧ pl.c ≤ bsp3dPlaneDBound) ∧
     (-bsp3dPlaneDBound ≤ pl.d ∧ pl.d ≤ bsp3dPlaneDBound) := by
   rcases h with ⟨ha1, ha2, hb1, hb2, hc1, hc2, hd1, hd2, _⟩
-  unfold bsp3dCoordBound at ha1 ha2 hb1 hb2 hc1 hc2
-  unfold bsp3dPlaneDBound at hd1 hd2 ⊢; omega
+  have hC1 : -bsp3dPlaneDBound ≤ -bsp3dCoordBound := by decide
+  have hC2 : bsp3dCoordBound ≤ bsp3dPlaneDBound := by decide
+  exact ⟨⟨Int.le_trans hC1 ha1, Int.le_trans ha2 hC2⟩,
+    ⟨Int.le_trans hC1 hb1, Int.le_trans hb2 hC2⟩,
+    ⟨Int.le_trans hC1 hc1, Int.le_trans hc2 hC2⟩, ⟨hd1, hd2⟩⟩
 
 private theorem planeSame_false_of_xor4_ne {p q : Plane3D}
     (pa : bsp3dInI64Range p.a) (pb : bsp3dInI64Range p.b)
@@ -1635,18 +1754,23 @@ private theorem bsp3dNodeSlot_store_leaf {p : BitVec 64} {sol : Nat} (hSol : sol
     storeOk m3 i64 (p + 24#64) ∧ storeOk m4 i64 (p + 32#64) ∧ storeOk m5 i64 (p + 40#64) ∧
     storeOk m6 i64 (p + 48#64) ∧ storeOk m7 i64 (p + 56#64) ∧
     (Bsp3DNodeAt p ndCol ⋆ R) m8 := by
-  have h0R : bsp3dInI64Range 0 := by unfold bsp3dInI64Range; omega
   exact bsp3dNodeSlot_store
     { a := 0, b := 0, c := 0, d := 0, isLeaf := 1, solid := sol, childNeg := 0, childPos := 0 }
-    h0R h0R h0R h0R (by dsimp; omega) hSol (by dsimp; omega) (by dsimp; omega) hm
-
-private theorem bv64_eq0_nat_b3 {n : Nat} (hn : n < 2 ^ 64)
-    (h : BitVec.ofNat 64 n = 0#64) : n = 0 := by
-  have h1 := congrArg BitVec.toNat h; rwa [bv64_ofNat_toNat_b3 hn] at h1
+    bsp3dInI64Range_zero bsp3dInI64Range_zero bsp3dInI64Range_zero bsp3dInI64Range_zero
+    (by dsimp only; decide) hSol (by dsimp only; decide) (by dsimp only; decide) hm
 
 private theorem bv64_eq1_nat_b3 {n : Nat} (hn : n < 2 ^ 64)
     (h : BitVec.ofNat 64 n = 1#64) : n = 1 := by
   have h1 := congrArg BitVec.toNat h; rwa [bv64_ofNat_toNat_b3 hn] at h1
+
+private theorem bv64_ne_ofNat_b3 {a b : Nat} (h : BitVec.ofNat 64 a ≠ BitVec.ofNat 64 b) : a ≠ b :=
+  fun hab => h (by rw [hab])
+
+private theorem bv64_ne1_nat_b3 {a : Nat} (h : BitVec.ofNat 64 a ≠ 1#64) : a ≠ 1 :=
+  fun ha => h (by simp [ha])
+
+private theorem bv64_ne0_nat_b3 {a : Nat} (h : BitVec.ofNat 64 a ≠ 0#64) : a ≠ 0 :=
+  fun ha => h (by simp [ha])
 
 #assert_std3 wp_load64_b3
 #assert_std3 wp_store64_b3
@@ -1687,7 +1811,7 @@ public theorem brep_bsp3d_prune_inplace_wp (Γ : Env) :
       Func.wp Γ brep_bsp3d_prune_inplace.body xs m Q X := by
   dsimp [brep_bsp3d_prune_inplace]
   rintro ⟨nodesPtr, nBv, ⟨⟩⟩ m Q X ⟨nodes, R, rfl, hCase, hm0, hQ⟩
-  unfold Func.wp brep_bsp3d_prune_inplace_body
+  dsimp only [Func.wp, brep_bsp3d_prune_inplace_body]
   by_cases hEmp : nodes = []
   · subst hEmp
     sym =>
@@ -1695,11 +1819,9 @@ public theorem brep_bsp3d_prune_inplace_wp (Γ : Env) :
       · ftactic => intro _; rfl
       · ftactic => intro h; have := h.1; simp at this
   have hTreeWf : Bsp3DFlatWf nodes := hCase.resolve_left hEmp
-  have hMaxV : bsp3dMaxCount = 0x0FFFFFFF := rfl
   have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-  have h1N : BitVec.toNat (1 : BitVec 64) = 1 := rfl
   have hLenPos := hTreeWf.1; have hLenLe := hTreeWf.2.1
-  have hLen64 := bv64_ofNat_toNat_b3 (n := nodes.length) (by omega)
+  have hLen64 := bv64_ofNat_toNat_b3 (lt64_of_le_max hLenLe)
   have hNotEmp : nodes.isEmpty = false := by cases nodes <;> simp at hLenPos ⊢
   sym =>
     fsteps_nogrp
@@ -1712,17 +1834,17 @@ public theorem brep_bsp3d_prune_inplace_wp (Γ : Env) :
             (Bsp3DNodeArrayAt nodesPtr cur ⋆ R) ml)
         (μ := fun (rem, ()) => rem.toNat)
       · fjump
-        exact ⟨by omega, nodes, rfl, hTreeWf, by rw [hLen64]; rfl, hm0⟩
+        exact ⟨Nat.le_of_eq hLen64, nodes, rfl, hTreeWf, by rw [hLen64]; rfl, hm0⟩
       · rename_i ml ih hRemLe cur hCurLen hCurWf hDownEq hCurM
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hRemPos : 0 < rem.toNat := by omega
-              have hIdxNat : (rem - (1 : BitVec 64)).toNat = rem.toNat - 1 := by
-                rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), h1N]
+              have hRemPos : 0 < rem.toNat := by rw [← h0N]; assumption
+              have hIdxNat : (rem - (1 : BitVec 64)).toNat = rem.toNat - 1 :=
+                bv_sub1_toNat hRemPos
               let idx : Nat := rem.toNat - 1
-              have hiLt : idx < cur.length := by omega
-              have hRemSucc : rem.toNat = idx + 1 := by omega
+              have hiLt : idx < cur.length := hCurLen.symm ▸ n_pred_lt hRemPos hRemLe
+              have hRemSucc : rem.toNat = idx + 1 := (Nat.sub_add_cancel hRemPos).symm
               have hNextDown : bsp3dPruneDown (bsp3dPruneStep cur idx) idx =
                   bsp3dPruneNodes nodes := by
                 rw [← hDownEq, hRemSucc]; rfl
@@ -1743,9 +1865,10 @@ public theorem brep_bsp3d_prune_inplace_wp (Γ : Env) :
               · rintro _Jend ⟨⟩ ml' hNextM
                 sym =>
                   fsteps_nogrp
-                  · ftactic => omega
+                  · ftactic => rw [hIdxNat]; exact Nat.sub_lt hRemPos Nat.zero_lt_one
                   · ftactic =>
-                      exact ⟨by omega, bsp3dPruneStep cur idx, by omega, hStWf,
+                      exact ⟨hIdxNat.symm ▸ Nat.le_trans (Nat.sub_le _ _) hRemLe,
+                        bsp3dPruneStep cur idx, hStLen.trans hCurLen, hStWf,
                         by rw [hIdxNat]; exact hNextDown, hNextM⟩
               · intro Jend hJend
                 sym =>
@@ -1759,7 +1882,7 @@ public theorem brep_bsp3d_prune_inplace_wp (Γ : Env) :
                           idx < nd.childPos ∧ nd.childPos < cur.length ∧
                           nd.plane.Bounded := by
                         rcases hCurWf.2.2 idx hiLt with ⟨h1, _⟩ | ⟨_, hRest⟩
-                        · dsimp only [nd] at hL0; omega
+                        · exact absurd (hL0.symm.trans h1) Nat.zero_ne_one
                         · exact hRest
                       obtain ⟨hPaD, hPbD, hPcD, hPdD⟩ :=
                         planeBounded_to_dBounds hIntWf.2.2.2.2.2
@@ -1777,24 +1900,25 @@ public theorem brep_bsp3d_prune_inplace_wp (Γ : Env) :
                         ftactic => apply wp_load64_b3 lCp
                         fsteps_nogrp
                         ftactic =>
-                          let cn1 : Nat :=
-                            let nNeg := cur.getD nd.childNeg default
-                            if nNeg.isLeaf == 0 then
-                              if planeSame nNeg.plane nd.plane then nNeg.childNeg
-                              else if planeOpp nNeg.plane nd.plane then nNeg.childPos
-                              else nd.childNeg
-                            else nd.childNeg
-                          let cp1 : Nat :=
-                            let nPos := cur.getD nd.childPos default
-                            if nPos.isLeaf == 0 then
-                              if planeSame nPos.plane nd.plane then nPos.childPos
-                              else if planeOpp nPos.plane nd.plane then nPos.childNeg
-                              else nd.childPos
-                            else nd.childPos
+                          obtain ⟨cn1, hCn1Def⟩ : ∃ cn1 : Nat, cn1 =
+                              (let nNeg := cur.getD nd.childNeg default
+                               if nNeg.isLeaf == 0 then
+                                 if planeSame nNeg.plane nd.plane then nNeg.childNeg
+                                 else if planeOpp nNeg.plane nd.plane then nNeg.childPos
+                                 else nd.childNeg
+                               else nd.childNeg) := ⟨_, rfl⟩
+                          obtain ⟨cp1, hCp1Def⟩ : ∃ cp1 : Nat, cp1 =
+                              (let nPos := cur.getD nd.childPos default
+                               if nPos.isLeaf == 0 then
+                                 if planeSame nPos.plane nd.plane then nPos.childPos
+                                 else if planeOpp nPos.plane nd.plane then nPos.childNeg
+                                 else nd.childPos
+                               else nd.childPos) := ⟨_, rfl⟩
                           have hCn1Bnd : idx < cn1 ∧ cn1 < cur.length :=
-                            bsp3dPrune_cn1_bounds hCurWf hiLt hIntWf.2.1 hIntWf.2.2.1
+                            hCn1Def.symm ▸ bsp3dPrune_cn1_bounds hCurWf hiLt hIntWf.2.1 hIntWf.2.2.1
                           have hCp1Bnd : idx < cp1 ∧ cp1 < cur.length :=
-                            bsp3dPrune_cp1_bounds hCurWf hiLt hIntWf.2.2.2.1 hIntWf.2.2.2.2.1
+                            hCp1Def.symm ▸
+                              bsp3dPrune_cp1_bounds hCurWf hiLt hIntWf.2.2.2.1 hIntWf.2.2.2.2.1
                           apply wp_join_group (ts := [i64])
                             (P := fun (cnV, ()) m1 => ml = m1 ∧ cnV = BitVec.ofNat 64 cn1)
                           · rintro _Jcn ⟨cnV, ⟨⟩⟩ m1 ⟨rfl, rfl⟩
@@ -1806,24 +1930,25 @@ public theorem brep_bsp3d_prune_inplace_wp (Γ : Env) :
                                 · rintro _Jcp ⟨cpV, ⟨⟩⟩ m2 ⟨rfl, rfl⟩
                                   have hFnRo := bsp3dNodeArrayAt_roAt hCurM hCn1Bnd.2
                                   have hFpRo := bsp3dNodeArrayAt_roAt hCurM hCp1Bnd.2
-                                  let fn := cur[cn1]'hCn1Bnd.2
-                                  let fp := cur[cp1]'hCp1Bnd.2
+                                  let fn := cur[cn1]'hCn1Bnd.2; let fp := cur[cp1]'hCp1Bnd.2
                                   rcases hFnRo with ⟨_, _, _, _, hFnL64, hFnS64, _, _,
                                     _, _, _, _, lFnL, lFnS, _, _⟩
                                   rcases hFpRo with ⟨_, _, _, _, hFpL64, hFpS64, _, _,
                                     _, _, _, _, lFpL, lFpS, _, _⟩
+                                  have hCurLt64 := hCurLen.symm ▸ lt64_of_le_max hLenLe
+                                  have hCn1Lt64 := Nat.lt_trans hCn1Bnd.2 hCurLt64
+                                  have hCp1Lt64 := Nat.lt_trans hCp1Bnd.2 hCurLt64
                                   have hPtrFn : nodesPtr + BitVec.ofNat 64 cn1 * (64 : BitVec 64) =
                                       nodesPtr + BitVec.ofNat 64 (64 * cn1) := by
-                                    rw [bv64_mul64_b3, bv64_ofNat_toNat_b3 (by omega)]
+                                    rw [bv64_mul64_b3, bv64_ofNat_toNat_b3 hCn1Lt64]
                                   have hPtrFp : nodesPtr + BitVec.ofNat 64 cp1 * (64 : BitVec 64) =
                                       nodesPtr + BitVec.ofNat 64 (64 * cp1) := by
-                                    rw [bv64_mul64_b3, bv64_ofNat_toNat_b3 (by omega)]
-                                  rw [← hPtrFn] at lFnL lFnS
-                                  rw [← hPtrFp] at lFpL lFpS
+                                    rw [bv64_mul64_b3, bv64_ofNat_toNat_b3 hCp1Lt64]
+                                  rw [← hPtrFn] at lFnL lFnS; rw [← hPtrFp] at lFpL lFpS
                                   have hFnStoN := bv64_ofNat_toNat_b3 hFnS64
                                   have hFpStoN := bv64_ofNat_toNat_b3 hFpS64
                                   have hStepEq := bsp3dPruneStep_store_eq hiLt hL0
-                                    cn1 cp1 hCn1Bnd hCp1Bnd rfl rfl
+                                    cn1 cp1 hCn1Bnd hCp1Bnd hCn1Def hCp1Def
                                   let pNxt := nodesPtr + BitVec.ofNat 64 (64 * (idx + 1))
                                   have hCurSp : (Bsp3DNodeAt
                                       (nodesPtr + BitVec.ofNat 64 (64 * idx)) nd ⋆
@@ -1834,21 +1959,24 @@ public theorem brep_bsp3d_prune_inplace_wp (Γ : Env) :
                                   let ndKeep : Bsp3DNodeModel :=
                                     { nd with childNeg := cn1, childPos := cp1 }
                                   obtain ⟨okK6, okK7, hmK2⟩ := bsp3dNodeAt_store_children cn1 cp1
-                                    (by omega) (by omega) hCurSp
+                                    hCn1Lt64 hCp1Lt64 hCurSp
                                   rw [← hPtrI] at okK6 okK7 hmK2
+                                  clear hCurLt64 hCn1Lt64 hCp1Lt64 hTreeWf hLenPos hLenLe hLen64
+                                    hNotEmp h0N ih hRemLe hCurLen hCurWf hDownEq hCurM hRemPos
+                                    hIdxNat hRemSucc hNextDown hStLen hStWf haR hbR hcR hdR hL64
+                                    hCn64 hCp64 la lb lc ld lL lCn lCp hLtoN hCntoN hCptoN hL0
+                                    hIntWf hPaD hPbD hPcD hPdD hCn1Def hCp1Def hFpS64 hPtrFn hPtrFp
                                   sym =>
                                     fsteps
                                     ftactic => apply wp_load64_b3 lFnL
                                     fsteps_nogrp
                                     · ftactic =>
-                                        have hFnL1 : fn.isLeaf = 1 :=
-                                          bv64_eq1_nat_b3 hFnL64 (by assumption)
+                                        have hFnL1 := bv64_eq1_nat_b3 hFnL64 (by assumption)
                                         sym =>
                                           ftactic => apply wp_load64_b3 lFpL
                                           fsteps_nogrp
                                           · ftactic =>
-                                              have hFpL1 : fp.isLeaf = 1 :=
-                                                bv64_eq1_nat_b3 hFpL64 (by assumption)
+                                              have hFpL1 := bv64_eq1_nat_b3 hFpL64 (by assumption)
                                               sym =>
                                                 ftactic => apply wp_load64_b3 lFnS
                                                 fsteps_nogrp
@@ -1856,9 +1984,8 @@ public theorem brep_bsp3d_prune_inplace_wp (Γ : Env) :
                                                 fsteps_nogrp
                                                 · ftactic =>
                                                     have hSolEq : fn.solid = fp.solid := by
-                                                      have h := congrArg BitVec.toNat
-                                                        (by assumption :
-                                                          BitVec.ofNat 64 fn.solid =
+                                                      have h := congrArg BitVec.toNat (by assumption
+                                                        : BitVec.ofNat 64 fn.solid =
                                                           BitVec.ofNat 64 fp.solid)
                                                       rwa [hFnStoN, hFpStoN] at h
                                                     sym =>
@@ -1866,96 +1993,96 @@ public theorem brep_bsp3d_prune_inplace_wp (Γ : Env) :
                                                       fsteps_nogrp
                                                       ftactic =>
                                                         let ndCol : Bsp3DNodeModel :=
-                                                          { a := 0, b := 0, c := 0, d := 0,
-                                                            isLeaf := 1, solid := fn.solid,
-                                                            childNeg := 0, childPos := 0 }
+                                                          ⟨0, 0, 0, 0, 1, fn.solid, 0, 0⟩
                                                         obtain ⟨ok0, ok1, ok2, ok3, ok4, ok5, ok6,
                                                             ok7, hm8⟩ := bsp3dNodeSlot_store_leaf
                                                           hFnS64 (bsp3dNodeAt_sep_to_slot hCurSp)
                                                         have hCurEq : bsp3dPruneStep cur idx =
                                                             cur.set idx ndCol := by
-                                                          rw [hStepEq]
-                                                          simp only [fn, fp] at hFnL1 hFpL1 hSolEq
-                                                          simp [hFnL1, hFpL1, hSolEq, fn, ndCol]
+                                                          rw [hStepEq]; simp [hFnL1, hFpL1, hSolEq,
+                                                            fn, fp, ndCol]
                                                         rw [← hPtrI] at ok0 ok1 ok2 ok3 ok4 ok5
                                                         rw [← hPtrI] at ok6 ok7 hm8
-                                                        apply wp_store64_b3 ok0
-                                                        sym => fsteps_nogrp; ftactic =>
-                                                        apply wp_store64_b3 ok1
-                                                        sym => fsteps_nogrp; ftactic =>
-                                                        apply wp_store64_b3 ok2
-                                                        sym => fsteps_nogrp; ftactic =>
-                                                        apply wp_store64_b3 ok3
-                                                        sym => fsteps_nogrp; ftactic =>
-                                                        apply wp_store64_b3 ok4
-                                                        sym => fsteps_nogrp; ftactic =>
-                                                        apply wp_store64_b3 ok5
-                                                        sym => fsteps_nogrp; ftactic =>
-                                                        apply wp_store64_b3 ok6
-                                                        sym => fsteps_nogrp; ftactic =>
-                                                        apply wp_store64_b3 ok7
-                                                        sym => fsteps_nogrp; ftactic =>
-                                                          rw [hCurEq,
-                                                              bsp3dNodeArrayAt_set cur hiLt ndCol,
-                                                              ← hPtrI]; fperm hm8
+                                                        sym =>
+                                                          ftactic => apply wp_store64_b3 ok0
+                                                          fsteps_nogrp
+                                                          ftactic => apply wp_store64_b3 ok1
+                                                          fsteps_nogrp
+                                                          ftactic => apply wp_store64_b3 ok2
+                                                          fsteps_nogrp
+                                                          ftactic => apply wp_store64_b3 ok3
+                                                          fsteps_nogrp
+                                                          ftactic => apply wp_store64_b3 ok4
+                                                          fsteps_nogrp
+                                                          ftactic => apply wp_store64_b3 ok5
+                                                          fsteps_nogrp
+                                                          ftactic => apply wp_store64_b3 ok6
+                                                          fsteps_nogrp
+                                                          ftactic => apply wp_store64_b3 ok7
+                                                          fsteps_nogrp
+                                                          ftactic =>
+                                                            rw [hCurEq,
+                                                                bsp3dNodeArrayAt_set cur hiLt ndCol,
+                                                                ← hPtrI]; fperm hm8
                                                 · ftactic =>
-                                                    have hSolNe : fn.solid ≠ fp.solid := fun h =>
-                                                      (by assumption : BitVec.ofNat 64 fn.solid ≠
-                                                        BitVec.ofNat 64 fp.solid) (by rw [h])
+                                                    have hB := beq_false_of_ne
+                                                      (bv64_ne_ofNat_b3 (by assumption))
                                                     have hCurEq : bsp3dPruneStep cur idx =
                                                         cur.set idx ndKeep := by
-                                                      rw [hStepEq]
-                                                      have hB := beq_false_of_ne hSolNe
-                                                      simp only [fn, fp] at hB
-                                                      simp [hB, nd, ndKeep]
-                                                    apply wp_store64_b3 okK6
-                                                    sym => fsteps_nogrp; ftactic =>
-                                                    apply wp_store64_b3 okK7
-                                                    sym => fsteps_nogrp; ftactic =>
-                                                      rw [hCurEq,
-                                                          bsp3dNodeArrayAt_set cur hiLt ndKeep,
-                                                          ← hPtrI]; fperm hmK2
+                                                      rw [hStepEq]; simp [hB, nd, ndKeep]
+                                                    sym =>
+                                                      ftactic => apply wp_store64_b3 okK6
+                                                      fsteps_nogrp
+                                                      ftactic => apply wp_store64_b3 okK7
+                                                      fsteps_nogrp
+                                                      ftactic =>
+                                                        rw [hCurEq, bsp3dNodeArrayAt_set cur hiLt
+                                                          ndKeep, ← hPtrI]; fperm hmK2
                                           · ftactic =>
-                                              have hFpNe1 : fp.isLeaf ≠ 1 := fun h =>
-                                                (by assumption : BitVec.ofNat 64 fp.isLeaf ≠ 1#64)
-                                                  (by simp [h])
+                                              have hB := beq_false_of_ne
+                                                (bv64_ne1_nat_b3 (by assumption))
                                               have hCurEq : bsp3dPruneStep cur idx =
                                                   cur.set idx ndKeep := by
-                                                rw [hStepEq]; have hB := beq_false_of_ne hFpNe1
-                                                simp only [fp] at hB; simp [hB, nd, ndKeep]
-                                              apply wp_store64_b3 okK6
-                                              sym => fsteps_nogrp; ftactic =>
-                                              apply wp_store64_b3 okK7
-                                              sym => fsteps_nogrp; ftactic =>
-                                                rw [hCurEq, bsp3dNodeArrayAt_set cur hiLt ndKeep,
-                                                    ← hPtrI]; fperm hmK2
+                                                rw [hStepEq]; simp [hB, nd, ndKeep]
+                                              sym =>
+                                                ftactic => apply wp_store64_b3 okK6
+                                                fsteps_nogrp
+                                                ftactic => apply wp_store64_b3 okK7
+                                                fsteps_nogrp
+                                                ftactic =>
+                                                  rw [hCurEq, bsp3dNodeArrayAt_set cur hiLt ndKeep,
+                                                      ← hPtrI]; fperm hmK2
                                     · ftactic =>
-                                        have hFnNe1 : fn.isLeaf ≠ 1 := fun h =>
-                                          (by assumption : BitVec.ofNat 64 fn.isLeaf ≠ 1#64)
-                                            (by simp [h])
+                                        have hB := beq_false_of_ne
+                                          (bv64_ne1_nat_b3 (by assumption))
                                         have hCurEq : bsp3dPruneStep cur idx =
                                             cur.set idx ndKeep := by
-                                          rw [hStepEq]; have hB := beq_false_of_ne hFnNe1
-                                          simp only [fn] at hB; simp [hB, nd, ndKeep]
-                                        apply wp_store64_b3 okK6
-                                        sym => fsteps_nogrp; ftactic =>
-                                        apply wp_store64_b3 okK7
-                                        sym => fsteps_nogrp; ftactic =>
-                                          rw [hCurEq, bsp3dNodeArrayAt_set cur hiLt ndKeep,
-                                              ← hPtrI]; fperm hmK2
+                                          rw [hStepEq]; simp [hB, nd, ndKeep]
+                                        sym =>
+                                          ftactic => apply wp_store64_b3 okK6
+                                          fsteps_nogrp
+                                          ftactic => apply wp_store64_b3 okK7
+                                          fsteps_nogrp
+                                          ftactic =>
+                                            rw [hCurEq, bsp3dNodeArrayAt_set cur hiLt ndKeep,
+                                                ← hPtrI]; fperm hmK2
                                 · intro Jcp hJcp
                                   have hCpRo := bsp3dNodeArrayAt_roAt hCurM hIntWf.2.2.2.2.1
                                   let qnd := cur[nd.childPos]'hIntWf.2.2.2.2.1
                                   rcases hCpRo with ⟨qaR, qbR, qcR, qdR, qL64, _, qCn64, qCp64,
                                     lqa, lqb, lqc, lqd, lqL, _, lqCn, lqCp⟩
-                                  have hPtrQ :
-                                      nodesPtr + BitVec.ofNat 64 nd.childPos * (64 : BitVec 64) =
+                                  have hPtrQ : nodesPtr + BitVec.ofNat 64 nd.childPos *
+                                      (64 : BitVec 64) =
                                       nodesPtr + BitVec.ofNat 64 (64 * nd.childPos) := by
                                     rw [bv64_mul64_b3, hCptoN]
                                   rw [← hPtrQ] at lqa lqb lqc lqd lqL lqCn lqCp
                                   have hGetQ : cur.getD nd.childPos default = qnd := by
                                     rw [List.getD_eq_getElem?_getD,
                                         List.getElem?_eq_getElem hIntWf.2.2.2.2.1]; rfl
+                                  clear hTreeWf hLenPos hLenLe hLen64 hNotEmp h0N ih hRemLe
+                                    hCurLen hCurWf hDownEq hCurM hRemPos hIdxNat hRemSucc hNextDown
+                                    hStLen hStWf hL64 hCn64 hCp64 la lb lc ld lL lCn lCp hLtoN
+                                    hCntoN hCptoN hL0 hCn1Def hCn1Bnd hCp1Bnd qCn64 qCp64 hPtrQ
                                   sym =>
                                     ftactic => apply wp_load64_b3 lqL
                                     fsteps_nogrp
@@ -1972,45 +2099,43 @@ public theorem brep_bsp3d_prune_inplace_wp (Γ : Env) :
                                           ftactic => apply wp_load64_b3 lqd
                                           fsteps
                                           · ftactic =>
-                                              have hSame := (planeSame_iff_xor4
-                                                (p := qnd.plane) (q := nd.plane) qaR qbR qcR qdR
-                                                haR hbR hcR hdR).mpr (by assumption)
+                                              have hSame := (planeSame_iff_xor4 (p := qnd.plane)
+                                                (q := nd.plane) qaR qbR qcR qdR haR hbR hcR hdR).mpr
+                                                (by assumption)
                                               sym =>
                                                 ftactic => apply wp_load64_b3 lqCp
                                                 fsteps_nogrp
                                                 ftactic =>
-                                                  exact ⟨rfl, by dsimp only [cp1]; rw [hGetQ]
+                                                  exact ⟨rfl, by rw [hCp1Def, hGetQ]
                                                                  simp [hqL0, hSame]; rfl⟩
                                           · ftactic =>
                                               rename_i hSameNe
                                               have hNS := planeSame_false_of_xor4_ne
-                                                (p := qnd.plane) (q := nd.plane)
-                                                qaR qbR qcR qdR haR hbR hcR hdR hSameNe
-                                              have hOpp := (planeOpp_iff_xor4
                                                 (p := qnd.plane) (q := nd.plane) qaR qbR qcR qdR
-                                                hPaD hPbD hPcD hPdD).mpr (by assumption)
+                                                haR hbR hcR hdR hSameNe
+                                              have hOpp := (planeOpp_iff_xor4 (p := qnd.plane)
+                                                (q := nd.plane) qaR qbR qcR qdR hPaD hPbD hPcD
+                                                hPdD).mpr (by assumption)
                                               sym =>
                                                 ftactic => apply wp_load64_b3 lqCn
                                                 fsteps_nogrp
                                                 ftactic =>
-                                                  exact ⟨rfl, by dsimp only [cp1]; rw [hGetQ]
+                                                  exact ⟨rfl, by rw [hCp1Def, hGetQ]
                                                                  simp [hqL0, hNS, hOpp]; rfl⟩
                                           · ftactic =>
                                               rename_i hSameNe
                                               have hNS := planeSame_false_of_xor4_ne
-                                                (p := qnd.plane) (q := nd.plane)
-                                                qaR qbR qcR qdR haR hbR hcR hdR hSameNe
-                                              have hNO := planeOpp_false_of_xor4_ne
                                                 (p := qnd.plane) (q := nd.plane) qaR qbR qcR qdR
-                                                hPaD hPbD hPcD hPdD (by assumption)
-                                              exact ⟨rfl, by dsimp only [cp1]; rw [hGetQ]
+                                                haR hbR hcR hdR hSameNe
+                                              have hNO := planeOpp_false_of_xor4_ne (p := qnd.plane)
+                                                (q := nd.plane) qaR qbR qcR qdR hPaD hPbD hPcD hPdD
+                                                (by assumption)
+                                              exact ⟨rfl, by rw [hCp1Def, hGetQ]
                                                              simp [hqL0, hNS, hNO]; rfl⟩
                                     · ftactic =>
-                                        have hqLNe0 : qnd.isLeaf ≠ 0 := fun h =>
-                                          (by assumption : BitVec.ofNat 64 qnd.isLeaf ≠ 0#64)
-                                            (by simp [h])
-                                        exact ⟨rfl, by dsimp only [cp1]; rw [hGetQ]
-                                                       simp [beq_false_of_ne hqLNe0]; rfl⟩
+                                        have hqNe0 : qnd.isLeaf ≠ 0 :=
+                                          bv64_ne0_nat_b3 (by assumption)
+                                        exact ⟨rfl, by rw [hCp1Def, hGetQ]; simp [hqNe0]; rfl⟩
                           · intro Jcn hJcn
                             have hCnRo := bsp3dNodeArrayAt_roAt hCurM hIntWf.2.2.1
                             let nnd := cur[nd.childNeg]'hIntWf.2.2.1
@@ -2023,6 +2148,10 @@ public theorem brep_bsp3d_prune_inplace_wp (Γ : Env) :
                             have hGetN : cur.getD nd.childNeg default = nnd := by
                               rw [List.getD_eq_getElem?_getD,
                                   List.getElem?_eq_getElem hIntWf.2.2.1]; rfl
+                            clear hTreeWf hLenPos hLenLe hLen64 hNotEmp h0N ih hRemLe hCurLen
+                              hCurWf hDownEq hCurM hRemPos hIdxNat hRemSucc hNextDown hStLen hStWf
+                              hL64 hCn64 hCp64 la lb lc ld lL lCn lCp hLtoN hCntoN hCptoN hL0
+                              hCp1Def hCn1Bnd hCp1Bnd nCn64 nCp64 hPtrN
                             sym =>
                               ftactic => apply wp_load64_b3 lnL
                               fsteps_nogrp
@@ -2039,52 +2168,45 @@ public theorem brep_bsp3d_prune_inplace_wp (Γ : Env) :
                                     ftactic => apply wp_load64_b3 lnd
                                     fsteps
                                     · ftactic =>
-                                        have hSame := (planeSame_iff_xor4
-                                          (p := nnd.plane) (q := nd.plane) naR nbR ncR ndR
-                                          haR hbR hcR hdR).mpr (by assumption)
+                                        have hSame := (planeSame_iff_xor4 (p := nnd.plane)
+                                          (q := nd.plane) naR nbR ncR ndR haR hbR hcR hdR).mpr
+                                          (by assumption)
                                         sym =>
                                           ftactic => apply wp_load64_b3 lnCn
                                           fsteps_nogrp
                                           ftactic =>
-                                            exact ⟨rfl, by dsimp only [cn1]; rw [hGetN]
+                                            exact ⟨rfl, by rw [hCn1Def, hGetN]
                                                            simp [hnL0, hSame]; rfl⟩
                                     · ftactic =>
                                         rename_i hSameNe
-                                        have hNS := planeSame_false_of_xor4_ne
-                                          (p := nnd.plane) (q := nd.plane)
-                                          naR nbR ncR ndR haR hbR hcR hdR hSameNe
-                                        have hOpp := (planeOpp_iff_xor4
-                                          (p := nnd.plane) (q := nd.plane) naR nbR ncR ndR
-                                          hPaD hPbD hPcD hPdD).mpr (by assumption)
+                                        have hNS := planeSame_false_of_xor4_ne (p := nnd.plane)
+                                          (q := nd.plane) naR nbR ncR ndR haR hbR hcR hdR hSameNe
+                                        have hOpp := (planeOpp_iff_xor4 (p := nnd.plane)
+                                          (q := nd.plane) naR nbR ncR ndR hPaD hPbD hPcD hPdD).mpr
+                                          (by assumption)
                                         sym =>
                                           ftactic => apply wp_load64_b3 lnCp
                                           fsteps_nogrp
                                           ftactic =>
-                                            exact ⟨rfl, by dsimp only [cn1]; rw [hGetN]
+                                            exact ⟨rfl, by rw [hCn1Def, hGetN]
                                                            simp [hnL0, hNS, hOpp]; rfl⟩
                                     · ftactic =>
                                         rename_i hSameNe
-                                        have hNS := planeSame_false_of_xor4_ne
-                                          (p := nnd.plane) (q := nd.plane)
-                                          naR nbR ncR ndR haR hbR hcR hdR hSameNe
-                                        have hNO := planeOpp_false_of_xor4_ne
-                                          (p := nnd.plane) (q := nd.plane) naR nbR ncR ndR
-                                          hPaD hPbD hPcD hPdD (by assumption)
-                                        exact ⟨rfl, by dsimp only [cn1]; rw [hGetN]
+                                        have hNS := planeSame_false_of_xor4_ne (p := nnd.plane)
+                                          (q := nd.plane) naR nbR ncR ndR haR hbR hcR hdR hSameNe
+                                        have hNO := planeOpp_false_of_xor4_ne (p := nnd.plane)
+                                          (q := nd.plane) naR nbR ncR ndR hPaD hPbD hPcD hPdD
+                                          (by assumption)
+                                        exact ⟨rfl, by rw [hCn1Def, hGetN]
                                                        simp [hnL0, hNS, hNO]; rfl⟩
                               · ftactic =>
-                                  have hnLNe0 : nnd.isLeaf ≠ 0 := fun h =>
-                                    (by assumption : BitVec.ofNat 64 nnd.isLeaf ≠ 0#64)
-                                      (by simp [h])
-                                  exact ⟨rfl, by dsimp only [cn1]; rw [hGetN]
-                                                 simp [beq_false_of_ne hnLNe0]; rfl⟩
+                                  have hnNe0 : nnd.isLeaf ≠ 0 :=
+                                    bv64_ne0_nat_b3 (by assumption)
+                                  exact ⟨rfl, by rw [hCn1Def, hGetN]; simp [hnNe0]; rfl⟩
                   · ftactic =>
-                      have hLNe0 : nd.isLeaf ≠ 0 := fun h =>
-                        (by assumption : BitVec.ofNat 64 nd.isLeaf ≠ 0#64) (by simp [h])
-                      have hL1 : nd.isLeaf = 1 := by
-                        rcases hCurWf.2.2 idx hiLt with ⟨h1, _⟩ | ⟨h0, _⟩
-                        · exact h1
-                        · exact False.elim (hLNe0 h0)
+                      have hLNe0 := bv64_ne0_nat_b3 (by assumption)
+                      have hL1 : nd.isLeaf = 1 :=
+                        (hCurWf.2.2 idx hiLt).elim (·.1) (fun h => absurd h.1 hLNe0)
                       have hSameCur : bsp3dPruneStep cur idx = cur := by
                         unfold bsp3dPruneStep
                         rw [show cur.getD idx default = nd by
@@ -2092,9 +2214,11 @@ public theorem brep_bsp3d_prune_inplace_wp (Γ : Env) :
                         simp [hL1]
                       rw [hSameCur]; exact hCurM
           · ftactic =>
-              have hRem0 : rem.toNat = 0 := by omega
+              have hNotPos : ¬ (0 : BitVec 64).toNat < rem.toNat := by assumption
+              rw [h0N] at hNotPos
+              have hRem0 : rem.toNat = 0 := Nat.eq_zero_of_not_pos hNotPos
               rw [hRem0] at hDownEq; subst hDownEq
-              have h0Lt : 0 < (bsp3dPruneNodes nodes).length := by omega
+              have h0Lt : 0 < (bsp3dPruneNodes nodes).length := hCurLen.symm ▸ hLenPos
               have hRo0 := bsp3dNodeArrayAt_roAt hCurM h0Lt
               have hL0 := hRo0.2.2.2.2.2.2.2.2.2.2.2.2.1; have hL064 := hRo0.2.2.2.2.1
               rw [← show nodesPtr + (0#64 : BitVec 64) * (64 : BitVec 64) =
@@ -2113,10 +2237,7 @@ public theorem brep_bsp3d_prune_inplace_wp (Γ : Env) :
                       unfold bsp3dPrunedCount; dsimp only; rw [hGet0]; simp [hIs1]
                     simpa [hCnt] using hRes
                 · ftactic =>
-                    have hNe1 : ((bsp3dPruneNodes nodes)[0]'h0Lt).isLeaf ≠ 1 := fun h =>
-                      (by assumption :
-                        BitVec.ofNat 64 ((bsp3dPruneNodes nodes)[0]'h0Lt).isLeaf ≠ 1#64)
-                        (by simp [h])
+                    have hNe1 := bv64_ne1_nat_b3 (by assumption)
                     have hCnt : bsp3dPrunedCount nodes = nodes.length := by
                       unfold bsp3dPrunedCount; dsimp only; rw [hGet0]
                       simp [beq_false_of_ne hNe1, hCurLen]

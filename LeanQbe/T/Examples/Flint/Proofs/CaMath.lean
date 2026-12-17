@@ -66,77 +66,21 @@ private local instance : Std.Commutative (α := CComplex) (· + ·) := ⟨CCompl
 private local instance : Std.Associative (α := CComplex) (· * ·) := ⟨CComplex.cMul_assoc⟩
 private local instance : Std.Commutative (α := CComplex) (· * ·) := ⟨CComplex.cMul_comm⟩
 
-private theorem r_nadd (a b c : Nat) (h : (a + b == c) = true) :
-    OfNat.ofNat (α := Rat) a + OfNat.ofNat b = OfNat.ofNat c := by
-  change (a : Rat) + (b : Rat) = (c : Rat); rw [← Rat.natCast_add, beq_iff_eq.mp h]
-private theorem r_two_ne : (2 : Rat) ≠ 0 := by decide
-private theorem r_two_mul (x : Rat) : 2 * x = x + x := by
-  rw [← r_nadd 1 1 2 rfl, Rat.add_mul, Rat.one_mul]
 private theorem r_four_mul (x : Rat) : 4 * x = 2 * x + 2 * x := by
   rw [← r_nadd 2 2 4 rfl, Rat.add_mul]
-private theorem r_half_mul_two : (1 / 2 : Rat) * 2 = 1 := by
-  rw [Rat.div_def, Rat.one_mul, Rat.inv_mul_cancel 2 r_two_ne]
-private theorem r_two_mul_half : (2 : Rat) * (1 / 2) = 1 := Rat.mul_comm 2 (1 / 2) ▸ r_half_mul_two
-private theorem r_half_pos : (0 : Rat) < 1 / 2 := by
-  rw [Rat.div_def, Rat.one_mul]; exact Rat.inv_pos.mpr (by decide)
-private theorem r_div_two (x : Rat) : x / 2 = x * (1 / 2) := by
-  rw [Rat.div_def, Rat.div_def, Rat.one_mul]
-private theorem r_sub_zero (a : Rat) : a - 0 = a := by
-  rw [Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
-private theorem r_add_le {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  Rat.le_trans (Rat.add_le_add_right.mpr h1) (Rat.add_le_add_left.mpr h2)
-private theorem r_self_le_add {a b : Rat} (hb : 0 ≤ b) : a ≤ a + b := by
-  have h := Rat.add_le_add_left (a := 0) (b := b) (c := a) |>.mpr hb; rwa [Rat.add_zero] at h
-private theorem r_sub_le_self {a b : Rat} (hb : 0 ≤ b) : a - b ≤ a := by
-  rw [Rat.sub_eq_add_neg]
-  have h := Rat.add_le_add_left (a := -b) (b := 0) (c := a) |>.mpr
-    (Rat.neg_zero ▸ Rat.neg_le_neg hb)
-  rwa [Rat.add_zero] at h
-private theorem r_le_max_left (a b : Rat) : a ≤ max a b := by
-  change a ≤ if a ≤ b then b else a; split; assumption; exact Rat.le_refl
-private theorem r_le_max_right (a b : Rat) : b ≤ max a b := by
-  change b ≤ if a ≤ b then b else a; split; exact Rat.le_refl
-  rename_i h; exact Rat.le_of_lt (Rat.not_le.mp h)
-private theorem r_lt_of_le_of_lt {a b c : Rat} (h1 : a ≤ b) (h2 : b < c) : a < c :=
-  Rat.lt_of_le_of_ne (Rat.le_trans h1 (Rat.le_of_lt h2)) fun heq => Rat.not_le.mpr h2 (heq ▸ h1)
-private theorem r_lt_trans {a b c : Rat} (h1 : a < b) (h2 : b < c) : a < c :=
-  r_lt_of_le_of_lt (Rat.le_of_lt h1) h2
 private theorem r_ball_span (m r : Rat) : m + r - (m - r) = 2 * r := by
   rw [Rat.sub_eq_add_neg (m + r), Rat.neg_sub, Rat.sub_eq_add_neg r,
     show m + r + (r + -m) = (r + r) + (m + -m) by ac_rfl, Rat.add_neg_cancel, Rat.add_zero,
     r_two_mul]
-private theorem r_abs_sym (x : Rat) : -x.abs ≤ x ∧ x ≤ x.abs := by
-  unfold Rat.abs; split
-  · rename_i h; exact ⟨Rat.le_trans (Rat.neg_zero ▸ Rat.neg_le_neg h) h, Rat.le_refl⟩
-  · rename_i h; have hx := Rat.le_of_lt (Rat.not_le.mp h)
-    exact ⟨by rw [Rat.neg_neg]; exact Rat.le_refl,
-      Rat.le_trans hx (Rat.neg_zero ▸ Rat.neg_le_neg hx)⟩
-
 private theorem cr_half_mul_two : CReal.ofRat (1 / 2) * CReal.ofRat 2 = 1 := by
   rw [← CReal.ofRat_mul, r_half_mul_two]; rfl
 private theorem cr_half_two_cancel (x : CReal) : CReal.ofRat (1 / 2) * x * CReal.ofRat 2 = x := by
   rw [show CReal.ofRat (1 / 2) * x * CReal.ofRat 2 =
     x * (CReal.ofRat (1 / 2) * CReal.ofRat 2) by ac_rfl, cr_half_mul_two, CReal.mul_one]
-private theorem cr_two_mul (x : CReal) : CReal.ofRat 2 * x = x + x := by
-  rw [← r_nadd 1 1 2 rfl, CReal.ofRat_add, CReal.ofRat_one, CReal.add_mul, CReal.one_mul]
-private theorem cr_half_add_half (x : CReal) :
-    CReal.ofRat (1 / 2) * x + CReal.ofRat (1 / 2) * x = x := by
-  rw [← CReal.add_mul, ← CReal.ofRat_add, ← r_two_mul, r_two_mul_half, CReal.ofRat_one,
-    CReal.one_mul]
 private theorem cr_half_two_mul (x : CReal) : CReal.ofRat (1 / 2) * (x + x) = x := by
   rw [CReal.mul_add, cr_half_add_half]
-private theorem cr_neg_sub (a b : CReal) : -(a - b) = b - a := by
-  rw [CReal.sub_eq_add_neg, CReal.neg_add, CReal.neg_neg, CReal.add_comm, ← CReal.sub_eq_add_neg]
-private theorem cr_neg_nonneg {a : CReal} (h : a ≤ 0) : 0 ≤ -a :=
-  CReal.neg_zero ▸ CReal.neg_le_neg h
 private theorem cr_neg_mul_neg (a b : CReal) : (-a) * (-b) = a * b := by
   rw [CReal.neg_mul, CReal.mul_neg, CReal.neg_neg]
-private theorem cr_neg_pos {a : CReal} (h : a < 0) : (0 : CReal) < -a :=
-  ⟨cr_neg_nonneg h.1, fun h0 => h.2 (Eq.symm (by
-    have h1 := congrArg Neg.neg h0; rwa [CReal.neg_zero, CReal.neg_neg] at h1))⟩
-private theorem cr_neg_lt_neg {a b : CReal} (h : a < b) : -b < -a :=
-  ⟨CReal.neg_le_neg h.1, fun heq => h.2 (Eq.symm (by
-    have h1 := congrArg Neg.neg heq; rwa [CReal.neg_neg, CReal.neg_neg] at h1))⟩
 private theorem cr_mul_cancel_left {c a b : CReal} (hc : c ≠ 0) (h : c * a = c * b) : a = b := by
   have h1 := congrArg (c⁻¹ * ·) h
   rwa [← CReal.mul_assoc, ← CReal.mul_assoc, CReal.mul_comm c⁻¹ c, CReal.mul_inv_cancel hc,
@@ -153,28 +97,6 @@ private theorem cr_inv_mul_inv {b c : CReal} (hb : b ≠ 0) (hc : c ≠ 0) : (b 
   exact cr_mul_cancel_left hne (by
     rw [CReal.mul_inv_cancel hne, show b * c⁻¹ * (c * b⁻¹) = (b * b⁻¹) * (c * c⁻¹) by ac_rfl,
       CReal.mul_inv_cancel hb, CReal.mul_inv_cancel hc, CReal.one_mul])
-private theorem cr_add_le {a b c d : CReal} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  CReal.le_trans (CReal.add_le_add_right c h1) (CReal.add_le_add_left b h2)
-private theorem cr_sub_le_sub {a b c d : CReal} (h1 : a ≤ b) (h2 : c ≤ d) : a - d ≤ b - c := by
-  rw [CReal.sub_eq_add_neg, CReal.sub_eq_add_neg]; exact cr_add_le h1 (CReal.neg_le_neg h2)
-private theorem cr_lt_of_le_of_lt {a b c : CReal} (h1 : a ≤ b) (h2 : b < c) : a < c :=
-  ⟨CReal.le_trans h1 h2.1, fun heq => h2.2 (CReal.le_antisymm h2.1 (heq ▸ h1))⟩
-private theorem cr_lt_of_lt_of_le {a b c : CReal} (h1 : a < b) (h2 : b ≤ c) : a < c :=
-  ⟨CReal.le_trans h1.1 h2, fun heq => h1.2 (CReal.le_antisymm h1.1 (heq ▸ h2))⟩
-private theorem cr_lt_trans {a b c : CReal} (h1 : a < b) (h2 : b < c) : a < c :=
-  cr_lt_of_lt_of_le h1 h2.1
-private theorem cr_not_lt_of_le {a b : CReal} (h1 : a ≤ b) (h2 : b < a) : False :=
-  h2.2 (CReal.le_antisymm h2.1 h1)
-private theorem cr_sub_pos {a b : CReal} (h : a < b) : (0 : CReal) < b - a :=
-  ⟨CReal.sub_nonneg_iff.mpr h.1, fun h0 => h.2 (CReal.sub_eq_zero_iff.mp h0.symm).symm⟩
-private theorem cr_inv_pos {x : CReal} (hx : (0 : CReal) < x) : (0 : CReal) < x⁻¹ := by
-  rcases CReal.le_total 0 x⁻¹ with hle | hle
-  · refine ⟨hle, fun h0 => ?_⟩
-    have h1 := CReal.mul_inv_cancel hx.2.symm; rw [← h0, CReal.mul_zero] at h1
-    exact CReal.one_ne_zero h1.symm
-  · exfalso; have h1 := CReal.mul_le_mul_of_nonneg_left hle hx.1
-    rw [CReal.mul_zero, CReal.mul_inv_cancel hx.2.symm] at h1
-    exact cr_not_lt_of_le h1 CReal.zero_lt_one
 private theorem cr_sq_eq_zero {x : CReal} (h : x * x = 0) : x = 0 :=
   (CReal.mul_eq_zero_iff.mp h).elim id id
 private theorem cr_add_sq_eq_zero {x y : CReal} (h : x * x + y * y = 0) : x = 0 ∧ y = 0 := by
@@ -192,14 +114,6 @@ private theorem cr_sub_mul (a b c : CReal) : (a - b) * c = a * c - b * c := by
 private theorem cr_mul_sub (a b c : CReal) : a * (b - c) = a * b - a * c := by
   rw [CReal.sub_eq_add_neg, CReal.mul_add, CReal.mul_neg, ← CReal.sub_eq_add_neg]
 private theorem cr_zero_sub (a : CReal) : 0 - a = -a := by rw [CReal.sub_eq_add_neg, CReal.zero_add]
-private theorem cr_sub_lt_of_lt_add {a b c : CReal} (h : a < b + c) : a - b < c := by
-  have h1 : a + -b < b + c + -b := ⟨CReal.add_le_add_right (-b) h.1, fun heq => h.2 (by
-    have h2 := congrArg (· + b) heq
-    rwa [CReal.add_assoc, CReal.neg_add_cancel, CReal.add_zero, CReal.add_assoc,
-      CReal.neg_add_cancel, CReal.add_zero] at h2)⟩
-  rwa [← CReal.sub_eq_add_neg, CReal.add_comm b c, CReal.add_assoc, CReal.add_neg_cancel,
-    CReal.add_zero] at h1
-
 private theorem cc_add_zero (a : CComplex) : a + 0 = a := CComplex.cAdd_zero a
 private theorem cc_zero_add (a : CComplex) : 0 + a = a := CComplex.zero_cAdd a
 private theorem cc_mul_one (a : CComplex) : a * 1 = a := CComplex.cMul_one a

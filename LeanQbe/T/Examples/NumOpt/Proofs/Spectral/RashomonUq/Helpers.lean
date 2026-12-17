@@ -130,8 +130,7 @@ theorem f64Exp_eq_zero_iff_mask (x : BitVec 64) :
       simp only [BitVec.getLsbD_and, BitVec.getLsbD_zero,
         mask_exp_bit_true ⟨i, h11⟩, Bool.and_true] at hbit
       rw [hbit]; rfl
-    · have hge11 : 11 ≤ (⟨i, hi⟩ : Fin 64).val := by dsimp; omega
-      rw [mask_7ff_bit_false ⟨i, hi⟩ hge11, Bool.and_false]
+    · rw [mask_7ff_bit_false ⟨i, hi⟩ (Nat.not_lt.mp h11), Bool.and_false]
   · intro h
     have hbv : (x >>> 52 &&& 0x7FF#64) = 0#64 := BitVec.eq_of_toNat_eq h
     apply BitVec.eq_of_getLsbD_eq; intro i hi
@@ -139,65 +138,70 @@ theorem f64Exp_eq_zero_iff_mask (x : BitVec 64) :
     by_cases hr : 52 ≤ i ∧ i < 63
     · have hbit := congrArg (fun v : BitVec 64 => v.getLsbD (i - 52)) hbv
       simp only [BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_zero,
-        mask_7ff_bit_true ⟨i - 52, by omega⟩, Bool.and_true,
-        show 52 + (i - 52) = i by omega] at hbit
+        mask_7ff_bit_true ⟨i - 52, Nat.sub_lt_left_of_lt_add hr.1 hr.2⟩, Bool.and_true,
+        Nat.add_sub_cancel' hr.1] at hbit
       rw [hbit]; rfl
-    · have hnr : ¬(52 ≤ (⟨i, hi⟩ : Fin 64).val ∧ (⟨i, hi⟩ : Fin 64).val < 63) := by dsimp; exact hr
-      rw [mask_exp_bit_false ⟨i, hi⟩ hnr, Bool.and_false]
+    · rw [mask_exp_bit_false ⟨i, hi⟩ hr, Bool.and_false]
 
 private theorem rat_eq_of_abs_le_zero {a b : Rat} (h : (a - b).abs ≤ 0) : a = b := by
   have hnn := rat_abs_nonneg (a - b)
   have h0 : (a - b).abs = 0 := by grind
   rw [rat_abs_eq] at h0; split at h0 <;> grind
 
-private theorem subnormal_witness_w {x : BitVec 64}
+private theorem subnormal_mant_pos {x : BitVec 64}
     (hxPos : 0 < f64ValRat x) (hsub : (x &&& ivExpMask) = 0#64) :
-    ∃ w : BitVec 64,
-      f64IsFinite w = true ∧ f64Sign w = false ∧ f64Exp w ≤ 55 ∧
-      f64ValRat w = f64ValRat x * pow2Z 54 := by
+    f64ValRat x = (f64Mant x : Rat) * pow2Z (-1074) ∧ 0 < f64Mant x := by
   have hxExp0 : f64Exp x = 0 := (f64Exp_eq_zero_iff_mask x).mp hsub
   have hxSign : f64Sign x = false := f64Sign_false_of_val_pos hxPos
   have hxVal : f64ValRat x = (f64Mant x : Rat) * pow2Z (-1074) := by
     unfold f64ValRat f64MagRat; rw [hxSign, hxExp0]
     simp only [Bool.false_eq_true, ↓reduceIte, beq_self_eq_true]
-  have hmPos : 0 < f64Mant x := by
-    by_cases h0 : f64Mant x = 0
-    · exfalso
-      rw [h0] at hxVal
-      have hzero : ((0 : Nat) : Rat) * pow2Z (-1074) = 0 := Rat.zero_mul _
-      rw [hzero] at hxVal
-      exact Rat.lt_irrefl (hxVal ▸ hxPos)
-    · omega
+  refine ⟨hxVal, ?_⟩
+  by_cases h0 : f64Mant x = 0
+  · exfalso
+    rw [h0] at hxVal
+    have hzero : ((0 : Nat) : Rat) * pow2Z (-1074) = 0 := Rat.zero_mul _
+    rw [hzero] at hxVal
+    exact Rat.lt_irrefl (hxVal ▸ hxPos)
+  · exact Nat.pos_of_ne_zero h0
+
+private theorem subnormal_witness_w {x : BitVec 64}
+    (hxPos : 0 < f64ValRat x) (hsub : (x &&& ivExpMask) = 0#64) :
+    ∃ w : BitVec 64,
+      f64IsFinite w = true ∧ f64Sign w = false ∧ f64Exp w ≤ 55 ∧
+      f64ValRat w = f64ValRat x * pow2Z 54 := by
+  obtain ⟨hxVal, hmPos⟩ := subnormal_mant_pos hxPos hsub
+  have hmNe0 : f64Mant x ≠ 0 := Nat.ne_of_gt hmPos
   have hmLt : f64Mant x < 2 ^ 52 := f64Mant_lt x
   let l := (f64Mant x).log2
-  have hlLt : l < 52 := (Nat.log2_lt (by omega)).mpr hmLt
-  have hlLo : 2 ^ l ≤ f64Mant x := Nat.log2_self_le (by omega)
+  have hlLt : l < 52 := (Nat.log2_lt hmNe0).mpr hmLt
+  have hlLe : l ≤ 52 := Nat.le_of_lt hlLt
+  have hlLo : 2 ^ l ≤ f64Mant x := Nat.log2_self_le hmNe0
   have hlHi : f64Mant x < 2 ^ (l + 1) := Nat.lt_log2_self
   let sh := 52 - l
   let sig := f64Mant x * 2 ^ sh
   have hsigLo : 2 ^ 52 ≤ sig := by
     dsimp only [sig]
-    have hmul : 2 ^ l * 2 ^ sh = 2 ^ 52 := by rw [← Nat.pow_add]; congr 1; omega
+    have hmul : 2 ^ l * 2 ^ sh = 2 ^ 52 := by rw [← Nat.pow_add, Nat.add_sub_cancel' hlLe]
     rw [← hmul]; exact Nat.mul_le_mul_right _ hlLo
   have hsigHi : sig < 2 ^ 53 := by
     dsimp only [sig]
-    have hmul : 2 ^ (l + 1) * 2 ^ sh = 2 ^ 53 := by rw [← Nat.pow_add]; congr 1; omega
+    have hmul : 2 ^ (l + 1) * 2 ^ sh = 2 ^ 53 := by
+      rw [← Nat.pow_add, Nat.add_right_comm, Nat.add_sub_cancel' hlLe]
     rw [← hmul]; exact Nat.mul_lt_mul_of_pos_right hlHi (Nat.two_pow_pos sh)
   let eW : Nat := l + 3
   let mW : Nat := sig - 2 ^ 52
   let w : BitVec 64 := BitVec.ofNat 64 (eW * 2 ^ 52 + mW)
-  have hmWLt : mW < 2 ^ 52 := by
-    have : 2 ^ 53 = 2 ^ 52 + 2 ^ 52 := by decide
-    omega
-  have heWLt : eW < 2047 := by omega
-  have hwTotLt : eW * 2 ^ 52 + mW < 2 ^ 63 := by
-    have h1 : 2 ^ 63 = 2048 * 2 ^ 52 := by decide
-    have h2 : eW * 2 ^ 52 ≤ 2046 * 2 ^ 52 := Nat.mul_le_mul_right _ (by omega)
-    omega
+  have hmWLt : mW < 2 ^ 52 :=
+    Nat.sub_lt_left_of_lt_add hsigLo (by rwa [show 2 ^ 53 = 2 ^ 52 + 2 ^ 52 by decide] at hsigHi)
+  have heWLe : eW ≤ 55 := Nat.le_of_lt (Nat.add_lt_add_right hlLt 3)
+  have heWLt : eW < 2047 := Nat.lt_of_le_of_lt heWLe (by decide)
+  have hwTotLt : eW * 2 ^ 52 + mW < 2 ^ 63 :=
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left hmWLt _)
+      (Nat.le_trans (Nat.add_le_add_right (Nat.mul_le_mul_right _ heWLe) _) (by decide))
   have hwToNat : w.toNat = eW * 2 ^ 52 + mW := by
     dsimp only [w]; rw [BitVec.toNat_ofNat]
-    have : 2 ^ 63 < 2 ^ 64 := by decide
-    exact Nat.mod_eq_of_lt (by omega)
+    exact Nat.mod_eq_of_lt (Nat.lt_trans hwTotLt (by decide))
   have hwSign : f64Sign w = false := by
     unfold f64Sign; rw [BitVec.getLsbD, Nat.testBit, Nat.shiftRight_eq_div_pow, hwToNat]
     rw [Nat.div_eq_of_lt hwTotLt]; rfl
@@ -207,27 +211,28 @@ private theorem subnormal_witness_w {x : BitVec 64}
     rw [BitVec.toNat_and, BitVec.toNat_ushiftRight, hm2, Nat.and_two_pow_sub_one_eq_mod,
       Nat.shiftRight_eq_div_pow, hwToNat, Nat.mul_comm eW, Nat.mul_add_div (Nat.two_pow_pos 52),
       Nat.div_eq_of_lt hmWLt, Nat.add_zero]
-    have h2048 : 2 ^ 11 = 2048 := by decide
-    exact Nat.mod_eq_of_lt (by omega)
+    exact Nat.mod_eq_of_lt (Nat.lt_trans heWLt (by decide))
   have hwMant : f64Mant w = mW := by
     unfold f64Mant
     have hm2 : (0x000FFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 52 - 1 := by decide
     rw [BitVec.toNat_and, hm2, Nat.and_two_pow_sub_one_eq_mod, hwToNat,
       Nat.mul_add_mod_self_right, Nat.mod_eq_of_lt hmWLt]
-  have hwFin : f64IsFinite w = true := (f64IsFinite_iff_exp_lt w).mpr (by rw [hwExp]; exact heWLt)
+  have hwFin : f64IsFinite w = true := (f64IsFinite_iff_exp_lt w).mpr (hwExp ▸ heWLt)
   have hwVal : f64ValRat w = f64ValRat x * pow2Z 54 := by
     conv => lhs; unfold f64ValRat f64MagRat
     rw [hwSign, hwExp, hwMant]
-    have heNe : (eW == 0) = false := beq_eq_false_iff_ne.mpr (by omega)
+    have heNe : (eW == 0) = false := beq_eq_false_iff_ne.mpr (Nat.ne_of_gt (Nat.succ_pos _))
     simp only [Bool.false_eq_true, heNe, ↓reduceIte]
-    rw [show 2 ^ 52 + mW = sig by omega, hxVal]
+    rw [Nat.add_sub_cancel' hsigLo, hxVal]
     dsimp only [sig]
     rw [Rat.natCast_mul, ← pow2Nat_eq_natCast sh, ← pow2Z_ofNat sh]
+    have hsum : sh + eW = 55 := by
+      dsimp only [sh, eW]; rw [← Nat.add_assoc, Nat.sub_add_cancel hlLe]
     have hexp : pow2Z (sh : Int) * pow2Z ((eW : Int) - 1075) = pow2Z (-1074) * pow2Z 54 := by
       rw [← pow2Z_add, ← pow2Z_add]
-      exact congrArg pow2Z (by omega)
+      exact congrArg pow2Z (by rw [← Int.add_sub_assoc, ← Int.natCast_add, hsum]; rfl)
     rw [Rat.mul_assoc, hexp, ← Rat.mul_assoc]
-  exact ⟨w, hwFin, hwSign, by rw [hwExp]; omega, hwVal⟩
+  exact ⟨w, hwFin, hwSign, hwExp ▸ heWLe, hwVal⟩
 
 private theorem f64ValRat_lt_maxFinP_of_exp_le {w : BitVec 64}
     (hwSign : f64Sign w = false) (hwExp : f64Exp w ≤ 55) :
@@ -236,10 +241,11 @@ private theorem f64ValRat_lt_maxFinP_of_exp_le {w : BitVec 64}
       (ivMaxFinP &&& 0x7FFFFFFFFFFFFFFF#64).toNat := by
     rw [f64AbsBits_eq_exp_mant w, f64AbsBits_eq_exp_mant ivMaxFinP]
     have hme : f64Exp ivMaxFinP = 2046 := by decide
-    have hmw : f64Mant w < 2 ^ 52 := f64Mant_lt w
     have h1 : f64Exp w * 2 ^ 52 ≤ 55 * 2 ^ 52 := Nat.mul_le_mul_right _ hwExp
     have h2 : 55 * 2 ^ 52 + 2 ^ 52 ≤ 2046 * 2 ^ 52 := by decide
-    rw [hme]; omega
+    rw [hme]
+    exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left (f64Mant_lt w) _)
+      (Nat.le_trans (Nat.add_le_add_right h1 _) (Nat.le_trans h2 (Nat.le_add_right _ _)))
   have hmaxFin : f64IsFinite ivMaxFinP = true := by decide
   have hmaxSign : f64Sign ivMaxFinP = false := by decide
   have hmagLt := f64MagRat_lt_of_absBits_lt hltAbs hmaxFin
@@ -257,19 +263,7 @@ theorem subnormal_mul_pow2_54_exact {x : BitVec 64}
     let y := f64Mul x ruqPow2_54Bits
     f64IsFinite y = true ∧ f64Sign y = false ∧ 1 ≤ f64Exp y ∧
     f64ValRat y = f64ValRat x * pow2Z 54 := by
-  have hxExp0 : f64Exp x = 0 := (f64Exp_eq_zero_iff_mask x).mp hsub
-  have hxSign : f64Sign x = false := f64Sign_false_of_val_pos hxPos
-  have hxVal : f64ValRat x = (f64Mant x : Rat) * pow2Z (-1074) := by
-    unfold f64ValRat f64MagRat; rw [hxSign, hxExp0]
-    simp only [Bool.false_eq_true, ↓reduceIte, beq_self_eq_true]
-  have hmPos : 0 < f64Mant x := by
-    by_cases h0 : f64Mant x = 0
-    · exfalso
-      rw [h0] at hxVal
-      have hzero : ((0 : Nat) : Rat) * pow2Z (-1074) = 0 := Rat.zero_mul _
-      rw [hzero] at hxVal
-      exact Rat.lt_irrefl (hxVal ▸ hxPos)
-    · omega
+  obtain ⟨hxVal, hmPos⟩ := subnormal_mant_pos hxPos hsub
   obtain ⟨w, hwFin, hwSign, hwExp, hwVal⟩ := subnormal_witness_w hxPos hsub
   have ⟨_, hno⟩ := fmul_nearestOrOverflow hxFin f64IsFinite_pow2_54_c
   rw [f64ValRat_ruqPow2_54] at hno
@@ -312,10 +306,9 @@ theorem subnormal_mul_pow2_54_exact {x : BitVec 64}
       have hnat : f64Mant (f64Mul x ruqPow2_54Bits) = f64Mant x * 2 ^ 54 :=
         Rat.natCast_inj.mp hmul
       have hlt52 : f64Mant (f64Mul x ruqPow2_54Bits) < 2 ^ 52 := f64Mant_lt _
-      have h52 : 2 ^ 52 < 2 ^ 54 := by decide
       have hge54 : 2 ^ 54 ≤ f64Mant x * 2 ^ 54 := Nat.le_mul_of_pos_left _ hmPos
-      omega
-    · omega
+      exact Nat.not_lt.mpr hge54 (Nat.lt_trans (hnat ▸ hlt52) (by decide))
+    · exact Nat.pos_of_ne_zero he0
   exact ⟨hyFin, hySign, hyExpPos, hyEq⟩
 
 private theorem mask52_bit_hi_false :
@@ -348,10 +341,9 @@ private theorem mant_or_props (hiBits : BitVec 64) (eConst : Nat)
     apply BitVec.eq_of_getLsbD_eq; intro i hi
     simp only [BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or]
     by_cases h11 : i < 11
-    · have h52ge : 52 ≤ (⟨52 + i, by omega⟩ : Fin 64).val := by dsimp; omega
-      rw [mask52_bit_hi_false ⟨52 + i, by omega⟩ h52ge, Bool.and_false, Bool.or_false]
-    · have h11ge : 11 ≤ (⟨i, hi⟩ : Fin 64).val := by dsimp; omega
-      rw [mask_7ff_bit_false ⟨i, hi⟩ h11ge, Bool.and_false, Bool.and_false]
+    · rw [mask52_bit_hi_false ⟨52 + i, Nat.lt_of_lt_of_le (Nat.add_lt_add_left h11 52) (by decide)⟩
+        (Nat.le_add_right 52 i), Bool.and_false, Bool.or_false]
+    · rw [mask_7ff_bit_false ⟨i, hi⟩ (Nat.not_lt.mp h11), Bool.and_false, Bool.and_false]
   have hmant : f64Mant (hiBits ||| (x &&& 0x000FFFFFFFFFFFFF#64)) = f64Mant x := by
     unfold f64Mant; congr 1
     apply BitVec.eq_of_getLsbD_eq; intro i hi
@@ -360,9 +352,14 @@ private theorem mant_or_props (hiBits : BitVec 64) (eConst : Nat)
     · rw [hLoHi ⟨i, hi⟩ h52, Bool.false_or]
       cases x.getLsbD i <;>
         cases (0x000FFFFFFFFFFFFF#64 : BitVec 64).getLsbD i <;> rfl
-    · have h52ge : 52 ≤ (⟨i, hi⟩ : Fin 64).val := by dsimp; omega
-      rw [mask52_bit_hi_false ⟨i, hi⟩ h52ge, Bool.and_false, Bool.and_false]
-  exact ⟨(f64IsFinite_iff_exp_lt _).mpr (by rw [hexp]; exact heLt), hsign, hexp, hmant⟩
+    · rw [mask52_bit_hi_false ⟨i, hi⟩ (Nat.not_lt.mp h52), Bool.and_false, Bool.and_false]
+  exact ⟨(f64IsFinite_iff_exp_lt _).mpr (hexp ▸ heLt), hsign, hexp, hmant⟩
+
+private theorem int_exp_shift (e b : Int) :
+    e - 1075 + (1023 - b) = -52 + (e - b) := by grind
+
+private theorem int_exp_shift1 (e b : Int) :
+    e - 1075 + (1023 - b) = -53 + (e + 1 - b) := by grind
 
 /-- Exact normal mantissa decomposition for `iv_ln_f64`: given normal positive `x` with `bias`
 (`1023` or `1077`), extracting `mant` and splitting at `ruqSqrt2Mant` yields finite `m ∈ [0.7, 1.5]`
@@ -385,7 +382,7 @@ theorem ln_mant_decomp_exact {x : BitVec 64} {bias : Nat}
   have hxVal : f64ValRat x =
       ((2 ^ 52 + f64Mant x : Nat) : Rat) * pow2Z ((f64Exp x : Int) - 1075) := by
     unfold f64ValRat f64MagRat; rw [hxSign]
-    have heNe : (f64Exp x == 0) = false := beq_eq_false_iff_ne.mpr (by omega)
+    have heNe : (f64Exp x == 0) = false := beq_eq_false_iff_ne.mpr (Nat.ne_of_gt hxExp)
     simp only [Bool.false_eq_true, heNe, ↓reduceIte]
   have hexpUEq : ((x >>> 52#64) &&& 0x7FF#64).toNat = f64Exp x := rfl
   have h2_52 : 2 ^ 52 = 4503599627370496 := by decide
@@ -393,43 +390,43 @@ theorem ln_mant_decomp_exact {x : BitVec 64} {bias : Nat}
   dsimp only
   by_cases hge : ruqSqrt2Mant ≤ (x &&& 0x000FFFFFFFFFFFFF#64)
   · simp only [hge, decide_true, ↓reduceIte]
-    have hprops := mant_or_props 0x3FE0000000000000#64 1022 (by omega) (by decide)
+    have hprops := mant_or_props 0x3FE0000000000000#64 1022 (by decide) (by decide)
       expHalf_bit_lo_false (by decide) x
     have hmVal : f64ValRat (0x3FE0000000000000#64 ||| (x &&& 0x000FFFFFFFFFFFFF#64)) =
         ((2 ^ 52 + f64Mant x : Nat) : Rat) * pow2Z (-53) := by
       unfold f64ValRat f64MagRat; rw [hprops.2.1, hprops.2.2.1, hprops.2.2.2]
       simp only [Bool.false_eq_true, ↓reduceIte]; rfl
-    have hePlus : (((x >>> 52#64) &&& 0x7FF#64) + 1#64).toNat = f64Exp x + 1 := by
-      rw [BitVec.toNat_add, hexpUEq, show (1#64 : BitVec 64).toNat = 1 from rfl,
-        Nat.mod_eq_of_lt (by omega)]
+    have hePlus : (((x >>> 52#64) &&& 0x7FF#64) + 1#64).toNat = f64Exp x + 1 :=
+      Index64.bv64_add1_toNat (Nat.lt_trans (Nat.add_lt_add_right hexpLt 1) (by decide))
     have hmantGe : 0x0006A09E667F3BCD ≤ f64Mant x := hge
     have hlo : 7 / 10 ≤ f64ValRat (0x3FE0000000000000#64 ||| (x &&& 0x000FFFFFFFFFFFFF#64)) := by
       rw [hmVal, show (-53 : Int) = -((53 : Nat) : Int) from rfl, pow2Z_neg, pow2Z_ofNat,
         pow2Nat_eq_natCast]
       have hgeN : ((2 ^ 52 + 0x0006A09E667F3BCD : Nat) : Rat) ≤
           ((2 ^ 52 + f64Mant x : Nat) : Rat) :=
-        Rat.natCast_le_natCast.mpr (by omega)
+        Rat.natCast_le_natCast.mpr (Nat.add_le_add_left hmantGe _)
       have h1 : (2 ^ 52 + 0x0006A09E667F3BCD : Nat) = 6369051672525773 := by decide
       rw [h1] at hgeN; rw [h2_53]; grind
     have hhi : f64ValRat (0x3FE0000000000000#64 ||| (x &&& 0x000FFFFFFFFFFFFF#64)) ≤ 15 / 10 := by
       rw [hmVal, show (-53 : Int) = -((53 : Nat) : Int) from rfl, pow2Z_neg, pow2Z_ofNat,
         pow2Nat_eq_natCast]
       have hleN : ((2 ^ 52 + f64Mant x : Nat) : Rat) ≤ ((2 ^ 53 : Nat) : Rat) :=
-        Rat.natCast_le_natCast.mpr (by omega)
+        Rat.natCast_le_natCast.mpr
+          (Nat.le_of_lt (by rw [show 2 ^ 53 = 2 ^ 52 + 2 ^ 52 by decide]
+                            exact Nat.add_lt_add_left hmantLt _))
       rw [h2_53] at hleN ⊢; grind
-    refine ⟨by omega, hprops.1, hlo, hhi, ?_⟩
+    refine ⟨hePlus ▸ hexpLt, hprops.1, hlo, hhi, ?_⟩
     rw [hxVal, hmVal, hePlus, Rat.mul_assoc, Rat.mul_assoc, ← pow2Z_add, ← pow2Z_add]
-    exact congrArg (((2 ^ 52 + f64Mant x : Nat) : Rat) * pow2Z ·) (by omega)
+    exact congrArg (((2 ^ 52 + f64Mant x : Nat) : Rat) * pow2Z ·)
+      (by rw [Int.natCast_add]; exact int_exp_shift1 _ _)
   · simp only [hge, decide_false, Bool.false_eq_true, ↓reduceIte]
-    have hprops := mant_or_props 0x3FF0000000000000#64 1023 (by omega) (by decide)
+    have hprops := mant_or_props 0x3FF0000000000000#64 1023 (by decide) (by decide)
       expOne_bit_lo_false (by decide) x
     have hmVal : f64ValRat (0x3FF0000000000000#64 ||| (x &&& 0x000FFFFFFFFFFFFF#64)) =
         ((2 ^ 52 + f64Mant x : Nat) : Rat) * pow2Z (-52) := by
       unfold f64ValRat f64MagRat; rw [hprops.2.1, hprops.2.2.1, hprops.2.2.2]
       simp only [Bool.false_eq_true, ↓reduceIte]; rfl
-    have hmantLtSq : f64Mant x < 0x0006A09E667F3BCD := by
-      have : ¬(ruqSqrt2Mant.toNat ≤ (x &&& 0x000FFFFFFFFFFFFF#64).toNat) := hge
-      change ¬(0x0006A09E667F3BCD ≤ f64Mant x) at this; omega
+    have hmantLtSq : f64Mant x < 0x0006A09E667F3BCD := Nat.lt_of_not_ge hge
     have hlo : 7 / 10 ≤ f64ValRat (0x3FF0000000000000#64 ||| (x &&& 0x000FFFFFFFFFFFFF#64)) := by
       rw [hmVal, show (-52 : Int) = -((52 : Nat) : Int) from rfl, pow2Z_neg, pow2Z_ofNat,
         pow2Nat_eq_natCast]
@@ -441,34 +438,25 @@ theorem ln_mant_decomp_exact {x : BitVec 64} {bias : Nat}
         pow2Nat_eq_natCast]
       have hleN : ((2 ^ 52 + f64Mant x : Nat) : Rat) ≤
           ((2 ^ 52 + 0x0006A09E667F3BCD : Nat) : Rat) :=
-        Rat.natCast_le_natCast.mpr (by omega)
+        Rat.natCast_le_natCast.mpr (Nat.add_le_add_left (Nat.le_of_lt hmantLtSq) _)
       have h1 : (2 ^ 52 + 0x0006A09E667F3BCD : Nat) = 6369051672525773 := by decide
       rw [h1] at hleN; rw [h2_52]; grind
-    refine ⟨by omega, hprops.1, hlo, hhi, ?_⟩
+    refine ⟨Nat.le_of_lt hexpLt, hprops.1, hlo, hhi, ?_⟩
     rw [hxVal, hmVal, hexpUEq, Rat.mul_assoc, Rat.mul_assoc, ← pow2Z_add, ← pow2Z_add]
-    exact congrArg (((2 ^ 52 + f64Mant x : Nat) : Rat) * pow2Z ·) (by omega)
+    exact congrArg (((2 ^ 52 + f64Mant x : Nat) : Rat) * pow2Z ·) (int_exp_shift _ _)
 
 /-- Exact IEEE-754 construction of `2^{-k}` (`(1023 - k) << 52`) for `k ≤ 1022` (`<= std3`). -/
 theorem f64ValRat_pow2_neg_k {k : BitVec 64} (hk : k.toNat ≤ 1022) :
     let w := (1023#64 - k) <<< 52#64
     f64IsFinite w = true ∧ f64ValRat w = pow2Z (-(k.toNat : Int)) := by
-  have hsub : (1023#64 - k).toNat = 1023 - k.toNat := by
-    rw [BitVec.toNat_sub]; change (2 ^ 64 - k.toNat + 1023) % 2 ^ 64 = 1023 - k.toNat
-    have : 2 ^ 64 = 18446744073709551616 := by decide
-    omega
+  have hkLe : k.toNat ≤ 1023 := Nat.le_trans hk (by decide)
+  have hsub : (1023#64 - k).toNat = 1023 - k.toNat := Index64.bv64_sub_toNat hkLe
+  have hlt63 : (1023 - k.toNat) * 2 ^ 52 < 2 ^ 63 :=
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.sub_le 1023 _)) (by decide)
   have hshEq : (1023#64 - k) <<< 52#64 = (1023#64 - k) <<< (52 : Nat) := rfl
   have htoNat : ((1023#64 - k) <<< 52#64).toNat = (1023 - k.toNat) * 2 ^ 52 := by
     rw [hshEq, BitVec.toNat_shiftLeft, hsub, Nat.shiftLeft_eq]
-    have hlt : (1023 - k.toNat) * 2 ^ 52 < 2 ^ 63 := by
-      have : 2 ^ 63 = 2048 * 2 ^ 52 := by decide
-      have := Nat.mul_le_mul_right (2 ^ 52) (show 1023 - k.toNat ≤ 1023 by omega)
-      omega
-    have : 2 ^ 63 < 2 ^ 64 := by decide
-    exact Nat.mod_eq_of_lt (by omega)
-  have hlt63 : (1023 - k.toNat) * 2 ^ 52 < 2 ^ 63 := by
-    have : 2 ^ 63 = 2048 * 2 ^ 52 := by decide
-    have := Nat.mul_le_mul_right (2 ^ 52) (show 1023 - k.toNat ≤ 1023 by omega)
-    omega
+    exact Nat.mod_eq_of_lt (Nat.lt_trans hlt63 (by decide))
   have hs : f64Sign ((1023#64 - k) <<< 52#64) = false := by
     unfold f64Sign; rw [BitVec.getLsbD, Nat.testBit, Nat.shiftRight_eq_div_pow, htoNat,
       Nat.div_eq_of_lt hlt63]; rfl
@@ -477,21 +465,19 @@ theorem f64ValRat_pow2_neg_k {k : BitVec 64} (hk : k.toNat ≤ 1022) :
     have hm2 : (0x7FF#64 : BitVec 64).toNat = 2 ^ 11 - 1 := by decide
     rw [BitVec.toNat_and, BitVec.toNat_ushiftRight, hm2, Nat.and_two_pow_sub_one_eq_mod,
       Nat.shiftRight_eq_div_pow, htoNat, Nat.mul_div_cancel _ (Nat.two_pow_pos 52)]
-    have h2048 : 2 ^ 11 = 2048 := by decide
-    exact Nat.mod_eq_of_lt (by omega)
+    exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le 1023 _) (by decide))
   have hm : f64Mant ((1023#64 - k) <<< 52#64) = 0 := by
     unfold f64Mant
     have hm2 : (0x000FFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 52 - 1 := by decide
     rw [BitVec.toNat_and, hm2, Nat.and_two_pow_sub_one_eq_mod, htoNat, Nat.mul_mod_left]
-  refine ⟨(f64IsFinite_iff_exp_lt _).mpr (by rw [he]; omega), ?_⟩
+  refine ⟨(f64IsFinite_iff_exp_lt _).mpr
+    (he ▸ Nat.lt_of_le_of_lt (Nat.sub_le 1023 _) (by decide)), ?_⟩
   unfold f64ValRat f64MagRat; rw [hs, he, hm]
-  have hne0 : (1023 - k.toNat == 0) = false := beq_eq_false_iff_ne.mpr (by omega)
+  have hne0 : (1023 - k.toNat == 0) = false :=
+    beq_eq_false_iff_ne.mpr (Nat.ne_of_gt (Nat.sub_pos_of_lt (Nat.lt_succ_of_le hk)))
   simp only [Bool.false_eq_true, hne0, ↓reduceIte, Nat.add_zero]
   rw [← pow2Nat_eq_natCast 52, ← pow2Z_ofNat 52, ← pow2Z_add]
-  have hexpEq :
-      ((52 : Nat) : Int) + (((1023 - k.toNat : Nat) : Int) - 1075) = -(k.toNat : Int) := by
-    omega
-  rw [hexpEq]
+  exact congrArg pow2Z (by rw [Int.natCast_sub hkLe]; grind)
 
 /-! ## 3. Bitmask Set-Equality & Strictly Sorted List Helpers -/
 
@@ -501,12 +487,9 @@ theorem bitmask_full_getLsbD {km : BitVec 64} (hkm : km.toNat ≤ 63) {t : Nat} 
   have hsh : (1#64 <<< km).toNat = 2 ^ km.toNat := by
     rw [hshEq, BitVec.toNat_shiftLeft, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.shiftLeft_eq,
       Nat.one_mul]
-    exact Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) (by omega))
+    exact Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) (Nat.lt_of_le_of_lt hkm (by decide)))
   have hsub : ((1#64 <<< km) - 1#64).toNat = 2 ^ km.toNat - 1 := by
-    rw [BitVec.toNat_sub, hsh, show (1#64 : BitVec 64).toNat = 1 from rfl]
-    have hpos : 1 ≤ 2 ^ km.toNat := Nat.two_pow_pos _
-    have hlt : 2 ^ km.toNat < 2 ^ 64 := Nat.pow_lt_pow_right (by decide) (by omega)
-    omega
+    rw [Index64.bv64_sub_toNat (by rw [hsh]; exact Nat.two_pow_pos _), hsh]; rfl
   rw [BitVec.getLsbD, hsub, Nat.testBit_two_pow_sub_one]; simp [ht]
 
 theorem bitmask_or_bit_getLsbD {seen tBV : BitVec 64} (ht : tBV.toNat < 64) {i : Nat} :
@@ -527,7 +510,7 @@ theorem strictlySorted_of_adj_lt : ∀ (l : List Nat),
   | a :: b :: t, hadj => by
     have hab : a < b := hadj 0 (by simp)
     have htail : StrictlySorted (b :: t) :=
-      strictlySorted_of_adj_lt (b :: t) fun i hi => hadj (i + 1) (by simp at hi ⊢; omega)
+      strictlySorted_of_adj_lt (b :: t) fun i hi => hadj (i + 1) (Nat.succ_lt_succ hi)
     rw [StrictlySorted, List.pairwise_cons]
     refine ⟨fun x hx => ?_, htail⟩
     simp only [List.mem_cons] at hx
@@ -561,7 +544,7 @@ theorem decodeRuqPoolWords_of_valid {pws cws : List (BitVec 64)}
   rcases hh with ⟨hlen12, hmag, hver, hnR1, hnRM, hp1, hpM, hnc1, hncM, hnp1, hnpM,
     hkM, hkNC, hkP, hfl, hneF, hne2, hgaF, hga0, htail1, htail0, hsz⟩
   rcases hd with ⟨hcid, _, _, hpool, _⟩
-  have hnotLt : ¬(pws.length < ruqPoolHdrWords) := by omega
+  have hnotLt : ¬(pws.length < ruqPoolHdrWords) := Nat.not_lt.mpr hlen12
   have hhdrTrue :
       (pws.getD 0 0#64 == ruqPoolMagic && pws.getD 1 0#64 == ruqWireVer &&
        decide (1 ≤ (pws.getD 2 0#64).toNat) && decide ((pws.getD 2 0#64).toNat ≤ ruqMaxNRaw) &&
@@ -635,7 +618,7 @@ theorem decodeRuqCertWords_of_valid {pws cws : List (BitVec 64)} {P : RuqPoolSpe
                 m.val * P.kCap + t) 0#64).toNat) := by
   rcases hc with ⟨hc8, hmag, hver, hm1, hmNP, hbest, htolF, htol0, hf5, hf6, htot, hcsz⟩
   rcases hd with ⟨_, hded, _, hpool, hrep⟩
-  have hnotLt : ¬(cws.length < ruqCertHdrWords) := by omega
+  have hnotLt : ¬(cws.length < ruqCertHdrWords) := Nat.not_lt.mpr hc8
   have hOk :
       cws.getD 0 0#64 = ruqCertMagic ∧ cws.getD 1 0#64 = ruqWireVer ∧
       1 ≤ (cws.getD 2 0#64).toNat ∧ (cws.getD 2 0#64).toNat ≤ P.nPool ∧
@@ -668,16 +651,15 @@ theorem bytes_mod8_to_array64 {p : BitVec 64} {bs : List UInt8}
     (hmod : bs.length % 8 = 0) (hlt : bs.length < 2 ^ 60) :
     ∃ ws : List (BitVec 64),
       bytes64 ws = bs ∧ ws.length * 8 = bs.length ∧ array64 p ws = bytes p bs := by
-  obtain ⟨ws, hlen, hbytes⟩ := FC.exists_words64 (bs.length / 8) bs (by omega)
-  refine ⟨ws, hbytes, by omega, ?_⟩
-  rw [array64_eq_bytes p ws (by omega), hbytes]
+  have hdiv : 8 * (bs.length / 8) = bs.length := Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero hmod)
+  obtain ⟨ws, hlen, hbytes⟩ := FC.exists_words64 (bs.length / 8) bs hdiv.symm
+  have h8w : 8 * ws.length = bs.length := hlen ▸ hdiv
+  refine ⟨ws, hbytes, Nat.mul_comm ws.length 8 ▸ h8w, ?_⟩
+  rw [array64_eq_bytes p ws (Nat.le_of_lt (h8w ▸ Nat.lt_trans hlt (by decide : 2 ^ 60 < 2 ^ 64))),
+    hbytes]
 
 theorem mod8_of_and7_eq_zero {x : BitVec 64} (h : (x &&& 7#64) = 0#64) :
-    x.toNat % 8 = 0 := by
-  have h1 : (x &&& 7#64).toNat = 0 := by rw [h]; rfl
-  rw [BitVec.toNat_and] at h1
-  change x.toNat &&& (2 ^ 3 - 1) = 0 at h1
-  rwa [Nat.and_two_pow_sub_one_eq_mod] at h1
+    x.toNat % 8 = 0 := toNat_mod8_of_and7 x h
 
 theorem bv64_or_and7_zero_left {a b : BitVec 64} (h : ((a ||| b) &&& 7#64) = 0#64) :
     (a &&& 7#64) = 0#64 := by
@@ -698,18 +680,12 @@ theorem array64_hdr8_split {p : BitVec 64} {ws : List (BitVec 64)} (h : ws.lengt
        cell64 (p + 16#64) (ws.getD 2 0#64) ⋆ cell64 (p + 24#64) (ws.getD 3 0#64) ⋆
        cell64 (p + 32#64) (ws.getD 4 0#64) ⋆ cell64 (p + 40#64) (ws.getD 5 0#64) ⋆
        cell64 (p + 48#64) (ws.getD 6 0#64) ⋆ cell64 (p + 56#64) (ws.getD 7 0#64)) := by
-  rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5,
-    _ | ⟨w6, _ | ⟨w7, _ | ⟨_, _⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;> simp only [List.length_nil, List.length_cons] at h <;>
-    try omega
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-    Option.getD_some, array64_cons, array64_nil, sep_emp]
-  have ha1 : p + 8 + 8 = p + 16#64 := by rw [BitVec.add_assoc]; rfl
-  have ha2 : p + 16#64 + 8 = p + 24#64 := by rw [BitVec.add_assoc]; rfl
-  have ha3 : p + 24#64 + 8 = p + 32#64 := by rw [BitVec.add_assoc]; rfl
-  have ha4 : p + 32#64 + 8 = p + 40#64 := by rw [BitVec.add_assoc]; rfl
-  have ha5 : p + 40#64 + 8 = p + 48#64 := by rw [BitVec.add_assoc]; rfl
-  have ha6 : p + 48#64 + 8 = p + 56#64 := by rw [BitVec.add_assoc]; rfl
-  rw [ha1, ha2, ha3, ha4, ha5, ha6]; fperm
+  match ws, h with
+  | [w0, w1, w2, w3, w4, w5, w6, w7], _ =>
+    simp only [array64, List.getD_eq_getElem?_getD, List.getElem?_cons_zero,
+      List.getElem?_cons_succ, Option.getD_some, sep_emp, sep_assoc]
+    have ha : ∀ a b : BitVec 64, p + a + b = p + (a + b) := fun a b => BitVec.add_assoc p a b
+    simp only [ha]; rfl
 
 theorem array64_hdr8_join (p w0 w1 w2 w3 w4 w5 w6 w7 : BitVec 64) :
     (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆ cell64 (p + 24#64) w3 ⋆

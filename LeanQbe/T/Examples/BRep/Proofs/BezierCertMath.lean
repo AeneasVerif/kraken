@@ -11,6 +11,7 @@ import Init.Grind
 import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Proofs.CRealBridge
 
 /-!
 # Pure Mathematical Soundness Theorems for Phase-2 `BezierCert`
@@ -39,12 +40,9 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.BRep.Proofs
 
 open LeanQbe.T.Examples.BRep.Ref
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (rat_div_eq_of_cross rat_intCast_pos)
 
 /-! ## 1. Private `Rat` Positivity & Weighted-Sum Helpers -/
-
-private theorem rat_intCast_pos {z : Int} (h : 0 < z) : (0 : Rat) < (z : Rat) := by
-  have h1 : ((0 : Int) : Rat) < (z : Rat) := Rat.intCast_lt_intCast.mpr h
-  simpa using h1
 
 private theorem rat_intCast_nonneg {z : Int} (h : 0 ≤ z) : (0 : Rat) ≤ (z : Rat) := by
   have h1 : ((0 : Int) : Rat) ≤ (z : Rat) := Rat.intCast_le_intCast.mpr h
@@ -426,16 +424,6 @@ public theorem de_casteljau_mid_eq_bernstein (c0 c1 c2 c3 : RatCtrlPtModel) :
             ((1 / 2) * (1 / 2) * (1 / 2) * d + 0))) := by
     intro a b c d; grind
   refine Prod.ext ?_ (Prod.ext ?_ ?_) <;> (dsimp only; rw [hcoord, hcoord])
-
-private theorem rat_div_eq_of_cross {a b c d : Int} (hb : 0 < b) (hd : 0 < d)
-    (h : a * d = c * b) : (a : Rat) / (b : Rat) = (c : Rat) / (d : Rat) := by
-  have hbR : (b : Rat) ≠ 0 := rat_intCast_ne_zero (by omega)
-  have hdR : (d : Rat) ≠ 0 := rat_intCast_ne_zero (by omega)
-  have hR : (a : Rat) * (d : Rat) = (c : Rat) * (b : Rat) := by
-    have := congrArg (fun z : Int => (z : Rat)) h
-    simpa [Rat.intCast_mul] using this
-  rw [Rat.div_def, Rat.div_def]
-  grind
 
 /-- **Exact Midpoint de Casteljau Soundness Theorem (`de_casteljau_mid_exact`):**
 `DeCasteljauMidGeom c0 c1 c2 c3 midPt` proves that `midPt` equals BOTH the recursive 3-level

@@ -27,6 +27,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2 WP Proofs — 2D UV Winding & Exact Moment-Curve Ray Predicates
@@ -61,6 +62,7 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.PointInFace
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (sep_mono_both sep_mono_right)
 
 /-! ## 1. Private Helpers for 2D UV Winding (`brep_point_in_poly_uv_i128`) -/
 
@@ -160,12 +162,6 @@ private theorem bv64_toInt_sub_one {w : BitVec 64} (hb : w.toInt.natAbs < 2 ^ 62
   have h1 : (1#64 : BitVec 64) = BitVec.ofInt 64 1 := rfl
   conv => lhs; rw [hw, h1]
   exact bv64_ofInt_sub_inline (a := w.toInt) (b := 1) (by unfold isInlineInt; omega) isInlineInt_one
-
-private theorem bv64_eq_zero_iff_toInt {w : BitVec 64} :
-    w = 0#64 ↔ w.toInt = 0 := by
-  constructor
-  · intro h; subst h; rfl
-  · intro h; rw [← BitVec.ofInt_toInt (x := w), h]; rfl
 
 private theorem bv64_coord_inRange_iff (x : BitVec 64) :
     (x + (1152921504606846975 : BitVec 64)).toNat ≤ 2305843009213693950 ↔
@@ -650,7 +646,7 @@ public theorem brep_point_in_poly_uv_i128_wp (Γ : Env)
                       · ftactic =>
                           have hne : polyWinding2D px.toInt py.toInt xs ys ≠ 0 := fun h0 =>
                             (by assumption : wn ≠ 0#64)
-                              (bv64_eq_zero_iff_toInt.mpr (hWnFull.trans h0))
+                              (by rw [← BitVec.ofInt_toInt (x := wn), hWnFull.trans h0]; rfl)
                           have hcls : polyClassify2D px.toInt py.toInt xs ys = 1 := by
                             unfold polyClassify2D
                             simp only [show ¬ xs.length < 3 by omega, hBndFalse, ↓reduceIte,
@@ -658,7 +654,7 @@ public theorem brep_point_in_poly_uv_i128_wp (Γ : Env)
                           simpa [hcls] using hQIn
                       · ftactic =>
                           have hze : polyWinding2D px.toInt py.toInt xs ys = 0 := by
-                            rw [← hWnFull]; exact bv64_eq_zero_iff_toInt.mp (by assumption)
+                            rw [← hWnFull, (by assumption : wn = 0#64)]; rfl
                           have hcls : polyClassify2D px.toInt py.toInt xs ys = 0 := by
                             unfold polyClassify2D
                             simp only [show ¬ xs.length < 3 by omega, hBndFalse, hze,
@@ -1311,16 +1307,6 @@ private theorem brScr7_to_slots {st : PoolState}
   have h5 := optBr_to_slot_sep (p := p + 80#64) (o := s5) m (by fperm h4)
   have h6 := optBr_to_slot_sep (p := p + 96#64) (o := s6) m (by fperm h5)
   exact bigRatSlots7_repack (p := p) (R := R) m (by fperm h6)
-
-private theorem sep_mono_right {P Q R : Mem 64 → Prop} {m : Mem 64}
-    (h : ∀ m', Q m' → R m') (hm : (P ⋆ Q) m) : (P ⋆ R) m := by
-  have h1 := sep_mono h (by fperm hm : (Q ⋆ P) m)
-  fperm h1
-
-private theorem sep_mono_both {P1 P2 Q1 Q2 : Mem 64 → Prop} {m : Mem 64}
-    (hP : ∀ m', P1 m' → P2 m') (hQ : ∀ m', Q1 m' → Q2 m') (hm : (P1 ⋆ Q1) m) :
-    (P2 ⋆ Q2) m :=
-  sep_mono hP (sep_mono_right hQ hm)
 
 private def PlaneAt (st : PoolState) (p : BitVec 64) (a b c d : BigRat) : Mem 64 → Prop :=
   BigRat.At st p a ⋆ BigRat.At st (p + 16#64) b ⋆

@@ -15,6 +15,7 @@ public import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckUnit
 
 /-!
 # Closed Whole-Module `ModuleOk` & `QbeUnit` for the 43-Function Pure-GPR B-Rep Kernel
@@ -37,6 +38,7 @@ open LeanQbe.T.Examples.BRep.Src.UvArrange
 open LeanQbe.T.Examples.BRep.Src.ShellExport
 open LeanQbe.T.Examples.BRep.Src.PureGprFull
 open LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckUnitKit (sat_of_sub)
 
 @[expose] public def brepPureGprFullSpecs : List SpecEntry :=
   brepCertStage1Specs ++
@@ -61,10 +63,6 @@ private theorem tableImpl_append_pg {Γ : Env} :
   | [], _, _ :: _, _, hlen, _, _ => by simp at hlen
   | _ :: _, _, [], _, hlen, _, _ => by simp at hlen
 
-private theorem sat_of_sub_pg {Γ : Env} {s1 s2 : List SpecEntry}
-    (h : Γ.Sat s2) (hSub : ∀ e, e ∈ s1 → e ∈ s2) : Γ.Sat s1 :=
-  fun e he => h e (hSub e he)
-
 public theorem brepPureGprFullMod_checkAcyclic : brepPureGprFullMod.checkAcyclic = true := by
   decide +kernel
 
@@ -80,13 +78,13 @@ public theorem brepPureGprFullSpecs_sigs :
 public theorem brepPureGprFullSegCert :
     SegCert [] brepPureGprFull_fns brepPureGprFullSpecs := by
   intro Γ _ hAll
-  have hSatS1 : Γ.Sat brepCertStage1Specs := sat_of_sub_pg hAll fun e he => by
+  have hSatS1 : Γ.Sat brepCertStage1Specs := sat_of_sub hAll fun e he => by
     simp only [brepPureGprFullSpecs, List.mem_append]; exact Or.inl (Or.inl he)
-  have hSatTier0 : Γ.Sat brepTier0Specs := sat_of_sub_pg hSatS1 fun e he => by
+  have hSatTier0 : Γ.Sat brepTier0Specs := sat_of_sub hSatS1 fun e he => by
     simp only [brepCertStage1Specs, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inl he)))
-  have hSatUv : Γ.Sat brepUvArrangeSpecs := sat_of_sub_pg hAll fun e he => by
+  have hSatUv : Γ.Sat brepUvArrangeSpecs := sat_of_sub hAll fun e he => by
     simp only [brepPureGprFullSpecs, List.mem_append]; exact Or.inl (Or.inr he)
-  have hSatExp : Γ.Sat brepShellExportSpecs := sat_of_sub_pg hAll fun e he => by
+  have hSatExp : Γ.Sat brepShellExportSpecs := sat_of_sub hAll fun e he => by
     simp only [brepPureGprFullSpecs, List.mem_append]; exact Or.inr he
   exact tableImpl_append_pg (by rfl)
     (tableImpl_append_pg (by rfl)

@@ -58,6 +58,8 @@ open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Proofs
 open LeanQbe.T.Examples.BRep.Query.Ref
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (at_exists_min_pos ball_coord_diff_ab
+  sq_lt_sq_bounds_loc)
 
 /-! ## 1. `Query.Ref.evalZPolyReal` ↔ `Flint.Proofs.evalZPolyReal` Bridge -/
 
@@ -224,14 +226,6 @@ public theorem cReal_exists_rat_between {a b : CReal} (hab : a < b) :
     grind
   exact ⟨q, haq, hqb⟩
 
-/-- Helper: minimum of two strictly positive `CReal`s. -/
-private theorem cReal_exists_min_pos {x y : CReal}
-    (hx : (0 : CReal) < x) (hy : (0 : CReal) < y) :
-    ∃ r : CReal, (0 : CReal) < r ∧ r ≤ x ∧ r ≤ y := by
-  rcases CReal.le_total x y with h | h
-  · exact ⟨x, hx, CReal.le_refl x, h⟩
-  · exact ⟨y, hy, h, CReal.le_refl y⟩
-
 /-- **Constructive IVT over `CReal`** (`-` to `+`): if `a < b`, `f(a) < 0`, and `0 < f(b)`,
 then `f` has an exact root `r ∈ [a, b]`. Combines rational density, `evalQPolyReal_lipschitz`,
 and `poly_ivt_exists_root` from `Flint.Proofs.RealAlgebra`. -/
@@ -290,7 +284,7 @@ public theorem evalZPolyReal_ivt (f : FmpzPoly) {a b : CReal} (hab : a < b)
   have hεa_val : (0 : CReal) < (-evalQPolyReal p a) / CReal.ofRat L :=
     cReal_div_pos (by grind) hLposR
   obtain ⟨εa, hεa_pos, hεa_mid, hεa_lip⟩ :=
-    cReal_exists_min_pos (show (0 : CReal) < mid - a by grind) hεa_val
+    at_exists_min_pos (show (0 : CReal) < mid - a by grind) hεa_val
   obtain ⟨δa, hδa_posR, hδa_lt⟩ := cReal_exists_rat_between hεa_pos
   have hδa_pos : (0 : Rat) < δa := (CReal.ofRat_lt_iff 0 δa).mp hδa_posR
   obtain ⟨qa, hqa_lo, hqa_hi⟩ :=
@@ -319,7 +313,7 @@ public theorem evalZPolyReal_ivt (f : FmpzPoly) {a b : CReal} (hab : a < b)
   have hεb_val : (0 : CReal) < evalQPolyReal p b / CReal.ofRat L :=
     cReal_div_pos hpb hLposR
   obtain ⟨εb, hεb_pos, hεb_mid, hεb_lip⟩ :=
-    cReal_exists_min_pos (show (0 : CReal) < b - mid by grind) hεb_val
+    at_exists_min_pos (show (0 : CReal) < b - mid by grind) hεb_val
   obtain ⟨δb, hδb_posR, hδb_lt⟩ := cReal_exists_rat_between hεb_pos
   have hδb_pos : (0 : Rat) < δb := (CReal.ofRat_lt_iff 0 δb).mp hδb_posR
   obtain ⟨qb, hqb_lo, hqb_hi⟩ :=
@@ -680,37 +674,6 @@ public theorem boundary_disjoint_of_closed_disjoint
     SetDisjoint3 (Boundary A) (Boundary B) :=
   fun p hAp hBp => hDisj p (hA p hAp.1) (hB p hBp.1)
 
-/-- Helper: strict square bound `x * x < r * r` (`r > 0`) implies `-r < x ∧ x < r`. -/
-private theorem sq_lt_sq_bounds_loc {x r : CReal} (hr : (0 : CReal) < r) (h : x * x < r * r) :
-    -r < x ∧ x < r := by
-  constructor
-  · apply Classical.byContradiction; intro hle
-    have hge : r ≤ -x := by grind
-    have h1 := CReal.mul_le_mul_of_nonneg_left hge hr.1
-    have h2 := CReal.mul_le_mul_of_nonneg_right hge (CReal.le_trans hr.1 hge)
-    have hsq : r * r ≤ (-x) * (-x) := CReal.le_trans h1 h2
-    grind
-  · apply Classical.byContradiction; intro hle
-    have hge : r ≤ x := by grind
-    have h1 := CReal.mul_le_mul_of_nonneg_left hge hr.1
-    have h2 := CReal.mul_le_mul_of_nonneg_right hge (CReal.le_trans hr.1 hge)
-    have hsq : r * r ≤ x * x := CReal.le_trans h1 h2
-    grind
-
-/-- Helper: open-ball coordinate difference bounds. -/
-private theorem ball_coord_diff_bounds {p q : Pt3} {r : CReal}
-    (hr : (0 : CReal) < r) (hq : Ball p r q) :
-    (-r < p.1 - q.1 ∧ p.1 - q.1 < r) ∧
-    (-r < p.2.1 - q.2.1 ∧ p.2.1 - q.2.1 < r) ∧
-    (-r < p.2.2 - q.2.2 ∧ p.2.2 - q.2.2 < r) := by
-  unfold Ball distSq at hq
-  have hx := CReal.sq_nonneg (p.1 - q.1)
-  have hy := CReal.sq_nonneg (p.2.1 - q.2.1)
-  have hz := CReal.sq_nonneg (p.2.2 - q.2.2)
-  exact ⟨sq_lt_sq_bounds_loc hr (by grind),
-         sq_lt_sq_bounds_loc hr (by grind),
-         sq_lt_sq_bounds_loc hr (by grind)⟩
-
 /-- Every closed axis-aligned `BoxSet3Real` is topologically closed (`IsClosed3`). -/
 public theorem isClosed3_boxSet3Real (x0 y0 z0 x1 y1 z1 : CReal) :
     IsClosed3 (BoxSet3Real x0 y0 z0 x1 y1 z1) := by
@@ -719,32 +682,32 @@ public theorem isClosed3_boxSet3Real (x0 y0 z0 x1 y1 z1 : CReal) :
   · apply Classical.byContradiction; intro hlt
     have hr : (0 : CReal) < x0 - p.1 := by grind
     obtain ⟨q, hqball, hqbox⟩ := hcl (x0 - p.1) hr
-    have hxb := (ball_coord_diff_bounds hr hqball).1
+    have hxb := (ball_coord_diff_ab hr hqball).1
     have := hqbox.1; grind
   · apply Classical.byContradiction; intro hgt
     have hr : (0 : CReal) < p.1 - x1 := by grind
     obtain ⟨q, hqball, hqbox⟩ := hcl (p.1 - x1) hr
-    have hxb := (ball_coord_diff_bounds hr hqball).1
+    have hxb := (ball_coord_diff_ab hr hqball).1
     have := hqbox.2.1; grind
   · apply Classical.byContradiction; intro hlt
     have hr : (0 : CReal) < y0 - p.2.1 := by grind
     obtain ⟨q, hqball, hqbox⟩ := hcl (y0 - p.2.1) hr
-    have hyb := (ball_coord_diff_bounds hr hqball).2.1
+    have hyb := (ball_coord_diff_ab hr hqball).2.1
     have := hqbox.2.2.1; grind
   · apply Classical.byContradiction; intro hgt
     have hr : (0 : CReal) < p.2.1 - y1 := by grind
     obtain ⟨q, hqball, hqbox⟩ := hcl (p.2.1 - y1) hr
-    have hyb := (ball_coord_diff_bounds hr hqball).2.1
+    have hyb := (ball_coord_diff_ab hr hqball).2.1
     have := hqbox.2.2.2.1; grind
   · apply Classical.byContradiction; intro hlt
     have hr : (0 : CReal) < z0 - p.2.2 := by grind
     obtain ⟨q, hqball, hqbox⟩ := hcl (z0 - p.2.2) hr
-    have hzb := (ball_coord_diff_bounds hr hqball).2.2
+    have hzb := (ball_coord_diff_ab hr hqball).2.2
     have := hqbox.2.2.2.2.1; grind
   · apply Classical.byContradiction; intro hgt
     have hr : (0 : CReal) < p.2.2 - z1 := by grind
     obtain ⟨q, hqball, hqbox⟩ := hcl (p.2.2 - z1) hr
-    have hzb := (ball_coord_diff_bounds hr hqball).2.2
+    have hzb := (ball_coord_diff_ab hr hqball).2.2
     have := hqbox.2.2.2.2.2; grind
 
 /-- Left block `[0, 10]³` of `tightClearanceDemo`. -/
@@ -817,7 +780,7 @@ public theorem tightClearance_demo_wp_valid :
   obtain ⟨δ, hδ, hsub⟩ := cReal_ball_sub_ball CReal.zero_lt_one hq
   intro r hr
   refine ⟨q, cReal_ball_self hr, δ, hδ, fun w hw => Or.inl ?_⟩
-  rcases ball_coord_diff_bounds CReal.zero_lt_one (hsub w hw) with ⟨⟨_, _⟩, ⟨_, _⟩, ⟨_, _⟩⟩
+  rcases ball_coord_diff_ab CReal.zero_lt_one (hsub w hw) with ⟨⟨_, _⟩, ⟨_, _⟩, ⟨_, _⟩⟩
   dsimp only [tightClearanceBoxA, BoxSet3Real, RealExpr.eval]
   exact ⟨by grind, by grind, by grind, by grind, by grind, by grind⟩
 

@@ -20,6 +20,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2 WP Proofs — Core `Fb64` Ball Kernels (`BRep/Proofs/Tier0Fb64CoreWp.lean`)
@@ -49,149 +50,10 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.Tier0
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv64_and_mask_toNat bv64_clz_lt_64
+  bv64_pow2_sub1_mask bv64_shift_ceil_step bv64_ushr_toNat fb64Slot_store wp_join1_pure)
 
 /-! ## Private Separation, BitVec & `clz64` Helpers -/
-
-private theorem fb64Slot_store {p : BitVec 64} (w : Fb64Word) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Fb64Slot p ⋆ R) m) :
-    storeOk m i64 p ∧
-    storeOk (storeMem m i64 p w.mid_m) i32 (p + 8#64) ∧
-    storeOk (storeMem (storeMem m i64 p w.mid_m) i32 (p + 8#64) w.rad_m) i32 (p + 12#64) ∧
-    (Fb64WordAt p w ⋆ R)
-      (storeMem (storeMem (storeMem m i64 p w.mid_m) i32 (p + 8#64) w.rad_m)
-        i32 (p + 12#64) w.exp) := by
-  obtain ⟨m1, m2, hu, hd, ⟨m0, r0, e0, hm1⟩, hm2⟩ := sep_iff.mp hm
-  have h0 : ((cell64 p m0 ⋆ cell (t := i32) (p + 8#64) r0 ⋆
-      cell (t := i32) (p + 12#64) e0) ⋆ R) m :=
-    sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩
-  have hf0 : (cell64 p m0 ⋆ (cell (t := i32) (p + 8#64) r0 ⋆
-      cell (t := i32) (p + 12#64) e0 ⋆ R)) m := by
-    fperm h0
-  obtain ⟨hok0, hm1'⟩ := store_cell64 w.mid_m hf0
-  have hf1 : (cell (t := i32) (p + 8#64) r0 ⋆
-      (cell64 p w.mid_m ⋆ cell (t := i32) (p + 12#64) e0 ⋆ R))
-      (storeMem m i64 p w.mid_m) := by fperm hm1'
-  obtain ⟨hok1, hm2'⟩ := store_cell (t := i32) w.rad_m (by decide) hf1
-  have hf2 : (cell (t := i32) (p + 12#64) e0 ⋆
-      (cell64 p w.mid_m ⋆ cell (t := i32) (p + 8#64) w.rad_m ⋆ R))
-      (storeMem (storeMem m i64 p w.mid_m) i32 (p + 8#64) w.rad_m) := by fperm hm2'
-  obtain ⟨hok2, hm3'⟩ := store_cell (t := i32) w.exp (by decide) hf2
-  refine ⟨hok0, hok1, hok2, ?_⟩
-  unfold Fb64WordAt
-  fperm hm3'
-
-private theorem wp_join1_pure {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {bodies : Tup Cont [[t]] → Blocks Val Cont rs [[t]]}
-    {entry : Tup Cont [[t]] → Expr Val Cont rs} (v : Val t)
-    (hbody : ∀ J : Cont [t], wp Γ Q X (Blocks.get (bodies (J, ())) .here (v, ())) m)
-    (hentry : ∀ J : Cont [t], J (v, ()) m → wp Γ Q X (entry (J, ())) m) :
-    wp Γ Q X (.group (sig := [[t]]) bodies entry) m :=
-  wp_join_state_pure (α := Unit) (proj := fun _ => (v, ())) (Inv := fun _ => True)
-    (fun J _ _ => hbody J) (fun J hJ => hentry J (hJ () trivial))
-
-private theorem bv64_pow2_sub1_mask {s : BitVec 64} (hs : s.toNat < 64) :
-    ((1#64 <<< s) - 1#64).toNat = 2 ^ s.toNat - 1 := by
-  have hpow : 2 ^ s.toNat < 2 ^ 64 := Nat.pow_lt_pow_right (by decide) hs
-  have hpos : 0 < 2 ^ s.toNat := Nat.two_pow_pos s.toNat
-  have hsh : (1#64 <<< s).toNat = 2 ^ s.toNat := by
-    rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, show (1#64 : BitVec 64).toNat = 1 from rfl,
-      Nat.shiftLeft_eq, Nat.one_mul, Nat.mod_eq_of_lt hpow]
-  rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hsh]; show 1 ≤ 2 ^ s.toNat; omega), hsh]
-  rfl
-
-private theorem bv64_and_mask_toNat (x : BitVec 64) {s : BitVec 64} (hs : s.toNat < 64) :
-    (x &&& ((1#64 <<< s) - 1#64)).toNat = x.toNat % 2 ^ s.toNat := by
-  rw [BitVec.toNat_and, bv64_pow2_sub1_mask hs, Nat.and_two_pow_sub_one_eq_mod]
-
-private theorem bv64_ushr_toNat (x s : BitVec 64) :
-    (x >>> s).toNat = x.toNat / 2 ^ s.toNat := by
-  rw [BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-
-private theorem bv64_shift_ceil_step (am rad s : BitVec 64)
-    (hsPos : 0 < s.toNat) (hsLt : s.toNat < 64) :
-    let mask := (1#64 <<< s) - 1#64
-    let rem := am &&& mask
-    let rLo := (rad &&& mask) + rem
-    let rNz : BitVec 64 := if (rLo &&& mask) ≠ 0#64 then 1#64 else 0#64
-    let rad' := (rad >>> s) + (rLo >>> s) + rNz
-    let rLoN := rad.toNat % 2 ^ s.toNat + am.toNat % 2 ^ s.toNat
-    (am >>> s).toNat = am.toNat / 2 ^ s.toNat ∧
-    rad'.toNat = rad.toNat / 2 ^ s.toNat + rLoN / 2 ^ s.toNat +
-      (if rLoN % 2 ^ s.toNat ≠ 0 then 1 else 0) ∧
-    rad'.toNat ≤ 2 ^ 63 + 1 := by
-  dsimp only
-  have hpowPos : 0 < 2 ^ s.toNat := Nat.two_pow_pos s.toNat
-  have hpowLe63 : 2 ^ s.toNat ≤ 2 ^ 63 := Nat.pow_le_pow_right (by decide) (by omega)
-  have hpowGe2 : 2 ≤ 2 ^ s.toNat := by
-    calc 2 = 2 ^ 1 := rfl
-      _ ≤ 2 ^ s.toNat := Nat.pow_le_pow_right (by decide) hsPos
-  have hamM : (am &&& ((1#64 <<< s) - 1#64)).toNat = am.toNat % 2 ^ s.toNat :=
-    bv64_and_mask_toNat am hsLt
-  have hradM : (rad &&& ((1#64 <<< s) - 1#64)).toNat = rad.toNat % 2 ^ s.toNat :=
-    bv64_and_mask_toNat rad hsLt
-  have hamModLt : am.toNat % 2 ^ s.toNat < 2 ^ s.toNat := Nat.mod_lt _ hpowPos
-  have hradModLt : rad.toNat % 2 ^ s.toNat < 2 ^ s.toNat := Nat.mod_lt _ hpowPos
-  have hrLoSum : rad.toNat % 2 ^ s.toNat + am.toNat % 2 ^ s.toNat < 2 ^ 64 := by
-    have : 2 ^ 64 = 2 * 2 ^ 63 := by decide
-    omega
-  have hrLoN : ((rad &&& ((1#64 <<< s) - 1#64)) + (am &&& ((1#64 <<< s) - 1#64))).toNat =
-      rad.toNat % 2 ^ s.toNat + am.toNat % 2 ^ s.toNat := by
-    rw [BitVec.toNat_add, hradM, hamM, Nat.mod_eq_of_lt hrLoSum]
-  have hrLoDiv :
-      (((rad &&& ((1#64 <<< s) - 1#64)) + (am &&& ((1#64 <<< s) - 1#64))) >>> s).toNat =
-      (rad.toNat % 2 ^ s.toNat + am.toNat % 2 ^ s.toNat) / 2 ^ s.toNat := by
-    rw [bv64_ushr_toNat, hrLoN]
-  have hrLoDivLe1 :
-      (rad.toNat % 2 ^ s.toNat + am.toNat % 2 ^ s.toNat) / 2 ^ s.toNat ≤ 1 := by
-    have : rad.toNat % 2 ^ s.toNat + am.toNat % 2 ^ s.toNat < 2 * 2 ^ s.toNat := by omega
-    exact Nat.le_of_lt_succ (Nat.div_lt_of_lt_mul (by omega))
-  have hrLoMod : (((rad &&& ((1#64 <<< s) - 1#64)) + (am &&& ((1#64 <<< s) - 1#64))) &&&
-      ((1#64 <<< s) - 1#64)).toNat =
-      (rad.toNat % 2 ^ s.toNat + am.toNat % 2 ^ s.toNat) % 2 ^ s.toNat := by
-    rw [bv64_and_mask_toNat _ hsLt, hrLoN]
-  have hrNzEq : (if ((rad &&& ((1#64 <<< s) - 1#64)) + (am &&& ((1#64 <<< s) - 1#64))) &&&
-        ((1#64 <<< s) - 1#64) ≠ 0#64 then (1#64 : BitVec 64) else 0#64).toNat =
-      if (rad.toNat % 2 ^ s.toNat + am.toNat % 2 ^ s.toNat) % 2 ^ s.toNat ≠ 0 then 1 else 0 := by
-    by_cases h0 : (rad.toNat % 2 ^ s.toNat + am.toNat % 2 ^ s.toNat) % 2 ^ s.toNat = 0
-    · have hbv : ((rad &&& ((1#64 <<< s) - 1#64)) + (am &&& ((1#64 <<< s) - 1#64))) &&&
-          ((1#64 <<< s) - 1#64) = 0#64 := BitVec.eq_of_toNat_eq (by rw [hrLoMod, h0]; rfl)
-      rw [ite_eq_right (fun h => absurd hbv h), ite_eq_right (fun h => absurd h0 h)]; rfl
-    · have hbv : ((rad &&& ((1#64 <<< s) - 1#64)) + (am &&& ((1#64 <<< s) - 1#64))) &&&
-          ((1#64 <<< s) - 1#64) ≠ 0#64 := fun heq =>
-        h0 (by have := congrArg BitVec.toNat heq; rw [hrLoMod] at this; exact this)
-      rw [ite_eq_left hbv, ite_eq_left h0]; rfl
-  have hradDiv : (rad >>> s).toNat = rad.toNat / 2 ^ s.toNat := bv64_ushr_toNat rad s
-  have hradDivLt : rad.toNat / 2 ^ s.toNat < 2 ^ 63 := by
-    have hlt := rad.isLt
-    have h2 : 2 ^ 64 = 2 ^ 63 * 2 := by decide
-    have hmul : 2 ^ 63 * 2 ≤ 2 ^ 63 * 2 ^ s.toNat := Nat.mul_le_mul_left _ hpowGe2
-    exact Nat.div_lt_of_lt_mul (by omega)
-  have hnzLe1 :
-      (if (rad.toNat % 2 ^ s.toNat + am.toNat % 2 ^ s.toNat) % 2 ^ s.toNat ≠ 0
-        then 1 else 0) ≤ 1 := by
-    split <;> omega
-  have h264 : 2 ^ 64 = 2 * 2 ^ 63 := by decide
-  have hmod1 : (rad.toNat / 2 ^ s.toNat +
-      (rad.toNat % 2 ^ s.toNat + am.toNat % 2 ^ s.toNat) / 2 ^ s.toNat) % 2 ^ 64 =
-      rad.toNat / 2 ^ s.toNat +
-      (rad.toNat % 2 ^ s.toNat + am.toNat % 2 ^ s.toNat) / 2 ^ s.toNat :=
-    Nat.mod_eq_of_lt (by omega)
-  have hsumLt : rad.toNat / 2 ^ s.toNat +
-      (rad.toNat % 2 ^ s.toNat + am.toNat % 2 ^ s.toNat) / 2 ^ s.toNat +
-      (if (rad.toNat % 2 ^ s.toNat + am.toNat % 2 ^ s.toNat) % 2 ^ s.toNat ≠ 0
-        then 1 else 0) < 2 ^ 64 := by
-    omega
-  have hradEq : ((rad >>> s) +
-      (((rad &&& ((1#64 <<< s) - 1#64)) + (am &&& ((1#64 <<< s) - 1#64))) >>> s) +
-      if ((rad &&& ((1#64 <<< s) - 1#64)) + (am &&& ((1#64 <<< s) - 1#64))) &&&
-          ((1#64 <<< s) - 1#64) ≠ 0#64 then 1#64 else 0#64).toNat =
-      rad.toNat / 2 ^ s.toNat +
-      (rad.toNat % 2 ^ s.toNat + am.toNat % 2 ^ s.toNat) / 2 ^ s.toNat +
-      if (rad.toNat % 2 ^ s.toNat + am.toNat % 2 ^ s.toNat) % 2 ^ s.toNat ≠ 0
-        then 1 else 0 := by
-    rw [BitVec.toNat_add, BitVec.toNat_add, hradDiv, hrLoDiv, hrNzEq, hmod1,
-      Nat.mod_eq_of_lt hsumLt]
-  exact ⟨bv64_ushr_toNat am s, hradEq, by rw [hradEq]; omega⟩
 
 private theorem bv64_shift_one_step (am rad : BitVec 64) (hrad : rad.toNat ≤ 2 ^ 63 + 1) :
     (am >>> (1#64 : BitVec 64)).toNat = am.toNat / 2 ∧
@@ -206,25 +68,6 @@ private theorem bv64_shift_one_step (am rad : BitVec 64) (hrad : rad.toNat ≤ 2
   rw [bv64_ushr_toNat, BitVec.toNat_add, BitVec.toNat_add, ham1,
     show (1#64 : BitVec 64).toNat = 1 from rfl,
     Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-
-private theorem bv64_clz_lt_64 {x : BitVec 64} (hne : x ≠ 0#64) :
-    x.clz.toNat < 64 ∧ 2 ^ 63 ≤ x.toNat * 2 ^ x.clz.toNat ∧ x.toNat * 2 ^ x.clz.toNat < 2 ^ 64 := by
-  have hxpos : x.toNat ≠ 0 := fun h0 => hne (BitVec.eq_of_toNat_eq h0)
-  have hclz : x.clz.toNat = 64 - (x.toNat.log2 + 1) := by
-    rw [BitVec.toNat_clz]
-    have hne' : x ≠ 0 := hne
-    simp only [hne', ↓reduceIte]
-  have hlg : x.toNat.log2 < 64 := (Nat.log2_lt hxpos).mpr x.isLt
-  have hlb : 2 ^ x.toNat.log2 ≤ x.toNat := (Nat.le_log2 hxpos).mp (Nat.le_refl _)
-  have hub : x.toNat < 2 ^ (x.toNat.log2 + 1) := (Nat.log2_lt hxpos).mp (Nat.lt_succ_self _)
-  have hexp1 : x.toNat.log2 + x.clz.toNat = 63 := by omega
-  have hexp2 : (x.toNat.log2 + 1) + x.clz.toNat = 64 := by omega
-  refine ⟨by omega, ?_, ?_⟩
-  · calc 2 ^ 63 = 2 ^ x.toNat.log2 * 2 ^ x.clz.toNat := by rw [← Nat.pow_add, hexp1]
-      _ ≤ x.toNat * 2 ^ x.clz.toNat := Nat.mul_le_mul_right _ hlb
-  · calc x.toNat * 2 ^ x.clz.toNat < 2 ^ (x.toNat.log2 + 1) * 2 ^ x.clz.toNat :=
-        Nat.mul_lt_mul_of_pos_right hub (Nat.two_pow_pos _)
-      _ = 2 ^ 64 := by rw [← Nat.pow_add, hexp2]
 
 private theorem bv64_clz_ge_of_lt_pow {x : BitVec 64} {k : Nat} (hne : x ≠ 0#64)
     (hlt : x.toNat < 2 ^ k) (hk : k ≤ 64) :
@@ -472,7 +315,24 @@ public theorem brep_fb64_pack_wp (Γ : Env)
           sym =>
             fsteps
             · tactic =>
-                have h1 := bv64_shift_one_step am1 rad1 hradLe
+                have hrad1Le : rad1.toNat ≤ 2 ^ 63 + 1 := by
+                  have hpowGe2 : 2 ≤ 2 ^ s.toNat :=
+                    Nat.pow_le_pow_right (by decide : 0 < 2) hsPos
+                  have hq : rad.toNat / 2 ^ s.toNat ≤ 2 ^ 63 - 1 :=
+                    Nat.le_sub_one_of_lt (Nat.lt_of_le_of_lt
+                      (Nat.div_le_div_left hpowGe2 (by decide))
+                      (Nat.div_lt_of_lt_mul (show rad.toNat < 2 * 2 ^ 63 from rad.isLt)))
+                  have hr : (rad.toNat % 2 ^ s.toNat + am.toNat % 2 ^ s.toNat) /
+                      2 ^ s.toNat ≤ 1 :=
+                    Nat.le_of_lt_succ (Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_le
+                      (Nat.add_lt_add (Nat.mod_lt rad.toNat (Nat.two_pow_pos _))
+                        (Nat.mod_lt am.toNat (Nat.two_pow_pos _)))
+                      (by rw [Nat.mul_two]; exact Nat.le_refl _)))
+                  have hite : (if (rad.toNat % 2 ^ s.toNat + am.toNat % 2 ^ s.toNat) %
+                      2 ^ s.toNat ≠ 0 then 1 else 0) ≤ 1 := by split <;> decide
+                  dsimp only [rad1]; rw [hradS]
+                  exact Nat.le_trans (Nat.add_le_add (Nat.add_le_add hq hr) hite) (by decide)
+                have h1 := bv64_shift_one_step am1 rad1 hrad1Le
                 have hexp2 : (exp1 + 1#64).toInt = exp1.toInt + 1 ∧
                     Int.ofNat (exp1 + 1#64).toInt.natAbs ≤ 2 ^ 41 := by
                   have hpow : (2 ^ 64 : Int) = 18446744073709551616 := by decide

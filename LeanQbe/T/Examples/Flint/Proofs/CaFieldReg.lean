@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.CaMath
 public import LeanQbe.T.Examples.Flint.Proofs.CaHeap
 public import LeanQbe.T.Examples.Flint.Proofs.CaFieldCore
 public import LeanQbe.T.Examples.Flint.Proofs.CaFieldNf
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Examples.Flint.Proofs.RealAlgebra
 import LeanQbe.T.Examples.Flint.Proofs.RealGrind
 import LeanQbe.T.Logic.Bytes
@@ -55,23 +56,6 @@ open LeanQbe.T.Examples.Flint.Src.CaField
 open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.CaDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-/-! ## Pure Extension-Appending & Field-Appending Helpers -/
 
 private theorem caFieldEntry_wf_append_ext {exts : List CaExtEntry} {eNew : CaExtEntry}
     {f : CaFieldEntry} (hf : f.Wf exts) : f.Wf (exts ++ [eNew]) := by
@@ -1212,8 +1196,10 @@ theorem ca_ctx_ext_find_or_add_qqbar_wp (Γ : Env)
         fsteps_straight; rw [hePtrEq]; refine wp_st_imm ok0 ?_
         fsteps_straight; refine wp_st_imm ok1 ?_; fsteps_straight; refine wp_st_imm ok2 ?_
         fsteps_straight; refine wp_ld hldPlen3 ?_; fsteps_straight; refine wp_st ok3 ?_
-        fsteps_straight; refine wp_ld (v := L.polyPtr) (loadVal_cell64 (fperm% hS3Flat)) ?_
-        fsteps_straight; refine wp_ld (v := L.arenaPtr) (loadVal_cell64 (fperm% hS3Flat)) ?_
+        fsteps_straight
+        refine wp_ld (t := i64) (v := L.polyPtr) (loadVal_cell64 (fperm% hS3Flat)) ?_
+        fsteps_straight
+        refine wp_ld (t := i64) (v := L.arenaPtr) (loadVal_cell64 (fperm% hS3Flat)) ?_
         fsteps_straight; refine wp_call_spec hCopyQ ?_; dsimp only [vals, Arg.val]
         refine ⟨stI, ar, P, z, enc, AcbSlot (ePtr + 136#64) ⋆ P_ctx,
           hstI, har, hlen2, hevP, hsepP, hCopyPre, fun rcC ar1 m1 hrcC har1 hEA1 => ?_⟩
@@ -1740,8 +1726,10 @@ theorem ca_ctx_ext_find_or_add_unary_wp (Γ : Env)
                  cell64 (ePtr + 24#64) w3 ⋆ cell64 (ePtr + 32#64) w4 ⋆ cell64 (ePtr + 40#64) w5 ⋆
                  cell64 (ePtr + 48#64) w6 ⋆ _) m2a)
             fsteps_straight; refine wp_st okAl ?_; fsteps_straight
-            refine wp_ld (v := BitVec.ofNat 64 cs.exts.length) (loadVal_cell64 (fperm% sAl)) ?_
-            fsteps_straight; refine wp_ld (v := L.extsPtr) (loadVal_cell64 (fperm% sAl)) ?_
+            refine wp_ld (t := i64) (v := BitVec.ofNat 64 cs.exts.length)
+              (loadVal_cell64 (fperm% sAl)) ?_
+            fsteps_straight
+            refine wp_ld (t := i64) (v := L.extsPtr) (loadVal_cell64 (fperm% sAl)) ?_
             fsteps_straight; rw [hePtrEq]; refine wp_st ok0 ?_
             fsteps_straight; refine wp_st_imm ok1 ?_; fsteps_straight; refine wp_st ok2 ?_
             fsteps_straight; refine wp_st ok3 ?_; fsteps_straight; refine wp_st_imm ok4 ?_

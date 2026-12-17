@@ -118,7 +118,8 @@ private theorem fePowOnesStepC_eq (z : Nat) :
         ← Nat.pow_add]
     have h1 : 1 ≤ 2 ^ n := Nat.one_le_two_pow
     have he1 : 2 * 2 ^ n = 2 ^ (n + 1) := by rw [Nat.pow_succ, Nat.mul_comm]
-    have he2 : 2 ^ n + (2 ^ n - 1) = 2 ^ (n + 1) - 1 := by rw [Nat.pow_succ]; omega
+    have he2 : 2 ^ n + (2 ^ n - 1) = 2 ^ (n + 1) - 1 := by
+      rw [Nat.pow_succ, Nat.mul_two, Nat.add_sub_assoc h1]
     rw [he1, he2]
 
 private def checkOnesC (k z : Nat) : Nat → List Nat → Bool
@@ -138,7 +139,8 @@ private theorem checkOnesC_sound (k z : Nat) :
           ← Nat.pow_mul, ← Nat.pow_add, pow2_chunk_exp]
     have ih := checkOnesC_sound k z (m + 1) nxt rest hnxt hrest
     have hlast : (nxt :: rest).getLastD acc = rest.getLastD nxt := by cases rest <;> rfl
-    have hlen : m + 1 + rest.length = m + (nxt :: rest).length := by simp; omega
+    have hlen : m + 1 + rest.length = m + (nxt :: rest).length := by
+      rw [List.length_cons, Nat.add_assoc, Nat.add_comm 1]
     rw [hlast, ih, hlen]
 
 private def checkPow252m3C (z : Nat) (ws : List Nat) (res : Nat) : Bool :=
@@ -634,15 +636,14 @@ private def sc1ChalSt1 : State512 :=
 private def sc1ChalSt2 : State512 :=
   ⟨0x0ffd11d7b31ed8c6#64, 0x7694a8105a1a12ac#64, 0xe74fabb4483f5d6b#64, 0xd0e92fd677ca07f9#64,
    0x64874e43a985f59c#64, 0xd70fbfdd0da430fe#64, 0x868510ea5885ef55#64, 0x6c6a66a850ae90ac#64⟩
-set_option maxRecDepth 8192 in
 private theorem sc1_sha512_chal :
     sha512 (sc1RBytes ++ bv256ToLEBytes (bao1xBoot0Pubkeys ⟨0, by decide⟩).pk ++ sc1MsgBytes) =
       sc1HDigest :=
   sha512_2blk_eq _ sc1ChalBlk0 sc1ChalBlk1 sc1ChalSt1 sc1ChalSt2 sc1HDigest
-    (by decide) (by decide) (by decide)
-    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide))
-    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide))
-    (by decide)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide +kernel))
+    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide +kernel))
+    (by decide +kernel)
 
 private def sc1S_nat : Nat := 0x07ed99f010f90e099b56f243c4a6b4883924104edd97b4753545e513355dd800
 private def sc1H_nat : Nat := 0x05b61b7ec484ca91d804a420dc5f86c313aa54177a7aa22ec7e6ded8932bb481
@@ -687,25 +688,24 @@ private def sc1SB_cp8 : ExtPoint :=
    0x5221ff353046e6acd617b472c9c54928d0387c1ecf454dd2597260e5942fea82,
    0x60a1890ff3ed57bfd1d9e282a6cb547ba7c0db8001cc808d2c70f9b7ab918dc5,
    0x2ed24ab883ce803cd80511a6517e428398af4e5c6d79f4a7f77bce3969fdc9fc⟩
-set_option maxRecDepth 4096 in
 private theorem sc1SB_eq :
     edScalarmult sc1S_nat edPointBase = sc1SB_cp8 := by
   have c1 : edSmulChunkC 32 224 sc1S_nat edPointBase edPointNeutral =
-      sc1SB_cp1 := edPointEqBC_eq (by decide)
+      sc1SB_cp1 := edPointEqBC_eq (by decide +kernel)
   have c2 : edSmulChunkC 32 192 sc1S_nat edPointBase sc1SB_cp1 =
-      sc1SB_cp2 := edPointEqBC_eq (by decide)
+      sc1SB_cp2 := edPointEqBC_eq (by decide +kernel)
   have c3 : edSmulChunkC 32 160 sc1S_nat edPointBase sc1SB_cp2 =
-      sc1SB_cp3 := edPointEqBC_eq (by decide)
+      sc1SB_cp3 := edPointEqBC_eq (by decide +kernel)
   have c4 : edSmulChunkC 32 128 sc1S_nat edPointBase sc1SB_cp3 =
-      sc1SB_cp4 := edPointEqBC_eq (by decide)
+      sc1SB_cp4 := edPointEqBC_eq (by decide +kernel)
   have c5 : edSmulChunkC 32 96 sc1S_nat edPointBase sc1SB_cp4 =
-      sc1SB_cp5 := edPointEqBC_eq (by decide)
+      sc1SB_cp5 := edPointEqBC_eq (by decide +kernel)
   have c6 : edSmulChunkC 32 64 sc1S_nat edPointBase sc1SB_cp5 =
-      sc1SB_cp6 := edPointEqBC_eq (by decide)
+      sc1SB_cp6 := edPointEqBC_eq (by decide +kernel)
   have c7 : edSmulChunkC 32 32 sc1S_nat edPointBase sc1SB_cp6 =
-      sc1SB_cp7 := edPointEqBC_eq (by decide)
+      sc1SB_cp7 := edPointEqBC_eq (by decide +kernel)
   have c8 : edSmulChunkC 32 0 sc1S_nat edPointBase sc1SB_cp7 =
-      sc1SB_cp8 := edPointEqBC_eq (by decide)
+      sc1SB_cp8 := edPointEqBC_eq (by decide +kernel)
   unfold edScalarmult
   rw [show (256 : Nat) = 32 + 224 by decide, edScalarmultAux_splitC, c1,
       show (224 : Nat) = 32 + 192 by decide, edScalarmultAux_splitC, c2,
@@ -757,25 +757,24 @@ private def sc1HNegA_cp8 : ExtPoint :=
    0x3f1b75c39bdc69c1e3b5e9113e778522dd17f20f135c9c434352b0aeb8cb1a3e,
    0x13fadc8d99e5fd792d8f0ef26422d795ab784fdbea90cf6db9214d6cfebf23f2,
    0x22c7550a536bdfa5b517f7e28219a097a84c842ebf7e0f116bbb8d276fb039c5⟩
-set_option maxRecDepth 4096 in
 private theorem sc1HNegA_eq :
     edScalarmult sc1H_nat (edPointNeg pkPt0) = sc1HNegA_cp8 := by
   have c1 : edSmulChunkC 32 224 sc1H_nat (edPointNeg pkPt0) edPointNeutral =
-      sc1HNegA_cp1 := edPointEqBC_eq (by decide)
+      sc1HNegA_cp1 := edPointEqBC_eq (by decide +kernel)
   have c2 : edSmulChunkC 32 192 sc1H_nat (edPointNeg pkPt0) sc1HNegA_cp1 =
-      sc1HNegA_cp2 := edPointEqBC_eq (by decide)
+      sc1HNegA_cp2 := edPointEqBC_eq (by decide +kernel)
   have c3 : edSmulChunkC 32 160 sc1H_nat (edPointNeg pkPt0) sc1HNegA_cp2 =
-      sc1HNegA_cp3 := edPointEqBC_eq (by decide)
+      sc1HNegA_cp3 := edPointEqBC_eq (by decide +kernel)
   have c4 : edSmulChunkC 32 128 sc1H_nat (edPointNeg pkPt0) sc1HNegA_cp3 =
-      sc1HNegA_cp4 := edPointEqBC_eq (by decide)
+      sc1HNegA_cp4 := edPointEqBC_eq (by decide +kernel)
   have c5 : edSmulChunkC 32 96 sc1H_nat (edPointNeg pkPt0) sc1HNegA_cp4 =
-      sc1HNegA_cp5 := edPointEqBC_eq (by decide)
+      sc1HNegA_cp5 := edPointEqBC_eq (by decide +kernel)
   have c6 : edSmulChunkC 32 64 sc1H_nat (edPointNeg pkPt0) sc1HNegA_cp5 =
-      sc1HNegA_cp6 := edPointEqBC_eq (by decide)
+      sc1HNegA_cp6 := edPointEqBC_eq (by decide +kernel)
   have c7 : edSmulChunkC 32 32 sc1H_nat (edPointNeg pkPt0) sc1HNegA_cp6 =
-      sc1HNegA_cp7 := edPointEqBC_eq (by decide)
+      sc1HNegA_cp7 := edPointEqBC_eq (by decide +kernel)
   have c8 : edSmulChunkC 32 0 sc1H_nat (edPointNeg pkPt0) sc1HNegA_cp7 =
-      sc1HNegA_cp8 := edPointEqBC_eq (by decide)
+      sc1HNegA_cp8 := edPointEqBC_eq (by decide +kernel)
   unfold edScalarmult
   rw [show (256 : Nat) = 32 + 224 by decide, edScalarmultAux_splitC, c1,
       show (224 : Nat) = 32 + 192 by decide, edScalarmultAux_splitC, c2,
@@ -831,25 +830,24 @@ private def vexSBc_cp8 : ExtPoint :=
    0x40e075a3ec92d8013c62816fc6ef483ade2f0625e59621f9f6ba7797afe1765d,
    0x500b874d26b34f2aeb7a9df8bd33787bfbee9c5e4b971326d6192514ae0547c9,
    0x6533aed7e0dfd862cc7bf2f33af62561abae2069ff151fe0ad3f306027a99e35⟩
-set_option maxRecDepth 4096 in
 private theorem vexSBc_eq :
     edScalarmult vexS_nat_c edPointBase = vexSBc_cp8 := by
   have c1 : edSmulChunkC 32 224 vexS_nat_c edPointBase edPointNeutral =
-      vexSBc_cp1 := edPointEqBC_eq (by decide)
+      vexSBc_cp1 := edPointEqBC_eq (by decide +kernel)
   have c2 : edSmulChunkC 32 192 vexS_nat_c edPointBase vexSBc_cp1 =
-      vexSBc_cp2 := edPointEqBC_eq (by decide)
+      vexSBc_cp2 := edPointEqBC_eq (by decide +kernel)
   have c3 : edSmulChunkC 32 160 vexS_nat_c edPointBase vexSBc_cp2 =
-      vexSBc_cp3 := edPointEqBC_eq (by decide)
+      vexSBc_cp3 := edPointEqBC_eq (by decide +kernel)
   have c4 : edSmulChunkC 32 128 vexS_nat_c edPointBase vexSBc_cp3 =
-      vexSBc_cp4 := edPointEqBC_eq (by decide)
+      vexSBc_cp4 := edPointEqBC_eq (by decide +kernel)
   have c5 : edSmulChunkC 32 96 vexS_nat_c edPointBase vexSBc_cp4 =
-      vexSBc_cp5 := edPointEqBC_eq (by decide)
+      vexSBc_cp5 := edPointEqBC_eq (by decide +kernel)
   have c6 : edSmulChunkC 32 64 vexS_nat_c edPointBase vexSBc_cp5 =
-      vexSBc_cp6 := edPointEqBC_eq (by decide)
+      vexSBc_cp6 := edPointEqBC_eq (by decide +kernel)
   have c7 : edSmulChunkC 32 32 vexS_nat_c edPointBase vexSBc_cp6 =
-      vexSBc_cp7 := edPointEqBC_eq (by decide)
+      vexSBc_cp7 := edPointEqBC_eq (by decide +kernel)
   have c8 : edSmulChunkC 32 0 vexS_nat_c edPointBase vexSBc_cp7 =
-      vexSBc_cp8 := edPointEqBC_eq (by decide)
+      vexSBc_cp8 := edPointEqBC_eq (by decide +kernel)
   unfold edScalarmult
   rw [show (256 : Nat) = 32 + 224 by decide, edScalarmultAux_splitC, c1,
       show (224 : Nat) = 32 + 192 by decide, edScalarmultAux_splitC, c2,
@@ -877,16 +875,15 @@ private def slot0St1 : State512 :=
 private def slot0St2 : State512 :=
   ⟨0x88b56f84f67e403c#64, 0x57daa1dcfdc85361#64, 0x37e4b9824d4a938c#64, 0xe9d36ad42c74fb4f#64,
    0x9a929349d4032fe6#64, 0x1b548e7cb21824d1#64, 0x6cf51d9d49a50668#64, 0x082d8b9649e1ead9#64⟩
-set_option maxRecDepth 8192 in
 private theorem slot0_sha512_chal :
     sha512 (ed25519phDom2 1 [] ++ vexRBytes ++
       bv256ToLEBytes (bao1xBoot0Pubkeys ⟨0, by decide⟩).pk ++ vexStage1PhDigest) =
       vexSlot0HDigest :=
   sha512_2blk_eq _ slot0Blk0 slot0Blk1 slot0St1 slot0St2 vexSlot0HDigest
-    (by decide) (by decide) (by decide)
-    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide))
-    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide))
-    (by decide)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide +kernel))
+    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide +kernel))
+    (by decide +kernel)
 
 private def slot0H_nat : Nat := 0x07c54e53edbe2481fa641e4316fdbfe578dc5209f54747fcce07f0960acb43e1
 
@@ -930,25 +927,24 @@ private def slot0HNegA_cp8 : ExtPoint :=
    0x7bf5598c42fda2acf4722fb98642155f07f19092b10fd714defbe6e2eba511b1,
    0x388811b9bc199d6f6336188ad939d15dd4912eadbb73ec9e5c2e8801ee288159,
    0x28768a1472e0aaa25afbef091ead9dab4cc1a405f8276dc0e930796c8742feb7⟩
-set_option maxRecDepth 4096 in
 private theorem slot0HNegA_eq :
     edScalarmult slot0H_nat (edPointNeg pkPt0) = slot0HNegA_cp8 := by
   have c1 : edSmulChunkC 32 224 slot0H_nat (edPointNeg pkPt0) edPointNeutral =
-      slot0HNegA_cp1 := edPointEqBC_eq (by decide)
+      slot0HNegA_cp1 := edPointEqBC_eq (by decide +kernel)
   have c2 : edSmulChunkC 32 192 slot0H_nat (edPointNeg pkPt0) slot0HNegA_cp1 =
-      slot0HNegA_cp2 := edPointEqBC_eq (by decide)
+      slot0HNegA_cp2 := edPointEqBC_eq (by decide +kernel)
   have c3 : edSmulChunkC 32 160 slot0H_nat (edPointNeg pkPt0) slot0HNegA_cp2 =
-      slot0HNegA_cp3 := edPointEqBC_eq (by decide)
+      slot0HNegA_cp3 := edPointEqBC_eq (by decide +kernel)
   have c4 : edSmulChunkC 32 128 slot0H_nat (edPointNeg pkPt0) slot0HNegA_cp3 =
-      slot0HNegA_cp4 := edPointEqBC_eq (by decide)
+      slot0HNegA_cp4 := edPointEqBC_eq (by decide +kernel)
   have c5 : edSmulChunkC 32 96 slot0H_nat (edPointNeg pkPt0) slot0HNegA_cp4 =
-      slot0HNegA_cp5 := edPointEqBC_eq (by decide)
+      slot0HNegA_cp5 := edPointEqBC_eq (by decide +kernel)
   have c6 : edSmulChunkC 32 64 slot0H_nat (edPointNeg pkPt0) slot0HNegA_cp5 =
-      slot0HNegA_cp6 := edPointEqBC_eq (by decide)
+      slot0HNegA_cp6 := edPointEqBC_eq (by decide +kernel)
   have c7 : edSmulChunkC 32 32 slot0H_nat (edPointNeg pkPt0) slot0HNegA_cp6 =
-      slot0HNegA_cp7 := edPointEqBC_eq (by decide)
+      slot0HNegA_cp7 := edPointEqBC_eq (by decide +kernel)
   have c8 : edSmulChunkC 32 0 slot0H_nat (edPointNeg pkPt0) slot0HNegA_cp7 =
-      slot0HNegA_cp8 := edPointEqBC_eq (by decide)
+      slot0HNegA_cp8 := edPointEqBC_eq (by decide +kernel)
   unfold edScalarmult
   rw [show (256 : Nat) = 32 + 224 by decide, edScalarmultAux_splitC, c1,
       show (224 : Nat) = 32 + 192 by decide, edScalarmultAux_splitC, c2,
@@ -976,16 +972,15 @@ private def slot1St1 : State512 :=
 private def slot1St2 : State512 :=
   ⟨0x2979263991a4ed20#64, 0x36d470d28a6d4c93#64, 0x09b3e0c47010a843#64, 0x2e9aa40c754d691e#64,
    0x70b5dc5fdd74db29#64, 0xfc51ccdcdd2a8aab#64, 0xa3eacc1e406e7320#64, 0x2cc53199c16ce07a#64⟩
-set_option maxRecDepth 8192 in
 private theorem slot1_sha512_chal :
     sha512 (ed25519phDom2 1 [] ++ vexRBytes ++
       bv256ToLEBytes (bao1xBoot0Pubkeys ⟨1, by decide⟩).pk ++ vexStage1PhDigest) =
       vexSlot1HDigest :=
   sha512_2blk_eq _ slot1Blk0 slot1Blk1 slot1St1 slot1St2 vexSlot1HDigest
-    (by decide) (by decide) (by decide)
-    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide))
-    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide))
-    (by decide)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide +kernel))
+    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide +kernel))
+    (by decide +kernel)
 
 private def slot1H_nat : Nat := 0x05f3cced5308f8af20a6ad97bea8a3508719e2603513b142b182e23ff1343f89
 
@@ -1029,25 +1024,24 @@ private def slot1HNegA_cp8 : ExtPoint :=
    0x70d3bcdcc32a0967f6d55b6b449d2308db37472835ab503256691abe9415c451,
    0x2f5929b1f17863aaaa19206c225c4e797ffb45d7ba671bb85a5807f830e5a8c9,
    0x3e8afa6c88583e2ea8a88b265f91b1eb491d0135f1127d11c53dba5b68abef7d⟩
-set_option maxRecDepth 4096 in
 private theorem slot1HNegA_eq :
     edScalarmult slot1H_nat (edPointNeg pkPt1) = slot1HNegA_cp8 := by
   have c1 : edSmulChunkC 32 224 slot1H_nat (edPointNeg pkPt1) edPointNeutral =
-      slot1HNegA_cp1 := edPointEqBC_eq (by decide)
+      slot1HNegA_cp1 := edPointEqBC_eq (by decide +kernel)
   have c2 : edSmulChunkC 32 192 slot1H_nat (edPointNeg pkPt1) slot1HNegA_cp1 =
-      slot1HNegA_cp2 := edPointEqBC_eq (by decide)
+      slot1HNegA_cp2 := edPointEqBC_eq (by decide +kernel)
   have c3 : edSmulChunkC 32 160 slot1H_nat (edPointNeg pkPt1) slot1HNegA_cp2 =
-      slot1HNegA_cp3 := edPointEqBC_eq (by decide)
+      slot1HNegA_cp3 := edPointEqBC_eq (by decide +kernel)
   have c4 : edSmulChunkC 32 128 slot1H_nat (edPointNeg pkPt1) slot1HNegA_cp3 =
-      slot1HNegA_cp4 := edPointEqBC_eq (by decide)
+      slot1HNegA_cp4 := edPointEqBC_eq (by decide +kernel)
   have c5 : edSmulChunkC 32 96 slot1H_nat (edPointNeg pkPt1) slot1HNegA_cp4 =
-      slot1HNegA_cp5 := edPointEqBC_eq (by decide)
+      slot1HNegA_cp5 := edPointEqBC_eq (by decide +kernel)
   have c6 : edSmulChunkC 32 64 slot1H_nat (edPointNeg pkPt1) slot1HNegA_cp5 =
-      slot1HNegA_cp6 := edPointEqBC_eq (by decide)
+      slot1HNegA_cp6 := edPointEqBC_eq (by decide +kernel)
   have c7 : edSmulChunkC 32 32 slot1H_nat (edPointNeg pkPt1) slot1HNegA_cp6 =
-      slot1HNegA_cp7 := edPointEqBC_eq (by decide)
+      slot1HNegA_cp7 := edPointEqBC_eq (by decide +kernel)
   have c8 : edSmulChunkC 32 0 slot1H_nat (edPointNeg pkPt1) slot1HNegA_cp7 =
-      slot1HNegA_cp8 := edPointEqBC_eq (by decide)
+      slot1HNegA_cp8 := edPointEqBC_eq (by decide +kernel)
   unfold edScalarmult
   rw [show (256 : Nat) = 32 + 224 by decide, edScalarmultAux_splitC, c1,
       show (224 : Nat) = 32 + 192 by decide, edScalarmultAux_splitC, c2,
@@ -1075,16 +1069,15 @@ private def slot2St1 : State512 :=
 private def slot2St2 : State512 :=
   ⟨0xfd98126f713ed955#64, 0x88c8b55aa1a61c67#64, 0x66bf3375fe1ac8af#64, 0xb2b200f185097229#64,
    0x7961b235757c7ae9#64, 0x004f74e78e6566ef#64, 0x5e95b26c5f503baa#64, 0xa700769da16f3aae#64⟩
-set_option maxRecDepth 8192 in
 private theorem slot2_sha512_chal :
     sha512 (ed25519phDom2 1 [] ++ vexRBytes ++
       bv256ToLEBytes (bao1xBoot0Pubkeys ⟨2, by decide⟩).pk ++ vexStage1PhDigest) =
       vexSlot2HDigest :=
   sha512_2blk_eq _ slot2Blk0 slot2Blk1 slot2St1 slot2St2 vexSlot2HDigest
-    (by decide) (by decide) (by decide)
-    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide))
-    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide))
-    (by decide)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide +kernel))
+    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide +kernel))
+    (by decide +kernel)
 
 private def slot2H_nat : Nat := 0x09cdc2d328c69f282a9e82bff574decb12269d1e48edd12749aa23c08f44e3ae
 
@@ -1128,25 +1121,24 @@ private def slot2HNegA_cp8 : ExtPoint :=
    0x60fa3b1f4ca5018b0418a71a7f9eff5051877dd5a07b05290474014c19afbb23,
    0x3d2185ea548dce82c9ad0b1b9bb148d877d78c8f5982ee80d2380fea4babfcb8,
    0x1a886cc7df45bcad33861c4b1015c9cc68b64dca68a6d304a2c9aabf009d4ab5⟩
-set_option maxRecDepth 4096 in
 private theorem slot2HNegA_eq :
     edScalarmult slot2H_nat (edPointNeg pkPt2) = slot2HNegA_cp8 := by
   have c1 : edSmulChunkC 32 224 slot2H_nat (edPointNeg pkPt2) edPointNeutral =
-      slot2HNegA_cp1 := edPointEqBC_eq (by decide)
+      slot2HNegA_cp1 := edPointEqBC_eq (by decide +kernel)
   have c2 : edSmulChunkC 32 192 slot2H_nat (edPointNeg pkPt2) slot2HNegA_cp1 =
-      slot2HNegA_cp2 := edPointEqBC_eq (by decide)
+      slot2HNegA_cp2 := edPointEqBC_eq (by decide +kernel)
   have c3 : edSmulChunkC 32 160 slot2H_nat (edPointNeg pkPt2) slot2HNegA_cp2 =
-      slot2HNegA_cp3 := edPointEqBC_eq (by decide)
+      slot2HNegA_cp3 := edPointEqBC_eq (by decide +kernel)
   have c4 : edSmulChunkC 32 128 slot2H_nat (edPointNeg pkPt2) slot2HNegA_cp3 =
-      slot2HNegA_cp4 := edPointEqBC_eq (by decide)
+      slot2HNegA_cp4 := edPointEqBC_eq (by decide +kernel)
   have c5 : edSmulChunkC 32 96 slot2H_nat (edPointNeg pkPt2) slot2HNegA_cp4 =
-      slot2HNegA_cp5 := edPointEqBC_eq (by decide)
+      slot2HNegA_cp5 := edPointEqBC_eq (by decide +kernel)
   have c6 : edSmulChunkC 32 64 slot2H_nat (edPointNeg pkPt2) slot2HNegA_cp5 =
-      slot2HNegA_cp6 := edPointEqBC_eq (by decide)
+      slot2HNegA_cp6 := edPointEqBC_eq (by decide +kernel)
   have c7 : edSmulChunkC 32 32 slot2H_nat (edPointNeg pkPt2) slot2HNegA_cp6 =
-      slot2HNegA_cp7 := edPointEqBC_eq (by decide)
+      slot2HNegA_cp7 := edPointEqBC_eq (by decide +kernel)
   have c8 : edSmulChunkC 32 0 slot2H_nat (edPointNeg pkPt2) slot2HNegA_cp7 =
-      slot2HNegA_cp8 := edPointEqBC_eq (by decide)
+      slot2HNegA_cp8 := edPointEqBC_eq (by decide +kernel)
   unfold edScalarmult
   rw [show (256 : Nat) = 32 + 224 by decide, edScalarmultAux_splitC, c1,
       show (224 : Nat) = 32 + 192 by decide, edScalarmultAux_splitC, c2,
@@ -1174,16 +1166,15 @@ private def slot3St1 : State512 :=
 private def slot3St2 : State512 :=
   ⟨0x78f37fcbce26d3cb#64, 0x9b4b38d10f39e41e#64, 0x1fcca6b2236e277e#64, 0xe88998190a5423cc#64,
    0xb11eaaaa762d7861#64, 0xb52ff5c2d69b155f#64, 0x3a7360283c592a6a#64, 0x2a0454b93dce2c7e#64⟩
-set_option maxRecDepth 8192 in
 private theorem slot3_sha512_chal :
     sha512 (ed25519phDom2 1 [] ++ vexRBytes ++
       bv256ToLEBytes (bao1xBoot0Pubkeys ⟨3, by decide⟩).pk ++ vexStage1PhDigest) =
       vexStage1HDigest :=
   sha512_2blk_eq _ slot3Blk0 slot3Blk1 slot3St1 slot3St2 vexStage1HDigest
-    (by decide) (by decide) (by decide)
-    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide))
-    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide))
-    (by decide)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide +kernel))
+    (by rw [← sha512Compress_unrolled_eq]; exact state512EqBC_eq (by decide +kernel))
+    (by decide +kernel)
 
 private def slot3H_nat : Nat := 0x04702427fabad6a9627465feff2af91a9ff062a3517c0579ab82e147d2a03bb7
 
@@ -1227,25 +1218,24 @@ private def slot3HNegA_cp8 : ExtPoint :=
    0x2b07873cfda1206548ce109df6ae899bf48a19d791bd6d63e396c3160b762344,
    0x03c9e7327770bedc20e2088e938ba26c45b721e35059848ad77f6f8886ef5810,
    0x077c23004dec09461589d6b4f80bd013a77a2d04d85e8bbe912e76e3fdccb57b⟩
-set_option maxRecDepth 4096 in
 private theorem slot3HNegA_eq :
     edScalarmult slot3H_nat (edPointNeg pkPt3) = slot3HNegA_cp8 := by
   have c1 : edSmulChunkC 32 224 slot3H_nat (edPointNeg pkPt3) edPointNeutral =
-      slot3HNegA_cp1 := edPointEqBC_eq (by decide)
+      slot3HNegA_cp1 := edPointEqBC_eq (by decide +kernel)
   have c2 : edSmulChunkC 32 192 slot3H_nat (edPointNeg pkPt3) slot3HNegA_cp1 =
-      slot3HNegA_cp2 := edPointEqBC_eq (by decide)
+      slot3HNegA_cp2 := edPointEqBC_eq (by decide +kernel)
   have c3 : edSmulChunkC 32 160 slot3H_nat (edPointNeg pkPt3) slot3HNegA_cp2 =
-      slot3HNegA_cp3 := edPointEqBC_eq (by decide)
+      slot3HNegA_cp3 := edPointEqBC_eq (by decide +kernel)
   have c4 : edSmulChunkC 32 128 slot3H_nat (edPointNeg pkPt3) slot3HNegA_cp3 =
-      slot3HNegA_cp4 := edPointEqBC_eq (by decide)
+      slot3HNegA_cp4 := edPointEqBC_eq (by decide +kernel)
   have c5 : edSmulChunkC 32 96 slot3H_nat (edPointNeg pkPt3) slot3HNegA_cp4 =
-      slot3HNegA_cp5 := edPointEqBC_eq (by decide)
+      slot3HNegA_cp5 := edPointEqBC_eq (by decide +kernel)
   have c6 : edSmulChunkC 32 64 slot3H_nat (edPointNeg pkPt3) slot3HNegA_cp5 =
-      slot3HNegA_cp6 := edPointEqBC_eq (by decide)
+      slot3HNegA_cp6 := edPointEqBC_eq (by decide +kernel)
   have c7 : edSmulChunkC 32 32 slot3H_nat (edPointNeg pkPt3) slot3HNegA_cp6 =
-      slot3HNegA_cp7 := edPointEqBC_eq (by decide)
+      slot3HNegA_cp7 := edPointEqBC_eq (by decide +kernel)
   have c8 : edSmulChunkC 32 0 slot3H_nat (edPointNeg pkPt3) slot3HNegA_cp7 =
-      slot3HNegA_cp8 := edPointEqBC_eq (by decide)
+      slot3HNegA_cp8 := edPointEqBC_eq (by decide +kernel)
   unfold edScalarmult
   rw [show (256 : Nat) = 32 + 224 by decide, edScalarmultAux_splitC, c1,
       show (224 : Nat) = 32 + 192 by decide, edScalarmultAux_splitC, c2,

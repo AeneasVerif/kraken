@@ -75,39 +75,48 @@ def runAttestInterpArchTest (arch : Arch) (label : String)
   unless found == some realName do
     throwError "expected findNativeRealization? = {realName}, got {found}"
 
+  let vk ← isVerifiedKernelMode
   let axsAuto ← collectAxioms autoThm
-  let has (tag : String) (axs : Array Name) := axs.any fun n => (n.toString.splitOn tag).length > 1
-  let checkObsTy (axs : Array Name) (isNat : Bool) := do
-    let tag := if isNat then "_native_obs" else "_interp_obs"
-    let some ax := axs.find? fun n => (n.toString.splitOn tag).length > 1
-      | throwError "missing {tag} axiom in {axs}"
-    let some ci := (← getEnv).find? ax | throwError "{ax}: missing axiom"
-    unless ci.isAxiom do throwError "{ax}: expected axiom"
-    if isNat then
-      unless ci.type.getAppFn.isConstOf ``CodeImage.Returns do
-        throwError "{ax}: expected CodeImage.Returns, got {ci.type}"
-    else
-      let (``Eq, #[_, lhs, _]) := ci.type.getAppFnArgs
-        | throwError "{ax}: expected Eq, got {ci.type}"
-      unless lhs.getAppFn.isConstOf ``interpFlatNatResult do
-        throwError "{ax}: expected interpFlatNatResult LHS, got {lhs}"
-  if onHost && !wxMode then
-    unless has "_native_obs" axsAuto && !has "_interp_obs" axsAuto do
-      throwError "expected `_native_obs` on {label} host, got {axsAuto}"
-    checkObsTy axsAuto true
-    unless (← loadedImages) == 1 do
-      throwError "expected 1 loaded image on native {label} run"
-  else
-    unless has "_interp_obs" axsAuto && !has "_native_obs" axsAuto do
-      throwError "expected `_interp_obs` fallback (wx={wxMode} host={onHost}), got {axsAuto}"
-    checkObsTy axsAuto false
-    unless (← loadedImages) == 0 do
-      throwError "expected 0 loaded images under W^X fallback / non-{label} host"
-
   let axsInterp ← collectAxioms interpThm
-  unless has "_interp_obs" axsInterp && !has "_native_obs" axsInterp do
-    throwError "forced interp theorem unexpected axioms: {axsInterp}"
-  checkObsTy axsInterp false
+  if vk then
+    for (tag, axs) in [("auto", axsAuto), ("interp", axsInterp)] do
+      for ax in axs do
+        unless Std3Guard.allowedStd3Axioms.contains ax do
+          throwError "{tag} theorem has disallowed axiom {ax} (expected <= std3): {axs}"
+    unless (← loadedImages) == 0 do
+      throwError "expected 0 attest-side loadedImages under in-kernel Qbe3Wp JIT"
+  else
+    let has (tag : String) (axs : Array Name) :=
+      axs.any fun n => (n.toString.splitOn tag).length > 1
+    let checkObsTy (axs : Array Name) (isNat : Bool) := do
+      let tag := if isNat then "_native_obs" else "_interp_obs"
+      let some ax := axs.find? fun n => (n.toString.splitOn tag).length > 1
+        | throwError "missing {tag} axiom in {axs}"
+      let some ci := (← getEnv).find? ax | throwError "{ax}: missing axiom"
+      unless ci.isAxiom do throwError "{ax}: expected axiom"
+      if isNat then
+        unless ci.type.getAppFn.isConstOf ``CodeImage.Returns do
+          throwError "{ax}: expected CodeImage.Returns, got {ci.type}"
+      else
+        let (``Eq, #[_, lhs, _]) := ci.type.getAppFnArgs
+          | throwError "{ax}: expected Eq, got {ci.type}"
+        unless lhs.getAppFn.isConstOf ``interpFlatNatResult do
+          throwError "{ax}: expected interpFlatNatResult LHS, got {lhs}"
+    if onHost && !wxMode then
+      unless has "_native_obs" axsAuto && !has "_interp_obs" axsAuto do
+        throwError "expected `_native_obs` on {label} host, got {axsAuto}"
+      checkObsTy axsAuto true
+      unless (← loadedImages) == 1 do
+        throwError "expected 1 loaded image on native {label} run"
+    else
+      unless has "_interp_obs" axsAuto && !has "_native_obs" axsAuto do
+        throwError "expected `_interp_obs` fallback (wx={wxMode} host={onHost}), got {axsAuto}"
+      checkObsTy axsAuto false
+      unless (← loadedImages) == 0 do
+        throwError "expected 0 loaded images under W^X fallback / non-{label} host"
+    unless has "_interp_obs" axsInterp && !has "_native_obs" axsInterp do
+      throwError "forced interp theorem unexpected axioms: {axsInterp}"
+    checkObsTy axsInterp false
 
   if onHost && wxMode then
     let okNative ← try

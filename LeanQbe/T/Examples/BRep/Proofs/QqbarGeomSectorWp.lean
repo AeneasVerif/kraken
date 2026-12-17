@@ -27,6 +27,8 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
+import LeanQbe.T.Examples.BRep.Proofs.CRealBridge
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.10 WP Proofs — 3D Orientation & Knife-Edge Sector Ordering (`Fns 19–23`)
@@ -60,45 +62,11 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.QqbarGeom
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (creal_ne_of_lt)
+open LeanQbe.T.Examples.BRep.Proofs (qg_arb_sgn_filter_call)
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (wp_ld wp_st)
 
 /-! ## 0. Private FrameCalc V2.10b Micro-Kit -/
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {k : Expr Val Cont rs}
-    (v : BitVec 64) (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem creal_ne_of_lt {x y : CReal} (h : x < y) : x ≠ y := fun heq =>
-  ((CReal.lt_iff x y).mp h).2 (heq ▸ CReal.le_refl _)
-
-private theorem qg_arb_sgn_filter_call {rs : List Ty} {Γ : Env}
-    {acPtr poolPtr scrPtr sgnPtr wPtr : BitVec 64} {scrCap : Nat}
-    {st : PoolState} {oldSgn : BitVec 64} {vw : ArbVal} {R : Mem 64 → Prop} {m : Mem 64}
-    {Q : Post rs} {X : XPost} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hFilt : Γ.Has "brep_arb_sgn_filter" brepArbSgnFilterSpec) (hwfSt : st.Wf)
-    (hm : (ArbCtxPtrs acPtr poolPtr st scrPtr scrCap ⋆
-      cell64 sgnPtr oldSgn ⋆ ArbAt st wPtr vw ⋆ R) m)
-    (hK : ∀ (rc sgn : BitVec 64) (m' : Mem 64), (rc = 0#64 ∨ rc = 1#64) →
-      (rc = 1#64 → ∀ r : CReal, vw.contains r → sgn = BitVec.ofInt 64 (cRealSgn r)) →
-      (ArbCtxPtrs acPtr poolPtr st scrPtr scrCap ⋆
-       cell64 sgnPtr sgn ⋆ ArbAt st wPtr vw ⋆ R) m' → wp Γ Q X (k (rc, ())) m') :
-    wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "brep_arb_sgn_filter"
-      (Arg.var poolPtr, Arg.var sgnPtr, Arg.var wPtr, ()) k) m := by
-  obtain ⟨h1, h2, h3, ha⟩ := arbCtxPtrs_to_acbCtx
-    (fperm% hm : (ArbCtxPtrs acPtr poolPtr st scrPtr scrCap ⋆ _) m)
-  refine wp_call_spec hFilt ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, oldSgn, vw, cell64 acPtr poolPtr ⋆ cell64 (acPtr + 8#64) scrPtr ⋆
-    cell64 (acPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆ region scrPtr scrCap ⋆ R,
-    hwfSt, by unfold AcbCtxPtrs at ha; fperm ha, fun rc sgn m' h01 hCert hm' => ?_⟩
-  dsimp only
-  have hCtx' := acbCtxPtrs_to_arbCtx h1 h2 h3 (by unfold AcbCtxPtrs; fperm hm' :
-    (AcbCtxPtrs acPtr poolPtr st scrPtr scrCap ⋆ (cell64 sgnPtr sgn ⋆ ArbAt st wPtr vw ⋆ R)) m')
-  exact hK rc sgn m' h01 hCert (fperm% hCtx')
 
 /-! ## 1. `Arb`-Filtered Exact 3D Determinant & Orientation (`19`–`20`) -/
 
