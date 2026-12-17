@@ -7,6 +7,7 @@ meta import Lean.Elab.Tactic.Omega
 meta import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepRules
 public meta import LeanQbe.T.Logic.FrameCalc.HeadExpr
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `FrameCalc.HeadLet`: Direct `O(1)` Proof-Term Stepper for `Expr.let_`
@@ -26,6 +27,7 @@ set_option genCtorIdx false
 namespace FC.Head
 
 open Lean Meta Elab Tactic
+open FC.MetaUtil (assignMVar withMVarCtx)
 
 meta section
 
@@ -108,12 +110,6 @@ private def stripSyntaxInfoGo : Nat → Syntax → Syntax
 @[noinline] private def failTac {α : Type} (msg : String) : TacticM α := do
   throw (.error (← getRef) (MessageData.ofFormat msg))
 
-@[noinline] private def assignMV (g : MVarId) (v : Lean.Expr) : MetaM Unit :=
-  modify fun s => { s with mctx := Lean.assignExp s.mctx g v }
-
-@[noinline, nospecialize] private def withMVarCtxMeta {α : Type} (g : MVarId) (k : MetaM α) :
-    MetaM α := g.withContext k
-
 @[noinline, nospecialize] private def tryRestore (k : TacticM Bool) : TacticM Bool := do
   let s ← saveState
   try
@@ -127,8 +123,8 @@ private def tryCloseFast : TacticM Bool := do
   if ← tryRestore (do withAssignableSyntheticOpaque g.applyRfl; replaceMainGoal []; return true)
   then return true
   if ← tryRestore (do
-    let some pf ← withMVarCtxMeta g (proveClosedDecide? (← g.getType)) | return false
-    assignMV g pf; replaceMainGoal []; return true) then return true
+    let some pf ← withMVarCtx g (proveClosedDecide? (← g.getType)) | return false
+    assignMVar g pf; replaceMainGoal []; return true) then return true
   tryRestore (do Elab.Tactic.Omega.omegaDefault; return (← getUnsolvedGoals).isEmpty)
 
 private def headBoundSlowStr : String :=

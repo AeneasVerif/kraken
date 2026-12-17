@@ -5,6 +5,7 @@ public meta import LeanQbe.T.Logic.FrameCalc.Std
 public import Kraken.Tactics
 public meta import Kraken.Tactics
 public meta import Lean.Meta.Sym.Simp
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` Kraken `kstep` adapter
@@ -31,18 +32,7 @@ namespace FC.KStep
 
 open Lean Meta Elab Tactic
 open Lean.Elab.Tactic.Grind (GrindTacticM GrindTactic)
-
-@[noinline] private def instExpr (e : Expr) : MetaM Expr :=
-  instantiateMVars e
-
-@[inline] private def instPure (mctx : MetavarContext) (e : Expr) : Expr :=
-  if !e.hasMVar then e else (instantiateMVarsCore mctx e).1
-
-@[noinline] private def mvarType (g : MVarId) : MetaM Expr := do
-  instExpr (← g.getType)
-
-@[noinline] private def assignMVar (g : MVarId) (val : Expr) : MetaM Unit :=
-  modifyMCtx fun m => Lean.assignExp m g val
+open FC.MetaUtil (instExpr instPure mvarType assignMVar hasMVarArr hasMVarList)
 
 @[noinline] private def throwNoHeapGoal {α : Type} : MetaM α := do
   throw (.error (← getRef) (MessageData.ofFormat "kframe: no heap goal"))
@@ -125,16 +115,6 @@ private def mkKFrameSimpMethods : MetaM Sym.Simp.Methods := do
     applySimpGoalRes g t r
 
 syntax (name := kframeTac) "kframe" : grind
-
-private partial def hasMVarList (ms : List MVarId) (mv : MVarId) : Bool :=
-  match ms with
-  | [] => false
-  | m :: rest => m == mv || hasMVarList rest mv
-
-private partial def hasMVarArr (ms : Array MVarId) (mv : MVarId) (i : Nat := 0) : Bool :=
-  if h : i < ms.size then
-    ms[i] == mv || hasMVarArr ms mv (i + 1)
-  else false
 
 private partial def anyMVarMatch (xs ys : Array MVarId) (want : Bool) (i : Nat := 0) : Bool :=
   if h : i < xs.size then

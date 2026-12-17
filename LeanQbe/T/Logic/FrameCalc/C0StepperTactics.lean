@@ -8,6 +8,7 @@ public meta import LeanQbe.T.Logic.FrameCalc.Std
 public meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 public meta import LeanQbe.T.Logic.FrameCalc.C0StepperRoTactics
 meta import LeanQbe.T.Logic.FrameCalc.WnfTacticsCore
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` hybrid C0 stepper tactic engine (`C0StepperTactics`)
@@ -30,61 +31,28 @@ namespace FC.C0Stepper
 
 open Lean Meta Elab Tactic
 open Lean.Elab.Tactic.Grind (GrindTacticM GrindTactic)
+open FC.MetaUtil (argAt instExpr assignMVar isAssignedMVar failMetaMsg failMetaStr
+  mkHNatBin mkHNatAdd mkHNatSub mkHNatMul mkHNatMod mkHNatRel mkHNatLe mkHNatLt mkHNatEq
+  mkListU8Eq mkPropHint mkNatRefl)
+open FC.Bytes (bwNm GEnv GFast gErrRef runGFast liftG)
 
 -- Compact pure `Expr` / `Meta` / error helpers (avoid `mkAppM` & `throwError` bloat)
-@[noinline] private def argAt (e : Expr) (i : Nat) : Expr := e.getArg! i
-@[noinline] private def bwNm (s : String) : Name :=
-  Name.str (Name.str (Name.str `LeanQbe "T") "BytesWord") s
 @[noinline] private def headNm (s : String) : Name := Name.str (Name.str `FC "Head") s
-@[noinline] private def instM (e : Expr) : MetaM Expr := do
-  if !e.hasMVar then return e
-  modifyGet fun s => let (r, mctx) := Lean.instantiateMVarsCore s.mctx e; (r, { s with mctx })
-@[noinline] private def assignM (m : MVarId) (v : Expr) : MetaM Unit :=
-  modify fun s => { s with mctx := Lean.assignExp s.mctx m v }
-@[noinline] private def isAssignedM (m : MVarId) : MetaM Bool := do
-  return ((← getMCtx).getExprAssignmentCore? m).isSome
 @[noinline] private def isDefEqRed (a b : Expr) : MetaM Bool :=
   if a == b then pure true else withNewMCtxDepth (withReducible (isDefEq a b))
 @[noinline] private def isDefEqDef (a b : Expr) : MetaM Bool :=
   if a == b then pure true else withNewMCtxDepth (withDefault (isDefEq a b))
-@[noinline] private def failMsg {α : Type} (msg : MessageData) : MetaM α := do
-  throw (.error (← getRef) msg)
-@[noinline] private def failStr {α : Type} (s : String) : MetaM α :=
-  failMsg (MessageData.ofFormat s)
 @[noinline] private def failExpr {α : Type} (pfx : String) (e : Expr) (sfx : String := "") :
     MetaM α :=
   let m := MessageData.ofFormat pfx ++ MessageData.ofExpr e
-  failMsg (if sfx.isEmpty then m else m ++ MessageData.ofFormat sfx)
-@[noinline] private def mkNatBin (op hInst inst : Name) (a b : Expr) : Expr :=
-  let n := mkConst ``Nat
-  mkApp6 (mkConst op [.zero, .zero, .zero]) n n n
-    (mkApp2 (mkConst hInst [.zero]) n (mkConst inst)) a b
-@[noinline] private def mkNatAdd (a b : Expr) : Expr :=
-  mkNatBin ``HAdd.hAdd ``instHAdd ``instAddNat a b
-@[noinline] private def mkNatSub (a b : Expr) : Expr :=
-  mkNatBin ``HSub.hSub ``instHSub ``instSubNat a b
-@[noinline] private def mkNatMul (a b : Expr) : Expr :=
-  mkNatBin ``HMul.hMul ``instHMul ``instMulNat a b
-@[noinline] private def mkNatMod (a b : Expr) : Expr :=
-  mkNatBin ``HMod.hMod ``instHMod ``Nat.instMod a b
+  failMetaMsg (if sfx.isEmpty then m else m ++ MessageData.ofFormat sfx)
 @[noinline] private def mkNatPow (a b : Expr) : Expr :=
   let n := mkConst ``Nat
   let inst := mkApp3 (mkConst ``instHPow [.zero, .zero]) n n
     (mkApp2 (mkConst ``instPowNat [.zero]) n (mkConst ``instNatPowNat))
   mkApp6 (mkConst ``HPow.hPow [.zero, .zero, .zero]) n n n inst a b
-@[noinline] private def mkNatRel (op inst : Name) (a b : Expr) : Expr :=
-  mkApp4 (mkConst op [.zero]) (mkConst ``Nat) (mkConst inst) a b
-@[noinline] private def mkNatLe (a b : Expr) : Expr := mkNatRel ``LE.le ``instLENat a b
-@[noinline] private def mkNatLt (a b : Expr) : Expr := mkNatRel ``LT.lt ``instLTNat a b
-@[noinline] private def mkNatEq (a b : Expr) : Expr :=
-  mkApp3 (mkConst ``Eq [.succ .zero]) (mkConst ``Nat) a b
 @[noinline] private def mkBoolEq (a b : Expr) : Expr :=
   mkApp3 (mkConst ``Eq [.succ .zero]) (mkConst ``Bool) a b
-@[noinline] private def mkListU8Eq (a b : Expr) : Expr :=
-  mkApp3 (mkConst ``Eq [.succ .zero]) (mkApp (mkConst ``List [.zero]) (mkConst ``UInt8)) a b
-@[noinline] private def mkPropHint (pf ty : Expr) : Expr := mkApp2 (mkConst ``id [.zero]) ty pf
-@[noinline] private def mkNatRefl (a : Expr) : Expr :=
-  mkApp2 (mkConst ``Eq.refl [.succ .zero]) (mkConst ``Nat) a
 @[noinline] private def mkEqMp (lhs rhs hEq pf : Expr) : Expr :=
   mkApp4 (mkConst ``Eq.mp [.zero]) lhs rhs hEq pf
 @[noinline] private def mkStoreInt (m addr nLit vInt : Expr) : Expr :=
@@ -135,29 +103,11 @@ private abbrev MFast := ReaderT MEnv BaseIO
 @[noinline] private def isDefEqRedMF (a b : Expr) : MFast Bool := liftMF (isDefEqRed a b)
 @[noinline] private def isDefEqDefMF (a b : Expr) : MFast Bool := liftMF (isDefEqDef a b)
 @[noinline] private def isPropMF (x : Expr) : MFast Bool := liftMF (isProp x)
-private abbrev GEnv :=
-  IO.Ref FC.FrameState × Elab.Tactic.Grind.Context × IO.Ref Elab.Tactic.Grind.State ×
-  Elab.Term.Context × IO.Ref Elab.Term.State × Meta.Context × IO.Ref Meta.State ×
-  Core.Context × IO.Ref Core.State × IO.Ref (Option Exception)
-private abbrev GFast := ReaderT GEnv BaseIO
-@[noinline, nospecialize] private def runGFast {α : Type} (k : GFast α) : FC.GrindContextM α :=
-  fun fsRef gCtx gSt tCtx tSt mCtx mSt cCtx cSt => do
-    let errRef ← IO.mkRef (none : Option Exception)
-    let r ← k (fsRef, gCtx, gSt, tCtx, tSt, mCtx, mSt, cCtx, cSt, errRef)
-    if let some ex ← errRef.get then throw ex
-    return r
-@[noinline, nospecialize] private def liftG {α : Type} [Inhabited α]
-    (act : FC.GrindContextM α) : GFast α := fun e => do
-  if (← e.2.2.2.2.2.2.2.2.2.get).isSome then return default
-  match ← (act e.1 e.2.1 e.2.2.1 e.2.2.2.1 e.2.2.2.2.1 e.2.2.2.2.2.1
-      e.2.2.2.2.2.2.1 e.2.2.2.2.2.2.2.1 e.2.2.2.2.2.2.2.2.1).toBaseIO with
-  | .ok a => return a
-  | .error ex => e.2.2.2.2.2.2.2.2.2.set (some ex); return default
 @[noinline, nospecialize] private def withCtxG {α : Type} [Inhabited α]
     (act : FC.GrindContextM α) : GFast α := liftG (FC.withCtx act)
 @[noinline] private def failG {α : Type} [Inhabited α] (msg : MessageData) : GFast α := fun e => do
-  if (← e.2.2.2.2.2.2.2.2.2.get).isNone then
-    e.2.2.2.2.2.2.2.2.2.set (some (.error e.2.2.2.2.2.2.2.1.ref msg))
+  if (← (gErrRef e).get).isNone then
+    (gErrRef e).set (some (.error e.2.2.2.2.2.2.2.1.ref msg))
   return default
 
 /-- The value of an argument: `Arg.var x` / `Arg.imm v` with tuple projections reduced. -/
@@ -174,7 +124,7 @@ private def natVal (e : Expr) : MetaM Nat := do
   let e ← whnf e
   match e.nat? <|> e.rawNatLit? with
   | some n => return n
-  | none => failMsg (MessageData.ofFormat "fstep: not a numeral" ++ indentExpr e)
+  | none => failMetaMsg (MessageData.ofFormat "fstep: not a numeral" ++ indentExpr e)
 
 /-- Matches `bs = Int.toBytes n (BitVec.toInt x)` with `x : BitVec w` and returns `some x`. -/
 private def toBytesBv? (bs : Expr) (n : Nat) (w : Expr) : MetaM (Option Expr) := do
@@ -283,7 +233,7 @@ private def mkBytesBoundRawProof (n : Nat) : MetaM Expr := do
   | 2 => return mkConst ``ty_bytes_le_u64_2
   | 4 => return mkConst ``ty_bytes_le_u64_4
   | 8 => return mkConst ``ty_bytes_le_u64_8
-  | _ => mkDecideProof (mkNatLe (mkNatLit n) (mkNatPow (mkNatLit 2) (mkNatLit 64)))
+  | _ => mkDecideProof (mkHNatLe (mkNatLit n) (mkNatPow (mkNatLit 2) (mkNatLit 64)))
 private def mkLoadToBytesEq (toBytesEqThm : Name) (canonArg memE addr bsOrig bsMid x : Expr)
     (hMid? : Option Expr) (f : FC.Store.Framed) (bytesT w hw : Expr) : MetaM (Expr × Expr) := do
   let (x', hAll?) ← match ← FC.reduceRecordProjChainProof? x (unfoldAfterStep := true) with
@@ -424,7 +374,7 @@ private def stepStore (args : Array Expr) (t v a k : Expr) (using? : Option Expr
       pure (mkStoreInt m addr nLit vInt, vInt)
     else
       let newMem ← mkAppM ``LeanQbe.T.storeMem #[m, t, addr, val]
-      let some unf ← unfoldDefinition? newMem | failStr "fstep: cannot unfold storeMem"
+      let some unf ← unfoldDefinition? newMem | failMetaStr "fstep: cannot unfold storeMem"
       pure (newMem, unf.appArg!)
   let framed ← liftG (FC.Store.frameAccessAll m addr nLit using?)
   let some f0 := framed[0]? |
@@ -440,13 +390,13 @@ private def stepStore (args : Array Expr) (t v a k : Expr) (using? : Option Expr
         (mkApp2 (mkConst ``Int.toBytes) nLit vInt)
       let hpostTy := mkApp (sc.mkSep bytesAtom f0.R) m'
       let hpost ← liftG <| FC.addImplWrap `hpost hpostTy fun hkLam => do
-        let fbs ← instM f0.bs
-        let fR ← instM f0.R
-        let fhmem ← instM f0.hmem
-        let fhlen ← instM f0.hlen
+        let fbs ← instExpr f0.bs
+        let fR ← instExpr f0.R
+        let fhmem ← instExpr f0.hmem
+        let fhlen ← instExpr f0.hlen
         if let some thmNm := compactStoreSepThm? isFl argE n wN then
           return mkAppN (mkConst thmNm) #[rs, Γ, Q, X, v, a, k, m, fbs, fR, fhmem, fhlen, hkLam]
-        let hn := mkPropHint (mkNatRefl (mkNatLit wN)) (mkNatEq wE (mkNatMul (mkNatLit 8) nLit))
+        let hn := mkPropHint (mkNatRefl (mkNatLit wN)) (mkHNatEq wE (mkHNatMul (mkNatLit 8) nLit))
         let hw ← mkBytesBoundRawProof n
         let thmNm := if isFl then ``wp_store_float_sep_of else ``wp_store_bits_sep_of
         return mkAppN (mkConst thmNm)
@@ -465,7 +415,7 @@ private def stepStore (args : Array Expr) (t v a k : Expr) (using? : Option Expr
       let hok' := mkPropHint hok (mkApp3 (mkConst ``LeanQbe.T.storeOk) m t addr)
       let pf ← match bvStoreInfo? with
         | some (isFl, _, wE, wN) =>
-          let hn := mkPropHint (mkNatRefl (mkNatLit wN)) (mkNatEq wE (mkNatMul (mkNatLit 8) nLit))
+          let hn := mkPropHint (mkNatRefl (mkNatLit wN)) (mkHNatEq wE (mkHNatMul (mkNatLit 8) nLit))
           let thm := headNm (if isFl then "storeInt_float_inter_eq_empty"
             else "storeInt_bits_inter_eq_empty")
           mkAppM thm #[val, hn, hdisj, hok']
@@ -486,7 +436,7 @@ private def stepStore (args : Array Expr) (t v a k : Expr) (using? : Option Expr
     if let some (isFl, argE, wE, wN) := bvStoreInfo? then
       let postMem := mkStoreInt m aVal nLit
         (mkApp2 (mkConst ``BitVec.toInt) wE (mkApp2 (mkConst ``LeanQbe.T.Arg.val) t v))
-      let hn := mkPropHint (mkNatRefl (mkNatLit wN)) (mkNatEq wE (mkNatMul (mkNatLit 8) nLit))
+      let hn := mkPropHint (mkNatRefl (mkNatLit wN)) (mkHNatEq wE (mkHNatMul (mkNatLit 8) nLit))
       let hk' := mkPropHint cont (mkWpApp roPair? Γ rs Q X k postMem)
       let thmNm := match roPair?, isFl with
         | none, true => ``wp_store_float_of
@@ -504,7 +454,7 @@ private def stepStore (args : Array Expr) (t v a k : Expr) (using? : Option Expr
 
 /-- The `wp` goal's arguments and its program head, if any. -/
 public def wpHead? (g : MVarId) : MetaM (Option (Array Expr × Expr)) := do
-  let ty := (← instM (← g.getType)).cleanupAnnotations
+  let ty := (← instExpr (← g.getType)).cleanupAnnotations
   unless ty.isAppOfArity ``LeanQbe.T.wp 6 do return none
   let args := ty.getAppArgs
   let e := FC.HeadCore.peelBlocksGet args[4]!
@@ -552,7 +502,7 @@ private def splitNewScan (m : MVarId) (parent : LocalContext) (decls : Array Loc
     if h : i < decls.size then
       let d := decls[i]
       if !parent.contains d.fvarId && !d.isLet then
-        let ty ← whnfR (← instM d.type)
+        let ty ← whnfR (← instExpr d.type)
         if !(← FC.isSpatialHyp ty) && (ty.isAppOfArity ``Exists 2 || ty.isAppOfArity ``And 2) then
           return some (d.fvarId, ty)
       splitNewScan m parent decls rem (i + 1)
@@ -743,7 +693,7 @@ private def runChildBoundedGrind? (goal1 : Meta.Grind.Goal) (prop : Expr)
         let pf ← r.getProof
         Meta.Grind.add r.expr (mkEqMp d.type r.expr pf d.toExpr)
       if (← Meta.Grind.solve g2).isSome then return none
-      let pf ← instM mvar
+      let pf ← instExpr mvar
       if pf.hasSyntheticSorry || pf.hasExprMVar then return none
       return some pf : Meta.Grind.GrindM (Option Expr)) methods ctx' |>.run' st
     return res
@@ -837,21 +787,22 @@ private def normIdxDivAndMask : Sym.Simp.Simproc := fun e => do
       if cv > 0 then
         if let some (a, b) := natBinPair? num.consumeMData ``HMul.hMul ``Nat.mul then
           if evalNormIdxNat? a == some cv then
-            let hPos ← mkDecideProof (mkNatLt (mkNatLit 0) den)
+            let hPos ← mkDecideProof (mkHNatLt (mkNatLit 0) den)
             let pf := mkPropHint (mkApp3 (mkConst ``normIdx_mul_div_cancel_left) den b hPos)
-              (mkNatEq e b)
+              (mkHNatEq e b)
             return .step b pf
           if evalNormIdxNat? b == some cv then
-            let hPos ← mkDecideProof (mkNatLt (mkNatLit 0) den)
+            let hPos ← mkDecideProof (mkHNatLt (mkNatLit 0) den)
             let pf := mkPropHint (mkApp3 (mkConst ``normIdx_mul_div_cancel_right) den a hPos)
-              (mkNatEq e a)
+              (mkHNatEq e a)
             return .step a pf
   if let some (a, m) := natBinPair? e0 ``HAnd.hAnd ``Nat.land then
     if let some mv := evalNormIdxNat? m then
       if mv > 0 && (mv &&& (mv + 1)) == 0 then
         let kE := mkNatLit (Nat.log2 (mv + 1))
-        let e' := mkNatMod a (mkNatPow (mkNatLit 2) kE)
-        let pf := mkPropHint (mkApp2 (mkConst ``Nat.and_two_pow_sub_one_eq_mod) a kE) (mkNatEq e e')
+        let e' := mkHNatMod a (mkNatPow (mkNatLit 2) kE)
+        let pf := mkPropHint
+          (mkApp2 (mkConst ``Nat.and_two_pow_sub_one_eq_mod) a kE) (mkHNatEq e e')
         return .step e' pf
   return .rfl
 private def collectModWrapTermsGo (m : Expr) :
@@ -877,23 +828,23 @@ private def mkNatSumExpr (xs : Array Expr) : Expr :=
   | some x0 =>
     let rec go : Nat → Nat → Expr → Expr
       | 0, _, acc => acc
-      | rem + 1, i, acc => if h : i < xs.size then go rem (i + 1) (mkNatAdd acc xs[i]) else acc
+      | rem + 1, i, acc => if h : i < xs.size then go rem (i + 1) (mkHNatAdd acc xs[i]) else acc
     go (xs.size - 1) 1 x0
 private def normIdxWrapElim (tier2 : Expr → Sym.SymM (Option Expr)) : Sym.Simp.Simproc :=
     fun e => do
   let some (t, m) := natBinPair? e.consumeMData ``HMod.hMod ``Nat.mod | return .rfl
   if (twoPowExp? m).isSome || (evalNormIdxNat? m).any (· > 0) then
-    if let some hLt ← tier2 (mkNatLt t m) then
-      return .step t (mkPropHint (mkApp3 (mkConst ``normIdx_wrap_elim) t m hLt) (mkNatEq e t))
+    if let some hLt ← tier2 (mkHNatLt t m) then
+      return .step t (mkPropHint (mkApp3 (mkConst ``normIdx_wrap_elim) t m hLt) (mkHNatEq e t))
     let (pos, neg, wraps) := collectModWrapTermsGo m 64 t #[] #[] 0
     if wraps ≥ 1 && !pos.isEmpty && !neg.isEmpty then
-      let r ← Sym.shareCommon (mkNatSub (mkNatSumExpr pos) (mkNatSumExpr neg))
-      if let some hLt ← tier2 (mkNatLt r m) then
+      let r ← Sym.shareCommon (mkHNatSub (mkNatSumExpr pos) (mkNatSumExpr neg))
+      if let some hLt ← tier2 (mkHNatLt r m) then
         let kE := mkNatLit wraps
-        let eqRhs := mkNatAdd r (mkNatMul m kE)
-        if let some hEq ← tier2 (mkNatEq t eqRhs) then
+        let eqRhs := mkHNatAdd r (mkHNatMul m kE)
+        if let some hEq ← tier2 (mkHNatEq t eqRhs) then
           let pf := mkPropHint (mkApp6 (mkConst ``normIdx_multi_wrap_elim) t r kE m hEq hLt)
-            (mkNatEq e r)
+            (mkHNatEq e r)
           return .step r pf
   return .rfl
 private def collapseNestedOfNatStep : Sym.DSimp.DSimproc := fun e => do
@@ -907,7 +858,7 @@ private def runNormIdxSymGo (methods : Sym.Simp.Methods) :
     Nat → Expr → Option Expr → Sym.SymM (Expr × Option Expr)
   | 0, cur, pfAcc? => return (cur, pfAcc?)
   | rem + 1, cur, pfAcc? => do
-    let e0 ← instM cur
+    let e0 ← instExpr cur
     let ePre ← Sym.preprocessExpr e0
     match ← Sym.simp ePre methods with
     | .rfl _ _ => return (e0, pfAcc?)
@@ -924,7 +875,7 @@ private def normDeclsC0Go (parent : LocalContext) (collapseOfNat : Bool)
       let d := decls[i]
       let m ← if parent.contains d.fvarId then pure m
         else do
-          let ty ← instM d.type
+          let ty ← instExpr d.type
           let ty' ← if collapseOfNat then
               Sym.dsimp (← Sym.shareCommonWithoutChecks ty)
                 (methods := { post := collapseNestedOfNatStep })
@@ -940,7 +891,7 @@ private def collectNormIdxCandsGo (cur : MVarId) (parent : LocalContext)
       let d := decls[i]
       let acc ← if parent.contains d.fvarId || d.isLet then pure acc
         else do
-          let ty ← instM d.type
+          let ty ← instExpr d.type
           if !(← cur.withContext (isProp ty)) then pure acc
           else if ← cur.withContext (FC.isSpatialHyp ty) then pure acc
           else if needsBvIdxNorm ty then pure (acc.push d.fvarId) else pure acc
@@ -964,7 +915,7 @@ private def runNormIdxCandsGo (thms : Sym.Simp.Theorems)
       let fid := candIds[i]
       let (cur', subst) ← cur.withContext do
         let some decl := (← getLCtx).find? fid | return (cur, ({} : FVarSubst))
-        let ty ← instM decl.type
+        let ty ← instExpr decl.type
         let methods : Sym.Simp.Methods := {
           pre := Sym.Simp.simpControl >> Sym.Simp.simpArrowTelescope
           post := normIdxEvalGround <|> thms.rewrite <|> normIdxDivAndMask <|>
@@ -987,7 +938,7 @@ private def normNewGoal (m : MVarId) (parent : LocalContext) :
   let d1 := lctxDecls (← m.getDecl).lctx
   let mut m ← normDeclsC0Go parent false d1 d1.size 0 m
   if (← wpHead? m).isNone then
-    let target ← instM (← m.getType)
+    let target ← instExpr (← m.getType)
     let target' ← normC0Term target
     if target' != target then m ← m.replaceTargetDefEq target'
   unless FC.framecalc.normIdx.get (← getOptions) do return m
@@ -1042,8 +993,8 @@ private def mkStructFieldMVarsGo :
 private def etaExpandStructMVarGo : Nat → MVarId → MetaM Bool
   | 0, _ => return false
   | fuel + 1, m => do
-    if ← isAssignedM m then return false
-    let ty ← whnf (← instM (← m.getType))
+    if ← isAssignedMVar m then return false
+    let ty ← whnf (← instExpr (← m.getType))
     let .const structName lvls := ty.getAppFn | return false
     let env ← getEnv
     unless isStructure env structName && !isClass env structName do return false
@@ -1127,14 +1078,14 @@ private def pushUniqueMVarsGo (src : Array MVarId) :
       pushUniqueMVarsGo src rem (i + 1) (if arrHasMVar dst mv then dst else dst.push mv)
     else dst
 private def collectContextMVars (m : MVarId) : MetaM (Array MVarId) := m.withContext do
-  let (_, stTgt) ← (Meta.collectMVars (← instM (← m.getType))).run {}
+  let (_, stTgt) ← (Meta.collectMVars (← instExpr (← m.getType))).run {}
   let seen := pushUniqueMVarsGo stTgt.result stTgt.result.size 0 #[]
   let decls := lctxDecls (← getLCtx)
   let rec go : Nat → Nat → Array MVarId → MetaM (Array MVarId)
     | 0, _, acc => return acc
     | rem + 1, i, acc => do
       if h : i < decls.size then
-        let (_, stD) ← (Meta.collectMVars (← instM decls[i].type)).run {}
+        let (_, stD) ← (Meta.collectMVars (← instExpr decls[i].type)).run {}
         go rem (i + 1) (pushUniqueMVarsGo stD.result stD.result.size 0 acc)
       else return acc
   go decls.size 0 seen
@@ -1146,7 +1097,7 @@ private def filterUnassignedGo : List MVarId → MFast (List MVarId)
 private def allGoalsPropGo : List MVarId → MFast Bool
   | [] => return true
   | g :: gs => do
-    let ok ← liftMF (g.withContext do isProp (← instM (← g.getType)))
+    let ok ← liftMF (g.withContext do isProp (← instExpr (← g.getType)))
     if ok then allGoalsPropGo gs else return false
 private def allMVarsInPre (preMVars mvs : Array MVarId) : Nat → Nat → Bool
   | 0, _ => true
@@ -1160,7 +1111,7 @@ private def collectSpatialHypsGo (decls : Array LocalDecl) :
     if h : i < decls.size then
       let d := decls[i]
       let acc ← if d.isAuxDecl then pure acc
-        else match ← liftMF (do FC.spatialView? (← instM d.type)) with
+        else match ← liftMF (do FC.spatialView? (← instExpr d.type)) with
           | some (p, m) => pure (acc.push (d, p, m))
           | none => pure acc
       collectSpatialHypsGo decls rem (i + 1) acc
@@ -1228,8 +1179,8 @@ private def matchSplitSpatialGo (g : MVarId) (gTy gPred gMem : Expr) (gUnf? : Op
             liftMF do
               let sc ← FC.mkSepCtx (← inferType dMem)
               if let some eq? ← sc.provePermEq? dPred gPredNow then
-                let pf := mkPropHint (← FC.castHeap d.toExpr eq? dMem) (← instM gTy)
-                assignM g pf
+                let pf := mkPropHint (← FC.castHeap d.toExpr eq? dMem) (← instExpr gTy)
+                assignMVar g pf
           return true
       matchSplitSpatialGo g gTy gPred gMem gUnf? gAtoms hyps rem (i + 1)
     else return false
@@ -1334,7 +1285,7 @@ private def unifyOneJoinGoal (g : MVarId) (lctxArr : Array LocalDecl)
   if gTy.hasExprMVar then
     if ← isPropMF gTy then
     if let some d ← findUniquePropHypGo gTy lctxArr lctxArr.size 0 none then
-      if ← liftMF (do tryDefEqDefault gTy (← instM d.type)) then
+      if ← liftMF (do tryDefEqDefault gTy (← instExpr d.type)) then
         assignMF g d.toExpr
         return true
   if gTy.consumeMData.isAppOfArity ``And 2 && gTy.hasExprMVar then
@@ -1400,8 +1351,8 @@ private def etaExpandMetaArgsGo (mvars : Array Expr) : Nat → Nat → MetaM Uni
   | rem + 1, i => do
     if h : i < mvars.size then
       let id := mvars[i].mvarId!
-      unless ← isAssignedM id do
-        unless ← isProp (← instM (← id.getType)) do
+      unless ← isAssignedMVar id do
+        unless ← isProp (← instExpr (← id.getType)) do
           discard <| etaExpandStructMVarGo 3 id
       etaExpandMetaArgsGo mvars rem (i + 1)
 private def collectUnassignedMVarList (mvars : Array Expr) :
@@ -1410,14 +1361,14 @@ private def collectUnassignedMVarList (mvars : Array Expr) :
   | rem + 1, i, acc => do
     if h : i < mvars.size then
       let id := mvars[i].mvarId!
-      let acc' := if ← isAssignedM id then acc else id :: acc
+      let acc' := if ← isAssignedMVar id then acc else id :: acc
       collectUnassignedMVarList mvars rem (i + 1) acc'
     else return acc.reverse
 private def dsimpJoinGoals (m : Sym.DSimp.Methods) : List MVarId → Sym.SymM (List MVarId)
   | [] => return []
   | g :: gs => do
     let g' ← g.withContext do
-      let t ← instM (← g.getType)
+      let t ← instExpr (← g.getType)
       let t' ← Sym.dsimp (← Sym.shareCommonWithoutChecks (← Sym.foldProjs t)) (methods := m)
       if t' != t then g.replaceTargetDefEq t' else pure g
     return g' :: (← dsimpJoinGoals m gs)
@@ -1432,11 +1383,11 @@ public def applyJoinHypWith? (m : MVarId) (proof? : Option Expr := none)
     let pf? ← match proof? with
       | some p => pure (some p)
       | none =>
-        let ty0 ← instM (← m.getType)
+        let ty0 ← instExpr (← m.getType)
         let ty := if unifyGhost then FC.Head.reduceSmall ty0 else ty0
         let .fvar j := ty.getAppFn | pure none
         let skipPost ← if unifyGhost then
-            pure ((← instM (← inferType (.fvar j))).consumeMData.isAppOf ``LeanQbe.T.Post)
+            pure ((← instExpr (← inferType (.fvar j))).consumeMData.isAppOf ``LeanQbe.T.Post)
           else pure false
         if skipPost then pure none
         else
@@ -1447,7 +1398,7 @@ public def applyJoinHypWith? (m : MVarId) (proof? : Option Expr := none)
       tryMetaOpt do
         let gs ← runMFast (filterUnassignedGo (← m.apply pf))
         unless ← runMFast (allGoalsPropGo gs) do
-          failStr "applyJoinHyp?: unresolved non-proof argument"
+          failMetaStr "applyJoinHyp?: unresolved non-proof argument"
         pure gs
     else
       let preMVars ← collectContextMVars m
@@ -1456,11 +1407,11 @@ public def applyJoinHypWith? (m : MVarId) (proof? : Option Expr := none)
         let gs ← try m.apply pf
           catch _ =>
             restoreState s
-            let (mvars, _, concl) ← forallMetaTelescopeReducing (← instM (← inferType pf))
+            let (mvars, _, concl) ← forallMetaTelescopeReducing (← instExpr (← inferType pf))
             etaExpandMetaArgsGo mvars mvars.size 0
-            unless ← withDefault (isDefEq concl (← instM (← m.getType))) do
-              failStr "applyJoinHyp?: conclusion mismatch"
-            assignM m (mkAppN pf mvars)
+            unless ← withDefault (isDefEq concl (← instExpr (← m.getType))) do
+              failMetaStr "applyJoinHyp?: conclusion mismatch"
+            assignMVar m (mkAppN pf mvars)
             collectUnassignedMVarList mvars mvars.size 0 []
         resolveJoinSubgoals m preMVars gs true
     | return none
@@ -1555,7 +1506,7 @@ private def fstepGoal (g : Meta.Grind.Goal) (using? : Option Expr := none)
       let hook ← jnzStepHookRef.get
       if let some gs ← liftGT (hook g args e) then return srStepped gs
   let ty0 ← liftMetaGT <| g.mvarId.withContext do
-    return (← instM (← g.mvarId.getType)).cleanupAnnotations
+    return (← instExpr (← g.mvarId.getType)).cleanupAnnotations
   if let some r ← liftGT (tryUnfoldFuncWpRo g ty0 ``LeanQbe.T.Func.wpRo 4) then return r
   if let some r ← liftGT (tryUnfoldFuncWpRo g ty0 ``LeanQbe.T.Func.wpRoInd 5) then return r
   let env := (← (← read).2.2.2.2.2.2.2.1.get).env
@@ -1588,7 +1539,7 @@ private def fstepGoal (g : Meta.Grind.Goal) (using? : Option Expr := none)
         let gs? ← liftGT <| try
           some <$> Tactic.run g.mvarId (Tactic.withoutRecover do
             unless ← stepWpRoNonMem g.mvarId roArgs e unrollGroup (isInd := isInd) do
-              failStr "fstep (wpRo): no step applies")
+              failMetaStr "fstep (wpRo): no step applies")
         catch _ => pure none
         if let some gs := gs? then
           if gs != [g.mvarId] then return srStepped (← liftGT (childGoals g parent gs))
@@ -1606,8 +1557,8 @@ private def fstepGoal (g : Meta.Grind.Goal) (using? : Option Expr := none)
       some <$> Tactic.run g.mvarId (Tactic.withoutRecover do
         match ← FC.HeadCore.headStepOnceRes { unrollGroup } with
         | .progressed => pure ()
-        | .stuck => failStr "c0_hstep: no step applies"
-        | .memFailed msg => failMsg msg)
+        | .stuck => failMetaStr "c0_hstep: no step applies"
+        | .memFailed msg => failMetaMsg msg)
     catch e =>
       trace[framecalc.match] "fstep: c0_hstep failed: {e.toMessageData}"
       pure none
@@ -1632,8 +1583,8 @@ public def runFstepImpl (u : Option Term) (normExit : Bool := true) : GrindTacti
   if r.1 == 1 then
     let gs ← if normExit then mapListG normExitGoal r.2.1 else pure r.2.1
     Elab.Tactic.Grind.replaceMainGoal gs
-  else if r.1 == 0 then failStr "fstep: nothing to step"
-  else failMsg r.2.2
+  else if r.1 == 0 then failMetaStr "fstep: nothing to step"
+  else failMetaMsg r.2.2
 private def hasAtLeastTwoStepsGo : Nat → Expr → Nat → Bool
   | 0, _, seen => seen ≥ 2
   | fuel + 1, e, seen =>
@@ -1654,7 +1605,7 @@ public def hoistWpPostForFsteps? (g : Meta.Grind.Goal) :
     GrindTacticM (Meta.Grind.Goal × Option (FVarId × Expr)) := do
   unless FC.framecalc.compactSteps.get (← getOptions) do return (g, none)
   let res? ← g.mvarId.withContext do
-    let ty := (← instM (← g.mvarId.getType)).cleanupAnnotations
+    let ty := (← instExpr (← g.mvarId.getType)).cleanupAnnotations
     let idxPair? : Option (Nat × Nat) :=
       if ty.isAppOfArity ``LeanQbe.T.wp 6 then some (2, 4)
       else if ty.isAppOfArity ``LeanQbe.T.wpRo 7 then some (3, 5)
@@ -1673,7 +1624,7 @@ public def hoistWpPostForFsteps? (g : Meta.Grind.Goal) :
     let d ← mChanged.getDecl
     let mClean ← mkFreshExprMVarAt (d.lctx.setKind qFv .implDetail) d.localInstances d.type
       .syntheticOpaque d.userName
-    assignM mChanged mClean
+    assignMVar mChanged mClean
     return some (mClean.mvarId!, qFv, Q)
   match res? with
   | some (mNew, qFv, Q) => return ({ g with mvarId := mNew }, some (qFv, Q))
@@ -1684,7 +1635,7 @@ public def unhoistWpPostAtExit (g : Meta.Grind.Goal) (qFv : FVarId) (Q : Expr) :
     GrindTacticM Meta.Grind.Goal := do
   let mNew ← Elab.Tactic.Grind.liftGrindM <| g.mvarId.withContext do
     let mut cur := g.mvarId
-    let tgt ← instM (← cur.getType)
+    let tgt ← instExpr (← cur.getType)
     if tgt.containsFVar qFv then
       let tgt1 := (tgt.replace fun s => if s == .fvar qFv then some Q else none).headBeta
       let tgt2 ← if (← wpHead? cur).isNone then normC0Term tgt1 else pure tgt1
@@ -1692,7 +1643,7 @@ public def unhoistWpPostAtExit (g : Meta.Grind.Goal) (qFv : FVarId) (Q : Expr) :
     cur.tryClear qFv
   return { g with mvarId := mNew }
 private def isWpExitTarget (mvarId : MVarId) : MetaM Bool := mvarId.withContext do
-  let ty := (← instM (← mvarId.getType)).cleanupAnnotations
+  let ty := (← instExpr (← mvarId.getType)).cleanupAnnotations
   return ty.isAppOf ``LeanQbe.T.wp || ty.isAppOf ``LeanQbe.T.wpRo ||
     ty.isAppOf ``LeanQbe.T.wpRoInd || ty.isAppOf ``LeanQbe.T.Func.wp ||
     ty.isAppOf ``LeanQbe.T.Func.wpRo || ty.isAppOf ``LeanQbe.T.Func.wpRoInd
@@ -1881,13 +1832,13 @@ private def fstepsLoopGo (unrollGroup : Bool) (budget : Nat) (hoistedQ? : Option
   | _, [], doneRev => return ([], doneRev)
   | fuel + 1, g :: rest, doneRev => do
     Core.checkSystem "fsteps"
-    if ← isAssignedM g.mvarId then
+    if ← isAssignedMVar g.mvarId then
       return ← fstepsLoopGo unrollGroup budget hoistedQ? entryFVars doFoldPk doPruneDeadConts
         fuel rest doneRev
     let kind ← g.mvarId.withContext do
       let head ← match ← wpHead? g.mvarId with
         | some (_, e) => pure e.getAppFn
-        | none => pure (← instM (← g.mvarId.getType)).getAppFn
+        | none => pure (← instExpr (← g.mvarId.getType)).getAppFn
       addMessageContext (MessageData.ofExpr head)
     let mark : Except Exception StepResult → MessageData
       | .ok (1, gs, _) => kind ++ MessageData.ofFormat s!" ⟶ {gs.length} goal(s)"
@@ -1899,7 +1850,7 @@ private def fstepsLoopGo (unrollGroup : Bool) (budget : Nat) (hoistedQ? : Option
       let r ← g.mvarId.withContext (fstepGoal g (unrollGroup := unrollGroup))
       let used := ((← IO.getNumHeartbeats) - h0) / 1000
       if budget > 0 && used > budget then
-        failMsg (MessageData.ofFormat "fsteps: a step on" ++ indentD kind ++
+        failMetaMsg (MessageData.ofFormat "fsteps: a step on" ++ indentD kind ++
           MessageData.ofFormat s!"\nused {used}k heartbeats, over fstep.stepBudget = {budget}k")
       if r.1 == 1 then traceFstepGoals r.2.1
       else if r.1 == 2 then trace[fstep] "{r.2.2}"
@@ -2134,7 +2085,7 @@ public def canonBvOfNat (e : Expr) : MetaM Expr :=
 public def normGuardCondHyp (g : MVarId) (hcId : FVarId) : MetaM (MVarId × FVarId × Expr) := do
   let res? ← g.withContext do
     let d ← hcId.getDecl
-    let ty0 ← instM d.type
+    let ty0 ← instExpr d.type
     let (ty1, pf1) ← normGuardCondProof ty0 (.fvar hcId)
     let ty2 ← canonBvOfNat ty1
     let (tyFin, pfFin) ← if ty2 != ty1 then
@@ -2143,7 +2094,7 @@ public def normGuardCondHyp (g : MVarId) (hcId : FVarId) : MetaM (MVarId × FVar
     if tyFin == ty0 then return none
     return some (d.userName, tyFin, pfFin)
   match res? with
-  | none => return (g, hcId, ← g.withContext (do instM (← hcId.getType)))
+  | none => return (g, hcId, ← g.withContext (do instExpr (← hcId.getType)))
   | some (nm, ty1, pf1) =>
     let (newId, gInt) ← (← g.assert nm ty1 pf1).intro1P
     return (← gInt.tryClear hcId, newId, ty1)
@@ -2165,14 +2116,14 @@ private def withBoundedGuardHeartbeats {α : Type} (budget : Nat) (x : MetaM α)
     if e.isInterrupt then throw e
     return none
 private def assignFalseElim (arm : MVarId) (pfFalse : Expr) : MetaM Unit := arm.withContext do
-  assignM arm (mkApp2 (mkConst ``False.elim [.zero]) (← instM (← arm.getType)) pfFalse)
+  assignMVar arm (mkApp2 (mkConst ``False.elim [.zero]) (← instExpr (← arm.getType)) pfFalse)
 
 /-- Kernel-checked `O(1)` prover for a closed decidable `Prop`. -/
 public def proveClosedDecideKernel? (p : Expr) : MetaM (Option Expr) := do
   if p.hasFVar || p.hasMVar then return none
   try
     let inst ← synthInstance (mkApp (mkConst ``Decidable) p)
-    let dec ← instM (mkApp2 (mkConst ``decide) p inst)
+    let dec ← instExpr (mkApp2 (mkConst ``decide) p inst)
     if dec.hasFVar || dec.hasMVar then return none
     if Lean.Kernel.isDefEqGuarded (← getEnv) {} dec (mkConst ``Bool.true) then
       let hRefl := mkApp2 (mkConst ``Eq.refl [.succ .zero]) (mkConst ``Bool) (mkConst ``Bool.true)
@@ -2265,14 +2216,14 @@ public def tryPruneDeadGuardArm (arm : MVarId) (hcId : FVarId) (hcTy0 : Expr) : 
               | some (_, v), _ =>
                 let toNatF := mkApp (mkConst ``BitVec.toNat) (mkNatLit w)
                 let pfN ← liftMF (mkAppM ``congrArg #[toNatF, hc])
-                let propN := mkNatEq (mkApp toNatF la) (mkNatLit v)
+                let propN := mkHNatEq (mkApp toNatF la) (mkNatLit v)
                 if ← isDefEqDefMF propN (← inferTypeMF pfN) then
                   pure (some (propN, mkPropHint pfN propN))
                 else pure none
               | none, some (_, v) =>
                 let toNatF := mkApp (mkConst ``BitVec.toNat) (mkNatLit w)
                 let pfN ← liftMF (mkAppM ``congrArg #[toNatF, hc])
-                let propN := mkNatEq (mkNatLit v) (mkApp toNatF ra)
+                let propN := mkHNatEq (mkNatLit v) (mkApp toNatF ra)
                 if ← isDefEqDefMF propN (← inferTypeMF pfN) then
                   pure (some (propN, mkPropHint pfN propN))
                 else pure none
@@ -2280,10 +2231,10 @@ public def tryPruneDeadGuardArm (arm : MVarId) (hcId : FVarId) (hcTy0 : Expr) : 
             if let some (propN, pfN) := natEq? then
               gF := (← liftMF (do (← gF.assert `_hc_toNat propN pfN).intro1P)).2
         if hcTy.isAppOfArity ``LE.le 4 && (argAt hcTy 0).consumeMData.isConstOf ``Nat then
-          if ← tryTier1NegRel decl (mkMVar arm) hc (mkNatLt (argAt hcTy 3) (argAt hcTy 2))
+          if ← tryTier1NegRel decl (mkMVar arm) hc (mkHNatLt (argAt hcTy 3) (argAt hcTy 2))
               (some ``Nat.not_le_of_gt) then return true
         if hcTy.isAppOfArity ``LT.lt 4 && (argAt hcTy 0).consumeMData.isConstOf ``Nat then
-          if ← tryTier1NegRel decl (mkMVar arm) hc (mkNatLe (argAt hcTy 3) (argAt hcTy 2))
+          if ← tryTier1NegRel decl (mkMVar arm) hc (mkHNatLe (argAt hcTy 3) (argAt hcTy 2))
               (some ``Nat.not_lt_of_ge) then return true
         if ← tryTier1NegRel decl (mkMVar arm) hc (mkNot hcTy) none then return true
         let solved? ← liftMF <| withBoundedGuardHeartbeats 25000 do
@@ -2306,7 +2257,7 @@ public def splitGuardJnz (g0 : MVarId) : TacticM (MVarId × MVarId) := do
   let _ ← FC.HeadCore.headStepsLoop
     { unrollGroup := true, splitJnz := false, stepMem := false } 10000
   let g ← getMainGoal
-  let ty ← g.withContext do return (← instM (← g.getType)).consumeMData.headBeta.consumeMData
+  let ty ← g.withContext do return (← instExpr (← g.getType)).consumeMData.headBeta.consumeMData
   if ty.isAppOfArity ``LeanQbe.T.wp 6 then
     let wpArgs := ty.getAppArgs
     let e ← g.withContext (FC.Head.whnfHeadExpr wpArgs[4]!)
@@ -2320,8 +2271,8 @@ public def splitGuardJnz (g0 : MVarId) : TacticM (MVarId × MVarId) := do
   if ty.isAppOfArity ``And 2 then
     match ← g.apply (mkConst ``And.intro) with
     | [h1, h2] => return (h1, h2)
-    | _ => failStr "fguard: failed to split conjunction guard"
-  failMsg (MessageData.ofFormat
+    | _ => failMetaStr "fguard: failed to split conjunction guard"
+  failMetaMsg (MessageData.ofFormat
     "fguard: goal is neither `wp … (.jnz …)` nor a guard conjunction:" ++ indentExpr ty)
 private def introAndNormArm (arm : MVarId) (nm? : Option Ident) :
     TacticM (MVarId × FVarId × Expr) := do

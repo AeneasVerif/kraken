@@ -13,6 +13,7 @@ public meta import Lean.Elab.Tactic
 public meta import Lean.Elab.Term
 public meta import Lean.Elab.Tactic.Omega
 public meta import Lean.Elab.Tactic.Grind.Basic
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # FrameCalc V2.10b Lean In-Place Spatial Algebra (`HypFrameTactics`)
@@ -44,24 +45,8 @@ open FC
 
 /-! ## 0. Zero-Specialization Core/Meta Combinators -/
 
-@[noinline] private def errMeta {α : Type} (msg : MessageData) : MetaM α := do
-  throw (.error (← getRef) (← addMessageContext msg))
-
-@[noinline] private def instExpr (e : Expr) : MetaM Expr := do
-  if !e.hasMVar then return e
-  let (e', mctx') := Lean.instantiateMVarsCore (← getMCtx) e
-  modify fun s => { s with mctx := mctx' }
-  return e'
-
-@[noinline] private def assignMV (m : MVarId) (e : Expr) : MetaM Unit :=
-  modify fun s => { s with mctx := Lean.assignExp s.mctx m e }
-
-@[noinline] private def isAssignedMV (m : MVarId) : MetaM Bool := do
-  return ((← getMCtx).getExprAssignmentCore? m).isSome
-
-@[noinline, nospecialize] private def withMVarCtx {α : Type} (m : MVarId)
-    (x : MetaM α) : MetaM α :=
-  m.withContext x
+open FC.MetaUtil (errMeta instExpr assignMVar isAssignedMVar withMVarCtx withLocalD withDepth
+  argAt appArgs arrFold arrAny)
 
 @[noinline, nospecialize] private def withMVarCtxTerm {α : Type} (m : MVarId)
     (x : TermElabM α) : TermElabM α :=
@@ -70,13 +55,6 @@ open FC
 @[noinline, nospecialize] private def withOuter {α : Type} (lctx : LocalContext)
     (insts : LocalInstances) (x : MetaM α) : MetaM α :=
   withLCtx lctx insts x
-
-@[noinline, nospecialize] private def withLocalD {α : Type} (n : Name) (ty : Expr)
-    (k : Expr → MetaM α) : MetaM α :=
-  withLocalDeclD n ty k
-
-@[noinline, nospecialize] private def withDepth {α : Type} (x : MetaM α) : MetaM α :=
-  withNewMCtxDepth x
 
 @[noinline, nospecialize] private def trySavedOpt {α : Type}
     (x : MetaM (Option α)) : MetaM (Option α) := do
@@ -94,12 +72,6 @@ open FC
 @[noinline] private def mkReflHint (a b : Expr) : MetaM Expr := do
   mkExpectedTypeHint (← mkEqRefl b) (← mkEq a b)
 
-@[noinline] private def argAt (e : Expr) (i : Nat) : Expr :=
-  e.getArg! i
-
-@[noinline] private def appArgs (e : Expr) : Array Expr :=
-  e.getAppArgs
-
 @[noinline] private def optEqNat (o : Option Nat) (k : Nat) : Bool :=
   match o with | some j => j == k | none => false
 
@@ -107,28 +79,8 @@ open FC
   match o with | some j => j == fv | none => false
 
 @[noinline] private def assignEnsured (mv : MVarId) (pf ty : Expr) : MetaM Bool := do
-  assignMV mv (← ensureExpectedType pf ty)
+  assignMVar mv (← ensureExpectedType pf ty)
   return true
-
-private def arrFoldGo {α β : Type} (xs : Array α) (f : β → α → β) (i : Nat) (acc : β) :
-    Nat → β
-  | 0 => acc
-  | rem + 1 =>
-    if h : i < xs.size then arrFoldGo xs f (i + 1) (f acc xs[i]) rem else acc
-
-@[noinline, nospecialize] private def arrFold {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → β) : β :=
-  arrFoldGo xs f 0 init xs.size
-
-private def arrAnyGo {α : Type} (xs : Array α) (p : α → Bool) (i : Nat) : Nat → Bool
-  | 0 => false
-  | rem + 1 =>
-    if h : i < xs.size then
-      if p xs[i] then true else arrAnyGo xs p (i + 1) rem
-    else false
-
-@[noinline, nospecialize] private def arrAny {α : Type} (xs : Array α) (p : α → Bool) : Bool :=
-  arrAnyGo xs p 0 xs.size
 
 private def idxFindSomeMetaGo {β : Type} (n : Nat) (f : Nat → MetaM (Option β)) (i : Nat) :
     Nat → MetaM (Option β)
@@ -208,7 +160,7 @@ private def stripLeadingLetsGo : Nat → Expr → Expr
             return acc.push d.toExpr
           return acc
         Lean.Elab.Tactic.Omega.omega facts.toList gFalse
-    if ← isAssignedMV mv.mvarId! then
+    if ← isAssignedMVar mv.mvarId! then
       return some (← ensureExpectedType (← instExpr mv) prop)
     saved.restore; return none
   catch _ => saved.restore; return none
@@ -419,19 +371,19 @@ private def matchExprFastAux (useAffine : Bool) : Nat → Expr → Expr → Meta
   return false
 
 @[noinline] private def tryDischargeSideCond (mv : MVarId) : MetaM Bool := withMVarCtx mv do
-  if ← isAssignedMV mv then return true
+  if ← isAssignedMVar mv then return true
   let ty := (← instExpr (← mv.getType)).cleanupAnnotations
-  if ty.isConstOf ``True then assignMV mv (mkConst ``True.intro); return true
+  if ty.isConstOf ``True then assignMVar mv (mkConst ``True.intro); return true
   if let some (_, l, r) := ty.eq? then
     if ← tryDischargeEqSideCond mv ty l r then return true
   let decls := collectLCtxDecls (← getLCtx)
   if let some pf ← idxFindSomeMeta decls.size (fun i => matchSideCondDecl? ty decls[i]!) then
-    assignMV mv pf; return true
+    assignMVar mv pf; return true
   if let some (eqTy, l, r) := ty.ne? then
     if let some w := FastPropBv.bitVecWidth? (← whnfR eqTy) then
       if let some (false, pf) ← FastPropBv.fastBitVecEqMeta? w l r true then
         return ← assignEnsured mv pf ty
-  if let some pf ← tryFastOmega? ty then assignMV mv pf; return true
+  if let some pf ← tryFastOmega? ty then assignMVar mv pf; return true
   return false
 
 @[noinline] private def tryMatchAtomInTier? (li p : Expr) (tier : Nat) : MetaM (Option Pf) := do
@@ -498,7 +450,7 @@ private def finishRuleMVarsGo (mvars : Array Expr) (i : Nat) (acc : Array MVarId
   | rem + 1 =>
     if h : i < mvars.size then do
       let mid := mvars[i].mvarId!
-      if ← isAssignedMV mid then finishRuleMVarsGo mvars (i + 1) acc rem
+      if ← isAssignedMVar mid then finishRuleMVarsGo mvars (i + 1) acc rem
       else if ← isProp (← instExpr (← mid.getType)) then
         let acc' ← if ← tryDischargeSideCond mid then pure acc else pure (acc.push mid)
         finishRuleMVarsGo mvars (i + 1) acc' rem
@@ -771,7 +723,7 @@ private def runFsepItemsGo (sc : SepCtx) (items : Array (Bool × Bool × Term))
           let lam ← mkLambdaFVars #[fVar, hFVar, hmNewVar] subMV
           return (subMV.mvarId!, mkApp3 lam restPred (← mkEqRefl restPred) hmFocused)
   checkKernelPfIfEnabled "ffocus" pfTerm tgt
-  assignMV g pfTerm
+  assignMVar g pfTerm
   gNew.tryClear hmDecl.fvarId
 
 private def elabPatsGo (predTy : Expr) (pats : Array Term) (i : Nat) (acc : Array Expr) :

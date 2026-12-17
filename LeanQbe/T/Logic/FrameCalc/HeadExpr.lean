@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Logic.FrameCalc.HeadRules
 public meta import Lean.Elab.Tactic
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `FrameCalc.HeadExpr`: Shallow `O(1)` Head Normalization & Operand Helpers
@@ -17,6 +18,7 @@ set_option compiler.reuse false
 namespace FC.Head
 
 open Lean Meta Elab Tactic
+open FC.MetaUtil (failMetaStr instExpr assignMVar)
 
 public meta section
 
@@ -53,18 +55,6 @@ structure WpView where
 end
 
 meta section
-
-@[noinline] private def failMeta {α : Type} (msg : String) : MetaM α := do
-  throw (.error (← getRef) (MessageData.ofFormat msg))
-
-@[noinline] private def instMeta (e : Lean.Expr) : MetaM Lean.Expr := do
-  if !e.hasMVar then return e
-  let (e', mctx') := Lean.instantiateMVarsCore (← getMCtx) e
-  modify fun s => { s with mctx := mctx' }
-  return e'
-
-@[noinline] private def assignMV (g : MVarId) (v : Lean.Expr) : MetaM Unit :=
-  modify fun s => { s with mctx := Lean.assignExp s.mctx g v }
 
 @[noinline, nospecialize] private def withMVarCtxTac {α : Type} (g : MVarId) (k : TacticM α) :
     TacticM α := g.withContext k
@@ -237,7 +227,7 @@ private def sepClausesGo : Nat → List Lean.Expr → Array Lean.Expr → List L
 private def getConstType (lem : Name) : MetaM Lean.Expr := do
   match (← getEnv).find? lem with
   | some cinfo => pure cinfo.type
-  | none => failMeta ("FC.Head: unknown constant " ++ toString lem)
+  | none => failMetaStr ("FC.Head: unknown constant " ++ toString lem)
 
 end
 
@@ -345,7 +335,7 @@ def whnfHeadExpr (e : Lean.Expr) : MetaM Lean.Expr := do
 ONCE right before returning control to the user (never called during straight-line stepping). -/
 def normStoppedGoal (g : MVarId) : TacticM MVarId :=
   withMVarCtxTac g do
-    let ty0 ← instMeta (← g.getType)
+    let ty0 ← instExpr (← g.getType)
     let ty := ty0.consumeMData.headBeta.consumeMData
     match wpView? ty with
     | some v =>
@@ -434,26 +424,26 @@ def mkBvLit (w v : Nat) : Lean.Expr :=
 def assignHead1 (g : MVarId) (lem : Name) (prefixArgs : Array Lean.Expr) : MetaM MVarId := do
   let ty ← getConstType lem
   let .forallE _ hkTy _ _ ← instantiateForall ty prefixArgs
-    | failMeta ("FC.Head.assignHead1: unexpected type for " ++ toString lem)
+    | failMetaStr ("FC.Head.assignHead1: unexpected type for " ++ toString lem)
   let hk ← mkFreshExprSyntheticOpaqueMVar hkTy
-  assignMV g (Lean.mkAppN (Lean.mkConst lem) (prefixArgs.push hk))
+  assignMVar g (Lean.mkAppN (Lean.mkConst lem) (prefixArgs.push hk))
   return hk.mvarId!
 
 def assignHead2 (g : MVarId) (lem : Name) (prefixArgs : Array Lean.Expr) :
     MetaM (MVarId × MVarId) := do
   let ty ← getConstType lem
   let .forallE _ sTy body1 _ ← instantiateForall ty prefixArgs
-    | failMeta ("FC.Head.assignHead2: unexpected first binder for " ++ toString lem)
+    | failMetaStr ("FC.Head.assignHead2: unexpected first binder for " ++ toString lem)
   let hSide ← mkFreshExprSyntheticOpaqueMVar sTy
   let .forallE _ hkTy _ _ := body1.instantiate1 hSide
-    | failMeta ("FC.Head.assignHead2: unexpected second binder for " ++ toString lem)
+    | failMetaStr ("FC.Head.assignHead2: unexpected second binder for " ++ toString lem)
   let hk ← mkFreshExprSyntheticOpaqueMVar hkTy
-  assignMV g (Lean.mkAppN (Lean.mkConst lem) ((prefixArgs.push hSide).push hk))
+  assignMVar g (Lean.mkAppN (Lean.mkConst lem) ((prefixArgs.push hSide).push hk))
   return (hSide.mvarId!, hk.mvarId!)
 
 def proveClosedDecide? (p : Lean.Expr) : MetaM (Option Lean.Expr) := do
   try
-    let p ← instMeta p
+    let p ← instExpr p
     if p.hasMVar then return none
     if let some (_, a, b) := p.eq? then
       if ← isDefEq a b then return some (← mkEqRefl a)
@@ -466,7 +456,7 @@ def proveClosedDecide? (p : Lean.Expr) : MetaM (Option Lean.Expr) := do
 
 /-- Unwrap outer `MData` from `g`'s target with zero `isDefEq` overhead. -/
 def unwrapOuterMData (g : MVarId) : TacticM (MVarId × Lean.Expr) := do
-  let rawTy ← instMeta (← g.getType)
+  let rawTy ← instExpr (← g.getType)
   let ty := rawTy.consumeMData
   if rawTy.isMData then
     return (← g.change ty (checkDefEq := false), ty)
@@ -476,7 +466,7 @@ def unwrapOuterMData (g : MVarId) : TacticM (MVarId × Lean.Expr) := do
 `isDefEq` overhead, leaving goals without `MData` untouched. -/
 def unwrapGoalMData (g : MVarId) : TacticM (MVarId × Lean.Expr) :=
   withMVarCtxTac g do
-    let ty0 ← instMeta (← g.getType)
+    let ty0 ← instExpr (← g.getType)
     let outerMData := ty0.isMData
     let ty1 := if outerMData then ty0.consumeMData.headBeta.consumeMData else ty0.headBeta
     let innerIdx? := match wpView? ty1 with

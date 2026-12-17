@@ -14,6 +14,7 @@ public meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 public meta import LeanQbe.T.Logic.FrameCalc.C0StepperRoTactics
 public meta import LeanQbe.T.Logic.FrameCalc.C0StepperTactics
 meta import LeanQbe.T.Logic.FrameCalc.WnfTacticsCore
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` Callee Auto-Framing & `fcall` Tactics (`C0StepperFcallTactics`)
@@ -39,47 +40,12 @@ open Lean.Elab.Tactic.Grind (GrindTacticM)
 
 /-! ## 0. Zero-Specialization Core/Meta/Monad Combinators -/
 
-@[noinline] private def errMeta {α : Type} (msg : MessageData) : MetaM α := do
-  throw (.error (← getRef) (← addMessageContext msg))
-
-@[noinline] private def instExpr (e : Expr) : MetaM Expr := do
-  if !e.hasMVar then return e
-  let (e', mctx') := Lean.instantiateMVarsCore (← getMCtx) e
-  modify fun s => { s with mctx := mctx' }
-  return e'
-
-@[inline] private def instPure (mctx : MetavarContext) (e : Expr) : Expr :=
-  if !e.hasMVar then e else (Lean.instantiateMVarsCore mctx e).1
-
-@[noinline] private def mvarType (m : MVarId) : MetaM Expr := do
-  instExpr (← m.getType)
-
-@[noinline] private def assignMV (m : MVarId) (e : Expr) : MetaM Unit :=
-  modify fun s => { s with mctx := Lean.assignExp s.mctx m e }
-
-@[noinline] private def isAssignedMV (m : MVarId) : MetaM Bool := do
-  return ((← getMCtx).getExprAssignmentCore? m).isSome
-
-@[noinline, nospecialize] private def withMVarCtx {α : Type} (m : MVarId)
-    (x : MetaM α) : MetaM α :=
-  m.withContext x
+open FC.MetaUtil (errMeta instExpr instPure mvarType assignMVar isAssignedMVar withMVarCtx
+  withLocalD withDepth argAt appArgs arrFold arrAny arrFoldMeta arrFindSomeMeta splitSepAtomsGo)
 
 @[noinline, nospecialize] private def withLocalBind {α : Type} (n : Name) (bi : BinderInfo)
     (ty : Expr) (k : Expr → MetaM α) : MetaM α :=
   withLocalDecl n bi ty k
-
-@[noinline, nospecialize] private def withLocalD {α : Type} (n : Name) (ty : Expr)
-    (k : Expr → MetaM α) : MetaM α :=
-  withLocalBind n .default ty k
-
-@[noinline, nospecialize] private def withDepth {α : Type} (x : MetaM α) : MetaM α :=
-  withNewMCtxDepth x
-
-@[noinline] private def argAt (e : Expr) (i : Nat) : Expr :=
-  e.getArg! i
-
-@[noinline] private def appArgs (e : Expr) : Array Expr :=
-  e.getAppArgs
 
 @[noinline] private def mkExpEq (pf lhs rhs : Expr) : MetaM Expr := do
   mkExpectedTypeHint pf (← mkEq lhs rhs)
@@ -97,60 +63,6 @@ open Lean.Elab.Tactic.Grind (GrindTacticM)
     n == `LeanQbe.T.bytes || n == `LeanQbe.T.region ||
     n == `LeanQbe.T.cell || n == `LeanQbe.T.cell64 ||
     n == `LeanQbe.T.array || n == `LeanQbe.T.array64
-
-private def arrFoldGo {α β : Type} (xs : Array α) (f : β → α → β) (i : Nat) (acc : β) :
-    Nat → β
-  | 0 => acc
-  | rem + 1 =>
-    if h : i < xs.size then arrFoldGo xs f (i + 1) (f acc xs[i]) rem else acc
-
-@[noinline, nospecialize] private def arrFold {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → β) : β :=
-  arrFoldGo xs f 0 init xs.size
-
-private def arrAnyGo {α : Type} (xs : Array α) (p : α → Bool) (i : Nat) : Nat → Bool
-  | 0 => false
-  | rem + 1 =>
-    if h : i < xs.size then
-      if p xs[i] then true else arrAnyGo xs p (i + 1) rem
-    else false
-
-@[noinline, nospecialize] private def arrAny {α : Type} (xs : Array α) (p : α → Bool) : Bool :=
-  arrAnyGo xs p 0 xs.size
-
-private def arrFoldMetaGo {α β : Type} (xs : Array α) (f : β → α → MetaM β) (i : Nat) (acc : β) :
-    Nat → MetaM β
-  | 0 => return acc
-  | rem + 1 =>
-    if h : i < xs.size then do arrFoldMetaGo xs f (i + 1) (← f acc xs[i]) rem else return acc
-
-@[noinline, nospecialize] private def arrFoldMeta {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → MetaM β) : MetaM β :=
-  arrFoldMetaGo xs f 0 init xs.size
-
-private def arrFindSomeMetaGo {α β : Type} (xs : Array α) (f : α → MetaM (Option β)) (i : Nat) :
-    Nat → MetaM (Option β)
-  | 0 => return none
-  | rem + 1 =>
-    if h : i < xs.size then do
-      match ← f xs[i] with
-      | some v => return some v
-      | none => arrFindSomeMetaGo xs f (i + 1) rem
-    else return none
-
-@[noinline, nospecialize] private def arrFindSomeMeta {α β : Type} (xs : Array α)
-    (f : α → MetaM (Option β)) : MetaM (Option β) :=
-  arrFindSomeMetaGo xs f 0 xs.size
-
-private def arrFoldGCGo {α β : Type} (xs : Array α) (f : β → α → FC.GrindContextM β)
-    (i : Nat) (acc : β) : Nat → FC.GrindContextM β
-  | 0 => return acc
-  | rem + 1 =>
-    if h : i < xs.size then do arrFoldGCGo xs f (i + 1) (← f acc xs[i]) rem else return acc
-
-@[noinline, nospecialize] private def arrFoldGC {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → FC.GrindContextM β) : FC.GrindContextM β :=
-  arrFoldGCGo xs f 0 init xs.size
 
 private def arrFoldTacGo {α β : Type} (xs : Array α) (f : β → α → TacticM β) (i : Nat) (acc : β) :
     Nat → TacticM β
@@ -175,7 +87,7 @@ private def arrFoldGrindGo {α β : Type} (xs : Array α) (f : β → α → Gri
 private def filterUnassignedListGo (acc : List MVarId) : List MVarId → MetaM (List MVarId)
   | [] => return acc.reverse
   | m :: ms => do
-    let acc' := if ← isAssignedMV m then acc else m :: acc
+    let acc' := if ← isAssignedMVar m then acc else m :: acc
     filterUnassignedListGo acc' ms
 
 @[noinline] private def filterUnassignedList (ms : List MVarId) : MetaM (List MVarId) :=
@@ -184,7 +96,7 @@ private def filterUnassignedListGo (acc : List MVarId) : List MVarId → MetaM (
 @[noinline] private def collectUnassignedMVarExprs (mvars : Array Expr) : MetaM (List MVarId) := do
   let acc ← arrFoldMeta mvars ([] : List MVarId) fun a mv => do
     let id := mv.mvarId!
-    if ← isAssignedMV id then return a else return id :: a
+    if ← isAssignedMVar id then return a else return id :: a
   return acc.reverse
 
 @[noinline] private def collectLCtxDeclsRev (lctx : LocalContext) : Array LocalDecl :=
@@ -328,7 +240,7 @@ private def unfoldFcallQListGo (qFv : FVarId) (contLam : Expr) (acc : List MVarI
       #[some rs, some Q, some X, some m, some as, some bs, some hint, some f,
         some cargs, some vs, some k, some hvs, some mv]
     let (pf, _) ← mkCallHeadApp "call" Γ roPsi? tailArgs
-    assignMV g1 pf
+    assignMVar g1 pf
     let subgoals ← filterUnassignedList (← mv.mvarId!.apply hSpec)
     let some gSpec := subgoals.head? | errMeta "fcall: spec lemma left no spec goal"
     return (gSpec, subgoals.tail, qVar, qFv, contLam)
@@ -402,7 +314,7 @@ private def unfoldFcallQListGo (qFv : FVarId) (contLam : Expr) (acc : List MVarI
       some idx, some vidx, some cargs, some vs, some k, some hidx, some hvs,
       some hTblApp, some mvLt, some mvSpec]
   let (pf, headC) ← mkCallHeadApp "callTable_hasTable" Γ roPsi? tailArgs
-  assignMV g pf
+  assignMVar g pf
   return (mvSpec.mvarId!, mvLt.mvarId! :: (← collectUnassignedMVarExprs mvars), headC)
 
 @[noinline] private def stepCallTableSite (g : MVarId) (args : Array Expr) (callExpr : Expr)
@@ -492,7 +404,7 @@ private def isCleanSpatialTreeGo : Nat → Expr → MetaM Bool
     let some (_, lhs, rhs) := body.eq? | return none
     unless ← withReducible (isDefEq lhs p) do return none
     if arrAny (← arrFoldMeta xs #[] fun a x => do
-        if ← isAssignedMV x.mvarId! then return a else return a.push x) (fun _ => true) then
+        if ← isAssignedMVar x.mvarId! then return a else return a.push x) (fun _ => true) then
       return none
     let rhs' := etaReduceMemLam (← instExpr rhs).headBeta
     unless ← isCleanSpatialTree rhs' do return none
@@ -752,17 +664,8 @@ private def peelCallSpecGo (postHead : Expr) : Nat → Expr → FC.GrindContextM
     restoreState b
     return g
 
-private def splitSepAtomsGo : Nat → Expr → Array Expr → Array Expr
-  | 0, e, acc => acc.push e.consumeMData
-  | fuel + 1, e0, acc =>
-    let e := e0.consumeMData
-    if e.getAppFn.isConstOf ``Std.ExtHashMap.sep && e.getAppNumArgs ≥ 2 then
-      splitSepAtomsGo fuel e.appArg! (splitSepAtomsGo fuel e.appFn!.appArg! acc)
-    else if e.getAppFn.isConstOf ``Std.ExtHashMap.emp then acc
-    else acc.push e
-
 @[noinline] private def splitSepAtomsStepper (e : Expr) : Array Expr :=
-  splitSepAtomsGo 256 e #[]
+  splitSepAtomsGo ``Std.ExtHashMap.sep ``Std.ExtHashMap.emp e #[]
 
 @[noinline] private def isPrimitiveSpatialAtom (e : Expr) : IO Bool := do
   match e.getAppFn.constName? with
@@ -842,7 +745,7 @@ private def findStrictBestCand (cands : Array (Expr × Nat)) : Option Expr :=
 @[noinline] private def resolveOneExtraFrame (srcAtoms : Array Expr) (claimed : Array Bool)
     (hdrHint? : Option Expr) (tF : Expr) : FC.GrindContextM Unit := do
   let fMv := tF.getAppFn.mvarId!
-  if ← isAssignedMV fMv then return
+  if ← isAssignedMVar fMv then return
   let fTy ← FC.withCtx do instExpr (← inferType tF.getAppFn)
   let tArgs := appArgs tF
   let rec collectGo (i : Nat) (cands : Array (Expr × Nat)) :
@@ -883,7 +786,7 @@ private def findStrictBestCand (cands : Array (Expr × Nat)) : Option Expr :=
   let tgtAtoms := splitSepAtomsStepper tgtPred
   let fAtoms ← arrFoldMeta tgtAtoms #[] fun acc t => do
     if t.getAppFn.isMVar && t.getAppNumArgs ≥ 1 then
-      if !(← isAssignedMV t.getAppFn.mvarId!) then return acc.push t
+      if !(← isAssignedMVar t.getAppFn.mvarId!) then return acc.push t
     return acc
   if fAtoms.isEmpty then return
   let hyps0 ← FC.spatialHyps mem
@@ -907,7 +810,7 @@ private def findStrictBestCand (cands : Array (Expr × Nat)) : Option Expr :=
   let claimed := arrFold tgtAtoms (Array.replicate srcAtoms.size false) fun cl t =>
     if t.getAppFn.isMVar then cl else claimMatchingSrcGo srcAtoms t cl 0 srcAtoms.size
   let hdrHint? := findHdrHint srcAtoms
-  arrFoldGC fAtoms () fun () tF => resolveOneExtraFrame srcAtoms claimed hdrHint? tF
+  FC.foldArrGC fAtoms () fun () tF => resolveOneExtraFrame srcAtoms claimed hdrHint? tF
 
 private def tryMatchHypProjFieldsGo (sName : Name) (body pf : Expr) (j : Nat) :
     Nat → MetaM (Option Expr)
@@ -1000,18 +903,18 @@ private def solvePureGoalStructuralGo : Nat → Expr → FC.GrindContextM (Optio
 @[noinline] private def solveCallPurePass (preTask : Bool) (taskMVars : Array MVarId) :
     FC.GrindContextM Bool := do
   let pures := (← get).pures
-  arrFoldGC pures false fun progress p => do
-    if ← isAssignedMV p then return progress
+  FC.foldArrGC pures false fun progress p => do
+    if ← isAssignedMVar p then return progress
     let ty ← mvarType p
     if preTask then
       let mvs ← getMVarsNoDelayed ty
       if arrAny mvs (fun mv => arrAny taskMVars (· == mv)) then return progress
       if ty.hasExprMVar then
         if let some pf ← solvePureGoalStructuralGo 16 ty then
-          assignMV p pf; return true
+          assignMVar p pf; return true
         return progress
     if let some pf ← solvePureGoalStructuralGo 16 ty then
-      assignMV p pf; return true
+      assignMVar p pf; return true
     return progress
 
 @[noinline] private def solveCallPureGoals (preTask : Bool) (taskMVars : Array MVarId) :
@@ -1088,17 +991,17 @@ private def solvePureGoalStructuralGo : Nat → Expr → FC.GrindContextM (Optio
   let lctx' := dIntro.lctx.setKind fid .implDetail
   let mClean ← mkFreshExprMVarAt lctx' dIntro.localInstances dIntro.type
     .syntheticOpaque dIntro.userName
-  assignMV mIntro mClean
+  assignMVar mIntro mClean
   return (mClean.mvarId!, extracted)
 
 @[noinline] private def hideExtractedLetFVarsMeta (m : MVarId) (extracted : Array FVarId) :
     MetaM MVarId := do
-  if ← isAssignedMV m then return m
+  if ← isAssignedMVar m then return m
   let dNow ← m.getDecl
   let lctx' := arrFold extracted dNow.lctx fun lc fv =>
     if lctxHasFVar lc fv then lc.setKind fv .implDetail else lc
   let mClean ← mkFreshExprMVarAt lctx' dNow.localInstances dNow.type .syntheticOpaque dNow.userName
-  assignMV m mClean
+  assignMVar m mClean
   return mClean.mvarId!
 
 @[noinline] private def repackOneSpatialHyp (cur : Meta.Grind.Goal) (cfg : FC.Config)
@@ -1166,16 +1069,16 @@ private def mapListGrindGo {α β : Type} (f : α → GrindTacticM β) (acc : Li
       let sk ← peelCallSpecGo postHead 64 (← mvarType gSpec)
       let s ← get
       contCountRef.set s.conts.size
-      arrFoldGC s.predEqs () fun () ge => FC.solvePredEq ge
+      FC.foldArrGC s.predEqs () fun () ge => FC.solvePredEq ge
       let taskMVars ←
         if v2 then
-          let mvs ← arrFoldGC s.tasks (#[] : Array MVarId) fun acc gt => do
+          let mvs ← FC.foldArrGC s.tasks (#[] : Array MVarId) fun acc gt => do
             let gtMVs ← getMVarsNoDelayed (← mvarType gt)
             return arrFold gtMVs acc fun a mv => if arrAny a (· == mv) then a else a.push mv
           solveCallPureGoals true mvs
           pure mvs
         else pure #[]
-      let stepTraces ← arrFoldGC s.tasks (#[] : Array (Array FC.Step)) fun acc gt => do
+      let stepTraces ← FC.foldArrGC s.tasks (#[] : Array (Array FC.Step)) fun acc gt => do
         if v2 then resolveCallExtraFrames? gt using?
         let (_, steps) ← FC.solveTask gt (forceRank := v2)
         return acc.push steps
@@ -1398,7 +1301,7 @@ private def peelCallSpecPureGo (postHead : Expr)
       let tgtInst ← instExpr tgt0
       let pf ← mkExpectedTypeHint pf0 tgtInst
       FC.checkKernelPfIfEnabled "fcall (SepCtx fast path)" pf tgtInst
-      assignMV gt pf
+      assignMVar gt pf
       return some eqAll?.isSome
   catch _ =>
     saved.restore
@@ -1478,11 +1381,11 @@ private def peelCallSpecPureGo (postHead : Expr)
       else return cand?
   if let some d ← go 0 none decls.size then
     if ← withReducible (isDefEq (← instExpr d.type) ty) then
-      assignMV m d.toExpr; return true
+      assignMVar m d.toExpr; return true
   return false
 
 private def tryClosePureTaskFastGo (m : MVarId) (fuel : Nat) : MetaM Bool := do
-  if ← isAssignedMV m then return true
+  if ← isAssignedMVar m then return true
   let saved ← Meta.saveState
   let ok ← withMVarCtx m do
     let ty := (← mvarType m).cleanupAnnotations.headBeta
@@ -1490,7 +1393,7 @@ private def tryClosePureTaskFastGo (m : MVarId) (fuel : Nat) : MetaM Bool := do
     if ← withReducibleAndInstances m.assumptionCore then return true
     let sR ← Meta.saveState
     try withReducibleAndInstances m.refl; return true catch _ => sR.restore
-    if ty.isConstOf ``True then assignMV m (mkConst ``True.intro); return true
+    if ty.isConstOf ``True then assignMVar m (mkConst ``True.intro); return true
     match fuel with
     | fuel' + 1 =>
       if ty.isAppOfArity ``And 2 then
@@ -1499,9 +1402,9 @@ private def tryClosePureTaskFastGo (m : MVarId) (fuel : Nat) : MetaM Bool := do
         let m2 ← mkFreshExprSyntheticOpaqueMVar b
         if (← tryClosePureTaskFastGo m1.mvarId! fuel') &&
            (← tryClosePureTaskFastGo m2.mvarId! fuel') then
-          assignMV m (mkApp4 (mkConst ``And.intro) a b m1 m2); return true
+          assignMVar m (mkApp4 (mkConst ``And.intro) a b m1 m2); return true
     | 0 => pure ()
-    if let some pf ← proveClosedDecideKernel? ty then assignMV m pf; return true
+    if let some pf ← proveClosedDecideKernel? ty then assignMVar m pf; return true
     if ← FC.Wnf.tryCloseGoalTier1 m then return true
     let isArith := ty.eq?.isSome || ty.isAppOfArity ``Ne 3 ||
       ty.isAppOfArity ``LT.lt 4 || ty.isAppOfArity ``LE.le 4 ||
@@ -1509,7 +1412,7 @@ private def tryClosePureTaskFastGo (m : MVarId) (fuel : Nat) : MetaM Bool := do
     if isArith then
       let okOm ← withBoundedFcallHeartbeats 15000 do
         FC.Wnf.runOmegaWithBounds m; return true
-      if okOm.isSome && (← isAssignedMV m) then return true
+      if okOm.isSome && (← isAssignedMVar m) then return true
     return false
   unless ok do saved.restore
   return ok
@@ -1611,7 +1514,7 @@ introduced local declarations (no `SymM` / `Meta.Grind` spinup). -/
 
 @[noinline] private def closeFastPuresPass (pures : Array MVarId) : MetaM Bool :=
   arrFoldMeta pures false fun progressed p => do
-    if ← isAssignedMV p then return progressed
+    if ← isAssignedMVar p then return progressed
     if ← tryClosePureTaskFastGo p 8 then return true
     return progressed
 
@@ -1636,7 +1539,7 @@ introduced local declarations (no `SymM` / `Meta.Grind` spinup). -/
     let pureRef ← IO.mkRef (#[] : Array MVarId)
     let sk ← withMVarCtx gSpec do
       peelCallSpecPureGo postHead contsRef spatialRef pureRef 64 (← mvarType gSpec)
-    assignMV gSpec sk
+    assignMVar gSpec sk
     let conts ← contsRef.get; let spatials ← spatialRef.get; let pures ← pureRef.get
     if conts.isEmpty then saved.restore; return none
     arrFoldMeta pures () fun () p => do

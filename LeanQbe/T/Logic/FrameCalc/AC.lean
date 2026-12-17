@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Logic.FrameCalc.Lemmas
 public meta import LeanQbe.T.Logic.FrameCalc.Lemmas
 public meta import Lean.Meta
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` AC context and proof builder
@@ -38,26 +39,12 @@ set_option genCtorIdx false
 namespace FC
 
 open Lean Meta
+open FC.MetaUtil (instPure instExpr instExprsPure hasName)
 
 meta section
 
-@[inline] private def instPure (mctx : MetavarContext) (e : Expr) : Expr :=
-  if !e.hasMVar then e else (instantiateMVarsCore mctx e).1
-
-@[noinline] private def instExpr (e : Expr) : MetaM Expr :=
-  instantiateMVars e
-
-@[noinline] private def instExprsPure (mctx : MetavarContext) (xs : Array Expr) : Array Expr :=
-  let rec go (i : Nat) (acc : Array Expr) : Nat → Array Expr
-    | 0 => acc
-    | rem + 1 => go (i + 1) (acc.push (instPure mctx xs[i]!)) rem
-  go 0 (Array.mkEmpty xs.size) xs.size
-
 @[noinline] private def containsName (xs : Array Name) (x : Name) : Bool :=
-  let rec go : Nat → Bool
-    | 0 => false
-    | i + 1 => xs[i]! == x || go i
-  go xs.size
+  hasName xs x
 
 @[noinline] private def containsFVarId (xs : Array FVarId) (x : FVarId) : Bool :=
   let rec go : Nat → Bool

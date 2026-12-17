@@ -4,6 +4,7 @@ public import LeanQbe.T.Logic.FrameCalc.Rules
 public meta import LeanQbe.T.Logic.FrameCalc.Rules
 public import LeanQbe.T.Logic.FrameCalc.Heap
 public meta import LeanQbe.T.Logic.FrameCalc.Heap
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` goal framing
@@ -25,6 +26,7 @@ namespace FC
 
 open Lean Meta Elab Tactic
 open Lean.Elab.Tactic.Grind (GrindTacticM)
+open FC.MetaUtil (isTracingCore arrFold arrAny finishTraceMeta splitSepAtomsGo)
 
 meta section
 
@@ -140,29 +142,12 @@ private abbrev FrameM := ReaderT CEnv BaseIO
 @[noinline] private def restoreGrindR (b : Lean.Elab.Tactic.Grind.SavedState) : FrameM Unit :=
   catchGC () (restoreState b : GrindTacticM Unit)
 
-@[noinline] private def isTracingCore (cls : Name) : CoreM Bool :=
-  Lean.isTracingEnabledFor cls
-
 private def natFoldGo {β : Type} (f : β → Nat → β) (i : Nat) (acc : β) : Nat → β
   | 0 => acc
   | r + 1 => natFoldGo f (i + 1) (f acc i) r
 
 @[noinline, nospecialize] private def natFold {β : Type} (n : Nat) (init : β)
     (f : β → Nat → β) : β := natFoldGo f 0 init n
-
-private def arrFoldGo {α β : Type} (xs : Array α) (f : β → α → β) (i : Nat) (acc : β) : Nat → β
-  | 0 => acc
-  | r + 1 => if h : i < xs.size then arrFoldGo xs f (i + 1) (f acc xs[i]) r else acc
-
-@[noinline, nospecialize] private def arrFold {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → β) : β := arrFoldGo xs f 0 init xs.size
-
-private def arrAnyGo {α : Type} (xs : Array α) (p : α → Bool) (i : Nat) : Nat → Bool
-  | 0 => false
-  | r + 1 => if h : i < xs.size then p xs[i] || arrAnyGo xs p (i + 1) r else false
-
-@[noinline, nospecialize] private def arrAny {α : Type} (xs : Array α) (p : α → Bool) : Bool :=
-  arrAnyGo xs p 0 xs.size
 
 private def arrFoldRGo {α β : Type} (xs : Array α) (f : β → α → FrameM β) (i : Nat) (acc : β) :
     Nat → FrameM β
@@ -201,19 +186,6 @@ private def insertSorted {α : Type} (lt : α → α → Bool) (x : α) : List �
     List α → List α
   | [] => []
   | x :: xs => insertSorted lt x (sortList lt xs)
-
-@[noinline] private def finishTraceMeta (cls : Name) (oldTraces : PersistentArray TraceElem)
-    (msg : MessageData) : MetaM Unit := do
-  let newTraces := (← getThe Core.State).traceState.traces
-  let children := natFold newTraces.size (Array.mkEmpty newTraces.size) fun acc i =>
-    acc.push newTraces[i]!.msg
-  let msg ← addMessageContext msg
-  let node : TraceElem := {
-    ref := ← getRef
-    msg := .trace { cls, collapsed := true } msg children
-  }
-  modifyThe Core.State fun s =>
-    { s with traceState := { s.traceState with traces := oldTraces.push node } }
 
 @[noinline, nospecialize] private def traceNodeR {α : Type} (cls : Name)
     (header : Except Exception α → FrameM MessageData) (k : FrameM α) : FrameM α := fun ev => do
@@ -339,15 +311,8 @@ private def startSearchR (goal : MVarId) (hyp : Expr) (hypTy : Expr) (isContains
 
 /-! ## Candidate Scoring & Ranking -/
 
-private def splitSepAtomsGo : Expr → Array Expr → Array Expr
-  | .mdata _ e, acc => splitSepAtomsGo e acc
-  | e@(.app (.app f a) b), acc =>
-    if f.getAppFn.isConstOf ``Std.ExtHashMap.sep then
-      splitSepAtomsGo b (splitSepAtomsGo a acc)
-    else if e.getAppFn.isConstOf ``Std.ExtHashMap.emp then acc
-    else acc.push e
-  | e, acc =>
-    if e.getAppFn.isConstOf ``Std.ExtHashMap.emp then acc else acc.push e
+@[inline] private def splitSepAtoms (e : Expr) : Array Expr :=
+  splitSepAtomsGo ``Std.ExtHashMap.sep ``Std.ExtHashMap.emp e #[]
 
 private def hypPredExpr (hyp : SpatialHyp) : Expr :=
   if hyp.isContains then hyp.ty.appArg! else hyp.ty.appFn!
@@ -407,7 +372,7 @@ private def tryHypAttemptR (goal : MVarId) (hyp : SpatialHyp) (fvar : Expr)
   let st ← getFState ev
   let unsolved ← arrFoldR st.pures 0 (fun acc p => do
     return if ← isAssignedMVR p then acc else acc + 1) ev
-  let srcAtoms := splitSepAtomsGo (← instExprR (hypPredExpr hyp) ev) #[]
+  let srcAtoms := splitSepAtoms (← instExprR (hypPredExpr hyp) ev)
   let rewriteSteps := (if steps.size > 0 then steps.size - 1 else 0) + tgtImpsCount
   let wScore : WinScore := (
     -(unsolved : Int),
@@ -442,10 +407,10 @@ private def solveTaskR (goal : MVarId) (using? : Option Expr) (forceRank : Bool)
       let ty ← instExprR h.ty
       if arrAny seen (· == ty) then return (seen, acc)
       else return (seen.push ty, acc.push h)
-    let tgtAtoms := splitSepAtomsGo goalTy.appFn! #[]
+    let tgtAtoms := splitSepAtoms goalTy.appFn!
     let scored := natFold uniq.size ([] : List (Nat × Nat)) fun acc i =>
       if h : i < uniq.size then
-        (i, scoreAtomsAgainstTarget (splitSepAtomsGo (hypPredExpr uniq[i]) #[]) tgtAtoms) :: acc
+        (i, scoreAtomsAgainstTarget (splitSepAtoms (hypPredExpr uniq[i])) tgtAtoms) :: acc
       else acc
     let preOrder := sortList (fun a b => a.2 > b.2 || (a.2 == b.2 && a.1 < b.1)) scored.reverse
     hyps := preOrder.foldl (fun acc p => match uniq[p.1]? with | some h => acc.push h | none => acc)

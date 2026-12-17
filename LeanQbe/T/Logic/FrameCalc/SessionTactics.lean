@@ -19,6 +19,7 @@ public meta import Lean.Meta.Tactic.Grind.Intro
 public meta import Lean.Meta.Tactic.Grind.Arith.CommRing.EqCnstr
 public meta import Lean.Meta.Tactic.Grind.Arith.Cutsat.Search
 public meta import Lean.Meta.Tactic.Grind.Solve
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` session monad, E-graph and solver engine (`SessionTactics`)
@@ -262,21 +263,13 @@ namespace FC
 
 open Lean Meta Elab Tactic
 open Lean.Elab.Tactic.Grind (GrindTacticM)
+open FC.MetaUtil (instExpr mvarType isAssignedMVar assignMVar arrFold arrAny arrFindSome
+  arrFoldMeta arrFindSomeMeta foldLCtxMeta)
 
 /-! ## Compact Monomorphic Helpers & Structural Loops -/
 
-@[noinline] private def instExpr (e : Expr) : MetaM Expr := do
-  if !e.hasMVar then return e
-  let (e', mctx') := instantiateMVarsCore (← getMCtx) e
-  setMCtx mctx'
-  return e'
 @[noinline] private def instExprGC (e : Expr) : GrindContextM Expr := instExpr e
-@[noinline] private def mvarTypeMeta (g : MVarId) : MetaM Expr := do instExpr (← g.getType)
-@[noinline] private def isAssignedMVar (g : MVarId) : MetaM Bool := do
-  return ((← getMCtx).getExprAssignmentCore? g).isSome
 @[noinline] private def freshFVarId : MetaM FVarId := mkFreshFVarId
-@[noinline] private def assignMVar (g : MVarId) (val : Expr) : MetaM Unit :=
-  modifyMCtx fun m => Lean.assignExp m g val
 @[noinline] private def failGC {α : Type} (msg : MessageData) : GrindContextM α := throwError msg
 @[noinline] private def failStrGC {α : Type} (s : String) : GrindContextM α := do
   throw (.error (← getRef) (MessageData.ofFormat s))
@@ -288,64 +281,22 @@ open Lean.Elab.Tactic.Grind (GrindTacticM)
 @[noinline] private def traceGC (cls : Name) (mkMsg : Unit → GrindContextM MessageData) :
     GrindContextM Unit := do
   if ← isTracingEnabledFor cls then addTrace cls (← mkMsg ())
-private def foldArrGo {α β : Type} (xs : Array α) (f : β → α → β) (i : Nat) : Nat → β → β
-  | 0, acc => acc
-  | r + 1, acc => if h : i < xs.size then foldArrGo xs f (i + 1) r (f acc xs[i]) else acc
-@[noinline] private def foldArr {α β : Type} (xs : Array α) (init : β) (f : β → α → β) : β :=
-  foldArrGo xs f 0 xs.size init
-private def findArrGo {α β : Type} (xs : Array α) (f : α → Option β) (i : Nat) : Nat → Option β
-  | 0 => none
-  | r + 1 =>
-    if h : i < xs.size then
-      match f xs[i] with | some v => some v | none => findArrGo xs f (i + 1) r
-    else none
-@[noinline] private def findArr? {α β : Type} (xs : Array α) (f : α → Option β) : Option β :=
-  findArrGo xs f 0 xs.size
-@[noinline] private def anyArr {α : Type} (xs : Array α) (p : α → Bool) : Bool :=
-  (findArr? xs fun x => if p x then some () else none).isSome
-private def foldArrMetaGo {α β : Type} (xs : Array α) (f : β → α → MetaM β) (i : Nat) :
-    Nat → β → MetaM β
-  | 0, acc => pure acc
-  | r + 1, acc => do
-    if h : i < xs.size then foldArrMetaGo xs f (i + 1) r (← f acc xs[i]) else pure acc
-@[noinline] private def foldArrMeta {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → MetaM β) : MetaM β := foldArrMetaGo xs f 0 xs.size init
 private def foldArrGCGo {α β : Type} (xs : Array α) (f : β → α → GrindContextM β) (i : Nat) :
     Nat → β → GrindContextM β
   | 0, acc => pure acc
   | r + 1, acc => do
     if h : i < xs.size then foldArrGCGo xs f (i + 1) r (← f acc xs[i]) else pure acc
-@[noinline] private def foldArrGC {α β : Type} (xs : Array α) (init : β)
+@[noinline] public def foldArrGC {α β : Type} (xs : Array α) (init : β)
     (f : β → α → GrindContextM β) : GrindContextM β := foldArrGCGo xs f 0 xs.size init
-private def foldLCtxNodeM {α : Type} (skipImpl : Bool) (f : α → LocalDecl → MetaM α) :
-    Nat → PersistentArrayNode (Option LocalDecl) → α → MetaM α
-  | 0, _, acc => pure acc
-  | fuel + 1, .node cs, acc => foldArrMeta cs acc fun a c => foldLCtxNodeM skipImpl f fuel c a
-  | _, .leaf vs, acc =>
-    foldArrMeta vs acc fun a opt =>
-      match opt with
-      | some d => if skipImpl && d.isImplementationDetail then pure a else f a d
-      | none => pure a
-@[noinline] private def foldLCtxMeta {α : Type} (lctx : LocalContext) (init : α)
-    (f : α → LocalDecl → MetaM α) : MetaM α := do
-  let acc ← foldLCtxNodeM true f 16 lctx.decls.root init
-  foldLCtxNodeM true f 1 (.leaf lctx.decls.tail) acc
-private def findArrMetaGo {α β : Type} (xs : Array α) (f : α → MetaM (Option β)) (i : Nat) :
-    Nat → MetaM (Option β)
-  | 0 => pure none
-  | r + 1 => do
-    if h : i < xs.size then
-      match ← f xs[i] with | some v => pure (some v) | none => findArrMetaGo xs f (i + 1) r
-    else pure none
 private def findLCtxNodeM {α : Type} (f : LocalDecl → MetaM (Option α)) :
     Nat → PersistentArrayNode (Option LocalDecl) → MetaM (Option α)
   | 0, _ => pure none
-  | fuel + 1, .node cs => findArrMetaGo cs (findLCtxNodeM f fuel) 0 cs.size
+  | fuel + 1, .node cs => arrFindSomeMeta cs (findLCtxNodeM f fuel)
   | _, .leaf vs =>
-    findArrMetaGo vs (fun opt =>
+    arrFindSomeMeta vs fun opt =>
       match opt with
       | some d => if d.isImplementationDetail then pure none else f d
-      | none => pure none) 0 vs.size
+      | none => pure none
 @[noinline] private def findLCtxMeta? {α : Type} (lctx : LocalContext)
     (f : LocalDecl → MetaM (Option α)) : MetaM (Option α) := do
   if let some v ← findLCtxNodeM f 16 lctx.decls.root then return some v
@@ -361,8 +312,7 @@ private def findLCtxNodeM {α : Type} (f : LocalDecl → MetaM (Option α)) :
       if !ty.hasMVar && !val.hasMVar then return acc
       let ty' ← instExpr ty; let val' ← instExpr val
       return acc.modifyLocalDecl id fun _ => .ldecl i id n ty' val' nd k
-  let acc ← foldLCtxNodeM false step 16 lc.decls.root lc
-  foldLCtxNodeM false step 1 (.leaf lc.decls.tail) acc
+  foldLCtxMeta lc lc step false false
 
 public def AddrStats.totalSolverCalls (s : AddrStats) : Nat :=
   s.solverArray + s.solverBytes + s.solverMatch +
@@ -415,13 +365,13 @@ private def FVarUnionFind.root (uf : FVarUnionFind) (x : FVarId) : FVarId :=
   if h : fvs.size ≤ 1 then uf
   else
     let r0 := fvs[0]
-    foldArr fvs uf fun acc fv => if fv == r0 then acc else acc.union r0 fv
+    arrFold fvs uf fun acc fv => if fv == r0 then acc else acc.union r0 fv
 
 public def FVarUnionFind.sameComponent (uf : FVarUnionFind) (xs ys : Array FVarId) : Bool :=
   if xs.isEmpty || ys.isEmpty then false
   else
-    let xRoots := foldArr xs #[] fun acc x => acc.push (uf.root x)
-    anyArr ys fun y => let ry := uf.root y; anyArr xRoots (· == ry)
+    let xRoots := arrFold xs #[] fun acc x => acc.push (uf.root x)
+    arrAny ys fun y => let ry := uf.root y; arrAny xRoots (· == ry)
 
 initialize clearAddrCachesHookRef : IO.Ref (Array (IO Unit)) ← IO.mkRef #[]
 
@@ -437,7 +387,7 @@ public def clearAddrCaches : IO Unit := do
   runIOArrGo ks 0 ks.size
 
 public def FrameState.opened (s : FrameState) : Array Opened :=
-  foldArr s.binders #[] fun acc b => match b with | .ex o => acc.push o | _ => acc
+  arrFold s.binders #[] fun acc b => match b with | .ex o => acc.push o | _ => acc
 
 @[noinline] public def recordAddrStat (f : AddrStats → AddrStats) : GrindContextM Unit := do
   modify fun s => { s with addrStats := f s.addrStats }
@@ -555,7 +505,7 @@ public def newPure (ty : Expr) : GrindContextM Expr := do
 
 public def isUnknown (e : Expr) : GrindContextM Bool := do
   let .mvar id := e | return false
-  return anyArr (← get).unknowns (· == id) && !(← isAssignedMVar id)
+  return arrAny (← get).unknowns (· == id) && !(← isAssignedMVar id)
 
 /-- Replace metavariables in `e` according to `m`. -/
 public def substMVars (m : Std.HashMap MVarId Expr) (e : Expr) : MetaM Expr := do
@@ -567,7 +517,7 @@ public def substMVars (m : Std.HashMap MVarId Expr) (e : Expr) : MetaM Expr := d
 
 private def extendUnknowns : GrindContextM Unit := do
   let s ← get
-  let fresh ← foldArrMeta s.unknowns #[] fun acc u => do
+  let fresh ← arrFoldMeta s.unknowns #[] fun acc u => do
     if ← isAssignedMVar u then return acc
     u.modifyDecl fun d => { d with lctx := s.lctx, localInstances := s.insts }
     return acc.push u
@@ -1412,7 +1362,7 @@ private def collectViewHypGo (env : Environment) (outerStruct : Name) :
       if let .const sName _ := ty.getAppFn then
         if isStructure env sName && !isClass env sName then
           let ctor := getStructureCtor env sName
-          if ctor.numFields ≤ 16 && anyArr ty.getAppArgs (·.isFVar) then
+          if ctor.numFields ≤ 16 && arrAny ty.getAppArgs (·.isFVar) then
             return ← collectStructFieldHyps sName proof
               (collectViewHypGo env outerStruct d) 0 ctor.numFields edges
     | 0 => pure ()
@@ -1438,7 +1388,7 @@ private def findViewEqBfsStep (viewFn : Name) (edges : Array ViewEdge) (baseA ba
           if e.lhs == cur then pure (e.rhs, e.pf) else pure (e.lhs, ← mkEqSymm e.pf)
         let stepPf ← pGet (← pTrans pf? (some edgePf)) (mkApp e.viewApp baseA)
         if nxt == baseB then return .inl stepPf
-        let (vis', q') := if anyArr vis (· == nxt) then (vis, q)
+        let (vis', q') := if arrAny vis (· == nxt) then (vis, q)
           else (vis.push nxt, q.push (nxt, some stepPf))
         findViewEqBfsStep viewFn edges baseA baseB cur pf? (i + 1) r vis' q'
       else findViewEqBfsStep viewFn edges baseA baseB cur pf? (i + 1) r vis q
@@ -1470,7 +1420,7 @@ private def findProjEqBfsStep (path : List (Name × Nat)) (edges : Array DirectP
         let nc := chain.push (e, rev)
         if nxt == baseB then .inl nc
         else
-          let (vis', q') := if anyArr vis (· == nxt) then (vis, q)
+          let (vis', q') := if arrAny vis (· == nxt) then (vis, q)
             else (vis.push nxt, q.push (nxt, nc))
           findProjEqBfsStep path edges baseB cur chain (i + 1) r vis' q'
       else findProjEqBfsStep path edges baseB cur chain (i + 1) r vis q
@@ -1492,7 +1442,7 @@ private def findProjEqBfs? (sTy : Expr) (path : List (Name × Nat)) (mkPath : Ex
   if baseA == baseB then return none
   let some winChain :=
     findProjEqBfsLoop path edges baseB 0 (edges.size + 1) #[baseA] #[(baseA, #[])] | return none
-  let pf? ← foldArrMeta winChain (none : Option Expr) fun pf? (e, rev) => do
+  let pf? ← arrFoldMeta winChain (none : Option Expr) fun pf? (e, rev) => do
     pTrans pf? (some (← mkProjEdgeEqPf sTy mkPath e rev))
   return some (← pGet pf? (mkPath baseA))
 private def proveViewAppEq? (a b : Expr) : GrindContextM (Option Expr) := withCtx do
@@ -1522,7 +1472,7 @@ private def proveProjViaViewEdgesGo (env : Environment) (sTy : Expr) (mkPath : E
   | r + 1, seenViews => do
     if h : i < edges.size then
       let e := edges[i]
-      if anyArr seenViews (· == e.viewFn) then
+      if arrAny seenViews (· == e.viewFn) then
         proveProjViaViewEdgesGo env sTy mkPath edges a b baseA baseB (i + 1) r seenViews
       else
         let seenViews := seenViews.push e.viewFn
@@ -1749,7 +1699,7 @@ public def listAppendView? (e : Expr) : Option (Expr × Expr) :=
 private def addSliceSubtermsGo : Nat → Array Expr → Expr → Array Expr
   | 0, out, _ => out
   | fuel + 1, out, e =>
-    let out := if anyArr out (· == e) then out else out.push e
+    let out := if arrAny out (· == e) then out else out.push e
     if e.isAppOfArity ``List.take 3 || e.isAppOfArity ``List.drop 3 then
       addSliceSubtermsGo fuel out (e.getArg! 2)
     else out
@@ -1812,7 +1762,7 @@ private def collectSetterStepsGo (env : Environment) (sName : Name) (sTy : Expr)
     unless cur.isApp && cur.appFn!.isApp do return (cur, revSteps)
     let fn := cur.appFn!.appFn!
     let .const fnName _ := fn | return (cur, revSteps)
-    let hit? := findArr? cache fun p => if p.1 == fnName then some p.2 else none
+    let hit? := arrFindSome cache fun p => if p.1 == fnName then some p.2 else none
     let (res?, cache) ← match hit? with
       | some r => pure (r, cache)
       | none =>
@@ -1861,9 +1811,9 @@ private def flattenChunksGo (sName : Name) (sTy mkC : Expr) (numFields : Nat)
     let hLift? ← match curPf? with
       | none => pure none
       | some hPrev =>
-        some <$> foldArrMeta chunk hPrev fun h (fn, vArg, _, _) => do
+        some <$> arrFoldMeta chunk hPrev fun h (fn, vArg, _, _) => do
           mkCongrFun (← mkCongrArg fn h) vArg
-    let nextFields := foldArr chunk curFields fun fs (_, vArg, _, upd) => applySetterUpd fs upd vArg
+    let nextFields := arrFold chunk curFields fun fs (_, vArg, _, upd) => applySetterUpd fs upd vArg
     let hChunk ←
       if start == 0 && !baseIsMk then
         withLocalDeclD `sVar sTy fun sVar =>
@@ -1995,8 +1945,10 @@ private def proveSliceCongrGo
     if x.isAppOfArity ``List.drop 3 && y.isAppOfArity ``List.drop 3 then
       return ← checkSlice ``List.drop
     if let some rootMap := rootMap? then
-      let some rx := findArr? rootMap (fun p => if p.1 == x then some p.2 else none) | return none
-      let some ry := findArr? rootMap (fun p => if p.1 == y then some p.2 else none) | return none
+      let some rx := arrFindSome rootMap (fun p => if p.1 == x then some p.2 else none)
+        | return none
+      let some ry := arrFindSome rootMap (fun p => if p.1 == y then some p.2 else none)
+        | return none
       if rx != ry then return none
     if let some h ← FastProp.egraphSameClass? (← get).egoal x y then return some (some h)
     return none
@@ -2114,7 +2066,7 @@ private def zipRootsGo (qs : Array Expr) (rs : Array (Option Expr)) (i : Nat) :
     if dataEqs.isEmpty then
       return ← (← listSetChainEqHookRef.get) aTy a b (proveTakeDropAppend? proveEq)
     let q0 := addSliceSubtermsGo 64 (addSliceSubtermsGo 64 #[] a) b
-    let queryExprs := foldArr dataEqs q0 fun q (_, l, r) =>
+    let queryExprs := arrFold dataEqs q0 fun q (_, l, r) =>
       addSliceSubtermsGo 64 (addSliceSubtermsGo 64 q l) r
     let roots ← FastProp.egraphRoots (← get).egoal queryExprs
     let rootMap? := some (zipRootsGo queryExprs roots 0 queryExprs.size #[])
@@ -2329,9 +2281,9 @@ public def discharge? (prop : Expr) (tac? : Option Syntax := none) (structDepth 
 /-- Pending pure goals whose statement mentions `u` (coupled lengths). -/
 public def pendingMentioning (u : Expr) : GrindContextM (Array Expr) := do
   let .mvar id := u | return #[]
-  foldArrMeta (← get).pures #[] fun out p => do
+  arrFoldMeta (← get).pures #[] fun out p => do
     if ← isAssignedMVar p then return out
-    let ty ← mvarTypeMeta p
+    let ty ← mvarType p
     return if ty.hasAnyMVar (· == id) then out.push ty else out
 
 /-- Side conditions of an instantiated rule (§15). -/
@@ -2340,7 +2292,7 @@ public def dischargeRuleHyps (xs : Array Expr) (unknowns := false) :
   foldArrGC xs #[] fun blocked x => do
     let id := x.mvarId!
     if ← isAssignedMVar id then return blocked
-    let ty ← mvarTypeMeta id
+    let ty ← mvarType id
     let ty' := ty.consumeTypeAnnotations
     unless ← withCtx (isProp ty') do
       if unknowns && !ty'.hasExprMVar then
@@ -2366,7 +2318,7 @@ private def checkStandInFVarsGo (s : FrameState) (c : MVarId) (cDecl : MetavarDe
     if h : i < fvs.size then
       let fv := fvs[i]
       unless cDecl.lctx.contains fv do
-        let some o := findArr? s.opened (fun o =>
+        let some o := arrFindSome s.opened (fun o =>
             if o.x.fvarId! == fv || o.hx.fvarId! == fv then some o else none) |
           failGC m!"framecalc: value for {mkMVar c} is out of scope{indentExpr v}"
         let n := cDecl.userName
@@ -2397,13 +2349,13 @@ public def closePures : GrindContextM (Array MVarId) := do
   let s ← get
   let residual ← foldArrGC s.pures #[] fun res p => do
     if ← isAssignedMVar p then return res
-    let ty ← mvarTypeMeta p
+    let ty ← mvarType p
     if let some pf ← discharge? ty then assignMVar p pf; return res
     if let some (_, a, b) := ty.eq? then
       if ← withCtx (withReducible (isDefEq a b)) then
         assignMVar p (← withCtx (mkEqRefl a)); return res
     return res.push p
-  let conts ← foldArrMeta s.conts #[] fun acc g => do
+  let conts ← arrFoldMeta s.conts #[] fun acc g => do
     return if ← isAssignedMVar g then acc else acc.push g
   return conts ++ residual
 private def wrapBindersRevGo (bs : Array Binder) (i : Nat) : Expr → GrindContextM Expr
@@ -2435,17 +2387,17 @@ public def exit (roots : Array (MVarId × Expr)) : GrindContextM (Array MVarId) 
     checkStandIns (assign := true)
     foldArrGC roots () fun _ (r, sk) => do
       let pf0 ← instExprGC sk
-      let rTy ← mvarTypeMeta r
+      let rTy ← mvarType r
       let mvs ← getMVarsNoDelayed pf0
-      let bad := foldArr mvs #[] fun acc m =>
-        if !(anyArr residual (· == m)) && anyArr s.unknowns (· == m) then acc.push m else acc
+      let bad := arrFold mvs #[] fun acc m =>
+        if !(arrAny residual (· == m)) && arrAny s.unknowns (· == m) then acc.push m else acc
       unless bad.isEmpty do
-        let badE := foldArr bad #[] fun acc m => acc.push (mkMVar m)
+        let badE := arrFold bad #[] fun acc m => acc.push (mkMVar m)
         failGC m!"framecalc: unresolved unknowns {badE} in{indentExpr rTy}"
       let pf ← share (← wrapBindersRevGo s.binders s.binders.size pf0)
       checkPf "root" pf rTy
       assignMVar r pf
-    let implFVars := foldArr s.binders #[] fun acc b =>
+    let implFVars := arrFold s.binders #[] fun acc b =>
       match b with
       | .letB x | .wrapB x _ =>
         match s.lctx.find? x.fvarId! with
@@ -2453,7 +2405,7 @@ public def exit (roots : Array (MVarId × Expr)) : GrindContextM (Array MVarId) 
         | none => acc
       | _ => acc
     if implFVars.isEmpty then return residual
-    liftGrind <| foldArrMeta residual #[] fun acc m => do
+    liftGrind <| arrFoldMeta residual #[] fun acc m => do
       return acc.push (← clearImplFVarsRevGo implFVars implFVars.size m)
 
 end FC
