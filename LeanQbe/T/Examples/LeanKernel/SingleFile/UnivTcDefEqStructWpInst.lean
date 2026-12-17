@@ -17,33 +17,46 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Concrete `UnivHeapDen` + Compiled-C0 Instantiation, Obstructions #4–#5, & Non-Vacuity (`Inst`)
+# Heap-Indexed `UnivHeapDen` + Compiled-C0 Instantiation, Obstructions #4–#5, & Non-Vacuity (`Inst`)
 
 Architecture-free (`0` ISA imports, `0` `sorry`, `0` `axiom`, `0` `unsafe`, `0` `maxHeartbeats`,
 `<= std3`, `#assert_std3` on 100% of public declarations) Wave-B Worker `SF-2c` module providing:
-1. **`toTcStructDenUnion`:** concrete `TcStructDen` over any directed `UnivHeapDen` heap family.
-2. **Real Compiled C0 Spec Bridges on `LkLiveHeapInvCoreFramed`:**
+1. **Heap-Indexed Live Predicates (`LkLiveObjAtH`, `LiveFootprintH`, `LiveInductValIn`,
+   `LiveCtorValIn`, `LiveRecValIn`, `LiveLevelListIn`, `denVOfLcH`, `SameAppHeadH`):**
+   eliminates any static `toTcDenUnion Reach` bottleneck — every denotation is evaluated at the
+   CURRENT live heap `H : LkHeapMap` of `invH H fr Δ lps k m`, advancing via `LkHeapLe H H'` on
+   fresh `rc = 1` allocations (`H.insert r eo`) and `LkHeapLeOn S H H'` on freeing `lk_dec`
+   (`H.erase r`) outside live-closed surviving footprints `S`!
+2. **Real Compiled C0 Spec Bridges on `LkLiveHeapInvCoreFramed` (ZERO `Reach`!):**
    - `lkObjTagSpec` (`framed_lkObjTagSpec_of_liveExpr`, `framed_liveCInfo_tag_val`),
    - `lkCtorGetSpec` (`framed_lkCtorGetSpec_of_liveExpr`, `framed_liveCInfo_tag_val`),
    - `lkTcVecNextCapSpec` (`framed_lkTcVecNextCapSpec`),
    - `lkTcU64VecAllocSpec` fresh (`c0MheapMallocSpec`) & grow (`c0MheapReallocSpec`),
    - `lkTcU64VecFreeSpec` (`c0MheapFreeSpec`),
    - `lkTcU64VecFillFwdSpec` (building `lkAppRevArgsMem` directly from `LiveExprIn H`),
-   - `lkTcObjVecFreeSpec` (`lkTcObjVecDecLoop` over `lkDecCoreSpec` + `c0MheapFreeSpec`),
-   - `lkTcMkAppSliceSpec` (`lkTcMkAppSliceLoop` over `lkIncSpec` + `lkExprMkAppSpec`).
-3. **`mkTcDefEqStructLower_of_univHeap`:** genuinely constructs `TcDefEqStructLower` backed by
-   `lkConcreteHeapDen rt` + `LkLiveHeapInvCoreFramed`, discharging `denE_*`, `liveObj_*`,
-   `tag_expr_ok`, `ctorGet_ok`, `vecNextCap_ok`, `u64VecAlloc_{fresh,grow}_ok`,
-   `u64VecFillFwd_ok`, `u64VecFree_ok`, `objVecFree_ok`, and `mkAppSlice_ok` directly from the
-   real compiled C0 specs!
+   - `lkTcObjVecFreeSpec` (`lkTcObjVecDecLoop` over `lkDecCoreSpec` advancing `LkHeapLeOn S`),
+   - `lkTcMkAppSliceSpec` (`lkTcMkAppSliceLoop` over `lkIncSpec` + `lkExprMkAppSpec` advancing
+     `LkHeapLe`).
+3. **Heap-Indexed `TcDefEqStructLowerH` & `mkTcDefEqStructLowerH_of_univHeap`:**
+   genuinely constructs `TcDefEqStructLowerH` backed by `LkLiveHeapInvCoreFramed rt H fr.allocs`
+   at the CURRENT heap `H`, discharging `denE_*`, `inv_heap_wf`, `tag_expr_ok`, `ctorGet_ok`,
+   `vecNextCap_ok`, `u64VecAlloc_{fresh,grow}_ok`, `u64VecFillFwd_ok`, `u64VecFree_ok`,
+   `objVecFree_ok`, and `mkAppSlice_ok` directly from the 8 real compiled C0 specs!
 4. **Formal Candid Obstructions #4 & #5:**
    - `obstruct_tryEtaStruct_non_pi_infer`: under unmodified `TcInferPost`, `.mdata`-wrapped Pi
      types make `leanTcTryEtaStructCoreSpec` return `(true, true, 0#32, ())` on arbitrary `t0`.
    - `obstruct_isUnitLike_non_whnf_returns_true`: without `WhnfPiExposed`, `.mdata`-wrapped field
      tails make `leanTcUnitFieldLoop` return `(true, true, 0#32, ())` on non-unit structures.
 5. **Constructive Positive Non-Vacuity Proofs (`<= std3`, ZERO hypotheses):**
-   - `nonvacuity_tcDefEqStructLower`: concrete finite-`Mem 64` inhabitant of `TcDefEqStructLower`
-     (proving `TcDefEqStructLower → False` is mathematically impossible!).
+   - `nonvacuity_tcDefEqStructLower`: concrete finite-`Mem 64` inhabitant of `TcDefEqStructLower`.
+   - `nonvacuity_liveExpr_tag_ctorGet`: concrete 3-object live-`LkExpr` heap (`p0 = .bvar 0`,
+     `p1 = .bvar 1`, `pApp = .app (.bvar 0) (.bvar 1)`) + concrete 80-byte `Mem 64` positively
+     discharging `lkObjTagSpec` (`5#32`) and `lkCtorGetSpec` (`p0`/`p1`), AND verifying fresh
+     `rc = 1` allocation `H0.insert r oFresh` (`LkHeapLe`) + freeing `(H0.insert r oFresh).erase r`
+     (`LkHeapLeOn S`) compose cleanly!
+   - `nonvacuity_tcDefEqStructLowerH`: concrete finite-`Mem 64` inhabitant of `TcDefEqStructLowerH`
+     with 3 real live `LkExpr` objects + real `lkObjTagSpec` / `lkCtorGetSpec` /
+     `lkTcVecNextCapSpec` + fresh `rc = 1` alloc/free transitions!
    - `nonvacuity_prod_counterexamples_blocked`: verifies on concrete `Prod Bool Bool` that the
      `P0-1` fixes block all Round-1 counterexamples.
 -/
@@ -170,6 +183,8 @@ private theorem lkAppRevArgsMem_of_liveExpr {rt : BitVec 64} {H : LkHeapMap} {A 
         LiveExprIn H hd fnE ∧
         (∀ (i : Nat) (hi : i < args.length),
           LiveExprIn H (revArgs.reverse[i]'(by simp [hlen, hi])) args[i]) ∧
+        (∀ (S : BitVec 64 → Prop), HeapClosed H S → S e →
+          S hd ∧ ∀ (i : Nat) (hi : i < args.length), S (revArgs.reverse[i]'(by simp [hlen, hi]))) ∧
         lkAppRevArgsMem m e hd revArgs := by
   intro args
   have haux : ∀ n (args : List LkExpr), args.length = n →
@@ -178,6 +193,8 @@ private theorem lkAppRevArgsMem_of_liveExpr {rt : BitVec 64} {H : LkHeapMap} {A 
         LiveExprIn H hd fnE ∧
         (∀ (i : Nat) (hi : i < args.length),
           LiveExprIn H (revArgs.reverse[i]'(by simp [hlen, hi])) args[i]) ∧
+        (∀ (S : BitVec 64 → Prop), HeapClosed H S → S e →
+          S hd ∧ ∀ (i : Nat) (hi : i < args.length), S (revArgs.reverse[i]'(by simp [hlen, hi]))) ∧
         lkAppRevArgsMem m e hd revArgs := by
     intro n; induction n with
     | zero =>
@@ -185,7 +202,8 @@ private theorem lkAppRevArgsMem_of_liveExpr {rt : BitVec 64} {H : LkHeapMap} {A 
       | cons _ _ => cases hl
       | nil =>
         simp only [List.foldl_nil] at he
-        exact ⟨e, [], rfl, he, fun _ hi => absurd hi (Nat.not_lt_zero _), rfl⟩
+        exact ⟨e, [], rfl, he, (fun _ hi => absurd hi (Nat.not_lt_zero _)),
+          (fun _ _ hSe => ⟨hSe, fun _ hi => absurd hi (Nat.not_lt_zero _)⟩), rfl⟩
     | succ k ih =>
       intro args hl e fnE he
       rcases list_snoc_cases args with rfl | ⟨init, a, rfl, hlen1⟩
@@ -196,8 +214,8 @@ private theorem lkAppRevArgsMem_of_liveExpr {rt : BitVec 64} {H : LkHeapMap} {A 
         (sep_mono (fun _ hx => lkLiveHeapInvCoreFramed_to_core hx) hm) hctor
       obtain ⟨R0, hR0⟩ := hfield 0 (by simp)
       obtain ⟨R1, hR1⟩ := hfield 1 (by simp)
-      obtain ⟨hd, revInit, hrLen, hhd, hinitDen, hmemInit⟩ := ih init (by omega) hfp
-      refine ⟨hd, ap :: revInit, by simp [hrLen], hhd, fun i hi => ?_, ?_⟩
+      obtain ⟨hd, revInit, hrLen, hhd, hinitDen, hinitCl, hmemInit⟩ := ih init (by omega) hfp
+      refine ⟨hd, ap :: revInit, by simp [hrLen], hhd, fun i hi => ?_, fun S hcl hSe => ?_, ?_⟩
       · have hrev : (ap :: revInit).reverse = revInit.reverse ++ [ap] := by simp
         have hilt : i < init.length ∨ i = init.length := by simp at hi; omega
         rcases hilt with hlt | rfl
@@ -208,11 +226,25 @@ private theorem lkAppRevArgsMem_of_liveExpr {rt : BitVec 64} {H : LkHeapMap} {A 
           rw [h1, List.getElem_append_left hlt]; exact hinitDen i hlt
         · have h1 : (ap :: revInit).reverse[init.length]'(by simp [hrLen]) = ap := by
             have hle : revInit.reverse.length ≤ init.length := by simp [hrLen]
-            simp only [hrev]
-            rw [List.getElem_append_right hle]
-            simp [hrLen]
+            simp only [hrev]; rw [List.getElem_append_right hle]; simp [hrLen]
           have h2 : (init ++ [a])[init.length]'(by simp) = a := by simp
           rw [h1, h2]; exact hap
+      · have hSfp : S fp := hcl e fp hSe (Or.inl ⟨5, [fp, ap], _, hctor, by simp⟩)
+        have hSap : S ap := hcl e ap hSe (Or.inl ⟨5, [fp, ap], _, hctor, by simp⟩)
+        obtain ⟨hShd, hSinit⟩ := hinitCl S hcl hSfp
+        refine ⟨hShd, fun i hi => ?_⟩
+        have hrev : (ap :: revInit).reverse = revInit.reverse ++ [ap] := by simp
+        have hilt : i < init.length ∨ i = init.length := by simp at hi; omega
+        rcases hilt with hlt | rfl
+        · have h1 : (ap :: revInit).reverse[i]'(by simp [hrLen]; omega) =
+              revInit.reverse[i]'(by simp [hrLen]; omega) := by
+            have hli : i < revInit.reverse.length := by simp [hrLen]; omega
+            simp only [hrev]; exact List.getElem_append_left hli
+          rw [h1]; exact hSinit i hlt
+        · have h1 : (ap :: revInit).reverse[init.length]'(by simp [hrLen]) = ap := by
+            have hle : revInit.reverse.length ≤ init.length := by simp [hrLen]
+            simp only [hrev]; rw [List.getElem_append_right hle]; simp [hrLen]
+          rw [h1]; exact hSap
       · refine ⟨fp, R0, R1, ?_, ?_, hmemInit⟩
         · have h0 : BitVec.ofNat 64 (8 * 0) = 0#64 := by decide
           simpa only [h0, BitVec.add_zero, List.getElem_cons_zero] using hR0
@@ -223,38 +255,87 @@ private theorem lkAppRevArgsMem_of_liveExpr {rt : BitVec 64} {H : LkHeapMap} {A 
 
 public section
 
-/-! ## 1. Concrete `UnivHeapDen` `TcStructDen` Builder -/
+/-! ## 1. Heap-Indexed Live Denotation & Footprint Primitives -/
 
-/-- Concrete `TcStructDen` built directly from any `UnivHeapDen` heap family `Reach`. -/
-@[expose] def toTcStructDenUnion (Reach : LkHeapMap → Prop) : TcStructDen where
-  cinfo p ci := ∃ H, Reach H ∧ LiveCInfoIn H p ci
-  inductVal p iv := ∃ H, Reach H ∧ iv.Realizes H LkPersistMap.empty p
-  ctorVal p cv := ∃ H, Reach H ∧ cv.Realizes H LkPersistMap.empty p
-  recVal p rv := ∃ H, Reach H ∧ rv.Realizes H LkPersistMap.empty p
-  levelList p ls :=
-    ∃ H, Reach H ∧ LkListRealizes H LkPersistMap.empty (LkLevel.Realizes H LkPersistMap.empty) ls p
-  liveObj p := isTaggedScalar p = true ∨ ∃ H o, Reach H ∧ H p = some o
+/-- RC-valid object handle at the CURRENT tracked live heap `H`: null, tagged scalar (`1#64`), or
+mapped in `dom H` (never an unallocated pointer from some unrelated future heap). -/
+@[expose] def LkLiveObjAtH (H : LkHeapMap) (p : BitVec 64) : Prop :=
+  p = 0#64 ∨ isTaggedScalar p = true ∨ ∃ o, H p = some o
 
-theorem toTcStructDenUnion_liveObj_one (Reach : LkHeapMap → Prop) :
-    (toTcStructDenUnion Reach).liveObj 1#64 :=
-  Or.inl (by decide)
+theorem lkLiveObjAtH_one (H : LkHeapMap) : LkLiveObjAtH H 1#64 :=
+  Or.inr (Or.inl (by decide))
 
-theorem toTcStructDenUnion_liveObj_of_expr {rt : BitVec 64} {Reach : LkHeapMap → Prop}
-    {p : BitVec 64} {e : LkExpr}
-    (h : ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr p e) :
-    (toTcStructDenUnion Reach).liveObj p := by
-  rcases h with ⟨H, hR, he⟩
-  obtain ⟨o, ho⟩ := liveExprIn_is_ctor he
-  exact Or.inr ⟨H, o, hR, ho⟩
+theorem lkLiveObjAtH_of_expr {H : LkHeapMap} {p : BitVec 64} {e : LkExpr}
+    (h : LiveExprIn H p e) : LkLiveObjAtH H p :=
+  Or.inr (Or.inr (liveExprIn_is_ctor h))
 
-theorem toTcStructDenUnion_liveObj_of_name {rt : BitVec 64} {Reach : LkHeapMap → Prop}
-    {p : BitVec 64} {nm : LkName}
-    (h : ((lkConcreteHeapDen rt).toTcDenUnion Reach).name p nm) :
-    (toTcStructDenUnion Reach).liveObj p := by
-  rcases h with ⟨H, hR, hnm⟩
-  rcases liveNameIn_liveObj hnm with ht | ⟨o, ho⟩
-  · exact Or.inl ht
-  · exact Or.inr ⟨H, o, hR, ho⟩
+theorem lkLiveObjAtH_of_name {H : LkHeapMap} {p : BitVec 64} {nm : LkName}
+    (h : LiveNameIn H p nm) : LkLiveObjAtH H p := by
+  rcases liveNameIn_liveObj h with hsc | ho
+  · exact Or.inr (Or.inl hsc)
+  · exact Or.inr (Or.inr ho)
+
+theorem lkLiveObjAtH_mono_on {S : BitVec 64 → Prop} {H H' : LkHeapMap}
+    (hle : LkHeapLeOn S H H') {p : BitVec 64} (hS : S p) (h : LkLiveObjAtH H p) :
+    LkLiveObjAtH H' p := by
+  rcases h with rfl | hsc | ⟨o, ho⟩
+  · exact Or.inl rfl
+  · exact Or.inr (Or.inl hsc)
+  · obtain ⟨o', ho', _⟩ := hle p o hS ho; exact Or.inr (Or.inr ⟨o', ho'⟩)
+
+theorem lkLiveObjAtH_mono {H H' : LkHeapMap} (hle : LkHeapLe H H') {p : BitVec 64}
+    (h : LkLiveObjAtH H p) : LkLiveObjAtH H' p :=
+  lkLiveObjAtH_mono_on (S := fun _ => True) hle trivial h
+
+/-- Live-closed surviving footprint `S` in `H` (`HeapClosed H S` + every `p ∈ S` is live in `H`),
+preserved across any footprint-scoped heap transition `LkHeapLeOn S H H'`. -/
+@[expose] def LiveFootprintH (H : LkHeapMap) (S : BitVec 64 → Prop) : Prop :=
+  HeapClosed H S ∧ ∀ p, S p → LkLiveObjAtH H p
+
+theorem liveFootprintH_empty (H : LkHeapMap) : LiveFootprintH H (fun _ => False) :=
+  ⟨fun _ _ h => h.elim, fun _ h => h.elim⟩
+
+theorem liveFootprintH_mono_on {S : BitVec 64 → Prop} {H H' : LkHeapMap}
+    (hfp : LiveFootprintH H S) (hle : LkHeapLeOn S H H') : LiveFootprintH H' S := by
+  refine ⟨fun p q hSp hedge => ?_, fun p hSp => lkLiveObjAtH_mono_on hle hSp (hfp.2 p hSp)⟩
+  rcases hedge with ⟨tag, objs, sc, hc, hmem⟩ | ⟨elems, ha, hmem⟩
+  · rcases hc with ⟨hp0, hns, ⟨op', hp', htag, hoth, hpay⟩ | ⟨_, hpers, _⟩⟩
+    · rcases hfp.2 p hSp with rfl | hsc | ⟨op, hp⟩
+      · exact (hp0 rfl).elim
+      · rw [hns] at hsc; cases hsc
+      · obtain ⟨op'', hp'', hpayEq, htagEq, hothEq, _⟩ := hle p op hSp hp
+        rw [hp''] at hp'; cases hp'
+        exact hfp.1 p q hSp (Or.inl ⟨tag, objs, sc,
+          ⟨hp0, hns, Or.inl ⟨op, hp, htagEq ▸ htag, hothEq ▸ hoth, hpayEq ▸ hpay⟩⟩, hmem⟩)
+    · cases hpers
+  · rcases ha with ⟨hp0, hns, ⟨op', arrCap, hp', htag, hpay⟩ | ⟨_, _, _, hpers, _⟩⟩
+    · rcases hfp.2 p hSp with rfl | hsc | ⟨op, hp⟩
+      · exact (hp0 rfl).elim
+      · rw [hns] at hsc; cases hsc
+      · obtain ⟨op'', hp'', hpayEq, htagEq, _, _⟩ := hle p op hSp hp
+        rw [hp''] at hp'; cases hp'
+        exact hfp.1 p q hSp (Or.inr ⟨elems,
+          ⟨hp0, hns, Or.inl ⟨op, arrCap, hp, htagEq ▸ htag, hpayEq ▸ hpay⟩⟩, hmem⟩)
+    · cases hpers
+
+/-- Heap-indexed `InductVal` / `CtorVal` / `RecVal` / `Level` list realizations at heap `H`. -/
+@[expose] def LiveInductValIn (H : LkHeapMap) (p : BitVec 64) (iv : LkInductiveVal) : Prop :=
+  iv.Realizes H LkPersistMap.empty p
+@[expose] def LiveCtorValIn (H : LkHeapMap) (p : BitVec 64) (cv : LkConstructorVal) : Prop :=
+  cv.Realizes H LkPersistMap.empty p
+@[expose] def LiveRecValIn (H : LkHeapMap) (p : BitVec 64) (rv : LkRecursorVal) : Prop :=
+  rv.Realizes H LkPersistMap.empty p
+@[expose] def LiveLevelListIn (H : LkHeapMap) (p : BitVec 64) (ls : List LkLevel) : Prop :=
+  LkListRealizes H LkPersistMap.empty (LkLevel.Realizes H LkPersistMap.empty) ls p
+
+/-- Heap-indexed locally-nameless expression denotation at the CURRENT live heap `H`. -/
+@[expose] def denVOfLcH (env : SpecVEnv) (lkenv : LkEnv) (lps : List LkName)
+    (H : LkHeapMap) (Δ : VLCtx) (p : BitVec 64) (v : VExpr) : Prop :=
+  denVOfLc env lkenv lps (LiveExprIn H) Δ p v
+
+/-- Heap-indexed `SameAppHead` predicate at the CURRENT live heap `H`. -/
+@[expose] def SameAppHeadH (lps : List LkName) (H : LkHeapMap) (t s : BitVec 64) : Prop :=
+  SameAppHead lps (LiveExprIn H) t s
 
 /-! ## 2. Real Compiled C0 Spec Bridges on `LkLiveHeapInvCoreFramed` -/
 
@@ -273,6 +354,7 @@ theorem framed_lkCtorGetSpec_of_liveExpr {rt o : BitVec 64} {H : LkHeapMap} {A :
     (hm : (LkLiveHeapInvCoreFramed rt H A ⋆ F) m) (he : LiveExprIn H o eE)
     (hval : CtorGetValid eE idx)
     (hQ : ∀ v,
+      (∀ (S : BitVec 64 → Prop), HeapClosed H S → S o → S v) →
       (idx = 0#32 → ∀ f a, eE = .app f a → LiveExprIn H v f) →
       (idx = 1#32 → ∀ f a, eE = .app f a → LiveExprIn H v a) →
       (idx = 0#32 → ∀ nm d b bi, eE = .lam nm d b bi → LiveNameIn H v nm) →
@@ -287,87 +369,101 @@ theorem framed_lkCtorGetSpec_of_liveExpr {rt o : BitVec 64} {H : LkHeapMap} {A :
       Q (v, ()) m) :
     lkCtorGetSpec (o, idx, ()) m Q X := by
   have hcore := sep_mono (fun _ hx => lkLiveHeapInvCoreFramed_to_core hx) hm
+  have hfieldSpec : ∀ {tag objs sc} (hc : LkTwoZoneCtor H LkPersistMap.empty o tag objs sc)
+      (k : Nat) (hk : k < objs.length) (hidx : idx = BitVec.ofNat 32 k),
+      (Q (objs[k]'hk, ()) m) → lkCtorGetSpec (o, idx, ()) m Q X := by
+    intro tag objs sc hc k hk hidx hQk
+    obtain ⟨_, _, _, hfld⟩ := lkLiveHeapInvCore_ctor_hdr_field hcore hc
+    obtain ⟨Rk, hRk⟩ := hfld k hk
+    subst hidx
+    have hsh : (BitVec.ofNat 32 k).setWidth 64 <<< 3 = BitVec.ofNat 64 (8 * k) := by
+      apply BitVec.eq_of_toNat_eq
+      have hkl : k < 2 ^ 32 := by
+        rcases hc with ⟨_, _, ⟨oe, _, _, hoth, hpay⟩ | ⟨_, hp, _⟩⟩
+        · have := oe.hdr.other.isLt; omega
+        · cases hp
+      simp only [BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt hkl, Nat.mod_eq_of_lt (by omega : k < 2 ^ 64)]
+      have h23 : 2 ^ 3 = 8 := rfl
+      rw [Nat.shiftLeft_eq, h23, Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
+    exact ⟨objs[k]'hk, Rk, by rwa [hsh], hQk⟩
   cases eE with
   | app f a =>
+    rcases he with ⟨fp, ap, hc, hfp, hap⟩
     rcases hval with rfl | rfl
-    · exact (liveExprIn_ctorGet_app (Q0 := Q) (Q1 := fun _ _ => True) hcore he
-        (fun _ hf => hQ _ (fun _ _ _ h => by injection h with h1 _; subst h1; exact hf)
-          (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h) (fun hc => by cases hc)
-          (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h) (fun hc => by cases hc)
-          (fun hc => by cases hc) (fun _ _ _ h => by cases h) (fun hc => by cases hc))
-        (fun _ _ => trivial)).1
-    · exact (liveExprIn_ctorGet_app (Q0 := fun _ _ => True) (Q1 := Q) hcore he
-        (fun _ _ => trivial)
-        (fun _ ha => hQ _ (fun hc => by cases hc)
-          (fun _ _ _ h => by injection h with _ h2; subst h2; exact ha)
-          (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h) (fun hc => by cases hc)
-          (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h) (fun hc => by cases hc)
-          (fun hc => by cases hc) (fun _ _ _ h => by cases h))).2
+    · exact hfieldSpec hc 0 (by simp) rfl (hQ fp
+        (fun S hcl hSo => hcl o fp hSo (Or.inl ⟨5, [fp, ap], _, hc, by simp⟩))
+        (fun _ _ _ h => by injection h with h1 _; subst h1; exact hfp)
+        (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h) (fun hc => by cases hc)
+        (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h) (fun hc => by cases hc)
+        (fun hc => by cases hc) (fun _ _ _ h => by cases h) (fun hc => by cases hc))
+    · exact hfieldSpec hc 1 (by simp) rfl (hQ ap
+        (fun S hcl hSo => hcl o ap hSo (Or.inl ⟨5, [fp, ap], _, hc, by simp⟩))
+        (fun hc => by cases hc) (fun _ _ _ h => by injection h with _ h2; subst h2; exact hap)
+        (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h) (fun hc => by cases hc)
+        (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h) (fun hc => by cases hc)
+        (fun hc => by cases hc) (fun _ _ _ h => by cases h))
   | lam nm d b bi =>
+    rcases he with ⟨np, dp, bp, hc, hnm, hd, hb⟩
     rcases hval with rfl | rfl | rfl
-    · exact (liveExprIn_ctorGet_lam (Q0 := Q) (Q1 := fun _ _ => True) (Q2 := fun _ _ => True)
-        hcore he
-        (fun _ hnm => hQ _ (fun _ _ _ h => by cases h) (fun hc => by cases hc)
-          (fun _ _ _ _ _ h => by injection h with h1 _ _ _; subst h1; exact hnm)
-          (fun hc => by cases hc) (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h)
-          (fun hc => by cases hc) (fun hc => by cases hc) (fun _ _ _ h => by cases h)
-          (fun hc => by cases hc))
-        (fun _ _ => trivial) (fun _ _ => trivial)).1
-    · exact (liveExprIn_ctorGet_lam (Q0 := fun _ _ => True) (Q1 := Q) (Q2 := fun _ _ => True)
-        hcore he (fun _ _ => trivial)
-        (fun _ hd => hQ _ (fun hc => by cases hc) (fun _ _ _ h => by cases h)
-          (fun hc => by cases hc)
-          (fun _ _ _ _ _ h => by injection h with _ h2 _ _; subst h2; exact hd)
-          (fun hc => by cases hc) (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h)
-          (fun hc => by cases hc) (fun hc => by cases hc) (fun _ _ _ h => by cases h))
-        (fun _ _ => trivial)).2.1
-    · exact (liveExprIn_ctorGet_lam (Q0 := fun _ _ => True) (Q1 := fun _ _ => True) (Q2 := Q)
-        hcore he (fun _ _ => trivial) (fun _ _ => trivial)
-        (fun _ hb => hQ _ (fun hc => by cases hc) (fun hc => by cases hc) (fun hc => by cases hc)
-          (fun hc => by cases hc)
-          (fun _ _ _ _ _ h => by injection h with _ _ h3 _; subst h3; exact hb)
-          (fun hc => by cases hc) (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h)
-          (fun hc => by cases hc) (fun hc => by cases hc))).2.2
+    · exact hfieldSpec hc 0 (by simp) rfl (hQ np
+        (fun S hcl hSo => hcl o np hSo (Or.inl ⟨6, [np, dp, bp], _, hc, by simp⟩))
+        (fun _ _ _ h => by cases h) (fun hc => by cases hc)
+        (fun _ _ _ _ _ h => by injection h with h1 _ _ _; subst h1; exact hnm)
+        (fun hc => by cases hc) (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h)
+        (fun hc => by cases hc) (fun hc => by cases hc) (fun _ _ _ h => by cases h)
+        (fun hc => by cases hc))
+    · exact hfieldSpec hc 1 (by simp) rfl (hQ dp
+        (fun S hcl hSo => hcl o dp hSo (Or.inl ⟨6, [np, dp, bp], _, hc, by simp⟩))
+        (fun hc => by cases hc) (fun _ _ _ h => by cases h) (fun hc => by cases hc)
+        (fun _ _ _ _ _ h => by injection h with _ h2 _ _; subst h2; exact hd)
+        (fun hc => by cases hc) (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h)
+        (fun hc => by cases hc) (fun hc => by cases hc) (fun _ _ _ h => by cases h))
+    · exact hfieldSpec hc 2 (by simp) rfl (hQ bp
+        (fun S hcl hSo => hcl o bp hSo (Or.inl ⟨6, [np, dp, bp], _, hc, by simp⟩))
+        (fun hc => by cases hc) (fun hc => by cases hc) (fun hc => by cases hc)
+        (fun hc => by cases hc)
+        (fun _ _ _ _ _ h => by injection h with _ _ h3 _; subst h3; exact hb)
+        (fun hc => by cases hc) (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h)
+        (fun hc => by cases hc) (fun hc => by cases hc))
   | forallE nm d b bi =>
+    rcases he with ⟨np, dp, bp, hc, hnm, hd, hb⟩
     rcases hval with rfl | rfl | rfl
-    · exact (liveExprIn_ctorGet_forallE (Q0 := Q) (Q1 := fun _ _ => True) (Q2 := fun _ _ => True)
-        hcore he
-        (fun _ hnm => hQ _ (fun _ _ _ h => by cases h) (fun hc => by cases hc)
-          (fun _ _ _ _ _ h => by cases h) (fun hc => by cases hc) (fun hc => by cases hc)
-          (fun _ _ _ _ _ h => by injection h with h1 _ _ _; subst h1; exact hnm)
-          (fun hc => by cases hc) (fun hc => by cases hc) (fun _ _ _ h => by cases h)
-          (fun hc => by cases hc))
-        (fun _ _ => trivial) (fun _ _ => trivial)).1
-    · exact (liveExprIn_ctorGet_forallE (Q0 := fun _ _ => True) (Q1 := Q) (Q2 := fun _ _ => True)
-        hcore he (fun _ _ => trivial)
-        (fun _ hd => hQ _ (fun hc => by cases hc) (fun _ _ _ h => by cases h)
-          (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h) (fun hc => by cases hc)
-          (fun hc => by cases hc)
-          (fun _ _ _ _ _ h => by injection h with _ h2 _ _; subst h2; exact hd)
-          (fun hc => by cases hc) (fun hc => by cases hc) (fun _ _ _ h => by cases h))
-        (fun _ _ => trivial)).2.1
-    · exact (liveExprIn_ctorGet_forallE (Q0 := fun _ _ => True) (Q1 := fun _ _ => True) (Q2 := Q)
-        hcore he (fun _ _ => trivial) (fun _ _ => trivial)
-        (fun _ hb => hQ _ (fun hc => by cases hc) (fun hc => by cases hc) (fun hc => by cases hc)
-          (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h) (fun hc => by cases hc)
-          (fun hc => by cases hc)
-          (fun _ _ _ _ _ h => by injection h with _ _ h3 _; subst h3; exact hb)
-          (fun hc => by cases hc) (fun hc => by cases hc))).2.2
+    · exact hfieldSpec hc 0 (by simp) rfl (hQ np
+        (fun S hcl hSo => hcl o np hSo (Or.inl ⟨7, [np, dp, bp], _, hc, by simp⟩))
+        (fun _ _ _ h => by cases h) (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h)
+        (fun hc => by cases hc) (fun hc => by cases hc)
+        (fun _ _ _ _ _ h => by injection h with h1 _ _ _; subst h1; exact hnm)
+        (fun hc => by cases hc) (fun hc => by cases hc) (fun _ _ _ h => by cases h)
+        (fun hc => by cases hc))
+    · exact hfieldSpec hc 1 (by simp) rfl (hQ dp
+        (fun S hcl hSo => hcl o dp hSo (Or.inl ⟨7, [np, dp, bp], _, hc, by simp⟩))
+        (fun hc => by cases hc) (fun _ _ _ h => by cases h) (fun hc => by cases hc)
+        (fun _ _ _ _ _ h => by cases h) (fun hc => by cases hc) (fun hc => by cases hc)
+        (fun _ _ _ _ _ h => by injection h with _ h2 _ _; subst h2; exact hd)
+        (fun hc => by cases hc) (fun hc => by cases hc) (fun _ _ _ h => by cases h))
+    · exact hfieldSpec hc 2 (by simp) rfl (hQ bp
+        (fun S hcl hSo => hcl o bp hSo (Or.inl ⟨7, [np, dp, bp], _, hc, by simp⟩))
+        (fun hc => by cases hc) (fun hc => by cases hc) (fun hc => by cases hc)
+        (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h) (fun hc => by cases hc)
+        (fun hc => by cases hc)
+        (fun _ _ _ _ _ h => by injection h with _ _ h3 _; subst h3; exact hb)
+        (fun hc => by cases hc) (fun hc => by cases hc))
   | const nm us =>
+    rcases he with ⟨np, usp, hc, hnm, hus, _⟩
     rcases hval with rfl | rfl
-    · exact (liveExprIn_ctorGet_const (Q0 := Q) (Q1 := fun _ _ => True) hcore he
-        (fun _ hnm => hQ _ (fun _ _ _ h => by cases h) (fun hc => by cases hc)
-          (fun _ _ _ _ _ h => by cases h) (fun hc => by cases hc) (fun hc => by cases hc)
-          (fun _ _ _ _ _ h => by cases h) (fun hc => by cases hc) (fun hc => by cases hc)
-          (fun _ _ _ h => by injection h with h1 _; subst h1; exact hnm) (fun hc => by cases hc))
-        (fun _ _ => trivial)).1
-    · exact (liveExprIn_ctorGet_const (Q0 := fun _ _ => True) (Q1 := Q) hcore he
-        (fun _ _ => trivial)
-        (fun _ hus => hQ _ (fun hc => by cases hc) (fun _ _ _ h => by cases h)
-          (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h) (fun hc => by cases hc)
-          (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h) (fun hc => by cases hc)
-          (fun hc => by cases hc)
-          (fun _ _ _ h => by injection h with _ h2; subst h2; exact hus))).2
+    · exact hfieldSpec hc 0 (by simp) rfl (hQ np
+        (fun S hcl hSo => hcl o np hSo (Or.inl ⟨4, [np, usp], _, hc, by simp⟩))
+        (fun _ _ _ h => by cases h) (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h)
+        (fun hc => by cases hc) (fun hc => by cases hc) (fun _ _ _ _ _ h => by cases h)
+        (fun hc => by cases hc) (fun hc => by cases hc)
+        (fun _ _ _ h => by injection h with h1 _; subst h1; exact hnm) (fun hc => by cases hc))
+    · exact hfieldSpec hc 1 (by simp) rfl (hQ usp
+        (fun S hcl hSo => hcl o usp hSo (Or.inl ⟨4, [np, usp], _, hc, by simp⟩))
+        (fun hc => by cases hc) (fun _ _ _ h => by cases h) (fun hc => by cases hc)
+        (fun _ _ _ _ _ h => by cases h) (fun hc => by cases hc) (fun hc => by cases hc)
+        (fun _ _ _ _ _ h => by cases h) (fun hc => by cases hc) (fun hc => by cases hc)
+        (fun _ _ _ h => by injection h with _ h2; subst h2; exact hus))
   | bvar _ | fvar _ | mvar _ | sort _ | letE _ _ _ _ _ | lit _ | mdata _ _ | proj _ _ _ =>
     exact False.elim hval
 
@@ -669,6 +765,8 @@ theorem framed_lkTcU64VecFillFwdSpec {rt e raw n : BitVec 64} {H : LkHeapMap} {f
     (hQ : ∀ (hd : BitVec 64) (argPtrs : List (BitVec 64)) (m' : Mem 64),
       LiveExprIn H hd fnE → ∀ (hlen : argPtrs.length = args.length),
       (∀ (i : Nat) (hi : i < args.length), LiveExprIn H (argPtrs[i]'(by omega)) args[i]) →
+      (∀ (S : BitVec 64 → Prop), HeapClosed H S → S e →
+        S hd ∧ ∀ (i : Nat) (hi : i < args.length), S (argPtrs[i]'(by omega))) →
       (LkLiveHeapInvCoreFramed rt H (frBase.allocs.insert raw capB) ⋆
         (u64VecMem raw capB argPtrs ⋆ (frBase.mem ⋆ Core))) m' →
       Q (hd, ()) m') :
@@ -682,7 +780,8 @@ theorem framed_lkTcU64VecFillFwdSpec {rt e raw n : BitVec 64} {H : LkHeapMap} {f
   have hSp' : (LkLiveHeapInvCoreFramed rt H (frBase.allocs.insert raw capB) ⋆
       (region (raw + BitVec.ofNat 64 (8 * old.length)) (capB - 8 * old.length) ⋆
        (frBase.mem ⋆ Core))) mSp := by fperm hSp
-  obtain ⟨hdPtr, revArgs, hrLen, hhd, hrevDen, hmemSp⟩ := lkAppRevArgsMem_of_liveExpr hSp' he
+  obtain ⟨hdPtr, revArgs, hrLen, hhd, hrevDen, hrevCl, hmemSp⟩ :=
+    lkAppRevArgsMem_of_liveExpr hSp' he
   have _ := hnoApp
   refine ⟨hdPtr, revArgs, old, mSp, fun _ => True, by omega, holdLen, by omega, hmemSp, trivial,
     sep_iff.mpr ⟨mArr, mSp, hu, hd, hArr, rfl⟩, fun m' hm' => ?_⟩
@@ -697,43 +796,52 @@ theorem framed_lkTcU64VecFillFwdSpec {rt e raw n : BitVec 64} {H : LkHeapMap} {f
          (frBase.mem ⋆ Core))) m' := by
       rw [hlenEq]; exact sep_iff.mpr ⟨mArr', mSp, hu', hd', hArr', hSp⟩
     dsimp only [u64VecMem]; fperm h1
-  exact hQ hdPtr revArgs.reverse m' hhd (by simp [hrLen]) (fun i hi => hrevDen i hi) hmOut
+  exact hQ hdPtr revArgs.reverse m' hhd (by simp [hrLen]) (fun i hi => hrevDen i hi) hrevCl hmOut
 
 /-- Real compiled `lkTcObjVecFreeSpec` discharge on `LkLiveHeapInvCoreFramed` (`lkTcObjVecDecLoop`
-over `lkDecCoreSpec` + `c0MheapFreeSpec`)! -/
-theorem framed_lkTcObjVecFreeSpec {rt data cap sz : BitVec 64} {Reach : LkHeapMap → Prop}
+over `lkDecCoreSpec` + `c0MheapFreeSpec`), fully heap-indexed over surviving footprint `S` (ZERO
+static `Reach` union — freeing `rc = 1` temporaries outside `S` composes cleanly)! -/
+theorem framed_lkTcObjVecFreeSpec {rt data cap sz : BitVec 64} {S : BitVec 64 → Prop}
     {H0 : LkHeapMap} {frBase fr : TcFrame} {xs : List (BitVec 64)} {Core : Mem 64 → Prop}
     {m : Mem 64} {Q : Post []} {X : XPost}
     (hof : objVecFrame frBase data cap xs fr) (hsz : sz.toNat = xs.length)
-    (hR0 : Reach H0)
+    (hwf0 : LkHeapWf H0) (hS0 : LiveFootprintH H0 S)
+    (hxs0 : ∀ (j : Nat) (hj : j < xs.length), LkLiveObjAtH H0 xs[j])
     (hm : (LkLiveHeapInvCoreFramed rt H0 fr.allocs ⋆ (fr.mem ⋆ Core)) m)
-    (hDecStep : ∀ (H : LkHeapMap) (v : BitVec 64) (m0 : Mem 64) (k : Post [i32]),
-      Reach H → v ∈ xs → (LkLiveHeapInvCoreFramed rt H fr.allocs ⋆ (fr.mem ⋆ Core)) m0 →
-      (∀ r H' m1, Reach H' → (LkLiveHeapInvCoreFramed rt H' fr.allocs ⋆ (fr.mem ⋆ Core)) m1 →
-        k r m1) → lkDecCoreSpec (rt, v, ()) m0 k (fun _ _ _ _ => False))
-    (hQ : ∀ H' m', Reach H' →
+    (hDecStep : ∀ (i : Nat) (hi : i < xs.length) (H : LkHeapMap) (m0 : Mem 64) (k : Post [i32]),
+      LkHeapWf H → LiveFootprintH H S → LkLiveObjAtH H xs[i] →
+      (∀ (j : Nat) (hj : j < xs.length), i < j → LkLiveObjAtH H xs[j]) →
+      (LkLiveHeapInvCoreFramed rt H fr.allocs ⋆ (fr.mem ⋆ Core)) m0 →
+      (∀ r H' m1, LkHeapWf H' → LkHeapLeOn S H H' →
+        (∀ (j : Nat) (hj : j < xs.length), i < j → LkLiveObjAtH H' xs[j]) →
+        (LkLiveHeapInvCoreFramed rt H' fr.allocs ⋆ (fr.mem ⋆ Core)) m1 → k r m1) →
+      lkDecCoreSpec (rt, xs[i], ()) m0 k (fun _ _ _ _ => False))
+    (hQ : ∀ H' m', LkHeapWf H' → LkHeapLeOn S H0 H' →
       (LkLiveHeapInvCoreFramed rt H' frBase.allocs ⋆ (frBase.mem ⋆ Core)) m' → Q () m') :
     lkTcObjVecFreeSpec (rt, data, sz, ()) m Q X := by
   dsimp only [lkTcObjVecFreeSpec, objVecFrame] at hof ⊢
   by_cases hd0 : data = 0#64
-  · rw [ite_eq_left hd0] at hof ⊢; rcases hof with ⟨_, _, rfl⟩; exact hQ H0 m hR0 hm
+  · rw [ite_eq_left hd0] at hof ⊢; rcases hof with ⟨_, _, rfl⟩
+    exact hQ H0 m hwf0 (LkHeapLeOn.refl S H0) hm
   · rw [ite_eq_right hd0] at hof ⊢
     rcases hof with ⟨hfresh, capB, hcapLe, hcapLt, hxsCap, rfl⟩
     refine ⟨by omega, ?_⟩
     have hloop : ∀ (rem i : Nat) (H : LkHeapMap) (mC : Mem 64),
-        i + rem = xs.length → Reach H →
+        i + rem = xs.length → LkHeapWf H → LkHeapLeOn S H0 H →
+        (∀ (j : Nat) (hj : j < xs.length), i ≤ j → LkLiveObjAtH H xs[j]) →
         (LkLiveHeapInvCoreFramed rt H (frBase.allocs.insert data capB) ⋆
           (u64VecMem data capB xs ⋆ (frBase.mem ⋆ Core))) mC →
         lkTcObjVecDecLoop rt data i rem (fun m1 =>
           lkCps c0MheapFreeSpec (rt, data, ()) Q m1) mC := by
       intro rem; induction rem with
       | zero =>
-        intro _ H mC _ hRH hmC
+        intro _ H mC _ hwfH hle0 _ hmC
         exact lkLiveHeapInvCoreFramed_free_vec (X := fun _ _ _ _ => False)
           hd0 (by simp [AllocMap.insert]) (by omega) hcapLt hmC
-          fun m' hm' => hQ H m' hRH (by rw [allocMap_erase_insert_of_none hfresh] at hm'; exact hm')
+          fun m' hm' => hQ H m' hwfH hle0
+            (by rw [allocMap_erase_insert_of_none hfresh] at hm'; exact hm')
       | succ rem' ih =>
-        intro i H mC hi hRH hmC
+        intro i H mC hi hwfH hle0 hremLive hmC
         dsimp only [lkTcObjVecDecLoop]
         have hiLt : i < xs.length := by omega
         have hsep : (u64VecMem data capB xs ⋆
@@ -750,37 +858,42 @@ theorem framed_lkTcObjVecFreeSpec {rt data cap sz : BitVec 64} {Reach : LkHeapMa
           exact ⟨_, ha⟩
         obtain ⟨R, hR⟩ := hcell
         refine ⟨xs[i], R, hR, ?_⟩
-        refine hDecStep H xs[i] mC _ hRH (List.getElem_mem hiLt)
+        refine hDecStep i hiLt H mC _ hwfH (liveFootprintH_mono_on hS0 hle0)
+          (hremLive i hiLt (Nat.le_refl _)) (fun j hj hlt => hremLive j hj (by omega))
           (by dsimp only [TcFrame.pushAlloc]; fperm hmC)
-          fun _ H' m1 hRH' hm1 => ih (i + 1) H' m1 (by omega) hRH'
+          fun _ H' m1 hwf' hle' hrem' hm1 => ih (i + 1) H' m1 (by omega) hwf'
+            (LkHeapLeOn.trans hle0 hle') (fun j hj hge => hrem' j hj (by omega))
             (by dsimp only [TcFrame.pushAlloc] at hm1; fperm hm1)
     rw [hsz]
-    exact hloop xs.length 0 H0 m (by omega) hR0 (by dsimp only [TcFrame.pushAlloc] at hm; fperm hm)
+    exact hloop xs.length 0 H0 m (by omega) hwf0 (LkHeapLeOn.refl S H0)
+      (fun j hj _ => hxs0 j hj) (by dsimp only [TcFrame.pushAlloc] at hm; fperm hm)
 
 /-- Real compiled `lkTcMkAppSliceSpec` discharge on `LkLiveHeapInvCoreFramed` (`lkTcMkAppSliceLoop`
-over `lkIncSpec` + `lkExprMkAppSpec`)! -/
-theorem framed_lkTcMkAppSliceSpec {rt fn data cap sz : BitVec 64} {Reach : LkHeapMap → Prop}
+over `lkIncSpec` + `lkExprMkAppSpec`), fully heap-indexed advancing `LkHeapLe H0 H'` across fresh
+`rc = 1` `.app` allocations (ZERO static `Reach` union)! -/
+theorem framed_lkTcMkAppSliceSpec {rt fn data cap sz : BitVec 64}
     {H0 : LkHeapMap} {frBase fr : TcFrame} {ptrs : List (BitVec 64)} {fnE : LkExpr}
     {argEs : List LkExpr} {Core : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hof : objVecFrame frBase data cap ptrs fr) (hsz : sz.toNat = ptrs.length)
-    (hlen : ptrs.length = argEs.length) (hR0 : Reach H0)
+    (hlen : ptrs.length = argEs.length) (hwf0 : LkHeapWf H0)
     (hm : (LkLiveHeapInvCoreFramed rt H0 fr.allocs ⋆ (fr.mem ⋆ Core)) m)
     (hfn : LiveExprIn H0 fn fnE)
     (hargs : ∀ (i : Nat) (hi : i < ptrs.length), LiveExprIn H0 ptrs[i] (argEs[i]'(by omega)))
     (hIncStep : ∀ (H : LkHeapMap) (a : BitVec 64) (aE : LkExpr) (m0 : Mem 64) (k : Post []),
-      Reach H → LiveExprIn H a aE → (LkLiveHeapInvCoreFramed rt H fr.allocs ⋆ (fr.mem ⋆ Core)) m0 →
-      (∀ H' m1, Reach H' → LkHeapLe H H' →
+      LkHeapWf H → LiveExprIn H a aE →
+      (LkLiveHeapInvCoreFramed rt H fr.allocs ⋆ (fr.mem ⋆ Core)) m0 →
+      (∀ H' m1, LkHeapWf H' → LkHeapLe H H' →
         (LkLiveHeapInvCoreFramed rt H' fr.allocs ⋆ (fr.mem ⋆ Core)) m1 → k () m1) →
       lkIncSpec (a, ()) m0 k (fun _ _ _ _ => False))
     (hMkAppStep : ∀ (H : LkHeapMap) (f a : BitVec 64) (fE aE : LkExpr) (m0 : Mem 64)
       (k : Post [i64]),
-      Reach H → LiveExprIn H f fE → LiveExprIn H a aE →
+      LkHeapWf H → LiveExprIn H f fE → LiveExprIn H a aE →
       (LkLiveHeapInvCoreFramed rt H fr.allocs ⋆ (fr.mem ⋆ Core)) m0 →
-      (∀ r H' m1, Reach H' → LkHeapLe H H' →
+      (∀ r H' m1, LkHeapWf H' → LkHeapLe H H' →
         (r ≠ 0#64 → LiveExprIn H' r (.app fE aE)) →
         (LkLiveHeapInvCoreFramed rt H' fr.allocs ⋆ (fr.mem ⋆ Core)) m1 → k (r, ()) m1) →
       lkExprMkAppSpec (rt, f, a, ()) m0 k (fun _ _ _ _ => False))
-    (hQ : ∀ r H' m', Reach H' → LkHeapLe H0 H' →
+    (hQ : ∀ r H' m', LkHeapWf H' → LkHeapLe H0 H' →
       (r ≠ 0#64 → LiveExprIn H' r (argEs.foldl .app fnE)) →
       (LkLiveHeapInvCoreFramed rt H' fr.allocs ⋆ (fr.mem ⋆ Core)) m' → Q (r, ()) m') :
     lkTcMkAppSliceSpec (rt, fn, data, 0#64, sz, ()) m Q X := by
@@ -792,18 +905,18 @@ theorem framed_lkTcMkAppSliceSpec {rt fn data cap sz : BitVec 64} {Reach : LkHea
     · rw [ite_eq_right hd0] at hof; rcases hof with ⟨_, capB, h1, h2, h3, _⟩; omega
   refine ⟨by omega, ?_⟩
   have hloop : ∀ (rem i : Nat) (cur : BitVec 64) (H : LkHeapMap) (mC : Mem 64),
-      i + rem = ptrs.length → Reach H → LkHeapLe H0 H →
+      i + rem = ptrs.length → LkHeapWf H → LkHeapLe H0 H →
       LiveExprIn H cur ((argEs.take i).foldl .app fnE) →
       (LkLiveHeapInvCoreFramed rt H fr.allocs ⋆ (fr.mem ⋆ Core)) mC →
       lkTcMkAppSliceLoop rt data 0#64 i rem cur Q mC := by
     intro rem; induction rem with
     | zero =>
-      intro i cur H mC hi hRH hle hcur hmC
+      intro i cur H mC hi hwfH hle hcur hmC
       have hiEq : argEs.take i = argEs := List.take_of_length_le (by omega)
       rw [hiEq] at hcur
-      exact hQ cur H mC hRH hle (fun _ => hcur) hmC
+      exact hQ cur H mC hwfH hle (fun _ => hcur) hmC
     | succ rem' ih =>
-      intro i cur H mC hi hRH hle hcur hmC
+      intro i cur H mC hi hwfH hle hcur hmC
       dsimp only [lkTcMkAppSliceLoop]
       have hiLt : i < ptrs.length := by omega
       have hd0 : data ≠ 0#64 := fun h0 => by
@@ -828,25 +941,25 @@ theorem framed_lkTcMkAppSliceSpec {rt fn data cap sz : BitVec 64} {Reach : LkHea
       have haLive : LiveExprIn H ptrs[i] (argEs[i]'(by omega)) :=
         liveExprIn_mono hle (hargs i hiLt)
       refine ⟨ptrs[i], R, hR, ?_⟩
-      refine hIncStep H ptrs[i] (argEs[i]'(by omega)) mC _ hRH haLive hmC
-        fun H1 m1 hRH1 hle1 hm1 => ?_
+      refine hIncStep H ptrs[i] (argEs[i]'(by omega)) mC _ hwfH haLive hmC
+        fun H1 m1 hwf1 hle1 hm1 => ?_
       refine hMkAppStep H1 cur ptrs[i] ((argEs.take i).foldl .app fnE) (argEs[i]'(by omega)) m1 _
-        hRH1 (liveExprIn_mono hle1 hcur) (liveExprIn_mono hle1 haLive) hm1
-        fun nxt H2 m2 hRH2 hle2 hnxt hm2 => ?_
+        hwf1 (liveExprIn_mono hle1 hcur) (liveExprIn_mono hle1 haLive) hm1
+        fun nxt H2 m2 hwf2 hle2 hnxt hm2 => ?_
       by_cases h0 : nxt = 0#64
       · rw [ite_eq_left h0]
-        exact hQ 0#64 H2 m2 hRH2 (hle.trans (hle1.trans hle2)) (fun hc => absurd rfl hc) hm2
+        exact hQ 0#64 H2 m2 hwf2 (hle.trans (hle1.trans hle2)) (fun hc => absurd rfl hc) hm2
       · rw [ite_eq_right h0]
         have htake : (argEs.take (i + 1)).foldl .app fnE =
             .app ((argEs.take i).foldl .app fnE) (argEs[i]'(by omega)) := by
           rw [List.take_succ_eq_append_getElem (by omega), List.foldl_append, List.foldl_cons,
             List.foldl_nil]
-        exact ih (i + 1) nxt H2 m2 (by omega) hRH2 (hle.trans (hle1.trans hle2))
+        exact ih (i + 1) nxt H2 m2 (by omega) hwf2 (hle.trans (hle1.trans hle2))
           (htake ▸ hnxt h0) hm2
   rw [hsz]
   have hfn0 : LiveExprIn H0 fn ((argEs.take 0).foldl .app fnE) := by
     change LiveExprIn H0 fn fnE; exact hfn
-  exact hloop ptrs.length 0 fn H0 m (by omega) hR0 (LkHeapLeOn.refl _ H0) hfn0 hm
+  exact hloop ptrs.length 0 fn H0 m (by omega) hwf0 (LkHeapLeOn.refl _ H0) hfn0 hm
 
 /-- Real compiled `lkObjTagSpec` & `lkCtorGetSpec` bridges on `LiveCInfoIn H ci cval`! -/
 theorem framed_liveCInfo_tag_val {rt ci : BitVec 64} {H : LkHeapMap} {A : AllocMap}
@@ -1092,287 +1205,548 @@ theorem obstruct_isUnitLike_non_whnf_returns_true
   dsimp only [mScopedLctxExit]
   exact ⟨sh, sn, R, hm, fun _ _ => hDec sh _ _ rfl⟩
 
-/-! ## 4. Genuine `UnivHeapDen` + Compiled-C0 `TcDefEqStructLower` Constructor -/
+/-! ## 4. Heap-Indexed `TcDefEqStructLowerH` & Genuine Compiled-C0 Instantiation -/
 
-/-- Remaining `Core`/`Env`/`LocalCtx` lower-layer externs NOT directly discharged by the 9 real
-compiled C0 specs wired in `mkTcDefEqStructLower_of_univHeap` (`lkObjTagSpec`, `lkCtorGetSpec`,
-`lkTcVecNextCapSpec`, `lkTcU64VecAllocSpec`, `lkTcU64VecFillFwdSpec`, `lkTcU64VecFreeSpec`,
-`lkTcObjVecFreeSpec`, `lkTcMkAppSliceSpec`, `lkDecCoreSpec`). -/
-structure UnivHeapTcExtraExterns (env : SpecVEnv) (lkenv : LkEnv)
+/-- **Heap-Indexed Concrete Lower-Layer Contract (`TcDefEqStructLowerH`):**
+Indexed directly by the CURRENT live tracked heap `H : LkHeapMap` of `invH H fr Δ lps k m`
+(ZERO static `toTcDenUnion Reach` union!). All denotations are live at `H` (`LiveExprIn H`,
+`LiveNameIn H`, `LiveLpsIn H`, `LiveNatIn H`, `LiveCInfoIn H`, `LiveInductValIn H`,
+`LiveCtorValIn H`, `LiveRecValIn H`, `LiveLevelListIn H`, `LkLiveObjAtH H`); allocating ops
+advance `LkHeapLe H H'` (`H ⊆_heap H'`, supporting fresh `rc = 1` allocations `H.insert r eo`)
+and freeing ops (`dec_ok`, `objVecFree_ok`, `inv_lctx_save`) advance footprint-scoped
+`LkHeapLeOn S H H'` (supporting `H.erase r` outside live-closed surviving footprints `S`)! -/
+structure TcDefEqStructLowerH (env : SpecVEnv) (lkenv : LkEnv)
     (tc rt st pool envP : BitVec 64)
-    (Reach : LkHeapMap → Prop)
-    (inv : TcFrame → VLCtx → List LkName → Nat → Mem 64 → Prop) (Γext : Env) : Prop where
-  inv_mono : ∀ {fr Δ lps k1 k2 m}, k1 ≤ k2 → inv fr Δ lps k1 m → inv fr Δ lps k2 m
-  inv_ctx_wf : ∀ fr Δ lps k m, inv fr Δ lps k m → env.CtxWF lps.length Δ.toVCtx
-  inv_frame_sep : ∀ {fr Δ lps k m}, inv fr Δ lps k m →
+    (invH : LkHeapMap → TcFrame → VLCtx → List LkName → Nat → Mem 64 → Prop)
+    (Γext : Env) : Prop where
+  denE_func : ∀ {H p e1 e2}, LkHeapWf H → LiveExprIn H p e1 → LiveExprIn H p e2 → e1 = e2
+  denE_ne_zero : ∀ {H p e}, LkHeapWf H → LiveExprIn H p e → p ≠ 0#64
+  denE_app_inv : ∀ {H p f a}, LiveExprIn H p (.app f a) →
+    (∃ pf, LiveExprIn H pf f) ∧ (∃ pa, LiveExprIn H pa a)
+  inv_heap_wf : ∀ {H fr Δ lps k m}, invH H fr Δ lps k m → LkHeapWf H
+  inv_mono : ∀ {H fr Δ lps k1 k2 m}, k1 ≤ k2 → invH H fr Δ lps k1 m → invH H fr Δ lps k2 m
+  inv_ctx_wf : ∀ H fr Δ lps k m, invH H fr Δ lps k m → env.CtxWF lps.length Δ.toVCtx
+  inv_frame_sep : ∀ {H fr Δ lps k m}, invH H fr Δ lps k m →
     ∃ Core, (Core ⋆ fr.mem) m ∧
-      ∀ (F' : Mem 64 → Prop) m', (Core ⋆ F') m' → inv ⟨fr.allocs, F'⟩ Δ lps k m'
-  inv_ptrs : ∀ fr Δ lps k m, inv fr Δ lps k m →
+      ∀ (F' : Mem 64 → Prop) m', (Core ⋆ F') m' → invH H ⟨fr.allocs, F'⟩ Δ lps k m'
+  inv_ptrs : ∀ H fr Δ lps k m, invH H fr Δ lps k m →
     (∃ R1, (cell64 tc st ⋆ R1) m) ∧ (∃ R2, (cell64 st rt ⋆ R2) m) ∧
     (∃ R3, (cell64 (st + 8#64) pool ⋆ R3) m) ∧ (∃ R4, (cell64 (st + 16#64) envP ⋆ R4) m)
-  inv_err : ∀ fr Δ lps k m, inv fr Δ lps k m → ∃ err R, (cell (t := i32) (tc + 72#64) err ⋆ R) m
-  inv_lctx_save : ∀ fr Δ lps k m, inv fr Δ lps k m →
-    ∃ sh sn R, (toTcStructDenUnion Reach).liveObj sh ∧
+  inv_err : ∀ H fr Δ lps k m, invH H fr Δ lps k m →
+    ∃ err R, (cell (t := i32) (tc + 72#64) err ⋆ R) m
+  inv_lctx_save : ∀ H fr Δ lps k m, invH H fr Δ lps k m →
+    ∃ sh sn R, LkLiveObjAtH H sh ∧
       (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R) m ∧
-      ∀ fr' Δ' k' m', inv fr' Δ' lps k' m' →
-        ∃ cur oldN R', (toTcStructDenUnion Reach).liveObj cur ∧
+      ∀ H' fr' Δ' k' m', LkHeapLeOn (fun p => p = sh) H H' → invH H' fr' Δ' lps k' m' →
+        ∃ cur oldN R', LkLiveObjAtH H' cur ∧
           (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
           ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
-            inv fr' Δ lps k' m''
-  inc_ok : ∀ fr Δ lps k o m (Q : Post []), inv fr Δ lps k m →
-    (toTcStructDenUnion Reach).liveObj o →
-    (∀ m', inv fr Δ lps k m' → Q () m') → Γext "lk_inc" t1 [] (o, ()) m Q (fun _ _ _ _ => False)
-  dec_ok : ∀ fr Δ lps k o m (Q : Post [i32]), inv fr Δ lps k m →
-    (toTcStructDenUnion Reach).liveObj o →
-    (∀ r m', inv fr Δ lps k m' → Q r m') →
+            invH H' fr' Δ lps k' m''
+  -- Runtime & Core read-only/RC externs at CURRENT heap `H`
+  inc_ok : ∀ H fr Δ lps k o m (Q : Post []), invH H fr Δ lps k m → LkLiveObjAtH H o →
+    (∀ H' m', LkHeapLe H H' → invH H' fr Δ lps k m' → Q () m') →
+    Γext "lk_inc" t1 [] (o, ()) m Q (fun _ _ _ _ => False)
+  dec_ok : ∀ H (S : BitVec 64 → Prop) fr Δ lps k o m (Q : Post [i32]),
+    invH H fr Δ lps k m → LiveFootprintH H S → LkLiveObjAtH H o →
+    (∀ r H' m', LkHeapLeOn S H H' → invH H' fr Δ lps k m' → Q r m') →
     Γext "lk_dec" t2 [i32] (rt, o, ()) m Q (fun _ _ _ _ => False)
-  setErr_ok : ∀ fr Δ lps k c e1 e2 nm m (Q : Post []), inv fr Δ lps k m →
-    (∀ m', inv fr Δ lps k m' → Q () m') →
+  setErr_ok : ∀ H fr Δ lps k c e1 e2 nm m (Q : Post []), invH H fr Δ lps k m →
+    (∀ m', invH H fr Δ lps k m' → Q () m') →
     Γext "lk_tc_set_err" [i64, i32, i64, i64, i64] [] (tc, c, e1, e2, nm, ()) m Q
       (fun _ _ _ _ => False)
-  binderInfo_ok : ∀ fr Δ lps k e eE m (Q : Post [i32]), inv fr Δ lps k m →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr e eE → IsBinderExpr eE →
-    (∀ bi m', inv fr Δ lps k m' →
+  tag_expr_ok : ∀ H fr Δ lps k e eE m (Q : Post [i32]), invH H fr Δ lps k m →
+    LiveExprIn H e eE → (∀ m', invH H fr Δ lps k m' → Q (lkExprCtorTag eE, ()) m') →
+    Γext "lk_obj_tag" t1 [i32] (e, ()) m Q (fun _ _ _ _ => False)
+  ctorGet_ok : ∀ H fr Δ lps k o eE idx m (Q : Post t1), invH H fr Δ lps k m →
+    LiveExprIn H o eE → CtorGetValid eE idx →
+    (∀ v m', invH H fr Δ lps k m' →
+      (∀ (S : BitVec 64 → Prop), HeapClosed H S → S o → S v) →
+      (idx = 0#32 → ∀ f a, eE = .app f a → LiveExprIn H v f) →
+      (idx = 1#32 → ∀ f a, eE = .app f a → LiveExprIn H v a) →
+      (idx = 0#32 → ∀ nm d b bi, eE = .lam nm d b bi → LiveNameIn H v nm) →
+      (idx = 1#32 → ∀ nm d b bi, eE = .lam nm d b bi → LiveExprIn H v d) →
+      (idx = 2#32 → ∀ nm d b bi, eE = .lam nm d b bi → LiveExprIn H v b) →
+      (idx = 0#32 → ∀ nm d b bi, eE = .forallE nm d b bi → LiveNameIn H v nm) →
+      (idx = 1#32 → ∀ nm d b bi, eE = .forallE nm d b bi → LiveExprIn H v d) →
+      (idx = 2#32 → ∀ nm d b bi, eE = .forallE nm d b bi → LiveExprIn H v b) →
+      (idx = 0#32 → ∀ nm us, eE = .const nm us → LiveNameIn H v nm) →
+      (idx = 1#32 → ∀ nm us, eE = .const nm us → LiveLevelListIn H v us) →
+      Q (v, ()) m') →
+    Γext "lk_ctor_get" [i64, i32] t1 (o, idx, ()) m Q (fun _ _ _ _ => False)
+  binderInfo_ok : ∀ H fr Δ lps k e eE m (Q : Post [i32]), invH H fr Δ lps k m →
+    LiveExprIn H e eE → IsBinderExpr eE →
+    (∀ bi m', invH H fr Δ lps k m' →
       (∀ nm d b biE, eE = .forallE nm d b biE → bi = biE.toU8.setWidth 32) →
       (∀ nm d b biE, eE = .lam nm d b biE → bi = biE.toU8.setWidth 32) → Q (bi, ()) m') →
     Γext "lk_expr_binder_info" t1 [i32] (e, ()) m Q (fun _ _ _ _ => False)
-  hasLooseBvars_ok : ∀ fr Δ lps k e eE m (Q : Post [i32]), inv fr Δ lps k m →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr e eE →
-    (∀ r m', inv fr Δ lps k m' → (r = 0#32 → lkExprLC eE) → Q (r, ()) m') →
+  hasLooseBvars_ok : ∀ H fr Δ lps k e eE m (Q : Post [i32]), invH H fr Δ lps k m →
+    LiveExprIn H e eE →
+    (∀ r m', invH H fr Δ lps k m' → (r = 0#32 → lkExprLC eE) → Q (r, ()) m') →
     Γext "lk_expr_has_loose_bvars" t1 [i32] (e, ()) m Q (fun _ _ _ _ => False)
-  exprEqv_ok : ∀ fr Δ lps k a b aE bE m (Q : Post [i32]), inv fr Δ lps k m →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr a aE →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr b bE →
-    (∀ r m', inv fr Δ lps k m' → (r ≠ 2#32 → r ≠ 0#32 → aE.eqv bE = true) → Q (r, ()) m') →
+  exprEqv_ok : ∀ H fr Δ lps k a b aE bE m (Q : Post [i32]), invH H fr Δ lps k m →
+    LiveExprIn H a aE → LiveExprIn H b bE →
+    (∀ r H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (r ≠ 2#32 → r ≠ 0#32 → aE.eqv bE = true) → Q (r, ()) m') →
     Γext "lk_expr_eqv" t4 [i32] (rt, pool, a, b, ()) m Q (fun _ _ _ _ => False)
-  box_ok : ∀ fr Δ lps k n m (Q : Post t1), inv fr Δ lps k m → n.toNat < 2 ^ 63 →
-    (∀ bx m', inv fr Δ lps k m' →
-      ((lkConcreteHeapDen rt).toTcDenUnion Reach).nat bx n.toNat → Q (bx, ()) m') →
+  -- Core expression constructors & boxed nat (advancing `LkHeapLe H H'`!)
+  box_ok : ∀ H fr Δ lps k n m (Q : Post t1), invH H fr Δ lps k m → n.toNat < 2 ^ 63 →
+    (∀ bx m', invH H fr Δ lps k m' → LiveNatIn H bx n.toNat → Q (bx, ()) m') →
     Γext "lk_box" t1 t1 (n, ()) m Q (fun _ _ _ _ => False)
-  mkBvar_ok : ∀ fr Δ lps k bx n m (Q : Post t1), inv fr Δ lps k m →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).nat bx n →
-    (∀ r m', inv fr Δ lps k m' →
-      (r ≠ 0#64 → ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr r (.bvar n)) → Q (r, ()) m') →
+  mkBvar_ok : ∀ H fr Δ lps k bx n m (Q : Post t1), invH H fr Δ lps k m → LiveNatIn H bx n →
+    (∀ r H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (r ≠ 0#64 → LiveExprIn H' r (.bvar n)) → Q (r, ()) m') →
     Γext "lk_expr_mk_bvar" t2 t1 (rt, bx, ()) m Q (fun _ _ _ _ => False)
-  mkApp_ok : ∀ fr Δ lps k f a fE aE m (Q : Post t1), inv fr Δ lps k m →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr f fE →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr a aE →
-    (∀ r m', inv fr Δ lps k m' →
-      (r ≠ 0#64 → ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr r (.app fE aE)) →
-      Q (r, ()) m') →
+  mkApp_ok : ∀ H fr Δ lps k f a fE aE m (Q : Post t1), invH H fr Δ lps k m →
+    LiveExprIn H f fE → LiveExprIn H a aE →
+    (∀ r H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (r ≠ 0#64 → LiveExprIn H' r (.app fE aE)) → Q (r, ()) m') →
     Γext "lk_expr_mk_app" t3 t1 (rt, f, a, ()) m Q (fun _ _ _ _ => False)
-  mkLam_ok : ∀ fr Δ lps k bn bd body bi nm dE bE biE m (Q : Post t1), inv fr Δ lps k m →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).name bn nm →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr bd dE →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr body bE → bi = biE.toU8.setWidth 32 →
-    (∀ r m', inv fr Δ lps k m' →
-      (r ≠ 0#64 → ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr r (.lam nm dE bE biE)) →
-      Q (r, ()) m') →
+  mkLam_ok : ∀ H fr Δ lps k bn bd body bi nm dE bE biE m (Q : Post t1), invH H fr Δ lps k m →
+    LiveNameIn H bn nm → LiveExprIn H bd dE → LiveExprIn H body bE → bi = biE.toU8.setWidth 32 →
+    (∀ r H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (r ≠ 0#64 → LiveExprIn H' r (.lam nm dE bE biE)) → Q (r, ()) m') →
     Γext "lk_expr_mk_lam" [i64, i64, i64, i64, i32] t1 (rt, bn, bd, body, bi, ()) m Q
       (fun _ _ _ _ => False)
-  mkProj_ok : ∀ fr Δ lps k sn bx e snN idx eE m (Q : Post t1), inv fr Δ lps k m →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).name sn snN →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).nat bx idx →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr e eE →
-    (∀ r m', inv fr Δ lps k m' →
-      (r ≠ 0#64 → ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr r (.proj snN idx eE)) →
-      Q (r, ()) m') →
+  mkProj_ok : ∀ H fr Δ lps k sn bx e snN idx eE m (Q : Post t1), invH H fr Δ lps k m →
+    LiveNameIn H sn snN → LiveNatIn H bx idx → LiveExprIn H e eE →
+    (∀ r H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (r ≠ 0#64 → LiveExprIn H' r (.proj snN idx eE)) → Q (r, ()) m') →
     Γext "lk_expr_mk_proj" t4 t1 (rt, sn, bx, e, ()) m Q (fun _ _ _ _ => False)
-  mkDontCare_ok : ∀ fr Δ lps k m (Q : Post t1), inv fr Δ lps k m →
-    (∀ r m', inv fr Δ lps k m' →
-      (r ≠ 0#64 → ∃ dcE, ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr r dcE ∧ lkExprLC dcE) →
-      Q (r, ()) m') →
+  mkDontCare_ok : ∀ H fr Δ lps k m (Q : Post t1), invH H fr Δ lps k m →
+    (∀ r H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (r ≠ 0#64 → ∃ dcE, LiveExprIn H' r dcE ∧ lkExprLC dcE) → Q (r, ()) m') →
     Γext "lk_tc_mk_dont_care" t1 t1 (rt, ()) m Q (fun _ _ _ _ => False)
-  getAppFn_ok : ∀ fr Δ lps k e eE m (Q : Post t1), inv fr Δ lps k m →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr e eE →
-    (∀ sf m', inv fr Δ lps k m' →
+  -- Spine & scratch-vector externs backed by `LkLiveHeapInvCoreFramed` + compiled C0 specs
+  getAppFn_ok : ∀ H fr Δ lps k e eE m (Q : Post t1), invH H fr Δ lps k m → LiveExprIn H e eE →
+    (∀ sf m', invH H fr Δ lps k m' →
       (∃ (fnE : LkExpr) (args : List LkExpr), eE = args.foldl .app fnE ∧
-        (∀ f a, fnE ≠ .app f a) ∧ ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr sf fnE) →
-      Q (sf, ()) m') →
+        (∀ f a, fnE ≠ .app f a) ∧ LiveExprIn H sf fnE) → Q (sf, ()) m') →
     Γext "lk_expr_get_app_fn" t1 t1 (e, ()) m Q (fun _ _ _ _ => False)
-  getAppNumArgs_ok : ∀ fr Δ lps k e eE m (Q : Post t1), inv fr Δ lps k m →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr e eE →
-    (∀ n m', inv fr Δ lps k m' →
+  getAppNumArgs_ok : ∀ H fr Δ lps k e eE m (Q : Post t1), invH H fr Δ lps k m →
+    LiveExprIn H e eE →
+    (∀ n m', invH H fr Δ lps k m' →
       (∃ (fnE : LkExpr) (args : List LkExpr), eE = args.foldl .app fnE ∧
         (∀ f a, fnE ≠ .app f a) ∧ n.toNat = args.length ∧ 8 * args.length < 2 ^ 64) →
       Q (n, ()) m') →
     Γext "lk_expr_get_app_num_args" t1 t1 (e, ()) m Q (fun _ _ _ _ => False)
-  mkCdeclFresh_ok : ∀ fr Δ lps k bn nmN bd bi dE d' u m (Q : Post t1), inv fr Δ lps k m →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).name bn nmN →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr bd dE → lkExprLC dE →
+  vecNextCap_ok : ∀ H fr Δ lps k cap want m (Q : Post t1), invH H fr Δ lps k m →
+    (∀ ncap m', invH H fr Δ lps k m' →
+      (ncap ≠ 0#64 → want.toNat ≤ ncap.toNat ∧ 8 * ncap.toNat < 2 ^ 64) → Q (ncap, ()) m') →
+    Γext "lk_tc_vec_next_cap" t2 t1 (cap, want, ()) m Q (fun _ _ _ _ => False)
+  u64VecAlloc_fresh_ok : ∀ H fr Δ lps k n m (Q : Post t1), invH H fr Δ lps k m →
+    8 * n.toNat < 2 ^ 64 →
+    (∀ raw m',
+      ((raw = 0#64 ∧ invH H fr Δ lps k m') ∨
+       (raw ≠ 0#64 ∧ fr.allocs raw = none ∧ ∃ capB old, 8 * n.toNat ≤ capB ∧ capB < 2 ^ 64 ∧
+         old.length = n.toNat ∧
+         invH H (fr.pushAlloc raw capB (u64VecMem raw capB old)) Δ lps k m')) →
+      Q (raw, ()) m') →
+    Γext "lk_tc_u64_vec_alloc" t3 t1 (rt, 0#64, n, ()) m Q (fun _ _ _ _ => False)
+  u64VecAlloc_grow_ok : ∀ H frBase fr Δ lps k data cap ncap xs m (Q : Post t1),
+    objVecFrame frBase data cap xs fr → invH H fr Δ lps k m →
+    ncap ≠ 0#64 → xs.length ≤ ncap.toNat → 8 * ncap.toNat < 2 ^ 64 →
+    (∀ raw m',
+      ((raw = 0#64 ∧ invH H fr Δ lps k m') ∨
+       (raw ≠ 0#64 ∧ ∃ fr', objVecFrame frBase raw ncap xs fr' ∧ invH H fr' Δ lps k m')) →
+      Q (raw, ()) m') →
+    Γext "lk_tc_u64_vec_alloc" t3 t1 (rt, data, ncap, ()) m Q (fun _ _ _ _ => False)
+  u64VecFillFwd_ok : ∀ H (frBase : TcFrame) Δ lps k e eE fnE (args : List LkExpr) raw capB
+      (old : List (BitVec 64)) n m (Q : Post t1),
+    frBase.allocs raw = none →
+    invH H (frBase.pushAlloc raw capB (u64VecMem raw capB old)) Δ lps k m →
+    LiveExprIn H e eE → eE = args.foldl .app fnE → (∀ f a, fnE ≠ .app f a) →
+    n.toNat = args.length → old.length = n.toNat → 8 * n.toNat ≤ capB → capB < 2 ^ 64 →
+    raw ≠ 0#64 →
+    (∀ hd (argPtrs : List (BitVec 64)) m',
+      hd ≠ 0#64 → LiveExprIn H hd fnE → ∀ (hlen : argPtrs.length = args.length),
+      (∀ (i : Nat) (hi : i < args.length), LiveExprIn H (argPtrs[i]'(by omega)) args[i]) →
+      (∀ (S : BitVec 64 → Prop), HeapClosed H S → S e →
+        S hd ∧ ∀ (i : Nat) (hi : i < args.length), S (argPtrs[i]'(by omega))) →
+      invH H (frBase.pushAlloc raw capB (u64VecMem raw capB argPtrs)) Δ lps k m' →
+      Q (hd, ()) m') →
+    Γext "lk_tc_u64_vec_fill_fwd" t3 t1 (e, raw, n, ()) m Q (fun _ _ _ _ => False)
+  u64VecFree_ok : ∀ H frBase fr Δ lps k data xs m (Q : Post []),
+    u64VecFrame frBase data xs fr → invH H fr Δ lps k m →
+    (∀ m', invH H frBase Δ lps k m' → Q () m') →
+    Γext "lk_tc_u64_vec_free" t2 [] (rt, data, ()) m Q (fun _ _ _ _ => False)
+  objVecFree_ok : ∀ H (S : BitVec 64 → Prop) frBase fr Δ lps k data cap sz (xs : List (BitVec 64))
+      m (Q : Post []),
+    objVecFrame frBase data cap xs fr → sz.toNat = xs.length →
+    LiveFootprintH H S → (∀ (j : Nat) (hj : j < xs.length), LkLiveObjAtH H xs[j]) →
+    invH H fr Δ lps k m →
+    (∀ H' m', LkHeapLeOn S H H' → invH H' frBase Δ lps k m' → Q () m') →
+    Γext "lk_tc_obj_vec_free" t3 [] (rt, data, sz, ()) m Q (fun _ _ _ _ => False)
+  -- LocalCtx, instantiation, & app-slice externs (advancing `LkHeapLe H H'`!)
+  mkCdeclFresh_ok : ∀ H fr Δ lps k bn nmN bd bi dE d' u m (Q : Post t1), invH H fr Δ lps k m →
+    LiveNameIn H bn nmN → LiveExprIn H bd dE → lkExprLC dE →
     TrExprS env lkenv lps Δ dE d' → env.HasType lps.length Δ.toVCtx d' (.sort u) →
-    (∀ fv m',
-      ((fv = 0#64 ∧ inv fr Δ lps k m') ∨
-       (fv ≠ 0#64 ∧ ∃ fid, vLCtxFreshFVar Δ fid ∧
-         ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr fv (.fvar fid) ∧
-         inv fr (Δ.pushLam (some fid) d') lps k m')) → Q (fv, ()) m') →
+    (∀ fv H' m', LkHeapLe H H' →
+      ((fv = 0#64 ∧ invH H' fr Δ lps k m') ∨
+       (fv ≠ 0#64 ∧ ∃ fid, vLCtxFreshFVar Δ fid ∧ LiveExprIn H' fv (.fvar fid) ∧
+         invH H' fr (Δ.pushLam (some fid) d') lps k m')) → Q (fv, ()) m') →
     Γext "lk_lctx_mk_cdecl_fresh" [i64, i64, i64, i64, i64, i32] t1
       (rt, tc + 8#64, st + 24#64, bn, bd, bi, ()) m Q (fun _ _ _ _ => False)
-  inst1_ok : ∀ fr Δ lps k e a eE aE m (Q : Post t1), inv fr Δ lps k m →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr e eE →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr a aE →
-    (∀ r m', inv fr Δ lps k m' →
-      (r ≠ 0#64 →
-        ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr r (eE.instantiatePure 0 [aE] false)) →
-      Q (r, ()) m') →
+  inst1_ok : ∀ H fr Δ lps k e a eE aE m (Q : Post t1), invH H fr Δ lps k m →
+    LiveExprIn H e eE → LiveExprIn H a aE →
+    (∀ r H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (r ≠ 0#64 → LiveExprIn H' r (eE.instantiatePure 0 [aE] false)) → Q (r, ()) m') →
     Γext "lk_expr_instantiate1" t3 t1 (rt, e, a, ()) m Q (fun _ _ _ _ => False)
-  instRev_objVec_ok : ∀ frBase fr Δ lps k e eE sz data cap (ptrs : List (BitVec 64))
+  instRev_objVec_ok : ∀ H frBase fr Δ lps k e eE sz data cap (ptrs : List (BitVec 64))
       (substEs : List LkExpr) m (Q : Post t1),
-    objVecFrame frBase data cap ptrs fr → inv fr Δ lps k m →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr e eE → sz.toNat = ptrs.length →
-    ∀ (hlen : ptrs.length = substEs.length),
-    (∀ (i : Nat) (hi : i < ptrs.length),
-      ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr ptrs[i] (substEs[i]'(by omega))) →
-    (∀ r m', inv fr Δ lps k m' →
-      (r ≠ 0#64 →
-        ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr r (eE.instantiatePure 0 substEs true)) →
-      Q (r, ()) m') →
+    objVecFrame frBase data cap ptrs fr → invH H fr Δ lps k m →
+    LiveExprIn H e eE → sz.toNat = ptrs.length → ∀ (hlen : ptrs.length = substEs.length),
+    (∀ (i : Nat) (hi : i < ptrs.length), LiveExprIn H ptrs[i] (substEs[i]'(by omega))) →
+    (∀ r H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (r ≠ 0#64 → LiveExprIn H' r (eE.instantiatePure 0 substEs true)) → Q (r, ()) m') →
     Γext "lk_expr_instantiate_rev" t4 t1 (rt, e, sz, data, ()) m Q (fun _ _ _ _ => False)
-  instRev_u64Vec_ok : ∀ frBase fr Δ lps k e eE sz data (ptrs : List (BitVec 64))
+  instRev_u64Vec_ok : ∀ H frBase fr Δ lps k e eE sz data (ptrs : List (BitVec 64))
       (substEs : List LkExpr) m (Q : Post t1),
-    u64VecFrame frBase data ptrs fr → inv fr Δ lps k m →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr e eE → sz.toNat = ptrs.length →
-    ∀ (hlen : ptrs.length = substEs.length),
-    (∀ (i : Nat) (hi : i < ptrs.length),
-      ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr ptrs[i] (substEs[i]'(by omega))) →
-    (∀ r m', inv fr Δ lps k m' →
-      (r ≠ 0#64 →
-        ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr r (eE.instantiatePure 0 substEs true)) →
-      Q (r, ()) m') →
+    u64VecFrame frBase data ptrs fr → invH H fr Δ lps k m →
+    LiveExprIn H e eE → sz.toNat = ptrs.length → ∀ (hlen : ptrs.length = substEs.length),
+    (∀ (i : Nat) (hi : i < ptrs.length), LiveExprIn H ptrs[i] (substEs[i]'(by omega))) →
+    (∀ r H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (r ≠ 0#64 → LiveExprIn H' r (eE.instantiatePure 0 substEs true)) → Q (r, ()) m') →
     Γext "lk_expr_instantiate_rev" t4 t1 (rt, e, sz, data, ()) m Q (fun _ _ _ _ => False)
-  lctxMkLambda_ok : ∀ frBase fr Δ Δn lps k num fvars cap (ptrs : List (BitVec 64))
+  mkAppSlice_ok : ∀ H frBase fr Δ lps k fn fnE data cap sz (ptrs : List (BitVec 64))
+      (argEs : List LkExpr) m (Q : Post t1),
+    objVecFrame frBase data cap ptrs fr → invH H fr Δ lps k m →
+    LiveExprIn H fn fnE → sz.toNat = ptrs.length → ∀ (hlen : ptrs.length = argEs.length),
+    (∀ (i : Nat) (hi : i < ptrs.length), LiveExprIn H ptrs[i] (argEs[i]'(by omega))) →
+    (∀ r H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (r ≠ 0#64 → LiveExprIn H' r (argEs.foldl .app fnE)) → Q (r, ()) m') →
+    Γext "lk_tc_mk_app_slice" t5 t1 (rt, fn, data, 0#64, sz, ()) m Q (fun _ _ _ _ => False)
+  lctxMkLambda_ok : ∀ H frBase fr Δ Δn lps k num fvars cap (ptrs : List (BitVec 64))
       (fids : List LkName) (doms : List VExpr) r rE r' m (Q : Post t1),
-    objVecFrame frBase fvars cap ptrs fr → inv fr Δn lps k m →
+    objVecFrame frBase fvars cap ptrs fr → invH H fr Δn lps k m →
     num.toNat = ptrs.length → ∀ (hlen : ptrs.length = fids.length),
-    (∀ (i : Nat) (hi : i < ptrs.length),
-      ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr ptrs[i] (.fvar (fids[i]'(by omega)))) →
+    (∀ (i : Nat) (hi : i < ptrs.length), LiveExprIn H ptrs[i] (.fvar (fids[i]'(by omega)))) →
     VLCtxPushFVars Δ fids doms Δn →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr r rE → lkExprLC rE →
-    TrExprS env lkenv lps Δn rE r' →
-    (∀ lam m', inv fr Δn lps k m' →
-      (lam ≠ 0#64 →
-        denVOfLc env lkenv lps ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr Δ lam
-          (VExpr.lams doms r')) → Q (lam, ()) m') →
+    LiveExprIn H r rE → lkExprLC rE → TrExprS env lkenv lps Δn rE r' →
+    (∀ lam H' m', LkHeapLe H H' → invH H' fr Δn lps k m' →
+      (lam ≠ 0#64 → denVOfLcH env lkenv lps H' Δ lam (VExpr.lams doms r')) → Q (lam, ()) m') →
     Γext "lk_lctx_mk_lambda" [i64, i64, i64, i64, i64, i32] t1
       (rt, tc + 8#64, num, fvars, r, 0#32, ()) m Q (fun _ _ _ _ => False)
-  lctxValidateFvars_ok : ∀ frBase fr Δ lps k num fvars cap (ptrs : List (BitVec 64)) m
+  lctxValidateFvars_ok : ∀ H frBase fr Δ lps k num fvars cap (ptrs : List (BitVec 64)) m
       (Q : Post [i32]),
-    objVecFrame frBase fvars cap ptrs fr → num.toNat = ptrs.length → inv fr Δ lps k m →
-    (∀ ok m', inv fr Δ lps k m' → Q (ok, ()) m') →
+    objVecFrame frBase fvars cap ptrs fr → num.toNat = ptrs.length → invH H fr Δ lps k m →
+    (∀ ok m', invH H fr Δ lps k m' → Q (ok, ()) m') →
     Γext "lk_lctx_validate_fvars" t3 [i32] (tc + 8#64, num, fvars, ()) m Q (fun _ _ _ _ => False)
-  envFind_ok : ∀ fr Δ lps k nm nmN m (Q : Post t1), inv fr Δ lps k m →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).name nm nmN →
-    (∀ ci m', inv fr Δ lps k m' →
-      (ci ≠ 0#64 → ∃ cval, lkenv.find? nmN = some cval ∧ (toTcStructDenUnion Reach).cinfo ci cval) →
-      Q (ci, ()) m') →
+  -- Environment / ConstInfo / InductVal / CtorVal / RecVal externs at CURRENT heap `H`
+  envFind_ok : ∀ H fr Δ lps k nm nmN m (Q : Post t1), invH H fr Δ lps k m →
+    LiveNameIn H nm nmN →
+    (∀ ci H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (ci ≠ 0#64 → ∃ cval, lkenv.find? nmN = some cval ∧ LiveCInfoIn H' ci cval) → Q (ci, ()) m') →
     Γext "lk_env_find_rt" t4 t1 (rt, pool, envP, nm, ()) m Q (fun _ _ _ _ => False)
-  cinfoIsInduct_ok : ∀ fr Δ lps k ci cval m (Q : Post [i32]), inv fr Δ lps k m →
-    (toTcStructDenUnion Reach).cinfo ci cval →
-    (∀ r m', inv fr Δ lps k m' → (r ≠ 0#32 ↔ ∃ iv, cval = .inductInfo iv) → Q (r, ()) m') →
+  cinfoIsInduct_ok : ∀ H fr Δ lps k ci cval m (Q : Post [i32]), invH H fr Δ lps k m →
+    LiveCInfoIn H ci cval →
+    (∀ r m', invH H fr Δ lps k m' → (r ≠ 0#32 ↔ ∃ iv, cval = .inductInfo iv) → Q (r, ()) m') →
     Γext "lk_cinfo_is_induct" t1 [i32] (ci, ()) m Q (fun _ _ _ _ => False)
-  cinfoIsCtor_ok : ∀ fr Δ lps k ci cval m (Q : Post [i32]), inv fr Δ lps k m →
-    (toTcStructDenUnion Reach).cinfo ci cval →
-    (∀ r m', inv fr Δ lps k m' → (r ≠ 0#32 ↔ ∃ cv, cval = .ctorInfo cv) → Q (r, ()) m') →
+  cinfoIsCtor_ok : ∀ H fr Δ lps k ci cval m (Q : Post [i32]), invH H fr Δ lps k m →
+    LiveCInfoIn H ci cval →
+    (∀ r m', invH H fr Δ lps k m' → (r ≠ 0#32 ↔ ∃ cv, cval = .ctorInfo cv) → Q (r, ()) m') →
     Γext "lk_cinfo_is_ctor" t1 [i32] (ci, ()) m Q (fun _ _ _ _ => False)
-  cinfoIsRec_ok : ∀ fr Δ lps k ci cval m (Q : Post [i32]), inv fr Δ lps k m →
-    (toTcStructDenUnion Reach).cinfo ci cval →
-    (∀ r m', inv fr Δ lps k m' → (r ≠ 0#32 ↔ ∃ rv, cval = .recInfo rv) → Q (r, ()) m') →
+  cinfoIsRec_ok : ∀ H fr Δ lps k ci cval m (Q : Post [i32]), invH H fr Δ lps k m →
+    LiveCInfoIn H ci cval →
+    (∀ r m', invH H fr Δ lps k m' → (r ≠ 0#32 ↔ ∃ rv, cval = .recInfo rv) → Q (r, ()) m') →
     Γext "lk_cinfo_is_rec" t1 [i32] (ci, ()) m Q (fun _ _ _ _ => False)
-  cinfoVal_ok : ∀ fr Δ lps k ci cval m (Q : Post t1), inv fr Δ lps k m →
-    (toTcStructDenUnion Reach).cinfo ci cval →
-    (∀ v m', inv fr Δ lps k m' →
-      (∀ iv, cval = .inductInfo iv → (toTcStructDenUnion Reach).inductVal v iv) →
-      (∀ cv, cval = .ctorInfo cv → (toTcStructDenUnion Reach).ctorVal v cv) →
-      (∀ rv, cval = .recInfo rv → (toTcStructDenUnion Reach).recVal v rv) → Q (v, ()) m') →
+  cinfoVal_ok : ∀ H fr Δ lps k ci cval m (Q : Post t1), invH H fr Δ lps k m →
+    LiveCInfoIn H ci cval →
+    (∀ v m', invH H fr Δ lps k m' →
+      (∀ iv, cval = .inductInfo iv → LiveInductValIn H v iv) →
+      (∀ cv, cval = .ctorInfo cv → LiveCtorValIn H v cv) →
+      (∀ rv, cval = .recInfo rv → LiveRecValIn H v rv) → Q (v, ()) m') →
     Γext "lk_cinfo_val" t1 t1 (ci, ()) m Q (fun _ _ _ _ => False)
-  cinfoType_ok : ∀ fr Δ lps k ci cval m (Q : Post t1), inv fr Δ lps k m →
-    (toTcStructDenUnion Reach).cinfo ci cval →
-    (∀ ty m', inv fr Δ lps k m' →
-      ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr ty cval.toConstantVal.type → Q (ty, ()) m') →
+  cinfoType_ok : ∀ H fr Δ lps k ci cval m (Q : Post t1), invH H fr Δ lps k m →
+    LiveCInfoIn H ci cval →
+    (∀ ty m', invH H fr Δ lps k m' → LiveExprIn H ty cval.toConstantVal.type → Q (ty, ()) m') →
     Γext "lk_cinfo_type" t1 t1 (ci, ()) m Q (fun _ _ _ _ => False)
-  cinfoLparams_ok : ∀ fr Δ lps k ci cval m (Q : Post t1), inv fr Δ lps k m →
-    (toTcStructDenUnion Reach).cinfo ci cval →
-    (∀ lp m', inv fr Δ lps k m' →
-      ((lkConcreteHeapDen rt).toTcDenUnion Reach).lps lp cval.toConstantVal.levelParams →
+  cinfoLparams_ok : ∀ H fr Δ lps k ci cval m (Q : Post t1), invH H fr Δ lps k m →
+    LiveCInfoIn H ci cval →
+    (∀ lp m', invH H fr Δ lps k m' → LiveLpsIn H lp cval.toConstantVal.levelParams →
       Q (lp, ()) m') →
     Γext "lk_cinfo_lparams" t1 t1 (ci, ()) m Q (fun _ _ _ _ => False)
-  inductHasEta_ok : ∀ fr Δ lps k iv (ivV : LkInductiveVal) m (Q : Post [i32]), inv fr Δ lps k m →
-    (toTcStructDenUnion Reach).inductVal iv ivV →
-    (∀ r m', inv fr Δ lps k m' → (r ≠ 0#32 ↔ ivV.hasEta = true) → Q (r, ()) m') →
+  inductHasEta_ok : ∀ H fr Δ lps k iv (ivV : LkInductiveVal) m (Q : Post [i32]),
+    invH H fr Δ lps k m → LiveInductValIn H iv ivV →
+    (∀ r m', invH H fr Δ lps k m' → (r ≠ 0#32 ↔ ivV.hasEta = true) → Q (r, ()) m') →
     Γext "lk_induct_val_has_eta" t1 [i32] (iv, ()) m Q (fun _ _ _ _ => False)
-  inductCtors_ok : ∀ fr Δ lps k iv (ivV : LkInductiveVal) m (Q : Post t1), inv fr Δ lps k m →
-    (toTcStructDenUnion Reach).inductVal iv ivV →
-    (∀ ctors m', inv fr Δ lps k m' →
-      ((lkConcreteHeapDen rt).toTcDenUnion Reach).lps ctors ivV.ctors →
+  inductCtors_ok : ∀ H fr Δ lps k iv (ivV : LkInductiveVal) m (Q : Post t1), invH H fr Δ lps k m →
+    LiveInductValIn H iv ivV →
+    (∀ ctors m', invH H fr Δ lps k m' → LiveLpsIn H ctors ivV.ctors →
       (ctors ≠ 0#64 → (ctors &&& 1#64) = 0#64 → ivV.ctors ≠ []) → Q (ctors, ()) m') →
     Γext "lk_induct_val_ctors" t1 t1 (iv, ()) m Q (fun _ _ _ _ => False)
-  listHead_ctor_ok : ∀ fr Δ lps k ctors (nms : List LkName) m (Q : Post t1), inv fr Δ lps k m →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).lps ctors nms → nms ≠ [] →
-    (∀ nm m', inv fr Δ lps k m' →
-      (∃ c0, nms = c0 :: nms.tail ∧ ((lkConcreteHeapDen rt).toTcDenUnion Reach).name nm c0) →
-      Q (nm, ()) m') →
+  listHead_ctor_ok : ∀ H fr Δ lps k ctors (nms : List LkName) m (Q : Post t1),
+    invH H fr Δ lps k m → LiveLpsIn H ctors nms → nms ≠ [] →
+    (∀ nm m', invH H fr Δ lps k m' →
+      (∃ c0, nms = c0 :: nms.tail ∧ LiveNameIn H nm c0) → Q (nm, ()) m') →
     Γext "lk_list_head" t1 t1 (ctors, ()) m Q (fun _ _ _ _ => False)
-  ctorInduct_ok : ∀ fr Δ lps k cv (cvV : LkConstructorVal) m (Q : Post t1), inv fr Δ lps k m →
-    (toTcStructDenUnion Reach).ctorVal cv cvV →
-    (∀ indNm m', inv fr Δ lps k m' →
-      ((lkConcreteHeapDen rt).toTcDenUnion Reach).name indNm cvV.induct → Q (indNm, ()) m') →
+  ctorInduct_ok : ∀ H fr Δ lps k cv (cvV : LkConstructorVal) m (Q : Post t1), invH H fr Δ lps k m →
+    LiveCtorValIn H cv cvV →
+    (∀ indNm m', invH H fr Δ lps k m' → LiveNameIn H indNm cvV.induct → Q (indNm, ()) m') →
     Γext "lk_ctor_val_induct" t1 t1 (cv, ()) m Q (fun _ _ _ _ => False)
-  ctorNparams_ok : ∀ fr Δ lps k cv (cvV : LkConstructorVal) m (Q : Post t1), inv fr Δ lps k m →
-    (toTcStructDenUnion Reach).ctorVal cv cvV →
-    (∀ npRaw m', inv fr Δ lps k m' →
-      ((lkConcreteHeapDen rt).toTcDenUnion Reach).nat npRaw cvV.numParams → Q (npRaw, ()) m') →
+  ctorNparams_ok : ∀ H fr Δ lps k cv (cvV : LkConstructorVal) m (Q : Post t1),
+    invH H fr Δ lps k m → LiveCtorValIn H cv cvV →
+    (∀ npRaw m', invH H fr Δ lps k m' → LiveNatIn H npRaw cvV.numParams → Q (npRaw, ()) m') →
     Γext "lk_ctor_val_nparams" t1 t1 (cv, ()) m Q (fun _ _ _ _ => False)
-  ctorNfields_ok : ∀ fr Δ lps k cv (cvV : LkConstructorVal) m (Q : Post t1), inv fr Δ lps k m →
-    (toTcStructDenUnion Reach).ctorVal cv cvV →
-    (∀ nfRaw m', inv fr Δ lps k m' →
-      ((lkConcreteHeapDen rt).toTcDenUnion Reach).nat nfRaw cvV.numFields → Q (nfRaw, ()) m') →
+  ctorNfields_ok : ∀ H fr Δ lps k cv (cvV : LkConstructorVal) m (Q : Post t1),
+    invH H fr Δ lps k m → LiveCtorValIn H cv cvV →
+    (∀ nfRaw m', invH H fr Δ lps k m' → LiveNatIn H nfRaw cvV.numFields → Q (nfRaw, ()) m') →
     Γext "lk_ctor_val_nfields" t1 t1 (cv, ()) m Q (fun _ _ _ _ => False)
-  natToU64Sat_ok : ∀ fr Δ lps k nRaw n m (Q : Post t1), inv fr Δ lps k m →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).nat nRaw n →
-    (∀ v m', inv fr Δ lps k m' → v.toNat = min n (2 ^ 64 - 1) → Q (v, ()) m') →
+  natToU64Sat_ok : ∀ H fr Δ lps k nRaw n m (Q : Post t1), invH H fr Δ lps k m →
+    LiveNatIn H nRaw n →
+    (∀ v m', invH H fr Δ lps k m' → v.toNat = min n (2 ^ 64 - 1) → Q (v, ()) m') →
     Γext "lk_nat_to_u64_sat" t1 t1 (nRaw, ()) m Q (fun _ _ _ _ => False)
-  recMajIdx_ok : ∀ fr Δ lps k rv (rvV : LkRecursorVal) m (Q : Post t1), inv fr Δ lps k m →
-    (toTcStructDenUnion Reach).recVal rv rvV → (∀ v m', inv fr Δ lps k m' → Q (v, ()) m') →
+  recMajIdx_ok : ∀ H fr Δ lps k rv (rvV : LkRecursorVal) m (Q : Post t1), invH H fr Δ lps k m →
+    LiveRecValIn H rv rvV → (∀ v m', invH H fr Δ lps k m' → Q (v, ()) m') →
     Γext "lk_rec_val_get_major_idx" t1 t1 (rv, ()) m Q (fun _ _ _ _ => False)
-  recIsK_ok : ∀ fr Δ lps k rv (rvV : LkRecursorVal) m (Q : Post [i32]), inv fr Δ lps k m →
-    (toTcStructDenUnion Reach).recVal rv rvV → (∀ v m', inv fr Δ lps k m' → Q (v, ()) m') →
+  recIsK_ok : ∀ H fr Δ lps k rv (rvV : LkRecursorVal) m (Q : Post [i32]), invH H fr Δ lps k m →
+    LiveRecValIn H rv rvV → (∀ v m', invH H fr Δ lps k m' → Q (v, ()) m') →
     Γext "lk_rec_val_k" t1 [i32] (rv, ()) m Q (fun _ _ _ _ => False)
-  recMajInd_ok : ∀ fr Δ lps k rv (rvV : LkRecursorVal) m (Q : Post t1), inv fr Δ lps k m →
-    (toTcStructDenUnion Reach).recVal rv rvV →
-    (∀ indNm m', inv fr Δ lps k m' →
-      (∃ nmN, ((lkConcreteHeapDen rt).toTcDenUnion Reach).name indNm nmN) → Q (indNm, ()) m') →
+  recMajInd_ok : ∀ H fr Δ lps k rv (rvV : LkRecursorVal) m (Q : Post t1), invH H fr Δ lps k m →
+    LiveRecValIn H rv rvV →
+    (∀ indNm m', invH H fr Δ lps k m' → (∃ nmN, LiveNameIn H indNm nmN) → Q (indNm, ()) m') →
     Γext "lk_rec_val_get_major_induct" t1 t1 (rv, ()) m Q (fun _ _ _ _ => False)
-  instLparams_ok : ∀ fr Δ lps k cTy0 cTyE cLps lpsN hLvls ls m (Q : Post t1), inv fr Δ lps k m →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr cTy0 cTyE →
-    ((lkConcreteHeapDen rt).toTcDenUnion Reach).lps cLps lpsN →
-    (toTcStructDenUnion Reach).levelList hLvls ls →
-    (∀ ct m', inv fr Δ lps k m' →
-      (ct ≠ 0#64 →
-        ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr ct (cTyE.instantiateLParamsPure lpsN ls)) →
-      Q (ct, ()) m') →
+  instLparams_ok : ∀ H fr Δ lps k cTy0 cTyE cLps lpsN hLvls ls m (Q : Post t1),
+    invH H fr Δ lps k m → LiveExprIn H cTy0 cTyE → LiveLpsIn H cLps lpsN →
+    LiveLevelListIn H hLvls ls →
+    (∀ ct H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (ct ≠ 0#64 → LiveExprIn H' ct (cTyE.instantiateLParamsPure lpsN ls)) → Q (ct, ()) m') →
     Γext "lk_expr_instantiate_lparams" t5 t1 (rt, pool, cTy0, cLps, hLvls, ()) m Q
       (fun _ _ _ _ => False)
 
-/-- **Genuine `UnivHeapDen` + Compiled-C0 `TcDefEqStructLower` Constructor:**
-Discharges `denE_func`, `denE_ne_zero`, `denE_app_inv`, `liveObj_*`, `tag_expr_ok`, `ctorGet_ok`,
+/-- Remaining heap-indexed `Core`/`Env`/`LocalCtx` externs NOT directly discharged by the 8 real
+compiled C0 specs wired in `mkTcDefEqStructLowerH_of_univHeap` (`lkObjTagSpec`, `lkCtorGetSpec`,
+`lkTcVecNextCapSpec`, `lkTcU64VecAllocSpec` fresh + grow, `lkTcU64VecFillFwdSpec`,
+`lkTcU64VecFreeSpec`, `lkTcObjVecFreeSpec`, `lkTcMkAppSliceSpec`). -/
+structure UnivHeapTcExtraExternsH (env : SpecVEnv) (lkenv : LkEnv)
+    (tc rt st pool envP : BitVec 64)
+    (invH : LkHeapMap → TcFrame → VLCtx → List LkName → Nat → Mem 64 → Prop)
+    (Γext : Env) : Prop where
+  inv_mono : ∀ {H fr Δ lps k1 k2 m}, k1 ≤ k2 → invH H fr Δ lps k1 m → invH H fr Δ lps k2 m
+  inv_ctx_wf : ∀ H fr Δ lps k m, invH H fr Δ lps k m → env.CtxWF lps.length Δ.toVCtx
+  inv_frame_sep : ∀ {H fr Δ lps k m}, invH H fr Δ lps k m →
+    ∃ Core, (Core ⋆ fr.mem) m ∧
+      ∀ (F' : Mem 64 → Prop) m', (Core ⋆ F') m' → invH H ⟨fr.allocs, F'⟩ Δ lps k m'
+  inv_ptrs : ∀ H fr Δ lps k m, invH H fr Δ lps k m →
+    (∃ R1, (cell64 tc st ⋆ R1) m) ∧ (∃ R2, (cell64 st rt ⋆ R2) m) ∧
+    (∃ R3, (cell64 (st + 8#64) pool ⋆ R3) m) ∧ (∃ R4, (cell64 (st + 16#64) envP ⋆ R4) m)
+  inv_err : ∀ H fr Δ lps k m, invH H fr Δ lps k m →
+    ∃ err R, (cell (t := i32) (tc + 72#64) err ⋆ R) m
+  inv_lctx_save : ∀ H fr Δ lps k m, invH H fr Δ lps k m →
+    ∃ sh sn R, LkLiveObjAtH H sh ∧
+      (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R) m ∧
+      ∀ H' fr' Δ' k' m', LkHeapLeOn (fun p => p = sh) H H' → invH H' fr' Δ' lps k' m' →
+        ∃ cur oldN R', LkLiveObjAtH H' cur ∧
+          (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
+          ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
+            invH H' fr' Δ lps k' m''
+  inc_ok : ∀ H fr Δ lps k o m (Q : Post []), invH H fr Δ lps k m → LkLiveObjAtH H o →
+    (∀ H' m', LkHeapLe H H' → invH H' fr Δ lps k m' → Q () m') →
+    Γext "lk_inc" t1 [] (o, ()) m Q (fun _ _ _ _ => False)
+  dec_ok : ∀ H (S : BitVec 64 → Prop) fr Δ lps k o m (Q : Post [i32]),
+    invH H fr Δ lps k m → LiveFootprintH H S → LkLiveObjAtH H o →
+    (∀ r H' m', LkHeapLeOn S H H' → invH H' fr Δ lps k m' → Q r m') →
+    Γext "lk_dec" t2 [i32] (rt, o, ()) m Q (fun _ _ _ _ => False)
+  setErr_ok : ∀ H fr Δ lps k c e1 e2 nm m (Q : Post []), invH H fr Δ lps k m →
+    (∀ m', invH H fr Δ lps k m' → Q () m') →
+    Γext "lk_tc_set_err" [i64, i32, i64, i64, i64] [] (tc, c, e1, e2, nm, ()) m Q
+      (fun _ _ _ _ => False)
+  binderInfo_ok : ∀ H fr Δ lps k e eE m (Q : Post [i32]), invH H fr Δ lps k m →
+    LiveExprIn H e eE → IsBinderExpr eE →
+    (∀ bi m', invH H fr Δ lps k m' →
+      (∀ nm d b biE, eE = .forallE nm d b biE → bi = biE.toU8.setWidth 32) →
+      (∀ nm d b biE, eE = .lam nm d b biE → bi = biE.toU8.setWidth 32) → Q (bi, ()) m') →
+    Γext "lk_expr_binder_info" t1 [i32] (e, ()) m Q (fun _ _ _ _ => False)
+  hasLooseBvars_ok : ∀ H fr Δ lps k e eE m (Q : Post [i32]), invH H fr Δ lps k m →
+    LiveExprIn H e eE →
+    (∀ r m', invH H fr Δ lps k m' → (r = 0#32 → lkExprLC eE) → Q (r, ()) m') →
+    Γext "lk_expr_has_loose_bvars" t1 [i32] (e, ()) m Q (fun _ _ _ _ => False)
+  exprEqv_ok : ∀ H fr Δ lps k a b aE bE m (Q : Post [i32]), invH H fr Δ lps k m →
+    LiveExprIn H a aE → LiveExprIn H b bE →
+    (∀ r H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (r ≠ 2#32 → r ≠ 0#32 → aE.eqv bE = true) → Q (r, ()) m') →
+    Γext "lk_expr_eqv" t4 [i32] (rt, pool, a, b, ()) m Q (fun _ _ _ _ => False)
+  box_ok : ∀ H fr Δ lps k n m (Q : Post t1), invH H fr Δ lps k m → n.toNat < 2 ^ 63 →
+    (∀ bx m', invH H fr Δ lps k m' → LiveNatIn H bx n.toNat → Q (bx, ()) m') →
+    Γext "lk_box" t1 t1 (n, ()) m Q (fun _ _ _ _ => False)
+  mkBvar_ok : ∀ H fr Δ lps k bx n m (Q : Post t1), invH H fr Δ lps k m → LiveNatIn H bx n →
+    (∀ r H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (r ≠ 0#64 → LiveExprIn H' r (.bvar n)) → Q (r, ()) m') →
+    Γext "lk_expr_mk_bvar" t2 t1 (rt, bx, ()) m Q (fun _ _ _ _ => False)
+  mkApp_ok : ∀ H fr Δ lps k f a fE aE m (Q : Post t1), invH H fr Δ lps k m →
+    LiveExprIn H f fE → LiveExprIn H a aE →
+    (∀ r H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (r ≠ 0#64 → LiveExprIn H' r (.app fE aE)) → Q (r, ()) m') →
+    Γext "lk_expr_mk_app" t3 t1 (rt, f, a, ()) m Q (fun _ _ _ _ => False)
+  mkLam_ok : ∀ H fr Δ lps k bn bd body bi nm dE bE biE m (Q : Post t1), invH H fr Δ lps k m →
+    LiveNameIn H bn nm → LiveExprIn H bd dE → LiveExprIn H body bE → bi = biE.toU8.setWidth 32 →
+    (∀ r H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (r ≠ 0#64 → LiveExprIn H' r (.lam nm dE bE biE)) → Q (r, ()) m') →
+    Γext "lk_expr_mk_lam" [i64, i64, i64, i64, i32] t1 (rt, bn, bd, body, bi, ()) m Q
+      (fun _ _ _ _ => False)
+  mkProj_ok : ∀ H fr Δ lps k sn bx e snN idx eE m (Q : Post t1), invH H fr Δ lps k m →
+    LiveNameIn H sn snN → LiveNatIn H bx idx → LiveExprIn H e eE →
+    (∀ r H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (r ≠ 0#64 → LiveExprIn H' r (.proj snN idx eE)) → Q (r, ()) m') →
+    Γext "lk_expr_mk_proj" t4 t1 (rt, sn, bx, e, ()) m Q (fun _ _ _ _ => False)
+  mkDontCare_ok : ∀ H fr Δ lps k m (Q : Post t1), invH H fr Δ lps k m →
+    (∀ r H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (r ≠ 0#64 → ∃ dcE, LiveExprIn H' r dcE ∧ lkExprLC dcE) → Q (r, ()) m') →
+    Γext "lk_tc_mk_dont_care" t1 t1 (rt, ()) m Q (fun _ _ _ _ => False)
+  getAppFn_ok : ∀ H fr Δ lps k e eE m (Q : Post t1), invH H fr Δ lps k m → LiveExprIn H e eE →
+    (∀ sf m', invH H fr Δ lps k m' →
+      (∃ (fnE : LkExpr) (args : List LkExpr), eE = args.foldl .app fnE ∧
+        (∀ f a, fnE ≠ .app f a) ∧ LiveExprIn H sf fnE) → Q (sf, ()) m') →
+    Γext "lk_expr_get_app_fn" t1 t1 (e, ()) m Q (fun _ _ _ _ => False)
+  getAppNumArgs_ok : ∀ H fr Δ lps k e eE m (Q : Post t1), invH H fr Δ lps k m →
+    LiveExprIn H e eE →
+    (∀ n m', invH H fr Δ lps k m' →
+      (∃ (fnE : LkExpr) (args : List LkExpr), eE = args.foldl .app fnE ∧
+        (∀ f a, fnE ≠ .app f a) ∧ n.toNat = args.length ∧ 8 * args.length < 2 ^ 64) →
+      Q (n, ()) m') →
+    Γext "lk_expr_get_app_num_args" t1 t1 (e, ()) m Q (fun _ _ _ _ => False)
+  mkCdeclFresh_ok : ∀ H fr Δ lps k bn nmN bd bi dE d' u m (Q : Post t1), invH H fr Δ lps k m →
+    LiveNameIn H bn nmN → LiveExprIn H bd dE → lkExprLC dE →
+    TrExprS env lkenv lps Δ dE d' → env.HasType lps.length Δ.toVCtx d' (.sort u) →
+    (∀ fv H' m', LkHeapLe H H' →
+      ((fv = 0#64 ∧ invH H' fr Δ lps k m') ∨
+       (fv ≠ 0#64 ∧ ∃ fid, vLCtxFreshFVar Δ fid ∧ LiveExprIn H' fv (.fvar fid) ∧
+         invH H' fr (Δ.pushLam (some fid) d') lps k m')) → Q (fv, ()) m') →
+    Γext "lk_lctx_mk_cdecl_fresh" [i64, i64, i64, i64, i64, i32] t1
+      (rt, tc + 8#64, st + 24#64, bn, bd, bi, ()) m Q (fun _ _ _ _ => False)
+  inst1_ok : ∀ H fr Δ lps k e a eE aE m (Q : Post t1), invH H fr Δ lps k m →
+    LiveExprIn H e eE → LiveExprIn H a aE →
+    (∀ r H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (r ≠ 0#64 → LiveExprIn H' r (eE.instantiatePure 0 [aE] false)) → Q (r, ()) m') →
+    Γext "lk_expr_instantiate1" t3 t1 (rt, e, a, ()) m Q (fun _ _ _ _ => False)
+  instRev_objVec_ok : ∀ H frBase fr Δ lps k e eE sz data cap (ptrs : List (BitVec 64))
+      (substEs : List LkExpr) m (Q : Post t1),
+    objVecFrame frBase data cap ptrs fr → invH H fr Δ lps k m →
+    LiveExprIn H e eE → sz.toNat = ptrs.length → ∀ (hlen : ptrs.length = substEs.length),
+    (∀ (i : Nat) (hi : i < ptrs.length), LiveExprIn H ptrs[i] (substEs[i]'(by omega))) →
+    (∀ r H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (r ≠ 0#64 → LiveExprIn H' r (eE.instantiatePure 0 substEs true)) → Q (r, ()) m') →
+    Γext "lk_expr_instantiate_rev" t4 t1 (rt, e, sz, data, ()) m Q (fun _ _ _ _ => False)
+  instRev_u64Vec_ok : ∀ H frBase fr Δ lps k e eE sz data (ptrs : List (BitVec 64))
+      (substEs : List LkExpr) m (Q : Post t1),
+    u64VecFrame frBase data ptrs fr → invH H fr Δ lps k m →
+    LiveExprIn H e eE → sz.toNat = ptrs.length → ∀ (hlen : ptrs.length = substEs.length),
+    (∀ (i : Nat) (hi : i < ptrs.length), LiveExprIn H ptrs[i] (substEs[i]'(by omega))) →
+    (∀ r H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (r ≠ 0#64 → LiveExprIn H' r (eE.instantiatePure 0 substEs true)) → Q (r, ()) m') →
+    Γext "lk_expr_instantiate_rev" t4 t1 (rt, e, sz, data, ()) m Q (fun _ _ _ _ => False)
+  lctxMkLambda_ok : ∀ H frBase fr Δ Δn lps k num fvars cap (ptrs : List (BitVec 64))
+      (fids : List LkName) (doms : List VExpr) r rE r' m (Q : Post t1),
+    objVecFrame frBase fvars cap ptrs fr → invH H fr Δn lps k m →
+    num.toNat = ptrs.length → ∀ (hlen : ptrs.length = fids.length),
+    (∀ (i : Nat) (hi : i < ptrs.length), LiveExprIn H ptrs[i] (.fvar (fids[i]'(by omega)))) →
+    VLCtxPushFVars Δ fids doms Δn →
+    LiveExprIn H r rE → lkExprLC rE → TrExprS env lkenv lps Δn rE r' →
+    (∀ lam H' m', LkHeapLe H H' → invH H' fr Δn lps k m' →
+      (lam ≠ 0#64 → denVOfLcH env lkenv lps H' Δ lam (VExpr.lams doms r')) → Q (lam, ()) m') →
+    Γext "lk_lctx_mk_lambda" [i64, i64, i64, i64, i64, i32] t1
+      (rt, tc + 8#64, num, fvars, r, 0#32, ()) m Q (fun _ _ _ _ => False)
+  lctxValidateFvars_ok : ∀ H frBase fr Δ lps k num fvars cap (ptrs : List (BitVec 64)) m
+      (Q : Post [i32]),
+    objVecFrame frBase fvars cap ptrs fr → num.toNat = ptrs.length → invH H fr Δ lps k m →
+    (∀ ok m', invH H fr Δ lps k m' → Q (ok, ()) m') →
+    Γext "lk_lctx_validate_fvars" t3 [i32] (tc + 8#64, num, fvars, ()) m Q (fun _ _ _ _ => False)
+  envFind_ok : ∀ H fr Δ lps k nm nmN m (Q : Post t1), invH H fr Δ lps k m →
+    LiveNameIn H nm nmN →
+    (∀ ci H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (ci ≠ 0#64 → ∃ cval, lkenv.find? nmN = some cval ∧ LiveCInfoIn H' ci cval) → Q (ci, ()) m') →
+    Γext "lk_env_find_rt" t4 t1 (rt, pool, envP, nm, ()) m Q (fun _ _ _ _ => False)
+  cinfoIsInduct_ok : ∀ H fr Δ lps k ci cval m (Q : Post [i32]), invH H fr Δ lps k m →
+    LiveCInfoIn H ci cval →
+    (∀ r m', invH H fr Δ lps k m' → (r ≠ 0#32 ↔ ∃ iv, cval = .inductInfo iv) → Q (r, ()) m') →
+    Γext "lk_cinfo_is_induct" t1 [i32] (ci, ()) m Q (fun _ _ _ _ => False)
+  cinfoIsCtor_ok : ∀ H fr Δ lps k ci cval m (Q : Post [i32]), invH H fr Δ lps k m →
+    LiveCInfoIn H ci cval →
+    (∀ r m', invH H fr Δ lps k m' → (r ≠ 0#32 ↔ ∃ cv, cval = .ctorInfo cv) → Q (r, ()) m') →
+    Γext "lk_cinfo_is_ctor" t1 [i32] (ci, ()) m Q (fun _ _ _ _ => False)
+  cinfoIsRec_ok : ∀ H fr Δ lps k ci cval m (Q : Post [i32]), invH H fr Δ lps k m →
+    LiveCInfoIn H ci cval →
+    (∀ r m', invH H fr Δ lps k m' → (r ≠ 0#32 ↔ ∃ rv, cval = .recInfo rv) → Q (r, ()) m') →
+    Γext "lk_cinfo_is_rec" t1 [i32] (ci, ()) m Q (fun _ _ _ _ => False)
+  cinfoVal_ok : ∀ H fr Δ lps k ci cval m (Q : Post t1), invH H fr Δ lps k m →
+    LiveCInfoIn H ci cval →
+    (∀ v m', invH H fr Δ lps k m' →
+      (∀ iv, cval = .inductInfo iv → LiveInductValIn H v iv) →
+      (∀ cv, cval = .ctorInfo cv → LiveCtorValIn H v cv) →
+      (∀ rv, cval = .recInfo rv → LiveRecValIn H v rv) → Q (v, ()) m') →
+    Γext "lk_cinfo_val" t1 t1 (ci, ()) m Q (fun _ _ _ _ => False)
+  cinfoType_ok : ∀ H fr Δ lps k ci cval m (Q : Post t1), invH H fr Δ lps k m →
+    LiveCInfoIn H ci cval →
+    (∀ ty m', invH H fr Δ lps k m' → LiveExprIn H ty cval.toConstantVal.type → Q (ty, ()) m') →
+    Γext "lk_cinfo_type" t1 t1 (ci, ()) m Q (fun _ _ _ _ => False)
+  cinfoLparams_ok : ∀ H fr Δ lps k ci cval m (Q : Post t1), invH H fr Δ lps k m →
+    LiveCInfoIn H ci cval →
+    (∀ lp m', invH H fr Δ lps k m' → LiveLpsIn H lp cval.toConstantVal.levelParams →
+      Q (lp, ()) m') →
+    Γext "lk_cinfo_lparams" t1 t1 (ci, ()) m Q (fun _ _ _ _ => False)
+  inductHasEta_ok : ∀ H fr Δ lps k iv (ivV : LkInductiveVal) m (Q : Post [i32]),
+    invH H fr Δ lps k m → LiveInductValIn H iv ivV →
+    (∀ r m', invH H fr Δ lps k m' → (r ≠ 0#32 ↔ ivV.hasEta = true) → Q (r, ()) m') →
+    Γext "lk_induct_val_has_eta" t1 [i32] (iv, ()) m Q (fun _ _ _ _ => False)
+  inductCtors_ok : ∀ H fr Δ lps k iv (ivV : LkInductiveVal) m (Q : Post t1), invH H fr Δ lps k m →
+    LiveInductValIn H iv ivV →
+    (∀ ctors m', invH H fr Δ lps k m' → LiveLpsIn H ctors ivV.ctors →
+      (ctors ≠ 0#64 → (ctors &&& 1#64) = 0#64 → ivV.ctors ≠ []) → Q (ctors, ()) m') →
+    Γext "lk_induct_val_ctors" t1 t1 (iv, ()) m Q (fun _ _ _ _ => False)
+  listHead_ctor_ok : ∀ H fr Δ lps k ctors (nms : List LkName) m (Q : Post t1),
+    invH H fr Δ lps k m → LiveLpsIn H ctors nms → nms ≠ [] →
+    (∀ nm m', invH H fr Δ lps k m' →
+      (∃ c0, nms = c0 :: nms.tail ∧ LiveNameIn H nm c0) → Q (nm, ()) m') →
+    Γext "lk_list_head" t1 t1 (ctors, ()) m Q (fun _ _ _ _ => False)
+  ctorInduct_ok : ∀ H fr Δ lps k cv (cvV : LkConstructorVal) m (Q : Post t1), invH H fr Δ lps k m →
+    LiveCtorValIn H cv cvV →
+    (∀ indNm m', invH H fr Δ lps k m' → LiveNameIn H indNm cvV.induct → Q (indNm, ()) m') →
+    Γext "lk_ctor_val_induct" t1 t1 (cv, ()) m Q (fun _ _ _ _ => False)
+  ctorNparams_ok : ∀ H fr Δ lps k cv (cvV : LkConstructorVal) m (Q : Post t1),
+    invH H fr Δ lps k m → LiveCtorValIn H cv cvV →
+    (∀ npRaw m', invH H fr Δ lps k m' → LiveNatIn H npRaw cvV.numParams → Q (npRaw, ()) m') →
+    Γext "lk_ctor_val_nparams" t1 t1 (cv, ()) m Q (fun _ _ _ _ => False)
+  ctorNfields_ok : ∀ H fr Δ lps k cv (cvV : LkConstructorVal) m (Q : Post t1),
+    invH H fr Δ lps k m → LiveCtorValIn H cv cvV →
+    (∀ nfRaw m', invH H fr Δ lps k m' → LiveNatIn H nfRaw cvV.numFields → Q (nfRaw, ()) m') →
+    Γext "lk_ctor_val_nfields" t1 t1 (cv, ()) m Q (fun _ _ _ _ => False)
+  natToU64Sat_ok : ∀ H fr Δ lps k nRaw n m (Q : Post t1), invH H fr Δ lps k m →
+    LiveNatIn H nRaw n →
+    (∀ v m', invH H fr Δ lps k m' → v.toNat = min n (2 ^ 64 - 1) → Q (v, ()) m') →
+    Γext "lk_nat_to_u64_sat" t1 t1 (nRaw, ()) m Q (fun _ _ _ _ => False)
+  recMajIdx_ok : ∀ H fr Δ lps k rv (rvV : LkRecursorVal) m (Q : Post t1), invH H fr Δ lps k m →
+    LiveRecValIn H rv rvV → (∀ v m', invH H fr Δ lps k m' → Q (v, ()) m') →
+    Γext "lk_rec_val_get_major_idx" t1 t1 (rv, ()) m Q (fun _ _ _ _ => False)
+  recIsK_ok : ∀ H fr Δ lps k rv (rvV : LkRecursorVal) m (Q : Post [i32]), invH H fr Δ lps k m →
+    LiveRecValIn H rv rvV → (∀ v m', invH H fr Δ lps k m' → Q (v, ()) m') →
+    Γext "lk_rec_val_k" t1 [i32] (rv, ()) m Q (fun _ _ _ _ => False)
+  recMajInd_ok : ∀ H fr Δ lps k rv (rvV : LkRecursorVal) m (Q : Post t1), invH H fr Δ lps k m →
+    LiveRecValIn H rv rvV →
+    (∀ indNm m', invH H fr Δ lps k m' → (∃ nmN, LiveNameIn H indNm nmN) → Q (indNm, ()) m') →
+    Γext "lk_rec_val_get_major_induct" t1 t1 (rv, ()) m Q (fun _ _ _ _ => False)
+  instLparams_ok : ∀ H fr Δ lps k cTy0 cTyE cLps lpsN hLvls ls m (Q : Post t1),
+    invH H fr Δ lps k m → LiveExprIn H cTy0 cTyE → LiveLpsIn H cLps lpsN →
+    LiveLevelListIn H hLvls ls →
+    (∀ ct H' m', LkHeapLe H H' → invH H' fr Δ lps k m' →
+      (ct ≠ 0#64 → LiveExprIn H' ct (cTyE.instantiateLParamsPure lpsN ls)) → Q (ct, ()) m') →
+    Γext "lk_expr_instantiate_lparams" t5 t1 (rt, pool, cTy0, cLps, hLvls, ()) m Q
+      (fun _ _ _ _ => False)
+
+/-- **Heap-Indexed `UnivHeapDen` + Compiled-C0 Constructor (`mkTcDefEqStructLowerH_of_univHeap`):**
+Discharges `denE_func`, `denE_ne_zero`, `denE_app_inv`, `inv_heap_wf`, `tag_expr_ok`, `ctorGet_ok`,
 `vecNextCap_ok`, `u64VecAlloc_fresh_ok`, `u64VecAlloc_grow_ok`, `u64VecFillFwd_ok`,
-`u64VecFree_ok`, `objVecFree_ok`, and `mkAppSlice_ok` DIRECTLY from `LkLiveHeapInvCoreFramed` +
-the REAL compiled C0 specs (`lkObjTagSpec`, `lkCtorGetSpec`, `lkTcVecNextCapSpec`,
-`lkTcU64VecAllocSpec`, `lkTcU64VecFillFwdSpec`, `lkTcU64VecFreeSpec`, `lkTcObjVecFreeSpec`,
-`lkTcMkAppSliceSpec`)! -/
-theorem mkTcDefEqStructLower_of_univHeap {env lkenv tc rt st pool envP}
-    {Reach : LkHeapMap → Prop}
-    {inv : TcFrame → VLCtx → List LkName → Nat → Mem 64 → Prop} {Γext : Env}
-    (hdir : ∀ H1 H2, Reach H1 → Reach H2 →
-      ∃ H3, LkHeapWf H3 ∧ LkHeapLe H1 H3 ∧ LkHeapLe H2 H3)
-    (hwfReach : ∀ H, Reach H → LkHeapWf H)
-    (hInvHeap : ∀ {fr Δ lps k m}, inv fr Δ lps k m →
-      ∃ H Core, Reach H ∧
+`u64VecFree_ok`, `objVecFree_ok`, and `mkAppSlice_ok` DIRECTLY from `LkLiveHeapInvCoreFramed` at
+the CURRENT live heap `H` + the 8 real compiled C0 specs (`lkObjTagSpec`, `lkCtorGetSpec`,
+`lkTcVecNextCapSpec`, `lkTcU64VecAllocSpec` fresh + grow, `lkTcU64VecFillFwdSpec`,
+`lkTcU64VecFreeSpec`, `lkTcObjVecFreeSpec`, `lkTcMkAppSliceSpec`), with ZERO static `Reach`
+union and full support for fresh `rc = 1` allocations & frees! -/
+theorem mkTcDefEqStructLowerH_of_univHeap {env lkenv tc rt st pool envP}
+    {invH : LkHeapMap → TcFrame → VLCtx → List LkName → Nat → Mem 64 → Prop} {Γext : Env}
+    (hInvHeap : ∀ {H fr Δ lps k m}, invH H fr Δ lps k m →
+      LkHeapWf H ∧ ∃ Core,
         (LkLiveHeapInvCoreFramed rt H fr.allocs ⋆ (fr.mem ⋆ Core)) m ∧
-        (∀ fr' H' m', Reach H' →
+        ∀ fr' H' m', LkHeapWf H' →
           (LkLiveHeapInvCoreFramed rt H' fr'.allocs ⋆ (fr'.mem ⋆ Core)) m' →
-          inv fr' Δ lps k m') ∧
-        (∀ p e, ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr p e → LiveExprIn H p e))
+          invH H' fr' Δ lps k m')
     (hTagC0 : ∀ xs m Q X, lkObjTagSpec xs m Q X → Γext "lk_obj_tag" t1 [i32] xs m Q X)
     (hGetC0 : ∀ xs m Q X, lkCtorGetSpec xs m Q X → Γext "lk_ctor_get" [i64, i32] t1 xs m Q X)
     (hNextCapC0 : ∀ xs m Q X, lkTcVecNextCapSpec xs m Q X →
@@ -1387,31 +1761,31 @@ theorem mkTcDefEqStructLower_of_univHeap {env lkenv tc rt st pool envP}
       Γext "lk_tc_obj_vec_free" t3 [] xs m Q X)
     (hMkAppSliceC0 : ∀ xs m Q X, lkTcMkAppSliceSpec xs m Q X →
       Γext "lk_tc_mk_app_slice" t5 t1 xs m Q X)
-    (hDecC0 : ∀ {fr : TcFrame} {H Core m v k}, Reach H → (toTcStructDenUnion Reach).liveObj v →
+    (hDecC0 : ∀ {fr : TcFrame} {S : BitVec 64 → Prop} {xs : List (BitVec 64)} {i : Nat}
+      (hi : i < xs.length) {H Core m k},
+      LkHeapWf H → LiveFootprintH H S → LkLiveObjAtH H xs[i] →
+      (∀ (j : Nat) (hj : j < xs.length), i < j → LkLiveObjAtH H xs[j]) →
       (LkLiveHeapInvCoreFramed rt H fr.allocs ⋆ (fr.mem ⋆ Core)) m →
-      (∀ r H' m', Reach H' → (LkLiveHeapInvCoreFramed rt H' fr.allocs ⋆ (fr.mem ⋆ Core)) m' →
-        k r m') → lkDecCoreSpec (rt, v, ()) m k (fun _ _ _ _ => False))
-    (hIncC0 : ∀ {fr : TcFrame} {H Core m a aE k}, Reach H → LiveExprIn H a aE →
+      (∀ r H' m', LkHeapWf H' → LkHeapLeOn S H H' →
+        (∀ (j : Nat) (hj : j < xs.length), i < j → LkLiveObjAtH H' xs[j]) →
+        (LkLiveHeapInvCoreFramed rt H' fr.allocs ⋆ (fr.mem ⋆ Core)) m' → k r m') →
+      lkDecCoreSpec (rt, xs[i], ()) m k (fun _ _ _ _ => False))
+    (hIncC0 : ∀ {fr : TcFrame} {H Core m a aE k}, LkHeapWf H → LiveExprIn H a aE →
       (LkLiveHeapInvCoreFramed rt H fr.allocs ⋆ (fr.mem ⋆ Core)) m →
-      (∀ H' m', Reach H' → LkHeapLe H H' →
+      (∀ H' m', LkHeapWf H' → LkHeapLe H H' →
         (LkLiveHeapInvCoreFramed rt H' fr.allocs ⋆ (fr.mem ⋆ Core)) m' → k () m') →
       lkIncSpec (a, ()) m k (fun _ _ _ _ => False))
-    (hMkAppC0 : ∀ {fr : TcFrame} {H Core m f a fE aE k}, Reach H → LiveExprIn H f fE →
+    (hMkAppC0 : ∀ {fr : TcFrame} {H Core m f a fE aE k}, LkHeapWf H → LiveExprIn H f fE →
       LiveExprIn H a aE → (LkLiveHeapInvCoreFramed rt H fr.allocs ⋆ (fr.mem ⋆ Core)) m →
-      (∀ r H' m', Reach H' → LkHeapLe H H' → (r ≠ 0#64 → LiveExprIn H' r (.app fE aE)) →
+      (∀ r H' m', LkHeapWf H' → LkHeapLe H H' → (r ≠ 0#64 → LiveExprIn H' r (.app fE aE)) →
         (LkLiveHeapInvCoreFramed rt H' fr.allocs ⋆ (fr.mem ⋆ Core)) m' → k (r, ()) m') →
       lkExprMkAppSpec (rt, f, a, ()) m k (fun _ _ _ _ => False))
-    (hex : UnivHeapTcExtraExterns env lkenv tc rt st pool envP Reach inv Γext) :
-    TcDefEqStructLower env lkenv tc rt st pool envP inv
-      ((lkConcreteHeapDen rt).toTcDenUnion Reach) (toTcStructDenUnion Reach) Γext where
-  denE_func := denE_func_of_toTcDenUnion (lkConcreteHeapDen rt) hdir
-  denE_ne_zero := fun p e ⟨H, hR, he⟩ => by
-    obtain ⟨o, ho⟩ := liveExprIn_is_ctor he; exact (hwfReach H hR p o ho).1
-  denE_app_inv := fun _ f a ⟨H, hR, fp, ap, _, hfp, hap⟩ =>
-    ⟨⟨fp, H, hR, hfp⟩, ⟨ap, H, hR, hap⟩⟩
-  liveObj_one := toTcStructDenUnion_liveObj_one Reach
-  liveObj_of_expr := fun _ _ h => toTcStructDenUnion_liveObj_of_expr h
-  liveObj_of_name := fun _ _ h => toTcStructDenUnion_liveObj_of_name h
+    (hex : UnivHeapTcExtraExternsH env lkenv tc rt st pool envP invH Γext) :
+    TcDefEqStructLowerH env lkenv tc rt st pool envP invH Γext where
+  denE_func := fun hwf h1 h2 => liveExprIn_func hwf h1 h2
+  denE_ne_zero := fun hwf he => by obtain ⟨o, ho⟩ := liveExprIn_is_ctor he; exact (hwf _ o ho).1
+  denE_app_inv := fun ⟨fp, ap, _, hfp, hap⟩ => ⟨⟨fp, hfp⟩, ⟨ap, hap⟩⟩
+  inv_heap_wf := fun hm => (hInvHeap hm).1
   inv_mono := hex.inv_mono
   inv_ctx_wf := hex.inv_ctx_wf
   inv_frame_sep := hex.inv_frame_sep
@@ -1421,22 +1795,13 @@ theorem mkTcDefEqStructLower_of_univHeap {env lkenv tc rt st pool envP}
   inc_ok := hex.inc_ok
   dec_ok := hex.dec_ok
   setErr_ok := hex.setErr_ok
-  tag_expr_ok := fun _ _ _ _ _ _ _ _ hm he hQ => by
-    obtain ⟨H, Core, _, hMem, _, hInH⟩ := hInvHeap hm
-    exact hTagC0 _ _ _ _ (framed_lkObjTagSpec_of_liveExpr hMem (hInH _ _ he) (hQ _ hm))
-  ctorGet_ok := fun _ _ _ _ _ _ _ _ _ hm ho hval hQ => by
-    obtain ⟨H, Core, hR, hMem, _, hInH⟩ := hInvHeap hm
-    exact hGetC0 _ _ _ _ (framed_lkCtorGetSpec_of_liveExpr hMem (hInH _ _ ho) hval
-      fun v h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 => hQ v _ hm
-        (fun hi f a he => ⟨H, hR, h0 hi f a he⟩) (fun hi f a he => ⟨H, hR, h1 hi f a he⟩)
-        (fun hi nm d b bi he => ⟨H, hR, h2 hi nm d b bi he⟩)
-        (fun hi nm d b bi he => ⟨H, hR, h3 hi nm d b bi he⟩)
-        (fun hi nm d b bi he => ⟨H, hR, h4 hi nm d b bi he⟩)
-        (fun hi nm d b bi he => ⟨H, hR, h5 hi nm d b bi he⟩)
-        (fun hi nm d b bi he => ⟨H, hR, h6 hi nm d b bi he⟩)
-        (fun hi nm d b bi he => ⟨H, hR, h7 hi nm d b bi he⟩)
-        (fun hi nm us he => ⟨H, hR, h8 hi nm us he⟩)
-        (fun hi nm us he => ⟨H, hR, h9 hi nm us he⟩))
+  tag_expr_ok := fun _ _ _ _ _ _ _ _ _ hm he hQ => by
+    obtain ⟨_, Core, hMem, _⟩ := hInvHeap hm
+    exact hTagC0 _ _ _ _ (framed_lkObjTagSpec_of_liveExpr hMem he (hQ _ hm))
+  ctorGet_ok := fun _ _ _ _ _ _ _ _ _ _ hm ho hval hQ => by
+    obtain ⟨_, Core, hMem, _⟩ := hInvHeap hm
+    exact hGetC0 _ _ _ _ (framed_lkCtorGetSpec_of_liveExpr hMem ho hval
+      fun v hcl h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 => hQ v _ hm hcl h0 h1 h2 h3 h4 h5 h6 h7 h8 h9)
   binderInfo_ok := hex.binderInfo_ok
   hasLooseBvars_ok := hex.hasLooseBvars_ok
   exprEqv_ok := hex.exprEqv_ok
@@ -1448,55 +1813,53 @@ theorem mkTcDefEqStructLower_of_univHeap {env lkenv tc rt st pool envP}
   mkDontCare_ok := hex.mkDontCare_ok
   getAppFn_ok := hex.getAppFn_ok
   getAppNumArgs_ok := hex.getAppNumArgs_ok
-  vecNextCap_ok := fun _ _ _ _ _ _ _ _ hm hQ =>
+  vecNextCap_ok := fun _ _ _ _ _ _ _ _ _ hm hQ =>
     hNextCapC0 _ _ _ _ (framed_lkTcVecNextCapSpec fun ncap hn => hQ ncap _ hm hn)
-  u64VecAlloc_fresh_ok := fun fr _ _ _ _ _ _ hm hfit hQ => by
-    obtain ⟨H, Core, hR, hMem, hRe, _⟩ := hInvHeap hm
+  u64VecAlloc_fresh_ok := fun H fr _ _ _ _ _ _ hm hfit hQ => by
+    obtain ⟨hwf, Core, hMem, hRe⟩ := hInvHeap hm
     refine hAllocC0 _ _ _ _ (framed_lkTcU64VecAllocSpec_fresh hfit hMem
-      (fun m' hm' => hQ 0#64 m' (Or.inl ⟨rfl, hRe fr H m' hR hm'⟩))
+      (fun m' hm' => hQ 0#64 m' (Or.inl ⟨rfl, hRe fr H m' hwf hm'⟩))
       fun raw capB old m' hraw0 hfresh hcapLe hcapLt holdLen hm' =>
         hQ raw m' (Or.inr ⟨hraw0, hfresh, capB, old, hcapLe, hcapLt, holdLen,
-          hRe (fr.pushAlloc raw capB (u64VecMem raw capB old)) H m' hR
+          hRe (fr.pushAlloc raw capB (u64VecMem raw capB old)) H m' hwf
             (by dsimp only [TcFrame.pushAlloc]; fperm hm')⟩))
-  u64VecAlloc_grow_ok := fun _ fr _ _ _ _ _ _ _ _ _ hof hm hnc0 hle hfit hQ => by
-    obtain ⟨H, Core, hR, hMem, hRe, _⟩ := hInvHeap hm
+  u64VecAlloc_grow_ok := fun H _ fr _ _ _ _ _ _ _ _ _ hof hm hnc0 hle hfit hQ => by
+    obtain ⟨hwf, Core, hMem, hRe⟩ := hInvHeap hm
     refine hAllocC0 _ _ _ _ (framed_lkTcU64VecAllocSpec_grow hof hMem hnc0 hle hfit
-      (fun m' hm' => hQ 0#64 m' (Or.inl ⟨rfl, hRe fr H m' hR hm'⟩))
+      (fun m' hm' => hQ 0#64 m' (Or.inl ⟨rfl, hRe fr H m' hwf hm'⟩))
       fun raw fr' m' hraw0 hof' hm' =>
-        hQ raw m' (Or.inr ⟨hraw0, fr', hof', hRe fr' H m' hR hm'⟩))
-  u64VecFillFwd_ok := fun frBase _ _ _ e eE fnE args raw capB old n m Q _ hm he heEq hnoApp hnLen
+        hQ raw m' (Or.inr ⟨hraw0, fr', hof', hRe fr' H m' hwf hm'⟩))
+  u64VecFillFwd_ok := fun H frBase _ _ _ e eE fnE args raw capB old n m Q _ hm he heEq hnoApp hnLen
       holdLen hcapLe hcapLt _ hQ => by
-    obtain ⟨H, Core, hR, hMem, hRe, hInH⟩ := hInvHeap hm
+    obtain ⟨hwf, Core, hMem, hRe⟩ := hInvHeap hm
     have hm1 : (LkLiveHeapInvCoreFramed rt H (frBase.allocs.insert raw capB) ⋆
         (u64VecMem raw capB old ⋆ (frBase.mem ⋆ Core))) m := by
       dsimp only [TcFrame.pushAlloc] at hMem; fperm hMem
-    refine hFillC0 _ _ _ _ (framed_lkTcU64VecFillFwdSpec hm1 (heEq ▸ hInH e eE he) hnoApp hnLen
-      holdLen hcapLe hcapLt fun hd argPtrs m' hhd hlen hargDen hm' => ?_)
-    have hhd0 : hd ≠ 0#64 := by
-      obtain ⟨o, ho⟩ := liveExprIn_is_ctor hhd; exact (hwfReach H hR hd o ho).1
-    exact hQ hd argPtrs m' hhd0 ⟨H, hR, hhd⟩ hlen (fun i hi => ⟨H, hR, hargDen i hi⟩)
-      (hRe (frBase.pushAlloc raw capB (u64VecMem raw capB argPtrs)) H m' hR
+    refine hFillC0 _ _ _ _ (framed_lkTcU64VecFillFwdSpec hm1 (heEq ▸ he) hnoApp hnLen
+      holdLen hcapLe hcapLt fun hd argPtrs m' hhd hlen hargDen hcl hm' => ?_)
+    have hhd0 : hd ≠ 0#64 := by obtain ⟨o, ho⟩ := liveExprIn_is_ctor hhd; exact (hwf hd o ho).1
+    exact hQ hd argPtrs m' hhd0 hhd hlen hargDen hcl
+      (hRe (frBase.pushAlloc raw capB (u64VecMem raw capB argPtrs)) H m' hwf
         (by dsimp only [TcFrame.pushAlloc]; fperm hm'))
-  u64VecFree_ok := fun frBase _ _ _ _ _ _ _ _ huf hm hQ => by
-    obtain ⟨H, Core, hR, hMem, hRe, _⟩ := hInvHeap hm
+  u64VecFree_ok := fun H frBase _ _ _ _ _ _ _ _ huf hm hQ => by
+    obtain ⟨hwf, Core, hMem, hRe⟩ := hInvHeap hm
     exact hFreeU64C0 _ _ _ _ (framed_lkTcU64VecFreeSpec huf hMem
-      fun m' hm' => hQ m' (hRe frBase H m' hR hm'))
-  objVecFree_ok := fun frBase _ _ _ _ _ _ _ _ _ _ hof hsz hLive hm hQ => by
-    obtain ⟨H0, Core, hR0, hMem, hRe, _⟩ := hInvHeap hm
-    exact hFreeObjC0 _ _ _ _ (framed_lkTcObjVecFreeSpec hof hsz hR0 hMem
-      (fun H v m0 k hRH hv hm0 hk => hDecC0 hRH (hLive v hv) hm0 hk)
-      fun H' m' hRH' hm' => hQ m' (hRe frBase H' m' hRH' hm'))
+      fun m' hm' => hQ m' (hRe frBase H m' hwf hm'))
+  objVecFree_ok := fun H S frBase _ _ _ _ _ _ _ xs _ _ hof hsz hS hLive hm hQ => by
+    obtain ⟨hwf0, Core, hMem, hRe⟩ := hInvHeap hm
+    exact hFreeObjC0 _ _ _ _ (framed_lkTcObjVecFreeSpec hof hsz hwf0 hS hLive hMem
+      (fun i hi Hc m0 k hwfC hSC hxi hrem hm0 hk => hDecC0 hi hwfC hSC hxi hrem hm0 hk)
+      fun H' m' hwf' hle' hm' => hQ H' m' hle' (hRe frBase H' m' hwf' hm'))
   mkCdeclFresh_ok := hex.mkCdeclFresh_ok
   inst1_ok := hex.inst1_ok
   instRev_objVec_ok := hex.instRev_objVec_ok
   instRev_u64Vec_ok := hex.instRev_u64Vec_ok
-  mkAppSlice_ok := fun _ fr _ _ _ fn fnE _ _ _ _ _ _ _ hof hm hfn hsz hlen hargs hQ => by
-    obtain ⟨H0, Core, hR0, hMem, hRe, hInH⟩ := hInvHeap hm
-    exact hMkAppSliceC0 _ _ _ _ (framed_lkTcMkAppSliceSpec hof hsz hlen hR0 hMem (hInH fn fnE hfn)
-      (fun i hi => hInH _ _ (hargs i hi))
-      (fun H a aE m0 k hRH ha hm0 hk => hIncC0 hRH ha hm0 hk)
-      (fun H f a fE aE m0 k hRH hf ha hm0 hk => hMkAppC0 hRH hf ha hm0 hk)
-      fun r H' m' hRH' _ hr hm' => hQ r m' (hRe fr H' m' hRH' hm') fun hr0 => ⟨H', hRH', hr hr0⟩)
+  mkAppSlice_ok := fun H _ fr _ _ _ fn fnE _ _ _ _ _ _ _ hof hm hfn hsz hlen hargs hQ => by
+    obtain ⟨hwf0, Core, hMem, hRe⟩ := hInvHeap hm
+    exact hMkAppSliceC0 _ _ _ _ (framed_lkTcMkAppSliceSpec hof hsz hlen hwf0 hMem hfn hargs
+      (fun Hc a aE m0 k hwfC ha hm0 hk => hIncC0 hwfC ha hm0 hk)
+      (fun Hc f a fE aE m0 k hwfC hf ha hm0 hk => hMkAppC0 hwfC hf ha hm0 hk)
+      fun r H' m' hwf' hle' hr hm' => hQ r H' m' hle' (hRe fr H' m' hwf' hm') hr)
   lctxMkLambda_ok := hex.lctxMkLambda_ok
   lctxValidateFvars_ok := hex.lctxValidateFvars_ok
   envFind_ok := hex.envFind_ok
@@ -1747,14 +2110,295 @@ theorem nonvacuity_prod_counterexamples_blocked :
       .beta hS1 (.bvar .zero) hS0
     exact .nil hbeta
 
+private theorem ctorObj_atPtr_of_bytes {p : BitVec 64} {hdr : LeanObjHdr}
+    {objs : List (BitVec 64)} {sc : List UInt8}
+    (hfit : 8 + objs.length * 8 + sc.length ≤ 2 ^ 64) :
+    let o : LkHeapObj :=
+      { hdr := hdr, cap := 8 + objs.length * 8 + sc.length, pay := .ctor objs sc }
+    let bs : List UInt8 := LeanObjHdr.bytesRep.toBytes hdr ++ (bytes64 objs ++ sc)
+    o.atPtr p (bs.At p) := by
+  intro o bs
+  have h1 : (LeanObjHdr.bytesRep.toBytes hdr).length = 8 := LeanObjHdr.bytesRep.toBytes_length hdr
+  have h2 : (bytes64 objs).length = 8 * objs.length := bytes64_length objs
+  have hfit1 : (LeanObjHdr.bytesRep.toBytes hdr).length + (bytes64 objs ++ sc).length ≤ 2 ^ 64 := by
+    simp only [List.length_append, h1, h2]; omega
+  have hfit2 : (bytes64 objs).length + sc.length ≤ 2 ^ 64 := by rw [h2]; omega
+  have hsp1 := (bytes_split_append p (LeanObjHdr.bytesRep.toBytes hdr) (bytes64 objs ++ sc) hfit1
+    (bs.At p)).mp rfl
+  rw [h1] at hsp1
+  have hsp2 : (bytes p (LeanObjHdr.bytesRep.toBytes hdr) ⋆
+      (bytes (p + 8#64) (bytes64 objs) ⋆ bytes (p + 8#64 + BitVec.ofNat 64 (8 * objs.length)) sc))
+      (bs.At p) :=
+    sep_mono_r (fun m' hm' => by
+      have h := (bytes_split_append (p + 8#64) (bytes64 objs) sc hfit2 m').mp hm'
+      rwa [h2] at h) hsp1
+  have haddr : p + 8#64 + BitVec.ofNat 64 (8 * objs.length) =
+      p + BitVec.ofNat 64 (8 + objs.length * 8) := by
+    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat, show (8#64 : BitVec 64).toNat = 8 from rfl]
+    omega
+  have hstep : (LeanObjHdr.bytesRep.atPtr p hdr ⋆
+      (array64 (p + 8#64) objs ⋆ bytes (p + BitVec.ofNat 64 (8 + objs.length * 8)) sc))
+      (bs.At p) := by
+    refine sep_mono (fun _ h => by rwa [LeanObjHdr.bytesRep.atPtr_eq_bytes]) (sep_mono_r ?_ hsp2)
+    intro m' hm'
+    refine sep_mono (fun _ h => (array64_iff_bytes64 (p + 8#64) objs (by omega) _).mpr h) ?_
+    rwa [haddr] at hm'
+  dsimp only [o, LkHeapObj.atPtr, LkObjPayload.atPtr]
+  rw [Nat.sub_self, region_zero, sep_emp]
+  fperm hstep
+
+private theorem lkHeapObjsMem_focus {H : LkHeapMap} {p : BitVec 64} {o : LkHeapObj}
+    (hp : H p = some o) :
+    ∀ (addrs : List (BitVec 64)) (F : Mem 64 → Prop) (m : Mem 64),
+      p ∈ addrs → (lkHeapObjsMem H addrs ⋆ F) m → ∃ R, (o.atPtr p ⋆ R) m := by
+  intro addrs; induction addrs with
+  | nil => intro _ _ h; cases h
+  | cons q qs ih =>
+    intro F m hmem hm
+    dsimp only [lkHeapObjsMem] at hm
+    rcases List.mem_cons.mp hmem with rfl | hmem'
+    · rw [hp] at hm; exact ⟨lkHeapObjsMem H qs ⋆ F, by fperm hm⟩
+    · refine ih _ m hmem' (by fperm hm)
+
+private theorem lkHeapObjsMem_tag_ctorGet {H : LkHeapMap} {addrs : List (BitVec 64)}
+    {p : BitVec 64} {o : LkHeapObj} {objs : List (BitVec 64)} {sc : List UInt8}
+    {F : Mem 64 → Prop} {m : Mem 64}
+    (hmem : p ∈ addrs) (hp : H p = some o) (hns : isTaggedScalar p = false)
+    (hpay : o.pay = .ctor objs sc) (hm : (lkHeapObjsMem H addrs ⋆ F) m) :
+    (∀ {Q : Post [i32]} {X : XPost},
+      Q (o.hdr.tag.setWidth 32, ()) m → lkObjTagSpec (p, ()) m Q X) ∧
+    (∀ (idx : BitVec 32) (hi : idx.toNat < objs.length) {Q : Post t1} {X : XPost},
+      Q (objs[idx.toNat]'hi, ()) m → lkCtorGetSpec (p, idx, ()) m Q X) := by
+  obtain ⟨R, hR⟩ := lkHeapObjsMem_focus hp addrs F m hmem hm
+  dsimp only [LkHeapObj.atPtr] at hR; rw [hpay] at hR; dsimp only [LkObjPayload.atPtr] at hR
+  refine ⟨fun {Q X} hQ => ?_, fun idx hi {Q X} hQ => ?_⟩
+  · dsimp only [lkObjTagSpec]; rw [hns]; simp only [Bool.false_eq_true, ↓reduceIte]
+    exact ⟨o.hdr, _, by fperm hR, hQ⟩
+  · dsimp only [lkCtorGetSpec]
+    have ha : (array64 (p + 8#64) objs ⋆ (LeanObjHdr.bytesRep.atPtr p o.hdr ⋆
+        bytes (p + BitVec.ofNat 64 (8 + objs.length * 8)) sc ⋆
+        region (p + BitVec.ofNat 64 (8 + objs.length * 8 + sc.length))
+          (o.cap - (8 + objs.length * 8 + sc.length)) ⋆ R)) m := by fperm hR
+    rw [array64_focus (p + 8#64) objs hi, sep_assoc] at ha
+    have hsh : idx.setWidth 64 <<< 3 = BitVec.ofNat 64 (8 * idx.toNat) := by
+      apply BitVec.eq_of_toNat_eq
+      have hlt := idx.isLt
+      simp only [BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (by omega : idx.toNat < 2 ^ 64)]
+      have h23 : 2 ^ 3 = 8 := rfl
+      rw [Nat.shiftLeft_eq, h23, Nat.mul_comm]
+    rw [hsh]; exact ⟨objs[idx.toNat]'hi, _, ha, hQ⟩
+
+/-- **Concrete `P2-1` Live-`LkExpr` Non-Vacuity & Fresh-Allocation Sanity Check
+(`nonvacuity_liveExpr_tag_ctorGet`):**
+Constructs a concrete 3-object live `LkExpr` heap `H0` (`p0 := .bvar 0`, `p1 := .bvar 1`,
+`pApp := .app (.bvar 0) (.bvar 1)`) and concrete `Mem 64` `mObjs` (`lkHeapObjsMem H0`), positively
+exercising BOTH `lkObjTagSpec` (`5#32`) AND `lkCtorGetSpec` (`0#32 ↦ p0`, `1#32 ↦ p1`) on `mObjs`
+and via `framed_lkObjTagSpec_of_liveExpr` / `framed_lkCtorGetSpec_of_liveExpr` on any
+`LkLiveHeapInvCoreFramed`, AND verifying fresh `rc = 1` allocation `H1 := H0.insert r oFresh`
+(`LkHeapLe H0 H1`) + freeing `H2 := H1.erase r` (`LkHeapLeOn S H1 H2`) compose cleanly! -/
+theorem nonvacuity_liveExpr_tag_ctorGet :
+    let p0 : BitVec 64 := 0x2000#64
+    let p1 : BitVec 64 := 0x2020#64
+    let pApp : BitVec 64 := 0x2040#64
+    let rFresh : BitVec 64 := 0x2080#64
+    let o0 : LkHeapObj :=
+      { hdr := lkMkCtorHdr 0 1 8, cap := 24,
+        pay := .ctor [lkBox 0#64] (scalarToBytes i64 (LkExpr.bvar 0).data) }
+    let o1 : LkHeapObj :=
+      { hdr := lkMkCtorHdr 0 1 8, cap := 24,
+        pay := .ctor [lkBox 1#64] (scalarToBytes i64 (LkExpr.bvar 1).data) }
+    let oApp : LkHeapObj :=
+      { hdr := lkMkCtorHdr 5 2 8, cap := 32,
+        pay := .ctor [p0, p1] (scalarToBytes i64 (LkExpr.app (.bvar 0) (.bvar 1)).data) }
+    let oFresh : LkHeapObj :=
+      { hdr := lkMkCtorHdr 0 1 8, cap := 24,
+        pay := .ctor [lkBox 2#64] (scalarToBytes i64 (LkExpr.bvar 2).data) }
+    let H0 : LkHeapMap := ((LkHeapMap.empty.insert p0 o0).insert p1 o1).insert pApp oApp
+    let H1 : LkHeapMap := H0.insert rFresh oFresh
+    let H2 : LkHeapMap := H1.erase rFresh
+    let S : BitVec 64 → Prop := HeapReach H0 (fun p => p = pApp)
+    LkHeapWf H0 ∧ LiveExprIn H0 p0 (.bvar 0) ∧ LiveExprIn H0 p1 (.bvar 1) ∧
+    LiveExprIn H0 pApp (.app (.bvar 0) (.bvar 1)) ∧
+    (∃ mObjs : Mem 64, lkHeapObjsMem H0 [p0, p1, pApp] mObjs ∧
+      lkObjTagSpec (pApp, ()) mObjs (fun r _ => r = (5#32, ())) (fun _ _ _ _ => False) ∧
+      lkCtorGetSpec (pApp, 0#32, ()) mObjs (fun r _ => r = (p0, ())) (fun _ _ _ _ => False) ∧
+      lkCtorGetSpec (pApp, 1#32, ()) mObjs (fun r _ => r = (p1, ())) (fun _ _ _ _ => False)) ∧
+    (∀ rt m, LkLiveHeapInvCoreFramed rt H0 AllocMap.empty m →
+      lkObjTagSpec (pApp, ()) m (fun r _ => r = (5#32, ())) (fun _ _ _ _ => False) ∧
+      lkCtorGetSpec (pApp, 0#32, ()) m (fun r _ => LiveExprIn H0 r.1 (.bvar 0))
+        (fun _ _ _ _ => False) ∧
+      lkCtorGetSpec (pApp, 1#32, ()) m (fun r _ => LiveExprIn H0 r.1 (.bvar 1))
+        (fun _ _ _ _ => False)) ∧
+    (H0 rFresh = none ∧ LkHeapWf H1 ∧ LkHeapLe H0 H1 ∧
+      LiveExprIn H1 rFresh (.bvar 2) ∧ LiveExprIn H1 pApp (.app (.bvar 0) (.bvar 1))) ∧
+    (LiveFootprintH H0 S ∧ ¬ S rFresh ∧ LkHeapWf H2 ∧ LkHeapLeOn S H1 H2 ∧
+      LiveExprIn H2 pApp (.app (.bvar 0) (.bvar 1))) := by
+  intro p0 p1 pApp rFresh o0 o1 oApp oFresh H0 H1 H2 S
+  have hwf0 : LkHeapWf H0 := by
+    intro p o hp
+    dsimp only [H0, LkHeapMap.insert, LkHeapMap.empty] at hp
+    split at hp
+    · subst_vars; exact ⟨by decide, by decide⟩
+    · split at hp
+      · subst_vars; exact ⟨by decide, by decide⟩
+      · split at hp
+        · subst_vars; exact ⟨by decide, by decide⟩
+        · cases hp
+  have h0e : H0 p0 = some o0 := by simp [H0, LkHeapMap.insert, p0, p1, pApp]
+  have h1e : H0 p1 = some o1 := by simp [H0, LkHeapMap.insert, p0, p1, pApp]
+  have hAe : H0 pApp = some oApp := by simp [H0, LkHeapMap.insert, p0, p1, pApp]
+  have hnone : H0 rFresh = none := by
+    simp [H0, LkHeapMap.insert, LkHeapMap.empty, p0, p1, pApp, rFresh]
+  have hp0 : LiveExprIn H0 p0 (.bvar 0) :=
+    ⟨lkBox 0#64, ⟨by decide, by decide, Or.inl ⟨o0, h0e, by decide, by decide, rfl⟩⟩,
+      Or.inl (Or.inl ⟨by decide, rfl⟩), by decide⟩
+  have hp1 : LiveExprIn H0 p1 (.bvar 1) :=
+    ⟨lkBox 1#64, ⟨by decide, by decide, Or.inl ⟨o1, h1e, by decide, by decide, rfl⟩⟩,
+      Or.inl (Or.inl ⟨by decide, rfl⟩), by decide⟩
+  have hpApp : LiveExprIn H0 pApp (.app (.bvar 0) (.bvar 1)) :=
+    ⟨p0, p1, ⟨by decide, by decide, Or.inl ⟨oApp, hAe, by decide, by decide, rfl⟩⟩, hp0, hp1⟩
+  have hle01 : LkHeapLe H0 H1 := lkHeapLe_of_alloc hnone
+  have hwf1 : LkHeapWf H1 := by
+    intro p o hp
+    dsimp only [H1, LkHeapMap.insert] at hp
+    split at hp
+    · subst_vars; exact ⟨by decide, by decide⟩
+    · exact hwf0 p o hp
+  have hrLive : LiveExprIn H1 rFresh (.bvar 2) :=
+    ⟨lkBox 2#64, ⟨by decide, by decide, Or.inl ⟨oFresh, by simp [H1, LkHeapMap.insert],
+      by decide, by decide, rfl⟩⟩, Or.inl (Or.inl ⟨by decide, rfl⟩), by decide⟩
+  have hSmem : ∀ q, S q → q = pApp ∨ q = p0 ∨ q = p1 ∨ q = lkBox 0#64 ∨ q = lkBox 1#64 := by
+    intro q hq
+    induction hq with
+    | root hr => exact Or.inl hr
+    | @step a b _ hedge ih =>
+      rcases hedge with ⟨tag, objs, sc, ⟨_, hns, ⟨oa, ha, _, _, hpay⟩ | ⟨_, hp, _⟩⟩, hmem⟩ |
+        ⟨elems, ⟨_, hns, ⟨oa, _, ha, htag, _⟩ | ⟨_, _, _, hp, _⟩⟩, _⟩
+      · rcases ih with rfl | rfl | rfl | rfl | rfl
+        · rw [hAe] at ha; cases ha; cases hpay
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
+          rcases hmem with rfl | rfl
+          · exact Or.inr (Or.inl rfl)
+          · exact Or.inr (Or.inr (Or.inl rfl))
+        · rw [h0e] at ha; cases ha; cases hpay
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
+          subst hmem; exact Or.inr (Or.inr (Or.inr (Or.inl rfl)))
+        · rw [h1e] at ha; cases ha; cases hpay
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
+          subst hmem; exact Or.inr (Or.inr (Or.inr (Or.inr rfl)))
+        · exact absurd hns (by decide)
+        · exact absurd hns (by decide)
+      · cases hp
+      · rcases ih with rfl | rfl | rfl | rfl | rfl
+        · rw [hAe] at ha; cases ha; exact absurd htag (by decide)
+        · rw [h0e] at ha; cases ha; exact absurd htag (by decide)
+        · rw [h1e] at ha; cases ha; exact absurd htag (by decide)
+        · exact absurd hns (by decide)
+        · exact absurd hns (by decide)
+      · cases hp
+  have hSfp : LiveFootprintH H0 S := by
+    refine ⟨heapClosed_reach H0 _, fun q hq => ?_⟩
+    rcases hSmem q hq with rfl | rfl | rfl | rfl | rfl
+    · exact Or.inr (Or.inr ⟨oApp, hAe⟩)
+    · exact Or.inr (Or.inr ⟨o0, h0e⟩)
+    · exact Or.inr (Or.inr ⟨o1, h1e⟩)
+    · exact Or.inr (Or.inl (by decide))
+    · exact Or.inr (Or.inl (by decide))
+  have hnotS : ¬ S rFresh := fun h => by
+    rcases hSmem rFresh h with h1 | h1 | h1 | h1 | h1 <;> exact absurd h1 (by decide)
+  have hH2Eq : H2 = H0 := by
+    funext q; dsimp only [H2, H1, LkHeapMap.erase, LkHeapMap.insert]
+    by_cases hqr : q = rFresh
+    · subst hqr; simp [hnone]
+    · simp [hqr]
+  have hle12 : LkHeapLeOn S H1 H2 := lkHeapLeOn_of_free hnotS
+  let bs0 : List UInt8 :=
+    LeanObjHdr.bytesRep.toBytes o0.hdr ++
+      (bytes64 [lkBox 0#64] ++ scalarToBytes i64 (LkExpr.bvar 0).data)
+  let bs1 : List UInt8 :=
+    LeanObjHdr.bytesRep.toBytes o1.hdr ++
+      (bytes64 [lkBox 1#64] ++ scalarToBytes i64 (LkExpr.bvar 1).data)
+  let bsApp : List UInt8 :=
+    LeanObjHdr.bytesRep.toBytes oApp.hdr ++
+      (bytes64 [p0, p1] ++ scalarToBytes i64 (LkExpr.app (.bvar 0) (.bvar 1)).data)
+  let pad8 : List UInt8 := List.replicate 8 0
+  let bsAll : List UInt8 := bs0 ++ (pad8 ++ (bs1 ++ (pad8 ++ bsApp)))
+  have hmObjsEx : ∃ mObjs : Mem 64, lkHeapObjsMem H0 [p0, p1, pApp] mObjs := by
+    have hstep : ∀ {p : BitVec 64} {a b : List UInt8} {P : Mem 64 → Prop} {m : Mem 64},
+        a.length + b.length ≤ 2 ^ 64 → bytes p (a ++ b) m →
+        (∀ m', bytes (p + BitVec.ofNat 64 a.length) b m' → P m') → (bytes p a ⋆ P) m :=
+      fun hfit h1 h2 => sep_mono_r h2 ((bytes_split_append _ _ _ hfit _).mp h1)
+    have ho0 : o0.atPtr p0 (bs0.At p0) := ctorObj_atPtr_of_bytes (by decide)
+    have ho1 : o1.atPtr p1 (bs1.At p1) := ctorObj_atPtr_of_bytes (by decide)
+    have hoA : oApp.atPtr pApp (bsApp.At pApp) := ctorObj_atPtr_of_bytes (by decide)
+    have hb0 : bs0.length = 24 := by
+      simp [bs0, LeanObjHdr.bytesRep.toBytes_length, bytes64_length, scalarToBytes,
+        Int.toBytes_length]; rfl
+    have hb1 : bs1.length = 24 := by
+      simp [bs1, LeanObjHdr.bytesRep.toBytes_length, bytes64_length, scalarToBytes,
+        Int.toBytes_length]; rfl
+    have hbA : bsApp.length = 32 := by
+      simp [bsApp, LeanObjHdr.bytesRep.toBytes_length, bytes64_length, scalarToBytes,
+        Int.toBytes_length]; rfl
+    have ha1 : p0 + BitVec.ofNat 64 bs0.length = p0 + 24#64 := by rw [hb0]
+    have ha2 : p0 + 24#64 + BitVec.ofNat 64 pad8.length = p1 := by decide
+    have ha3 : p1 + BitVec.ofNat 64 bs1.length = p1 + 24#64 := by rw [hb1]
+    have ha4 : p1 + 24#64 + BitVec.ofNat 64 pad8.length = pApp := by decide
+    have hsep : (o0.atPtr p0 ⋆ (bytes (p0 + 24#64) pad8 ⋆
+        (o1.atPtr p1 ⋆ (bytes (p1 + 24#64) pad8 ⋆ oApp.atPtr pApp)))) (bsAll.At p0) := by
+      refine sep_mono (fun _ h => by simpa [bytes] using h.symm ▸ ho0)
+        (hstep (by simp [hb0, hb1, hbA, pad8]) rfl fun m1 hm1 => ?_)
+      rw [ha1] at hm1
+      refine hstep (by simp [hb1, hbA, pad8]) hm1 fun m2 hm2 => ?_
+      rw [ha2] at hm2
+      refine sep_mono (fun _ h => by simpa [bytes] using h.symm ▸ ho1)
+        (hstep (by simp [hb1, hbA, pad8]) hm2 fun m3 hm3 => ?_)
+      rw [ha3] at hm3
+      refine hstep (by simp [hbA, pad8]) hm3 fun m4 hm4 => ?_
+      rw [ha4] at hm4; simpa [bytes] using hm4.symm ▸ hoA
+    obtain ⟨mA, _, _, _, hA, _⟩ := sep_iff.mp (show
+      (lkHeapObjsMem H0 [p0, p1, pApp] ⋆ (bytes (p0 + 24#64) pad8 ⋆ bytes (p1 + 24#64) pad8))
+        (bsAll.At p0) by
+      dsimp only [lkHeapObjsMem]
+      rw [h0e, h1e, hAe, sep_emp]; fperm hsep)
+    exact ⟨mA, hA⟩
+  obtain ⟨mObjs, hmObjs⟩ := hmObjsEx
+  have htc := lkHeapObjsMem_tag_ctorGet (H := H0) (addrs := [p0, p1, pApp]) (p := pApp)
+    (o := oApp) (objs := [p0, p1]) (sc := scalarToBytes i64 (LkExpr.app (.bvar 0) (.bvar 1)).data)
+    (F := emp) (by simp) hAe (by decide) rfl (by simpa [sep_emp] using hmObjs)
+  refine ⟨hwf0, hp0, hp1, hpApp, ?_, ?_, ⟨hnone, hwf1, hle01, hrLive, liveExprIn_mono hle01 hpApp⟩,
+    ⟨hSfp, hnotS, hH2Eq ▸ hwf0, hle12, hH2Eq ▸ hpApp⟩⟩
+  · exact ⟨mObjs, hmObjs, htc.1 rfl, htc.2 0#32 (by decide) rfl, htc.2 1#32 (by decide) rfl⟩
+  · intro rt m hmF
+    have hmSep : (LkLiveHeapInvCoreFramed rt H0 AllocMap.empty ⋆ emp) m := by
+      simpa [sep_emp] using hmF
+    refine ⟨framed_lkObjTagSpec_of_liveExpr hmSep hpApp rfl,
+      framed_lkCtorGetSpec_of_liveExpr hmSep hpApp (Or.inl rfl)
+        (fun v _ h0 _ _ _ _ _ _ _ _ _ => h0 rfl _ _ rfl),
+      framed_lkCtorGetSpec_of_liveExpr hmSep hpApp (Or.inr rfl)
+        (fun v _ _ h1 _ _ _ _ _ _ _ _ => h1 rfl _ _ rfl)⟩
+
 end
 
 /-! ## 6. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
 
-#assert_std3 toTcStructDenUnion
-#assert_std3 toTcStructDenUnion_liveObj_one
-#assert_std3 toTcStructDenUnion_liveObj_of_expr
-#assert_std3 toTcStructDenUnion_liveObj_of_name
+#assert_std3 LkLiveObjAtH
+#assert_std3 lkLiveObjAtH_one
+#assert_std3 lkLiveObjAtH_of_expr
+#assert_std3 lkLiveObjAtH_of_name
+#assert_std3 lkLiveObjAtH_mono_on
+#assert_std3 lkLiveObjAtH_mono
+#assert_std3 LiveFootprintH
+#assert_std3 liveFootprintH_empty
+#assert_std3 liveFootprintH_mono_on
+#assert_std3 LiveInductValIn
+#assert_std3 LiveCtorValIn
+#assert_std3 LiveRecValIn
+#assert_std3 LiveLevelListIn
+#assert_std3 denVOfLcH
+#assert_std3 SameAppHeadH
 #assert_std3 framed_lkObjTagSpec_of_liveExpr
 #assert_std3 framed_lkCtorGetSpec_of_liveExpr
 #assert_std3 framed_lkTcVecNextCapSpec
@@ -1768,9 +2412,11 @@ end
 #assert_std3 framed_liveCInfo_tag_val
 #assert_std3 obstruct_tryEtaStruct_non_pi_infer
 #assert_std3 obstruct_isUnitLike_non_whnf_returns_true
-#assert_std3 UnivHeapTcExtraExterns
-#assert_std3 mkTcDefEqStructLower_of_univHeap
+#assert_std3 TcDefEqStructLowerH
+#assert_std3 UnivHeapTcExtraExternsH
+#assert_std3 mkTcDefEqStructLowerH_of_univHeap
 #assert_std3 nonvacuity_tcDefEqStructLower
 #assert_std3 nonvacuity_prod_counterexamples_blocked
+#assert_std3 nonvacuity_liveExpr_tag_ctorGet
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpInst

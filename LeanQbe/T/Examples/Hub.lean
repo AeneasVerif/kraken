@@ -1418,6 +1418,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpCore
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpH
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpInst
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp2

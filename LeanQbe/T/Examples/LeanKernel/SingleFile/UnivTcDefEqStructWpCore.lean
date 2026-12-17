@@ -329,10 +329,12 @@ structure TcLowerDefEqStructPart (env : SpecVEnv) (lkenv : LkEnv)
       Q (ok, eq, err, ()) m') →
     leanTcTryEtaStructCoreSpec Γc (rt, tc, t, s, ()) m Q (fun _ _ _ _ => False)
 
-/-- Concrete lower-layer framed `Core`/`Env`/`LocalCtx`/`State` extern contract backed by
-`UnivHeapDen.LkLiveHeapInvCoreFramed` + `TcStructDen`: EVERY pointer argument is guarded by live
-heap/denotation membership (`den.*`, `sden.*`, `sden.liveObj`, fixed `(tc, rt, st, pool, envP)`),
-with ZERO cyclic TypeChecker callees and ZERO `DefEq` conclusions! -/
+/-- Parametric framed lower-layer `Core`/`Env`/`LocalCtx`/`State` extern contract paired with
+`TcLowerDefEqStructPart`: EVERY pointer argument is guarded by `den.*`, `sden.*`, `sden.liveObj`,
+and fixed `(tc, rt, st, pool, envP)`, with ZERO cyclic TypeChecker callees and ZERO `DefEq`
+conclusions. For the heap-indexed `LkLiveHeapInvCoreFramed` realization advancing across
+`LkHeapLe` / `LkHeapLeOn S` on fresh `rc = 1` allocations, see
+`UnivTcDefEqStructWpInst.TcDefEqStructLowerH`! -/
 structure TcDefEqStructLower (env : SpecVEnv) (lkenv : LkEnv)
     (tc rt st pool envP : BitVec 64)
     (inv : TcFrame → VLCtx → List LkName → Nat → Mem 64 → Prop)

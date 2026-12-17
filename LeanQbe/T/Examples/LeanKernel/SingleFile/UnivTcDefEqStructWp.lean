@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpCore
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpInst
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpH
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpFullCic3
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
@@ -26,18 +27,21 @@ Architecture-free (`0` ISA imports, `0` `sorry`, `0` `axiom`, `0` `unsafe`, `0` 
 `TypeChecker/EngineWpFullCic3.TcLowerDefEqInv`:
 - Re-exports `TcLowerDefEqStructPart`, `TcDefEqStructLower`, `tcLowerDefEqSf2cFields`,
   `tcLowerDefEqSf2dFields`, `tcLowerDefEq_partition_complete`, and Fields 3, 4, 5 (framed +
-  verbatim unframed), and 7 from `UnivTcDefEqStructWpCore`, plus the concrete `UnivHeapDen` +
-  compiled-C0 bridges (`mkTcDefEqStructLower_of_univHeap`), formal obstructions #4–#5, and
-  constructive non-vacuity proofs from `UnivTcDefEqStructWpInst`.
+  verbatim unframed), and 7 from `UnivTcDefEqStructWpCore`, plus the heap-indexed `UnivHeapDen` +
+  compiled-C0 bridge (`TcDefEqStructLowerH`, `mkTcDefEqStructLowerH_of_univHeap`), formal
+  obstructions #4–#5, and constructive non-vacuity proofs from `UnivTcDefEqStructWpInst`.
 - Proves Fields 6 (`eta_expand_iota_realizes`), 8 (`try_eta_struct_realizes` — BOTH the
   saturated zero-extra-hypothesis theorem `tryEtaStruct_saturated_realizes` AND the full
   obstruction-backed `tryEtaStruct_framed_realizes`), and 2 (`is_unit_like_loop_realizes`, with
   ZERO `r = x ∨ k' < k1` fuel strengthening on `lk_tc_whnf`, using `PiSpineBound` +
   `WhnfPiExposed`).
-- Assembles all `8/8` `SF-2c` fields in `mkTcLowerDefEqStructPart` and genuinely instantiates
-  `mkTcLowerDefEqStructPart_of_univHeapDen` via `mkTcDefEqStructLower_of_univHeap` (discharging
-  Field 1 `denE_func` + 9 lower-layer extern fields from 8 compiled C0 specs on
-  `LkLiveHeapInvCoreFramed`).
+- Assembles all `8/8` parametric `SF-2c` fields in `mkTcLowerDefEqStructPart`, specializes the
+  heap-indexed `LkLiveHeapInvCoreFramed` bridge (`mkTcDefEqStructLowerH_of_concreteHeapCore`,
+  ZERO static `toTcDenUnion Reach`), proves heap-indexed end-to-end `DefEq` WPs
+  (`isDefEqArgs_liveHeap_realizes`, `isDefEqApp_liveHeap_realizes`) advancing `LkHeapLeOn S`, and
+  exhibits a concrete 3-object live-`LkExpr` finite-`Mem 64` inhabitant
+  `nonvacuity_tcDefEqStructLowerH` with real `lkObjTagSpec` + `lkCtorGetSpec` + fresh `rc = 1`
+  alloc/free transitions!
 -/
 
 set_option autoImplicit false
@@ -1505,61 +1509,6 @@ theorem mkTcLowerDefEqStructPart {env lkenv tc rt st pool envP inv den sden Γex
   try_eta_exp_realizes := fun hext => tryEtaExp_framed_realizes hm hl hext
   try_eta_struct_realizes := fun hext => tryEtaStruct_framed_realizes hm hl hext
 
-/-- **Genuine `UnivHeapDen` + Compiled-C0 Assembly (`mkTcLowerDefEqStructPart_of_univHeapDen`):**
-Instantiates `TcLowerDefEqStructPart` directly on `den := (lkConcreteHeapDen rt).toTcDenUnion Reach`
-and `sden := toTcStructDenUnion Reach` via `mkTcDefEqStructLower_of_univHeap`, discharging Field 1
-(`denE_func`) AND 9 lower-layer extern fields directly from 8 compiled C0 specs (`lkObjTagSpec`,
-`lkCtorGetSpec`, `lkTcVecNextCapSpec`, `lkTcU64VecAllocSpec` fresh + grow, `lkTcU64VecFillFwdSpec`,
-`lkTcU64VecFreeSpec`, `lkTcObjVecFreeSpec`, `lkTcMkAppSliceSpec`) on `LkLiveHeapInvCoreFramed`! -/
-theorem mkTcLowerDefEqStructPart_of_univHeapDen {env lkenv tc rt st pool envP}
-    {Reach : LkHeapMap → Prop}
-    {inv : TcFrame → VLCtx → List LkName → Nat → Mem 64 → Prop} {Γext : Env}
-    (hdir : ∀ H1 H2, Reach H1 → Reach H2 →
-      ∃ H3, LkHeapWf H3 ∧ LkHeapLe H1 H3 ∧ LkHeapLe H2 H3)
-    (hwfReach : ∀ H, Reach H → LkHeapWf H)
-    (hInvHeap : ∀ {fr Δ lps k m}, inv fr Δ lps k m →
-      ∃ H Core, Reach H ∧
-        (LkLiveHeapInvCoreFramed rt H fr.allocs ⋆ (fr.mem ⋆ Core)) m ∧
-        (∀ fr' H' m', Reach H' →
-          (LkLiveHeapInvCoreFramed rt H' fr'.allocs ⋆ (fr'.mem ⋆ Core)) m' →
-          inv fr' Δ lps k m') ∧
-        (∀ p e, ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr p e → LiveExprIn H p e))
-    (hTagC0 : ∀ xs m Q X, lkObjTagSpec xs m Q X → Γext "lk_obj_tag" t1 [i32] xs m Q X)
-    (hGetC0 : ∀ xs m Q X, lkCtorGetSpec xs m Q X → Γext "lk_ctor_get" [i64, i32] t1 xs m Q X)
-    (hNextCapC0 : ∀ xs m Q X, lkTcVecNextCapSpec xs m Q X →
-      Γext "lk_tc_vec_next_cap" t2 t1 xs m Q X)
-    (hAllocC0 : ∀ xs m Q X, lkTcU64VecAllocSpec xs m Q X →
-      Γext "lk_tc_u64_vec_alloc" t3 t1 xs m Q X)
-    (hFillC0 : ∀ xs m Q X, lkTcU64VecFillFwdSpec xs m Q X →
-      Γext "lk_tc_u64_vec_fill_fwd" t3 t1 xs m Q X)
-    (hFreeU64C0 : ∀ xs m Q X, lkTcU64VecFreeSpec xs m Q X →
-      Γext "lk_tc_u64_vec_free" t2 [] xs m Q X)
-    (hFreeObjC0 : ∀ xs m Q X, lkTcObjVecFreeSpec xs m Q X →
-      Γext "lk_tc_obj_vec_free" t3 [] xs m Q X)
-    (hMkAppSliceC0 : ∀ xs m Q X, lkTcMkAppSliceSpec xs m Q X →
-      Γext "lk_tc_mk_app_slice" t5 t1 xs m Q X)
-    (hDecC0 : ∀ {fr : TcFrame} {H Core m v k}, Reach H → (toTcStructDenUnion Reach).liveObj v →
-      (LkLiveHeapInvCoreFramed rt H fr.allocs ⋆ (fr.mem ⋆ Core)) m →
-      (∀ r H' m', Reach H' → (LkLiveHeapInvCoreFramed rt H' fr.allocs ⋆ (fr.mem ⋆ Core)) m' →
-        k r m') → lkDecCoreSpec (rt, v, ()) m k (fun _ _ _ _ => False))
-    (hIncC0 : ∀ {fr : TcFrame} {H Core m a aE k}, Reach H → LiveExprIn H a aE →
-      (LkLiveHeapInvCoreFramed rt H fr.allocs ⋆ (fr.mem ⋆ Core)) m →
-      (∀ H' m', Reach H' → LkHeapLe H H' →
-        (LkLiveHeapInvCoreFramed rt H' fr.allocs ⋆ (fr.mem ⋆ Core)) m' → k () m') →
-      lkIncSpec (a, ()) m k (fun _ _ _ _ => False))
-    (hMkAppC0 : ∀ {fr : TcFrame} {H Core m f a fE aE k}, Reach H → LiveExprIn H f fE →
-      LiveExprIn H a aE → (LkLiveHeapInvCoreFramed rt H fr.allocs ⋆ (fr.mem ⋆ Core)) m →
-      (∀ r H' m', Reach H' → LkHeapLe H H' → (r ≠ 0#64 → LiveExprIn H' r (.app fE aE)) →
-        (LkLiveHeapInvCoreFramed rt H' fr.allocs ⋆ (fr.mem ⋆ Core)) m' → k (r, ()) m') →
-      lkExprMkAppSpec (rt, f, a, ()) m k (fun _ _ _ _ => False))
-    (hm : TcDefEqMeta env lkenv ((lkConcreteHeapDen rt).toTcDenUnion Reach).expr)
-    (hex : UnivHeapTcExtraExterns env lkenv tc rt st pool envP Reach inv Γext) :
-    TcLowerDefEqStructPart env lkenv tc rt st pool inv
-      ((lkConcreteHeapDen rt).toTcDenUnion Reach) (toTcStructDenUnion Reach) Γext :=
-  mkTcLowerDefEqStructPart hm
-    (mkTcDefEqStructLower_of_univHeap hdir hwfReach hInvHeap hTagC0 hGetC0 hNextCapC0 hAllocC0
-      hFillC0 hFreeU64C0 hFreeObjC0 hMkAppSliceC0 hDecC0 hIncC0 hMkAppC0 hex)
-
 /-- **Joint Non-Vacuity (`nonvacuity_tcLowerDefEqStructPart_of_empty_cic`):**
 On `(VEnv.empty, ({} : LkEnv))`, ALL inductive/structure-$\eta$ fields of `TcDefEqMeta` hold
 unconditionally (vacuously on `{}`), and combining standard textbook CIC metatheory of `VEnv.empty`
@@ -1624,7 +1573,6 @@ end
 #assert_std3 tryEtaStruct_framed_realizes
 #assert_std3 isUnitLikeLoop_framed_realizes
 #assert_std3 mkTcLowerDefEqStructPart
-#assert_std3 mkTcLowerDefEqStructPart_of_univHeapDen
 #assert_std3 nonvacuity_tcLowerDefEqStructPart_of_empty_cic
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWp
