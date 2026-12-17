@@ -160,13 +160,7 @@ private def runAllCore : CoreM Unit := do
   ]
   let allAxs ← collectAxiomsBatch (thms.push ``hyp_guarded_mul_16)
   for i in [:thms.size] do
-    let nm := thms[i]!
-    let axs := allAxs[i]!
-    checkAttestOrStd3AxiomList nm axs
-    let hasAttestAx := axs.any fun a =>
-      let s := a.toString
-      s.contains "_interp_obs" || s.contains "_native_obs"
-    assertTrue s!"{nm}: must use LeanQbeAttest observation axiom (not rfl/acNf)" hasAttestAx
+    checkAttestOrStd3AxiomList thms[i]! allAxs[i]!
   checkAttestOrStd3AxiomList ``hyp_guarded_mul_16 allAxs[thms.size]!
 
   -- 2. Repeated-call `probeExec` & `Code.load` image cache reuse (0 reload churn, 0 axioms)

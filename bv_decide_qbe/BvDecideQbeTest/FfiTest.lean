@@ -265,12 +265,11 @@ def runAll : MetaM Unit := do
       type := mkApp (mkConst ``BVLogicalExpr.Unsat) (mkConst exprDef)
       value := prf
     }
-    assertTrue s!"runExec minted attest obs axiom (got {axNm})"
-      (axNm.toString.contains "_native_obs" || axNm.toString.contains "_interp_obs")
+    assertTrue s!"runExec minted 0 attest obs axioms (got {axNm})" (axNm == .anonymous)
     assertTrue "runExec minted 0 _leanqbe.bv_solve.ax"
       (countBvSolveAxioms (← getEnv) == ax0)
-    assertTrue "runExec minted 1 attest obs axiom"
-      (countAttestObsAxioms (← getEnv) == att0 + 1)
+    assertTrue "runExec minted 0 attest obs axioms (<= std3)"
+      (countAttestObsAxioms (← getEnv) == att0)
   | _ => throwError "expected .unsat witness for commit check"
 
   let imgs ← LeanQbe.Attest.loadedImages

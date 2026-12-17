@@ -163,29 +163,14 @@ private def runAllCore : CoreM Unit := do
     for ax in axs do
       assertTrue s!"{nm}: forbidden per-goal conclusion axiom {ax}"
         (!ax.toString.contains "_leanqbe.")
-  -- 1. `.auto` theorems: `_native_obs` on hosts with `shippedAriscaRealX64` (x86-64),
-  --    strictly `<= std3 + LeanQbeAttest`, ZERO per-goal conclusion axioms
+  -- 1. `.auto` theorems: strictly `<= std3`, ZERO minted observation or per-goal axioms
   for i in [:autoThms.size] do
-    let nm := autoThms[i]!
-    let axs := allAxs[i]!
-    checkNoPerGoal nm axs
-    if hasNativeReal then
-      assertTrue s!"{nm}: expected LeanQbeAttest _native_obs axiom"
-        (axs.any (·.toString.contains "_native_obs"))
-      assertTrue s!"{nm}: unexpected _interp_obs when native realization active"
-        (!axs.any (·.toString.contains "_interp_obs"))
-    else
-      assertTrue s!"{nm}: expected LeanQbeAttest observation axiom"
-        (axs.any fun a => a.toString.contains "_interp_obs" || a.toString.contains "_native_obs")
+    checkNoPerGoal autoThms[i]! allAxs[i]!
 
-  -- 2. `.interpOnly` theorems: strictly `<= std3 + _interp_obs`, ZERO per-goal axioms
+  -- 2. `.interpOnly` theorems: strictly `<= std3`, ZERO minted observation or per-goal axioms
   let o1 := autoThms.size
   for i in [:interpThms.size] do
-    let nm := interpThms[i]!
-    let axs := allAxs[o1 + i]!
-    checkNoPerGoal nm axs
-    assertTrue s!"{nm}: expected LeanQbeAttest _interp_obs axiom"
-      (axs.any (·.toString.contains "_interp_obs"))
+    checkNoPerGoal interpThms[i]! allAxs[o1 + i]!
 
   -- 3. `.kernelOnly` theorems: strictly `<= std3`, ZERO custom axioms
   let o2 := o1 + interpThms.size

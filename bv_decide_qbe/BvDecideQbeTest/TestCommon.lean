@@ -91,23 +91,12 @@ def collectAxiomsBatch (names : Array Name) : CoreM (Array (Array Name)) := do
     out := out.push (s.toArray.qsort Name.lt)
   return out
 
-/-- Validate that a pre-collected axiom list `axs` for `thmName` contains ONLY `stdAxioms` and
-well-typed `LeanQbeAttest` observation axioms (`_interp_obs` / `_native_obs`). -/
+/-- Validate that a pre-collected axiom list `axs` for `thmName` contains ONLY `stdAxioms`
+(strictly `<= std3`, zero `_interp_obs`, `_native_obs`, or `_leanqbe.*` axioms). -/
 def checkAttestOrStd3AxiomList (thmName : Name) (axs : Array Name) : CoreM Unit := do
-  let env ← getEnv
   for ax in axs do
     if !stdAxioms.contains ax then
-      let s := ax.toString
-      let some axInfo := env.find? ax
-        | throwError "missing axiom info for {ax} in {thmName}"
-      if s.contains "_interp_obs" then
-        assertTrue s!"{ax}: valid LeanQbeAttest _interp_obs axiom type shape"
-          (axInfo.isAxiom && isValidAttestInterpObsType axInfo.type)
-      else if s.contains "_native_obs" then
-        assertTrue s!"{ax}: valid LeanQbeAttest _native_obs axiom type shape"
-          (axInfo.isAxiom && isValidAttestNativeObsType axInfo.type)
-      else
-        throwError "unexpected non-LeanQbeAttest axiom {ax} in {thmName}"
+      throwError "expected 0 minted axioms (<= std3) in {thmName}, found {ax}"
 
 /-- Assert every theorem in `thmNames` depends on zero axioms outside `stdAxioms` (batched). -/
 def assertZeroSolverAxiomsBatch (thmNames : Array Name) : CoreM Unit := do
