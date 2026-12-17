@@ -55,27 +55,6 @@ open LeanQbe.T.Examples.Flint.Src.FmpzPoly
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs} (h : loadVal m i64 p = some v)
-    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs} (h : storeOk m i64 p)
-    (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs} (h : storeOk m i64 p)
-    (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_ret_store_off {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
-    {p off v : BitVec 64} {rv : Arg Val i64}
-    (h : storeOk m i64 (p + off) ∧ Q (rv.val, ()) (storeMem m i64 (p + off) v)) :
-    wp Γ Q X (.let_ (op2 (OpCode.add i64) (Arg.var p) (Arg.imm off)) fun p1 =>
-      .store (t := i64) (Arg.var v) (Arg.var p1.1) (.ret (rv, ()))) m := by
-  fsteps_straight; exact ⟨h.1, by fsteps_straight; exact h.2⟩
-
 private theorem res_wd_mono {st st' : PoolState} {p : BitVec 64} {P : FmpzPoly} {al : Nat}
     {d : BitVec 64 → Prop} (h : st.Extends st') {m : Mem 64}
     (hm : WithDom (FmpzPolyAtCap st p P al) d m) : WithDom (FmpzPolyAtCap st' p P al) d m :=
@@ -489,7 +468,7 @@ private theorem res_div_pair_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
      WithDom (FmpzPolyAtCap stF src2 P2 al2) d2 ⋆ R) mF) ?_ ?_
   · rintro _ mF ⟨stF, hwfF, hExtF, hmF⟩; dsimp only [Blocks.get_here]
     obtain ⟨hstTop, hmRel⟩ := arena_release_3polys_cell (m := mF) hInvF (fperm% hmF)
-    exact wp_ret_store_off ⟨hstTop, hFail stF _ hwfF hExtF (fperm% hmRel)⟩
+    exact wp_ret_store_off_and ⟨hstTop, hFail stF _ hwfF hExtF (fperm% hmRel)⟩
   · intro jFail hjFail
     have hneU1 : uP ≠ src1 := fmpzPolySlotCap_atCap_ne (m := m0) (fperm% hm0)
     refine wp_call_spec hSdiv ?_; dsimp only [vals, Arg.val]
@@ -559,7 +538,7 @@ private theorem res_pow_div_exact_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (fperm% hm2 : (P st1 ⋆ _) m2)
   refine wp_join0 (fun mF => (BiPool.At pool st2 ⋆ cell64 remP remV0 ⋆ P st2) mF) ?_ ?_
   · rintro _ mF hmF; dsimp only [Blocks.get_here]
-    exact wp_ret_store_off (hFail st2 remV0 mF hwf2 hExt02 hmF)
+    exact wp_ret_store_off_and (hFail st2 remV0 mF hwf2 hExt02 hmF)
   · intro jF1 hjF1
     fbranch hn0 hnNz; · exact hjF1 m2 (fperm% hm2P)
     fbranch hd0 hdNz; · exact hjF1 m2 (fperm% hm2P)
@@ -579,7 +558,7 @@ private theorem res_pow_div_exact_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (fperm% hm3 : (P st2 ⋆ _) m3)
     refine wp_join0 (fun mF => (BiPool.At pool st3 ⋆ cell64 remP remF ⋆ P st3) mF) ?_ ?_
     · rintro _ mF hmF; dsimp only [Blocks.get_here]
-      exact wp_ret_store_off (hFail st3 remF mF hwf3 hExt03 hmF)
+      exact wp_ret_store_off_and (hFail st3 remF mF hwf3 hExt03 hmF)
     · intro jF2 hjF2
       fbranch hq0 hqNz; · exact hjF2 m3 (fperm% hm3P)
       have hldRem : loadVal m3 i64 remP = some remF := loadVal_cell64 (fperm% hm3P)
@@ -830,7 +809,7 @@ private theorem res_loop_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       fbranch hrv20 hrv2Nz
       · have hctxF := flintPolyCtxPtrs_pack (ctxPtr := ctx) (poolPtr := pool) (arenaPtr := arena)
           (st := stF4) (ar := arF) (m := mF4) (fperm% hmF4)
-        exact wp_ret_store_off (hRelRet 0#64 stF4 remF3 mF4 hwfF4 hExtLF4 (Or.inl rfl)
+        exact wp_ret_store_off_and (hRelRet 0#64 stF4 remF3 mF4 hwfF4 hExtLF4 (Or.inl rfl)
           (fperm% hctxF))
       · have hrv2Den : BigInt.Denotes stF4 rv2 (rvZ * tZ) := hrv2Res.resolve_left hrv2Nz
         refine wp_join_vars1 (t1 := i64) (fun rvFin mFin =>
@@ -843,7 +822,7 @@ private theorem res_loop_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
              WithDom (FmpzPolyAtCap stFin b B allocB) dB ⋆ R) mFin) ?_ ?_
         · rintro _ rvFin mFin ⟨stFin, hwfFin, hExtLFin, hfinRes, hmFin⟩
           dsimp only [Blocks.get_here]
-          exact wp_ret_store_off (hRelRet rvFin stFin remF3 mFin hwfFin hExtLFin hfinRes hmFin)
+          exact wp_ret_store_off_and (hRelRet rvFin stFin remF3 mFin hwfFin hExtLFin hfinRes hmFin)
         · intro jRet hjRet; fbranch hnsNz hns0
           · have hns1 : negSign = 1#64 := hnsL01.resolve_left hnsNz
             refine wp_call_spec hNegOom ?_; dsimp only [vals, Arg.val]
@@ -992,7 +971,8 @@ private theorem res_prs_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           simp only [FmpzPolyBinCapFail, FmpzPolyBinCapRest, hneRU, hneRV, hneUV, ↓reduceIte] at hmF
           fsep_apply [res_wd_mono (p := a) hExtLR, res_wd_mono (p := b) hExtLR,
             res_wd_to_slot (p := uP), res_wd_to_slot (p := vP)] at hmF
-          exact wp_ret_store_off (hRelRet 0#64 stR remV mR hwfR hExt0R (Or.inl rfl) (fperm% hmF))
+          exact wp_ret_store_off_and
+            (hRelRet 0#64 stR remV mR hwfR hExt0R (Or.inl rfl) (fperm% hmF))
         · intro _ RL hPremSpec hmR; fguard
           simp only [FmpzPolyBinCapPost, FmpzPolyBinCapRest, hneRU, hneRV, hneUV, ↓reduceIte] at hmR
           fsep_apply [res_wd_mono (p := a) hExtLR, res_wd_mono (p := b) hExtLR] at hmR
@@ -1013,7 +993,7 @@ private theorem res_prs_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               apply Rat.intCast_inj.mp; rw [hInvRes, hq0]; grind
             fsep_apply [res_wd_to_slot (p := uP), res_wd_to_slot (p := vP),
               res_wd_to_slot (p := rP)] at hmR
-            exact wp_ret_store_off (hRelRet 1#64 stR remV mR hwfR hExt0R
+            exact wp_ret_store_off_and (hRelRet 1#64 stR remV mR hwfR hExt0R
               (Or.inr (by rw [hRes0]; exact BigInt.Denotes.zero stR)) (fperm% hmR))
           · have hRLne : RL ≠ [] := fun h => hRLnz (by rw [h]; rfl)
             have hRLlt : RL.length < VL.length := by
@@ -1032,7 +1012,7 @@ private theorem res_prs_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               fsep_apply [res_wd_to_slot (p := vP), res_wd_to_slot (p := rP)] at hmF
               have hctxF := flintPolyCtxPtrs_pack (ctxPtr := ctx) (poolPtr := pool)
                 (arenaPtr := arena) (st := stR) (ar := arF) (m := mS) (fperm% hmF)
-              exact wp_ret_store_off (hRelRet 0#64 stR remV mS hwfR hExt0R (Or.inl rfl)
+              exact wp_ret_store_off_and (hRelRet 0#64 stR remV mS hwfR hExt0R (Or.inl rfl)
                 (fperm% hctxF))
             · intro _ hmS; fguard
               simp only [FmpzPolyUnaryCapPost, FmpzPolyUnaryCapRest, hneUV, ↓reduceIte] at hmS
@@ -1046,7 +1026,7 @@ private theorem res_prs_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   res_wd_to_slot (p := rP)] at hmP1
                 have hctxF := flintPolyCtxPtrs_pack (ctxPtr := ctx) (poolPtr := pool)
                   (arenaPtr := arena) (st := stP1) (ar := arF) (m := mP1) (fperm% hmP1)
-                exact wp_ret_store_off (hRelRet 0#64 stP1 remV mP1 hwfP1 hExt0P1 (Or.inl rfl)
+                exact wp_ret_store_off_and (hRelRet 0#64 stP1 remV mP1 hwfP1 hExt0P1 (Or.inl rfl)
                   (fperm% hctxF))
               · have hhdDen : BigInt.Denotes stP1 hdH (polyIntPow hZ (UL.length - VL.length)) := by
                   have := hhdRes.resolve_left hhdNz; rwa [hdNat] at this
@@ -1064,7 +1044,7 @@ private theorem res_prs_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   (arenaPtr := arena) (st := stP2) (ar := arF) (m := mP2) (fperm% hmP2)
                 fbranch hdv0 hdvNz
                 · fsep_apply [res_wd_to_slot (p := uP), res_wd_to_slot (p := rP)] at hctxP2
-                  exact wp_ret_store_off (hRelRet 0#64 stP2 remV mP2 hwfP2 hExt0P2 (Or.inl rfl)
+                  exact wp_ret_store_off_and (hRelRet 0#64 stP2 remV mP2 hwfP2 hExt0P2 (Or.inl rfl)
                     (fperm% hctxP2))
                 · let divZ := gZ * polyIntPow hZ (UL.length - VL.length)
                   have hdivNz : divZ ≠ 0 := Int.mul_ne_zero hgNz
@@ -1084,7 +1064,7 @@ private theorem res_prs_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       hneRV.symm, ↓reduceIte] at hmF
                     fsep_apply [res_wd_mono (p := a) hExt2D, res_wd_mono (p := b) hExt2D,
                       res_wd_to_slot (p := uP), res_wd_to_slot (p := rP)] at hmF
-                    exact wp_ret_store_off (hRelRet 0#64 stD remV mD hwfD hExt0D (Or.inl rfl)
+                    exact wp_ret_store_off_and (hRelRet 0#64 stD remV mD hwfD hExt0D (Or.inl rfl)
                       (fperm% hmF))
                   · intro _ _ hScR hmD; fguard
                     simp only [FmpzPolyUnaryCapPost, FmpzPolyUnaryCapRest,

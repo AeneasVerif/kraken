@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsMath
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsHeap
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsSturmCore
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsDfsHelpers
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -69,8 +70,6 @@ private theorem db_stCap_lt56 {plen deg stCap : Nat}
   have hdeg : deg < 2 ^ 54 := hd ▸ Nat.lt_of_le_of_lt (Nat.sub_le _ _) hp
   rw [hs]; exact Nat.lt_trans
     (Nat.add_lt_add_right (Nat.mul_lt_mul_of_pos_left hdeg (by decide)) 8) (by decide)
-private theorem db_bv64_lt56 {n : Nat} (h : n < 2 ^ 56) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
 private theorem db_add1_toNat {x : BitVec 64} {n stCap : Nat}
     (hx : x.toNat = n) (hn : n < stCap) (hs : stCap < 2 ^ 56) :
     (x + 1).toNat = n + 1 := by
@@ -112,8 +111,6 @@ private theorem dfs_withDom_sturm_mono {st1 st2 : PoolState} (hExt : st1.Extends
     (h : WithDom (FmpzPolyArrayAt st1 p S) d m) :
     WithDom (FmpzPolyArrayAt st2 p S) d m :=
   ⟨FmpzPolyArrayAt.mono hExt h.1, h.2⟩
-
-
 
 /-! ## Factored DFS Loop Phases (1–6) -/
 
@@ -433,8 +430,8 @@ private theorem dfs_tries_check_wp {rs : List Ty} {Γ : Env}
                   have hleBv : vmr' ≤ vml' := by rw [BitVec.le_def]; exact hvge
                   have hS56 : S.length < 2 ^ 56 := Nat.lt_trans hSlenLt (by decide)
                   rw [BitVec.toNat_sub_of_le hleBv, hvmlE, hvmrE,
-                    db_bv64_lt56 (Nat.lt_of_le_of_lt hleL hS56),
-                    db_bv64_lt56 (Nat.lt_of_le_of_lt hleR hS56),
+                    fk_ofNat56 (Nat.lt_of_le_of_lt hleL hS56),
+                    fk_ofNat56 (Nat.lt_of_le_of_lt hleR hS56),
                     show (1 : BitVec 64).toNat = 1 from rfl] at h1; exact h1
                 have a2 := hVr9
                 fsep_apply! [q_bigRatAtRat_to_slot (p := (rwPtr + 48#64)),
@@ -964,7 +961,7 @@ private theorem dfs_tries_exit_push_wp {rs : List Ty} {Γ : Env}
             Nat.lt_trans (Nat.add_lt_add_right (Nat.lt_trans hRestLt hstCapLt) 3) (by decide)
           have h3 : (sp - 1 + biOne).toNat = rest.length + 3 := by
             rw [BitVec.toNat_add, hsp1, show biOne.toNat = 3 from rfl, Nat.mod_eq_of_lt hnc]
-          rw [h3, db_bv64_lt56 hstCapLt] at hspFit3; exact hspFit3
+          rw [h3, fk_ofNat56 hstCapLt] at hspFit3; exact hspFit3
         -- `G[1]` (`J20(1)` `sp1`) after `if (vmr > vhi)`
         refine wp_join_vars1 (fun sp1 m1 =>
           ∃ wsV1 : List (BitVec 64),
@@ -1053,7 +1050,7 @@ private theorem dfs_tries_exit_push_wp {rs : List Ty} {Γ : Env}
           · intro _ hJ24
             fbranch hvloGtL hvloLeL
             · have hltL : vmlN < top.vlo := by
-                rw [db_bv64_lt56 hvml56, db_bv64_lt56 hvlo56] at hvloGtL; exact hvloGtL
+                rw [fk_ofNat56 hvml56, fk_ofNat56 hvlo56] at hvloGtL; exact hvloGtL
               have hAddL : addL = [lIt] := by simp [addL, hltL]
               have hspMLt : (sp1 + 1).toNat < stCap := by
                 rw [hspMLen, List.length_append, List.length_append, List.length_singleton,
@@ -1077,7 +1074,7 @@ private theorem dfs_tries_exit_push_wp {rs : List Ty} {Γ : Env}
                 by rw [hAddL]; exact hVWf3,
                 by rw [hsp3Nat, hAddL]; fperm hm3'⟩
             · have hgeL : ¬ vmlN < top.vlo := by
-                rw [db_bv64_lt56 hvlo56, db_bv64_lt56 hvml56] at hvloLeL
+                rw [fk_ofNat56 hvlo56, fk_ofNat56 hvml56] at hvloLeL
                 exact Nat.not_lt.mpr hvloLeL
               have hAddL : addL = [] := by simp [addL, hgeL]
               fsteps_straight
@@ -1087,7 +1084,7 @@ private theorem dfs_tries_exit_push_wp {rs : List Ty} {Γ : Env}
         · intro _ hJ20
           fbranch hvmrGtH hvmrLeH
           · have hltR : top.vhi < vmrN := by
-              rw [hvmrEq, db_bv64_lt56 hvhi56, db_bv64_lt56 hvmr56] at hvmrGtH; exact hvmrGtH
+              rw [hvmrEq, fk_ofNat56 hvhi56, fk_ofNat56 hvmr56] at hvmrGtH; exact hvmrGtH
             have hAddR : addR = [rIt] := by simp [addR, hltR]
             refine dfs_push_call hPush hwfT hsp1.symm (hsp1.symm ▸ hRestLt) hstCapLt hwsLen
               (by rw [hsp1]; fperm hmT) (fun m1' hm1' => ?_)
@@ -1103,7 +1100,7 @@ private theorem dfs_tries_exit_push_wp {rs : List Ty} {Γ : Env}
               by rw [hAddR]; exact hVWf1,
               by rw [hsp1Nat, hAddR]; fperm hm1''⟩
           · have hgeR : ¬ top.vhi < vmrN := by
-              rw [hvmrEq, db_bv64_lt56 hvmr56, db_bv64_lt56 hvhi56] at hvmrLeH
+              rw [hvmrEq, fk_ofNat56 hvmr56, fk_ofNat56 hvhi56] at hvmrLeH
               exact Nat.not_lt.mpr hvmrLeH
             have hAddR : addR = [] := by simp [addR, hgeR]
             fsteps_straight
@@ -1502,7 +1499,7 @@ theorem dfs_sm_nonzero_branch_wp {rs : List Ty} {Γ : Env}
             have h2 : (sp - 1 + 2).toNat = rest.length + 2 := by
               rw [BitVec.toNat_add, hsp1, show (2 : BitVec 64).toNat = 2 from rfl,
                 Nat.mod_eq_of_lt hnc]
-            rw [h2, db_bv64_lt56 hstCapLt] at hspFit; exact hspFit
+            rw [h2, fk_ofNat56 hstCapLt] at hspFit; exact hspFit
           -- `G[1]` (`J16(1)` `sp1`) after `if (vm > vhi)`
           refine wp_join_vars1 (fun sp1 m1 =>
             ∃ wsV1 : List (BitVec 64),
@@ -1569,7 +1566,7 @@ theorem dfs_sm_nonzero_branch_wp {rs : List Ty} {Γ : Env}
             · intro _ hJ20
               fbranch hvloGt hvloLe
               · have hltL : vmN < top.vlo := by
-                  rw [hvmEq, db_bv64_lt56 hvm56, db_bv64_lt56 hvlo56] at hvloGt; exact hvloGt
+                  rw [hvmEq, fk_ofNat56 hvm56, fk_ofNat56 hvlo56] at hvloGt; exact hvloGt
                 have hAddL : addL = [lItem] := by simp [addL, hltL]
                 have hsp1Lt : sp1.toNat < stCap := by
                   rw [hsp1Len, List.length_append]
@@ -1591,7 +1588,7 @@ theorem dfs_sm_nonzero_branch_wp {rs : List Ty} {Γ : Env}
                   by rw [hAddL]; exact hVWf2,
                   by rw [hsp2Nat, hAddL]; fperm hm2'⟩
               · have hgeL : ¬ vmN < top.vlo := by
-                  rw [hvmEq, db_bv64_lt56 hvlo56, db_bv64_lt56 hvm56] at hvloLe
+                  rw [hvmEq, fk_ofNat56 hvlo56, fk_ofNat56 hvm56] at hvloLe
                   exact Nat.not_lt.mpr hvloLe
                 have hAddL : addL = [] := by simp [addL, hgeL]
                 fsteps_straight
@@ -1601,7 +1598,7 @@ theorem dfs_sm_nonzero_branch_wp {rs : List Ty} {Γ : Env}
           · intro _ hJ16
             fbranch hvmGtH hvmLeH
             · have hltR : top.vhi < vmN := by
-                rw [hvmEq, db_bv64_lt56 hvhi56, db_bv64_lt56 hvm56] at hvmGtH; exact hvmGtH
+                rw [hvmEq, fk_ofNat56 hvhi56, fk_ofNat56 hvm56] at hvmGtH; exact hvmGtH
               have hAddR : addR = [rItem] := by simp [addR, hltR]
               refine dfs_push_call hPush hwfV hsp1.symm (hsp1.symm ▸ hRestLt) hstCapLt hwsLen
                 (by rw [hsp1]; fperm hV6) (fun m1' hm1' => ?_)
@@ -1617,14 +1614,13 @@ theorem dfs_sm_nonzero_branch_wp {rs : List Ty} {Γ : Env}
                 by rw [hAddR]; exact hVWf1,
                 by rw [hsp1Nat, hAddR]; fperm hm1''⟩
             · have hgeR : ¬ top.vhi < vmN := by
-                rw [hvmEq, db_bv64_lt56 hvm56, db_bv64_lt56 hvhi56] at hvmLeH
+                rw [hvmEq, fk_ofNat56 hvm56, fk_ofNat56 hvhi56] at hvmLeH
                 exact Nat.not_lt.mpr hvmLeH
               have hAddR : addR = [] := by simp [addR, hgeR]
               fsteps_straight
               exact hJ16 (sp - 1) mV ⟨wsV, by rw [hAddR, List.append_nil]; exact hsp1,
                 hwsLen, by rw [hAddR, List.append_nil]; exact hVWfRest,
                 by rw [hAddR, List.append_nil, hsp1]; fperm hV6⟩
-
 
 end
 

@@ -57,12 +57,9 @@ public section
 
 /-! ## 3. `fmpz_mpoly_q_canonicalise` (`36`) WP Proofs -/
 
-private theorem q_bv64_ofNat_lt56 {n : Nat} (h : n < 2 ^ 56) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
-
 private theorem q_bv64_ofNat_le56 {n m al al' : Nat} (h1 : m = n) (h2 : m + al = al')
     (h3 : al' < 2 ^ 56) : (BitVec.ofNat 64 n).toNat = n :=
-  q_bv64_ofNat_lt56 (Nat.lt_of_le_of_lt (h1 ▸ h2 ▸ Nat.le_add_right m al) h3)
+  fk_ofNat56 (Nat.lt_of_le_of_lt (h1 ▸ h2 ▸ Nat.le_add_right m al) h3)
 
 private theorem q_int_pos_of_not_neg_ne {z : Int} (h1 : ¬ z < 0) (h2 : z ≠ 0) : 0 < z :=
   (Int.lt_or_eq_of_le (Int.not_lt.mp h1)).elim id (fun e => absurd e.symm h2)
@@ -894,8 +891,8 @@ private theorem q_canon_branch5c_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             obtain ⟨_, _, _, _, _, _, _, _, hlenQd21, halQd21, hltQd21, _, _, _, _, hflQd21⟩ :=
               fmpzMpolyRawAtCap_withDom_unpack (withDom_mono_pred (fun _ ha => ha.2)
                 (by fperm hQn21 : (WithDom (FmpzMpolyAtCap st12 qdPtr Qd alQd13) dQd13 ⋆ _) m21))
-            have halNNat : (BitVec.ofNat 64 alN).toNat = alN := q_bv64_ofNat_lt56 hltN_
-            have halDNat : (BitVec.ofNat 64 alD).toNat = alD := q_bv64_ofNat_lt56 hltD_
+            have halNNat : (BitVec.ofNat 64 alN).toNat = alN := fk_ofNat56 hltN_
+            have halDNat : (BitVec.ofNat 64 alD).toNat = alD := fk_ofNat56 hltD_
             have hQnLenNat : (BitVec.ofNat 64 Qn.terms.length).toNat = Qn.terms.length :=
               q_bv64_ofNat_le56 hlenQn21 halQn21 hltQn21
             have hQdLenNat : (BitVec.ofNat 64 Qd.terms.length).toNat = Qd.terms.length :=
@@ -956,7 +953,6 @@ private theorem q_canon_branch5c_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         by fperm h6⟩)
   · fsteps_straight
     exact hJft m15 ⟨st9, ar7, dBase, hwf9, hExt09, hwf7a, hExt07a, hCons07a, by fperm hmBase⟩
-
 
 private theorem q_canon_caps_to_slots {st : PoolState} {xPtr : BitVec 64} {P Q : FmpzMpoly}
     {alN alD : Nat} {dN dD : BitVec 64 → Prop} {R' : Mem 64 → Prop} {m : Mem 64}
@@ -1280,9 +1276,9 @@ private theorem q_canon_phase45_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hD3Lt : X3.den.terms.length < 2 ^ 56 :=
         Nat.lt_of_le_of_lt (hlenD3 ▸ halD3 ▸ Nat.le_add_right _ _) hltD3
       have hN3LenNat : (BitVec.ofNat 64 X3.num.terms.length).toNat = X3.num.terms.length :=
-        q_bv64_ofNat_lt56 hN3Lt
+        fk_ofNat56 hN3Lt
       have hD3LenNat : (BitVec.ofNat 64 X3.den.terms.length).toNat = X3.den.terms.length :=
-        q_bv64_ofNat_lt56 hD3Lt
+        fk_ofNat56 hD3Lt
       have hldLenN3 : loadVal m6 i64 (xPtr + 16#64) = some (BitVec.ofNat 64 X3.num.terms.length) :=
         loadVal_cell64 (by fperm hflN3)
       have hSumLen :

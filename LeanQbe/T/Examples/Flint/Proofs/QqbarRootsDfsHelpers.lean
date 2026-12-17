@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Flint.Spec.QqbarRootsFull
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsMath
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsHeap
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsSturmCore
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -124,9 +125,6 @@ private theorem dfs_nat_mul32_le64 {n : Nat} (h : n < 2 ^ 56) : 32 * n ≤ 2 ^ 6
   Nat.le_of_lt (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide))
 private theorem dfs_nat_mul16_le64 {n : Nat} (h : n < 2 ^ 56) : 16 * n ≤ 2 ^ 64 :=
   Nat.le_of_lt (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide))
-private theorem dfs_nat_mul8_le64 {n : Nat} (h : n < 2 ^ 58) : 8 * n ≤ 2 ^ 64 :=
-  Nat.le_of_lt (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide))
-
 public section
 
 /-! ## Private DFS Stack Representation, Measure, & Transition Lemmas -/
@@ -1896,7 +1894,7 @@ theorem dfs_region_to_array64_sep (n : Nat) (p : BitVec 64) (hlt : n < 2 ^ 58)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (region p (8 * n) ⋆ R) m) :
     ∃ ws : List (BitVec 64), ws.length = n ∧ (array64 p ws ⋆ R) m := by
   obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
-  obtain ⟨ws, hlen, harr⟩ := region_to_array64 (k := n) (dfs_nat_mul8_le64 hlt) h1
+  obtain ⟨ws, hlen, harr⟩ := region_to_array64 (k := n) (fk_mul8_le64 hlt) h1
   exact ⟨ws, hlen, sep_iff.mpr ⟨m1, m2, hu, hd, harr, h2⟩⟩
 
 theorem dfs_ivSlots_to_memDom {p : BitVec 64} {n : Nat} {R : Mem 64 → Prop} {m : Mem 64}

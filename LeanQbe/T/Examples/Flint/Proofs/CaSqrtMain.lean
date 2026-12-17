@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.CaMath
 public import LeanQbe.T.Examples.Flint.Proofs.CaHeap
 public import LeanQbe.T.Examples.Flint.Proofs.CaTailKit
 public import LeanQbe.T.Examples.Flint.Proofs.CaSqrtReuse
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -51,27 +52,9 @@ open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.CaDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem csm_bv64_ofNat_lt {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
 private theorem csm_bv64_ofNat_le_lt24 {n cap : Nat} (h1 : n ≤ cap) (h2 : cap < 2 ^ 24) :
     (BitVec.ofNat 64 n).toNat = n :=
-  csm_bv64_ofNat_lt (Nat.lt_trans (Nat.lt_of_le_of_lt h1 h2) (by decide))
+  fk_ofNat64 (Nat.lt_trans (Nat.lt_of_le_of_lt h1 h2) (by decide))
 
 private theorem csm_8mul_lt64 {n : Nat} (hlt : n < 2 ^ 24) : 8 * n < 2 ^ 64 :=
   Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hlt (by decide)) (by decide)
@@ -80,13 +63,9 @@ private theorem csm_alloc_8mul_align {n : Nat} (hpos : 0 < n) (hlt : n < 2 ^ 24)
     ((if (BitVec.ofNat 64 (8 * n)).toNat = 0 then 8
       else (BitVec.ofNat 64 (8 * n)).toNat) + 7) / 8 * 8 = 8 * n := by
   have hne : 8 * n ≠ 0 := Nat.ne_of_gt (Nat.mul_pos (by decide) hpos)
-  rw [csm_bv64_ofNat_lt (csm_8mul_lt64 hlt)]
+  rw [fk_ofNat64 (csm_8mul_lt64 hlt)]
   simp only [hne, ↓reduceIte]
   rw [Nat.mul_add_div (by decide : 0 < 8), show 7 / 8 = 0 from rfl, Nat.add_zero, Nat.mul_comm]
-
-private theorem csm_bv64_ofNat_succ (n : Nat) :
-    BitVec.ofNat 64 n + 1 = BitVec.ofNat 64 (n + 1) :=
-  (BitVec.ofNat_add n 1).symm
 
 private theorem csm_denotes_inline_one {st : PoolState} : BigInt.Denotes st 3#64 1 :=
   Or.inl ⟨by unfold isInlineInt; decide, by unfold encodeInline; decide⟩
@@ -145,7 +124,7 @@ private theorem caSqrt_ld_special {st : PoolState} {cs : CaCtxState} {xPtr : Bit
   | special tag =>
     have hNz : BitVec.ofNat 64 tag ≠ 0#64 := fun h => by
       have h1 := congrArg BitVec.toNat h
-      rw [csm_bv64_ofNat_lt hwfX.2, show (0#64 : BitVec 64).toNat = 0 from rfl] at h1
+      rw [fk_ofNat64 hwfX.2, show (0#64 : BitVec 64).toNat = 0 from rfl] at h1
       exact Nat.ne_of_gt hwfX.1 h1
     exact ⟨BitVec.ofNat 64 tag, hRd.2.1, ⟨fun h => absurd h hNz, fun h => absurd rfl (h tag)⟩⟩
 
@@ -746,7 +725,7 @@ private theorem caSqrt_unscale_xin_wp (Γ : Env)
         refine wp_st hstS ?_; fsteps_straight
         generalize storeMem ml i64 (ebuf + BitVec.ofNat 64 (8 * ui))
           (BitVec.ofNat 64 (es[ui]'huiLtN)) = ml2 at hml2 ⊢
-        rw [csm_bv64_ofNat_succ]
+        rw [fk_ofNat_succ]
         refine ihU (ui + 1) ml2 (Nat.sub_lt_sub_left huiLtN (Nat.lt_succ_self ui))
           (Nat.succ_le_of_lt huiLtN) ?_
         dsimp only [MemU, FrameL]
@@ -1042,7 +1021,7 @@ theorem ca_sqrt_wp (Γ : Env)
       refine wp_join0 (fun mN => ∃ stN arN csN, CaStep st1 stN ar1' arN cs1 csN ∧
           MemK (0, stN, arN, csN) mN)
         (fun _ mN ⟨stN, arN, csN, hStN, hmN⟩ => by
-          simp only [Blocks.get]; fsteps_straight; rw [csm_bv64_ofNat_succ]
+          simp only [Blocks.get]; fsteps_straight; rw [fk_ofNat_succ]
           exact ihK (k + 1, stN, arN, csN) mN (Nat.sub_lt_sub_left hkLtCap (Nat.lt_succ_self k))
             ⟨hk1LeCap, hStN⟩ (by dsimp only [MemK] at hmN ⊢; fperm hmN))
         (fun Jnext hJnext => ?_)

@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.QqbarHeap
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarScale
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRoot
 public import LeanQbe.T.Examples.Flint.Proofs.FmpzPolyMath
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -52,23 +53,9 @@ open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.QqbarDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-private theorem qu_bv64_lt58 {n : Nat} (h : n < 2 ^ 58) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
 private theorem qu_add1_lt58 {x : BitVec 64} {n : Nat} (hle : x.toNat ≤ n) (hn : n < 2 ^ 58) :
     (x + 1#64).toNat = x.toNat + 1 :=
   q_bv64_add1_toNat (Nat.lt_trans (Nat.succ_lt_succ (Nat.lt_of_le_of_lt hle hn)) (by decide))
-private theorem qu_nat_lt_of_lt_succ_ne {j k : Nat} (h1 : j < k + 1) (h2 : j ≠ k) : j < k :=
-  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h1) h2
-private theorem qu_nat_sub_succ_lt {n k : Nat} (h : k < n) : n - (k + 1) < n - k :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self k)
 private theorem qu_creal_neg_neg (x : CReal) : -(-x) = x := by
   have h := congrArg (· + x) (CReal.neg_add_cancel (-x))
   rw [CReal.add_assoc, CReal.neg_add_cancel, CReal.add_zero, CReal.zero_add] at h; exact h
@@ -375,7 +362,7 @@ theorem qqbar_neg_wp (Γ : Env)
   have hPxGe2 : 2 ≤ Px.length := q_qqbarIsoAt_len_ge2 hPxNorm hPxNe hPxEv
   have hPx1 : 1 ≤ Px.length := Nat.le_trans (by decide) hPxGe2
   have hPx58 : Px.length < 2 ^ 58 := Nat.lt_of_le_of_lt hlePx hltPx
-  have hPxLenNat : (BitVec.ofNat 64 Px.length).toNat = Px.length := qu_bv64_lt58 hPx58
+  have hPxLenNat : (BitVec.ofNat 64 Px.length).toNat = Px.length := fk_ofNat58 hPx58
   fsteps_straight; refine wp_ld hldLenX ?_
   fbranch hle1 hgt1
   · exfalso; rw [hPxLenNat] at hle1; exact Nat.not_le.mpr hPxGe2 hle1
@@ -516,7 +503,7 @@ theorem qqbar_neg_wp (Γ : Env)
     (fun _ mStep ⟨stS, wNew, hwfS, hExtLS, hwNewD, hmStep⟩ => by
       have hi1Nat := qu_add1_lt58 hiLe hPx58
       fsteps_straight
-      refine hBack (iL + 1#64) mStep (hi1Nat ▸ qu_nat_sub_succ_lt hiLtN)
+      refine hBack (iL + 1#64) mStep (hi1Nat ▸ fk_sub_dec hiLtN)
         ⟨stS, wsL.set iL.toNat wNew, by simp [hwsLLen], hwfS,
           PoolState.Extends.trans hExtL hExtLS, hi1Nat ▸ hiLtN,
           fun j hj hjP => ?_, fun j hjLo hjHi => ?_, hmStep⟩
@@ -524,7 +511,7 @@ theorem qqbar_neg_wp (Γ : Env)
         by_cases hji : j = iL.toNat
         · subst hji; simp only [List.getElem_set_self]; exact hwNewD
         · rw [List.getElem_set_ne (Ne.symm hji)]
-          exact BigInt.Denotes.mono hExtLS (hPref j (qu_nat_lt_of_lt_succ_ne hj hji) hjP)
+          exact BigInt.Denotes.mono hExtLS (hPref j (fk_lt_succ_ne hj hji) hjP)
       · rw [hi1Nat] at hjLo; rw [List.getElem_set_ne (Nat.ne_of_lt hjLo)]
         exact BigInt.Denotes.mono hExtLS (hSuf j (Nat.le_of_lt hjLo) hjHi))
     (fun _ hStep => ?_)
@@ -1422,7 +1409,7 @@ theorem qqbar_inv_wp (Γ : Env)
   have hPxGe2 : 2 ≤ Px.length := q_qqbarIsoAt_len_ge2 hPxNorm hPxNe hPxEv
   have hPx1 : 1 ≤ Px.length := Nat.le_trans (by decide) hPxGe2
   have hPx58 : Px.length < 2 ^ 58 := Nat.lt_of_le_of_lt hleX hltX
-  have hPxLenNat : (BitVec.ofNat 64 Px.length).toNat = Px.length := qu_bv64_lt58 hPx58
+  have hPxLenNat : (BitVec.ofNat 64 Px.length).toNat = Px.length := fk_ofNat58 hPx58
   obtain ⟨Rx, hmIsoX⟩ := q_qqbarUnaryDom_x_iso (fperm% hm :
     (QqbarUnaryDomPre st resPtr xPtr Px zx dRes dX ⋆ _) m)
   refine wp_call_spec hIsZero ?_; dsimp only [vals, Arg.val]
@@ -1523,11 +1510,11 @@ theorem qqbar_inv_wp (Γ : Env)
     fbranch hwEq1 hwNe1
     · have hsh0 : Px.getD sh.toNat 0 = 0 := (BigInt.Denotes.eq_one_iff hdenSh).mp hwEq1
       have hsh1 : (sh + 1#64).toNat = sh.toNat + 1 := qu_add1_lt58 hshLe hPx58
-      exact hBack (sh + 1#64) mB (hsh1 ▸ qu_nat_sub_succ_lt hshLtN) ⟨rfl, hsh1 ▸ hshLtN,
+      exact hBack (sh + 1#64) mB (hsh1 ▸ fk_sub_dec hshLtN) ⟨rfl, hsh1 ▸ hshLtN,
         fun j hj => by
           rw [hsh1] at hj; by_cases hje : j = sh.toNat
           · subst hje; exact hsh0
-          · exact hshPref j (qu_nat_lt_of_lt_succ_ne hj hje)⟩
+          · exact hshPref j (fk_lt_succ_ne hj hje)⟩
     · exact hShiftDone mB ⟨rfl, hshLtN, fun h0 => hwNe1 ((BigInt.Denotes.eq_one_iff hdenSh).mpr h0)⟩
   subst hEq
   let rlenNat := Px.length - sh.toNat
@@ -1603,12 +1590,12 @@ theorem qqbar_inv_wp (Γ : Env)
     refine wp_ld hldCXL ?_; fsteps_straight; refine wp_ld hldSrc ?_; fsteps_straight
     refine wp_st (by rw [q_bv64_mul8]; exact hokS) ?_; fsteps_straight
     have hi1 := qu_add1_lt58 hiLe hrlen58
-    exact hBack (iL + 1#64) _ (hi1 ▸ qu_nat_sub_succ_lt hiLtN) ⟨wsL.set iL.toNat wSrc,
+    exact hBack (iL + 1#64) _ (hi1 ▸ fk_sub_dec hiLtN) ⟨wsL.set iL.toNat wSrc,
       by simp [hwsLen], hi1 ▸ hiLtN, fun j hj hjR => by
         rw [hi1] at hj; by_cases hje : j = iL.toNat
         · subst hje; simp only [List.getElem_set_self]; exact hdenSrc
         · rw [List.getElem_set_ne (Ne.symm hje)]
-          exact hPref j (qu_nat_lt_of_lt_succ_ne hj hje) hjR,
+          exact hPref j (fk_lt_succ_ne hj hje) hjR,
       by rw [q_bv64_mul8]; fperm msL⟩
   have hiEq : iL.toNat = rlenNat := Nat.le_antisymm hiLe (hrlenBv ▸ hiGe)
   obtain ⟨hokLen, msLen⟩ := store_cell64 (BitVec.ofNat 64 Px.length - sh)
@@ -1617,7 +1604,7 @@ theorem qqbar_inv_wp (Γ : Env)
   generalize hmN0 : storeMem mL i64 (revPtr + 8#64)
       (BitVec.ofNat 64 Px.length - sh) = mN0 at msLen ⊢
   have hrlenBvEq : BitVec.ofNat 64 Px.length - sh = BitVec.ofNat 64 R0.length :=
-    BitVec.eq_of_toNat_eq (by rw [hrlenBv, hR0Len, qu_bv64_lt58 hrlen58])
+    BitVec.eq_of_toNat_eq (by rw [hrlenBv, hR0Len, fk_ofNat58 hrlen58])
   rw [hrlenBvEq] at msLen
   have hdenR0 : BigIntListDenotes st wsL R0 :=
     BigIntListDenotes.of_getElem (hwsLen.trans hR0Len.symm) fun j hj _ => by
@@ -2070,7 +2057,7 @@ theorem qqbar_sqrt_wp (Γ : Env)
     q_fmpzPolyUnaryCapPre_x_reads (m := m) (fperm% hmSp)
   have hPxGe2 : 2 ≤ Px.length := q_qqbarIsoAt_len_ge2 hPxNorm hPxNe hPxEv
   have hPx58 : Px.length < 2 ^ 58 := Nat.lt_of_le_of_lt hleX hltX
-  have hPxLenNat : (BitVec.ofNat 64 Px.length).toNat = Px.length := qu_bv64_lt58 hPx58
+  have hPxLenNat : (BitVec.ofNat 64 Px.length).toNat = Px.length := fk_ofNat58 hPx58
   fsteps_straight; refine wp_ld hldLenX ?_
   fbranch hle1 hgt1
   · exfalso; rw [hPxLenNat] at hle1; exact Nat.not_le.mpr hPxGe2 hle1

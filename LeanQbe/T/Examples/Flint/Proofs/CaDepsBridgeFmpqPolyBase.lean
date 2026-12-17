@@ -59,22 +59,10 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
 /-! ## 1. Reusable `FmpqPolyReads`, Frame, & Complex-Eval Helpers -/
 
-private theorem wp_ld {Γ : Env} {t : Ty} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs}
-    (h : loadVal m t p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
-
 private theorem wp_st_var {Γ : Env} {t : Ty} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs}
     (h : storeOk m t p) (hk : wp Γ Q X k (storeMem m t p v)) :
     wp Γ Q X (.store (t := t) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_off_var {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p off v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 (p + off)) (hk : wp Γ Q X k (storeMem m i64 (p + off) v)) :
-    wp Γ Q X (.let_ { code := .add i64, args := (Arg.var p, Arg.imm off, ()) } fun p1 =>
-      .store (t := i64) (Arg.var v) (Arg.var p1.1) k) m := by
-  fsteps_straight; exact ⟨h, hk⟩
 
 private theorem wp_st_idx_var {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {buf idx v : BitVec 64} {k : Expr Val Cont rs}

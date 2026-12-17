@@ -59,7 +59,7 @@ open LeanQbe.T.Examples.Flint.Src.FmpqMat
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-open FmpqMatCharpolyBase
+open FmpqMatCharpolyBase hiding wp_ld wp_st wp_st_imm wp_ret_store_off
 
 public section
 

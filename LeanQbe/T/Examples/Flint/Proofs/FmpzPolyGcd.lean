@@ -55,10 +55,6 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
 /-! ## 1. Local Miller-Pattern Helpers (`alloc8` & `reduce_uv`) -/
 
-private theorem gcd_bv64_ofNat_toNat {n : Nat} (h : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
 private theorem wp_join_vars5 {Γ : Env} {rs : List Ty} {t1 t2 t3 t4 t5 : Ty} {Q : Post rs}
     {X : XPost} {m : Mem 64}
     {bodies : Tup Cont [[t1, t2, t3, t4, t5]] → Blocks Val Cont rs [[t1, t2, t3, t4, t5]]}
@@ -132,7 +128,7 @@ private theorem alloc_mul8_eq {n : Nat} (hpos : 1 ≤ n) (hlt : n < 2 ^ 58) :
     (((if (BitVec.ofNat 64 n * 8#64).toNat = 0 then 8
       else (BitVec.ofNat 64 n * 8#64).toNat) + 7) / 8) * 8 = 8 * n := by
   have hb : (BitVec.ofNat 64 n * 8#64).toNat = 8 * n := by
-    rw [BitVec.toNat_mul, gcd_bv64_ofNat_toNat (by omega),
+    rw [BitVec.toNat_mul, fk_ofNat64 (by omega),
       show (8#64 : BitVec 64).toNat = 8 from rfl, Nat.mod_eq_of_lt (by omega)]
     exact Nat.mul_comm _ _
   rw [hb]; split <;> omega
@@ -420,8 +416,8 @@ private theorem gcd_mod_reduce_uv_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
        R) mF → wp Γ Q X (onDone (redOk, iOut, ())) mF) :
     wp Γ Q X (gcdModReduceUVExpr pool remSlot u v up vp (BitVec.ofNat 64 U.length)
       (BitVec.ofNat 64 V.length) p pBi onDone) m0 := by
-  have hUNat := gcd_bv64_ofNat_toNat (n := U.length) (by omega)
-  have hVNat := gcd_bv64_ofNat_toNat (n := V.length) (by omega)
+  have hUNat := fk_ofNat64 (n := U.length) (by omega)
+  have hVNat := fk_ofNat64 (n := V.length) (by omega)
   let rHeap : PoolState → BitVec 64 → List (BitVec 64) → List (BitVec 64) → Mem 64 → Prop :=
     fun s remV upL vpL =>
       BiPool.At pool s ⋆ cell64 remSlot remV ⋆ array64 up upL ⋆ array64 vp vpL ⋆
@@ -771,7 +767,7 @@ private theorem gcd_mod_read_last {st : PoolState} {p : BitVec 64} {P : FmpzPoly
       BigInt.Denotes st vP (P.getD (P.length - 1) 0) := by
   rcases fmpzPolyAtCap_reads (withDom_elim hm) with
     ⟨cP, hsP, _, _, hlenP, hPle, hltP, hdenP, hldCP, _, _, hallP⟩
-  have hPN := gcd_bv64_ofNat_toNat (n := P.length) (by omega)
+  have hPN := fk_ofNat64 (n := P.length) (by omega)
   have hsub : (BitVec.ofNat 64 P.length - 1#64).toNat = P.length - 1 := by
     rw [bv64_sub1_nat (by omega), hPN]
   refine ⟨cP, hsP[P.length - 1]'(by omega), hldCP, ?_, ?_⟩
@@ -826,7 +822,7 @@ private theorem gcd_mod_unit_z {p' ulcP : BitVec 64} {uLast : Int}
   let invU := (ulcP.toNat ^ (p' - 2#64).toNat) % p'.toNat
   have hu := congrArg BitVec.toNat hok
   have hinvLt : invU < 2 ^ 31 := Nat.lt_trans (Nat.mod_lt _ (by omega)) hp31
-  have hinvNat := gcd_bv64_ofNat_toNat (n := invU) (by omega)
+  have hinvNat := fk_ofNat64 (n := invU) (by omega)
   have hmulNat : (ulcP * BitVec.ofNat 64 invU).toNat = ulcP.toNat * invU := by
     have h1 : ulcP.toNat < 2 ^ 31 := by omega
     rw [BitVec.toNat_mul, hinvNat,
@@ -886,13 +882,13 @@ theorem fmpz_poly_gcd_modular_wp (Γ : Env)
   rcases fmpzPolyAtCap_reads (withDom_elim
       (fperm% hctx : (WithDom (FmpzPolyAtCap st v V allocV) dV ⋆ _) m)) with
     ⟨cV, hsV, _, hnormV, hlenV, hVle, hltV, hdenV, hldCV, hldLV, _, hallV⟩
-  have hUNat := gcd_bv64_ofNat_toNat (n := U.length) (by omega)
-  have hVNat := gcd_bv64_ofNat_toNat (n := V.length) (by omega)
+  have hUNat := fk_ofNat64 (n := U.length) (by omega)
+  have hVNat := fk_ofNat64 (n := V.length) (by omega)
   have hPrimU : zPolyIsPrimitive U := ⟨hnormU, hUne, hUc1, hUleadPos⟩
   have hPrimV : zPolyIsPrimitive V := ⟨hnormV, hVne, hVc1, hVleadPos⟩
   obtain ⟨cOut, nOut, wsOut, _, hwsOutLen, hltOut, hdOut, hflatOut⟩ :=
     fmpzPolySlotCap_withDom_unpack (fperm% hctx : (WithDom (FmpzPolySlotCap out cap) dOut ⋆ _) m)
-  have hcapNat := gcd_bv64_ofNat_toNat (n := cap) (by omega)
+  have hcapNat := fk_ofNat64 (n := cap) (by omega)
   have hldAr : loadVal m i64 (ctx + 8#64) = some arena := loadVal_cell64 (fperm% hctx)
   have hldPool : loadVal m i64 ctx = some pool := loadVal_cell64 (fperm% hctx)
   have hldCap : loadVal m i64 (out + 16#64) = some (BitVec.ofNat 64 cap) :=

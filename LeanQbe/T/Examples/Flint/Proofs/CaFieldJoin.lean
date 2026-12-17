@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.CaFieldCore
 public import LeanQbe.T.Examples.Flint.Proofs.CaFieldEval
 public import LeanQbe.T.Examples.Flint.Proofs.CaFieldOps
 public import LeanQbe.T.Examples.Flint.Proofs.CaFieldJoinBody
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -59,15 +60,10 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
 public section
 
-private theorem wp_ld {Γ : Env} {t : Ty} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+private theorem wp_ld_arg {Γ : Env} {t : Ty} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {a : Arg Val i64} {v : Val t} {k : Val t → Expr Val Cont rs}
     (h : loadVal m t a.val = some v) (hk : wp Γ Q X (k v) m) :
     wp Γ Q X (.load t a k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {t : Ty} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs}
-    (h : storeOk m t p) (hk : wp Γ Q X k (storeMem m t p v)) :
-    wp Γ Q X (.store (t := t) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
 
 private theorem wp_st_off {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {p off v : BitVec 64} {k : Expr Val Cont rs}
@@ -75,7 +71,6 @@ private theorem wp_st_off {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
     wp Γ Q X (.let_ { code := .add i64, args := (Arg.var p, Arg.imm off, ()) } fun p1 =>
       .store (t := i64) (Arg.imm v) (Arg.var p1.1) k) m := by
   fsteps_straight; exact ⟨h, hk⟩
-
 
 /-! ## 21. `ca_reduce_in_field_wp` (Fn 21) -/
 
@@ -656,7 +651,7 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
     have hldSp : loadVal m i64 (xPtr + 8#64) = some (BitVec.ofNat 64 tag) := by
       rw [← hEqS]; exact loadVal_of_memSub (memSub_union_left hdS)
         (loadVal_cell64 (fperm% hSCells))
-    fsteps_straight; refine wp_ld hldSp ?_; fbranch _h hbad
+    fsteps_straight; refine wp_ld_arg hldSp ?_; fbranch _h hbad
     · fsteps_straight
       exact (hQ 1#64 st ar (.special tag) m (Or.inr rfl)
         ⟨hst, PoolState.Extends.refl st, har, ArenaState.Extends.refl ar⟩).1 rfl
@@ -675,10 +670,10 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
       have h0 : cs.fields[0]'hf0Lt = .qq :=
         Option.some.inj ((List.getElem?_eq_getElem hf0Lt).symm.trans hctxWf.2.2.2.2.1)
       rw [h0] at h; simpa [caFieldKindBv] using h
-    fsteps_straight; refine wp_ld hldSp ?_; fguard
-    fsteps_straight; refine wp_ld hldFields ?_; fsteps_straight; refine wp_ld hldFi ?_
-    fsteps_straight; refine wp_ld hldPoly ?_; fsteps_straight; refine wp_ld hldPool ?_
-    fsteps_straight; refine wp_ld hldKind ?_; fguard; fsteps_straight
+    fsteps_straight; refine wp_ld_arg hldSp ?_; fguard
+    fsteps_straight; refine wp_ld_arg hldFields ?_; fsteps_straight; refine wp_ld_arg hldFi ?_
+    fsteps_straight; refine wp_ld_arg hldPoly ?_; fsteps_straight; refine wp_ld_arg hldPool ?_
+    fsteps_straight; refine wp_ld_arg hldKind ?_; fguard; fsteps_straight
     exact (hQ 1#64 st ar (.rat q) m (Or.inr rfl)
       ⟨hst, PoolState.Extends.refl st, har, ArenaState.Extends.refl ar⟩).1 rfl
       hxWf id (fun _ h => h) id hm
@@ -709,11 +704,11 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
     have hldKind : loadVal m i64 (L.fieldsPtr + BitVec.ofNat 64 fi * 96#64) = some 1#64 := by
       have h := caCtxFullAt_load_field_kind (m := m) hfiLt (fperm% hm)
       rw [hfiElem] at h; simpa [hFpAddr, caFieldKindBv] using h
-    fsteps_straight; refine wp_ld hldSp ?_; fguard
-    fsteps_straight; refine wp_ld hldFields ?_; fsteps_straight; refine wp_ld hldFi ?_
-    fsteps_straight; refine wp_ld hldPoly ?_; fsteps_straight; refine wp_ld hldPool ?_
-    fsteps_straight; refine wp_ld hldKind ?_; fguard
-    fsteps_straight; refine wp_ld hldKind ?_; fguard; fsteps_straight
+    fsteps_straight; refine wp_ld_arg hldSp ?_; fguard
+    fsteps_straight; refine wp_ld_arg hldFields ?_; fsteps_straight; refine wp_ld_arg hldFi ?_
+    fsteps_straight; refine wp_ld_arg hldPoly ?_; fsteps_straight; refine wp_ld_arg hldPool ?_
+    fsteps_straight; refine wp_ld_arg hldKind ?_; fguard
+    fsteps_straight; refine wp_ld_arg hldKind ?_; fguard; fsteps_straight
     -- Join after `if (x->nf.length >= f->nf_mod.length) fmpq_poly_rem(...)`
     refine wp_join_group
       (fun _ m1 => ∃ (st1 : PoolState) (ar1 : ArenaState) (rem : FmpqPoly),
@@ -747,7 +742,7 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
           simp only [List.getElem?_map, hfiEq, Option.map_some, CaFieldEntry.toRef,
             CaFieldRef.env, hent, hEntKind, List.getElem?_cons_zero]
           dsimp only [CaExtKind.denote]; rw [hRemEval]
-        fsteps_straight; refine wp_ld hldRemLen ?_; fbranch hLen0 hLenNz
+        fsteps_straight; refine wp_ld_arg hldRemLen ?_; fbranch hLen0 hLenNz
         · -- rem.length == 0 -> demote to QQ (0/1)
           have hRemNil : rem = [] := List.eq_nil_of_length_eq_zero (by
             have h1 := congrArg BitVec.toNat hLen0
@@ -805,7 +800,7 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
               subst hz; simp [caDen, CReal.ofRat_zero])
             (fun h => False.elim h) (by dsimp only [CaFullAt]; fperm hReg112)
         · -- rem.length != 0: check rem.length == 1
-          fsteps_straight; refine wp_ld hldRemLen ?_; fbranch hLen1 hLenGt1
+          fsteps_straight; refine wp_ld_arg hldRemLen ?_; fbranch hLen1 hLenGt1
           -- rem.length == 1 -> demote to QQ via br_normalize(pool, &x->q, x->nf.coeffs[0],
           -- x->nf.den)
           ·
@@ -854,9 +849,9 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
             have hldHd : loadVal (storeMem m1 i64 xPtr 0#64) i64 (xPtr + 40#64) = some hdH :=
               loadVal_cell64 (fperm% hm2Un)
             fsteps_straight; refine wp_st ok0 ?_
-            fsteps_straight; refine wp_ld hldCP ?_
-            fsteps_straight; refine wp_ld (by simpa using hldH0) ?_
-            fsteps_straight; refine wp_ld hldHd ?_; fsteps_straight
+            fsteps_straight; refine wp_ld_arg hldCP ?_
+            fsteps_straight; refine wp_ld_arg (by simpa using hldH0) ?_
+            fsteps_straight; refine wp_ld_arg hldHd ?_; fsteps_straight
             -- Retire FmpqPolyAt into ar2, then split BiPool for br_normalize
             obtain ⟨FA1, hSp1, hRe1⟩ := caCtxFullAt_split_arena
               (fperm% hm2 : (CaCtxFullAt L ctx st1 ar1 cs ⋆ _)
@@ -992,10 +987,10 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
         rw [← hEqM]
         exact loadVal_of_memSub (memSub_union_left hdM) (loadVal_cell64 (fperm% hC))
       exact loadVal_of_memSub (memSub_union_left hdF) hLdM
-    fsteps_straight; refine wp_ld hldPLen ?_; fsteps_straight; refine wp_ld hldModLen ?_
+    fsteps_straight; refine wp_ld_arg hldPLen ?_; fsteps_straight; refine wp_ld_arg hldModLen ?_
     fbranch hGe hLt
     · -- Call fmpq_poly_rem(ctx->poly, &x->nf, &x->nf, &f->nf_mod)
-      fsteps_straight; refine wp_ld hldPoly ?_; fsteps_straight
+      fsteps_straight; refine wp_ld_arg hldPoly ?_; fsteps_straight
       have hPreRem : (CaPolyCtxPtrs L.polyPtr L.poolPtr L.arenaPtr st ar ⋆
           FmpqPolyAt st (xPtr + 32#64) P ⋆
           (fun mR => FmpqPolyReads st mR (L.fieldsPtr + BitVec.ofNat 64 fi * 96#64 + 24#64) nfMod ∧
@@ -1635,11 +1630,11 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
     have hldKind : loadVal m i64 (L.fieldsPtr + BitVec.ofNat 64 fi * 96#64) = some 2#64 := by
       have h := caCtxFullAt_load_field_kind (m := m) hfiLt (fperm% hm)
       rw [hfiElem] at h; simpa [hFpAddr, caFieldKindBv] using h
-    fsteps_straight; refine wp_ld hldSp ?_; fguard
-    fsteps_straight; refine wp_ld hldFields ?_; fsteps_straight; refine wp_ld hldFi ?_
-    fsteps_straight; refine wp_ld hldPoly ?_; fsteps_straight; refine wp_ld hldPool ?_
-    fsteps_straight; refine wp_ld hldKind ?_; fguard
-    fsteps_straight; refine wp_ld hldKind ?_; fguard; fsteps_straight
+    fsteps_straight; refine wp_ld_arg hldSp ?_; fguard
+    fsteps_straight; refine wp_ld_arg hldFields ?_; fsteps_straight; refine wp_ld_arg hldFi ?_
+    fsteps_straight; refine wp_ld_arg hldPoly ?_; fsteps_straight; refine wp_ld_arg hldPool ?_
+    fsteps_straight; refine wp_ld_arg hldKind ?_; fguard
+    fsteps_straight; refine wp_ld_arg hldKind ?_; fguard; fsteps_straight
     -- Now in CA_FIELD_MPOLY! Join after `if (f->ideal_len > 0) { divrem num; divrem den; }`
     obtain ⟨env, hEnvEq⟩ : ∃ env,
       env = ((CaFieldEntry.mpoly es ideal iv sc vp).toRef cs.exts).env :=
@@ -1669,7 +1664,7 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
             sep_iff.mp (fperm% hm1 : (FmpzMpolyAt st1 (xPtr + 104#64) den1 ⋆ _) m1)
           rw [← hEqD, show xPtr + 120#64 = xPtr + 104#64 + 16#64 by rw [BitVec.add_assoc]; rfl]
           exact loadVal_of_memSub (memSub_union_left hdD) (loadVal_cell64 (fperm% hC))
-        fsteps_straight; refine wp_ld hldD1Len ?_; fbranch hD1Z hD1Nz
+        fsteps_straight; refine wp_ld_arg hldD1Len ?_; fbranch hD1Z hD1Nz
         · -- den1.terms = [] -> x->special = CA_SPECIAL_UNDEFINED (3); return 1
           have hD1Nil : den1.terms = [] := List.eq_nil_of_length_eq_zero (by
             have h1 := congrArg BitVec.toNat hD1Z
@@ -1703,7 +1698,7 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
           have hldPoly1 := caCtxFullAt_load_poly (m := m1) (fperm% hm1)
           obtain ⟨FP1, hSpP1, hMonoP1, hReP1⟩ := caCtxFullAt_split_poly
             (fperm% hm1 : (CaCtxFullAt L ctx st1 ar1 cs ⋆ _) m1)
-          fsteps_straight; refine wp_ld hldPoly1 ?_; fsteps_straight
+          fsteps_straight; refine wp_ld_arg hldPoly1 ?_; fsteps_straight
           refine wp_call_spec hMqCanon ?_; dsimp only [vals, Arg.val]
           have hRaw := ca_reduce_mpoly_raw_q (num1 := num1) (m1 := m1) (by omega) hD1Ne
             (fperm% hSpP1)
@@ -1736,7 +1731,7 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
               (fperm% hm2u : (FmpzMpolyAt st2 (xPtr + 104#64) Xc.den ⋆ _) m2)
             rw [show xPtr + 64#64 + 16#64 = xPtr + 80#64 by rw [BitVec.add_assoc]; rfl] at hldNLen
             rw [show xPtr + 104#64 + 16#64 = xPtr + 120#64 by rw [BitVec.add_assoc]; rfl] at hldDLen
-            fguard; fsteps_straight; refine wp_ld hldNLen ?_; fbranch hNZero hNNz
+            fguard; fsteps_straight; refine wp_ld_arg hldNLen ?_; fbranch hNZero hNNz
             · -- Xc.num.length == 0 -> demote to QQ (0/1)
               have hNNil : Xc.num.terms = [] := List.eq_nil_of_length_eq_zero (by
                 have h1 := congrArg BitVec.toNat hNZero
@@ -1775,8 +1770,8 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
               refine wp_join_group (fun _ mR => m2 = mR)
                 (fun _ _ mR hEq => by subst hEq; fsteps_straight; exact hRetMpoly m2 rfl)
                 (fun _ hRetJ => ?_)
-              fsteps_straight; refine wp_ld hldNLen ?_; fbranch hN1 hNNot1
-              · fsteps_straight; refine wp_ld hldDLen ?_; fbranch hD1 hDNot1
+              fsteps_straight; refine wp_ld_arg hldNLen ?_; fbranch hN1 hNNot1
+              · fsteps_straight; refine wp_ld_arg hldDLen ?_; fbranch hD1 hDNot1
                 · -- Both num.length == 1 and den.length == 1! Check all exponents are 0
                   have hNvEq : Xc.num.nvars = es.length := by dsimp only at hCNv; omega
                   have hDvEq : Xc.den.nvars = es.length := by dsimp only at hCDv; omega
@@ -1784,7 +1779,7 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
                     ⟨_, hNExpLen0⟩, ⟨_, hDExpLen0⟩⟩ :=
                     ca_reduce_mpoly_const_setup (m2 := m2) hNLenLt hDLenLt hEsLt24 hNvEq hDvEq hN1
                       hD1 (fperm% hm2u)
-                  fsteps_straight; refine wp_ld hldNv ?_; fsteps_straight
+                  fsteps_straight; refine wp_ld_arg hldNv ?_; fsteps_straight
                   -- Join after `while (v < nv)`
                   refine wp_join_group
                     (fun (icv, _vv, ()) mR => m2 = mR ∧
@@ -1818,10 +1813,11 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
                           (fperm% hm3C : (CaCtxFullAt L ctx st2 ar4 cs ⋆ _)
                             (storeMem m2 i64 xPtr 0#64))
                         fsteps_straight; refine wp_st ok0 ?_
-                        fsteps_straight; refine wp_ld hldCNP ?_
-                        fsteps_straight; refine wp_ld (by simpa using hldHN0) ?_
-                        fsteps_straight; refine wp_ld hldCDP ?_
-                        fsteps_straight; refine wp_ld (by simpa using hldHD0) ?_; fsteps_straight
+                        fsteps_straight; refine wp_ld_arg hldCNP ?_
+                        fsteps_straight; refine wp_ld_arg (by simpa using hldHN0) ?_
+                        fsteps_straight; refine wp_ld_arg hldCDP ?_
+                        fsteps_straight; refine wp_ld_arg (by simpa using hldHD0) ?_
+                        fsteps_straight
                         refine wp_call_spec hBrNorm ?_; dsimp only [vals, Arg.val]
                         refine ⟨st2, tN.coeff, tD.coeff,
                           FP2 st2 ⋆ cell64 xPtr 0#64 ⋆ cell64 (xPtr + 8#64) 0#64 ⋆
@@ -1880,13 +1876,13 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
                       at hldENP
                     rw [show xPtr + 104#64 + 8#64 = xPtr + 112#64 by rw [BitVec.add_assoc]; rfl]
                       at hldEDP
-                    fsteps_straight; refine wp_ld hldENP ?_
-                    fsteps_straight; refine wp_ld (hldNE vv (by omega)) ?_
+                    fsteps_straight; refine wp_ld_arg hldENP ?_
+                    fsteps_straight; refine wp_ld_arg (hldNE vv (by omega)) ?_
                     fbranch hNeN hEqN0
                     · fsteps_straight
                       exact hDoneConst (0#64, vv, ()) m2 ⟨rfl, fun h => absurd rfl h⟩
-                    · fsteps_straight; refine wp_ld hldEDP ?_
-                      fsteps_straight; refine wp_ld (hldDE vv (by omega)) ?_
+                    · fsteps_straight; refine wp_ld_arg hldEDP ?_
+                      fsteps_straight; refine wp_ld_arg (hldDE vv (by omega)) ?_
                       fbranch hNeD hEqD0
                       · fsteps_straight
                         exact hDoneConst (0#64, vv, ()) m2 ⟨rfl, fun h => absurd rfl h⟩
@@ -1949,11 +1945,11 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
       exact loadVal_of_memSub (memSub_union_left hdF) (loadVal_cell64 (fperm% hFCells))
     have hIdLenNat : (BitVec.ofNat 64 ideal.length).toNat = ideal.length := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    fsteps_straight; refine wp_ld hldIdealLen ?_; fbranch hIdPos hIdZero
+    fsteps_straight; refine wp_ld_arg hldIdealLen ?_; fbranch hIdPos hIdZero
     · -- Call fmpz_mpoly_divrem_ideal_monic on num, then on den!
       have hAllF := sep_iff.mpr ⟨mF, mRF, hEqF, hdF, hFCells, hRF⟩
-      fsteps_straight; refine wp_ld hldPoly ?_; fsteps_straight; refine wp_ld hldIdealPtr ?_
-      fsteps_straight; refine wp_ld hldIdealLen ?_; fsteps_straight
+      fsteps_straight; refine wp_ld_arg hldPoly ?_; fsteps_straight; refine wp_ld_arg hldIdealPtr ?_
+      fsteps_straight; refine wp_ld_arg hldIdealLen ?_; fsteps_straight
       refine wp_call_spec hDivIdeal ?_; dsimp only [vals, Arg.val]
       refine ⟨L.poolPtr, L.arenaPtr, st, ar, num, ideal, _, rfl, rfl, hst, har, by omega,
         hIdLenNat.symm, fun g hg => by rw [hNumNv]; exact (hIdealWf g hg).1,
@@ -1969,8 +1965,8 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
         have hldIdL1 : loadVal m1 i64 (L.fieldsPtr + BitVec.ofNat 64 fi * 96#64 + 64#64) =
             some (BitVec.ofNat 64 ideal.length) := by
           rw [hFpAddr]; exact loadVal_cell64 (fperm% hm1)
-        refine wp_ld hldPoly1 ?_; fsteps_straight; refine wp_ld hldIdP1 ?_
-        fsteps_straight; refine wp_ld hldIdL1 ?_; fsteps_straight
+        refine wp_ld_arg hldPoly1 ?_; fsteps_straight; refine wp_ld_arg hldIdP1 ?_
+        fsteps_straight; refine wp_ld_arg hldIdL1 ?_; fsteps_straight
         have hDenAt1 := hm1
         fsep_apply [FmpzMpolyAt.mono (p := xPtr + 104#64) hStep1.2.1] at hDenAt1
         refine wp_call_spec hDivIdeal ?_; dsimp only [vals, Arg.val]

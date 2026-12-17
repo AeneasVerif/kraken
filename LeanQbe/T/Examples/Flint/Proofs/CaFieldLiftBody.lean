@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Flint.Spec.CaFull
 public import LeanQbe.T.Examples.Flint.Proofs.CaMath
 public import LeanQbe.T.Examples.Flint.Proofs.CaHeap
 public import LeanQbe.T.Examples.Flint.Proofs.CaFieldCore
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -47,27 +48,6 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Src.CaField
 open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.CaDeps
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st32_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : BitVec 32} {k : Expr Val Cont rs}
-    (h : storeOk m i32 p) (hk : wp Γ Q X k (storeMem m i32 p v)) :
-    wp Γ Q X (.store (t := i32) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
 
 public section
 
@@ -605,7 +585,6 @@ theorem ca_lift_zero_u32_loop_step {p : BitVec 64} {es : List (BitVec 32)} {i : 
   rw [h4]
   exact store_array (t := i32) (a := p) (xs := es) (i := i) 0#32 (by decide) hi hm
 
-
 theorem caCtxCoreAt_00_eq_full (L : CaCtxLayout) (ctxPtr : BitVec 64)
     (st : PoolState) (ar : ArenaState) (cs : CaCtxState) :
     CaCtxCoreAt L ctxPtr st ar cs 0 0 = CaCtxFullAt L ctxPtr st ar cs := by
@@ -655,7 +634,6 @@ theorem ca_lift_copy_pre_reassoc {A B C : Mem 64 → Prop} {m : Mem 64}
               exact ⟨hka, by rw [union_eq, mem_union_iff]; exact Or.inr hkb2⟩)
         rw [hnone]
       · simp only [hk, ↓reduceIte], hb2, h1⟩
-
 
 theorem ca_lift_exec_alias_wp {Γ : Env} {L : CaCtxLayout} {ctx resPtr xPtr : BitVec 64}
     {st : PoolState} {ar : ArenaState} {cs : CaCtxState} {x : CaElemRef}
@@ -1026,7 +1004,6 @@ theorem ca_lift_qq_mpoly_nz_pack_full {L : CaCtxLayout} {ctx resPtr dstFi : BitV
     rw [Rat.num_natCast, hnum0] at h2; exact q.den_nz (by omega)
   simp only [Rat.intCast_natCast, hdenNe, ↓reduceIte, caComplexDiv_rat_num_den]
   exact ⟨hz, rfl⟩
-
 
 private theorem ca_lift_to_field_wp_qq_nf (Γ : Env)
     (hCopy : Γ.Has "ca_copy_struct" caCopyStructFullSpec)
@@ -1425,7 +1402,6 @@ private theorem ca_lift_to_field_wp_qq_nf (Γ : Env)
       (fun ar' m' har' hE hm' => (hQ 0#64 st ar' (.rat 0) m' (Or.inl rfl)
         ⟨hst, PoolState.Extends.refl st, har', hE⟩).2 rfl hm') hJoin
 
-
 private theorem ca_lift_to_field_wp_qq_mpoly_z (Γ : Env)
     (hCopy : Γ.Has "ca_copy_struct" caCopyStructFullSpec)
     (hAlloc : Γ.Has "ca_field_arena_alloc" caFieldArenaAllocSpec)
@@ -1764,7 +1740,6 @@ private theorem ca_lift_to_field_wp_qq_mpoly_z (Γ : Env)
   · exact ca_lift_exec_alias_wp (x := .rat q) hCopy hAlloc hInit hst har trivial hm
       (fun ar' m' har' hE hm' => (hQ 0#64 st ar' (.rat 0) m' (Or.inl rfl)
         ⟨hst, PoolState.Extends.refl st, har', hE⟩).2 rfl hm') hJoin
-
 
 private theorem ca_lift_to_field_wp_qq_mpoly_nz (Γ : Env)
     (hCopy : Γ.Has "ca_copy_struct" caCopyStructFullSpec)
@@ -2162,7 +2137,6 @@ private theorem ca_lift_to_field_wp_qq_mpoly_nz (Γ : Env)
       (fun ar' m' har' hE hm' => (hQ 0#64 st ar' (.rat 0) m' (Or.inl rfl)
         ⟨hst, PoolState.Extends.refl st, har', hE⟩).2 rfl hm') hJoin
 
-
 theorem ca_lift_to_field_wp_qq (Γ : Env)
     (hCopy : Γ.Has "ca_copy_struct" caCopyStructFullSpec)
     (hAlloc : Γ.Has "ca_field_arena_alloc" caFieldArenaAllocSpec)
@@ -2200,7 +2174,6 @@ theorem ca_lift_to_field_wp_qq (Γ : Env)
     by_cases hq0 : q = 0
     · exact ca_lift_to_field_wp_qq_mpoly_z Γ hCopy hAlloc hInit hMOne hst har hdf hq0 hdstNz hm hQ
     · exact ca_lift_to_field_wp_qq_mpoly_nz Γ hCopy hAlloc hInit hMFit hst har hdf hq0 hdstNz hm hQ
-
 
 end
 

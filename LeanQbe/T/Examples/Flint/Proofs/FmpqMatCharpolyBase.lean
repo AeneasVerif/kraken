@@ -82,7 +82,7 @@ theorem wp_ret_store_off {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
 
 end FmpqMatCharpolyBase
 
-open FmpqMatCharpolyBase
+open FmpqMatCharpolyBase hiding wp_ld wp_st wp_st_imm wp_ret_store_off
 
 /-! ## 1. Pure Math Helpers (Faddeev-LeVerrier, LCM, Denominator Clearing) -/
 

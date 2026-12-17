@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Flint.Src.UlongExtras
 public import LeanQbe.T.Examples.Flint.Spec.UlongExtras
 public import LeanQbe.T.Examples.Flint.Proofs.UlongMath
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -71,15 +72,6 @@ private theorem bv64_d30_pos {d : BitVec 64} (_hd : 2 ^ 63 ≤ d.toNat) :
     show (0#64 : BitVec 64).toNat = 0 from rfl,
     Nat.mod_eq_of_lt (Nat.lt_trans (Nat.succ_lt_succ hdivLt) (by decide))] at h1
   exact Nat.succ_ne_zero _ h1
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (hok : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨hok, hk⟩
-
-private theorem bv64_ofNat_toNat_eq {x : Nat} (hx : x < 2 ^ 64) :
-    (BitVec.ofNat 64 x).toNat = x := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx]
 
 private theorem addc_mul_overflow_iff {d v plo phi shi : BitVec 64} {ov : Bool}
     (hmul : phi.toNat * 2 ^ 64 + plo.toNat = d.toNat * v.toNat)
@@ -192,7 +184,7 @@ theorem n_preinvert_limb_prenorm_wp (Γ : Env)
       fsteps_straight
       have hv2Bv : v2 = BitVec.ofNat 64 (mollerInv d.toNat) := by
         apply BitVec.eq_of_toNat_eq
-        rw [hv2Eq, bv64_ofNat_toNat_eq hmb.1]
+        rw [hv2Eq, fk_ofNat64 hmb.1]
       rwa [hv2Bv]
     · intro J2 hJ2
       refine wp_loop_group (fun k st ml =>
@@ -506,7 +498,7 @@ theorem n_ll_mod_preinv_wp (Γ : Env)
       dsimp only; fsteps_straight
       have hmLt := Nat.mod_lt aHi.toNat hnPos
       have hto : (BitVec.ofNat 64 (aHi.toNat % n.toNat)).toNat = aHi.toNat % n.toNat :=
-        bv64_ofNat_toNat_eq (Nat.lt_trans hmLt n.isLt)
+        fk_ofNat64 (Nat.lt_trans hmLt n.isLt)
       exact hJ _ m ⟨rfl, by rwa [hto], by rw [hto, Nat.mod_mod]⟩
     · fsteps_straight; exact hJ _ m ⟨rfl, hltN, rfl⟩
 
@@ -602,7 +594,7 @@ theorem n_mulmod_precomp_shoup_wp (Γ : Env)
   have hmb := mollerInv_bounds hc.2.2.1 hc.2.2.2
   have hinvEq : (BitVec.ofNat 64 (mollerInv (n <<< n.clz).toNat)).toNat =
       mollerInv (n.toNat * 2 ^ nmodNorm n.toNat) := by
-    rw [hdEq, bv64_ofNat_toNat_eq hmb.1, hc.1]
+    rw [hdEq, fk_ofNat64 hmb.1, hc.1]
   apply wp_call_of_spec; dsimp only [vals, Arg.val]
   refine hShoup _ m _ X ⟨nmodParamsOk_of_clz hnPos hinvEq, hw, ?_⟩
   dsimp only; fsteps_straight; exact hQ
@@ -674,7 +666,7 @@ theorem n_powmod2_ui_preinv_norm_wp (Γ : Env)
               have hmodLt := Nat.mod_lt (base.toNat * base.toNat) hnPos
               have hto : (BitVec.ofNat 64 ((base.toNat * base.toNat) % n.toNat)).toNat =
                   (base.toNat * base.toNat) % n.toNat :=
-                bv64_ofNat_toNat_eq (Nat.lt_trans hmodLt n.isLt)
+                fk_ofNat64 (Nat.lt_trans hmodLt n.isLt)
               refine hJb _ m ⟨rfl, by rwa [hto], ?_⟩
               rw [hto, heShr, Nat.mul_mod, Nat.pow_mod, Nat.mod_mod, ← Nat.pow_mod, ← Nat.mul_mod]
               exact hinv'
@@ -704,7 +696,7 @@ theorem n_powmod2_ui_preinv_norm_wp (Γ : Env)
             have hmodLt := Nat.mod_lt (res.toNat * base.toNat) hnPos
             have hto : (BitVec.ofNat 64 ((res.toNat * base.toNat) % n.toNat)).toNat =
                 (res.toNat * base.toNat) % n.toNat :=
-              bv64_ofNat_toNat_eq (Nat.lt_trans hmodLt n.isLt)
+              fk_ofNat64 (Nat.lt_trans hmodLt n.isLt)
             refine hJr _ m ⟨rfl, by rwa [hto], ?_⟩
             rw [hto, Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod, Nat.mul_assoc,
               ← hpow2, ← Nat.pow_succ',
@@ -720,7 +712,7 @@ theorem n_powmod2_ui_preinv_norm_wp (Γ : Env)
         rw [he0N, Nat.pow_zero, Nat.mul_one, Nat.mod_eq_of_lt hres] at hinv
         have hresBv : res = BitVec.ofNat 64 ((a.toNat ^ exp.toNat) % n.toNat) := by
           apply BitVec.eq_of_toNat_eq
-          rw [← hinv, bv64_ofNat_toNat_eq res.isLt]
+          rw [← hinv, fk_ofNat64 res.isLt]
         fsteps_straight; rwa [hresBv]
     · intro J hJ; fsteps_straight
       refine hJ exp.toNat (1#64, a, exp, ()) m ⟨rfl, rfl, by simpa using hnGt1, ha, ?_⟩
@@ -761,7 +753,7 @@ theorem n_gcd_wp (Γ : Env) :
       rw [hy0N, Nat.gcd_zero_right] at hgcd
       have hxcBv : xc = BitVec.ofNat 64 (Nat.gcd x.toNat y.toNat) := by
         apply BitVec.eq_of_toNat_eq
-        rw [← hgcd, bv64_ofNat_toNat_eq xc.isLt]
+        rw [← hgcd, fk_ofNat64 xc.isLt]
       fsteps_straight; rwa [hxcBv]
   · intro J hJ; fsteps_straight; exact hJ y.toNat (x, y, ()) m ⟨rfl, rfl, rfl⟩
 
@@ -835,7 +827,7 @@ theorem n_gcdinv_wp (Γ : Env) :
       rw [hr1N, Nat.gcd_zero_right] at hgcd
       have hr0Bv : r0 = BitVec.ofNat 64 (Nat.gcd x.toNat y.toNat) := by
         apply BitVec.eq_of_toNat_eq
-        rw [← hgcd, bv64_ofNat_toNat_eq r0.isLt]
+        rw [← hgcd, fk_ofNat64 r0.isLt]
       refine wp_join_group (fun _ m' =>
         ∃ s : BitVec 64, s.toNat < y.toNat ∧
           (s.toNat * x.toNat) % y.toNat = r0.toNat % y.toNat ∧

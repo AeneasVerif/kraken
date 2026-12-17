@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Flint.Spec.QqbarFull
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarAuxMath
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarHeap
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarCore
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Examples.Flint.Proofs.QqbarEvalBody
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
@@ -52,11 +53,6 @@ open LeanQbe.T.Examples.Flint.Src.Qqbar
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
 private theorem le_add_of_le_sub {a b c : Nat} (h1 : a ≤ c) (h2 : b ≤ c - a) : a + b ≤ c := by
   have := Nat.add_le_add_left h2 a; rwa [Nat.add_sub_cancel' h1] at this
 
@@ -70,7 +66,6 @@ private theorem q_krawczyk_ptrs {w mw p : BitVec 64} (hw : w = p) (hmw : mw = p 
     by rw [BitVec.add_assoc]; rfl, by rw [BitVec.add_assoc]; rfl⟩
 
 public section
-
 
 theorem qqbar_eval_poly_core_wp (Γ : Env)
     (hAcbZero : Γ.Has "acb_zero" acbZeroFullSpec)
@@ -595,7 +590,6 @@ theorem qqbar_poly_max_bits_wp (Γ : Env)
   · fsteps_straight; exact hJ 0#64 0#64 m ⟨rfl, Nat.zero_le _⟩
 
 /-! ## 19–21. `qqbar_krawczyk_cert`, `qqbar_point_newton_to_box`, & `qqbar_refine_enclosure` -/
-
 
 theorem qqbar_krawczyk_cert_wp (Γ : Env)
     (hAcbFin : Γ.Has "acb_is_finite" acbIsFiniteFullSpec)
