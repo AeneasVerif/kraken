@@ -138,7 +138,7 @@ private structure LoopGhost where
 theorem memcpy_correct [WellFormedLayout memcpy]
     (dst_ptr src_ptr : BitVec 64) (dst src : List UInt8) (n : Nat)
     (R : Mem 64 → Prop) (ra : Int64) :
-    CallSpec memcpy "memcpy" ra
+    CallSpec memcpy (some "memcpy") ra
       (fun t =>
         SysV.Call 0 (Eq (dst.At dst_ptr) ⋆ Eq (src.At src_ptr) ⋆ R) ra t ∧
         t.regs.rdi.toBitVec = dst_ptr ∧

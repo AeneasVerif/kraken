@@ -62,11 +62,14 @@ instance : ToString RegOrRip where toString b := b.toStr
 def ConstExpr.toStr : ConstExpr → String
   | .label l => l
   | .int64 i => s!"{i}"
-  | .before_current_instruction => "."
   | .after_current_instruction => "."
   | .add e1 e2 => s!"({e1.toStr} + {e2.toStr})"
   | .sub e1 e2 => s!"({e1.toStr} - {e2.toStr})"
 instance : ToString ConstExpr where toString := ConstExpr.toStr
+
+def ConstExpr.toImmStr : ConstExpr → String
+  | .int64 i => toString i
+  | v => s!"OFFSET {v}"
 
 /-- The assembler directive for a data word of `bytes` bytes. Sizes without a dedicated directive
 use the GNU `.<n>byte` spelling. -/
@@ -105,9 +108,7 @@ instance {w} : ToString (AvxRegOrMem w) where toString rm := rm.toStr
 
 def Operand.toStr {w} (op : Operand w) (addr_w : Width := .W64) : String := match op with
   | .regOrMem rm => rm.toStr addr_w
-  | .imm (.int64 i) => toString i
-  -- In Intel syntax a bare symbol is a memory operand; its address needs OFFSET
-  | .imm v => s!"OFFSET {v}"
+  | .imm v => v.toImmStr
 instance {w} : ToString (Operand w) where toString op := op.toStr
 
 def RelRegOrMem.toStr (rel : RelRegOrMem) (addr_w : Width := .W64) : String := match rel with
@@ -126,11 +127,11 @@ instance : ToString ZfCond where toString
 
 instance : ToString ShiftCountExpr where toString
   | .cl => "cl"
-  | .imm8 v => ToString.toString v
+  | .imm8 v => v.toImmStr
 
 def AvxShiftCount.toStr (c : AvxShiftCount) (addr_w : Width := .W64) : String := match c with
   | .regOrMem rm => rm.toStr addr_w
-  | .imm8 v => ToString.toString v
+  | .imm8 v => v.toImmStr
 
 instance : ToString PrefetchLevel where toString
   | .t0 => "t0" | .t1 => "t1" | .t2 => "t2" | .nta => "nta"
@@ -196,7 +197,7 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .popcnt dst src => s!"popcnt {dst}, {src.toStr addr_w}"
   | .btc dst src => s!"btc {dst.toStr addr_w}, {src.toStr addr_w}"
   | .xchg dst src => s!"xchg {dst.toStr addr_w}, {src}"
-  | .rorx dst src imm => s!"rorx {dst}, {src.toStr addr_w}, {imm}"
+  | .rorx dst src imm => s!"rorx {dst}, {src.toStr addr_w}, {imm.toImmStr}"
   | .shlx dst src cnt => s!"shlx {dst}, {src.toStr addr_w}, {cnt}"
   | .shrx dst src cnt => s!"shrx {dst}, {src.toStr addr_w}, {cnt}"
   | .sarx dst src cnt => s!"sarx {dst}, {src.toStr addr_w}, {cnt}"
@@ -210,9 +211,7 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .jmp tgt => s!"jmp {tgt.toStr addr_w}"
   | .call tgt => s!"call {tgt.toStr addr_w}"
   | .ret => "ret"
-  | .nop n => s!".nops {n}"
-  | .nopalign a none => s!".align {a}"
-  | .nopalign a (some p) => s!".align {a}, {p}"
+  | .nop => "nop"
   | .prefetch h src => s!"prefetch{h} BYTE PTR {src.toStr addr_w}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
@@ -221,6 +220,9 @@ def vmovName (n : Width) : String := if n == .W32 then "vmovd" else "vmovq"
 
 /-- The mnemonic suffix of packed `n`-bit lanes. -/
 def laneSuffix : Width → String | .W8 => "b" | .W16 => "w" | .W32 => "d" | .W64 => "q"
+
+/-- The mnemonic suffix of an unpack of `n`-bit lanes: the lane width, then that of a pair of lanes. -/
+def unpackSuffix : Width → String | .W8 => "bw" | .W16 => "wd" | .W32 => "dq" | .W64 => "qdq"
 
 def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : String := match op with
   | .movups dst src => s!"movups {dst.toStr addr_w}, {src.toStr addr_w}"
@@ -240,9 +242,11 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .pxor dst src => s!"pxor {dst.toStr addr_w}, {src.toStr addr_w}"
   | .psll n dst count => s!"psll{laneSuffix n} {dst.toStr addr_w}, {count.toStr addr_w}"
   | .psrl n dst count => s!"psrl{laneSuffix n} {dst.toStr addr_w}, {count.toStr addr_w}"
-  | .pshufd dst src imm => s!"pshufd {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
-  | .palignr dst src imm => s!"palignr {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
-  | .pblendw dst src imm => s!"pblendw {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
+  | .punpckl n dst src => s!"punpckl{unpackSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .punpckh n dst src => s!"punpckh{unpackSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .pshufd dst src imm => s!"pshufd {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
+  | .palignr dst src imm => s!"palignr {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
+  | .pblendw dst src imm => s!"pblendw {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
   | .vmovdqu dst src => s!"vmovdqu {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vmovIn n dst src => s!"{vmovName n} {dst}, {src.toStr addr_w}"
   | .vmovOut n dst src => s!"{vmovName n} {dst.toStr addr_w}, {src}"
@@ -255,14 +259,14 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .vmovdqa32 dst src => s!"vmovdqa32 {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vpadd n dst a b =>
     s!"vpadd{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
-  | .vpror n dst src imm => s!"vpror{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
-  | .vpternlogd dst b c imm => s!"vpternlogd {dst.toStr addr_w}, {b.toStr addr_w}, {c.toStr addr_w}, {imm}"
+  | .vpror n dst src imm => s!"vpror{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
+  | .vpternlogd dst b c imm => s!"vpternlogd {dst.toStr addr_w}, {b.toStr addr_w}, {c.toStr addr_w}, {imm.toImmStr}"
   | .vpshufb dst a b => s!"vpshufb {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
-  | .vshufps dst a b imm => s!"vshufps {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm}"
+  | .vshufps dst a b imm => s!"vshufps {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
   | .vpermi2 n dst a b =>
     s!"vpermi2{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vinserti64x4 dst a b imm =>
-    s!"vinserti64x4 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm}"
+    s!"vinserti64x4 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
   | .vpsll n dst src count =>
     s!"vpsll{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}, {count.toStr addr_w}"
   | .vpsrl n dst src count =>
@@ -271,6 +275,12 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .vpandn dst a b => s!"vpandn {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpor dst a b => s!"vpor {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpxor dst a b => s!"vpxor {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpunpckl n dst a b =>
+    s!"vpunpckl{unpackSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpunpckh n dst a b =>
+    s!"vpunpckh{unpackSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vperm2i128 dst a b imm =>
+    s!"vperm2i128 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
 instance : ToString Instr where
@@ -284,3 +294,8 @@ instance : ToString Directive where
   | .label l => s!"{l}:"
   | .byteArray bs => ".byte "++", ".intercalate (bs.toList.map (fun b => s!"{b}"))
   | .word n e => s!"{dataWordDirective n} {e}"
+  | .align a none => s!".align {a}"
+  | .align a (some p) => s!".align {a}, {p}"
+  | .nop none => ".nop"
+  | .nop (some n) => s!".nop {n}"
+  | .nops n => s!".nops {n}"

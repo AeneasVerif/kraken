@@ -253,6 +253,12 @@ declare_affixes avx_wdq extends avx_dq
 declare_affixes avx_bwdq extends avx_wdq
   | /-- 8-bit byte elements. -/                                           "b"
 
+declare_affixes avx_unpack
+  | /-- 8-bit byte elements, interleaved into words. -/                   "bw"
+  | /-- 16-bit word elements, interleaved into doublewords. -/            "wd"
+  | /-- 32-bit doubleword elements, interleaved into quadwords. -/        "dq"
+  | /-- 64-bit quadword elements, interleaved into double quadwords. -/   "qdq"
+
 /-- Binary ALU/move mnemonics taking `(src : Operand, dst : RegOrMem)`. -/
 declare_syntax_cat x64_bin_op (behavior := both)
 /-- Integer addition (`dst ← dst + src`). -/
@@ -394,6 +400,10 @@ syntax &"pblendw" : x64_avx_imm_op
 declare_syntax_cat x64_avx_lane_op (behavior := both)
 /-- Add packed integers (SSE2). -/
 syntax_affixed (suffixes := avx_bwdq) "padd" : x64_avx_lane_op
+/-- Unpack and interleave the low-order elements of the destination and the source (SSE2). -/
+syntax_affixed (suffixes := avx_unpack) "punpckl" : x64_avx_lane_op
+/-- Unpack and interleave the high-order elements of the destination and the source (SSE2). -/
+syntax_affixed (suffixes := avx_unpack) "punpckh" : x64_avx_lane_op
 
 /-- Lane-suffixed AVX 3-operand vector instruction mnemonics (`src2, src1, dst`). -/
 declare_syntax_cat x64_avx3_lane_op (behavior := both)
@@ -401,6 +411,10 @@ declare_syntax_cat x64_avx3_lane_op (behavior := both)
 syntax_affixed (suffixes := avx_bwdq) "vpadd" : x64_avx3_lane_op
 /-- Permute packed integers from two tables, overwriting the indices. -/
 syntax_affixed (suffixes := avx_bwdq) "vpermi2" : x64_avx3_lane_op
+/-- Unpack and interleave the low-order elements of the two sources, within each 16-byte block. -/
+syntax_affixed (suffixes := avx_unpack) "vpunpckl" : x64_avx3_lane_op
+/-- Unpack and interleave the high-order elements of the two sources, within each 16-byte block. -/
+syntax_affixed (suffixes := avx_unpack) "vpunpckh" : x64_avx3_lane_op
 
 /-- Lane-suffixed AVX vector instruction mnemonics taking an 8-bit immediate (`$imm, src, dst`). -/
 declare_syntax_cat x64_avx_lane_imm_op (behavior := both)
@@ -442,6 +456,8 @@ syntax &"vpternlogd" : x64_avx3_imm_op
 syntax &"vshufps" : x64_avx3_imm_op
 /-- Insert 256 bits of packed quadwords into one half of the first source. -/
 syntax &"vinserti64x4" : x64_avx3_imm_op
+/-- Permute the 128-bit halves of two 256-bit sources. -/
+syntax &"vperm2i128" : x64_avx3_imm_op
 
 /-- VEX 32/64-bit transfer mnemonics (`vmovd`, `vmovq`). -/
 declare_syntax_cat x64_vmov_gp_op (behavior := both)
@@ -547,13 +563,17 @@ syntax &"prefetcht1" : x64_prefetch_op
 syntax &"prefetcht2" : x64_prefetch_op
 syntax &"prefetchnta" : x64_prefetch_op
 
+/-- No-operation (`nop`, `nopw`, `nopl`, `nopq`) mnemonics. -/
+declare_syntax_cat x64_nop_op (behavior := both)
+/-- No operation. -/
+syntax_affixed (suffixes := wlq) "nop" : x64_nop_op
+
 -- ============================================================================
 -- Instruction, Directive & Program Syntax
 -- ============================================================================
 
 /-- X64 instruction statement with instruction-specific arity and operand categories. -/
 declare_syntax_cat x64_instr (behavior := both)
-syntax withPosition(".align" ppSpace lineEq num (", " lineEq num)?) : x64_instr
 syntax withPosition(x64_bin_op ppSpace lineEq x64_operand ", " lineEq x64_operand) : x64_instr
 syntax withPosition(x64_rm_reg_op ppSpace lineEq x64_operand ", " lineEq x64_reg) : x64_instr
 syntax withPosition(x64_cmov_op ppSpace lineEq x64_operand ", " lineEq x64_reg) : x64_instr
@@ -605,7 +625,7 @@ syntax withPosition(&"callq" ppSpace lineEq x64_operand) : x64_instr
 syntax withPosition(&"jmp"   ppSpace lineEq x64_operand) : x64_instr
 syntax withPosition(&"jmpq"  ppSpace lineEq x64_operand) : x64_instr
 syntax &"nop" : x64_instr
-syntax withPosition(&"nop" ppSpace lineEq num) : x64_instr
+syntax withPosition(x64_nop_op ppSpace lineEq x64_reg_or_mem) : x64_instr
 syntax withPosition(x64_prefetch_op ppSpace lineEq x64_mem) : x64_instr
 syntax withPosition(&"jrcxz" ppSpace lineEq x64_ident) : x64_instr
 syntax withPosition(&"jecxz" ppSpace lineEq x64_ident) : x64_instr
@@ -614,7 +634,7 @@ syntax withPosition(x64_loop_op ppSpace lineEq x64_ident) : x64_instr
 syntax withPosition(&"addr32" ppSpace lineEq x64_loop_op ppSpace lineEq x64_ident) : x64_instr
 syntax withPosition(x64_jcc_op ppSpace lineEq x64_ident) : x64_instr
 
-/-- X64 directive (label declaration, instruction, data word, or Lean term antiquotation). -/
+/-- X64 directive (label declaration, instruction, data word, alignment, nop directive, or Lean term antiquotation). -/
 declare_syntax_cat x64_directive (behavior := both)
 syntax withPosition(atomic(x64_ident lineEq ":")) ";"? : x64_directive
 syntax x64_instr ";" : x64_directive
@@ -624,6 +644,14 @@ syntax "❰" term "❱" ";"? : x64_directive
 syntax withPosition(".short" ppSpace lineEq x64_const) ";"? : x64_directive
 syntax withPosition(".long"  ppSpace lineEq x64_const) ";"? : x64_directive
 syntax withPosition(".quad"  ppSpace lineEq x64_const) ";"? : x64_directive
+/-- Alignment directive: `.align alignment` or `.align alignment, pad`. -/
+syntax withPosition("." noWs &"align" ppSpace lineEq num (", " lineEq num)?) ";"? : x64_directive
+/-- Single-instruction or minimum-size nop directive: `.nop` or `.nop size`. -/
+syntax "." noWs &"nop" ";" : x64_directive
+syntax withPosition("." noWs &"nop" notFollowedBy(lineEq (x64_ident <|> "," <|> x64_operand))) : x64_directive
+syntax withPosition("." noWs &"nop" ppSpace lineEq num) ";"? : x64_directive
+/-- Multi-byte nop directive: `.nops bytes`. -/
+syntax withPosition("." noWs &"nops"  ppSpace lineEq num) ";"? : x64_directive
 
 /-- Embedding of directives -/
 syntax "⸨dir| " x64_directive " ⸩" : term

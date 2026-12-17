@@ -4,6 +4,7 @@ import Kraken.X64.Semantics
 meta import Kraken.X64.Semantics
 import Kraken.X64.OmniSemantics
 import Kraken.X64.Parser
+meta import Kraken.X64.Parser
 import Kraken.Tactics
 
 open Kraken (Labels)
@@ -113,7 +114,7 @@ private def busy : MachineData :=
 /--
 error: could not synthesize default value for parameter 'h' using tactics
 ---
-error: `grind` failed
+error: `grind` has failed
 -/
 #guard_msgs (substring := true) in
 example (x : BitVec 128) := x.toLanes .W128 (simdW := .W128)
@@ -233,3 +234,127 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
 #guard match runAvx (w := .W128) (.vpsll .W32 (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) (.regOrMem at0x1008)) with
   | .require_read_access .. => true
   | _ => false
+
+/-! An unpack interleaves the lanes of the low or the high half of each 16-byte block. -/
+
+#guard
+  let a := 0x0f0e0d0c0b0a09080706050403020100#128
+  let b := 0x1f1e1d1c1b1a19181716151413121110#128
+  BitVec.unpack 8 (high := false) a b == 0x17_07_16_06_15_05_14_04_13_03_12_02_11_01_10_00#128
+#guard
+  let a := 0x33333333_22222222_11111111_00000000_77777777_66666666_55555555_44444444#256
+  let b := 0xbbbbbbbb_aaaaaaaa_99999999_88888888_ffffffff_eeeeeeee_dddddddd_cccccccc#256
+  BitVec.unpack 32 (high := true) a b ==
+    0xbbbbbbbb_33333333_aaaaaaaa_22222222_ffffffff_77777777_eeeeeeee_66666666#256
+
+/-! `vperm2i128` picks each half of its result by two bits of the immediate, and zeroes it by a third. -/
+
+#guard
+  let a := 0x11111111111111111111111111111111_00000000000000000000000000000000#256
+  let b := 0x33333333333333333333333333333333_22222222222222222222222222222222#256
+  a.permute2Halves b 0x21#8 ==
+    0x22222222222222222222222222222222_11111111111111111111111111111111#256 &&
+  a.permute2Halves b 0x83#8 ==
+    0x00000000000000000000000000000000_33333333333333333333333333333333#256
+
+/-! A legacy SSE unpack faults on a memory operand that is not 16-byte aligned, and the VEX form does not. -/
+
+#guard match runAvx (w := .W128) (.punpckl .W8 (.avx (.xmm .mm0)) at0x1008) with
+  | .gp_unaligned addr bytes => addr == 0x1008 && bytes == 16
+  | _ => false
+#guard match runAvx (w := .W128) (.vpunpckl .W8 (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008) with
+  | .require_read_access .. => true
+  | _ => false
+
+section nop_and_align
+
+private def nopAlignProg : Program := ⸨prog|
+  .align 16
+  .align 16, 0x90
+  .nop
+  .nop 4
+  .nops 5
+  .nops 0
+  nop
+  nopl (%rax)
+⸩
+
+example [l : Kraken.Layout nopAlignProg] :
+    l.size 0 = l.alignSize 0 ∧
+    l.size 1 = l.alignSize 1 ∧
+    l.size 2 = l.instrSize 2 ∧
+    l.size 3 = l.instrSize 3 ∧
+    l.size 4 = 5 ∧
+    l.size 5 = 0 ∧
+    l.size 6 = l.instrSize 6 ∧
+    l.size 7 = l.instrSize 7 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 16 none) s ⟨0, 0⟩ (fun st => .done ⟨st, 0⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .done _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 0 none) s ⟨0, 8⟩ (fun st => .done ⟨st, 8⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .done _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 16 none) s ⟨0, 8⟩ (fun st => .done ⟨st, 8⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .unimplemented _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 16 (some 0x90)) s ⟨0, 8⟩ (fun st => .done ⟨st, 8⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .require_exec_access p ok => p == ⟨0, 8⟩ && match ok () with | .done _ => true | _ => false
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 16 (some 0)) s ⟨0, 0⟩ (fun st => .done ⟨st, 0⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .done _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 16 (some 0)) s ⟨0, 8⟩ (fun st => .done ⟨st, 8⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .unimplemented _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.nop none) s ⟨0, 1⟩ (fun st => .done ⟨st, 1⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .require_exec_access p ok => p == ⟨0, 1⟩ && match ok () with | .done _ => true | _ => false
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.nop (some 4)) s ⟨0, 4⟩ (fun st => .done ⟨st, 4⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .require_exec_access p ok => p == ⟨0, 4⟩ && match ok () with | .done _ => true | _ => false
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.nops 0) s ⟨0, 0⟩ (fun st => .done ⟨st, 0⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .done _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.nops 5) s ⟨0, 5⟩ (fun st => .done ⟨st, 5⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .require_exec_access p ok => p == ⟨0, 5⟩ && match ok () with | .done _ => true | _ => false
+  | _ => false
+
+private def nopExecProg : Program := ⸨prog|
+  .align 0
+  .align 16, 0x90
+  .nop
+  .nop 4
+  .nops 5
+  .nops 0
+  nop
+  nopl (%rax)
+⸩
+
+example [Kraken.WellFormedLayout nopExecProg] :
+    FragmentSpec nopExecProg (fun _ => True) (fun s s' => s' = s) := by
+  intro s _
+  kprologue nopExecProg with s
+  sym => kstep; tactic =>
+  exact Eventually.done _ ⟨rfl, rfl⟩
+
+end nop_and_align
+
+#eval repr <$> Kraken.X64.Parser.Meta.parse "
+  jmp b
+a:
+  .long 0
+b:
+  leaq b - a(%rip), %rax
+"

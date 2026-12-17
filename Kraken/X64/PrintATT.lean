@@ -21,12 +21,14 @@ def reg {w} (r : Reg w) : String := "%" ++ r.toStr
 
 def avxReg {w} (r : AvxReg w) : String := "%" ++ toString r
 
-def const : ConstExpr → String
+private def constAux (paren : Bool) : ConstExpr → String
   | .label l => l
   | .int64 i => toString i
-  | .add a b => s!"{const a}+{const b}"
-  | .sub a b => s!"{const a}-{const b}"
+  | .add a b => let s := s!"{constAux true a}+{constAux true b}"; if paren then s!"({s})" else s
+  | .sub a b => let s := s!"{constAux true a}-{constAux true b}"; if paren then s!"({s})" else s
   | e => toString e
+
+def const (e : ConstExpr) : String := constAux false e
 
 def addr (aw : Width) (a : AddrExpr) : String :=
   let disp := match a.base, a.disp with
@@ -140,10 +142,7 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .jmp t => s!"jmp {target aw t}"
   | .call t => s!"call {target aw t}"
   | .ret => "ret"
-  | .nop 1 => "nop"
-  | .nop n => s!"nop {n}"
-  | .nopalign a none => s!".align {a}"
-  | .nopalign a (some p) => s!".align {a}, {p}"
+  | .nop => "nop"
   | .prefetch h a => s!"prefetch{h} {addr aw a}"
 
 def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
@@ -166,6 +165,8 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .pxor d x => two "pxor" d x
   | .psll n d c => s!"psll{laneSuffix n} {avxCount aw c}, {avxRm aw d}"
   | .psrl n d c => s!"psrl{laneSuffix n} {avxCount aw c}, {avxRm aw d}"
+  | .punpckl n d x => two s!"punpckl{unpackSuffix n}" d x
+  | .punpckh n d x => two s!"punpckh{unpackSuffix n}" d x
   | .pshufd d x i => s!"pshufd ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .palignr d x i => s!"palignr ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .pblendw d x i => s!"pblendw ${const i}, {avxRm aw x}, {avxRm aw d}"
@@ -192,6 +193,9 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vpandn d a b => s!"vpandn {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpor d a b => s!"vpor {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpxor d a b => s!"vpxor {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vpunpckl n d a b => s!"vpunpckl{unpackSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vpunpckh n d a b => s!"vpunpckh{unpackSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vperm2i128 d a b i => s!"vperm2i128 ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
 
 def instr : Instr → String
   | .regular aw _ op => operation aw op
@@ -202,6 +206,11 @@ def directive : _root_.Directive → String
   | .label l => s!"{l}:"
   | d@(.byteArray _) => toString d
   | .word n e => s!"{dataWordDirective n} {const e}"
+  | .align a none => s!".align {a}"
+  | .align a (some p) => s!".align {a}, {p}"
+  | .nop none => ".nop"
+  | .nop (some n) => s!".nop {n}"
+  | .nops n => s!".nops {n}"
 
 end Kraken.X64.ATT
 

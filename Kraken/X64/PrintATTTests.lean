@@ -72,7 +72,8 @@ def corpus : List String := [
   "loopw foo", "loopew foo", "loopnew foo",
   "call foo", "call %rax",
   "jmp %rax",
-  "jmp 8(%rax)", "call (%rsp)", "ret", "nop", "nop 5", ".align 16", ".align 16, 0x90",
+  "jmp 8(%rax)", "call (%rsp)", "ret", "nop", "nop 5", "nopl (%rax)", "nopw 0(%rax,%rax,1)",
+  "nop %eax", ".align 16", ".align 16, 0x90", ".nop", ".nop 4", ".nops 5", ".nops 0",
   "a:\nb: ret\n\nc:",
   "prefetcht0 (%rax)", "prefetcht1 64(%rsi,%rcx,4)", "prefetcht2 (%eax)",
   "prefetchnta sym(%rip)", "prefetcht0 16(,%rdx,8)", "prefetchnta 4096",
@@ -110,6 +111,13 @@ def corpus : List String := [
   "vmovdqa (%rsp), %xmm0", "vmovdqa %ymm1, 32(%rsp)", "vmovdqa %ymm2, %ymm3",
   "vpand %xmm0, %xmm1, %xmm2", "vpandn (%rax), %ymm3, %ymm4", "vpor %ymm5, %ymm6, %ymm7",
   "vpxor 32(%rsp), %xmm8, %xmm15",
+  "punpcklbw %xmm1, %xmm2", "punpcklwd (%rax), %xmm3", "punpckldq %xmm4, %xmm5",
+  "punpcklqdq 16(%rsp), %xmm6", "punpckhbw (%rax), %xmm7", "punpckhwd %xmm8, %xmm9",
+  "punpckhdq 16(%rsp), %xmm10", "punpckhqdq %xmm11, %xmm12",
+  "vpunpcklbw %xmm1, %xmm2, %xmm3", "vpunpcklwd (%rax), %ymm4, %ymm5", "vpunpckldq %zmm6, %zmm7, %zmm8",
+  "vpunpcklqdq 32(%rsp), %ymm9, %ymm10", "vpunpckhbw %zmm1, %zmm2, %zmm3", "vpunpckhwd %ymm4, %ymm5, %ymm6",
+  "vpunpckhdq (%rax), %xmm7, %xmm8", "vpunpckhqdq %ymm9, %ymm10, %ymm11",
+  "vperm2i128 $0x20, %ymm1, %ymm2, %ymm3", "vperm2i128 $0x31, (%rax), %ymm4, %ymm5",
   -- data words: a label, a difference of labels, a literal
   ".short sym", "a:\nb:\n  .short b - a", ".short 7",
   ".long sym", "a:\nb:\n  .long b-a", ".long -1",
@@ -141,6 +149,17 @@ run_meta do
 -- Data words print with the directive of their size.
 #guard toATT [.word 1 (.label "a"), .word 2 (.label "a"), .word 4 (.int64 3),
     .word 8 (.sub (.label "b") (.label "a"))] == ".byte a\n.short a\n.long 3\n.quad b-a"
+
+-- Nested sums and differences keep parentheses (#291).
+#guard ATT.const (.sub (.label "L") (.sub (.label "M") (.int64 4))) == "L-(M-4)"
+#guard ATT.const (.sub (.label "L") (.add (.label "M") (.int64 4))) == "L-(M+4)"
+#guard ATT.const (.add (.label "L") (.sub (.label "M") (.label "N"))) == "L+(M-N)"
+#guard ATT.const (.sub (.sub (.label "L") (.label "M")) (.int64 4)) == "(L-M)-4"
+#guard ATT.const (.sub (.label "L") (.add (.sub (.label "M") (.label "N")) (.int64 4))) == "L-((M-N)+4)"
+#guard ATT.instr (.regular .W64 .W64
+    (.add (.reg (.low .rax .W64)) (.imm (.sub (.label "L") (.sub (.label "M") (.int64 4)))))) ==
+  "addq $L-(M-4), %rax"
+#guard toATT [.word 8 (.sub (.label "L") (.add (.label "M") (.int64 4)))] == ".quad L-(M+4)"
 
 run_meta do
   assert! ← ["cmove %ax, %bx", "cmovzl %eax, %ebx", "cmovnew %ax, %bx", "cmovnel %eax, %ebx", "cmovneq %rax, %rbx"].allM roundtrips
