@@ -1413,6 +1413,8 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KissatWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.MutationTest
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinSpec
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCanonAxiomsWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCanonAxiomsWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeSpec
