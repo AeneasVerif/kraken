@@ -22,7 +22,7 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 # X64 Layer 1 (`Rt`) + Layer 1b (`Acc`) Assembled Certificates (`Lk3cFullKernelX64RtCert`)
 
 Strictly X64-isolated (`checkEnvNoArm`), `<= std3`, `0` `maxHeartbeats`: assembles
-`lkFkRtX64Cert` on `lkFkRtLiveMod` and `lkFkAccX64Cert` on `lkFkAccHookMod` in an
+`lkFkRtX64Cert` on `lkFkRtX64InlMod` and `lkFkAccX64Cert` on `lkFkAccHookMod` in an
 isolated kernel session so `Emit` stays well below 18 GB peak RSS.
 -/
 

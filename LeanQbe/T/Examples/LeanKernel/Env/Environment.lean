@@ -179,6 +179,28 @@ void lk_env_init(LkEnv *env, u32 trust_level) {
 }
 
 void lk_env_attach_upstream(LkEnv *env, u64 kenv, u64 gen) {
+  LkEnvEntry *es = env->entries;
+  u64 cap = env->cap;
+  if ((u64)es != 0ULL) {
+    u64 len = env->len;
+    u64 tombs = env->tombstones;
+    u64 i = 0ULL;
+    while (i < cap) {
+      if ((es[i].state & LK_ENTRY_UPSTREAM_CACHED) != 0ULL) {
+        es[i].name = 0ULL;
+        es[i].hash = 0ULL;
+        es[i].cinfo = 0ULL;
+        es[i].state = LK_SLOT_TOMB;
+        if (len != 0ULL) {
+          len = len - 1ULL;
+        }
+        tombs = tombs + 1ULL;
+      }
+      i = i + 1ULL;
+    }
+    env->len = len;
+    env->tombstones = tombs;
+  }
   env->quot_init = env->quot_init & LK_ENV_FLAG_QUOT_INIT;
   env->upstream_env = kenv;
   env->upstream_gen = gen;
@@ -186,6 +208,28 @@ void lk_env_attach_upstream(LkEnv *env, u64 kenv, u64 gen) {
 }
 
 void lk_env_detach_upstream(LkEnv *env) {
+  LkEnvEntry *es = env->entries;
+  u64 cap = env->cap;
+  if ((u64)es != 0ULL) {
+    u64 len = env->len;
+    u64 tombs = env->tombstones;
+    u64 i = 0ULL;
+    while (i < cap) {
+      if ((es[i].state & LK_ENTRY_UPSTREAM_CACHED) != 0ULL) {
+        es[i].name = 0ULL;
+        es[i].hash = 0ULL;
+        es[i].cinfo = 0ULL;
+        es[i].state = LK_SLOT_TOMB;
+        if (len != 0ULL) {
+          len = len - 1ULL;
+        }
+        tombs = tombs + 1ULL;
+      }
+      i = i + 1ULL;
+    }
+    env->len = len;
+    env->tombstones = tombs;
+  }
   env->quot_init = env->quot_init & LK_ENV_FLAG_QUOT_INIT;
   env->upstream_env = 0ULL;
   env->upstream_gen = 0ULL;
@@ -636,7 +680,8 @@ u64 lk_env_find_rt(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name) {
       u64 cname = (lk_is_persistent(name) != 0u)
         ? name
         : ((lk_cinfo_kind(r) <= LK_CINFO_REC) ? lk_cinfo_name(r) : 0ULL);
-      if (cname != 0ULL && lk_is_persistent(cname) != 0u) {
+      if (cname != 0ULL && lk_is_persistent(cname) != 0u &&
+          (cname == name || lk_name_eq(pool, cname, name) != 0u)) {
         u64 saved_ver = env->version;
         u64 cur_cap = env->cap;
         u32 can_ins = 1u;

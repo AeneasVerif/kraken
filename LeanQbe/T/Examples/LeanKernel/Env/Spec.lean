@@ -1203,25 +1203,50 @@ every used entry maps a **ground** expression (`lkExprIsGround e = true`) to a v
           ∃ (tl : BitVec 32) (R2 : Mem 64 → Prop),
             (cell (t := i32) (hdr + 72#64) tl ⋆ R2) m ∧ Q (tl, ()) m
 
-@[expose] def lkEnvAttachUpstreamSpec : Spec [i64, i64, i64] [] :=
-  fun (env, kenv, gen, ()) m Q _ =>
-    ∃ (oldQi : BitVec 32) (ver oldUp oldGen : BitVec 64) (R : Mem 64 → Prop),
-      (cell (t := i32) (env + 32#64) oldQi ⋆ cell64 (env + 40#64) ver ⋆
-        cell64 (env + 48#64) oldUp ⋆ cell64 (env + 56#64) oldGen ⋆ R) m ∧
+@[expose] def evictUpstreamEntry (e : LkEnvEntryVal) : LkEnvEntryVal :=
+  if (e.state &&& 0x0000000200000000#64) ≠ 0#64 then ⟨0#64, 0#64, 0#64, 2#64⟩ else e
+
+@[expose] def evictUpstreamCounts (len tombs : BitVec 64) :
+    List LkEnvEntryVal → BitVec 64 × BitVec 64
+  | [] => (len, tombs)
+  | e :: rest =>
+    if (e.state &&& 0x0000000200000000#64) ≠ 0#64 then
+      evictUpstreamCounts (if len ≠ 0#64 then len - 1#64 else len) (tombs + 1#64) rest
+    else
+      evictUpstreamCounts len tombs rest
+
+@[expose] def lkEnvSetUpstreamSpec (env kenv gen : BitVec 64) (m : Mem 64)
+    (Q : Tup Val [] → Mem 64 → Prop) : Prop :=
+  ∃ (es cap len tombs : BitVec 64) (oldQi tl : BitVec 32)
+    (ver oldUp oldGen : BitVec 64) (R : Mem 64 → Prop),
+    if es = 0#64 then
+      (lkEnvStructMem env es cap len tombs oldQi tl ⋆
+        cell64 (env + 40#64) ver ⋆ cell64 (env + 48#64) oldUp ⋆
+        cell64 (env + 56#64) oldGen ⋆ R) m ∧
       ∀ m',
-        (cell (t := i32) (env + 32#64) (oldQi &&& 1#32) ⋆ cell64 (env + 40#64) (ver + 1#64) ⋆
-          cell64 (env + 48#64) kenv ⋆ cell64 (env + 56#64) gen ⋆ R) m' →
+        (lkEnvStructMem env es cap len tombs (oldQi &&& 1#32) tl ⋆
+          cell64 (env + 40#64) (ver + 1#64) ⋆ cell64 (env + 48#64) kenv ⋆
+          cell64 (env + 56#64) gen ⋆ R) m' →
         Q () m'
+    else
+      ∃ (slots : List LkEnvEntryVal),
+        slots.length = cap.toNat ∧ cap.toNat * 32 < 2 ^ 64 ∧
+        (lkEnvStructMem env es cap len tombs oldQi tl ⋆
+          cell64 (env + 40#64) ver ⋆ cell64 (env + 48#64) oldUp ⋆
+          cell64 (env + 56#64) oldGen ⋆ lkEnvEntriesMem es slots ⋆ R) m ∧
+        let (len', tombs') := evictUpstreamCounts len tombs slots
+        ∀ m',
+          (lkEnvStructMem env es cap len' tombs' (oldQi &&& 1#32) tl ⋆
+            cell64 (env + 40#64) (ver + 1#64) ⋆ cell64 (env + 48#64) kenv ⋆
+            cell64 (env + 56#64) gen ⋆
+            lkEnvEntriesMem es (slots.map evictUpstreamEntry) ⋆ R) m' →
+          Q () m'
+
+@[expose] def lkEnvAttachUpstreamSpec : Spec [i64, i64, i64] [] :=
+  fun (env, kenv, gen, ()) m Q _ => lkEnvSetUpstreamSpec env kenv gen m Q
 
 @[expose] def lkEnvDetachUpstreamSpec : Spec [i64] [] :=
-  fun (env, ()) m Q _ =>
-    ∃ (oldQi : BitVec 32) (ver oldUp oldGen : BitVec 64) (R : Mem 64 → Prop),
-      (cell (t := i32) (env + 32#64) oldQi ⋆ cell64 (env + 40#64) ver ⋆
-        cell64 (env + 48#64) oldUp ⋆ cell64 (env + 56#64) oldGen ⋆ R) m ∧
-      ∀ m',
-        (cell (t := i32) (env + 32#64) (oldQi &&& 1#32) ⋆ cell64 (env + 40#64) (ver + 1#64) ⋆
-          cell64 (env + 48#64) 0#64 ⋆ cell64 (env + 56#64) 0#64 ⋆ R) m' →
-        Q () m'
+  fun (env, ()) m Q _ => lkEnvSetUpstreamSpec env 0#64 0#64 m Q
 
 @[expose] def lkEnvIsQuotInitSpec : Spec [i64] [i32] :=
   fun (env, ()) m Q _ =>

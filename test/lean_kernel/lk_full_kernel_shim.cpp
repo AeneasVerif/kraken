@@ -481,6 +481,12 @@ static void lk_force_itree_thunks(lean_object* tree) {
   }
 }
 
+static inline void lk_pin_for_shared_cache(lean_object* o) noexcept {
+  if (!o || lean_is_scalar(o)) return;
+  if (lean_is_st(o)) lean_mark_mt(o);
+  lean_inc(o);
+}
+
 static bool lk_prepare_upstream_env(lean_object* env) {
   if (!env || lean_is_scalar(env) || lean_obj_tag(env) != 0u || lean_ctor_num_objs(env) < 4u) {
     return true;
@@ -497,6 +503,7 @@ static bool lk_prepare_upstream_env(lean_object* env) {
       no_modev_in_iconsts = t_last_no_modev;
     } else {
       LkMutexLock lk(&g_forced_mtx);
+      bool pinned = false;
       if (!g_forced_iconsts.contains(iconsts)) {
         lean_object* root_tree = lean_ctor_get(iconsts, 1u);
         lk_force_itree_thunks(root_tree);
@@ -505,16 +512,20 @@ static bool lk_prepare_upstream_env(lean_object* env) {
             lk_env_has_trig_in_env(env, (lean_object*)(uintptr_t)g_wp_cfg.rsl_wp_name) ||
             lk_env_has_trig_in_env(env, g_nm_evalQbe3Wp);
         if (g_forced_iconsts.len < 4096u) {
-          lean_inc(iconsts);
+          lk_pin_for_shared_cache(iconsts);
           g_forced_iconsts.insert(iconsts);
           if (!has_mv) g_no_modev_iconsts.insert(iconsts);
+          pinned = true;
         }
         no_modev_in_iconsts = !has_mv;
       } else {
         no_modev_in_iconsts = g_no_modev_iconsts.contains(iconsts);
+        pinned = true;
       }
-      t_last_iconsts = iconsts;
-      t_last_no_modev = no_modev_in_iconsts;
+      if (pinned) {
+        t_last_iconsts = iconsts;
+        t_last_no_modev = no_modev_in_iconsts;
+      }
     }
   }
   if (!no_modev_in_iconsts) return true;
@@ -639,46 +650,81 @@ struct LkFkRuntimePool {
     }
     return add_slab(next);
   }
+  void destroy_all() noexcept {
+    reset_tc_env_cache();
+    if (inited) {
+      lk_fk_rt_destroy(&rt);
+      inited = false;
+    }
+    for (size_t i = 0; i < num_slabs; i++) {
+      if (slabs[i]) munmap(slabs[i], slab_lens[i]);
+      slabs[i] = nullptr;
+      slab_lens[i] = 0u;
+    }
+    num_slabs = 0u;
+  }
 };
 
-static pthread_mutex_t g_fk_mtxs[LK_FK_NUM_POOLS] = {
-  PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER,
-  PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER,
-};
+static pthread_mutex_t g_pool_mgr_mtx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_pool_avail_cv = PTHREAD_COND_INITIALIZER;
+static bool g_pool_in_use[LK_FK_NUM_POOLS] = { false, false, false, false };
 static LkFkRuntimePool g_fk_pools[LK_FK_NUM_POOLS];
 static pthread_mutex_t g_fk_nested_mtx = PTHREAD_MUTEX_INITIALIZER;
 static LkFkRuntimePool g_fk_nested_pool;
 static uint32_t g_qbe3wp_active = 0u;
+static thread_local uint32_t t_qbe3wp_active = 0u;
+static pthread_mutex_t g_qbe3wp_exec_mtx = PTHREAD_MUTEX_INITIALIZER;
 
 struct LkPoolLease {
-  pthread_mutex_t* mu = nullptr;
   LkFkRuntimePool* pool = nullptr;
+  int slot_idx = -1;
+  bool is_nested = false;
+  bool is_transient = false;
   bool is_primary = false;
 
-  explicit LkPoolLease(bool use_nested) noexcept {
-    if (use_nested) {
-      mu = &g_fk_nested_mtx;
+  explicit LkPoolLease(bool nested, bool allow_transient = false) noexcept : is_nested(nested) {
+    if (nested) {
+      pthread_mutex_lock(&g_fk_nested_mtx);
       pool = &g_fk_nested_pool;
-      pthread_mutex_lock(mu);
       return;
     }
-    /* Always try primary slot 0 first so single-threaded workloads never spin up extra pools! */
-    for (size_t idx = 0; idx < LK_FK_NUM_POOLS; idx++) {
-      if (pthread_mutex_trylock(&g_fk_mtxs[idx]) == 0) {
-        mu = &g_fk_mtxs[idx];
-        pool = &g_fk_pools[idx];
-        is_primary = (idx == 0u);
+    pthread_mutex_lock(&g_pool_mgr_mtx);
+    for (;;) {
+      for (size_t idx = 0; idx < LK_FK_NUM_POOLS; idx++) {
+        if (!g_pool_in_use[idx]) {
+          g_pool_in_use[idx] = true;
+          slot_idx = (int)idx;
+          pool = &g_fk_pools[idx];
+          is_primary = (idx == 0u);
+          pthread_mutex_unlock(&g_pool_mgr_mtx);
+          return;
+        }
+      }
+      if (allow_transient && __atomic_load_n(&g_qbe3wp_active, __ATOMIC_ACQUIRE) != 0u) {
+        pthread_mutex_unlock(&g_pool_mgr_mtx);
+        pool = new LkFkRuntimePool();
+        is_transient = true;
         return;
       }
+      pthread_cond_wait(&g_pool_avail_cv, &g_pool_mgr_mtx);
     }
-    mu = &g_fk_mtxs[0];
-    pool = &g_fk_pools[0];
-    is_primary = true;
-    pthread_mutex_lock(mu);
+  }
+
+  int worker_idx() const noexcept {
+    return (slot_idx >= 0 && slot_idx < (int)LK_FK_NUM_POOLS) ? slot_idx : (int)LK_FK_NUM_POOLS;
   }
 
   ~LkPoolLease() noexcept {
-    if (mu) pthread_mutex_unlock(mu);
+    if (is_nested) {
+      pthread_mutex_unlock(&g_fk_nested_mtx);
+    } else if (is_transient) {
+      if (pool) { pool->destroy_all(); delete pool; }
+    } else if (slot_idx >= 0) {
+      pthread_mutex_lock(&g_pool_mgr_mtx);
+      g_pool_in_use[slot_idx] = false;
+      pthread_cond_signal(&g_pool_avail_cv);
+      pthread_mutex_unlock(&g_pool_mgr_mtx);
+    }
   }
   LkPoolLease(const LkPoolLease&) = delete;
   LkPoolLease& operator=(const LkPoolLease&) = delete;
@@ -1022,6 +1068,7 @@ struct LkFkAccelCtx {
   lean_object* upstream_env;
   LkFkEnvBuf* lk_env;
   LkTlsBuffers* tls;
+  int worker_idx;
 };
 
 #include "lk_phoas_jit_hook.hpp"
@@ -1296,6 +1343,7 @@ static uint64_t lk_fk_mode_v_accel_worker_body(
  * on the LeanQbe caller stack (`< 512 B <= 2048 B`), while all Layer 3b `lk_fk_{whnf,check,is_def_eq}`,
  * `LkWpTrigger`/`LkLqb0Scratch` buffers, and native JIT calls execute on the isolated 8 MB worker stack. */
 struct LkModeVWorker {
+  pthread_mutex_t call_mtx = PTHREAD_MUTEX_INITIALIZER;
   pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
   pthread_cond_t req_cv = PTHREAD_COND_INITIALIZER;
   pthread_cond_t done_cv = PTHREAD_COND_INITIALIZER;
@@ -1361,12 +1409,15 @@ struct LkModeVWorker {
   }
 };
 
-static LkModeVWorker g_mode_v_worker;
+static LkModeVWorker g_mode_v_workers[LK_FK_NUM_POOLS + 1u];
 
 [[gnu::noinline]] static uint64_t lk_fk_mode_v_dispatch_to_worker(
     void* rt, uint64_t e, LkFkAccelCtx* actx, uint8_t kind, uint64_t fn_e,
     uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t proof_arg) {
-  auto& w = g_mode_v_worker;
+  int wi = (actx && actx->worker_idx >= 0 && actx->worker_idx <= (int)LK_FK_NUM_POOLS)
+      ? actx->worker_idx : (int)LK_FK_NUM_POOLS;
+  auto& w = g_mode_v_workers[wi];
+  LkMutexLock call_lk(&w.call_mtx);
   pthread_mutex_lock(&w.mtx);
   if (!w.ensure_started()) { pthread_mutex_unlock(&w.mtx); return 0ULL; }
   w.req_rt = rt; w.req_e = e; w.req_actx = actx; w.req_kind = kind; w.req_fn_e = fn_e;
@@ -1383,7 +1434,7 @@ static LkModeVWorker g_mode_v_worker;
 
 static uint64_t lk_fk_mode_v_accel_cb(void* rt, void* wctx, uint64_t e, void* cb_ctx_raw) {
   (void)wctx;
-  if (__atomic_load_n(&g_qbe3wp_active, __ATOMIC_ACQUIRE) != 0u ||
+  if (t_qbe3wp_active != 0u ||
       !rt || !cb_ctx_raw || !lk_ro_is_ptr(e)) return 0ULL;
   LkFkAccelCtx* actx = (LkFkAccelCtx*)cb_ctx_raw;
   if (!actx->upstream_env || !actx->lk_env || !actx->tls) return 0ULL;
@@ -1901,10 +1952,10 @@ static lean_object* lk_add_decl_impl(
 
   static thread_local LkTlsBuffers tls;
 
-  bool use_nested = (__atomic_load_n(&g_qbe3wp_active, __ATOMIC_ACQUIRE) != 0u);
+  bool use_nested = (t_qbe3wp_active != 0u);
   bool env_has_modev = lk_prepare_upstream_env(env);
   bool need_hooks = (!use_nested) && env_has_modev;
-  LkPoolLease lease(use_nested);
+  LkPoolLease lease(use_nested, true);
   LkFkRuntimePool& pool = *lease.pool;
   if (!pool.ensure_init(lease.is_primary)) {
     fprintf(stderr, "LK_FK_ERROR: failed to initialize C0MultiHeap runtime\n");
@@ -1950,7 +2001,7 @@ static lean_object* lk_add_decl_impl(
         our_rc = 15u;
         break;
       }
-      LkFkAccelCtx actx = { env, &lk_env_buf, &tls };
+      LkFkAccelCtx actx = { env, &lk_env_buf, &tls, lease.worker_idx() };
       LkFkAccelHooks hooks;
       if (need_hooks) lk_cpp0_accel_hooks_init(&hooks, lk_fk_mode_v_accel_cb, &actx, 1u);
       our_rc = lk_fk_add_decl_lim(
@@ -2272,10 +2323,10 @@ static lean_object* lk_kernel_tc_impl(
   LkObjRet e2_own(e2);
 
   static thread_local LkTlsBuffers tls;
-  bool use_nested = (__atomic_load_n(&g_qbe3wp_active, __ATOMIC_ACQUIRE) != 0u);
+  bool use_nested = (t_qbe3wp_active != 0u);
   bool env_has_modev = lk_prepare_upstream_env(kenv_own.m_obj);
   bool need_hooks = (!use_nested) && env_has_modev;
-  LkPoolLease lease(use_nested);
+  LkPoolLease lease(use_nested, true);
   LkFkRuntimePool& pool = *lease.pool;
   if (!pool.ensure_init(lease.is_primary)) {
     fprintf(stderr, "LK_FK_ERROR: failed to initialize C0MultiHeap runtime\n");
@@ -2306,9 +2357,9 @@ static lean_object* lk_kernel_tc_impl(
     lk_fk_env_attach_upstream(&pool.tc_env_cache, (uint64_t)(uintptr_t)kenv_own.m_obj, ++pool.env_gen);
     pool.tc_env_cache_valid = true;
     if (kc_iconsts) {
-      lean_inc(kc_iconsts);
+      lk_pin_for_shared_cache(kc_iconsts);
       pool.tc_env_iconsts = kc_iconsts;
-      if (kc_local) lean_inc(kc_local);
+      if (kc_local) lk_pin_for_shared_cache(kc_local);
       pool.tc_env_local_root = kc_local;
       pool.tc_env_quot_init = kc_qi;
     }
@@ -2326,7 +2377,7 @@ static lean_object* lk_kernel_tc_impl(
       ad_err = 15u;
       break;
     }
-    LkFkAccelCtx actx = { kenv_own.m_obj, &pool.tc_env_cache, &tls };
+    LkFkAccelCtx actx = { kenv_own.m_obj, &pool.tc_env_cache, &tls, lease.worker_idx() };
     LkFkAccelHooks hooks;
     if (need_hooks) lk_cpp0_accel_hooks_init(&hooks, lk_fk_mode_v_accel_cb, &actx, 1u);
     lk_tc_init(&tc_buf, &tc_st_buf, 1u /* LK_SAFETY_SAFE */, 16384ULL, 0ULL,
