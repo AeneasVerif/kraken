@@ -157,6 +157,12 @@ ATOTAL_O="$BUILD_DIR/verified_brep_analytic_total_x64.o"
 (cd "$REPO_ROOT" && lake env lean --run scripts/EmitAnalyticTotalAsm.lean --out "$ATOTAL_S" --stats)
 gcc -c "$ATOTAL_S" -o "$ATOTAL_O"
 
+echo "=== 2k. Emitting Track T2a verified NativeBRepQuadricCsgProd x86-64 image (13 exports / 24 fns) ==="
+QCSG_S="$BUILD_DIR/verified_brep_quadric_csg_prod_x64.S"
+QCSG_O="$BUILD_DIR/verified_brep_quadric_csg_prod_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitQuadricCsgProdAsm.lean --out "$QCSG_S" --stats)
+gcc -c "$QCSG_S" -o "$QCSG_O"
+
 echo "=== 3. Running FreeCAD adapter + TNP test suite (live verified x86-64) ==="
 make -C "$BREP_ROOT/adapters/freecad" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" \
   STEP_EXPORT_OBJ="$STEP_EXP_O" STEP_VERIFY_OBJ="$STEP_VER_O" all
@@ -279,6 +285,25 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_EXPECT_WEAK_UNLINKED -DBREP_LINK_V
   "$PURE_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" \
   -o "$BUILD_DIR/verified_analytic_total_weaklink_test" -lm
 "$BUILD_DIR/verified_analytic_total_weaklink_test"
+
+echo "=== 4b5. Running Track T2a NativeBRepQuadricCsgProd live silicon E2E suite (strong + weak link + FreeCAD STEP) ==="
+mkdir -p "$BUILD_DIR/t2a_step"
+gcc -std=c11 -O3 -Wall -Wextra -Werror \
+  -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_QUADRIC_CSG_PROD -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_quadric_csg_prod_e2e_test.c" "$BUILD_DIR/brep_exact_core.o" \
+  "$PURE_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" "$QCSG_O" \
+  -o "$BUILD_DIR/verified_quadric_csg_prod_e2e_test" -lm
+"$BUILD_DIR/verified_quadric_csg_prod_e2e_test" --step-dir "$BUILD_DIR/t2a_step"
+if command -v freecadcmd >/dev/null 2>&1; then
+  PYTHONDONTWRITEBYTECODE=1 freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" \
+    "$BUILD_DIR/t2a_step/manifest.json"
+fi
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_EXPECT_WEAK_UNLINKED -DBREP_LINK_VERIFIED_X64 \
+  -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_quadric_csg_prod_e2e_test.c" "$BUILD_DIR/brep_exact_core.o" \
+  "$PURE_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" \
+  -o "$BUILD_DIR/verified_quadric_csg_prod_weaklink_test" -lm
+"$BUILD_DIR/verified_quadric_csg_prod_weaklink_test"
 
 echo "=== 4c. Running brep_minkowski exact rounding/filleting/chamfer/shelling suite (live verified x86-64) ==="
 mkdir -p "$BUILD_DIR/minkowski_step"

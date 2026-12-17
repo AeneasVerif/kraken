@@ -519,3 +519,55 @@ LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalWp LeanQbe.T.Examples.BRep.Proofs.br
 LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalWp LeanQbe.T.Examples.BRep.Proofs.brepAnalyticTotalUnit
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepAnalyticTotal LeanQbe.T.Examples.BRep.Amd64.NativeBRepAnalyticTotal.brepAnalyticTotalImg_ok
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepAnalyticTotal LeanQbe.T.Examples.BRep.Arm64.NativeBRepAnalyticTotal.brepAnalyticTotalImg_ok
+# Track T2a (Phase 6 P6-5): Dual-Arch Verified Pure-GPR Exact Plane/Quadric/Torus SSI Curve-Graph
+# & 3-Cell Analytic CSG Producer (NativeBRepQuadricCsgProd, 24 pure-GPR fns / 13 exports,
+# Amd64 12,943 B + Arm64 8,776 B, 0 relocations). All 46 headlines below (17 Math + 24 WP +
+# SegCert/Mod_ok/Unit + dual-arch *Img_ok) are verified audit_axioms --strict-std3 bad=0
+# (0 unsafe, <= std3); all public declarations across Proofs/ and {Amd64,Arm64}/ including
+# both brepQuadricCsgProdReal carry passing in-file #assert_std3.
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath LeanQbe.T.Examples.BRep.Proofs.qcsg_surfEvalRaw_in_i64
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath LeanQbe.T.Examples.BRep.Proofs.qcsg_evalSurfGrad_in_i64
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath LeanQbe.T.Examples.BRep.Proofs.qcsg_sectorJet_cross_in_i64
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath LeanQbe.T.Examples.BRep.Proofs.qcsg_eval_surf_sign_exact
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath LeanQbe.T.Examples.BRep.Proofs.qcsg_eval_surf_grad_exact
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath LeanQbe.T.Examples.BRep.Proofs.qcsg_point_in_analytic_solid_exact
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath LeanQbe.T.Examples.BRep.Proofs.qcsg_classify_ssi_empty_disjoint
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath LeanQbe.T.Examples.BRep.Proofs.qcsg_classify_ssi_conic_exact
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath LeanQbe.T.Examples.BRep.Proofs.qcsgSectorJetCmp_iff
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath LeanQbe.T.Examples.BRep.Proofs.qcsg_sort_branch_sectors_sorted_perm
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath LeanQbe.T.Examples.BRep.Proofs.qcsg_produce_bool_3cells_ok
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath LeanQbe.T.Examples.BRep.Proofs.qcsg_produce_bool_3cells_set3_exact
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath LeanQbe.T.Examples.BRep.Proofs.qcsg_produced_internal_walls_cancel
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath LeanQbe.T.Examples.BRep.Proofs.qcsg_produced_branch_parity_even
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath LeanQbe.T.Examples.BRep.Proofs.qcsg_cellular_pairing_watertight
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath LeanQbe.T.Examples.BRep.Proofs.qcsg_produced_satisfies_qssiAllOk
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath LeanQbe.T.Examples.BRep.Proofs.qcsg_produce_total_of_wf
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_check_surf_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_eval_surf_sign_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_eval_surf_grad_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_point_in_analytic_solid_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_pq_plane_cyl_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_pq_cone_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_pq_sph_tor_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_classify_plane_quadric_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdSsiWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_cc_cyl_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdSsiWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_cc_sph_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdSsiWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_cc_tor_cone_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdSsiWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_classify_ssi_pair_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdSsiWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_sector_jet_cmp_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdCellsWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_sort_branch_sectors_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdCellsWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_produce_bool_3cells_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdCellsWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_extract_bool_faces_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_check_sec_entry_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_check_ring_adj_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_decomp_check_ring_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_decompose_cellular_shells_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_verify_branch_ring_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_check_graph_cells_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_check_graph_patches_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdWp LeanQbe.T.Examples.BRep.Proofs.brep_qcsg_verify_produced_graph_wp
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdWp LeanQbe.T.Examples.BRep.Proofs.brepQuadricCsgProdSegCert
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdWp LeanQbe.T.Examples.BRep.Proofs.brepQuadricCsgProdMod_ok
+LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdWp LeanQbe.T.Examples.BRep.Proofs.brepQuadricCsgProdUnit
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepQuadricCsgProd LeanQbe.T.Examples.BRep.Amd64.NativeBRepQuadricCsgProd.brepQuadricCsgProdImg_ok
+LeanQbe.T.Examples.BRep.Arm64.NativeBRepQuadricCsgProd LeanQbe.T.Examples.BRep.Arm64.NativeBRepQuadricCsgProd.brepQuadricCsgProdImg_ok

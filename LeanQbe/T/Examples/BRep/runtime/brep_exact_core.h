@@ -10,6 +10,7 @@
 #include "brep_bsp3d_proto.h"
 #include "brep_poly_bool_total_proto.h"
 #include "brep_analytic_total_proto.h"
+#include "brep_quadric_csg_prod_proto.h"
 #include "brep_step_v2_proto.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -525,7 +526,8 @@ enum {
     BREP_X64_MOD_MINK_PROD = 12,
     BREP_X64_MOD_POLY_BOOL_TOTAL = 13,
     BREP_X64_MOD_PROFILE_PROD = 14,
-    BREP_X64_MOD_ANALYTIC_TOTAL = 15
+    BREP_X64_MOD_ANALYTIC_TOTAL = 15,
+    BREP_X64_MOD_QUADRIC_CSG_PROD = 16
 };
 
 enum {
@@ -636,7 +638,21 @@ enum {
     BREP_X64_FN_ATOTAL_CHECK_ONE_VERT = 90,
     BREP_X64_FN_ATOTAL_CHECK_TRIPLE_VERT = 91,
     BREP_X64_FN_ATOTAL_RUN_PIPELINE = 92,
-    BREP_X64_FN_TOTAL = 93
+    /* NativeBRepQuadricCsgProd (93..105; tracked in qcsg_prod_calls) */
+    BREP_X64_FN_QCSG_CHECK_SURF = 93,
+    BREP_X64_FN_QCSG_EVAL_SURF_SIGN = 94,
+    BREP_X64_FN_QCSG_EVAL_SURF_GRAD = 95,
+    BREP_X64_FN_QCSG_POINT_IN_SOLID = 96,
+    BREP_X64_FN_QCSG_CLASSIFY_PLANE_QUADRIC = 97,
+    BREP_X64_FN_QCSG_CLASSIFY_SSI_PAIR = 98,
+    BREP_X64_FN_QCSG_SECTOR_JET_CMP = 99,
+    BREP_X64_FN_QCSG_SORT_BRANCH_SECTORS = 100,
+    BREP_X64_FN_QCSG_PRODUCE_BOOL_3CELLS = 101,
+    BREP_X64_FN_QCSG_EXTRACT_BOOL_FACES = 102,
+    BREP_X64_FN_QCSG_DECOMPOSE_SHELLS = 103,
+    BREP_X64_FN_QCSG_VERIFY_BRANCH_RING = 104,
+    BREP_X64_FN_QCSG_VERIFY_PRODUCED_GRAPH = 105,
+    BREP_X64_FN_TOTAL = 106
 };
 
 typedef struct {
@@ -649,7 +665,7 @@ typedef struct {
     u64 shell_export;
     u64 toponame;
     u64 fn_mask;               /* bitmask of distinct verified x86-64 symbols invoked directly live */
-    u32 distinct_fns;          /* popcount(fn_mask) */
+    u32 distinct_fns;          /* popcount(fn_mask) + popcount(fn_mask_hi) */
     u32 pad;
     u64 bsp3d_calls;           /* Live verified NativeBRepBsp3D x86-64 calls */
     u64 step_export_v2_calls;  /* Live verified NativeBRepStepExport v2 x86-64 calls */
@@ -659,13 +675,19 @@ typedef struct {
     u64 pbt_calls;             /* Live verified NativeBRepPolyBoolTotal x86-64 calls */
     u64 profile_prod_calls;    /* Live verified NativeBRepProfileProd x86-64 calls */
     u64 analytic_total_calls;  /* Live verified NativeBRepAnalyticTotal x86-64 calls */
+    u64 qcsg_prod_calls;       /* Live verified NativeBRepQuadricCsgProd x86-64 calls */
+    u64 fn_mask_hi;            /* bitmask for verified x86-64 symbol IDs 64..127 */
 } BrepX64CallStats;
-_Static_assert(sizeof(BrepX64CallStats) == 144, "BrepX64CallStats must be 144 bytes");
+_Static_assert(sizeof(BrepX64CallStats) == 160, "BrepX64CallStats must be 160 bytes");
 _Static_assert(offsetof(BrepX64CallStats, pbt_calls) == 120, "BrepX64CallStats.pbt_calls");
 _Static_assert(offsetof(BrepX64CallStats, profile_prod_calls) == 128,
                "BrepX64CallStats.profile_prod_calls must be at offset 128");
 _Static_assert(offsetof(BrepX64CallStats, analytic_total_calls) == 136,
                "BrepX64CallStats.analytic_total_calls must be at offset 136");
+_Static_assert(offsetof(BrepX64CallStats, qcsg_prod_calls) == 144,
+               "BrepX64CallStats.qcsg_prod_calls must be at offset 144");
+_Static_assert(offsetof(BrepX64CallStats, fn_mask_hi) == 152,
+               "BrepX64CallStats.fn_mask_hi must be at offset 152");
 
 #ifdef BREP_LINK_VERIFIED_X64
 /* All 43 kernel-verified SysV x86-64 symbols from verified_brep_pure_gpr_full_x64.o */
@@ -1175,6 +1197,39 @@ u64  brep_atotal_check_one_vertex_star_live(BrepCtx *ctx, const BrepAtotalPipeli
                                             u64 v_idx);
 u64  brep_atotal_check_triple_vertex_star_live(BrepCtx *ctx, const BrepAtotalPipelineCtx *ctx_at);
 u64  brep_atotal_run_boolean_pipeline_live(BrepCtx *ctx, BrepAtotalPipelineCtx *ctx_at);
+bool brep_qcsg_x64_available(void);
+u64  brep_qcsg_prod_live_calls(void);
+u64  brep_qcsg_prod_live_pruned_pairs(void);
+void brep_qcsg_prod_reset_x64_stats(void);
+u64  brep_qcsg_live_check_surf(BrepCtx *ctx, const BrepQcsgSurf *s);
+i64  brep_qcsg_live_eval_surf_sign(BrepCtx *ctx, const BrepQcsgSurf *s, i64 x, i64 y, i64 z);
+u64  brep_qcsg_live_eval_surf_grad(BrepCtx *ctx, const BrepQcsgSurf *s,
+                                   i64 x, i64 y, i64 z, BrepQcsgGradOut *out);
+i64  brep_qcsg_live_point_in_analytic_solid(BrepCtx *ctx, const BrepQcsgSurf *surfs,
+                                            u64 n_surfs, i64 x, i64 y, i64 z);
+u64  brep_qcsg_live_classify_plane_quadric(BrepCtx *ctx, const BrepQcsgSurf *pl,
+                                           const BrepQcsgSurf *q, BrepQcsgSsiResult *out);
+u64  brep_qcsg_live_classify_ssi_pair(BrepCtx *ctx, const BrepQcsgSurf *sa,
+                                      const BrepQcsgSurf *sb, BrepQcsgSsiResult *out);
+i64  brep_qcsg_live_sector_jet_cmp(BrepCtx *ctx, const BrepQcsgSector *a,
+                                   const BrepQcsgSector *b);
+u64  brep_qcsg_live_sort_branch_sectors(BrepCtx *ctx, BrepQcsgSector *sectors,
+                                        u64 sec_first, u64 sec_deg, u64 branch_id);
+u64  brep_qcsg_live_produce_bool_3cells(BrepCtx *ctx, BrepQcsgCell *cells,
+                                        u64 n_cells, u64 op);
+u64  brep_qcsg_live_extract_bool_faces(BrepCtx *ctx, const BrepQcsgCell *cells, u64 n_cells,
+                                       BrepQcsgFacePatch *patches, u64 n_faces, u64 n_surfs,
+                                       BrepQcsgFaceOutBuf *out);
+u64  brep_qcsg_live_decompose_cellular_shells(BrepCtx *ctx, const BrepQcsgSector *sectors,
+                                              u64 sec_first, u64 sec_deg,
+                                              const BrepQcsgCell *cells,
+                                              const BrepQcsgFacePatch *patches,
+                                              BrepQcsgTwinBuf *out);
+u64  brep_qcsg_live_verify_branch_ring(BrepCtx *ctx, const BrepQcsgBranch *br,
+                                       const BrepQcsgSector *sectors, u64 n_sectors,
+                                       const BrepQcsgFacePatch *patches, u64 n_faces,
+                                       u64 n_cells);
+u64  brep_qcsg_live_verify_produced_graph(BrepCtx *ctx, const BrepQcsgGraph *g);
 u64  brep_cert_check(BrepCtx *ctx, BrepCertReport *report, const BrepBoolWitness *wit,
                      const BrepShell *shC, const BrepShell *shA, const BrepShell *shB);
 u64  brep_export_mesh(BrepCtx *ctx, BrepMeshOut *mesh_out, const BrepShell *sh,
