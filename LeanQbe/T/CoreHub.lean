@@ -237,6 +237,7 @@ public import LeanQbe.T.InlineSitePlan
 public import LeanQbe.T.InlineSitePlanLemmas
 public import LeanQbe.T.InlineSitePlanSeg
 public import LeanQbe.T.Interp.Bridge
+public import LeanQbe.T.Interp.BridgeBase
 public import LeanQbe.T.Interp.Conservativity
 public import LeanQbe.T.Interp.Spec
 public import LeanQbe.T.IselStepAttr
