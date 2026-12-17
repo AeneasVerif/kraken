@@ -48,60 +48,19 @@ private theorem t_i_eq_zero_of_sq_add {a b : Int} (h : a * a + b * b = 0) : a = 
   have hb0 : b * b = 0 := by rw [ha0, Int.zero_add] at h; exact h
   exact ⟨(Int.mul_eq_zero.mp ha0).elim id id, (Int.mul_eq_zero.mp hb0).elim id id⟩
 
-private theorem t_i_add_neg_self (c : Int) : c + -c = 0 := by
-  rw [← Int.sub_eq_add_neg, Int.sub_self]
-
-private theorem t_triSign_pos_iff {z : Int} : triSign z = 1 ↔ z > 0 := by
-  unfold triSign; by_cases hp : z > 0
-  · rw [ite_eq_left hp]; exact ⟨fun _ => hp, fun _ => rfl⟩
-  · rw [ite_eq_right hp]; by_cases hn : z < 0
-    · rw [ite_eq_left hn]; exact ⟨fun h => absurd h (d_false rfl), fun h => absurd h hp⟩
-    · rw [ite_eq_right hn]; exact ⟨fun h => absurd h (d_false rfl), fun h => absurd h hp⟩
-
-private theorem t_triSign_neg_iff {z : Int} : triSign z = -1 ↔ z < 0 := by
-  have h := t_triSign_pos_iff (z := -z); rw [triSign_neg] at h
-  refine ⟨fun h1 => Int.neg_pos.mp (h.mp (by rw [h1]; rfl)), fun h1 => ?_⟩
-  have h2 := congrArg (- ·) (h.mpr (Int.neg_pos_of_neg h1)); rwa [Int.neg_neg] at h2
-
-private theorem t_triSign_zero_iff {z : Int} : triSign z = 0 ↔ z = 0 :=
-  ⟨triSign_eq_zero, fun h => by rw [h]; rfl⟩
-
-private theorem t_triSign_gt0_iff {z : Int} : triSign z > 0 ↔ z > 0 := by
-  unfold triSign; by_cases hp : z > 0
-  · rw [ite_eq_left hp]; exact ⟨fun _ => hp, fun _ => d_true rfl⟩
-  · rw [ite_eq_right hp]; by_cases hn : z < 0
-    · rw [ite_eq_left hn]; exact ⟨fun h => absurd h (d_false rfl), fun h => absurd h hp⟩
-    · rw [ite_eq_right hn]; exact ⟨fun h => absurd h (d_false rfl), fun h => absurd h hp⟩
-
-private theorem t_triSign_lt0_iff {z : Int} : triSign z < 0 ↔ z < 0 := by
-  have h := t_triSign_gt0_iff (z := -z); rw [triSign_neg] at h
-  exact ⟨fun h1 => Int.neg_pos.mp (h.mp (Int.neg_pos_of_neg h1)),
-         fun h1 => Int.neg_pos.mp (h.mpr (Int.neg_pos_of_neg h1))⟩
-
 private theorem t_triSign_mul_pos_of_pos {x y : Int} (h : x * y > 0) :
     triSign x * triSign y > 0 := by
   cases Int.lt_trichotomy x 0 with
   | inl hx =>
     have hy : y < 0 := Int.not_le.mp fun hge =>
       Int.not_lt.mpr (Int.mul_nonpos_of_nonpos_of_nonneg (Int.le_of_lt hx) hge) h
-    rw [t_triSign_neg_iff.mpr hx, t_triSign_neg_iff.mpr hy]; exact d_true rfl
+    rw [triSign_eq_neg_one_iff.mpr hx, triSign_eq_neg_one_iff.mpr hy]; exact d_true rfl
   | inr hx => cases hx with
     | inl hx => rw [hx, Int.zero_mul] at h; exact absurd h (Int.lt_irrefl 0)
     | inr hx =>
       have hy : 0 < y := Int.not_le.mp fun hle =>
         Int.not_lt.mpr (Int.mul_nonpos_of_nonneg_of_nonpos (Int.le_of_lt hx) hle) h
-      rw [t_triSign_pos_iff.mpr hx, t_triSign_pos_iff.mpr hy]; exact d_true rfl
-
-private theorem t_eq2D_iff (a b : Point64) : a.eq2D b = true ↔ a.x = b.x ∧ a.y = b.y := by
-  unfold Point64.eq2D; rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq]
-
-private theorem t_eq2D_false_iff (a b : Point64) : a.eq2D b = false ↔ a.x ≠ b.x ∨ a.y ≠ b.y := by
-  unfold Point64.eq2D; rw [Bool.and_eq_false_iff, beq_eq_false_iff_ne, beq_eq_false_iff_ne]
-
-private theorem t_r_div_lt_one {num den : Rat} (hlt : num < den) (hden : 0 < den) :
-    num / den < 1 := by
-  have h1 := Rat.mul_lt_mul_of_pos_right hlt (Rat.inv_pos.mpr hden)
-  rwa [← Rat.div_def, Rat.mul_inv_cancel _ (rat_ne_zero_of_pos hden)] at h1
+      rw [triSign_eq_one_iff.mpr hx, triSign_eq_one_iff.mpr hy]; exact d_true rfl
 
 private theorem t_r_add_div_eq {a b c d : Rat} (hd : d ≠ 0) :
     a + (b * d + c) / d = a + b + c / d := by
@@ -126,10 +85,6 @@ private theorem t_r_div_sub_div {n1 d1 n2 d2 : Rat} (hd1 : d1 ≠ 0) (hd2 : d2 �
 
 private theorem t_r_eq_div_of_mul {a b d : Rat} (hd : d ≠ 0) (h : a = d * b) : a / d = b := by
   rw [h, Rat.div_def, Rat.mul_comm d b, Rat.mul_assoc, Rat.mul_inv_cancel d hd, Rat.mul_one]
-
-private theorem t_r_add_sub_add (y a b : Rat) : (y + a) - (y + b) = a - b := by
-  rw [Rat.sub_eq_add_neg, Rat.neg_add, Rat.sub_eq_add_neg, Rat.add_assoc y a,
-    Rat.add_left_comm a (-y), ← Rat.add_assoc y (-y), Rat.add_neg_cancel, Rat.zero_add]
 
 private theorem cross2_origin (a b c : Point64) :
     cross2 a b c = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) := by
@@ -245,7 +200,7 @@ private theorem bel_check_false_iff (eBelow : TriEdge) (q : Point64) :
     (eBelow.vL.x != eBelow.vR.x && decide (crossProductSign64 eBelow.vL q eBelow.vR < 0)) = false ↔
     (eBelow.vL.x ≠ eBelow.vR.x → 0 ≤ cross2 eBelow.vL q eBelow.vR) := by
   rw [Bool.and_eq_false_iff, bne_eq_false_iff_eq, decide_eq_false_iff_not,
-    crossProductSign64_exact, t_triSign_lt0_iff]
+    crossProductSign64_exact, triSign_lt0_iff]
   exact ⟨fun h hne => h.elim (fun e => absurd e hne) Int.not_lt.mp,
          fun h => if e : eBelow.vL.x = eBelow.vR.x then Or.inl e
                   else Or.inr (Int.not_lt.mpr (h e))⟩
@@ -285,7 +240,7 @@ public theorem inClosedWedge_iff (vAbove : Point64) (eBelow : TriEdge) (vBest q 
     unfold wDir; by_cases hbxL : vBest.x < vAbove.x
     · rw [ite_eq_left hbxL, ite_eq_left hbxL, Bool.and_eq_true, Bool.or_eq_true, Bool.and_eq_true,
         beq_iff_eq, decide_eq_true_eq, decide_eq_true_eq, decide_eq_true_eq,
-        crossProductSign64_exact, t_triSign_lt0_iff, t_triSign_zero_iff,
+        crossProductSign64_exact, triSign_lt0_iff, triSign_zero_iff,
         Int.neg_mul, Int.one_mul, Int.neg_mul, Int.one_mul, Int.neg_sub]
       exact ⟨fun h => ⟨Int.sub_nonneg.mpr h.1,
           h.2.elim (fun hc => Or.inl (Int.neg_pos_of_neg hc)) Or.inr⟩,
@@ -293,7 +248,7 @@ public theorem inClosedWedge_iff (vAbove : Point64) (eBelow : TriEdge) (vBest q 
           h.2.elim (fun hc => Or.inl (Int.neg_pos.mp hc)) Or.inr⟩⟩
     · rw [ite_eq_right hbxL, ite_eq_right hbxL, Bool.and_eq_true, Bool.or_eq_true, Bool.and_eq_true,
         beq_iff_eq, decide_eq_true_eq, decide_eq_true_eq, decide_eq_true_eq,
-        crossProductSign64_exact, t_triSign_gt0_iff, t_triSign_zero_iff, Int.one_mul, Int.one_mul]
+        crossProductSign64_exact, triSign_gt0_iff, triSign_zero_iff, Int.one_mul, Int.one_mul]
       exact ⟨fun h => ⟨Int.sub_nonneg.mpr h.1, h.2⟩, fun h => ⟨Int.sub_nonneg.mp h.1, h.2⟩⟩
 
 public theorem wedgeConsider_updates_iff (vAbove : Point64) (eBelow : TriEdge)
@@ -307,9 +262,9 @@ public theorem wedgeConsider_updates_iff (vAbove : Point64) (eBelow : TriEdge)
          (cross2 vAbove vBest u = 0 ∧ distSqrInt vAbove u < distSqrInt vAbove vBest)) := by
   have hne : vBest ≠ u := fun e => (e ▸ hne2D).elim (· rfl) (· rfl)
   unfold wedgeConsider
-  rw [(t_eq2D_false_iff u vBest).mpr hne2D, Bool.or_false,
+  rw [(pt64_eq2D_false_iff u vBest).mpr hne2D, Bool.or_false,
     t_if_self_eq_other hne, t_if_self_eq_other hne, t_if_self_eq_other hne,
-    Bool.not_eq_true, t_eq2D_false_iff, Int.not_lt, Bool.not_eq_true, bel_check_false_iff]
+    Bool.not_eq_true, pt64_eq2D_false_iff, Int.not_lt, Bool.not_eq_true, bel_check_false_iff]
   apply and_congr_right; intro _; apply and_congr_right; intro _; apply and_congr_right; intro _
   by_cases hbx0 : vBest.x = vAbove.x
   · rw [hbx0, beq_self_eq_true, ite_eq_left rfl, ite_eq_left rfl,
@@ -318,7 +273,7 @@ public theorem wedgeConsider_updates_iff (vAbove : Point64) (eBelow : TriEdge)
     unfold wDir; by_cases hbxL : vBest.x < vAbove.x
     · rw [ite_eq_left hbxL, ite_eq_left hbxL, t_if_self_eq_other hne, t_if_other_eq_self hne,
         Int.not_lt, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
-        decide_eq_true_eq, crossProductSign64_exact, t_triSign_lt0_iff, t_triSign_zero_iff,
+        decide_eq_true_eq, crossProductSign64_exact, triSign_lt0_iff, triSign_zero_iff,
         Int.neg_mul, Int.one_mul, Int.neg_mul, Int.one_mul, Int.neg_sub]
       exact ⟨fun h => ⟨Int.sub_nonneg.mpr h.1,
           h.2.elim (fun hc => Or.inl (Int.neg_pos_of_neg hc)) Or.inr⟩,
@@ -326,7 +281,7 @@ public theorem wedgeConsider_updates_iff (vAbove : Point64) (eBelow : TriEdge)
           h.2.elim (fun hc => Or.inl (Int.neg_pos.mp hc)) Or.inr⟩⟩
     · rw [ite_eq_right hbxL, ite_eq_right hbxL, t_if_self_eq_other hne, t_if_other_eq_self hne,
         Int.not_lt, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
-        decide_eq_true_eq, crossProductSign64_exact, t_triSign_gt0_iff, t_triSign_zero_iff,
+        decide_eq_true_eq, crossProductSign64_exact, triSign_gt0_iff, triSign_zero_iff,
         Int.one_mul, Int.one_mul]
       exact ⟨fun h => ⟨Int.sub_nonneg.mpr h.1, h.2⟩, fun h => ⟨Int.sub_nonneg.mp h.1, h.2⟩⟩
 
@@ -408,8 +363,8 @@ private theorem triSegsIntersect_col_iff (a b c d : Point64) :
       exact ⟨fun _ => ⟨rfl, h12⟩, fun _ => rfl⟩
     · have h12F : ¬((triSign (cross2 a b c) == 0 && triSign (cross2 a b d) == 0) = true) :=
         fun h => by
-          rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq, t_triSign_zero_iff,
-            t_triSign_zero_iff] at h
+          rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq, triSign_zero_iff,
+            triSign_zero_iff] at h
           exact h12 h
       rw [ite_eq_right h12F]
       by_cases hg1 : triSign (cross2 a b c) * triSign (cross2 a b d) > 0
@@ -418,8 +373,8 @@ private theorem triSegsIntersect_col_iff (a b c d : Point64) :
         have hle1 := Int.not_lt.mp fun hp => hg1 (t_triSign_mul_pos_of_pos hp)
         have h34F : ¬((triSign (cross2 c d a) == 0 && triSign (cross2 c d b) == 0) = true) :=
           fun ht => by
-            rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq, t_triSign_zero_iff,
-              t_triSign_zero_iff] at ht
+            rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq, triSign_zero_iff,
+              triSign_zero_iff] at ht
             exact h12 (triSegs_col_sym a b c d hle1 ht.1 ht.2)
         rw [ite_eq_right h34F]
         by_cases hg2 : triSign (cross2 c d a) * triSign (cross2 c d b) > 0
@@ -487,7 +442,7 @@ private theorem i_sq_eq_of_same_sign (u v : Int) (he : u * u = v * v)
     have h : (u - v) * (u + v) = u * u - v * v := by
       rw [Int.sub_mul, Int.mul_add, Int.mul_add, Int.mul_comm v u, Int.add_comm (u * v),
         Int.sub_eq_add_neg, Int.neg_add, Int.add_assoc, Int.add_left_comm (u * v) (-(v * v)),
-        t_i_add_neg_self, Int.add_zero, ← Int.sub_eq_add_neg]
+        i_add_neg_self, Int.add_zero, ← Int.sub_eq_add_neg]
     rw [h, he, Int.sub_self]
   cases Int.mul_eq_zero.mp hf with
   | inl h1 => exact Int.sub_eq_zero.mp h1
@@ -519,8 +474,8 @@ private theorem col_same_side_eq_dist (a b c : Point64)
   · have hdx2 := Int.sub_eq_zero.mp ((Int.mul_eq_zero.mp hsqx).resolve_right h0)
     have hdy2 : (b.y - a.y) * (b.y - a.y) = (c.y - a.y) * (c.y - a.y) := by
       have h := congrArg (· + -((c.x - a.x) * (c.x - a.x))) (hdx2 ▸ hdist)
-      rwa [Int.add_comm ((c.x - a.x) * _), Int.add_assoc, t_i_add_neg_self, Int.add_zero,
-        Int.add_comm ((c.x - a.x) * _), Int.add_assoc, t_i_add_neg_self, Int.add_zero] at h
+      rwa [Int.add_comm ((c.x - a.x) * _), Int.add_assoc, i_add_neg_self, Int.add_zero,
+        Int.add_comm ((c.x - a.x) * _), Int.add_assoc, i_add_neg_self, Int.add_zero] at h
     have hx_sub := i_sq_eq_of_same_sign (b.x - a.x) (c.x - a.x) hdx2 (hside.elim
       (fun h => Or.inl ⟨Int.sub_nonpos_of_le h.1, Int.sub_nonpos_of_le h.2⟩)
       (fun h => Or.inr ⟨Int.sub_nonneg.mpr h.1, Int.sub_nonneg.mpr h.2⟩))
@@ -646,11 +601,11 @@ theorem triSegsIntersect_complete_spec (a b c d : Point64) :
   · have hspec := ((triSegsIntersect_inter_iff a b c d).mp hi).2; unfold SegsIntersectSpecQ at hspec
     cases hdeg with
     | inl h1 =>
-      have hxy := (t_eq2D_iff a b).mp h1
+      have hxy := (pt64_eq2D_iff a b).mp h1
       exact hspec.1 (by
         rw [hxy.1, hxy.2, Int.sub_self, Int.sub_self, Int.zero_mul, Int.mul_zero, Int.sub_self])
     | inr h2 =>
-      have hxy := (t_eq2D_iff c d).mp h2
+      have hxy := (pt64_eq2D_iff c d).mp h2
       exact hspec.1 (by
         rw [hxy.1, hxy.2, Int.sub_self, Int.sub_self, Int.mul_zero, Int.zero_mul, Int.sub_self])
   · unfold fixupPairTriggers
@@ -696,9 +651,10 @@ theorem compareEdgeYAtX_exact (e1 e2 : TriEdge) (x yAbove : Int)
   change triSign (nd1.1 * nd2.2 - nd2.1 * nd1.2) = -1 ↔
     0 < ((yAbove : Rat) + (nd2.1 : Rat) / (nd2.2 : Rat)) -
         ((yAbove : Rat) + (nd1.1 : Rat) / (nd1.2 : Rat))
-  rw [t_r_add_sub_add, t_r_div_sub_div (rat_ne_zero_of_pos (Rat.intCast_pos.mpr hf1.1))
+  rw [rat_add_sub_add_left, t_r_div_sub_div (rat_ne_zero_of_pos (Rat.intCast_pos.mpr hf1.1))
       (rat_ne_zero_of_pos (Rat.intCast_pos.mpr hf2.1)),
-    ← Rat.intCast_mul, ← Rat.intCast_mul, ← Rat.intCast_sub, ← Rat.intCast_mul, t_triSign_neg_iff]
+    ← Rat.intCast_mul, ← Rat.intCast_mul, ← Rat.intCast_sub, ← Rat.intCast_mul,
+      triSign_eq_neg_one_iff]
   have hpQ : (0 : Rat) < ((nd1.2 * nd2.2 : Int) : Rat) :=
     Rat.intCast_pos.mpr (Int.mul_pos hf1.1 hf2.1)
   constructor
@@ -749,7 +705,7 @@ theorem selectEdgeBelow_minimizes_y (vAbove : Point64) (activeEdges : List TriEd
         have hlt_iff : compareEdgeYAtX hd eb vAbove.x vAbove.y < 0 ↔
             edgeYAtX hd vAbove.x vAbove.y < edgeYAtX eb vAbove.x vAbove.y := by
           rw [← compareEdgeYAtX_exact hd eb vAbove.x vAbove.y hhd_le heb.1]
-          unfold compareEdgeYAtX; dsimp only; rw [t_triSign_lt0_iff, t_triSign_neg_iff]
+          unfold compareEdgeYAtX; dsimp only; rw [triSign_lt0_iff, triSign_eq_neg_one_iff]
         by_cases hcmp : compareEdgeYAtX hd eb vAbove.x vAbove.y < 0
         · rw [ite_eq_left hcmp] at hfold
           have hr := ih (some hd) htl_can (fun _ h => by cases h; exact ⟨hhd_le, hchd⟩) res hfold
@@ -778,7 +734,7 @@ theorem wedgeConsider_nested (vAbove : Point64) (eBelow : TriEdge) (vBest u q : 
   dsimp only
   by_cases hsame : u.x = vBest.x ∧ u.y = vBest.y
   · have hstay : wedgeConsider vAbove eBelow vBest u = vBest := by
-      unfold wedgeConsider; rw [(t_eq2D_iff u vBest).mpr hsame, Bool.or_true, ite_eq_left rfl]
+      unfold wedgeConsider; rw [(pt64_eq2D_iff u vBest).mpr hsame, Bool.or_true, ite_eq_left rfl]
     rw [hstay]; exact ⟨⟨hvBest_y, hvBest_ne⟩, id⟩
   · have hne2D : u.x ≠ vBest.x ∨ u.y ≠ vBest.y :=
       if hx : u.x = vBest.x then Or.inr (fun hy => hsame ⟨hx, hy⟩) else Or.inl hx
@@ -986,7 +942,7 @@ theorem dot2_pos_iff_strictly_between (a b c : Point64) (hcol : cross2 a b c = 0
     have hneD := rat_ne_zero_of_pos hdenQ
     let num : Int := (c.x - a.x) * (b.x - a.x) + (c.y - a.y) * (b.y - a.y)
     let t : Rat := (num : Rat) / (distSqrInt a c : Rat)
-    refine ⟨hneAC, t, rat_div_pos hproj_pos hac_pos, t_r_div_lt_one (rat_intCast_lt hproj_lt) hdenQ,
+    refine ⟨hneAC, t, rat_div_pos hproj_pos hac_pos, rat_div_lt_one (rat_intCast_lt hproj_lt) hdenQ,
       ?_, ?_⟩
     · have hid : num * (c.x - a.x) = distSqrInt a c * (b.x - a.x) := by
         have h := t_proj_x (c.x - a.x) (c.y - a.y) (b.x - a.x) (b.y - a.y)
@@ -1107,7 +1063,7 @@ private theorem pathsArea2_listSetIdx (ps : List Path64) (i : Nat) (p q : Path64
     | zero =>
       cases h; unfold listSetIdx
       rw [pathsArea2_cons, pathsArea2_cons, Int.sub_eq_add_neg, Int.add_comm (shoelace2 p),
-        Int.add_assoc (pathsArea2 xs) (shoelace2 p), t_i_add_neg_self, Int.add_zero, Int.add_comm]
+        Int.add_assoc (pathsArea2 xs) (shoelace2 p), i_add_neg_self, Int.add_zero, Int.add_comm]
     | succ k =>
       rw [List.getElem?_cons_succ] at h; unfold listSetIdx
       rw [pathsArea2_cons, pathsArea2_cons, ih k h, Int.sub_eq_add_neg, Int.sub_eq_add_neg,
@@ -1154,7 +1110,7 @@ private theorem applySweepStep_stripCollinear (st : SweepState) (pi vi : Nat) :
           p[(vi + 1) % p.size]! == 0) = true
       · rw [ite_eq_left hcr]
         have hcr0 : cross2 p[(vi + p.size - 1) % p.size]! p[vi]! p[(vi + 1) % p.size]! = 0 := by
-          rw [beq_iff_eq, crossProductSign64_exact, t_triSign_zero_iff] at hcr; exact hcr
+          rw [beq_iff_eq, crossProductSign64_exact, triSign_zero_iff] at hcr; exact hcr
         by_cases hm3 : p.size = 3
         · rw [hm3, beq_self_eq_true, ite_eq_left rfl]
           have hcyc : cross2 p[0]! p[1]! p[2]! = 0 := by
@@ -1207,7 +1163,7 @@ private theorem applySweepStep_bridgeHole (st : SweepState) (oi hi ov hv : Nat) 
                 shoelace2 hole = pathsArea2 st.remPolys + shoelace2 hole := by
               rw [Int.add_comm _ (shoelace2 hole), ← her, hset]
             have h2 := congrArg (· + -shoelace2 hole) h1
-            rwa [Int.add_assoc, Int.add_assoc, t_i_add_neg_self, Int.add_zero, Int.add_zero] at h2
+            rwa [Int.add_assoc, Int.add_assoc, i_add_neg_self, Int.add_zero, Int.add_zero] at h2
           exact congrArg (trisArea2 st.emittedTris + ·) hcancel
 
 private theorem applySweepStep_emitEar (st : SweepState) (pi vi : Nat) :
@@ -1225,16 +1181,16 @@ private theorem applySweepStep_emitEar (st : SweepState) (pi vi : Nat) :
           p[(vi + 1) % p.size]! > 0
       · rw [ite_eq_left hpos]
         have hpos2 : cross2 p[(vi + p.size - 1) % p.size]! p[vi]! p[(vi + 1) % p.size]! > 0 := by
-          rwa [crossProductSign64_exact, t_triSign_gt0_iff] at hpos
+          rwa [crossProductSign64_exact, triSign_gt0_iff] at hpos
         have h1 := shoelace2_eraseAtPath p vi (Nat.not_lt.mp hbad.1) (Nat.not_le.mp hbad.2)
         have h2 := pathsArea2_listSetIdx st.remPolys pi p (eraseAtPath p vi) hp
         refine ⟨?_, fun hall t ht => (List.mem_cons.mp ht).elim (fun eq => eq ▸ hpos2) (hall t)⟩
         change trisArea2 (_ :: _) + _ = _; rw [trisArea2_cons, h2, h1]
         have hre : ∀ c T P e : Int, c + T + (P - (e + c) + e) = T + P := fun c T P e => by
           rw [Int.sub_eq_add_neg, Int.neg_add, Int.add_assoc P (-e + -c) e,
-            Int.add_comm (-e + -c) e, ← Int.add_assoc e (-e) (-c), t_i_add_neg_self, Int.zero_add,
+            Int.add_comm (-e + -c) e, ← Int.add_assoc e (-e) (-c), i_add_neg_self, Int.zero_add,
             Int.add_comm c T, Int.add_assoc T c, Int.add_comm P (-c), ← Int.add_assoc c (-c) P,
-            t_i_add_neg_self, Int.zero_add]
+            i_add_neg_self, Int.zero_add]
         exact hre _ _ _ _
       · rw [ite_eq_right hpos]; exact ⟨rfl, id⟩
 
@@ -1248,7 +1204,7 @@ private theorem applySweepStep_closeTri (st : SweepState) (pi : Nat) :
     by_cases hok : (p.size == 3 && decide (crossProductSign64 p[0]! p[1]! p[2]! > 0)) = true
     · rw [ite_eq_left hok]
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, crossProductSign64_exact,
-        t_triSign_gt0_iff] at hok
+        triSign_gt0_iff] at hok
       have h1 := shoelace2_tri p hok.1
       have h2 := pathsArea2_listEraseIdx st.remPolys pi p hp
       refine ⟨?_, fun hall t ht => (List.mem_cons.mp ht).elim (fun eq => eq ▸ hok.2) (hall t)⟩

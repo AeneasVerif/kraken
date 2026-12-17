@@ -27,49 +27,12 @@ open LeanQbe.T.Examples.Clipper2.Ref
 
 /-! ## 0. Compact `Int` / `Rat` Helpers (Building on `MicroKit`) -/
 
-private theorem w_eq2D_iff (a b : Point64) : a.eq2D b = true ↔ a.x = b.x ∧ a.y = b.y := by
-  unfold Point64.eq2D; rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq]
-
-private theorem w_eq2D_false_iff (a b : Point64) : a.eq2D b = false ↔ a.x ≠ b.x ∨ a.y ≠ b.y := by
-  unfold Point64.eq2D; rw [Bool.and_eq_false_iff, beq_eq_false_iff_ne, beq_eq_false_iff_ne]
-
-private theorem w_triSign_lt0_iff {z : Int} : triSign z < 0 ↔ z < 0 := by
-  unfold triSign; by_cases hp : z > 0
-  · rw [ite_eq_left hp]
-    exact ⟨fun h => absurd h (d_false rfl), fun hn => absurd (Int.lt_trans hn hp) (Int.lt_irrefl _)⟩
-  · rw [ite_eq_right hp]; by_cases hn : z < 0
-    · rw [ite_eq_left hn]; exact ⟨fun _ => hn, fun _ => d_true rfl⟩
-    · rw [ite_eq_right hn]; exact ⟨fun h => absurd h (d_false rfl), fun h => absurd h hn⟩
-
-private theorem w_r_intCast_lt {a b : Int} : ((a : Rat) < (b : Rat)) ↔ a < b := by
-  rw [Rat.lt_iff_sub_pos, ← Rat.intCast_sub, Rat.intCast_pos, Int.sub_pos]
-
-private theorem w_r_intCast_eq_zero {a : Int} (h : (a : Rat) = 0) : a = 0 := Rat.intCast_inj.mp h
-
-private theorem w_r_sub_zero (a : Rat) : a - 0 = a := by
-  rw [Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
-
-private theorem w_r_mul_sub (a b c : Rat) : a * (b - c) = a * b - a * c := by
-  rw [Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_neg, ← Rat.sub_eq_add_neg]
-
-private theorem w_r_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
-  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
-
-private theorem w_r_add_nonneg {a b : Rat} (ha : 0 ≤ a) (hb : 0 ≤ b) : 0 ≤ a + b := by
-  have h := rat_add_le_add ha hb; rwa [Rat.zero_add] at h
-
 private theorem w_r_add_pos_of_pos_of_nonneg {a b : Rat} (ha : 0 < a) (hb : 0 ≤ b) : 0 < a + b := by
   have h1 := Rat.add_le_add_left (c := a).mpr hb; rw [Rat.add_zero] at h1
   exact rat_lt_of_lt_of_le ha h1
 
 private theorem w_r_add_pos_of_nonneg_of_pos {a b : Rat} (ha : 0 ≤ a) (hb : 0 < b) : 0 < a + b := by
   rw [Rat.add_comm]; exact w_r_add_pos_of_pos_of_nonneg hb ha
-
-private theorem w_r_lt_of_le_ne {a b : Rat} (h1 : a ≤ b) (h2 : a ≠ b) : a < b :=
-  Rat.not_le.mp fun h => h2 (Rat.le_antisymm h1 h)
-
-private theorem w_r_neg_pos {a : Rat} (h : a < 0) : 0 < -a := by
-  have h1 := Rat.add_lt_add_right (c := -a).mpr h; rwa [Rat.add_neg_cancel, Rat.zero_add] at h1
 
 private theorem w_r_mul_nonpos_r {a b : Rat} (ha : 0 ≤ a) (hb : b ≤ 0) : a * b ≤ 0 := by
   have h1 : 0 ≤ -b := by have h := Rat.neg_le_neg hb; rwa [Rat.neg_zero] at h
@@ -79,28 +42,14 @@ private theorem w_r_mul_nonpos_r {a b : Rat} (ha : 0 ≤ a) (hb : b ≤ 0) : a *
 private theorem w_r_pos_of_mul_pos {a b : Rat} (ha : 0 < a) (hab : 0 < a * b) : 0 < b :=
   Rat.not_le.mp fun hle => Rat.not_le.mpr hab (w_r_mul_nonpos_r (Rat.le_of_lt ha) hle)
 
-private theorem w_r_mul_eq_zero {a b : Rat} (h : a * b = 0) : a = 0 ∨ b = 0 := by
-  by_cases ha : a = 0
-  · exact Or.inl ha
-  · right; have h1 := congrArg (a⁻¹ * ·) h
-    rwa [Rat.mul_zero, ← Rat.mul_assoc, Rat.inv_mul_cancel a ha, Rat.one_mul] at h1
-
-private theorem w_r_mul_div_cancel {a b : Rat} (hb : b ≠ 0) : (a * b) / b = a := by
-  rw [Rat.div_def, Rat.mul_assoc, Rat.mul_inv_cancel b hb, Rat.mul_one]
-
 private theorem w_r_div_in_01 {num den : Rat} (hnum : 0 ≤ num) (hle : num ≤ den) (hden : 0 < den) :
     0 ≤ num / den ∧ num / den ≤ 1 := by
   refine ⟨Rat.div_def num den ▸ Rat.mul_nonneg hnum (Rat.le_of_lt (Rat.inv_pos.mpr hden)), ?_⟩
   have h1 := rat_mul_le_mul_of_nonneg_right hle (Rat.le_of_lt (Rat.inv_pos.mpr hden))
   rwa [← Rat.div_def, Rat.mul_inv_cancel _ (rat_ne_zero_of_pos hden)] at h1
 
-private theorem w_r_div_lt_one {num den : Rat} (hlt : num < den) (hden : 0 < den) :
-    num / den < 1 := by
-  have h1 := Rat.mul_lt_mul_of_pos_right hlt (Rat.inv_pos.mpr hden)
-  rwa [← Rat.div_def, Rat.mul_inv_cancel _ (rat_ne_zero_of_pos hden)] at h1
-
 private theorem w_r_seg_eq_aff (s a b : Rat) : a + s * (b - a) = (1 - s) * a + s * b := by
-  rw [w_r_mul_sub, w_r_sub_mul, Rat.one_mul, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg,
+  rw [rat_mul_sub, rat_sub_mul, Rat.one_mul, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg,
     Rat.add_comm (s * b), Rat.add_assoc]
 
 private theorem w_r_aff_sub (s a b c : Rat) :
@@ -119,31 +68,18 @@ private theorem w_r_det_elim (u v x1 y1 x2 y2 : Rat) :
 private theorem w_r_det_elim_plus (u v x1 y1 x2 y2 : Rat) :
     u * (x1 * y2 - y1 * x2) = x1 * (u * y2 - v * x2) + x2 * (x1 * v - y1 * u) := by grind
 
-private theorem w_i_cross2_origin (ax ay bx by_ cx cy : Int) :
-    (bx - ax) * (cy - by_) - (by_ - ay) * (cx - bx) =
-    (bx - ax) * (cy - ay) - (by_ - ay) * (cx - ax) := by
-  have h1 : cy - by_ = (cy - ay) - (by_ - ay) := (i_sub_sub_cancel cy by_ ay).symm
-  have h2 : cx - bx = (cx - ax) - (bx - ax) := (i_sub_sub_cancel cx bx ax).symm
-  rw [h1, h2, Int.mul_sub (bx - ax) (cy - ay) (by_ - ay),
-    Int.mul_sub (by_ - ay) (cx - ax) (bx - ax), Int.mul_comm (by_ - ay) (bx - ax)]
-  exact i_sub_sub_cancel _ _ _
-
 private theorem w_r_cross2_origin (a b c : Point64) :
     (cross2 a b c : Rat) = ((b.x : Rat) - (a.x : Rat)) * ((c.y : Rat) - (a.y : Rat)) -
       ((b.y : Rat) - (a.y : Rat)) * ((c.x : Rat) - (a.x : Rat)) := by
-  unfold cross2; rw [w_i_cross2_origin a.x a.y b.x b.y c.x c.y,
+  unfold cross2; rw [i_vdet_cross_id a.x a.y b.x b.y c.x c.y,
     Rat.intCast_sub, Rat.intCast_mul, Rat.intCast_mul,
     Rat.intCast_sub, Rat.intCast_sub, Rat.intCast_sub, Rat.intCast_sub]
-
-private theorem w_r_cross2Q_origin_id (ax ay bx by_ qx qy : Rat) :
-    (bx - ax) * (qy - by_) - (by_ - ay) * (qx - bx) =
-    (bx - ax) * (qy - ay) - (by_ - ay) * (qx - ax) := by grind
 
 private theorem w_r_cross2Q_origin (a b : Point64) (q : PointQ) :
     cross2Q a b q = ((b.x : Rat) - (a.x : Rat)) * (q.y - (a.y : Rat)) -
       ((b.y : Rat) - (a.y : Rat)) * (q.x - (a.x : Rat)) := by
   unfold cross2Q; rw [Rat.intCast_sub, Rat.intCast_sub]
-  exact w_r_cross2Q_origin_id a.x a.y b.x b.y q.x q.y
+  exact rat_cross_origin_id a.x a.y b.x b.y q.x q.y
 
 private theorem w_r_cross2Q_pt (a b c : Point64) :
     cross2Q a b ⟨c.x, c.y, 0⟩ = (cross2 a b c : Rat) := by
@@ -157,18 +93,19 @@ private theorem seg_exit_param (f0 f1 : Rat) (h0 : 0 < f0) :
     (∀ μ : Rat, 0 ≤ μ → μ ≤ lam → 0 ≤ (1 - μ) * f0 + μ * f1) := by
   dsimp only
   have hlin : ∀ μ : Rat, (1 - μ) * f0 + μ * f1 = f0 - μ * (f0 - f1) := fun μ => by
-    rw [w_r_sub_mul, Rat.one_mul, w_r_mul_sub, Rat.sub_eq_add_neg f0 (μ * f0),
+    rw [rat_sub_mul, Rat.one_mul, rat_mul_sub, Rat.sub_eq_add_neg f0 (μ * f0),
       Rat.sub_eq_add_neg f0 (μ * f0 - μ * f1), Rat.neg_sub, Rat.sub_eq_add_neg (μ * f1),
       Rat.add_assoc, Rat.add_comm (-(μ * f0)) (μ * f1)]
   by_cases h1 : f1 < 0
   · rw [ite_eq_left h1]
     have hden : 0 < f0 - f1 := by
-      rw [Rat.sub_eq_add_neg]; exact w_r_add_pos_of_pos_of_nonneg h0 (Rat.le_of_lt (w_r_neg_pos h1))
+      rw [Rat.sub_eq_add_neg];
+        exact w_r_add_pos_of_pos_of_nonneg h0 (Rat.le_of_lt (rat_neg_pos_of_neg h1))
     have hne := rat_ne_zero_of_pos hden
     have hlt_den : f0 < f0 - f1 := by
       rw [Rat.sub_eq_add_neg]
-      have h := Rat.add_lt_add_left (c := f0).mpr (w_r_neg_pos h1); rwa [Rat.add_zero] at h
-    have hlt1 := w_r_div_lt_one hlt_den hden
+      have h := Rat.add_lt_add_left (c := f0).mpr (rat_neg_pos_of_neg h1); rwa [Rat.add_zero] at h
+    have hlt1 := rat_div_lt_one hlt_den hden
     refine ⟨Rat.div_def f0 (f0 - f1) ▸ Rat.mul_pos h0 (Rat.inv_pos.mpr hden), Rat.le_of_lt hlt1,
       fun _ => ⟨hlt1, by rw [hlin, Rat.div_mul_cancel hne, Rat.sub_self]⟩, fun μ _ hle => ?_⟩
     rw [hlin, ← Rat.le_iff_sub_nonneg]
@@ -176,7 +113,7 @@ private theorem seg_exit_param (f0 f1 : Rat) (h0 : 0 < f0) :
     rwa [Rat.div_mul_cancel hne] at hm
   · rw [ite_eq_right h1]
     exact ⟨rat_intCast_lt (d_true rfl : (0 : Int) < 1), Rat.le_refl, fun h => False.elim (h1 h),
-      fun μ hμ0 hμ1 => w_r_add_nonneg
+      fun μ hμ0 hμ1 => rat_add_nonneg
         (Rat.mul_nonneg ((Rat.le_iff_sub_nonneg μ 1).mp hμ1) (Rat.le_of_lt h0))
         (Rat.mul_nonneg hμ0 (Rat.not_lt.mp h1))⟩
 
@@ -185,7 +122,7 @@ private theorem rat_collinear_y (ax ay bx by_ ux uy d : Rat) (hne : d * (bx - ax
     uy = ay + (d * (ux - ax) / (d * (bx - ax))) * (by_ - ay) := by
   have hbx : bx - ax ≠ 0 := fun h => hne (by rw [h, Rat.mul_zero])
   have hcr2 : (bx - ax) * (uy - ay) = (by_ - ay) * (ux - ax) := by
-    have h := w_r_cross2Q_origin_id ax ay bx by_ ux uy; rw [hcr] at h
+    have h := rat_cross_origin_id ax ay bx by_ ux uy; rw [hcr] at h
     have h2 := congrArg (· + (by_ - ay) * (ux - ax)) h.symm
     rwa [Rat.sub_add_cancel, Rat.zero_add] at h2
   have hcancel : (d * (ux - ax)) / (d * (bx - ax)) = (ux - ax) / (bx - ax) := by
@@ -242,17 +179,17 @@ private theorem canonical_y_bounds {e : TriEdge} (hc : e.canonical) :
     e.vT.y ≤ e.vL.y ∧ e.vL.y ≤ e.vB.y ∧ e.vT.y ≤ e.vR.y ∧ e.vR.y ≤ e.vB.y := by
   have htb := hc.2.1; cases hc.2.2 with
   | inl h =>
-    rw [((w_eq2D_iff _ _).mp h.1).2, ((w_eq2D_iff _ _).mp h.2).2]
+    rw [((pt64_eq2D_iff _ _).mp h.1).2, ((pt64_eq2D_iff _ _).mp h.2).2]
     exact ⟨htb, Int.le_refl _, Int.le_refl _, htb⟩
   | inr h =>
-    rw [((w_eq2D_iff _ _).mp h.1).2, ((w_eq2D_iff _ _).mp h.2).2]
+    rw [((pt64_eq2D_iff _ _).mp h.1).2, ((pt64_eq2D_iff _ _).mp h.2).2]
     exact ⟨Int.le_refl _, htb, htb, Int.le_refl _⟩
 
 private theorem edgeYAtX_sub_y {e : TriEdge} {x y0 : Int} {py : Rat} (hne : e.vL.x ≠ e.vR.x) :
     edgeYAtX e x y0 - py =
       (-cross2Q e.vL e.vR ⟨(x : Rat), py, 0⟩) / ((e.vR.x - e.vL.x : Int) : Rat) := by
   have hdx : e.vR.x - e.vL.x ≠ 0 := fun h => hne (Int.sub_eq_zero.mp h).symm
-  have hneQ : ((e.vR.x - e.vL.x : Int) : Rat) ≠ 0 := fun h => hdx (w_r_intCast_eq_zero h)
+  have hneQ : ((e.vR.x - e.vL.x : Int) : Rat) ≠ 0 := fun h => hdx (rat_intCast_eq_zero h)
   unfold edgeYAtX; dsimp only
   rw [beq_false_of_ne hdx, ite_eq_right Bool.false_ne_true, w_r_cross2Q_origin]
   dsimp only; rw [Rat.neg_sub, ← Rat.intCast_sub e.vR.x e.vL.x, ← Rat.intCast_sub e.vR.y e.vL.y,
@@ -262,11 +199,11 @@ private theorem edgeYAtX_sub_y {e : TriEdge} {x y0 : Int} {py : Rat} (hne : e.vL
   let xQ : Rat := ((x - e.vL.x : Int) : Rat)
   have h : ((e.vL.y : Rat) + dyQ * xQ / dxQ - py) * dxQ =
       dyQ * xQ - dxQ * (py - (e.vL.y : Rat)) := by
-    rw [w_r_sub_mul, Rat.add_mul, Rat.div_mul_cancel hneQ, w_r_mul_sub, Rat.mul_comm dxQ,
+    rw [rat_sub_mul, Rat.add_mul, Rat.div_mul_cancel hneQ, rat_mul_sub, Rat.mul_comm dxQ,
       Rat.mul_comm dxQ, Rat.sub_eq_add_neg (dyQ * xQ), Rat.neg_sub, Rat.sub_eq_add_neg,
       Rat.sub_eq_add_neg, Rat.add_assoc, Rat.add_comm (dyQ * xQ),
       ← Rat.add_assoc ((e.vL.y : Rat) * dxQ), Rat.add_comm _ (dyQ * xQ)]
-  have h2 := congrArg (· / dxQ) h; rwa [w_r_mul_div_cancel hneQ] at h2
+  have h2 := congrArg (· / dxQ) h; rwa [rat_mul_div_cancel_right hneQ] at h2
 
 private theorem isCandidateEdgeBelow_mk (vAbove : Point64) (e : TriEdge)
     (hxL : e.vL.x ≤ vAbove.x) (hxR : vAbove.x ≤ e.vR.x) (hyB : vAbove.y ≤ e.vB.y)
@@ -288,7 +225,7 @@ private theorem isCandidateEdgeBelow_mk (vAbove : Point64) (e : TriEdge)
     | inl hs => rw [beq_iff_eq.mpr hs.1, decide_eq_true hs.2]; rfl
     | inr hs =>
       have hnl : ¬crossProductSign64 e.vL vAbove e.vR < 0 := by
-        rw [crossProductSign64_exact, w_triSign_lt0_iff]; exact Int.not_lt.mpr hs.2
+        rw [crossProductSign64_exact, triSign_lt0_iff]; exact Int.not_lt.mpr hs.2
       rw [bne_iff_ne.mpr hs.1, decide_eq_false hnl, Bool.not_false, Bool.and_true, Bool.or_true]
   rw [h1, decide_eq_true hyB, h3, hneB, hneT, h6]; rfl
 
@@ -316,29 +253,29 @@ private theorem isCandidateEdgeBelow_unpack (vAbove : Point64) (e : TriEdge)
   | inr hnv =>
     have hnvp := Bool.and_eq_true_iff.mp hnv
     have hnl := of_decide_eq_false (w_bool_not_true hnvp.2)
-    rw [crossProductSign64_exact, w_triSign_lt0_iff] at hnl
+    rw [crossProductSign64_exact, triSign_lt0_iff] at hnl
     exact Or.inr ⟨bne_iff_ne.mp hnvp.1, Int.not_lt.mp hnl⟩
 
 private theorem vert_ray_end_ne (vAbove : Point64) (e : TriEdge) (hcE : e.canonical)
     (hnoVAbove : ¬ onClosedSegQ ⟨vAbove.x, vAbove.y, 0⟩ e.vL e.vR)
     (u : Point64) (hu : u = e.vB ∨ u = e.vT) : u.eq2D vAbove = false := by
   rw [Bool.eq_false_iff]; intro h; apply hnoVAbove
-  have hux := (w_eq2D_iff u vAbove).mp h
+  have hux := (pt64_eq2D_iff u vAbove).mp h
   have hmem : (e.vL.x = vAbove.x ∧ e.vL.y = vAbove.y) ∨
       (e.vR.x = vAbove.x ∧ e.vR.y = vAbove.y) := by
     cases hu with
     | inl hB =>
       rw [hB] at hux; cases hcE.2.2 with
       | inl hc =>
-        have hp := (w_eq2D_iff _ _).mp hc.1; exact Or.inl ⟨hp.1.trans hux.1, hp.2.trans hux.2⟩
+        have hp := (pt64_eq2D_iff _ _).mp hc.1; exact Or.inl ⟨hp.1.trans hux.1, hp.2.trans hux.2⟩
       | inr hc =>
-        have hp := (w_eq2D_iff _ _).mp hc.2; exact Or.inr ⟨hp.1.trans hux.1, hp.2.trans hux.2⟩
+        have hp := (pt64_eq2D_iff _ _).mp hc.2; exact Or.inr ⟨hp.1.trans hux.1, hp.2.trans hux.2⟩
     | inr hT =>
       rw [hT] at hux; cases hcE.2.2 with
       | inl hc =>
-        have hp := (w_eq2D_iff _ _).mp hc.2; exact Or.inr ⟨hp.1.trans hux.1, hp.2.trans hux.2⟩
+        have hp := (pt64_eq2D_iff _ _).mp hc.2; exact Or.inr ⟨hp.1.trans hux.1, hp.2.trans hux.2⟩
       | inr hc =>
-        have hp := (w_eq2D_iff _ _).mp hc.1; exact Or.inl ⟨hp.1.trans hux.1, hp.2.trans hux.2⟩
+        have hp := (pt64_eq2D_iff _ _).mp hc.1; exact Or.inl ⟨hp.1.trans hux.1, hp.2.trans hux.2⟩
   cases hmem with
   | inl hm =>
     exact ⟨0, Rat.le_refl, rat_intCast_le (d_true rfl : (0 : Int) ≤ 1),
@@ -375,13 +312,13 @@ private theorem vert_ray_free_of_min (vAbove : Point64) (activeEdges : List TriE
       (rat_mul_le_mul_of_nonneg_left (rat_intCast_le hyb.2.1) h1s)
       (rat_mul_le_mul_of_nonneg_left (rat_intCast_le hyb.2.2.2) hs0)
     rwa [← Rat.add_mul, Rat.sub_add_cancel, Rat.one_mul] at h3
-  have hyB := Int.le_of_lt (w_r_intCast_lt.mp (rat_lt_of_lt_of_le hpyLo hy_le_B))
+  have hyB := Int.le_of_lt (rat_intCast_lt_iff.mp (rat_lt_of_lt_of_le hpyLo hy_le_B))
   have hnotHorzAt : e.vB.y = e.vT.y → e.vB.y > vAbove.y := fun hh => by
     rw [Int.le_antisymm hyb.2.1 (hh ▸ hyb.1), Int.le_antisymm hyb.2.2.2 (hh ▸ hyb.2.2.1),
       Int.sub_self] at hqy
     have hpyB : py = (e.vB.y : Rat) := by
       rw [hqy, show ((0 : Int) : Rat) = 0 from rfl, Rat.mul_zero, Rat.add_zero]
-    exact w_r_intCast_lt.mp (hpyB ▸ hpyLo)
+    exact rat_intCast_lt_iff.mp (hpyB ▸ hpyLo)
   have hneB := vert_ray_end_ne vAbove e hcE (hnoVAbove e he) e.vB (Or.inl rfl)
   have hneT := vert_ray_end_ne vAbove e hcE (hnoVAbove e he) e.vT (Or.inr rfl)
   by_cases hvert : e.vL.x = e.vR.x
@@ -393,7 +330,7 @@ private theorem vert_ray_free_of_min (vAbove : Point64) (activeEdges : List TriE
       have hneD := rat_ne_zero_of_pos hdQ
       cases hcE.2.2 with
       | inl hc =>
-        have hLy := ((w_eq2D_iff _ _).mp hc.1).2; have hRy := ((w_eq2D_iff _ _).mp hc.2).2
+        have hLy := ((pt64_eq2D_iff _ _).mp hc.1).2; have hRy := ((pt64_eq2D_iff _ _).mp hc.2).2
         have hd := w_r_div_in_01 (Rat.intCast_nonneg.mpr (Int.sub_nonneg.mpr hyB))
           (rat_intCast_le (Int.sub_le_sub_left (Int.le_of_lt hlt) e.vB.y)) hdQ
         refine ⟨_, hd.1, hd.2, ?_, ?_⟩
@@ -403,7 +340,7 @@ private theorem vert_ray_free_of_min (vAbove : Point64) (activeEdges : List TriE
             Rat.div_mul_cancel hneD, Rat.intCast_sub, Rat.neg_sub,
             Rat.add_comm (e.vB.y : Rat), Rat.sub_add_cancel]
       | inr hc =>
-        have hLy := ((w_eq2D_iff _ _).mp hc.1).2; have hRy := ((w_eq2D_iff _ _).mp hc.2).2
+        have hLy := ((pt64_eq2D_iff _ _).mp hc.1).2; have hRy := ((pt64_eq2D_iff _ _).mp hc.2).2
         have hd := w_r_div_in_01 (Rat.intCast_nonneg.mpr (Int.sub_nonneg.mpr (Int.le_of_lt hlt)))
           (rat_intCast_le (Int.sub_le_sub_right hyB e.vT.y)) hdQ
         refine ⟨_, hd.1, hd.2, ?_, ?_⟩
@@ -430,7 +367,7 @@ private theorem vert_ray_free_of_min (vAbove : Point64) (activeEdges : List TriE
       have h1 := congrArg (· - (e.vL.x : Rat)) hqx
       rw [Rat.add_comm (e.vL.x : Rat), Rat.add_sub_cancel, ← Rat.intCast_sub] at h1
       have h2 := congrArg (· / ((e.vR.x - e.vL.x : Int) : Rat)) h1
-      rw [w_r_mul_div_cancel hneD] at h2; exact h2.symm
+      rw [rat_mul_div_cancel_right hneD] at h2; exact h2.symm
     have hpy_eq : py = edgeYAtX e vAbove.x vAbove.y := by
       unfold edgeYAtX; dsimp only
       rw [beq_false_of_ne (Int.ne_of_gt hdxPos), ite_eq_right Bool.false_ne_true, hqy, hs_val,
@@ -456,37 +393,41 @@ private theorem initWedgeTarget_props (vAbove : Point64) (eBelow : TriEdge)
     let vInit := initWedgeTarget vAbove eBelow
     vAbove.y ≤ vInit.y ∧ (vInit.x ≠ vAbove.x ∨ vInit.y ≠ vAbove.y) ∧
     (vInit.eq2D eBelow.vL = true ∨ vInit.eq2D eBelow.vR = true) := by
-  have hBne := (w_eq2D_false_iff _ _).mp heBneB; have hTne := (w_eq2D_false_iff _ _).mp heBneT
+  have hBne := (pt64_eq2D_false_iff _ _).mp heBneB; have hTne := (pt64_eq2D_false_iff _ _).mp heBneT
   have hL_ne : eBelow.vL.x ≠ vAbove.x ∨ eBelow.vL.y ≠ vAbove.y := by
     cases heC.2.2 with
-    | inl hc => have hp := (w_eq2D_iff _ _).mp hc.1; rw [hp.1, hp.2]; exact hBne
-    | inr hc => have hp := (w_eq2D_iff _ _).mp hc.1; rw [hp.1, hp.2]; exact hTne
+    | inl hc => have hp := (pt64_eq2D_iff _ _).mp hc.1; rw [hp.1, hp.2]; exact hBne
+    | inr hc => have hp := (pt64_eq2D_iff _ _).mp hc.1; rw [hp.1, hp.2]; exact hTne
   have hR_ne : eBelow.vR.x ≠ vAbove.x ∨ eBelow.vR.y ≠ vAbove.y := by
     cases heC.2.2 with
-    | inl hc => have hp := (w_eq2D_iff _ _).mp hc.2; rw [hp.1, hp.2]; exact hTne
-    | inr hc => have hp := (w_eq2D_iff _ _).mp hc.2; rw [hp.1, hp.2]; exact hBne
+    | inl hc => have hp := (pt64_eq2D_iff _ _).mp hc.2; rw [hp.1, hp.2]; exact hTne
+    | inr hc => have hp := (pt64_eq2D_iff _ _).mp hc.2; rw [hp.1, hp.2]; exact hBne
   have hB_or : eBelow.vB.eq2D eBelow.vL = true ∨ eBelow.vB.eq2D eBelow.vR = true := by
     cases heC.2.2 with
     | inl hc =>
-      left; have hp := (w_eq2D_iff _ _).mp hc.1; exact (w_eq2D_iff _ _).mpr ⟨hp.1.symm, hp.2.symm⟩
+      left; have hp := (pt64_eq2D_iff _ _).mp hc.1;
+        exact (pt64_eq2D_iff _ _).mpr ⟨hp.1.symm, hp.2.symm⟩
     | inr hc =>
-      right; have hp := (w_eq2D_iff _ _).mp hc.2; exact (w_eq2D_iff _ _).mpr ⟨hp.1.symm, hp.2.symm⟩
+      right; have hp := (pt64_eq2D_iff _ _).mp hc.2;
+        exact (pt64_eq2D_iff _ _).mpr ⟨hp.1.symm, hp.2.symm⟩
   have hT_or : eBelow.vT.eq2D eBelow.vL = true ∨ eBelow.vT.eq2D eBelow.vR = true := by
     cases heC.2.2 with
     | inl hc =>
-      right; have hp := (w_eq2D_iff _ _).mp hc.2; exact (w_eq2D_iff _ _).mpr ⟨hp.1.symm, hp.2.symm⟩
+      right; have hp := (pt64_eq2D_iff _ _).mp hc.2;
+        exact (pt64_eq2D_iff _ _).mpr ⟨hp.1.symm, hp.2.symm⟩
     | inr hc =>
-      left; have hp := (w_eq2D_iff _ _).mp hc.1; exact (w_eq2D_iff _ _).mpr ⟨hp.1.symm, hp.2.symm⟩
+      left; have hp := (pt64_eq2D_iff _ _).mp hc.1;
+        exact (pt64_eq2D_iff _ _).mpr ⟨hp.1.symm, hp.2.symm⟩
   dsimp only; unfold initWedgeTarget
   by_cases c1 : (eBelow.vL.x == vAbove.x && decide (eBelow.vL.y ≥ vAbove.y)) = true
   · rw [ite_eq_left c1]
     exact ⟨of_decide_eq_true (Bool.and_eq_true_iff.mp c1).2, hL_ne,
-      Or.inl ((w_eq2D_iff _ _).mpr ⟨rfl, rfl⟩)⟩
+      Or.inl ((pt64_eq2D_iff _ _).mpr ⟨rfl, rfl⟩)⟩
   · rw [ite_eq_right c1]
     by_cases c2 : (eBelow.vR.x == vAbove.x && decide (eBelow.vR.y ≥ vAbove.y)) = true
     · rw [ite_eq_left c2]
       exact ⟨of_decide_eq_true (Bool.and_eq_true_iff.mp c2).2, hR_ne,
-        Or.inr ((w_eq2D_iff _ _).mpr ⟨rfl, rfl⟩)⟩
+        Or.inr ((pt64_eq2D_iff _ _).mpr ⟨rfl, rfl⟩)⟩
     · rw [ite_eq_right c2]
       by_cases c3 : eBelow.vT.y ≤ vAbove.y
       · rw [ite_eq_left c3]; exact ⟨heByB, hBne, hB_or⟩
@@ -495,9 +436,9 @@ private theorem initWedgeTarget_props (vAbove : Point64) (eBelow : TriEdge)
         · rw [c4, beq_self_eq_true, ite_eq_left rfl]; have hyb := canonical_y_bounds heC
           by_cases c5 : (eBelow.vL.x - vAbove.x).natAbs ≤ (eBelow.vR.x - vAbove.x).natAbs
           · rw [ite_eq_left c5]
-            exact ⟨Int.le_trans hvTgt hyb.1, hL_ne, Or.inl ((w_eq2D_iff _ _).mpr ⟨rfl, rfl⟩)⟩
+            exact ⟨Int.le_trans hvTgt hyb.1, hL_ne, Or.inl ((pt64_eq2D_iff _ _).mpr ⟨rfl, rfl⟩)⟩
           · rw [ite_eq_right c5]
-            exact ⟨Int.le_trans hvTgt hyb.2.2.1, hR_ne, Or.inr ((w_eq2D_iff _ _).mpr ⟨rfl, rfl⟩)⟩
+            exact ⟨Int.le_trans hvTgt hyb.2.2.1, hR_ne, Or.inr ((pt64_eq2D_iff _ _).mpr ⟨rfl, rfl⟩)⟩
         · rw [beq_false_of_ne c4, ite_eq_right Bool.false_ne_true]; exact ⟨hvTgt, hTne, hT_or⟩
 
 private theorem w_r_wedge_line_core (lx ly rx ry ax ay ix iy px py : Rat)
@@ -532,7 +473,7 @@ private theorem wedge_transverse_in_contra (vAbove vBest : Point64) (eBelow e : 
     have h1 : wDir vAbove vBest * cross2 vAbove vBest u =
         (wDir vAbove vBest * (vBest.x - vAbove.x)) * (u.y - vAbove.y) -
         (vBest.y - vAbove.y) * (wDir vAbove vBest * (u.x - vAbove.x)) := by
-      unfold cross2; rw [w_i_cross2_origin, Int.mul_sub, Int.mul_assoc,
+      unfold cross2; rw [i_vdet_cross_id, Int.mul_sub, Int.mul_assoc,
         Int.mul_left_comm (wDir vAbove vBest) (vBest.y - vAbove.y)]
     have hlt0 : wDir vAbove vBest * cross2 vAbove vBest u < 0 := by
       rw [h1, Int.sub_eq_add_neg]
@@ -543,7 +484,7 @@ private theorem wedge_transverse_in_contra (vAbove vBest : Point64) (eBelow e : 
   have hne1 : u.x ≠ vAbove.x ∨ u.y ≠ vAbove.y :=
     if hx : u.x = vAbove.x then Or.inr fun hy => by
       have h0 : cross2 vAbove vBest u = 0 := by
-        unfold cross2; rw [w_i_cross2_origin, hx, hy, Int.sub_self, Int.sub_self,
+        unfold cross2; rw [i_vdet_cross_id, hx, hy, Int.sub_self, Int.sub_self,
           Int.mul_zero, Int.mul_zero, Int.sub_self]
       rw [h0, Int.mul_zero] at hucD; exact Int.lt_irrefl 0 hucD
     else Or.inl hx
@@ -601,11 +542,11 @@ private theorem wedge_transverse_exit_eB
   have hInit_on_eB : cross2 eBelow.vL eBelow.vR vInit = 0 := by
     cases hvInit_on with
     | inl h1 =>
-      have hp := (w_eq2D_iff _ _).mp h1
-      unfold cross2; rw [w_i_cross2_origin, hp.1, hp.2, Int.sub_self, Int.sub_self,
+      have hp := (pt64_eq2D_iff _ _).mp h1
+      unfold cross2; rw [i_vdet_cross_id, hp.1, hp.2, Int.sub_self, Int.sub_self,
         Int.mul_zero, Int.mul_zero, Int.sub_self]
     | inr h2 =>
-      have hp := (w_eq2D_iff _ _).mp h2
+      have hp := (pt64_eq2D_iff _ _).mp h2
       unfold cross2
       rw [hp.1, hp.2, Int.sub_self, Int.sub_self, Int.mul_zero, Int.mul_zero, Int.sub_self]
   have hline_id := wedge_line_id vAbove vInit eBelow pS hcr0 hInit_on_eB
@@ -620,8 +561,8 @@ private theorem wedge_transverse_exit_eB
     exact w_r_pos_of_mul_pos (Rat.intCast_pos.mpr hcr_vA) hmul
   have hIb : eBelow.vL.x ≤ vInit.x ∧ vInit.x ≤ eBelow.vR.x := by
     cases hvInit_on with
-    | inl h1 => rw [((w_eq2D_iff _ _).mp h1).1]; exact ⟨Int.le_refl _, Int.le_of_lt heB_nv⟩
-    | inr h2 => rw [((w_eq2D_iff _ _).mp h2).1]; exact ⟨Int.le_of_lt heB_nv, Int.le_refl _⟩
+    | inl h1 => rw [((pt64_eq2D_iff _ _).mp h1).1]; exact ⟨Int.le_refl _, Int.le_of_lt heB_nv⟩
+    | inr h2 => rw [((pt64_eq2D_iff _ _).mp h2).1]; exact ⟨Int.le_of_lt heB_nv, Int.le_refl _⟩
   apply onClosedSegQ_of_collinear_x eBelow.vL eBelow.vR pS heB_nv hcr0
   · cases hdir_or with
     | inl h =>
@@ -682,7 +623,7 @@ private theorem wedge_transverse_contra
     let lb : Rat := if fb1 < 0 then fb0 / (fb0 - fb1) else 1
     have hfx1_lt : fx1 < 0 ↔ wDir vAbove vBest * (u.x - vAbove.x) < 0 := by
       change (wDir vAbove vBest : Rat) * ((u.x : Rat) - (vAbove.x : Rat)) < 0 ↔ _
-      rw [← Rat.intCast_sub, ← Rat.intCast_mul]; exact w_r_intCast_lt
+      rw [← Rat.intCast_sub, ← Rat.intCast_mul]; exact rat_intCast_lt_iff
     let lStar : Rat := min lx lb
     have hl_pos : 0 < lStar := by
       change 0 < (if lx ≤ lb then lx else lb); by_cases h : lx ≤ lb
@@ -709,18 +650,18 @@ private theorem wedge_transverse_contra
       have hs_ne_u : s ≠ su := fun heq => by
         cases hu with
         | inl h =>
-          rw [heq, h.2, w_r_sub_zero, Rat.one_mul, Rat.zero_mul, Rat.add_zero] at he_lin
-          rw [h.1, w_r_intCast_eq_zero he_lin.symm, Int.mul_zero] at hucD
+          rw [heq, h.2, rat_sub_zero, Rat.one_mul, Rat.zero_mul, Rat.add_zero] at he_lin
+          rw [h.1, rat_intCast_eq_zero he_lin.symm, Int.mul_zero] at hucD
           exact Int.lt_irrefl 0 hucD
         | inr h =>
           rw [heq, h.2, Rat.sub_self, Rat.zero_mul, Rat.zero_add, Rat.one_mul] at he_lin
-          rw [h.1, w_r_intCast_eq_zero he_lin.symm, Int.mul_zero] at hucD
+          rw [h.1, rat_intCast_eq_zero he_lin.symm, Int.mul_zero] at hucD
           exact Int.lt_irrefl 0 hucD
       refine ⟨(1 - lStar) * s + lStar * su, ?_, ?_, ?_, ?_⟩
       · cases hu with
         | inl h =>
           rw [h.2, Rat.mul_zero, Rat.add_zero]
-          exact Rat.mul_pos h1l_pos (w_r_lt_of_le_ne hs0 (Ne.symm (h.2 ▸ hs_ne_u)))
+          exact Rat.mul_pos h1l_pos (rat_lt_of_le_ne hs0 (Ne.symm (h.2 ▸ hs_ne_u)))
         | inr h =>
           rw [h.2, Rat.mul_one]
           exact w_r_add_pos_of_nonneg_of_pos (Rat.mul_nonneg (Rat.le_of_lt h1l_pos) hs0) hl_pos
@@ -734,7 +675,7 @@ private theorem wedge_transverse_contra
               ← Rat.add_assoc, Rat.add_neg_cancel, Rat.zero_add]; exact hl_pos))
         | inr h =>
           rw [h.2, Rat.mul_one]
-          have h1 := Rat.mul_lt_mul_of_pos_left (w_r_lt_of_le_ne hs1 (h.2 ▸ hs_ne_u)) h1l_pos
+          have h1 := Rat.mul_lt_mul_of_pos_left (rat_lt_of_le_ne hs1 (h.2 ▸ hs_ne_u)) h1l_pos
           rw [Rat.mul_one] at h1
           have h2 := Rat.add_lt_add_right (c := lStar).mpr h1; rwa [Rat.sub_add_cancel] at h2
       · cases hu with
@@ -777,15 +718,15 @@ private theorem wedge_transverse_contra
         rw [← hleq, hdir_aff] at hz
         have hneW : (wDir vAbove vBest : Rat) ≠ 0 :=
           (wDir_cases vAbove vBest).elim
-            (fun h => by rw [h]; exact fun hc => d_false rfl (w_r_intCast_eq_zero hc))
-            (fun h => by rw [h]; exact fun hc => d_false rfl (w_r_intCast_eq_zero hc))
-        have h := congrArg (· + (vAbove.x : Rat)) ((w_r_mul_eq_zero hz).resolve_left hneW)
+            (fun h => by rw [h]; exact fun hc => d_false rfl (rat_intCast_eq_zero hc))
+            (fun h => by rw [h]; exact fun hc => d_false rfl (rat_intCast_eq_zero hc))
+        have h := congrArg (· + (vAbove.x : Rat)) ((rat_mul_eq_zero hz).resolve_left hneW)
         rwa [Rat.sub_add_cancel, Rat.zero_add] at h
       have hpS_yGt : (vAbove.y : Rat) < pS.y := by
         have h1 : (wDir vAbove vBest : Rat) * cross2Q vAbove vBest pS =
             ((wDir vAbove vBest * (vBest.x - vAbove.x) : Int) : Rat) *
               (pS.y - (vAbove.y : Rat)) := by
-          rw [w_r_cross2Q_origin, hpS_x, Rat.sub_self, Rat.mul_zero, w_r_sub_zero,
+          rw [w_r_cross2Q_origin, hpS_x, Rat.sub_self, Rat.mul_zero, rat_sub_zero,
             ← Rat.mul_assoc, Rat.intCast_mul, Rat.intCast_sub]
         rw [h1] at hpS_crB
         rw [Rat.lt_iff_sub_pos]; exact w_r_pos_of_mul_pos (Rat.intCast_pos.mpr hdir_vB) hpS_crB
@@ -853,17 +794,17 @@ private theorem wedge_col_cases (vAbove vBest : Point64) (e : TriEdge) (s : Rat)
   have hz_of : ∀ z : Int, (wDir vAbove vBest : Rat) * (z : Rat) = 0 → z = 0 := fun z hz => by
     have hneW : (wDir vAbove vBest : Rat) ≠ 0 :=
       (wDir_cases vAbove vBest).elim
-        (fun h => by rw [h]; exact fun hc => d_false rfl (w_r_intCast_eq_zero hc))
-        (fun h => by rw [h]; exact fun hc => d_false rfl (w_r_intCast_eq_zero hc))
-    exact w_r_intCast_eq_zero ((w_r_mul_eq_zero hz).resolve_left hneW)
+        (fun h => by rw [h]; exact fun hc => d_false rfl (rat_intCast_eq_zero hc))
+        (fun h => by rw [h]; exact fun hc => d_false rfl (rat_intCast_eq_zero hc))
+    exact rat_intCast_eq_zero ((rat_mul_eq_zero hz).resolve_left hneW)
   by_cases hs0e : s = 0
-  · rw [hs0e, w_r_sub_zero, Rat.one_mul] at h10; exact Or.inr (Or.inl ⟨hs0e, hz_of _ h10⟩)
+  · rw [hs0e, rat_sub_zero, Rat.one_mul] at h10; exact Or.inr (Or.inl ⟨hs0e, hz_of _ h10⟩)
   · by_cases hs1e : s = 1
     · rw [hs1e, Rat.one_mul] at h20; exact Or.inr (Or.inr ⟨hs1e, hz_of _ h20⟩)
     · have h1s_ne : 1 - s ≠ 0 := fun h0 => hs1e (by
         have h := congrArg (· + s) h0; rw [Rat.sub_add_cancel, Rat.zero_add] at h; exact h.symm)
-      exact Or.inl ⟨hz_of _ ((w_r_mul_eq_zero h10).resolve_left h1s_ne),
-        hz_of _ ((w_r_mul_eq_zero h20).resolve_left hs0e)⟩
+      exact Or.inl ⟨hz_of _ ((rat_mul_eq_zero h10).resolve_left h1s_ne),
+        hz_of _ ((rat_mul_eq_zero h20).resolve_left hs0e)⟩
 
 private theorem wedge_col_not_open (vAbove vBest : Point64) (eBelow e : TriEdge)
     (hvB_y : vAbove.y ≤ vBest.y) (hbx0 : vBest.x ≠ vAbove.x)
@@ -878,7 +819,7 @@ private theorem wedge_col_not_open (vAbove vBest : Point64) (eBelow e : TriEdge)
   have hdir_vB := wDir_mul_pos hbx0
   have hcr_orig : (vBest.x - vAbove.x) * (u.y - vAbove.y) =
       (vBest.y - vAbove.y) * (u.x - vAbove.x) := by
-    unfold cross2 at hcr0; rw [w_i_cross2_origin] at hcr0; exact Int.sub_eq_zero.mp hcr0
+    unfold cross2 at hcr0; rw [i_vdet_cross_id] at hcr0; exact Int.sub_eq_zero.mp hcr0
   have huy_ge : vAbove.y ≤ u.y := Int.not_lt.mp fun hy => by
     have h1 : (wDir vAbove vBest * (vBest.x - vAbove.x)) * (u.y - vAbove.y) =
         (wDir vAbove vBest * (u.x - vAbove.x)) * (vBest.y - vAbove.y) := by
@@ -893,7 +834,7 @@ private theorem wedge_col_not_open (vAbove vBest : Point64) (eBelow e : TriEdge)
     let lu : Rat := ((wDir vAbove vBest * (u.x - vAbove.x) : Int) : Rat) /
         ((wDir vAbove vBest * (vBest.x - vAbove.x) : Int) : Rat)
     have hl0 : 0 < lu := rat_div_pos hlo hdir_vB
-    have hl1 : lu < 1 := w_r_div_lt_one (rat_intCast_lt hhi) hdB
+    have hl1 : lu < 1 := rat_div_lt_one (rat_intCast_lt hhi) hdB
     have huxQ : (u.x : Rat) = (vAbove.x : Rat) + lu * ((vBest.x - vAbove.x : Int) : Rat) := by
       change (u.x : Rat) = (vAbove.x : Rat) +
         (((wDir vAbove vBest * (u.x - vAbove.x) : Int) : Rat) /
@@ -938,7 +879,7 @@ private theorem wedge_col_not_open (vAbove vBest : Point64) (eBelow e : TriEdge)
         -cross2Q eBelow.vL eBelow.vR ⟨u.x, u.y, 0⟩ := by
       rw [w_r_cross2Q_pt, cross2_swap_mid eBelow.vL eBelow.vR u, Rat.intCast_neg, Rat.neg_neg]
     rw [hlin, Rat.neg_add, Rat.mul_neg, Rat.mul_neg, Rat.neg_neg, Rat.neg_neg] at hab
-    exact Int.le_of_lt (w_r_intCast_lt.mp (hab ▸ w_r_add_pos_of_pos_of_nonneg
+    exact Int.le_of_lt (rat_intCast_lt_iff.mp (hab ▸ w_r_add_pos_of_pos_of_nonneg
       (Rat.mul_pos ((Rat.lt_iff_sub_pos lu 1).mp hl1) (Rat.intCast_pos.mpr hcr_vA))
       (Rat.mul_nonneg (Rat.le_of_lt hl0) (Rat.intCast_nonneg.mpr hcr_vB))))
   have hdist : distSqrInt vAbove u < distSqrInt vAbove vBest := by
@@ -1035,8 +976,8 @@ private theorem wedge_collinear_contra
           have h2 := Rat.add_lt_add_left (c := q.x + (vBest.x : Rat)).mpr h1
           rwa [Rat.add_assoc, Rat.add_comm (vBest.x : Rat) (-q.x), ← Rat.add_assoc,
             Rat.add_neg_cancel, Rat.zero_add, Rat.add_assoc, Rat.add_neg_cancel, Rat.add_zero] at h2
-        have hLltA := w_r_intCast_lt.mp (rat_lt_of_le_of_lt hqx_bt.1 hqLtA)
-        have hBltR := w_r_intCast_lt.mp (rat_lt_of_lt_of_le hBLtQ hqx_bt.2)
+        have hLltA := rat_intCast_lt_iff.mp (rat_lt_of_le_of_lt hqx_bt.1 hqLtA)
+        have hBltR := rat_intCast_lt_iff.mp (rat_lt_of_lt_of_le hBLtQ hqx_bt.2)
         have hAleR := Int.not_lt.mp fun hlt =>
           hRnm ⟨Int.sub_pos.mpr hlt, Int.sub_lt_sub_left hBltR vAbove.x⟩
         exact ⟨Int.le_of_lt hLltA, hAleR, Int.lt_of_lt_of_le hLltA hAleR⟩
@@ -1048,8 +989,8 @@ private theorem wedge_collinear_contra
           rw [Rat.intCast_sub] at hqx_hi
           have h1 := Rat.add_lt_add_right (c := (vAbove.x : Rat)).mpr hqx_hi
           rwa [Rat.sub_add_cancel, Rat.sub_add_cancel] at h1
-        have hLltB := w_r_intCast_lt.mp (rat_lt_of_le_of_lt hqx_bt.1 hQLtB)
-        have hAltR := w_r_intCast_lt.mp (rat_lt_of_lt_of_le hALtQ hqx_bt.2)
+        have hLltB := rat_intCast_lt_iff.mp (rat_lt_of_le_of_lt hqx_bt.1 hQLtB)
+        have hAltR := rat_intCast_lt_iff.mp (rat_lt_of_lt_of_le hALtQ hqx_bt.2)
         have hLleA := Int.not_lt.mp fun hgt =>
           hLnm ⟨Int.sub_pos.mpr hgt, Int.sub_lt_sub_right hLltB vAbove.x⟩
         exact ⟨hLleA, Int.le_of_lt hAltR, Int.lt_of_le_of_lt hLleA hAltR⟩
@@ -1064,19 +1005,21 @@ private theorem wedge_collinear_contra
           w_r_cross2_origin, w_r_cross2_origin, w_r_cross2_origin]
         exact w_r_det_elim _ _ _ _ _ _
       rw [hcL0, hcR0, Int.mul_zero, Int.mul_zero, Int.sub_self] at hidQ
-      exact (Int.mul_eq_zero.mp (w_r_intCast_eq_zero hidQ)).resolve_left
+      exact (Int.mul_eq_zero.mp (rat_intCast_eq_zero hidQ)).resolve_left
         (fun h0 => hbx0 (Int.sub_eq_zero.mp h0))
     exact onClosedSegQ_of_collinear_x e.vL e.vR ⟨vAbove.x, vAbove.y, 0⟩ hspan.2.2
       (by rw [w_r_cross2Q_pt, hcolE]; rfl) (rat_intCast_le hspan.1) (rat_intCast_le hspan.2.1)
   · rw [hs0e, Rat.zero_mul, Rat.add_zero] at hqxE; rw [hqxE] at hqx_lo hqx_hi
     rw [← Rat.intCast_sub, ← Rat.intCast_mul] at hqx_lo hqx_hi
-    exact hu_not_open e.vL (Or.inl rfl) hcL0 (w_r_intCast_lt.mp hqx_lo) (w_r_intCast_lt.mp hqx_hi)
+    exact hu_not_open e.vL (Or.inl rfl) hcL0 (rat_intCast_lt_iff.mp hqx_lo)
+      (rat_intCast_lt_iff.mp hqx_hi)
   · have hqxR : q.x = (e.vR.x : Rat) := by
       rw [hs1e, Rat.one_mul, Rat.intCast_sub, Rat.add_comm (e.vL.x : Rat), Rat.sub_add_cancel]
         at hqxE
       exact hqxE
     rw [hqxR] at hqx_lo hqx_hi; rw [← Rat.intCast_sub, ← Rat.intCast_mul] at hqx_lo hqx_hi
-    exact hu_not_open e.vR (Or.inr rfl) hcR0 (w_r_intCast_lt.mp hqx_lo) (w_r_intCast_lt.mp hqx_hi)
+    exact hu_not_open e.vR (Or.inr rfl) hcR0 (rat_intCast_lt_iff.mp hqx_lo)
+      (rat_intCast_lt_iff.mp hqx_hi)
 
 private theorem wedgeScan_preserves_above (vAbove : Point64) (eBelow : TriEdge)
     (cs : List Point64) (cur : Point64)
@@ -1089,7 +1032,7 @@ private theorem wedgeScan_preserves_above (vAbove : Point64) (eBelow : TriEdge)
     rw [List.foldl_cons]; apply ih
     by_cases hsame : u.x = cur.x ∧ u.y = cur.y
     · have heq : wedgeConsider vAbove eBelow cur u = cur := by
-        unfold wedgeConsider; rw [(w_eq2D_iff u cur).mpr hsame, Bool.or_true, ite_eq_left rfl]
+        unfold wedgeConsider; rw [(pt64_eq2D_iff u cur).mpr hsame, Bool.or_true, ite_eq_left rfl]
       rw [heq]; exact h
     · have hne2D : u.x ≠ cur.x ∨ u.y ≠ cur.y :=
         if hx : u.x = cur.x then Or.inr (fun hy => hsame ⟨hx, hy⟩) else Or.inl hx
@@ -1113,15 +1056,19 @@ private theorem wedgeScan_edge_verts_empty (vAbove vBest : Point64) (eBelow : Tr
     | inl hL =>
       rw [hL]; cases (hcanon e he).2.2 with
       | inl hc =>
-        exact ⟨e.vB, hmB, ((w_eq2D_iff _ _).mp hc.1).1.symm, ((w_eq2D_iff _ _).mp hc.1).2.symm⟩
+        exact ⟨e.vB, hmB, ((pt64_eq2D_iff _ _).mp hc.1).1.symm,
+          ((pt64_eq2D_iff _ _).mp hc.1).2.symm⟩
       | inr hc =>
-        exact ⟨e.vT, hmT, ((w_eq2D_iff _ _).mp hc.1).1.symm, ((w_eq2D_iff _ _).mp hc.1).2.symm⟩
+        exact ⟨e.vT, hmT, ((pt64_eq2D_iff _ _).mp hc.1).1.symm,
+          ((pt64_eq2D_iff _ _).mp hc.1).2.symm⟩
     | inr hR =>
       rw [hR]; cases (hcanon e he).2.2 with
       | inl hc =>
-        exact ⟨e.vT, hmT, ((w_eq2D_iff _ _).mp hc.2).1.symm, ((w_eq2D_iff _ _).mp hc.2).2.symm⟩
+        exact ⟨e.vT, hmT, ((pt64_eq2D_iff _ _).mp hc.2).1.symm,
+          ((pt64_eq2D_iff _ _).mp hc.2).2.symm⟩
       | inr hc =>
-        exact ⟨e.vB, hmB, ((w_eq2D_iff _ _).mp hc.2).1.symm, ((w_eq2D_iff _ _).mp hc.2).2.symm⟩
+        exact ⟨e.vB, hmB, ((pt64_eq2D_iff _ _).mp hc.2).1.symm,
+          ((pt64_eq2D_iff _ _).mp hc.2).2.symm⟩
   rcases hex with ⟨w, hw, hwx, hwy⟩
   rw [inClosedWedge_congr_q vAbove eBelow vBest u w hwx.symm hwy.symm]
   exact hvBest_empty w hw (by rw [hwx, hwy]; exact hne1) (by rw [hwx, hwy]; exact hne2)
@@ -1167,14 +1114,14 @@ private theorem visibilityWedge_vert_contra (vAbove vBest : Point64)
       have hvTx : eBelow.vT.x = vAbove.x := by
         have hLx := Int.le_antisymm heBxL (hv.1 ▸ heBxR)
         cases heBelow_c.2.2 with
-        | inl hc => exact ((w_eq2D_iff _ _).mp hc.2).1.symm.trans (hv.1.symm.trans hLx)
-        | inr hc => exact ((w_eq2D_iff _ _).mp hc.1).1.symm.trans hLx
+        | inl hc => exact ((pt64_eq2D_iff _ _).mp hc.2).1.symm.trans (hv.1.symm.trans hLx)
+        | inr hc => exact ((pt64_eq2D_iff _ _).mp hc.1).1.symm.trans hLx
       by_cases hle : vBest.y ≤ eBelow.vT.y
       · exact rat_intCast_le hle
       · exfalso; have hltT := Int.not_le.mp hle
         have hf := hvBest_empty eBelow.vT
           (List.mem_flatMap.mpr ⟨eBelow, heBelow_mem, List.mem_cons_of_mem _ List.mem_cons_self⟩)
-          ((w_eq2D_false_iff _ _).mp heBneT) (Or.inr (Int.ne_of_lt hltT))
+          ((pt64_eq2D_false_iff _ _).mp heBneT) (Or.inr (Int.ne_of_lt hltT))
         have ht : inClosedWedge vAbove eBelow vBest eBelow.vT = true := by
           rw [inClosedWedge_iff]; refine ⟨hv.2, fun h => absurd hv.1 h, ?_⟩
           rw [ite_eq_left hbx0]; exact ⟨hvTx, Int.le_of_lt hltT⟩
@@ -1228,11 +1175,11 @@ theorem visibilityWedge_zero_crossings
     apply wedgeScan_preserves_above vAbove eBelow (activeEdgeVerts activeEdges) vInit; intro _
     cases hvInit_props.2.2 with
     | inl h1 =>
-      have hp := (w_eq2D_iff _ _).mp h1
+      have hp := (pt64_eq2D_iff _ _).mp h1
       unfold cross2; rw [hp.1, hp.2, Int.sub_self, Int.sub_self, Int.zero_mul, Int.zero_mul,
         Int.sub_self]; exact Int.le_refl 0
     | inr h2 =>
-      have hp := (w_eq2D_iff _ _).mp h2
+      have hp := (pt64_eq2D_iff _ _).mp h2
       unfold cross2; rw [hp.1, hp.2, Int.sub_self, Int.sub_self, Int.mul_zero, Int.mul_zero,
         Int.sub_self]; exact Int.le_refl 0
   have hvBest_in_init : inClosedWedge vAbove eBelow vInit vBest = true := by
@@ -1253,8 +1200,8 @@ theorem visibilityWedge_zero_crossings
         exfalso; apply hbx0
         have hLx := Int.le_antisymm heBxL (hv.1 ▸ heBxR)
         have hIx : vInit.x = vAbove.x := hvInit_props.2.2.elim
-          (fun h1 => ((w_eq2D_iff _ _).mp h1).1.trans hLx)
-          (fun h2 => ((w_eq2D_iff _ _).mp h2).1.trans (hv.1.symm.trans hLx))
+          (fun h1 => ((pt64_eq2D_iff _ _).mp h1).1.trans hLx)
+          (fun h2 => ((pt64_eq2D_iff _ _).mp h2).1.trans (hv.1.symm.trans hLx))
         have hbi := (inClosedWedge_iff vAbove eBelow vInit vBest).mp hvBest_in_init
         rw [ite_eq_left hIx] at hbi; exact hbi.2.2.1
       | inr hnv => exact i_lt_of_le_ne heBelow_c.1 hnv.1

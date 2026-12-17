@@ -12,6 +12,7 @@ import LeanQbe.T.Examples.Clipper2.Proofs.MicroKit
 import LeanQbe.T.Examples.Clipper2.Proofs.CoreMath
 import LeanQbe.T.Examples.Clipper2.Proofs.CoreArithMath
 import LeanQbe.T.Examples.Clipper2.Proofs.CoreArithMathBig
+import LeanQbe.T.Examples.Clipper2.Proofs.CoreRobustMath
 import LeanQbe.T.Examples.Clipper2.Proofs.TriangulationMeshMath
 import LeanQbe.T.Examples.Clipper2.Proofs.TriangulationMeshMathFlip
 
@@ -50,23 +51,10 @@ private theorem e2e_list_ge4_decomp {α : Type} (l : List α) (h4 : 4 ≤ l.leng
   (e2e_list_ge3_decomp l (Nat.le_trans (d_true rfl) h4)).elim
     (fun ⟨_, _, _, heq⟩ => absurd (heq ▸ h4) (d_false rfl)) id
 
-private theorem e2e_getElem!_push_lt {α : Type} [Inhabited α] (a : Array α) (x : α) (k : Nat)
-    (hk : k < a.size) : (a.push x)[k]! = a[k]! := by
-  rw [getElem!_pos _ k (by rw [Array.size_push]; exact Nat.lt_trans hk (Nat.lt_succ_self _)),
-    Array.getElem_push_lt hk, ← getElem!_pos a k hk]
-
 private theorem e2e_getElem!_push_eq {α : Type} [Inhabited α] (a : Array α) (x : α) :
     (a.push x)[a.size]! = x := by
   rw [getElem!_pos _ a.size (by rw [Array.size_push]; exact Nat.lt_succ_self _),
     Array.getElem_push_eq]
-
-private theorem e2e_getElem!_modify_eq {α : Type} [Inhabited α] (a : Array α) (i j : Nat)
-    (f : α → α) (hj : j < a.size) :
-    (a.modify i f)[j]! = if i = j then f a[j]! else a[j]! := by
-  rw [getElem!_pos _ j (by rw [Array.size_modify]; exact hj), Array.getElem_modify]
-  by_cases h : i = j
-  · subst h; rw [ite_eq_left rfl, ite_eq_left rfl, ← getElem!_pos a i hj]
-  · rw [ite_eq_right h, ite_eq_right h, ← getElem!_pos a j hj]
 
 private theorem e2e_array_foldl_push {α : Type} (a : Array α) (x : α) (f : α → Int) :
     (a.push x).foldl (fun acc t => acc + f t) 0 = a.foldl (fun acc t => acc + f t) 0 + f x := by
@@ -272,16 +260,16 @@ private theorem e2e_attachRingEdge_post (edges : Array MeshEdge) (u v : Nat) (op
     unfold attachRingEdge AttachPost; dsimp only
     exact ⟨by rw [Array.size_push]; exact Nat.le_succ _,
       by rw [Array.size_push]; exact Nat.lt_succ_self _,
-      (fun j hj _ => e2e_getElem!_push_lt _ _ j hj),
+      (fun j hj _ => arr_getElem!_push_lt _ _ j hj),
       (fun j hj hne => e2e_lt_of_lt_succ_ne (Array.size_push _ ▸ hj) hne),
       Or.inl ⟨rfl, rfl, e2e_getElem!_push_eq _ _⟩⟩
   | some ei =>
     have hei := hlt ei rfl; unfold attachRingEdge AttachPost; dsimp only
     refine ⟨by rw [Array.size_modify]; exact Nat.le_refl _,
       by rw [Array.size_modify]; exact hei,
-      (fun j hj hne => by rw [e2e_getElem!_modify_eq edges ei j _ hj, ite_eq_right (Ne.symm hne)]),
+      (fun j hj hne => by rw [arr_getElem!_modify_eq edges ei j _ hj, ite_eq_right (Ne.symm hne)]),
       (fun j hj _ => Array.size_modify ▸ hj),
-      Or.inr ⟨rfl, hei, by rw [e2e_getElem!_modify_eq edges ei ei _ hei, ite_eq_left rfl]⟩⟩
+      Or.inr ⟨rfl, hei, by rw [arr_getElem!_modify_eq edges ei ei _ hei, ite_eq_left rfl]⟩⟩
 
 private theorem e2e_attach_ne {eA eB eC eD : Array MeshEdge} {u1 v1 u2 v2 nT e1 e2 : Nat}
     {o1 o2 : Option Nat} {k1 k2 : EdgeKind}
@@ -319,17 +307,17 @@ private theorem e2e_attached_ne_ek {e0 e3 : Array MeshEdge} {u v newT ej ek : Na
 
 private theorem e2e_push_hasEdge {tris : Array MeshTri} {tNew : MeshTri} {ti ej : Nat}
     (hti : ti < tris.size) (hh : tris[ti]!.hasEdge ej) : (tris.push tNew)[ti]!.hasEdge ej :=
-  (e2e_getElem!_push_lt tris tNew ti hti).symm ▸ hh
+  (arr_getElem!_push_lt tris tNew ti hti).symm ▸ hh
 
 private theorem e2e_push_hasEdge_rev {tris : Array MeshTri} {tNew : MeshTri} {ti ej : Nat}
     (hti : ti < tris.size) (hh : (tris.push tNew)[ti]!.hasEdge ej) : tris[ti]!.hasEdge ej :=
-  (e2e_getElem!_push_lt tris tNew ti hti) ▸ hh
+  (arr_getElem!_push_lt tris tNew ti hti) ▸ hh
 
 private theorem e2e_push_orient {tris : Array MeshTri} {tNew : MeshTri} {ti ej : Nat}
     {res : Option (Nat × Nat × Nat × Nat × Nat)} (hti : ti < tris.size)
     (ho : orientTriForEdge tris[ti]! ej = res) :
     orientTriForEdge (tris.push tNew)[ti]! ej = res :=
-  (e2e_getElem!_push_lt tris tNew ti hti).symm ▸ ho
+  (arr_getElem!_push_lt tris tNew ti hti).symm ▸ ho
 
 private theorem e2e_orientTri_eAB (t : MeshTri) (h1 : t.eBC ≠ t.eAB) (h2 : t.eCA ≠ t.eAB) :
     orientTriForEdge t t.eAB = some (t.c, t.a, t.b, t.eCA, t.eBC) := by
@@ -485,7 +473,7 @@ private theorem e2e_addMeshTri_valid_core (m : TriMesh) (e3 : Array MeshEdge)
       exact ⟨ha, hb, hc, heAB, heBC, heCA, hne1, hne2, hne3,
         hABi.1, hBCi.1, hCAi.1, hABi.2, hBCi.2, hCAi.2, hpos⟩
     · have hltT := e2e_lt_of_lt_succ_ne (hszT ▸ hti) htiN
-      dsimp only; rw [e2e_getElem!_push_lt m.tris tNew ti hltT]
+      dsimp only; rw [arr_getElem!_push_lt m.tris tNew ti hltT]
       exact e2e_old_tri_valid m e3 ti hvalid hsz03 hltT hpres
   · intro ej hej; by_cases c1 : ej = eAB
     · subst c1; exact e2e_attached_edge_valid m e3 tNew a b c eCA eBC ej optAB kAB hvalid ha hb
@@ -910,163 +898,6 @@ private theorem e2e_edgeShouldFlip_false_of_locallyDelaunay {m : TriMesh}
 
 /-! ## 2. Multi-Path 192-Bit Accumulator Exactness Helpers -/
 
-private theorem e2e_int192Acc_empty_toInt : ({} : Int192Acc).toInt = 0 := by
-  unfold Int192Acc.toInt; have h0 : (0 : Int64).toInt = 0 := rfl; simp [h0]
-
-private theorem e2e_neg_natAbs_lt {x : Int} {B : Nat} (h : x.natAbs < B) : -(B : Int) < x := by
-  have h1 : (-x : Int) ≤ (x.natAbs : Int) := by rw [← Int.natAbs_neg x]; exact Int.le_natAbs
-  have h2 := Int.neg_lt_neg (Int.lt_of_le_of_lt h1 (Int.ofNat_lt.mpr h)); rwa [Int.neg_neg] at h2
-
-private theorem e2e_mul_add_lt {a b B C : Nat} (ha : a < C) (hb : b < B) : a * B + b < C * B := by
-  have hm := Nat.mul_le_mul_right B ha; rw [Nat.succ_mul] at hm
-  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hb (a * B)) hm
-
-private theorem e2e_int192Acc_s2_headroom (a : Int192Acc) (h : Int64)
-    (hb : a.toInt.natAbs < 2 ^ 185) :
-    -(2 ^ 63 : Int) ≤ a.s2.toInt + (if h < 0 then -1 else 0) ∧
-    a.s2.toInt + (if h < 0 then -1 else 0) + 2 < 2 ^ 63 := by
-  unfold Int192Acc.toInt at hb
-  have hrem_nn : (0 : Int) ≤ (a.s1.toNat : Int) * 2 ^ 64 + (a.s0.toNat : Int) :=
-    Int.add_nonneg (Int.mul_nonneg (Int.natCast_nonneg _) (by decide)) (Int.natCast_nonneg _)
-  have hrem_lt : (a.s1.toNat : Int) * 2 ^ 64 + (a.s0.toNat : Int) < 2 ^ 128 := by
-    have h2 := Int.ofNat_lt.mpr (e2e_mul_add_lt (u64_lt_pow64 a.s1) (u64_lt_pow64 a.s0))
-    simpa only [Int.natCast_add, Int.natCast_mul, i_cast_pow2 64,
-      show (2 ^ 64 : Int) * 2 ^ 64 = 2 ^ 128 by decide] using h2
-  have h185 : (2 ^ 57 : Int) * 2 ^ 128 = 2 ^ 185 := by decide
-  have hs2Lo : -(2 ^ 57 : Int) ≤ a.s2.toInt := Int.not_lt.mp fun hlt => by
-    have hle : a.s2.toInt ≤ -(2 ^ 57 : Int) - 1 := by
-      have h2 := Int.add_le_add_right (Int.lt_iff_add_one_le.mp hlt) (-1 : Int)
-      rwa [Int.add_neg_cancel_right, ← Int.sub_eq_add_neg] at h2
-    have hm := Int.mul_le_mul_of_nonneg_right hle (by decide : (0 : Int) ≤ 2 ^ 128)
-    rw [Int.sub_mul, Int.one_mul, Int.neg_mul, h185] at hm
-    have hsum := Int.add_lt_add_of_le_of_lt hm hrem_lt
-    rw [Int.sub_add_cancel, ← Int.add_assoc] at hsum
-    exact Int.not_le.mpr (i_cast_pow2 185 ▸ e2e_neg_natAbs_lt hb) (Int.le_of_lt hsum)
-  have hs2Hi : a.s2.toInt < 2 ^ 57 := Int.lt_of_not_ge fun hge => by
-    have hm := Int.mul_le_mul_of_nonneg_right hge (by decide : (0 : Int) ≤ 2 ^ 128)
-    rw [h185] at hm
-    have hsum := Int.add_le_add hm hrem_nn; rw [Int.add_zero, ← Int.add_assoc] at hsum
-    exact Int.not_le.mpr
-      (Int.lt_of_le_of_lt Int.le_natAbs (i_cast_pow2 185 ▸ Int.ofNat_lt.mpr hb)) hsum
-  have hsx : (-1 : Int) ≤ (if h < 0 then -1 else 0) ∧ (if h < 0 then -1 else 0) ≤ 0 := by
-    by_cases hc : h < 0 <;> simp [hc]
-  exact ⟨Int.le_trans (by decide) (Int.add_le_add hs2Lo hsx.1),
-    Int.lt_trans (Int.add_lt_add_right (Int.add_lt_add_of_lt_of_le hs2Hi hsx.2) 2) (by decide)⟩
-
-private theorem e2e_area192_step (acc0 : Int192Acc) (p0 pi pj : PointI64) (k : Nat)
-    (hv0 : ValidI64 p0) (hvi : ValidI64 pi) (hvj : ValidI64 pj)
-    (hbd : acc0.toInt.natAbs ≤ k * 2 ^ 125) (hk : k + 1 < 2 ^ 60) :
-    let p1 := multiplyInt64Portable (pi.x - p0.x) (pj.y - p0.y)
-    let p2 := multiplyInt64Portable (pi.y - p0.y) (pj.x - p0.x)
-    let np2 := negInt128PartsBitwise p2
-    let acc2 := addInt128To192 (addInt128To192 acc0 p1.lo p1.hi) np2.lo np2.hi
-    acc2.toInt = acc0.toInt +
-      ((pi.x.toInt - p0.x.toInt) * (pj.y.toInt - p0.y.toInt) -
-       (pi.y.toInt - p0.y.toInt) * (pj.x.toInt - p0.x.toInt)) ∧
-    acc2.toInt.natAbs ≤ (k + 1) * 2 ^ 125 := by
-  let p1 := multiplyInt64Portable (pi.x - p0.x) (pj.y - p0.y)
-  let p2 := multiplyInt64Portable (pi.y - p0.y) (pj.x - p0.x)
-  let np2 := negInt128PartsBitwise p2; let acc1 := addInt128To192 acc0 p1.lo p1.hi
-  have hp1 := multiplyInt64Portable_exact (pi.x - p0.x) (pj.y - p0.y)
-  have hp2 := multiplyInt64Portable_exact (pi.y - p0.y) (pj.x - p0.x)
-  have hp1Lt : p1.toInt.natAbs < 2 ^ 124 := by
-    rw [hp1, Int.natAbs_mul]
-    exact mul_natAbs_lt_pow124 (validCoord_sub_natAbs_lt hvi.1 hv0.1)
-      (validCoord_sub_natAbs_lt hvj.2 hv0.2)
-  have hp2Lt : p2.toInt.natAbs < 2 ^ 124 := by
-    rw [hp2, Int.natAbs_mul]
-    exact mul_natAbs_lt_pow124 (validCoord_sub_natAbs_lt hvi.2 hv0.2)
-      (validCoord_sub_natAbs_lt hvj.1 hv0.1)
-  have hnp2 : np2.toInt = -p2.toInt := negInt128PartsBitwise_exact p2 (i_cast_pow2 127 ▸
-    e2e_neg_natAbs_lt (Nat.lt_trans hp2Lt
-      (Nat.pow_lt_pow_right (by decide) (show 124 < 127 by decide))))
-  have hk1_lt : (k + 1) * 2 ^ 125 < 2 ^ 185 := by
-    have h := Nat.mul_lt_mul_of_pos_right hk (Nat.two_pow_pos 125); rwa [← Nat.pow_add] at h
-  have hacc1 : acc1.toInt = acc0.toInt + p1.toInt := addInt128To192_exact acc0 p1.lo p1.hi
-    (e2e_int192Acc_s2_headroom acc0 p1.hi (Nat.lt_of_le_of_lt hbd
-      (Nat.lt_trans (Nat.mul_lt_mul_of_pos_right (Nat.lt_succ_self k) (Nat.two_pow_pos 125))
-        hk1_lt)))
-  have hacc1_lt : acc1.toInt.natAbs < 2 ^ 185 := by
-    rw [hacc1]
-    have h1 := Nat.le_trans (Int.natAbs_add_le acc0.toInt p1.toInt) (Nat.add_le_add hbd
-      (Nat.le_of_lt (Nat.lt_trans hp1Lt
-        (Nat.pow_lt_pow_right (by decide) (show 124 < 125 by decide)))))
-    rw [← Nat.succ_mul] at h1; exact Nat.lt_of_le_of_lt h1 hk1_lt
-  have hacc2 := addInt128To192_exact acc1 np2.lo np2.hi
-    (e2e_int192Acc_s2_headroom acc1 np2.hi hacc1_lt)
-  change (addInt128To192 acc1 np2.lo np2.hi).toInt = _ ∧
-    (addInt128To192 acc1 np2.lo np2.hi).toInt.natAbs ≤ _
-  rw [hacc2, hacc1, hnp2]; refine ⟨?_, ?_⟩
-  · rw [hp1, hp2, (validCoord_sub_exact hvi.1 hv0.1).2, (validCoord_sub_exact hvi.2 hv0.2).2,
-      (validCoord_sub_exact hvj.1 hv0.1).2, (validCoord_sub_exact hvj.2 hv0.2).2,
-      Int.add_assoc, ← Int.sub_eq_add_neg]
-  · have h1 := Nat.le_trans (Int.natAbs_add_le (acc0.toInt + p1.toInt) (-p2.toInt))
-      (Nat.add_le_add (Int.natAbs_add_le acc0.toInt p1.toInt)
-        (by rw [Int.natAbs_neg]; exact Nat.le_refl _))
-    have h2 : p1.toInt.natAbs + p2.toInt.natAbs ≤ 2 ^ 125 := by
-      rw [Nat.pow_succ 2 124, Nat.mul_two]
-      exact Nat.add_le_add (Nat.le_of_lt hp1Lt) (Nat.le_of_lt hp2Lt)
-    rw [Nat.add_assoc] at h1
-    exact Nat.le_trans h1 (by rw [Nat.succ_mul]; exact Nat.add_le_add hbd h2)
-
-private theorem e2e_triAccumPathArea2_192_exact (acc0 : Int192Acc) (path : Array PointI64)
-    (k0 : Nat)
-    (hvalid : ∀ pt ∈ path, ValidI64 pt) (hbd : acc0.toInt.natAbs ≤ k0 * 2 ^ 125)
-    (hlim : k0 + path.size < 2 ^ 60) :
-    (triAccumPathArea2_192 acc0 path).toInt =
-      acc0.toInt + shoelace2 (path.map PointI64.toPoint64) ∧
-    (triAccumPathArea2_192 acc0 path).toInt.natAbs ≤ (k0 + path.size) * 2 ^ 125 := by
-  unfold triAccumPathArea2_192 accumPathArea2_192 accumCross192; dsimp only
-  by_cases hlt3 : path.size < 3
-  · rw [ite_eq_left hlt3]
-    have hsh0 : shoelace2 (path.map PointI64.toPoint64) = 0 := by
-      unfold shoelace2; rw [Array.size_map, ite_eq_left hlt3]
-    rw [hsh0, Int.add_zero]
-    exact ⟨rfl, Nat.le_trans hbd (Nat.mul_le_mul_right _ (Nat.le_add_right k0 path.size))⟩
-  · rw [ite_eq_right hlt3]; have hge3 := Nat.not_lt.mp hlt3
-    have hv0 := array_getBang_valid path hvalid 0 (Nat.lt_of_lt_of_le (d_true rfl) hge3)
-    let step : Int192Acc → Nat → Int192Acc := fun a k =>
-      let i := k + 1
-      let p1 := multiplyInt64Portable (path[i]!.x - path[0]!.x) (path[i + 1]!.y - path[0]!.y)
-      let p2 := multiplyInt64Portable (path[i]!.y - path[0]!.y) (path[i + 1]!.x - path[0]!.x)
-      let np2 := negInt128PartsBitwise p2
-      addInt128To192 (addInt128To192 a p1.lo p1.hi) np2.lo np2.hi
-    have hshift : ∀ m, m ≤ path.size - 2 →
-        ((List.range m).foldl step acc0).toInt =
-          acc0.toInt + ((List.range m).foldl step {}).toInt ∧
-        ((List.range m).foldl step acc0).toInt.natAbs ≤ (k0 + m) * 2 ^ 125 ∧
-        ((List.range m).foldl step {}).toInt.natAbs ≤ m * 2 ^ 125 := by
-      intro m; induction m with
-      | zero =>
-        intro _; rw [List.range_zero, List.foldl_nil, List.foldl_nil, e2e_int192Acc_empty_toInt,
-          Int.add_zero, Nat.add_zero]; exact ⟨rfl, hbd, Nat.le_refl _⟩
-      | succ k ih =>
-        intro hle; have hprev := ih (Nat.le_trans (Nat.le_succ k) hle)
-        have hk2_lt : k + 2 < path.size := by
-          have h1 := Nat.add_le_add_right hle 2
-          rw [Nat.sub_add_cancel (Nat.le_trans (d_true rfl : 2 ≤ 3) hge3)] at h1
-          exact Nat.lt_of_lt_of_le (Nat.lt_succ_self _) h1
-        have hk1_lt := Nat.lt_trans (Nat.lt_succ_self _) hk2_lt
-        have hk0k := Nat.lt_trans (Nat.add_lt_add_left hk1_lt k0) hlim
-        have hsA := e2e_area192_step ((List.range k).foldl step acc0) path[0]! path[k + 1]!
-          path[k + 2]! (k0 + k) hv0 (array_getBang_valid path hvalid (k + 1) hk1_lt)
-          (array_getBang_valid path hvalid (k + 2) hk2_lt) hprev.2.1 hk0k
-        have hs0 := e2e_area192_step ((List.range k).foldl step {}) path[0]! path[k + 1]!
-          path[k + 2]! k hv0 (array_getBang_valid path hvalid (k + 1) hk1_lt)
-          (array_getBang_valid path hvalid (k + 2) hk2_lt) hprev.2.2
-          (Nat.lt_of_le_of_lt (Nat.le_add_left _ k0) hk0k)
-        simp only [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
-        exact ⟨by rw [hsA.1, hs0.1, hprev.1, Int.add_assoc], hsA.2, hs0.2⟩
-    have hfin := hshift (path.size - 2) (Nat.le_refl _)
-    have hcor := (area2I64_192_correct path hvalid
-      (Nat.lt_of_le_of_lt (Nat.le_add_left _ k0) hlim)).1
-    have hacc0_eq : ((List.range (path.size - 2)).foldl step {}).toInt = area2I64_192 path := by
-      unfold area2I64_192 area2I64_192Acc; rw [ite_eq_right hlt3]
-    refine ⟨?_, Nat.le_trans hfin.2.1
-      (Nat.mul_le_mul_right _ (Nat.add_le_add_left (Nat.sub_le path.size 2) k0))⟩
-    change ((List.range (path.size - 2)).foldl step acc0).toInt = _
-    rw [hfin.1, hacc0_eq, hcor]
-
 private theorem e2e_pathsTotalVerts_cons (p : Array PointI64) (ps : List (Array PointI64)) :
     pathsTotalVerts (p :: ps) = p.size + pathsTotalVerts ps := by
   unfold pathsTotalVerts; rw [List.foldl_cons, Nat.zero_add]
@@ -1362,19 +1193,20 @@ theorem pathsArea2I64_192_exact (paths : List (Array PointI64))
       k0 + pathsTotalVerts ps < 2 ^ 60 →
       (ps.foldl triAccumPathArea2_192 acc0).toInt =
         acc0.toInt + pathsArea2 (ps.map fun p => p.map PointI64.toPoint64) by
-    have h := this paths {} 0 hvalid (by rw [e2e_int192Acc_empty_toInt]; exact Nat.le_refl 0)
+    have h := this paths {} 0 hvalid (by rw [int192Acc_empty_toInt]; exact Nat.le_refl 0)
       (by rwa [Nat.zero_add])
     unfold pathsArea2I64_192 area2PathsI64_192 area2PathsI64_192Acc
-    rwa [e2e_int192Acc_empty_toInt, Int.zero_add] at h
+    rwa [int192Acc_empty_toInt, Int.zero_add] at h
   intro ps; induction ps with
   | nil => intro acc0 _ _ _ _; rw [List.foldl_nil, List.map_nil]; exact (Int.add_zero _).symm
   | cons p tl ih =>
     intro acc0 k0 hv hbd hlim; rw [e2e_pathsTotalVerts_cons] at hlim
-    have h1 := e2e_triAccumPathArea2_192_exact acc0 p k0 (hv p List.mem_cons_self) hbd
+    have h1 := accumPathArea2_192_exact acc0 p k0 (hv p List.mem_cons_self) hbd
       (Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.le_add_right p.size _) k0) hlim)
     have h2 := ih (triAccumPathArea2_192 acc0 p) (k0 + p.size)
       (fun q hq => hv q (List.mem_cons_of_mem p hq)) h1.2 (Nat.add_assoc k0 p.size _ ▸ hlim)
-    rw [List.foldl_cons, List.map_cons, e2e_pathsArea2_cons, h2, h1.1, Int.add_assoc]
+    rw [List.foldl_cons, List.map_cons, e2e_pathsArea2_cons, h2, triAccumPathArea2_192, h1.1,
+      Int.add_assoc]
 
 /--
   **HEADLINE 10 (`triangulateOrientNorm_positive_exact`)**:

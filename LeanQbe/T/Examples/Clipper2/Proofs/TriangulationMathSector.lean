@@ -29,38 +29,8 @@ open LeanQbe.T.Examples.Clipper2.Ref
 
 /-! ## 0. Compact `triSign` / `Bool` / `vdet` Micro-Helpers (Building on `MicroKit`) -/
 
-private theorem s_eq2D_iff (a b : Point64) : a.eq2D b = true ↔ a.x = b.x ∧ a.y = b.y := by
-  unfold Point64.eq2D; rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq]
-
 private theorem s_i_pos_of_neg_neg {x : Int} (h : -x < 0) : 0 < x := by
   have h1 := Int.neg_pos_of_neg h; rwa [Int.neg_neg] at h1
-
-private theorem s_triSign_pos_iff {z : Int} : triSign z = 1 ↔ z > 0 := by
-  unfold triSign; by_cases hp : z > 0
-  · rw [ite_eq_left hp]; exact ⟨fun _ => hp, fun _ => rfl⟩
-  · rw [ite_eq_right hp]; by_cases hn : z < 0
-    · rw [ite_eq_left hn]; exact ⟨fun h => absurd h (d_false rfl), fun h => absurd h hp⟩
-    · rw [ite_eq_right hn]; exact ⟨fun h => absurd h (d_false rfl), fun h => absurd h hp⟩
-
-private theorem s_triSign_neg_iff {z : Int} : triSign z = -1 ↔ z < 0 := by
-  have h := s_triSign_pos_iff (z := -z); rw [triSign_neg] at h
-  refine ⟨fun h1 => Int.neg_pos.mp (h.mp (by rw [h1]; rfl)), fun h1 => ?_⟩
-  have h2 := congrArg (- ·) (h.mpr (Int.neg_pos_of_neg h1)); rwa [Int.neg_neg] at h2
-
-private theorem s_triSign_zero_iff {z : Int} : triSign z = 0 ↔ z = 0 :=
-  ⟨triSign_eq_zero, fun h => by rw [h]; rfl⟩
-
-private theorem s_triSign_gt0_iff {z : Int} : triSign z > 0 ↔ z > 0 := by
-  unfold triSign; by_cases hp : z > 0
-  · rw [ite_eq_left hp]; exact ⟨fun _ => hp, fun _ => d_true rfl⟩
-  · rw [ite_eq_right hp]; by_cases hn : z < 0
-    · rw [ite_eq_left hn]; exact ⟨fun h => absurd h (d_false rfl), fun h => absurd h hp⟩
-    · rw [ite_eq_right hn]; exact ⟨fun h => absurd h (d_false rfl), fun h => absurd h hp⟩
-
-private theorem s_triSign_lt0_iff {z : Int} : triSign z < 0 ↔ z < 0 := by
-  have h := s_triSign_gt0_iff (z := -z); rw [triSign_neg] at h
-  exact ⟨fun h1 => Int.neg_pos.mp (h.mp (Int.neg_pos_of_neg h1)),
-         fun h1 => Int.neg_pos.mp (h.mpr (Int.neg_pos_of_neg h1))⟩
 
 private theorem s_if_false_eq_true (c t : Bool) :
     (if c = true then false else t) = true ↔ c = false ∧ t = true := by
@@ -79,10 +49,6 @@ private theorem s_or_false (a b : Bool) : (a || b) = false ↔ a = false ∧ b =
 
 private def vdet (p a b : Point64) : Int := (a.x - p.x) * (b.y - p.y) - (a.y - p.y) * (b.x - p.x)
 private def vdot (p a b : Point64) : Int := (a.x - p.x) * (b.x - p.x) + (a.y - p.y) * (b.y - p.y)
-
-private theorem i_vdet_cross_id (px py ax ay bx by_ : Int) :
-    (ax - px) * (by_ - ay) - (ay - py) * (bx - ax) =
-    (ax - px) * (by_ - py) - (ay - py) * (bx - px) := by grind
 
 private theorem vdet_cross_p (p a b : Point64) : cross2 p a b = vdet p a b :=
   i_vdet_cross_id p.x p.y a.x a.y b.x b.y
@@ -160,14 +126,14 @@ private theorem vdet_opp_sign (p x y u : Point64) (hxne : x.x ≠ p.x ∨ x.y �
 
 private theorem vdet_eq_zero_of_eq2D (p x y : Point64) (h : x.eq2D y = true) :
     vdet p x y = 0 ∧ vdet p y x = 0 := by
-  have he := (s_eq2D_iff x y).mp h
+  have he := (pt64_eq2D_iff x y).mp h
   unfold vdet; rw [he.1, he.2, Int.mul_comm (y.y - p.y), Int.sub_self]; exact ⟨rfl, rfl⟩
 
 private theorem sameRay64_iff (p r u : Point64) :
     sameRay64 p r u = true ↔ vdet p r u = 0 ∧ 0 < vdot p r u := by
   unfold sameRay64
   rw [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, crossProductSign64_exact,
-    s_triSign_zero_iff, vdet_cross_p, vdot_eq_neg_dot2 r p u]
+    triSign_zero_iff, vdet_cross_p, vdot_eq_neg_dot2 r p u]
   exact ⟨fun h => ⟨h.1, Int.neg_pos_of_neg h.2⟩, fun h => ⟨h.1, Int.neg_pos.mp h.2⟩⟩
 
 private theorem rayStrictly_iff (p : Point64) (sec : SolidSector) (u : Point64) :
@@ -181,14 +147,14 @@ private theorem rayStrictly_iff (p : Point64) (sec : SolidSector) (u : Point64) 
   rw [crossProductSign64_exact, crossProductSign64_exact, crossProductSign64_exact,
     vdet_cross_l sec.prevPt p sec.nextPt, vdet_cross_l sec.prevPt p u, vdet_cross_p p sec.nextPt u]
   by_cases h1 : 0 < vdet p sec.nextPt sec.prevPt
-  · rw [ite_eq_left (s_triSign_gt0_iff.mpr h1), ite_eq_left h1, Bool.and_eq_true,
-      decide_eq_true_eq, decide_eq_true_eq, s_triSign_gt0_iff, s_triSign_gt0_iff]
-  · rw [ite_eq_right (mt s_triSign_gt0_iff.mp h1), ite_eq_right h1]
+  · rw [ite_eq_left (triSign_gt0_iff.mpr h1), ite_eq_left h1, Bool.and_eq_true,
+      decide_eq_true_eq, decide_eq_true_eq, triSign_gt0_iff, triSign_gt0_iff]
+  · rw [ite_eq_right (mt triSign_gt0_iff.mp h1), ite_eq_right h1]
     by_cases h2 : vdet p sec.nextPt sec.prevPt < 0
-    · rw [ite_eq_left (s_triSign_lt0_iff.mpr h2), ite_eq_left h2, Bool.or_eq_true,
-        decide_eq_true_eq, decide_eq_true_eq, s_triSign_gt0_iff, s_triSign_gt0_iff]
-    · rw [ite_eq_right (mt s_triSign_lt0_iff.mp h2), ite_eq_right h2, decide_eq_true_eq,
-        s_triSign_gt0_iff]
+    · rw [ite_eq_left (triSign_lt0_iff.mpr h2), ite_eq_left h2, Bool.or_eq_true,
+        decide_eq_true_eq, decide_eq_true_eq, triSign_gt0_iff, triSign_gt0_iff]
+    · rw [ite_eq_right (mt triSign_lt0_iff.mp h2), ite_eq_right h2, decide_eq_true_eq,
+        triSign_gt0_iff]
 
 private theorem rayStrictly_boundary_false (p : Point64) (sec : SolidSector) :
     rayStrictlyInSolidSector p sec sec.prevPt = false ∧
@@ -255,13 +221,13 @@ private theorem inOpenCorner_unified (p a b u : Point64) (isLeft : Bool)
       rw [ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true]
       by_cases hp : 0 < vdet p b a
       · have hne0 : (triSign (vdet p b a) == 0) = false :=
-          beq_false_of_ne (by rw [s_triSign_pos_iff.mpr hp]; exact d_false rfl)
+          beq_false_of_ne (by rw [triSign_eq_one_iff.mpr hp]; exact d_false rfl)
         rw [ite_eq_left hp, hne0, ite_eq_right Bool.false_ne_true, Bool.and_eq_true,
-          decide_eq_true_eq, decide_eq_true_eq, s_triSign_gt0_iff, s_triSign_gt0_iff]
+          decide_eq_true_eq, decide_eq_true_eq, triSign_gt0_iff, triSign_gt0_iff]
         exact ⟨fun h => ⟨h.2, h.1⟩, fun h => ⟨h.2, h.1⟩⟩
       · have h0 := Int.le_antisymm (Int.not_lt.mp hp) hge
         rw [ite_eq_right hp, h0, show triSign 0 = 0 from rfl, beq_self_eq_true,
-          ite_eq_left rfl, decide_eq_true_eq, s_triSign_gt0_iff]
+          ite_eq_left rfl, decide_eq_true_eq, triSign_gt0_iff]
         exact vdet_opp_sign p b a u hx0ne h0 (hopp h0)
     · dsimp only at hx0ne hge hopp ⊢
       rw [ite_eq_left rfl] at hx0ne hge hopp ⊢
@@ -270,16 +236,16 @@ private theorem inOpenCorner_unified (p a b u : Point64) (isLeft : Bool)
       by_cases hp : 0 < vdet p a b
       · have hneg : vdet p b a < 0 := by rw [vdet_swap p b a]; exact Int.neg_neg_of_pos hp
         have hne0 : (triSign (vdet p b a) == 0) = false :=
-          beq_false_of_ne (by rw [s_triSign_neg_iff.mpr hneg]; exact d_false rfl)
+          beq_false_of_ne (by rw [triSign_eq_neg_one_iff.mpr hneg]; exact d_false rfl)
         rw [ite_eq_left hp, hne0, ite_eq_right Bool.false_ne_true, Bool.and_eq_true,
-          decide_eq_true_eq, decide_eq_true_eq, s_triSign_lt0_iff, s_triSign_lt0_iff,
+          decide_eq_true_eq, decide_eq_true_eq, triSign_lt0_iff, triSign_lt0_iff,
           vdet_swap p u a, vdet_swap p b u]
         exact ⟨fun h => ⟨s_i_pos_of_neg_neg h.1, s_i_pos_of_neg_neg h.2⟩,
           fun h => ⟨Int.neg_neg_of_pos h.1, Int.neg_neg_of_pos h.2⟩⟩
       · have h0' := Int.le_antisymm (Int.not_lt.mp hp) hge
         have h0 : vdet p b a = 0 := by rw [vdet_swap p b a, h0', Int.neg_zero]
         rw [ite_eq_right hp, h0, show triSign 0 = 0 from rfl, beq_self_eq_true,
-          ite_eq_left rfl, decide_eq_true_eq, s_triSign_lt0_iff, vdet_swap p u a]
+          ite_eq_left rfl, decide_eq_true_eq, triSign_lt0_iff, vdet_swap p u a]
         exact ⟨s_i_pos_of_neg_neg, Int.neg_neg_of_pos⟩
 
 private theorem cornerInSector_unpack (pivot a b : Point64) (isLeft : Bool) (sec : SolidSector) :
@@ -684,22 +650,6 @@ private theorem eraseFirstNat_subset {x y : Nat} {l : List Nat} (h : y ∈ erase
       exact (List.mem_cons.mp h).elim (· ▸ List.mem_cons_self)
         (fun h2 => List.mem_cons_of_mem a (ih h2))
 
-private theorem arr_getElem!_modify {α : Type} [Inhabited α] (a : Array α) (i j : Nat)
-    (f : α → α) (hj : j < a.size) : (a.modify i f)[j]! = if i = j then f a[j]! else a[j]! := by
-  rw [getElem!_pos _ j (by rw [Array.size_modify]; exact hj), Array.getElem_modify]
-  by_cases h : i = j
-  · subst h; rw [ite_eq_left rfl, ite_eq_left rfl, ← getElem!_pos a i hj]
-  · rw [ite_eq_right h, ite_eq_right h, ← getElem!_pos a j hj]
-
-private theorem arr_getElem!_set! {α : Type} [Inhabited α] (a : Array α) (i j : Nat) (v : α)
-    (hi : i < a.size) (hj : j < a.size) : (a.set! i v)[j]! = if i = j then v else a[j]! := by
-  rw [Array.set!_eq_setIfInBounds,
-    getElem!_pos _ j (by rw [Array.size_setIfInBounds]; exact hj)]
-  simp only [Array.setIfInBounds, hi, ↓reduceDIte]
-  by_cases h : i = j
-  · subst h; rw [Array.getElem_set_self, ite_eq_left rfl]
-  · rw [Array.getElem_set_ne hi hj h, ite_eq_right h, ← getElem!_pos a j hj]
-
 private theorem evalSplitCand256_some (st : FixupState) (cv teIdx v te : Nat) (ex : Bool)
     (h : evalSplitCand256 st cv teIdx = some (v, te, ex)) :
     v = cv ∧ te = teIdx ∧ v ≠ st.edges[te]!.vB ∧ v ≠ st.edges[te]!.vT ∧
@@ -802,20 +752,20 @@ private theorem fixup_ve4_get (ve : Array (List Nat)) (vT v teIdx newIdx : Nat)
   have hs2 : ((ve.modify vT (eraseFirstNat teIdx)).modify v (teIdx :: ·)).size = ve.size := by
     rw [Array.size_modify, Array.size_modify]
   have hs1 : (ve.modify vT (eraseFirstNat teIdx)).size = ve.size := Array.size_modify
-  rw [arr_getElem!_modify _ vT u _ (hs3.symm ▸ hu)]
+  rw [arr_getElem!_modify_eq _ vT u _ (hs3.symm ▸ hu)]
   by_cases c1 : u = vT
   · rw [ite_eq_left c1.symm, ite_eq_left c1, c1,
-      arr_getElem!_modify _ v vT _ (hs2.symm ▸ c1 ▸ hu), ite_eq_right hvNeT,
-      arr_getElem!_modify _ v vT _ (hs1.symm ▸ c1 ▸ hu), ite_eq_right hvNeT,
-      arr_getElem!_modify _ vT vT _ (c1 ▸ hu), ite_eq_left rfl]
-  · rw [ite_eq_right (Ne.symm c1), ite_eq_right c1, arr_getElem!_modify _ v u _ (hs2.symm ▸ hu)]
+      arr_getElem!_modify_eq _ v vT _ (hs2.symm ▸ c1 ▸ hu), ite_eq_right hvNeT,
+      arr_getElem!_modify_eq _ v vT _ (hs1.symm ▸ c1 ▸ hu), ite_eq_right hvNeT,
+      arr_getElem!_modify_eq _ vT vT _ (c1 ▸ hu), ite_eq_left rfl]
+  · rw [ite_eq_right (Ne.symm c1), ite_eq_right c1, arr_getElem!_modify_eq _ v u _ (hs2.symm ▸ hu)]
     by_cases c2 : u = v
     · rw [ite_eq_left c2.symm, ite_eq_left c2, c2,
-        arr_getElem!_modify _ v v _ (hs1.symm ▸ c2 ▸ hu), ite_eq_left rfl,
-        arr_getElem!_modify _ vT v _ (c2 ▸ hu), ite_eq_right hvNeT.symm]
+        arr_getElem!_modify_eq _ v v _ (hs1.symm ▸ c2 ▸ hu), ite_eq_left rfl,
+        arr_getElem!_modify_eq _ vT v _ (c2 ▸ hu), ite_eq_right hvNeT.symm]
     · rw [ite_eq_right (Ne.symm c2), ite_eq_right c2,
-        arr_getElem!_modify _ v u _ (hs1.symm ▸ hu), ite_eq_right (Ne.symm c2),
-        arr_getElem!_modify _ vT u _ hu, ite_eq_right (Ne.symm c1)]
+        arr_getElem!_modify_eq _ v u _ (hs1.symm ▸ hu), ite_eq_right (Ne.symm c2),
+        arr_getElem!_modify_eq _ vT u _ hu, ite_eq_right (Ne.symm c1)]
 
 private theorem fixup_edges_size (edges : Array FixupEdge) (teIdx : Nat) (eUp eNw : FixupEdge) :
     ((edges.set! teIdx eUp).push eNw).size = edges.size + 1 := by
@@ -834,7 +784,7 @@ private theorem fixup_edges_get (edges : Array FixupEdge) (teIdx : Nat) (eUp eNw
     have hei0 := Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hei) h1
     have hlt : ei < (edges.set! teIdx eUp).size := hsz.symm ▸ hei0
     rw [getElem!_pos _ ei (hszp.symm ▸ hei), Array.getElem_push_lt hlt, ← getElem!_pos _ ei hlt,
-      arr_getElem!_set! _ teIdx ei eUp hte hei0]
+      arr_getElem!_set!_eq _ teIdx ei eUp hte hei0]
     by_cases h2 : ei = teIdx
     · rw [ite_eq_left h2.symm, ite_eq_left h2]
     · rw [ite_eq_right (Ne.symm h2), ite_eq_right h2]
@@ -979,7 +929,8 @@ private theorem fixupSplitBody_spec (st : FixupState) (v teIdx : Nat)
         (pB.y.toInt == pv.y.toInt && pT.y.toInt == pv.y.toInt)) = true
       rw [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, beq_iff_eq, decide_eq_true_eq]; exact hclr
     change (if clearLM = true then st.innerLM.set! v false else st.innerLM)[v]! = false
-    rw [ite_eq_left hclrB, arr_getElem!_set! _ v v false (hSzLM.symm ▸ hv_lt) (hSzLM.symm ▸ hv_lt),
+    rw [ite_eq_left hclrB,
+      arr_getElem!_set!_eq _ v v false (hSzLM.symm ▸ hv_lt) (hSzLM.symm ▸ hv_lt),
       ite_eq_left rfl]
 
 private theorem findFirstCrossingPair_none_spec (st : FixupState)

@@ -37,27 +37,23 @@ open LeanQbe.T.Examples.Clipper2.Ref
 
 /-! ## 0. Pure `Int` / `Rat` / `Int64` Micro-Kit -/
 
-private theorem mm_i_add_neg (a : Int) : a + -a = 0 := by rw [← Int.sub_eq_add_neg, Int.sub_self]
-private theorem mm_i_add4 (a b c d : Int) : (a + b) + (c + d) = (a + c) + (b + d) := by
-  rw [Int.add_assoc a b, Int.add_left_comm b c d, ← Int.add_assoc a c]
-
 private theorem mm_i_edge_yx (x1 y1 x2 y2 : Int) :
     (y1 + y2) * (x1 - x2) = (x1 * y2 - x2 * y1) + (x1 * y1 - x2 * y2) := by
   rw [Int.add_mul, Int.mul_sub, Int.mul_sub, Int.mul_comm y1 x1, Int.mul_comm y1 x2,
     Int.mul_comm y2 x1, Int.mul_comm y2 x2, Int.sub_eq_add_neg, Int.sub_eq_add_neg,
-    Int.sub_eq_add_neg, Int.sub_eq_add_neg, Int.add_comm (x1 * y1), mm_i_add4,
+    Int.sub_eq_add_neg, Int.sub_eq_add_neg, Int.add_comm (x1 * y1), i_add4,
     Int.add_comm (-(x2 * y1))]
 
 private theorem mm_i_edge_xy (x1 y1 x2 y2 : Int) :
     (x1 + x2) * (y2 - y1) = (x1 * y2 - x2 * y1) - (x1 * y1 - x2 * y2) := by
   rw [Int.add_mul, Int.mul_sub, Int.mul_sub, Int.sub_eq_add_neg, Int.sub_eq_add_neg,
     Int.sub_eq_add_neg, Int.sub_eq_add_neg, Int.sub_eq_add_neg, Int.neg_add, Int.neg_neg,
-    mm_i_add4, Int.add_comm (-(x1 * y1)) (-(x2 * y1)), mm_i_add4, Int.add_comm (x2 * y2)]
+    i_add4, Int.add_comm (-(x1 * y1)) (-(x2 * y1)), i_add4, Int.add_comm (x2 * y2)]
 
 private theorem mm_i_sum_yx (c1 c2 c3 c4 pa pb pc pd : Int) :
     (c4 + (pd - pa)) + (c1 + (pa - pb)) + (c2 + (pb - pc)) + (c3 + (pc - pd)) =
       c1 + c2 + c3 + c4 := by
-  rw [mm_i_add4 c4, mm_i_add4 (c4 + c1), mm_i_add4 (c4 + c1 + c2),
+  rw [i_add4 c4, i_add4 (c4 + c1), i_add4 (c4 + c1 + c2),
     i_sub_add_sub pd pb pa, i_sub_add_sub pd pc pb, i_sub_add_sub pd pd pc, Int.sub_self,
     Int.add_zero, Int.add_assoc c4 c1, Int.add_assoc c4 (c1 + c2), Int.add_comm c4]
 
@@ -69,7 +65,7 @@ private theorem mm_i_sum_xy (c1 c2 c3 c4 pa pb pc pd : Int) :
   generalize pa - pb = d1 at ht ⊢; generalize pb - pc = d2 at ht ⊢
   generalize pc - pd = d3 at ht ⊢; generalize pd - pa = d4 at ht ⊢
   simp only [Int.sub_eq_add_neg]
-  rw [mm_i_add4 c1, mm_i_add4 (c1 + c2), mm_i_add4 (c1 + c2 + c3),
+  rw [i_add4 c1, i_add4 (c1 + c2), i_add4 (c1 + c2 + c3),
     ← Int.neg_add, ← Int.neg_add, ← Int.neg_add, ht, Int.neg_zero, Int.add_zero]
 
 private theorem area2Spec_quad (a b c d : Point64) :
@@ -107,11 +103,11 @@ private theorem mm_i_para_core (ax bx cx dx dy1 dy2 : Int) :
   generalize (cx + dx) * dy1 = w; generalize (dx + ax) * dy2 = z
   simp only [Int.sub_eq_add_neg]
   rw [Int.add_assoc u v (-w), Int.add_comm u (v + -w), Int.add_assoc (v + -w) u (-z),
-    Int.add_comm u (-z), mm_i_add4 v (-w) (-z) u, Int.add_comm (-w) u]
+    Int.add_comm u (-z), i_add4 v (-w) (-z) u, Int.add_comm (-w) u]
 
 private theorem mm_i_add_sub_cancel_r (a b c : Int) : (a + c) - (b + c) = a - b := by
   rw [Int.sub_eq_add_neg, Int.neg_add, Int.add_assoc a c, Int.add_left_comm c (-b) (-c),
-    mm_i_add_neg, Int.add_zero, ← Int.sub_eq_add_neg]
+    i_add_neg_self, Int.add_zero, ← Int.sub_eq_add_neg]
 
 private theorem mm_i_add_sub_cancel_l (a b c : Int) : (c + a) - (c + b) = a - b := by
   rw [Int.add_comm c a, Int.add_comm c b, mm_i_add_sub_cancel_r]
@@ -132,21 +128,17 @@ private theorem quadArea2_parallelogram (px0 py0 px1 py1 qx0 qy0 qx1 qy1 s : Int
   rw [hdy1, hdy2, hdy3, hdy4, mm_i_para_core]
   have hx1 : (px1 + s * qx0 + (px1 + s * qx1)) - (px0 + s * qx1 + (px0 + s * qx0)) =
       2 * (px1 - px0) := by
-    rw [mm_i_add4 px1, mm_i_add4 px0, Int.add_comm (s * qx1), mm_i_add_sub_cancel_r,
-      Int.two_mul, Int.sub_eq_add_neg, Int.sub_eq_add_neg, Int.neg_add, mm_i_add4]
+    rw [i_add4 px1, i_add4 px0, Int.add_comm (s * qx1), mm_i_add_sub_cancel_r,
+      Int.two_mul, Int.sub_eq_add_neg, Int.sub_eq_add_neg, Int.neg_add, i_add4]
   have hx2 : (px0 + s * qx0 + (px1 + s * qx0)) - (px1 + s * qx1 + (px0 + s * qx1)) =
       -(2 * s * (qx1 - qx0)) := by
-    rw [mm_i_add4 px0, mm_i_add4 px1, Int.add_comm px1 px0, mm_i_add_sub_cancel_l,
+    rw [i_add4 px0, i_add4 px1, Int.add_comm px1 px0, mm_i_add_sub_cancel_l,
       ← Int.two_mul, ← Int.two_mul, ← Int.mul_assoc, ← Int.mul_assoc, ← Int.mul_sub,
       ← Int.mul_neg, Int.neg_sub]
   rw [hx1, hx2, Int.neg_mul, ← Int.sub_eq_add_neg, Int.mul_assoc 2 (px1 - px0),
     Int.mul_left_comm (px1 - px0) s, ← Int.mul_assoc 2 s,
     Int.mul_assoc (2 * s) (qx1 - qx0), Int.mul_comm (qx1 - qx0) (py1 - py0), ← Int.mul_sub]
 
-private theorem mm_r_sub_add_cancel (a b : Rat) : a - b + b = a := by
-  rw [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero]
-private theorem mm_r_add4 (a b c d : Rat) : (a + b) + (c + d) = (a + c) + (b + d) := by
-  rw [Rat.add_assoc a b, Rat.add_left_comm b c d, ← Rat.add_assoc a c]
 private theorem mm_r_add4_rev (a b c d : Rat) : a + b + c + d = d + c + b + a := by
   rw [Rat.add_assoc a b c, Rat.add_comm a (b + c), Rat.add_comm b c, Rat.add_comm (c + b + a) d,
     ← Rat.add_assoc d (c + b) a, ← Rat.add_assoc d c b]
@@ -170,7 +162,7 @@ private theorem mm_r_quad_affine_add {wA wB wC wD : Rat} (hsum : wA + wB + wC + 
       ((1 - (wC + wD)) * q0 + (wC + wD) * q1) := by
   rw [← mm_r_sum4_ad hsum, ← mm_r_sum4_ab hsum, Rat.mul_add, Rat.mul_add, Rat.mul_add, Rat.mul_add,
     Rat.add_mul, Rat.add_mul, Rat.add_mul, Rat.add_mul]
-  rw [mm_r_add4 (wA * p0), mm_r_add4 (wA * p0 + wB * p1), mm_r_add4 (wA * p0 + wB * p1 + wC * p1)]
+  rw [rat_add4 (wA * p0), rat_add4 (wA * p0 + wB * p1), rat_add4 (wA * p0 + wB * p1 + wC * p1)]
   congr 1
   · rw [Rat.add_assoc (wA * p0), Rat.add_comm (wA * p0), Rat.add_assoc (wB * p1 + wC * p1),
       Rat.add_comm (wB * p1 + wC * p1)]
@@ -194,9 +186,6 @@ private theorem ma_natAbs_le_iff {z : Int} {m : Nat} :
     · exact Int.ofNat_le.mp (Int.natAbs_of_nonneg hn ▸ hhi)
     · have h1 := Int.neg_le_neg hlo; rw [Int.neg_neg] at h1
       exact Int.ofNat_le.mp (Int.ofNat_natAbs_of_nonpos (Int.le_of_lt (Int.not_le.mp hn)) ▸ h1)
-
-private theorem ma_i64_natAbs_le (a : Int64) : a.toInt.natAbs ≤ 2^63 :=
-  ma_natAbs_le_iff.mpr ⟨a.le_toInt, Int.le_of_lt a.toInt_lt⟩
 
 private theorem minCoordI64_toInt : minCoordI64.toInt = MIN_COORD := by
   unfold minCoordI64 MIN_COORD MAX_COORD
@@ -254,7 +243,7 @@ private theorem ma_triSign_neg_iff (z : Int) (isSum : Bool) :
       have hpos : 0 < 2 * z := Int.mul_pos (by decide) hgt
       exact ⟨fun h => absurd h (by decide), fun h => absurd h (Int.not_lt.mpr (Int.le_of_lt hpos))⟩
 
-private theorem ma_edge_idx_lt {n k : Nat} {isClosed : Bool} (hn : 0 < n)
+public theorem ma_edge_idx_lt {n k : Nat} {isClosed : Bool} (hn : 0 < n)
     (hk : k < n - (if isClosed then 0 else 1)) :
     let delta := if isClosed then 0 else 1
     let initG := if isClosed then n - 1 else 0
@@ -281,7 +270,7 @@ private theorem ma_edge_idx_lt {n k : Nat} {isClosed : Bool} (hn : 0 < n)
     · rw [ite_eq_right (by rw [beq_false_of_ne hk0]; decide)]
       exact Nat.lt_of_le_of_lt (Nat.sub_le k 1) hk
 
-private theorem ma_pat_idx_lt {n j : Nat} (hj : j < n) :
+public theorem ma_pat_idx_lt {n j : Nat} (hj : j < n) :
     (if j == 0 then n - 1 else j - 1) < n := by
   have hn : 0 < n := Nat.lt_of_le_of_lt (Nat.zero_le j) hj
   by_cases hj0 : j = 0
@@ -586,13 +575,13 @@ private theorem orientMinkQuad_geom_cover (isSum : Bool) (pg pi qh qj : Point64)
   let wC : Rat := u * v
   let wD : Rat := ((1 : Rat) - u) * v
   have hwBC : wB + wC = u := by
-    dsimp only [wB, wC]; rw [← Rat.mul_add, mm_r_sub_add_cancel, Rat.mul_one]
+    dsimp only [wB, wC]; rw [← Rat.mul_add, rat_sub_add_cancel, Rat.mul_one]
   have hwCD : wC + wD = v := by
-    dsimp only [wC, wD]; rw [← Rat.add_mul, Rat.add_comm u, mm_r_sub_add_cancel, Rat.one_mul]
+    dsimp only [wC, wD]; rw [← Rat.add_mul, Rat.add_comm u, rat_sub_add_cancel, Rat.one_mul]
   have hsum : wA + wB + wC + wD = 1 := by
     have hwAB : wA + wB = 1 - v := by
-      dsimp only [wA, wB]; rw [← Rat.add_mul, mm_r_sub_add_cancel, Rat.one_mul]
-    rw [hwAB, Rat.add_assoc, hwCD, mm_r_sub_add_cancel]
+      dsimp only [wA, wB]; rw [← Rat.add_mul, rat_sub_add_cancel, Rat.one_mul]
+    rw [hwAB, Rat.add_assoc, hwCD, rat_sub_add_cancel]
   have hbase : ptInQuadConvexHullQ
       (if isSum then addPtQ (lerpPtQ (pt64ToQ pg) (pt64ToQ pi) u)
           (lerpPtQ (pt64ToQ qh) (pt64ToQ qj) v)
@@ -750,7 +739,8 @@ theorem sumOkI64_iff (a b : Int64) :
   rw [hm1, Int.mul_neg, Int.mul_one] at hb_i
   have hbound : (mulSigned64 a 1).magNat + (mulSigned64 b (-1)).magNat < 2^128 := by
     rw [ha_m, hb_m]
-    exact Nat.lt_of_le_of_lt (Nat.add_le_add (ma_i64_natAbs_le a) (ma_i64_natAbs_le b)) (by decide)
+    exact Nat.lt_of_le_of_lt (Nat.add_le_add (i64_natAbs_le_pow63 a) (i64_natAbs_le_pow63 b))
+      (by decide)
   rcases subSigned128_exact _ _ ha_s ha_z hb_s hb_z hbound with ⟨_, hs_m, _, _⟩
   rw [ha_i, hb_i, Int.sub_neg] at hs_m
   dsimp only
