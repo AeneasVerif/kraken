@@ -282,10 +282,10 @@ the second. -/
 
 /-! A legacy `pclmulqdq` faults on a memory operand that is not 16-byte aligned, and the VEX form does not. -/
 
-#guard match runAvx (w := .W128) (.pclmulqdq (.avx (.xmm .mm0)) at0x1008 (.int64 0)) with
+#guard match runAvx (w := .W128) (.pclmulqdq none (.avx (.xmm .mm0)) at0x1008 (.int64 0)) with
   | .gp_unaligned addr bytes => addr == 0x1008 && bytes == 16
   | _ => false
-#guard match runAvx (w := .W128) (.vpclmulqdq (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008 (.int64 0)) with
+#guard match runAvx (w := .W128) (.pclmulqdq (some (.avx (.xmm .mm0))) (.avx (.xmm .mm1)) at0x1008 (.int64 0)) with
   | .require_read_access .. => true
   | _ => false
 

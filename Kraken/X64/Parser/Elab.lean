@@ -654,11 +654,10 @@ def elabBmi2ShiftOp : String → TermElabM Expr
 /-- The `AvxOperation` constructor of an `x64_avx_imm_op`. -/
 def elabAvxImmOp (stx : TSyntax `x64_avx_imm_op) : TermElabM Expr := withRef stx do
   match stx with
-  | `(x64_avx_imm_op| pshufd)    => pure (mkConst ``AvxOperation.pshufd)
-  | `(x64_avx_imm_op| palignr)   => pure (mkConst ``AvxOperation.palignr)
-  | `(x64_avx_imm_op| pblendw)   => pure (mkConst ``AvxOperation.pblendw)
-  | `(x64_avx_imm_op| pclmulqdq) => pure (mkConst ``AvxOperation.pclmulqdq)
-  | _                            => throwError "invalid AVX immediate mnemonic"
+  | `(x64_avx_imm_op| pshufd)  => pure (mkConst ``AvxOperation.pshufd)
+  | `(x64_avx_imm_op| palignr) => pure (mkConst ``AvxOperation.palignr)
+  | `(x64_avx_imm_op| pblendw) => pure (mkConst ``AvxOperation.pblendw)
+  | _                          => throwError "invalid AVX immediate mnemonic"
 
 /-- Split a lane-suffixed packed mnemonic into its `(stem, laneWidth)` pair. The suffix of an unpack
     mnemonic is the lane width, then that of a pair of lanes (`bw`, `wd`, `dq`, `qdq`). -/
@@ -718,7 +717,6 @@ def elabAvx3ImmOp (stx : TSyntax `x64_avx3_imm_op) : TermElabM Expr := withRef s
   match stx with
   | `(x64_avx3_imm_op| vpternlogd) => pure (mkConst ``AvxOperation.vpternlogd)
   | `(x64_avx3_imm_op| vshufps)    => pure (mkConst ``AvxOperation.vshufps)
-  | `(x64_avx3_imm_op| vpclmulqdq) => pure (mkConst ``AvxOperation.vpclmulqdq)
   | _                              => throwError "invalid AVX 3-operand immediate mnemonic"
 
 /-- Elaborate the destination and the two sources of a 3-operand `AvxOperation` into its arguments
@@ -894,6 +892,13 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
     mkAvxInstr do
       let mk ← elabAvx3Op op
       mkAppWidth mk (← elabAvx3Operands src2 src1 dst)
+  | `(x64_instr| pclmulqdq $imm:x64_imm, $src:x64_avx_operand, $dst:x64_avx_operand) =>
+    mkAvxInstr do
+      let imm ← elabImm imm
+      let src ← elabAvxRegOrMem src
+      let dst ← elabAvxRegOrMem dst
+      let noDst ← mkNone (← mkAppWidth (mkConst ``AvxRegOrMem))
+      mkAppWidth (mkConst ``AvxOperation.pclmulqdq) #[noDst, dst, src, imm]
   | `(x64_instr| $op:x64_avx_imm_op $imm:x64_imm, $src:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr do
       let mk ← elabAvxImmOp op
@@ -942,6 +947,13 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
   | `(x64_instr| vperm2i128 $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr (width? := some .W256) do
       mkAvx3ImmOp (mkConst ``AvxOperation.vperm2i128) imm src2 src1 dst
+  | `(x64_instr| vpclmulqdq $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
+    mkAvxInstr do
+      let imm ← elabImm imm
+      let src2 ← elabAvxRegOrMem src2
+      let src1 ← elabAvxRegOrMem src1
+      let dst ← mkSome (← mkAppWidth (mkConst ``AvxRegOrMem)) (← elabAvxRegOrMem dst)
+      mkAppWidth (mkConst ``AvxOperation.pclmulqdq) #[dst, src1, src2, imm]
   | `(x64_instr| $op:x64_avx3_imm_op $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr do
       mkAvx3ImmOp (← elabAvx3ImmOp op) imm src2 src1 dst

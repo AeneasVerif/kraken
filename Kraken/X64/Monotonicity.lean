@@ -130,7 +130,7 @@ theorem AvxOperation.interp_mono [address_size : AddressSize] {w} (i : AvxOperat
     (hb : ∀ l ∈ i.usedLabels, (L₁.label? l).isSome) (p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) :
     @AvxOperation.interp L₁ _ w i p s next = @AvxOperation.interp L₂ _ w i p s next := by
-  cases i <;>
+  cases i <;> (try cases ‹Option (AvxDst w)›) <;>
     simp (disch := first
         | exact fun (l : Label) hl => hb l (by simp [AvxOperation.usedLabels, hl])) only
       [AvxOperation.interp, ConstExpr.interp!_mono hL, RegOrMem.interp_mono hL,
