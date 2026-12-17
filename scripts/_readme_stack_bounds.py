@@ -451,11 +451,11 @@ def check_readme_stack_bounds(
     stack_col_idx: int | None = None
     prev_table_cells: list[str] | None = None
     _table_dual_re = re.compile(
-        r"`?(?:≤\s*)?([0-9][0-9,]*)\s*B`?(?:\s*\(?(?:x(?:86-)?64)\)?|\s+x(?:86-)?64)?\s*/\s*"
-        r"`?(?:≤\s*)?([0-9][0-9,]*)\s*B`?(?:\s*\(?(?:arm64|aarch64)\)?|\s+(?:arm64|aarch64))?",
+        r"`?(?:(?:≤|<=)\s*)?([0-9][0-9,]*)\s*B`?(?:\s*\(?(?:x(?:86-)?64)\)?|\s+x(?:86-)?64)?\s*/\s*"
+        r"`?(?:(?:≤|<=)\s*)?([0-9][0-9,]*)\s*B`?(?:\s*\(?(?:arm64|aarch64)\)?|\s+(?:arm64|aarch64))?",
         re.IGNORECASE,
     )
-    _table_single_re = re.compile(r"(`?[≤<≥>]?\s*`?)([0-9][0-9,]*)\s*B`?")
+    _table_single_re = re.compile(r"(`?(?:<=|>=|[≤<≥>])?\s*`?)([0-9][0-9,]*)\s*B`?")
     for _start_ln, block_text, offsets in _iter_readme_stack_blocks(readme_text):
         is_table_row = block_text.startswith("|")
         if not is_table_row:
@@ -569,7 +569,7 @@ def check_readme_stack_bounds(
                             )
                         continue
                     m_ts = _table_single_re.search(scell)
-                    if m_ts and (is_le_only or x64_exp == arm_exp or mod_stem == "CecHybrid"):
+                    if m_ts:
                         has_ineq = any(ch in m_ts.group(1) for ch in "≤<≥>")
                         if not (has_ineq and not is_le_only):
                             got = int(m_ts.group(2).replace(",", ""))
