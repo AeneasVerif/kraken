@@ -15,7 +15,8 @@ all: $(BUILD_DIR)/brep_exact_core.o $(BUILD_DIR)/brep_profiles.o $(BUILD_DIR)/br
 $(BUILD_DIR)/brep_exact_core.o: brep_exact_core.c brep_exact_core.h brep_tier0_proto.h \
   brep_bsp3d_proto.h brep_bsp3d_fastpath.inc brep_poly_bool_total_proto.h \
   brep_poly_bool_total_live.inc brep_analytic_total_proto.h \
-  brep_analytic_total_live.inc brep_step_v2_proto.h brep_step_v2_live.inc \
+  brep_analytic_total_live.inc brep_quadric_csg_prod_proto.h \
+  brep_quadric_csg_prod_live.inc brep_step_v2_proto.h brep_step_v2_live.inc \
   brep_cert_live_bridge.inc brep_cert_live_alg.inc brep_cert_live_alg_cross.inc \
   brep_cert_live_uv.inc brep_cert_live_bvh.inc brep_cert_live_rays.inc \
   brep_superpowers_certs_proto.h

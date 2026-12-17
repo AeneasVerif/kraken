@@ -17,11 +17,19 @@
 void brep_x64_stats_record(BrepCtx *ctx, u32 fn_id, u32 mod_id) {
     if (!ctx) return;
     ctx->stat_verified_x64_calls++;
-    if (fn_id < 64u && fn_id < BREP_X64_FN_TOTAL) {
-        u64 bit = 1ULL << fn_id;
-        if ((ctx->x64_stats.fn_mask & bit) == 0ULL) {
-            ctx->x64_stats.fn_mask |= bit;
-            ctx->x64_stats.distinct_fns++;
+    if (fn_id < BREP_X64_FN_TOTAL) {
+        if (fn_id < 64u) {
+            u64 bit = 1ULL << fn_id;
+            if ((ctx->x64_stats.fn_mask & bit) == 0ULL) {
+                ctx->x64_stats.fn_mask |= bit;
+                ctx->x64_stats.distinct_fns++;
+            }
+        } else if (fn_id < 128u) {
+            u64 bit = 1ULL << (fn_id - 64u);
+            if ((ctx->x64_stats.fn_mask_hi & bit) == 0ULL) {
+                ctx->x64_stats.fn_mask_hi |= bit;
+                ctx->x64_stats.distinct_fns++;
+            }
         }
     }
     switch (mod_id) {
@@ -41,13 +49,14 @@ void brep_x64_stats_record(BrepCtx *ctx, u32 fn_id, u32 mod_id) {
         case BREP_X64_MOD_POLY_BOOL_TOTAL: ctx->x64_stats.pbt_calls++; break;
         case BREP_X64_MOD_PROFILE_PROD:    ctx->x64_stats.profile_prod_calls++; break;
         case BREP_X64_MOD_ANALYTIC_TOTAL:  ctx->x64_stats.analytic_total_calls++; break;
+        case BREP_X64_MOD_QUADRIC_CSG_PROD: ctx->x64_stats.qcsg_prod_calls++; break;
         default: break;
     }
 }
 
 u32 brep_x64_stats_distinct(const BrepX64CallStats *st) {
     if (!st) return 0u;
-    return (u32)__builtin_popcountll(st->fn_mask);
+    return (u32)(__builtin_popcountll(st->fn_mask) + __builtin_popcountll(st->fn_mask_hi));
 }
 
 u64 brep_x64_stats_total(const BrepX64CallStats *st) {
@@ -56,7 +65,7 @@ u64 brep_x64_stats_total(const BrepX64CallStats *st) {
            st->quadric_mode_b + st->uv_arrange + st->shell_export + st->toponame +
            st->bsp3d_calls + st->step_export_v2_calls + st->step_verify_x64_calls +
            st->xform_prod_calls + st->mink_prod_calls + st->pbt_calls + st->profile_prod_calls +
-           st->analytic_total_calls;
+           st->analytic_total_calls + st->qcsg_prod_calls;
 }
 
 void brep_x64_stats_merge(BrepX64CallStats *dst, const BrepX64CallStats *src) {
@@ -77,15 +86,17 @@ void brep_x64_stats_merge(BrepX64CallStats *dst, const BrepX64CallStats *src) {
     dst->pbt_calls             += src->pbt_calls;
     dst->profile_prod_calls    += src->profile_prod_calls;
     dst->analytic_total_calls  += src->analytic_total_calls;
+    dst->qcsg_prod_calls       += src->qcsg_prod_calls;
     dst->fn_mask               |= src->fn_mask;
-    dst->distinct_fns           = (u32)__builtin_popcountll(dst->fn_mask);
+    dst->fn_mask_hi            |= src->fn_mask_hi;
+    dst->distinct_fns           = brep_x64_stats_distinct(dst);
 }
 
 void brep_x64_stats_snprint(const BrepX64CallStats *st, char *buf, size_t sz) {
     if (!buf || sz == 0) return;
     if (!st) { buf[0] = '\0'; return; }
     snprintf(buf, sz,
-             "distinct=%u/%u total=%llu [tier0=%llu cond1=%llu certv2=%llu pif=%llu modeB=%llu uv=%llu export=%llu topo=%llu bsp3d=%llu stepv2=%llu stepv=%llu xform=%llu minkp=%llu pbt=%llu prof=%llu atotal=%llu]",
+             "distinct=%u/%u total=%llu [tier0=%llu cond1=%llu certv2=%llu pif=%llu modeB=%llu uv=%llu export=%llu topo=%llu bsp3d=%llu stepv2=%llu stepv=%llu xform=%llu minkp=%llu pbt=%llu prof=%llu atotal=%llu qcsgp=%llu]",
              brep_x64_stats_distinct(st),
              (unsigned)BREP_X64_FN_TOTAL,
              (unsigned long long)brep_x64_stats_total(st),
@@ -104,7 +115,8 @@ void brep_x64_stats_snprint(const BrepX64CallStats *st, char *buf, size_t sz) {
              (unsigned long long)st->mink_prod_calls,
              (unsigned long long)st->pbt_calls,
              (unsigned long long)st->profile_prod_calls,
-             (unsigned long long)st->analytic_total_calls);
+             (unsigned long long)st->analytic_total_calls,
+             (unsigned long long)st->qcsg_prod_calls);
 }
 
 #ifdef BREP_LINK_VERIFIED_X64
@@ -112,11 +124,19 @@ static void x64_stats_record_rep(BrepCtx *ctx, BrepCertReport *rep, u32 fn_id, u
     if (ctx) brep_x64_stats_record(ctx, fn_id, mod_id);
     if (rep) {
         rep->verified_x64_calls++;
-        if (fn_id < 64u && fn_id < BREP_X64_FN_TOTAL) {
-            u64 bit = 1ULL << fn_id;
-            if ((rep->x64_stats.fn_mask & bit) == 0ULL) {
-                rep->x64_stats.fn_mask |= bit;
-                rep->x64_stats.distinct_fns++;
+        if (fn_id < BREP_X64_FN_TOTAL) {
+            if (fn_id < 64u) {
+                u64 bit = 1ULL << fn_id;
+                if ((rep->x64_stats.fn_mask & bit) == 0ULL) {
+                    rep->x64_stats.fn_mask |= bit;
+                    rep->x64_stats.distinct_fns++;
+                }
+            } else if (fn_id < 128u) {
+                u64 bit = 1ULL << (fn_id - 64u);
+                if ((rep->x64_stats.fn_mask_hi & bit) == 0ULL) {
+                    rep->x64_stats.fn_mask_hi |= bit;
+                    rep->x64_stats.distinct_fns++;
+                }
             }
         }
         switch (mod_id) {
@@ -136,6 +156,7 @@ static void x64_stats_record_rep(BrepCtx *ctx, BrepCertReport *rep, u32 fn_id, u
             case BREP_X64_MOD_POLY_BOOL_TOTAL: rep->x64_stats.pbt_calls++; break;
             case BREP_X64_MOD_PROFILE_PROD:    rep->x64_stats.profile_prod_calls++; break;
             case BREP_X64_MOD_ANALYTIC_TOTAL:  rep->x64_stats.analytic_total_calls++; break;
+            case BREP_X64_MOD_QUADRIC_CSG_PROD: rep->x64_stats.qcsg_prod_calls++; break;
             default: break;
         }
     }
@@ -17286,6 +17307,7 @@ static bool cert_verify_merged_coplanar_face(const BrepShell *shC,
 #include "brep_bsp3d_fastpath.inc"
 #include "brep_poly_bool_total_live.inc"
 #include "brep_analytic_total_live.inc"
+#include "brep_quadric_csg_prod_live.inc"
 
 /* ---------- Top-Level Regularized Boolean Execution (brep_boolean_exec) ---------- */
 u64 brep_boolean_exec(BrepCtx *ctx, BrepShell *out_shell, BrepBoolWitness *wit_out,
@@ -17407,6 +17429,9 @@ u64 brep_boolean_exec(BrepCtx *ctx, BrepShell *out_shell, BrepBoolWitness *wit_o
         brep_shell_finalize_ctx(ctx, &liftB);
         pB = &liftB;
     }
+
+    /* 2a. Track T2a live verified x86-64 analytic SSI classification & witness sign checks */
+    qcsg_live_classify_and_verify_curved_pair(ctx, pA, pB, cand_pairs, n_cand_pairs);
 
     boolean_process_side(ctx, out_shell, wit_out, pA, pB, 0, op_flags, cand_pairs, n_cand_pairs);
     boolean_process_side(ctx, out_shell, wit_out, pB, pA, 1, op_flags, cand_pairs, n_cand_pairs);
