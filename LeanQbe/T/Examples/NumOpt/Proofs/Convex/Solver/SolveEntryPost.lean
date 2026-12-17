@@ -119,7 +119,26 @@ private theorem epilogue_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         dsimp only; rw [← hPDef, ← hCDef, ← hSDef, hStF]
         unfold OpaqueFrame at *; dsimp only [stWords] at *; framecalc)
 
-private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+public abbrev PostSolveInvGen (workPtr auxPtr probPtrW cfgPtrW stPtrW : BitVec 64)
+    (ab : List UInt8) (ps : BwenProbStruct) (pbP : ProbBufs) (cfg : BwenVsolvCfgStruct)
+    (R RprobTail Rtail : Mem 64 → Prop)
+    (Conv : UnifiedProb → BitVec 64 → Nat → List (BitVec 64) → Prop)
+    (finalCert : Bool) (m : Mem 64) : Prop :=
+  let n := ps.n.toNat; let p := ps.p.toNat; let ng := ps.nGroups.toNat
+  ∃ (st' : BwenVsolvStateStruct) (sb' : VsolvBufs),
+    VsolvPtrsAt workPtr n p ng st' ∧
+    VsolvBufsWf n p ng st' sb' ∧
+    (ProbMem probPtrW ps pbP ⋆ RprobTail ⋆ array64 workPtr zeroOutHdr ⋆
+      BwenVsolvCfgMem cfgPtrW cfg ⋆ VsolvStateMem stPtrW st' sb' ⋆
+      Rtail ⋆ bytes auxPtr ab ⋆ R) m ∧
+    (finalCert = true →
+      ∃ P : UnifiedProb, ValidatedProb ps pbP P ∧
+        UnifiedCertWitness P sb'.betaWs cfg.tol st'.cert.D_lo st'.cert.P_hi st'.cert.gap_hi) ∧
+    (cfgPtrW ≠ 0#64 →
+      ∀ P : UnifiedProb, ValidatedProb ps pbP P →
+        Conv P cfg.tol (bwenVsolvMaxItersEff cfg) sb'.betaWs)
+
+public theorem pin_fallback_wp_gen {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hRefr : Γ.Has "bwen_vsolv_refresh_residual" bwenVsolvRefreshResidualSpec)
     (hRescale : Γ.Has "bwen_rescale_dual_for_beta" bwenRescaleDualForBetaSpec)
     (hCheckVal : Γ.Has "bwen_check_cert_validated" bwenCheckCertValidatedSpec)
@@ -128,6 +147,7 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {ab : List UInt8} {psP : BwenProbStruct} {pbP : ProbBufs} {P : UnifiedProb}
     {cfgW : BwenVsolvCfgStruct} {st4 : BwenVsolvStateStruct} {sb2 sb6 : VsolvBufs}
     {R RprobTail Rtail : Mem 64 → Prop} {Js2 : Tup Cont [[i64]]} {m6 : Mem 64}
+    (Inv : Mem 64 → Prop)
     (hVal : ValidatedProb psP pbP P)
     (hptrs2 : VsolvPtrsAt workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat st4)
     (hwf6 : VsolvBufsWf P.n P.p P.ng st4 sb6)
@@ -135,16 +155,23 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hnM : psP.n.toNat ≤ bwenMaxDim) (hpM : psP.p.toNat ≤ bwenMaxDim)
     (hm6P : CfgSt workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP cfgW st4 sb6
       R RprobTail Rtail m6)
-    (hwCore : UnifiedCertWitness P sb2.betaWs cfgW.tol savedDlo savedPhi savedGap)
-    (hconv2 : cfgPtrWork ≠ 0#64 → ∀ P', ValidatedProb psP pbP P' →
-      Tier1SolveConverges P' cfgW.tol (bwenVsolvMaxItersEff cfgW) sb2.betaWs)
-    (hConvCert : ∀ (bWs : List (BitVec 64)) (Dlo Phi ghi : BitVec 64),
-      UnifiedCertWitness P bWs cfgW.tol Dlo Phi ghi →
-      ∀ P', ValidatedProb psP pbP P' →
-        Tier1SolveConverges P' cfgW.tol (bwenVsolvMaxItersEff cfgW) bWs)
-    (hJs2 : ∀ (j' : BitVec 64) (m : Mem 64),
-      PostSolveInv workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP cfgW
-        R RprobTail Rtail true m → Js2.1 (j', ()) m) :
+    (hInvCert : ∀ (stR : BwenVsolvStateStruct) (sbR : VsolvBufs) (mR : Mem 64),
+      VsolvPtrsAt workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat stR →
+      VsolvBufsWf psP.n.toNat psP.p.toNat psP.nGroups.toNat stR sbR →
+      sbR.scrBs = sb6.scrBs →
+      CfgSt workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP cfgW stR sbR
+        R RprobTail Rtail mR →
+      UnifiedCertWitness P sbR.betaWs cfgW.tol stR.cert.D_lo stR.cert.P_hi stR.cert.gap_hi →
+      Inv mR)
+    (hInvRb : ∀ (stFin : BwenVsolvStateStruct) (sbFin : VsolvBufs) (mFin : Mem 64),
+      VsolvPtrsAt workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat stFin →
+      VsolvBufsWf psP.n.toNat psP.p.toNat psP.nGroups.toNat stFin sbFin →
+      sbFin.betaWs = sb2.betaWs → sbFin.scrBs = sb6.scrBs →
+      stFin.cert.D_lo = savedDlo → stFin.cert.P_hi = savedPhi → stFin.cert.gap_hi = savedGap →
+      CfgSt workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP cfgW stFin sbFin
+        R RprobTail Rtail mFin →
+      Inv mFin)
+    (hJs2 : ∀ (j' : BitVec 64) (m : Mem 64), Inv m → Js2.1 (j', ()) m) :
     wp Γ Q X (pinFallbackSub psP.n psP.p probPtrWork cfgPtrWork stPtrWork jExit
       savedDlo savedPhi savedGap savedRad savedCert savedErr Js2) m6 := by
   unfold pinFallbackSub
@@ -228,12 +255,13 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       ∃ (stR : BwenVsolvStateStruct) (sbR : VsolvBufs),
                         VsolvPtrsAt workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat stR ∧
                         VsolvBufsWf P.n P.p P.ng stR sbR ∧ sbR.betaPrevWs = sb2.betaWs ∧
+                        sbR.scrBs = sb6.scrBs ∧
                         CfgSt workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP cfgW
                           stR sbR R RprobTail Rtail m ∧
                         (xs.1 = true → UnifiedCertWitness P sbR.betaWs cfgW.tol
                           stR.cert.D_lo stR.cert.P_hi stR.cert.gap_hi))
                     (fun _ ⟨pc, ⟨⟩⟩ mR hR => ?_) (fun _Jr hJr => ?_)
-                  · rcases hR with ⟨stR, sbR, hptrsR, hwfR, hbpR, hmR, hCertR⟩
+                  · rcases hR with ⟨stR, sbR, hptrsR, hwfR, hbpR, hscrR, hmR, hCertR⟩
                     have hwfRP : VsolvBufsWf psP.n.toNat psP.p.toNat psP.nGroups.toNat
                         stR sbR := by rwa [hPn, hPp, hPng]
                     cases pc
@@ -241,17 +269,14 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     · sym =>
                         fsteps
                         tactic =>
-                          refine hJs2 jExit _ ⟨stR, sbR, hptrsR, hwfRP, sep_cast hmR (by fperm),
-                            fun _ => ⟨P, hVal, hCertR rfl⟩,
-                            fun _ => hConvCert sbR.betaWs _ _ _ (hCertR rfl)⟩
+                          exact hJs2 jExit _
+                            (hInvCert stR sbR _ hptrsR hwfRP hscrR hmR (hCertR rfl))
                     obtain ⟨Rrb, hRb⟩ := vsolv_split_rollback stPtrWork stR sbR
                     sym =>
                       fsteps_nogrp
                       ftactic =>
                         refine wp_join_group
-                          (fun (_ : Tup Val [i64, i64]) m =>
-                            PostSolveInv workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP
-                              cfgW R RprobTail Rtail true m)
+                          (fun (_ : Tup Val [i64, i64]) m => Inv m)
                           (fun _ ⟨jFin, _, ⟨⟩⟩ mFin hFin => hJs2 jFin mFin hFin)
                           (fun _Jrb hJrb => ?_)
                         sym =>
@@ -388,9 +413,8 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                             certified := savedCert, errCode := savedErr }
                                         let stFin : BwenVsolvStateStruct :=
                                           { stR with cert := certFin }
-                                        refine ⟨stFin, sbFin, hptrsR,
-                                          ⟨hsb2L, hthL, hwfRP.2.2⟩, ?_,
-                                          fun _ => ⟨P, hVal, hwCore⟩, hconv2⟩
+                                        refine hInvRb stFin sbFin _ hptrsR
+                                          ⟨hsb2L, hthL, hwfRP.2.2⟩ rfl hscrR rfl rfl rfl ?_
                                         rw [hTr2 certFin thL sbRb.rTmpWs]; unfold OpaqueFrame at *
                                         dsimp only [stWords, stFin, certFin] at *; framecalc
                           }
@@ -429,7 +453,7 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                         · sym =>
                             fsteps
                             tactic =>
-                              exact ⟨st5, sb8, hptrs2, hwf8, hbp6, hm8P, fun h => nomatch h⟩
+                              exact ⟨st5, sb8, hptrs2, hwf8, hbp6, rfl, hm8P, fun h => nomatch h⟩
                         obtain ⟨_, hm8Rd⟩ := vsolv_open_cfg_st_rd hm8P
                         dsimp only [stWords] at hm8Rd
                         sym =>
@@ -464,11 +488,11 @@ private theorem pin_fallback_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                             sym =>
                               fsteps
                               tactic =>
-                                refine ⟨st6, sb9, hptrs2, hwf9, hbp6, ?_,
+                                refine ⟨st6, sb9, hptrs2, hwf9, hbp6, rfl, ?_,
                                   fun h1 => (hokC2 h1).2.2.2.2.2⟩
                                 rw [hCc2 w2n2 out6]; exact sep_cast hm9 (by fperm)
 
-public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+public theorem post_solve_core_wp_gen {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hScreen : Γ.Has "bwen_cert_screen" bwenCertScreenSpec)
     (hPins : Γ.Has "bwen_vsolv_apply_screen_pins" bwenVsolvApplyScreenPinsSpec)
     (hCheckVal : Γ.Has "bwen_check_cert_validated" bwenCheckCertValidatedSpec)
@@ -479,6 +503,10 @@ public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {psP : BwenProbStruct} {pbP : ProbBufs} {cfgW : BwenVsolvCfgStruct}
     {st2 : BwenVsolvStateStruct} {sb2 : VsolvBufs}
     {R RprobTail Rtail : Mem 64 → Prop} {fc : Bool} {m3 : Mem 64}
+    (Conv : UnifiedProb → BitVec 64 → Nat → List (BitVec 64) → Prop)
+    (hConvOfCert : ∀ {P' : UnifiedProb} {bWs : List (BitVec 64)} {Dlo Phi ghi : BitVec 64},
+      ValidatedProb psP pbP P' → UnifiedCertWitness P' bWs cfgW.tol Dlo Phi ghi →
+      Conv P' cfgW.tol (bwenVsolvMaxItersEff cfgW) bWs)
     (hLayout : ParsedProbLayout probPtr pws psP pbP)
     (hnM : psP.n.toNat ≤ bwenMaxDim) (hpM : psP.p.toNat ≤ bwenMaxDim)
     (hptrs2 : VsolvPtrsAt workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat st2)
@@ -489,9 +517,9 @@ public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       ∃ P : UnifiedProb, ValidatedProb psP pbP P ∧
         UnifiedCertWitness P sb2.betaWs cfgW.tol st2.cert.D_lo st2.cert.P_hi st2.cert.gap_hi)
     (hconv2 : cfgPtrWork ≠ 0#64 → ∀ P : UnifiedProb, ValidatedProb psP pbP P →
-      Tier1SolveConverges P cfgW.tol (bwenVsolvMaxItersEff cfgW) sb2.betaWs)
-    (hEpQ : ∀ mEp, PostSolveInv workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP cfgW
-      R RprobTail Rtail fc mEp →
+      Conv P cfgW.tol (bwenVsolvMaxItersEff cfgW) sb2.betaWs)
+    (hEpQ : ∀ mEp, PostSolveInvGen workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP cfgW
+      R RprobTail Rtail Conv fc mEp →
       wp Γ Q X (epilogueSub workPtr psP.n psP.p stPtrWork fc) mEp) :
     wp Γ Q X (postSolveSub workPtr psP.n psP.p probPtrWork cfgPtrWork stPtrWork fc) m3 := by
   unfold postSolveSub
@@ -500,11 +528,11 @@ public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     ftactic =>
       refine wp_join0
         (fun m =>
-          PostSolveInv workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP cfgW
-            R RprobTail Rtail fc m)
+          PostSolveInvGen workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP cfgW
+            R RprobTail Rtail Conv fc m)
         (fun _ mEp hEp => hEpQ mEp hEp) (fun Jep hJep => ?_)
-      have hPostInit : PostSolveInv workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP
-          cfgW R RprobTail Rtail fc m3 :=
+      have hPostInit : PostSolveInvGen workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP
+          cfgW R RprobTail Rtail Conv fc m3 :=
         ⟨st2, sb2, hptrs2, hwf2, sep_cast hm3 (by fperm), hok2, hconv2⟩
       cases fc
       · sym => fsteps; tactic => exact hPostInit
@@ -514,12 +542,12 @@ public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hConvCert : ∀ (bWs : List (BitVec 64)) (Dlo Phi ghi : BitVec 64),
           UnifiedCertWitness P bWs cfgW.tol Dlo Phi ghi →
           ∀ P', ValidatedProb psP pbP P' →
-            Tier1SolveConverges P' cfgW.tol (bwenVsolvMaxItersEff cfgW) bWs := by
+            Conv P' cfgW.tol (bwenVsolvMaxItersEff cfgW) bWs := by
         intro bWs Dlo Phi ghi hw' P' hVal'
         have h1 := decodeProbWords_of_parsed_validated_eq hLayout hVal
         have h2 := decodeProbWords_of_parsed_validated_eq hLayout hVal'
         rw [h1, Option.some.injEq] at h2; subst h2
-        exact tier1SolveConverges_of_cert_validated hVal hw'
+        exact hConvOfCert hVal hw'
       obtain ⟨Rst3, hSt3⟩ := vsolv_split_bprev_scr stPtrWork st2 sb2
       have hm3Open : (cell64 cfgPtrWork cfgW.tol ⋆ cell64 (cfgPtrWork + 8#64) cfgW.maxIters ⋆
           cell (t := i32) (cfgPtrWork + 16#64) cfgW.enableScreen ⋆
@@ -657,8 +685,8 @@ public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                 ftactic => {
                               refine wp_join_group
                                 (fun (_ : Tup Val [i64]) m =>
-                                  PostSolveInv workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab
-                                    psP pbP cfgW R RprobTail Rtail true m)
+                                  PostSolveInvGen workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab
+                                    psP pbP cfgW R RprobTail Rtail Conv true m)
                                 (fun _ _ m1 h1 => hJep m1 h1)
                                 (fun Js1 hJs1 => ?_)
                               sym =>
@@ -689,8 +717,8 @@ public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                     ftactic =>
                                       refine wp_join_group
                                         (fun (_ : Tup Val [i64]) m =>
-                                          PostSolveInv workPtr auxPtr probPtrWork cfgPtrWork
-                                            stPtrWork ab psP pbP cfgW R RprobTail Rtail true m)
+                                          PostSolveInvGen workPtr auxPtr probPtrWork cfgPtrWork
+                                            stPtrWork ab psP pbP cfgW R RprobTail Rtail Conv true m)
                                         (fun _ ⟨j2, ⟨⟩⟩ m2 h2 => hJs1 (j2, ()) m2 h2)
                                         (fun Js2 hJs2 => ?_)
                                       sym =>
@@ -738,9 +766,25 @@ public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                                 have hwCore3 : UnifiedCertWitness P sb2.betaWs
                                                     cfgW.tol out3.D_lo out3.P_hi out3.gap_hi := by
                                                   rw [hDlo3, hPhi3, hGap3]; exact hwCore
-                                                exact pin_fallback_wp hRefr hRescale hCheckVal
+                                                exact pin_fallback_wp_gen hRefr hRescale hCheckVal
+                                                  (PostSolveInvGen workPtr auxPtr probPtrWork
+                                                    cfgPtrWork stPtrWork ab psP pbP cfgW
+                                                    R RprobTail Rtail Conv true)
                                                   hVal (st4 := st4) hptrs2 hwf6 hbp5 hwf2.1 hnM hpM
-                                                  hm6P hwCore3 hconv2 hConvCert (Js2 := (Js2, ()))
+                                                  hm6P
+                                                  (fun stR sbR _ hptrsR hwfRP _ hmR hwR =>
+                                                    ⟨stR, sbR, hptrsR, hwfRP,
+                                                      sep_cast hmR (by fperm),
+                                                      fun _ => ⟨P, hVal, hwR⟩,
+                                                      fun _ => hConvCert sbR.betaWs _ _ _ hwR⟩)
+                                                  (fun stFin sbFin _ hptrsR hwfFin hbE _ hD hP hG
+                                                      hmFin =>
+                                                    ⟨stFin, sbFin, hptrsR, hwfFin,
+                                                      sep_cast hmFin (by fperm),
+                                                      fun _ => ⟨P, hVal,
+                                                        hbE ▸ hD ▸ hP ▸ hG ▸ hwCore3⟩,
+                                                      fun hne => hbE ▸ hconv2 hne⟩)
+                                                  (Js2 := (Js2, ()))
                                                   fun j' m' h' => hJs2 (j', ()) m' h'
                                           · sym =>
                                               fsteps
@@ -757,6 +801,36 @@ public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 }
               · tactic => exact hPostInit
         · tactic => exact hPostInit
+
+public theorem post_solve_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    (hScreen : Γ.Has "bwen_cert_screen" bwenCertScreenSpec)
+    (hPins : Γ.Has "bwen_vsolv_apply_screen_pins" bwenVsolvApplyScreenPinsSpec)
+    (hCheckVal : Γ.Has "bwen_check_cert_validated" bwenCheckCertValidatedSpec)
+    (hRefr : Γ.Has "bwen_vsolv_refresh_residual" bwenVsolvRefreshResidualSpec)
+    (hRescale : Γ.Has "bwen_rescale_dual_for_beta" bwenRescaleDualForBetaSpec)
+    {probPtr auxPtr workPtr probPtrWork cfgPtrWork stPtrWork : BitVec 64}
+    {ab : List UInt8} {pws : List (BitVec 64)}
+    {psP : BwenProbStruct} {pbP : ProbBufs} {cfgW : BwenVsolvCfgStruct}
+    {st2 : BwenVsolvStateStruct} {sb2 : VsolvBufs}
+    {R RprobTail Rtail : Mem 64 → Prop} {fc : Bool} {m3 : Mem 64}
+    (hLayout : ParsedProbLayout probPtr pws psP pbP)
+    (hnM : psP.n.toNat ≤ bwenMaxDim) (hpM : psP.p.toNat ≤ bwenMaxDim)
+    (hptrs2 : VsolvPtrsAt workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat st2)
+    (hwf2 : VsolvBufsWf psP.n.toNat psP.p.toNat psP.nGroups.toNat st2 sb2)
+    (hm3 : CfgSt workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP cfgW st2 sb2
+      R RprobTail Rtail m3)
+    (hok2 : fc = true →
+      ∃ P : UnifiedProb, ValidatedProb psP pbP P ∧
+        UnifiedCertWitness P sb2.betaWs cfgW.tol st2.cert.D_lo st2.cert.P_hi st2.cert.gap_hi)
+    (hconv2 : cfgPtrWork ≠ 0#64 → ∀ P : UnifiedProb, ValidatedProb psP pbP P →
+      Tier1SolveConverges P cfgW.tol (bwenVsolvMaxItersEff cfgW) sb2.betaWs)
+    (hEpQ : ∀ mEp, PostSolveInv workPtr auxPtr probPtrWork cfgPtrWork stPtrWork ab psP pbP cfgW
+      R RprobTail Rtail fc mEp →
+      wp Γ Q X (epilogueSub workPtr psP.n psP.p stPtrWork fc) mEp) :
+    wp Γ Q X (postSolveSub workPtr psP.n psP.p probPtrWork cfgPtrWork stPtrWork fc) m3 :=
+  post_solve_core_wp_gen hScreen hPins hCheckVal hRefr hRescale Tier1SolveConverges
+    (fun hV hw => tier1SolveConverges_of_cert_validated hV hw)
+    hLayout hnM hpM hptrs2 hwf2 hm3 hok2 hconv2 hEpQ
 
 private theorem post_solve_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hScreen : Γ.Has "bwen_cert_screen" bwenCertScreenSpec)

@@ -13,6 +13,7 @@ meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
 
 /-!
 # `NumOpt.Proofs.Solver.Tier2Elitist`: WP Proof for `bwen_vsolv_update_group_elitist` (`<= std3`)
@@ -39,158 +40,9 @@ open LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.SolverHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
 
 /-! ## 1. Pure Group-Index & Column-Address Helpers -/
-
-private theorem gPtr_le_of_le (P : UnifiedProb)
-    (a b : Fin ((if P.ng == 0 then 1 else P.ng) + 1)) (hab : a.val ≤ b.val) :
-    P.gPtr a ≤ P.gPtr b := by
-  have aux : ∀ d i : Nat, (hi : i + d < (if P.ng == 0 then 1 else P.ng) + 1) →
-      P.gPtr ⟨i, by omega⟩ ≤ P.gPtr ⟨i + d, hi⟩ := by
-    intro d
-    induction d with
-    | zero => intro i _; exact Nat.le_refl _
-    | succ d ih =>
-      intro i hi
-      exact Nat.le_trans (ih i (by omega))
-        (Nat.le_of_lt (P.hgPtrMono ⟨i + d, by omega⟩))
-  have hb := b.isLt
-  have h := aux (b.val - a.val) a.val (by omega)
-  have heq : (⟨a.val + (b.val - a.val), by omega⟩ :
-      Fin ((if P.ng == 0 then 1 else P.ng) + 1)) = b :=
-    Fin.ext (by dsimp only; omega)
-  rwa [heq] at h
-
-private theorem gPtr_bounds (P : UnifiedProb) (g : Nat) (hg : g < P.effNg) :
-    P.g0 ⟨g, hg⟩ < P.g1 ⟨g, hg⟩ ∧ P.g1 ⟨g, hg⟩ ≤ P.p := by
-  unfold UnifiedProb.g0 UnifiedProb.g1
-  refine ⟨P.hgPtrMono ⟨g, hg⟩, ?_⟩
-  have hle := gPtr_le_of_le P (⟨g, hg⟩ : Fin P.effNg).succ
-    ⟨if P.ng == 0 then 1 else P.ng, Nat.lt_succ_self _⟩ (by
-      unfold UnifiedProb.effNg at hg; dsimp only [Fin.succ]; omega)
-  rwa [P.hgPtrLast] at hle
-
-private theorem valid_ng_pos {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
-    (hVal : ValidatedProb ps pb P) (hne : ps.nGroups ≠ 0#64) : P.ng > 0 := by
-  have hPng : ps.nGroups.toNat = P.ng := hVal.2.2.1
-  cases h : P.ng with
-  | zero => exact absurd (BitVec.eq_of_toNat_eq (by rw [hPng, h]; rfl)) hne
-  | succ _ => exact Nat.succ_pos _
-
-private theorem valid_grp_g0 {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
-    {g : BitVec 64} (hVal : ValidatedProb ps pb P) (hg : g.toNat < P.effNg) :
-    (ps.nGroups = 0#64 → (0#64 : BitVec 64).toNat = P.g0 ⟨g.toNat, hg⟩) ∧
-    (ps.nGroups ≠ 0#64 →
-      g.toNat < pb.gPtrWs.length ∧
-      (pb.gPtrWs.getD g.toNat 0#32).toNat = P.g0 ⟨g.toNat, hg⟩) := by
-  have hPng : ps.nGroups.toNat = P.ng := hVal.2.2.1
-  constructor
-  · intro h0
-    have hP0 : P.ng = 0 := by rw [← hPng, h0]; rfl
-    have hg0 : g.toNat = 0 := by
-      unfold UnifiedProb.effNg at hg
-      simp only [hP0, beq_self_eq_true, ↓reduceIte] at hg; omega
-    unfold UnifiedProb.g0
-    have hfin : (⟨g.toNat, hg⟩ : Fin P.effNg).castSucc = ⟨0, Nat.zero_lt_succ _⟩ :=
-      Fin.ext (by simp [hg0])
-    rw [hfin, P.hgPtr0]; rfl
-  · intro hne
-    have hPpos := valid_ng_pos hVal hne
-    have hlen := (hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hPpos).1
-    have hneB : (P.ng == 0) = false := beq_false_of_ne (by omega)
-    have hglt : g.toNat < P.ng := by
-      unfold UnifiedProb.effNg at hg; simp only [hneB, Bool.false_eq_true, ↓reduceIte] at hg; omega
-    exact ⟨by omega,
-      (hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hPpos).1
-        (⟨g.toNat, hg⟩ : Fin P.effNg).castSucc⟩
-
-private theorem valid_grp_g1 {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
-    {g : BitVec 64} (hVal : ValidatedProb ps pb P) (hg : g.toNat < P.effNg) :
-    (ps.nGroups = 0#64 → ps.p.toNat = P.g1 ⟨g.toNat, hg⟩) ∧
-    (ps.nGroups ≠ 0#64 →
-      g.toNat + 1 < pb.gPtrWs.length ∧
-      (pb.gPtrWs.getD (g.toNat + 1) 0#32).toNat = P.g1 ⟨g.toNat, hg⟩) := by
-  have hPp : ps.p.toNat = P.p := hVal.2.1
-  have hPng : ps.nGroups.toNat = P.ng := hVal.2.2.1
-  constructor
-  · intro h0
-    have hP0 : P.ng = 0 := by rw [← hPng, h0]; rfl
-    have hg0 : g.toNat = 0 := by
-      unfold UnifiedProb.effNg at hg
-      simp only [hP0, beq_self_eq_true, ↓reduceIte] at hg; omega
-    unfold UnifiedProb.g1
-    have hfin : (⟨g.toNat, hg⟩ : Fin P.effNg).succ = ⟨P.effNg, Nat.lt_succ_self _⟩ := by
-      apply Fin.ext; unfold UnifiedProb.effNg
-      simp only [hP0, beq_self_eq_true, ↓reduceIte, Fin.val_succ, hg0]
-    rw [hfin, P.hgPtrLast, hPp]
-  · intro hne
-    have hPpos := valid_ng_pos hVal hne
-    have hlen := (hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hPpos).1
-    have hneB : (P.ng == 0) = false := beq_false_of_ne (by omega)
-    have hglt : g.toNat < P.ng := by
-      unfold UnifiedProb.effNg at hg; simp only [hneB, Bool.false_eq_true, ↓reduceIte] at hg; omega
-    exact ⟨by omega,
-      (hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hPpos).1
-        (⟨g.toNat, hg⟩ : Fin P.effNg).succ⟩
-
-private theorem valid_grp_lens {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
-    {g : BitVec 64} (hVal : ValidatedProb ps pb P) (hg : g.toNat < P.effNg)
-    (hne : ps.nGroups ≠ 0#64) :
-    g.toNat < P.ng ∧ g.toNat < pb.gPtrWs.length ∧ g.toNat + 1 < pb.gPtrWs.length ∧
-    g.toNat < pb.gKindWs.length ∧ g.toNat < pb.gWws.length ∧
-    (g + 1#64).toNat = g.toNat + 1 ∧
-    (pb.gPtrWs.getD g.toNat 0#32).toNat = P.g0 ⟨g.toNat, hg⟩ ∧
-    (pb.gPtrWs.getD (g.toNat + 1) 0#32).toNat = P.g1 ⟨g.toNat, hg⟩ := by
-  have hPpos := valid_ng_pos hVal hne
-  have hlens := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hPpos
-  have hneB : (P.ng == 0) = false := beq_false_of_ne (by omega)
-  have hglt : g.toNat < P.ng := by
-    unfold UnifiedProb.effNg at hg; simp only [hneB, Bool.false_eq_true, ↓reduceIte] at hg; omega
-  have hpM := P.hp.2; have hngP := P.hng
-  have hadd : (g + 1#64).toNat = g.toNat + 1 :=
-    bv64_add1_toNat g (by unfold bwenMaxDim at hpM; omega)
-  exact ⟨hglt, by omega, by omega, by omega, by omega, hadd,
-    ((valid_grp_g0 hVal hg).2 hne).2, ((valid_grp_g1 hVal hg).2 hne).2⟩
-
-private theorem col_addr_eq {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
-    {j : BitVec 64} (hVal : ValidatedProb ps pb P) (hj : j.toNat < P.p) :
-    ps.pX + j * ps.n * 8#64 = ps.pX + BitVec.ofNat 64 (8 * (j.toNat * P.n)) := by
-  have hPn : ps.n.toNat = P.n := hVal.1
-  have hnM : P.n ≤ bwenMaxDim := P.hn.2
-  have hpM : P.p ≤ bwenMaxDim := P.hp.2
-  unfold bwenMaxDim at hnM hpM
-  congr 1; apply BitVec.eq_of_toNat_eq
-  have hjnLt : j.toNat * P.n < 2 ^ 41 := by
-    have := Nat.mul_le_mul (show j.toNat ≤ 1048576 by omega) hnM; omega
-  rw [BitVec.toNat_mul, BitVec.toNat_mul, hPn, show (8#64 : BitVec 64).toNat = 8 from rfl,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega), Nat.mul_comm 8]
-
-private theorem col_fit {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
-    {j : BitVec 64} (hVal : ValidatedProb ps pb P) (hj : j.toNat < P.p) :
-    j.toNat * P.n + P.n ≤ pb.xWs.length := by
-  have hxL : pb.xWs.length = P.n * P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.1
-  have h1 : (j.toNat + 1) * P.n ≤ P.p * P.n := Nat.mul_le_mul_right P.n (by omega)
-  rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm P.p] at h1; omega
-
-private theorem probMem_col_slice {probPtr j : BitVec 64} {ps : BwenProbStruct}
-    {pb : ProbBufs} {P : UnifiedProb} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (ProbMem probPtr ps pb ⋆ R) m)
-    (hVal : ValidatedProb ps pb P) (hj : j.toNat < P.p) :
-    ∃ Ra, (array64 (ps.pX + j * ps.n * 8#64) ((pb.xWs.drop (j.toNat * P.n)).take P.n) ⋆ Ra) m := by
-  rw [col_addr_eq hVal hj]
-  unfold ProbMem at hm
-  rw [array64_slice_out ps.pX pb.xWs (j.toNat * P.n) P.n (col_fit hVal hj)] at hm
-  refine ⟨BwenProbMem probPtr ps ⋆
-    array64 ps.pX (pb.xWs.take (j.toNat * P.n)) ⋆
-    array64 (ps.pX + BitVec.ofNat 64 (8 * (j.toNat * P.n + P.n)))
-      (pb.xWs.drop (j.toNat * P.n + P.n)) ⋆
-    array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
-    array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆
-    (if ps.nGroups = 0#64 then emp
-     else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
-          array (t := i32) ps.pGroupKind pb.gKindWs ⋆
-          array64 ps.pGroupW pb.gWws) ⋆ R, sep_cast hm (by fperm)⟩
 
 /-! ## 2. Canonical Heap Invariant, Opaque Views & Call Framing Wrappers -/
 

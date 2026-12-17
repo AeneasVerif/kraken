@@ -12,6 +12,7 @@ import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.CoreMath
 
 /-!
 # `NumOpt.Proofs.Solver.Tier2FpKit`: IEEE-754 Completeness & Outward-Rounding Kit (`<= std3`)
@@ -46,27 +47,18 @@ open LeanQbe.T.Examples.NumOpt.Proofs.SolverHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open Float.Model
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.Solver.VerifiedSolveCore.Kit (f64ValRat_zero0 pow2Z_neg_nat
+  rat_abs_of_nonneg)
 
 /-! ## 1. Pure IEEE-754 `ivNextUp` / `ivNextDn` / `f64Sqrt` / `optClamp` Bounds -/
-
-private theorem rat_abs_of_nonneg' {a : Rat} (h : 0 ≤ a) : a.abs = a := by
-  rw [rat_abs_eq]; simp [h]
-
-private theorem f64ValRat_zero0 : f64ValRat (0 : BitVec 64) = 0 := f64ValRat_zero
-
-private theorem pow2Z_neg_nat (k : Nat) (hk : 0 < k) :
-    pow2Z (-(k : Int)) = 1 / ((2 ^ k : Nat) : Rat) := by
-  have hlt : ¬((0 : Int) ≤ -(k : Int)) := by omega
-  unfold pow2Z
-  simp only [hlt, ↓reduceIte, Int.neg_neg, Int.toNat_natCast, pow2Nat_eq_natCast]
 
 private theorem f64ValRat_abs_eq_mag (b : BitVec 64) :
     (f64ValRat b).abs = f64MagRat b := by
   unfold f64ValRat
   have hnn := f64MagRat_nonneg b
   cases f64Sign b
-  · simp only [Bool.false_eq_true, ↓reduceIte]; exact rat_abs_of_nonneg' hnn
-  · simp only [↓reduceIte]; rw [rat_abs_neg]; exact rat_abs_of_nonneg' hnn
+  · simp only [Bool.false_eq_true, ↓reduceIte]; exact rat_abs_of_nonneg hnn
+  · simp only [↓reduceIte]; rw [rat_abs_neg]; exact rat_abs_of_nonneg hnn
 
 private theorem pow2Z_lt_of_lt' {a b : Int} (h : a < b) : pow2Z a < pow2Z b := by
   have hle : pow2Z (a + 1) ≤ pow2Z b := pow2Z_le_of_le (by omega)
@@ -309,7 +301,7 @@ public theorem f64Sqrt_le_of_le_ratSq {x : BitVec 64} {s : Rat}
   · have hrPos : 0 < f64ValRat (f64Sqrt x) := by grind
     have ⟨hdnFin0, hdnNN0⟩ := f64NextDn_pos_finite_nonneg hrFin hrPos
     have hrLt950 : (f64ValRat (f64Sqrt x)).abs < pow2Z 950 := by
-      rw [rat_abs_of_nonneg' hrNN]
+      rw [rat_abs_of_nonneg hrNN]
       by_cases hge : pow2Z 950 ≤ f64ValRat (f64Sqrt x)
       · exfalso
         have hsFalse : f64Sign (f64Sqrt x) = false := by
@@ -343,8 +335,8 @@ public theorem f64Sqrt_le_of_le_ratSq {x : BitVec 64} {s : Rat}
         have hsqGe : pow2Z 1898 ≤ ratSq (f64ValRat (f64NextDn (f64Sqrt x))) := by
           have h1 := rat_sq_le_sq_of_abs_le (a := pow2Z 949)
             (b := f64ValRat (f64NextDn (f64Sqrt x)))
-            (by rw [rat_abs_of_nonneg' (Rat.le_of_lt (pow2Z_pos 949)),
-                  rat_abs_of_nonneg' hdnNN0]; exact hdnGe)
+            (by rw [rat_abs_of_nonneg (Rat.le_of_lt (pow2Z_pos 949)),
+                  rat_abs_of_nonneg hdnNN0]; exact hdnGe)
           have h2 : ratSq (pow2Z 949) = pow2Z 1898 := by
             unfold ratSq; rw [← pow2Z_add]; rfl
           rwa [h2] at h1
@@ -353,7 +345,7 @@ public theorem f64Sqrt_le_of_le_ratSq {x : BitVec 64} {s : Rat}
         grind
       · grind
     have ⟨hdnFin, hdnGe⟩ := f64ValRat_nextDn_ge hrFin hrLt950
-    rw [rat_abs_of_nonneg' hrNN] at hdnGe
+    rw [rat_abs_of_nonneg hrNN] at hdnGe
     have hdnLeS : f64ValRat (f64NextDn (f64Sqrt x)) ≤ s :=
       rat_le_of_sq_le hdnNN0 hsNN (Rat.le_trans (hdnSq hdnFin hdnNN0) hle)
     have h1m2u : (1 - 2 * u64) * f64ValRat (f64Sqrt x) ≤ s + 2 * eta64 := by grind
@@ -394,7 +386,7 @@ public theorem le_f64Sqrt_of_ratSq_le {x : BitVec 64} {s : Rat}
     (by have hsq : ratSq (pow2Z 450) = pow2Z 900 := by unfold ratSq; rw [← pow2Z_add]; rfl
         rwa [hsq])
   have hrLt950 : (f64ValRat (f64Sqrt x)).abs < pow2Z 950 := by
-    rw [rat_abs_of_nonneg' hrNN]
+    rw [rat_abs_of_nonneg hrNN]
     have h1 : (1 + 4 * u64) * pow2Z 450 ≤ 2 * pow2Z 450 := by
       have hu : 4 * u64 ≤ 1 := by
         unfold u64; have h1 := pow2Z_le_of_le (show (-53 : Int) ≤ -2 by omega)
@@ -416,7 +408,7 @@ public theorem le_f64Sqrt_of_ratSq_le {x : BitVec 64} {s : Rat}
     Rat.le_trans hrNN (Rat.le_of_lt (f64ValRat_lt_nextUp hrFin hupFin))
   have hsLeUp : s ≤ f64ValRat (f64NextUp (f64Sqrt x)) :=
     rat_le_of_sq_le hsNN hupNN (Rat.le_trans hle (hupSq hupFin))
-  rw [rat_abs_of_nonneg' hrNN] at hupLe
+  rw [rat_abs_of_nonneg hrNN] at hupLe
   exact ⟨hrFin, hrNN, by grind⟩
 
 /-- Pure-`Rat` quadratic upper bound on `ivNextUp (f64Sqrt x)`: `ratSq r ≤ 3 * x + 1` for
@@ -435,7 +427,7 @@ public theorem f64SqrtHi_ratSq_le {x : BitVec 64}
     (by have hsq : ratSq (pow2Z 450) = pow2Z 900 := by unfold ratSq; rw [← pow2Z_add]; rfl
         rwa [hsq])
   have hrLt950 : (f64ValRat (f64Sqrt x)).abs < pow2Z 950 := by
-    rw [rat_abs_of_nonneg' hrNN]
+    rw [rat_abs_of_nonneg hrNN]
     have hu : 4 * u64 ≤ 1 := by
       unfold u64; have h1 := pow2Z_le_of_le (show (-53 : Int) ≤ -2 by omega)
       have h2 : pow2Z (-2) = 1 / 4 := pow2Z_neg_nat 2 (by omega)
@@ -462,11 +454,11 @@ public theorem f64SqrtHi_ratSq_le {x : BitVec 64}
   have hloSq : f64ValRat x ≤ ratSq (f64ValRat r) := by
     dsimp only [r]; rw [ivNextUp_valRat_eq_f64NextUp _ hnn]; exact hupSq hupF2
   refine ⟨hupFin, hrNN2, hloSq, ?_⟩
-  rw [rat_abs_of_nonneg' hrNN] at hupLe
+  rw [rat_abs_of_nonneg hrNN] at hupLe
   by_cases hs0 : f64ValRat (f64Sqrt x) = 0
   · have hrSmall : f64ValRat r ≤ 2 * eta64 := by dsimp only [r]; rw [hs0] at hupLe; grind
     have hsq := rat_sq_le_sq_of_abs_le (a := f64ValRat r) (b := 1)
-      (by rw [rat_abs_of_nonneg' hrNN2, rat_abs_of_nonneg' (by decide)]
+      (by rw [rat_abs_of_nonneg hrNN2, rat_abs_of_nonneg (by decide)]
           have h1 : 2 * eta64 ≤ 1 := by
             unfold eta64; have := pow2Z_le_of_le (show (-1075 : Int) ≤ -1 by omega)
             rw [pow2Z_neg_one] at this; grind
@@ -475,7 +467,7 @@ public theorem f64SqrtHi_ratSq_le {x : BitVec 64}
     grind
   · have hrPos : 0 < f64ValRat (f64Sqrt x) := by grind
     have ⟨hdnFin, hdnGe⟩ := f64ValRat_nextDn_ge hrFin hrLt950
-    rw [rat_abs_of_nonneg' hrNN] at hdnGe
+    rw [rat_abs_of_nonneg hrNN] at hdnGe
     have ⟨_, hdnNN⟩ := f64NextDn_pos_finite_nonneg hrFin hrPos
     have hdSq : ratSq (f64ValRat (f64NextDn (f64Sqrt x))) ≤ f64ValRat x := hdnSq hdnFin hdnNN
     have hu18 : 2 * u64 ≤ 1 / 8 := by
@@ -507,7 +499,7 @@ public theorem f64SqrtHi_ratSq_le {x : BitVec 64}
         have hbn : 0 ≤ (11 / 10) * f64ValRat (f64NextDn (f64Sqrt x)) + 6 * eta64 := by
           have := Rat.mul_nonneg (by grind : (0 : Rat) ≤ 11 / 10) hdnNN
           have := eta64_pos; grind
-        rw [rat_abs_of_nonneg' hrNN2, rat_abs_of_nonneg' hbn]; exact hrLeD)
+        rw [rat_abs_of_nonneg hrNN2, rat_abs_of_nonneg hbn]; exact hrLeD)
     have hsq2 := rat_sq_add_le_two_mul ((11 / 10) * f64ValRat (f64NextDn (f64Sqrt x))) (6 * eta64)
     have h11 : 2 * ratSq ((11 / 10) * f64ValRat (f64NextDn (f64Sqrt x))) ≤ 3 * f64ValRat x := by
       have heq : 2 * ratSq ((11 / 10) * f64ValRat (f64NextDn (f64Sqrt x))) =
@@ -522,8 +514,8 @@ public theorem f64SqrtHi_ratSq_le {x : BitVec 64}
         have h2' : pow2Z (-4) = 1 / 16 := pow2Z_neg_nat 4 (by omega)
         rw [h2'] at h1'; grind
       have h2 := rat_sq_le_sq_of_abs_le (a := 6 * eta64) (b := 1 / 2)
-        (by rw [rat_abs_of_nonneg' (by have := eta64_pos; grind),
-              rat_abs_of_nonneg' (by grind)]; exact h1)
+        (by rw [rat_abs_of_nonneg (by have := eta64_pos; grind),
+              rat_abs_of_nonneg (by grind)]; exact h1)
       have h3 : ratSq (1 / 2 : Rat) = 1 / 4 := by unfold ratSq; grind
       rw [h3] at h2; grind
     grind

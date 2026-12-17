@@ -15,6 +15,7 @@ meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
 
 /-!
 # `NumOpt.Proofs.Solver.Tier2SglBisectRate`: Rate-Refined WP for SGL Bisection (`<= std3`)
@@ -51,6 +52,8 @@ open LeanQbe.T.Examples.NumOpt.Proofs.Solver.Tier2SglTStarMath
 open LeanQbe.T.Examples.GrindCheckers.Common
 open Float.Model
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.Solver.VerifiedSolveCore.Kit (betaTmp_addr_eq colSlice_getD)
+open LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
 
 /-! ## 1. Rate-Refined SGL Contracts (`BisectT` & `UpdateGroupSgl`) -/
 
@@ -161,13 +164,6 @@ public theorem gPtr_bounds (P : UnifiedProb) (g : Nat) (hg : g < P.effNg) :
     P.g0 ⟨g, hg⟩ < P.g1 ⟨g, hg⟩ ∧ P.g1 ⟨g, hg⟩ ≤ P.p :=
   ⟨P.hgPtrMono ⟨g, hg⟩, P.g1_le_p ⟨g, hg⟩⟩
 
-private theorem valid_ng_pos {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
-    (hVal : ValidatedProb ps pb P) (hne : ps.nGroups ≠ 0#64) : P.ng > 0 := by
-  have hPng : ps.nGroups.toNat = P.ng := hVal.2.2.1
-  cases h : P.ng with
-  | zero => exact absurd (BitVec.eq_of_toNat_eq (by rw [hPng, h]; rfl)) hne
-  | succ _ => exact Nat.succ_pos _
-
 public theorem valid_grp_all {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
     {g : BitVec 64} (hVal : ValidatedProb ps pb P) (hg : g.toNat < P.effNg) :
     let gF : Fin P.effNg := ⟨g.toNat, hg⟩
@@ -215,41 +211,6 @@ public theorem valid_grp_all {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedP
     exact ⟨hglt, by omega, by omega, by omega, by omega, hadd,
       hGpos.1 gF.castSucc, hGpos.1 gF.succ, hkd.1, hkd.2.1, hkd.2.2⟩
 
-private theorem col_addr_eq {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
-    {j : BitVec 64} (hVal : ValidatedProb ps pb P) (hj : j.toNat < P.p) :
-    ps.pX + j * ps.n * 8#64 = ps.pX + BitVec.ofNat 64 (8 * (j.toNat * P.n)) := by
-  have hPn : ps.n.toNat = P.n := hVal.1
-  have hnM : P.n ≤ bwenMaxDim := P.hn.2; have hpM : P.p ≤ bwenMaxDim := P.hp.2
-  unfold bwenMaxDim at hnM hpM
-  congr 1; apply BitVec.eq_of_toNat_eq
-  have hjnLt : j.toNat * P.n < 2 ^ 41 := by
-    have := Nat.mul_le_mul (show j.toNat ≤ 1048576 by omega) hnM; omega
-  rw [BitVec.toNat_mul, BitVec.toNat_mul, hPn, show (8#64 : BitVec 64).toNat = 8 from rfl,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega), Nat.mul_comm 8]
-
-private theorem col_fit {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
-    {j : BitVec 64} (hVal : ValidatedProb ps pb P) (hj : j.toNat < P.p) :
-    j.toNat * P.n + P.n ≤ pb.xWs.length := by
-  have hxL : pb.xWs.length = P.n * P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.1
-  have h1 : (j.toNat + 1) * P.n ≤ P.p * P.n := Nat.mul_le_mul_right P.n (by omega)
-  rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm P.p] at h1; omega
-
-private theorem colSlice_getD {xWs : List (BitVec 64)} {off n : Nat}
-    (hb : off + n ≤ xWs.length) (i : Fin n) :
-    ((xWs.drop off).take n).getD i.val 0#64 = xWs.getD (off + i.val) 0#64 := by
-  rw [getD_eq_getElem _ _ _ (by simp; omega), List.getElem_take, List.getElem_drop,
-    getElem_eq_getD xWs 0#64 (by omega) rfl]
-
-private theorem betaTmp_addr_eq (base g0 : BitVec 64) {p : Nat}
-    (hg0 : g0.toNat ≤ p) (hpM : p ≤ bwenMaxDim) :
-    base + g0 * 8#64 = base + BitVec.ofNat 64 (8 * g0.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  unfold bwenMaxDim at hpM
-  rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-    Nat.mul_comm 8]
-
 public theorem bv64_step_le {j g1 : BitVec 64} {p : Nat}
     (hj : j.toNat < g1.toNat) (hg1 : g1.toNat ≤ p) (hpM : p ≤ bwenMaxDim) :
     (j + 1).toNat = j.toNat + 1 ∧
@@ -296,25 +257,6 @@ public theorem drop_getD_sub {xs : List (BitVec 64)} {g0 j : Nat}
     (xs.drop g0)[j - g0]'(by rw [List.length_drop]; omega) = xs.getD j 0#64 := by
   rw [List.getElem_drop]
   exact getElem_eq_getD xs 0#64 (by omega) (by omega)
-
-private theorem probMem_col_slice {probPtr j : BitVec 64} {ps : BwenProbStruct}
-    {pb : ProbBufs} {P : UnifiedProb} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (ProbMem probPtr ps pb ⋆ R) m)
-    (hVal : ValidatedProb ps pb P) (hj : j.toNat < P.p) :
-    ∃ Ra, (array64 (ps.pX + j * ps.n * 8#64) ((pb.xWs.drop (j.toNat * P.n)).take P.n) ⋆ Ra) m := by
-  rw [col_addr_eq hVal hj]
-  unfold ProbMem at hm
-  rw [array64_slice_out ps.pX pb.xWs (j.toNat * P.n) P.n (col_fit hVal hj)] at hm
-  refine ⟨BwenProbMem probPtr ps ⋆
-    array64 ps.pX (pb.xWs.take (j.toNat * P.n)) ⋆
-    array64 (ps.pX + BitVec.ofNat 64 (8 * (j.toNat * P.n + P.n)))
-      (pb.xWs.drop (j.toNat * P.n + P.n)) ⋆
-    array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
-    array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆
-    (if ps.nGroups = 0#64 then emp
-     else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
-          array (t := i32) ps.pGroupKind pb.gKindWs ⋆
-          array64 ps.pGroupW pb.gWws) ⋆ R, sep_cast hm (by fperm)⟩
 
 @[expose] public def OpaqueFrame (P : Mem 64 → Prop) : Mem 64 → Prop := P
 

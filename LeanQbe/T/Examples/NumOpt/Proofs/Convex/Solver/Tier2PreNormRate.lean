@@ -12,6 +12,7 @@ meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.CoreMath
 
 /-!
 # `NumOpt.Proofs.Solver.Tier2PreNormRate`: Tier-2 `GrpFrobOk` Precompute-Norms WP (`<= std3`)
@@ -37,18 +38,10 @@ open LeanQbe.T.Examples.NumOpt.Proofs.Solver.Tier2FpKit
 open LeanQbe.T.Examples.GrindCheckers.Common
 open Float.Model
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
-
-private theorem f64ValRat_zero0' : f64ValRat (0 : BitVec 64) = 0 := f64ValRat_zero
-
-private theorem rat_abs_nn {a : Rat} (h : 0 ≤ a) : a.abs = a := by
-  rw [rat_abs_eq]; simp [h]
-
-private theorem pow2Z_neg_nat' (k : Nat) (hk : 0 < k) :
-    pow2Z (-(k : Int)) = 1 / ((2 ^ k : Nat) : Rat) := by
-  have hlt : ¬((0 : Int) ≤ -(k : Int)) :=
-    fun h => Nat.not_le.mpr hk (Int.ofNat_le.mp (Int.neg_nonneg.mp h))
-  unfold pow2Z
-  simp only [hlt, ↓reduceIte, Int.neg_neg, Int.toNat_natCast, pow2Nat_eq_natCast]
+open LeanQbe.T.Examples.NumOpt.Proofs.Solver.VerifiedSolveCore.Kit (bv64_addr_idx bv64_addr_idx4
+  colSlice_abs_bound colSlice_props eq_of_le_of_not_ult f64ValRat_zero0 lt_of_lt_succ_ne
+  lt_pow64_sub1_of_lt_dim nat_sub_succ_lt pow2Z_neg_nat rat_abs_of_nonneg store_array64_f64 wp_jnz_f
+  wp_jnz_split wp_jnz_t wp_join_eb wp_join_same_eb)
 
 private theorem pow2Z_pos_nat' (k : Nat) : pow2Z (k : Int) = ((2 ^ k : Nat) : Rat) := by
   rw [pow2Z_ofNat, pow2Nat_eq_natCast]
@@ -61,18 +54,18 @@ private theorem dim_le_pow2Z20 {m : Nat} (h : m ≤ bwenMaxDim) : (m : Rat) ≤ 
 private theorem ratSq_le_pow2Z200 {M_X : Rat} (h0 : 0 ≤ M_X) (h100 : M_X ≤ pow2Z 100) :
     ratSq M_X ≤ pow2Z 200 := by
   have h := rat_sq_le_sq_of_abs_le (a := M_X) (b := pow2Z 100)
-    (by rw [rat_abs_nn h0, rat_abs_nn (Rat.le_of_lt (pow2Z_pos 100))]; exact h100)
+    (by rw [rat_abs_of_nonneg h0, rat_abs_of_nonneg (Rat.le_of_lt (pow2Z_pos 100))]; exact h100)
   have h200 : ratSq (pow2Z 100) = pow2Z 200 := by unfold ratSq; rw [← pow2Z_add]; rfl
   rwa [h200] at h
 
 private theorem four_u64_le_tenth : 4 * u64 ≤ 1 / 10 := by
   unfold u64; have h1 := pow2Z_le_of_le (show (-53 : Int) ≤ -6 by decide)
-  have h2 : pow2Z (-6) = 1 / 64 := pow2Z_neg_nat' 6 (by decide)
+  have h2 : pow2Z (-6) = 1 / 64 := pow2Z_neg_nat 6 (by decide)
   rw [h2] at h1; grind
 
 private theorem four_eta64_le_tenth : 4 * eta64 ≤ 1 / 10 := by
   unfold eta64; have h1 := pow2Z_le_of_le (show (-1075 : Int) ≤ -6 by decide)
-  have h2 : pow2Z (-6) = 1 / 64 := pow2Z_neg_nat' 6 (by decide)
+  have h2 : pow2Z (-6) = 1 / 64 := pow2Z_neg_nat 6 (by decide)
   rw [h2] at h1; grind
 
 private theorem four_u64_le_pow2Z_neg50 : 4 * u64 ≤ pow2Z (-50) := by
@@ -185,23 +178,6 @@ private theorem twenty_n_MX2_le_pow2Z230 {n : Nat} {M_X : Rat}
             (∀ (i : Fin P.n) (j : Fin P.p), (P.X i j).abs ≤ M_X) →
             GrpFrobOk P M_X sb'.gfrobWs)) →
         Q (ok, ()) m'
-
-private theorem wp_join_eb {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs} (P : Tup Val ts → Mem 64 → Prop)
-    (hentry : ∀ (J : Cont ts), (∀ xs m', P xs m' → J xs m') → wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) xs m', P xs m' →
-      wp Γ Q X ((bodies (J, ())).get Member.here xs) m') :
-    wp Γ Q X (Expr.group bodies entry) m :=
-  wp_join_group P hbody hentry
-
-private theorem wp_join_same_eb {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs} (P : Tup Val ts → Prop)
-    (hentry : ∀ (J : Cont ts), (∀ xs, P xs → J xs m) → wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) xs, P xs → wp Γ Q X ((bodies (J, ())).get Member.here xs) m) :
-    wp Γ Q X (Expr.group bodies entry) m :=
-  wp_join_same P hbody hentry
 
 private def probRestMem (p : BitVec 64) (ps : BwenProbStruct) : Mem 64 → Prop :=
   array64 (p + 32#64) [ps.pY, ps.pLamPos, ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi] ⋆
@@ -338,52 +314,6 @@ private def NormsMem (probPtr stPtr : BitVec 64) (ps : BwenProbStruct) (pb : Pro
    array64 ps.pX pb.xWs ⋆ array64 st.pColNorm2 cn2Ws ⋆
    array64 st.pColNormHi cnhWs ⋆ array64 st.pGrpFrob gfrobWs ⋆
    grpPtrMem ⋆ Rconst
-
-private theorem bv64_addr_idx (base j : BitVec 64) :
-    base + j * 8#64 = base + BitVec.ofNat 64 (8 * j.toNat) :=
-  congrArg (base + ·) (by apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm])
-
-private theorem bv64_addr_idx4 (base j : BitVec 64) :
-    base + j * 4#64 = base + BitVec.ofNat 64 (4 * j.toNat) :=
-  congrArg (base + ·) (by apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm])
-
-private theorem store_array64_f64 {a : BitVec 64} {xs : List (BitVec 64)} {i : Nat}
-    (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hi : i < xs.length) (h : (array64 a xs ⋆ R) m) :
-    storeOk m f64 (a + BitVec.ofNat 64 (8 * i)) ∧
-      (array64 a (xs.set i v) ⋆ R) (storeMem m f64 (a + BitVec.ofNat 64 (8 * i)) v) :=
-  store_array64 v hi h
-
-private theorem wp_jnz_t {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs} (hc : c.val = true)
-    (ht : wp Γ Q X t m) : wp Γ Q X (.jnz c t e) m :=
-  ⟨fun _ => ht, fun h => nomatch hc.symm.trans h⟩
-
-private theorem wp_jnz_f {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs} (hc : c.val = false)
-    (he : wp Γ Q X e m) : wp Γ Q X (.jnz c t e) m :=
-  ⟨fun h => Bool.noConfusion (hc.symm.trans h), fun _ => he⟩
-
-private theorem wp_jnz_split {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs}
-    (ht : c.val = true → wp Γ Q X t m) (he : c.val = false → wp Γ Q X e m) :
-    wp Γ Q X (.jnz c t e) m :=
-  ⟨ht, he⟩
-
-private theorem nat_sub_succ_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self a)
-
-private theorem lt_pow64_sub1_of_lt_dim {j p : Nat} (hj : j < p) (hp : p ≤ bwenMaxDim) :
-    j + 1 < 2 ^ 64 :=
-  Nat.lt_of_le_of_lt (Nat.le_trans hj hp) (by decide)
-
-private theorem eq_of_le_of_not_ult {a b : BitVec 64} {n : Nat}
-    (hb : b.toNat = n) (hle : a.toNat ≤ n)
-    (hF : decide (a.toNat < b.toNat) = false) : a.toNat = n :=
-  Nat.le_antisymm hle (Nat.not_lt.mp (hb ▸ (decide_eq_false_iff_not.mp hF)))
-
-private theorem lt_of_lt_succ_ne {a b : Nat} (h : a < b + 1) (hne : a ≠ b) : a < b :=
-  Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp h) hne
 
 private theorem wp_norms_ld_n {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr stPtr tmpLo tmpHi : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -594,7 +524,7 @@ private theorem frob_step_bound {n p k : Nat} {M_X acc sq : Rat}
     have h800 : pow2Z 253 ≤ pow2Z 800 := pow2Z_le_of_le (by decide)
     grind
   refine ⟨hsumLe800, ?_⟩
-  rw [rat_abs_nn (Rat.add_nonneg hacc0 hsq0)]
+  rw [rat_abs_of_nonneg (Rat.add_nonneg hacc0 hsq0)]
   have hstep1 : acc + sq + 4 * u64 * (acc + sq) + 4 * eta64 ≤
       (1 + 4 * u64) * (acc + sq + 1) := by
     have := u64_pos; grind
@@ -678,7 +608,7 @@ private theorem frob_inner_step_pure {n p k : Nat} {M_X colSq accLo : Rat}
   have hnn0 := Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) (ratSq_nonneg M_X)
   have hnnSq : 0 ≤ f64ValRat cn * f64ValRat cn := ratSq_nonneg _
   have hsqBd800 : (f64ValRat cn * f64ValRat cn).abs ≤ pow2Z 800 := by
-    rw [rat_abs_nn hnnSq]
+    rw [rat_abs_of_nonneg hnnSq]
     have hB := twenty_n_MX2_le_pow2Z230 hn hMX0 hMX100
     have h800 : pow2Z 230 ≤ pow2Z 800 := pow2Z_le_of_le (by decide)
     change f64ValRat cn * f64ValRat cn ≤ 18 * (n : Rat) * ratSq M_X + 19 at hcnHi
@@ -689,13 +619,13 @@ private theorem frob_inner_step_pure {n p k : Nat} {M_X colSq accLo : Rat}
   have hsq20 : f64ValRat sqHi ≤ 20 * (n : Rat) * ratSq M_X + 22 := by
     have h4u := four_u64_le_tenth
     have h4e := four_eta64_le_tenth
-    rw [rat_abs_nn hnnSq] at hsqUpper
+    rw [rat_abs_of_nonneg hnnSq] at hsqUpper
     have hm := Rat.mul_le_mul_of_nonneg_right h4u hnnSq
     change f64ValRat cn * f64ValRat cn ≤ 18 * (n : Rat) * ratSq M_X + 19 at hcnHi
     grind
   have ⟨hsum800, hstepHi⟩ := frob_step_bound hn hp hk hMX0 hMX100 hAccNN hsqNN hAccHi hsq20
   have hsumAbs : (f64ValRat frobHi + f64ValRat sqHi).abs ≤ pow2Z 800 := by
-    rw [rat_abs_nn (Rat.add_nonneg hAccNN hsqNN)]; exact hsum800
+    rw [rat_abs_of_nonneg (Rat.add_nonneg hAccNN hsqNN)]; exact hsum800
   have ⟨hf', hAddHiBd⟩ := hAddC hfAcc hsqF hsumAbs
   have hAddLoBd := (hAddS hf').2.2
   unfold ratSq at hcnLo
@@ -994,41 +924,6 @@ private theorem norms_loop2_tier2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         exact hDone gfrobWs m2 hgfL hm2 fun M_X hMX0 hMX100 hXbd =>
           ⟨hgfL, fun g0F => hGrpInv M_X hMX0 hMX100 hXbd g0F (hgEq.symm ▸ g0F.isLt)⟩
 
-private theorem colSlice_props {n n' : Nat} (hn : n' = n) {xCol : RVec n}
-    {xjWs : List (BitVec 64)}
-    (hx : ∀ i : Fin n, f64IsFinite (xjWs.getD i.val 0#64) = true ∧
-      f64ValRat (xjWs.getD i.val 0#64) = xCol i) :
-    (∀ i : Fin n', f64IsFinite (xjWs.getD i.val 0#64) = true) ∧
-    dot (fun i : Fin n' => f64ValRat (xjWs.getD i.val 0#64))
-      (fun i : Fin n' => f64ValRat (xjWs.getD i.val 0#64)) =
-      finSum (fun i : Fin n => ratSq (xCol i)) ∧
-    finSum (fun i : Fin n' =>
-      (f64ValRat (xjWs.getD i.val 0#64) * f64ValRat (xjWs.getD i.val 0#64)).abs) =
-      finSum (fun i : Fin n => ratSq (xCol i)) ∧
-    normSq (fun i : Fin n' => f64ValRat (xjWs.getD i.val 0#64)) =
-      finSum (fun i : Fin n => ratSq (xCol i)) ∧
-    (∀ i : Fin n', 0 ≤ f64ValRat (xjWs.getD i.val 0#64) * f64ValRat (xjWs.getD i.val 0#64)) := by
-  subst hn
-  refine ⟨fun i => (hx i).1, ?_, ?_, ?_, fun i => ratSq_nonneg _⟩
-  · unfold dot; exact finSum_congr fun i => by dsimp only; rw [(hx i).2]; rfl
-  · refine finSum_congr fun i => ?_
-    rw [(hx i).2]; exact rat_abs_nn (ratSq_nonneg (xCol i))
-  · unfold normSq; exact finSum_congr fun i => by dsimp only; rw [(hx i).2]
-
-private theorem colSlice_abs_bound {n n' : Nat} (hn : n' = n) (hnM : n ≤ bwenMaxDim)
-    {xCol : RVec n} {xjWs : List (BitVec 64)}
-    (hx : ∀ i : Fin n, f64ValRat (xjWs.getD i.val 0#64) = xCol i)
-    (hb : ∀ i : Fin n, (xCol i).abs ≤ pow2Z 200) :
-    2 * finSum (fun i : Fin n' =>
-      (f64ValRat (xjWs.getD i.val 0#64) * f64ValRat (xjWs.getD i.val 0#64)).abs) +
-      2 * (n' : Rat) * eta64 < pow2Z 900 := by
-  subst hn
-  have hEq : finSum (fun i : Fin n' =>
-      (f64ValRat (xjWs.getD i.val 0#64) * f64ValRat (xjWs.getD i.val 0#64)).abs) =
-      finSum (fun i : Fin n' => (xCol i * xCol i).abs) :=
-    finSum_congr fun i => by rw [hx i]
-  rw [hEq]; exact colSq_dot_bound_of_pow200 hnM hb
-
 private theorem col_norm_hi_pure (P : UnifiedProb) (jF : Fin P.p) {M_X : Rat}
     {c2 etaN inv1mcHi sumHi c2Hi sHi : BitVec 64}
     (hMX0 : 0 ≤ M_X) (hMX100 : M_X ≤ pow2Z 100)
@@ -1070,7 +965,7 @@ private theorem col_norm_hi_pure (P : UnifiedProb) (jF : Fin P.p) {M_X : Rat}
     unfold UnifiedProb.colSq normSq UnifiedProb.col
     rw [← finSum_const (n := P.n)]
     refine finSum_le fun i => rat_sq_le_sq_of_abs_le ?_
-    rw [rat_abs_nn hMX0]; exact hXbd i jF
+    rw [rat_abs_of_nonneg hMX0]; exact hXbd i jF
   have hn20 := dim_le_pow2Z20 hPnMax
   have h2nu : 2 * (P.n : Rat) * u64 ≤ 1 := by
     have hm := Rat.mul_le_mul_of_nonneg_right
@@ -1099,22 +994,22 @@ private theorem col_norm_hi_pure (P : UnifiedProb) (jF : Fin P.p) {M_X : Rat}
   have h4e := four_eta64_le_tenth
   have hc2EtaNN : 0 ≤ f64ValRat c2 + f64ValRat etaN := Rat.add_nonneg hc2NN hetaNN
   have hsumAbs : (f64ValRat c2 + f64ValRat etaN).abs ≤ pow2Z 800 := by
-    rw [rat_abs_nn hc2EtaNN]; grind
+    rw [rat_abs_of_nonneg hc2EtaNN]; grind
   have ⟨hsumF, hsumUp⟩ := hSumC hc2F hetaF hsumAbs
   have hsumLo := (hSumS hsumF).2.2
   have hsumNN : 0 ≤ f64ValRat sumHi := Rat.le_trans hc2EtaNN hsumLo
   have hsumLe : f64ValRat sumHi ≤ (11 / 10) * (2 * (P.n : Rat) * ratSq M_X + 2) + 1 / 10 := by
-    rw [rat_abs_nn hc2EtaNN] at hsumUp
+    rw [rat_abs_of_nonneg hc2EtaNN] at hsumUp
     have hm := Rat.mul_le_mul_of_nonneg_right h4u hc2EtaNN
     grind
   have hmulAbs : (f64ValRat inv1mcHi * f64ValRat sumHi).abs ≤ pow2Z 800 := by
-    rw [rat_abs_nn (Rat.mul_nonneg hinvNN hsumNN)]
+    rw [rat_abs_of_nonneg (Rat.mul_nonneg hinvNN hsumNN)]
     have hm := Rat.mul_le_mul_of_nonneg_right hinvLe2 hsumNN; grind
   have ⟨hc2HiF, hc2HiUp⟩ := hC2C hinvF hsumF hmulAbs
   have hc2HiLo := (hC2S hc2HiF).2.2
   have hc2HiNN : 0 ≤ f64ValRat c2Hi := Rat.le_trans (Rat.mul_nonneg hinvNN hsumNN) hc2HiLo
   have hc2HiLe : f64ValRat c2Hi ≤ 6 * (P.n : Rat) * ratSq M_X + 6 := by
-    rw [rat_abs_nn (Rat.mul_nonneg hinvNN hsumNN)] at hc2HiUp
+    rw [rat_abs_of_nonneg (Rat.mul_nonneg hinvNN hsumNN)] at hc2HiUp
     have hm1 := Rat.mul_le_mul_of_nonneg_right h4u (Rat.mul_nonneg hinvNN hsumNN)
     have hm2 := Rat.mul_le_mul_of_nonneg_right hinvLe2 hsumNN; grind
   have hc2Hi800 : f64ValRat c2Hi ≤ pow2Z 800 := by grind
@@ -1433,19 +1328,19 @@ private theorem precompute_nu_denom_pure {n : Nat} {nf nuHi denomLo : BitVec 64}
   have hUV : f64ValRat (4368491638549381120 : BitVec 64) = u64 := f64ValRat_u64
   have h4uSmall : 4 * u64 ≤ pow2Z (-50) := four_u64_le_pow2Z_neg50
   have h4eSmall : 4 * eta64 ≤ pow2Z (-1000) := four_eta64_le_pow2Z_neg1000
-  have hneg4 : pow2Z (-4) = 1 / 16 := pow2Z_neg_nat' 4 (by decide)
+  have hneg4 : pow2Z (-4) = 1 / 16 := pow2Z_neg_nat 4 (by decide)
   have hnuExact : 0 ≤ (n : Rat) * u64 ∧ (n : Rat) * u64 ≤ pow2Z (-33) := by
     refine ⟨Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos), ?_⟩
     have hm := Rat.mul_le_mul_of_nonneg_right hn20 (Rat.le_of_lt u64_pos)
     unfold u64 at hm ⊢; rw [← pow2Z_add] at hm; exact hm
   have hnuBd800 : (f64ValRat nf * f64ValRat (4368491638549381120 : BitVec 64)).abs ≤ pow2Z 800 := by
-    rw [hnfV, hUV, rat_abs_nn hnuExact.1]
+    rw [hnfV, hUV, rat_abs_of_nonneg hnuExact.1]
     exact Rat.le_trans hnuExact.2 (pow2Z_le_of_le (by decide))
   have ⟨hnuF, hnuUp⟩ := hNuC hnfF hUF hnuBd800
   have hnuLo : (n : Rat) * u64 ≤ f64ValRat nuHi := by
     have := (hNuS hnuF).2.2; rwa [hnfV, hUV] at this
   have hnuLe : f64ValRat nuHi ≤ pow2Z (-32) := by
-    rw [hnfV, hUV, rat_abs_nn hnuExact.1] at hnuUp
+    rw [hnfV, hUV, rat_abs_of_nonneg hnuExact.1] at hnuUp
     have h1 : 4 * u64 * ((n : Rat) * u64) ≤ pow2Z (-50) * pow2Z (-33) :=
       Rat.le_trans (Rat.mul_le_mul_of_nonneg_right h4uSmall hnuExact.1)
         (Rat.mul_le_mul_of_nonneg_left hnuExact.2 (Rat.le_of_lt (pow2Z_pos (-50))))
@@ -1462,14 +1357,14 @@ private theorem precompute_nu_denom_pure {n : Nat} {nf nuHi denomLo : BitVec 64}
     grind
   have hdenAbs :
       (f64ValRat (4607182418800017408 : BitVec 64) - f64ValRat nuHi).abs ≤ pow2Z 800 := by
-    rw [hOneV, rat_abs_nn hdenNN]
+    rw [hOneV, rat_abs_of_nonneg hdenNN]
     have h1 : 1 - f64ValRat nuHi ≤ 1 := by grind
     exact Rat.le_trans h1 (by rw [← pow2Z_zero]; exact pow2Z_le_of_le (by decide))
   have ⟨hdenF, hdenLoBd⟩ := hDenC hOneF hnuF hdenAbs
   have hdenLe : f64ValRat denomLo ≤ 1 - f64ValRat nuHi := by
     have := (hDenS hdenF).2.2; rwa [hOneV] at this
   have hdenGeHalf : 3 / 4 ≤ f64ValRat denomLo := by
-    rw [hOneV, rat_abs_nn hdenNN] at hdenLoBd
+    rw [hOneV, rat_abs_of_nonneg hdenNN] at hdenLoBd
     have h1 : pow2Z (-32) ≤ 1 / 16 := by
       have h := pow2Z_le_of_le (show (-32 : Int) ≤ -4 by decide); rw [hneg4] at h; exact h
     have h2 : 4 * u64 * (1 - f64ValRat nuHi) ≤ pow2Z (-50) := by
@@ -1534,9 +1429,9 @@ private theorem precompute_mid_pure {n : Nat}
   have hEtaV : f64ValRat (1 : BitVec 64) = 2 * eta64 := f64ValRat_ivEta
   have h4uSmall : 4 * u64 ≤ pow2Z (-50) := four_u64_le_pow2Z_neg50
   have h4eSmall : 4 * eta64 ≤ pow2Z (-1000) := four_eta64_le_pow2Z_neg1000
-  have hneg4 : pow2Z (-4) = 1 / 16 := pow2Z_neg_nat' 4 (by decide)
-  have hneg5 : pow2Z (-5) = 1 / 32 := pow2Z_neg_nat' 5 (by decide)
-  have hneg2 : pow2Z (-2) = 1 / 4 := pow2Z_neg_nat' 2 (by decide)
+  have hneg4 : pow2Z (-4) = 1 / 16 := pow2Z_neg_nat 4 (by decide)
+  have hneg5 : pow2Z (-5) = 1 / 32 := pow2Z_neg_nat 5 (by decide)
+  have hneg2 : pow2Z (-2) = 1 / 4 := pow2Z_neg_nat 2 (by decide)
   have hnuNN : 0 ≤ f64ValRat nuHi :=
     Rat.le_trans (Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos)) hnuLo
   have hcfExact : 0 ≤ f64ValRat nuHi / f64ValRat denomLo ∧
@@ -1547,11 +1442,11 @@ private theorem precompute_mid_pure {n : Nat}
     have := Rat.mul_le_mul_of_nonneg_left hdenGeHalf (Rat.le_of_lt (pow2Z_pos (-31)))
     grind
   have hcfAbs : (f64ValRat nuHi / f64ValRat denomLo).abs ≤ pow2Z 800 := by
-    rw [rat_abs_nn hcfExact.1]; exact Rat.le_trans hcfExact.2 (pow2Z_le_of_le (by decide))
+    rw [rat_abs_of_nonneg hcfExact.1]; exact Rat.le_trans hcfExact.2 (pow2Z_le_of_le (by decide))
   have ⟨hcfF, hcfUp⟩ := hCfC hnuF hdenF (rat_ne_of_pos hdenPos) hcfAbs
   have hcfLo := (hCfS hcfF).2.2.2
   have hcfLe : f64ValRat coeffHi ≤ 1 / 8 := by
-    rw [rat_abs_nn hcfExact.1] at hcfUp
+    rw [rat_abs_of_nonneg hcfExact.1] at hcfUp
     have h1 : pow2Z (-31) ≤ 1 / 32 := by
       have h := pow2Z_le_of_le (show (-31 : Int) ≤ -5 by decide); rw [hneg5] at h; exact h
     have h2 : 4 * u64 * (f64ValRat nuHi / f64ValRat denomLo) ≤ 1 / 32 := by
@@ -1571,13 +1466,13 @@ private theorem precompute_mid_pure {n : Nat}
     have h2 : pow2Z (-1054) ≤ pow2Z (-1050) := pow2Z_le_of_le (by decide)
     grind
   have hnEtaAbs : (f64ValRat nf * f64ValRat (1 : BitVec 64)).abs ≤ pow2Z 800 := by
-    rw [hnfV, hEtaV, rat_abs_nn hnEtaExact.1]
+    rw [hnfV, hEtaV, rat_abs_of_nonneg hnEtaExact.1]
     exact Rat.le_trans hnEtaExact.2 (pow2Z_le_of_le (by decide))
   have ⟨hnEtaF, hnEtaUp⟩ := hNEC hnfF hEtaF hnEtaAbs
   have hnEtaLo : (n : Rat) * (2 * eta64) ≤ f64ValRat nEtaHi := by
     have := (hNES hnEtaF).2.2; rwa [hnfV, hEtaV] at this
   have hnEtaLe : f64ValRat nEtaHi ≤ 1 / 4 := by
-    rw [hnfV, hEtaV, rat_abs_nn hnEtaExact.1] at hnEtaUp
+    rw [hnfV, hEtaV, rat_abs_of_nonneg hnEtaExact.1] at hnEtaUp
     have h1 : pow2Z (-1050) ≤ 1 / 16 := by
       have h := pow2Z_le_of_le (show (-1050 : Int) ≤ -4 by decide); rw [hneg4] at h; exact h
     have h2 : 4 * u64 * ((n : Rat) * (2 * eta64)) ≤ 1 / 16 := by
@@ -1594,12 +1489,12 @@ private theorem precompute_mid_pure {n : Nat}
     refine ⟨rat_div_nonneg (Rat.le_trans hnEtaExact.1 hnEtaLo) hdenPos, ?_⟩
     rw [rat_div_le_iff hdenPos]; grind
   have hetaNAbs : (f64ValRat nEtaHi / f64ValRat denomLo).abs ≤ pow2Z 800 := by
-    rw [rat_abs_nn hetaNExact.1]
+    rw [rat_abs_of_nonneg hetaNExact.1]
     exact Rat.le_trans hetaNExact.2 (by rw [← pow2Z_neg_one]; exact pow2Z_le_of_le (by decide))
   have ⟨hetaNF, hetaNUp⟩ := hEtaC hnEtaF hdenF (rat_ne_of_pos hdenPos) hetaNAbs
   have hetaNLo := (hEtaS hetaNF).2.2.2
   have hetaNLe1 : f64ValRat etaN ≤ 1 := by
-    rw [rat_abs_nn hetaNExact.1] at hetaNUp
+    rw [rat_abs_of_nonneg hetaNExact.1] at hetaNUp
     have h1 : 4 * u64 * (f64ValRat nEtaHi / f64ValRat denomLo) ≤ 1 / 4 := by
       have hm := Rat.mul_le_mul_of_nonneg_left hetaNExact.2 zero_le_four_u64
       have h50 : pow2Z (-50) ≤ 1 / 2 := by rw [← pow2Z_neg_one]; exact pow2Z_le_of_le (by decide)
@@ -1616,13 +1511,13 @@ private theorem precompute_mid_pure {n : Nat}
     Rat.le_trans (rat_div_nonneg (by decide) (by decide : (0 : Rat) < 8)) homcExact.1
   have homcAbs :
       (f64ValRat (4607182418800017408 : BitVec 64) - f64ValRat coeffHi).abs ≤ pow2Z 800 := by
-    rw [hOneV, rat_abs_nn homcNN]
+    rw [hOneV, rat_abs_of_nonneg homcNN]
     exact Rat.le_trans homcExact.2 (by rw [← pow2Z_zero]; exact pow2Z_le_of_le (by decide))
   have ⟨homcF, homcLoBd⟩ := hOmcC hOneF hcfF homcAbs
   have homcLe : f64ValRat oneMcLo ≤ 1 - f64ValRat coeffHi := by
     have := (hOmcS homcF).2.2; rwa [hOneV] at this
   have homcGe : 3 / 4 ≤ f64ValRat oneMcLo := by
-    rw [hOneV, rat_abs_nn homcNN] at homcLoBd
+    rw [hOneV, rat_abs_of_nonneg homcNN] at homcLoBd
     have h1 : 4 * u64 * (1 - f64ValRat coeffHi) ≤ pow2Z (-50) := by
       have := Rat.mul_le_mul_of_nonneg_left homcExact.2 zero_le_four_u64
       grind
@@ -1660,13 +1555,13 @@ private theorem precompute_inv_pure {n : Nat}
   have hOneV : f64ValRat (4607182418800017408 : BitVec 64) = 1 := f64ValRat_one
   have h4uSmall : 4 * u64 ≤ pow2Z (-50) := four_u64_le_pow2Z_neg50
   have h4eSmall : 4 * eta64 ≤ pow2Z (-1000) := four_eta64_le_pow2Z_neg1000
-  have hneg2 : pow2Z (-2) = 1 / 4 := pow2Z_neg_nat' 2 (by decide)
+  have hneg2 : pow2Z (-2) = 1 / 4 := pow2Z_neg_nat 2 (by decide)
   have hinvExact : 0 ≤ 1 / f64ValRat oneMcLo ∧ 1 / f64ValRat oneMcLo ≤ 4 / 3 := by
     refine ⟨rat_div_nonneg (by decide) homcPos, ?_⟩
     rw [rat_div_le_iff homcPos]; grind
   have hinvAbs : (f64ValRat (4607182418800017408 : BitVec 64) /
       f64ValRat oneMcLo).abs ≤ pow2Z 800 := by
-    rw [hOneV, rat_abs_nn hinvExact.1]
+    rw [hOneV, rat_abs_of_nonneg hinvExact.1]
     have h2 : pow2Z 1 = (2 : Rat) := pow2Z_pos_nat' 1
     exact Rat.le_trans hinvExact.2
       (Rat.le_trans (h2 ▸ rat_four_thirds_le_two) (pow2Z_le_of_le (by decide)))
@@ -1674,7 +1569,7 @@ private theorem precompute_inv_pure {n : Nat}
   have hinvLo : 1 / f64ValRat oneMcLo ≤ f64ValRat inv1mcHi := by
     have := (hInvS hinvF).2.2.2; rwa [hOneV] at this
   have hinvLe2 : f64ValRat inv1mcHi ≤ 2 := by
-    rw [hOneV, rat_abs_nn hinvExact.1] at hinvUp
+    rw [hOneV, rat_abs_of_nonneg hinvExact.1] at hinvUp
     have h1 : 4 * u64 * (1 / f64ValRat oneMcLo) ≤ 1 / 3 := by
       have hm := Rat.mul_le_mul_of_nonneg_left hinvExact.2 zero_le_four_u64
       have h50 : pow2Z (-50) ≤ 1 / 4 := by

@@ -12,6 +12,7 @@ meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.CoreMath
 
 /-!
 # `NumOpt.Proofs.Solver.PrecomputeNorms`: WP Proof for `bwen_vsolv_precompute_norms` (`<= std3`)
@@ -43,23 +44,9 @@ open LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.SolverHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
-
-private theorem wp_join_eb {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs} (P : Tup Val ts → Mem 64 → Prop)
-    (hentry : ∀ (J : Cont ts), (∀ xs m', P xs m' → J xs m') → wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) xs m', P xs m' →
-      wp Γ Q X ((bodies (J, ())).get Member.here xs) m') :
-    wp Γ Q X (Expr.group bodies entry) m :=
-  wp_join_group P hbody hentry
-
-private theorem wp_join_same_eb {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs} (P : Tup Val ts → Prop)
-    (hentry : ∀ (J : Cont ts), (∀ xs, P xs → J xs m) → wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) xs, P xs → wp Γ Q X ((bodies (J, ())).get Member.here xs) m) :
-    wp Γ Q X (Expr.group bodies entry) m :=
-  wp_join_same P hbody hentry
+open LeanQbe.T.Examples.NumOpt.Proofs.Solver.VerifiedSolveCore.Kit (bv64_add1_of_lt_maxDim
+  colSlice_abs_bound colSlice_len_getD colSlice_props col_off_bound eq_of_le_not_lt
+  lt_2_58_of_le_maxDim lt_of_lt_succ_ne mul_toNat_col wp_join_eb wp_join_same_eb)
 
 private def probRestMem (p : BitVec 64) (ps : BwenProbStruct) : Mem 64 → Prop :=
   array64 (p + 32#64) [ps.pY, ps.pLamPos, ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi] ⋆
@@ -120,77 +107,6 @@ private def setTmp (s : BwenVsolvStateStruct) (lo hi : BitVec 64) : BwenVsolvSta
 
 private def setNormBufs (sb : VsolvBufs) (cn2 cnh gf : List (BitVec 64)) : VsolvBufs :=
   { sb with cn2Ws := cn2, cnhWs := cnh, gfrobWs := gf }
-
-private theorem colSlice_props {n n' : Nat} (hn : n' = n) {xCol : RVec n}
-    {xjWs : List (BitVec 64)}
-    (hx : ∀ i : Fin n, f64IsFinite (xjWs.getD i.val 0#64) = true ∧
-      f64ValRat (xjWs.getD i.val 0#64) = xCol i) :
-    (∀ i : Fin n', f64IsFinite (xjWs.getD i.val 0#64) = true) ∧
-    dot (fun i : Fin n' => f64ValRat (xjWs.getD i.val 0#64))
-      (fun i : Fin n' => f64ValRat (xjWs.getD i.val 0#64)) =
-      finSum (fun i : Fin n => ratSq (xCol i)) ∧
-    finSum (fun i : Fin n' =>
-      (f64ValRat (xjWs.getD i.val 0#64) * f64ValRat (xjWs.getD i.val 0#64)).abs) =
-      finSum (fun i : Fin n => ratSq (xCol i)) ∧
-    normSq (fun i : Fin n' => f64ValRat (xjWs.getD i.val 0#64)) =
-      finSum (fun i : Fin n => ratSq (xCol i)) ∧
-    (∀ i : Fin n', 0 ≤ f64ValRat (xjWs.getD i.val 0#64) * f64ValRat (xjWs.getD i.val 0#64)) := by
-  subst hn
-  refine ⟨fun i => (hx i).1, ?_, ?_, ?_, fun i => ratSq_nonneg _⟩
-  · unfold dot; exact finSum_congr fun i => by dsimp only; rw [(hx i).2]; rfl
-  · refine finSum_congr fun i => ?_
-    rw [(hx i).2, rat_abs_eq]
-    exact ite_eq_left (ratSq_nonneg (xCol i))
-  · unfold normSq; exact finSum_congr fun i => by dsimp only; rw [(hx i).2]
-
-private theorem colSlice_abs_bound {n n' : Nat} (hn : n' = n) (hnM : n ≤ bwenMaxDim)
-    {xCol : RVec n} {xjWs : List (BitVec 64)}
-    (hx : ∀ i : Fin n, f64ValRat (xjWs.getD i.val 0#64) = xCol i)
-    (hb : ∀ i : Fin n, (xCol i).abs ≤ pow2Z 200) :
-    2 * finSum (fun i : Fin n' =>
-      (f64ValRat (xjWs.getD i.val 0#64) * f64ValRat (xjWs.getD i.val 0#64)).abs) +
-      2 * (n' : Rat) * eta64 < pow2Z 900 := by
-  subst hn
-  have hEq : finSum (fun i : Fin n' =>
-      (f64ValRat (xjWs.getD i.val 0#64) * f64ValRat (xjWs.getD i.val 0#64)).abs) =
-      finSum (fun i : Fin n' => (xCol i * xCol i).abs) :=
-    finSum_congr fun i => by rw [hx i]
-  rw [hEq]
-  exact colSq_dot_bound_of_pow200 hnM hb
-
-private theorem mul_toNat_col {j nB : BitVec 64} {n p : Nat}
-    (hPn : nB.toNat = n) (hj : j.toNat < p) (hnM : n ≤ bwenMaxDim) (hpM : p ≤ bwenMaxDim) :
-    (j * nB).toNat = j.toNat * n := by
-  rw [BitVec.toNat_mul, hPn]
-  have h1 := Nat.mul_le_mul (show j.toNat ≤ 1048576 by unfold bwenMaxDim at hpM; omega)
-    (show n ≤ 1048576 by unfold bwenMaxDim at hnM; omega)
-  exact Nat.mod_eq_of_lt (by omega)
-
-private theorem col_off_bound {j n p len : Nat} (hj : j < p) (hlen : len = n * p) :
-    j * n + n ≤ len := by
-  have h1 : (j + 1) * n ≤ p * n := Nat.mul_le_mul_right n (by omega)
-  rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm p n] at h1; omega
-
-private theorem colSlice_len_getD {xWs : List (BitVec 64)} {off n : Nat}
-    (hb : off + n ≤ xWs.length) :
-    ((xWs.drop off).take n).length = n ∧
-    ∀ i : Fin n, ((xWs.drop off).take n).getD i.val 0#64 = xWs.getD (off + i.val) 0#64 := by
-  refine ⟨by simp; omega, fun i => ?_⟩
-  rw [getD_eq_getElem _ _ _ (by simp; omega), List.getElem_take, List.getElem_drop,
-    getElem_eq_getD xWs 0#64 (by omega) rfl]
-
-private theorem bv64_add1_of_lt_maxDim (x : BitVec 64) {m : Nat}
-    (hlt : x.toNat < m) (hm : m ≤ bwenMaxDim) :
-    (x + 1).toNat = x.toNat + 1 ∧ x.toNat + 1 ≤ m ∧ m - (x.toNat + 1) < m - x.toNat := by
-  have h1 := bv64_add1_toNat x (by unfold bwenMaxDim at hm; omega)
-  exact ⟨h1, by omega, by omega⟩
-
-private theorem lt_2_58_of_le_maxDim {n : Nat} (h : n ≤ bwenMaxDim) : n < 2 ^ 58 := by
-  unfold bwenMaxDim at h; omega
-
-private theorem eq_of_le_not_lt {a b : Nat} (hle : a ≤ b) (hnlt : ¬(a < b)) : a = b := by omega
-
-private theorem lt_of_lt_succ_ne {a b : Nat} (h : a < b + 1) (hne : a ≠ b) : a < b := by omega
 
 private theorem fin_lt_of_ng_zero {ng : Nat} (h0 : ng = 0)
     (gF : Fin (if ng == 0 then 1 else ng)) : gF.val = 0 := by
