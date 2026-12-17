@@ -50,7 +50,6 @@ directly into `OssBus.RefinesAmbaBus` with **ZERO open netlist-linkage hypothese
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 2048
 
 namespace Bao1xOssBusNetlist.OssBusLiveRefinesAmbaBus
 
@@ -175,6 +174,11 @@ theorem ossBioChanProjBd :
   | .fifo ⟨2, _⟩ => OssBusLiveBioChanFifoCec.Live.oss_bio_chan_fifo2_proj_bd
   | .fifo ⟨3, _⟩ => OssBusLiveBioChanFifoCec.Live.oss_bio_chan_fifo3_proj_bd
 
+private theorem base_add_eq (base b : BitVec 24) (k n : Nat) (hn : n = k)
+    (hb : b = base + BitVec.ofNat 24 (0x1000 * n)) :
+    b = base + BitVec.ofNat 24 (0x1000 * k) :=
+  hn ▸ hb
+
 private theorem stepEquiv_bioChan_congr {b1 b2 : BitVec 24} (hb : b1 = b2)
     {projSt : BioChanState.qtype.interp → BitVec 2607}
     {net : BitVec 2607 → BitVec BioChanIn.qtype.size → BitVec 2607 × BitVec BioChanOut.qtype.size}
@@ -219,11 +223,13 @@ private theorem ossBioChan_zero_gap_for (port : BioPort) :
     | 2, _ =>
       obtain ⟨w, emap, hFl, hEl, hMp, hEq, hSha, hVsp⟩ :=
         OssBusLiveBioChanImemCec.Live.oss_bio_chan_imem2_zero_gap_verified
-      exact ⟨w, emap, hFl, hEl, hMp, stepEquiv_bioChan_congr rfl hEq, hSha, hVsp⟩
+      exact ⟨w, emap, hFl, hEl, hMp,
+        stepEquiv_bioChan_congr (base_add_eq 0x125000#24 0x127000#24 2 2 rfl rfl) hEq, hSha, hVsp⟩
     | 3, _ =>
       obtain ⟨w, emap, hFl, hEl, hMp, hEq, hSha, hVsp⟩ :=
         OssBusLiveBioChanImemCec.Live.oss_bio_chan_imem3_zero_gap_verified
-      exact ⟨w, emap, hFl, hEl, hMp, stepEquiv_bioChan_congr rfl hEq, hSha, hVsp⟩
+      exact ⟨w, emap, hFl, hEl, hMp,
+        stepEquiv_bioChan_congr (base_add_eq 0x125000#24 0x128000#24 3 3 rfl rfl) hEq, hSha, hVsp⟩
   · match i, hi with
     | 0, _ =>
       obtain ⟨w, emap, hFl, hEl, hMp, hEq, hSha, hVsp⟩ :=
@@ -236,11 +242,13 @@ private theorem ossBioChan_zero_gap_for (port : BioPort) :
     | 2, _ =>
       obtain ⟨w, emap, hFl, hEl, hMp, hEq, hSha, hVsp⟩ :=
         OssBusLiveBioChanFifoCec.Live.oss_bio_chan_fifo2_zero_gap_verified
-      exact ⟨w, emap, hFl, hEl, hMp, stepEquiv_bioChan_congr rfl hEq, hSha, hVsp⟩
+      exact ⟨w, emap, hFl, hEl, hMp,
+        stepEquiv_bioChan_congr (base_add_eq 0x129000#24 0x12B000#24 2 2 rfl rfl) hEq, hSha, hVsp⟩
     | 3, _ =>
       obtain ⟨w, emap, hFl, hEl, hMp, hEq, hSha, hVsp⟩ :=
         OssBusLiveBioChanFifoCec.Live.oss_bio_chan_fifo3_zero_gap_verified
-      exact ⟨w, emap, hFl, hEl, hMp, stepEquiv_bioChan_congr rfl hEq, hSha, hVsp⟩
+      exact ⟨w, emap, hFl, hEl, hMp,
+        stepEquiv_bioChan_congr (base_add_eq 0x129000#24 0x12C000#24 3 3 rfl rfl) hEq, hSha, hVsp⟩
 
 /-! ## 2. Closed Universal Path 1 (`∀ port : BioPort`) & Path 2 Gate-Level Refinements -/
 
