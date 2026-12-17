@@ -13,7 +13,7 @@ import LeanQbe.T.FlatLemmas
 # Closed AAPCS64 Arm64 Certificate for Hybrid CEC v2 + 310-fn Wasm32 Guest (`Arm64.CecHybGuestCert`)
 
 Discharges the parametric guest hypotheses of `LeanQbe.T.Arm64.CecHybCert` using the closed
-`310`-fn Wasm32 guest certificate `guestArm64CertScc` (`5440 B ≤ 30720 B`) via
+`310`-fn Wasm32 guest certificate `guestArm64CertScc` (`6656 B ≤ 30720 B`) via
 `HybLinkedPlanBridge.cec_check_bytes_hybrid_*_of_validate_renorm`.
 -/
 
@@ -38,9 +38,9 @@ open LeanQbe.T.Examples.Cec.Spec.ArtBridge
 open LeanQbe.T.Examples.Cec.HybLinkedPlanBridge
 open LeanQbe.T.Examples.Cec.Build.Arm64
 
-/-- Verified `310`-fn Wasm guest entry stack bound (`5440` B) for `guestArm64CertScc`. -/
+/-- Verified `310`-fn Wasm guest entry stack bound (`6656` B) for `guestArm64CertScc`. -/
 theorem cecHyb_arm64_guest_bound_eq :
-    guestArm64CertScc.bound "arisca_wasm_solve_aig" = 5440 :=
+    guestArm64CertScc.bound "arisca_wasm_solve_aig" = 6656 :=
   guestArm64_entry_bound_val
 
 /-- Verified `310`-fn Wasm guest entry stack bound (`≤ 30720` B) for `guestArm64CertScc`. -/
