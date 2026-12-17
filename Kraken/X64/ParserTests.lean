@@ -641,6 +641,10 @@ info: ⸨prog|
   btcq $3, %rax
   xchgq %rax, (%rsp)
   xchgq %rax, (%rsp)
+  xaddq %rax, (%rsp)
+  xaddb %al, %bl
+  cmpxchgl %eax, (%rsp)
+  cmpxchgq %rbx, %rcx
   rorx $7, %rax, %rbx
   shlx %rcx, (%rsp), %rax
   shrx %ecx, %eax, %edx
@@ -660,6 +664,10 @@ info: ⸨prog|
   btcq $3, %rax
   xchgq %rax, (%rsp)
   xchgq (%rsp), %rax
+  xaddq %rax, (%rsp)
+  xaddb %al, %bl
+  cmpxchgl %eax, (%rsp)
+  cmpxchg %rbx, %rcx
   rorx $7, %rax, %rbx
   shlx %rcx, (%rsp), %rax
   shrx %ecx, %eax, %edx
