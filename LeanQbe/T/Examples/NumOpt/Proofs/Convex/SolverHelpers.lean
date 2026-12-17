@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.SolverSpecs
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
 import LeanQbe.T.FlatLemmas
+import Init.Data.Rat.Lemmas
 
 /-!
 # `NumOpt.Proofs.SolverHelpers`: Shared Pure Math, IEEE-754 Discharge & Work-Slab Framing

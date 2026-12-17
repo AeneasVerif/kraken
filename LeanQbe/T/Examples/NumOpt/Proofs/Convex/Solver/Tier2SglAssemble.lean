@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.Tier2SglMath
 import LeanQbe.T.FlatLemmas
+import Init.Data.Rat.Lemmas
 
 /-!
 # `NumOpt.Proofs.Solver.Tier2SglAssemble`: Singleton, Zero-`X_g`, & Main-Path SGL Assembly
