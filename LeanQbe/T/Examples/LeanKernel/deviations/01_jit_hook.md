@@ -119,4 +119,4 @@ git apply -R LeanQbe/T/Examples/LeanKernel/deviations/02_std3_clean_caching.patc
 git apply -R LeanQbe/T/Examples/LeanKernel/deviations/01_jit_hook.patch
 ```
 
-Both steps apply with `0` fuzz and `0` rejects (`01_jit_hook.patch` itself is unchanged: `97,473 B`, SHA-256 `45e0a1b4a39c7953dccb8c1cbc2d96a5d26158f7fffc0ccbf1ae9838c0f8ab46`); see `deviations/02_std3_clean_caching.md` for full dual-revert build logs.
+Both steps apply with `0` fuzz and `0` rejects (`01_jit_hook.patch` itself is unchanged: `97,503 B`, SHA-256 `e1c895f421ad2c360d7a49251719a5c0c038773750cfde8b0900bca911d13846`); see `deviations/02_std3_clean_caching.md` for full dual-revert build logs.

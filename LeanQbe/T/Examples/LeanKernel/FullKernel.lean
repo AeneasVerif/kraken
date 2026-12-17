@@ -340,6 +340,7 @@ extern \"C\" LkTypeChecker * lk_fk_alloc_tc(
     tc->lctx.num_indices = lctx->num_indices;
     tc->lctx.pool = lctx->pool;
   }
+  tc->diag.pad = ctx->_pad;
   return tc;
 }
 
@@ -515,7 +516,7 @@ extern \"C\" u32 lk_fk_ad_add_inductive(
   ind_ctx->max_rec_depth = parent->max_rec_depth;
   ind_ctx->fuel = parent->fuel;
   ind_ctx->last_err = 0u;
-  ind_ctx->_pad = 0u;
+  ind_ctx->_pad = parent->_pad;
   LkFkIndTcOps *ind_ops = (LkFkIndTcOps *)ops_raw;
   ind_ops->whnf_fn = lk_fk_ind_whnf;
   ind_ops->infer_fn = lk_fk_ind_infer;
@@ -874,7 +875,7 @@ extern \"C\" u32 lk_fk_add_decl_lim(
   ctx->max_rec_depth = eff_max_rd;
   ctx->fuel = fuel;
   ctx->last_err = 0u;
-  ctx->_pad = 0u;
+  ctx->_pad = check & 0x3FF00000u;
   LkFkAddDeclOps *ops = (LkFkAddDeclOps *)ops_raw;
   ops->check_fn = lk_fk_ad_check;
   ops->ensure_sort_fn = lk_fk_ad_ensure_sort;
@@ -884,7 +885,8 @@ extern \"C\" u32 lk_fk_add_decl_lim(
   ops->tc_ctx = (void *)ctx;
   ops->err_buf = 0u;
   ops->_pad = 0u;
-  u32 rc = lk_env_add_decl(rt, (void *)st->pool, st->env, decl, check, ops);
+  u32 do_check = ((check & 0xFFFFFu) != 0u) ? 1u : 0u;
+  u32 rc = lk_env_add_decl(rt, (void *)st->pool, st->env, decl, do_check, ops);
   lk_tc_state_destroy(ad_st);
   c0_mheap_free(&rt->mh, ops_raw);
   c0_mheap_free(&rt->mh, ctx_raw);

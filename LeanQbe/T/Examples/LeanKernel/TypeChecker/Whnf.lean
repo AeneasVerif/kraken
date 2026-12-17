@@ -395,10 +395,17 @@ expected<optional<expr>, KernelErr> tc_reduce_bin_nat_pred(
 }
 
 /* Stack-safety guard for recursive `tc_reduce_nat -> tc_whnf -> tc_reduce_nat` chains (`D1`).
-   Tracked separately from `tc->rec_depth` (in `tc->diag.pad`, offset 76) so `tc->rec_depth`
-   matches upstream Lean 4.38.0's exact 3 `scope_rec_depth` sites (`infer_type_core`,
-   `whnf_core_cached`, `is_def_eq_core`), mirroring upstream's OS stack check in `check_system`. */
+   Tracked separately from `tc->rec_depth` in bit-packed `tc->diag.pad` (offset 76):
+   - low 20 bits (`pad & 0xFFFFFu`): current recursion depth (`0 .. 1,048,575`);
+   - bits 20..29 (`(pad >> 20u) & 0x3FFu`): thread-stack-derived cap in 1024-frame units
+     (`0` -> default `LK_TC_MAX_NAT_REC_DEPTH = 24576u`, preserving exact `pad == 0` default;
+     `1..1023` -> `1024..1,047,552 < 0xFFFFFu`, so `pad + 1u` never carries into bit 20).
+   Keeps `tc->rec_depth` matching upstream Lean 4.38.0's exact 3 `scope_rec_depth` sites while
+   mirroring upstream's thread-stack-sized `check_system()` probe. */
 #define LK_TC_MAX_NAT_REC_DEPTH 24576u
+#define LK_TC_NAT_CUR_MASK      0xFFFFFu
+#define LK_TC_NAT_CAP_SHIFT     20u
+#define LK_TC_NAT_CAP_MASK      0x3FFu
 
 class ScopedNatDepth {
 private:
@@ -410,11 +417,15 @@ public:
     if (tc->diag.err != LK_ERR_OK) {
       return;
     }
-    if (tc->diag.pad >= LK_TC_MAX_NAT_REC_DEPTH) {
+    u32 pad = tc->diag.pad;
+    u32 cur = pad & LK_TC_NAT_CUR_MASK;
+    u32 cap_k10 = (pad >> LK_TC_NAT_CAP_SHIFT) & LK_TC_NAT_CAP_MASK;
+    u32 lim = (cap_k10 != 0u) ? (cap_k10 << 10u) : LK_TC_MAX_NAT_REC_DEPTH;
+    if (cur >= lim) {
       lk_tc_set_err(tc, LK_ERR_DEEP_RECURSION, 0ULL, 0ULL, 0ULL);
       return;
     }
-    tc->diag.pad = tc->diag.pad + 1u;
+    tc->diag.pad = pad + 1u;
     m_ok = 1u;
   }
   ScopedNatDepth(const ScopedNatDepth &) = delete;
