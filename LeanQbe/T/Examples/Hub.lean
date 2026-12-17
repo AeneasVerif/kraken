@@ -1411,6 +1411,15 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpPlain
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.MutationTest
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp2
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp3
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp4
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp5
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp6
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp7
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp8
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp9
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp2
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.WpDecode
