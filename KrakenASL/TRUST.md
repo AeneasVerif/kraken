@@ -1,0 +1,36 @@
+# What KrakenASL trusts
+
+The theorems (`Statement.lean`, proved in `Proofs/`) are about Lean definitions. This file lists the
+definitions a reader must trust to mean what they say, because they are written by hand rather than
+translated from Arm's files. Everything else is either generated from Arm's files or proved.
+
+## Generated, trusted through the translator
+
+- `Generated/Spec.lean`: Arm's ASL (the A64 instruction classes in `translate/roots.txt` and
+  everything they reach), sliced and lowered to Lean by `translate/`. Checked by `aslref`'s
+  type-checker before lowering, and against `aslref` by the differential test
+  (`translate/difftest.py`). The translator (`translate/ocaml/lower.ml`) is trusted to preserve the
+  meaning of what it lowers.
+- `Generated/Encodings.lean`: each class's encodings and every A64 encoding (`Encoding.all`), read
+  from Arm's instruction XML by `translate/encodings.py`.
+
+## Hand-written, trusted
+
+| File | What | Why it is believed |
+| --- | --- | --- |
+| `Asl/Runtime.lean` | ASL's values and operations | follows the ASL reference and `aslref`; differential test |
+| `Asl/Env.lean` | the spec's monad; Kraken's memory in place of the spec's | differential test |
+| `translate/asl/replacements.asl` | ASL replacing what the slice leaves out (memory, fetch) | reviewed; differential test |
+| `translate/cuts.txt` | functions cut from the slice (a model failure if reached) | a proof cannot rely on a cut function |
+| `Step.lean` | one instruction: check the word against its class, run, advance the PC | short; reviewed |
+| `Encode.lean` | the encoder | `decode_unique` checks it against the XML |
+| `Statement.lean` | `Inv`, `Rel`, `SoundFor`, `CompleteFor`, `MatchesASL` | the statement; reviewed |
+
+**Step glue.** Arm's published ASL does not implement `ExecuteA64`. `step` is that loop for one
+instruction: the class is the encoder's; the word is checked against the class's encodings (a
+mismatch is a model failure, so the theorems prove the encoder's word belongs to its class); the PC
+advances by 4 unless the instruction wrote it (`krakenBranched`, set by the translator on every
+write of `_PC`). `decode_unique` (`Proofs/Decode.lean`) proves that no other encoding in the XML
+matches a word the encoder produces, so the class is the one Arm's decode tables give.
+
+**Statement.** Changes to `Statement.lean` change what is proved, and need review by a person.

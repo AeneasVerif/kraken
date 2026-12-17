@@ -14,7 +14,8 @@ script produces is committed: everything lands in `KrakenASL/.cache/` and
    (`replaced.txt`, defined in `asl/replacements.asl`), stub what we cut
    (`cuts.txt`).
 5. Type-check the slice strictly with `aslref`.
-6. Lower it to Lean (`KrakenASL/Generated/Spec.lean`).
+6. Lower it to Lean (`KrakenASL/Generated/Spec.lean`), and write each class's encodings
+   from the instruction XML (`Generated/Encodings.lean`, by `encodings.py`).
 
 Usage: KrakenASL/translate/prepare.py [--offline]
 """
@@ -176,12 +177,27 @@ def bundle(herd, isa, sysreg, features):
     return [feats, regs, instrs, shared]
 
 
+def check_roots():
+    """Every class the encoder emits (`encoderClasses` in `Encode.lean`, which `Proofs/Decode.lean`
+    checks against `encode`) must be a root, or the generated `Cls` would lack it."""
+    src = (KRAKEN_ASL / "Encode.lean").read_text()
+    m = re.search(r"def encoderClasses : List String := \[(.*?)\]", src, re.S)
+    if not m:
+        sys.exit("prepare.py: cannot find encoderClasses in Encode.lean")
+    emitted = set(re.findall(r'"([^"]+)"', m.group(1)))
+    roots = {l.split("#")[0].strip() for l in (HERE / "roots.txt").read_text().splitlines()}
+    missing = sorted(emitted - roots)
+    if missing:
+        sys.exit(f"prepare.py: classes the encoder emits are not in roots.txt: {missing}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--offline", action="store_true", help="never download")
     args = ap.parse_args()
     CACHE.mkdir(exist_ok=True)
     isa, sysreg, features = unpack(fetch(args.offline))
+    check_roots()
     herd, aslref, slicer, lower = tools()
     files = bundle(herd, isa, sysreg, features)
     out = CACHE / "out"
@@ -195,8 +211,10 @@ def main():
     print(f"slice type-checks: {out / 'slice.asl'}")
     gen = KRAKEN_ASL / "Generated"
     gen.mkdir(exist_ok=True)
-    run(lower, "-o", gen / "Spec.lean", out / "slice.asl", asl / "replacements.asl")
-    print(f"lowered: {gen / 'Spec.lean'}")
+    run(lower, "-o", gen / "Spec.lean", "--roots", HERE / "roots.txt", out / "slice.asl",
+        asl / "replacements.asl")
+    run(sys.executable, HERE / "encodings.py", isa, HERE / "roots.txt", gen / "Encodings.lean")
+    print(f"lowered: {gen / 'Spec.lean'}, {gen / 'Encodings.lean'}")
 
 
 if __name__ == "__main__":

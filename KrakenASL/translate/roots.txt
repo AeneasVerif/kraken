@@ -1,7 +1,7 @@
 # Spec entry points for Kraken's AArch64 instructions: one ASL function per
 # instruction class (herdtools7's bundler names them instr_<page>[_iclass_<c>]).
-# Provisional (phase 0): chosen by mnemonic; the encoder manifest will
-# generate this list from the encodings it emits.
+# Kraken's encoder emits a subset (`encoderClasses` in Encode.lean, checked
+# by prepare.py); the rest are here for the aslref differential test.
 instr_adc
 instr_adcs
 instr_add_addsub_ext
