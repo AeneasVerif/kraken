@@ -4,7 +4,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.ExtMeta
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesSubMeta
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Cc
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lfk1
@@ -14,18 +13,10 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lfk3
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lfk4
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.LiaBb
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
-import LeanQbe.T.Examples.GrindCheckers.Linarith.Bytes
-import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-import LeanQbe.T.Logic.FrameCalcExt.StateLens
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -403,6 +394,22 @@ local fc_recipe! step_lin_accum_norm_op := "
     have htI : (d).nodeSortExt (tid).toNat = .int := by
       have h1 := (htS).2; simp only [has0, ↓reduceIte] at h1; exact h1
     c0fg; exact hJnorm _ (Or.inl ⟨htI, rfl⟩)"
+private theorem wp_let_tail3 {α β γ : Type} {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {f : α → β → γ → Expr Val Cont [i64]} {a : α} {b : β} {c : γ}
+    (h : ∀ k1 k2 k3, a = k1 → b = k2 → c = k3 → wp Γ Q X (f k1 k2 k3) m) :
+    wp Γ Q X (f a b c) m := h a b c rfl rfl rfl
+private theorem wp_let_tail4 {α β γ δ : Type} {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {f : α → β → γ → δ → Expr Val Cont [i64]} {a : α} {b : β} {c : γ} {d : δ}
+    (h : ∀ k1 k2 k3 k4, a = k1 → b = k2 → c = k3 → d = k4 → wp Γ Q X (f k1 k2 k3 k4) m) :
+    wp Γ Q X (f a b c d) m := h a b c d rfl rfl rfl rfl
+private c0_subexpr_slice! linAccumSlice from cpc_lin_accum_expr_body at []
+  cut [kLinExit at [to_group, body 0, to_jnz, jnzF, to_jnz, jnzF, to_loop, body 0, to_group,
+         body 0],
+       kLinNode at [to_group, body 0, to_jnz, jnzF, to_jnz, jnzF, to_loop, body 0, to_group, entry,
+         to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzF, to_group, body 0, to_group, entry, to_jnz, jnzT,
+         after_call "cpc_lin_scale_const", to_group, entry, to_jnz, jnzF],
+       kLinVloop at [to_group, body 0, to_jnz, jnzF, to_jnz, jnzF, to_loop, body 0, to_group, entry,
+         to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzF, to_group, entry]]
 private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
     (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec) (hSpack : Γ.Has "cpc_node_spack"
     cpcNodeSpackSpec) (hPoolBase : Γ.Has "cpc_node_pool_base" cpcNodePoolBaseSpec) (hRd32 : Γ.Has
@@ -431,7 +438,9 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
   have hmSt : (bytes pW st.toBytes ⋆
       (bytes p0 in0 ⋆ bytes pC cert ⋆ array (t := i64) pS aW0 ⋆
         region sB rB ⋆ LFastF fMode aW0 F)) m := by fperm hm
-  unfold Func.wp cpc_lin_accum_expr_body; refine wp_load_state_0 hmSt rfl ?_; c0fg
+  fsplit_wp linAccumSlice_eq
+  refine wp_let_tail3 fun kLinExit kLinNode kLinVloop hkLinExit hkLinNode hkLinVloop => ?_
+  unfold linAccumSlice; refine wp_load_state_0 hmSt rfl ?_; c0fg
   refine wp_load_state_u64 16 hmSt (congrArg (_ + ·) rfl) (by decide) st.slice_cert_ptr ?_
   c0fg; refine wp_load_state_u64 40 hmSt (congrArg (_ + ·) rfl) (by decide)
     st.slice_work_len ?_; c0fg
@@ -474,7 +483,7 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
         c0fg; exact hJw _ _ m2 (lstate_init hcapGe4 ha0L hs0L hmSt2 ha0B ⟨hrootLt, hrootSort⟩))
       (fun _ sp budget ml hState ih => ?_)
     refine wp_join_grp_mem (fun _ => True) (fun _ _ => ?_) (fun _ hJexit => ?_)
-    · refine lfk_join_eq_mem (if sp = 0#64 then 1#64 else 0#64)
+    · rw [← hkLinExit]; refine lfk_join_eq_mem (if sp = 0#64 then 1#64 else 0#64)
         (by fsteps_straight; exact lstate_exit hsBF hState hQ) (fun _ hJr => ?_)
       c0_hsplit_nobound
       · have h0 : sp = 0#64 := hc; c0fg; simp only [h0, ↓reduceIte] at hJr; exact hJr
@@ -542,7 +551,7 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
             exact lstate_const hnvPos (Nat.le_of_lt hsp1LtCap) rfl haL hsL hpO.2.2.1 hpO.1 hpO.2.1
               hnvB.1 hnvB.2 (by fperm hmAccZ) haccB hstkK1 hpop
               (by dsimp only [Arg.val] at hpO; exact hpO.2.2.2)
-          · obtain ⟨nr, hnr⟩ := dagView_nodeRec?_of_lt htL
+          · rw [← hkLinNode]; obtain ⟨nr, hnr⟩ := dagView_nodeRec?_of_lt htL
             have hbNr := nodeRec_bounds_of_rawDagCtx hctx htL hnr
             have htNr := dag_arith_typ hctx htL hnr; have hfNr := raw_opar_nat hctx htL hnr
             have hnegSc : (-sc).toInt = -sc.toInt := lfk_neg_toInt_exact hscLo hscHi
@@ -688,7 +697,7 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
         · rcases hmvCase with hL | hR
           · exact absurd hL.1 hc
           · c0fg; exact hJc sp1 mlV hR.2
-      · have hsp1LeCap : sp1.toNat ≤ sCp := Nat.le_of_lt hsp1LtCap
+      · rw [← hkLinVloop]; have hsp1LeCap : sp1.toNat ≤ sCp := Nat.le_of_lt hsp1LtCap
         have hpS8Lt : pS.toNat + 8 * nVars < 2 ^ 64 :=
           Nat.lt_of_le_of_lt (Nat.le_add_right _ rB) (hscrEnd.symm ▸ hwFit)
         c0_hsplit_nobound
@@ -1726,6 +1735,25 @@ private def LfkAtomHypPost (d : DagView) (in0Ptr certPtr workPtr accB : BitVec 6
       MatchAccEvalEq d vmapTids arithSort tight scaleBv.toInt (gBv.toNat : Int)
         (UInt32.ofBitVec aBv) (UInt32.ofBitVec bBv) accF h.terms)
 
+private c0_subexpr_slice! matchLfkSlice from cpc_match_lfk_atom_body at []
+  cut [kMatchRel at [after_call "cpc_unwrap_not", to_group, body 0, after_call "cpc_node_addr",
+         to_jnz, jnzF, to_jnz, jnzF, after_call "cpc_node_spack", to_group, body 0, to_group,
+         body 0, after_call "cpc_aux_rd64", to_group, body 0, to_group, body 0, to_group, body 0,
+         to_group, body 0, to_group, entry],
+       kMatchScale at [after_call "cpc_unwrap_not", to_group, body 0, after_call "cpc_node_addr",
+         to_jnz, jnzF, to_jnz, jnzF, after_call "cpc_node_spack", to_group, body 0, to_group,
+         body 0, after_call "cpc_aux_rd64", to_group, body 0, to_group, body 0, to_group, body 0,
+         to_group, body 0, to_group, body 0, to_group, body 0, to_group, body 0, to_group, entry],
+       kMatchZero at [after_call "cpc_unwrap_not", to_group, body 0, after_call "cpc_node_addr",
+         to_jnz, jnzF, to_jnz, jnzF, after_call "cpc_node_spack", to_group, body 0, to_group,
+         body 0, after_call "cpc_aux_rd64", to_group, body 0, to_group, body 0, to_group, body 0,
+         to_group, body 0, to_group, body 0, to_group, body 0, to_group, body 0, to_group, body 0,
+         to_group, entry],
+       kMatchPostAcc1 at [after_call "cpc_unwrap_not", to_group, body 0, after_call "cpc_node_addr",
+         to_jnz, jnzF, to_jnz, jnzF, after_call "cpc_node_spack", to_group, body 0, to_group,
+         body 0, after_call "cpc_aux_rd64", to_group, body 0, to_group, body 0, to_group, body 0,
+         to_group, body 0, to_group, body 0, to_group, body 0, to_group, body 0, to_group, body 0,
+         to_group, body 0, to_group, body 0, to_group, body 0]]
 public theorem cpc_match_lfk_atom_wp (Γ : Env)
     (hUnwrap : Γ.Has "cpc_unwrap_not" cpcUnwrapNotSpec)
     (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec)
@@ -1734,19 +1762,16 @@ public theorem cpc_match_lfk_atom_wp (Γ : Env)
     (hLcm : Γ.Has "cpc_lin_expr_lcm" cpcLinExprLcmSpec)
     (hGcd64 : Γ.Has "cpc_gcd64" cpcGcd64Spec)
     (hAcc : Γ.Has "cpc_lin_accum_expr" cpcLinAccumExprSpec) :
-    ∀ xs m Q X, cpcMatchLfkAtomSpec xs m Q X →
-      Func.wp Γ cpc_match_lfk_atom_body xs m Q X := by
+    ∀ xs m Q X, cpcMatchLfkAtomSpec xs m Q X → Func.wp Γ cpc_match_lfk_atom_body xs m Q X := by
   rintro ⟨workPtr, atomTid, negAndSort, vmapPtr, hypPtr, scratchPtr, ⟨⟩⟩ m Q X hSpec
   rcases cpc_match_lfk_unify hSpec with
-    ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
-     allSorts, allSyms, allNodes, st, vmapOff, hypBs, h,
-     accB, lcmScr, scrLen, remB, lcmLen, fMode, R_hyp, ScrInit, F, F_lcm,
-     hctx, hwFit, hstEq, hnvPos, hnvLe, hatomLt, hvmPtr, hvmBnd, hhDec, hhypCase,
+    ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c, allSorts, allSyms,
+     allNodes, st, vmapOff, hypBs, h, accB, lcmScr, scrLen, remB, lcmLen, fMode, R_hyp, ScrInit,
+     F, F_lcm, hctx, hwFit, hstEq, hnvPos, hnvLe, hatomLt, hvmPtr, hvmBnd, hhDec, hhypCase,
      hLcmScr, hlcmGe, hlcmEnd, hfm0, hfm1, hm, hmLcm, hLcmBack, hQ⟩
   have hstIn0 : in0Ptr = st.in0_ptr := by rw [hstEq]; rfl
   have hstCert : certPtr = st.cert_ptr := by rw [hstEq]; rfl
-  subst hstIn0; subst hstCert
-  let d : DagView := ⟨p, c⟩; let auxOff := c.header.layout.auxOff
+  subst hstIn0; subst hstCert; let d : DagView := ⟨p, c⟩; let auxOff := c.header.layout.auxOff
   let neg := (negAndSort &&& 1#64) != 0#64
   let arithSort := ((negAndSort >>> 1) &&& 1#64).toNat; let nVars := (negAndSort >>> 32).toNat
   let fmBv : BitVec 64 := (negAndSort >>> 2) &&& 1#64
@@ -1771,7 +1796,10 @@ public theorem cpc_match_lfk_atom_wp (Γ : Env)
       (bytes st.in0_ptr in0 ⋆ bytes st.cert_ptr cert ⋆ R_hyp ⋆ ScrInit ⋆ F)) m := by fperm hm
   have hmIn0Cert : (bytes st.in0_ptr in0 ⋆ bytes st.cert_ptr cert ⋆
       (bytes workPtr st.toBytes ⋆ R_hyp ⋆ ScrInit ⋆ F)) m := by fperm hm
-  unfold Func.wp cpc_match_lfk_atom_body
+  fsplit_wp matchLfkSlice_eq
+  refine wp_let_tail4 fun kMatchRel kMatchScale kMatchZero kMatchPostAcc1
+    hkMatchRel hkMatchScale hkMatchZero hkMatchPostAcc1 => ?_
+  unfold matchLfkSlice
   refine wp_load_state_0 hmSt rfl ?_; c0fg
   refine wp_load_state_u64 16 hmSt (congrArg (_ + ·) rfl) (by decide) st.slice_cert_ptr ?_; c0fg
   c0_hcall hUnwrap; refine ⟨wfMode, in0, cert, p, rom, c, allSorts, allSyms, allNodes, _, hctx,
@@ -1901,7 +1929,7 @@ public theorem cpc_match_lfk_atom_wp (Γ : Env)
                     refine lfk_join1_ex (LfkAtomAcc1Post d st.in0_ptr st.cert_ptr workPtr accB in0
                         cert st nVars remB arithSort vmapTids acc1 scaleBv aBv R_hyp fMode F)
                       (fun ok1 acc2 m2 hy => ?_) (fun _ hJok1 => ?_)
-                    · dsimp only [LfkAtomAcc1Post] at hy
+                    · dsimp only [LfkAtomAcc1Post] at hy; rw [← hkMatchPostAcc1]
                       have hok1_01 := hy.1; have ha2L := hy.2.1; have hm2 := hy.2.2.1
                       have hok1Ok := hy.2.2.2
                       refine lfk_join1_ex (LfkAtomAcc2Post d st.in0_ptr st.cert_ptr workPtr accB
@@ -1997,7 +2025,7 @@ public theorem cpc_match_lfk_atom_wp (Γ : Env)
                     · have htNe1 : tightBv ≠ 1#32 := hc
                       c0fg; exact hJt1 () mlZ (by
                         dsimp only [acc1]; simp only [htNe1, ↓reduceIte]; exact hmZ)
-                · c0_hsplit_nobound
+                · rw [← hkMatchZero]; c0_hsplit_nobound
                   · have h0 := hfm0 hc; have hscrMin := h0.2.2.2.2.2.2.2.2.1
                     have hscrFit : scratchPtr.toNat + scrLen < 2 ^ 64 :=
                       h0.2.2.2.2.2.2.2.2.2.1.symm ▸ hwFit
@@ -2042,11 +2070,12 @@ public theorem cpc_match_lfk_atom_wp (Γ : Env)
                   · rcases hfm1 hc with ⟨htCap, htWs, h1⟩
                     rcases h1.2.2.2.2.2.2.2.2.2.2 with ⟨dirty0, acc0, h2⟩
                     c0fg; exact hJzi acc0 mS ⟨h2.2.1, (h2.2.2.2.2 mS hmS).1, h2.2.2.1⟩
-              · exact wp_match_lfk_scale hLcm hGcd64 hctx hwFit hstEq hnvPos hnvLe haLt hbLt
+              · rw [← hkMatchScale]
+                exact wp_match_lfk_scale hLcm hGcd64 hctx hwFit hstEq hnvPos hnvLe haLt hbLt
                   hvmPtr hvmBnd hLcmScr hlcmGe hlcmEnd hmLcm hret0_lcm hJsc
             · frecipe step_match_lfk_accb
           · frecipe step_match_lfk_tight
-        · frecipe step_match_lfk_rel
+        · rw [← hkMatchRel]; frecipe step_match_lfk_rel
       · frecipe step_match_lfk_ii
     · frecipe step_match_lfk_sp
   · frecipe step_match_lfk_unwrap

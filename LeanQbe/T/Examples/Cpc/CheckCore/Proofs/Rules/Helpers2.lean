@@ -8,32 +8,20 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Rules
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.ValidateExt
-import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.DagProj
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Base
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.DecodeProj
-import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.WorkCarve
-import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.StepInv
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.ExtDtWalk
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 
 /-!
 # FrameCalc WP Proofs: Algebraic Datatype Rules (`Cpc.CheckCore.Proofs.Rules.Helpers2`)
 
-Proves `<= std3` (`set_option framecalc.check true`, `0` sorry, `0` warnings,
-`0` `maxHeartbeats` overrides) FrameCalc WP soundness for the 6 datatype rule checkers of
-`Cpc.CheckCore.Src.Rules`:
+Proves `<= std3` (`set_option framecalc.check true`, `0` warnings)
+FrameCalc WP soundness for the 6 datatype rule checkers of `Cpc.CheckCore.Src.Rules`:
 `cpc_dt_find_ctor_wp`, `cpc_dt_find_pair_wp`, `cpc_dt_term_ctor_wp`,
 `cpc_check_dt_split_wp`, `cpc_check_dt_core_wp`, and `cpc_check_dt_cycle_wp`.
 -/
@@ -711,7 +699,7 @@ public theorem cpc_dt_find_ctor_wp (Γ : Env)
   rcases prob_dt_setup (in0Ptr := in0Ptr) hsp with ⟨h64, hdtSz, hdt32, _, _, _⟩
   let ph := probHdrAt in0
   have hmPh := bytes_focus_probHdr h64 (nat_len_le_pow64 hfit) hm
-  unfold Func.wp cpc_dt_find_ctor_body
+  dsimp only [Func.wp, cpc_dt_find_ctor_body]
   refine wp_call_dt_off hDtOff hpf hfit hm rfl ?_; fsteps_straight
   refine wp_hdr64_ld_u32 36 hmPh (CpcProbHdr.toBytes_length ph) (by decide)
     (CpcProbHdr.slice_n_dt ph) ?_; clear hmPh; fsteps_straight
@@ -799,6 +787,25 @@ public theorem cpc_dt_find_ctor_wp (Γ : Env)
              hpEqMid.symm ▸ hrestAt⟩
   · fsteps_straight; exact hQ 0#64 (fun h => absurd rfl h)
 
+private theorem wp_let_tail {α : Type} {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {f : α → Expr Val Cont [i64]} {a : α} (h : ∀ k, a = k → wp Γ Q X (f k) m) :
+    wp Γ Q X (f a) m := h a rfl
+private theorem wp_let_tail2 {rs : List Ty} {α β : Type} {Γ : Env} {Q : Post rs} {X : XPost}
+    {m : Mem 64} {f : α → β → Expr Val Cont rs} {a : α} {b : β}
+    (h : ∀ k1 k2, a = k1 → b = k2 → wp Γ Q X (f k1 k2) m) : wp Γ Q X (f a b) m := h a b rfl rfl
+private theorem wp_let_tail3 {α β γ : Type} {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {f : α → β → γ → Expr Val Cont [i64]} {a : α} {b : β} {c : γ}
+    (h : ∀ k1 k2 k3, a = k1 → b = k2 → c = k3 → wp Γ Q X (f k1 k2 k3) m) :
+    wp Γ Q X (f a b c) m := h a b c rfl rfl rfl
+private theorem wp_let_tail5 {α1 α2 α3 α4 α5 : Type} {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {m : Mem 64} {f : α1 → α2 → α3 → α4 → α5 → Expr Val Cont [i64]}
+    {a1 : α1} {a2 : α2} {a3 : α3} {a4 : α4} {a5 : α5}
+    (h : ∀ k1 k2 k3 k4 k5, a1 = k1 → a2 = k2 → a3 = k3 → a4 = k4 → a5 = k5 →
+      wp Γ Q X (f k1 k2 k3 k4 k5) m) : wp Γ Q X (f a1 a2 a3 a4 a5) m :=
+  h a1 a2 a3 a4 a5 rfl rfl rfl rfl rfl
+private c0_subexpr_slice! dtFindPairSlice from cpc_dt_find_pair_body at []
+  cut [kPairInner at [after_call "cpc_prob_dt_off", to_loop, body 0, to_jnz, jnzT,
+         after_call "cpc_rd_u32", after_call "cpc_rd_u32", to_loop]]
 public theorem cpc_dt_find_pair_wp (Γ : Env)
     (hDtOff : Γ.Has "cpc_prob_dt_off" cpcProbDtOffSpec)
     (hRd32 : Γ.Has "cpc_rd_u32" cpcRdU32Spec) :
@@ -808,7 +815,9 @@ public theorem cpc_dt_find_pair_wp (Γ : Env)
   rcases prob_dt_setup (in0Ptr := in0Ptr) hsp with ⟨h64, hdtSz, hdt32, _, _, _⟩
   let ph := probHdrAt in0
   have hmPh := bytes_focus_probHdr h64 (nat_len_le_pow64 hfit) hm
-  unfold Func.wp cpc_dt_find_pair_body
+  fsplit_wp dtFindPairSlice_eq
+  refine wp_let_tail fun kPairInner hkPairInner => ?_
+  unfold dtFindPairSlice
   refine wp_call_dt_off hDtOff hpf hfit hm rfl ?_; fsteps_straight
   refine wp_hdr64_ld_u32 36 hmPh (CpcProbHdr.toBytes_length ph) (by decide)
     (CpcProbHdr.slice_n_dt ph) ?_; clear hmPh; fsteps_straight
@@ -830,7 +839,7 @@ public theorem cpc_dt_find_pair_wp (Γ : Env)
         hmidLe hws0 hncNat hctSz32 hctAt hrestAt => ?_
       refine wp_call_rd_dt_at hRd32 hsp hfit hm rfl (idx := pos.toNat) rfl hposLt' ?_
       fsteps_straight; refine wp_call_rd_dt_at hRd32 hsp hfit hm rfl (idx := pos.toNat + 1)
-        (by dsimp [Arg.val]; exact hposAdd1) hpos1Lt ?_; fsteps_straight
+        (by dsimp [Arg.val]; exact hposAdd1) hpos1Lt ?_; fsteps_straight; rw [← hkPairInner]
       refine wp_loop_inv_same (ts := [i64, i32, i32, i32])
         (fun y =>
           pos.toNat + 2 ≤ y.1.toNat ∧ y.1.toNat ≤ mid ∧ y.2.2.2.1.toNat ≤ dw.ctors.size ∧
@@ -929,6 +938,9 @@ public theorem cpc_dt_find_pair_wp (Γ : Env)
           · exact hih
   · fsteps_straight; exact hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
 
+private c0_subexpr_slice! dtTermCtorSlice from cpc_dt_term_ctor_body at []
+  cut [kTermBody at [after_call "cpc_node_addr", to_group, body 0],
+       kTermEntry at [after_call "cpc_node_addr", to_group, entry]]
 public theorem cpc_dt_term_ctor_wp (Γ : Env)
     (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec)
     (hPoolBase : Γ.Has "cpc_node_pool_base" cpcNodePoolBaseSpec)
@@ -936,13 +948,13 @@ public theorem cpc_dt_term_ctor_wp (Γ : Env)
     ∀ xs m Q X, cpcDtTermCtorSpec xs m Q X → Func.wp Γ cpc_dt_term_ctor_body xs m Q X := by
   rintro ⟨in0Ptr, certPtr, tid, ⟨⟩⟩ m Q X
     ⟨in0, cert, p, rom, c, allSorts, allSyms, allNodes, R, hctx, htid, hm, hQ⟩
-  have hinv := rawDagCtx_inv hctx
-  have hpHdr := hinv.2.2.1; have hsyP := hinv.2.2.2.2.2.1
-  let ph := probHdrAt in0
-  have hin0Le : in0.length ≤ 2 ^ 64 := nat_len_le_pow64 hctx.1.2.1
+  have hinv := rawDagCtx_inv hctx; have hpHdr := hinv.2.2.1; have hsyP := hinv.2.2.2.2.2.1
+  let ph := probHdrAt in0; have hin0Le : in0.length ≤ 2 ^ 64 := nat_len_le_pow64 hctx.1.2.1
   have hmIn0 : (bytes in0Ptr in0 ⋆ (bytes certPtr cert ⋆ R)) m := by fperm hm
   have hmPh := bytes_focus_probHdr hctx.1.1.1 hin0Le hmIn0
-  unfold Func.wp cpc_dt_term_ctor_body
+  fsplit_wp dtTermCtorSlice_eq
+  refine wp_let_tail2 fun kTermBody kTermEntry hkTermBody hkTermEntry => ?_
+  unfold dtTermCtorSlice
   refine wp_call_node_addr_ctx hAddr hctx hm rfl rfl htid rfl fun wnr _ hwnr hmNode => ?_
   refine nr_opar_info hctx htid hwnr fun ha0Eq ha1Eq _ hopIff harIff hsymRefB hsymAppB _ _ => ?_
   have hopRefIff := hopIff NodeOp.symRef.toUInt16; have hopAppIff := hopIff NodeOp.symApp.toUInt16
@@ -956,7 +968,7 @@ public theorem cpc_dt_term_ctor_wp (Γ : Env)
        else none) = some csym)
     (fun _ z hz => ?_) (fun _ hJcs => ?_)
   · rcases z with ⟨csymW, ⟨⟩⟩; rcases hz with ⟨csym, hcsymBv, hcsymOpt⟩
-    (try dsimp (config := { zeta := false }) only [Blocks.get]); subst hcsymBv
+    (try dsimp (config := { zeta := false }) only [Blocks.get]); rw [← hkTermBody]; subst hcsymBv
     refine wp_hdr64_ld_u32 12 hmPh (CpcProbHdr.toBytes_length ph) (by decide)
       (CpcProbHdr.slice_n_syms ph) ?_
     have hnSymsEq : ph.n_syms.toNat = p.syms.size := by rw [hsyP, hpHdr]; rfl
@@ -1038,7 +1050,8 @@ public theorem cpc_dt_term_ctor_wp (Γ : Env)
           unfold dagDtTermCtor?; rw [hwnr]; dsimp only; rw [hcsymOpt]
           dsimp only; simp [hltSyms, hkcT]
         simpa [hsome] using hQ
-  · have hretNone (hnone :
+  · rw [← hkTermEntry]
+    have hretNone (hnone :
         (if wnr.ar == .symRef && wnr.op == NodeOp.symRef.toUInt16 && wnr.a1 == 0 then some wnr.a0
          else if wnr.ar == .symApp && wnr.op == NodeOp.symApp.toUInt16 && 2 ≤ wnr.a1.toNat then
            ((⟨p, c⟩ : DagView).poolForNode tid.toNat)[wnr.a0.toNat]?
@@ -1144,6 +1157,16 @@ private def DtSplitShape (in0Ptr certPtr : BitVec 64) (in0 cert : List UInt8)
          lits = ((List.range wcnr.a1.toNat).filterMap fun k =>
            ((⟨p, c⟩ : DagView).poolForNode concl.toNat)[wcnr.a0.toNat + k]?)))
 
+private c0_subexpr_slice! dtSplitSlice from cpc_check_dt_split_body at []
+  cut [kSplitShape at [after_call "cpc_prob_dt_off", after_call "cpc_node_addr", to_group, entry],
+       kSplitSkip at [after_call "cpc_prob_dt_off", after_call "cpc_node_addr", to_group, body 0,
+         after_call "cpc_node_addr", to_jnz, jnzF, after_call "cpc_node_addr", to_loop, body 0,
+         to_jnz, jnzT, after_call "cpc_rd_u32", after_call "cpc_rd_u32", to_group, entry, to_group,
+         body 0],
+       kSplitMatch at [after_call "cpc_prob_dt_off", after_call "cpc_node_addr", to_group, body 0,
+         after_call "cpc_node_addr", to_jnz, jnzF, after_call "cpc_node_addr", to_loop, body 0,
+         to_jnz, jnzT, after_call "cpc_rd_u32", after_call "cpc_rd_u32", to_group, entry, to_group,
+         entry, to_jnz, jnzT, to_jnz, jnzT, to_loop]]
 public theorem cpc_check_dt_split_wp (Γ : Env)
     (hDtOff : Γ.Has "cpc_prob_dt_off" cpcProbDtOffSpec)
     (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec)
@@ -1155,11 +1178,13 @@ public theorem cpc_check_dt_split_wp (Γ : Env)
   have hret0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
   rcases decodeDtTable_of_dtDeclsWf (hctx.2.2.2.2.2 rfl).1 with ⟨dts, hdec, hdtAt0⟩
   rcases prob_dt_setup (in0Ptr := in0Ptr) hctx.2.1 with ⟨h64, hdtSz, hdt32, _, _, _⟩
-  let ph := probHdrAt in0
-  have hin0Fit : in0Ptr.toNat + in0.length < 2 ^ 64 := hctx.1.2.1
+  let ph := probHdrAt in0; have hin0Fit : in0Ptr.toNat + in0.length < 2 ^ 64 := hctx.1.2.1
   have hmIn0 : (bytes in0Ptr in0 ⋆ (bytes certPtr cert ⋆ R)) m := by fperm hm
   have hmPh := bytes_focus_probHdr h64 (nat_len_le_pow64 hin0Fit) hmIn0
-  unfold Func.wp cpc_check_dt_split_body
+  fsplit_wp dtSplitSlice_eq
+  refine wp_let_tail3 fun kSplitShape kSplitSkip kSplitMatch
+    hkSplitShape hkSplitSkip hkSplitMatch => ?_
+  unfold dtSplitSlice
   refine wp_call_dt_off hDtOff hctx.1.1 hin0Fit hmIn0 rfl ?_; fsteps_straight
   refine wp_hdr64_ld_u32 36 hmPh (CpcProbHdr.toBytes_length ph) (by decide)
     (CpcProbHdr.slice_n_dt ph) ?_
@@ -1223,7 +1248,8 @@ public theorem cpc_check_dt_split_wp (Γ : Env)
         (fun _ hJnext => ?_)
       refine wp_join0_same_unit
         (fun _ => by
-          (try dsimp (config := { zeta := false }) only [Blocks.get]); fsteps_straight
+          (try dsimp (config := { zeta := false }) only [Blocks.get]); rw [← hkSplitSkip]
+          fsteps_straight
           refine wp_loop_inv_same (ts := [i64, i32])
             (fun w => w.1.toNat ≤ mid ∧ w.2.1.toNat ≤ dw.ctors.size ∧
               ∃ crem : List DtCtorWire,
@@ -1261,7 +1287,7 @@ public theorem cpc_check_dt_split_wp (Γ : Env)
       have hdsMatch : dw.sortId = wxnr.sortId := by
         rw [hdsidW, hxSortEq] at hdsEq; exact UInt32.toBitVec_inj.mp hdsEq
       have hncMatch : dw.ctors.size = clen.toNat := by rw [← hncNat, hncEq]
-      fsteps_straight; refine wp_loop_inv_same (ts := [i64, i32, i32])
+      fsteps_straight; rw [← hkSplitMatch]; refine wp_loop_inv_same (ts := [i64, i32, i32])
         (fun w =>
           w.1.toNat ≤ mid ∧ w.2.2.1.toNat ≤ dw.ctors.size ∧
           (w.2.1 = 1#32 → ∀ j (_hj : j < w.2.2.1.toNat) (hjSz : j < dw.ctors.size),
@@ -1419,7 +1445,7 @@ public theorem cpc_check_dt_split_wp (Γ : Env)
           · have ha1Sz : clen.toNat = wcnr.a1.toNat := by rw [hclA1]; rfl
             exact Or.inr ⟨wcnr, hwcnr, hopO,
               Or.inr ⟨harP, ha1Sz ▸ hge2, hncMatch.trans ha1Sz, hlitsP⟩⟩
-  · frecipe ld_nr hmCnr
+  · rw [← hkSplitShape]; frecipe ld_nr hmCnr
     fguard => _ _
     · fsteps_straight
       exact hJshape (1#32, concl, 0#64, ())
@@ -2015,6 +2041,12 @@ private theorem cpc_check_dt_core_cons_eq (hopc : opc = 0x00D8#32) :
 
 end DtCore
 
+private c0_subexpr_slice! dtCoreSlice from cpc_check_dt_core_body at []
+  cut [kClash at [to_jnz, jnzT],
+       kInj at [to_jnz, jnzF, to_jnz, jnzT],
+       kSel at [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzT],
+       kTest at [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzT],
+       kConsEq at [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzT]]
 public theorem cpc_check_dt_core_wp (Γ : Env)
     (hDtOff : Γ.Has "cpc_prob_dt_off" cpcProbDtOffSpec)
     (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec)
@@ -2029,21 +2061,24 @@ public theorem cpc_check_dt_core_wp (Γ : Env)
     ∀ xs m Q X, cpcCheckDtCoreSpec xs m Q X → Func.wp Γ cpc_check_dt_core_body xs m Q X := by
   rintro ⟨in0Ptr, certPtr, opc, concl, ⟨⟩⟩ m Q X
     ⟨in0, cert, p, rom, c, allSorts, allSyms, allNodes, R, hctx, hconcl, _hopc16, hm, hQ⟩
-  unfold Func.wp cpc_check_dt_core_body
+  fsplit_wp dtCoreSlice_eq
+  refine wp_let_tail5 fun kClash kInj kSel kTest kConsEq hk1 hk2 hk3 hk4 hk5 => ?_
+  unfold dtCoreSlice
   fguard => hc _
-  · exact cpc_check_dt_core_clash hAddr hSpack hUnwrap hFindPair hTermCtor hctx hconcl hm hQ hc
+  · rw [← hk1]; exact cpc_check_dt_core_clash hAddr hSpack hUnwrap hFindPair hTermCtor
+      hctx hconcl hm hQ hc
   · fguard => hc _
-    · exact cpc_check_dt_core_inj hAddr hSpack hRd32 hPoolBase hUnwrap hBin hFindCtor
+    · rw [← hk2]; exact cpc_check_dt_core_inj hAddr hSpack hRd32 hPoolBase hUnwrap hBin hFindCtor
         hctx hconcl hm hQ hc
     · fguard => hc _
-      · exact cpc_check_dt_core_sel hDtOff hAddr hSpack hRd32 hPoolBase hFindCtor
+      · rw [← hk3]; exact cpc_check_dt_core_sel hDtOff hAddr hSpack hRd32 hPoolBase hFindCtor
           hctx hconcl hm hQ hc
       · fguard => hc _
-        · exact cpc_check_dt_core_test hAddr hSpack hUnwrap hFindCtor hFindPair hTermCtor
-            hctx hconcl hm hQ hc
+        · rw [← hk4]; exact cpc_check_dt_core_test hAddr hSpack hUnwrap hFindCtor hFindPair
+            hTermCtor hctx hconcl hm hQ hc
         · fguard => hc _
-          · exact cpc_check_dt_core_cons_eq hDtOff hAddr hRd32 hPoolBase hUnwrap hBin hFindCtor
-              hctx hconcl hm hQ hc
+          · rw [← hk5]; exact cpc_check_dt_core_cons_eq hDtOff hAddr hRd32 hPoolBase hUnwrap hBin
+              hFindCtor hctx hconcl hm hQ hc
           · fsteps_straight; exact hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
 
 /-! ## 5. `cpc_check_dt_cycle` WP Proof -/
@@ -2134,6 +2169,10 @@ private theorem dt_cycle_ctx_of {P : Prop}
       simp only [Nat.add_assoc]
     rw [hassoc]; exact nat_mul4_add_lt (hargSz ▸ hnextEnd) hj
 
+private c0_subexpr_slice! dtCycleSlice from cpc_check_dt_cycle_body at []
+  cut [kCycleLoop at [after_call "cpc_unwrap_not", to_jnz, jnzF, after_call "cpc_node_addr",
+         to_jnz, jnzF, to_jnz, jnzF, after_call "cpc_rd_u32", to_jnz, jnzF,
+         after_call "cpc_rd_u32", to_jnz, jnzF, to_loop]]
 public theorem cpc_check_dt_cycle_wp (Γ : Env)
     (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec)
     (hSpack : Γ.Has "cpc_node_spack" cpcNodeSpackSpec)
@@ -2169,7 +2208,9 @@ public theorem cpc_check_dt_cycle_wp (Γ : Env)
     refine ⟨certPtr, cert, stepWordOff, bytes in0Ptr in0 ⋆ Rbuf, hstepBase4, hcertFit,
       hword ▸ hargFit j hj, hmCert, ?_⟩
     rw [hword, hargAt j hj]; exact hk
-  unfold Func.wp cpc_check_dt_cycle_body
+  fsplit_wp dtCycleSlice_eq
+  refine wp_let_tail fun kCycleLoop hkCycleLoop => ?_
+  unfold dtCycleSlice
   refine wp_st_ld_in0_cert hmSt ?_; rw [hstIn0, hstCert]
   refine wp_call_unwrap_not_ret0 hUnwrap hctx hmBuf rfl rfl hconclLt rfl hret0
     fun eqTid heqUnw heqNe heqLt => ?_
@@ -2208,7 +2249,7 @@ public theorem cpc_check_dt_cycle_wp (Γ : Env)
   refine wp_nr_ld_a1 hmEnr (wp_cmp_ne_ret0 hret0 fun hargLRaw => ?_)
   have hargLEq : s.args[s.args.size - 1]'hsArgL = wenr.a1 := by
     dsimp [Arg.val] at hargLRaw; rw [hea1Eq] at hargLRaw; exact UInt32.toBitVec_inj.mp hargLRaw
-  fsteps_straight; refine wp_loop_inv_same (ts := [i32])
+  fsteps_straight; rw [← hkCycleLoop]; refine wp_loop_inv_same (ts := [i32])
     (fun z => z.1.toNat + 1 ≤ s.args.size ∧ ∀ i, i < z.1.toNat →
       ∃ subTid parTid, s.args[i]? = some subTid ∧ s.args[i + 1]? = some parTid ∧
         DagDtDirectSub ⟨p, c⟩ subTid parTid)
