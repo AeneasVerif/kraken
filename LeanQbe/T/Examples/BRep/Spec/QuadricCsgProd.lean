@@ -13,8 +13,8 @@ public import LeanQbe.T.Examples.BRep.Ref.QuadricCsgProd
 # Arch-Free `Spec.XFree` Contracts for Track `T2a` (`P6-5`) `QuadricCsgProd`
   (`BRep/Spec/QuadricCsgProd.lean`)
 
-Exit-insensitive (`Spec.XFree`) separation-logic contracts for all `13` pure-GPR dual-arch
-(`Amd64` + `Arm64`) functions in `BRep/Src/QuadricCsgProd.lean`.
+Exit-insensitive (`Spec.XFree`) separation-logic contracts for all `24` (`13` exported + `11`
+internal) pure-GPR dual-arch (`Amd64` + `Arm64`) functions in `BRep/Src/QuadricCsgProd.lean`.
 
 Strictly `[P-Spec]`-clean (`0` proofs/theorems, `0` `Proof.*` imports, `0` cross-subsystem
 `Spec` imports, `0` blanket `public section`, `100%` explicit `@[expose] public def`).
@@ -689,7 +689,8 @@ open LeanQbe.T.Examples.BRep.Ref
         (rc = 1#64 ↔ QcsgProducedGraphOk meta_ surfs branches sectors cells patches) →
         Q (rc, ()) m
 
-/-- Canonical `List SpecEntry` table for all `13` pure-GPR functions of `brepQuadricCsgProdMod`. -/
+/-- Canonical `List SpecEntry` table for all `24` (`13` exported + `11` internal) pure-GPR
+functions of `brepQuadricCsgProdMod`. -/
 @[expose] public def brepQuadricCsgProdSpecs : List SpecEntry :=
   [ { name := "brep_qcsg_check_surf", as := [i64], rs := [i64],
       spec := brepQcsgCheckSurfSpec }

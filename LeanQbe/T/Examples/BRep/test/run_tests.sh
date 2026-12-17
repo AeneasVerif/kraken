@@ -49,6 +49,7 @@ PURE_O="$BUILD_DIR/verified_brep_pure_gpr_full_x64.o"
 RAT_S="$BUILD_DIR/verified_brep_exact_rat_x64.S"
 RAT_O="$BUILD_DIR/verified_brep_exact_rat_x64.o"
 
+[ -f "$REPO_ROOT/.lake/build/lib/lean/scripts/EmitAsmCommon.olean" ] || (cd "$REPO_ROOT" && lake build EmitAsmCommon)
 (cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepAsm.lean --target pure_gpr_full --out "$PURE_S")
 (cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepAsm.lean --target exact_rat --out "$RAT_S")
 gcc -c "$PURE_S" -o "$PURE_O"

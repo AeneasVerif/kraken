@@ -68,6 +68,9 @@ else
     STEP_VER_S="$OBJ_DIR/verified_brep_step_verify_x64.S"
     STEP_VER_O="$OBJ_DIR/verified_brep_step_verify_x64.o"
 
+    if [[ ! -f "$PURE_O" ]] || [[ ! -f "$RAT_O" ]] || [[ ! -f "$SLVS2_O" ]] || [[ ! -f "$STEP_EXP_O" ]] || [[ ! -f "$STEP_VER_O" ]]; then
+        [[ -f "$REPO_ROOT/.lake/build/lib/lean/scripts/EmitAsmCommon.olean" ]] || (cd "$REPO_ROOT" && lake build EmitAsmCommon)
+    fi
     if [[ ! -f "$PURE_O" ]]; then
         echo "Emitting verified_brep_pure_gpr_full_x64.S via scripts/EmitBRepAsm.lean..."
         (cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepAsm.lean --target pure_gpr_full --out "$PURE_S")

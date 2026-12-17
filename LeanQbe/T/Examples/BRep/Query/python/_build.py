@@ -561,6 +561,7 @@ def ensure_flint_vr_pic_archive(
 
 def _verified_x64_source_paths(repo_root: Path) -> list[Path]:
     paths: list[Path] = [
+        repo_root / "scripts" / "EmitAsmCommon.lean",
         repo_root / "scripts" / "EmitBRepAsm.lean",
         repo_root / "scripts" / "EmitStepVerifyAsm.lean",
         repo_root / "scripts" / "EmitProfileProdAsm.lean",
@@ -613,6 +614,23 @@ def ensure_verified_x64_objects(force: bool = False) -> tuple[list[Path], str]:
 
     tmp_dir = Path(tempfile.mkdtemp(prefix=f"verified_x64_{vhash}_", dir=str(cache_dir)))
     try:
+        common_lean = repo_root / "scripts" / "EmitAsmCommon.lean"
+        common_olean = (
+            repo_root / ".lake" / "build" / "lib" / "lean" / "scripts" / "EmitAsmCommon.olean"
+        )
+        if not common_olean.is_file() or common_olean.stat().st_mtime < common_lean.stat().st_mtime:
+            common_proc = subprocess.run(
+                ["lake", "build", "EmitAsmCommon"],
+                cwd=str(repo_root),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if common_proc.returncode != 0:
+                raise RuntimeError(
+                    f"Building EmitAsmCommon failed (rc={common_proc.returncode}):\n"
+                    f"{common_proc.stdout}\n{common_proc.stderr}"
+                )
         targets_csv = ",".join(t for t, _, _ in VERIFIED_X64_TARGETS)
         emit_cmd = [
             "lake",

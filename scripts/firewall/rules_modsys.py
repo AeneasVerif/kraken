@@ -536,11 +536,16 @@ _M7_UNIV_OPT = r"(?:\.\{[^}]*\})?"
 _M7_MOD_WORD = r"(?:public|private|protected|noncomputable|unsafe|partial|local|scoped|meta|nonrec)"
 _M7_MODS = rf"(?:{_M7_MOD_WORD}\s+)*"
 _M7_MODS_ONLY_RE = re.compile(rf"^{_M7_MOD_WORD}(?:\s+{_M7_MOD_WORD})*$")
+_M7_DECL_KW = (
+    r"class\s+inductive|def|abbrev|theorem|lemma|structure|"
+    r"coinductive|inductive|class|opaque|axiom|initialize"
+)
 _M7_DECL_RE = re.compile(
     rf"^(?P<mods>{_M7_MODS})"
-    r"(?P<kw>class\s+inductive|def|abbrev|theorem|lemma|structure|inductive|class|opaque|axiom|initialize)\s+"
+    rf"(?P<kw>{_M7_DECL_KW})\s+"
     rf"(?P<name>{_M7_IDENT}){_M7_UNIV_OPT}"
 )
+_M7_DECL_KW_ONLY_RE = re.compile(rf"^(?P<mods>{_M7_MODS})(?P<kw>{_M7_DECL_KW})\s*$")
 _M7_INST_HEAD_RE = re.compile(rf"^(?P<mods>{_M7_MODS})instance(?=\s|\(|$)")
 _M7_IDENT_HEAD_RE = re.compile(rf"^(?P<name>{_M7_IDENT}){_M7_UNIV_OPT}")
 _M7_NON_DECL_NAMES: frozenset[str] = frozenset({"where", ":=", "by", "|"})
@@ -615,14 +620,16 @@ def _consume_attr_brackets(s: str, start: int, depth: int) -> tuple[int, int]:
     return depth, n
 
 
-def _strip_cmd_prefixes(s: str) -> tuple[str, int]:
-    """Strip balanced `@[...]` attrs and `... in` prefixes; return `(rest, unclosed_attr_depth)`."""
+def _strip_cmd_prefixes(s: str) -> tuple[str, int, bool]:
+    """Strip balanced `@[...]` attrs and `... in` prefixes; return `(rest, unclosed_attr_depth, stripped)`."""
+    stripped = False
     while s:
         if s.startswith("@["):
             depth, nxt = _consume_attr_brackets(s, 1, 0)
             if depth > 0:
-                return "", depth
+                return "", depth, True
             s = s[nxt:].lstrip()
+            stripped = True
             continue
         m_in = _M7_SCOPED_IN_PFX_RE.match(s)
         if m_in:
@@ -649,9 +656,9 @@ def _strip_cmd_prefixes(s: str) -> tuple[str, int]:
                 elif (
                     depth == 0
                     and ch == "i"
-                    and i + 2 < n
+                    and i + 1 < n
                     and s[i + 1] == "n"
-                    and s[i + 2].isspace()
+                    and (i + 2 == n or s[i + 2].isspace())
                     and (i == 0 or s[i - 1].isspace() or s[i - 1] in ")]}⦄»")
                 ):
                     found_after = i + 2
@@ -659,28 +666,22 @@ def _strip_cmd_prefixes(s: str) -> tuple[str, int]:
                 i += 1
             if found_after != -1:
                 s = s[found_after:].lstrip()
+                stripped = True
                 continue
         break
-    return s, 0
+    return s, 0, stripped
 
 
-def _strip_instance_priority(rest: str) -> str:
-    """Strip an optional leading `(priority := ...)` clause with arbitrary nested parens."""
-    s = rest.lstrip()
-    if not s.startswith("("):
-        return s
-    m_head = re.match(r"^\(\s*priority\s*:=", s)
-    if not m_head:
-        return s
-    depth = 0
-    i = 0
+def _consume_parens(s: str, start: int, depth: int) -> tuple[int, int]:
+    """Scan `(` / `)` in `s[start:]` skipping `«...»`; return `(new_depth, next_idx)`."""
+    i = start
     n = len(s)
     while i < n:
         ch = s[i]
         if ch == "«":
             eg = s.find("»", i + 1)
             if eg == -1:
-                return s
+                return depth, n
             i = eg + 1
             continue
         if ch == "(":
@@ -688,9 +689,78 @@ def _strip_instance_priority(rest: str) -> str:
         elif ch == ")":
             depth -= 1
             if depth == 0:
-                return s[i + 1 :].lstrip()
+                return 0, i + 1
         i += 1
-    return s
+    return depth, n
+
+
+def _strip_instance_priority(rest: str) -> tuple[str, int]:
+    """Strip an optional leading `(priority := ...)` clause; return `(rest, unclosed_paren_depth)`."""
+    s = rest.lstrip()
+    if not s.startswith("("):
+        return s, 0
+    if not re.match(r"^\(\s*priority\s*:=", s):
+        return s, 0
+    depth, nxt = _consume_parens(s, 0, 0)
+    if depth > 0:
+        return "", depth
+    return s[nxt:].lstrip(), 0
+
+
+def _classify_instance_head(raw_name: str, tail: str) -> str:
+    """Classify `instance <raw_name> <tail>` as `'named'`, `'anon'`, or `'defer'`."""
+    if raw_name in _M7_NON_DECL_NAMES:
+        return "anon"
+    if not tail:
+        return "defer"
+    if tail.startswith(":"):
+        return "anon" if tail.startswith(":=") else "named"
+    if tail.startswith(("where", ":=")) or tail[0] not in "({[⦃":
+        return "anon"
+    i = 0
+    n = len(tail)
+    saw_binder = False
+    while i < n:
+        while i < n and tail[i].isspace():
+            i += 1
+        if i >= n or tail[i] not in "({[⦃":
+            break
+        open_ch = tail[i]
+        if open_ch in "{[⦃":
+            saw_binder = True
+        close_ch = {"(": ")", "{": "}", "[": "]", "⦃": "⦄"}[open_ch]
+        depth = 0
+        j = i
+        closed = False
+        while j < n:
+            ch = tail[j]
+            if ch == "«":
+                eg = tail.find("»", j + 1)
+                if eg == -1:
+                    break
+                j = eg + 1
+                continue
+            if ch == open_ch:
+                depth += 1
+            elif ch == close_ch:
+                depth -= 1
+                if depth == 0:
+                    j += 1
+                    closed = True
+                    break
+            elif open_ch == "(" and depth == 1 and ch == ":":
+                if not (j + 1 < n and tail[j + 1] == "="):
+                    saw_binder = True
+            j += 1
+        if not closed:
+            return "named" if saw_binder else "defer"
+        i = j
+    after = tail[i:].lstrip()
+    if after.startswith(":"):
+        return "anon" if after.startswith(":=") else "named"
+    if not after:
+        return "named" if saw_binder else "defer"
+    return "anon"
 
 
 def _update_syntax_quote_depth(ln: str, q_depth: int) -> int:
@@ -746,7 +816,11 @@ def extract_public_fqns(src: str) -> list[tuple[str, int]]:
     in_mutual = 0
     in_attr_depth = 0
     pending_mods: list[str] = []
+    pending_top_cmd = False
+    pending_decl_kw: tuple[set[str], str] | None = None
     pending_inst: set[str] | None = None
+    pending_inst_prio_depth = 0
+    pending_inst_defer: tuple[set[str], str, int] | None = None
     q_depth = 0
     out: list[tuple[str, int]] = []
     n_raw = len(raw_lines)
@@ -764,6 +838,9 @@ def extract_public_fqns(src: str) -> list[tuple[str, int]]:
             fqn = name
         out.append((fqn, lno))
 
+    def _is_visible(mods: set[str]) -> bool:
+        return "private" not in mods and (not is_module or in_pub_sec or "public" in mods)
+
     for idx, clean_ln in enumerate(lines):
         line_q_depth = q_depth
         q_depth = _update_syntax_quote_depth(clean_ln, q_depth)
@@ -779,6 +856,7 @@ def extract_public_fqns(src: str) -> list[tuple[str, int]]:
                 continue
             s = s[nxt:].lstrip()
             if not s:
+                pending_top_cmd = True
                 continue
             # Remainder of line after closing multiline `@[...]` is treated as top-level.
             is_col0 = True
@@ -791,22 +869,66 @@ def extract_public_fqns(src: str) -> list[tuple[str, int]]:
                 ):
                     is_col0 = True
 
+        if pending_inst_defer is not None:
+            d_mods, d_name, d_lno = pending_inst_defer
+            pending_inst_defer = None
+            cls = _classify_instance_head(d_name, s)
+            if cls == "named":
+                if _is_visible(d_mods):
+                    _emit_fqn(d_name, d_lno)
+                continue
+            if cls == "defer" and s[0] in "({[⦃":
+                pending_inst_defer = (d_mods, d_name, d_lno)
+                continue
+            if not is_col0:
+                continue
+
         if pending_inst is not None:
             saved_mods = pending_inst
+            if pending_inst_prio_depth > 0:
+                pending_inst_prio_depth, nxt = _consume_parens(s, 0, pending_inst_prio_depth)
+                if pending_inst_prio_depth > 0:
+                    continue
+                inst_rest = s[nxt:].lstrip()
+                if not inst_rest:
+                    continue
+            else:
+                inst_rest, prio_d = _strip_instance_priority(s)
+                if prio_d > 0:
+                    pending_inst_prio_depth = prio_d
+                    continue
+                if not inst_rest:
+                    continue
             pending_inst = None
-            inst_rest = _strip_instance_priority(s)
             m_ih = _M7_IDENT_HEAD_RE.match(inst_rest)
             if m_ih:
                 raw_name = m_ih.group("name")
                 tail = inst_rest[m_ih.end() :].lstrip()
-                if raw_name not in _M7_NON_DECL_NAMES and (
-                    not tail
-                    or raw_name.startswith("«")
-                    or tail.startswith((":", "(", "{", "[", "⦃"))
-                ):
-                    if "private" not in saved_mods and (
-                        not is_module or in_pub_sec or "public" in saved_mods
+                cls = _classify_instance_head(raw_name, tail)
+                if cls == "named":
+                    if _is_visible(saved_mods):
+                        _emit_fqn(raw_name, lno)
+                    continue
+                if cls == "defer":
+                    pending_inst_defer = (saved_mods, raw_name, lno)
+                    continue
+            if not is_col0:
+                continue
+
+        if pending_decl_kw is not None:
+            saved_mods, saved_kw = pending_decl_kw
+            pending_decl_kw = None
+            pending_top_cmd = False
+            m_ih = _M7_IDENT_HEAD_RE.match(s)
+            if m_ih:
+                raw_name = m_ih.group("name")
+                tail = s[m_ih.end() :].lstrip()
+                if raw_name not in _M7_NON_DECL_NAMES:
+                    if saved_kw == "initialize" and (
+                        raw_name == "do" or not tail.startswith((":", "←"))
                     ):
+                        continue
+                    if _is_visible(saved_mods):
                         _emit_fqn(raw_name, lno)
                     continue
             if not is_col0:
@@ -817,6 +939,7 @@ def extract_public_fqns(src: str) -> list[tuple[str, int]]:
             m_end = _M7_END_RE.match(s)
             if m_end:
                 pending_mods.clear()
+                pending_top_cmd = False
                 raw_ename = m_end.group(1)
                 if stack:
                     if raw_ename is None:
@@ -867,25 +990,30 @@ def extract_public_fqns(src: str) -> list[tuple[str, int]]:
                 continue
         if line_q_depth > 0:
             continue
-        if not is_col0 and in_mutual == 0 and not stack:
-            pending_mods.clear()
+        if not is_col0 and in_mutual == 0 and not stack and not pending_top_cmd and not pending_mods:
             continue
         if s[0] not in _M7_FIRST_CHARS:
             pending_mods.clear()
+            pending_top_cmd = False
             continue
-        cmd, unclosed_attr = _strip_cmd_prefixes(s) if s[0] in "@ailosuv" else (s, 0)
+        cmd, unclosed_attr, stripped_pfx = _strip_cmd_prefixes(s) if s[0] in "@ailosuv" else (s, 0, False)
         if unclosed_attr > 0:
             in_attr_depth = unclosed_attr
             continue
         if not cmd:
-            # Pure `@[...]` attribute line preserves any preceding standalone modifier(s).
+            # Pure `@[...]` attr or `open ... in` line preserves preceding modifiers & allows indented decl.
+            if stripped_pfx:
+                pending_top_cmd = True
             continue
         if _M7_MODS_ONLY_RE.match(cmd):
             pending_mods.extend(cmd.split())
+            pending_top_cmd = True
             continue
         carry_mods = pending_mods
         pending_mods = []
-        if is_col0 or stack:
+        was_top_cont = pending_top_cmd
+        pending_top_cmd = False
+        if is_col0 or stack or was_top_cont:
             if cmd.startswith("namespace "):
                 m_ns = _M7_NS_RE.match(cmd)
                 if m_ns:
@@ -925,32 +1053,37 @@ def extract_public_fqns(src: str) -> list[tuple[str, int]]:
         m_inst = _M7_INST_HEAD_RE.match(cmd)
         if m_inst:
             mods = set(carry_mods) | set(m_inst.group("mods").split())
-            rest_inst = _strip_instance_priority(cmd[m_inst.end() :])
+            rest_inst, prio_d = _strip_instance_priority(cmd[m_inst.end() :])
+            if prio_d > 0:
+                pending_inst = mods
+                pending_inst_prio_depth = prio_d
+                continue
             if not rest_inst:
                 pending_inst = mods
                 continue
-            if "private" in mods:
-                continue
-            if is_module and not in_pub_sec and "public" not in mods:
+            if not _is_visible(mods):
                 continue
             m_ih = _M7_IDENT_HEAD_RE.match(rest_inst)
             if not m_ih:
                 continue
             raw_name = m_ih.group("name")
             tail = rest_inst[m_ih.end() :].lstrip()
-            if raw_name in _M7_NON_DECL_NAMES or (
-                tail and not raw_name.startswith("«") and not tail.startswith((":", "(", "{", "[", "⦃"))
-            ):
-                continue
-            _emit_fqn(raw_name, lno)
+            cls = _classify_instance_head(raw_name, tail)
+            if cls == "named":
+                _emit_fqn(raw_name, lno)
+            elif cls == "defer":
+                pending_inst_defer = (mods, raw_name, lno)
             continue
         m_d = _M7_DECL_RE.match(cmd)
         if not m_d:
+            m_kw = _M7_DECL_KW_ONLY_RE.match(cmd)
+            if m_kw:
+                mods = set(carry_mods) | set(m_kw.group("mods").split())
+                kw_norm = " ".join(m_kw.group("kw").split())
+                pending_decl_kw = (mods, kw_norm)
             continue
         mods = set(carry_mods) | set(m_d.group("mods").split())
-        if "private" in mods:
-            continue
-        if is_module and not in_pub_sec and "public" not in mods:
+        if not _is_visible(mods):
             continue
         raw_name = m_d.group("name")
         if m_d.group("kw") == "initialize":

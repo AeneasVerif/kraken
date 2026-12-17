@@ -1,7 +1,7 @@
 # Verified Exact B-Rep CAD Kernel (`LeanQbe/T/Examples/BRep/`)
 
 An exact, proof-carrying, performance-competitive B-Rep CAD kernel built in LeanQbe Extended C0
-(`<= std3`, `0 sorry`, `0 admit`, `0 native_decide`, `0 bv_decide`, `0` Mathlib, `0/18` strict
+(`<= std3`, `0 sorry`, `0 admit`, `0 native_decide`, `0 bv_decide`, `0` Mathlib, `0/19` strict
 firewall) with clean-room Apache-2.0 integration adapters for **SolveSpace**, **Dune 3D**, and
 **FreeCAD**.
 

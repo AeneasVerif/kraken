@@ -324,6 +324,11 @@ root = "MainArm64"
 name = "AuditAxiomsIR"
 roots = ["scripts.AuditAxiomsIR"]
 
+# Shared SysV x86-64 `.byte` assembly renderer & CLI driver for `scripts/Emit*Asm.lean`.
+[[lean_lib]]
+name = "EmitAsmCommon"
+roots = ["scripts.EmitAsmCommon"]
+
 [[lean_exe]]
 name = "audit_axioms"
 root = "scripts.AuditAxioms"
