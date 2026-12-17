@@ -95,62 +95,6 @@ private def busy : MachineData :=
   | .done st => st.pc == 16
   | _ => false
 
-private def runLoop (aw : Width) (cond : Option ZfCond) (s : MachineData) : Option (MachineData × Int64) :=
-  letI := known
-  letI : AddressSize := ⟨aw⟩
-  match Operation.interp (w := .W64) (.loop cond "known") ⟨0, 2⟩ s
-      (fun st => .done ⟨st, 2⟩) (fun a st => .done ⟨st, a⟩) with
-  | .done st => some (st.data, st.pc)
-  | _ => none
-
-#guard match runLoop .W64 none (busy.setReg (.low .rcx .W64) 2) with
-  | some (s', 16) => s'.regs.rcx == 1 && s'.status == busy.status
-  | _ => false
-
-#guard match runLoop .W64 none (busy.setReg (.low .rcx .W64) 1) with
-  | some (s', 2) => s'.regs.rcx == 0 && s'.status == busy.status
-  | _ => false
-
-#guard match runLoop .W64 none (busy.setReg (.low .rcx .W64) 0) with
-  | some (s', 16) => s'.regs.rcx == UInt64.ofNat (2 ^ 64 - 1)
-  | _ => false
-
-#guard match runLoop .W64 (some .e) { s.setReg (.low .rcx .W64) 2 with status := { s.status with zf := true } } with
-  | some (s', 16) => s'.regs.rcx == 1
-  | _ => false
-
-#guard match runLoop .W64 (some .e) { s.setReg (.low .rcx .W64) 2 with status := { s.status with zf := false } } with
-  | some (s', 2) => s'.regs.rcx == 1
-  | _ => false
-
-#guard match runLoop .W64 (some .e) { s.setReg (.low .rcx .W64) 1 with status := { s.status with zf := true } } with
-  | some (s', 2) => s'.regs.rcx == 0
-  | _ => false
-
-#guard match runLoop .W64 (some .ne) { s.setReg (.low .rcx .W64) 2 with status := { s.status with zf := false } } with
-  | some (s', 16) => s'.regs.rcx == 1
-  | _ => false
-
-#guard match runLoop .W64 (some .ne) { s.setReg (.low .rcx .W64) 2 with status := { s.status with zf := true } } with
-  | some (s', 2) => s'.regs.rcx == 1
-  | _ => false
-
-#guard match runLoop .W32 none (s.setReg (.low .rcx .W64) 0x100000001) with
-  | some (s', 2) => s'.regs.rcx == 0
-  | _ => false
-
-#guard match runLoop .W32 none (s.setReg (.low .rcx .W64) 0x100000002) with
-  | some (s', 16) => s'.regs.rcx == 1
-  | _ => false
-
-#guard match runLoop .W16 none (s.setReg (.low .rcx .W64) 0x1000000010001) with
-  | some (s', 2) => s'.regs.rcx == 0x1000000010000
-  | _ => false
-
-#guard match runLoop .W16 none (s.setReg (.low .rcx .W64) 0x1000000010002) with
-  | some (s', 16) => s'.regs.rcx == 0x1000000010001
-  | _ => false
-
 /-! `toBitVec32x4` and `ofBitVec32x4` order the dwords from the lowest up. -/
 
 #guard (0x33333333_22222222_11111111_00000000#128).toBitVec32x4 ==

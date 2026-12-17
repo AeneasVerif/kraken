@@ -74,3 +74,9 @@ cmpq $1, %rdx
 loopnel .L12
 movq $12, %r11
 .L12:
+
+# loop with rcx = 0: rcx wraps to 0xffffffffffffffff and the jump is taken
+movq $0, %rcx
+loop .L13
+movq $13, %rax
+.L13:
