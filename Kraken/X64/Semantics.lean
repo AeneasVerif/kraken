@@ -8,6 +8,8 @@ public import Kraken.Mem
 meta import Kraken.Mem
 public import Kraken.X64.BitVec
 meta import Kraken.X64.BitVec
+public import Kraken.X64.Feature
+meta import Kraken.X64.Feature
 public import Kraken.X64.Sha256
 public import Kraken.X64.Syntax
 meta import Kraken.X64.Syntax
@@ -232,8 +234,9 @@ instance : NondetSupportingType StatusFlags where
 
 abbrev MachineState := Kraken.MachineState MachineData
 
-abbrev Effects := Kraken.Effects MachineData
-export Kraken.Effects (unimplemented nonmem_load nonmem_store undefined require_read_access require_write_access require_exec_access)
+abbrev Effects := Kraken.Effects MachineData Feature
+export Kraken.Effects (unimplemented nonmem_load nonmem_store undefined require_read_access require_write_access
+  require_exec_access require_features)
 
 -- the unused `Std.Rco Int64` argument and the unmodified `MachineData` return
 -- value are present for uniformity with RegOrMem.interp
@@ -1028,12 +1031,13 @@ def Instr.interp [Labels]
   (i : Instr) (s : MachineData) (p : Std.Rco Int64)
   (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
   require_exec_access p (fun _unit =>
+  require_features i.features (fun _unit =>
     match i with
       | .regular addr_sz op_sz op =>
           Operation.interp (w := op_sz) (address_size := .mk addr_sz) op p s next jmp
       | .avx addr_sz op_sz op =>
           AvxOperation.interp (w := op_sz) (address_size := .mk addr_sz) op p s next
-  )
+  ))
 
 @[kstep] def Directive.interp [Labels]
   (d : Directive) (s : MachineData) (p : Std.Rco Int64)

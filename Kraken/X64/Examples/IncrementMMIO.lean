@@ -100,6 +100,7 @@ def handleEffects (ds : IncrementerState) (es : Effects)
   | .require_read_access _ cont => handleEffects ds (cont ()) ok
   | .require_write_access _ cont => handleEffects ds (cont ()) ok
   | .require_exec_access _ cont => handleEffects ds (cont ()) ok
+  | .require_features _ cont => handleEffects ds (cont ()) ok
   | .nonmem_load dmem addr 32 cont => do
     let some r := Incrementer.Register.of_addr (UInt64.ofBitVec addr)
       | throw s!"nonmem_load at unmapped address {repr addr}"
@@ -116,7 +117,7 @@ def handleEffects (ds : IncrementerState) (es : Effects)
     | .none => .error s!"nonmem_store at unmapped address {repr addr}"
   | .nonmem_store .. => .error s!"nonmem_store of width other than 4 bytes"
   | .nonmem_rmw .. => .error s!"the device has no atomic registers"
-  | @Kraken.Effects.undefined _ _ t cont => handleEffects ds (cont (t.from_hash (hash ds))) ok
+  | @Kraken.Effects.undefined _ _ _ t cont => handleEffects ds (cont (t.from_hash (hash ds))) ok
 
 def eval_schedule (schedule : List Bool) (e : Executable) (s : SystemState)
     : Except String SystemState :=

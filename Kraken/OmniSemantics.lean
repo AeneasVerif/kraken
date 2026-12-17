@@ -70,8 +70,8 @@ theorem tailrec_loop {State : Type} {Ghost : Sort _}
 
 namespace Kraken
 
-@[expose, kstep] def Effects.All {Data : Type} (post : MachineState Data → Prop) :
-    Effects Data → Prop
+@[expose, kstep] def Effects.All {Data Ext : Type} (post : MachineState Data → Prop) :
+    Effects Data Ext → Prop
   | .done a => post a
   | .unimplemented _ => False
   | .gp_unaligned .. => False
@@ -80,25 +80,27 @@ namespace Kraken
   | .nonmem_load .. => False
   | .nonmem_store .. => False
   | .nonmem_rmw .. => False
-  | @Effects.undefined _ α _ cont => ∀ v : α, (cont v).All post
+  | @Effects.undefined _ _ α _ cont => ∀ v : α, (cont v).All post
   | .require_read_access _ cont => (cont ()).All post
   | .require_write_access _ cont => (cont ()).All post
   | .require_exec_access _ cont => (cont ()).All post
+  -- Granted, like the access checks: a stricter environment can refuse.
+  | .require_features _ cont => (cont ()).All post
 
-@[ksimp] theorem Effects.All_require_read_access {Data : Type} (addr : BitVec 64) (bytes : UInt64)
-    (ok : Unit → Effects Data) (post : MachineState Data → Prop) :
+@[ksimp] theorem Effects.All_require_read_access {Data Ext : Type} (addr : BitVec 64) (bytes : UInt64)
+    (ok : Unit → Effects Data Ext) (post : MachineState Data → Prop) :
     (require_access .require_read_access addr bytes ok).All post = (ok ()).All post := by
   dsimp only [require_access]
   split <;> rfl
 
-@[ksimp] theorem Effects.All_require_write_access {Data : Type} (addr : BitVec 64) (bytes : UInt64)
-    (ok : Unit → Effects Data) (post : MachineState Data → Prop) :
+@[ksimp] theorem Effects.All_require_write_access {Data Ext : Type} (addr : BitVec 64) (bytes : UInt64)
+    (ok : Unit → Effects Data Ext) (post : MachineState Data → Prop) :
     (require_access .require_write_access addr bytes ok).All post = (ok ()).All post := by
   dsimp only [require_access]
   split <;> rfl
 
-@[ksimp] theorem Effects.All_ite_require_exec_access {Data : Type} (c : Prop) [Decidable c]
-    (p : Std.Rco Int64) (e : Effects Data) (post : MachineState Data → Prop) :
+@[ksimp] theorem Effects.All_ite_require_exec_access {Data Ext : Type} (c : Prop) [Decidable c]
+    (p : Std.Rco Int64) (e : Effects Data Ext) (post : MachineState Data → Prop) :
     (if c then e else .require_exec_access p (fun _ => e)).All post = e.All post := by
   split <;> rfl
 
