@@ -6,11 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Flint.Ref.Real
 import LeanQbe.T.Examples.Flint.Proofs.RealAlgebra
-import LeanQbe.T.Examples.Flint.Proofs.RealGrind
 import Init.Data.Rat.Lemmas
-import Init.Grind.Ordered.Rat
-import Init.Grind
-import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -79,7 +75,141 @@ def CRealTendsto (x : Nat → CReal) (L : CReal) : Prop :=
 
 end
 
-/-! ### `Rat` & `twoPowInv` Private Helpers -/
+/-! ### `Rat`, `CReal`, & `twoPowInv` Private Helpers -/
+
+private local instance : Std.Associative (α := Nat) (· + ·) := ⟨Nat.add_assoc⟩
+private local instance : Std.Commutative (α := Nat) (· + ·) := ⟨Nat.add_comm⟩
+private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
+private local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
+private local instance : Std.Associative (α := CReal) (· + ·) := ⟨CReal.add_assoc⟩
+private local instance : Std.Commutative (α := CReal) (· + ·) := ⟨CReal.add_comm⟩
+private local instance : Std.Associative (α := CReal) (· * ·) := ⟨CReal.mul_assoc⟩
+private local instance : Std.Commutative (α := CReal) (· * ·) := ⟨CReal.mul_comm⟩
+
+private theorem r_two_eq : (2 : Rat) = 1 + 1 := by
+  change ((2 : Nat) : Rat) = (1 : Nat) + (1 : Nat); rw [← Rat.natCast_add]
+private theorem r_two_mul (x : Rat) : 2 * x = x + x := by
+  rw [r_two_eq, Rat.add_mul, Rat.one_mul]
+private theorem r_lt_of_le_of_lt {a b c : Rat} (h1 : a ≤ b) (h2 : b < c) : a < c :=
+  Rat.lt_of_le_of_ne (Rat.le_trans h1 (Rat.le_of_lt h2)) fun h => Rat.not_le.mpr h2 (h ▸ h1)
+private theorem r_self_le_add {a b : Rat} (hb : 0 ≤ b) : a ≤ a + b := by
+  have h := Rat.add_le_add_left (a := 0) (b := b) (c := a) |>.mpr hb; rwa [Rat.add_zero] at h
+private theorem r_lt_add_one (a : Rat) : a < a + 1 := by
+  have h := Rat.add_lt_add_left (a := 0) (b := 1) (c := a) |>.mpr (by decide)
+  rwa [Rat.add_zero] at h
+
+private theorem c_zero_le_one : (0 : CReal) ≤ 1 := (CReal.ofRat_le_iff 0 1).mpr (by decide)
+private theorem c_zero_lt_one : (0 : CReal) < 1 := ⟨c_zero_le_one, CReal.one_ne_zero.symm⟩
+private theorem c_lt_iff {a b : CReal} : a < b ↔ a ≤ b ∧ ¬ b ≤ a :=
+  ⟨fun ⟨h, hne⟩ => ⟨h, fun hba => hne (CReal.le_antisymm h hba)⟩,
+   fun ⟨h, hn⟩ => ⟨h, fun heq => hn (heq ▸ CReal.le_refl a)⟩⟩
+private theorem c_ofRat_lt_iff (p q : Rat) : CReal.ofRat p < CReal.ofRat q ↔ p < q := by
+  rw [c_lt_iff, CReal.ofRat_le_iff, CReal.ofRat_le_iff]
+  exact ⟨fun ⟨_, hn⟩ => Rat.not_le.mp hn, fun h => ⟨Rat.le_of_lt h, Rat.not_le.mpr h⟩⟩
+private theorem c_two_pos : (0 : CReal) < 2 := (c_ofRat_lt_iff 0 2).mpr (by decide)
+private theorem c_lt_of_le_of_lt {a b c : CReal} (h1 : a ≤ b) (h2 : b < c) : a < c :=
+  ⟨CReal.le_trans h1 h2.1, fun h => h2.2 (CReal.le_antisymm h2.1 (h ▸ h1))⟩
+private theorem c_lt_of_lt_of_le {a b c : CReal} (h1 : a < b) (h2 : b ≤ c) : a < c :=
+  ⟨CReal.le_trans h1.1 h2, fun h => h1.2 (CReal.le_antisymm h1.1 (h ▸ h2))⟩
+private theorem c_lt_trans {a b c : CReal} (h1 : a < b) (h2 : b < c) : a < c :=
+  c_lt_of_lt_of_le h1 h2.1
+private theorem c_add_le {a b c d : CReal} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
+  CReal.le_trans (CReal.add_le_add_right c h1) (CReal.add_le_add_left b h2)
+private theorem c_self_le_add {a b : CReal} (hb : (0 : CReal) ≤ b) : a ≤ a + b := by
+  have h := CReal.add_le_add_left a hb; rwa [CReal.add_zero] at h
+private theorem c_sub_le_self {a b : CReal} (hb : (0 : CReal) ≤ b) : a - b ≤ a := by
+  rw [CReal.sub_eq_add_neg]; have h := CReal.add_le_add_left a (CReal.neg_le_neg hb)
+  rwa [CReal.neg_zero, CReal.add_zero] at h
+private theorem c_pos_add_one {x : CReal} (hx : (0 : CReal) ≤ x) : (0 : CReal) < x + 1 :=
+  c_lt_of_lt_of_le c_zero_lt_one (CReal.add_comm 1 x ▸ c_self_le_add hx)
+private theorem c_neg_nonneg {x : CReal} (h : x ≤ 0) : (0 : CReal) ≤ -x :=
+  CReal.neg_zero ▸ CReal.neg_le_neg h
+private theorem c_neg_nonpos {x : CReal} (h : (0 : CReal) ≤ x) : -x ≤ 0 :=
+  CReal.neg_zero ▸ CReal.neg_le_neg h
+private theorem c_nonpos_of_neg_nonneg {x : CReal} (h : (0 : CReal) ≤ -x) : x ≤ 0 := by
+  have := CReal.neg_le_neg h; rwa [CReal.neg_neg, CReal.neg_zero] at this
+private theorem c_le_of_neg_le_neg {a b : CReal} (h : -b ≤ -a) : a ≤ b := by
+  have := CReal.neg_le_neg h; rwa [CReal.neg_neg, CReal.neg_neg] at this
+private theorem c_sub_pos {a b : CReal} (h : a < b) : (0 : CReal) < b - a :=
+  ⟨CReal.sub_nonneg_iff.mpr h.1, fun h0 => h.2 (CReal.sub_eq_zero_iff.mp h0.symm).symm⟩
+private theorem c_le_add_of_sub_le {a b c : CReal} (h : a - b ≤ c) : a ≤ b + c := by
+  have h1 := CReal.add_le_add_left b h
+  rwa [CReal.sub_eq_add_neg, show b + (a + -b) = a + (b + -b) by ac_rfl,
+    CReal.add_neg_cancel, CReal.add_zero] at h1
+private theorem c_sub_le_of_le_add {a b c : CReal} (h : a ≤ b + c) : a - b ≤ c := by
+  have h1 := CReal.add_le_add_right (-b) h
+  rwa [← CReal.sub_eq_add_neg, show b + c + -b = c + (b + -b) by ac_rfl,
+    CReal.add_neg_cancel, CReal.add_zero] at h1
+private theorem c_neg_le_sub_of_sub_le {a b c : CReal} (h : b - c ≤ a) : -c ≤ a - b := by
+  have h1 := CReal.add_le_add_right (-b) h
+  rwa [CReal.sub_eq_add_neg, show b + -c + -b = -c + (b + -b) by ac_rfl,
+    CReal.add_neg_cancel, CReal.add_zero, ← CReal.sub_eq_add_neg] at h1
+private theorem c_sub_le_of_neg_le_sub {a b c : CReal} (h : -c ≤ a - b) : b - c ≤ a := by
+  have h1 := CReal.add_le_add_left b h
+  rwa [← CReal.sub_eq_add_neg, CReal.sub_eq_add_neg a b,
+    show b + (a + -b) = a + (b + -b) by ac_rfl, CReal.add_neg_cancel, CReal.add_zero] at h1
+private theorem c_le_add_of_neg_le_sub {a b c : CReal} (h : -c ≤ a - b) : b ≤ a + c := by
+  have h1 := CReal.add_le_add_right c (c_sub_le_of_neg_le_sub h)
+  rwa [CReal.sub_eq_add_neg, CReal.add_assoc, CReal.neg_add_cancel, CReal.add_zero] at h1
+private theorem c_mul_lt_mul_of_pos_left {a b c : CReal} (h : a < b) (hc : (0 : CReal) < c) :
+    c * a < c * b := by
+  refine ⟨CReal.mul_le_mul_of_nonneg_left h.1 hc.1, fun heq => ?_⟩
+  have hprod : c * (b - a) = 0 := by rw [CReal.mul_sub, heq, CReal.sub_self]
+  rcases CReal.mul_eq_zero_iff.mp hprod with hc0 | hba0
+  · exact hc.2 hc0.symm
+  · exact h.2 (CReal.sub_eq_zero_iff.mp hba0).symm
+private theorem c_mul_lt_mul_of_pos_right {a b c : CReal} (h : a < b) (hc : (0 : CReal) < c) :
+    a * c < b * c := by
+  rw [CReal.mul_comm a c, CReal.mul_comm b c]; exact c_mul_lt_mul_of_pos_left h hc
+private theorem c_mul_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
+    (0 : CReal) < a * b := by
+  have h := c_mul_lt_mul_of_pos_right ha hb; rwa [CReal.zero_mul] at h
+private theorem c_inv_pos {a : CReal} (ha : (0 : CReal) < a) : (0 : CReal) < a⁻¹ := by
+  rcases CReal.le_total 0 a⁻¹ with h | h
+  · refine ⟨h, fun h0 => CReal.one_ne_zero ?_⟩
+    rw [← CReal.mul_inv_cancel ha.2.symm, ← h0, CReal.mul_zero]
+  · have h1 := CReal.mul_nonneg ha.1 (c_neg_nonneg h)
+    rw [CReal.mul_neg, CReal.mul_inv_cancel ha.2.symm] at h1
+    exact absurd (c_nonpos_of_neg_nonneg h1) (c_lt_iff.mp c_zero_lt_one).2
+private theorem c_div_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
+    (0 : CReal) < a / b := by
+  rw [CReal.div_eq_mul_inv]; exact c_mul_pos ha (c_inv_pos hb)
+private theorem c_two_mul (x : CReal) : 2 * x = x + x := by
+  have h2 : (2 : CReal) = 1 + 1 := by
+    rw [← CReal.ofRat_one, ← CReal.ofRat_add, ← r_two_eq]; rfl
+  rw [h2, CReal.add_mul, CReal.one_mul]
+private theorem c_mul_div_cancel_left {a b : CReal} (ha : a ≠ 0) : a * (b / a) = b := by
+  rw [CReal.div_eq_mul_inv, show a * (b * a⁻¹) = (a * a⁻¹) * b by ac_rfl,
+    CReal.mul_inv_cancel ha, CReal.one_mul]
+private theorem c_div_mul_cancel {a b : CReal} (hb : b ≠ 0) : (a / b) * b = a := by
+  rw [CReal.mul_comm, c_mul_div_cancel_left hb]
+private theorem c_half_add_half (x : CReal) : x / 2 + x / 2 = x := by
+  rw [← c_two_mul, c_mul_div_cancel_left c_two_pos.2.symm]
+private theorem c_neg_sub (a b : CReal) : -(a - b) = b - a := by
+  rw [CReal.sub_eq_add_neg, CReal.neg_add, CReal.neg_neg, CReal.add_comm, ← CReal.sub_eq_add_neg]
+private theorem c_neg_sub_neg (a b : CReal) : -a - -b = -(a - b) := by
+  rw [CReal.sub_eq_add_neg, CReal.neg_neg, CReal.add_comm, ← CReal.sub_eq_add_neg, ← c_neg_sub]
+private theorem c_sub_add_cancel (a b : CReal) : a - b + b = a := by
+  rw [CReal.sub_eq_add_neg, CReal.add_assoc, CReal.neg_add_cancel, CReal.add_zero]
+private theorem c_add_sub_cancel_right (a b : CReal) : a + b - b = a := by
+  rw [CReal.sub_eq_add_neg, CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero]
+private theorem c_sub_sub_cancel (a b : CReal) : a - (a - b) = b := by
+  rw [CReal.sub_eq_add_neg, c_neg_sub, CReal.sub_eq_add_neg,
+    show a + (b + -a) = b + (a + -a) by ac_rfl, CReal.add_neg_cancel, CReal.add_zero]
+private theorem c_sub_add_sub (a b c : CReal) : (a - b) + (b - c) = a - c := by
+  rw [CReal.sub_eq_add_neg, CReal.sub_eq_add_neg, CReal.sub_eq_add_neg,
+    show a + -b + (b + -c) = a + (-b + b) + -c by ac_rfl, CReal.neg_add_cancel, CReal.add_zero]
+private theorem c_add_sub_add (a b c d : CReal) : (a + b) - (c + d) = (a - c) + (b - d) := by
+  rw [CReal.sub_eq_add_neg, CReal.neg_add, CReal.sub_eq_add_neg, CReal.sub_eq_add_neg]; ac_rfl
+private theorem c_neg_one_mul (x : CReal) : (-1 : CReal) * x = -x := by
+  rw [CReal.neg_mul, CReal.one_mul]
+private theorem c_mul_diff (a b c d : CReal) : a * b - c * d = a * (b - d) + (a - c) * d := by
+  rw [CReal.mul_sub, CReal.sub_mul, c_sub_add_sub]
+private theorem c_eq_neg_of_add_eq_zero {a b : CReal} (h : a + b = 0) : a = -b := by
+  have h1 := congrArg (· + -b) h
+  rwa [CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero, CReal.zero_add] at h1
 
 private theorem twoPowInv_pos_k (n : Nat) : (0 : Rat) < twoPowInv n := by
   unfold twoPowInv; rw [Rat.div_def, Rat.one_mul]
@@ -93,27 +223,28 @@ private theorem twoPowInv_zero_k : twoPowInv 0 = 1 := by
 
 private theorem twoPowInv_add_self_k (n : Nat) :
     twoPowInv (n + 1) + twoPowInv (n + 1) = twoPowInv n := by
-  unfold twoPowInv; rw [Rat.pow_succ, Rat.div_def, Rat.div_def, Rat.inv_mul_rev]
-  have := Rat.mul_inv_cancel (2 : Rat) (by decide); grind
+  unfold twoPowInv
+  rw [Rat.pow_succ, Rat.div_def, Rat.div_def, Rat.one_mul, Rat.one_mul, Rat.inv_mul_rev,
+    ← r_two_mul, ← Rat.mul_assoc, Rat.mul_inv_cancel (2 : Rat) (by decide), Rat.one_mul]
 
 private theorem twoPowInv_anti_k {m n : Nat} (h : m ≤ n) : twoPowInv n ≤ twoPowInv m := by
   induction h with
   | refl => exact Rat.le_refl
   | @step k _ ih =>
-    have h2 := twoPowInv_add_self_k k
-    have hnn := twoPowInv_nonneg_k (k + 1)
-    grind
+    exact Rat.le_trans (twoPowInv_add_self_k k ▸ r_self_le_add (twoPowInv_nonneg_k (k + 1))) ih
 
 private theorem nat_lt_two_pow_k (n : Nat) : n < 2 ^ n := by
   induction n with
   | zero => decide
-  | succ k ih => have := @Nat.one_le_two_pow k; rw [Nat.pow_succ]; omega
+  | succ k ih =>
+    rw [Nat.pow_succ, Nat.mul_two]; exact Nat.add_lt_add_of_lt_of_le ih Nat.one_le_two_pow
 
 private theorem rat_le_natAbs_k (q : Rat) : q ≤ (q.num.natAbs : Rat) := by
   rw [Rat.le_iff]; simp only [Rat.num_natCast, Rat.den_natCast]
-  have hd : (1 : Int) ≤ q.den := by have := q.den_pos; omega
-  have := Int.mul_le_mul_of_nonneg_left hd (show (0 : Int) ≤ q.num.natAbs by omega)
-  omega
+  have hd : (1 : Int) ≤ q.den := Int.ofNat_le.mpr q.den_pos
+  have h1 := Int.mul_le_mul_of_nonneg_left hd (Int.natCast_nonneg q.num.natAbs)
+  rw [Int.mul_one] at h1; rw [Int.ofNat_one, Int.mul_one]
+  exact Int.le_trans Int.le_natAbs h1
 
 private theorem rat_exists_twoPowInv_lt {ε : Rat} (hε : 0 < ε) :
     ∃ k : Nat, twoPowInv k < ε := by
@@ -126,7 +257,7 @@ private theorem rat_exists_twoPowInv_lt {ε : Rat} (hε : 0 < ε) :
     have hb : (q.num.natAbs : Rat) < ((2 ^ k : Nat) : Rat) :=
       Rat.natCast_lt_natCast.mpr (Nat.lt_of_lt_of_le (Nat.lt_succ_self _)
         (Nat.le_of_lt (nat_lt_two_pow_k k)))
-    rw [Rat.natCast_pow] at hb; grind
+    rw [Rat.natCast_pow] at hb; exact r_lt_of_le_of_lt ha hb
   have hpos : (0 : Rat) < (2 : Rat) ^ k := Rat.pow_pos (by decide)
   have hmul := Rat.mul_lt_mul_of_pos_right h1 hε
   have hcan : q * ε = 1 := Rat.inv_mul_cancel ε (Rat.ne_of_gt hε)
@@ -153,8 +284,8 @@ theorem cAbs_of_nonneg {x : CReal} (hx : (0 : CReal) ≤ x) : cAbs x = x := by
 theorem cAbs_of_nonpos {x : CReal} (hx : x ≤ (0 : CReal)) : cAbs x = -x := by
   unfold cAbs
   by_cases h0 : (0 : CReal) ≤ x
-  · have : x = 0 := by grind
-    subst this; simp; grind
+  · have : x = 0 := CReal.le_antisymm hx h0
+    subst this; simp [CReal.neg_zero]
   · simp [h0]
 
 public theorem cAbs_zero : cAbs (0 : CReal) = 0 := cAbs_of_nonneg (CReal.le_refl 0)
@@ -162,58 +293,67 @@ public theorem cAbs_zero : cAbs (0 : CReal) = 0 := cAbs_of_nonneg (CReal.le_refl
 public theorem cAbs_nonneg (x : CReal) : (0 : CReal) ≤ cAbs x := by
   rcases CReal.le_total 0 x with h | h
   · rw [cAbs_of_nonneg h]; exact h
-  · rw [cAbs_of_nonpos h]; grind
+  · rw [cAbs_of_nonpos h]; exact c_neg_nonneg h
 
 theorem le_cAbs (x : CReal) : x ≤ cAbs x := by
   rcases CReal.le_total 0 x with h | h
   · rw [cAbs_of_nonneg h]; exact CReal.le_refl x
-  · rw [cAbs_of_nonpos h]; grind
+  · rw [cAbs_of_nonpos h]; exact CReal.le_trans h (c_neg_nonneg h)
 
 theorem neg_le_cAbs (x : CReal) : -x ≤ cAbs x := by
   rcases CReal.le_total 0 x with h | h
-  · rw [cAbs_of_nonneg h]; grind
+  · rw [cAbs_of_nonneg h]; exact CReal.le_trans (c_neg_nonpos h) h
   · rw [cAbs_of_nonpos h]; exact CReal.le_refl (-x)
 
 theorem cAbs_neg (x : CReal) : cAbs (-x) = cAbs x := by
   rcases CReal.le_total 0 x with h | h
-  · rw [cAbs_of_nonneg h, cAbs_of_nonpos (by grind)]; grind
-  · rw [cAbs_of_nonpos h, cAbs_of_nonneg (by grind)]
+  · rw [cAbs_of_nonneg h, cAbs_of_nonpos (c_neg_nonpos h), CReal.neg_neg]
+  · rw [cAbs_of_nonpos h, cAbs_of_nonneg (c_neg_nonneg h)]
 
 theorem cAbs_sub_comm (x y : CReal) : cAbs (x - y) = cAbs (y - x) := by
-  rw [show y - x = -(x - y) by grind, cAbs_neg]
+  rw [← c_neg_sub x y, cAbs_neg]
 
 public theorem cAbs_le_iff {x b : CReal} : cAbs x ≤ b ↔ -b ≤ x ∧ x ≤ b := by
   rcases CReal.le_total 0 x with h | h
-  · rw [cAbs_of_nonneg h]; grind
-  · rw [cAbs_of_nonpos h]; grind
+  · rw [cAbs_of_nonneg h]
+    exact ⟨fun hb => ⟨CReal.le_trans (c_neg_nonpos (CReal.le_trans h hb)) h, hb⟩, fun ⟨_, hb⟩ => hb⟩
+  · rw [cAbs_of_nonpos h]
+    exact ⟨fun hb => ⟨c_le_of_neg_le_neg (by rwa [CReal.neg_neg]),
+        CReal.le_trans h (CReal.le_trans (c_neg_nonneg h) hb)⟩,
+      fun ⟨hl, _⟩ => by have := CReal.neg_le_neg hl; rwa [CReal.neg_neg] at this⟩
+
+private theorem neg_cAbs_le (x : CReal) : -cAbs x ≤ x := (cAbs_le_iff.mp (CReal.le_refl _)).1
 
 theorem cAbs_eq_zero_iff {x : CReal} : cAbs x = 0 ↔ x = 0 := by
   constructor
   · intro h
-    have := cAbs_le_iff.mp (h ▸ CReal.le_refl (0 : CReal)); grind
+    have hle : cAbs x ≤ 0 := by rw [h]; exact CReal.le_refl 0
+    have ⟨h1, h2⟩ := cAbs_le_iff.mp hle
+    rw [CReal.neg_zero] at h1; exact CReal.le_antisymm h2 h1
   · intro h; rw [h, cAbs_zero]
 
 theorem cAbs_add_le (x y : CReal) : cAbs (x + y) ≤ cAbs x + cAbs y := by
   rw [cAbs_le_iff]
-  have := le_cAbs x; have := neg_le_cAbs x
-  have := le_cAbs y; have := neg_le_cAbs y; grind
+  exact ⟨by rw [CReal.neg_add]; exact c_add_le (neg_cAbs_le x) (neg_cAbs_le y),
+    c_add_le (le_cAbs x) (le_cAbs y)⟩
 
 theorem cAbs_sub_le (x y z : CReal) : cAbs (x - z) ≤ cAbs (x - y) + cAbs (y - z) := by
-  rw [show x - z = (x - y) + (y - z) by grind]; exact cAbs_add_le _ _
+  rw [← c_sub_add_sub x y z]; exact cAbs_add_le _ _
 
 public theorem cAbs_mul (x y : CReal) : cAbs (x * y) = cAbs x * cAbs y := by
   rcases CReal.le_total 0 x with hx | hx <;> rcases CReal.le_total 0 y with hy | hy
   · rw [cAbs_of_nonneg hx, cAbs_of_nonneg hy, cAbs_of_nonneg (CReal.mul_nonneg hx hy)]
-  · have hxy : x * y ≤ 0 := by
-      have := CReal.mul_nonneg hx (show (0 : CReal) ≤ -y by grind); grind
-    rw [cAbs_of_nonneg hx, cAbs_of_nonpos hy, cAbs_of_nonpos hxy]; grind
-  · have hxy : x * y ≤ 0 := by
-      have := CReal.mul_nonneg (show (0 : CReal) ≤ -x by grind) hy; grind
-    rw [cAbs_of_nonpos hx, cAbs_of_nonneg hy, cAbs_of_nonpos hxy]; grind
+  · have hxy : x * y ≤ 0 :=
+      c_nonpos_of_neg_nonneg (CReal.mul_neg x y ▸ CReal.mul_nonneg hx (c_neg_nonneg hy))
+    rw [cAbs_of_nonneg hx, cAbs_of_nonpos hy, cAbs_of_nonpos hxy, CReal.mul_neg]
+  · have hxy : x * y ≤ 0 :=
+      c_nonpos_of_neg_nonneg (CReal.neg_mul x y ▸ CReal.mul_nonneg (c_neg_nonneg hx) hy)
+    rw [cAbs_of_nonpos hx, cAbs_of_nonneg hy, cAbs_of_nonpos hxy, CReal.neg_mul]
   · have hxy : 0 ≤ x * y := by
-      have := CReal.mul_nonneg (show (0 : CReal) ≤ -x by grind)
-        (show (0 : CReal) ≤ -y by grind); grind
-    rw [cAbs_of_nonpos hx, cAbs_of_nonpos hy, cAbs_of_nonneg hxy]; grind
+      have h := CReal.mul_nonneg (c_neg_nonneg hx) (c_neg_nonneg hy)
+      rwa [CReal.neg_mul, CReal.mul_neg, CReal.neg_neg] at h
+    rw [cAbs_of_nonpos hx, cAbs_of_nonpos hy, cAbs_of_nonneg hxy,
+      CReal.neg_mul, CReal.mul_neg, CReal.neg_neg]
 
 theorem cAbs_ofRat (q : Rat) : cAbs (CReal.ofRat q) = CReal.ofRat q.abs := by
   unfold Rat.abs; split
@@ -221,17 +361,24 @@ theorem cAbs_ofRat (q : Rat) : cAbs (CReal.ofRat q) = CReal.ofRat q.abs := by
     have hq : (0 : CReal) ≤ CReal.ofRat q := (CReal.ofRat_le_iff 0 q).mpr hge
     rw [cAbs_of_nonneg hq]
   · rename_i hlt
-    have hq : CReal.ofRat q ≤ (0 : CReal) := (CReal.ofRat_le_iff q 0).mpr (by grind)
+    have hq : CReal.ofRat q ≤ (0 : CReal) :=
+      (CReal.ofRat_le_iff q 0).mpr (Rat.le_of_lt (Rat.not_le.mp hlt))
     rw [cAbs_of_nonpos hq, CReal.ofRat_neg]
 
-theorem le_cMax_left (a b : CReal) : a ≤ cMax a b := by unfold cMax; split <;> grind
-theorem le_cMax_right (a b : CReal) : b ≤ cMax a b := by unfold cMax; split <;> grind
+theorem le_cMax_left (a b : CReal) : a ≤ cMax a b := by
+  unfold cMax; split; assumption; exact CReal.le_refl a
+theorem le_cMax_right (a b : CReal) : b ≤ cMax a b := by
+  unfold cMax; split; exact CReal.le_refl b
+  rename_i h; exact (CReal.le_total a b).resolve_left h
 theorem cMax_le_iff {a b c : CReal} : cMax a b ≤ c ↔ a ≤ c ∧ b ≤ c := by
-  unfold cMax; split <;> grind
+  unfold cMax; split
+  · rename_i h; exact ⟨fun hbc => ⟨CReal.le_trans h hbc, hbc⟩, fun ⟨_, hbc⟩ => hbc⟩
+  · rename_i h; have hba := (CReal.le_total a b).resolve_left h
+    exact ⟨fun hac => ⟨hac, CReal.le_trans hba hac⟩, fun ⟨hac, _⟩ => hac⟩
 
 theorem cPow_nonneg {x : CReal} (hx : (0 : CReal) ≤ x) (n : Nat) : (0 : CReal) ≤ cPow x n := by
   induction n with
-  | zero => simp [cPow]; grind
+  | zero => exact c_zero_le_one
   | succ k ih => exact CReal.mul_nonneg hx ih
 
 theorem cPow_add (x : CReal) (m n : Nat) : cPow x (m + n) = cPow x m * cPow x n := by
@@ -254,16 +401,24 @@ theorem cPow_bernoulli {d : CReal} (hd : (0 : CReal) ≤ d) (n : Nat) :
   induction n with
   | zero =>
     simp only [cPow]
-    rw [show ((0 : Nat) : Rat) = 0 from rfl, CReal.ofRat_zero]; grind
+    rw [show ((0 : Nat) : Rat) = 0 from rfl, CReal.ofRat_zero, CReal.zero_mul, CReal.add_zero]
+    exact CReal.le_refl 1
   | succ k ih =>
     simp only [cPow]
     have h1 : (1 + d) * (1 + CReal.ofRat (k : Rat) * d) ≤ (1 + d) * cPow (1 + d) k :=
-      CReal.mul_le_mul_of_nonneg_left ih (by grind)
+      CReal.mul_le_mul_of_nonneg_left ih (CReal.add_nonneg c_zero_le_one hd)
     have hdd : (0 : CReal) ≤ CReal.ofRat (k : Rat) * (d * d) :=
       CReal.mul_nonneg ((CReal.ofRat_le_iff 0 _).mpr Rat.natCast_nonneg) (CReal.mul_nonneg hd hd)
     have hcast : CReal.ofRat ((k + 1 : Nat) : Rat) = CReal.ofRat (k : Rat) + 1 := by
       rw [Rat.natCast_add, CReal.ofRat_add]; rfl
-    rw [hcast]; grind
+    have hexp : (1 + d) * (1 + CReal.ofRat (k : Rat) * d) =
+        (1 + (CReal.ofRat (k : Rat) + 1) * d) + CReal.ofRat (k : Rat) * (d * d) := by
+      rw [CReal.add_mul, CReal.mul_add, CReal.mul_add, CReal.add_mul, CReal.one_mul,
+        CReal.one_mul, CReal.mul_one, CReal.one_mul,
+        show d * (CReal.ofRat (k : Rat) * d) = CReal.ofRat (k : Rat) * (d * d) by ac_rfl]
+      ac_rfl
+    rw [hcast]
+    exact CReal.le_trans (hexp ▸ c_self_le_add hdd) h1
 
 theorem cReal_archimedean_k (x : CReal) : ∃ n : Nat, x < CReal.ofRat (n : Rat) := by
   obtain ⟨u, hu⟩ := Quotient.exists_rep x
@@ -274,12 +429,10 @@ theorem cReal_archimedean_k (x : CReal) : ∃ n : Nat, x < CReal.ofRat (n : Rat)
   let q := u.approx 0 + 1
   refine ⟨q.num.natAbs + 1, ?_⟩
   have hq : q < ((q.num.natAbs + 1 : Nat) : Rat) := by
-    have := rat_le_natAbs_k q
     have hcast : ((q.num.natAbs + 1 : Nat) : Rat) = (q.num.natAbs : Rat) + 1 := by
       rw [Rat.natCast_add]; rfl
-    rw [hcast]; grind
-  have hlt := (CReal.ofRat_lt_iff q _).mpr hq
-  grind
+    rw [hcast]; exact r_lt_of_le_of_lt (rat_le_natAbs_k q) (r_lt_add_one _)
+  exact c_lt_of_le_of_lt hle ((c_ofRat_lt_iff q _).mpr hq)
 
 theorem cReal_exists_twoPowInv_lt {ε : CReal} (hε : (0 : CReal) < ε) :
     ∃ k : Nat, CReal.ofRat (twoPowInv k) < ε := by
@@ -287,24 +440,19 @@ theorem cReal_exists_twoPowInv_lt {ε : CReal} (hε : (0 : CReal) < ε) :
   have hNpos : (0 : Rat) < ((N + 1 : Nat) : Rat) := Rat.natCast_pos.mpr (Nat.succ_pos N)
   obtain ⟨k, hk⟩ := rat_exists_twoPowInv_lt (Rat.inv_pos.mpr hNpos)
   refine ⟨k, ?_⟩
-  have h1 : (1 : CReal) / ε < CReal.ofRat ((N + 1 : Nat) : Rat) := by
-    have hstep : CReal.ofRat (N : Rat) < CReal.ofRat ((N + 1 : Nat) : Rat) :=
-      (CReal.ofRat_lt_iff _ _).mpr (Rat.natCast_lt_natCast.mpr (Nat.lt_succ_self N))
-    grind
+  have h1 : (1 : CReal) / ε < CReal.ofRat ((N + 1 : Nat) : Rat) :=
+    c_lt_trans hN ((c_ofRat_lt_iff _ _).mpr (Rat.natCast_lt_natCast.mpr (Nat.lt_succ_self N)))
   have h2 : (1 : CReal) < CReal.ofRat ((N + 1 : Nat) : Rat) * ε := by
-    have hm := CReal.mul_lt_mul_of_pos_right h1 hε
-    have hcan : ((1 : CReal) / ε) * ε = 1 := by
-      rw [CReal.div_eq_mul_inv, CReal.one_mul, CReal.inv_mul_cancel hε.2.symm]
-    rwa [hcan] at hm
+    have hm := c_mul_lt_mul_of_pos_right h1 hε
+    rwa [c_div_mul_cancel hε.2.symm] at hm
   have hinv_pos : (0 : CReal) < CReal.ofRat (((N + 1 : Nat) : Rat)⁻¹) :=
-    (CReal.ofRat_lt_iff 0 _).mpr (Rat.inv_pos.mpr hNpos)
+    (c_ofRat_lt_iff 0 _).mpr (Rat.inv_pos.mpr hNpos)
   have h3 : CReal.ofRat (((N + 1 : Nat) : Rat)⁻¹) < ε := by
-    have hm := CReal.mul_lt_mul_of_pos_left h2 hinv_pos
+    have hm := c_mul_lt_mul_of_pos_left h2 hinv_pos
     rw [CReal.mul_one, ← CReal.mul_assoc, ← CReal.ofRat_mul,
       Rat.inv_mul_cancel _ (Rat.ne_of_gt hNpos), CReal.ofRat_one, CReal.one_mul] at hm
     exact hm
-  have h4 := (CReal.ofRat_lt_iff _ _).mpr hk
-  grind
+  exact c_lt_trans ((c_ofRat_lt_iff _ _).mpr hk) h3
 
 theorem cPow_tendsto_zero {κ : CReal} (hκ0 : (0 : CReal) ≤ κ) (hκ1 : κ < 1) :
     ∀ ε : CReal, (0 : CReal) < ε → ∃ N : Nat, ∀ n : Nat, N ≤ n → cPow κ n ≤ ε := by
@@ -312,50 +460,51 @@ theorem cPow_tendsto_zero {κ : CReal} (hκ0 : (0 : CReal) ≤ κ) (hκ1 : κ < 
   by_cases hz : κ = 0
   · refine ⟨1, fun n hn => ?_⟩
     cases n with
-    | zero => omega
+    | zero => exact absurd hn (Nat.not_succ_le_zero 0)
     | succ j => rw [cPow, hz, CReal.zero_mul]; exact hε.1
   · have hκpos : (0 : CReal) < κ := ⟨hκ0, fun h => hz h.symm⟩
     let d : CReal := (1 : CReal) / κ - 1
     have hκinv : (1 : CReal) < (1 : CReal) / κ := by
-      have hm := CReal.mul_lt_mul_of_pos_right hκ1
-        ((Lean.Grind.Field.IsOrdered.inv_pos_iff (a := κ)).mpr hκpos)
+      have hm := c_mul_lt_mul_of_pos_right hκ1 (c_inv_pos hκpos)
       rw [CReal.mul_inv_cancel hz, CReal.one_mul] at hm
       rwa [CReal.div_eq_mul_inv, CReal.one_mul]
-    have hdpos : (0 : CReal) < d := by dsimp only [d]; grind
-    have h1d : 1 + d = (1 : CReal) / κ := by dsimp only [d]; grind
+    have hdpos : (0 : CReal) < d := c_sub_pos hκinv
+    have h1d : 1 + d = (1 : CReal) / κ := by
+      dsimp only [d]; rw [CReal.add_comm, c_sub_add_cancel]
     have hprod : ∀ n : Nat, cPow (1 + d) n * cPow κ n = 1 := by
       intro n; induction n with
       | zero => simp [cPow, CReal.one_mul]
       | succ j ih =>
         simp only [cPow]
-        have hstep : (1 + d) * κ = 1 := by
-          rw [h1d, CReal.div_eq_mul_inv, CReal.one_mul, CReal.inv_mul_cancel hz]
+        have hstep : (1 + d) * κ = 1 := by rw [h1d, c_div_mul_cancel hz]
         calc
           (1 + d) * cPow (1 + d) j * (κ * cPow κ j)
-              = ((1 + d) * κ) * (cPow (1 + d) j * cPow κ j) := by grind
+              = ((1 + d) * κ) * (cPow (1 + d) j * cPow κ j) := by ac_rfl
           _ = 1 := by rw [hstep, ih, CReal.one_mul]
     obtain ⟨N, hN⟩ := cReal_archimedean_k ((1 : CReal) / (ε * d))
     refine ⟨N, fun n hn => ?_⟩
     have hbern := cPow_bernoulli hdpos.1 n
     have hNle : CReal.ofRat (N : Rat) ≤ CReal.ofRat (n : Rat) :=
       (CReal.ofRat_le_iff _ _).mpr (Rat.natCast_le_natCast.mpr hn)
-    have hεd : (0 : CReal) < ε * d := by
-      have := CReal.mul_lt_mul_of_pos_right hε hdpos; grind
+    have hεd : (0 : CReal) < ε * d := c_mul_pos hε hdpos
     have h1lt : (1 : CReal) < CReal.ofRat (N : Rat) * (ε * d) := by
-      have hm := CReal.mul_lt_mul_of_pos_right hN hεd
-      have hcan : ((1 : CReal) / (ε * d)) * (ε * d) = 1 := by
-        rw [CReal.div_eq_mul_inv, CReal.one_mul, CReal.inv_mul_cancel hεd.2.symm]
-      rwa [hcan] at hm
+      have hm := c_mul_lt_mul_of_pos_right hN hεd
+      rwa [c_div_mul_cancel hεd.2.symm] at hm
     have hε_mul : (1 : CReal) ≤ cPow (1 + d) n * ε := by
       have hle1 : CReal.ofRat (N : Rat) * (ε * d) ≤ CReal.ofRat (n : Rat) * (ε * d) :=
         CReal.mul_le_mul_of_nonneg_right hNle hεd.1
       have hle2 : (1 + CReal.ofRat (n : Rat) * d) * ε ≤ cPow (1 + d) n * ε :=
         CReal.mul_le_mul_of_nonneg_right hbern hε.1
-      grind
+      have hnd : CReal.ofRat (n : Rat) * (ε * d) ≤ (1 + CReal.ofRat (n : Rat) * d) * ε := by
+        rw [CReal.add_mul, CReal.one_mul,
+          show CReal.ofRat (n : Rat) * d * ε = CReal.ofRat (n : Rat) * (ε * d) by ac_rfl,
+          CReal.add_comm]
+        exact c_self_le_add hε.1
+      exact CReal.le_trans h1lt.1 (CReal.le_trans hle1 (CReal.le_trans hnd hle2))
     have hκn_nn := cPow_nonneg hκ0 n
     have hm := CReal.mul_le_mul_of_nonneg_right hε_mul hκn_nn
     rw [CReal.one_mul] at hm
-    have hrearr : cPow (1 + d) n * ε * cPow κ n = (cPow (1 + d) n * cPow κ n) * ε := by grind
+    have hrearr : cPow (1 + d) n * ε * cPow κ n = (cPow (1 + d) n * cPow κ n) * ε := by ac_rfl
     rw [hrearr, hprod n, CReal.one_mul] at hm
     exact hm
 
@@ -366,13 +515,15 @@ private theorem foldlC_add_shift {α : Type} (l : List α) (f : α → CReal) (i
     l.foldl (fun acc x => acc + f x) init = init + l.foldl (fun acc x => acc + f x) 0 := by
   induction l generalizing init with
   | nil => simp [CReal.add_zero]
-  | cons a t ih => simp only [List.foldl_cons]; rw [ih (init + f a), ih (0 + f a)]; grind
+  | cons a t ih =>
+    simp only [List.foldl_cons]; rw [ih (init + f a), ih (0 + f a), CReal.zero_add, CReal.add_assoc]
 
 private theorem foldlRat_add_shift {α : Type} (l : List α) (f : α → Rat) (init : Rat) :
     l.foldl (fun acc x => acc + f x) init = init + l.foldl (fun acc x => acc + f x) 0 := by
   induction l generalizing init with
   | nil => simp [Rat.add_zero]
-  | cons a t ih => simp only [List.foldl_cons]; rw [ih (init + f a), ih (0 + f a)]; grind
+  | cons a t ih =>
+    simp only [List.foldl_cons]; rw [ih (init + f a), ih (0 + f a), Rat.zero_add, Rat.add_assoc]
 
 
 public theorem finSumC_congr {n : Nat} {f g : Fin n → CReal} (h : ∀ i, f i = g i) :
@@ -396,8 +547,8 @@ public theorem finSumC_le {n : Nat} {f g : Fin n → CReal} (h : ∀ i, f i ≤ 
     | nil => exact CReal.le_refl 0
     | cons a t ih =>
       simp only [List.foldl_cons]
-      rw [foldlC_add_shift t f, foldlC_add_shift t g]
-      have := h a; grind
+      rw [foldlC_add_shift t f, foldlC_add_shift t g, CReal.zero_add, CReal.zero_add]
+      exact c_add_le (h a) ih
   exact aux (List.finRange n)
 
 public theorem finSumC_add {n : Nat} (f g : Fin n → CReal) :
@@ -407,11 +558,12 @@ public theorem finSumC_add {n : Nat} (f g : Fin n → CReal) :
       l.foldl (fun acc i => acc + (f i + g i)) 0 =
         l.foldl (fun acc i => acc + f i) 0 + l.foldl (fun acc i => acc + g i) 0 := by
     intro l; induction l with
-    | nil => simp; grind
+    | nil => simp [CReal.add_zero]
     | cons a t ih =>
       simp only [List.foldl_cons]
-      rw [foldlC_add_shift t (fun i => f i + g i), foldlC_add_shift t f, foldlC_add_shift t g, ih]
-      grind
+      rw [foldlC_add_shift t (fun i => f i + g i), foldlC_add_shift t f, foldlC_add_shift t g, ih,
+        CReal.zero_add, CReal.zero_add, CReal.zero_add]
+      ac_rfl
   exact aux (List.finRange n)
 
 public theorem finSumC_mul_left {n : Nat} (c : CReal) (f : Fin n → CReal) :
@@ -420,10 +572,11 @@ public theorem finSumC_mul_left {n : Nat} (c : CReal) (f : Fin n → CReal) :
   have aux : ∀ (l : List (Fin n)),
       l.foldl (fun acc i => acc + c * f i) 0 = c * l.foldl (fun acc i => acc + f i) 0 := by
     intro l; induction l with
-    | nil => simp; grind
+    | nil => simp [CReal.mul_zero]
     | cons a t ih =>
       simp only [List.foldl_cons]
-      rw [foldlC_add_shift t (fun i => c * f i), foldlC_add_shift t f, ih]; grind
+      rw [foldlC_add_shift t (fun i => c * f i), foldlC_add_shift t f, ih,
+        CReal.zero_add, CReal.zero_add, CReal.mul_add]
   exact aux (List.finRange n)
 
 public theorem finSumC_mul_right {n : Nat} (f : Fin n → CReal) (c : CReal) :
@@ -432,12 +585,12 @@ public theorem finSumC_mul_right {n : Nat} (f : Fin n → CReal) (c : CReal) :
 
 public theorem finSumC_neg {n : Nat} (f : Fin n → CReal) :
     finSumC (fun i => -f i) = -finSumC f := by
-  rw [finSumC_congr (fun i => show -f i = (-1 : CReal) * f i by grind), finSumC_mul_left]; grind
+  rw [finSumC_congr (fun i => (c_neg_one_mul (f i)).symm), finSumC_mul_left, c_neg_one_mul]
 
 public theorem finSumC_sub {n : Nat} (f g : Fin n → CReal) :
     finSumC (fun i => f i - g i) = finSumC f - finSumC g := by
-  rw [finSumC_congr (fun i => CReal.sub_eq_add_neg (f i) (g i)), finSumC_add, finSumC_neg]
-  grind
+  rw [finSumC_congr (fun i => CReal.sub_eq_add_neg (f i) (g i)), finSumC_add, finSumC_neg,
+    ← CReal.sub_eq_add_neg]
 
 public theorem finSumC_zero {n : Nat} : finSumC (fun (_ : Fin n) => (0 : CReal)) = 0 := by
   unfold finSumC
@@ -462,9 +615,9 @@ public theorem finSumC_ite_eq {n : Nat} (j : Fin n) (v : CReal) :
       intro hnd; simp only [List.foldl_cons, List.mem_cons]
       rw [foldlC_add_shift]; have hcons := List.nodup_cons.mp hnd; rw [ih hcons.2]
       by_cases haj : a = j
-      · subst haj; simp only [↓reduceIte, hcons.1, or_false]; grind
+      · subst haj; simp only [↓reduceIte, hcons.1, or_false, CReal.zero_add, CReal.add_zero]
       · have hne : j ≠ a := fun h => haj h.symm
-        simp only [haj, hne, ↓reduceIte, false_or]; grind
+        simp only [haj, hne, ↓reduceIte, false_or, CReal.zero_add]
   rw [aux (List.finRange n) (List.nodup_finRange n)]; simp [List.mem_finRange]
 
 theorem finSumC_ite_eq_right {n : Nat} (j : Fin n) (v : CReal) :
@@ -488,8 +641,8 @@ theorem finSumC_swap {m n : Nat} (f : Fin m → Fin n → CReal) :
       simp only [List.foldl_cons]; rw [foldlC_add_shift, ih]
       have h2 : finSumC (fun j => t.foldl (fun acc i => acc + f i j) (0 + f a j)) =
           finSumC (fun j => f a j + t.foldl (fun acc i => acc + f i j) 0) :=
-        finSumC_congr fun j => by rw [foldlC_add_shift]; grind
-      rw [h2, finSumC_add]; grind
+        finSumC_congr fun j => by rw [foldlC_add_shift, CReal.zero_add]
+      rw [h2, finSumC_add, CReal.zero_add]
   exact aux (List.finRange m)
 
 public theorem cAbs_finSumC_le {n : Nat} (f : Fin n → CReal) :
@@ -497,7 +650,7 @@ public theorem cAbs_finSumC_le {n : Nat} (f : Fin n → CReal) :
   rw [cAbs_le_iff]
   refine ⟨?_, finSumC_le fun i => le_cAbs (f i)⟩
   rw [← finSumC_neg]
-  exact finSumC_le fun i => by have := neg_le_cAbs (f i); grind
+  exact finSumC_le fun i => neg_cAbs_le (f i)
 
 public theorem finSumC_ofRat {n : Nat} (f : Fin n → Rat) :
     finSumC (fun i => CReal.ofRat (f i)) = CReal.ofRat (finSumRat f) := by
@@ -525,7 +678,7 @@ theorem finSumC_succ {n : Nat} (f : Fin (n + 1) → CReal) :
     | cons a t ih =>
       simp only [List.map_cons, List.foldl_cons]
       rw [foldlC_add_shift (t.map Fin.succ) f, foldlC_add_shift t (fun i => f i.succ), ih]
-  rw [hmap]; grind
+  rw [hmap, CReal.zero_add]
 
 theorem finSumRat_nonneg {n : Nat} {f : Fin n → Rat} (h : ∀ i, (0 : Rat) ≤ f i) :
     (0 : Rat) ≤ finSumRat f := by
@@ -590,7 +743,7 @@ private theorem cReal_approx_dist (u : RegSeq) (k : Nat) :
   rw [cAbs_le_iff]
   have h1 := hball.1; have h2 := hball.2
   rw [CReal.ofRat_sub] at h1; rw [CReal.ofRat_add] at h2
-  grind
+  exact ⟨c_neg_le_sub_of_sub_le h1, c_sub_le_of_le_add h2⟩
 
 
 /-- **Constructive Cauchy Completeness of `CReal`**: given a sequence `x : Nat → CReal`
@@ -622,8 +775,8 @@ public theorem cReal_cauchy_limit (x : Nat → CReal) (N : Nat → Nat)
       rw [cAbs_sub_comm (CReal.ofRat (approxFn m)) (x (N (m + 2)))] at htri1
       have h2m := twoPowInv_add_self_k (m + 1)
       have h2n := twoPowInv_add_self_k (n + 1)
-      have ham := twoPowInv_anti_k (show m ≤ m + 1 by omega)
-      have han := twoPowInv_anti_k (show n ≤ n + 1 by omega)
+      have ham := twoPowInv_anti_k (Nat.le_succ m)
+      have han := twoPowInv_anti_k (Nat.le_succ n)
       have hC_le : cAbs (CReal.ofRat (approxFn m) - CReal.ofRat (approxFn n)) ≤
           CReal.ofRat (twoPowInv m + twoPowInv n) := by
         have hmC : CReal.ofRat (twoPowInv (m + 2)) + CReal.ofRat (twoPowInv (m + 2)) ≤
@@ -632,7 +785,11 @@ public theorem cReal_cauchy_limit (x : Nat → CReal) (N : Nat → Nat)
         have hnC : CReal.ofRat (twoPowInv (n + 2)) + CReal.ofRat (twoPowInv (n + 2)) ≤
             CReal.ofRat (twoPowInv n) := by
           rw [← CReal.ofRat_add, h2n]; exact (CReal.ofRat_le_iff _ _).mpr han
-        rw [CReal.ofRat_add]; grind
+        rw [CReal.ofRat_add]
+        have hs1 := CReal.le_trans htri3 (c_add_le hcn hn1)
+        have hs2 := CReal.le_trans htri1 (c_add_le hm1 (CReal.le_trans htri2 (c_add_le hcm hs1)))
+        rw [← CReal.add_assoc] at hs2
+        exact CReal.le_trans hs2 (c_add_le hmC hnC)
       rw [← CReal.ofRat_sub, cAbs_ofRat] at hC_le
       exact (CReal.ofRat_le_iff _ _).mp hC_le
   }
@@ -651,12 +808,16 @@ public theorem cReal_cauchy_limit (x : Nat → CReal) (N : Nat → Nat)
     have ht2 := cAbs_sub_le (x M) (x (N (j + 2))) L
     have ht3 := cAbs_sub_le (x (N (j + 2))) (CReal.ofRat (approxFn j)) L
     have h2j := twoPowInv_add_self_k (j + 1)
-    have haj := twoPowInv_anti_k (show j ≤ j + 1 by omega)
+    have haj := twoPowInv_anti_k (Nat.le_succ j)
     have hsum : CReal.ofRat (twoPowInv (j + 2)) + CReal.ofRat (twoPowInv (j + 2)) +
         CReal.ofRat (twoPowInv j) ≤ CReal.ofRat (2 * twoPowInv j) := by
       rw [← CReal.ofRat_add, ← CReal.ofRat_add]
-      exact (CReal.ofRat_le_iff _ _).mpr (by rw [h2j]; grind)
-    grind
+      exact (CReal.ofRat_le_iff _ _).mpr
+        (by rw [h2j, r_two_mul]; exact Rat.add_le_add_right.mpr haj)
+    have hs1 := CReal.le_trans ht3 (c_add_le h3 h4)
+    have hs2 := CReal.le_trans ht2 (c_add_le h2 hs1)
+    rw [← CReal.add_assoc] at hs2
+    exact CReal.le_trans ht1 (c_add_le h1 (CReal.le_trans hs2 hsum))
   refine ⟨L, fun ε hε => ?_, hErr⟩
   obtain ⟨k, hk⟩ := cReal_exists_twoPowInv_lt hε
   exact ⟨N k, fun n hn => CReal.le_trans (hErr k n hn) hk.1⟩
@@ -668,7 +829,7 @@ public theorem cRealTendsto_unique {x : Nat → CReal} {L1 L2 : CReal}
     apply CReal.le_of_forall_add_twoPowInv (C := 2) (by decide)
     intro k
     have hpos : (0 : CReal) < CReal.ofRat (twoPowInv k) :=
-      (CReal.ofRat_lt_iff 0 _).mpr (twoPowInv_pos_k k)
+      (c_ofRat_lt_iff 0 _).mpr (twoPowInv_pos_k k)
     obtain ⟨N1, hN1⟩ := h1 (CReal.ofRat (twoPowInv k)) hpos
     obtain ⟨N2, hN2⟩ := h2 (CReal.ofRat (twoPowInv k)) hpos
     let n := max N1 N2
@@ -678,10 +839,11 @@ public theorem cRealTendsto_unique {x : Nat → CReal} {L1 L2 : CReal}
     rw [cAbs_sub_comm L1 (x n)] at ht
     have h2r : CReal.ofRat (2 * twoPowInv k) =
         CReal.ofRat (twoPowInv k) + CReal.ofRat (twoPowInv k) := by
-      rw [← CReal.ofRat_add]; congr 1; grind
-    rw [CReal.zero_add, h2r]; grind
+      rw [← CReal.ofRat_add, r_two_mul]
+    rw [CReal.zero_add, h2r]
+    exact CReal.le_trans ht (c_add_le ha hb)
   have h0 : cAbs (L1 - L2) = 0 := CReal.le_antisymm hle (cAbs_nonneg _)
-  have := cAbs_eq_zero_iff.mp h0; grind
+  exact CReal.sub_eq_zero_iff.mp (cAbs_eq_zero_iff.mp h0)
 
 theorem cRealTendsto_const (c : CReal) : CRealTendsto (fun _ => c) c :=
   fun _ hε => ⟨0, fun _ _ => by rw [CReal.sub_self, cAbs_zero]; exact hε.1⟩
@@ -691,7 +853,7 @@ theorem cRealTendsto_le {x y : Nat → CReal} {L1 L2 : CReal}
   apply CReal.le_of_forall_add_twoPowInv (C := 2) (by decide)
   intro k
   have hpos : (0 : CReal) < CReal.ofRat (twoPowInv k) :=
-    (CReal.ofRat_lt_iff 0 _).mpr (twoPowInv_pos_k k)
+    (c_ofRat_lt_iff 0 _).mpr (twoPowInv_pos_k k)
   obtain ⟨N1, hN1⟩ := hx (CReal.ofRat (twoPowInv k)) hpos
   obtain ⟨N2, hN2⟩ := hy (CReal.ofRat (twoPowInv k)) hpos
   let n := max N1 N2
@@ -700,8 +862,10 @@ theorem cRealTendsto_le {x y : Nat → CReal} {L1 L2 : CReal}
   have hle := hxy n
   have h2r : CReal.ofRat (2 * twoPowInv k) =
       CReal.ofRat (twoPowInv k) + CReal.ofRat (twoPowInv k) := by
-    rw [← CReal.ofRat_add]; congr 1; grind
-  rw [h2r]; grind
+    rw [← CReal.ofRat_add, r_two_mul]
+  rw [h2r, ← CReal.add_assoc]
+  exact CReal.le_trans (c_le_add_of_neg_le_sub ha.1)
+    (CReal.add_le_add_right _ (CReal.le_trans hle (c_le_add_of_sub_le hb.2)))
 
 public theorem cRealTendsto_in_interval {x : Nat → CReal} {a b L : CReal}
     (hin : ∀ n, a ≤ x n ∧ x n ≤ b) (hx : CRealTendsto x L) : a ≤ L ∧ L ≤ b :=
@@ -713,22 +877,21 @@ theorem cRealTendsto_neg {x : Nat → CReal} {L : CReal} (hx : CRealTendsto x L)
   intro ε hε
   obtain ⟨N, hN⟩ := hx ε hε
   refine ⟨N, fun n hn => ?_⟩
-  rw [show -x n - -L = -(x n - L) by grind, cAbs_neg]
+  rw [c_neg_sub_neg, cAbs_neg]
   exact hN n hn
 
 theorem cRealTendsto_add {x y : Nat → CReal} {Lx Ly : CReal}
     (hx : CRealTendsto x Lx) (hy : CRealTendsto y Ly) :
     CRealTendsto (fun n => x n + y n) (Lx + Ly) := by
   intro ε hε
-  have h2 : (0 : CReal) < ε / 2 := by grind
+  have h2 : (0 : CReal) < ε / 2 := c_div_pos hε c_two_pos
   obtain ⟨N1, hN1⟩ := hx (ε / 2) h2
   obtain ⟨N2, hN2⟩ := hy (ε / 2) h2
   refine ⟨max N1 N2, fun n hn => ?_⟩
   have h1 := hN1 n (Nat.le_trans (Nat.le_max_left _ _) hn)
   have h2' := hN2 n (Nat.le_trans (Nat.le_max_right _ _) hn)
-  have htri := cAbs_add_le (x n - Lx) (y n - Ly)
-  rw [show (x n + y n) - (Lx + Ly) = (x n - Lx) + (y n - Ly) by grind]
-  grind
+  rw [c_add_sub_add]
+  exact CReal.le_trans (cAbs_add_le _ _) (c_half_add_half ε ▸ c_add_le h1 h2')
 
 theorem cRealTendsto_sub {x y : Nat → CReal} {Lx Ly : CReal}
     (hx : CRealTendsto x Lx) (hy : CRealTendsto y Ly) :
@@ -740,44 +903,28 @@ theorem cRealTendsto_mul_const {x : Nat → CReal} {L : CReal} (c : CReal)
     (hx : CRealTendsto x L) : CRealTendsto (fun n => c * x n) (c * L) := by
   intro ε hε
   let M : CReal := cAbs c + 1
-  have hMpos : (0 : CReal) < M := by have := cAbs_nonneg c; dsimp only [M]; grind
-  have hδ : (0 : CReal) < ε / M := by
-    rw [CReal.div_eq_mul_inv]
-    exact CReal.mul_lt_mul_of_pos_left
-      ((Lean.Grind.Field.IsOrdered.inv_pos_iff (a := M)).mpr hMpos) hε |>
-      fun h => by rwa [CReal.mul_zero] at h
+  have hMpos : (0 : CReal) < M := c_pos_add_one (cAbs_nonneg c)
+  have hδ : (0 : CReal) < ε / M := c_div_pos hε hMpos
   obtain ⟨N, hN⟩ := hx (ε / M) hδ
   refine ⟨N, fun n hn => ?_⟩
-  rw [show c * x n - c * L = c * (x n - L) by grind, cAbs_mul]
-  have h1 : cAbs c * cAbs (x n - L) ≤ M * (ε / M) := by
-    have ha := CReal.mul_le_mul_of_nonneg_left (hN n hn) (cAbs_nonneg c)
-    have hb := CReal.mul_le_mul_of_nonneg_right (show cAbs c ≤ M by dsimp only [M]; grind) hδ.1
-    exact CReal.le_trans ha hb
-  have hcan : M * (ε / M) = ε := by
-    rw [CReal.div_eq_mul_inv, CReal.mul_comm ε M⁻¹, ← CReal.mul_assoc,
-      CReal.mul_inv_cancel hMpos.2.symm, CReal.one_mul]
-  rwa [hcan] at h1
+  rw [← CReal.mul_sub, cAbs_mul]
+  have h1 : cAbs c * cAbs (x n - L) ≤ M * (ε / M) :=
+    CReal.le_trans (CReal.mul_le_mul_of_nonneg_left (hN n hn) (cAbs_nonneg c))
+      (CReal.mul_le_mul_of_nonneg_right (c_self_le_add c_zero_le_one) hδ.1)
+  rwa [c_mul_div_cancel_left hMpos.2.symm] at h1
 
 public theorem cRealTendsto_mul {x y : Nat → CReal} {Lx Ly : CReal}
     (hx : CRealTendsto x Lx) (hy : CRealTendsto y Ly) :
     CRealTendsto (fun n => x n * y n) (Lx * Ly) := by
   intro ε hε
-  obtain ⟨N0, hN0⟩ := hx 1 CReal.zero_lt_one
+  obtain ⟨N0, hN0⟩ := hx 1 c_zero_lt_one
   let Bx : CReal := cAbs Lx + 1
   let By : CReal := cAbs Ly + 1
-  have hBx : (0 : CReal) < Bx := by have := cAbs_nonneg Lx; dsimp only [Bx]; grind
-  have hBy : (0 : CReal) < By := by have := cAbs_nonneg Ly; dsimp only [By]; grind
-  have hε2 : (0 : CReal) < ε / 2 := by grind
-  have hδx : (0 : CReal) < (ε / 2) / By := by
-    rw [CReal.div_eq_mul_inv]
-    have := CReal.mul_lt_mul_of_pos_left
-      ((Lean.Grind.Field.IsOrdered.inv_pos_iff (a := By)).mpr hBy) hε2
-    rwa [CReal.mul_zero] at this
-  have hδy : (0 : CReal) < (ε / 2) / Bx := by
-    rw [CReal.div_eq_mul_inv]
-    have := CReal.mul_lt_mul_of_pos_left
-      ((Lean.Grind.Field.IsOrdered.inv_pos_iff (a := Bx)).mpr hBx) hε2
-    rwa [CReal.mul_zero] at this
+  have hBx : (0 : CReal) < Bx := c_pos_add_one (cAbs_nonneg Lx)
+  have hBy : (0 : CReal) < By := c_pos_add_one (cAbs_nonneg Ly)
+  have hε2 : (0 : CReal) < ε / 2 := c_div_pos hε c_two_pos
+  have hδx : (0 : CReal) < (ε / 2) / By := c_div_pos hε2 hBy
+  have hδy : (0 : CReal) < (ε / 2) / Bx := c_div_pos hε2 hBx
   obtain ⟨N1, hN1⟩ := hx ((ε / 2) / By) hδx
   obtain ⟨N2, hN2⟩ := hy ((ε / 2) / Bx) hδy
   refine ⟨max N0 (max N1 N2), fun n hn => ?_⟩
@@ -786,26 +933,22 @@ public theorem cRealTendsto_mul {x y : Nat → CReal} {Lx Ly : CReal}
   have hn2 : N2 ≤ n := Nat.le_trans (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_right _ _)) hn
   have hxn_bd : cAbs (x n) ≤ Bx := by
     have htri := cAbs_add_le (x n - Lx) Lx
-    rw [show x n - Lx + Lx = x n by grind] at htri
-    have := hN0 n hn0; dsimp only [Bx]; grind
-  have hsplit : x n * y n - Lx * Ly = x n * (y n - Ly) + (x n - Lx) * Ly := by grind
-  rw [hsplit]
+    rw [c_sub_add_cancel] at htri
+    have h1 := CReal.add_le_add_right (cAbs Lx) (hN0 n hn0)
+    rw [CReal.add_comm 1 (cAbs Lx)] at h1
+    exact CReal.le_trans htri h1
+  rw [c_mul_diff]
   have ht := cAbs_add_le (x n * (y n - Ly)) ((x n - Lx) * Ly)
   rw [cAbs_mul, cAbs_mul] at ht
   have ht1 : cAbs (x n) * cAbs (y n - Ly) ≤ ε / 2 := by
     have h1 := CReal.mul_le_mul_of_nonneg_left (hN2 n hn2) (cAbs_nonneg (x n))
     have h2 := CReal.mul_le_mul_of_nonneg_right hxn_bd hδy.1
-    have hcan : Bx * ((ε / 2) / Bx) = ε / 2 := by
-      rw [CReal.div_eq_mul_inv, CReal.mul_comm _ Bx⁻¹, ← CReal.mul_assoc,
-        CReal.mul_inv_cancel hBx.2.symm, CReal.one_mul]
-    rw [hcan] at h2; exact CReal.le_trans h1 h2
+    rw [c_mul_div_cancel_left hBx.2.symm] at h2; exact CReal.le_trans h1 h2
   have ht2 : cAbs (x n - Lx) * cAbs Ly ≤ ε / 2 := by
     have h1 := CReal.mul_le_mul_of_nonneg_right (hN1 n hn1) (cAbs_nonneg Ly)
-    have h2 := CReal.mul_le_mul_of_nonneg_left (show cAbs Ly ≤ By by dsimp only [By]; grind) hδx.1
-    have hcan : (ε / 2) / By * By = ε / 2 := by
-      rw [CReal.div_eq_mul_inv, CReal.mul_assoc, CReal.inv_mul_cancel hBy.2.symm, CReal.mul_one]
-    rw [hcan] at h2; exact CReal.le_trans h1 h2
-  grind
+    have h2 := CReal.mul_le_mul_of_nonneg_left (c_self_le_add (a := cAbs Ly) c_zero_le_one) hδx.1
+    rw [c_div_mul_cancel hBy.2.symm] at h2; exact CReal.le_trans h1 h2
+  exact CReal.le_trans ht (c_half_add_half ε ▸ c_add_le ht1 ht2)
 
 public theorem cRealTendsto_finSumC {m : Nat} {f : Fin m → Nat → CReal} {L : Fin m → CReal}
     (hf : ∀ i : Fin m, CRealTendsto (f i) (L i)) :
@@ -819,10 +962,10 @@ public theorem cRealTendsto_finSumC {m : Nat} {f : Fin m → Nat → CReal} {L :
     | cons a t ih =>
       have h1 : (fun n => (a :: t).foldl (fun acc i => acc + f i n) 0) =
           (fun n => f a n + t.foldl (fun acc i => acc + f i n) 0) := by
-        funext n; simp only [List.foldl_cons]; rw [foldlC_add_shift]; grind
+        funext n; simp only [List.foldl_cons]; rw [foldlC_add_shift, CReal.zero_add]
       have h2 : (a :: t).foldl (fun acc i => acc + L i) 0 =
           L a + t.foldl (fun acc i => acc + L i) 0 := by
-        simp only [List.foldl_cons]; rw [foldlC_add_shift]; grind
+        simp only [List.foldl_cons]; rw [foldlC_add_shift, CReal.zero_add]
       rw [h1, h2]
       exact cRealTendsto_add (hf a) ih
   exact aux (List.finRange m)
@@ -835,29 +978,32 @@ theorem cReal_geom_tail_le {x : Nat → CReal} {C κ : CReal}
     {m n : Nat} (hmn : m ≤ n) :
     cAbs (x n - x m) ≤ C * cPow κ m / (1 - κ) := by
   obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le hmn
-  have h1κ : (0 : CReal) < 1 - κ := by grind
-  have hinv_pos : (0 : CReal) < (1 - κ)⁻¹ :=
-    (Lean.Grind.Field.IsOrdered.inv_pos_iff (a := 1 - κ)).mpr h1κ
+  have h1κ : (0 : CReal) < 1 - κ := c_sub_pos hκ1
+  have hinv_pos : (0 : CReal) < (1 - κ)⁻¹ := c_inv_pos h1κ
   have hAux : ∀ r : Nat, cAbs (x (m + r) - x m) * (1 - κ) ≤ C * (cPow κ m - cPow κ (m + r)) := by
     intro r; induction r with
-    | zero => simp [CReal.sub_self, cAbs_zero]; grind
+    | zero =>
+      simp [CReal.sub_self, cAbs_zero, CReal.zero_mul, CReal.mul_zero]; exact CReal.le_refl 0
     | succ j ih =>
       have htri := cAbs_sub_le (x (m + j + 1)) (x (m + j)) (x m)
       have hmul := CReal.mul_le_mul_of_nonneg_right htri h1κ.1
       have hs := CReal.mul_le_mul_of_nonneg_right (hStep (m + j)) h1κ.1
       have hpow : cPow κ (m + (j + 1)) = κ * cPow κ (m + j) := by
-        rw [show m + (j + 1) = (m + j) + 1 by omega, cPow]
+        rw [← Nat.add_assoc, cPow]
       rw [hpow]
       have hid : C * cPow κ (m + j) * (1 - κ) + C * (cPow κ m - cPow κ (m + j)) =
-          C * (cPow κ m - κ * cPow κ (m + j)) := by grind
-      have hadd : cAbs (x (m + j + 1) - x (m + j)) * (1 - κ) +
-          cAbs (x (m + j) - x m) * (1 - κ) ≤
-          C * cPow κ (m + j) * (1 - κ) + C * (cPow κ m - cPow κ (m + j)) := by grind
-      rw [show m + (j + 1) = m + j + 1 by omega]
-      grind
+          C * (cPow κ m - κ * cPow κ (m + j)) := by
+        rw [CReal.mul_assoc, ← CReal.mul_add]; congr 1
+        rw [CReal.mul_sub, CReal.mul_one, CReal.mul_comm (cPow κ (m + j)) κ,
+          CReal.sub_eq_add_neg, CReal.sub_eq_add_neg, CReal.sub_eq_add_neg,
+          show cPow κ (m + j) + -(κ * cPow κ (m + j)) + (cPow κ m + -cPow κ (m + j)) =
+            cPow κ m + -(κ * cPow κ (m + j)) + (cPow κ (m + j) + -cPow κ (m + j)) by ac_rfl,
+          CReal.add_neg_cancel, CReal.add_zero]
+      rw [← Nat.add_assoc]; rw [CReal.add_mul] at hmul
+      exact CReal.le_trans hmul (hid ▸ c_add_le hs ih)
   have hbd := hAux d
   have hsub : C * (cPow κ m - cPow κ (m + d)) ≤ C * cPow κ m := by
-    have := CReal.mul_nonneg hC (cPow_nonneg hκ0 (m + d)); grind
+    rw [CReal.mul_sub]; exact c_sub_le_self (CReal.mul_nonneg hC (cPow_nonneg hκ0 (m + d)))
   have hmul := CReal.mul_le_mul_of_nonneg_right (CReal.le_trans hbd hsub) hinv_pos.1
   rw [CReal.mul_assoc, CReal.mul_inv_cancel h1κ.2.symm, CReal.mul_one,
     ← CReal.div_eq_mul_inv] at hmul
@@ -869,23 +1015,14 @@ public theorem cReal_geom_cauchy_limit {x : Nat → CReal} {C κ : CReal}
     (hStep : ∀ k : Nat, cAbs (x (k + 1) - x k) ≤ C * cPow κ k) :
     ∃ L : CReal, CRealTendsto x L ∧
       ∀ n : Nat, cAbs (x n - L) ≤ C * cPow κ n / (1 - κ) := by
-  have h1κ : (0 : CReal) < 1 - κ := by grind
+  have h1κ : (0 : CReal) < 1 - κ := c_sub_pos hκ1
   have hMod : ∀ k : Nat, ∃ N : Nat,
       ∀ m n : Nat, N ≤ m → N ≤ n → cAbs (x m - x n) ≤ CReal.ofRat (twoPowInv k) := by
     intro k
     let M : CReal := (C + 1) / (1 - κ)
-    have hMpos : (0 : CReal) < M := by
-      dsimp only [M]; rw [CReal.div_eq_mul_inv]
-      have hinv := (Lean.Grind.Field.IsOrdered.inv_pos_iff (a := 1 - κ)).mpr h1κ
-      have := CReal.mul_lt_mul_of_pos_right (show (0 : CReal) < C + 1 by grind) hinv
-      rwa [CReal.zero_mul] at this
-    have hε : (0 : CReal) < CReal.ofRat (twoPowInv k) / M := by
-      rw [CReal.div_eq_mul_inv]
-      have hinv := (Lean.Grind.Field.IsOrdered.inv_pos_iff (a := M)).mpr hMpos
-      have hp : (0 : CReal) < CReal.ofRat (twoPowInv k) :=
-        (CReal.ofRat_lt_iff 0 _).mpr (twoPowInv_pos_k k)
-      have := CReal.mul_lt_mul_of_pos_right hp hinv
-      rwa [CReal.zero_mul] at this
+    have hMpos : (0 : CReal) < M := c_div_pos (c_pos_add_one hC) h1κ
+    have hε : (0 : CReal) < CReal.ofRat (twoPowInv k) / M :=
+      c_div_pos ((c_ofRat_lt_iff 0 _).mpr (twoPowInv_pos_k k)) hMpos
     obtain ⟨N, hN⟩ := cPow_tendsto_zero hκ0 hκ1 (CReal.ofRat (twoPowInv k) / M) hε
     refine ⟨N, fun m n hm hn => ?_⟩
     have hbd : ∀ a b : Nat, N ≤ a → a ≤ b → cAbs (x b - x a) ≤ CReal.ofRat (twoPowInv k) := by
@@ -895,21 +1032,18 @@ public theorem cReal_geom_cauchy_limit {x : Nat → CReal} {C κ : CReal}
       have hle1 : C * cPow κ a / (1 - κ) ≤ M * cPow κ a := by
         dsimp only [M]
         rw [CReal.div_eq_mul_inv, CReal.div_eq_mul_inv]
-        have hinv := ((Lean.Grind.Field.IsOrdered.inv_pos_iff (a := 1 - κ)).mpr h1κ).1
+        have hinv := (c_inv_pos h1κ).1
         have hpa := cPow_nonneg hκ0 a
-        have hm1 := CReal.mul_le_mul_of_nonneg_right (show C ≤ C + 1 by grind) hpa
+        have hm1 := CReal.mul_le_mul_of_nonneg_right (c_self_le_add (a := C) c_zero_le_one) hpa
         have hm2 := CReal.mul_le_mul_of_nonneg_right hm1 hinv
-        grind
+        rwa [show (C + 1) * cPow κ a * (1 - κ)⁻¹ = (C + 1) * (1 - κ)⁻¹ * cPow κ a by ac_rfl] at hm2
       have hle2 : M * cPow κ a ≤ M * (CReal.ofRat (twoPowInv k) / M) :=
         CReal.mul_le_mul_of_nonneg_left hka hMpos.1
-      have hcan : M * (CReal.ofRat (twoPowInv k) / M) = CReal.ofRat (twoPowInv k) := by
-        rw [CReal.div_eq_mul_inv, CReal.mul_comm _ M⁻¹, ← CReal.mul_assoc,
-          CReal.mul_inv_cancel hMpos.2.symm, CReal.one_mul]
-      rw [hcan] at hle2
+      rw [c_mul_div_cancel_left hMpos.2.symm] at hle2
       exact CReal.le_trans ht (CReal.le_trans hle1 hle2)
     by_cases hmn : m ≤ n
     · rw [cAbs_sub_comm]; exact hbd m n hm hmn
-    · exact hbd n m hn (by omega)
+    · exact hbd n m hn (Nat.le_of_not_ge hmn)
   let Nfn : Nat → Nat := fun k => Classical.choose (hMod k)
   have hNfn : ∀ k m n, Nfn k ≤ m → Nfn k ≤ n →
       cAbs (x m - x n) ≤ CReal.ofRat (twoPowInv k) :=
@@ -921,15 +1055,17 @@ public theorem cReal_geom_cauchy_limit {x : Nat → CReal} {C κ : CReal}
       x (n + j) - C * cPow κ n / (1 - κ) ≤ x n := by
     intro j
     have h := cAbs_le_iff.mp (cReal_geom_tail_le hC hκ0 hκ1 hStep (Nat.le_add_right n j))
-    grind
+    exact ⟨by rw [CReal.ofRat_zero, CReal.sub_zero]; exact c_le_add_of_neg_le_sub h.1,
+      c_sub_le_of_le_add (CReal.add_comm _ _ ▸ c_le_add_of_sub_le h.2)⟩
   have hshift : CRealTendsto (fun j => x (n + j)) L := by
     intro ε hε; obtain ⟨M, hM⟩ := hLim ε hε
-    exact ⟨M, fun j hj => hM (n + j) (by omega)⟩
+    exact ⟨M, fun j hj => hM (n + j) (Nat.le_trans hj (Nat.le_add_left j n))⟩
   have hlo := cRealTendsto_le (fun j => (hle_tail j).2)
     (cRealTendsto_sub hshift (cRealTendsto_const _)) (cRealTendsto_const (x n))
   have hhi := cRealTendsto_le (fun j => (hle_tail j).1)
     (cRealTendsto_const _) (cRealTendsto_add hshift (cRealTendsto_const _))
-  rw [cAbs_le_iff]; grind
+  rw [CReal.ofRat_zero, CReal.sub_zero] at hhi
+  exact cAbs_le_iff.mpr ⟨c_neg_le_sub_of_sub_le hlo, c_sub_le_of_le_add hhi⟩
 
 
 /-! ## 2. Vectors, Matrices, `ℓ_∞` Norms, & Submultiplicativity -/
@@ -1002,7 +1138,7 @@ theorem vecInfNorm_eq_zero_iff {m : Nat} {v : VecC m} :
     exact cAbs_eq_zero_iff.mp (CReal.le_antisymm (h ▸ h1) h0)
   · intro h; subst h
     exact CReal.le_antisymm
-      (vecInfNorm_le (CReal.le_refl 0) fun _ => by simp [vecZero, cAbs_zero])
+      (vecInfNorm_le (CReal.le_refl 0) fun _ => by simp [vecZero, cAbs_zero, CReal.le_refl])
       (vecInfNorm_nonneg _)
 
 theorem vecInfNorm_zero (m : Nat) : vecInfNorm (vecZero m) = 0 :=
@@ -1020,7 +1156,7 @@ public theorem vecInfNorm_add_le {m : Nat} (u v : VecC m) :
   have h1 := cAbs_add_le (u i) (v i)
   have h2 := cAbs_le_vecInfNorm u i
   have h3 := cAbs_le_vecInfNorm v i
-  unfold vecAdd; grind
+  unfold vecAdd; exact CReal.le_trans h1 (c_add_le h2 h3)
 
 public theorem vecInfNorm_sub_comm {m : Nat} (u v : VecC m) :
     vecInfNorm (vecSub u v) = vecInfNorm (vecSub v u) := by
@@ -1036,13 +1172,12 @@ theorem vecInfNorm_sub_le {m : Nat} (u v w : VecC m) :
   have h1 := cAbs_sub_le (u i) (v i) (w i)
   have h2 := cAbs_le_vecInfNorm (vecSub u v) i
   have h3 := cAbs_le_vecInfNorm (vecSub v w) i
-  unfold vecSub at h2 h3 ⊢; grind
+  unfold vecSub at h2 h3 ⊢; exact CReal.le_trans h1 (c_add_le h2 h3)
 
 theorem vecSub_eq_zero_iff {m : Nat} {u v : VecC m} : vecSub u v = vecZero m ↔ u = v := by
   constructor
-  · intro h; funext i
-    have hi := congrFun h i; unfold vecSub vecZero at hi; grind
-  · intro h; subst h; funext i; unfold vecSub vecZero; grind
+  · intro h; funext i; exact CReal.sub_eq_zero_iff.mp (congrFun h i)
+  · intro h; subst h; funext i; exact CReal.sub_self (u i)
 
 theorem matVecMul_add {m n : Nat} (A : MatC m n) (u v : VecC n) :
     matVecMul A (vecAdd u v) = vecAdd (matVecMul A u) (matVecMul A v) := by
@@ -1057,7 +1192,7 @@ public theorem matVecMul_sub {m n : Nat} (A : MatC m n) (u v : VecC n) :
 theorem matVecMul_smul {m n : Nat} (A : MatC m n) (c : CReal) (v : VecC n) :
     matVecMul A (vecSmul c v) = vecSmul c (matVecMul A v) := by
   funext i; unfold matVecMul vecSmul
-  rw [finSumC_congr (fun j => show A i j * (c * v j) = c * (A i j * v j) by grind),
+  rw [finSumC_congr (fun j => show A i j * (c * v j) = c * (A i j * v j) by ac_rfl),
     finSumC_mul_left]
 
 public theorem matVecMul_zero {m n : Nat} (A : MatC m n) :
@@ -1158,7 +1293,7 @@ theorem cAbs_entry_le_matInfNorm {m n : Nat} (A : MatC m n) (i : Fin m) (j : Fin
     rw [← finSumC_ite_eq j (cAbs (A i j))]
     refine finSumC_le fun k => ?_
     by_cases h : k = j
-    · subst h; simp
+    · subst h; simp [CReal.le_refl]
     · simp [h, cAbs_nonneg]
   exact CReal.le_trans h1 (row_sum_le_matInfNorm A i)
 
@@ -1200,12 +1335,12 @@ public theorem matInfNorm_matMul_le {m k n : Nat} (A : MatC m k) (B : MatC k n) 
   exact CReal.le_trans h1 (CReal.le_trans h2 h3)
 
 theorem matInfNorm_matId_le_one (m : Nat) : matInfNorm (matId m) ≤ 1 := by
-  apply matInfNorm_le (by grind)
+  apply matInfNorm_le c_zero_le_one
   intro i; unfold matId
   rw [finSumC_congr (fun j => show cAbs (if i = j then (1 : CReal) else 0) =
       if i = j then 1 else 0 by
       by_cases h : i = j
-      · simp [h, cAbs_of_nonneg (show (0 : CReal) ≤ 1 by grind)]
+      · simp [h, cAbs_of_nonneg c_zero_le_one]
       · simp [h, cAbs_zero])]
   rw [finSumC_ite_eq_right i 1]
   exact CReal.le_refl 1
@@ -1235,11 +1370,10 @@ public theorem vec_geom_cauchy_limit {m : Nat} {v : Nat → VecC m} {C κ : CRea
       ∀ n, cAbs (v n i - L i) ≤ C * cPow κ n / (1 - κ) :=
     fun i => Classical.choose_spec (hCoord i)
   refine ⟨L, fun i => (hL i).1, fun n => ?_⟩
-  have h1κ : (0 : CReal) < 1 - κ := by grind
+  have h1κ : (0 : CReal) < 1 - κ := c_sub_pos hκ1
   have hnn : (0 : CReal) ≤ C * cPow κ n / (1 - κ) := by
     rw [CReal.div_eq_mul_inv]
-    exact CReal.mul_nonneg (CReal.mul_nonneg hC (cPow_nonneg hκ0 n))
-      ((Lean.Grind.Field.IsOrdered.inv_pos_iff (a := 1 - κ)).mpr h1κ).1
+    exact CReal.mul_nonneg (CReal.mul_nonneg hC (cPow_nonneg hκ0 n)) (c_inv_pos h1κ).1
   exact vecInfNorm_le hnn fun i => (hL i).2 n
 
 /-- Geometric Cauchy completeness on `MatC m n`. -/
@@ -1291,15 +1425,15 @@ private theorem neumannSum_mul_left {m : Nat} (M : MatC m m) (k : Nat) :
   intro E; induction k with
   | zero =>
     rw [neumannSum, matPow, matMul_zero]
-    funext i j; unfold matSub matZero; grind
+    funext i j; exact (CReal.sub_self _).symm
   | succ j ih =>
     rw [neumannSum, matMul_add, ih]
     have hME : M = matSub (matId m) E := by
-      funext i r; dsimp only [E]; unfold matSub; grind
+      funext i r; exact (c_sub_sub_cancel _ _).symm
     conv => lhs; arg 2; rw [hME]
     have hsucc : matMul E (matPow E j) = matPow E (j + 1) := rfl
     rw [matSub_mul, matId_mul, hsucc]
-    funext i r; unfold matAdd matSub; grind
+    funext i r; exact c_sub_add_sub _ _ _
 
 private theorem neumannSum_mul_right {m : Nat} (M : MatC m m) (k : Nat) :
     let E := matSub (matId m) M
@@ -1307,15 +1441,15 @@ private theorem neumannSum_mul_right {m : Nat} (M : MatC m m) (k : Nat) :
   intro E; induction k with
   | zero =>
     rw [neumannSum, matPow, matZero_mul]
-    funext i r; unfold matSub matZero; grind
+    funext i r; exact (CReal.sub_self _).symm
   | succ j ih =>
     rw [neumannSum, matAdd_mul, ih]
     have hME : M = matSub (matId m) E := by
-      funext i r; dsimp only [E]; unfold matSub; grind
+      funext i r; exact (c_sub_sub_cancel _ _).symm
     conv => lhs; arg 2; rw [hME]
     have hsucc : matMul E (matPow E j) = matPow E (j + 1) := rfl
     rw [matMul_sub, matMul_id, ← matPow_comm_self E j, hsucc]
-    funext i r; unfold matAdd matSub; grind
+    funext i r; exact c_sub_add_sub _ _ _
 
 /-- **Neumann-Series Invertibility**: if `‖I - M‖_∞ ≤ κ < 1`, then `M` is two-sided invertible. -/
 public theorem neumann_invertible {m : Nat} {M : MatC m m} {κ : CReal}
@@ -1327,16 +1461,17 @@ public theorem neumann_invertible {m : Nat} {M : MatC m m} {κ : CReal}
       matInfNorm (matSub (neumannSum E (k + 1)) (neumannSum E k)) ≤ 1 * cPow κ k := by
     intro k
     have hdiff : matSub (neumannSum E (k + 1)) (neumannSum E k) = matPow E k := by
-      funext i j; change (neumannSum E k i j + matPow E k i j) - neumannSum E k i j =
-        matPow E k i j; grind
+      funext i j
+      change neumannSum E k i j + matPow E k i j - neumannSum E k i j = matPow E k i j
+      rw [CReal.add_comm]; exact c_add_sub_cancel_right _ _
     rw [hdiff, CReal.one_mul]
     exact CReal.le_trans (matInfNorm_matPow_le E k)
       (cPow_mono (matInfNorm_nonneg E) hNorm k)
-  obtain ⟨S, hSLim⟩ := mat_geom_cauchy_limit (show (0 : CReal) ≤ 1 by grind) hκ0 hκ1 hStep
+  obtain ⟨S, hSLim⟩ := mat_geom_cauchy_limit c_zero_le_one hκ0 hκ1 hStep
   have hPow0 : MatTendsto (fun k => matPow E k) (matZero m m) := fun i j ε hε => by
     obtain ⟨N, hN⟩ := cPow_tendsto_zero hκ0 hκ1 ε hε
     refine ⟨N, fun k hk => ?_⟩
-    rw [show matPow E k i j - matZero m m i j = matPow E k i j by unfold matZero; grind]
+    rw [show matPow E k i j - matZero m m i j = matPow E k i j from CReal.sub_zero _]
     exact CReal.le_trans (cAbs_entry_le_matInfNorm (matPow E k) i j)
       (CReal.le_trans (matInfNorm_matPow_le E k)
         (CReal.le_trans (cPow_mono (matInfNorm_nonneg E) hNorm k) (hN k hk)))
@@ -1412,11 +1547,7 @@ private theorem square_inj_imp_surj :
         refine Fin.cases ?_ (fun r => ?_) i
         · unfold matVecMul vecZero; rw [finSumC_succ]
           simp only [v, Fin.cases_zero, Fin.cases_succ]
-          have hcan : B1 0 0 * (-(finSumC (fun j : Fin m => B1 0 j.succ * u j)) / B1 0 0) =
-              -finSumC (fun j : Fin m => B1 0 j.succ * u j) := by
-            rw [CReal.div_eq_mul_inv, CReal.mul_comm _ (B1 0 0)⁻¹, ← CReal.mul_assoc,
-              CReal.mul_inv_cancel hB1_00, CReal.one_mul]
-          rw [hcan]; grind
+          rw [c_mul_div_cancel_left hB1_00, CReal.neg_add_cancel]
         · unfold matVecMul vecZero; rw [finSumC_succ]
           simp only [v, Fin.cases_zero, Fin.cases_succ]
           have hru := congrFun hu r; unfold matVecMul B' vecZero at hru
@@ -1424,8 +1555,9 @@ private theorem square_inj_imp_surj :
             finSumC_congr (fun j => CReal.mul_assoc ..), finSumC_mul_left] at hru
           have hcan : B1 r.succ 0 * (-(finSumC (fun j : Fin m => B1 0 j.succ * u j)) / B1 0 0) =
               -((B1 r.succ 0 / B1 0 0) * finSumC (fun j : Fin m => B1 0 j.succ * u j)) := by
-            rw [CReal.div_eq_mul_inv, CReal.div_eq_mul_inv]; grind
-          rw [hcan]; grind
+            rw [CReal.div_eq_mul_inv, CReal.div_eq_mul_inv, CReal.neg_mul, CReal.mul_neg]
+            congr 1; ac_rfl
+          rw [hcan, CReal.add_comm, ← CReal.sub_eq_add_neg]; exact hru
       have hvz := hB1_inj v hv0
       funext j
       have := congrFun hvz j.succ; simpa [v, vecZero] using this
@@ -1439,11 +1571,7 @@ private theorem square_inj_imp_surj :
       intro k; refine Fin.cases ?_ (fun r => ?_) k
       · unfold matVecMul; rw [finSumC_succ]
         simp only [v, Fin.cases_zero, Fin.cases_succ]
-        have hcan : B1 0 0 * ((w1 0 - finSumC (fun j : Fin m => B1 0 j.succ * u j)) / B1 0 0) =
-            w1 0 - finSumC (fun j : Fin m => B1 0 j.succ * u j) := by
-          rw [CReal.div_eq_mul_inv, CReal.mul_comm _ (B1 0 0)⁻¹, ← CReal.mul_assoc,
-            CReal.mul_inv_cancel hB1_00, CReal.one_mul]
-        rw [hcan]; grind
+        rw [c_mul_div_cancel_left hB1_00, c_sub_add_cancel]
       · unfold matVecMul; rw [finSumC_succ]
         simp only [v, Fin.cases_zero, Fin.cases_succ]
         have hru := congrFun hu r; unfold matVecMul B' w' at hru
@@ -1452,8 +1580,10 @@ private theorem square_inj_imp_surj :
         have hcan : B1 r.succ 0 * ((w1 0 - finSumC (fun j : Fin m => B1 0 j.succ * u j)) / B1 0 0) =
             (B1 r.succ 0 / B1 0 0) * w1 0 -
               (B1 r.succ 0 / B1 0 0) * finSumC (fun j : Fin m => B1 0 j.succ * u j) := by
-          rw [CReal.div_eq_mul_inv, CReal.div_eq_mul_inv]; grind
-        rw [hcan]; grind
+          rw [CReal.div_eq_mul_inv, CReal.div_eq_mul_inv, CReal.sub_mul, CReal.mul_sub]
+          congr 1 <;> ac_rfl
+        rw [hcan, CReal.sub_eq_add_neg, CReal.add_assoc, CReal.add_comm (-(_ * _)),
+          ← CReal.sub_eq_add_neg, hru, CReal.add_comm, c_sub_add_cancel]
     have h := hB1v (swap0 p i)
     simpa [B1, w1, matVecMul, swap0_invol] using h
 
@@ -1507,7 +1637,11 @@ private theorem list_filter_count_eq {α : Type} [DecidableEq α] (l : List α) 
   | nil => rfl
   | cons a t ih =>
     simp only [List.filter_cons, List.length_cons]
-    cases p a <;> simp <;> omega
+    cases p a
+    · simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_false, List.length_cons]
+      rw [← Nat.add_assoc, ih]
+    · simp only [↓reduceIte, Bool.not_true, Bool.false_eq_true, List.length_cons]
+      rw [← ih]; ac_rfl
 
 private theorem list_nodup_map {α β : Type} {f : α → β} (hf : Function.Injective f) :
     ∀ {l : List α}, l.Nodup → (l.map f).Nodup
@@ -1567,7 +1701,9 @@ private theorem list_length_eq_of_nodup_perm {α : Type} [DecidableEq α] {l1 l2
       have hsub' : ∀ y, y ∈ xs → y ∈ b' := fun y hy =>
         (List.mem_erase_of_ne (fun (heq : y = x) => hx_not (heq ▸ hy))).mpr
           (hsub y (List.mem_cons_of_mem x hy))
-      have := ih b' hxs_nd hsub'; simp only [List.length_cons]; omega
+      have hih := ih b' hxs_nd hsub'; rw [hlen] at hih
+      simp only [List.length_cons]
+      exact Nat.sub_add_cancel hpos ▸ Nat.add_le_add_right hih 1
   exact Nat.le_antisymm (hle l1 l2 h1 fun x hx => (hiff x).mp hx)
     (hle l2 l1 h2 fun x hx => (hiff x).mpr hx)
 
@@ -1601,7 +1737,10 @@ public theorem fixedCoordsList_length {m n : Nat} (freeIdx : Fin m → Fin n)
       img, List.mem_map]
   have hlen := list_length_eq_of_nodup_perm hfil_nd himg_nd hiff
   have himg_len : img.length = m := by simp [img, List.length_map, List.length_finRange]
-  unfold fixedCoordsList; omega
+  unfold fixedCoordsList
+  rw [hlen, himg_len] at hpart
+  have hsub := congrArg (· - m) hpart
+  rwa [Nat.add_sub_cancel_left] at hsub
 
 /-- Canonical enumeration of the `n - m` fixed coordinates outside `range(freeIdx)`. -/
 @[expose] public def fixedIdx {m n : Nat} (freeIdx : Fin m → Fin n)
@@ -1773,10 +1912,10 @@ public theorem full_row_rank_and_dof {m n : Nat} (J_full : MatC m n)
         vecNeg (matVecMul J_z dz) := by
       have hs : vecNeg (matVecMul J_inv (matVecMul J_z dz)) =
           vecSmul (-1 : CReal) (matVecMul J_inv (matVecMul J_z dz)) := by
-        funext c; unfold vecNeg vecSmul; grind
+        funext c; exact (c_neg_one_mul _).symm
       rw [hs, matVecMul_smul, ← matMul_vecMul, hR, matId_vecMul]
-      funext r; unfold vecNeg vecSmul; grind
-    rw [hneg]; funext r; unfold vecAdd vecNeg vecZero; grind
+      funext r; exact c_neg_one_mul _
+    rw [hneg]; funext r; exact CReal.neg_add_cancel _
   have hLeftInv : ∀ dz, (fun k => kerMap dz (fixedIdx freeIdx hInj k)) = dz := fun dz =>
     funext (combineFreeFixed_fixed freeIdx hInj _ _)
   have hRightInv : ∀ dx, matVecMul J_full dx = vecZero m →
@@ -1786,15 +1925,15 @@ public theorem full_row_rank_and_dof {m n : Nat} (J_full : MatC m n)
     let dy : VecC m := fun c => dx (freeIdx c)
     let dz : VecC (n - m) := fun k => dx (fixedIdx freeIdx hInj k)
     have hEq : matVecMul J_y dy = vecNeg (matVecMul J_z dz) := by
-      funext r; have hr := congrFun hdx r; unfold vecAdd vecZero at hr; unfold vecNeg; grind
+      funext r; exact c_eq_neg_of_add_eq_zero (congrFun hdx r)
     have hdy : dy = vecNeg (matVecMul J_inv (matVecMul J_z dz)) := by
       have hm := congrArg (matVecMul J_inv) hEq
       rw [← matMul_vecMul, hL, matId_vecMul] at hm
       have hneg : matVecMul J_inv (vecNeg (matVecMul J_z dz)) =
           vecNeg (matVecMul J_inv (matVecMul J_z dz)) := by
         have hs : vecNeg (matVecMul J_z dz) = vecSmul (-1 : CReal) (matVecMul J_z dz) := by
-          funext r; unfold vecNeg vecSmul; grind
-        rw [hs, matVecMul_smul]; funext c; unfold vecNeg vecSmul; grind
+          funext r; exact (c_neg_one_mul _).symm
+        rw [hs, matVecMul_smul]; funext c; exact c_neg_one_mul _
       rwa [hneg] at hm
     funext i
     rcases free_or_fixed freeIdx hInj i with ⟨c, rfl⟩ | ⟨k, rfl⟩
@@ -1804,13 +1943,13 @@ public theorem full_row_rank_and_dof {m n : Nat} (J_full : MatC m n)
     intro dz1 dz2; funext i
     rcases free_or_fixed freeIdx hInj i with ⟨c, rfl⟩ | ⟨k, rfl⟩
     · simp only [kerMap, vecAdd, combineFreeFixed_free]
-      rw [matVecMul_add, matVecMul_add]; unfold vecNeg vecAdd; grind
+      rw [matVecMul_add, matVecMul_add]; exact CReal.neg_add _ _
     · simp only [kerMap, vecAdd, combineFreeFixed_fixed]
   have hSmul : ∀ a dz, kerMap (vecSmul a dz) = vecSmul a (kerMap dz) := by
     intro a dz; funext i
     rcases free_or_fixed freeIdx hInj i with ⟨c, rfl⟩ | ⟨k, rfl⟩
     · simp only [kerMap, vecSmul, combineFreeFixed_free]
-      rw [matVecMul_smul, matVecMul_smul]; unfold vecNeg vecSmul; grind
+      rw [matVecMul_smul, matVecMul_smul]; exact (CReal.mul_neg a _).symm
     · simp only [kerMap, vecSmul, combineFreeFixed_fixed]
   exact ⟨hSurj, kerMap, hKerImg, hLeftInv, hRightInv, hAdd, hSmul⟩
 
@@ -1850,11 +1989,11 @@ public theorem banach_contraction_box {m : Nat} {yStar r : VecC m}
   have hC0 : (0 : CReal) ≤ C := vecInfNorm_nonneg _
   have hStep : ∀ k : Nat, vecInfNorm (vecSub (seq (k + 1)) (seq k)) ≤ C * cPow κ k := by
     intro k; induction k with
-    | zero => simp [seq, iterMap, cPow, CReal.mul_one, C]
+    | zero => simp [seq, iterMap, cPow, CReal.mul_one, C, CReal.le_refl]
     | succ j ih =>
       have h1 := hLip (seq (j + 1)) (seq j) (hIn (j + 1)) (hIn j)
       have h2 := CReal.mul_le_mul_of_nonneg_left ih hκ0
-      have h3 : κ * (C * cPow κ j) = C * cPow κ (j + 1) := by rw [cPow]; grind
+      have h3 : κ * (C * cPow κ j) = C * cPow κ (j + 1) := by rw [cPow]; ac_rfl
       rw [h3] at h2
       exact CReal.le_trans h1 h2
   obtain ⟨y_exact, hLim, hErr⟩ := vec_geom_cauchy_limit hC0 hκ0 hκ1 hStep
@@ -1862,27 +2001,22 @@ public theorem banach_contraction_box {m : Nat} {yStar r : VecC m}
     intro i
     have hIv := cRealTendsto_in_interval
       (a := yStar i - r i) (b := yStar i + r i)
-      (fun k => by have := cAbs_le_iff.mp (hIn k i); grind) (hLim i)
-    rw [cAbs_le_iff]; grind
+      (fun k => by
+        have h := cAbs_le_iff.mp (hIn k i)
+        exact ⟨c_sub_le_of_neg_le_sub h.1, c_le_add_of_sub_le h.2⟩) (hLim i)
+    exact cAbs_le_iff.mpr ⟨c_neg_le_sub_of_sub_le hIv.1, c_sub_le_of_le_add hIv.2⟩
   have hFix : T y_exact = y_exact := by
     have hnorm0 : vecInfNorm (vecSub (T y_exact) y_exact) ≤ 0 := by
-      have h1κ : (0 : CReal) < 1 - κ := by grind
-      have hinv := ((Lean.Grind.Field.IsOrdered.inv_pos_iff (a := 1 - κ)).mpr h1κ).1
+      have h1κ : (0 : CReal) < 1 - κ := c_sub_pos hκ1
+      have hinv := (c_inv_pos h1κ).1
       apply CReal.le_of_forall_add_twoPowInv (C := 1) (by decide)
       intro j
       have hpos : (0 : CReal) < CReal.ofRat (twoPowInv j) :=
-        (CReal.ofRat_lt_iff 0 _).mpr (twoPowInv_pos_k j)
+        (c_ofRat_lt_iff 0 _).mpr (twoPowInv_pos_k j)
       let M : CReal := (2 * C + 1) / (1 - κ)
-      have hMpos : (0 : CReal) < M := by
-        dsimp only [M]; rw [CReal.div_eq_mul_inv]
-        have := CReal.mul_lt_mul_of_pos_right (show (0 : CReal) < 2 * C + 1 by grind)
-          ((Lean.Grind.Field.IsOrdered.inv_pos_iff (a := 1 - κ)).mpr h1κ)
-        rwa [CReal.zero_mul] at this
-      have hδ : (0 : CReal) < CReal.ofRat (twoPowInv j) / M := by
-        rw [CReal.div_eq_mul_inv]
-        have := CReal.mul_lt_mul_of_pos_right hpos
-          ((Lean.Grind.Field.IsOrdered.inv_pos_iff (a := M)).mpr hMpos)
-        rwa [CReal.zero_mul] at this
+      have hMpos : (0 : CReal) < M :=
+        c_div_pos (c_pos_add_one (CReal.mul_nonneg c_two_pos.1 hC0)) h1κ
+      have hδ : (0 : CReal) < CReal.ofRat (twoPowInv j) / M := c_div_pos hpos hMpos
       obtain ⟨N, hN⟩ := cPow_tendsto_zero hκ0 hκ1 (CReal.ofRat (twoPowInv j) / M) hδ
       have htri := vecInfNorm_sub_le (T y_exact) (seq (N + 1)) y_exact
       have hlipN := hLip y_exact (seq N) hBoxEx (hIn N)
@@ -1905,15 +2039,14 @@ public theorem banach_contraction_box {m : Nat} {yStar r : VecC m}
       have h3 : C * cPow κ N / (1 - κ) + C * cPow κ N / (1 - κ) ≤ M * cPow κ N := by
         dsimp only [M]; rw [CReal.div_eq_mul_inv, CReal.div_eq_mul_inv]
         have hm := CReal.mul_le_mul_of_nonneg_right
-          (CReal.mul_le_mul_of_nonneg_right (show 2 * C ≤ 2 * C + 1 by grind) (cPow_nonneg hκ0 N))
-          hinv
-        grind
+          (CReal.mul_le_mul_of_nonneg_right (c_self_le_add (a := 2 * C) c_zero_le_one)
+            (cPow_nonneg hκ0 N)) hinv
+        rw [← c_two_mul, ← CReal.mul_assoc, ← CReal.mul_assoc]
+        rwa [show (2 * C + 1) * cPow κ N * (1 - κ)⁻¹ = (2 * C + 1) * (1 - κ)⁻¹ * cPow κ N by
+          ac_rfl] at hm
       have h4 : M * cPow κ N ≤ CReal.ofRat (twoPowInv j) := by
         have hm := CReal.mul_le_mul_of_nonneg_left (hN N (Nat.le_refl N)) hMpos.1
-        have hcan : M * (CReal.ofRat (twoPowInv j) / M) = CReal.ofRat (twoPowInv j) := by
-          rw [CReal.div_eq_mul_inv, CReal.mul_comm _ M⁻¹, ← CReal.mul_assoc,
-            CReal.mul_inv_cancel hMpos.2.symm, CReal.one_mul]
-        rwa [hcan] at hm
+        rwa [c_mul_div_cancel_left hMpos.2.symm] at hm
       have h1r : CReal.ofRat (1 * twoPowInv j) = CReal.ofRat (twoPowInv j) := by
         rw [Rat.one_mul]
       have hseq : seq (N + 1) = T (seq N) := rfl
@@ -1932,10 +2065,12 @@ public theorem banach_contraction_box {m : Nat} {yStar r : VecC m}
   refine ⟨y_exact, ⟨hBoxEx, hFix⟩, fun y' hy' hTy' => ?_⟩
   have hlip' := hLip y' y_exact hy' hBoxEx
   rw [hTy', hFix] at hlip'
-  have h1κ : (0 : CReal) < 1 - κ := by grind
+  have h1κ : (0 : CReal) < 1 - κ := c_sub_pos hκ1
   have hnn := vecInfNorm_nonneg (vecSub y' y_exact)
-  have hle0 : (1 - κ) * vecInfNorm (vecSub y' y_exact) ≤ 0 := by grind
-  have hinv := ((Lean.Grind.Field.IsOrdered.inv_pos_iff (a := 1 - κ)).mpr h1κ).1
+  have hle0 : (1 - κ) * vecInfNorm (vecSub y' y_exact) ≤ 0 := by
+    rw [CReal.sub_mul, CReal.one_mul]
+    exact c_sub_le_of_le_add (by rwa [CReal.add_zero])
+  have hinv := (c_inv_pos h1κ).1
   have hm := CReal.mul_le_mul_of_nonneg_left hle0 hinv
   rw [← CReal.mul_assoc, CReal.inv_mul_cancel h1κ.2.symm, CReal.one_mul, CReal.mul_zero] at hm
   exact vecSub_eq_zero_iff.mp (vecInfNorm_eq_zero_iff.mp (CReal.le_antisymm hm hnn))
