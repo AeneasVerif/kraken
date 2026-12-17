@@ -2324,28 +2324,6 @@ public theorem fin_step_hs_dom_eq {ro : RoState} {hsPtr pCtype pDec decVal : Bit
           rw [FC.cell_i8_eq_bytes] at h1 h2; exact dom_eq_bytes_bytes rfl _ _ _ h1 h2))
       (dom_eq_bytes_bytes rfl))).2
 
-public theorem fin_step_match_triv {hs : SSL_HANDSHAKE} {inBs ptBs0 : List UInt8}
-    {rdAead? : Option (Tls13Cipher × Tls13TrafficKeys)}
-    {c0 : Tls13Cipher} {rdKeys0 : Tls13TrafficKeys}
-    (hRd0 : rdAead? = some (c0, rdKeys0))
-    (hOpenHs : bsslOpenOutcome c0 rdKeys0 (UInt64.ofBitVec hs.read_aead.seq) inBs = .ok ptBs0 22)
-    (rc : BitVec 32) (hs' : SSL_HANDSHAKE) (c : Tls13Cipher) (rdKeys : Tls13TrafficKeys)
-    (hrd : rdAead? = some (c, rdKeys)) (_ : rc ≠ -80#32) :
-    match bsslOpenOutcome c rdKeys (UInt64.ofBitVec hs.read_aead.seq) inBs with
-    | .err al => rc = -(al.toBitVec.setWidth 32) ∧ hs'.dead = 1#8
-    | .ok ptBs ctype =>
-      if ctype = 21 then
-        match srvAlertOutcome hs ptBs with
-        | .warningUserCanceled nw => rc = 2#32 ∧ hs'.warning_alert_count = nw ∧ hs'.dead = 0#8
-        | .warningOverflow _ => rc = -10#32 ∧ hs'.dead = 1#8
-        | .peerFatal pr pad => rc = -pad ∧ hs'.dead = 1#8 ∧ hs'.peer_alert_received = pr
-        | .closeNotifyReject => rc = -10#32 ∧ hs'.dead = 1#8
-        | .failEmit al => rc = -al ∧ hs'.dead = 1#8
-      else if ctype ≠ 22 then rc = -10#32 ∧ hs'.dead = 1#8
-      else True := by
-  rw [hRd0] at hrd; injection hrd with hP; injection hP with hc hrk; subst hc hrk
-  rw [hOpenHs]; simp
-
 #assert_std3 alert_byte_eq_ff
 #assert_std3 seal_alert_ok_len_ff
 #assert_std3 srvFailEmitBytes_len_le_30
@@ -2405,6 +2383,5 @@ public theorem fin_step_match_triv {hs : SSL_HANDSHAKE} {inBs ptBs0 : List UInt8
 #assert_std3 fin_step_memcpy_abuf_spec
 #assert_std3 fin_step_hs_buf_append_spec
 #assert_std3 fin_step_hs_dom_eq
-#assert_std3 fin_step_match_triv
 
 end LeanQbe.T.Examples.BoringSsl.Proofs.Ssl.Tls13Server
