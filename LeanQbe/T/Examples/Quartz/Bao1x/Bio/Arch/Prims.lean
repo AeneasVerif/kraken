@@ -62,8 +62,19 @@ public section
 /-! ## 1. `scc_ff` — Set-Clear-Clobber Flip-Flop Bank (`bio_bdma.sv:2001-2032`) -/
 
 -- State of `scc_ff` (`w` FF, async active-low `reset_n`, `RESET = 0`).
-quartz_struct! SccFfState (w : Nat) where
+structure SccFfState (w : Nat) where
   q : BitVec w
+
+@[expose] def SccFfState.qtype (w : Nat) : QType := .struct "SccFfState" [("q", .bits w)]
+@[expose, inline] def SccFfState.toQ (w : Nat) (s : SccFfState w) :
+    (SccFfState.qtype w).interp := (s.q, ())
+@[expose, inline] def SccFfState.ofQ (w : Nat) (q : (SccFfState.qtype w).interp) :
+    SccFfState w := ⟨q.1⟩
+theorem SccFfState.ofQ_toQ (w : Nat) (s : SccFfState w) :
+    SccFfState.ofQ w (SccFfState.toQ w s) = s := rfl
+theorem SccFfState.toQ_ofQ (w : Nat) (q : (SccFfState.qtype w).interp) :
+    SccFfState.toQ w (SccFfState.ofQ w q) = q := rfl
+theorem SccFfState.qtype_wf (w : Nat) : (SccFfState.qtype w).wf = true := rfl
 
 -- Input ports of `scc_ff` (`bio_bdma.sv:2005-2010`).
 quartz_struct! SccFfIn (w : Nat) where
@@ -448,46 +459,27 @@ theorem prims_layout_checks :
       CdcL2pBankState.qtype.size = 200 := by
   decide
 
-theorem qSccFf32_wf : qSccFf32.Wf :=
-  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
-
-theorem qSccFf24_wf : qSccFf24.Wf :=
-  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
-
-theorem qPriorityDemux1x4_wf : qPriorityDemux1x4.Wf :=
-  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
-
-theorem qPriorityDemux1x5_wf : qPriorityDemux1x5.Wf :=
-  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
-
-theorem qPriorityDemux24x5_wf : qPriorityDemux24x5.Wf :=
-  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
-
-theorem qPriorityDemux32x5_wf : qPriorityDemux32x5.Wf :=
-  QFns.wf_of_roundtrip _ (fun _ _ => rfl)
-
+theorem qSccFf32_wf : qSccFf32.Wf := QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
+theorem qSccFf24_wf : qSccFf24.Wf := QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
+theorem qPriorityDemux1x4_wf : qPriorityDemux1x4.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qPriorityDemux1x5_wf : qPriorityDemux1x5.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qPriorityDemux24x5_wf : qPriorityDemux24x5.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
+theorem qPriorityDemux32x5_wf : qPriorityDemux32x5.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 theorem qCdcLevelToPulse_wf : qCdcLevelToPulse.Wf :=
   QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
-
-theorem qCdcL2pBank_wf : qCdcL2pBank.Wf :=
-  QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
+theorem qCdcL2pBank_wf : qCdcL2pBank.Wf := QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
 /-! ## 6. Shared `BitVec` Evaluation Helpers & Functional Theorems (`<= std3`) -/
 
 /-- Extracting 1 bit at index `k` equals `BitVec.ofBool (x.getLsbD k)`. -/
 theorem extractLsb1_eq_ofBool {n : Nat} (x : BitVec n) (k : Nat) :
     x.extractLsb' k 1 = BitVec.ofBool (x.getLsbD k) := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro j hj
-  have hj0 : j = 0 := by omega
-  subst hj0
-  simp
+  apply BitVec.eq_of_getLsbD_eq; intro j hj; rcases Nat.lt_one_iff.mp hj with rfl; simp
 
 /-- Extracting 1 bit at index `k` and testing `!= 0#1` equals `getLsbD k`. -/
 theorem extractLsb1_ne_zero {n : Nat} (x : BitVec n) (k : Nat) :
     (x.extractLsb' k 1 != 0#1) = x.getLsbD k := by
-  rw [extractLsb1_eq_ofBool]
-  cases x.getLsbD k <;> rfl
+  rw [extractLsb1_eq_ofBool]; cases x.getLsbD k <;> rfl
 
 theorem bv1_ofBool_ne_zero (b : Bool) : (BitVec.ofBool b != 0#1) = b := by
   cases b <;> rfl
@@ -531,9 +523,7 @@ theorem qSccFf_reset (w : Nat) (st : SccFfState w) (inp : SccFfIn w)
     (hrst : inp.reset_n = 0#1) :
     (SccFfState.ofQ w ((qSccFf w).stepFn (SccFfState.toQ w st) (SccFfIn.toQ w inp)).1).q =
       0#w := by
-  have h := (qSccFf_step_eq w st inp).1
-  rw [h]
-  simp [hrst]
+  rw [(qSccFf_step_eq w st inp).1]; simp [hrst]
 
 /-- Per-bit functional specification of `scc_ff` (`reset_n = 1`):
 `clobber[i]` loads `value[i]`; else `set[i] ∧ ¬clr[i]` sets `1`;
@@ -545,8 +535,7 @@ theorem qSccFf_step_bit (w : Nat) (st : SccFfState w) (inp : SccFfIn w)
       else if inp.set.getLsbD i && !inp.clr.getLsbD i then true
       else if !inp.set.getLsbD i && inp.clr.getLsbD i then false
       else st.q.getLsbD i := by
-  have h := (qSccFf_step_eq w st inp).1
-  rw [h]
+  rw [(qSccFf_step_eq w st inp).1]
   simp only [hrst, beq_iff_eq, BitVec.reduceEq, ↓reduceIte]
   simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_xor, hi,
     decide_true, Bool.true_and]
@@ -573,8 +562,7 @@ theorem qSccFf_simultaneous_set_clr_holds (w : Nat) (st : SccFfState w) (inp : S
     (hset : inp.set.getLsbD i = true) (hclr : inp.clr.getLsbD i = true) :
     (SccFfState.ofQ w ((qSccFf w).stepFn (SccFfState.toQ w st) (SccFfIn.toQ w inp)).1).q.getLsbD i =
       st.q.getLsbD i := by
-  rw [qSccFf_step_bit w st inp hrst i hi, hclob, hset, hclr]
-  rfl
+  rw [qSccFf_step_bit w st inp hrst i hi, hclob, hset, hclr]; rfl
 
 /-- Exact priority semantics of `qPriorityDemux4Mod w` (`stb[0]` highest → `stb[3]` lowest). -/
 theorem qPriorityDemux4_eval (w : Nat) (stb : BitVec 4) (d0 d1 d2 d3 : BitVec w) :
@@ -651,15 +639,13 @@ theorem qCdcLevelToPulse_rising_edge_pulse (rst0 rst1 rst2 rst3 : BitVec 1) :
     (CdcL2pOut.ofQ r1.2).out_b = 0#1 ∧
     (CdcL2pOut.ofQ r2.2).out_b = 1#1 ∧
     (CdcL2pOut.ofQ r3.2).out_b = 0#1 := by
-  revert rst0 rst1 rst2 rst3
-  decide
+  revert rst0 rst1 rst2 rst3; decide
 
 /-- `ICG` functional-mode (`cmatpg = 0`) core tick equivalence: core `j` ticks on an `aclk` edge
 iff `aclkTick = 1` and `stall = 0`. -/
 theorem icgCoreTickFunc_iff (aclkTick stall : BitVec 1) :
     icgCoreTickFunc aclkTick stall = 1#1 ↔ aclkTick = 1#1 ∧ stall = 0#1 := by
-  revert aclkTick stall
-  decide
+  revert aclkTick stall; decide
 
 /-- Direct denotational bridge on Quartz combinator `qCoreClkTick`: in functional mode
 (`cmatpg = 0#1`), `qCoreClkTick` evaluates identically to `icgCoreTickFunc` and asserts `1#1`
@@ -670,8 +656,7 @@ theorem qCoreClkTick_eval_func_iff (aclkTick stall : BitVec 1) :
     ((qCoreClkTick (var := QType.interp) (fn := QType.interpFn)
       (.const aclkTick) (.const stall) (.const 0#1)).interp = 1#1 ↔
       aclkTick = 1#1 ∧ stall = 0#1) := by
-  revert aclkTick stall
-  decide
+  revert aclkTick stall; decide
 
 end
 
