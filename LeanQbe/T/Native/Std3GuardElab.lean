@@ -111,11 +111,12 @@ private def pU {α : Type} [BEq α] (a : Array α) (x : α) := if a.contains x t
 private def addCS (m : CS) (en : ScopedEnvExtension.Entry CSimp.Entry) := let e := match en with
  | .global x | .scoped _ x => x; let a := m[e.fromDeclName]?.getD #[]
  if a.any (·.thmName==e.thmName) then m else m.insert e.fromDeclName (a.push e)
+private def bvM := `Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 private def addStd (sp : SearchPath) (p : String) (s0 : NS) (e : Env) : IO NS :=
- e.header.moduleNames.foldlM (init := s0) fun s m => do { let t := m.toString; if !nsHas s m&&
- (t.startsWith "Std.Data."||t.startsWith "Std.Internal.List.") then { if let some f ← sp.findWithExt
- "olean" m then if ← (try (·.toString.startsWith p) <$> IO.FS.realPath f catch _ => pure false)
- then return nsIns s m }; pure s }
+ e.header.moduleNames.foldlM (init := s0) fun s m => do { let t := m.toString; if !nsHas s m&&(
+ t.startsWith "Std.Data."||t.startsWith "Std.Internal.List."||m==bvM) then { if let some f ←
+ sp.findWithExt "olean" m then if ← (try (·.toString.startsWith p) <$> IO.FS.realPath f catch _
+ => pure false) then return nsIns s m }; pure s }
 private abbrev BD := NS × NS × NS × NS × String × CS
 private initialize baseCache : Mutex (Option (ImportStamp × BD)) ← Mutex.new none
 private def getBase (e : Env) (sp : SearchPath) : IO BD := baseCache.atomically do { let h :=
@@ -185,11 +186,11 @@ private def isCtorIdxImpl (pe : Env) (ce : KEnv) (c imp : Name) (ci : ConstantIn
   peelLams v.numFields as[ar+1+i]! ==some (.lit (.natVal i)) else false)&&!isExtern pe imp&&
   (gIB pe imp).isNone&&iv2.levelParams==lp&&iv2.type==cv.type&&iv2.safety==.unsafe&&iv2.hints==
   .opaque&&tf==``getObjTagNat&&indTy.getAppFn.constName?==some ind else false else false else false
-private def isExtraImpl (iI : NS) (pe : Env) (ce : KEnv) (cfg : Std3Config) c imp
- (ci : ConstantInfo) := isCtorIdxImpl pe ce c imp ci||(cfg.allowInitRuntime&&!ci.isUnsafe&&!isExtern
- pe c&&!isOp pe c ci&&!isExtern pe imp&&(gIB pe imp).isNone&&(let k := ((mirror% classifySpecialImpl
- ) (nsHas iI) (modOf? pe) c imp); k==1||(ce.find? imp).any fun v => (k==2&&!v.isUnsafe)||(k==3&&if
- let .defnInfo d := v then d.levelParams==ci.levelParams&&d.type==ci.type else false)))
+private def isExtraImpl (iI iS : NS) (pe : Env) (ce : KEnv) (cfg : Std3Config) c imp (ci :
+ ConstantInfo) := isCtorIdxImpl pe ce c imp ci||(cfg.allowInitRuntime&&!ci.isUnsafe&&!isExtern pe c
+ &&!isOp pe c ci&&!isExtern pe imp&&(gIB pe imp).isNone&&(let k := ((mirror% classifySpecialImpl)
+ (nsHas iI) (modOf? pe) c imp); k==1||(ce.find? imp).any fun v => (k==2&&!v.isUnsafe)||(k==3&&nsHas
+ iS bvM&&if let .defnInfo d := v then d.levelParams==ci.levelParams&&d.type==ci.type else false)))
 private def hasULP (l : List Name) (e : Expr) := e.hasLevelParam&&(collectLevelParams {} e
  ).params.any (!l.contains ·)
 private def chkKVO o (e : Env) x (exp? : Option Expr := none) (tg := "") (cE := true) (mm :=
@@ -537,11 +538,11 @@ private def checkIRRoots (cfg : Std3Config) (pe : Env) (iI iP iOk iS : NS) (ps :
   | none => { if f !=o then { cs := pU cs (o,f,bo) } } }; if cnd.isEmpty then { continue }; let mut
   (cV,cS,qI,hCt,hPS) := (nsIns {} o,#[o],0,isCt o,isPSo); for (t,cal,tag) in cnd do { let (okT,okP)
   := (al&&t==``getObjTagNat,al&&(isPanicL t||t==``mkPanicMessageWithDecl)); let exB? := if let .str
-  b s := t then if (s=="_impl"||s=="_override")&&gIB cE b==some t&&(cF b).any (isExtraImpl iI cE cC
-  cfg b t ·) then some b else none else none; let sat (v : NS) hc hp := nsHas v t||(okT&&hc)||(okP&&
-  hp)||exB?.any (nsHas v); while !sat cV hCt hPS&&qI<cS.size do { let u := cS[qI]!; qI := qI+1; if
-   let some (dI,dE,dv) := fD u i cE <|> (if i==0 then ps.findSome? fun (g,p) => fD u g p.1 else
-   none) then { let mut ds := ccM[(dI,u)]?.getD #[]; if !ccM.contains (dI,u) then { setEnv
+  b s := t then if (s=="_impl"||s=="_override")&&gIB cE b==some t&&(cF b).any (isExtraImpl iI iS cE
+  cC cfg b t ·) then some b else none else none; let sat (v : NS) hc hp := nsHas v t||(okT&&hc)||
+  (okP&&hp)||exB?.any (nsHas v); while !sat cV hCt hPS&&qI<cS.size do { let u := cS[qI]!; qI :=
+   qI+1; if let some (dI,dE,dv) := fD u i cE <|> (if i==0 then ps.findSome? fun (g,p) => fD u g p.1
+   else none) then { let mut ds := ccM[(dI,u)]?.getD #[]; if !ccM.contains (dI,u) then { setEnv
    (dE.setExporting false); let ((r,_),s1) ← (Meta.MetaM.run (compExpr dI gC (← IO.mkRef {})
    dv.value) {} ((← msR.get)[dI]?.getD {})); msR.modify (·.insert dI s1); ds := r.toArray; ccM :=
    ccM.insert (dI,u) ds }; for d in ds++dv.all.toArray do { if !nsHas cV d then { cV := nsIns cV d;
@@ -831,13 +832,13 @@ private def scanClosure (roots : Array Name) (cfg : Std3Config) (vI : VS := {}) 
  (privCache.atomically syncPriv : IO _); let addI (s : NS) n := let o := ownN peC n; if (gM pe
  o).isSome then nsIns s o else s; let fE {α} s (m : PHashMap Name α) := m.foldl (fun a n _ => addI
  a n) s; let impOvr := (IR.getDecls pe).foldl (fun a d => addI a d.name) (fE (fE (fE {}
- (bExt.getState pe)) (mExt.getState pe)) (sExt.getState pe));
- let ((iI,iP,iOk,iS0,pfx,modC),csE,csM,al) := (← getBase pe sp,CSimp.ext.ext.getState pe,
- (CSimp.ext.getState pe).map,cfg.allowInitRuntime); let addIS s (ps : PS) := ps.foldl (init := s)
- fun a (_,_,_,z) => z.fold nsIns a; let allC := if csE.newEntries.isEmpty&&csE.stateStack.all
- (·.state.map.map₂.isEmpty) then modC else csE.stateStack.foldl (init := csE.newEntries.foldl addCS
- modC) fun m fr => fr.state.map.map₂.foldl (init := m) fun a _ e => addCS a (.global e); let mut vis
- := roots.foldl (init := vI) fun s r => if isMarkedMeta pe r||(privatePrefix? r).isSome then s.erase
+ (bExt.getState pe)) (mExt.getState pe)) (sExt.getState pe)); let ((iI,iP,iOk,iS0,pfx,modC),csE,
+ csM,al) := (← getBase pe sp,CSimp.ext.ext.getState pe,(CSimp.ext.getState pe).map,
+ cfg.allowInitRuntime); let addIS s (ps : PS) := ps.foldl (init := s) fun a (_,_,_,z) => z.fold
+ nsIns a; let allC := if csE.newEntries.isEmpty&&csE.stateStack.all (·.state.map.map₂.isEmpty)
+ then modC else csE.stateStack.foldl (init := csE.newEntries.foldl addCS modC) fun m fr =>
+ fr.state.map.map₂.foldl (init := m) fun a _ e => addCS a (.global e); let mut vis :=
+ roots.foldl (init := vI) fun s r => if isMarkedMeta pe r||(privatePrefix? r).isSome then s.erase
  (0,r) else s; let mut (ps,iS,axs,nI,locs,stk,irs,urQ,mis,met,uns,opq,ext,ib,cs,aV) := (p,addIS iS0
  p,({} : NS),#[],#[],roots.map (0,·),#[],#[],#[],#[],#[],#[],#[],#[],#[],({} : HashMap Nat NS));
  let recI (a : Array (Nat × Name)) i n := if (i>0||(gM pe n).isSome)&&!vI.contains (i,n) then a.push
@@ -887,9 +888,9 @@ private def scanClosure (roots : Array Name) (cfg : Std3Config) (vI : VS := {}) 
      hIR imp irI? then { irs := irs.push (cI,cE,cC,imp) }; if (!impOvr.isEmpty&&nsHas impOvr imp)||
      (!hasIR imp irI?&&hLE imp) then { cs := pU cs (imp,imp,fe) } else if (gM cE imp).isSome&&
      irI?.isSome then { if !(← chkImpTrOp pe cE cI imp false) then { cs := pU cs (imp,imp,fe) } } };
-    if !(isTrInitIB iI cE cC cfg c imp ci||isExtraImpl iI cE cC cfg c imp ci) then { ib := pU ib (c,
-    imp) } }; if isExt&&!(al&&!ci.isUnsafe&&!isImp c&&iM&&(!op||isTrOp iI cE false c ci)) then { ext
-    := pU ext c }; if csM.contains c||allC.contains c||cCS.contains c then { let csH := #[allC,
+    if !(isTrInitIB iI cE cC cfg c imp ci||isExtraImpl iI iS cE cC cfg c imp ci) then { ib := pU ib
+    (c,imp) } }; if isExt&&!(al&&!ci.isUnsafe&&!isImp c&&iM&&(!op||isTrOp iI cE false c ci)) then {
+    ext := pU ext c }; if csM.contains c||allC.contains c||cCS.contains c then { let csH := #[allC,
      cCS].foldl (init := (csM.find? c).elim #[] (#[·])) fun h m => (m[c]?.getD #[]).foldl (fun a p
      => if a.any (·.thmName==p.thmName) then a else a.push p) h; let idx n := if cI>0&&(cC.find?
      n).isNone then 0 else cI; for e in csH do { let (t,d) := (e.thmName,e.toDeclName); let (tI,dI)
@@ -953,8 +954,7 @@ private def updImp (k? : Option ImportStamp) (c : Std3Config) (a : Array (Nat ×
  get).elim (1,{},true) fun (g,k0,c0,v) => if k0==k&&c0==c then (g,v,false) else (g+1,{},true); let
  v1 := a.foldl (·.insert ·) v0; if chg||!a.isEmpty then { set (some (g1,k,c,v1)) }; pure (g1,v1) }
 structure Std3Session where private mk ::
- private st : Std3Config × Option ImportStamp × Nat × HashSet (Nat × Name) := ({}, none, 0, {})
- deriving Inhabited
+ private st : Std3Config × Option ImportStamp × Nat × VS := ({}, none, 0, {}) deriving Inhabited
 def ensureStd3ClosedOfTypeIn (s : Std3Session) (h e : Expr) (c : Std3Config := {}) : MetaM
  Std3Session := do { let k? ← importStamp? (← getEnv); let (g0,i0) ← updImp k? c; let (sc,st,sg,sv)
  := s.st; let s0 := if !k?.isSome||sc !=c||st !=k?||sv.isEmpty||sg==g0 then i0 else if i0.isEmpty
