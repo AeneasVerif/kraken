@@ -324,7 +324,7 @@ private theorem c0_bitset_exec_wp (Γ : Env)
                     containerWhileExpr p.fst p.snd.fst
                       (bitsetStepExpr bs1.fst bs2.fst w1.fst w2.fst)
                       (containerExitBeforeExpr "c0_bitset_count" p.snd.snd.fst bs1.fst)) := rfl
-  unfold Func.wp; rw [hBody]; dsimp only
+  change wp Γ Q X _ m; rw [hBody]; dsimp only
   refine wp_containerExecPreamble _
     (by rw [show BitVec.toNat 128 = 128 from rfl]; exact h128) ?_
   sym =>

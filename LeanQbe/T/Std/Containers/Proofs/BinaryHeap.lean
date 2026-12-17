@@ -139,7 +139,6 @@ private theorem c0_bheap_init_wp (Γ : Env) :
   obtain ⟨h0, hm_h0⟩ := C0BinHeap.of_region_frame hm_reg
   clear hm hm_reg
   have hcapBv : BitVec.ofNat 64 cap.toNat = cap := by simp
-  unfold Func.wp c0_bheap_init_body
   sym =>
     fsteps
     all_goals ftactic =>
@@ -155,7 +154,6 @@ private theorem c0_bheap_clear_wp (Γ : Env) :
   dsimp only [c0_bheap_clear]
   rintro ⟨pH, ⟨⟩⟩ m Q X ⟨pData, xs, cap, R, hm_at, hQ⟩
   obtain ⟨slack, hwf, hm⟩ := rawAt_elim hm_at
-  unfold Func.wp c0_bheap_clear_body
   sym =>
     fsteps
     all_goals ftactic =>
@@ -171,7 +169,6 @@ private theorem c0_bheap_len_wp (Γ : Env) :
   dsimp only [c0_bheap_len]
   rintro ⟨pH, ⟨⟩⟩ m Q X ⟨pData, xs, cap, R, hm_at, hQ⟩
   obtain ⟨slack, hwf, hm⟩ := rawAt_elim hm_at
-  unfold Func.wp c0_bheap_len_body
   sym =>
     fsteps
     all_goals ftactic => exact hm_at
@@ -184,7 +181,6 @@ private theorem c0_bheap_empty_wp (Γ : Env) :
   rintro ⟨pH, ⟨⟩⟩ m Q X ⟨pData, xs, cap, R, hm_at, hQ⟩
   obtain ⟨slack, hwf, hm⟩ := rawAt_elim hm_at
   have hlen61 : xs.length < 2 ^ 61 := by have := hwf.1; have := hwf.2; omega
-  unfold Func.wp c0_bheap_empty_body
   by_cases hemp : xs.length = 0
   · simp only [hemp, beq_self_eq_true, ↓reduceIte] at hQ ⊢
     sym =>
@@ -214,7 +210,6 @@ private theorem c0_bheap_peek_wp (Γ : Env) :
   obtain ⟨slack, hwf, hm⟩ := rawAt_elim (pH := pH) (pData := pData) (xs := xs) (cap := cap)
     (R := cell64 pOut oldOut ⋆ R) (by fperm hm_at)
   have hlen61 : xs.length < 2 ^ 61 := by have := hwf.1; have := hwf.2; omega
-  unfold Func.wp c0_bheap_peek_body
   cases xs with
   | nil =>
     sym =>
@@ -281,7 +276,6 @@ private theorem c0_bheap_sift_up_wp (Γ : Env) :
     c0BHeapSiftUpSpec xs m Q X → Func.wp Γ c0_bheap_sift_up.body xs m Q X := by
   dsimp only [c0_bheap_sift_up]
   rintro ⟨pData, idx, ⟨⟩⟩ m Q X ⟨xs, slack, R, hidx, hfit, hm, hQ⟩
-  unfold Func.wp c0_bheap_sift_up_body
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -418,7 +412,6 @@ private theorem c0_bheap_sift_down_wp (Γ : Env) :
     c0BHeapSiftDownSpec xs m Q X → Func.wp Γ c0_bheap_sift_down.body xs m Q X := by
   dsimp only [c0_bheap_sift_down]
   rintro ⟨pData, len, idx, ⟨⟩⟩ m Q X ⟨xs, slack, R, hlen, hidx, hfit, hm, hQ⟩
-  unfold Func.wp c0_bheap_sift_down_body
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -577,7 +570,6 @@ private theorem c0_bheap_push_wp (Γ : Env) (hSiftUp : Γ.Has "c0_bheap_sift_up"
   obtain ⟨slack, hwf, hm⟩ := rawAt_elim hm_at
   have hcap61 : cap < 2 ^ 61 := hwf.1
   have hlen61 : xs.length < 2 ^ 61 := by have := hwf.2; omega
-  unfold Func.wp c0_bheap_push_body
   by_cases hok : xs.length < cap
   · dsimp only at hQ
     simp only [hok, ↓reduceIte] at hQ ⊢
@@ -637,7 +629,6 @@ private theorem c0_bheap_pop_wp (Γ : Env)
   obtain ⟨slack, hwf, hm⟩ := rawAt_elim (pH := pH) (pData := pData) (xs := xs) (cap := cap)
     (R := cell64 pOut oldOut ⋆ R) (by fperm hm_at)
   have hlen61 : xs.length < 2 ^ 61 := by have := hwf.1; have := hwf.2; omega
-  unfold Func.wp c0_bheap_pop_body
   cases xs with
   | nil =>
     sym =>
@@ -742,7 +733,6 @@ private theorem c0_bheap_heapify_wp (Γ : Env)
   rintro ⟨pH, ⟨⟩⟩ m Q X ⟨pData, xs, cap, R, hm_at, hQ⟩
   obtain ⟨slack, hwf, hm⟩ := rawAt_elim hm_at
   have hlen61 : xs.length < 2 ^ 61 := by have := hwf.1; have := hwf.2; omega
-  unfold Func.wp c0_bheap_heapify_body
   by_cases hle1 : xs.length ≤ 1
   · have hmin : IsMinHeap xs := fun i hi =>
       ⟨fun h1 => absurd h1 (by omega), fun h2 => absurd h2 (by omega)⟩

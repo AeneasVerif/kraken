@@ -409,7 +409,6 @@ public theorem c0_swar_popcnt64_wp (Γ : Env) :
   dsimp only [c0_swar_popcnt64]
   rintro ⟨x, ⟨⟩⟩ m Q X hQ
   dsimp only [c0SwarPopcnt64Spec] at hQ
-  unfold Func.wp c0_swar_popcnt64_body
   sym =>
     fsteps
     ftactic =>
@@ -432,7 +431,6 @@ public theorem c0_bitset_clear_wp (Γ : Env) :
   rintro ⟨pBs, ⟨⟩⟩ m Q X hSpec
   dsimp only [c0BitSetClearSpec] at hSpec
   rcases hSpec with ⟨pWords, nbits, ws, R, hlt58, hwsLen, hm, hQ⟩
-  unfold Func.wp c0_bitset_clear_body
   have hnw_53 : ws.length < 2 ^ 53 := by
     rw [hwsLen, numWords]; omega
   let hdrBytes : List UInt8 :=
@@ -500,7 +498,6 @@ public theorem c0_bitset_init_wp (Γ : Env) (hClear : Γ.Has "c0_bitset_clear" c
   obtain ⟨s0, hm_s0⟩ := C0BitSet.of_region_frame hm_reg
   clear hm0 hm_reg
   have hnbEq : BitVec.ofNat 64 nbits.toNat = nbits := by simp
-  unfold Func.wp c0_bitset_init_body
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -546,7 +543,6 @@ public theorem c0_bitset_test_wp (Γ : Env) :
   rcases hSpec with ⟨pWords, bs, R, hm_at, hQ⟩
   obtain ⟨hlt58, ws, hmatch, hm⟩ := bitSet_at_elim hm_at
   rcases hmatch with ⟨hbs, hws, hbit, hpad⟩
-  unfold Func.wp c0_bitset_test_body
   by_cases hlt : idx.toNat < bs.length
   · have hwi_lt : idx.toNat / 64 < ws.length := by rw [hws]; simp [numWords]; omega
     have hsh_lt : idx.toNat % 64 < 64 := Nat.mod_lt _ (by omega)
@@ -597,7 +593,6 @@ public theorem c0_bitset_set_wp (Γ : Env) :
   dsimp only [c0_bitset_set]
   rintro ⟨pBs, idx, ⟨⟩⟩ m Q X ⟨pWords, bs, R, hm_at, hQ⟩
   obtain ⟨hlt58, ws, ⟨hbs, hws, hbit, hpad⟩, hm⟩ := bitSet_at_elim hm_at
-  unfold Func.wp c0_bitset_set_body
   by_cases hlt : idx.toNat < bs.length
   · obtain ⟨hwi_lt, hsh_lt, hbit_eq, hshEq⟩ := bitSet_bit_eq hlt58 hws hbit hlt
     sym =>
@@ -625,7 +620,6 @@ public theorem c0_bitset_clr_wp (Γ : Env) :
   dsimp only [c0_bitset_clr]
   rintro ⟨pBs, idx, ⟨⟩⟩ m Q X ⟨pWords, bs, R, hm_at, hQ⟩
   obtain ⟨hlt58, ws, ⟨hbs, hws, hbit, hpad⟩, hm⟩ := bitSet_at_elim hm_at
-  unfold Func.wp c0_bitset_clr_body
   by_cases hlt : idx.toNat < bs.length
   · obtain ⟨hwi_lt, hsh_lt, hbit_eq, hshEq⟩ := bitSet_bit_eq hlt58 hws hbit hlt
     sym =>
@@ -663,7 +657,6 @@ public theorem c0_bitset_count_wp (Γ : Env)
     ({ words := pWords
      , nbits := BitVec.ofNat 64 bs.length
      , nwords := BitVec.ofNat 64 ws.length } : C0BitSet).toBytes
-  unfold Func.wp c0_bitset_count_body
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -752,7 +745,6 @@ public theorem c0_bitset_next_set_wp (Γ : Env) :
     ({ words := pWords
      , nbits := BitVec.ofNat 64 bs.length
      , nwords := BitVec.ofNat 64 ws.length } : C0BitSet).toBytes
-  unfold Func.wp c0_bitset_next_set_body
   by_cases hstart_ge : bs.length ≤ start.toNat
   · have hnone : bsNextSet bs start.toNat = none := bsNextSet_of_ge hstart_ge
     sym =>
@@ -1006,7 +998,7 @@ private theorem c0_bitset_zipBitwise_wp (Γ : Env) (isUnion : Bool)
   have hsW : sWs.length = numWords sBs.length := hsMatch.2.1
   let f : BitVec 64 → BitVec 64 → BitVec 64 := if isUnion then (· ||| ·) else (· &&& ·)
   let g : Bool → Bool → Bool := if isUnion then (· || ·) else (· && ·)
-  unfold Func.wp; dsimp only [zipBitwiseBody]
+  change wp Γ Q X _ m; dsimp only [zipBitwiseBody]
   by_cases heqLen : dBs.length = sBs.length
   · have hnw_eq : dWs.length = sWs.length := by rw [hdW, hsW, heqLen]
     have hnw_53 : dWs.length < 2 ^ 53 := by rw [hdW, numWords]; omega
