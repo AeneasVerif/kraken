@@ -1453,12 +1453,12 @@ end unpack
 section clmul
 
 #guard ⸨instr| pclmulqdq $0x10, (%rax), %xmm1 ⸩ =
-  Instr.avx .W64 .W128 (.pclmulqdq (.avx (.xmm .mm1))
+  Instr.avx .W64 .W128 (.pclmulqdq none (.avx (.xmm .mm1))
     (.mem { base := some (.reg .rax), idx := none, disp := .int64 0 }) (.int64 0x10))
 #guard ⸨instr| vpclmulqdq $0x01, %xmm1, %xmm2, %xmm3 ⸩ =
-  Instr.avx .W64 .W128 (.vpclmulqdq (.avx (.xmm .mm3)) (.avx (.xmm .mm2)) (.avx (.xmm .mm1)) (.int64 0x01))
+  Instr.avx .W64 .W128 (.pclmulqdq (some (.avx (.xmm .mm3))) (.avx (.xmm .mm2)) (.avx (.xmm .mm1)) (.int64 0x01))
 #guard ⸨instr| vpclmulqdq $0x11, (%rax), %zmm2, %zmm3 ⸩ =
-  Instr.avx .W64 .W512 (.vpclmulqdq (.avx (.zmm .mm3)) (.avx (.zmm .mm2))
+  Instr.avx .W64 .W512 (.pclmulqdq (some (.avx (.zmm .mm3))) (.avx (.zmm .mm2))
     (.mem { base := some (.reg .rax), idx := none, disp := .int64 0 }) (.int64 0x11))
 
 /-- error: type error: w128 != w256 -/
