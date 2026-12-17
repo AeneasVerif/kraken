@@ -14,6 +14,8 @@ we continue to scale up.
 
 Kraken is a joint project between the Lean FRO, Google, and INRIA.
 
+Pull requests are disabled by default -- if you'd like to help out, read [CONTRIBUTING.md].
+
 ## Why Kraken
 
 You'd think writing semantics for an assembly language is easy. Think again.
