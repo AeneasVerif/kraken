@@ -1508,7 +1508,8 @@ private def evalCppConstExprStr (ctx : ConstEvalCtx) (exprStr : String) : Except
   let norm := replaceScopeOp trimmed
   let lexOut ← C0.tokenizeWithMacros norm {}
   let expToks ← C0.expandToksWithMacros ctx.macros ctx.funcMacros lexOut.toks
-  let expr ← C0.parseConstExprToks expToks ctx.consts ctx.typedefs ctx.structs ctx.unions
+  let expr ← C0.parseConstExprToks expToks ctx.consts
+    ctx.typedefs.toList ctx.structs.toList ctx.unions.toList
   C0.evalConstIntExpr ctx.layout ctx.consts expr
 
 private def writeBytesLE (buf : Array UInt8) (off bits : Nat) (v : Int) :

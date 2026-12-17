@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Cpc.Stage1.HashCons
 public import LeanQbe.T.Examples.Cpc.Stage1.CpcParse
 public import LeanQbe.T.Examples.Cpc.Stage1.Holes
 public import LeanQbe.T.Examples.Cpc.Stage1.Eval1Split
-public import Std.Data.HashMap
+import Std.Data.HashMap.Basic
 
 /-!
 # CPC Stage-1 Control, Scope & Holes Lowering (`Cpc.Stage1.Lower`)

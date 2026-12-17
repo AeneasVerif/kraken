@@ -2,8 +2,8 @@ module
 
 public import LeanQbe.T.Frontend.C0.Syntax
 public import LeanQbe.T.Frontend.C0.Lexer
-public import Std.Data.HashMap
-import Std.Data.HashSet
+public import Std.Data.HashMap.Basic
+import Std.Data.HashSet.Basic
 
 /-!
 # Self-Contained C0 Recursive-Descent Parser
@@ -1540,14 +1540,14 @@ public def parseC0 (src : String) (headers : Std.HashMap String String := {}) :
 /-- Parse a single expression from preprocessed tokens (`c0_export_consts!` helper), requiring
 all tokens up to `.eof` to be consumed. -/
 public def parseConstExprToks (toks : Array Tok) (consts : Std.HashMap String Int := {})
-    (extraTypedefs : Std.HashSet String := {}) (structs : Std.HashSet String := {})
-    (unions : Std.HashSet String := {}) : Except String Expr := do
+    (extraTypedefs : List String := []) (structs : List String := [])
+    (unions : List String := []) : Except String Expr := do
   let initState : ParseState := {
     toks := toks.push { kind := TokKind.eof, line := 0 }
     pos := 0
-    typedefs := extraTypedefs.fold (fun acc s => acc.insert s) defaultTypedefs
-    structs
-    unions
+    typedefs := extraTypedefs.foldl (fun acc s => acc.insert s) defaultTypedefs
+    structs := Std.HashSet.ofList structs
+    unions := Std.HashSet.ofList unions
     consts
   }
   let (e, _) ← (do

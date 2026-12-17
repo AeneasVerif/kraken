@@ -13,8 +13,8 @@ public import LeanQbe.T.Frontend.C0.Cpp.ClassRaii
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSemHelpers
 import LeanQbe.T.Frontend.C0.Cpp.AstMap
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+public import Std.Data.HashMap.Basic
+import Std.Data.HashSet.Basic
 
 /-!
 # Copyable 8-Byte `.regHandle` RAII Smart Pointers (`CopySem`, `LK-F1`)

@@ -1,7 +1,7 @@
 module
 
-public import Std.Data.HashSet
-import Std.Data.HashMap
+import Std.Data.HashSet.Basic
+import Std.Data.HashMap.Basic
 
 /-!
 # Target-Generic Loop-Header Alignment Helper (`PrintAlignCommon`)
@@ -45,7 +45,7 @@ tail-calls from being misclassified as intra-function loop headers. -/
   l.startsWith ".L" || (l.splitOn ".L").length > 1
 
 /-- Collect labels targeted by at least one intra-function backward jump/branch in `p`. -/
-def loopHeaderSet {α : Type} (labelOf? jmpTarget? : α → Option String)
+private def loopHeaderSet {α : Type} (labelOf? jmpTarget? : α → Option String)
     (p : List α) : HashSet String :=
   let (_, hdrs) := p.foldl (init := (({} : HashSet String), ({} : HashSet String)))
     fun (seen, hdrs) d =>
@@ -76,7 +76,7 @@ def detectLoopHeaders {α : Type} (labelOf? jmpTarget? : α → Option String)
 /-- Collect intra-function backward-branch loop-header labels in `p` that are immediately
 preceded by an unconditional terminator (`isUncondTerm`), so alignment padding before the label
 never executes fallthrough NOPs. -/
-def noFallLoopHeaderSet {α : Type} (labelOf? jmpTarget? : α → Option String)
+private def noFallLoopHeaderSet {α : Type} (labelOf? jmpTarget? : α → Option String)
     (isUncondTerm : α → Bool) (p : List α) : HashSet String :=
   let (_, _, hdrs, _) :=
     p.foldl
@@ -167,7 +167,7 @@ private def addSmallInnerForFn {α : Type} (labelOf? jmpTarget? : α → Option 
 (immediately preceded by an unconditional jump/return, so alignment padding executes zero dynamic
 NOPs) and whose loop span `[hdr .. lastBack]` has `1..maxInsns` instructions, zero calls, and no
 nested loop headers. -/
-def smallInnerLoopHeaderSet {α : Type} (labelOf? jmpTarget? : α → Option String)
+private def smallInnerLoopHeaderSet {α : Type} (labelOf? jmpTarget? : α → Option String)
     (isInsn isCall isUncondTerm : α → Bool) (p : List α)
     (maxInsns : Nat := defaultSmallLoopMaxInsns) : HashSet String := Id.run do
   let mut curFn : Array α := #[]
@@ -269,7 +269,7 @@ private def addTinyFallForFn {α : Type} (labelOf? jmpTarget? : α → Option St
 `[hdr .. firstBack]` has `1..maxInsns` instructions, zero calls, zero unconditional terminators
 (requiring a conditional backedge and excluding epilogue-trampoline/copy-trampoline `jmp` loops),
 no nested loop headers inside the fast path, and is not enclosed inside an outer loop. -/
-def tinyFallLoopHeaderSet {α : Type} (labelOf? jmpTarget? : α → Option String)
+private def tinyFallLoopHeaderSet {α : Type} (labelOf? jmpTarget? : α → Option String)
     (isInsn isCall isUncondTerm : α → Bool) (p : List α)
     (maxInsns : Nat := defaultTinyFallLoopMaxInsns) : HashSet String := Id.run do
   if maxInsns == 0 then
@@ -422,7 +422,7 @@ private def addNestedScanForFn {α : Type} (labelOf? jmpTarget? : α → Option 
 outer loop whose `[hdr .. firstBack]` span has `1..maxInsns` instructions, zero calls, zero
 strict-internal unconditional terminators (`[hdr .. firstBack)`), at least one conditional branch,
 and is immediately preceded by a non-call, non-terminator instruction. -/
-def nestedScanLoopHeaderSet {α : Type} (labelOf? jmpTarget? : α → Option String)
+private def nestedScanLoopHeaderSet {α : Type} (labelOf? jmpTarget? : α → Option String)
     (isInsn isCall isUncondTerm : α → Bool) (p : List α)
     (maxInsns : Nat := defaultNestedScanLoopMaxInsns) : HashSet String :=
   if maxInsns == 0 then {}
@@ -464,7 +464,7 @@ private def addMultiBackEdgeForFn {α : Type} (labelOf? jmpTarget? : α → Opti
 intra-function backward jumps/branches, with zero strict-internal unconditional terminators,
 at least one conditional branch, and immediately preceded by a non-call, non-terminator
 instruction (excluding epilogue trampolines, post-call joins, and adjacent labels). -/
-def multiBackEdgeLoopHeaderSet {α : Type} (labelOf? jmpTarget? : α → Option String)
+private def multiBackEdgeLoopHeaderSet {α : Type} (labelOf? jmpTarget? : α → Option String)
     (isInsn isCall isUncondTerm : α → Bool) (p : List α)
     (minBackEdges : Nat := defaultMultiBackEdgeMin) : HashSet String :=
   if minBackEdges == 0 then {}

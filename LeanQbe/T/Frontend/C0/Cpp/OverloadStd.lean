@@ -18,8 +18,8 @@ public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadRank
 public import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLowerHelpers
 import LeanQbe.T.Frontend.C0.Cpp.AstMap
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+public import Std.Data.HashMap.Basic
+import Std.Data.HashSet.Basic
 
 /-!
 # C++0 Static Function & Operator Overloading, Default Args & Std Hooks (`OverloadStd`)

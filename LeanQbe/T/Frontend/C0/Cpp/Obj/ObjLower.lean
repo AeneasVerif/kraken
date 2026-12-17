@@ -14,8 +14,8 @@ public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.Hierarchy
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.VTable
 import LeanQbe.T.Frontend.C0.Cpp.AstMap
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+import Std.Data.HashMap.Basic
+import Std.Data.HashSet.Basic
 
 /-!
 # C++0 Polymorphic Casts (`cpp0::dyn_cast`, `cpp0::is_a`), `cpp0::destroy`, & `CallTable` Finalizer

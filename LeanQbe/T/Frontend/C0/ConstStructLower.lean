@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Frontend.C0.LowerBase
+import Std.Data.HashSet.Basic
 
 /-!
 # C0 Top-Level `static const` Struct & Relocatable `.data.rel.ro` Lowering
@@ -465,13 +466,15 @@ public def resolveConstStructs (env : LayoutEnv) (enums : Std.HashMap String Int
     (fns : Std.HashMap String FnDef) (externs : Std.HashMap String FnSig)
     (exits : List Sym) (constTbls : Std.HashMap String ResolvedConstTable)
     (rodataTables : Bool) (tu : TranslationUnit) :
-    Except String (List ResolvedConstStruct × List RodataDef × Std.HashSet String) := do
+    Except String (List ResolvedConstStruct × List RodataDef × List String) := do
   let roSyms0 : Std.HashMap String C0Type :=
     if rodataTables then
       constTbls.fold (fun m nm tbl => m.insert nm (.array tbl.elemTy (some tbl.vals.length))) {}
     else {}
   let workDecls ← collectWorkConstDecls env tu.decls []
-  resolveConstStructLoop env enums fns externs exits workDecls roSyms0 [] [] {} 0
+  let (cs, ro, addrTaken) ←
+    resolveConstStructLoop env enums fns externs exits workDecls roSyms0 [] [] {} 0
+  pure (cs, ro, addrTaken.toList)
 
 /-! ## Address-Taken Function Collector (for `pruneInline`) -/
 
@@ -617,8 +620,10 @@ private def collectAddrFnsStmtGo (isKnownFn : String → Bool) :
 /-- Collect all function symbols whose address is taken anywhere in `fn.body`
 (either via `&fn` or bare `fn` value decay), respecting parameter/local shadowing. -/
 public def collectAddrTakenFnsInFn (isKnownFn : String → Bool) (fn : FnDef) :
-    Std.HashSet String :=
+    List String :=
   let initSh := fn.params.foldl (fun acc (_, nm) => acc.insert nm) ({} : Std.HashSet String)
-  collectAddrFnsStmtsWith isKnownFn (collectAddrFnsStmtGo isKnownFn 100000) initSh fn.body {}
+  let s := collectAddrFnsStmtsWith isKnownFn (collectAddrFnsStmtGo isKnownFn 100000)
+    initSh fn.body {}
+  s.toList
 
 end LeanQbe.T.Frontend.C0

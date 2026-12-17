@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Cpc.Script.Ast
 public import LeanQbe.T.Examples.Cpc.Script.Parse
 public import LeanQbe.T.Examples.Cpc.Stage1.HashCons
-public import Std.Data.HashMap
+public import Std.Data.HashMap.Basic
 
 /-!
 # CPC Stage-1 Fail-Closed Command & Term Parser (`Cpc.Stage1.CpcParse`)

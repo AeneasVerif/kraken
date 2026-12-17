@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
-public import Std.Data.HashSet
+public import Std.Data.HashSet.Basic
 
 /-!
 # Generic C++0 Surface AST Structural Traversals (`LeanQbe.T.Frontend.C0.Cpp.AstMap`)

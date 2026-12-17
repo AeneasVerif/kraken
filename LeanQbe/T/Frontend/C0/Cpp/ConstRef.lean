@@ -14,8 +14,8 @@ public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrep
 public import LeanQbe.T.Frontend.C0.Cpp.ConstRefAlias
 public import LeanQbe.T.Frontend.C0.Cpp.ConstRefCompat
 import LeanQbe.T.Frontend.C0.Cpp.AstMap
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+public import Std.Data.HashMap.Basic
+import Std.Data.HashSet.Basic
 
 /-!
 # C++0 Type Inference (`auto`), `const` Checking, `ResolveHooks` & Two-Tier `T&` Lowering

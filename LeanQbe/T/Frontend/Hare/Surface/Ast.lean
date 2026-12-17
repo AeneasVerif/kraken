@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Frontend.Hare.Types
 public import LeanQbe.T.Frontend.Hare.Ops
-public import Std.Data.HashMap
+public import Std.Data.HashMap.Basic
 
 /-!
 # Official-Spec-Faithful Hare Surface AST, Type Algebra & Pure Analysis (`Hare.Surface.Ast`)

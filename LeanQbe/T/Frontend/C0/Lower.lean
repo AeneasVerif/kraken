@@ -4,6 +4,7 @@ public import LeanQbe.T.Frontend.C0.Parser
 public import LeanQbe.T.Frontend.C0.LowerBase
 public import LeanQbe.T.Frontend.C0.LowerSwitch
 public import LeanQbe.T.Frontend.C0.ConstStructLower
+import Std.Data.HashSet.Basic
 
 /-!
 # Shape-Stable PHOAS-First Lowering
@@ -2234,7 +2235,7 @@ private def collectAllAddrTaken (isKnownFn : String → Bool) :
   | [], acc => acc
   | fd :: rest, acc =>
     let fTaken := collectAddrTakenFnsInFn isKnownFn fd
-    collectAllAddrTaken isKnownFn rest (fTaken.fold (fun a s => a.insert s) acc)
+    collectAllAddrTaken isKnownFn rest (fTaken.foldl (fun a s => a.insert s) acc)
 
 private def buildExternList (layout : LayoutEnv) (fnDefs : Std.HashMap String FnDef) :
     List (String × FnSig) → List Extern → Except String (List Extern)
@@ -2264,7 +2265,7 @@ public def lowerTranslationUnit (tu : TranslationUnit) (assertAsCheck : Bool := 
     resolveConstStructs layout enumMap fnDefs externMap exits constTableMap rodataTables tu
   let constStructMap ← indexConstStructs fnDefs externMap constStructList {}
   let isKnownFn (nm : String) : Bool := fnDefs.contains nm || externMap.contains nm
-  let addrTaken := collectAllAddrTaken isKnownFn allFns roAddrTaken
+  let addrTaken := collectAllAddrTaken isKnownFn allFns (Std.HashSet.ofList roAddrTaken)
   let fnOrder := allFns.filter fun fd =>
     !(pruneInline && fd.isStatic && fd.isInline) || addrTaken.contains fd.name
   let (callTableList, callTableMap) ←

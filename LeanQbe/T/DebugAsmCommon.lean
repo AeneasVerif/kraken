@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.Main
-public import Std.Data.HashSet
+public import Std.Data.HashSet.Basic
 
 /-!
 # Target-Generic ELF Debug Assembly, Label Scrubbing & DWARF CFI Helpers

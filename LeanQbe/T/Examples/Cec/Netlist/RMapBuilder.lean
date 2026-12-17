@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import Std.Data.HashMap
+import Std.Data.HashMap.Basic
 public import LeanQbe.T.Examples.Quartz.Syntax
 public import LeanQbe.T.Examples.Cec.Seq.AigerMiter
 public import LeanQbe.T.Examples.Cec.Netlist.SiliconAlign

@@ -13,8 +13,8 @@ public import LeanQbe.T.Frontend.C0.Cpp.MultiTuMerge
 public import LeanQbe.T.Frontend.C0.Cpp.ConstRef
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypesRaii
 import LeanQbe.T.Frontend.C0.Cpp.AstMap
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+public import Std.Data.HashMap.Basic
+public import Std.Data.HashSet.Basic
 
 /-!
 # Shared Helpers for C++0 Class, RAII & SROA Lowering (`ClassRaiiLowerHelpers`)

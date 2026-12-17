@@ -10,7 +10,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.ConstEval
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
 import LeanQbe.T.Frontend.C0.Cpp.AstMap
-public import Std.Data.HashMap
+public import Std.Data.HashMap.Basic
 
 /-!
 # C++17 Ergonomics for C++0 (`LeanQbe.T.Frontend.C0.Cpp.Cxx17Sugar`)

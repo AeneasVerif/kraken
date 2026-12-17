@@ -10,8 +10,8 @@ public import LeanQbe.T.Frontend.C0.Cpp.Mangle
 public import LeanQbe.T.Frontend.C0.Cpp.ConstEval
 public import LeanQbe.T.Frontend.C0.Cpp.TemplateMangle
 public import LeanQbe.T.Frontend.C0.Cpp.TemplateSubst
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+public import Std.Data.HashMap.Basic
+public import Std.Data.HashSet.Basic
 
 /-!
 # Template Argument Deduction, Specialization Matching & Partial Ordering (`TemplateDeduce`)

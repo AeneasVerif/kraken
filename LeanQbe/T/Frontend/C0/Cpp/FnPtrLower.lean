@@ -14,8 +14,8 @@ public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.VTable
 import LeanQbe.T.Frontend.C0.Cpp.AstMap
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+import Std.Data.HashMap.Basic
+public import Std.Data.HashSet.Basic
 
 /-!
 # C++0 Function-Pointer & Stateless-Lambda `CallTable` Lowering (`Cpp.FnPtrLower`)

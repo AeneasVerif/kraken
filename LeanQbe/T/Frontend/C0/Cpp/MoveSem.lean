@@ -13,8 +13,8 @@ public import LeanQbe.T.Frontend.C0.Cpp.ClassRaii
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSemHelpers
 public import LeanQbe.T.Frontend.C0.Cpp.CopySem
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+import Std.Data.HashMap.Basic
+import Std.Data.HashSet.Basic
 
 /-!
 # Strictly Additive C++0 Move Semantics & Static Linear Ownership (`MoveSem`)

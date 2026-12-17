@@ -10,8 +10,8 @@ public import LeanQbe.T.Examples.Xed.Spec.Lex
 public import LeanQbe.T.Examples.Xed.Spec.PatTokParser
 public import LeanQbe.T.Examples.Xed.Spec.InstOpParser
 public import LeanQbe.T.Examples.Xed.Db.Types
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+public import Std.Data.HashMap.Basic
+public import Std.Data.HashSet.Basic
 
 /-!
 # Intel XED Post-Parse Lowering & Count Reconciliation (`Db/Lower.lean`)

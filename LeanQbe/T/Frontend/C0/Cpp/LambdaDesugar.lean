@@ -15,7 +15,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
 import LeanQbe.T.Frontend.C0.Cpp.AstMap
 import LeanQbe.T.Frontend.C0.Cpp.LambdaGeneric
 import Std.Data.HashMap
-public import Std.Data.HashSet
+import Std.Data.HashSet.Basic
 
 /-!
 # C++0 Closure, Generic & Stack-Capture Lambda Desugaring (`Cpp.LambdaDesugar`)

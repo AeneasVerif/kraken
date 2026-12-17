@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Frontend.Hare.Surface.Ast
 import LeanQbe.T.Frontend.LexKit
-public import Std.Data.HashSet
+import Std.Data.HashSet.Basic
 
 /-!
 # Official-Spec-Faithful Hare Surface Lexer (`Hare.Surface.Lexer`)

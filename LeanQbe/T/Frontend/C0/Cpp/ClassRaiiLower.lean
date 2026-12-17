@@ -13,7 +13,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.MultiTuMerge
 public import LeanQbe.T.Frontend.C0.Cpp.ConstRef
 public import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLowerHelpers
 import Std.Data.HashMap
-public import Std.Data.HashSet
+import Std.Data.HashSet.Basic
 
 /-!
 # C++0 Class, Register-Handle & SROA Lowering (`ClassRaiiLower`)

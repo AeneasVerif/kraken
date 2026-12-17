@@ -8,7 +8,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
 public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrep
 import Std.Data.HashMap
-public import Std.Data.HashSet
+import Std.Data.HashSet.Basic
 
 /-!
 # C++0 Reference ABI Classification & Method Finalization (`Cpp.ConstRefAlias`)

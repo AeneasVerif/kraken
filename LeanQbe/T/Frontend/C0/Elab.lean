@@ -1748,7 +1748,8 @@ private def emitMacroConstsLoop (ns : Name) (forceExpose : Bool) (lexOut : LexOu
           else match expandToksWithMacros lexOut.macros lexOut.funcMacros rawToks with
             | .error _ => pure emitted
             | .ok expToks =>
-              match parseConstExprToks expToks enumConsts tuTypedefs tuStructs tuUnions with
+              match parseConstExprToks expToks enumConsts
+                  tuTypedefs.toList tuStructs.toList tuUnions.toList with
               | .error _ => pure emitted
               | .ok expr =>
                 match inferExprType layoutEnv lookupConstVar lookupFn expr with

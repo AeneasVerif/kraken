@@ -10,8 +10,8 @@ public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
 public import LeanQbe.T.Frontend.C0.Cpp.ConstRef
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypesRaii
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+import Std.Data.HashMap.Basic
+import Std.Data.HashSet.Basic
 
 /-!
 # C++0 Value Templates (`optional`, `expected`, `span`), `TRY`, Range-`for` & `std::*` (`StdTypes`)
