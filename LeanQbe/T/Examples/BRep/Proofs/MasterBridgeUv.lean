@@ -17,9 +17,6 @@ public import LeanQbe.T.Examples.BRep.Spec.CertCheckV2
 public import LeanQbe.T.Examples.BRep.Proofs.MasterSoundness
 import LeanQbe.T.Examples.BRep.Proofs.UvArrangeMath
 import LeanQbe.T.Examples.Flint.Proofs.RealAlgebra
-import LeanQbe.T.Examples.Flint.Proofs.RealGrind
-import Init.Omega
-import Init.Grind
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -52,6 +49,34 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
+
+/-! ## 0. Pure-Kernel `Int` / `Nat` / `CReal` Helpers -/
+
+private local instance : Std.Associative (α := Int) (· + ·) := ⟨Int.add_assoc⟩
+private local instance : Std.Commutative (α := Int) (· + ·) := ⟨Int.add_comm⟩
+private local instance : Std.Associative (α := Int) (· * ·) := ⟨Int.mul_assoc⟩
+private local instance : Std.Commutative (α := Int) (· * ·) := ⟨Int.mul_comm⟩
+
+private theorem i_neg_sub (a b : Int) : -(a - b) = b - a := by
+  rw [Int.sub_eq_add_neg, Int.sub_eq_add_neg, Int.neg_add, Int.neg_neg, Int.add_comm]
+
+private theorem i_mul_neg_neg (a b : Int) : (-a) * (-b) = a * b := by
+  rw [Int.neg_mul, Int.mul_neg, Int.neg_neg]
+
+private theorem i_neg_lt_zero {a : Int} (h : 0 < a) : -a < 0 := by
+  have := Int.neg_lt_neg h; rwa [Int.neg_zero] at this
+
+private theorem i_min_of_lt {a b : Int} (h : a < b) : min a b = a :=
+  Int.min_eq_left (Int.le_of_lt h)
+
+private theorem i_max_of_lt {a b : Int} (h : a < b) : max a b = b :=
+  Int.max_eq_right (Int.le_of_lt h)
+
+private theorem i_min_rev_of_lt {a b : Int} (h : a < b) : min b a = a :=
+  Int.min_eq_right (Int.le_of_lt h)
+
+private theorem i_max_rev_of_lt {a b : Int} (h : a < b) : max b a = b :=
+  Int.max_eq_left (Int.le_of_lt h)
 
 /-! ## 1. Planar Rectangular UV Loops: Orientation, Area, Winding, & Zero-Crossing -/
 
@@ -97,9 +122,17 @@ public theorem uvRect_ccw_corners_pos {r : UvRect} (hr : r.Wf) :
     0 < orient2dDetInt r.umin r.vmax r.umin r.vmin r.umax r.vmin := by
   obtain ⟨hux, huy⟩ := hr
   have ha : 0 < (r.umax - r.umin) * (r.vmax - r.vmin) :=
-    Int.mul_pos (by omega : 0 < r.umax - r.umin) (by omega : 0 < r.vmax - r.vmin)
+    Int.mul_pos (Int.sub_pos.mpr hux) (Int.sub_pos.mpr huy)
   unfold orient2dDetInt
-  exact ⟨by grind, by grind, by grind, by grind⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · simpa only [Int.sub_self, Int.zero_mul, Int.sub_zero] using ha
+  · rw [Int.sub_self, Int.zero_mul, Int.zero_sub, ← Int.mul_neg, i_neg_sub, Int.mul_comm]
+    exact ha
+  · rw [Int.sub_self, Int.zero_mul, Int.sub_zero,
+      ← i_neg_sub r.umax r.umin, ← i_neg_sub r.vmax r.vmin, i_mul_neg_neg]
+    exact ha
+  · rw [Int.sub_self, Int.zero_mul, Int.zero_sub, ← Int.neg_mul, i_neg_sub, Int.mul_comm]
+    exact ha
 
 /-- All 4 corners of a CW `UvRect` hole loop have strictly negative `orient2dDetInt`. -/
 public theorem uvRect_cw_corners_neg {r : UvRect} (hr : r.Wf) :
@@ -108,10 +141,18 @@ public theorem uvRect_cw_corners_neg {r : UvRect} (hr : r.Wf) :
     orient2dDetInt r.umax r.vmax r.umax r.vmin r.umin r.vmin < 0 ∧
     orient2dDetInt r.umax r.vmin r.umin r.vmin r.umin r.vmax < 0 := by
   obtain ⟨hux, huy⟩ := hr
-  have ha : 0 < (r.umax - r.umin) * (r.vmax - r.vmin) :=
-    Int.mul_pos (by omega : 0 < r.umax - r.umin) (by omega : 0 < r.vmax - r.vmin)
+  have ha : -((r.umax - r.umin) * (r.vmax - r.vmin)) < 0 :=
+    i_neg_lt_zero (Int.mul_pos (Int.sub_pos.mpr hux) (Int.sub_pos.mpr huy))
   unfold orient2dDetInt
-  exact ⟨by grind, by grind, by grind, by grind⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [Int.sub_self, Int.zero_mul, Int.zero_sub, Int.mul_comm]; exact ha
+  · rw [Int.sub_self, Int.zero_mul, Int.sub_zero, ← i_neg_sub r.vmax r.vmin, Int.mul_neg]
+    exact ha
+  · rw [Int.sub_self, Int.zero_mul, Int.zero_sub,
+      ← i_neg_sub r.vmax r.vmin, ← i_neg_sub r.umax r.umin, i_mul_neg_neg, Int.mul_comm]
+    exact ha
+  · rw [Int.sub_self, Int.zero_mul, Int.sub_zero, ← i_neg_sub r.umax r.umin, Int.neg_mul]
+    exact ha
 
 /-- Twice-signed shoelace area of a CCW `UvRect` is strictly positive (`2 * W * H > 0`). -/
 public theorem uvRect_ccw_signedArea2_pos {r : UvRect} (hr : r.Wf) :
@@ -125,10 +166,12 @@ public theorem uvRect_ccw_signedArea2_pos {r : UvRect} (hr : r.Wf) :
       (r.umax * r.vmax - r.umax * r.vmin)) +
       (r.umax * r.vmax - r.umin * r.vmax)) +
       (r.umin * r.vmin - r.umin * r.vmax) = _
-    grind
+    rw [Int.two_mul, Int.add_mul, Int.sub_mul, Int.mul_sub, Int.mul_sub]
+    simp only [Int.zero_add, Int.sub_eq_add_neg, Int.neg_add, Int.neg_neg]
+    ac_rfl
   have ha : 0 < (r.umax - r.umin) * (r.vmax - r.vmin) :=
-    Int.mul_pos (by omega : 0 < r.umax - r.umin) (by omega : 0 < r.vmax - r.vmin)
-  exact ⟨hEq, by rw [hEq]; grind⟩
+    Int.mul_pos (Int.sub_pos.mpr hux) (Int.sub_pos.mpr huy)
+  exact ⟨hEq, by rw [hEq, Int.mul_assoc]; exact Int.mul_pos (by decide) ha⟩
 
 /-- Twice-signed shoelace area of a CW `UvRect` hole is strictly negative (`-2 * W * H < 0`). -/
 public theorem uvRect_cw_signedArea2_neg {r : UvRect} (hr : r.Wf) :
@@ -142,10 +185,12 @@ public theorem uvRect_cw_signedArea2_neg {r : UvRect} (hr : r.Wf) :
       (r.umin * r.vmax - r.umax * r.vmax)) +
       (r.umax * r.vmin - r.umax * r.vmax)) +
       (r.umax * r.vmin - r.umin * r.vmin) = _
-    grind
+    rw [Int.two_mul, Int.add_mul, Int.sub_mul, Int.mul_sub, Int.mul_sub]
+    simp only [Int.zero_add, Int.sub_eq_add_neg, Int.neg_add, Int.neg_neg]
+    ac_rfl
   have ha : 0 < (r.umax - r.umin) * (r.vmax - r.vmin) :=
-    Int.mul_pos (by omega : 0 < r.umax - r.umin) (by omega : 0 < r.vmax - r.vmin)
-  exact ⟨hEq, by rw [hEq]; grind⟩
+    Int.mul_pos (Int.sub_pos.mpr hux) (Int.sub_pos.mpr huy)
+  exact ⟨hEq, by rw [hEq, Int.mul_assoc]; exact i_neg_lt_zero (Int.mul_pos (by decide) ha)⟩
 
 private theorem uvRect_onBoundary_eval (px py : Int) (r : UvRect) :
     polyOnBoundary2D px py r.ccwXs r.ccwYs =
@@ -177,43 +222,50 @@ private theorem uvRect_winding_eval (px py : Int) (r : UvRect) :
 private theorem segContains2D_horiz_iff {px py x1 x2 y : Int} (hx : x1 < x2) :
     segContains2D px py x1 y x2 y = true ↔ py = y ∧ x1 ≤ px ∧ px ≤ x2 := by
   unfold segContains2D orient2dDetInt
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
-  have hne : x2 - x1 ≠ 0 := by omega
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
+    i_min_of_lt hx, i_max_of_lt hx, Int.min_self, Int.max_self]
   constructor
-  · rintro ⟨⟨⟨⟨hdet, hx1⟩, hx2⟩, hy1⟩, hy2⟩
-    refine ⟨by omega, by omega, by omega⟩
+  · rintro ⟨⟨⟨⟨_, hx1⟩, hx2⟩, hy1⟩, hy2⟩
+    exact ⟨Int.le_antisymm hy2 hy1, hx1, hx2⟩
   · rintro ⟨rfl, h1, h2⟩
-    refine ⟨⟨⟨⟨by grind, by omega⟩, by omega⟩, by omega⟩, by omega⟩
+    refine ⟨⟨⟨⟨?_, h1⟩, h2⟩, Int.le_refl _⟩, Int.le_refl _⟩
+    rw [Int.sub_self, Int.mul_zero, Int.zero_mul, Int.sub_self]
 
 private theorem segContains2D_horiz_rev_iff {px py x1 x2 y : Int} (hx : x1 < x2) :
     segContains2D px py x2 y x1 y = true ↔ py = y ∧ x1 ≤ px ∧ px ≤ x2 := by
   unfold segContains2D orient2dDetInt
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
+    i_min_rev_of_lt hx, i_max_rev_of_lt hx, Int.min_self, Int.max_self]
   constructor
-  · rintro ⟨⟨⟨⟨hdet, hx1⟩, hx2⟩, hy1⟩, hy2⟩
-    refine ⟨by omega, by omega, by omega⟩
+  · rintro ⟨⟨⟨⟨_, hx1⟩, hx2⟩, hy1⟩, hy2⟩
+    exact ⟨Int.le_antisymm hy2 hy1, hx1, hx2⟩
   · rintro ⟨rfl, h1, h2⟩
-    refine ⟨⟨⟨⟨by grind, by omega⟩, by omega⟩, by omega⟩, by omega⟩
+    refine ⟨⟨⟨⟨?_, h1⟩, h2⟩, Int.le_refl _⟩, Int.le_refl _⟩
+    rw [Int.sub_self, Int.mul_zero, Int.zero_mul, Int.sub_self]
 
 private theorem segContains2D_vert_iff {px py x y1 y2 : Int} (hy : y1 < y2) :
     segContains2D px py x y1 x y2 = true ↔ px = x ∧ y1 ≤ py ∧ py ≤ y2 := by
   unfold segContains2D orient2dDetInt
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
+    i_min_of_lt hy, i_max_of_lt hy, Int.min_self, Int.max_self]
   constructor
-  · rintro ⟨⟨⟨⟨hdet, hx1⟩, hx2⟩, hy1⟩, hy2⟩
-    refine ⟨by omega, by omega, by omega⟩
+  · rintro ⟨⟨⟨⟨_, hx1⟩, hx2⟩, hy1⟩, hy2⟩
+    exact ⟨Int.le_antisymm hx2 hx1, hy1, hy2⟩
   · rintro ⟨rfl, h1, h2⟩
-    refine ⟨⟨⟨⟨by grind, by omega⟩, by omega⟩, by omega⟩, by omega⟩
+    refine ⟨⟨⟨⟨?_, Int.le_refl _⟩, Int.le_refl _⟩, h1⟩, h2⟩
+    rw [Int.sub_self, Int.zero_mul, Int.mul_zero, Int.sub_self]
 
 private theorem segContains2D_vert_rev_iff {px py x y1 y2 : Int} (hy : y1 < y2) :
     segContains2D px py x y2 x y1 = true ↔ px = x ∧ y1 ≤ py ∧ py ≤ y2 := by
   unfold segContains2D orient2dDetInt
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
+    i_min_rev_of_lt hy, i_max_rev_of_lt hy, Int.min_self, Int.max_self]
   constructor
-  · rintro ⟨⟨⟨⟨hdet, hx1⟩, hx2⟩, hy1⟩, hy2⟩
-    refine ⟨by omega, by omega, by omega⟩
+  · rintro ⟨⟨⟨⟨_, hx1⟩, hx2⟩, hy1⟩, hy2⟩
+    exact ⟨Int.le_antisymm hx2 hx1, hy1, hy2⟩
   · rintro ⟨rfl, h1, h2⟩
-    refine ⟨⟨⟨⟨by grind, by omega⟩, by omega⟩, by omega⟩, by omega⟩
+    refine ⟨⟨⟨⟨?_, Int.le_refl _⟩, Int.le_refl _⟩, h1⟩, h2⟩
+    rw [Int.sub_self, Int.zero_mul, Int.mul_zero, Int.sub_self]
 
 /-- Exact `PointInFace.polyClassify2D = 1` (`INSIDE`) discharge for every interior point of a
 CCW `UvRect`! -/
@@ -222,42 +274,47 @@ public theorem uvRect_polyClassify2D_interior {r : UvRect} {px py : Int}
     polyOnBoundary2D px py r.ccwXs r.ccwYs = false ∧
     polyWinding2D px py r.ccwXs r.ccwYs = 1 ∧
     polyClassify2D px py r.ccwXs r.ccwYs = 1 := by
-  have hx : r.umin < r.umax := by omega
-  have hy : r.vmin < r.vmax := by omega
+  have hx : r.umin < r.umax := Int.lt_trans hx0 hx1
+  have hy : r.vmin < r.vmax := Int.lt_trans hy0 hy1
   have hnb : polyOnBoundary2D px py r.ccwXs r.ccwYs = false := by
     rw [uvRect_onBoundary_eval]
     have h1 : segContains2D px py r.umin r.vmin r.umax r.vmin = false :=
-      Bool.eq_false_iff.mpr fun h => by have := (segContains2D_horiz_iff hx).mp h; omega
+      Bool.eq_false_iff.mpr fun h =>
+        Int.ne_of_gt hy0 ((segContains2D_horiz_iff hx).mp h).1
     have h2 : segContains2D px py r.umax r.vmin r.umax r.vmax = false :=
-      Bool.eq_false_iff.mpr fun h => by have := (segContains2D_vert_iff hy).mp h; omega
+      Bool.eq_false_iff.mpr fun h =>
+        Int.ne_of_lt hx1 ((segContains2D_vert_iff hy).mp h).1
     have h3 : segContains2D px py r.umax r.vmax r.umin r.vmax = false :=
-      Bool.eq_false_iff.mpr fun h => by have := (segContains2D_horiz_rev_iff hx).mp h; omega
+      Bool.eq_false_iff.mpr fun h =>
+        Int.ne_of_lt hy1 ((segContains2D_horiz_rev_iff hx).mp h).1
     have h4 : segContains2D px py r.umin r.vmax r.umin r.vmin = false :=
-      Bool.eq_false_iff.mpr fun h => by have := (segContains2D_vert_rev_iff hy).mp h; omega
+      Bool.eq_false_iff.mpr fun h =>
+        Int.ne_of_gt hx0 ((segContains2D_vert_rev_iff hy).mp h).1
     rw [h1, h2, h3, h4]; rfl
   have hwn : polyWinding2D px py r.ccwXs r.ccwYs = 1 := by
     rw [uvRect_winding_eval]
     have hw0 : windingStep2D px py r.umin r.vmin r.umax r.vmin = 0 := by
-      unfold windingStep2D; simp [show r.vmin ≤ py by omega, show ¬ r.vmin > py by omega]
+      unfold windingStep2D
+      simp [Int.le_of_lt hy0, Int.not_lt.mpr (Int.le_of_lt hy0)]
     have hd1 : 0 < orient2dDetInt r.umax r.vmin r.umax r.vmax px py := by
       unfold orient2dDetInt
-      have hp := Int.mul_pos (by omega : 0 < r.vmax - r.vmin) (by omega : 0 < r.umax - px)
-      grind
+      have hp := Int.mul_pos (Int.sub_pos.mpr hy) (Int.sub_pos.mpr hx1)
+      simpa only [Int.sub_self, Int.zero_mul, Int.zero_sub, ← Int.mul_neg, i_neg_sub] using hp
     have hw1 : windingStep2D px py r.umax r.vmin r.umax r.vmax = 1 := by
       unfold windingStep2D intSign
-      simp only [show r.vmin ≤ py by omega, show r.vmax > py by omega,
-        show orient2dDetInt r.umax r.vmin r.umax r.vmax px py > 0 from hd1, ↓reduceIte]
+      simp only [Int.le_of_lt hy0, hy1, hd1, ↓reduceIte]
       decide
     have hw2 : windingStep2D px py r.umax r.vmax r.umin r.vmax = 0 := by
-      unfold windingStep2D; simp [show ¬ r.vmax ≤ py by omega]
+      unfold windingStep2D
+      simp [Int.not_le.mpr hy1]
     have hd3 : 0 < orient2dDetInt r.umin r.vmax r.umin r.vmin px py := by
       unfold orient2dDetInt
-      have hp := Int.mul_pos (by omega : 0 < r.vmax - r.vmin) (by omega : 0 < px - r.umin)
-      grind
+      have hp := Int.mul_pos (Int.sub_pos.mpr hy) (Int.sub_pos.mpr hx0)
+      rw [Int.sub_self, Int.zero_mul, Int.zero_sub, ← Int.neg_mul, i_neg_sub]
+      exact hp
     have hw3 : windingStep2D px py r.umin r.vmax r.umin r.vmin = 0 := by
       unfold windingStep2D intSign
-      simp only [show ¬ r.vmax ≤ py by omega, show r.vmin ≤ py by omega,
-        show orient2dDetInt r.umin r.vmax r.umin r.vmin px py > 0 from hd3, ↓reduceIte]
+      simp only [Int.not_le.mpr hy1, Int.le_of_lt hy0, hd3, ↓reduceIte]
       decide
     rw [hw0, hw1, hw2, hw3]; decide
   refine ⟨hnb, hwn, ?_⟩
@@ -277,10 +334,10 @@ public theorem uvRect_hole_verts_inside_outer {hole outer : UvRect}
   obtain ⟨hu0, hu1, hv0, hv1⟩ := hin
   obtain ⟨hwu, hwv⟩ := hw
   exact
-    ⟨(uvRect_polyClassify2D_interior hu0 (by omega) hv0 (by omega)).2.2,
-     (uvRect_polyClassify2D_interior (by omega) hu1 hv0 (by omega)).2.2,
-     (uvRect_polyClassify2D_interior (by omega) hu1 (by omega) hv1).2.2,
-     (uvRect_polyClassify2D_interior hu0 (by omega) (by omega) hv1).2.2⟩
+    ⟨(uvRect_polyClassify2D_interior hu0 (Int.lt_trans hwu hu1) hv0 (Int.lt_trans hwv hv1)).2.2,
+     (uvRect_polyClassify2D_interior (Int.lt_trans hu0 hwu) hu1 hv0 (Int.lt_trans hwv hv1)).2.2,
+     (uvRect_polyClassify2D_interior (Int.lt_trans hu0 hwu) hu1 (Int.lt_trans hv0 hwv) hv1).2.2,
+     (uvRect_polyClassify2D_interior hu0 (Int.lt_trans hwu hu1) (Int.lt_trans hv0 hwv) hv1).2.2⟩
 
 /-- Exact 2D segment in `ℤ²`. -/
 public structure Seg2D where
@@ -323,22 +380,28 @@ public theorem uvRect_edges_noSelfCross {r : UvRect} (hr : r.Wf) : r.NoSelfCross
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro px py h1 h2; dsimp only [Seg2D.Contains] at h1 h2
     have a := (segContains2D_horiz_iff hux).mp h1
-    have b := (segContains2D_horiz_rev_iff hux).mp h2; omega
+    have b := (segContains2D_horiz_rev_iff hux).mp h2
+    exact Int.ne_of_lt huy (a.1.symm.trans b.1)
   · intro px py h1 h2; dsimp only [Seg2D.Contains] at h1 h2
     have a := (segContains2D_vert_iff huy).mp h1
-    have b := (segContains2D_vert_rev_iff huy).mp h2; omega
+    have b := (segContains2D_vert_rev_iff huy).mp h2
+    exact Int.ne_of_gt hux (a.1.symm.trans b.1)
   · intro px py h1 h2; dsimp only [Seg2D.Contains] at h1 h2
     have a := (segContains2D_horiz_iff hux).mp h1
-    have b := (segContains2D_vert_iff huy).mp h2; exact ⟨by omega, by omega⟩
+    have b := (segContains2D_vert_iff huy).mp h2
+    exact ⟨b.1, a.1⟩
   · intro px py h1 h2; dsimp only [Seg2D.Contains] at h1 h2
     have a := (segContains2D_vert_iff huy).mp h1
-    have b := (segContains2D_horiz_rev_iff hux).mp h2; exact ⟨by omega, by omega⟩
+    have b := (segContains2D_horiz_rev_iff hux).mp h2
+    exact ⟨a.1, b.1⟩
   · intro px py h1 h2; dsimp only [Seg2D.Contains] at h1 h2
     have a := (segContains2D_horiz_rev_iff hux).mp h1
-    have b := (segContains2D_vert_rev_iff huy).mp h2; exact ⟨by omega, by omega⟩
+    have b := (segContains2D_vert_rev_iff huy).mp h2
+    exact ⟨b.1, a.1⟩
   · intro px py h1 h2; dsimp only [Seg2D.Contains] at h1 h2
     have a := (segContains2D_vert_rev_iff huy).mp h1
-    have b := (segContains2D_horiz_iff hux).mp h2; exact ⟨by omega, by omega⟩
+    have b := (segContains2D_horiz_iff hux).mp h2
+    exact ⟨a.1, b.1⟩
 
 /-- **Outer-Hole Zero-Crossing (`noCrossOk`) Discharge:** every edge of a strictly nested inner
 hole rectangle is strictly disjoint from every edge of its outer rectangle! -/
@@ -353,37 +416,53 @@ public theorem uvRect_hole_outer_noCross {hole outer : UvRect}
   rcases heH with rfl | rfl | rfl | rfl <;> rcases heO with rfl | rfl | rfl | rfl <;>
     dsimp only [Seg2D.Contains] at h1 h2
   · have a := (segContains2D_horiz_iff hhu).mp h1
-    have b := (segContains2D_horiz_iff hou).mp h2; omega
+    have b := (segContains2D_horiz_iff hou).mp h2
+    exact Int.ne_of_gt hv0 (a.1.symm.trans b.1)
   · have a := (segContains2D_horiz_iff hhu).mp h1
-    have b := (segContains2D_vert_iff hov).mp h2; omega
+    have b := (segContains2D_vert_iff hov).mp h2
+    exact Int.not_le.mpr hu1 (b.1 ▸ a.2.2)
   · have a := (segContains2D_horiz_iff hhu).mp h1
-    have b := (segContains2D_horiz_rev_iff hou).mp h2; omega
+    have b := (segContains2D_horiz_rev_iff hou).mp h2
+    exact Int.ne_of_lt (Int.lt_trans hhv hv1) (a.1.symm.trans b.1)
   · have a := (segContains2D_horiz_iff hhu).mp h1
-    have b := (segContains2D_vert_rev_iff hov).mp h2; omega
+    have b := (segContains2D_vert_rev_iff hov).mp h2
+    exact Int.not_le.mpr hu0 (b.1 ▸ a.2.1)
   · have a := (segContains2D_vert_iff hhv).mp h1
-    have b := (segContains2D_horiz_iff hou).mp h2; omega
+    have b := (segContains2D_horiz_iff hou).mp h2
+    exact Int.not_le.mpr hv0 (b.1 ▸ a.2.1)
   · have a := (segContains2D_vert_iff hhv).mp h1
-    have b := (segContains2D_vert_iff hov).mp h2; omega
+    have b := (segContains2D_vert_iff hov).mp h2
+    exact Int.ne_of_lt hu1 (a.1.symm.trans b.1)
   · have a := (segContains2D_vert_iff hhv).mp h1
-    have b := (segContains2D_horiz_rev_iff hou).mp h2; omega
+    have b := (segContains2D_horiz_rev_iff hou).mp h2
+    exact Int.not_le.mpr hv1 (b.1 ▸ a.2.2)
   · have a := (segContains2D_vert_iff hhv).mp h1
-    have b := (segContains2D_vert_rev_iff hov).mp h2; omega
+    have b := (segContains2D_vert_rev_iff hov).mp h2
+    exact Int.ne_of_gt (Int.lt_trans hu0 hhu) (a.1.symm.trans b.1)
   · have a := (segContains2D_horiz_rev_iff hhu).mp h1
-    have b := (segContains2D_horiz_iff hou).mp h2; omega
+    have b := (segContains2D_horiz_iff hou).mp h2
+    exact Int.ne_of_gt (Int.lt_trans hv0 hhv) (a.1.symm.trans b.1)
   · have a := (segContains2D_horiz_rev_iff hhu).mp h1
-    have b := (segContains2D_vert_iff hov).mp h2; omega
+    have b := (segContains2D_vert_iff hov).mp h2
+    exact Int.not_le.mpr hu1 (b.1 ▸ a.2.2)
   · have a := (segContains2D_horiz_rev_iff hhu).mp h1
-    have b := (segContains2D_horiz_rev_iff hou).mp h2; omega
+    have b := (segContains2D_horiz_rev_iff hou).mp h2
+    exact Int.ne_of_lt hv1 (a.1.symm.trans b.1)
   · have a := (segContains2D_horiz_rev_iff hhu).mp h1
-    have b := (segContains2D_vert_rev_iff hov).mp h2; omega
+    have b := (segContains2D_vert_rev_iff hov).mp h2
+    exact Int.not_le.mpr hu0 (b.1 ▸ a.2.1)
   · have a := (segContains2D_vert_rev_iff hhv).mp h1
-    have b := (segContains2D_horiz_iff hou).mp h2; omega
+    have b := (segContains2D_horiz_iff hou).mp h2
+    exact Int.not_le.mpr hv0 (b.1 ▸ a.2.1)
   · have a := (segContains2D_vert_rev_iff hhv).mp h1
-    have b := (segContains2D_vert_iff hov).mp h2; omega
+    have b := (segContains2D_vert_iff hov).mp h2
+    exact Int.ne_of_lt (Int.lt_trans hhu hu1) (a.1.symm.trans b.1)
   · have a := (segContains2D_vert_rev_iff hhv).mp h1
-    have b := (segContains2D_horiz_rev_iff hou).mp h2; omega
+    have b := (segContains2D_horiz_rev_iff hou).mp h2
+    exact Int.not_le.mpr hv1 (b.1 ▸ a.2.2)
   · have a := (segContains2D_vert_rev_iff hhv).mp h1
-    have b := (segContains2D_vert_rev_iff hov).mp h2; omega
+    have b := (segContains2D_vert_rev_iff hov).mp h2
+    exact Int.ne_of_gt hu0 (a.1.symm.trans b.1)
 
 /-! ## 2. `DcelTwinsValid`, `FaceNestingValid`, & `exportLoopValid` Discharges -/
 
@@ -516,11 +595,12 @@ private theorem mkPlanarHoleLoops_getElem (fid firstHe : Nat) (cs : List Nat)
       have hc3 : 3 ≤ c := hge c (by simp)
       refine ⟨trivial, ?_, trivial, trivial, trivial⟩
       simp only [show (0#32 &&& 1#32) = 0#32 by decide, ne_eq, not_true_eq_false, ↓reduceIte]
-      omega
+      exact hc3
     | succ j =>
       simp only [mkPlanarHoleLoops, List.getElem_cons_succ, List.take_succ_cons]
       have hj : j < (mkPlanarHoleLoops fid (firstHe + c) rest).length := by
-        simp only [mkPlanarHoleLoops, List.length_cons] at hi; omega
+        simp only [mkPlanarHoleLoops, List.length_cons] at hi
+        exact Nat.lt_of_succ_lt_succ hi
       have hrec := ih (firstHe + c) (fun x hx => hge x (by simp [hx])) j hj
       refine ⟨hrec.1, hrec.2.1, hrec.2.2.1, hrec.2.2.2.1, ?_⟩
       rw [hrec.2.2.2.2]
@@ -528,7 +608,7 @@ private theorem mkPlanarHoleLoops_getElem (fid firstHe : Nat) (cs : List Nat)
         firstHe + uvLoopEdgeSum ([_] ++ (mkPlanarHoleLoops fid (firstHe + c) rest).take j)
       rw [uvLoopEdgeSum_append]
       simp only [uvLoopEdgeSum, List.foldl_cons, List.foldl_nil, Nat.zero_add]
-      omega
+      exact Nat.add_assoc firstHe c _
 
 /-- **Planar Face + Arbitrary `k` Holes `FaceNestingValid` Discharge:** any CCW outer polygon
 (`outerEdges ≥ 3`) with any list of CW hole polygons (`≥ 3` edges each) satisfies
@@ -548,7 +628,8 @@ public theorem faceNestingValid_planar_with_holes (faceId outerEdges : Nat) (hol
     rw [uvLoopEdgeSum_append, uvLoopEdgeSum_holes]
     simp [uvLoopEdgeSum, mkPlanarOuterLoop]
   refine ⟨by simp, ?_, hSum, hEdgeSum, ?_, 0, by simp, rfl, rfl, ?_⟩
-  · simp only [List.length_cons, mkPlanarHoleLoops_length]; omega
+  · simp only [List.length_cons, mkPlanarHoleLoops_length]
+    rwa [Nat.add_comm] at hLen
   · intro i hi
     cases i with
     | zero =>
@@ -556,11 +637,11 @@ public theorem faceNestingValid_planar_with_holes (faceId outerEdges : Nat) (hol
         List.foldl_nil, UvLoopDescModel.minEdges, uvLoopCurvedFlag]
       refine ⟨trivial, ?_, trivial⟩
       simp only [show (0#32 &&& 1#32) = 0#32 by decide, ne_eq, not_true_eq_false, ↓reduceIte]
-      omega
+      exact hOuter
     | succ j =>
       simp only [List.getElem_cons_succ, List.take_succ_cons]
       have hj : j < (mkPlanarHoleLoops faceId outerEdges holeCnts).length := by
-        simp only [List.length_cons] at hi; omega
+        simp only [List.length_cons] at hi; exact Nat.lt_of_succ_lt_succ hi
       have hrec := mkPlanarHoleLoops_getElem faceId outerEdges holeCnts hHoles j hj
       refine ⟨hrec.1, hrec.2.1, ?_⟩
       rw [hrec.2.2.2.2]
@@ -575,7 +656,7 @@ public theorem faceNestingValid_planar_with_holes (faceId outerEdges : Nat) (hol
     | succ j =>
       simp only [List.getElem_cons_succ]
       have hj : j < (mkPlanarHoleLoops faceId outerEdges holeCnts).length := by
-        simp only [List.length_cons] at hi; omega
+        simp only [List.length_cons] at hi; exact Nat.lt_of_succ_lt_succ hi
       have hrec := mkPlanarHoleLoops_getElem faceId outerEdges holeCnts hHoles j hj
       exact ⟨hrec.2.2.1, hrec.2.2.2.1⟩
 
@@ -609,13 +690,14 @@ public theorem faceNestingValid_curved_two_arc (faceId edgeCnt : Nat)
     0, by simp, rfl, rfl, ?_⟩
   · intro i hi
     simp only [List.length_singleton] at hi
-    have hi0 : i = 0 := by omega
+    have hi0 : i = 0 := Nat.lt_one_iff.mp hi
     subst hi0
     simp only [List.getElem_cons_zero, mkCurvedOuterLoop_minEdges, List.take_zero, uvLoopEdgeSum,
       List.foldl_nil]
     exact ⟨rfl, hGe, rfl⟩
   · intro i hi hne
-    simp only [List.length_singleton] at hi; omega
+    simp only [List.length_singleton] at hi
+    exact absurd (Nat.lt_one_iff.mp hi) hne
 
 /-- Planar `exportLoopValid` discharge (`surfKind = 1`, `nSegs ≥ 3`). -/
 public theorem exportLoopValid_planar {nSegs isOuter flags : Nat}
@@ -629,8 +711,9 @@ public theorem exportLoopValid_curved_two_arc {surfKind nSegs isOuter flags : Na
     (hSk : 2 ≤ surfKind) (hSegs : 2 ≤ nSegs) (hOut : isOuter ≤ 1) :
     exportLoopValid ⟨surfKind, nSegs, isOuter, flags⟩ := by
   unfold exportLoopValid; dsimp only
-  refine ⟨hOut, by omega, ?_⟩
-  simp only [show surfKind ≠ 1 by omega, ↓reduceIte]
+  refine ⟨hOut, Nat.ne_of_gt (Nat.lt_of_lt_of_le (by decide : 0 < 2) hSk), ?_⟩
+  simp only [show surfKind ≠ 1 from Nat.ne_of_gt (Nat.lt_of_lt_of_le (by decide : 1 < 2) hSk),
+    ↓reduceIte]
   exact hSegs
 
 /-- Project any `UvLoopDescModel` from a `FaceNestingValid` face to an `ExportLoopModel`
@@ -652,7 +735,7 @@ public theorem exportLoopValid_of_faceNestingValid {loops : List UvLoopDescModel
   have hL := hNest.2.2.2.2.1 i hi
   unfold exportLoopValid exportLoopOfUvLoop
   dsimp only
-  refine ⟨by split <;> omega, hSkPos, ?_⟩
+  refine ⟨by split <;> decide, hSkPos, ?_⟩
   by_cases hPl : surfKind = 1
   · simp only [hPl, ↓reduceIte]
     have hCurv := hKindMatch (loops[i]'hi) (List.getElem_mem hi) hPl
@@ -663,7 +746,9 @@ public theorem exportLoopValid_of_faceNestingValid {loops : List UvLoopDescModel
   · simp only [hPl, ↓reduceIte]
     have hMin := hL.2.1
     unfold UvLoopDescModel.minEdges at hMin
-    split at hMin <;> omega
+    split at hMin
+    · exact hMin
+    · exact Nat.le_trans (by decide : 2 ≤ 3) hMin
 
 /-! ## 3. Certified `UvFaceCoverCertOk` & `DisjointSheetMapCertOk` Constructors -/
 
@@ -862,7 +947,8 @@ private theorem buildFaceMapEntriesAux_entry (op : BoolOp) (acc : Nat)
     | succ j' =>
       have hj' : j' < (buildFaceMapEntriesAux op
           (acc + (faceKeptBool op s.originShell s.inOther).toNat) rest).length := by
-        simp only [buildFaceMapEntriesAux, List.length_cons] at hj; omega
+        simp only [buildFaceMapEntriesAux, List.length_cons] at hj
+        exact Nat.lt_of_succ_lt_succ hj
       have hrec := ih (acc + (faceKeptBool op s.originShell s.inOther).toNat) j' hj'
       simp only [buildFaceMapEntriesAux, List.getElem_cons_succ, List.take_succ_cons]
       refine ⟨hrec.1, hrec.2.1, hrec.2.2.1, hrec.2.2.2.1, hrec.2.2.2.2.1, hrec.2.2.2.2.2.1,
@@ -874,7 +960,7 @@ private theorem buildFaceMapEntriesAux_entry (op : BoolOp) (acc : Nat)
           Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
       · simp only [Bool.toNat_true, List.filter_cons, show (1 == 1) = true by decide,
           ↓reduceIte, List.length_cons]
-        omega
+        rw [Nat.add_assoc, Nat.add_comm 1]
 
 /-- Every entry emitted by `buildFaceMapEntries` is backed by both `FaceNestingValid` AND
 `UvNoCrossCert.Holds` on its originating `CertifiedUvFaceSpec`, and preserves `inOther`! -/
@@ -910,7 +996,8 @@ public theorem buildFaceMapEntries_backed_by_certs (op : BoolOp)
         exact ⟨trivial, trivial, trivial, trivial, uvNoCrossCert_okBit_eq_one s.noCrossCert,
           s.hNesting, uvNoCrossCert_holds s.noCrossCert⟩
       | succ j' =>
-        have hjR : j' < rest.length := by simp only [List.length_cons] at hj; omega
+        have hjR : j' < rest.length := by
+          simp only [List.length_cons] at hj; exact Nat.lt_of_succ_lt_succ hj
         simpa only [buildFaceMapEntriesAux, List.getElem_cons_succ] using
           ih (acc + (faceKeptBool op s.originShell s.inOther).toNat) j' hjR
   exact ⟨buildFaceMapEntriesAux_length op 0 specs, fun j hj => hAux 0 specs j hj⟩
@@ -962,7 +1049,7 @@ public theorem disjointSheetMapCertOk_separatedPair (op : BoolOp) :
     match j with
     | 0 => simp [separatedPairSheetMap, boolOpCode, regOpBitBool]
     | 1 => simp [separatedPairSheetMap, boolOpCode, regOpBitBool]
-    | _ + 2 => omega
+    | _ + 2 => exact absurd (Nat.lt_of_succ_lt_succ (Nat.lt_of_succ_lt_succ hj)) (Nat.not_lt_zero _)
   | inter =>
     refine ⟨by decide, by decide, by decide, by decide, by decide, by decide,
       ⟨⟨0, 0, 0, 0, 0, 0, 1, 0⟩, by simp [separatedPairSheetMap], rfl⟩, fun j hj => ?_⟩
@@ -970,7 +1057,7 @@ public theorem disjointSheetMapCertOk_separatedPair (op : BoolOp) :
     match j with
     | 0 => simp [separatedPairSheetMap, boolOpCode, regOpBitBool]
     | 1 => simp [separatedPairSheetMap, boolOpCode, regOpBitBool]
-    | _ + 2 => omega
+    | _ + 2 => exact absurd (Nat.lt_of_succ_lt_succ (Nat.lt_of_succ_lt_succ hj)) (Nat.not_lt_zero _)
   | diff =>
     refine ⟨by decide, by decide, by decide, by decide, by decide, by decide,
       ⟨⟨0, 0, 0, 1, 0, 0, 1, 1⟩, by simp [separatedPairSheetMap], rfl⟩, fun j hj => ?_⟩
@@ -978,7 +1065,7 @@ public theorem disjointSheetMapCertOk_separatedPair (op : BoolOp) :
     match j with
     | 0 => simp [separatedPairSheetMap, boolOpCode, regOpBitBool]
     | 1 => simp [separatedPairSheetMap, boolOpCode, regOpBitBool]
-    | _ + 2 => omega
+    | _ + 2 => exact absurd (Nat.lt_of_succ_lt_succ (Nat.lt_of_succ_lt_succ hj)) (Nat.not_lt_zero _)
 
 /-! ## 4. Concrete Non-Trivial L3 Hilbert Nullstellensatz Witnesses -/
 
@@ -1021,8 +1108,8 @@ public theorem evalMpolyR3_planePolyX0 (p : Pt3) :
   simp only [List.foldl_cons, List.foldl_nil, evalMonomialCAux, realEnvN,
     caComplexPow, CComplex.cMul, CComplex.cAdd]
   have h1 : CReal.ofRat (1 : Int) = 1 := rfl
-  rw [h1]
-  constructor <;> intro h <;> grind
+  simp only [h1, CReal.mul_zero, CReal.zero_mul, CReal.mul_one, CReal.one_mul,
+    CReal.add_zero, CReal.zero_add, CReal.sub_zero]
 
 public theorem evalMpolyR3_planePolyX2 (p : Pt3) :
     ZeroLocusR3 planePolyX2 p ↔ p.1 = CReal.ofRat 2 := by
@@ -1033,8 +1120,9 @@ public theorem evalMpolyR3_planePolyX2 (p : Pt3) :
   have hm2 : CReal.ofRat (-2 : Int) = -(CReal.ofRat 2) := by
     change CReal.ofRat (-2 : Rat) = -(CReal.ofRat 2)
     rw [CReal.ofRat_neg]
-  rw [h1, hm2]
-  constructor <;> intro h <;> grind
+  simp only [h1, hm2, CReal.mul_zero, CReal.zero_mul, CReal.mul_one, CReal.one_mul,
+    CReal.add_zero, CReal.zero_add, CReal.sub_zero]
+  rw [← CReal.sub_eq_add_neg, CReal.sub_eq_zero_iff]
 
 /-- Construct a genuine `L3DisjointCertItem` for ANY two face patches `S1 ⊆ {x = 0}` and
 `S2 ⊆ {x = 2}`! -/
