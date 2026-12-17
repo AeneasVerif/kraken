@@ -21,6 +21,7 @@ import LeanQbe.T.WPLemmas
 import Kraken.Separation
 import Init.Omega
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 
 /-!
 # `NumOpt.Slvs.Proofs.KrawczykCheckBallWp`: FrameCalc V2.8 WPs for 8 New Pure-GPR Ball Primitives
@@ -52,6 +53,7 @@ open LeanQbe.T.Examples.NumOpt.Slvs.Src.KrawczykCheck
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Specs
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 
 /-! ## 1. Private BitVec & Separation Helpers for Extended `SlvsBall` Primitives -/
 
@@ -94,18 +96,6 @@ private theorem slvs_bv32_setWidth64_toInt (r : BitVec 32) :
     simpa [hN, Int.ofNat_eq_natCast] using h
   exact ⟨hI, hN⟩
 
-private theorem slvs_bv64_abs_toNat (x : BitVec 64) (_hx : x.toInt.natAbs < 2 ^ 63) :
-    (if x.toInt < 0 then 0#64 - x else x).toNat = x.toInt.natAbs := by
-  have h263 : (2 ^ 63 : Nat) = 9223372036854775808 := by decide
-  have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
-  have hxt := BitVec.toInt_eq_toNat_cond x
-  have hlt := x.isLt
-  by_cases hneg : x.toInt < 0
-  · rw [ite_eq_left hneg, BitVec.zero_sub, BitVec.toNat_neg]
-    have hpos : 0 < x.toNat := by split at hxt <;> omega
-    rw [Nat.mod_eq_of_lt (by omega)]; split at hxt <;> omega
-  · rw [ite_eq_right hneg]; split at hxt <;> omega
-
 private theorem slvs_bv64_clz_props {x : BitVec 64} (hne : x ≠ 0#64) :
     let k := 63 - x.clz.toNat
     x.clz.toNat ≤ 63 ∧ 2 ^ k ≤ x.toNat ∧ x.toNat < 2 ^ (k + 1) := by
@@ -117,23 +107,6 @@ private theorem slvs_bv64_clz_props {x : BitVec 64} (hne : x ≠ 0#64) :
   refine ⟨by omega, ?_, ?_⟩
   · rw [hkEq]; exact (Nat.le_log2 hxpos).mp (Nat.le_refl _)
   · rw [hkEq]; exact (Nat.log2_lt hxpos).mp (Nat.lt_succ_self _)
-
-private theorem slvs_bv64_pow2_sub1_mask {s : BitVec 64} (hs : s.toNat < 64) :
-    ((1#64 <<< s) - 1#64).toNat = 2 ^ s.toNat - 1 := by
-  have hpow : 2 ^ s.toNat < 2 ^ 64 := Nat.pow_lt_pow_right (by decide) hs
-  have hpos : 0 < 2 ^ s.toNat := Nat.two_pow_pos s.toNat
-  have hsh : (1#64 <<< s).toNat = 2 ^ s.toNat := by
-    rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, show (1#64 : BitVec 64).toNat = 1 from rfl,
-      Nat.shiftLeft_eq, Nat.one_mul, Nat.mod_eq_of_lt hpow]
-  rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hsh]; show 1 ≤ 2 ^ s.toNat; omega), hsh]; rfl
-
-private theorem slvs_bv64_and_mask_toNat (x : BitVec 64) {s : BitVec 64} (hs : s.toNat < 64) :
-    (x &&& ((1#64 <<< s) - 1#64)).toNat = x.toNat % 2 ^ s.toNat := by
-  rw [BitVec.toNat_and, slvs_bv64_pow2_sub1_mask hs, Nat.and_two_pow_sub_one_eq_mod]
-
-private theorem slvs_bv64_ushr_toNat (x s : BitVec 64) :
-    (x >>> s).toNat = x.toNat / 2 ^ s.toNat := by
-  rw [BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
 private theorem slvs_umul128_eq (a b : BitVec 64) :
     (BitVec.ofNat 64 (a.toNat * b.toNat / 2 ^ 64)).toNat * 2 ^ 64 + (a * b).toNat =

@@ -132,12 +132,6 @@ private theorem f64_one_bits_sound :
   have hpos : (0 : Rat) < (2 : Rat) ^ 52 := Rat.pow_pos (by decide)
   rw [Rat.div_def, Rat.mul_inv_cancel _ (Rat.ne_of_gt hpos)]
 
-private theorem bv32_setWidth64_toNat_tb (r : BitVec 32) : (r.setWidth 64).toNat = r.toNat := by
-  have hr := r.isLt
-  have h232 : (2 ^ 32 : Nat) = 4294967296 := by decide
-  have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-
 private theorem fb64_wf_exp_bound {w : Fb64Word} (hwf : w.Wf) (hfin : w.rad_m ≠ fb64IndetRad) :
     Int.ofNat (w.exp.signExtend 64).toInt.natAbs ≤ 2 ^ 40 ∧
     (w.exp.signExtend 64).toInt = w.exp.toInt ∧
@@ -198,7 +192,7 @@ theorem slvs2_ball_err_from_abs_wp (Γ : Env)
                       refine ⟨_, hldE, ?_⟩
                       have huN : (amBV + wa.rad_m.setWidth 64).toNat =
                           wa.mid_m.toInt.natAbs + wa.rad_m.toNat := by
-                        have hrN := bv32_setWidth64_toNat_tb wa.rad_m
+                        have hrN := bv32_setWidth64_toNat wa.rad_m
                         have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
                         have h260 : (2 ^ 60 : Nat) = 1152921504606846976 := by decide
                         have h230 : (2 ^ 30 : Nat) = 1073741824 := by decide

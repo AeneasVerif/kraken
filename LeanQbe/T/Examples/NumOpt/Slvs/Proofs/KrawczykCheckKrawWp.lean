@@ -22,6 +22,7 @@ import LeanQbe.T.WPLemmas
 import Kraken.Separation
 import Init.Omega
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 
 /-!
 # `NumOpt.Slvs.Proofs.KrawczykCheckKrawWp`: FrameCalc V2.8 WPs for Krawczyk & Neumann Loops
@@ -53,6 +54,7 @@ open LeanQbe.T.Examples.NumOpt.Slvs.Proofs
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Specs
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 
 /-! ## 1. Private Join, Prefix-Sum, Pointer, Scratch-Memory & Ball Helpers -/
 
@@ -262,14 +264,6 @@ private theorem fb64_add_indet_right {wa wb w : Fb64Word}
   have h := hadd x0 (z - x0) (fb64_encloses_endpoints wa).1 (Or.inl hb)
   rwa [show x0 + (z - x0) = z by grind] at h
 
-private theorem bv32_setWidth64_ofNat (n : Nat) (hn : n < 2 ^ 32) :
-    (BitVec.ofNat 32 n).setWidth 64 = BitVec.ofNat 64 n := by
-  have h232 : (2 ^ 32 : Nat) = 4294967296 := by decide
-  have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-
 private theorem bv64_align8_4x (n : Nat) (hn : n ≤ 65536) :
     ((4 * (BitVec.ofNat 32 n).setWidth 64 + 7) &&& ~~~7) =
       BitVec.ofNat 64 (slvs1Align8 (4 * n)) := by
@@ -280,29 +274,6 @@ private theorem bv64_align8_4x (n : Nat) (hn : n ≤ 65536) :
       Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
   have h := slvs1Align8_bv_eq ((4 : BitVec 64) * (BitVec.ofNat 32 n).setWidth 64) (by omega)
   rw [h4n] at h; exact h
-
-private theorem bv64_rmat_off (nn nc al8 nv me : Nat) (row k : BitVec 64) :
-    64#64 + 16#64 * BitVec.ofNat 64 nn + 8#64 * BitVec.ofNat 64 nc +
-      2#64 * BitVec.ofNat 64 (al8 * 8) + 8#64 * BitVec.ofNat 64 nv +
-      8#64 * BitVec.ofNat 64 me + 8#64 * (row * BitVec.ofNat 64 me + k) =
-      BitVec.ofNat 64 (8 * (8 + 2 * nn + nc + 2 * al8 + nv + me +
-        (row.toNat * me + k.toNat))) := by
-  apply BitVec.eq_of_toNat_eq; c0_grind
-
-private theorem bv64_brad_off (nn nc al8 nv : Nat) (idx : BitVec 64) :
-    64#64 + 16#64 * BitVec.ofNat 64 nn + 8#64 * BitVec.ofNat 64 nc +
-      2#64 * BitVec.ofNat 64 (al8 * 8) + 8#64 * BitVec.ofNat 64 nv + 8#64 * idx =
-      BitVec.ofNat 64 (8 * (8 + 2 * nn + nc + 2 * al8 + nv + idx.toNat)) := by
-  apply BitVec.eq_of_toNat_eq; c0_grind
-
-private theorem bv64_res_ptr_eq (p : BitVec 64) (a b n : Nat) (r : BitVec 64) :
-    p + BitVec.ofNat 64 a + BitVec.ofNat 64 b + BitVec.ofNat 64 n * 16#64 + r * 16#64 =
-      p + BitVec.ofNat 64 (a + b + 16 * n) + BitVec.ofNat 64 (16 * r.toNat) := by
-  rw [BitVec.add_assoc p (BitVec.ofNat 64 a) (BitVec.ofNat 64 b),
-    BitVec.add_assoc p (BitVec.ofNat 64 a + BitVec.ofNat 64 b) (BitVec.ofNat 64 n * 16#64)]
-  congr 1
-  · congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-  · apply BitVec.eq_of_toNat_eq; c0_grind
 
 private theorem bv64_jmat_ptr_eq (p : BitVec 64) (nv me nn : Nat) (k col : BitVec 64) :
     p + 160#64 + BitVec.ofNat 64 (slvs1Align8 (4 * nv)) +
@@ -965,10 +936,6 @@ private theorem krawRowWitness_of_nonneg {P : Slvs1Problem} {resWs jWs : List Fb
   · grind
   · grind
 
-private theorem bv64_add1_toNat {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
-
 private theorem kraw_hdr_setup {ws : List (BitVec 64)} {P : Slvs1Problem}
     (hV : Slvs1ValidInput ws P) (hroF : P.resOnly = false) :
     let mU32 := slvs1Align8 (4 * P.mEqs) / 8
@@ -1014,10 +981,6 @@ private theorem kraw_hdr_setup {ws : List (BitVec 64)} {P : Slvs1Problem}
 
 private theorem f64_zero_rat : f64BitsToRat 0#64 = 0 := by
   unfold f64BitsToRat; simp [f64SignBit, f64ExpBits, f64FracBits]; exact dyadicVal_zero (-1074)
-
-private theorem mat_idx_lt {m r c : Nat} (hr : r < m) (hc : c < m) : r * m + c < m * m := by
-  have h1 : (r + 1) * m ≤ m * m := Nat.mul_le_mul_right m (by omega)
-  rw [Nat.add_mul, Nat.one_mul] at h1; omega
 
 /-! ## 2. `slvs1_krawczyk_row_w_wp` (fn 29) -/
 
@@ -1376,7 +1339,7 @@ public theorem slvs1_krawczyk_row_check_wp (Γ : Env)
       8 * (BitVec.ofNat 32 P.nVars).setWidth 64 + 8 * rowBV) =
       inPtr + BitVec.ofNat 64 (8 * (wBRad + rowBV.toNat)) := by
     rw [hNn64, hNc64, hAlMe, ← ha8Me, hNv64]
-    congr 1; exact bv64_brad_off P.nNodes P.nConsts mU32 P.nVars rowBV
+    congr 1; exact bv64_brad_off_bv P.nNodes P.nConsts mU32 P.nVars rowBV
   rw [← hPRR] at hLdRowRad
   refine ⟨_, by simpa using hLdRowRad, ?_⟩; sym => fsteps_nogrp; ftactic =>
   rw [show outWs[32 / 8]'(by omega) = curRad by simp [curRad, houtL]]; clear hLdRowRad hPRR
@@ -1538,7 +1501,7 @@ public theorem slvs1_krawczyk_row_check_wp (Γ : Env)
                 have hmU : mU32 ≤ 2048 := by dsimp only [mU32]; unfold slvs1Align8; omega
                 have h1 : colOff = BitVec.ofNat 64 (8 * (wBRad + col.toNat)) := by
                   dsimp only [colOff]; rw [hNn64, hNc64, hAlMe, ← ha8Me, hNv64]
-                  exact bv64_brad_off P.nNodes P.nConsts mU32 P.nVars col
+                  exact bv64_brad_off_bv P.nNodes P.nConsts mU32 P.nVars col
                 rw [h1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
               have hw8Enc : w8.Encloses (CReal.ofRat (P.boxRad colFin)) := by
                 have hWsCol : ws[colOff.toNat / 8]'(by omega) =

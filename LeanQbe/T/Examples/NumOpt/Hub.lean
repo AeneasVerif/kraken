@@ -281,6 +281,7 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.VarProShift.Weights
 public import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
 public import LeanQbe.T.Examples.NumOpt.Slvs.Build.KrawczykCheck.Flat
 public import LeanQbe.T.Examples.NumOpt.Slvs.Build.Slvs2Krawczyk.Flat
+public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykBridge
 public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckAbsF64Wp
 public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckAdWp

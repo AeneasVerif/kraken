@@ -18,6 +18,7 @@ import LeanQbe.T.WPLemmas
 import Kraken.Separation
 import Init.Omega
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 
 /-!
 # `NumOpt.Slvs.Proofs.KrawczykCheckAbsF64Wp`: FrameCalc V2.8 WP for `slvs_ball_abs_hi_f64_bits`
@@ -47,26 +48,9 @@ open LeanQbe.T.Examples.NumOpt.Slvs.Src.KrawczykCheck
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Specs
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 
 /-! ## 1. BitVec & IEEE-754 Outward-Ceiling Helpers -/
-
-private theorem abs_bv32_setWidth64_toNat (r : BitVec 32) : (r.setWidth 64).toNat = r.toNat := by
-  have hr := r.isLt
-  have h232 : (2 ^ 32 : Nat) = 4294967296 := by decide
-  have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-
-private theorem abs_bv64_abs_toNat (x : BitVec 64) (_hx : x.toInt.natAbs < 2 ^ 63) :
-    (if x.toInt < 0 then 0#64 - x else x).toNat = x.toInt.natAbs := by
-  have h263 : (2 ^ 63 : Nat) = 9223372036854775808 := by decide
-  have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
-  have hxt := BitVec.toInt_eq_toNat_cond x
-  have hlt := x.isLt
-  by_cases hneg : x.toInt < 0
-  · rw [ite_eq_left hneg, BitVec.zero_sub, BitVec.toNat_neg]
-    have hpos : 0 < x.toNat := by split at hxt <;> omega
-    rw [Nat.mod_eq_of_lt (by omega)]; split at hxt <;> omega
-  · rw [ite_eq_right hneg]; split at hxt <;> omega
 
 private theorem abs_bv64_clz_props {x : BitVec 64} (hne : x ≠ 0#64) :
     let k := 63 - x.clz.toNat
@@ -79,23 +63,6 @@ private theorem abs_bv64_clz_props {x : BitVec 64} (hne : x ≠ 0#64) :
   refine ⟨by omega, ?_, ?_⟩
   · rw [hkEq]; exact (Nat.le_log2 hxpos).mp (Nat.le_refl _)
   · rw [hkEq]; exact (Nat.log2_lt hxpos).mp (Nat.lt_succ_self _)
-
-private theorem abs_bv64_pow2_sub1_mask {s : BitVec 64} (hs : s.toNat < 64) :
-    ((1#64 <<< s) - 1#64).toNat = 2 ^ s.toNat - 1 := by
-  have hpow : 2 ^ s.toNat < 2 ^ 64 := Nat.pow_lt_pow_right (by decide) hs
-  have hpos : 0 < 2 ^ s.toNat := Nat.two_pow_pos s.toNat
-  have hsh : (1#64 <<< s).toNat = 2 ^ s.toNat := by
-    rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, show (1#64 : BitVec 64).toNat = 1 from rfl,
-      Nat.shiftLeft_eq, Nat.one_mul, Nat.mod_eq_of_lt hpow]
-  rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hsh]; show 1 ≤ 2 ^ s.toNat; omega), hsh]; rfl
-
-private theorem abs_bv64_and_mask_toNat (x : BitVec 64) {s : BitVec 64} (hs : s.toNat < 64) :
-    (x &&& ((1#64 <<< s) - 1#64)).toNat = x.toNat % 2 ^ s.toNat := by
-  rw [BitVec.toNat_and, abs_bv64_pow2_sub1_mask hs, Nat.and_two_pow_sub_one_eq_mod]
-
-private theorem abs_bv64_ushr_toNat (x s : BitVec 64) :
-    (x >>> s).toNat = x.toNat / 2 ^ s.toNat := by
-  rw [BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
 private theorem f64_max_finite_bound {cap : BitVec 64}
     (hcapF : f64BitsIsFinite cap = true) (hcapS : cap >>> 63 = 0#64) :
@@ -130,61 +97,6 @@ private theorem f64_max_finite_bound {cap : BitVec 64}
     exact Rat.mul_lt_mul_of_pos_right (Rat.intCast_lt_intCast.mpr (by decide))
       (Rat.zpow_pos (by decide))
   exact ⟨h1, by grind⟩
-
-private theorem slvs_bits_or_shift52 {bexp sig : Nat}
-    (hbLo : 1 ≤ bexp) (hbHi : bexp ≤ 2046)
-    (hsLo : 2 ^ 52 ≤ sig) (hsHi : sig < 2 ^ 53) :
-    ((BitVec.ofNat 64 bexp <<< (52#64 : BitVec 64)) |||
-      (BitVec.ofNat 64 sig &&& 0xFFFFFFFFFFFFF#64)) =
-      BitVec.ofNat 64 (bexp * 2 ^ 52 + (sig - 2 ^ 52)) := by
-  have h252 : (2 ^ 52 : Nat) = 4503599627370496 := by decide
-  have h253 : (2 ^ 53 : Nat) = 9007199254740992 := by decide
-  have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_or, BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft,
-    BitVec.toNat_and,
-    show (0xFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 52 - 1 by decide,
-    BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (show 52 < 2 ^ 64 by decide),
-    Nat.mod_eq_of_lt (show bexp < 2 ^ 64 by omega),
-    Nat.mod_eq_of_lt (show sig < 2 ^ 64 by omega),
-    Nat.shiftLeft_eq,
-    Nat.mod_eq_of_lt (show bexp * 2 ^ 52 < 2 ^ 64 by omega),
-    Nat.mod_eq_of_lt (show bexp * 2 ^ 52 + (sig - 2 ^ 52) < 2 ^ 64 by omega),
-    Nat.and_two_pow_sub_one_eq_mod, show sig % 2 ^ 52 = sig - 2 ^ 52 by omega]
-  apply Nat.eq_of_testBit_eq; intro i
-  rw [Nat.testBit_or]
-  by_cases hi : i < 52
-  · have h52 : 2 ^ 52 = 2 ^ (52 - i) * 2 ^ i := by rw [← Nat.pow_add]; congr 1; omega
-    have hsplit : bexp * 2 ^ 52 = (bexp * 2 ^ (52 - i)) * 2 ^ i := by rw [h52, Nat.mul_assoc]
-    have hev : 2 ∣ 2 ^ (52 - i) := by
-      rw [show 52 - i = (51 - i) + 1 by omega, Nat.pow_succ]; exact Nat.dvd_mul_left 2 _
-    have hdiv2 : 2 ∣ bexp * 2 ^ (52 - i) := Nat.dvd_mul_left_of_dvd hev bexp
-    obtain ⟨q, hq⟩ := hdiv2
-    have h0 : (bexp * 2 ^ 52).testBit i = false := by
-      simp only [Nat.testBit, Nat.shiftRight_eq_div_pow]
-      rw [hsplit, Nat.mul_div_cancel _ (Nat.two_pow_pos i), hq, Nat.and_comm 1,
-        Nat.and_one_is_mod, Nat.mul_mod_right]; rfl
-    rw [h0, Bool.false_or]
-    have hadd : (bexp * 2 ^ 52 + (sig - 2 ^ 52)).testBit i = (sig - 2 ^ 52).testBit i := by
-      simp only [Nat.testBit, Nat.shiftRight_eq_div_pow]
-      rw [hsplit, Nat.add_comm, Nat.add_mul_div_right _ _ (Nat.two_pow_pos i), hq,
-        Nat.and_comm 1, Nat.and_comm 1, Nat.and_one_is_mod, Nat.and_one_is_mod]
-      have hm : ((sig - 2 ^ 52) / 2 ^ i + 2 * q) % 2 = ((sig - 2 ^ 52) / 2 ^ i) % 2 := by omega
-      rw [hm]
-    exact hadd.symm
-  · have hlt : sig - 2 ^ 52 < 2 ^ i :=
-      Nat.lt_of_lt_of_le (show sig - 2 ^ 52 < 2 ^ 52 by omega)
-        (Nat.pow_le_pow_right (by decide) (by omega))
-    rw [Nat.testBit_lt_two_pow hlt, Bool.or_false]
-    simp only [Nat.testBit, Nat.shiftRight_eq_div_pow]
-    have hp : 2 ^ i = 2 ^ 52 * 2 ^ (i - 52) := by rw [← Nat.pow_add]; congr 1; omega
-    have hdiv : (bexp * 2 ^ 52 + (sig - 2 ^ 52)) / 2 ^ i = (bexp * 2 ^ 52) / 2 ^ i := by
-      rw [hp, ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul,
-        Nat.add_comm, Nat.add_mul_div_right _ _ (Nat.two_pow_pos 52),
-        Nat.div_eq_of_lt (show sig - 2 ^ 52 < 2 ^ 52 by omega), Nat.zero_add,
-        Nat.mul_div_cancel _ (Nat.two_pow_pos 52)]
-    rw [hdiv]
 
 private theorem slvs_abs_hi_zero_case {e : Int} :
     (f64BitsIsFinite 0#64 = true →
@@ -385,8 +297,8 @@ private theorem slvsAbsHiNormal_sound {u e kBV : BitVec 64}
       rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, h52N]; omega), h52N]
     have hshB : 1 ≤ shBV.toNat ∧ shBV.toNat ≤ 8 := by omega
     have hremN : (u &&& ((1#64 <<< shBV) - 1#64)).toNat = u.toNat % 2 ^ shBV.toNat :=
-      abs_bv64_and_mask_toNat u (by omega)
-    have hdivN : (u >>> shBV).toNat = u.toNat / 2 ^ shBV.toNat := abs_bv64_ushr_toNat u shBV
+      slvs_bv64_and_mask_toNat u (by omega)
+    have hdivN : (u >>> shBV).toNat = u.toNat / 2 ^ shBV.toNat := slvs_bv64_ushr_toNat u shBV
     have hdivLo : 2 ^ 52 ≤ u.toNat / 2 ^ shBV.toNat := by
       have hp : 2 ^ kBV.toNat = 2 ^ 52 * 2 ^ shBV.toNat := by rw [← Nat.pow_add]; congr 1; omega
       have h1 := hpowLo; rw [hp] at h1
@@ -642,14 +554,14 @@ private theorem slvsAbsHiSubnorm_sound {u e : BitVec 64} {k : Nat}
       rw [hsSubI, show (0#64 : BitVec 64).toInt = 0 from rfl] at h; exact h
     let rshBV := 0#64 - (e + 1074#64)
     have hrshN : rshBV.toNat = (-(e.toInt + 1074)).toNat := by
-      have h := abs_bv64_abs_toNat (e + 1074#64) (by rw [hsSubI]; omega)
+      have h := slvs_bv64_abs_toNat (e + 1074#64) (by rw [hsSubI]; omega)
       rw [ite_eq_left (by rw [hsSubI]; exact hsLt0)] at h
       dsimp only [rshBV]; rw [h, hsSubI]; omega
     have hrshB : 1 ≤ rshBV.toNat ∧ rshBV.toNat ≤ k ∧ k - rshBV.toNat ≤ 51 := by
       rw [hrshN]; simp only [Int.ofNat_eq_natCast] at hgeTiny hltNorm ⊢; omega
     have hremN : (u &&& ((1#64 <<< rshBV) - 1#64)).toNat = u.toNat % 2 ^ rshBV.toNat :=
-      abs_bv64_and_mask_toNat u (by omega)
-    have hdivN : (u >>> rshBV).toNat = u.toNat / 2 ^ rshBV.toNat := abs_bv64_ushr_toNat u rshBV
+      slvs_bv64_and_mask_toNat u (by omega)
+    have hdivN : (u >>> rshBV).toNat = u.toNat / 2 ^ rshBV.toNat := slvs_bv64_ushr_toNat u rshBV
     have hdivLt : u.toNat / 2 ^ rshBV.toNat < 2 ^ 52 := by
       have h2 : u.toNat < 2 ^ rshBV.toNat * 2 ^ 52 := by
         rw [← Nat.pow_add]
@@ -891,27 +803,6 @@ private def AbsHiPost (u : Nat) (e : Int) (bits : BitVec 64) : Prop :=
     dyadicVal (Int.ofNat u) e ≤ f64BitsToRat cap →
     f64BitsIsFinite bits = true ∧ f64BitsToRat bits ≤ f64BitsToRat cap)
 
-private theorem nat_mod_2p64_mod_64 (n : Nat) : (n % 18446744073709551616) % 64 = n % 64 :=
-  Nat.mod_mod_of_dvd n (by decide)
-
-private theorem nat_ushr_mod_2p64 (a b : Nat) :
-    ((a % 18446744073709551616) >>> b) % 18446744073709551616 =
-      (a % 18446744073709551616) >>> b := by
-  rw [Nat.shiftRight_eq_div_pow]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) (Nat.mod_lt _ (by decide)))
-
-private theorem bv64_sle_eq_not_slt (a b : BitVec 64) : a.sle b = !b.slt a := by
-  cases h : a.sle b
-  · have hlt : b.toInt < a.toInt := by
-      have hn : ¬(a.toInt ≤ b.toInt) := fun hle =>
-        Bool.false_ne_true (h.symm.trans (BitVec.sle_iff_toInt_le.mpr hle))
-      omega
-    simp [BitVec.slt_iff_toInt_lt.mpr hlt]
-  · have hle := BitVec.sle_iff_toInt_le.mp h
-    have hnf : b.slt a = false := Bool.eq_false_iff.mpr fun hlt => by
-      have := BitVec.slt_iff_toInt_lt.mp hlt; omega
-    simp [hnf]
-
 private def slvsAbsHiNormalQbe (u e kBV : BitVec 64) : BitVec 64 :=
   let e_top := e + kBV
   if kBV ≤ 52#64 then
@@ -1052,7 +943,7 @@ private theorem slvsAbsHiModelQbe_eq {u e : BitVec 64}
               have h := BitVec.slt_iff_toInt_lt.mp hst
               rw [hsSubI, show (0#64 : BitVec 64).toInt = 0 from rfl] at h; exact h
             have hlt64 : (0#64 - (e + 1074#64)).toNat < 64 := by
-              have h := abs_bv64_abs_toNat (e + 1074#64) (by rw [hsSubI]; omega)
+              have h := slvs_bv64_abs_toNat (e + 1074#64) (by rw [hsSubI]; omega)
               rw [ite_eq_left (by rw [hsSubI]; exact hsLt0)] at h
               rw [h, hsSubI]; simp only [Int.ofNat_eq_natCast] at hgeTiny; omega
             rw [Nat.mod_eq_of_lt hlt64, ← BitVec.shiftLeft_eq', ← BitVec.ushiftRight_eq']
@@ -1101,13 +992,13 @@ public theorem slvs_ball_abs_hi_f64_bits_wp (Γ : Env) :
             have hsext : (wa.exp.signExtend 64).toInt = wa.exp.toInt :=
               BitVec.toInt_signExtend_of_le (by decide)
             have hrN : (wa.rad_m.setWidth 64).toNat = wa.rad_m.toNat :=
-              abs_bv32_setWidth64_toNat wa.rad_m
+              bv32_setWidth64_toNat wa.rad_m
             have h263 : (2 ^ 63 : Nat) = 9223372036854775808 := by decide
             have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
             have h260 : (2 ^ 60 : Nat) = 1152921504606846976 := by decide
             have h261 : (2 ^ 61 : Nat) = 2305843009213693952 := by decide
             have habsN : (if wa.mid_m.toInt < 0 then 0#64 - wa.mid_m else wa.mid_m).toNat =
-                wa.mid_m.toInt.natAbs := abs_bv64_abs_toNat wa.mid_m (by omega)
+                wa.mid_m.toInt.natAbs := slvs_bv64_abs_toNat wa.mid_m (by omega)
             refine ⟨_, hldM, ?_⟩
             sym =>
               fsteps_nogrp
