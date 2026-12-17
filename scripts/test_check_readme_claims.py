@@ -1849,9 +1849,35 @@ class TestCompactSchemaDefaultsAndSync(unittest.TestCase):
             self.assertTrue(any("Arm64/AriscaWasm" in e and "5440 B" in e for e in errs_rep), errs_rep)
 
         # Live secondary docs pass check_readme_stack_bounds.
-        for rel in ("LeanQbe/T/Wasm/README.md", "docs/reports/wasm_sfi_arisca_status.md"):
+        for rel in (
+            "LeanQbe/T/Wasm/README.md",
+            "docs/reports/wasm_sfi_arisca_status.md",
+            "LeanQbe/T/Examples/Arisca/README.md",
+        ):
             p = REPO_ROOT / rel
             self.assertEqual(crc.check_readme_stack_bounds(REPO_ROOT, p, p.read_text(encoding="utf-8")), [], rel)
+
+    def test_r213_full_repo_markdown_stack_bounds(self) -> None:
+        """R213-P2-1: All repo markdown files (incl. Arisca/README.md) are stack-bound guarded."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for arch, bound in (("X64", 784), ("Arm64", 688)):
+                _write(
+                    root / "LeanQbe" / "Claims" / arch / "Arisca.lean",
+                    f"module\ntheorem entry_bound : ariscaCert.bound \"arisca_check_bytes\" = {bound} := rfl\n",
+                )
+            arisca_readme = root / "LeanQbe" / "T" / "Examples" / "Arisca" / "README.md"
+            good_md = (
+                "| C0 checker | Assembly | [`X64/Arisca`](../../../Claims/X64/Arisca.lean), "
+                "[`Arm64/Arisca`](../../../Claims/Arm64/Arisca.lean) | "
+                "entry stack `784` B (x64) / `688` B (arm64) |\n"
+            )
+            _write(arisca_readme, good_md)
+            self.assertEqual(crc.check_readme_stack_bounds(root, arisca_readme, good_md), [])
+            bad_md = good_md.replace("`688`", "`720`")
+            errs = crc.check_readme_stack_bounds(root, arisca_readme, bad_md)
+            self.assertTrue(errs, bad_md)
+            self.assertTrue(any("Arisca" in e and "720 B" in e for e in errs), errs)
 
 
 if __name__ == "__main__":

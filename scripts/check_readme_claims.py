@@ -2302,20 +2302,6 @@ def run_checks(
                     root, readme_path, readme_text, _stripped_cache=stripped_cache
                 )
             )
-            for extra_doc in (
-                root / "docs" / "details_and_claims.md",
-                root / "LeanQbe" / "T" / "Wasm" / "README.md",
-                root / "docs" / "reports" / "wasm_sfi_arisca_status.md",
-            ):
-                if extra_doc.is_file():
-                    errors.extend(
-                        check_readme_stack_bounds(
-                            root,
-                            extra_doc,
-                            extra_doc.read_text(encoding="utf-8"),
-                            _stripped_cache=stripped_cache,
-                        )
-                    )
         readme_real = (
             resolve_cache.resolve_in_root(os.fspath(readme_path))[0]
             if readme_path.exists()
@@ -2328,12 +2314,21 @@ def run_checks(
                 and resolve_cache.resolve_in_root(os.fspath(md_path))[0] == readme_real
             ):
                 continue
+            md_text = md_path.read_text(encoding="utf-8")
             errors.extend(
                 check_readme_links(
                     root,
                     md_path,
-                    md_path.read_text(encoding="utf-8"),
+                    md_text,
                     _resolve_cache=resolve_cache,
+                )
+            )
+            errors.extend(
+                check_readme_stack_bounds(
+                    root,
+                    md_path,
+                    md_text,
+                    _stripped_cache=stripped_cache,
                 )
             )
         claims_dir = root / "LeanQbe" / "Claims"
