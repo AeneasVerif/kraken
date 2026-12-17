@@ -5,14 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.RelaxedSpecs
-import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafDualMathComp
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafCcdCardMath
-import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafMath
-import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.DualLowerCompMath
-import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
-import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
 
 /-!
 # `NumOpt.Proofs.L0Card.RelaxedDualMath`: Pure Support-`K` Dual-Lower Rounding Lemmas (`<= std3`)
@@ -28,21 +24,54 @@ namespace LeanQbe.T.Examples.NumOpt.Proofs.L0Card.RelaxedDualMath
 
 open LeanQbe.T Float.Model
 open LeanQbe.T.Examples.NumOpt.Spec
-open LeanQbe.T.Examples.NumOpt.Proofs
-open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
-open LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
-open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Specs
 open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.DualHalfCoordComp
-open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.DualLowerCompMath
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
-open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.CompleteSpecs
-open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.LeafDualMathComp
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.LeafCcdCardMath
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.RelaxedCoordMath
-open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.RelaxedSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafMath
-open LeanQbe.T.Examples.GrindCheckers.Common
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (r_1le_mul r_4u_le1 r_4u_nn r_abs_band
+  r_abs_nn r_abs_sub_le r_add r_add3 r_al r_an r_ar r_e r_hu4 r_le1_mul r_le_add_l r_le_add_r r_ml
+  r_mn r_mr r_mul_a3 r_mul_lcomm r_mul_sub r_nadd r_nat_s1 r_nle r_nmul r_nn r_p2_le1 r_p2_nat_le
+  r_p2_one_le r_p2_scale r_p2_sum3 r_qadd_q r_qeq_n r_qle r_qle_n r_qmul_n r_qnn r_sub r_sub_le_self
+  r_sub_mul r_sub_sub r_tr r_u)
+
+/-! ## 0. Private Pure-Kernel `Rat` & `pow2Z` Micro-Kit -/
+
+private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
+private local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
+
+private theorem r_add4 {a1 b1 a2 b2 a3 b3 a4 b4 : Rat} (h1 : a1 ≤ b1) (h2 : a2 ≤ b2)
+    (h3 : a3 ≤ b3) (h4 : a4 ≤ b4) : a1 + a2 + a3 + a4 ≤ b1 + b2 + b3 + b4 :=
+  r_add (r_add3 h1 h2 h3) h4
+private theorem r_nmul_q (c a b d : Nat) (h : (Nat.ble 1 b && (a * c == d * b)) = true) :
+    OfNat.ofNat (α := Rat) c * (OfNat.ofNat a / OfNat.ofNat b) = OfNat.ofNat d := by
+  rw [Rat.mul_comm]; exact r_qmul_n a b c d h
+private theorem r_qadd_n (a d b c : Nat) (h : (Nat.ble 1 d && (a + b * d == c)) = true) :
+    OfNat.ofNat (α := Rat) a / OfNat.ofNat d + OfNat.ofNat b = OfNat.ofNat c / OfNat.ofNat d := by
+  have ⟨hd, heq⟩ := Bool.and_eq_true_iff.mp h
+  change (a : Rat) / (d : Rat) + (b : Rat) = (c : Rat) / (d : Rat)
+  have hb : (b : Rat) = ((b * d : Nat) : Rat) / (d : Rat) :=
+    (r_qeq_n (b * d) d b (Bool.and_eq_true_iff.mpr ⟨hd, beq_iff_eq.mpr rfl⟩)).symm
+  rw [hb, Rat.div_def, Rat.div_def, Rat.div_def, ← Rat.add_mul, ← Rat.natCast_add,
+    beq_iff_eq.mp heq]
+private theorem r_p2_add1 {x : Rat} {k c : Int} (hx : x ≤ pow2Z k)
+    (hk : decide (0 ≤ k) = true) (hc : decide (k + 1 ≤ c) = true) : x + 1 ≤ pow2Z c := by
+  have h1 : (1 : Rat) ≤ pow2Z k := pow2Z_zero ▸ pow2Z_le_of_le (of_decide_eq_true hk)
+  refine r_tr ?_ (pow2Z_le_of_le (of_decide_eq_true hc))
+  rw [pow2Z_add_one, ← r_nadd 1 1 2 rfl, Rat.add_mul, Rat.one_mul]; exact r_add hx h1
+private theorem r_4u_mul_le {c : Nat} {x : Rat} (hc : Nat.ble c 8 = true) (hx : 0 ≤ x) :
+    4 * u64 * (OfNat.ofNat c * x) ≤ x := by
+  refine r_tr (r_mr r_hu4 (r_mn (r_nle 0 c rfl) hx)) ?_
+  rw [← Rat.mul_assoc]
+  have h1 : (1 / 8 : Rat) * OfNat.ofNat c ≤ 1 := by
+    rw [Rat.div_def, Rat.one_mul, Rat.mul_comm, ← Rat.div_def]
+    exact r_qle_n c 8 1 (Bool.and_eq_true_iff.mpr ⟨rfl, by simpa [Nat.one_mul] using hc⟩)
+  exact r_le1_mul h1 hx
+private theorem r_p2_neg1 : pow2Z (-1) = (1 : Rat) / 2 := pow2Z_neg_one
+private theorem r_p2_neg2 : pow2Z (-2) = (1 : Rat) / 4 := pow2Z_neg2_eq
 
 /-! ## 1. Pure Support-`K` Dual-Lower Outward-Rounding Lemmas (`<= std3`) -/
 
@@ -66,90 +95,65 @@ public theorem dualK_pow2_envelopes {n p K : Nat} {B : BwenProblem n p} (Rg : Bw
     (n : Rat) ≤ pow2Z 20 ∧ (K : Rat) ≤ pow2Z 14 := by
   have hMr416 := dualK_mrHat_le_416 Rg hpM hKp
   have hMrNN := l0LeafMrHatK_nonneg K Rg.hMy Rg.hMX Rg.hMβ
-  have hn20 : (n : Rat) ≤ pow2Z 20 := by
-    have h20 : pow2Z ((20 : Nat) : Int) = pow2Z 20 := rfl
-    rw [← h20, pow2Z_ofNat_eq 20]
-    exact Rat.natCast_le_natCast.mpr (by have := Rg.hDims.2.1; unfold bwenMaxDim at this; omega)
-  have hK14 : (K : Rat) ≤ pow2Z 14 := by
-    have h14 : pow2Z ((14 : Nat) : Int) = pow2Z 14 := rfl
-    rw [← h14, pow2Z_ofNat_eq 14]
-    exact Rat.natCast_le_natCast.mpr (by unfold l0CardMaxP at hpM; omega)
+  have hn20 : (n : Rat) ≤ pow2Z 20 := maxDim_le_pow2Z20 Rg.hDims.2.1
+  have hK14 : (K : Rat) ≤ pow2Z 14 :=
+    r_tr (Rat.natCast_le_natCast.mpr hKp) (cardMaxP_le_pow2Z14 hpM)
   have hMvBds := l0CardDualMvK_pow2_bounds Rg hpM hKp
   have hMdf854 : (n : Rat) * (Rg.M_y * l0LeafMrHatK K Rg.M_y Rg.M_X Rg.M_β +
       ratSq (l0LeafMrHatK K Rg.M_y Rg.M_X Rg.M_β)) ≤ pow2Z 854 := by
-    have h1 := pow2Z_mul_le Rg.hMy hMrNN Rg.hNoOverflow.2.1 hMr416 (c := 616) (by omega)
-    have h2 : ratSq (l0LeafMrHatK K Rg.M_y Rg.M_X Rg.M_β) ≤ pow2Z 832 := by
-      unfold ratSq; exact pow2Z_mul_le hMrNN hMrNN hMr416 hMr416 (c := 832) (by omega)
-    have h3 := pow2Z_sum_le h1 h2 (k := 832) (c := 834) (by omega) (by omega) (by omega)
-    exact pow2Z_mul_le Rat.natCast_nonneg
-      (by have := Rat.mul_nonneg Rg.hMy hMrNN
-          have := ratSq_nonneg (l0LeafMrHatK K Rg.M_y Rg.M_X Rg.M_β); grind) hn20 h3 (c := 854)
-      (by omega)
+    have h1 := pow2Z_mul_le Rg.hMy hMrNN Rg.hNoOverflow.2.1 hMr416 (c := 616) (by decide)
+    have h2 : ratSq (l0LeafMrHatK K Rg.M_y Rg.M_X Rg.M_β) ≤ pow2Z 832 :=
+      pow2Z_mul_le hMrNN hMrNN hMr416 hMr416 (c := 832) (by decide)
+    have h3 := pow2Z_sum_le h1 h2 (k := 832) (c := 834) (by decide) (by decide) (by decide)
+    exact pow2Z_mul_le r_nn (r_an (r_mn Rg.hMy hMrNN) (ratSq_nonneg _)) hn20 h3 (c := 854)
+      (by decide)
   have hcj1_846 : Rg.M_β * (l0CardDualMvK n K Rg.M_X Rg.M_y Rg.M_β + Rg.M_lam) +
       Rg.M_ρ * ratSq Rg.M_β ≤ pow2Z 846 := by
-    have h1 := pow2Z_sum_le hMvBds.2.1 Rg.hNoOverflow.2.2.2.1 (k := 644) (c := 645) (by omega)
-      (by omega) (by omega)
-    have h2 := pow2Z_mul_le Rg.hMβ (by have := hMvBds.1; have := Rg.hMlam; grind)
-      Rg.hNoOverflow.2.2.1 h1 (c := 845) (by omega)
-    have hsq : ratSq Rg.M_β ≤ pow2Z 400 := by
-      unfold ratSq; exact pow2Z_mul_le Rg.hMβ Rg.hMβ Rg.hNoOverflow.2.2.1 Rg.hNoOverflow.2.2.1
-        (c := 400) (by omega)
+    have h1 := pow2Z_sum_le hMvBds.2.1 Rg.hNoOverflow.2.2.2.1 (k := 644) (c := 645) (by decide)
+      (by decide) (by decide)
+    have h2 := pow2Z_mul_le Rg.hMβ (r_an hMvBds.1 Rg.hMlam) Rg.hNoOverflow.2.2.1 h1 (c := 845)
+      (by decide)
+    have hsq : ratSq Rg.M_β ≤ pow2Z 400 :=
+      pow2Z_mul_le Rg.hMβ Rg.hMβ Rg.hNoOverflow.2.2.1 Rg.hNoOverflow.2.2.1 (c := 400) (by decide)
     have h3 := pow2Z_mul_le Rg.hMρ (ratSq_nonneg Rg.M_β) Rg.hNoOverflow.2.2.2.2.1 hsq (c := 600)
-      (by omega)
-    exact pow2Z_sum_le h2 h3 (k := 845) (c := 846) (by omega) (by omega) (by omega)
+      (by decide)
+    exact pow2Z_sum_le h2 h3 (k := 845) (c := 846) (by decide) (by decide) (by decide)
   have hcj1NN : 0 ≤ Rg.M_β * (l0CardDualMvK n K Rg.M_X Rg.M_y Rg.M_β + Rg.M_lam) +
       Rg.M_ρ * ratSq Rg.M_β :=
-    Rat.add_nonneg (Rat.mul_nonneg Rg.hMβ (Rat.add_nonneg hMvBds.1 Rg.hMlam))
-      (Rat.mul_nonneg Rg.hMρ (ratSq_nonneg Rg.M_β))
+    r_an (r_mn Rg.hMβ (r_an hMvBds.1 Rg.hMlam)) (r_mn Rg.hMρ (ratSq_nonneg Rg.M_β))
   have hMcj860 : (K : Rat) * (Rg.M_β * (l0CardDualMvK n K Rg.M_X Rg.M_y Rg.M_β + Rg.M_lam) +
       Rg.M_ρ * ratSq Rg.M_β) ≤ pow2Z 860 :=
-    pow2Z_mul_le Rat.natCast_nonneg hcj1NN hK14 hcj1_846 (c := 860) (by omega)
+    pow2Z_mul_le r_nn hcj1NN hK14 hcj1_846 (c := 860) (by decide)
   have hδcNN : 0 ≤ l0CardDualConjDeltaK n K Rg.M_X Rg.M_y Rg.M_β Rg.M_lam Rg.M_ρ := by
     unfold l0CardDualConjDeltaK coordConjDeltaGen
-    have := Rat.mul_nonneg (by have := Rg.hMβ; grind : 0 ≤ 4 * Rg.M_β) hMvBds.2.2.1
-    have := Rat.mul_nonneg (by have := u64_pos; grind : 0 ≤ 128 * u64) hcj1NN
-    have :=
-      Rat.mul_nonneg (by have := Rg.hMβ; have := Rg.hMρ; grind : 0 ≤ 128 * (Rg.M_β + Rg.M_ρ + 1))
-      (Rat.le_of_lt eta64_pos)
-    have := pow2Z_pos (-870); grind
+    exact r_an (r_an (r_an (r_mn (r_mn (r_nle 0 4 rfl) Rg.hMβ) hMvBds.2.2.1)
+      (r_mn (r_mn (r_nle 0 128 rfl) r_u) hcj1NN))
+      (r_mn (r_mn (r_nle 0 128 rfl) (r_an (r_an Rg.hMβ Rg.hMρ) (r_nle 0 1 rfl))) r_e))
+      (r_mn (r_nle 0 128 rfl) (Rat.le_of_lt (pow2Z_pos (-870))))
   have hδc840 : l0CardDualConjDeltaK n K Rg.M_X Rg.M_y Rg.M_β Rg.M_lam Rg.M_ρ ≤ pow2Z 840 := by
     unfold l0CardDualConjDeltaK coordConjDeltaGen
-    have h4b : 4 * Rg.M_β ≤ pow2Z 202 := by
-      have h201 := pow2Z_add_one 200; have h202 := pow2Z_add_one 201
-      have := Rg.hNoOverflow.2.2.1; grind
-    have h1 := pow2Z_mul_le (by have := Rg.hMβ; grind) hMvBds.2.2.1 h4b hMvBds.2.2.2 (c := 818)
-      (by omega)
-    have h128u : 128 * u64 ≤ pow2Z (-46) := by
-      unfold u64
-      have : 128 * pow2Z (-53) = pow2Z (-46) := by
-        rw [show (-46 : Int) = ((7 : Nat) : Int) + (-53) by omega, pow2Z_add, pow2Z_ofNat_eq 7]
-        grind
-      grind
-    have h2 := pow2Z_mul_le (by have := u64_pos; grind) hcj1NN h128u hcj1_846 (c := 800) (by omega)
-    have hbr : Rg.M_β + Rg.M_ρ + 1 ≤ pow2Z 202 := by
-      have h1' : (1 : Rat) ≤ pow2Z 200 := by rw [← pow2Z_zero]; exact pow2Z_le_of_le (by omega)
-      have h201 := pow2Z_add_one 200; have h202 := pow2Z_add_one 201
-      have := Rg.hNoOverflow.2.2.1; have := Rg.hNoOverflow.2.2.2.2.1; grind
-    have h128e : 128 * eta64 ≤ pow2Z (-1068) := by
-      unfold eta64
-      have : 128 * pow2Z (-1075) = pow2Z (-1068) := by
-        rw [show (-1068 : Int) = ((7 : Nat) : Int) + (-1075) by omega, pow2Z_add, pow2Z_ofNat_eq 7]
-        grind
-      grind
+    have h4b : 4 * Rg.M_β ≤ pow2Z 202 := r_p2_scale 4 2 200 202 Rg.hNoOverflow.2.2.1 rfl rfl
+    have h1 := pow2Z_mul_le (r_mn (r_nle 0 4 rfl) Rg.hMβ) hMvBds.2.2.1 h4b hMvBds.2.2.2 (c := 818)
+      (by decide)
+    have h128u : 128 * u64 ≤ pow2Z (-46) := r_p2_scale 128 7 (-53) (-46) u64_le_pow2Z rfl rfl
+    have h2 := pow2Z_mul_le (r_mn (r_nle 0 128 rfl) r_u) hcj1NN h128u hcj1_846
+      (c := 800) (by decide)
+    have hbr : Rg.M_β + Rg.M_ρ + 1 ≤ pow2Z 202 :=
+      r_p2_sum3 Rg.hNoOverflow.2.2.1 Rg.hNoOverflow.2.2.2.2.1 (r_p2_one_le rfl) rfl
+    have h128e : 128 * eta64 ≤ pow2Z (-1068) :=
+      r_p2_scale 128 7 (-1075) (-1068) eta64_le_pow2Z rfl rfl
     have h3a : 128 * (Rg.M_β + Rg.M_ρ + 1) * eta64 ≤ pow2Z (-866) := by
-      rw [show 128 * (Rg.M_β + Rg.M_ρ + 1) * eta64 = (Rg.M_β + Rg.M_ρ + 1) * (128 * eta64) by grind]
-      exact pow2Z_mul_le (by have := Rg.hMβ; have := Rg.hMρ; grind) (by have := eta64_pos; grind)
-        hbr h128e (c := -866) (by omega)
-    have h3b : 128 * pow2Z (-870) ≤ pow2Z (-863) := by
-      have : 128 * pow2Z (-870) = pow2Z (-863) := by
-        rw [show (-863 : Int) = ((7 : Nat) : Int) + (-870) by omega, pow2Z_add, pow2Z_ofNat_eq 7]
-        grind
-      grind
-    have h12 := pow2Z_sum_le h1 h2 (k := 818) (c := 820) (by omega) (by omega) (by omega)
-    have h123a := pow2Z_sum_le h12 h3a (k := 820) (c := 822) (by omega) (by omega) (by omega)
-    exact pow2Z_sum_le h123a h3b (k := 822) (c := 840) (by omega) (by omega) (by omega)
-  have hKδ854 := pow2Z_mul_le Rat.natCast_nonneg hδcNN hK14 hδc840 (c := 854) (by omega)
-  have hMl0_214 := pow2Z_mul_le Rat.natCast_nonneg hMl0NN hK14 hMl0200 (c := 214) (by omega)
+      rw [show 128 * (Rg.M_β + Rg.M_ρ + 1) * eta64 =
+        (Rg.M_β + Rg.M_ρ + 1) * (128 * eta64) by ac_rfl]
+      exact pow2Z_mul_le (r_an (r_an Rg.hMβ Rg.hMρ) (r_nle 0 1 rfl))
+        (r_mn (r_nle 0 128 rfl) r_e) hbr h128e (c := -866) (by decide)
+    have h3b : 128 * pow2Z (-870) ≤ pow2Z (-863) :=
+      r_p2_scale 128 7 (-870) (-863) Rat.le_refl rfl rfl
+    have h12 := pow2Z_sum_le h1 h2 (k := 818) (c := 820) (by decide) (by decide) (by decide)
+    have h123a := pow2Z_sum_le h12 h3a (k := 820) (c := 822) (by decide) (by decide) (by decide)
+    exact pow2Z_sum_le h123a h3b (k := 822) (c := 840) (by decide) (by decide) (by decide)
+  have hKδ854 := pow2Z_mul_le r_nn hδcNN hK14 hδc840 (c := 854) (by decide)
+  have hMl0_214 := pow2Z_mul_le r_nn hMl0NN hK14 hMl0200 (c := 214) (by decide)
   exact ⟨hMr416, hMdf854, hcj1_846, hMcj860, hδcNN, hδc840, hKδ854, hMl0_214, hn20, hK14⟩
 
 public theorem dualFitK_ub {n p K : Nat} {B : BwenProblem n p} (Rg : BwenBoxRegime B)
@@ -184,115 +188,219 @@ public theorem dualFitK_ub {n p K : Nat} {B : BwenProblem n p} (Rg : BwenBoxRegi
   have hMdf854 := hEnv.2.1; have hn20 := hEnv.2.2.2.2.2.2.2.2.1
   have hMrNN : 0 ≤ M_rh := l0LeafMrHatK_nonneg K Rg.hMy Rg.hMX Rg.hMβ
   have hdotAbs : (dot B.y θ).abs ≤ (n : Rat) * Rg.M_y * M_rh := by
-    unfold dot; refine Rat.le_trans (finSum_abs_le_l1 _) ?_; unfold l1Norm
+    unfold dot; refine r_tr (finSum_abs_le_l1 _) ?_; unfold l1Norm
     have h1 := finSum_le (f := fun i : Fin n => (B.y i * θ i).abs)
       (g := fun _ : Fin n => Rg.M_y * M_rh) fun i => by
         rw [rat_abs_mul]
         exact rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _) (Rg.hy i) (hθ i)
-    rw [finSum_const] at h1; grind
+    rw [finSum_const, ← Rat.mul_assoc] at h1; exact h1
   have hnsUb : normSq θ ≤ (n : Rat) * ratSq M_rh := by
     unfold normSq; rw [← finSum_const (n := n)]
     exact finSum_le fun i => rat_sq_le_sq_of_abs_le (a := θ i) (b := M_rh)
-      (by rw [rat_abs_eq M_rh]; simp only [hMrNN, ↓reduceIte]; exact hθ i)
+      (by rw [r_abs_nn hMrNN]; exact hθ i)
   have hnsNN : 0 ≤ normSq θ := normSq_nonneg θ
+  have h32n25 : 32 * (n : Rat) ≤ pow2Z 25 := r_p2_scale 32 5 20 25 hn20 rfl rfl
+  have h32nNN : 0 ≤ 32 * (n : Rat) := r_mn (r_nle 0 32 rfl) r_nn
   have h32nu : 32 * (n : Rat) * u64 ≤ 1 / 4 := by
-    have h32 : (32 : Rat) = pow2Z 5 := by
-      change (32 : Rat) = pow2Z ((5 : Nat) : Int); rw [pow2Z_ofNat_eq 5]; decide
-    have h1 : 32 * (n : Rat) ≤ pow2Z 25 := by
-      rw [h32]; exact pow2Z_mul_le (Rat.le_of_lt (pow2Z_pos 5)) Rat.natCast_nonneg Rat.le_refl hn20
-        (c := 25) (by omega)
-    have h2 := pow2Z_mul_le (by have := Rat.natCast_nonneg (a := n); grind) (Rat.le_of_lt u64_pos)
-      h1 (by unfold u64; exact Rat.le_refl) (c := -28) (by omega)
-    have hq : pow2Z (-28) ≤ 1 / 4 := by
-      have : (1 / 4 : Rat) = pow2Z (-2) := by
-        rw [show (-2 : Int) = -(2 : Nat) by omega, pow2Z_neg, pow2Z_ofNat_eq 2]; grind
-      rw [this]; exact pow2Z_le_of_le (by omega)
-    exact Rat.le_trans h2 hq
-  have h32ne : 32 * (n : Rat) * eta64 ≤ pow2Z 854 := by
-    have h1 := Rat.mul_le_mul_of_nonneg_right hn20 (Rat.le_of_lt eta64_pos)
-    have h2 : 32 * (pow2Z 20 * eta64) = pow2Z (-1050) := by
-      unfold eta64
-      rw [show (32 : Rat) = pow2Z 5 by
-        change (32 : Rat) = pow2Z ((5 : Nat) : Int); rw [pow2Z_ofNat_eq 5]; decide]
-      rw [← pow2Z_add, ← pow2Z_add]; rfl
-    have h3 := pow2Z_le_of_le (show (-1050 : Int) ≤ 854 by omega); grind
-  have hMdfNN : 0 ≤ M_df :=
-    Rat.mul_nonneg Rat.natCast_nonneg
-      (by have := Rat.mul_nonneg Rg.hMy hMrNN; have := ratSq_nonneg M_rh; grind)
-  have hhalfAbsEq : (1 / 2 : Rat).abs = 1 / 2 := by
-    rw [rat_abs_eq]; simp only [show (0 : Rat) ≤ 1 / 2 by grind, ↓reduceIte]
+    have h2 := pow2Z_mul_le h32nNN r_u h32n25 u64_le_pow2Z (c := -28) (by decide)
+    exact r_tr h2 (r_p2_neg2 ▸ pow2Z_le_of_le (by decide))
+  have h32ne : 32 * (n : Rat) * eta64 ≤ pow2Z 854 :=
+    r_tr (pow2Z_mul_le h32nNN r_e h32n25 eta64_le_pow2Z (c := -1050) (by decide))
+      (pow2Z_le_of_le (by decide))
+  have hMdfNN : 0 ≤ M_df := r_mn r_nn (r_an (r_mn Rg.hMy hMrNN) (ratSq_nonneg M_rh))
+  have h1n : (n : Rat) * Rg.M_y * M_rh ≤ M_df := by
+    dsimp only [M_df]; rw [Rat.mul_add, ← Rat.mul_assoc]
+    exact r_le_add_r (r_mn r_nn (ratSq_nonneg M_rh))
+  have h2n : (n : Rat) * ratSq M_rh ≤ M_df := by
+    dsimp only [M_df]; rw [Rat.mul_add]
+    exact r_le_add_l (r_mn r_nn (r_mn Rg.hMy hMrNN))
+  have hhi2NN : 0 ≤ f64ValRat hi2 := r_tr hnsNN hhi2Lo
+  have hhi2Ub : f64ValRat hi2 ≤ 2 * M_df + 32 * (n : Rat) * eta64 := by
+    have h1 := r_tr hnsUb h2n
+    have h2 := r_tr (r_mr h32nu (r_mn r_nn (ratSq_nonneg M_rh)))
+      (r_tr (r_ml h2n (r_qnn 1 4 rfl)) (r_le1_mul (r_qle_n 1 4 1 rfl) hMdfNN))
+    refine r_tr hhi2Hi (r_ar ?_)
+    rw [← r_nadd 1 1 2 rfl, Rat.add_mul, Rat.one_mul]; exact r_add h1 h2
   have hhi2Abs : (f64ValRat hi2).abs ≤ 2 * M_df + 32 * (n : Rat) * eta64 := by
-    have h1 : (n : Rat) * ratSq M_rh ≤ M_df := by
-      have := Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) (Rat.mul_nonneg Rg.hMy hMrNN)
-      dsimp only [M_df]; grind
-    have h2 :=
-      Rat.mul_le_mul_of_nonneg_right h32nu (Rat.mul_nonneg (Rat.natCast_nonneg (a := n))
-        (ratSq_nonneg M_rh))
-    rw [rat_abs_le_iff]; grind
+    rw [r_abs_nn hhi2NN]; exact hhi2Ub
   have hhalf950 : ((1 / 2) * f64ValRat hi2).abs ≤ pow2Z 950 := by
-    rw [rat_abs_mul, hhalfAbsEq]
-    have h856 : 2 * pow2Z 854 ≤ pow2Z 856 := by
-      have h1 := pow2Z_add_one 854; have h2 := pow2Z_add_one 855; have := pow2Z_pos 854; grind
-    have hle := pow2Z_le_of_le (show (856 : Int) ≤ 950 by omega); grind
+    rw [rat_abs_mul, rat_abs_half]
+    have h1 := r_tr (r_le1_mul (r_qle_n 1 2 1 rfl) (rat_abs_nonneg _)) hhi2Abs
+    exact r_tr h1 (r_tr (r_add (r_ml hMdf854 (r_nle 0 2 rfl)) h32ne)
+      (by rw [show 2 * pow2Z 854 + pow2Z 854 = 3 * pow2Z 854 by
+            rw [← r_nadd 2 1 3 rfl, Rat.add_mul, Rat.one_mul]]
+          exact r_p2_scale 3 2 854 950 Rat.le_refl rfl rfl))
   refine ⟨hhalf950, fun halfTt hh1 hh2 => ?_⟩
   have hlo1Abs : (f64ValRat lo1).abs ≤ 2 * M_df + 32 * (n : Rat) * eta64 := by
-    have h1 : (n : Rat) * Rg.M_y * M_rh ≤ M_df := by
-      have := Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) (ratSq_nonneg M_rh); dsimp only [M_df]
-      grind
-    have h2 := Rat.mul_le_mul_of_nonneg_right h32nu
-      (Rat.mul_nonneg (Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) Rg.hMy) hMrNN)
-    rw [rat_abs_le_iff] at hdotAbs ⊢; grind
-  have hu4 : 4 * u64 ≤ 1 / 8 := by have := u64_mul_32_le_quarter; have := u64_pos; grind
-  have hneNN : 0 ≤ (n : Rat) * eta64 := Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt eta64_pos)
-  have hhalfAbs : (f64ValRat halfTt).abs ≤ 2 * M_df + 32 * (n : Rat) * eta64 + 4 * eta64 := by
-    have hm := Rat.mul_le_mul_of_nonneg_right hu4 (rat_abs_nonneg ((1 / 2) * f64ValRat hi2))
-    rw [rat_abs_mul, hhalfAbsEq] at hm hh2
-    have hhi2NN : 0 ≤ f64ValRat hi2 := Rat.le_trans hnsNN hhi2Lo
-    rw [rat_abs_eq (f64ValRat hi2), ite_eq_left hhi2NN] at hhi2Abs hm hh2
-    have := eta64_pos
-    rw [rat_abs_le_iff]; grind
-  have hsubAbs : (f64ValRat lo1 - f64ValRat halfTt).abs ≤ 4 * M_df + 64 * (n : Rat) * eta64 + 4 *
-    eta64 := by
-    have ht := rat_abs_add_le (f64ValRat lo1) (-f64ValRat halfTt)
-    rw [rat_abs_neg, show f64ValRat lo1 + -f64ValRat halfTt = f64ValRat lo1 -
-      f64ValRat halfTt by grind] at ht
-    grind
-  have hsub950 : (f64ValRat lo1 - f64ValRat halfTt).abs ≤ pow2Z 950 := by
-    have h858 : 8 * pow2Z 854 ≤ pow2Z 858 := by
-      have h1 := pow2Z_add_one 854; have h2 := pow2Z_add_one 855; have h3 := pow2Z_add_one 856
-      have h4 := pow2Z_add_one 857; have := pow2Z_pos 854; grind
-    have h4e : 4 * eta64 ≤ pow2Z 854 := by
-      have := eta64_le_pow2Z; have := pow2Z_le_of_le (show (-1075 : Int) ≤ 850 by omega)
-      have := pow2Z_add_one 850; have := pow2Z_add_one 851; have := pow2Z_add_one 852
-      have := pow2Z_add_one 853; have := pow2Z_pos 850; grind
-    have hle := pow2Z_le_of_le (show (858 : Int) ≤ 950 by omega); grind
-  refine ⟨hsub950, fun dFit hd1 hd2 => ⟨by grind, ?_⟩⟩
-  have h4uh := Rat.mul_le_mul_of_nonneg_left hhi2Abs (by have := u64_pos; grind : 0 ≤ 4 * u64)
-  have h4us := Rat.mul_le_mul_of_nonneg_left hsubAbs (by have := u64_pos; grind : 0 ≤ 4 * u64)
-  have h1n : (n : Rat) * Rg.M_y * M_rh ≤ M_df := by
-    have := Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) (ratSq_nonneg M_rh); dsimp only [M_df]
-    grind
-  have h2n : (n : Rat) * ratSq M_rh ≤ M_df := by
-    have := Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) (Rat.mul_nonneg Rg.hMy hMrNN)
-    dsimp only [M_df]; grind
-  have hnuNN : 0 ≤ (n : Rat) * u64 := Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos)
-  have hm1 := Rat.mul_le_mul_of_nonneg_left h1n (by grind : 0 ≤ 32 * (n : Rat) * u64)
-  have hm2 := Rat.mul_le_mul_of_nonneg_left h2n (by grind : 0 ≤ 16 * (n : Rat) * u64)
-  have hne4u : 4 * u64 * (64 * (n : Rat) * eta64 + 4 * eta64) ≤ 8 * (n : Rat) * eta64 + eta64 := by
-    have := Rat.mul_le_mul_of_nonneg_right hu4
-      (by have := eta64_pos; grind : 0 ≤ 64 * (n : Rat) * eta64 + 4 * eta64)
-    have := eta64_pos; grind
-  have hne4h : 4 * u64 * ((1 / 2) * (32 * (n : Rat) * eta64)) ≤ 2 * (n : Rat) * eta64 := by
-    have := Rat.mul_le_mul_of_nonneg_right hu4
-      (by grind : 0 ≤ (1 / 2) * (32 * (n : Rat) * eta64))
-    grind
-  have habsH : ((1 / 2) * f64ValRat hi2).abs = (1 / 2) * (f64ValRat hi2).abs := by
-    rw [rat_abs_mul, hhalfAbsEq]
+    have h1 := r_tr hdotAbs h1n
+    have h2 := r_tr (r_mr h32nu (r_mn (r_mn r_nn Rg.hMy) hMrNN))
+      (r_tr (r_ml h1n (r_qnn 1 4 rfl)) (r_le1_mul (r_qle_n 1 4 1 rfl) hMdfNN))
+    have hlo' : dot B.y θ - (M_df + 32 * (n : Rat) * eta64) ≤ f64ValRat lo1 := by
+      rw [r_sub_sub] at hlo1Lo; exact r_tr (r_sub Rat.le_refl (r_ar h2)) hlo1Lo
+    have hhi' : f64ValRat lo1 ≤ dot B.y θ + (M_df + 32 * (n : Rat) * eta64) :=
+      r_tr hlo1Hi (r_le_add_r (r_an hMdfNN (r_mn h32nNN r_e)))
+    have hb := r_abs_band h1 hlo' hhi'
+    rwa [show M_df + (M_df + 32 * (n : Rat) * eta64) = 2 * M_df + 32 * (n : Rat) * eta64 by
+      rw [← Rat.add_assoc, ← r_nadd 1 1 2 rfl, Rat.add_mul, Rat.one_mul]] at hb
+  have hneNN : 0 ≤ (n : Rat) * eta64 := r_mn r_nn r_e
+  have habsH : ((1 / 2) * f64ValRat hi2).abs = (1 / 2) * f64ValRat hi2 := by
+    rw [rat_abs_mul, rat_abs_half, r_abs_nn hhi2NN]
   rw [habsH] at hh2
-  have hnu := Rat.mul_nonneg hnuNN hMdfNN
-  have huM := Rat.mul_nonneg (Rat.le_of_lt u64_pos) hMdfNN
-  have he := eta64_pos
-  grind
+  have hhalfNN : 0 ≤ f64ValRat halfTt := r_tr (r_mn (r_qnn 1 2 rfl) hhi2NN) hh1
+  have hhalfAbs : (f64ValRat halfTt).abs ≤ 2 * M_df + 32 * (n : Rat) * eta64 + 4 * eta64 := by
+    rw [r_abs_nn hhalfNN]
+    have h4h : 4 * u64 * ((1 / 2) * f64ValRat hi2) ≤ (1 / 2) * f64ValRat hi2 :=
+      r_le1_mul r_4u_le1 (r_mn (r_qnn 1 2 rfl) hhi2NN)
+    have hsum : (1 / 2) * f64ValRat hi2 + 4 * u64 * ((1 / 2) * f64ValRat hi2) ≤ f64ValRat hi2 := by
+      refine r_tr (r_al h4h) ?_
+      rw [← Rat.add_mul, r_qadd_q 1 1 2 2 rfl, r_qeq_n 2 2 1 rfl, Rat.one_mul]; exact Rat.le_refl
+    exact r_tr hh2 (r_ar (r_tr hsum hhi2Ub))
+  have hsubAbs : (f64ValRat lo1 - f64ValRat halfTt).abs ≤
+      4 * M_df + 64 * (n : Rat) * eta64 + 4 * eta64 := by
+    refine r_tr (r_abs_sub_le _ _) (r_tr (r_add hlo1Abs hhalfAbs) ?_)
+    rw [show 2 * M_df + 32 * (n : Rat) * eta64 + (2 * M_df + 32 * (n : Rat) * eta64 + 4 * eta64) =
+      (2 + 2) * M_df + (32 + 32) * (n : Rat) * eta64 + 4 * eta64 by
+        rw [Rat.add_mul, Rat.add_mul, Rat.add_mul]; ac_rfl,
+      r_nadd 2 2 4 rfl, r_nadd 32 32 64 rfl]
+    exact Rat.le_refl
+  have hsub950 : (f64ValRat lo1 - f64ValRat halfTt).abs ≤ pow2Z 950 := by
+    have h4e : 4 * eta64 ≤ pow2Z 854 := r_p2_scale 4 2 (-1075) 854 eta64_le_pow2Z rfl rfl
+    have h64 : 64 * (n : Rat) * eta64 ≤ 2 * pow2Z 854 := by
+      rw [show 64 * (n : Rat) * eta64 = 2 * (32 * (n : Rat) * eta64) by
+        rw [← Rat.mul_assoc, ← Rat.mul_assoc, r_nmul 2 32 64 rfl]]
+      exact r_ml h32ne (r_nle 0 2 rfl)
+    refine r_tr hsubAbs (r_tr (r_add3 (r_ml hMdf854 (r_nle 0 4 rfl)) h64 h4e) ?_)
+    rw [show 4 * pow2Z 854 + 2 * pow2Z 854 + pow2Z 854 = 7 * pow2Z 854 by
+      rw [← r_nadd 6 1 7 rfl, ← r_nadd 4 2 6 rfl, Rat.add_mul, Rat.add_mul, Rat.one_mul]]
+    exact r_p2_scale 7 3 854 950 Rat.le_refl rfl rfl
+  refine ⟨hsub950, fun dFit hd1 hd2 => ⟨?_, ?_⟩⟩
+  · exact r_tr hd2 (r_sub hlo1Hi (r_tr (r_ml hhi2Lo (r_qnn 1 2 rfl)) hh1))
+  · have h4uh := r_ml hhi2Abs r_4u_nn
+    have h4us := r_ml hsubAbs r_4u_nn
+    have hnuNN : 0 ≤ (n : Rat) * u64 := r_mn r_nn r_u
+    have hm1 : 32 * (n : Rat) * u64 * ((n : Rat) * Rg.M_y * M_rh) ≤
+        32 * (n : Rat) * u64 * M_df :=
+      r_ml h1n (r_mn (r_mn (r_nle 0 32 rfl) r_nn) r_u)
+    have hm2 : 16 * (n : Rat) * u64 * ((n : Rat) * ratSq M_rh) ≤
+        16 * (n : Rat) * u64 * M_df :=
+      r_ml h2n (r_mn (r_mn (r_nle 0 16 rfl) r_nn) r_u)
+    have hne4u : 4 * u64 * (64 * (n : Rat) * eta64 + 4 * eta64) ≤
+        8 * (n : Rat) * eta64 + eta64 := by
+      rw [Rat.mul_add]
+      refine r_add ?_ (r_4u_mul_le (c := 4) rfl r_e)
+      rw [show 4 * u64 * (64 * (n : Rat) * eta64) =
+        (4 * u64) * (64 * ((n : Rat) * eta64)) by ac_rfl]
+      refine r_tr (r_mr r_hu4 (r_mn (r_nle 0 64 rfl) hneNN)) ?_
+      rw [← Rat.mul_assoc, r_qmul_n 1 8 64 8 rfl, ← Rat.mul_assoc]; exact Rat.le_refl
+    have hne4h : 4 * u64 * ((1 / 2) * (32 * (n : Rat) * eta64)) ≤ 2 * (n : Rat) * eta64 := by
+      rw [show (1 / 2 : Rat) * (32 * (n : Rat) * eta64) = 16 * ((n : Rat) * eta64) by
+        rw [← Rat.mul_assoc, ← Rat.mul_assoc, r_qmul_n 1 2 32 16 rfl, Rat.mul_assoc]]
+      refine r_tr (r_mr r_hu4 (r_mn (r_nle 0 16 rfl) hneNN)) ?_
+      rw [← Rat.mul_assoc, r_qmul_n 1 8 16 2 rfl, ← Rat.mul_assoc]; exact Rat.le_refl
+    have hhh : f64ValRat halfTt ≤ (1 / 2) * normSq θ +
+        (16 * (n : Rat) * u64 + 4 * u64) * M_df + (18 * (n : Rat) * eta64 + 4 * eta64) := by
+      have h1 : (1 / 2) * f64ValRat hi2 ≤ (1 / 2) * normSq θ +
+          16 * (n : Rat) * u64 * M_df + 16 * (n : Rat) * eta64 := by
+        refine r_tr (r_ml hhi2Hi (r_qnn 1 2 rfl)) ?_
+        rw [Rat.mul_add, Rat.mul_add]
+        refine r_add (r_al ?_) ?_
+        · rw [show (1 / 2 : Rat) * (32 * (n : Rat) * u64 * ((n : Rat) * ratSq M_rh)) =
+            16 * (n : Rat) * u64 * ((n : Rat) * ratSq M_rh) by
+            rw [show (1 / 2 : Rat) * (32 * (n : Rat) * u64 * ((n : Rat) * ratSq M_rh)) =
+              ((1 / 2) * 32) * (n : Rat) * u64 * ((n : Rat) * ratSq M_rh) by ac_rfl,
+              r_qmul_n 1 2 32 16 rfl]]
+          exact hm2
+        · rw [show (1 / 2 : Rat) * (32 * (n : Rat) * eta64) = 16 * (n : Rat) * eta64 by
+            rw [← Rat.mul_assoc, ← Rat.mul_assoc, r_qmul_n 1 2 32 16 rfl]]
+          exact Rat.le_refl
+      have h2 : 4 * u64 * ((1 / 2) * f64ValRat hi2) ≤ 4 * u64 * M_df + 2 * (n : Rat) * eta64 := by
+        have ha : 4 * u64 * ((1 / 2) * f64ValRat hi2) ≤
+            4 * u64 * ((1 / 2) * (2 * M_df + 32 * (n : Rat) * eta64)) :=
+          r_ml (r_ml hhi2Ub (r_qnn 1 2 rfl)) r_4u_nn
+        refine r_tr ha ?_
+        rw [Rat.mul_add, Rat.mul_add,
+          show 4 * u64 * ((1 / 2) * (2 * M_df)) = 4 * u64 * M_df by
+            rw [← Rat.mul_assoc (1 / 2), r_qmul_n 1 2 2 1 rfl, Rat.one_mul]]
+        exact r_al hne4h
+      refine r_tr hh2 (r_tr (r_ar (r_add h1 h2)) ?_)
+      rw [show (1 / 2) * normSq θ + 16 * (n : Rat) * u64 * M_df + 16 * (n : Rat) * eta64 +
+            (4 * u64 * M_df + 2 * (n : Rat) * eta64) + 4 * eta64 =
+          (1 / 2) * normSq θ + (16 * (n : Rat) * u64 + 4 * u64) * M_df +
+            ((16 + 2) * (n : Rat) * eta64 + 4 * eta64) by
+            rw [Rat.add_mul, Rat.add_mul, Rat.add_mul]; ac_rfl,
+        r_nadd 16 2 18 rfl]
+      exact Rat.le_refl
+    have h4s : 4 * u64 * (f64ValRat lo1 - f64ValRat halfTt).abs ≤
+        16 * u64 * M_df + (8 * (n : Rat) * eta64 + eta64) := by
+      refine r_tr h4us ?_
+      rw [Rat.add_assoc, Rat.mul_add, show 4 * u64 * (4 * M_df) = 16 * u64 * M_df by
+        rw [show 4 * u64 * (4 * M_df) = (4 * 4) * u64 * M_df by ac_rfl, r_nmul 4 4 16 rfl]]
+      exact r_al hne4u
+    have hlo' : dot B.y θ - 32 * (n : Rat) * u64 * M_df - 32 * (n : Rat) * eta64 ≤ f64ValRat lo1 :=
+      r_tr (r_sub (r_sub Rat.le_refl hm1) Rat.le_refl) hlo1Lo
+    have hcomb := r_tr (r_sub (r_sub (r_sub hlo' hhh) h4s) Rat.le_refl) hd1
+    refine r_tr ?_ hcomb
+    have hrew : dot B.y θ - 32 * (n : Rat) * u64 * M_df - 32 * (n : Rat) * eta64 -
+        ((1 / 2) * normSq θ + (16 * (n : Rat) * u64 + 4 * u64) * M_df +
+          (18 * (n : Rat) * eta64 + 4 * eta64)) -
+        (16 * u64 * M_df + (8 * (n : Rat) * eta64 + eta64)) - 4 * eta64 =
+        dot B.y θ - (1 / 2) * normSq θ -
+          ((48 * (n : Rat) + 20) * u64 * M_df + (58 * (n : Rat) + 9) * eta64) := by
+      have hsub : ∀ a b1 b2 c d1 d2 d3 e1 e2 e3 : Rat,
+          a - b1 - b2 - (c + d1 + d2) - (d3 + e1) - e2 =
+            (a - c) - ((b1 + d1 + d3) + (b2 + d2 + e1 + e2)) := by
+        intro a b1 b2 c d1 d2 d3 e1 e2 _
+        rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg,
+          Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_add,
+          Rat.neg_add, Rat.neg_add, Rat.neg_add, Rat.neg_add, Rat.neg_add, Rat.neg_add,
+          Rat.neg_add]; ac_rfl
+      rw [hsub _ _ _ _ _ _ _ _ _ 0]; congr 1; congr 1
+      · have h1 : (48 : Rat) = 32 + 16 := (r_nadd 32 16 48 rfl).symm
+        have h2 : (20 : Rat) = 4 + 16 := (r_nadd 4 16 20 rfl).symm
+        have habs : ∀ x y : Rat, 32 * x + (16 * x + 4 * y) + 16 * y =
+            (32 + 16) * x + (4 + 16) * y := fun x y => by
+          rw [Rat.add_mul, Rat.add_mul]; ac_rfl
+        have h1' : (48 * (n : Rat) + 20) * u64 * M_df =
+            (32 + 16) * ((n : Rat) * u64 * M_df) + (4 + 16) * (u64 * M_df) := by
+          rw [h1, h2, Rat.add_mul, Rat.add_mul,
+            show (32 + 16 : Rat) * (n : Rat) * u64 * M_df =
+              (32 + 16) * ((n : Rat) * u64 * M_df) by ac_rfl,
+            show (4 + 16 : Rat) * u64 * M_df = (4 + 16) * (u64 * M_df) by ac_rfl]
+        rw [h1', Rat.add_mul (16 * (n : Rat) * u64),
+          show 32 * (n : Rat) * u64 * M_df = 32 * ((n : Rat) * u64 * M_df) by ac_rfl,
+          show 16 * (n : Rat) * u64 * M_df = 16 * ((n : Rat) * u64 * M_df) by ac_rfl,
+          show 4 * u64 * M_df = 4 * (u64 * M_df) by ac_rfl,
+          show 16 * u64 * M_df = 16 * (u64 * M_df) by ac_rfl]
+        exact habs _ _
+      · have h3 : (58 : Rat) = 32 + 18 + 8 := by rw [r_nadd 32 18 50 rfl, r_nadd 50 8 58 rfl]
+        have h4 : (9 : Rat) = 4 + 1 + 4 := by rw [r_nadd 4 1 5 rfl, r_nadd 5 4 9 rfl]
+        have habs : ∀ x y : Rat, 32 * x + (18 * x + 4 * y) + (8 * x + y) + 4 * y =
+            (32 + 18 + 8) * x + (4 + 1 + 4) * y := fun x y => by
+          rw [Rat.add_mul, Rat.add_mul, Rat.add_mul, Rat.add_mul, Rat.one_mul]; ac_rfl
+        rw [h3, h4, Rat.add_mul,
+          show 32 * (n : Rat) * eta64 = 32 * ((n : Rat) * eta64) by ac_rfl,
+          show 18 * (n : Rat) * eta64 = 18 * ((n : Rat) * eta64) by ac_rfl,
+          show 8 * (n : Rat) * eta64 = 8 * ((n : Rat) * eta64) by ac_rfl,
+          show (32 + 18 + 8) * (n : Rat) * eta64 = (32 + 18 + 8) * ((n : Rat) * eta64) by ac_rfl]
+        exact habs _ _
+    rw [r_sub_sub (dot B.y θ - (1 / 2) * normSq θ), hrew]; refine r_sub Rat.le_refl ?_
+    have hnuM := r_mn hnuNN hMdfNN; have huM := r_mn r_u hMdfNN
+    have hA : (48 * (n : Rat) + 20) * u64 * M_df ≤ 80 * ((n : Rat) + 1) * u64 * M_df := by
+      rw [Rat.mul_add, Rat.mul_one, Rat.add_mul, Rat.add_mul, Rat.add_mul, Rat.add_mul]
+      refine r_add ?_ ?_
+      · rw [show 48 * (n : Rat) * u64 * M_df = 48 * ((n : Rat) * u64 * M_df) by ac_rfl,
+          show 80 * (n : Rat) * u64 * M_df = 80 * ((n : Rat) * u64 * M_df) by ac_rfl]
+        exact r_mr (r_nle 48 80 rfl) hnuM
+      · rw [show 20 * u64 * M_df = 20 * (u64 * M_df) by ac_rfl,
+          show 80 * u64 * M_df = 80 * (u64 * M_df) by ac_rfl]
+        exact r_mr (r_nle 20 80 rfl) huM
+    have hB : (58 * (n : Rat) + 9) * eta64 ≤ 80 * ((n : Rat) + 1) * eta64 := by
+      rw [Rat.mul_add, Rat.mul_one, Rat.add_mul, Rat.add_mul]
+      refine r_add ?_ (r_mr (r_nle 9 80 rfl) r_e)
+      rw [show 58 * (n : Rat) * eta64 = 58 * ((n : Rat) * eta64) by ac_rfl,
+        show 80 * (n : Rat) * eta64 = 80 * ((n : Rat) * eta64) by ac_rfl]
+      exact r_mr (r_nle 58 80 rfl) hneNN
+    exact r_add hA hB
 
 public theorem lam0_sum_lo_step_K {p K c j : Nat} {M_lam0 : Rat} {f : Fin p → Rat}
     (hpM : p ≤ l0CardMaxP) (hKp : K ≤ p) (hcLt : c < K) (hj : j < p)
@@ -311,65 +419,88 @@ public theorem lam0_sum_lo_step_K {p K c j : Nat} {M_lam0 : Rat} {f : Fin p → 
       f64ValRat flN ≤ rangeSum 0 (j + 1) f ∧
       rangeSum 0 (j + 1) f - ((c + 1 : Nat) : Rat) * (6 * u64 * ((K : Rat) * M_lam0) + 8 * eta64) ≤
         f64ValRat flN := by
-  have hK14 : (K : Rat) ≤ pow2Z 14 := by
-    have h14 : pow2Z ((14 : Nat) : Int) = pow2Z 14 := rfl
-    rw [← h14, pow2Z_ofNat_eq 14]
-    exact Rat.natCast_le_natCast.mpr (by unfold l0CardMaxP at hpM; omega)
-  have h6Ku : 6 * (K : Rat) * u64 ≤ 1 / 2 := by
-    have h8 : (8 : Rat) = pow2Z 3 := by
-      change (8 : Rat) = pow2Z ((3 : Nat) : Int); rw [pow2Z_ofNat_eq 3]; decide
-    have h1 : 8 * (K : Rat) ≤ pow2Z 17 := by
-      rw [h8]; exact pow2Z_mul_le (Rat.le_of_lt (pow2Z_pos 3)) Rat.natCast_nonneg Rat.le_refl hK14
-        (c := 17) (by omega)
-    have h2 := pow2Z_mul_le (by have := Rat.natCast_nonneg (a := K); grind) (Rat.le_of_lt u64_pos)
-      h1 (by unfold u64; exact Rat.le_refl) (c := -36) (by omega)
-    have h3 : pow2Z (-36) ≤ 1 / 2 := by
-      have : (1 / 2 : Rat) = pow2Z (-1) := by
-        rw [show (-1 : Int) = -(1 : Nat) by omega, pow2Z_neg, pow2Z_ofNat_eq 1]; grind
-      rw [this]; exact pow2Z_le_of_le (by omega)
-    have := Rat.mul_nonneg (Rat.natCast_nonneg (a := K)) (Rat.le_of_lt u64_pos); grind
-  have hcLeK : (c : Rat) ≤ (K : Rat) := Rat.natCast_le_natCast.mpr (by omega)
-  have hc1LeK : ((c + 1 : Nat) : Rat) ≤ (K : Rat) := Rat.natCast_le_natCast.mpr (by omega)
-  have hMl0NN' : 0 ≤ (K : Rat) * M_lam0 := Rat.mul_nonneg Rat.natCast_nonneg hMl0NN
+  have hK14 : (K : Rat) ≤ pow2Z 14 :=
+    r_tr (Rat.natCast_le_natCast.mpr hKp) (cardMaxP_le_pow2Z14 hpM)
+  have h8K17 : 8 * (K : Rat) ≤ pow2Z 17 := r_p2_scale 8 3 14 17 hK14 rfl rfl
+  have h8Ku : 8 * (K : Rat) * u64 ≤ 1 / 2 :=
+    r_tr (pow2Z_mul_le (r_mn (r_nle 0 8 rfl) r_nn) r_u h8K17 u64_le_pow2Z (c := -36) (by decide))
+      (r_p2_neg1 ▸ pow2Z_le_of_le (by decide))
+  have h6Ku : 6 * (K : Rat) * u64 ≤ 1 / 2 :=
+    r_tr (r_mr (r_mr (r_nle 6 8 rfl) r_nn) r_u) h8Ku
+  have hcLeK : (c : Rat) ≤ (K : Rat) := Rat.natCast_le_natCast.mpr (Nat.le_of_lt hcLt)
+  have hc1LeK : ((c + 1 : Nat) : Rat) ≤ (K : Rat) := Rat.natCast_le_natCast.mpr hcLt
+  have hMl0NN' : 0 ≤ (K : Rat) * M_lam0 := r_mn r_nn hMl0NN
   have hSumNN : 0 ≤ rangeSum 0 j f := finSum_nonneg fun k => by
     split; exact hfNN k; exact Rat.le_refl
   have hErrLe : (c : Rat) * (6 * u64 * ((K : Rat) * M_lam0) + 8 * eta64) ≤
       (1 / 2) * ((K : Rat) * M_lam0) + 8 * (K : Rat) * eta64 := by
-    have h1 := Rat.mul_le_mul_of_nonneg_right hcLeK
-      (by have := Rat.mul_nonneg (Rat.le_of_lt u64_pos) hMl0NN'; have := eta64_pos; grind :
-        0 ≤ 6 * u64 * ((K : Rat) * M_lam0) + 8 * eta64)
-    have h2 := Rat.mul_le_mul_of_nonneg_right h6Ku hMl0NN'
-    grind
+    have h1 := r_mr hcLeK
+      (r_an (r_mn (r_mn (r_nle 0 6 rfl) r_u) hMl0NN') (r_mn (r_nle 0 8 rfl) r_e))
+    refine r_tr h1 ?_
+    rw [Rat.mul_add, show (K : Rat) * (6 * u64 * ((K : Rat) * M_lam0)) =
+        (6 * (K : Rat) * u64) * ((K : Rat) * M_lam0) by ac_rfl,
+      show (K : Rat) * (8 * eta64) = 8 * (K : Rat) * eta64 by ac_rfl]
+    exact r_ar (r_mr h6Ku hMl0NN')
   have hStep : rangeSum 0 (j + 1) f = rangeSum 0 j f + f ⟨j, hj⟩ :=
     rangeSum_step (Nat.zero_le j) hj f
   have hNextUb : rangeSum 0 (j + 1) f ≤ (K : Rat) * M_lam0 := by
-    have h1 := Rat.mul_le_mul_of_nonneg_right hc1LeK hMl0NN
-    rw [Rat.natCast_add] at h1; rw [hStep]; grind
+    have h1 := r_mr hc1LeK hMl0NN; rw [r_nat_s1] at h1
+    rw [hStep]; exact r_tr (r_add hfUb hfJ) h1
+  have hNextNN : 0 ≤ rangeSum 0 (j + 1) f := by rw [hStep]; exact r_an hSumNN (hfNN ⟨j, hj⟩)
   have hAbs : (f64ValRat flLo + f64ValRat lW).abs ≤
       (3 / 2) * ((K : Rat) * M_lam0) + 8 * (K : Rat) * eta64 := by
-    have hfjNN := hfNN ⟨j, hj⟩
-    rw [hlV, rat_abs_le_iff]; grind
+    rw [hlV]
+    have hlo' : rangeSum 0 (j + 1) f - ((1 / 2) * ((K : Rat) * M_lam0) + 8 * (K : Rat) * eta64) ≤
+        f64ValRat flLo + f ⟨j, hj⟩ := by
+      rw [hStep, show rangeSum 0 j f + f ⟨j, hj⟩ - ((1 / 2) * ((K : Rat) * M_lam0) +
+          8 * (K : Rat) * eta64) =
+        (rangeSum 0 j f - ((1 / 2) * ((K : Rat) * M_lam0) + 8 * (K : Rat) * eta64)) +
+          f ⟨j, hj⟩ by rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; ac_rfl]
+      exact r_ar (r_tr (r_sub Rat.le_refl hErrLe) hFlLo)
+    have hhi' : f64ValRat flLo + f ⟨j, hj⟩ ≤
+        rangeSum 0 (j + 1) f + ((1 / 2) * ((K : Rat) * M_lam0) + 8 * (K : Rat) * eta64) :=
+      r_tr (by rw [hStep]; exact r_ar hFlHi)
+        (r_le_add_r (r_an (r_mn (r_qnn 1 2 rfl) hMl0NN') (r_mn (r_mn (r_nle 0 8 rfl) r_nn) r_e)))
+    have hb := r_abs_band (by rw [r_abs_nn hNextNN]; exact hNextUb) hlo' hhi'
+    rwa [show (K : Rat) * M_lam0 + ((1 / 2) * ((K : Rat) * M_lam0) + 8 * (K : Rat) * eta64) =
+      (3 / 2) * ((K : Rat) * M_lam0) + 8 * (K : Rat) * eta64 by
+        rw [← Rat.add_assoc, show (K : Rat) * M_lam0 + (1 / 2) * ((K : Rat) * M_lam0) =
+          (1 / 2 + 1) * ((K : Rat) * M_lam0) by rw [Rat.add_mul, Rat.one_mul]; ac_rfl,
+          r_qadd_n 1 2 1 3 rfl]] at hb
   have h950 : (f64ValRat flLo + f64ValRat lW).abs ≤ pow2Z 950 := by
-    have hM214 := pow2Z_mul_le Rat.natCast_nonneg hMl0NN hK14 hMl0200 (c := 214) (by omega)
-    have h8Ke : 8 * (K : Rat) * eta64 ≤ pow2Z 214 := by
-      have h8 : (8 : Rat) = pow2Z 3 := by
-        change (8 : Rat) = pow2Z ((3 : Nat) : Int); rw [pow2Z_ofNat_eq 3]; decide
-      have h1 : 8 * (K : Rat) ≤ pow2Z 17 := by
-        rw [h8]; exact pow2Z_mul_le (Rat.le_of_lt (pow2Z_pos 3)) Rat.natCast_nonneg Rat.le_refl hK14
-          (c := 17) (by omega)
-      have h2 :=
-        pow2Z_mul_le (by have := Rat.natCast_nonneg (a := K); grind) (Rat.le_of_lt eta64_pos)
-        h1 eta64_le_pow2Z (c := -1058) (by omega)
-      exact Rat.le_trans h2 (pow2Z_le_of_le (by omega))
-    have h216 : 3 * pow2Z 214 ≤ pow2Z 216 := by
-      have h1 := pow2Z_add_one 214; have h2 := pow2Z_add_one 215; have := pow2Z_pos 214; grind
-    have hle := pow2Z_le_of_le (show (216 : Int) ≤ 950 by omega); grind
-  refine ⟨h950, fun flN hge hle => ⟨by rw [hStep, hlV] at *; grind, ?_⟩⟩
-  have h4uAbs := Rat.mul_le_mul_of_nonneg_left hAbs (by have := u64_pos; grind : 0 ≤ 4 * u64)
+    have hM214 := pow2Z_mul_le r_nn hMl0NN hK14 hMl0200 (c := 214) (by decide)
+    have h8Ke : 8 * (K : Rat) * eta64 ≤ pow2Z 214 :=
+      r_tr (pow2Z_mul_le (r_mn (r_nle 0 8 rfl) r_nn) r_e h8K17 eta64_le_pow2Z (c := -1058)
+        (by decide)) (pow2Z_le_of_le (by decide))
+    refine r_tr hAbs (r_tr (r_add (r_tr (r_mr (r_qle_n 3 2 2 rfl) hMl0NN')
+      (r_ml hM214 (r_nle 0 2 rfl))) h8Ke) ?_)
+    rw [show 2 * pow2Z 214 + pow2Z 214 = 3 * pow2Z 214 by
+      rw [← r_nadd 2 1 3 rfl, Rat.add_mul, Rat.one_mul]]
+    exact r_p2_scale 3 2 214 950 Rat.le_refl rfl rfl
+  refine ⟨h950, fun flN hge hle => ⟨by rw [hStep, ← hlV]; exact r_tr hle (r_ar hFlHi), ?_⟩⟩
+  have h4uAbs := r_ml hAbs r_4u_nn
   have h4u8Ke : 4 * u64 * (8 * (K : Rat) * eta64) ≤ 4 * eta64 := by
-    have h32Ku : 32 * (K : Rat) * u64 ≤ 4 := by grind
-    have := Rat.mul_le_mul_of_nonneg_right h32Ku (Rat.le_of_lt eta64_pos); grind
-  rw [hStep, Rat.natCast_add]; rw [hlV] at hge; grind
+    rw [show 4 * u64 * (8 * (K : Rat) * eta64) = (8 * (K : Rat) * u64) * (4 * eta64) by ac_rfl]
+    exact r_le1_mul (r_tr h8Ku (r_qle_n 1 2 1 rfl)) (r_mn (r_nle 0 4 rfl) r_e)
+  have h4uTerm : 4 * u64 * (f64ValRat flLo + f64ValRat lW).abs + 4 * eta64 ≤
+      6 * u64 * ((K : Rat) * M_lam0) + 8 * eta64 := by
+    refine r_tr (r_ar h4uAbs) ?_
+    rw [Rat.mul_add, Rat.add_assoc, show 4 * u64 * ((3 / 2) * ((K : Rat) * M_lam0)) =
+      6 * u64 * ((K : Rat) * M_lam0) by
+      rw [show 4 * u64 * ((3 / 2) * ((K : Rat) * M_lam0)) =
+        (4 * (3 / 2)) * u64 * ((K : Rat) * M_lam0) by ac_rfl, r_nmul_q 4 3 2 6 rfl]]
+    refine r_al (r_tr (r_ar h4u8Ke) ?_)
+    rw [← Rat.add_mul, r_nadd 4 4 8 rfl]; exact Rat.le_refl
+  rw [hStep, r_nat_s1]; rw [hlV] at hge h4uTerm
+  refine r_tr ?_ hge
+  rw [r_sub_sub, ← r_sub_sub]
+  have hstep1 : rangeSum 0 j f + f ⟨j, hj⟩ -
+      (c : Rat) * (6 * u64 * ((K : Rat) * M_lam0) + 8 * eta64) ≤ f64ValRat flLo + f ⟨j, hj⟩ := by
+    rw [show rangeSum 0 j f + f ⟨j, hj⟩ - (c : Rat) * (6 * u64 * ((K : Rat) * M_lam0) + 8 * eta64) =
+      (rangeSum 0 j f - (c : Rat) * (6 * u64 * ((K : Rat) * M_lam0) + 8 * eta64)) + f ⟨j, hj⟩ by
+        rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; ac_rfl]
+    exact r_ar hFlLo
+  exact r_sub hstep1 h4uTerm
 
 public theorem conj_sum_hi_step_K {n p K c j : Nat} {B : BwenProblem n p} (Rg : BwenBoxRegime B)
     (hpM : p ≤ l0CardMaxP) (hKp : K ≤ p) (hcLt : c < K) (hj : j < p)
@@ -404,64 +535,268 @@ public theorem conj_sum_hi_step_K {n p K c j : Nat} {B : BwenProblem n p} (Rg : 
     (Rat.le_of_lt (pow2Z_pos 200))
   have hMcj860 := hEnv.2.2.2.1; have hδcNN := hEnv.2.2.2.2.1; have hδc840 := hEnv.2.2.2.2.2.1
   have hKδ854 := hEnv.2.2.2.2.2.2.1; have hK14 := hEnv.2.2.2.2.2.2.2.2.2
-  have hcj1NN : 0 ≤ cj1 := Rat.le_trans (rat_abs_nonneg _) (hfb ⟨j, hj⟩)
-  have hMcjNN : 0 ≤ M_cj := Rat.mul_nonneg Rat.natCast_nonneg hcj1NN
+  have hcj1NN : 0 ≤ cj1 := r_tr (rat_abs_nonneg _) (hfb ⟨j, hj⟩)
+  have hMcjNN : 0 ≤ M_cj := r_mn r_nn hcj1NN
   have hKu : (K : Rat) * u64 ≤ pow2Z (-39) :=
-    pow2Z_mul_le Rat.natCast_nonneg (Rat.le_of_lt u64_pos) hK14 (by unfold u64; exact Rat.le_refl)
-      (c := -39) (by omega)
-  have h16Ku : 16 * (K : Rat) * u64 ≤ 1 := by
-    have h1 : 16 * pow2Z (-39) = pow2Z (-35) := by
-      rw [show (-35 : Int) = ((4 : Nat) : Int) + (-39) by omega, pow2Z_add, pow2Z_ofNat_eq 4]; grind
-    have h2 := pow2Z_le_of_le (show (-35 : Int) ≤ 0 by omega); rw [pow2Z_zero] at h2; grind
-  have hcLeK : (c : Rat) ≤ (K : Rat) := Rat.natCast_le_natCast.mpr (by omega)
-  have hc1LeK : ((c + 1 : Nat) : Rat) ≤ (K : Rat) := Rat.natCast_le_natCast.mpr (by omega)
+    pow2Z_mul_le r_nn r_u hK14 u64_le_pow2Z (c := -39) (by decide)
+  have h64Ku : 64 * (K : Rat) * u64 ≤ 1 := by
+    rw [show 64 * (K : Rat) * u64 = 64 * ((K : Rat) * u64) by ac_rfl]
+    exact r_tr (r_p2_scale 64 6 (-39) 0 hKu rfl rfl) (by rw [pow2Z_zero]; exact Rat.le_refl)
+  have h16Ku : 16 * (K : Rat) * u64 ≤ 1 := r_tr (r_mr (r_mr (r_nle 16 64 rfl) r_nn) r_u) h64Ku
+  have hcLeK : (c : Rat) ≤ (K : Rat) := Rat.natCast_le_natCast.mpr (Nat.le_of_lt hcLt)
+  have hc1LeK : ((c + 1 : Nat) : Rat) ≤ (K : Rat) := Rat.natCast_le_natCast.mpr hcLt
   have hStep : rangeSum 0 (j + 1) f = rangeSum 0 j f + f ⟨j, hj⟩ :=
     rangeSum_step (Nat.zero_le j) hj f
   have hNextAbs : (rangeSum 0 (j + 1) f).abs ≤ M_cj := by
-    have ht := rat_abs_add_le (rangeSum 0 j f) (f ⟨j, hj⟩)
-    rw [← hStep] at ht
-    have h1 := Rat.mul_le_mul_of_nonneg_right hc1LeK hcj1NN; rw [Rat.natCast_add] at h1
-    have := hfb ⟨j, hj⟩; dsimp only [M_cj]; grind
-  have hErrNN : 0 ≤ (3 / 2) * δ_c + 16 * u64 * M_cj + 16 * eta64 := by
-    have := Rat.mul_nonneg (Rat.le_of_lt u64_pos) hMcjNN; have := eta64_pos; grind
+    have ht := rat_abs_add_le (rangeSum 0 j f) (f ⟨j, hj⟩); rw [← hStep] at ht
+    have h1 := r_mr hc1LeK hcj1NN; rw [r_nat_s1] at h1
+    exact r_tr ht (r_tr (r_add hsumAbs (hfb ⟨j, hj⟩)) h1)
+  have hErrNN : 0 ≤ (3 / 2) * δ_c + 16 * u64 * M_cj + 16 * eta64 :=
+    r_an (r_an (r_mn (r_qnn 3 2 rfl) hδcNN) (r_mn (r_mn (r_nle 0 16 rfl) r_u) hMcjNN))
+      (r_mn (r_nle 0 16 rfl) r_e)
   have hErrK : (c : Rat) * ((3 / 2) * δ_c + 16 * u64 * M_cj + 16 * eta64) ≤
       (3 / 2) * ((K : Rat) * δ_c) + M_cj + 16 * (K : Rat) * eta64 := by
-    have h1 := Rat.mul_le_mul_of_nonneg_right hcLeK hErrNN
-    have h2 := Rat.mul_le_mul_of_nonneg_right h16Ku hMcjNN; grind
+    refine r_tr (r_mr hcLeK hErrNN) ?_
+    rw [Rat.mul_add, Rat.mul_add, show (K : Rat) * ((3 / 2) * δ_c) = (3 / 2) * ((K : Rat) * δ_c)
+        by ac_rfl,
+      show (K : Rat) * (16 * u64 * M_cj) = (16 * (K : Rat) * u64) * M_cj by ac_rfl,
+      show (K : Rat) * (16 * eta64) = 16 * (K : Rat) * eta64 by ac_rfl]
+    exact r_ar (r_al (r_le1_mul h16Ku hMcjNN))
   have hAbs : (f64ValRat cjHi + f64ValRat cjW).abs ≤
       2 * M_cj + ((3 / 2) * (K : Rat) + 1) * δ_c + 16 * (K : Rat) * eta64 := by
-    rw [rat_abs_le_iff] at hNextAbs ⊢; rw [hStep] at hNextAbs; grind
+    have hE : 0 ≤ (3 / 2) * ((K : Rat) * δ_c) + M_cj + 16 * (K : Rat) * eta64 + δ_c :=
+      r_an (r_an (r_an (r_mn (r_qnn 3 2 rfl) (r_mn r_nn hδcNN)) hMcjNN)
+        (r_mn (r_mn (r_nle 0 16 rfl) r_nn) r_e)) hδcNN
+    have hlo' : rangeSum 0 (j + 1) f -
+        ((3 / 2) * ((K : Rat) * δ_c) + M_cj + 16 * (K : Rat) * eta64 + δ_c) ≤
+        f64ValRat cjHi + f64ValRat cjW :=
+      r_tr (r_sub_le_self hE) (by rw [hStep]; exact r_add hcjLo hwLo)
+    have hhi' : f64ValRat cjHi + f64ValRat cjW ≤ rangeSum 0 (j + 1) f +
+        ((3 / 2) * ((K : Rat) * δ_c) + M_cj + 16 * (K : Rat) * eta64 + δ_c) := by
+      refine r_tr (r_add hcjHi hwHi) ?_
+      rw [hStep, show rangeSum 0 j f + (c : Rat) * ((3 / 2) * δ_c + 16 * u64 * M_cj + 16 * eta64) +
+          (f ⟨j, hj⟩ + δ_c) = (rangeSum 0 j f + f ⟨j, hj⟩) +
+            ((c : Rat) * ((3 / 2) * δ_c + 16 * u64 * M_cj + 16 * eta64) + δ_c) by ac_rfl]
+      exact r_al (r_ar hErrK)
+    have hb := r_abs_band hNextAbs hlo' hhi'
+    rwa [show M_cj + ((3 / 2) * ((K : Rat) * δ_c) + M_cj + 16 * (K : Rat) * eta64 + δ_c) =
+      2 * M_cj + ((3 / 2) * (K : Rat) + 1) * δ_c + 16 * (K : Rat) * eta64 by
+        rw [Rat.add_mul, Rat.one_mul, ← r_nadd 1 1 2 rfl, Rat.add_mul, Rat.one_mul]; ac_rfl] at hb
   have h950 : (f64ValRat cjHi + f64ValRat cjW).abs ≤ pow2Z 950 := by
-    have h16Ke : 16 * (K : Rat) * eta64 ≤ pow2Z 854 := by
-      have h16 : (16 : Rat) = pow2Z 4 := by
-        change (16 : Rat) = pow2Z ((4 : Nat) : Int); rw [pow2Z_ofNat_eq 4]; decide
-      have h1 : 16 * (K : Rat) ≤ pow2Z 18 := by
-        rw [h16]
-        exact pow2Z_mul_le (Rat.le_of_lt (pow2Z_pos 4)) Rat.natCast_nonneg Rat.le_refl hK14
-          (c := 18) (by omega)
-      have h2 :=
-        pow2Z_mul_le (by have := Rat.natCast_nonneg (a := K); grind) (Rat.le_of_lt eta64_pos)
-        h1 eta64_le_pow2Z (c := -1057) (by omega)
-      exact Rat.le_trans h2 (pow2Z_le_of_le (by omega))
-    have h854 : pow2Z 854 ≤ pow2Z 860 := pow2Z_le_of_le (by omega)
-    have h840 : pow2Z 840 ≤ pow2Z 860 := pow2Z_le_of_le (by omega)
-    have h863 : 8 * pow2Z 860 ≤ pow2Z 863 := by
-      have h1 := pow2Z_add_one 860; have h2 := pow2Z_add_one 861; have h3 := pow2Z_add_one 862
-      have := pow2Z_pos 860; grind
-    have hle := pow2Z_le_of_le (show (863 : Int) ≤ 950 by omega); grind
-  refine ⟨h950, fun cjN hge hle => ⟨by rw [hStep]; grind, ?_⟩⟩
-  have h4uAbs := Rat.mul_le_mul_of_nonneg_left hAbs (by have := u64_pos; grind : 0 ≤ 4 * u64)
+    have h16Ke : 16 * (K : Rat) * eta64 ≤ pow2Z 860 := by
+      have h1 : 16 * (K : Rat) ≤ pow2Z 18 := r_p2_scale 16 4 14 18 hK14 rfl rfl
+      exact r_tr (pow2Z_mul_le (r_mn (r_nle 0 16 rfl) r_nn) r_e h1 eta64_le_pow2Z (c := -1057)
+        (by decide)) (pow2Z_le_of_le (by decide))
+    have hKδ860 : (K : Rat) * δ_c ≤ pow2Z 860 := r_tr hKδ854 (pow2Z_le_of_le (by decide))
+    have hδ860 : δ_c ≤ pow2Z 860 := r_tr hδc840 (pow2Z_le_of_le (by decide))
+    have hmid : ((3 / 2) * (K : Rat) + 1) * δ_c ≤ 3 * pow2Z 860 := by
+      rw [Rat.add_mul, Rat.one_mul, Rat.mul_assoc]
+      refine r_tr (r_add (r_tr (r_mr (r_qle_n 3 2 2 rfl) (r_mn r_nn hδcNN))
+        (r_ml hKδ860 (r_nle 0 2 rfl))) hδ860) ?_
+      rw [← r_nadd 2 1 3 rfl, Rat.add_mul, Rat.one_mul]; exact Rat.le_refl
+    refine r_tr hAbs (r_tr (r_add3 (r_ml hMcj860 (r_nle 0 2 rfl)) hmid h16Ke) ?_)
+    rw [show 2 * pow2Z 860 + 3 * pow2Z 860 + pow2Z 860 = 6 * pow2Z 860 by
+      rw [← r_nadd 5 1 6 rfl, ← r_nadd 2 3 5 rfl, Rat.add_mul, Rat.add_mul, Rat.one_mul]]
+    exact r_p2_scale 6 3 860 950 Rat.le_refl rfl rfl
+  refine ⟨h950, fun cjN hge hle => ⟨by rw [hStep]; exact r_tr (r_add hcjLo hwLo) hge, ?_⟩⟩
+  have h4uAbs := r_ml hAbs r_4u_nn
   have h4uδ : 4 * u64 * (((3 / 2) * (K : Rat) + 1) * δ_c) ≤ (1 / 2) * δ_c := by
     have h1 : 4 * u64 * ((3 / 2) * (K : Rat) + 1) ≤ 1 / 2 := by
-      have hu4 : 4 * u64 ≤ 1 / 8 := by have := u64_mul_32_le_quarter; have := u64_pos; grind
-      grind
-    have := Rat.mul_le_mul_of_nonneg_right h1 hδcNN; grind
+      rw [Rat.mul_add, Rat.mul_one, show 4 * u64 * ((3 / 2) * (K : Rat)) =
+        6 * (K : Rat) * u64 by rw [show 4 * u64 * ((3 / 2) * (K : Rat)) =
+          (4 * (3 / 2)) * (K : Rat) * u64 by ac_rfl, r_nmul_q 4 3 2 6 rfl]]
+      have h6 : 6 * (K : Rat) * u64 ≤ 1 / 4 := by
+        have h : 6 * (K : Rat) * u64 ≤ 16 * (K : Rat) * u64 := r_mr (r_mr (r_nle 6 16 rfl) r_nn) r_u
+        have h16 : 16 * (K : Rat) * u64 ≤ 1 / 4 := by
+          rw [show 16 * (K : Rat) * u64 = 16 * ((K : Rat) * u64) by ac_rfl]
+          exact r_tr (r_p2_scale 16 4 (-39) (-2) hKu rfl rfl) (by rw [r_p2_neg2]; exact Rat.le_refl)
+        exact r_tr h h16
+      exact r_tr (r_add h6 (r_tr r_hu4 (r_qle 1 8 1 4 rfl)))
+        (by rw [r_qadd_q 1 1 4 2 rfl]; exact r_qle 2 4 1 2 rfl)
+    rw [← Rat.mul_assoc]; exact r_mr h1 hδcNN
   have h4uKe : 4 * u64 * (16 * (K : Rat) * eta64) ≤ 12 * eta64 := by
-    have :=
-      Rat.mul_le_mul_of_nonneg_right (by grind : 64 * (K : Rat) * u64 ≤ 4) (Rat.le_of_lt eta64_pos)
-    have := eta64_pos; grind
-  have := Rat.mul_nonneg (Rat.le_of_lt u64_pos) hMcjNN
-  rw [hStep, Rat.natCast_add]; grind
+    rw [show 4 * u64 * (16 * (K : Rat) * eta64) = (64 * (K : Rat) * u64) * eta64 by
+      rw [show 4 * u64 * (16 * (K : Rat) * eta64) = (4 * 16) * (K : Rat) * u64 * eta64 by ac_rfl,
+        r_nmul 4 16 64 rfl]]
+    exact r_tr (r_le1_mul h64Ku r_e) (r_1le_mul (r_nle 1 12 rfl) r_e)
+  have h4uTot : 4 * u64 * (f64ValRat cjHi + f64ValRat cjW).abs + 4 * eta64 ≤
+      (1 / 2) * δ_c + 16 * u64 * M_cj + 16 * eta64 := by
+    refine r_tr (r_ar h4uAbs) ?_
+    rw [Rat.mul_add, Rat.mul_add, show 4 * u64 * (2 * M_cj) = 8 * u64 * M_cj by
+      rw [show 4 * u64 * (2 * M_cj) = (4 * 2) * u64 * M_cj by ac_rfl, r_nmul 4 2 8 rfl]]
+    have h8le16 : 8 * u64 * M_cj ≤ 16 * u64 * M_cj :=
+      r_mr (r_mr (r_nle 8 16 rfl) r_u) hMcjNN
+    refine r_tr (r_ar (r_add3 h8le16 h4uδ h4uKe)) ?_
+    rw [show 16 * u64 * M_cj + (1 / 2) * δ_c + 12 * eta64 + 4 * eta64 =
+      (1 / 2) * δ_c + 16 * u64 * M_cj + (12 + 4) * eta64 by rw [Rat.add_mul]; ac_rfl,
+      r_nadd 12 4 16 rfl]
+    exact Rat.le_refl
+  rw [hStep, r_nat_s1]
+  have hle' : f64ValRat cjN ≤ (f64ValRat cjHi + f64ValRat cjW) +
+      (4 * u64 * (f64ValRat cjHi + f64ValRat cjW).abs + 4 * eta64) := by
+    rwa [← Rat.add_assoc]
+  refine r_tr hle' (r_tr (r_add (r_add hcjHi hwHi) h4uTot) ?_)
+  rw [show rangeSum 0 j f + (c : Rat) * ((3 / 2) * δ_c + 16 * u64 * M_cj + 16 * eta64) +
+      (f ⟨j, hj⟩ + δ_c) + ((1 / 2) * δ_c + 16 * u64 * M_cj + 16 * eta64) =
+      rangeSum 0 j f + f ⟨j, hj⟩ + ((c : Rat) * ((3 / 2) * δ_c + 16 * u64 * M_cj + 16 * eta64) +
+        ((1 / 2 + 1) * δ_c + 16 * u64 * M_cj + 16 * eta64)) by
+        rw [Rat.add_mul, Rat.one_mul]; ac_rfl,
+    r_qadd_n 1 2 1 3 rfl]
+  exact Rat.le_refl
+
+private theorem exitK_slack_bound {n K : Nat} {M_df M_l0 E_df E_l0 : Rat}
+    (hMdfNN : 0 ≤ M_df) (hMl0NN : 0 ≤ M_l0)
+    (h128nu : 128 * ((n : Rat) + 1) * u64 ≤ 1)
+    (h16Ku : 16 * (K : Rat) * u64 ≤ 1)
+    (h2uL0 : 2 * u64 * M_l0 ≤ 2 * (K : Rat) * u64 * M_l0)
+    (hEdf : E_df = 128 * ((n : Rat) + 1) * u64 * M_df + 128 * ((n : Rat) + 1) * eta64)
+    (hEl0 : E_l0 = (K : Rat) * (8 * u64 * M_l0 + 8 * eta64)) :
+    4 * u64 * (4 * u64 * (M_df + E_df + M_l0 + E_l0) + 4 * eta64) ≤
+      48 * ((n : Rat) + 1) * u64 * M_df + 48 * ((n : Rat) + 1) * eta64 +
+        2 * (K : Rat) * u64 * M_l0 := by
+  have hn1NN : (0 : Rat) ≤ (n : Rat) + 1 := r_an r_nn (r_nle 0 1 rfl)
+  have h1 : E_df ≤ M_df + 128 * ((n : Rat) + 1) * eta64 := by
+    rw [hEdf]; exact r_ar (r_le1_mul h128nu hMdfNN)
+  have h8Ku : 8 * (K : Rat) * u64 ≤ 1 := r_tr (r_mr (r_mr (r_nle 8 16 rfl) r_nn) r_u) h16Ku
+  have h2 : E_l0 ≤ M_l0 + 8 * (K : Rat) * eta64 := by
+    rw [hEl0, Rat.mul_add,
+      show (K : Rat) * (8 * u64 * M_l0) = (8 * (K : Rat) * u64) * M_l0 by ac_rfl,
+      show (K : Rat) * (8 * eta64) = 8 * (K : Rat) * eta64 by ac_rfl]
+    exact r_ar (r_le1_mul h8Ku hMl0NN)
+  have hMB : M_df + E_df + M_l0 + E_l0 ≤
+      (2 * M_df + 2 * M_l0) + (128 * ((n : Rat) + 1) * eta64 + 8 * (K : Rat) * eta64) := by
+    refine r_tr (r_add (r_ar (r_al h1)) h2) ?_
+    rw [show M_df + (M_df + 128 * ((n : Rat) + 1) * eta64) + M_l0 + (M_l0 + 8 * (K : Rat) * eta64) =
+      ((1 + 1) * M_df + (1 + 1) * M_l0) + (128 * ((n : Rat) + 1) * eta64 + 8 * (K : Rat) * eta64) by
+        rw [Rat.add_mul, Rat.add_mul, Rat.one_mul, Rat.one_mul]; ac_rfl,
+      r_nadd 1 1 2 rfl]
+    exact Rat.le_refl
+  have h4u2 : 4 * u64 * (4 * u64) ≤ u64 := r_4u_mul_le (c := 4) rfl r_u
+  have hm1 : 4 * u64 * (4 * u64 * (2 * M_df + 2 * M_l0)) ≤
+      2 * u64 * M_df + 2 * (K : Rat) * u64 * M_l0 := by
+    rw [← Rat.mul_assoc]
+    refine r_tr (r_mr h4u2 (r_an (r_mn (r_nle 0 2 rfl) hMdfNN) (r_mn (r_nle 0 2 rfl) hMl0NN))) ?_
+    rw [Rat.mul_add, show u64 * (2 * M_df) = 2 * u64 * M_df by ac_rfl,
+      show u64 * (2 * M_l0) = 2 * u64 * M_l0 by ac_rfl]
+    exact r_al h2uL0
+  have hne1 : 4 * u64 * (4 * u64 * (128 * ((n : Rat) + 1) * eta64)) ≤
+      2 * ((n : Rat) + 1) * eta64 := by
+    have hn1e : 0 ≤ ((n : Rat) + 1) * eta64 := r_mn hn1NN r_e
+    have h16 : 4 * u64 * (128 * ((n : Rat) + 1) * eta64) ≤ 16 * ((n : Rat) + 1) * eta64 := by
+      rw [show 4 * u64 * (128 * ((n : Rat) + 1) * eta64) =
+        (4 * u64) * (128 * (((n : Rat) + 1) * eta64)) by ac_rfl]
+      refine r_tr (r_mr r_hu4 (r_mn (r_nle 0 128 rfl) hn1e)) ?_
+      rw [← Rat.mul_assoc, r_qmul_n 1 8 128 16 rfl, ← Rat.mul_assoc]; exact Rat.le_refl
+    refine r_tr (r_ml h16 r_4u_nn) ?_
+    rw [show 4 * u64 * (16 * ((n : Rat) + 1) * eta64) =
+      (4 * u64) * (16 * (((n : Rat) + 1) * eta64)) by ac_rfl]
+    refine r_tr (r_mr r_hu4 (r_mn (r_nle 0 16 rfl) hn1e)) ?_
+    rw [← Rat.mul_assoc, r_qmul_n 1 8 16 2 rfl, ← Rat.mul_assoc]; exact Rat.le_refl
+  have hne2 : 4 * u64 * (4 * u64 * (8 * (K : Rat) * eta64)) ≤ eta64 := by
+    rw [show 4 * u64 * (4 * u64 * (8 * (K : Rat) * eta64)) =
+      (4 * u64) * ((16 * (K : Rat) * u64) * (2 * eta64)) by
+        rw [show 4 * u64 * (4 * u64 * (8 * (K : Rat) * eta64)) =
+          (4 * u64) * ((4 * 8) * (K : Rat) * u64 * eta64) by ac_rfl,
+          show (4 * u64) * ((16 * (K : Rat) * u64) * (2 * eta64)) =
+          (4 * u64) * ((16 * 2) * (K : Rat) * u64 * eta64) by ac_rfl,
+          r_nmul 4 8 32 rfl, r_nmul 16 2 32 rfl]]
+    refine r_tr (r_ml (r_le1_mul h16Ku (r_mn (r_nle 0 2 rfl) r_e)) r_4u_nn) ?_
+    exact r_4u_mul_le (c := 2) rfl r_e
+  have hne3 : 4 * u64 * (4 * eta64) ≤ eta64 := r_4u_mul_le (c := 4) rfl r_e
+  have hL : 4 * u64 * (4 * u64 * (M_df + E_df + M_l0 + E_l0) + 4 * eta64) ≤
+      (2 * u64 * M_df + 2 * (K : Rat) * u64 * M_l0) +
+        (2 * ((n : Rat) + 1) * eta64 + 2 * eta64) := by
+    have hsplit : ∀ c a b d : Rat, c * (c * (a + (b + d))) =
+        c * (c * a) + (c * (c * b) + c * (c * d)) := fun c a b d => by
+      rw [Rat.mul_add, Rat.mul_add, Rat.mul_add, Rat.mul_add]
+    rw [Rat.mul_add]
+    refine r_tr (r_add (r_ml (r_ml hMB r_4u_nn) r_4u_nn) hne3) ?_
+    rw [hsplit (4 * u64)]
+    refine r_tr (r_ar (r_add hm1 (r_add hne1 hne2))) ?_
+    rw [show 2 * u64 * M_df + 2 * (K : Rat) * u64 * M_l0 +
+          (2 * ((n : Rat) + 1) * eta64 + eta64) + eta64 =
+        (2 * u64 * M_df + 2 * (K : Rat) * u64 * M_l0) +
+          (2 * ((n : Rat) + 1) * eta64 + (1 + 1) * eta64) by
+          rw [Rat.add_mul, Rat.one_mul]; ac_rfl, r_nadd 1 1 2 rfl]
+    exact Rat.le_refl
+  refine r_tr hL ?_
+  have h1leN : (1 : Rat) ≤ (n : Rat) + 1 := r_le_add_l r_nn
+  have hA : 2 * u64 * M_df ≤ 48 * ((n : Rat) + 1) * u64 * M_df := by
+    have h1 := r_mr (r_tr (r_nle 2 48 rfl) (by
+      rw [show (48 : Rat) = 48 * 1 by rw [Rat.mul_one]]; exact r_ml h1leN (r_nle 0 48 rfl)))
+      (r_mn r_u hMdfNN)
+    rwa [← Rat.mul_assoc, ← Rat.mul_assoc] at h1
+  have hB : 2 * ((n : Rat) + 1) * eta64 + 2 * eta64 ≤ 48 * ((n : Rat) + 1) * eta64 := by
+    have h2e : 2 * eta64 ≤ 2 * ((n : Rat) + 1) * eta64 := by
+      rw [show 2 * eta64 = 2 * 1 * eta64 by rw [Rat.mul_one]]
+      exact r_mr (r_ml h1leN (r_nle 0 2 rfl)) r_e
+    refine r_tr (r_al h2e) ?_
+    rw [show 2 * ((n : Rat) + 1) * eta64 + 2 * ((n : Rat) + 1) * eta64 =
+      (2 + 2) * (((n : Rat) + 1) * eta64) by rw [Rat.add_mul]; ac_rfl, r_nadd 2 2 4 rfl]
+    exact r_tr (r_mr (r_nle 4 48 rfl) (r_mn hn1NN r_e)) (by rw [← Rat.mul_assoc]; exact Rat.le_refl)
+  rw [show (2 * u64 * M_df + 2 * (K : Rat) * u64 * M_l0) +
+      (2 * ((n : Rat) + 1) * eta64 + 2 * eta64) =
+      (2 * u64 * M_df + (2 * ((n : Rat) + 1) * eta64 + 2 * eta64)) +
+        2 * (K : Rat) * u64 * M_l0 by ac_rfl]
+  exact r_ar (r_add hA hB)
+
+private theorem exitK_final_eq {df fl cj e1 e2 e3 e3' e4 e5 e6 e7 e8 e9 : Rat}
+    (hEdf : e1 + e8 = e9) (hEl0 : e2 + e7 = e6) :
+    (df + fl - (e1 + e2 + e3 + e4) - (cj + e5)) - (e3' + (e8 + e7) + e4) =
+      (df + fl - cj) - (e9 + e6 + e5 + e3 + e4 + e3' + e4) := by
+  rw [← hEdf, ← hEl0, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg,
+    Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_add, Rat.neg_add,
+    Rat.neg_add, Rat.neg_add, Rat.neg_add, Rat.neg_add, Rat.neg_add, Rat.neg_add,
+    Rat.neg_add, Rat.neg_add, Rat.neg_add, Rat.neg_add, Rat.neg_add, Rat.neg_add]
+  ac_rfl
+
+private theorem exitK_sub_alg {cj k d m u e : Rat} :
+    cj + k * ((3 / 2) * d + 16 * u * m + 16 * e) + 4 * e +
+      ((1 / 2) * (k * d) + 12 * u * m + (2 * k * e + e)) + 4 * e =
+      cj + (2 * k * d + (16 * k * u * m + 12 * u * m) + (18 * k * e + 9 * e)) := by
+  have h2eq : 2 * k * d = k * ((3 / 2) * d) + (1 / 2) * (k * d) := by
+    rw [show k * ((3 / 2) * d) + (1 / 2) * (k * d) = (3 / 2 + 1 / 2) * (k * d) by
+      rw [Rat.add_mul]; ac_rfl, r_qadd_q 3 1 2 4 rfl, r_qeq_n 4 2 2 rfl, ← Rat.mul_assoc]
+  have h18 : (18 : Rat) = 16 + 2 := (r_nadd 16 2 18 rfl).symm
+  have h9 : (9 : Rat) = 4 + 1 + 4 := by rw [r_nadd 4 1 5 rfl, r_nadd 5 4 9 rfl]
+  rw [Rat.mul_add, Rat.mul_add, h2eq, h18, h9, Rat.add_mul, Rat.add_mul, Rat.add_mul,
+    Rat.add_mul, Rat.one_mul]
+  ac_rfl
+
+private theorem exitK_mul4u_split {u4 a b c d e : Rat} :
+    u4 * (a + b + c + d + e) = u4 * a + u4 * b + u4 * c + u4 * (d + e) := by
+  rw [Rat.add_assoc (a + b + c) d e, Rat.mul_add, Rat.mul_add, Rat.mul_add]
+
+private theorem exitK_edfs_split {a b c d : Rat} :
+    (80 * a * b * c + 80 * a * d) + (48 * a * b * c + 48 * a * d) =
+      128 * a * b * c + 128 * a * d := by
+  rw [← r_nadd 80 48 128 rfl, Rat.add_mul, Rat.add_mul, Rat.add_mul, Rat.add_mul]; ac_rfl
+
+private theorem exitK_el0s_split {k x y : Rat} :
+    k * (6 * x + 8 * y) + 2 * k * x = k * (8 * x + 8 * y) := by
+  have h8 : 8 * x = 6 * x + 2 * x := by rw [← Rat.add_mul, r_nadd 6 2 8 rfl]
+  rw [h8, Rat.mul_add, Rat.mul_add, Rat.mul_add]; ac_rfl
+
+private theorem r_a5_re1 (a b c d e : Rat) :
+    a + (b + c + d + e) = a + b + c + d + e := by ac_rfl
+private theorem r_a5_re2 (a b c d e : Rat) :
+    a + b + c + d + e = (a + b) + (c + (d + e)) := by ac_rfl
+private theorem r_a5_re3 (a b c d e : Rat) :
+    a + b + c + (d + e) = a + d + e + b + c := by ac_rfl
+private theorem r_a5_re4 (a b c d e : Rat) :
+    a + b + c + d + e = ((a + b) + c) + (d + e) := by ac_rfl
+private theorem r_a5_re5 (a b c d e : Rat) :
+    a + b + c + d + e = (a + b + c) + (d + e) := by ac_rfl
+private theorem r_mul_a4 (a b c d : Rat) : a * (b * c * d) = (b * a * c) * d := by ac_rfl
+
+private theorem exitK_base_lo {df fl e1 e2 e3 e4 x y z : Rat}
+    (h1 : df - e1 ≤ x) (h2 : fl - e2 ≤ y) (h3 : x + y - (e3 + e4) ≤ z) :
+    df + fl - (e1 + e2 + e3 + e4) ≤ z := by
+  refine r_tr ?_ (r_tr (r_sub (r_add h1 h2) Rat.le_refl) h3)
+  rw [show df - e1 + (fl - e2) - (e3 + e4) = df + fl - (e1 + e2 + e3 + e4) by
+    rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg,
+      Rat.neg_add, Rat.neg_add, Rat.neg_add, Rat.neg_add]; ac_rfl]
+  exact Rat.le_refl
 
 public theorem leaf_dual_exit_bound_K {n p K : Nat} {B : BwenProblem n p} (Rg : BwenBoxRegime B)
     (hpM : p ≤ l0CardMaxP) (hKp : K ≤ p) {M_lam0 : Rat}
@@ -521,278 +856,265 @@ public theorem leaf_dual_exit_bound_K {n p K : Nat} {B : BwenProblem n p} (Rg : 
   have hMl0_214 : M_l0 ≤ pow2Z 214 := hEnv.2.2.2.2.2.2.2.1
   have hn20 := hEnv.2.2.2.2.2.2.2.2.1; have hK14 := hEnv.2.2.2.2.2.2.2.2.2
   have hMrNN := l0LeafMrHatK_nonneg K Rg.hMy Rg.hMX Rg.hMβ
-  have hMdfNN : 0 ≤ M_df :=
-    Rat.mul_nonneg Rat.natCast_nonneg
-      (by have := Rat.mul_nonneg Rg.hMy hMrNN; have := ratSq_nonneg M_rh; grind)
-  have hMcjNN : 0 ≤ M_cj := Rat.le_trans (rat_abs_nonneg _) hcjAbs
-  have hMl0NN' : 0 ≤ M_l0 := Rat.mul_nonneg Rat.natCast_nonneg hMl0NN
-  have hu4 : 4 * u64 ≤ 1 / 8 := by have := u64_mul_32_le_quarter; have := u64_pos; grind
+  have hMdfNN : 0 ≤ M_df := r_mn r_nn (r_an (r_mn Rg.hMy hMrNN) (ratSq_nonneg M_rh))
+  have hMcjNN : 0 ≤ M_cj := r_tr (rat_abs_nonneg _) hcjAbs
+  have hMl0NN' : 0 ≤ M_l0 := r_mn r_nn hMl0NN
+  have hn1NN : (0 : Rat) ≤ (n : Rat) + 1 := r_an r_nn (r_nle 0 1 rfl)
+  have hK1NN : (0 : Rat) ≤ (K : Rat) + 1 := r_an r_nn (r_nle 0 1 rfl)
+  have hKu : (K : Rat) * u64 ≤ pow2Z (-39) :=
+    pow2Z_mul_le r_nn r_u hK14 u64_le_pow2Z (c := -39) (by decide)
   have h16Ku : 16 * (K : Rat) * u64 ≤ 1 := by
-    have hKu := pow2Z_mul_le Rat.natCast_nonneg (Rat.le_of_lt u64_pos) hK14
-      (by unfold u64; exact Rat.le_refl) (c := -39) (by omega)
-    have h1 : 16 * pow2Z (-39) = pow2Z (-35) := by
-      rw [show (-35 : Int) = ((4 : Nat) : Int) + (-39) by omega, pow2Z_add, pow2Z_ofNat_eq 4]; grind
-    have h2 := pow2Z_le_of_le (show (-35 : Int) ≤ 0 by omega); rw [pow2Z_zero] at h2; grind
-  have h128nu : 128 * ((n : Rat) + 1) * u64 ≤ 1 := by
-    have hn1 : (n : Rat) + 1 ≤ pow2Z 21 := by
-      have h1' : (1 : Rat) ≤ pow2Z 20 := by rw [← pow2Z_zero]; exact pow2Z_le_of_le (by omega)
-      have := pow2Z_add_one 20; grind
-    have h128 : (128 : Rat) = pow2Z 7 := by
-      change (128 : Rat) = pow2Z ((7 : Nat) : Int); rw [pow2Z_ofNat_eq 7]; decide
-    have h1 : 128 * ((n : Rat) + 1) ≤ pow2Z 28 := by
-      rw [h128]; exact pow2Z_mul_le (Rat.le_of_lt (pow2Z_pos 7))
-        (by have := Rat.natCast_nonneg (a := n); grind) Rat.le_refl hn1 (c := 28) (by omega)
-    have h2 := pow2Z_mul_le (by have := Rat.natCast_nonneg (a := n); grind) (Rat.le_of_lt u64_pos)
-      h1 (by unfold u64; exact Rat.le_refl) (c := -25) (by omega)
-    exact Rat.le_trans h2 (by rw [← pow2Z_zero]; exact pow2Z_le_of_le (by omega))
-  have h64Ku : 64 * ((K : Rat) + 1) * u64 ≤ 1 := by
-    have hk1 : (K : Rat) + 1 ≤ pow2Z 15 := by
-      have h1' : (1 : Rat) ≤ pow2Z 14 := by rw [← pow2Z_zero]; exact pow2Z_le_of_le (by omega)
-      have := pow2Z_add_one 14; grind
-    have h64 : (64 : Rat) = pow2Z 6 := by
-      change (64 : Rat) = pow2Z ((6 : Nat) : Int); rw [pow2Z_ofNat_eq 6]; decide
-    have h1 : 64 * ((K : Rat) + 1) ≤ pow2Z 21 := by
-      rw [h64]; exact pow2Z_mul_le (Rat.le_of_lt (pow2Z_pos 6))
-        (by have := Rat.natCast_nonneg (a := K); grind) Rat.le_refl hk1 (c := 21) (by omega)
-    have h2 := pow2Z_mul_le (by have := Rat.natCast_nonneg (a := K); grind) (Rat.le_of_lt u64_pos)
-      h1 (by unfold u64; exact Rat.le_refl) (c := -32) (by omega)
-    exact Rat.le_trans h2 (by rw [← pow2Z_zero]; exact pow2Z_le_of_le (by omega))
+    rw [show 16 * (K : Rat) * u64 = 16 * ((K : Rat) * u64) by ac_rfl]
+    exact r_tr (r_p2_scale 16 4 (-39) 0 hKu rfl rfl) (by rw [pow2Z_zero]; exact Rat.le_refl)
+  have h8Ku : 8 * (K : Rat) * u64 ≤ 1 := r_tr (r_mr (r_mr (r_nle 8 16 rfl) r_nn) r_u) h16Ku
+  have h128n28 : 128 * ((n : Rat) + 1) ≤ pow2Z 28 :=
+    r_p2_scale 128 7 21 28 (r_p2_add1 hn20 rfl rfl) rfl rfl
+  have h128nu : 128 * ((n : Rat) + 1) * u64 ≤ 1 :=
+    r_tr (pow2Z_mul_le (r_mn (r_nle 0 128 rfl) hn1NN) r_u h128n28 u64_le_pow2Z
+      (c := -25) (by decide)) (r_p2_le1 rfl)
+  have h64K21 : 64 * ((K : Rat) + 1) ≤ pow2Z 21 :=
+    r_p2_scale 64 6 15 21 (r_p2_add1 hK14 rfl rfl) rfl rfl
+  have h64Ku : 64 * ((K : Rat) + 1) * u64 ≤ 1 :=
+    r_tr (pow2Z_mul_le (r_mn (r_nle 0 64 rfl) hK1NN) r_u h64K21 u64_le_pow2Z (c := -32) (by decide))
+      (r_p2_le1 rfl)
   have hfitAbs : (dot B.y θ - (1 / 2) * normSq θ).abs ≤ M_df := by
     have hdotA : (dot B.y θ).abs ≤ (n : Rat) * Rg.M_y * M_rh := by
-      unfold dot; refine Rat.le_trans (finSum_abs_le_l1 _) ?_; unfold l1Norm
+      unfold dot; refine r_tr (finSum_abs_le_l1 _) ?_; unfold l1Norm
       have h1 := finSum_le (f := fun i : Fin n => (B.y i * θ i).abs)
         (g := fun _ : Fin n => Rg.M_y * M_rh) fun i => by
           rw [rat_abs_mul]
           exact rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _) (Rg.hy i) (hθ i)
-      rw [finSum_const] at h1; grind
+      rw [finSum_const, ← Rat.mul_assoc] at h1; exact h1
     have hnsUb : normSq θ ≤ (n : Rat) * ratSq M_rh := by
-      have hMrNN' : 0 ≤ M_rh := hMrNN
       unfold normSq; rw [← finSum_const (n := n)]
       exact finSum_le fun i => rat_sq_le_sq_of_abs_le (a := θ i) (b := M_rh)
-        (by rw [rat_abs_eq M_rh]; simp only [hMrNN', ↓reduceIte]; exact hθ i)
+        (by rw [r_abs_nn hMrNN]; exact hθ i)
     have hnsNN := normSq_nonneg θ
-    rw [rat_abs_le_iff] at hdotA ⊢; dsimp only [M_df]; grind
-  have hEdfNN : 0 ≤ E_df := by
-    dsimp only [E_df]
-    have :=
-      Rat.mul_nonneg (Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := n); grind : 0 ≤ 128 *
-        ((n : Rat) + 1)) (Rat.le_of_lt u64_pos)) hMdfNN
-    have :=
-      Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := n); grind : 0 ≤ 128 * ((n : Rat) +
-        1)) (Rat.le_of_lt eta64_pos); grind
-  have hEl0NN : 0 ≤ E_l0 := by
-    dsimp only [E_l0]
-    exact Rat.mul_nonneg Rat.natCast_nonneg (by
-      have := Rat.mul_nonneg (Rat.le_of_lt u64_pos) hMl0NN'; have := eta64_pos; grind)
-  have hEcjNN : 0 ≤ E_cj := by
-    dsimp only [E_cj]
-    have := Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := K); grind : 0 ≤ 2 * (K : Rat)) hδcNN
-    have :=
-      Rat.mul_nonneg (Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := K); grind : 0 ≤ 64 *
-        ((K : Rat) + 1)) (Rat.le_of_lt u64_pos)) hMcjNN
-    have :=
-      Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := K); grind : 0 ≤ 64 * ((K : Rat) +
-        1)) (Rat.le_of_lt eta64_pos); grind
-  have hMbaseNN : 0 ≤ M_base := by dsimp only [M_base]; grind
-  have hdfErrLe : 80 * ((n : Rat) + 1) * u64 * M_df + 80 * ((n : Rat) + 1) * eta64 ≤ E_df := by
-    dsimp only [E_df]
-    have :=
-      Rat.mul_nonneg (Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := n); grind : 0 ≤
-        (n : Rat) + 1) (Rat.le_of_lt u64_pos)) hMdfNN
-    have :=
-      Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := n); grind : 0 ≤ (n : Rat) +
-        1) (Rat.le_of_lt eta64_pos); grind
+    have hhalfNs : ((1 / 2) * normSq θ).abs ≤ (n : Rat) * ratSq M_rh := by
+      rw [r_abs_nn (r_mn (r_qnn 1 2 rfl) hnsNN)]
+      exact r_tr (r_le1_mul (r_qle_n 1 2 1 rfl) hnsNN) hnsUb
+    refine r_tr (r_abs_sub_le _ _) (r_tr (r_add hdotA hhalfNs) ?_)
+    dsimp only [M_df]; rw [Rat.mul_add, Rat.mul_assoc]; exact Rat.le_refl
+  have hEdfNN : 0 ≤ E_df :=
+    r_an (r_mn (r_mn (r_mn (r_nle 0 128 rfl) hn1NN) r_u) hMdfNN)
+      (r_mn (r_mn (r_nle 0 128 rfl) hn1NN) r_e)
+  have hEl0NN : 0 ≤ E_l0 :=
+    r_mn r_nn (r_an (r_mn (r_mn (r_nle 0 8 rfl) r_u) hMl0NN') (r_mn (r_nle 0 8 rfl) r_e))
+  have hEcjNN : 0 ≤ E_cj :=
+    r_an (r_an (r_mn (r_mn (r_nle 0 2 rfl) r_nn) hδcNN)
+      (r_mn (r_mn (r_mn (r_nle 0 64 rfl) hK1NN) r_u) hMcjNN))
+      (r_mn (r_mn (r_nle 0 64 rfl) hK1NN) r_e)
+  have hMbaseNN : 0 ≤ M_base := r_an (r_an (r_an hMdfNN hEdfNN) hMl0NN') hEl0NN
+  have hdfErrLe : 80 * ((n : Rat) + 1) * u64 * M_df + 80 * ((n : Rat) + 1) * eta64 ≤ E_df :=
+    r_add (r_mr (r_mr (r_mr (r_nle 80 128 rfl) hn1NN) r_u) hMdfNN)
+      (r_mr (r_mr (r_nle 80 128 rfl) hn1NN) r_e)
+  have hflErrLe : (K : Rat) * (6 * u64 * M_l0 + 8 * eta64) ≤ E_l0 :=
+    r_ml (r_ar (r_mr (r_mr (r_nle 6 8 rfl) r_u) hMl0NN')) r_nn
   have hbaseInAbs : (f64ValRat dualFitLo + f64ValRat flLo).abs ≤ M_base := by
-    have hdfA : (f64ValRat dualFitLo).abs ≤ M_df + E_df := by
-      rw [rat_abs_le_iff] at hfitAbs ⊢; grind
-    have hflErrLe : (K : Rat) * (6 * u64 * M_l0 + 8 * eta64) ≤ E_l0 := by
-      have :=
-        Rat.mul_nonneg (Rat.mul_nonneg (Rat.natCast_nonneg (a := K)) (Rat.le_of_lt u64_pos)) hMl0NN'
-      dsimp only [E_l0]; grind
-    have hflA : (f64ValRat flLo).abs ≤ M_l0 + E_l0 := by
-      rw [rat_abs_le_iff]; grind
-    have ht := rat_abs_add_le (f64ValRat dualFitLo) (f64ValRat flLo)
-    dsimp only [M_base]; grind
+    have hdfA : (f64ValRat dualFitLo).abs ≤ M_df + E_df :=
+      r_abs_band hfitAbs (by rw [r_sub_sub] at hdfLo; exact r_tr (r_sub Rat.le_refl hdfErrLe) hdfLo)
+        (r_tr hdfUb (r_le_add_r hEdfNN))
+    have hflA : (f64ValRat flLo).abs ≤ M_l0 + E_l0 :=
+      r_abs_band (by rw [r_abs_nn hflNN]; exact hflUb)
+        (r_tr (r_sub Rat.le_refl hflErrLe) hflLo) (r_tr hflHi (r_le_add_r hEl0NN))
+    refine r_tr (rat_abs_add_le _ _) (r_tr (r_add hdfA hflA) ?_)
+    dsimp only [M_base]; rw [Rat.add_assoc (M_df + E_df)]; exact Rat.le_refl
+  have hcjInErr : (K : Rat) * ((3 / 2) * δ_c + 16 * u64 * M_cj + 16 * eta64) + 4 * eta64 =
+      (3 / 2) * ((K : Rat) * δ_c) + 16 * (K : Rat) * u64 * M_cj + 16 * (K : Rat) * eta64 +
+        4 * eta64 := by
+    rw [Rat.mul_add, Rat.mul_add, r_mul_lcomm (K : Rat) (3 / 2) δ_c,
+      r_mul_a3 (K : Rat) 16 u64 M_cj, r_mul_lcomm (K : Rat) 16 eta64, ← Rat.mul_assoc 16]
+  have hcjInNN : 0 ≤ (K : Rat) * ((3 / 2) * δ_c + 16 * u64 * M_cj + 16 * eta64) + 4 * eta64 :=
+    r_an (r_mn r_nn (r_an (r_an (r_mn (r_qnn 3 2 rfl) hδcNN)
+      (r_mn (r_mn (r_nle 0 16 rfl) r_u) hMcjNN)) (r_mn (r_nle 0 16 rfl) r_e)))
+      (r_mn (r_nle 0 4 rfl) r_e)
   have hcjInAbs : (f64ValRat cjHi + f64ValRat rMuHi).abs ≤
       M_cj + (3 / 2) * ((K : Rat) * δ_c) + 16 * (K : Rat) * u64 * M_cj + 16 * (K : Rat) * eta64 +
         4 * eta64 := by
-    have h1 : 0 ≤ (K : Rat) * ((3 / 2) * δ_c + 16 * u64 * M_cj + 16 * eta64) :=
-      Rat.mul_nonneg Rat.natCast_nonneg
-        (by have := Rat.mul_nonneg (Rat.le_of_lt u64_pos) hMcjNN; have := eta64_pos; grind)
-    rw [rat_abs_le_iff] at hcjAbs ⊢; grind
-  have hne854 : 128 * ((n : Rat) + 1) * eta64 ≤ pow2Z 854 := by
-    have hn1 : (n : Rat) + 1 ≤ pow2Z 21 := by
-      have h1' : (1 : Rat) ≤ pow2Z 20 := by rw [← pow2Z_zero]; exact pow2Z_le_of_le (by omega)
-      have := pow2Z_add_one 20; grind
-    have h128 : (128 : Rat) = pow2Z 7 := by
-      change (128 : Rat) = pow2Z ((7 : Nat) : Int); rw [pow2Z_ofNat_eq 7]; decide
-    have h1 : 128 * ((n : Rat) + 1) ≤ pow2Z 28 := by
-      rw [h128]; exact pow2Z_mul_le (Rat.le_of_lt (pow2Z_pos 7))
-        (by have := Rat.natCast_nonneg (a := n); grind) Rat.le_refl hn1 (c := 28) (by omega)
-    have h2 := pow2Z_mul_le (by have := Rat.natCast_nonneg (a := n); grind) (Rat.le_of_lt eta64_pos)
-      h1 eta64_le_pow2Z (c := -1047) (by omega)
-    exact Rat.le_trans h2 (pow2Z_le_of_le (by omega))
-  have hke854 : 64 * ((K : Rat) + 1) * eta64 ≤ pow2Z 854 := by
-    have hk1 : (K : Rat) + 1 ≤ pow2Z 15 := by
-      have h1' : (1 : Rat) ≤ pow2Z 14 := by rw [← pow2Z_zero]; exact pow2Z_le_of_le (by omega)
-      have := pow2Z_add_one 14; grind
-    have h64 : (64 : Rat) = pow2Z 6 := by
-      change (64 : Rat) = pow2Z ((6 : Nat) : Int); rw [pow2Z_ofNat_eq 6]; decide
-    have h1 : 64 * ((K : Rat) + 1) ≤ pow2Z 21 := by
-      rw [h64]; exact pow2Z_mul_le (Rat.le_of_lt (pow2Z_pos 6))
-        (by have := Rat.natCast_nonneg (a := K); grind) Rat.le_refl hk1 (c := 21) (by omega)
-    have h2 := pow2Z_mul_le (by have := Rat.natCast_nonneg (a := K); grind) (Rat.le_of_lt eta64_pos)
-      h1 eta64_le_pow2Z (c := -1054) (by omega)
-    exact Rat.le_trans h2 (pow2Z_le_of_le (by omega))
+    have hlo' : cjSum - ((K : Rat) * ((3 / 2) * δ_c + 16 * u64 * M_cj + 16 * eta64) + 4 * eta64) ≤
+        f64ValRat cjHi + f64ValRat rMuHi :=
+      r_tr (r_sub_le_self hcjInNN) (by rw [← Rat.add_zero cjSum]; exact r_add hcjLo hrmu0)
+    have hhi' : f64ValRat cjHi + f64ValRat rMuHi ≤
+        cjSum + ((K : Rat) * ((3 / 2) * δ_c + 16 * u64 * M_cj + 16 * eta64) + 4 * eta64) := by
+      rw [← Rat.add_assoc]; exact r_add hcjHi hrmu4e
+    have hb := r_abs_band hcjAbs hlo' hhi'
+    rw [hcjInErr, r_a5_re1] at hb; exact hb
+  have hne854 : 128 * ((n : Rat) + 1) * eta64 ≤ pow2Z 854 :=
+    r_tr (pow2Z_mul_le (r_mn (r_nle 0 128 rfl) hn1NN) r_e h128n28 eta64_le_pow2Z (c := -1047)
+      (by decide)) (pow2Z_le_of_le (by decide))
+  have hke854 : 64 * ((K : Rat) + 1) * eta64 ≤ pow2Z 854 :=
+    r_tr (pow2Z_mul_le (r_mn (r_nle 0 64 rfl) hK1NN) r_e h64K21 eta64_le_pow2Z (c := -1054)
+      (by decide)) (pow2Z_le_of_le (by decide))
   have hEdf856 : E_df ≤ pow2Z 856 := by
-    have h1 := Rat.mul_le_mul_of_nonneg_right h128nu hMdfNN
-    have h2 : 2 * pow2Z 854 ≤ pow2Z 856 := by
-      have := pow2Z_add_one 854; have := pow2Z_add_one 855; have := pow2Z_pos 854; grind
-    dsimp only [E_df]; grind
+    have h1 := r_tr (r_le1_mul h128nu hMdfNN) hMdf854
+    exact pow2Z_sum_le h1 hne854 (k := 854) (c := 856) (by decide) (by decide) (by decide)
   have hEl0856 : E_l0 ≤ pow2Z 856 := by
-    have h1 := Rat.mul_le_mul_of_nonneg_right (by grind : 8 * (K : Rat) * u64 ≤ 1) hMl0NN'
-    have h214 : pow2Z 214 ≤ pow2Z 854 := pow2Z_le_of_le (by omega)
-    have h2 : 2 * pow2Z 854 ≤ pow2Z 856 := by
-      have := pow2Z_add_one 854; have := pow2Z_add_one 855; have := pow2Z_pos 854; grind
-    have hke := Rat.mul_nonneg (Rat.natCast_nonneg (a := K)) (Rat.le_of_lt eta64_pos)
-    have he := eta64_pos; dsimp only [E_l0]; grind
+    have h1 : (K : Rat) * (8 * u64 * M_l0) ≤ pow2Z 854 := by
+      rw [r_mul_a4 (K : Rat) 8 u64 M_l0]
+      exact r_tr (r_le1_mul h8Ku hMl0NN') (r_tr hMl0_214 (pow2Z_le_of_le (by decide)))
+    have h2 : (K : Rat) * (8 * eta64) ≤ pow2Z 854 := by
+      have ha : 8 * (K : Rat) * eta64 ≤ 64 * ((K : Rat) + 1) * eta64 :=
+        r_mr (r_tr (r_mr (r_nle 8 64 rfl) r_nn)
+          (r_ml (r_le_add_r (r_nle 0 1 rfl)) (r_nle 0 64 rfl))) r_e
+      rw [r_mul_lcomm (K : Rat) 8 eta64, ← Rat.mul_assoc]; exact r_tr ha hke854
+    dsimp only [E_l0]; rw [Rat.mul_add]
+    exact pow2Z_sum_le h1 h2 (k := 854) (c := 856) (by decide) (by decide) (by decide)
   have hMbase860 : M_base ≤ pow2Z 860 := by
-    have h854 : pow2Z 854 ≤ pow2Z 856 := pow2Z_le_of_le (by omega)
-    have h214 : pow2Z 214 ≤ pow2Z 856 := pow2Z_le_of_le (by omega)
-    have h4 : 4 * pow2Z 856 ≤ pow2Z 860 := by
-      have := pow2Z_add_one 856; have := pow2Z_add_one 857; have := pow2Z_add_one 858
-      have := pow2Z_add_one 859; have := pow2Z_pos 856; grind
-    dsimp only [M_base]; grind
+    have h1 := pow2Z_sum_le hMdf854 hEdf856 (k := 856) (c := 857)
+      (by decide) (by decide) (by decide)
+    have h2 := pow2Z_sum_le hMl0_214 hEl0856 (k := 856) (c := 857)
+      (by decide) (by decide) (by decide)
+    dsimp only [M_base]; rw [Rat.add_assoc (M_df + E_df)]
+    exact pow2Z_sum_le h1 h2 (k := 857) (c := 860) (by decide) (by decide) (by decide)
   have hEcj863 : E_cj ≤ pow2Z 863 := by
-    have h1 := Rat.mul_le_mul_of_nonneg_right h64Ku hMcjNN
-    have h854 : pow2Z 854 ≤ pow2Z 860 := pow2Z_le_of_le (by omega)
-    have h4 : 4 * pow2Z 860 ≤ pow2Z 863 := by
-      have := pow2Z_add_one 860; have := pow2Z_add_one 861; have := pow2Z_add_one 862
-      have := pow2Z_pos 860; grind
-    dsimp only [E_cj]; grind
+    have h1 : 2 * (K : Rat) * δ_c ≤ pow2Z 860 := by
+      rw [Rat.mul_assoc]; exact r_p2_scale 2 1 854 860 hKδ854 rfl rfl
+    have h2 : 64 * ((K : Rat) + 1) * u64 * M_cj ≤ pow2Z 860 := r_tr (r_le1_mul h64Ku hMcjNN) hMcj860
+    have h3 : 64 * ((K : Rat) + 1) * eta64 ≤ pow2Z 860 := r_tr hke854 (pow2Z_le_of_le (by decide))
+    exact r_p2_sum3 h1 h2 h3 rfl
   have hcj950 : (f64ValRat cjHi + f64ValRat rMuHi).abs ≤ pow2Z 950 := by
-    have h1 := Rat.mul_le_mul_of_nonneg_right h16Ku hMcjNN
-    have h854 : pow2Z 854 ≤ pow2Z 860 := pow2Z_le_of_le (by omega)
-    have h863 : 8 * pow2Z 860 ≤ pow2Z 863 := by
-      have := pow2Z_add_one 860; have := pow2Z_add_one 861; have := pow2Z_add_one 862
-      have := pow2Z_pos 860; grind
-    have hle := pow2Z_le_of_le (show (863 : Int) ≤ 950 by omega)
-    have hke := Rat.mul_nonneg (Rat.natCast_nonneg (a := K)) (Rat.le_of_lt eta64_pos)
-    have he := eta64_pos; grind
+    have h1 : (3 / 2) * ((K : Rat) * δ_c) ≤ pow2Z 860 :=
+      r_tr (r_mr (r_qle_n 3 2 2 rfl) (r_mn r_nn hδcNN))
+        (r_p2_scale 2 1 854 860 hKδ854 rfl rfl)
+    have h2 : 16 * (K : Rat) * u64 * M_cj ≤ pow2Z 860 := r_tr (r_le1_mul h16Ku hMcjNN) hMcj860
+    have h3 : 16 * (K : Rat) * eta64 + 4 * eta64 ≤ pow2Z 860 := by
+      have ha : 16 * (K : Rat) * eta64 + 4 * eta64 ≤ 64 * ((K : Rat) + 1) * eta64 := by
+        rw [Rat.mul_add, Rat.mul_one, Rat.add_mul]
+        exact r_add (r_mr (r_mr (r_nle 16 64 rfl) r_nn) r_e) (r_mr (r_nle 4 64 rfl) r_e)
+      exact r_tr ha (r_tr hke854 (pow2Z_le_of_le (by decide)))
+    have h12 := pow2Z_sum_le hMcj860 h1 (k := 860) (c := 861) (by decide) (by decide) (by decide)
+    have h34 := pow2Z_sum_le h2 h3 (k := 860) (c := 861) (by decide) (by decide) (by decide)
+    refine r_tr hcjInAbs ?_
+    rw [r_a5_re2]
+    exact pow2Z_sum_le h12 h34 (k := 861) (c := 950) (by decide) (by decide) (by decide)
   have hbase950 : (f64ValRat dualFitLo + f64ValRat flLo).abs ≤ pow2Z 950 :=
-    Rat.le_trans hbaseInAbs (Rat.le_trans hMbase860 (pow2Z_le_of_le (by omega)))
+    r_tr hbaseInAbs (r_tr hMbase860 (pow2Z_le_of_le (by decide)))
   refine ⟨hcj950, hbase950, fun subHi baseLo hsubGe hsubLe hbaseGe hbaseLe => ?_⟩
   have hsubUb : f64ValRat subHi ≤ cjSum + E_cj := by
-    have hm4 := Rat.mul_le_mul_of_nonneg_left hcjInAbs (by have := u64_pos; grind : 0 ≤ 4 * u64)
-    have h1 := Rat.mul_le_mul_of_nonneg_right hu4
-      (by have := Rat.mul_nonneg (Rat.natCast_nonneg (a := K)) hδcNN; grind : 0 ≤ (3 / 2) *
-        ((K : Rat) * δ_c))
+    have hm4 := r_ml hcjInAbs r_4u_nn
+    have h1 : 4 * u64 * ((3 / 2) * ((K : Rat) * δ_c)) ≤ (1 / 2) * ((K : Rat) * δ_c) := by
+      have ha : 4 * u64 * ((3 / 2) * ((K : Rat) * δ_c)) ≤
+          (1 / 8) * ((3 / 2) * ((K : Rat) * δ_c)) :=
+        r_mr r_hu4 (r_mn (r_qnn 3 2 rfl) (r_mn r_nn hδcNN))
+      refine r_tr ha ?_
+      rw [← Rat.mul_assoc]
+      have hq : (1 / 8 : Rat) * (3 / 2) ≤ 1 / 2 := by
+        rw [Rat.div_def, Rat.div_def,
+          show (1 : Rat) * 8⁻¹ * (3 * 2⁻¹) = (1 * 3) * (8⁻¹ * 2⁻¹) by ac_rfl, Rat.one_mul]
+        have hinv : (8 : Rat)⁻¹ * (2 : Rat)⁻¹ = (16 : Rat)⁻¹ := by
+          have hm : (16 : Rat) * ((8 : Rat)⁻¹ * (2 : Rat)⁻¹) = 1 := by
+            rw [← r_nmul 8 2 16 rfl,
+              show (8 : Rat) * 2 * (8⁻¹ * 2⁻¹) = (8 * 8⁻¹) * (2 * 2⁻¹) by ac_rfl,
+              Rat.mul_inv_cancel _ (by decide), Rat.mul_inv_cancel _ (by decide), Rat.mul_one]
+          have h := congrArg ((16 : Rat)⁻¹ * ·) hm
+          rwa [← Rat.mul_assoc, Rat.inv_mul_cancel _ (by decide), Rat.one_mul, Rat.mul_one] at h
+        rw [hinv, ← Rat.div_def]; exact r_qle 3 16 1 2 rfl
+      exact r_mr hq (r_mn r_nn hδcNN)
     have h2 : 4 * u64 * (16 * (K : Rat) * u64 * M_cj) ≤ 8 * u64 * M_cj := by
-      have h2a := Rat.mul_le_mul_of_nonneg_left h16Ku (by have := u64_pos; grind : 0 ≤ 4 * u64)
-      have :=
-        Rat.mul_le_mul_of_nonneg_right (by have := u64_pos; grind : 4 * u64 * (16 * (K : Rat) *
-          u64) ≤ 8 * u64) hMcjNN
-      grind
-    have h3 := Rat.mul_le_mul_of_nonneg_right hu4
-      (by have := Rat.mul_nonneg (Rat.natCast_nonneg (a := K)) (Rat.le_of_lt eta64_pos)
-          have := eta64_pos; grind :
-        0 ≤ 16 * (K : Rat) * eta64 + 4 * eta64)
-    have hKuM :=
-      Rat.mul_nonneg (Rat.mul_nonneg (Rat.natCast_nonneg (a := K)) (Rat.le_of_lt u64_pos)) hMcjNN
-    have huM := Rat.mul_nonneg (Rat.le_of_lt u64_pos) hMcjNN
-    have hKd := Rat.mul_nonneg (Rat.natCast_nonneg (a := K)) hδcNN
-    have hKe := Rat.mul_nonneg (Rat.natCast_nonneg (a := K)) (Rat.le_of_lt eta64_pos)
-    have he := eta64_pos
-    dsimp only [E_cj]; grind
-  have hsubAbs : (f64ValRat subHi).abs ≤ M_cj + E_cj := by
-    rw [rat_abs_le_iff] at hcjAbs ⊢; grind
+      rw [r_mul_lcomm (4 * u64) (16 * (K : Rat) * u64) M_cj]
+      exact r_tr (r_le1_mul h16Ku (r_mn r_4u_nn hMcjNN)) (r_mr (r_mr (r_nle 4 8 rfl) r_u) hMcjNN)
+    have h3 : 4 * u64 * (16 * (K : Rat) * eta64 + 4 * eta64) ≤ 2 * (K : Rat) * eta64 + eta64 := by
+      rw [Rat.mul_add]
+      refine r_add ?_ (r_4u_mul_le (c := 4) rfl r_e)
+      rw [Rat.mul_assoc 16 (K : Rat) eta64]
+      refine r_tr (r_mr r_hu4 (r_mn (r_nle 0 16 rfl) (r_mn r_nn r_e))) ?_
+      rw [← Rat.mul_assoc, r_qmul_n 1 8 16 2 rfl, ← Rat.mul_assoc]; exact Rat.le_refl
+    have h4uTot : 4 * u64 * (f64ValRat cjHi + f64ValRat rMuHi).abs ≤
+        (1 / 2) * ((K : Rat) * δ_c) + 12 * u64 * M_cj + (2 * (K : Rat) * eta64 + eta64) := by
+      refine r_tr hm4 ?_
+      rw [exitK_mul4u_split]
+      have h4m : 4 * u64 * M_cj + 8 * u64 * M_cj = 12 * u64 * M_cj := by
+        rw [← r_nadd 4 8 12 rfl, Rat.add_mul, Rat.add_mul]
+      refine r_tr (r_add (r_add3 Rat.le_refl h1 h2) h3) ?_
+      rw [Rat.add_comm (4 * u64 * M_cj), Rat.add_assoc (1 / 2 * ((K : Rat) * δ_c)), h4m]
+      exact Rat.le_refl
+    refine r_tr hsubLe (r_tr (r_ar (r_add (r_add hcjHi hrmu4e) h4uTot)) ?_)
+    rw [exitK_sub_alg]
+    refine r_al ?_; dsimp only [E_cj]
+    have hA : 16 * (K : Rat) * u64 * M_cj + 12 * u64 * M_cj ≤
+        64 * ((K : Rat) + 1) * u64 * M_cj := by
+      rw [Rat.mul_add, Rat.mul_one, Rat.add_mul, Rat.add_mul]
+      exact r_add (r_mr (r_mr (r_mr (r_nle 16 64 rfl) r_nn) r_u) hMcjNN)
+        (r_mr (r_mr (r_nle 12 64 rfl) r_u) hMcjNN)
+    have hB : 18 * (K : Rat) * eta64 + 9 * eta64 ≤ 64 * ((K : Rat) + 1) * eta64 := by
+      rw [Rat.mul_add, Rat.mul_one, Rat.add_mul]
+      exact r_add (r_mr (r_mr (r_nle 18 64 rfl) r_nn) r_e) (r_mr (r_nle 9 64 rfl) r_e)
+    exact r_add (r_al hA) hB
+  have hsubAbs : (f64ValRat subHi).abs ≤ M_cj + E_cj :=
+    r_abs_band hcjAbs (r_tr (r_sub_le_self hEcjNN)
+      (r_tr (by rw [← Rat.add_zero cjSum]; exact r_add hcjLo hrmu0) hsubGe)) hsubUb
   have hbaseAbs : (f64ValRat baseLo).abs ≤ M_base + 4 * u64 * M_base + 4 * eta64 := by
-    have hm := Rat.mul_le_mul_of_nonneg_left hbaseInAbs (by have := u64_pos; grind : 0 ≤ 4 * u64)
-    rw [rat_abs_le_iff] at hbaseInAbs ⊢; grind
+    have hm := r_ml hbaseInAbs r_4u_nn
+    have hb := r_abs_band hbaseInAbs
+      (r_tr (r_sub Rat.le_refl (r_ar hm)) (by rw [r_sub_sub] at hbaseGe; exact hbaseGe))
+      (r_tr hbaseLe (r_le_add_r (r_an (r_mn r_4u_nn hMbaseNN) (r_mn (r_nle 0 4 rfl) r_e))))
+    rwa [← Rat.add_assoc] at hb
   have hdiffAbs : (f64ValRat baseLo - f64ValRat subHi).abs ≤
       M_base + M_cj + E_cj + 4 * u64 * M_base + 4 * eta64 := by
-    have ht := rat_abs_add_le (f64ValRat baseLo) (-f64ValRat subHi)
-    rw [rat_abs_neg, show f64ValRat baseLo + -f64ValRat subHi = f64ValRat baseLo -
-      f64ValRat subHi by grind] at ht
-    grind
-  have hdiff950 : (f64ValRat baseLo - f64ValRat subHi).abs ≤ pow2Z 950 := by
-    have h4uM := Rat.mul_le_mul_of_nonneg_right hu4 hMbaseNN
-    have h4e : 4 * eta64 ≤ pow2Z 860 := by
-      have := eta64_le_pow2Z; have := pow2Z_le_of_le (show (-1075 : Int) ≤ 858 by omega)
-      have := pow2Z_add_one 858; have := pow2Z_add_one 859; have := pow2Z_pos 858; grind
-    have h860 : pow2Z 860 ≤ pow2Z 863 := pow2Z_le_of_le (by omega)
-    have h866 : 8 * pow2Z 863 ≤ pow2Z 866 := by
-      have := pow2Z_add_one 863; have := pow2Z_add_one 864; have := pow2Z_add_one 865
-      have := pow2Z_pos 863; grind
-    have hle := pow2Z_le_of_le (show (866 : Int) ≤ 950 by omega); grind
+    refine r_tr (r_abs_sub_le _ _) (r_tr (r_add hbaseAbs hsubAbs) ?_)
+    rw [r_a5_re3]; exact Rat.le_refl
+  have hdiff866 : (f64ValRat baseLo - f64ValRat subHi).abs ≤ pow2Z 866 := by
+    have h4uM : 4 * u64 * M_base ≤ pow2Z 863 :=
+      r_tr (r_le1_mul r_4u_le1 hMbaseNN) (r_tr hMbase860 (pow2Z_le_of_le (by decide)))
+    have h4e : 4 * eta64 ≤ pow2Z 863 := r_p2_scale 4 2 (-1075) 863 eta64_le_pow2Z rfl rfl
+    have h1 := pow2Z_sum_le hMbase860 hMcj860 (k := 860) (c := 863)
+      (by decide) (by decide) (by decide)
+    have h2 := pow2Z_sum_le h4uM h4e (k := 863) (c := 864) (by decide) (by decide) (by decide)
+    have h1e := pow2Z_sum_le h1 hEcj863 (k := 863) (c := 864) (by decide) (by decide) (by decide)
+    refine r_tr hdiffAbs ?_
+    rw [r_a5_re4]
+    exact pow2Z_sum_le h1e h2 (k := 864) (c := 866) (by decide) (by decide) (by decide)
+  have hdiff950 : (f64ValRat baseLo - f64ValRat subHi).abs ≤ pow2Z 950 :=
+    r_tr hdiff866 (pow2Z_le_of_le (by decide))
   refine ⟨hdiff950, fun dLo hdGe hdLe => ⟨?_, ?_⟩⟩
-  · have h4uD :=
-      Rat.mul_le_mul_of_nonneg_right hu4 (rat_abs_nonneg (f64ValRat baseLo - f64ValRat subHi))
-    have h4uM := Rat.mul_le_mul_of_nonneg_right hu4 hMbaseNN
-    have h4e : 4 * eta64 ≤ pow2Z 863 := by
-      have := eta64_le_pow2Z; have := pow2Z_le_of_le (show (-1075 : Int) ≤ 860 by omega)
-      have := pow2Z_add_one 860; have := pow2Z_add_one 861; have := pow2Z_add_one 862
-      have := pow2Z_pos 860; grind
-    have h860 : pow2Z 860 ≤ pow2Z 863 := pow2Z_le_of_le (by omega)
-    have h867 : 16 * pow2Z 863 ≤ pow2Z 867 := by
-      have := pow2Z_add_one 863; have := pow2Z_add_one 864; have := pow2Z_add_one 865
-      have := pow2Z_add_one 866; have := pow2Z_pos 863; grind
-    have hle := pow2Z_le_of_le (show (867 : Int) ≤ 900 by omega)
-    have hdiffLe : (f64ValRat baseLo - f64ValRat subHi).abs ≤ 8 * pow2Z 863 := by
-      have := pow2Z_pos 863; grind
-    rw [rat_abs_le_iff] at hdiffLe ⊢; have := pow2Z_pos 863; grind
-  · have h4uBase :=
-      Rat.mul_le_mul_of_nonneg_left hbaseInAbs (by have := u64_pos; grind : 0 ≤ 4 * u64)
-    have h4uDiff := Rat.mul_le_mul_of_nonneg_left hdiffAbs (by have := u64_pos; grind : 0 ≤ 4 * u64)
+  · have h4uD : 4 * u64 * (f64ValRat baseLo - f64ValRat subHi).abs ≤ pow2Z 866 :=
+      r_tr (r_le1_mul r_4u_le1 (rat_abs_nonneg _)) hdiff866
+    have h4e : 4 * eta64 ≤ pow2Z 866 := r_p2_scale 4 2 (-1075) 866 eta64_le_pow2Z rfl rfl
+    have hb := r_abs_band hdiff866 (by rw [r_sub_sub] at hdGe; exact hdGe)
+      (r_tr hdLe (r_le_add_r (r_an (r_mn r_4u_nn (rat_abs_nonneg _)) (r_mn (r_nle 0 4 rfl) r_e))))
+    refine r_tr hb (r_tr (r_al (r_add h4uD h4e)) ?_)
+    rw [← Rat.add_assoc]
+    exact r_p2_sum3 Rat.le_refl Rat.le_refl Rat.le_refl (k := 866) (c := 900) rfl
+  · have h4uBase := r_ml hbaseInAbs r_4u_nn
+    have h4uDiff := r_ml hdiffAbs r_4u_nn
     have h2uL0 : 2 * u64 * M_l0 ≤ 2 * (K : Rat) * u64 * M_l0 := by
       cases K with
-      | zero => dsimp only [M_l0]; grind
+      | zero =>
+        dsimp only [M_l0]; rw [show ((0 : Nat) : Rat) = 0 from rfl, Rat.zero_mul, Rat.mul_zero,
+          Rat.mul_zero]; exact Rat.le_refl
       | succ k' =>
         have h1 : (1 : Rat) ≤ ((k' + 1 : Nat) : Rat) := Rat.natCast_le_natCast.mpr (Nat.succ_pos k')
-        have := Rat.mul_le_mul_of_nonneg_right h1
-          (Rat.mul_nonneg (by have := u64_pos; grind : 0 ≤ 2 * u64) hMl0NN'); grind
-    have hSlack : 4 * u64 * (4 * u64 * M_base + 4 * eta64) ≤
-        48 * ((n : Rat) + 1) * u64 * M_df + 48 * ((n : Rat) + 1) * eta64 +
-          2 * (K : Rat) * u64 * M_l0 := by
-      have h1 : E_df ≤ M_df + 128 * ((n : Rat) + 1) * eta64 := by
-        have := Rat.mul_le_mul_of_nonneg_right h128nu hMdfNN; dsimp only [E_df]; grind
-      have h2 : E_l0 ≤ M_l0 + 8 * (K : Rat) * eta64 := by
-        have := Rat.mul_le_mul_of_nonneg_right (by grind : 8 * (K : Rat) * u64 ≤ 1) hMl0NN'
-        dsimp only [E_l0]; grind
-      have hMB : M_base ≤ 2 * M_df + 2 * M_l0 + 128 * ((n : Rat) + 1) * eta64 + 8 * (K : Rat) *
-        eta64 := by
-        dsimp only [M_base]; grind
-      have h4uNN : 0 ≤ 4 * u64 := by have := u64_pos; grind
-      have h4u2 : 4 * u64 * (4 * u64) ≤ u64 := by
-        have := Rat.mul_le_mul_of_nonneg_right hu4 h4uNN; have := u64_pos; grind
-      have hmA := Rat.mul_le_mul_of_nonneg_left hMB (Rat.mul_nonneg h4uNN h4uNN)
-      have hm1 := Rat.mul_le_mul_of_nonneg_right h4u2 (by grind : 0 ≤ 2 * M_df + 2 * M_l0)
-      have hne1 : 4 * u64 * (4 * u64 * (128 * ((n : Rat) + 1) * eta64)) ≤ 2 * ((n : Rat) + 1) *
-        eta64 := by
-        have hn1eNN : 0 ≤ ((n : Rat) + 1) * eta64 :=
-          Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := n); grind) (Rat.le_of_lt eta64_pos)
-        have h16 :=
-          Rat.mul_le_mul_of_nonneg_right hu4 (by grind : 0 ≤ 128 * ((n : Rat) + 1) * eta64)
-        have h16b := Rat.mul_le_mul_of_nonneg_left h16 h4uNN
-        have h2' := Rat.mul_le_mul_of_nonneg_right hu4 (by grind : 0 ≤ 16 * ((n : Rat) + 1) * eta64)
-        grind
-      have hne2 : 4 * u64 * (4 * u64 * (8 * (K : Rat) * eta64)) ≤ eta64 := by
-        have := Rat.mul_le_mul_of_nonneg_right (by grind : 16 * (K : Rat) * u64 ≤ 1)
-          (Rat.mul_nonneg (Rat.le_of_lt u64_pos) (Rat.le_of_lt eta64_pos))
-        have := Rat.mul_le_mul_of_nonneg_right hu4 (Rat.le_of_lt eta64_pos); grind
-      have hne3 : 4 * u64 * (4 * eta64) ≤ eta64 := by
-        have := Rat.mul_le_mul_of_nonneg_right hu4 (by have := eta64_pos; grind : 0 ≤ 4 * eta64)
-        grind
-      have hnuM :=
-        Rat.mul_nonneg (Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) (Rat.le_of_lt u64_pos)) hMdfNN
-      have huM := Rat.mul_nonneg (Rat.le_of_lt u64_pos) hMdfNN
-      have hneN := Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) (Rat.le_of_lt eta64_pos)
-      have he := eta64_pos; grind
-    unfold l0CardDualFpErrK
-    dsimp only [E_df, E_l0, E_cj, M_base, M_df, M_cj, M_l0, cj1, M_v, δ_c,
-      M_rh] at hSlack h4uBase h4uDiff hsubUb
-    grind
-
+        have h := r_mr h1 (r_mn (r_mn (r_nle 0 2 rfl) r_u) hMl0NN')
+        rwa [Rat.one_mul, r_mul_a3 ((k' + 1 : Nat) : Rat) 2 u64 M_l0] at h
+    have hSlack := exitK_slack_bound hMdfNN hMl0NN' h128nu h16Ku h2uL0 rfl rfl
+    have hbaseLo' : dot B.y θ - (1 / 2) * normSq θ + flSum -
+        ((80 * ((n : Rat) + 1) * u64 * M_df + 80 * ((n : Rat) + 1) * eta64) +
+          (K : Rat) * (6 * u64 * M_l0 + 8 * eta64) + 4 * u64 * M_base + 4 * eta64) ≤
+        f64ValRat baseLo := by
+      rw [r_sub_sub] at hdfLo hbaseGe
+      exact exitK_base_lo hdfLo hflLo (r_tr (r_sub Rat.le_refl (r_ar h4uBase)) hbaseGe)
+    have h4uDiff' : 4 * u64 * (f64ValRat baseLo - f64ValRat subHi).abs ≤
+        4 * u64 * (M_base + M_cj + E_cj) +
+          ((48 * ((n : Rat) + 1) * u64 * M_df + 48 * ((n : Rat) + 1) * eta64) +
+            2 * (K : Rat) * u64 * M_l0) := by
+      refine r_tr h4uDiff ?_
+      rw [r_a5_re5, Rat.mul_add]
+      exact r_al hSlack
+    rw [r_sub_sub] at hdGe
+    have hcomb := r_tr (r_sub (r_sub hbaseLo' hsubUb) (r_ar h4uDiff')) hdGe
+    have hEdfSplit : (80 * ((n : Rat) + 1) * u64 * M_df + 80 * ((n : Rat) + 1) * eta64) +
+        (48 * ((n : Rat) + 1) * u64 * M_df + 48 * ((n : Rat) + 1) * eta64) = E_df :=
+      exitK_edfs_split
+    have hEl0Split : (K : Rat) * (6 * u64 * M_l0 + 8 * eta64) + 2 * (K : Rat) * u64 * M_l0 =
+        E_l0 := by
+      dsimp only [E_l0]
+      have h := exitK_el0s_split (k := (K : Rat)) (x := u64 * M_l0) (y := eta64)
+      rwa [← Rat.mul_assoc 6, ← Rat.mul_assoc 8, ← Rat.mul_assoc (2 * (K : Rat))] at h
+    have hfpDef : l0CardDualFpErrK n K Rg.M_X Rg.M_y Rg.M_β Rg.M_lam Rg.M_ρ M_lam0 =
+        E_df + E_l0 + E_cj + 4 * u64 * M_base + 4 * eta64 +
+          4 * u64 * (M_base + M_cj + E_cj) + 4 * eta64 := rfl
+    rw [hfpDef, ← exitK_final_eq hEdfSplit hEl0Split]
+    exact hcomb
 
 #assert_std3 dualK_mrHat_le_416
 #assert_std3 dualK_pow2_envelopes

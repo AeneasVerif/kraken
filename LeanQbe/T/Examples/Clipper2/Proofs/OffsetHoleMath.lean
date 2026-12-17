@@ -42,24 +42,15 @@ open LeanQbe.T.Examples.Clipper2.Ref
 
 /-! ## 0. Pure `Int` / `Rat` Micro-Kit -/
 
-private theorem oh_r_zero_sub (a : Rat) : 0 - a = -a := by rw [Rat.sub_eq_add_neg, Rat.zero_add]
-private theorem oh_r_sub_zero (a : Rat) : a - 0 = a := by
-  rw [Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
-private theorem oh_r_div_cancel {a b : Rat} (hb : b ≠ 0) : (a / b) * b = a := by
-  rw [Rat.div_def, Rat.mul_assoc, Rat.inv_mul_cancel _ hb, Rat.mul_one]
-private theorem oh_r_mul_div_cancel_l {a b : Rat} (hb : b ≠ 0) : (b * a) / b = a := by
-  rw [Rat.mul_comm, Rat.div_def, Rat.mul_assoc, Rat.mul_inv_cancel _ hb, Rat.mul_one]
-private theorem oh_r_div_pos {a b : Rat} (ha : 0 < a) (hb : 0 < b) : 0 < a / b :=
-  Rat.div_def a b ▸ Rat.mul_pos ha (Rat.inv_pos.mpr hb)
 private theorem oh_r_pos_mul_nonneg {c x : Rat} (hc : 0 < c) (h : 0 ≤ c * x) : 0 ≤ x := by
   have h1 := rat_mul_le_mul_of_nonneg_right h (Rat.le_of_lt (Rat.inv_pos.mpr hc))
   rw [← Rat.div_def, ← Rat.div_def, Rat.div_def 0 c, Rat.zero_mul,
-    oh_r_mul_div_cancel_l (rat_ne_zero_of_pos hc)] at h1
+    rat_mul_div_cancel_l (rat_ne_zero_of_pos hc)] at h1
   exact h1
 private theorem oh_r_neg_pos_iff {s : Rat} : (-s > 0) ↔ (s < 0) := by
   constructor
-  · intro h; rw [Rat.lt_iff_sub_pos, oh_r_zero_sub]; exact h
-  · intro h; rw [Rat.lt_iff_sub_pos, oh_r_zero_sub] at h; exact h
+  · intro h; rw [Rat.lt_iff_sub_pos, rat_zero_sub]; exact h
+  · intro h; rw [Rat.lt_iff_sub_pos, rat_zero_sub] at h; exact h
 private theorem oh_r_neg_neg_iff {s : Rat} : (-s < 0) ↔ (s > 0) := by
   constructor
   · intro h; rw [Rat.lt_iff_sub_pos, Rat.sub_eq_add_neg, Rat.neg_neg, Rat.zero_add] at h; exact h
@@ -67,9 +58,6 @@ private theorem oh_r_neg_neg_iff {s : Rat} : (-s < 0) ↔ (s > 0) := by
 private theorem oh_r_cross_rev (ax ay bx by_ qx qy : Rat) :
     (ax - bx) * (qy - by_) - (ay - by_) * (qx - bx) =
       -((bx - ax) * (qy - ay) - (by_ - ay) * (qx - ax)) := by grind
-private theorem oh_r_cross_alt (ax ay bx by_ qx qy : Rat) :
-    (bx - ax) * (qy - by_) - (by_ - ay) * (qx - bx) =
-      (bx - ax) * (qy - ay) - (by_ - ay) * (qx - ax) := by grind
 private theorem oh_ring_xcol (x1 y1 x2 y2 qx qy : Rat)
     (h : (y2 - y1) * (qx - x1) = (x2 - x1) * (qy - y1)) :
     (y2 - y1) * (x2 - qx) = (x2 - x1) * (y2 - qy) := by grind
@@ -82,9 +70,6 @@ private theorem oh_r_cross_zero_flip {ax ay bx by_ qx qy : Rat}
     (h : (bx - ax) * (qy - ay) - (by_ - ay) * (qx - ax) = 0) :
     (ax - bx) * (qy - by_) - (ay - by_) * (qx - bx) = 0 := by
   rw [oh_r_cross_rev, h, Rat.neg_zero]
-private theorem oh_r_sub_eq_zero_imp {a b : Rat} (h : a - b = 0) : a = b := by
-  have := congrArg (· + b) h
-  rwa [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero, Rat.zero_add] at this
 private theorem oh_r_min_comm (u v : Rat) : min v u = min u v := by
   simp only [min]
   by_cases h1 : v ≤ u <;> by_cases h2 : u ≤ v
@@ -341,7 +326,7 @@ private theorem x_between_of_collinear {ax ay bx by_ qx qy : Rat}
     have hq1 : 0 ≤ qy - y1 := (Rat.le_iff_sub_nonneg y1 qy).mp hlo
     have h2q : 0 ≤ y2 - qy := (Rat.le_iff_sub_nonneg qy y2).mp hhi
     have he1 : (y2 - y1) * (qx - x1) = (x2 - x1) * (qy - y1) :=
-      (oh_r_sub_eq_zero_imp hc).symm
+      (rat_eq_of_sub_zero hc).symm
     have he2 : (y2 - y1) * (x2 - qx) = (x2 - x1) * (y2 - qy) := oh_ring_xcol x1 y1 x2 y2 qx qy he1
     by_cases hx : x1 ≤ x2
     · simp only [min, max, ite_eq_left hx]
@@ -498,7 +483,7 @@ private theorem ptOnClosedSegQ_subseg (a b q : PtQ) (yLo yHi : Rat)
   have hyne : a.y ≠ b.y := fun heq => hspan.elim
     (fun ⟨h1, h2⟩ => Rat.not_le.mpr hylt (Rat.le_trans h2 (heq ▸ h1)))
     (fun ⟨h1, h2⟩ => Rat.not_le.mpr hylt (Rat.le_trans h2 (heq.symm ▸ h1)))
-  have hba_ne : b.y - a.y ≠ 0 := fun h => hyne (oh_r_sub_eq_zero_imp h).symm
+  have hba_ne : b.y - a.y ≠ 0 := fun h => hyne (rat_eq_of_sub_zero h).symm
   have hdy_ne : yHi - yLo ≠ 0 := rat_ne_zero_of_pos ((Rat.lt_iff_sub_pos yLo yHi).mp hylt)
   unfold ptOnClosedSegQ at hon ⊢; simp only [decide_eq_true_eq] at hon ⊢
   rcases hon with ⟨hcross, _, _, hylo, hyhi⟩
@@ -508,7 +493,7 @@ private theorem ptOnClosedSegQ_subseg (a b q : PtQ) (yLo yHi : Rat)
     unfold crossPtQ xAtYQ at hcross; dsimp only at hcross; unfold crossPtQ
     have hmul := oh_ring_subseg_cross a.x a.y b.x b.y q.x q.y yLo yHi
       ((yHi - a.y) * (b.x - a.x) / (b.y - a.y)) ((yLo - a.y) * (b.x - a.x) / (b.y - a.y))
-      (oh_r_div_cancel hba_ne) (oh_r_div_cancel hba_ne)
+      (rat_div_mul_cancel hba_ne) (rat_div_mul_cancel hba_ne)
     have h0 : (yHi - yLo) * ((b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x)) = 0 := by
       rw [← hmul, hcross, Rat.zero_mul]
     exact (Rat.mul_eq_zero.mp h0).elim (fun h => absurd h hdy_ne) id
@@ -574,7 +559,7 @@ private theorem oh_rw_add_ew_eq (q a b : PointQ) (hnoff : ¬ pointOnSegQ q a b) 
       (if b.y > q.y then (1 : Int) else 0) - (if a.y > q.y then 1 else 0) := by
   unfold ohWindStep edgeWindQ
   have hcr : crossPtQ a.toPtQ b.toPtQ q.toPtQ = cross2Q a b q := by
-    unfold crossPtQ cross2Q PointQ.toPtQ; exact (oh_r_cross_alt ..).symm
+    unfold crossPtQ cross2Q PointQ.toPtQ; exact (rat_cross_origin_id ..).symm
   rw [hcr]
   have hcol_ne : (a.y ≤ q.y ∧ q.y < b.y) ∨ (b.y ≤ q.y ∧ q.y < a.y) → cross2Q a b q ≠ 0 := by
     intro hy hc; apply hnoff
@@ -588,7 +573,7 @@ private theorem oh_rw_add_ew_eq (q a b : PointQ) (hnoff : ¬ pointOnSegQ q a b) 
       · simp only [min, max, ite_eq_right (Rat.not_le.mpr (rat_lt_of_le_of_lt h1 h2))]
         exact ⟨h1, Rat.le_of_lt h2⟩
     have hcol' : (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x) = 0 := by
-      unfold cross2Q at hc; rw [← oh_r_cross_alt]; exact hc
+      unfold cross2Q at hc; rw [← rat_cross_origin_id]; exact hc
     have hxb := x_between_of_collinear hcol' hyne hyb.1 hyb.2
     exact ⟨hc, hxb.1, hxb.2, hyb.1, hyb.2⟩
   by_cases ha : a.y ≤ q.y <;> by_cases hb : b.y ≤ q.y
@@ -1019,12 +1004,12 @@ private theorem oh_windStep_horz (q a b : PointQ) (hy : a.y = b.y) : ohWindStep 
 private theorem oh_cross_vert_up (x y0 y1 qx qy : Rat) (z0 z1 qz : Int) :
     cross2Q ⟨x, y0, z0⟩ ⟨x, y1, z1⟩ ⟨qx, qy, qz⟩ = (y1 - y0) * (x - qx) := by
   unfold cross2Q; dsimp only
-  rw [Rat.sub_self, Rat.zero_mul, oh_r_zero_sub, ← Rat.mul_neg, Rat.neg_sub]
+  rw [Rat.sub_self, Rat.zero_mul, rat_zero_sub, ← Rat.mul_neg, Rat.neg_sub]
 
 private theorem oh_cross_vert_dn (x y0 y1 qx qy : Rat) (z0 z1 qz : Int) :
     cross2Q ⟨x, y1, z0⟩ ⟨x, y0, z1⟩ ⟨qx, qy, qz⟩ = -((y1 - y0) * (x - qx)) := by
   unfold cross2Q; dsimp only
-  rw [Rat.sub_self, Rat.zero_mul, oh_r_zero_sub, ← Rat.neg_sub y1 y0, Rat.neg_mul, Rat.neg_neg,
+  rw [Rat.sub_self, Rat.zero_mul, rat_zero_sub, ← Rat.neg_sub y1 y0, Rat.neg_mul, Rat.neg_neg,
     ← Rat.neg_sub x qx, Rat.mul_neg]
 
 private theorem oh_cwBoxQ_winding_nonpos (x0 x1 y0 y1 : Rat) (z0 z1 z2 z3 : Int)
@@ -1041,8 +1026,8 @@ private theorem oh_cwBoxQ_winding_nonpos (x0 x1 y0 y1 : Rat) (z0 z1 z2 z3 : Int)
     · simp only [hy0, hy1', Rat.not_le.mp hy1', decide_true, Bool.true_and, ↓reduceIte]
       by_cases h0 : (y1 - y0) * (x0 - qx) > 0
       · have hqx0 : qx < x0 := (Rat.lt_iff_sub_pos qx x0).mpr (by
-          have h1 := oh_r_div_pos h0 hdy
-          rwa [oh_r_mul_div_cancel_l (rat_ne_zero_of_pos hdy)] at h1)
+          have h1 := rat_div_pos_rat h0 hdy
+          rwa [rat_mul_div_cancel_l (rat_ne_zero_of_pos hdy)] at h1)
         have hneg1 : -((y1 - y0) * (x1 - qx)) < 0 := oh_r_neg_neg_iff.mpr
           (Rat.mul_pos hdy ((Rat.lt_iff_sub_pos qx x1).mp (rat_lt_trans hqx0 hx)))
         simp [h0, hneg1]
@@ -1128,7 +1113,7 @@ theorem isDiscreteHoleCleaner64_nontrivial :
     rw [Int.zero_add, hboxQ, oh_wind4_eq, oh_windStep_horz ⟨5, 5, 0⟩ ⟨0, 10, 0⟩ ⟨10, 10, 0⟩ rfl,
       oh_windStep_horz ⟨5, 5, 0⟩ ⟨10, 0, 0⟩ ⟨0, 0, 0⟩ rfl, Int.add_zero, Int.add_zero]
     unfold ohWindStep; dsimp only
-    rw [oh_cross_vert_up, oh_cross_vert_dn, oh_r_sub_zero, oh_r_zero_sub,
+    rw [oh_cross_vert_up, oh_cross_vert_dn, rat_sub_zero, rat_zero_sub,
       show (10 : Rat) - 5 = 5 from (Rat.intCast_sub 10 5).symm,
       show (10 : Rat) * (-5) = -50 from by
         rw [Rat.mul_neg]; exact congrArg (-·) (Rat.intCast_mul 10 5).symm,
@@ -1220,7 +1205,7 @@ private theorem offEdges64Q_to_edges_list (ls : List Path64) (q : PointQ)
       · exfalso; apply hnp; refine ⟨i, List.mem_range.mp hi, ?_⟩
         unfold ptOnClosedSegQ crossPtQ PointQ.toPtQ at h; simp only [decide_eq_true_eq] at h
         unfold pointOnSegQ cross2Q
-        exact ⟨(oh_r_cross_alt ..).trans h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩
+        exact ⟨(rat_cross_origin_id ..).trans h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩
 
 /--
   **4a. Track B Stage-2 Input Unconditional Winding Monotonicity**:

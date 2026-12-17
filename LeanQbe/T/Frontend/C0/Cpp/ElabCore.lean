@@ -12,7 +12,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.Parser
 public import LeanQbe.T.Frontend.C0.Cpp.EmitC0
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
 public import LeanQbe.T.Frontend.C0.Cpp.ConstRef
-public import Std.Data.HashMap
+public import Std.Data.HashMap.Basic
 
 /-!
 # C++0 Core Driver Configuration & Pure Pipeline Helpers (`ElabCore`)

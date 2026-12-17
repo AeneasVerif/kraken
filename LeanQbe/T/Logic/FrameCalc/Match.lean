@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Logic.FrameCalc.Session
 public meta import LeanQbe.T.Logic.FrameCalc.Session
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` atom matching, coupling and cancellation
@@ -24,23 +25,10 @@ namespace FC
 
 open Lean Meta Elab Tactic
 open Lean.Elab.Tactic.Grind (GrindTacticM)
+open FC.MetaUtil (instPure instExpr instExprsPure assignMVar failMetaStr errMeta
+  isTracingCore finishTraceMeta arrHas hasMVarArr)
 
 meta section
-
-@[inline] private def instPure (mctx : MetavarContext) (e : Expr) : Expr :=
-  if !e.hasMVar then e else (instantiateMVarsCore mctx e).1
-
-@[noinline] private def instExpr (e : Expr) : MetaM Expr :=
-  instantiateMVars e
-
-@[noinline] private def instExprsPure (mctx : MetavarContext) (xs : Array Expr) : Array Expr :=
-  let rec go (i : Nat) (acc : Array Expr) : Nat → Array Expr
-    | 0 => acc
-    | rem + 1 => go (i + 1) (acc.push (instPure mctx xs[i]!)) rem
-  go 0 (Array.mkEmpty xs.size) xs.size
-
-@[noinline] private def assignMVar (g : MVarId) (val : Expr) : MetaM Unit :=
-  modifyMCtx fun m => Lean.assignExp m g val
 
 @[noinline] private def isDefEqRed (a b : Expr) : MetaM Bool :=
   withReducible (isDefEq a b)
@@ -48,17 +36,8 @@ meta section
 @[noinline] private def isDefEqDef (a b : Expr) : MetaM Bool :=
   withDefault (isDefEq a b)
 
-@[noinline] private def throwFcStr {α : Type} (s : String) : MetaM α := do
-  throw (.error (← getRef) (MessageData.ofFormat s))
-
-@[noinline] private def throwFcMsg {α : Type} (msg : MessageData) : MetaM α := do
-  throw (.error (← getRef) (← addMessageContext msg))
-
-@[noinline] private def isSearchTracing : CoreM Bool :=
-  Lean.isTracingEnabledFor `framecalc.search
-
-@[noinline] private def isMatchTracing : CoreM Bool :=
-  Lean.isTracingEnabledFor `framecalc.match
+@[noinline] private def isSearchTracing : CoreM Bool := isTracingCore `framecalc.search
+@[noinline] private def isMatchTracing : CoreM Bool := isTracingCore `framecalc.match
 
 @[noinline] private def traceMatchMsg (mk : Unit → MessageData) : MetaM Unit := do
   if ← isMatchTracing then
@@ -70,21 +49,6 @@ meta section
     modifyThe Core.State fun s =>
       { s with traceState := { s.traceState with traces := s.traceState.traces.push node } }
 
-@[noinline] private def finishSearchTrace (oldTraces : PersistentArray TraceElem)
-    (msg : MessageData) : MetaM Unit := do
-  let newTraces := (← getThe Core.State).traceState.traces
-  let rec collect (i : Nat) (acc : Array MessageData) : Nat → Array MessageData
-    | 0 => acc
-    | rem + 1 => collect (i + 1) (acc.push newTraces[i]!.msg) rem
-  let children := collect 0 (Array.mkEmpty newTraces.size) newTraces.size
-  let msg ← addMessageContext msg
-  let node : TraceElem := {
-    ref := ← getRef
-    msg := .trace { cls := `framecalc.search, collapsed := true } msg children
-  }
-  modifyThe Core.State fun s =>
-    { s with traceState := { s.traceState with traces := oldTraces.push node } }
-
 @[noinline] private def traceSearchNode {α : Type}
     (header : Except Exception α → GrindContextM MessageData)
     (k : GrindContextM α) : GrindContextM α := do
@@ -93,28 +57,14 @@ meta section
   modifyThe Core.State fun s => { s with traceState := { s.traceState with traces := {} } }
   let res ← try pure (.ok (← k)) catch e => pure (.error e)
   let msg ← header res
-  finishSearchTrace oldTraces msg
+  finishTraceMeta `framecalc.search oldTraces msg
   match res with
   | .ok a => return a
   | .error e => throw e
 
-@[noinline] private def containsExpr (xs : Array Expr) (x : Expr) : Bool :=
-  let rec go : Nat → Bool
-    | 0 => false
-    | i + 1 => xs[i]! == x || go i
-  go xs.size
-
-@[noinline] private def containsNat (xs : Array Nat) (x : Nat) : Bool :=
-  let rec go : Nat → Bool
-    | 0 => false
-    | i + 1 => xs[i]! == x || go i
-  go xs.size
-
-@[noinline] private def containsMVar (xs : Array MVarId) (x : MVarId) : Bool :=
-  let rec go : Nat → Bool
-    | 0 => false
-    | i + 1 => xs[i]! == x || go i
-  go xs.size
+private abbrev containsExpr := @arrHas Expr _
+private abbrev containsNat := @arrHas Nat _
+private abbrev containsMVar := @hasMVarArr
 
 @[noinline] private def containsKey (xs : Array (Expr × Nat)) (k : Expr × Nat) : Bool :=
   let rec go : Nat → Bool
@@ -987,8 +937,8 @@ private def exprListMsgs (xs : Array Expr) : List MessageData :=
       let isUnk := match F with
         | .mvar id => containsMVar unknowns id && !isMVarAssignedPure mctx0 id
         | _ => false
-      unless isUnk do throwFcStr "framecalc: frame slot is not an unknown"
-      unless ← isDefEq F Fval do throwFcStr "framecalc: cannot assign the frame"
+      unless isUnk do failMetaStr "framecalc: frame slot is not an unknown"
+      unless ← isDefEq F Fval do failMetaStr "framecalc: cannot assign the frame"
       let srcL := matchedSrc.push Fval
       let hEmp ← if restAtoms.isEmpty && !matchedSrc.isEmpty then do
           let (_, h) ← sc.toCanon (sc.canon srcL)
@@ -1000,7 +950,7 @@ private def exprListMsgs (xs : Array Expr) : List MessageData :=
     else do
       unless restAtoms.isEmpty do
         let restMsg := MessageData.joinSep (exprListMsgs restAtoms) "\n"
-        throwFcMsg m!"framecalc: the goal has no frame, \
+        errMeta m!"framecalc: the goal has no frame, \
           but these source atoms are left over:{indentD restMsg}"
       let ha ← sc.atomsCongr matchedSrc tgt0 hs
       pure (none, ha)

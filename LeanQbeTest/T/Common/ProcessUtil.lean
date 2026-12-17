@@ -28,6 +28,8 @@ namespace LeanQbeTest.T.Common.ProcessUtil
 
 open LeanQbe.T LeanQbeTest.T.Common.StrUtil
 
+export LeanQbeTest.T.Common.StrUtil (isErr assertEqIO)
+
 @[expose] def strHas (hay needle : String) : Bool := strContains hay needle
 
 @[expose] def errHas {ε α : Type} [ToString ε] (res : Except ε α) (needle : String) : Bool :=
@@ -83,5 +85,15 @@ def formatHexArray (name : String) (bs : ByteArray) : String := Id.run do
     if i + 1 < bs.size then
       out := out ++ (if (i + 1) % 12 == 0 then ",\n  " else ", ")
   return out ++ "\n};\n"
+
+/-- Fail elaboration if any X64 / Amd64 / Arm64 / AArch64 module is transitively imported. -/
+def assertNoArchImports (tag : String) : Lean.CoreM Unit := do
+  let mods := (← Lean.getEnv).allImportedModuleNames
+  let arch := mods.filter fun m =>
+    let s := m.toString
+    s.startsWith "Kraken.X64" || s.startsWith "Kraken.AArch64" ||
+      s.startsWith "LeanQbe.T.Amd64" || s.startsWith "LeanQbe.T.Arm64"
+  if !arch.isEmpty then
+    Lean.throwError m!"{tag} leaked arch imports: {arch.toList}"
 
 end LeanQbeTest.T.Common.ProcessUtil

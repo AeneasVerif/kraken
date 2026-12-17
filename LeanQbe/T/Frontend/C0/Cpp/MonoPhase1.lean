@@ -13,8 +13,8 @@ public import LeanQbe.T.Frontend.C0.Cpp.TemplateMangle
 public import LeanQbe.T.Frontend.C0.Cpp.TemplateSubst
 public import LeanQbe.T.Frontend.C0.Cpp.TemplateDeduce
 public import LeanQbe.T.Frontend.C0.Cpp.MonoState
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+public import Std.Data.HashMap.Basic
+public import Std.Data.HashSet.Basic
 
 /-!
 # Pass 0.6 Phase-1 Collectors, Out-of-Line Helpers & Post-Pass Utilities (`MonoPhase1`)

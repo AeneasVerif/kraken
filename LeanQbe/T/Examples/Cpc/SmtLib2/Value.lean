@@ -288,20 +288,24 @@ public theorem nonempty (R : Type) [RealField R] (U D : Nat → Type)
   | .regLan    => ⟨fun _ => False⟩
   | .dt id     => hD id
 
-/-- Default value at every sort given inhabitants for `U` and `D` (`noncomputable` since
-`Value R U D .bool = Prop`). -/
-@[expose] public noncomputable def defaultOf (R : Type) [RealField R] (U D : Nat → Type)
-    (uDef : ∀ id, U id) (dDef : ∀ id, D id) : (σ : SmtSort) → Value R U D σ
-  | .bool      => False
-  | .int       => 0
-  | .real      => (0 : R)
-  | .bv w      => BitVec.zero w
-  | .array _ e => fun _ => defaultOf R U D uDef dDef e
-  | .usort id  => uDef id
-  | .seq _     => []
-  | .char      => SmtChar.zero
-  | .regLan    => fun _ => False
-  | .dt id     => dDef id
+/-- Computable default value at every sort given inhabitants for `U` and `D`. -/
+@[expose] public def defaultOf (R : Type) [RealField R] (U D : Nat → Type)
+    (uDef : ∀ id, U id) (dDef : ∀ id, D id) (σ : SmtSort) : Value R U D σ :=
+  -- Wrap the `SmtSort` match in `ULift.{0}` (zero-cost trivial struct) so LCNF gives the
+  -- `cases` and `defaultOf._redArg` return type `lcAny`/`tobj` instead of `◾` (`lcErased`).
+  let r : ULift.{0} (Value R U D σ) :=
+    match σ with
+    | .bool      => ⟨False⟩
+    | .int       => ⟨0⟩
+    | .real      => ⟨(0 : R)⟩
+    | .bv w      => ⟨BitVec.zero w⟩
+    | .array _ e => ⟨fun _ => defaultOf R U D uDef dDef e⟩
+    | .usort id  => ⟨uDef id⟩
+    | .seq _     => ⟨[]⟩
+    | .char      => ⟨SmtChar.zero⟩
+    | .regLan    => ⟨fun _ => False⟩
+    | .dt id     => ⟨dDef id⟩
+  r.down
 
 /-- Classical two-valuedness of `Value R U D .bool = Prop` (`propext` + `Classical.em`). -/
 public theorem bool_eq_true_or_false (p : Prop) : p = True ∨ p = False := by

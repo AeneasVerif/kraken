@@ -11,6 +11,7 @@ public meta import Lean.Elab.Tactic.Location
 public meta import Lean.Elab.Tactic.Grind.Basic
 public meta import Lean.Meta.Tactic.Grind.Types
 public meta import Lean.Meta.Tactic.Grind.Main
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # Zero-Quotation Declarative Simp-Set & Tactic-Recipe Engine (`FrameCalcExt.SimpRecipeTactics`)
@@ -48,35 +49,19 @@ meta section
 
 open Lean Elab Meta Tactic Command
 open Lean.Elab.Tactic.Grind (GrindTactic GrindTacticM)
+open FC.MetaUtil (errCore errMeta instExpr withMVarCtx assignMVar isAssignedMVar arrFold
+  arrFoldCore arrFoldMeta arrAny pushUniqueName stripSyntaxInfo)
 
 /-! ## 0. Compact Monomorphic Error, Option & Array Helpers -/
+
+private abbrev assignMV := @assignMVar
+private abbrev isAssignedMV := @isAssignedMVar
 
 @[noinline] private def errCoreAt {α : Type} (ref : Syntax) (msg : MessageData) : CoreM α :=
   throw (.error ref msg)
 
-@[noinline] private def errCore {α : Type} (msg : MessageData) : CoreM α := do
-  throw (.error (← getRef) msg)
-
 @[noinline] private def errMetaAt {α : Type} (ref : Syntax) (msg : MessageData) : MetaM α := do
   throw (.error ref (← addMessageContext msg))
-
-@[noinline] private def errMeta {α : Type} (msg : MessageData) : MetaM α := do
-  throw (.error (← getRef) (← addMessageContext msg))
-
-@[noinline] private def instExpr (e : Expr) : MetaM Expr := do
-  if !e.hasMVar then return e
-  let (e', mctx') := Lean.instantiateMVarsCore (← getMCtx) e
-  modify fun s => { s with mctx := mctx' }
-  return e'
-
-@[noinline] private def withMVarCtx {α : Type} (m : MVarId) (x : MetaM α) : MetaM α :=
-  m.withContext x
-
-@[noinline] private def assignMV (m : MVarId) (e : Expr) : MetaM Unit :=
-  modify fun s => { s with mctx := Lean.assignExp s.mctx m e }
-
-@[noinline] private def isAssignedMV (m : MVarId) : MetaM Bool := do
-  return ((← getMCtx).getExprAssignmentCore? m).isSome
 
 @[noinline] private def getConstTypeOrErr (declName : Name) : MetaM Expr := do
   match (← getEnv).find? declName with
@@ -104,40 +89,6 @@ open Lean.Elab.Tactic.Grind (GrindTactic GrindTacticM)
 @[noinline] private def mixOptNat (h : UInt64) (o : Option Nat) : UInt64 :=
   mixHash h (match o with | none => 0 | some n => mixHash 1 (hash n))
 
-private def arrFoldGo {α β : Type} (xs : Array α) (f : β → α → β) (i : Nat) (acc : β) :
-    Nat → β
-  | 0 => acc
-  | rem + 1 =>
-    if h : i < xs.size then arrFoldGo xs f (i + 1) (f acc xs[i]) rem else acc
-
-@[noinline, nospecialize] private def arrFold {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → β) : β :=
-  arrFoldGo xs f 0 init xs.size
-
-private def arrFoldCoreGo {α β : Type} (xs : Array α) (f : β → α → CoreM β) (i : Nat) (acc : β) :
-    Nat → CoreM β
-  | 0 => return acc
-  | rem + 1 =>
-    if h : i < xs.size then do
-      arrFoldCoreGo xs f (i + 1) (← f acc xs[i]) rem
-    else return acc
-
-@[noinline, nospecialize] private def arrFoldCore {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → CoreM β) : CoreM β :=
-  arrFoldCoreGo xs f 0 init xs.size
-
-private def arrFoldMetaGo {α β : Type} (xs : Array α) (f : β → α → MetaM β) (i : Nat) (acc : β) :
-    Nat → MetaM β
-  | 0 => return acc
-  | rem + 1 =>
-    if h : i < xs.size then do
-      arrFoldMetaGo xs f (i + 1) (← f acc xs[i]) rem
-    else return acc
-
-@[noinline, nospecialize] private def arrFoldMeta {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → MetaM β) : MetaM β :=
-  arrFoldMetaGo xs f 0 init xs.size
-
 private def arrFoldTacGo {α β : Type} (xs : Array α) (f : β → α → TacticM β) (i : Nat) (acc : β) :
     Nat → TacticM β
   | 0 => return acc
@@ -149,16 +100,6 @@ private def arrFoldTacGo {α β : Type} (xs : Array α) (f : β → α → Tacti
 @[noinline, nospecialize] private def arrFoldTac {α β : Type} (xs : Array α) (init : β)
     (f : β → α → TacticM β) : TacticM β :=
   arrFoldTacGo xs f 0 init xs.size
-
-private def arrAnyGo {α : Type} (xs : Array α) (p : α → Bool) (i : Nat) : Nat → Bool
-  | 0 => false
-  | rem + 1 =>
-    if h : i < xs.size then
-      if p xs[i] then true else arrAnyGo xs p (i + 1) rem
-    else false
-
-@[noinline, nospecialize] private def arrAny {α : Type} (xs : Array α) (p : α → Bool) : Bool :=
-  arrAnyGo xs p 0 xs.size
 
 private def arrEqGo {α : Type} (eq : α → α → Bool) (a b : Array α) (i : Nat) : Nat → Bool
   | 0 => true
@@ -172,9 +113,6 @@ private def arrEqGo {α : Type} (eq : α → α → Bool) (a b : Array α) (i : 
 @[noinline, nospecialize] private def arrEqBy {α : Type} (eq : α → α → Bool)
     (a b : Array α) : Bool :=
   a.size == b.size && arrEqGo eq a b 0 a.size
-
-@[noinline] private def pushUniqueName (arr : Array Name) (x : Name) : Array Name :=
-  if arrAny arr (· == x) then arr else arr.push x
 
 /-! ## 1. Data Model & Scoped Environment Extensions -/
 
@@ -413,18 +351,6 @@ private def lookupInOpenDecls {α : Type} (map : NameMap α) (id : Name) :
   return lookupScopedPure st.recipes st.byShort (← getCurrNamespace) (← getOpenDecls) id
 
 /-! ## 3. Shared `GrindTacticM` Bridge & `Syntax.stripInfo` -/
-
-private def stripSyntaxInfoGo : Nat → Syntax → Syntax
-  | 0, stx => stx
-  | fuel + 1, stx =>
-    match stx with
-    | .node _ k args => .node .none k (args.map (stripSyntaxInfoGo fuel))
-    | .ident _ raw val pre => .ident .none raw val pre
-    | .atom _ val => .atom .none val
-    | .missing => .missing
-
-@[noinline] private def stripSyntaxInfo (stx : Syntax) : Syntax :=
-  stripSyntaxInfoGo 4096 stx
 
 @[noinline] private def lctxExtendsSameSize (parent child : LocalContext) : Bool :=
   child.size == parent.size &&

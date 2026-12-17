@@ -12,6 +12,8 @@ import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.CoreMath
+import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.SizingAndInit
 
 /-!
 # `NumOpt.Proofs.Solver.ArenaInit`: WP Proofs for Arena Parser & State Initializer (`<= std3`)
@@ -41,6 +43,8 @@ open LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.SolverHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.Solver.VerifiedSolveCore.Kit (bwenAlign8_bv_eq_ofNat)
+open LeanQbe.T.Examples.NumOpt.Proofs.Solver.SizingAndInit (vsolv_init_ptrs_eq)
 
 /-! ## 1. Pure Helpers -/
 
@@ -89,11 +93,6 @@ private theorem valid_dims_of_bwenProbBytesSize_ne_zero {n p ng : Nat}
   · rename_i hnot
     simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hnot
     omega
-
-private theorem bwenAlign8_bv_eq_ofNat (x : BitVec 64) (hx : x.toNat + 7 < 2 ^ 64) :
-    ((x + 7#64) &&& ~~~7#64) = BitVec.ofNat 64 (bwenAlign8 x.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [bwenAlign8_bv_eq x hx, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold bwenAlign8; omega)]
 
 private theorem bwenProb_ptrs_core (bufPtr nW pW : BitVec 64) :
     let n := nW.toNat; let p := pW.toNat
@@ -176,62 +175,6 @@ private def probBufsOfWords (pws : List (BitVec 64)) (n p ng : Nat) : ProbBufs :
     gKindWs := (unpackU64ToU32
       ((pws.drop offGKind).take (bwenAlign8 (ng * 4) / 8))).take ng
     gWws := (pws.drop offGW).take ng }
-
-private theorem vsolv_init_ptrs_eq (workPtr nW pW ngW effNg : BitVec 64)
-    (hpM : pW.toNat ≤ bwenMaxDim)
-    (heff : effNg.toNat = if ngW.toNat == 0 then 1 else ngW.toNat) :
-    let n := nW.toNat; let p := pW.toNat
-    let ng := if ngW.toNat == 0 then 1 else ngW.toNat
-    let oBeta := bwenOutHdrBytes
-    let oTheta := oBeta + p * 8
-    let oScreen := oTheta + n * 8
-    let oProb := oScreen + bwenAlign8 p
-    let oCfg := oProb + bwenAlign8 104
-    let oSt := oCfg + bwenAlign8 32
-    let oCn2 := oSt + bwenAlign8 168
-    let oCnh := oCn2 + p * 8
-    let oGfrob := oCnh + p * 8
-    let oR := oGfrob + ng * 8
-    let oW2n := oR + n * 8
-    let oBPrev := oW2n + 2 * n * 8
-    let oBTmp := oBPrev + p * 8
-    let oRTmp := oBTmp + p * 8
-    let bBeta := (64#64 : BitVec 64)
-    let bTheta := bBeta + pW * 8#64
-    let bScreen := bTheta + nW * 8#64
-    let bProb := bScreen + ((pW + 7#64) &&& ~~~7#64)
-    let bCfg := bProb + ((104#64 + 7#64) &&& ~~~7#64)
-    let bSt := bCfg + ((32#64 + 7#64) &&& ~~~7#64)
-    let bCn2 := bSt + ((168#64 + 7#64) &&& ~~~7#64)
-    let bCnh := bCn2 + pW * 8#64
-    let bGfrob := bCnh + pW * 8#64
-    let bR := bGfrob + effNg * 8#64
-    let bW2n := bR + nW * 8#64
-    let bBPrev := bW2n + 2#64 * nW * 8#64
-    let bBTmp := bBPrev + pW * 8#64
-    let bRTmp := bBTmp + pW * 8#64
-    workPtr + bBeta = workPtr + BitVec.ofNat 64 oBeta ∧
-    workPtr + bTheta = workPtr + BitVec.ofNat 64 oTheta ∧
-    workPtr + bScreen = workPtr + BitVec.ofNat 64 oScreen ∧
-    workPtr + bCn2 = workPtr + BitVec.ofNat 64 oCn2 ∧
-    workPtr + bCnh = workPtr + BitVec.ofNat 64 oCnh ∧
-    workPtr + bGfrob = workPtr + BitVec.ofNat 64 oGfrob ∧
-    workPtr + bR = workPtr + BitVec.ofNat 64 oR ∧
-    workPtr + bW2n = workPtr + BitVec.ofNat 64 oW2n ∧
-    workPtr + bBPrev = workPtr + BitVec.ofNat 64 oBPrev ∧
-    workPtr + bBTmp = workPtr + BitVec.ofNat 64 oBTmp ∧
-    workPtr + bRTmp = workPtr + BitVec.ofNat 64 oRTmp := by
-  have hpMax : bwenMaxDim = 1048576 := rfl
-  have hap : ((pW + 7#64) &&& ~~~7#64) = BitVec.ofNat 64 (bwenAlign8 pW.toNat) :=
-    bwenAlign8_bv_eq_ofNat pW (by omega)
-  have h104 : ((104#64 + 7#64) &&& ~~~7#64) = BitVec.ofNat 64 (bwenAlign8 104) := rfl
-  have h32 : ((32#64 + 7#64) &&& ~~~7#64) = BitVec.ofNat 64 (bwenAlign8 32) := rfl
-  have h168 : ((168#64 + 7#64) &&& ~~~7#64) = BitVec.ofNat 64 (bwenAlign8 168) := rfl
-  refine ⟨rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (
-    congr 1; try simp only [hap, h104, h32, h168]; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, heff, bwenOutHdrBytes,
-      Nat.add_mod_mod, Nat.mod_add_mod, Nat.mul_mod_mod, Nat.mod_mul_mod]
-    try (congr 1; grind))
 
 /-! ## 2. `bwen_vsolv_parse_prob_arena_wp` -/
 

@@ -127,10 +127,8 @@ private def runMetaGoal (prop : Expr) (qbeCtx : QbeContext) :
     withCecRunExecHook cecRunExecProverHook <|
       runPlainGrindM <| bvDecideQbe' (.mvarIdTarget mvar.mvarId!) tacticCtx qbeCtx
 
-private def verifyWitnessKernelUnsat (label : String) (e : BVLogicalExpr)
+private def verifyWitnessKernelUnsat (_label : String) (e : BVLogicalExpr)
     (wit : UnsatWitness) : MetaM Name := do
-  let some buildFn := wit.buildUnsatProof?
-    | throwError "{label}: expected buildUnsatProof? on runExec witness"
   let exprDef ← Lean.mkAuxDeclName `_cec_test_expr
   Lean.addDecl <| .defnDecl {
     name := exprDef
@@ -141,7 +139,7 @@ private def verifyWitnessKernelUnsat (label : String) (e : BVLogicalExpr)
     safety := .safe
   }
   let reflected := mkConst exprDef
-  let (axNm, unsatPrf) ← buildFn reflected none
+  let (axNm, unsatPrf) ← wit.buildUnsatProof reflected none
   let thmNm ← Lean.mkAuxDeclName `_cec_test_unsat
   Lean.addDecl <| .thmDecl {
     name := thmNm

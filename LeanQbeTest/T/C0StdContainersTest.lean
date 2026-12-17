@@ -30,11 +30,13 @@ import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.Std.Containers.Proofs.Cert
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.C0TestKit
 meta import LeanQbe.T.Legal
 meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.Std.Containers.Proofs.Cert
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # Verified `C0++` Container Generator Test Suite (`C0StdContainersTest`)
@@ -65,16 +67,9 @@ open LeanQbe.T.Std.Containers
 open LeanQbe.T.Std.Alloc.Src.PageBuddy
 open LeanQbe.T.Std.Alloc.Spec
 open scoped LeanQbe.T.FC
+open LeanQbeTest.T.Common.C0TestKit (zeroMemRegion runFlatCall runCmdChecked assertNoArchImports)
 
--- Architecture-isolation guard: generic container tests must import 0 X64/Arm64 modules!
-#eval show Lean.CoreM Unit from do
-  let mods := (← Lean.getEnv).allImportedModuleNames
-  let arch := mods.filter fun m =>
-    let s := m.toString
-    s.startsWith "Kraken.X64" || s.startsWith "Kraken.AArch64" ||
-      s.startsWith "LeanQbe.T.Amd64" || s.startsWith "LeanQbe.T.Arm64"
-  if !arch.isEmpty then
-    throwError "C0StdContainersTest leaked arch imports: {arch.toList}"
+#eval assertNoArchImports "C0StdContainersTest"
 
 /-! ## 1. Concrete Container Instantiations (`Vec`, `FxMap`, `FxSet`, `UndoTrail`) -/
 
@@ -183,18 +178,6 @@ private def allHeapAllocMod : LeanQbe.T.Module :=
 #guard (PrintC.ppTHeader allHeapAllocMod).isOk
 
 /-! ## 3. `FlatInterp` Verified Interpreter Execution Tests -/
-
-private def zeroMemRegion (base : BitVec 64) (len : Nat) : Mem 64 :=
-  (List.replicate len (0 : UInt8)).At base
-
-private def runFlatCall (mMod : LeanQbe.T.Module) (fn : Sym) (argTys retTys : List Ty)
-    (args : Tup Val argTys) (m0 : Mem 64) (fuel : Nat := 200000) :
-    IO (Tup Val retTys × Mem 64) :=
-  match interpModule mMod fuel fn argTys retTys args m0 with
-  | .ok res m' => pure (res, m')
-  | .ub => throw (IO.userError s!"{fn}: ub")
-  | .outOfFuel => throw (IO.userError s!"{fn}: outOfFuel")
-  | .exit f _ _ => throw (IO.userError s!"{fn}: exit {f}")
 
 private def expectOk {α : Type} (res : Except String α) : IO α :=
   match res with
@@ -372,12 +355,6 @@ private def testFlatInterpAll : IO Unit := do
 #eval testFlatInterpAll
 
 /-! ## 4. `PrintC` C99 + Strict `-fsanitize=address,undefined` Stress Test in `/tmp` -/
-
-private def runCmdChecked (exe : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd := exe, args := args }
-  if out.exitCode != 0 then
-    throw (IO.userError s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
-  pure out.stdout
 
 private def stressHarnessC : String := "
 #include <stdio.h>

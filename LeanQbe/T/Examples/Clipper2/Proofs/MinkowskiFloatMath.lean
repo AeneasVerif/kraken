@@ -34,101 +34,31 @@ open LeanQbe.T.Examples.Clipper2.Ref
 
 /-! ## 0. Pure `Rat` / `Nat` Micro-Kit -/
 
-private theorem mf_sub_add_cancel (a b : Rat) : a - b + b = a := by
-  rw [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero]
-
-private theorem mf_mul_sub (a b c : Rat) : a * (b - c) = a * b - a * c := by
-  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_neg]
-
-private theorem mf_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
-  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul]
-
-private theorem mf_neg_le_neg {a b : Rat} (h : a ≤ b) : -b ≤ -a := by
-  rw [Rat.le_iff_sub_nonneg] at h ⊢
-  rw [Rat.sub_eq_add_neg, Rat.neg_neg, Rat.add_comm, ← Rat.sub_eq_add_neg]; exact h
-
 private theorem mf_mul_le_left {a b c : Rat} (hc : 0 ≤ c) (h : a ≤ b) : c * a ≤ c * b :=
   rat_mul_le_mul_of_nonneg_left h hc
 
 private theorem mf_mul_le_right {a b c : Rat} (hc : 0 ≤ c) (h : a ≤ b) : a * c ≤ b * c :=
   rat_mul_le_mul_of_nonneg_right h hc
 
-private theorem mf_div_le_div {a b c : Rat} (hc : 0 < c) (h : a ≤ b) : a / c ≤ b / c := by
-  rw [Rat.div_def, Rat.div_def]
-  exact rat_mul_le_mul_of_nonneg_right h (Rat.le_of_lt (Rat.inv_pos.mpr hc))
-
-private theorem mf_div_pos {a b : Rat} (ha : 0 < a) (hb : 0 < b) : 0 < a / b := by
-  rw [Rat.div_def]; exact Rat.mul_pos ha (Rat.inv_pos.mpr hb)
-
-private theorem mf_div_nn {a b : Rat} (ha : 0 ≤ a) (hb : 0 < b) : 0 ≤ a / b := by
-  rw [Rat.div_def]; exact Rat.mul_nonneg ha (Rat.le_of_lt (Rat.inv_pos.mpr hb))
-
-private theorem mf_div_mul_div (a b c d : Rat) : (a / b) * (c / d) = (a * c) / (b * d) := by
-  rw [Rat.div_def, Rat.div_def, Rat.div_def, Rat.inv_mul_rev, Rat.mul_comm d⁻¹ b⁻¹,
-    Rat.mul_assoc a b⁻¹, ← Rat.mul_assoc b⁻¹ c d⁻¹, Rat.mul_comm b⁻¹ c,
-    Rat.mul_assoc c b⁻¹ d⁻¹, ← Rat.mul_assoc a c]
-
-private theorem mf_add_div (a b c : Rat) : (a + b) / c = a / c + b / c := by
-  rw [Rat.div_def, Rat.div_def, Rat.div_def, Rat.add_mul]
-
-private theorem mf_sub_div (a b c : Rat) : (a - b) / c = a / c - b / c := by
-  rw [Rat.div_def, Rat.div_def, Rat.div_def, mf_sub_mul]
-
-private theorem mf_mul_div_assoc (a b c : Rat) : a * (b / c) = (a * b) / c := by
-  rw [Rat.div_def, Rat.div_def, Rat.mul_assoc]
-
-private theorem mf_mul_div_cancel {a b : Rat} (hb : b ≠ 0) : (a * b) / b = a := by
-  rw [Rat.div_def, Rat.mul_assoc, Rat.mul_inv_cancel _ hb, Rat.mul_one]
-
-private theorem mf_ratAbs_sub_le (a b c : Rat) :
-    ratAbs (a - c) ≤ ratAbs (a - b) + ratAbs (b - c) := by
-  have heq : a - c = (a - b) + (b - c) := by
-    simp only [Rat.sub_eq_add_neg]
-    rw [Rat.add_assoc a (-b), ← Rat.add_assoc (-b) b (-c), Rat.neg_add_cancel, Rat.zero_add]
-  rw [heq]; exact ratAbs_add_le (a - b) (b - c)
-
-private theorem mf_ratAbs_div {a b : Rat} (hb : 0 < b) : ratAbs (a / b) = ratAbs a / b := by
-  rw [ratAbs_div, ratAbs_of_nonneg (Rat.le_of_lt hb)]
-
 private theorem mf_natCast_pos_rat {n : Nat} (h : 0 < n) : (0 : Rat) < (n : Rat) := by
   simpa only [Rat.intCast_natCast] using Rat.intCast_pos.mpr (Int.ofNat_lt.mpr h)
 
-private theorem mf_rat_div_le_div_nat {a b c d : Nat} (hb : 0 < b) (hd : 0 < d)
-    (h : a * d ≤ c * b) : (a : Rat) / (b : Rat) ≤ (c : Rat) / (d : Rat) := by
-  have h1 := rat_div_le_div (a := (a : Int)) (b := (b : Int)) (c := (c : Int)) (d := (d : Int))
-    (Int.ofNat_lt.mpr hb) (Int.ofNat_lt.mpr hd)
-    (by rw [← Int.natCast_mul, ← Int.natCast_mul]; exact Int.ofNat_le.mpr h)
-  simpa only [Rat.intCast_natCast] using h1
-
-private theorem mf_rat_div_le_nat {a b c : Nat} (hb : 0 < b) (h : a ≤ c * b) :
-    (a : Rat) / (b : Rat) ≤ (c : Rat) := by
-  have h1 := rat_div_le_int (a := (a : Int)) (b := (b : Int)) (c := (c : Int))
-    (Int.ofNat_lt.mpr hb) (by rw [← Int.natCast_mul]; exact Int.ofNat_le.mpr h)
-  simpa only [Rat.intCast_natCast] using h1
-
-private theorem mf_frac_nn (a b : Nat) (hb : 0 < b) : (0 : Rat) ≤ (a : Rat) / (b : Rat) :=
-  mf_div_nn (rat_natCast_le (Nat.zero_le a)) (mf_natCast_pos_rat hb)
-
-private theorem mf_frac_pos (a b : Nat) (ha : 0 < a) (hb : 0 < b) :
-    (0 : Rat) < (a : Rat) / (b : Rat) :=
-  mf_div_pos (mf_natCast_pos_rat ha) (mf_natCast_pos_rat hb)
-
 private theorem mf_frac_eq (a b c d : Nat) (hb : 0 < b) (hd : 0 < d) (h : a * d = c * b) :
     (a : Rat) / (b : Rat) = (c : Rat) / (d : Rat) :=
-  Rat.le_antisymm (mf_rat_div_le_div_nat hb hd (Nat.le_of_eq h))
-    (mf_rat_div_le_div_nat hd hb (Nat.le_of_eq h.symm))
+  Rat.le_antisymm (rat_nat_div_le hb hd (Nat.le_of_eq h))
+    (rat_nat_div_le hd hb (Nat.le_of_eq h.symm))
 
 private theorem mf_frac_mul (a b c d : Nat) :
     ((a : Rat) / (b : Rat)) * ((c : Rat) / (d : Rat)) =
       ((a * c : Nat) : Rat) / ((b * d : Nat) : Rat) := by
-  rw [mf_div_mul_div, Rat.natCast_mul, Rat.natCast_mul]
+  rw [rat_div_mul_div_eq, Rat.natCast_mul, Rat.natCast_mul]
 
 private theorem mf_frac_add (a b c d : Nat) (hb : 0 < b) (hd : 0 < d) :
     (a : Rat) / (b : Rat) + (c : Rat) / (d : Rat) =
       ((a * d + c * b : Nat) : Rat) / ((b * d : Nat) : Rat) := by
   have hbne := rat_ne_zero_of_pos (mf_natCast_pos_rat hb)
   have hdne := rat_ne_zero_of_pos (mf_natCast_pos_rat hd)
-  rw [Rat.natCast_add, Rat.natCast_mul, Rat.natCast_mul, Rat.natCast_mul, mf_add_div,
+  rw [Rat.natCast_add, Rat.natCast_mul, Rat.natCast_mul, Rat.natCast_mul, rat_add_div,
     Rat.div_def, Rat.div_def, Rat.div_def, Rat.div_def, Rat.inv_mul_rev]
   congr 1
   · rw [← Rat.mul_assoc ((a : Rat) * (d : Rat)), Rat.mul_assoc (a : Rat) (d : Rat),
@@ -150,13 +80,13 @@ private theorem mf_frac_mul_le (a b c d p q : Nat) (hb : 0 < b) (hd : 0 < d) (hq
     (h : a * c * q ≤ p * (b * d)) :
     ((a : Rat) / (b : Rat)) * ((c : Rat) / (d : Rat)) ≤ (p : Rat) / (q : Rat) := by
   rw [mf_frac_mul a b c d]
-  exact mf_rat_div_le_div_nat (Nat.mul_pos hb hd) hq h
+  exact rat_nat_div_le (Nat.mul_pos hb hd) hq h
 
 private theorem mf_frac_mul_le_nat (a b c d p : Nat) (hb : 0 < b) (hd : 0 < d)
     (h : a * c ≤ p * (b * d)) :
     ((a : Rat) / (b : Rat)) * ((c : Rat) / (d : Rat)) ≤ (p : Rat) := by
   rw [mf_frac_mul a b c d]
-  exact mf_rat_div_le_nat (Nat.mul_pos hb hd) h
+  exact rat_nat_div_le_nat (Nat.mul_pos hb hd) h
 
 private theorem mf_frac_add_eq (a b c d p q : Nat) (hb : 0 < b) (hd : 0 < d) (hq : 0 < q)
     (h : (a * d + c * b) * q = p * (b * d)) :
@@ -168,7 +98,7 @@ private theorem mf_frac_add_le (a b c d p q : Nat) (hb : 0 < b) (hd : 0 < d) (hq
     (h : (a * d + c * b) * q ≤ p * (b * d)) :
     (a : Rat) / (b : Rat) + (c : Rat) / (d : Rat) ≤ (p : Rat) / (q : Rat) := by
   rw [mf_frac_add a b c d hb hd]
-  exact mf_rat_div_le_div_nat (Nat.mul_pos hb hd) hq h
+  exact rat_nat_div_le (Nat.mul_pos hb hd) hq h
 
 private theorem mf_one_add_frac_eq (a b p q : Nat) (hb : 0 < b) (hq : 0 < q)
     (h : (b + a) * q = p * b) :
@@ -180,12 +110,12 @@ private theorem mf_frac_add_one_le (a b p q : Nat) (hb : 0 < b) (hq : 0 < q)
     (h : (a + b) * q ≤ p * b) :
     (a : Rat) / (b : Rat) + (1 : Rat) ≤ (p : Rat) / (q : Rat) := by
   rw [Rat.add_comm, mf_one_add_frac_eq a b (a + b) b hb hb (by rw [Nat.add_comm])]
-  exact mf_rat_div_le_div_nat hb hq h
+  exact rat_nat_div_le hb hq h
 
 private theorem mf_nat_mul_frac_eq (k a b p q : Nat) (hb : 0 < b) (hq : 0 < q)
     (h : k * a * q = p * b) :
     (k : Rat) * ((a : Rat) / (b : Rat)) = (p : Rat) / (q : Rat) := by
-  rw [mf_mul_div_assoc, ← Rat.natCast_mul]
+  rw [rat_mul_div_assoc, ← Rat.natCast_mul]
   exact mf_frac_eq (k * a) b p q hb hq h
 
 private theorem mf_nat_mul_nat (a b : Nat) : (a : Rat) * (b : Rat) = ((a * b : Nat) : Rat) :=
@@ -196,45 +126,6 @@ private theorem mf_nat_add_nat (a b : Nat) : (a : Rat) + (b : Rat) = ((a + b : N
 
 private theorem mf_nat_pow2_le (m n : Nat) (h : m ≤ n) : 2 ^ m ≤ 2 ^ n :=
   Nat.pow_le_pow_right (by decide : 0 < 2) h
-
-private theorem mf_nat_pow2_mul_le (a m k n : Nat) (h1 : a ≤ 2 ^ m) (h2 : m + k ≤ n) :
-    a * 2 ^ k ≤ 2 ^ n := by
-  have h3 : a * 2 ^ k ≤ 2 ^ m * 2 ^ k := Nat.mul_le_mul_right (2 ^ k) h1
-  rw [← Nat.pow_add] at h3
-  exact Nat.le_trans h3 (mf_nat_pow2_le (m + k) n h2)
-
-private theorem mf_edge_idx_lt {n k : Nat} {isClosed : Bool} (hn : 0 < n)
-    (hk : k < n - (if isClosed then 0 else 1)) :
-    let delta := if isClosed then 0 else 1
-    let initG := if isClosed then n - 1 else 0
-    let i := k + delta
-    let g := if k == 0 then initG else i - 1
-    i < n ∧ g < n := by
-  dsimp only
-  cases isClosed
-  · simp only [Bool.false_eq_true, ↓reduceIte] at hk ⊢
-    have hi : k + 1 < n := by
-      have hlt : k + 1 < n - 1 + 1 := Nat.lt_of_le_of_lt hk (Nat.lt_succ_self _)
-      rwa [Nat.sub_add_cancel hn] at hlt
-    refine ⟨hi, ?_⟩
-    by_cases hk0 : k = 0
-    · subst hk0; simp only [beq_self_eq_true, ↓reduceIte]; exact hn
-    · rw [ite_eq_right (by rw [beq_false_of_ne hk0]; decide), Nat.add_sub_cancel]
-      exact Nat.lt_trans (Nat.lt_succ_self k) hi
-  · simp only [↓reduceIte, Nat.sub_zero, Nat.add_zero] at hk ⊢
-    refine ⟨hk, ?_⟩
-    by_cases hk0 : k = 0
-    · subst hk0; simp only [beq_self_eq_true, ↓reduceIte]; exact Nat.sub_lt hn (by decide)
-    · rw [ite_eq_right (by rw [beq_false_of_ne hk0]; decide)]
-      exact Nat.lt_of_le_of_lt (Nat.sub_le k 1) hk
-
-private theorem mf_pat_idx_lt {n j : Nat} (hj : j < n) :
-    (if j == 0 then n - 1 else j - 1) < n := by
-  have hn : 0 < n := Nat.lt_of_le_of_lt (Nat.zero_le j) hj
-  by_cases hj0 : j = 0
-  · subst hj0; simp only [beq_self_eq_true, ↓reduceIte]; exact Nat.sub_lt hn (by decide)
-  · rw [ite_eq_right (by rw [beq_false_of_ne hj0]; decide)]
-    exact Nat.lt_of_le_of_lt (Nat.sub_le j 1) hj
 
 private theorem mf_toNat_le_of_int {p : Int} {k : Nat} (hp : p ≤ (k : Int)) : p.toNat ≤ k := by
   by_cases h0 : 0 ≤ p
@@ -259,7 +150,7 @@ private theorem pow10Q_bounds (p : Int) (hp : -8 ≤ p ∧ p ≤ 8) :
     have hle : 10 ^ p.toNat ≤ 10 ^ 8 :=
       Nat.pow_le_pow_right (by decide) (mf_toNat_le_of_int hp.2)
     have hinv_le1 : (1 : Rat) / ((10^8 : Nat) : Rat) ≤ (1 : Rat) :=
-      mf_rat_div_le_nat (a := 1) (b := 10^8) (c := 1) (by decide) (by decide)
+      rat_nat_div_le_nat (a := 1) (b := 10^8) (c := 1) (by decide) (by decide)
     exact ⟨h10_pos p.toNat, Rat.le_trans hinv_le1 (h1_le p.toNat), rat_natCast_le hle⟩
   · rw [ite_eq_right hge]
     have hneg_le : -p ≤ 8 := by
@@ -271,7 +162,7 @@ private theorem pow10Q_bounds (p : Int) (hp : -8 ≤ p ∧ p ≤ 8) :
       rw [Rat.div_def, Rat.div_def, Rat.one_mul, Rat.one_mul]
       exact rat_inv_le_inv (h10_pos (-p).toNat) (rat_natCast_le hle)
     have hle1 : (1 : Rat) / ((10 ^ (-p).toNat : Nat) : Rat) ≤ (1 : Rat) :=
-      mf_rat_div_le_nat (a := 1) (b := 10 ^ (-p).toNat) (c := 1)
+      rat_nat_div_le_nat (a := 1) (b := 10 ^ (-p).toNat) (c := 1)
         (Nat.pow_pos (by decide)) (by simpa using Nat.one_le_pow (-p).toNat 10 (by decide))
     exact ⟨by rw [Rat.div_def, Rat.one_mul]; exact Rat.inv_pos.mpr (h10_pos (-p).toNat),
       hinv_le, Rat.le_trans hle1 (h1_le 8)⟩
@@ -291,7 +182,7 @@ private theorem f64_const_bounds :
     rw [Rat.div_def, Rat.div_def, Rat.div_def, Rat.one_mul, Rat.one_mul, Rat.one_mul,
       ← Rat.inv_mul_rev]
     have hnat : 10^10 * 2^53 ≤ 2^1075 :=
-      mf_nat_pow2_mul_le (10^10) 34 53 1075 (by decide) (by decide)
+      n_pow2_mul_le (10^10) 34 53 1075 (by decide) (by decide)
     have hcast : ((10^10 : Nat) : Rat) * ((2^53 : Nat) : Rat) ≤ ((2^1075 : Nat) : Rat) := by
       simpa only [Rat.natCast_mul] using rat_natCast_le hnat
     exact rat_inv_le_inv (Rat.mul_pos h10_10 h2_53) hcast
@@ -302,9 +193,6 @@ private theorem f64_const_bounds :
       have h4 := Nat.mul_le_mul h2 h1
       rwa [Nat.one_mul] at h4
     simpa only [Rat.natCast_mul] using rat_natCast_le h3
-
-private theorem mf_add4 (a b c d : Rat) : (a + b) + (c + d) = (a + c) + (b + d) := by
-  rw [Rat.add_assoc a b, Rat.add_left_comm b c d, ← Rat.add_assoc a c]
 
 private theorem mf_ring_p101 (e s : Rat) :
     e * s + e / 100 * s = ((101 : Rat) / 100) * e * s := by
@@ -373,7 +261,7 @@ private theorem mf_ring_coord_simp (a b e s u : Rat) :
     (mf_frac_add_eq 1 2 1 2 1 1 (by decide) (by decide) (by decide) (by decide)).trans (r_div_one 1)
   have h2u : u + u = 2 * u := by
     rw [show (2 : Rat) = 1 + 1 from Rat.intCast_add 1 1, Rat.add_mul, Rat.one_mul]
-  rw [mf_add4 ((1 : Rat) / 2 + _), mf_add4 ((1 : Rat) / 2), hhalf, ← Rat.mul_add,
+  rw [rat_add4 ((1 : Rat) / 2 + _), rat_add4 ((1 : Rat) / 2), hhalf, ← Rat.mul_add,
     ← Rat.add_mul, h2u]
 
 private theorem mf_ring_coord_L (e inv ab : Rat) :
@@ -403,7 +291,7 @@ private theorem mf_ring_coord_L (e inv ab : Rat) :
   generalize (2 : Rat) / 100 * (e * inv) = x3
   generalize (21 : Rat) / 10 * (e * ab) = y2
   rw [Rat.add_assoc x1 y1 x2, Rat.add_comm y1 x2, ← Rat.add_assoc x1 x2 y1,
-    Rat.add_assoc inv x3 y2, mf_add4 (x1 + x2) y1 inv (x3 + y2),
+    Rat.add_assoc inv x3 y2, rat_add4 (x1 + x2) y1 inv (x3 + y2),
     Rat.add_comm (x1 + x2) inv, Rat.add_comm y1 (x3 + y2), Rat.add_assoc x3 y2 y1,
     Rat.add_comm y2 y1, ← Rat.add_assoc (inv + (x1 + x2)) x3 (y1 + y2),
     Rat.add_assoc inv (x1 + x2) x3]
@@ -427,20 +315,20 @@ private theorem pow10Q_rn_bounds (rn : Rat → Rat) (hrn : IsIEEE64Rounding rn)
       (1 : Rat) / ((10^10 : Nat) : Rat) :=
     mf_frac_mul_eq 1 100 1 (10^8) 1 (10^10) (by decide) (by decide) (by decide) (by decide)
   have heta_s : f64SubnormalHalfUlp ≤ (f64Eps / 100) * s := by
-    have h1 := mf_mul_le_left (c := (1 : Rat) / 100) (mf_frac_nn 1 100 (by decide)) hs_lo
+    have h1 := mf_mul_le_left (c := (1 : Rat) / 100) (rat_nat_div_nonneg 1 100 (by decide)) hs_lo
     rw [h100_10_8] at h1
     have h2 := mf_mul_le_left hu_nn h1
     have h3 : f64Eps * ((1 : Rat) / 100 * s) = f64Eps / 100 * s := by
-      rw [← Rat.mul_assoc, mf_mul_div_assoc, Rat.mul_one]
+      rw [← Rat.mul_assoc, rat_mul_div_assoc, Rat.mul_one]
     exact Rat.le_trans heta_le (by rwa [h3] at h2)
   have heta_divs : f64SubnormalHalfUlp ≤ (f64Eps / 100) / s := by
     have hinv_lo : (1 : Rat) / ((10^8 : Nat) : Rat) ≤ (1 : Rat) / s := by
       rw [Rat.div_def, Rat.div_def, Rat.one_mul, Rat.one_mul]; exact rat_inv_le_inv hs_pos hs_hi
-    have h1 := mf_mul_le_left (c := (1 : Rat) / 100) (mf_frac_nn 1 100 (by decide)) hinv_lo
+    have h1 := mf_mul_le_left (c := (1 : Rat) / 100) (rat_nat_div_nonneg 1 100 (by decide)) hinv_lo
     rw [h100_10_8] at h1
     have h2 := mf_mul_le_left hu_nn h1
     have h3 : f64Eps * ((1 : Rat) / 100 * ((1 : Rat) / s)) = f64Eps / 100 / s := by
-      rw [← Rat.mul_assoc, mf_mul_div_assoc, Rat.mul_one, mf_mul_div_assoc, Rat.mul_one]
+      rw [← Rat.mul_assoc, rat_mul_div_assoc, Rat.mul_one, rat_mul_div_assoc, Rat.mul_one]
     exact Rat.le_trans heta_le (by rwa [h3] at h2)
   have h10_8_le : ((10^8 : Nat) : Rat) ≤ ((2^200 : Nat) : Rat) :=
     rat_natCast_le (Nat.le_trans (by decide : 10^8 ≤ 2^27) (mf_nat_pow2_le 27 200 (by decide)))
@@ -453,19 +341,19 @@ private theorem pow10Q_rn_bounds (rn : Rat → Rat) (hrn : IsIEEE64Rounding rn)
   have hsFl_bounds : ((99 : Rat) / 100) * s ≤ sFl ∧ sFl ≤ ((101 : Rat) / 100) * s := by
     rcases ratAbs_le_iff.mp hsFl_err with ⟨hlo_p, hhi_p⟩
     have h101 : ((101 : Rat) / 100) * f64Eps ≤ (1 : Rat) / 100 :=
-      Rat.le_trans (mf_mul_le_left (mf_frac_nn 101 100 (by decide)) hu_le)
+      Rat.le_trans (mf_mul_le_left (rat_nat_div_nonneg 101 100 (by decide)) hu_le)
         (mf_frac_mul_le 101 100 1 1000 1 100 (by decide) (by decide) (by decide) (by decide))
     have hmul := mf_mul_le_right hs_nn h101
     have hlo_e : -((1 : Rat) / 100 * s) ≤ sFl - s :=
-      Rat.le_trans (mf_neg_le_neg hmul) hlo_p
+      Rat.le_trans (rat_neg_le_neg hmul) hlo_p
     have hhi_e : sFl - s ≤ (1 : Rat) / 100 * s := Rat.le_trans hhi_p hmul
     constructor
     · have h1 := rat_add_le_add hlo_e (Rat.le_refl (a := s))
-      rwa [mf_sub_add_cancel, (mf_ring_p99 s).1] at h1
+      rwa [rat_sub_add_cancel, (mf_ring_p99 s).1] at h1
     · have h1 := rat_add_le_add hhi_e (Rat.le_refl (a := s))
-      rwa [mf_sub_add_cancel, (mf_ring_p99 s).2] at h1
+      rwa [rat_sub_add_cancel, (mf_ring_p99 s).2] at h1
   have h99_pos : (0 : Rat) < ((99 : Rat) / 100) * s :=
-    Rat.mul_pos (mf_frac_pos 99 100 (by decide) (by decide)) hs_pos
+    Rat.mul_pos (rat_nat_div_pos 99 100 (by decide) (by decide)) hs_pos
   have hsFl_pos : 0 < sFl := rat_lt_of_lt_of_le h99_pos hsFl_bounds.1
   have hsFl_ne := rat_ne_zero_of_pos hsFl_pos
   have h1_sFl_le : (1 : Rat) / sFl ≤ ((100 : Rat) / 99) / s := by
@@ -475,21 +363,21 @@ private theorem pow10Q_rn_bounds (rn : Rat → Rat) (hrn : IsIEEE64Rounding rn)
       rw [Rat.inv_mul_rev, Rat.mul_comm s⁻¹, ← Rat.div_def, h99inv]
     rw [Rat.div_def, Rat.one_mul]; rwa [heq_inv] at hinv
   have h1_sFl_fin : ratAbs ((1 : Rat) / sFl) ≤ f64MaxFinite := by
-    have hnn1 : (0 : Rat) ≤ (1 : Rat) / sFl := mf_div_nn (by decide) hsFl_pos
+    have hnn1 : (0 : Rat) ≤ (1 : Rat) / sFl := rat_div_nonneg_rat (by decide) hsFl_pos
     rw [ratAbs_of_nonneg hnn1]
     have hinv_s : (1 : Rat) / s ≤ ((10^8 : Nat) : Rat) := by
       rw [Rat.div_def, Rat.one_mul]
       have hpos : (0 : Rat) < (1 : Rat) / ((10^8 : Nat) : Rat) :=
-        mf_frac_pos 1 (10^8) (by decide) (by decide)
+        rat_nat_div_pos 1 (10^8) (by decide) (by decide)
       have h1 := rat_inv_le_inv hpos hs_lo
       rwa [Rat.div_def, Rat.one_mul, Rat.inv_inv] at h1
     have h2 : ((100 : Rat) / 99) / s ≤ ((2 * 10^8 : Nat) : Rat) := by
-      have hs1 := mf_div_le_div hs_pos (mf_rat_div_le_nat (a := 100) (b := 99) (c := 2)
+      have hs1 := rat_div_le_right_of_pos hs_pos (rat_nat_div_le_nat (a := 100) (b := 99) (c := 2)
         (by decide) (by decide))
       have hs2 := mf_mul_le_left (c := (2 : Rat)) (by decide) hinv_s
       have h2cast : (2 : Rat) * ((10^8 : Nat) : Rat) = ((2 * 10^8 : Nat) : Rat) :=
         mf_nat_mul_nat 2 (10^8)
-      rw [mf_mul_div_assoc, Rat.mul_one, h2cast] at hs2
+      rw [rat_mul_div_assoc, Rat.mul_one, h2cast] at hs2
       exact Rat.le_trans hs1 hs2
     have hnat : 2 * 10^8 ≤ 2^200 :=
       Nat.le_trans (by decide : 2 * 10^8 ≤ 2^28) (mf_nat_pow2_le 28 200 (by decide))
@@ -497,16 +385,16 @@ private theorem pow10Q_rn_bounds (rn : Rat → Rat) (hrn : IsIEEE64Rounding rn)
   have hdiv_err1 : ratAbs (invSFl - (1 : Rat) / sFl) ≤
       f64Eps * (((100 : Rat) / 99) / s) + f64SubnormalHalfUlp := by
     have hb := hrn.err_bound ((1 : Rat) / sFl) h1_sFl_fin
-    rw [ratAbs_of_nonneg (x := (1 : Rat) / sFl) (mf_div_nn (by decide) hsFl_pos)] at hb
+    rw [ratAbs_of_nonneg (x := (1 : Rat) / sFl) (rat_div_nonneg_rat (by decide) hsFl_pos)] at hb
     exact Rat.le_trans hb (rat_add_le_add (mf_mul_le_left hu_nn h1_sFl_le) Rat.le_refl)
   have hdiv_err2 : ratAbs ((1 : Rat) / sFl - (1 : Rat) / s) ≤ ((101 : Rat) / 99) * f64Eps / s := by
     have heq : (1 : Rat) / sFl - (1 : Rat) / s = (-(sFl - s)) / (s * sFl) := by
       rw [Rat.div_def, Rat.div_def, Rat.div_def, Rat.one_mul, Rat.one_mul, Rat.inv_mul_rev,
-        Rat.neg_sub, mf_sub_mul, ← Rat.mul_assoc s sFl⁻¹ s⁻¹, Rat.mul_comm s sFl⁻¹,
+        Rat.neg_sub, rat_sub_mul, ← Rat.mul_assoc s sFl⁻¹ s⁻¹, Rat.mul_comm s sFl⁻¹,
         Rat.mul_assoc sFl⁻¹ s s⁻¹, Rat.mul_inv_cancel _ hs_ne, Rat.mul_one,
         ← Rat.mul_assoc sFl sFl⁻¹ s⁻¹, Rat.mul_inv_cancel _ hsFl_ne, Rat.one_mul]
-    rw [heq, mf_ratAbs_div (Rat.mul_pos hs_pos hsFl_pos), ratAbs_neg]
-    have hstep := mf_div_le_div (Rat.mul_pos hs_pos hsFl_pos) hsFl_err
+    rw [heq, ratAbs_div_pos (Rat.mul_pos hs_pos hsFl_pos), ratAbs_neg]
+    have hstep := rat_div_le_right_of_pos (Rat.mul_pos hs_pos hsFl_pos) hsFl_err
     have hcancel : (((101 : Rat) / 100) * f64Eps * s) / (s * sFl) =
         (((101 : Rat) / 100) * f64Eps) * ((1 : Rat) / sFl) := by
       rw [Rat.div_def _ (s * sFl), Rat.div_def 1 sFl, Rat.one_mul, Rat.inv_mul_rev,
@@ -515,16 +403,16 @@ private theorem pow10Q_rn_bounds (rn : Rat → Rat) (hrn : IsIEEE64Rounding rn)
         Rat.mul_inv_cancel _ hs_ne, Rat.one_mul]
     rw [hcancel] at hstep
     have hmul := mf_mul_le_left (c := ((101 : Rat) / 100) * f64Eps)
-      (Rat.mul_nonneg (mf_frac_nn 101 100 (by decide)) hu_nn) h1_sFl_le
+      (Rat.mul_nonneg (rat_nat_div_nonneg 101 100 (by decide)) hu_nn) h1_sFl_le
     have hsimp : (101 : Rat) / 100 * f64Eps * ((100 : Rat) / 99 / s) =
         (101 : Rat) / 99 * f64Eps / s := by
       have h101_99 : (101 : Rat) / 100 * ((100 : Rat) / 99) = (101 : Rat) / 99 :=
         mf_frac_mul_eq 101 100 100 99 101 99 (by decide) (by decide) (by decide) (by decide)
-      rw [mf_mul_div_assoc, Rat.mul_assoc ((101 : Rat) / 100) f64Eps,
+      rw [rat_mul_div_assoc, Rat.mul_assoc ((101 : Rat) / 100) f64Eps,
         Rat.mul_comm f64Eps ((100 : Rat) / 99), ← Rat.mul_assoc ((101 : Rat) / 100), h101_99]
     rw [hsimp] at hmul; exact Rat.le_trans hstep hmul
   have hinvS_err : ratAbs (invSFl - (1 : Rat) / s) ≤ ((23 : Rat) / 10) * f64Eps / s := by
-    have htri := mf_ratAbs_sub_le invSFl ((1 : Rat) / sFl) ((1 : Rat) / s)
+    have htri := ratAbs_sub_le_tri invSFl ((1 : Rat) / sFl) ((1 : Rat) / s)
     have hsum := rat_add_le_add hdiv_err1 hdiv_err2
     have hcoef : (100 : Rat) / 99 + (101 : Rat) / 99 + (1 : Rat) / 100 ≤ (23 : Rat) / 10 := by
       have h1 : (100 : Rat) / 99 + (101 : Rat) / 99 = (201 : Rat) / 99 :=
@@ -549,8 +437,8 @@ private theorem pow10Q_rn_bounds (rn : Rat → Rat) (hrn : IsIEEE64Rounding rn)
           Rat.div_def (f64Eps / 100) s, Rat.div_def f64Eps s]
         exact mf_ring_invS_L f64Eps s⁻¹
       rwa [hL] at h1
-    have hfin := mf_mul_le_right (c := f64Eps / s) (mf_div_nn hu_nn hs_pos) hcoef
-    rw [mf_mul_div_assoc ((23 : Rat) / 10)] at hfin
+    have hfin := mf_mul_le_right (c := f64Eps / s) (rat_div_nonneg_rat hu_nn hs_pos) hcoef
+    rw [rat_mul_div_assoc ((23 : Rat) / 10)] at hfin
     exact Rat.le_trans htri (Rat.le_trans hsum (Rat.le_trans hstep2 hfin))
   exact ⟨heta_s, heta_divs, hsFl_err, hsFl_bounds.1, hsFl_bounds.2, hsFl_pos, hinvS_err⟩
 
@@ -564,7 +452,7 @@ private theorem scale_prod_fin (rn : Rat → Rat) (hrn : IsIEEE64Rounding rn)
   rw [ratAbs_mul, ratAbs_of_nonneg (Rat.le_of_lt hsFl_pos)]
   have hsFl_le2 : rn (pow10Q p) ≤ ((2 : Nat) : Rat) * ((10^8 : Nat) : Rat) :=
     Rat.le_trans hsFl_hi (Rat.le_trans (mf_mul_le_right hs_nn
-        (mf_rat_div_le_nat (a := 101) (b := 100) (c := 2) (by decide) (by decide)))
+        (rat_nat_div_le_nat (a := 101) (b := 100) (c := 2) (by decide) (by decide)))
       (mf_mul_le_left (by decide) hs_hi))
   have hmul1 : ratAbs v * rn (pow10Q p) ≤
       ((2^100 : Nat) : Rat) * (((2 : Nat) : Rat) * ((10^8 : Nat) : Rat)) :=
@@ -607,13 +495,13 @@ private theorem scaleCoordDToI64_valid_and_err (rn : Rat → Rat) (hrn : IsIEEE6
       rwa [hre] at h1
     exact Rat.le_trans hsnd (rat_add_le_add (rat_add_le_add Rat.le_refl hmul) Rat.le_refl)
   have herr2 : ratAbs (v * sFl - v * s) ≤ ((101 : Rat) / 100) * f64Eps * (ratAbs v * s) := by
-    rw [← mf_mul_sub, ratAbs_mul]
+    rw [← rat_mul_sub, ratAbs_mul]
     have h := mf_mul_le_left (ratAbs_nonneg v) hsFl_err
     have hre : ratAbs v * ((101 : Rat) / 100 * f64Eps * s) =
         (101 : Rat) / 100 * f64Eps * (ratAbs v * s) := by
       rw [← Rat.mul_assoc, Rat.mul_comm (ratAbs v), Rat.mul_assoc]
     rwa [hre] at h
-  have htri := mf_ratAbs_sub_le (v64.toInt : Rat) (v * sFl) (v * s)
+  have htri := ratAbs_sub_le_tri (v64.toInt : Rat) (v * sFl) (v * s)
   have hsum := rat_add_le_add herr1 herr2
   have hre : (1 : Rat) / 2 + (101 : Rat) / 100 * f64Eps * (ratAbs v * s) + f64SubnormalHalfUlp +
       (101 : Rat) / 100 * f64Eps * (ratAbs v * s) =
@@ -633,7 +521,7 @@ private theorem scaleCoordDToI64_valid_and_err (rn : Rat → Rat) (hrn : IsIEEE6
 
 private theorem mf_ring_unsc_re1 (a b c d e : Rat) :
     a + b + (c + (d + e)) = (a + c) + d + (b + e) := by
-  rw [mf_add4 a b c (d + e), Rat.add_comm b (d + e), Rat.add_assoc d e b,
+  rw [rat_add4 a b c (d + e), Rat.add_comm b (d + e), Rat.add_assoc d e b,
     Rat.add_comm e b, ← Rat.add_assoc (a + c) d (b + e)]
 
 private theorem mf_ring_unsc_re2 (x1 x2 x3 x4 : Rat) :
@@ -668,7 +556,7 @@ private theorem unscaleCoordI64ToD_err (rn : Rat → Rat) (hrn : IsIEEE64Roundin
       f64Eps * ratAbs (c64.toInt : Rat) + f64SubnormalHalfUlp := hrn.err_bound _ hc64_fin
   have hcFl_abs : ratAbs cFl ≤ (1 + f64Eps) * ratAbs (c64.toInt : Rat) + f64SubnormalHalfUlp := by
     have h1 := ratAbs_add_le (cFl - (c64.toInt : Rat)) (c64.toInt : Rat)
-    rw [mf_sub_add_cancel] at h1
+    rw [rat_sub_add_cancel] at h1
     have h2 := rat_add_le_add hcFl_err (Rat.le_refl (a := ratAbs (c64.toInt : Rat)))
     have hre : f64Eps * ratAbs (c64.toInt : Rat) + f64SubnormalHalfUlp + ratAbs (c64.toInt : Rat) =
         (1 + f64Eps) * ratAbs (c64.toInt : Rat) + f64SubnormalHalfUlp := by
@@ -677,12 +565,13 @@ private theorem unscaleCoordI64ToD_err (rn : Rat → Rat) (hrn : IsIEEE64Roundin
     rw [hre] at h2; exact Rat.le_trans h1 h2
   have hinvS_abs : ratAbs invSFl ≤ (1 + (23 : Rat) / 10 * f64Eps) / s := by
     have h1 := ratAbs_add_le (invSFl - (1 : Rat) / s) ((1 : Rat) / s)
-    rw [mf_sub_add_cancel, ratAbs_of_nonneg (x := (1 : Rat) / s) (mf_div_nn (by decide) hs_pos)]
+    rw [rat_sub_add_cancel,
+      ratAbs_of_nonneg (x := (1 : Rat) / s) (rat_div_nonneg_rat (by decide) hs_pos)]
       at h1
     have h2 := rat_add_le_add hinvS_err (Rat.le_refl (a := (1 : Rat) / s))
     have hre : (23 : Rat) / 10 * f64Eps / s + (1 : Rat) / s =
         (1 + (23 : Rat) / 10 * f64Eps) / s := by
-      rw [Rat.add_comm, ← mf_add_div]
+      rw [Rat.add_comm, ← rat_add_div]
     rw [hre] at h2; exact Rat.le_trans h1 h2
   have h1_u : 1 + f64Eps ≤ (1001 : Rat) / 1000 := by
     have h := rat_add_le_add (Rat.le_refl (a := (1 : Rat))) hu_le
@@ -691,7 +580,7 @@ private theorem unscaleCoordI64ToD_err (rn : Rat → Rat) (hrn : IsIEEE64Roundin
     rwa [heq] at h
   have h1_23u : 1 + (23 : Rat) / 10 * f64Eps ≤ (101 : Rat) / 100 := by
     have h2 : (23 : Rat) / 10 * f64Eps ≤ (1 : Rat) / 100 :=
-      Rat.le_trans (mf_mul_le_left (mf_frac_nn 23 10 (by decide)) hu_le)
+      Rat.le_trans (mf_mul_le_left (rat_nat_div_nonneg 23 10 (by decide)) hu_le)
         (mf_frac_mul_le 23 10 1 1000 1 100 (by decide) (by decide) (by decide) (by decide))
     have h3 := rat_add_le_add (Rat.le_refl (a := (1 : Rat))) h2
     have heq : (1 : Rat) + (1 : Rat) / 100 = (101 : Rat) / 100 :=
@@ -701,17 +590,17 @@ private theorem unscaleCoordI64ToD_err (rn : Rat → Rat) (hrn : IsIEEE64Roundin
     rw [ratAbs_mul]
     have heta1 : f64SubnormalHalfUlp ≤ 1 := by
       have hle1 : (1 : Rat) / ((10^10 : Nat) : Rat) ≤ 1 :=
-        mf_rat_div_le_nat (a := 1) (b := 10^10) (c := 1) (by decide) (by decide)
+        rat_nat_div_le_nat (a := 1) (b := 10^10) (c := 1) (by decide) (by decide)
       have h2 := mf_mul_le_left hu_nn hle1
       rw [Rat.mul_one] at h2
       exact Rat.le_trans heta_le (Rat.le_trans h2 (Rat.le_trans hu_le
-        (mf_rat_div_le_nat (a := 1) (b := 1000) (c := 1) (by decide) (by decide))))
+        (rat_nat_div_le_nat (a := 1) (b := 1000) (c := 1) (by decide) (by decide))))
     have hc1 : ratAbs cFl ≤ ((2^62 : Nat) : Rat) := by
       have hmul := rat_add_le_add
         (Rat.le_trans (mf_mul_le_right (ratAbs_nonneg _)
-            (Rat.le_trans h1_u (mf_rat_div_le_div_nat (a := 1001) (b := 1000) (c := 3) (d := 2)
+            (Rat.le_trans h1_u (rat_nat_div_le (a := 1001) (b := 1000) (c := 3) (d := 2)
               (by decide) (by decide) (by decide))))
-          (mf_mul_le_left (mf_frac_nn 3 2 (by decide)) hc64_abs_le))
+          (mf_mul_le_left (rat_nat_div_nonneg 3 2 (by decide)) hc64_abs_le))
         heta1
       have h32 : (3 : Rat) / 2 * ((2^61 : Nat) : Rat) + 1 ≤ ((2^62 : Nat) : Rat) := by
         have h1 : (3 : Rat) / 2 * ((2^61 : Nat) : Rat) = (3 : Rat) * ((2^60 : Nat) : Rat) := by
@@ -734,15 +623,15 @@ private theorem unscaleCoordI64ToD_err (rn : Rat → Rat) (hrn : IsIEEE64Roundin
       have hinv_s : (1 : Rat) / s ≤ ((10^8 : Nat) : Rat) := by
         rw [Rat.div_def, Rat.one_mul]
         have hpos : (0 : Rat) < (1 : Rat) / ((10^8 : Nat) : Rat) :=
-          mf_frac_pos 1 (10^8) (by decide) (by decide)
+          rat_nat_div_pos 1 (10^8) (by decide) (by decide)
         have h1 := rat_inv_le_inv hpos hs_lo
         rwa [Rat.div_def, Rat.one_mul, Rat.inv_inv] at h1
-      have hs1 := mf_div_le_div hs_pos (Rat.le_trans h1_23u
-        (mf_rat_div_le_nat (a := 101) (b := 100) (c := 2) (by decide) (by decide)))
+      have hs1 := rat_div_le_right_of_pos hs_pos (Rat.le_trans h1_23u
+        (rat_nat_div_le_nat (a := 101) (b := 100) (c := 2) (by decide) (by decide)))
       have hs2 := mf_mul_le_left (c := (2 : Rat)) (by decide) hinv_s
       have h2cast : (2 : Rat) * ((10^8 : Nat) : Rat) = ((2 * 10^8 : Nat) : Rat) :=
         mf_nat_mul_nat 2 (10^8)
-      rw [mf_mul_div_assoc, Rat.mul_one, h2cast] at hs2
+      rw [rat_mul_div_assoc, Rat.mul_one, h2cast] at hs2
       exact Rat.le_trans hinvS_abs (Rat.le_trans hs1 hs2)
     have hprod := Rat.le_trans (mf_mul_le_right (ratAbs_nonneg _) hc1)
       (mf_mul_le_left (rat_natCast_le (by decide)) hc2)
@@ -760,25 +649,25 @@ private theorem unscaleCoordI64ToD_err (rn : Rat → Rat) (hrn : IsIEEE64Roundin
     have hb := hrn.err_bound (cFl * invSFl) hcFl_invS_fin; rwa [ratAbs_mul] at hb
   have ht2 : ratAbs (cFl * invSFl - cFl / s) ≤ ratAbs cFl * (((23 : Rat) / 10) * f64Eps / s) := by
     have heq : cFl * invSFl - cFl / s = cFl * (invSFl - (1 : Rat) / s) := by
-      rw [mf_mul_sub, mf_mul_div_assoc, Rat.mul_one]
+      rw [rat_mul_sub, rat_mul_div_assoc, Rat.mul_one]
     rw [heq, ratAbs_mul]; exact mf_mul_le_left (ratAbs_nonneg cFl) hinvS_err
   have ht3 : ratAbs (cFl / s - (c64.toInt : Rat) / s) ≤
       f64Eps * (ratAbs (c64.toInt : Rat) / s) + f64SubnormalHalfUlp / s := by
-    rw [← mf_sub_div, mf_ratAbs_div hs_pos]
-    have hd := mf_div_le_div hs_pos hcFl_err
-    rwa [mf_add_div, ← mf_mul_div_assoc] at hd
+    rw [← rat_sub_div, ratAbs_div_pos hs_pos]
+    have hd := rat_div_le_right_of_pos hs_pos hcFl_err
+    rwa [rat_add_div, ← rat_mul_div_assoc] at hd
   have htri := Rat.le_trans
-    (mf_ratAbs_sub_le (fmul64 rn cFl invSFl) (cFl * invSFl) ((c64.toInt : Rat) / s))
+    (ratAbs_sub_le_tri (fmul64 rn cFl invSFl) (cFl * invSFl) ((c64.toInt : Rat) / s))
     (rat_add_le_add ht1
-      (Rat.le_trans (mf_ratAbs_sub_le (cFl * invSFl) (cFl / s) ((c64.toInt : Rat) / s))
+      (Rat.le_trans (ratAbs_sub_le_tri (cFl * invSFl) (cFl / s) ((c64.toInt : Rat) / s))
         (rat_add_le_add ht2 ht3)))
   have hcFl_s : ratAbs cFl / s ≤
       ((1001 : Rat) / 1000) * (ratAbs (c64.toInt : Rat) / s) + f64SubnormalHalfUlp / s := by
     have h1 := rat_add_le_add
       (mf_mul_le_right (ratAbs_nonneg (c64.toInt : Rat)) h1_u)
       (Rat.le_refl (a := f64SubnormalHalfUlp))
-    have h2 := mf_div_le_div hs_pos (Rat.le_trans hcFl_abs h1)
-    rwa [mf_add_div, ← mf_mul_div_assoc] at h2
+    have h2 := rat_div_le_right_of_pos hs_pos (Rat.le_trans hcFl_abs h1)
+    rwa [rat_add_div, ← rat_mul_div_assoc] at h2
   have hprod_bound :
       f64Eps * (ratAbs cFl * ratAbs invSFl) + ratAbs cFl * ((23 : Rat) / 10 * f64Eps / s) ≤
       ((335 : Rat) / 100) * f64Eps * (ratAbs cFl / s) := by
@@ -786,7 +675,7 @@ private theorem unscaleCoordI64ToD_err (rn : Rat → Rat) (hrn : IsIEEE64Roundin
         f64Eps * (ratAbs cFl * ((101 : Rat) / 100 / s)) :=
       mf_mul_le_left hu_nn
         (mf_mul_le_left (ratAbs_nonneg cFl)
-          (Rat.le_trans hinvS_abs (mf_div_le_div hs_pos h1_23u)))
+          (Rat.le_trans hinvS_abs (rat_div_le_right_of_pos hs_pos h1_23u)))
     have hsum := rat_add_le_add h1 (Rat.le_refl (a := ratAbs cFl * ((23 : Rat) / 10 * f64Eps / s)))
     have hL2 : f64Eps * (ratAbs cFl * ((101 : Rat) / 100 / s)) +
         ratAbs cFl * ((23 : Rat) / 10 * f64Eps / s) =
@@ -798,19 +687,19 @@ private theorem unscaleCoordI64ToD_err (rn : Rat → Rat) (hrn : IsIEEE64Roundin
     have h335 : (101 : Rat) / 100 + (23 : Rat) / 10 ≤ (335 : Rat) / 100 :=
       mf_frac_add_le 101 100 23 10 335 100 (by decide) (by decide) (by decide) (by decide)
     have hmul := mf_mul_le_right (c := f64Eps * (ratAbs cFl / s))
-      (Rat.mul_nonneg hu_nn (mf_div_nn (ratAbs_nonneg cFl) hs_pos)) h335
+      (Rat.mul_nonneg hu_nn (rat_div_nonneg_rat (ratAbs_nonneg cFl) hs_pos)) h335
     rw [← Rat.mul_assoc ((335 : Rat) / 100)] at hmul
     exact Rat.le_trans hsum hmul
   have hstepA : (335 : Rat) / 100 * f64Eps * (ratAbs cFl / s) ≤
       ((34 : Rat) / 10) * f64Eps * (ratAbs (c64.toInt : Rat) / s) +
       (335 : Rat) / 100 * f64Eps * (f64SubnormalHalfUlp / s) := by
-    have h335_nn : (0 : Rat) ≤ (335 : Rat) / 100 := mf_frac_nn 335 100 (by decide)
+    have h335_nn : (0 : Rat) ≤ (335 : Rat) / 100 := rat_nat_div_nonneg 335 100 (by decide)
     have hm1 := mf_mul_le_left (Rat.mul_nonneg h335_nn hu_nn) hcFl_s
     rw [Rat.mul_add, mf_ring_unsc_stepA] at hm1
     have h34 : (335 : Rat) / 100 * ((1001 : Rat) / 1000) ≤ (34 : Rat) / 10 :=
       mf_frac_mul_le 335 100 1001 1000 34 10 (by decide) (by decide) (by decide) (by decide)
     have hm2 := mf_mul_le_right (c := f64Eps * (ratAbs (c64.toInt : Rat) / s))
-      (Rat.mul_nonneg hu_nn (mf_div_nn (ratAbs_nonneg _) hs_pos)) h34
+      (Rat.mul_nonneg hu_nn (rat_div_nonneg_rat (ratAbs_nonneg _) hs_pos)) h34
     rw [← Rat.mul_assoc ((34 : Rat) / 10)] at hm2
     exact Rat.le_trans hm1 (rat_add_le_add hm2 Rat.le_refl)
   have heta_tot : f64SubnormalHalfUlp + f64SubnormalHalfUlp / s +
@@ -818,38 +707,39 @@ private theorem unscaleCoordI64ToD_err (rn : Rat → Rat) (hrn : IsIEEE64Roundin
       ((1 : Rat) / 10) * f64Eps / s := by
     have heta_div_s_le : f64SubnormalHalfUlp / s ≤ ((1 : Rat) / 100) * f64Eps / s := by
       have hsmall : (1 : Rat) / ((10^10 : Nat) : Rat) ≤ (1 : Rat) / 100 :=
-        mf_rat_div_le_div_nat (a := 1) (b := 10^10) (c := 1) (d := 100)
+        rat_nat_div_le (a := 1) (b := 10^10) (c := 1) (d := 100)
           (by decide) (by decide) (by decide)
       have h1 : f64Eps * ((1 : Rat) / ((10^10 : Nat) : Rat)) ≤ ((1 : Rat) / 100) * f64Eps := by
         have hm := mf_mul_le_left hu_nn hsmall
         rwa [Rat.mul_comm f64Eps ((1 : Rat) / 100)] at hm
-      exact mf_div_le_div hs_pos (Rat.le_trans heta_le h1)
+      exact rat_div_le_right_of_pos hs_pos (Rat.le_trans heta_le h1)
     have h335_u : (335 : Rat) / 100 * f64Eps ≤ 1 :=
-      Rat.le_trans (mf_mul_le_left (mf_frac_nn 335 100 (by decide)) hu_le)
+      Rat.le_trans (mf_mul_le_left (rat_nat_div_nonneg 335 100 (by decide)) hu_le)
         (mf_frac_mul_le_nat 335 100 1 1000 1 (by decide) (by decide) (by decide))
     have hterm3 : (335 : Rat) / 100 * f64Eps * (f64SubnormalHalfUlp / s) ≤
         ((1 : Rat) / 100) * f64Eps / s := by
       have heta_nn : 0 ≤ f64SubnormalHalfUlp / s := by
         unfold f64SubnormalHalfUlp
-        exact mf_div_nn (mf_div_nn (by decide) (mf_natCast_pos_rat (Nat.two_pow_pos 1075))) hs_pos
+        exact rat_div_nonneg_rat (rat_div_nonneg_rat (by decide) (mf_natCast_pos_rat
+          (Nat.two_pow_pos 1075))) hs_pos
       exact Rat.le_trans (mf_mul_le_right heta_nn h335_u)
         (by rw [Rat.one_mul]; exact heta_div_s_le)
     have hsum3 := rat_add_le_add (rat_add_le_add heta_divs heta_div_s_le) hterm3
     have h3_10 : (3 : Rat) / 100 ≤ (1 : Rat) / 10 :=
-      mf_rat_div_le_div_nat (a := 3) (b := 100) (c := 1) (d := 10)
+      rat_nat_div_le (a := 3) (b := 100) (c := 1) (d := 10)
         (by decide) (by decide) (by decide)
-    have hmul3 := mf_mul_le_right (c := f64Eps / s) (mf_div_nn hu_nn hs_pos) h3_10
+    have hmul3 := mf_mul_le_right (c := f64Eps / s) (rat_div_nonneg_rat hu_nn hs_pos) h3_10
     have hL : f64Eps / 100 / s + (1 : Rat) / 100 * f64Eps / s + (1 : Rat) / 100 * f64Eps / s =
         (3 : Rat) / 100 * (f64Eps / s) := by
       rw [Rat.div_def (f64Eps / 100) s, Rat.div_def ((1 : Rat) / 100 * f64Eps) s,
         Rat.div_def f64Eps s]
       exact mf_ring_unsc_3 f64Eps s⁻¹
-    rw [hL] at hsum3; rw [mf_mul_div_assoc ((1 : Rat) / 10)] at hmul3
+    rw [hL] at hsum3; rw [rat_mul_div_assoc ((1 : Rat) / 10)] at hmul3
     exact Rat.le_trans hsum3 hmul3
   have h34_1 : (34 : Rat) / 10 + 1 ≤ (45 : Rat) / 10 :=
     mf_frac_add_one_le 34 10 45 10 (by decide) (by decide) (by decide)
   have hmul_c := mf_mul_le_right (c := f64Eps * (ratAbs (c64.toInt : Rat) / s))
-    (Rat.mul_nonneg hu_nn (mf_div_nn (ratAbs_nonneg _) hs_pos)) h34_1
+    (Rat.mul_nonneg hu_nn (rat_div_nonneg_rat (ratAbs_nonneg _) hs_pos)) h34_1
   rw [Rat.add_mul, Rat.one_mul, ← Rat.mul_assoc ((34 : Rat) / 10),
     ← Rat.mul_assoc ((45 : Rat) / 10)] at hmul_c
   rw [mf_ring_unsc_re1 (f64Eps * (ratAbs cFl * ratAbs invSFl)) f64SubnormalHalfUlp
@@ -996,12 +886,12 @@ private theorem mf_forall_minkQuads (pat64 path64 : Array PointI64) (isSum isClo
     rcases List.mem_map.mp he1 with ⟨k, hk_mem, rfl⟩
     rcases List.mem_map.mp hq_in with ⟨e2, he2, rfl⟩
     rcases List.mem_map.mp he2 with ⟨j, hj_mem, rfl⟩
-    rcases mf_edge_idx_lt hpath_pos (List.mem_range.mp hk_mem) with ⟨hi_lt, hg_lt⟩
+    rcases ma_edge_idx_lt hpath_pos (List.mem_range.mp hk_mem) with ⟨hi_lt, hg_lt⟩
     have hj := List.mem_range.mp hj_mem
     let i := k + (if isClosed then 0 else 1)
     let g := if k == 0 then (if isClosed then path64.size - 1 else 0) else i - 1
     let h := if j == 0 then pat64.size - 1 else j - 1
-    have hh_lt : h < pat64.size := mf_pat_idx_lt hj
+    have hh_lt : h < pat64.size := ma_pat_idx_lt hj
     dsimp only
     rw [getElem!_pos path64 g hg_lt, getElem!_pos path64 i hi_lt,
       getElem!_pos pat64 h hh_lt, getElem!_pos pat64 j hj]
@@ -1100,12 +990,12 @@ theorem minkowskiD_coord_precision_bound (rn : Rat → Rat) (hrn : IsIEEE64Round
         ((1 : Rat) + (2 : Rat) / 100 * f64Eps) / s +
           ((21 : Rat) / 10) * f64Eps * (ratAbs a + ratAbs b) := by
     have heq : (c64.toInt : Rat) / s - exactAB = ((c64.toInt : Rat) - exactAB * s) / s := by
-      rw [mf_sub_div, mf_mul_div_cancel hs_ne]
-    rw [heq, mf_ratAbs_div hs_pos]
-    have hd := mf_div_le_div hs_pos hc64_err_scaled
+      rw [rat_sub_div, rat_mul_div_cancel_right hs_ne]
+    rw [heq, ratAbs_div_pos hs_pos]
+    have hd := rat_div_le_right_of_pos hs_pos hc64_err_scaled
     have h2eta : 2 * f64SubnormalHalfUlp ≤ ((2 : Rat) / 100) * f64Eps := by
       have hsmall : (1 : Rat) / ((10^10 : Nat) : Rat) ≤ (1 : Rat) / 100 :=
-        mf_rat_div_le_div_nat (a := 1) (b := 10^10) (c := 1) (d := 100)
+        rat_nat_div_le (a := 1) (b := 10^10) (c := 1) (d := 100)
           (by decide) (by decide) (by decide)
       have h1 := Rat.le_trans heta_le (mf_mul_le_left hu_nn hsmall)
       have h2 := mf_mul_le_left (c := (2 : Rat)) (by decide) h1
@@ -1126,18 +1016,18 @@ theorem minkowskiD_coord_precision_bound (rn : Rat → Rat) (hrn : IsIEEE64Round
           ← Rat.add_assoc (1 : Rat)]
       rw [hre]
       exact rat_add_le_add (rat_add_le_add Rat.le_refl h2eta) Rat.le_refl
-    have hd2 := mf_div_le_div hs_pos hnum
+    have hd2 := rat_div_le_right_of_pos hs_pos hnum
     have hsplit2 : (1 + (2 : Rat) / 100 * f64Eps +
         (21 : Rat) / 10 * f64Eps * ((ratAbs a + ratAbs b) * s)) / s =
         (1 + (2 : Rat) / 100 * f64Eps) / s + (21 : Rat) / 10 * f64Eps * (ratAbs a + ratAbs b) := by
-      rw [mf_add_div, ← Rat.mul_assoc ((21 : Rat) / 10 * f64Eps), mf_mul_div_cancel hs_ne]
+      rw [rat_add_div, ← Rat.mul_assoc ((21 : Rat) / 10 * f64Eps), rat_mul_div_cancel_right hs_ne]
     exact Rat.le_trans hd (by rwa [hsplit2] at hd2)
   have hvOut_err := unscaleCoordI64ToD_err rn hrn p hp c64 hc64_valid
   have hc64_div_abs : ratAbs (c64.toInt : Rat) / s ≤
       ((1 : Rat) + (2 : Rat) / 100 * f64Eps) / s +
       (1 + (21 : Rat) / 10 * f64Eps) * (ratAbs a + ratAbs b) := by
     have h1 := ratAbs_add_le ((c64.toInt : Rat) / s - exactAB) exactAB
-    rw [mf_sub_add_cancel, mf_ratAbs_div hs_pos] at h1
+    rw [rat_sub_add_cancel, ratAbs_div_pos hs_pos] at h1
     have hab_abs : ratAbs exactAB ≤ ratAbs a + ratAbs b := by
       dsimp only [exactAB]; cases isSum
       · simp only [Bool.false_eq_true, ↓reduceIte, Rat.sub_eq_add_neg]
@@ -1153,17 +1043,17 @@ theorem minkowskiD_coord_precision_bound (rn : Rat → Rat) (hrn : IsIEEE64Round
     rw [hre] at hsum; exact Rat.le_trans h1 hsum
   have hvOut_sub := Rat.le_trans hvOut_err
     (rat_add_le_add
-      (mf_mul_le_left (Rat.mul_nonneg (mf_frac_nn 45 10 (by decide)) hu_nn) hc64_div_abs)
+      (mf_mul_le_left (Rat.mul_nonneg (rat_nat_div_nonneg 45 10 (by decide)) hu_nn) hc64_div_abs)
       Rat.le_refl)
   have hsum_final := Rat.le_trans
-    (mf_ratAbs_sub_le (unscaleCoordI64ToD rn c64 invSFl) ((c64.toInt : Rat) / s) exactAB)
+    (ratAbs_sub_le_tri (unscaleCoordI64ToD rn c64 invSFl) ((c64.toInt : Rat) / s) exactAB)
     (rat_add_le_add hvOut_sub hc64_div_err)
   have hcoef_s : (45 : Rat) / 10 * (1 + (2 : Rat) / 100 * f64Eps) +
       (1 : Rat) / 10 + (2 : Rat) / 100 ≤ 5 := by
     have h1 : (2 : Rat) / 100 * f64Eps ≤ (1 : Rat) / 100 :=
-      Rat.le_trans (mf_mul_le_left (mf_frac_nn 2 100 (by decide)) hu_le)
+      Rat.le_trans (mf_mul_le_left (rat_nat_div_nonneg 2 100 (by decide)) hu_le)
         (mf_frac_mul_le 2 100 1 1000 1 100 (by decide) (by decide) (by decide) (by decide))
-    have h2 := mf_mul_le_left (c := (45 : Rat) / 10) (mf_frac_nn 45 10 (by decide))
+    have h2 := mf_mul_le_left (c := (45 : Rat) / 10) (rat_nat_div_nonneg 45 10 (by decide))
       (rat_add_le_add (Rat.le_refl (a := (1 : Rat))) h1)
     have hnum : (45 : Rat) / 10 * (1 + (1 : Rat) / 100) + (1 : Rat) / 10 + (2 : Rat) / 100 ≤ 5 := by
       have h101 : (1 : Rat) + (1 : Rat) / 100 = (101 : Rat) / 100 :=
@@ -1175,13 +1065,13 @@ theorem minkowskiD_coord_precision_bound (rn : Rat → Rat) (hrn : IsIEEE64Round
       have ha2 : (4645 : Rat) / 1000 + (2 : Rat) / 100 = (4665 : Rat) / 1000 :=
         mf_frac_add_eq 4645 1000 2 100 4665 1000 (by decide) (by decide) (by decide) (by decide)
       rw [h101, hm, ha1, ha2]
-      exact mf_rat_div_le_nat (a := 4665) (b := 1000) (c := 5) (by decide) (by decide)
+      exact rat_nat_div_le_nat (a := 4665) (b := 1000) (c := 5) (by decide) (by decide)
     exact Rat.le_trans (rat_add_le_add (rat_add_le_add h2 Rat.le_refl) Rat.le_refl) hnum
   have hcoef_ab : (45 : Rat) / 10 * (1 + (21 : Rat) / 10 * f64Eps) + (21 : Rat) / 10 ≤ 8 := by
     have h1 : (21 : Rat) / 10 * f64Eps ≤ (1 : Rat) / 10 :=
-      Rat.le_trans (mf_mul_le_left (mf_frac_nn 21 10 (by decide)) hu_le)
+      Rat.le_trans (mf_mul_le_left (rat_nat_div_nonneg 21 10 (by decide)) hu_le)
         (mf_frac_mul_le 21 10 1 1000 1 10 (by decide) (by decide) (by decide) (by decide))
-    have h2 := mf_mul_le_left (c := (45 : Rat) / 10) (mf_frac_nn 45 10 (by decide))
+    have h2 := mf_mul_le_left (c := (45 : Rat) / 10) (rat_nat_div_nonneg 45 10 (by decide))
       (rat_add_le_add (Rat.le_refl (a := (1 : Rat))) h1)
     have hnum : (45 : Rat) / 10 * (1 + (1 : Rat) / 10) + (21 : Rat) / 10 ≤ 8 := by
       have h11 : (1 : Rat) + (1 : Rat) / 10 = (11 : Rat) / 10 :=
@@ -1191,9 +1081,9 @@ theorem minkowskiD_coord_precision_bound (rn : Rat → Rat) (hrn : IsIEEE64Round
       have ha : (495 : Rat) / 100 + (21 : Rat) / 10 = (705 : Rat) / 100 :=
         mf_frac_add_eq 495 100 21 10 705 100 (by decide) (by decide) (by decide) (by decide)
       rw [h11, hm, ha]
-      exact mf_rat_div_le_nat (a := 705) (b := 100) (c := 8) (by decide) (by decide)
+      exact rat_nat_div_le_nat (a := 705) (b := 100) (c := 8) (by decide) (by decide)
     exact Rat.le_trans (rat_add_le_add h2 Rat.le_refl) hnum
-  have hs_step := mf_mul_le_right (c := f64Eps / s) (mf_div_nn hu_nn hs_pos) hcoef_s
+  have hs_step := mf_mul_le_right (c := f64Eps / s) (rat_div_nonneg_rat hu_nn hs_pos) hcoef_s
   have hab_step := mf_mul_le_right
     (Rat.mul_nonneg hu_nn (Rat.add_nonneg (ratAbs_nonneg a) (ratAbs_nonneg b))) hcoef_ab
   have hcombine :
@@ -1219,7 +1109,7 @@ theorem minkowskiD_coord_precision_bound (rn : Rat → Rat) (hrn : IsIEEE64Round
       exact mf_ring_coord_L f64Eps s⁻¹ (ratAbs a + ratAbs b)
     have hR : (1 : Rat) / s + 5 * (f64Eps / s) + 8 * (f64Eps * (ratAbs a + ratAbs b)) =
         (1 + 5 * f64Eps) / s + 8 * f64Eps * (ratAbs a + ratAbs b) := by
-      rw [mf_mul_div_assoc, ← mf_add_div, ← Rat.mul_assoc]
+      rw [rat_mul_div_assoc, ← rat_add_div, ← Rat.mul_assoc]
     rw [hL, ← hR]; exact hadd
   exact Rat.le_trans hsum_final hcombine
 

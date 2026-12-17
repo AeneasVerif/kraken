@@ -49,6 +49,8 @@ open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.PrimalFitComp
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 open Float.Model
+open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Iv64ScalarComp.Kit (bv64_addr_idx8
+  decodeHiBound_some_fin decodeLoBound_some_fin wp_ld)
 
 private def PuRegWp (Γ : Env) (Q : Post [.bool]) (X : XPost)
     (probPtr betaPtr work2nPtr aPtr outPtr : BitVec 64)
@@ -93,10 +95,6 @@ private theorem lane_splatV8 (x : BitVec 64) (l : Fin 8) :
   | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => rfl
   | _ + 8, hl => omega
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs} (h : loadVal m t p = some v)
-    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
-
 private theorem array64_replace_slice {a : BitVec 64} {xs ys : List (BitVec 64)} {off len : Nat}
     (hfit : off + len ≤ xs.length) (hylen : ys.length = len) :
     array64 a (xs.take off ++ ys ++ xs.drop (off + len)) =
@@ -107,12 +105,9 @@ private theorem array64_replace_slice {a : BitVec 64} {xs ys : List (BitVec 64)}
   rw [array64_append, array64_append, h1, List.length_append, h1, hylen]
   funext m; exact propext ⟨fun h => fperm% h, fun h => fperm% h⟩
 
-private theorem a8 (a i : BitVec 64) : a + i * 8#64 = a + BitVec.ofNat 64 (8 * i.toNat) :=
-  addr_mul8 a i i.toNat rfl
-
 private theorem a8o (a i : BitVec 64) (k : Nat) :
     a + i * 8#64 + BitVec.ofNat 64 (8 * k) = a + BitVec.ofNat 64 (8 * (i.toNat + k)) := by
-  rw [a8 a i, BitVec.add_assoc, ← BitVec.ofNat_add, Nat.mul_add]
+  rw [bv64_addr_idx8 a i, BitVec.add_assoc, ← BitVec.ofNat_add, Nat.mul_add]
 
 private theorem a8a (a i : BitVec 64) (k : Nat) (h : i.toNat + k < 2 ^ 64) :
     a + (i + BitVec.ofNat 64 k) * 8#64 = a + BitVec.ofNat 64 (8 * (i.toNat + k)) :=
@@ -198,15 +193,18 @@ private theorem pu_col_tier1_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   · have hkLt : k.toNat < n16 := hn16 ▸ hkLt0
     have hk16 : (k + 16).toNat = k.toNat + 16 := bv64_add_toNat k 16 (by dsimp; omega)
     fsteps_straight
-    refine wp_ld (ldV (d := 3) xjPtr k.toNat (a8 _ k) (fperm% hm3a) (by omega) hw) ?_
+    refine wp_ld (ldV (d := 3) xjPtr k.toNat (bv64_addr_idx8 _ k) (fperm% hm3a) (by omega) hw) ?_
     fsteps_straight; rename_i hp0; revert r hp0; intro p0 hp0
-    refine wp_ld (ldV (d := 3) work2nPtr k.toNat (a8 _ k) (fperm% hm3a) (by omega) hw) ?_
+    refine wp_ld (ldV (d := 3) work2nPtr k.toNat (bv64_addr_idx8 _ k) (fperm% hm3a)
+      (by omega) hw) ?_
     fsteps_straight; rename_i hr0; revert r hr0; intro r0 hr0
-    refine stV (d := 3) work2nPtr k.toNat r0 (a8 _ k) (fperm% hm3a) (by omega) hw fun _ hmR0 => ?_
+    refine stV (d := 3) work2nPtr k.toNat r0 (bv64_addr_idx8 _ k) (fperm% hm3a)
+      (by omega) hw fun _ hmR0 => ?_
     fsteps_straight
-    refine wp_ld (ldV (d := 3) aPtr k.toNat (a8 _ k) (fperm% hmR0) (by omega) hw) ?_
+    refine wp_ld (ldV (d := 3) aPtr k.toNat (bv64_addr_idx8 _ k) (fperm% hmR0) (by omega) hw) ?_
     fsteps_straight; rename_i ha0; revert r ha0; intro a0 ha0
-    refine stV (d := 3) aPtr k.toNat a0 (a8 _ k) (fperm% hmR0) (by omega) hw fun _ hmA0 => ?_
+    refine stV (d := 3) aPtr k.toNat a0 (bv64_addr_idx8 _ k) (fperm% hmR0)
+      (by omega) hw fun _ hmA0 => ?_
     fsteps_straight
     have hS0 := primalResColComp_stepVec (d := 3) hjLt3 (by omega) hnnzM hxjWsL hMy0 hMX0 hMβ0
       hMyBd hMXBd hMβBd hCol hxjGet hbF hgbj hxBd hbBd (lane_splatV8 bj) hp0 hr0 ha0
@@ -242,15 +240,18 @@ private theorem pu_col_tier1_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     · have hkLt : k.toNat < n8 := hn8 ▸ hkLt20
       have hk8 : (k + 8).toNat = k.toNat + 8 := bv64_add_toNat k 8 (by dsimp; omega)
       fsteps_straight
-      refine wp_ld (ldV (d := 3) xjPtr k.toNat (a8 _ k) (fperm% hm3b) (by omega) hw) ?_
+      refine wp_ld (ldV (d := 3) xjPtr k.toNat (bv64_addr_idx8 _ k) (fperm% hm3b) (by omega) hw) ?_
       fsteps_straight; rename_i hp0; revert r hp0; intro p0 hp0
-      refine wp_ld (ldV (d := 3) work2nPtr k.toNat (a8 _ k) (fperm% hm3b) (by omega) hw) ?_
+      refine wp_ld (ldV (d := 3) work2nPtr k.toNat (bv64_addr_idx8 _ k) (fperm% hm3b)
+        (by omega) hw) ?_
       fsteps_straight; rename_i hr0; revert r hr0; intro r0 hr0
-      refine stV (d := 3) work2nPtr k.toNat r0 (a8 _ k) (fperm% hm3b) (by omega) hw fun _ hmR0 => ?_
+      refine stV (d := 3) work2nPtr k.toNat r0 (bv64_addr_idx8 _ k) (fperm% hm3b)
+        (by omega) hw fun _ hmR0 => ?_
       fsteps_straight
-      refine wp_ld (ldV (d := 3) aPtr k.toNat (a8 _ k) (fperm% hmR0) (by omega) hw) ?_
+      refine wp_ld (ldV (d := 3) aPtr k.toNat (bv64_addr_idx8 _ k) (fperm% hmR0) (by omega) hw) ?_
       fsteps_straight; rename_i ha0; revert r ha0; intro a0 ha0
-      refine stV (d := 3) aPtr k.toNat a0 (a8 _ k) (fperm% hmR0) (by omega) hw fun _ hmA0 => ?_
+      refine stV (d := 3) aPtr k.toNat a0 (bv64_addr_idx8 _ k) (fperm% hmR0)
+        (by omega) hw fun _ hmA0 => ?_
       fsteps_straight
       have hS0 := primalResColComp_stepVec (d := 3) hjLt3 (by omega) hnnzM hxjWsL hMy0 hMX0 hMβ0
         hMyBd hMXBd hMβBd hCol2 hxjGet hbF hgbj hxBd hbBd (lane_splatV8 bj) hp0 hr0 ha0
@@ -291,15 +292,18 @@ private theorem pu_col_tier2_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   · have hkLt : k.toNat < n8 := hn8 ▸ hkLt0
     have hk8 : (k + 8).toNat = k.toNat + 8 := bv64_add_toNat k 8 (by dsimp; omega)
     fsteps_straight
-    refine wp_ld (ldV (d := 2) xjPtr k.toNat (a8 _ k) (fperm% hm3a) (by omega) hw) ?_
+    refine wp_ld (ldV (d := 2) xjPtr k.toNat (bv64_addr_idx8 _ k) (fperm% hm3a) (by omega) hw) ?_
     fsteps_straight; rename_i hp0; revert r hp0; intro p0 hp0
-    refine wp_ld (ldV (d := 2) work2nPtr k.toNat (a8 _ k) (fperm% hm3a) (by omega) hw) ?_
+    refine wp_ld (ldV (d := 2) work2nPtr k.toNat (bv64_addr_idx8 _ k) (fperm% hm3a)
+      (by omega) hw) ?_
     fsteps_straight; rename_i hr0; revert r hr0; intro r0 hr0
-    refine stV (d := 2) work2nPtr k.toNat r0 (a8 _ k) (fperm% hm3a) (by omega) hw fun _ hmR0 => ?_
+    refine stV (d := 2) work2nPtr k.toNat r0 (bv64_addr_idx8 _ k) (fperm% hm3a)
+      (by omega) hw fun _ hmR0 => ?_
     fsteps_straight
-    refine wp_ld (ldV (d := 2) aPtr k.toNat (a8 _ k) (fperm% hmR0) (by omega) hw) ?_
+    refine wp_ld (ldV (d := 2) aPtr k.toNat (bv64_addr_idx8 _ k) (fperm% hmR0) (by omega) hw) ?_
     fsteps_straight; rename_i ha0; revert r ha0; intro a0 ha0
-    refine stV (d := 2) aPtr k.toNat a0 (a8 _ k) (fperm% hmR0) (by omega) hw fun _ hmA0 => ?_
+    refine stV (d := 2) aPtr k.toNat a0 (bv64_addr_idx8 _ k) (fperm% hmR0)
+      (by omega) hw fun _ hmA0 => ?_
     fsteps_straight
     have hS0 := primalResColComp_stepVec (d := 2) hjLt3 (by omega) hnnzM hxjWsL hMy0 hMX0 hMβ0
       hMyBd hMXBd hMβBd hCol hxjGet hbF hgbj hxBd hbBd (lane_splatV4 bj) hp0 hr0 ha0
@@ -335,15 +339,18 @@ private theorem pu_col_tier2_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     · have hkLt : k.toNat < n4 := hn4 ▸ hkLt20
       have hk4 : (k + 4).toNat = k.toNat + 4 := bv64_add_toNat k 4 (by dsimp; omega)
       fsteps_straight
-      refine wp_ld (ldV (d := 2) xjPtr k.toNat (a8 _ k) (fperm% hm3b) (by omega) hw) ?_
+      refine wp_ld (ldV (d := 2) xjPtr k.toNat (bv64_addr_idx8 _ k) (fperm% hm3b) (by omega) hw) ?_
       fsteps_straight; rename_i hp0; revert r hp0; intro p0 hp0
-      refine wp_ld (ldV (d := 2) work2nPtr k.toNat (a8 _ k) (fperm% hm3b) (by omega) hw) ?_
+      refine wp_ld (ldV (d := 2) work2nPtr k.toNat (bv64_addr_idx8 _ k) (fperm% hm3b)
+        (by omega) hw) ?_
       fsteps_straight; rename_i hr0; revert r hr0; intro r0 hr0
-      refine stV (d := 2) work2nPtr k.toNat r0 (a8 _ k) (fperm% hm3b) (by omega) hw fun _ hmR0 => ?_
+      refine stV (d := 2) work2nPtr k.toNat r0 (bv64_addr_idx8 _ k) (fperm% hm3b)
+        (by omega) hw fun _ hmR0 => ?_
       fsteps_straight
-      refine wp_ld (ldV (d := 2) aPtr k.toNat (a8 _ k) (fperm% hmR0) (by omega) hw) ?_
+      refine wp_ld (ldV (d := 2) aPtr k.toNat (bv64_addr_idx8 _ k) (fperm% hmR0) (by omega) hw) ?_
       fsteps_straight; rename_i ha0; revert r ha0; intro a0 ha0
-      refine stV (d := 2) aPtr k.toNat a0 (a8 _ k) (fperm% hmR0) (by omega) hw fun _ hmA0 => ?_
+      refine stV (d := 2) aPtr k.toNat a0 (bv64_addr_idx8 _ k) (fperm% hmR0)
+        (by omega) hw fun _ hmA0 => ?_
       fsteps_straight
       have hS0 := primalResColComp_stepVec (d := 2) hjLt3 (by omega) hnnzM hxjWsL hMy0 hMX0 hMβ0
         hMyBd hMXBd hMβBd hCol2 hxjGet hbF hgbj hxBd hbBd (lane_splatV4 bj) hp0 hr0 ha0
@@ -381,7 +388,7 @@ private theorem pu_col_tier3_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   · have hkLt : k.toNat < n4 := hn4 ▸ hkLt0
     obtain ⟨hk4, hk3, hkDec, hk4Le, hk4Mod⟩ := bv64_measure_sub4 hkLt hkMod4 hPnLt64
     fsteps_straight
-    refine wp_ld (ldF xjPtr k.toNat (a8 _ k) (fperm% hm3a) (by omega)) ?_
+    refine wp_ld (ldF xjPtr k.toNat (bv64_addr_idx8 _ k) (fperm% hm3a) (by omega)) ?_
     fsteps_straight; rename_i hp0; revert r hp0; intro p0 hp0
     refine wp_ld (ldF xjPtr (k.toNat + 1) (a8a _ k 1 (by omega)) (fperm% hm3a) (by omega)) ?_
     fsteps_straight; rename_i hp1; revert r hp1; intro p1 hp1
@@ -389,9 +396,9 @@ private theorem pu_col_tier3_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     fsteps_straight; rename_i hp2; revert r hp2; intro p2 hp2
     refine wp_ld (ldF xjPtr (k.toNat + 3) (a8a _ k 3 (by omega)) (fperm% hm3a) (by omega)) ?_
     fsteps_straight; rename_i hp3; revert r hp3; intro p3 hp3
-    refine wp_ld (ldF work2nPtr k.toNat (a8 _ k) (fperm% hm3a) (by omega)) ?_
+    refine wp_ld (ldF work2nPtr k.toNat (bv64_addr_idx8 _ k) (fperm% hm3a) (by omega)) ?_
     fsteps_straight; rename_i hr0; revert r hr0; intro r0 hr0
-    refine stF work2nPtr k.toNat r0 (a8 _ k) (fperm% hm3a) (by omega) fun _ hmr0 => ?_
+    refine stF work2nPtr k.toNat r0 (bv64_addr_idx8 _ k) (fperm% hm3a) (by omega) fun _ hmr0 => ?_
     fsteps_straight
     refine wp_ld (ldF work2nPtr (k.toNat + 1) (a8a _ k 1 (by omega)) (fperm% hmr0)
       (by simp [hrWL]; omega)) ?_; fsteps_straight; rename_i hr1; revert r hr1; intro r1 hr1
@@ -405,9 +412,10 @@ private theorem pu_col_tier3_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (by simp [hrWL]; omega)) ?_; fsteps_straight; rename_i hr3; revert r hr3; intro r3 hr3
     refine stF work2nPtr (k.toNat + 3) r3 (a8a _ k 3 (by omega)) (fperm% hmr2)
       (by simp [hrWL]; omega) fun _ hmr3 => ?_; fsteps_straight
-    refine wp_ld (ldF aPtr k.toNat (a8 _ k) (fperm% hmr3) (by omega)) ?_
+    refine wp_ld (ldF aPtr k.toNat (bv64_addr_idx8 _ k) (fperm% hmr3) (by omega)) ?_
     fsteps_straight; rename_i ha0; revert r ha0; intro a0 ha0
-    refine stF aPtr k.toNat a0 (a8 _ k) (fperm% hmr3) (by omega) fun _ hma0 => ?_; fsteps_straight
+    refine stF aPtr k.toNat a0 (bv64_addr_idx8 _ k) (fperm% hmr3) (by omega) fun _ hma0 => ?_;
+      fsteps_straight
     refine wp_ld (ldF aPtr (k.toNat + 1) (a8a _ k 1 (by omega)) (fperm% hma0)
       (by simp [haWL]; omega)) ?_; fsteps_straight; rename_i ha1; revert r ha1; intro a1 ha1
     refine stF aPtr (k.toNat + 1) a1 (a8a _ k 1 (by omega)) (fperm% hma0)
@@ -427,20 +435,6 @@ private theorem pu_col_tier3_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       hp0 hp1 hp2 hp3 rfl rfl rfl rfl rfl rfl rfl rfl hr0 hr1 hr2 hr3 ha0 ha1 ha2 ha3
     exact ih3a (k + 4, ()) _ hkDec ⟨hk4Le, hk4Mod, _, _, hk4.symm ▸ hStep4, fperm% hma3⟩
   · fsteps_straight; exact hJtail k rW aW m3a (by omega) hCol hm3a
-
-private theorem decodeLoBound_eq_some_some {w : BitVec 64} {r : Rat}
-    (h : decodeLoBound w = some (some r)) : f64IsFinite w = true ∧ f64ValRat w = r := by
-  unfold decodeLoBound at h; by_cases hf : f64IsFinite w = true
-  · simp only [hf, ↓reduceIte, Option.some.injEq] at h; exact ⟨hf, h⟩
-  · simp only [Bool.eq_false_iff.mpr hf, Bool.false_eq_true, ↓reduceIte] at h
-    split at h <;> simp at h
-
-private theorem decodeHiBound_eq_some_some {w : BitVec 64} {r : Rat}
-    (h : decodeHiBound w = some (some r)) : f64IsFinite w = true ∧ f64ValRat w = r := by
-  unfold decodeHiBound at h; by_cases hf : f64IsFinite w = true
-  · simp only [hf, ↓reduceIte, Option.some.injEq] at h; exact ⟨hf, h⟩
-  · simp only [Bool.eq_false_iff.mpr hf, Bool.false_eq_true, ↓reduceIte] at h
-    split at h <;> simp at h
 
 private theorem pu_res_comp_wp_cont {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {probPtr betaPtr work2nPtr aPtr outPtr : BitVec 64}
@@ -516,7 +510,7 @@ private theorem pu_res_comp_wp_cont {Γ : Env} {Q : Post [.bool]} {X : XPost}
   fguard => hjLt30 hjGe30
   · clear hRegH; have hjLt3 : j3.toNat < P.p := by omega
     fsteps_straight
-    refine wp_ld (ldF betaPtr j3.toNat (a8 _ j3) (fperm% hm3) (by omega)) ?_
+    refine wp_ld (ldF betaPtr j3.toNat (bv64_addr_idx8 _ j3) (fperm% hm3) (by omega)) ?_
     fsteps_straight; apply wp_unroll_group; intro Jcol hJcol
     have hJcolOk : ∀ (nnz' : BitVec 64) (rWs' aWs' : List (BitVec 64)) (m' : Mem 64),
         PrimalResOuterComp P β Reg.M_y Reg.M_X Reg.M_β (j3.toNat + 1) nnz'.toNat rWs' aWs' →
@@ -599,15 +593,16 @@ private theorem pu_res_comp_wp_cont {Γ : Env} {Q : Post [.bool]} {X : XPost}
         · have hktLt : kt.toNat < P.n := hPn ▸ hktLt0
           obtain ⟨hkt1, hkt1Le, hktDec⟩ := bv64_measure_sub1 hktLt hPnLt64
           fsteps_straight
-          refine wp_ld (ldF xjPtr kt.toNat (a8 _ kt) (fperm% hm3b) (by omega)) ?_
+          refine wp_ld (ldF xjPtr kt.toNat (bv64_addr_idx8 _ kt) (fperm% hm3b) (by omega)) ?_
           fsteps_straight; rename_i hpk; revert r hpk; intro pk hpk
-          refine wp_ld (ldF work2nPtr kt.toNat (a8 _ kt) (fperm% hm3b) (by omega)) ?_
+          refine wp_ld (ldF work2nPtr kt.toNat (bv64_addr_idx8 _ kt) (fperm% hm3b) (by omega)) ?_
           fsteps_straight; rename_i hrk; revert r hrk; intro rk hrk
-          refine stF work2nPtr kt.toNat rk (a8 _ kt) (fperm% hm3b) (by omega) fun _ hmr => ?_
+          refine stF work2nPtr kt.toNat rk (bv64_addr_idx8 _ kt) (fperm% hm3b)
+            (by omega) fun _ hmr => ?_
           fsteps_straight
-          refine wp_ld (ldF aPtr kt.toNat (a8 _ kt) (fperm% hmr) (by omega)) ?_
+          refine wp_ld (ldF aPtr kt.toNat (bv64_addr_idx8 _ kt) (fperm% hmr) (by omega)) ?_
           fsteps_straight; rename_i hak; revert r hak; intro ak hak
-          refine stF aPtr kt.toNat ak (a8 _ kt) (fperm% hmr) (by omega) fun _ hma => ?_
+          refine stF aPtr kt.toNat ak (bv64_addr_idx8 _ kt) (fperm% hmr) (by omega) fun _ hma => ?_
           fsteps_straight
           rw [getElem_eq_getD rWt 0#64 (i := kt.toNat) (j := kt.toNat) (by omega) rfl] at hrk
           rw [getElem_eq_getD aWt 0#64 (i := kt.toNat) (j := kt.toNat) (by omega) rfl] at hak
@@ -752,8 +747,8 @@ public theorem bwen_primal_upper_comp_wp_cont {Γ : Env} {Q : Post [.bool]} {X :
     have hCj := hC cF
     have hloDec := hCj.2.2.2.2.2.2.1; rw [hlo cF] at hloDec
     have hhiDec := hCj.2.2.2.2.2.2.2; rw [hhi cF] at hhiDec
-    obtain ⟨hloF, hloV⟩ := decodeLoBound_eq_some_some hloDec
-    obtain ⟨hhiF, hhiV⟩ := decodeHiBound_eq_some_some hhiDec
+    obtain ⟨hloF, hloV⟩ := decodeLoBound_some_fin hloDec
+    obtain ⟨hhiF, hhiV⟩ := decodeHiBound_some_fin hhiDec
     have hleLo : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega))
         (betaWs[j.toNat]'(by omega)) = true := by
       rw [hglo, hgb, fcmpLeaf_eq_rat_le hloF (hBetaFin cF), hloV]; exact (hBoxFeas cF).1
@@ -761,18 +756,18 @@ public theorem bwen_primal_upper_comp_wp_cont {Γ : Env} {Q : Post [.bool]} {X :
         (pb.hiWs[j.toNat]'(by omega)) = true := by
       rw [hgb, hghi, fcmpLeaf_eq_rat_le (hBetaFin cF) hhiF, hhiV]; exact (hBoxFeas cF).2
     fsteps_straight
-    refine wp_ld (ldF betaPtr j.toNat (a8 _ j) (fperm% hmUnf) (by omega)) ?_
+    refine wp_ld (ldF betaPtr j.toNat (bv64_addr_idx8 _ j) (fperm% hmUnf) (by omega)) ?_
     fsteps_straight; apply wp_unroll_group; intro _ _
     fguard => _ hbfNF
     rotate_left 1
     · exact False.elim (not_iv_is_finite_false hbf hbfNF)
     fsteps_straight; refine wp_ld hLdLo ?_; fsteps_straight
-    refine wp_ld (ldF ps.pLo j.toNat (a8 _ j) (fperm% hmUnf) (by omega)) ?_
+    refine wp_ld (ldF ps.pLo j.toNat (bv64_addr_idx8 _ j) (fperm% hmUnf) (by omega)) ?_
     fguard => _ hloGt
     rotate_left 1
     · rw [hleLo] at hloGt; cases hloGt
     fsteps_straight; refine wp_ld hLdHi ?_; fsteps_straight
-    refine wp_ld (ldF ps.pHi j.toNat (a8 _ j) (fperm% hmUnf) (by omega)) ?_
+    refine wp_ld (ldF ps.pHi j.toNat (bv64_addr_idx8 _ j) (fperm% hmUnf) (by omega)) ?_
     fguard => _ hhiGt
     rotate_left 1
     · rw [hleHi] at hhiGt; cases hhiGt
@@ -808,10 +803,13 @@ public theorem bwen_primal_upper_comp_wp_cont {Γ : Env} {Q : Post [.bool]} {X :
       have hLdY : loadVal ml i64 (probPtr + 32#64) = some ps.pY :=
         loadVal_array64 (i := 4) (by dsimp only [List.length]; decide) hmProbL
       refine wp_ld hLdY ?_; fsteps_straight
-      refine wp_ld (ldF ps.pY i.toNat (a8 _ i) (fperm% hml) (by omega)) ?_; fsteps_straight
-      refine stF work2nPtr i.toNat (pb.yWs[i.toNat]'(by omega)) (a8 _ i) (fperm% hml) (by omega)
+      refine wp_ld (ldF ps.pY i.toNat (bv64_addr_idx8 _ i) (fperm% hml) (by omega)) ?_;
+        fsteps_straight
+      refine stF work2nPtr i.toNat (pb.yWs[i.toNat]'(by omega)) (bv64_addr_idx8 _ i) (fperm% hml)
+        (by omega)
         fun _ hmr => ?_; fsteps_straight
-      refine stF aPtr i.toNat ((pb.yWs[i.toNat]'(by omega)) &&& ivAbsMask) (a8 _ i) (fperm% hmr)
+      refine stF aPtr i.toNat ((pb.yWs[i.toNat]'(by omega)) &&& ivAbsMask) (bv64_addr_idx8 _ i)
+        (fperm% hmr)
         (by omega) fun _ hma => ?_; fsteps_straight
       refine ih2 (i + 1#64, ()) _ (by dsimp only; rw [hi1]; omega)
         ⟨by rw [hi1]; omega, _, _, by simp [hrL], by simp [haL], fperm% hma, fun k hk => ?_⟩

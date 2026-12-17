@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Definition.KittenScrOff
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.HeadRules
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Definition.RegBounds
 
 /-!
 # Watch-Shuffle & Tail Phases of `kissat_def_kitten_shrink_and_shuffle`
@@ -41,50 +42,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
 /-! ## 0. Pure `Nat` & Small Local List/Mem Helpers -/
 
 private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem n_2lt8 {w nc mv : Nat} (hw : w < 2 * nc) (hnc : nc ≤ 4 * mv) : w < 8 * mv := by
-  have h := Nat.lt_of_lt_of_le hw (Nat.mul_le_mul_left 2 hnc); rwa [← Nat.mul_assoc] at h
-private theorem n_le_u32 {a len : Nat} (ha : a ≤ len) (hl : len < 2 ^ 30) : a < 2 ^ 32 :=
-  Nat.lt_trans (Nat.lt_of_le_of_lt ha hl) (d_true rfl)
-private theorem n_ne_lt_d {a b c : Nat} (h : a < b) (hd : decide (b ≤ c) = true) : a ≠ c :=
-  Nat.ne_of_lt (Nat.lt_of_lt_of_le h (d_true hd))
-private theorem n_mul_u32 (c : Nat) {mv : Nat} (hmv : mv ≤ 8192)
-    (hc : decide (c * 8192 < 2 ^ 32) = true) : c * mv < 2 ^ 32 :=
-  Nat.lt_of_le_of_lt (Nat.mul_le_mul_left c hmv) (d_true hc)
-private theorem n_succ_lt_u32 (c : Nat) {a mv : Nat} (ha : a < c * mv) (hmv : mv ≤ 8192)
-    (hc : decide (c * 8192 < 2 ^ 32) = true) : a + 1 < 2 ^ 32 :=
-  Nat.lt_of_le_of_lt (Nat.succ_le_of_lt (Nat.lt_of_lt_of_le ha (Nat.mul_le_mul_left c hmv)))
-    (d_true hc)
-private theorem k_ble (k1 k2 : Nat) {mv : Nat} (hk : decide (k1 ≤ k2) = true) :
-    4224 + k1 * mv ≤ 4224 + k2 * mv := Nat.add_le_add_left (Nat.mul_le_mul_right mv (d_true hk)) _
-private theorem k_rlt (k1 c1 k2 : Nat) {mv x : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k1 * mv + x < 4224 + k2 * mv := by
-  have h1 : (k1 + c1) * mv ≤ k2 * mv := Nat.mul_le_mul_right mv (d_true hk); rw [Nat.add_mul] at h1
-  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hx _)
-    (Nat.add_assoc 4224 (k1 * mv) (c1 * mv) ▸ Nat.add_le_add_left h1 4224)
-private theorem k_rlen (k c : Nat) {mv x acap len : Nat} (hx : x < c * mv)
-    (hfit : 4224 + 47 * mv + acap ≤ len) (hk : decide (k + c ≤ 47) = true) :
-    4224 + k * mv + x < len :=
-  Nat.lt_of_lt_of_le (k_rlt k c 47 hx hk) (Nat.le_trans (Nat.le_add_right _ _) hfit)
-private theorem k_ar2_lt {mv x y acap len : Nat} (hxy : x + y < acap)
-    (hfit : 4224 + 47 * mv + acap ≤ len) : 4224 + 47 * mv + x + y < len :=
-  Nat.add_assoc (4224 + 47 * mv) x y ▸ Nat.lt_of_lt_of_le (Nat.add_lt_add_left hxy _) hfit
-private theorem k_hdr_lt {i mv acap len : Nat} (hfit : 4224 + 47 * mv + acap ≤ len)
-    (hi : decide (i < 4224) = true) : i < len :=
-  Nat.lt_of_lt_of_le (d_true hi)
-    (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans (Nat.le_add_right _ _) hfit))
-private theorem k_hdr_ne {i a b : Nat} (hi : decide (i < 4224) = true) : 4224 + a + b ≠ i :=
-  Nat.ne_of_gt (Nat.lt_of_lt_of_le (d_true hi) scr_ge4224)
 private theorem k_hdr_ne2 {i a b c : Nat} (hi : decide (i < 4224) = true) :
     4224 + a + b + c ≠ i := Nat.ne_of_gt (Nat.lt_of_lt_of_le (d_true hi) scr_ge4224_2)
-private theorem k_same_ne {a x y : Nat} (h : x ≠ y) : a + x ≠ a + y :=
-  fun heq => h (Nat.add_left_cancel heq)
-private theorem k_rne_ar (k c : Nat) {mv x y z : Nat} (hx : x < c * mv)
-    (hk : decide (k + c ≤ 47) = true) : 4224 + k * mv + x ≠ 4224 + 47 * mv + y + z :=
-  Nat.ne_of_lt (Nat.lt_of_lt_of_le (k_rlt k c 47 hx hk)
-    (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)))
-private theorem k_rne (k1 c1 k2 : Nat) {mv x y : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k1 * mv + x ≠ 4224 + k2 * mv + y :=
-  Nat.ne_of_lt (Nat.lt_of_lt_of_le (k_rlt k1 c1 k2 hx hk) (Nat.le_add_right _ _))
 private theorem dk6_off_add_lt {scr : List (BitVec 32)} {cid off k : Nat}
     (hend : dk6End scr cid ≤ off) (hk : k < dk6Sz scr cid) : dk6Off scr cid + k < off := by
   unfold dk6End at hend; split at hend
@@ -250,16 +209,16 @@ private theorem dk6_watchesWith_set_ar_hi {scr : List (BitVec 32)} {chains : Lis
   refine dk6_watches_congr hmv' hnv' (by rw [hnc']; exact Nat.le_refl _)
     (fun _ hl => by
       rw [hmv]; have hl2 := Nat.lt_of_lt_of_le hl (Nat.mul_le_mul_left 2 hnv_le)
-      exact ⟨hlt_ne _ (k_rlt 11 2 47 hl2 rfl), hlt_ne _ (k_rlt 45 2 47 hl2 rfl)⟩)
+      exact ⟨hlt_ne _ (k_reg_lt_base 11 2 47 hl2 rfl), hlt_ne _ (k_reg_lt_base 45 2 47 hl2 rfl)⟩)
     (fun _ hw => by
       rw [hmv]; have hw8 := n_2lt8 hw hnc_le
-      exact ⟨hlt_ne _ (k_rlt 13 8 47 hw8 rfl), hlt_ne _ (k_rlt 21 8 47 hw8 rfl)⟩)
+      exact ⟨hlt_ne _ (k_reg_lt_base 13 8 47 hw8 rfl), hlt_ne _ (k_reg_lt_base 21 8 47 hw8 rfl)⟩)
     (fun c hc => ?_) hch
   have hc4 := Nat.lt_of_lt_of_le hc hnc_le
   have hoff : dk6Off (scr.set idx v) c = dk6Off scr c := by
-    dsimp only [dk6Off]; rw [hmv', hmv, hlt_ne _ (k_rlt 29 4 47 hc4 rfl)]
+    dsimp only [dk6Off]; rw [hmv', hmv, hlt_ne _ (k_reg_lt_base 29 4 47 hc4 rfl)]
   have hmeta : dk6Meta (scr.set idx v) c = dk6Meta scr c := by
-    dsimp only [dk6Meta]; rw [hmv', hmv, hlt_ne _ (k_rlt 33 4 47 hc4 rfl)]
+    dsimp only [dk6Meta]; rw [hmv', hmv, hlt_ne _ (k_reg_lt_base 33 4 47 hc4 rfl)]
   have hsz : dk6Sz (scr.set idx v) c = dk6Sz scr c := by dsimp only [dk6Sz]; rw [hmeta]
   refine ⟨hsz, fun h2 => ?_⟩
   have hka : ∀ k < 2, 4224 + 47 * mv + dk6Off scr c + k ≠ idx := fun k hk =>
@@ -284,19 +243,21 @@ private theorem dk6_watchesWith_of_pickRandom {scr scr' : List (BitVec 32)}
   have hnc' : scr'[fkhNc]? = scr[fkhNc]? := hgt fkhNc (k_hdr_lt hfit rfl) (d_true rfl)
   refine dk6_watches_congr hmv' hnv' (by rw [hnc']; exact Nat.le_refl _)
     (fun _ hl => have hl2 := Nat.lt_of_lt_of_le hl (Nat.mul_le_mul_left 2 hnv_le)
-      ⟨hge4 _ (k_rlen 11 2 hl2 hfit rfl) scr_ge4224, hge4 _ (k_rlen 45 2 hl2 hfit rfl) scr_ge4224⟩)
+      ⟨hge4 _ (k_reg_lt_len 11 2 hl2 hfit rfl) scr_ge4224,
+       hge4 _ (k_reg_lt_len 45 2 hl2 hfit rfl) scr_ge4224⟩)
     (fun _ hw => have hw8 := n_2lt8 hw hnc_le
-      ⟨hge4 _ (k_rlen 13 8 hw8 hfit rfl) scr_ge4224, hge4 _ (k_rlen 21 8 hw8 hfit rfl) scr_ge4224⟩)
+      ⟨hge4 _ (k_reg_lt_len 13 8 hw8 hfit rfl) scr_ge4224,
+       hge4 _ (k_reg_lt_len 21 8 hw8 hfit rfl) scr_ge4224⟩)
     (fun c hc => ?_) hch
   have hc4 := Nat.lt_of_lt_of_le hc hnc_le
   have hoff : dk6Off scr' c = dk6Off scr c := by
-    dsimp only [dk6Off]; rw [hmv', hge4 _ (k_rlen 29 4 hc4 hfit rfl) scr_ge4224]
+    dsimp only [dk6Off]; rw [hmv', hge4 _ (k_reg_lt_len 29 4 hc4 hfit rfl) scr_ge4224]
   have hmeta : dk6Meta scr' c = dk6Meta scr c := by
-    dsimp only [dk6Meta]; rw [hmv', hge4 _ (k_rlen 33 4 hc4 hfit rfl) scr_ge4224]
+    dsimp only [dk6Meta]; rw [hmv', hge4 _ (k_reg_lt_len 33 4 hc4 hfit rfl) scr_ge4224]
   have hsz : dk6Sz scr' c = dk6Sz scr c := by dsimp only [dk6Sz]; rw [hmeta]
   refine ⟨hsz, fun h2 => ?_⟩
   have hka : ∀ k < 2, 4224 + 47 * (scr[fkhMaxV]?.getD 0#32).toNat + dk6Off scr c + k < scr.length :=
-    fun k hk => k_ar2_lt (Nat.lt_of_lt_of_le
+    fun k hk => k_ar2_lt_len (Nat.lt_of_lt_of_le
       (dk6_off_add_lt (hinv.2.1.2.2.1 c hc).1 (Nat.lt_of_lt_of_le hk h2)) hal_le) hfit
   exact ⟨by dsimp only [dk6Lit]; rw [hmv', hoff, hge4 _ (hka 0 (d_true rfl)) scr_ge4224_2],
     by dsimp only [dk6Lit]; rw [hmv', hoff, hge4 _ (hka 1 (d_true rfl)) scr_ge4224_2]⟩
@@ -588,7 +549,7 @@ private theorem shrink_wshuffle_swap_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
   have har_eq2 : ∀ q < cnt.toNat,
       scr2[4224 + 47 * mv.toNat + dst_off.toNat + q]? =
         scr1[4224 + 47 * mv.toNat + dst_off.toNat + q]? := fun _ hq =>
-    hpres2 _ (k_ar2_lt (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hq _) hdst_fit) hfit1)
+    hpres2 _ (k_ar2_lt_len (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hq _) hdst_fit) hfit1)
       (Or.inr (Nat.lt_of_lt_of_le (d_true rfl) scr_ge4224_2))
   have hw2 : ∀ q < cnt.toNat,
       (scr2[4224 + 47 * mv.toNat + dst_off.toNat + q]?.getD 0#32).toNat < 8 * mv.toNat :=
@@ -621,9 +582,9 @@ private theorem shrink_wshuffle_swap_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
     · exact hrj_lt (Nat.pos_of_ne_zero fun h => hkz (BitVec.eq_of_toNat_eq h))
   have hrj_cnt := Nat.lt_trans hrj_nv hk_lt
   have hi_k : 4224 + 47 * mv.toNat + dst_off.toNat + k.toNat < scr2.length :=
-    k_ar2_lt (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk_lt _) hdst_fit) hfit2
+    k_ar2_lt_len (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk_lt _) hdst_fit) hfit2
   have hi_j : 4224 + 47 * mv.toNat + dst_off.toNat + rj.toNat < scr2.length :=
-    k_ar2_lt (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hrj_cnt _) hdst_fit) hfit2
+    k_ar2_lt_len (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hrj_cnt _) hdst_fit) hfit2
   refine scr_add2_swap_wp (scr_base_add2_lt ho_ar hi_k hlt2) (scr_base_add2_lt ho_ar hi_j hlt2)
     hi_k hi_j hm2 fun m3 hm3 => ?_
   have hb3a := shrink_bufOk_set_outside (idx := 4224 + 47 * mv.toNat + dst_off.toNat + k.toNat)
@@ -678,12 +639,12 @@ private theorem shrink_wshuffle_swap_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
       rw [List.getElem?_set_self (scr_len_set_lt hi_j), Option.getD_some,
         List.getElem_set_self, scr_getElem_getD hi_k, hwget k.toNat hk_lt]
     · dsimp only [scr3b, scr3a]
-      rw [List.getElem?_set_ne (k_same_ne (Ne.symm hqj)), List.getElem_set_ne (Ne.symm hqj)]
+      rw [List.getElem?_set_ne (k_reg_same_ne (Ne.symm hqj)), List.getElem_set_ne (Ne.symm hqj)]
       by_cases hqk : q = k.toNat
       · subst hqk
         rw [List.getElem?_set_self hi_k, Option.getD_some, List.getElem_set_self,
           scr_getElem_getD hi_j, hwget rj.toNat hrj_cnt]
-      · rw [List.getElem?_set_ne (k_same_ne (Ne.symm hqk)), List.getElem_set_ne (Ne.symm hqk),
+      · rw [List.getElem?_set_ne (k_reg_same_ne (Ne.symm hqk)), List.getElem_set_ne (Ne.symm hqk),
           hwget q hq]
   exact head_wp_jump rfl rfl (hJs5 m3 ⟨_, hb3b.1, hb3b.2.1,
     by rw [hb3b.2.2.1, hb3a.2.2.1, hb2.2.2.1, hac1],
@@ -733,7 +694,8 @@ private theorem shrink_wshuffle_relink_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
   have hi_f : 4224 + 47 * mv.toNat + dst_off.toNat < scr_in.length :=
     Nat.lt_of_lt_of_le (Nat.add_lt_add_left
       (Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right hcnt_pos) hdst_fit) _) hfit_in
-  have hi_wh : 4224 + 11 * mv.toNat + lit.toNat < scr_in.length := k_rlen 11 2 hlit hfit_in rfl
+  have hi_wh : 4224 + 11 * mv.toNat + lit.toNat < scr_in.length :=
+    k_reg_lt_len 11 2 hlit hfit_in rfl
   refine scr_off_load_wp (scr_base_add_lt ho_ar hi_f hlt_in) hi_f hm_in ?_
   generalize hfw : scr_in[4224 + 47 * mv.toNat + dst_off.toNat]'hi_f = first_w
   have hfw_lt : first_w.toNat < 8 * mv.toNat := by
@@ -746,7 +708,7 @@ private theorem shrink_wshuffle_relink_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
   have hw0 : ∀ q < cnt.toNat,
       ((scr_in.set (4224 + 11 * mv.toNat + lit.toNat) first_w)[
         4224 + 47 * mv.toNat + dst_off.toNat + q]?.getD 0#32).toNat < 8 * mv.toNat :=
-    fun q hq => by rw [List.getElem?_set_ne (k_rne_ar 11 2 hlit rfl)]; exact hw_in q hq
+    fun q hq => by rw [List.getElem?_set_ne (k_reg_ne_ar1 11 2 hlit rfl)]; exact hw_in q hq
   let RelinkOk : BitVec 32 → BitVec 32 → List (BitVec 32) → Prop := fun k prev_w scr1 =>
     (∀ q < cnt.toNat,
       scr1[4224 + 47 * mv.toNat + dst_off.toNat + q]? =
@@ -781,10 +743,10 @@ private theorem shrink_wshuffle_relink_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
     (fun _ hL => head_wp_jump rfl rfl (hL (1#32, first_w) m0
       ⟨_, Nat.le_refl 1, Nat.le_of_lt hcnt, hfw_lt, hb0.1, hb0.2.1,
         by rw [hb0.2.2.1, hac_in], hb0.2.2.2.1, hb0.2.2.2.2,
-        by rw [List.getElem?_set_ne (k_hdr_ne rfl), hnv_in],
-        by rw [List.getElem?_set_ne (k_hdr_ne rfl), hal_in],
-        by rw [List.getElem?_set_ne (k_hdr_ne rfl)], hs0, hw0,
-        ⟨fun _ _ => List.getElem?_set_ne (k_rne_ar 11 2 hlit rfl),
+        by rw [List.getElem?_set_ne (k_hdr_ne_add rfl), hnv_in],
+        by rw [List.getElem?_set_ne (k_hdr_ne_add rfl), hal_in],
+        by rw [List.getElem?_set_ne (k_hdr_ne_add rfl)], hs0, hw0,
+        ⟨fun _ _ => List.getElem?_set_ne (k_reg_ne_ar1 11 2 hlit rfl),
          fun _ hi _ => List.getElem?_set_ne hi.symm,
          by rw [List.getElem?_set_self hi_wh, Option.getD_some],
          by change first_w = scr_in[4224 + 47 * mv.toNat + dst_off.toNat + 0]?.getD 0#32
@@ -796,10 +758,11 @@ private theorem shrink_wshuffle_relink_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
   dsimp only at hk1_ge hk1_le hpw_lt hw1 hrl1 ih; rw [Blocks.get_here]; dsimp only
   have hfit1 := fidK6BufOk_fit hok1; have hlt1 := fidK6BufOk_len_lt hok1
   rw [hmv1, hac1, Option.getD_some, Option.getD_some] at hfit1
-  have hi_wn : 4224 + 13 * mv.toNat + prev_w.toNat < scr1.length := k_rlen 13 8 hpw_lt hfit1 rfl
+  have hi_wn : 4224 + 13 * mv.toNat + prev_w.toNat < scr1.length :=
+    k_reg_lt_len 13 8 hpw_lt hfit1 rfl
   refine scr_jnz_ult (fun hk_lt => ?_) (fun hk_ge => ?_)
   · have hi_ac : 4224 + 47 * mv.toNat + dst_off.toNat + k.toNat < scr1.length :=
-      k_ar2_lt (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk_lt _) hdst_fit) hfit1
+      k_ar2_lt_len (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk_lt _) hdst_fit) hfit1
     refine scr_add2_load_wp (scr_base_add2_lt ho_ar hi_ac hlt1) hi_ac hm1 ?_
     generalize hcw : scr1[4224 + 47 * mv.toNat + dst_off.toNat + k.toNat]'hi_ac = cur_w
     have hcw_lt : cur_w.toNat < 8 * mv.toNat := by
@@ -818,22 +781,22 @@ private theorem shrink_wshuffle_relink_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
     have hw2 : ∀ q < cnt.toNat,
         ((scr1.set (4224 + 13 * mv.toNat + prev_w.toNat) cur_w)[
           4224 + 47 * mv.toNat + dst_off.toNat + q]?.getD 0#32).toNat < 8 * mv.toNat :=
-      fun q hq => by rw [List.getElem?_set_ne (k_rne_ar 13 8 hpw_lt rfl)]; exact hw1 q hq
+      fun q hq => by rw [List.getElem?_set_ne (k_reg_ne_ar1 13 8 hpw_lt rfl)]; exact hw1 q hq
     exact head_wp_jump rfl rfl (ih (k + 1#32, cur_w) m2
       (hk1 ▸ Nat.sub_lt_sub_left hk_lt (Nat.lt_succ_self _))
       ⟨_, hk1 ▸ Nat.le_trans hk1_ge (Nat.le_succ _), hk1 ▸ Nat.succ_le_of_lt hk_lt, hcw_lt,
         hb2.1, hb2.2.1, by rw [hb2.2.2.1, hac1], by rw [hb2.2.2.2.1, hnc1],
         by rw [hb2.2.2.2.2, honc1],
-        by rw [List.getElem?_set_ne (k_hdr_ne rfl), hnv1],
-        by rw [List.getElem?_set_ne (k_hdr_ne rfl), hal1],
-        by rw [List.getElem?_set_ne (k_hdr_ne rfl), hnu1], hs2, hw2,
-        ⟨fun q hq => by rw [List.getElem?_set_ne (k_rne_ar 13 8 hpw_lt rfl)]; exact hrl1.1 q hq,
+        by rw [List.getElem?_set_ne (k_hdr_ne_add rfl), hnv1],
+        by rw [List.getElem?_set_ne (k_hdr_ne_add rfl), hal1],
+        by rw [List.getElem?_set_ne (k_hdr_ne_add rfl), hnu1], hs2, hw2,
+        ⟨fun q hq => by rw [List.getElem?_set_ne (k_reg_ne_ar1 13 8 hpw_lt rfl)]; exact hrl1.1 q hq,
          fun idx hi hq => by
            rw [List.getElem?_set_ne (by
              have := hq (k.toNat - 1) (hk1 ▸ Nat.sub_add_cancel hk1_ge ▸ Nat.lt_succ_self _)
              rw [hrl1.2.2.2.1]; exact this.symm)]
            exact hrl1.2.1 idx hi (fun q' hq' => hq q' (hk1 ▸ Nat.lt_succ_of_lt hq')),
-         by rw [List.getElem?_set_ne (k_rne 11 2 13 hlit rfl).symm]; exact hrl1.2.2.1,
+         by rw [List.getElem?_set_ne (k_reg_ne_lo 11 2 13 hlit rfl).symm]; exact hrl1.2.2.1,
          by dsimp only; rw [hk1, Nat.add_sub_cancel]; exact hcw_in,
          fun q hq hinj => by
            dsimp only at hq; rw [hk1] at hq
@@ -848,10 +811,10 @@ private theorem shrink_wshuffle_relink_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
                rw [hrl1.2.2.2.1]; exact hinj q (k.toNat - 1)
                  (Nat.lt_trans (Nat.lt_trans (Nat.lt_succ_self _) hlt_k) hk_lt)
                  (Nat.lt_trans (Nat.sub_lt hk1_ge (d_true rfl)) hk_lt) hqe
-             rw [List.getElem?_set_ne (k_same_ne hne_pw).symm]
+             rw [List.getElem?_set_ne (k_reg_same_ne hne_pw).symm]
              exact hrl1.2.2.2.2 q hlt_k hinj⟩, hm2⟩)
   · have hk_eq : k.toNat = cnt.toNat := Nat.le_antisymm hk1_le hk_ge
-    have hi_wt : 4224 + 45 * mv.toNat + lit.toNat < scr1.length := k_rlen 45 2 hlit hfit1 rfl
+    have hi_wt : 4224 + 45 * mv.toNat + lit.toNat < scr1.length := k_reg_lt_len 45 2 hlit hfit1 rfl
     refine scr_off_store_imm_wp (scr_base_add_lt ho_wn hi_wn hlt1) hi_wn hm1 fun _ hm2 =>
       scr_off_store_wp (scr_base_add_lt ho_wt hi_wt hlt1) (scr_len_set_lt hi_wt) hm2
         fun m3 hm3 => ?_
@@ -866,9 +829,12 @@ private theorem shrink_wshuffle_relink_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
     refine head_wp_jump rfl rfl (hDone _ m3 hb3.1 hb3.2.1
       (by rw [hb3.2.2.1, hb2.2.2.1, hac1]) (by rw [hb3.2.2.2.1, hb2.2.2.2.1, hnc1])
       (by rw [hb3.2.2.2.2, hb2.2.2.2.2, honc1])
-      (by rw [List.getElem?_set_ne (k_hdr_ne rfl), List.getElem?_set_ne (k_hdr_ne rfl), hnv1])
-      (by rw [List.getElem?_set_ne (k_hdr_ne rfl), List.getElem?_set_ne (k_hdr_ne rfl), hal1])
-      (by rw [List.getElem?_set_ne (k_hdr_ne rfl), List.getElem?_set_ne (k_hdr_ne rfl), hnu1])
+      (by
+        rw [List.getElem?_set_ne (k_hdr_ne_add rfl), List.getElem?_set_ne (k_hdr_ne_add rfl), hnv1])
+      (by
+        rw [List.getElem?_set_ne (k_hdr_ne_add rfl), List.getElem?_set_ne (k_hdr_ne_add rfl), hal1])
+      (by
+        rw [List.getElem?_set_ne (k_hdr_ne_add rfl), List.getElem?_set_ne (k_hdr_ne_add rfl), hnu1])
       hs3 (fun hinv0 => ?_) hm3)
     obtain ⟨hi_in, hsub_in, chs, hch_in, ws, hwl, hwnd, hwsub, hwget⟩ := hsem_in hinv0
     have hmv_n : (scr_in[fkhMaxV]?.getD 0#32).toNat = mv.toNat := by rw [hmv_in, Option.getD_some]
@@ -906,8 +872,8 @@ private theorem shrink_wshuffle_relink_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
           have hq_c : q < cnt.toNat := Nat.lt_trans (Nat.lt_succ_self _) (hk_eq ▸ hq)
           rw [hwget q hq_c]; exact h3 _ (List.getElem_mem (hwl.symm ▸ hq_c)))
       · dsimp only
-        rw [List.getElem?_set_ne (k_rne 11 2 45 hlit rfl).symm,
-          List.getElem?_set_ne (k_rne 11 2 13 hlit rfl).symm, hrl1.2.2.1, hfw_eq]; rfl
+        rw [List.getElem?_set_ne (k_reg_ne_lo 11 2 45 hlit rfl).symm,
+          List.getElem?_set_ne (k_reg_ne_lo 11 2 13 hlit rfl).symm, hrl1.2.2.1, hfw_eq]; rfl
       · intro i hi
         have hi1_c : i + 1 < cnt.toNat := hwl ▸ hi
         have hi_c : i < cnt.toNat := Nat.lt_trans (Nat.lt_succ_self _) hi1_c
@@ -916,14 +882,14 @@ private theorem shrink_wshuffle_relink_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
           rw [hpw_n]; intro heq
           have he := nodup_getElem_inj hwnd (hwl.symm ▸ hi_c) hcm1_ws heq
           rw [he, Nat.sub_add_cancel hcnt_pos] at hi1_c; exact Nat.lt_irrefl _ hi1_c
-        rw [List.getElem?_set_ne (k_rne 13 8 45 hwi_lt rfl).symm,
-          List.getElem?_set_ne (k_same_ne hne_last).symm,
+        rw [List.getElem?_set_ne (k_reg_ne_lo 13 8 45 hwi_lt rfl).symm,
+          List.getElem?_set_ne (k_reg_same_ne hne_last).symm,
           ← hwget i hi_c, hrl1.2.2.2.2 i (hk_eq.symm ▸ hi1_c) hinj]
         exact BitVec.eq_of_toNat_eq (by
           rw [hwget (i + 1) hi1_c, BitVec.toNat_ofNat,
             Nat.mod_eq_of_lt (Nat.lt_trans (hws_lt8 (i + 1) hi1_c) (n_mul_u32 8 hmv_hi rfl))])
       · intro w hw; rw [hlast_ws] at hw; injection hw with hw; subst hw
-        rw [List.getElem?_set_ne (k_rne 13 8 45 (hws_lt8 _ hcm1_lt) rfl).symm,
+        rw [List.getElem?_set_ne (k_reg_ne_lo 13 8 45 (hws_lt8 _ hcm1_lt) rfl).symm,
           ← hpw_n, List.getElem?_set_self hi_wn, Option.getD_some]; rfl
       · rw [hlast_ws, List.getElem?_set_self (scr_len_set_lt hi_wt), Option.getD_some]; exact hpw_eq
 
@@ -980,7 +946,8 @@ public theorem shrink_wshuffle_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
   have hlit_lt : lit.toNat < 2 * nv.toNat := by rw [hnl] at hlit_sh; exact hlit_sh
   have hlit_mv : lit.toNat < 2 * mv.toNat :=
     Nat.lt_of_lt_of_le hlit_lt (Nat.mul_le_mul_left 2 hnv_le)
-  have hi_wh1 : 4224 + 11 * mv.toNat + lit.toNat < scr1.length := k_rlen 11 2 hlit_mv hfit1 rfl
+  have hi_wh1 : 4224 + 11 * mv.toNat + lit.toNat < scr1.length :=
+    k_reg_lt_len 11 2 hlit_mv hfit1 rfl
   refine scr_off_load_wp (scr_base_add_lt ho_wh hi_wh1 hlt1) hi_wh1 hm1 ?_
   generalize hw0_eq : scr1[4224 + 11 * mv.toNat + lit.toNat]'hi_wh1 = w0
   refine wp_while_state (ts := [i32, i32])
@@ -1084,8 +1051,8 @@ public theorem shrink_wshuffle_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (Nat.le_trans (Nat.le_trans (Nat.le_add_left _ _) (Nat.succ_le_of_lt hdc_sum))
       (Nat.le_trans (Nat.le_add_left _ _) hfit2)) hlt2)
   have hi_ac2 : 4224 + 47 * mv.toNat + dst_off.toNat + cnt.toNat < scr2.length :=
-    k_ar2_lt hdc_sum hfit2
-  have hi_wn2 : 4224 + 13 * mv.toNat + w.toNat < scr2.length := k_rlen 13 8 hw_mv hfit2 rfl
+    k_ar2_lt_len hdc_sum hfit2
+  have hi_wn2 : 4224 + 13 * mv.toNat + w.toNat < scr2.length := k_reg_lt_len 13 8 hw_mv hfit2 rfl
   refine scr_add2_store_wp (scr_base_add2_lt ho_ar hi_ac2 hlt2) hi_ac2 hm2 fun m3 hm3 =>
     head_wp_add (va := cnt) (vb := 1#32) rfl rfl <|
     scr_off_load_wp (scr_base_add_lt ho_wn hi_wn2 hlt2) (scr_len_set_lt hi_wn2) hm3 ?_
@@ -1098,7 +1065,7 @@ public theorem shrink_wshuffle_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
         4224 + 47 * mv.toNat + dst_off.toNat + q]?.getD 0#32).toNat < 8 * mv.toNat := by
     rw [hcnt1]; intro q hq; by_cases hqc : q = cnt.toNat
     · subst hqc; rw [List.getElem?_set_self hi_ac2, Option.getD_some]; exact hw_mv
-    · rw [List.getElem?_set_ne (k_same_ne (Ne.symm hqc))]
+    · rw [List.getElem?_set_ne (k_reg_same_ne (Ne.symm hqc))]
       exact hw2 q (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hq) hqc)
   exact head_wp_jump rfl rfl (ih2 (_, cnt + 1#32) m3 (by
       dsimp only; rw [hcnt1, ← Nat.add_assoc]
@@ -1125,7 +1092,7 @@ public theorem shrink_wshuffle_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
             (scr2.set (4224 + 47 * mv.toNat + dst_off.toNat + cnt.toNat) w)[
               4224 + 13 * mv.toNat + w.toNat]'(scr_len_set_lt hi_wn2) =
             scr2[4224 + 13 * mv.toNat + w.toNat]?.getD 0xFFFFFFFF#32 := by
-          rw [List.getElem_set_ne (k_rne_ar 13 8 hw_mv rfl).symm,
+          rw [List.getElem_set_ne (k_reg_ne_ar1 13 8 hw_mv rfl).symm,
             List.getElem?_eq_getElem hi_wn2, Option.getD_some]
         refine ⟨hi3, hsub3, chs, hch3, ws_acc ++ [w.toNat], ws_rem',
           by dsimp only; rw [List.length_append, hlen_acc, hcnt1]; rfl,
@@ -1136,7 +1103,7 @@ public theorem shrink_wshuffle_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                  rw [← hcat, hrem_eq]; exact List.mem_append_right _ (List.mem_cons_of_mem _ hw')
                have hnc2_4 : (scr2[fkhNc]?.getD 0#32).toNat ≤ 4 * mv.toNat := by
                  have := hok2.2.2.2.2.1; rwa [hmv2, Option.getD_some] at this
-               exact (k_rne_ar 13 8 (n_2lt8 (hch2.2.2.2.1 lit.toNat
+               exact (k_reg_ne_ar1 13 8 (n_2lt8 (hch2.2.2.2.1 lit.toNat
                  (by rw [hnv2, Option.getD_some]; exact hlit_lt) w' hmem).1 hnc2_4) rfl).symm))
                hwch',
           fun q hq => by
@@ -1147,7 +1114,7 @@ public theorem shrink_wshuffle_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                 List.getElem_append_right (hlen_acc ▸ Nat.le_refl _)]
               simp [hlen_acc]
             · have hq_c := Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hq) hqc
-              rw [List.getElem?_set_ne (k_same_ne (Ne.symm hqc)),
+              rw [List.getElem?_set_ne (k_reg_same_ne (Ne.symm hqc)),
                 List.getElem_append_left (hlen_acc.symm ▸ hq_c)]
               exact hget_acc q hq_c⟩, hm3⟩)
 
@@ -1245,8 +1212,8 @@ private theorem shrink_tail_core_scan_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XP
     refine scr_jnz_ult (fun hi_lt => ?_) (fun hi_ge => ?_)
     · have hi_4 : i.toNat < 4 * mv.toNat := Nat.lt_of_lt_of_le hi_lt honc
       have hi1 : (i + 1#32).toNat = i.toNat + 1 := scr_bv32_add1 (n_succ_lt_u32 4 hi_4 hmv_hi rfl)
-      have hi33 : 4224 + 33 * mv.toNat + i.toNat < scr2.length := k_rlen 33 4 hi_4 hfit2 rfl
-      have hi37 : 4224 + 37 * mv.toNat + i.toNat < scr2.length := k_rlen 37 4 hi_4 hfit2 rfl
+      have hi33 : 4224 + 33 * mv.toNat + i.toNat < scr2.length := k_reg_lt_len 33 4 hi_4 hfit2 rfl
+      have hi37 : 4224 + 37 * mv.toNat + i.toNat < scr2.length := k_reg_lt_len 37 4 hi_4 hfit2 rfl
       refine wp_join_group (ts := [Ty.bool])
         (fun _ m3 => ∃ scr3 : List (BitVec 32), ScanSt (i.toNat + 1) scr3 m3)
         (fun _ pn m3 h3 => Exists.elim h3 fun scr3 hs3 => by
@@ -1403,10 +1370,10 @@ private theorem shrink_tail_core_scan_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XP
             rw [honc3] at hc
             have haux3 : dk6Aux ((scr2.set 4130 (1 : BitVec 32)).set 4131 (1 : BitVec 32)) c =
                 dk6Aux scr2 c := by
-              dsimp only [dk6Aux]; rw [hmv3, hne_s _ (k_hdr_ne rfl) (k_hdr_ne rfl)]
+              dsimp only [dk6Aux]; rw [hmv3, hne_s _ (k_hdr_ne_add rfl) (k_hdr_ne_add rfl)]
             have hco2 : dk6IsCore scr2 c := by
               dsimp only [dk6IsCore, dk6Meta] at hco ⊢
-              rwa [hmv3, hne_s _ (k_hdr_ne rfl) (k_hdr_ne rfl)] at hco
+              rwa [hmv3, hne_s _ (k_hdr_ne_add rfl) (k_hdr_ne_add rfl)] at hco
             have ⟨h1, h2⟩ := hcov_all c hc hco2; rw [haux3]
             have hm_lt : (if dk6Aux scr2 c / 2048 = 0 then m8PosMask else m8NegMask) +
                 (dk6Aux scr2 c % 2048) / 32 < 4130 := by
@@ -1490,8 +1457,8 @@ public theorem shrink_tail_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       · exact absurd ((hrj0 huiz).trans huiz.symm) hrj_ne
       · exact hrj_lt (Nat.pos_of_ne_zero fun h => huiz (BitVec.eq_of_toNat_eq h))
     have hrj_4 : rj.toNat < 4 * mv.toNat := Nat.lt_trans hrj_ui hui_4
-    have hi_u : 4224 + 41 * mv.toNat + ui.toNat < scr2.length := k_rlen 41 4 hui_4 hfit2 rfl
-    have hi_j : 4224 + 41 * mv.toNat + rj.toNat < scr2.length := k_rlen 41 4 hrj_4 hfit2 rfl
+    have hi_u : 4224 + 41 * mv.toNat + ui.toNat < scr2.length := k_reg_lt_len 41 4 hui_4 hfit2 rfl
+    have hi_j : 4224 + 41 * mv.toNat + rj.toNat < scr2.length := k_reg_lt_len 41 4 hrj_4 hfit2 rfl
     refine scr_off_swap_wp (scr_base_add_lt ho_units hi_u hlt2) (scr_base_add_lt ho_units hi_j hlt2)
       hi_u hi_j hm2 fun m3 hm3 => ?_
     have hb3a := shrink_bufOk_set_outside (idx := 4224 + 41 * mv.toNat + ui.toNat)
@@ -1508,7 +1475,10 @@ public theorem shrink_tail_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       by rw [hb3b.2.2.1, hb3a.2.2.1, hb2.2.2.1, hac1],
       by rw [hb3b.2.2.2.2, hb3a.2.2.2.2, hb2.2.2.2.2, honc1],
       by rw [hb3b.2.2.2.1, hb3a.2.2.2.1, hb2.2.2.2.1, hnc1],
-      by rw [List.getElem?_set_ne (k_hdr_ne rfl), List.getElem?_set_ne (k_hdr_ne rfl), hnu2], hs3b,
+      (by
+        rw [List.getElem?_set_ne (k_hdr_ne_add rfl),
+          List.getElem?_set_ne (k_hdr_ne_add rfl), hnu2]),
+      hs3b,
       fun hinv0 => have h := hsem2 hinv0
         dk6_inv_origSubset_of_unit_swap h.1 h.2 (by rw [hb2.2.1, Option.getD_some])
           (by rw [hnu2, Option.getD_some]; exact hui_lt)
@@ -1531,7 +1501,8 @@ public theorem shrink_tail_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     have hpres3' := hpres3; rw [hmv2', Option.getD_some] at hpres3'
     have hp3_lo : ∀ idx < 4224 + 6 * mv.toNat, scr3[idx]? = scr2[idx]? := fun idx hidx =>
       hpres3' idx (Nat.lt_of_lt_of_le hidx
-        (Nat.le_trans (k_ble 6 47 rfl) (Nat.le_trans (Nat.le_add_right _ _) hfit2))) (Or.inl hidx)
+        (Nat.le_trans (k_base_le_base 6 47 rfl)
+          (Nat.le_trans (Nat.le_add_right _ _) hfit2))) (Or.inl hidx)
     have hmv3 : scr3[fkhMaxV]? = some mv := by
       rw [hp3_lo fkhMaxV (Nat.lt_of_lt_of_le (d_true rfl) (Nat.le_add_right _ _)), hmv2']
     have honc3 : scr3[fkhOrigNc]? = some onc := by

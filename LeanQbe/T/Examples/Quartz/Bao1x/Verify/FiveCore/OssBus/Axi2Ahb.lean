@@ -10,6 +10,7 @@ import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Open-Source `axi2ahb` Bridge Quartz Model (`2,428` FF)
@@ -55,6 +56,9 @@ open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_and_eq1 bv1_and_spec bv1_eq0_eq_not_eq1
+  bv1_ne0_eq_eq1 bv1_not_ofBool bv1_ofBool_eq1 bv1_ofBool_eq_zero_bool bv1_or_eq1 bv1_or_spec
+  bv2_ne0_eq_not)
 
 public section
 
@@ -897,25 +901,10 @@ theorem qAxi2Ahb_wf : qAxi2Ahb.Wf := by
   ({ cmd := cmdNext, ctrl := ctrlNext, wr := wrNext, rd := rdNext }, axi2AhbOutSpec st)
 
 -- Shared 1-bit Boolean normalization lemmas (private, zero pub .eq_def impact)
-private theorem bv1_ne0_eq1 (x : BitVec 1) : (x != 0#1) = (x == 1#1) := by revert x; decide
-private theorem bv1_eq0_eq_not (x : BitVec 1) : (x == 0#1) = !(x == 1#1) := by revert x; decide
-private theorem bv1_and_eq1 (a b : BitVec 1) :
-    ((a &&& b) == 1#1) = ((a == 1#1) && (b == 1#1)) := by revert a b; decide
-private theorem bv1_or_eq1 (a b : BitVec 1) :
-    ((a ||| b) == 1#1) = ((a == 1#1) || (b == 1#1)) := by revert a b; decide
-private theorem bv1_ofBool_eq1 (b : Bool) : (BitVec.ofBool b == 1#1) = b := by cases b <;> rfl
-private theorem bv1_ofBool_eq0 (b : Bool) : (BitVec.ofBool b == 0#1) = !b := by cases b <;> rfl
-private theorem bv1_not_ofBool (b : Bool) : ~~~(BitVec.ofBool b) = BitVec.ofBool (!b) := by
-  cases b <;> rfl
 private theorem bv1_ofBool_eq1_id (x : BitVec 1) : BitVec.ofBool (x == 1#1) = x := by
   revert x; decide
-private theorem bv1_and_ofBool_eq (a b : BitVec 1) :
-    (a &&& b) = BitVec.ofBool ((a == 1#1) && (b == 1#1)) := by revert a b; decide
-private theorem bv1_or_ofBool_eq (a b : BitVec 1) :
-    (a ||| b) = BitVec.ofBool ((a == 1#1) || (b == 1#1)) := by revert a b; decide
 private theorem bv1_not_to_ofBool (x : BitVec 1) : ~~~x = BitVec.ofBool !(x == 1#1) := by
   revert x; decide
-private theorem bv2_ne0 (x : BitVec 2) : (x != 0#2) = !(x == 0#2) := by revert x; decide
 private theorem bv4_ne (a b : BitVec 4) : (a != b) = !(a == b) := by simp [bne]
 private theorem bv3_ne0 (x : BitVec 3) : (x != 0#3) = !(x == 0#3) := by revert x; decide
 private theorem bv5_shl_eq (p : BitVec 5) :
@@ -933,7 +922,7 @@ private theorem prgenFifo32_eq_spec (st : PrgenFifo32State) (inp : PrgenFifo32In
     QType.default, QType.defaultStruct,
     PrgenFifo32State.qtype, PrgenFifo32In.qtype,
     PrgenFifo32State.toQ, PrgenFifo32In.toQ, PrgenFifo32State.ofQ, QVec.set]
-  simp only [bv1_ne0_eq1, bv1_eq0_eq_not, bv1_and_eq1, bv1_or_eq1, bv1_ofBool_eq1,
+  simp only [bv1_ne0_eq_eq1, bv1_eq0_eq_not_eq1, bv1_and_eq1, bv1_or_eq1, bv1_ofBool_eq1,
     Bool.and_assoc, Bool.not_and]
 
 private theorem prgenFifo38_eq_spec (st : PrgenFifo38State) (inp : PrgenFifo38In) :
@@ -945,7 +934,7 @@ private theorem prgenFifo38_eq_spec (st : PrgenFifo38State) (inp : PrgenFifo38In
     QType.default, QType.defaultStruct,
     PrgenFifo38State.qtype, PrgenFifo38In.qtype,
     PrgenFifo38State.toQ, PrgenFifo38In.toQ, PrgenFifo38State.ofQ, QVec.set]
-  simp only [bv1_ne0_eq1, bv1_eq0_eq_not, bv1_and_eq1, bv1_or_eq1, bv1_ofBool_eq1,
+  simp only [bv1_ne0_eq_eq1, bv1_eq0_eq_not_eq1, bv1_and_eq1, bv1_or_eq1, bv1_ofBool_eq1,
     Bool.and_assoc, Bool.not_and]
 
 private theorem axi2AhbCmd_eq_spec (st : Axi2AhbCmdState) (inp : Axi2AhbCmdIn) :
@@ -956,15 +945,15 @@ private theorem axi2AhbCmd_eq_spec (st : Axi2AhbCmdState) (inp : Axi2AhbCmdIn) :
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     Axi2AhbCmdState.qtype, Axi2AhbCmdIn.qtype,
     Axi2AhbCmdState.toQ, Axi2AhbCmdIn.toQ, Axi2AhbCmdState.ofQ]
-  simp only [bv1_ne0_eq1, bv1_eq0_eq_not, bv1_and_eq1, bv1_or_eq1, bv1_ofBool_eq1,
-    bv2_ne0, bv3_ne0, bv4_ne, Bool.and_assoc, Bool.or_assoc]
+  simp only [bv1_ne0_eq_eq1, bv1_eq0_eq_not_eq1, bv1_and_eq1, bv1_or_eq1, bv1_ofBool_eq1,
+    bv2_ne0_eq_not, bv3_ne0, bv4_ne, Bool.and_assoc, Bool.or_assoc]
   rename_i read cmdEmpty cmdId cmdAddr cmdLen cmdSize cmdRead cmdErr
     rst awid awaddr awlen awsize awvalid arid araddr arlen arsize arvalid ahbFinish
   cases hR : (read == 1#1) <;>
     simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_true, Bool.not_false]
-  · simp only [bv1_and_ofBool_eq, bv1_or_ofBool_eq, bv1_ofBool_eq1, Bool.and_true, Bool.and_false,
+  · simp only [bv1_and_spec, bv1_or_spec, bv1_ofBool_eq1, Bool.and_true, Bool.and_false,
       Bool.false_or, Bool.not_not]
-  · simp only [bv1_and_ofBool_eq, bv1_or_ofBool_eq, bv1_ofBool_eq1, hR, Bool.and_true,
+  · simp only [bv1_and_spec, bv1_or_spec, bv1_ofBool_eq1, hR, Bool.and_true,
       Bool.and_false, Bool.false_or, Bool.not_not]
 
 private theorem axi2AhbCtrl_eq_spec (st : Axi2AhbCtrlState) (inp : Axi2AhbCtrlIn) :
@@ -975,7 +964,7 @@ private theorem axi2AhbCtrl_eq_spec (st : Axi2AhbCtrlState) (inp : Axi2AhbCtrlIn
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     Axi2AhbCtrlState.qtype, Axi2AhbCtrlIn.qtype,
     Axi2AhbCtrlState.toQ, Axi2AhbCtrlIn.toQ, Axi2AhbCtrlState.ofQ]
-  simp only [bv1_ne0_eq1, bv1_eq0_eq_not, bv1_and_eq1, bv1_or_eq1, bv1_ofBool_eq1,
+  simp only [bv1_ne0_eq_eq1, bv1_eq0_eq_not_eq1, bv1_and_eq1, bv1_or_eq1, bv1_ofBool_eq1,
     Bool.and_assoc, BitVec.zeroExtend]
   rename_i cmdCounter rdataPhase wdataPhase htrans hburst hsize hwrite haddr
     rst hready rdataReady wdataReady cmdEmpty cmdRead cmdAddr cmdLen cmdSize
@@ -1007,8 +996,8 @@ private theorem axi2AhbWrFifo_eq_spec (st : Axi2AhbWrFifoState) (inp : Axi2AhbWr
     , pop := BitVec.ofBool ((wdataPhase == 1#1) && (hready == 1#1))
     , din := wdata }
   dsimp only [QCombModule.eval, PrgenFifo32State.toQ, PrgenFifo32In.toQ] at hSub
-  simp only [bv1_ne0_eq1, bv1_eq0_eq_not, bv1_or_eq1, bv1_ofBool_eq1,
-    bv1_and_ofBool_eq, Bool.and_assoc] at hSub ⊢
+  simp only [bv1_ne0_eq_eq1, bv1_eq0_eq_not_eq1, bv1_or_eq1, bv1_ofBool_eq1,
+    bv1_and_spec, Bool.and_assoc] at hSub ⊢
   congr 1
 
 private theorem packRdFifoWord_cast_eq (a : BitVec 32) (b : BitVec 4) (c d : BitVec 1) :
@@ -1058,8 +1047,8 @@ private theorem axi2AhbRdFifo_eq_spec (st : Axi2AhbRdFifoState) (inp : Axi2AhbRd
     , din := packRdFifoWord hrdata cmdId (cmdErr ||| hresp)
         (BitVec.ofBool ((rdataPhase == 1#1) && (dataLast == 1#1))) }
   dsimp only [QCombModule.eval, PrgenFifo38State.toQ, PrgenFifo38In.toQ] at hSub
-  simp only [bv1_ne0_eq1, bv1_eq0_eq_not, bv1_or_eq1, bv1_ofBool_eq1,
-    bv1_and_ofBool_eq, bv2_ne0, Bool.and_assoc, packRdFifoWord_cast_eq] at hSub ⊢
+  simp only [bv1_ne0_eq_eq1, bv1_eq0_eq_not_eq1, bv1_or_eq1, bv1_ofBool_eq1,
+    bv1_and_spec, bv2_ne0_eq_not, Bool.and_assoc, packRdFifoWord_cast_eq] at hSub ⊢
   exact congrArg (Axi2AhbRdFifoState.mk _ _) hSub
 
 /-- Exact bit-for-bit equality between Quartz `stepAxi2Ahb` and `axi2AhbSpecStep`. -/
@@ -1104,8 +1093,8 @@ theorem stepAxi2Ahb_eq_spec (st : Axi2AhbState) (inp : Axi2AhbIn) :
     Axi2AhbCmdState.toQ, Axi2AhbCtrlState.toQ, Axi2AhbWrFifoState.toQ, Axi2AhbRdFifoState.toQ,
     Axi2AhbCmdIn.toQ, Axi2AhbCtrlIn.toQ, Axi2AhbWrFifoIn.toQ, Axi2AhbRdFifoIn.toQ,
     PrgenFifo32State.toQ, PrgenFifo38State.toQ, BitVec.zeroExtend] at h1 h2 h3 h4 ⊢
-  simp only [bv1_eq0_eq_not, bv1_ofBool_eq1, bv1_and_ofBool_eq, bv1_or_ofBool_eq,
-    bv1_not_to_ofBool, bv2_ne0] at h1 h2 h3 h4 ⊢
+  simp only [bv1_eq0_eq_not_eq1, bv1_ofBool_eq1, bv1_and_spec, bv1_or_spec,
+    bv1_not_to_ofBool, bv2_ne0_eq_not] at h1 h2 h3 h4 ⊢
   refine Prod.ext ?_ rfl
   dsimp only
   exact congr (congr (congr (congrArg Axi2AhbState.mk h1) h2) h3) h4

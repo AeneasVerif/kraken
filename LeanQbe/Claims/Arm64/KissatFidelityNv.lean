@@ -46,7 +46,7 @@ public theorem SolveBytesPostDual_def (cnfBytes : List UInt8)
       (r = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α) := Iff.rfl
 end KeyDefinitions
 
-/-- Unconditional concrete-host UNSAT execution (`ret0 = 20#64`) at exact bound `1600`. -/
+/-- Unconditional concrete-host UNSAT execution (`ret0 = 20#64`) at exact bound `1664`. -/
 theorem run_unsat :
     Eventually (armTarget.mach.step fullCert.host)
       (fun st => armTarget.mach.pc st = armInit.ra0 ∧

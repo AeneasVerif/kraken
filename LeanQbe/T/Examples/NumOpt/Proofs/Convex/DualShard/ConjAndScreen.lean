@@ -49,6 +49,11 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
 /-! ## 1. Pure Half-Line & Bound Helpers -/
 
+private theorem finSum_congr_dim {m1 m2 : Nat} (hm : m1 = m2) (f1 : Fin m1 → Rat)
+    (f2 : Fin m2 → Rat) (hall : ∀ k (h1 : k < m1) (h2 : k < m2), f1 ⟨k, h1⟩ = f2 ⟨k, h2⟩) :
+    finSum f1 = finSum f2 := by
+  subst hm; exact finSum_congr fun i => hall i.val i.isLt i.isLt
+
 private theorem halfConj_rho0_unb_neg {c bar_c a x : Rat}
     (hc : c ≤ bar_c) (hbar : bar_c ≤ 0) (ha : 0 ≤ a) (hax : a ≤ x) :
     c * x - (0 / 2) * ratSq x ≤ bar_c * a := by
@@ -99,13 +104,13 @@ private theorem decodeHiBound_of_not_nan_le {a b : BitVec 64}
   by_cases hbf : f64IsFinite b = true
   · left; exact ⟨hbf, by unfold decodeHiBound; simp [hbf], (fcmpLeaf_eq_rat_le ha hbf).mp hle⟩
   · right
-    have hexp : f64Exp b = 2047 := by
-      have h1 := f64Exp_lt b
-      have h2 : ¬(f64Exp b < 2047) := fun hlt => hbf ((f64IsFinite_iff_exp_lt b).mpr hlt)
-      omega
+    have hexp : f64Exp b = 2047 :=
+      Nat.le_antisymm (Nat.lt_succ_iff.mp (f64Exp_lt b))
+        (Nat.not_lt.mp fun hlt => hbf ((f64IsFinite_iff_exp_lt b).mpr hlt))
     have hnotLt : ¬(2047 * 2 ^ 52 < (b &&& 0x7FFFFFFFFFFFFFFF#64).toNat) := hNotNan
     rw [f64AbsBits_eq_exp_mant, hexp] at hnotLt
-    have hm0 : f64Mant b = 0 := by omega
+    have hm0 : f64Mant b = 0 :=
+      Nat.eq_zero_of_not_pos fun hp => hnotLt (Nat.lt_add_of_pos_right hp)
     have hdec := f64_toNat_decomp b; rw [hexp, hm0, Nat.add_zero] at hdec
     cases hs : f64Sign b
     · have hb : b = ivPInfBits := by
@@ -143,7 +148,7 @@ public theorem bwen_ds_half_conj_hi_wp (Γ : Env)
     ∀ xs m Q X, bwenHalfConjHiSpec xs m Q X →
       Func.wp Γ bwen_ds_half_conj_hi_body xs m Q X := by
   rintro ⟨barC, rhoJ, a, b, ⟨⟩⟩ mem Q X hQ
-  unfold Func.wp bwen_ds_half_conj_hi_body
+  dsimp only [Func.wp, bwen_ds_half_conj_hi_body]
   have hPinf : Q (ivPInfBits, ()) mem :=
     hQ ivPInfBits fun hf => by rw [f64IsFinite_pinf] at hf; cases hf
   sym =>
@@ -432,7 +437,7 @@ public theorem bwen_ds_coord_conj_hi_wp (Γ : Env)
     ∀ xs m Q X, bwenDsCoordConjHiSpec xs m Q X →
       Func.wp Γ bwen_ds_coord_conj_hi_body xs m Q X := by
   rintro ⟨probPtr, j, vLo, vHi, ⟨⟩⟩ mem Q X ⟨ps, pb, R, hm, hMeta, hjLt, hCol, hQ⟩
-  unfold Func.wp bwen_ds_coord_conj_hi_body
+  dsimp only [Func.wp, bwen_ds_coord_conj_hi_body]
   rcases hMeta with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hlpL, hlnL, hrhoL, hloL, hhiL, _, _⟩
   rcases hCol with ⟨hlpF, hlpNN, hlnF, hlnNN, hrhoF, hrhoNN, loO, hiO, hloDec, hhiDec, _⟩
   have hPinf : Q (ivPInfBits, ()) mem :=
@@ -447,16 +452,16 @@ public theorem bwen_ds_coord_conj_hi_wp (Γ : Env)
             array (t := i32) ps.pGroupKind pb.gKindWs ⋆
             array64 ps.pGroupW pb.gWws) ⋆ R) mem := hm
   clear hm
-  have glp : pb.lpWs[j.toNat]'(by omega) = pb.lpWs.getD j.toNat 0#64 :=
-    getElem_eq_getD _ 0#64 (by omega) rfl
-  have gln : pb.lnWs[j.toNat]'(by omega) = pb.lnWs.getD j.toNat 0#64 :=
-    getElem_eq_getD _ 0#64 (by omega) rfl
-  have grh : pb.rhoWs[j.toNat]'(by omega) = pb.rhoWs.getD j.toNat 0#64 :=
-    getElem_eq_getD _ 0#64 (by omega) rfl
-  have glo : pb.loWs[j.toNat]'(by omega) = pb.loWs.getD j.toNat 0#64 :=
-    getElem_eq_getD _ 0#64 (by omega) rfl
-  have ghi : pb.hiWs[j.toNat]'(by omega) = pb.hiWs.getD j.toNat 0#64 :=
-    getElem_eq_getD _ 0#64 (by omega) rfl
+  have hjLp : j.toNat < pb.lpWs.length := hlpL ▸ hjLt
+  have hjLn : j.toNat < pb.lnWs.length := hlnL ▸ hjLt
+  have hjRh : j.toNat < pb.rhoWs.length := hrhoL ▸ hjLt
+  have hjLo : j.toNat < pb.loWs.length := hloL ▸ hjLt
+  have hjHi : j.toNat < pb.hiWs.length := hhiL ▸ hjLt
+  have glp : pb.lpWs[j.toNat]'hjLp = pb.lpWs.getD j.toNat 0#64 := getElem_eq_getD _ 0#64 hjLp rfl
+  have gln : pb.lnWs[j.toNat]'hjLn = pb.lnWs.getD j.toNat 0#64 := getElem_eq_getD _ 0#64 hjLn rfl
+  have grh : pb.rhoWs[j.toNat]'hjRh = pb.rhoWs.getD j.toNat 0#64 := getElem_eq_getD _ 0#64 hjRh rfl
+  have glo : pb.loWs[j.toNat]'hjLo = pb.loWs.getD j.toNat 0#64 := getElem_eq_getD _ 0#64 hjLo rfl
+  have ghi : pb.hiWs[j.toNat]'hjHi = pb.hiWs.getD j.toNat 0#64 := getElem_eq_getD _ 0#64 hjHi rfl
   let lp := pb.lpWs.getD j.toNat 0#64; let ln := pb.lnWs.getD j.toNat 0#64
   let rj := pb.rhoWs.getD j.toNat 0#64; let lj := pb.loWs.getD j.toNat 0#64
   let hjW := pb.hiWs.getD j.toNat 0#64
@@ -555,9 +560,9 @@ public theorem bwen_ds_coord_conj_hi_wp (Γ : Env)
                         exact hQ ivQNaNBits fun hf => by rw [f64IsFinite_qnan] at hf; cases hf
                     · -- `has_pos && has_neg`: `psiP > psiN` -> `psiP`
                       tactic =>
-                        have hpge : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'(by omega)) 0#64 = true := by
+                        have hpge : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'hjHi) 0#64 = true := by
                           assumption
-                        have hnle : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega)) 0#64 = true := by
+                        have hnle : fcmpLeaf .le .d (pb.loWs[j.toNat]'hjLo) 0#64 = true := by
                           assumption
                         rw [ghi] at hpge; rw [glo] at hnle
                         have hPF := (hP hpge).1; have hNF := (hN hnle).1
@@ -567,9 +572,9 @@ public theorem bwen_ds_coord_conj_hi_wp (Γ : Env)
                           (fun _ => Rat.le_refl) (fun _ => Rat.le_of_lt hgt) hrf
                     · -- `has_pos && has_neg`: `!(psiP > psiN)` -> `psiN`
                       tactic =>
-                        have hpge : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'(by omega)) 0#64 = true := by
+                        have hpge : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'hjHi) 0#64 = true := by
                           assumption
-                        have hnle : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega)) 0#64 = true := by
+                        have hnle : fcmpLeaf .le .d (pb.loWs[j.toNat]'hjLo) 0#64 = true := by
                           assumption
                         rw [ghi] at hpge; rw [glo] at hnle
                         have hPF := (hP hpge).1; have hNF := (hN hnle).1
@@ -583,14 +588,14 @@ public theorem bwen_ds_coord_conj_hi_wp (Γ : Env)
                           (fun _ => hle) (fun _ => Rat.le_refl) hrf
                     · -- `has_pos && !has_neg` -> `psiP`
                       tactic =>
-                        have hnF : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega)) 0#64 = false := by
+                        have hnF : fcmpLeaf .le .d (pb.loWs[j.toNat]'hjLo) 0#64 = false := by
                           assumption
                         rw [glo] at hnF
                         exact hQ psiP fun hrf => hPosOk psiP hP psiN hN hvLoF hvHiF psiP
                           (fun _ => Rat.le_refl) (fun ht => by rw [hnF] at ht; cases ht) hrf
                     · -- `!has_pos` -> `psiN`
                       tactic =>
-                        have hpF : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'(by omega)) 0#64 = false := by
+                        have hpF : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'hjHi) 0#64 = false := by
                           assumption
                         rw [ghi] at hpF
                         exact hQ psiN fun hrf => hPosOk psiP hP psiN hN hvLoF hvHiF psiN
@@ -640,7 +645,7 @@ public theorem bwen_ds_coord_conj_hi_wp (Γ : Env)
                       sym =>
                         fsteps_nogrp
                         · tactic =>
-                            have hltH : fcmpLeaf .lt .d (pb.hiWs[j.toNat]'(by omega)) 0#64 =
+                            have hltH : fcmpLeaf .lt .d (pb.hiWs[j.toNat]'hjHi) 0#64 =
                               true := by assumption
                             rw [ghi] at hltH
                             rcases decodeHiBound_cases hhiDec with ⟨hhF, hhE⟩ | ⟨hpi, _⟩
@@ -658,7 +663,7 @@ public theorem bwen_ds_coord_conj_hi_wp (Γ : Env)
                               fun z hz _ => by rw [hz0]; grind⟩
                   · tactic =>
                       intro ht
-                      have hnF : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega)) 0#64 = false := by
+                      have hnF : fcmpLeaf .le .d (pb.loWs[j.toNat]'hjLo) 0#64 = false := by
                         assumption
                       rw [glo] at hnF; rw [hnF] at ht; cases ht
           clear hJ
@@ -695,7 +700,7 @@ public theorem bwen_ds_coord_conj_hi_wp (Γ : Env)
                 sym =>
                   fsteps_nogrp
                   · tactic =>
-                      have hgtL : fcmpLeaf .gt .d (pb.loWs[j.toNat]'(by omega)) 0#64 = true := by
+                      have hgtL : fcmpLeaf .gt .d (pb.loWs[j.toNat]'hjLo) 0#64 = true := by
                         assumption
                       rw [glo] at hgtL
                       rcases decodeLoBound_cases hloDec with ⟨hlF, hlE⟩ | ⟨hni, _⟩
@@ -709,7 +714,7 @@ public theorem bwen_ds_coord_conj_hi_wp (Γ : Env)
                         fun z hz _ => by rw [hz0]; exact hz⟩
             · tactic =>
                 intro ht
-                have hpF : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'(by omega)) 0#64 = false := by
+                have hpF : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'hjHi) 0#64 = false := by
                   assumption
                 rw [ghi] at hpF; rw [hpF] at ht; cases ht
 
@@ -720,7 +725,7 @@ public theorem bwen_ds_group_is_pure_wp (Γ : Env) :
     ∀ xs m Q X, bwenDsGroupIsPureSpec xs m Q X →
       Func.wp Γ bwen_ds_group_is_pure_body xs m Q X := by
   rintro ⟨probPtr, g0, g1, ⟨⟩⟩ mem Q X ⟨ps, pb, R, hm, hMeta, hg01, hg1p, hQ⟩
-  unfold Func.wp bwen_ds_group_is_pure_body
+  dsimp only [Func.wp, bwen_ds_group_is_pure_body]
   rcases hMeta with ⟨_, _, _, hpM, _, _, _, _, _, _, _, _, _, _, _, _, hrhoL, hloL, hhiL, _, _⟩
   have hmU : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
         ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
@@ -743,7 +748,7 @@ public theorem bwen_ds_group_is_pure_wp (Γ : Env) :
               P.rho k = 0 ∧ P.lo k = none ∧ P.hi k = none)
         (fun (j, ()) => g1.toNat - j.toNat)
         (fun J1 hJ1 => by sym => fsteps_nogrp; tactic =>
-          exact ⟨Nat.le_refl _, hg01, fun _ _ _ h1 h2 => by omega⟩)
+          exact ⟨Nat.le_refl _, hg01, fun _ _ _ h1 h2 => absurd h2 (Nat.not_lt.mpr h1)⟩)
         (fun J1 (j, ()) hinv1 ih1 => ?_)
       rcases hinv1 with ⟨hjLo, hjHi, hPure⟩
       sym =>
@@ -751,30 +756,37 @@ public theorem bwen_ds_group_is_pure_wp (Γ : Env) :
         all_goals ftactic => try exact hRetF
         · tactic =>
             have hjLt : j.toNat < g1.toNat := by assumption
-            have hj1 := bv64_add1_toNat j (by unfold bwenMaxDim at hpM; omega)
-            rw [hj1]; omega
+            have hj1 := bv64_add1_toNat j
+              (Nat.lt_of_le_of_lt (Nat.le_trans hjLt (Nat.le_trans hg1p hpM)) (by decide))
+            rw [hj1]; exact Nat.sub_lt_sub_left hjLt (Nat.lt_succ_self _)
         · tactic =>
             have hjLt : j.toNat < g1.toNat := by assumption
-            have hj1 := bv64_add1_toNat j (by unfold bwenMaxDim at hpM; omega)
-            refine ⟨by rw [hj1]; omega, by rw [hj1]; omega, fun P hVal k hk1 hk2 => ?_⟩
+            have hjLtP : j.toNat < ps.p.toNat := Nat.lt_of_lt_of_le hjLt hg1p
+            have hj1 := bv64_add1_toNat j
+              (Nat.lt_of_le_of_lt (Nat.le_trans hjLtP hpM) (by decide))
+            refine ⟨hj1 ▸ Nat.le_trans hjLo (Nat.le_succ _), hj1 ▸ hjLt,
+              fun P hVal k hk1 hk2 => ?_⟩
             rw [hj1] at hk2
             by_cases hkj : k.val < j.toNat
             · exact hPure P hVal k hk1 hkj
-            · have hkeq : k.val = j.toNat := by omega
+            · have hkeq : k.val = j.toNat := eq_of_lt_succ_not_lt hk2 hkj
               have hCj := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 k
-              have grh : pb.rhoWs[j.toNat]'(by omega) = pb.rhoWs.getD k.val 0#64 := by
-                rw [hkeq]; exact getElem_eq_getD _ 0#64 (by omega) rfl
-              have glo : pb.loWs[j.toNat]'(by omega) = pb.loWs.getD k.val 0#64 := by
-                rw [hkeq]; exact getElem_eq_getD _ 0#64 (by omega) rfl
-              have ghi : pb.hiWs[j.toNat]'(by omega) = pb.hiWs.getD k.val 0#64 := by
-                rw [hkeq]; exact getElem_eq_getD _ 0#64 (by omega) rfl
+              have hjRh : j.toNat < pb.rhoWs.length := hrhoL ▸ hjLtP
+              have hjLoW : j.toNat < pb.loWs.length := hloL ▸ hjLtP
+              have hjHiW : j.toNat < pb.hiWs.length := hhiL ▸ hjLtP
+              have grh : pb.rhoWs[j.toNat]'hjRh = pb.rhoWs.getD k.val 0#64 :=
+                getElem_eq_getD _ 0#64 hjRh hkeq.symm
+              have glo : pb.loWs[j.toNat]'hjLoW = pb.loWs.getD k.val 0#64 :=
+                getElem_eq_getD _ 0#64 hjLoW hkeq.symm
+              have ghi : pb.hiWs[j.toNat]'hjHiW = pb.hiWs.getD k.val 0#64 :=
+                getElem_eq_getD _ 0#64 hjHiW hkeq.symm
               have hrho0 : P.rho k = 0 := by
                 rw [← hCj.2.2.2.2.2.1]
                 by_cases h0 : f64ValRat (pb.rhoWs.getD k.val 0#64) = 0
                 · exact h0
                 · exfalso
                   have hne := (fcmpLeaf_ne_zero_iff hCj.2.2.2.2.1).mpr h0
-                  have hf : fcmpLeaf .ne .d (pb.rhoWs[j.toNat]'(by omega)) 0#64 = false := by
+                  have hf : fcmpLeaf .ne .d (pb.rhoWs[j.toNat]'hjRh) 0#64 = false := by
                     assumption
                   rw [grh] at hf; exact Bool.false_ne_true (hf.symm.trans hne)
               have hloN : P.lo k = none := by
@@ -787,8 +799,11 @@ public theorem bwen_ds_group_is_pure_wp (Γ : Env) :
                 · exact hne
               exact ⟨hrho0, hloN, hhiN⟩
         · tactic =>
-            have hjEq : j.toNat = g1.toNat := by omega
-            exact hQ true fun _ P hVal k hk1 hk2 => hPure P hVal k hk1 (by omega)
+            have hjEq : j.toNat = g1.toNat := by
+              first
+              | exact Nat.le_antisymm hjHi (by assumption)
+              | exact Nat.le_antisymm hjHi (Nat.not_lt.mp (by assumption))
+            exact hQ true fun _ P hVal k hk1 hk2 => hPure P hVal k hk1 (hjEq.symm ▸ hk2)
 
 public theorem bwen_ds_screen_coord_bwen_wp (Γ : Env)
     (hAddLo : Γ.Has "f64_add_lo" f64AddLoSpec)
@@ -799,7 +814,7 @@ public theorem bwen_ds_screen_coord_bwen_wp (Γ : Env)
     ∀ xs m Q X, bwenDsScreenCoordBwenSpec xs m Q X →
       Func.wp Γ bwen_ds_screen_coord_bwen_body xs m Q X := by
   rintro ⟨probPtr, j, vLo, vHi, cnHi, outPtr, ⟨⟩⟩ mem Q X ⟨ps, pb, out0, R, hm, hMeta, hjLt, hQ⟩
-  unfold Func.wp bwen_ds_screen_coord_bwen_body
+  dsimp only [Func.wp, bwen_ds_screen_coord_bwen_body]
   rcases hMeta with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hlpL, hlnL, hrhoL, hloL, hhiL, _, _⟩
   have hmU : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
         ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
@@ -892,9 +907,9 @@ public theorem bwen_ds_bwen_col_finish_wp (Γ : Env)
   rintro ⟨probPtr, j, s, a2, thetaPtr, outPtr, ⟨⟩⟩ mem Q X
     ⟨ps, pb, thetaWs, out0, ab, R, hm, hMeta, hCtx, hjLt, hCol, hColX, hCacheL, hScrL,
      ⟨hsF, ha2F, ha2NN, hSerr, hXerr⟩, hQ⟩
-  unfold Func.wp bwen_ds_bwen_col_finish_body
+  dsimp only [Func.wp, bwen_ds_bwen_col_finish_body]
   have hPnM : ps.n.toNat ≤ bwenMaxDim := hMeta.2.1
-  have hn58 : ps.n.toNat < 2 ^ 58 := by unfold bwenMaxDim at hPnM; omega
+  have hn58 : ps.n.toNat < 2 ^ 58 := Nat.lt_of_le_of_lt hPnM (by decide)
   have hthL : thetaWs.length = ps.n.toNat := hCtx.1
   -- Step 1: call `bwen_ds_enclose_col(s, a2, out)`
   sym =>
@@ -1093,12 +1108,13 @@ public theorem bwen_ds_bwen_col_finish_wp (Γ : Env)
                   · -- `!iv_is_finite(cj1)` -> fallback `iv_dot_f64` + `bwen_ds_coord_conj_hi`
                     ftactic =>
                       have hcolL : ((pb.xWs.drop (j.toNat * ps.n.toNat)).take ps.n.toNat).length =
-                        ps.n.toNat := by
+                          ps.n.toNat := by
                         have hxL := hMeta.2.2.2.2.2.2.2.2.2.2.2.2.1
-                        have h1 : (j.toNat + 1) * ps.n.toNat ≤ ps.p.toNat * ps.n.toNat :=
-                          Nat.mul_le_mul_right ps.n.toNat (by omega)
-                        rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm ps.p.toNat] at h1
-                        simp [List.length_take, List.length_drop]; omega
+                        have h1 : j.toNat * ps.n.toNat + ps.n.toNat ≤ pb.xWs.length := by
+                          rw [hxL, Nat.mul_comm j.toNat, ← Nat.mul_succ]
+                          exact Nat.mul_le_mul_left _ hjLt
+                        exact List.length_take_of_le
+                          (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' h1)
                       have hmP : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos,
                           ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind,
                             ps.pGroupW] ⋆
@@ -1232,14 +1248,7 @@ public theorem bwen_ds_bwen_col_finish_wp (Γ : Env)
                                         P.xtVec (fun i =>
                                           f64ValRat (thetaWs.getD i.val 0#64)) ⟨j.toNat, hj⟩ := by
                                       unfold dot UnifiedProb.xtVec UnifiedProb.col
-                                      have hEqFn : ∀ {m1 m2 : Nat} (hm : m1 = m2) (f1 : Fin m1 →
-                                        Rat) (f2 : Fin m2 → Rat),
-                                          (∀ k (h1 : k < m1) (h2 : k < m2),
-                                            f1 ⟨k, h1⟩ = f2 ⟨k, h2⟩) →
-                                          finSum f1 = finSum f2 := by
-                                        intro m1 m2 hm f1 f2 hall; subst hm
-                                        exact finSum_congr fun i => hall i.val i.isLt i.isLt
-                                      refine hEqFn hPn _ _ fun k hk1 hk2 => ?_
+                                      refine finSum_congr_dim hPn _ _ fun k _ hk2 => ?_
                                       have h1 :
                                         ((pb.xWs.drop (j.toNat * ps.n.toNat)).take ps.n.toNat).getD
                                           k 0#64 =
@@ -1297,13 +1306,7 @@ public theorem bwen_ds_bwen_col_finish_wp (Γ : Env)
                         (fun i : Fin ps.n.toNat => f64ValRat (thetaWs.getD i.val 0#64)) =
                         P.xtVec (fun i => f64ValRat (thetaWs.getD i.val 0#64)) ⟨j.toNat, hj⟩ := by
                       unfold dot UnifiedProb.xtVec UnifiedProb.col
-                      have hEqFn : ∀ {m1 m2 : Nat} (hm : m1 = m2) (f1 : Fin m1 → Rat) (f2 : Fin m2 →
-                        Rat),
-                          (∀ k (h1 : k < m1) (h2 : k < m2), f1 ⟨k, h1⟩ = f2 ⟨k, h2⟩) →
-                          finSum f1 = finSum f2 := by
-                        intro m1 m2 hm f1 f2 hall; subst hm
-                        exact finSum_congr fun i => hall i.val i.isLt i.isLt
-                      exact hEqFn hPn _ _ fun k _ hk2 => by
+                      exact finSum_congr_dim hPn _ _ fun k _ hk2 => by
                         dsimp only; rw [hPn, (hX ⟨k, hk2⟩ ⟨j.toNat, hj⟩).2]
                     dsimp only at hEnc
                     rw [hdotEq] at hEnc

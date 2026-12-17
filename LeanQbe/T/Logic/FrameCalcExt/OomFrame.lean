@@ -636,7 +636,7 @@ meta section
 open Lean Meta Elab Tactic
 
 /-- Check whether `e` is a separating conjunction `P ⋆ Q`, returning `(P, Q)`. -/
-private def matchSep? (e : Lean.Expr) : Option (Lean.Expr × Lean.Expr) :=
+public def matchSep? (e : Lean.Expr) : Option (Lean.Expr × Lean.Expr) :=
   let e := e.cleanupAnnotations
   if e.isAppOf ``Std.ExtHashMap.sep then
     let args := e.getAppArgs
@@ -646,7 +646,7 @@ private def matchSep? (e : Lean.Expr) : Option (Lean.Expr × Lean.Expr) :=
   else
     none
 
-private def mem64Type : Lean.Expr :=
+public def mem64Type : Lean.Expr :=
   mkApp (mkConst ``Mem) (mkNatLit 64)
 
 private def mkSep64 (P Q : Lean.Expr) : MetaM Lean.Expr :=

@@ -123,40 +123,41 @@ public theorem bv64_idx32_pp (p idx : BitVec 64) (n : Nat) (h : idx.toNat = n) :
     p + idx * (32 : BitVec 64) = p + BitVec.ofNat 64 (32 * n) := by rw [bv64_mul32_pp, h]
 public theorem bv64_idx64_pp (p idx : BitVec 64) (n : Nat) (h : idx.toNat = n) :
     p + idx * (64 : BitVec 64) = p + BitVec.ofNat 64 (64 * n) := by rw [bv64_mul64_pp, h]
-public theorem bv64_ofInt_toInt_pp {v : Int} (hv : profInI64Range v) :
+public theorem bv64_ofInt_toInt_pp {v : Int} (hv : profProdInI64Range v) :
     (BitVec.ofInt 64 v).toInt = v := by
-  rw [BitVec.toInt_ofInt, Int.bmod_def]; unfold profInI64Range at hv; omega
-private theorem bv64_toInt_inRange_pp (x : BitVec 64) : profInI64Range x.toInt :=
+  rw [BitVec.toInt_ofInt, Int.bmod_def]; unfold profProdInI64Range at hv; omega
+private theorem bv64_toInt_inRange_pp (x : BitVec 64) : profProdInI64Range x.toInt :=
   ⟨x.le_toInt, x.toInt_lt⟩
-private theorem bv64_ofInt_toNat_int_pp {v : Int} (hv : profInI64Range v) :
+private theorem bv64_ofInt_toNat_int_pp {v : Int} (hv : profProdInI64Range v) :
     ((BitVec.ofInt 64 v).toNat : Int) = if 0 ≤ v then v else v + 2 ^ 64 := by
   have h1 := bv64_ofInt_toInt_pp hv; rw [BitVec.toInt_eq_toNat_cond] at h1
-  have hlt := (BitVec.ofInt 64 v).isLt; unfold profInI64Range at hv; split at h1 <;> split <;> omega
+  have hlt := (BitVec.ofInt 64 v).isLt; unfold profProdInI64Range at hv
+  split at h1 <;> split <;> omega
 public theorem bv64_ofInt_eq_iff_pp {a b : Int}
-    (ha : profInI64Range a) (hb : profInI64Range b) :
+    (ha : profProdInI64Range a) (hb : profProdInI64Range b) :
     BitVec.ofInt 64 a = BitVec.ofInt 64 b ↔ a = b :=
   ⟨fun h => by have hi := congrArg BitVec.toInt h; rwa [bv64_ofInt_toInt_pp ha,
      bv64_ofInt_toInt_pp hb] at hi, fun h => by subst h; rfl⟩
-public theorem bv64_ofInt_eq_zero_iff_pp {v : Int} (hv : profInI64Range v) :
+public theorem bv64_ofInt_eq_zero_iff_pp {v : Int} (hv : profProdInI64Range v) :
     BitVec.ofInt 64 v = 0#64 ↔ v = 0 :=
-  bv64_ofInt_eq_iff_pp (b := 0) hv (by unfold profInI64Range; omega)
+  bv64_ofInt_eq_iff_pp (b := 0) hv (by unfold profProdInI64Range; omega)
 public theorem bv64_ofInt_slt_true_iff_pp {a b : Int}
-    (ha : profInI64Range a) (hb : profInI64Range b) :
+    (ha : profProdInI64Range a) (hb : profProdInI64Range b) :
     (BitVec.ofInt 64 a).slt (BitVec.ofInt 64 b) = true ↔ a < b := by
   rw [BitVec.slt_iff_toInt_lt, bv64_ofInt_toInt_pp ha, bv64_ofInt_toInt_pp hb]
 public theorem bv64_ofInt_slt_false_iff_pp {a b : Int}
-    (ha : profInI64Range a) (hb : profInI64Range b) :
+    (ha : profProdInI64Range a) (hb : profProdInI64Range b) :
     (BitVec.ofInt 64 a).slt (BitVec.ofInt 64 b) = false ↔ b ≤ a := by
   have h := bv64_ofInt_slt_true_iff_pp ha hb
   cases hcmp : (BitVec.ofInt 64 a).slt (BitVec.ofInt 64 b)
   · simp only [hcmp, Bool.false_eq_true, false_iff] at h; exact ⟨fun _ => by omega, fun _ => rfl⟩
   · simp only [hcmp, true_iff] at h; exact ⟨fun hf => (by cases hf), fun _ => by omega⟩
 public theorem bv64_ofInt_sle_true_iff_pp {a b : Int}
-    (ha : profInI64Range a) (hb : profInI64Range b) :
+    (ha : profProdInI64Range a) (hb : profProdInI64Range b) :
     (BitVec.ofInt 64 a).sle (BitVec.ofInt 64 b) = true ↔ a ≤ b := by
   rw [BitVec.sle_iff_toInt_le, bv64_ofInt_toInt_pp ha, bv64_ofInt_toInt_pp hb]
 public theorem bv64_ofInt_sle_false_iff_pp {a b : Int}
-    (ha : profInI64Range a) (hb : profInI64Range b) :
+    (ha : profProdInI64Range a) (hb : profProdInI64Range b) :
     (BitVec.ofInt 64 a).sle (BitVec.ofInt 64 b) = false ↔ b < a := by
   have h := bv64_ofInt_sle_true_iff_pp ha hb
   cases hcmp : (BitVec.ofInt 64 a).sle (BitVec.ofInt 64 b)
@@ -165,25 +166,23 @@ public theorem bv64_ofInt_sle_false_iff_pp {a b : Int}
 public theorem bv64_neg_ofInt_pp (a : Int) : -(BitVec.ofInt 64 a) = BitVec.ofInt 64 (-a) := by
   apply BitVec.eq_of_toInt_eq; rw [BitVec.toInt_neg, BitVec.toInt_ofInt, BitVec.toInt_ofInt]
   simp only [Int.bmod_def]; omega
-public theorem bv64_ofInt_mul_pp (a b : Int) :
-    BitVec.ofInt 64 a * BitVec.ofInt 64 b = BitVec.ofInt 64 (a * b) :=
-  (BitVec.ofInt_mul (n := 64) (x := a) (y := b)).symm
+public theorem bv64_ofInt_mul_pp (a b : Int) : BitVec.ofInt 64 a * BitVec.ofInt 64 b =
+    BitVec.ofInt 64 (a * b) := (BitVec.ofInt_mul (n := 64) (x := a) (y := b)).symm
 public theorem bv64_ofInt_add_pp (a b : Int) :
     BitVec.ofInt 64 a + BitVec.ofInt 64 b = BitVec.ofInt 64 (a + b) := by
-  apply BitVec.eq_of_toInt_eq
-  rw [BitVec.toInt_add, BitVec.toInt_ofInt, BitVec.toInt_ofInt, BitVec.toInt_ofInt]
-  simp only [Int.bmod_def]; omega
+  apply BitVec.eq_of_toInt_eq; rw [BitVec.toInt_add, BitVec.toInt_ofInt, BitVec.toInt_ofInt,
+    BitVec.toInt_ofInt]; simp only [Int.bmod_def]; omega
 public theorem bv64_ofInt_sub_pp (a b : Int) :
     BitVec.ofInt 64 a - BitVec.ofInt 64 b = BitVec.ofInt 64 (a - b) := by
-  apply BitVec.eq_of_toInt_eq
-  rw [BitVec.toInt_sub, BitVec.toInt_ofInt, BitVec.toInt_ofInt, BitVec.toInt_ofInt]
-  simp only [Int.bmod_def]; omega
+  apply BitVec.eq_of_toInt_eq; rw [BitVec.toInt_sub, BitVec.toInt_ofInt, BitVec.toInt_ofInt,
+    BitVec.toInt_ofInt]; simp only [Int.bmod_def]; omega
 private theorem bv64_zero_sub_ofInt_pp (a : Int) :
     0#64 - BitVec.ofInt 64 a = BitVec.ofInt 64 (-a) := by
   change BitVec.ofInt 64 0 - BitVec.ofInt 64 a = _; rw [bv64_ofInt_sub_pp]; simp
-private theorem bv64_shift_le_iff_pp {v : Int} (hv : profInI64Range v) {B : Nat} (hB : B < 2 ^ 60) :
+private theorem bv64_shift_le_iff_pp {v : Int} (hv : profProdInI64Range v)
+    {B : Nat} (hB : B < 2 ^ 60) :
     ((BitVec.ofInt 64 v).toNat + B) % 2 ^ 64 ≤ 2 * B ↔ (-(B : Int) ≤ v ∧ v ≤ (B : Int)) := by
-  have h := bv64_ofInt_toNat_int_pp hv; unfold profInI64Range at hv; split at h
+  have h := bv64_ofInt_toNat_int_pp hv; unfold profProdInI64Range at hv; split at h
   · have hnat : (BitVec.ofInt 64 v).toNat = v.toNat := by omega
     rw [Nat.mod_eq_of_lt (by omega)]; omega
   · have hsum : (BitVec.ofInt 64 v).toNat + B = if (-(B : Int) ≤ v) then (v + (B : Int)).toNat +
@@ -191,11 +190,11 @@ private theorem bv64_shift_le_iff_pp {v : Int} (hv : profInI64Range v) {B : Nat}
     rw [hsum]; split
     · rw [Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]; omega
     · rw [Nat.mod_eq_of_lt (by omega)]; omega
-public theorem bv64_coord_ok_pp {v : Int} (hv : profInI64Range v)
+public theorem bv64_coord_ok_pp {v : Int} (hv : profProdInI64Range v)
     (h : ((BitVec.ofInt 64 v).toNat + BitVec.toNat (262144 : BitVec 64)) % 2 ^ 64 ≤
       BitVec.toNat (524288 : BitVec 64)) : profCoordOk v :=
   (bv64_shift_le_iff_pp hv (B := 262144) (by omega)).mp h
-public theorem bv64_coord_fail_pp {v : Int} (hv : profInI64Range v)
+public theorem bv64_coord_fail_pp {v : Int} (hv : profProdInI64Range v)
     (h : BitVec.toNat (524288 : BitVec 64) <
       ((BitVec.ofInt 64 v).toNat + BitVec.toNat (262144 : BitVec 64)) % 2 ^ 64) :
     ¬ profCoordOk v := fun hb => by
@@ -211,7 +210,7 @@ public theorem bv64_or_eq_zero_iff_pp (x y : BitVec 64) :
       simp only [BitVec.getElem_or, BitVec.getElem_zero, Bool.or_eq_false_iff] at h1 ⊢; exact h1.2⟩,
    fun ⟨hx, hy⟩ => by rw [hx, hy]; rfl⟩
 private theorem bv64_sub_eq_zero_iff_pp {a b : Int}
-    (ha : profInI64Range a) (hb : profInI64Range b) :
+    (ha : profProdInI64Range a) (hb : profProdInI64Range b) :
     BitVec.ofInt 64 b - BitVec.ofInt 64 a = 0#64 ↔ a = b :=
   ⟨fun h => ((bv64_ofInt_eq_iff_pp hb ha).mp (by
       have h1 := congrArg (· + BitVec.ofInt 64 a) h
@@ -302,7 +301,8 @@ public theorem store_array64_8_pp {p : BitVec 64} (w0 w1 w2 w3 w4 w5 w6 w7 : Bit
     obtain ⟨ok7, m8⟩ := store_cell64 w7 (fperm% m7 : (cell64 (p + 56#64) a7 ⋆ _) _)
     exact ⟨ok0, ok1, ok2, ok3, ok4, ok5, ok6, ok7, ⟨_, (fperm% m7 : (_ ⋆ R) _)⟩, fperm% m8⟩
 public theorem vert3_store_raw {p : BitVec 64} (w0 w1 w2 w3 : BitVec 64) (v : ProfVert3Model)
-    (hIn : profInI64Range v.x ∧ profInI64Range v.y ∧ profInI64Range v.z ∧ profInI64Range v.w)
+    (hIn : profProdInI64Range v.x ∧ profProdInI64Range v.y ∧
+      profProdInI64Range v.z ∧ profProdInI64Range v.w)
     (hw : [w0, w1, w2, w3] = [BitVec.ofInt 64 v.x, BitVec.ofInt 64 v.y,
       BitVec.ofInt 64 v.z, BitVec.ofInt 64 v.w])
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (ProfVert3Slot p ⋆ R) m) :
@@ -315,8 +315,9 @@ public theorem vert3_store_raw {p : BitVec 64} (w0 w1 w2 w3 : BitVec 64) (v : Pr
     hA'⟩, hB'⟩⟩
 public theorem surf_store_raw {p : BitVec 64} (w0 w1 w2 w3 w4 w5 w6 w7 : BitVec 64)
     (sf : ProfSurfModel)
-    (hIn : sf.kind < 2 ^ 64 ∧ profInI64Range sf.p0 ∧ profInI64Range sf.p1 ∧ profInI64Range sf.p2 ∧
-      profInI64Range sf.p3 ∧ profInI64Range sf.orient ∧ sf.tag0 < 2 ^ 64 ∧ sf.tag1 < 2 ^ 64)
+    (hIn : sf.kind < 2 ^ 64 ∧ profProdInI64Range sf.p0 ∧ profProdInI64Range sf.p1 ∧
+      profProdInI64Range sf.p2 ∧ profProdInI64Range sf.p3 ∧ profProdInI64Range sf.orient ∧
+      sf.tag0 < 2 ^ 64 ∧ sf.tag1 < 2 ^ 64)
     (hw : [w0, w1, w2, w3, w4, w5, w6, w7] = [BitVec.ofNat 64 sf.kind, BitVec.ofInt 64 sf.p0,
       BitVec.ofInt 64 sf.p1, BitVec.ofInt 64 sf.p2, BitVec.ofInt 64 sf.p3,
       BitVec.ofInt 64 sf.orient, BitVec.ofNat 64 sf.tag0, BitVec.ofNat 64 sf.tag1])
@@ -366,7 +367,7 @@ public theorem he_store_raw {p : BitVec 64} (w0 w1 w2 w3 w4 w5 w6 w7 : BitVec 64
 public theorem counts_store_raw {p : BitVec 64} (w0 w1 w2 w3 w4 w5 w6 w7 : BitVec 64)
     (c : ProfCountsModel)
     (hIn : c.nVerts < 2 ^ 64 ∧ c.nSurfs < 2 ^ 64 ∧ c.nFaces < 2 ^ 64 ∧ c.nHes < 2 ^ 64 ∧
-      c.nRings < 2 ^ 64 ∧ profInI64Range c.euler ∧ c.nEdges < 2 ^ 64 ∧ c.pad < 2 ^ 64)
+      c.nRings < 2 ^ 64 ∧ profProdInI64Range c.euler ∧ c.nEdges < 2 ^ 64 ∧ c.pad < 2 ^ 64)
     (hw : [w0, w1, w2, w3, w4, w5, w6, w7] = [BitVec.ofNat 64 c.nVerts, BitVec.ofNat 64 c.nSurfs,
       BitVec.ofNat 64 c.nFaces, BitVec.ofNat 64 c.nHes, BitVec.ofNat 64 c.nRings,
       BitVec.ofInt 64 c.euler, BitVec.ofNat 64 c.nEdges, BitVec.ofNat 64 c.pad])
@@ -447,7 +448,7 @@ public theorem brep_prof_check_seg_2d_wp (Γ : Env) :
   have hkN := bv64_ofNat_toNat_pp hk64
   have h1N : BitVec.toNat (1 : BitVec 64) = 1 := rfl
   have h2N : BitVec.toNat (2 : BitVec 64) = 2 := rfl
-  have h0r : profInI64Range 0 := by unfold profInI64Range; omega
+  have h0r : profProdInI64Range 0 := by unfold profProdInI64Range; omega
   unfold Func.wp brep_prof_check_seg_2d_body
   sym =>
     fsteps_nogrp
@@ -570,10 +571,10 @@ public theorem brep_prof_check_seg_2d_wp (Γ : Env) :
           · intro J2 hJ2
             have hr0b := profSqDist2D_bounds hx0b hy0b hcxb hcyb
             have hr1b := profSqDist2D_bounds hx1b hy1b hcxb hcyb
-            have hr0R : profInI64Range (profSqDist2D s.x0 s.y0 s.cx s.cy) := by
-              unfold profInI64Range profCoordBound at *; omega
-            have hr1R : profInI64Range (profSqDist2D s.x1 s.y1 s.cx s.cy) := by
-              unfold profInI64Range profCoordBound at *; omega
+            have hr0R : profProdInI64Range (profSqDist2D s.x0 s.y0 s.cx s.cy) := by
+              unfold profProdInI64Range profCoordBound at *; omega
+            have hr1R : profProdInI64Range (profSqDist2D s.x1 s.y1 s.cx s.cy) := by
+              unfold profProdInI64Range profCoordBound at *; omega
             have hR0Eq : (BitVec.ofInt 64 s.x0 - BitVec.ofInt 64 s.cx) *
                 (BitVec.ofInt 64 s.x0 - BitVec.ofInt 64 s.cx) +
                 (BitVec.ofInt 64 s.y0 - BitVec.ofInt 64 s.cy) *
@@ -632,9 +633,9 @@ public theorem brep_prof_check_revolve_params_wp (Γ : Env) :
   have hfN := bv64_ofNat_toNat_pp hf64; have hqN := bv64_ofNat_toNat_pp hq64
   have h1N : BitVec.toNat (1 : BitVec 64) = 1 := rfl
   have h3N : BitVec.toNat (3 : BitVec 64) = 3 := rfl
-  have h0r : profInI64Range 0 := by unfold profInI64Range; omega
-  have h1r : profInI64Range 1 := by unfold profInI64Range; omega
-  have hDr : profInI64Range 16384 := by unfold profInI64Range; omega
+  have h0r : profProdInI64Range 0 := by unfold profProdInI64Range; omega
+  have h1r : profProdInI64Range 1 := by unfold profProdInI64Range; omega
+  have hDr : profProdInI64Range 16384 := by unfold profProdInI64Range; omega
   unfold Func.wp brep_prof_check_revolve_params_body
   sym =>
     ftactic => apply wp_load64_pp lf
@@ -724,9 +725,9 @@ public theorem brep_prof_revolve_station_xy_wp (Γ : Env) :
   have hVBnd := profRevStationVert_bounds hRevWf hr0 hrB hzOk (k := kBv.toNat)
   dsimp only at hVBnd
   let stV := profRevStationVert rev kBv.toNat rBv.toInt zBv.toInt
-  have hVIn : profInI64Range stV.x ∧ profInI64Range stV.y ∧
-      profInI64Range stV.z ∧ profInI64Range stV.w := by
-    dsimp only [stV]; unfold profInI64Range; omega
+  have hVIn : profProdInI64Range stV.x ∧ profProdInI64Range stV.y ∧
+      profProdInI64Range stV.z ∧ profProdInI64Range stV.w := by
+    dsimp only [stV]; unfold profProdInI64Range; omega
   unfold Func.wp brep_prof_revolve_station_xy_body
   sym =>
     fsteps_nogrp
@@ -922,37 +923,38 @@ public theorem brep_prof_revolve_classify_seg_wp (Γ : Env) :
     ⟨hk64, hx0r, hy0r, hx1r, hy1r, hcxr, hcyr, he64, lk, lx0, ly0, lx1, ly1, lcx, lcy, le⟩
   have hkN := bv64_ofNat_toNat_pp hk64
   rcases hWf with ⟨_, hx0b, hy0b, hx1b, hy1b, hcxb, hcyb, _, _, _⟩
-  have hSfIn : (profRevClassifySeg s).kind < 2 ^ 64 ∧ profInI64Range (profRevClassifySeg s).p0 ∧
-      profInI64Range (profRevClassifySeg s).p1 ∧ profInI64Range (profRevClassifySeg s).p2 ∧
-      profInI64Range (profRevClassifySeg s).p3 ∧ profInI64Range (profRevClassifySeg s).orient ∧
+  have hSfIn : (profRevClassifySeg s).kind < 2 ^ 64 ∧ profProdInI64Range (profRevClassifySeg s).p0 ∧
+      profProdInI64Range (profRevClassifySeg s).p1 ∧ profProdInI64Range (profRevClassifySeg s).p2 ∧
+      profProdInI64Range (profRevClassifySeg s).p3 ∧
+      profProdInI64Range (profRevClassifySeg s).orient ∧
       (profRevClassifySeg s).tag0 < 2 ^ 64 ∧ (profRevClassifySeg s).tag1 < 2 ^ 64 := by
     have hsq := profSqDist2D_bounds hx0b hy0b hcxb hcyb
     have h0c : profCoordOk 0 := by unfold profCoordOk profCoordBound; omega
-    have hrx := profSqDist2D_bounds hx0b h0c h0c h0c
-    unfold profSqDist2D at hrx; simp only [Int.sub_zero, Int.mul_zero, Int.add_zero] at hrx
+    have hrx := profSqDist2D_bounds hx0b h0c h0c h0c; unfold profSqDist2D at hrx
+    simp only [Int.sub_zero, Int.mul_zero, Int.add_zero] at hrx
     unfold profCoordOk profCoordBound at hx0b hy0b hx1b hy1b hcxb hcyb
     unfold profCoordBound profSqDist2D at hsq; unfold profCoordBound at hrx
     by_cases hk0 : s.kind = 0
     · by_cases hy01 : s.y0 = s.y1
-      · simp only [profRevClassifySeg, hk0, hy01, ite_true, profInI64Range,
+      · simp only [profRevClassifySeg, hk0, hy01, ite_true, profProdInI64Range,
           profSurfPlane, profTagWall]
         refine ⟨by omega, by omega, by omega, by split <;> omega, by split <;> omega, by omega,
           by omega, he64⟩
       · by_cases hx01 : s.x0 = s.x1
-        · simp only [profRevClassifySeg, hk0, hy01, hx01, ite_true, ite_false, profInI64Range,
+        · simp only [profRevClassifySeg, hk0, hy01, hx01, ite_true, ite_false, profProdInI64Range,
             profSurfCylinder, profTagWall]; rw [hx01] at hrx
           exact ⟨by omega, by omega, by omega, by omega, by omega,
             by split <;> omega, by omega, he64⟩
-        · simp only [profRevClassifySeg, hk0, hy01, hx01, ite_true, ite_false, profInI64Range,
+        · simp only [profRevClassifySeg, hk0, hy01, hx01, ite_true, ite_false, profProdInI64Range,
             profSurfCone, profTagWall]
           exact ⟨by omega, by omega, by omega, by omega, by omega,
             by split <;> omega, by omega, he64⟩
     · by_cases hcx0 : s.cx = 0
-      · simp only [profRevClassifySeg, hk0, hcx0, ite_true, ite_false, profInI64Range,
+      · simp only [profRevClassifySeg, hk0, hcx0, ite_true, ite_false, profProdInI64Range,
           profSurfSphere, profTagWall, profSqDist2D]; rw [hcx0] at hsq
         exact ⟨by omega, by omega, by omega, by omega, by omega,
           by split <;> omega, by omega, he64⟩
-      · simp only [profRevClassifySeg, hk0, hcx0, ite_false, profInI64Range, profSurfTorus,
+      · simp only [profRevClassifySeg, hk0, hcx0, ite_false, profProdInI64Range, profSurfTorus,
           profTagWall, profSqDist2D]
         exact ⟨by omega, by omega, by omega, by omega, by omega,
           by split <;> omega, by omega, he64⟩
@@ -1366,7 +1368,7 @@ public theorem brep_prof_check_loop_2d_wp (Γ : Env)
   have h0N : (0 : BitVec 64).toNat = 0 := rfl; have h1N : (1 : BitVec 64).toNat = 1 := rfl
   have h2N : (2 : BitVec 64).toNat = 2 := rfl; have h3N : (3 : BitVec 64).toNat = 3 := rfl
   have hMaxN : BitVec.toNat (65536 : BitVec 64) = profMaxSegs := rfl
-  have h0r : profInI64Range 0 := by unfold profInI64Range; omega
+  have h0r : profProdInI64Range 0 := by unfold profProdInI64Range; omega
   unfold Func.wp brep_prof_check_loop_2d_body
   sym =>
     fsteps_nogrp
@@ -1592,12 +1594,13 @@ public theorem brep_prof_check_loop_2d_wp (Γ : Env)
                     fun k hk =>
                       let w := (hPreOk k hk).1
                       ⟨w.2.1, w.2.2.1, w.2.2.2.1, w.2.2.2.2.1⟩
-                  have hAreaR : profInI64Range (profLoopArea2 segs lp.segStart lp.segCount) := by
-                    unfold profInI64Range profLoopArea2 profCoordBound profMaxSegs at *
+                  have hAreaR :
+                      profProdInI64Range (profLoopArea2 segs lp.segStart lp.segCount) := by
+                    unfold profProdInI64Range profLoopArea2 profCoordBound profMaxSegs at *
                     have hle : lp.segCount ≤ 65536 := by omega
                     have hm1 : (lp.segCount : Int) * (2 * 262144 * 262144) ≤
-                        65536 * (2 * 262144 * 262144) := by
-                      exact Int.mul_le_mul_of_nonneg_right (by omega) (by decide)
+                        65536 * (2 * 262144 * 262144) :=
+                      Int.mul_le_mul_of_nonneg_right (by omega) (by decide)
                     omega
                   have hAreaEq' : area2Bv =
                       BitVec.ofInt 64 (profLoopArea2 segs lp.segStart lp.segCount) := hAreaEq
@@ -2295,31 +2298,31 @@ public theorem profLoop_kind_arc {s : ProfSegModel}
   ⟨fun h => by simp only [show s.kind ≠ 0 from fun hk0 => h (by simp [hk0]), ite_false]; rfl,
    fun h => by have hk0 : s.kind = 0 := by have := congrArg BitVec.toNat h; rwa [hkN] at this
                simp only [hk0, ite_true]; rfl⟩
-public theorem profRevSegHeCnt_bv_0 {s : ProfSegModel} (hx0 : profInI64Range s.x0)
-    (hx1 : profInI64Range s.x1) (h : (BitVec.ofInt 64 s.x0 ||| BitVec.ofInt 64 s.x1) = 0#64) :
+public theorem profRevSegHeCnt_bv_0 {s : ProfSegModel} (hx0 : profProdInI64Range s.x0)
+    (hx1 : profProdInI64Range s.x1) (h : (BitVec.ofInt 64 s.x0 ||| BitVec.ofInt 64 s.x1) = 0#64) :
     (0 : BitVec 64) = BitVec.ofNat 64 (profRevSegHeCnt s) := by
   have ⟨h0b, h1b⟩ := (bv64_or_eq_zero_iff_pp _ _).mp h
   unfold profRevSegHeCnt
   simp only [(bv64_ofInt_eq_zero_iff_pp hx0).mp h0b, (bv64_ofInt_eq_zero_iff_pp hx1).mp h1b,
     and_self, ite_true]; rfl
-public theorem profRevSegHeCnt_bv_3l {s : ProfSegModel} (hx0 : profInI64Range s.x0)
-    (hx1 : profInI64Range s.x1) (hne : (BitVec.ofInt 64 s.x0 ||| BitVec.ofInt 64 s.x1) ≠ 0#64)
+public theorem profRevSegHeCnt_bv_3l {s : ProfSegModel} (hx0 : profProdInI64Range s.x0)
+    (hx1 : profProdInI64Range s.x1) (hne : (BitVec.ofInt 64 s.x0 ||| BitVec.ofInt 64 s.x1) ≠ 0#64)
     (h0b : BitVec.ofInt 64 s.x0 = 0#64) :
     (3 : BitVec 64) = BitVec.ofNat 64 (profRevSegHeCnt s) := by
   have hn1 : s.x1 ≠ 0 := fun h1 => hne ((bv64_or_eq_zero_iff_pp _ _).mpr
     ⟨h0b, (bv64_ofInt_eq_zero_iff_pp hx1).mpr h1⟩)
   unfold profRevSegHeCnt; simp only [(bv64_ofInt_eq_zero_iff_pp hx0).mp h0b, hn1, and_false,
     ite_false, true_or, ite_true]; rfl
-public theorem profRevSegHeCnt_bv_3r {s : ProfSegModel} (hx0 : profInI64Range s.x0)
-    (hx1 : profInI64Range s.x1) (hne : (BitVec.ofInt 64 s.x0 ||| BitVec.ofInt 64 s.x1) ≠ 0#64)
+public theorem profRevSegHeCnt_bv_3r {s : ProfSegModel} (hx0 : profProdInI64Range s.x0)
+    (hx1 : profProdInI64Range s.x1) (hne : (BitVec.ofInt 64 s.x0 ||| BitVec.ofInt 64 s.x1) ≠ 0#64)
     (h1b : BitVec.ofInt 64 s.x1 = 0#64) :
     (3 : BitVec 64) = BitVec.ofNat 64 (profRevSegHeCnt s) := by
   have hn0 : s.x0 ≠ 0 := fun h0 => hne ((bv64_or_eq_zero_iff_pp _ _).mpr
     ⟨(bv64_ofInt_eq_zero_iff_pp hx0).mpr h0, h1b⟩)
   unfold profRevSegHeCnt; simp only [hn0, (bv64_ofInt_eq_zero_iff_pp hx1).mp h1b, false_and,
     ite_false, or_true, ite_true]; rfl
-public theorem profRevSegHeCnt_bv_4 {s : ProfSegModel} (hx0 : profInI64Range s.x0)
-    (hx1 : profInI64Range s.x1) (hn0b : BitVec.ofInt 64 s.x0 ≠ 0#64)
+public theorem profRevSegHeCnt_bv_4 {s : ProfSegModel} (hx0 : profProdInI64Range s.x0)
+    (hx1 : profProdInI64Range s.x1) (hn0b : BitVec.ofInt 64 s.x0 ≠ 0#64)
     (hn1b : BitVec.ofInt 64 s.x1 ≠ 0#64) :
     (4 : BitVec 64) = BitVec.ofNat 64 (profRevSegHeCnt s) := by
   unfold profRevSegHeCnt; simp only [show s.x0 ≠ 0 from fun h => hn0b ((bv64_ofInt_eq_zero_iff_pp

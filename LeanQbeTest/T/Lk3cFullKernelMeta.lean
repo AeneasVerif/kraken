@@ -12,6 +12,8 @@ public import LeanQbe.T.MainLinkSccAuto
 public import LeanQbe.T.MainCertScc
 public import LeanQbe.T.MainCertMeta
 public import LeanQbe.T.MainCertInlineMeta
+public import LeanQbe.T.InlinePlan
+public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Spill
 public import LeanQbe.T.Examples.LeanKernel.FullKernel
 public import LeanQbe.T.Examples.LeanKernel.FullKernelElf
@@ -23,6 +25,8 @@ meta import LeanQbe.T.MainLinkSccAuto
 meta import LeanQbe.T.MainCertScc
 meta import LeanQbe.T.MainCertMeta
 meta import LeanQbe.T.MainCertInlineMeta
+meta import LeanQbe.T.InlinePlan
+meta import LeanQbe.T.InlinePlanSeg
 meta import LeanQbe.T.Examples.LeanKernel.FullKernel
 meta import LeanQbe.T.Examples.LeanKernel.FullKernelElf
 
@@ -802,6 +806,168 @@ def emitSccAssemble (planNs : Lean.Name) (pfx : String) (shardOf : Nat → Lean.
     let certCodeTy := Lean.mkApp3 (Lean.mkConst ``Eq [.one]) listDirTy certCodeE allCodeE
     let certCodePrf := Lean.mkApp2 (Lean.mkConst ``List.append_nil [.zero]) dirTy allCodeE
     addCertThm (ns ++ Lean.Name.mkSimple s!"{pfx}SccCert_code_eq") certCodeTy certCodePrf
+
+/-- Curated zero-soundness-compromise hot-leaf & allocator/RC `InlPlan` for Layer 1 (`Rt`),
+eliminating out-of-line calls to 1-15 node getters (`lk_ctor_get`, `lk_expr_data`, `lk_obj_tag`,
+`lk_ctor_get_uint64`, `c0_bm_bit_mask`, `lk_mix_hash32`, etc.) and collapsing the 17-19 call
+alloc/free/RC chains (`c0_slab_{alloc,free}`, `lk_dec`, `lk_expr_mk_app`,
+`lk_expr_instantiate_from`) while keeping max stack bound well below `4096`. -/
+def mkLkRtInlPlan (M : LeanQbe.T.Module) : InlPlan := Id.run do
+  let tinyLeaves : List Sym := [
+    "lk_box", "lk_unbox", "lk_is_scalar", "lk_obj_tag",
+    "lk_is_persistent", "lk_is_exclusive", "lk_is_exclusive_obj", "lk_is_likely_unshared",
+    "lk_ctor_num_objs", "lk_ctor_get", "lk_ctor_set",
+    "lk_ctor_get_uint8", "lk_ctor_set_uint8", "lk_ctor_get_uint32", "lk_ctor_set_uint32",
+    "lk_ctor_get_uint64", "lk_ctor_set_uint64",
+    "lk_array_size", "lk_array_get", "lk_array_set", "lk_string_size", "lk_string_byte_at",
+    "lk_list_nil", "lk_list_is_nil", "lk_list_head", "lk_list_tail",
+    "lk_expr_data", "lk_expr_hash", "lk_expr_approx_depth",
+    "lk_expr_has_fvar", "lk_expr_has_mvar", "lk_expr_has_expr_mvar",
+    "lk_expr_has_level_mvar", "lk_expr_has_level_param",
+    "lk_expr_loose_bvar_range", "lk_expr_has_loose_bvars", "lk_expr_is_ground",
+    "lk_level_data", "lk_level_hash", "lk_level_has_mvar", "lk_level_has_param",
+    "lk_name_hash", "lk_up_is_ptr", "lk_up_name_hash", "lk_up_trie_elem_key",
+    "lk_mix_hash", "lk_mix_hash32", "lk_hash_u64", "lk_hash_pair", "lk_rep_hash",
+    "lk_cinfo_kind", "lk_cinfo_val", "lk_cval_name", "lk_cval_type", "lk_cinfo_to_cval",
+    "lk_cinfo_name", "lk_cinfo_type",
+    "c0_bm_bit_mask", "c0_bm_first_bit", "c0_pages_to_order"
+  ]
+  let targeted : List (Sym × List Sym) := [
+    ("c0_slab_alloc", ["c0_slab_stride", "lk_popcnt64_swar"]),
+    ("c0_slab_free", ["c0_slab_stride", "c0_slab_count", "c0_slab_recip", "lk_popcnt64_swar"]),
+    ("c0_malloc", ["c0_size_to_class", "c0_slab_alloc"]),
+    ("c0_mheap_malloc", ["c0_malloc"]),
+    ("c0_try_free", ["c0_slab_free"]),
+    ("c0_mheap_try_free", ["c0_mheap_find_region", "c0_try_free"]),
+    ("c0_mheap_free", ["c0_mheap_try_free"]),
+    ("lk_inc", ["lk_inc_n"]),
+    ("lk_dec_child", ["lk_del_push"]),
+    ("lk_drop_children", ["lk_dec_child"]),
+    ("lk_dec", ["lk_drop_children", "c0_mheap_free"]),
+    ("lk_alloc_ctor", ["c0_mheap_malloc"]),
+    ("lk_expr_mk_app", ["lk_expr_mk_app_data", "lk_alloc_ctor"]),
+    ("lk_expr_mk_lam", ["lk_alloc_ctor"]),
+    ("lk_expr_mk_forall", ["lk_alloc_ctor"]),
+    ("lk_expr_update_app", ["lk_expr_mk_app", "lk_inc"]),
+    ("lk_expr_update_lam", ["lk_expr_mk_lam", "lk_inc"]),
+    ("lk_expr_update_forall", ["lk_expr_mk_forall", "lk_inc"]),
+    ("lk_expr_instantiate_from",
+      ["lk_inc", "lk_rep_cache_init", "lk_rep_cache_lookup", "lk_rep_cache_insert",
+       "lk_rep_cache_destroy", "lk_expr_update_app"]),
+    ("lk_expr_instantiate_lparams",
+      ["lk_inc", "lk_rep_cache_init", "lk_rep_cache_lookup", "lk_rep_cache_insert",
+       "lk_rep_cache_destroy"]),
+    ("lk_expr_shift_loose_bvars_core", ["lk_inc", "lk_rep_cache_lookup"]),
+    ("lk_expr_map_find", ["lk_expr_hash", "lk_hash_u64"]),
+    ("lk_expr_map_insert", ["lk_expr_hash", "lk_hash_u64", "lk_inc"]),
+    ("lk_rep_cache_insert", ["lk_inc"]),
+    ("lk_env_find_rt", ["lk_name_hash", "lk_inc"])
+  ]
+  let mut seen : List Sym := []
+  let mut planRev : InlPlan := []
+  for f in M.fns do
+    let sites := exprCallSites [] (f.body (fun _ => Unit) (fun _ => Unit) (Tup.units f.as))
+    let called := sites.map Prod.fst
+    let extra := (targeted.find? (fun p => p.1 == f.name)).map Prod.snd |>.getD []
+    let wanted := (tinyLeaves ++ extra).eraseDups
+    let chosen := wanted.filter fun c => seen.contains c && called.contains c
+    if !chosen.isEmpty then
+      planRev := (f.name, chosen) :: planRev
+    seen := f.name :: seen
+  return planRev.reverse
+
+/-- Per-function step-by-step kernel proof (`inlineFnsPlan_cons_eq`, zero cascading reduction)
+connecting `{pfx}MatMod.fns` to `({srcMod}.inlinePlan {plan}).fns` (`<= std3`). -/
+def emitDirectInlineFlat (planNs : Lean.Name) (pfx : String)
+    (planName srcModName srcWfName : Lean.Name) (srcFns : List Fn) : CommandElabM Unit := do
+  let ns ← Lean.getCurrNamespace
+  let tys := mkCertTypes
+  let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
+  let listFlatTy := Lean.mkApp (Lean.mkConst ``List [.zero]) flatTy
+  let planE := Lean.mkConst planName
+  let srcModE := Lean.mkConst srcModName
+  let srcFnsE := Lean.mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) srcModE
+  let matNs := planNs ++ Lean.Name.mkSimple s!"{pfx}Mat"
+  let matModE := Lean.mkConst (planNs ++ Lean.Name.mkSimple s!"{pfx}MatMod")
+  let srcTfs := srcFns.map reifyFn
+  let n := srcTfs.length
+  liftCoreM do
+    let (srcFl, srcFn) ← InlineMeta.emitMatFnDefs (ns ++ Lean.Name.mkSimple s!"{pfx}SrcMat")
+      srcTfs false
+    let srcArr := srcFn.toArray
+    let srcFlatNm := ns ++ Lean.Name.mkSimple s!"{pfx}SrcFlat"
+    addCertDef srcFlatNm listFlatTy (InlineMeta.mkListLit .zero flatTy srcFl) false
+    let srcFlatEqNm := ns ++ Lean.Name.mkSimple s!"{pfx}SrcFlat_eq"
+    let mapReifyE := Lean.mkApp4 (Lean.mkConst ``List.map [.one, .zero])
+      tys.fnTy flatTy (Lean.mkConst ``reifyFn) srcFnsE
+    addKernelEqThm srcFlatEqNm listFlatTy (Lean.mkConst srcFlatNm) mapReifyE .zero
+    let srcListE := InlineMeta.mkListLit .one tys.fnTy srcFn
+    let mapToFnE := Lean.mkApp4 (Lean.mkConst ``List.map [.zero, .one])
+      flatTy tys.fnTy (Lean.mkConst ``LeanQbe.T.TFlatFn.toFn) (Lean.mkConst srcFlatNm)
+    let srcMapEqNm := ns ++ Lean.Name.mkSimple s!"{pfx}SrcList_map_eq"
+    addKernelEqThm srcMapEqNm tys.listFnTy srcListE mapToFnE .one
+    let srcFnsEqPrf := Lean.mkApp6 (Lean.mkConst ``Eq.trans [2])
+      tys.listFnTy srcListE mapToFnE srcFnsE
+      (Lean.mkConst srcMapEqNm)
+      (Lean.mkApp4 (Lean.mkConst ``map_toFn_eq_of_reify_eq)
+        srcFnsE (Lean.mkConst srcFlatNm) (Lean.mkConst srcWfName) (Lean.mkConst srcFlatEqNm))
+    let srcFnsEqNm := ns ++ Lean.Name.mkSimple s!"{pfx}SrcList_eq"
+    addCertThm srcFnsEqNm
+      (Lean.mkApp3 (Lean.mkConst ``Eq [2]) tys.listFnTy srcListE srcFnsE) srcFnsEqPrf
+    let nilFn := Lean.mkApp (Lean.mkConst ``List.nil [.one]) tys.fnTy
+    let mut candsNm := ns ++ Lean.Name.mkSimple s!"{pfx}_cands0"
+    addCertDef candsNm tys.listFnTy nilFn false
+    let mut candsNms : Array Lean.Name := #[candsNm]
+    let mut stepNms : Array Lean.Name := #[]
+    let mut outArr : Array Lean.Expr := #[]
+    for i in [:n] do
+      let sE := srcArr[i]!
+      let outE := Lean.mkConst (matNs ++ `fn ++ Lean.Name.mkSimple s!"f{i}")
+      outArr := outArr.push outE
+      let candsE := Lean.mkConst candsNm
+      let csE := Lean.mkApp3 (Lean.mkConst ``LeanQbe.T.selectPlanCands)
+        planE candsE (Lean.mkApp (Lean.mkConst ``LeanQbe.T.Fn.name) sE)
+      let rhsStep := Lean.mkApp (Lean.mkConst ``LeanQbe.T.Fn.renorm)
+        (Lean.mkApp2 (Lean.mkConst ``LeanQbe.T.Fn.inline) csE sE)
+      let stNm := ns ++ Lean.Name.mkSimple s!"{pfx}_inl_step{i}"
+      addKernelEqThm stNm tys.fnTy outE rhsStep .one
+      stepNms := stepNms.push stNm
+      let nextCandsNm := ns ++ Lean.Name.mkSimple s!"{pfx}_cands{i + 1}"
+      let nextCandsE := Lean.mkApp3 (Lean.mkConst ``List.cons [.one]) tys.fnTy outE candsE
+      addCertDef nextCandsNm tys.listFnTy nextCandsE false
+      candsNm := nextCandsNm
+      candsNms := candsNms.push candsNm
+    let mut restSrcE := nilFn
+    let mut restOutE := nilFn
+    let mut accPrf := Lean.mkApp2 (Lean.mkConst ``Eq.refl [2]) tys.listFnTy nilFn
+    for revI in [:n] do
+      let i := n - 1 - revI
+      let sE := srcArr[i]!
+      let outE := outArr[i]!
+      let candsE := Lean.mkConst candsNms[i]!
+      accPrf := Lean.mkAppN (Lean.mkConst ``LeanQbe.T.inlineFnsPlan_cons_eq)
+        #[planE, candsE, sE, outE, restSrcE, restOutE, Lean.mkConst stepNms[i]!, accPrf]
+      restSrcE := Lean.mkApp3 (Lean.mkConst ``List.cons [.one]) tys.fnTy sE restSrcE
+      restOutE := Lean.mkApp3 (Lean.mkConst ``List.cons [.one]) tys.fnTy outE restOutE
+    let inlListRhs := Lean.mkApp3 (Lean.mkConst ``LeanQbe.T.inlineFnsPlan) planE nilFn restSrcE
+    let listInlEqNm := ns ++ Lean.Name.mkSimple s!"{pfx}OutList_inl_eq"
+    addCertThm listInlEqNm
+      (Lean.mkApp3 (Lean.mkConst ``Eq [2]) tys.listFnTy restOutE inlListRhs) accPrf
+    let matFnsE := Lean.mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) matModE
+    let matFlatEqNm := ns ++ Lean.Name.mkSimple s!"{pfx}MatMod_fns_outList_eq"
+    addKernelEqThm matFlatEqNm tys.listFnTy matFnsE restOutE .one
+    let inlModFnsE := Lean.mkApp3 (Lean.mkConst ``LeanQbe.T.inlineFnsPlan) planE nilFn srcFnsE
+    let congrFn := Lean.mkApp2 (Lean.mkConst ``LeanQbe.T.inlineFnsPlan) planE nilFn
+    let congPrf := Lean.mkApp6 (Lean.mkConst ``congrArg [2, 2])
+      tys.listFnTy tys.listFnTy restSrcE srcFnsE congrFn (Lean.mkConst srcFnsEqNm)
+    let p12 := Lean.mkApp6 (Lean.mkConst ``Eq.trans [2])
+      tys.listFnTy matFnsE restOutE inlListRhs
+      (Lean.mkConst matFlatEqNm) (Lean.mkConst listInlEqNm)
+    let pAll := Lean.mkApp6 (Lean.mkConst ``Eq.trans [2])
+      tys.listFnTy matFnsE inlListRhs inlModFnsE p12 congPrf
+    let finalNm := ns ++ Lean.Name.mkSimple s!"{pfx}MatMod_fns_inl_eq"
+    addCertThm finalNm
+      (Lean.mkApp3 (Lean.mkConst ``Eq [2]) tys.listFnTy matFnsE inlModFnsE) pAll
 
 end
 

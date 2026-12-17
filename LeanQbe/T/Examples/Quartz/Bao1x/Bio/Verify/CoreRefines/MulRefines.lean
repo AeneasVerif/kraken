@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.BranchStreamRefines
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # M3 Shard 3: `Zmmul` (`MUL`, `MULH`, `MULHSU`, `MULHU`) Refinement (`MulRefines`)
@@ -41,19 +42,11 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.MemIf
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Fsm
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Core
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv32_bit1_extract bv32_getElem1_eq)
 
 public section
 
 /-! ## 1. `MUL*` Static Properties & Memory Helpers -/
-
-private theorem bv32_bit1_extract_mul (pc : BitVec 32) :
-    ((pc.extractLsb' 1 31).extractLsb' 0 1 != 0#1) = pc.getLsbD 1 := by
-  rw [extract_extract pc (by decide), QuartzSimp.bv1_extract_eq_ofBool,
-    QuartzSimp.bv1_ofBool_ne_zero]
-
-private theorem bv32_getElem1_eq_mul {pc : BitVec 32} {b : Bool} (h : pc.getLsbD 1 = b) :
-    pc[1] = b := by
-  rw [← BitVec.getLsbD_eq_getElem]; exact h
 
 private theorem picoExpandRvc_lo7_mul (m : BitVec 32) :
     (picoExpandRvc m).extractLsb' 0 7 = m.extractLsb' 0 7 := by
@@ -373,8 +366,8 @@ private theorem mem_mul_aligned_s1_to_s3 (cid : CoreId) (shared : BioSharedState
     m'.mem_rdata_q = bioReadWord32 cid shared nextPc ∧
     PhwInvNext cid shared nextPc m' := by
   dsimp only
-  have hbit1 := bv32_bit1_extract_mul nextPc
-  have h1' := bv32_getElem1_eq_mul h1
+  have hbit1 := bv32_bit1_extract nextPc
+  have h1' := bv32_getElem1_eq h1
   have hrd_eq : bioReadWord32 cid shared (m.mem_addr_hi ++ 0#2 : BitVec 32) =
       bioReadWord32 cid shared nextPc := by
     rw [haddr]; exact bioReadWord32_of_extract cid shared nextPc
@@ -439,8 +432,8 @@ private theorem mem_mul_aligned_s1_wait (nextPc : BitVec 32) (m : PicoMemState)
     m'.mem_la_secondword = 0#1 ∧ m'.mem_la_firstword_reg = 0#1 ∧
     m'.mem_addr_hi = nextPc.extractLsb' 2 30 ∧ PhwClean m' := by
   dsimp only
-  have hbit1 := bv32_bit1_extract_mul nextPc
-  have h1' := bv32_getElem1_eq_mul h1
+  have hbit1 := bv32_bit1_extract nextPc
+  have h1' := bv32_getElem1_eq h1
   generalize hmc_def : memCombEval
     { resetn := 1#1, mem := m, next_pc_hi := nextPc.extractLsb' 1 31
     , reg_op1 := op1, reg_op2 := op2, latched_branch := 0#1
@@ -491,8 +484,8 @@ private theorem mem_mul_aligned_s3_hold (cid : CoreId) (shared : BioSharedState)
     PhwInvNext cid shared nextPc m' := by
   dsimp only
   rcases hphw with ⟨⟨hcl, hphw1⟩, hphw2⟩
-  have hbit1 := bv32_bit1_extract_mul nextPc
-  have h1' := bv32_getElem1_eq_mul h1
+  have hbit1 := bv32_bit1_extract nextPc
+  have h1' := bv32_getElem1_eq h1
   generalize hmc_def : memCombEval
     { resetn := 1#1, mem := m, next_pc_hi := nextPc.extractLsb' 1 31
     , reg_op1 := op1, reg_op2 := op2, latched_branch := 0#1
@@ -605,8 +598,8 @@ private theorem mem_mul_unaligned_phw_hold (cid : CoreId) (shared : BioSharedSta
     m'.clear_prefetched_high_word_q = 0#1 ∧
     m'.mem_16bit_buffer = bioFetchHalf cid shared nextPc := by
   dsimp only
-  have hbit1 := bv32_bit1_extract_mul nextPc
-  have h1' := bv32_getElem1_eq_mul h1
+  have hbit1 := bv32_bit1_extract nextPc
+  have h1' := bv32_getElem1_eq h1
   generalize hmc_def : memCombEval
     { resetn := 1#1, mem := m, next_pc_hi := nextPc.extractLsb' 1 31
     , reg_op1 := op1, reg_op2 := op2, latched_branch := 0#1

@@ -13,6 +13,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa1Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.HeadRules
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Definition.RegBounds
 
 /-!
 # Helpers for `kissat_def_kitten_analyze` — Part 2 (`Proofs.Definition.Fa1AnalyzePost`)
@@ -38,22 +39,10 @@ open LeanQbe.T.Examples.Kissat.Ref
 /-! ## 0. Pure `Nat` & Scratch-Region Micro-Kit -/
 
 private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem n_div2_lt {l n : Nat} (h : l < 2 * n) : l / 2 < n :=
-  Nat.div_lt_of_lt_mul (Nat.mul_comm 2 n ▸ h)
 private theorem n_succ_u32 {a mv : Nat} (ha : a < mv) (hmv : mv ≤ 8192) : a + 1 < 2 ^ 32 :=
   Nat.lt_of_le_of_lt (Nat.succ_le_of_lt (Nat.lt_of_lt_of_le ha hmv)) (d_true rfl)
-private theorem k_hdr_lt {i mv len : Nat} (hb : 4224 + 47 * mv ≤ len)
-    (hi : decide (i < 4224) = true) : i < len :=
-  Nat.lt_of_lt_of_le (d_true hi) (Nat.le_trans (Nat.le_add_right _ _) hb)
 private theorem k_hdr_ne0 {i a : Nat} (hi : decide (i < 4224) = true) : i ≠ 4224 + a :=
   Nat.ne_of_lt (Nat.lt_of_lt_of_le (d_true hi) (Nat.le_add_right _ _))
-private theorem k_hdr_ne {i a b : Nat} (hi : decide (i < 4224) = true) : i ≠ 4224 + a + b :=
-  Nat.ne_of_lt (Nat.lt_of_lt_of_le (d_true hi) scr_ge4224)
-private theorem k_ble (k1 k2 : Nat) {mv : Nat} (hk : decide (k1 ≤ k2) = true) :
-    4224 + k1 * mv ≤ 4224 + k2 * mv :=
-  Nat.add_le_add_left (Nat.mul_le_mul_right mv (d_true hk)) 4224
-private theorem k_rge (k1 k2 : Nat) {mv x : Nat} (hk : decide (k1 ≤ k2) = true) :
-    4224 + k1 * mv ≤ 4224 + k2 * mv + x := Nat.le_trans (k_ble k1 k2 hk) (Nat.le_add_right _ _)
 private theorem k_rlt (k1 k2 : Nat) {mv x : Nat} (hx : x < mv)
     (hk : decide (k1 + 1 ≤ k2) = true) : 4224 + k1 * mv + x < 4224 + k2 * mv := by
   have h1 : (k1 + 1) * mv ≤ k2 * mv := Nat.mul_le_mul_right mv (d_true hk)
@@ -70,16 +59,9 @@ private theorem k_roff (k : Nat) {mv x : BitVec 32} (hx : x.toNat < mv.toNat)
   scr_off_k_add k (Nat.lt_of_lt_of_le (k_rlt k (k + 1) hx (by simp))
     (Nat.le_trans (Nat.add_le_add_left (Nat.mul_le_mul_left _ hmv) _)
       (Nat.le_of_lt (d_true h1)))) (d_true h2)
-private theorem k_r0 (k2 : Nat) {mv x : Nat} (hx : x < mv) (hk : decide (1 ≤ k2) = true) :
-    4224 + x < 4224 + k2 * mv := by
-  have h := k_rlt 0 k2 hx hk; rwa [Nat.zero_mul, Nat.add_zero] at h
-private theorem k_r1 (k2 : Nat) {mv x : Nat} (hx : x < mv) (hk : decide (2 ≤ k2) = true) :
-    4224 + mv + x < 4224 + k2 * mv := by have h := k_rlt 1 k2 hx hk; rwa [Nat.one_mul] at h
 private theorem k_rne (k1 k2 : Nat) {mv x y : Nat} (hx : x < mv)
     (hk : decide (k1 + 1 ≤ k2) = true) : 4224 + k1 * mv + x ≠ 4224 + k2 * mv + y :=
   Nat.ne_of_lt (Nat.lt_of_lt_of_le (k_rlt k1 k2 hx hk) (Nat.le_add_right _ _))
-private theorem k_same_ne {a x y : Nat} (h : x ≠ y) : a + x ≠ a + y :=
-  fun heq => h (Nat.add_left_cancel heq)
 private theorem k_in_r (k : Nat) {mv x : Nat} (hx : x < mv) :
     4224 + k * mv ≤ 4224 + k * mv + x ∧ 4224 + k * mv + x < 4224 + (k + 1) * mv :=
   ⟨Nat.le_add_right _ _, k_rlt k (k + 1) hx (by simp)⟩
@@ -98,14 +80,14 @@ private theorem aux_ne_lt6 {mv idx j : Nat}
   rcases hidx with rfl | ⟨hlo, _⟩ | ⟨hlo, _⟩
   · exact Nat.ne_of_gt (Nat.lt_of_lt_of_le (d_true rfl) hge)
   · exact Nat.ne_of_lt (Nat.lt_of_lt_of_le hlt hlo)
-  · exact Nat.ne_of_lt (Nat.lt_of_lt_of_le hlt (Nat.le_trans (k_ble 6 8 rfl) hlo))
+  · exact Nat.ne_of_lt (Nat.lt_of_lt_of_le hlt (Nat.le_trans (k_base_le_base 6 8 rfl) hlo))
 private theorem aux_ne_ge9 {mv idx j : Nat}
     (hidx : idx = 4204 ∨ (4224 + 6 * mv ≤ idx ∧ idx < 4224 + 7 * mv) ∨
       (4224 + 8 * mv ≤ idx ∧ idx < 4224 + 9 * mv))
     (hge : 4224 + 9 * mv ≤ j) : j ≠ idx := by
   rcases hidx with rfl | ⟨_, hhi⟩ | ⟨_, hhi⟩
   · exact Nat.ne_of_gt (Nat.lt_of_lt_of_le (d_true rfl) (Nat.le_trans (Nat.le_add_right _ _) hge))
-  · exact Nat.ne_of_gt (Nat.lt_of_lt_of_le hhi (Nat.le_trans (k_ble 7 9 rfl) hge))
+  · exact Nat.ne_of_gt (Nat.lt_of_lt_of_le hhi (Nat.le_trans (k_base_le_base 7 9 rfl) hge))
   · exact Nat.ne_of_gt (Nat.lt_of_lt_of_le hhi hge)
 
 /-! ## 1. Pure Semantic Preservation Helpers -/
@@ -141,38 +123,39 @@ private theorem dk6_core_of_set_aux {scr0 scr : List (BitVec 32)} {mv idx : Nat}
         scr[4224 + 33 * (scr[fkhMaxV]?.getD 0#32).toNat + c]? ∧
       scr'[4224 + 37 * (scr[fkhMaxV]?.getD 0#32).toNat + c]? =
         scr[4224 + 37 * (scr[fkhMaxV]?.getD 0#32).toNat + c]? := fun _ _ => by
-    rw [hmv]; exact ⟨hne _ (aux_ne_ge9 hidx (k_rge 9 29 rfl)),
-      hne _ (aux_ne_ge9 hidx (k_rge 9 33 rfl)), hne _ (aux_ne_ge9 hidx (k_rge 9 37 rfl))⟩
+    rw [hmv]; exact ⟨hne _ (aux_ne_ge9 hidx (k_reg_ge_base 9 29 rfl)),
+      hne _ (aux_ne_ge9 hidx (k_reg_ge_base 9 33 rfl)),
+      hne _ (aux_ne_ge9 hidx (k_reg_ge_base 9 37 rfl))⟩
   have hsz_eq : ∀ c < (scr[fkhNc]?.getD 0#32).toNat, dk6Sz scr' c = dk6Sz scr c := fun c hc => by
     dsimp only [dk6Sz, dk6Meta]; rw [hmv', (hcl_eq c hc).2.1]
   have hlit_eq : ∀ c < (scr[fkhNc]?.getD 0#32).toNat, ∀ k,
       dk6Lit scr' c k = dk6Lit scr c k := fun c hc k => by
     dsimp only [dk6Lit, dk6Off]; rw [hmv', (hcl_eq c hc).1, hmv]
-    rw [hne _ (aux_ne_ge9 hidx (Nat.le_trans (k_rge 9 47 rfl) (Nat.le_add_right _ _)))]
+    rw [hne _ (aux_ne_ge9 hidx (Nat.le_trans (k_reg_ge_base 9 47 rfl) (Nat.le_add_right _ _)))]
   rcases hw with ⟨chs, hch⟩
   refine ⟨dk6_clauses_congr hmv' hnv' hnc' honc' (hne fkhAlen (aux_ne_hdr hidx rfl rfl)) hcl_eq
-      (fun k _ => by rw [hmv]; exact hne _ (aux_ne_ge9 hidx (k_rge 9 47 rfl))) hcl,
+      (fun k _ => by rw [hmv]; exact hne _ (aux_ne_ge9 hidx (k_reg_ge_base 9 47 rfl))) hcl,
     dk6_units_congr hmv' (by rw [hnc']; exact Nat.le_refl _)
       (hne fkhNunits (aux_ne_hdr hidx rfl rfl))
-      (fun u _ => by rw [hmv]; exact hne _ (aux_ne_ge9 hidx (k_rge 9 41 rfl)))
+      (fun u _ => by rw [hmv]; exact hne _ (aux_ne_ge9 hidx (k_reg_ge_base 9 41 rfl)))
       (fun c hc => by rw [(hcl_eq c hc).2.1]) hu,
     ⟨chs, dk6_watches_congr hmv' hnv' (by rw [hnc']; exact Nat.le_refl _)
-      (fun _ _ => by rw [hmv]; exact ⟨hne _ (aux_ne_ge9 hidx (k_rge 9 11 rfl)),
-        hne _ (aux_ne_ge9 hidx (k_rge 9 45 rfl))⟩)
-      (fun _ _ => by rw [hmv]; exact ⟨hne _ (aux_ne_ge9 hidx (k_rge 9 13 rfl)),
-        hne _ (aux_ne_ge9 hidx (k_rge 9 21 rfl))⟩)
+      (fun _ _ => by rw [hmv]; exact ⟨hne _ (aux_ne_ge9 hidx (k_reg_ge_base 9 11 rfl)),
+        hne _ (aux_ne_ge9 hidx (k_reg_ge_base 9 45 rfl))⟩)
+      (fun _ _ => by rw [hmv]; exact ⟨hne _ (aux_ne_ge9 hidx (k_reg_ge_base 9 13 rfl)),
+        hne _ (aux_ne_ge9 hidx (k_reg_ge_base 9 21 rfl))⟩)
       (fun c hc => ⟨hsz_eq c hc, fun _ => ⟨hlit_eq c hc 0, hlit_eq c hc 1⟩⟩) hch⟩,
     dk6_trail_congr hmv' hnv' (by rw [hnc']; exact Nat.le_refl _)
       (hne fkhLvl (aux_ne_hdr hidx rfl rfl)) (hne fkhTrlEnd (aux_ne_hdr hidx rfl rfl))
       (hne fkhIncons (aux_ne_hdr hidx rfl rfl))
       (fun v hv => by
         rw [hmv]; have hv_m := Nat.lt_of_lt_of_le hv hnv_le
-        exact ⟨hne _ (aux_ne_lt6 hidx (Nat.le_add_right _ _) (k_r0 6 hv_m rfl)),
-          hne _ (aux_ne_lt6 hidx scr_ge4224 (k_r1 6 hv_m rfl))⟩)
+        exact ⟨hne _ (aux_ne_lt6 hidx (Nat.le_add_right _ _) (k_reg0_lt_base 6 hv_m rfl)),
+          hne _ (aux_ne_lt6 hidx scr_ge4224 (k_reg1_lt_base 6 hv_m rfl))⟩)
       (fun i hi => by
         rw [hmv]; exact hne _ (aux_ne_lt6 hidx scr_ge4224
           (k_rlt 5 6 (Nat.lt_of_lt_of_le hi hte_le) rfl)))
-      (fun _ _ => by rw [hmv]; exact hne _ (aux_ne_ge9 hidx (k_rge 9 9 rfl)))
+      (fun _ _ => by rw [hmv]; exact hne _ (aux_ne_ge9 hidx (k_reg_ge_base 9 9 rfl)))
       (fun c hc => ⟨hsz_eq c hc, fun j hj => ⟨j, hj, hlit_eq c hc j⟩,
         fun l h => Exists.elim h fun m hm =>
           ⟨m, by rw [hsz_eq c hc]; exact hm.1, by rw [hlit_eq c hc m]; exact hm.2⟩⟩)
@@ -206,11 +189,11 @@ private theorem dk6_sat_of_set_aux {scr : List (BitVec 32)} {mv idx c : Nat} {v 
   have hne : ∀ j, j ≠ idx → (scr.set idx v)[j]? = scr[j]? := fun _ h => List.getElem?_set_ne h.symm
   have hmv' : (scr.set idx v)[fkhMaxV]? = scr[fkhMaxV]? := hne fkhMaxV (aux_ne_hdr hidx rfl rfl)
   have hsz : dk6Sz (scr.set idx v) c = dk6Sz scr c := by
-    dsimp only [dk6Sz, dk6Meta]; rw [hmv', hmv, hne _ (aux_ne_ge9 hidx (k_rge 9 33 rfl))]
+    dsimp only [dk6Sz, dk6Meta]; rw [hmv', hmv, hne _ (aux_ne_ge9 hidx (k_reg_ge_base 9 33 rfl))]
   have hlit : ∀ k, dk6Lit (scr.set idx v) c k = dk6Lit scr c k := fun k => by
     dsimp only [dk6Lit, dk6Off]
-    rw [hmv', hmv, hne _ (aux_ne_ge9 hidx (k_rge 9 29 rfl)),
-      hne _ (aux_ne_ge9 hidx (Nat.le_trans (k_rge 9 47 rfl) (Nat.le_add_right _ _)))]
+    rw [hmv', hmv, hne _ (aux_ne_ge9 hidx (k_reg_ge_base 9 29 rfl)),
+      hne _ (aux_ne_ge9 hidx (Nat.le_trans (k_reg_ge_base 9 47 rfl) (Nat.le_add_right _ _)))]
   dsimp only [dk6Sat]; simp only [hsz, hlit]
 
 private theorem dk6_ready_of_mtf {scr0 scra scrb : List (BitVec 32)}
@@ -227,10 +210,10 @@ private theorem dk6_ready_of_mtf {scr0 scra scrb : List (BitVec 32)}
   have hbge : 4224 + 47 * mv.toNat ≤ scra.length := Nat.le_trans (Nat.le_add_right _ _) hfit
   have hnv_le := hinva.2.1.1; rw [hmv] at hnv_le
   have hhdr_lt : ∀ i, decide (i < 4200) = true → scrb[i]? = scra[i]? := fun i hi =>
-    hfr i (k_hdr_lt hbge (decide_eq_true (Nat.lt_of_lt_of_le (d_true hi) (d_true rfl))))
+    hfr i (k_hdr_lt0 hbge (decide_eq_true (Nat.lt_of_lt_of_le (d_true hi) (d_true rfl))))
       (Or.inl (d_true hi))
   have hhdr_mid : ∀ i, decide (4204 ≤ i ∧ i < 4224) = true → scrb[i]? = scra[i]? := fun i hi =>
-    hfr i (k_hdr_lt hbge (decide_eq_true (d_true hi).2)) (Or.inr (Or.inr (Or.inl ⟨(d_true hi).1,
+    hfr i (k_hdr_lt0 hbge (decide_eq_true (d_true hi).2)) (Or.inr (Or.inr (Or.inl ⟨(d_true hi).1,
       Nat.lt_of_lt_of_le (d_true hi).2 (Nat.le_add_right _ _)⟩)))
   have hmv_b := hhdr_mid fkhMaxV rfl; have hnv_b := hhdr_lt fkhNv rfl
   have hnc_b := hhdr_lt fkhNc rfl; have honc_b := hhdr_lt fkhOrigNc rfl
@@ -240,8 +223,9 @@ private theorem dk6_ready_of_mtf {scr0 scra scrb : List (BitVec 32)}
     · exact hfr idx hlt (Or.inr (Or.inr (Or.inr hge)))
     · rw [List.getElem?_eq_none (hlb.symm ▸ hlt), List.getElem?_eq_none hlt]
   have hlv : ∀ v < mv.toNat, scrb[4224 + v]? = scra[4224 + v]? := fun v hv =>
-    hfr (4224 + v) (Nat.lt_of_lt_of_le (k_r0 47 hv rfl) hbge)
-      (Or.inr (Or.inr (Or.inl ⟨Nat.le_trans (d_true rfl) (Nat.le_add_right _ _), k_r0 2 hv rfl⟩)))
+    hfr (4224 + v) (Nat.lt_of_lt_of_le (k_reg0_lt_base 47 hv rfl) hbge)
+      (Or.inr (Or.inr (Or.inl
+        ⟨Nat.le_trans (d_true rfl) (Nat.le_add_right _ _), k_reg0_lt_base 2 hv rfl⟩)))
   have hcl_eq : ∀ c < (scra[fkhNc]?.getD 0#32).toNat,
       scrb[4224 + 29 * (scra[fkhMaxV]?.getD 0#32).toNat + c]? =
         scra[4224 + 29 * (scra[fkhMaxV]?.getD 0#32).toNat + c]? ∧
@@ -249,11 +233,12 @@ private theorem dk6_ready_of_mtf {scr0 scra scrb : List (BitVec 32)}
         scra[4224 + 33 * (scra[fkhMaxV]?.getD 0#32).toNat + c]? ∧
       scrb[4224 + 37 * (scra[fkhMaxV]?.getD 0#32).toNat + c]? =
         scra[4224 + 37 * (scra[fkhMaxV]?.getD 0#32).toNat + c]? := fun _ _ => by
-    rw [hmv]; exact ⟨hge5 _ (k_rge 5 29 rfl), hge5 _ (k_rge 5 33 rfl), hge5 _ (k_rge 5 37 rfl)⟩
+    rw [hmv]; exact ⟨hge5 _ (k_reg_ge_base 5 29 rfl),
+      hge5 _ (k_reg_ge_base 5 33 rfl), hge5 _ (k_reg_ge_base 5 37 rfl)⟩
   have har_eq : ∀ k < (scra[fkhAlen]?.getD 0#32).toNat,
       scrb[4224 + 47 * (scra[fkhMaxV]?.getD 0#32).toNat + k]? =
         scra[4224 + 47 * (scra[fkhMaxV]?.getD 0#32).toNat + k]? := fun _ _ => by
-    rw [hmv]; exact hge5 _ (k_rge 5 47 rfl)
+    rw [hmv]; exact hge5 _ (k_reg_ge_base 5 47 rfl)
   have hsz_eq : ∀ c < (scra[fkhNc]?.getD 0#32).toNat, dk6Sz scrb c = dk6Sz scra c := fun c hc => by
     dsimp only [dk6Sz, dk6Meta]; rw [hmv_b, (hcl_eq c hc).2.1]
   have hlit_eq : ∀ c < (scra[fkhNc]?.getD 0#32).toNat, ∀ k < dk6Sz scra c,
@@ -271,11 +256,13 @@ private theorem dk6_ready_of_mtf {scr0 scra scrb : List (BitVec 32)}
   refine ⟨⟨hok_b,
       dk6_clauses_congr hmv_b hnv_b hnc_b honc_b (hhdr_mid fkhAlen rfl) hcl_eq har_eq hinva.2.1,
       dk6_units_congr hmv_b (by rw [hnc_b]; exact Nat.le_refl _) (hhdr_mid fkhNunits rfl)
-        (fun _ _ => by rw [hmv]; exact hge5 _ (k_rge 5 41 rfl))
+        (fun _ _ => by rw [hmv]; exact hge5 _ (k_reg_ge_base 5 41 rfl))
         (fun c hc => by rw [(hcl_eq c hc).2.1]) hinva.2.2.1,
       ⟨chs, dk6_watches_congr hmv_b hnv_b (by rw [hnc_b]; exact Nat.le_refl _)
-        (fun _ _ => by rw [hmv]; exact ⟨hge5 _ (k_rge 5 11 rfl), hge5 _ (k_rge 5 45 rfl)⟩)
-        (fun _ _ => by rw [hmv]; exact ⟨hge5 _ (k_rge 5 13 rfl), hge5 _ (k_rge 5 21 rfl)⟩)
+        (fun _ _ => by
+          rw [hmv]; exact ⟨hge5 _ (k_reg_ge_base 5 11 rfl), hge5 _ (k_reg_ge_base 5 45 rfl)⟩)
+        (fun _ _ => by
+          rw [hmv]; exact ⟨hge5 _ (k_reg_ge_base 5 13 rfl), hge5 _ (k_reg_ge_base 5 21 rfl)⟩)
         (fun c hc => ⟨hsz_eq c hc, fun hge =>
           ⟨hlit_eq c hc 0 (Nat.lt_of_lt_of_le (d_true rfl) hge),
            hlit_eq c hc 1 (Nat.lt_of_lt_of_le (d_true rfl) hge)⟩⟩) hch⟩,
@@ -283,28 +270,32 @@ private theorem dk6_ready_of_mtf {scr0 scra scrb : List (BitVec 32)}
         hlvl_b hte_b (hhdr_lt fkhIncons rfl)
         (fun v hv => by
           rw [hmv]; have hv_m := Nat.lt_of_lt_of_le hv hnv_le
-          exact ⟨hlv v hv_m, hfr (4224 + mv.toNat + v) (Nat.lt_of_lt_of_le (k_r1 47 hv_m rfl) hbge)
-            (Or.inr (Or.inr (Or.inl ⟨Nat.le_trans (d_true rfl) scr_ge4224, k_r1 2 hv_m rfl⟩)))⟩)
-        (fun _ _ => by rw [hmv]; exact hge5 _ (k_rge 5 5 rfl))
-        (fun _ _ => by rw [hmv]; exact hge5 _ (k_rge 5 9 rfl))
+          exact ⟨hlv v hv_m,
+            hfr (4224 + mv.toNat + v) (Nat.lt_of_lt_of_le (k_reg1_lt_base 47 hv_m rfl) hbge)
+            (Or.inr (Or.inr (Or.inl
+              ⟨Nat.le_trans (d_true rfl) scr_ge4224, k_reg1_lt_base 2 hv_m rfl⟩)))⟩)
+        (fun _ _ => by rw [hmv]; exact hge5 _ (k_reg_ge_base 5 5 rfl))
+        (fun _ _ => by rw [hmv]; exact hge5 _ (k_reg_ge_base 5 9 rfl))
         (fun c hc => ⟨hsz_eq c hc, fun j hj => ⟨j, hj, hlit_eq c hc j hj⟩,
           fun l h => Exists.elim h fun m hm =>
             ⟨m, by rw [hsz_eq c hc]; exact hm.1, by rw [hlit_eq c hc m hm.1]; exact hm.2⟩⟩)
         hinva.2.2.2.2.1,
       dk6_flagsClean_congr hmv_b hnv_b
-        (fun _ _ => by rw [hmv, hge5 _ (k_rge 5 6 rfl)]) hinva.2.2.2.2.2⟩,
+        (fun _ _ => by rw [hmv, hge5 _ (k_reg_ge_base 5 6 rfl)]) hinva.2.2.2.2.2⟩,
     dk6_origPres_trans horiga ⟨honc_b, hmv_b, fun c hc => by
       have hc_nc := Nat.lt_of_lt_of_le hc hinva.2.1.2.1
       exact ⟨by dsimp only [dk6Aux]; rw [hmv_b, (hcl_eq c hc_nc).2.2], hsz_eq c hc_nc,
         fun k hk => ⟨k, by rw [hsz_eq c hc_nc]; exact hk, hlit_eq c hc_nc k hk⟩⟩⟩,
     by rw [hnv_b]; exact huip_lt, by rw [hlvl_b]; exact hjlvl_lt,
     by rw [hlvl_b, hlv _ (Nat.lt_of_lt_of_le (n_div2_lt huip_lt) hnv_le)]; exact huip_lvl, ?_,
-    by rw [hmv_b, hmv, hge5 (4224 + 8 * mv.toNat) (k_ble 5 8 rfl)]; simpa only [hmv] using hkl0,
+    by
+      rw [hmv_b, hmv, hge5 (4224 + 8 * mv.toNat) (k_base_le_base 5 8 rfl)]
+      simpa only [hmv] using hkl0,
     fun k hk => by
-      rw [hmv_b, hmv, hnv_b, hge5 _ (k_rge 5 8 rfl)]; simpa only [hmv] using hkl_lt k hk,
+      rw [hmv_b, hmv, hnv_b, hge5 _ (k_reg_ge_base 5 8 rfl)]; simpa only [hmv] using hkl_lt k hk,
     fun k hk1 hk2 => ?_,
     fun r hr => by
-      rw [hmv_b, hmv, hnc_b, hge5 _ (k_rge 5 43 rfl)]; simpa only [hmv] using hres_lt r hr,
+      rw [hmv_b, hmv, hnc_b, hge5 _ (k_reg_ge_base 5 43 rfl)]; simpa only [hmv] using hres_lt r hr,
     fun β hβ => ?_⟩
   · rcases hjlvl_ex with rfl | ⟨ti, hti, htl⟩
     · exact Or.inl rfl
@@ -312,22 +303,23 @@ private theorem dk6_ready_of_mtf {scr0 scra scrb : List (BitVec 32)}
       have hti_lt : (scra[4224 + 5 * mv.toNat + ti]?.getD 0#32).toNat <
           2 * (scra[fkhNv]?.getD 0#32).toNat := by
         have := (hinva.2.2.2.2.1.2.2.2.2.2.1 ti hti).1; rwa [hmv] at this
-      rw [hmv_b, hmv, hge5 _ (k_rge 5 5 rfl), hlv _ (Nat.lt_of_lt_of_le (n_div2_lt hti_lt) hnv_le)]
+      rw [hmv_b, hmv, hge5 _ (k_reg_ge_base 5 5 rfl),
+        hlv _ (Nat.lt_of_lt_of_le (n_div2_lt hti_lt) hnv_le)]
       simpa only [hmv] using htl
-  · rw [hmv_b, hmv, hge5 _ (k_rge 5 8 rfl)]
+  · rw [hmv_b, hmv, hge5 _ (k_reg_ge_base 5 8 rfl)]
     have hkl_v := hkl_lt k hk2; rw [hmv] at hkl_v
     have ⟨hlvl_k, j, hj, htrl_j⟩ := hkl_bt k hk1 hk2; rw [hmv] at hlvl_k htrl_j
     exact ⟨by rw [hlv _ (Nat.lt_of_lt_of_le (n_div2_lt hkl_v) hnv_le)]; exact hlvl_k,
-      j, by rw [hte_b]; exact hj, by rw [hge5 _ (k_rge 5 5 rfl)]; exact htrl_j⟩
+      j, by rw [hte_b]; exact hj, by rw [hge5 _ (k_reg_ge_base 5 5 rfl)]; exact htrl_j⟩
   · have hβ' : ∀ r < nres.toNat,
         dk6Sat β scra
           (scra[4224 + 43 * (scra[fkhMaxV]?.getD 0#32).toNat + r]?.getD 0#32).toNat := by
-      intro r hr; have h1 := hβ r hr; rw [hmv_b, hmv, hge5 _ (k_rge 5 43 rfl)] at h1
+      intro r hr; have h1 := hβ r hr; rw [hmv_b, hmv, hge5 _ (k_reg_ge_base 5 43 rfl)] at h1
       have hc_lt := hres_lt r hr; rw [hmv] at hc_lt
       rcases h1 with ⟨k, hk, hev⟩; rw [hsz_eq _ hc_lt] at hk; rw [hmv]
       exact ⟨k, hk, by rw [← hlit_eq _ hc_lt k hk]; exact hev⟩
     obtain ⟨k, hk, hev⟩ := hent β hβ'
-    exact ⟨k, hk, by rw [hmv_b, hmv, hge5 _ (k_rge 5 8 rfl)]; simpa only [hmv] using hev⟩
+    exact ⟨k, hk, by rw [hmv_b, hmv, hge5 _ (k_reg_ge_base 5 8 rfl)]; simpa only [hmv] using hev⟩
 
 private theorem dk6_ready_of_ticks {scr0 scra : List (BitVec 32)}
     {mv uip jlvl nkl nres tk' : BitVec 32} (hmv : scra[fkhMaxV]?.getD 0#32 = mv)
@@ -339,7 +331,8 @@ private theorem dk6_ready_of_ticks {scr0 scra : List (BitVec 32)}
   have hne : ∀ j, j ≠ fkhTicks → (scra.set fkhTicks tk')[j]? = scra[j]? :=
     fun _ h => List.getElem?_set_ne h.symm
   have hge_ne : ∀ a, 4224 + a ≠ fkhTicks := fun _ => (k_hdr_ne0 (i := fkhTicks) rfl).symm
-  have hreg_ne : ∀ a b, 4224 + a + b ≠ fkhTicks := fun _ _ => (k_hdr_ne (i := fkhTicks) rfl).symm
+  have hreg_ne : ∀ a b, 4224 + a + b ≠ fkhTicks :=
+    fun _ _ => (k_hdr_ne_reg_d (i := fkhTicks) rfl).symm
   have hmv_t := hne fkhMaxV (d_true rfl)
   refine ⟨hinv', dk6_origPres_trans horiga horig',
     by rw [hne fkhNv (d_true rfl)]; exact huip_lt, by rw [hne fkhLvl (d_true rfl)]; exact hjlvl_lt,
@@ -604,7 +597,7 @@ private theorem fidAna_jlvl_mtf_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp 
     · change (kl_l >>> (1 : Nat)).toNat < nv.toNat at hkv_lt; rw [scr_bv32_lshr1_nat] at hkv_lt
       have hkv_mv := Nat.lt_of_lt_of_le hkv_lt hnv_le
       have hlv_len : 4224 + kl_l.toNat / 2 < scrb.length :=
-        hlb.symm ▸ Nat.lt_of_lt_of_le (k_r0 47 hkv_mv rfl) hbge
+        hlb.symm ▸ Nat.lt_of_lt_of_le (k_reg0_lt_base 47 hkv_mv rfl) hbge
       refine scr_imm_off_load_wp (n := 4224 + kl_l.toNat / 2) (by
           change (4224#32 + (kl_l >>> (1 : Nat))).toNat = _
           rw [scr_off0_add (by
@@ -638,15 +631,15 @@ private theorem fidAna_jlvl_mtf_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp 
           let scrc := scrc1.set (4224 + 8 * mv.toNat + 1) kl_l
           have hi_in89 := k_in_r 8 hi_mv; have h1_in89 := k_in_r 8 h1_mv
           have hkc1 : FidAnaInv scr0 mv.toNat scrc1 := fidAnaInv_eq_set rfl
-            (Or.inr (Or.inr (Or.inr (Or.inl ⟨k_rge 6 8 rfl, hi_in89.2⟩)))) hkb
+            (Or.inr (Or.inr (Or.inr (Or.inl ⟨k_reg_ge_base 6 8 rfl, hi_in89.2⟩)))) hkb
           have hkc : FidAnaInv scr0 mv.toNat scrc := fidAnaInv_eq_set rfl
-            (Or.inr (Or.inr (Or.inr (Or.inl ⟨k_rge 6 8 rfl, h1_in89.2⟩)))) hkc1
+            (Or.inr (Or.inr (Or.inr (Or.inl ⟨k_reg_ge_base 6 8 rfl, h1_in89.2⟩)))) hkc1
           refine ⟨scrc, hkc, fun hpre => ?_, hm2⟩
           obtain ⟨hinvb, horigb, hu_lt, _, hu_lv, _, hk0, hkr, hk_le, hr_lt, hent⟩ := hsemb hpre
           have hinv1 := dk6_inv_of_set_kl (mv := mv.toNat) (by rw [hmv_b]) hmv_lo hi_in89
             (fidAnaInv_bufOk hok h4214 hmv_eq hmv_hi hkc1) hinvb horigb
           have hmv_c1 : (scrc1[fkhMaxV]?.getD 0#32).toNat = mv.toNat := by
-            dsimp only [scrc1]; rw [List.getElem?_set_ne (k_hdr_ne rfl).symm, hmv_b]
+            dsimp only [scrc1]; rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl).symm, hmv_b]
           have hinv2 := dk6_inv_of_set_kl (mv := mv.toNat) hmv_c1 hmv_lo h1_in89
             (fidAnaInv_bufOk hok h4214 hmv_eq hmv_hi hkc) hinv1.1 hinv1.2
           have hne_c : ∀ idx, idx ≠ 4224 + 8 * mv.toNat + 1 → idx ≠ 4224 + 8 * mv.toNat + i.toNat →
@@ -658,19 +651,20 @@ private theorem fidAna_jlvl_mtf_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp 
             rw [List.getElem?_set_self (scr_len_set_lt h1_len), Option.getD_some]
           have hget_i : scrc[4224 + 8 * mv.toNat + i.toNat]?.getD 0#32 = l1 := by
             dsimp only [scrc, scrc1]
-            rw [List.getElem?_set_ne (k_same_ne (Nat.ne_of_lt hi_gt1)),
+            rw [List.getElem?_set_ne (k_reg_same_ne (Nat.ne_of_lt hi_gt1)),
               List.getElem?_set_self hi_len, Option.getD_some]
           have hl1_gd : scrb[4224 + 8 * mv.toNat + 1]?.getD 0#32 = l1 :=
             (scr_getElem_getD h1_len).symm
           have hki := hkr i.toNat hi_lo hi_lt; dsimp only at hki; rw [hkl_gd, hil_gd] at hki
           have hlv_eq : ∀ v < mv.toNat, scrc[4224 + v]? = scrb[4224 + v]? := fun v hv =>
-            hne_c _ (Nat.ne_of_lt (Nat.lt_of_lt_of_le (k_r0 8 hv rfl) (Nat.le_add_right _ _)))
-              (Nat.ne_of_lt (Nat.lt_of_lt_of_le (k_r0 8 hv rfl) (Nat.le_add_right _ _)))
+            hne_c _ (Nat.ne_of_lt
+              (Nat.lt_of_lt_of_le (k_reg0_lt_base 8 hv rfl) (Nat.le_add_right _ _)))
+              (Nat.ne_of_lt (Nat.lt_of_lt_of_le (k_reg0_lt_base 8 hv rfl) (Nat.le_add_right _ _)))
           have htrl_eq :
               ∀ t < mv.toNat, scrc[4224 + 5 * mv.toNat + t]? = scrb[4224 + 5 * mv.toNat + t]? :=
             fun _ ht => hne_c _ (k_rne 5 8 ht rfl) (k_rne 5 8 ht rfl)
-          have hlvl_c := hne_c fkhLvl (k_hdr_ne rfl) (k_hdr_ne rfl)
-          have hte_c := hne_c fkhTrlEnd (k_hdr_ne rfl) (k_hdr_ne rfl)
+          have hlvl_c := hne_c fkhLvl (k_hdr_ne_reg_d rfl) (k_hdr_ne_reg_d rfl)
+          have hte_c := hne_c fkhTrlEnd (k_hdr_ne_reg_d rfl) (k_hdr_ne_reg_d rfl)
           have hte_le := Nat.le_trans (hnv_b ▸ hinvb.2.2.2.2.1.1) hnv_le
           have h1_nkl := Nat.lt_trans hi_gt1 hi_lt
           have hres_eq : ∀ r, scrc[4224 + 43 * mv.toNat + r]? = scrb[4224 + 43 * mv.toNat + r]? :=
@@ -683,7 +677,7 @@ private theorem fidAna_jlvl_mtf_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp 
                exact hk0,
             fun k hk1 hk2 => ?_, fun k hk1 hk2 => ?_,
             fun r hr => by
-              rw [hne_c fkhNc (k_hdr_ne rfl) (k_hdr_ne rfl), hres_eq]; exact hr_lt r hr,
+              rw [hne_c fkhNc (k_hdr_ne_reg_d rfl) (k_hdr_ne_reg_d rfl), hres_eq]; exact hr_lt r hr,
             fun β hβ => ?_⟩
           · obtain ⟨j, hj, htj⟩ := hki.2.2
             exact Or.inr ⟨j, by rw [hte_c]; exact hj, by
@@ -704,7 +698,7 @@ private theorem fidAna_jlvl_mtf_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp 
                 have h1 := hkr 1 (Nat.le_refl _) h1_nkl; dsimp only at h1; rw [hl1_gd] at h1
                 rw [hlv_eq _ (Nat.lt_of_lt_of_le (n_div2_lt h1.1) hnv_le)]
                 exact ⟨h1.1, h1.2.1, htr_lift h1.2.2⟩
-              · rw [hne_c _ (k_same_ne hk_1) (k_same_ne hk_i), hlvl_c, hte_c]
+              · rw [hne_c _ (k_reg_same_ne hk_1) (k_reg_same_ne hk_i), hlvl_c, hte_c]
                 have hk0' := hkr k hk1 hk2; dsimp only at hk0'
                 rw [hlv_eq _ (Nat.lt_of_lt_of_le (n_div2_lt hk0'.1) hnv_le)]
                 exact ⟨hk0'.1, hk0'.2.1, htr_lift hk0'.2.2⟩
@@ -717,7 +711,7 @@ private theorem fidAna_jlvl_mtf_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp 
                 rw [hlv_eq _ (Nat.lt_of_lt_of_le (n_div2_lt h1.1) hnv_le)]
                 have hle1 := hk_le 1 (Nat.le_refl _) hi_gt1; rw [hl1_gd] at hle1
                 exact Nat.le_of_lt (Nat.lt_of_le_of_lt hle1 hil_gt)
-              · rw [hne_c _ (k_same_ne hk_1) (k_same_ne hk_i)]
+              · rw [hne_c _ (k_reg_same_ne hk_1) (k_reg_same_ne hk_i)]
                 have hlt_i := Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hk2) hk_i
                 have hk0' := hkr k hk1 (Nat.lt_trans hlt_i hi_lt); dsimp only at hk0'
                 rw [hlv_eq _ (Nat.lt_of_lt_of_le (n_div2_lt hk0'.1) hnv_le)]
@@ -734,7 +728,7 @@ private theorem fidAna_jlvl_mtf_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp 
             · subst hk_1; exact ⟨i.toNat, hi_lt, by rw [hget_i, ← hl1_gd]; exact hev⟩
             · by_cases hk_i : k = i.toNat
               · subst hk_i; exact ⟨1, h1_nkl, by rw [hget_1, ← hkl_gd]; exact hev⟩
-              · exact ⟨k, hk, by rw [hne_c _ (k_same_ne hk_1) (k_same_ne hk_i)]; exact hev⟩
+              · exact ⟨k, hk, by rw [hne_c _ (k_reg_same_ne hk_1) (k_reg_same_ne hk_i)]; exact hev⟩
         · change i.toNat ≤ 1 at hi_le1
           have hi_eq1 : i.toNat = 1 := Nat.le_antisymm hi_le1 hi_lo
           refine head_wp_jump rfl rfl (hJ5 mb ⟨scrb, hkb, fun hpre => ?_, hmb⟩)
@@ -799,9 +793,9 @@ private theorem fidAna_jlvl_mtf_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp 
               ⟨scrf, hkf, fun hpre => dk6_ready_of_mtf (fidAnaInv_bufOk hok h4214 hmv_eq hmv_hi hkf)
                 (hkf.1.trans hle.symm) hmv_e hmv_lo hfr_m (hseme hpre),
                 hai1 ▸ Nat.succ_le_of_lt hai_lt, rfl, hmf⟩))
-    · have h4193 : 4193 < scre.length := hle.symm ▸ k_hdr_lt hbge rfl
-      have h4206 : 4206 < scre.length := hle.symm ▸ k_hdr_lt hbge rfl
-      have h4207 : 4207 < scre.length := hle.symm ▸ k_hdr_lt hbge rfl
+    · have h4193 : 4193 < scre.length := hle.symm ▸ k_hdr_lt0 hbge rfl
+      have h4206 : 4206 < scre.length := hle.symm ▸ k_hdr_lt0 hbge rfl
+      have h4207 : 4207 < scre.length := hle.symm ▸ k_hdr_lt0 hbge rfl
       have hret_f : wp Γ Q X (Expr.ret (rs := [Ty.bool]) (Arg.imm false, ())) me :=
         head_wp_ret rfl (hQret false scre me hbuf_e hpost_e
           (fun h1 h2 h3 h4 => let hr := hseme ⟨h1, h2, h3, h4⟩; ⟨hr.1, hr.2.1⟩) hme)
@@ -822,7 +816,7 @@ private theorem fidAna_jlvl_mtf_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp 
         (hke.2.2.2.1 4206 (d_true rfl) (d_true rfl)).symm.trans (List.getElem?_eq_getElem h4206)
       have hac_eq : scr0[4207]? = some acap :=
         (hke.2.2.2.1 4207 (d_true rfl) (d_true rfl)).symm.trans (List.getElem?_eq_getElem h4207)
-      have h4207_0 : 4207 < scr0.length := k_hdr_lt hbge rfl
+      have h4207_0 : 4207 < scr0.length := k_hdr_lt0 hbge rfl
       have hac_get : scr0[4207]'h4207_0 = acap :=
         Option.some.inj ((List.getElem?_eq_getElem h4207_0).symm.trans hac_eq)
       have hac_fit : 4224 + 47 * mv.toNat + acap.toNat ≤ scr0.length := by
@@ -872,7 +866,7 @@ public theorem fidAna_post_res_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp :
     have := fidK6BufOk_mv_hi hok; unfold fkhMaxV at this; rwa [hmv_eq] at this
   have hfit_0 := fidK6BufOk_fit hok; unfold fkhMaxV at hfit_0; rw [hmv_eq] at hfit_0
   have hbge : 4224 + 47 * mv.toNat ≤ scr0.length := Nat.le_trans (Nat.le_add_right _ _) hfit_0
-  have hlin := hkin.1; have h4208 : 4208 < scr_in.length := hlin.symm ▸ k_hdr_lt hbge rfl
+  have hlin := hkin.1; have h4208 : 4208 < scr_in.length := hlin.symm ▸ k_hdr_lt0 hbge rfl
   dsimp only [fidAnaPostResExpr]
   refine scr_imm_load_wp (n := 4208) rfl h4208 hm_in ?_
   let nana0 := scr_in[4208]'h4208; have hnana0_gd := (scr_getElem_getD h4208).symm
@@ -985,15 +979,16 @@ public theorem fidAna_post_res_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp :
       have hne : ∀ idx, idx ≠ 4224 + 6 * mv.toNat + av.toNat → scrb[idx]? = scra[idx]? :=
         fun _ h => List.getElem?_set_ne h.symm
       refine ⟨hcore.1, hcore.2.1, hcore.2.2.1, hcore.2.2.2.1, hcore.2.2.2.2,
-        by rw [hne fkhLvl (k_hdr_ne rfl)]; exact hlvl, hna_le,
-        by rw [hne fkhNkl (k_hdr_ne rfl)]; exact hnkl,
+        by rw [hne fkhLvl (k_hdr_ne_reg_d rfl)]; exact hlvl, hna_le,
+        by rw [hne fkhNkl (k_hdr_ne_reg_d rfl)]; exact hnkl,
         fun k hk => by rw [hne _ (k_rne 6 7 hav_mv rfl).symm]; exact hana_lt k hk,
         fun i j hij hj => by
           rw [hne _ (k_rne 6 7 hav_mv rfl).symm, hne _ (k_rne 6 7 hav_mv rfl).symm]
           exact hana_nd i j hij hj, fun v hv => ?_,
         fun hnr r hr => by
-          rw [hne fkhNres (k_hdr_ne rfl)] at hnr hr
-          rw [hne fkhNc (k_hdr_ne rfl), hne _ (k_rne 6 43 hav_mv rfl).symm]; exact hres hnr r hr,
+          rw [hne fkhNres (k_hdr_ne_reg_d rfl)] at hnr hr
+          rw [hne fkhNc (k_hdr_ne_reg_d rfl), hne _ (k_rne 6 43 hav_mv rfl).symm]
+          exact hres hnr r hr,
         fun huip_ne => ?_⟩
       · constructor
         · intro hnz
@@ -1002,7 +997,7 @@ public theorem fidAna_post_res_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp :
             have hget : scrb[4224 + 6 * mv.toNat + av.toNat]?.getD 0#32 = fv' := by
               dsimp only [scrb]; rw [List.getElem?_set_self hav_len, Option.getD_some]
             rw [hget] at hnz; exact absurd (bv32_clear_bit2 _) hnz
-          · rw [hne _ (k_same_ne hv_eq)] at hnz; obtain ⟨k, hk1, hk2, hkeq⟩ := (hfl v hv).mp hnz
+          · rw [hne _ (k_reg_same_ne hv_eq)] at hnz; obtain ⟨k, hk1, hk2, hkeq⟩ := (hfl v hv).mp hnz
             have hkne : k ≠ ai.toNat := fun heq => by
               subst heq; rw [hav_gd] at hkeq; exact hv_eq hkeq.symm
             exact ⟨k, hai1 ▸ Nat.succ_le_of_lt (Nat.lt_of_le_of_ne hk1 hkne.symm), hk2,
@@ -1012,35 +1007,36 @@ public theorem fidAna_post_res_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp :
           have hv_ne : v ≠ av.toNat := fun heq => by
             subst heq; have hnd := hana_nd ai.toNat k hk1 hk2
             rw [hav_gd] at hnd; exact hnd (BitVec.eq_of_toNat_eq hkeq.symm)
-          rw [hne _ (k_same_ne hv_ne)]; exact (hfl v hv).mpr ⟨k, Nat.le_of_succ_le hk1, hk2, hkeq⟩
+          rw [hne _ (k_reg_same_ne hv_ne)]
+          exact (hfl v hv).mpr ⟨k, Nat.le_of_succ_le hk1, hk2, hkeq⟩
       · obtain ⟨hu_lt, hu_lv, hu_rest⟩ := huip huip_ne
         have hlv_ne : ∀ w < mv.toNat, 4224 + w ≠ 4224 + 6 * mv.toNat + av.toNat := fun _ hw =>
-          Nat.ne_of_lt (Nat.lt_of_lt_of_le (k_r0 6 hw rfl) (Nat.le_add_right _ _))
-        refine ⟨hu_lt, by rw [hne fkhLvl (k_hdr_ne rfl),
+          Nat.ne_of_lt (Nat.lt_of_lt_of_le (k_reg0_lt_base 6 hw rfl) (Nat.le_add_right _ _))
+        refine ⟨hu_lt, by rw [hne fkhLvl (k_hdr_ne_reg_d rfl),
             hne _ (hlv_ne _ (Nat.lt_of_lt_of_le (n_div2_lt hu_lt) hnv_le))]; exact hu_lv,
           fun hnkl_le => ?_⟩
-        rw [hne fkhNkl (k_hdr_ne rfl)] at hnkl_le
+        rw [hne fkhNkl (k_hdr_ne_reg_d rfl)] at hnkl_le
         obtain ⟨hkl_p, hent_p⟩ := hu_rest hnkl_le
         refine ⟨fun k hk1 hk2 => by
-          dsimp only; rw [hne fkhNkl (k_hdr_ne rfl)] at hk2
+          dsimp only; rw [hne fkhNkl (k_hdr_ne_reg_d rfl)] at hk2
           have ⟨h1, h2, j, hj, h3⟩ := hkl_p k hk1 hk2
           have hte_le := Nat.le_trans (hnv_a ▸ htr.1) hnv_le
-          rw [hne fkhLvl (k_hdr_ne rfl), hne fkhTrlEnd (k_hdr_ne rfl),
+          rw [hne fkhLvl (k_hdr_ne_reg_d rfl), hne fkhTrlEnd (k_hdr_ne_reg_d rfl),
             hne (4224 + 8 * mv.toNat + k) (k_rne 6 8 hav_mv rfl).symm,
             hne _ (hlv_ne _ (Nat.lt_of_lt_of_le (n_div2_lt h1) hnv_le))]
           exact ⟨h1, h2, j, hj, by
             rw [hne _ (k_rne 5 6 (Nat.lt_of_lt_of_le hj hte_le) rfl)]; exact h3⟩,
           fun hnr β hβ => by
-            rw [hne fkhNres (k_hdr_ne rfl)] at hnr
+            rw [hne fkhNres (k_hdr_ne_reg_d rfl)] at hnr
             have hβ' : ∀ r < (scra[fkhNres]?.getD 0#32).toNat,
                 dk6Sat β scra (scra[4224 + 43 * mv.toNat + r]?.getD 0#32).toNat := fun r hr => by
-              have h1 := hβ r (by rw [hne fkhNres (k_hdr_ne rfl)]; exact hr)
+              have h1 := hβ r (by rw [hne fkhNres (k_hdr_ne_reg_d rfl)]; exact hr)
               rw [hne _ (k_rne 6 43 hav_mv rfl).symm] at h1
               exact (dk6_sat_of_set_aux (mv := mv.toNat) (idx := 4224 + 6 * mv.toNat + av.toNat)
                 (by rw [hmv_a]) hmv_lo (Or.inr (Or.inl hav_in67))).mp h1
             rcases hent_p hnr β hβ' with hl | ⟨k, hk1, hk2, hev⟩
             · exact Or.inl hl
-            · exact Or.inr ⟨k, hk1, by rw [hne fkhNkl (k_hdr_ne rfl)]; exact hk2,
+            · exact Or.inr ⟨k, hk1, by rw [hne fkhNkl (k_hdr_ne_reg_d rfl)]; exact hk2,
                 by rw [hne _ (k_rne 6 8 hav_mv rfl).symm]; exact hev⟩⟩
     · change nv.toNat ≤ av.toNat at hav_ge
       refine head_wp_jump rfl rfl (hJ2 ma ⟨scra, hka, fun hpre => ?_, hma⟩)
@@ -1059,8 +1055,8 @@ public theorem fidAna_post_res_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp :
     have hret_false : wp Γ Q X (Expr.ret (rs := [Ty.bool]) (Arg.imm false, ())) ma :=
       head_wp_ret rfl (hQret false scra ma hbuf_a hpost_a
         (fun h1 h2 h3 h4 => hclean ⟨h1, h2, h3, h4⟩) hma)
-    have h4210 : 4210 < scra.length := hla.symm ▸ k_hdr_lt hbge rfl
-    have h4209 : 4209 < scra.length := hla.symm ▸ k_hdr_lt hbge rfl
+    have h4210 : 4210 < scra.length := hla.symm ▸ k_hdr_lt0 hbge rfl
+    have h4209 : 4209 < scra.length := hla.symm ▸ k_hdr_lt0 hbge rfl
     refine scr_imm_load_wp (n := 4210) rfl h4210 hma <|
       scr_imm_load_wp (n := 4209) rfl h4209 hma ?_
     let nres := scra[4210]'h4210; let nkl := scra[4209]'h4209
@@ -1087,7 +1083,7 @@ public theorem fidAna_post_res_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp :
     have h8_in89 := And.intro (Nat.le_refl (4224 + 8 * mv.toNat))
       (by have h1 := k_rlt 8 9 (x := 0) h0_mv rfl; rwa [Nat.add_zero] at h1)
     have hkb0 : FidAnaInv scr0 mv.toNat scrb0 := fidAnaInv_eq_set rfl
-      (Or.inr (Or.inr (Or.inr (Or.inl ⟨k_ble 6 8 rfl, h8_in89.2⟩)))) hka
+      (Or.inr (Or.inr (Or.inr (Or.inl ⟨k_base_le_base 6 8 rfl, h8_in89.2⟩)))) hka
     refine fidAna_jlvl_mtf_wp Γ Fr h hp R Q X scr0 scrb0 confl_cid nv nana nres nkl uip mb0
       hTicks hBt hMtf hWatch hAssign hFr hok h4214 hmv_lo hmv_hi hnv_le hnv_eq hnana_le
       hnres_hi hnkl_lo hnkl_hi hkb0 (fun hpre => ?_) hmb0 hQret
@@ -1103,16 +1099,16 @@ public theorem fidAna_post_res_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp :
     have hget0 : scrb0[4224 + 8 * mv.toNat]?.getD 0#32 = uip := by
       dsimp only [scrb0]; rw [List.getElem?_set_self ho8_len, Option.getD_some]
     have hres_ne : ∀ r, 4224 + 43 * mv.toNat + r ≠ 4224 + 8 * mv.toNat := fun _ =>
-      Nat.ne_of_gt (Nat.lt_of_lt_of_le h8_in89.2 (k_rge 9 43 rfl))
+      Nat.ne_of_gt (Nat.lt_of_lt_of_le h8_in89.2 (k_reg_ge_base 9 43 rfl))
     refine ⟨hinv0.1, hinv0.2, hu_lt, by rw [hne fkhLvl (k_hdr_ne0 rfl), hne _ (Nat.ne_of_lt
-        (k_r0 8 (Nat.lt_of_lt_of_le (n_div2_lt hu_lt) hnv_le) rfl))]; exact hu_lv,
+        (k_reg0_lt_base 8 (Nat.lt_of_lt_of_le (n_div2_lt hu_lt) hnv_le) rfl))]; exact hu_lv,
       by rw [hne fkhLvl (k_hdr_ne0 rfl)]; exact hlvl, hget0,
       fun k hk1 hk2 => by
         dsimp only; have ⟨h1, h2, j, hj, h3⟩ := hkl_p k hk1 hk2
         have hte_le := Nat.le_trans (hnv_a ▸ hinva.2.2.2.2.1.1) hnv_le
         rw [hne fkhLvl (k_hdr_ne0 rfl), hne fkhTrlEnd (k_hdr_ne0 rfl),
           hne _ (Nat.ne_of_gt (Nat.lt_add_of_pos_right hk1)),
-          hne _ (Nat.ne_of_lt (k_r0 8 (Nat.lt_of_lt_of_le (n_div2_lt h1) hnv_le) rfl))]
+          hne _ (Nat.ne_of_lt (k_reg0_lt_base 8 (Nat.lt_of_lt_of_le (n_div2_lt h1) hnv_le) rfl))]
         exact ⟨h1, h2, j, hj, by
           rw [hne _ (Nat.ne_of_lt (k_rlt 5 8 (Nat.lt_of_lt_of_le hj hte_le) rfl))]; exact h3⟩,
       fun r hr => by rw [hne fkhNc (k_hdr_ne0 rfl), hne _ (hres_ne r)]; exact hres hnres_hi r hr,

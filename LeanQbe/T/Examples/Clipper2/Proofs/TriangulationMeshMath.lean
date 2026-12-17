@@ -29,8 +29,6 @@ open LeanQbe.T.Examples.Clipper2.Ref
 
 /-! ## 0. Compact Shared Helpers & `chainShoe` Algebra -/
 
-private theorem i_add_neg_self' (c : Int) : c + -c = 0 := by rw [← Int.sub_eq_add_neg, Int.sub_self]
-
 private theorem n_mod_prev_pos {k n : Nat} (hk0 : 0 < k) (hkn : k < n) :
     (k + n - 1) % n = k - 1 := by
   have h1 : k + n - 1 = (k - 1) + n := by
@@ -49,15 +47,6 @@ private theorem n_mod3_cases (j : Nat) : j % 3 = 0 ∨ j % 3 = 1 ∨ j % 3 = 2 :
 
 private theorem n_mod_succ_eq (a m : Nat) : (a % m + 1) % m = (a + 1) % m := by
   rw [Nat.add_mod (a % m) 1 m, Nat.mod_mod, ← Nat.add_mod a 1 m]
-
-private theorem triSign_zero_iff' {z : Int} : triSign z = 0 ↔ z = 0 :=
-  ⟨triSign_eq_zero, fun h => by rw [h]; rfl⟩
-
-private theorem eq2D_iff (a b : Point64) : a.eq2D b = true ↔ a.x = b.x ∧ a.y = b.y := by
-  unfold Point64.eq2D; rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq]
-
-private theorem eq2D_false_iff (a b : Point64) : a.eq2D b = false ↔ a.x ≠ b.x ∨ a.y ≠ b.y := by
-  unfold Point64.eq2D; rw [Bool.and_eq_false_iff, beq_eq_false_iff_ne, beq_eq_false_iff_ne]
 
 @[expose] public def tmesh_edgeShoe (a b : Point64) : Int := a.x * b.y - a.y * b.x
 
@@ -149,7 +138,7 @@ private theorem chainShoe_erase_mid (l1 l2 : List Point64) (a b c : Point64) :
     fun S T ab bc ac => by
       rw [Int.sub_eq_add_neg, Int.add_comm (ab + bc) (-ac),
         ← Int.add_assoc (S + (ac + T)) (-ac) (ab + bc), Int.add_assoc S (ac + T) (-ac),
-        Int.add_comm ac T, Int.add_assoc T ac (-ac), i_add_neg_self', Int.add_zero,
+        Int.add_comm ac T, Int.add_assoc T ac (-ac), i_add_neg_self, Int.add_zero,
         Int.add_assoc S T (ab + bc), Int.add_comm T (ab + bc), Int.add_assoc ab bc T]
   exact hre _ _ _ _ _
 
@@ -337,7 +326,7 @@ public theorem shoelace2_eraseAtPath (p : Path64) (k : Nat) (h4 : 4 ≤ p.size) 
     rw [Int.add_zero, Int.add_zero, ← tmesh_edgeShoe_merge p[p.size - 1]! p[0]! p[1]!]
     have hre : ∀ a b c d : Int, a + b + c = b + d + (c + a - d) := fun a b c d => by
       rw [Int.sub_eq_add_neg, Int.add_comm (c + a) (-d),
-        ← Int.add_assoc (b + d) (-d) (c + a), Int.add_assoc b d (-d), i_add_neg_self',
+        ← Int.add_assoc (b + d) (-d) (c + a), Int.add_assoc b d (-d), i_add_neg_self,
         Int.add_zero, Int.add_comm c a, ← Int.add_assoc b a c, Int.add_comm b a]
     exact hre _ _ _ _
   · have hkpos : 0 < k := Nat.pos_of_ne_zero hk0
@@ -523,7 +512,7 @@ public theorem shoelace2_spliceHoleBridge (outer hole : Path64) (i j : Nat)
   rw [Int.add_zero, tmesh_edgeShoe_swap outer[i0]! hole[j0]!]
   have hre : ∀ A e H B : Int, A + (e + (H + (-e + B))) = A + B + H := fun A e H B => by
     rw [Int.add_comm H (-e + B), Int.add_assoc (-e) B H, ← Int.add_assoc e (-e) (B + H),
-      i_add_neg_self', Int.zero_add, ← Int.add_assoc]
+      i_add_neg_self, Int.zero_add, ← Int.add_assoc]
   exact hre _ _ _ _
 
 /-! ## 1. `AddPath`: Area-Preserving Spike Stripping, `#1075`, `#1089`, & Thin Triangles -/
@@ -570,7 +559,7 @@ private theorem stripConsecDups64_step (xs : List Point64) (acc : Path64) (ha : 
   induction xs generalizing acc with
   | nil =>
     dsimp only [List.foldl_nil, lastOr]; rw [List.append_nil]
-    exact ⟨ha, rfl, rfl, (eq2D_iff _ _).mpr ⟨rfl, rfl⟩⟩
+    exact ⟨ha, rfl, rfl, (pt64_eq2D_iff _ _).mpr ⟨rfl, rfl⟩⟩
   | cons x tl ih =>
     dsimp only [List.foldl_cons, lastOr]
     have hemp : acc.isEmpty = false := decide_eq_false (Nat.ne_of_gt ha)
@@ -581,7 +570,7 @@ private theorem stripConsecDups64_step (xs : List Point64) (acc : Path64) (ha : 
       · rw [h.2.2.1, list_app_take_last acc ha (x :: tl), list_app_take_last acc ha tl,
           chainShoe_append (acc.toList.take (acc.size - 1)) (x :: tl),
           chainShoe_append (acc.toList.take (acc.size - 1)) tl]
-        have hxy := (eq2D_iff _ _).mp heq
+        have hxy := (pt64_eq2D_iff _ _).mp heq
         cases tl with
         | nil =>
           dsimp only [chainShoe, tmesh_edgeShoe]
@@ -593,8 +582,8 @@ private theorem stripConsecDups64_step (xs : List Point64) (acc : Path64) (ha : 
           unfold tmesh_edgeShoe; rw [hxy.1, hxy.2, Int.mul_comm x.y x.x, Int.sub_self, Int.zero_add]
       · cases tl with
         | nil =>
-          have h1 := (eq2D_iff _ _).mp h.2.2.2; have h2 := (eq2D_iff _ _).mp heq
-          exact (eq2D_iff _ _).mpr ⟨h1.1.trans h2.1, h1.2.trans h2.2⟩
+          have h1 := (pt64_eq2D_iff _ _).mp h.2.2.2; have h2 := (pt64_eq2D_iff _ _).mp heq
+          exact (pt64_eq2D_iff _ _).mpr ⟨h1.1.trans h2.1, h1.2.trans h2.2⟩
         | cons _ _ => exact h.2.2.2
     · rw [Bool.eq_false_iff.mpr heq, Bool.not_false, ite_eq_left rfl]
       have hsz1 : 1 ≤ (acc.push x).size := by rw [Array.size_push]; exact Nat.succ_pos _
@@ -639,7 +628,8 @@ private theorem stripConsecDups64_preserves_area (raw : Path64) :
         chainShoe_append (dedup.toList.take (dedup.size - 1)) [dedup[0]!],
         chainShoe_append (raw.toList.take (raw.size - 1)) [raw[0]!],
         ← list_take_last dedup hsp.1, ← list_take_last raw hrpos, hch', h0']
-      have hxy := (eq2D_iff _ _).mp hlast; dsimp only [chainShoe, tmesh_edgeShoe]; rw [hxy.1, hxy.2]
+      have hxy := (pt64_eq2D_iff _ _).mp hlast; dsimp only [chainShoe, tmesh_edgeShoe];
+        rw [hxy.1, hxy.2]
     by_cases hd3 : 3 ≤ dedup.size <;> by_cases hr3 : 3 ≤ raw.size
     · exact (shoelace2_eq_chainShoe dedup hd3).trans
         (hclose.trans (shoelace2_eq_chainShoe raw hr3).symm)
@@ -662,7 +652,7 @@ private theorem stripWrapDupsAux_preserves_area (fuel : Nat) (p : Path64) :
       rw [Bool.and_eq_true, decide_eq_true_eq] at hcond
       have hpos : 0 < p.size := Nat.lt_trans Nat.zero_lt_one hcond.1
       have hpop_pos : 0 < p.pop.size := by rw [Array.size_pop]; exact Nat.sub_pos_of_lt hcond.1
-      have hxy := (eq2D_iff _ _).mp hcond.2
+      have hxy := (pt64_eq2D_iff _ _).mp hcond.2
       have hpop_sz : p.pop.size = p.size - 1 := Array.size_pop
       have hpop_l : p.pop.toList = p.toList.take (p.size - 1) := by
         apply List.ext_getElem
@@ -747,12 +737,12 @@ private theorem stripSpikesPass_spec (fuel : Nat) (p : Path64) (k : Nat) (st : B
       · rw [ite_eq_left hbad]
         have hcr0 : cross2 p[(k + p.size - 1) % p.size]! p[k]! p[(k + 1) % p.size]! = 0 := by
           rw [Bool.or_eq_true, Bool.or_eq_true, beq_iff_eq, crossProductSign64_exact,
-            triSign_zero_iff'] at hbad
+            triSign_zero_iff] at hbad
           rcases hbad with (h1 | h2) | h3'
-          · have hxy := (eq2D_iff _ _).mp h1
+          · have hxy := (pt64_eq2D_iff _ _).mp h1
             unfold cross2; rw [hxy.1, hxy.2, Int.sub_self, Int.sub_self, Int.zero_mul,
               Int.zero_mul, Int.sub_self]
-          · have hxy := (eq2D_iff _ _).mp h2
+          · have hxy := (pt64_eq2D_iff _ _).mp h2
             unfold cross2; rw [hxy.1, hxy.2, Int.sub_self, Int.sub_self, Int.mul_zero,
               Int.mul_zero, Int.sub_self]
           · exact h3'
@@ -797,7 +787,7 @@ private theorem stripSpikesPass_spec (fuel : Nat) (p : Path64) (k : Nat) (st : B
         by_cases hjk : j = k
         · subst hjk
           rw [Bool.or_eq_true, Bool.or_eq_true, beq_iff_eq, crossProductSign64_exact,
-            triSign_zero_iff', not_or, not_or] at hbad
+            triSign_zero_iff, not_or, not_or] at hbad
           exact ⟨Bool.eq_false_iff.mpr hbad.1.1, Bool.eq_false_iff.mpr hbad.1.2, hbad.2⟩
         · exact hall.2 j (Nat.succ_le_of_lt (Nat.lt_of_le_of_ne hj1 (Ne.symm hjk))) hj2
 
@@ -918,11 +908,6 @@ private theorem getElem!_push_last {α : Type} [Inhabited α] (a : Array α) (x 
     (hk : k = a.size) : (a.push x)[k]! = x := by
   subst hk; rw [getElem!_pos _ _ (by rw [Array.size_push]; exact Nat.lt_succ_self _),
     Array.getElem_push_eq]
-
-private theorem getElem!_push_lt {α : Type} [Inhabited α] (a : Array α) (x : α) (k : Nat)
-    (hk : k < a.size) : (a.push x)[k]! = a[k]! := by
-  rw [getElem!_pos _ _ (by rw [Array.size_push]; exact Nat.lt_trans hk (Nat.lt_succ_self _)),
-    Array.getElem_push_lt hk, ← getElem!_pos a k hk]
 
 private theorem addVertex_extends {s0 s : AddPathState} (h : AddPathExtends s0 s) (pt : Point64)
     (b : Bool) : AddPathExtends s0 (s.addVertex pt b).1 := by
@@ -1315,7 +1300,7 @@ private theorem thin_tri_build (s : AddPathState) (p0 p1 p2 : Point64)
     unfold s2a AddPathState.addVertex AddPathState.addEdge; dsimp only; rw [hs1_v]
   have hs2a_sz : s2a.vertices.size = v0 + 2 := by rw [hs2a_verts, Array.size_push, hs0_sz]
   have hs2a_v0 : s2a.vertices[v0]! = p0 := by
-    rw [hs2a_verts, getElem!_push_lt _ _ _ (hs0_sz ▸ Nat.lt_succ_self _)]; exact hv0_eq
+    rw [hs2a_verts, arr_getElem!_push_lt _ _ _ (hs0_sz ▸ Nat.lt_succ_self _)]; exact hv0_eq
   have hs2a_v1 : s2a.vertices[v0 + 1]! = p1 := by
     rw [hs2a_verts, getElem!_push_last _ _ _ hs0_sz.symm]
   have hs2a_e : s2a.edges.size = s.edges.size + 1 := by
@@ -1367,8 +1352,8 @@ private theorem thin_tri_build (s : AddPathState) (p0 p1 p2 : Point64)
   have hlt2_0 : v0 < s2a.vertices.size :=
     hs2a_sz ▸ Nat.lt_trans (Nat.lt_succ_self _) (Nat.lt_succ_self _)
   exact ⟨by rw [hs3v, Array.size_push, hs2a_sz], by rw [Array.size_push, hs3e],
-    by rw [hs3v, getElem!_push_lt _ _ _ hlt2_0]; exact hs2a_v0,
-    by rw [hs3v, getElem!_push_lt _ _ _ (hs2a_sz ▸ Nat.lt_succ_self _)]; exact hs2a_v1,
+    by rw [hs3v, arr_getElem!_push_lt _ _ _ hlt2_0]; exact hs2a_v0,
+    by rw [hs3v, arr_getElem!_push_lt _ _ _ (hs2a_sz ▸ Nat.lt_succ_self _)]; exact hs2a_v1,
     by rw [hs3v, getElem!_push_last _ _ _ hs2a_sz.symm]⟩
 
 private theorem addPathClean_tri_ok (s : AddPathState) (path : Path64) (i0 : Nat)
@@ -1428,17 +1413,18 @@ private theorem addPathClean_thin_tri_preserved (s : AddPathState) (a b c : Poin
         unfold cross2; rw [hx, hy, Int.sub_self, Int.sub_self, Int.zero_mul, Int.zero_mul,
           Int.sub_self])
       else Or.inl hx
-    exact ⟨(eq2D_false_iff x y).mpr hxy,
-      (eq2D_false_iff y x).mpr (hxy.elim (fun h1 => Or.inl h1.symm) (fun h2 => Or.inr h2.symm))⟩
+    exact ⟨(pt64_eq2D_false_iff x y).mpr hxy,
+      (pt64_eq2D_false_iff y x).mpr (hxy.elim (fun h1 => Or.inl h1.symm)
+        (fun h2 => Or.inr h2.symm))⟩
   have hcr2 : cross2 b c a ≠ 0 := fun h => hcr ((cross2_cyc a b c).trans h)
   have hcr3 : cross2 c a b ≠ 0 := fun h => hcr2 ((cross2_cyc b c a).trans h)
   have hAB := hneOf a b c hcr; have hBC := hneOf b c a hcr2; have hCA := hneOf c a b hcr3
   have hcs0 : (crossProductSign64 c a b == 0) = false := by
-    rw [crossProductSign64_exact]; exact beq_false_of_ne (mt triSign_zero_iff'.mp hcr3)
+    rw [crossProductSign64_exact]; exact beq_false_of_ne (mt triSign_zero_iff.mp hcr3)
   have hcs1 : (crossProductSign64 a b c == 0) = false := by
-    rw [crossProductSign64_exact]; exact beq_false_of_ne (mt triSign_zero_iff'.mp hcr)
+    rw [crossProductSign64_exact]; exact beq_false_of_ne (mt triSign_zero_iff.mp hcr)
   have hcs2 : (crossProductSign64 b c a == 0) = false := by
-    rw [crossProductSign64_exact]; exact beq_false_of_ne (mt triSign_zero_iff'.mp hcr2)
+    rw [crossProductSign64_exact]; exact beq_false_of_ne (mt triSign_zero_iff.mp hcr2)
   have hstrip := thin_tri_strip a b c hAB.1 hAB.2 hBC.1 hBC.2 hCA.1 hCA.2 hcs0 hcs1 hcs2
   have hnotFlat : ¬(a.y = b.y ∧ b.y = c.y) := fun h => hcr (by
     unfold cross2; rw [h.1, h.2, Int.sub_self, Int.mul_zero, Int.zero_mul, Int.sub_self])

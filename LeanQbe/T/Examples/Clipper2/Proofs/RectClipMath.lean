@@ -34,41 +34,8 @@ open LeanQbe.T.Examples.Clipper2.Ref
 
 /-! ## 0. Local `Int`/`Rat`/`Bool` Helpers -/
 
-private theorem rm_i_sub_ne {a b : Int} (h : a ≠ b) : a - b ≠ 0 :=
-  fun hz => h (Int.eq_of_sub_eq_zero hz)
-private theorem rm_i_min_le_max (a b : Int) : min a b ≤ max a b :=
-  Int.le_trans (i_min_le_l a b) (i_le_max_l a b)
-private theorem rm_i_le_min {x a b : Int} (h1 : x ≤ a) (h2 : x ≤ b) : x ≤ min a b := by
-  change x ≤ (if a ≤ b then a else b)
-  exact if h : a ≤ b then ite_eq_left h ▸ h1 else ite_eq_right h ▸ h2
-private theorem rm_i_max_le {a b x : Int} (h1 : a ≤ x) (h2 : b ≤ x) : max a b ≤ x := by
-  change (if a ≤ b then b else a) ≤ x
-  exact if h : a ≤ b then ite_eq_left h ▸ h2 else ite_eq_right h ▸ h1
-private theorem rm_i_min_eq_l {a b : Int} (h : a ≤ b) : min a b = a := ite_eq_left h
-private theorem rm_i_min_eq_r {a b : Int} (h : b ≤ a) : min a b = b := by
-  change (if a ≤ b then a else b) = b
-  exact if h1 : a ≤ b then ite_eq_left h1 ▸ Int.le_antisymm h1 h else ite_eq_right h1
-private theorem rm_i_max_eq_r {a b : Int} (h : a ≤ b) : max a b = b := ite_eq_left h
-private theorem rm_i_max_eq_l {a b : Int} (h : b ≤ a) : max a b = a := by
-  change (if a ≤ b then b else a) = a
-  exact if h1 : a ≤ b then ite_eq_left h1 ▸ Int.le_antisymm h h1 else ite_eq_right h1
-private theorem rm_i_between_of_iff {a b c : Int} (h : a > b ↔ a < c) :
-    min b c ≤ a ∧ a ≤ max b c := by
-  by_cases h1 : a > b
-  · exact ⟨i_min_le_of_le (Or.inl (Int.le_of_lt h1)),
-      i_le_max_of_le (Or.inr (Int.le_of_lt (h.mp h1)))⟩
-  · exact ⟨i_min_le_of_le (Or.inr (Int.not_lt.mp fun hc => h1 (h.mpr hc))),
-      i_le_max_of_le (Or.inl (Int.not_lt.mp h1))⟩
-private theorem rm_rat_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
-  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
 private theorem rm_rat_neg_mul_neg (a b : Rat) : -a * -b = a * b := by
   rw [Rat.neg_mul, Rat.mul_neg, Rat.neg_neg]
-private theorem rm_rat_mul_right_comm (a b c : Rat) : a * b * c = a * c * b := by
-  rw [Rat.mul_assoc, Rat.mul_comm b c, ← Rat.mul_assoc]
-private theorem rm_rat_add_sub_cancel_l (a b : Rat) : a + (b - a) = b := by
-  rw [Rat.add_comm, Rat.sub_add_cancel]
-private theorem rm_rat_zero_div_one : (0 : Rat) = ((0 : Int) : Rat) / ((1 : Int) : Rat) := by
-  rw [Rat.div_def, Rat.intCast_zero, Rat.zero_mul]
 
 public theorem rc_clampInt_bounds (v lo hi : Int) (h : lo ≤ hi) :
     lo ≤ clampInt v lo hi ∧ clampInt v lo hi ≤ hi := by
@@ -257,10 +224,10 @@ public theorem rc_onAxis_containsPtClosed (r : Rect64) {eA eB q : Point64}
   simp only [Bool.and_eq_true, decide_eq_true_eq]
   rcases hon with ⟨_, hx, h1, h2⟩ | ⟨_, hy, h1, h2⟩
   · exact ⟨⟨⟨hx ▸ hb.1, hx ▸ hb.2.1⟩,
-      Int.le_trans (rm_i_le_min hb.2.2.2.2.1 hb.2.2.2.2.2.2.1) h1⟩,
-      Int.le_trans h2 (rm_i_max_le hb.2.2.2.2.2.1 hb.2.2.2.2.2.2.2)⟩
-  · exact ⟨⟨⟨Int.le_trans (rm_i_le_min hb.1 hb.2.2.1) h1,
-      Int.le_trans h2 (rm_i_max_le hb.2.1 hb.2.2.2.1)⟩,
+      Int.le_trans (i_le_min hb.2.2.2.2.1 hb.2.2.2.2.2.2.1) h1⟩,
+      Int.le_trans h2 (i_max_le hb.2.2.2.2.2.1 hb.2.2.2.2.2.2.2)⟩
+  · exact ⟨⟨⟨Int.le_trans (i_le_min hb.1 hb.2.2.1) h1,
+      Int.le_trans h2 (i_max_le hb.2.1 hb.2.2.2.1)⟩,
       hy ▸ hb.2.2.2.2.1⟩, hy ▸ hb.2.2.2.2.2.1⟩
 
 /-! ## Track A: Exact Arithmetic (`getSegmentIntersectionExact`, `getRectIntersectionExact`) -/
@@ -295,14 +262,6 @@ private theorem int_mul_pos_iff (a b : Int) :
     · have hp := Int.mul_pos (Int.neg_pos_of_neg ha) (Int.neg_pos_of_neg hb)
       rwa [Int.neg_mul_neg] at hp
 
-private theorem rat_intCast_ne_zero {n : Int} (h : n ≠ 0) : (n : Rat) ≠ 0 :=
-  fun heq => h (Rat.intCast_inj.mp (by rw [heq]; rfl))
-
-private theorem rat_mul_right_cancel {a b c : Rat} (hc : c ≠ 0) (h : a * c = b * c) : a = b := by
-  have h1 := congrArg (· * c⁻¹) h
-  rw [Rat.mul_assoc, Rat.mul_assoc, Rat.mul_inv_cancel _ hc, Rat.mul_one, Rat.mul_one] at h1
-  exact h1
-
 public theorem rc_rat_le_iff_int {a b c d : Int} (hb : 0 < b) (hd : 0 < d) :
     (a : Rat) / (b : Rat) ≤ (c : Rat) / (d : Rat) ↔ a * d ≤ c * b := by
   have hbQ : (0 : Rat) < (b : Rat) := Rat.intCast_pos.mpr hb
@@ -335,7 +294,7 @@ public theorem rc_rat_div_cancel_mul_left {a b c : Int} (hc : c ≠ 0) :
 private theorem rat_half_nonneg : (0 : Rat) ≤ (1 : Rat) / 2 := by
   have h := (rc_rat_le_iff_int (a := 0) (b := 1) (c := 1) (d := 2) (by decide) (by decide)).mpr
     (by decide)
-  rw [← rm_rat_zero_div_one] at h; exact h
+  rw [← rat_zero_eq_div_one] at h; exact h
 
 private theorem ratAbs_zero : ratAbs 0 = 0 := by unfold ratAbs; decide
 
@@ -417,15 +376,15 @@ private theorem between_dec_iff (a b c : Int) (hab : a ≠ b) (hac : a ≠ c) :
     (decide (a > b) == decide (a < c)) = true ↔ min b c ≤ a ∧ a ≤ max b c := by
   simp only [beq_iff_eq]; rw [Bool.eq_iff_iff]; simp only [decide_eq_true_eq]
   constructor
-  · exact rm_i_between_of_iff
+  · exact i_between_of_iff
   · rintro ⟨h1, h2⟩
     by_cases hbc : b ≤ c
-    · rw [rm_i_min_eq_l hbc] at h1; rw [rm_i_max_eq_r hbc] at h2
+    · rw [i_min_eq_left hbc] at h1; rw [i_max_eq_right hbc] at h2
       have ha1 := i_lt_of_le_ne h1 (Ne.symm hab)
       have ha2 := i_lt_of_le_ne h2 hac
       exact ⟨fun _ => ha2, fun _ => ha1⟩
     · have hcb : c ≤ b := Int.le_of_lt (Int.not_le.mp hbc)
-      rw [rm_i_min_eq_r hcb] at h1; rw [rm_i_max_eq_l hcb] at h2
+      rw [i_min_eq_right hcb] at h1; rw [i_max_eq_left hcb] at h2
       have hna1 : ¬ (a > b) := Int.not_lt.mpr h2
       have hna2 : ¬ (a < c) := Int.not_lt.mpr h1
       exact ⟨fun h => absurd h hna1, fun h => absurd h hna2⟩
@@ -435,10 +394,10 @@ private theorem rat_qy_sub_eq (p1 p2 p : Point64) (ex : Int) (hpx : p.x = ex) (h
       ((p2.x - p1.x : Int) : Rat)) - (p.y : Rat) =
     ((-(cross2 p p1 p2) : Int) : Rat) / ((p2.x - p1.x : Int) : Rat) := by
   unfold cross2
-  have hdx_ne : ((p2.x - p1.x : Int) : Rat) ≠ 0 := rat_intCast_ne_zero (rm_i_sub_ne hne.symm)
+  have hdx_ne : ((p2.x - p1.x : Int) : Rat) ≠ 0 := rat_intCast_ne_zero (i_sub_ne_zero hne.symm)
   rw [hpx, Rat.div_def, Rat.div_def]
-  apply rat_mul_right_cancel hdx_ne
-  rw [rm_rat_sub_mul, Rat.add_mul, Rat.mul_assoc _ ((p2.x - p1.x : Int) : Rat)⁻¹,
+  apply rat_eq_of_mul_right hdx_ne
+  rw [rat_sub_mul, Rat.add_mul, Rat.mul_assoc _ ((p2.x - p1.x : Int) : Rat)⁻¹,
     Rat.inv_mul_cancel _ hdx_ne, Rat.mul_one, Rat.mul_assoc _ ((p2.x - p1.x : Int) : Rat)⁻¹,
     Rat.inv_mul_cancel _ hdx_ne, Rat.mul_one]
   have hL : (p1.y : Rat) * ((p2.x - p1.x : Int) : Rat) +
@@ -447,7 +406,7 @@ private theorem rat_qy_sub_eq (p1 p2 p : Point64) (ex : Int) (hpx : p.x = ex) (h
       (((p1.y - p.y) * (p2.x - p1.x) - (p1.x - ex) * (p2.y - p1.y) : Int) : Rat) := by
     rw [Rat.intCast_sub ((p1.y - p.y) * (p2.x - p1.x)), Rat.intCast_mul, Rat.intCast_mul,
       Rat.intCast_sub p1.y p.y, ← Int.neg_sub ex p1.x, Rat.intCast_neg, Rat.neg_mul,
-      Rat.sub_eq_add_neg (_ * _), Rat.neg_neg, rm_rat_sub_mul,
+      Rat.sub_eq_add_neg (_ * _), Rat.neg_neg, rat_sub_mul,
       Rat.sub_eq_add_neg ((p1.y : Rat) * _), Rat.add_assoc,
       Rat.add_comm (-((p.y : Rat) * _)), ← Rat.add_assoc, ← Rat.sub_eq_add_neg]
   have hR : ((-((p1.x - ex) * (p2.y - p1.y) - (p1.y - p.y) * (p2.x - p1.x)) : Int) : Rat) =
@@ -458,7 +417,7 @@ private theorem rat_qy_sub_eq (p1 p2 p : Point64) (ex : Int) (hpx : p.x = ex) (h
 private theorem rat_div_le_zero_iff (a b : Int) (hb : b ≠ 0) :
     (a : Rat) / (b : Rat) ≤ 0 ↔ a * b ≤ 0 := by
   by_cases hbp : 0 < b
-  · rw [rm_rat_zero_div_one, rc_rat_le_iff_int hbp (by decide), Int.mul_one, Int.zero_mul]
+  · rw [rat_zero_eq_div_one, rc_rat_le_iff_int hbp (by decide), Int.mul_one, Int.zero_mul]
     rw [← Int.not_lt, ← Int.not_lt, int_mul_pos_iff]
     exact not_congr ⟨fun ha => Or.inl ⟨ha, hbp⟩, fun h =>
       h.elim (fun x => x.1) (fun x => absurd (Int.lt_trans x.2 hbp) (Int.lt_irrefl _))⟩
@@ -466,7 +425,7 @@ private theorem rat_div_le_zero_iff (a b : Int) (hb : b ≠ 0) :
     have hneg : (a : Rat) / (b : Rat) = ((-a : Int) : Rat) / ((-b : Int) : Rat) := by
       have h1 := rc_rat_div_cancel_mul_left (a := a) (b := b) (c := -1) (by decide)
       rw [Int.mul_neg, Int.mul_one, Int.mul_neg, Int.mul_one] at h1; exact h1.symm
-    rw [hneg, rm_rat_zero_div_one, rc_rat_le_iff_int hbn (by decide), Int.mul_one, Int.zero_mul]
+    rw [hneg, rat_zero_eq_div_one, rc_rat_le_iff_int hbn (by decide), Int.mul_one, Int.zero_mul]
     rw [← Int.not_lt, ← Int.not_lt, int_mul_pos_iff]
     refine not_congr ⟨fun ha => Or.inr ⟨by
         have := Int.neg_neg_of_pos ha; rwa [Int.neg_neg] at this,
@@ -504,14 +463,14 @@ private theorem int_prod_le_zero_between (x a b : Int) :
       have hb' : b < x := Int.sub_pos.mp hb
       exact Int.not_le.mpr (by
         by_cases hab : a ≤ b
-        · rw [rm_i_max_eq_r hab]; exact hb'
-        · rw [rm_i_max_eq_l (Int.le_of_lt (Int.not_le.mp hab))]; exact ha') h2
+        · rw [i_max_eq_right hab]; exact hb'
+        · rw [i_max_eq_left (Int.le_of_lt (Int.not_le.mp hab))]; exact ha') h2
     · have ha' : x < a := Int.sub_pos.mp (by rw [← Int.neg_sub x a]; exact Int.neg_pos_of_neg ha)
       have hb' : x < b := Int.sub_pos.mp (by rw [← Int.neg_sub x b]; exact Int.neg_pos_of_neg hb)
       exact Int.not_le.mpr (by
         by_cases hab : a ≤ b
-        · rw [rm_i_min_eq_l hab]; exact ha'
-        · rw [rm_i_min_eq_r (Int.le_of_lt (Int.not_le.mp hab))]; exact hb') h1
+        · rw [i_min_eq_left hab]; exact ha'
+        · rw [i_min_eq_right (Int.le_of_lt (Int.not_le.mp hab))]; exact hb') h1
 
 public theorem rc_segsIntersectSpecQ_vert_iff (p1 p2 p3 p4 : Point64)
     (hx : p3.x = p4.x) (hny : p3.y ≠ p4.y) :
@@ -532,7 +491,7 @@ public theorem rc_segsIntersectSpecQ_vert_iff (p1 p2 p3 p4 : Point64)
     unfold cross2; rw [hx, Int.sub_self, Int.mul_zero, Int.sub_zero]
   have hc2 : cross2 p2 p3 p4 = (p3.x - p2.x) * (p4.y - p3.y) := by
     unfold cross2; rw [hx, Int.sub_self, Int.mul_zero, Int.sub_zero]
-  have hdy_ne : p4.y - p3.y ≠ 0 := rm_i_sub_ne (Ne.symm hny)
+  have hdy_ne : p4.y - p3.y ≠ 0 := i_sub_ne_zero (Ne.symm hny)
   have h12_iff :
       (¬ (triSign (cross2 p1 p3 p4) = 0 ∧ triSign (cross2 p2 p3 p4) = 0) ∧
        triSign (cross2 p1 p3 p4) * triSign (cross2 p2 p3 p4) ≤ 0) ↔
@@ -547,11 +506,11 @@ public theorem rc_segsIntersectSpecQ_vert_iff (p1 p2 p3 p4 : Point64)
     · rintro ⟨hnb, h1, h2⟩
       refine ⟨fun heq => hnb ⟨Or.inl (Int.sub_eq_zero.mpr ?_), Or.inl (Int.sub_eq_zero.mpr ?_)⟩,
         h1, h2⟩
-      · rw [heq, rm_i_min_eq_l (Int.le_refl _)] at h1
-        rw [heq, rm_i_max_eq_r (Int.le_refl _)] at h2
+      · rw [heq, i_min_eq_left (Int.le_refl _)] at h1
+        rw [heq, i_max_eq_right (Int.le_refl _)] at h2
         exact (Int.le_antisymm h2 h1).trans heq.symm
-      · rw [heq, rm_i_min_eq_l (Int.le_refl _)] at h1
-        rw [heq, rm_i_max_eq_r (Int.le_refl _)] at h2
+      · rw [heq, i_min_eq_left (Int.le_refl _)] at h1
+        rw [heq, i_max_eq_right (Int.le_refl _)] at h2
         exact Int.le_antisymm h2 h1
     · rintro ⟨hne, h1, h2⟩
       refine ⟨fun ⟨ha, hb⟩ => hne ?_, h1, h2⟩
@@ -572,7 +531,7 @@ public theorem rc_segsIntersectSpecQ_vert_iff (p1 p2 p3 p4 : Point64)
         ((p2.x - p1.x : Int) : Rat)
     have h3 := rat_qy_sub_eq p1 p2 p3 p3.x rfl hpx
     have h4 := rat_qy_sub_eq p1 p2 p4 p3.x hx.symm hpx
-    have hdx_ne_i : p2.x - p1.x ≠ 0 := rm_i_sub_ne hpx.symm
+    have hdx_ne_i : p2.x - p1.x ≠ 0 := i_sub_ne_zero hpx.symm
     have hdiff : cross2 p4 p1 p2 - cross2 p3 p1 p2 = (p4.y - p3.y) * (p2.x - p1.x) := by
       unfold cross2; rw [hx]
       have hre : ∀ a b c : Int, (a - b) - (a - c) = c - b := fun a b c => by
@@ -593,7 +552,7 @@ public theorem rc_segsIntersectSpecQ_vert_iff (p1 p2 p3 p4 : Point64)
       have hdx_ne : ((p2.x - p1.x : Int) : Rat) ≠ 0 := rat_intCast_ne_zero hdx_ne_i
       have hsq_ne : (((p2.x - p1.x) * (p2.x - p1.x) : Int) : Rat) ≠ 0 :=
         rat_intCast_ne_zero (Int.mul_ne_zero hdx_ne_i hdx_ne_i)
-      apply rat_mul_right_cancel hsq_ne
+      apply rat_eq_of_mul_right hsq_ne
       have hR : ((cross2 p3 p1 p2 * cross2 p4 p1 p2 : Int) : Rat) *
           (((p2.x - p1.x) * (p2.x - p1.x) : Int) : Rat)⁻¹ *
           (((p2.x - p1.x) * (p2.x - p1.x) : Int) : Rat) =
@@ -641,10 +600,10 @@ public theorem rc_segsIntersectSpecQ_vert_iff (p1 p2 p3 p4 : Point64)
           rw [← Rat.neg_sub qy v, Rat.mul_neg] at hnn
           exact Rat.neg_le_neg hnn |> fun h => by rwa [Rat.neg_neg] at h
       by_cases h34 : p3.y ≤ p4.y
-      · rw [rm_i_min_eq_l h34, rm_i_max_eq_r h34]
+      · rw [i_min_eq_left h34, i_max_eq_right h34]
         exact hpair _ _ (Rat.intCast_le_intCast.mpr h34)
       · have h43 : p4.y ≤ p3.y := Int.le_of_lt (Int.not_le.mp h34)
-        rw [rm_i_min_eq_r h43, rm_i_max_eq_l h43, Rat.mul_comm]
+        rw [i_min_eq_right h43, i_max_eq_left h43, Rat.mul_comm]
         exact hpair _ _ (Rat.intCast_le_intCast.mpr h43)
     exact ⟨fun ⟨_, h⟩ => hbetQ.mp (hprod_le.mp h), fun h => ⟨hnotboth, hprod_le.mpr (hbetQ.mpr h)⟩⟩
   by_cases hcond1 :
@@ -716,7 +675,7 @@ public theorem rc_crossingParamQ_vert (p1 p2 p3 p4 : Point64)
       ← Int.mul_neg]
   have hdy_ne : -(p4.y - p3.y) ≠ 0 :=
     fun h => hny (Int.eq_of_sub_eq_zero (Int.neg_eq_zero.mp h)).symm
-  dsimp only; rw [hdet, hnum, beq_false_of_ne (Int.mul_ne_zero (rm_i_sub_ne hpx.symm) hdy_ne)]
+  dsimp only; rw [hdet, hnum, beq_false_of_ne (Int.mul_ne_zero (i_sub_ne_zero hpx.symm) hdy_ne)]
   simp only [Bool.false_eq_true, ↓reduceIte]
   exact rc_rat_div_cancel_mul_left hdy_ne
 
@@ -730,8 +689,8 @@ public theorem rc_crossingParamQ_horz (p1 p2 p3 p4 : Point64)
   have hnum : (p1.x - p3.x) * (p4.y - p3.y) - (p1.y - p3.y) * (p4.x - p3.x) =
       (p3.y - p1.y) * (p4.x - p3.x) := by
     rw [← hy, Int.sub_self, Int.mul_zero, Int.zero_sub, ← Int.neg_mul, Int.neg_sub]
-  have hdx_ne : p4.x - p3.x ≠ 0 := rm_i_sub_ne hnx.symm
-  dsimp only; rw [hdet, hnum, beq_false_of_ne (Int.mul_ne_zero (rm_i_sub_ne hpy.symm) hdx_ne)]
+  have hdx_ne : p4.x - p3.x ≠ 0 := i_sub_ne_zero hnx.symm
+  dsimp only; rw [hdet, hnum, beq_false_of_ne (Int.mul_ne_zero (i_sub_ne_zero hpy.symm) hdx_ne)]
   simp only [Bool.false_eq_true, ↓reduceIte]
   exact rc_rat_div_cancel_mul_left hdx_ne
 
@@ -742,13 +701,13 @@ public theorem rc_exactCrossingQ_vert (p1 p2 p3 p4 : Point64)
        (p1.y : Rat) + ((p3.x - p1.x : Int) : Rat) * ((p2.y - p1.y : Int) : Rat) /
          ((p2.x - p1.x : Int) : Rat)) := by
   unfold exactCrossingQ; dsimp only; rw [rc_crossingParamQ_vert p1 p2 p3 p4 hx hny hpx]
-  have hne : ((p2.x - p1.x : Int) : Rat) ≠ 0 := rat_intCast_ne_zero (rm_i_sub_ne hpx.symm)
+  have hne : ((p2.x - p1.x : Int) : Rat) ≠ 0 := rat_intCast_ne_zero (i_sub_ne_zero hpx.symm)
   apply Prod.ext
   · dsimp only
     rw [Rat.div_def, Rat.mul_assoc, Rat.inv_mul_cancel _ hne, Rat.mul_one, Rat.intCast_sub,
-      rm_rat_add_sub_cancel_l]
+      rat_add_sub_cancel_left]
   · dsimp only
-    rw [Rat.div_def, Rat.div_def, rm_rat_mul_right_comm]
+    rw [Rat.div_def, Rat.div_def, rat_mul_right_comm]
 
 public theorem rc_exactCrossingQ_horz (p1 p2 p3 p4 : Point64)
     (hy : p3.y = p4.y) (hnx : p3.x ≠ p4.x) (hpy : p1.y ≠ p2.y) :
@@ -757,25 +716,25 @@ public theorem rc_exactCrossingQ_horz (p1 p2 p3 p4 : Point64)
          ((p2.y - p1.y : Int) : Rat),
        (p3.y : Rat)) := by
   unfold exactCrossingQ; dsimp only; rw [rc_crossingParamQ_horz p1 p2 p3 p4 hy hnx hpy]
-  have hne : ((p2.y - p1.y : Int) : Rat) ≠ 0 := rat_intCast_ne_zero (rm_i_sub_ne hpy.symm)
+  have hne : ((p2.y - p1.y : Int) : Rat) ≠ 0 := rat_intCast_ne_zero (i_sub_ne_zero hpy.symm)
   apply Prod.ext
   · dsimp only
-    rw [Rat.div_def, Rat.div_def, rm_rat_mul_right_comm]
+    rw [Rat.div_def, Rat.div_def, rat_mul_right_comm]
   · dsimp only
     rw [Rat.div_def, Rat.mul_assoc, Rat.inv_mul_cancel _ hne, Rat.mul_one, Rat.intCast_sub,
-      rm_rat_add_sub_cancel_l]
+      rat_add_sub_cancel_left]
 
 public theorem rc_lerp_swap_eq (x1 x2 y1 y2 ex : Int) (hne : x1 ≠ x2) :
     (y2 : Rat) + (((ex - x2) * (y1 - y2) : Int) : Rat) / ((x1 - x2 : Int) : Rat) =
     (y1 : Rat) + ((ex - x1 : Int) : Rat) * ((y2 - y1 : Int) : Rat) / ((x2 - x1 : Int) : Rat) := by
-  have hdx_ne : ((x2 - x1 : Int) : Rat) ≠ 0 := rat_intCast_ne_zero (rm_i_sub_ne hne.symm)
-  have hneg_ne : ((x1 - x2 : Int) : Rat) ≠ 0 := rat_intCast_ne_zero (rm_i_sub_ne hne)
+  have hdx_ne : ((x2 - x1 : Int) : Rat) ≠ 0 := rat_intCast_ne_zero (i_sub_ne_zero hne.symm)
+  have hneg_ne : ((x1 - x2 : Int) : Rat) ≠ 0 := rat_intCast_ne_zero (i_sub_ne_zero hne)
   have hinv : ((x1 - x2 : Int) : Rat)⁻¹ = -(((x2 - x1 : Int) : Rat)⁻¹) := by
-    apply rat_mul_right_cancel hneg_ne
+    apply rat_eq_of_mul_right hneg_ne
     rw [Rat.inv_mul_cancel _ hneg_ne, ← Int.neg_sub x2 x1, Rat.intCast_neg, rm_rat_neg_mul_neg,
       Rat.inv_mul_cancel _ hdx_ne]
   rw [Rat.intCast_mul, Rat.div_def, Rat.div_def, hinv]
-  apply rat_mul_right_cancel hdx_ne
+  apply rat_eq_of_mul_right hdx_ne
   rw [Rat.add_mul, Rat.add_mul, Rat.mul_assoc _ (-_), Rat.neg_mul, Rat.inv_mul_cancel _ hdx_ne,
     Rat.mul_neg, Rat.mul_one, Rat.mul_assoc _ ((x2 - x1 : Int) : Rat)⁻¹,
     Rat.inv_mul_cancel _ hdx_ne, Rat.mul_one]
@@ -787,7 +746,7 @@ public theorem rc_lerp_swap_eq (x1 x2 y1 y2 ex : Int) (hne : x1 ≠ x2) :
   have h2 : (y2 : Rat) * ((x2 - x1 : Int) : Rat) -
       ((x2 - x1 : Int) : Rat) * ((y2 - y1 : Int) : Rat) =
       (y1 : Rat) * ((x2 - x1 : Int) : Rat) := by
-    rw [Rat.mul_comm ((x2 - x1 : Int) : Rat) ((y2 - y1 : Int) : Rat), ← rm_rat_sub_mul,
+    rw [Rat.mul_comm ((x2 - x1 : Int) : Rat) ((y2 - y1 : Int) : Rat), ← rat_sub_mul,
       Rat.intCast_sub, Rat.sub_eq_add_neg (y2 : Rat), Rat.neg_sub, Rat.sub_eq_add_neg (y1 : Rat),
       Rat.add_comm (y1 : Rat), ← Rat.add_assoc, Rat.add_neg_cancel, Rat.zero_add]
   rw [h1, heq, Rat.intCast_sub ((ex - x1) * (y2 - y1)), Rat.intCast_mul, Rat.intCast_mul,
@@ -819,11 +778,11 @@ private theorem collinear_between_y_of_x {x1 x2 x y1 y2 y : Int}
     (h2 : (x2 - x) * (y2 - y1) = (y2 - y) * (x2 - x1))
     (hstrad : (x1 < x ∧ x < x2) ∨ (x2 < x ∧ x < x1)) (hyne : y1 ≠ y2) :
     min y1 y2 ≤ y ∧ y ≤ max y1 y2 ∧ y ≠ y1 ∧ y ≠ y2 := by
-  have hdx1_ne : x - x1 ≠ 0 := hstrad.elim (fun h => rm_i_sub_ne (Int.ne_of_gt h.1))
-    (fun h => rm_i_sub_ne (Int.ne_of_lt h.2))
-  have hdx2_ne : x2 - x ≠ 0 := hstrad.elim (fun h => rm_i_sub_ne (Int.ne_of_gt h.2))
-    (fun h => rm_i_sub_ne (Int.ne_of_lt h.1))
-  have hdy_ne : y2 - y1 ≠ 0 := rm_i_sub_ne hyne.symm
+  have hdx1_ne : x - x1 ≠ 0 := hstrad.elim (fun h => i_sub_ne_zero (Int.ne_of_gt h.1))
+    (fun h => i_sub_ne_zero (Int.ne_of_lt h.2))
+  have hdx2_ne : x2 - x ≠ 0 := hstrad.elim (fun h => i_sub_ne_zero (Int.ne_of_gt h.2))
+    (fun h => i_sub_ne_zero (Int.ne_of_lt h.1))
+  have hdy_ne : y2 - y1 ≠ 0 := i_sub_ne_zero hyne.symm
   have hne1 : y ≠ y1 := fun h =>
     Int.mul_ne_zero hdx1_ne hdy_ne (by rw [h1, h, Int.sub_self, Int.zero_mul])
   have hne2 : y ≠ y2 := fun h =>
@@ -840,8 +799,8 @@ private theorem collinear_between_y_of_x {x1 x2 x y1 y2 y : Int}
     (hstrad.elim (fun h => Or.inl ⟨Int.sub_pos.mpr h.1, Int.sub_pos.mpr h.2⟩)
       (fun h => Or.inr ⟨i_sub_neg h.2, i_sub_neg h.1⟩))
   have hdx_ne : x2 - x1 ≠ 0 :=
-    hstrad.elim (fun h => rm_i_sub_ne (Int.ne_of_gt (Int.lt_trans h.1 h.2)))
-      (fun h => rm_i_sub_ne (Int.ne_of_lt (Int.lt_trans h.1 h.2)))
+    hstrad.elim (fun h => i_sub_ne_zero (Int.ne_of_gt (Int.lt_trans h.1 h.2)))
+      (fun h => i_sub_ne_zero (Int.ne_of_lt (Int.lt_trans h.1 h.2)))
   have hsq_y : 0 < (y2 - y1) * (y2 - y1) := (int_mul_pos_iff _ _).mpr
     ((Int.lt_or_gt_of_ne hdy_ne).elim (fun h => Or.inr ⟨h, h⟩) (fun h => Or.inl ⟨h, h⟩))
   have hpos_rhs : 0 < (y - y1) * (y2 - y) * ((x2 - x1) * (x2 - x1)) :=
@@ -984,7 +943,7 @@ private theorem getSegmentIntersectionExact_spec_vert (p1 p2 p3 p4 : Point64)
       (p3.x = p4.x → ip.x = p3.x ∧ ratAbs ((ip.y : Rat) - qy) ≤ (1 : Rat) / 2) ∧
       (p3.y = p4.y → ip.y = p3.y ∧ ratAbs ((ip.x : Rat) - qx) ≤ (1 : Rat) / 2) := by
   have hspec := rc_segsIntersectSpecQ_vert_iff p1 p2 p3 p4 hx hny
-  have hdy_ne : p4.y - p3.y ≠ 0 := rm_i_sub_ne (Ne.symm hny)
+  have hdy_ne : p4.y - p3.y ≠ 0 := i_sub_ne_zero (Ne.symm hny)
   have hr_eq0 : ∀ p : Point64, crossProductSign64 p p3 p4 = 0 ↔ p.x = p3.x := by
     intro p; rw [crossProductSign64_exact, triSign_eq_zero_iff]
     have hc : cross2 p p3 p4 = (p3.x - p.x) * (p4.y - p3.y) := by
@@ -1050,7 +1009,7 @@ private theorem getSegmentIntersectionExact_spec_vert (p1 p2 p3 p4 : Point64)
       unfold cross2; rw [hx, Int.sub_self, Int.mul_zero, Int.sub_zero]
     change (0 < triSign (cross2 p1 p3 p4) ↔ 0 < triSign (cross2 p2 p3 p4)) ↔ _
     rw [triSign_pos_iff, triSign_pos_iff, hc1, hc2,
-      rm_i_mul_same_sign_iff (rm_i_sub_ne hp1x.symm) (rm_i_sub_ne hp2x.symm) hdy_ne]
+      rm_i_mul_same_sign_iff (i_sub_ne_zero hp1x.symm) (i_sub_ne_zero hp2x.symm) hdy_ne]
     have hlt : ∀ u v : Int, u - v < 0 ↔ u < v := fun u v =>
       ⟨fun h => Int.sub_pos.mp (by rw [← Int.neg_sub u v]; exact Int.neg_pos_of_neg h), i_sub_neg⟩
     rw [Int.sub_pos, Int.sub_pos, hlt, hlt]
@@ -1189,9 +1148,9 @@ private theorem getSegmentIntersectionExact_spec_vert (p1 p2 p3 p4 : Point64)
     have hqy2 : (p1.y : Rat) + ((p3.x - p1.x : Int) : Rat) * ((p2.y - p1.y : Int) : Rat) /
           ((p2.x - p1.x : Int) : Rat) = (p2.y : Rat) := by
       have hdx_ne : ((p2.x - p1.x : Int) : Rat) ≠ 0 :=
-        rat_intCast_ne_zero (rm_i_sub_ne hne12.symm)
-      rw [← hp2x, Rat.div_def, rm_rat_mul_right_comm, Rat.mul_inv_cancel _ hdx_ne, Rat.one_mul,
-        Rat.intCast_sub, rm_rat_add_sub_cancel_l]
+        rat_intCast_ne_zero (i_sub_ne_zero hne12.symm)
+      rw [← hp2x, Rat.div_def, rat_mul_right_comm, Rat.mul_inv_cancel _ hdx_ne, Rat.one_mul,
+        Rat.intCast_sub, rat_add_sub_cancel_left]
     exact hend p2 hp2x hne12 hqy2 (hp2x ▸ i_min_le_r _ _) (hp2x ▸ i_le_max_r _ _)
   · intro hr1 hr2 hs1; dsimp only [P]
     have hp1x : p1.x ≠ p3.x := fun h => by rw [(hr_eq0 p1).mpr h] at hr1; cases hr1
@@ -1201,12 +1160,12 @@ private theorem getSegmentIntersectionExact_spec_vert (p1 p2 p3 p4 : Point64)
     rcases hside with ⟨ha, hb⟩ | ⟨ha, hb⟩
     · exact Int.not_le.mpr (by
         by_cases h12 : p1.x ≤ p2.x
-        · rw [rm_i_max_eq_r h12]; exact hb
-        · rw [rm_i_max_eq_l (Int.le_of_lt (Int.not_le.mp h12))]; exact ha) h2
+        · rw [i_max_eq_right h12]; exact hb
+        · rw [i_max_eq_left (Int.le_of_lt (Int.not_le.mp h12))]; exact ha) h2
     · exact Int.not_le.mpr (by
         by_cases h12 : p1.x ≤ p2.x
-        · rw [rm_i_min_eq_l h12]; exact ha
-        · rw [rm_i_min_eq_r (Int.le_of_lt (Int.not_le.mp h12))]; exact hb) h1
+        · rw [i_min_eq_left h12]; exact ha
+        · rw [i_min_eq_right (Int.le_of_lt (Int.not_le.mp h12))]; exact hb) h1
   · intro hr1 hr2 hs1 hr3
     exact h34_branch p3 hr1 hr2 hs1 rfl (i_min_le_l _ _) (i_le_max_l _ _) (beq_iff_eq.mp hr3)
   · intro hr1 hr2 hs1 _ hr4
@@ -1229,7 +1188,7 @@ private theorem getSegmentIntersectionExact_spec_vert (p1 p2 p3 p4 : Point64)
     rw [beq_iff_eq.mpr hx, ite_eq_left rfl, beq_false_of_ne hne, ite_eq_right (by decide)]
     dsimp only [P]; rw [hcan]
     have hcb := rc_clampInt_bounds (roundEvenRat qy) (min p3.y p4.y) (max p3.y p4.y)
-      (rm_i_min_le_max _ _)
+      (i_min_le_max _ _)
     refine ⟨hseg, Or.inl ⟨hx, rfl, hcb.1, hcb.2⟩, ?_⟩
     rw [rc_exactCrossingQ_vert p1 p2 p3 p4 hx hny hne]; dsimp only
     refine ⟨fun _ => ⟨rfl, ?_⟩, fun h => absurd h hny⟩
@@ -1336,10 +1295,10 @@ private theorem getSegmentIntersectionExact_swapXY (p1 p2 p3 p4 : Point64)
             rw [crossProductSign64_exact, triSign_eq_zero_iff]; unfold cross2
             rw [← hy, ← hpy, h, Int.sub_self, Int.mul_zero, Int.zero_mul, Int.sub_self])
           have hx1 : p.x ≠ p1.x := fun h =>
-            Int.mul_ne_zero (rm_i_sub_ne h1) (rm_i_sub_ne (Ne.symm hpx))
+            Int.mul_ne_zero (i_sub_ne_zero h1) (i_sub_ne_zero (Ne.symm hpx))
               (by rw [← hid1, h, Int.sub_self, Int.zero_mul])
           have hx2 : p.x ≠ p2.x := fun h =>
-            Int.mul_ne_zero (rm_i_sub_ne h2.symm) (rm_i_sub_ne (Ne.symm hpx))
+            Int.mul_ne_zero (i_sub_ne_zero h2.symm) (i_sub_ne_zero (Ne.symm hpx))
               (by rw [← hid2, h, Int.sub_self, Int.zero_mul])
           apply Bool.eq_iff_iff.mpr
           rw [between_dec_iff p.x p1.x p2.x hx1 hx2, between_dec_iff p.y p1.y p2.y h1 h2]
@@ -1354,9 +1313,9 @@ private theorem getSegmentIntersectionExact_swapXY (p1 p2 p3 p4 : Point64)
                   rw [Int.mul_assoc, Int.mul_left_comm (p2.x - p1.x), ← Int.mul_assoc]
           have hiff : (p.x - p1.x) * (p.x - p2.x) ≤ 0 ↔ (p.y - p1.y) * (p.y - p2.y) ≤ 0 := by
             have hl := int_mul_sq_le_zero_iff (a := (p.x - p1.x) * (p.x - p2.x))
-              (rm_i_sub_ne hpy_ne.symm)
+              (i_sub_ne_zero hpy_ne.symm)
             have hr := int_mul_sq_le_zero_iff (a := (p.y - p1.y) * (p.y - p2.y))
-              (rm_i_sub_ne (Ne.symm hpx))
+              (i_sub_ne_zero (Ne.symm hpx))
             rw [← hl, ← hr, ← Int.neg_sub p2.x p.x, Int.mul_neg, Int.neg_mul,
               ← Int.neg_sub p2.y p.y, Int.mul_neg, Int.neg_mul, hprod]
           rwa [int_prod_le_zero_between, int_prod_le_zero_between] at hiff

@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import Std.Data.HashMap
-public import Std.Data.HashSet
+public import Std.Data.HashSet.Basic
 public import LeanQbe.T.Examples.Cec.Netlist.Syntax
 public import LeanQbe.T.Examples.Cec.Netlist.Cells
 public import LeanQbe.T.Examples.Cec.Netlist.ClockTrace

@@ -7,8 +7,8 @@ module
 public import LeanQbe.T.Frontend.C0.Syntax
 public import LeanQbe.T.Frontend.C0.Layout
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+public import Std.Data.HashMap.Basic
+public import Std.Data.HashSet.Basic
 
 /-!
 # Unified Compile-Time Constant Evaluator (`LeanQbe.T.Frontend.C0.Cpp.ConstEval`)

@@ -16,6 +16,7 @@ import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.OpsLemmas
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Examples.Crypto.ArithKit
 
 /-! # Verified TLS 1.3 `AES-128-GCM` & `AES-256-GCM` Record-Layer Proofs (`Tls13.ProofsAes`) -/
 
@@ -28,6 +29,7 @@ open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt
 open LeanQbe.T.Examples.Crypto
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Crypto.ArithKit (bv64_toNat_ofNat)
 
 /-! ## 1. `Aes256Record` Well-Formedness, Acyclicity, & Static DOIT Safety -/
 
@@ -51,10 +53,6 @@ private theorem split_keyIv {key_iv : BitVec 64} {klen : Nat} {keyIvBs : List UI
     (by rw [List.length_take_of_le hle, List.length_drop, Nat.add_sub_of_le hle, hkivL]
         exact hfit),
     List.length_take_of_le hle]
-
-private theorem bv64_ofNat_toNat_lt {n : Nat} (h : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
 
 private theorem nat_le_u64 {a : Nat} (h : a ≤ 200000) : a ≤ 2 ^ 64 :=
   Nat.le_trans h (by decide)
@@ -278,10 +276,10 @@ private theorem wp_seal_guards {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 
         rw [hinnerBv, hencBv]
         by_cases henc : innerLen + 16 ≤ 65535
         · have hencB : decide ((BitVec.ofNat 64 (innerLen + 16)).toNat ≤ 65535) = true :=
-            decide_eq_true (by rw [bv64_ofNat_toNat_lt hencLt]; exact henc)
+            decide_eq_true (by rw [bv64_toNat_ofNat hencLt]; exact henc)
           exact wp_jnz_t (by simpa [BitVec.ule] using hencB) (hValid ⟨hct, hcl, hpd, henc⟩)
         · have hencB : decide ((BitVec.ofNat 64 (innerLen + 16)).toNat ≤ 65535) = false :=
-            decide_eq_false (by rw [bv64_ofNat_toNat_lt hencLt]; exact henc)
+            decide_eq_false (by rw [bv64_toNat_ofNat hencLt]; exact henc)
           refine wp_jnz_f (by simpa [BitVec.ule] using hencB) ?_
           rw [wp_ret]; exact hInvalid fun hv => henc hv.2.2.2
       · have hpdB : decide ((ctype_and_pad >>> (8 : Nat)).toNat ≤ 65535) = false :=
@@ -336,7 +334,7 @@ private theorem wp_open_guards {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 
         apply BitVec.eq_of_toNat_eq
         rw [BitVec.toNat_sub_of_le
           (BitVec.le_def.mpr (show (5 : BitVec 64).toNat ≤ rec_len.toNat from h5))]
-        exact (bv64_ofNat_toNat_lt hencLt).symm
+        exact (bv64_toNat_ofNat hencLt).symm
       have hinner : BitVec.ofNat 64 (rec_len.toNat - 5) - (16 : BitVec 64) =
           BitVec.ofNat 64 (rec_len.toNat - 21) := by
         rw [show (16 : BitVec 64) = BitVec.ofNat 64 16 from rfl,
@@ -506,7 +504,7 @@ private theorem tls13RecordSealAes128_wp (Γ : Env)
         ∃ a b c, a = out_ws + 5#64 ∧ b = a + BitVec.ofNat 64 encLen + 928#64 ∧
           c = b + 28#64 := ⟨_, _, _, rfl, rfl, rfl⟩
     have hclBv : content_len = BitVec.ofNat 64 content_len.toNat :=
-      BitVec.eq_of_toNat_eq (bv64_ofNat_toNat_lt hclLt).symm
+      BitVec.eq_of_toNat_eq (bv64_toNat_ofNat hclLt).symm
     have hKeySplit := split_keyIv (key_iv := key_iv) (klen := 16) hkivL (by decide)
     have hReg := split_seal_region out_ws content_len.toNat pad 16 928 out5 aux inner_pt
       hout5 hauxDef hiptDef henc (by decide) (by decide)
@@ -515,7 +513,7 @@ private theorem tls13RecordSealAes128_wp (Γ : Env)
       Eq (keyIvBs.At key_iv) ⋆ Eq (contentBs.At content) ⋆ R) m at hm
     rw [hReg, hKeySplit, ← hclBv] at hm
     let aad := tls13RecordAad encLen
-    refine stepAad_wp hAad (n := encLen) (by dsimp only [Arg.val]; exact bv64_ofNat_toNat_lt hencLt)
+    refine stepAad_wp hAad (n := encLen) (by dsimp only [Arg.val]; exact bv64_toNat_ofNat hencLt)
       (by fperm hm) fun m1 hm1 => ?_
     iterate 3 (rw [wp_let]; dsimp only [Op.wp, OpCode.wp_add, vals, Arg.val, lift2])
     rw [show out_ws + (5 : BitVec 64) = out5 from hout5.symm,
@@ -542,7 +540,7 @@ private theorem tls13RecordSealAes128_wp (Γ : Env)
       rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
     refine stepGcmMemzero_wp hZero (n := pad) (holdPadL ▸ hpdLt) holdPadL
       (BitVec.eq_of_toNat_eq (by
-        dsimp only [Arg.val]; rw [hpadNat, bv64_ofNat_toNat_lt hpdLt]))
+        dsimp only [Arg.val]; rw [hpadNat, bv64_toNat_ofNat hpdLt]))
       hm5P fun m6 hm6 => ?_
     rw [wp_let]; dsimp only [Op.wp, OpCode.wp_copy, vals, Arg.val]
     let knBs := keyIvBs.take 16 ++ nonce
@@ -693,7 +691,7 @@ private theorem tls13RecordOpenAes128_wp (Γ : Env)
       rw [eq_append_At rec _ _ (by rw [hRec5, List.length_drop, ← hrecL]; exact h5EncLe), hRec5]
     have hopenBnd' : ¬ (recBs.length < 5 + 16 ∨ 5 + 65536 ≤ recBs.length) := hrecL ▸ hopenBnd
     have hencRec : recBs.length - 5 = encLen := hrecL ▸ rfl
-    refine stepAad_wp hAad (n := encLen) (by dsimp only [Arg.val]; exact bv64_ofNat_toNat_lt hencLt)
+    refine stepAad_wp hAad (n := encLen) (by dsimp only [Arg.val]; exact bv64_toNat_ofNat hencLt)
       (by fperm hmS) fun m1 hm1 => ?_
     rw [hRecSplit] at hm1; refine wp_check_record_hdr5 hRec5 haadL (by fperm hm1) ?_
     dsimp only; rw [wp_let]; dsimp only [Op.wp, OpCode.wp_copy, vals, Arg.val]
@@ -765,7 +763,7 @@ private theorem tls13RecordOpenAes128_wp (Γ : Env)
           (Eq (ptOut.At out_pt) ⋆
             Eq ((tls13UnpadMetaBytes uSt.2.1 uSt.2.2).At out_ws) ⋆ Ru) m5)
         (hUnpad _ m4 _ X ⟨ptOut, Ru, by
-            dsimp only [vals, Arg.val]; rw [bv64_ofNat_toNat_lt hinnerLt, hptOutL],
+            dsimp only [vals, Arg.val]; rw [bv64_toNat_ofNat hinnerLt, hptOutL],
           by dsimp only [vals, Arg.val]; fperm [Ro, Ru] hm4, fun _ h => ⟨rfl, h⟩⟩)
         fun ⟨rcU, ⟨⟩⟩ m5 ⟨hrcU, hm5⟩ => ?_
       subst hrcU
@@ -987,7 +985,7 @@ private theorem tls13RecordSealAes256_wp (Γ : Env)
         ∃ a b c, a = out_ws + 5#64 ∧ b = a + BitVec.ofNat 64 encLen + 1184#64 ∧
           c = b + 44#64 := ⟨_, _, _, rfl, rfl, rfl⟩
     have hclBv : content_len = BitVec.ofNat 64 content_len.toNat :=
-      BitVec.eq_of_toNat_eq (bv64_ofNat_toNat_lt hclLt).symm
+      BitVec.eq_of_toNat_eq (bv64_toNat_ofNat hclLt).symm
     have hKeySplit := split_keyIv (key_iv := key_iv) (klen := 32) hkivL (by decide)
     have hReg := split_seal_region out_ws content_len.toNat pad 32 1184 out5 aux inner_pt
       hout5 hauxDef hiptDef henc (by decide) (by decide)
@@ -996,7 +994,7 @@ private theorem tls13RecordSealAes256_wp (Γ : Env)
       Eq (keyIvBs.At key_iv) ⋆ Eq (contentBs.At content) ⋆ R) m at hm
     rw [hReg, hKeySplit, ← hclBv] at hm
     let aad := tls13RecordAad encLen
-    refine stepAad_wp hAad (n := encLen) (by dsimp only [Arg.val]; exact bv64_ofNat_toNat_lt hencLt)
+    refine stepAad_wp hAad (n := encLen) (by dsimp only [Arg.val]; exact bv64_toNat_ofNat hencLt)
       (by fperm hm) fun m1 hm1 => ?_
     iterate 3 (rw [wp_let]; dsimp only [Op.wp, OpCode.wp_add, vals, Arg.val, lift2])
     rw [show out_ws + (5 : BitVec 64) = out5 from hout5.symm,
@@ -1026,7 +1024,7 @@ private theorem tls13RecordSealAes256_wp (Γ : Env)
       rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
     refine stepGcmMemzero_wp hZero (n := pad) (holdPadL ▸ hpdLt) holdPadL
       (BitVec.eq_of_toNat_eq (by
-        dsimp only [Arg.val]; rw [hpadNat, bv64_ofNat_toNat_lt hpdLt]))
+        dsimp only [Arg.val]; rw [hpadNat, bv64_toNat_ofNat hpdLt]))
       hm5P fun m6 hm6 => ?_
     let knBs := keyIvBs.take 32 ++ nonce
     let inner := tls13PackInnerPlaintext contentBs ctype8 pad
@@ -1182,7 +1180,7 @@ private theorem tls13RecordOpenAes256_wp (Γ : Env)
       rw [eq_append_At rec _ _ (by rw [hRec5, List.length_drop, ← hrecL]; exact h5EncLe), hRec5]
     have hopenBnd' : ¬ (recBs.length < 5 + 16 ∨ 5 + 65536 ≤ recBs.length) := hrecL ▸ hopenBnd
     have hencRec : recBs.length - 5 = encLen := hrecL ▸ rfl
-    refine stepAad_wp hAad (n := encLen) (by dsimp only [Arg.val]; exact bv64_ofNat_toNat_lt hencLt)
+    refine stepAad_wp hAad (n := encLen) (by dsimp only [Arg.val]; exact bv64_toNat_ofNat hencLt)
       (by fperm hmS) fun m1 hm1 => ?_
     rw [hRecSplit] at hm1; refine wp_check_record_hdr5 hRec5 haadL (by fperm hm1) ?_
     dsimp only; by_cases hhdr : recBs.take 5 = aad
@@ -1255,7 +1253,7 @@ private theorem tls13RecordOpenAes256_wp (Γ : Env)
           (Eq (ptOut.At out_pt) ⋆
             Eq ((tls13UnpadMetaBytes uSt.2.1 uSt.2.2).At out_ws) ⋆ Ru) m5)
         (hUnpad _ m4 _ X ⟨ptOut, Ru, by
-            dsimp only [vals, Arg.val]; rw [bv64_ofNat_toNat_lt hinnerLt, hptOutL],
+            dsimp only [vals, Arg.val]; rw [bv64_toNat_ofNat hinnerLt, hptOutL],
           by dsimp only [vals, Arg.val]; fperm [Ro, Ru] hm4, fun _ h => ⟨rfl, h⟩⟩)
         fun ⟨rcU, ⟨⟩⟩ m5 ⟨hrcU, hm5⟩ => ?_
       subst hrcU

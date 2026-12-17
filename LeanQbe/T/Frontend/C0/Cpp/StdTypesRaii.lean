@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Frontend.C0.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
-public import Std.Data.HashSet
+import Std.Data.HashSet.Basic
 
 /-!
 # RAII Payload Support for `optional<T>` & `expected<T, E>` (`StdTypesRaii`, `C0PP-M4c #1`)

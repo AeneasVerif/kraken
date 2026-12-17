@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0VerifierCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Spec
 public import Kraken.RISCV.Sep
 public import Kraken.RISCV.Regs
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Scalable Phase-2B Symbolic Execution & Arithmetic Kit (`Boot0CryptoSymV2`)
@@ -25,6 +26,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 
 open Kraken.RISCV
 open LeanQbe.T.Examples.Crypto.Ed25519
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv32_ofNat_toNat)
 
 /-! ## 1. Trace Predicates & 3-Region Spec Types -/
 
@@ -557,9 +559,6 @@ end
     else none
 
 /-! ### Private Soundness Helpers for `CryptoSymV2` -/
-
-private theorem bv32_ofNat_toNat_v2 (x : BitVec 32) : BitVec.ofNat 32 x.toNat = x := by
-  apply BitVec.eq_of_toNat_eq; simp
 
 private theorem withVal1_eq_v2 {α : Type} (r : RVal) (f : BitVec 32 → α) :
     withVal1 r f = f r.eval := by
@@ -1191,7 +1190,7 @@ private theorem cryptoSymMemV2_sound (env : MmioEnv 32) {sz : Nat} {op : Operati
               obtain ⟨Rest, ⟨hb4, hbWrap⟩, hSep, _⟩ := cryptoMemV2_focus hMem hG
               have hSp := wordWords_sep_split base nWords (eff.toNat / 4) words
                 (by omega) (by omega)
-              rw [show 4 * (eff.toNat / 4) = eff.toNat by omega, bv32_ofNat_toNat_v2] at hSp
+              rw [show 4 * (eff.toNat / 4) = eff.toNat by omega, bv32_ofNat_toNat] at hSp
               dsimp only [CryptoRegionV2.asSep, CryptoRegionV2.toBytes, CryptoRegionV2.base] at hSep
               rw [hSp, Std.ExtHashMap.sep_assoc] at hSep
               have hLoad := Mem.loadInt_sep (Int.toBytes 4 (words (eff.toNat / 4)).toInt)
@@ -1209,7 +1208,7 @@ private theorem cryptoSymMemV2_sound (env : MmioEnv 32) {sz : Nat} {op : Operati
               obtain ⟨Rest, ⟨hb4, hbWrap, _, _⟩, hSep, _⟩ := cryptoMemV2_focus hMem hG
               have hSp := wordWords_sep_split base nWords (eff.toNat / 4)
                 (fun i => tree.get depth i) (by omega) (by omega)
-              rw [show 4 * (eff.toNat / 4) = eff.toNat by omega, bv32_ofNat_toNat_v2] at hSp
+              rw [show 4 * (eff.toNat / 4) = eff.toNat by omega, bv32_ofNat_toNat] at hSp
               dsimp only [CryptoRegionV2.asSep, CryptoRegionV2.toBytes, CryptoRegionV2.base] at hSep
               rw [hSp, Std.ExtHashMap.sep_assoc] at hSep
               have hLoad := Mem.loadInt_sep (Int.toBytes 4 (tree.get depth (eff.toNat / 4)).toInt)
@@ -1233,7 +1232,7 @@ private theorem cryptoSymMemV2_sound (env : MmioEnv 32) {sz : Nat} {op : Operati
                     Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
               have hSp := byteSlice_sep_split4 (BOOT0_START + BitVec.ofNat 32 roOff) roLen
                 eff.toNat (fun i => boot0ByteAt (roOff + i)) hBnd0 (by omega)
-              rw [bv32_ofNat_toNat_v2] at hSp
+              rw [bv32_ofNat_toNat] at hSp
               dsimp only [CryptoRegionV2.asSep, CryptoRegionV2.toBytes, CryptoRegionV2.base] at hSep
               rw [hSp, Std.ExtHashMap.sep_assoc] at hSep
               have hLoad := Mem.loadInt_sep _ ((BOOT0_START + BitVec.ofNat 32 roOff) + eff)
@@ -1284,7 +1283,7 @@ private theorem cryptoSymMemV2_sound (env : MmioEnv 32) {sz : Nat} {op : Operati
               have hSp' := wordWords_update_eq base nWords (eff.toNat / 4) words
                 (fun j => if j == eff.toNat / 4 then v else words j) v (by omega) (by omega)
                 (fun _ _ => rfl)
-              rw [show 4 * (eff.toNat / 4) = eff.toNat by omega, bv32_ofNat_toNat_v2] at hSp hSp'
+              rw [show 4 * (eff.toNat / 4) = eff.toNat by omega, bv32_ofNat_toNat] at hSp hSp'
               dsimp only [CryptoRegionV2.asSep, CryptoRegionV2.toBytes, CryptoRegionV2.base] at hSep
               rw [hSp, Std.ExtHashMap.sep_assoc] at hSep
               have hLoad := Mem.loadInt_sep (Int.toBytes 4 (words (eff.toNat / 4)).toInt)
@@ -1316,7 +1315,7 @@ private theorem cryptoSymMemV2_sound (env : MmioEnv 32) {sz : Nat} {op : Operati
                 v (by omega) (by omega)
                 (fun j hj => WordTree4.get_set depth tree (eff.toNat / 4) j v hWf
                   (by omega) (by omega))
-              rw [show 4 * (eff.toNat / 4) = eff.toNat by omega, bv32_ofNat_toNat_v2] at hSp hSp'
+              rw [show 4 * (eff.toNat / 4) = eff.toNat by omega, bv32_ofNat_toNat] at hSp hSp'
               dsimp only [CryptoRegionV2.asSep, CryptoRegionV2.toBytes, CryptoRegionV2.base] at hSep
               rw [hSp, Std.ExtHashMap.sep_assoc] at hSep
               have hLoad := Mem.loadInt_sep (Int.toBytes 4 (tree.get depth (eff.toNat / 4)).toInt)
@@ -1362,7 +1361,7 @@ private theorem cryptoSymMemV2_sound (env : MmioEnv 32) {sz : Nat} {op : Operati
               obtain ⟨Rest, hbWrap, hSep, _⟩ := cryptoMemV2_focus hMem hG
               dsimp only [CryptoRegionV2.Valid] at hbWrap
               have hSp := byteSlice_sep_split base nBytes eff.toNat bytes hBnd (by omega)
-              rw [bv32_ofNat_toNat_v2] at hSp
+              rw [bv32_ofNat_toNat] at hSp
               dsimp only [CryptoRegionV2.asSep, CryptoRegionV2.toBytes, CryptoRegionV2.base] at hSep
               rw [hSp, Std.ExtHashMap.sep_assoc] at hSep
               have hLoad := Mem.loadInt_sep [bytes eff.toNat] (base + eff) 1 _ stIn.data.dmem
@@ -1387,7 +1386,7 @@ private theorem cryptoSymMemV2_sound (env : MmioEnv 32) {sz : Nat} {op : Operati
               have hRoSize : bao1xBoot0Size = 93296 := rfl
               have hSp := byteSlice_sep_split (BOOT0_START + BitVec.ofNat 32 roOff) roLen
                 eff.toNat (fun i => boot0ByteAt (roOff + i)) hBnd (by omega)
-              rw [bv32_ofNat_toNat_v2] at hSp
+              rw [bv32_ofNat_toNat] at hSp
               dsimp only [CryptoRegionV2.asSep, CryptoRegionV2.toBytes, CryptoRegionV2.base] at hSep
               rw [hSp, Std.ExtHashMap.sep_assoc] at hSep
               have hLoad := Mem.loadInt_sep [boot0ByteAt (roOff + eff.toNat)]
@@ -1431,7 +1430,7 @@ private theorem cryptoSymMemV2_sound (env : MmioEnv 32) {sz : Nat} {op : Operati
               have hSp := byteSlice_sep_split base nBytes eff.toNat bytes hBnd (by omega)
               have hSp' := byteSlice_update_eq base nBytes eff.toNat bytes
                 (UInt8.ofBitVec b8) hBnd (by omega)
-              rw [bv32_ofNat_toNat_v2] at hSp hSp'
+              rw [bv32_ofNat_toNat] at hSp hSp'
               dsimp only [CryptoRegionV2.asSep, CryptoRegionV2.toBytes, CryptoRegionV2.base] at hSep
               rw [hSp, Std.ExtHashMap.sep_assoc] at hSep
               have hLoad := Mem.loadInt_sep [bytes eff.toNat] (base + eff) 1 _ stIn.data.dmem

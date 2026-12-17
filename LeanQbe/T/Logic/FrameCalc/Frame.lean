@@ -4,6 +4,7 @@ public import LeanQbe.T.Logic.FrameCalc.Rules
 public meta import LeanQbe.T.Logic.FrameCalc.Rules
 public import LeanQbe.T.Logic.FrameCalc.Heap
 public meta import LeanQbe.T.Logic.FrameCalc.Heap
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` goal framing
@@ -25,63 +26,20 @@ namespace FC
 
 open Lean Meta Elab Tactic
 open Lean.Elab.Tactic.Grind (GrindTacticM)
+open FC.MetaUtil (instExpr isTracingCore arrFold arrAny finishTraceMeta splitSepAtomsGo)
 
 meta section
 
-/-! ## Compact Monad Collapse (`GrindContextM` -> `ReaderT CEnv BaseIO`) & Combinators -/
+/-! ## Compact Monad Collapse (`FC.GCFast`) & Combinators -/
 
-private structure CEnv where
-  fRef   : IO.Ref FrameState
-  gtCtx  : Lean.Elab.Tactic.Grind.Context
-  gtSt   : IO.Ref Lean.Elab.Tactic.Grind.State
-  tCtx   : Elab.Term.Context
-  tSt    : IO.Ref Elab.Term.State
-  mCtx   : Meta.Context
-  mSt    : IO.Ref Meta.State
-  cCtx   : Core.Context
-  cSt    : IO.Ref Core.State
-  errRef : IO.Ref (Option Exception)
+private abbrev FrameM := GCFast
+private abbrev withCEnv := @withGCEnv
+private abbrev catchMeta := @catchMetaGC
+private abbrev withCtxMetaD := @catchCtxMetaGC
+private abbrev instExprR := @instGCFast
+private abbrev traceNodeR := @traceNodeGCFn
 
-private abbrev FrameM := ReaderT CEnv BaseIO
-
-@[noinline] private def withCEnv {α : Type} (k : FrameM α) : GrindContextM α :=
-  fun fRef gtCtx gtSt tCtx tSt mCtx mSt cCtx cSt => do
-    let errRef ← IO.mkRef (none : Option Exception)
-    let res ← k { fRef, gtCtx, gtSt, tCtx, tSt, mCtx, mSt, cCtx, cSt, errRef }
-    if let some ex ← errRef.get then throw ex
-    return res
-
-@[noinline] private def catchGC {α : Type} (d : α) (k : GrindContextM α) : FrameM α :=
-  fun e => do
-    if (← e.errRef.get).isSome then return d
-    match ← (k e.fRef e.gtCtx e.gtSt e.tCtx e.tSt e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
-    | .ok v => return v
-    | .error ex => e.errRef.set (some ex); return d
-
-@[noinline] private def catchCtxGC {α : Type} (d : α) (k : GrindContextM α) : FrameM α :=
-  catchGC d (withCtx k)
-
-@[noinline] private def catchMeta {α : Type} (d : α) (k : MetaM α) : FrameM α :=
-  fun e => do
-    if (← e.errRef.get).isSome then return d
-    match ← (k e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
-    | .ok v => return v
-    | .error ex => e.errRef.set (some ex); return d
-
-@[noinline] private def withCtxMetaD {α : Type} (d : α) (k : MetaM α) : FrameM α :=
-  fun e => do
-    if (← e.errRef.get).isSome then return d
-    let s ← e.fRef.get
-    match ← (withLCtx s.lctx s.insts k e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
-    | .ok v => return v
-    | .error ex => e.errRef.set (some ex); return d
-
-@[noinline] private def checkSysR : FrameM Unit :=
-  fun e => do
-    if (← e.errRef.get).isSome then return ()
-    match ← (Core.checkSystem "framecalc.frame" e.cCtx e.cSt).toBaseIO with
-    | .ok () => pure ()
-    | .error ex => e.errRef.set (some ex)
+@[noinline] private def checkSysR : FrameM Unit := checkSysGC "framecalc.frame"
 
 @[inline] private def getFState : FrameM FrameState := fun e => e.fRef.get
 @[inline] private def setFState (s : FrameState) : FrameM Unit :=
@@ -90,26 +48,12 @@ private abbrev FrameM := ReaderT CEnv BaseIO
   fun e => do if (← e.errRef.get).isNone then e.fRef.modify f
 @[inline] private def hasErrR : FrameM Bool := fun e => return (← e.errRef.get).isSome
 
-@[noinline] private def instExprMeta (e : Expr) : MetaM Expr := do
-  if !e.hasMVar then return e
-  let (e', mctx') := Lean.instantiateMVarsCore (← getMCtx) e
-  modify fun s => { s with mctx := mctx' }
-  return e'
-
-@[noinline] private def instExprR (e : Expr) : FrameM Expr :=
-  fun ev => do
-    if (← ev.errRef.get).isSome || !e.hasMVar then return e
-    let s ← ev.mSt.get
-    let (e', mctx') := Lean.instantiateMVarsCore s.mctx e
-    ev.mSt.set { s with mctx := mctx' }
-    return e'
-
 @[noinline] private def mvarTypeR (g : MVarId) : FrameM Expr :=
   fun ev => do
     if (← ev.errRef.get).isSome then return default
     match (← ev.mSt.get).mctx.findDecl? g with
     | some d => instExprR d.type ev
-    | none => catchMeta default (do instExprMeta (← g.getType)) ev
+    | none => catchMeta default (do instExpr (← g.getType)) ev
 
 @[noinline] private def isAssignedMVR (g : MVarId) : FrameM Bool :=
   fun ev => return ((← ev.mSt.get).mctx.getExprAssignmentCore? g).isSome
@@ -140,29 +84,12 @@ private abbrev FrameM := ReaderT CEnv BaseIO
 @[noinline] private def restoreGrindR (b : Lean.Elab.Tactic.Grind.SavedState) : FrameM Unit :=
   catchGC () (restoreState b : GrindTacticM Unit)
 
-@[noinline] private def isTracingCore (cls : Name) : CoreM Bool :=
-  Lean.isTracingEnabledFor cls
-
 private def natFoldGo {β : Type} (f : β → Nat → β) (i : Nat) (acc : β) : Nat → β
   | 0 => acc
   | r + 1 => natFoldGo f (i + 1) (f acc i) r
 
 @[noinline, nospecialize] private def natFold {β : Type} (n : Nat) (init : β)
     (f : β → Nat → β) : β := natFoldGo f 0 init n
-
-private def arrFoldGo {α β : Type} (xs : Array α) (f : β → α → β) (i : Nat) (acc : β) : Nat → β
-  | 0 => acc
-  | r + 1 => if h : i < xs.size then arrFoldGo xs f (i + 1) (f acc xs[i]) r else acc
-
-@[noinline, nospecialize] private def arrFold {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → β) : β := arrFoldGo xs f 0 init xs.size
-
-private def arrAnyGo {α : Type} (xs : Array α) (p : α → Bool) (i : Nat) : Nat → Bool
-  | 0 => false
-  | r + 1 => if h : i < xs.size then p xs[i] || arrAnyGo xs p (i + 1) r else false
-
-@[noinline, nospecialize] private def arrAny {α : Type} (xs : Array α) (p : α → Bool) : Bool :=
-  arrAnyGo xs p 0 xs.size
 
 private def arrFoldRGo {α β : Type} (xs : Array α) (f : β → α → FrameM β) (i : Nat) (acc : β) :
     Nat → FrameM β
@@ -201,41 +128,6 @@ private def insertSorted {α : Type} (lt : α → α → Bool) (x : α) : List �
     List α → List α
   | [] => []
   | x :: xs => insertSorted lt x (sortList lt xs)
-
-@[noinline] private def finishTraceMeta (cls : Name) (oldTraces : PersistentArray TraceElem)
-    (msg : MessageData) : MetaM Unit := do
-  let newTraces := (← getThe Core.State).traceState.traces
-  let children := natFold newTraces.size (Array.mkEmpty newTraces.size) fun acc i =>
-    acc.push newTraces[i]!.msg
-  let msg ← addMessageContext msg
-  let node : TraceElem := {
-    ref := ← getRef
-    msg := .trace { cls, collapsed := true } msg children
-  }
-  modifyThe Core.State fun s =>
-    { s with traceState := { s.traceState with traces := oldTraces.push node } }
-
-@[noinline, nospecialize] private def traceNodeR {α : Type} (cls : Name)
-    (header : Except Exception α → FrameM MessageData) (k : FrameM α) : FrameM α := fun ev => do
-  if (← ev.errRef.get).isSome then return ← k ev
-  let enabled ← match ← (isTracingCore cls ev.cCtx ev.cSt).toBaseIO with
-    | .ok b => pure b
-    | .error ex => ev.errRef.set (some ex); pure false
-  if !enabled then return ← k ev
-  let oldTraces := (← ev.cSt.get).traceState.traces
-  ev.cSt.modify fun s => { s with traceState := { s.traceState with traces := {} } }
-  let val ← k ev
-  let errSaved ← ev.errRef.get
-  let res : Except Exception α := match errSaved with
-    | some ex => .error ex
-    | none => .ok val
-  ev.errRef.set none
-  let msg ← header res ev
-  let s ← ev.fRef.get
-  let _ ← (withLCtx s.lctx s.insts (finishTraceMeta cls oldTraces msg)
-    ev.mCtx ev.mSt ev.cCtx ev.cSt).toBaseIO
-  if errSaved.isSome then ev.errRef.set errSaved
-  return val
 
 @[noinline] private def newUnknownR (ty : Expr) (nm : Name := .anonymous)
     (kind : MetavarKind := .natural) : FrameM Expr :=
@@ -303,7 +195,7 @@ private def startSearchR (goal : MVarId) (hyp : Expr) (hypTy : Expr) (isContains
     if isContains then
       let (_, hF) ← catchGC (default, default) (openExists hyp m!"{hyp}")
       catchGC () (retireHyp hyp)
-      let ty ← withCtxMetaD default (do instExprMeta (← inferType hF))
+      let ty ← withCtxMetaD default (do instExpr (← inferType hF))
       pure (hF, ty.appFn!)
     else pure (hyp, hypTy.appFn!)
   let goalTy ← mvarTypeR goal
@@ -339,15 +231,8 @@ private def startSearchR (goal : MVarId) (hyp : Expr) (hypTy : Expr) (isContains
 
 /-! ## Candidate Scoring & Ranking -/
 
-private def splitSepAtomsGo : Expr → Array Expr → Array Expr
-  | .mdata _ e, acc => splitSepAtomsGo e acc
-  | e@(.app (.app f a) b), acc =>
-    if f.getAppFn.isConstOf ``Std.ExtHashMap.sep then
-      splitSepAtomsGo b (splitSepAtomsGo a acc)
-    else if e.getAppFn.isConstOf ``Std.ExtHashMap.emp then acc
-    else acc.push e
-  | e, acc =>
-    if e.getAppFn.isConstOf ``Std.ExtHashMap.emp then acc else acc.push e
+@[inline] private def splitSepAtoms (e : Expr) : Array Expr :=
+  splitSepAtomsGo ``Std.ExtHashMap.sep ``Std.ExtHashMap.emp e #[]
 
 private def hypPredExpr (hyp : SpatialHyp) : Expr :=
   if hyp.isContains then hyp.ty.appArg! else hyp.ty.appFn!
@@ -407,7 +292,7 @@ private def tryHypAttemptR (goal : MVarId) (hyp : SpatialHyp) (fvar : Expr)
   let st ← getFState ev
   let unsolved ← arrFoldR st.pures 0 (fun acc p => do
     return if ← isAssignedMVR p then acc else acc + 1) ev
-  let srcAtoms := splitSepAtomsGo (← instExprR (hypPredExpr hyp) ev) #[]
+  let srcAtoms := splitSepAtoms (← instExprR (hypPredExpr hyp) ev)
   let rewriteSteps := (if steps.size > 0 then steps.size - 1 else 0) + tgtImpsCount
   let wScore : WinScore := (
     -(unsolved : Int),
@@ -442,10 +327,10 @@ private def solveTaskR (goal : MVarId) (using? : Option Expr) (forceRank : Bool)
       let ty ← instExprR h.ty
       if arrAny seen (· == ty) then return (seen, acc)
       else return (seen.push ty, acc.push h)
-    let tgtAtoms := splitSepAtomsGo goalTy.appFn! #[]
+    let tgtAtoms := splitSepAtoms goalTy.appFn!
     let scored := natFold uniq.size ([] : List (Nat × Nat)) fun acc i =>
       if h : i < uniq.size then
-        (i, scoreAtomsAgainstTarget (splitSepAtomsGo (hypPredExpr uniq[i]) #[]) tgtAtoms) :: acc
+        (i, scoreAtomsAgainstTarget (splitSepAtoms (hypPredExpr uniq[i])) tgtAtoms) :: acc
       else acc
     let preOrder := sortList (fun a b => a.2 > b.2 || (a.2 == b.2 && a.1 < b.1)) scored.reverse
     hyps := preOrder.foldl (fun acc p => match uniq[p.1]? with | some h => acc.push h | none => acc)

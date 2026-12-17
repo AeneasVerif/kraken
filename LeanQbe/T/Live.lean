@@ -1,8 +1,8 @@
 module
 
 public import LeanQbe.T.Rega
-public import Std.Data.HashSet
-public import Std.Data.HashMap
+public import Std.Data.HashSet.Basic
+import Std.Data.HashMap.Basic
 
 /-!
 # Typed Liveness Analysis (untrusted, reusing `Arg.vars`/`tupVars`/`Op.vars`)
@@ -315,7 +315,7 @@ def addAddrUse (ep : Nat) (t : Ty) (a : Arg VNat i64) (st : ElideScan) : ElideSc
     { st with addrUses := st.addrUses.insert x (t :: st.addrUses.getD x []), callCross := cc }
   | .imm _ => st
 
-partial def scanElideTree (I : Isa) (defs : Trie DefFact) (st : ElideScan) :
+private partial def scanElideTree (I : Isa) (defs : Trie DefFact) (st : ElideScan) :
     Tree → (roots0 : Std.HashMap (Nat × Nat × Nat) Nat := {}) →
     (rootsD : Std.HashMap (Nat × Nat × Nat × BitVec 64) Nat := {}) → (ep : Nat := 0) → ElideScan
   | .let_ _ ip nv0 ts op k, roots0, rootsD, ep =>
@@ -377,7 +377,7 @@ partial def scanElideTree (I : Isa) (defs : Trie DefFact) (st : ElideScan) :
     let st1 := foldTB (fun s _ _ b => scanElideTree I defs s b roots0 rootsD ep) st bs
     scanElideTree I defs st1 k roots0 rootsD ep
 
-def scanElideBlocks (I : Isa) (defs : Trie DefFact) (st : ElideScan) (bs : TreeBlocks)
+private def scanElideBlocks (I : Isa) (defs : Trie DefFact) (st : ElideScan) (bs : TreeBlocks)
     (roots0 : Std.HashMap (Nat × Nat × Nat) Nat := {})
     (rootsD : Std.HashMap (Nat × Nat × Nat × BitVec 64) Nat := {}) (ep : Nat := 0) : ElideScan :=
   foldTB (fun s _ _ b => scanElideTree I defs s b roots0 rootsD ep) st bs
@@ -1389,7 +1389,7 @@ partial def allJumps : Tree → List Nat
 def allJumpsB (bs : TreeBlocks) : List Nat :=
   foldTB (fun a _ _ b => union a (allJumps b)) [] bs
 
-partial def unionWithSet (a : List Nat) (aSet : Std.HashSet Nat) (b : List Nat) :
+private partial def unionWithSet (a : List Nat) (aSet : Std.HashSet Nat) (b : List Nat) :
     List Nat × Std.HashSet Nat :=
   match b with
   | [] => (a, aSet)
@@ -1404,12 +1404,12 @@ partial def unionWithSet (a : List Nat) (aSet : Std.HashSet Nat) (b : List Nat) 
         else go rest (s.insert x) (x :: added)
     go b aSet []
 
-def eraseOneWithSet (x : Nat) (a : List Nat) (aSet : Std.HashSet Nat) :
+private def eraseOneWithSet (x : Nat) (a : List Nat) (aSet : Std.HashSet Nat) :
     List Nat × Std.HashSet Nat :=
   if !aSet.contains x then (a, aSet)
   else (a.lfilter (!Nat.beq · x), aSet.erase x)
 
-partial def eraseRangeWithSet (nv0 n : Nat) (a : List Nat) (aSet : Std.HashSet Nat) :
+private partial def eraseRangeWithSet (nv0 n : Nat) (a : List Nat) (aSet : Std.HashSet Nat) :
     List Nat × Std.HashSet Nat :=
   match n with
   | 0 => (a, aSet)
@@ -1490,14 +1490,14 @@ def fillLive (lTrie : Trie (List Nat)) (addrDeps : Trie (List Nat) := .empty)
 
 /-- Compact transfer-function skeleton for a block body, collapsing straight-line chains into a
 single `(kill, gen)` summary while preserving exact `fillLive` live-set element order. -/
-inductive LiveSkel where
+private inductive LiveSkel where
   | seq (kill : Std.HashSet Nat) (gen : List Nat) (tail : LiveSkel)
   | jnz (c : Nat) (t e : LiveSkel)
   | jump (j : Nat) (args : List Nat)
   | const (lv : List Nat)
 private instance : Inhabited LiveSkel := ⟨.const []⟩
 
-def prependSkel (defs uses : List Nat) : LiveSkel → LiveSkel
+private def prependSkel (defs uses : List Nat) : LiveSkel → LiveSkel
   | .const lv => .const (union (eraseMany defs lv) uses)
   | .seq kill gen tail =>
     let kill' := defs.lfoldl (fun s x => s.insert x) kill
@@ -1507,8 +1507,8 @@ def prependSkel (defs uses : List Nat) : LiveSkel → LiveSkel
     if defs.isEmpty && uses.isEmpty then tail
     else .seq (hashSetOfList defs) uses tail
 
-partial def mkLiveSkel (addrDeps rmwDeps : Trie (List Nat)) (mapArgs : List Nat → List Nat) :
-    Tree → LiveSkel
+private partial def mkLiveSkel (addrDeps rmwDeps : Trie (List Nat))
+    (mapArgs : List Nat → List Nat) : Tree → LiveSkel
   | .let_ _ ip nv0 ts op k =>
     prependSkel (defRange nv0 ts.length) (addrDeps.getD ip (opVarIds op))
       (mkLiveSkel addrDeps rmwDeps mapArgs k)
@@ -1531,13 +1531,13 @@ partial def mkLiveSkel (addrDeps rmwDeps : Trie (List Nat)) (mapArgs : List Nat 
   | .exit _ _ _ _ args => .const (mapArgs (tupVarIds args))
   | .stop _ => .const []
 
-partial def skelJumps : LiveSkel → List Nat → List Nat
+private partial def skelJumps : LiveSkel → List Nat → List Nat
   | .seq _ _ tail, acc => skelJumps tail acc
   | .jnz _ t e, acc => skelJumps t (skelJumps e acc)
   | .jump j _, acc => j :: acc
   | .const _, acc => acc
 
-partial def evalLiveSkel (lt : Std.HashMap Nat (List Nat)) : LiveSkel → List Nat
+private partial def evalLiveSkel (lt : Std.HashMap Nat (List Nat)) : LiveSkel → List Nat
   | .const lv => lv
   | .jump j args => union args (lt.getD j [])
   | .jnz c t e => union (union (evalLiveSkel lt t) (evalLiveSkel lt e)) [c]
@@ -1575,7 +1575,7 @@ def liveLabels (bs0 : List (Nat × List (Nat × Ty) × Tree))
     Trie (List Nat) :=
   liveLabelsWith bs0 addrDeps rmwDeps id
 
-partial def acrossCallsGo : Tree → List Nat × Std.HashSet Nat → List Nat × Std.HashSet Nat
+private partial def acrossCallsGo : Tree → List Nat × Std.HashSet Nat → List Nat × Std.HashSet Nat
   | .call _ _ nv0 _ _ bs _ k, (acc, seen) =>
     let (acc1, seen1) := k.lv.lfoldl (fun (a, s) x =>
       if (Nat.ble nv0 x && Nat.blt x (nv0 + bs.length)) || s.contains x then (a, s)
@@ -1587,7 +1587,7 @@ partial def acrossCallsGo : Tree → List Nat × Std.HashSet Nat → List Nat ×
   | .group _ bs k, st => acrossCallsGo k (foldTB (fun s _ _ b => acrossCallsGo b s) st bs)
   | .jump .., st | .ret .., st | .exit .., st | .stop _, st => st
 
-def acrossCallsGoB (bs : TreeBlocks) (st : List Nat × Std.HashSet Nat) :
+private def acrossCallsGoB (bs : TreeBlocks) (st : List Nat × Std.HashSet Nat) :
     List Nat × Std.HashSet Nat :=
   foldTB (fun s _ _ b => acrossCallsGo b s) st bs
 

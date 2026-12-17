@@ -38,12 +38,10 @@ open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext FC.Head LeanQbe.
 open Spec Src.L0CardChecker Proofs CheckerHelpers L0CardSpecs Specs FrameHelpers MathHelpers
 open El0psMathHelpers Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (array64_one array64_slice_ro
+  bv64_add_toNat_of_lt bv64_mul_toNat_of_lt bv_pos_of_ne0 f64Ge_zero_of_cmp n_mul8_lt64 n_sub1_lt
+  scr_ptr2_eq scr_ptr_eq scr_stack_cons)
 
-private theorem n_sub1_lt {a : Nat} (h : 0 < a) : a - 1 < a := Nat.sub_lt h Nat.zero_lt_one
-private theorem bv_pos_of_ne0 {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat :=
-  Nat.pos_of_ne_zero fun hz => h (BitVec.eq_of_toNat_eq hz)
-private theorem n_mul8_lt64 {a : Nat} (h : a < 2 ^ 58) : 8 * a < 2 ^ 64 :=
-  Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide)
 private theorem n_lt64_of_58 {a : Nat} (h : a < 2 ^ 58) : a < 2 ^ 64 :=
   Nat.lt_trans h (by decide)
 private theorem opBodyWords_13 {n p : Nat} {cws : List (BitVec 64)} {pos : Nat} :
@@ -85,9 +83,6 @@ private abbrev mcStCells (stPtr : BitVec 64) (st : BwenL0C1StateStruct)
   cell64 (stPtr + 304#64) md' ⋆ mcStShield stPtr st
 
 fc_unfold mcStCells
-
-private theorem array64_one (a x : BitVec 64) : array64 a [x] = cell64 a x := by
-  change (cell64 a x ⋆ emp) = _; rw [sep_emp]
 
 private theorem l0c1StMem_split_mc (stPtr : BitVec 64) (st : BwenL0C1StateStruct) :
     BwenL0C1StateMem stPtr st =
@@ -142,70 +137,17 @@ private theorem l0c1StMem_join_mc (stPtr : BitVec 64) (st : BwenL0C1StateStruct)
     { st with cert := { st.cert with err_code := errC },
               sp := sp', curPos := curP', leavesChecked := lc', minDLo := md' }).symm
 
-private theorem array64_slice_ro {base : BitVec 64} {ws : List (BitVec 64)}
-    {off len : Nat} {m : Mem 64} {Rw : Mem 64 → Prop}
-    (hm : (array64 base ws ⋆ Rw) m) (hfit : off + len ≤ ws.length) :
-    ∃ R', (array64 (base + BitVec.ofNat 64 (8 * off)) ((ws.drop off).take len) ⋆ R') m := by
-  rw [array64_split_at base ws off (Nat.le_trans (Nat.le_add_right off len) hfit),
-    array64_split_at (base + BitVec.ofNat 64 (8 * off)) (ws.drop off) len
-      (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' hfit)] at hm
-  exact ⟨array64 base (ws.take off) ⋆
-    array64 (base + BitVec.ofNat 64 (8 * off) + BitVec.ofNat 64 (8 * len))
-      ((ws.drop off).drop len) ⋆ Rw, by fperm hm⟩
-
-private theorem mc_ptr_eq {base offBV : BitVec 64} {off : Nat}
-    (hoff : offBV.toNat = off) (h58 : off < 2 ^ 58) :
-    base + offBV * 8#64 = base + BitVec.ofNat 64 (8 * off) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hoff]
-  have h8 : 8 % 2 ^ 64 = 8 := rfl
-  rw [h8, Nat.mul_comm off 8, Nat.mod_eq_of_lt (n_mul8_lt64 h58)]
-
-private theorem mc_ptr2_eq {base aBV bBV : BitVec 64} {a b : Nat}
-    (ha : aBV.toNat = a) (hb : bBV.toNat = b) (h58 : a + b < 2 ^ 58) :
-    base + aBV * 8#64 + bBV * 8#64 = base + BitVec.ofNat 64 (8 * (a + b)) := by
-  rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, ha, hb]
-  have h8 : 8 % 2 ^ 64 = 8 := rfl
-  have ha8 := n_mul8_lt64 (Nat.lt_of_le_of_lt (Nat.le_add_right a b) h58)
-  have hb8 := n_mul8_lt64 (Nat.lt_of_le_of_lt (Nat.le_add_left b a) h58)
-  have hab8 := n_mul8_lt64 h58
-  rw [h8, Nat.mul_comm a 8, Nat.mul_comm b 8, Nat.mod_eq_of_lt ha8, Nat.mod_eq_of_lt hb8,
-    ← Nat.mul_add 8 a b, Nat.mod_eq_of_lt hab8]
-
 private theorem mc_ptr3_eq {base aBV bBV cBV : BitVec 64} {a b c : Nat}
     (ha : aBV.toNat = a) (hb : bBV.toNat = b) (hc : cBV.toNat = c) (h58 : a + b + c < 2 ^ 58) :
     base + aBV * 8#64 + bBV * 8#64 + cBV * 8#64 = base + BitVec.ofNat 64 (8 * (a + b + c)) := by
   have hab58 : a + b < 2 ^ 58 := Nat.lt_of_le_of_lt (Nat.le_add_right _ c) h58
-  rw [mc_ptr2_eq ha hb hab58, BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
+  rw [scr_ptr2_eq ha hb hab58, BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, hc]
   have h8 : 8 % 2 ^ 64 = 8 := rfl
   have hc8 := n_mul8_lt64 (Nat.lt_of_le_of_lt (Nat.le_add_left c _) h58)
   have habc8 := n_mul8_lt64 h58
   rw [h8, Nat.mul_comm c 8, Nat.mod_eq_of_lt (n_mul8_lt64 hab58), Nat.mod_eq_of_lt hc8,
     ← Nat.mul_add 8 (a + b) c, Nat.mod_eq_of_lt habc8]
-
-private theorem bv64_add_toNat_of_lt {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) :
-    (a + b).toNat = a.toNat + b.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
-
-private theorem bv64_mul_toNat_of_lt {a b : BitVec 64} (h : a.toNat * b.toNat < 2 ^ 64) :
-    (a * b).toNat = a.toNat * b.toNat := by
-  rw [BitVec.toNat_mul, Nat.mod_eq_of_lt h]
-
-private theorem f64Ge_zero_of_cmp {x : BitVec 64} (hF : f64IsFinite x = true)
-    (hge : fcmpLeaf .ge .d x 0#64 = true) : 0 ≤ f64ValRat x := by
-  have hz : f64IsFinite 0#64 = true := by decide
-  have h := (fcmpLeaf_eq_rat_ge hF hz).mp hge
-  rwa [f64ValRat_zero] at h
-
-private theorem mc_stack_cons {p stride sp : Nat} {sa : List (BitVec 8)} {sm : List (BitVec 64)}
-    (hsp : 0 < sp) :
-    decodeL0C1Stack p stride sa sm sp =
-      decodeL0C1Node p stride sa sm (sp - 1) :: decodeL0C1Stack p stride sa sm (sp - 1) := by
-  cases sp with
-  | zero => exact absurd hsp (Nat.not_lt_zero _)
-  | succ k => rfl
 
 private theorem mc_prune_sound {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
     {nComps K M : Nat} {dmin : Rat} {compId : Fin P.p → Nat}
@@ -473,7 +415,7 @@ private theorem mc_post_eval_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               (f64ValRat (certWs.getD 2 0#64))
               (decodeL0C1Stack P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs
                 (st0.sp.toNat - 1)) [] extra := by
-            have hcons := mc_stack_cons (p := P.p) (stride := st0.stride.toNat)
+            have hcons := scr_stack_cons (p := P.p) (stride := st0.stride.toNat)
               (sa := sb0.stackAssignBs) (sm := sb0.stackMmWs) hspPos
             rw [hplEq, hcons] at hInv0
             exact mc_prune_sound hValid hM1 hmuNN hInv0 hCb3 hEval3 hgapLe
@@ -692,7 +634,7 @@ private theorem mc_after_fill_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     hFl2, hK2, hM2, hMd2, hNComps2, _, hStr2, _, _, _⟩ := hPt20
   have hwfTop : L0C1NodeWf st0.flags compId
       (decodeL0C1Node P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1)) := by
-    have hcons := mc_stack_cons (p := P.p) (stride := st0.stride.toNat)
+    have hcons := scr_stack_cons (p := P.p) (stride := st0.stride.toNat)
       (sa := sb0.stackAssignBs) (sm := sb0.stackMmWs) hspPos
     rw [hcons] at hInv0; exact hInv0.2.1 _ List.mem_cons_self
   have hPoolMFin : f64IsFinite (sb0.poolPHiWs.getD (st0.poolM.toNat - 1) 0#64) = true :=
@@ -865,10 +807,10 @@ private theorem mc_calls_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       pos1.toNat + tBV.toNat + nFix.toNat + tBV.toNat * P.n := by
     rw [bv64_add_toNat_of_lt (by rw [hPosTN, hTN]; exact n_lt64_of_58 hEnd58), hPosTN, hTN]
   have hWPtr : certWPtr + pos1 * 8#64 = certWPtr + BitVec.ofNat 64 (8 * pos1.toNat) :=
-    mc_ptr_eq rfl (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hPt58)
+    scr_ptr_eq rfl (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hPt58)
   have hFixPtr : certWPtr + pos1 * 8#64 + tBV * 8#64 =
       certWPtr + BitVec.ofNat 64 (8 * (pos1.toNat + tBV.toNat)) :=
-    mc_ptr2_eq rfl rfl hPt58
+    scr_ptr2_eq rfl rfl hPt58
   have hThPtr : certWPtr + pos1 * 8#64 + tBV * 8#64 + nFix * 8#64 =
       certWPtr + BitVec.ofNat 64 (8 * (pos1.toNat + tBV.toNat + nFix.toNat)) :=
     mc_ptr3_eq rfl rfl rfl hPtn58

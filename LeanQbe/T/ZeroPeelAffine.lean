@@ -183,6 +183,18 @@ set_option backward.match.sparseCases true in
   let d3n : ∀ n, Tup (Arg K) [.bits n, .bits n, .bits n] → Option SymAff := fun _ _ => none
   let d2ti : ∀ t, BitVec 8 → Tup (Arg K) [t, t] → Option SymAff := fun _ _ _ => none
   let dAddc : ∀ n, Tup (Arg K) [.bits n, .bits n, .bool] → Option SymAff := fun _ _ => none
+  let isLoopI (s : SymAff) : Bool :=
+    SymAff.casesOn (motive := fun _ => Bool) s true false (fun _ _ _ => false) (fun _ => false)
+      (fun _ => false) (fun _ => false) (fun _ => false) (fun _ _ => false) (fun _ _ => false)
+      (fun _ _ => false) (fun _ _ => false) false
+  let asC64 (s : SymAff) : Option (BitVec 64) :=
+    SymAff.casesOn (motive := fun _ => Option (BitVec 64)) s none none (fun _ _ _ => none)
+      (fun _ => none) (fun _ => none) some (fun _ => none) (fun _ _ => none) (fun _ _ => none)
+      (fun _ _ => none) (fun _ _ => none) none
+  let asC32 (s : SymAff) : Option (BitVec 32) :=
+    SymAff.casesOn (motive := fun _ => Option (BitVec 32)) s none none (fun _ _ _ => none)
+      (fun _ => none) (fun _ => none) (fun _ => none) some (fun _ _ => none) (fun _ _ => none)
+      (fun _ _ => none) (fun _ _ => none) none
   OpCode.casesOn (motive := fun s _ _ => Tup (Arg K) s → Option SymAff) op.code
     (fun t args =>
       if h : t = i64 then some (argToSymAff is32 env (h ▸ args).1)
@@ -194,40 +206,53 @@ set_option backward.match.sparseCases true in
         some (.add64 (argToSymAff is32 env a) (argToSymAff is32 env b))
       else if h : t = i32 then
         let (a, b, ()) := h ▸ args
-        match asAff32 is32 (argToSymAff is32 env a), asAff32 is32 (argToSymAff is32 env b) with
-        | some (k1, none, c1), some (k2, v2?, c2) => some (.aff32 (k1 + k2) v2? (c1 + c2))
-        | some (k1, v1?, c1), some (k2, none, c2) => some (.aff32 (k1 + k2) v1? (c1 + c2))
-        | _, _ => none
+        Option.casesOn (asAff32 is32 (argToSymAff is32 env a)) none fun p1 =>
+          Option.casesOn p1.2.1
+            (Option.casesOn (asAff32 is32 (argToSymAff is32 env b)) none fun p2 =>
+              some (.aff32 (p1.1 + p2.1) p2.2.1 (p1.2.2 + p2.2.2)))
+            (fun v1 => Option.casesOn (asAff32 is32 (argToSymAff is32 env b)) none fun p2 =>
+              Option.casesOn p2.2.1 (some (.aff32 (p1.1 + p2.1) (some v1) (p1.2.2 + p2.2.2)))
+                fun _ => none)
       else none)
     (fun t args =>
       if h : t = i32 then
         let (a, b, ()) := h ▸ args
-        match asAff32 is32 (argToSymAff is32 env a), asAff32 is32 (argToSymAff is32 env b) with
-        | some (k1, v1?, c1), some (k2, none, c2) => some (.aff32 (k1 - k2) v1? (c1 - c2))
-        | _, _ => none
+        Option.casesOn (asAff32 is32 (argToSymAff is32 env a)) none fun p1 =>
+          Option.casesOn (asAff32 is32 (argToSymAff is32 env b)) none fun p2 =>
+            Option.casesOn p2.2.1 (some (.aff32 (p1.1 - p2.1) p1.2.1 (p1.2.2 - p2.2.2)))
+              fun _ => none
       else none)
     (fun t args =>
       if h : t = i32 then
         let (a, b, ()) := h ▸ args
-        match asAff32 is32 (argToSymAff is32 env a), asAff32 is32 (argToSymAff is32 env b) with
-        | some (k1, none, c1), some (0#32, none, c2) => some (.aff32 (k1 * c2) none (c1 * c2))
-        | some (0#32, none, c1), some (k2, none, c2) => some (.aff32 (c1 * k2) none (c1 * c2))
-        | _, _ => none
+        Option.casesOn (asAff32 is32 (argToSymAff is32 env a)) none fun p1 =>
+          Option.casesOn p1.2.1
+            (Option.casesOn (asAff32 is32 (argToSymAff is32 env b)) none fun p2 =>
+              Nat.casesOn p2.1.toNat
+                (Option.casesOn p2.2.1
+                  (some (.aff32 (p1.1 * p2.2.2) none (p1.2.2 * p2.2.2)))
+                  fun _ => none)
+                (fun _ => Nat.casesOn p1.1.toNat
+                  (Option.casesOn p2.2.1
+                    (some (.aff32 (p1.2.2 * p2.1) none (p1.2.2 * p2.2.2)))
+                    fun _ => none)
+                  (fun _ => none)))
+            fun _ => none
       else none)
     d1t d2t d2t d2t d1t (fun _ _ _ => none)
     (fun t args =>
       if h : t = i64 then
         let (a, b, ()) := h ▸ args
-        some (match argToSymAff is32 env b with
-          | .const64 v => .shlConst64 (argToSymAff is32 env a) (v.toNat % 64)
-          | _ => .other)
+        some (Option.casesOn (asC64 (argToSymAff is32 env b)) .other fun v =>
+          .shlConst64 (argToSymAff is32 env a) (v.toNat % 64))
       else if h : t = i32 then
         let (a, b, ()) := h ▸ args
-        match asAff32 is32 (argToSymAff is32 env a), argToSymAff is32 env b with
-        | some (k1, none, c1), .const32 s =>
-          let sh := s.toNat % 32
-          some (.aff32 (k1 <<< sh) none (c1 <<< sh))
-        | _, _ => none
+        Option.casesOn (asAff32 is32 (argToSymAff is32 env a)) none fun p1 =>
+          Option.casesOn p1.2.1
+            (Option.casesOn (asC32 (argToSymAff is32 env b)) none fun s =>
+              let sh := s.toNat % 32
+              some (.aff32 (p1.1 <<< sh) none (p1.2.2 <<< sh)))
+            fun _ => none
       else none)
     d2t d2t d2t d2t d3n d3n d1t d1n d1n d1n d1n d1n
     (fun o t _ _ args =>
@@ -260,9 +285,9 @@ set_option backward.match.sparseCases true in
     (fun m n args =>
       if hm : m = 32 then
         if n == 64 then
-          match argToSymAff is32 env (hm ▸ args).1 with
-          | .loopI => if is32 then some .loopZext64 else none
-          | _ => none
+          if isLoopI (argToSymAff is32 env (hm ▸ args).1) = true then
+            if is32 then some .loopZext64 else none
+          else none
         else none
       else none)
     (fun _ _ _ => none)
@@ -270,12 +295,20 @@ set_option backward.match.sparseCases true in
       if hm : m = 64 then
         if n == 32 then
           if !is32 then
-            match argToSymAff false env (hm ▸ args).1 with
-            | .loopI => some (.aff32 1#32 none 0#32)
-            | .add64 .loopI (.const64 c) => some (.aff32 1#32 none (c.truncate 32))
-            | .add64 (.const64 c) .loopI => some (.aff32 1#32 none (c.truncate 32))
-            | .const64 c => some (.const32 (c.truncate 32))
-            | _ => none
+            SymAff.casesOn (argToSymAff false env (hm ▸ args).1)
+              (some (.aff32 1#32 none 0#32)) none (fun _ _ _ => none) (fun _ => none)
+              (fun _ => none) (fun c => some (.const32 (c.truncate 32))) (fun _ => none)
+              (fun x y =>
+                SymAff.casesOn (motive := fun _ => Option SymAff) x
+                  ((asC64 y).map fun c => .aff32 1#32 none (c.truncate 32))
+                  none (fun _ _ _ => none) (fun _ => none) (fun _ => none)
+                  (fun c => SymAff.casesOn (motive := fun _ => Option SymAff) y
+                    (some (.aff32 1#32 none (c.truncate 32))) none (fun _ _ _ => none)
+                    (fun _ => none) (fun _ => none) (fun _ => none) (fun _ => none)
+                    (fun _ _ => none) (fun _ _ => none) (fun _ _ => none) (fun _ _ => none) none)
+                  (fun _ => none) (fun _ _ => none) (fun _ _ => none) (fun _ _ => none)
+                  (fun _ _ => none) none)
+              (fun _ _ => none) (fun _ _ => none) (fun _ _ => none) none
           else none
         else none
       else none)
@@ -673,19 +706,29 @@ open TFlatShiftKit (shiftArgAbove tArgShift shiftTupAbove shiftTFlat shiftLabels
       .let_ (op1 (.copy t) (shiftArgAbove 0 d xs.1)) (letBindTup xs.2 (d + 1) body))
 termination_by structural ts
 
-set_option backward.match.sparseCases true in
 /-- Extract `header + trueArm` from a counted loop body. -/
-@[expose] def stripJnzTrue {rs : List Ty} : TFlat rs → TFlat rs
-  | .let_ op k => .let_ op (stripJnzTrue k)
-  | .jnz _ t _ => t
-  | tf => tf
+@[expose] def stripJnzTrue {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+  TFlat.casesOn (motive_1 := fun _ => TFlat rs) tf
+    (fun op k => .let_ op (stripJnzTrue k))
+    (fun s k => .roAddr s k) (fun s k => .fnAddr s k) (fun t a k => .load t a k)
+    (fun v a k => .store v a k) (fun f _ bs a k h => .call f bs (hint := h) a k)
+    (fun tbl _ bs i a k => .callTable tbl bs i a k) (fun fn _ bs a k => .callInd fn bs a k)
+    (fun sz al ts b k => .stackalloc sz al ts b k) (fun _ t _ => t)
+    (fun j a => .jump j a) (fun vs => .ret vs) (fun f _ a => .exit f a) .hlt
+    (fun bs k => .group bs k)
+termination_by structural tf
 
-set_option backward.match.sparseCases true in
 /-- Extract `header + falseArm` from a counted loop body. -/
-@[expose] def stripJnzFalse {rs : List Ty} : TFlat rs → TFlat rs
-  | .let_ op k => .let_ op (stripJnzFalse k)
-  | .jnz _ _ e => e
-  | tf => tf
+@[expose] def stripJnzFalse {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+  TFlat.casesOn (motive_1 := fun _ => TFlat rs) tf
+    (fun op k => .let_ op (stripJnzFalse k))
+    (fun s k => .roAddr s k) (fun s k => .fnAddr s k) (fun t a k => .load t a k)
+    (fun v a k => .store v a k) (fun f _ bs a k h => .call f bs (hint := h) a k)
+    (fun tbl _ bs i a k => .callTable tbl bs i a k) (fun fn _ bs a k => .callInd fn bs a k)
+    (fun sz al ts b k => .stackalloc sz al ts b k) (fun _ _ e => e)
+    (fun j a => .jump j a) (fun vs => .ret vs) (fun f _ a => .exit f a) .hlt
+    (fun bs k => .group bs k)
+termination_by structural tf
 
 mutual
 /-- Replace `jump targetL (a0, a1, ())` with `nextBody` bound to `(a0, a1)`. -/
@@ -961,10 +1004,22 @@ set_option backward.match.sparseCases true in
         let (a, b, ()) := h ▸ args
         let sa := argToSym2 is32 ivIsSecond tAcc env a
         let sb := argToSym2 is32 ivIsSecond tAcc env b
-        some (match sa, sb with
-          | .acc, .loadedU32 bd dp of? => .accAddLoadedU32 bd dp of?
-          | .loadedU32 bd dp of?, .acc => .accAddLoadedU32 bd dp of?
-          | _, _ => .add32 sa sb)
+        let d32 := Sym2.add32 sa sb
+        some (Sym2.casesOn (motive := fun _ => Sym2) sa
+          d32
+          (Sym2.casesOn (motive := fun _ => Sym2) sb d32 d32 d32 (fun _ => d32) (fun _ => d32)
+            (fun _ => d32) (fun _ => d32) (fun _ _ => d32) (fun _ _ => d32) (fun _ _ => d32)
+            (fun _ _ => d32) (fun _ _ => d32)
+            (fun bd dp of? => .accAddLoadedU32 bd dp of?)
+            (fun _ _ _ _ => d32) (fun _ _ _ _ => d32) (fun _ _ _ => d32) d32)
+          d32 (fun _ => d32) (fun _ => d32) (fun _ => d32) (fun _ => d32) (fun _ _ => d32)
+          (fun _ _ => d32) (fun _ _ => d32) (fun _ _ => d32) (fun _ _ => d32)
+          (fun bd dp of? => Sym2.casesOn (motive := fun _ => Sym2) sb d32
+            (.accAddLoadedU32 bd dp of?) d32 (fun _ => d32) (fun _ => d32) (fun _ => d32)
+            (fun _ => d32) (fun _ _ => d32) (fun _ _ => d32) (fun _ _ => d32) (fun _ _ => d32)
+            (fun _ _ => d32) (fun _ _ _ => d32) (fun _ _ _ _ => d32) (fun _ _ _ _ => d32)
+            (fun _ _ _ => d32) d32)
+          (fun _ _ _ _ => d32) (fun _ _ _ _ => d32) (fun _ _ _ => d32) d32)
       else none)
     d2t d2t d1t d2t
     (fun t args =>
@@ -972,18 +1027,33 @@ set_option backward.match.sparseCases true in
         let (a, b, ()) := h ▸ args
         let sa := argToSym2 is32 ivIsSecond tAcc env a
         let sb := argToSym2 is32 ivIsSecond tAcc env b
-        some (match sa, sb with
-          | .eqLoadedU32 b d o tgt, .acc => .accOrEqU32 b d o tgt
-          | .acc, .eqLoadedU32 b d o tgt => .accOrEqU32 b d o tgt
-          | _, _ => .other)
+        some (Sym2.casesOn (motive := fun _ => Sym2) sa
+          .other
+          (Sym2.casesOn (motive := fun _ => Sym2) sb .other .other .other (fun _ => .other)
+            (fun _ => .other) (fun _ => .other) (fun _ => .other) (fun _ _ => .other)
+            (fun _ _ => .other) (fun _ _ => .other) (fun _ _ => .other) (fun _ _ => .other)
+            (fun _ _ _ => .other) (fun b d o tgt => .accOrEqU32 b d o tgt)
+            (fun _ _ _ _ => .other) (fun _ _ _ => .other) .other)
+          .other (fun _ => .other) (fun _ => .other) (fun _ => .other) (fun _ => .other)
+          (fun _ _ => .other) (fun _ _ => .other) (fun _ _ => .other) (fun _ _ => .other)
+          (fun _ _ => .other) (fun _ _ _ => .other)
+          (fun b d o tgt => Sym2.casesOn (motive := fun _ => Sym2) sb .other
+            (.accOrEqU32 b d o tgt) .other (fun _ => .other) (fun _ => .other) (fun _ => .other)
+            (fun _ => .other) (fun _ _ => .other) (fun _ _ => .other) (fun _ _ => .other)
+            (fun _ _ => .other) (fun _ _ => .other) (fun _ _ _ => .other) (fun _ _ _ _ => .other)
+            (fun _ _ _ _ => .other) (fun _ _ _ => .other) .other)
+          (fun _ _ _ _ => .other) (fun _ _ _ => .other) .other)
       else none)
     d2t d1t (fun _ _ _ => none)
     (fun t args =>
       if h : t = i64 then
         let (a, b, ()) := h ▸ args
-        some (match argToSym2 is32 ivIsSecond tAcc env b with
-          | .const64 v => .shlConst64 (argToSym2 is32 ivIsSecond tAcc env a) (v.toNat % 64)
-          | _ => .other)
+        some (Sym2.casesOn (motive := fun _ => Sym2) (argToSym2 is32 ivIsSecond tAcc env b)
+          .other .other .other (fun _ => .other) (fun _ => .other)
+          (fun v => .shlConst64 (argToSym2 is32 ivIsSecond tAcc env a) (v.toNat % 64))
+          (fun _ => .other) (fun _ _ => .other) (fun _ _ => .other) (fun _ _ => .other)
+          (fun _ _ => .other) (fun _ _ => .other) (fun _ _ _ => .other) (fun _ _ _ _ => .other)
+          (fun _ _ _ _ => .other) (fun _ _ _ => .other) .other)
       else none)
     d2t d2t d2t d2t d3n d3n d1t d1n d1n d1n d1n d1n
     (fun o t _ _ args =>
@@ -1015,17 +1085,29 @@ set_option backward.match.sparseCases true in
     (fun t args =>
       if h : t = .bool then
         let (c, vt, vf, ()) := h ▸ args
-        match argToSym2 is32 ivIsSecond tAcc env c, vt, argToSym2 is32 ivIsSecond tAcc env vf with
-        | .eqLoadedU32 b d o tgt, .imm true, .acc => some (.accOrEqU32 b d o tgt)
-        | _, _, _ => some .other
+        some (Sym2.casesOn (motive := fun _ => Sym2) (argToSym2 is32 ivIsSecond tAcc env c)
+          .other .other .other (fun _ => .other) (fun _ => .other) (fun _ => .other)
+          (fun _ => .other) (fun _ _ => .other) (fun _ _ => .other) (fun _ _ => .other)
+          (fun _ _ => .other) (fun _ _ => .other) (fun _ _ _ => .other)
+          (fun b d o tgt => Arg.casesOn vt (fun _ => .other) fun bv =>
+            Bool.casesOn bv .other
+              (Sym2.casesOn (motive := fun _ => Sym2) (argToSym2 is32 ivIsSecond tAcc env vf)
+                .other (.accOrEqU32 b d o tgt) .other (fun _ => .other) (fun _ => .other)
+                (fun _ => .other) (fun _ => .other) (fun _ _ => .other) (fun _ _ => .other)
+                (fun _ _ => .other) (fun _ _ => .other) (fun _ _ => .other) (fun _ _ _ => .other)
+                (fun _ _ _ _ => .other) (fun _ _ _ _ => .other) (fun _ _ _ => .other) .other))
+          (fun _ _ _ _ => .other) (fun _ _ _ => .other) .other)
       else none)
     (fun _ _ _ _ => none)
     (fun m n args =>
       if hm : m = 32 then
         if n == 64 then
-          match argToSym2 is32 ivIsSecond tAcc env (hm ▸ args).1 with
-          | .iv => if is32 then some .ivZext64 else none
-          | _ => none
+          Sym2.casesOn (motive := fun _ => Option Sym2)
+            (argToSym2 is32 ivIsSecond tAcc env (hm ▸ args).1)
+            (if is32 then some .ivZext64 else none) none none (fun _ => none) (fun _ => none)
+            (fun _ => none) (fun _ => none) (fun _ _ => none) (fun _ _ => none) (fun _ _ => none)
+            (fun _ _ => none) (fun _ _ => none) (fun _ _ _ => none) (fun _ _ _ _ => none)
+            (fun _ _ _ _ => none) (fun _ _ _ => none) none
         else none
       else none)
     dExt dExt (fun _ _ => none)
@@ -1223,7 +1305,6 @@ structure PrefixSum4Spec where
   baseDisp : BitVec 64
   off? : Option (Arg K i64)
 
-set_option backward.match.sparseCases true in
 /-- Match the true arm of a `u32` exclusive prefix-sum loop (`load i32 [addr]`, `store i32 acc ->
 [addr]`, `acc' = acc + loaded`, `iv' = iv + 1`). -/
 @[expose] def matchPrefixSum4Tail (ivIsSecond : Bool) (env : Array Sym2)
@@ -1243,14 +1324,17 @@ set_option backward.match.sparseCases true in
           (some p) false isLt bound k)
     (fun {t} v a k =>
       if hasStored || t != i32 then none
-      else
-        match loadedAddr?, argToSym2 false ivIsSecond i32 env v,
-              matchAddrU32 false (argToSym2 false ivIsSecond i32 env a) with
-        | some lAddr, .acc, some sAddr =>
-          if sAddr == lAddr then
-            matchPrefixSum4Tail ivIsSecond env (some lAddr) true isLt bound k
-          else none
-        | _, _, _ => none)
+      else Option.casesOn loadedAddr? none fun lAddr =>
+        Sym2.casesOn (argToSym2 false ivIsSecond i32 env v)
+          none
+          (Option.casesOn
+            (matchAddrU32 false (argToSym2 false ivIsSecond i32 env a)) none fun sAddr =>
+            if sAddr == lAddr then matchPrefixSum4Tail ivIsSecond env (some lAddr) true isLt bound k
+            else none)
+          none (fun _ => none) (fun _ => none) (fun _ => none) (fun _ => none)
+          (fun _ _ => none) (fun _ _ => none) (fun _ _ => none) (fun _ _ => none)
+          (fun _ _ => none) (fun _ _ _ => none) (fun _ _ _ _ => none) (fun _ _ _ _ => none)
+          (fun _ _ _ => none) none)
     (fun _ _ _ _ _ _ => none) (fun _ _ _ _ _ _ => none) (fun _ _ _ _ _ => none)
     (fun _ _ _ _ _ => none) (fun _ _ _ => none)
     (fun {ts} j args =>
@@ -1263,12 +1347,16 @@ set_option backward.match.sparseCases true in
              Bool.casesOn (motive := fun b => Tup (Arg K) (pairSig 64 i32 b) → Arg K i32)
                ivIsSecond (fun xs => xs.2.1) (fun xs => xs.1) args'
            if matchInc1Sym2 false (argToSym2 false ivIsSecond i32 env ivA) then
-             match loadedAddr?, argToSym2 false ivIsSecond i32 env accA with
-             | some (b0, d0, o0), .accAddLoadedU32 b1 d1 o1 =>
-               if (b0, d0, o0) == (b1, d1, o1) then
-                 some { isLt, bound, baseArg := b0, baseDisp := d0, off? := o0 }
-               else none
-             | _, _ => none
+             Option.casesOn loadedAddr? none fun l0 =>
+               Sym2.casesOn (argToSym2 false ivIsSecond i32 env accA)
+                 none none none (fun _ => none) (fun _ => none) (fun _ => none) (fun _ => none)
+                 (fun _ _ => none) (fun _ _ => none) (fun _ _ => none) (fun _ _ => none)
+                 (fun _ _ => none) (fun _ _ _ => none) (fun _ _ _ _ => none) (fun _ _ _ _ => none)
+                 (fun b1 d1 o1 =>
+                   if l0 == (b1, d1, o1) then
+                     some { isLt, bound, baseArg := l0.1, baseDisp := l0.2.1, off? := l0.2.2 }
+                   else none)
+                 none
            else none
          else none)
         (fun _ => none))

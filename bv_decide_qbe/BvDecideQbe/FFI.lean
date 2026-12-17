@@ -16,7 +16,7 @@ Zero `@[extern]` C FFI shims, zero per-goal conclusion axiom minting, zero `libk
   `BVProg.wordsToBytesLE` in `BvDecideQbe.FFIProof`), `BVP1` header validation, `fuel` 8-byte LE
   encoding, and Kissat/Bitblast `ProbeSlices` header/model/timeout/OOM decoding
   (`decodeBvWorkSlice` / `isBvInitOom`).
-- `UnsatWitness` has a `private mk ::` constructor; every witness carries a `buildUnsatProof?`
+- `UnsatWitness` has a `private mk ::` constructor; every witness carries a `buildUnsatProof`
   continuation returning a kernel-valid proof of `reflectedExpr.Unsat` (`<= std3` via kernel
   `verifyBvpFraig`, or `<= std3 + LeanQbeAttest` via `LeanQbe.Attest.runExec`).
 - `solveBVProg` / `solveBVProgWithStats` / `solveBVProgArrayWithStats` dispatch through
@@ -274,8 +274,8 @@ structure UnsatWitness where
   wordsArray : Array Nat
   wordCount : Nat
   packed : Nat
-  buildUnsatProof? : Option ((reflectedExpr : Expr) →
-    (axiomDeclRange? : Option Syntax) → MetaM (Name × Expr)) := none
+  buildUnsatProof : (reflectedExpr : Expr) →
+    (axiomDeclRange? : Option Syntax) → MetaM (Name × Expr)
 
 /-- Backward-compatible `List Nat` projection of `UnsatWitness.wordsArray`. -/
 def UnsatWitness.words (w : UnsatWitness) : List Nat :=
@@ -529,7 +529,7 @@ def mkFraigProofWitness (words : Array Nat) (propFuel : Nat)
     wordsArray := words
     wordCount := words.size
     packed := 0
-    buildUnsatProof? := some buildFn
+    buildUnsatProof := buildFn
   }
 
 /-- Wrap an externally kernel-checked UNSAT proof builder (such as `LeanQbe.Attest.runExec`
@@ -544,8 +544,25 @@ def mkAttestedWitness (words : Array Nat)
     wordsArray := words
     wordCount := words.size
     packed := packU32WordsArray words
-    buildUnsatProof? := some buildFn
+    buildUnsatProof := buildFn
   }
+
+/-- Run an attestation `MetaM` action on a dedicated worker task with `maxHeartbeats := 0`,
+propagating updated `Meta.State` and `Core.State` back to the caller. -/
+def withAttestHeartbeats {α : Type} (act : MetaM α) : MetaM α := do
+  let cctx ← readThe Core.Context
+  let cstate ← getThe Core.State
+  let mctx ← readThe Meta.Context
+  let mstate ← getThe Meta.State
+  let t ← (IO.asTask (prio := .dedicated) do
+    (act.run mctx mstate).toIO { cctx with maxHeartbeats := 0 } cstate : IO _)
+  match ← (IO.wait t : IO _) with
+  | .ok ((val, mstate'), cstate') =>
+    set (mstate' : Meta.State)
+    set (cstate' : Core.State)
+    return val
+  | .error e =>
+    throwError "{e}"
 
 /-- Default AIG gate threshold up to which `cec_decide` replays `FraigStep`s in-kernel
 with zero custom axioms (`<= std3`); larger miters certify via `LeanQbe.Attest.runExec`
@@ -615,7 +632,7 @@ def withBvSolveRunExecHook {m : Type → Type} [Monad m] [MonadLiftT IO m] [Mona
 /-- Solve a `BVP1` 32-bit `Array Nat` word stream via `LeanQbe.Attest` (`probeExec` / `runExec`
 over `bvSolveBufProc`), with deterministic `2x` workspace retry on `.workTooSmall`.
 When `tryDirectRunExec := false` (default), strictly zero axioms are emitted until
-`witness.buildUnsatProof?` is invoked on commit. -/
+`witness.buildUnsatProof` is invoked on commit. -/
 def solveBVProgArrayWithStats (words : Array Nat)
     (initWorkBytes : UInt64 := defaultInitWorkBytes)
     (maxWorkBytes : UInt64 := defaultMaxWorkBytes)
@@ -629,7 +646,7 @@ def solveBVProgArrayWithStats (words : Array Nat)
   hook words progBA initWorkBytes maxWorkBytes fuel tryDirectRunExec
 
 /-- Solve a `BVP1` 32-bit `List Nat` word stream via `LeanQbe.Attest`, returning `SolveOutcome`.
-Zero axioms are emitted until `witness.buildUnsatProof?` is invoked on commit. -/
+Zero axioms are emitted until `witness.buildUnsatProof` is invoked on commit. -/
 def solveBVProgWithStats (words : List Nat)
     (initWorkBytes : UInt64 := defaultInitWorkBytes)
     (maxWorkBytes : UInt64 := defaultMaxWorkBytes)

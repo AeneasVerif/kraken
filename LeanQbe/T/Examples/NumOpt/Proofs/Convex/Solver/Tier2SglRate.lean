@@ -12,6 +12,7 @@ meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.CoreMath
 
 /-!
 # `NumOpt.Proofs.Solver.Tier2SglRate`: Rate-Refined WP for `bwen_vsolv_update_group_sgl` (`<= std3`)
@@ -46,6 +47,8 @@ open LeanQbe.T.Examples.NumOpt.Proofs.Solver.Tier2SglTStarMath
 open LeanQbe.T.Examples.GrindCheckers.Common
 open Float.Model
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.Solver.VerifiedSolveCore.Kit (bv64_addr_idx list_lt
+  store_array64_f64 wp_jnz_f wp_jnz_split)
 
 /-! ## 1. Pure Loop-1 / Loop-2 Invariants & Four-Branch Assembly Helpers -/
 
@@ -939,24 +942,10 @@ private c0_subexpr! sglMainSub from bwen_vsolv_update_group_sgl_body at
 private c0_subexpr! sglLoop2Sub from sglMainSub at
   [to_jnz, jnzT, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_group, body 0]
 
-private theorem list_lt {α : Type} {xs : List α} (n : Nat) {i : Nat}
-    (hlen : xs.length = n) (hi : i < n) : i < xs.length := hlen ▸ hi
-
-private theorem bv64_addr_idx (base j : BitVec 64) :
-    base + j * 8#64 = base + BitVec.ofNat 64 (8 * j.toNat) :=
-  congrArg (base + ·) (by apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm])
-
 private theorem bv64_addr_off_sub (base g0 j : BitVec 64) :
     base + g0 * 8#64 + (j - g0) * 8#64 = base + BitVec.ofNat 64 (8 * j.toNat) := by
   have hsub : g0 + (j - g0) = j := by rw [BitVec.add_comm, BitVec.sub_add_cancel]
   rw [BitVec.add_assoc, ← BitVec.add_mul, hsub, bv64_addr_idx]
-
-private theorem store_array64_f64 {a : BitVec 64} {xs : List (BitVec 64)} {i : Nat}
-    (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hi : i < xs.length) (h : (array64 a xs ⋆ R) m) :
-    storeOk m f64 (a + BitVec.ofNat 64 (8 * i)) ∧
-      (array64 a (xs.set i v) ⋆ R) (storeMem m f64 (a + BitVec.ofNat 64 (8 * i)) v) :=
-  store_array64 v hi h
 
 private theorem sglMem_view {probPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
     {st : BwenVsolvStateStruct} {sb : VsolvBufs} {betaWs rWs betaTmpWs : List (BitVec 64)}
@@ -1130,17 +1119,6 @@ private theorem wp_sgl_ld_hi {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
     (hk : wp Γ Q X (k (pb.hiWs[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
   ⟨pb.hiWs[j.toNat]'hj,
     (ha.trans (bv64_addr_idx ps.pHi j)) ▸ loadVal_array64 hj (fperm% (sglMem_view.mp hm)), hk⟩
-
-private theorem wp_jnz_f {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs} (hc : c.val = false)
-    (he : wp Γ Q X e m) : wp Γ Q X (.jnz c t e) m :=
-  ⟨fun h => Bool.noConfusion (hc.symm.trans h), fun _ => he⟩
-
-private theorem wp_jnz_split {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs}
-    (ht : c.val = true → wp Γ Q X t m) (he : c.val = false → wp Γ Q X e m) :
-    wp Γ Q X (.jnz c t e) m :=
-  ⟨ht, he⟩
 
 private theorem eq_of_le_of_not_ult {j g1 : BitVec 64}
     (hjLe : j.toNat ≤ g1.toNat) (hF : decide (j.toNat < g1.toNat) = false) :

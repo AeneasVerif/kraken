@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.Specs
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.MathHelpers
 import Init.Grind
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
 
 /-!
 # `NumOpt.Proofs.L0CardChecker.StepHelpers`: `L0C1PoolInv` Step-Transition Lemmas (`<= std3`)
@@ -32,27 +33,13 @@ open LeanQbe.T.Examples.NumOpt.Proofs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Specs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.MathHelpers
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers (pairwise_iff_getD)
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (exists_getD_of_mem getD_mem_of_lt
+  insertSorted_length insertSorted_mem pairwise_take)
 
 public section
 
 /-! ## 1. `TopMPool` Insert / Update Preservation -/
-
-private theorem l0c1_insertSorted_mem {p : Nat} (e x : TopMEntry p) (l : List (TopMEntry p)) :
-    x ∈ insertSorted e l ↔ x = e ∨ x ∈ l := by
-  induction l with
-  | nil => simp [insertSorted]
-  | cons hd tl ih =>
-    unfold insertSorted; split
-    · simp
-    · simp only [List.mem_cons, ih]
-      exact ⟨fun h => by rcases h with rfl | rfl | h' <;> simp [*],
-             fun h => by rcases h with rfl | rfl | h' <;> simp [*]⟩
-
-private theorem l0c1_insertSorted_length {p : Nat} (e : TopMEntry p) (l : List (TopMEntry p)) :
-    (insertSorted e l).length = l.length + 1 := by
-  induction l with
-  | nil => rfl
-  | cons hd tl ih => unfold insertSorted; split <;> simp [ih]
 
 private theorem l0c1_insertSorted_sorted {p : Nat} (e : TopMEntry p) (l : List (TopMEntry p))
     (hs : l.Pairwise (fun a b => a.pHi ≤ b.pHi)) :
@@ -72,7 +59,7 @@ private theorem l0c1_insertSorted_sorted {p : Nat} (e : TopMEntry p) (l : List (
         · exact Rat.le_trans hle (hhd y hyt)
       · rename_i hgt
         refine List.Pairwise.cons ?_ (ih htl)
-        intro y hy; rw [l0c1_insertSorted_mem] at hy
+        intro y hy; rw [insertSorted_mem] at hy
         rcases hy with rfl | hyt
         · exact Rat.le_of_lt (by grind)
         · exact hhd y hyt
@@ -89,7 +76,7 @@ private theorem l0c1_insertSorted_distinct {p : Nat} (e : TopMEntry p) (l : List
       unfold insertSorted; split
       · exact List.Pairwise.cons hne (List.Pairwise.cons hh htl)
       · refine List.Pairwise.cons ?_ (ih htl (fun x hx => hne x (List.mem_cons_of_mem _ hx)))
-        intro y hy; rw [l0c1_insertSorted_mem] at hy
+        intro y hy; rw [insertSorted_mem] at hy
         rcases hy with rfl | hyt
         · exact fun hs => hne h (List.mem_cons_self ..) (suppEq_symm hs)
         · exact hh y hyt
@@ -136,88 +123,42 @@ private theorem l0c1_removeAt_mem_of_ne {α : Type} :
       simp at ha; omega) (by
       omega))
 
-private theorem l0c1_getD_mem_of_lt {α : Type} (l : List α) (d : α) {i : Nat} (hi : i < l.length) :
-    l.getD i d ∈ l := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]; exact List.getElem_mem hi
-
-private theorem l0c1_exists_getD_of_mem {α : Type} (l : List α) (d : α) {x : α} (hx : x ∈ l) :
-    ∃ i : Nat, i < l.length ∧ l.getD i d = x := by
-  rcases List.getElem_of_mem hx with ⟨i, hi, rfl⟩
-  exact ⟨i, hi, by rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]; rfl⟩
-
-private theorem l0c1_pairwise_iff_getD {α : Type} (R : α → α → Prop) (l : List α) (d : α) :
-    l.Pairwise R ↔ ∀ i j : Nat, i < j → j < l.length → R (l.getD i d) (l.getD j d) := by
-  induction l with
-  | nil => simp
-  | cons hd tl ih =>
-    constructor
-    · intro hp i j hij hj
-      cases hp with
-      | cons hh htl =>
-        cases i with
-        | zero =>
-          cases j with
-          | zero => omega
-          | succ j' => exact hh _ (l0c1_getD_mem_of_lt tl d (by simp at hj; omega))
-        | succ i' =>
-          cases j with
-          | zero => omega
-          | succ j' => exact (ih.mp htl) i' j' (by omega) (by simp at hj; omega)
-    · intro h
-      refine List.Pairwise.cons ?_ (ih.mpr fun i j hij hj =>
-        h (i + 1) (j + 1) (by omega) (by simp; omega))
-      intro y hy
-      rcases l0c1_exists_getD_of_mem tl d hy with ⟨j, hj, rfl⟩
-      exact h 0 (j + 1) (by omega) (by simp; omega)
-
-private theorem l0c1_pairwise_take {α : Type} {R : α → α → Prop} {l : List α}
-    (h : l.Pairwise R) (n : Nat) : (l.take n).Pairwise R := by
-  induction l generalizing n with
-  | nil => simp
-  | cons hd tl ih =>
-    cases n with
-    | zero => simp
-    | succ n' =>
-      cases h with
-      | cons hh htl =>
-        exact List.Pairwise.cons (fun y hy => hh y (List.mem_of_mem_take hy)) (ih htl n')
-
 private theorem l0c1_insertSorted_take_exact {p : Nat} (e : TopMEntry p) (l : List (TopMEntry p))
     (hs : l.Pairwise (fun a b => a.pHi ≤ b.pHi)) (M : Nat) (hM : 0 < M) (hfull : l.length = M)
     (hlt : e.pHi < (l.getD (M - 1) (defaultTopMEntry p)).pHi) :
     e ∈ (insertSorted e l).take M ∧
     ∀ x ∈ l, x ∈ (insertSorted e l).take M ∨ (l.getD (M - 1) (defaultTopMEntry p)).pHi ≤ x.pHi := by
-  have hlen : (insertSorted e l).length = M + 1 := by rw [l0c1_insertSorted_length, hfull]
+  have hlen : (insertSorted e l).length = M + 1 := by rw [insertSorted_length, hfull]
   have hs' := l0c1_insertSorted_sorted e l hs
-  have hmem_e : e ∈ insertSorted e l := (l0c1_insertSorted_mem e e l).mpr (Or.inl rfl)
-  rcases l0c1_exists_getD_of_mem (insertSorted e l) (defaultTopMEntry p) hmem_e with ⟨ie, hie,
+  have hmem_e : e ∈ insertSorted e l := (insertSorted_mem e e l).mpr (Or.inl rfl)
+  rcases exists_getD_of_mem (insertSorted e l) (defaultTopMEntry p) hmem_e with ⟨ie, hie,
     hget_e⟩
   have hie_lt : ie < M := by
     refine Classical.byContradiction fun hge => ?_
     have hie_eq : ie = M := by omega
     have hall : ∀ y ∈ l, y.pHi ≤ e.pHi := by
       intro y hy
-      have hym : y ∈ insertSorted e l := (l0c1_insertSorted_mem e y l).mpr (Or.inr hy)
-      rcases l0c1_exists_getD_of_mem (insertSorted e l) (defaultTopMEntry p) hym with ⟨iy, hiy,
+      have hym : y ∈ insertSorted e l := (insertSorted_mem e y l).mpr (Or.inr hy)
+      rcases exists_getD_of_mem (insertSorted e l) (defaultTopMEntry p) hym with ⟨iy, hiy,
         hget_y⟩
       by_cases hlt_y : iy < ie
-      · have := (l0c1_pairwise_iff_getD _ _ (defaultTopMEntry p)).mp hs' iy ie hlt_y hie
+      · have := (pairwise_iff_getD _ _ (defaultTopMEntry p)).mp hs' iy ie hlt_y hie
         rwa [hget_y, hget_e] at this
       · have heq_y : iy = ie := by omega
         rw [← hget_y, heq_y, hget_e]; exact Rat.le_refl
     have hMl : M - 1 < l.length := by omega
-    have hlast := hall _ (l0c1_getD_mem_of_lt l (defaultTopMEntry p) hMl)
+    have hlast := hall _ (getD_mem_of_lt l (defaultTopMEntry p) hMl)
     exact absurd hlast (by grind)
   refine ⟨?_, ?_⟩
   · have htk : ((insertSorted e l).take M).getD ie (defaultTopMEntry p) = e := by
       rw [list_getD_take_lt _ _ _ _ hie_lt, hget_e]
     have hlt_take : ie < ((insertSorted e l).take M).length := by
       rw [List.length_take, hlen]; omega
-    have hmem := l0c1_getD_mem_of_lt ((insertSorted e l).take M) (defaultTopMEntry p) hlt_take
+    have hmem := getD_mem_of_lt ((insertSorted e l).take M) (defaultTopMEntry p) hlt_take
     rwa [htk] at hmem
   · intro x hx
-    have hxm : x ∈ insertSorted e l := (l0c1_insertSorted_mem e x l).mpr (Or.inr hx)
-    rcases l0c1_exists_getD_of_mem (insertSorted e l) (defaultTopMEntry p) hxm with ⟨ix, hix,
+    have hxm : x ∈ insertSorted e l := (insertSorted_mem e x l).mpr (Or.inr hx)
+    rcases exists_getD_of_mem (insertSorted e l) (defaultTopMEntry p) hxm with ⟨ix, hix,
       hget_x⟩
     by_cases hltM : ix < M
     · left
@@ -225,16 +166,16 @@ private theorem l0c1_insertSorted_take_exact {p : Nat} (e : TopMEntry p) (l : Li
         rw [list_getD_take_lt _ _ _ _ hltM, hget_x]
       have hlt_take : ix < ((insertSorted e l).take M).length := by
         rw [List.length_take, hlen]; omega
-      have hmem := l0c1_getD_mem_of_lt ((insertSorted e l).take M) (defaultTopMEntry p) hlt_take
+      have hmem := getD_mem_of_lt ((insertSorted e l).take M) (defaultTopMEntry p) hlt_take
       rwa [htk] at hmem
     · right
       have hix_eq : ix = M := by omega
       have hlast_m : l.getD (M - 1) (defaultTopMEntry p) ∈ insertSorted e l :=
-        (l0c1_insertSorted_mem e _ l).mpr (Or.inr (l0c1_getD_mem_of_lt l _ (by omega)))
-      rcases l0c1_exists_getD_of_mem (insertSorted e l) (defaultTopMEntry p) hlast_m with ⟨il, hil,
+        (insertSorted_mem e _ l).mpr (Or.inr (getD_mem_of_lt l _ (by omega)))
+      rcases exists_getD_of_mem (insertSorted e l) (defaultTopMEntry p) hlast_m with ⟨il, hil,
         hget_l⟩
       by_cases hlt_l : il < ix
-      · have := (l0c1_pairwise_iff_getD _ _ (defaultTopMEntry p)).mp hs' il ix hlt_l hix
+      · have := (pairwise_iff_getD _ _ (defaultTopMEntry p)).mp hs' il ix hlt_l hix
         rwa [hget_l, hget_x] at this
       · have : il = ix := by omega
         rw [← hget_l, this, hget_x]; exact Rat.le_refl
@@ -244,9 +185,9 @@ private theorem l0c1_poolValid_to_pairwise {P : UnifiedProb} {lam0 : RVec P.p}
     {pool : TopMPool P.p} (hv : L0C1PoolValid P lam0 flags K dmin compId M pool) :
     pool.entries.Pairwise (fun a b => ¬ suppEq a.beta b.beta) ∧
     pool.entries.Pairwise (fun a b => a.pHi ≤ b.pHi) := by
-  refine ⟨(l0c1_pairwise_iff_getD _ _ (defaultTopMEntry P.p)).mpr fun i j hij hj =>
+  refine ⟨(pairwise_iff_getD _ _ (defaultTopMEntry P.p)).mpr fun i j hij hj =>
       hv.2.2.1 i j (by unfold TopMPool.len at *; omega) hj (by omega),
-    (l0c1_pairwise_iff_getD _ _ (defaultTopMEntry P.p)).mpr fun i j hij hj =>
+    (pairwise_iff_getD _ _ (defaultTopMEntry P.p)).mpr fun i j hij hj =>
       hv.2.2.2 i j (by omega) hj⟩
 
 private theorem l0c1_poolValid_of_pairwise {P : UnifiedProb} {lam0 : RVec P.p}
@@ -258,17 +199,17 @@ private theorem l0c1_poolValid_of_pairwise {P : UnifiedProb} {lam0 : RVec P.p}
     (hdist : pool.entries.Pairwise (fun a b => ¬ suppEq a.beta b.beta))
     (hsort : pool.entries.Pairwise (fun a b => a.pHi ≤ b.pHi)) :
     L0C1PoolValid P lam0 flags K dmin compId M pool := by
-  refine ⟨hlen, fun a ha => hmem _ (l0c1_getD_mem_of_lt _ _ ha), ?_, ?_⟩
+  refine ⟨hlen, fun a ha => hmem _ (getD_mem_of_lt _ _ ha), ?_, ?_⟩
   · intro a b ha hb hne
     by_cases hlt : a < b
-    · exact (l0c1_pairwise_iff_getD _ _ (defaultTopMEntry P.p)).mp hdist a b hlt hb
+    · exact (pairwise_iff_getD _ _ (defaultTopMEntry P.p)).mp hdist a b hlt hb
     · exact fun hs =>
-        (l0c1_pairwise_iff_getD _ _ (defaultTopMEntry P.p)).mp hdist b a (by omega) ha
+        (pairwise_iff_getD _ _ (defaultTopMEntry P.p)).mp hdist b a (by omega) ha
           (suppEq_symm hs)
   · intro a b hab hb
     by_cases heq : a = b
     · subst heq; exact Rat.le_refl
-    · exact (l0c1_pairwise_iff_getD _ _ (defaultTopMEntry P.p)).mp hsort a b (by omega) hb
+    · exact (pairwise_iff_getD _ _ (defaultTopMEntry P.p)).mp hsort a b (by omega) hb
 
 private theorem l0c1_removeAt_getD {α : Type} (d : α) :
     ∀ (l : List α) (i k : Nat), k < (removeAt i l).length →
@@ -305,17 +246,17 @@ theorem l0c1_poolInv_pool_insert {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
   have hmemOld : ∀ x ∈ oldPool.entries, L0C1Feas P flags K dmin compId x.beta ∧
       unifiedL0Obj P lam0 x.beta ≤ x.pHi := by
     intro x hx
-    rcases l0c1_exists_getD_of_mem oldPool.entries (defaultTopMEntry P.p) hx with ⟨i, hi, rfl⟩
+    rcases exists_getD_of_mem oldPool.entries (defaultTopMEntry P.p) hx with ⟨i, hi, rfl⟩
     exact hinv.1.2.1 i hi
   rcases hstep with ⟨rfl, _⟩ | ⟨idx, hidx, hse, hlt, rfl⟩ | ⟨hndist, hcap, rfl⟩
   · exact hinv
   · have hremLen : (removeAt idx oldPool.entries).length + 1 = oldPool.entries.length :=
       l0c1_removeAt_length idx oldPool.entries hidx
     have hnewLen : (poolUpdateSameSupp oldPool idx e).len = oldPool.len := by
-      unfold poolUpdateSameSupp TopMPool.len; rw [l0c1_insertSorted_length]; omega
+      unfold poolUpdateSameSupp TopMPool.len; rw [insertSorted_length]; omega
     have hneRem : ∀ x ∈ removeAt idx oldPool.entries, ¬ suppEq e.beta x.beta := by
       intro x hx hs
-      rcases l0c1_exists_getD_of_mem (removeAt idx oldPool.entries) (defaultTopMEntry P.p) hx with
+      rcases exists_getD_of_mem (removeAt idx oldPool.entries) (defaultTopMEntry P.p) hx with
         ⟨k, hk, hgk⟩
       rw [l0c1_removeAt_getD (defaultTopMEntry P.p) oldPool.entries idx k hk] at hgk
       have hne_idx : (if k < idx then k else k + 1) ≠ idx := by split <;> omega
@@ -327,7 +268,7 @@ theorem l0c1_poolInv_pool_insert {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
         (suppEq_trans (suppEq_symm hse) hs2)
     have hval' : L0C1PoolValid P lam0 flags K dmin compId M (poolUpdateSameSupp oldPool idx e) := by
       refine l0c1_poolValid_of_pairwise (by rw [hnewLen]; exact hinv.1.1) ?_ ?_ ?_
-      · intro x hx; rw [poolUpdateSameSupp, l0c1_insertSorted_mem] at hx
+      · intro x hx; rw [poolUpdateSameSupp, insertSorted_mem] at hx
         rcases hx with rfl | hx'
         · exact ⟨hfeas, hobj⟩
         · exact hmemOld x (l0c1_removeAt_mem_subset idx _ x hx')
@@ -340,16 +281,16 @@ theorem l0c1_poolInv_pool_insert {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
         change (poolUpdateSameSupp oldPool idx e).len = M; rw [hnewLen, hfull]
       have hmemL : (poolUpdateSameSupp oldPool idx e).entries.getD (M - 1) (defaultTopMEntry P.p) ∈
           (poolUpdateSameSupp oldPool idx e).entries :=
-        l0c1_getD_mem_of_lt _ _ (by omega)
+        getD_mem_of_lt _ _ (by omega)
       have hmemL' : (poolUpdateSameSupp oldPool idx e).entries.getD (M - 1) (defaultTopMEntry P.p) ∈
           insertSorted e (removeAt idx oldPool.entries) := hmemL
-      rw [l0c1_insertSorted_mem] at hmemL'
+      rw [insertSorted_mem] at hmemL'
       rcases hmemL' with heq | hmemR
       · change ((poolUpdateSameSupp oldPool idx e).entries.getD (M -
           1) (defaultTopMEntry P.p)).pHi ≤ _
         rw [heq]; exact Rat.le_trans (Rat.le_of_lt hlt) (hinv.1.2.2.2 idx (M -
           1) (by omega) (by omega))
-      · rcases l0c1_exists_getD_of_mem oldPool.entries (defaultTopMEntry P.p)
+      · rcases exists_getD_of_mem oldPool.entries (defaultTopMEntry P.p)
             (l0c1_removeAt_mem_subset idx _ _ hmemR) with ⟨b, hb, hgb⟩
         change ((poolUpdateSameSupp oldPool idx e).entries.getD (M -
           1) (defaultTopMEntry P.p)).pHi ≤ _
@@ -359,8 +300,8 @@ theorem l0c1_poolInv_pool_insert {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
     · by_cases hai : a = idx
       · subst hai
         have hmemE : e ∈ (poolUpdateSameSupp oldPool a e).entries :=
-          (l0c1_insertSorted_mem e e _).mpr (Or.inl rfl)
-        rcases l0c1_exists_getD_of_mem _ (defaultTopMEntry P.p) hmemE with ⟨b, hb, hgb⟩
+          (insertSorted_mem e e _).mpr (Or.inl rfl)
+        rcases exists_getD_of_mem _ (defaultTopMEntry P.p) hmemE with ⟨b, hb, hgb⟩
         left; refine ⟨b, hb, ?_, ?_⟩
         · change suppEq β (((poolUpdateSameSupp oldPool a e).entries.getD b (defaultTopMEntry
             P.p)).beta)
@@ -370,8 +311,8 @@ theorem l0c1_poolInv_pool_insert {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
           rw [hgb]; have := Rat.le_of_lt hlt; grind
       · have hmemA : oldPool.entries.getD a (defaultTopMEntry P.p) ∈
             (poolUpdateSameSupp oldPool idx e).entries :=
-          (l0c1_insertSorted_mem e _ _).mpr (Or.inr (l0c1_removeAt_mem_of_ne _ _ idx a ha hai))
-        rcases l0c1_exists_getD_of_mem _ (defaultTopMEntry P.p) hmemA with ⟨b, hb, hgb⟩
+          (insertSorted_mem e _ _).mpr (Or.inr (l0c1_removeAt_mem_of_ne _ _ idx a ha hai))
+        rcases exists_getD_of_mem _ (defaultTopMEntry P.p) hmemA with ⟨b, hb, hgb⟩
         left; refine ⟨b, hb, ?_, ?_⟩
         · change suppEq β (((poolUpdateSameSupp oldPool idx e).entries.getD b (defaultTopMEntry
             P.p)).beta)
@@ -387,31 +328,31 @@ theorem l0c1_poolInv_pool_insert {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
     · exact Or.inr (Or.inr (Or.inr (Or.inr hex)))
   · have hneAll : ∀ x ∈ oldPool.entries, ¬ suppEq e.beta x.beta := by
       intro x hx
-      rcases l0c1_exists_getD_of_mem oldPool.entries (defaultTopMEntry P.p) hx with ⟨i, hi, rfl⟩
+      rcases exists_getD_of_mem oldPool.entries (defaultTopMEntry P.p) hx with ⟨i, hi, rfl⟩
       exact hndist i hi
     have hval' : L0C1PoolValid P lam0 flags K dmin compId M (poolInsertDistinct M oldPool e) := by
       refine l0c1_poolValid_of_pairwise ?_ ?_ ?_ ?_
       · unfold poolInsertDistinct TopMPool.len; rw [List.length_take]; exact Nat.min_le_left _ _
       · intro x hx
         have hx' := List.mem_of_mem_take hx
-        rw [l0c1_insertSorted_mem] at hx'
+        rw [insertSorted_mem] at hx'
         rcases hx' with rfl | hxO
         · exact ⟨hfeas, hobj⟩
         · exact hmemOld x hxO
-      · exact l0c1_pairwise_take (l0c1_insertSorted_distinct e _ hpwD hneAll) M
-      · exact l0c1_pairwise_take (l0c1_insertSorted_sorted e _ hpwS) M
+      · exact pairwise_take (l0c1_insertSorted_distinct e _ hpwD hneAll) M
+      · exact pairwise_take (l0c1_insertSorted_sorted e _ hpwS) M
     refine ⟨hval', hinv.2.1, (fun _ hm => by cases hm), fun β hβ => ?_⟩
     rcases hcap with hltM | ⟨hfull, hltLast⟩
     · have htake : (insertSorted e oldPool.entries).take M = insertSorted e oldPool.entries :=
         List.take_of_length_le (by
-          rw [l0c1_insertSorted_length]; unfold TopMPool.len at hltM;
+          rw [insertSorted_length]; unfold TopMPool.len at hltM;
           omega)
       rcases hinv.2.2.2 β hβ with ⟨a, ha, hsa, hgap⟩ | hst | ⟨_, hm, _⟩ | ⟨hfull, _, _⟩ | hex
       · have hmemA : oldPool.entries.getD a (defaultTopMEntry P.p) ∈
             (poolInsertDistinct M oldPool e).entries := by
           unfold poolInsertDistinct; rw [htake]
-          exact (l0c1_insertSorted_mem e _ _).mpr (Or.inr (l0c1_getD_mem_of_lt _ _ ha))
-        rcases l0c1_exists_getD_of_mem _ (defaultTopMEntry P.p) hmemA with ⟨b, hb, hgb⟩
+          exact (insertSorted_mem e _ _).mpr (Or.inr (getD_mem_of_lt _ _ ha))
+        rcases exists_getD_of_mem _ (defaultTopMEntry P.p) hmemA with ⟨b, hb, hgb⟩
         left; refine ⟨b, hb, ?_, ?_⟩
         · change suppEq β (((poolInsertDistinct M oldPool e).entries.getD b (defaultTopMEntry
             P.p)).beta)
@@ -425,18 +366,18 @@ theorem l0c1_poolInv_pool_insert {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
       · exact Or.inr (Or.inr (Or.inr (Or.inr hex)))
     · have hnewLen : (poolInsertDistinct M oldPool e).len = M := by
         unfold poolInsertDistinct TopMPool.len
-        rw [List.length_take, l0c1_insertSorted_length]; unfold TopMPool.len at hfull; omega
+        rw [List.length_take, insertSorted_length]; unfold TopMPool.len at hfull; omega
       have hlast_le : (poolInsertDistinct M oldPool e).pHi (M - 1) ≤ oldPool.pHi (M - 1) := by
         have hmemL : (poolInsertDistinct M oldPool e).entries.getD (M - 1) (defaultTopMEntry P.p) ∈
             insertSorted e oldPool.entries :=
-          List.mem_of_mem_take (l0c1_getD_mem_of_lt _ _ (by
+          List.mem_of_mem_take (getD_mem_of_lt _ _ (by
             change M - 1 < (poolInsertDistinct M oldPool e).len; omega))
-        rw [l0c1_insertSorted_mem] at hmemL
+        rw [insertSorted_mem] at hmemL
         rcases hmemL with heq | hmemO
         · change ((poolInsertDistinct M oldPool e).entries.getD (M -
             1) (defaultTopMEntry P.p)).pHi ≤ _
           rw [heq]; exact Rat.le_of_lt hltLast
-        · rcases l0c1_exists_getD_of_mem oldPool.entries (defaultTopMEntry P.p) hmemO with ⟨b, hb,
+        · rcases exists_getD_of_mem oldPool.entries (defaultTopMEntry P.p) hmemO with ⟨b, hb,
             hgb⟩
           change ((poolInsertDistinct M oldPool e).entries.getD (M -
             1) (defaultTopMEntry P.p)).pHi ≤ _
@@ -444,8 +385,8 @@ theorem l0c1_poolInv_pool_insert {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
             1) (by unfold TopMPool.len at hfull; omega) (by omega)
       have htk := l0c1_insertSorted_take_exact e oldPool.entries hpwS M hM hfull hltLast
       rcases hinv.2.2.2 β hβ with ⟨a, ha, hsa, hgap⟩ | hst | ⟨_, hm, _⟩ | ⟨_, hMp, hcut⟩ | hex
-      · rcases htk.2 _ (l0c1_getD_mem_of_lt _ _ ha) with hkept | hevict
-        · rcases l0c1_exists_getD_of_mem (poolInsertDistinct M oldPool e).entries
+      · rcases htk.2 _ (getD_mem_of_lt _ _ ha) with hkept | hevict
+        · rcases exists_getD_of_mem (poolInsertDistinct M oldPool e).entries
             (defaultTopMEntry P.p) hkept with ⟨b, hb, hgb⟩
           left; refine ⟨b, hb, ?_, ?_⟩
           · change suppEq β (((poolInsertDistinct M oldPool e).entries.getD b (defaultTopMEntry

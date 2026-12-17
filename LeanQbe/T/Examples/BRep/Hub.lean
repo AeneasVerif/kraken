@@ -5,6 +5,9 @@ public import LeanQbe.T.Examples.BRep.Build.PureGprFull.Flat
 public import LeanQbe.T.Examples.BRep.Build.RurNfp.Flat
 public import LeanQbe.T.Examples.BRep.Build.StepExport.Flat
 public import LeanQbe.T.Examples.BRep.Build.StepVerify.Flat
+public import LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalCoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath
+public import LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalWp
 public import LeanQbe.T.Examples.BRep.Proofs.BezierCertMath
 public import LeanQbe.T.Examples.BRep.Proofs.BezierCertWp
 public import LeanQbe.T.Examples.BRep.Proofs.BivPolyAlgWp
@@ -77,6 +80,11 @@ public import LeanQbe.T.Examples.BRep.Proofs.QqbarGeomPredWp
 public import LeanQbe.T.Examples.BRep.Proofs.QqbarGeomSectorWp
 public import LeanQbe.T.Examples.BRep.Proofs.QqbarGeomUnit
 public import LeanQbe.T.Examples.BRep.Proofs.QqbarGeomWp
+public import LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdCellsWp
+public import LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdCoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath
+public import LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdSsiWp
+public import LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdWp
 public import LeanQbe.T.Examples.BRep.Proofs.QuadricSsiCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.QuadricSsiMath
 public import LeanQbe.T.Examples.BRep.Proofs.QuadricSsiWp
@@ -161,6 +169,7 @@ public import LeanQbe.T.Examples.BRep.Query.Src.Cad2DCert
 public import LeanQbe.T.Examples.BRep.Query.Src.ConstraintsSolve
 public import LeanQbe.T.Examples.BRep.Query.Src.RurCheck
 public import LeanQbe.T.Examples.BRep.Query.Src.ValidMap2DCert
+public import LeanQbe.T.Examples.BRep.Ref.AnalyticTotal
 public import LeanQbe.T.Examples.BRep.Ref.BezierCert
 public import LeanQbe.T.Examples.BRep.Ref.BivPoly
 public import LeanQbe.T.Examples.BRep.Ref.Bsp3D
@@ -171,6 +180,7 @@ public import LeanQbe.T.Examples.BRep.Ref.MinkowskiProd
 public import LeanQbe.T.Examples.BRep.Ref.PointInFace
 public import LeanQbe.T.Examples.BRep.Ref.PolyBoolTotal
 public import LeanQbe.T.Examples.BRep.Ref.ProfilesCert
+public import LeanQbe.T.Examples.BRep.Ref.QuadricCsgProd
 public import LeanQbe.T.Examples.BRep.Ref.QuadricSsi
 public import LeanQbe.T.Examples.BRep.Ref.Set3
 public import LeanQbe.T.Examples.BRep.Ref.ShellExport
@@ -179,6 +189,7 @@ public import LeanQbe.T.Examples.BRep.Ref.SuperpowersSet3
 public import LeanQbe.T.Examples.BRep.Ref.Tier0
 public import LeanQbe.T.Examples.BRep.Ref.TopoName
 public import LeanQbe.T.Examples.BRep.Ref.UvArrange
+public import LeanQbe.T.Examples.BRep.Spec.AnalyticTotal
 public import LeanQbe.T.Examples.BRep.Spec.BezierCert
 public import LeanQbe.T.Examples.BRep.Spec.BivPoly
 public import LeanQbe.T.Examples.BRep.Spec.Bsp3D
@@ -194,6 +205,7 @@ public import LeanQbe.T.Examples.BRep.Spec.PolyBoolTotal
 public import LeanQbe.T.Examples.BRep.Spec.PoolTransfer
 public import LeanQbe.T.Examples.BRep.Spec.ProfilesCert
 public import LeanQbe.T.Examples.BRep.Spec.QqbarGeom
+public import LeanQbe.T.Examples.BRep.Spec.QuadricCsgProd
 public import LeanQbe.T.Examples.BRep.Spec.QuadricSsiCert
 public import LeanQbe.T.Examples.BRep.Spec.QuadricSurf
 public import LeanQbe.T.Examples.BRep.Spec.ShellExport
@@ -203,6 +215,7 @@ public import LeanQbe.T.Examples.BRep.Spec.Tier0
 public import LeanQbe.T.Examples.BRep.Spec.TopoName
 public import LeanQbe.T.Examples.BRep.Spec.UvArrange
 public import LeanQbe.T.Examples.BRep.Spec.XformProd
+public import LeanQbe.T.Examples.BRep.Src.AnalyticTotal
 public import LeanQbe.T.Examples.BRep.Src.BezierCert
 public import LeanQbe.T.Examples.BRep.Src.BivPoly
 public import LeanQbe.T.Examples.BRep.Src.Bsp3D
@@ -225,6 +238,7 @@ public import LeanQbe.T.Examples.BRep.Src.ProfileProd
 public import LeanQbe.T.Examples.BRep.Src.ProfilesCert
 public import LeanQbe.T.Examples.BRep.Src.PureGprFull
 public import LeanQbe.T.Examples.BRep.Src.QqbarGeom
+public import LeanQbe.T.Examples.BRep.Src.QuadricCsgProd
 public import LeanQbe.T.Examples.BRep.Src.QuadricSsiCert
 public import LeanQbe.T.Examples.BRep.Src.QuadricSurf
 public import LeanQbe.T.Examples.BRep.Src.RurNfpMod

@@ -21,6 +21,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoEd25519
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Baochip-1x `boot0` End-to-End Formal Verification — Public Auditor Entrypoint
@@ -104,6 +105,7 @@ open LeanQbe.T.Examples.Crypto
 open LeanQbe.T.Examples.Crypto.Ed25519
 open LeanQbe.T.Examples.Crypto.Sha512.Spec
 open LeanQbe.T.Examples.Crypto.Sha256
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (shift_or_eq_add)
 
 /-! ## 1. Concrete Non-Vacuity Environment & Memory Witness -/
 
@@ -160,18 +162,6 @@ def boot0ConcreteTrapState : MmioState 32 where
 end -- @[expose] public section
 
 /-! ## 2. Private O(1) Concrete Memory-Layout Lemmas -/
-
-private theorem shift_or_eq_add (a b m : Nat) (hb : b < 2 ^ m) :
-    (a <<< m) ||| b = a * 2 ^ m + b := by
-  apply Nat.eq_of_testBit_eq; intro i
-  rw [Nat.testBit_or, Nat.testBit_shiftLeft, Nat.mul_comm, Nat.testBit_two_pow_mul_add _ hb]
-  by_cases hi : i < m
-  · have hge : ¬(m ≤ i) := by omega
-    simp [hi, hge]
-  · have hge : m ≤ i := by omega
-    have hb0 : b.testBit i = false :=
-      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hb (Nat.pow_le_pow_right (by decide) hge))
-    simp [hi, hge, hb0]
 
 private theorem bv_append_toNat_add {n m : Nat} (x : BitVec n) (y : BitVec m) :
     (x ++ y).toNat = x.toNat * 2 ^ m + y.toNat := by

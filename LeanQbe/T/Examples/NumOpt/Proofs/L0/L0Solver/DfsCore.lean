@@ -47,6 +47,9 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0VerifiedSolverSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers.Kit (bv64_addr_i8 bv64_addr_idx
+  bv64_addr_zero bv64_mul8_eq l0StateMem_split_cert wp_blocks_get_here wp_jnz_f wp_jnz_t wp_ld_f64
+  wp_ld_f64_eq wp_ld_i64_eq wp_ld_i8 wp_st_f64 wp_st_f64_eq wp_st_i8)
 
 /-! ## 1. Pure Stack-Slot & `BwenL0VsolvState` Splitting Helpers -/
 
@@ -117,27 +120,6 @@ private theorem dfsFullMem_iff_expMem {probPtr lam0Ptr stPtr : BitVec 64}
   rw [hPt.1, hPt.2.1, hPt.2.2.1, hPt.2.2.2.1, hPt.2.2.2.2.1, hPt.2.2.2.2.2.1, hPt.2.2.2.2.2.2]
   constructor <;> exact fun h => fperm% h
 
-private theorem l0StateMem_split_cert (stPtr : BitVec 64) (st : BwenL0VsolvStateStruct) :
-    BwenL0VsolvStateMem stPtr st =
-      (BwenCertOutMem stPtr st.cert ⋆
-        array64 (stPtr + 72#64)
-          [st.pBetaBest, st.pBetaCand, st.pThetaCand, st.pRCand, st.pWork2n,
-           st.pCurAssign, st.pStackBuf, st.bestPHi, st.minDLo, st.maxGapHi,
-           st.nodesExplored]) := by
-  unfold BwenL0VsolvStateMem BwenL0VsolvStateStruct.toWords BwenCertOutMem
-  rw [array64_split_at stPtr _ 9 (by simp)]
-  have h1 : (st.cert.toWords ++ [st.pBetaBest, st.pBetaCand, st.pThetaCand, st.pRCand,
-      st.pWork2n, st.pCurAssign, st.pStackBuf, st.bestPHi, st.minDLo, st.maxGapHi,
-      st.nodesExplored]).take 9 = st.cert.toWords := by
-    rw [List.take_left' (by rfl)]
-  have h2 : (st.cert.toWords ++ [st.pBetaBest, st.pBetaCand, st.pThetaCand, st.pRCand,
-      st.pWork2n, st.pCurAssign, st.pStackBuf, st.bestPHi, st.minDLo, st.maxGapHi,
-      st.nodesExplored]).drop 9 = [st.pBetaBest, st.pBetaCand, st.pThetaCand, st.pRCand,
-      st.pWork2n, st.pCurAssign, st.pStackBuf, st.bestPHi, st.minDLo, st.maxGapHi,
-      st.nodesExplored] := by
-    rw [List.drop_left' (by rfl)]
-  rw [h1, h2]
-
 private theorem dfsFullMem_iff_certSplit {probPtr lam0Ptr stPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {lam0Ws : List (BitVec 64)}
     {st0 : BwenL0VsolvStateStruct} (st : BwenL0VsolvStateStruct) (hPt : DfsPtEq st st0)
@@ -168,36 +150,6 @@ private theorem dfsFullMem_iff_stateSplit {probPtr lam0Ptr stPtr : BitVec 64}
   rw [hPt.1, hPt.2.1, hPt.2.2.1, hPt.2.2.2.1, hPt.2.2.2.2.1, hPt.2.2.2.2.2.1, hPt.2.2.2.2.2.2]
   constructor <;> exact fun h => fperm% h
 
-private theorem wp_ld_i64_eq {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) (v : BitVec 64) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val i64 → Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hv : xs[i]'hi = v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 a k) m :=
-  ⟨v, hv ▸ ha ▸ loadVal_array64 hi hm, hk⟩
-
-private theorem wp_ld_f64_eq {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) (v : BitVec 64) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hv : xs[i]'hi = v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load f64 a k) m :=
-  ⟨v, hv ▸ ha ▸ loadVal_array64 hi hm, hk⟩
-
-private theorem wp_ld_f64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hk : wp Γ Q X (k (xs[i]'hi)) m) : wp Γ Q X (.load f64 a k) m :=
-  ⟨xs[i]'hi, ha ▸ loadVal_array64 hi hm, hk⟩
-
-private theorem wp_ld_i8 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 8)) (i : Nat) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val i8 → Expr Val Cont rs}
-    (hm : (array (t := i8) base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (1 * i))
-    (hi : i < xs.length) (hk : wp Γ Q X (k (xs[i]'hi)) m) : wp Γ Q X (.load i8 a k) m :=
-  ⟨xs[i]'hi, ha ▸ loadVal_array (t := i8) (by decide) hi hm, hk⟩
-
 private theorem wp_st_i64_eq {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     (base : BitVec 64) (xs xs' : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
     {v : Arg Val i64} {a : Arg Val i64} {cont : Expr Val Cont rs}
@@ -207,64 +159,6 @@ private theorem wp_st_i64_eq {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
     wp Γ Q X (.store (t := i64) v a cont) m :=
   let ⟨hok, hst⟩ := store_array64 v.val hi hm
   ⟨ha ▸ hok, hk _ (hxs ▸ ha ▸ hst)⟩
-
-private theorem wp_st_f64_eq {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs xs' : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {v : Arg Val f64} {a : Arg Val i64} {cont : Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hxs : xs.set i v.val = xs')
-    (hk : ∀ m', (array64 base xs' ⋆ R) m' → wp Γ Q X cont m') :
-    wp Γ Q X (.store (t := f64) v a cont) m :=
-  let ⟨hok, hst⟩ := store_array64 v.val hi hm
-  ⟨ha ▸ hok, hk _ (hxs ▸ ha ▸ hst)⟩
-
-private theorem wp_st_f64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {v : Arg Val f64} {a : Arg Val i64} {cont : Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length)
-    (hk : ∀ m', (array64 base (xs.set i v.val) ⋆ R) m' → wp Γ Q X cont m') :
-    wp Γ Q X (.store (t := f64) v a cont) m :=
-  let ⟨hok, hst⟩ := store_array64 v.val hi hm
-  ⟨ha ▸ hok, hk _ (ha ▸ hst)⟩
-
-private theorem wp_st_i8 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 8)) (i : Nat) {R : Mem 64 → Prop}
-    {v : Arg Val i8} {a : Arg Val i64} {cont : Expr Val Cont rs}
-    (hm : (array (t := i8) base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (1 * i))
-    (hi : i < xs.length)
-    (hk : ∀ m', (array (t := i8) base (xs.set i v.val) ⋆ R) m' → wp Γ Q X cont m') :
-    wp Γ Q X (.store (t := i8) v a cont) m :=
-  let ⟨hok, hst⟩ := store_array (t := i8) v.val (by decide) hi hm
-  ⟨ha ▸ hok, hk _ (ha ▸ hst)⟩
-
-private theorem wp_blocks_get_here {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {ts : List Ty} {ss : List (List Ty)} {b : Tup Val ts → Expr Val Cont rs}
-    {bs : Blocks Val Cont rs ss} {xs : Tup Val ts} (h : wp Γ Q X (b xs) m) :
-    wp Γ Q X ((Blocks.cons b bs).get Member.here xs) m := h
-
-private theorem bv64_mul8_eq (j : BitVec 64) : j * 8#64 = BitVec.ofNat 64 (8 * j.toNat) := by
-  apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm]
-
-private theorem bv64_addr_idx (base j : BitVec 64) :
-    base + j * 8#64 = base + BitVec.ofNat 64 (8 * j.toNat) := congrArg (base + ·) (bv64_mul8_eq j)
-
-private theorem bv64_addr_i8 (base j : BitVec 64) :
-    base + j = base + BitVec.ofNat 64 (1 * j.toNat) := by
-  rw [Nat.one_mul, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-
-private theorem bv64_addr_zero (base : BitVec 64) : base = base + BitVec.ofNat 64 (8 * 0) := by
-  simp
-
-private theorem wp_jnz_t {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs} (hc : c.val = true)
-    (ht : wp Γ Q X t m) : wp Γ Q X (.jnz c t e) m :=
-  ⟨fun _ => ht, fun h => nomatch hc.symm.trans h⟩
-
-private theorem wp_jnz_f {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs} (hc : c.val = false)
-    (he : wp Γ Q X e m) : wp Γ Q X (.jnz c t e) m :=
-  ⟨(fun h => Bool.noConfusion (hc.symm.trans h)), fun _ => he⟩
 
 private theorem array_i8_split_at (a : BitVec 64) (xs : List (BitVec 8)) (k : Nat)
     (hk : k ≤ xs.length) :

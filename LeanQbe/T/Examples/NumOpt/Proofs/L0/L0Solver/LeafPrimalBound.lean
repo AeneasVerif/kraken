@@ -47,6 +47,8 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafMath
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers.Kit (p2_32u_le p2_8e_le p2_8u_le
+  pow2Z_16u_le r_add_le rat_abs_le_max_of_mem)
 
 /-! ## 1. Pure Sound-Rounding & Primal Tightness Helpers (`<= std3`) -/
 
@@ -455,8 +457,6 @@ private theorem mul_u64_nn (c : Rat) (hc : 0 ≤ c) : 0 ≤ c * u64 :=
   Rat.mul_nonneg hc u64_nn
 private theorem mul_eta64_nn (c : Rat) (hc : 0 ≤ c) : 0 ≤ c * eta64 :=
   Rat.mul_nonneg hc eta64_nn
-private theorem rat_add_le_add {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  Rat.le_trans (Rat.add_le_add_right.mpr h1) (Rat.add_le_add_left.mpr h2)
 
 private theorem ratSq_abs (x : Rat) : ratSq x.abs = ratSq x := by
   unfold ratSq; rw [rat_abs_eq]; split <;> grind
@@ -469,22 +469,6 @@ private theorem pow2Z_step_mul (k m : Int) (h : k + 1 = m) :
 
 private theorem pow2Z_4u_le : 4 * u64 ≤ 1 / 16 := by
   rw [four_u64_eq, ← pow2Z_neg4_eq]; exact pow2Z_le_of_le (by decide)
-
-private theorem pow2Z_8u_le : 8 * u64 ≤ pow2Z (-50) := by
-  have h4 := four_u64_eq
-  have h50 : pow2Z (-50) = 2 * pow2Z (-51) := pow2Z_step_mul (-51) (-50) (by decide)
-  grind
-
-private theorem pow2Z_32u_le : 32 * u64 ≤ pow2Z (-48) := by
-  rw [← pow2Z_5_eq]; unfold u64; rw [← pow2Z_add]; exact Rat.le_refl
-
-private theorem pow2Z_16u_le : 16 * u64 ≤ pow2Z (-49) := by
-  rw [← pow2Z_4_eq]; unfold u64; rw [← pow2Z_add]; exact Rat.le_refl
-
-private theorem pow2Z_8e_le : 8 * eta64 ≤ pow2Z (-1072) := by
-  have h4 := four_eta64_eq
-  have h72 : pow2Z (-1072) = 2 * pow2Z (-1073) := pow2Z_step_mul (-1073) (-1072) (by decide)
-  grind
 
 private theorem pow2Z_20e_le (k : Int) (hk : (-1069 : Int) ≤ k) : 20 * eta64 ≤ pow2Z k := by
   have h1 := pow2Z_mul_le (by decide : (0 : Rat) ≤ 20) eta64_nn
@@ -507,16 +491,6 @@ private theorem rat_le_of_half_add {x y k : Int} {a b : Rat}
 private theorem l1_mul_abs_eq (a b x : Rat) :
     (if 0 < x then a else b) * x.abs = a * ratPosPart x + b * ratNegPart x := by
   unfold ratPosPart ratNegPart; rw [rat_abs_eq]; split <;> split <;> grind
-
-private theorem wp_blocks_get_here {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {ts : List Ty} {ss : List (List Ty)}
-    {b : Tup Val ts → Expr Val Cont rs} {bs : Blocks Val Cont rs ss}
-    {xs : Tup Val ts} (h : wp Γ Q X (b xs) m) :
-    wp Γ Q X ((Blocks.cons b bs).get Member.here xs) m := h
-
-private theorem rat_abs_le_max_of_mem {x lo hi : Rat} (hlo : lo ≤ x) (hhi : x ≤ hi) :
-    x.abs ≤ if lo.abs > hi.abs then lo.abs else hi.abs := by
-  rw [rat_abs_eq x, rat_abs_eq lo, rat_abs_eq hi]; split <;> split <;> split <;> grind
 
 private theorem rat_abs_le_add_of_bounds {x y d : Rat} (h1 : x - d ≤ y) (h2 : y ≤ x + d) :
     y.abs ≤ x.abs + d := by
@@ -842,7 +816,7 @@ public theorem leaf_primal_fit_row_step {P : UnifiedProb} {lam0 : RVec P.p}
       · exact ratSq_nonneg _
     rwa [finSum_const] at h1
   have h8nu : (P.n : Rat) * (8 * u64) ≤ 1 / 16 :=
-    Rat.le_trans (pow2Z_mul_le Rat.natCast_nonneg (mul_u64_nn 8 (by decide)) hnLe20 pow2Z_8u_le
+    Rat.le_trans (pow2Z_mul_le Rat.natCast_nonneg (mul_u64_nn 8 (by decide)) hnLe20 p2_8u_le
       (c := -30) (by decide)) (pow2Z_neg4_eq ▸ pow2Z_le_of_le (by decide))
   have h13ne : (P.n : Rat) * (13 * eta64) ≤ pow2Z (-1050) := by
     have h1 := pow2Z_mul_le (by decide : (0 : Rat) ≤ 13) eta64_nn
@@ -875,7 +849,7 @@ public theorem leaf_primal_fit_row_step {P : UnifiedProb} {lam0 : RVec P.p}
     have h3 := Rat.mul_nonneg u64_nn hMfNN; have := eta64_nn; grind
   have hcast : ((i.val + 1 : Nat) : Rat) = (i.val : Rat) + 1 := by simp [Rat.natCast_add]
   refine ⟨hr2F, hupF, ?_, ?_⟩
-  · rw [hStepSplit]; exact Rat.le_trans (rat_add_le_add hPrevL hResSqLe) hupL
+  · rw [hStepSplit]; exact Rat.le_trans (r_add_le hPrevL hResSqLe) hupL
   · rw [hStepSplit, hcast]; grind
 
 private theorem quad_coord_tight_alg {ρ Mρ Mpen1 b2 rb2 q sqB : Rat}
@@ -1145,7 +1119,7 @@ public theorem leaf_primal_pen_coord_step {P : UnifiedProb} {lam0 : RVec P.p}
       (Rat.mul_nonneg (mul_u64_nn 16 (by decide)) hpMNN)) (mul_eta64_nn 16 (by decide))
     have h1 := Rat.mul_le_mul_of_nonneg_right hjLe hpsNN
     have h32 : 32 * u64 ≤ 1 / 16 :=
-      Rat.le_trans pow2Z_32u_le (pow2Z_neg4_eq ▸ pow2Z_le_of_le (by decide : (-48 : Int) ≤ -4))
+      Rat.le_trans p2_32u_le (pow2Z_neg4_eq ▸ pow2Z_le_of_le (by decide : (-48 : Int) ≤ -4))
     have h16pu : (P.p : Rat) * (16 * u64) ≤ 1 / 16 :=
       Rat.le_trans (pow2Z_mul_le Rat.natCast_nonneg (mul_u64_nn 16 (by decide))
         hpLe4096 pow2Z_16u_le
@@ -1164,7 +1138,7 @@ public theorem leaf_primal_pen_coord_step {P : UnifiedProb} {lam0 : RVec P.p}
       dsimp only [pM]; grind
     have h20 : 20 * u64 ≤ 1 / 16 := by
       have : 32 * u64 ≤ 1 / 16 :=
-        Rat.le_trans pow2Z_32u_le (pow2Z_neg4_eq ▸ pow2Z_le_of_le (by decide : (-48 : Int) ≤ -4))
+        Rat.le_trans p2_32u_le (pow2Z_neg4_eq ▸ pow2Z_le_of_le (by decide : (-48 : Int) ≤ -4))
       have := u64_nn; grind
     exact Rat.le_trans (Rat.mul_le_mul_of_nonneg_left hmp (mul_u64_nn 20 (by decide)))
       (Rat.mul_le_mul_of_nonneg_right h20 hpMNN)
@@ -1271,8 +1245,8 @@ private theorem final_bounds_alg {n p : Nat} {Mr Δr Mpen1 Mρ : Rat}
   have hfs2NN : 0 ≤ 8 * u64 * ((n : Rat) * r2Max) + 8 * eta64 :=
     Rat.add_nonneg (Rat.mul_nonneg (mul_u64_nn 8 (by decide)) hnrNN) (mul_eta64_nn 8 (by decide))
   have hfs2 : (n : Rat) * (8 * u64 * ((n : Rat) * r2Max) + 8 * eta64) ≤ pow2Z 848 := by
-    have ha := pow2Z_mul_le (mul_u64_nn 8 (by decide)) hnrNN pow2Z_8u_le hnr (c := 798) (by decide)
-    have hb := pow2Z_sum_le ha pow2Z_8e_le (k := 798) (c := 799) (by decide) (by decide) (by decide)
+    have ha := pow2Z_mul_le (mul_u64_nn 8 (by decide)) hnrNN p2_8u_le hnr (c := 798) (by decide)
+    have hb := pow2Z_sum_le ha p2_8e_le (k := 798) (c := 799) (by decide) (by decide) (by decide)
     exact Rat.le_trans (pow2Z_mul_le hn0 hfs2NN hnLe hb (c := 819) (by decide))
       (pow2Z_le_of_le (by decide))
   have hfsNN : 0 ≤ fitSumErr :=
@@ -1291,7 +1265,7 @@ private theorem final_bounds_alg {n p : Nat} {Mr Δr Mpen1 Mρ : Rat}
     exact Rat.le_trans h3 (rat_le_of_half_add Rat.le_refl (four_eta64_eq ▸ Rat.le_refl)
       (x := -1073) (k := 850) (y := 851) (by decide) rfl)
   have hps620 : penSumErr ≤ pow2Z 620 := by
-    have ha := pow2Z_mul_le (mul_u64_nn 32 (by decide)) hMpen1NN pow2Z_32u_le hMpen1Bd
+    have ha := pow2Z_mul_le (mul_u64_nn 32 (by decide)) hMpen1NN p2_32u_le hMpen1Bd
       (c := 554) (by decide)
     have hρ : 32 + 4 * Mρ ≤ pow2Z 203 := by
       have h202 := pow2Z_mul_le (pow2Z_nn 2) hMρ0 Rat.le_refl hMρb (c := 202) (by decide)

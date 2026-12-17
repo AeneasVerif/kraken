@@ -3,7 +3,8 @@ module
 public import LeanQbe.T.FlatInterp
 public import LeanQbe.T.Native.InterpArena
 public import LeanQbe.T.Native.Portable
-public import Std.Data.HashMap
+public import Std.Data.HashMap.Basic
+import Std.Data.HashMap.Lemmas
 import LeanQbe.T.OpsLemmas
 
 /-!

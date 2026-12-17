@@ -12,6 +12,7 @@ meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.CoreMath
 
 /-!
 # `NumOpt.Proofs.Solver.MonotoneCcd`: WP Proof for `bwen_vsolv_monotone_ccd_cycle` (`<= std3`)
@@ -48,33 +49,11 @@ open LeanQbe.T.Examples.NumOpt.Proofs.SolverHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open Float.Model
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.Solver.VerifiedSolveCore.Kit (bv64_add1_of_lt_maxDim
+  colSlice_len_getD col_off_bound eq_of_le_not_lt lt_2_58_of_le_maxDim mul_toNat_col
+  wp_join0_same_eb wp_join_eb wp_join_same_eb)
 
 /-! ## 1. Join Combinators, Struct Split, & Arithmetic Helpers -/
-
-private theorem wp_join_eb {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs} (P : Tup Val ts → Mem 64 → Prop)
-    (hentry : ∀ (J : Cont ts), (∀ xs m', P xs m' → J xs m') → wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) xs m', P xs m' →
-      wp Γ Q X ((bodies (J, ())).get Member.here xs) m') :
-    wp Γ Q X (Expr.group bodies entry) m :=
-  wp_join_group P hbody hentry
-
-private theorem wp_join_same_eb {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs} (P : Tup Val ts → Prop)
-    (hentry : ∀ (J : Cont ts), (∀ xs, P xs → J xs m) → wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) xs, P xs → wp Γ Q X ((bodies (J, ())).get Member.here xs) m) :
-    wp Γ Q X (Expr.group bodies entry) m :=
-  wp_join_same P hbody hentry
-
-private theorem wp_join0_same_eb {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {bodies : Tup Cont [[]] → Blocks Val Cont rs [[]]}
-    {entry : Tup Cont [[]] → Expr Val Cont rs} (P : Prop)
-    (hentry : ∀ (J : Cont []), (P → J () m) → wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont []), P → wp Γ Q X ((bodies (J, ())).get Member.here ()) m) :
-    wp Γ Q X (Expr.group bodies entry) m :=
-  wp_join0_same P hbody hentry
 
 private def probCcdRestMem (p : BitVec 64) (ps : BwenProbStruct) : Mem 64 → Prop :=
   cell64 (p + 16#64) ps.nGroups ⋆ cell64 (p + 32#64) ps.pY ⋆
@@ -108,38 +87,6 @@ private theorem bwenProbMem_split_ccd (p : BitVec 64) (ps : BwenProbStruct) :
     show p + 56#64 + 8#64 = p + 64#64 by wnf_omega,
     show p + 64#64 + 8#64 = p + 72#64 by wnf_omega, sep_emp]
   fperm
-
-private theorem mul_toNat_col {j nB : BitVec 64} {n p : Nat}
-    (hPn : nB.toNat = n) (hj : j.toNat < p) (hnM : n ≤ bwenMaxDim) (hpM : p ≤ bwenMaxDim) :
-    (j * nB).toNat = j.toNat * n := by
-  rw [BitVec.toNat_mul, hPn]
-  have h1 := Nat.mul_le_mul (show j.toNat ≤ 1048576 by unfold bwenMaxDim at hpM; omega)
-    (show n ≤ 1048576 by unfold bwenMaxDim at hnM; omega)
-  exact Nat.mod_eq_of_lt (by omega)
-
-private theorem col_off_bound {j n p len : Nat} (hj : j < p) (hlen : len = n * p) :
-    j * n + n ≤ len := by
-  have h1 : (j + 1) * n ≤ p * n := Nat.mul_le_mul_right n (by omega)
-  rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm p n] at h1; omega
-
-private theorem colSlice_len_getD {xWs : List (BitVec 64)} {off n : Nat}
-    (hb : off + n ≤ xWs.length) :
-    ((xWs.drop off).take n).length = n ∧
-    ∀ i : Fin n, ((xWs.drop off).take n).getD i.val 0#64 = xWs.getD (off + i.val) 0#64 := by
-  refine ⟨by simp; omega, fun i => ?_⟩
-  rw [getD_eq_getElem _ _ _ (by simp; omega), List.getElem_take, List.getElem_drop,
-    getElem_eq_getD xWs 0#64 (by omega) rfl]
-
-private theorem bv64_add1_of_lt_maxDim (x : BitVec 64) {m : Nat}
-    (hlt : x.toNat < m) (hm : m ≤ bwenMaxDim) :
-    (x + 1).toNat = x.toNat + 1 ∧ x.toNat + 1 ≤ m ∧ m - (x.toNat + 1) < m - x.toNat := by
-  have h1 := bv64_add1_toNat x (by unfold bwenMaxDim at hm; omega)
-  exact ⟨h1, by omega, by omega⟩
-
-private theorem lt_2_58_of_le_maxDim {n : Nat} (h : n ≤ bwenMaxDim) : n < 2 ^ 58 := by
-  unfold bwenMaxDim at h; omega
-
-private theorem eq_of_le_not_lt {a b : Nat} (hle : a ≤ b) (hnlt : ¬(a < b)) : a = b := by omega
 
 private theorem decodeLoBound_some_some {w : BitVec 64} {v : Rat}
     (h : decodeLoBound w = some (some v)) : f64IsFinite w = true ∧ f64ValRat w = v := by

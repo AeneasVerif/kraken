@@ -42,44 +42,9 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (col_take_len pu_col_split)
 
 /-! ## 1. Pure Column-Split & State-Heap Helpers -/
-
-private theorem array64_col_split_eq {pX : BitVec 64} {xWs : List (BitVec 64)}
-    {n p : Nat} {jBV nBV : BitVec 64}
-    (hlen : xWs.length = n * p) (hj : jBV.toNat < p) (hnEq : nBV.toNat = n)
-    (hn : n ≤ bwenMaxDim) (hp : p ≤ l0CardMaxP) :
-    array64 pX xWs =
-      (array64 (pX + jBV * nBV * 8#64) ((xWs.drop (jBV.toNat * n)).take n) ⋆
-        (array64 pX (xWs.take (jBV.toNat * n)) ⋆
-          array64 (pX + jBV * nBV * 8#64 + BitVec.ofNat 64 (8 * n))
-            ((xWs.drop (jBV.toNat * n)).drop n))) := by
-  have hjn_le : jBV.toNat * n ≤ xWs.length := by
-    rw [hlen, Nat.mul_comm]; exact Nat.mul_le_mul_left n (Nat.le_of_lt hj)
-  have hjn_n_le : jBV.toNat * n + n ≤ xWs.length := by
-    rw [hlen, show jBV.toNat * n + n = (jBV.toNat + 1) * n from (Nat.succ_mul _ _).symm,
-      Nat.mul_comm n p]
-    exact Nat.mul_le_mul_right n hj
-  have haddr : pX + BitVec.ofNat 64 (8 * (jBV.toNat * n)) = pX + jBV * nBV * 8#64 := by
-    congr 1; apply BitVec.eq_of_toNat_eq
-    unfold bwenMaxDim at hn; unfold l0CardMaxP at hp
-    have hjn_lt : jBV.toNat * n < 2 ^ 35 := by
-      have : jBV.toNat * n ≤ 16384 * 1048576 := Nat.mul_le_mul (by omega) hn; omega
-    simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hnEq]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-    omega
-  rw [array64_split_at pX xWs (jBV.toNat * n) hjn_le,
-    array64_split_at (pX + BitVec.ofNat 64 (8 * (jBV.toNat * n)))
-      (xWs.drop (jBV.toNat * n)) n (by simp; omega), haddr]
-  ac_rfl
-
-private theorem col_take_len {xWs : List (BitVec 64)} {n p j : Nat}
-    (hlen : xWs.length = n * p) (hj : j < p) :
-    ((xWs.drop (j * n)).take n).length = n := by
-  simp only [List.length_take, List.length_drop, hlen]
-  have h1 : j * n + n = (j + 1) * n := (Nat.succ_mul j n).symm
-  have h2 : (j + 1) * n ≤ p * n := Nat.mul_le_mul_right n hj
-  rw [Nat.mul_comm n p]; omega
 
 private def PropMem (probPtr lam0Ptr stPtr : BitVec 64)
     (ps : BwenProbStruct) (pb : ProbBufs) (lam0Ws : List (BitVec 64))
@@ -187,7 +152,7 @@ private theorem propMem_iff_colMem {probPtr lam0Ptr stPtr : BitVec 64}
     PropColMem probPtr lam0Ptr stPtr ps pb lam0Ws st0 curBs jBV bU tW rU R m := by
   have hPn : ps.n.toNat = P.n := hVal.1
   have hXLen : pb.xWs.length = P.n * P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.1
-  have hXsplit := array64_col_split_eq (pX := ps.pX) hXLen hjLt hPn P.hn.2 hL0Val.2.2.1
+  have hXsplit := pu_col_split (pX := ps.pX) hXLen hjLt hPn P.hn.2 hL0Val.2.2.1
   unfold PropMem PropColMem
   rw [hPn, hXsplit]
   constructor <;> intro h <;> exact sep_cast h (by ac_rfl)

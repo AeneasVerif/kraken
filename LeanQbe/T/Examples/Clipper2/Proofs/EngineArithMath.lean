@@ -39,14 +39,6 @@ open LeanQbe.T.Examples.Clipper2.Ref
 local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
 local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
 
-private theorem i_natAbs_le_of_bounds {x : Int} {B : Nat}
-    (hlo : -(B : Int) ≤ x) (hhi : x ≤ (B : Int)) : x.natAbs ≤ B := by
-  by_cases hx : 0 ≤ x
-  · exact Int.ofNat_le.mp (Int.natAbs_of_nonneg hx ▸ hhi)
-  · have hle : x ≤ 0 := Int.le_of_lt (Int.not_le.mp hx)
-    have h1 : -x ≤ (B : Int) := by have := Int.neg_le_neg hlo; rwa [Int.neg_neg] at this
-    exact Int.ofNat_le.mp (Int.ofNat_natAbs_of_nonpos hle ▸ h1)
-
 private theorem i_bounds_of_natAbs_lt {x : Int} {B : Nat} (h : x.natAbs < B) :
     -(B : Int) < x ∧ x < (B : Int) := by
   have hB : (x.natAbs : Int) < (B : Int) := Int.ofNat_lt.mpr h
@@ -267,9 +259,6 @@ public theorem cross128Parts_exact (pt line1 line2 : Point64)
 
 /-! ## 2. Exact 128-Bit `ExactXDecomp` & `IsExactXLess` Without 192-Bit Overflow -/
 
-private theorem r_zero_div (d : Rat) : (0 : Rat) / d = 0 := by
-  rw [Rat.div_def, Rat.zero_mul]
-
 private theorem validCoord_between_x {bx tx x : Int} (hb : ValidCoord bx) (ht : ValidCoord tx)
     (h : (bx ≤ x ∧ x ≤ tx) ∨ (tx ≤ x ∧ x ≤ bx)) : ValidCoord x := by
   rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩
@@ -398,7 +387,7 @@ private theorem exactXDecomp128_interior_spec (e : ActiveEdge) (y : Int)
         rw [hdx_eq, ← huy_cast, Int.neg_mul, ← hdiv_modI, hrem0, Int.natCast_zero,
             Int.add_zero, Int.neg_mul]
       rw [← hdy_cast, hnum, Rat.intCast_mul, Rat.mul_div_cancel hdyQ_ne,
-          show ((0 : Nat) : Rat) = 0 from rfl, r_zero_div, Rat.add_zero,
+          show ((0 : Nat) : Rat) = 0 from rfl, rat_zero_div, Rat.add_zero,
           Rat.intCast_sub, Rat.intCast_neg, Rat.sub_eq_add_neg]
     · simp only [hur0, Bool.false_eq_true, ↓reduceIte]
       have hrem_pos : 0 < ur :=
@@ -467,11 +456,11 @@ public theorem exactXDecomp128_spec (e : ActiveEdge) (y : Int)
       int64_ofInt_toInt_exact (Int.le_trans (by decide) hqv_b.1)
         (Int.lt_of_le_of_lt hqv_b.2 (by decide))
     refine ⟨by decide, by decide, by decide, by rw [hq_eq]; exact hqv_valid, ?_⟩
-    rw [hq_eq, show ((0 : UInt64).toNat : Rat) = 0 from rfl, r_zero_div, Rat.add_zero]
+    rw [hq_eq, show ((0 : UInt64).toNat : Rat) = 0 from rfl, rat_zero_div, Rat.add_zero]
     unfold exactX; dsimp only
     rcases hc1 with rfl | hxeq
-    · rw [hne_yb]; simp [Int.sub_self, r_zero_div, Rat.add_zero]
-    · rw [hxeq, Int.sub_self, Int.zero_mul, Rat.intCast_zero, r_zero_div, Rat.add_zero]
+    · rw [hne_yb]; simp [Int.sub_self, rat_zero_div, Rat.add_zero]
+    · rw [hxeq, Int.sub_self, Int.zero_mul, Rat.intCast_zero, rat_zero_div, Rat.add_zero]
       split <;> rfl
   · have hy_lt : y < e.bot.y := i_lt_of_le_ne hy_hi (fun h => hc1 (Or.inl h))
     have hx_ne : e.top.x ≠ e.bot.x := fun h => hc1 (Or.inr h)
@@ -488,7 +477,7 @@ public theorem exactXDecomp128_spec (e : ActiveEdge) (y : Int)
         int64_ofInt_toInt_exact (Int.le_trans (by decide) htx.1)
           (Int.lt_of_le_of_lt htx.2 (by decide))
       refine ⟨by decide, by decide, by decide, by rw [hq_eq]; exact htop.1, ?_⟩
-      rw [hq_eq, show ((0 : UInt64).toNat : Rat) = 0 from rfl, r_zero_div, Rat.add_zero]
+      rw [hq_eq, show ((0 : UInt64).toNat : Rat) = 0 from rfl, rat_zero_div, Rat.add_zero]
       unfold exactX; dsimp only
       have hdy_ne := rat_ne_zero_of_pos (Rat.intCast_pos.mpr (Int.sub_pos.mpr hnh))
       rw [Rat.intCast_mul, Rat.mul_div_cancel hdy_ne, Rat.intCast_sub,

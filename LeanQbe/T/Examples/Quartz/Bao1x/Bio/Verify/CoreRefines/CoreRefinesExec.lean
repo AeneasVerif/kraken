@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesFetchWb
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # M3 Shared Execution Helpers: `PrefetchActive`, `ld_rs1`/`exec` Step Lemmas & Writeback Dispatch
@@ -38,19 +39,11 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.MemIf
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Fsm
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Core
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv32_bit1_extract bv32_getElem1_eq)
 
 public section
 
 /-! ## 1. BitVec, `bioRefinableInstr`, and Pure-Read Independence Helpers -/
-
-private theorem bv32_bit1_extract (pc : BitVec 32) :
-    ((pc.extractLsb' 1 31).extractLsb' 0 1 != 0#1) = pc.getLsbD 1 := by
-  rw [extract_extract pc (by decide), QuartzSimp.bv1_extract_eq_ofBool,
-    QuartzSimp.bv1_ofBool_ne_zero]
-
-private theorem bv32_getElem1_eq {pc : BitVec 32} {b : Bool} (h : pc.getLsbD 1 = b) :
-    pc[1] = b := by
-  rw [← BitVec.getLsbD_eq_getElem]; exact h
 
 private theorem bv32_extract_hi30_app_lit (pc : BitVec 32) :
     (BitVec.extractLsb' 1 30 (BitVec.extractLsb' 1 31 pc) ++ 0#2) = pc &&& ~~~3#32 := by

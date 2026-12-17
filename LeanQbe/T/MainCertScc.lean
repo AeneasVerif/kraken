@@ -1778,6 +1778,7 @@ structure CertSccOptions where
   compileT? : Option Term := none
   compileExtT? : Option Term := none
   flatT? : Option Term := none
+  hintsT? : Option Term := none
   deriving Inhabited
 
 structure CertSccInputs where
@@ -1805,12 +1806,13 @@ private def stepCertSccOpt (opts : CertSccOptions) (k : Name) (v : Term) :
   | `compile => some { opts with compileT? := some v }
   | `compileExt => some { opts with compileExtT? := some v }
   | `flat => some { opts with flatT? := some v }
+  | `hints => some { opts with hintsT? := some v }
   | _ => none
 
 def parseCertSccOptions (optKeys : TSyntaxArray `ident) (optVals : TSyntaxArray `term) :
     CommandElabM CertSccOptions :=
   parseKvOptions "compile_linked_budget_scc!"
-    "maxBound, exportBounds, ext, extSigs, exits, nX, maxDirs, compile, compileExt, flat" {}
+    "maxBound, exportBounds, ext, extSigs, exits, nX, maxDirs, compile, compileExt, flat, hints" {}
     (fun opts k v => pure (stepCertSccOpt opts k v)) optKeys optVals
 
 private def elabSccModBase (targT layoutT ltT clT modT : Term) (opts : CertSccOptions) :
@@ -1818,7 +1820,10 @@ private def elabSccModBase (targT layoutT ltT clT modT : Term) (opts : CertSccOp
   let b ← elabCertBase targT layoutT ltT clT {
     maxBT? := opts.maxBT?, extT? := opts.extT?, exitsT? := opts.exitsT?, nXT? := opts.nXT?,
     maxDirsT? := opts.maxDirsT?, compileT? := opts.compileT?, compileExtT? := opts.compileExtT? }
-  let hintsE ← elabSpillHintsFn b.isaE
+  let hintsE ← match opts.hintsT? with
+    | some ht =>
+      elabInstScc ht (Lean.mkForall `_ .default (tc "Fn") (tApp "Isa.Hints" [b.isaE]))
+    | none => elabSpillHintsFn b.isaE
   let tys := mkCertTypes
   let bModE ← Term.elabTerm modT (some (tc "BudgetModule"))
   let modE ← instantiateMVars (tApp "BudgetModule.toModule" [bModE])

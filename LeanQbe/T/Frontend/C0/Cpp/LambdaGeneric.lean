@@ -14,8 +14,8 @@ public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
 import LeanQbe.T.Frontend.C0.Cpp.AstMap
 import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrep
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+public import Std.Data.HashMap.Basic
+public import Std.Data.HashSet.Basic
 
 /-!
 # C++0 Lambda Pre-Analysis, Generic Unification & Stack-Slot Promotion (`Cpp.LambdaGeneric`)

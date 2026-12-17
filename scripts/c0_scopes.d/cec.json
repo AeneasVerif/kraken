@@ -25,10 +25,7 @@
       "LeanQbe/T/Examples/Cec/Src/HybModule.lean"
     ]
   },
-  "legacy_globs": [
-    "LeanQbe/T/Examples/Cec/Proof/*.lean",
-    "LeanQbe/T/Examples/Cec/Proof/**/*.lean"
-  ],
+  "legacy_globs": [],
   "legacy_import_re": "(?:^|\\.)Cec\\.Proof(?:\\.|$)",
   "legacy_label": "Cec.Proof.*",
   "src_dir": "LeanQbe/T/Examples/Cec/Src",

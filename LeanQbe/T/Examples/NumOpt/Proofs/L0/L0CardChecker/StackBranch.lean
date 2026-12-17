@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
 
 /-!
 # `NumOpt.Proofs.L0CardChecker.StackBranch`: WP Proofs for Functions 14–15 (`<= std3`)
@@ -35,28 +36,9 @@ open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext FC.Head LeanQbe.
 open Spec Src.L0CardChecker Proofs CheckerHelpers L0CardSpecs Specs FrameHelpers MathHelpers
 open StepHelpers Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
-
-private theorem n_sub_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a := by
-  rw [Nat.sub_succ']; exact Nat.sub_lt (Nat.sub_pos_of_lt h) Nat.zero_lt_one
-private theorem n_lt_ne {k a : Nat} (h : k < a + 1) (hne : k ≠ a) : k < a :=
-  Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp h) hne
-private theorem n_lt_succ_iff_ne {k a : Nat} (hne : k ≠ a) : (k < a + 1) ↔ (k < a) :=
-  ⟨fun h => n_lt_ne h hne, fun h => Nat.lt_succ_of_lt h⟩
-private theorem n_sub1_lt {a : Nat} (h : 0 < a) : a - 1 < a := Nat.sub_lt h Nat.zero_lt_one
-private theorem n_sub1_add1 {a : Nat} (h : 0 < a) : a = (a - 1) + 1 := (Nat.sub_add_cancel h).symm
-private theorem n_sub1_ne {a : Nat} (h : 0 < a) : a - 1 ≠ a := Nat.ne_of_lt (n_sub1_lt h)
-private theorem bv_sub1_toNat {x : BitVec 64} (h : 0 < x.toNat) : (x - 1#64).toNat = x.toNat - 1 :=
-  BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
-private theorem n_mul_add_lt {a b c d : Nat} (ha : a < d) (hb : b < c) : a * c + b < d * c :=
-  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hb _) (Nat.succ_mul a c ▸ Nat.mul_le_mul_right c ha)
-private theorem n_align8_ge (x : Nat) : x ≤ bwenAlign8 x := by
-  have h1 := Nat.div_add_mod (x + 7) 8
-  have h2 : (x + 7) % 8 ≤ 7 := Nat.le_of_lt_succ (Nat.mod_lt (x + 7) (by decide : 0 < 8))
-  rw [bwenAlign8, Nat.mul_comm]
-  exact Nat.le_of_add_le_add_right (h1 ▸ Nat.add_le_add_left h2 _)
-private theorem n_align8_le (x : Nat) : bwenAlign8 x ≤ x + 7 := by
-  rw [bwenAlign8, Nat.mul_comm]
-  exact Nat.le_trans (Nat.le_add_right _ ((x + 7) % 8)) (Nat.le_of_eq (Nat.div_add_mod (x + 7) 8))
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (bv_sub1_toNat)
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (n_align8_le n_le_align8
+  n_lt_succ_iff_ne n_lt_succ_ne n_mul_add_lt n_sub1_add1 n_sub1_lt n_sub1_ne n_sub_lt)
 
 /-! ## 1. Pure Stack-Row & Compact State-Cell Helpers -/
 
@@ -716,7 +698,7 @@ private theorem branch_comp_d_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                        rcases hNotSib with h1 | h2
                        · exact absurd h1 hne
                        · exact absurd hce h2
-                     · exact hSibSo k (n_lt_ne hk hkj) hne hce⟩)
+                     · exact hSibSo k (n_lt_succ_ne hk hkj) hne hce⟩)
               | (-- `j != bv && comp_id[j] == cid`: set `c1[j] = 1`!
                  have hEqC : compWs[jBV.toNat]'(hcompL' ▸ hjLt2) =
                      compWs[bvBV.toNat]'(hcompL' ▸ hbvLt) := by assumption
@@ -770,7 +752,7 @@ private theorem branch_comp_d_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                      rw [hj1] at hk
                      by_cases hkj : k.val = jBV.toNat
                      · have hkf : k = jF2 := Fin.ext hkj; subst hkf; exact ⟨hndNe2, hndNeMp⟩
-                     · exact hSibSo k (n_lt_ne hk hkj) hne hce⟩)
+                     · exact hSibSo k (n_lt_succ_ne hk hkj) hne hce⟩)
   · -- `comp_d == false`: skip sibling loop!
     have h0Flag : (st0.flags &&& 2#64) = 0#64 := by
       unfold l0c1HasCompDist l0c1FlagCompDist at hcdB
@@ -803,7 +785,7 @@ theorem l0c1_step_branch_wp (Γ : Env) :
   let pool := decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat
   have hPtSelf : L0C1PtEq st0 st0 := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  have hStrGe : P.p ≤ bwenAlign8 P.p := n_align8_ge P.p
+  have hStrGe : P.p ≤ bwenAlign8 P.p := n_le_align8 P.p
   have hProdLt : st0.maxDepth.toNat * bwenAlign8 P.p < 2 ^ 40 := by
     have h1 : bwenAlign8 P.p ≤ 16392 :=
       Nat.le_trans (n_align8_le P.p) (Nat.le_trans (Nat.add_le_add_right hp16k 7) (by decide))
@@ -1030,7 +1012,7 @@ theorem l0c1_step_branch_wp (Γ : Env) :
               · simp only [hkj, ↓reduceIte]; dsimp only [v]
                 rw [getElem_eq_getD r0Init 0#8 hjR0 hkj.symm]
                 dsimp only [r0Init]; exact i8_row_take_getD (Nat.lt_of_lt_of_le k.isLt hStrGeP)
-              · simp only [hkj, ↓reduceIte]; exact hCopy k (n_lt_ne hk hkj)
+              · simp only [hkj, ↓reduceIte]; exact hCopy k (n_lt_succ_ne hk hkj)
           · -- Exit copy loop: set `stack_mm[sp] = stack_mm[sp - 1]`, `c0[bv] = 1`, `c1[bv] = 2`,
             -- then optional `comp_d` sibling-fixing loop, then `sp = sp + 1; return true;`!
             ftactic =>
@@ -1063,7 +1045,6 @@ theorem l0c1_step_branch_wp (Γ : Env) :
                 hSaL hMmL hspPos hspLt hsp1 hProdLt hPtSelf h0BV hbvLt hc0Eq' hc1Eq
                 hr0L hr0'L hr1'L hmm'L rfl rfl rfl rfl hCopyAll hbv0 hInv0 rfl hmPost'
                 hPack hMkWf hErrAdj hQ)
-
 
 end
 

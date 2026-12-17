@@ -10,6 +10,7 @@ public meta import LeanQbe.T.Logic.FrameCalc.WnfAttr
 public meta import LeanQbe.T.Logic.FrameCalc.FastPropBv
 public meta import LeanQbe.T.Logic.BvBitCoreTactics
 meta import Lean.Meta.Tactic.Split
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `wnf` Interval, Discharger, & Tactic Engine (`FrameCalc.WnfTacticsCore`)
@@ -33,6 +34,8 @@ namespace FC.Wnf
 
 open Lean Meta Elab Tactic
 open Lean.Elab.Tactic.Grind (GrindTacticM GrindTactic)
+open FC.MetaUtil (mkBvToNat instExpr mvarType isAssignedMVar assignMVar arrFold arrAny
+  arrFindSome arrFoldMeta foldLCtxMeta natBinArgs? natSubArgs?)
 
 /-! ## Public Structures -/
 
@@ -82,6 +85,8 @@ namespace FC.Wnf
 
 open Lean Meta Elab Tactic
 open Lean.Elab.Tactic.Grind (GrindTacticM GrindTactic)
+open FC.MetaUtil (mkBvToNat instExpr mvarType isAssignedMVar assignMVar arrFold arrAny
+  arrFindSome arrFoldMeta foldLCtxMeta natBinArgs? natSubArgs?)
 
 initialize registerTraceClass `wnf
 
@@ -93,20 +98,10 @@ initialize registerTraceClass `wnf
 @[noinline] private def mkNatE : Expr := mkConst ``Nat
 @[noinline] private def mkIntE : Expr := mkConst ``Int
 @[noinline] private def mkBvTy (w : Expr) : Expr := mkApp (mkConst ``BitVec) w
-@[noinline] private def mkBvToNat (w x : Expr) : Expr := mkApp2 (mkConst ``BitVec.toNat) w x
 @[noinline] private def isNatTy (e : Expr) : Bool := e.isConstOf ``Nat
 @[noinline] private def isIntTy (e : Expr) : Bool := e.isConstOf ``Int
 @[noinline] private def isBvTy (e : Expr) : Bool := e.isAppOfArity ``BitVec 1
 @[noinline] private def intToExpr (i : Int) : Expr := toExpr i
-@[noinline] private def instExpr (e : Expr) : MetaM Expr := do
-  if !e.hasMVar then return e
-  let (e', mctx') := instantiateMVarsCore (← getMCtx) e
-  setMCtx mctx'; return e'
-@[noinline] private def mvarType (g : MVarId) : MetaM Expr := do instExpr (← g.getType)
-@[noinline] private def isAssignedMVar (g : MVarId) : MetaM Bool := do
-  return ((← getMCtx).getExprAssignmentCore? g).isSome
-@[noinline] private def assignMVar (g : MVarId) (val : Expr) : MetaM Unit :=
-  modifyMCtx fun m => Lean.assignExp m g val
 @[noinline] private def mkBoolTrueRefl : Expr :=
   mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true)
 @[noinline] private def mkEqRefl1 (ty e : Expr) : Expr :=
@@ -121,28 +116,6 @@ initialize registerTraceClass `wnf
   let saved ← Meta.saveState
   try if ← k then return true else saved.restore; return false
   catch _ => saved.restore; return false
-private def foldArrGo {α β : Type} (xs : Array α) (f : β → α → β) (i : Nat) : Nat → β → β
-  | 0, acc => acc
-  | r + 1, acc => if h : i < xs.size then foldArrGo xs f (i + 1) r (f acc xs[i]) else acc
-@[noinline] private def foldArr {α β : Type} (xs : Array α) (init : β) (f : β → α → β) : β :=
-  foldArrGo xs f 0 xs.size init
-private def findArrGo {α β : Type} (xs : Array α) (f : α → Option β) (i : Nat) : Nat → Option β
-  | 0 => none
-  | r + 1 =>
-    if h : i < xs.size then
-      match f xs[i] with | some v => some v | none => findArrGo xs f (i + 1) r
-    else none
-@[noinline] private def findArr? {α β : Type} (xs : Array α) (f : α → Option β) : Option β :=
-  findArrGo xs f 0 xs.size
-@[noinline] private def anyArr {α : Type} (xs : Array α) (p : α → Bool) : Bool :=
-  (findArr? xs fun x => if p x then some () else none).isSome
-private def foldArrMetaGo {α β : Type} (xs : Array α) (f : β → α → MetaM β) (i : Nat) :
-    Nat → β → MetaM β
-  | 0, acc => pure acc
-  | r + 1, acc => do
-    if h : i < xs.size then foldArrMetaGo xs f (i + 1) r (← f acc xs[i]) else pure acc
-@[noinline] private def foldArrMeta {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → MetaM β) : MetaM β := foldArrMetaGo xs f 0 xs.size init
 private def foldArrSymGo {α β : Type} (xs : Array α) (f : β → α → Sym.SymM β) (i : Nat) :
     Nat → β → Sym.SymM β
   | 0, acc => pure acc
@@ -150,19 +123,9 @@ private def foldArrSymGo {α β : Type} (xs : Array α) (f : β → α → Sym.S
     if h : i < xs.size then foldArrSymGo xs f (i + 1) r (← f acc xs[i]) else pure acc
 @[noinline] private def foldArrSym {α β : Type} (xs : Array α) (init : β)
     (f : β → α → Sym.SymM β) : Sym.SymM β := foldArrSymGo xs f 0 xs.size init
-private def foldLCtxNodeM {α : Type} (f : α → LocalDecl → MetaM α) :
-    Nat → PersistentArrayNode (Option LocalDecl) → α → MetaM α
-  | 0, _, acc => pure acc
-  | fuel + 1, .node cs, acc => foldArrMeta cs acc fun a c => foldLCtxNodeM f fuel c a
-  | _, .leaf vs, acc =>
-    foldArrMeta vs acc fun a opt =>
-      match opt with
-      | some d => if d.isImplementationDetail || d.isAuxDecl then pure a else f a d
-      | none => pure a
-@[noinline] private def foldLCtxM {α : Type} (lctx : LocalContext) (init : α)
-    (f : α → LocalDecl → MetaM α) : MetaM α := do
-  let acc ← foldLCtxNodeM f 16 lctx.decls.root init
-  foldLCtxNodeM f 1 (.leaf lctx.decls.tail) acc
+@[inline] private def foldLCtxM {α : Type} (lctx : LocalContext) (init : α)
+    (f : α → LocalDecl → MetaM α) : MetaM α :=
+  foldLCtxMeta lctx init f true true
 private def anyArrMetaGo {α : Type} (xs : Array α) (p : α → MetaM Bool) (i : Nat) :
     Nat → MetaM Bool
   | 0 => pure false
@@ -184,7 +147,7 @@ public def formatRetainedWrap (w : RetainedWrap) : MetaM MessageData := do
 public def formatRetainedWraps (wraps : Array RetainedWrap) : MetaM MessageData := do
   let n := wraps.size
   let init := m!"wnf: {n} {if n == 1 then "wrap" else "wraps"} retained (interval discharge failed)"
-  foldArrMeta wraps init fun msg w => do
+  arrFoldMeta wraps init fun msg w => do
     match w.rendered? with
     | some m => pure (msg ++ m)
     | none => pure (msg ++ (← formatRetainedWrap w))
@@ -356,18 +319,13 @@ public def bvWidth? (ty : Expr) : Option Nat := do
       (e.getArg! 1).isConstOf tyNm && (e.getArg! 2).isConstOf tyNm then
     some (e.getArg! 4, e.getArg! 5)
   else none
-private def natBin2? (fnName rawName : Name) (e : Expr) : Option (Expr × Expr) :=
-  match tyBinArgs? ``Nat fnName e with
-  | some p => some p
-  | none => if e.isAppOfArity rawName 2 then some (e.getArg! 0, e.getArg! 1) else none
-private def natAddArgs? (e : Expr) := natBin2? ``HAdd.hAdd ``Nat.add e
-private def natSubArgs? (e : Expr) := natBin2? ``HSub.hSub ``Nat.sub e
-private def natMulArgs? (e : Expr) := natBin2? ``HMul.hMul ``Nat.mul e
-private def natDivArgs? (e : Expr) := natBin2? ``HDiv.hDiv ``Nat.div e
-private def natModArgs? (e : Expr) := natBin2? ``HMod.hMod ``Nat.mod e
+private def natAddArgs? (e : Expr) := natBinArgs? ``HAdd.hAdd ``Nat.add e
+private def natMulArgs? (e : Expr) := natBinArgs? ``HMul.hMul ``Nat.mul e
+private def natDivArgs? (e : Expr) := natBinArgs? ``HDiv.hDiv ``Nat.div e
+private def natModArgs? (e : Expr) := natBinArgs? ``HMod.hMod ``Nat.mod e
 private def natAndArgs? (e : Expr) := tyBinArgs? ``Nat ``HAnd.hAnd e
-private def natOrArgs? (e : Expr) := natBin2? ``HOr.hOr ``Nat.lor e
-private def natXorArgs? (e : Expr) := natBin2? ``HXor.hXor ``Nat.xor e
+private def natOrArgs? (e : Expr) := natBinArgs? ``HOr.hOr ``Nat.lor e
+private def natXorArgs? (e : Expr) := natBinArgs? ``HXor.hXor ``Nat.xor e
 private def intBinArgs? (fnName : Name) (e : Expr) := tyBinArgs? ``Int fnName e
 @[noinline] private def relArgs? (tyNm lo hi : Name) (e : Expr) : Option (Expr × Expr) :=
   if e.isAppOfArity lo 4 && (e.getArg! 0).isConstOf tyNm then some (e.getArg! 2, e.getArg! 3)
@@ -551,7 +509,7 @@ private def propagateEdgeStep (st : IntervalEnv × Bool) (e : RelEdge) : Interva
 private def propagateEdges : Nat → IntervalEnv → IntervalEnv
   | 0, env => env
   | k + 1, env =>
-    let (env', changed) := foldArr env.edges (env, false) propagateEdgeStep
+    let (env', changed) := arrFold env.edges (env, false) propagateEdgeStep
     if changed then propagateEdges k env' else env'
 
 /-- Build `IntervalEnv` from the current local context and propagate concrete bounds. -/
@@ -560,7 +518,7 @@ public def buildIntervalEnv : MetaM IntervalEnv := do
     let ty ← instExpr decl.type
     if ← isProp ty then harvestHypGo 8 env ty decl.toExpr else pure env
   let env := if env.edges.isEmpty then env else
-    let env := foldArr env.edges env fun acc e =>
+    let env := arrFold env.edges env fun acc e =>
       seedEnvBitVecBound (seedEnvBitVecBound acc e.lhs) e.rhs
     env.lower.fold (fun acc k _ => seedEnvBitVecBound acc k) env
   return propagateEdges 4 env
@@ -725,7 +683,7 @@ private def mkWrapHint (env : IntervalEnv) (t : Expr) (extended : Bool := false)
 @[noinline] private def proveLeTier1? (env : IntervalEnv) (b a : Expr) (extended : Bool := false) :
     Option Expr :=
   if b == a then some (mkApp (mkConst ``Nat.le_refl) a)
-  else match findArr? env.edges fun edge =>
+  else match arrFindSome env.edges fun edge =>
       if edge.lhs == b && edge.rhs == a then
         some (if edge.delta == 0 then edge.pf else mkApp3 (mkConst ``Nat.le_of_lt) b a edge.pf)
       else none with
@@ -1184,7 +1142,7 @@ public def mkWnfMethods (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option E
   mkWnfMethodsFromTables (← mkWnfTheoremTables atomEqs true) env tier2
     (some retainedRef) atomEqs true
 private def filterActiveWraps (e' : Expr) (wraps : Array RetainedWrap) : Array RetainedWrap :=
-  foldArr wraps #[] fun acc w => if (e'.find? (· == w.expr)).isSome then acc.push w else acc
+  arrFold wraps #[] fun acc w => if (e'.find? (· == w.expr)).isSome then acc.push w else acc
 
 /-! ## Tier 2 Bounded `SymM` `Grind` Fallback -/
 
@@ -1281,7 +1239,7 @@ private def mkGrindTier2Core (getEnv : Sym.SymM (Meta.Grind.MethodsRef × Meta.G
             let c := (curMVarId, gInit, st0, #[]); cacheRef.set (some c); pure c
           else rebuild
         | none => rebuild
-    if let some cached := findArr? memo (fun p => if p.1 == prop then some p.2 else none) then
+    if let some cached := arrFindSome memo (fun p => if p.1 == prop then some p.2 else none) then
       return cached
     let res ← runBoundedGrindProve? goal prop methods ctx st useOmegaInt
     cacheRef.set (some (curMVarId, goal, st, memo.push (prop, res)))
@@ -1304,7 +1262,7 @@ public def mkGrindTier2Factory (initGoal? : Option Meta.Grind.Goal := none) :
   let (e', pf?) := match res with | .rfl _ _ => (e0, none) | .step e' h _ _ => (e', some h)
   let active ← match retainedRef? with
     | none => pure #[]
-    | some r => foldArrMeta (filterActiveWraps e' (← r.get)) #[] fun acc w => do
+    | some r => arrFoldMeta (filterActiveWraps e' (← r.get)) #[] fun acc w => do
         return acc.push { w with rendered? := some (← formatRetainedWrap w) }
   if !active.isEmpty then trace[wnf] "{← formatRetainedWraps active}"
   return (e', pf?, active)
@@ -1512,13 +1470,13 @@ private def isOmegaRelPropGo : Nat → Expr → MetaM Bool
     return false
 private def isOmegaRelProp (ty : Expr) : MetaM Bool := isOmegaRelPropGo 256 ty
 private def insertFVars (rel : FVarIdSet) (fvs : Array FVarId) : FVarIdSet :=
-  foldArr fvs rel fun s fv => s.insert fv
+  arrFold fvs rel fun s fv => s.insert fv
 private def closeRelPass {α : Type} (cands : Array (Array FVarId × α)) (i : Nat) :
     Nat → FVarIdSet → Array Bool → Bool → FVarIdSet × Array Bool × Bool
   | 0, rel, taken, ch => (rel, taken, ch)
   | r + 1, rel, taken, ch =>
     if h : i < cands.size then
-      if !(taken.getD i false) && anyArr cands[i].1 rel.contains then
+      if !(taken.getD i false) && arrAny cands[i].1 rel.contains then
         closeRelPass cands (i + 1) r (insertFVars rel cands[i].1) (taken.set! i true) true
       else closeRelPass cands (i + 1) r rel taken ch
     else (rel, taken, ch)
@@ -1549,7 +1507,7 @@ private def neArgs? (e : Expr) : Option (List Level × Expr × Expr × Expr) :=
 private def edgeToLe (x : RelEdge) : Expr :=
   if x.delta == 0 then x.pf else mkApp3 (mkConst ``Nat.le_of_lt) x.lhs x.rhs x.pf
 private def proveEdge2Hop? (env : IntervalEnv) (a b : Expr) (strict : Bool) : Option Expr :=
-  let h1 := findArr? env.edges fun e =>
+  let h1 := arrFindSome env.edges fun e =>
     if e.lhs == a && e.rhs == b then
       if !strict then some (edgeToLe e) else if e.delta == 1 then some e.pf else none
     else none
@@ -1557,9 +1515,9 @@ private def proveEdge2Hop? (env : IntervalEnv) (a b : Expr) (strict : Bool) : Op
   | some pf => some pf
   | none =>
     if env.edges.size > 64 then none
-    else findArr? env.edges fun e1 =>
+    else arrFindSome env.edges fun e1 =>
       if e1.lhs != a then none
-      else findArr? env.edges fun e2 =>
+      else arrFindSome env.edges fun e2 =>
         if e2.lhs == e1.rhs && e2.rhs == b && (!strict || e1.delta == 1 || e2.delta == 1) then
           if !strict then
             some (mkApp5 (mkConst ``Nat.le_trans) a e1.rhs b (edgeToLe e1) (edgeToLe e2))
@@ -1591,7 +1549,7 @@ private structure Tier1HypIndex where
   exact  : Std.HashMap Expr Expr := {}
   symmNe : Array (Expr × Expr × Expr × Expr) := #[]
 private def lookupSymmNe? (xs : Array (Expr × Expr × Expr × Expr)) (α a b : Expr) : Option Expr :=
-  findArr? xs fun (α', a', b', pf) => if α' == α && a' == a && b' == b then some pf else none
+  arrFindSome xs fun (α', a', b', pf) => if α' == α && a' == a && b' == b then some pf else none
 private def buildTier1HypIndex : MetaM Tier1HypIndex := do
   foldLCtxM (← getLCtx) ({} : Tier1HypIndex) fun idx d => do
     let dty := (← instExpr d.type).consumeMData
@@ -1673,7 +1631,7 @@ private def normPureDeclsRelGo (pureDecls : Array (Expr × Expr × Array FVarId)
     if h : i < pureDecls.size then
       let (hExpr, ty, fvs) := pureDecls[i]
       let inRel := match relFVars? with
-        | some rel => fvs.isEmpty || anyArr fvs rel.contains
+        | some rel => fvs.isEmpty || arrAny fvs rel.contains
         | none => true
       if inRel then
         if let some pair ← normOne hExpr ty then
@@ -1723,7 +1681,7 @@ private def mkWnfPureHypStages (tables : WnfTheoremTables) (mvarId : MVarId)
         | some pair => return (sl.set! idx (some pair), true)
         | none => return (sl, ch)
       if !addedNew then return none
-      let allHyps := foldArr slots2 (#[] : Array Hypothesis) fun hs slot =>
+      let allHyps := arrFold slots2 (#[] : Array Hypothesis) fun hs slot =>
         match slot with
         | some (ty', val) =>
           hs.push { userName := Name.mkSimple s!"_wnf_h{hs.size}", type := ty', value := val }
@@ -1788,10 +1746,10 @@ private def visitOmegaExprGo : Nat → Expr → OmegaBoundAcc → OmegaBoundAcc
   | 0, _, acc => acc
   | fuel + 1, e, acc => visitOmegaExprStep (visitOmegaExprGo fuel) e acc
 @[noinline] private def collectOmegaBoundFacts (propTypes : Array Expr) : MetaM (List Expr) := do
-  let acc := foldArr propTypes ({} : OmegaBoundAcc) fun a ty =>
+  let acc := arrFold propTypes ({} : OmegaBoundAcc) fun a ty =>
     if exprHasWordTerm ty then visitOmegaExprGo 1024 ty a else a
-  let extra := foldArr acc.toInt acc.extra fun ex (wE, xE) =>
-    if anyArr acc.toNat (fun p => p.1 == wE && p.2 == xE) then
+  let extra := arrFold acc.toInt acc.extra fun ex (wE, xE) =>
+    if arrAny acc.toNat (fun p => p.1 == wE && p.2 == xE) then
       mkApp2 (mkConst ``BitVec.toInt_eq_toNat_cond) wE xE :: ex
     else ex
   return extra
@@ -1909,8 +1867,8 @@ public def runOmegaWithBounds (mvarId : MVarId) : MetaM Unit := do
         let addPair (acc : Array Expr × Array Expr) (p : Expr × Expr) :=
           (acc.1.push p.1, acc.2.push p.2)
         let (relFacts, relPropTypes) :=
-          foldArr st.goalHyps
-            (foldArr relPicked (foldArr st.groundHyps (#[], #[origTarget]) addPair) addPair)
+          arrFold st.goalHyps
+            (arrFold relPicked (arrFold st.groundHyps (#[], #[origTarget]) addPair) addPair)
             addPair
         let saved ← saveState
         try
@@ -2031,7 +1989,7 @@ private def tryFastPropBv? (mvarId : MVarId) (initGoal? : Option Meta.Grind.Goal
     return false
 @[noinline] private def simpTargetConsts (g : MVarId) (cs : Array Name)
     (maxSteps : Nat := 5000) : MetaM (Option MVarId) := g.withContext do
-  let thms ← foldArrMeta cs ({} : SimpTheorems) fun t c => t.addConst c
+  let thms ← arrFoldMeta cs ({} : SimpTheorems) fun t c => t.addConst c
   let ctx ← Simp.mkContext (config := { failIfUnchanged := false, maxSteps })
     (simpTheorems := #[thms])
   return (← simpGoal g ctx #[] (simplifyTarget := true) (fvarIdsToSimp := #[])).1.map (·.2)

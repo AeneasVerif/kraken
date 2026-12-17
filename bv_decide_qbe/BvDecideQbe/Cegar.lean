@@ -14,11 +14,13 @@ import Lean.Meta.Sym.InferType
 
 Reuses upstream `Cegar.checkUf` + `Cegar.processNewHyps` solely for untrusted congruence-lemma
 discovery (every UF congruence lemma is kernel-checked and conjoined into `satExpr`), and checks
-every BitVec abstraction directly via `probeBVExpr` (`bv_solve_bytes` in-process):
-- Intermediate SAT rounds emit zero axioms (`witness.addAxiom` is never called) and feed the
+every BitVec abstraction directly via `probeBVExpr` (`bv_solve_bytes_buf` via `LeanQbe.Attest` /
+`BvSolveRunExec`):
+- Intermediate SAT rounds emit zero axioms (`witness.buildUnsatProof` is never called) and feed the
   `evalEfficient`-validated counterexample directly into `Cegar.checkUf`.
-- On final UNSAT, `commitUnsatWitness` emits a single `_leanqbe.bv_solve.ax` axiom and closes the
-  goal immediately with zero CaDiCaL invocations and zero double-solve.
+- On final UNSAT, `commitUnsatWitness` certifies via `LeanQbe.Attest` (`<= std3 + LeanQbeAttest`,
+  zero `_leanqbe.bv_solve.ax`) and closes the goal immediately with zero CaDiCaL invocations and
+  zero double-solve.
 -/
 
 set_option autoImplicit false

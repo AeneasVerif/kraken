@@ -101,10 +101,14 @@ private meta def checkArchiveAndLink (dir : System.FilePath) : MetaM Unit := do
   let b2 ← IO.ofExcept (serializeElf64 inp2)
   IO.FS.writeBinFile obj1 b1
   IO.FS.writeBinFile obj2 b2
+  let hasBin (b : String) : IO Bool := do
+    let r ← IO.Process.output { cmd := "sh", args := #["-c", s!"command -v {b} >/dev/null 2>&1"] }
+    return r.exitCode == 0
+  let arBin := if ← hasBin "llvm-ar" then "llvm-ar" else "ar"
   let singleLlvm := dir / "libsingle_llvm.a"
-  let _ ← runCmd ["llvm-ar", "rcs", singleLlvm.toString, obj1.toString]
+  let _ ← runCmd [arBin, "rcs", singleLlvm.toString, obj1.toString]
   let multiLlvm := dir / "libmulti_llvm.a"
-  let _ ← runCmd ["llvm-ar", "rcs", multiLlvm.toString, obj1.toString, obj2.toString]
+  let _ ← runCmd [arBin, "rcs", multiLlvm.toString, obj1.toString, obj2.toString]
   let nmOut ← runCmd ["nm", "-s", multiLlvm.toString]
   if !strContains nmOut "lq_inc in m1.o" || !strContains nmOut "lq_val in m2.o" then
     throwError "unexpected nm -s output:\n{nmOut}"
@@ -121,8 +125,9 @@ private meta def checkArchiveAndLink (dir : System.FilePath) : MetaM Unit := do
   let cPath := dir / "main.c"
   let exePath := dir / "app.exe"
   IO.FS.writeFile cPath cSrc
-  let _ ← runCmd ["cc", "-fuse-ld=lld", "-no-pie", "-O1", cPath.toString,
-    multiLlvm.toString, "-o", exePath.toString]
+  let ldFlags := if ← hasBin "ld.lld" then ["-fuse-ld=lld"] else []
+  let _ ← runCmd (["cc"] ++ ldFlags ++ ["-no-pie", "-O1", cPath.toString,
+    multiLlvm.toString, "-o", exePath.toString])
   let dynOut ← runCmd ["readelf", "-d", exePath.toString]
   if strContains dynOut "TEXTREL" then
     throwError "unexpected TEXTREL in linked binary:\n{dynOut}"

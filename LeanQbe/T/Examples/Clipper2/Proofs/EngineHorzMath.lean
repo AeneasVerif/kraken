@@ -37,22 +37,8 @@ open LeanQbe.T.Examples.Clipper2.Ref
 /-! ## 0. Zero-`omega`, Zero-`grind` Private Micro-Helpers -/
 
 private theorem r_add_neg (a : Rat) : a + -a = 0 := by rw [← Rat.sub_eq_add_neg, Rat.sub_self]
-private theorem r_neg_add (a : Rat) : -a + a = 0 := by rw [Rat.add_comm, r_add_neg]
-private theorem r_zero_sub (a : Rat) : 0 - a = -a := by rw [Rat.sub_eq_add_neg, Rat.zero_add]
 private theorem r_add_sub_cancel (a b : Rat) : b + (a - b) = a := by
   rw [Rat.sub_eq_add_neg, ← Rat.add_assoc, Rat.add_comm b a, Rat.add_assoc, r_add_neg, Rat.add_zero]
-private theorem r_sub_add_cancel (a b : Rat) : (a - b) + b = a := by
-  rw [Rat.add_comm, r_add_sub_cancel]
-private theorem r_neg_sub (a b : Rat) : -(a - b) = b - a := by
-  rw [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg, Rat.add_comm, ← Rat.sub_eq_add_neg]
-private theorem r_mul_sub (a b c : Rat) : a * (b - c) = a * b - a * c := by
-  rw [Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_neg, ← Rat.sub_eq_add_neg]
-private theorem r_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
-  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
-private theorem r_add_sub_add_left (c a b : Rat) : (c + a) - (c + b) = a - b := by
-  rw [Rat.sub_eq_add_neg, Rat.neg_add, ← Rat.add_assoc, Rat.add_comm c a,
-      Rat.add_assoc a c (-c), r_add_neg, Rat.add_zero, ← Rat.sub_eq_add_neg]
-private theorem r_zero_div (a : Rat) : (0 : Rat) / a = 0 := by rw [Rat.div_def, Rat.zero_mul]
 private theorem r_neg_div (a b : Rat) : (-a) / b = -(a / b) := by
   rw [Rat.div_def, Rat.div_def, Rat.neg_mul]
 
@@ -131,7 +117,7 @@ private theorem exactX_sub_xRef_eq_neg_cross2 (e : ActiveEdge) (y xRef : Int)
 private theorem exactX_at_bot (e : ActiveEdge) (hnh : e.top.y < e.bot.y) :
     exactX e e.bot.y = (e.bot.x : Rat) := by
   have _ := hnh; unfold exactX; dsimp only
-  rw [Int.sub_self, Int.mul_zero, Rat.intCast_zero, r_zero_div, Rat.add_zero]
+  rw [Int.sub_self, Int.mul_zero, Rat.intCast_zero, rat_zero_div, Rat.add_zero]
 
 private theorem exactX_at_top (e : ActiveEdge) (hnh : e.top.y < e.bot.y) :
     exactX e e.top.y = (e.top.x : Rat) := by
@@ -161,13 +147,13 @@ private theorem rat_div_pos_sign_iff (n d : Int) (hd : 0 < d) :
         rw [Rat.div_def]
         exact Rat.mul_pos (Rat.intCast_pos.mpr (Int.neg_pos_of_neg hn)) hdInv
       rw [Rat.intCast_neg, r_neg_div] at hpos
-      rw [Rat.lt_iff_sub_pos, r_zero_sub]; exact hpos
+      rw [Rat.lt_iff_sub_pos, rat_zero_sub]; exact hpos
   · constructor
     · intro heq
       have h1 := congrArg (· * (d : Rat)) heq
       rw [Rat.zero_mul, Rat.div_mul_cancel hdNe] at h1
       exact Rat.intCast_inj.mp (h1.trans Rat.intCast_zero.symm)
-    · intro hn; subst hn; rw [Rat.intCast_zero, r_zero_div]
+    · intro hn; subst hn; rw [Rat.intCast_zero, rat_zero_div]
   · constructor
     · intro hgt
       by_cases hn : 0 < n
@@ -177,7 +163,7 @@ private theorem rat_div_pos_sign_iff (n d : Int) (hd : 0 < d) :
           exact Rat.mul_nonneg
             (Rat.intCast_nonneg.mpr (Int.neg_nonneg_of_nonpos (Int.not_lt.mp hn)))
             (Rat.le_of_lt hdInv)
-        rw [Rat.intCast_neg, r_neg_div, ← r_zero_sub, ← Rat.le_iff_sub_nonneg] at hnp
+        rw [Rat.intCast_neg, r_neg_div, ← rat_zero_sub, ← Rat.le_iff_sub_nonneg] at hnp
         exact False.elim (Rat.not_lt.mpr hnp hgt)
     · intro hn; rw [Rat.div_def]; exact Rat.mul_pos (Rat.intCast_pos.mpr hn) hdInv
 
@@ -244,12 +230,12 @@ public theorem cmpExactXInt_exact (e : ActiveEdge) (y xRef : Int)
       rw [triSign_neg] at hts
       have hlt_sub : exactX e y < (xRef : Rat) ↔ exactX e y - (xRef : Rat) < 0 := by
         rw [Rat.lt_iff_sub_pos, Rat.lt_iff_sub_pos (exactX e y - (xRef : Rat)) 0,
-            r_zero_sub, r_neg_sub]
+            rat_zero_sub, rat_neg_sub]
       have heq_sub : exactX e y = (xRef : Rat) ↔ exactX e y - (xRef : Rat) = 0 :=
         ⟨fun h => by rw [h, Rat.sub_self],
          fun h => by
            have h1 := congrArg (· + (xRef : Rat)) h
-           rwa [Rat.zero_add, r_sub_add_cancel] at h1⟩
+           rwa [Rat.zero_add, rat_sub_add_cancel] at h1⟩
       have hgt_sub : exactX e y > (xRef : Rat) ↔ exactX e y - (xRef : Rat) > 0 :=
         Rat.lt_iff_sub_pos (xRef : Rat) (exactX e y)
       exact ⟨hts.1.trans (hsign.1.symm.trans hlt_sub.symm),
@@ -319,7 +305,7 @@ private theorem exactXQ_diff_localMin (leftTop bot rightTop : Point64)
     rat_ne_zero_of_pos (Rat.intCast_pos.mpr (Int.sub_pos.mpr hL))
   have hdyR : ((bot.y - rightTop.y : Int) : Rat) ≠ 0 :=
     rat_ne_zero_of_pos (Rat.intCast_pos.mpr (Int.sub_pos.mpr hR))
-  rw [r_add_sub_add_left,
+  rw [rat_add_sub_add_left,
       r_div_sub_div hdyL hdyR]
   congr 1
   rw [Rat.mul_assoc (((leftTop.x - bot.x : Int) : Rat)),
@@ -330,7 +316,7 @@ private theorem exactXQ_diff_localMin (leftTop bot rightTop : Point64)
       Rat.mul_comm ((bot.y : Rat) - y) (((bot.y - leftTop.y : Int) : Rat)),
       ← Rat.mul_assoc (((rightTop.x - bot.x : Int) : Rat)),
       Rat.mul_comm (_ * _) ((bot.y : Rat) - y),
-      ← r_mul_sub]
+      ← rat_mul_sub]
   congr 1
   rw [← Rat.intCast_mul, ← Rat.intCast_mul, ← Rat.intCast_sub]
   apply congrArg (fun z : Int => (z : Rat))
@@ -478,7 +464,7 @@ private theorem r_interp_between (bx tx u1 u2 : Int) (hu1 : 0 ≤ u1) (hu2 : 0 �
         ← Rat.sub_eq_add_neg (tx : Rat) (bx : Rat), ← Rat.sub_eq_add_neg]
     have h1 : (tx : Rat) - (bx : Rat) = ((dx * dy : Int) : Rat) / (dy : Rat) := by
       rw [Rat.intCast_mul, Rat.mul_div_cancel hdyNe, Rat.intCast_sub]
-    rw [h1, Rat.div_def, Rat.div_def, ← r_sub_mul, ← Rat.intCast_sub, ← Rat.div_def]
+    rw [h1, Rat.div_def, Rat.div_def, ← rat_sub_mul, ← Rat.intCast_sub, ← Rat.div_def]
     dsimp only [dy]; rw [Int.mul_add, Int.add_comm (dx * u1), Int.add_sub_cancel]
   by_cases hle : bx ≤ tx
   · have hdx : 0 ≤ dx := Int.sub_nonneg.mpr hle
@@ -490,9 +476,9 @@ private theorem r_interp_between (bx tx u1 u2 : Int) (hu1 : 0 ≤ u1) (hu2 : 0 �
   · have hndx : 0 ≤ -dx := Int.neg_nonneg_of_nonpos (Int.le_of_lt (i_sub_neg (Int.not_le.mp hle)))
     rw [show min bx tx = tx from ite_eq_right hle, show max bx tx = bx from ite_eq_right hle]
     have hB2 : (bx : Rat) - ex = (((-dx) * u1 : Int) : Rat) / (dy : Rat) := by
-      rw [← r_neg_sub, hsubB, ← r_neg_div, ← Rat.intCast_neg, Int.neg_mul]
+      rw [← rat_neg_sub, hsubB, ← r_neg_div, ← Rat.intCast_neg, Int.neg_mul]
     have hT2 : ex - (tx : Rat) = (((-dx) * u2 : Int) : Rat) / (dy : Rat) := by
-      rw [← r_neg_sub, hsubT, ← r_neg_div, ← Rat.intCast_neg, Int.neg_mul]
+      rw [← rat_neg_sub, hsubT, ← r_neg_div, ← Rat.intCast_neg, Int.neg_mul]
     exact ⟨(Rat.le_iff_sub_nonneg _ _).mpr
              (by rw [hT2]; exact rat_div_nonneg (Int.mul_nonneg hndx hu2) hpos),
            (Rat.le_iff_sub_nonneg _ _).mpr
@@ -800,14 +786,14 @@ private theorem exactXQ_sub_exactX (e : ActiveEdge) (y : Int) (y' : Rat) :
       (((e.top.x - e.bot.x : Int) : Rat) / ((e.bot.y - e.top.y : Int) : Rat)) *
       ((y : Rat) - y') := by
   unfold exactXQ exactX; dsimp only
-  rw [r_add_sub_add_left, Rat.intCast_mul, Rat.intCast_sub (e.bot.y) y,
-      Rat.div_def, Rat.div_def, ← r_sub_mul, ← r_mul_sub,
+  rw [rat_add_sub_add_left, Rat.intCast_mul, Rat.intCast_sub (e.bot.y) y,
+      Rat.div_def, Rat.div_def, ← rat_sub_mul, ← rat_mul_sub,
       Rat.mul_assoc (((e.top.x - e.bot.x : Int) : Rat)),
       Rat.mul_comm ((e.bot.y : Rat) - y' - ((e.bot.y : Rat) - (y : Rat))),
       ← Rat.mul_assoc, ← Rat.div_def]
   congr 1
   rw [Rat.sub_eq_add_neg (e.bot.y : Rat) y', Rat.sub_eq_add_neg (e.bot.y : Rat) (y : Rat),
-      r_add_sub_add_left, Rat.sub_eq_add_neg, Rat.neg_neg, Rat.add_comm, ← Rat.sub_eq_add_neg]
+      rat_add_sub_add_left, Rat.sub_eq_add_neg, Rat.neg_neg, Rat.add_comm, ← Rat.sub_eq_add_neg]
 
 private theorem exactXQ_affine_eq_at_bot (a b : ActiveEdge) (y : Int)
     (heq : exactX a y = exactX b y) (y' : Rat) :
@@ -823,8 +809,8 @@ private theorem exactXQ_affine_eq_at_bot (a b : ActiveEdge) (y : Int)
         Rat.sub_eq_add_neg (exactXQ b y' + -exactX a y),
         Rat.neg_add, Rat.neg_neg, Rat.add_assoc (exactXQ b y'),
         Rat.add_left_comm (-exactX a y) (-exactXQ a y') (exactX a y),
-        r_neg_add, Rat.add_zero, ← Rat.sub_eq_add_neg]
-  rw [hsplit, exactXQ_sub_exactX b y y', exactXQ_sub_exactX a y y', ← r_sub_mul]
+        rat_neg_add_self, Rat.add_zero, ← Rat.sub_eq_add_neg]
+  rw [hsplit, exactXQ_sub_exactX b y y', exactXQ_sub_exactX a y y', ← rat_sub_mul]
 
 private theorem exactXQ_lt_all_below_of_one (a b : ActiveEdge) (y : Int) (y0 : Rat)
     (heq : exactX a y = exactX b y) (hy0 : y0 < (y : Rat))
@@ -844,9 +830,9 @@ private theorem exactXQ_lt_all_below_of_one (a b : ActiveEdge) (y : Int) (y0 : R
     · exact hlt
     · have hnp : 0 ≤ -m := by
         have h := (Rat.le_iff_sub_nonneg m 0).mp (Rat.not_lt.mp hlt)
-        rwa [r_zero_sub] at h
+        rwa [rat_zero_sub] at h
       have hmul := Rat.mul_nonneg hnp (Rat.le_of_lt hdy0)
-      rw [Rat.neg_mul, ← r_zero_sub, ← Rat.le_iff_sub_nonneg] at hmul
+      rw [Rat.neg_mul, ← rat_zero_sub, ← Rat.le_iff_sub_nonneg] at hmul
       exact False.elim (Rat.not_lt.mpr hmul hpos0)
   rw [Rat.lt_iff_sub_pos, hd']
   exact Rat.mul_pos hmPos ((Rat.lt_iff_sub_pos _ _).mp hy')

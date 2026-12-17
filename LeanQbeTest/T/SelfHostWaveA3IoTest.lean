@@ -8,6 +8,7 @@ import LeanQbe.T.LeanLCNF.Lower1Fast
 import LeanQbe.T.LeanLCNF.LcnfC0Io
 import LeanQbe.T.Native.Std3Guard
 import LeanQbeTest.T.SelfHostWaveA3IoKernels
+import LeanQbeTest.T.Common.ProcessUtil
 meta import Lean
 meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Amd64.Isa
@@ -19,6 +20,7 @@ meta import LeanQbe.T.LeanLCNF.Lower1Fast
 meta import LeanQbe.T.LeanLCNF.LcnfC0Io
 meta import LeanQbeTest.T.SelfHostWaveA1Kernels
 meta import LeanQbeTest.T.SelfHostWaveA3IoKernels
+meta import LeanQbeTest.T.Common.ProcessUtil
 
 /-!
 # Self-Hosting Wave A3 End-to-End `IO` Native Parity Suite (`SelfHostWaveA3IoTest`, SH-3)
@@ -52,6 +54,7 @@ open LeanQbe.T
 open LeanQbe.T.LeanLCNF
 open LeanQbeTest.T.SelfHostWaveA1Kernels
 open LeanQbeTest.T.SelfHostWaveA3IoKernels
+open LeanQbeTest.T.Common.ProcessUtil (runCmdChecked)
 
 /-! ## 1. Kernel `<= std3` Theorems on `rtC0IoMod` & SH-3 Primitives (`#assert_std3`) -/
 
@@ -214,16 +217,6 @@ private def compileTFlatParallelX64 (ffs : List TFlatFn) (fullOptAll : Bool := f
   let fnDirs := revChunks.reverse.flatten
   let tables := revTbls.reverse
   return if tables.isEmpty then fnDirs else fnDirs ++ emitTables x64Isa tables
-
-private def runCmdChecked (cmd : String) (args : Array String)
-    (extraEnv : Array (String × Option String) := #[]) : IO String := do
-  let out ← IO.Process.output { cmd, args, env := extraEnv }
-  if out.exitCode != 0 then
-    let argStr := String.intercalate " " args.toList
-    throw (IO.userError
-      (s!"command `{cmd} {argStr}` failed (rc={out.exitCode}):\n" ++
-       s!"stdout:\n{out.stdout}\nstderr:\n{out.stderr}"))
-  return out.stdout
 
 private def pickHostCC : IO String := do
   for cc in ["clang", "gcc", "cc"] do

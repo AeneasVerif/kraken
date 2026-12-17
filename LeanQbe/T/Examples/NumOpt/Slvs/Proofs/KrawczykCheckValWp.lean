@@ -21,6 +21,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 
 /-!
 # FrameCalc V2.8 WPs for `SLVS1` Wire Sizing & Validation (`KrawczykCheckValWp.lean`)
@@ -49,90 +50,18 @@ open LeanQbe.T.Examples.NumOpt.Slvs.Src.KrawczykCheck
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Specs
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers.Kit (ofInt32_ofBytes_toBytes4 u32_load_at_eq
+  wp_join1_pure)
 
 /-! ## 1. BitVec, Alignment, `array64` U32/U64 Load, & `f64` Predicate Helpers -/
 
-private theorem bv64_align8_eq {x : BitVec 64} (hx : x.toNat + 7 < 2 ^ 64) :
+public theorem bv64_align8_eq {x : BitVec 64} (hx : x.toNat + 7 < 2 ^ 64) :
     (x + 7#64) &&& ~~~7#64 = BitVec.ofNat 64 (slvs1Align8 x.toNat) := by
   have h1 := bv64_align8_toNat x (by unfold align8; omega)
   apply BitVec.eq_of_toNat_eq
   rw [h1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold slvs1Align8; omega)]
   rfl
-
-private theorem bv64_and_not3_eq_zero_iff (flags : BitVec 64) :
-    (flags &&& ~~~3#64 = 0#64) ↔ flags.toNat < 4 := by
-  have hsh : (flags &&& ~~~3#64) = (flags >>> (2 : Nat)) <<< (2 : Nat) := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_shiftLeft,
-      BitVec.getLsbD_ushiftRight, hi]
-    by_cases h2 : i < 2
-    · have : i = 0 ∨ i = 1 := by omega
-      rcases this with rfl | rfl
-      · simp [BitVec.getLsbD]
-      · simp [BitVec.getLsbD, show Nat.testBit 3 1 = true by decide]
-    · have h3 : (3#64 : BitVec 64).getLsbD i = false := by
-        have hlt : 3 < 2 ^ i := by
-          have := Nat.pow_le_pow_right (by decide : 1 ≤ 2) (show 2 ≤ i by omega); omega
-        simp [BitVec.getLsbD, show (3#64 : BitVec 64).toNat = 3 from rfl,
-          Nat.testBit_lt_two_pow hlt]
-      simp only [h3, h2, decide_false, decide_true, Bool.not_false, Bool.and_true, Bool.true_and]
-      congr 1; omega
-  have htn : (flags &&& ~~~3#64).toNat = (flags.toNat / 4) * 4 := by
-    rw [hsh, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, Nat.shiftLeft_eq,
-      Nat.shiftRight_eq_div_pow, show (2 : Nat) ^ 2 = 4 from rfl,
-      Nat.mod_eq_of_lt (by have := flags.isLt; omega)]
-  constructor
-  · intro h; have := congrArg BitVec.toNat h; rw [htn] at this
-    change (flags.toNat / 4) * 4 = 0 at this; omega
-  · intro h; apply BitVec.eq_of_toNat_eq; rw [htn]
-    change (flags.toNat / 4) * 4 = 0; omega
-
-private theorem bv64_and1_ne_zero_iff (flags : BitVec 64) :
-    (flags &&& 1#64 ≠ 0#64) ↔ flags.toNat % 2 = 1 := by
-  have h1 : (flags &&& 1#64).toNat = flags.toNat % 2 := by
-    rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 by decide,
-      Nat.and_two_pow_sub_one_eq_mod]
-  constructor
-  · intro hne
-    have : (flags &&& 1#64).toNat ≠ 0 := fun h0 => hne (BitVec.eq_of_toNat_eq h0)
-    omega
-  · intro hmod heq
-    have := congrArg BitVec.toNat heq
-    change (flags &&& 1#64).toNat = 0 at this; omega
-
-private theorem bv64_and2_ne_zero_iff (flags : BitVec 64) :
-    (flags &&& 2#64 ≠ 0#64) ↔ (flags.toNat / 2) % 2 = 1 := by
-  have h2 : (flags &&& 2#64).toNat = ((flags.toNat / 2) % 2) * 2 := by
-    have htest : (flags &&& 2#64) = ((flags >>> (1 : Nat)) &&& 1#64) <<< (1 : Nat) := by
-      apply BitVec.eq_of_getLsbD_eq; intro i hi
-      simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight]
-      cases i with
-      | zero => simp [BitVec.getLsbD]
-      | succ j =>
-        cases j with
-        | zero => simp [BitVec.getLsbD, show Nat.testBit 2 1 = true by decide]
-        | succ k =>
-          have hlt2 : 2 < 2 ^ (k + 2) := by
-            have := Nat.pow_le_pow_right (by decide : 1 ≤ 2) (show 2 ≤ k + 2 by omega); omega
-          have hlt1 : 1 < 2 ^ (k + 1) := by
-            have := Nat.pow_le_pow_right (by decide : 1 ≤ 2) (show 1 ≤ k + 1 by omega); omega
-          simp [BitVec.getLsbD, show (2#64 : BitVec 64).toNat = 2 from rfl,
-            show (1#64 : BitVec 64).toNat = 1 from rfl,
-            Nat.testBit_lt_two_pow hlt2, Nat.testBit_lt_two_pow hlt1]
-    rw [htest, BitVec.toNat_shiftLeft, BitVec.toNat_and, BitVec.toNat_ushiftRight,
-      Nat.shiftRight_eq_div_pow, show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 by decide,
-      Nat.and_two_pow_sub_one_eq_mod, Nat.shiftLeft_eq]
-    have hlt : (flags.toNat / 2 ^ 1) % 2 ^ 1 * 2 ^ 1 < 2 ^ 64 := by
-      have : (flags.toNat / 2 ^ 1) % 2 ^ 1 < 2 := Nat.mod_lt _ (by decide)
-      omega
-    rw [Nat.mod_eq_of_lt hlt]
-  constructor
-  · intro hne
-    have : (flags &&& 2#64).toNat ≠ 0 := fun h0 => hne (BitVec.eq_of_toNat_eq h0)
-    omega
-  · intro hmod heq
-    have := congrArg BitVec.toNat heq
-    change (flags &&& 2#64).toNat = 0 at this; omega
 
 /-! ## 2. `slvs1_expected_bytes_wp` (`18`) & `slvs1_scratch_bytes_wp` (`19`) -/
 
@@ -272,36 +201,14 @@ private theorem checkHeader_bounds {ws : List (BitVec 64)} (hhdr : slvs1CheckHea
     split at hRaw <;> (try split at hRaw) <;> (try split at hRaw) <;> omega
   exact ⟨hH.1, hH.2.1, hH.2.2.1, hH.2.2.2.1, hH.2.2.2.2.1, hH.2.2.2.2.2.1, hlenEq, hRaw, hwsLt⟩
 
-private theorem bv32_zext64_ofNat {n : Nat} (hn : n < 2 ^ 32) :
-    BitVec.setWidth 64 (BitVec.ofNat 32 n) = BitVec.ofNat 64 n := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (by omega)]
-
-private theorem slvs1GetU32_lt_2_32 (ws : List (BitVec 64)) (w0 j : Nat) :
+public theorem slvs1GetU32_lt_2_32 (ws : List (BitVec 64)) (w0 j : Nat) :
     slvs1GetU32 ws w0 j < 2 ^ 32 := by
   unfold slvs1GetU32; dsimp only
   split
   · exact Nat.mod_lt _ (by decide)
   · have hlt := (ws.getD (w0 + j / 2) 0#64).isLt; omega
 
-private theorem ofInt32_ofBytes_toBytes4 (x : Int) :
-    BitVec.ofInt 32 (Int.ofBytes (Int.toBytes 4 x)) = BitVec.ofInt 32 x := by
-  have hmod : Int.toBytes 4 x = Int.toBytes 4 (BitVec.ofInt 32 x).toInt := by
-    have hbyte : ∀ (a b : Int), a % 256 = b % 256 → UInt8.ofInt a = UInt8.ofInt b := by
-      intro a b h
-      unfold UInt8.ofInt
-      congr 1; omega
-    have hdiv : (BitVec.ofInt 32 x).toInt % (2 ^ 32 : Int) = x % (2 ^ 32 : Int) := by
-      rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofInt]
-      have hlt : (x % ((2 ^ 32 : Nat) : Int)).toNat < 2 ^ 32 := by omega
-      split <;> omega
-    simp only [Int.toBytes, List.cons.injEq, and_true]
-    refine ⟨hbyte _ _ (by omega), hbyte _ _ (by omega), hbyte _ _ (by omega), hbyte _ _ (by omega)⟩
-  rw [hmod]
-  simpa using BitVec.ofInt_ofBytes_toBytes 32 4 rfl (BitVec.ofInt 32 x)
-
-private theorem ofInt_take4_toBytes8 (w : BitVec 64) :
+public theorem ofInt_take4_toBytes8 (w : BitVec 64) :
     BitVec.ofInt 32 (Int.ofBytes (List.take 4 (Int.toBytes 8 w.toInt))) =
       BitVec.ofNat 32 (w.toNat % 2 ^ 32) := by
   have htk : List.take 4 (Int.toBytes 8 w.toInt) = Int.toBytes 4 w.toInt := rfl
@@ -311,7 +218,7 @@ private theorem ofInt_take4_toBytes8 (w : BitVec 64) :
   have hlt := w.isLt
   split <;> omega
 
-private theorem ofInt_drop4_toBytes8 (w : BitVec 64) :
+public theorem ofInt_drop4_toBytes8 (w : BitVec 64) :
     BitVec.ofInt 32 (Int.ofBytes (List.take 4 (List.drop 4 (Int.toBytes 8 w.toInt)))) =
       BitVec.ofNat 32 (w.toNat / 2 ^ 32) := by
   have hdr : List.take 4 (List.drop 4 (Int.toBytes 8 w.toInt)) =
@@ -322,14 +229,14 @@ private theorem ofInt_drop4_toBytes8 (w : BitVec 64) :
   have hlt := w.isLt
   split <;> omega
 
-private theorem slvs1GetU32_of_getElem_even {ws : List (BitVec 64)} {k : Nat} (hk : k < ws.length) :
+public theorem slvs1GetU32_of_getElem_even {ws : List (BitVec 64)} {k : Nat} (hk : k < ws.length) :
     (ws[k]'hk).toNat % 2 ^ 32 = slvs1GetU32 ws 0 (2 * k) := by
   unfold slvs1GetU32
   have hget : ws.getD k 0#64 = ws[k]'hk := by simp [List.getD, hk]
   simp only [Nat.zero_add, show (2 * k) / 2 = k by omega, show (2 * k) % 2 = 0 by omega,
     beq_self_eq_true, ↓reduceIte, hget]
 
-private theorem slvs1GetU32_of_getElem_odd {ws : List (BitVec 64)} {k : Nat} (hk : k < ws.length) :
+public theorem slvs1GetU32_of_getElem_odd {ws : List (BitVec 64)} {k : Nat} (hk : k < ws.length) :
     (ws[k]'hk).toNat / 2 ^ 32 = slvs1GetU32 ws 0 (2 * k + 1) := by
   unfold slvs1GetU32
   have hget : ws.getD k 0#64 = ws[k]'hk := by simp [List.getD, hk]
@@ -338,27 +245,8 @@ private theorem slvs1GetU32_of_getElem_odd {ws : List (BitVec 64)} {k : Nat} (hk
 
 /-- Unified reduction of FrameCalc's automatic `i32` sub-word read from `array64 inPtr ws`
 at byte offset `off = 8 * w0 + 4 * j` directly to `BitVec.ofNat 32 (slvs1GetU32 ws w0 j)`. -/
-private theorem u32_load_at_eq {ws : List (BitVec 64)} {w0 j off : Nat}
-    (hoff : off = 8 * w0 + 4 * j) (hw : 8 * (off / 8) / 8 < ws.length) :
-    BitVec.ofInt 32 (Int.ofBytes (List.take 4 (List.drop (off - 8 * (off / 8))
-      (Int.toBytes 8 (ws[8 * (off / 8) / 8]'hw).toInt)))) =
-      BitVec.ofNat 32 (slvs1GetU32 ws w0 j) := by
-  subst hoff
-  have hdiv : (8 * w0 + 4 * j) / 8 = w0 + j / 2 := by omega
-  have hidx : 8 * ((8 * w0 + 4 * j) / 8) / 8 = w0 + j / 2 := by omega
-  have hw' : w0 + j / 2 < ws.length := by omega
-  have hget : ws[8 * ((8 * w0 + 4 * j) / 8) / 8]'hw = ws[w0 + j / 2]'hw' := by
-    congr 1
-  rw [hget]
-  rcases Nat.mod_two_eq_zero_or_one j with hev | hodd
-  · have hrem : 8 * w0 + 4 * j - 8 * ((8 * w0 + 4 * j) / 8) = 0 := by omega
-    rw [hrem, List.drop_zero, ofInt_take4_toBytes8, slvs1GetU32_of_getElem_even hw',
-      show 2 * (w0 + j / 2) = 2 * w0 + j by omega, ← slvs1GetU32_add_word]
-  · have hrem : 8 * w0 + 4 * j - 8 * ((8 * w0 + 4 * j) / 8) = 4 := by omega
-    rw [hrem, ofInt_drop4_toBytes8, slvs1GetU32_of_getElem_odd hw',
-      show 2 * (w0 + j / 2) + 1 = 2 * w0 + j by omega, ← slvs1GetU32_add_word]
 
-private theorem f64BitsIsFinite_of_bv_lt {u : BitVec 64}
+public theorem f64BitsIsFinite_of_bv_lt {u : BitVec 64}
     (h : ((u >>> 52#64) &&& 2047#64).toNat < 2047) : f64BitsIsFinite u = true := by
   unfold f64BitsIsFinite f64ExpBits
   have hsh : (u >>> 52#64) = (u >>> (52 : Nat)) := rfl
@@ -366,11 +254,11 @@ private theorem f64BitsIsFinite_of_bv_lt {u : BitVec 64}
   change decide (((u >>> (52 : Nat)) &&& 0x7FF#64).toNat < 2047) = true
   exact decide_eq_true h
 
-private theorem slvs1F64IsZero_of_bv {u : BitVec 64}
+public theorem slvs1F64IsZero_of_bv {u : BitVec 64}
     (h : u &&& 0x7FFFFFFFFFFFFFFF#64 = 0#64) : slvs1F64IsZero u = true := by
   unfold slvs1F64IsZero; exact beq_iff_eq.mpr h
 
-private theorem slvs1F64IsNonneg_of_bv {u : BitVec 64}
+public theorem slvs1F64IsNonneg_of_bv {u : BitVec 64}
     (hf : ((u >>> 52#64) &&& 2047#64).toNat < 2047)
     (hnn : u &&& 0x7FFFFFFFFFFFFFFF#64 = 0#64 ∨ u >>> 63#64 = 0#64) :
     slvs1F64IsNonneg u = true := by
@@ -381,7 +269,7 @@ private theorem slvs1F64IsNonneg_of_bv {u : BitVec 64}
   · exact Or.inl (beq_iff_eq.mpr h0)
   · exact Or.inr (beq_iff_eq.mpr hs)
 
-private theorem slvs1F64IsPos_of_bv {u : BitVec 64}
+public theorem slvs1F64IsPos_of_bv {u : BitVec 64}
     (hf : ((u >>> 52#64) &&& 2047#64).toNat < 2047)
     (hs : u >>> 63#64 = 0#64) (hne : u ≠ 0#64) :
     slvs1F64IsPos u = true := by
@@ -389,25 +277,7 @@ private theorem slvs1F64IsPos_of_bv {u : BitVec 64}
   rw [Bool.and_eq_true, Bool.and_eq_true]
   exact ⟨⟨f64BitsIsFinite_of_bv_lt hf, beq_iff_eq.mpr hs⟩, bne_iff_ne.mpr hne⟩
 
-private theorem wp_join1_pure {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {bodies : Tup Cont [[t]] → Blocks Val Cont rs [[t]]}
-    {entry : Tup Cont [[t]] → Expr Val Cont rs} (v : Val t)
-    (hbody : ∀ J : Cont [t], wp Γ Q X (Blocks.get (bodies (J, ())) .here (v, ())) m)
-    (hentry : ∀ J : Cont [t], J (v, ()) m → wp Γ Q X (entry (J, ())) m) :
-    wp Γ Q X (.group (sig := [[t]]) bodies entry) m :=
-  wp_join_state_pure (α := Unit) (proj := fun _ => (v, ())) (Inv := fun _ => True)
-    (fun J _ _ => hbody J) (fun J hJ => hentry J (hJ () trivial))
-
-private theorem allFin_of_forall {n : Nat} (p : Fin n → Bool)
-    (h : ∀ i : Fin n, p i = true) : (List.finRange n).all p = true :=
-  List.all_eq_true.mpr fun i _ => h i
-
 /-! ## 4. Shared Validation Helpers & `slvs1_validate_dag_wp` (`20`) -/
-
-private theorem bv64_step1_toNat {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1).toNat = x.toNat + 1 := by
-  change (x + 1#64).toNat = x.toNat + 1
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
 
 private theorem checkHeader_wordLen {ws : List (BitVec 64)} (hhdr : slvs1CheckHeader ws = true) :
     let flags := slvs1GetU32 ws 0 2
@@ -437,20 +307,7 @@ private theorem checkHeader_wordLen {ws : List (BitVec 64)} (hhdr : slvs1CheckHe
     by_cases hg : slvs1GetU32 ws 0 7 > 0 <;> simp only [hg, ↓reduceIte] at hRaw ⊢ <;> omega
   · simp only [hro, hbg, Bool.false_eq_true, ↓reduceIte] at hRaw ⊢; omega
 
-private theorem bv64_dag_off0 (nn nc al8 nv me : Nat) :
-    (64 : BitVec 64) + 16 * BitVec.ofNat 64 nn + 8 * BitVec.ofNat 64 nc +
-      2 * BitVec.ofNat 64 (al8 * 8) + 8 * BitVec.ofNat 64 nv + 8 * BitVec.ofNat 64 me =
-      BitVec.ofNat 64 (8 * (8 + 2 * nn + nc + 2 * al8 + nv + me)) := by
-  apply BitVec.eq_of_toNat_eq; c0_grind
-
-private theorem bv64_dag_off1 (nn nc al8 nv me : Nat) :
-    (64 : BitVec 64) + 16 * BitVec.ofNat 64 nn + 8 * BitVec.ofNat 64 nc +
-      2 * BitVec.ofNat 64 (al8 * 8) + 8 * BitVec.ofNat 64 nv + 8 * BitVec.ofNat 64 me +
-      8 * BitVec.ofNat 64 me * BitVec.ofNat 64 me =
-      BitVec.ofNat 64 (8 * (8 + 2 * nn + nc + 2 * al8 + nv + me + me * me)) := by
-  apply BitVec.eq_of_toNat_eq; c0_grind
-
-private theorem validate_dag_offG_eq {nVars mEqs nNodes nConsts : Nat}
+public theorem validate_dag_offG_eq {nVars mEqs nNodes nConsts : Nat}
     (hMM : mEqs ≤ 2048) :
     let base : BitVec 64 :=
       64 + 16 * BitVec.ofNat 64 nNodes + 8 * BitVec.ofNat 64 nConsts +
@@ -469,8 +326,8 @@ private theorem validate_dag_offG_eq {nVars mEqs nNodes nConsts : Nat}
     have h := bv64_align8_eq (x := (4 : BitVec 64) * BitVec.ofNat 64 mEqs) (by omega)
     rw [hm4, ← slvs1Align8_div8_mul8 (4 * mEqs)] at h; exact h
   dsimp only [base, wBase]; rw [halM]
-  exact ⟨bv64_dag_off0 nNodes nConsts (slvs1Align8 (4 * mEqs) / 8) nVars mEqs,
-    bv64_dag_off1 nNodes nConsts (slvs1Align8 (4 * mEqs) / 8) nVars mEqs⟩
+  exact ⟨bv64_guard_off0 nNodes nConsts (slvs1Align8 (4 * mEqs) / 8) nVars mEqs,
+    bv64_guard_off1 nNodes nConsts (slvs1Align8 (4 * mEqs) / 8) nVars mEqs⟩
 
 private theorem checkNodeWord_of_branches {ws : List (BitVec 64)} {nVars nConsts i : Nat}
     (hpad : slvs1GetU32 ws 8 (4 * i + 3) = 0)
@@ -499,18 +356,8 @@ private theorem checkNodeWord_of_branches {ws : List (BitVec 64)} {nVars nConsts
       · rw [ite_eq_left hc6]; exact decide_eq_true (h6 hc6)
       · rw [ite_eq_right hc6]; exact decide_eq_true (hbin hc0 hc1 hc6)
 
-private theorem bv32_ofNat_eq_zero {n : Nat} (hn : n < 2 ^ 32) (h : BitVec.ofNat 32 n = 0) :
-    n = 0 := by
-  have h2 := congrArg BitVec.toNat h
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn] at h2; exact h2
-
 private theorem bv32_ofNat_eq_one {n : Nat} (hn : n < 2 ^ 32) (h : BitVec.ofNat 32 n = 1) :
     n = 1 := by
-  have h2 := congrArg BitVec.toNat h
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn] at h2; exact h2
-
-private theorem bv64_ofNat_eq_zero {n : Nat} (hn : n < 2 ^ 64) (h : BitVec.ofNat 64 n = 0) :
-    n = 0 := by
   have h2 := congrArg BitVec.toNat h
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn] at h2; exact h2
 
@@ -582,91 +429,6 @@ private theorem checkNodeWord_bin {ws : List (BitVec 64)} {nVars nConsts i : Nat
     (fun h => absurd (by rw [h]; rfl) hn1)
     (fun h => absurd h hlt6)
     (fun _ _ _ => ⟨by omega, by omega⟩)
-
-private theorem bv64_node_offs (i : BitVec 64) (hi : i.toNat < 65536) :
-    (64#64 + 16#64 * i).toNat = 8 * 8 + 4 * (4 * i.toNat) ∧
-    (64#64 + 16#64 * i + 4#64).toNat = 8 * 8 + 4 * (4 * i.toNat + 1) ∧
-    (64#64 + 16#64 * i + 8#64).toNat = 8 * 8 + 4 * (4 * i.toNat + 2) ∧
-    (64#64 + 16#64 * i + 12#64).toNat = 8 * 8 + 4 * (4 * i.toNat + 3) := by
-  have h0 : (64#64 + 16#64 * i).toNat = 8 * 8 + 4 * (4 * i.toNat) := by
-    rw [BitVec.toNat_add, BitVec.toNat_mul, show (64#64 : BitVec 64).toNat = 64 from rfl,
-      show (16#64 : BitVec 64).toNat = 16 from rfl,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-  refine ⟨h0, ?_, ?_, ?_⟩
-  · rw [BitVec.toNat_add, h0, show (4#64 : BitVec 64).toNat = 4 from rfl,
-      Nat.mod_eq_of_lt (by omega)]; omega
-  · rw [BitVec.toNat_add, h0, show (8#64 : BitVec 64).toNat = 8 from rfl,
-      Nat.mod_eq_of_lt (by omega)]; omega
-  · rw [BitVec.toNat_add, h0, show (12#64 : BitVec 64).toNat = 12 from rfl,
-      Nat.mod_eq_of_lt (by omega)]; omega
-
-private theorem bv64_const_idx_eq {nNodes : Nat} {k : BitVec 64}
-    (hN : nNodes ≤ 65536) (hk : k.toNat < 65536) :
-    (64 + 16 % 2 ^ 64 * (nNodes % 2 ^ 64) + 8 % 2 ^ 64 * k.toNat) % 2 ^ 64 / 8 =
-      8 + 2 * nNodes + k.toNat := by
-  rw [Nat.mod_eq_of_lt (by omega : 16 < 2 ^ 64), Nat.mod_eq_of_lt (by omega : nNodes < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : 8 < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]; omega
-
-private theorem bv64_eqRoot_off_eq {nNodes nConsts : Nat} {r : BitVec 64}
-    (hN : nNodes ≤ 65536) (hC : nConsts ≤ 65536) (hr : r.toNat < 2048) :
-    (64#64 + 16#64 * BitVec.ofNat 64 nNodes + 8#64 * BitVec.ofNat 64 nConsts + 4#64 * r).toNat =
-      8 * (8 + 2 * nNodes + nConsts) + 4 * r.toNat := by
-  simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat,
-    show (64#64 : BitVec 64).toNat = 64 from rfl, show (16#64 : BitVec 64).toNat = 16 from rfl,
-    show (8#64 : BitVec 64).toNat = 8 from rfl, show (4#64 : BitVec 64).toNat = 4 from rfl]
-  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  omega
-
-private theorem bv64_guard_ptr_eq (inPtr : BitVec 64) {wG nVars : Nat} {g : BitVec 64}
-    (hnv : nVars ≤ wG) (hwG : wG < 2 ^ 56) (hg : g.toNat < 2048) :
-    inPtr + (BitVec.ofNat 64 (8 * (wG - nVars)) + 8#64 * BitVec.ofNat 64 nVars + 4#64 * g) +
-      0#64 * 4#64 = inPtr + BitVec.ofNat 64 (8 * wG + 4 * g.toNat) := by
-  rw [show (0#64 : BitVec 64) * 4#64 = 0#64 by decide, BitVec.add_zero]
-  congr 1; apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat,
-    show (8#64 : BitVec 64).toNat = 8 from rfl, show (4#64 : BitVec 64).toNat = 4 from rfl]
-  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega)]
-  omega
-
-private theorem flags_resOnly_one {flags : Nat} (hf : flags < 4)
-    (hne : BitVec.ofNat 64 flags &&& 1#64 ≠ 0#64) :
-    (1#64 : BitVec 64) = (if flags % 2 == 1 then 1#64 else 0#64) := by
-  rcases (show flags = 0 ∨ flags = 1 ∨ flags = 2 ∨ flags = 3 by omega) with rfl | rfl | rfl | rfl
-  · exact absurd rfl hne
-  · rfl
-  · exact absurd rfl hne
-  · rfl
-
-private theorem flags_resOnly_zero {flags : Nat} (hf : flags < 4)
-    (heq : BitVec.ofNat 64 flags &&& 1#64 = 0#64) :
-    (0#64 : BitVec 64) = (if flags % 2 == 1 then 1#64 else 0#64) := by
-  rcases (show flags = 0 ∨ flags = 1 ∨ flags = 2 ∨ flags = 3 by omega) with rfl | rfl | rfl | rfl
-  · rfl
-  · exact absurd heq (by decide)
-  · rfl
-  · exact absurd heq (by decide)
-
-private theorem flags_boxGdt_one {flags : Nat} (hf : flags < 4)
-    (hne : BitVec.ofNat 64 flags &&& 2#64 ≠ 0#64) :
-    (1#64 : BitVec 64) = (if (flags / 2) % 2 == 1 then 1#64 else 0#64) := by
-  rcases (show flags = 0 ∨ flags = 1 ∨ flags = 2 ∨ flags = 3 by omega) with rfl | rfl | rfl | rfl
-  · exact absurd rfl hne
-  · exact absurd rfl hne
-  · rfl
-  · rfl
-
-private theorem flags_boxGdt_zero {flags : Nat} (hf : flags < 4)
-    (heq : BitVec.ofNat 64 flags &&& 2#64 = 0#64) :
-    (0#64 : BitVec 64) = (if (flags / 2) % 2 == 1 then 1#64 else 0#64) := by
-  rcases (show flags = 0 ∨ flags = 1 ∨ flags = 2 ∨ flags = 3 by omega) with rfl | rfl | rfl | rfl
-  · rfl
-  · rfl
-  · exact absurd heq (by decide)
-  · exact absurd heq (by decide)
 
 public theorem slvs1_validate_dag_wp (Γ : Env) :
     ∀ xs m Q X, slvs1ValidateDagSpec xs m Q X →
@@ -776,7 +538,7 @@ public theorem slvs1_validate_dag_wp (Γ : Env) :
             apply wp_join_state_pure (α := Unit) (proj := fun _ => ())
               (Inv := fun _ => slvs1CheckNodeWord ws nVars nConsts i.toNat = true)
             · intro _ _ hCheck
-              have hi1 := bv64_step1_toNat (x := i) (by omega)
+              have hi1 := bv64_add1_toNat (x := i) (by omega)
               sym =>
                 fsteps_nogrp
                 · tactic => rw [hi1]; omega
@@ -829,12 +591,12 @@ public theorem slvs1_validate_dag_wp (Γ : Env) :
                 have hkLt : k.toNat < nConsts := by
                   have hlt : k.toNat < slvs1GetU32 ws 0 6 % 2 ^ 64 := by assumption
                   rw [Nat.mod_eq_of_lt (by omega)] at hlt; exact hlt
-                rw [bv64_step1_toNat (x := k) (by omega)]; omega
+                rw [bv64_add1_toNat (x := k) (by omega)]; omega
             · tactic =>
                 have hkLt : k.toNat < nConsts := by
                   have hlt : k.toNat < slvs1GetU32 ws 0 6 % 2 ^ 64 := by assumption
                   rw [Nat.mod_eq_of_lt (by omega)] at hlt; exact hlt
-                have hk1 := bv64_step1_toNat (x := k) (by omega)
+                have hk1 := bv64_add1_toNat (x := k) (by omega)
                 have hIdx := bv64_const_idx_eq hNM (by omega : k.toNat < 65536)
                 have hFin : f64BitsIsFinite (ws.getD (8 + 2 * nNodes + k.toNat) 0#64) = true := by
                   have hget : ws.getD (8 + 2 * nNodes + k.toNat) 0#64 =
@@ -876,12 +638,12 @@ public theorem slvs1_validate_dag_wp (Γ : Env) :
                     have hrLt : r.toNat < mEqs := by
                       have hlt : r.toNat < slvs1GetU32 ws 0 4 % 2 ^ 64 := by assumption
                       rw [Nat.mod_eq_of_lt (by omega)] at hlt; exact hlt
-                    rw [bv64_step1_toNat (x := r) (by omega)]; omega
+                    rw [bv64_add1_toNat (x := r) (by omega)]; omega
                 · tactic =>
                     have hrLt : r.toNat < mEqs := by
                       have hlt : r.toNat < slvs1GetU32 ws 0 4 % 2 ^ 64 := by assumption
                       rw [Nat.mod_eq_of_lt (by omega)] at hlt; exact hlt
-                    have hr1 := bv64_step1_toNat (x := r) (by omega)
+                    have hr1 := bv64_add1_toNat (x := r) (by omega)
                     have hRootLt : slvs1GetU32 ws (8 + 2 * nNodes + nConsts) r.toNat < nNodes := by
                       rename_i ldR
                       have hOff := bv64_eqRoot_off_eq hNM hCM (by omega : r.toNat < 2048)
@@ -996,7 +758,7 @@ public theorem slvs1_validate_dag_wp (Γ : Env) :
                                     omega) hm
                               rw [← hPG] at hLG; clear hPG hLenG hOffG
                               have hGLt := slvs1GetU32_lt_2_32 ws wG g.toNat
-                              have hg1 := bv64_step1_toNat (x := g) (by omega)
+                              have hg1 := bv64_add1_toNat (x := g) (by omega)
                               generalize hgRoot : slvs1GetU32 ws wG g.toNat = gRoot at hLG hGLt
                               refine ⟨_, hLG, ?_⟩; clear hLG
                               sym =>
@@ -1040,7 +802,7 @@ public theorem slvs1_validate_dag_wp (Γ : Env) :
 
 /-! ## 5. `slvs1_validate_vars_wp` (`21`) -/
 
-private theorem wp_join0_mem {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem wp_join0_mem {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m m' : Mem 64} {bodies : Tup Cont [[]] → Blocks Val Cont rs [[]]}
     {entry : Tup Cont [[]] → Expr Val Cont rs}
     (hbody : ∀ J : Cont [], wp Γ Q X (Blocks.get (bodies (J, ())) .here ()) m')
@@ -1048,18 +810,6 @@ private theorem wp_join0_mem {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     wp Γ Q X (.group (sig := [[]]) bodies entry) m :=
   wp_join_state0 (α := Unit) (Inv := fun _ ml => ml = m')
     (fun J _ _ h => h ▸ hbody J) (fun J hJ => hentry J (hJ () m' rfl))
-
-private theorem ite_bv_eq_zero {b : Bool} (h : (if b then 1#64 else 0#64) = 0#64) :
-    b = false := by
-  cases b
-  · rfl
-  · exact absurd h (by decide)
-
-private theorem ite_bv_ne_zero {b : Bool} (h : ¬ (if b then 1#64 else 0#64) = 0#64) :
-    b = true := by
-  cases b
-  · exact absurd rfl h
-  · rfl
 
 private theorem v2f_ptr_eq (scrPtr : BitVec 64) {v : BitVec 64} :
     scrPtr + (160 + 4 * v) + 0 * 4 =
@@ -1123,30 +873,6 @@ private theorem v2f_store_step {inPtr scrPtr : BitVec 64} {ws : List (BitVec 64)
   obtain ⟨hok, hm'⟩ := store_array (t := i32) val (by decide) hi hm1
   exact ⟨hok, by fperm hm'⟩
 
-private theorem getD_set_self {α : Type} {xs : List α} {i : Nat} {v d : α} (hi : i < xs.length) :
-    (xs.set i v).getD i d = v := by
-  simp [List.getD, hi]
-
-private theorem getD_set_ne {α : Type} {xs : List α} {i j : Nat} {v d : α} (hne : j ≠ i) :
-    (xs.set i v).getD j d = xs.getD j d := by
-  by_cases hj : j < xs.length
-  · simp [List.getD, hj, List.getElem_set_ne (Ne.symm hne)]
-  · simp [List.getD, hj]
-
-private theorem bv32_ofNat_ne_max {c : Nat} (hc : c < 2048) :
-    BitVec.ofNat 32 c ≠ 0xFFFFFFFF#32 := by
-  intro h; have h2 := congrArg BitVec.toNat h
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h2
-  change c = 4294967295 at h2; omega
-
-private theorem bv64_setWidth32_eq (c : BitVec 64) :
-    BitVec.setWidth 32 c = BitVec.ofNat 32 c.toNat := by
-  apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-
-private theorem bv64_mul8_mm (m : Nat) :
-    (8#64 * BitVec.ofNat 64 m) * BitVec.ofNat 64 m = BitVec.ofNat 64 (8 * (m * m)) := by
-  apply BitVec.eq_of_toNat_eq; c0_grind
-
 private theorem validate_vars_wordBounds {ws : List (BitVec 64)}
     (hhdr : slvs1CheckHeader ws = true) :
     let flags := slvs1GetU32 ws 0 2
@@ -1170,7 +896,7 @@ private theorem validate_vars_wordBounds {ws : List (BitVec 64)}
   · simp only [hro, Bool.false_eq_true, ↓reduceIte] at hLenGe; omega
   · simp only [hbg, ↓reduceIte] at hLenGe; omega
 
-private theorem bv64_vars_al_eq {mEqs : Nat} (hMM : mEqs ≤ 2048) :
+public theorem bv64_vars_al_eq {mEqs : Nat} (hMM : mEqs ≤ 2048) :
     ((4 * BitVec.ofNat 64 mEqs + 7) &&& ~~~7) =
       BitVec.ofNat 64 ((slvs1Align8 (4 * mEqs) / 8) * 8) := by
   have hm4 : ((4 : BitVec 64) * BitVec.ofNat 64 mEqs).toNat = 4 * mEqs := by
@@ -1179,7 +905,7 @@ private theorem bv64_vars_al_eq {mEqs : Nat} (hMM : mEqs ≤ 2048) :
   have h := bv64_align8_eq (x := (4 : BitVec 64) * BitVec.ofNat 64 mEqs) (by omega)
   rw [hm4, ← slvs1Align8_div8_mul8 (4 * mEqs)] at h; exact h
 
-private theorem bv64_vars_offs (nn nc al8 nv me : Nat) (resOnly : Bool) :
+public theorem bv64_vars_offs (nn nc al8 nv me : Nat) (resOnly : Bool) :
     let wFree := 8 + 2 * nn + nc + al8
     let wXStar := wFree + al8
     let wBRad := wXStar + nv
@@ -1199,7 +925,7 @@ private theorem bv64_vars_offs (nn nc al8 nv me : Nat) (resOnly : Bool) :
     by apply BitVec.eq_of_toNat_eq; c0_grind, ?_⟩
   cases resOnly <;> (apply BitVec.eq_of_toNat_eq; c0_grind)
 
-private theorem validate_vars_baseVecs_of_parts {ws : List (BitVec 64)}
+public theorem validate_vars_baseVecs_of_parts {ws : List (BitVec 64)}
     {resOnly : Bool} {nVars mEqs wXStar : Nat}
     (hx : (List.finRange nVars).all (fun v => f64BitsIsFinite (ws.getD (wXStar + v.val) 0#64)) =
       true)
@@ -1214,7 +940,7 @@ private theorem validate_vars_baseVecs_of_parts {ws : List (BitVec 64)}
   · simp only [Bool.false_eq_true, ↓reduceIte, Bool.true_and]; exact hr rfl
   · simp only [↓reduceIte, Bool.true_and]
 
-private theorem validate_vars_gdt_of_forall {ws : List (BitVec 64)} {v2f : List (BitVec 32)}
+public theorem validate_vars_gdt_of_forall {ws : List (BitVec 64)} {v2f : List (BitVec 32)}
     {nVars mEqs wFree wXRad : Nat} (hMM : mEqs ≤ 2048)
     (hFreeLt : ∀ c : Fin mEqs, slvs1GetU32 ws wFree c.val < nVars)
     (hV2fFree : ∀ c : Fin mEqs,
@@ -1231,7 +957,7 @@ private theorem validate_vars_gdt_of_forall {ws : List (BitVec 64)} {v2f : List 
   apply (hAll ⟨slvs1GetU32 ws wFree c.val, hlt⟩).2
   rw [hV2fFree c]; exact bv32_ofNat_ne_max (by omega)
 
-private theorem validate_vars_loop2_step {ws : List (BitVec 64)} {v2f2 : List (BitVec 32)}
+public theorem validate_vars_loop2_step {ws : List (BitVec 64)} {v2f2 : List (BitVec 32)}
     {resOnly : Bool} {nVars mEqs wFree wBRad : Nat} {c : BitVec 64}
     (hcLt : c.toNat < mEqs) (hc1 : (c + 1).toNat = c.toNat + 1)
     (hIdxLt : slvs1GetU32 ws wFree c.toNat < nVars)
@@ -1289,7 +1015,7 @@ private theorem validate_vars_loop2_step {ws : List (BitVec 64)} {v2f2 : List (B
     · rw [hjeq, getD_set_self hIdxV2f, bv64_setWidth32_eq]
     · rw [getD_set_ne (hFresh j (by omega))]; exact hFree2 j (by omega)
 
-private theorem validate_vars_loop1_step {ws : List (BitVec 64)} {v2f1 : List (BitVec 32)}
+public theorem validate_vars_loop1_step {ws : List (BitVec 64)} {v2f1 : List (BitVec 32)}
     {nVars wXStar : Nat} {v : BitVec 64}
     (hvLt : v.toNat < nVars) (hvV2f : v.toNat < v2f1.length) (hv1 : (v + 1).toNat = v.toNat + 1)
     (hFinX : f64BitsIsFinite (ws.getD (wXStar + v.toNat) 0#64) = true)
@@ -1311,7 +1037,7 @@ private theorem validate_vars_loop1_step {ws : List (BitVec 64)} {v2f1 : List (B
     · rw [hjeq]; exact hFinX
     · exact hvXOk j (by omega)
 
-private theorem validate_vars_loop2_finish {ws : List (BitVec 64)} {v2f2 : List (BitVec 32)}
+public theorem validate_vars_loop2_finish {ws : List (BitVec 64)} {v2f2 : List (BitVec 32)}
     {resOnly : Bool} {nVars mEqs wFree wBRad cN : Nat} (hcEq : cN = mEqs)
     (hFLt : ∀ j : Fin mEqs, j.val < cN → slvs1GetU32 ws wFree j.val < nVars)
     (hFInj : ∀ j1 j2 : Fin mEqs, j1.val < cN → j2.val < cN →
@@ -1340,7 +1066,7 @@ private theorem validate_vars_loop2_finish {ws : List (BitVec 64)} {v2f2 : List 
     allFin_of_forall _ fun j => hBRadOk j (by omega),
     fun k hk hne => hFix2 k hk fun j _ => hne j, fun j => hFree2 j (by omega)⟩
 
-private theorem validate_vars_loop2_pre {ws : List (BitVec 64)} {v2f2 : List (BitVec 32)}
+public theorem validate_vars_loop2_pre {ws : List (BitVec 64)} {v2f2 : List (BitVec 32)}
     {nVars mEqs wFree : Nat} {c : BitVec 64} {idx : Nat}
     (hnv : nVars < 2 ^ 64) (hIdx32 : idx < 2 ^ 32)
     (hcIdxLt : ¬ nVars % 2 ^ 64 ≤ idx % 2 ^ 32 % 2 ^ 64)
@@ -1507,7 +1233,7 @@ public theorem slvs1_validate_vars_wp (Γ : Env) :
                       omega) hwsLt hm1'
                 generalize hxb : ws.getD (wXStar + v.toNat) 0#64 = xb at hLdX
                 refine ⟨_, hLdX, ?_⟩; clear hLdX
-                have hv1 := bv64_step1_toNat (x := v) (by omega)
+                have hv1 := bv64_add1_toNat (x := v) (by omega)
                 sym =>
                   fsteps_nogrp
                   · tactic => rw [hv1]; omega
@@ -1627,7 +1353,7 @@ public theorem slvs1_validate_vars_wp (Γ : Env) :
                                       (Or.inr (by assumption))
                             intro _ _ hRbOk
                             rw [← hrbEq] at hRbOk
-                            have hc1 := bv64_step1_toNat (x := c) (by omega)
+                            have hc1 := bv64_add1_toNat (x := c) (by omega)
                             sym =>
                               fsteps_nogrp
                               · tactic => rw [hc1]; omega
@@ -1681,7 +1407,7 @@ public theorem slvs1_validate_vars_wp (Γ : Env) :
                                       omega) hwsLt hm2
                                 generalize hrvEq : ws.getD (wRMat + p.toNat) 0#64 = rv at hLdR
                                 refine ⟨_, hLdR, ?_⟩; clear hLdR
-                                have hp1 := bv64_step1_toNat (x := p) (by omega)
+                                have hp1 := bv64_add1_toNat (x := p) (by omega)
                                 sym =>
                                   fsteps_nogrp
                                   · tactic => rw [hp1]; omega
@@ -1785,7 +1511,7 @@ public theorem slvs1_validate_vars_wp (Γ : Env) :
                                               exact hJz () fun hne => absurd (by assumption) hne
                                       intro _ _ hXrZ
                                       rw [← hxrEq] at hXrNN hXrZ
-                                      have hk1 := bv64_step1_toNat (x := k) (by omega)
+                                      have hk1 := bv64_add1_toNat (x := k) (by omega)
                                       sym =>
                                         fsteps_nogrp
                                         · tactic => rw [hk1]; omega

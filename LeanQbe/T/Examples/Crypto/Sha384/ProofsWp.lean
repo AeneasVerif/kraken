@@ -11,6 +11,8 @@ import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
 import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Examples.FastInterp.KitLemmas
+import LeanQbe.T.Examples.Crypto.ArithKit
+import LeanQbe.T.Examples.Crypto.WpKit
 
 /-!
 # Streaming, Composite, & Module-Level WP Proofs (`Sha384.ProofsWp`)
@@ -27,15 +29,11 @@ open LeanQbe.T LeanQbe.T.SemExt LeanQbe.T.ProofUtil LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.FastInterp LeanQbe.T.Examples.Crypto.Sha512
 open LeanQbe.T.Examples.Crypto.Sha512.Spec LeanQbe.T.Examples.Crypto.Sha384.Spec
 open Std.ExtHashMap
+open LeanQbe.T.Examples.Crypto.ArithKit (n_div_mul_eq n_sub_lt n_sub_mul_div)
+open LeanQbe.T.Examples.Crypto.WpKit (wp_jnz_var)
 
 /-! ### Streaming SHA-384 Context (`sha384_ctx_update` & `sha384_ctx_final`) -/
 private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem n_sub_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a := by
-  rw [Nat.sub_succ']; exact Nat.sub_lt (Nat.sub_pos_of_lt h) Nat.zero_lt_one
-private theorem n_sub_mul_div (a b : Nat) : a - b * (a / b) = a % b :=
-  Nat.sub_eq_of_eq_add' (Nat.div_add_mod a b).symm
-private theorem n_div_mul_eq {a b : Nat} (h : a % b = 0) : a = b * (a / b) := by
-  have hd := Nat.div_add_mod a b; rw [h, Nat.add_zero] at hd; exact hd.symm
 private theorem n_lt64_of61 {a : Nat} (h : a < 2 ^ 61) : a < 2 ^ 64 := Nat.lt_trans h (d_true rfl)
 
 private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -53,9 +51,6 @@ private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
     (hk : wp Γ Q X k (storeMem m t p v)) :
     wp Γ Q X (.store (t := t) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
 
-private theorem wp_jnz_var {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Bool} {e1 e2 : Expr Val Cont rs} (ht : c = true → wp Γ Q X e1 m)
-    (hf : c = false → wp Γ Q X e2 m) : wp Γ Q X (.jnz (Arg.var c) e1 e2) m := ⟨ht, hf⟩
 @[expose] public def sha384CtxUpdateSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
   fun (ctx, total, data, len, kptr, ()) m Q _ =>
     ∃ (acc sbs : List UInt8) (R : Mem 64 → Prop),

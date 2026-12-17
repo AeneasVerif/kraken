@@ -13,7 +13,10 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.MainCertMeta
 meta import LeanQbe.T.MainCertSegStaged
 meta import LeanQbe.T.Examples.NumOpt.Src.Spectral.SpectralCond
-meta import LeanQbe.T.Examples.NumOpt.Amd64.SpectralCond.Bounds
+meta import LeanQbe.T.Examples.NumOpt.Amd64.SpectralCond.Flat
+meta import LeanQbe.T.MainHints
+meta import LeanQbe.T.MainFlat
+meta import LeanQbe.T.InlinePlan
 
 /-!
 # Shared Boundary Literals for Parallel Staged `S6` (`bwen_spectral_build_banded_L`)
@@ -37,13 +40,25 @@ meta section
 
 open Lean Elab Command
 
+private def liveHintsSlice (plan : InlPlan) (a b : Nat) : List x64Isa.Hints :=
+  let inlMod :=
+    LeanQbe.T.Examples.NumOpt.Src.Spectral.bwenSpectralCondMod.inlinePlan plan
+  let hintsFn := spillHintsFn x64Isa
+  ((inlMod.fns.drop (18 + a)).take (b - a)).map fun f =>
+    let tf : TFlatFn := ⟨f.name, f.as, f.rs, reifyFunc f.body⟩
+    let ef := earlyOptFlat tf
+    let tf4 := midStagePreCrossFlat {} x64LegalTarget ef
+    let (mf, packed) :=
+      midStageSynthesizeCrossFlat {} x64LegalTarget (tflatSize tf4 ≥ 300) ef tf4
+    { hintsFn mf.toFn with crossData := packed }
+
 run_cmd do
   let ns ← getCurrNamespace
   let inlMod :=
     LeanQbe.T.Examples.NumOpt.Src.Spectral.bwenSpectralCondMod.inlinePlan spectralCondInlPlan
   let some fFn := (inlMod.fns.drop 38).head?
     | throwError "SpectralCond.S6Data: missing function 38"
-  let some h := hints13.head?
+  let some h := (liveHintsSlice spectralCondInlPlan 20 21).head?
     | throwError "SpectralCond.S6Data: missing hints13 head"
   let f : TFlatFn := ⟨fFn.name, fFn.as, fFn.rs, reifyFunc fFn.body⟩
   let ef := earlyOptFlat f

@@ -51,7 +51,6 @@ set_option genCtorIdx false
 public section
 
 namespace LeanQbe.T
-
 /-- Configuration parameters for `Func.zeroPeelWith`. -/
 structure ZeroPeelConfig where
   /-- Number of unrolled `i64` stores per wide-loop iteration (`0 < unrollN ≤ 64` enables
@@ -95,7 +94,6 @@ namespace ZeroPeel
 
 export TFlatShiftKit (shiftArgAbove tArgShift shiftTupAbove shiftTFlat shiftTBlocks
   shiftLabelsTFlat shiftLabelsTBlocks)
-
 /-- Bind an operand tuple evaluated at depth `d` via `.copy` instructions before `body`. -/
 @[expose] def letBindTup {rs : List Ty} {ts : List Ty} :
     Tup (Arg K) ts → Nat → TFlat rs → TFlat rs :=
@@ -104,7 +102,6 @@ export TFlatShiftKit (shiftArgAbove tArgShift shiftTupAbove shiftTFlat shiftTBlo
     (fun t _ xs d body =>
       .let_ (op1 (.copy t) (shiftArgAbove 0 d xs.1)) (letBindTup xs.2 (d + 1) body))
 termination_by structural ts
-
 /-- Replace label-`0` tail jumps in `k` (assuming `!hasGroup k`) with a 1-step inlined copy of
 `body` parameterized by `ts0`. -/
 @[expose]
@@ -131,13 +128,11 @@ def inlineJump0 {rs : List Ty} (body : TFlat rs) (ts0 : List Ty) (d : Nat) (tf :
 termination_by structural tf
 
 /-! ## Structural predicates & size/loop metrics -/
-
 /-- True iff an operand tuple contains at least one `.imm` operand. -/
 @[expose] def tupHasImm {ts : List Ty} : Tup (Arg K) ts → Bool :=
   List.casesOn (motive := fun s => Tup (Arg K) s → Bool) ts (fun _ => false) fun _ _ xs =>
     Arg.casesOn xs.1 (fun _ => tupHasImm xs.2) (fun _ => true)
 termination_by structural ts
-
 /-- True iff some label-`0` jump in `tf` passes at least one `.imm` operand. -/
 @[expose] def kJump0HasImm {rs : List Ty} (tf : TFlat rs) : Bool :=
   TFlat.casesOn (motive_1 := fun _ => Bool) tf
@@ -148,7 +143,6 @@ termination_by structural ts
     (fun _ t e => kJump0HasImm t || kJump0HasImm e) (fun j args => j == 0 && tupHasImm args)
     (fun _ => false) (fun _ _ _ => false) false (fun _ _ => false)
 termination_by structural tf
-
 /-- True iff `tf` contains any nested `.group` node outside nested block bodies. -/
 @[expose] def hasGroup {rs : List Ty} (tf : TFlat rs) : Bool :=
   TFlat.casesOn (motive_1 := fun _ => Bool) tf
@@ -159,7 +153,6 @@ termination_by structural tf
     (fun _ t e => hasGroup t || hasGroup e)
     (fun _ _ => false) (fun _ => false) (fun _ _ _ => false) false (fun _ _ => true)
 termination_by structural tf
-
 /-- Count occurrences of `.jump 0` in `tf` (without entering nested `.group`s). -/
 @[expose] def countJump0 {rs : List Ty} (tf : TFlat rs) : Nat :=
   TFlat.casesOn (motive_1 := fun _ => Nat) tf
@@ -182,7 +175,6 @@ mutual
     (fun _ t e => 1 + zpSize t + zpSize e) (fun _ _ => 1) (fun _ => 1) (fun _ _ _ => 1) 1
     (fun bodies k => 1 + zpSizeB bodies + zpSize k)
 termination_by structural tf
-
 /-- Block-list companion of `zpSize`. -/
 @[expose] def zpSizeB {rs : List Ty} {sig : List (List Ty)} (tb : TBlocks rs sig) : Nat :=
   TBlocks.casesOn (motive_2 := fun _ _ => Nat) tb 0 fun b bs => zpSize b + zpSizeB bs
@@ -200,7 +192,6 @@ mutual
     (fun _ t e => 1 + zpJnz t + zpJnz e) (fun _ _ => 0) (fun _ => 0) (fun _ _ _ => 0) 0
     (fun bodies k => zpJnzB bodies + zpJnz k)
 termination_by structural tf
-
 /-- Block-list companion of `zpJnz`. -/
 @[expose] def zpJnzB {rs : List Ty} {sig : List (List Ty)} (tb : TBlocks rs sig) : Nat :=
   TBlocks.casesOn (motive_2 := fun _ _ => Nat) tb 0 fun b bs => zpJnz b + zpJnzB bs
@@ -219,7 +210,6 @@ mutual
     (fun _ => 0) (fun _ _ _ => 0) 0
     (fun {sig} bodies k => zpJumpsB (l + sig.length) bodies + zpJumps (l + sig.length) k)
 termination_by structural tf
-
 /-- Block-list companion of `zpJumps`. -/
 @[expose] def zpJumpsB (l : Nat) {rs : List Ty} {sig : List (List Ty)} (tb : TBlocks rs sig) :
     Nat :=
@@ -242,7 +232,6 @@ mutual
           ((if zpJumps 0 b > 0 then 1 else 0) + zpLoops b + zpLoops k)
           fun b2 bs2 => zpLoops b + zpLoops b2 + zpLoopsB bs2 + zpLoops k)
 termination_by structural tf
-
 /-- Block-list companion of `zpLoops`. -/
 @[expose] def zpLoopsB {rs : List Ty} {sig : List (List Ty)} (tb : TBlocks rs sig) : Nat :=
   TBlocks.casesOn (motive_2 := fun _ _ => Nat) tb 0 fun b bs => zpLoops b + zpLoopsB bs
@@ -250,7 +239,6 @@ termination_by structural tb
 end
 
 /-! ## Constant-fill pattern matcher & wide-store builder -/
-
 /-- True iff `c` is a deterministic, total (UB-free) bitvector/pair/bool opcode whose
 weakest precondition unconditionally supplies its computed output tuple. -/
 @[expose] def isTotalPureOp {as rs : List Ty} (c : OpCode as rs) : Bool :=
@@ -267,7 +255,6 @@ inductive Sym64
   | cmpU (lt : Bool) (bound : Arg K i64)
   | other
   deriving Inhabited
-
 /-- Resolve an operand against symbolic loop-local stack `env` (`loopI` at `env.size`).
 Only `i64` variables become `.loopI` or `.outer`, ensuring outer operands preserve `i64` type. -/
 @[expose] def argToSym64 (env : Array Sym64) {t : Ty} (a : Arg K t) : Sym64 := Arg.casesOn a
@@ -281,13 +268,11 @@ Only `i64` variables become `.loopI` or `.outer`, ensuring outer operands preser
     (fun v => Ty.casesOn (motive := fun t => Val t → Sym64) t
         (fun _ => .other) (fun w x => if h : w = 64 then .const (h ▸ x) else .other)
         (fun _ _ => .other) (fun _ _ _ => .other) v)
-
 /-- Convert a loop-invariant symbolic value back to an `Arg K i64` in the `.group`-enclosing
 variable scope (index `0` at `.group` entry). -/
 @[expose] def symToOuterArg64 (s : Sym64) : Option (Arg K i64) :=
   Sym64.casesOn s none (fun idx0 => some (.var idx0)) (fun v => some (.imm v))
     (fun _ _ => none) (fun _ _ => none) (fun _ _ => none) none
-
 /-- Match `loopI` or `off + loopI` / `loopI + off` with loop-invariant `off`. -/
 @[expose] def matchOffLoop (s : Sym64) : Option (Option (Arg K i64)) :=
   Sym64.casesOn s (some none) (fun _ => none) (fun _ => none)
@@ -298,7 +283,6 @@ variable scope (index `0` at `.group` entry). -/
           (fun _ _ => none) (fun _ _ => none) (fun _ _ => none) none)
         (fun _ _ => none) (fun _ _ => none) (fun _ _ => none) none)
     (fun _ _ => none) (fun _ _ => none) none
-
 set_option backward.match.sparseCases true in
 /-- Match `base + (idx <<< sExpected)` (or `base + idx` when `sExpected = 0`, in either order). -/
 @[expose] def matchAddr (sExpected : Nat) : Sym64 → Option (Arg K i64 × Option (Arg K i64))
@@ -316,7 +300,6 @@ set_option backward.match.sparseCases true in
     | some r => some r
     | none => check y x
   | _ => none
-
 /-- Match `loopI + 1` or `1 + loopI`. -/
 @[expose] def matchInc1 (s : Sym64) : Bool :=
   let onOne (v : BitVec 64) (r : Bool) : Bool :=
@@ -353,9 +336,9 @@ set_option backward.match.sparseCases true in
     (fun t args =>
       if h : t = i64 then
         let (a, b, ()) := h ▸ args
-        some (match argToSym64 env b with
-          | .const v => .shlConst (argToSym64 env a) (v.toNat % 64)
-          | _ => .other)
+        some (Sym64.casesOn (argToSym64 env b) .other (fun _ => .other)
+          (fun v => .shlConst (argToSym64 env a) (v.toNat % 64))
+          (fun _ _ => .other) (fun _ _ => .other) (fun _ _ => .other) .other)
       else none)
     d2t d2t d2t d2t d3n d3n d1t d1n d1n d1n d1n d1n
     (fun o t _ _ args =>
@@ -380,13 +363,11 @@ set_option backward.match.sparseCases true in
     (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none)
     (fun _ _ _ => none) (fun _ _ => none) d1t
     op.args
-
 /-- Abstractly evaluate `op` to a list of `Sym64` values matching `ts.length`. -/
 @[expose] def evalSymOp (env : Array Sym64) {ts : List Ty} (op : Op K ts) : List Sym64 :=
   let fb := ts.map fun _ => .other
   List.casesOn ts fb fun _ rest =>
     List.casesOn rest (Option.casesOn (evalSymOp1 env op) fb fun s => [s]) fun _ _ => fb
-
 /-- Recognized constant-fill scalar loop specification. -/
 structure FillSpec where
   isLt : Bool
@@ -395,7 +376,6 @@ structure FillSpec where
   off? : Option (Arg K i64)
   shift : Nat
   fill64 : BitVec 64
-
 /-- Replicate a constant `i8`/`i16`/`i32`/`i64` fill scalar to a 64-bit word and return its
 element log2 byte size `shift ∈ {0, 1, 2, 3}`. -/
 @[expose] def splatVal64 : {t : Ty} → Val t → Option (Nat × BitVec 64)
@@ -413,7 +393,6 @@ element log2 byte size `shift ∈ {0, 1, 2, 3}`. -/
     some (2, x ||| (x <<< 32))
   | .bits 64, v => some (3, v)
   | _, _ => none
-
 /-- Verify that `k` executes only total pure `.let_` bindings and tail-jumps to label `0`
 with `loopI + 1`. -/
 @[expose] def checkJump0Inc1 {rs : List Ty} (env : Array Sym64) (tf : TFlat rs) : Bool :=
@@ -429,7 +408,6 @@ with `loopI + 1`. -/
       | _, _, _ => false)
     (fun _ => false) (fun _ _ _ => false) false (fun _ _ => false)
 termination_by structural tf
-
 /-- Recognize a total-pure `.let_` prefix ending in a constant fill `.store` followed by
 `checkJump0Inc1`. -/
 @[expose] def matchBodyTail {rs : List Ty} (env : Array Sym64) (isLt : Bool) (bound : Arg K i64)
@@ -449,7 +427,6 @@ termination_by structural tf
     (fun _ _ _ _ _ => none) (fun _ _ _ => none) (fun _ _ => none)
     (fun _ => none) (fun _ _ _ => none) none (fun _ _ => none)
 termination_by structural tf
-
 /-- Recognize a counted fill loop body: pure `.let_` header, `.jnz` on `i <u bound` or `i ≤u bound`,
 and a `matchBodyTail` true arm. -/
 @[expose] def matchFillBody {rs : List Ty} (env : Array Sym64) (tf : TFlat rs) : Option FillSpec :=
@@ -465,7 +442,6 @@ and a `matchBodyTail` true arm. -/
         (fun _ _ => none) (fun isLt bnd => matchBodyTail env isLt bnd t) none)
     (fun _ _ => none) (fun _ => none) (fun _ _ _ => none) none (fun _ _ => none)
 termination_by structural tf
-
 /-- Helper emitting the remaining sequential 64-bit stores after the first store. -/
 @[expose] def mkStoreChainGoRest {rs : List Ty} (fill64 : BitVec 64) (stepK : Nat) :
     Nat → Nat → Nat → TFlat rs
@@ -474,7 +450,6 @@ termination_by structural tf
   | m, r + 1, curIDepth => .let_ (op2 (.add i64) (.var (m - 1)) (.imm (BitVec.ofNat 64 (8 * m))))
       (.store (t := i64) (.imm fill64) (.var 0)
         (mkStoreChainGoRest fill64 stepK (m + 1) r (curIDepth + 1)))
-
 /-- Emit `n` sequential 64-bit stores from `basePtr` at `0, 8, ..., 8*(n-1)` given `basePtr` at var
 index `0` and `i` at `iDepth`, then jump back to label `0` with `i + stepK`. -/
 @[expose] def mkStoreChain {rs : List Ty} (fill64 : BitVec 64) (stepK : Nat) : Nat → Nat → TFlat rs
@@ -484,7 +459,6 @@ index `0` and `i` at `iDepth`, then jump back to label `0` with `i + stepK`. -/
         (.jump (ts := [i64]) 0 (.var 0, ())))
   | r + 2, iDepth =>
     .store (t := i64) (.imm fill64) (.var 0) (mkStoreChainGoRest fill64 stepK 1 (r + 1) iDepth)
-
 /-- Build the wide-loop body (`label 0` of inner `.group`, while `label 1` is the bottom-tested
 scalar tail loop and `label 2` is the shared exit join block), assuming `limit = bound - stepK`
 is at `.var 0` of the enclosing scope (`GOuter'`) and `spec.base` / `spec.off?` / `spec.bound`
@@ -526,7 +500,6 @@ mutual
     (fun _ _ => false) (fun _ => false) (fun _ _ _ => false) false
     (fun bs k => hasStoreB bs || hasStore k)
 termination_by structural tf
-
 /-- Block-list companion of `hasStore`. -/
 @[expose] def hasStoreB {rs : List Ty} {sig : List (List Ty)} (tb : TBlocks rs sig) : Bool :=
   TBlocks.casesOn (motive_2 := fun _ _ => Bool) tb false fun b bs => hasStore b || hasStoreB bs
@@ -549,7 +522,6 @@ inductive SymExt
   | cmpU32 (isLt : Bool) (bound : Arg K i32)
   | other
   deriving Inhabited
-
 /-- Resolve an operand against loop-local `env` (`loopI` of width `32`/`64` at `env.size`). -/
 @[expose] def argToSym (is32 : Bool) (env : Array SymExt) {t : Ty} (a : Arg K t) : SymExt :=
   Arg.casesOn a
@@ -568,25 +540,21 @@ inductive SymExt
           else if h : w = 32 then .const32 (h ▸ x)
           else .other)
         (fun _ _ => .other) (fun _ _ _ => .other) v)
-
 /-- Convert a loop-invariant symbolic value to an `Arg K i64` in `.group`-enclosing scope. -/
 @[expose] def symToOuterArg64Ext (s : SymExt) : Option (Arg K i64) :=
   SymExt.casesOn s none none (fun idx0 => some (.var idx0)) (fun _ => none)
     (fun v => some (.imm v)) (fun _ => none) (fun _ _ => none) (fun _ _ => none)
     (fun _ _ => none) (fun _ _ => none) (fun _ _ => none) none
-
 /-- Convert a loop-invariant symbolic value to an `Arg K i32` in `.group`-enclosing scope. -/
 @[expose] def symToOuterArg32 (s : SymExt) : Option (Arg K i32) :=
   SymExt.casesOn s none none (fun _ => none) (fun idx0 => some (.var idx0))
     (fun _ => none) (fun v => some (.imm v)) (fun _ _ => none) (fun _ _ => none)
     (fun _ _ => none) (fun _ _ => none) (fun _ _ => none) none
-
 /-- Match the widened 64-bit loop index (`loopZext64` when `is32`, `loopI` when `!is32`). -/
 @[expose] def isLoopIdx64 (is32 : Bool) (s : SymExt) : Bool :=
   SymExt.casesOn s (!is32) is32 (fun _ => false) (fun _ => false) (fun _ => false)
     (fun _ => false) (fun _ _ => false) (fun _ _ => false) (fun _ _ => false)
     (fun _ _ => false) (fun _ _ => false) false
-
 /-- Match `loopIdx64` or `off + loopIdx64` / `loopIdx64 + off` with loop-invariant `off`. -/
 @[expose] def matchOffLoopExt (is32 : Bool) (s : SymExt) : Option (Option (Arg K i64)) :=
   let fb := if isLoopIdx64 is32 s then some none else none
@@ -596,7 +564,6 @@ inductive SymExt
       else if isLoopIdx64 is32 b then (symToOuterArg64Ext a).map some
       else none)
     (fun _ _ => fb) (fun _ _ => fb) (fun _ _ => fb) (fun _ _ => fb) fb
-
 set_option backward.match.sparseCases true in
 /-- Match `base + (idx <<< sExpected)` (or `base + idx` when `sExpected = 0`). -/
 @[expose] def matchAddrExt (is32 : Bool) (sExpected : Nat) :
@@ -615,7 +582,6 @@ set_option backward.match.sparseCases true in
     | some r => some r
     | none => check y x
   | _ => none
-
 /-- Match `loopI + 1` or `1 + loopI` at the IV width (`i32` or `i64`). -/
 @[expose] def matchInc1Ext (is32 : Bool) (s : SymExt) : Bool :=
   let d1 : Nat → Bool := fun _ => false
@@ -671,9 +637,10 @@ set_option backward.match.sparseCases true in
     (fun t args =>
       if h : t = i64 then
         let (a, b, ()) := h ▸ args
-        some (match argToSym is32 env b with
-          | .const64 v => .shlConst64 (argToSym is32 env a) (v.toNat % 64)
-          | _ => .other)
+        some (SymExt.casesOn (argToSym is32 env b) .other .other (fun _ => .other) (fun _ => .other)
+          (fun v => .shlConst64 (argToSym is32 env a) (v.toNat % 64)) (fun _ => .other)
+          (fun _ _ => .other) (fun _ _ => .other) (fun _ _ => .other) (fun _ _ => .other)
+          (fun _ _ => .other) .other)
       else none)
     d2t d2t d2t d2t d3n d3n d1t d1n d1n d1n d1n d1n
     (fun o t _ _ args =>
@@ -704,9 +671,10 @@ set_option backward.match.sparseCases true in
     (fun m n args =>
       if hm : m = 32 then
         if n == 64 then
-          match argToSym is32 env (hm ▸ args).1 with
-          | .loopI => if is32 then some .loopZext64 else none
-          | _ => none
+          SymExt.casesOn (argToSym is32 env (hm ▸ args).1)
+            (if is32 then some .loopZext64 else none) none (fun _ => none) (fun _ => none)
+            (fun _ => none) (fun _ => none) (fun _ _ => none) (fun _ _ => none) (fun _ _ => none)
+            (fun _ _ => none) (fun _ _ => none) none
         else none
       else none)
     dExt dExt (fun _ _ => none) dAddc dAddc d2n d2n d2n d2n d2n d2n d2n d2n
@@ -718,14 +686,12 @@ set_option backward.match.sparseCases true in
     (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none)
     (fun _ _ _ => none) (fun _ _ => none) d1t
     op.args
-
 /-- Abstractly evaluate `op` to a list of `SymExt` values matching `ts.length`. -/
 @[expose] def evalSymOpExt (is32 : Bool) (env : Array SymExt) {ts : List Ty} (op : Op K ts) :
     List SymExt :=
   let fb := ts.map fun _ => .other
   List.casesOn ts fb fun _ rest =>
     List.casesOn rest (Option.casesOn (evalSymOp1Ext is32 env op) fb fun s => [s]) fun _ _ => fb
-
 /-- One contiguous constant-fill stream inside a loop body. -/
 structure StoreSpec where
   base : Arg K i64
@@ -738,8 +704,6 @@ set_option genCtorIdx true in
 inductive FillBound
   | b32 (isLt : Bool) (bnd : Arg K i32)
   | b64 (isLt : Bool) (bnd : Arg K i64)
-
-set_option backward.match.sparseCases true in
 /-- Verify pure `.let_` tail ending in `.jump 0 (loopI + 1)` at IV width `32`/`64`. -/
 @[expose] def checkJump0Inc1Ext (is32 : Bool) (env : Array SymExt) {rs : List Ty}
     (tf : TFlat rs) : Bool := TFlat.casesOn (motive_1 := fun _ => Bool) tf
@@ -755,7 +719,6 @@ set_option backward.match.sparseCases true in
       | _, _, _ => false)
     (fun _ => false) (fun _ _ _ => false) false (fun _ _ => false)
 termination_by structural tf
-
 /-- Match `1..8` constant-fill stores interleaved with pure `.let_`s
 ending in `checkJump0Inc1Ext`. -/
 @[expose]
@@ -779,7 +742,6 @@ def matchMultiBodyTail (is32 : Bool) (env : Array SymExt) (acc : List StoreSpec)
     (fun _ _ _ _ _ => none) (fun _ _ _ => none) (fun _ _ => none)
     (fun _ => none) (fun _ _ _ => none) none (fun _ _ => none)
 termination_by structural tf
-
 /-- Match a pure `.let_` prefix + `.jnz` on `i <u bnd` / `i ≤u bnd` + `matchMultiBodyTail`. -/
 @[expose] def matchMultiFillBody (is32 : Bool) (env : Array SymExt) {rs : List Ty}
     (tf : TFlat rs) : Option (FillBound × List StoreSpec) :=
@@ -802,7 +764,6 @@ termination_by structural tf
         none)
     (fun _ _ => none) (fun _ => none) (fun _ _ _ => none) none (fun _ _ => none)
 termination_by structural tf
-
 /-- Remaining sequential 64-bit stores continuing into `cont pushed`. -/
 @[expose] def mkSeqStoresGo {rs : List Ty} (fill64 : BitVec 64) :
     Nat → Nat → (Nat → TFlat rs) → TFlat rs
@@ -810,13 +771,11 @@ termination_by structural tf
   | m, r + 1, cont => .let_ (op2 (.add i64) (.var (m - 1)) (.imm (BitVec.ofNat 64 (8 * m))))
       (.store (t := i64) (.imm fill64) (.var 0)
         (mkSeqStoresGo fill64 (m + 1) r cont))
-
 /-- Emit `n64` sequential `i64` stores from `ptr0` at `.var 0`, then pass pushed depth to `cont`. -/
 @[expose] def mkSeqStores {rs : List Ty} (fill64 : BitVec 64) :
     Nat → (Nat → TFlat rs) → TFlat rs
   | 0, _ => .hlt
   | r + 1, cont => .store (t := i64) (.imm fill64) (.var 0) (mkSeqStoresGo fill64 1 r cont)
-
 /-- Emit sequential 64-bit store chains for every stream in `stores`, then jump to label `0`
 with `i + stepK`. -/
 @[expose] def emitWideStreams {rs : List Ty} (w stepK : Nat)
@@ -838,7 +797,6 @@ with `i + stepK`. -/
         .let_ (op2 (.add i64) (.var i64Depth) (tArgShift d off))
           (afterOff (d + 1) (iDepth + 1) (i64Depth + 1) (.var 0))
 termination_by structural rem
-
 /-- Wide-loop body for `w ∈ {32, 64}` and `1..8` constant-fill streams (`label 0` = wide,
 `label 1` = bottom-tested scalar tail, `label 2` = shared exit), assuming `limit = bound - stepK`
 is at `.var 0` of `GOuter'` and `bound` / `stores` are shifted into `GOuter'`. -/
@@ -856,7 +814,6 @@ is at `.var 0` of `GOuter'` and `bound` / `stores` are shifted into `GOuter'`. -
         (.jnz (.var 0)
           (.jump (ts := [.bits w]) 1 (.var 2, ()))
           (.jump (ts := [.bits w]) 2 (.var 2, ())))))
-
 /-- All unordered pairs `(x, y)` with `x` preceding `y` in `xs`. -/
 @[expose] def allIdxPairs {α : Type} (xs : List α) : List (α × α) :=
   List.casesOn xs [] fun x rest => rest.map (x, ·) ++ allIdxPairs rest
@@ -954,16 +911,10 @@ jumps to local label `0` or outer loop label `targetL` (with `loopI + 1`). -/
     (fun {ts} j args =>
       if j == 0 then true
       else if j == targetL then
-        List.casesOn (motive := fun s => Tup (Arg K) s → Bool) ts (fun _ => false)
-          (fun t rest => Ty.casesOn (motive := fun t => ∀ r, Tup (Arg K) (t :: r) → Bool) t
-              (fun _ _ => false)
-              (fun w rest' =>
-                List.casesOn (motive := fun s => Tup (Arg K) (.bits w :: s) → Bool) rest'
-                  (fun xs =>
-                    w == (if is32 then 32 else 64) && matchInc1Ext is32 (argToSym is32 env xs.1))
-                  (fun _ _ _ => false))
-              (fun _ _ _ => false) (fun _ _ _ _ => false) rest)
-          args
+        match ts, args with
+        | [.bits w], (nextArg, ()) =>
+          w == (if is32 then 32 else 64) && matchInc1Ext is32 (argToSym is32 env nextArg)
+        | _, _ => false
       else false)
     (fun _ => false) (fun _ _ _ => false) false (fun _ _ => false)
 termination_by structural tf
@@ -1037,19 +988,29 @@ end
     (fun _ _ => none) (fun _ => none) (fun _ _ _ => none) none (fun _ _ => none)
 termination_by structural tf
 
-set_option backward.match.sparseCases true in
 /-- Extract `header + trueArm` from a matched counted loop body, dropping the `.jnz` exit arm. -/
-@[expose] def stripJnzTrue {rs : List Ty} : TFlat rs → TFlat rs
-  | .let_ op k => .let_ op (stripJnzTrue k)
-  | .jnz _ t _ => t
-  | tf => tf
+@[expose] def stripJnzTrue {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+  TFlat.casesOn (motive_1 := fun _ => TFlat rs) tf
+    (fun op k => .let_ op (stripJnzTrue k))
+    (fun s k => .roAddr s k) (fun s k => .fnAddr s k) (fun t a k => .load t a k)
+    (fun v a k => .store v a k) (fun f _ bs a k h => .call f bs (hint := h) a k)
+    (fun tbl _ bs i a k => .callTable tbl bs i a k) (fun fn _ bs a k => .callInd fn bs a k)
+    (fun sz al ts b k => .stackalloc sz al ts b k) (fun _ t _ => t)
+    (fun j a => .jump j a) (fun vs => .ret vs) (fun f _ a => .exit f a) .hlt
+    (fun bs k => .group bs k)
+termination_by structural tf
 
-set_option backward.match.sparseCases true in
 /-- Extract `header + falseArm` from a matched counted loop body, keeping header pure lets. -/
-@[expose] def stripJnzFalse {rs : List Ty} : TFlat rs → TFlat rs
-  | .let_ op k => .let_ op (stripJnzFalse k)
-  | .jnz _ _ e => e
-  | tf => tf
+@[expose] def stripJnzFalse {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+  TFlat.casesOn (motive_1 := fun _ => TFlat rs) tf
+    (fun op k => .let_ op (stripJnzFalse k))
+    (fun s k => .roAddr s k) (fun s k => .fnAddr s k) (fun t a k => .load t a k)
+    (fun v a k => .store v a k) (fun f _ bs a k h => .call f bs (hint := h) a k)
+    (fun tbl _ bs i a k => .callTable tbl bs i a k) (fun fn _ bs a k => .callInd fn bs a k)
+    (fun sz al ts b k => .stackalloc sz al ts b k) (fun _ _ e => e)
+    (fun j a => .jump j a) (fun vs => .ret vs) (fun f _ a => .exit f a) .hlt
+    (fun bs k => .group bs k)
+termination_by structural tf
 
 mutual
 /-- Replace `jump targetL (nextArg, ())` across `tf` (including nested acyclic `.group`s) with
@@ -1148,6 +1109,38 @@ scalar tail body (`label 0` = loop self, `label 1` = shared exit join block). -/
         (.jump (ts := [.bits w]) 1 (tArgShift 1 initArg, ())))
   mkDoWhileTail w isLt bound body innerK
 
+/-- Extract source variable index of a `copy i32`/`copy i64` op (non-recursive helper for
+`isCopyLikeTail`). -/
+@[expose] def copyLikeIdx {ts : List Ty} (op : Op K ts) : Option Nat :=
+  let d1t : ∀ t, Tup (Arg K) [t] → Option Nat := fun _ _ => none
+  let d2t : ∀ t, Tup (Arg K) [t, t] → Option Nat := fun _ _ => none
+  let d1n : ∀ n, Tup (Arg K) [.bits n] → Option Nat := fun _ _ => none
+  let d2n : ∀ n, Tup (Arg K) [.bits n, .bits n] → Option Nat := fun _ _ => none
+  let d3n : ∀ n, Tup (Arg K) [.bits n, .bits n, .bits n] → Option Nat := fun _ _ => none
+  let d2ti : ∀ t, BitVec 8 → Tup (Arg K) [t, t] → Option Nat := fun _ _ _ => none
+  let dExt : ∀ m (_ : Nat), Tup (Arg K) [.bits m] → Option Nat := fun _ _ _ => none
+  let dAddc : ∀ n, Tup (Arg K) [.bits n, .bits n, .bool] → Option Nat := fun _ _ => none
+  OpCode.casesOn (motive := fun s _ _ => Tup (Arg K) s → Option Nat) op.code
+    (fun t args =>
+      if t == i32 || t == i64 then Arg.casesOn args.1 some (fun _ => none) else none)
+    d2t d2t d2t d1t d2t d2t d2t d1t (fun _ _ _ => none)
+    d2t d2t d2t d2t d2t d3n d3n d1t d1n d1n d1n d1n d1n
+    (fun _ _ _ _ _ => none) (fun _ _ => none) (fun _ _ _ _ => none) dExt dExt dExt
+    (fun _ _ => none) dAddc dAddc d2n d2n d2n d2n d2n d2n d2n d2n
+    d2n d2n (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ _ => none)
+    (fun _ _ _ => none) d2t d2ti d2ti (fun _ => none)
+    (fun _ => none) (fun _ => none) (fun _ _ _ => none) (fun _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ _ => none) (fun _ _ _ _ => none) d2ti (fun _ _ _ => none) d2t
+    d2t d2t d2t (fun _ _ => none) d1t d1t d1t (fun _ _ _ _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ => none) (fun _ _ => none) d1t op.args
+
+/-- Check whether `x : SymExt` is a `.const32`. -/
+@[expose] def isConst32Sym (x : SymExt) : Bool :=
+  SymExt.casesOn (motive := fun _ => Bool) x false false (fun _ => false) (fun _ => false)
+    (fun _ => false) (fun _ => true) (fun _ _ => false) (fun _ _ => false)
+    (fun _ _ => false) (fun _ _ => false) (fun _ _ => false) false
+
 /-- Check if `tf` is the true arm of a `CopyWiden`-eligible 1-IV `u32`/`u64` copy loop (`1..4`
 copy streams, plus optional constant `u32` poison store to `srcAddr` when single `u32` stream)
 ending in `jump 0 (loopI + 1)`. -/
@@ -1155,35 +1148,11 @@ ending in `jump 0 (loopI + 1)`. -/
     (loaded : Array (Option (Bool × Arg K i64 × Option (Arg K i64))))
     (nStreams : Nat) (singleU32Src? : Option (Arg K i64 × Option (Arg K i64)))
     (hasPoison : Bool) {rs : List Ty} (tf : TFlat rs) : Bool :=
-  let copyIdx {ts : List Ty} (op : Op K ts) : Option Nat :=
-    let d1t : ∀ t, Tup (Arg K) [t] → Option Nat := fun _ _ => none
-    let d2t : ∀ t, Tup (Arg K) [t, t] → Option Nat := fun _ _ => none
-    let d1n : ∀ n, Tup (Arg K) [.bits n] → Option Nat := fun _ _ => none
-    let d2n : ∀ n, Tup (Arg K) [.bits n, .bits n] → Option Nat := fun _ _ => none
-    let d3n : ∀ n, Tup (Arg K) [.bits n, .bits n, .bits n] → Option Nat := fun _ _ => none
-    let d2ti : ∀ t, BitVec 8 → Tup (Arg K) [t, t] → Option Nat := fun _ _ _ => none
-    let dExt : ∀ m (_ : Nat), Tup (Arg K) [.bits m] → Option Nat := fun _ _ _ => none
-    let dAddc : ∀ n, Tup (Arg K) [.bits n, .bits n, .bool] → Option Nat := fun _ _ => none
-    OpCode.casesOn (motive := fun s _ _ => Tup (Arg K) s → Option Nat) op.code
-      (fun t args =>
-        if t == i32 || t == i64 then Arg.casesOn args.1 some (fun _ => none) else none)
-      d2t d2t d2t d1t d2t d2t d2t d1t (fun _ _ _ => none)
-      d2t d2t d2t d2t d2t d3n d3n d1t d1n d1n d1n d1n d1n
-      (fun _ _ _ _ _ => none) (fun _ _ => none) (fun _ _ _ _ => none) dExt dExt dExt
-      (fun _ _ => none) dAddc dAddc d2n d2n d2n d2n d2n d2n d2n d2n
-      d2n d2n (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ _ => none)
-      (fun _ _ _ => none) d2t d2ti d2ti (fun _ => none)
-      (fun _ => none) (fun _ => none) (fun _ _ _ => none) (fun _ _ => none) (fun _ _ _ => none)
-      (fun _ _ _ _ => none) (fun _ _ _ _ => none) d2ti (fun _ _ _ => none) d2t
-      d2t d2t d2t (fun _ _ => none) d1t d1t d1t (fun _ _ _ _ _ => none) (fun _ _ _ => none)
-      (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none)
-      (fun _ _ _ => none) (fun _ _ => none) d1t
-      op.args
   TFlat.casesOn (motive_1 := fun _ => Bool) tf
     (fun {ts} op k =>
       if isTotalPureOp op.code then
         let syms := (evalSymOpExt is32 env op).toArray
-        let lds := Option.casesOn (copyIdx op) (ts.map fun _ => none).toArray fun idx =>
+        let lds := Option.casesOn (copyLikeIdx op) (ts.map fun _ => none).toArray fun idx =>
           if idx < loaded.size then #[loaded[loaded.size - 1 - idx]!] else #[none]
         isCopyLikeTail is32 (env ++ syms) (loaded ++ lds) nStreams singleU32Src? hasPoison k
       else false)
@@ -1201,14 +1170,10 @@ ending in `jump 0 (loopI + 1)`. -/
       else false)
     (fun {t} v a k =>
       if hasPoison then false
-      else let isConst32 (x : SymExt) : Bool :=
-          SymExt.casesOn (motive := fun _ => Bool) x false false (fun _ => false) (fun _ => false)
-            (fun _ => false) (fun _ => true) (fun _ _ => false) (fun _ _ => false)
-            (fun _ _ => false) (fun _ _ => false) (fun _ _ => false) false
-        let poisonOk : Bool :=
+      else let poisonOk : Bool :=
           if t == i32 && nStreams == 1 then
             Option.casesOn singleU32Src? false fun srcAddr =>
-              if isConst32 (argToSym is32 env v) = true then
+              if isConst32Sym (argToSym is32 env v) = true then
                 Option.casesOn (matchAddrExt is32 2 (argToSym is32 env a)) false fun pAddr =>
                   pAddr == srcAddr
               else false
@@ -1585,14 +1550,20 @@ termination_by structural tf
 termination_by structural tb
 end
 
-set_option backward.match.sparseCases true in
 /-- Replace the loop-exit `.jnz` false arm of a matched counted loop body with
 `.jump exitL (.var d, ())` targeting a shared exit join block parameterized by `loopI`. -/
-@[expose] def replaceJnzFalseWithExit {rs : List Ty} (ivTy : Ty) (exitL : Nat) :
-    Nat → TFlat rs → TFlat rs
-  | d, .let_ (ts := ts) op k => .let_ op (replaceJnzFalseWithExit ivTy exitL (d + ts.length) k)
-  | d, .jnz c t _ => .jnz c t (.jump (ts := [ivTy]) exitL (.var d, ()))
-  | _, tf => tf
+@[expose] def replaceJnzFalseWithExit {rs : List Ty} (ivTy : Ty) (exitL : Nat) (d : Nat)
+    (tf : TFlat rs) : TFlat rs :=
+  TFlat.casesOn (motive_1 := fun _ => TFlat rs) tf
+    (fun {ts} op k => .let_ op (replaceJnzFalseWithExit ivTy exitL (d + ts.length) k))
+    (fun s k => .roAddr s k) (fun s k => .fnAddr s k) (fun t a k => .load t a k)
+    (fun v a k => .store v a k) (fun f _ bs a k h => .call f bs (hint := h) a k)
+    (fun tbl _ bs i a k => .callTable tbl bs i a k) (fun fn _ bs a k => .callInd fn bs a k)
+    (fun sz al ts b k => .stackalloc sz al ts b k)
+    (fun c t _ => .jnz c t (.jump (ts := [ivTy]) exitL (.var d, ())))
+    (fun j a => .jump j a) (fun vs => .ret vs) (fun f _ a => .exit f a) .hlt
+    (fun bs k => .group bs k)
+termination_by structural tf
 
 /-- Chain `k` peeled iterations of `bodyWithExit` (each testing the loop guard and jumping to
 shared exit label `1` on exit), ending with `.jump 0 (.var 0, ())` into the specialized tail
@@ -1602,57 +1573,58 @@ loop. -/
   | 0 => .jump (ts := [ivTy]) 0 (.var 0, ())
   | k + 1 => inlineJumpTarget (mkPeelPrefixChain bodyWithExit ivTy k) ivTy 0 0 bodyWithExit
 
+/-- Non-recursive per-op helper for `scanIvCmp` (avoids 3x recursive `OpCode.casesOn` bloat). -/
+@[expose] def scanIvCmpOp (w initNat maxK d : Nat) {ts : List Ty} (op : Op K ts) : Option Nat :=
+  let d1t : ∀ t, Tup (Arg K) [t] → Option Nat := fun _ _ => none
+  let d2t : ∀ t, Tup (Arg K) [t, t] → Option Nat := fun _ _ => none
+  let d1n : ∀ n, Tup (Arg K) [.bits n] → Option Nat := fun _ _ => none
+  let d2n : ∀ n, Tup (Arg K) [.bits n, .bits n] → Option Nat := fun _ _ => none
+  let d3n : ∀ n, Tup (Arg K) [.bits n, .bits n, .bits n] → Option Nat := fun _ _ => none
+  let d2ti : ∀ t, BitVec 8 → Tup (Arg K) [t, t] → Option Nat := fun _ _ _ => none
+  let dExt : ∀ m (_ : Nat), Tup (Arg K) [.bits m] → Option Nat := fun _ _ _ => none
+  let dAddc : ∀ n, Tup (Arg K) [.bits n, .bits n, .bool] → Option Nat := fun _ _ => none
+  OpCode.casesOn (motive := fun s _ _ => Tup (Arg K) s → Option Nat) op.code
+    d1t d2t d2t d2t d1t d2t d2t d2t d1t (fun _ _ _ => none) d2t d2t d2t d2t d2t d3n d3n d1t
+    d1n d1n d1n d1n d1n
+    (fun o tc =>
+      Ty.casesOn (motive := fun t => ∀ m, m = t.mask → Tup (Arg K) [t, t] → Option Nat) tc
+        (fun _ _ _ => none)
+        (fun w' _ _ xy =>
+          if w' == w then
+            let check (c : Nat) (ivLeft : Bool) : Option Nat :=
+              if initNat ≤ c && c < initNat + maxK then
+                CmpOp.casesOn o (some (c + 1)) (some (c + 1))
+                  (if ivLeft then if initNat < c then some c else none else some (c + 1))
+                  (if ivLeft then some (c + 1) else if initNat < c then some c else none)
+                  (if ivLeft then some (c + 1) else if initNat < c then some c else none)
+                  (if ivLeft then if initNat < c then some c else none else some (c + 1))
+                  none none none none
+              else none
+            Arg.casesOn xy.1
+              (fun i => Arg.casesOn xy.2.1 (fun _ => none) fun c =>
+                if i == d then check c.toNat true else none)
+              (fun c => Arg.casesOn xy.2.1
+                (fun i => if i == d then check c.toNat false else none) (fun _ => none))
+          else none)
+        (fun _ _ _ _ => none) (fun _ _ _ _ _ => none))
+    (fun _ _ => none) (fun _ _ _ _ => none) dExt dExt dExt (fun _ _ => none) dAddc dAddc
+    d2n d2n d2n d2n d2n d2n d2n d2n d2n d2n (fun _ _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ _ => none) (fun _ _ _ => none) d2t d2ti d2ti (fun _ => none) (fun _ => none)
+    (fun _ => none) (fun _ _ _ => none) (fun _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ _ => none) (fun _ _ _ _ => none) d2ti (fun _ _ _ => none) d2t d2t d2t d2t
+    (fun _ _ => none) d1t d1t d1t (fun _ _ _ _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ => none) (fun _ _ => none) d1t op.args
+
 mutual
 /-- Scan `tf` (with `loopI` of width `w` at var index `d`) for comparisons of `loopI` against
 constants `c ∈ [initNat, initNat + maxK)`, returning `(hitCount, maxRequiredLo)`. -/
 @[expose] def scanIvCmp (w initNat maxK : Nat) {rs : List Ty} (d : Nat) (tf : TFlat rs) :
     Nat × Nat :=
-  let scanOp {ts : List Ty} (op : Op K ts) : Option Nat :=
-    let d1t : ∀ t, Tup (Arg K) [t] → Option Nat := fun _ _ => none
-    let d2t : ∀ t, Tup (Arg K) [t, t] → Option Nat := fun _ _ => none
-    let d1n : ∀ n, Tup (Arg K) [.bits n] → Option Nat := fun _ _ => none
-    let d2n : ∀ n, Tup (Arg K) [.bits n, .bits n] → Option Nat := fun _ _ => none
-    let d3n : ∀ n, Tup (Arg K) [.bits n, .bits n, .bits n] → Option Nat := fun _ _ => none
-    let d2ti : ∀ t, BitVec 8 → Tup (Arg K) [t, t] → Option Nat := fun _ _ _ => none
-    let dExt : ∀ m (_ : Nat), Tup (Arg K) [.bits m] → Option Nat := fun _ _ _ => none
-    let dAddc : ∀ n, Tup (Arg K) [.bits n, .bits n, .bool] → Option Nat := fun _ _ => none
-    OpCode.casesOn (motive := fun s _ _ => Tup (Arg K) s → Option Nat) op.code
-      d1t d2t d2t d2t d1t d2t d2t d2t d1t (fun _ _ _ => none) d2t d2t d2t d2t d2t d3n d3n d1t
-      d1n d1n d1n d1n d1n
-      (fun o tc =>
-        Ty.casesOn (motive := fun t => ∀ m, m = t.mask → Tup (Arg K) [t, t] → Option Nat) tc
-          (fun _ _ _ => none)
-          (fun w' _ _ xy =>
-            if w' == w then
-              let check (c : Nat) (ivLeft : Bool) : Option Nat :=
-                if initNat ≤ c && c < initNat + maxK then
-                  CmpOp.casesOn o (some (c + 1)) (some (c + 1))
-                    (if ivLeft then if initNat < c then some c else none else some (c + 1))
-                    (if ivLeft then some (c + 1) else if initNat < c then some c else none)
-                    (if ivLeft then some (c + 1) else if initNat < c then some c else none)
-                    (if ivLeft then if initNat < c then some c else none else some (c + 1))
-                    none none none none
-                else none
-              Arg.casesOn xy.1
-                (fun i => Arg.casesOn xy.2.1 (fun _ => none) fun c =>
-                  if i == d then check c.toNat true else none)
-                (fun c => Arg.casesOn xy.2.1
-                  (fun i => if i == d then check c.toNat false else none)
-                  (fun _ => none))
-            else none)
-          (fun _ _ _ _ => none) (fun _ _ _ _ _ => none))
-      (fun _ _ => none) (fun _ _ _ _ => none) dExt dExt dExt (fun _ _ => none) dAddc dAddc
-      d2n d2n d2n d2n d2n d2n d2n d2n d2n d2n (fun _ _ _ => none) (fun _ _ _ => none)
-      (fun _ _ _ _ => none) (fun _ _ _ => none) d2t d2ti d2ti (fun _ => none) (fun _ => none)
-      (fun _ => none) (fun _ _ _ => none) (fun _ _ => none) (fun _ _ _ => none)
-      (fun _ _ _ _ => none) (fun _ _ _ _ => none) d2ti (fun _ _ _ => none) d2t d2t d2t d2t
-      (fun _ _ => none) d1t d1t d1t (fun _ _ _ _ _ => none) (fun _ _ _ => none)
-      (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none)
-      (fun _ _ _ => none) (fun _ _ => none) d1t op.args
   TFlat.casesOn (motive_1 := fun _ => Nat × Nat) tf
     (fun {ts} op k =>
       let r := scanIvCmp w initNat maxK (d + ts.length) k
-      Option.casesOn (scanOp op) r fun lo => (r.1 + 1, max r.2 lo))
+      Option.casesOn (scanIvCmpOp w initNat maxK d op) r fun lo => (r.1 + 1, max r.2 lo))
     (fun _ k => scanIvCmp w initNat maxK (d + 1) k) (fun _ k => scanIvCmp w initNat maxK (d + 1) k)
     (fun _ _ k => scanIvCmp w initNat maxK (d + 1) k) (fun _ _ k => scanIvCmp w initNat maxK d k)
     (fun _ _ bs _ k _ => scanIvCmp w initNat maxK (d + bs.length) k)
@@ -1812,11 +1784,35 @@ inductive StepSym
     (fun t _ xs n => Nat.casesOn n (some ⟨t, xs.1⟩) fun n' => getTupArgAt xs.2 n')
 termination_by structural ts
 
+/-- Non-recursive `.jnz` step-match helper for `findBoundedStep`. -/
+@[expose] def findBoundedStepJnz {rs : List Ty} (env : Array StepSym) (c : Arg K .bool)
+    (t e : TFlat rs) : Option (Nat × Nat × Nat × Bool) :=
+  let R := Option (Nat × Nat × Nat × Bool)
+  Arg.casesOn c
+    (fun ci => StepSym.casesOn (lookupStepSym env ci) (fun _ _ => none)
+      (fun pIdx stepC bndM isLe => TFlat.casesOn (motive_1 := fun _ => R) t
+        (fun _ _ => none) (fun _ _ => none) (fun _ _ => none) (fun _ _ _ => none)
+        (fun _ _ _ => none) (fun _ _ _ _ _ _ => none) (fun _ _ _ _ _ _ => none)
+        (fun _ _ _ _ _ => none) (fun _ _ _ _ _ => none) (fun _ _ _ => none)
+        (fun j backArgs =>
+          if j == 0 && zpJumps 0 e == 0 && stepC > 0 then
+            Option.casesOn (getTupArgAt backArgs pIdx) none fun entry =>
+              if h : entry.1 = i64 then Arg.casesOn (h ▸ entry.2 : Arg K i64)
+                (fun bi => StepSym.casesOn (lookupStepSym env bi)
+                  (fun p2 c2 =>
+                    if p2 == pIdx && c2 == stepC then some (pIdx, stepC, bndM, isLe) else none)
+                  (fun _ _ _ _ => none) none)
+                (fun _ => none)
+              else none
+          else none)
+        (fun _ => none) (fun _ _ _ => none) none (fun _ _ => none))
+      none)
+    (fun _ => none)
+
 /-- Heuristic scan along the unique backedge spine for `sh2 = sh + C; sh2 <u/≤u M; jnz`. -/
 @[expose] def findBoundedStep {rs : List Ty} (nParams d : Nat) (env : Array StepSym)
     (tf : TFlat rs) : Option (Nat × Nat × Nat × Bool) :=
-  let R := Option (Nat × Nat × Nat × Bool)
-  TFlat.casesOn (motive_1 := fun _ => R) tf
+  TFlat.casesOn (motive_1 := fun _ => Option (Nat × Nat × Nat × Bool)) tf
     (fun {ts} op k =>
       findBoundedStep nParams (d + ts.length) (env ++ (evalStepSymOp nParams d env op).toArray) k)
     (fun _ _ => none) (fun _ _ => none)
@@ -1825,28 +1821,7 @@ termination_by structural ts
     (fun _ _ _ _ _ _ => none) (fun _ _ _ _ _ _ => none) (fun _ _ _ _ _ => none)
     (fun _ _ _ _ _ => none)
     (fun c t e =>
-      let stepMatch : R := Arg.casesOn c
-          (fun ci => StepSym.casesOn (lookupStepSym env ci) (fun _ _ => none)
-              (fun pIdx stepC bndM isLe => TFlat.casesOn (motive_1 := fun _ => R) t
-                  (fun _ _ => none) (fun _ _ => none) (fun _ _ => none) (fun _ _ _ => none)
-                  (fun _ _ _ => none) (fun _ _ _ _ _ _ => none) (fun _ _ _ _ _ _ => none)
-                  (fun _ _ _ _ _ => none) (fun _ _ _ _ _ => none) (fun _ _ _ => none)
-                  (fun j backArgs =>
-                    if j == 0 && zpJumps 0 e == 0 && stepC > 0 then
-                      Option.casesOn (getTupArgAt backArgs pIdx) none fun entry =>
-                        if h : entry.1 = i64 then Arg.casesOn (h ▸ entry.2 : Arg K i64)
-                            (fun bi => StepSym.casesOn (lookupStepSym env bi)
-                                (fun p2 c2 =>
-                                  if p2 == pIdx && c2 == stepC then some (pIdx, stepC, bndM, isLe)
-                                  else none)
-                                (fun _ _ _ _ => none) none)
-                            (fun _ => none)
-                        else none
-                    else none)
-                  (fun _ => none) (fun _ _ _ => none) none (fun _ _ => none))
-              none)
-          (fun _ => none)
-      Option.casesOn stepMatch
+      Option.casesOn (findBoundedStepJnz env c t e)
         (if zpJumps 0 t == 1 && zpJumps 0 e == 0 then findBoundedStep nParams d env t
          else if zpJumps 0 e == 1 && zpJumps 0 t == 0 then findBoundedStep nParams d env e
          else none)
@@ -2213,7 +2188,6 @@ same base pointer for 16B-aligned `stp` pairing on Arm64). -/
       (fun _ _ _ => none) (fun _ _ => none) d1t op.args
   Option.casesOn r? (ts.map fun _ => false) fun b => [b]
 
-set_option backward.match.sparseCases true in
 /-- True iff `(ts0, body, k)` is a single-store small constant-trip fill (`initVal == 0`,
 `off?.isNone`) whose base pointer has a non-zero constant offset in `hasOff` (deferred to
 `CopyWiden` after `Canon` to prevent `str [x1]` + unaligned `stp [base, #off+8]` splitting). -/
@@ -2228,19 +2202,32 @@ set_option backward.match.sparseCases true in
             Option.casesOn (constTripCount? w isLt iv bv) false fun trip =>
               2 ≤ trip && trip * (1 <<< st.shift) ≤ 16 * unrollN
   if unrollN == 0 || unrollN > 64 then false
-  else match ts0, k with
-    | [.bits 32], .jump (ts := [.bits 32]) 0 (initArg, ()) =>
-      match matchMultiFillBody true #[] body with
-      | some (.b32 isLt bnd, [st]) => checkStore isLt initArg bnd st
-      | _ => false
-    | [.bits 64], .jump (ts := [.bits 64]) 0 (initArg, ()) =>
-      match matchFillBody #[] body with
-      | some spec =>
-        let st : StoreSpec :=
-          { base := spec.base, off? := spec.off?, shift := spec.shift, fill64 := spec.fill64 }
-        checkStore spec.isLt initArg spec.bound st
-      | none => false
-    | _, _ => false
+  else TFlat.casesOn (motive_1 := fun _ => Bool) k
+    (fun _ _ => false) (fun _ _ => false) (fun _ _ => false) (fun _ _ _ => false)
+    (fun _ _ _ => false) (fun _ _ _ _ _ _ => false) (fun _ _ _ _ _ _ => false)
+    (fun _ _ _ _ _ => false) (fun _ _ _ _ _ => false) (fun _ _ _ => false)
+    (fun {ts} j args =>
+      Nat.casesOn j
+        (if ts0 == [i32] then
+          if ht : ts = [i32] then
+            let initArg := (ht ▸ args).1
+            Option.casesOn (matchMultiFillBody true #[] body) false fun p =>
+              FillBound.casesOn p.1
+                (fun isLt bnd => List.casesOn p.2 false fun st rest =>
+                  List.casesOn rest (checkStore isLt initArg bnd st) fun _ _ => false)
+                (fun _ _ => false)
+          else false
+         else if ts0 == [i64] then
+          if ht : ts = [i64] then
+            let initArg := (ht ▸ args).1
+            Option.casesOn (matchFillBody #[] body) false fun spec =>
+              let st : StoreSpec :=
+                { base := spec.base, off? := spec.off?, shift := spec.shift, fill64 := spec.fill64 }
+              checkStore spec.isLt initArg spec.bound st
+          else false
+         else false)
+        (fun _ => false))
+    (fun _ => false) (fun _ _ _ => false) false (fun _ _ => false)
 
 /-- Build the 64-bit wide-fill wrapper with bottom-tested scalar tail and hoisted `limit`. -/
 @[expose] def mkWideWrapper {rs : List Ty} (spec : FillSpec) (unrollN : Nat)

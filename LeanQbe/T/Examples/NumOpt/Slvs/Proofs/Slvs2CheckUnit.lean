@@ -30,6 +30,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckUnit
 
 /-!
 # Closed Whole-Module `ModuleOk`, `QbeUnit`, `@[interp_realization]`, & `NativeProc`
@@ -70,6 +71,7 @@ open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2ResGuardWp
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2AdWp
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2KrawWp
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2MainWp
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs (slvs1_arenaMatchesScratch_two slvs1_elem0_le_sum)
 
 /-! ## 1. Module Structural Well-Formedness, Acyclicity, & Signature Matching -/
 
@@ -335,25 +337,6 @@ private theorem slvs2KrawczykEnv_wp_check :
     has_of_own2 slvs2KrawczykEnv_sat (by simp [slvs2KrawczykSpecs]) (fun _ _ _ _ _ h => h)
   exact fun xs m Q X hs => hfn xs m Q X (hhas xs m Q X hs)
 
-private theorem slvs2_arenaMatchesScratch_two
-    {scrBufs : List (BitVec 64 × List UInt8)} {scr0 scr1 : Nat}
-    (hscr : ArenaMatchesScratch scrBufs #[scr0, scr1]) :
-    ∃ ps0 bs0 ps1 bs1, scrBufs = [(ps0, bs0), (ps1, bs1)] ∧
-      bs0 = List.replicate scr0 0 ∧ bs1 = List.replicate scr1 0 := by
-  rcases hscr with ⟨hscrLen, hscrEq⟩
-  have hlen2 : scrBufs.length = 2 := by simpa using hscrLen
-  rcases scrBufs with _ | ⟨⟨ps0, bs0⟩, _ | ⟨⟨ps1, bs1⟩, scrRest⟩⟩
-  · simp at hlen2
-  · simp at hlen2
-  · rcases scrRest with _ | ⟨_, _⟩
-    · exact ⟨ps0, bs0, ps1, bs1, rfl,
-        by simpa using hscrEq 0 (by simp), by simpa using hscrEq 1 (by simp)⟩
-    · simp at hlen2
-
-private theorem slvs2_elem0_le_sum {xs : List (List UInt8)} {b : List UInt8}
-    (h : xs = b :: xs.tail) : b.length ≤ (xs.map List.length).sum := by
-  rw [h]; simp
-
 /-- Arch-free `QbeCallSpec` for `slvs2_check_krawczyk_iv64` under `slvs2KrawczykAbi`
 (compatible with `InterpVM`, closed x86-64 `byteSem`, and closed Arm64 `byteSem`). -/
 public theorem slvs2Krawczyk_callSpec (scrLen : Nat) (outLen : Nat := 48) :
@@ -372,7 +355,7 @@ public theorem slvs2Krawczyk_callSpec (scrLen : Nat) (outLen : Nat := 48) :
     have hx := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom)
     simpa [slvs2KrawczykAbi, NativeAbi.ofBufArgs, ofBufArgsList, pushScratchSpec,
       NativeAbi.ofArgs] using hx
-  obtain ⟨ps0, bs0, ps1, bs1, rfl, hbs0, hbs1⟩ := slvs2_arenaMatchesScratch_two hscr
+  obtain ⟨ps0, bs0, ps1, bs1, rfl, hbs0, hbs1⟩ := slvs1_arenaMatchesScratch_two hscr
   rcases hin with ⟨hinLen, hinEq⟩
   rcases inBufs with _ | ⟨⟨p0, b0⟩, inRest⟩
   · simp at hinLen; omega
@@ -391,7 +374,7 @@ public theorem slvs2Krawczyk_callSpec (scrLen : Nat) (outLen : Nat := 48) :
               Array.getElem_toList (xs := ins) (i := 0) (by rw [Array.length_toList]; omega)
             simpa [htl] using hget
           simp [hx]
-      have := slvs2_elem0_le_sum hhd; omega
+      have := slvs1_elem0_le_sum hhd; omega
     have hm' : (bytes p0 ins[0] ⋆ bytes ps0 (List.replicate scrLen 0) ⋆
         bytes ps1 (List.replicate outLen 0) ⋆ arenaMem inRest) m := by
       dsimp only [arenaMem, bytes] at hm ⊢; rw [sep_emp, hbs0, hbs1] at hm; fperm hm

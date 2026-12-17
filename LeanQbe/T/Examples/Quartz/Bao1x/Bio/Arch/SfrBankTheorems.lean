@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Baochip-1x BIO APB SFR Bank Specification & Protocol Theorems
@@ -52,6 +53,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (fin4_cases_mk)
 
 public section
 
@@ -333,16 +335,6 @@ transient 1-cycle `_ar` / `selfClearBits` strobes). -/
   s.coreFifo.eventSet.ar = 0#1 ∧
   s.coreFifo.eventClr.ar = 0#1 ∧
   s.coreFifo.fifoClr.ar = 0#1
-
-private theorem fin4_cases (i : Fin 4) :
-    i = ⟨0, by decide⟩ ∨ i = ⟨1, by decide⟩ ∨ i = ⟨2, by decide⟩ ∨ i = ⟨3, by decide⟩ := by
-  rcases i with ⟨n, hn⟩
-  match n with
-  | 0 => left; rfl
-  | 1 => right; left; rfl
-  | 2 => right; right; left; rfl
-  | 3 => right; right; right; rfl
-  | n + 4 => omega
 
 private theorem fin6_cases (i : Fin 6) :
     i = ⟨0, by decide⟩ ∨ i = ⟨1, by decide⟩ ∨ i = ⟨2, by decide⟩ ∨
@@ -816,7 +808,7 @@ theorem qBioMainSfrBank_write_only_cr_effect (st : MainSfrState) (wIn rIn : Main
       exact congrArg ApbSlaveOut.prdata h0
   · intro i baseAddr hW hR
     dsimp only; rw [qBioMainSfrBank_stepFn_eq, qBioMainSfrBank_stepFn_eq, mainSfrOut_toQ_ofQ]
-    rcases fin4_cases i with rfl | rfl | rfl | rfl <;>
+    rcases fin4_cases_mk i with rfl | rfl | rfl | rfl <;>
     · refine ⟨?_, ?_⟩
       · dsimp only [pureMainSfrStep, pureMainDmaFilterStep]
         rw [hwrRst, hW]
@@ -828,7 +820,7 @@ theorem qBioMainSfrBank_write_only_cr_effect (st : MainSfrState) (wIn rIn : Main
         exact congrArg ApbSlaveOut.prdata h0
   · intro i bndAddr hW hR
     dsimp only; rw [qBioMainSfrBank_stepFn_eq, qBioMainSfrBank_stepFn_eq, mainSfrOut_toQ_ofQ]
-    rcases fin4_cases i with rfl | rfl | rfl | rfl <;>
+    rcases fin4_cases_mk i with rfl | rfl | rfl | rfl <;>
     · refine ⟨?_, ?_⟩
       · dsimp only [pureMainSfrStep, pureMainDmaFilterStep]
         rw [hwrRst, hW]
@@ -912,7 +904,7 @@ theorem qBioMainSfrBank_status_reads (st : MainSfrState) (inp : MainSfrIn) :
   · intro h; rw [qBioMainSfrBank_stepFn_eq, mainSfrOut_toQ_ofQ]
     exact pureMainSfrStep_prdata_lookup st inp _ _ h (List.mem_of_getElem? (i := 3) rfl)
   · intro i h; rw [qBioMainSfrBank_stepFn_eq, mainSfrOut_toQ_ofQ]
-    rcases fin4_cases i with rfl | rfl | rfl | rfl
+    rcases fin4_cases_mk i with rfl | rfl | rfl | rfl
     · exact hEq 8 _ _ h rfl
     · exact hEq 9 _ _ h rfl
     · exact hEq 10 _ _ h rfl
@@ -920,7 +912,7 @@ theorem qBioMainSfrBank_status_reads (st : MainSfrState) (inp : MainSfrIn) :
   · intro h; rw [qBioMainSfrBank_stepFn_eq, mainSfrOut_toQ_ofQ]
     exact hEq 16 _ _ h rfl
   · intro i h; rw [qBioMainSfrBank_stepFn_eq, mainSfrOut_toQ_ofQ]
-    rcases fin4_cases i with rfl | rfl | rfl | rfl
+    rcases fin4_cases_mk i with rfl | rfl | rfl | rfl
     · exact pureMainSfrStep_prdata_lookup st inp _ _ h (List.mem_of_getElem? (i := 32) rfl)
     · exact pureMainSfrStep_prdata_lookup st inp _ _ h (List.mem_of_getElem? (i := 33) rfl)
     · exact pureMainSfrStep_prdata_lookup st inp _ _ h (List.mem_of_getElem? (i := 34) rfl)
@@ -1010,7 +1002,7 @@ theorem qBioMainSfrBank_txf_write_pulse (i : Fin 4) (st : MainSfrState)
   dsimp only
   rw [qBioMainSfrBank_stepFn_eq, qBioMainSfrBank_stepFn_eq, qBioMainSfrBank_stepFn_eq,
       mainSfrOut_toQ_ofQ, mainSfrOut_toQ_ofQ]
-  rcases fin4_cases i with rfl | rfl | rfl | rfl <;>
+  rcases fin4_cases_mk i with rfl | rfl | rfl | rfl <;>
   · dsimp only [pureMainSfrStep, pureMainCoreFifoStep]
     rw [hwrRst, hwrApb, hidlRst, hidlApb]
     simp [apbWriteAccessRec, apbAccessRec, apbIdleRec, isApbWr, updAcr, updReg, QVec.getD,
@@ -1035,7 +1027,7 @@ theorem qBioMainSfrBank_rxf_read_pulse (i : Fin 4) (st : MainSfrState)
   refine ⟨(qBioMainSfrBank_status_reads st rIn).2.1 i hrdApb, ?_⟩
   rw [qBioMainSfrBank_stepFn_eq, qBioMainSfrBank_stepFn_eq, qBioMainSfrBank_stepFn_eq,
       mainSfrOut_toQ_ofQ, mainSfrOut_toQ_ofQ]
-  rcases fin4_cases i with rfl | rfl | rfl | rfl <;>
+  rcases fin4_cases_mk i with rfl | rfl | rfl | rfl <;>
   · dsimp only [pureMainSfrStep, pureMainCoreFifoStep]
     rw [hrdRst, hrdApb, hidlRst, hidlApb]
     simp [apbReadAccessRec, apbAccessRec, apbIdleRec, isApbRd, isApbWr, updAsr, updReg,
@@ -1108,12 +1100,12 @@ theorem qBioMainSfrBank_write_no_alias (a1 a2 : BitVec 12) (dw1 : Nat)
 private theorem alias_pageOff_txf (p : Fin 4) :
     BitVec.ofNat 12 addrTxf0 + (0#8 ++ (BitVec.ofNat 2 p.1 ++ 0#2)) =
     BitVec.ofNat 12 (addrAliasTxf p.1) := by
-  rcases fin4_cases p with rfl | rfl | rfl | rfl <;> decide
+  rcases fin4_cases_mk p with rfl | rfl | rfl | rfl <;> decide
 
 private theorem alias_pageOff_rxf (p : Fin 4) :
     BitVec.ofNat 12 addrRxf0 + (0#8 ++ (BitVec.ofNat 2 p.1 ++ 0#2)) =
     BitVec.ofNat 12 (addrAliasRxf p.1) := by
-  rcases fin4_cases p with rfl | rfl | rfl | rfl <;> decide
+  rcases fin4_cases_mk p with rfl | rfl | rfl | rfl <;> decide
 
 private theorem alias_addrs_mem (p : Fin 4) :
     BitVec.ofNat 12 addrFlevel ∈ aliasSfrAllAddrs p.1 ∧
@@ -1122,7 +1114,7 @@ private theorem alias_addrs_mem (p : Fin 4) :
     BitVec.ofNat 12 addrEventSet ∈ aliasSfrAllAddrs p.1 ∧
     BitVec.ofNat 12 addrEventClr ∈ aliasSfrAllAddrs p.1 ∧
     BitVec.ofNat 12 addrEventStatus ∈ aliasSfrAllAddrs p.1 := by
-  rcases fin4_cases p with rfl | rfl | rfl | rfl <;> decide
+  rcases fin4_cases_mk p with rfl | rfl | rfl | rfl <;> decide
 
 /-- Per-core alias page unmapped read returns `0#32`: any address outside `aliasSfrAllAddrs p`
 (including other cores' FIFO addresses `0x010 + 4*q` / `0x020 + 4*q` for `q ≠ p`, and all main
@@ -1190,7 +1182,7 @@ theorem qBioAliasSfrBank_txf_rxf_effects (p : Fin 4) (st : AliasSfrState)
         aliasSfrOut_toQ_ofQ, aliasSfrOut_toQ_ofQ]
     dsimp only [pureAliasSfrStep]
     rw [hr0, hr1, h0, h1, alias_pageOff_txf p, alias_pageOff_rxf p]
-    rcases fin4_cases p with rfl | rfl | rfl | rfl <;>
+    rcases fin4_cases_mk p with rfl | rfl | rfl | rfl <;>
       simp [apbWriteAccessRec, apbReadAccessRec, apbAccessRec, isApbRd, isApbWr,
         updAcr, updReg, rdReg, addrFlevel, addrAliasTxf, addrAliasRxf,
         addrTxf0, addrRxf0, addrEventSet, addrEventClr, addrEventStatus]
@@ -1200,7 +1192,7 @@ theorem qBioAliasSfrBank_txf_rxf_effects (p : Fin 4) (st : AliasSfrState)
         aliasSfrOut_toQ_ofQ, aliasSfrOut_toQ_ofQ, aliasSfrOut_toQ_ofQ]
     dsimp only [pureAliasSfrStep]
     rw [hr0, hr1, h0, h1, alias_pageOff_txf p, alias_pageOff_rxf p]
-    rcases fin4_cases p with rfl | rfl | rfl | rfl <;>
+    rcases fin4_cases_mk p with rfl | rfl | rfl | rfl <;>
       simp [apbReadAccessRec, apbAccessRec, apbIdleRec, isApbRd, isApbWr,
         updAsr, updReg, rdReg, addrFlevel, addrAliasTxf, addrAliasRxf,
         addrTxf0, addrRxf0, addrEventSet, addrEventClr, addrEventStatus]
@@ -1257,19 +1249,19 @@ theorem qBioSfrBank_alias_exact_match (p : Fin 4) (st : BioSfrBankState) (inp : 
       dsimp only [pureAliasSfrStep]; rw [hPage, alias_pageOff_txf p, alias_pageOff_rxf p]
       rcases hAddr with rfl | rfl | rfl
       · rw [hSr.1 hMain]
-        rcases fin4_cases p with rfl | rfl | rfl | rfl <;>
+        rcases fin4_cases_mk p with rfl | rfl | rfl | rfl <;>
           simp [apbReadAccessRec, apbAccessRec, isApbRd, rdReg, addrFlevel, addrAliasTxf,
             addrAliasRxf, addrTxf0, addrRxf0, addrEventSet, addrEventClr, addrEventStatus]
       · rw [hSr.2.1 p hMain]
-        rcases fin4_cases p with rfl | rfl | rfl | rfl <;>
+        rcases fin4_cases_mk p with rfl | rfl | rfl | rfl <;>
           simp [apbReadAccessRec, apbAccessRec, isApbRd, rdReg, addrFlevel, addrAliasTxf,
             addrAliasRxf, addrTxf0, addrRxf0, addrEventSet, addrEventClr, addrEventStatus]
       · rw [hSr.2.2.1 hMain]
-        rcases fin4_cases p with rfl | rfl | rfl | rfl <;>
+        rcases fin4_cases_mk p with rfl | rfl | rfl | rfl <;>
           simp [apbReadAccessRec, apbAccessRec, isApbRd, rdReg, addrFlevel, addrAliasTxf,
             addrAliasRxf, addrTxf0, addrRxf0, addrEventSet, addrEventClr, addrEventStatus]
     rw [hMainOut]; rfl
-  rcases fin4_cases p with rfl | rfl | rfl | rfl <;> simpa [QVec.getD] using hPr
+  rcases fin4_cases_mk p with rfl | rfl | rfl | rfl <;> simpa [QVec.getD] using hPr
 
 /-- 5-port isolation in `qBioSfrBank`: activity on `apbsFifo[0..3]` never affects the main bank's
 next state or output; and activity on `apbs` or any other `apbsFifo[q]` (`q ≠ p`) never affects
@@ -1310,7 +1302,7 @@ theorem qBioSfrBank_port_isolation (st : BioSfrBankState) (i1 i2 : BioSfrBankIn)
         BioSfrBankState.ofQ_toQ, BioSfrBankState.ofQ_toQ,
         BioSfrBankOut.ofQ_toQ, BioSfrBankOut.ofQ_toQ]
     dsimp only [pureBioSfrBankStep]
-    rcases fin4_cases p with rfl | rfl | rfl | rfl <;>
+    rcases fin4_cases_mk p with rfl | rfl | rfl | rfl <;>
     · dsimp only [QVec.getD] at hFifo ⊢
       rw [hRn, hFifo, hFl, hFd, hEv]
       exact ⟨rfl, rfl⟩

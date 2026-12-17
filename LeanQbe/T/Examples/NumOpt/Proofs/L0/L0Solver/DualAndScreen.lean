@@ -40,151 +40,27 @@ open LeanQbe.T.Examples.NumOpt.Spec
 open LeanQbe.T.Examples.NumOpt.Src.L0VerifiedSolver
 open LeanQbe.T.Examples.NumOpt.Proofs
 open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
-open LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
+open LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers hiding bwenCertOutMem_split_tmp
 open LeanQbe.T.Examples.NumOpt.Proofs.L0VerifiedSolverSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers.Kit (bv64_add1_of_lt bv64_addr_i8
+  bv64_addr_idx bv64_addr_zero bv64_mul8_eq bwenCertOutMem_split_tmp col_take_len dot_col_eq_xtVec
+  dot_eq_prob_y list_lt nat_lt_of_lt_succ_ne nat_sub_succ_lt normSq_congr_dim r_add_le r_sub_le
+  rangeSum_zero wp_jnz_f wp_jnz_t wp_ld_f64 wp_ld_f64_eq wp_ld_i64_eq wp_ld_i8 wp_st_f64 wp_st_i64
+  wp_st_i8)
 
 /-! ## 0. Direct WP, Memory, BitVec, & Rat Helpers (`<= std3`) -/
 
-private theorem wp_ld_i64_eq {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) (v : BitVec 64) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val i64 → Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hv : xs[i]'hi = v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 a k) m :=
-  ⟨v, hv ▸ ha ▸ loadVal_array64 hi hm, hk⟩
-private theorem wp_ld_f64_eq {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) (v : BitVec 64) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hv : xs[i]'hi = v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load f64 a k) m :=
-  ⟨v, hv ▸ ha ▸ loadVal_array64 hi hm, hk⟩
-private theorem wp_ld_f64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hk : wp Γ Q X (k (xs[i]'hi)) m) : wp Γ Q X (.load f64 a k) m :=
-  ⟨xs[i]'hi, ha ▸ loadVal_array64 hi hm, hk⟩
-private theorem wp_ld_i8 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 8)) (i : Nat) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val i8 → Expr Val Cont rs}
-    (hm : (array (t := i8) base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (1 * i))
-    (hi : i < xs.length) (hk : wp Γ Q X (k (xs[i]'hi)) m) : wp Γ Q X (.load i8 a k) m :=
-  ⟨xs[i]'hi, ha ▸ loadVal_array (t := i8) (by decide) hi hm, hk⟩
-private theorem wp_st_i64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {v : Arg Val i64} {a : Arg Val i64} {cont : Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length)
-    (hk : ∀ m', (array64 base (xs.set i v.val) ⋆ R) m' → wp Γ Q X cont m') :
-    wp Γ Q X (.store (t := i64) v a cont) m :=
-  let ⟨hok, hst⟩ := store_array64 v.val hi hm
-  ⟨ha ▸ hok, hk _ (ha ▸ hst)⟩
-private theorem wp_st_f64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {v : Arg Val f64} {a : Arg Val i64} {cont : Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length)
-    (hk : ∀ m', (array64 base (xs.set i v.val) ⋆ R) m' → wp Γ Q X cont m') :
-    wp Γ Q X (.store (t := f64) v a cont) m :=
-  let ⟨hok, hst⟩ := store_array64 v.val hi hm
-  ⟨ha ▸ hok, hk _ (ha ▸ hst)⟩
-private theorem wp_st_i8 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 8)) (i : Nat) {R : Mem 64 → Prop}
-    {v : Arg Val i8} {a : Arg Val i64} {cont : Expr Val Cont rs}
-    (hm : (array (t := i8) base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (1 * i))
-    (hi : i < xs.length)
-    (hk : ∀ m', (array (t := i8) base (xs.set i v.val) ⋆ R) m' → wp Γ Q X cont m') :
-    wp Γ Q X (.store (t := i8) v a cont) m :=
-  let ⟨hok, hst⟩ := store_array (t := i8) v.val (by decide) hi hm
-  ⟨ha ▸ hok, hk _ (ha ▸ hst)⟩
-private theorem wp_jnz_t {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs} (hc : c.val = true)
-    (ht : wp Γ Q X t m) : wp Γ Q X (.jnz c t e) m :=
-  ⟨fun _ => ht, fun h => nomatch hc.symm.trans h⟩
-private theorem wp_jnz_f {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs} (hc : c.val = false)
-    (he : wp Γ Q X e m) : wp Γ Q X (.jnz c t e) m :=
-  ⟨fun h => Bool.noConfusion (hc.symm.trans h), fun _ => he⟩
-private theorem wp_blocks_get_here {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {ts : List Ty} {ss : List (List Ty)}
-    {b : Tup Val ts → Expr Val Cont rs} {bs : Blocks Val Cont rs ss}
-    {xs : Tup Val ts} (h : wp Γ Q X (b xs) m) :
-    wp Γ Q X ((Blocks.cons b bs).get Member.here xs) m := h
-private theorem list_lt {α : Type} {xs : List α} (n : Nat) {i : Nat}
-    (hlen : xs.length = n) (hi : i < n) : i < xs.length := hlen ▸ hi
-private theorem bv64_mul8_eq (j : BitVec 64) : j * 8#64 = BitVec.ofNat 64 (8 * j.toNat) := by
-  apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm]
-private theorem bv64_addr_idx (base j : BitVec 64) :
-    base + j * 8#64 = base + BitVec.ofNat 64 (8 * j.toNat) := congrArg (base + ·) (bv64_mul8_eq j)
-private theorem bv64_addr_i8 (base j : BitVec 64) :
-    base + j = base + BitVec.ofNat 64 (1 * j.toNat) := by
-  rw [Nat.one_mul, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-private theorem bv64_addr_zero (base : BitVec 64) : base = base + BitVec.ofNat 64 (8 * 0) := by
-  simp
-private theorem bv64_add1_of_lt {a : BitVec 64} {bound lim : Nat}
-    (hlt : a.toNat < bound) (hb : bound ≤ lim) (hlim : lim < 2 ^ 64) :
-    (a + 1#64).toNat = a.toNat + 1 := by
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_trans hlt hb) hlim)
-private theorem nat_sub_succ_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self a)
-private theorem nat_lt_of_lt_succ_ne {a b : Nat} (hlt : a < b + 1) (hne : a ≠ b) : a < b :=
-  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hlt) hne
 private theorem bv8_eq_of_setWidth32_eq {b c : BitVec 8}
     (h : BitVec.setWidth 32 b = BitVec.setWidth 32 c) : b = c := by
   apply BitVec.eq_of_toNat_eq
   have h1 := congrArg BitVec.toNat h; simp only [BitVec.toNat_setWidth] at h1
   rwa [Nat.mod_eq_of_lt (Nat.lt_trans b.isLt (by decide)),
        Nat.mod_eq_of_lt (Nat.lt_trans c.isLt (by decide))] at h1
-private theorem rat_add_le {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  Rat.le_trans (Rat.add_le_add_right.mpr h1) (Rat.add_le_add_left.mpr h2)
-private theorem rat_sub_le {a b c d : Rat} (h1 : a ≤ b) (h2 : d ≤ c) : a - c ≤ b - d := by
-  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; exact rat_add_le h1 (Rat.neg_le_neg h2)
 private theorem rat_lt_of_le_of_lt {a b c : Rat} (h1 : a ≤ b) (h2 : b < c) : a < c :=
   Rat.not_le.mp fun h => Rat.not_le.mpr h2 (Rat.le_trans h h1)
-private theorem bwenCertOutMem_split_tmp (p : BitVec 64) (s : BwenCertOutStruct) :
-    BwenCertOutMem p s =
-      (cell64 (p + 32#64) s.tmp_lo ⋆ cell64 (p + 40#64) s.tmp_hi ⋆
-        (array64 p [s.D_lo, s.P_hi, s.gap_hi, s.rad_hi] ⋆
-         array64 (p + 48#64) [s.certified, s.screenedCount, s.errCode])) := by
-  unfold BwenCertOutMem BwenCertOutStruct.toWords
-  rw [array64_split_at p _ 4 (by simp), array64_split_add p _ 4 2 (by simp)]
-  simp only [List.take_succ_cons, List.take_zero, List.drop_succ_cons, List.drop_zero]
-  change (array64 p [s.D_lo, s.P_hi, s.gap_hi, s.rad_hi] ⋆
-      ((cell64 (p + 32#64) s.tmp_lo ⋆
-        (cell64 (p + 32#64 + 8#64) s.tmp_hi ⋆ emp)) ⋆
-       array64 (p + 48#64) [s.certified, s.screenedCount, s.errCode])) = _
-  rw [BitVec.add_assoc p 32#64 8#64, show (32#64 : BitVec 64) + 8#64 = 40#64 from rfl, sep_emp]
-  ac_rfl
-private theorem dot_eq_prob_y {n : Nat} {yWs thetaWs : List (BitVec 64)} {y : RVec n}
-    (hn : ∀ i : Fin n, f64ValRat (yWs.getD i.val 0#64) = y i)
-    {n' : Nat} (heq : n' = n) :
-    dot (fun i : Fin n' => f64ValRat (yWs.getD i.val 0#64))
-      (fun i : Fin n' => f64ValRat (thetaWs.getD i.val 0#64)) =
-      dot y (fun i : Fin n => f64ValRat (thetaWs.getD i.val 0#64)) := by
-  subst heq; unfold dot; exact finSum_congr fun i => by dsimp only; rw [hn i]
-private theorem normSq_congr_dim {n n' : Nat} (heq : n' = n) (thetaWs : List (BitVec 64)) :
-    normSq (fun i : Fin n' => f64ValRat (thetaWs.getD i.val 0#64)) =
-      normSq (fun i : Fin n => f64ValRat (thetaWs.getD i.val 0#64)) := by
-  subst heq; rfl
-private theorem dot_col_eq_xtVec {P : UnifiedProb} {xWs thetaWs : List (BitVec 64)}
-    {j : Fin P.p} {n' : Nat} (heq : n' = P.n)
-    (hx : ∀ i : Fin P.n, f64ValRat (xWs.getD (j.val * P.n + i.val) 0#64) = P.X i j) :
-    dot (fun i : Fin n' => f64ValRat (((xWs.drop (j.val * P.n)).take P.n).getD i.val 0#64))
-      (fun i : Fin n' => f64ValRat (thetaWs.getD i.val 0#64)) =
-    P.xtVec (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)) j := by
-  subst heq
-  unfold dot UnifiedProb.xtVec UnifiedProb.col; refine finSum_congr fun i => ?_
-  dsimp only
-  have hget : ((xWs.drop (j.val * P.n)).take P.n).getD i.val 0#64 =
-      xWs.getD (j.val * P.n + i.val) 0#64 := by
-    simp only [List.getD_eq_getElem?_getD, List.getElem?_take, List.getElem?_drop,
-      i.isLt, ↓reduceIte]
-  rw [hget, hx i]
 private theorem col_drop_ge {n p j : Nat} (hj : j < p) : n ≤ n * p - j * n := by
   have h1 : (j + 1) * n ≤ p * n := Nat.mul_le_mul_right n hj
   rw [Nat.succ_mul, Nat.mul_comm p n] at h1; exact Nat.le_sub_of_add_le' h1
@@ -208,12 +84,6 @@ private theorem array64_col_extract {pX : BitVec 64} {xWs : List (BitVec 64)}
   exact ⟨array64 pX (xWs.take (jBV.toNat * n)) ⋆
     array64 (pX + jBV * nBV * 8#64 + BitVec.ofNat 64 (8 * n))
       ((xWs.drop (jBV.toNat * n)).drop n) ⋆ R, sep_cast hm (by ac_rfl)⟩
-private theorem col_take_len {xWs : List (BitVec 64)} {n p j : Nat}
-    (hlen : xWs.length = n * p) (hj : j < p) :
-    ((xWs.drop (j * n)).take n).length = n := by
-  rw [List.length_take, List.length_drop, hlen]; exact Nat.min_eq_left (col_drop_ge hj)
-private theorem rangeSum_zero {p : Nat} (f : Fin p → Rat) : rangeSum 0 0 f = 0 := by
-  unfold rangeSum; rw [finSum_congr (g := fun _ => (0 : Rat)) (fun _ => by simp), finSum_zero]
 private theorem rangeSum_congr_lt {p k : Nat} {f g : Fin p → Rat}
     (h : ∀ i : Fin p, i.val < k → f i = g i) :
     rangeSum 0 k f = rangeSum 0 k g := by
@@ -221,11 +91,6 @@ private theorem rangeSum_congr_lt {p k : Nat} {f g : Fin p → Rat}
   by_cases hi : i.val < k
   · simp only [Nat.zero_le, hi, and_self, ↓reduceIte]; exact h i hi
   · simp [hi]
-private theorem rangeSum_full {p : Nat} (f : Fin p → Rat) :
-    rangeSum 0 p f = finSum f := by
-  unfold rangeSum
-  exact finSum_congr fun k => by
-    have hk : 0 ≤ k.val ∧ k.val < p := ⟨Nat.zero_le _, k.isLt⟩; simp [hk]
 private def NdlExpMem (probPtr lam0Ptr assignPtr thetaPtr outPtr : BitVec 64)
     (ps : BwenProbStruct) (lam0Ws thetaWs : List (BitVec 64)) (assignBs : List (BitVec 8))
     (outS : BwenCertOutStruct) (Rrest : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -590,7 +455,7 @@ private theorem ndl_loop_wp (Γ : Env)
                   split
                   · exact hDS
                   · exact Rat.le_of_lt hDP
-                exact Rat.le_trans (rat_add_le hCjGe hmLe) hSt
+                exact Rat.le_trans (r_add_le hCjGe hmLe) hSt
               · refine hJdiff cjHi fun _ => ?_
                 have hDL : f64ValRat diffHi ≤ 0 := Rat.not_lt.mp fun hpos =>
                   Bool.noConfusion (((fcmpLeaf_gt_zero_iff hDiffF).mpr hpos).symm.trans hngt0)
@@ -634,7 +499,7 @@ private theorem ndl_loop_wp (Γ : Env)
             finSum (fun k : Fin P.p => match assign k with
               | .fixed0 => 0 | .fixed1 => C k | .undec => max 0 (C k - lam0 k)) :=
           Rat.le_trans hDSubLe
-            (rat_sub_le (Rat.le_trans hBaseAddLe (rat_add_le hDualFitLe hFlLe)) hCjGe)
+            (r_sub_le (Rat.le_trans hBaseAddLe (r_add_le hDualFitLe hFlLe)) hCjGe)
         fsteps_straight; refine ndl_step_ok hmL rfl rfl fun m' hm' => ?_
         exact hQ true { outL with D_lo := dLo } m' ((hProbEq assignBs _ m').mpr hm')
           (fun _ => ⟨hDLoF, hThetaFin, C, fun k => hC k (by rw [hjEq]; exact k.isLt), hCertD⟩)
@@ -768,7 +633,7 @@ public theorem bwen_l0_vsolv_node_dual_lower_wp (Γ : Env)
         obtain ⟨_, _, hHalfLe⟩ := hHalfTt hHalfF
         rw [show f64ValRat (4602678819172646912 : BitVec 64) = 1 / 2 from f64ValRat_half] at hHalfLe
         have hDualFitLe : f64ValRat dualFitLo ≤ dot P.y θ - (1 / 2) * normSq θ :=
-          Rat.le_trans hFitSub (rat_sub_le hytLe
+          Rat.le_trans hFitSub (r_sub_le hytLe
             (Rat.le_trans (Rat.mul_le_mul_of_nonneg_left httGe
               (rat_div_nonneg (by decide) (by decide))) hHalfLe))
         exact ndl_loop_wp Γ hAddLo hAddHi hSubLo hSubHi hDot hCoord

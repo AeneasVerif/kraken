@@ -17,6 +17,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Fsm
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Core
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Baochip-1x BIO PicoRV32 Module-Step Proofs: Reset, SP Init & Worked `OP-REG` Execution
@@ -64,29 +65,12 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Core
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 open Kraken.RISCV
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_and_eq_ofBool bv1_not_eq_ofBool
+  bv1_or_eq_ofBool)
 
 public section
 
 /-! ## 1. BitVec & `BitVec 1` Normalization Helpers -/
-
-private theorem bv1_cases' (b : BitVec 1) : b = 0#1 ∨ b = 1#1 := by
-  have hlt := b.isLt
-  match h : b.toNat with
-  | 0 => exact Or.inl (BitVec.eq_of_toNat_eq h)
-  | 1 => exact Or.inr (BitVec.eq_of_toNat_eq h)
-  | n + 2 => omega
-
-private theorem bv1_and_eq (a b : BitVec 1) :
-    (a &&& b) = BitVec.ofBool ((a != 0#1) && (b != 0#1)) := by
-  rcases bv1_cases' a with rfl | rfl <;> rcases bv1_cases' b with rfl | rfl <;> rfl
-
-private theorem bv1_or_eq (a b : BitVec 1) :
-    (a ||| b) = BitVec.ofBool ((a != 0#1) || (b != 0#1)) := by
-  rcases bv1_cases' a with rfl | rfl <;> rcases bv1_cases' b with rfl | rfl <;> rfl
-
-private theorem bv1_not_eq (a : BitVec 1) :
-    BitVec.ofBool (a == 0#1) = BitVec.ofBool (!(a != 0#1)) := by
-  rcases bv1_cases' a with rfl | rfl <;> rfl
 
 private theorem bv_zext32_toNat (x : BitVec 5) : (x.zeroExtend 32).toNat = x.toNat := by
   rw [BitVec.zeroExtend, BitVec.toNat_setWidth]
@@ -140,7 +124,8 @@ theorem wbCombLive_eq (inp : WbCombIn) :
     QPath.get, QType.structGetAt, QPath.upd, QType.structUpdAt, QType.default, QType.defaultStruct,
     WbCombOut.qtype, WbCombIn.toQ, WbCombOut.ofQ, PicoExecState.toQ, PicoDecState.toQ,
     PicoClassFlags.toQ]
-  simp only [bv1_and_eq, bv1_or_eq, bv1_not_eq, bv1_ofBool_bne_zero, Bool.and_assoc]
+  simp only [bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_not_eq_ofBool,
+    bv1_ofBool_bne_zero, Bool.and_assoc]
   rfl
 
 /-- Exact bridge from `Alu.picoAluFn` to `Alu.picoAluEval`. -/
@@ -158,7 +143,7 @@ theorem picoAluLive_eq (inp : PicoAluIn) :
     intro c a b; cases c <;> rfl
   have hBf : (QExpr.bfalse : QExpr QType.interp QType.interpFn .bool).interp =
       BitVec.ofBool false := rfl
-  simp only [bv1_or_eq, bv1_not_eq, bv1_ofBool_bne_zero, hBf, hOfB,
+  simp only [bv1_or_eq_ofBool, bv1_not_eq_ofBool, bv1_ofBool_bne_zero, hBf, hOfB,
     bv_zext32_toNat, Bool.or_assoc]
   rfl
 
@@ -254,9 +239,10 @@ theorem memCombLive_eq (inp : MemCombIn) :
       (if c = true then BitVec.ofBool a else BitVec.ofBool b) =
         BitVec.ofBool (if c = true then a else b) := by
     intro c a b; cases c <;> rfl
-  simp only [hBt, hBf, bv1_and_eq, bv1_or_eq, bv1_not_eq, h1, bv1_ofBool_bne_zero,
+  simp only [hBt, hBf, bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_not_eq_ofBool, h1,
+    bv1_ofBool_bne_zero,
     Bool.and_assoc, Bool.or_assoc]
-  rcases bv1_cases' inp.mem.clear_prefetched_high_word_q with hq | hq <;>
+  rcases bv1_cases inp.mem.clear_prefetched_high_word_q with hq | hq <;>
     (simp only [hq, show (0#1 : BitVec 1) = BitVec.ofBool false from rfl,
       show (1#1 : BitVec 1) = BitVec.ofBool true from rfl, h2]; rfl)
 
@@ -291,7 +277,7 @@ theorem fsmFetchLive_eq (inp : StepFsmIn) :
     QPath.get, QType.structGetAt, QPath.upd, QType.structUpdAt, QType.default, QType.defaultStruct,
     StepFsmIn.toQ, FsmFetchOut.ofQ, PicoExecState.toQ, PicoDecState.toQ,
     PicoMemState.toQ, PicoInstrFlow.toQ]
-  simp only [bv1_and_eq, bv1_not_eq, bv1_ofBool_bne_zero]
+  simp only [bv1_and_eq_ofBool, bv1_not_eq_ofBool, bv1_ofBool_bne_zero]
   rfl
 
 /-- Pure evaluator matching `Fsm.fsmLdRs1Fn`. -/
@@ -349,7 +335,7 @@ theorem fsmLdRs1Live_eq (inp : StepFsmIn) :
     QPath.get, QType.structGetAt, QPath.upd, QType.structUpdAt, QType.default, QType.defaultStruct,
     StepFsmIn.toQ, FsmLdRs1Out.ofQ, PicoExecState.toQ, PicoDecState.toQ,
     PicoMemState.toQ, PicoInstrFlow.toQ, PicoClassFlags.toQ]
-  simp only [bv1_and_eq, bv1_or_eq, bv1_not_eq, bv1_ofBool_bne_zero,
+  simp only [bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_not_eq_ofBool, bv1_ofBool_bne_zero,
     Bool.and_assoc, Bool.or_assoc]
   rfl
 
@@ -418,7 +404,8 @@ theorem fsmExecMemLive_eq (inp : StepFsmIn) :
     QPath.get, QType.structGetAt, QPath.upd, QType.structUpdAt, QType.default, QType.defaultStruct,
     StepFsmIn.toQ, FsmExecMemOut.ofQ, PicoExecState.toQ, PicoDecState.toQ,
     PicoMemState.toQ, PicoInstrFlow.toQ, PicoInstrMem.toQ, PicoClassFlags.toQ]
-  simp only [bv1_and_eq, bv1_or_eq, bv1_not_eq, bv1_ofBool_bne_zero, Bool.and_assoc]
+  simp only [bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_not_eq_ofBool,
+    bv1_ofBool_bne_zero, Bool.and_assoc]
   rfl
 
 /-- Pure evaluator matching `Fsm.stepCpuFsmFn`. -/
@@ -564,8 +551,9 @@ theorem stepCpuFsmLive_eq (inp : StepFsmIn) :
   have hTo : (if (!(inp.resetn != 0#1)) = true then 0#1
       else BitVec.ofBool (inp.exec.pcpi_timeout_counter == 0#4)) =
       BitVec.ofBool ((inp.resetn != 0#1) && (inp.exec.pcpi_timeout_counter == 0#4)) := by
-    rcases bv1_cases' inp.resetn with h | h <;> (rw [h]; rfl)
-  simp only [bv1_and_eq, bv1_or_eq, bv1_not_eq, bv1_ofBool_bne_zero, Bool.and_assoc, hTo]
+    rcases bv1_cases inp.resetn with h | h <;> (rw [h]; rfl)
+  simp only [bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_not_eq_ofBool,
+    bv1_ofBool_bne_zero, Bool.and_assoc, hTo]
   rfl
 
 /-- Pure evaluator matching `MemIf.stepMemIfFn`. -/
@@ -678,9 +666,9 @@ theorem stepMemIfLive_eq (inp : StepMemIfIn) :
       else BitVec.ofBool ((inp.mem.mem_valid != 0#1) && !(inp.mem_ready != 0#1))) =
       BitVec.ofBool ((inp.resetn != 0#1) && (inp.mem.mem_valid != 0#1) &&
         !(inp.mem_ready != 0#1)) := by
-    rcases bv1_cases' inp.resetn with h | h <;> rcases bv1_cases' inp.mem.mem_valid with h2 | h2 <;>
-      rcases bv1_cases' inp.mem_ready with h3 | h3 <;> (rw [h, h2, h3]; rfl)
-  simp only [bv1_and_eq, bv1_or_eq, bv1_not_eq, bv1_ofBool_bne_zero,
+    rcases bv1_cases inp.resetn with h | h <;> rcases bv1_cases inp.mem.mem_valid with h2 | h2 <;>
+      rcases bv1_cases inp.mem_ready with h3 | h3 <;> (rw [h, h2, h3]; rfl)
+  simp only [bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_not_eq_ofBool, bv1_ofBool_bne_zero,
     Bool.and_assoc, Bool.or_assoc, hLv]
   rfl
 
@@ -696,7 +684,8 @@ theorem picoRegsBioStepLive_eq (st : PicoRegsBioState) (inp : PicoRegsBioIn) :
     QPath.get, QPath.plug, QType.structGetAt, QPath.upd, QType.structUpdAt, QType.default,
     QType.defaultStruct, QExpr.btrue, QExpr.bfalse, PicoRegsBioState.qtype, PicoRegsBioOut.qtype,
     PicoRegsBioState.toQ, PicoRegsBioState.ofQ, PicoRegsBioIn.toQ, PicoRegsBioOut.ofQ]
-  simp only [bv1_and_eq, bv1_or_eq, bv1_not_eq, bv1_ofBool_bne_zero, Bool.and_assoc]
+  simp only [bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_not_eq_ofBool,
+    bv1_ofBool_bne_zero, Bool.and_assoc]
   dsimp only [BitVec.cast]
   congr 1; congr 1
   · exact bv4_concat_assoc _ _ _ _
@@ -712,7 +701,7 @@ theorem picoFastMulStepLive_eq (st : PicoFastMulState) (inp : PicoFastMulIn) :
   dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QType.structGetAt, QPath.upd, QType.structUpdAt, QType.default, QType.defaultStruct,
     PicoFastMulState.toQ, PicoFastMulState.ofQ, PicoFastMulIn.toQ, PicoFastMulOut.ofQ]
-  simp only [bv1_and_eq, bv1_or_eq, bv1_not_eq, bv1_ofBool_bne_zero,
+  simp only [bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_not_eq_ofBool, bv1_ofBool_bne_zero,
     bv_mul64_eq, Bool.and_assoc, Bool.or_assoc]
   rfl
 
@@ -1476,7 +1465,7 @@ private theorem opReg_cycle3 (s3 : PicoRv32State) (pc30 : BitVec 30) (rs1 rs2 rd
   rw [stepDecodeLive_eq]; dsimp only
   rw [hDt3, hFl3, hAi3, hBr3]
   have h0or : ∀ x : BitVec 1, (0#1 ||| x) = x := fun x => by
-    rcases bv1_cases' x with rfl | rfl <;> rfl
+    rcases bv1_cases x with rfl | rfl <;> rfl
   simp only [h0or, show (0#1 &&& 0#1) = 0#1 from rfl]
   repeat' (first | refine ⟨?_, ?_⟩ | exact trivial | exact mul_active_idle _ _ _ _ hAct3 | rfl)
 

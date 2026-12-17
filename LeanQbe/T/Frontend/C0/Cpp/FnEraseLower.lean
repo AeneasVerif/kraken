@@ -16,8 +16,8 @@ public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.VTable
 public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrep
 import LeanQbe.T.Frontend.C0.Cpp.AstMap
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+import Std.Data.HashMap.Basic
+import Std.Data.HashSet.Basic
 
 /-!
 # Type-Erased Capturing Callbacks `cpp0::function_ref<Ret(Args...)>` (`Cpp.FnEraseLower`)

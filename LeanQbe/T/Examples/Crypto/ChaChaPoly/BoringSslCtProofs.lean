@@ -14,6 +14,7 @@ import LeanQbe.T.WPGenConjLemmas
 import LeanQbe.T.WfLemmas
 import LeanQbe.T.FlatLemmas
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Examples.Crypto.ArithKit
 
 /-!
 # BoringSSL-Fidelity ChaCha20-Poly1305 Constant-Time (`ObsSem.ct`) Proofs (`BoringSslCtProofs.lean`)
@@ -40,14 +41,13 @@ open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt
 open LeanQbe.T.Examples.Crypto.CtKit
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Crypto.ArithKit (ct_le16_64)
 
 /-! ## 1. Local CT Step Helpers -/
 
 private theorem ct_evalBits_ugt_eq {n : Nat} (a b : BitVec n) :
     CmpOp.ugt.evalBits a b = b.ult a := rfl
 
-private theorem ct_le16_64 : ((16 : Nat) ≤ 64) = True :=
-  propext ⟨fun _ => trivial, fun _ => by decide⟩
 local fc_recipe! csp := "repeat (rw [wpGen_ct_let_eq]; dsimp only [Op.wp, OpCode.wp, vals, \
   Arg.val, lift1, lift2, lift3, liftCmp, Ty.hasFloat, Ty.isFloatTree]; (try simp only \
   [Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, cast_eq, le_8_64_iff, ct_le16_64, le_32_64_iff, \

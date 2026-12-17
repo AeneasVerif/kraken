@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Backend.ModularFlatten
 public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModSpec
+public import Std.Data.HashMap.Basic
 
 /-!
 # Fast `O(N)` Runtime Modular Witness & Gold AIG Emitter (`Quartz.Backend.WordAigNative.ModEmit`)

@@ -15,6 +15,7 @@ meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.CoreMath
 
 /-!
 # `NumOpt.Proofs.Solver.BlasKernels`: Verified WP Proofs for VerifiedSolver BLAS Kernels
@@ -43,6 +44,9 @@ open LeanQbe.T.Examples.NumOpt.Proofs.SolverHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 open Float.Model
+open LeanQbe.T.Examples.NumOpt.Proofs.Solver.VerifiedSolveCore.Kit (bv64_addr_idx
+  eq_of_le_of_not_ult list_lt lt_of_lt_succ_ne nat_sub_succ_lt store_array64_f64 wp_jnz_split
+  wp_join_eb wp_join_same_eb)
 
 /-! ## 1. Pure Math, Nat/BitVec & Direct WP Micro-Helpers -/
 
@@ -54,9 +58,6 @@ private theorem rangeFold_zero (f : Nat → Rat) : rangeFold f 0 = 0 :=
 private theorem rangeFold_succ (f : Nat → Rat) (k : Nat) :
     rangeFold f (k + 1) = rangeFold f k + f k :=
   VecF64LoopKit.rangeFold_succ f k
-
-private theorem nat_sub_succ_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self a)
 
 private theorem nat_sub_add_lt {a b s : Nat} (hs : 0 < s) (h : a < b) : b - (a + s) < b - a :=
   Nat.sub_lt_sub_left h (Nat.lt_add_of_pos_right hs)
@@ -123,9 +124,6 @@ private theorem nat_div_add_le_of_mul_ge {x m k : Nat} (hm : 4 ≤ m) (hk : k �
   rw [hxE] at h2
   exact Nat.le_trans h1 h2
 
-private theorem list_lt {α : Type} {xs : List α} (n : Nat) {i : Nat}
-    (hlen : xs.length = n) (hi : i < n) : i < xs.length := hlen ▸ hi
-
 private theorem nat_div_pos_of_sub_mod {n m : Nat} (hm : 0 < m) (hle : m ≤ n) :
     0 < (n - n % m) / m := by
   rw [nat_sub_mod_eq_mul_div, Nat.mul_div_cancel_left _ hm]
@@ -141,9 +139,6 @@ private theorem nat_add_lt_pow64 {i n k : Nat} (h : i + k ≤ n) (hn : n < 2 ^ 5
 private theorem nat_le_pow21_of_maxDim {n : Nat} (h : n ≤ bwenMaxDim) : n ≤ 2 ^ 21 :=
   Nat.le_trans h (by decide)
 
-private theorem nat_lt_of_lt_succ_ne {a b : Nat} (h : a < b + 1) (hne : a ≠ b) : a < b :=
-  Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp h) hne
-
 private theorem nat_le_sub_of_add_le {a b c : Nat} (h : a + b ≤ c) : a ≤ c - b :=
   Nat.le_sub_of_add_le h
 
@@ -153,15 +148,6 @@ private theorem nat_add_lt_of_add_le {i k l n : Nat} (h : i + k ≤ n) (hl : l <
 private theorem lt_of_jnz_ult {a b : BitVec 64} {n : Nat}
     (hb : b.toNat = n) (hT : decide (a.toNat < b.toNat) = true) : a.toNat < n :=
   hb ▸ decide_eq_true_iff.mp hT
-
-private theorem eq_of_le_of_not_ult {a b : BitVec 64} {n : Nat}
-    (hb : b.toNat = n) (hle : a.toNat ≤ n)
-    (hF : decide (a.toNat < b.toNat) = false) : a.toNat = n :=
-  Nat.le_antisymm hle (Nat.not_lt.mp (hb ▸ (decide_eq_false_iff_not.mp hF)))
-
-private theorem bv64_addr_idx (base j : BitVec 64) :
-    base + j * 8#64 = base + BitVec.ofNat 64 (8 * j.toNat) :=
-  congrArg (base + ·) (by apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm])
 
 private theorem bv64_addr_idx_plus (base j : BitVec 64) (c : Nat) :
     base + j * 8#64 + BitVec.ofNat 64 (8 * c) = base + BitVec.ofNat 64 (8 * (j.toNat + c)) := by
@@ -193,29 +179,6 @@ private theorem bv64_step_pow2_toNat {i : BitVec 64} {n s : Nat}
   refine ⟨hadd, hle, hadd ▸ nat_sub_add_lt hs hlt, ?_⟩
   rw [hadd, Nat.add_mod, hi, Nat.mod_self, Nat.add_zero, Nat.zero_mod]
 
-private theorem wp_jnz_split {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs}
-    (ht : c.val = true → wp Γ Q X t m) (he : c.val = false → wp Γ Q X e m) :
-    wp Γ Q X (.jnz c t e) m :=
-  ⟨ht, he⟩
-
-private theorem wp_join_eb {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs} (P : Tup Val ts → Mem 64 → Prop)
-    (hentry : ∀ (J : Cont ts), (∀ xs m', P xs m' → J xs m') → wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) xs m', P xs m' →
-      wp Γ Q X ((bodies (J, ())).get Member.here xs) m') :
-    wp Γ Q X (Expr.group bodies entry) m :=
-  wp_join_group P hbody hentry
-
-private theorem wp_join_same_eb {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs} (P : Tup Val ts → Prop)
-    (hentry : ∀ (J : Cont ts), (∀ xs, P xs → J xs m) → wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) xs, P xs → wp Γ Q X ((bodies (J, ())).get Member.here xs) m) :
-    wp Γ Q X (Expr.group bodies entry) m :=
-  wp_join_same P hbody hentry
-
 private theorem wp_ld_i64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {base : BitVec 64} {xs : List (BitVec 64)} {R : Mem 64 → Prop} (idx : Nat) (v : BitVec 64)
     {a : Arg Val i64} {k : Val i64 → Expr Val Cont rs}
@@ -231,13 +194,6 @@ private theorem wp_ld_f64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m
     (hi : idx < xs.length) (hk : wp Γ Q X (k (xs.getD idx 0#64)) m) :
     wp Γ Q X (.load f64 a k) m :=
   ⟨xs[idx]'hi, ha ▸ loadVal_array64 hi hm, getElem_eq_getD xs 0#64 hi rfl ▸ hk⟩
-
-private theorem store_array64_f64 {a : BitVec 64} {xs : List (BitVec 64)} {i : Nat}
-    (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hi : i < xs.length) (h : (array64 a xs ⋆ R) m) :
-    storeOk m f64 (a + BitVec.ofNat 64 (8 * i)) ∧
-      (array64 a (xs.set i v) ⋆ R) (storeMem m f64 (a + BitVec.ofNat 64 (8 * i)) v) :=
-  store_array64 v hi h
 
 private theorem wp_st_f64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {base : BitVec 64} {xs : List (BitVec 64)} {B R : Mem 64 → Prop} (idx : Nat)
@@ -1522,7 +1478,7 @@ private theorem axpyPrefixInv_step1 {dstWs srcWs cur : List (BitVec 64)}
     by_cases hlt : idx.val < k
     · have hlt1 : idx.val < k + 1 := Nat.lt_succ_of_lt hlt
       simp only [hlt, hlt1, ↓reduceIte] at hprev ⊢; exact hprev
-    · have hlt1 : ¬(idx.val < k + 1) := fun h => hlt (nat_lt_of_lt_succ_ne h hki)
+    · have hlt1 : ¬(idx.val < k + 1) := fun h => hlt (lt_of_lt_succ_ne h hki)
       simp only [hlt, hlt1, ↓reduceIte] at hprev ⊢; exact hprev
 
 private theorem axpyPrefixInv_step4 {dstWs srcWs cur : List (BitVec 64)}
@@ -2291,7 +2247,7 @@ public theorem bwen_vsolv_refresh_residual_wp (Γ : Env)
       by_cases hik : idx.val = i.toNat
       · rw [hik, getD_set_self rCur i.toNat _ 0#64 (hrCurL.symm ▸ hiLt)]
       · rw [getD_set_ne rCur i.toNat idx.val _ 0#64 hik]
-        exact hCopied idx (nat_lt_of_lt_succ_ne hidx hik)
+        exact hCopied idx (lt_of_lt_succ_ne hidx hik)
     · have hiEq : i.toNat = P.n := eq_of_le_of_not_ult hPn hiLe hiGeB
       have hInitRow : refreshRowInv P betaWs 0 rCur :=
         refreshRowInv_init hrCurL hYVal (fun idx => hCopied idx (hiEq.symm ▸ idx.isLt))

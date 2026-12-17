@@ -41,56 +41,24 @@ theorem foldl_int_add {α : Type} (l : List α) (g1 g2 : α → Int) : l.foldl (
     simp only [List.foldl_cons, Int.zero_add]
     rw [foldl_int_shift (fun x => g1 x + g2 x), foldl_int_shift g1, foldl_int_shift g2, ih]
     simp only [Int.add_assoc, Int.add_left_comm]
-private theorem r_eq_of_sub_zero {a b : Rat} (h : a - b = 0) : a = b := by
-  rw [← Rat.sub_add_cancel (a := a) (b := b), h, Rat.zero_add]
-theorem r_sub_ne_zero {a b : Rat} (h : a ≠ b) : a - b ≠ 0 := fun z => h (r_eq_of_sub_zero z)
+theorem r_sub_ne_zero {a b : Rat} (h : a ≠ b) : a - b ≠ 0 := fun z => h (rat_eq_of_sub_zero z)
 theorem r_neg_sub (a b : Rat) : -(b - a) = a - b := by
   simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg, Rat.add_comm]
 theorem r_add_sub_cancel (a b : Rat) : a + b - b = a := by
   rw [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.add_neg_cancel, Rat.add_zero]
-private theorem r_add_sub_cancel_left (a b : Rat) : a + (b - a) = b :=
-  (Rat.add_comm a _).trans Rat.sub_add_cancel
 private theorem r_sub_add_sub (a b c : Rat) : (a - c) + (c - b) = a - b := by
   rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.add_assoc, ← Rat.add_assoc (-c) c (-b),
       Rat.neg_add_cancel, Rat.zero_add, ← Rat.sub_eq_add_neg]
-private theorem r_sub_sub_cancel (a b c : Rat) : (a - c) - (b - c) = a - b := by
-  rw [← r_neg_sub b c, Rat.sub_eq_add_neg (a - c), Rat.neg_neg, r_sub_add_sub]
-private theorem r_add_sub_add_right (a b c : Rat) : (a + c) - (b + c) = a - b := by
-  rw [Rat.sub_eq_add_neg, Rat.neg_add, Rat.add_assoc a c, Rat.add_left_comm c (-b) (-c),
-      Rat.add_neg_cancel, Rat.add_zero, ← Rat.sub_eq_add_neg]
-private theorem r_mul_sub (a b c : Rat) : a * (b - c) = a * b - a * c := by
-  rw [Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_neg, ← Rat.sub_eq_add_neg]
-private theorem r_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
-  rw [Rat.mul_comm, r_mul_sub, Rat.mul_comm c a, Rat.mul_comm c b]
-private theorem r_div_self {d : Rat} (hd : d ≠ 0) : d / d = 1 := (Rat.div_def d d).trans
-    (Rat.mul_inv_cancel d hd)
 theorem r_mul_div_cancel {a d : Rat} (hd : d ≠ 0) : a * d / d = a := by
   rw [Rat.div_def, Rat.mul_assoc, Rat.mul_inv_cancel d hd, Rat.mul_one]
 private theorem r_div_mul_cancel {a d : Rat} (hd : d ≠ 0) : a / d * d = a := by
   rw [Rat.div_def, Rat.mul_assoc, Rat.inv_mul_cancel d hd, Rat.mul_one]
 private theorem r_mul_div_assoc (a b c : Rat) : a * (b / c) = a * b / c := by
   rw [Rat.div_def, Rat.div_def, Rat.mul_assoc]
-private theorem r_sub_div (a b d : Rat) : (a - b) / d = a / d - b / d := by
-  rw [Rat.div_def, r_sub_mul, ← Rat.div_def, ← Rat.div_def]
-private theorem r_one_sub_div {a d : Rat} (hd : d ≠ 0) : 1 - a / d = (d - a) / d := by
-  rw [r_sub_div, r_div_self hd]
 private theorem r_div_neg_neg (a : Rat) {b : Rat} (hb : b ≠ 0) : (-a) / (-b) = a / b := by
   have hnb : -b ≠ 0 := fun h => hb (by rw [← Rat.neg_neg b, h]; rfl)
   have h1 : (a / b) * (-b) = -a := by rw [Rat.mul_neg, r_div_mul_cancel hb]
   rw [← h1, r_mul_div_cancel hnb]
-private theorem r_mul_eq_zero {a b : Rat} (h : a * b = 0) : a = 0 ∨ b = 0 := by
-  by_cases hb : b = 0
-  · exact Or.inr hb
-  · left; have h1 := congrArg (· * b⁻¹) h
-    rwa [Rat.zero_mul, Rat.mul_assoc, Rat.mul_inv_cancel b hb, Rat.mul_one] at h1
-private theorem r_min_eq_left {a b : Rat} (h : a ≤ b) : min a b = a := ite_eq_left (c := a ≤ b) h
-private theorem r_max_eq_right {a b : Rat} (h : a ≤ b) : max a b = b := ite_eq_left (c := a ≤ b) h
-private theorem r_min_eq_right {a b : Rat} (h : b ≤ a) : min a b = b := if h' : a ≤ b then
-    (ite_eq_left (c := a ≤ b) h').trans (Rat.le_antisymm h' h)
-  else ite_eq_right (c := a ≤ b) h'
-private theorem r_max_eq_left {a b : Rat} (h : b ≤ a) : max a b = a := if h' : a ≤ b then
-    (ite_eq_left (c := a ≤ b) h').trans (Rat.le_antisymm h h')
-  else ite_eq_right (c := a ≤ b) h'
 
 
 /-! ## 1. Exact-`ℚ` Scanbeam `Union`: Bridge Freedom, Winding & Idempotence (Track A) -/
@@ -381,13 +349,13 @@ theorem scanSlabsQ_cover {ys : List Rat} : ∀ y y0 yL, ys.head? = some y0 → y
 
 /-! ### `xAtYQ`, `segIntersectPtQ`, and Slab Non-Crossing Lemmas -/
 
-private theorem rat_param_01 (u v y : Rat) (huv : u ≠ v) (hlo : min u v ≤ y) (hhi : y ≤ max u v) : 0
+theorem rat_param_01 (u v y : Rat) (huv : u ≠ v) (hlo : min u v ≤ y) (hhi : y ≤ max u v) : 0
     ≤ (y - u) / (v - u) ∧ (y - u) / (v - u) ≤ 1 := by
   have hne := r_sub_ne_zero huv.symm
-  rw [Rat.le_iff_sub_nonneg ((y - u) / (v - u)) 1, r_one_sub_div hne, r_sub_sub_cancel v y u]
+  rw [Rat.le_iff_sub_nonneg ((y - u) / (v - u)) 1, rat_one_sub_div hne, rat_sub_sub_cancel v y u]
   by_cases hlt : u < v
   · have hinv := Rat.le_of_lt (Rat.inv_pos.mpr ((Rat.lt_iff_sub_pos _ _).mp hlt))
-    rw [r_min_eq_left (Rat.le_of_lt hlt)] at hlo; rw [r_max_eq_right (Rat.le_of_lt hlt)] at hhi
+    rw [rat_min_eq_left (Rat.le_of_lt hlt)] at hlo; rw [rat_max_eq_right (Rat.le_of_lt hlt)] at hhi
     rw [Rat.div_def, Rat.div_def]
     exact ⟨Rat.mul_nonneg ((Rat.le_iff_sub_nonneg _ _).mp hlo) hinv, Rat.mul_nonneg
       ((Rat.le_iff_sub_nonneg _ _).mp hhi) hinv⟩
@@ -395,7 +363,7 @@ private theorem rat_param_01 (u v y : Rat) (huv : u ≠ v) (hlo : min u v ≤ y)
       (Rat.not_lt.mp hlt)) huv
     have hinv := Rat.le_of_lt (Rat.inv_pos.mpr ((Rat.lt_iff_sub_pos _ _).mp hgt))
     have hne' := r_sub_ne_zero huv
-    rw [r_min_eq_right (Rat.le_of_lt hgt)] at hlo; rw [r_max_eq_left (Rat.le_of_lt hgt)] at hhi
+    rw [rat_min_eq_right (Rat.le_of_lt hgt)] at hlo; rw [rat_max_eq_left (Rat.le_of_lt hgt)] at hhi
     rw [← r_neg_sub y u, ← r_neg_sub v y, ← r_neg_sub v u, r_div_neg_neg _ hne', r_div_neg_neg _
       hne', Rat.div_def, Rat.div_def]
     exact ⟨Rat.mul_nonneg ((Rat.le_iff_sub_nonneg _ _).mp hhi) hinv, Rat.mul_nonneg
@@ -408,11 +376,11 @@ theorem rat_lerp_bounds (u v t : Rat) (ht0 : 0 ≤ t) (ht1 : t ≤ 1) : min u v 
     u) ∧ u + t * (v - u) ≤ max u v := by
   have ht1' := (Rat.le_iff_sub_nonneg _ _).mp ht1; have alg := lerp_diff_alg u v t
   by_cases h : u ≤ v
-  · rw [r_min_eq_left h, r_max_eq_right h]; have hd := (Rat.le_iff_sub_nonneg _ _).mp h
+  · rw [rat_min_eq_left h, rat_max_eq_right h]; have hd := (Rat.le_iff_sub_nonneg _ _).mp h
     have h0 : u + t * (v - u) - u = t * (v - u) := by rw [Rat.add_comm u, r_add_sub_cancel]
     exact ⟨(Rat.le_iff_sub_nonneg _ _).mpr (h0.symm ▸ Rat.mul_nonneg ht0 hd), (Rat.le_iff_sub_nonneg
       _ _).mpr (alg.1 ▸ Rat.mul_nonneg ht1' hd)⟩
-  · have h' := Rat.le_of_lt (Rat.not_le.mp h); rw [r_min_eq_right h', r_max_eq_left h']
+  · have h' := Rat.le_of_lt (Rat.not_le.mp h); rw [rat_min_eq_right h', rat_max_eq_left h']
     have hd := (Rat.le_iff_sub_nonneg _ _).mp h'
     exact ⟨(Rat.le_iff_sub_nonneg _ _).mpr (alg.2.1 ▸ Rat.mul_nonneg ht1' hd),
       (Rat.le_iff_sub_nonneg _ _).mpr (alg.2.2 ▸ Rat.mul_nonneg ht0 hd)⟩
@@ -420,22 +388,22 @@ theorem xAtYQ_left (a b : PtQ) : xAtYQ a b a.y = a.x := by
   unfold xAtYQ; rw [Rat.sub_self, Rat.zero_mul, Rat.div_def, Rat.zero_mul, Rat.add_zero]
 theorem xAtYQ_right {a b : PtQ} (hnh : a.y ≠ b.y) : xAtYQ a b b.y = b.x := by
   unfold xAtYQ
-  rw [Rat.mul_comm (b.y - a.y), r_mul_div_cancel (r_sub_ne_zero hnh.symm), r_add_sub_cancel_left]
+  rw [Rat.mul_comm (b.y - a.y), r_mul_div_cancel (r_sub_ne_zero hnh.symm), rat_add_sub_cancel_left]
 private theorem xAtYQ_diff (a b : PtQ) (y1 y2 : Rat) : xAtYQ a b y2 - xAtYQ a b y1 = (y2 - y1) *
     (b.x - a.x) / (b.y - a.y) := by
   unfold xAtYQ
-  rw [Rat.add_comm a.x, Rat.add_comm a.x, r_add_sub_add_right, ← r_sub_div, ← r_sub_mul,
-    r_sub_sub_cancel]
+  rw [Rat.add_comm a.x, Rat.add_comm a.x, rat_add_sub_add_right, ← rat_sub_div, ← rat_sub_mul,
+    rat_sub_sub_cancel]
 theorem xAtYQ_symm {a b : PtQ} (hnh : a.y ≠ b.y) (y : Rat) : xAtYQ b a y = xAtYQ a b y := by
   have hdy := r_sub_ne_zero hnh.symm; have hd := xAtYQ_diff a b b.y y; rw [xAtYQ_right hnh] at hd
-  rw [← r_add_sub_cancel_left b.x (xAtYQ a b y), hd]; unfold xAtYQ
+  rw [← rat_add_sub_cancel_left b.x (xAtYQ a b y), hd]; unfold xAtYQ
   rw [← r_neg_sub a.x b.x, ← r_neg_sub a.y b.y, Rat.mul_neg, r_div_neg_neg _ hdy]
 theorem crossPtQ_eq_xAtYQ {a b : PtQ} (hnh : a.y ≠ b.y) (p : PtQ) : crossPtQ a b p = (b.y -
     a.y) * (xAtYQ a b p.y - p.x) := by
   have hdy := r_sub_ne_zero hnh.symm; unfold crossPtQ xAtYQ
   have hx : a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y) - p.x =
       (p.y - a.y) * (b.x - a.x) / (b.y - a.y) - (p.x - a.x) := by grind
-  rw [hx, r_mul_sub (b.y - a.y) (_ / _) (p.x - a.x), Rat.mul_comm (b.y - a.y) (_ / _),
+  rw [hx, rat_mul_sub (b.y - a.y) (_ / _) (p.x - a.x), Rat.mul_comm (b.y - a.y) (_ / _),
     r_div_mul_cancel hdy, Rat.mul_comm (p.y - a.y)]
 theorem xAtYQ_clip (a b : PtQ) (yLo yHi y : Rat) (_ : a.y ≠ b.y) (hy : yLo ≠ yHi) : xAtYQ
     ⟨xAtYQ a b yLo, yLo⟩ ⟨xAtYQ a b yHi, yHi⟩ y = xAtYQ a b y := by
@@ -445,7 +413,7 @@ theorem xAtYQ_clip (a b : PtQ) (yLo yHi y : Rat) (_ : a.y ≠ b.y) (hy : yLo ≠
     rw [xAtYQ_diff a b yLo yHi, Rat.div_def ((yHi - yLo) * _), Rat.mul_assoc (yHi - yLo),
       Rat.mul_comm (yHi - yLo), r_mul_div_cancel hd, ← Rat.div_def]
   rw [← r_mul_div_assoc (y - yLo), h1, r_mul_div_assoc, ← xAtYQ_diff a b yLo y,
-    r_add_sub_cancel_left]
+    rat_add_sub_cancel_left]
 @[expose] noncomputable def clipEdgeQ (e0 : DirectedEdgeQ) (y1 y2 : Rat) : DirectedEdgeQ := ⟨⟨xAtYQ
     e0.a e0.b y1, y1⟩, ⟨xAtYQ e0.a e0.b y2, y2⟩⟩
 @[expose]
@@ -461,15 +429,17 @@ private theorem isClipOf_ends {e e0 : DirectedEdgeQ} {a b : Rat} (hab : a < b) (
   have hle := Rat.le_of_lt hab
   refine hf.elim (fun h => ?_) (fun h => ?_) <;> (subst h; unfold clipEdgeQ; dsimp only)
   · exact ⟨fun h => Rat.lt_irrefl (by have hy := congrArg PtQ.y h; dsimp at hy; rwa [hy] at hab),
-      fun h => Rat.lt_irrefl (h ▸ hab), r_min_eq_left hle, r_max_eq_right hle, Or.inl ⟨rfl, rfl⟩⟩
+      fun h => Rat.lt_irrefl (h ▸ hab), rat_min_eq_left hle, rat_max_eq_right hle, Or.inl ⟨rfl,
+        rfl⟩⟩
   · exact ⟨fun h => Rat.lt_irrefl (by have hy := congrArg PtQ.y h; dsimp at hy; rwa [hy] at hab),
-      fun h => Rat.lt_irrefl (h ▸ hab), r_min_eq_right hle, r_max_eq_left hle, Or.inr ⟨rfl, rfl⟩⟩
+      fun h => Rat.lt_irrefl (h ▸ hab), rat_min_eq_right hle, rat_max_eq_left hle, Or.inr ⟨rfl,
+        rfl⟩⟩
 theorem ptOnClosedSegQ_iff {a b : PtQ} (hnh : a.y ≠ b.y) (p : PtQ) : ptOnClosedSegQ p a b =
     true ↔ min a.y b.y ≤ p.y ∧ p.y ≤ max a.y b.y ∧ p.x = xAtYQ a b p.y := by
   have hdy := r_sub_ne_zero hnh.symm; unfold ptOnClosedSegQ; simp only [decide_eq_true_eq]
   have hcr : crossPtQ a b p = 0 ↔ p.x = xAtYQ a b p.y := by
     rw [crossPtQ_eq_xAtYQ hnh p]
-    exact ⟨fun h => (r_eq_of_sub_zero ((r_mul_eq_zero h).resolve_left hdy)).symm,
+    exact ⟨fun h => (rat_eq_of_sub_zero ((rat_mul_eq_zero h).resolve_left hdy)).symm,
            fun h => by rw [h, Rat.sub_self, Rat.mul_zero]⟩
   refine ⟨fun h => ⟨h.2.2.2.1, h.2.2.2.2, hcr.mp h.1⟩, fun h => ?_⟩
   have tp := rat_param_01 a.y b.y p.y hnh h.1 h.2.1
@@ -481,9 +451,9 @@ theorem ptOnClosedSegQ_iff {a b : PtQ} (hnh : a.y ≠ b.y) (p : PtQ) : ptOnClose
 private theorem r_strict_between_iff {u v y : Rat} (hlo : min u v ≤ y) (hhi : y ≤ max u v) : (min u
     v < y ∧ y < max u v) ↔ (y ≠ u ∧ y ≠ v) := by
   by_cases h : u ≤ v
-  · rw [r_min_eq_left h] at hlo ⊢; rw [r_max_eq_right h] at hhi ⊢; grind
+  · rw [rat_min_eq_left h] at hlo ⊢; rw [rat_max_eq_right h] at hhi ⊢; grind
   · have h' := Rat.le_of_lt (Rat.not_le.mp h)
-    rw [r_min_eq_right h'] at hlo ⊢; rw [r_max_eq_left h'] at hhi ⊢; grind
+    rw [rat_min_eq_right h'] at hlo ⊢; rw [rat_max_eq_left h'] at hhi ⊢; grind
 private theorem ptStrictOnSegQ_iff {a b : PtQ} (hnh : a.y ≠ b.y) (p : PtQ) : ptStrictOnSegQ p a b =
     true ↔ min a.y b.y < p.y ∧ p.y < max a.y b.y ∧ p.x = xAtYQ a b p.y := by
   unfold ptStrictOnSegQ; simp only [Bool.and_eq_true, bne_iff_ne, ptOnClosedSegQ_iff hnh]
@@ -512,10 +482,10 @@ theorem mid_between {a b : Rat} (h : a < b) : a < (a + b) / 2 ∧ (a + b) / 2 < 
     exact Rat.mul_pos hd (Rat.inv_pos.mpr (Rat.intCast_pos.mpr (by decide : (0 : Int) < 2)))
   have h1 : (a + b) / 2 - a = (b - a) / 2 := by
     conv => lhs; arg 2; rw [← r_half_sum_self a]
-    rw [← r_sub_div, Rat.add_comm a b, r_add_sub_add_right]
+    rw [← rat_sub_div, Rat.add_comm a b, rat_add_sub_add_right]
   have h2 : b - (a + b) / 2 = (b - a) / 2 := by
     conv => lhs; arg 1; rw [← r_half_sum_self b]
-    rw [← r_sub_div, r_add_sub_add_right]
+    rw [← rat_sub_div, rat_add_sub_add_right]
   exact ⟨(Rat.lt_iff_sub_pos _ _).mpr (h1 ▸ hhalf), (Rat.lt_iff_sub_pos _ _).mpr (h2 ▸ hhalf)⟩
 theorem span_nh {e : DirectedEdgeQ} {yLo yHi : Rat} (hyLt : yLo < yHi) (hs : (e.a.y ≤ yLo ∧
     yHi ≤ e.b.y) ∨ (e.b.y ≤ yLo ∧ yHi ≤ e.a.y)) : e.a.y ≠ e.b.y := hs.elim (fun p h => Rat.lt_irrefl
@@ -547,13 +517,13 @@ theorem cramer_eval_eq (x1 y1 dx1 dy1 x2 y2 dx2 dy2 : Rat)
   generalize dy1 * dx2 - dy2 * dx1 = det at hdet hn ⊢
   have hcoord : ∀ u1 u2 du1 du2 n1 n2 : Rat, (u1 - u2) * det + (n1 * du1 - n2 * du2) = 0 →
       u1 + n1 / det * du1 = u2 + n2 / det * du2 := fun u1 u2 du1 du2 n1 n2 hid =>
-    r_eq_of_sub_zero ((r_mul_eq_zero (by
+    rat_eq_of_sub_zero ((rat_mul_eq_zero (by
       have hd : ∀ n du : Rat, n / det * du * det = n * du := fun n du => by
         rw [Rat.mul_assoc, Rat.mul_comm du, ← Rat.mul_assoc, r_div_mul_cancel hdet]
       rw [show u1 + n1 / det * du1 - (u2 + n2 / det * du2) =
             (u1 - u2) + (n1 / det * du1 - n2 / det * du2) by
             simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.add_assoc, Rat.add_left_comm],
-          Rat.add_mul, r_sub_mul (n1 / det * du1), hd, hd]; exact hid)).resolve_right hdet)
+          Rat.add_mul, rat_sub_mul (n1 / det * du1), hd, hd]; exact hid)).resolve_right hdet)
   exact ⟨hcoord x1 x2 dx1 dx2 _ _ hn.1, hcoord y1 y2 dy1 dy2 _ _ hn.2⟩
 private theorem cvx_lin_alg (lam a b c d : Rat) :
     (((1 - lam) * a + lam * b) - a = lam * (b - a)) ∧
@@ -563,8 +533,9 @@ private theorem cvx_lin_alg (lam a b c d : Rat) :
       lam * (b - d) - (1 - lam) * (c - a)) := ⟨by grind, by grind, by grind, by grind⟩
 private theorem xAtYQ_affine (a b : PtQ) (lam y1 y2 : Rat) : xAtYQ a b ((1 - lam) * y1 + lam * y2) =
     (1 - lam) * xAtYQ a b y1 + lam * xAtYQ a b y2 := by
-  apply r_eq_of_sub_zero
-  rw [← r_sub_sub_cancel _ _ (xAtYQ a b y1), (cvx_lin_alg lam (xAtYQ a b y1) (xAtYQ a b y2) 0 0).1,
+  apply rat_eq_of_sub_zero
+  rw [← rat_sub_sub_cancel _ _ (xAtYQ a b y1),
+    (cvx_lin_alg lam (xAtYQ a b y1) (xAtYQ a b y2) 0 0).1,
     xAtYQ_diff, xAtYQ_diff, (cvx_lin_alg lam y1 y2 0 0).1, r_mul_div_assoc, Rat.mul_assoc lam,
     Rat.sub_self]
 theorem slab_collinear_of_eq_at (es : List DirectedEdgeQ) (yLo yHi y0 : Rat) (hslab : (yLo,
@@ -579,7 +550,7 @@ theorem slab_collinear_of_eq_at (es : List DirectedEdgeQ) (yLo yHi y0 : Rat) (hs
       (e2.b.y - e2.a.y) * (e1.b.x - e1.a.x) = 0
   · have hsl : (e1.b.x - e1.a.x) / (e1.b.y - e1.a.y) =
         (e2.b.x - e2.a.x) / (e2.b.y - e2.a.y) := by
-      have heq := (r_eq_of_sub_zero hdet).symm
+      have heq := (rat_eq_of_sub_zero hdet).symm
       have h1 : ((e2.b.y - e2.a.y) * (e1.b.x - e1.a.x)) / (e2.b.y - e2.a.y) =
           e1.b.x - e1.a.x := by rw [Rat.mul_comm, r_mul_div_cancel hdy2]
       have h2 : ((e1.b.y - e1.a.y) * (e2.b.x - e2.a.x)) / (e2.b.y - e2.a.y) / (e1.b.y - e1.a.y) =
@@ -587,7 +558,8 @@ theorem slab_collinear_of_eq_at (es : List DirectedEdgeQ) (yLo yHi y0 : Rat) (hs
         rw [Rat.div_def (_ * _), Rat.mul_assoc (e1.b.y - e1.a.y), ← Rat.div_def, Rat.mul_comm
           (e1.b.y - e1.a.y), r_mul_div_cancel hdy1]
       rw [← h1, heq, h2]
-    rw [← r_add_sub_cancel_left (xAtYQ e1.a e1.b y0) (xAtYQ e1.a e1.b y), ← r_add_sub_cancel_left
+    rw [← rat_add_sub_cancel_left (xAtYQ e1.a e1.b y0) (xAtYQ e1.a e1.b y),
+      ← rat_add_sub_cancel_left
       (xAtYQ e2.a e2.b y0) (xAtYQ e2.a e2.b y), xAtYQ_diff, xAtYQ_diff, hxeq, ← r_mul_div_assoc, ←
       r_mul_div_assoc, hsl]
   · exfalso
@@ -595,11 +567,11 @@ theorem slab_collinear_of_eq_at (es : List DirectedEdgeQ) (yLo yHi y0 : Rat) (hs
         ((e.a.y ≤ yLo ∧ yHi ≤ e.b.y) ∨ (e.b.y ≤ yLo ∧ yHi ≤ e.a.y)) →
         min e.a.y e.b.y ≤ y0 ∧ y0 ≤ max e.a.y e.b.y := fun e hs =>
       hs.elim (fun p => let hab := Rat.le_trans p.1 (Rat.le_trans (Rat.le_of_lt slp.1) p.2)
-          ⟨(r_min_eq_left hab).symm ▸ Rat.le_trans p.1 (Rat.le_of_lt hlo),
-           (r_max_eq_right hab).symm ▸ Rat.le_trans (Rat.le_of_lt hhi) p.2⟩)
+          ⟨(rat_min_eq_left hab).symm ▸ Rat.le_trans p.1 (Rat.le_of_lt hlo),
+           (rat_max_eq_right hab).symm ▸ Rat.le_trans (Rat.le_of_lt hhi) p.2⟩)
         fun p => let hba := Rat.le_trans p.1 (Rat.le_trans (Rat.le_of_lt slp.1) p.2)
-          ⟨(r_min_eq_right hba).symm ▸ Rat.le_trans p.1 (Rat.le_of_lt hlo),
-           (r_max_eq_left hba).symm ▸ Rat.le_trans (Rat.le_of_lt hhi) p.2⟩
+          ⟨(rat_min_eq_right hba).symm ▸ Rat.le_trans p.1 (Rat.le_of_lt hlo),
+           (rat_max_eq_left hba).symm ▸ Rat.le_trans (Rat.le_of_lt hhi) p.2⟩
     have tp1 := rat_param_01 e1.a.y e1.b.y y0 hnh1 (hmin e1 hs1).1 (hmin e1 hs1).2
     have tp2 := rat_param_01 e2.a.y e2.b.y y0 hnh2 (hmin e2 hs2).1 (hmin e2 hs2).2
     have hx_t : ∀ (e : DirectedEdgeQ), xAtYQ e.a e.b y0 = e.a.x + ((y0 - e.a.y) / (e.b.y - e.a.y)) *
@@ -610,9 +582,9 @@ theorem slab_collinear_of_eq_at (es : List DirectedEdgeQ) (yLo yHi y0 : Rat) (hs
         e2.a.y) / (e2.b.y - e2.a.y)) * (e2.b.x - e2.a.x) := by
       rw [← hx_t e1, ← hx_t e2]; exact hxeq
     have hy1 : e1.a.y + ((y0 - e1.a.y) / (e1.b.y - e1.a.y)) * (e1.b.y - e1.a.y) = y0 := by
-      rw [r_div_mul_cancel hdy1, r_add_sub_cancel_left]
+      rw [r_div_mul_cancel hdy1, rat_add_sub_cancel_left]
     have hy2 : e2.a.y + ((y0 - e2.a.y) / (e2.b.y - e2.a.y)) * (e2.b.y - e2.a.y) = y0 := by
-      rw [r_div_mul_cancel hdy2, r_add_sub_cancel_left]
+      rw [r_div_mul_cancel hdy2, rat_add_sub_cancel_left]
     have hint : segIntersectPtQ e1 e2 = some ⟨xAtYQ e1.a e1.b y0, y0⟩ := by
       unfold segIntersectPtQ; dsimp only
       simp only [beq_false_of_ne hdet, Bool.false_eq_true, ↓reduceIte]
@@ -646,7 +618,7 @@ theorem slab_order_preserved (es : List DirectedEdgeQ) (yLo yHi y : Rat) (hslab 
     have hl0 : 0 < lam := by
       show 0 < d1 / (d1 + d2); rw [Rat.div_def]; exact Rat.mul_pos hd1 (Rat.inv_pos.mpr hsum)
     have hl1 : 0 < 1 - lam := by
-      show 0 < 1 - d1 / (d1 + d2); rw [r_one_sub_div hne_s, hnum, Rat.div_def]
+      show 0 < 1 - d1 / (d1 + d2); rw [rat_one_sub_div hne_s, hnum, Rat.div_def]
       exact Rat.mul_pos hd2 (Rat.inv_pos.mpr hsum)
     have hpos : ∀ u v : Rat, 0 < u → 0 ≤ v → 0 < (1 - lam) * u + lam * v := fun u v hu hv =>
       r_pos_add _ _ (Rat.mul_pos hl1 hu) (Rat.mul_nonneg (Rat.le_of_lt hl0) hv)
@@ -658,11 +630,12 @@ theorem slab_order_preserved (es : List DirectedEdgeQ) (yLo yHi y : Rat) (hslab 
       _).mp hyHi))
     have hxeq : xAtYQ e1.a e1.b ((1 - lam) * yM + lam * y) = xAtYQ e2.a e2.b ((1 - lam) * yM + lam *
         y) := by
-      rw [xAtYQ_affine, xAtYQ_affine]; apply r_eq_of_sub_zero
+      rw [xAtYQ_affine, xAtYQ_affine]; apply rat_eq_of_sub_zero
       rw [(cvx_lin_alg lam (xAtYQ e1.a e1.b yM) (xAtYQ e1.a e1.b y) (xAtYQ e2.a e2.b yM) (xAtYQ e2.a
         e2.b y)).2.2.2]
       show d1 / (d1 + d2) * d2 - (1 - d1 / (d1 + d2)) * d1 = 0
-      rw [r_one_sub_div hne_s, hnum, Rat.mul_comm (d1 / _), Rat.mul_comm (d2 / _), r_mul_div_assoc,
+      rw [rat_one_sub_div hne_s, hnum, Rat.mul_comm (d1 / _), Rat.mul_comm (d2 / _),
+        r_mul_div_assoc,
         r_mul_div_assoc, Rat.mul_comm d2 d1, Rat.sub_self]
     exact Rat.lt_irrefl (slab_collinear_of_eq_at es yLo yHi _ hslab hyS_lo hyS_hi e1 e2 he1 he2 hs1
       hs2 hxeq yM ▸ hlt)
@@ -846,6 +819,42 @@ theorem unionEdgesExactQ_noZeroWidthBridges (fr : FillRule) (es : List DirectedE
     rw [← xAtYQ_clip_dir _ hnh01 hneY hf1, ← xAtYQ_clip_dir _ hnh02 hneY hf2] at hmid
     exact hne12 ((slabEmitQ_spec fr es a1 b1 hy1).2.1 e1 hem1 e2 hem2 hmid)
 
+theorem edgeWindQ_xAt (a b q : PtQ) :
+    (a.y ≤ q.y → q.y < b.y → edgeWindQ a b q = if xAtYQ a b q.y < q.x then 1 else 0) ∧
+    (b.y ≤ q.y → q.y < a.y → edgeWindQ a b q = if xAtYQ a b q.y < q.x then -1 else 0) ∧
+    ((a.y ≤ q.y ∧ b.y ≤ q.y) ∨ (q.y < a.y ∧ q.y < b.y) → edgeWindQ a b q = 0) := by
+  refine ⟨fun h1 h2 => ?_, fun h1 h2 => ?_, fun h => ?_⟩
+  · have hlt := rat_lt_of_le_of_lt h1 h2
+    have hdp := (Rat.lt_iff_sub_pos _ _).mp hlt
+    have hnh : a.y ≠ b.y := fun he => Rat.lt_irrefl (he ▸ hlt)
+    have hiff : crossPtQ a b q < 0 ↔ xAtYQ a b q.y < q.x := by
+      rw [crossPtQ_eq_xAtYQ hnh q]
+      refine ⟨fun hc => if hx : xAtYQ a b q.y < q.x then hx else absurd hc (Rat.not_lt.mpr
+        (Rat.mul_nonneg (Rat.le_of_lt hdp) ((Rat.le_iff_sub_nonneg _ _).mp (Rat.not_lt.mp hx)))),
+        fun hx => ?_⟩
+      have hm := Rat.mul_pos hdp ((Rat.lt_iff_sub_pos _ _).mp hx)
+      rw [Rat.lt_iff_sub_pos, Rat.sub_eq_add_neg 0, Rat.zero_add, ← Rat.mul_neg, r_neg_sub]
+      exact hm
+    unfold edgeWindQ; dsimp only; simp only [h1, h2, true_and, hiff, ↓reduceIte]
+  · have hlt := rat_lt_of_le_of_lt h1 h2
+    have hdp := (Rat.lt_iff_sub_pos _ _).mp hlt
+    have hnh : a.y ≠ b.y := fun he => Rat.lt_irrefl (he ▸ hlt)
+    have hid : crossPtQ a b q = (a.y - b.y) * (q.x - xAtYQ a b q.y) := by
+      rw [crossPtQ_eq_xAtYQ hnh q, ← r_neg_sub a.y b.y, ← r_neg_sub q.x (xAtYQ a b q.y),
+        Rat.neg_mul, Rat.mul_neg, Rat.neg_neg]
+    have hiff : crossPtQ a b q > 0 ↔ xAtYQ a b q.y < q.x := by
+      rw [hid]
+      refine ⟨fun hc => if hx : xAtYQ a b q.y < q.x then hx else ?_,
+        fun hx => Rat.mul_pos hdp ((Rat.lt_iff_sub_pos _ _).mp hx)⟩
+      have hm := Rat.mul_nonneg (Rat.le_of_lt hdp)
+        ((Rat.le_iff_sub_nonneg _ _).mp (Rat.not_lt.mp hx))
+      rw [← r_neg_sub (xAtYQ a b q.y) q.x, Rat.mul_neg] at hm
+      exact absurd hc (Rat.not_lt.mpr ((Rat.le_iff_sub_nonneg _ _).mpr
+        (by rw [Rat.sub_eq_add_neg 0, Rat.zero_add]; exact hm)))
+    unfold edgeWindQ; dsimp only; simp only [Rat.not_le.mpr h2, h1, true_and, hiff, ↓reduceIte]
+  · unfold edgeWindQ; dsimp only
+    exact h.elim (fun p => by simp [p.1, Rat.not_lt.mpr p.2])
+      fun p => by simp [Rat.not_le.mpr p.1, Rat.not_le.mpr p.2]
 
 end
 

@@ -15,6 +15,7 @@ import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.EntryRo
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
+import LeanQbeTest.T.Common.C0TestKit
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
@@ -27,6 +28,7 @@ meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.EntryRo
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # Hourly Audit R85 C++0 `MoveSem.lean` Soundness Regression Suite (`SoundnessR85MoveSemTest`)
@@ -63,24 +65,10 @@ open _root_.Std
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 open LeanQbe.T.Std.Alloc.Src.Slab
+open LeanQbeTest.T.Common.C0TestKit (strHas errHas topoSortFns zeroMemRegion runFlatRoOn
+  assertEqIO runCmdChecked assertNoArchImports)
 
-private def strHas (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def errHas {α : Type} (res : Except String α) (needle : String) : Bool :=
-  match res with
-  | .error msg => strHas msg needle
-  | .ok _ => false
-
--- Architecture-isolation guard: generic frontend soundness test imports 0 X64/Arm64 modules!
-#eval show Lean.CoreM Unit from do
-  let mods := (← Lean.getEnv).allImportedModuleNames
-  let arch := mods.filter fun m =>
-    let s := m.toString
-    s.startsWith "Kraken.X64" || s.startsWith "Kraken.AArch64" ||
-      s.startsWith "LeanQbe.T.Amd64" || s.startsWith "LeanQbe.T.Arm64"
-  if !arch.isEmpty then
-    throwError "SoundnessR85MoveSemTest leaked arch imports: {arch.toList}"
+#eval assertNoArchImports "SoundnessR85MoveSemTest"
 
 /-! ## 1. Positive Runtime Regression Module (`cpp0_decl!`) -/
 
@@ -692,15 +680,6 @@ extern \"C\" u32 test_p14_good_default(void) {
 
 /-! ## 2. Closed Module Linking `C0Alloc` + `r85_movesem_mod`, `FlatInterp`, `FastInterp` & ASan -/
 
-private def topoSortFns : Nat → List Fn → List Fn → List Fn
-  | 0, done, rem => done ++ rem
-  | _, done, [] => done
-  | k + 1, done, rem =>
-    let sigs := done.map Fn.sig
-    let (ready, wait) := rem.partition fun f => f.checkCallsOk sigs ["c0_abort"]
-    if ready.isEmpty then done ++ rem
-    else topoSortFns k (done ++ ready) wait
-
 private def allR85Fns : List Fn := c0AllocMod.fns ++ r85_movesem_mod_fns
 
 private def r85FullMod : LeanQbe.T.Module :=
@@ -712,21 +691,9 @@ private def r85FullMod : LeanQbe.T.Module :=
 #guard (PrintC.ppTModule r85FullMod).isOk
 #guard (PrintC.ppTHeader r85FullMod).isOk
 
-private def zeroMemRegion (base : BitVec 64) (len : Nat) : Mem 64 :=
-  (List.replicate len (0 : UInt8)).At base
-
 private def runFlatCall (fn : Sym) (argTys retTys : List Ty) (args : Tup Val argTys)
     (m0 : Mem 64) (fuel : Nat := 800000) : IO (Tup Val retTys × Mem 64) :=
-  match interpModuleRoFullAuto r85FullMod fuel fn argTys retTys args m0
-      (base := 0x1000_0000#64) with
-  | .ok res m' => pure (res, m')
-  | .ub => throw (IO.userError s!"FlatInterp {fn}: ub")
-  | .outOfFuel => throw (IO.userError s!"FlatInterp {fn}: outOfFuel")
-  | .exit f _ _ => throw (IO.userError s!"FlatInterp {fn}: exit {f}")
-
-private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
-  if got != exp then
-    throw (IO.userError s!"{msg}: got {repr got}, expected {repr exp}")
+  runFlatRoOn r85FullMod fn argTys retTys args m0 fuel
 
 -- 2.1 `FlatInterp` end-to-end runtime verification (including C0Heap 0-leak / 0-double-free!)
 #eval show IO Unit from do
@@ -811,12 +778,6 @@ private def runFastSuite (fused : Bool) : IO Unit := do
 #eval runFastSuite true
 
 -- 2.3 `PrintC` C99 + `gcc -std=c99 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined`
-private def runCmdChecked (exe : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd := exe, args := args }
-  if out.exitCode != 0 then
-    throw (IO.userError s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
-  pure out.stdout
-
 private def c99AsanDriver : String :=
   "#include <stdio.h>\n" ++
   "#include <stdlib.h>\n" ++

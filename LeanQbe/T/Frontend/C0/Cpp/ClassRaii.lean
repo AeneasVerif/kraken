@@ -15,8 +15,8 @@ public import LeanQbe.T.Frontend.C0.Cpp.ConstRef
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadRank
 public import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLower
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.Hierarchy
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+public import Std.Data.HashMap.Basic
+import Std.Data.HashSet.Basic
 
 /-!
 # C++0 Classes, Static Dispatch, Visibility, Constructors & Lexical RAII (`ClassRaii`)

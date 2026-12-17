@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Crypto.Sha512.Spec
 meta import LeanQbe.T.Examples.Crypto.Sha512.Spec
+import LeanQbe.T.Examples.Crypto.ArithKit
 
 /-!
 # Pure Mathematical Specification: FIPS 180-4 SHA-384, RFC 2104 HMAC-SHA384, & RFC 5869 HKDF
@@ -67,10 +68,9 @@ end LeanQbe.T.Examples.Crypto.Sha512.Spec
 namespace LeanQbe.T.Examples.Crypto.Sha384.Spec
 
 open LeanQbe.T.Examples.Crypto.Sha512.Spec
+open LeanQbe.T.Examples.Crypto.ArithKit (n_div_mul_eq)
 
 private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem n_div_mul_eq {a b : Nat} (h : a % b = 0) : a = b * (a / b) := by
-  have hd := Nat.div_add_mod a b; rw [h, Nat.add_zero] at hd; exact hd.symm
 private theorem readU64BE_congr (bs : List UInt8) (f : Nat → UInt8) (off : Nat)
     (h : ∀ j < 8, bs.getD (off + j) 0 = f (off + j)) :
     readU64BE bs off = bytesToU64BE (f off) (f (off + 1)) (f (off + 2)) (f (off + 3))

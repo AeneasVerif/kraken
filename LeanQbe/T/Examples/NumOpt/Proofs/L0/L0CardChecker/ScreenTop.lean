@@ -51,104 +51,13 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.MathHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.El0psMathHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (array64_one array64_slice_ro
+  bv64_add_toNat_of_lt bv64_mul_toNat_of_lt bv8_eq_of_setWidth32_eq bv8_ne_of_setWidth32_ne d_true
+  f64Ge_zero_of_cmp i8_row_take_getD i8_row_take_len lift_ro_from_R mc_mk_wf n_le_align8
+  n_lt_succ_ne n_mul8_lt64 n_sub_succ_lt scr_ptr2_eq scr_ptr_eq scr_stack_cons sep_swap_left
+  wp_join_group_eb)
 
 /-! ## 1. Pure Helpers: Nat Micro-Kit, BitVec, Slicing, CS Enclosure, & Scan Invariant -/
-
-private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem n_lt_succ_ne {a b : Nat} (h1 : a < b + 1) (h2 : a ≠ b) : a < b :=
-  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h1) h2
-private theorem n_sub_succ_lt {a b : Nat} (h : b < a) : a - (b + 1) < a - b :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self b)
-private theorem n_mul8_lt64 {x : Nat} (h : x < 2 ^ 58) : 8 * x < 2 ^ 64 :=
-  Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left h (d_true rfl)) (d_true rfl)
-private theorem n_le_align8 (p : Nat) : p ≤ bwenAlign8 p := by
-  unfold bwenAlign8
-  have h1 : p + (p + 7) % 8 ≤ 8 * ((p + 7) / 8) + (p + 7) % 8 := by
-    rw [Nat.div_add_mod]
-    exact Nat.add_le_add_left (Nat.le_of_lt_succ (Nat.mod_lt _ (d_true rfl))) p
-  rw [Nat.mul_comm] at h1; exact Nat.le_of_add_le_add_right h1
-
-private theorem wp_join_group_eb {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs} (Inv : Tup Val ts → Mem 64 → Prop)
-    (hentry : ∀ (J : Cont ts), (∀ xs m', Inv xs m' → J xs m') → wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) xs m', Inv xs m' →
-      wp Γ Q X ((bodies (J, ())).get Member.here xs) m') :
-    wp Γ Q X (Expr.group bodies entry) m :=
-  wp_join_group Inv hbody hentry
-
-private theorem bv8_eq_of_setWidth32_eq {a b : BitVec 8}
-    (h : BitVec.setWidth 32 a = BitVec.setWidth 32 b) : a = b := by
-  apply BitVec.eq_of_toNat_eq; have h1 := congrArg BitVec.toNat h
-  simp only [BitVec.toNat_setWidth,
-    Nat.mod_eq_of_lt (Nat.lt_trans a.isLt (d_true rfl : 2 ^ 8 < 2 ^ 32)),
-    Nat.mod_eq_of_lt (Nat.lt_trans b.isLt (d_true rfl : 2 ^ 8 < 2 ^ 32))] at h1; exact h1
-
-private theorem bv8_ne_of_setWidth32_ne {a b : BitVec 8}
-    (h : BitVec.setWidth 32 a ≠ BitVec.setWidth 32 b) : a ≠ b :=
-  fun hab => h (by rw [hab])
-
-private theorem bv64_add_toNat_of_lt {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) :
-    (a + b).toNat = a.toNat + b.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
-
-private theorem bv64_mul_toNat_of_lt {a b : BitVec 64} (h : a.toNat * b.toNat < 2 ^ 64) :
-    (a * b).toNat = a.toNat * b.toNat := by
-  rw [BitVec.toNat_mul, Nat.mod_eq_of_lt h]
-
-private theorem f64Ge_zero_of_cmp {x : BitVec 64} (hF : f64IsFinite x = true)
-    (hge : fcmpLeaf .ge .d x 0#64 = true) : 0 ≤ f64ValRat x := by
-  have hz : f64IsFinite 0#64 = true := by decide
-  have h := (fcmpLeaf_eq_rat_ge hF hz).mp hge
-  rwa [f64ValRat_zero] at h
-
-private theorem array64_one (a x : BitVec 64) : array64 a [x] = cell64 a x := by
-  change (cell64 a x ⋆ emp) = _; rw [sep_emp]
-
-private theorem array64_slice_ro {base : BitVec 64} {ws : List (BitVec 64)}
-    {off len : Nat} {m : Mem 64} {Rw : Mem 64 → Prop}
-    (hm : (array64 base ws ⋆ Rw) m) (hfit : off + len ≤ ws.length) :
-    ∃ R', (array64 (base + BitVec.ofNat 64 (8 * off)) ((ws.drop off).take len) ⋆ R') m := by
-  rw [array64_split_at base ws off (Nat.le_trans (Nat.le_add_right _ _) hfit),
-    array64_split_at (base + BitVec.ofNat 64 (8 * off)) (ws.drop off) len
-      (List.length_drop ▸ Nat.le_sub_of_add_le' hfit)] at hm
-  exact ⟨array64 base (ws.take off) ⋆
-    array64 (base + BitVec.ofNat 64 (8 * off) + BitVec.ofNat 64 (8 * len))
-      ((ws.drop off).drop len) ⋆ Rw, fperm% hm⟩
-
-private theorem scr_ptr_eq {base offBV : BitVec 64} {off : Nat}
-    (hoff : offBV.toNat = off) (h58 : off < 2 ^ 58) :
-    base + offBV * 8#64 = base + BitVec.ofNat 64 (8 * off) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hoff]
-  have h8 : 8 % 2 ^ 64 = 8 := rfl
-  rw [h8, Nat.mod_eq_of_lt (n_mul8_lt64 h58),
-    Nat.mod_eq_of_lt (Nat.mul_comm _ 8 ▸ n_mul8_lt64 h58), Nat.mul_comm]
-
-private theorem scr_ptr2_eq {base aBV bBV : BitVec 64} {a b : Nat}
-    (ha : aBV.toNat = a) (hb : bBV.toNat = b) (h58 : a + b < 2 ^ 58) :
-    base + aBV * 8#64 + bBV * 8#64 = base + BitVec.ofNat 64 (8 * (a + b)) := by
-  have ha58 : a < 2 ^ 58 := Nat.lt_of_le_of_lt (Nat.le_add_right _ _) h58
-  have hb58 : b < 2 ^ 58 := Nat.lt_of_le_of_lt (Nat.le_add_left _ _) h58
-  rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, ha, hb]
-  have h8 : 8 % 2 ^ 64 = 8 := rfl
-  rw [h8, Nat.mul_comm a 8, Nat.mul_comm b 8,
-    Nat.mod_eq_of_lt (n_mul8_lt64 ha58), Nat.mod_eq_of_lt (n_mul8_lt64 hb58),
-    ← Nat.mul_add, Nat.mod_eq_of_lt (n_mul8_lt64 h58)]
-
-private theorem sep_swap_left (P Q R : Mem 64 → Prop) :
-    (P ⋆ (Q ⋆ R)) = (Q ⋆ (P ⋆ R)) := by
-  rw [← sep_assoc, sep_comm P Q, sep_assoc]
-
-private theorem lift_ro_from_R {P R Q : Mem 64 → Prop} {m : Mem 64}
-    (hm : (P ⋆ R) m) (hro : ∀ mR, R mR → ∃ Rx, (Q ⋆ Rx) mR) :
-    ∃ Rx, (Q ⋆ Rx) m := by
-  rcases sep_iff.mp hm with ⟨m1, m2, rfl, hdisj, h1, h2⟩
-  obtain ⟨Rx, hRx⟩ := hro m2 h2
-  refine ⟨P ⋆ Rx, ?_⟩
-  have h12 : (P ⋆ (Q ⋆ Rx)) (m1.union m2) := sep_iff.mpr ⟨m1, m2, rfl, hdisj, h1, hRx⟩
-  rwa [sep_swap_left] at h12
 
 private theorem array64_det {a : BitVec 64} : ∀ {ws : List (BitVec 64)} {m1 m2 : Mem 64},
     array64 a ws m1 → array64 a ws m2 → m1 = m2
@@ -177,25 +86,6 @@ private theorem norm_ro_split {A R : Mem 64 → Prop} {ptr : BitVec 64} {ws : Li
     rcases sep_iff.mp h2 with ⟨mW', mX', rfl, _, hW', rfl⟩
     rw [array64_det hW' hW, hmReq] at hdisj2 ⊢
     exact sep_iff.mpr ⟨mB, mR, rfl, hdisj2, hB, hR⟩
-
-private theorem i8_row_take_len {bs : List (BitVec 8)} {rows stride r : Nat}
-    (hlen : bs.length = rows * stride) (hr : r < rows) :
-    ((bs.drop (r * stride)).take stride).length = stride := by
-  rw [List.length_take, List.length_drop, hlen]
-  exact Nat.min_eq_left
-    (Nat.le_sub_of_add_le' (Nat.succ_mul r stride ▸ Nat.mul_le_mul_right stride hr))
-
-private theorem i8_row_take_getD {bs : List (BitVec 8)} {r stride j : Nat} (hj : j < stride) :
-    ((bs.drop (r * stride)).take stride).getD j 0#8 = bs.getD (r * stride + j) 0#8 := by
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_take, List.getElem?_drop, hj, ↓reduceIte]
-
-private theorem scr_stack_cons {p stride sp : Nat} {sa : List (BitVec 8)} {sm : List (BitVec 64)}
-    (hsp : 0 < sp) :
-    decodeL0C1Stack p stride sa sm sp =
-      decodeL0C1Node p stride sa sm (sp - 1) :: decodeL0C1Stack p stride sa sm (sp - 1) := by
-  cases sp with
-  | zero => exact absurd hsp (Nat.lt_irrefl 0)
-  | succ k => rfl
 
 private theorem scr_cs_err_hi_bound {nCoeffHi etaN cnJ tauHi ctHi prod errHi : BitVec 64}
     (hcn0 : 0 ≤ f64ValRat cnJ)
@@ -548,18 +438,6 @@ private abbrev scrScanMem (probPtr stPtr topPtr errC tlo thi : BitVec 64)
     array64 st0.pColNormHi cnHi ⋆ array (t := i8) st0.pColNormOk cnOk ⋆
     array (t := i8) topPtr topRow ⋆
     array64 st0.pTileF64 tf ⋆ array64 st0.pCjBuf cj ⋆ RsbSh ⋆ R
-
-private theorem scr_mk_wf {n p M maxD : Nat} {sb0 : L0C1Bufs}
-    {cnHi tf cj : List (BitVec 64)} {cnOk : List (BitVec 8)}
-    (hsbWf : L0C1BufsWf n p M maxD sb0)
-    (h1 : cnHi.length = p) (h2 : cnOk.length = bwenAlign8 p)
-    (h3 : tf.length = 128) (h4 : cj.length = p) :
-    L0C1BufsWf n p M maxD
-      { sb0 with colNormHiWs := cnHi, colNormOkBs := cnOk, tileF64Ws := tf, cjWs := cj } :=
-  ⟨hsbWf.1, hsbWf.2.1, hsbWf.2.2.1, h1, h2, hsbWf.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.1,
-    hsbWf.2.2.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.2.2.1, h3, hsbWf.2.2.2.2.2.2.2.2.2.2.1,
-    hsbWf.2.2.2.2.2.2.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.1,
-    hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h4, hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
 
 private theorem scr_pack_all {probPtr stPtr errC tlo thi : BitVec 64}
     {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs} {P : UnifiedProb}
@@ -1111,7 +989,7 @@ private theorem scr_scan_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       { st0 with cert := { st0.cert with err_code := errC, tmp_lo := tlo, tmp_hi := thi } }
       { sb0 with colNormHiWs := cnHi, colNormOkBs := cnOk, tileF64Ws := tf, cjWs := cj }
       m' hPtSelf rfl rfl htc0 rfl rfl rfl rfl
-      (scr_mk_wf hsbWf h1 h2 h3 h4) (scr_pack_all (P := P) hSaSplit hm')
+      (mc_mk_wf hsbWf h1 h2 h3 h4) (scr_pack_all (P := P) hSaSplit hm')
   have hmU : scrScanMem probPtr stPtr topPtr st0.cert.err_code st0.cert.tmp_lo st0.cert.tmp_hi
       ps pb st0 sb0.colNormHiWs sb0.tileF64Ws sb0.cjWs sb0.colNormOkBs topRow
       RprobRest RsbSh R m0 := by
@@ -1247,7 +1125,7 @@ private theorem scr_scan_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         { sb0 with colNormHiWs := cnHi', colNormOkBs := cnOk',
                                    tileF64Ws := sb0.tileF64Ws.set 0 dualFit, cjWs := cj' }
                         m' hPtSelf rfl rfl htc0 rfl rfl rfl rfl rfl rfl rfl
-                        (scr_mk_wf hsbWf h1 h2 htfSetL h3)
+                        (mc_mk_wf hsbWf h1 h2 htfSetL h3)
                         (scr_pack_all (P := P) hSaSplit hm') hCn' ?_
                       dsimp only; rw [htf0]
                       exact cachedDualBound_of_single_cut hdfF hdfBd

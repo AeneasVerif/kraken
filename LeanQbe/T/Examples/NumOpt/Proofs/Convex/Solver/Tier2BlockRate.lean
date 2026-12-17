@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.CoreMath
 
 /-!
 # `NumOpt.Proofs.Solver.Tier2BlockRate`: Tier-2 Block-Cycle & Safeguarded-Start WP (`<= std3`)
@@ -49,6 +50,8 @@ open LeanQbe.T.Examples.NumOpt.Proofs.Solver.Tier2ElitistRate
 open LeanQbe.T.Examples.NumOpt.Proofs.Solver.Tier2SglRate
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.Solver.VerifiedSolveCore.Kit (vsolv_ccd_join vsolv_ccd_split
+  vsolv_refr_join vsolv_refr_split)
 
 /-! ## 1. Pure Disjoint-Block Sweep Composition (`Tier2CycleProgress`) -/
 
@@ -656,57 +659,6 @@ private theorem vsolv_view_grp_kind {probPtr stPtr : BitVec 64} {ps : BwenProbSt
   unfold ProbMem BwenProbMem BwenProbStruct.toWords at hm
   simp only [hne, ↓reduceIte] at hm
   unfold OpaqueFrame; exact sep_cast hm (by fperm)
-
-private theorem vsolv_ccd_split {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
-    {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (ProbMem probPtr ps pb ⋆ VsolvStateMem stPtr st sb ⋆ R) m) :
-    (ProbMem probPtr ps pb ⋆ array64 st.pBeta sb.betaWs ⋆ array64 st.pR sb.rWs ⋆
-      array64 st.pColNorm2 sb.cn2Ws ⋆
-      (BwenVsolvStateMem stPtr st ⋆ array64 st.pTheta sb.thetaWs ⋆
-        array (t := i8) st.pScreen sb.scrBs ⋆ array64 st.pColNormHi sb.cnhWs ⋆
-        array64 st.pGrpFrob sb.gfrobWs ⋆ array64 st.pWork2n sb.w2nWs ⋆
-        array64 st.pBetaPrev sb.betaPrevWs ⋆ array64 st.pBetaTmp sb.betaTmpWs ⋆
-        array64 st.pRTmp sb.rTmpWs ⋆ R)) m := by
-  unfold VsolvStateMem at hm; exact sep_cast hm (by fperm)
-
-private theorem vsolv_ccd_join {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
-    {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
-    {betaWs' rWs' : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (ProbMem probPtr ps pb ⋆ array64 st.pBeta betaWs' ⋆ array64 st.pR rWs' ⋆
-      array64 st.pColNorm2 sb.cn2Ws ⋆
-      (BwenVsolvStateMem stPtr st ⋆ array64 st.pTheta sb.thetaWs ⋆
-        array (t := i8) st.pScreen sb.scrBs ⋆ array64 st.pColNormHi sb.cnhWs ⋆
-        array64 st.pGrpFrob sb.gfrobWs ⋆ array64 st.pWork2n sb.w2nWs ⋆
-        array64 st.pBetaPrev sb.betaPrevWs ⋆ array64 st.pBetaTmp sb.betaTmpWs ⋆
-        array64 st.pRTmp sb.rTmpWs ⋆ R)) m) :
-    (ProbMem probPtr ps pb ⋆
-      VsolvStateMem stPtr st { sb with betaWs := betaWs', rWs := rWs' } ⋆ R) m := by
-  unfold VsolvStateMem; exact sep_cast hm (by fperm)
-
-private theorem vsolv_refr_split {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
-    {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (ProbMem probPtr ps pb ⋆ VsolvStateMem stPtr st sb ⋆ R) m) :
-    (ProbMem probPtr ps pb ⋆ array64 st.pBeta sb.betaWs ⋆ array64 st.pR sb.rWs ⋆
-      (BwenVsolvStateMem stPtr st ⋆ array64 st.pTheta sb.thetaWs ⋆
-        array (t := i8) st.pScreen sb.scrBs ⋆ array64 st.pColNorm2 sb.cn2Ws ⋆
-        array64 st.pColNormHi sb.cnhWs ⋆ array64 st.pGrpFrob sb.gfrobWs ⋆
-        array64 st.pWork2n sb.w2nWs ⋆ array64 st.pBetaPrev sb.betaPrevWs ⋆
-        array64 st.pBetaTmp sb.betaTmpWs ⋆ array64 st.pRTmp sb.rTmpWs ⋆ R)) m := by
-  unfold VsolvStateMem at hm; exact sep_cast hm (by fperm)
-
-private theorem vsolv_refr_join {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
-    {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
-    {rWs' : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (ProbMem probPtr ps pb ⋆ array64 st.pBeta sb.betaWs ⋆ array64 st.pR rWs' ⋆
-      (BwenVsolvStateMem stPtr st ⋆ array64 st.pTheta sb.thetaWs ⋆
-        array (t := i8) st.pScreen sb.scrBs ⋆ array64 st.pColNorm2 sb.cn2Ws ⋆
-        array64 st.pColNormHi sb.cnhWs ⋆ array64 st.pGrpFrob sb.gfrobWs ⋆
-        array64 st.pWork2n sb.w2nWs ⋆ array64 st.pBetaPrev sb.betaPrevWs ⋆
-        array64 st.pBetaTmp sb.betaTmpWs ⋆ array64 st.pRTmp sb.rTmpWs ⋆ R)) m) :
-    (ProbMem probPtr ps pb ⋆ VsolvStateMem stPtr st { sb with rWs := rWs' } ⋆ R) m := by
-  unfold VsolvStateMem; exact sep_cast hm (by fperm)
 
 private theorem decodeBlockKind_cases {k : BitVec 32} {bk : BlockKind}
     (h : decodeBlockKind k.toNat = some bk) :

@@ -21,6 +21,7 @@ import LeanQbe.T.WPLemmas
 import Kraken.Separation
 import Init.Omega
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckHelpers
 
 /-!
 # `NumOpt.Slvs.Proofs.Slvs2CheckTrigBaseWp`: FrameCalc V2.10 WPs for 8 Base Trig Ball Helpers
@@ -58,17 +59,9 @@ open LeanQbe.T.Examples.NumOpt.Slvs.Proofs
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2Helpers
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers.Kit (f64_one_bits wp_join1_pure)
 
 /-! ## 1. Auxiliary `BitVec` & `Join` Helpers -/
-
-private theorem wp_join1_pure_tb {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {bodies : Tup Cont [[t]] → Blocks Val Cont rs [[t]]}
-    {entry : Tup Cont [[t]] → Expr Val Cont rs} (v : Val t)
-    (hbody : ∀ J : Cont [t], wp Γ Q X (Blocks.get (bodies (J, ())) .here (v, ())) m)
-    (hentry : ∀ J : Cont [t], J (v, ()) m → wp Γ Q X (entry (J, ())) m) :
-    wp Γ Q X (.group (sig := [[t]]) bodies entry) m :=
-  wp_join_state_pure (α := Unit) (proj := fun _ => (v, ())) (Inv := fun _ => True)
-    (fun J _ _ => hbody J) (fun J hJ => hentry J (hJ () trivial))
 
 private theorem bv64_neg_abs_toInt (m : BitVec 64) :
     let neg : BitVec 64 := if m.toInt < 0 then 1#64 else 0#64
@@ -109,34 +102,6 @@ private theorem bv64_abs_toNat_eq (m : BitVec 64) :
     rw [hsub, hmI]; split at hmI <;> omega
   · simp only [h, ↓reduceIte]
     rw [hmI]; split at hmI <;> omega
-
-private theorem f64_one_bits_sound :
-    f64BitsIsFinite 0x3FF0000000000000#64 = true ∧
-    f64BitsToRat 0x3FF0000000000000#64 = 1 := by
-  refine ⟨by decide, ?_⟩
-  unfold f64BitsToRat f64SignBit f64ExpBits f64FracBits dyadicVal
-  have h1 : (0x3FF0000000000000#64 >>> 63 != 0#64) = false := by decide
-  have h3 : ((0x3FF0000000000000#64 &&& 0xFFFFFFFFFFFFF#64).toNat) = 0 := by decide
-  have h4 : ((0x3FF0000000000000#64 >>> 52) &&& 0x7FF#64).toNat = 1023 := by decide
-  simp only [h1, h4, Bool.false_eq_true, ↓reduceIte]
-  rw [h3]
-  have hneg : ¬ (0 : Int) ≤ Int.ofNat 1023 - 1075 := by decide
-  rw [ite_eq_right hneg]
-  have h52 : (-(Int.ofNat 1023 - 1075)).toNat = 52 := by decide
-  have h152 : (1 <<< 52 + 0 : Nat) = 2 ^ 52 := by decide
-  rw [h52]
-  change (Int.ofNat (1 <<< 52 + 0) : Rat) / (2 : Rat) ^ 52 = 1
-  have hpow2 : (Int.ofNat (2 ^ 52) : Rat) = (2 : Rat) ^ 52 := by
-    rw [Int.ofNat_eq_natCast, Rat.intCast_natCast, Rat.natCast_pow]; rfl
-  rw [h152, hpow2]
-  have hpos : (0 : Rat) < (2 : Rat) ^ 52 := Rat.pow_pos (by decide)
-  rw [Rat.div_def, Rat.mul_inv_cancel _ (Rat.ne_of_gt hpos)]
-
-private theorem bv32_setWidth64_toNat_tb (r : BitVec 32) : (r.setWidth 64).toNat = r.toNat := by
-  have hr := r.isLt
-  have h232 : (2 ^ 32 : Nat) = 4294967296 := by decide
-  have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
 
 private theorem fb64_wf_exp_bound {w : Fb64Word} (hwf : w.Wf) (hfin : w.rad_m ≠ fb64IndetRad) :
     Int.ofNat (w.exp.signExtend 64).toInt.natAbs ≤ 2 ^ 40 ∧
@@ -190,7 +155,7 @@ theorem slvs2_ball_err_from_abs_wp (Γ : Env)
             sym =>
               fsteps_nogrp
               ftactic =>
-                refine wp_join1_pure_tb amBV ?_ (fun J hJ => ?_)
+                refine wp_join1_pure amBV ?_ (fun J hJ => ?_)
                 · intro _
                   sym =>
                     fsteps_nogrp
@@ -198,7 +163,7 @@ theorem slvs2_ball_err_from_abs_wp (Γ : Env)
                       refine ⟨_, hldE, ?_⟩
                       have huN : (amBV + wa.rad_m.setWidth 64).toNat =
                           wa.mid_m.toInt.natAbs + wa.rad_m.toNat := by
-                        have hrN := bv32_setWidth64_toNat_tb wa.rad_m
+                        have hrN := bv32_setWidth64_toNat wa.rad_m
                         have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
                         have h260 : (2 ^ 60 : Nat) = 1152921504606846976 := by decide
                         have h230 : (2 ^ 30 : Nat) = 1073741824 := by decide
@@ -263,12 +228,12 @@ theorem slvs2_ball_pack_signed_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      refine wp_join1_pure_tb negBV ?_ (fun J1 hJ1 => ?_)
+      refine wp_join1_pure negBV ?_ (fun J1 hJ1 => ?_)
       · intro _
         sym =>
           fsteps_nogrp
           ftactic =>
-            refine wp_join1_pure_tb amBV ?_ (fun J2 hJ2 => ?_)
+            refine wp_join1_pure amBV ?_ (fun J2 hJ2 => ?_)
             · intro _
               sym =>
                 fsteps_nogrp
@@ -382,7 +347,7 @@ theorem slvs2_ball_mid_lt_pow2_wp (Γ : Env) :
             sym =>
               fsteps_nogrp
               ftactic =>
-                refine wp_join1_pure_tb amBV ?_ (fun J hJ => ?_)
+                refine wp_join1_pure amBV ?_ (fun J hJ => ?_)
                 · intro _
                   sym =>
                     fsteps_nogrp
@@ -531,8 +496,8 @@ theorem slvs2_ball_abs_lt_one_wp (Γ : Env)
             apply wp_call_of_spec; dsimp only [vals, Arg.val]
             refine hFromF64 _ _ _ _ ⟨_, hM0, fun w0' m1 hwf0 hF0 _ hm1 => ?_⟩
             have hOneEnc : w0'.Encloses 1 := by
-              have h := hF0 f64_one_bits_sound.1
-              have hf1 : f64BitsToRat 0x3FF0000000000000#64 = 1 := f64_one_bits_sound.2
+              have h := hF0 f64_one_bits.1
+              have hf1 : f64BitsToRat 0x3FF0000000000000#64 = 1 := f64_one_bits.2
               change w0'.Encloses (CReal.ofRat (f64BitsToRat 0x3FF0000000000000#64)) at h
               rwa [hf1, CReal.ofRat_one] at h
             have hR0_1 : Fb64Reads m1 workPtr w0' := fb64WordAt_reads hm1 hwf0

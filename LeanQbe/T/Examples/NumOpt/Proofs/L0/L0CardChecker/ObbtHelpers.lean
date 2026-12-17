@@ -35,21 +35,13 @@ open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext FC.Head LeanQbe.
 open Spec Src.L0CardChecker Proofs CheckerSpecs CheckerHelpers L0CardSpecs Specs FrameHelpers
 open MathHelpers El0psMathHelpers Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (f64Ge_zero_of_cmp n_le_align8
+  n_lt_succ_ne n_sub1_lt n_sub_lt)
 
-private theorem n_sub1_lt {a : Nat} (h : 0 < a) : a - 1 < a := Nat.sub_lt h Nat.zero_lt_one
 private theorem n_le_sub1 {a b : Nat} (h : a < b) : a ≤ b - 1 := Nat.le_sub_one_of_lt h
-private theorem n_sub_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a := by
-  rw [Nat.sub_succ']; exact Nat.sub_lt (Nat.sub_pos_of_lt h) Nat.zero_lt_one
-private theorem n_lt_ne {k a : Nat} (h : k < a + 1) (hne : k ≠ a) : k < a :=
-  Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp h) hne
 private theorem n_mul_add_lt {a b c d : Nat} (ha : a < d) (hb : b < c) : a * c + b < c * d :=
   Nat.lt_of_lt_of_le (Nat.add_lt_add_left hb _)
     (Nat.mul_comm d c ▸ Nat.succ_mul a c ▸ Nat.mul_le_mul_right c ha)
-private theorem n_align8_ge (x : Nat) : x ≤ bwenAlign8 x := by
-  have h1 := Nat.div_add_mod (x + 7) 8
-  have h2 : (x + 7) % 8 ≤ 7 := Nat.le_of_lt_succ (Nat.mod_lt (x + 7) (by decide : 0 < 8))
-  rw [bwenAlign8, Nat.mul_comm]
-  exact Nat.le_of_add_le_add_right (h1 ▸ Nat.add_le_add_left h2 _)
 
 /-! ## 1. Pure Math Bridges (`ObbtBoxRefines`, Root Dual Sphere, & `decodeProbWords`) -/
 
@@ -489,12 +481,6 @@ end
 
 /-! ## 2. FrameCalc V2 WP for `l0c1_obbt_check_nonneg` (`<= std3`) -/
 
-private theorem l0c1_f64_ge_zero_of_fcmp {x : BitVec 64}
-    (hf : f64IsFinite x = true) (hge : fcmpLeaf .ge .d x 0#64 = true) :
-    0 ≤ f64ValRat x := by
-  have h := (fcmpLeaf_eq_rat_ge hf f64IsFinite_zero).mp hge
-  rwa [f64ValRat_zero] at h
-
 private theorem l0c1_lo_eq_some_zero {w : BitVec 64} {lo : Option Rat}
     (hdec : decodeLoBound w = some lo) (h0 : loSat lo 0)
     (hf : f64IsFinite w = true) (hge : fcmpLeaf .ge .d w 0#64 = true) :
@@ -503,7 +489,7 @@ private theorem l0c1_lo_eq_some_zero {w : BitVec 64} {lo : Option Rat}
   simp only [hf, ↓reduceIte, Option.some.injEq] at hdec
   subst hdec
   unfold loSat at h0
-  exact congrArg some (Rat.le_antisymm h0 (l0c1_f64_ge_zero_of_fcmp hf hge))
+  exact congrArg some (Rat.le_antisymm h0 (f64Ge_zero_of_cmp hf hge))
 
 public theorem l0c1_obbt_check_nonneg_wp (Γ : Env) :
     ∀ xs m Q X, l0c1ObbtCheckNonnegSpec xs m Q X →
@@ -570,12 +556,12 @@ public theorem l0c1_obbt_check_nonneg_wp (Γ : Env) :
                   (f64IsFinite_iff_expMask _).mpr (by assumption)
                 have hxGe : fcmpLeaf .ge .d (pb.xWs[iBV.toNat]'hiX) 0#64 = true := by assumption
                 have hxNN : 0 ≤ f64ValRat (pb.xWs[iBV.toNat]'hiX) :=
-                  l0c1_f64_ge_zero_of_fcmp hxF hxGe
+                  f64Ge_zero_of_cmp hxF hxGe
                 refine ⟨rfl, hi1 ▸ hiLt, fun k hk => ?_⟩
                 rw [hi1] at hk
                 by_cases hki : k = iBV.toNat
                 · subst hki; rw [← getElem_eq_getD pb.xWs 0#64 hiX rfl]; exact ⟨hxF, hxNN⟩
-                · exact hxSo k (n_lt_ne hk hki)
+                · exact hxSo k (n_lt_succ_ne hk hki)
             · tactic => intro h; nomatch h
             · tactic => intro h; nomatch h
     · have hjLt : jBV.toNat < P.p := Nat.lt_of_not_ge hjDone
@@ -597,7 +583,7 @@ public theorem l0c1_obbt_check_nonneg_wp (Γ : Env) :
             rw [hj1] at hj
             by_cases hjj : j.val = jBV.toNat
             · have : j = ⟨jBV.toNat, hjLt⟩ := Fin.ext hjj; rw [this]; exact hloJ
-            · exact hloSo j (n_lt_ne hj hjj)
+            · exact hloSo j (n_lt_succ_ne hj hjj)
         · tactic => intro h; nomatch h
         · tactic => intro h; nomatch h
 
@@ -667,7 +653,7 @@ public theorem l0c1_certify_unseen_x_wp (Γ : Env)
   have h0BV : ((0 : BitVec 64)).toNat = 0 := rfl
   have hPn := hVal.hn; have hPp := hVal.hp; have hnM := hVal.hnM; have hpM := hVal.hpM
   have hCnOkL : sb0.colNormOkBs.length = bwenAlign8 P.p := hsbWf.2.2.2.2.1
-  have hStrGeP : P.p ≤ bwenAlign8 P.p := n_align8_ge P.p
+  have hStrGeP : P.p ≤ bwenAlign8 P.p := n_le_align8 P.p
   have hPtSelf : ∀ errC tlo thi : BitVec 64,
       L0C1PtEq { st0 with cert := { st0.cert with err_code := errC, tmp_lo := tlo, tmp_hi := thi } }
         st0 := fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
@@ -755,7 +741,7 @@ public theorem l0c1_certify_unseen_x_wp (Γ : Env)
                   rw [hj1] at hj
                   by_cases hjj : j.val = jBV.toNat
                   · rw [hjj]; exact hxJ i
-                  · exact hxFinSo j (n_lt_ne hj hjj) i
+                  · exact hxFinSo j (n_lt_succ_ne hj hjj) i
           clear hJ
           sym =>
             fsteps_nogrp

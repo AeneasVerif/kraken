@@ -14,7 +14,7 @@ public import LeanQbe.T.Examples.Cpc.Wire.Format
 public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
 public import LeanQbe.T.Examples.Cpc.Wire.Decode
 public import LeanQbe.T.Examples.Cpc.Wire.WfCore
-public import Std.Data.HashMap
+public import Std.Data.HashMap.Basic
 import Init.Omega
 import LeanQbe.T.Logic.PeelTactics
 meta import LeanQbe.T.Logic.PeelTactics

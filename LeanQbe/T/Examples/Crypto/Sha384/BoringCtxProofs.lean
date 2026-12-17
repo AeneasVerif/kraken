@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
 import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Examples.Crypto.WpKit
 
 /-!
 # Functional WP, DOIT Safety, & `ObsSem.ct` Proofs for `BoringCtx` (`Sha384.BoringCtxProofs`)
@@ -40,6 +41,7 @@ open LeanQbe.T LeanQbe.T.SemExt LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Crypto.CtKit
 open LeanQbe.T.Examples.Crypto.Sha512 LeanQbe.T.Examples.Crypto.Sha512.Spec
 open LeanQbe.T.Examples.Crypto.Sha384.Spec Std.ExtHashMap
+open LeanQbe.T.Examples.Crypto.WpKit (wp_jnz_var)
 
 private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {t : Ty} {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs}
@@ -55,10 +57,6 @@ private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
     {t : Ty} {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs} (h : storeOk m t p)
     (hk : wp Γ Q X k (storeMem m t p v)) :
     wp Γ Q X (.store (t := t) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_jnz_var {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Bool} {e1 e2 : Expr Val Cont rs} (ht : c = true → wp Γ Q X e1 m)
-    (hf : c = false → wp Γ Q X e2 m) : wp Γ Q X (.jnz (Arg.var c) e1 e2) m := ⟨ht, hf⟩
 
 /-! ## 1. `.rodata` `K512[80]` & 96-Bit `SHA512_CTX` Bit-Level Lemmas -/
 

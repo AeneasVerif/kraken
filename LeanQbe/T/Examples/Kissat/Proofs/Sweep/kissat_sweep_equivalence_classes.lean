@@ -173,19 +173,8 @@ attribute [irreducible] swClsRetSub swClsCompactInnerSub swClsCompactSegSub swCl
 
 /-! ## 1b. Pure `Nat` / `BitVec` Micro-Lemmas -/
 
-private theorem cls_bv32_add1 {x : BitVec 32} {n mv : Nat}
-    (hx : x.toNat < n) (hn : n ≤ 2 * mv) (hmv : mv < 2 ^ 30) : (x + 1).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_trans hx hn)
-    (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hmv Nat.zero_lt_two) (by decide)))
-private theorem cls_bv32_sub {a b : BitVec 32} (h : b.toNat ≤ a.toNat) :
-    (a - b).toNat = a.toNat - b.toNat := BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
 private theorem cls_eq_pred_of_lt_ge {a b : Nat} (hlt : a < b) (hge : b ≤ a + 1) : a = b - 1 := by
   rw [← Nat.le_antisymm hlt hge]; rfl
-private theorem cls_sub_lt_sub {a b c : Nat} (h1 : a < b) (h2 : b ≤ c) : c - b < c - a :=
-  Nat.sub_lt_sub_left (Nat.lt_of_lt_of_le h1 h2) h1
-private theorem cls_lt_of_lt_succ_ne {i e : Nat} (hlt : i < e + 1) (hne : i ≠ e) : i < e :=
-  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hlt) hne
 private theorem cls_sz_add_sub {e p q d s : Nat} (hpe : p < e) (hdq : d ≤ q)
     (hsz : s = (e - p) + (q - d)) : s = (e - (p + 1)) + (q + 1 - d) := by
   have h1 : e - p = e - (p + 1) + 1 := by
@@ -202,8 +191,6 @@ private theorem cls_sz_pos {e p q d s : Nat} (hpe : p < e)
 private theorem cls_kb_lt {kb len : Nat} (k : Nat) (h : kb + 25 ≤ len)
     (hk : decide (k < 25) = true) : kb + k < len :=
   Nat.lt_of_lt_of_le (Nat.add_lt_add_left (of_decide_eq_true hk) kb) h
-private theorem cls_mv_lt30 {mv : Nat} (h : mv < 2 * dimacsBound) : mv < 2 ^ 30 :=
-  Nat.lt_trans h (by decide)
 private theorem cls_mv_8_le64 {mv : Nat} (h : mv < 2 ^ 30) : 8 * mv ≤ 2 ^ 64 :=
   Nat.le_of_lt (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide))
 private theorem cls_mv_4_2_le64 {mv : Nat} (h : mv < 2 ^ 30) : 4 * (2 * mv) ≤ 2 ^ 64 := by
@@ -221,18 +208,7 @@ private theorem cls_gl_lt {gv l cv mv : Nat} (hgv : gv < cv) (hcv : cv ≤ mv)
     exact Nat.lt_of_lt_of_le (h2 ▸ Nat.add_lt_add_left (Nat.mod_lt l Nat.zero_lt_two) (2 * gv))
       (Nat.mul_le_mul_left 2 hgv)
   exact ⟨Nat.lt_trans h1 (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left
-    (Nat.lt_of_le_of_lt hcv (cls_mv_lt30 hmv)) Nat.zero_lt_two) (by decide)), h1⟩
-private theorem cls_xor1_div2 (n : Nat) : (n ^^^ 1) / 2 = n / 2 := by
-  have hx : n ^^^ 1 = 2 * (n / 2) + (1 - n % 2) := by
-    have h := nat_xor1_lit2 (n / 2) (n % 2) (Nat.mod_lt n Nat.zero_lt_two)
-    rwa [Nat.div_add_mod] at h
-  rw [hx, Nat.mul_add_div Nat.zero_lt_two,
-    Nat.div_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le 1 _) (by decide)), Nat.add_zero]
-private theorem cls_k6_sub_add_lt {maxV k len : Nat} (hk : k < maxV)
-    (hle : 1280 + 2 * maxV ≤ len) : 1280 + maxV + k < len :=
-  Nat.lt_of_lt_of_le (by rw [Nat.two_mul, ← Nat.add_assoc]; exact Nat.add_lt_add_left hk _) hle
-private theorem cls_comm_1280 (m k : Nat) : 1280 + m + k = m + k + 1280 := by
-  rw [Nat.add_comm 1280 m, Nat.add_right_comm]
+    (Nat.lt_of_le_of_lt hcv (sweep_lt30_of_db hmv)) Nat.zero_lt_two) (by decide)), h1⟩
 private theorem cls_sub_add_le_add {a b c : Nat} (hb : b ≤ a) : a - b + b ≤ a + c := by
   rw [Nat.sub_add_cancel hb]; exact Nat.le_add_right a c
 private theorem cls_scr_lt61 {i len cap : Nat} (hi : i < len) (hl : len = cap)
@@ -246,67 +222,6 @@ private theorem cls_ptr_u32 (p : BitVec 64) (base : Nat) (i : BitVec 32) {k : Na
     p + BitVec.ofNat 64 (4 * base) + BitVec.setWidth 64 i * 4#64 =
       p + BitVec.ofNat 64 (4 * (base + k)) := by
   rw [← hk, show (4#64 : BitVec 64) = BitVec.ofNat 64 4 from rfl, c0_u32_mul_ofNat, cls_ptr_off]
-private theorem cls_carve_scr (h : FullHdr) (vs : ArrVals) :
-    ArrSet h sweepClassesArrs vs =
-      (array (t := i32) h.scratch_buf vs.scratch_buf ⋆
-       ArrSet h (sweepClassesArrs.filter (· ≠ .scratch_buf)) vs) := by
-  simpa only [ArrSet.cons, ArrSet.nil, sep_emp, List.mem_singleton, arrAtom] using
-    ArrSet.carve (h := h) (as := sweepClassesArrs) (vs := vs) [.scratch_buf]
-      (by decide) sweepClassesArrs_nodup (by decide)
-private theorem wp_ld32_scr {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
-    {h : FullHdr} {hp addr : BitVec 64} {vs : ArrVals} {R : Mem 64 → Prop} {idx : Nat}
-    {k : Val i32 → Expr Val Cont [i64]}
-    (haddr : addr = h.scratch_buf + BitVec.ofNat 64 (4 * idx))
-    (hm : (Eq (h.At hp) ⋆ ArrSet h sweepClassesArrs vs ⋆ R) m) (hi : idx < vs.scratch_buf.length)
-    (hidx61 : idx < 2 ^ 61) (hk : wp Γ Q X (k (vs.scratch_buf[idx]'hi)) m) :
-    wp Γ Q X (.load i32 (.var addr) k) m := by
-  rw [cls_carve_scr] at hm
-  have hm1 : (array (t := i32) h.scratch_buf vs.scratch_buf ⋆
-      (Eq (h.At hp) ⋆ ArrSet h (sweepClassesArrs.filter (· ≠ .scratch_buf)) vs ⋆ R)) m := by
-    fperm hm
-  have hidx_eq : (BitVec.ofNat 64 idx).toNat = idx := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hidx61 (by decide))]
-  have hi' : (BitVec.ofNat 64 idx).toNat < vs.scratch_buf.length := by rw [hidx_eq]; exact hi
-  have hld := c0_load_array (t := i32) hm1 hi' rfl (by decide)
-  have hget : vs.scratch_buf[(BitVec.ofNat 64 idx).toNat]'hi' = vs.scratch_buf[idx]'hi := by
-    congr 1
-  have hmul : BitVec.ofNat 64 idx * BitVec.ofNat 64 i32.bytes = BitVec.ofNat 64 (4 * idx) := by
-    rw [show i32.bytes = 4 from rfl, c0_mul_ofNat, hidx_eq]
-  rw [hget, hmul, ← haddr] at hld; exact wp_load_of hld hk
-private theorem wp_st32_scr {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
-    {h : FullHdr} {hp addr : BitVec 64} {v : Arg Val i32} {vs : ArrVals}
-    {xs : List (BitVec 32)} {R : Mem 64 → Prop} {idx : Nat} {k : Expr Val Cont [i64]}
-    (haddr : addr = h.scratch_buf + BitVec.ofNat 64 (4 * idx))
-    (hm : (Eq (h.At hp) ⋆ ArrSet h sweepClassesArrs (vs.set .scratch_buf xs) ⋆ R) m)
-    (hi : idx < xs.length) (hidx61 : idx < 2 ^ 61)
-    (hk : ∀ m', (Eq (h.At hp) ⋆ ArrSet h sweepClassesArrs
-        (vs.set .scratch_buf (xs.set idx v.val)) ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X (.store (t := i32) v (.var addr) k) m := by
-  rw [cls_carve_scr] at hm; dsimp only [ArrVals.set] at hm
-  have hm1 : (array (t := i32) h.scratch_buf xs ⋆
-      (Eq (h.At hp) ⋆ ArrSet h (sweepClassesArrs.filter (· ≠ .scratch_buf))
-        (vs.set .scratch_buf xs) ⋆ R)) m := by fperm hm
-  have hidx_eq : (BitVec.ofNat 64 idx).toNat = idx := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hidx61 (by decide))]
-  have hi' : (BitVec.ofNat 64 idx).toNat < xs.length := by rw [hidx_eq]; exact hi
-  have ⟨hok, hm'⟩ := c0_store_array (t := i32) v.val hm1 hi' rfl (by decide)
-  have hmul : BitVec.ofNat 64 idx * BitVec.ofNat 64 i32.bytes = BitVec.ofNat 64 (4 * idx) := by
-    rw [show i32.bytes = 4 from rfl, c0_mul_ofNat, hidx_eq]
-  rw [hmul, ← haddr] at hok hm'; rw [hidx_eq] at hm'
-  refine ⟨hok, hk _ ?_⟩; rw [cls_carve_scr]
-  have hrest : ArrSet h (sweepClassesArrs.filter (· ≠ .scratch_buf))
-      (vs.set .scratch_buf (xs.set idx v.val)) =
-      ArrSet h (sweepClassesArrs.filter (· ≠ .scratch_buf)) (vs.set .scratch_buf xs) :=
-    ArrSet.congr_vals fun a ha =>
-      let hne := of_decide_eq_true (List.mem_filter.mp ha).2
-      (ArrVals.get_set_ne vs hne _).trans (ArrVals.get_set_ne vs hne _).symm
-  rw [hrest]
-  change (Eq (h.At hp) ⋆ (array (t := i32) h.scratch_buf (xs.set idx v.val) ⋆
-    ArrSet h (sweepClassesArrs.filter (· ≠ .scratch_buf)) (vs.set .scratch_buf xs)) ⋆ R)
-    (storeMem m i32 addr v.val)
-  fperm hm'
-private theorem cls_set_scr_self (vs : ArrVals) : vs.set .scratch_buf vs.scratch_buf = vs := by
-  cases vs; rfl
 
 /-! ## 2. Partition Compaction Proof (`classes_compact_wp`) -/
 
@@ -343,13 +258,13 @@ private theorem classes_compact_end_wp {Γ Q X} {part0 : List (BitVec 32)}
         have htail_es : part[es.toNat] = part0[es.toNat]?.getD 0#32 := by
           have ht := htail es.toNat hse; rw [List.getElem?_eq_getElem hes_bd] at ht
           rw [← ht, Option.getD_some]
-        have hes1 : (es + 1).toNat = es.toNat + 1 := cls_bv32_add1 hep hpn_le hmv
+        have hes1 : (es + 1).toNat = es.toNat + 1 := sweep_bv32_add1_db hep hpn_le hmv
         sym =>
           fsteps_nogrp
           · ftactic =>
               have hlt1 : es.toNat + 1 < part_n := Nat.lt_of_not_ge fun hge => by
                 apply hc; rw [htail_es, cls_eq_pred_of_lt_ge hep hge, hlast]; rfl
-              rw [hes1]; exact cls_sub_lt_sub (Nat.lt_succ_self _) (Nat.le_of_lt hlt1)
+              rw [hes1]; exact sweep_sub_lt_sub (Nat.lt_succ_self _) (Nat.le_of_lt hlt1)
           · ftactic =>
               have hne_ff : part0[es.toNat]?.getD 0#32 ≠ 0xFFFFFFFF#32 := by
                 intro hff; apply hc; rw [htail_es, hff]; rfl
@@ -359,7 +274,7 @@ private theorem classes_compact_end_wp {Γ Q X} {part0 : List (BitVec 32)}
                 rw [hes1] at hi2
                 by_cases hie : i = es.toNat
                 · rcases hie with rfl; exact hne_ff
-                · exact hne i hi1 (cls_lt_of_lt_succ_ne hi2 hie)⟩
+                · exact hne i hi1 (sweep_lt_of_lt_succ_ne hi2 hie)⟩
           · ftactic =>
               exact hk es hse hep (by rw [← htail_es]; exact hc) hne
 
@@ -453,7 +368,7 @@ private theorem classes_compact_inner_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     wp Γ Q X (swClsCompactInnerSub hp h.sim_sig dst32 src32 end_src32 sz0 (Jend, ())) m := by
   unfold swClsCompactInnerSub; subst hsz0_def; have hpn_le : part_n ≤ 2 * h.max_vars.toNat := hp0.1
   have hsz0 : (end_src32 - src32).toNat = end_src - src := by
-    rw [cls_bv32_sub (hsrc32 ▸ hend32 ▸ hsrc_le), hend32, hsrc32]
+    rw [Proofs.Common.bv32_sub_toNat (hsrc32 ▸ hend32 ▸ hsrc_le), hend32, hsrc32]
   let Inv (st : BitVec 32 × BitVec 32 × BitVec 32 × List (BitVec 32) × List (BitVec 32))
       (m' : Mem 64) : Prop :=
     let (sz, q, p, scr, part) := st
@@ -498,7 +413,7 @@ private theorem classes_compact_inner_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hstep := classes_compact_inner_step hp0 hp_lt hend_lt hdq hqp hc_cur.part_len
             htp hne_seg hsp hval hns horig hnd hsz
           have hp1_eq : (p + 1).toNat = p.toNat + 1 :=
-            cls_bv32_add1 (Nat.lt_trans hp_lt hend_lt) hpn_le hmv
+            sweep_bv32_add1_db (Nat.lt_trans hp_lt hend_lt) hpn_le hmv
           sym =>
             fsteps_nogrp
             ftactic =>
@@ -528,7 +443,7 @@ private theorem classes_compact_inner_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   h2val, h2ns, h2or, h2nd, hm2⟩
                 rw [Blocks.get_here]; dsimp only
                 exact ih (sz_n, q_n, p + 1, scr2, part2) m2
-                  (by dsimp only; rw [hp1_eq]; exact cls_sub_lt_sub (Nat.lt_succ_self _) hp_lt)
+                  (by dsimp only; rw [hp1_eq]; exact sweep_sub_lt_sub (Nat.lt_succ_self _) hp_lt)
                   ⟨hc2, h2dq, hp1_eq ▸ h2qp, hp1_eq ▸ Nat.le_succ_of_le hsp, hp1_eq ▸ hp_lt,
                     hp1_eq ▸ h2sz, hp1_eq ▸ h2tp, h2pr, h2val, h2ns, hp1_eq ▸ h2or, h2nd, hm2⟩
               · intro Jn hJn
@@ -540,7 +455,7 @@ private theorem classes_compact_inner_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   have hq_bd : q.toNat < part.length :=
                     hc_cur.part_len ▸ Nat.lt_of_lt_of_le (Nat.lt_trans hq_lt_end hend_lt) hpn_le
                   have hq1_eq : (q + 1).toNat = q.toNat + 1 :=
-                    cls_bv32_add1 (Nat.lt_trans hq_lt_end hend_lt) hpn_le hmv
+                    sweep_bv32_add1_db (Nat.lt_trans hq_lt_end hend_lt) hpn_le hmv
                   sym =>
                     fsteps_nogrp
                     ftactic =>
@@ -563,7 +478,7 @@ private theorem classes_compact_inner_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                           hstep.2.2.2.2.2.2.2.2 i (hq1_eq ▸ hi) j (hq1_eq ▸ hj),
                         by fperm hm3⟩
                 · have hsz_pos : 1 ≤ sz.toNat := cls_sz_pos hp_lt hsz
-                  have hsz1 : (sz - 1).toNat = sz.toNat - 1 := cls_bv32_sub hsz_pos
+                  have hsz1 : (sz - 1).toNat = sz.toNat - 1 := Proofs.Common.bv32_sub_toNat hsz_pos
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
@@ -628,7 +543,7 @@ private theorem classes_compact_seg_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     wp Γ Q X (swClsCompactSegSub hp h.sim_sig (J_outer, ()) dst32 src32 end_src32) m := by
   rw [swClsCompactSeg_decomp]; have hpn_le : part_n ≤ 2 * h.max_vars.toNat := hp0.1
   have hend1 : (end_src32 + 1).toNat = end_src + 1 :=
-    hend32 ▸ cls_bv32_add1 (hend32.symm ▸ hend_lt) hpn_le hmv
+    hend32 ▸ sweep_bv32_add1_db (hend32.symm ▸ hend_lt) hpn_le hmv
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -681,7 +596,8 @@ private theorem classes_compact_seg_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 have hqe_pn : q_e.toNat < part_n := Nat.lt_of_le_of_lt hqe hend_lt
                 have hq_bd : q_e.toNat < part'.length :=
                   hc'.part_len ▸ Nat.lt_of_lt_of_le hqe_pn hpn_le
-                have hq1_eq : (q_e + 1).toNat = q_e.toNat + 1 := cls_bv32_add1 hqe_pn hpn_le hmv
+                have hq1_eq : (q_e + 1).toNat = q_e.toNat + 1 := sweep_bv32_add1_db hqe_pn hpn_le
+                  hmv
                 have hp_dst' := sweepPartU32Ok_prefix_eq hp_dst hpre'
                 have hcl := classes_compact_close_seg hp0 hp_dst' hdst_ge hend_lt hqe hsz2
                   hc'.part_len htp_e hval hns horig hnd
@@ -737,7 +653,7 @@ private theorem classes_compact_outer_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     [.scratch_buf, .sim_sig] ⋆ R
   have hscr_ge : kittenMinScr ≤ h.scratch_cap.toNat := hu.cone.scr_ge
   have hcap_lt : h.scratch_cap.toNat < dimacsBound := hu.bounds.scratch_cap_lt
-  have hmv : h.max_vars.toNat < 2 ^ 30 := cls_mv_lt30 hu.bounds.dense.max_vars_lt
+  have hmv : h.max_vars.toNat < 2 ^ 30 := sweep_lt30_of_db hu.bounds.dense.max_vars_lt
   have hL : L.Valid := kittenLayoutOfCap_valid hscr_ge hcap_lt
   have hL_scr : L.scrLen = h.scratch_cap.toNat := kittenLayoutOfCap_scrLen hscr_ge
   have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat := hu.lens .scratch_buf (by decide)
@@ -797,7 +713,7 @@ private theorem classes_compact_outer_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             hs_es he_pn rfl rfl rfl htp hne_seg horig hm' Jo ?_
           intro dst' src' scr' part' m2 hc' hp_dst' hdst' hds' hse' htp' horig' hm2
           exact ih (dst', src', scr', part') m2
-            (by dsimp only; rw [hse']; exact cls_sub_lt_sub (Nat.lt_succ_of_le hs_es) he_pn)
+            (by dsimp only; rw [hse']; exact sweep_sub_lt_sub (Nat.lt_succ_of_le hs_es) he_pn)
             ⟨hc', hp_dst', hdst', hds', hse' ▸ he_pn, hse' ▸ htp', hse' ▸ horig', hm2⟩
       · ftactic =>
           have hpeq : part.length % 2 = 0 := hc_cur.part_len ▸ Nat.mul_mod_right 2 _
@@ -867,7 +783,8 @@ private theorem classes_compact_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   obtain ⟨hkb25, hk_eq, _⟩ :=
     classes_k_ptrs_ofNat hu.cone.scr_ge hu.bounds.scratch_cap_lt hscr_len hpt
   have h18 := cls_kb_lt 18 hkb25 rfl; c0_hfast_nogrp_nobound
-  refine wp_ld32_scr (hk_eq ▸ cls_ptr_off h.scratch_buf _ 18) hm h18
+  refine sweep_wp_ld32 sweepClassesArrs_nodup .scratch_buf (by decide) rfl
+    (hk_eq ▸ cls_ptr_off h.scratch_buf _ 18) hm h18
     (cls_scr_lt61 h18 hscr_len hu.bounds.scratch_cap_lt) ?_; c0_hfast_nogrp_nobound
   · exact classes_compact_outer_wp hFlip hu hpt hm J_ret J_after hJ_ret
       fun dst vs' m' hu' _ htk' hfl' hm' => hJ_after dst vs' m' hu' htk' hfl' hm'
@@ -892,9 +809,11 @@ private theorem classes_rem_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       h.scratch_buf + BitVec.ofNat 64 (4 * ((kittenLayoutOfCap h.scratch_cap.toNat).k6Base + 11)) :=
     by dsimp only; rw [hk_eq]; exact cls_ptr_off h.scratch_buf _ 11
   c0_hfast_nogrp_nobound
-  refine wp_ld32_scr haddr11 hm h11 (cls_scr_lt61 h11 hscr_len hu.bounds.scratch_cap_lt) ?_
+  refine sweep_wp_ld32 sweepClassesArrs_nodup .scratch_buf (by decide) rfl haddr11 hm h11
+    (cls_scr_lt61 h11 hscr_len hu.bounds.scratch_cap_lt) ?_
   c0_hfast_nogrp_nobound
-  · refine wp_ld32_scr haddr11 hm h11 (cls_scr_lt61 h11 hscr_len hu.bounds.scratch_cap_lt) ?_
+  · refine sweep_wp_ld32 sweepClassesArrs_nodup .scratch_buf (by decide) rfl haddr11 hm h11
+      (cls_scr_lt61 h11 hscr_len hu.bounds.scratch_cap_lt) ?_
     c0_hfast_nogrp_nobound; exact hJ _
   · exact hJ _
 
@@ -1008,13 +927,17 @@ private theorem classes_solve2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hl15 : L.k6Base + 15 < vs.scratch_buf.length := cls_kb_lt 15 hkb25 rfl
   have hla0 : L.k6Base + Ek.oAssump < vs.scratch_buf.length := Nat.lt_of_succ_lt hla1
   c0_hfast_nogrp_nobound
-  refine wp_st32_scr (by dsimp only; rw [hk_eq]; exact cls_ptr_off h.scratch_buf L.k6Base 15)
-    (cls_set_scr_self vs ▸ hm) hl15 (cls_scr_lt61 hl15 hscr_len hcap_lt) fun _ hm_s1 => ?_
+  refine sweep_wp_st32_scr sweepClassesArrs_nodup (by decide)
+    (by dsimp only; rw [hk_eq]; exact cls_ptr_off h.scratch_buf L.k6Base 15)
+    (sweep_arrVals_set_self vs .scratch_buf ▸ hm) hl15 (cls_scr_lt61 hl15 hscr_len hcap_lt) fun _
+      hm_s1 => ?_
   c0_hfast_nogrp_nobound
-  refine wp_st32_scr (by dsimp only; rw [show (0#64 : BitVec 64) * 4 = 0#64 from rfl,
+  refine sweep_wp_st32_scr sweepClassesArrs_nodup (by decide)
+    (by dsimp only; rw [show (0#64 : BitVec 64) * 4 = 0#64 from rfl,
       BitVec.add_zero, hass_eq]) hm_s1 (by rw [List.length_set]; exact hla0)
     (cls_scr_lt61 hla0 hscr_len hcap_lt) fun _ hm_s2 => ?_; c0_hfast_nogrp_nobound
-  refine wp_st32_scr (by dsimp only; rw [hass_eq]; exact cls_ptr_off h.scratch_buf _ 1) hm_s2
+  refine sweep_wp_st32_scr sweepClassesArrs_nodup (by decide)
+    (by dsimp only; rw [hass_eq]; exact cls_ptr_off h.scratch_buf _ 1) hm_s2
     (by rw [List.length_set, List.length_set]; exact hla1)
     (cls_scr_lt61 hla1 hscr_len hcap_lt) fun _ hm_s3 => ?_; c0_hfast_nogrp_nobound
   rw [Nat.add_assoc L.k6Base Ek.oAssump 1] at hm_s3
@@ -1116,9 +1039,9 @@ private theorem classes_solve2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           hu.cone.scr_ge hcap_lt hscr_len_sc).1
     have hvs_eq : vs_sc.scratch_buf = scr_sc := by dsimp only [vs_sc]; simp only [arrset_simp]
     have hl_bd : 1280 + L.maxV + lit.toNat / 2 < vs_sc.scratch_buf.length :=
-      cls_k6_sub_add_lt hl_maxv hle_sc
+      sweep_k6_sub_add_lt hl_maxv hle_sc
     have ho_bd : 1280 + L.maxV + other.toNat / 2 < vs_sc.scratch_buf.length :=
-      cls_k6_sub_add_lt ho_maxv hle_sc
+      sweep_k6_sub_add_lt ho_maxv hle_sc
     let gv_l := vs_sc.scratch_buf[1280 + L.maxV + lit.toNat / 2]'hl_bd
     let gv_o := vs_sc.scratch_buf[1280 + L.maxV + other.toNat / 2]'ho_bd
     have hgvl_getD : vs_sc.scratch_buf[1280 + L.maxV + lit.toNat / 2]?.getD 0#32 = gv_l := by
@@ -1133,9 +1056,9 @@ private theorem classes_solve2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     have hgvo_cv : gv_o.toNat < h.cur_vars.toNat := hgvo_getD ▸ hu_sc.cone.kext_lt _ ho_ks
     have hcv_max := hu.bounds.dense.cur_vars_le; have hmv_dim := hu.bounds.dense.max_vars_lt
     have hgvl_30 : gv_l.toNat < 2 ^ 30 :=
-      Nat.lt_trans (Nat.lt_of_lt_of_le hgvl_cv hcv_max) (cls_mv_lt30 hmv_dim)
+      Nat.lt_trans (Nat.lt_of_lt_of_le hgvl_cv hcv_max) (sweep_lt30_of_db hmv_dim)
     have hgvo_30 : gv_o.toNat < 2 ^ 30 :=
-      Nat.lt_trans (Nat.lt_of_lt_of_le hgvo_cv hcv_max) (cls_mv_lt30 hmv_dim)
+      Nat.lt_trans (Nat.lt_of_lt_of_le hgvo_cv hcv_max) (sweep_lt30_of_db hmv_dim)
     have hgl_eq := classes_gl_eq gv_l lit hgvl_30; have hgo_eq := classes_gl_eq gv_o other hgvo_30
     let gl := (gv_l <<< 1#32) ||| (lit &&& 1#32)
     let go := (gv_o <<< 1#32) ||| (other &&& 1#32)
@@ -1161,7 +1084,7 @@ private theorem classes_solve2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (hsig_sc ▸ sweepPartStackOk_to_u32 hu_sc.part_ok) hpart3 hbd_ne
       (fun a ha b hb hne => hu_sc.cone.kext_nodup a ha b hb hne)
       (fun ki hki => Nat.lt_trans (Nat.lt_of_lt_of_le (hu_sc.cone.kext_lt ki hki)
-        hcv_max) (cls_mv_lt30 hmv_dim))
+        hcv_max) (sweep_lt30_of_db hmv_dim))
     have hdiv : gl.toNat / 2 ≠ go.toNat / 2 := by
       have hd := hvne.2.2.2.2.2.1; rw [← hlit, ← hoth] at hd
       change (BitVec.ofNat 32 (2 * (vs_sc.scratch_buf[1280 + L.maxV +
@@ -1196,14 +1119,16 @@ private theorem classes_solve2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
            (lit.toNat ^^^ 1) % 2,
          2 * ((sweepKExt L scr3)[((other ^^^ 1#32).toNat ^^^ 1) / 2]?.getD
            0#32).toNat + ((other ^^^ 1#32).toNat ^^^ 1) % 2]) at h2c
-      rw [hkext_3, cls_xor1_div2, ho_div2, hgvl_pre, hgvo_pre, hox1, ← hgo_n,
+      rw [hkext_3, Proofs.Common.nat_xor1_div2, ho_div2, hgvl_pre, hgvo_pre, hox1, ← hgo_n,
         classes_go_xor1_eq gv_l lit hgvl_30, ← hgl_eq] at h2c
       exact h2c
     c0_hfast_nogrp_nobound
-    refine wp_ld32_scr (hkext_eq ▸ cls_ptr_u32 h2.scratch_buf (1280 + L.maxV) (lit >>> (1 : Nat))
+    refine sweep_wp_ld32 sweepClassesArrs_nodup .scratch_buf (by decide) rfl
+      (hkext_eq ▸ cls_ptr_u32 h2.scratch_buf (1280 + L.maxV) (lit >>> (1 : Nat))
       (by rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one])) hm_sc hl_bd
       (cls_scr_lt61 hl_bd hscr_len_sc hcap_lt) ?_; c0_hfast_nogrp_nobound
-    refine wp_ld32_scr (hkext_eq ▸ cls_ptr_u32 h2.scratch_buf (1280 + L.maxV) (other >>> (1 : Nat))
+    refine sweep_wp_ld32 sweepClassesArrs_nodup .scratch_buf (by decide) rfl
+      (hkext_eq ▸ cls_ptr_u32 h2.scratch_buf (1280 + L.maxV) (other >>> (1 : Nat))
       (by rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one])) hm_sc ho_bd
       (cls_scr_lt61 ho_bd hscr_len_sc hcap_lt) ?_; c0_hfast_nogrp_nobound
     have hbp := classes_applyBinPair_wp (steps1 := steps1) (lit := lit)
@@ -1270,13 +1195,17 @@ private theorem classes_solveBlock_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     have hl15 : L.k6Base + 15 < vs.scratch_buf.length := cls_kb_lt 15 hkb25 rfl
     have hla0 : L.k6Base + Ek.oAssump < vs.scratch_buf.length := Nat.lt_of_succ_lt hla1
     c0_hfast_nogrp_nobound
-    refine wp_st32_scr (by dsimp only; rw [hk_eq]; exact cls_ptr_off h.scratch_buf L.k6Base 15)
-      (cls_set_scr_self vs ▸ hm_1) hl15 (cls_scr_lt61 hl15 hscr_len hcap_lt) fun _ hm_s1 => ?_
+    refine sweep_wp_st32_scr sweepClassesArrs_nodup (by decide)
+      (by dsimp only; rw [hk_eq]; exact cls_ptr_off h.scratch_buf L.k6Base 15)
+      (sweep_arrVals_set_self vs .scratch_buf ▸ hm_1) hl15 (cls_scr_lt61 hl15 hscr_len hcap_lt) fun
+        _ hm_s1 => ?_
     c0_hfast_nogrp_nobound
-    refine wp_st32_scr (by dsimp only; rw [show (0#64 : BitVec 64) * 4 = 0#64 from rfl,
+    refine sweep_wp_st32_scr sweepClassesArrs_nodup (by decide)
+      (by dsimp only; rw [show (0#64 : BitVec 64) * 4 = 0#64 from rfl,
         BitVec.add_zero, hass_eq]) hm_s1 (by rw [List.length_set]; exact hla0)
       (cls_scr_lt61 hla0 hscr_len hcap_lt) fun _ hm_s2 => ?_; c0_hfast_nogrp_nobound
-    refine wp_st32_scr (by dsimp only; rw [hass_eq]; exact cls_ptr_off h.scratch_buf _ 1) hm_s2
+    refine sweep_wp_st32_scr sweepClassesArrs_nodup (by decide)
+      (by dsimp only; rw [hass_eq]; exact cls_ptr_off h.scratch_buf _ 1) hm_s2
       (by rw [List.length_set, List.length_set]; exact hla1)
       (cls_scr_lt61 hla1 hscr_len hcap_lt) fun _ hm_s3 => ?_; c0_hfast_nogrp_nobound
     rw [Nat.add_assoc L.k6Base Ek.oAssump 1] at hm_s3
@@ -1300,7 +1229,8 @@ private theorem classes_solveBlock_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hkb25' : L.k6Base + 25 ≤ vs1.scratch_buf.length := hscr1_len.symm ▸ hscr_len ▸ hkb25
       have hl14 : L.k6Base + 14 < vs1.scratch_buf.length := cls_kb_lt 14 hkb25' rfl
       c0_hsteps_nogrp_nobound
-      refine wp_ld32_scr (hk_eq ▸ cls_ptr_off h1.scratch_buf L.k6Base 14) hm1_s hl14
+      refine sweep_wp_ld32 sweepClassesArrs_nodup .scratch_buf (by decide) rfl
+        (hk_eq ▸ cls_ptr_off h1.scratch_buf L.k6Base 14) hm1_s hl14
         (cls_scr_lt61 hl14 hscr1_len hcap_lt) ?_; c0_hfast_nogrp_nobound
       have h14_eq : vs1.scratch_buf[L.k6Base + 14]'hl14 = (kittenStateOfScratch L scr1_out).acap :=
         Option.some.inj (by have h0 := hw1.2.1; rwa [List.getElem?_eq_getElem hl14] at h0)
@@ -1350,7 +1280,8 @@ private theorem classes_solveBlock_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hl11_sc : L.k6Base + 11 < vs_sc.scratch_buf.length :=
         cls_kb_lt 11 (hsc_len.symm ▸ hscr_len ▸ hkb25) rfl
       c0_hfast_nogrp_nobound
-      refine wp_ld32_scr (hk_eq ▸ cls_ptr_off h1.scratch_buf L.k6Base 11) hm_sc hl11_sc
+      refine sweep_wp_ld32 sweepClassesArrs_nodup .scratch_buf (by decide) rfl
+        (hk_eq ▸ cls_ptr_off h1.scratch_buf L.k6Base 11) hm_sc hl11_sc
         (cls_scr_lt61 hl11_sc hsc_len hcap_lt) ?_; c0_hfast_nogrp_nobound
       · exact hJ_lp h1 vs_sc part_n neq m_sc hu_sc hpt_sc hm_sc
       · refine wp_join_group (fun _ m2 => m2 = m_sc) ?_ ?_
@@ -1386,7 +1317,7 @@ private theorem classes_solveBlock_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                  ((lit ^^^ 1#32).toNat ^^^ 1) % 2,
                2 * ((sweepKExt L scr3)[(other.toNat ^^^ 1) / 2]?.getD 0#32).toNat +
                  (other.toNat ^^^ 1) % 2]) at h2c
-            rwa [hlx_div, hlx_mod, cls_xor1_div2 other.toNat] at h2c
+            rwa [hlx_div, hlx_mod, Proofs.Common.nat_xor1_div2 other.toNat] at h2c
           exact classes_solve2_wp E hu_sc hpt_sc hpart3
             (hsig_sc.symm ▸ hlit) (hsig_sc.symm ▸ hoth) (hsig_sc.symm ▸ hthird)
             hc0_bd hc0_ent hm_sc J_ret J_lp J_after hJ_ret hJ_lp hJ_after
@@ -1395,9 +1326,11 @@ private theorem classes_solveBlock_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               h1.scratch_buf + BitVec.ofNat 64 (4 * (L.k6Base + 11)) := by
             dsimp only; rw [hk_eq]; exact cls_ptr_off h1.scratch_buf L.k6Base 11
           c0_hfast_nogrp_nobound
-          refine wp_ld32_scr haddr11 hm_sc hl11_sc (cls_scr_lt61 hl11_sc hsc_len hcap_lt) ?_
+          refine sweep_wp_ld32 sweepClassesArrs_nodup .scratch_buf (by decide) rfl haddr11 hm_sc
+            hl11_sc (cls_scr_lt61 hl11_sc hsc_len hcap_lt) ?_
           c0_hfast_nogrp_nobound
-          · refine wp_ld32_scr haddr11 hm_sc hl11_sc (cls_scr_lt61 hl11_sc hsc_len hcap_lt) ?_
+          · refine sweep_wp_ld32 sweepClassesArrs_nodup .scratch_buf (by decide) rfl haddr11 hm_sc
+              hl11_sc (cls_scr_lt61 hl11_sc hsc_len hcap_lt) ?_
             c0_hfast_nogrp_nobound; exact hJr2 _ _ rfl
           · exact hJr2 _ _ rfl
   · intro Jr1 hJr1
@@ -1420,7 +1353,7 @@ private theorem classes_pop3_inv {F0 : CNF Nat} {F_cur : List (List Nat)} {h₀ 
     (by rw [swpUnpackU64List_length]; exact Nat.mul_mod_right 2 _)
     (sweepPartU32Ok_pop3 (sweepPartStackOk_to_u32 hu.part_ok) hpart3 hpop)
   rw [swpPackU32List_unpack] at hpok
-  exact { hu with part_ok := by rw [cls_bv32_sub (b := 3#32) hpart3]; exact hpok }
+  exact { hu with part_ok := by rw [Proofs.Common.bv32_sub_toNat (b := 3#32) hpart3]; exact hpok }
 
 private theorem classes_pop_other_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h₀ h : FullHdr} {hp : BitVec 64}
@@ -1459,7 +1392,7 @@ private theorem classes_pop_other_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hidx_bd : part_n.toNat - 2 < (swpUnpackU64List vs.sim_sig).length :=
         hlen_u32 ▸ cls_pn_sub_lt hp_u32.1 (Nat.le_trans (by decide) hpart4) rfl
       rw [sweepClasses_carve_sig h vs, swp_array_i64_eq_i32_unpack h.sim_sig vs.sim_sig
-        (hsig_len ▸ cls_mv_8_le64 (cls_mv_lt30 hmv_dim))] at hm
+        (hsig_len ▸ cls_mv_8_le64 (sweep_lt30_of_db hmv_dim))] at hm
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -1468,7 +1401,7 @@ private theorem classes_pop_other_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           refine ⟨vs.set .sim_sig (swpPackU32List part'),
             classes_part_upd_inv hu (part_u32' := part')
             (by dsimp only [part']; rw [List.length_set, hlen_u32])
-            (by rw [cls_bv32_sub (Nat.le_trans (by decide) hpart3)]
+            (by rw [Proofs.Common.bv32_sub_toNat (Nat.le_trans (by decide) hpart3)]
                 exact sweepPartU32Ok_drop_last1 hp_u32 hpart4 hth_ne hidx_bd)
             (by dsimp only [part']; framecalc)⟩
 
@@ -1512,7 +1445,7 @@ private theorem classes_pop_lit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hid2 : part_n.toNat - 2 < (swpUnpackU64List vs.sim_sig).length :=
         hlen_u32 ▸ cls_pn_sub_lt hp_u32.1 (Nat.le_trans (by decide) hpart3) rfl
       rw [sweepClasses_carve_sig h vs, swp_array_i64_eq_i32_unpack h.sim_sig vs.sim_sig
-        (hsig_len ▸ cls_mv_8_le64 (cls_mv_lt30 hmv_dim))] at hm
+        (hsig_len ▸ cls_mv_8_le64 (sweep_lt30_of_db hmv_dim))] at hm
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -1522,7 +1455,7 @@ private theorem classes_pop_lit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           refine ⟨vs.set .sim_sig (swpPackU32List part'),
             classes_part_upd_inv hu (part_u32' := part')
             (by dsimp only [part']; rw [List.length_set, List.length_set, hlen_u32])
-            (by rw [cls_bv32_sub (Nat.le_trans (by decide) hpart3)]
+            (by rw [Proofs.Common.bv32_sub_toNat (Nat.le_trans (by decide) hpart3)]
                 exact sweepPartU32Ok_replace_drop1 hp_u32 hpart4 hth_ne (Or.inr hoth) hid3 hid2)
             (by dsimp only [part']; framecalc)⟩
 
@@ -1584,7 +1517,8 @@ private theorem classes_postCompact_js5_wp {Γ : Env} {Q : Post [i64]} {X : XPos
           (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).nv.toNat :=
         hoth ▸ (classes_part_m3_m2_lt (sweepPartStackOk_to_u32 hu.part_ok) hpart3).2
       c0_hfast_nogrp_nobound
-      refine wp_ld32_scr (hk_eq ▸ cls_ptr_off h.scratch_buf _ 18) hm h18
+      refine sweep_wp_ld32 sweepClassesArrs_nodup .scratch_buf (by decide) rfl
+        (hk_eq ▸ cls_ptr_off h.scratch_buf _ 18) hm h18
         (cls_scr_lt61 h18 hscr_len hu.bounds.scratch_cap_lt) ?_; c0_hfast_nogrp_nobound
       · refine classes_flip_wp E.hFlip hu hoth_lt hm _ fun ok vs' m' hu' hsig' hm' => ?_
         dsimp only; cases ok <;> c0_hsteps_nogrp_nobound
@@ -1647,7 +1581,8 @@ private theorem classes_jth_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).nv.toNat :=
         hlit ▸ (classes_part_m3_m2_lt hp_u32 hpart3).1
       c0_hfast_nogrp_nobound
-      refine wp_ld32_scr (hk_eq ▸ cls_ptr_off h.scratch_buf _ 18) hm h18
+      refine sweep_wp_ld32 sweepClassesArrs_nodup .scratch_buf (by decide) rfl
+        (hk_eq ▸ cls_ptr_off h.scratch_buf _ 18) hm h18
         (cls_scr_lt61 h18 hscr_len hu.bounds.scratch_cap_lt) ?_; c0_hfast_nogrp_nobound
       · refine classes_flip_wp E.hFlip hu hlit_lt hm _ fun ok vs' m' hu' hsig' hm' => ?_
         dsimp only; cases ok <;> c0_hsteps_nogrp_nobound
@@ -1706,7 +1641,7 @@ private theorem classes_postCompact_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         try (rw [ArrVals.get_set_self] at hm_p)
         try (dsimp only [ArrVals.get, id] at hm_p)
         rw [array64_eq_array, swp_array_i64_eq_i32_unpack h.sim_sig vs.sim_sig
-          (hsig_len ▸ cls_mv_8_le64 (cls_mv_lt30 hmv_dim))] at hm_p
+          (hsig_len ▸ cls_mv_8_le64 (sweep_lt30_of_db hmv_dim))] at hm_p
         sym =>
           fsteps_nogrp
           ftactic =>
@@ -1817,7 +1752,8 @@ private theorem classes_main_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               Option.some.inj (by rwa [List.getElem?_eq_getElem h11] at htk_eq)
             have hlt_steps : (steps - 1#32).toNat < steps.toNat := by
               have hpos : 0 < steps.toNat := ‹(0 : BitVec 32).toNat < steps.toNat›
-              rw [cls_bv32_sub (b := 1#32) hpos]; exact Nat.sub_lt hpos Nat.zero_lt_one
+              rw [Proofs.Common.bv32_sub_toNat (b := 1#32) hpos]; exact Nat.sub_lt hpos
+                Nat.zero_lt_one
             have hlt_tlim : (kittenStateOfScratch L vs'.scratch_buf).ticks.toNat < tlim.toNat := by
               rw [← htk_val]; assumption
             have hfl_nz : h'.fuel ≠ 0#64 := fun h0 => by

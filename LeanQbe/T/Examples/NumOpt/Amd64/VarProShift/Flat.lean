@@ -5,13 +5,18 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Flat
 public import LeanQbe.T.InlinePlan
 public import LeanQbe.T.Examples.NumOpt.Src.Spectral.VarProShift
-meta import Lean
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.InlinePlan
-meta import LeanQbe.T.MainCertInline
+meta import LeanQbe.T.MainHints
+meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Examples.NumOpt.Src.Spectral.VarProShift
+meta import Lean
+meta import LeanQbe.T.MainCertInline
+meta import LeanQbe.T.MainCertMeta
 
 /-!
 # Plan-Inlined `TFlatFn` Data Leaf for `bwenVarProShiftMod` (`NumOpt.Amd64.VarProShift.Flat`)
@@ -57,6 +62,8 @@ private theorem vp_inl_cons_eq (plan : InlPlan) (cands : List Fn) (fn fn' : Fn)
 meta section
 
 open Lean Elab Command
+open LeanQbe.T.Amd64
+
 
 private def peelListElems (listE : Lean.Expr) : Lean.MetaM (Array Lean.Expr) := do
   let mut cur := listE
@@ -97,7 +104,29 @@ run_cmd do
   let fnArr := fnConsts.toArray
   let slices : Array (Nat × Nat) :=
     #[(0, 12), (12, 18), (18, 19), (19, 20), (20, 21)]
+  let hintsFn := spillHintsFn x64Isa
+  let tasks := tfs.toArray.map fun tf => Task.spawn fun () =>
+    let ef := earlyOptFlat tf
+    let mf := midStageFlat x64LegalTarget ef
+    let h := hintsFn mf.toFn
+    (mf.sig, h, TFlat.ext mf.body)
+  let stage1 := tasks.map Task.get
+  let mut accExt : List (SigEntry × Nat) := []
+  let mut allPairs : Array (SigEntry × Nat) := #[]
+  let mut bi := 0
+  for (sig, h, ext) in stage1 do
+    match checkAndBoundExt x64Isa x64Isa.frame.raBytes [] 0 accExt h ext with
+    | none => throwError "VarProShift.Flat: bound check failed at {bi} ({sig.1})"
+    | some b =>
+      if b > 4096 then
+        throwError "VarProShift.Flat: stack bound {b} > 4096 at {sig.1}"
+      accExt := (sig, b) :: accExt
+      allPairs := allPairs.push (sig, b)
+    bi := bi + 1
+  let extElemTy := Lean.toTypeExpr (SigEntry × Nat)
+  let tys := mkCertTypes
   liftCoreM do
+    let mut prevExtE := mkApp (Lean.mkConst ``List.nil [.zero]) extElemTy
     let nilFnE := mkApp (Lean.mkConst ``List.nil [1]) fnTy
     let mut fnParts : Array Lean.Expr := #[]
     for si in [:slices.size] do
@@ -109,6 +138,13 @@ run_cmd do
       addCertDef fpNm listFlatTy (InlineMeta.mkListLit .zero flatTy fSub) false
       addCertDef fnNm listFnTy (InlineMeta.mkListLit 1 fnTy fnSub) false
       fnParts := fnParts.push (Lean.mkConst fnNm)
+      let psRev : List (SigEntry × Nat) := (allPairs.extract a b).toList.reverse
+      let cNm := ns ++ Name.mkSimple s!"extChunk{si}"
+      let eNm := ns ++ Name.mkSimple s!"ext{si}"
+      addCertDef cNm tys.listExtTy (Lean.toExpr psRev) true
+      addCertDef eNm tys.listExtTy prevExtE true
+      prevExtE := mkApp3 (Lean.mkConst ``List.append [.zero]) extElemTy
+        (Lean.mkConst cNm) (Lean.mkConst eNm)
     let mut candsArr : Array Lean.Expr := Array.mkEmpty 22
     let mut curCands := nilFnE
     for i in [:21] do

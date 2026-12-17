@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Crypto.Sha384.Proofs
+public import LeanQbe.T.Examples.Crypto.CtKit
 public import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Logic.Bytes
@@ -37,28 +38,16 @@ open LeanQbe.T.Examples.Crypto.Sha384.Spec Std.ExtHashMap
 
 /-! ## 1. Generalized Acyclic `ModuleOkG` -/
 
-/-- Generalized `ModuleOk` over an arbitrary observable semantics `S : ObsSem W` and
-specification environment `Γ : WpEnvG W`. -/
-public structure ModuleOkG {W : Type} (S : ObsSem W) (Γ : WpEnvG W) (M : Module) : Prop where
-  nodup : M.namesNodup
-  fnsOk : ∀ pre fn post, M.fns = pre ++ fn :: post →
-    fn.Wf ∧ fn.callsOk (pre.map Fn.sig ++ M.externs.map Extern.sig) M.exits ∧
-      ∀ xs m w Q X, Γ.call fn.name fn.as fn.rs xs m w Q X →
-        Func.wpGen S Γ fn.body xs m w Q X
+/-- Alias to `CtKit.ModuleOkG`. -/
+public abbrev ModuleOkG := @CtKit.ModuleOkG
 
-/-- Construct `ModuleOkG S Γ M` from `M.checkAcyclic = true` plus per-function well-formedness
-and `Func.wpGen S Γ` soundness. -/
+/-- Alias to `CtKit.moduleOkG_of_checkAcyclic`. -/
 public theorem moduleOkG_of_checkAcyclic {W : Type} {S : ObsSem W} {Γ : WpEnvG W} {M : Module}
     (hcheck : M.checkAcyclic = true) (hwf : ∀ fn ∈ M.fns, fn.Wf)
     (hwp : ∀ fn ∈ M.fns, ∀ xs m w Q X,
       Γ.call fn.name fn.as fn.rs xs m w Q X → Func.wpGen S Γ fn.body xs m w Q X) :
-    ModuleOkG S Γ M := by
-  simp only [Module.checkAcyclic, Bool.and_eq_true] at hcheck
-  refine ⟨Module.namesNodup_of_checkNamesNodup hcheck.1, fun pre fn post hsplit => ?_⟩
-  have hmem : fn ∈ M.fns := hsplit ▸ by simp
-  refine ⟨hwf fn hmem, ?_, hwp fn hmem⟩
-  simpa using Module.checkFnsCallsOk_ok M.exits (M.externs.map Extern.sig)
-    [] M.fns pre fn post hcheck.2 hsplit
+    ModuleOkG S Γ M :=
+  CtKit.moduleOkG_of_checkAcyclic hcheck hwf hwp
 
 /-! ## 2. `sha384_fi_exec` CT Spec, Proof, & Full 21-Function `sha384CtEnvFull` -/
 

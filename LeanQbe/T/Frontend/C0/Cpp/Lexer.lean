@@ -6,8 +6,8 @@ module
 
 public import LeanQbe.T.Frontend.C0.Syntax
 public import LeanQbe.T.Frontend.C0.Lexer
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+public import Std.Data.HashMap.Basic
+public import Std.Data.HashSet.Basic
 
 /-!
 # Preprocessor-Reusing C++0 Lexer (`LeanQbe.T.Frontend.C0.Cpp.Lexer`)

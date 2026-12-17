@@ -50,12 +50,11 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StepHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ObbtHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (d_true n_sub_succ_lt
+  wp_with_mem)
 
 /-! ## 1. Pure Nat Micro-Kit, `L0C1PtEq` Accessors, Replay Postconditions & Loop Invariants -/
 
-private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem n_sub_succ_lt {a b : Nat} (h : b < a) : a - (b + 1) < a - b :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self b)
 private theorem n_le_lt58_add1_lt60 {a b c d : Nat} (h1 : a ≤ b) (h2 : b ≤ c)
     (h3 : c < d) (h4 : d < 2 ^ 58) : a + 1 < 2 ^ 60 :=
   Nat.lt_trans (Nat.succ_lt_succ (Nat.lt_of_le_of_lt (Nat.le_trans h1 h2) (Nat.lt_trans h3 h4)))
@@ -209,10 +208,6 @@ private def ReplayFlushed (probPtr stPtr : BitVec 64) (ps : BwenL0C1ProbStruct)
 private theorem tileBufMatches_nil {n p stride : Nat} (sb : L0C1Bufs) :
     TileBufMatches n p stride sb 0 [] :=
   ⟨Nat.zero_le _, rfl, fun _ h => nomatch h⟩
-
-private theorem wp_with_mem {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {e : Expr Val Cont rs} {m : Mem 64} (h : ∀ m' : Mem 64, m' = m → wp Γ Q X e m') :
-    wp Γ Q X e m := h m rfl
 
 /-! ## 2. Subexpression Anchors -/
 

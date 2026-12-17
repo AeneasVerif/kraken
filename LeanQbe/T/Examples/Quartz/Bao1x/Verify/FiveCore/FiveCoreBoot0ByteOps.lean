@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0FastProt
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Sub-Word SRAM Byte Helpers & `Sc1Memcpy` Loop Driver (`FiveCoreBoot0ByteOps`)
@@ -31,6 +32,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore
 
 open Kraken.RISCV
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv32_ofNat_toNat)
 
 /-! ## 1. `Sc1Memcpy` Pure Executable Driver (`@[expose] public`) -/
 
@@ -65,9 +67,6 @@ private theorem bo_bv32_add_nat {a b : Nat} (ha : a < FUnk) (hb : b < FUnk) :
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]
   exact (Nat.mod_mod _ _).symm
-
-private theorem bo_bv32_ofNat_toNat (x : BitVec 32) : BitVec.ofNat 32 x.toNat = x := by
-  rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
 
 private theorem bo_eval_require_access {env : MmioEnv 32} {s0 : MachineState 32}
     {t uCause : Nat} {log : List (MmioEvent 32)}
@@ -206,14 +205,14 @@ theorem f_step_sb_sram_byte (env : MmioEnv 32) {t0 sz : Nat} {x : BitVec 32}
   have hAddrNat : (BitVec.ofNat 32 addr).toNat = addr := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hAddrLt]
   have hPcEq : st.mach.pc = pc64 pc0 := by
-    rw [hM.2.1, hPc, bo_bv32_ofNat_toNat]
+    rw [hM.2.1, hPc, bv32_ofNat_toNat]
   have hBaseEq : st.mach.data.regs.get rs1 = BitVec.ofNat 32 (fs.regs.get rs1.toFin.val) :=
     hM.2.2.2.1 rs1 hBaseLt
   have hValEq : st.mach.data.regs.get rs2 = BitVec.ofNat 32 (fs.regs.get rs2.toFin.val) :=
     hM.2.2.2.1 rs2 hValLt
   have hAddrBv : BitVec.ofNat 32 (fs.regs.get rs1.toFin.val) + imm.toBitVec.setWidth 32 =
       BitVec.ofNat 32 addr :=
-    (congrArg (BitVec.ofNat 32 (fs.regs.get rs1.toFin.val) + ·) (bo_bv32_ofNat_toNat _)).symm.trans
+    (congrArg (BitVec.ofNat 32 (fs.regs.get rs1.toFin.val) + ·) (bv32_ofNat_toNat _)).symm.trans
       (bo_bv32_add_nat hBaseLt (BitVec.isLt _))
   have hL : SRAM_BASE.toNat = 0x6100_0000 := by decide
   have hU : SRAM_TOP.toNat = 0x6120_0000 := by decide
@@ -339,12 +338,12 @@ theorem f_step_lbu_sram_byte (env : MmioEnv 32) {t0 sz : Nat} {x : BitVec 32}
           dt := fs.dt + 1
           regs := fs.regs.set rd.toFin.val b.toNat } st' := by
   let addr := (fs.regs.get rs1.toFin.val + (imm.toBitVec.setWidth 32).toNat) % FUnk
-  have hPcEq : st.mach.pc = pc64 pc0 := by rw [hM.2.1, hPc, bo_bv32_ofNat_toNat]
+  have hPcEq : st.mach.pc = pc64 pc0 := by rw [hM.2.1, hPc, bv32_ofNat_toNat]
   have hBaseEq : st.mach.data.regs.get rs1 = BitVec.ofNat 32 (fs.regs.get rs1.toFin.val) :=
     hM.2.2.2.1 rs1 hBaseLt
   have hAddrBv : BitVec.ofNat 32 (fs.regs.get rs1.toFin.val) + imm.toBitVec.setWidth 32 =
       BitVec.ofNat 32 addr :=
-    (congrArg (BitVec.ofNat 32 (fs.regs.get rs1.toFin.val) + ·) (bo_bv32_ofNat_toNat _)).symm.trans
+    (congrArg (BitVec.ofNat 32 (fs.regs.get rs1.toFin.val) + ·) (bv32_ofNat_toNat _)).symm.trans
       (bo_bv32_add_nat hBaseLt (BitVec.isLt _))
   have hLoad1 := bo_loadInt1_of_get? hByte
   have hBV : (BitVec.ofInt 8 (b.toNat : Int)).zeroExtend 32 = BitVec.ofNat 32 b.toNat := by

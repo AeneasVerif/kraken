@@ -91,7 +91,7 @@ lcnf_lower_thm! treeDemoTfs treeDemoLcMod
 
 /-- Exact entry headroom (`48 + max(224, 112) = 272`) covering `lcnf_nat_slow` and
 `lcnf_dec_ref_cold` on both x86-64 and AArch64. -/
-@[expose] def treeDemoMinEntry : Nat := 272
+@[expose] def treeDemoMinEntry : Nat := 376
 
 /-- Certified maximum binary-tree recursion depth (`D = 16`, up to `2^16 - 1` nodes). -/
 @[expose] def treeDemoDepthBudget : Nat := 16

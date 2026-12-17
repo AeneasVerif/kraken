@@ -66,6 +66,10 @@ open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Tier2ElitIdentWp
 open LeanQbe.T.Examples.GrindCheckers.Common
 open Float.Model
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Iv64ScalarComp.Kit (bv64_addr_idx8
+  decodeHiBound_some_fin decodeLoBound_some_fin eq_of_le_of_not_ult list_lt r_add_le r_lt_le
+  r_sub_mul rat_add_le_left rat_add_le_right rat_neg_nonpos store_array64_f64 wp_jnz_f wp_jnz_split
+  wp_jnz_t)
 
 /-! ## 1. C0 Subexpressions, Direct SglMem Wrappers & Pure Helper Lemmas -/
 
@@ -88,42 +92,10 @@ private c0_subexpr! sglZLoop1PostGjSub from sglZMainSub at
 private structure BoxP (P : Prop) : Prop where
   unbox : P
 
-private theorem rat_add_le_right {a b : Rat} (c : Rat) (h : a ≤ b) : a + c ≤ b + c :=
-  Rat.add_le_add_right.mpr h
-
-private theorem rat_add_le_left {a b : Rat} (c : Rat) (h : a ≤ b) : c + a ≤ c + b :=
-  Rat.add_le_add_left.mpr h
-
-private theorem rat_add_le_add {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  Rat.le_trans (rat_add_le_right c h1) (rat_add_le_left b h2)
-
-private theorem rat_lt_of_lt_of_le {a b c : Rat} (h1 : a < b) (h2 : b ≤ c) : a < c :=
-  Rat.not_le.mp fun h => Rat.not_le.mpr h1 (Rat.le_trans h2 h)
-
-private theorem rat_neg_nonpos {a : Rat} (h : 0 ≤ a) : -a ≤ 0 := by
-  have h1 := Rat.neg_le_neg h; rwa [Rat.neg_zero] at h1
-
-private theorem rat_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
-  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
-
-private theorem list_lt {α : Type} {xs : List α} (n : Nat) {i : Nat}
-    (hlen : xs.length = n) (hi : i < n) : i < xs.length := hlen ▸ hi
-
-private theorem bv64_addr_idx (base j : BitVec 64) :
-    base + j * 8#64 = base + BitVec.ofNat 64 (8 * j.toNat) :=
-  congrArg (base + ·) (by apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm])
-
 private theorem bv64_addr_off_sub (base g0 j : BitVec 64) :
     base + g0 * 8#64 + (j - g0) * 8#64 = base + BitVec.ofNat 64 (8 * j.toNat) := by
   have hsub : g0 + (j - g0) = j := by rw [BitVec.add_comm, BitVec.sub_add_cancel]
-  rw [BitVec.add_assoc, ← BitVec.add_mul, hsub, bv64_addr_idx]
-
-private theorem store_array64_f64 {a : BitVec 64} {xs : List (BitVec 64)} {i : Nat}
-    (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hi : i < xs.length) (h : (array64 a xs ⋆ R) m) :
-    storeOk m f64 (a + BitVec.ofNat 64 (8 * i)) ∧
-      (array64 a (xs.set i v) ⋆ R) (storeMem m f64 (a + BitVec.ofNat 64 (8 * i)) v) :=
-  store_array64 v hi h
+  rw [BitVec.add_assoc, ← BitVec.add_mul, hsub, bv64_addr_idx8]
 
 private theorem sglMem_view {probPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
     {st : BwenVsolvStateStruct} {sb : VsolvBufs} {betaWs rWs betaTmpWs : List (BitVec 64)}
@@ -187,7 +159,7 @@ private theorem wp_sgl_ld_beta {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPos
     (ha : a.val = st.pBeta + j * 8#64) (hj : j.toNat < betaWs.length)
     (hk : wp Γ Q X (k (betaWs[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
   ⟨betaWs[j.toNat]'hj,
-    (ha.trans (bv64_addr_idx st.pBeta j)) ▸ loadVal_array64 hj (fperm% (sglMem_view.mp hm)), hk⟩
+    (ha.trans (bv64_addr_idx8 st.pBeta j)) ▸ loadVal_array64 hj (fperm% (sglMem_view.mp hm)), hk⟩
 
 private theorem wp_sgl_st_beta {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -199,7 +171,7 @@ private theorem wp_sgl_st_beta {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPos
     (hk : ∀ m', SglMem probPtr stPtr ps pb st sb (betaWs.set j.toNat v.val) rWs betaTmpWs R m' →
       wp Γ Q X cont m') :
     wp Γ Q X (.store (t := f64) v a cont) m :=
-  let haddr := ha.trans (bv64_addr_idx st.pBeta j)
+  let haddr := ha.trans (bv64_addr_idx8 st.pBeta j)
   let ⟨hok, hst⟩ := store_array64_f64 (a := st.pBeta) v.val hj (fperm% (sglMem_view.mp hm))
   ⟨haddr ▸ hok, hk _ (sglMem_view.mpr (fperm% (haddr ▸ hst)))⟩
 
@@ -211,7 +183,8 @@ private theorem wp_sgl_ld_cn2 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost
     (ha : a.val = st.pColNorm2 + j * 8#64) (hj : j.toNat < sb.cn2Ws.length)
     (hk : wp Γ Q X (k (sb.cn2Ws[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
   ⟨sb.cn2Ws[j.toNat]'hj,
-    (ha.trans (bv64_addr_idx st.pColNorm2 j)) ▸ loadVal_array64 hj (fperm% (sglMem_view.mp hm)), hk⟩
+    (ha.trans (bv64_addr_idx8 st.pColNorm2 j)) ▸ loadVal_array64 hj (fperm% (sglMem_view.mp hm)),
+      hk⟩
 
 private theorem wp_sgl_ld_gfrob {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -221,7 +194,7 @@ private theorem wp_sgl_ld_gfrob {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPo
     (ha : a.val = st.pGrpFrob + g * 8#64) (hg : g.toNat < sb.gfrobWs.length)
     (hk : wp Γ Q X (k (sb.gfrobWs[g.toNat]'hg)) m) : wp Γ Q X (.load f64 a k) m :=
   ⟨sb.gfrobWs[g.toNat]'hg,
-    (ha.trans (bv64_addr_idx st.pGrpFrob g)) ▸ loadVal_array64 hg (fperm% (sglMem_view.mp hm)), hk⟩
+    (ha.trans (bv64_addr_idx8 st.pGrpFrob g)) ▸ loadVal_array64 hg (fperm% (sglMem_view.mp hm)), hk⟩
 
 private theorem wp_sgl_st_betaTmp_off {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
     {m : Mem 64} {probPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -245,7 +218,7 @@ private theorem wp_sgl_ld_lp {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
     (ha : a.val = ps.pLamPos + j * 8#64) (hj : j.toNat < pb.lpWs.length)
     (hk : wp Γ Q X (k (pb.lpWs[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
   ⟨pb.lpWs[j.toNat]'hj,
-    (ha.trans (bv64_addr_idx ps.pLamPos j)) ▸ loadVal_array64 hj (fperm% (sglMem_view.mp hm)), hk⟩
+    (ha.trans (bv64_addr_idx8 ps.pLamPos j)) ▸ loadVal_array64 hj (fperm% (sglMem_view.mp hm)), hk⟩
 
 private theorem wp_sgl_ld_ln {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -255,7 +228,7 @@ private theorem wp_sgl_ld_ln {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
     (ha : a.val = ps.pLamNeg + j * 8#64) (hj : j.toNat < pb.lnWs.length)
     (hk : wp Γ Q X (k (pb.lnWs[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
   ⟨pb.lnWs[j.toNat]'hj,
-    (ha.trans (bv64_addr_idx ps.pLamNeg j)) ▸ loadVal_array64 hj (fperm% (sglMem_view.mp hm)), hk⟩
+    (ha.trans (bv64_addr_idx8 ps.pLamNeg j)) ▸ loadVal_array64 hj (fperm% (sglMem_view.mp hm)), hk⟩
 
 private theorem wp_sgl_ld_rho {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -265,7 +238,7 @@ private theorem wp_sgl_ld_rho {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost
     (ha : a.val = ps.pRho + j * 8#64) (hj : j.toNat < pb.rhoWs.length)
     (hk : wp Γ Q X (k (pb.rhoWs[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
   ⟨pb.rhoWs[j.toNat]'hj,
-    (ha.trans (bv64_addr_idx ps.pRho j)) ▸ loadVal_array64 hj (fperm% (sglMem_view.mp hm)), hk⟩
+    (ha.trans (bv64_addr_idx8 ps.pRho j)) ▸ loadVal_array64 hj (fperm% (sglMem_view.mp hm)), hk⟩
 
 private theorem wp_sgl_ld_lo {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -275,7 +248,7 @@ private theorem wp_sgl_ld_lo {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
     (ha : a.val = ps.pLo + j * 8#64) (hj : j.toNat < pb.loWs.length)
     (hk : wp Γ Q X (k (pb.loWs[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
   ⟨pb.loWs[j.toNat]'hj,
-    (ha.trans (bv64_addr_idx ps.pLo j)) ▸ loadVal_array64 hj (fperm% (sglMem_view.mp hm)), hk⟩
+    (ha.trans (bv64_addr_idx8 ps.pLo j)) ▸ loadVal_array64 hj (fperm% (sglMem_view.mp hm)), hk⟩
 
 private theorem wp_sgl_ld_hi {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -285,45 +258,7 @@ private theorem wp_sgl_ld_hi {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
     (ha : a.val = ps.pHi + j * 8#64) (hj : j.toNat < pb.hiWs.length)
     (hk : wp Γ Q X (k (pb.hiWs[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
   ⟨pb.hiWs[j.toNat]'hj,
-    (ha.trans (bv64_addr_idx ps.pHi j)) ▸ loadVal_array64 hj (fperm% (sglMem_view.mp hm)), hk⟩
-
-private theorem wp_jnz_t {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs} (hc : c.val = true)
-    (ht : wp Γ Q X t m) : wp Γ Q X (.jnz c t e) m :=
-  ⟨fun _ => ht, fun h => Bool.noConfusion (hc.symm.trans h)⟩
-
-private theorem wp_jnz_f {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs} (hc : c.val = false)
-    (he : wp Γ Q X e m) : wp Γ Q X (.jnz c t e) m :=
-  ⟨fun h => Bool.noConfusion (hc.symm.trans h), fun _ => he⟩
-
-private theorem wp_jnz_split {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs}
-    (ht : c.val = true → wp Γ Q X t m) (he : c.val = false → wp Γ Q X e m) :
-    wp Γ Q X (.jnz c t e) m := ⟨ht, he⟩
-
-private theorem eq_of_le_of_not_ult {j g1 : BitVec 64}
-    (hjLe : j.toNat ≤ g1.toNat) (hF : decide (j.toNat < g1.toNat) = false) :
-    j.toNat = g1.toNat :=
-  Nat.le_antisymm hjLe (Nat.not_lt.mp (decide_eq_false_iff_not.mp hF))
-
-private theorem decodeLo_some_some {w : BitVec 64} {r : Rat}
-    (h : decodeLoBound w = some (some r)) : f64IsFinite w = true ∧ f64ValRat w = r := by
-  unfold decodeLoBound at h
-  by_cases hf : f64IsFinite w = true
-  · simp only [hf, ↓reduceIte, Option.some.injEq] at h; exact ⟨hf, h⟩
-  · have hff : f64IsFinite w = false := Bool.eq_false_iff.mpr hf
-    by_cases hi : (w == 0xFFF0000000000000#64) = true <;>
-      simp only [hff, hi, Bool.false_eq_true, ↓reduceIte] at h <;> cases h
-
-private theorem decodeHi_some_some {w : BitVec 64} {r : Rat}
-    (h : decodeHiBound w = some (some r)) : f64IsFinite w = true ∧ f64ValRat w = r := by
-  unfold decodeHiBound at h
-  by_cases hf : f64IsFinite w = true
-  · simp only [hf, ↓reduceIte, Option.some.injEq] at h; exact ⟨hf, h⟩
-  · have hff : f64IsFinite w = false := Bool.eq_false_iff.mpr hf
-    by_cases hi : (w == 0x7FF0000000000000#64) = true <;>
-      simp only [hff, hi, Bool.false_eq_true, ↓reduceIte] at h <;> cases h
+    (ha.trans (bv64_addr_idx8 ps.pHi j)) ▸ loadVal_array64 hj (fperm% (sglMem_view.mp hm)), hk⟩
 
 private theorem boxFeas_abs_le_Mβ {P : UnifiedProb} (T2 : Tier2DualGapRegime P) {β : RVec P.p}
     (hBox : P.BoxFeas β) (c : Fin P.p) : (β c).abs ≤ T2.R.M_β := by
@@ -338,7 +273,7 @@ private theorem sglZ_ratPow_le_16pu {p k : Nat} (hk : k ≤ p + 1) (hp : p ≤ b
   have hp20 : (p : Rat) ≤ pow2Z 20 := dim_le_pow2Z20_z hp
   have hp1 : (p : Rat) + 1 ≤ pow2Z 21 := by
     have h1 : (1 : Rat) ≤ pow2Z 20 := by rw [← pow2Z_zero]; exact pow2Z_le_of_le (by decide)
-    have hsum := rat_add_le_add hp20 h1
+    have hsum := r_add_le hp20 h1
     rw [show pow2Z 20 + pow2Z 20 = pow2Z 21 by
       rw [show (21 : Int) = 20 + 1 from rfl, pow2Z_add_one 20,
         show (2 : Rat) = 1 + 1 from Rat.natCast_add 1 1, Rat.add_mul, Rat.one_mul]] at hsum
@@ -520,7 +455,7 @@ private theorem sglZ_sing_prox_inputs {P : UnifiedProb} (T2 : Tier2DualGapRegime
           (P.X i j0 * f64ValRat (sb.rWs.getD i.val 0#64)).abs) fun _ => rat_abs_nonneg _)
       rw [Rat.one_mul] at hm
       have hSum :=
-        Rat.le_trans h1 (rat_add_le_add (Rat.le_trans hdotErr (rat_add_le_right _ hm)) h2)
+        Rat.le_trans h1 (r_add_le (Rat.le_trans hdotErr (rat_add_le_right _ hm)) h2)
       have h2S : S + 2 * (P.n : Rat) * eta64 + S = 2 * S + 2 * (P.n : Rat) * eta64 := by
         rw [Rat.add_comm S (2 * (P.n : Rat) * eta64), Rat.add_assoc,
           Rat.add_comm (2 * (P.n : Rat) * eta64) (S + S),
@@ -551,7 +486,7 @@ private theorem sglZ_sing_prox_inputs {P : UnifiedProb} (T2 : Tier2DualGapRegime
       have h325 : pow2Z 325 = 4 * pow2Z 323 := by
         rw [show (325 : Int) = ((2 : Nat) : Int) + 323 from rfl, pow2Z_add, pow2Z_nat_eq 2]; rfl
       have h3 : P0.abs + eta64 + P0.abs ≤ 4 * pow2Z 323 := by
-        have h1 := rat_add_le_add (rat_add_le_add hp he) hp
+        have h1 := r_add_le (r_add_le hp he) hp
         have h34 : pow2Z 323 + pow2Z 323 + pow2Z 323 ≤ 4 * pow2Z 323 := by
           have h := rat_add_le_left (pow2Z 323 + pow2Z 323 + pow2Z 323)
             (Rat.le_of_lt (pow2Z_pos 323))
@@ -624,16 +559,16 @@ private theorem sglZ_sing_prox_inputs {P : UnifiedProb} (T2 : Tier2DualGapRegime
         show (f64ValRat (sb.cn2Ws.getD j0.val 0#64) + P.rho j0) -
           u64 * (f64ValRat (sb.cn2Ws.getD j0.val 0#64) + P.rho j0) =
           (1 - u64) * (f64ValRat (sb.cn2Ws.getD j0.val 0#64) + P.rho j0) by
-            rw [rat_sub_mul, Rat.one_mul]] at h1
+            rw [r_sub_mul, Rat.one_mul]] at h1
       exact Rat.le_trans (Rat.mul_le_mul_of_nonneg_right h12 hS) h1
     have hPos : 0 < (1 / 2 : Rat) * (f64ValRat (sb.cn2Ws.getD j0.val 0#64) + P.rho j0) := by
       have hSp : 0 < f64ValRat (sb.cn2Ws.getD j0.val 0#64) + P.rho j0 := by
         have h := rat_add_le_right (P.rho j0) hcn2j.2.1; rw [Rat.zero_add] at h
-        exact rat_lt_of_lt_of_le (T2.hρPos j0) h
+        exact r_lt_le (T2.hρPos j0) h
       have hHalf : (0 : Rat) < 1 / 2 := by
         rw [Rat.div_def 1 2, Rat.one_mul]; exact Rat.inv_pos.mpr (by decide)
       exact Rat.mul_pos hHalf hSp
-    exact rat_lt_of_lt_of_le hPos hLo
+    exact r_lt_le hPos hLo
   have hcErr := t2_coord_cJ_err T2.R j0 (Nat.le_of_lt j0.isLt) hcn2 hβ0Fin hβ0Bd
     (hj0Eq ▸ hr0Drift) hdotF hdotErr hlj2bF hcJF
   have hlpErr : (f64ValRat (f64Add (pb.lpWs.getD j0.val 0#64) gw) -
@@ -641,7 +576,7 @@ private theorem sglZ_sing_prox_inputs {P : UnifiedProb} (T2 : Tier2DualGapRegime
     have hm := fadd_mixedRnErr hC0.1 hgwF hlpF; unfold MixedRnErr at hm
     rw [hC0.2.1, hgwV, rat_abs_of_nn (Rat.add_nonneg (P.hlamPos j0) (Rat.le_of_lt hgwPos))] at hm
     have h1 := Rat.mul_le_mul_of_nonneg_left
-      (rat_add_le_add (T2.R.hlam j0).1 (T2.R.hgwHi gF)) (Rat.le_of_lt u64_pos)
+      (r_add_le (T2.R.hlam j0).1 (T2.R.hgwHi gF)) (Rat.le_of_lt u64_pos)
     exact Rat.le_trans hm (rat_add_le_right eta64 h1)
   have hlnErr : (f64ValRat (f64Add (pb.lnWs.getD j0.val 0#64) gw) -
       (P.lamNeg j0 + P.gWeight gF)).abs ≤ u64 * (T2.R.M_lam + T2.R.M_w) + eta64 := by
@@ -649,7 +584,7 @@ private theorem sglZ_sing_prox_inputs {P : UnifiedProb} (T2 : Tier2DualGapRegime
     rw [hC0.2.2.2.1, hgwV,
       rat_abs_of_nn (Rat.add_nonneg (P.hlamNeg j0) (Rat.le_of_lt hgwPos))] at hm
     have h1 := Rat.mul_le_mul_of_nonneg_left
-      (rat_add_le_add (T2.R.hlam j0).2 (T2.R.hgwHi gF)) (Rat.le_of_lt u64_pos)
+      (r_add_le (T2.R.hlam j0).2 (T2.R.hgwHi gF)) (Rat.le_of_lt u64_pos)
     exact Rat.le_trans hm (rat_add_le_right eta64 h1)
   have ⟨hNew0, hcLeLp, hNegLnLeC, hSoftSing⟩ :=
     t2_sgl_inactive_singleton_prox_eq_zero T2 gF hKind hgwPos hs0 hsz1 j0 hj0Eq hβNear hIdentFp
@@ -758,8 +693,8 @@ private theorem sglZ_loop2_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
     have hhiG : pb.hiWs[j2.toNat]'hjhi = pb.hiWs.getD jF.val 0#64 :=
       getElem_eq_getD pb.hiWs 0#64 hjhi rfl
     have holdG : b2[j2.toNat]'hjb2 = b2.getD jF.val 0#64 := getElem_eq_getD b2 0#64 hjb2 rfl
-    have hloFin := decodeLo_some_some (T2.hlo jF ▸ hCj.2.2.2.2.2.2.1)
-    have hhiFin := decodeHi_some_some (T2.hhi jF ▸ hCj.2.2.2.2.2.2.2)
+    have hloFin := decodeLoBound_some_fin (T2.hlo jF ▸ hCj.2.2.2.2.2.2.1)
+    have hhiFin := decodeHiBound_some_fin (T2.hhi jF ▸ hCj.2.2.2.2.2.2.2)
     have hzb := hZeroBox jF (hg0Eq ▸ hg0j2) (hg1Eq ▸ hj2Lt)
     have hloNG : fcmpLeaf .lt .d 0#64 (pb.loWs[j2.toNat]'hjlo) = false := by
       rw [hloG]; by_cases ht : fcmpLeaf .lt .d 0#64 (pb.loWs.getD jF.val 0#64) = true
@@ -1218,7 +1153,7 @@ private theorem sglZ_main_exit_entry_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
         have hm := Rat.mul_le_mul_of_nonneg_right hpowLe
           (rangeSum_nonneg (p := P.p) (g0 := P.g0 gF) (g1 := P.g1 gF)
             (f := fun k => ratSq (sVec k)) fun _ _ _ => ratSq_nonneg _)
-        exact Rat.le_trans hSsHi (rat_add_le_add hm hszLeP1)
+        exact Rat.le_trans hSsHi (r_add_le hm hszLeP1)
       have ⟨hsNormF, hsNormLe⟩ := (hSnormFn sVec hsVecErr).2 sSq hsSqF hsSqNN hSsUb
       have hsNormEq : sNorm = f64Sqrt sSq :=
         floatResultRel_eq_pack_of_res_not_nan hsNormRel (fsqrt_finite_of_nonneg hsSqF hsSqNN).1
@@ -1315,7 +1250,7 @@ private theorem sglZ_main_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
     have hδLe : T2.δ_sc ≤ P.gWeight gF := by
       rcases ((T2.hsc.2.2.2.2 gF).2 hKind hgwPos).2 with hge | ⟨_, h1, _⟩
       · exact False.elim
-          (Rat.not_lt.mpr (Rat.le_refl (a := 0)) (rat_lt_of_lt_of_le hδPos (hs0 ▸ hge)))
+          (Rat.not_lt.mpr (Rat.le_refl (a := 0)) (r_lt_le hδPos (hs0 ▸ hge)))
       · exact h1
     have h34NN : 0 ≤ (3 / 4 : Rat) * T2.δ_sc :=
       Rat.mul_nonneg (rat_div_nonneg (by decide : (0 : Rat) ≤ 3) (by decide : (0 : Rat) < 4))
@@ -1381,8 +1316,8 @@ private theorem sglZ_main_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
       getElem_eq_getD pb.loWs 0#64 hjlo rfl
     have hhiG : pb.hiWs[j.toNat]'hjhi = pb.hiWs.getD jF.val 0#64 :=
       getElem_eq_getD pb.hiWs 0#64 hjhi rfl
-    have hloFin := decodeLo_some_some (T2.hlo jF ▸ hCj.2.2.2.2.2.2.1)
-    have hhiFin := decodeHi_some_some (T2.hhi jF ▸ hCj.2.2.2.2.2.2.2)
+    have hloFin := decodeLoBound_some_fin (T2.hlo jF ▸ hCj.2.2.2.2.2.2.1)
+    have hhiFin := decodeHiBound_some_fin (T2.hhi jF ▸ hCj.2.2.2.2.2.2.2)
     have hzbJ := hZeroBox jF (hg0' ▸ hg0j) (hg1' ▸ hjLt)
     have hloFinE : (pb.loWs[j.toNat]'hjlo &&& 9218868437227405312#64) ≠ 9218868437227405312#64 :=
       (f64IsFinite_iff_expMask _).mp (hloG.symm ▸ hloFin.1)
@@ -1445,7 +1380,7 @@ private theorem sglZ_main_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
             rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg,
               ← Rat.add_assoc, Rat.add_assoc (f64ValRat dotVal), Rat.neg_add_cancel, Rat.add_zero]
           rw [hSubEq] at ht
-          exact Rat.le_trans ht (rat_add_le_add (Rat.le_trans hgjDot hdotPre.2.2.2) hdotPre.2.2.1)
+          exact Rat.le_trans ht (r_add_le (Rat.le_trans hgjDot hdotPre.2.2.2) hdotPre.2.2.1)
         · change fcmpLeaf .gt .d (sb.gfrobWs[g.toNat]'hgltEff) 0#64 = false at hNg
           fsteps_straight; refine hJgj (0#64, ()) fun hgt => ?_
           exact Bool.noConfusion ((hLgG ▸ hNg).symm.trans hgt))

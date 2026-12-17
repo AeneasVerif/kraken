@@ -21,6 +21,7 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.Crypto.ArithKit
 
 /-!
 # Closed `Env`, `cbs_cbb_roundtrip_entry_wp`, & `ModuleOk` for BoringSSL `CBS` / `CBB`
@@ -38,6 +39,7 @@ namespace LeanQbe.T.Examples.Crypto.CbsCbb
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.FC.RegionBytes
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Crypto.ArithKit (bv64_sub_ofNat)
 
 /-! ## 1. Entry Specification, 39-Function `cbsCbbTable`, & `cbsCbbEnv` -/
 @[expose] public def cbsRoundtripEntrySpec : Spec [i64, i64, i64, i64, i64] [i64] :=
@@ -1414,17 +1416,6 @@ private noncomputable def roundtripCbsHdr (scrPtr labelPtr labelLen totalLen : V
   cbsExpectByte pfxCbs tmpU8 0x33#32 <| cbsExpectByte pfxCbs tmpU8 0x20#32 <|
   cbbGuard "CBS_mem_equal" [i64, i64, i64]
     (Arg.var fullLbl, Arg.var labelPtr, Arg.var labelLen, ()) k
-private theorem bv64_ofNat_sub_ofNat {a b : Nat} (hle : b ≤ a) (ha : a < 2 ^ 64) :
-    BitVec.ofNat 64 a - BitVec.ofNat 64 b = BitVec.ofNat 64 (a - b) := by
-  have hb : b < 2 ^ 64 := Nat.lt_of_le_of_lt hle ha
-  have hleBv : BitVec.ofNat 64 b ≤ BitVec.ofNat 64 a := by
-    rw [BitVec.le_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt hb, Nat.mod_eq_of_lt ha]
-    exact hle
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le hleBv, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb,
-    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le a b) ha)]
 private theorem roundtrip_cbs_hdr_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
     (scrPtr labelPtr labelLen totalLen : Val i64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
     (k : Expr Val Cont [i64]) (labelBs ctxBs : List UInt8) (cbs0 frame0 fl0 pfx0 : CBS)
@@ -1484,14 +1475,14 @@ private theorem roundtrip_cbs_hdr_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
     rw [hbodyL, ← Nat.add_assoc 2, ← Nat.add_assoc 2 14]
   have hzero : BitVec.ofNat 64 (16 + labelBs.length + ctxBs.length) -
       BitVec.ofNat 64 (2 + body.length) = 0#64 := by
-    rw [h2bodyEq, bv64_ofNat_sub_ofNat (Nat.le_refl _) (rt_le_u64 (Nat.le_trans h16LC_le (by
+    rw [h2bodyEq, bv64_sub_ofNat (Nat.le_refl _) (rt_le_u64 (Nat.le_trans h16LC_le (by
       decide))), Nat.sub_self]
   have hlabLenEq : labelLen = BitVec.ofNat 64 labelBs.length :=
     BitVec.eq_of_toNat_eq (by simp [hlabL])
   have hflLen : BitVec.ofNat 64 (asciiBytes "tls13 " ++ labelBs).length - 6#64 = labelLen := by
     rw [List.length_append, h6, hlabLenEq]
     change BitVec.ofNat 64 (6 + labelBs.length) - BitVec.ofNat 64 6 = _
-    rw [bv64_ofNat_sub_ofNat (Nat.le_add_right 6 _) (rt_le_u64 (Nat.le_trans h6L_le (by decide))),
+    rw [bv64_sub_ofNat (Nat.le_add_right 6 _) (rt_le_u64 (Nat.le_trans h6L_le (by decide))),
       Nat.add_sub_cancel_left]
   have hbodySub2 : 14 + labelBs.length + ctxBs.length - 2 = 12 + labelBs.length + ctxBs.length :=
     nat_sub_eq_of_add (by rw [← Nat.add_assoc 2, ← Nat.add_assoc 2 12])
@@ -1503,9 +1494,9 @@ private theorem roundtrip_cbs_hdr_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
       BitVec.ofNat 64 (1 + (asciiBytes "tls13 " ++ labelBs).length) =
       BitVec.ofNat 64 ctxTail.length := by
     rw [hbodyL, List.length_append, h6, hct]; change BitVec.ofNat 64 _ - BitVec.ofNat 64 2 - _ = _
-    rw [bv64_ofNat_sub_ofNat (Nat.le_add_right_of_le (Nat.le_add_right_of_le (by decide)))
+    rw [bv64_sub_ofNat (Nat.le_add_right_of_le (Nat.le_add_right_of_le (by decide)))
         (rt_le_u64 (Nat.le_trans h14LC_le (by decide))), hbodySub2,
-      bv64_ofNat_sub_ofNat (h12Split ▸ Nat.le_add_right _ _)
+      bv64_sub_ofNat (h12Split ▸ Nat.le_add_right _ _)
         (rt_le_u64 (Nat.le_trans (Nat.add_le_add (Nat.add_le_add_left hlab249 12) hctx255) (by
           decide))),
       nat_sub_eq_of_add h12Split]
@@ -1535,7 +1526,7 @@ private theorem roundtrip_cbs_hdr_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
       by dsimp only
          change _ = (BitVec.ofNat 64 body.length - BitVec.ofNat 64 2).toNat
          rw [List.length_append, h6, hct, hbodyL,
-           bv64_ofNat_sub_ofNat (Nat.le_add_right_of_le (Nat.le_add_right_of_le (by decide)))
+           bv64_sub_ofNat (Nat.le_add_right_of_le (Nat.le_add_right_of_le (by decide)))
              (rt_le_u64 (Nat.le_trans h14LC_le (by decide))), hbodySub2,
            BitVec.toNat_ofNat,
            Nat.mod_eq_of_lt (rt_le_u64 (Nat.le_trans (Nat.add_le_add (Nat.add_le_add_left hlab249
@@ -1609,7 +1600,7 @@ private theorem roundtrip_cbs_tail_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
     hctLen.symm ▸ Nat.add_le_add_right (Nat.add_le_add_left hctx255 1) 4
   have hctxRem : BitVec.ofNat 64 ctxTail.length - BitVec.ofNat 64 (1 + ctxBs.length) =
       4#64 := by
-    rw [hctLen, bv64_ofNat_sub_ofNat (Nat.le_add_right _ 4)
+    rw [hctLen, bv64_sub_ofNat (Nat.le_add_right _ 4)
       (rt_le_u64 (Nat.le_trans (hctLen ▸ hct_le) (by decide))), Nat.add_sub_cancel_left]
   have hu32 : BitVec.ofNat 32 (decodeU32BE (([0x01, 0x02, 0x03, 0x04] : List UInt8).getD 0 0)
       (([0x01, 0x02, 0x03, 0x04] : List UInt8).getD 1 0)

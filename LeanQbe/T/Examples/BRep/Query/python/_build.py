@@ -54,7 +54,7 @@ BREP_DIR = QUERY_DIR.parent
 BREP_RUNTIME_DIR = BREP_DIR / "runtime"
 
 CACHE_DIR = Path(tempfile.gettempdir()) / f"pybrep_query_cache_{os.getuid()}"
-BUILD_SCHEMA_VERSION = "pybrep_bridge_v8"
+BUILD_SCHEMA_VERSION = "pybrep_bridge_v10"
 MAX_COMPILE_WORKERS = 4
 
 VERIFIED_X64_TARGETS: tuple[tuple[str, str, str], ...] = (
@@ -107,10 +107,24 @@ PROFILE_PROD_X64_TARGET: tuple[str, str, str] = (
     "LeanQbe/T/Examples/BRep/Amd64/NativeBRepProfileProd.lean",
 )
 
+ANALYTIC_TOTAL_X64_TARGET: tuple[str, str, str] = (
+    "analytic_total",
+    "verified_brep_analytic_total_x64",
+    "LeanQbe/T/Examples/BRep/Amd64/NativeBRepAnalyticTotal.lean",
+)
+
+QUADRIC_CSG_PROD_X64_TARGET: tuple[str, str, str] = (
+    "quadric_csg_prod",
+    "verified_brep_quadric_csg_prod_x64",
+    "LeanQbe/T/Examples/BRep/Amd64/NativeBRepQuadricCsgProd.lean",
+)
+
 ALL_VERIFIED_X64_TARGETS: tuple[tuple[str, str, str], ...] = (
     *VERIFIED_X64_TARGETS,
     STEP_VERIFY_X64_TARGET,
     PROFILE_PROD_X64_TARGET,
+    ANALYTIC_TOTAL_X64_TARGET,
+    QUADRIC_CSG_PROD_X64_TARGET,
 )
 
 VERIFIED_X64_C0_SOURCES: tuple[str, ...] = (
@@ -126,6 +140,8 @@ VERIFIED_X64_C0_SOURCES: tuple[str, ...] = (
     "LeanQbe/T/Examples/BRep/Src/StepExport.lean",
     "LeanQbe/T/Examples/BRep/Src/StepVerify.lean",
     "LeanQbe/T/Examples/BRep/Src/ProfileProd.lean",
+    "LeanQbe/T/Examples/BRep/Src/AnalyticTotal.lean",
+    "LeanQbe/T/Examples/BRep/Src/QuadricCsgProd.lean",
     "LeanQbe/T/Examples/BRep/Src/NumFieldPrim.lean",
     "LeanQbe/T/Examples/BRep/Src/RurNfpMod.lean",
     "LeanQbe/T/Examples/BRep/Query/Src/ConstraintsSolve.lean",
@@ -545,9 +561,12 @@ def ensure_flint_vr_pic_archive(
 
 def _verified_x64_source_paths(repo_root: Path) -> list[Path]:
     paths: list[Path] = [
+        repo_root / "scripts" / "EmitAsmCommon.lean",
         repo_root / "scripts" / "EmitBRepAsm.lean",
         repo_root / "scripts" / "EmitStepVerifyAsm.lean",
         repo_root / "scripts" / "EmitProfileProdAsm.lean",
+        repo_root / "scripts" / "EmitAnalyticTotalAsm.lean",
+        repo_root / "scripts" / "EmitQuadricCsgProdAsm.lean",
     ]
     olean_root = repo_root / ".lake" / "build" / "lib" / "lean"
     for _, _, rel in ALL_VERIFIED_X64_TARGETS:
@@ -595,6 +614,23 @@ def ensure_verified_x64_objects(force: bool = False) -> tuple[list[Path], str]:
 
     tmp_dir = Path(tempfile.mkdtemp(prefix=f"verified_x64_{vhash}_", dir=str(cache_dir)))
     try:
+        common_lean = repo_root / "scripts" / "EmitAsmCommon.lean"
+        common_olean = (
+            repo_root / ".lake" / "build" / "lib" / "lean" / "scripts" / "EmitAsmCommon.olean"
+        )
+        if not common_olean.is_file() or common_olean.stat().st_mtime < common_lean.stat().st_mtime:
+            common_proc = subprocess.run(
+                ["lake", "build", "EmitAsmCommon"],
+                cwd=str(repo_root),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if common_proc.returncode != 0:
+                raise RuntimeError(
+                    f"Building EmitAsmCommon failed (rc={common_proc.returncode}):\n"
+                    f"{common_proc.stdout}\n{common_proc.stderr}"
+                )
         targets_csv = ",".join(t for t, _, _ in VERIFIED_X64_TARGETS)
         emit_cmd = [
             "lake",
@@ -668,6 +704,54 @@ def ensure_verified_x64_objects(force: bool = False) -> tuple[list[Path], str]:
             raise RuntimeError(
                 f"Verified x86-64 profile_prod emission failed (rc={pp_proc.returncode}): "
                 f"{' '.join(pp_cmd)}\n--- stdout ---\n{pp_proc.stdout}\n--- stderr ---\n{pp_proc.stderr}"
+            )
+
+        at_stem = ANALYTIC_TOTAL_X64_TARGET[1]
+        at_s = tmp_dir / f"{at_stem}.S"
+        at_cmd = [
+            "lake",
+            "env",
+            "lean",
+            "--run",
+            str(repo_root / "scripts" / "EmitAnalyticTotalAsm.lean"),
+            "--out",
+            str(at_s),
+        ]
+        at_proc = subprocess.run(
+            at_cmd,
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if at_proc.returncode != 0:
+            raise RuntimeError(
+                f"Verified x86-64 analytic_total emission failed (rc={at_proc.returncode}): "
+                f"{' '.join(at_cmd)}\n--- stdout ---\n{at_proc.stdout}\n--- stderr ---\n{at_proc.stderr}"
+            )
+
+        qc_stem = QUADRIC_CSG_PROD_X64_TARGET[1]
+        qc_s = tmp_dir / f"{qc_stem}.S"
+        qc_cmd = [
+            "lake",
+            "env",
+            "lean",
+            "--run",
+            str(repo_root / "scripts" / "EmitQuadricCsgProdAsm.lean"),
+            "--out",
+            str(qc_s),
+        ]
+        qc_proc = subprocess.run(
+            qc_cmd,
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if qc_proc.returncode != 0:
+            raise RuntimeError(
+                f"Verified x86-64 quadric_csg_prod emission failed (rc={qc_proc.returncode}): "
+                f"{' '.join(qc_cmd)}\n--- stdout ---\n{qc_proc.stdout}\n--- stderr ---\n{qc_proc.stderr}"
             )
 
         asm_jobs: list[tuple[list[str], Path]] = []
@@ -776,6 +860,10 @@ def ensure_bridge_library(
         BREP_RUNTIME_DIR / "brep_bsp3d_fastpath.inc",
         BREP_RUNTIME_DIR / "brep_poly_bool_total_proto.h",
         BREP_RUNTIME_DIR / "brep_poly_bool_total_live.inc",
+        BREP_RUNTIME_DIR / "brep_analytic_total_proto.h",
+        BREP_RUNTIME_DIR / "brep_analytic_total_live.inc",
+        BREP_RUNTIME_DIR / "brep_quadric_csg_prod_proto.h",
+        BREP_RUNTIME_DIR / "brep_quadric_csg_prod_live.inc",
         BREP_RUNTIME_DIR / "brep_step_v2_proto.h",
         BREP_RUNTIME_DIR / "brep_step_v2_live.inc",
         BREP_RUNTIME_DIR / "brep_exact_core.h",
@@ -858,6 +946,8 @@ def ensure_bridge_library(
                 "-DBREP_LINK_VERIFIED_X64",
                 "-DBREP_LINK_VERIFIED_X64_STEP_V2",
                 "-DBREP_LINK_VERIFIED_X64_PROFILE_PROD",
+                "-DBREP_LINK_VERIFIED_X64_ANALYTIC_TOTAL",
+                "-DBREP_LINK_VERIFIED_X64_QUADRIC_CSG_PROD",
             ]
             if use_verified_x64
             else []

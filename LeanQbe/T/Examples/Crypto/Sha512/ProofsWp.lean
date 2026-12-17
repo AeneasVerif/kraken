@@ -16,6 +16,8 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
 import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Examples.Crypto.ArithKit
+import LeanQbe.T.Examples.Crypto.WpKit
 
 /-!
 # Functional Separation-Logic WP Proofs for SHA-512 & HMAC (`Sha512.ProofsWp`)
@@ -30,21 +32,11 @@ namespace LeanQbe.T.Examples.Crypto.Sha512
 open LeanQbe.T
 open LeanQbe.T.Examples.Crypto.Sha512.Spec
 open Std.ExtHashMap
+open LeanQbe.T.Examples.Crypto.ArithKit (n_add_lt n_mul8_add_div n_mul8_add_le n_mul8_add_lt
+  n_mul8_add_mod n_sub_lt)
+open LeanQbe.T.Examples.Crypto.WpKit (wp_jnz_var)
 
 private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem n_sub_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a := by
-  rw [Nat.sub_succ']; exact Nat.sub_lt (Nat.sub_pos_of_lt h) Nat.zero_lt_one
-private theorem n_mul8_add_le {i n m : Nat} (hi : i < n) (h : 8 * n ≤ m) : 8 * i + 8 ≤ m :=
-  Nat.le_trans (Nat.mul_succ 8 i ▸ Nat.mul_le_mul_left 8 (Nat.succ_le_of_lt hi)) h
-private theorem n_mul8_add_lt {k j m : Nat} (hk : k < m) (hj : j < 8) : 8 * k + j < 8 * m :=
-  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _)
-    (Nat.mul_succ 8 k ▸ Nat.mul_le_mul_left 8 (Nat.succ_le_of_lt hk))
-private theorem n_mul8_add_div {k j : Nat} (hj : j < 8) : (8 * k + j) / 8 = k := by
-  rw [Nat.mul_add_div (d_true rfl), Nat.div_eq_of_lt hj, Nat.add_zero]
-private theorem n_mul8_add_mod {k j : Nat} (hj : j < 8) : (8 * k + j) % 8 = j := by
-  rw [Nat.mul_add_mod, Nat.mod_eq_of_lt hj]
-private theorem n_add_lt {a b c d : Nat} (h : a + b ≤ c) (hd : decide (d < b) = true) : a + d < c :=
-  Nat.lt_of_lt_of_le (Nat.add_lt_add_left (d_true hd) a) h
 private theorem n_mod16_ne {i k : Nat} (hk : k < 15) : i % 16 ≠ (i + 1 + k) % 16 := by
   intro h; rw [Nat.add_assoc, Nat.add_comm 1 k, Nat.add_mod] at h
   have hr : i % 16 < 16 := Nat.mod_lt i (d_true rfl)
@@ -70,10 +62,6 @@ private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
     {t : Ty} {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs} (h : storeOk m t p)
     (hk : wp Γ Q X k (storeMem m t p v)) :
     wp Γ Q X (.store (t := t) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_jnz_var {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Bool} {e1 e2 : Expr Val Cont rs} (ht : c = true → wp Γ Q X e1 m)
-    (hf : c = false → wp Γ Q X e2 m) : wp Γ Q X (.jnz (Arg.var c) e1 e2) m := ⟨ht, hf⟩
 
 /-! ## 1. Pure BitVec, Endianness, Rolling Schedule, & Padding Equivalence -/
 
@@ -290,8 +278,7 @@ public theorem bytes_split_at (a : BitVec 64) (bs : List UInt8) (off : Nat) (hof
   rw [bytes_append_sep a _ _ hlen', h1]
 public theorem sep_bytes_to_region {a : BitVec 64} {bs : List UInt8} {n : Nat} {R : Mem 64 → Prop}
     {m : Mem 64} (hn : bs.length = n) (hm : (bytes a bs ⋆ R) m) : (region a n ⋆ R) m :=
-  let ⟨m1, m2, hu, hd, hb, hR⟩ := sep_iff.mp hm
-  sep_iff.mpr ⟨m1, m2, hu, hd, ⟨bs, hn, hb.symm⟩, hR⟩
+  WpKit.sep_bytes_to_region hn hm
 public theorem sep_region_to_bytes {a : BitVec 64} {n : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (region a n ⋆ R) m) : ∃ bs : List UInt8, bs.length = n ∧ (bytes a bs ⋆ R) m :=
   let ⟨m1, m2, hu, hd, ⟨bs, hn, hb⟩, hR⟩ := sep_iff.mp hm

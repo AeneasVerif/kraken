@@ -11,29 +11,53 @@ import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
-meta import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.Bounds
+meta import LeanQbe.T.MainHints
+meta import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.Flat
+meta import LeanQbe.T.MainFlat
+meta import LeanQbe.T.InlinePlan
+meta import LeanQbe.T.Examples.NumOpt.Src.L0.L0CardChecker
 
-/-! # L0C1 Amd64 Cert Shard `S0` (`certL0c1_0..certL0c1_2`) -/
+/-!
+# L0CardChecker Amd64 Cert Batch `S0` (`certL0c1_0..certL0c1_4`, `[0..10)`, `10` fns)
+-/
 
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker
 
 open LeanQbe.T LeanQbe.T.Amd64
+open scoped LeanQbe.T
 
-open scoped LeanQbe.T in
+private meta def liveHintsSlice (plan : InlPlan) (a b : Nat) : List x64Isa.Hints :=
+  let inlMod :=
+    LeanQbe.T.Examples.NumOpt.Src.L0CardChecker.bwenL0CardCheckerMod.inlinePlan plan
+  let hintsFn := spillHintsFn x64Isa
+  ((inlMod.fns.drop (18 + a)).take (b - a)).map fun f =>
+    let tf : TFlatFn := ⟨f.name, f.as, f.rs, reifyFunc f.body⟩
+    let ef := earlyOptFlat tf
+    let tf4 := midStagePreCrossFlat {} x64LegalTarget ef
+    let (mf, packed) :=
+      midStageSynthesizeCrossFlat {} x64LegalTarget (tflatSize tf4 ≥ 300) ef tf4
+    { hintsFn mf.toFn with crossData := packed }
+
 seg_cert! certL0c1_0 x64Target x64Layout x64LegalTarget x64LabelClean
-  fnSlice0 (hints := hints0) (ext := ext0)
+  fnSlice0 (hints := live) (ext := ext0)
   (chunkSize := 1) (maxBound := 4096) (pruneExt := true)
 
-open scoped LeanQbe.T in
 seg_cert! certL0c1_1 x64Target x64Layout x64LegalTarget x64LabelClean
-  fnSlice1 (hints := hints1) (ext := ext1)
+  fnSlice1 (hints := liveHintsSlice l0c1InlPlan 3 6) (ext := ext1)
   (chunkSize := 1) (maxBound := 4096) (pruneExt := true)
 
-open scoped LeanQbe.T in
 seg_cert! certL0c1_2 x64Target x64Layout x64LegalTarget x64LabelClean
-  fnSlice2 (hints := hints2) (ext := ext2)
+  fnSlice2 (hints := liveHintsSlice l0c1InlPlan 6 7) (ext := ext2)
+  (chunkSize := 1) (maxBound := 4096) (pruneExt := true)
+
+seg_cert! certL0c1_3 x64Target x64Layout x64LegalTarget x64LabelClean
+  fnSlice3 (hints := live) (ext := ext3)
+  (chunkSize := 1) (maxBound := 4096) (pruneExt := true)
+
+seg_cert! certL0c1_4 x64Target x64Layout x64LegalTarget x64LabelClean
+  fnSlice4 (hints := live) (ext := ext4)
   (chunkSize := 1) (maxBound := 4096) (pruneExt := true)
 
 end LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker

@@ -47,6 +47,8 @@ open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.PrimalRegComp
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 open Float.Model
+open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Iv64ScalarComp.Kit (loadVal_f64_arr64_mul8
+  normSq_congr_dim wp_ld)
 
 private c0_subexpr! puFitZeroSub from puFitSub at
   [to_group, entry, to_jnz, jnzT, to_jnz, jnzT,
@@ -141,22 +143,6 @@ private theorem puMem_view_a_a_c {work2nPtr aPtr : BitVec 64} {rWs aWs : List (B
     (∃ Ra, (array64 aPtr aWs ⋆ Ra) m) ∧ (∃ Rb, (array64 aPtr aWs ⋆ Rb) m) :=
   ⟨⟨array64 work2nPtr rWs ⋆ Rest, sep_cast hm (by ac_rfl)⟩,
    ⟨array64 work2nPtr rWs ⋆ Rest, sep_cast hm (by ac_rfl)⟩⟩
-
-private theorem pu_normSq_dim_c {n n' : Nat} (heq : n' = n) (ws : List (BitVec 64)) :
-    normSq (fun i : Fin n' => f64ValRat (ws.getD i.val 0#64)) =
-      normSq (fun i : Fin n => f64ValRat (ws.getD i.val 0#64)) := by
-  subst heq; rfl
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs} (h : loadVal m t p = some v)
-    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem loadVal_f64_arr64_mul8 {a j : BitVec 64} {xs : List (BitVec 64)}
-    {R : Mem 64 → Prop} {m : Mem 64} (hi : j.toNat < xs.length) (h : (array64 a xs ⋆ R) m) :
-    loadVal m f64 (a + j * 8#64) = some xs[j.toNat] := by
-  rw [show a + j * 8#64 = a + BitVec.ofNat 64 (8 * j.toNat) from addr_mul8 a j j.toNat rfl]
-  rw [array64_focus a xs hi, sep_assoc] at h
-  exact loadVal_cell (t := f64) (by decide) h
 
 private theorem pu_fit_zero_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {probPtr betaPtr work2nPtr aPtr outPtr r2Raw etaN inv1mcHi : BitVec 64}
@@ -615,7 +601,7 @@ private theorem pu_fit_nnz_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         (ratPow (1 + u64) d - 1) * normSq aVec + c_eta * eta64 := by
     obtain ⟨d, c, hd, hc, hbd⟩ := hA2Bd
     refine ⟨d, c, hPn ▸ hd, hPn ▸ hc, ?_⟩
-    rwa [pu_normSq_dim_c hPn aWs3] at hbd
+    rwa [normSq_congr_dim hPn aWs3] at hbd
   obtain ⟨haSumAbs, hAbaseStep⟩ :=
     puFit_norm_base_ub hn1 hnM hp1 hpM hMr0 hMr421 hAnormBd ha2RawNN hA2Bd' hetaNN hetaNUb
       hinvNN hinvUb
@@ -898,7 +884,7 @@ public theorem pu_fit_comp_wp_cont {Γ : Env} {Q : Post [.bool]} {X : XPost}
           c_eta * eta64 := by
     obtain ⟨d, c, hd, hc, hbd⟩ := hR2Bd
     refine ⟨d, c, hPn ▸ hd, hPn ▸ hc, ?_⟩
-    rwa [pu_normSq_dim_c hPn rWs3] at hbd
+    rwa [normSq_congr_dim hPn rWs3] at hbd
   obtain ⟨hrSumAbs, hRbaseStep⟩ :=
     puFit_norm_base_ub hn1 hnM hp1 hpM hMr0 hMr421 hRnormBd hr2RawNN hR2Bd' hetaNN hetaNUb
       hinvNN hinvUb
@@ -933,7 +919,6 @@ public theorem pu_fit_comp_wp_cont {Γ : Env} {Q : Post [.bool]} {X : XPost}
       hnnz1 hnnzLeP hMr421 hOutState hMent0 hMentSq hEntAll hAnormBd hRresDiff hNormCtx hr2RawF
       hetaNF hinvF hetaNN hetaNUb hinvNN hinvUb hR2Bd' hrSumAbs hRbaseStep hm41
       (fun r2_hi mJ h => hJr2 (r2_hi, ()) mJ h))
-
 
 #assert_std3 pu_fit_comp_wp_cont
 

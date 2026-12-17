@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Examples.Kissat.Proofs.Definition.RegBounds
 
 /-!
 # Shared Pure Helpers for `Proofs.Definition` DFa1 (`Proofs.Definition.Fa1Basic`)
@@ -33,15 +34,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
 
 /-! ## 0. Pure `Nat` & Scratch-Region Micro-Kit -/
 
-private theorem n_eq_of_lt_succ {a b : Nat} (h1 : a < b + 1) (h2 : ¬ a < b) : a = b :=
-  Nat.le_antisymm (Nat.le_of_lt_succ h1) (Nat.le_of_not_lt h2)
-private theorem n_lt_of_lt_succ_ne {a b : Nat} (h1 : a < b + 1) (h2 : a ≠ b) : a < b :=
-  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h1) h2
-private theorem n_div2_lt {l n : Nat} (h : l < 2 * n) : l / 2 < n :=
-  Nat.div_lt_of_lt_mul (Nat.mul_comm 2 n ▸ h)
 private theorem n_mul2_lt {v n : Nat} (h : v < n) : 2 * v < 2 * n :=
   Nat.mul_lt_mul_of_pos_left h (by decide)
-private theorem n_mul2_le {a b : Nat} (h : a ≤ b) : 2 * a ≤ 2 * b := Nat.mul_le_mul_left 2 h
 private theorem n_mul2_div2 (v : Nat) : (2 * v) / 2 = v := Nat.mul_div_right v (by decide)
 private theorem n_mul2_add1_div2 (v : Nat) : (2 * v + 1) / 2 = v := by
   have h := Nat.add_mul_div_left 1 v (by decide : 0 < 2)
@@ -55,54 +49,6 @@ private theorem n_eq_mul2_or {l v : Nat} (h : l / 2 = v) : l = 2 * v ∨ l = 2 *
   rcases n_mod2_cases l with hm | hm <;> rw [hm] at hd
   · exact Or.inl (hd.trans (Nat.add_zero _))
   · exact Or.inr hd
-private theorem k_mul1 {a b : Nat} (h : a < b) : a < 1 * b := (Nat.one_mul b).symm ▸ h
-private theorem k_hdr_lt {i mv acap len : Nat} (hfit : 4224 + 47 * mv + acap ≤ len)
-    (hi : decide (i < 4224) = true) : i < len :=
-  Nat.lt_of_lt_of_le (of_decide_eq_true hi)
-    (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans (Nat.le_add_right _ _) hfit))
-private theorem k_hdr_ne_reg {i a b : Nat} (hi : i < 4224) : i ≠ 4224 + a + b :=
-  Nat.ne_of_lt (Nat.lt_of_lt_of_le hi (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)))
-private theorem k_reg_lt_reg (k1 c1 k2 : Nat) {mv x y : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k1 * mv + x < 4224 + k2 * mv + y := by
-  have h1 : (k1 + c1) * mv ≤ k2 * mv := Nat.mul_le_mul_right mv (of_decide_eq_true hk)
-  rw [Nat.add_mul] at h1
-  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hx _)
-    (Nat.le_trans (Nat.add_assoc 4224 (k1 * mv) (c1 * mv) ▸ Nat.add_le_add_left h1 4224)
-      (Nat.le_add_right _ _))
-private theorem k_reg_lt_base (k1 c1 k2 : Nat) {mv x : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k1 * mv + x < 4224 + k2 * mv := by
-  have h1 : (k1 + c1) * mv ≤ k2 * mv := Nat.mul_le_mul_right mv (of_decide_eq_true hk)
-  rw [Nat.add_mul] at h1
-  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hx _)
-    (Nat.add_assoc 4224 (k1 * mv) (c1 * mv) ▸ Nat.add_le_add_left h1 4224)
-private theorem k_reg_ge_base (k1 k2 : Nat) {mv x : Nat} (hk : decide (k1 ≤ k2) = true) :
-    4224 + k1 * mv ≤ 4224 + k2 * mv + x :=
-  Nat.le_trans (Nat.add_le_add_left (Nat.mul_le_mul_right mv (of_decide_eq_true hk)) 4224)
-    (Nat.le_add_right _ _)
-private theorem k_reg_lt_len (k c : Nat) {mv x acap len : Nat} (hx : x < c * mv)
-    (hfit : 4224 + 47 * mv + acap ≤ len) (hk : decide (k + c ≤ 47) = true) :
-    4224 + k * mv + x < len := Nat.lt_of_lt_of_le (k_reg_lt_reg k c 47 hx hk) hfit
-private theorem k_ar_lt_len {mv x acap len : Nat} (hx : x < acap)
-    (hfit : 4224 + 47 * mv + acap ≤ len) : 4224 + 47 * mv + x < len :=
-  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hx _) hfit
-private theorem k_reg_ne_lo (k1 c1 k2 : Nat) {mv x y : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k1 * mv + x ≠ 4224 + k2 * mv + y :=
-  Nat.ne_of_lt (k_reg_lt_reg k1 c1 k2 hx hk)
-private theorem k_reg_ne_hi (k1 c1 k2 : Nat) {mv x y : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k2 * mv + y ≠ 4224 + k1 * mv + x :=
-  (k_reg_ne_lo k1 c1 k2 hx hk).symm
-private theorem k_reg0_lt_reg (k2 : Nat) {mv x y : Nat} (hx : x < mv)
-    (hk : decide (1 ≤ k2) = true) : 4224 + x < 4224 + k2 * mv + y := by
-  have h1 := k_reg_lt_reg 0 1 k2 (y := y) (k_mul1 hx) hk
-  rwa [Nat.zero_mul, Nat.add_zero] at h1
-private theorem k_reg1_lt_reg (k2 : Nat) {mv x y : Nat} (hx : x < mv)
-    (hk : decide (2 ≤ k2) = true) : 4224 + mv + x < 4224 + k2 * mv + y := by
-  have h1 := k_reg_lt_reg 1 1 k2 (y := y) (k_mul1 hx) hk
-  rwa [Nat.one_mul] at h1
-private theorem k_reg_same_ne {a x y : Nat} (h : x ≠ y) : a + x ≠ a + y :=
-  fun heq => h (Nat.add_left_cancel heq)
-private theorem k_ge4224 {a b : Nat} : 4224 ≤ 4224 + a + b :=
-  Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)
 private theorem dk6_off_add_lt_of_end {scr : List (BitVec 32)} {cid off k : Nat}
     (hend : dk6End scr cid ≤ off) (hk : k < dk6Sz scr cid) : dk6Off scr cid + k < off := by
   unfold dk6End at hend; split at hend
@@ -210,16 +156,6 @@ public theorem fa1_nat_xor1_inv (l : Nat) : (l ^^^ 1) ^^^ 1 = l :=
     rw [Nat.testBit_xor, Nat.testBit_xor, Bool.xor_assoc, Bool.xor_self, Bool.xor_false]
 public theorem fa1_nat_xor1_div2 (l : Nat) : (l ^^^ 1) / 2 = l / 2 := n_xor1_div2 l
 public theorem fa1_nat_xor1_lt {l n : Nat} (h : l < 2 * n) : l ^^^ 1 < 2 * n := n_xor1_lt h
-private theorem n_eq_or_xor1 {l a : Nat} (h : l / 2 = a / 2) : l = a ∨ l = a ^^^ 1 := by
-  rw [fa1_nat_xor1_eq]
-  have ha := (Nat.div_add_mod a 2).symm; generalize hq : a / 2 = q at h ha
-  rcases n_eq_mul2_or h with rfl | rfl <;>
-    (rcases n_mod2_cases a with hm | hm <;> rw [hm] at ha ⊢)
-  · exact Or.inl (ha.trans (Nat.add_zero _)).symm
-  · exact Or.inr (by
-      rw [ha, show 2 * 1 = 2 from rfl, Nat.add_assoc]; exact (Nat.add_sub_cancel _ 2).symm)
-  · exact Or.inr (by rw [ha, Nat.add_zero, show 2 * 0 = 0 from rfl, Nat.sub_zero])
-  · exact Or.inl ha.symm
 private theorem fa1_evalLitVal_xor1 (β : Nat → Bool) (l : Nat) :
     Ref.evalLitVal β (l ^^^ 1) = !Ref.evalLitVal β l := by
   have hmod : (l ^^^ 1) % 2 = 1 - l % 2 := by

@@ -6,6 +6,7 @@ module
 public import LeanQbe.T.Examples.Crypto.HmacHkdf.Program
 public import LeanQbe.T.Examples.Crypto.Sha256.Proofs
 public import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Examples.Crypto.WpKit
 import LeanQbe.T.Logic.BytesUnaligned
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
@@ -126,7 +127,7 @@ private theorem bytesOf_i64_map_xor_rep (ws : List (BitVec 64)) (pad : UInt8) :
 public theorem sep_bytes_to_region {a : BitVec 64} {bs : List UInt8} {n : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hn : bs.length = n)
     (hm : (Eq (bs.At a) ⋆ R) m) : (region a n ⋆ R) m :=
-  sep_mono (fun _ hf => ⟨bs, hn, hf.symm⟩) hm
+  WpKit.sep_bytes_to_region hn hm
 public theorem sep_array_to_region {t : Ty} {a : BitVec 64} {xs : List (Val t)} {n : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hn : t.bytes * xs.length = n) (hfit : n ≤ 2 ^ 64)
     (hm : (array (t := t) a xs ⋆ R) m) : (region a n ⋆ R) m :=

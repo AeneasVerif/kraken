@@ -6,14 +6,17 @@ module
 
 public import LeanQbeTest.T.Lk3cFullKernelArm64RtPlan
 public import LeanQbe.T.Examples.LeanKernel.FullKernelElf
+public import LeanQbe.T.InlinePlanSeg
+meta import LeanQbeTest.T.Lk3cFullKernelMeta
+meta import LeanQbeTest.T.Lk3cFullKernelArm64RtPlan
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
-# Arm64 Layer 1 (`Rt`) Reification Bridge (`Lk3cFullKernelArm64RtFlat`)
+# Arm64 Layer 1 (`Rt`) Verified Plan-Inlining Bridge (`Lk3cFullKernelArm64RtFlat`)
 
 Isolated kernel check (`<= 16 GB` RSS, `<= std3`) proving
-`lkFkRtArm64AllFlat = lkFkRtLiveSwarMod.fns.map reifyFn` separately from `RtCert`'s
-`checkCompileGenResult` so every module stays strictly `< 18 GB` peak RSS.
+`lkFkRtArm64MatMod_fns_inl_eq : lkFkRtArm64MatMod.fns = lkFkRtArm64InlMod.fns` via per-function
+`inlineFnsPlan_cons_eq` steps separately from `RtCert`'s `checkCompileGenResult`.
 -/
 
 set_option autoImplicit false
@@ -22,14 +25,16 @@ namespace LeanQbeTest.T.Lk3cFullKernelArm64RtFlat
 
 open LeanQbe.T LeanQbe.T.Examples.LeanKernel.FullKernel
 open LeanQbe.T.Examples.LeanKernel.FullKernelElf
+open LeanQbeTest.T.Lk3cFullKernelMeta
 open LeanQbeTest.T.Lk3cFullKernelArm64RtPlan
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoX64 "Lk3cFullKernelArm64RtFlat"
 
 public section
 
-theorem lkFkRtArm64AllFlat_eq : lkFkRtArm64AllFlat = lkFkRtLiveSwarMod.fns.map reifyFn := by
-  t_kernel_rfl
+run_cmd do
+  emitDirectInlineFlat `LeanQbeTest.T.Lk3cFullKernelArm64RtPlan "lkFkRtArm64"
+    ``lkFkRtArm64InlPlan ``lkFkRtLiveSwarMod ``lkFkRtLiveSwar_fns_wf lkFkRtLiveSwar_fns
 
 end
 

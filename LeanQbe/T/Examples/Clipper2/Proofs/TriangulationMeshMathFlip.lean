@@ -30,36 +30,6 @@ open LeanQbe.T.Examples.Clipper2.Ref
 
 /-! ## 0. Compact `triSign`, `TriMesh.valid` Abstractions & Algebraic Helpers -/
 
-private theorem f_i_add_neg_self (c : Int) : c + -c = 0 := by
-  rw [← Int.sub_eq_add_neg, Int.sub_self]
-
-private theorem f_triSign_pos_iff {z : Int} : triSign z = 1 ↔ z > 0 := by
-  unfold triSign; by_cases hp : z > 0
-  · rw [ite_eq_left hp]; exact ⟨fun _ => hp, fun _ => rfl⟩
-  · rw [ite_eq_right hp]; by_cases hn : z < 0
-    · rw [ite_eq_left hn]; exact ⟨fun h => absurd h (d_false rfl), fun h => absurd h hp⟩
-    · rw [ite_eq_right hn]; exact ⟨fun h => absurd h (d_false rfl), fun h => absurd h hp⟩
-
-private theorem f_triSign_neg_iff {z : Int} : triSign z = -1 ↔ z < 0 := by
-  have h := f_triSign_pos_iff (z := -z); rw [triSign_neg] at h
-  refine ⟨fun h1 => Int.neg_pos.mp (h.mp (by rw [h1]; rfl)), fun h1 => ?_⟩
-  have h2 := congrArg (- ·) (h.mpr (Int.neg_pos_of_neg h1)); rwa [Int.neg_neg] at h2
-
-private theorem f_triSign_zero_iff {z : Int} : triSign z = 0 ↔ z = 0 :=
-  ⟨triSign_eq_zero, fun h => by rw [h]; rfl⟩
-
-private theorem f_triSign_gt0_iff {z : Int} : triSign z > 0 ↔ z > 0 := by
-  unfold triSign; by_cases hp : z > 0
-  · rw [ite_eq_left hp]; exact ⟨fun _ => hp, fun _ => d_true rfl⟩
-  · rw [ite_eq_right hp]; by_cases hn : z < 0
-    · rw [ite_eq_left hn]; exact ⟨fun h => absurd h (d_false rfl), fun h => absurd h hp⟩
-    · rw [ite_eq_right hn]; exact ⟨fun h => absurd h (d_false rfl), fun h => absurd h hp⟩
-
-private theorem f_triSign_lt0_iff {z : Int} : triSign z < 0 ↔ z < 0 := by
-  have h := f_triSign_gt0_iff (z := -z); rw [triSign_neg] at h
-  exact ⟨fun h1 => Int.neg_pos.mp (h.mp (Int.neg_pos_of_neg h1)),
-         fun h1 => Int.neg_pos.mp (h.mpr (Int.neg_pos_of_neg h1))⟩
-
 private theorem if_bool_true_eq {α : Type} {c : Bool} {a b r : α} (hc : c = true)
     (h : (if c = true then a else b) = r) : a = r := by rw [ite_eq_left hc] at h; exact h
 
@@ -248,7 +218,9 @@ private theorem f_mul_neg_of_triSign_mul_neg {x y : Int} (h : triSign x * triSig
   | inl hx =>
     have hy : 0 < y := Int.not_le.mp fun hle => by
       cases Int.lt_or_eq_of_le hle with
-      | inl hy => rw [f_triSign_neg_iff.mpr hx, f_triSign_neg_iff.mpr hy] at h; exact d_false rfl h
+      | inl hy =>
+        rw [triSign_eq_neg_one_iff.mpr hx, triSign_eq_neg_one_iff.mpr hy] at h
+        exact d_false rfl h
       | inr hy => rw [hy, show triSign 0 = 0 from rfl, Int.mul_zero] at h; exact d_false rfl h
     exact Int.mul_neg_of_neg_of_pos hx hy
   | inr hx => cases hx with
@@ -258,7 +230,7 @@ private theorem f_mul_neg_of_triSign_mul_neg {x y : Int} (h : triSign x * triSig
       have hy : y < 0 := Int.not_le.mp fun hge => by
         cases Int.lt_or_eq_of_le hge with
         | inl hy =>
-          rw [f_triSign_pos_iff.mpr hx, f_triSign_pos_iff.mpr hy] at h; exact d_false rfl h
+          rw [triSign_eq_one_iff.mpr hx, triSign_eq_one_iff.mpr hy] at h; exact d_false rfl h
         | inr hy => rw [← hy, show triSign 0 = 0 from rfl, Int.mul_zero] at h; exact d_false rfl h
       exact Int.mul_neg_of_pos_of_neg hx hy
 
@@ -277,7 +249,7 @@ theorem shouldFlipEdge_pos_props {vA u v vB : Point64} (hposA : cross2 vA u v > 
     fun a b c h => by unfold absLiftVol6; rw [ite_eq_left (Int.le_of_lt h)]
   unfold shouldFlipEdge at hflip; dsimp only at hflip
   have hoA : crossProductSign64 vA u v = 1 := by
-    rw [crossProductSign64_exact, f_triSign_pos_iff]; exact hposA
+    rw [crossProductSign64_exact, triSign_eq_one_iff]; exact hposA
   rw [hoA, show ((1 : Int) == 0) = false from rfl, Bool.false_or, Int.one_mul] at hflip
   have hBneg_sign : crossProductSign64 vB u v < 0 := Int.not_le.mp fun hge => by
     rw [decide_eq_true hge, ite_eq_left rfl] at hflip; exact Bool.false_ne_true hflip
@@ -286,7 +258,7 @@ theorem shouldFlipEdge_pos_props {vA u v vB : Point64} (hposA : cross2 vA u v > 
     Int.not_le.mp fun hge => by rw [ite_eq_left hge] at hflip; exact Bool.false_ne_true hflip
   rw [ite_eq_right (Int.not_le.mpr hUVneg), Bool.and_eq_true, bne_iff_ne] at hflip
   have hposB : cross2 vB v u > 0 := by
-    have hlt := f_triSign_lt0_iff.mp (crossProductSign64_exact vB u v ▸ hBneg_sign)
+    have hlt := triSign_lt0_iff.mp (crossProductSign64_exact vB u v ▸ hBneg_sign)
     rw [cross2_swap_mid vB u v] at hlt; exact Int.neg_neg (cross2 vB v u) ▸ Int.neg_pos_of_neg hlt
   have hmul_neg : cross2 vA vB u * cross2 vA vB v < 0 := f_mul_neg_of_triSign_mul_neg
     (by rwa [crossProductSign64_exact, crossProductSign64_exact] at hUVneg)
@@ -302,11 +274,11 @@ theorem shouldFlipEdge_pos_props {vA u v vB : Point64} (hposA : cross2 vA u v > 
     have h3 := Int.mul_nonpos_of_nonneg_of_nonpos (Int.le_of_lt hposC1) h
     rw [hc1, Int.neg_mul, hc2] at h3; exact Int.not_lt.mpr h3 (Int.neg_pos_of_neg hmul_neg)
   have hic_pos : inCircleDet vA u v vB > 0 := by
-    have hne' : inCircleDet vA u v vB ≠ 0 := mt f_triSign_zero_iff.mpr hflip.1
+    have hne' : inCircleDet vA u v vB ≠ 0 := mt triSign_zero_iff.mpr hflip.1
     cases Int.lt_trichotomy (inCircleDet vA u v vB) 0 with
     | inl hlt =>
       have hgt := hflip.2; unfold inCircleSign at hgt
-      rw [decide_eq_true (f_triSign_lt0_iff.mpr hlt)] at hgt; cases hgt
+      rw [decide_eq_true (triSign_lt0_iff.mpr hlt)] at hgt; cases hgt
     | inr h => exact h.elim (fun heq => absurd heq hne') id
   have hvol : absLiftVol6 u vB vA + absLiftVol6 v vA vB <
       absLiftVol6 vA u v + absLiftVol6 vB v u := by
@@ -315,14 +287,14 @@ theorem shouldFlipEdge_pos_props {vA u v vB : Point64} (hposA : cross2 vA u v > 
   have hno2 : shouldFlipEdge u vB vA v = false := by
     unfold shouldFlipEdge; dsimp only
     rw [show crossProductSign64 u vB vA = 1 by
-      rw [crossProductSign64_exact, f_triSign_pos_iff]; exact hposC1]
+      rw [crossProductSign64_exact, triSign_eq_one_iff]; exact hposC1]
     by_cases h1 : ((1 : Int) == 0 || decide (1 * crossProductSign64 v vB vA ≥ 0)) = true
     · rw [ite_eq_left h1]
     · rw [ite_eq_right h1]
       by_cases h2 : crossProductSign64 u v vB * crossProductSign64 u v vA ≥ 0
       · rw [ite_eq_left h2]
       · rw [ite_eq_right h2]; unfold inCircleSign
-        rw [hneg, decide_eq_true (f_triSign_lt0_iff.mpr (Int.neg_neg_of_pos hic_pos)),
+        rw [hneg, decide_eq_true (triSign_lt0_iff.mpr (Int.neg_neg_of_pos hic_pos)),
           show decide ((1 : Int) > 0) = true from rfl,
           show (true != true) = false from rfl, Bool.and_false]
   exact ⟨hposB, hposC1, hposC2, hic_pos, hvol, hno2⟩
@@ -339,7 +311,7 @@ private theorem list_foldl_set {α : Type} (l : List α) (f : α → Int) (idx :
       rw [List.set_cons_zero, List.foldl_cons, List.foldl_cons, Int.zero_add, Int.zero_add,
         tmesh_list_foldl_add_shift tl f (f v), tmesh_list_foldl_add_shift tl f (f a),
         List.getElem_cons_zero, Int.sub_eq_add_neg, Int.add_comm (f a),
-        Int.add_assoc _ (f a) (-(f a)), f_i_add_neg_self, Int.add_zero, Int.add_comm]
+        Int.add_assoc _ (f a) (-(f a)), i_add_neg_self, Int.add_zero, Int.add_comm]
     | succ j =>
       rw [List.set_cons_succ, List.foldl_cons, List.foldl_cons, Int.zero_add,
         tmesh_list_foldl_add_shift (tl.set j v) f (f a), tmesh_list_foldl_add_shift tl f (f a),
@@ -468,31 +440,15 @@ private theorem orientTriForEdge_hasEdge {t : MeshTri} {ej o1 x1 y1 f1 f2 : Nat}
   orientTri_elim h (fun hc _ _ _ _ _ => Or.inr (Or.inl hc))
     (fun hc _ _ _ _ _ => Or.inr (Or.inr hc)) (fun hc _ _ _ _ _ => Or.inl hc)
 
-private theorem getElem!_set!_eq {α : Type} [Inhabited α] (a : Array α) (i j : Nat) (v : α)
-    (hi : i < a.size) (hj : j < a.size) : (a.set! i v)[j]! = if i = j then v else a[j]! := by
-  rw [Array.set!_eq_setIfInBounds,
-    getElem!_pos _ j (by rw [Array.size_setIfInBounds]; exact hj)]
-  simp only [Array.setIfInBounds, hi, ↓reduceDIte]
-  by_cases h : i = j
-  · subst h; rw [Array.getElem_set_self, ite_eq_left rfl]
-  · rw [ite_eq_right h, Array.getElem_set_ne hi hj h, ← getElem!_pos a j hj]
-
-private theorem getElem!_modify_eq {α : Type} [Inhabited α] (a : Array α) (i j : Nat) (f : α → α)
-    (hj : j < a.size) : (a.modify i f)[j]! = if i = j then f a[j]! else a[j]! := by
-  rw [getElem!_pos _ j (by rw [Array.size_modify]; exact hj), Array.getElem_modify]
-  by_cases h : i = j
-  · subst h; rw [ite_eq_left rfl, ite_eq_left rfl, ← getElem!_pos a i hj]
-  · rw [ite_eq_right h, ite_eq_right h, ← getElem!_pos a j hj]
-
 private theorem getElem!_tris2 (tris : Array MeshTri) (tA tB : Nat) (tA' tB' : MeshTri)
     (htA : tA < tris.size) (htB : tB < tris.size) (ti : Nat) (hti : ti < tris.size) :
     ((tris.set! tA tA').set! tB tB')[ti]! =
       if ti = tB then tB' else if ti = tA then tA' else tris[ti]! := by
   have hsz : (tris.set! tA tA').size = tris.size := Array.size_set! _ _ _
-  rw [getElem!_set!_eq _ tB ti tB' (hsz.symm ▸ htB) (hsz.symm ▸ hti)]
+  rw [arr_getElem!_set!_eq _ tB ti tB' (hsz.symm ▸ htB) (hsz.symm ▸ hti)]
   by_cases h1 : ti = tB
   · rw [ite_eq_left h1.symm, ite_eq_left h1]
-  · rw [ite_eq_right (Ne.symm h1), ite_eq_right h1, getElem!_set!_eq _ tA ti tA' htA hti]
+  · rw [ite_eq_right (Ne.symm h1), ite_eq_right h1, arr_getElem!_set!_eq _ tA ti tA' htA hti]
     by_cases h2 : ti = tA
     · rw [ite_eq_left h2.symm, ite_eq_left h2]
     · rw [ite_eq_right (Ne.symm h2), ite_eq_right h2]
@@ -508,16 +464,17 @@ private theorem getElem!_edges3 (edges : Array MeshEdge) (ei euB evA tA tB : Nat
   have hs1 : (edges.set! ei e').size = edges.size := Array.size_set! _ _ _
   have hs2 : ((edges.set! ei e').modify euB (·.replaceTri tB tA)).size = edges.size :=
     (Array.size_modify).trans hs1
-  rw [getElem!_modify_eq _ evA ej _ (hs2.symm ▸ hej)]
+  rw [arr_getElem!_modify_eq _ evA ej _ (hs2.symm ▸ hej)]
   by_cases h1 : ej = evA
   · rw [ite_eq_left h1.symm, ite_eq_left h1, h1,
-      getElem!_modify_eq _ euB evA _ (hs1.symm ▸ hevA), ite_eq_right hne_vA_uB.symm,
-      getElem!_set!_eq _ ei evA e' hei hevA, ite_eq_right hne_i_vA]
-  · rw [ite_eq_right (Ne.symm h1), ite_eq_right h1, getElem!_modify_eq _ euB ej _ (hs1.symm ▸ hej)]
+      arr_getElem!_modify_eq _ euB evA _ (hs1.symm ▸ hevA), ite_eq_right hne_vA_uB.symm,
+      arr_getElem!_set!_eq _ ei evA e' hei hevA, ite_eq_right hne_i_vA]
+  · rw [ite_eq_right (Ne.symm h1), ite_eq_right h1,
+      arr_getElem!_modify_eq _ euB ej _ (hs1.symm ▸ hej)]
     by_cases h2 : ej = euB
     · rw [ite_eq_left h2.symm, ite_eq_left h2, h2,
-        getElem!_set!_eq _ ei euB e' hei heuB, ite_eq_right hne_i_uB]
-    · rw [ite_eq_right (Ne.symm h2), ite_eq_right h2, getElem!_set!_eq _ ei ej e' hei hej]
+        arr_getElem!_set!_eq _ ei euB e' hei heuB, ite_eq_right hne_i_uB]
+    · rw [ite_eq_right (Ne.symm h2), ite_eq_right h2, arr_getElem!_set!_eq _ ei ej e' hei hej]
       by_cases h3 : ej = ei
       · rw [ite_eq_left h3.symm, ite_eq_left h3]
       · rw [ite_eq_right (Ne.symm h3), ite_eq_right h3]
@@ -976,13 +933,13 @@ private theorem flip_area_vol_core (m m' : TriMesh) (tA tB vA vB u v : Nat)
         Int.add_assoc S (-a1) (-a2), Int.add_assoc (S + (-a1 + -a2)) b1 b2]
   have harea : meshArea2 m' = meshArea2 m := by
     unfold meshArea2; rw [hv_eq, ht_eq, array_foldl_set! _ _ tB (hs1.symm ▸ htB_lt) tB',
-      array_foldl_set! _ _ tA htA_lt tA', getElem!_set!_eq _ tA tB tA' htA_lt htB_lt,
+      array_foldl_set! _ _ tA htA_lt tA', arr_getElem!_set!_eq _ tA tB tA' htA_lt htB_lt,
       ite_eq_right hneAB, hCrA, hCrB, hta.1, hta.2.1, hta.2.2, htb.1, htb.2.1, htb.2.2, hsub2,
       ← flip_preserves_area m.verts[vA]! m.verts[u]! m.verts[v]! m.verts[vB]!, Int.sub_add_cancel]
   have hvol_nn : 0 ≤ meshLiftVol m' := array_foldl_nonneg _ _ (fun _ _ => absLiftVol6_nonneg _ _ _)
   have hvol_lt_m : meshLiftVol m' < meshLiftVol m := by
     unfold meshLiftVol; rw [hv_eq, ht_eq, array_foldl_set! _ _ tB (hs1.symm ▸ htB_lt) tB',
-      array_foldl_set! _ _ tA htA_lt tA', getElem!_set!_eq _ tA tB tA' htA_lt htB_lt,
+      array_foldl_set! _ _ tA htA_lt tA', arr_getElem!_set!_eq _ tA tB tA' htA_lt htB_lt,
       ite_eq_right hneAB, hLvA, hLvB, hta.1, hta.2.1, hta.2.2, htb.1, htb.2.1, htb.2.2, hsub2]
     have hlt' := Int.add_lt_add_left hvol_lt (meshLiftVol m -
       (absLiftVol6 m.verts[vA]! m.verts[u]! m.verts[v]! +

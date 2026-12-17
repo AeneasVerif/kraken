@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Examples.Crypto.Sha512.Proofs
+import LeanQbe.T.Examples.Crypto.ArithKit
 
 /-!
 # Verified Constant-Time DOIT Noninterference Proofs for SHA-384, HMAC-SHA384, & HKDF-SHA384
@@ -38,15 +39,11 @@ open LeanQbe.T.Examples.Crypto.Sha512 hiding loads8 stores8 sha512InitKLeak sha5
   sha512CompressW_ct sha512CompressBlocks_ct sha512FinalizeTail_ct
 open LeanQbe.T.Examples.Crypto.Sha512.Spec
 open LeanQbe.T.Examples.Crypto.Sha384.Spec Std.ExtHashMap
+open LeanQbe.T.Examples.Crypto.ArithKit (n_mul8_add_le n_rem_dec)
 
 /-! ## 1. Region & Structural `ObsSem.ct` Combinators -/
 
 private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem n_mul8_add_le {i n m : Nat} (hi : i < n) (h : 8 * n ≤ m) : 8 * i + 8 ≤ m :=
-  Nat.le_trans (Nat.mul_succ 8 i ▸ Nat.mul_le_mul_left 8 (Nat.succ_le_of_lt hi)) h
-private theorem n_rem_dec {a n : Nat} (hn : n ≤ a) (hi : a - n < a) : a - (a - n + 1) < n := by
-  rw [Nat.sub_succ', Nat.sub_sub_self hn]
-  exact Nat.sub_lt (Nat.sub_sub_self hn ▸ Nat.sub_pos_of_lt hi) Nat.zero_lt_one
 
 private theorem load_reg_u8 {a : BitVec 64} {len i : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     (hi : i < len) (hle : len ≤ 2 ^ 64) (hm : (region a len ⋆ R) m) :

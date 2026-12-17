@@ -15,6 +15,7 @@ meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
 
 /-!
 # `NumOpt.Proofs.L0CardChecker.EvalCjTop`: WP Proof for `l0c1_eval_cj_top` (`<= std3`)
@@ -44,38 +45,23 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.MathHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.TileColStepHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (rat_max0_eq_zero_of_le)
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (array64_chunk_off
+  array64_cons_off bv64_sub1_toNat bv8_eq_of_setWidth32_eq bv8_ne_of_setWidth32_ne bv8_w32_toNat
+  d_true fcmp_gt_false_le finSum_lt_full_eq finSum_lt_zero_eq i8_row_take_getD i8_row_take_len
+  n_align8_le_16392 n_le_align8 n_lt_16mul n_lt_succ_ne n_sub_succ_lt wp_join_group_eb
+  wp_join_same_eb)
 
 /-! ## 1. Pure Nat Micro-Kit, Helpers & Column-Scan Invariant (`EvalScanInv`) -/
 
-private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem n_lt_succ_ne {a b : Nat} (h1 : a < b + 1) (h2 : a ≠ b) : a < b :=
-  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h1) h2
-private theorem n_sub_succ_lt {a b : Nat} (h : b < a) : a - (b + 1) < a - b :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self b)
-private theorem n_le_align8 (p : Nat) : p ≤ bwenAlign8 p := by
-  unfold bwenAlign8
-  have h1 : p + (p + 7) % 8 ≤ 8 * ((p + 7) / 8) + (p + 7) % 8 := by
-    rw [Nat.div_add_mod]
-    exact Nat.add_le_add_left (Nat.le_of_lt_succ (Nat.mod_lt _ (d_true rfl))) p
-  rw [Nat.mul_comm] at h1; exact Nat.le_of_add_le_add_right h1
-private theorem n_lt_16mul {a p : Nat} (ha : a < p) : a < l0c1TileB * p :=
-  Nat.lt_of_lt_of_le ha (Nat.le_mul_of_pos_left p (d_true rfl : 0 < 16))
-private theorem n_align8_le_16392 {p : Nat} (hp : p ≤ 16384) : bwenAlign8 p ≤ 16392 :=
-  Nat.le_trans (Nat.mul_le_mul_right 8 (Nat.div_le_div_right (c := 8) (Nat.add_le_add_right hp 7)))
-    (d_true rfl)
 private theorem bv64_add1_16k {x : BitVec 64} (h : x.toNat ≤ 16384) :
     (x + 1).toNat = x.toNat + 1 :=
   bv64_add1_toNat x (Nat.lt_of_le_of_lt (Nat.add_le_add_right h 1) (d_true rfl : 16385 < 2 ^ 64))
-private theorem bv64_sub1_toNat {x : BitVec 64} (h : 1 ≤ x.toNat) :
-    (x - 1#64).toNat = x.toNat - 1 := by
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (show (1#64 : BitVec 64).toNat ≤ _ from h))]; rfl
-private theorem eval_bv8_w32_toNat (a : BitVec 8) : (BitVec.setWidth 32 a).toNat = a.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans a.isLt (d_true rfl : 2 ^ 8 < 2 ^ 32))]
 private theorem eval_bv8_sub3_toNat {a : BitVec 8} (h3 : 3 ≤ a.toNat) :
     (BitVec.setWidth 64 (BitVec.setWidth 32 a - 3#32)).toNat = a.toNat - 3 := by
   have hsub : (BitVec.setWidth 32 a - 3#32).toNat = a.toNat - 3 := by
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [eval_bv8_w32_toNat]; exact h3)),
-      eval_bv8_w32_toNat]; rfl
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [bv8_w32_toNat]; exact h3)),
+      bv8_w32_toNat]; rfl
   rw [BitVec.toNat_setWidth, hsub,
     Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) (Nat.lt_trans a.isLt (d_true rfl)))]
 private theorem eval_bv8_eq0_of_lt3 {a : BitVec 8} (h3 : a.toNat < 3) (h1 : a ≠ 1#8)
@@ -85,43 +71,6 @@ private theorem eval_bv8_eq0_of_lt3 {a : BitVec 8} (h3 : a.toNat < 3) (h1 : a �
   | 1 => exact absurd (BitVec.eq_of_toNat_eq h0) h1
   | 2 => exact absurd (BitVec.eq_of_toNat_eq h0) h2
   | _ + 3 => exact absurd (h0 ▸ h3) (Nat.not_lt_of_ge (Nat.le_add_left 3 _))
-
-private theorem eval_join_same {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs} (P : Tup Val ts → Prop)
-    (hentry : ∀ (J : Cont ts), (∀ xs, P xs → J xs m) → wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) xs, P xs → wp Γ Q X ((bodies (J, ())).get Member.here xs) m) :
-    wp Γ Q X (Expr.group bodies entry) m :=
-  wp_join_same P hbody hentry
-
-private theorem eval_join_group {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs} (Inv : Tup Val ts → Mem 64 → Prop)
-    (hentry : ∀ (J : Cont ts), (∀ xs m', Inv xs m' → J xs m') → wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) xs m', Inv xs m' →
-      wp Γ Q X ((bodies (J, ())).get Member.here xs) m') :
-    wp Γ Q X (Expr.group bodies entry) m :=
-  wp_join_group Inv hbody hentry
-
-private theorem eval_bv8_eq_of_w32 {a b : BitVec 8}
-    (h : BitVec.setWidth 32 a = BitVec.setWidth 32 b) : a = b :=
-  BitVec.eq_of_toNat_eq (by have h' := congrArg BitVec.toNat h; rwa [eval_bv8_w32_toNat,
-    eval_bv8_w32_toNat] at h')
-
-private theorem eval_bv8_ne_of_w32 {a b : BitVec 8}
-    (h : BitVec.setWidth 32 a ≠ BitVec.setWidth 32 b) : a ≠ b :=
-  fun heq => h (congrArg (BitVec.setWidth 32) heq)
-
-private theorem eval_i8_row_len {bs : List (BitVec 8)} {rows stride r : Nat}
-    (hlen : bs.length = rows * stride) (hr : r < rows) :
-    ((bs.drop (r * stride)).take stride).length = stride := by
-  rw [List.length_take, List.length_drop, hlen]
-  exact Nat.min_eq_left
-    (Nat.le_sub_of_add_le' (Nat.succ_mul r stride ▸ Nat.mul_le_mul_right stride hr))
-
-private theorem eval_i8_row_getD {bs : List (BitVec 8)} {r stride j : Nat} (hj : j < stride) :
-    ((bs.drop (r * stride)).take stride).getD j 0#8 = bs.getD (r * stride + j) 0#8 := by
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_take, List.getElem?_drop, hj, ↓reduceIte]
 
 private theorem eval_finSum_step {n g : Nat} (hg : g < n) (f : Fin n → Rat) :
     finSum (fun k : Fin n => if k.val < g + 1 then f k else 0) =
@@ -135,20 +84,6 @@ private theorem eval_finSum_step {n g : Nat} (hg : g < n) (f : Fin n → Rat) :
     have hiff : (k.val < g + 1) ↔ (k.val < g) :=
       ⟨fun h => n_lt_succ_ne h hkg, Nat.lt_succ_of_lt⟩
     simp [hne, hiff]; exact (Rat.add_zero _).symm
-
-private theorem eval_finSum_lt_zero {n : Nat} (f : Fin n → Rat) :
-    finSum (fun k : Fin n => if k.val < 0 then f k else 0) = 0 := by
-  have hz : (fun k : Fin n => if k.val < 0 then f k else 0) = fun _ => 0 :=
-    funext fun _ => by simp
-  rw [hz]; exact finSum_zero
-
-private theorem eval_finSum_lt_full {n : Nat} (f : Fin n → Rat) :
-    finSum (fun k : Fin n => if k.val < n then f k else 0) = finSum f :=
-  finSum_congr fun k => by simp [k.isLt]
-
-private theorem eval_max_zero_eq_zero {x : Rat} (hx : x ≤ 0) : max (0 : Rat) x = 0 := by
-  change (if (0 : Rat) ≤ x then x else 0) = 0
-  by_cases h : (0 : Rat) ≤ x <;> simp only [h, ↓reduceIte] <;> grind
 
 private theorem eval_bit64Test_eq_raw (mm : BitVec 64) (g : Nat) :
     bit64Test mm g = (((mm >>> g) &&& 1#64) == 1#64) := by
@@ -194,13 +129,6 @@ private theorem eval_gt0_false_le {x : BitVec 64}
     (hxF : f64IsFinite x = true) (hf : fcmpLeaf .gt .d x 0#64 = false) : f64ValRat x ≤ 0 := by
   refine Classical.byContradiction fun h => ?_
   have hgt := (fcmpLeaf_gt_zero_iff hxF).mpr (by grind)
-  rw [hgt] at hf; cases hf
-
-private theorem eval_gt_false_le {a b : BitVec 64}
-    (haF : f64IsFinite a = true) (hbF : f64IsFinite b = true)
-    (hf : fcmpLeaf .gt .d a b = false) : f64ValRat a ≤ f64ValRat b := by
-  refine Classical.byContradiction fun h => ?_
-  have hgt := (fcmpLeaf_eq_rat_gt haF hbF).mpr (by grind)
   rw [hgt] at hf; cases hf
 
 private theorem eval_lt_false_ge {a b : BitVec 64}
@@ -486,16 +414,6 @@ private abbrev evalStCells (stPtr : BitVec 64) (st : BwenL0C1StateStruct)
   cell64 (stPtr + 192#64) st.cardK ⋆ cell64 (stPtr + 200#64) st.poolM ⋆
   cell64 (stPtr + 216#64) st.nComps ⋆ cell64 (stPtr + 232#64) st.stride ⋆
   cell64 (stPtr + 248#64) st.sp ⋆ evalStShield stPtr st
-
-private theorem array64_chunk_off (p off off' : BitVec 64) (xs ys : List (BitVec 64))
-    (h : off + BitVec.ofNat 64 (8 * xs.length) = off') :
-    array64 (p + off) (xs ++ ys) = (array64 (p + off) xs ⋆ array64 (p + off') ys) := by
-  rw [array64_append, BitVec.add_assoc, h]
-
-private theorem array64_cons_off (p off off' x : BitVec 64) (xs : List (BitVec 64))
-    (h : off + 8 = off') :
-    array64 (p + off) (x :: xs) = (cell64 (p + off) x ⋆ array64 (p + off') xs) := by
-  rw [array64_cons, BitVec.add_assoc, h]
 
 private theorem l0c1StMem_split_eval (stPtr : BitVec 64) (st : BwenL0C1StateStruct) :
     BwenL0C1StateMem stPtr st = evalStCells stPtr st st.cert.D_lo st.cert.err_code := by
@@ -789,7 +707,8 @@ private theorem eval_fin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   have hk1Eq : k1.toNat = finCount (fun k : Fin P.p => ndTop.raw k == 2#8) := by
     rw [hk1Full]; congr 1; funext k; rw [decide_eq_true k.isLt]; rfl
   have htfL : sb0.tileF64Ws.length = 128 := hsbWf.2.2.2.2.2.2.2.2.2.1
-  have hMm1Eq : (st0.poolM - 1#64).toNat = st0.poolM.toNat - 1 := bv64_sub1_toNat hM1
+  have hMm1Eq : (st0.poolM - 1#64).toNat = st0.poolM.toNat - 1 :=
+    FrameHelpers.Kit.bv64_sub1_toNat hM1
   have hMm1LtP : st0.poolM.toNat - 1 < sb0.poolPHiWs.length :=
     hsbWf.1.symm ▸ Nat.sub_lt hM1 (d_true rfl)
   have hMm1Lt : (st0.poolM - 1#64).toNat < sb0.poolPHiWs.length := hMm1Eq ▸ hMm1LtP
@@ -827,7 +746,7 @@ private theorem eval_fin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               sb0.poolPHiWs.getD (st0.poolM.toNat - 1) 0#64 :=
             getElem_eq_getD sb0.poolPHiWs 0#64 hMm1LtP rfl
           rw [hPoolGet] at hGapGe
-          refine eval_join_same (ts := [f64])
+          refine wp_join_same_eb (ts := [f64])
             (fun (gap1, ()) => f64IsFinite gap1 = true ∧ 0 ≤ f64ValRat gap1 ∧
               f64ValRat (sb0.poolPHiWs.getD (st0.poolM.toNat - 1) 0#64) - f64ValRat dLo ≤
                 f64ValRat gap1)
@@ -904,7 +823,7 @@ private theorem eval_fin_mp_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       J (ch', bn', ()) m) :
     wp Γ Q X (evalFinMpBodySub muB compDB chG bnG (J, ()) mg) m := by
   unfold evalFinMpBodySub
-  refine eval_join_same (ts := [f64, f64])
+  refine wp_join_same_eb (ts := [f64, f64])
     (fun (ch', bn', ()) =>
       (f64IsFinite bn' = true → f64ValRat bn' ≤ bnBound + max 0 (f64ValRat muB - f64ValRat mg)) ∧
       (f64IsFinite ch' = true →
@@ -918,8 +837,8 @@ private theorem eval_fin_mp_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             have hmgLt : f64ValRat mg < f64ValRat muB :=
               (fcmpLeaf_eq_rat_lt hmgF hmuF).mp (by assumption)
             have hmax0 : max (0 : Rat) (f64ValRat mg - f64ValRat muB) = 0 :=
-              eval_max_zero_eq_zero (by grind)
-            refine eval_join_same (ts := [f64])
+              rat_max0_eq_zero_of_le (by grind)
+            refine wp_join_same_eb (ts := [f64])
               (fun (bn', ()) =>
                 f64IsFinite bn' = true →
                   f64ValRat bn' ≤ bnBound + max 0 (f64ValRat muB - f64ValRat mg))
@@ -939,8 +858,8 @@ private theorem eval_fin_mp_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           ftactic =>
             have hmgGe := eval_lt_false_ge hmgF hmuF (by assumption)
             have hmax0 : max (0 : Rat) (f64ValRat muB - f64ValRat mg) = 0 :=
-              eval_max_zero_eq_zero (by grind)
-            refine eval_join_same (ts := [f64])
+              rat_max0_eq_zero_of_le (by grind)
+            refine wp_join_same_eb (ts := [f64])
               (fun (ch', ()) =>
                 f64IsFinite ch' = true →
                   chBound + (if compDB then max 0 (f64ValRat mg - f64ValRat muB) else 0) ≤
@@ -954,7 +873,7 @@ private theorem eval_fin_mp_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       have hcdT : compDB = true := by assumption
                       have hmgGt : f64ValRat muB < f64ValRat mg :=
                         (fcmpLeaf_eq_rat_gt hmgF hmuF).mp (by assumption)
-                      refine eval_join_same (ts := [f64])
+                      refine wp_join_same_eb (ts := [f64])
                         (fun (ch', ()) =>
                           f64IsFinite ch' = true →
                             chBound + (if compDB then max 0 (f64ValRat mg - f64ValRat muB) else 0) ≤
@@ -970,9 +889,9 @@ private theorem eval_fin_mp_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   · -- `compDB = true && !(mg > mu)`
                     tactic =>
                       intro hCF; have hp := hChG hCF
-                      have hmgLe := eval_gt_false_le hmgF hmuF (by assumption)
+                      have hmgLe := fcmp_gt_false_le hmgF hmuF (by assumption)
                       have hmaxE : max (0 : Rat) (f64ValRat mg - f64ValRat muB) = 0 :=
-                        eval_max_zero_eq_zero (by grind)
+                        rat_max0_eq_zero_of_le (by grind)
                       rw [hmaxE]; cases compDB <;> simp [Rat.add_zero] <;> exact hp
                   · -- `compDB = false`
                     tactic =>
@@ -1027,7 +946,7 @@ private theorem eval_fin_mp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   let baseConj : Rat :=
     evalConjBase P lam0Ws sb0.cjWs clgS tmpBetaS st0.flags st0.nComps.toNat st0.cardK.toNat
       ndTop muB k1
-  refine eval_join_same (ts := [f64, f64])
+  refine wp_join_same_eb (ts := [f64, f64])
     (fun (conj3, bonus3, ()) =>
       (∀ g : Fin 64, bit64Test ndTop.mm g.val = true →
         EvalMpGroupOk P lam0Ws sb0.cjWs mmaxS mcntS ndTop g) ∧
@@ -1072,10 +991,10 @@ private theorem eval_fin_mp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 sym => fsteps_nogrp; tactic =>
                   refine ⟨fun _ h => absurd h (Nat.not_lt_zero _),
                     (fun _ => by
-                      rw [h0BV, eval_finSum_lt_zero]; change f64ValRat 0#64 ≤ 0
+                      rw [h0BV, finSum_lt_zero_eq]; change f64ValRat 0#64 ≤ 0
                       rw [f64ValRat_zero]; exact Rat.le_refl),
                     (fun hF => by
-                      rw [h0BV, eval_finSum_lt_zero]
+                      rw [h0BV, finSum_lt_zero_eq]
                       by_cases hcd : l0c1HasCompDist st0.flags = true <;>
                         simp only [hcd, Bool.false_eq_true, ↓reduceIte, Rat.add_zero] <;>
                         exact hConj2 hF)⟩)
@@ -1084,8 +1003,8 @@ private theorem eval_fin_mp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             · sym => fsteps; tactic =>
                 have hgEq : gBV.toNat = 64 := Nat.le_antisymm hgLe hgDone
                 refine ⟨fun g hbt => hMpSo g (hgEq.symm ▸ g.isLt) hbt,
-                  fun hF => by have h := hBnG hF; rwa [hgEq, eval_finSum_lt_full] at h,
-                  fun hF => by have h := hChG hF; rwa [hgEq, eval_finSum_lt_full] at h⟩
+                  fun hF => by have h := hBnG hF; rwa [hgEq, finSum_lt_full_eq] at h,
+                  fun hF => by have h := hChG hF; rwa [hgEq, finSum_lt_full_eq] at h⟩
             · have hgLt : gBV.toNat < 64 := Nat.lt_of_not_ge hgDone
               have hg1 := bv64_add1_toNat gBV (Nat.lt_trans (Nat.succ_lt_succ hgLt) (d_true rfl))
               let gF : Fin 64 := ⟨gBV.toNat, hgLt⟩
@@ -1249,7 +1168,7 @@ private theorem eval_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         exact hErrWork 8#64 clgS mmaxS mcntS tmpBetaS _ hclgSL hmmaxSL hmcntSL htbSL (by fperm)
     · ftactic =>
         have hk1LeK : k1.toNat ≤ st0.cardK.toNat := Nat.le_of_not_lt hc
-        refine eval_join_same (ts := [f64])
+        refine wp_join_same_eb (ts := [f64])
           (fun (conj1, ()) => f64IsFinite conj1 = true →
             ((st0.cardK.toNat - k1.toNat : Nat) : Rat) * f64ValRat muB +
               (if l0c1HasCompDist st0.flags then
@@ -1311,7 +1230,7 @@ private theorem eval_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           evalConjBase P lam0Ws sb0.cjWs clgS tmpBetaS st0.flags st0.nComps.toNat st0.cardK.toNat
             ndTop muB k1
         sym => fsteps_nogrp; ftactic =>
-          refine eval_join_same (ts := [f64])
+          refine wp_join_same_eb (ts := [f64])
             (fun (conj2, ()) => f64IsFinite conj2 = true → baseConj ≤ f64ValRat conj2)
             (fun Jc hJc => by
               sym =>
@@ -1337,14 +1256,14 @@ private theorem eval_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       (fun Jcl hJcl => by
                         sym => fsteps_nogrp; tactic =>
                           refine ⟨Nat.zero_le _, fun hF => ?_⟩
-                          rw [h0BV, eval_finSum_lt_zero, Rat.add_zero]
+                          rw [h0BV, finSum_lt_zero_eq, Rat.add_zero]
                           have h := hConj1 hF; rwa [ite_eq_left hcdT] at h)
                       (fun Jcl (chC, cBV, ()) ⟨hcLe, hChC⟩ ihcl => ?_)
                     by_cases hcDone : st0.nComps.toNat ≤ cBV.toNat
                     · sym => fsteps; tactic =>
                         intro hF; have h := hChC hF
                         have hcEq : cBV.toNat = st0.nComps.toNat := Nat.le_antisymm hcLe hcDone
-                        rw [hcEq, eval_finSum_lt_full] at h
+                        rw [hcEq, finSum_lt_full_eq] at h
                         dsimp only [baseConj]; rw [ite_eq_left hcdT]; grind
                     · have hcLt : cBV.toNat < st0.nComps.toNat := Nat.lt_of_not_ge hcDone
                       have hcLtP : cBV.toNat < P.p := Nat.lt_of_lt_of_le hcLt hncLe
@@ -1356,7 +1275,7 @@ private theorem eval_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         getElem_eq_getD clgS 0#64 hcLen rfl
                       sym =>
                         fsteps_nogrp; ftactic =>
-                          refine eval_join_same (ts := [f64])
+                          refine wp_join_same_eb (ts := [f64])
                             (fun (chN, ()) => f64IsFinite chN = true →
                               ((st0.cardK.toNat - k1.toNat : Nat) : Rat) * f64ValRat muB +
                                 finSum (fun k : Fin P.p =>
@@ -1522,7 +1441,7 @@ private theorem eval_col_ast_mp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   have hgLenC : gBV.toNat < mcntS.length := hgBV.symm ▸ hgFC
   have hgLenM : gBV.toNat < mmaxS.length := hgBV.symm ▸ hgFM
   unfold evalAstCore at hmA
-  refine eval_join_group (ts := [])
+  refine wp_join_group_eb (ts := [])
     (fun () mM =>
       ∃ mmaxM : List (BitVec 64),
         (evalAstCore stPtr st0.cert.err_code st0 clgS mmaxM mcntS tmpBetaS Rast ⋆ R) mM ∧
@@ -1533,7 +1452,7 @@ private theorem eval_col_ast_mp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         (0 < (mcntS.getD gF.val 0#64).toNat →
           f64ValRat (mmaxS.getD gF.val 0#64) ≤ f64ValRat (mmaxM.getD gF.val 0#64)))
     (fun Jm hJm => by
-      refine eval_join_group (ts := [])
+      refine wp_join_group_eb (ts := [])
         (fun () m1 => m1 = mA ∧
           (0 < (mcntS.getD gF.val 0#64).toNat →
             f64ValRat (mmaxS.getD gF.val 0#64) ≤ f64ValRat gjHi))
@@ -1557,7 +1476,7 @@ private theorem eval_col_ast_mp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hne : mcntS[gBV.toNat]'hgLenC ≠ 0#64 := by assumption
                   exact Nat.pos_of_ne_zero fun h => hne (BitVec.eq_of_toNat_eq h)
                 have hmF := ((hScanS.2.2.2.2.2 hmmNe gF).2 hpos).1
-                have hle := eval_gt_false_le hgjF hmF (by
+                have hle := fcmp_gt_false_le hgjF hmF (by
                   rw [← hgBV, ← getElem_eq_getD mmaxS 0#64 hgLenM rfl]; assumption)
                 exact ⟨mmaxS, (by unfold evalAstCore; exact hmA), hmmaxSL, fun _ _ => rfl, hmF,
                   by grind, fun _ => Rat.le_refl⟩)
@@ -1610,7 +1529,7 @@ private theorem eval_col_ast_mp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     dsimp only [mcntM]; rw [← hgBV, getElem_eq_getD mcntS 0#64 hgLenC rfl]
   sym =>
     fsteps_nogrp; ftactic =>
-      refine eval_join_group (ts := [f64])
+      refine wp_join_group_eb (ts := [f64])
         (fun (ch', ()) mN =>
           EvalAstPost P lam0Ws compWs cjWs clgS stPtr muB k1 fixLam0 ch' jBV st0 ndTop Rast R mN)
         (fun Jc hJc => ?_)
@@ -1736,7 +1655,7 @@ private theorem eval_col_ast_undec_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         mmaxS.getD g.val 0#64 = mmaxS.getD g.val 0#64) :=
     fun _ g => ⟨by simp [hAst0, (bv8_3_add_ne g).1.symm],
       fun h => absurd (hAst0.symm.trans h) (bv8_3_add_ne g).1.symm, fun _ => rfl⟩
-  refine eval_join_same (ts := [f64])
+  refine wp_join_same_eb (ts := [f64])
     (fun (dhp, ()) => f64IsFinite dhp = true ∧ 0 ≤ f64ValRat dhp ∧
       f64ValRat (cjWs.getD jBV.toNat 0#64) - lam0 jF - f64ValRat muB ≤ f64ValRat dhp)
     (fun Jp hJp => by
@@ -1778,7 +1697,7 @@ private theorem eval_col_ast_undec_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   sym =>
     fsteps_nogrp; ftactic =>
       clear hmA
-      refine eval_join_group (ts := [f64])
+      refine wp_join_group_eb (ts := [f64])
         (fun (ch', ()) mN =>
           EvalAstPost P lam0Ws compWs cjWs clgS stPtr muB k1 fixLam0 ch' jBV st0 ndTop Rast R mN)
         (fun Jd hJd => ?_)
@@ -1836,7 +1755,7 @@ private theorem eval_col_ast_undec_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       hMpU
                 · tactic =>
                     have hcgF := (hMode.2 (compId jF) hcidLt).1
-                    have hdhpLe := eval_gt_false_le hdhpF hcgF (by
+                    have hdhpLe := fcmp_gt_false_le hdhpF hcgF (by
                       rw [← hcidEq, ← getElem_eq_getD compWs 0#64 hjComp rfl,
                         ← getElem_eq_getD clgS 0#64 hcidLen rfl]; assumption)
                     refine ⟨clgS, mmaxS, mcntS, tmpBetaN,
@@ -1932,7 +1851,7 @@ private theorem eval_col_ast_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       cell64 (stPtr + 176#64) st0.pTmpBeta ⋆ array64 st0.pTileClG clgS ⋆
       array64 st0.pTileMpMax mmaxS ⋆ array64 st0.pTileMpCnt mcntS ⋆
       array64 st0.pTmpBeta tmpBetaS ⋆ Rast ⋆ R) mA := by unfold evalAstCore at hmA; exact hmA
-  refine eval_join_group (ts := [i64, f64, f64])
+  refine wp_join_group_eb (ts := [i64, f64, f64])
     (fun (k1', fl', ch', ()) mN =>
       EvalAstPost P lam0Ws compWs cjWs clgS stPtr muB k1' fl' ch' jBV st0 ndTop Rast R mN)
     (fun Ja hJa => ?_)
@@ -1946,7 +1865,7 @@ private theorem eval_col_ast_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       fcall hAddHi; rename_i chN hChN
       fsteps_nogrp; tactic =>
         have hf1 : ndTop.raw ⟨jBV.toNat, hjLt⟩ = 2#8 := by
-          rw [← hAstEq]; exact eval_bv8_eq_of_w32 (b := 2#8) (by assumption)
+          rw [← hAstEq]; exact bv8_eq_of_setWidth32_eq (b := 2#8) (by assumption)
         refine ⟨clgS, mmaxS, mcntS, tmpBetaS, hmA, hclgSL, hmmaxSL, hmcntSL, htbSL,
           fun _ _ => rfl, ?_⟩
         refine evalScanInv_step_active hjLt (hcjEq ▸ hcjF) (fun _ _ => rfl)
@@ -1970,7 +1889,7 @@ private theorem eval_col_ast_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             absurd (hf1.symm.trans h) (bv8_3_add_ne g).2.2.symm, fun _ => rfl⟩)
     · -- `ast != 2`
       ftactic =>
-        refine eval_join_group (ts := [f64])
+        refine wp_join_group_eb (ts := [f64])
           (fun (ch', ()) mN =>
             EvalAstPost P lam0Ws compWs cjWs clgS stPtr muB k1 fixLam0 ch' jBV st0 ndTop Rast R mN)
           (fun Jb hJb => ?_)
@@ -1995,7 +1914,7 @@ private theorem eval_col_ast_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   first
                   | exact Nat.le_of_not_lt (by assumption)
                   | assumption
-                  | (rw [← eval_bv8_w32_toNat]; first
+                  | (rw [← bv8_w32_toNat]; first
                     | exact Nat.le_of_not_lt (by assumption) | assumption)
                 have hgLt64 : (ndTop.raw jF).toNat - 3 < 64 := by rw [← hAstEq]; assumption
                 let gF : Fin 64 := ⟨(ndTop.raw jF).toNat - 3, hgLt64⟩
@@ -2038,13 +1957,13 @@ private theorem eval_col_ast_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   grind
                 have hAst0 : ndTop.raw ⟨jBV.toNat, hjLt⟩ = 0#8 := by
                   have hne2 : ndTop.raw ⟨jBV.toNat, hjLt⟩ ≠ 2#8 := by
-                    rw [← hAstEq]; exact eval_bv8_ne_of_w32 (b := 2#8) (by assumption)
+                    rw [← hAstEq]; exact bv8_ne_of_setWidth32_ne (b := 2#8) (by assumption)
                   have hlt3 : (ndTop.raw ⟨jBV.toNat, hjLt⟩).toNat < 3 := by
                     rw [← hAstEq]
                     first
                     | assumption
                     | exact Nat.lt_of_not_ge (by assumption)
-                    | (rw [← eval_bv8_w32_toNat]; first
+                    | (rw [← bv8_w32_toNat]; first
                       | assumption | exact Nat.lt_of_not_ge (by assumption))
                   exact eval_bv8_eq0_of_lt3 hlt3 hNotF0 hne2
                 exact eval_col_ast_undec_wp hAddHi hRo hcompL hjLt hCompDEq hAst0 hValid
@@ -2172,7 +2091,7 @@ private theorem eval_col_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           · -- `ast != 1` && `is_finite(cj)`
             ftactic =>
               have hNotF0 : ndTop.raw ⟨jBV.toNat, hjLt⟩ ≠ 1#8 := by
-                rw [← hAstEq]; exact eval_bv8_ne_of_w32 (b := 1#8) (by assumption)
+                rw [← hAstEq]; exact bv8_ne_of_setWidth32_ne (b := 1#8) (by assumption)
               have hjCj : jBV.toNat < sb0.cjWs.length := hCjL.symm ▸ hjLt
               have hcjEq : sb0.cjWs[jBV.toNat]'hjCj = sb0.cjWs.getD jBV.toNat 0#64 :=
                 getElem_eq_getD sb0.cjWs 0#64 hjCj rfl
@@ -2204,7 +2123,7 @@ private theorem eval_col_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           · -- `ast == 1` (`FIXED0`): skip!
             tactic =>
               have hF0 : ndTop.raw ⟨jBV.toNat, hjLt⟩ = 1#8 := by
-                rw [← hAstEq]; exact eval_bv8_eq_of_w32 (b := 1#8) (by assumption)
+                rw [← hAstEq]; exact bv8_eq_of_setWidth32_eq (b := 1#8) (by assumption)
               exact hJStep.1 k1 fixLam0 conjHi clgS mmaxS mcntS tmpBetaS mS
                 (by unfold evalColMem; exact hmS)
                 hclgSL hmmaxSL hmcntSL htbSL (fun _ _ => rfl)
@@ -2237,7 +2156,8 @@ theorem l0c1_eval_cj_top_wp (Γ : Env)
   have hMmaxL : sb0.tileMpMaxWs.length = l0c1TileB * 64 := hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hMcntL : sb0.tileMpCntWs.length = l0c1TileB * 64 := hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hTbL : sb0.tmpBetaWs.length = P.p := hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-  have hspm1 : (st0.sp - 1#64).toNat = st0.sp.toNat - 1 := bv64_sub1_toNat hsp1
+  have hspm1 : (st0.sp - 1#64).toNat = st0.sp.toNat - 1 :=
+    FrameHelpers.Kit.bv64_sub1_toNat hsp1
   have hspLtMd : st0.sp.toNat - 1 < st0.maxDepth.toNat :=
     Nat.lt_of_lt_of_le (Nat.sub_lt hsp1 (d_true rfl)) hspLe
   have hProdStack : st0.maxDepth.toNat * bwenAlign8 P.p < 2 ^ 40 :=
@@ -2248,12 +2168,12 @@ theorem l0c1_eval_cj_top_wp (Γ : Env)
   let topPtr : BitVec 64 := st0.pStackAssign + (st0.sp - 1#64) * st0.stride
   let topInit : List (BitVec 8) :=
     (sb0.stackAssignBs.drop ((st0.sp.toNat - 1) * bwenAlign8 P.p)).take (bwenAlign8 P.p)
-  have htopL : topInit.length = bwenAlign8 P.p := eval_i8_row_len hSaL hspLtMd
+  have htopL : topInit.length = bwenAlign8 P.p := i8_row_take_len hSaL hspLtMd
   let ndTop := decodeL0C1Node P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs
     (st0.sp.toNat - 1)
   have hTopEq : ∀ k : Fin P.p, topInit.getD k.val 0#8 = ndTop.raw k := fun k => by
     dsimp only [topInit, ndTop, decodeL0C1Node]; rw [hStrEq]
-    exact eval_i8_row_getD (Nat.lt_of_lt_of_le k.isLt (n_le_align8 P.p))
+    exact i8_row_take_getD (Nat.lt_of_lt_of_le k.isLt (n_le_align8 P.p))
   let RsaRest : Mem 64 → Prop :=
     Shield (array (t := i8) st0.pStackAssign
         (sb0.stackAssignBs.take ((st0.sp.toNat - 1) * bwenAlign8 P.p)) ⋆
@@ -2338,7 +2258,7 @@ theorem l0c1_eval_cj_top_wp (Γ : Env)
       getElem_eq_getD sb0.stackMmWs 0#64 hspSmm rfl
     have hCompDEq : (st0.flags &&& 2#64 != 0#64) = l0c1HasCompDist st0.flags := rfl
     -- Init loop 1: `if (comp_d) { while (c < n_comps) tile_cl_g[c] = 0.0; }`
-    refine eval_join_group (ts := [])
+    refine wp_join_group_eb (ts := [])
       (fun () m3 =>
         ∃ clg3 : List (BitVec 64),
           evalWorkMem stPtr topPtr st0 sb0 topInit st0.cert.D_lo st0.cert.err_code sb0.tileF64Ws
@@ -2401,7 +2321,7 @@ theorem l0c1_eval_cj_top_wp (Γ : Env)
       (fun _ () m3 ⟨clg3, hm3, hclg3L, hcl3Ok, hcl3Keep⟩ => ?_)
     -- Init loop 2: `if (mm != 0) { while (g < 64) { tile_mp_max[g] = -inf; tile_mp_cnt[g] = 0; } }`
     sym => fsteps_nogrp; ftactic =>
-      refine eval_join_group (ts := [])
+      refine wp_join_group_eb (ts := [])
         (fun () m4 =>
           ∃ mmax4 mcnt4 : List (BitVec 64),
             evalWorkMem stPtr topPtr st0 sb0 topInit st0.cert.D_lo st0.cert.err_code sb0.tileF64Ws

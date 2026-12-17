@@ -15,7 +15,8 @@ the kernel evaluates `checkImage` on the result.
 
 Also provides composable sharded elaboration commands (`x64_sketch_shard`, `x64_img_meta`,
 `x64_sorted_shard`, `x64_chain_sorted`, `x64_encode_shard`, `x64_img_lit`, `x64_check_shard`,
-`x64_chain_image`) backed by `LeanQbe.T.AsmV2.ImageCheckElabCore`.
+`x64_chain_image`) and the one-shot auto-sharded `x64_auto_chain_image` command backed by
+`LeanQbe.T.AsmV2.ImageCheckElabCore`.
 -/
 
 set_option autoImplicit false
@@ -23,6 +24,57 @@ set_option autoImplicit false
 public section
 
 namespace LeanQbe.T.Amd64.AsmV2.ImageCheck
+
+/-! ## 0. Pure Core Proof Combinators for `x64_auto_chain_image` -/
+
+/-- Base case for sharded `List.flatten` membership proofs (`<= std3`). -/
+theorem x64AutoChain_forall_mem_nil {α : Type} {P : α → Prop} : ∀ x ∈ ([] : List α), P x :=
+  fun _ h => nomatch h
+
+/-- Inductive step for sharded `List.flatten` membership proofs (`<= std3`). -/
+theorem x64AutoChain_forall_mem_cons {α : Type} {P : α → Prop} {a : α} {as : List α}
+    (ha : P a) (has : ∀ x ∈ as, P x) : ∀ x ∈ a :: as, P x :=
+  fun _ h => match List.mem_cons.mp h with
+    | .inl rfl => ha
+    | .inr h' => has _ h'
+
+/-- Transport a `Bool` predicate along a sharded `List.flatten` equality (`<= std3`). -/
+theorem x64AutoChain_bool_pred_of_eq {α : Type} (p : α → Bool) {a b : α}
+    (heq : a = b) (hb : p b = true) : p a = true :=
+  heq ▸ hb
+
+/-- Transport an equality `f b = p` across `a = b` (`<= std3`, `Type 1 → Type`). -/
+theorem x64AutoChain_eq_of_fn_eq {α : Type 1} {β : Type} (f : α → β) {a b : α} {p : β}
+    (hab : a = b) (hp : f b = p) : f a = p :=
+  hab ▸ hp
+
+/-- Grouped-chunk step: `a = b ++ c` and `c = tail.flatten` yield `a = (b :: tail).flatten`
+(`<= std3`). -/
+theorem x64AutoChain_append_cons_flatten {α : Type} {a b c : List α} {tail : List (List α)}
+    (hab : a = b ++ c) (hc : c = tail.flatten) : a = (b :: tail).flatten := by
+  rw [hab, hc, List.flatten_cons]
+
+/-- Single-chunk split step: `a = b ++ c`, `b = slices.flatten`, `c = tail.flatten` yield
+`a = (slices ++ tail).flatten` (`<= std3`). -/
+theorem x64AutoChain_cons_split_flatten {α : Type} {a b c : List α} {slices tail : List (List α)}
+    (hab : a = b ++ c) (hb : b = slices.flatten) (hc : c = tail.flatten) :
+    a = (slices ++ tail).flatten := by
+  rw [hab, hb, hc, List.flatten_append]
+
+private theorem x64AutoChain_drop_take_append_drop {α : Type} (l : List α) (s k : Nat) :
+    (l.drop s).take k ++ l.drop (s + k) = l.drop s := by
+  rw [show l.drop (s + k) = (l.drop s).drop k by rw [List.drop_drop, Nat.add_comm],
+    List.take_append_drop]
+
+/-- Step lemma for contiguous `List.drop`/`List.take` slice chains (`<= std3`). -/
+theorem x64AutoChain_slice_cons_eq {α : Type} {l rest : List α} {s k : Nat}
+    (h : l.drop (s + k) = rest) : l.drop s = (l.drop s).take k ++ rest := by
+  rw [← h, x64AutoChain_drop_take_append_drop]
+
+/-- Base lemma for contiguous `List.drop` slice chains (`<= std3`). -/
+theorem x64AutoChain_slice_last_eq {α : Type} (l : List α) (s : Nat) :
+    l.drop s = l.drop s ++ [] :=
+  (List.append_nil _).symm
 
 meta section
 
@@ -888,6 +940,448 @@ scoped elab_rules : command
       let sortedPf? ← sorted?.mapM elabUncheckedTerm
       let hprogE ← elabUncheckedTerm hprog
       emitX64ChainImage imgNm metaBase rcE progE chunksE chkEs hprogE sortedPf?
+
+/-! ## Auto-Sharded One-Shot Image Elaborator (`x64_auto_chain_image`) -/
+
+/-- Default directive-count threshold above which `x64_auto_chain_image` auto-shards checking. -/
+def defaultX64AutoShardThreshold : Nat := 600
+
+private def nmLinkedCertCode : Name := Name.mkStr4 "LeanQbe" "T" "LinkedCert" "code"
+private def nmLinkedCertChunks : Name := Name.mkStr4 "LeanQbe" "T" "LinkedCert" "chunks"
+private def nmCompiledChunk : Name := Name.mkStr3 "LeanQbe" "T" "CompiledChunk"
+private def nmCompiledChunkCompiled : Name := Name.mkStr4 "LeanQbe" "T" "CompiledChunk" "compiled"
+private def nmCompiledCode : Name := Name.mkStr4 "LeanQbe" "T" "Compiled" "code"
+private def nmChunksCode : Name := Name.mkStr3 "LeanQbe" "T" "chunksCode"
+private def nmChunksCodeAppend : Name := Name.mkStr4 "LeanQbe" "T" "SegChunks" "chunksCode_append"
+private def nmX64AbiClean : Name := Name.mkStr5 "LeanQbe" "T" "Amd64" "Native" "abiClean"
+private def nmX64AbiCleanFlat : Name :=
+  Name.mkStr5 "LeanQbe" "T" "Amd64" "Native" "abiClean_flatten"
+private def nmX64NoBareRel : Name :=
+  Name.mkStr5 "LeanQbe" "T" "Amd64" "Native" "noBareRelLabelProg"
+private def nmX64NoBareRelFlat : Name :=
+  Name.mkStr5 "LeanQbe" "T" "Amd64" "Native" "noBareRelLabelProg_flatten"
+
+private def countListExprFast (e : Lean.Expr) : MetaM (Option Nat) := do
+  let mut cur := e.consumeMData
+  let mut n : Nat := 0
+  while true do
+    if cur.isAppOfArity ``List.cons 3 then
+      n := n + 1
+      cur := (cur.getArg! 2).consumeMData
+    else if cur.isAppOfArity ``List.nil 1 then
+      return some n
+    else
+      let w ← match Lean.Kernel.whnf (← getEnv) (← getLCtx) cur with
+        | .ok w => pure w.consumeMData
+        | .error _ => return none
+      if w.isAppOfArity ``List.cons 3 then
+        n := n + 1
+        cur := (w.getArg! 2).consumeMData
+      else if w.isAppOfArity ``List.nil 1 then
+        return some n
+      else
+        return none
+  return none
+
+private def tryPeelListFast (e : Lean.Expr) : MetaM (Option (Array Lean.Expr)) := do
+  let mut cur := e.consumeMData
+  let mut acc : Array Lean.Expr := #[]
+  while true do
+    if cur.isAppOfArity ``List.cons 3 then
+      acc := acc.push (cur.getArg! 1)
+      cur := (cur.getArg! 2).consumeMData
+    else if cur.isAppOfArity ``List.nil 1 then
+      return some acc
+    else
+      let w ← match Lean.Kernel.whnf (← getEnv) (← getLCtx) cur with
+        | .ok w => pure w.consumeMData
+        | .error _ => return none
+      if w.isAppOfArity ``List.cons 3 then
+        acc := acc.push (w.getArg! 1)
+        cur := (w.getArg! 2).consumeMData
+      else if w.isAppOfArity ``List.nil 1 then
+        return some acc
+      else
+        return none
+  return none
+
+private def mkChunkCodeExprDyn (cE : Lean.Expr) : MetaM Lean.Expr := do
+  let compiledE ← mkAppM nmCompiledChunkCompiled #[cE]
+  mkAppM nmCompiledCode #[compiledE]
+
+private def mkListExprU (u : Level) (elemTy : Lean.Expr) (es : List Lean.Expr) : Lean.Expr :=
+  es.foldr (fun h t => mkApp3 (mkConst ``List.cons [u]) elemTy h t)
+    (mkApp (mkConst ``List.nil [u]) elemTy)
+
+private def mkSliceExprU0 (elemTy baseE : Lean.Expr) (startIdx cnt : Nat)
+    (isLast : Bool) : Lean.Expr :=
+  let dropE := mkApp3 (mkConst ``List.drop [.zero]) elemTy (mkNatLit startIdx) baseE
+  if isLast then dropE else mkApp3 (mkConst ``List.take [.zero]) elemTy (mkNatLit cnt) dropE
+
+private def autoEvenSlices (n k : Nat) : Array (Nat × Nat) := Id.run do
+  let s := max 1 (min k n)
+  let mut out : Array (Nat × Nat) := Array.mkEmpty s
+  let mut pos := 0
+  for j in [:s] do
+    let rem := n - pos
+    let remS := s - j
+    let cnt := (rem + remS - 1) / remS
+    out := out.push (pos, cnt)
+    pos := pos + cnt
+  return out
+
+private def autoTargetShards (nDirs : Nat) (shards? : Option Nat) (threshold : Nat) : Nat :=
+  match shards? with
+  | some k => if k ≤ 1 || nDirs == 0 then 1 else min k nDirs
+  | none =>
+    if nDirs > threshold then (nDirs + threshold - 1) / threshold else 1
+
+private inductive X64AutoSeg where
+  | group (cs : Array Lean.Expr)
+  | split (c : Lean.Expr) (slices : Array (Nat × Nat))
+  deriving Inhabited
+
+private def X64AutoSeg.numShards : X64AutoSeg → Nat
+  | .group _ => 1
+  | .split _ slices => slices.size
+
+private inductive X64AutoPlan where
+  | unsharded
+  | chunked (targE ltE exitsE nXE chunksE : Lean.Expr) (segs : Array X64AutoSeg)
+  | fallbackSlices (slices : Array (Nat × Nat))
+  deriving Inhabited
+
+private def planAutoChunkSegs (chunks : Array Lean.Expr) (counts : Array Nat)
+    (targetShards : Nat) : Array X64AutoSeg := Id.run do
+  let totalDirs := counts.foldl (· + ·) 0
+  let targetPerShard := max 1 ((totalDirs + targetShards - 1) / targetShards)
+  let splitThresh := max (targetPerShard + targetPerShard / 4) 1
+  if chunks.size == 1 && targetShards ≥ 2 && counts[0]! ≥ 2 then
+    return #[.split chunks[0]! (autoEvenSlices counts[0]! (min targetShards counts[0]!))]
+  let mut segs : Array X64AutoSeg := #[]
+  let mut cur : Array Lean.Expr := #[]
+  let mut curDirs : Nat := 0
+  for i in [:chunks.size] do
+    let c := chunks[i]!
+    let cnt := counts[i]!
+    if cnt > splitThresh && cnt ≥ 2 then
+      if !cur.isEmpty then
+        segs := segs.push (.group cur)
+        cur := #[]
+        curDirs := 0
+      let m := max 2 ((cnt + targetPerShard - 1) / targetPerShard)
+      segs := segs.push (.split c (autoEvenSlices cnt m))
+    else
+      if !cur.isEmpty && cnt > 0 && curDirs + cnt > targetPerShard then
+        segs := segs.push (.group cur)
+        cur := #[c]
+        curDirs := cnt
+      else
+        cur := cur.push c
+        curDirs := curDirs + cnt
+  if !cur.isEmpty then
+    segs := segs.push (.group cur)
+  return segs
+
+private def planX64AutoShards (progE : Lean.Expr) (shards? : Option Nat)
+    (threshold : Nat) : MetaM X64AutoPlan := do
+  let progE' := progE.consumeMData
+  let env ← getEnv
+  if progE'.isAppOfArity nmLinkedCertCode 10 && env.contains nmChunksCodeAppend then
+    let args := progE'.getAppArgs
+    let (targE, ltE, exitsE, nXE) := (args[0]!, args[2]!, args[6]!, args[7]!)
+    let chunksE := mkAppN (mkConst nmLinkedCertChunks) args
+    if let some chunkEs ← withCurrHeartbeats <| tryPeelListFast chunksE then
+      let mut counts : Array Nat := Array.mkEmpty chunkEs.size
+      let mut allCounted := true
+      for cE in chunkEs do
+        let cCodeE ← withCurrHeartbeats <| mkChunkCodeExprDyn cE
+        match ← withCurrHeartbeats <| countListExprFast cCodeE with
+        | some n => counts := counts.push n
+        | none =>
+          allCounted := false
+          break
+      if allCounted then
+        let nDirs := counts.foldl (· + ·) 0
+        let targetShards := autoTargetShards nDirs shards? threshold
+        if targetShards ≤ 1 then
+          return .unsharded
+        let segs := planAutoChunkSegs chunkEs counts targetShards
+        let totalShards : Nat := segs.foldl (fun acc s => acc + s.numShards) 0
+        if totalShards ≤ 1 then
+          return .unsharded
+        return .chunked targE ltE exitsE nXE chunksE segs
+  let some nDirs ← withCurrHeartbeats <| countListExprFast progE
+    | throwError
+        "x64_auto_chain_image: program does not reduce to a list literal:{indentExpr progE}"
+  let targetShards := autoTargetShards nDirs shards? threshold
+  if targetShards ≤ 1 then
+    return .unsharded
+  return .fallbackSlices (autoEvenSlices nDirs targetShards)
+
+private structure X64AutoEmittedShards where
+  dsConsts : Array Lean.Expr
+  chunksListE : Lean.Expr
+  codeEqFlatNm : Name
+  deriving Inhabited
+
+private def mkAutoSliceChainProof (dirTy baseE : Lean.Expr) (slices : Array (Nat × Nat))
+    (sliceConsts : Array Lean.Expr) : Lean.Expr := Id.run do
+  let m := slices.size
+  let mut flatPf : Lean.Expr := default
+  let mut restE := mkApp (mkConst ``List.nil [.zero]) dirTy
+  for revIdx in [:m] do
+    let k := m - 1 - revIdx
+    let (st, cnt) := slices[k]!
+    flatPf := if revIdx == 0 then
+      mkApp3 (mkConst ``x64AutoChain_slice_last_eq) dirTy baseE (lit st)
+    else
+      mkApp6 (mkConst ``x64AutoChain_slice_cons_eq)
+        dirTy baseE restE (lit st) (lit cnt) flatPf
+    restE := mkApp3 (mkConst ``List.append [.zero]) dirTy sliceConsts[k]! restE
+  return flatPf
+
+private def emitX64AutoShards (shardNs : Name) (dirTy progTy progE : Lean.Expr)
+    (plan : X64AutoPlan) : MetaM X64AutoEmittedShards := do
+  match plan with
+  | .unsharded =>
+    throwError "x64_auto_chain_image: internal error (emitX64AutoShards on unsharded plan)"
+  | .chunked targE ltE exitsE nXE chunksE segs =>
+    let chunkTy := mkAppN (mkConst nmCompiledChunk) #[targE, ltE, exitsE, nXE]
+    let chunksCodeFnE := mkAppN (mkConst nmChunksCode) #[targE, ltE, exitsE, nXE]
+    let mut dsConsts : Array Lean.Expr := #[]
+    let mut segRanges : Array (Nat × Nat) := Array.mkEmpty segs.size
+    let mut splitCodes : Array (Option Lean.Expr) := Array.mkEmpty segs.size
+    for seg in segs do
+      match seg with
+      | .group cs =>
+        let j0 := dsConsts.size
+        let gE := mkListExprU .one chunkTy cs.toList
+        let dsVal := mkApp chunksCodeFnE gE
+        let dsNm := shardNs ++ Name.mkSimple s!"ds{j0}"
+        withCurrHeartbeats <| addDef dsNm progTy dsVal false (expose := false)
+        dsConsts := dsConsts.push (mkConst dsNm)
+        segRanges := segRanges.push (j0, 1)
+        splitCodes := splitCodes.push none
+      | .split c slices =>
+        let j0 := dsConsts.size
+        let cCodeE ← withCurrHeartbeats <| mkChunkCodeExprDyn c
+        let m := slices.size
+        for k in [:m] do
+          let (st, cnt) := slices[k]!
+          let sliceE := mkSliceExprU0 dirTy cCodeE st cnt (k + 1 == m)
+          let dsNm := shardNs ++ Name.mkSimple s!"ds{j0 + k}"
+          withCurrHeartbeats <| addDef dsNm progTy sliceE false (expose := false)
+          dsConsts := dsConsts.push (mkConst dsNm)
+        segRanges := segRanges.push (j0, m)
+        splitCodes := splitCodes.push (some cCodeE)
+    let chunksListE := mkListExpr progTy dsConsts.toList
+    let mut restChunksE := mkApp (mkConst ``List.nil [.one]) chunkTy
+    let mut tailDsE := mkApp (mkConst ``List.nil [.zero]) progTy
+    let mut flatPf :=
+      mkApp2 (mkConst ``Eq.refl [.succ .zero]) progTy (mkApp (mkConst ``List.nil [.zero]) dirTy)
+    for revIdx in [:segs.size] do
+      let sIdx := segs.size - 1 - revIdx
+      let (j0, m) := segRanges[sIdx]!
+      match segs[sIdx]! with
+      | .group cs =>
+        let gE := mkListExprU .one chunkTy cs.toList
+        let dsC := dsConsts[j0]!
+        let newRestChunksE := cs.foldr
+          (fun c acc => mkApp3 (mkConst ``List.cons [.one]) chunkTy c acc) restChunksE
+        let aE := mkApp chunksCodeFnE newRestChunksE
+        let cE := mkApp chunksCodeFnE restChunksE
+        let hab := mkAppN (mkConst nmChunksCodeAppend) #[targE, ltE, exitsE, nXE, gE, restChunksE]
+        flatPf := mkAppN (mkConst ``x64AutoChain_append_cons_flatten)
+          #[dirTy, aE, dsC, cE, tailDsE, hab, flatPf]
+        restChunksE := newRestChunksE
+        tailDsE := mkApp3 (mkConst ``List.cons [.zero]) progTy dsC tailDsE
+      | .split c slices =>
+        let cCodeE := splitCodes[sIdx]!.get!
+        let sliceConsts := dsConsts.extract j0 (j0 + m)
+        let slicesListE := mkListExpr progTy sliceConsts.toList
+        let hcPf := mkAutoSliceChainProof dirTy cCodeE slices sliceConsts
+        let newRestChunksE := mkApp3 (mkConst ``List.cons [.one]) chunkTy c restChunksE
+        let aE := mkApp chunksCodeFnE newRestChunksE
+        let cE := mkApp chunksCodeFnE restChunksE
+        let bcE := mkApp3 (mkConst ``List.append [.zero]) dirTy cCodeE cE
+        let hab := mkApp2 (mkConst ``Eq.refl [.succ .zero]) progTy bcE
+        flatPf := mkAppN (mkConst ``x64AutoChain_cons_split_flatten)
+          #[dirTy, aE, cCodeE, cE, slicesListE, tailDsE, hab, hcPf, flatPf]
+        restChunksE := newRestChunksE
+        tailDsE := sliceConsts.foldr
+          (fun d acc => mkApp3 (mkConst ``List.cons [.zero]) progTy d acc) tailDsE
+    let listChunkTy := mkApp (mkConst ``List [.one]) chunkTy
+    let chunksEqNm := shardNs ++ `chunks_eq
+    withCurrHeartbeats <| addDecl (.thmDecl {
+      name := chunksEqNm, levelParams := [],
+      type := mkApp3 (mkConst ``Eq [.succ .one]) listChunkTy chunksE restChunksE,
+      value := mkApp2 (mkConst ``Eq.refl [.succ .one]) listChunkTy chunksE })
+    let flatE := mkApp2 (mkConst ``List.flatten [.zero]) dirTy chunksListE
+    let fullPf := mkAppN (mkConst ``x64AutoChain_eq_of_fn_eq)
+      #[listChunkTy, progTy, chunksCodeFnE, chunksE, restChunksE, flatE,
+        mkConst chunksEqNm, flatPf]
+    let codeEqFlatNm := shardNs ++ `code_eq_flatten
+    let flatEqTy := mkApp3 (mkConst ``Eq [.succ .zero]) progTy progE flatE
+    withCurrHeartbeats <| addThm codeEqFlatNm fullPf (some flatEqTy)
+    return { dsConsts, chunksListE, codeEqFlatNm }
+  | .fallbackSlices slices =>
+    let numShards := slices.size
+    let mut dsConsts : Array Lean.Expr := Array.mkEmpty numShards
+    for j in [:numShards] do
+      let (st, cnt) := slices[j]!
+      let dsNm := shardNs ++ Name.mkSimple s!"ds{j}"
+      let sliceE := mkSliceExprU0 dirTy progE st cnt (j + 1 == numShards)
+      withCurrHeartbeats <| addDef dsNm progTy sliceE false (expose := false)
+      dsConsts := dsConsts.push (mkConst dsNm)
+    let chunksListE := mkListExpr progTy dsConsts.toList
+    let flatPf := mkAutoSliceChainProof dirTy progE slices dsConsts
+    let codeEqFlatNm := shardNs ++ `code_eq_flatten
+    let flatEqTy := mkApp3 (mkConst ``Eq [.succ .zero]) progTy progE
+      (mkApp2 (mkConst ``List.flatten [.zero]) dirTy chunksListE)
+    withCurrHeartbeats <| addThm codeEqFlatNm flatPf (some flatEqTy)
+    return { dsConsts, chunksListE, codeEqFlatNm }
+
+private def emitX64AutoShardedBoolPred (shardNs : Name) (pfx : String)
+    (dirTy progTy progE : Lean.Expr) (predFnNm flattenThmNm : Name)
+    (shards : X64AutoEmittedShards) : MetaM Unit := do
+  let predFnE := mkConst predFnNm
+  let mut shardThms : Array Name := Array.mkEmpty shards.dsConsts.size
+  for j in [:shards.dsConsts.size] do
+    let sNm := shardNs ++ Name.mkSimple s!"{pfx}_{j}"
+    withCurrHeartbeats <| addEqTrue sNm (mkApp predFnE shards.dsConsts[j]!)
+    shardThms := shardThms.push sNm
+  let boolTy := mkConst ``Bool
+  let predLam := Lean.mkLambda `ds .default progTy
+    (mkApp3 (mkConst ``Eq [.succ .zero]) boolTy (mkApp predFnE (Lean.mkBVar 0))
+      (mkConst ``Bool.true))
+  let mut tailE := mkApp (mkConst ``List.nil [.zero]) progTy
+  let mut allPf := mkApp2 (mkConst ``x64AutoChain_forall_mem_nil) progTy predLam
+  for revIdx in [:shards.dsConsts.size] do
+    let j := shards.dsConsts.size - 1 - revIdx
+    let dsE := shards.dsConsts[j]!
+    allPf := mkAppN (mkConst ``x64AutoChain_forall_mem_cons)
+      #[progTy, predLam, dsE, tailE, mkConst shardThms[j]!, allPf]
+    tailE := mkApp3 (mkConst ``List.cons [.zero]) progTy dsE tailE
+  let flatE := mkApp2 (mkConst ``List.flatten [.zero]) dirTy shards.chunksListE
+  let flatPf := mkApp2 (mkConst flattenThmNm) shards.chunksListE allPf
+  let progNm := shardNs ++ Name.mkSimple s!"{pfx}_prog"
+  withCurrHeartbeats <| addThm progNm
+    (mkAppN (mkConst ``x64AutoChain_bool_pred_of_eq)
+      #[progTy, predFnE, progE, flatE, mkConst shards.codeEqFlatNm, flatPf])
+
+/-- Auto-shard `progE`, emit `<imgNm>.{textNat,len,entries,valid,hostOf,loaded}` plus
+`<imgNm>.shards.{abiClean_prog,noBareRel_prog}` (when `Amd64.Native.{abiClean,noBareRelLabelProg}`
+are in scope), resetting heartbeats per shard so large modules validate in linear kernel time. -/
+def emitX64AutoChainImage (imgNm : Name) (rcE progE exportsE : Lean.Expr)
+    (shards? : Option Nat := none) (threshold : Nat := defaultX64AutoShardThreshold) :
+    CommandElabM Unit := do
+  let shardNs := imgNm ++ `shards
+  let dirTy := mkConst ``_root_.Directive
+  let progTy := mkConst ``_root_.Program
+  let plan ← liftTermElabM <| planX64AutoShards progE shards? threshold
+  let env ← getEnv
+  let hasAbi := env.contains nmX64AbiClean && env.contains nmX64AbiCleanFlat
+  let hasRel := env.contains nmX64NoBareRel && env.contains nmX64NoBareRelFlat
+  match plan with
+  | .unsharded =>
+    liftTermElabM <| withCurrHeartbeats <| emitX64NativeImage imgNm rcE progE exportsE
+    if hasAbi then
+      liftTermElabM <| withCurrHeartbeats <|
+        addEqTrue (shardNs ++ `abiClean_prog) (mkApp (mkConst nmX64AbiClean) progE)
+    if hasRel then
+      liftTermElabM <| withCurrHeartbeats <|
+        addEqTrue (shardNs ++ `noBareRel_prog) (mkApp (mkConst nmX64NoBareRel) progE)
+  | _ =>
+    let shards ← liftTermElabM <| emitX64AutoShards shardNs dirTy progTy progE plan
+    let numShards := shards.dsConsts.size
+    let mut shardItems : Array (Array X64SketchItem) := Array.mkEmpty numShards
+    let mut sketches : Array (Nat × Nat × Array (String × Nat)) := Array.mkEmpty numShards
+    for j in [:numShards] do
+      let (items, byteLen, brEnd) ← liftTermElabM <|
+        withCurrHeartbeats <| sketchProgram rcE shards.dsConsts[j]!
+      let lbls := items.filterMap fun it => if it.kind == 0 then some (it.name, it.pc) else none
+      shardItems := shardItems.push items
+      sketches := sketches.push (byteLen, brEnd, lbls)
+    let metaNm := shardNs ++ `meta
+    let (labels, idxOf, starts) ← liftTermElabM <| withCurrHeartbeats <|
+      emitX64ImgMetaFromSketches metaNm sketches exportsE (sortSlices := 1) (emitSorted := false)
+        (exposeMeta := false) (emitStarts := false)
+    let nLabels := labels.size
+    let sortedNm := shardNs ++ `sorted
+    if nLabels == 0 then
+      liftTermElabM <| withCurrHeartbeats <| emitX64ChainSorted sortedNm metaNm #[]
+    else
+      let nSort := min (max numShards ((nLabels + 199) / 200)) nLabels
+      let mut sortConsts : Array Lean.Expr := Array.mkEmpty nSort
+      for j in [:nSort] do
+        let sNm := shardNs ++ Name.mkSimple s!"sort{j}"
+        liftTermElabM <| withCurrHeartbeats <| emitX64SortedShard sNm metaNm j nSort
+        sortConsts := sortConsts.push (mkConst sNm)
+      liftTermElabM <| withCurrHeartbeats <| emitX64ChainSorted sortedNm metaNm sortConsts
+    let totalLen := starts[numShards]!.1
+    let mut acc := 1 <<< (8 * totalLen)
+    let mut encNms : Array Name := Array.mkEmpty numShards
+    for j in [:numShards] do
+      let encNm := shardNs ++ Name.mkSimple s!"enc{j}"
+      let range := (starts[j]!, starts[j + 1]!)
+      let rawVal ← liftTermElabM <| withCurrHeartbeats <|
+        emitX64EncodeShardFromItems encNm rcE shardItems[j]! labels idxOf range j
+      acc := acc + (rawVal <<< (8 * range.1.1))
+      encNms := encNms.push encNm
+    liftTermElabM <| withCurrHeartbeats <| emitX64ImgLitFromAcc imgNm metaNm acc totalLen exportsE
+    let mut chkConsts : Array Lean.Expr := Array.mkEmpty numShards
+    for j in [:numShards] do
+      let chkNm := shardNs ++ Name.mkSimple s!"chk{j}"
+      liftTermElabM <| withCurrHeartbeats <|
+        emitX64CheckShardWithRange chkNm rcE shards.dsConsts[j]! encNms[j]! imgNm metaNm
+          (starts[j]!, starts[j + 1]!)
+      chkConsts := chkConsts.push (mkConst chkNm)
+    liftTermElabM <| withCurrHeartbeats <|
+      emitX64ChainImageWithStarts imgNm metaNm rcE progE shards.chunksListE chkConsts
+        (mkConst shards.codeEqFlatNm) starts (sortedPf? := some (mkConst sortedNm))
+    if hasAbi then
+      liftTermElabM <| emitX64AutoShardedBoolPred shardNs "abiClean" dirTy progTy progE
+        nmX64AbiClean nmX64AbiCleanFlat shards
+    if hasRel then
+      liftTermElabM <| emitX64AutoShardedBoolPred shardNs "noBareRel" dirTy progTy progE
+        nmX64NoBareRel nmX64NoBareRelFlat shards
+
+/-- One-shot auto-sharded x86-64 `CodeImage` command:
+`x64_auto_chain_image img [(rc := ...)] [(shards := k)] [(threshold := t)] := prog exports gs`. -/
+scoped syntax "x64_auto_chain_image " ident ("(" ident " := " term ")")*
+  " := " term " exports " term : command
+
+scoped elab_rules : command
+  | `(x64_auto_chain_image $name:ident $[($optKeys := $optVals)]* := $prog exports $gs) => do
+    let imgNm := (← getCurrNamespace) ++ name.getId
+    let mut rc? : Option Term := none
+    let mut shards? : Option Nat := none
+    let mut threshold : Nat := defaultX64AutoShardThreshold
+    for i in [:optKeys.size] do
+      let k := optKeys[i]!.getId.eraseMacroScopes
+      let v := optVals[i]!
+      match k with
+      | `rc => rc? := some v
+      | `shards =>
+        let n ← liftTermElabM do
+          let e ← elabChecked v (mkConst ``Nat)
+          natOf "x64_auto_chain_image" "shards" e
+        shards? := some n
+      | `threshold =>
+        let n ← liftTermElabM do
+          let e ← elabChecked v (mkConst ``Nat)
+          natOf "x64_auto_chain_image" "threshold" e
+        threshold := n
+      | _ =>
+        throwErrorAt optKeys[i]!
+          "x64_auto_chain_image: unknown option '{k}'; expected rc, shards, threshold"
+    let (rcE, progE, exportsE) ← liftTermElabM do
+      let rcE ← elabRc? rc?
+      let progE ← elabProg prog
+      let exportsE ← elabChecked gs (mkListTy (mkConst ``String))
+      return (rcE, progE, exportsE)
+    emitX64AutoChainImage imgNm rcE progE exportsE shards? threshold
 
 end
 

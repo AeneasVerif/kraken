@@ -53,6 +53,9 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafDualMath
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.RelaxedComplete
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers.Kit (bv64_addr_col_row bv64_addr_i8
+  bv64_addr_idx bv64_addr_zero bv64_mul8_eq lccd_decodeHi_some lccd_decodeLo_some list_lt
+  rangeSum_full rangeSum_zero wp_blocks_get_here wp_ld_f64 wp_ld_i64 wp_ld_i8 wp_st_f64 wp_st_i64)
 
 /-! ## 1. Memory Layout, Pure Soundness, & Bitvector Helpers (`<= std3`) -/
 
@@ -102,18 +105,9 @@ private def LdlReg (P : UnifiedProb) (lam0 : RVec P.p)
       f64IsFinite (thetaWs.getD i.val 0#64) = true ∧
       (f64ValRat (thetaWs.getD i.val 0#64)).abs ≤ l0LeafMrHat Rg
 
-private theorem ldl_rangeSum_zero {k : Nat} (f : Fin k → Rat) : rangeSum 0 0 f = 0 := by
-  unfold rangeSum
-  rw [finSum_congr (g := fun _ => (0 : Rat)) (fun q => by simp), finSum_zero]
-
-private theorem ldl_rangeSum_full {k : Nat} (f : Fin k → Rat) : rangeSum 0 k f = finSum f := by
-  unfold rangeSum
-  exact finSum_congr fun q => by
-    have : 0 ≤ q.val ∧ q.val < k := ⟨Nat.zero_le _, q.isLt⟩; simp [this]
-
 private theorem ldl_xtVec_eq_rangeSum {P : UnifiedProb} (θ : RVec P.n) (j : Fin P.p) :
     rangeSum 0 P.n (fun i => P.X i j * θ i) = P.xtVec θ j := by
-  rw [ldl_rangeSum_full]; rfl
+  rw [rangeSum_full]; rfl
 
 private theorem ldl_coord_conj_sound {P : UnifiedProb} {θ : RVec P.n} (j : Fin P.p)
     {vLo vHi lpW lnW rhoW loW hiW rCp rCn psiP psiN : BitVec 64}
@@ -168,22 +162,6 @@ private theorem ldl_coord_conj_sound {P : UnifiedProb} {θ : RVec P.n} (j : Fin 
     have hpos : (if 0 ≤ z then z else 0) = 0 := ite_eq_right hz
     have hneg : (if z ≤ 0 then -z else 0) = -z := ite_eq_left (by grind)
     rw [hpos, hneg]; grind
-
-private theorem decodeLo_finite_of_some {loW : BitVec 64} {v : Rat}
-    (h : decodeLoBound loW = some (some v)) : f64IsFinite loW = true ∧ f64ValRat loW = v := by
-  unfold decodeLoBound at h
-  by_cases hf : f64IsFinite loW = true
-  · simp only [hf, ↓reduceIte, Option.some.injEq] at h; exact ⟨hf, h⟩
-  · simp only [hf, Bool.false_eq_true, ↓reduceIte] at h
-    split at h <;> cases h
-
-private theorem decodeHi_finite_of_some {hiW : BitVec 64} {v : Rat}
-    (h : decodeHiBound hiW = some (some v)) : f64IsFinite hiW = true ∧ f64ValRat hiW = v := by
-  unfold decodeHiBound at h
-  by_cases hf : f64IsFinite hiW = true
-  · simp only [hf, ↓reduceIte, Option.some.injEq] at h; exact ⟨hf, h⟩
-  · simp only [hf, Bool.false_eq_true, ↓reduceIte] at h
-    split at h <;> cases h
 
 private theorem ldl_yt_prod_abs {P : UnifiedProb} {loVal hiVal : RVec P.p}
     {hlo : ∀ j, P.lo j = some (loVal j)} {hhi : ∀ j, P.hi j = some (hiVal j)}
@@ -463,8 +441,8 @@ private theorem ldl_fixed1_psi_tight {P : UnifiedProb} {lam0 loVal hiVal : RVec 
     hvLoF hvHiF hlpF hlpV hlnF hlnV hTLo hvLoU hvHiL hTHi hrCp hrCn
   have hlo0 : loVal jFin ≤ 0 := by have h := (hL0Val.2.2.2 jFin).1; rw [hlo jFin] at h; exact h
   have hhi0 : 0 ≤ hiVal jFin := by have h := (hL0Val.2.2.2 jFin).2.1; rw [hhi jFin] at h; exact h
-  have hloEq := decodeLo_finite_of_some (by rw [hloD, hlo jFin])
-  have hhiEq := decodeHi_finite_of_some (by rw [hhiD, hhi jFin])
+  have hloEq := lccd_decodeLo_some (by rw [hloD, hlo jFin])
+  have hhiEq := lccd_decodeHi_some (by rw [hhiD, hhi jFin])
   have hloB : (loVal jFin).abs ≤ Rg.M_β := (Rg.hbox jFin).1
   have hhiB : (hiVal jFin).abs ≤ Rg.M_β := (Rg.hbox jFin).2
   have hρPos : 0 < Rg.ρMin := hReg.1
@@ -712,85 +690,15 @@ private theorem ldl_yt_tt_step_tight {P : UnifiedProb} {lam0 loVal hiVal : RVec 
   rw [hytStep, httStep, ← hyV, ← htV]
   exact ⟨hYtT.1, hTtT.1, hYtT.2.1, hTtT.2.1, hYtT.2.2.1, hTtT.2.2.2⟩
 
-private theorem wp_ld_i64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val i64 → Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hk : wp Γ Q X (k (xs[i]'hi)) m) : wp Γ Q X (.load i64 a k) m :=
-  ⟨xs[i]'hi, ha ▸ loadVal_array64 hi hm, hk⟩
-
-private theorem wp_ld_f64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hk : wp Γ Q X (k (xs[i]'hi)) m) : wp Γ Q X (.load f64 a k) m :=
-  ⟨xs[i]'hi, ha ▸ loadVal_array64 hi hm, hk⟩
-
-private theorem wp_ld_i8 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 8)) (i : Nat) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val i8 → Expr Val Cont rs}
-    (hm : (array (t := i8) base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (1 * i))
-    (hi : i < xs.length) (hk : wp Γ Q X (k (xs[i]'hi)) m) : wp Γ Q X (.load i8 a k) m :=
-  ⟨xs[i]'hi, ha ▸ loadVal_array (t := i8) (by decide) hi hm, hk⟩
-
-private theorem wp_st_i64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {v a : Arg Val i64} {cont : Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length)
-    (hk : ∀ m', (array64 base (xs.set i v.val) ⋆ R) m' → wp Γ Q X cont m') :
-    wp Γ Q X (.store (t := i64) v a cont) m :=
-  let ⟨hok, hst⟩ := store_array64 v.val hi hm
-  ⟨ha ▸ hok, hk _ (ha ▸ hst)⟩
-
-private theorem wp_st_f64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {v : Arg Val f64} {a : Arg Val i64} {cont : Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length)
-    (hk : ∀ m', (array64 base (xs.set i v.val) ⋆ R) m' → wp Γ Q X cont m') :
-    wp Γ Q X (.store (t := f64) v a cont) m :=
-  let ⟨hok, hst⟩ := store_array64 v.val hi hm
-  ⟨ha ▸ hok, hk _ (ha ▸ hst)⟩
-
-private theorem wp_blocks_get_here {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {ts : List Ty} {ss : List (List Ty)}
-    {b : Tup Val ts → Expr Val Cont rs} {bs : Blocks Val Cont rs ss}
-    {xs : Tup Val ts} (h : wp Γ Q X (b xs) m) :
-    wp Γ Q X ((Blocks.cons b bs).get Member.here xs) m := h
-
-private theorem list_lt {α : Type} {xs : List α} (n : Nat) {i : Nat}
-    (hlen : xs.length = n) (hi : i < n) : i < xs.length := hlen ▸ hi
-
 private theorem ldl_z_le_rs0 {k : Nat} (f : Fin k → Rat) :
     f64ValRat 0#64 ≤ rangeSum 0 (0#64 : BitVec 64).toNat f := by
-  rw [f64ValRat_zero, show (0#64 : BitVec 64).toNat = 0 from rfl, ldl_rangeSum_zero]
+  rw [f64ValRat_zero, show (0#64 : BitVec 64).toNat = 0 from rfl, rangeSum_zero]
   exact Rat.le_refl
 
 private theorem ldl_rs0_le_z {k : Nat} (f : Fin k → Rat) :
     rangeSum 0 (0#64 : BitVec 64).toNat f ≤ f64ValRat 0#64 := by
-  rw [f64ValRat_zero, show (0#64 : BitVec 64).toNat = 0 from rfl, ldl_rangeSum_zero]
+  rw [f64ValRat_zero, show (0#64 : BitVec 64).toNat = 0 from rfl, rangeSum_zero]
   exact Rat.le_refl
-
-private theorem bv64_mul8_eq (j : BitVec 64) : j * 8#64 = BitVec.ofNat 64 (8 * j.toNat) := by
-  apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm]
-
-private theorem bv64_addr_idx (base j : BitVec 64) :
-    base + j * 8#64 = base + BitVec.ofNat 64 (8 * j.toNat) := congrArg (base + ·) (bv64_mul8_eq j)
-
-private theorem bv64_addr_i8 (base j : BitVec 64) :
-    base + j = base + BitVec.ofNat 64 (1 * j.toNat) := by
-  rw [Nat.one_mul, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-
-private theorem bv64_addr_zero (base : BitVec 64) : base = base + BitVec.ofNat 64 (8 * 0) := by
-  simp
-
-private theorem bv64_addr_col_row (base j nB i : BitVec 64) {n : Nat} (hPn : nB.toNat = n) :
-    base + j * nB * 8#64 + i * 8#64 = base + BitVec.ofNat 64 (8 * (j.toNat * n + i.toNat)) := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, hPn,
-    Nat.add_mod_mod, Nat.mod_add_mod, Nat.mul_mod_mod, Nat.mod_mul_mod]
-  congr 1; grind
 
 private theorem ldl_step_err {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {probPtr lam0Ptr assignPtr thetaPtr outPtr : BitVec 64}
@@ -1008,8 +916,8 @@ private theorem ldl_fixed1_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     · have hrhoF : f64IsFinite (pb.rhoWs.getD j.toNat 0#64) = true := (hCoordVal jFin).2.2.2.2.1
       have hrhoPos : 0 < f64ValRat (pb.rhoWs.getD j.toNat 0#64) := by
         rw [(hCoordVal jFin).2.2.2.2.2.1]; exact rat_lt_of_lt_of_le hReg.1 (Rg.hrhoLo jFin)
-      have hloF := (decodeLo_finite_of_some (by rw [(hCoordVal jFin).2.2.2.2.2.2.1, hlo jFin])).1
-      have hhiF := (decodeHi_finite_of_some (by rw [(hCoordVal jFin).2.2.2.2.2.2.2, hhi jFin])).1
+      have hloF := (lccd_decodeLo_some (by rw [(hCoordVal jFin).2.2.2.2.2.2.1, hlo jFin])).1
+      have hhiF := (lccd_decodeHi_some (by rw [(hCoordVal jFin).2.2.2.2.2.2.2, hhi jFin])).1
       exact hBad ⟨(fcmpLeaf_gt_zero_iff hrhoF).mpr hrhoPos, hloF, hhiF⟩
     · exact absurd (hall0 jFin) (by rw [ha1]; decide)
   fguard => hrhoGt hrhoNgt
@@ -1048,7 +956,7 @@ private theorem ldl_fixed1_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           refine hJ2a (0#64, 0#64, 0#64, ()) ⟨Nat.zero_le _, f64IsFinite_zero, f64IsFinite_zero,
             ldl_z_le_rs0 _, ldl_rs0_le_z _,
             fun _ _ _ _ _ _ _ _ _ => by
-              rw [f64ValRat_zero, show (0#64 : BitVec 64).toNat = 0 from rfl, ldl_rangeSum_zero]
+              rw [f64ValRat_zero, show (0#64 : BitVec 64).toNat = 0 from rfl, rangeSum_zero]
               intro M_v
               change 0 - 0 * (20 * u64 * M_v + 20 * eta64) ≤ 0 ∧
                 0 ≤ 0 + 0 * (20 * u64 * M_v + 20 * eta64)
@@ -1388,7 +1296,7 @@ private theorem ldl_coord_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       fun _ _ _ _ _ Rg _ _ _ => by
         intro B M_l0s M_v M_cj1
         rw [f64ValRat_zero, show (0#64 : BitVec 64).toNat = 0 from rfl,
-          ldl_rangeSum_zero, ldl_rangeSum_zero]
+          rangeSum_zero, rangeSum_zero]
         change 0 - 0 * (8 * u64 * M_l0s + 8 * eta64) ≤ 0 ∧ 0 ≤ (0 : Rat) ∧
           0 ≤ 0 + 0 * (l0LeafHalfConjErr Rg + 8 * u64 * ((P.p : Rat) * M_cj1) + 8 * eta64)
         rw [Rat.zero_mul, Rat.zero_mul, Rat.sub_self, Rat.add_zero]
@@ -1472,11 +1380,11 @@ private theorem ldl_coord_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           rintro ⟨hl0, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hRegOr, hθA⟩
           have hθB : ∀ k : Fin P.n, (θ k).abs ≤ l0LeafMrHat Rg := fun k => (hθA k).2
           rcases hRegOr with ⟨hReg, hLeaf⟩ | ⟨hBaseReg, hall0⟩
-          · rw [hjEq, ldl_rangeSum_full] at hflU
+          · rw [hjEq, rangeSum_full] at hflU
             have hDfR := hdfReg loVal hiVal hlo hhi hcurv Rg M_lam0
               ⟨hReg.2.2.1, hReg.2.2.2.1, hReg.2.2.2.2⟩ hθB
             have ⟨hFlR, hCjNN, hCjR⟩ := hTight loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hθB
-            rw [hjEq, ldl_rangeSum_full] at hFlR hCjR
+            rw [hjEq, rangeSum_full] at hFlR hCjR
             have hFin := leaf_dual_final_step hl0 hReg hLeaf hθB hdfF hflF hcjF
               hrBase hrD hDfR ⟨hFlR, hflU⟩ ⟨hCjNN, hCjR⟩
             exact hBad ⟨hFin.1, hFin.2.1⟩
@@ -1488,7 +1396,7 @@ private theorem ldl_coord_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       fguard => hbaseF0 hbaseInf
       · fsteps_straight; fguard => hdF0 hdInf
         · fsteps_straight
-          rw [hjEq, ldl_rangeSum_full] at hflU hcjL
+          rw [hjEq, rangeSum_full] at hflU hcjL
           have hbF := (f64IsFinite_iff_expMask _).mpr hbaseF0
           have hdF := (f64IsFinite_iff_expMask _).mpr hdF0
           have hbLe := sound_nextDn_fadd hdfF hflF hrBase hbF
@@ -1501,7 +1409,7 @@ private theorem ldl_coord_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             have hDfR := hdfReg loVal hiVal hlo hhi hcurv Rg M_lam0
               ⟨hReg.2.2.1, hReg.2.2.2.1, hReg.2.2.2.2⟩ hθB
             have ⟨hFlR, hCjNN, hCjR⟩ := hTight loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hθB
-            rw [hjEq, ldl_rangeSum_full] at hFlR hCjR
+            rw [hjEq, rangeSum_full] at hFlR hCjR
             have hFin := leaf_dual_final_step hl0 hReg hLeaf hθB hdfF hflF hcjF
               hrBase hrD hDfR ⟨hFlR, hflU⟩ ⟨hCjNN, hCjR⟩
             exact ⟨hFin.2.2.1, hFin.2.2.2⟩
@@ -1584,7 +1492,7 @@ public theorem bwen_l0_vsolv_leaf_dual_lower_wp (Γ : Env)
       fun _ h => by simp at h, ldl_z_le_rs0 _, ldl_rs0_le_z _,
       fun _ _ _ _ _ _ _ _ _ => by
         rw [f64ValRat_zero, show (0#64 : BitVec 64).toNat = 0 from rfl,
-          ldl_rangeSum_zero, ldl_rangeSum_zero]
+          rangeSum_zero, rangeSum_zero]
         intro M_yt M_tt
         change 0 - 0 * (20 * u64 * M_yt + 20 * eta64) ≤ 0 ∧
           0 ≤ 0 + 0 * (20 * u64 * M_tt + 20 * eta64)
@@ -1682,15 +1590,15 @@ public theorem bwen_l0_vsolv_leaf_dual_lower_wp (Γ : Env)
             · exact ⟨hReg.2.2.1, hReg.2.2.2.1, hReg.2.2.2.2⟩
             · exact hB
           have hθB : ∀ k : Fin P.n, (θ k).abs ≤ l0LeafMrHat Rg := fun k => (hθA k).2
-          rw [hiEq, ldl_rangeSum_full] at hytU httL
+          rw [hiEq, rangeSum_full] at hytU httL
           have ⟨hYtP, hTtP⟩ := hTight1 loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hθB
-          rw [hiEq, ldl_rangeSum_full] at hYtP hTtP
+          rw [hiEq, rangeSum_full] at hYtP hTtP
           have hFin := leaf_dual_fit_final_step hL0Val hBaseReg hθB
             hytF httF hrHalf hrDf hYtP hytU httL hTtP
           exact hBad ⟨hFin.1, hFin.2.1⟩
       fguard => hhalfF0 hhalfInf
       · fsteps_straight; fguard => hdfF0 hdfInf
-        · rw [hiEq, ldl_rangeSum_full] at hytU httL
+        · rw [hiEq, rangeSum_full] at hytU httL
           have hThetaFin : ∀ k : Fin P.n, f64IsFinite (thetaWs.getD k.val 0#64) = true :=
             fun k => hThetaSoFar k (by omega)
           have hhF := (f64IsFinite_iff_expMask _).mpr hhalfF0
@@ -1702,7 +1610,7 @@ public theorem bwen_l0_vsolv_leaf_dual_lower_wp (Γ : Env)
             hlamLen hassLen hthetaLen hlamVal hThetaFin hdfF (by unfold dot normSq; grind)
             (fun loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hθB => by
               have ⟨hYtP, hTtP⟩ := hTight1 loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hθB
-              rw [hiEq, ldl_rangeSum_full] at hYtP hTtP
+              rw [hiEq, rangeSum_full] at hYtP hTtP
               have hFin := leaf_dual_fit_final_step hL0Val hBaseReg hθB
                 hytF httF hrHalf hrDf hYtP hytU httL hTtP
               exact ⟨hFin.2.2.2.1, hFin.2.2.2.2⟩)

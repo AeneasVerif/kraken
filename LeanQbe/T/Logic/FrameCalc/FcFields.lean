@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Logic.FrameCalc.Registry
 meta import Lean.Elab.Command
+meta import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `fc_fields` — Named Conjunct Projections for Predicate Bundles
@@ -38,14 +39,10 @@ end
 
 meta section
 
+open FC.MetaUtil (failMetaStr setExportingMeta mkLevelParams hasName allConstsPub)
+
 @[noinline] private def failCmdAt (stx : Syntax) (msg : String) : CommandElabM Empty :=
   throw (.error stx (MessageData.ofFormat msg))
-
-@[noinline] private def failMetaStr (msg : String) : MetaM Empty := do
-  throw (.error (← getRef) (MessageData.ofFormat msg))
-
-@[noinline] private def setExportingMeta (b : Bool) : MetaM Unit :=
-  modifyEnv (·.setExporting b)
 
 @[noinline] private def withExportingBool {α : Type} (exporting : Bool) (act : MetaM α) :
     MetaM α := do
@@ -63,23 +60,14 @@ meta section
       setExportingMeta old
       throw e
 
-private def mkLevelParams : List Name → List Level
-  | [] => []
-  | p :: ps => mkLevelParam p :: mkLevelParams ps
-
-private partial def hasNameGo (xs : Array Name) (n : Name) (i : Nat) : Bool :=
-  if h : i < xs.size then
-    if xs[i] == n then true else hasNameGo xs n (i + 1)
-  else false
-
 private partial def pickBinderNameGo (used : Array Name) (base : Name) (i : Nat) : Name :=
   let cand := Name.mkSimple s!"{base}_{i}"
   if i ≥ used.size + 1 then cand
-  else if hasNameGo used cand 0 then pickBinderNameGo used base (i + 1) else cand
+  else if hasName used cand then pickBinderNameGo used base (i + 1) else cand
 
 /-- Pick a fresh local binder name not colliding with existing parameter names. -/
 private def pickBinderName (used : Array Name) (base : Name := `h) : Name :=
-  if !hasNameGo used base 0 then base else pickBinderNameGo used base 0
+  if !hasName used base then base else pickBinderNameGo used base 0
 
 /-- Walk the `And` spine (or full tree when `flatten := true`) of `e`, collecting
 `(conjunct, proof)` pairs. -/
@@ -141,7 +129,7 @@ private partial def collectFieldPairs (pretty : Name) (e proof : Expr)
     let parts := splitAnd flatten e proof #[]
     if specs.size != parts.size then
       let msg := s!"fc_fields: '{pretty}' has {parts.size} conjunct(s), got {specs.size}"
-      nomatch (← failMetaStr msg)
+      failMetaStr msg
     collectLoop lets parts specs (fun c p ss => collectFieldPairs pretty c p #[] ss flatten #[])
       0 out
 
@@ -184,7 +172,7 @@ private partial def buildFromParams (declName pretty : Name) (lvlParams : List N
       throwError "fc_fields: '{pretty}' must return `Prop`, got:{indentExpr t}"
     let defApp := mkAppN (mkConst declName us) xs
     let some rhs0 ← withDefault (unfoldDefinition? defApp)
-      | nomatch (← failMetaStr s!"fc_fields: cannot unfold '{pretty}'")
+      | failMetaStr s!"fc_fields: cannot unfold '{pretty}'"
     let rhs := rhs0.headBeta
     let usedNames ← collectFVarNames xs 0 #[]
     let hName := pickBinderName usedNames
@@ -192,20 +180,15 @@ private partial def buildFromParams (declName pretty : Name) (lvlParams : List N
       let pairs ← collectFieldPairs pretty rhs h #[] specs flatten #[]
       buildThmsLoop declName lvlParams (xs.push h) pairs 0 #[]
 
-private partial def allConstsPubGo (pubEnv : Environment) (cs : Array Name) (i : Nat) : Bool :=
-  if h : i < cs.size then
-    if (pubEnv.find? cs[i]).isSome then allConstsPubGo pubEnv cs (i + 1) else false
-  else true
-
 private partial def addThmsLoop (env pubEnv : Environment)
     (thms : Array (Name × List Name × Expr × Expr)) (i : Nat) : MetaM Unit := do
   if h : i < thms.size then
     let (thmName, lvlParams, thmTy, thmVal) := thms[i]
     if env.contains thmName then
-      nomatch (← failMetaStr s!"fc_fields: declaration '{displayName thmName}' already exists")
+      failMetaStr s!"fc_fields: declaration '{displayName thmName}' already exists"
     let allPub :=
-      allConstsPubGo pubEnv thmTy.getUsedConstants 0 &&
-      allConstsPubGo pubEnv thmVal.getUsedConstants 0
+      allConstsPub pubEnv thmTy.getUsedConstants &&
+      allConstsPub pubEnv thmVal.getUsedConstants
     withExportingBool allPub do
       addDecl <| Declaration.thmDecl {
         name := thmName
@@ -219,7 +202,7 @@ private partial def addThmsLoop (env pubEnv : Environment)
     (flatten : Bool) : MetaM Unit := do
   let env ← getEnv
   let some cinfo := env.find? declName
-    | nomatch (← failMetaStr s!"fc_fields: unknown constant '{declName}'")
+    | failMetaStr s!"fc_fields: unknown constant '{declName}'"
   let pretty := displayName declName
   let us := mkLevelParams cinfo.levelParams
   let thms ← withExportingBool false do
@@ -238,7 +221,7 @@ private partial def validateFieldSpecs (stxs : Array Syntax) (seen : Array Name)
       let nm := stx[0].getId
       if nm.isAnonymous || !nm.isAtomic then
         nomatch (← failCmdAt stx s!"fc_fields: expected simple field name, got '{nm}'")
-      if hasNameGo seen nm 0 then
+      if hasName seen nm then
         nomatch (← failCmdAt stx s!"fc_fields: duplicate field name '{nm}'")
       validateFieldSpecs stxs (seen.push nm) (i + 1)
     else if stx.getNumArgs == 3 && stx[0].isAtom && stx[0].getAtomVal == "(" then

@@ -1,7 +1,7 @@
 module
 
 public import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
-public import Std.Data.HashMap
+import Std.Data.HashMap.Basic
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProgInit
 
 /-!

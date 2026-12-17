@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Logic.FrameCalc.Rules
 public meta import LeanQbe.T.Logic.FrameCalc.Rules
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` session-level repack
@@ -23,67 +24,24 @@ namespace FC
 
 open Lean Meta Elab Tactic
 open Lean.Elab.Tactic.Grind (GrindTacticM)
+open FC.MetaUtil (isTracingCore addTraceMeta)
 
 meta section
 
-private structure REnv where
-  fRef   : IO.Ref FrameState
-  gtCtx  : Lean.Elab.Tactic.Grind.Context
-  gtSt   : IO.Ref Lean.Elab.Tactic.Grind.State
-  tCtx   : Elab.Term.Context
-  tSt    : IO.Ref Elab.Term.State
-  mCtx   : Meta.Context
-  mSt    : IO.Ref Meta.State
-  cCtx   : Core.Context
-  cSt    : IO.Ref Core.State
-  errRef : IO.Ref (Option Exception)
-
-private abbrev RepackM := ReaderT REnv BaseIO
-
-@[noinline] private def withREnv {α : Type} (k : RepackM α) : GrindContextM α :=
-  fun fRef gtCtx gtSt tCtx tSt mCtx mSt cCtx cSt => do
-    let errRef ← IO.mkRef (none : Option Exception)
-    let res ← k { fRef, gtCtx, gtSt, tCtx, tSt, mCtx, mSt, cCtx, cSt, errRef }
-    if let some ex ← errRef.get then throw ex
-    return res
-
-@[noinline, nospecialize] private def catchGC {α : Type} (d : α) (k : GrindContextM α) :
-    RepackM α := fun e => do
-  if (← e.errRef.get).isSome then return d
-  match ← (k e.fRef e.gtCtx e.gtSt e.tCtx e.tSt e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
-  | .ok v => return v
-  | .error ex => e.errRef.set (some ex); return d
-
-@[noinline, nospecialize] private def catchCtxMeta {α : Type} (d : α) (k : MetaM α) :
-    RepackM α := fun e => do
-  if (← e.errRef.get).isSome then return d
-  let s ← e.fRef.get
-  match ← (withLCtx s.lctx s.insts k e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
-  | .ok v => return v
-  | .error ex => e.errRef.set (some ex); return d
+private abbrev RepackM := GCFast
+private abbrev withREnv := @withGCEnv
+private abbrev catchCtxMeta := @catchCtxMetaGC
+private abbrev instR := @instGCFast
 
 @[noinline, nospecialize] private def catchCtxSym {α : Type} (d : α) (k : Sym.SymM α) :
     RepackM α :=
   catchGC d (withCtx (Elab.Tactic.Grind.liftGrindM k))
-
-@[noinline] private def instR (e : Expr) : RepackM Expr := fun ev => do
-  if (← ev.errRef.get).isSome || !e.hasMVar then return e
-  let s ← ev.mSt.get
-  let (e', mctx') := Lean.instantiateMVarsCore s.mctx e
-  ev.mSt.set { s with mctx := mctx' }
-  return e'
 
 private def instArrR (arr : Array Expr) : Nat → Nat → Array Expr → RepackM (Array Expr)
   | 0, _, acc => pure acc
   | rem + 1, i, acc => do
     let e' ← instR arr[i]!
     instArrR arr rem (i + 1) (acc.push e')
-
-@[noinline] private def isTracingCore (cls : Name) : CoreM Bool :=
-  isTracingEnabledFor cls
-
-@[noinline] private def addTraceCore (cls : Name) (msg : MessageData) : MetaM Unit :=
-  addTrace cls msg
 
 @[noinline] private def traceRepackR (mkMsg : Unit → MessageData) : RepackM Unit := fun ev => do
   if (← ev.errRef.get).isSome then return ()
@@ -92,47 +50,12 @@ private def instArrR (arr : Array Expr) : Nat → Nat → Array Expr → RepackM
     | .error _ => pure false
   if enabled then
     let s ← ev.fRef.get
-    let _ ← (withLCtx s.lctx s.insts (addTraceCore `framecalc.repack (mkMsg ()))
+    let _ ← (withLCtx s.lctx s.insts (addTraceMeta `framecalc.repack (mkMsg ()))
       ev.mCtx ev.mSt ev.cCtx ev.cSt).toBaseIO
 
-private def collectTraceChildren (traces : PersistentArray TraceElem) :
-    Nat → Nat → Array MessageData → Array MessageData
-  | 0, _, acc => acc
-  | rem + 1, i, acc => collectTraceChildren traces rem (i + 1) (acc.push traces[i]!.msg)
-
-@[noinline] private def finishTraceMeta (cls : Name) (oldTraces : PersistentArray TraceElem)
-    (msg : MessageData) : MetaM Unit := do
-  let newTraces := (← getThe Core.State).traceState.traces
-  let children := collectTraceChildren newTraces newTraces.size 0 (Array.mkEmpty newTraces.size)
-  let msg ← addMessageContext msg
-  let node : TraceElem := {
-    ref := ← getRef
-    msg := .trace { cls, collapsed := true } msg children
-  }
-  modifyThe Core.State fun s =>
-    { s with traceState := { s.traceState with traces := oldTraces.push node } }
-
 @[noinline, nospecialize] private def traceNodeR {α : Type} (cls : Name)
-    (header : MessageData) (k : RepackM α) : RepackM α := fun ev => do
-  if (← ev.errRef.get).isSome then return ← k ev
-  let enabled ← match ← (isTracingCore cls ev.cCtx ev.cSt).toBaseIO with
-    | .ok b => pure b
-    | .error ex => ev.errRef.set (some ex); pure false
-  if !enabled then return ← k ev
-  let oldTraces := (← ev.cSt.get).traceState.traces
-  ev.cSt.modify fun s => { s with traceState := { s.traceState with traces := {} } }
-  let val ← k ev
-  let s ← ev.fRef.get
-  let _ ← (withLCtx s.lctx s.insts (finishTraceMeta cls oldTraces header)
-    ev.mCtx ev.mSt ev.cCtx ev.cSt).toBaseIO
-  return val
-
-private def filterNormRules (rs : Array RuleEntry) :
-    Nat → Nat → Array RuleEntry → Array RuleEntry
-  | 0, _, acc => acc
-  | rem + 1, i, acc =>
-    let r := rs[i]!
-    filterNormRules rs rem (i + 1) (if r.kind == .norm then acc.push r else acc)
+    (header : MessageData) (k : RepackM α) : RepackM α :=
+  traceNodeGCFn cls (fun _ => pure header) k
 
 private def normAtomsLoop (normRules : Array RuleEntry) (atoms0 : Array Expr) :
     Nat → Nat → Array Expr → Array Pf → Bool → RepackM (Array Expr × Array Pf × Bool)
@@ -173,7 +96,7 @@ private def replayStepsBackLoop (steps : Array Step) : Nat → RState → Repack
 
 private def replayTraceCore (sc : SepCtx) (trace : Array Step) (h : Expr) : RepackM Expr := do
   let rules ← catchGC #[] allRules
-  let normRules := filterNormRules rules rules.size 0 #[]
+  let normRules := filterNormRules rules
   let ty ← instR (← catchCtxMeta default (inferType h))
   let mem := ty.appArg!
   let (atoms0, eq) ← catchCtxSym (#[], none) (sc.toCanon ty.appFn!)

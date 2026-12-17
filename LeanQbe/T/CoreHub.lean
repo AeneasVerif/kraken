@@ -237,6 +237,7 @@ public import LeanQbe.T.InlineSitePlan
 public import LeanQbe.T.InlineSitePlanLemmas
 public import LeanQbe.T.InlineSitePlanSeg
 public import LeanQbe.T.Interp.Bridge
+public import LeanQbe.T.Interp.BridgeBase
 public import LeanQbe.T.Interp.Conservativity
 public import LeanQbe.T.Interp.Spec
 public import LeanQbe.T.IselStepAttr
@@ -333,6 +334,7 @@ public import LeanQbe.T.Logic.FrameCalc.HypFrameTactics
 public import LeanQbe.T.Logic.FrameCalc.KStep
 public import LeanQbe.T.Logic.FrameCalc.Lemmas
 public import LeanQbe.T.Logic.FrameCalc.Match
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 public import LeanQbe.T.Logic.FrameCalc.Registry
 public import LeanQbe.T.Logic.FrameCalc.Repack
 public import LeanQbe.T.Logic.FrameCalc.Rules

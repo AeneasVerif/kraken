@@ -140,6 +140,9 @@ else
   STEP_EXP_O="$OBJ_OUT/verified_brep_step_export_x64.o"
   STEP_VER_S="$OBJ_OUT/verified_brep_step_verify_x64.S"
   STEP_VER_O="$OBJ_OUT/verified_brep_step_verify_x64.o"
+  if [ ! -f "$PURE_O" ] || [ ! -f "$RAT_O" ] || [ ! -f "$BEZ_O" ] || [ ! -f "$STEP_EXP_O" ] || [ ! -f "$STEP_VER_O" ] || [ ! -f "$SLVS2_O" ]; then
+    [ -f "$REPO_ROOT/.lake/build/lib/lean/scripts/EmitAsmCommon.olean" ] || (cd "$REPO_ROOT" && lake build EmitAsmCommon)
+  fi
   if [ ! -f "$PURE_O" ] || [ ! -f "$RAT_O" ] || [ ! -f "$BEZ_O" ]; then
     echo "=== Emitting kernel-verified SysV x86-64 B-Rep objects via scripts/EmitBRepAsm.lean ==="
     (cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepAsm.lean \
@@ -226,6 +229,10 @@ cp "$BREP_ROOT/runtime/brep_bsp3d_proto.h" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_bsp3d_fastpath.inc" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_poly_bool_total_proto.h" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_poly_bool_total_live.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_analytic_total_proto.h" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_analytic_total_live.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_quadric_csg_prod_proto.h" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_quadric_csg_prod_live.inc" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_step_v2_proto.h" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_step_v2_live.inc" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_cert_live_bridge.inc" "$DEST_VB/"

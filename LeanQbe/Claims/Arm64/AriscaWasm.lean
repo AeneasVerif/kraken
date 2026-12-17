@@ -17,7 +17,7 @@ public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasm
    `ariscaArm64WasmFull_bounds_len` (`47`), `_bytes_bound_le` (`≤ 32768 B`),
    `_linked_certScc_fnSpec`, `_bytes_eventually`: links any `.acyc` guest (`≤ 30720 B`).
 2. **Closed `310`-fn C++ Wasm guest (`guestArm64CertScc`, landed):**
-   `ariscaArm64WasmGuest_stack_bound` (`5440 B ≤ 30720 B`), `_linked_fnSpec`, `_bytes_eventually`
+   `ariscaArm64WasmGuest_stack_bound` (`6656 B ≤ 30720 B`), `_linked_fnSpec`, `_bytes_eventually`
    discharge guest hypotheses on `guestWm`. `ariscaArm64WasmGuest_wasmBytes_decode`
    (`_wasmBytes_size`) kernel-proves (`≤ std3`) that `guestWmWasmBytes` (`225,273` B)
    decodes, normalizes, and lowers to `guestWm`; C++20→`.wasm` compilation (`clang`/`wasm-ld`
@@ -175,9 +175,9 @@ theorem ariscaArm64WasmFull_bytes_eventually [hh : Host] {cfg : WNormConfig} {bs
     bytesDescPtr vmCtx fuel workPtr workLen aigPtr aigLen spec aigBytes memBase memLen memCap R
     haigLen hmemPre s ra Rext hx0 hx1 hx2 hx3 hx4 hra hsp hmemS
 
-/-- Closed `310`-fn Wasm guest entry stack bound (`5440 B ≤ 30,720 B`) for `guestArm64CertScc`. -/
+/-- Closed `310`-fn Wasm guest entry stack bound (`6656 B ≤ 30,720 B`) for `guestArm64CertScc`. -/
 theorem ariscaArm64WasmGuest_stack_bound :
-    guestArm64CertScc.bound "arisca_wasm_solve_aig" = 5440 := guestArm64_entry_bound_val
+    guestArm64CertScc.bound "arisca_wasm_solve_aig" = 6656 := guestArm64_entry_bound_val
 
 /-- Closed arbitrary-`Host` Arm64 `FnSpec`: `guestArm64CertScc` with `ariscaArm64WasmFullCert`. -/
 theorem ariscaArm64WasmGuest_linked_fnSpec [hh : Host] (k_g k_h : Nat)

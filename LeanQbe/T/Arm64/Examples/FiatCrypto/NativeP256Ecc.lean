@@ -36,9 +36,6 @@ arm64_image_check p256EccImg := p256EccCert.code exports ["p256_mul", "p256_sqr"
   "p256_sub", "p256_opp", "p256_selectznz", "p256_fe_sqr_n", "p256_fe_inv", "p256_point_neg",
   "p256_point_double", "p256_point_add", "p256_scalarmult", "p256_scalarmult_bytes"]
 
-private def isArm64RetDir : armTarget.toIsa.Directive → Bool
-  | .instr ⟨_, .RET _⟩ => true | _ => false
-
 fiat_ecc_doit_audit! p256Ecc_arm64_abiClean_raw p256Ecc_arm64_ctOpClean_raw p256Ecc_arm64_doit_raw
   p256Ecc_arm64_field_branchless_raw p256EccArm64AbiClean p256EccArm64CtOpClean
   p256EccArm64DoitSafe p256EccArm64FieldBranchless p256Ecc_arm64_abiClean p256Ecc_arm64_ctOpClean

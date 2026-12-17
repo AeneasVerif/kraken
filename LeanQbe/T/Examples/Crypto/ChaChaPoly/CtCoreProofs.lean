@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Crypto.ChaChaPoly.CoreProofs
+public import LeanQbe.T.Examples.Crypto.CtKit
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPGenLemmas
@@ -13,6 +14,7 @@ import LeanQbe.T.WfLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Examples.Crypto.ArithKit
 
 /-!
 # Compositional Constant-Time (`ObsSem.ct`) Callee Specifications & Proofs (`CtCoreProofs.lean`)
@@ -32,32 +34,21 @@ namespace LeanQbe.T.Examples.Crypto.ChaChaPoly
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Crypto.ArithKit (ct_le16_64)
 
 /-! ## 1. Generalized Acyclic Module Soundness (`ModuleOkG`) -/
 
-/-- Generalized `ModuleOk` over an arbitrary observable semantics `S : ObsSem W` and parameterized
-specification environment `Γ : WpEnvG W` (used with `ObsSem.ct` and `chaChaPolyCtEnv`). -/
-public structure ModuleOkG {W : Type} (S : ObsSem W) (Γ : WpEnvG W) (M : Module) : Prop where
-  nodup : M.namesNodup
-  fnsOk : ∀ pre fn post, M.fns = pre ++ fn :: post →
-    fn.Wf ∧ fn.callsOk (pre.map Fn.sig ++ M.externs.map Extern.sig) M.exits ∧
-      ∀ xs m w Q X, Γ.call fn.name fn.as fn.rs xs m w Q X →
-        Func.wpGen S Γ fn.body xs m w Q X
+/-- Alias to `CtKit.ModuleOkG` (generalized `ModuleOk` over `ObsSem W` / `WpEnvG W`). -/
+public abbrev ModuleOkG := @CtKit.ModuleOkG
 
-/-- Construct `ModuleOkG S Γ M` from `M.checkAcyclic = true` plus per-function well-formedness
-and `Func.wpGen S Γ` soundness. -/
+/-- Alias to `CtKit.moduleOkG_of_checkAcyclic`. -/
 public theorem moduleOkG_of_checkAcyclic {W : Type} {S : ObsSem W} {Γ : WpEnvG W} {M : Module}
     (hcheck : M.checkAcyclic = true)
     (hwf : ∀ fn ∈ M.fns, fn.Wf)
     (hwp : ∀ fn ∈ M.fns, ∀ xs m w Q X,
       Γ.call fn.name fn.as fn.rs xs m w Q X → Func.wpGen S Γ fn.body xs m w Q X) :
-    ModuleOkG S Γ M := by
-  simp only [Module.checkAcyclic, Bool.and_eq_true] at hcheck
-  refine ⟨Module.namesNodup_of_checkNamesNodup hcheck.1, fun pre fn post hsplit => ?_⟩
-  have hmem : fn ∈ M.fns := hsplit ▸ by simp
-  refine ⟨hwf fn hmem, ?_, hwp fn hmem⟩
-  simpa using Module.checkFnsCallsOk_ok M.exits (M.externs.map Extern.sig)
-    [] M.fns pre fn post hcheck.2 hsplit
+    ModuleOkG S Γ M :=
+  CtKit.moduleOkG_of_checkAcyclic hcheck hwf hwp
 
 /-! ## 2. Static DOIT Safety & SmoothCT Proof Infrastructure -/
 
@@ -74,8 +65,6 @@ public theorem wpGen_ct_let_eq {Γ : WpEnvG LeakTrace} {rs : List Ty} {t : Ty} {
         wpGen ObsSem.ct Γ Q X (k r) m tr) := rfl
 
 private theorem ct_le8_64 : ((8 : Nat) ≤ 64) = True :=
-  propext ⟨fun _ => trivial, fun _ => by decide⟩
-private theorem ct_le16_64 : ((16 : Nat) ≤ 64) = True :=
   propext ⟨fun _ => trivial, fun _ => by decide⟩
 private theorem ct_le32_64 : ((32 : Nat) ≤ 64) = True :=
   propext ⟨fun _ => trivial, fun _ => by decide⟩

@@ -446,7 +446,7 @@ class TestPurityFirewalls(unittest.TestCase):
                 {"ref-forbidden-import", "ref-forbidden-decl"},
             )
 
-    def test_purity_spec_grandfather_ratchet_and_18_group_repo_clean(self) -> None:
+    def test_purity_spec_grandfather_ratchet_and_19_group_repo_clean(self) -> None:
         groups = cf.run_audit(
             REPO_ROOT,
             require_isa=True,
@@ -455,7 +455,7 @@ class TestPurityFirewalls(unittest.TestCase):
             purity_spec=True,
             modsys=True,
         )
-        self.assertEqual(len(groups), 18)
+        self.assertEqual(len(groups), 19)
         for grp in groups:
             self.assertEqual(grp.violations, [], f"{grp.leak_id}: {grp.violations}")
         for rel, cap in cf.PURITY_SPEC_GF_MAX_VIOLS.items():
@@ -582,7 +582,7 @@ class TestModsysFirewalls(unittest.TestCase):
 
             groups = cf.run_audit(root, modsys=True)
             by_id = {g.leak_id: g for g in groups}
-            for mid in ("M1", "M2", "M3", "M4", "M5", "M6"):
+            for mid in ("M1", "M2", "M3", "M4", "M5", "M6", "M7"):
                 self.assertIn(mid, by_id)
                 self.assertFalse(by_id[mid].report_only)
 
@@ -766,6 +766,629 @@ class TestModsysFirewalls(unittest.TestCase):
             wf("LeanQbe/T/OpsLemmas.lean", "module\nmeta import all Kraken.Mem\n")
             self.assertEqual(cf.main(["--root", str(root)]), 1)
 
+    def test_m7_hub_fqn_collision_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def wf(rel: str, body: str) -> None:
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+
+            # Clean hub: distinct public FQNs, same-name private/default-private decls,
+            # prime/question-mark siblings, and private-imported helper all PASS.
+            wf(
+                "LeanQbe/T/CoreHub.lean",
+                "module\n"
+                "public import LeanQbe.T.WrapA\n"
+                "public import LeanQbe.T.WrapB\n",
+            )
+            wf(
+                "LeanQbe/T/PrivOnly.lean",
+                "module\nnamespace LeanQbe.T.Demo\npublic def dupFn : Nat := 99\nend LeanQbe.T.Demo\n",
+            )
+            wf(
+                "LeanQbe/T/LeafA.lean",
+                "module\n"
+                "import LeanQbe.T.PrivOnly\n"
+                "namespace LeanQbe.T.Demo\n"
+                "private def sharedHelper : Nat := 1\n"
+                "def defaultPrivHelper : Nat := 1\n"
+                "public def foo : Nat := 1\n"
+                "public def listGet? : Nat := 1\n"
+                "public section\n"
+                "mutual\n"
+                "  def mutA : Nat := 1\n"
+                "end\n"
+                "def afterMut : Nat := 1\n"
+                "end\n"
+                "end LeanQbe.T.Demo\n",
+            )
+            wf(
+                "LeanQbe/T/LeafB.lean",
+                "module\n"
+                "namespace LeanQbe.T.Demo\n"
+                "private def sharedHelper : Nat := 2\n"
+                "def defaultPrivHelper : Nat := 2\n"
+                "public def foo' : Nat := 2\n"
+                "public theorem listGet?_spec : True := trivial\n"
+                "end LeanQbe.T.Demo\n",
+            )
+            wf("LeanQbe/T/WrapA.lean", "module\npublic import LeanQbe.T.LeafA\n")
+            wf("LeanQbe/T/WrapB.lean", "module\npublic import LeanQbe.T.LeafB\n")
+
+            groups = cf.run_audit(root, modsys=True, m7_allowlist=frozenset())
+            by_id = {g.leak_id: g for g in groups}
+            self.assertEqual(by_id["M7"].violations, [])
+            self.assertEqual(cf.main(["--root", str(root), "--modsys"]), 0)
+
+            # Transitive public FQN collision (including post-`mutual ... end` decl in public section).
+            wf(
+                "LeanQbe/T/LeafB.lean",
+                "module\n"
+                "namespace LeanQbe.T.Demo\n"
+                "@[expose] public section\n"
+                "def afterMut : Nat := 2\n"
+                "private def sharedHelper : Nat := 2\n"
+                "end\n"
+                "end LeanQbe.T.Demo\n",
+            )
+            groups_bad = cf.run_audit(root, modsys=True, m7_allowlist=frozenset())
+            m7_bad = {g.leak_id: g for g in groups_bad}["M7"].violations
+            self.assertEqual(len(m7_bad), 1, m7_bad)
+            self.assertEqual(m7_bad[0].kind, "m7-hub-fqn-collision")
+            self.assertEqual(m7_bad[0].module, "LeanQbe.T.Demo.afterMut")
+            self.assertEqual(m7_bad[0].file, "LeanQbe/T/LeafA.lean")
+            self.assertIn("LeanQbe/T/LeafB.lean:", m7_bad[0].detail)
+            self.assertIn("LeanQbe.T.CoreHub", m7_bad[0].detail)
+            self.assertEqual(cf.main(["--root", str(root), "--modsys"]), 1)
+            self.assertEqual(cf.main(["--root", str(root), "--modsys-report-only"]), 1)
+
+            # Allowlist suppresses only the allowlisted FQN.
+            groups_al = cf.run_audit(
+                root, modsys=True, m7_allowlist=frozenset({"LeanQbe.T.Demo.afterMut"})
+            )
+            self.assertEqual({g.leak_id: g for g in groups_al}["M7"].violations, [])
+
+            # Adversarial R206-P1-1 / P1-2 / P2-3 checks:
+            # 1) `end` pops `namespace` and `public section` (not dead code!),
+            # 2) `unsafe` decls and named `instance`s are extracted,
+            # 3) `--` or unmatched `"` inside `/- ... -/` and char literal `'"'` do NOT swallow
+            #    subsequent public decls.
+            wf(
+                "LeanQbe/T/LeafA.lean",
+                "module\n"
+                "namespace Outer\n"
+                "public section\n"
+                "def insidePub : Nat := 1\n"
+                "end\n"
+                "def privateAfterEnd : Nat := 1\n"
+                "end Outer\n"
+                "/- doc with --opt-flags and unmatched \" quote -/\n"
+                "public def afterDocComment : Nat := 1\n"
+                "private def quoteChar : Char := '\"'\n"
+                "public def afterCharLit : Nat := 1\n"
+                "public unsafe def unsafeCollision : Nat := 1\n"
+                "public instance namedInst : Inhabited Nat := ⟨0⟩\n",
+            )
+            wf(
+                "LeanQbe/T/LeafB.lean",
+                "module\n"
+                "namespace Outer\n"
+                "def privateAfterEnd : Nat := 2\n"
+                "end Outer\n"
+                "public def afterDocComment : Nat := 2\n"
+                "public def afterCharLit : Nat := 2\n"
+                "public def unsafeCollision : Nat := 2\n"
+                "public instance namedInst : Inhabited Nat := ⟨1⟩\n",
+            )
+            groups_r206 = cf.run_audit(root, modsys=True, m7_allowlist=frozenset())
+            m7_r206 = {g.leak_id: g for g in groups_r206}["M7"].violations
+            m7_fqns = {v.module for v in m7_r206}
+            self.assertEqual(
+                m7_fqns,
+                {"afterDocComment", "afterCharLit", "unsafeCollision", "namedInst"},
+                m7_r206,
+            )
+
+    def test_m7_r207_adversarial_lexer_and_decl_extraction(self) -> None:
+        """Regression suite for Audit R207-P1-1: all 12 lexical & declaration-extraction cases."""
+        from firewall.rules_modsys import extract_public_fqns
+
+        # 1. Interpolated strings (`s!"{"/-"}"`, `m!"{"/-"}"`) must NOT leak `/-` into comment mode.
+        self.assertEqual(
+            [n for n, _ in extract_public_fqns(
+                'module\n'
+                'private def s1 := s!"{"/-"}"\n'
+                'private def s2 := m!"{"/-"}"\n'
+                'public def afterInterp : Nat := 1\n'
+            )],
+            ["afterInterp"],
+        )
+
+        # 2. Raw strings (`r#"\"#`, `r##"\"#"##`) must NOT escape the closing quote.
+        self.assertEqual(
+            [n for n, _ in extract_public_fqns(
+                'module\n'
+                'private def raw1 := r#"\\"#\n'
+                'private def raw2 := r##"\\"# "##\n'
+                'public def afterRaw : Nat := 1\n'
+            )],
+            ["afterRaw"],
+        )
+
+        # 3 & 4. Same-line `/- ... -/` strips to space (never gluing tokens) and leading
+        # inline/multiline block comments keep column-0 visibility for decls and `end`.
+        self.assertEqual(
+            [n for n, _ in extract_public_fqns(
+                "module\n"
+                "public/-c-/def gluedCmt : Nat := 1\n"
+                "/- doc -/ public def leadCmt : Nat := 1\n"
+                "/- multi\n"
+                "   line -/ public def afterMultiCmt : Nat := 1\n"
+                "public section\n"
+                "def insidePub : Nat := 1\n"
+                "/- doc -/ end\n"
+                "def privAfterCmtEnd : Nat := 1\n"
+            )],
+            ["gluedCmt", "leadCmt", "afterMultiCmt", "insidePub"],
+        )
+
+        # 5. Universe-polymorphic decls (`foo.{u}`, `Bar.baz.{u, v}`) drop `.{...}` cleanly.
+        self.assertEqual(
+            [n for n, _ in extract_public_fqns(
+                "module\n"
+                "public def polyFn.{u} : Type u := PUnit\n"
+                "public theorem Bar.polyThm.{u, v} : True := trivial\n"
+                "public structure PolyStruct.{u} where\n"
+            )],
+            ["polyFn", "Bar.polyThm", "PolyStruct"],
+        )
+
+        # 6 & 7. Named `instance` with `(priority := ...)`, multiline signature, or strict-implicit
+        # `⦃...⦄` binders are extracted; anonymous instances (including with priority) are skipped.
+        self.assertEqual(
+            [n for n, _ in extract_public_fqns(
+                "module\n"
+                "public instance (priority := low) namedPrio : Inhabited Nat := ⟨0⟩\n"
+                "public instance (priority := (default + 1)) namedNested : Inhabited Nat := ⟨0⟩\n"
+                "public instance instMulti\n"
+                "    : Inhabited Nat := ⟨0⟩\n"
+                "public instance instStrict ⦃α : Type⦄ : Inhabited α := ⟨default⟩\n"
+                "public instance : Inhabited Nat := ⟨0⟩\n"
+                "public instance [Inhabited α] : Inhabited α := ⟨default⟩\n"
+                "public instance (x : Nat) : Inhabited Nat := ⟨x⟩\n"
+                "public instance {α : Type} : Inhabited α := ⟨default⟩\n"
+                "public instance ⦃α : Type⦄ : Inhabited α := ⟨default⟩\n"
+                "public instance (priority := low) : Inhabited Nat := ⟨0⟩\n"
+                "public instance (priority := low) (P : Prop) : Inhabited Nat := ⟨0⟩\n"
+            )],
+            ["namedPrio", "namedNested", "instMulti", "instStrict"],
+        )
+
+        # 8, 9, 10. `open ... in` / `set_option ... in`, nested `@[simp [foo]]`, and
+        # `(public|meta) mutual` are handled cleanly.
+        self.assertEqual(
+            [n for n, _ in extract_public_fqns(
+                "module\n"
+                "open Foo (a b) in public def afterOpen : Nat := 1\n"
+                "set_option maxHeartbeats 0 in public def afterOpt : Nat := 1\n"
+                "@[simp [foo, bar [baz]]] public def nestedAttr : Nat := 1\n"
+                "public mutual\n"
+                "  def inPubMut : Nat := 1\n"
+                "end\n"
+                "def privAfterPubMut : Nat := 1\n"
+                "meta mutual\n"
+                "  public def inMetaMut : Nat := 1\n"
+                "  def privInMetaMut : Nat := 1\n"
+                "end\n"
+            )],
+            ["afterOpen", "afterOpt", "nestedAttr", "inPubMut", "inMetaMut"],
+        )
+
+        # 11 & 12. Primed-middle identifiers (`a'b'` vs `a'c'`) stay distinct, and indented `end`
+        # closes `public section` / `namespace`.
+        self.assertEqual(
+            [n for n, _ in extract_public_fqns(
+                "module\n"
+                "public def a'b' : Nat := 1\n"
+                "public def a'c' : Nat := 2\n"
+                "public section\n"
+                "def inPubSec : Nat := 1\n"
+                "  end\n"
+                "def privAfterIndentedEnd : Nat := 1\n"
+            )],
+            ["a'b'", "a'c'", "inPubSec"],
+        )
+
+        # End-to-end hub collision test combining all bypass vectors across two leaves.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def wf(rel: str, body: str) -> None:
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+
+            wf(
+                "LeanQbe/T/CoreHub.lean",
+                "module\npublic import LeanQbe.T.LeafA\npublic import LeanQbe.T.LeafB\n",
+            )
+            wf(
+                "LeanQbe/T/LeafA.lean",
+                'module\n'
+                'private def s1 := s!"{"/-"}"\n'
+                'private def raw1 := r#"\\"#\n'
+                'public/-c-/def dupGlued : Nat := 1\n'
+                '/- doc -/ public def dupLead : Nat := 1\n'
+                'public def dupPoly.{u} : Type u := PUnit\n'
+                'public instance (priority := low) dupPrioInst : Inhabited Nat := ⟨0⟩\n'
+                'public instance dupMultiInst\n'
+                '    : Inhabited Nat := ⟨0⟩\n'
+                'public instance dupStrictInst ⦃α : Type⦄ : Inhabited α := ⟨default⟩\n'
+                'open Foo in public def dupOpen : Nat := 1\n'
+                'set_option linter.unusedVariables false in public def dupOpt : Nat := 1\n'
+                '@[simp [foo]] public def dupAttr : Nat := 1\n'
+                'public mutual\n'
+                '  def dupMut : Nat := 1\n'
+                'end\n'
+                "public def a'b' : Nat := 1\n"
+                "public section\n"
+                "  end\n"
+                "def notPublic : Nat := 1\n",
+            )
+            wf(
+                "LeanQbe/T/LeafB.lean",
+                "module\n"
+                "public def dupGlued : Nat := 2\n"
+                "public def dupLead : Nat := 2\n"
+                "public def dupPoly : Nat := 2\n"
+                "public instance dupPrioInst : Inhabited Nat := ⟨1⟩\n"
+                "public instance dupMultiInst : Inhabited Nat := ⟨1⟩\n"
+                "public instance dupStrictInst : Inhabited Nat := ⟨1⟩\n"
+                "public def dupOpen : Nat := 2\n"
+                "public def dupOpt : Nat := 2\n"
+                "public def dupAttr : Nat := 2\n"
+                "public def dupMut : Nat := 2\n"
+                "public def a'c' : Nat := 2\n"
+                "public def notPublic : Nat := 2\n"
+                "public instance (priority := low) : Inhabited Nat := ⟨1⟩\n",
+            )
+            groups = cf.run_audit(root, modsys=True, m7_allowlist=frozenset())
+            m7_fqns = {v.module for v in {g.leak_id: g for g in groups}["M7"].violations}
+            self.assertEqual(
+                m7_fqns,
+                {
+                    "dupGlued",
+                    "dupLead",
+                    "dupPoly",
+                    "dupPrioInst",
+                    "dupMultiInst",
+                    "dupStrictInst",
+                    "dupOpen",
+                    "dupOpt",
+                    "dupAttr",
+                    "dupMut",
+                },
+            )
+
+        # Live-repo spot checks: MainLemmas `(priority := low)` named instances & no trailing dots.
+        ml_fqns = dict(extract_public_fqns((REPO_ROOT / "LeanQbe/T/MainLemmas.lean").read_text()))
+        self.assertIn("LeanQbe.T.postPairOk_id", ml_fqns)
+        self.assertIn("LeanQbe.T.postPairOkTables_id", ml_fqns)
+        sc_fqns = extract_public_fqns(
+            (REPO_ROOT / "LeanQbe/T/Examples/LeanKernel/SoundnessCert.lean").read_text()
+        )
+        self.assertEqual([n for n, _ in sc_fqns if n.endswith(".")], [])
+
+    def test_m7_r208_adversarial_multiline_guillemets_and_scopes(self) -> None:
+        """Regression suite for Audit R208-P1-1: standalone modifiers, guillemets, class inductive,
+        multi-segment sections, include/omit/local/scoped, multiline attrs/instances, initialize."""
+        from firewall.rules_modsys import extract_public_fqns
+
+        # 1. Standalone modifier lines (`public\ntheorem`, `private\ndef`, `protected\nnoncomputable\ndef`).
+        self.assertEqual(
+            extract_public_fqns(
+                "module\n"
+                "public\n"
+                "theorem splitPub : True := trivial\n"
+                "public section\n"
+                "private\n"
+                "def secret : Nat := 1\n"
+                "protected\n"
+                "noncomputable\n"
+                "def protNoncomp : Nat := 2\n"
+                "end\n"
+            ),
+            [("splitPub", 3), ("protNoncomp", 9)],
+        )
+
+        # 2. Guillemet normalization (`«foo»` == `foo`, `namespace «Foo»` == `namespace Foo`)
+        #    AND distinct punctuation (`«a-b»` != `«a_b»`, not collapsed by sanitizer).
+        self.assertEqual(
+            [n for n, _ in extract_public_fqns(
+                "module\n"
+                "namespace «Foo»\n"
+                "public def «bar» : Nat := 1\n"
+                "end «Foo»\n"
+                "public def «a-b» : Nat := 1\n"
+                "public def «a_b» : Nat := 2\n"
+            )],
+            ["Foo.bar", "a-b", "a_b"],
+        )
+
+        # 3. `class inductive` extracts the type name, NOT `inductive`.
+        self.assertEqual(
+            [n for n, _ in extract_public_fqns(
+                "module\n"
+                "public class inductive MyDec (p : Prop) : Type where\n"
+                "  | isFalse : ¬ p → MyDec p\n"
+            )],
+            ["MyDec"],
+        )
+
+        # 4. Multi-segment `section S.T ... end T` must NOT pop enclosing `namespace Foo`.
+        self.assertEqual(
+            extract_public_fqns(
+                "module\n"
+                "public section\n"
+                "namespace Foo\n"
+                "section S.T\n"
+                "def x : Nat := 1\n"
+                "end T\n"
+                "def y : Nat := 2\n"
+                "end S\n"
+                "end Foo\n"
+                "end\n"
+            ),
+            [("Foo.x", 5), ("Foo.y", 7)],
+        )
+
+        # 5. `include`/`omit`/`local`/`scoped ... in` prefixes (without breaking `local def ... let ... in`).
+        self.assertEqual(
+            [n for n, _ in extract_public_fqns(
+                "module\n"
+                "include x in public def afterInclude : Nat := 1\n"
+                "omit [BEq α] in public def afterOmit : Nat := 1\n"
+                "local attribute [simp] foo in public def afterLocalAttr : Nat := 1\n"
+                'scoped notation "myx" => 1 in public def afterScopedNot : Nat := 1\n'
+                "public section\n"
+                "local def keepLocalDef : Nat := let y := 1 in y\n"
+                "end\n"
+            )],
+            ["afterInclude", "afterOmit", "afterLocalAttr", "afterScopedNot", "keepLocalDef"],
+        )
+
+        # 6. Indented decls inside `namespace`/`section` (while macro syntax quotes are skipped),
+        #    multiline `@[...]` attrs, multiline/nested-prio/no-space `instance`, and named `initialize`.
+        self.assertEqual(
+            [n for n, _ in extract_public_fqns(
+                "module\n"
+                "namespace Ns\n"
+                "  public def indentedInNs : Nat := 1\n"
+                "end Ns\n"
+                "@[simp,\n"
+                "  inline] public def multiAttr : Nat := 1\n"
+                "public instance\n"
+                "  instNextLine : Inhabited Nat := ⟨0⟩\n"
+                "public instance\n"
+                "  : Inhabited Nat := ⟨0⟩\n"
+                "public instance (priority := (1 + (2))) instNestedPrio : Inhabited Nat := ⟨0⟩\n"
+                "public instance(priority := high) instNoSpace : Inhabited Nat := ⟨0⟩\n"
+                "public initialize myRef : IO.Ref Nat ← IO.mkRef 0\n"
+                "public initialize do pure ()\n"
+                "public initialize registerHook foo\n"
+                "macro \"gen\" : command => `(\n"
+                "  public def insideSyntaxQuote : Nat := 1\n"
+                ")\n"
+            )],
+            [
+                "Ns.indentedInNs",
+                "multiAttr",
+                "instNextLine",
+                "instNestedPrio",
+                "instNoSpace",
+                "myRef",
+            ],
+        )
+
+        # End-to-end hub collision test: `«foo»` collides with `foo`, `«a-b»` does NOT collide
+        # with `«a_b»`, `public\ntheorem` collides, `private\ndef` in public section does NOT.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def wf(rel: str, body: str) -> None:
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+
+            wf(
+                "LeanQbe/T/CoreHub.lean",
+                "module\npublic import LeanQbe.T.LeafA\npublic import LeanQbe.T.LeafB\n",
+            )
+            wf(
+                "LeanQbe/T/LeafA.lean",
+                "module\n"
+                "public\n"
+                "theorem dupSplit : True := trivial\n"
+                "public section\n"
+                "private\n"
+                "def notLeaked : Nat := 1\n"
+                "end\n"
+                "namespace «NsG»\n"
+                "public def «guil» : Nat := 1\n"
+                "end «NsG»\n"
+                "public def «a-b» : Nat := 1\n"
+                "public class inductive DupCI : Type where\n"
+                "include x in public def dupInc : Nat := 1\n"
+                "public initialize dupInit : IO.Ref Nat ← IO.mkRef 0\n",
+            )
+            wf(
+                "LeanQbe/T/LeafB.lean",
+                "module\n"
+                "public theorem dupSplit : True := trivial\n"
+                "public def notLeaked : Nat := 2\n"
+                "namespace NsG\n"
+                "public def guil : Nat := 2\n"
+                "end NsG\n"
+                "public def «a_b» : Nat := 2\n"
+                "public def DupCI : Nat := 2\n"
+                "public def dupInc : Nat := 2\n"
+                "public def dupInit : Nat := 2\n",
+            )
+            groups = cf.run_audit(root, modsys=True, m7_allowlist=frozenset())
+            m7_fqns = {v.module for v in {g.leak_id: g for g in groups}["M7"].violations}
+            self.assertEqual(
+                m7_fqns,
+                {"dupSplit", "NsG.guil", "DupCI", "dupInc", "dupInit"},
+            )
+
+        # Live-repo spot checks: BvAigOps.lean standalone `public\ntheorem` decls are extracted.
+        bvaig = dict(
+            extract_public_fqns((REPO_ROOT / "LeanQbe/T/Examples/Cec/BvAigOps.lean").read_text())
+        )
+        self.assertEqual(bvaig.get("LeanQbe.T.Examples.Cec.blastReplicateVec_ok"), 306)
+        self.assertEqual(bvaig.get("LeanQbe.T.Examples.Cec.blastSubBorrow_ok"), 731)
+
+    def test_m7_r210_adversarial_coinductive_anon_inst_and_multiline(self) -> None:
+        """Regression suite for Audit R210-P2-1: `coinductive`, anonymous-instance paren FP,
+        multiline `instance (priority := ...)`, split keyword/name, and indented top-level decls."""
+        from firewall.rules_modsys import extract_public_fqns
+
+        # 1. `coinductive` keyword (including live ITree.lean `Specr.SafeSteps{,IO}`).
+        self.assertEqual(
+            extract_public_fqns(
+                "module\n"
+                "namespace Demo\n"
+                "public coinductive StreamPred : Nat → Prop where\n"
+                "  | step : StreamPred n → StreamPred n\n"
+                "private coinductive PrivStream : Nat → Prop where\n"
+                "end Demo\n"
+            ),
+            [("Demo.StreamPred", 3)],
+        )
+        itree = dict(
+            extract_public_fqns(
+                (REPO_ROOT / "LeanQbe/T/Frontend/MiniRustSpec/Upstream/Specr/ITree.lean").read_text()
+            )
+        )
+        self.assertEqual(itree.get("Specr.SafeSteps"), 313)
+        self.assertEqual(itree.get("Specr.SafeStepsIO"), 332)
+
+        # 2. Anonymous instances with parenthesized type args must NOT be misclassified as named,
+        #    while genuine named instances with binders remain extracted.
+        self.assertEqual(
+            [n for n, _ in extract_public_fqns(
+                "module\n"
+                "public instance Inhabited (List Nat) where\n"
+                "  default := []\n"
+                "public instance Inhabited (List Nat)\n"
+                "  where\n"
+                "  default := []\n"
+                "public instance Inhabited (List Nat) := ⟨[]⟩\n"
+                "public instance namedArg (x : Nat) : Inhabited Nat := ⟨x⟩\n"
+                "public instance namedArgMulti (x : Nat)\n"
+                "  : Inhabited Nat := ⟨x⟩\n"
+                "public instance namedMulti\n"
+                "  : Inhabited Nat := ⟨0⟩\n"
+            )],
+            ["namedArg", "namedArgMulti", "namedMulti"],
+        )
+
+        # 3. Multiline `instance` with `(priority := ...)` on line 2 or split across lines.
+        self.assertEqual(
+            extract_public_fqns(
+                "module\n"
+                "public instance\n"
+                "  (priority := high)\n"
+                "  myInstA : Inhabited Nat := ⟨0⟩\n"
+                "public instance (priority :=\n"
+                "  high)\n"
+                "  myInstB : Inhabited Nat := ⟨0⟩\n"
+                "public instance (priority :=\n"
+                "  high) myInstC : Inhabited Nat := ⟨0⟩\n"
+                "public instance\n"
+                "  (priority :=\n"
+                "    high)\n"
+                "  Inhabited (List Nat) where\n"
+                "  default := []\n"
+            ),
+            [("myInstA", 4), ("myInstB", 7), ("myInstC", 9)],
+        )
+
+        # 4. Split keyword/name and top-level indented decl after `open ... in`, modifier, or attr.
+        self.assertEqual(
+            extract_public_fqns(
+                "module\n"
+                "public theorem\n"
+                "  splitThm : True := trivial\n"
+                "public coinductive\n"
+                "  SplitCoind : Prop where\n"
+                "open Foo in\n"
+                "  public def afterIn : Nat := 1\n"
+                "public\n"
+                "  def afterPub : Nat := 1\n"
+                "@[inline]\n"
+                "  public def afterAttr : Nat := 1\n"
+                "@[simp,\n"
+                "  inline]\n"
+                "  public def afterMultiAttr : Nat := 1\n"
+            ),
+            [
+                ("splitThm", 3),
+                ("SplitCoind", 5),
+                ("afterIn", 7),
+                ("afterPub", 9),
+                ("afterAttr", 11),
+                ("afterMultiAttr", 14),
+            ],
+        )
+
+        # End-to-end hub collision test: anonymous `Inhabited (List Nat) where` across two leaves
+        # does NOT spuriously collide, while coinductive + multiline priority + indented decls DO.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def wf(rel: str, body: str) -> None:
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+
+            wf(
+                "LeanQbe/T/CoreHub.lean",
+                "module\npublic import LeanQbe.T.LeafA\npublic import LeanQbe.T.LeafB\n",
+            )
+            wf(
+                "LeanQbe/T/LeafA.lean",
+                "module\n"
+                "public instance Inhabited (List Nat) where\n"
+                "  default := []\n"
+                "public coinductive DupCoind : Prop where\n"
+                "public instance\n"
+                "  (priority := high)\n"
+                "  dupPrioLine2 : Inhabited Nat := ⟨0⟩\n"
+                "public theorem\n"
+                "  dupSplitThm : True := trivial\n"
+                "open Foo in\n"
+                "  public def dupAfterIn : Nat := 1\n",
+            )
+            wf(
+                "LeanQbe/T/LeafB.lean",
+                "module\n"
+                "public instance Inhabited (List Nat) where\n"
+                "  default := []\n"
+                "public coinductive DupCoind : Prop where\n"
+                "public instance dupPrioLine2 : Inhabited Nat := ⟨1⟩\n"
+                "public theorem dupSplitThm : True := trivial\n"
+                "public def dupAfterIn : Nat := 2\n",
+            )
+            groups = cf.run_audit(root, modsys=True, m7_allowlist=frozenset())
+            m7_fqns = {v.module for v in {g.leak_id: g for g in groups}["M7"].violations}
+            self.assertEqual(
+                m7_fqns,
+                {"DupCoind", "dupPrioLine2", "dupSplitThm", "dupAfterIn"},
+            )
+
     def test_real_repo_m0_modsys_invariants_and_report_only_cli(self) -> None:
         groups = cf.run_audit(
             REPO_ROOT,
@@ -775,7 +1398,7 @@ class TestModsysFirewalls(unittest.TestCase):
             modsys_report_only=True,
         )
         by_id = {g.leak_id: g for g in groups}
-        for mid in ("M1", "M2", "M3", "M4", "M5", "M6"):
+        for mid in ("M1", "M2", "M3", "M4", "M5", "M6", "M7"):
             self.assertIn(mid, by_id)
             self.assertFalse(by_id[mid].report_only, f"{mid} should be strict (report_only=False)")
             self.assertEqual(
@@ -840,18 +1463,7 @@ class TestHintsFirewall(unittest.TestCase):
 
     def test_hints_firewall_gf_shrink_only_and_self_pruning(self) -> None:
         expected_gf = {
-            "LeanQbe/Claims/Arm64/AsmV2.lean",
-            "LeanQbe/Claims/Arm64/Compiler.lean",
-            "LeanQbe/Claims/Arm64/Kernels.lean",
-            "LeanQbe/Claims/Arm64/LcnfRuntime.lean",
-            "LeanQbe/Claims/Arm64/Lrat.lean",
-            "LeanQbe/Claims/Arm64/WasmSfi.lean",
-            "LeanQbe/Claims/X64/AsmV2.lean",
-            "LeanQbe/Claims/X64/Compiler.lean",
-            "LeanQbe/Claims/X64/Kernels.lean",
             "LeanQbe/Claims/X64/LcnfRuntime.lean",
-            "LeanQbe/Claims/X64/Lrat.lean",
-            "LeanQbe/Claims/X64/WasmSfi.lean",
         }
         self.assertEqual(set(cf.H1_CLAIMS_GF), expected_gf)
         cache: dict[str, list[cf.ImportStmt]] = {}

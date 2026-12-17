@@ -255,7 +255,7 @@ private theorem capSeg_tw0_pos_bv {loops : List ProfLoopModel} {segs : List Prof
 private theorem capSeg_ve1_bv {loops : List ProfLoopModel} {segs : List ProfSegModel}
     {rev : ProfRevolveParamsModel} {lp : ProfLoopModel} {l j : Nat} {curS : ProfSegModel}
     (hLpD : loops.getD l default = lp) (hCurD : segs.getD (lp.segStart + j) default = curS)
-    (hx0 : profInI64Range curS.x0) :
+    (hx0 : profProdInI64Range curS.x0) :
     (BitVec.ofInt 64 curS.x0 = 0#64 →
       BitVec.ofNat 64 (profRevVertPrefix (profRevNumStations rev) segs (lp.segStart + j)) =
       BitVec.ofNat 64 (capEnFn loops segs rev l j).v1) ∧
@@ -274,7 +274,7 @@ private theorem capSeg_ve0_bv {loops : List ProfLoopModel} {segs : List ProfSegM
     {rev : ProfRevolveParamsModel} {lp : ProfLoopModel} {l j : Nat} {curS : ProfSegModel}
     (hLpD : loops.getD l default = lp)
     (hChain : curS.x1 = (segs.getD (profLoopNextIdx lp.segStart lp.segCount j) default).x0)
-    (hx1 : profInI64Range curS.x1) :
+    (hx1 : profProdInI64Range curS.x1) :
     (BitVec.ofInt 64 curS.x1 = 0#64 →
       BitVec.ofNat 64 (profRevVertPrefix (profRevNumStations rev) segs
         (profLoopNextIdx lp.segStart lp.segCount j)) =
@@ -1095,7 +1095,7 @@ public theorem brep_prof_revolve_emit_band_seg_wp (Γ : Env)
     · have := h0 (by omega); simp [h1]; split <;> omega
   have hSecN : (BitVec.ofNat 64 nSec).toNat = nSec := bv64_ofNat_toNat_pp (by omega)
   have hfN := bv64_ofNat_toNat_pp hf64; have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-  have h0r : profInI64Range 0 := by unfold profInI64Range; omega
+  have h0r : profProdInI64Range 0 := by unfold profProdInI64Range; omega
   have hMV := (profRevPrefix_mono_pp nSt segs (by omega : sIdx ≤ segs.length)).1
   have hMVN := (profRevPrefix_mono_pp nSt segs (by omega : sNext ≤ segs.length)).1
   have hMA := (profRevPrefix_mono_pp nSt segs (by omega : sIdx ≤ segs.length)).2.1
@@ -1761,7 +1761,7 @@ public theorem brep_prof_revolve_emit_bands_wp (Γ : Env)
     · have := h0 (by omega); simp [h1]; split <;> omega
   have hNLN := bv64_ofNat_toNat_pp hL64; have hNSN := bv64_ofNat_toNat_pp hS64
   have hfN := bv64_ofNat_toNat_pp hf64; have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-  have h0r : profInI64Range 0 := by unfold profInI64Range; omega
+  have h0r : profProdInI64Range 0 := by unfold profProdInI64Range; omega
   have hSecN : (BitVec.ofNat 64 nSec).toNat = nSec := bv64_ofNat_toNat_pp (by omega)
   have lLp := loadVal_sep_right_pp hmEq0 lLpP; have lNL := loadVal_sep_right_pp hmEq0 lNLp
   have lSg := loadVal_sep_right_pp hmEq0 lSgP; have lNS := loadVal_sep_right_pp hmEq0 lNSg

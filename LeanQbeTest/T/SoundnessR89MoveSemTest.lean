@@ -16,6 +16,7 @@ import LeanQbe.T.FastInterp.EntryRo
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.C0TestKit
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
@@ -29,6 +30,7 @@ meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.EntryRo
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # Hourly Audit R89 C++0 `MoveSem` / `ConstRef` / `StdTypes` / `BoringContainers` Regression Suite
@@ -67,50 +69,10 @@ open _root_.Std
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 open LeanQbe.T.Std.Alloc.Src.Slab
+open LeanQbeTest.T.Common.C0TestKit (strHas errHas topoSortFns zeroMemRegion runFlatRoOn
+  assertEqIO runCmdChecked assertNoArchImports)
 
-private def strHas (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def errHas {α : Type} (res : Except String α) (needle : String) : Bool :=
-  match res with
-  | .error msg => strHas msg needle
-  | .ok _ => false
-
--- Architecture-isolation guard: generic frontend soundness test imports 0 X64/Arm64 modules!
-#eval show Lean.CoreM Unit from do
-  let mods := (← Lean.getEnv).allImportedModuleNames
-  let arch := mods.filter fun m =>
-    let s := m.toString
-    s.startsWith "Kraken.X64" || s.startsWith "Kraken.AArch64" ||
-      s.startsWith "LeanQbe.T.Amd64" || s.startsWith "LeanQbe.T.Arm64"
-  if !arch.isEmpty then
-    throwError "SoundnessR89MoveSemTest leaked arch imports: {arch.toList}"
-
-private def topoSortFns : Nat → List Fn → List Fn → List Fn
-  | 0, done, rem => done ++ rem
-  | _, done, [] => done
-  | k + 1, done, rem =>
-    let sigs := done.map Fn.sig
-    let (ready, wait) := rem.partition fun f => f.checkCallsOk sigs ["c0_abort"]
-    if ready.isEmpty then done ++ rem
-    else topoSortFns k (done ++ ready) wait
-
-private def zeroMemRegion (base : BitVec 64) (len : Nat) : Mem 64 :=
-  (List.replicate len (0 : UInt8)).At base
-
-private def runFlatOn (m : LeanQbe.T.Module) (fn : Sym) (argTys retTys : List Ty)
-    (args : Tup Val argTys) (m0 : Mem 64) (fuel : Nat := 800000) :
-    IO (Tup Val retTys × Mem 64) :=
-  match LeanQbe.T.interpModuleRoFullAuto m fuel fn argTys retTys args m0
-      (base := 0x1000_0000#64) with
-  | .ok res m' => pure (res, m')
-  | .ub => throw (IO.userError s!"FlatInterpRo {fn}: ub")
-  | .outOfFuel => throw (IO.userError s!"FlatInterpRo {fn}: outOfFuel")
-  | .exit f _ _ => throw (IO.userError s!"FlatInterpRo {fn}: exit {f}")
-
-private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
-  if got != exp then
-    throw (IO.userError s!"{msg}: got {repr got}, expected {repr exp}")
+#eval assertNoArchImports "SoundnessR89MoveSemTest"
 
 /-! ## 1. Stackalloc-Free Positive Module (`FlatInterp`, `FastInterp.RB64`, & `PrintC` ASan) -/
 
@@ -621,45 +583,45 @@ private def r89FastFullMod : LeanQbe.T.Module :=
   let poolCap : Nat := 65536
   let sc : BitVec 64 := BitVec.ofNat 64 poolCap
   let m0 := zeroMemRegion 0#64 (poolCap + 1024)
-  let ((h, ()), mh0) ← runFlatOn r89FastFullMod "c0_heap_init" [i64, i64] [i64]
+  let ((h, ()), mh0) ← runFlatRoOn r89FastFullMod "c0_heap_init" [i64, i64] [i64]
     (0#64, BitVec.ofNat 64 poolCap, ()) m0
   assertEqIO (h != 0#64) true "r89Fast c0_heap_init"
   let free0 := loadVal mh0 i32 (h + 76#64)
 
-  let ((r02, ()), m1) ← runFlatOn r89FastFullMod "test_r89_p02_span_moves"
+  let ((r02, ()), m1) ← runFlatRoOn r89FastFullMod "test_r89_p02_span_moves"
     [i64, i64, i64, i64, i64, i64, i64, i64] [i32]
     (h, sc, sc + 64#64, sc + 128#64, sc + 192#64, sc + 256#64, sc + 320#64, sc + 384#64, ()) mh0
   assertEqIO r02 140#32 "FlatInterp P0-2 span_moves"
   assertEqIO (loadVal m1 i64 (h + 56#64)) (some 0#64) "P0-2 live_allocs == 0"
 
-  let ((r05, ()), m2) ← runFlatOn r89FastFullMod "test_r89_p05_shadow_self_move"
+  let ((r05, ()), m2) ← runFlatRoOn r89FastFullMod "test_r89_p05_shadow_self_move"
     [i64, i64] [i32] (h, sc, ()) m1
   assertEqIO r05 75#32 "FlatInterp P0-5 shadow_self_move"
   assertEqIO (loadVal m2 i64 (h + 56#64)) (some 0#64) "P0-5 live_allocs == 0"
 
-  let ((r06, ()), m3) ← runFlatOn r89FastFullMod "test_r89_p06_const_array_reads"
+  let ((r06, ()), m3) ← runFlatRoOn r89FastFullMod "test_r89_p06_const_array_reads"
     [i64, i64] [i32] (h, sc + 448#64, ()) m2
   assertEqIO r06 45#32 "FlatInterp P0-6 const_array_reads"
   assertEqIO (loadVal m3 i64 (h + 56#64)) (some 0#64) "P0-6 live_allocs == 0"
 
-  let ((r08, ()), m4) ← runFlatOn r89FastFullMod "test_r89_p08_sroa_const_ref_ok"
+  let ((r08, ()), m4) ← runFlatRoOn r89FastFullMod "test_r89_p08_sroa_const_ref_ok"
     [i64, i64] [i32] (sc + 384#64, sc + 400#64, ()) m3
   assertEqIO r08 50#32 "FlatInterp P0-8 sroa_const_ref_ok"
 
-  let ((r15, ()), m5) ← runFlatOn r89FastFullMod "test_r89_p15_discarded_raii"
+  let ((r15, ()), m5) ← runFlatRoOn r89FastFullMod "test_r89_p15_discarded_raii"
     [i64, i64] [i32] (h, sc + 512#64, ()) m4
   assertEqIO r15 60#32 "FlatInterp P1-5 discarded_raii"
   assertEqIO (loadVal m5 i64 (h + 56#64)) (some 0#64) "P1-5 live_allocs == 0"
 
-  let ((r16, ()), m6) ← runFlatOn r89FastFullMod "test_r89_p16_prval_field_move"
+  let ((r16, ()), m6) ← runFlatRoOn r89FastFullMod "test_r89_p16_prval_field_move"
     [i64, i64] [i32] (h, sc + 384#64, ()) m5
   assertEqIO r16 49#32 "FlatInterp P1-6 prval_field_move"
   assertEqIO (loadVal m6 i64 (h + 56#64)) (some 0#64) "P1-6 live_allocs == 0"
 
-  let ((r25, ()), m7) ← runFlatOn r89FastFullMod "test_r89_p25_deref_this_ctor"
+  let ((r25, ()), m7) ← runFlatRoOn r89FastFullMod "test_r89_p25_deref_this_ctor"
     [i64, i64] [i32] (sc + 384#64, sc + 392#64, ()) m6
   assertEqIO r25 37#32 "FlatInterp P2-5 deref_this_ctor"
-  let ((r181, ()), m8) ← runFlatOn r89FastFullMod "test_c181_opt_exp_move_tag_clear"
+  let ((r181, ()), m8) ← runFlatRoOn r89FastFullMod "test_c181_opt_exp_move_tag_clear"
     [i64] [i32] (sc + 600#64, ()) m7
   assertEqIO r181 93#32 "FlatInterp C181 opt_exp_move_tag_clear"
   assertEqIO (loadVal m8 i64 (h + 56#64)) (some 0#64) "r89Fast live_allocs == 0"
@@ -1091,34 +1053,34 @@ private def r89StackFullMod : LeanQbe.T.Module :=
   let poolCap : Nat := 65536
   let sc : BitVec 64 := BitVec.ofNat 64 poolCap
   let m0 := zeroMemRegion 0#64 (poolCap + 1024)
-  let ((h, ()), mh0) ← runFlatOn r89StackFullMod "c0_heap_init" [i64, i64] [i64]
+  let ((h, ()), mh0) ← runFlatRoOn r89StackFullMod "c0_heap_init" [i64, i64] [i64]
     (0#64, BitVec.ofNat 64 poolCap, ()) m0
   assertEqIO (h != 0#64) true "r89Stack c0_heap_init"
   let free0 := loadVal mh0 i32 (h + 76#64)
 
-  let ((r01, ()), m1) ← runFlatOn r89StackFullMod "test_r89_p01_fnref_moves"
+  let ((r01, ()), m1) ← runFlatRoOn r89StackFullMod "test_r89_p01_fnref_moves"
     [i64, i64, i64, i64] [i32] (h, sc + 64#64, sc + 128#64, sc + 300#64, ()) mh0
   assertEqIO r01 100#32 "FlatInterp P0-1 fnref_moves"
   assertEqIO (loadVal m1 i64 (h + 56#64)) (some 0#64) "P0-1 live_allocs == 0"
 
-  let ((r06m, ()), m1b) ← runFlatOn r89StackFullMod "test_r89_p06_const_member_arr"
+  let ((r06m, ()), m1b) ← runFlatRoOn r89StackFullMod "test_r89_p06_const_member_arr"
     [i64] [i32] (h, ()) m1
   assertEqIO r06m 30#32 "FlatInterp P0-6 const_member_arr"
   assertEqIO (loadVal m1b i64 (h + 56#64)) (some 0#64) "P0-6m live_allocs == 0"
 
-  let ((r05m, ()), m2) ← runFlatOn r89StackFullMod "test_r89_p05_memonly_shadow"
+  let ((r05m, ()), m2) ← runFlatRoOn r89StackFullMod "test_r89_p05_memonly_shadow"
     [i64] [i32] (sc, ()) m1b
   assertEqIO r05m 51#32 "FlatInterp P0-5 memonly_shadow"
 
-  let ((r07, ()), m3) ← runFlatOn r89StackFullMod "test_r89_p07_inlined_ctor_self_alias"
+  let ((r07, ()), m3) ← runFlatRoOn r89StackFullMod "test_r89_p07_inlined_ctor_self_alias"
     [i64, i64, i64] [i32] (h, sc, sc + 192#64, ()) m2
   assertEqIO r07 90#32 "FlatInterp P0-7 inlined_ctor_self_alias"
   assertEqIO (loadVal m3 i64 (h + 56#64)) (some 0#64) "P0-7 live_allocs == 0"
 
-  let ((r09, ()), m4) ← runFlatOn r89StackFullMod "test_r89_p09_nrvo_addrtaken"
+  let ((r09, ()), m4) ← runFlatRoOn r89StackFullMod "test_r89_p09_nrvo_addrtaken"
     [i64, i64] [i32] (h, sc + 256#64, ()) m3
   assertEqIO r09 141#32 "FlatInterp P0-9 nrvo_addrtaken"
-  let ((r132, ()), m5) ← runFlatOn r89StackFullMod "test_r132_this_and_deep_ptr"
+  let ((r132, ()), m5) ← runFlatRoOn r89StackFullMod "test_r132_this_and_deep_ptr"
     [i64] [i32] (h, ()) m4
   assertEqIO r132 229#32 "FlatInterp R132 this_and_deep_ptr"
   assertEqIO (loadVal m5 i64 (h + 56#64)) (some 0#64) "r89Stack live_allocs == 0"
@@ -1126,12 +1088,6 @@ private def r89StackFullMod : LeanQbe.T.Module :=
   assertEqIO (loadVal m5 i32 (h + 76#64)) free0 "r89Stack free_pages restored"
 
 -- 2.2 `PrintC` C99 + `gcc -std=c99 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined`
-private def runCmdChecked (exe : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd := exe, args := args }
-  if out.exitCode != 0 then
-    throw (IO.userError s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
-  pure out.stdout
-
 private def r89AsanDriver : String :=
   "#include <stdio.h>\n" ++
   "#include <stdlib.h>\n" ++

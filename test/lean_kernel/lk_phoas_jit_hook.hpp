@@ -87,10 +87,17 @@ static uint64_t lk_fk_qbe3wp_worker(
     LkPhoasJitCode code{};
     LkPhoasJit3BufResult r{};
     char err[256] = {0};
-    __atomic_fetch_add(&g_qbe3wp_active, 1u, __ATOMIC_RELEASE);
+    LkMutexLock q3_exec_lk(&g_qbe3wp_exec_mtx);
+    {
+      LkMutexLock pm(&g_pool_mgr_mtx);
+      __atomic_fetch_add(&g_qbe3wp_active, 1u, __ATOMIC_RELEASE);
+      pthread_cond_broadcast(&g_pool_avail_cv);
+    }
+    t_qbe3wp_active++;
     lean_object* lres = lk_phoas_jit_eval_qbe3wp_expr(
         actx->upstream_env, 1, lm.m_obj, lf.m_obj, lb0.m_obj, lb1.m_obj, lb2.m_obj, lhwp.m_obj,
         &code, &r, err, sizeof(err));
+    t_qbe3wp_active--;
     __atomic_fetch_sub(&g_qbe3wp_active, 1u, __ATOMIC_ACQ_REL);
     if (lres) {
       res_c0 = lk_fk_import_obj(rt, (uint64_t)(uintptr_t)lres);

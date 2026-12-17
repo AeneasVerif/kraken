@@ -33,8 +33,8 @@ public import LeanQbe.T.Frontend.C0.Cpp.InlineAttr
 public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrep
 public import LeanQbe.T.Frontend.C0.Cpp.MultiTuMerge
 import LeanQbe.T.Frontend.C0.Cpp.AstMap
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+public import Std.Data.HashMap.Basic
+import Std.Data.HashSet.Basic
 
 /-!
 # Full 7-Pass C++0 → C0 Lowering Pipeline (`Cpp.Lower`)

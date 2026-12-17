@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa1Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.HeadRules
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Definition.RegBounds
 
 /-!
 # Helpers for `kissat_def_kitten_analyze` — Part 1 (`Proofs.Definition.Fa1AnalyzeHelpers`)
@@ -44,15 +45,6 @@ open LeanQbe.T.Examples.Kissat.Ref
 private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
 private theorem n_lt_d {a b c : Nat} (h : a < b) (hd : decide (b ≤ c) = true) : a < c :=
   Nat.lt_of_lt_of_le h (d_true hd)
-private theorem n_ne_lt_d {a b c : Nat} (h : a < b) (hd : decide (b ≤ c) = true) : a ≠ c :=
-  Nat.ne_of_lt (n_lt_d h hd)
-private theorem n_ne_gt_d {a b c : Nat} (h : b ≤ c) (hd : decide (a < b) = true) : c ≠ a :=
-  Nat.ne_of_gt (Nat.lt_of_lt_of_le (d_true hd) h)
-private theorem n_eq_of_lt_succ {a b : Nat} (h1 : a < b + 1) (h2 : ¬ a < b) : a = b :=
-  Nat.le_antisymm (Nat.le_of_lt_succ h1) (Nat.le_of_not_lt h2)
-private theorem n_div2_lt {l n : Nat} (h : l < 2 * n) : l / 2 < n :=
-  Nat.div_lt_of_lt_mul (Nat.mul_comm 2 n ▸ h)
-private theorem n_mul2_le {a b : Nat} (h : a ≤ b) : 2 * a ≤ 2 * b := Nat.mul_le_mul_left 2 h
 private theorem n_sub_succ_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a :=
   Nat.sub_lt_sub_left h (Nat.lt_succ_self a)
 private theorem n_eq_mul2_or (l : Nat) : l = 2 * (l / 2) ∨ l = 2 * (l / 2) + 1 := by
@@ -60,67 +52,8 @@ private theorem n_eq_mul2_or (l : Nat) : l = 2 * (l / 2) ∨ l = 2 * (l / 2) + 1
   rcases Nat.mod_two_eq_zero_or_one l with hm | hm <;> rw [hm] at hd
   · exact Or.inl (hd.trans (Nat.add_zero _))
   · exact Or.inr hd
-private theorem n_lt_u32 {a len : Nat} (ha : a < len) (hl : len < 2 ^ 30) : a < 2 ^ 32 :=
-  Nat.lt_trans ha (Nat.lt_trans hl (d_true (p := 2 ^ 30 < 2 ^ 32) rfl))
-private theorem n_succ_lt_u32 (c : Nat) {a mv : Nat} (ha : a < c * mv) (hmv : mv ≤ 8192)
-    (hc : decide (c * 8192 < 2 ^ 32) = true) : a + 1 < 2 ^ 32 :=
-  Nat.lt_of_le_of_lt (Nat.succ_le_of_lt (Nat.lt_of_lt_of_le ha (Nat.mul_le_mul_left c hmv)))
-    (d_true hc)
-private theorem k_mul1 {a b : Nat} (h : a < b) : a < 1 * b := (Nat.one_mul b).symm ▸ h
-private theorem k_hdr_lt {i mv acap len : Nat} (hfit : 4224 + 47 * mv + acap ≤ len)
-    (hi : decide (i < 4224) = true) : i < len :=
-  Nat.lt_of_lt_of_le (d_true hi)
-    (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans (Nat.le_add_right _ _) hfit))
-private theorem k_hdr_lt_kbase {i a : Nat} (hi : i < 4224) : i < 4224 + a :=
-  Nat.lt_of_lt_of_le hi (Nat.le_add_right _ _)
-private theorem k_hdr_ne_reg {i a b : Nat} (hi : i < 4224) : i ≠ 4224 + a + b :=
-  Nat.ne_of_lt (Nat.lt_of_lt_of_le hi (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)))
-private theorem k_hdr_ne_add {i a b : Nat} (hi : decide (i < 4224) = true) : 4224 + a + b ≠ i :=
-  (k_hdr_ne_reg (d_true hi)).symm
 private theorem k_hdr_ne_base {i a : Nat} (hi : decide (i < 4224) = true) : 4224 + a ≠ i :=
   n_ne_gt_d (Nat.le_add_right 4224 a) hi
-private theorem k_base_le_base (k1 k2 : Nat) {mv : Nat} (hk : decide (k1 ≤ k2) = true) :
-    4224 + k1 * mv ≤ 4224 + k2 * mv :=
-  Nat.add_le_add_left (Nat.mul_le_mul_right mv (d_true hk)) 4224
-private theorem k_reg_ge_base (k1 k2 : Nat) {mv x : Nat} (hk : decide (k1 ≤ k2) = true) :
-    4224 + k1 * mv ≤ 4224 + k2 * mv + x :=
-  Nat.le_trans (k_base_le_base k1 k2 hk) (Nat.le_add_right _ _)
-private theorem k_reg_lt_base (k1 c1 k2 : Nat) {mv x : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k1 * mv + x < 4224 + k2 * mv := by
-  have h1 : (k1 + c1) * mv ≤ k2 * mv := Nat.mul_le_mul_right mv (d_true hk)
-  rw [Nat.add_mul] at h1
-  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hx _)
-    (Nat.add_assoc 4224 (k1 * mv) (c1 * mv) ▸ Nat.add_le_add_left h1 4224)
-private theorem k_reg_lt_reg (k1 c1 k2 : Nat) {mv x y : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k1 * mv + x < 4224 + k2 * mv + y :=
-  Nat.lt_of_lt_of_le (k_reg_lt_base k1 c1 k2 hx hk) (Nat.le_add_right _ _)
-private theorem k_reg_lt_len (k c : Nat) {mv x acap len : Nat} (hx : x < c * mv)
-    (hfit : 4224 + 47 * mv + acap ≤ len) (hk : decide (k + c ≤ 47) = true) :
-    4224 + k * mv + x < len := Nat.lt_of_lt_of_le (k_reg_lt_reg k c 47 hx hk) hfit
-private theorem k_reg_ne_lo (k1 c1 k2 : Nat) {mv x y : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k1 * mv + x ≠ 4224 + k2 * mv + y :=
-  Nat.ne_of_lt (k_reg_lt_reg k1 c1 k2 hx hk)
-private theorem k_reg_ne_hi (k1 c1 k2 : Nat) {mv x y : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k2 * mv + y ≠ 4224 + k1 * mv + x :=
-  (k_reg_ne_lo k1 c1 k2 hx hk).symm
-private theorem k_reg0_lt_base (k2 : Nat) {mv x : Nat} (hx : x < mv)
-    (hk : decide (1 ≤ k2) = true) : 4224 + x < 4224 + k2 * mv := by
-  have h1 := k_reg_lt_base 0 1 k2 (k_mul1 hx) hk; rwa [Nat.zero_mul, Nat.add_zero] at h1
-private theorem k_reg1_lt_base (k2 : Nat) {mv x : Nat} (hx : x < mv)
-    (hk : decide (2 ≤ k2) = true) : 4224 + mv + x < 4224 + k2 * mv := by
-  have h1 := k_reg_lt_base 1 1 k2 (k_mul1 hx) hk; rwa [Nat.one_mul] at h1
-private theorem k_reg_same_ne {a x y : Nat} (h : x ≠ y) : a + x ≠ a + y :=
-  fun heq => h (Nat.add_left_cancel heq)
-private theorem k_ar_lt_len {mv x acap len : Nat} (hx : x < acap)
-    (hfit : 4224 + 47 * mv + acap ≤ len) : 4224 + 47 * mv + x < len :=
-  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hx _) hfit
-private theorem k_ar2_lt_len {mv x y acap len : Nat} (hxy : x + y < acap)
-    (hfit : 4224 + 47 * mv + acap ≤ len) : 4224 + 47 * mv + x + y < len :=
-  Nat.add_assoc (4224 + 47 * mv) x y ▸ k_ar_lt_len hxy hfit
-private theorem k_ar3_lt_len {mv x y z acap len : Nat} (hxyz : x + y + z < acap)
-    (hfit : 4224 + 47 * mv + acap ≤ len) : 4224 + 47 * mv + x + y + z < len := by
-  rw [Nat.add_assoc (4224 + 47 * mv) x y, Nat.add_assoc (4224 + 47 * mv) (x + y) z]
-  exact k_ar_lt_len hxyz hfit
 private theorem dk6_off_add_lt_of_end {scr : List (BitVec 32)} {cid off k : Nat}
     (hend : dk6End scr cid ≤ off) (hk : k < dk6Sz scr cid) : dk6Off scr cid + k < off := by
   unfold dk6End at hend; split at hend

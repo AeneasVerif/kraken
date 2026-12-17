@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.HeadRules
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Definition.RegBounds
 
 /-!
 # FrameCalc WP Proof of `kissat_def_kitten_analyze_clause`
@@ -37,31 +38,12 @@ open LeanQbe.T.Examples.Kissat.Src.Definition
 
 /-! ## 0. Pure `Nat` & Scratch-Region Micro-Kit -/
 
-private theorem n_eq_of_lt_succ {a b : Nat} (h1 : a < b + 1) (h2 : ¬ a < b) : a = b :=
-  Nat.le_antisymm (Nat.le_of_lt_succ h1) (Nat.le_of_not_lt h2)
-private theorem n_lt_of_lt_succ_ne {a b : Nat} (h1 : a < b + 1) (h2 : a ≠ b) : a < b :=
-  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h1) h2
-private theorem n_div2_lt {l n : Nat} (h : l < 2 * n) : l / 2 < n :=
-  Nat.div_lt_of_lt_mul (Nat.mul_comm 2 n ▸ h)
-private theorem n_mul2_le {a b : Nat} (h : a ≤ b) : 2 * a ≤ 2 * b := Nat.mul_le_mul_left 2 h
-private theorem n_mul1 {a b : Nat} (h : a < b) : a < 1 * b := (Nat.one_mul b).symm ▸ h
 private theorem n_lt_mul2_of_div2_lt {l n : Nat} (h : l / 2 < n) : l < 2 * n := by
   have h1 := Nat.add_lt_add_left (Nat.mod_lt l Nat.zero_lt_two) (2 * (l / 2))
   rw [Nat.div_add_mod] at h1
   have h2 : 2 * (l / 2 + 1) ≤ 2 * n := n_mul2_le h
   rw [Nat.mul_add, Nat.mul_one] at h2
   exact Nat.lt_of_lt_of_le h1 h2
-private theorem n_eq_or_xor1 {a b : Nat} (h : a / 2 = b / 2) : a = b ∨ a = b ^^^ 1 := by
-  have ha := (Nat.div_add_mod a 2).symm; have hb := (Nat.div_add_mod b 2).symm
-  have hx := fa1_nat_xor1_eq b; rw [h] at ha; generalize b / 2 = q at ha hb
-  rcases Nat.mod_two_eq_zero_or_one a with hma | hma <;>
-    rcases Nat.mod_two_eq_zero_or_one b with hmb | hmb
-  · exact Or.inl (by rw [ha, hma, ← hmb, ← hb])
-  · exact Or.inr (by rw [hmb] at hb; rw [hx, hmb, hb, ha, hma, Nat.add_zero,
-      show 2 * 1 = 2 from rfl, Nat.add_assoc, show 1 + 1 = 2 from rfl, Nat.add_sub_cancel])
-  · exact Or.inr (by rw [hmb] at hb; rw [hx, hmb, hb, ha, hma, show 2 * 0 = 0 from rfl,
-      Nat.sub_zero, Nat.add_zero])
-  · exact Or.inl (by rw [ha, hma, ← hmb, ← hb])
 private theorem n_add1_u32 {x b : Nat} (hx : x ≤ b) (hb : decide (b + 1 < 2 ^ 32) = true) :
     x + 1 < 2 ^ 32 := Nat.lt_of_le_of_lt (Nat.add_le_add_right hx 1) (of_decide_eq_true hb)
 private theorem n_add1_lt_u32 {x b : Nat} (hx : x < b) (hb : decide (b < 2 ^ 32) = true) :
@@ -70,43 +52,9 @@ private theorem n_mul2_u32 {mv : Nat} (h : mv ≤ 8192) : 2 * mv < 2 ^ 32 :=
   Nat.lt_of_le_of_lt (n_mul2_le h) (by decide)
 private theorem n_mul2_add1_u32 {mv : Nat} (h : mv ≤ 8192) : 2 * mv + 1 < 2 ^ 32 :=
   Nat.lt_of_le_of_lt (Nat.add_le_add_right (n_mul2_le h) 1) (by decide)
-private theorem k_hdr_lt {i mv acap len : Nat} (hfit : 4224 + 47 * mv + acap ≤ len)
-    (hi : decide (i < 4224) = true) : i < len :=
-  Nat.lt_of_lt_of_le (of_decide_eq_true hi)
-    (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans (Nat.le_add_right _ _) hfit))
-private theorem k_hdr_ne_reg {i a b : Nat} (hi : decide (i < 4224) = true) : i ≠ 4224 + a + b :=
-  Nat.ne_of_lt (Nat.lt_of_lt_of_le (of_decide_eq_true hi)
-    (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)))
-private theorem k_reg_lt_base (k1 c1 k2 : Nat) {mv x : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k1 * mv + x < 4224 + k2 * mv := by
-  have h1 : (k1 + c1) * mv ≤ k2 * mv := Nat.mul_le_mul_right mv (of_decide_eq_true hk)
-  rw [Nat.add_mul] at h1
-  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hx _)
-    (Nat.add_assoc 4224 (k1 * mv) (c1 * mv) ▸ Nat.add_le_add_left h1 4224)
-private theorem k_reg_lt_reg (k1 c1 k2 : Nat) {mv x y : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k1 * mv + x < 4224 + k2 * mv + y :=
-  Nat.lt_of_lt_of_le (k_reg_lt_base k1 c1 k2 hx hk) (Nat.le_add_right _ _)
-private theorem k_reg_ge_base (k1 k2 : Nat) {mv x : Nat} (hk : decide (k1 ≤ k2) = true) :
-    4224 + k1 * mv ≤ 4224 + k2 * mv + x :=
-  Nat.le_trans (Nat.add_le_add_left (Nat.mul_le_mul_right mv (of_decide_eq_true hk)) 4224)
-    (Nat.le_add_right _ _)
-private theorem k_reg_lt_len (k c : Nat) {mv x acap len : Nat} (hx : x < c * mv)
-    (hfit : 4224 + 47 * mv + acap ≤ len) (hk : decide (k + c ≤ 47) = true) :
-    4224 + k * mv + x < len := Nat.lt_of_lt_of_le (k_reg_lt_reg k c 47 hx hk) hfit
 private theorem k_reg0_lt_len {mv x acap len : Nat} (hx : x < mv)
     (hfit : 4224 + 47 * mv + acap ≤ len) : 4224 + x < len := by
-  have h := k_reg_lt_len 0 1 (n_mul1 hx) hfit rfl; rwa [Nat.zero_mul, Nat.add_zero] at h
-private theorem k_ar_lt_len {mv x acap len : Nat} (hx : x < acap)
-    (hfit : 4224 + 47 * mv + acap ≤ len) : 4224 + 47 * mv + x < len :=
-  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hx _) hfit
-private theorem k_reg_ne_lo (k1 c1 k2 : Nat) {mv x y : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k1 * mv + x ≠ 4224 + k2 * mv + y :=
-  Nat.ne_of_lt (k_reg_lt_reg k1 c1 k2 hx hk)
-private theorem k_reg_ne_hi (k1 c1 k2 : Nat) {mv x y : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k2 * mv + y ≠ 4224 + k1 * mv + x :=
-  (k_reg_ne_lo k1 c1 k2 hx hk).symm
-private theorem k_reg_same_ne {a x y : Nat} (h : x ≠ y) : a + x ≠ a + y :=
-  fun heq => h (Nat.add_left_cancel heq)
+  have h := k_reg_lt_len 0 1 (k_mul1 hx) hfit rfl; rwa [Nat.zero_mul, Nat.add_zero] at h
 private theorem dk6_off_add_lt_of_end {scr : List (BitVec 32)} {cid off k : Nat}
     (hend : dk6End scr cid ≤ off) (hk : k < dk6Sz scr cid) : dk6Off scr cid + k < off := by
   unfold dk6End at hend; split at hend
@@ -201,8 +149,8 @@ private theorem anaClKeep_reg (k c : Nat) {scr0 scr : List (BitVec 32)} {mv x ac
     scr[4224 + k * mv + x]? = scr0[4224 + k * mv + x]? := by
   obtain ⟨ha, hb, h47⟩ := of_decide_eq_true hc
   exact hk.pres _ (k_reg_lt_len k c hx hfit (decide_eq_true h47))
-    (k_hdr_ne_reg rfl).symm (k_hdr_ne_reg rfl).symm
-    (k_hdr_ne_reg rfl).symm (k_hdr_ne_reg rfl).symm
+    (k_hdr_ne_reg_d rfl).symm (k_hdr_ne_reg_d rfl).symm
+    (k_hdr_ne_reg_d rfl).symm (k_hdr_ne_reg_d rfl).symm
     (ha.elim (fun h => Or.inl (k_reg_lt_base k c 6 hx (decide_eq_true h)))
              (fun h => Or.inr (k_reg_ge_base 9 k (decide_eq_true h))))
     (hb.elim (fun h => Or.inl (k_reg_lt_base k c 43 hx (decide_eq_true h)))
@@ -210,16 +158,16 @@ private theorem anaClKeep_reg (k c : Nat) {scr0 scr : List (BitVec 32)} {mv x ac
 private theorem anaClKeep_reg0 {scr0 scr : List (BitVec 32)} {mv x acap : Nat}
     (hk : AnaClKeep scr0 mv scr) (hx : x < mv) (hfit : 4224 + 47 * mv + acap ≤ scr0.length) :
     scr[4224 + x]? = scr0[4224 + x]? := by
-  have h := anaClKeep_reg 0 1 hk (n_mul1 hx) hfit rfl; rwa [Nat.zero_mul, Nat.add_zero] at h
+  have h := anaClKeep_reg 0 1 hk (k_mul1 hx) hfit rfl; rwa [Nat.zero_mul, Nat.add_zero] at h
 private theorem anaClKeep_reg1 {scr0 scr : List (BitVec 32)} {mv x acap : Nat}
     (hk : AnaClKeep scr0 mv scr) (hx : x < mv) (hfit : 4224 + 47 * mv + acap ≤ scr0.length) :
     scr[4224 + mv + x]? = scr0[4224 + mv + x]? := by
-  have h := anaClKeep_reg 1 1 hk (n_mul1 hx) hfit rfl; rwa [Nat.one_mul] at h
+  have h := anaClKeep_reg 1 1 hk (k_mul1 hx) hfit rfl; rwa [Nat.one_mul] at h
 private theorem anaClKeep_ar {scr0 scr : List (BitVec 32)} {mv x acap : Nat}
     (hk : AnaClKeep scr0 mv scr) (hx : x < acap) (hfit : 4224 + 47 * mv + acap ≤ scr0.length) :
     scr[4224 + 47 * mv + x]? = scr0[4224 + 47 * mv + x]? :=
-  hk.pres _ (k_ar_lt_len hx hfit) (k_hdr_ne_reg rfl).symm (k_hdr_ne_reg rfl).symm
-    (k_hdr_ne_reg rfl).symm (k_hdr_ne_reg rfl).symm
+  hk.pres _ (k_ar_lt_len hx hfit) (k_hdr_ne_reg_d rfl).symm (k_hdr_ne_reg_d rfl).symm
+    (k_hdr_ne_reg_d rfl).symm (k_hdr_ne_reg_d rfl).symm
     (Or.inr (k_reg_ge_base 9 47 rfl)) (Or.inr (k_reg_ge_base 45 47 rfl))
 private theorem anaClKeep_set {scr0 scra : List (BitVec 32)} {mv idx : Nat} {v : BitVec 32}
     (hk : AnaClKeep scr0 mv scra)
@@ -321,7 +269,7 @@ private theorem anaClKeep_base_congr {scr0 scr : List (BitVec 32)} {mv : BitVec 
       (fun i hi => by
         rw [hmv_eq]
         exact anaClKeep_reg 5 1 hk
-          (n_mul1 (Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le hi hte_le) hnv_le)) hfit rfl)
+          (k_mul1 (Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le hi hte_le) hnv_le)) hfit rfl)
       (fun l hl => by
         rw [hmv_eq]
         exact anaClKeep_reg 9 2 hk (Nat.lt_of_lt_of_le hl (n_mul2_le hnv_le)) hfit rfl)
@@ -375,10 +323,10 @@ private theorem anaCl_nana_lt_nv {scr scrl : List (BitVec 32)} {mv nv : BitVec 3
       have h0 := hanal.2.2.2.2.2.2.2.2.2.1 a b hab hb; rw [hmv_l, hmv_eq] at h0
       have hna_le := hanal.2.2.2.2.2.2.1; rw [hnv_l, hnv_eq] at hna_le
       have ha_el : 4224 + 7 * mv.toNat + a < scrl.length :=
-        k_reg_lt_len 7 1 (n_mul1 (Nat.lt_of_lt_of_le (Nat.lt_trans hab hb)
+        k_reg_lt_len 7 1 (k_mul1 (Nat.lt_of_lt_of_le (Nat.lt_trans hab hb)
           (Nat.le_trans hna_le hnv_le))) (hll ▸ hfit) rfl
       have hb_el : 4224 + 7 * mv.toNat + b < scrl.length :=
-        k_reg_lt_len 7 1 (n_mul1 (Nat.lt_of_lt_of_le hb
+        k_reg_lt_len 7 1 (k_mul1 (Nat.lt_of_lt_of_le hb
           (Nat.le_trans hna_le hnv_le))) (hll ▸ hfit) rfl
       rw [List.getElem?_eq_getElem ha_el, List.getElem?_eq_getElem hb_el,
         Option.getD_some, Option.getD_some] at heq
@@ -433,9 +381,9 @@ private theorem anaCl_anaInv_of_lo43 {scr0 scr1 : List (BitVec 32)} {mv : BitVec
       (of_decide_eq_true hi).2
   have hlo_reg : ∀ k c x, x < c * mv.toNat → decide (k + c ≤ 43) = true →
       scr1[4224 + k * mv.toNat + x]? = scr0[4224 + k * mv.toNat + x]? := fun k c x hx hc =>
-    hlo _ (k_reg_lt_base k c 43 hx hc) (k_hdr_ne_reg rfl).symm
+    hlo _ (k_reg_lt_base k c 43 hx hc) (k_hdr_ne_reg_d rfl).symm
   have hlo_0 : ∀ x < mv.toNat, scr1[4224 + x]? = scr0[4224 + x]? := fun x hx => by
-    have h := hlo_reg 0 1 x (n_mul1 hx) rfl; rwa [Nat.zero_mul, Nat.add_zero] at h
+    have h := hlo_reg 0 1 x (k_mul1 hx) rfl; rwa [Nat.zero_mul, Nat.add_zero] at h
   have hmv1 := hlo_hdr fkhMaxV rfl; have hnv1 := hlo_hdr fkhNv rfl
   have hnc1 := hlo_hdr fkhNc rfl; have hlvl1 := hlo_hdr fkhLvl rfl
   have hte1 := hlo_hdr fkhTrlEnd rfl; have hnana1 := hlo_hdr fkhNana rfl
@@ -444,10 +392,10 @@ private theorem anaCl_anaInv_of_lo43 {scr0 scr1 : List (BitVec 32)} {mv : BitVec
     have h := hcl1.1; rwa [hnv1, hmv1, hmv_eq] at h
   have hfl1 : ∀ v < (scr0[fkhNv]?.getD 0#32).toNat,
       scr1[4224 + 6 * mv.toNat + v]? = scr0[4224 + 6 * mv.toNat + v]? := fun v hv =>
-    hlo_reg 6 1 v (n_mul1 (Nat.lt_of_lt_of_le hv hnv_le)) rfl
+    hlo_reg 6 1 v (k_mul1 (Nat.lt_of_lt_of_le hv hnv_le)) rfl
   have hana_arr : ∀ ai < (scr0[fkhNana]?.getD 0#32).toNat,
       scr1[4224 + 7 * mv.toNat + ai]? = scr0[4224 + 7 * mv.toNat + ai]? := fun ai hai =>
-    hlo_reg 7 1 ai (n_mul1 (Nat.lt_of_lt_of_le hai (Nat.le_trans hana.2.2.2.2.2.2.1 hnv_le))) rfl
+    hlo_reg 7 1 ai (k_mul1 (Nat.lt_of_lt_of_le hai (Nat.le_trans hana.2.2.2.2.2.2.1 hnv_le))) rfl
   refine ⟨hcl1, hu1, hw1, htr1, by rw [hlvl1]; exact hana.2.2.2.2.1,
     by rw [hte1]; exact hana.2.2.2.2.2.1, by rw [hnana1, hnv1]; exact hana.2.2.2.2.2.2.1,
     by rw [hnkl1]; exact hana.2.2.2.2.2.2.2.1, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -467,18 +415,18 @@ private theorem anaCl_anaInv_of_lo43 {scr0 scr1 : List (BitVec 32)} {mv : BitVec
     have h0 := hana.2.2.2.2.2.2.2.2.2.2.2.2.1 hnkl_le; rw [hmv_eq] at h0 hnkl_le
     refine ⟨fun k hk1 hk2 => ?_, fun v hv hfl hlvl l hlv hval => ?_⟩
     · rw [hnkl1] at hk2; rw [hmv1, hmv_eq, hnv1, hlvl1, hte1,
-        hlo_reg 8 1 k (n_mul1 (Nat.lt_of_lt_of_le hk2 hnkl_le)) rfl]
+        hlo_reg 8 1 k (k_mul1 (Nat.lt_of_lt_of_le hk2 hnkl_le)) rfl]
       obtain ⟨hl1, hl2, j, hj, hjeq⟩ := h0.1 k hk1 hk2
       exact ⟨hl1, by rwa [hlo_0 _ (Nat.lt_of_lt_of_le (n_div2_lt hl1) hnv_le)], j, hj,
         by rwa [hlo_reg 5 1 j
-          (n_mul1 (Nat.lt_of_lt_of_le hj (Nat.le_trans hana.2.2.2.1.1 hnv_le))) rfl]⟩
+          (k_mul1 (Nat.lt_of_lt_of_le hj (Nat.le_trans hana.2.2.2.1.1 hnv_le))) rfl]⟩
     · rw [hnv1] at hv; rw [hmv1, hmv_eq, hfl1 v hv] at hfl
       rw [hlvl1, hlo_0 v (Nat.lt_of_lt_of_le hv hnv_le)] at hlvl
       rw [hmv1, hmv_eq, hlo_reg 9 2 l
         (Nat.lt_of_lt_of_le (n_lt_mul2_of_div2_lt (hlv.symm ▸ hv)) (n_mul2_le hnv_le)) rfl] at hval
       obtain ⟨k, hk1, hk2, hkeq⟩ := h0.2 v hv hfl hlvl l hlv hval
       exact ⟨k, hk1, by rw [hnkl1]; exact hk2,
-        by rw [hmv1, hmv_eq, hlo_reg 8 1 k (n_mul1 (Nat.lt_of_lt_of_le hk2 hnkl_le)) rfl]
+        by rw [hmv1, hmv_eq, hlo_reg 8 1 k (k_mul1 (Nat.lt_of_lt_of_le hk2 hnkl_le)) rfl]
            exact hkeq⟩
   · rw [hopen1]; refine hana.2.2.2.2.2.2.2.2.2.2.2.2.2.trans (filter_range_eq_of_eq fun j hj => ?_)
     have hj_te : j < (scr0[fkhTrlEnd]?.getD 0#32).toNat := Nat.lt_of_lt_of_le hj hana.2.2.2.2.2.1
@@ -486,8 +434,8 @@ private theorem anaCl_anaInv_of_lo43 {scr0 scr1 : List (BitVec 32)} {mv : BitVec
     have hvj := Nat.lt_of_lt_of_le (n_div2_lt hlj_lt) hnv_le
     dsimp only
     rw [hmv1, hmv_eq, hlvl1,
-      hlo_reg 5 1 j (n_mul1 (Nat.lt_of_lt_of_le hj_te (Nat.le_trans hana.2.2.2.1.1 hnv_le))) rfl,
-      hlo_0 _ hvj, hlo_reg 6 1 _ (n_mul1 hvj) rfl]
+      hlo_reg 5 1 j (k_mul1 (Nat.lt_of_lt_of_le hj_te (Nat.le_trans hana.2.2.2.1.1 hnv_le))) rfl,
+      hlo_0 _ hvj, hlo_reg 6 1 _ (k_mul1 hvj) rfl]
 
 private theorem anaCl_init_push {scr0 : List (BitVec 32)} {mv cid skip_v nres0 : BitVec 32}
     (hok : FidK6BufOk scr0) (hmv_eq : scr0[fkhMaxV]?.getD 0#32 = mv)
@@ -511,10 +459,10 @@ private theorem anaCl_init_push {scr0 : List (BitVec 32)} {mv cid skip_v nres0 :
     rw [List.getElem?_set_self (by rw [List.length_set]; exact k_hdr_lt hfit rfl), Option.getD_some]
   have hres_lt : ∀ r < nres0.toNat,
       scr1[4224 + 43 * mv.toNat + r]? = scr0[4224 + 43 * mv.toNat + r]? := fun r hr =>
-    hne _ (k_hdr_ne_reg rfl).symm (k_reg_same_ne (Nat.ne_of_lt hr))
+    hne _ (k_hdr_ne_reg_d rfl).symm (k_reg_same_ne (Nat.ne_of_lt hr))
   have hres_eq : scr1[4224 + 43 * mv.toNat + nres0.toNat]?.getD 0#32 = cid := by
     dsimp only [scr1]
-    rw [List.getElem?_set_ne (k_hdr_ne_reg rfl),
+    rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl),
       List.getElem?_set_self (k_reg_lt_len 43 2 hnres_lt hfit rfl), Option.getD_some]
   have hnkl1 : scr1[fkhNkl]? = scr0[fkhNkl]? :=
     hlo fkhNkl (Nat.lt_of_lt_of_le (by decide : fkhNkl < 4224) (Nat.le_add_right _ _)) (by decide)
@@ -530,10 +478,10 @@ private theorem anaCl_init_push {scr0 : List (BitVec 32)} {mv cid skip_v nres0 :
   · intro _; rw [hnres1, hn1, hnres_eq, hres_eq]; exact ⟨Nat.lt_succ_self _, hres_lt, rfl⟩
   · intro hnkl_le; rw [hnkl1] at hnkl_le ⊢
     exact ⟨Nat.le_refl _, fun k _ hk2 => hlo _ (k_reg_lt_base 8 1 43
-      (n_mul1 (Nat.lt_of_lt_of_le hk2 hnkl_le)) rfl) (k_hdr_ne_reg rfl).symm⟩
+      (k_mul1 (Nat.lt_of_lt_of_le hk2 hnkl_le)) rfl) (k_hdr_ne_reg_d rfl).symm⟩
   · intro v hv hfl; have hnv_le := hana.1.1; rw [hmv_eq] at hnv_le
-    rwa [hlo _ (k_reg_lt_base 6 1 43 (n_mul1 (Nat.lt_of_lt_of_le hv hnv_le)) rfl)
-      (k_hdr_ne_reg rfl).symm]
+    rwa [hlo _ (k_reg_lt_base 6 1 43 (k_mul1 (Nat.lt_of_lt_of_le hv hnv_le)) rfl)
+      (k_hdr_ne_reg_d rfl).symm]
 
 private theorem anaCl_init_overflow {scr0 : List (BitVec 32)} {mv cid skip_v : BitVec 32}
     (hok : FidK6BufOk scr0) (hmv_eq : scr0[fkhMaxV]?.getD 0#32 = mv) :
@@ -552,8 +500,8 @@ private theorem anaCl_init_overflow {scr0 : List (BitVec 32)} {mv cid skip_v : B
       (fun hle => absurd (hnres_gt ▸ hle) (Nat.not_le.mpr (Nat.lt_succ_self _))),
     fun hle => absurd (hnres_gt ▸ hle) (Nat.not_le.mpr (Nat.lt_succ_self _)),
     fun _ => ⟨by rw [hne fkhNkl (by decide)]; exact Nat.le_refl _,
-      fun _ _ _ => hne _ (k_hdr_ne_reg rfl).symm⟩,
-    fun _ _ hfl => by rwa [hne _ (k_hdr_ne_reg rfl).symm],
+      fun _ _ _ => hne _ (k_hdr_ne_reg_d rfl).symm⟩,
+    fun _ _ hfl => by rwa [hne _ (k_hdr_ne_reg_d rfl).symm],
     fun _ hk0 => absurd hk0 (Nat.not_lt_zero _)⟩⟩
 
 private theorem anaCl_step_skip {scr0 scrl : List (BitVec 32)} {mv cid skip_v : BitVec 32} {i : Nat}
@@ -607,7 +555,7 @@ private theorem anaCl_lit_info {scr0 scrl : List (BitVec 32)} {mv cid skip_v l :
   have htrl_j := hana.2.2.2.1.2.2.2.2.2.1 j hj_te
   rw [hmv_eq, hj_eq] at htrl_j
   have htr_eq := anaClKeep_reg 5 1 hinv.keep
-    (n_mul1 (Nat.lt_of_lt_of_le hj_te (Nat.le_trans hte_le hnv_le))) hfit rfl
+    (k_mul1 (Nat.lt_of_lt_of_le hj_te (Nat.le_trans hte_le hnv_le))) hfit rfl
   have hvl_eq := anaClKeep_reg0 hinv.keep (Nat.lt_of_lt_of_le hv_lt hnv_le) hfit
   have hval_l := anaClKeep_reg 9 2 hinv.keep (Nat.lt_of_lt_of_le hl_lt (n_mul2_le hnv_le)) hfit rfl
   have hval_x := anaClKeep_reg 9 2 hinv.keep
@@ -621,7 +569,7 @@ private theorem anaCl_lit_info {scr0 scrl : List (BitVec 32)} {mv cid skip_v l :
     j, hj_idx, by rw [htr_eq]; exact hj_eq, fun j' hj' hdiv => ?_⟩
   have hj'_te : j' < (scr0[fkhTrlEnd]?.getD 0#32).toNat := Nat.lt_of_lt_of_le hj' hana.2.2.2.2.2.1
   have htr_j' := anaClKeep_reg 5 1 hinv.keep
-    (n_mul1 (Nat.lt_of_lt_of_le hj'_te (Nat.le_trans hte_le hnv_le))) hfit rfl
+    (k_mul1 (Nat.lt_of_lt_of_le hj'_te (Nat.le_trans hte_le hnv_le))) hfit rfl
   rw [htr_j'] at hdiv
   by_cases hne : j' = j
   · exact hne
@@ -699,7 +647,7 @@ private theorem anaCl_step_mark_commit {scr0 scrl scr' : List (BitVec 32)}
       scr'[4224 + u]? = scrl[4224 + u]? := fun {_} hu => hpr_reg0 (Nat.lt_of_lt_of_le hu hnv_le)
   have hpr_tr : ∀ {j}, j < (scr0[fkhTrlEnd]?.getD 0#32).toNat →
       scr'[4224 + 5 * mv.toNat + j]? = scrl[4224 + 5 * mv.toNat + j]? :=
-    fun {_} hj => hpr_reg 5 1 (n_mul1 (Nat.lt_of_lt_of_le hj (Nat.le_trans hte_le hnv_le))) rfl
+    fun {_} hj => hpr_reg 5 1 (k_mul1 (Nat.lt_of_lt_of_le hj (Nat.le_trans hte_le hnv_le))) rfl
   have hnot_in_ana : ∀ ai < (scrl[fkhNana]?.getD 0#32).toNat,
       (scrl[4224 + 7 * mv.toNat + ai]?.getD 0#32).toNat ≠ l.toNat / 2 := fun ai hai heq => by
     have hiff := hanal.2.2.2.2.2.2.2.2.2.2.1 (l.toNat / 2) (by rw [hnv_l]; exact hv_lt)
@@ -1065,7 +1013,7 @@ public theorem kissat_def_kitten_analyze_clause_wp (Γ : Env) :
             have hv_mv : v.toNat < mv.toNat := Nat.lt_of_lt_of_le hv_lt hnv_le
             have hv_ne_nat : l.toNat / 2 ≠ skip_v.toNat :=
               fun h => hv_ne (BitVec.eq_of_toNat_eq (hv_n.trans h))
-            have hi_fl := k_reg_lt_len 6 1 (n_mul1 hv_mv) (hll ▸ hfit) rfl
+            have hi_fl := k_reg_lt_len 6 1 (k_mul1 hv_mv) (hll ▸ hfit) rfl
             refine scr_off_load_wp (scr_off_k_add_lt 6 hi_fl (hll ▸ hlt30)) hi_fl hml ?_
             refine scr_jnz_and_eq0 (fun hunmk => ?_)
               (fun hmk => head_wp_jump rfl rfl (hJstep ml ⟨scrl,
@@ -1081,7 +1029,7 @@ public theorem kissat_def_kitten_analyze_clause_wp (Γ : Env) :
               ((scrl[4224 + 6 * mv.toNat + v.toNat]'hi_fl) ||| 2#32)
             have hl1 : scrl1.length = scr.length := by rw [List.length_set, hll]
             have hk_f : AnaClKeep scr mv.toNat scrl1 :=
-              anaClKeep_set_reg 6 1 hinvl.keep (n_mul1 hv_mv) rfl
+              anaClKeep_set_reg 6 1 hinvl.keep (k_mul1 hv_mv) rfl
             refine wp_join0 (fun ma => ∃ scra, AnaClKeep scr mv.toNat scra ∧
                 scra[fkhNres]? = scrl[fkhNres]? ∧ scra[fkhOpen]? = scrl[fkhOpen]? ∧
                 scra[fkhNkl]? = scrl[fkhNkl]? ∧
@@ -1142,20 +1090,20 @@ public theorem kissat_def_kitten_analyze_clause_wp (Γ : Env) :
                     (scrl[4224 + l.toNat / 2]?.getD 0#32).toNat = (scr[fkhLvl]?.getD 0#32).toNat :=
                   by rw [← hvl_eq, hvl_eq_c, hcl_eq]
                 refine ⟨by rw [List.getElem?_set_ne (by decide)]; exact hnresa,
-                  fun r hr => by rw [List.getElem?_set_ne (k_hdr_ne_reg rfl)]; exact horesa r hr,
+                  fun r hr => by rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl)]; exact horesa r hr,
                   by rw [List.getElem?_set_ne (by decide)]; exact hnana',
                   fun ai hai => by
-                    rw [List.getElem?_set_ne (k_hdr_ne_reg rfl)]; exact hoana_lt ai hai,
-                  by rw [List.getElem?_set_ne (k_hdr_ne_reg rfl)]; exact hoana_eq,
+                    rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl)]; exact hoana_lt ai hai,
+                  by rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl)]; exact hoana_eq,
                   fun u hu hne => by
-                    rw [List.getElem?_set_ne (k_hdr_ne_reg rfl)]; exact hfl_nea u hu hne,
-                  by rw [List.getElem?_set_ne (k_hdr_ne_reg rfl)]; exact hfl_eqa, ?_⟩
+                    rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl)]; exact hfl_nea u hu hne,
+                  by rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl)]; exact hfl_eqa, ?_⟩
                 simp only [hveq_n, ite_true]
                 exact ⟨by
                     rw [List.getElem?_set_self hi_op, Option.getD_some]
                     dsimp only [Arg.val]; exact hop1,
                   by rw [List.getElem?_set_ne (by decide)]; exact hnkla,
-                  fun k hk => by rw [List.getElem?_set_ne (k_hdr_ne_reg rfl)]; exact hokla k hk⟩
+                  fun k hk => by rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl)]; exact hokla k hk⟩
               · have hvl_ne_c : vlvl ≠ clvl := beq_eq_false_iff_ne.mp hvl_ne_c
                 have hvne_n :
                     (scrl[4224 + l.toNat / 2]?.getD 0#32).toNat ≠ (scr[fkhLvl]?.getD 0#32).toNat :=
@@ -1172,7 +1120,7 @@ public theorem kissat_def_kitten_analyze_clause_wp (Γ : Env) :
                   change nkl.toNat < mv.toNat at hnkl_lt
                   have hnkl_gd : nkl = scrl[fkhNkl]?.getD 0#32 := by
                     rw [← hnkla, List.getElem?_eq_getElem hi_nkl, Option.getD_some]
-                  have hi_kl := k_reg_lt_len 8 1 (n_mul1 hnkl_lt) (hla ▸ hfit) rfl
+                  have hi_kl := k_reg_lt_len 8 1 (k_mul1 hnkl_lt) (hla ▸ hfit) rfl
                   refine scr_imm_load_wp (n := fkhNkl) rfl hi_nkl hma <|
                     scr_off_store_wp (scr_off_k_add_lt 8 hi_kl (hla ▸ hlt30)) hi_kl hma
                       fun m2 hm2 => ?_
@@ -1187,11 +1135,11 @@ public theorem kissat_def_kitten_analyze_clause_wp (Γ : Env) :
                       ((scra.set (4224 + 8 * mv.toNat + nkl.toNat) l).set fkhNkl
                         (((scra.set (4224 + 8 * mv.toNat + nkl.toNat) l)[fkhNkl]'hi_nkl2) +
                           1#32)) :=
-                    anaClKeep_set (anaClKeep_set_reg 8 1 hka (n_mul1 hnkl_lt) rfl)
+                    anaClKeep_set (anaClKeep_set_reg 8 1 hka (k_mul1 hnkl_lt) rfl)
                       (Or.inr (Or.inl rfl))
                   have hget_nkl :
                       (scra.set (4224 + 8 * mv.toNat + nkl.toNat) l)[fkhNkl]'hi_nkl2 = nkl := by
-                    rw [List.getElem_set_ne (k_hdr_ne_reg rfl).symm]
+                    rw [List.getElem_set_ne (k_hdr_ne_reg_d rfl).symm]
                   refine anaCl_step_mark_commit hok hmv_eq (hsz_dk ▸ hi_lt) hl_dk hv_ne_nat hunmk'
                     hinvl hk3 fun idx hana hcid' hcov => ?_
                   obtain ⟨hnana', hoana_lt, hoana_eq⟩ := hanaa idx hana hcid' hcov
@@ -1201,44 +1149,44 @@ public theorem kissat_def_kitten_analyze_clause_wp (Γ : Env) :
                       hnv_le hfit hanal (hv_n ▸ hv_lt) hunmk') hnv_le
                   refine ⟨
                     by rw [List.getElem?_set_ne (by decide),
-                         List.getElem?_set_ne (k_hdr_ne_reg rfl).symm]
+                         List.getElem?_set_ne (k_hdr_ne_reg_d rfl).symm]
                        exact hnresa,
                     fun r hr => by
-                      rw [List.getElem?_set_ne (k_hdr_ne_reg rfl),
-                        List.getElem?_set_ne (k_reg_ne_lo 8 1 43 (n_mul1 hnkl_lt) rfl)]
+                      rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl),
+                        List.getElem?_set_ne (k_reg_ne_lo 8 1 43 (k_mul1 hnkl_lt) rfl)]
                       exact horesa r hr,
                     by rw [List.getElem?_set_ne (by decide),
-                         List.getElem?_set_ne (k_hdr_ne_reg rfl).symm]
+                         List.getElem?_set_ne (k_hdr_ne_reg_d rfl).symm]
                        exact hnana',
                     fun ai hai => by
-                      rw [List.getElem?_set_ne (k_hdr_ne_reg rfl),
-                        List.getElem?_set_ne (k_reg_ne_hi 7 1 8 (n_mul1 (Nat.lt_trans hai hna_lt))
+                      rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl),
+                        List.getElem?_set_ne (k_reg_ne_hi 7 1 8 (k_mul1 (Nat.lt_trans hai hna_lt))
                           rfl)]
                       exact hoana_lt ai hai,
-                    by rw [List.getElem?_set_ne (k_hdr_ne_reg rfl),
-                         List.getElem?_set_ne (k_reg_ne_hi 7 1 8 (n_mul1 hna_lt) rfl)]
+                    by rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl),
+                         List.getElem?_set_ne (k_reg_ne_hi 7 1 8 (k_mul1 hna_lt) rfl)]
                        exact hoana_eq,
                     fun u hu hne => by
-                      rw [List.getElem?_set_ne (k_hdr_ne_reg rfl),
-                        List.getElem?_set_ne (k_reg_ne_hi 6 1 8 (n_mul1 hu) rfl)]
+                      rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl),
+                        List.getElem?_set_ne (k_reg_ne_hi 6 1 8 (k_mul1 hu) rfl)]
                       exact hfl_nea u hu hne,
-                    by rw [List.getElem?_set_ne (k_hdr_ne_reg rfl),
-                         List.getElem?_set_ne (k_reg_ne_hi 6 1 8 (n_mul1 (hv_n ▸ hv_mv)) rfl)]
+                    by rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl),
+                         List.getElem?_set_ne (k_reg_ne_hi 6 1 8 (k_mul1 (hv_n ▸ hv_mv)) rfl)]
                        exact hfl_eqa, ?_⟩
                   simp only [hvne_n, ite_false]
                   refine ⟨
                     by rw [List.getElem?_set_ne (by decide),
-                         List.getElem?_set_ne (k_hdr_ne_reg rfl).symm]
+                         List.getElem?_set_ne (k_hdr_ne_reg_d rfl).symm]
                        exact hopena,
                     Or.inl ⟨by rw [← hnkl_gd]; exact hnkl_lt, ?_, fun k hk => ?_, ?_⟩⟩
                   · rw [List.getElem?_set_self hi_nkl2, Option.getD_some, hget_nkl]
                     dsimp only [Arg.val]; change (nkl + 1#32).toNat = _
                     rw [scr_bv32_add1 (n_add1_lt_u32 (Nat.lt_of_lt_of_le hnkl_lt hmv_hi) rfl),
                       hnkl_gd]
-                  · rw [List.getElem?_set_ne (k_hdr_ne_reg rfl),
+                  · rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl),
                       List.getElem?_set_ne (k_reg_same_ne (Nat.ne_of_gt (hnkl_gd ▸ hk)))]
                     exact hokla k (Nat.lt_trans (hnkl_gd ▸ hk) hnkl_lt)
-                  · rw [List.getElem?_set_ne (k_hdr_ne_reg rfl), ← hnkl_gd,
+                  · rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl), ← hnkl_gd,
                       List.getElem?_set_self hi_kl, Option.getD_some]
                 · change mv.toNat ≤ (scra[fkhNkl]'hi_nkl).toNat at hnkl_ge
                   refine scr_imm_ptr_wp (n := fkhNkl) rfl <| head_wp_add rfl rfl <|
@@ -1251,14 +1199,15 @@ public theorem kissat_def_kitten_analyze_clause_wp (Γ : Env) :
                   have hnkl_gd : scra[fkhNkl]'hi_nkl = scrl[fkhNkl]?.getD 0#32 := by
                     rw [← hnkla, List.getElem?_eq_getElem hi_nkl, Option.getD_some]
                   refine ⟨by rw [List.getElem?_set_ne (by decide)]; exact hnresa,
-                    fun r hr => by rw [List.getElem?_set_ne (k_hdr_ne_reg rfl)]; exact horesa r hr,
+                    fun r hr => by
+                      rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl)]; exact horesa r hr,
                     by rw [List.getElem?_set_ne (by decide)]; exact hnana',
                     fun ai hai => by
-                      rw [List.getElem?_set_ne (k_hdr_ne_reg rfl)]; exact hoana_lt ai hai,
-                    by rw [List.getElem?_set_ne (k_hdr_ne_reg rfl)]; exact hoana_eq,
+                      rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl)]; exact hoana_lt ai hai,
+                    by rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl)]; exact hoana_eq,
                     fun u hu hne => by
-                      rw [List.getElem?_set_ne (k_hdr_ne_reg rfl)]; exact hfl_nea u hu hne,
-                    by rw [List.getElem?_set_ne (k_hdr_ne_reg rfl)]; exact hfl_eqa, ?_⟩
+                      rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl)]; exact hfl_nea u hu hne,
+                    by rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl)]; exact hfl_eqa, ?_⟩
                   simp only [hvne_n, ite_false]
                   exact ⟨by rw [List.getElem?_set_ne (by decide)]; exact hopena,
                     Or.inr ⟨by rw [← hnkl_gd]; exact hnkl_ge,
@@ -1270,30 +1219,30 @@ public theorem kissat_def_kitten_analyze_clause_wp (Γ : Env) :
               refine scr_imm_load_wp (n := fkhNana) rfl hi_nana hm_f ?_
               have hnana_gd : scrl1[fkhNana]'hi_nana = scrl[fkhNana]?.getD 0#32 := by
                 dsimp only [scrl1]
-                rw [List.getElem_set_ne (k_hdr_ne_reg rfl).symm, scr_getElem_getD]
+                rw [List.getElem_set_ne (k_hdr_ne_reg_d rfl).symm, scr_getElem_getD]
               have hfl_eq1 :
                   (scrl1[4224 + 6 * mv.toNat + l.toNat / 2]?.getD 0#32 &&& 2#32) ≠ 0#32 := by
                 dsimp only [scrl1]; rw [← hv_n, List.getElem?_set_self hi_fl, Option.getD_some,
                   or2_and2]; decide
               have hnres1 : scrl1[fkhNres]? = scrl[fkhNres]? :=
-                List.getElem?_set_ne (k_hdr_ne_reg rfl).symm
+                List.getElem?_set_ne (k_hdr_ne_reg_d rfl).symm
               have hopen1 : scrl1[fkhOpen]? = scrl[fkhOpen]? :=
-                List.getElem?_set_ne (k_hdr_ne_reg rfl).symm
+                List.getElem?_set_ne (k_hdr_ne_reg_d rfl).symm
               have hnkl1 : scrl1[fkhNkl]? = scrl[fkhNkl]? :=
-                List.getElem?_set_ne (k_hdr_ne_reg rfl).symm
+                List.getElem?_set_ne (k_hdr_ne_reg_d rfl).symm
               have hores1 : ∀ r < 2 * mv.toNat,
                   scrl1[4224 + 43 * mv.toNat + r]? = scrl[4224 + 43 * mv.toNat + r]? :=
-                fun _ _ => List.getElem?_set_ne (k_reg_ne_lo 6 1 43 (n_mul1 hv_mv) rfl)
+                fun _ _ => List.getElem?_set_ne (k_reg_ne_lo 6 1 43 (k_mul1 hv_mv) rfl)
               have hokl1 : ∀ k < mv.toNat,
                   scrl1[4224 + 8 * mv.toNat + k]? = scrl[4224 + 8 * mv.toNat + k]? :=
-                fun _ _ => List.getElem?_set_ne (k_reg_ne_lo 6 1 8 (n_mul1 hv_mv) rfl)
+                fun _ _ => List.getElem?_set_ne (k_reg_ne_lo 6 1 8 (k_mul1 hv_mv) rfl)
               have hfl_ne1 : ∀ u < mv.toNat, u ≠ l.toNat / 2 →
                   scrl1[4224 + 6 * mv.toNat + u]? = scrl[4224 + 6 * mv.toNat + u]? :=
                 fun _ _ hne => List.getElem?_set_ne (k_reg_same_ne (by rw [hv_n]; exact hne.symm))
               refine scr_jnz_ult (fun hnana_lt => ?_) (fun hnana_ge => ?_)
               · let na := scrl1[fkhNana]'hi_nana
                 change na.toNat < mv.toNat at hnana_lt
-                have hi_a := k_reg_lt_len 7 1 (n_mul1 hnana_lt) (hl1 ▸ hfit) rfl
+                have hi_a := k_reg_lt_len 7 1 (k_mul1 hnana_lt) (hl1 ▸ hfit) rfl
                 refine scr_imm_load_wp (n := fkhNana) rfl hi_nana hm_f <|
                   scr_off_store_wp (scr_off_k_add_lt 7 hi_a (hl1 ▸ hlt30)) hi_a hm_f
                     fun m2 hm2 => ?_
@@ -1304,44 +1253,44 @@ public theorem kissat_def_kitten_analyze_clause_wp (Γ : Env) :
                   scr_imm_load_wp (n := fkhNana) rfl hi_nana2 hm2 <|
                   head_wp_add rfl rfl <| scr_store_at_wp hi_nana2 hm2 fun m3 hm3 => ?_
                 refine head_wp_jump rfl rfl (hJa m3 ⟨_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hm3⟩)
-                · exact anaClKeep_set (anaClKeep_set_reg 7 1 hk_f (n_mul1 hnana_lt) rfl)
+                · exact anaClKeep_set (anaClKeep_set_reg 7 1 hk_f (k_mul1 hnana_lt) rfl)
                     (Or.inl rfl)
                 · rw [List.getElem?_set_ne (by decide),
-                    List.getElem?_set_ne (k_hdr_ne_reg rfl).symm]; exact hnres1
+                    List.getElem?_set_ne (k_hdr_ne_reg_d rfl).symm]; exact hnres1
                 · rw [List.getElem?_set_ne (by decide),
-                    List.getElem?_set_ne (k_hdr_ne_reg rfl).symm]; exact hopen1
+                    List.getElem?_set_ne (k_hdr_ne_reg_d rfl).symm]; exact hopen1
                 · rw [List.getElem?_set_ne (by decide),
-                    List.getElem?_set_ne (k_hdr_ne_reg rfl).symm]; exact hnkl1
+                    List.getElem?_set_ne (k_hdr_ne_reg_d rfl).symm]; exact hnkl1
                 · intro r hr
-                  rw [List.getElem?_set_ne (k_hdr_ne_reg rfl),
-                    List.getElem?_set_ne (k_reg_ne_lo 7 1 43 (n_mul1 hnana_lt) rfl)]
+                  rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl),
+                    List.getElem?_set_ne (k_reg_ne_lo 7 1 43 (k_mul1 hnana_lt) rfl)]
                   exact hores1 r hr
                 · intro k hk
-                  rw [List.getElem?_set_ne (k_hdr_ne_reg rfl),
-                    List.getElem?_set_ne (k_reg_ne_lo 7 1 8 (n_mul1 hnana_lt) rfl)]
+                  rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl),
+                    List.getElem?_set_ne (k_reg_ne_lo 7 1 8 (k_mul1 hnana_lt) rfl)]
                   exact hokl1 k hk
                 · intro u hu hne
-                  rw [List.getElem?_set_ne (k_hdr_ne_reg rfl),
-                    List.getElem?_set_ne (k_reg_ne_hi 6 1 7 (n_mul1 hu) rfl)]
+                  rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl),
+                    List.getElem?_set_ne (k_reg_ne_hi 6 1 7 (k_mul1 hu) rfl)]
                   exact hfl_ne1 u hu hne
-                · rw [List.getElem?_set_ne (k_hdr_ne_reg rfl),
-                    List.getElem?_set_ne (k_reg_ne_hi 6 1 7 (n_mul1 (hv_n ▸ hv_mv)) rfl)]
+                · rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl),
+                    List.getElem?_set_ne (k_reg_ne_hi 6 1 7 (k_mul1 (hv_n ▸ hv_mv)) rfl)]
                   exact hfl_eq1
                 · intro _ _ _ _
                   have hget_na :
                       (scrl1.set (4224 + 7 * mv.toNat + na.toNat) v)[fkhNana]'hi_nana2 = na := by
-                    rw [List.getElem_set_ne (k_hdr_ne_reg rfl).symm]
+                    rw [List.getElem_set_ne (k_hdr_ne_reg_d rfl).symm]
                   refine ⟨by
                       rw [List.getElem?_set_self hi_nana2, Option.getD_some, hget_na]
                       dsimp only [Arg.val]; change (na + 1#32).toNat = _
                       rw [scr_bv32_add1 (n_add1_lt_u32 (Nat.lt_of_lt_of_le hnana_lt hmv_hi) rfl)]
                       dsimp only [na]; rw [hnana_gd],
                     fun ai hai => by
-                      rw [List.getElem?_set_ne (k_hdr_ne_reg rfl),
+                      rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl),
                         List.getElem?_set_ne (by
                           dsimp only [na]; rw [hnana_gd]; exact k_reg_same_ne (Nat.ne_of_gt hai))]
-                      exact List.getElem?_set_ne (k_reg_ne_lo 6 1 7 (n_mul1 hv_mv) rfl),
-                    by rw [List.getElem?_set_ne (k_hdr_ne_reg rfl), ← hnana_gd,
+                      exact List.getElem?_set_ne (k_reg_ne_lo 6 1 7 (k_mul1 hv_mv) rfl),
+                    by rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl), ← hnana_gd,
                       List.getElem?_set_self hi_a, Option.getD_some, hv_n]⟩
               · change mv.toNat ≤ (scrl1[fkhNana]'hi_nana).toNat at hnana_ge
                 refine head_wp_jump rfl rfl (hJa m_f ⟨scrl1, hk_f, hnres1, hopen1, hnkl1,
@@ -1377,7 +1326,7 @@ public theorem kissat_def_kitten_analyze_clause_wp (Γ : Env) :
               head_wp_add rfl rfl <| scr_store_at_wp h4210_1 hm1 fun m2 hm2 => ?_
             have hget_nr :
                 (scr.set (4224 + 43 * mv.toNat + nr.toNat) cid)[fkhNres]'h4210_1 = nr := by
-              rw [List.getElem_set_ne (k_hdr_ne_reg rfl).symm]
+              rw [List.getElem_set_ne (k_hdr_ne_reg_d rfl).symm]
             refine head_wp_jump rfl rfl (hJ1 m2 ⟨_, ?_, hm2⟩)
             rw [hget_nr]
             exact anaCl_init_push hok hmv_eq (scr_getElem_getD h4210 |>.symm) hnres_lt

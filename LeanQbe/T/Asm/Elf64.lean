@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.Asm.CodeBlob
-public import Std.Data.HashMap
+public import Std.Data.HashMap.Basic
 
 /-!
 # Shared ELF64 Relocatable Object (`ET_REL`) Serializer

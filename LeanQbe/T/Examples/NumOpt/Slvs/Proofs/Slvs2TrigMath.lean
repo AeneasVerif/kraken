@@ -705,7 +705,7 @@ private theorem one_sub_sq_pos {x : CReal} (hlo : -(1 : CReal) < x) (hhi : x < 1
   have heq : (1 - x) * (1 + x) = 1 - x * x := by grind
   rwa [heq] at hmul
 
-private theorem cSqrt_pos_of_pos' {u : CReal} (hu : (0 : CReal) < u) : (0 : CReal) < cSqrt u := by
+public theorem cSqrt_pos_of_pos' {u : CReal} (hu : (0 : CReal) < u) : (0 : CReal) < cSqrt u := by
   refine ⟨cSqrt_nonneg u, fun h0 => ?_⟩
   have hsq := cSqrt_mul_self hu.1
   rw [← h0, CReal.zero_mul] at hsq

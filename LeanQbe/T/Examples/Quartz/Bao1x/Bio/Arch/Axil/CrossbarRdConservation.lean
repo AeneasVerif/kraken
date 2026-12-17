@@ -254,6 +254,9 @@ theorem masterFifo_count_step_lt32 (mf : CrossbarMasterFifoState) (wrEn rdEn : B
     · simp only [h01, h01ne, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte, hDec]; omega
     · simp only [h01, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte, hBoth]
 
+private theorem bv1_01_cc : (0#1 : BitVec 1) ≠ 1#1 := by decide
+private theorem bv1_10_cc : (1#1 : BitVec 1) ≠ 0#1 := by decide
+
 theorem addrRdSkew_step (sa : CrossbarAddrRdState) (sAr : AxilAddr)
     (mAreRdy mRcRdy : BitVec 1)
     (hIdle : sa.state_reg = 0#1 → sa.m_rc_valid_reg = 0#1 ∧ sa.m_axil_avalid_reg = 0#1)
@@ -275,11 +278,16 @@ theorem addrRdSkew_step (sa : CrossbarAddrRdState) (sAr : AxilAddr)
   · obtain ⟨rfl, rfl⟩ := hIdle rfl
     rcases bv1_cases ardy with rfl | rfl <;> rcases bv1_cases av with rfl | rfl <;>
       cases hP : inPeriWindow addr <;> cases hM : inMemWindow addr <;>
-      simp_all [crossbarAddrRdSpec, addrRdMasterAhead, addrRdFifoAhead]
+      (dsimp only [crossbarAddrRdSpec, addrRdMasterAhead, addrRdFifoAhead];
+       simp only [hP, hM];
+       exact ⟨by first | exact fun _ => ⟨rfl, rfl⟩ | exact fun h => absurd h bv1_10_cc,
+         by first | exact fun _ => rfl | exact fun h => absurd h bv1_01_cc, rfl⟩)
   · rcases bv1_cases aval with rfl | rfl <;> rcases bv1_cases dec with rfl | rfl <;>
-      rcases bv1_cases rcv with rfl | rfl <;> rcases bv1_cases mAreRdy with rfl | rfl <;>
-      rcases bv1_cases mRcRdy with rfl | rfl <;>
-      simp_all [crossbarAddrRdSpec, addrRdMasterAhead, addrRdFifoAhead]
+      first | exact absurd (hMutex rfl) bv1_10_cc |
+        (rcases bv1_cases rcv with rfl | rfl <;> rcases bv1_cases mAreRdy with rfl | rfl <;>
+          rcases bv1_cases mRcRdy with rfl | rfl <;>
+          exact ⟨by first | exact fun _ => ⟨rfl, rfl⟩ | exact fun h => absurd h bv1_10_cc,
+            by first | exact fun _ => rfl | exact fun h => absurd h bv1_01_cc, rfl⟩)
 
 theorem addrWrSkew_step (sa : CrossbarAddrWrState) (sAw : AxilAddr)
     (mAreRdy mWcRdy mRcRdy : BitVec 1)
@@ -305,12 +313,17 @@ theorem addrWrSkew_step (sa : CrossbarAddrWrState) (sAw : AxilAddr)
   · obtain ⟨rfl, rfl, rfl⟩ := hIdle rfl
     rcases bv1_cases ardy with rfl | rfl <;> rcases bv1_cases av with rfl | rfl <;>
       cases hP : inPeriWindow addr <;> cases hM : inMemWindow addr <;>
-      simp_all [crossbarAddrWrSpec, addrWrMasterAhead, addrWrFifoAhead]
+      (dsimp only [crossbarAddrWrSpec, addrWrMasterAhead, addrWrFifoAhead];
+       simp only [hP, hM];
+       exact ⟨by first | exact fun _ => ⟨rfl, rfl, rfl⟩ | exact fun h => absurd h bv1_10_cc,
+         by first | exact fun _ => rfl | exact fun h => absurd h bv1_01_cc, rfl⟩)
   · rcases bv1_cases aval with rfl | rfl <;> rcases bv1_cases dec with rfl | rfl <;>
-      rcases bv1_cases wcv with rfl | rfl <;> rcases bv1_cases rcv with rfl | rfl <;>
-      rcases bv1_cases mAreRdy with rfl | rfl <;> rcases bv1_cases mWcRdy with rfl | rfl <;>
-      rcases bv1_cases mRcRdy with rfl | rfl <;>
-      simp_all [crossbarAddrWrSpec, addrWrMasterAhead, addrWrFifoAhead]
+      first | exact absurd (hMutex rfl) bv1_10_cc |
+        (rcases bv1_cases wcv with rfl | rfl <;> rcases bv1_cases rcv with rfl | rfl <;>
+          rcases bv1_cases mAreRdy with rfl | rfl <;> rcases bv1_cases mWcRdy with rfl | rfl <;>
+          rcases bv1_cases mRcRdy with rfl | rfl <;>
+          exact ⟨by first | exact fun _ => ⟨rfl, rfl, rfl⟩ | exact fun h => absurd h bv1_10_cc,
+            by first | exact fun _ => rfl | exact fun h => absurd h bv1_01_cc, rfl⟩)
 
 theorem wSkidCount_step (ws : AxilWSkidSliceState) (wIn : AxilW) (mWReady : BitVec 1)
     (hInv : skidSliceInv ws.s_axil_wready_reg ws.m_axil_wvalid_reg ws.temp_m_axil_wvalid_reg) :
@@ -322,9 +335,23 @@ theorem wSkidCount_step (ws : AxilWSkidSliceState) (wIn : AxilW) (mWReady : BitV
   rcases wIn with ⟨wd, ws', sv⟩
   simp only [skidSliceInv] at hInv
   rcases bv1_cases sr with rfl | rfl <;> rcases bv1_cases mv with rfl | rfl <;>
-    rcases bv1_cases tv with rfl | rfl <;> rcases bv1_cases sv with rfl | rfl <;>
-    rcases bv1_cases mWReady with rfl | rfl <;>
-    simp_all [wSkidSliceSpec, skidSliceInv, wSkidCount]
+    rcases bv1_cases tv with rfl | rfl <;>
+    first | exact absurd (hInv.1 rfl) (by decide) | exact absurd (hInv.2 rfl) (by decide) |
+      (rcases bv1_cases sv with rfl | rfl <;> rcases bv1_cases mWReady with rfl | rfl <;>
+        exact ⟨by first | exact ⟨fun h => absurd h bv1_01_cc, fun _ => rfl⟩
+                        | exact ⟨fun _ => ⟨rfl, rfl⟩, fun h => absurd h bv1_01_cc⟩, rfl⟩)
+
+theorem bSimpleSlice_count_step (sr : AxilBSimpleSliceState) (bIn : AxilB) (sBReady : BitVec 1)
+    (hInv : simpleSliceInv sr.m_axil_bready_reg sr.s_axil_bvalid_reg) :
+    let res := bSimpleSliceSpec 0#1 bIn sBReady sr
+    simpleSliceInv res.1.m_axil_bready_reg res.1.s_axil_bvalid_reg ∧
+    sRegWrCount res.1 + (if sr.s_axil_bvalid_reg = 1#1 ∧ sBReady = 1#1 then 1 else 0) =
+      sRegWrCount sr + (if bIn.valid = 1#1 ∧ sr.m_axil_bready_reg = 1#1 then 1 else 0) := by
+  rcases sr with ⟨mr, br, sv⟩; rcases bIn with ⟨brsp, bv⟩
+  rcases bv1_cases mr with rfl | rfl <;> rcases bv1_cases sv with rfl | rfl <;>
+    first | exact absurd ⟨rfl, rfl⟩ hInv |
+      (rcases bv1_cases bv with rfl | rfl <;> rcases bv1_cases sBReady with rfl | rfl <;>
+        exact ⟨by first | exact fun h => bv1_01_cc h.1 | exact fun h => bv1_01_cc h.2, rfl⟩)
 
 /-- `sFifo` single-entry DECERR credit counter (`0` or `1`) used in single-outstanding immunity. -/
 @[expose] def sFifoDec1 (sf : CrossbarSlaveRespFifoState) : Nat :=

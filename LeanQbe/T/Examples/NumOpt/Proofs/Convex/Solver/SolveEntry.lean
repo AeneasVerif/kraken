@@ -62,7 +62,6 @@ local macro "clear_dead_heaps" : tactic =>
     | clear ‹(_ ⋆ _) _›
     | clear ‹Mem 64›)
 
-
 private c0_subexpr_slice! entrySlice1 from bwen_verified_solve_arena_body at [] cut
   [k at [to_jnz 2, jnzF,
          to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
@@ -543,13 +542,6 @@ public theorem bwen_verified_solve_arena_wp (Γ : Env)
     hwwsZ8 hpwsB hawsB' hLayout hn1' hnM' hp1' hpM' hngP' hneedP hAlenAws' hAuxArrEq' hPtrs
     hprobWorkNe hwf0 hToProb hFromProbP hSlabRevRawP hRevStateP hm1
 
-private theorem and7_right_of_or_e (a b : BitVec 64) (h : ((a ||| b) &&& 7#64) = 0#64) :
-    b &&& 7#64 = 0#64 := by
-  ext i hi
-  have hi' := congrArg (fun x : BitVec 64 => x[i]) h
-  simp only [BitVec.getElem_and, BitVec.getElem_or, BitVec.getElem_zero] at hi' ⊢
-  cases hb : b[i] <;> cases h7 : (7#64 : BitVec 64)[i] <;> simp_all
-
 /-- Thin C/ABI wrapper `bwen_vsolv_solve_and_check_bytes` WP proof (`<= std3`), delegating to
 `bwen_verified_solve_arena` after checking `NULL` and 8-byte pointer alignment. -/
 public theorem bwen_vsolv_solve_and_check_bytes_wp (Γ : Env)
@@ -698,9 +690,9 @@ public theorem bwen_vsolv_solve_and_check_bytes_wp (Γ : Env)
               fun rc wb' m' hwbL h01 hmOut hCert hConv hComp =>
                 hQ rc wb' m' hwbL h01 hmOut hCert hConv
                   (fun _ _ hnwW hnwP hwAl' hpAl' hAux' pws P hbp hdec hwb =>
-                    hComp hnwW hnwP (and7_right_of_or_e workPtr wlen hwAl')
-                      (and7_right_of_or_e probPtr plen hpAl')
-                      (fun ha => and7_right_of_or_e auxPtr 0#64 (hAux' ha).2)
+                    hComp hnwW hnwP (and7_right_of_or workPtr wlen hwAl')
+                      (and7_right_of_or probPtr plen hpAl')
+                      (fun ha => and7_right_of_or auxPtr 0#64 (hAux' ha).2)
                       pws P hbp hdec hwb)⟩)
   · have ⟨haPtr, haAl⟩ := hAuxOk ha0
     have haPos : (0#64 : BitVec 64) < alen := by
@@ -715,9 +707,9 @@ public theorem bwen_vsolv_solve_and_check_bytes_wp (Γ : Env)
               fun rc wb' m' hwbL h01 hmOut hCert hConv hComp =>
                 hQ rc wb' m' hwbL h01 hmOut hCert hConv
                   (fun _ _ hnwW hnwP hwAl' hpAl' hAux' pws P hbp hdec hwb =>
-                    hComp hnwW hnwP (and7_right_of_or_e workPtr wlen hwAl')
-                      (and7_right_of_or_e probPtr plen hpAl')
-                      (fun ha => and7_right_of_or_e auxPtr alen (hAux' ha).2)
+                    hComp hnwW hnwP (and7_right_of_or workPtr wlen hwAl')
+                      (and7_right_of_or probPtr plen hpAl')
+                      (fun ha => and7_right_of_or auxPtr alen (hAux' ha).2)
                       pws P hbp hdec hwb)⟩)
 
 #assert_std3 bwen_verified_solve_arena_wp

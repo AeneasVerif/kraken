@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Specs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DecodeSpecs
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Baochip-1x `boot0` ↔ Hardware Aperture & VexRiscv Decoder Bridge
@@ -43,6 +44,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiTypes
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (ite_some_elim)
 
 /-! ## 1. MMIO Aperture, PMA `isIoRange`, and M1 CSR Bank Routing -/
 
@@ -283,11 +285,6 @@ private theorem bv3_cases_local (x : BitVec 3) :
   | 7 => right; right; right; right; right; right; right; exact BitVec.eq_of_toNat_eq hx
   | _ + 8 => omega
 
-private theorem ite_eq_some_or {α : Type} {c : Bool} {a b : Option α} {x : α}
-    (h : (if c = true then a else b) = some x) :
-    (c = true ∧ a = some x) ∨ (c = false ∧ b = some x) := by
-  cases c <;> simp_all
-
 private theorem decode32_rv32_implies_isa_or_dcache (w : BitVec 32) (ins : Kraken.RISCV.Instr)
     (h : Kraken.RISCV.decode32 .RV32 w = some ins) :
     Rv32DecodeRef.Rv32IsaLegal w = true ∨ Rv32DecodeRef.isDcacheMgmt w = true := by
@@ -298,21 +295,21 @@ private theorem decode32_rv32_implies_isa_or_dcache (w : BitVec 32) (ins : Krake
     Rv32DecodeRef.isFence Rv32DecodeRef.isFenceI
   dsimp only
   -- 1. LUI
-  rcases ite_eq_some_or h with ⟨hop, _⟩ | ⟨_, h⟩
+  rcases ite_some_elim h with ⟨hop, _⟩ | ⟨_, h⟩
   · left; simp only [hop, Bool.true_or, Bool.or_true]
   -- 2. AUIPC
-  rcases ite_eq_some_or h with ⟨hop, _⟩ | ⟨_, h⟩
+  rcases ite_some_elim h with ⟨hop, _⟩ | ⟨_, h⟩
   · left; simp only [hop, Bool.true_or, Bool.or_true]
   -- 3. JAL
-  rcases ite_eq_some_or h with ⟨hop, _⟩ | ⟨_, h⟩
+  rcases ite_some_elim h with ⟨hop, _⟩ | ⟨_, h⟩
   · left; simp only [hop, Bool.true_or, Bool.or_true]
   -- 4. JALR
-  rcases ite_eq_some_or h with ⟨hop, h⟩ | ⟨_, h⟩
-  · rcases ite_eq_some_or h with ⟨hf3, _⟩ | ⟨_, h⟩
+  rcases ite_some_elim h with ⟨hop, h⟩ | ⟨_, h⟩
+  · rcases ite_some_elim h with ⟨hf3, _⟩ | ⟨_, h⟩
     · left; simp only [hop, hf3, Bool.true_and, Bool.true_or, Bool.or_true]
     · cases h
   -- 5. BRANCH
-  rcases ite_eq_some_or h with ⟨hop, h⟩ | ⟨_, h⟩
+  rcases ite_some_elim h with ⟨hop, h⟩ | ⟨_, h⟩
   · unfold Kraken.RISCV.decodeBranch at h; dsimp only [Kraken.RISCV.rvFunct3] at h
     rcases bv3_cases_local (w.extractLsb' 12 3) with hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3
     · have hbr : ((w.extractLsb' 0 7 == Rv32DecodeRef.opBranch) &&
@@ -342,7 +339,7 @@ private theorem decode32_rv32_implies_isa_or_dcache (w : BitVec 32) (ins : Krake
         rw [beq_iff_eq.mp hop, hf3]; decide
       left; simp only [hbr, Bool.true_or, Bool.or_true]
   -- 6. LOAD
-  rcases ite_eq_some_or h with ⟨hop, h⟩ | ⟨_, h⟩
+  rcases ite_some_elim h with ⟨hop, h⟩ | ⟨_, h⟩
   · unfold Kraken.RISCV.decodeLoad at h; dsimp only [Kraken.RISCV.rvFunct3] at h
     rcases bv3_cases_local (w.extractLsb' 12 3) with hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3
     all_goals (rw [hf3] at h; try contradiction)
@@ -350,7 +347,7 @@ private theorem decode32_rv32_implies_isa_or_dcache (w : BitVec 32) (ins : Krake
       left
       simp only [hop, hf3, beq_self_eq_true, Bool.true_and, Bool.true_or, Bool.or_true]
   -- 7. STORE
-  rcases ite_eq_some_or h with ⟨hop, h⟩ | ⟨_, h⟩
+  rcases ite_some_elim h with ⟨hop, h⟩ | ⟨_, h⟩
   · unfold Kraken.RISCV.decodeStore at h; dsimp only [Kraken.RISCV.rvFunct3] at h
     rcases bv3_cases_local (w.extractLsb' 12 3) with hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3
     all_goals (rw [hf3] at h; try contradiction)
@@ -358,7 +355,7 @@ private theorem decode32_rv32_implies_isa_or_dcache (w : BitVec 32) (ins : Krake
       left
       simp only [hop, hf3, beq_self_eq_true, Bool.true_and, Bool.true_or, Bool.or_true]
   -- 8. OP-IMM
-  rcases ite_eq_some_or h with ⟨hop, h⟩ | ⟨_, h⟩
+  rcases ite_some_elim h with ⟨hop, h⟩ | ⟨_, h⟩
   · unfold Kraken.RISCV.decodeOpImm at h
     dsimp only [Kraken.RISCV.rvFunct3, Kraken.RISCV.rvFunct7] at h
     rcases bv3_cases_local (w.extractLsb' 12 3) with hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3
@@ -368,7 +365,7 @@ private theorem decode32_rv32_implies_isa_or_dcache (w : BitVec 32) (ins : Krake
         show (1#3 == 3#3) = false by decide, show (1#3 == 4#3) = false by decide,
         show (1#3 == 6#3) = false by decide, show (1#3 == 7#3) = false by decide,
         beq_self_eq_true, Bool.false_eq_true, ↓reduceIte] at h
-      rcases ite_eq_some_or h with ⟨hf7, _⟩ | ⟨_, h⟩
+      rcases ite_some_elim h with ⟨hf7, _⟩ | ⟨_, h⟩
       · left
         simp only [hop, hf3, hf7, beq_self_eq_true, Bool.true_and, Bool.true_or, Bool.or_true]
       · cases h
@@ -381,88 +378,88 @@ private theorem decode32_rv32_implies_isa_or_dcache (w : BitVec 32) (ins : Krake
         show (5#3 == 4#3) = false by decide, show (5#3 == 6#3) = false by decide,
         show (5#3 == 7#3) = false by decide,
         beq_self_eq_true, Bool.false_eq_true, ↓reduceIte] at h
-      rcases ite_eq_some_or h with ⟨hf7, _⟩ | ⟨_, h⟩
+      rcases ite_some_elim h with ⟨hf7, _⟩ | ⟨_, h⟩
       · left
         simp only [hop, hf3, hf7, beq_self_eq_true, Bool.true_and, Bool.true_or, Bool.or_true]
-      · rcases ite_eq_some_or h with ⟨hf7, _⟩ | ⟨_, h⟩
+      · rcases ite_some_elim h with ⟨hf7, _⟩ | ⟨_, h⟩
         · left
           simp only [hop, hf3, hf7, beq_self_eq_true, Bool.true_and, Bool.true_or, Bool.or_true]
         · cases h
     · left; simp only [hop, hf3, beq_self_eq_true, Bool.true_and, Bool.true_or, Bool.or_true]
     · left; simp only [hop, hf3, beq_self_eq_true, Bool.true_and, Bool.true_or, Bool.or_true]
   -- 9. OP-IMM-32 (none in RV32)
-  rcases ite_eq_some_or h with ⟨_, h⟩ | ⟨_, h⟩
+  rcases ite_some_elim h with ⟨_, h⟩ | ⟨_, h⟩
   · cases h
   -- 10. OP-REG (RV32I + RV32M)
-  rcases ite_eq_some_or h with ⟨hop, h⟩ | ⟨_, h⟩
+  rcases ite_some_elim h with ⟨hop, h⟩ | ⟨_, h⟩
   · unfold Kraken.RISCV.decodeOpReg at h
     dsimp only [Kraken.RISCV.rvFunct3, Kraken.RISCV.rvFunct7] at h
-    rcases ite_eq_some_or h with ⟨hf7, _⟩ | ⟨_, h⟩
+    rcases ite_some_elim h with ⟨hf7, _⟩ | ⟨_, h⟩
     · left; simp only [hop, hf7, Bool.true_and, Bool.true_or, Bool.or_true]
-    rcases ite_eq_some_or h with ⟨hf7, h⟩ | ⟨_, h⟩
-    · rcases ite_eq_some_or h with ⟨hf3, _⟩ | ⟨_, h⟩
+    rcases ite_some_elim h with ⟨hf7, h⟩ | ⟨_, h⟩
+    · rcases ite_some_elim h with ⟨hf3, _⟩ | ⟨_, h⟩
       · left; simp only [hop, hf7, hf3, Bool.true_and, Bool.true_or, Bool.or_true]
-      rcases ite_eq_some_or h with ⟨hf3, _⟩ | ⟨_, h⟩
+      rcases ite_some_elim h with ⟨hf3, _⟩ | ⟨_, h⟩
       · left; simp only [hop, hf7, hf3, Bool.true_and, Bool.true_or, Bool.or_true]
       cases h
-    rcases ite_eq_some_or h with ⟨hf7, _⟩ | ⟨_, h⟩
+    rcases ite_some_elim h with ⟨hf7, _⟩ | ⟨_, h⟩
     · left; simp only [hop, hf7, Bool.true_and, Bool.true_or, Bool.or_true]
     cases h
   -- 11. OP-REG-32 (none in RV32)
-  rcases ite_eq_some_or h with ⟨_, h⟩ | ⟨_, h⟩
+  rcases ite_some_elim h with ⟨_, h⟩ | ⟨_, h⟩
   · cases h
   -- 12. MISC-MEM (`FENCE`, `FENCE.I`, `CFLUSH_D_L1`)
-  rcases ite_eq_some_or h with ⟨hop, h⟩ | ⟨_, h⟩
+  rcases ite_some_elim h with ⟨hop, h⟩ | ⟨_, h⟩
   · unfold Kraken.RISCV.decodeMiscMem at h; dsimp only [Kraken.RISCV.rvFunct3] at h
-    rcases ite_eq_some_or h with ⟨hf3, _⟩ | ⟨_, h⟩
+    rcases ite_some_elim h with ⟨hf3, _⟩ | ⟨_, h⟩
     · left; simp only [hop, hf3, Bool.true_and, Bool.true_or, Bool.or_true]
-    rcases ite_eq_some_or h with ⟨hf3, _⟩ | ⟨_, h⟩
+    rcases ite_some_elim h with ⟨hf3, _⟩ | ⟨_, h⟩
     · left; simp only [hop, hf3, Bool.true_and, Bool.true_or, Bool.or_true]
-    rcases ite_eq_some_or h with ⟨hw, _⟩ | ⟨_, h⟩
+    rcases ite_some_elim h with ⟨hw, _⟩ | ⟨_, h⟩
     · right; have hweq : w = 0x0000500f#32 := beq_iff_eq.mp hw; subst hweq; decide
     cases h
   -- 13. AMO (`LR.W`, `SC.W`, `AMO*.W`)
-  rcases ite_eq_some_or h with ⟨hop, h⟩ | ⟨_, h⟩
+  rcases ite_some_elim h with ⟨hop, h⟩ | ⟨_, h⟩
   · unfold Kraken.RISCV.decodeAmo at h
     dsimp only [Kraken.RISCV.rvFunct3, Kraken.RISCV.rvRs2] at h
-    rcases ite_eq_some_or h with ⟨hf3, h⟩ | ⟨_, h⟩
-    · rcases ite_eq_some_or h with ⟨hf5, h⟩ | ⟨_, h⟩
-      · rcases ite_eq_some_or h with ⟨hrs2, _⟩ | ⟨_, h⟩
+    rcases ite_some_elim h with ⟨hf3, h⟩ | ⟨_, h⟩
+    · rcases ite_some_elim h with ⟨hf5, h⟩ | ⟨_, h⟩
+      · rcases ite_some_elim h with ⟨hrs2, _⟩ | ⟨_, h⟩
         · left; simp only [hop, hf3, hf5, hrs2, Bool.true_and, Bool.true_or, Bool.or_true]
         cases h
-      rcases ite_eq_some_or h with ⟨hf5, _⟩ | ⟨_, h⟩
+      rcases ite_some_elim h with ⟨hf5, _⟩ | ⟨_, h⟩
       · left; simp only [hop, hf3, hf5, Bool.true_and, Bool.true_or, Bool.or_true]
-      rcases ite_eq_some_or h with ⟨hf5, _⟩ | ⟨_, h⟩
+      rcases ite_some_elim h with ⟨hf5, _⟩ | ⟨_, h⟩
       · left; simp only [hop, hf3, hf5, Bool.true_and, Bool.true_or, Bool.or_true]
-      rcases ite_eq_some_or h with ⟨hf5, _⟩ | ⟨_, h⟩
+      rcases ite_some_elim h with ⟨hf5, _⟩ | ⟨_, h⟩
       · left; simp only [hop, hf3, hf5, Bool.true_and, Bool.true_or, Bool.or_true]
-      rcases ite_eq_some_or h with ⟨hf5, _⟩ | ⟨_, h⟩
+      rcases ite_some_elim h with ⟨hf5, _⟩ | ⟨_, h⟩
       · left; simp only [hop, hf3, hf5, Bool.true_and, Bool.true_or, Bool.or_true]
-      rcases ite_eq_some_or h with ⟨hf5, _⟩ | ⟨_, h⟩
+      rcases ite_some_elim h with ⟨hf5, _⟩ | ⟨_, h⟩
       · left; simp only [hop, hf3, hf5, Bool.true_and, Bool.true_or, Bool.or_true]
-      rcases ite_eq_some_or h with ⟨hf5, _⟩ | ⟨_, h⟩
+      rcases ite_some_elim h with ⟨hf5, _⟩ | ⟨_, h⟩
       · left; simp only [hop, hf3, hf5, Bool.true_and, Bool.true_or, Bool.or_true]
-      rcases ite_eq_some_or h with ⟨hf5, _⟩ | ⟨_, h⟩
+      rcases ite_some_elim h with ⟨hf5, _⟩ | ⟨_, h⟩
       · left; simp only [hop, hf3, hf5, Bool.true_and, Bool.true_or, Bool.or_true]
-      rcases ite_eq_some_or h with ⟨hf5, _⟩ | ⟨_, h⟩
+      rcases ite_some_elim h with ⟨hf5, _⟩ | ⟨_, h⟩
       · left; simp only [hop, hf3, hf5, Bool.true_and, Bool.true_or, Bool.or_true]
-      rcases ite_eq_some_or h with ⟨hf5, _⟩ | ⟨_, h⟩
+      rcases ite_some_elim h with ⟨hf5, _⟩ | ⟨_, h⟩
       · left; simp only [hop, hf3, hf5, Bool.true_and, Bool.true_or, Bool.or_true]
-      rcases ite_eq_some_or h with ⟨hf5, _⟩ | ⟨_, h⟩
+      rcases ite_some_elim h with ⟨hf5, _⟩ | ⟨_, h⟩
       · left; simp only [hop, hf3, hf5, Bool.true_and, Bool.true_or, Bool.or_true]
       cases h
     cases h
   -- 14. SYSTEM (`ECALL`, `EBREAK`, `MRET`, `WFI`, `CSR*`)
-  rcases ite_eq_some_or h with ⟨hop, h⟩ | ⟨_, h⟩
+  rcases ite_some_elim h with ⟨hop, h⟩ | ⟨_, h⟩
   · unfold Kraken.RISCV.decodeSystem at h; dsimp only [Kraken.RISCV.rvFunct3] at h
-    rcases ite_eq_some_or h with ⟨_, h⟩ | ⟨_, h⟩
-    · rcases ite_eq_some_or h with ⟨hw, _⟩ | ⟨_, h⟩
+    rcases ite_some_elim h with ⟨_, h⟩ | ⟨_, h⟩
+    · rcases ite_some_elim h with ⟨hw, _⟩ | ⟨_, h⟩
       · left; simp only [hw, Bool.true_or, Bool.or_true]
-      rcases ite_eq_some_or h with ⟨hw, _⟩ | ⟨_, h⟩
+      rcases ite_some_elim h with ⟨hw, _⟩ | ⟨_, h⟩
       · left; simp only [hw, Bool.true_or, Bool.or_true]
-      rcases ite_eq_some_or h with ⟨hw, _⟩ | ⟨_, h⟩
+      rcases ite_some_elim h with ⟨hw, _⟩ | ⟨_, h⟩
       · left; simp only [hw, Bool.true_or, Bool.or_true]
-      rcases ite_eq_some_or h with ⟨hw, _⟩ | ⟨_, h⟩
+      rcases ite_some_elim h with ⟨hw, _⟩ | ⟨_, h⟩
       · left; simp only [hw, Bool.true_or, Bool.or_true]
       cases h
     · rcases bv3_cases_local (w.extractLsb' 12 3) with hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3

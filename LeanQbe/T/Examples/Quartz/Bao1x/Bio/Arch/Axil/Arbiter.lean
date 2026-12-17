@@ -143,12 +143,12 @@ theorem qArbiter1_holds_until_ack (st : Arbiter1State) (req ack : BitVec 1)
     Arbiter1State.ofQ
       (qArbiter1.stepFn (Arbiter1State.toQ st)
         (Arbiter1In.toQ { rst := 0#1, request := req, acknowledge := ack })).1 = st := by
-  have h := qArbiter1_step_eq st { rst := 0#1, request := req, acknowledge := ack }
+  have h := congrArg Prod.fst <|
+    qArbiter1_step_eq st { rst := 0#1, request := req, acknowledge := ack }
   rcases st with ⟨g, gv, ge⟩
-  simp only at hgv hnoack
-  subst hgv
+  dsimp only at h hgv hnoack ⊢; subst hgv; rw [h]
   rcases bv1_cases g with rfl | rfl <;> rcases bv1_cases ack with rfl | rfl <;>
-    simp_all [arbiter1StepSpec]
+    first | rfl | exact absurd ⟨rfl, rfl⟩ hnoack
 
 /-- Reachable invariant: `grant_encoded_reg = 0` and `grant_reg = grant_valid_reg` are preserved
 from reset on every step. -/

@@ -4,8 +4,7 @@ public import LeanQbe.T.Frontend.C0.Lir
 public import LeanQbe.T.Frontend.C0.Layout
 public import LeanQbe.T.IL
 public import LeanQbe.T.Module
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+public import Std.Data.HashMap.Basic
 
 /-!
 # C0 Lowering Core IR, Monad, Type & Memory Helpers (`LowerBase`)
@@ -216,7 +215,7 @@ def rebindJoinVars (env : LocalEnv) (vars : List (Nat × String × C0Type × Ty)
       else updateEnvById e id (.pair16 c0t lo nv)
     | _ => updateEnvById e id (.scalar c0t (.var lv.id lv.ty))) env
 
-private def selectJoinVarsGo (env : LocalEnv) (mutated : Std.HashSet String) :
+private def selectJoinVarsGo (env : LocalEnv) (mutated : Std.HashMap String Unit) :
     LocalEnv → List (Nat × String × C0Type × Ty) →
     Except String (List (Nat × String × C0Type × Ty))
   | [], acc => pure acc.reverse
@@ -234,7 +233,7 @@ private def selectJoinVarsGo (env : LocalEnv) (mutated : Std.HashSet String) :
     else
       selectJoinVarsGo env mutated rest acc
 
-def selectJoinVars (env : LocalEnv) (mutated : Std.HashSet String) :
+def selectJoinVars (env : LocalEnv) (mutated : Std.HashMap String Unit) :
     Except String (List (Nat × String × C0Type × Ty)) :=
   selectJoinVarsGo env mutated env []
 
@@ -829,7 +828,7 @@ mutual
 /-- Loop-back-edge version of `stmtMutatedLocals true` that refuses to suppress mutations via
 `stmtAlwaysExitsLoop` whenever `s` contains a `goto` (preventing loop-carried SSA var drops). -/
 def stmtMutatedLocalsBackEdge (inNestedBreakScope : Bool) (s : Stmt) :
-    Std.HashSet String :=
+    Std.HashMap String Unit :=
   if !stmtHasContinue s && !stmtHasAnyGoto s && stmtAlwaysExitsLoop inNestedBreakScope s then
     {}
   else match s with
@@ -848,14 +847,14 @@ def stmtMutatedLocalsBackEdge (inNestedBreakScope : Bool) (s : Stmt) :
 termination_by structural s
 
 private def stmtOptMutatedBackEdge (inNestedBreakScope : Bool) (o : Option Stmt) :
-    Std.HashSet String :=
+    Std.HashMap String Unit :=
   match o with
   | none => {}
   | some s => stmtMutatedLocalsBackEdge inNestedBreakScope s
 termination_by structural o
 
 private def blockMutatedBackEdge (inNestedBreakScope : Bool) (ss : List Stmt)
-    (acc : Std.HashSet String) : Std.HashSet String :=
+    (acc : Std.HashMap String Unit) : Std.HashMap String Unit :=
   match ss with
   | [] => acc
   | st :: rest =>
@@ -866,15 +865,15 @@ private def blockMutatedBackEdge (inNestedBreakScope : Bool) (ss : List Stmt)
     else blockMutatedBackEdge inNestedBreakScope rest acc'
 termination_by structural ss
 
-private def armBodyMutatedBackEdge (ss : List Stmt) (acc : Std.HashSet String) :
-    Std.HashSet String :=
+private def armBodyMutatedBackEdge (ss : List Stmt) (acc : Std.HashMap String Unit) :
+    Std.HashMap String Unit :=
   match ss with
   | [] => acc
   | st :: rest => armBodyMutatedBackEdge rest (setUnion acc (stmtMutatedLocalsBackEdge true st))
 termination_by structural ss
 
-private def switchArmsMutatedBackEdge (arms : List SwitchArm) (acc : Std.HashSet String) :
-    Std.HashSet String :=
+private def switchArmsMutatedBackEdge (arms : List SwitchArm) (acc : Std.HashMap String Unit) :
+    Std.HashMap String Unit :=
   match arms with
   | [] => acc
   | ⟨_, _, body⟩ :: rest => switchArmsMutatedBackEdge rest (armBodyMutatedBackEdge body acc)

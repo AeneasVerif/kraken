@@ -21,7 +21,6 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.WPLemmas
 import Kraken.Separation
-import Init.Omega
 meta import Lean
 meta import LeanQbe.T.Logic.FrameCalc.Repack
 meta import LeanQbe.T.Logic.C0Grind
@@ -59,6 +58,52 @@ open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.QqbarRootsDeps
 open LeanQbe.T.Examples.Flint.Src.QqbarRoots
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
+
+private theorem db_wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Expr Val Cont rs}
+    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
+    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
+private theorem db_stCap_lt56 {plen deg stCap : Nat}
+    (hp : plen < 2 ^ 54) (hd : deg = plen - 1) (hs : stCap = 2 * deg + 8) :
+    stCap < 2 ^ 56 := by
+  have hdeg : deg < 2 ^ 54 := hd ▸ Nat.lt_of_le_of_lt (Nat.sub_le _ _) hp
+  rw [hs]; exact Nat.lt_trans
+    (Nat.add_lt_add_right (Nat.mul_lt_mul_of_pos_left hdeg (by decide)) 8) (by decide)
+private theorem db_bv64_lt56 {n : Nat} (h : n < 2 ^ 56) : (BitVec.ofNat 64 n).toNat = n := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
+private theorem db_add1_toNat {x : BitVec 64} {n stCap : Nat}
+    (hx : x.toNat = n) (hn : n < stCap) (hs : stCap < 2 ^ 56) :
+    (x + 1).toNat = n + 1 := by
+  have hnc : n + 1 < 2 ^ 64 :=
+    Nat.lt_trans (Nat.succ_lt_succ (Nat.lt_trans hn hs)) (by decide)
+  rw [BitVec.toNat_add, hx, show (1 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hnc]
+private theorem db_idx16_pair {x : BitVec 64} {n stCap : Nat}
+    (hx : x.toNat = n) (hn : n < stCap) (hs : stCap < 2 ^ 56) :
+    2 * x * 8 = BitVec.ofNat 64 (16 * n) ∧
+    (2 * x + 1) * 8 = BitVec.ofNat 64 (16 * n + 8) := by
+  have hn56 : n < 2 ^ 56 := Nat.lt_trans hn hs
+  have h2 : 2 * n < 2 ^ 64 := Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hn56 (by decide)) (by decide)
+  have h2p1 : 2 * n + 1 < 2 ^ 64 :=
+    Nat.lt_trans (Nat.add_lt_add_right (Nat.mul_lt_mul_of_pos_left hn56 (by decide)) 1) (by decide)
+  have h16 : 16 * n < 2 ^ 64 :=
+    Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hn56 (by decide)) (by decide)
+  have h16p8 : 16 * n + 8 < 2 ^ 64 :=
+    Nat.lt_trans (Nat.add_lt_add_right (Nat.mul_lt_mul_of_pos_left hn56 (by decide)) 8) (by decide)
+  refine ⟨BitVec.eq_of_toNat_eq ?_, BitVec.eq_of_toNat_eq ?_⟩
+  · rw [BitVec.toNat_mul, BitVec.toNat_mul, hx, BitVec.toNat_ofNat,
+      show (2 : BitVec 64).toNat = 2 from rfl, show (8 : BitVec 64).toNat = 8 from rfl,
+      Nat.mod_eq_of_lt h2,
+      Nat.mod_eq_of_lt (by rw [Nat.mul_right_comm, Nat.mul_comm 2 8]; exact h16),
+      Nat.mod_eq_of_lt h16, Nat.mul_right_comm, Nat.mul_comm 2 8]
+  · rw [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_mul, hx, BitVec.toNat_ofNat,
+      show (2 : BitVec 64).toNat = 2 from rfl, show (1 : BitVec 64).toNat = 1 from rfl,
+      show (8 : BitVec 64).toNat = 8 from rfl,
+      Nat.mod_eq_of_lt h2, Nat.mod_eq_of_lt h2p1,
+      Nat.mod_eq_of_lt (by rw [Nat.add_mul, Nat.mul_right_comm, Nat.mul_comm 2 8]; exact h16p8),
+      Nat.mod_eq_of_lt h16p8, Nat.add_mul, Nat.mul_right_comm, Nat.mul_comm 2 8, Nat.one_mul]
+private theorem db_ite_len_le1 {α : Type _} (c : Prop) [Decidable c] (x : α) :
+    (if c then [x] else []).length ≤ 1 := by
+  by_cases h : c <;> simp [h]
 
 public section
 
@@ -253,10 +298,12 @@ private theorem dfs_tries_check_wp {rs : List Ty} {Γ : Env}
         BigRat.AtRat.mono hExtCH, dfs_withDom_sturm_mono hExtCH] at hH7
       fbranch hh0 hh1
       · exact absurd hh0 (by decide)
-      · have htr1 : (tr + 1#64).toNat = tr.toNat + 1 := q_bv64_add1_toNat (by omega)
-        wp_unfold
-        exact hBackTr v1C v2C (tr + 1#64) mH (by rw [htr1]; omega)
-          ⟨stH, del * (1 / 2), by rw [htr1]; omega, hwfH, hExt0H,
+      · have htr1 : (tr + 1#64).toNat = tr.toNat + 1 :=
+          q_bv64_add1_toNat (Nat.lt_trans (Nat.succ_lt_succ htr64) (by decide))
+        fsteps_straight
+        exact hBackTr v1C v2C (tr + 1#64) mH
+          (by rw [htr1]; exact Nat.sub_lt_sub_left htr64 (Nat.lt_succ_self _))
+          ⟨stH, del * (1 / 2), by rw [htr1]; exact htr64, hwfH, hExt0H,
            by grind, by grind, by unfold DfsTriesStepMem; fperm hH7⟩
     · rintro rfl hmH
       have hExt0H := PoolState.Extends.trans hExt0C hExtCH
@@ -384,9 +431,10 @@ private theorem dfs_tries_check_wp {rs : List Ty} {Γ : Env}
                   1 := by
                   have h1 := congrArg BitVec.toNat hdiff1
                   have hleBv : vmr' ≤ vml' := by rw [BitVec.le_def]; exact hvge
+                  have hS56 : S.length < 2 ^ 56 := Nat.lt_trans hSlenLt (by decide)
                   rw [BitVec.toNat_sub_of_le hleBv, hvmlE, hvmrE,
-                    BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-                    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
+                    db_bv64_lt56 (Nat.lt_of_le_of_lt hleL hS56),
+                    db_bv64_lt56 (Nat.lt_of_le_of_lt hleR hS56),
                     show (1 : BitVec 64).toNat = 1 from rfl] at h1; exact h1
                 have a2 := hVr9
                 fsep_apply! [q_bigRatAtRat_to_slot (p := (rwPtr + 48#64)),
@@ -508,7 +556,7 @@ private theorem dfs_tries_loop_wp {rs : List Ty} {Γ : Env}
       err J16) mD3 := by
   let mid : Rat := (top.lo + top.hi) / 2
   have hS0 : S[0]? = some P := hSturm.2.1
-  have hstCapLt : stCap < 2 ^ 56 := by omega
+  have hstCapLt : stCap < 2 ^ 56 := db_stCap_lt56 hPlenLt hdegEq hstCapEq
   unfold dfsTriesLoopExpr
   refine wp_loop_vars3 (fun _ _ tr => 64 - tr.toNat)
     (fun _ _ tr mTr =>
@@ -555,7 +603,8 @@ private theorem dfs_tries_loop_wp {rs : List Ty} {Γ : Env}
           rcases hOr with h | h; exact absurd he0 h; exact absurd (h.symm.trans hb1) (by decide),
         fun _ => by
           have hCol := dfs_collapse_to_err (ivals := ivals) (encs := encs)
-            (stk := rest) (deg := deg) (m := mX) (by omega) (by omega) (by omega) hstCapLt hwsLen
+            (stk := rest) (deg := deg) (m := mX) (hivL ▸ hfLe) (henL ▸ hfLe)
+            (Nat.le_of_lt hRestLen) hstCapLt hwsLen
             (by rw [hivL, henL]; fperm hmX)
           fperm hCol, hb01⟩
     fbranch htrLt htrGe
@@ -789,7 +838,7 @@ private theorem dfs_tries_exit_push_wp {rs : List Ty} {Γ : Env}
     {dSturm : BitVec 64 → Prop} {R : Mem 64 → Prop} {mT : Mem 64}
     {Q : Post rs} {X : XPost}
     {J8 : Cont [i64, i64, i64]} {J14 : Cont [i64, i64]}
-    (hPge2 : 2 ≤ P.length) (hPlenLt : P.length < 2 ^ 54) (hSimp : ZPolySimpleRoots P)
+    (_hPge2 : 2 ≤ P.length) (hPlenLt : P.length < 2 ^ 54) (hSimp : ZPolySimpleRoots P)
     (hSturm : IsSturmChain S P) (hSlenLt : S.length < 2 ^ 54)
     (hdegEq : deg = P.length - 1) (hstCapEq : stCap = 2 * deg + 8)
     (_hGap : ∀ (a b : Rat), a < b → evalZPoly P a ≠ 0 → evalZPoly P b ≠ 0 →
@@ -860,32 +909,24 @@ private theorem dfs_tries_exit_push_wp {rs : List Ty} {Γ : Env}
       (rwPtr + 16#64) (rwPtr + 32#64) (rwPtr + 80#64) (rwPtr + 96#64)
       (sp - 1) found (BitVec.ofNat 64 top.vlo) (BitVec.ofNat 64 top.vhi)
       (BitVec.ofNat 64 stCap) errT vml vmr brk J8 J14) mT := by
-  have hstCapLt : stCap < 2 ^ 56 := by omega
+  have hstCapLt : stCap < 2 ^ 56 := db_stCap_lt56 hPlenLt hdegEq hstCapEq
+  have hS56 : S.length < 2 ^ 56 := Nat.lt_trans hSlenLt (by decide)
+  have hRestLt : rest.length < stCap := by
+    have h := hspLe; rw [← hstkLen] at h; exact Nat.lt_of_succ_le h
   have hVWfRest : DfsVStackWf rest wsV := fun k hk h2 => by
-    have h1 := hVWf k (by simp; omega) h2
+    have h1 := hVWf k (List.length_append ▸ Nat.lt_of_lt_of_le hk (Nat.le_add_right _ _)) h2
     simpa [List.getElem_append_left hk] using h1
   have hVloLt : top.vlo ≤ S.length := by
     rw [hTopWf.2.2.2.2.2.1]; exact dfs_sturm_var_lt_bound
-  have hsp16 : 2 * (sp - 1) * 8 = BitVec.ofNat 64 (16 * rest.length) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_mul, BitVec.toNat_mul, hsp1, BitVec.toNat_ofNat,
-      show (2 : BitVec 64).toNat = 2 from rfl, show (8 : BitVec 64).toNat = 8 from rfl,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]; omega
-  have hsp16_8 : (2 * (sp - 1) + 1) * 8 = BitVec.ofNat 64 (16 * rest.length + 8) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_mul, hsp1, BitVec.toNat_ofNat,
-      show (2 : BitVec 64).toNat = 2 from rfl, show (1 : BitVec 64).toNat = 1 from rfl,
-      show (8 : BitVec 64).toNat = 8 from rfl,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+  have hVhiLt : top.vhi ≤ S.length := by
+    rw [hTopWf.2.2.2.2.2.2.1]; exact dfs_sturm_var_lt_bound
+  have ⟨hsp16, hsp16_8⟩ := db_idx16_pair hsp1 hRestLt hstCapLt
   unfold dfsTriesExitPushExpr
   fbranch hErrTNz hErrTZ
   · exact hToErr stT mT hwfT hExt0T (hTErr (Or.inl hErrTNz))
   · fbranch hBrk0 hBrkNz
     · exact hToErr stT mT hwfT hExt0T (hTErr (Or.inr hBrk0))
-    · have hBrk1 : brk = 1#64 := by
-        rcases hbrk01 with h | h; exact absurd h hBrkNz; exact h
+    · have hBrk1 : brk = 1#64 := hbrk01.resolve_left hBrkNz
       obtain ⟨ml, mr, hLoMl, hMlMr, hMrHi, hMlNe, hMrNe, hvmlEq, hvmrEq, hD1, hmT⟩ :=
         hTOk ⟨hErrTZ, hBrk1⟩
       fbranch hspOv3 hspFit3
@@ -898,26 +939,32 @@ private theorem dfs_tries_exit_push_wp {rs : List Ty} {Γ : Env}
           q_bigRatAtRat_to_slot (p := (rwPtr + 96#64)),
           q_bigRatAtRat_to_slot (p := (rwPtr + 112#64))] at hSl5
         have hCol := dfs_collapse_to_err (ivals := ivals) (encs := encs)
-          (stk := rest) (deg := deg) (m := mT) (by omega) (by omega) (by omega) hstCapLt hwsLen
+          (stk := rest) (deg := deg) (m := mT) (hivL ▸ hfLe) (henL ▸ hfLe)
+          (Nat.le_of_lt hRestLt) hstCapLt hwsLen
           (by rw [hivL, henL]; fperm hSl5)
         exact hToErr stT mT hwfT hExt0T (fperm% hCol)
       · -- Push `(mr, cur_hi)` if `vmr > vhi`, `(ml, mr)`, `(cur_lo, ml)` if `vlo > vml`!
         let vmlN := sturmVarList S ml
         let vmrN := sturmVarList S mr
-        have hvmlLtS : sturmVarList S ml ≤ S.length := dfs_sturm_var_lt_bound
-        have hvmrLtS : sturmVarList S mr ≤ S.length := dfs_sturm_var_lt_bound
+        have hvml56 : vmlN < 2 ^ 56 := Nat.lt_of_le_of_lt dfs_sturm_var_lt_bound hS56
+        have hvmr56 : vmrN < 2 ^ 56 := Nat.lt_of_le_of_lt dfs_sturm_var_lt_bound hS56
+        have hvlo56 : top.vlo < 2 ^ 56 := Nat.lt_of_le_of_lt hVloLt hS56
+        have hvhi56 : top.vhi < 2 ^ 56 := Nat.lt_of_le_of_lt hVhiLt hS56
         let rIt : DfsItem := ⟨mr, top.hi, vmrN, top.vhi⟩
         let mIt : DfsItem := ⟨ml, mr, vmlN, vmrN⟩
         let lIt : DfsItem := ⟨top.lo, ml, top.vlo, vmlN⟩
         let addR : List DfsItem := if top.vhi < vmrN then [rIt] else []
         let addL : List DfsItem := if vmlN < top.vlo then [lIt] else []
+        have hAddRLen : addR.length ≤ 1 := db_ite_len_le1 _ _
+        have hAddLLen : addL.length ≤ 1 := db_ite_len_le1 _ _
         obtain ⟨hvmrGe, hvmrLt, hvmlLe, hStk', hLeft', hSum', hMeas'⟩ :=
           dfs_sm_zero_push_math hδ hSturm hSimp hStkWf hLeft hGe2 hLoMl hMlMr hMrHi hMlNe hMrNe hD1
         have hsp3Le : rest.length + 3 ≤ stCap := by
+          have hnc : rest.length + 3 < 2 ^ 64 :=
+            Nat.lt_trans (Nat.add_lt_add_right (Nat.lt_trans hRestLt hstCapLt) 3) (by decide)
           have h3 : (sp - 1 + biOne).toNat = rest.length + 3 := by
-            rw [BitVec.toNat_add, hsp1, show biOne.toNat = 3 from rfl,
-              Nat.mod_eq_of_lt (by omega)]
-          rw [h3, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hspFit3; omega
+            rw [BitVec.toNat_add, hsp1, show biOne.toNat = 3 from rfl, Nat.mod_eq_of_lt hnc]
+          rw [h3, db_bv64_lt56 hstCapLt] at hspFit3; exact hspFit3
         -- `G[1]` (`J20(1)` `sp1`) after `if (vmr > vhi)`
         refine wp_join_vars1 (fun sp1 m1 =>
           ∃ wsV1 : List (BitVec 64),
@@ -941,36 +988,27 @@ private theorem dfs_tries_exit_push_wp {rs : List Ty} {Γ : Env}
              MemDom ar.retired ⋆ WithDom (FmpzPolyArrayAt stT sturmPtr S) dSturm ⋆ R) m1) ?_ ?_
         · rintro _ sp1 m1 ⟨wsV1, hsp1Len, hws1Len, hVWf1, hm1⟩
           have hsp1Lt : sp1.toNat < stCap := by
-            rw [hsp1Len, List.length_append]; simp only [addR]; split <;> simp <;> omega
+            rw [hsp1Len, List.length_append]
+            exact Nat.lt_of_le_of_lt (Nat.add_le_add_left hAddRLen _)
+              (Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide : 1 < 3) _) hsp3Le)
+          have hsp1Lt' : (rest ++ addR).length < stCap := hsp1Len ▸ hsp1Lt
           -- Push `(ml, mr)` unconditionally!
           refine dfs_push_call hPush hwfT hsp1Len.symm hsp1Lt hstCapLt hws1Len
             (fperm% hm1) (fun m1' hm1' => ?_)
           obtain ⟨hsM1, hsM2, hwsM, hVWfM, hmM'⟩ :=
-            dfs_push_step_mem (e := mIt) (m := m1') (by omega) hws1Len hVWf1
+            dfs_push_step_mem (e := mIt) (m := m1') hsp1Lt' hws1Len hVWf1
               (by rw [hsp1Len] at hm1'; fperm hm1')
-          have h16a : 2 * sp1 * 8 = BitVec.ofNat 64 (16 * (rest ++ addR).length) := by
-            apply BitVec.eq_of_toNat_eq
-            rw [BitVec.toNat_mul, BitVec.toNat_mul, hsp1Len, BitVec.toNat_ofNat,
-              show (2 : BitVec 64).toNat = 2 from rfl, show (8 : BitVec 64).toNat = 8 from rfl,
-              Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-              Nat.mod_eq_of_lt (by omega)]; omega
-          have h16b : (2 * sp1 + 1) * 8 = BitVec.ofNat 64 (16 * (rest ++ addR).length + 8) := by
-            apply BitVec.eq_of_toNat_eq
-            rw [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_mul, hsp1Len, BitVec.toNat_ofNat,
-              show (2 : BitVec 64).toNat = 2 from rfl, show (1 : BitVec 64).toNat = 1 from rfl,
-              show (8 : BitVec 64).toNat = 8 from rfl,
-              Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-              Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-          wp_unfold; rw [h16a, h16b, hvmlEq, hvmrEq]
-          refine ⟨hsM1, hsM2, ?_⟩
+          have ⟨h16a, h16b⟩ := db_idx16_pair hsp1Len hsp1Lt' hstCapLt
+          fsteps_straight; rw [h16a, hvmlEq]; refine db_wp_st hsM1 ?_
+          fsteps_straight; rw [h16b, hvmrEq]; refine db_wp_st hsM2 ?_
+          fsteps_straight
           generalize storeMem (storeMem m1' i64
             (vStPtr + BitVec.ofNat 64 (16 * (rest ++ addR).length)) (BitVec.ofNat 64 vmlN))
             i64 (vStPtr +
               BitVec.ofNat 64 (16 * (rest ++ addR).length + 8)) (BitVec.ofNat 64 vmrN) =
               mM at hmM' ⊢
           have hspMLen : (sp1 + 1).toNat = (rest ++ addR ++ [mIt]).length := by
-            rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-              Nat.mod_eq_of_lt (by omega), hsp1Len]; simp; omega
+            rw [db_add1_toNat hsp1Len hsp1Lt' hstCapLt]; simp [Nat.add_assoc]
           -- `G[1]` (`J24(1)` `sp3`) after `if (vlo > vml)`
           refine wp_join_vars1 (fun sp3 m3 =>
             ∃ wsV3 : List (BitVec 64),
@@ -1001,84 +1039,74 @@ private theorem dfs_tries_exit_push_wp {rs : List Ty} {Γ : Env}
               q_bigRatAtRat_to_slot (p := (rwPtr + 80#64)),
               q_bigRatAtRat_to_slot (p := (rwPtr + 96#64))] at hSl4
             have hAddLe : (rest ++ addR ++ [mIt] ++ addL).length ≤ stCap := by
-              simp only [List.length_append, List.length_singleton, addR, addL]
-              split <;> split <;> simp <;> omega
+              simp only [List.length_append, List.length_singleton]
+              exact Nat.le_trans
+                (Nat.add_le_add (Nat.add_le_add_right (Nat.add_le_add_left hAddRLen _) 1) hAddLLen)
+                (by rwa [Nat.add_assoc, Nat.add_assoc])
+            fsteps_straight
             exact hJ14 sp3 errT m3 ⟨_, hMeasEq.symm ▸ hMeas',
               stT, Or.inl hErrTZ, hwfT, hExt0T, fun _ =>
                 ⟨rest ++ addR ++ [mIt] ++ addL, ivals, encs, rs0, wsV3, rfl, hsp3Len.symm,
-                 by dsimp only; omega, hfLe, hivL, henL, hrsL, hws3Len, hVWf3, hStk', hOutWf,
-                   hLeft',
-                 by dsimp only [addR, addL, rIt, mIt, lIt, vmlN, vmrN] at *; omega, fperm% hSl4⟩,
+                 hsp3Len.symm ▸ hAddLe, hfLe, hivL, henL, hrsL, hws3Len, hVWf3, hStk', hOutWf,
+                 hLeft', by rw [hSum', hTotL], fperm% hSl4⟩,
               fun h => absurd (hErrTZ.symm.trans h) (by decide)⟩
           · intro _ hJ24
             fbranch hvloGtL hvloLeL
             · have hltL : vmlN < top.vlo := by
-                rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-                  Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by
-                    omega)] at hvloGtL; exact hvloGtL
+                rw [db_bv64_lt56 hvml56, db_bv64_lt56 hvlo56] at hvloGtL; exact hvloGtL
               have hAddL : addL = [lIt] := by simp [addL, hltL]
               have hspMLt : (sp1 + 1).toNat < stCap := by
-                rw [hspMLen]; simp only [List.length_append, List.length_singleton, addR]
-                split <;> simp <;> omega
+                rw [hspMLen, List.length_append, List.length_append, List.length_singleton,
+                  Nat.add_assoc]
+                exact Nat.lt_of_le_of_lt
+                  (Nat.add_le_add_left (Nat.add_le_add_right hAddRLen 1) _)
+                  (Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide : 2 < 3) _) hsp3Le)
+              have hspMLt' : (rest ++ addR ++ [mIt]).length < stCap := hspMLen ▸ hspMLt
               refine dfs_push_call hPush hwfT hspMLen.symm hspMLt hstCapLt hwsM
                 (by rw [hspMLen]; fperm hmM') (fun m2' hm2' => ?_)
               obtain ⟨hsL1, hsL2, hws3Len, hVWf3, hm3'⟩ :=
-                dfs_push_step_mem (e := lIt) (m := m2') (by omega) hwsM hVWfM
+                dfs_push_step_mem (e := lIt) (m := m2') hspMLt' hwsM hVWfM
                   (by rw [hspMLen] at hm2'; fperm hm2')
-              have h16c : 2 * (sp1 + 1) * 8 =
-                BitVec.ofNat 64 (16 * (rest ++ addR ++ [mIt]).length) := by
-                apply BitVec.eq_of_toNat_eq
-                rw [BitVec.toNat_mul, BitVec.toNat_mul, hspMLen, BitVec.toNat_ofNat,
-                  show (2 : BitVec 64).toNat = 2 from rfl, show (8 : BitVec 64).toNat = 8 from rfl,
-                  Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-                  Nat.mod_eq_of_lt (by omega)]; omega
-              have h16d : (2 * (sp1 + 1) + 1) * 8 =
-                BitVec.ofNat 64 (16 * (rest ++ addR ++ [mIt]).length + 8) := by
-                apply BitVec.eq_of_toNat_eq
-                rw [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_mul, hspMLen,
-                  BitVec.toNat_ofNat,
-                  show (2 : BitVec 64).toNat = 2 from rfl, show (1 : BitVec 64).toNat = 1 from rfl,
-                  show (8 : BitVec 64).toNat = 8 from rfl,
-                  Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-                  Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-              wp_unfold; rw [h16c, h16d]
-              refine ⟨hsL1, hsL2, ?_⟩
+              have ⟨h16c, h16d⟩ := db_idx16_pair hspMLen hspMLt' hstCapLt
+              fsteps_straight; rw [h16c]; refine db_wp_st hsL1 ?_
+              fsteps_straight; rw [h16d]; refine db_wp_st hsL2 ?_
+              fsteps_straight
               have hsp3Nat : (sp1 + 1 + 1).toNat = (rest ++ addR ++ [mIt] ++ addL).length := by
-                rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by omega), hspMLen, hAddL]; simp; omega
+                rw [db_add1_toNat hspMLen hspMLt' hstCapLt, hAddL]; simp [Nat.add_assoc]
               exact hJ24 (sp1 + 1 + 1) _ ⟨_, hsp3Nat, hws3Len,
                 by rw [hAddL]; exact hVWf3,
                 by rw [hsp3Nat, hAddL]; fperm hm3'⟩
             · have hgeL : ¬ vmlN < top.vlo := by
-                rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-                  Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hvloLeL; omega
+                rw [db_bv64_lt56 hvlo56, db_bv64_lt56 hvml56] at hvloLeL
+                exact Nat.not_lt.mpr hvloLeL
               have hAddL : addL = [] := by simp [addL, hgeL]
+              fsteps_straight
               exact hJ24 (sp1 + 1) mM ⟨_, by rw [hAddL, List.append_nil]; exact hspMLen,
                 hwsM, by rw [hAddL, List.append_nil]; exact hVWfM,
                 by rw [hAddL, List.append_nil, hspMLen]; fperm hmM'⟩
         · intro _ hJ20
           fbranch hvmrGtH hvmrLeH
           · have hltR : top.vhi < vmrN := by
-              rw [hvmrEq, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-                Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hvmrGtH; exact hvmrGtH
+              rw [hvmrEq, db_bv64_lt56 hvhi56, db_bv64_lt56 hvmr56] at hvmrGtH; exact hvmrGtH
             have hAddR : addR = [rIt] := by simp [addR, hltR]
-            refine dfs_push_call hPush hwfT hsp1.symm (by omega) hstCapLt hwsLen
+            refine dfs_push_call hPush hwfT hsp1.symm (hsp1.symm ▸ hRestLt) hstCapLt hwsLen
               (by rw [hsp1]; fperm hmT) (fun m1' hm1' => ?_)
             obtain ⟨hs1, hs2, hws1Len, hVWf1, hm1''⟩ :=
-              dfs_push_step_mem (e := rIt) (m := m1') (by omega) hwsLen hVWfRest
+              dfs_push_step_mem (e := rIt) (m := m1') hRestLt hwsLen hVWfRest
                 (by rw [hsp1] at hm1'; fperm hm1')
-            wp_unfold; rw [hsp16, hsp16_8, hvmrEq]
-            refine ⟨hs1, hs2, ?_⟩
+            fsteps_straight; rw [hsp16, hvmrEq]; refine db_wp_st hs1 ?_
+            fsteps_straight; rw [hsp16_8]; refine db_wp_st hs2 ?_
+            fsteps_straight
             have hsp1Nat : (sp - 1 + 1).toNat = (rest ++ addR).length := by
-              rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                Nat.mod_eq_of_lt (by omega), hsp1, hAddR]; simp
+              rw [db_add1_toNat hsp1 hRestLt hstCapLt, hAddR]; simp
             exact hJ20 (sp - 1 + 1) _ ⟨_, hsp1Nat, hws1Len,
               by rw [hAddR]; exact hVWf1,
               by rw [hsp1Nat, hAddR]; fperm hm1''⟩
           · have hgeR : ¬ top.vhi < vmrN := by
-              rw [hvmrEq, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-                Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hvmrLeH; omega
+              rw [hvmrEq, db_bv64_lt56 hvmr56, db_bv64_lt56 hvhi56] at hvmrLeH
+              exact Nat.not_lt.mpr hvmrLeH
             have hAddR : addR = [] := by simp [addR, hgeR]
+            fsteps_straight
             exact hJ20 (sp - 1) mT ⟨wsV, by rw [hAddR, List.append_nil]; exact hsp1,
               hwsLen, by rw [hAddR, List.append_nil]; exact hVWfRest,
               by rw [hAddR, List.append_nil, hsp1]; fperm hmT⟩
@@ -1180,7 +1208,9 @@ theorem dfs_sm_zero_branch_wp {rs : List Ty} {Γ : Env}
       (rwPtr + 80#64) (rwPtr + 96#64) (rwPtr + 112#64)
       (sp - 1) found err (BitVec.ofNat 64 top.vlo) (BitVec.ofNat 64 top.vhi)
       (BitVec.ofNat 64 stCap) J8 J14) mS := by
-  have hstCapLt : stCap < 2 ^ 56 := by omega
+  have hstCapLt : stCap < 2 ^ 56 := db_stCap_lt56 hPlenLt hdegEq hstCapEq
+  have hRestLt : rest.length < stCap := by
+    have h := hspLe; rw [← hstkLen] at h; exact Nat.lt_of_succ_le h
   unfold dfsSmZeroExpr
   let mid := (top.lo + top.hi) / 2
   refine dfs_br_bin_disj_call hBrSub hwfS (fperm% hS6)
@@ -1228,8 +1258,8 @@ theorem dfs_sm_zero_branch_wp {rs : List Ty} {Γ : Env}
                   fun eT v1 v2 bT tT mT h => hJ16 (eT, v1, v2, bT, tT, ()) mT h
                 -- `G[3]` (`J18(3)` `(vml, vmr, tries)`) `while (tries < 64)`!
                 exact dfs_tries_loop_wp hSturmVar hEvalSgn hBrSub hBrAdd hBrMul hPge2 hPlenLt
-                  hPnorm hPne hSimp hSturm hSlenLt hscntEq hdegEq hstCapEq hTopWf (by
-                    omega) hfLe hivL henL
+                  hPnorm hPne hSimp hSturm hSlenLt hscntEq hdegEq hstCapEq hTopWf hRestLt
+                  hfLe hivL henL
                   hwsLen hMidZero herrZ hwfD3 hExt0D3 (fperm% hD3g) hJ16_5
           · rintro rfl hmD3
             have hExt0D3 := PoolState.Extends.trans hExt0D2 hExtD23
@@ -1240,9 +1270,9 @@ theorem dfs_sm_zero_branch_wp {rs : List Ty} {Γ : Env}
               q_bigRatAtRat_to_slot (p := (rwPtr + 48#64)),
               q_bigRatAtRat_to_slot (p := (rwPtr + 112#64))] at a4
             have hCol :=
-              dfs_collapse_to_err (ivals := ivals) (encs := encs) (stk := rest) (deg := deg) (m :=
-              mD3) (by omega) (by omega) (by omega) hstCapLt hwsLen (by
-              rw [hivL, henL]; fperm a4)
+              dfs_collapse_to_err (ivals := ivals) (encs := encs) (stk := rest) (deg := deg)
+                (m := mD3) (hivL ▸ hfLe) (henL ▸ hfLe) (Nat.le_of_lt hRestLt) hstCapLt hwsLen
+                (by rw [hivL, henL]; fperm a4)
             fbranch hd3Z hd3Nz
             · exact hToErr stD3 mD3 hwfD3 hExt0D3 (fperm% hCol)
             · exact absurd rfl hd3Nz
@@ -1254,9 +1284,9 @@ theorem dfs_sm_zero_branch_wp {rs : List Ty} {Γ : Env}
           q_bigRatAtRat_to_slot (p := (rwPtr + 48#64)),
           q_bigRatAtRat_to_slot (p := (rwPtr + 112#64))] at a4
         have hCol :=
-          dfs_collapse_to_err (ivals := ivals) (encs := encs) (stk := rest) (deg := deg) (m :=
-          mD2) (by omega) (by omega) (by omega) hstCapLt hwsLen (by
-          rw [hivL, henL]; fperm a4)
+          dfs_collapse_to_err (ivals := ivals) (encs := encs) (stk := rest) (deg := deg)
+            (m := mD2) (hivL ▸ hfLe) (henL ▸ hfLe) (Nat.le_of_lt hRestLt) hstCapLt hwsLen
+            (by rw [hivL, henL]; fperm a4)
         fbranch hd2Z hd2Nz
         · exact hToErr stD2 mD2 hwfD2 hExt0D2 (fperm% hCol)
         · exact absurd rfl hd2Nz
@@ -1267,8 +1297,9 @@ theorem dfs_sm_zero_branch_wp {rs : List Ty} {Γ : Env}
       q_bigRatAtRat_to_slot (p := (rwPtr + 32#64)), q_bigRatAtRat_to_slot (p := (rwPtr + 48#64)),
       q_bigRatAtRat_to_slot (p := (rwPtr + 112#64))] at a4
     have hCol :=
-      dfs_collapse_to_err (ivals := ivals) (encs := encs) (stk := rest) (deg := deg) (m := mD1) (by
-      omega) (by omega) (by omega) hstCapLt hwsLen (by rw [hivL, henL]; fperm a4)
+      dfs_collapse_to_err (ivals := ivals) (encs := encs) (stk := rest) (deg := deg)
+        (m := mD1) (hivL ▸ hfLe) (henL ▸ hfLe) (Nat.le_of_lt hRestLt) hstCapLt hwsLen
+        (by rw [hivL, henL]; fperm a4)
     fbranch hd1Z hd1Nz
     · exact hToErr stD1 mD1 hwfD1 hExt0D1 (fperm% hCol)
     · exact absurd rfl hd1Nz
@@ -1360,7 +1391,7 @@ theorem dfs_sm_nonzero_branch_wp {rs : List Ty} {Γ : Env}
     {dSturm : BitVec 64 → Prop} {R : Mem 64 → Prop} {mS : Mem 64}
     {Q : Post rs} {X : XPost}
     {J8 : Cont [i64, i64, i64]} {J14 : Cont [i64, i64]}
-    (hPge2 : 2 ≤ P.length) (hPlenLt : P.length < 2 ^ 54) (hSimp : ZPolySimpleRoots P)
+    (_hPge2 : 2 ≤ P.length) (hPlenLt : P.length < 2 ^ 54) (hSimp : ZPolySimpleRoots P)
     (hSturm : IsSturmChain S P)
     (hSlenLt : S.length < 2 ^ 54) (hscntEq : scnt.toNat = S.length)
     (hdegEq : deg = P.length - 1) (hstCapEq : stCap = 2 * deg + 8)
@@ -1416,25 +1447,18 @@ theorem dfs_sm_nonzero_branch_wp {rs : List Ty} {Γ : Env}
       (rwPtr + 16#64) (rwPtr + 32#64) (rwPtr + 48#64)
       (sp - 1) found err (BitVec.ofNat 64 top.vlo) (BitVec.ofNat 64 top.vhi)
       (BitVec.ofNat 64 stCap) J8 J14) mS := by
-  have hstCapLt : stCap < 2 ^ 56 := by omega
+  have hstCapLt : stCap < 2 ^ 56 := db_stCap_lt56 hPlenLt hdegEq hstCapEq
+  have hS56 : S.length < 2 ^ 56 := Nat.lt_trans hSlenLt (by decide)
+  have hRestLt : rest.length < stCap := by
+    have h := hspLe; rw [← hstkLen] at h; exact Nat.lt_of_succ_le h
   have hVWfRest : DfsVStackWf rest wsV := fun k hk h2 => by
-    have h1 := hVWf k (by simp; omega) h2
+    have h1 := hVWf k (List.length_append ▸ Nat.lt_of_lt_of_le hk (Nat.le_add_right _ _)) h2
     simpa [List.getElem_append_left hk] using h1
   have hVloLt : top.vlo ≤ S.length := by
     rw [hTopWf.2.2.2.2.2.1]; exact dfs_sturm_var_lt_bound
-  have hsp16 : 2 * (sp - 1) * 8 = BitVec.ofNat 64 (16 * rest.length) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_mul, BitVec.toNat_mul, hsp1, BitVec.toNat_ofNat,
-      show (2 : BitVec 64).toNat = 2 from rfl, show (8 : BitVec 64).toNat = 8 from rfl,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]; omega
-  have hsp16_8 : (2 * (sp - 1) + 1) * 8 = BitVec.ofNat 64 (16 * rest.length + 8) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_mul, hsp1, BitVec.toNat_ofNat,
-      show (2 : BitVec 64).toNat = 2 from rfl, show (1 : BitVec 64).toNat = 1 from rfl,
-      show (8 : BitVec 64).toNat = 8 from rfl,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+  have hVhiLt : top.vhi ≤ S.length := by
+    rw [hTopWf.2.2.2.2.2.2.1]; exact dfs_sturm_var_lt_bound
+  have ⟨hsp16, hsp16_8⟩ := db_idx16_pair hsp1 hRestLt hstCapLt
   unfold dfsSmNonzeroExpr
   refine dfs_sturm_var_ctx_call hSturmVar hwfS hscntEq hSlenLt
     (fperm% hS6) (fun vm stV mV hwfV hExtSV hvmRes hmV => ?_)
@@ -1445,7 +1469,8 @@ theorem dfs_sm_nonzero_branch_wp {rs : List Ty} {Γ : Env}
   have hFailV : J8 (sp - 1, found, 1#64, ()) mV :=
     hToErr stV mV hwfV hExt0V (by
       have hCol := dfs_sm_nz_fail_cleanup (ivals := ivals) (encs := encs)
-        (rest := rest) (deg := deg) (m := mV) (by omega) (by omega) (by omega) hstCapLt hwsLen
+        (rest := rest) (deg := deg) (m := mV) (hivL ▸ hfLe) (henL ▸ hfLe)
+        (Nat.le_of_lt hRestLt) hstCapLt hwsLen
         (by rw [hivL, henL]; fperm hV6)
       fperm hCol)
   fbranch hvmErr hvmOk
@@ -1456,23 +1481,28 @@ theorem dfs_sm_nonzero_branch_wp {rs : List Ty} {Γ : Env}
       · exact hFailV
       · fbranch hspOv hspFit
         · exact hFailV
-        · have hvmEq : vm = BitVec.ofNat 64 (sturmVarList S ((top.lo + top.hi) / 2)) := by
-            rcases hvmRes with h | h; exact absurd h hvmOk; exact h
-          have hvmLtS : sturmVarList S ((top.lo + top.hi) / 2) ≤ S.length := dfs_sturm_var_lt_bound
+        · have hvmEq : vm = BitVec.ofNat 64 (sturmVarList S ((top.lo + top.hi) / 2)) :=
+            hvmRes.resolve_left hvmOk
           let mid := (top.lo + top.hi) / 2
           let vmN := sturmVarList S mid
-          have hvmN_eq : vmN = sturmVarList S ((top.lo + top.hi) / 2) := rfl
+          have hvm56 : vmN < 2 ^ 56 := Nat.lt_of_le_of_lt dfs_sturm_var_lt_bound hS56
+          have hvlo56 : top.vlo < 2 ^ 56 := Nat.lt_of_le_of_lt hVloLt hS56
+          have hvhi56 : top.vhi < 2 ^ 56 := Nat.lt_of_le_of_lt hVhiLt hS56
           let rItem : DfsItem := ⟨mid, top.hi, vmN, top.vhi⟩
           let lItem : DfsItem := ⟨top.lo, mid, top.vlo, vmN⟩
           let addR : List DfsItem := if top.vhi < vmN then [rItem] else []
           let addL : List DfsItem := if vmN < top.vlo then [lItem] else []
+          have hAddRLen : addR.length ≤ 1 := db_ite_len_le1 _ _
+          have hAddLLen : addL.length ≤ 1 := db_ite_len_le1 _ _
           obtain ⟨hvmGeN, hvmLeN, hStk', hLeft', hSum', hMeas'⟩ :=
             dfs_sm_nz_push_math hδ hSturm hSimp hGap hStkWf hLeft hGe2 hMidNe
           have hsp2Le : rest.length + 2 ≤ stCap := by
+            have hnc : rest.length + 2 < 2 ^ 64 :=
+              Nat.lt_trans (Nat.add_lt_add_right (Nat.lt_trans hRestLt hstCapLt) 2) (by decide)
             have h2 : (sp - 1 + 2).toNat = rest.length + 2 := by
               rw [BitVec.toNat_add, hsp1, show (2 : BitVec 64).toNat = 2 from rfl,
-                Nat.mod_eq_of_lt (by omega)]
-            rw [h2, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hspFit; omega
+                Nat.mod_eq_of_lt hnc]
+            rw [h2, db_bv64_lt56 hstCapLt] at hspFit; exact hspFit
           -- `G[1]` (`J16(1)` `sp1`) after `if (vm > vhi)`
           refine wp_join_vars1 (fun sp1 m1 =>
             ∃ wsV1 : List (BitVec 64),
@@ -1525,83 +1555,72 @@ theorem dfs_sm_nonzero_branch_wp {rs : List Ty} {Γ : Env}
                 q_bigRatAtRat_to_slot (p := (rwPtr + 32#64)),
                 q_bigRatAtRat_to_slot (p := (rwPtr + 48#64))] at hSl3
               have hAddLe : (rest ++ addR ++ addL).length ≤ stCap := by
-                simp only [List.length_append, addR, addL]; split <;> split <;> simp <;> omega
+                simp only [List.length_append]
+                exact Nat.le_trans
+                  (Nat.add_le_add (Nat.add_le_add_left hAddRLen _) hAddLLen)
+                  (by rwa [Nat.add_assoc])
+              fsteps_straight
               exact hJ14 sp2 err m2 ⟨_, hMeasEq.symm ▸ hMeas',
                 stV, Or.inl herrZ, hwfV, hExt0V, fun _ =>
                   ⟨rest ++ addR ++ addL, ivals, encs, rs0, wsV2, rfl, hsp2Len.symm,
-                   by dsimp only; omega, hfLe, hivL, henL, hrsL, hws2Len, hVWf2, hStk', hOutWf,
-                     hLeft',
-                   by dsimp only [addR, addL, rItem, lItem, vmN, mid] at *; omega, fperm% hSl3⟩,
+                   hsp2Len.symm ▸ hAddLe, hfLe, hivL, henL, hrsL, hws2Len, hVWf2, hStk', hOutWf,
+                   hLeft', by rw [hSum', hTotL], fperm% hSl3⟩,
                 fun h => absurd (herrZ.symm.trans h) (by decide)⟩
             · intro _ hJ20
               fbranch hvloGt hvloLe
               · have hltL : vmN < top.vlo := by
-                  rw [hvmEq, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-                    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by
-                      omega)] at hvloGt; exact hvloGt
+                  rw [hvmEq, db_bv64_lt56 hvm56, db_bv64_lt56 hvlo56] at hvloGt; exact hvloGt
                 have hAddL : addL = [lItem] := by simp [addL, hltL]
                 have hsp1Lt : sp1.toNat < stCap := by
-                  rw [hsp1Len, List.length_append]; simp only [addR]; split <;> simp <;> omega
+                  rw [hsp1Len, List.length_append]
+                  exact Nat.lt_of_le_of_lt (Nat.add_le_add_left hAddRLen _)
+                    (Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide : 1 < 2) _) hsp2Le)
+                have hsp1Lt' : (rest ++ addR).length < stCap := hsp1Len ▸ hsp1Lt
                 refine dfs_push_call hPush hwfV hsp1Len.symm hsp1Lt hstCapLt hws1Len
                   (fperm% hm1) (fun m1' hm1' => ?_)
                 obtain ⟨hs1, hs2, hws2Len, hVWf2, hm2'⟩ :=
-                  dfs_push_step_mem (e := lItem) (m := m1') (by omega) hws1Len hVWf1
+                  dfs_push_step_mem (e := lItem) (m := m1') hsp1Lt' hws1Len hVWf1
                     (by rw [hsp1Len] at hm1'; fperm hm1')
-                have h16a : 2 * sp1 * 8 = BitVec.ofNat 64 (16 * (rest ++ addR).length) := by
-                  apply BitVec.eq_of_toNat_eq
-                  rw [BitVec.toNat_mul, BitVec.toNat_mul, hsp1Len, BitVec.toNat_ofNat,
-                    show (2 : BitVec 64).toNat = 2 from rfl,
-                      show (8 : BitVec 64).toNat = 8 from rfl,
-                    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-                    Nat.mod_eq_of_lt (by omega)]; omega
-                have h16b : (2 * sp1 + 1) * 8 = BitVec.ofNat 64 (16 * (rest ++ addR).length + 8) :=
-                  by
-                  apply BitVec.eq_of_toNat_eq
-                  rw [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_mul, hsp1Len,
-                    BitVec.toNat_ofNat,
-                    show (2 : BitVec 64).toNat = 2 from rfl,
-                      show (1 : BitVec 64).toNat = 1 from rfl,
-                    show (8 : BitVec 64).toNat = 8 from rfl,
-                    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-                    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-                wp_unfold; rw [h16a, h16b, hvmEq]
-                refine ⟨hs1, hs2, ?_⟩
+                have ⟨h16a, h16b⟩ := db_idx16_pair hsp1Len hsp1Lt' hstCapLt
+                fsteps_straight; rw [h16a]; refine db_wp_st hs1 ?_
+                fsteps_straight; rw [h16b, hvmEq]; refine db_wp_st hs2 ?_
+                fsteps_straight
                 have hsp2Nat : (sp1 + 1).toNat = (rest ++ addR ++ addL).length := by
-                  rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                    Nat.mod_eq_of_lt (by omega), hsp1Len, hAddL]; simp; omega
+                  rw [db_add1_toNat hsp1Len hsp1Lt' hstCapLt, hAddL]; simp [Nat.add_assoc]
                 exact hJ20 (sp1 + 1) _ ⟨_, hsp2Nat, hws2Len,
                   by rw [hAddL]; exact hVWf2,
                   by rw [hsp2Nat, hAddL]; fperm hm2'⟩
               · have hgeL : ¬ vmN < top.vlo := by
-                  rw [hvmEq, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-                    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hvloLe; omega
+                  rw [hvmEq, db_bv64_lt56 hvlo56, db_bv64_lt56 hvm56] at hvloLe
+                  exact Nat.not_lt.mpr hvloLe
                 have hAddL : addL = [] := by simp [addL, hgeL]
+                fsteps_straight
                 exact hJ20 sp1 m1 ⟨wsV1, by rw [hAddL, List.append_nil]; exact hsp1Len,
                   hws1Len, by rw [hAddL, List.append_nil]; exact hVWf1,
                   by rw [hAddL, List.append_nil]; fperm hm1⟩
           · intro _ hJ16
             fbranch hvmGtH hvmLeH
             · have hltR : top.vhi < vmN := by
-                rw [hvmEq, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-                  Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hvmGtH; exact hvmGtH
+                rw [hvmEq, db_bv64_lt56 hvhi56, db_bv64_lt56 hvm56] at hvmGtH; exact hvmGtH
               have hAddR : addR = [rItem] := by simp [addR, hltR]
-              refine dfs_push_call hPush hwfV hsp1.symm (by omega) hstCapLt hwsLen
+              refine dfs_push_call hPush hwfV hsp1.symm (hsp1.symm ▸ hRestLt) hstCapLt hwsLen
                 (by rw [hsp1]; fperm hV6) (fun m1' hm1' => ?_)
               obtain ⟨hs1, hs2, hws1Len, hVWf1, hm1''⟩ :=
-                dfs_push_step_mem (e := rItem) (m := m1') (by omega) hwsLen hVWfRest
+                dfs_push_step_mem (e := rItem) (m := m1') hRestLt hwsLen hVWfRest
                   (by rw [hsp1] at hm1'; fperm hm1')
-              wp_unfold; rw [hsp16, hsp16_8, hvmEq]
-              refine ⟨hs1, hs2, ?_⟩
+              fsteps_straight; rw [hsp16, hvmEq]; refine db_wp_st hs1 ?_
+              fsteps_straight; rw [hsp16_8]; refine db_wp_st hs2 ?_
+              fsteps_straight
               have hsp1Nat : (sp - 1 + 1).toNat = (rest ++ addR).length := by
-                rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by omega), hsp1, hAddR]; simp
+                rw [db_add1_toNat hsp1 hRestLt hstCapLt, hAddR]; simp
               exact hJ16 (sp - 1 + 1) _ ⟨_, hsp1Nat, hws1Len,
                 by rw [hAddR]; exact hVWf1,
                 by rw [hsp1Nat, hAddR]; fperm hm1''⟩
             · have hgeR : ¬ top.vhi < vmN := by
-                rw [hvmEq, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-                  Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hvmLeH; omega
+                rw [hvmEq, db_bv64_lt56 hvm56, db_bv64_lt56 hvhi56] at hvmLeH
+                exact Nat.not_lt.mpr hvmLeH
               have hAddR : addR = [] := by simp [addR, hgeR]
+              fsteps_straight
               exact hJ16 (sp - 1) mV ⟨wsV, by rw [hAddR, List.append_nil]; exact hsp1,
                 hwsLen, by rw [hAddR, List.append_nil]; exact hVWfRest,
                 by rw [hAddR, List.append_nil, hsp1]; fperm hV6⟩

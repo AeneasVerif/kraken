@@ -126,7 +126,7 @@ theorem floatResultRel_exists_d (u : Float.Model.UnpackedFloat) :
   · exact ⟨packFloat .d u, rfl⟩
 end
 
-private theorem partial_abs_le_Mr {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+public theorem partial_abs_le_Mr {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
     {β : RVec p} (hβ : B.BoxFeas β) (i : Fin n) (k : Nat) :
     (B.y i).abs + rangeSum 0 k (fun q => (B.X i q * β q).abs) ≤ R.M_r := by
   have hle : rangeSum 0 k (fun q => (B.X i q * β q).abs) ≤
@@ -895,7 +895,7 @@ private theorem propC_nudge_wp {Γ : Env} {Q : Post []} {X : XPost}
 
 /-! ## 3. Public Support-`K` & Full-`p` Tail Refresh + Nudge (`propC_tail_k_wp`, `propC_tail_wp`) -/
 
-private theorem propC_deltaR0K_le_deltaR0 {n p K : Nat} {B : BwenProblem n p}
+public theorem propC_deltaR0K_le_deltaR0 {n p K : Nat} {B : BwenProblem n p}
     (Rg : BwenBoxRegime B) (hKp : K ≤ p) :
     l0LeafDeltaR0K K Rg.M_y Rg.M_X Rg.M_β ≤ l0LeafDeltaR0 Rg := by
   unfold l0LeafDeltaR0K l0LeafDeltaR0 l0LeafMrK BwenBoxRegime.M_r

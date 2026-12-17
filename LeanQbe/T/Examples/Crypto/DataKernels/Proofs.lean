@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.WnfTactics
 meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.FastInterp.WordBitLemmas
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Examples.Crypto.ArithKit
 
 /-!
 # Functional Correctness Proofs (`<= std3`) for High-Speed SWAR Data Kernels (`DataKernels.Proofs`)
@@ -39,6 +40,7 @@ namespace LeanQbe.T.Examples.Crypto.DataKernels
 
 open Std.ExtHashMap LeanQbe.T
 open scoped LeanQbe.T
+open LeanQbe.T.Examples.Crypto.ArithKit (bv64_add_ofNat bv64_toNat_ofNat)
 
 @[expose] public section
 
@@ -648,15 +650,8 @@ private theorem ascii_of_highsNat_zero :
     · exact hb_lt
     · exact ascii_of_highsNat_zero m rest (by simp at hlen; omega) (by omega) x hm
 
-private theorem bv64_toNat_ofNat {a : Nat} (h : a < 2 ^ 64) : (BitVec.ofNat 64 a).toNat = a := by
-  wnf_omega
-
 private theorem zext8_toNat (b : UInt8) :
     ((BitVec.ofNat 8 b.toNat).setWidth 64).toNat = b.toNat := by
-  wnf_omega
-
-private theorem bv64_add_ofNat {a b : Nat} (_h : a + b < 2 ^ 64) :
-    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) := by
   wnf_omega
 
 private theorem pack8LE_ascii_of_and_swarHighs {bs8 : List UInt8} (h8 : bs8.length = 8)

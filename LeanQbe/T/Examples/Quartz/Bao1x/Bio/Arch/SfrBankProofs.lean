@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Baochip-1x BIO APB SFR Bank Proofs (`LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs`)
@@ -58,6 +59,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_and_eq1)
 
 public section
 
@@ -133,10 +135,6 @@ abbrev apbReadAccessRec (addr : BitVec 12) : ApbSlaveIn :=
       else if cur.ar == 1#1 then cur.regularBits.extractLsb' 4 8
       else cur.selfClearBits,
     ar := if resetn == 0#1 then 0#1 else BitVec.ofBool (wr && (paddr == addr)) }
-
-private theorem bv1_and_eq_one_bool (a b : BitVec 1) :
-    ((a &&& b) == 1#1) = ((a == 1#1) && (b == 1#1)) := by
-  rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> rfl
 
 private theorem bv1_and_ne_zero_bool (a b : BitVec 1) :
     ((a &&& b) != 0#1) = ((a == 1#1) && (b == 1#1)) := by
@@ -261,7 +259,7 @@ private theorem stepApbSfr2Word_cr_var (dw : Nat) (hdw : dw ≤ 32) (st : BitVec
     updReg, isApbRd, isApbWr, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default,
     QType.defaultStruct, QType.interp]
-  simp only [bv1_and_ne_zero_bool, bv1_and_eq_one_bool, bv1_ofBool_ne_zero, bv1_ofBool_eq_one,
+  simp only [bv1_and_ne_zero_bool, bv1_and_eq1, bv1_ofBool_ne_zero, bv1_ofBool_eq_one,
     bv_not_zero, BitVec.and_allOnes, BitVec.and_zero, BitVec.or_zero,
     bv_and_allOnes_ofNat dw hdw, Bool.and_assoc]; rfl
 
@@ -279,7 +277,7 @@ private theorem stepApbSfr2Word_sr_var (dw : Nat) (hdw : dw ≤ 32) (st : BitVec
     updReg, isApbRd, isApbWr, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default,
     QType.defaultStruct, QType.interp]
-  simp only [bv1_and_ne_zero_bool, bv1_and_eq_one_bool, bv1_ofBool_ne_zero, bv1_ofBool_eq_one,
+  simp only [bv1_and_ne_zero_bool, bv1_and_eq1, bv1_ofBool_ne_zero, bv1_ofBool_eq_one,
     bv_not_allOnes_ofNat dw hdw, BitVec.and_zero, BitVec.zero_or,
     bv_and_allOnes_ofNat dw hdw, Bool.and_assoc]; rfl
 
@@ -298,7 +296,7 @@ private theorem stepApbCr_var_gen (addr dw iv : Nat) (hdw : dw ≤ 32) (st : Bit
     QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct, QType.interp,
     Bool.false_eq_true, ite_false]
-  simp only [bv1_and_ne_zero_bool, bv1_and_eq_one_bool, bv1_ofBool_ne_zero, bv1_ofBool_eq_one,
+  simp only [bv1_and_ne_zero_bool, bv1_and_eq1, bv1_ofBool_ne_zero, bv1_ofBool_eq_one,
     bv_not_zero, BitVec.and_allOnes, BitVec.and_zero, BitVec.or_zero,
     bv_and_allOnes_ofNat dw hdw, bv_zext_ite, Bool.and_assoc]; rfl
 
@@ -356,7 +354,7 @@ private theorem stepApbSr_var_gen (addr dw : Nat) (hdw : dw ≤ 32) (st : BitVec
     QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct, QType.interp,
     Bool.false_eq_true, ite_false]
-  simp only [bv1_and_ne_zero_bool, bv1_and_eq_one_bool, bv1_ofBool_ne_zero, bv1_ofBool_eq_one,
+  simp only [bv1_and_ne_zero_bool, bv1_and_eq1, bv1_ofBool_ne_zero, bv1_ofBool_eq_one,
     bv_not_allOnes_ofNat dw hdw, BitVec.and_zero, BitVec.zero_or,
     bv_and_allOnes_ofNat dw hdw, bv_zext_ite, Bool.and_assoc]; rfl
 
@@ -420,7 +418,7 @@ theorem qApbFr_step_eval (addr dw : Nat) (hdw : dw ≤ 32) (rr sr : BitVec dw)
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default,
     QType.defaultStruct, QType.interp, Bool.false_eq_true, ite_false]
-  simp only [bv1_and_ne_zero_bool, bv1_and_eq_one_bool, bv1_ofBool_ne_zero, bv1_ofBool_eq_one,
+  simp only [bv1_and_ne_zero_bool, bv1_and_eq1, bv1_ofBool_ne_zero, bv1_ofBool_eq_one,
     bv_not_allOnes_ofNat dw hdw, bv_not_zero, BitVec.zero_and, BitVec.and_zero, BitVec.zero_or,
     BitVec.or_zero, BitVec.and_allOnes, bv_and_allOnes_ofNat dw hdw, bv_zext_ite, Bool.and_assoc]
   have hsr : BitVec.ofNat dw 0xffffffff &&& sr = sr := by
@@ -462,7 +460,7 @@ private theorem stepApbAcr_var_gen (addr dw : Nat) (hdw : dw ≤ 32) (st : ApbAc
     ApbCrIn.qtype, ApbSlaveIn.qtype, updAcr, updReg, rdReg, isApbRd, isApbWr,
     QEExpr.interp, QExpr.interp, QExpr.bfalse, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct, QType.interp]
-  simp only [bv1_and_ne_zero_bool, bv1_and_eq_one_bool, bv1_ofBool_ne_zero, bv1_ofBool_eq_one,
+  simp only [bv1_and_ne_zero_bool, bv1_and_eq1, bv1_ofBool_ne_zero, bv1_ofBool_eq_one,
     bv_not_zero, BitVec.and_allOnes, BitVec.and_zero, BitVec.or_zero,
     bv_and_allOnes_ofNat dw hdw, bv_zext_ite, bv1_and_wr, Bool.and_assoc]; rfl
 
@@ -496,7 +494,7 @@ private theorem stepApbAsr_var_gen (addr dw : Nat) (hdw : dw ≤ 32) (st : ApbAs
     ApbSrIn.qtype, ApbSlaveIn.qtype, updAsr, updReg, rdReg, isApbRd, isApbWr,
     QEExpr.interp, QExpr.interp, QExpr.bfalse, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct, QType.interp]
-  simp only [bv1_and_ne_zero_bool, bv1_and_eq_one_bool, bv1_ofBool_ne_zero, bv1_ofBool_eq_one,
+  simp only [bv1_and_ne_zero_bool, bv1_and_eq1, bv1_ofBool_ne_zero, bv1_ofBool_eq_one,
     bv_not_allOnes_ofNat dw hdw, BitVec.and_zero, BitVec.zero_or,
     bv_and_allOnes_ofNat dw hdw, bv_zext_ite, bv1_and_rd, Bool.and_assoc]; rfl
 
@@ -532,7 +530,7 @@ private theorem stepApbAc2r_var_gen (addr : Nat) (st : ApbAc2rState)
     isApbWr, QEExpr.interp, QExpr.interp, QExpr.bfalse, QUnop.interp, QBinop.interp, QPath.get,
     QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     QType.interp]
-  simp only [bv1_and_eq_one_bool, bv1_ofBool_eq_one, bv1_ne_zero_eq_beq1,
+  simp only [bv1_and_eq1, bv1_ofBool_eq_one, bv1_ne_zero_eq_beq1,
     bv_not_zero, BitVec.and_allOnes, BitVec.and_zero, BitVec.or_zero,
     bv_and_fff, bv_extract4_zext_ite, bv1_and_wr, Bool.and_assoc, BitVec.cast_eq]; rfl
 
@@ -1082,7 +1080,7 @@ private theorem stepApbCrMulti6_var (addr : Nat)
   simp only [idx6_toNat_0, idx6_toNat_1, idx6_toNat_2, idx6_toNat_3,
     idx6_toNat_4, idx6_toNat_5, QVec.replicate, QVec.getD, QVec.modify,
     mul4_0, mul4_1, mul4_2, mul4_3, mul4_4, mul4_5,
-    bv1_and_ne_zero_bool, bv1_and_eq_one_bool, bv1_ofBool_ne_zero, bv1_ofBool_eq_one,
+    bv1_and_ne_zero_bool, bv1_and_eq1, bv1_ofBool_ne_zero, bv1_ofBool_eq_one,
     bv_not_zero, BitVec.and_allOnes, BitVec.and_zero, BitVec.or_zero,
     bv_and_allOnes_ofNat 32 (Nat.le_refl 32), BitVec.setWidth_eq,
     bv_ofNat12_add, Nat.add_zero, Bool.and_assoc]; rfl
@@ -1126,7 +1124,7 @@ private theorem stepApbSrMulti6_var (addr : Nat)
   simp only [idx6_toNat_0, idx6_toNat_1, idx6_toNat_2, idx6_toNat_3,
     idx6_toNat_4, idx6_toNat_5, QVec.getD, QVec.modify,
     mul4_0, mul4_1, mul4_2, mul4_3, mul4_4, mul4_5,
-    bv1_and_ne_zero_bool, bv1_and_eq_one_bool, bv1_ofBool_ne_zero, bv1_ofBool_eq_one,
+    bv1_and_ne_zero_bool, bv1_and_eq1, bv1_ofBool_ne_zero, bv1_ofBool_eq_one,
     bv_not_allOnes_ofNat 32 (Nat.le_refl 32), BitVec.and_zero, BitVec.zero_or,
     bv_and_allOnes_ofNat 32 (Nat.le_refl 32), BitVec.setWidth_eq,
     bv_ofNat12_add, Nat.add_zero, Bool.and_assoc]; rfl

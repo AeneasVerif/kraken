@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.CoreMath
 
 /-!
 # `NumOpt.Proofs.Solver.SizingAndInit`: WP Proofs for `work_bytes` & `init_state` (`<= std3`)
@@ -39,6 +40,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.SolverHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.Solver.VerifiedSolveCore.Kit (bwenAlign8_bv_eq_ofNat)
 
 /-! ## 1. Pure Sizing & Layout Offset Helpers -/
 
@@ -52,11 +54,6 @@ private theorem bwenVsolvWorkBytes_eq_zero_of_bad {n p ng : Nat}
     simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq]
     rcases hbad with h | h | h | h | h <;> simp [h]
   simp only [hcond, ↓reduceIte]
-
-private theorem bwenAlign8_bv_eq_ofNat (x : BitVec 64) (hx : x.toNat + 7 < 2 ^ 64) :
-    ((x + 7#64) &&& ~~~7#64) = BitVec.ofNat 64 (bwenAlign8 x.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [bwenAlign8_bv_eq x hx, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold bwenAlign8; omega)]
 
 private theorem vsolv_work_bytes_bv_eq {n p ng effNg : BitVec 64}
     (hn1 : 1 ≤ n.toNat) (hnM : n.toNat ≤ bwenMaxDim)
@@ -80,7 +77,7 @@ private theorem vsolv_work_bytes_bv_eq {n p ng effNg : BitVec 64}
     bwenOutHdrBytes, Nat.add_mod_mod, Nat.mod_add_mod, Nat.mod_mul_mod]
   rfl
 
-private theorem vsolv_init_ptrs_eq (workPtr nW pW ngW effNg : BitVec 64)
+public theorem vsolv_init_ptrs_eq (workPtr nW pW ngW effNg : BitVec 64)
     (hpM : pW.toNat ≤ bwenMaxDim)
     (heff : effNg.toNat = if ngW.toNat == 0 then 1 else ngW.toNat) :
     let n := nW.toNat; let p := pW.toNat

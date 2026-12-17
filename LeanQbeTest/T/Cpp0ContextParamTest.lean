@@ -22,6 +22,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
+import LeanQbeTest.T.Common.C0TestKit
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
@@ -33,6 +34,7 @@ meta import LeanQbe.T.FlatInterpRo
 meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # Scoped `contextParam` Implicit Allocator Threading Verification (`Cpp0ContextParamTest`)
@@ -70,45 +72,10 @@ open _root_.Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 open scoped LeanQbe.T.FC
+open LeanQbeTest.T.Common.C0TestKit (strHas errHas topoSortFns zeroMemRegion runFlatRoOn
+  assertEqIO runCmdChecked assertNoArchImports)
 
-private def strHas (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def errHas {α : Type} (res : Except String α) (needle : String) : Bool :=
-  match res with
-  | .error msg => strHas msg needle
-  | .ok _ => false
-
--- Architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports
-#eval show Lean.CoreM Unit from do
-  let mods := (← Lean.getEnv).allImportedModuleNames
-  let arch := mods.filter fun m =>
-    let s := m.toString
-    s.startsWith "Kraken.X64" || s.startsWith "LeanQbe.T.Amd64" ||
-      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64"
-  if !arch.isEmpty then
-    throwError "Cpp0ContextParamTest leaked arch imports: {arch.toList}"
-
-private def topoSortFns : Nat → List Fn → List Fn → List Fn
-  | 0, done, rem => done ++ rem
-  | _, done, [] => done
-  | k + 1, done, rem =>
-    let sigs := done.map Fn.sig
-    let (ready, wait) := rem.partition fun f => f.checkCallsOk sigs ["c0_abort"]
-    if ready.isEmpty then done ++ rem
-    else topoSortFns k (done ++ ready) wait
-
-private def zeroMemRegion (base : BitVec 64) (len : Nat) : Mem 64 :=
-  (List.replicate len (0 : UInt8)).At base
-
-private def runFlatOn (m : LeanQbe.T.Module) (fn : Sym) (argTys retTys : List Ty)
-    (args : Tup Val argTys) (m0 : Mem 64) (fuel : Nat := 1200000) :
-    IO (Tup Val retTys × Mem 64) :=
-  match interpModuleRoFullAuto m fuel fn argTys retTys args m0 (base := 0x1000_0000#64) with
-  | .ok res m' => pure (res, m')
-  | .ub => throw (IO.userError s!"FlatInterpRo {fn}: ub")
-  | .outOfFuel => throw (IO.userError s!"FlatInterpRo {fn}: outOfFuel")
-  | .exit f _ _ => throw (IO.userError s!"FlatInterpRo {fn}: exit {f}")
+#eval assertNoArchImports "Cpp0ContextParamTest"
 
 private def readU64Mem (m : Mem 64) (addr : BitVec 64) : UInt64 :=
   (List.range 8).foldl (fun acc i =>
@@ -118,10 +85,6 @@ private def readU64Mem (m : Mem 64) (addr : BitVec 64) : UInt64 :=
 private def writeU64Mem (m : Mem 64) (addr : BitVec 64) (v : UInt64) : Mem 64 :=
   (List.range 8).foldl (fun acc i =>
     acc.insert (addr + BitVec.ofNat 64 i) ((v >>> (i * 8).toUInt64) &&& 255).toUInt8) m
-
-private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
-  if got != exp then
-    throw (IO.userError s!"{msg}: got {repr got}, expected {repr exp}")
 
 /-! ## 1. Full-Feature `contextParam` Positive Module (`Edges 1–6`) -/
 
@@ -573,20 +536,8 @@ end DesugarAndMultiTu
 
 /-! ## 3. Differential Execution (`FlatInterpRo`, `FastInterp.RB64`, & `PrintC` ASan/UBSan) -/
 
-private def runCmdChecked (cmd : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd, args }
-  if out.exitCode != 0 then
-    throw (IO.userError
-      s!"{cmd} failed (exit {out.exitCode}):\nstdout:\n{out.stdout}\nstderr:\n{out.stderr}")
-  pure out.stdout
-
 private def filterNoStackAllocMod (m : LeanQbe.T.Module) : LeanQbe.T.Module :=
-  let kept := m.fns.foldl (fun (acc : List Fn) (f : Fn) =>
-    let sigs := acc.map Fn.sig
-    if f.noStackAlloc && f.name != "entry_fnptr_boundary" && f.checkCallsOk sigs m.exits then
-      acc ++ [f]
-    else acc) []
-  { m with fns := kept }
+  LeanQbeTest.T.Common.C0TestKit.filterNoStackAllocMod m ["entry_fnptr_boundary"]
 
 private def runRb64Suite (fused : Bool) (rtAddr : BitVec 64)
     (mkMem : UInt64 → UInt64 → Mem 64) (expElision : UInt64) : IO Unit := do
@@ -627,7 +578,7 @@ private def runRb64Suite (fused : Bool) (rtAddr : BitVec 64)
 
   -- Case A: `entry_from_param` success path (`fail = 0`) -> `live_objs == live0`, `slot == slot0`
   -- Expected tag: base(10) + step1(14) + opt(13) = 37
-  let ((rA, ()), mA) ← runFlatOn ctxFullMod "entry_from_param"
+  let ((rA, ()), mA) ← runFlatRoOn ctxFullMod "entry_from_param"
     [.bits 64, .bits 64, .bits 64, .bits 32] [.bits 64]
     (rtAddr, slotAddr, 10#64, 0#32, ()) (mkMem 42 777)
   assertEqIO rA 37#64 "entry_from_param ok ret"
@@ -635,7 +586,7 @@ private def runRb64Suite (fused : Bool) (rtAddr : BitVec 64)
   assertEqIO (readU64Mem mA slotAddr) 777 "entry_from_param ok ScopedLctx restored"
 
   -- Case B: `entry_from_param` TRY early-return (`fail = 1`) -> `live_objs == live0`
-  let ((rB, ()), mB) ← runFlatOn ctxFullMod "entry_from_param"
+  let ((rB, ()), mB) ← runFlatRoOn ctxFullMod "entry_from_param"
     [.bits 64, .bits 64, .bits 64, .bits 32] [.bits 64]
     (rtAddr, slotAddr, 10#64, 1#32, ()) (mkMem 42 777)
   assertEqIO rB 9001#64 "entry_from_param TRY err ret"
@@ -643,14 +594,14 @@ private def runRb64Suite (fused : Bool) (rtAddr : BitVec 64)
   assertEqIO (readU64Mem mB slotAddr) 777 "entry_from_param TRY err ScopedLctx restored"
 
   -- Case C: `entry_from_state` local `LkRuntime *__lk_rt = st->rt;` (both ok & TRY err!)
-  let ((rC1, ()), mC1) ← runFlatOn ctxFullMod "entry_from_state"
+  let ((rC1, ()), mC1) ← runFlatRoOn ctxFullMod "entry_from_state"
     [.bits 64, .bits 64, .bits 32] [.bits 64]
     (stAddr, 20#64, 0#32, ()) (mkMem 100 555)
   assertEqIO rC1 67#64 "entry_from_state ok ret"
   assertEqIO (readU64Mem mC1 rtAddr) 100 "entry_from_state ok live_objs balanced"
   assertEqIO (readU64Mem mC1 (stAddr + 8#64)) 555 "entry_from_state ok depth restored"
 
-  let ((rC2, ()), mC2) ← runFlatOn ctxFullMod "entry_from_state"
+  let ((rC2, ()), mC2) ← runFlatRoOn ctxFullMod "entry_from_state"
     [.bits 64, .bits 64, .bits 32] [.bits 64]
     (stAddr, 20#64, 1#32, ()) (mkMem 100 555)
   assertEqIO rC2 9001#64 "entry_from_state TRY err ret"
@@ -658,7 +609,7 @@ private def runRb64Suite (fused : Bool) (rtAddr : BitVec 64)
   assertEqIO (readU64Mem mC2 (stAddr + 8#64)) 555 "entry_from_state TRY err depth restored"
 
   -- Case D: `entry_const_ref_elision`: zero RC churn on `const expr &`, +1/-1 on copy, `.steal()`
-  let ((rD, ()), mD) ← runFlatOn ctxFullMod "entry_const_ref_elision"
+  let ((rD, ()), mD) ← runFlatRoOn ctxFullMod "entry_const_ref_elision"
     [.bits 64, .bits 64] [.bits 64] (rtAddr, 7#64, ()) (mkMem 10 0)
   assertEqIO rD ((1#64 <<< 16) ||| (1#64 <<< 8) ||| 21#64) "const_ref elision + copy + steal"
   assertEqIO (readU64Mem mD rtAddr) 10 "const_ref live_objs balanced"
@@ -668,7 +619,7 @@ private def runRb64Suite (fused : Bool) (rtAddr : BitVec 64)
 
   -- Case E: `entry_lambdas` (`for_each_tpl`, `replace_tpl`, `LambdaDesugar` `[&]` lambdas)
   -- idx=10 -> v1=15, *acc=15+1=16, rep=19, v3=21, total=15+21+19=55
-  let ((rE, ()), mE) ← runFlatOn ctxFullMod "entry_lambdas"
+  let ((rE, ()), mE) ← runFlatRoOn ctxFullMod "entry_lambdas"
     [.bits 64, .bits 64, .bits 64] [.bits 64] (rtAddr, 10#64, accAddr, ()) (mkMem 5 0)
   assertEqIO rE 55#64 "entry_lambdas ret"
   assertEqIO (readU64Mem mE accAddr) 16 "entry_lambdas captured acc_ptr"
@@ -676,20 +627,20 @@ private def runRb64Suite (fused : Bool) (rtAddr : BitVec 64)
 
   -- Case F: `entry_fnptr_boundary` (`realFnPtr` `callInd` without `__lk_rt` injection)
   -- accel_add_scaled(4, 7) = 47, pure_lam(4, 7) = 11 -> 58
-  let ((rF, ()), mF) ← runFlatOn ctxFullMod "entry_fnptr_boundary"
+  let ((rF, ()), mF) ← runFlatRoOn ctxFullMod "entry_fnptr_boundary"
     [.bits 64, .bits 64, .bits 64] [.bits 64] (rtAddr, 4#64, 7#64, ()) (mkMem 9 0)
   assertEqIO rF 58#64 "entry_fnptr_boundary ret"
   assertEqIO (readU64Mem mF rtAddr) 9 "entry_fnptr_boundary live_objs balanced"
 
   -- Case G: `entry_void_cast_dtor`: `(void)lk_dec(__lk_rt, m_obj);` MUST NOT be dropped!
-  let ((rG, ()), mG) ← runFlatOn ctxFullMod "entry_void_cast_dtor"
+  let ((rG, ()), mG) ← runFlatRoOn ctxFullMod "entry_void_cast_dtor"
     [.bits 64, .bits 64] [.bits 64] (rtAddr, 33#64, ()) (mkMem 12 0)
   assertEqIO rG 33#64 "entry_void_cast_dtor ret"
   assertEqIO (readU64Mem mG rtAddr) 12 "entry_void_cast_dtor live_objs balanced (not dropped!)"
   assertEqIO (readU64Mem mG (rtAddr + 16#64)) 1 "entry_void_cast_dtor exact 1 dec"
 
   -- Case H: `entry_six_slot_ok` (`this` + 4 explicit + `__lk_rt` = 6; free 5 + `__lk_rt` = 6)
-  let ((rH, ()), mH) ← runFlatOn ctxFullMod "entry_six_slot_ok"
+  let ((rH, ()), mH) ← runFlatRoOn ctxFullMod "entry_six_slot_ok"
     [.bits 64] [.bits 64] (rtAddr, ()) (mkMem 3 0)
   assertEqIO rH 35#64 "entry_six_slot_ok ret"
   assertEqIO (readU64Mem mH rtAddr) 3 "entry_six_slot_ok live_objs balanced"

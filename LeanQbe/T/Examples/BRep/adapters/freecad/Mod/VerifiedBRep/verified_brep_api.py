@@ -46,6 +46,9 @@ class BrepX64CallStats(ctypes.Structure):
         ("mink_prod_calls", ctypes.c_uint64),
         ("pbt_calls", ctypes.c_uint64),
         ("profile_prod_calls", ctypes.c_uint64),
+        ("analytic_total_calls", ctypes.c_uint64),
+        ("qcsg_prod_calls", ctypes.c_uint64),
+        ("fn_mask_hi", ctypes.c_uint64),
     ]
 
 

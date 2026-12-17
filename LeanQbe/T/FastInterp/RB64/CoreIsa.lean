@@ -22,12 +22,15 @@ and `Prog` so every `RB64/*.olean` stays strictly `< 2.0 MB` public (`A8`).
 -/
 
 set_option autoImplicit false
-
-@[expose] public section
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
 
 namespace LeanQbe.T.FastInterp.RB64
 
 open LeanQbe.T.FastInterp
+
+@[expose] public section
 
 /-- Bit-width tag for signed division/remainder and comparison intrinsics
 (zero raw `(sh, m)` masks in ISA). -/
@@ -36,21 +39,15 @@ inductive Width where
   | w16
   | w32
   | w64
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Sign-extension shift `64 - width` derived from `Width`. -/
-@[inline] def Width.shift : Width → UInt8
-  | .w8 => 56
-  | .w16 => 48
-  | .w32 => 32
-  | .w64 => 0
+@[inline] def Width.shift (w : Width) : UInt8 :=
+  Width.casesOn w 56 48 32 0
 
 /-- Low-bits truncation mask `2^width - 1` derived from `Width`. -/
-@[inline] def Width.mask : Width → UInt64
-  | .w8 => 0xff
-  | .w16 => 0xffff
-  | .w32 => 0xffffffff
-  | .w64 => 0xffffffffffffffff
+@[inline] def Width.mask (w : Width) : UInt64 :=
+  Width.casesOn w 0xff 0xffff 0xffffffff 0xffffffffffffffff
 
 /-- Compiled RB64 function metadata (definitionally identical to `FastInterp.FnInfo` from
 `Core.Slot`, so `(P.toFI).fns = P.fns` holds by `rfl`). -/
@@ -210,84 +207,206 @@ inductive CoreOp where
   | bret (resBase : Slot)
   /-- Unconditional trap (undefined behavior / fault). -/
   | trap
-  deriving BEq, Inhabited
+  deriving Inhabited
+
+/-- Flat field-projection tuple for `O(N)` `BEq CoreOp` (avoids both `CoreOp.match_on_same_ctor`
+and per-ctor `CoreOp.ctorElim`, keeping `SlotAllocSpecLemmas.coreOp_eq_of_beq` fast). -/
+abbrev CoreOpKey : Type :=
+  Slot × Slot × Slot × Slot × Slot × UInt64 × UInt32 × UInt8 × Width
+
+/-- Project a `CoreOp`'s payload fields into a flat `CoreOpKey` tuple in one `CoreOp.casesOn`. -/
+abbrev coreOpKey (x : CoreOp) : CoreOpKey :=
+  let f3 (a b c : Slot) : CoreOpKey := (a, b, c, 0, 0, 0, 0, 0, .w64)
+  let f2 (a b : Slot) : CoreOpKey := (a, b, 0, 0, 0, 0, 0, 0, .w64)
+  let f2q (a b : Slot) (q : UInt64) : CoreOpKey := (a, b, 0, 0, 0, q, 0, 0, .w64)
+  let f2u (a b : Slot) (u : UInt8) : CoreOpKey := (a, b, 0, 0, 0, 0, 0, u, .w64)
+  let f3w (a b c : Slot) (w : Width) : CoreOpKey := (a, b, c, 0, 0, 0, 0, 0, w)
+  let f1d (a : Slot) (d : UInt32) : CoreOpKey := (a, 0, 0, 0, 0, 0, d, 0, .w64)
+  let f2d (a b : Slot) (d : UInt32) : CoreOpKey := (a, b, 0, 0, 0, 0, d, 0, .w64)
+  let f4 (a b c d : Slot) : CoreOpKey := (a, b, c, d, 0, 0, 0, 0, .w64)
+  let f5 (a b c d e : Slot) : CoreOpKey := (a, b, c, d, e, 0, 0, 0, .w64)
+  CoreOp.casesOn (motive := fun _ => CoreOpKey) x
+    f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3
+    f3 f3 f3 f3 f3 f3
+    f2q f2q f2q f2q f2q f2u f2u f2u f2u f2u f2u
+    f2 (fun a q => (a, 0, 0, 0, 0, q, 0, 0, .w64)) f2 f2 f2 f2 f2 f2 f2 f2 f2 f2
+    f3 f3 f3w f3w f3 f3w
+    f2q f2q f2q f2q f2q f2q f2q f2q
+    (fun d => (0, 0, 0, 0, 0, 0, d, 0, .w64)) f1d f1d f2d f2d f2d f2d
+    f4 f5 f5 f4
+    (fun d a b => (a, b, 0, 0, 0, 0, d, 0, .w64))
+    (fun d a b c e f => (a, b, c, e, f, 0, d, 0, .w64))
+    f5 f1d f1d (fun a => (a, 0, 0, 0, 0, 0, 0, 0, .w64)) (0, 0, 0, 0, 0, 0, 0, 0, .w64)
+
+/-- `O(N)` exposed `BEq` on `CoreOp` using `coreOpKey` + one `CoreOp.casesOn` (eliminates
+the 12.6k-obj `CoreOp.match_on_same_ctor` + `.het` pair while staying fast & `rfl`-compatible
+with `SlotAllocSpecLemmas.coreOp_eq_of_beq`). -/
+def instBEqCoreOp.beq (a b : CoreOp) : Bool :=
+  match a.ctorIdx.decEq b.ctorIdx with
+  | isFalse _ => false
+  | isTrue _ =>
+    let fb := coreOpKey b
+    let c1 (x : Slot) : Bool := decide (x = fb.1)
+    let c2 (x y : Slot) : Bool := decide (x = fb.1) && decide (y = fb.2.1)
+    let c3 (x y z : Slot) : Bool :=
+      decide (x = fb.1) && decide (y = fb.2.1) && decide (z = fb.2.2.1)
+    let c4 (x y z w : Slot) : Bool :=
+      decide (x = fb.1) && decide (y = fb.2.1) && decide (z = fb.2.2.1) && decide (w = fb.2.2.2.1)
+    let c5 (x y z w v : Slot) : Bool :=
+      decide (x = fb.1) && decide (y = fb.2.1) && decide (z = fb.2.2.1) &&
+        decide (w = fb.2.2.2.1) && decide (v = fb.2.2.2.2.1)
+    let c2q (x y : Slot) (q : UInt64) : Bool :=
+      decide (x = fb.1) && decide (y = fb.2.1) && decide (q = fb.2.2.2.2.2.1)
+    let c2u (x y : Slot) (u : UInt8) : Bool :=
+      decide (x = fb.1) && decide (y = fb.2.1) && decide (u = fb.2.2.2.2.2.2.2.1)
+    let c3w (x y z : Slot) (w : Width) : Bool :=
+      decide (x = fb.1) && decide (y = fb.2.1) && decide (z = fb.2.2.1) &&
+        decide (w = fb.2.2.2.2.2.2.2.2)
+    let c1d (x : Slot) (d : UInt32) : Bool :=
+      decide (x = fb.1) && decide (d = fb.2.2.2.2.2.2.1)
+    let c2d (x y : Slot) (d : UInt32) : Bool :=
+      decide (x = fb.1) && decide (y = fb.2.1) && decide (d = fb.2.2.2.2.2.2.1)
+    CoreOp.casesOn (motive := fun _ => Bool) a
+      c3 c3 c3 c3 c3 c3 c3 c3 c3 c3 c3
+      c3 c3 c3 c3 c3 c3
+      c2q c2q c2q c2q c2q c2u c2u c2u c2u c2u c2u
+      c2 (fun x q => decide (x = fb.1) && decide (q = fb.2.2.2.2.2.1))
+      c2 c2 c2 c2 c2 c2 c2 c2 c2 c2
+      c3 c3 c3w c3w c3 c3w
+      c2q c2q c2q c2q c2q c2q c2q c2q
+      (fun d => decide (d = fb.2.2.2.2.2.2.1)) c1d c1d c2d c2d c2d c2d
+      c4 c5 c5 c4
+      (fun d x y => decide (d = fb.2.2.2.2.2.2.1) && decide (x = fb.1) && decide (y = fb.2.1))
+      (fun d x y z w v =>
+        decide (d = fb.2.2.2.2.2.2.1) && decide (x = fb.1) && decide (y = fb.2.1) &&
+          decide (z = fb.2.2.1) && decide (w = fb.2.2.2.1) && decide (v = fb.2.2.2.2.1))
+      c5 c1d c1d c1 true
+
+instance instBEqCoreOp : BEq CoreOp := ⟨instBEqCoreOp.beq⟩
 
 /-- Extract the branch target `UInt32` of a `CoreOp`, if any. -/
-def CoreOp.tgt? : CoreOp → Option UInt32
-  | .jmp tgt | .beqz _ tgt | .bnez _ tgt
-  | .beq _ _ tgt | .bne _ _ tgt
-  | .bltu _ _ tgt | .bgeu _ _ tgt => some tgt
-  | _ => none
+def CoreOp.tgt? (ins : CoreOp) : Option UInt32 :=
+  let n3 : Slot → Slot → Slot → Option UInt32 := fun _ _ _ => none
+  let n2 : Slot → Slot → Option UInt32 := fun _ _ => none
+  let n2q : Slot → Slot → UInt64 → Option UInt32 := fun _ _ _ => none
+  let n2u : Slot → Slot → UInt8 → Option UInt32 := fun _ _ _ => none
+  let n3w : Slot → Slot → Slot → Width → Option UInt32 := fun _ _ _ _ => none
+  let n1d : Slot → UInt32 → Option UInt32 := fun _ _ => none
+  let s1d : Slot → UInt32 → Option UInt32 := fun _ t => some t
+  let s2d : Slot → Slot → UInt32 → Option UInt32 := fun _ _ t => some t
+  let n4 : Slot → Slot → Slot → Slot → Option UInt32 := fun _ _ _ _ => none
+  let n5 : Slot → Slot → Slot → Slot → Slot → Option UInt32 := fun _ _ _ _ _ => none
+  CoreOp.casesOn (motive := fun _ => Option UInt32) ins
+    n3 n3 n3 n3 n3 n3 n3 n3 n3 n3 n3
+    n3 n3 n3 n3 n3 n3
+    n2q n2q n2q n2q n2q n2u n2u n2u n2u n2u n2u
+    n2 (fun _ _ => none) n2 n2 n2 n2 n2 n2 n2 n2 n2 n2
+    n3 n3 n3w n3w n3 n3w
+    n2q n2q n2q n2q n2q n2q n2q n2q
+    some s1d s1d s2d s2d s2d s2d
+    n4 n5 n5 n4
+    (fun _ _ _ => none) (fun _ _ _ _ _ _ => none) (fun _ _ _ _ _ => none)
+    n1d n1d (fun _ => none) none
 
 /-- `CoreOp` instructions that never fall through sequentially to `pc + 1`. -/
-def CoreOp.isTerminator : CoreOp → Bool
-  | .jmp _ | .bret _ | .trap => true
-  | _ => false
+def CoreOp.isTerminator (ins : CoreOp) : Bool :=
+  let f3 : Slot → Slot → Slot → Bool := fun _ _ _ => false
+  let f2 : Slot → Slot → Bool := fun _ _ => false
+  let f2q : Slot → Slot → UInt64 → Bool := fun _ _ _ => false
+  let f2u : Slot → Slot → UInt8 → Bool := fun _ _ _ => false
+  let f3w : Slot → Slot → Slot → Width → Bool := fun _ _ _ _ => false
+  let f1d : Slot → UInt32 → Bool := fun _ _ => false
+  let f2d : Slot → Slot → UInt32 → Bool := fun _ _ _ => false
+  let f4 : Slot → Slot → Slot → Slot → Bool := fun _ _ _ _ => false
+  let f5 : Slot → Slot → Slot → Slot → Slot → Bool := fun _ _ _ _ _ => false
+  CoreOp.casesOn (motive := fun _ => Bool) ins
+    f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3
+    f3 f3 f3 f3 f3 f3
+    f2q f2q f2q f2q f2q f2u f2u f2u f2u f2u f2u
+    f2 (fun _ _ => false) f2 f2 f2 f2 f2 f2 f2 f2 f2 f2
+    f3 f3 f3w f3w f3 f3w
+    f2q f2q f2q f2q f2q f2q f2q f2q
+    (fun _ => true) f1d f1d f2d f2d f2d f2d
+    f4 f5 f5 f4
+    (fun _ _ _ => false) (fun _ _ _ _ _ _ => false) (fun _ _ _ _ _ => false)
+    f1d f1d (fun _ => true) true
 
 /-- Check slot and scalar-field well-formedness for one `CoreOp` inside `caller`. -/
 def CoreOp.wf (fns : Array FnInfo) (caller : FnInfo) (ins : CoreOp) : Bool :=
   let ns := caller.numSlots.toNat
-  let ok1 (a : Slot) := a.toNat < ns
-  let ok2 (a b : Slot) := a.toNat < ns && b.toNat < ns
-  let ok3 (a b c : Slot) := a.toNat < ns && b.toNat < ns && c.toNat < ns
-  let ok4 (a b c d : Slot) := ok3 a b c && d.toNat < ns
-  let ok5 (a b c d e : Slot) := ok4 a b c d && e.toNat < ns
-  match ins with
-  | .add d a b | .sub d a b | .and d a b | .or d a b | .xor d a b
-  | .sll d a b | .srl d a b | .sra d a b | .mul d a b | .rol d a b | .ror d a b
-  | .addzw d a b | .subzw d a b | .mulzw d a b | .sllzw d a b | .srazw d a b | .srlzw d a b
-  | .udivt d a b | .uremt d a b | .udivz d a b
-  | .sdivt d a b _ | .sremt d a b _ | .sdivz d a b _ =>
-    ok3 d a b
-  | .addi d a _ | .andi d a _ | .ori d a _ | .xori d a _ | .addizw d a _
-  | .mov d a | .neg d a | .not d a
-  | .sextb d a | .sexth d a | .sextw d a | .zextw d a
-  | .clz d a | .ctz d a | .cpop d a | .rev8 d a
-  | .lbu d a _ | .lwu d a _ | .ld d a _
-  | .sb d a _ | .sw d a _ | .sd d a _ =>
-    ok2 d a
-  | .lhu d a disp | .sh d a disp =>
-    ok2 d a && disp == 0
-  | .slli d a amt | .srli d a amt | .srai d a amt | .rori d a amt =>
-    ok2 d a && amt.toNat < 64
-  | .sllizw d a amt | .sraiw d a amt =>
-    ok2 d a && amt.toNat < 32
-  | .movi d _ | .stackAddr d _ | .roAddr d _ =>
-    ok1 d
-  | .jmp tgt =>
-    tgtInRange caller tgt
-  | .beqz c tgt | .bnez c tgt =>
-    ok1 c && tgtInRange caller tgt
-  | .beq a b tgt | .bne a b tgt
-  | .bltu a b tgt | .bgeu a b tgt =>
-    ok2 a b && tgtInRange caller tgt
-  | .select d c a b | .umulw d c a b =>
-    ok4 d c a b
-  | .addc d0 d1 a b c | .subb d0 d1 a b c =>
-    ok5 d0 d1 a b c
-  | .bcall fnIdx argBase retBase =>
-    match fns[fnIdx.toNat]? with
-    | none => false
-    | some callee =>
-      argBase.toNat + callee.arity.toNat ≤ ns &&
-        retBase.toNat + callee.retCount.toNat ≤ ns
-  | .bcallt _ idxSlot argBase retBase arity retCount =>
-    ok1 idxSlot &&
-      argBase.toNat + arity.toNat ≤ ns &&
-      retBase.toNat + retCount.toNat ≤ ns
-  | .bcalli ptrSlot argBase retBase arity retCount =>
-    ok1 ptrSlot &&
-      argBase.toNat + arity.toNat ≤ ns &&
-      retBase.toNat + retCount.toNat ≤ ns
-  | .bret resBase =>
-    resBase.toNat + caller.retCount.toNat ≤ ns
-  | .trap => true
+  let ok1 (a : Slot) : Bool := a.toNat < ns
+  let ok2 (a b : Slot) : Bool := a.toNat < ns && b.toNat < ns
+  let ok3 (a b c : Slot) : Bool := a.toNat < ns && b.toNat < ns && c.toNat < ns
+  let ok4 (a b c d : Slot) : Bool := ok3 a b c && d.toNat < ns
+  let ok5 (a b c d e : Slot) : Bool := ok4 a b c d && e.toNat < ns
+  let ok2q (d a : Slot) (_ : UInt64) : Bool := ok2 d a
+  let ok2q0 (d a : Slot) (disp : UInt64) : Bool := ok2 d a && disp == 0
+  let ok2u64 (d a : Slot) (amt : UInt8) : Bool := ok2 d a && amt.toNat < 64
+  let ok2u32 (d a : Slot) (amt : UInt8) : Bool := ok2 d a && amt.toNat < 32
+  let ok3w (d a b : Slot) (_ : Width) : Bool := ok3 d a b
+  let ok1d (d : Slot) (_ : UInt32) : Bool := ok1 d
+  let ok1br (c : Slot) (tgt : UInt32) : Bool := ok1 c && tgtInRange caller tgt
+  let ok2br (a b : Slot) (tgt : UInt32) : Bool := ok2 a b && tgtInRange caller tgt
+  CoreOp.casesOn (motive := fun _ => Bool) ins
+    ok3 ok3 ok3 ok3 ok3 ok3 ok3 ok3 ok3 ok3 ok3
+    ok3 ok3 ok3 ok3 ok3 ok3
+    ok2q ok2q ok2q ok2q ok2q ok2u32 ok2u32 ok2u64 ok2u64 ok2u64 ok2u64
+    ok2 (fun d _ => ok1 d) ok2 ok2 ok2 ok2 ok2 ok2 ok2 ok2 ok2 ok2
+    ok3 ok3 ok3w ok3w ok3 ok3w
+    ok2q ok2q0 ok2q ok2q ok2q ok2q0 ok2q ok2q
+    (fun tgt => tgtInRange caller tgt) ok1br ok1br ok2br ok2br ok2br ok2br
+    ok4 ok5 ok5 ok4
+    (fun fnIdx argBase retBase =>
+      match fns[fnIdx.toNat]? with
+      | none => false
+      | some callee =>
+        argBase.toNat + callee.arity.toNat ≤ ns &&
+          retBase.toNat + callee.retCount.toNat ≤ ns)
+    (fun _ idxSlot argBase retBase arity retCount =>
+      ok1 idxSlot &&
+        argBase.toNat + arity.toNat ≤ ns &&
+        retBase.toNat + retCount.toNat ≤ ns)
+    (fun ptrSlot argBase retBase arity retCount =>
+      ok1 ptrSlot &&
+        argBase.toNat + arity.toNat ≤ ns &&
+        retBase.toNat + retCount.toNat ≤ ns)
+    ok1d ok1d
+    (fun resBase => resBase.toNat + caller.retCount.toNat ≤ ns)
+    true
 
 /-- Canonical-form predicate for `CoreOp` ensuring total 1:1 `toFI` injectivity (`A1`–`A3`). -/
-def CoreOp.canon : CoreOp → Bool
-  | .lhu _ _ disp | .sh _ _ disp => disp == 0
-  | .slli _ _ amt | .srli _ _ amt | .srai _ _ amt | .rori _ _ amt => amt.toNat < 64
-  | .sllizw _ _ amt | .sraiw _ _ amt => amt.toNat < 32
-  | _ => true
+def CoreOp.canon (ins : CoreOp) : Bool :=
+  let t3 : Slot → Slot → Slot → Bool := fun _ _ _ => true
+  let t2 : Slot → Slot → Bool := fun _ _ => true
+  let t2q : Slot → Slot → UInt64 → Bool := fun _ _ _ => true
+  let t2q0 : Slot → Slot → UInt64 → Bool := fun _ _ disp => disp == 0
+  let t2u64 : Slot → Slot → UInt8 → Bool := fun _ _ amt => amt.toNat < 64
+  let t2u32 : Slot → Slot → UInt8 → Bool := fun _ _ amt => amt.toNat < 32
+  let t3w : Slot → Slot → Slot → Width → Bool := fun _ _ _ _ => true
+  let t1d : Slot → UInt32 → Bool := fun _ _ => true
+  let t2d : Slot → Slot → UInt32 → Bool := fun _ _ _ => true
+  let t4 : Slot → Slot → Slot → Slot → Bool := fun _ _ _ _ => true
+  let t5 : Slot → Slot → Slot → Slot → Slot → Bool := fun _ _ _ _ _ => true
+  CoreOp.casesOn (motive := fun _ => Bool) ins
+    t3 t3 t3 t3 t3 t3 t3 t3 t3 t3 t3
+    t3 t3 t3 t3 t3 t3
+    t2q t2q t2q t2q t2q t2u32 t2u32 t2u64 t2u64 t2u64 t2u64
+    t2 (fun _ _ => true) t2 t2 t2 t2 t2 t2 t2 t2 t2 t2
+    t3 t3 t3w t3w t3 t3w
+    t2q t2q0 t2q t2q t2q t2q0 t2q t2q
+    (fun _ => true) t1d t1d t2d t2d t2d t2d
+    t4 t5 t5 t4
+    (fun _ _ _ => true) (fun _ _ _ _ _ _ => true) (fun _ _ _ _ _ => true)
+    t1d t1d (fun _ => true) true
+
+end
+
+/-! ## Non-exposed `Repr Width` -/
+
+public section
+
+deriving instance Repr for Width
+
+end
 
 end LeanQbe.T.FastInterp.RB64

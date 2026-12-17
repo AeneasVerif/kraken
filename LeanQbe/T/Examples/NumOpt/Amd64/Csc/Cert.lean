@@ -9,15 +9,13 @@ public import LeanQbe.T.Examples.NumOpt.Amd64.Convex.S0
 public import LeanQbe.T.Examples.NumOpt.Amd64.Csc.Flat
 public import LeanQbe.T.Examples.NumOpt.Amd64.Csc.S0
 public import LeanQbe.T.Examples.NumOpt.Amd64.Csc.S1
-public import LeanQbe.T.Examples.NumOpt.Amd64.Csc.S2
 import LeanQbe.T.FlatLemmas
 
 /-!
-# Whole-Module SysV x86-64 `LinkedCert` & 3 Directive Slices (`NumOpt.Amd64.Csc.Cert`)
+# Whole-Module SysV x86-64 `LinkedCert` (`NumOpt.Amd64.Csc.Cert`)
 
 Assembles `bwenCscCheckerCert` (`33` fns: reuses `Convex.{cert00,cert01}` for the `18`
-`iv64.h` functions plus `8` CSC cert shards `certCsc0..certCsc7`, grouped into `3` directive
-slices `dsCsc0..dsCsc2`).
+`iv64.h` functions plus `8` CSC cert shards `certCsc0..certCsc7` across `S0..S1`).
 -/
 
 set_option autoImplicit false
@@ -27,26 +25,15 @@ namespace LeanQbe.T.Examples.NumOpt.Amd64.Csc
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples.NumOpt.Src
 
-@[expose] public noncomputable def gCsc0 :
-    List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [Convex.cert00, Convex.cert01, certCsc0, certCsc1]
-
-@[expose] public noncomputable def gCsc1 :
-    List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [certCsc2, certCsc3, certCsc4]
-
-@[expose] public noncomputable def gCsc2 :
-    List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [certCsc5, certCsc6, certCsc7]
-
 @[expose] public noncomputable def cscSegs :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  gCsc0 ++ gCsc1 ++ gCsc2
+  [Convex.cert00, Convex.cert01, certCsc0, certCsc1, certCsc2, certCsc3,
+   certCsc4, certCsc5, certCsc6, certCsc7]
 
 public theorem bwenCscChecker_fns_eq :
     (CscChecker.bwenCscCheckerMod.inlinePlan cscInlPlan).fns = SegChunks.allFns cscSegs := by
   rw [← bwenCscCheckerFlatMod_fns_eq]
-  dsimp only [cscSegs, gCsc0, gCsc1, gCsc2, SegChunks.allFns, bwenCscCheckerFlatMod,
+  dsimp only [cscSegs, SegChunks.allFns, bwenCscCheckerFlatMod,
     List.cons_append, List.nil_append, List.append_nil]
   simp only [List.append_nil]
   rfl
@@ -59,21 +46,5 @@ public theorem bwenCscChecker_link :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       (CscChecker.bwenCscCheckerMod.inlinePlan cscInlPlan) [] [] 0 4096 :=
   LinkedCert.ofSegs cscSegs bwenCscChecker_fns_eq bwenCscChecker_link
-
-@[expose] public noncomputable def dsCsc0 : _root_.Program :=
-  chunksCode (SegChunks.allChunks gCsc0)
-
-@[expose] public noncomputable def dsCsc1 : _root_.Program :=
-  chunksCode (SegChunks.allChunks gCsc1)
-
-@[expose] public noncomputable def dsCsc2 : _root_.Program :=
-  chunksCode (SegChunks.allChunks gCsc2)
-
-public theorem bwenCscCheckerCode_eq_flatten :
-    bwenCscCheckerCert.code = [dsCsc0, dsCsc1, dsCsc2].flatten := by
-  change chunksCode (SegChunks.allChunks cscSegs) = dsCsc0 ++ (dsCsc1 ++ (dsCsc2 ++ []))
-  dsimp only [cscSegs]
-  simp only [SegChunks.allChunks_append, SegChunks.chunksCode_append,
-    dsCsc0, dsCsc1, dsCsc2, List.append_nil, List.append_assoc]
 
 end LeanQbe.T.Examples.NumOpt.Amd64.Csc

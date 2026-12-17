@@ -17,6 +17,7 @@ meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
 
 /-!
 # `NumOpt.Proofs.L0CardChecker.SparsePrimalHelpers`: WP Proof for `l0c1_sparse_primal_upper` (`<=
@@ -39,20 +40,11 @@ open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext FC.Head LeanQbe.
 open Float.Model Spec Src.L0CardChecker Proofs CheckerSpecs CheckerHelpers PrimalResMath
 open L0CardSpecs Specs FrameHelpers MathHelpers Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
-
-private theorem n_sub_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a := by
-  rw [Nat.sub_succ']; exact Nat.sub_lt (Nat.sub_pos_of_lt h) Nat.zero_lt_one
-private theorem n_lt_ne {k a : Nat} (h : k < a + 1) (hne : k ≠ a) : k < a :=
-  Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp h) hne
-private theorem bv_pos_of_ne0 {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat :=
-  Nat.pos_of_ne_zero fun hz => h (BitVec.eq_of_toNat_eq hz)
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (normSq_congr_dim)
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (bv_pos_of_ne0 n_lt_succ_ne
+  n_sub_lt)
 
 /-! ## 1. Pure Sparse-Support Residual, Penalty, & Feasibility Helpers -/
-
-private theorem pu_normSq_dim {n n' : Nat} (heq : n' = n) (ws : List (BitVec 64)) :
-    normSq (fun i : Fin n' => f64ValRat (ws.getD i.val 0#64)) =
-      normSq (fun i : Fin n => f64ValRat (ws.getD i.val 0#64)) := by
-  subst heq; rfl
 
 public theorem res_zero_vec (P : UnifiedProb) (i : Fin P.n) :
     P.res (fun _ => 0) i = P.y i := by
@@ -756,7 +748,7 @@ public theorem spu_post_dot1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             · exfalso
                               have h1 := (fcmpLeaf_ne_zero_iff (hBothFin' i).1).mpr hv0
                               rw [hgr] at hcf; exact Bool.false_ne_true (hcf.symm.trans h1)
-                          · exact hziInv i (n_lt_ne hi hik)
+                          · exact hziInv i (n_lt_succ_ne hi hik)
                       · tactic =>
                           have hziEq : zi.toNat = P.n :=
                             Nat.le_antisymm hziLe (Nat.le_of_not_lt (by rw [← hPn]; assumption))
@@ -911,7 +903,7 @@ public theorem spu_post_dot1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       (ratPow (1 + u64) d - 1) * normSq aVec + c_eta * eta64 := by
                   obtain ⟨d, c, hd, hc, hbd⟩ := hA2Bd
                   refine ⟨d, c, hPn ▸ hd, hPn ▸ hc, ?_⟩
-                  rwa [pu_normSq_dim hPn aWs3] at hbd
+                  rwa [normSq_congr_dim hPn aWs3] at hbd
                 sym =>
                   fsteps_nogrp
                   fcall hAddHi; rename_i sumA hsumA
@@ -1165,7 +1157,7 @@ public theorem spu_post_loop3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   (ratPow (1 + u64) d - 1) * normSq rVec + c_eta * eta64 := by
               obtain ⟨d, c, hd, hc, hbd⟩ := hR2Bd
               refine ⟨d, c, hPn ▸ hd, hPn ▸ hc, ?_⟩
-              rwa [pu_normSq_dim hPn rWs3] at hbd
+              rwa [normSq_congr_dim hPn rWs3] at hbd
             have hBothFin' : ∀ i : Fin P.n,
                 f64IsFinite (rWs3.getD i.val 0#64) = true ∧
                 f64IsFinite (aWs3.getD i.val 0#64) = true :=
@@ -1437,11 +1429,11 @@ public theorem spu_scatter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     · intro t ht; rw [hr1'] at ht
                       by_cases hte : t = rBV.toNat
                       · subst hte; rw [← hIdxEq]; exact hIdxLt
-                      · exact hInv3.2.2.2.2.2.1 t (n_lt_ne ht hte)
+                      · exact hInv3.2.2.2.2.2.1 t (n_lt_succ_ne ht hte)
                     · intro t₁ t₂ h12 h2; rw [hr1'] at h2
                       by_cases h2e : t₂ = rBV.toNat
                       · subst h2e; rw [← hIdxEq]; exact hStrictNew t₁ h12
-                      · exact hInv3.2.2.2.2.2.2.1 t₁ t₂ h12 (n_lt_ne h2 h2e)
+                      · exact hInv3.2.2.2.2.2.2.1 t₁ t₂ h12 (n_lt_succ_ne h2 h2e)
                     · intro j hnz; rw [hr1']
                       change βNew j ≠ 0 at hnz; rw [hβNewEq] at hnz
                       by_cases hj : j = idxF
@@ -1461,9 +1453,9 @@ public theorem spu_scatter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       · have hne : (⟨(certWs.getD (pos0.toNat + 2 * t) 0#64).toNat,
                           hlt⟩ : Fin P.p) ≠ idxF := by
                           intro he; have hve := congrArg Fin.val he; dsimp only [idxF, pos0] at hve
-                          exact Nat.ne_of_lt (hStrictNew t (n_lt_ne ht hte)) hve
+                          exact Nat.ne_of_lt (hStrictNew t (n_lt_succ_ne ht hte)) hve
                         simp only [hne, ↓reduceIte]
-                        exact hInv3.2.2.2.2.2.2.2.2.1 t (n_lt_ne ht hte) hlt
+                        exact hInv3.2.2.2.2.2.2.2.2.1 t (n_lt_succ_ne ht hte) hlt
                     · change supportCount βNew = (rBV + 1).toNat
                       rw [hr1', hβNewEq, supportCount_update_from_zero βOld idxF _ hIdxZero hValNz,
                         hInv3.2.2.2.2.2.2.2.2.2.1]
@@ -1584,12 +1576,11 @@ public theorem spu_scatter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 · have hlt' : t.val < iBV.toNat + 1 := Nat.lt_succ_of_lt hlt
                   simp only [hti, hlt', ↓reduceIte]
                   have hprev := hInInv t; simp only [hlt, ↓reduceIte] at hprev; exact hprev
-                · have hge : ¬ t.val < iBV.toNat + 1 := fun h => hlt (n_lt_ne h hti)
+                · have hge : ¬ t.val < iBV.toNat + 1 := fun h => hlt (n_lt_succ_ne h hti)
                   simp only [hti, hge, ↓reduceIte]
                   have hprev := hInInv t; simp only [hlt, ↓reduceIte] at hprev; exact hprev
           · tactic =>
               refine hErrRet 1#64 rIn aIn tmpBNext _ hrInL haInL htbNextL ?_
               unfold spuInSh Shield at *; rw [hColSplit]; framecalc
-
 
 end LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.SparsePrimalHelpers

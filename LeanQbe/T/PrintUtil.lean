@@ -1,8 +1,8 @@
 module
 
 public import LeanQbe.T.Ops
-import Std.Data.HashMap
-public import Std.Data.HashSet
+import Std.Data.HashMap.Basic
+public import Std.Data.HashSet.Basic
 
 /-!
 # Shared Backend Printer Utilities

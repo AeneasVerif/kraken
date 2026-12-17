@@ -37,6 +37,7 @@ globs = [
   "LeanQbe.T.Amd64.BlockLayout",
   "LeanQbe.T.Amd64.BlockLayoutLemmas",
   "LeanQbe.T.Amd64.ChaCha",
+  "LeanQbe.T.Amd64.CompilerOracle",
   "LeanQbe.T.Amd64.DebugAsm",
   "LeanQbe.T.Amd64.Examples.BenchWindow",
   "LeanQbe.T.Amd64.Examples.FiatCrypto.+",
@@ -56,11 +57,13 @@ globs = [
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiCert",
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiProd",
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepProfileProd",
+  "LeanQbe.T.Examples.BRep.Amd64.NativeBRepAnalyticTotal",
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepProfilesCert",
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert",
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepDcel2D",
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepBsp3D",
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepXformProd",
+  "LeanQbe.T.Examples.BRep.Amd64.NativeBRepQuadricCsgProd",
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepQuadricSsi",
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport",
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.+",
@@ -95,6 +98,7 @@ globs = [
   "LeanQbe.T.Amd64.IselLemmasMask",
   "LeanQbe.T.Amd64.IselLemmasTestScr",
   "LeanQbe.T.Amd64.IselStepRules",
+  "LeanQbe.T.Amd64.KernelsOracle",
   "LeanQbe.T.Amd64.IselVec",
   "LeanQbe.T.Amd64.IselVecAvx2Lemmas",
   "LeanQbe.T.Amd64.IselVecAvx512Lemmas",
@@ -109,6 +113,7 @@ globs = [
   "LeanQbe.T.Amd64.Litmus",
   "LeanQbe.T.Amd64.LratBytes",
   "LeanQbe.T.Amd64.LratBytesBounds",
+  "LeanQbe.T.Amd64.LratBytesOracle",
   "LeanQbe.T.Amd64.LratBytesS",
   "LeanQbe.T.Amd64.Native.+",
   "LeanQbe.T.Amd64.PrintATTAlign",
@@ -122,6 +127,7 @@ globs = [
   "LeanQbe.T.Amd64.TargLemmas",
   "LeanQbe.T.Amd64.UnionFind",
   "LeanQbe.T.Amd64.WasmBulkOracle",
+  "LeanQbe.T.Amd64.WasmSfiOracle",
 ]
 
 # Non-cert AArch64 backend modules (0 Kissat cert/spec modules).
@@ -137,6 +143,7 @@ globs = [
   "LeanQbe.T.Arm64.BlockLayout",
   "LeanQbe.T.Arm64.BlockLayoutLemmas",
   "LeanQbe.T.Arm64.ChaCha",
+  "LeanQbe.T.Arm64.CompilerOracle",
   "LeanQbe.T.Arm64.DebugAsm",
   "LeanQbe.T.Arm64.Examples.BenchWindow",
   "LeanQbe.T.Arm64.Examples.FiatCrypto.+",
@@ -156,11 +163,13 @@ globs = [
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepMinkowskiCert",
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepMinkowskiProd",
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepProfileProd",
+  "LeanQbe.T.Examples.BRep.Arm64.NativeBRepAnalyticTotal",
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepProfilesCert",
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepBezierCert",
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepDcel2D",
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepBsp3D",
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepXformProd",
+  "LeanQbe.T.Examples.BRep.Arm64.NativeBRepQuadricCsgProd",
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepQuadricSsi",
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport",
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.+",
@@ -214,10 +223,13 @@ globs = [
   "LeanQbe.T.Arm64.IselShift",
   "LeanQbe.T.Arm64.IselShiftLemmas",
   "LeanQbe.T.Arm64.IselStepRules",
+  "LeanQbe.T.Arm64.KernelsOracle",
+  "LeanQbe.T.Arm64.LcnfDemoOracle",
   "LeanQbe.T.Arm64.LinkRec",
   "LeanQbe.T.Arm64.Litmus",
   "LeanQbe.T.Arm64.LratBytes",
   "LeanQbe.T.Arm64.LratBytesBounds",
+  "LeanQbe.T.Arm64.LratBytesOracle",
   "LeanQbe.T.Arm64.LratBytesS",
   "LeanQbe.T.Arm64.Native.+",
   "LeanQbe.T.Arm64.PrintAlign",
@@ -228,6 +240,7 @@ globs = [
   "LeanQbe.T.Arm64.TargLemmas",
   "LeanQbe.T.Arm64.UnionFind",
   "LeanQbe.T.Arm64.WasmBulkOracle",
+  "LeanQbe.T.Arm64.WasmSfiOracle",
 ]
 
 # Dual-arch fail-closed Kissat preflight compile guards (`#eval IO` leaves).
@@ -310,6 +323,11 @@ root = "MainArm64"
 [[lean_lib]]
 name = "AuditAxiomsIR"
 roots = ["scripts.AuditAxiomsIR"]
+
+# Shared SysV x86-64 `.byte` assembly renderer & CLI driver for `scripts/Emit*Asm.lean`.
+[[lean_lib]]
+name = "EmitAsmCommon"
+roots = ["scripts.EmitAsmCommon"]
 
 [[lean_exe]]
 name = "audit_axioms"
@@ -850,6 +868,12 @@ globs = [
   "LeanQbe.T.Logic.FrameCalc.Std.Join",
   "LeanQbe.T.Logic.FrameCalc.Std.Loop",
 ]
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcMetaUtil"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalc.MetaUtil"]
+precompileLibrary = true
 
 [[lean_lib]]
 name = "LeanQbeFrameCalcEngine"

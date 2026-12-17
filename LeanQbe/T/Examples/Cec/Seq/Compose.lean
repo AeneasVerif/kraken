@@ -114,41 +114,85 @@ structure HierSystem (k : Nat) (ifaces : Fin k → BlackboxIface) where
   subRespects : ∀ s, RespectsOutDeps (subs s) (subInOk s) (subOutOk s) (subDep s)
   glueRespects : RespectsGlueDeps glue glueDep
 
-private theorem strong_nat_ind (P : Nat → Prop)
-    (h : ∀ n, (∀ m < n, P m) → P n) (n : Nat) : P n := by
-  have hall : ∀ k m, m ≤ k → P m := by
-    intro k
-    induction k with
-    | zero => intro m hm; exact h m (fun _ hlt => by omega)
-    | succ k ih => intro m hm; exact h m (fun j hj => ih j (by omega))
-  exact hall n n (Nat.le_refl n)
+end
 
-/-- Evaluate a single port of `sys` in one combinational step by well-founded recursion on
-`sys.rank`. -/
+/-- Evaluate a single port of an acyclic hierarchical network in `rank p + 1` structural steps. -/
+public def evalHierPort {V : Type} {k : Nat} {ifaces : Fin k → BlackboxIface}
+    (dflt : V) (subDep : SubDepFn k ifaces) (glueDep : GlueDepFn k ifaces)
+    (rank : Port k ifaces → Nat)
+    (glueSubIn : ((s : Fin k) → Fin (ifaces s).nOut → V) → (s : Fin k) → Fin (ifaces s).nIn → V)
+    (subOut : (s : Fin k) → (Fin (ifaces s).nIn → V) → Fin (ifaces s).nOut → V)
+    (p : Port k ifaces) : V :=
+  go (rank p + 1) p
+where
+  go : Nat → Port k ifaces → V
+    | 0, _ => dflt
+    | fuel + 1, .subIn s' i =>
+      glueSubIn (fun s j => if glueDep s' i s j then go fuel (.subOut s j) else dflt) s' i
+    | fuel + 1, .subOut s j =>
+      subOut s (fun i => if subDep s j i then go fuel (.subIn s i) else dflt) j
+
+/-- Generic 1-step fixpoint equations for submodule inputs and outputs under `evalHierPort`. -/
+public theorem evalHierPort_eq {V : Type} {k : Nat} {ifaces : Fin k → BlackboxIface}
+    (dflt : V) (subDep : SubDepFn k ifaces) (glueDep : GlueDepFn k ifaces)
+    (rank : Port k ifaces → Nat) (hAcyc : PortAcyclic subDep glueDep rank)
+    (glueSubIn : ((s : Fin k) → Fin (ifaces s).nOut → V) → (s : Fin k) → Fin (ifaces s).nIn → V)
+    (subOut : (s : Fin k) → (Fin (ifaces s).nIn → V) → Fin (ifaces s).nOut → V)
+    (hGlue : ∀ s' i out1 out2,
+      (∀ s j, glueDep s' i s j = true → out1 s j = out2 s j) →
+      glueSubIn out1 s' i = glueSubIn out2 s' i)
+    (hSub : ∀ s j in1 in2,
+      (∀ i, subDep s j i = true → in1 i = in2 i) →
+      subOut s in1 j = subOut s in2 j) :
+    (∀ s' i,
+      evalHierPort dflt subDep glueDep rank glueSubIn subOut (.subIn s' i) =
+        glueSubIn
+          (fun s j => evalHierPort dflt subDep glueDep rank glueSubIn subOut (.subOut s j)) s' i) ∧
+    (∀ s j,
+      evalHierPort dflt subDep glueDep rank glueSubIn subOut (.subOut s j) =
+        subOut s
+          (fun i => evalHierPort dflt subDep glueDep rank glueSubIn subOut (.subIn s i)) j) := by
+  have irrel : ∀ (f₁ f₂ : Nat) (p : Port k ifaces), rank p < f₁ → rank p < f₂ →
+      evalHierPort.go dflt subDep glueDep glueSubIn subOut f₁ p =
+        evalHierPort.go dflt subDep glueDep glueSubIn subOut f₂ p := by
+    intro f₁; induction f₁ with
+    | zero => intro _ _ h₁ _; exact absurd h₁ (Nat.not_lt_zero _)
+    | succ f₁ ih =>
+      intro f₂ p h₁ h₂; cases f₂ with
+      | zero => exact absurd h₂ (Nat.not_lt_zero _)
+      | succ f₂ =>
+        cases p with
+        | subIn s' i =>
+          refine hGlue s' i _ _ fun s j hj => ?_
+          have hr := hAcyc (.subOut s j) (.subIn s' i) (.glue hj)
+          rw [ite_eq_left hj, ite_eq_left hj]
+          exact ih f₂ (.subOut s j) (Nat.lt_of_lt_of_le hr (Nat.le_of_lt_succ h₁))
+            (Nat.lt_of_lt_of_le hr (Nat.le_of_lt_succ h₂))
+        | subOut s j =>
+          refine hSub s j _ _ fun i hi => ?_
+          have hr := hAcyc (.subIn s i) (.subOut s j) (.sub hi)
+          rw [ite_eq_left hi, ite_eq_left hi]
+          exact ih f₂ (.subIn s i) (Nat.lt_of_lt_of_le hr (Nat.le_of_lt_succ h₁))
+            (Nat.lt_of_lt_of_le hr (Nat.le_of_lt_succ h₂))
+  refine ⟨fun s' i => hGlue s' i _ _ fun s j hj => ?_, fun s j => hSub s j _ _ fun i hi => ?_⟩
+  · dsimp only [evalHierPort]; rw [ite_eq_left hj]
+    exact irrel _ _ _ (hAcyc _ _ (.glue hj)) (Nat.lt_succ_self _)
+  · dsimp only [evalHierPort]; rw [ite_eq_left hi]
+    exact irrel _ _ _ (hAcyc _ _ (.sub hi)) (Nat.lt_succ_self _)
+
+@[expose] public section
+
+/-- Evaluate a single port of `sys` in one combinational step via `evalHierPort`. -/
 def evalPort {k : Nat} {ifaces : Fin k → BlackboxIface} (sys : HierSystem k ifaces)
     (inp : Bits sys.glue.nIn) (gSt : Bits sys.glue.nReg)
     (subSt : (s : Fin k) → Bits (sys.subs s).nReg)
     (p : Port k ifaces) : Bool :=
-  match p with
-  | .subIn s' i =>
-    let subOutPrev : (s : Fin k) → Bits (ifaces s).nOut := fun s j =>
-      if _h : sys.glueDep s' i s j = true then
-        evalPort sys inp gSt subSt (.subOut s j)
-      else
-        false
-    sys.glue.subInFn inp gSt subOutPrev s' i
-  | .subOut s j =>
-    let subInPrev : Bits (ifaces s).nIn := fun i =>
-      if _h : sys.subDep s j i = true then
-        evalPort sys inp gSt subSt (.subIn s i)
-      else
-        false
-    (sys.subs s).outFn (Bits.cast (sys.subInOk s).symm subInPrev) (subSt s)
-      (j.cast (sys.subOutOk s).symm)
-termination_by sys.rank p
-decreasing_by
-  · exact sys.acyclic (.subOut _ _) (.subIn _ _) (.glue (by assumption))
-  · exact sys.acyclic (.subIn _ _) (.subOut _ _) (.sub (by assumption))
+  evalHierPort false sys.subDep sys.glueDep sys.rank
+    (sys.glue.subInFn inp gSt)
+    (fun s subIn j =>
+      (sys.subs s).outFn (Bits.cast (sys.subInOk s).symm subIn) (subSt s)
+        (j.cast (sys.subOutOk s).symm))
+    p
 
 /-- Submodule input port values induced by `evalPort`. -/
 def sysSubIn {k : Nat} {ifaces : Fin k → BlackboxIface} (sys : HierSystem k ifaces)
@@ -169,13 +213,10 @@ theorem sysSubIn_eq {k : Nat} {ifaces : Fin k → BlackboxIface} (sys : HierSyst
     (inp : Bits sys.glue.nIn) (gSt : Bits sys.glue.nReg)
     (subSt : (s : Fin k) → Bits (sys.subs s).nReg) (s' : Fin k) (i : Fin (ifaces s').nIn) :
     sysSubIn sys inp gSt subSt s' i =
-      sys.glue.subInFn inp gSt (sysSubOut sys inp gSt subSt) s' i := by
-  unfold sysSubIn
-  conv => lhs; unfold evalPort
-  dsimp only
-  apply sys.glueRespects
-  intro s j hj
-  simp [sysSubOut, hj]
+      sys.glue.subInFn inp gSt (sysSubOut sys inp gSt subSt) s' i :=
+  (evalHierPort_eq false sys.subDep sys.glueDep sys.rank sys.acyclic _ _
+    (fun s' i => sys.glueRespects s' i inp gSt)
+    (fun s j in1 in2 => sys.subRespects s j in1 in2 (subSt s))).1 s' i
 
 /-- Fixpoint equation for `sysSubOut`. -/
 theorem sysSubOut_eq {k : Nat} {ifaces : Fin k → BlackboxIface} (sys : HierSystem k ifaces)
@@ -183,13 +224,10 @@ theorem sysSubOut_eq {k : Nat} {ifaces : Fin k → BlackboxIface} (sys : HierSys
     (subSt : (s : Fin k) → Bits (sys.subs s).nReg) (s : Fin k) (j : Fin (ifaces s).nOut) :
     sysSubOut sys inp gSt subSt s j =
       (sys.subs s).outFn (Bits.cast (sys.subInOk s).symm (sysSubIn sys inp gSt subSt s))
-        (subSt s) (j.cast (sys.subOutOk s).symm) := by
-  unfold sysSubOut
-  conv => lhs; unfold evalPort
-  dsimp only
-  apply sys.subRespects
-  intro i hi
-  simp [sysSubIn, hi]
+        (subSt s) (j.cast (sys.subOutOk s).symm) :=
+  (evalHierPort_eq false sys.subDep sys.glueDep sys.rank sys.acyclic _ _
+    (fun s' i => sys.glueRespects s' i inp gSt)
+    (fun s j in1 in2 => sys.subRespects s j in1 in2 (subSt s))).2 s j
 
 /-- Uniqueness of the combinational fixpoint for any acyclic `HierSystem`. -/
 theorem evalPort_unique {k : Nat} {ifaces : Fin k → BlackboxIface} (sys : HierSystem k ifaces)
@@ -208,8 +246,8 @@ theorem evalPort_unique {k : Nat} {ifaces : Fin k → BlackboxIface} (sys : Hier
       | .subIn s i => inV s i = sysSubIn sys inp gSt subSt s i
       | .subOut s j => outV s j = sysSubOut sys inp gSt subSt s j := by
     intro n
-    induction n using strong_nat_ind with
-    | h n ih =>
+    induction n using Nat.strongRecOn with
+    | ind n ih =>
       intro p hp
       cases p with
       | subIn s' i =>
@@ -261,9 +299,9 @@ theorem prefixSum_slot_lt {k : Nat} (f : Fin k → Nat) (s : Fin k) {j : Nat} (h
   exact Nat.lt_of_lt_of_le h1 (prefixSum_mono f s.isLt)
 
 /-- Recursive reader for flattened `(glue, sub[0..k-1])` state arrays. -/
-def readPacked {k : Nat} (f : Fin k → Nat) (gN : Nat) (gSt : Bits gN)
-    (sSt : (s : Fin k) → Bits (f s)) :
-    (m : Nat) → m ≤ k → (idx : Nat) → idx < gN + prefixSum f m → Bool
+def readPacked {V : Type} {k : Nat} (f : Fin k → Nat) (gN : Nat) (gSt : Fin gN → V)
+    (sSt : (s : Fin k) → Fin (f s) → V) :
+    (m : Nat) → m ≤ k → (idx : Nat) → idx < gN + prefixSum f m → V
   | 0, _, idx, h => gSt ⟨idx, by simpa [prefixSum] using h⟩
   | m + 1, hm, idx, h =>
     if hlt : idx < gN + prefixSum f m then
@@ -276,27 +314,26 @@ def readPacked {k : Nat} (f : Fin k → Nat) (gN : Nat) (gSt : Bits gN)
         omega
       sSt ⟨m, hm'⟩ ⟨off, hoff⟩
 
-private theorem readPacked_glue {k : Nat} (f : Fin k → Nat) (gN : Nat) (gSt : Bits gN)
-    (sSt : (s : Fin k) → Bits (f s)) (m : Nat) (hm : m ≤ k)
+private theorem readPacked_glue {V : Type} {k : Nat} (f : Fin k → Nat) (gN : Nat)
+    (gSt : Fin gN → V) (sSt : (s : Fin k) → Fin (f s) → V) (m : Nat) (hm : m ≤ k)
     (i : Fin gN) (hi : i.val < gN + prefixSum f m) :
     readPacked f gN gSt sSt m hm i.val hi = gSt i := by
   induction m with
   | zero => rfl
   | succ m ih =>
-    unfold readPacked
     have hlt : i.val < gN + prefixSum f m := by omega
-    simp only [hlt, ↓reduceDIte]
+    dsimp only [readPacked]
+    rw [dite_eq_left hlt]
     exact ih (Nat.le_of_lt hm) hlt
 
-private theorem readPacked_sub {k : Nat} (f : Fin k → Nat) (gN : Nat) (gSt : Bits gN)
-    (sSt : (s : Fin k) → Bits (f s)) (m : Nat) (hm : m ≤ k)
+private theorem readPacked_sub {V : Type} {k : Nat} (f : Fin k → Nat) (gN : Nat)
+    (gSt : Fin gN → V) (sSt : (s : Fin k) → Fin (f s) → V) (m : Nat) (hm : m ≤ k)
     (s : Fin k) (hs : s.val < m) (j : Fin (f s))
     (hj : gN + prefixSum f s.val + j.val < gN + prefixSum f m) :
     readPacked f gN gSt sSt m hm (gN + prefixSum f s.val + j.val) hj = sSt s j := by
   induction m with
   | zero => omega
   | succ m ih =>
-    unfold readPacked
     by_cases hsm : s.val < m
     · have h1 : prefixSum f s.val + j.val < prefixSum f (s.val + 1) := by
         rw [prefixSum_succ_lt f s.isLt]
@@ -304,12 +341,14 @@ private theorem readPacked_sub {k : Nat} (f : Fin k → Nat) (gN : Nat) (gSt : B
         exact Nat.add_lt_add_left j.isLt _
       have h2 : prefixSum f (s.val + 1) ≤ prefixSum f m := prefixSum_mono f hsm
       have hlt : gN + prefixSum f s.val + j.val < gN + prefixSum f m := by omega
-      simp only [hlt, ↓reduceDIte]
+      dsimp only [readPacked]
+      rw [dite_eq_left hlt]
       exact ih (Nat.le_of_lt hm) hsm hlt
     · have hEq : s.val = m := by omega
       have hge : ¬ (gN + prefixSum f s.val + j.val < gN + prefixSum f m) := by
         rw [hEq]; omega
-      simp only [hge, ↓reduceDIte]
+      dsimp only [readPacked]
+      rw [dite_eq_right hge]
       rcases s with ⟨sv, hltS⟩
       dsimp only at hEq
       subst hEq
@@ -318,35 +357,31 @@ private theorem readPacked_sub {k : Nat} (f : Fin k → Nat) (gN : Nat) (gSt : B
       exact Fin.ext hoff
 
 /-- Pack glue state and all `k` submodule states into one flat register vector. -/
-def packState {k : Nat} (f : Fin k → Nat) (gN : Nat) (gSt : Bits gN)
-    (sSt : (s : Fin k) → Bits (f s)) : Bits (gN + prefixSum f k) :=
+def packState {V : Type} {k : Nat} (f : Fin k → Nat) (gN : Nat) (gSt : Fin gN → V)
+    (sSt : (s : Fin k) → Fin (f s) → V) : Fin (gN + prefixSum f k) → V :=
   fun idx => readPacked f gN gSt sSt k (Nat.le_refl k) idx.val idx.isLt
 
 /-- Extract the glue register slice from a flattened system state. -/
-def unpackGlue {k : Nat} (f : Fin k → Nat) (gN : Nat) (st : Bits (gN + prefixSum f k)) :
-    Bits gN :=
+def unpackGlue {V : Type} {k : Nat} (f : Fin k → Nat) (gN : Nat)
+    (st : Fin (gN + prefixSum f k) → V) : Fin gN → V :=
   fun i => st ⟨i.val, by omega⟩
 
 /-- Extract submodule slot `s`'s register slice from a flattened system state. -/
-def unpackSub {k : Nat} (f : Fin k → Nat) (gN : Nat) (st : Bits (gN + prefixSum f k))
-    (s : Fin k) : Bits (f s) :=
+def unpackSub {V : Type} {k : Nat} (f : Fin k → Nat) (gN : Nat)
+    (st : Fin (gN + prefixSum f k) → V) (s : Fin k) : Fin (f s) → V :=
   fun j => st ⟨gN + prefixSum f s.val + j.val, by
     have := prefixSum_slot_lt f s j.isLt
     omega⟩
 
-@[simp] theorem unpackGlue_packState {k : Nat} (f : Fin k → Nat) (gN : Nat)
-    (gSt : Bits gN) (sSt : (s : Fin k) → Bits (f s)) :
-    unpackGlue f gN (packState f gN gSt sSt) = gSt := by
-  funext i
-  unfold unpackGlue packState
-  exact readPacked_glue f gN gSt sSt k (Nat.le_refl k) i _
+@[simp] theorem unpackGlue_packState {V : Type} {k : Nat} (f : Fin k → Nat) (gN : Nat)
+    (gSt : Fin gN → V) (sSt : (s : Fin k) → Fin (f s) → V) :
+    unpackGlue f gN (packState f gN gSt sSt) = gSt :=
+  funext fun i => readPacked_glue f gN gSt sSt k (Nat.le_refl k) i _
 
-@[simp] theorem unpackSub_packState {k : Nat} (f : Fin k → Nat) (gN : Nat)
-    (gSt : Bits gN) (sSt : (s : Fin k) → Bits (f s)) (s : Fin k) :
-    unpackSub f gN (packState f gN gSt sSt) s = sSt s := by
-  funext j
-  unfold unpackSub packState
-  exact readPacked_sub f gN gSt sSt k (Nat.le_refl k) s s.isLt j _
+@[simp] theorem unpackSub_packState {V : Type} {k : Nat} (f : Fin k → Nat) (gN : Nat)
+    (gSt : Fin gN → V) (sSt : (s : Fin k) → Fin (f s) → V) (s : Fin k) :
+    unpackSub f gN (packState f gN gSt sSt) s = sSt s :=
+  funext fun j => readPacked_sub f gN gSt sSt k (Nat.le_refl k) s s.isLt j _
 
 /-- Compose a `HierSystem k` into a single flat closed `SeqCircuit`. -/
 def composeCircuit {k : Nat} {ifaces : Fin k → BlackboxIface}
@@ -458,8 +493,8 @@ private theorem hier_ports_agree {k : Nat} {ifaces : Fin k → BlackboxIface}
       | .subIn s i => sysSubIn sysG inp gStG sStG s i = inI s i
       | .subOut s j => sysSubOut sysG inp gStG sStG s j = outI s j := by
     intro n
-    induction n using strong_nat_ind with
-    | h n ih =>
+    induction n using Nat.strongRecOn with
+    | ind n ih =>
       intro p hp
       cases p with
       | subIn s' i =>

@@ -35,6 +35,7 @@ import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.C0TestKit
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Logic.Rep.FrameCalcTactics
 meta import LeanQbe.T.Logic.Rep.RecordElab
@@ -54,6 +55,7 @@ meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # Representation-Polymorphic `FunctorSpec` + `OwnedRep` Multi-ABI Pilots
@@ -90,6 +92,7 @@ open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Spec.Buddy LeanQbe.T.Std.Alloc
 open LeanQbe.T.Std.Alloc.Proofs.AllocCert
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 open scoped LeanQbe.T.FC
+open LeanQbeTest.T.Common.C0TestKit (runFlatCall runCmdChecked)
 
 /-! ## 1. Architecture-Isolation & Zero-Meta `Rep.{Tup,Core,Array,Slice,Functor,Owned}` Guard -/
 
@@ -470,15 +473,6 @@ private def expectedRepPoly3Score (seed : Nat) : BitVec 64 :=
     (2 * seed + 33) + (505 + 2 * seed) + (arrSum + 3 + seed + 9) + mapSum + (seed + 28) +
     1 + (3 * seed + 60) + 1 + 1)
 
-private def runFlatCall (mMod : LeanQbe.T.Module) (fn : Sym) (argTys retTys : List Ty)
-    (args : Tup Val argTys) (m0 : Mem 64) (fuel : Nat := 600000) :
-    IO (Tup Val retTys × Mem 64) :=
-  match interpModule mMod fuel fn argTys retTys args m0 with
-  | .ok res m' => pure (res, m')
-  | .ub => throw (IO.userError s!"{fn}: ub")
-  | .outOfFuel => throw (IO.userError s!"{fn}: outOfFuel")
-  | .exit f _ _ => throw (IO.userError s!"{fn}: exit {f}")
-
 private def assertEq {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
   if got != exp then throw (IO.userError s!"{msg}: got {repr got}, expected {repr exp}")
 
@@ -532,12 +526,6 @@ private def runFastInterpRep3 (fused : Bool) : Option (Bool × BitVec 64 × BitV
 private def expectOk {α : Type} : Except String α → IO α
   | .ok a => pure a
   | .error e => throw (IO.userError e)
-
-private def runCmdChecked (exe : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd := exe, args := args }
-  if out.exitCode != 0 then
-    throw (IO.userError s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
-  pure out.stdout
 
 private def c99Rep3AsanDriver (exp7 exp25 : Nat) : String :=
   "#include <stdint.h>\n" ++

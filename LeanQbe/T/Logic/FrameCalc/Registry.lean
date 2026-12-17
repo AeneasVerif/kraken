@@ -4,6 +4,7 @@ public import LeanQbe.T.Logic.FrameCalc.Lemmas
 public meta import LeanQbe.T.Logic.FrameCalc.Lemmas
 public meta import Lean.Elab.Tactic
 public meta import Lean.Elab.Command
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` rule registry
@@ -26,6 +27,7 @@ public meta section
 namespace FC
 
 open Lean Meta Elab Tactic
+open FC.MetaUtil (failMetaStr hasName mkLevelParams setExportingMeta allConstsPub)
 
 /-! ## Registries -/
 
@@ -102,9 +104,6 @@ def fwdHeads (c : Expr) : Array Name :=
 
 @[noinline] private def failMeta {α : Type} (msg : MessageData) : MetaM α :=
   throwError msg
-
-@[noinline] private def failStr {α : Type} (s : String) : MetaM α := do
-  throw (.error (← getRef) (MessageData.ofFormat s))
 
 @[noinline] private def failExpr {α : Type} (pfx : String) (e : Expr) : MetaM α :=
   failMeta m!"{pfx}{indentExpr e}"
@@ -209,12 +208,12 @@ def analyzeRuleType (declName : Name) (ty : Expr) (kind : RuleKind) (repack? : O
              else "@[framecalc]: expected an equation between heap predicates, got") body
         if isNorm then checkNormHyps xs 0
         let some h := headName? lhs |
-          failStr (if isNorm then "@[framecalc norm]: left-hand side has no constant head"
+          failMetaStr (if isNorm then "@[framecalc norm]: left-hand side has no constant head"
             else "@[framecalc]: left-hand side has no constant head")
         pure (h, treeHeadsGo rhs #[])
       | .fwd =>
         -- `∀ …, ∀ m, H m → Q m` or `∀ …, ∀ m, H m → ∃ x, P x ∧ Q x m`
-        let some hx := xs.back? | failStr "@[framecalc →]: expected `∀ m, H m → …`"
+        let some hx := xs.back? | failMetaStr "@[framecalc →]: expected `∀ m, H m → …`"
         let hTy ← inferType hx
         unless hTy.isApp do
           failMeta m!"@[framecalc →]: premise `{hTy}` is not a heap predicate application `H m`"
@@ -222,24 +221,24 @@ def analyzeRuleType (declName : Name) (ty : Expr) (kind : RuleKind) (repack? : O
         let mVar ← checkQuantHeap false ty xs mArg mArg
         checkNoHeapCapture "@[framecalc →]: premise predicate " hTy.appFn! mVar
         checkFwdConcl mVar body
-        let some h := headName? hTy.appFn! | failStr "@[framecalc →]: premise has no head"
+        let some h := headName? hTy.appFn! | failMetaStr "@[framecalc →]: premise has no head"
         pure (h, fwdHeadsGo body)
       | .bwd =>
-        let some hx := xs.back? | failStr "@[framecalc ←]: expected `∀ m, P m → H m`"
+        let some hx := xs.back? | failMetaStr "@[framecalc ←]: expected `∀ m, P m → H m`"
         let hTy ← inferType hx
         unless hTy.isApp && body.isApp do
           failExpr "@[framecalc ←]: expected `∀ m, P m → H m`, got" ty
         let mVar ← checkQuantHeap true ty xs hTy.appArg! body.appArg!
         checkNoHeapCapture "@[framecalc ←]: premise predicate " hTy.appFn! mVar
         checkNoHeapCapture "@[framecalc ←]: conclusion predicate " body.appFn! mVar
-        let some h := headName? body.appFn! | failStr "@[framecalc ←]: conclusion has no head"
+        let some h := headName? body.appFn! | failMetaStr "@[framecalc ←]: conclusion has no head"
         pure (h, treeHeadsGo hTy.appFn! #[])
     return { declName, kind, lhsHead, rhsHeads, repack?, expr? }
 
 /-- Analyse a global rule declaration. -/
 def analyzeRule (declName : Name) (kind : RuleKind) (repack? : Option Name) : MetaM RuleEntry := do
   let some info := (← getEnv).find? declName |
-    failStr s!"unknown constant '{declName}'"
+    failMetaStr s!"unknown constant '{declName}'"
   analyzeRuleType declName info.type kind repack?
 
 /-- Analyse a local rule expression `e` (e.g. a local hypothesis `fvar`). -/
@@ -247,16 +246,11 @@ def analyzeRuleExpr (name : Name) (e : Expr) (kind : RuleKind) (repack? : Option
     MetaM RuleEntry := do
   analyzeRuleType name (← instantiateMVars (← inferType e)) kind repack? (expr? := some e)
 
-private partial def hasNameGo (xs : Array Name) (n : Name) (i : Nat) : Bool :=
-  if h : i < xs.size then
-    if xs[i] == n then true else hasNameGo xs n (i + 1)
-  else false
-
 private partial def pushNewHeads (ys : Array Name) (i : Nat) (seen todo : Array Name) :
     Array Name × Array Name :=
   if h : i < ys.size then
     let y := ys[i]
-    if hasNameGo seen y 0 then pushNewHeads ys (i + 1) seen todo
+    if hasName seen y then pushNewHeads ys (i + 1) seen todo
     else pushNewHeads ys (i + 1) (seen.push y) (todo.push y)
   else (seen, todo)
 
@@ -285,13 +279,13 @@ private partial def addUniqueHeads (ys : Array Name) (i : Nat) (seen : Array Nam
     (changed : Bool) : Array Name × Bool :=
   if h : i < ys.size then
     let y := ys[i]
-    if hasNameGo seen y 0 then addUniqueHeads ys (i + 1) seen changed
+    if hasName seen y then addUniqueHeads ys (i + 1) seen changed
     else addUniqueHeads ys (i + 1) (seen.push y) true
   else (seen, changed)
 
 private partial def allInSeen (seen ys : Array Name) (i : Nat) : Bool :=
   if h : i < ys.size then
-    if hasNameGo seen ys[i] 0 then allInSeen seen ys (i + 1) else false
+    if hasName seen ys[i] then allInSeen seen ys (i + 1) else false
   else true
 
 private partial def producibleInit (rules : Array RuleEntry) (roots : Array Name) (i : Nat)
@@ -307,7 +301,7 @@ private partial def produciblePass (rules : Array RuleEntry) (i : Nat) (seen : A
   if h : i < rules.size then
     let r := rules[i]
     let (seen', changed') :=
-      if r.kind == .bwd && !hasNameGo seen r.lhsHead 0 && allInSeen seen r.rhsHeads 0 then
+      if r.kind == .bwd && !hasName seen r.lhsHead && allInSeen seen r.rhsHeads 0 then
         addUniqueHeads (reachableLoop rules #[r.lhsHead] #[r.lhsHead] none 0) 0 seen changed
       else (seen, changed)
     produciblePass rules (i + 1) seen' changed'
@@ -390,10 +384,6 @@ private partial def peelRootLets (e : Expr) : Expr :=
   | .letE _ _ v b _ => peelRootLets (b.instantiate1 v)
   | e' => e'
 
-private def mkLevelParams : List Name → List Level
-  | [] => []
-  | p :: ps => mkLevelParam p :: mkLevelParams ps
-
 private def mkFwdBodyPf (swapped : Bool) (bodyInst hm : Expr) : Expr × Expr :=
   let pf0 := if swapped then
       match bodyInst with
@@ -419,7 +409,7 @@ private def mkFwdBodyPf (swapped : Bool) (bodyInst hm : Expr) : Expr × Expr :=
     (xs : Array Expr) : MetaM (RuleKind × Expr × Expr) := do
   let lhs := mkAppN (mkConst declName us) xs
   let some rhs0 ← withDefault (unfoldDefinition? lhs) |
-    failStr s!"fc_unfold: cannot unfold `{declName}`"
+    failMetaStr s!"fc_unfold: cannot unfold `{declName}`"
   let rhs := peelRootLets rhs0.cleanupAnnotations.headBeta
   let rhsEta := match rhs with
     | .lam _ _ (.app f (.bvar 0)) _ => if !f.hasLooseBVar 0 then f else rhs
@@ -427,7 +417,7 @@ private def mkFwdBodyPf (swapped : Bool) (bodyInst hm : Expr) : Expr × Expr :=
   if !rhsEta.isLambda && !rhsEta.isForall && !rhsEta.isLet then
     if ← isHeapPredTy (← inferType rhsEta) then
       if match headName? rhsEta with | some h => h == declName | none => false then
-        failStr s!"fc_unfold: `{declName}` unfolds to itself"
+        failMetaStr s!"fc_unfold: `{declName}` unfolds to itself"
       let (thmTy, thmVal) ← mkForallLambda xs (← mkEq lhs rhsEta) (← mkEqRefl rhsEta)
       return (.eqn, thmTy, thmVal)
   if let .lam mName mTy body bi := rhs then
@@ -458,22 +448,14 @@ private partial def fcUnfoldBuild (declName : Name) (us : List Level)
     withLocalDecl n bi d fun x =>
       fcUnfoldBuild declName us (b.instantiate1 x) (xs.push x)
   | _ =>
-    failStr s!"fc_unfold: `{declName}` does not return a heap predicate (`Mem _ → Prop`)"
-
-@[noinline] private def setExportingMeta (b : Bool) : MetaM Unit :=
-  modifyEnv (·.setExporting b)
-
-private partial def allConstsPubGo (pubEnv : Environment) (cs : Array Name) (i : Nat) : Bool :=
-  if h : i < cs.size then
-    if (pubEnv.find? cs[i]).isSome then allConstsPubGo pubEnv cs (i + 1) else false
-  else true
+    failMetaStr s!"fc_unfold: `{declName}` does not return a heap predicate (`Mem _ → Prop`)"
 
 @[noinline] private def elabFcUnfoldMeta (ns declName : Name) : MetaM Unit := do
   let env ← getEnv
   let some cinfo := env.find? declName |
-    failStr s!"fc_unfold: unknown constant `{declName}`"
+    failMetaStr s!"fc_unfold: unknown constant `{declName}`"
   let some _ := cinfo.value? |
-    failStr s!"fc_unfold: `{declName}` is not a definition or abbreviation"
+    failMetaStr s!"fc_unfold: `{declName}` is not a definition or abbreviation"
   let lvls := cinfo.levelParams
   let us := mkLevelParams lvls
   let (kind, thmTy, thmVal) ← fcUnfoldBuild declName us cinfo.type #[]
@@ -482,8 +464,8 @@ private partial def allConstsPubGo (pubEnv : Environment) (cs : Array Name) (i :
   let curEnv ← getEnv
   let pubEnv := curEnv.setExporting true
   let allPub :=
-    allConstsPubGo pubEnv thmTy.getUsedConstants 0 &&
-    allConstsPubGo pubEnv thmVal.getUsedConstants 0
+    allConstsPub pubEnv thmTy.getUsedConstants &&
+    allConstsPub pubEnv thmVal.getUsedConstants
   let old := curEnv.isExporting
   let flip := curEnv.header.isModule && old != allPub
   if flip then setExportingMeta allPub

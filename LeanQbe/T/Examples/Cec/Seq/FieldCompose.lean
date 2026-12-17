@@ -115,27 +115,14 @@ def checkContiguousAux (totalBits : Nat) (fields : Array FieldSpan)
 def checkContiguous (totalBits : Nat) (fields : Array FieldSpan) : Bool :=
   checkContiguousAux totalBits fields fields.size 0 0
 
-/-- Pairwise disjointness helper: `fields[j]` is disjoint from all `fields[k]` for `k ≥ k0`. -/
-def checkDisjointFromAux (fields : Array FieldSpan) (j k : Nat) : Bool :=
-  if hj : j < fields.size then
-    if hk : k < fields.size then
-      fields[j].disjoint fields[k] && checkDisjointFromAux fields j (k + 1)
-    else true
-  else true
-termination_by fields.size - k
-
-/-- Pairwise disjointness check helper over all `j < k < fields.size`. -/
-def checkPairwiseDisjointAux (fields : Array FieldSpan) (j : Nat) : Bool :=
-  if _hj : j < fields.size then
-    checkDisjointFromAux fields j (j + 1) && checkPairwiseDisjointAux fields (j + 1)
-  else true
-termination_by fields.size - j
-
 /-- General `O(|fields|²)` check that `fields` are non-empty, in bounds, pairwise disjoint,
 and cover every bit in `[0, totalBits)` regardless of field ordering. -/
 def checkGeneralLayout (totalBits : Nat) (fields : Array FieldSpan) : Bool :=
   let allInBounds := fields.all fun f => 0 < f.width && f.offset + f.width ≤ totalBits
-  let allDisjoint := checkPairwiseDisjointAux fields 0
+  let allDisjoint :=
+    (List.finRange fields.size).all fun j =>
+      (List.finRange fields.size).all fun k =>
+        j == k || fields[j].disjoint fields[k]
   let coversAll :=
     (totalBits == 0) ||
     (fields.any (fun f => f.offset == 0 && 0 < f.width) &&
@@ -198,24 +185,6 @@ private theorem checkContiguousAux_covers (totalBits : Nat) (fields : Array Fiel
         exact ⟨j, by omega, hjc⟩
     else grind
 
-private theorem checkDisjointFromAux_sound {fields : Array FieldSpan}
-    {j k b : Nat} (h : checkDisjointFromAux fields j k = true)
-    (hj : j < fields.size) (hk : k ≤ b) (hb : b < fields.size) :
-    fields[j].disjoint fields[b] = true := by
-  unfold checkDisjointFromAux at h
-  if b = k then grind else exact checkDisjointFromAux_sound (k := k + 1) (by grind) hj (by omega) hb
-termination_by fields.size - k
-
-private theorem checkPairwiseDisjointAux_sound {fields : Array FieldSpan}
-    {j a b : Nat} (h : checkPairwiseDisjointAux fields j = true)
-    (haj : j ≤ a) (hab : a < b) (hb : b < fields.size) :
-    fields[a].disjoint fields[b] = true := by
-  unfold checkPairwiseDisjointAux at h
-  if heq : a = j then
-    subst heq; exact checkDisjointFromAux_sound (k := a + 1) (by grind) (by omega) hab hb
-  else exact checkPairwiseDisjointAux_sound (j := j + 1) (by grind) (by omega) hab hb
-termination_by fields.size - j
-
 private theorem checkGeneralLayout_covers {totalBits : Nat} {fields : Array FieldSpan}
     (h : checkGeneralLayout totalBits fields = true) (x : Nat) (hx : x < totalBits) :
     ∃ j : Fin fields.size, fields[j].contains x = true := by
@@ -263,24 +232,17 @@ theorem fields_disjoint {totalBits : Nat} (layout : PortLayout totalBits)
   have hwf := layout.wf
   unfold checkPortLayout at hwf
   rw [Bool.or_eq_true] at hwf
-  have hlt_or : j.val < k.val ∨ k.val < j.val := by
-    rcases Nat.lt_trichotomy j.val k.val with h | h | h
-    · exact Or.inl h
-    · exact absurd (Fin.ext h) hne
-    · exact Or.inr h
   rcases hwf with hc | hg
   · rw [FieldSpan.disjoint_iff]
-    rcases hlt_or with h | h
+    rcases Nat.lt_trichotomy j.val k.val with h | h | h
     · exact Or.inl (checkContiguousAux_mono (by simp) hc (Nat.zero_le _) h k.isLt)
+    · exact absurd (Fin.ext h) hne
     · exact Or.inr (checkContiguousAux_mono (by simp) hc (Nat.zero_le _) h j.isLt)
   · unfold checkGeneralLayout at hg
     simp only [Bool.and_eq_true] at hg
-    have hd := hg.1.2
-    rcases hlt_or with h | h
-    · exact checkPairwiseDisjointAux_sound hd (Nat.zero_le _) h k.isLt
-    · have hdk := checkPairwiseDisjointAux_sound hd (Nat.zero_le _) h j.isLt
-      rw [FieldSpan.disjoint_iff] at hdk ⊢
-      exact hdk.symm
+    have hd := List.all_eq_true.mp
+      (List.all_eq_true.mp hg.1.2 j (List.mem_finRange j)) k (List.mem_finRange k)
+    simpa [hne] using hd
 
 theorem fields_covers {totalBits : Nat} (layout : PortLayout totalBits)
     (i : Fin totalBits) :
@@ -373,57 +335,19 @@ end PortLayout
 
 /-! ## 2. Bit-to-Field Ownership Mapping (`ownerField`) -/
 
-/-- Linear scan for the owning field of bit `bit` starting at field index `idx`. -/
-def findFieldAux (fields : Array FieldSpan) (bit idx : Nat) : Option (Fin fields.size) :=
-  if h : idx < fields.size then
-    if fields[idx].contains bit then some ⟨idx, h⟩
-    else findFieldAux fields bit (idx + 1)
-  else none
-termination_by fields.size - idx
-
-private theorem findFieldAux_some_spec {fields : Array FieldSpan} {bit idx : Nat}
-    {res : Fin fields.size} (h : findFieldAux fields bit idx = some res) :
-    idx ≤ res.val ∧ fields[res].contains bit = true := by
-  unfold findFieldAux at h
-  if hlt : idx < fields.size then
-    simp only [hlt, ↓reduceDIte] at h
-    split at h
-    · grind
-    · have := findFieldAux_some_spec h; grind
-  else simp [hlt] at h
-termination_by fields.size - idx
-
-private theorem findFieldAux_complete {fields : Array FieldSpan} {bit idx : Nat}
-    {j : Fin fields.size} (hij : idx ≤ j.val) (hc : fields[j].contains bit = true) :
-    (findFieldAux fields bit idx).isSome = true := by
-  unfold findFieldAux
-  have hlt : idx < fields.size := Nat.lt_of_le_of_lt hij j.isLt
-  simp only [hlt, ↓reduceDIte]
-  split
-  · rfl
-  · exact findFieldAux_complete (by grind) hc
-termination_by fields.size - idx
-
 /-- Total mapping from bit index `i : Fin totalBits` to its unique owning field index in
 `layout.fields`. -/
 def ownerField {totalBits : Nat} (layout : PortLayout totalBits) (i : Fin totalBits) :
     Fin layout.fields.size :=
-  (findFieldAux layout.fields i.val 0).get
-    (by
-      rcases layout.fields_covers i with ⟨j, hj⟩
-      exact findFieldAux_complete (Nat.zero_le _) hj)
+  ((List.finRange layout.fields.size).find? fun j => layout.fields[j].contains i.val).get
+    (List.find?_isSome.mpr
+      (let ⟨j, hj⟩ := layout.fields_covers i; ⟨j, List.mem_finRange j, hj⟩))
 
 theorem ownerField_contains {totalBits : Nat} (layout : PortLayout totalBits)
     (i : Fin totalBits) :
-    layout.fields[ownerField layout i].contains i.val = true := by
-  unfold ownerField
-  have hsome : findFieldAux layout.fields i.val 0 =
-      some ((findFieldAux layout.fields i.val 0).get
-        (by
-          rcases layout.fields_covers i with ⟨j, hj⟩
-          exact findFieldAux_complete (Nat.zero_le _) hj)) :=
+    layout.fields[ownerField layout i].contains i.val = true :=
+  List.find?_some (p := fun j : Fin layout.fields.size => layout.fields[j].contains i.val)
     (Option.some_get _).symm
-  exact (findFieldAux_some_spec hsome).2
 
 theorem ownerField_unique {totalBits : Nat} (layout : PortLayout totalBits)
     {i : Fin totalBits} {fIdx : Fin layout.fields.size}
@@ -573,114 +497,40 @@ def FieldDep.ofEdges {k : Nat} (inFields outFields : Fin k → Nat)
   glueDep s' f' s g :=
     hasFieldEdgeAux edges (FieldEdge.glue inFields outFields s g s' f') edges.size 0
 
+private theorem fieldAcyclic_of_covered {k : Nat} {inFields outFields : Fin k → Nat}
+    {fd : FieldDep k inFields outFields} {edges : Array FieldEdge} {ranks : Array Nat}
+    (hSubCov : ∀ s g f, fd.subDep s g f = true →
+      FieldEdge.sub inFields outFields s f g ∈ edges)
+    (hGlueCov : ∀ s' f' s g, fd.glueDep s' f' s g = true →
+      FieldEdge.glue inFields outFields s g s' f' ∈ edges)
+    (hCheck : checkFieldAcyclic edges ranks = true) :
+    FieldAcyclic fd (FieldRank.ofArray inFields outFields ranks) := by
+  have hsnd := checkFieldAcyclic_sound hCheck
+  refine ⟨fun s g f hsub => ?_, fun s' f' s g hglue => ?_⟩
+  · rcases hsnd _ (hSubCov s g f hsub) with ⟨hs, hd, hlt⟩
+    dsimp only [FieldRank.ofArray, fieldNodeId, FieldEdge.sub, Array.getD] at hs hd ⊢
+    simp only [hs, hd, ↓reduceDIte]; exact hlt
+  · rcases hsnd _ (hGlueCov s' f' s g hglue) with ⟨hs, hd, hlt⟩
+    dsimp only [FieldRank.ofArray, fieldNodeId, FieldEdge.glue, Array.getD] at hs hd ⊢
+    simp only [hs, hd, ↓reduceDIte]; exact hlt
+
 theorem fieldAcyclic_ofEdges {k : Nat} {inFields outFields : Fin k → Nat}
     {edges : Array FieldEdge} {ranks : Array Nat}
     (h : checkFieldAcyclic edges ranks = true) :
     FieldAcyclic (FieldDep.ofEdges inFields outFields edges)
-      (FieldRank.ofArray inFields outFields ranks) := by
-  have hsnd := checkFieldAcyclic_sound h
-  constructor
-  · intro s g f hsub
-    dsimp only [FieldDep.ofEdges] at hsub
-    rcases hsnd _ (hasFieldEdgeAux_sound hsub) with ⟨hs, hd, hlt⟩
-    dsimp only [FieldRank.ofArray, fieldNodeId, FieldEdge.sub, Array.getD] at hs hd ⊢
-    simp only [hs, hd, ↓reduceDIte]
-    exact hlt
-  · intro s' f' s g hglue
-    dsimp only [FieldDep.ofEdges] at hglue
-    rcases hsnd _ (hasFieldEdgeAux_sound hglue) with ⟨hs, hd, hlt⟩
-    dsimp only [FieldRank.ofArray, fieldNodeId, FieldEdge.glue, Array.getD] at hs hd ⊢
-    simp only [hs, hd, ↓reduceDIte]
-    exact hlt
-
-/-- Collect `subDep` edges for slot `s`, output field `g`, starting at input field `fIdx`. -/
-def pushSubEdgesField {k : Nat} (inFields outFields : Fin k → Nat)
-    (subDep : (s : Fin k) → Fin (outFields s) → Fin (inFields s) → Bool)
-    (s : Fin k) (g : Fin (outFields s)) (fIdx : Nat)
-    (acc : Array FieldEdge) : Array FieldEdge :=
-  if hf : fIdx < inFields s then
-    let acc' :=
-      if subDep s g ⟨fIdx, hf⟩ then
-        acc.push (FieldEdge.sub inFields outFields s ⟨fIdx, hf⟩ g)
-      else acc
-    pushSubEdgesField inFields outFields subDep s g (fIdx + 1) acc'
-  else acc
-termination_by inFields s - fIdx
-
-/-- Collect all `subDep` edges for slot `s` starting at output field `gIdx`. -/
-def pushSubEdgesSlot {k : Nat} (inFields outFields : Fin k → Nat)
-    (subDep : (s : Fin k) → Fin (outFields s) → Fin (inFields s) → Bool)
-    (s : Fin k) (gIdx : Nat) (acc : Array FieldEdge) : Array FieldEdge :=
-  if hg : gIdx < outFields s then
-    let acc' := pushSubEdgesField inFields outFields subDep s ⟨gIdx, hg⟩ 0 acc
-    pushSubEdgesSlot inFields outFields subDep s (gIdx + 1) acc'
-  else acc
-termination_by outFields s - gIdx
-
-private theorem mem_pushSubEdgesField_mono {k : Nat} {inFields outFields : Fin k → Nat}
-    {subDep : (s : Fin k) → Fin (outFields s) → Fin (inFields s) → Bool}
-    {s : Fin k} {g : Fin (outFields s)} {fIdx : Nat} {acc : Array FieldEdge} {e : FieldEdge}
-    (he : e ∈ acc) :
-    e ∈ pushSubEdgesField inFields outFields subDep s g fIdx acc := by
-  unfold pushSubEdgesField
-  split
-  · apply mem_pushSubEdgesField_mono
-    split
-    · exact Array.mem_push.mpr (Or.inl he)
-    · exact he
-  · exact he
-termination_by inFields s - fIdx
-
-private theorem mem_pushSubEdgesSlot_mono {k : Nat} {inFields outFields : Fin k → Nat}
-    {subDep : (s : Fin k) → Fin (outFields s) → Fin (inFields s) → Bool}
-    {s : Fin k} {gIdx : Nat} {acc : Array FieldEdge} {e : FieldEdge}
-    (he : e ∈ acc) :
-    e ∈ pushSubEdgesSlot inFields outFields subDep s gIdx acc := by
-  unfold pushSubEdgesSlot
-  split
-  · exact mem_pushSubEdgesSlot_mono (mem_pushSubEdgesField_mono he)
-  · exact he
-termination_by outFields s - gIdx
-
-private theorem mem_pushSubEdgesField {k : Nat} {inFields outFields : Fin k → Nat}
-    {subDep : (s : Fin k) → Fin (outFields s) → Fin (inFields s) → Bool}
-    {s : Fin k} {g : Fin (outFields s)} {fIdx : Nat} {acc : Array FieldEdge}
-    {f : Fin (inFields s)} (hf1 : fIdx ≤ f.val) (hdep : subDep s g f = true) :
-    FieldEdge.sub inFields outFields s f g ∈
-      pushSubEdgesField inFields outFields subDep s g fIdx acc := by
-  unfold pushSubEdgesField
-  have hf : fIdx < inFields s := Nat.lt_of_le_of_lt hf1 f.isLt
-  simp only [hf, ↓reduceDIte]
-  by_cases heq : fIdx = f.val
-  · have hfeq : (⟨fIdx, hf⟩ : Fin (inFields s)) = f := Fin.ext heq
-    rw [hfeq, hdep]
-    simp only [↓reduceIte]
-    exact mem_pushSubEdgesField_mono (Array.mem_push.mpr (Or.inr rfl))
-  · exact mem_pushSubEdgesField (by omega) hdep
-termination_by inFields s - fIdx
-
-private theorem mem_pushSubEdgesSlot {k : Nat} {inFields outFields : Fin k → Nat}
-    {subDep : (s : Fin k) → Fin (outFields s) → Fin (inFields s) → Bool}
-    {s : Fin k} {gIdx : Nat} {acc : Array FieldEdge}
-    {g : Fin (outFields s)} {f : Fin (inFields s)}
-    (hg1 : gIdx ≤ g.val) (hdep : subDep s g f = true) :
-    FieldEdge.sub inFields outFields s f g ∈
-      pushSubEdgesSlot inFields outFields subDep s gIdx acc := by
-  unfold pushSubEdgesSlot
-  have hg : gIdx < outFields s := Nat.lt_of_le_of_lt hg1 g.isLt
-  simp only [hg, ↓reduceDIte]
-  by_cases heq : gIdx = g.val
-  · have hgeq : (⟨gIdx, hg⟩ : Fin (outFields s)) = g := Fin.ext heq
-    rw [hgeq]
-    exact mem_pushSubEdgesSlot_mono (mem_pushSubEdgesField (Nat.zero_le _) hdep)
-  · exact mem_pushSubEdgesSlot (by omega) hdep
-termination_by outFields s - gIdx
+      (FieldRank.ofArray inFields outFields ranks) :=
+  fieldAcyclic_of_covered (fun _ _ _ => hasFieldEdgeAux_sound)
+    (fun _ _ _ _ => hasFieldEdgeAux_sound) h
 
 /-- Collect all `subDep` and `glueDep` edges of `fd` into a flat `Array FieldEdge`. -/
 def collectFieldEdges {k : Nat} {inFields outFields : Fin k → Nat}
     (fd : FieldDep k inFields outFields) : Array FieldEdge :=
-  let subEdges := (List.finRange k).foldl
-    (fun acc s => pushSubEdgesSlot inFields outFields fd.subDep s 0 acc) #[]
+  let subEdges := (List.finRange k).foldl (fun acc s =>
+    (List.finRange (outFields s)).foldl (fun acc g =>
+      (List.finRange (inFields s)).foldl (fun acc f =>
+        if fd.subDep s g f then
+          acc.push (FieldEdge.sub inFields outFields s f g)
+        else acc) acc) acc) #[]
   (List.finRange k).foldl (fun acc s' =>
     (List.finRange (inFields s')).foldl (fun acc f' =>
       (List.finRange k).foldl (fun acc s =>
@@ -722,12 +572,14 @@ theorem subDep_mem_collectFieldEdges {k : Nat} {inFields outFields : Fin k → N
     (h : fd.subDep s g f = true) :
     FieldEdge.sub inFields outFields s f g ∈ collectFieldEdges fd := by
   unfold collectFieldEdges
-  have hSub := mem_foldl_push_mem
-    (f := fun acc t => pushSubEdgesSlot inFields outFields fd.subDep t 0 acc)
-    (fun _ _ _ he => mem_pushSubEdgesSlot_mono he)
-    (List.mem_finRange s) (fun _ => mem_pushSubEdgesSlot (Nat.zero_le _) h) #[]
-  exact mem_foldl_push_mono (fun _ _ _ => mem_foldl_push_mono fun _ _ _ =>
-    mem_foldl_push_mono fun _ _ _ => mem_foldl_push_mono fun _ _ _ => mem_if_push_mono) hSub
+  refine mem_foldl_push_mono (fun _ _ _ => mem_foldl_push_mono fun _ _ _ =>
+    mem_foldl_push_mono fun _ _ _ => mem_foldl_push_mono fun _ _ _ => mem_if_push_mono) ?_
+  refine mem_foldl_push_mem (fun _ _ _ => mem_foldl_push_mono fun _ _ _ =>
+    mem_foldl_push_mono fun _ _ _ => mem_if_push_mono) (List.mem_finRange s) (fun _ => ?_) #[]
+  refine mem_foldl_push_mem (fun _ _ _ => mem_foldl_push_mono fun _ _ _ => mem_if_push_mono)
+    (List.mem_finRange g) (fun _ => ?_) _
+  refine mem_foldl_push_mem (fun _ _ _ => mem_if_push_mono) (List.mem_finRange f) (fun _ => ?_) _
+  simp only [h, ↓reduceIte]; exact Array.mem_push.mpr (Or.inr rfl)
 
 theorem glueDep_mem_collectFieldEdges {k : Nat} {inFields outFields : Fin k → Nat}
     (fd : FieldDep k inFields outFields) (s' : Fin k) (f' : Fin (inFields s'))
@@ -813,19 +665,9 @@ theorem fieldCheck_lifts_portAcyclic {k : Nat} {ifaces : Fin k → BlackboxIface
       (liftGlueDep inLayouts outLayouts fd.glueDep)
       (liftRank inLayouts outLayouts
         (FieldRank.ofArray (fun s => (inLayouts s).fields.size)
-          (fun s => (outLayouts s).fields.size) ranks)) := by
-  have hsnd := checkFieldAcyclic_sound hCheck
-  refine fieldRank_lifts_portAcyclic inLayouts outLayouts fd _ ⟨?_, ?_⟩
-  · intro s g f hsub
-    rcases hsnd _ (hSubCov s g f hsub) with ⟨hs, hd, hlt⟩
-    dsimp only [FieldRank.ofArray, fieldNodeId, FieldEdge.sub, Array.getD] at hs hd ⊢
-    simp only [hs, hd, ↓reduceDIte]
-    exact hlt
-  · intro s' f' s g hglue
-    rcases hsnd _ (hGlueCov s' f' s g hglue) with ⟨hs, hd, hlt⟩
-    dsimp only [FieldRank.ofArray, fieldNodeId, FieldEdge.glue, Array.getD] at hs hd ⊢
-    simp only [hs, hd, ↓reduceDIte]
-    exact hlt
+          (fun s => (outLayouts s).fields.size) ranks)) :=
+  fieldRank_lifts_portAcyclic inLayouts outLayouts fd _
+    (fieldAcyclic_of_covered hSubCov hGlueCov hCheck)
 
 /-- Per-field combinational non-interference for a submodule `c`: every output field `g`
 depends only on input fields `f` with `fieldDep g f = true`. -/

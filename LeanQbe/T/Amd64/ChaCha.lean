@@ -2,10 +2,11 @@ module
 
 public import LeanQbe.T.Amd64.BenchAbi
 public import LeanQbe.T.Examples.BenchmarkCertKit
+public import LeanQbe.T.Amd64.KernelsOracle
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
-meta import LeanQbe.T.MainHints
+meta import LeanQbe.T.Amd64.KernelsOracle
 meta import LeanQbe.T.Examples.ChaCha
 
 /-!
@@ -26,7 +27,7 @@ open Kraken (Labels)
 open scoped LeanQbe.T
 
 linked_seg_cert! chacha20Cert x64Target x64Layout x64LegalTarget x64LabelClean
-  chacha20Module (hints := live) (compile := true) (staged := true)
+  chacha20Module (hints := KernelsOracle.chacha20Hints) (compile := true) (staged := true)
 
 @[expose] def chacha20Hints : List x64Target.toIsa.Hints :=
   chunksHints chacha20Cert.chunks

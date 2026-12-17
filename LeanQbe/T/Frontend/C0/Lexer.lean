@@ -2,8 +2,8 @@ module
 
 public import LeanQbe.T.Frontend.C0.Syntax
 import LeanQbe.T.Frontend.LexKit
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+public import Std.Data.HashMap.Basic
+import Std.Data.HashSet.Basic
 
 /-!
 # Self-Contained C0 Lexer & Preprocessor

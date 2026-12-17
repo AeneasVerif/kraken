@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Poly
 public import LeanQbe.T.Examples.Arisca.Src.Poly
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
-import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_add_q
+import LeanQbe.T.Examples.Arisca.Proofs.Poly.RHelpers
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_load_rule
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.FrameCalc.WnfLemmas

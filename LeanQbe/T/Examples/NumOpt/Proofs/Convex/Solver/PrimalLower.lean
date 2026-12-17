@@ -13,6 +13,7 @@ meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.CoreMath
 
 /-!
 # `NumOpt.Proofs.Solver.PrimalLower`: Verified WP Proof for `bwen_vsolv_primal_lower` (`<= std3`)
@@ -40,6 +41,9 @@ open LeanQbe.T.Examples.NumOpt.Proofs.PrimalResMath
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 open Float.Model
+open LeanQbe.T.Examples.NumOpt.Proofs.Solver.VerifiedSolveCore.Kit (bv64_addr_idx bv64_addr_idx4
+  eq_of_le_of_not_ult list_lt lt_pow64_sub1_of_lt_dim nat_sub_succ_lt store_array64_f64
+  wp_jnz_split)
 
 /-! ## 1. Pure Fit-Term & Block-Penalty Lower-Bound Helpers -/
 
@@ -443,17 +447,6 @@ private def PlMem (probPtr betaPtr work2nPtr aPtr : BitVec 64)
           array64 ps.pGroupW pb.gWws) ⋆
     array64 betaPtr betaWs ⋆ array64 work2nPtr rWs ⋆ array64 aPtr aWs ⋆ R
 
-private theorem list_lt {α : Type} {xs : List α} (n : Nat) {i : Nat}
-    (hlen : xs.length = n) (hi : i < n) : i < xs.length := hlen ▸ hi
-
-private theorem bv64_addr_idx (base j : BitVec 64) :
-    base + j * 8#64 = base + BitVec.ofNat 64 (8 * j.toNat) :=
-  congrArg (base + ·) (by apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm])
-
-private theorem bv64_addr_idx4 (base j : BitVec 64) :
-    base + j * 4#64 = base + BitVec.ofNat 64 (4 * j.toNat) :=
-  congrArg (base + ·) (by apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm])
-
 private theorem bv64_addr_x_idx (pX j n k : BitVec 64) :
     pX + j * n * 8#64 + k * 8#64 =
       pX + BitVec.ofNat 64 (8 * (j.toNat * n.toNat + k.toNat)) := by
@@ -467,13 +460,6 @@ private theorem x_idx_lt {j k n p len : Nat} (hlen : len = n * p) (hj : j < p) (
   rw [hlen, Nat.mul_comm n p]
   exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk (j * n))
     (Nat.le_trans (Nat.le_of_eq (Nat.succ_mul j n).symm) (Nat.mul_le_mul_right n hj))
-
-private theorem store_array64_f64 {a : BitVec 64} {xs : List (BitVec 64)} {i : Nat}
-    (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hi : i < xs.length) (h : (array64 a xs ⋆ R) m) :
-    storeOk m f64 (a + BitVec.ofNat 64 (8 * i)) ∧
-      (array64 a (xs.set i v) ⋆ R) (storeMem m f64 (a + BitVec.ofNat 64 (8 * i)) v) :=
-  store_array64 v hi h
 
 private theorem plMem_grp_pos {probPtr betaPtr work2nPtr aPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {betaWs rWs aWs : List (BitVec 64)}
@@ -667,26 +653,8 @@ private theorem wp_pl_ld_gW {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} 
     (ha.trans (bv64_addr_idx ps.pGroupW g)) ▸
       loadVal_array64 hg (fperm% (plMem_grp_pos hm hne)), hk⟩
 
-private theorem wp_jnz_split {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs}
-    (ht : c.val = true → wp Γ Q X t m) (he : c.val = false → wp Γ Q X e m) :
-    wp Γ Q X (.jnz c t e) m :=
-  ⟨ht, he⟩
-
 private theorem lt_pow64_of_le_dim {n : Nat} (h : n ≤ bwenMaxDim) : n < 2 ^ 64 :=
   Nat.lt_of_le_of_lt h (by decide)
-
-private theorem lt_pow64_sub1_of_lt_dim {j n : Nat} (hj : j < n) (hn : n ≤ bwenMaxDim) :
-    j + 1 < 2 ^ 64 :=
-  Nat.lt_of_le_of_lt (Nat.le_trans hj hn) (by decide)
-
-private theorem nat_sub_succ_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self a)
-
-private theorem eq_of_le_of_not_ult {j n : BitVec 64} {N : Nat}
-    (hN : n.toNat = N) (hjLe : j.toNat ≤ N) (hF : decide (j.toNat < n.toNat) = false) :
-    j.toNat = N :=
-  Nat.le_antisymm hjLe (Nat.not_lt.mp (hN ▸ (decide_eq_false_iff_not.mp hF)))
 
 private theorem pl_grp_pen_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
     {reg_lo g gw j5a regC l1Lo l2sqLo : BitVec 64} {kd : BitVec 32}

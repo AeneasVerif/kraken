@@ -758,15 +758,25 @@ theorem wrSingleWInv_step (s : CrossbarWrState) (inp : CrossbarWrIn)
         · simp [h0v0, hg1, hn0] at hm0v'
         · obtain ⟨hSv, hDr, hSel, _, h1v0, h1g0⟩ := hM0A ⟨hg1, hn1⟩
           simp [h0v0, hg1, hn1, hSv, hDr, hSel, h1v0, h1g0]
-    · -- Held: requires sWCtl=(0,0,1), m1.wsv=0, and NOT cleared by wBeat!
+    · -- Held: requires sWCtl=(1,0,0), m1.wsv=0, and NOT cleared by wBeat!
       obtain ⟨hSv, hDr, hSel, h1v0, hGn0⟩ := hM0V h0v1
-      rcases bv1_cases inp.s.w.valid with hwv | hwv <;>
-        rcases bv1_cases s.m0.reg.w.s_axil_wready_reg with hwr | hwr <;>
-        rcases bv1_cases s.m0.arb.grant_reg with hg0 | hg1 <;>
-        rcases bv1_cases s.m1.arb.grant_reg with h1g | h1g <;>
-        (simp_all; try (cases hAck : (BitVec.ofBool (s.sAddr.m_axil_avalid_reg == 1#1 &&
-          !s.sAddr.m_select_reg == 1#1) == 1#1 &&
-          s.m0.reg.aw.s_axil_aready_reg == 1#1) <;> simp_all))
+      have hnb : (!(inp.s.w.valid == 1#1) || !(s.m0.reg.w.s_axil_wready_reg == 1#1)) = true := by
+        rcases bv1_cases inp.s.w.valid with hv | hv <;>
+          rcases bv1_cases s.m0.reg.w.s_axil_wready_reg with hr | hr <;>
+          first | (rw [hv, hr]; rfl) | simp [h0v1, hSv, hDr, hSel, hv, hr] at hm0v'
+      have h1n : (s.m1.arb.grant_reg == 1#1 && s.m1.wCtl.w_select_new_reg == 1#1) = false := by
+        rcases bv1_cases s.m1.arb.grant_reg with hg | hg <;>
+          rcases bv1_cases s.m1.wCtl.w_select_new_reg with hn | hn <;>
+          first | (rw [hg, hn]; rfl) | exact absurd (hM1A ⟨hg, hn⟩).2.2.2.2.1 (by rw [h0v1]; decide)
+      simp only [h0v1, hSv, hDr, hSel, h1v0, beq_self_eq_true, Bool.true_and, Bool.and_true]
+      simp [bv1_ofBool_eq_one, hnb, h1n]
+      rcases bv1_cases s.m0.arb.grant_reg with hg0 | hg1
+      · simp [hg0]
+      · simp only [hg1, hGn0 hg1, beq_self_eq_true, Bool.true_and, Bool.not_true, Bool.or_false]
+        cases hB : (s.sAddr.m_axil_avalid_reg == 1#1 && !(s.sAddr.m_select_reg == 1#1) &&
+          s.m0.reg.aw.s_axil_aready_reg == 1#1)
+        · intro _; rfl
+        · intro h; simp [Bool.and_eq_true] at hB; simp [hB] at h
   · -- m1.wCtl.w_select_valid_reg' = 1
     intro hm1v'
     rcases bv1_cases s.m1.wCtl.w_select_valid_reg with h1v0 | h1v1
@@ -777,13 +787,23 @@ theorem wrSingleWInv_step (s : CrossbarWrState) (inp : CrossbarWrIn)
         · obtain ⟨hSv, hDr, hSel, _, h0v0, h0g0⟩ := hM1A ⟨hg1, hn1⟩
           simp [h1v0, hg1, hn1, hSv, hDr, hSel, h0v0, h0g0]
     · obtain ⟨hSv, hDr, hSel, h0v0, hGn0⟩ := hM1V h1v1
-      rcases bv1_cases inp.s.w.valid with hwv | hwv <;>
-        rcases bv1_cases s.m1.reg.w.s_axil_wready_reg with hwr | hwr <;>
-        rcases bv1_cases s.m1.arb.grant_reg with hg0 | hg1 <;>
-        rcases bv1_cases s.m0.arb.grant_reg with h0g | h0g <;>
-        (simp_all; try (cases hAck : (BitVec.ofBool (s.sAddr.m_axil_avalid_reg == 1#1 &&
-          s.sAddr.m_select_reg == 1#1) == 1#1 &&
-          s.m1.reg.aw.s_axil_aready_reg == 1#1) <;> simp_all))
+      have hnb : (!(inp.s.w.valid == 1#1) || !(s.m1.reg.w.s_axil_wready_reg == 1#1)) = true := by
+        rcases bv1_cases inp.s.w.valid with hv | hv <;>
+          rcases bv1_cases s.m1.reg.w.s_axil_wready_reg with hr | hr <;>
+          first | (rw [hv, hr]; rfl) | simp [h1v1, hSv, hDr, hSel, hv, hr] at hm1v'
+      have h0n : (s.m0.arb.grant_reg == 1#1 && s.m0.wCtl.w_select_new_reg == 1#1) = false := by
+        rcases bv1_cases s.m0.arb.grant_reg with hg | hg <;>
+          rcases bv1_cases s.m0.wCtl.w_select_new_reg with hn | hn <;>
+          first | (rw [hg, hn]; rfl) | exact absurd (hM0A ⟨hg, hn⟩).2.2.2.2.1 (by rw [h1v1]; decide)
+      simp only [h1v1, hSv, hDr, hSel, h0v0, beq_self_eq_true, Bool.true_and, Bool.and_true]
+      simp [bv1_ofBool_eq_one, hnb, h0n]
+      rcases bv1_cases s.m1.arb.grant_reg with hg0 | hg1
+      · simp [hg0]
+      · simp only [hg1, hGn0 hg1, beq_self_eq_true, Bool.true_and, Bool.not_true, Bool.or_false]
+        cases hB : (s.sAddr.m_axil_avalid_reg == 1#1 && s.sAddr.m_select_reg == 1#1 &&
+          s.m1.reg.aw.s_axil_aready_reg == 1#1)
+        · intro _; rfl
+        · intro h; simp [Bool.and_eq_true] at hB; simp [hB] at h
   · -- (m0.arb.grant_reg' = 1 ∧ m0.wCtl.w_select_new_reg' = 1)
     rintro ⟨hg', hn'⟩
     rcases bv1_cases s.m0.arb.grant_reg with hg0 | hg1
@@ -1049,15 +1069,7 @@ theorem qCrossbarWr_single_outstanding_immune (inputs : Nat → CrossbarWrIn)
                 ((st m).sFifo.fifo_rd_valid_reg == 1#1)) = 1#1 ∧
                 (st m).sReg.m_axil_bready_reg = 1#1 then 1 else 0) := by
         rw [hStNext]; dsimp only [crossbarWrStepSpec]; rw [hRstM]
-        simp only [simpleSliceInv] at hSimp
-        rcases bv1_cases (st m).sReg.m_axil_bready_reg with hmr | hmr <;>
-          rcases bv1_cases (st m).sReg.s_axil_bvalid_reg with hsv | hsv <;>
-          rcases bv1_cases (inputs m).s.bready with hbr | hbr <;>
-          cases hX : ((if ((st m).sFifo.fifo_rd_decerr_reg == 1#1) = true then true
-            else if ((st m).sFifo.fifo_rd_select_reg == 1#1) = true
-                 then (inputs m).m1.b.valid == 1#1 else (inputs m).m0.b.valid == 1#1) &&
-            ((st m).sFifo.fifo_rd_valid_reg == 1#1)) <;>
-          simp_all [bSimpleSliceSpec, simpleSliceInv, sRegWrCount]
+        exact bSimpleSlice_count_step (st m).sReg _ (inputs m).s.bready hSimp
       have hM0Step : mFifoCount (st (m + 1)).m0.fifo +
           (if (inputs m).m0.b.valid = 1#1 ∧ (st m).sFifo.fifo_rd_valid_reg = 1#1 ∧
               (st m).sReg.m_axil_bready_reg = 1#1 ∧ (st m).sFifo.fifo_rd_select_reg = 0#1

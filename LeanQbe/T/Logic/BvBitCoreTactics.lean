@@ -12,6 +12,7 @@ public meta import Lean.Meta.Tactic.Apply
 public meta import Lean.Meta.Tactic.Assert
 public meta import Lean.Meta.Tactic.Intro
 public meta import Lean.Meta.LitValues
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # Shared Bit-Extensional & Spatial-Pruning Core (`LeanQbe.T.Logic.BvBitCoreTactics`)
@@ -33,56 +34,20 @@ namespace LeanQbe.T.BvBitCore
 meta section
 
 open Lean Meta
+open FC.MetaUtil (MFast runMFast catchMFast withMVarCtx withMVarCtxMFast instMFast instExpr
+  mvarTypeMFast arrFold arrAny arrFoldMFast foldLCtxMFast)
 
-/-! ## Compact Monad Collapse (`MetaM` -> `ReaderT MEnv BaseIO`) & Structural Combinators -/
+/-! ## Compact Monad Collapse (`MFast`) & Structural Combinators -/
 
-private structure MEnv where
-  mCtx   : Meta.Context
-  mSt    : IO.Ref Meta.State
-  cCtx   : Core.Context
-  cSt    : IO.Ref Core.State
-  errRef : IO.Ref (Option Exception)
-
-private abbrev BvM := ReaderT MEnv BaseIO
-
-@[noinline] private def withMEnv {α : Type} (k : BvM α) : MetaM α :=
-  fun mCtx mSt cCtx cSt => do
-    let errRef ← IO.mkRef (none : Option Exception)
-    let res ← k { mCtx, mSt, cCtx, cSt, errRef }
-    if let some ex ← errRef.get then throw ex
-    return res
-
-@[noinline] private def catchMeta {α : Type} (d : α) (k : MetaM α) : BvM α :=
-  fun e => do
-    if (← e.errRef.get).isSome then return d
-    match ← (k e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
-    | .ok v => return v
-    | .error ex => e.errRef.set (some ex); return d
-
-@[noinline, nospecialize] private def withMVarCtx {α : Type} (m : MVarId) (x : MetaM α) :
-    MetaM α := m.withContext x
-
-@[noinline, nospecialize] private def withMVarCtxB {α : Type} (m : MVarId) (d : α) (k : MetaM α) :
-    BvM α := catchMeta d (withMVarCtx m k)
-
-@[noinline] private def instExprB (e : Lean.Expr) : BvM Lean.Expr := fun ev => do
-  if (← ev.errRef.get).isSome || !e.hasMVar then return e
-  let s ← ev.mSt.get
-  let (e', mctx') := Lean.instantiateMVarsCore s.mctx e
-  ev.mSt.set { s with mctx := mctx' }
-  return e'
-
-@[noinline] private def instExprMeta (e : Lean.Expr) : MetaM Lean.Expr := do
-  if !e.hasMVar then return e
-  let (e', mctx') := Lean.instantiateMVarsCore (← getMCtx) e
-  modify fun s => { s with mctx := mctx' }
-  return e'
-
-@[noinline] private def mvarTypeB (m : MVarId) : BvM Lean.Expr := fun ev => do
-  if (← ev.errRef.get).isSome then return default
-  match (← ev.mSt.get).mctx.findDecl? m with
-  | some d => instExprB d.type ev
-  | none => withMVarCtxB m default (do instExprMeta (← m.getType)) ev
+private abbrev BvM := MFast
+private abbrev withMEnv := @runMFast
+private abbrev catchMeta := @catchMFast
+private abbrev withMVarCtxB := @withMVarCtxMFast
+private abbrev instExprB := @instMFast
+private abbrev instExprMeta := @instExpr
+private abbrev mvarTypeB := @mvarTypeMFast
+private abbrev arrFoldB := @arrFoldMFast
+private abbrev foldLCtxB := @foldLCtxMFast
 
 @[noinline] private def getNatValB (e : Lean.Expr) : BvM (Option Nat) :=
   catchMeta none (Meta.getNatValue? e)
@@ -98,46 +63,6 @@ private abbrev BvM := ReaderT MEnv BaseIO
 
 @[noinline] private def mkDecideB (p : Lean.Expr) : BvM Lean.Expr :=
   catchMeta default (mkDecide p)
-
-private def arrFoldGo {α β : Type} (xs : Array α) (f : β → α → β) (i : Nat) (acc : β) : Nat → β
-  | 0 => acc
-  | r + 1 => if h : i < xs.size then arrFoldGo xs f (i + 1) (f acc xs[i]) r else acc
-
-@[noinline, nospecialize] private def arrFold {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → β) : β := arrFoldGo xs f 0 init xs.size
-
-private def arrAnyGo {α : Type} (xs : Array α) (p : α → Bool) (i : Nat) : Nat → Bool
-  | 0 => false
-  | r + 1 => if h : i < xs.size then p xs[i] || arrAnyGo xs p (i + 1) r else false
-
-@[noinline, nospecialize] private def arrAny {α : Type} (xs : Array α) (p : α → Bool) : Bool :=
-  arrAnyGo xs p 0 xs.size
-
-private def arrFoldBGo {α β : Type} (xs : Array α) (f : β → α → BvM β) (i : Nat) (acc : β) :
-    Nat → BvM β
-  | 0 => return acc
-  | r + 1 => fun ev => do
-    if (← ev.errRef.get).isSome then return acc
-    if h : i < xs.size then arrFoldBGo xs f (i + 1) (← f acc xs[i] ev) r ev else return acc
-
-@[noinline, nospecialize] private def arrFoldB {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → BvM β) : BvM β := arrFoldBGo xs f 0 init xs.size
-
-private def foldLCtxNode {α : Type} (skipAux : Bool) (f : α → LocalDecl → BvM α) :
-    Nat → PersistentArrayNode (Option LocalDecl) → α → BvM α
-  | 0, _, acc => return acc
-  | fuel + 1, .node cs, acc => arrFoldB cs acc fun a c => foldLCtxNode skipAux f fuel c a
-  | _, .leaf vs, acc =>
-    arrFoldB vs acc fun a opt =>
-      match opt with
-      | some d =>
-        if d.isImplementationDetail || (skipAux && d.isAuxDecl) then return a else f a d
-      | none => return a
-
-@[noinline, nospecialize] private def foldLCtxB {α : Type} (skipAux : Bool)
-    (lctx : LocalContext) (init : α) (f : α → LocalDecl → BvM α) : BvM α := do
-  let acc ← foldLCtxNode skipAux f 16 lctx.decls.root init
-  foldLCtxNode skipAux f 1 (.leaf lctx.decls.tail) acc
 
 public meta structure BitCoreLemmas where
   litZero       : Name

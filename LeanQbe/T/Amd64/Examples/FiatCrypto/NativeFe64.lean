@@ -34,9 +34,6 @@ open LeanQbe.T.Amd64.AsmV2.ImageCheck in
 x64_native_image fe64Img := fe64Cert.code exports ["fe64_mul", "fe64_sqr", "fe64_add", "fe64_sub",
   "fe64_mul_limbs", "fe64_sqr_limbs", "fe64_add_limbs", "fe64_sub_limbs"]
 
-private def isX64RetDir : x64Target.toIsa.Directive → Bool
-  | .instr (.regular _ _ .ret) => true | _ => false
-
 fiat_doit_audit! fe64_x64_abiClean_raw fe64_x64_doit_raw fe64_x64_core_fns_eq
   fe64_x64_core_branchless_raw fe64X64AbiClean fe64X64DoitSafe fe64X64CoreBranchless
   fe64_x64_abiClean fe64_x64_doit_syntactic fe64_x64_core_branchless

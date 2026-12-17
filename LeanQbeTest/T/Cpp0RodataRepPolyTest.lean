@@ -41,6 +41,7 @@ import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.C0TestKit
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Logic.Rep.FrameCalcTactics
 meta import LeanQbe.T.Logic.Rep.RecordElab
@@ -63,6 +64,7 @@ meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # End-to-End C++0 `.rodata`, Template Idioms & `RepPoly` Suite (`Cpp0RodataRepPolyTest`)
@@ -97,6 +99,7 @@ open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind LeanQbe.T.Rep
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 open LeanQbe.T.Std.Alloc.Src.Slab
 open scoped LeanQbe.T.FC
+open LeanQbeTest.T.Common.C0TestKit (topoSortFns zeroMemRegion)
 
 /-! ## 1. Architecture Isolation & Zero-Meta `Logic.Rep` Closure Guard -/
 
@@ -1373,15 +1376,6 @@ u64 run_kernel_idioms(void * heap, u32 seed) {
 }
 "
 
-private def topoSortFns : Nat → List Fn → List Fn → List Fn
-  | 0, done, rem => done ++ rem
-  | _, done, [] => done
-  | k + 1, done, rem =>
-    let sigs := done.map Fn.sig
-    let (ready, wait) := rem.partition fun f => f.checkCallsOk sigs ["c0_abort"]
-    if ready.isEmpty then done ++ rem
-    else topoSortFns k (done ++ ready) wait
-
 private def allKernTmplFns : List Fn := c0AllocMod.fns ++ kernTmpl_fns
 
 private def kernTmplFullMod : LeanQbe.T.Module :=
@@ -1414,9 +1408,6 @@ private def expectedRunKernelIdioms (seed : Nat) : BitVec 64 :=
   let miscScore := 3 + 1 + 42 + 10 + 20 + 100 + 200
   BitVec.ofNat 64 (constRead + accP + metaSum + lamAccP + expScore + listSum +
     objScore + koScore + ooScore + optSpanScore + miscScore)
-
-private def zeroMemRegion (base : BitVec 64) (len : Nat) : Mem 64 :=
-  (List.replicate len (0 : UInt8)).At base
 
 private def leToU32 (m : Mem 64) (addr : Nat) : BitVec 32 :=
   BitVec.ofNat 32 <| (List.range 4).foldl (fun acc i =>

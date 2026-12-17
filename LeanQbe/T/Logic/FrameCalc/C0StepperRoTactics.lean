@@ -11,6 +11,7 @@ public meta import Lean.Elab.Tactic.Grind.Basic
 public meta import Lean.Meta.Sym.Simp
 public meta import LeanQbe.T.Logic.FrameCalc.Std
 public meta import LeanQbe.T.Logic.FrameCalc.HeadCore
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` SLRO & Indirect-Call Stepper Helpers (`C0StepperRoTactics`)
@@ -33,34 +34,14 @@ meta section
 namespace FC.C0Stepper
 
 open Lean Meta Elab Tactic
-
-@[noinline] private def failMeta {α : Type} (msg : MessageData) : MetaM α := do
-  throw (.error (← getRef) msg)
-
-@[noinline] private def instMeta (e : Expr) : MetaM Expr := do
-  if !e.hasMVar then return e
-  let (e', mctx') := Lean.instantiateMVarsCore (← getMCtx) e
-  modify fun s => { s with mctx := mctx' }
-  return e'
-
-@[noinline] private def assignMV (g : MVarId) (v : Expr) : MetaM Unit :=
-  modify fun s => { s with mctx := Lean.assignExp s.mctx g v }
-
-@[noinline] private def isAssignedMV (g : MVarId) : MetaM Bool := do
-  return ((← getMCtx).getExprAssignmentCore? g).isSome
-
-@[noinline, nospecialize] private def withMVarCtxMeta {α : Type} (g : MVarId) (k : MetaM α) :
-    MetaM α := g.withContext k
+open FC.MetaUtil (failMetaMsg instExpr assignMVar isAssignedMVar withMVarCtx withMVarCtxSym)
 
 @[noinline, nospecialize] private def withMVarCtxTac {α : Type} (g : MVarId) (k : TacticM α) :
     TacticM α := g.withContext k
 
-@[noinline, nospecialize] private def withMVarCtxSym {α : Type} (g : MVarId) (k : Sym.SymM α) :
-    Sym.SymM α := g.withContext k
-
 private def wpRoHeadCommon (nm : Name) (arity exprIdx : Nat) (g : MVarId) :
     MetaM (Option (Array Expr × Expr)) := do
-  let ty := (← instMeta (← g.getType)).cleanupAnnotations
+  let ty := (← instExpr (← g.getType)).cleanupAnnotations
   unless ty.isAppOfArity nm arity do return none
   let args := ty.getAppArgs
   let e := FC.HeadCore.peelBlocksGet args[exprIdx]!
@@ -79,7 +60,7 @@ private def findOptEqLoop (lhsTarget : Expr) (decls : Array (Option LocalDecl)) 
       if d.isImplementationDetail then
         findOptEqLoop lhsTarget decls rem (i + 1)
       else
-        let ty ← instMeta d.type
+        let ty ← instExpr d.type
         match ty.consumeMData.eq? with
         | some (_, lhs, rhs) =>
           let rhs := rhs.consumeMData
@@ -103,7 +84,7 @@ private def findRoDisjLoop (emptyMem interLR interRL : Expr) (decls : Array (Opt
       if d.isImplementationDetail then
         findRoDisjLoop emptyMem interLR interRL decls rem (i + 1)
       else
-        let ty ← instMeta d.type
+        let ty ← instExpr d.type
         match ty.consumeMData.eq? with
         | some (_, lhs, rhs) =>
           if ← withNewMCtxDepth (withReducible (isDefEq rhs emptyMem)) then
@@ -164,7 +145,7 @@ private def roLetUnfoldNames : List Name := [
   let some (p, hp) ← findOptEqHyp target | return none
   let hk ← mkFreshExprSyntheticOpaqueMVar (c.mkWp (mkApp k p).headBeta c.m)
   let lemNm := if isFn then `FC.Head.head_wpRoInd_fnAddr else c.lem "roAddr"
-  assignMV g (mkAppN (mkConst lemNm) (c.pfx ++ #[sym, p, k, hp, hk]))
+  assignMVar g (mkAppN (mkConst lemNm) (c.pfx ++ #[sym, p, k, hp, hk]))
   return some [hk.mvarId!]
 
 @[noinline] private def stepRoLetMeta (g : MVarId) (c : RoCtx) (e : Expr) :
@@ -195,7 +176,7 @@ private def roLetUnfoldNames : List Name := [
   | none =>
     let hop := Expr.lam `P postTy
       (Expr.lam `h (mkApp (Expr.bvar 0) rVal) (Expr.bvar 0) .default) .default
-    assignMV g (mkAppN (mkConst (c.lem "let_of")) (c.pfx ++ #[ts, op, k, rVal, hop, mvCont]))
+    assignMVar g (mkAppN (mkConst (c.lem "let_of")) (c.pfx ++ #[ts, op, k, rVal, hop, mvCont]))
     return some (none, mvCont.mvarId!)
   | some sideTy =>
     let mvSide ← mkFreshExprSyntheticOpaqueMVar sideTy
@@ -204,7 +185,7 @@ private def roLetUnfoldNames : List Name := [
         (Expr.lam `h (mkApp (Expr.bvar 1) rVal)
           (mkApp4 (mkConst ``And.intro) sideTy (mkApp (Expr.bvar 2) rVal)
             (Expr.bvar 1) (Expr.bvar 0)) .default) .default) .default
-    assignMV g (mkAppN (mkConst (c.lem "let_cond_of"))
+    assignMVar g (mkAppN (mkConst (c.lem "let_cond_of"))
       (c.pfx ++ #[ts, op, k, sideTy, rVal, hop, mvSide, mvCont]))
     return some (some mvSide.mvarId!, mvCont.mvarId!)
 
@@ -282,7 +263,7 @@ private def roLetUnfoldNames : List Name := [
   let (hOk, hBody) ← FC.Head.assignHead2 g (c.lem "stackalloc_direct")
     (c.pfx ++ #[ts, size, align, body, k])
   let (fvs, gBody) ← hBody.intros
-  let gBody' ← withMVarCtxMeta gBody do
+  let gBody' ← withMVarCtx gBody do
     let roMem := mkApp (mkConst ``LeanQbe.T.RoState.mem) c.ro
     if hsz : fvs.size ≥ 7 then
       if let some (isSymm, hdisjRaw) ← findRoDisjCore c.m roMem then
@@ -318,7 +299,7 @@ private def resolveIndLoop (Ψ fnPtr : Expr) (decls : Array (Option LocalDecl)) 
       | some d =>
         if d.isImplementationDetail then pure cands
         else
-          let ty ← instMeta d.type
+          let ty ← instExpr d.type
           let ok ← forallTelescopeReducing ty fun _ concl => do
             let concl := concl.consumeMData
             unless concl.getAppNumArgs == 7 do return false
@@ -335,7 +316,7 @@ private def filterUnassignedGoals : List MVarId → MetaM (List MVarId)
   | [] => pure []
   | g :: gs => do
     let rest ← filterUnassignedGoals gs
-    if ← isAssignedMV g then pure rest else pure (g :: rest)
+    if ← isAssignedMVar g then pure rest else pure (g :: rest)
 
 private def exprCtorStr? : Name → Option String
   | .str (.str (.str (.str .anonymous "LeanQbe") "T") "Expr") s => some s
@@ -389,11 +370,11 @@ public def resolveIndHyp (Ψ fnPtr : Expr) : MetaM Expr := do
   match cands with
   | #[(_, e)] => return e
   | #[] =>
-    failMeta (MessageData.ofFormat "fcall_ind: no indirect-call contract hypothesis for " ++
+    failMetaMsg (MessageData.ofFormat "fcall_ind: no indirect-call contract hypothesis for " ++
       MessageData.ofExpr fnPtr ++ MessageData.ofFormat " in context")
   | _ =>
     let names := MessageData.joinSep (formatCandNames cands.toList) ", "
-    failMeta (MessageData.ofFormat "fcall_ind: multiple hypotheses for " ++
+    failMetaMsg (MessageData.ofFormat "fcall_ind: multiple hypotheses for " ++
       MessageData.ofExpr fnPtr ++ MessageData.ofFormat " (" ++ names ++
       MessageData.ofFormat "); pass one with `fcall_ind h`")
 
@@ -425,11 +406,11 @@ public def stepCallIndSite (g : MVarId) (args : Array Expr) (callExpr : Expr)
     let mv ← mkFreshExprSyntheticOpaqueMVar (mkAppN Ψ #[vfn, as, bs, vs, m, contLam, X])
     let pf := mkAppN (mkConst `FC.Head.head_wpRoInd_callInd)
       #[ro, Γ, Ψ, rs, Q, X, m, as, bs, fn, vfn, cargs, vs, k, hfn, hvs, mv]
-    assignMV g pf
+    assignMVar g pf
     let subgoals ← filterUnassignedGoals (← mv.mvarId!.apply hSpec)
     match subgoals with
     | gSpec :: tail => pure (gSpec, tail)
-    | [] => failMeta (MessageData.ofFormat "fcall_ind: spec lemma left no spec goal"))
+    | [] => failMetaMsg (MessageData.ofFormat "fcall_ind: spec lemma left no spec goal"))
   return (gSpec, rest, mkConst ``LeanQbe.T.wpRoInd)
 
 end FC.C0Stepper

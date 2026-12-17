@@ -336,7 +336,8 @@ def run_firewall_check(wt: Path) -> dict[str, object]:
         text=True,
         check=False,
     )
-    has_data_proof = "--data-proof" in (help_res.stdout + help_res.stderr)
+    help_text = help_res.stdout + help_res.stderr
+    has_data_proof = "--data-proof" in help_text
     cmd = [
         "timeout",
         "60",
@@ -348,8 +349,9 @@ def run_firewall_check(wt: Path) -> dict[str, object]:
         "--require-isa",
         "--json",
     ]
-    if has_data_proof:
-        cmd.append("--data-proof")
+    for flag in ("--data-proof", "--purity-ref", "--purity-spec", "--modsys"):
+        if flag in help_text:
+            cmd.append(flag)
     res = subprocess.run(cmd, capture_output=True, text=True, check=False)
     parsed = None
     try:

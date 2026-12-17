@@ -64,7 +64,9 @@ end
 
 @[expose] public section
 
-meta def fn3CppSrc : String := "
+end
+
+cpp0_rodata! (wf := true, real_fnptr := true, expose := true) fn3 "
 #include <stdint.h>
 
 using UnaryFn = uint64_t (*)(uint64_t);
@@ -102,7 +104,7 @@ extern \"C\" uint64_t dispatch_ind(const uint8_t *buf, uint64_t len) {
 }
 "
 
-meta def fn3CtCppSrc : String := "
+cpp0_rodata! (wf := true, real_fnptr := true, expose := true) fn3ct "
 #include <stdint.h>
 using UnaryFn = uint64_t (*)(uint64_t);
 extern \"C\" uint64_t ct_callee(uint64_t secret_x) {
@@ -112,16 +114,6 @@ extern \"C\" uint64_t ct_caller(uint64_t secret_x, UnaryFn pub_cb) {
   return pub_cb(secret_x);
 }
 "
-
-run_cmd do
-  LeanQbe.T.Frontend.C0.Cpp.elabCpp0RodataModule (some `fn3) fn3CppSrc
-    (forceExpose := true) (emitWf := true) (realFnPtr := true)
-
-run_cmd do
-  LeanQbe.T.Frontend.C0.Cpp.elabCpp0RodataModule (some `fn3ct) fn3CtCppSrc
-    (forceExpose := true) (emitWf := true) (realFnPtr := true)
-
-end
 
 @[expose] public section
 

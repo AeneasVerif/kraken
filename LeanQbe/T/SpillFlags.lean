@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.Live
-public import Std.Data.HashSet
+public import Std.Data.HashSet.Basic
 
 /-!
 # Local Flag-Web Coloring & Variant Probing (untrusted)
@@ -598,7 +598,7 @@ def scanRangesArrB (s0 : ScanArrInfo) (isCandArr : Array Bool) (lTrie : Trie (Li
     scanRangesArr s0 isCandArr lTrie baseLi? baseLa? none none b
       (scanRangesArrPrep isCandArr baseLi? ps b acc)) r bs
 
-structure FlagArrSt (Cond : Type) where
+private structure FlagArrSt (Cond : Type) where
   flagHome : Array (Option Cond)
   variant : Std.HashMap Nat VariantHint := {}
   clearAt : Std.HashSet Nat := {}
@@ -611,7 +611,7 @@ def maskOfArr {I : Isa} (fh : Array (Option I.Cond)) (xs : List Nat) : FlagMask 
   xs.lfoldl (fun m x =>
     match fh.getD x none with | some c => m ||| I.gpr.condReads c | none => m) 0#8
 
-def lockVhArr {C : Type} (ip : Nat) (vh : VariantHint) (cl : FlagMask)
+private def lockVhArr {C : Type} (ip : Nat) (vh : VariantHint) (cl : FlagMask)
     (st : FlagArrSt C) : FlagArrSt C :=
   { st with
     variant := if vh == .default then st.variant else st.variant.insert ip vh,
@@ -717,7 +717,7 @@ private def probeInterveningCore (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VRe
     | some (.call ..) => none
     | _ => some st
 
-def probeInterveningArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
+private def probeInterveningArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
     (conds : List I.Cond) (isCandArr : Array Bool) (s0 : ScanArrInfo) (ra : RangeArrInfo)
     (fArg : Nat → Option I.Cond) (reqMask : FlagMask) (ip : Nat)
     (st : FlagArrSt I.Cond) (badDistinct : Std.HashSet Nat := {}) :
@@ -753,7 +753,7 @@ private partial def placeOrHoistClearCore (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Opt
               let cp := (ip :: path).lfoldl (fun s ip' => s.insert ip') st1.clearProtected
               { st1 with clearAt := st1.clearAt.insert a, clearProtected := cp }
 
-partial def placeOrHoistClearArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
+private partial def placeOrHoistClearArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
     (conds : List I.Cond) (isCandArr : Array Bool) (s0 : ScanArrInfo) (ra : RangeArrInfo)
     (cc : I.Cond) (ip : Nat) (extraLive : Std.HashSet Nat) (st : FlagArrSt I.Cond)
     (badDistinct : Std.HashSet Nat := {}) : Option (FlagArrSt I.Cond) :=
@@ -916,7 +916,7 @@ private def tryColorWebCore (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
     st4?.map fun st4 =>
       { st4 with flagHome := vars.lfoldl (fun fh v => fh.set! v (some cc)) st4.flagHome }
 
-def tryColorWebArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List I.Cond)
+private def tryColorWebArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List I.Cond)
     (isCandArr : Array Bool) (s0 : ScanArrInfo) (ra : RangeArrInfo) (vars : List Nat)
     (st : FlagArrSt I.Cond) (badDistinct : Std.HashSet Nat := {}) :
     Option (FlagArrSt I.Cond) :=
@@ -930,7 +930,7 @@ partial def ufFindArr (rep : Array Nat) (x : Nat) : Nat :=
       if Nat.beq p c then c else go f p
   go 64 x
 
-def colorRoundArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List I.Cond)
+private def colorRoundArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List I.Cond)
     (lTrie : Trie (List Nat)) (t : Tree) (s0 : ScanArrInfo) (isCandArr : Array Bool)
     (baseLi? baseLa? : Option (Array (List Nat)) := none)
     (badDistinct : Std.HashSet Nat := {}) :
@@ -1239,8 +1239,8 @@ def probeIntervening (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : 
   (probeInterveningCore I r0 r1 v0 v1 conds (predToArr nv isCand) s0 ra fArg reqMask ip
     (flagStToArr nv st) {} false).map arrToFlagSt
 
-def placeOrHoistClear (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List I.Cond)
-    (isCand : Nat → Bool) (info : ScanInfo) (cc : I.Cond) (ip : Nat)
+private def placeOrHoistClear (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
+    (conds : List I.Cond) (isCand : Nat → Bool) (info : ScanInfo) (cc : I.Cond) (ip : Nat)
     (extraLive : Std.HashSet Nat) (st : FlagState I.Cond) : Option (FlagState I.Cond) :=
   let (nv, nip) := scanInfoDims info (maxKeyT st.flagHome 0 1 0) (ip + 1)
   let (s0, ra) := scanInfoToArr info nv nip

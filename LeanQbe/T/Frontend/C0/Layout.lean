@@ -1,8 +1,8 @@
 module
 
 public import LeanQbe.T.Frontend.C0.Syntax
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+public import Std.Data.HashMap.Basic
+import Std.Data.HashSet.Basic
 
 /-!
 # SysV LP64 Struct, Union, and Bitfield Layout
@@ -734,8 +734,8 @@ def buildConstTables (env : LayoutEnv) (tu : TranslationUnit) (allowRodata : Boo
     Except String (List ResolvedConstTable) :=
   buildConstTablesGo env allowRodata tu.decls {} {} []
 
-def setUnion (a b : Std.HashSet String) : Std.HashSet String :=
-  b.fold (fun acc x => acc.insert x) a
+def setUnion (a b : Std.HashMap String Unit) : Std.HashMap String Unit :=
+  b.fold (fun acc x _ => acc.insert x ()) a
 
 private def lvalMutatedLocalGo : LVal → Option String
   | .var x => some x
@@ -863,8 +863,8 @@ def stmtAlwaysExitsLoop (inNestedBreakScope : Bool) (s : Stmt) : Bool :=
   stmtAlwaysExitsLoopGo inNestedBreakScope 100000 s
 
 private def blockMutatedWith (onlyBackEdge inNestedBreakScope : Bool)
-    (mutFn : Stmt → Std.HashSet String) (acc : Std.HashSet String) :
-    List Stmt → Std.HashSet String
+    (mutFn : Stmt → Std.HashMap String Unit) (acc : Std.HashMap String Unit) :
+    List Stmt → Std.HashMap String Unit
   | [] => acc
   | st :: rest =>
     let acc' := setUnion acc (mutFn st)
@@ -873,7 +873,7 @@ private def blockMutatedWith (onlyBackEdge inNestedBreakScope : Bool)
     else blockMutatedWith onlyBackEdge inNestedBreakScope mutFn acc' rest
 
 private def stmtMutatedLocalsGo (onlyBackEdge : Bool) :
-    Nat → Bool → Stmt → Std.HashSet String
+    Nat → Bool → Stmt → Std.HashMap String Unit
   | 0, _, _ => {}
   | fuel + 1, inNestedBreakScope, s =>
     if onlyBackEdge && !stmtHasContinue s && stmtAlwaysExitsLoop inNestedBreakScope s then {}
@@ -882,11 +882,13 @@ private def stmtMutatedLocalsGo (onlyBackEdge : Bool) :
     | .retStmt _ | .assumeStmt _ | .checkStmt _ _ | .assertStmt _ _
     | .staticAssertStmt _ _ => {}
     | .assign lv _ _ | .incDec lv _ =>
-      match lvalMutatedLocal lv with | some x => ({} : Std.HashSet String).insert x | none => {}
+      match lvalMutatedLocal lv with
+      | some x => ({} : Std.HashMap String Unit).insert x ()
+      | none => {}
     | .callStmt lhs _ _ | .callIndStmt lhs _ _ =>
       lhs.foldl (fun acc tgt =>
         match tgt with
-        | .lval lv => match lvalMutatedLocal lv with | some x => acc.insert x | none => acc
+        | .lval lv => match lvalMutatedLocal lv with | some x => acc.insert x () | none => acc
         | .decl _ _ | .discard => acc) {}
     | .ifStmt _ t e? =>
       let mt := stmtMutatedLocalsGo onlyBackEdge fuel inNestedBreakScope t
@@ -912,7 +914,7 @@ private def stmtMutatedLocalsGo (onlyBackEdge : Bool) :
     | .labelStmt _ st => stmtMutatedLocalsGo onlyBackEdge fuel inNestedBreakScope st
 
 def stmtMutatedLocals (onlyBackEdge inNestedBreakScope : Bool) (s : Stmt) :
-    Std.HashSet String :=
+    Std.HashMap String Unit :=
   stmtMutatedLocalsGo onlyBackEdge 100000 inNestedBreakScope s
 
 set_option compiler.extract_closed true in

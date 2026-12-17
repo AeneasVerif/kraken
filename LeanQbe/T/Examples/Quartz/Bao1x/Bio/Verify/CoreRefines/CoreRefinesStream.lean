@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesExec
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # M3 Stream Machinery: Arbitrary Bus Wait States & Per-Cycle Varying Environments
@@ -47,6 +48,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.MemIf
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Fsm
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Core
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv32_bit1_extract)
 
 public section
 
@@ -291,14 +293,6 @@ theorem runPicoCoreStream_wait_until_ready (cid : CoreId) (shared : BioSharedSta
 
 /-! ## 3. Writeback Commit for Arbitrary `memReady : Bool` (`fetchWb_commit_any_mr`) -/
 
-private theorem bv32_bit1_extract_s (pc : BitVec 32) :
-    ((pc.extractLsb' 1 31).extractLsb' 0 1 != 0#1) = pc.getLsbD 1 := by
-  have hb : (pc.extractLsb' 1 31).extractLsb' 0 1 = BitVec.ofBool (pc.getLsbD 1) := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    have hi0 : i = 0 := by omega
-    subst hi0; simp
-  rw [hb]; cases pc.getLsbD 1 <;> rfl
-
 /-- Generalized writeback commit: when `checkWriteBlock shared env rd = none`, one cycle of
 `stepPicoCore cid q shared env mr` commits `applyDeviceWrite core shared rd wdata` and lands in
 `CleanBoundary` at `nextPc` for **any** `mr : Bool` (both `true` and `false`!). -/
@@ -379,7 +373,7 @@ theorem fetchWb_commit_any_mr (cid : CoreId) (q : PicoRv32State) (core : BioCore
           hpcpi', hdec', hmem'⟩
         have hwb_np : wb.next_pc_hi = nextPc.extractLsb' 1 31 := by
           dsimp only [wb, wbCombEval]; rw [hbr, hnpc]; simp
-        have hbit1 := bv32_bit1_extract_s nextPc
+        have hbit1 := bv32_bit1_extract nextPc
         have huseF : (nextPc[1] && (q.core.mem.prefetched_high_word != 0#1)) = false := by
           rw [← BitVec.getLsbD_eq_getElem]
           cases hp1 : nextPc.getLsbD 1
@@ -556,7 +550,7 @@ theorem fetchWait_wait_stutter_stream (cid : CoreId) (q : PicoRv32State) (core :
       , mem_rdata := mr }).mem_xfer = 0#1 := by
     intro mr; dsimp only [memCombEval]; rw [hbr, hwbNp, bv1_ofBool_f]
     rcases hnoUse with hnophw | hsec
-    · rw [bv32_bit1_extract_s]
+    · rw [bv32_bit1_extract]
       cases hp1 : (core.pc &&& ~~~1#32).getLsbD 1
       · simp
       · simp [hnophw hp1]
@@ -570,7 +564,7 @@ theorem fetchWait_wait_stutter_stream (cid : CoreId) (q : PicoRv32State) (core :
       , mem_rdata := mr }).mem_done = 0#1 := by
     intro mr; dsimp only [memCombEval]; rw [hbr, hwbNp, bv1_ofBool_f]
     rcases hnoUse with hnophw | hsec
-    · rw [bv32_bit1_extract_s]
+    · rw [bv32_bit1_extract]
       cases hp1 : (core.pc &&& ~~~1#32).getLsbD 1
       · simp [hmst]
       · simp [hmst, hnophw hp1]
@@ -1130,7 +1124,7 @@ theorem exec_alu_step_to_fetchWb_any_mr (cid : CoreId) (q : PicoRv32State) (core
           (wbCombEval { resetn := 1#1, exec := q.core.exec, dec := q.core.dec }).next_pc_hi =
           nextPc.extractLsb' 1 31 := by
         dsimp only [wbCombEval]; rw [hbr, hnpc]; simp
-      have hbit1 := bv32_bit1_extract_s nextPc
+      have hbit1 := bv32_bit1_extract nextPc
       have huseF : (nextPc[1] && (q.core.mem.prefetched_high_word != 0#1)) = false := by
         rw [← BitVec.getLsbD_eq_getElem]
         cases hp1 : nextPc.getLsbD 1

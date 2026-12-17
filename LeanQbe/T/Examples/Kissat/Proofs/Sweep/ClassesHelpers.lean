@@ -39,7 +39,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten LeanQbe.T.Examples.Kissat.Spec.Sweep
 open LeanQbe.T.Examples.Kissat.Proofs.Dense LeanQbe.T.Examples.Kissat.Proofs.Forward
 open LeanQbe.T.Examples.Kissat.Proofs.Kitten LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Sweep LeanQbe.T.FC LeanQbe.T.FC.Ext
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open scoped LeanQbe.T.FC
   LeanQbe.T.Examples.Kissat.Proofs.Common
   LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
@@ -119,6 +119,9 @@ public theorem classes_finish_post {Γ Q X F0 F_cur h₀ hp tlim nv vs₀ R h vs
     (fun he => ⟨sweepDenseInvW_unsat_of_inconsistent hu.dense (hr20 he), hr20 he⟩)
     hm
 
+private theorem le1280_add2 (a b : Nat) : 1280 ≤ 1280 + a + b := by
+  rw [Nat.add_assoc]; exact Nat.le_add_right 1280 _
+
 private theorem sweepConeOk_congr_ge1280 {F_cur : List (List Nat)} {h h' : FullHdr}
     {vs vs' : ArrVals} {nv : Nat}
     (hc : SweepConeOk F_cur h vs nv) (hsc : h'.scratch_cap = h.scratch_cap)
@@ -135,7 +138,7 @@ private theorem sweepConeOk_congr_ge1280 {F_cur : List (List Nat)} {h h' : FullH
   have hkext : sweepKExt L vs'.scratch_buf = sweepKExt L vs.scratch_buf := by
     apply List.ext_getElem?; intro j; unfold sweepKExt
     rw [List.getElem?_take, List.getElem?_take]; split
-    · rw [List.getElem?_drop, List.getElem?_drop]; exact hge _ (by omega)
+    · rw [List.getElem?_drop, List.getElem?_drop]; exact hge _ (le1280_add2 _ _)
     · rfl
   refine
     { nv_pos := hc.nv_pos
@@ -146,16 +149,16 @@ private theorem sweepConeOk_congr_ge1280 {F_cur : List (List Nat)} {h h' : FullH
       cone_nodup := fun i hi j hj hne => by rw [hws]; exact hc.cone_nodup i hi j hj hne
       kimp_ok := fun i hi => by
         dsimp only
-        rw [hsc, hws, hge (1280 + i) (by omega), hnv]
+        rw [hsc, hws, hge (1280 + i) (Nat.le_add_right 1280 i), hnv]
         rcases hc.kimp_ok i hi with hff | ⟨hlt, heq⟩
         · exact Or.inl hff
-        · refine Or.inr ⟨hlt, ?_⟩; rw [hge _ (by omega)]; exact heq
+        · refine Or.inr ⟨hlt, ?_⟩; rw [hge _ (le1280_add2 _ _)]; exact heq
       kext_lt := fun ki hki => by
         rw [hsc] at hki ⊢; rw [hnv] at hki
-        rw [hcv, hge _ (by omega)]; exact hc.kext_lt ki hki
+        rw [hcv, hge _ (le1280_add2 _ _)]; exact hc.kext_lt ki hki
       kext_nodup := fun a ha b hb hne => by
         rw [hsc] at ha hb ⊢; rw [hnv] at ha hb
-        rw [hge _ (by omega), hge _ (by omega)]
+        rw [hge _ (le1280_add2 _ _), hge _ (le1280_add2 _ _)]
         exact hc.kext_nodup a ha b hb hne
       scr_ge := hsc ▸ hc.scr_ge
       inv := by rw [hsc, hkext, hnv]; exact hinv }
@@ -166,11 +169,11 @@ private theorem classes_kittenState_drop_eq {L : KittenLayout} {scr scr' : List 
   have hdrop : scr'.drop L.k6Base = scr.drop L.k6Base := by
     apply List.ext_getElem?; intro j
     rw [List.getElem?_drop, List.getElem?_drop]
-    exact hge (L.k6Base + j) (by unfold KittenLayout.k6Base; omega)
+    exact hge (L.k6Base + j) (le1280_add2 (2 * L.maxV) j)
   unfold kittenStateOfScratch; rw [hdrop]
 
-public theorem classes_bv32_lshr1_toNat (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 := by
-  c0_grind
+public theorem classes_bv32_lshr1_toNat (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 :=
+  Common.bv32_lshr1_toNat x
 
 public theorem classes_compact_inner_step {ks_nv max_vars dst src end_src part_n p q sz : Nat}
     {part0 part : List (BitVec 32)}
@@ -202,46 +205,51 @@ public theorem classes_compact_inner_step {ks_nv max_vars dst src end_src part_n
       part'[i]?.getD 0#32 ≠ 0xFFFFFFFF#32 → part'[j]?.getD 0#32 ≠ 0xFFFFFFFF#32 →
       (part'[i]?.getD 0#32).toNat / 2 ≠ (part'[j]?.getD 0#32).toNat / 2) := by
   intro lit part'
+  have hp_pn : p < part_n := Nat.lt_trans hp_le hend_lt
   have hlit_eq : lit = part0[p]?.getD 0#32 := by dsimp only [lit]; rw [htail p (Nat.le_refl p)]
   have hlit_ne : lit ≠ 0xFFFFFFFF#32 := hlit_eq ▸ hne_seg p hsrc_le hp_le
   have hlit_lt : lit.toNat < 2 * ks_nv := by
-    rw [hlit_eq]
-    exact (hp0.2.1 p (by omega)).elim (fun h => absurd h (hlit_eq ▸ hlit_ne)) id
-  have hq_lt : q < part.length := by have := hp0.1; omega
+    rw [hlit_eq]; exact (hp0.2.1 p hp_pn).elim (absurd · (hlit_eq ▸ hlit_ne)) id
+  have hq_lt : q < part.length :=
+    hlen.symm ▸ Nat.lt_of_le_of_lt _hq_p (Nat.lt_of_lt_of_le hp_pn hp0.1)
   have hget : ∀ k, part'[k]?.getD 0#32 = if k = q then lit else part[k]?.getD 0#32 := fun k => by
     dsimp only [part']; split
     · next heq => subst heq; rw [List.getElem?_set_self hq_lt, Option.getD_some]
     · next hne => rw [List.getElem?_set_ne (Ne.symm hne)]
   refine ⟨hlit_eq, hlit_ne, hlit_lt, by simp [part', hlen], fun i hi => ?_, fun i hi => ?_,
     fun i hi1 hi2 => ?_, fun i hi hni => ?_, fun i hi j hj hne hni hnj => ?_⟩
-  · dsimp only [part']; rw [List.getElem?_set_ne (by omega)]; exact htail i (by omega)
+  · dsimp only [part']
+    rw [List.getElem?_set_ne (Nat.ne_of_lt (Nat.lt_of_le_of_lt _hq_p hi))]
+    exact htail i (Nat.le_of_lt hi)
   · rw [hget i]; split
     · exact Or.inr hlit_lt
-    · exact hval i (by omega)
+    · next hne => exact hval i (sweep_lt_of_lt_succ_ne hi hne)
   · rw [hget i]; split
     · exact hlit_ne
-    · exact hnonsent i hi1 (by omega)
+    · next hne => exact hnonsent i hi1 (sweep_lt_of_lt_succ_ne hi2 hne)
   · by_cases hiq : i = q
     · rcases hiq with rfl
       rw [hget i]; simp only [↓reduceIte]
-      exact ⟨p, by omega, hlit_eq ▸ hlit_ne, hlit_eq⟩
+      exact ⟨p, Nat.lt_succ_self p, hlit_eq ▸ hlit_ne, hlit_eq⟩
     · rw [hget i] at hni ⊢; simp only [hiq, ↓reduceIte] at hni ⊢
-      obtain ⟨k, hk_lt, hk_ne, hk_eq⟩ := horig i (by omega) hni
-      exact ⟨k, by omega, hk_ne, hk_eq⟩
+      obtain ⟨k, hk_lt, hk_ne, hk_eq⟩ := horig i (sweep_lt_of_lt_succ_ne hi hiq) hni
+      exact ⟨k, Nat.lt_succ_of_lt hk_lt, hk_ne, hk_eq⟩
   · rw [hget i] at hni ⊢; rw [hget j] at hnj ⊢
     by_cases hiq : i = q
     · have hjq : j ≠ q := fun h => hne (hiq.trans h.symm)
       simp only [hiq, hjq, ↓reduceIte] at hni hnj ⊢
-      obtain ⟨k, hk_lt, hk_ne, hk_eq⟩ := horig j (by omega) hnj
+      obtain ⟨k, hk_lt, hk_ne, hk_eq⟩ := horig j (sweep_lt_of_lt_succ_ne hj hjq) hnj
       rw [hlit_eq, hk_eq]
-      exact hp0.2.2.2.2 p (by omega) k (by omega) (by omega) (hlit_eq ▸ hlit_ne) hk_ne
+      exact hp0.2.2.2.2 p hp_pn k (Nat.lt_trans hk_lt hp_pn) (Nat.ne_of_gt hk_lt)
+        (hlit_eq ▸ hlit_ne) hk_ne
     · by_cases hjq : j = q
       · simp only [hiq, hjq, ↓reduceIte] at hni hnj ⊢
-        obtain ⟨k, hk_lt, hk_ne, hk_eq⟩ := horig i (by omega) hni
+        obtain ⟨k, hk_lt, hk_ne, hk_eq⟩ := horig i (sweep_lt_of_lt_succ_ne hi hiq) hni
         rw [hk_eq, hlit_eq]
-        exact hp0.2.2.2.2 k (by omega) p (by omega) (by omega) hk_ne (hlit_eq ▸ hlit_ne)
+        exact hp0.2.2.2.2 k (Nat.lt_trans hk_lt hp_pn) p hp_pn (Nat.ne_of_lt hk_lt)
+          hk_ne (hlit_eq ▸ hlit_ne)
       · simp only [hiq, hjq, ↓reduceIte] at hni hnj ⊢
-        exact hnd i (by omega) j (by omega) hne hni hnj
+        exact hnd i (sweep_lt_of_lt_succ_ne hi hiq) j (sweep_lt_of_lt_succ_ne hj hjq) hne hni hnj
 
 public theorem classes_compact_close_seg {ks_nv max_vars dst end_src part_n q : Nat}
     {part0 part : List (BitVec 32)}
@@ -265,48 +273,81 @@ public theorem classes_compact_close_seg {ks_nv max_vars dst end_src part_n q : 
       ∃ k < end_src + 1, part0[k]?.getD 0#32 ≠ 0xFFFFFFFF#32 ∧
         part'[i]?.getD 0#32 = part0[k]?.getD 0#32) := by
   intro part'
-  have hq_lt : q < part.length := by have := hp0.1; omega
+  have hq_pn : q < part_n := Nat.lt_of_le_of_lt hq_end hend_lt
+  have hq_lt : q < part.length := hlen.symm ▸ Nat.lt_of_lt_of_le hq_pn hp0.1
+  have hdst_q : dst ≤ q := Nat.le_of_not_lt fun h =>
+    absurd (Nat.sub_eq_zero_of_le (Nat.le_of_lt h) ▸ hsize_ge2) (by decide)
+  have hd2 : dst + 2 ≤ q := Nat.add_comm 2 dst ▸ (Nat.le_sub_iff_add_le hdst_q).mp hsize_ge2
+  have h2q : 2 ≤ q := Nat.le_trans (Nat.le_add_left 2 dst) hd2
+  have hq_pos : 0 < q := Nat.lt_of_lt_of_le Nat.zero_lt_two h2q
   have hget : ∀ k, part'[k]?.getD 0#32 = if k = q then 0xFFFFFFFF#32 else part[k]?.getD 0#32 :=
     fun k => by
       dsimp only [part']; split
       · next heq => subst heq; rw [List.getElem?_set_self hq_lt, Option.getD_some]
       · next hne => rw [List.getElem?_set_ne (Ne.symm hne)]
-  refine ⟨by simp [part', hlen], by omega, by omega, fun i hi => ?_, ?_, fun i hi hni => ?_⟩
-  · dsimp only [part']; rw [List.getElem?_set_ne (by omega)]; exact htail i (by omega)
-  · refine ⟨by have := hp0.1; omega, fun i hi => ?_, fun _ => ?_, fun _ i hi hff => ?_,
+  refine ⟨by simp [part', hlen], Nat.succ_le_succ hq_end, Nat.lt_succ_of_le h2q,
+    fun i hi => ?_, ?_, fun i hi hni => ?_⟩
+  · dsimp only [part']
+    rw [List.getElem?_set_ne (Nat.ne_of_lt (Nat.lt_of_le_of_lt hq_end hi))]
+    exact htail i (Nat.le_of_lt hi)
+  · refine ⟨Nat.le_trans hq_pn hp0.1, fun i hi => ?_, fun _ => ?_, fun _ i hi hff => ?_,
       fun i hi j hj hne hni hnj => ?_⟩
     · rw [hget i]; split
       · exact Or.inl rfl
-      · exact hval i (by omega)
-    · rw [show q + 1 - 1 = q by omega, hget q]; simp
+      · next hne => exact hval i (sweep_lt_of_lt_succ_ne hi hne)
+    · change part'[q]?.getD 0#32 = _; rw [hget q]; simp
     · rw [hget i] at hff
       by_cases hiq : i = q
       · rcases hiq with rfl
-        refine ⟨by omega, ?_, ?_⟩
-        · rw [hget (i - 1), ite_eq_right (by omega)]
-          exact hnonsent (i - 1) (by omega) (by omega)
-        · rw [hget (i - 2), ite_eq_right (by omega)]
-          exact hnonsent (i - 2) (by omega) (by omega)
+        have hm1 : i - 1 < i := Nat.sub_lt hq_pos Nat.zero_lt_one
+        have hm2 : i - 2 < i := Nat.sub_lt hq_pos Nat.zero_lt_two
+        have hd_m2 : dst ≤ i - 2 := Nat.le_sub_of_add_le hd2
+        refine ⟨h2q, ?_, ?_⟩
+        · rw [hget (i - 1), ite_eq_right (Nat.ne_of_lt hm1)]
+          exact hnonsent (i - 1) (Nat.le_trans hd_m2 (Nat.sub_le_sub_left (by decide) i)) hm1
+        · rw [hget (i - 2), ite_eq_right (Nat.ne_of_lt hm2)]
+          exact hnonsent (i - 2) hd_m2 hm2
       · rw [ite_eq_right hiq] at hff
-        have hi_dst : i < dst :=
-          Nat.lt_of_not_ge fun hge => hnonsent i hge (by omega) hff
+        have hi_q : i < q := sweep_lt_of_lt_succ_ne hi hiq
+        have hi_dst : i < dst := Nat.lt_of_not_ge fun hge => hnonsent i hge hi_q hff
         rcases hdst_ge with rfl | h2dst
         · exact absurd hi_dst (Nat.not_lt_zero _)
         · have hprev := hp_dst.2.2.2.1 h2dst i hi_dst hff
+          have ne1 : i - 1 ≠ q := Nat.ne_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le i 1) hi_q)
+          have ne2 : i - 2 ≠ q := Nat.ne_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le i 2) hi_q)
           refine ⟨hprev.1, ?_, ?_⟩
-          · rw [hget (i - 1)]; simp only [show i - 1 ≠ q by omega, ↓reduceIte]
-            exact hprev.2.1
-          · rw [hget (i - 2)]; simp only [show i - 2 ≠ q by omega, ↓reduceIte]
-            exact hprev.2.2
+          · rw [hget (i - 1), ite_eq_right ne1]; exact hprev.2.1
+          · rw [hget (i - 2), ite_eq_right ne2]; exact hprev.2.2
     · rw [hget i] at hni ⊢; rw [hget j] at hnj ⊢
       have hiq : i ≠ q := fun h => by subst h; simp at hni
       have hjq : j ≠ q := fun h => by subst h; simp at hnj
       rw [ite_eq_right hiq] at hni ⊢; rw [ite_eq_right hjq] at hnj ⊢
-      exact hnd i (by omega) j (by omega) hne hni hnj
+      exact hnd i (sweep_lt_of_lt_succ_ne hi hiq) j (sweep_lt_of_lt_succ_ne hj hjq) hne hni hnj
   · rw [hget i] at hni ⊢; have hiq : i ≠ q := fun h => by subst h; simp at hni
     rw [ite_eq_right hiq] at hni ⊢
-    obtain ⟨k, hk_lt, hk_ne, hk_eq⟩ := horig i (by omega) hni
-    exact ⟨k, by omega, hk_ne, hk_eq⟩
+    obtain ⟨k, hk_lt, hk_ne, hk_eq⟩ := horig i (sweep_lt_of_lt_succ_ne hi hiq) hni
+    exact ⟨k, Nat.lt_succ_of_lt hk_lt, hk_ne, hk_eq⟩
+
+private theorem part_m3_m2_props {ks_nv max_vars part_n : Nat} {part : List (BitVec 32)}
+    (hp : SweepPartU32Ok ks_nv max_vars part_n part) (hpart3 : 3 ≤ part_n) :
+    let lit := part[part_n - 3]?.getD 0#32; let other := part[part_n - 2]?.getD 0#32
+    lit ≠ 0xFFFFFFFF#32 ∧ other ≠ 0xFFFFFFFF#32 ∧
+    lit.toNat < 2 * ks_nv ∧ other.toNat < 2 * ks_nv ∧
+    lit.toNat / 2 ≠ other.toNat / 2 := by
+  obtain ⟨m, rfl⟩ : ∃ m, part_n = m + 3 := ⟨part_n - 3, (Nat.sub_add_cancel hpart3).symm⟩
+  have h2 : 2 < m + 3 := Nat.lt_of_lt_of_le (by decide : 2 < 3) (Nat.le_add_left 3 m)
+  have hm2 : m + 2 < m + 3 := Nat.lt_succ_self (m + 2)
+  have hm1 : m + 1 < m + 3 := Nat.lt_trans (Nat.lt_succ_self _) hm2
+  have hm0 : m < m + 3 := Nat.lt_trans (Nat.lt_succ_self _) hm1
+  have hne := hp.2.2.2.1 h2 (m + 2) hm2 (hp.2.2.1 (Nat.lt_trans (by decide) h2))
+  exact ⟨hne.2.2, hne.2.1,
+    (hp.2.1 m hm0).elim (absurd · hne.2.2) id,
+    (hp.2.1 (m + 1) hm1).elim (absurd · hne.2.1) id,
+    hp.2.2.2.2 m hm0 (m + 1) hm1 (Nat.ne_of_lt (Nat.lt_succ_self m)) hne.2.2 hne.2.1⟩
+
+private theorem mul2_mod2_div2 (x a : Nat) : (2 * x + a % 2) / 2 = x := by
+  have hm := Nat.mod_lt a Nat.zero_lt_two
+  rw [Nat.add_comm, Nat.add_mul_div_left _ _ Nat.zero_lt_two, Nat.div_eq_of_lt hm, Nat.zero_add]
 
 public theorem classes_var_ne_exact {ks_nv max_vars part_n : Nat} {part : List (BitVec 32)}
     {L : KittenLayout} {scr : List (BitVec 32)}
@@ -325,40 +366,29 @@ public theorem classes_var_ne_exact {ks_nv max_vars part_n : Nat} {part : List (
     lit.toNat < 2 * ks_nv ∧ other.toNat < 2 * ks_nv ∧
     gv_l ≠ gv_o ∧ gl.toNat / 2 ≠ go.toNat / 2 ∧ gl ≠ go := by
   intro lit other gv_l gv_o gl go
-  have hlast := hp.2.2.1 (by omega)
-  have hne := hp.2.2.2.1 (by omega) (part_n - 1) (by omega) hlast
-  have hlit_ne : lit ≠ 0xFFFFFFFF#32 := by
-    simpa [show part_n - 1 - 2 = part_n - 3 by omega] using hne.2.2
-  have hoth_ne : other ≠ 0xFFFFFFFF#32 := by
-    simpa [show part_n - 1 - 1 = part_n - 2 by omega] using hne.2.1
-  have hlit_lt : lit.toNat < 2 * ks_nv :=
-    (hp.2.1 (part_n - 3) (by omega)).elim (absurd · hlit_ne) id
-  have hoth_lt : other.toNat < 2 * ks_nv :=
-    (hp.2.1 (part_n - 2) (by omega)).elim (absurd · hoth_ne) id
-  have hdiv_ne : lit.toNat / 2 ≠ other.toNat / 2 :=
-    hp.2.2.2.2 (part_n - 3) (by omega) (part_n - 2) (by omega) (by omega) hlit_ne hoth_ne
-  have hl_bd : 1280 + L.maxV + lit.toNat / 2 < scr.length := by omega
-  have ho_bd : 1280 + L.maxV + other.toNat / 2 < scr.length := by omega
-  have hgv_ne : gv_l ≠ gv_o := by
-    intro heq
-    apply hkext_nd _ (by omega) _ (by omega) hdiv_ne
+  obtain ⟨hlit_ne, hoth_ne, hlit_lt, hoth_lt, hdiv_ne⟩ := part_m3_m2_props hp hpart3
+  have hld : lit.toNat / 2 < ks_nv := sweep_div2_lt hlit_lt
+  have hod : other.toNat / 2 < ks_nv := sweep_div2_lt hoth_lt
+  have hl_bd : 1280 + L.maxV + lit.toNat / 2 < scr.length :=
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left hld _) hscr_len
+  have ho_bd : 1280 + L.maxV + other.toNat / 2 < scr.length :=
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left hod _) hscr_len
+  have hgv_ne : gv_l ≠ gv_o := fun heq => by
+    apply hkext_nd _ hld _ hod hdiv_ne
     dsimp only [gv_l, gv_o] at heq
     rw [List.getElem?_eq_getElem hl_bd, List.getElem?_eq_getElem ho_bd, Option.getD_some,
       Option.getD_some] at heq
     rw [List.getElem?_eq_getElem hl_bd, List.getElem?_eq_getElem ho_bd, heq]
-  have hgl_lt30 : gv_l.toNat < 2 ^ 30 := hkext_lt (lit.toNat / 2) (by omega)
-  have hgo_lt30 : gv_o.toNat < 2 ^ 30 := hkext_lt (other.toNat / 2) (by omega)
-  have hlm2 : lit.toNat % 2 < 2 := Nat.mod_lt _ (by decide)
-  have hom2 : other.toNat % 2 < 2 := Nat.mod_lt _ (by decide)
-  have hgl_nat : gl.toNat = 2 * gv_l.toNat + lit.toNat % 2 := by
-    dsimp only [gl]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hgo_nat : go.toNat = 2 * gv_o.toNat + other.toNat % 2 := by
-    dsimp only [go]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hvar_ne : gl.toNat / 2 ≠ go.toNat / 2 := by
-    rw [hgl_nat, hgo_nat]; intro heq; apply hgv_ne
-    exact BitVec.eq_of_toNat_eq (by omega)
-  have hgl_ne : gl ≠ go := fun heq => hvar_ne (by rw [heq])
-  exact ⟨hlit_ne, hoth_ne, hlit_lt, hoth_lt, hgv_ne, hvar_ne, hgl_ne⟩
+  have hgl_nat : gl.toNat = 2 * gv_l.toNat + lit.toNat % 2 :=
+    Common.bv32_ofNat_toNat (Nat.lt_trans
+      (sweep_2mul_lt_of_lt (hkext_lt _ hld) _ (Nat.mod_lt _ Nat.zero_lt_two)) (by decide))
+  have hgo_nat : go.toNat = 2 * gv_o.toNat + other.toNat % 2 :=
+    Common.bv32_ofNat_toNat (Nat.lt_trans
+      (sweep_2mul_lt_of_lt (hkext_lt _ hod) _ (Nat.mod_lt _ Nat.zero_lt_two)) (by decide))
+  have hvar_ne : gl.toNat / 2 ≠ go.toNat / 2 := fun heq => by
+    rw [hgl_nat, hgo_nat, mul2_mod2_div2, mul2_mod2_div2] at heq
+    exact hgv_ne (BitVec.eq_of_toNat_eq heq)
+  exact ⟨hlit_ne, hoth_ne, hlit_lt, hoth_lt, hgv_ne, hvar_ne, fun heq => hvar_ne (by rw [heq])⟩
 
 /-! ## 2. `ArrSet` Carve/Merge Helpers & Callee WP Wrappers -/
 
@@ -438,26 +468,17 @@ private theorem classesInv_scr_upd {F0 F_cur h₀ hp nv vs₀ h h' vs part_n neq
     have hlm_eq : vs'.lit_mark = vs.lit_mark := rfl
     rw [hlm_eq, hmv0]; exact hu.dense.lit_marks_clear
   refine
-    { fr := hu.fr.trans hfr'
-      cv := hcv'.trans hu.cv
-      fuel := Nat.le_trans hfuel' hu.fuel
-      bounds := hb'
-      khdr := hkh'
+    { fr := hu.fr.trans hfr', cv := hcv'.trans hu.cv, fuel := Nat.le_trans hfuel' hu.fuel
+      bounds := hb', khdr := hkh'
       dense := sweepDenseInvW_congr hu.dense hcv' hal' hwl' hdm' hfr'.cur_level_zero hte' hinc'
         rfl rfl rfl rfl rfl rfl rfl rfl rfl hlm'
       lens := hlen'
       out := fun a ha => ((by dsimp only [vs']; arr_congr :
         ∀ a ∉ sweepClassesArrs, vs' a = vs a) a ha).trans (hu.out a ha)
-      ws1 := hu.ws1
-      refs := by rw [hal']; exact hu.refs
-      repr_ok := by rw [hcv']; exact hu.repr_ok
-      gu_other := hgu_o
+      ws1 := hu.ws1, refs := hal' ▸ hu.refs, repr_ok := hcv' ▸ hu.repr_ok, gu_other := hgu_o
       cone := sweepConeOk_congr hu.cone hsc hcv' rfl hscr_pre (hsc ▸ hinv') (hsc ▸ hnv')
-      hwm := hhwm'
-      mv_eq := hmv'.trans hu.mv_eq
-      nv_eq := hnv'.trans hu.nv_eq
-      neq_eq := hneq'
-      eqb_ok := by rw [hcv']; exact hu.eqb_ok
+      hwm := hhwm', mv_eq := hmv'.trans hu.mv_eq, nv_eq := hnv'.trans hu.nv_eq, neq_eq := hneq'
+      eqb_ok := hcv' ▸ hu.eqb_ok
       part_ok := by
         change SweepPartStackOk
           (kittenStateOfScratch (kittenLayoutOfCap h'.scratch_cap.toNat) scr').nv.toNat
@@ -510,12 +531,8 @@ public theorem classesInv_set_sig {F0 F_cur h₀ hp nv vs₀ h vs part_n part_n'
 
 public theorem classes_kext_eq_of_pre {L : KittenLayout} {scr1 scr2 : List (BitVec 32)}
     (hpre : ∀ i < L.k6Base, scr1[i]? = scr2[i]?) :
-    sweepKExt L scr1 = sweepKExt L scr2 := by
-  apply List.ext_getElem?; intro j; unfold sweepKExt
-  rw [List.getElem?_take, List.getElem?_take]; split
-  · rw [List.getElem?_drop, List.getElem?_drop]
-    exact hpre _ (by unfold KittenLayout.k6Base; omega)
-  · rfl
+    sweepKExt L scr1 = sweepKExt L scr2 :=
+  sweepKExt_congr_prefix hpre
 
 public theorem classes_flip_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h₀ h : FullHdr} {hp : BitVec 64}
@@ -684,6 +701,42 @@ public theorem classes_saveCore_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     hpost.core_le hpost.acap_eq (classes_kext_eq_of_pre hpost.prefix_eq)
     (fun hpos => by rw [hpost.alen_eq]; exact hpost.alen_le_off hpos) (by framecalc)
 
+private theorem classesInv_merge_sub {F0 F_cur h₀ hp nv vs₀ h h' vs vs_sub part_n neq}
+    {sub : List ArrayFieldTag}
+    (hu : ClassesStateInv F0 F_cur h₀ hp nv vs₀ h vs part_n neq)
+    (hsub : sub ⊆ sweepClassesArrs) (hfr1 : SweepDenseFrame h h')
+    (hcv1 : h'.cur_vars = h.cur_vars) (hfl1 : h'.fuel.toNat ≤ h.fuel.toNat)
+    (hb1 : SweepHdrBounds h') (hd1 : SweepDenseInvW F0 F_cur h' vs_sub)
+    (hlens1 : ArrLensOk h' sub vs_sub) (hout1 : ∀ a, a ∉ sub → vs_sub a = vs a)
+    (hws1 : vs_sub.work_stk1 = vs.work_stk1) (hws2 : vs_sub.work_stk2 = vs.work_stk2)
+    (hsig : vs_sub.sim_sig = vs.sim_sig) (hrep1 : vs_sub.repr = vs.repr)
+    (hrefs1 : arenaClauseRefs vs_sub.arena h'.arena_len.toNat =
+      arenaClauseRefs vs.arena h.arena_len.toNat)
+    (hgu1 : ∀ i < 64, i ≠ 2 → i ≠ 3 → i ≠ 24 → i ≠ 25 →
+      vs_sub.glue_used[i]? = vs.glue_used[i]?)
+    (hscr1 : ∀ idx, 1280 ≤ idx → vs_sub.scratch_buf[idx]? = vs.scratch_buf[idx]?) :
+    ClassesStateInv F0 F_cur h₀ hp nv vs₀ h' vs_sub part_n neq := by
+  have hcfg : h.CfgEq h' := hfr1.hdr.cfg
+  have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hcfg
+  have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
+  have hks_eq := classes_kittenState_drop_eq (L := kittenLayoutOfCap h.scratch_cap.toNat) hscr1
+  have h33 := hgu1 swpGuHwm (by decide) (by decide) (by decide) (by decide) (by decide)
+  exact
+    { fr := hu.fr.trans hfr1, cv := hcv1.trans hu.cv, fuel := Nat.le_trans hfl1 hu.fuel
+      bounds := hb1, khdr := sweepKittenHdr_of_frame hu.khdr hb1 hcfg, dense := hd1
+      lens := arrLensOk_merge hcfg hu.lens hlens1 hout1
+      out := fun a ha => (hout1 a fun hm => ha (hsub hm)).trans (hu.out a ha)
+      ws1 := hws1.trans hu.ws1, refs := hrefs1.trans hu.refs
+      repr_ok := by rw [hrep1, hcv1]; exact hu.repr_ok
+      gu_other := fun i hi h2 h3 h24 h25 =>
+        (hgu1 i hi h2 h3 h24 h25).trans (hu.gu_other i hi h2 h3 h24 h25)
+      cone := sweepConeOk_congr_ge1280 hu.cone hsc hcv1 hws1 hscr1
+        (by rw [hks_eq]; exact hu.cone.inv) (by rw [hks_eq])
+      hwm := by dsimp only [SweepHwmOk] at *; rw [hsc, h33, hks_eq]; exact hu.hwm
+      mv_eq := by rw [hsc, hks_eq]; exact hu.mv_eq, nv_eq := by rw [hsc, hks_eq]; exact hu.nv_eq
+      neq_eq := by rw [hsc, hks_eq]; exact hu.neq_eq, eqb_ok := by rw [hws2, hcv1]; exact hu.eqb_ok
+      part_ok := by rw [hsc, hks_eq, hmv, hsig]; exact hu.part_ok }
+
 public theorem classes_applyCore_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h₀ h : FullHdr} {hp : BitVec 64}
     {nv part_n neq off cnt : BitVec 32} {vs₀ vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -706,42 +759,22 @@ public theorem classes_applyCore_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     arrLensOk_subset sweepApplyCoreArrs_sub_sweepClasses hu.lens, hu.cone.inv, hu.cone.kext_lt,
     hbd, by framecalc,
     fun ok h' vs_sub m' hfr1 hcv1 hfuel1 hb1 hcore1 hlens1 hout1 hscr1 hfail hsucc hm' => ?_⟩
-  have hcfg : h.CfgEq h' := hfr1.hdr.cfg
-  have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hcfg
-  have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
   have hgu_eq : vs_sub.glue_used = vs.glue_used := hout1 .glue_used (by decide)
-  have hlm0 : vs_sub.lit_mark = vs.lit_mark := hout1 .lit_mark (by decide)
+  have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr1.hdr.cfg
   have hlm' : ∀ l < 2 * h'.max_vars.toNat, vs_sub.lit_mark[l]?.getD 0#8 = 0#8 := by
-    rw [hlm0, hmv]; exact hu.dense.lit_marks_clear
-  have hws1' : vs_sub.work_stk1 = vs.work_stk1 := hout1 .work_stk1 (by decide)
-  have hws2' : vs_sub.work_stk2 = vs.work_stk2 := hout1 .work_stk2 (by decide)
-  have hrep' : vs_sub.repr = vs.repr := hout1 .repr (by decide)
+    rw [show vs_sub.lit_mark = vs.lit_mark from hout1 .lit_mark (by decide), hmv]
+    exact hu.dense.lit_marks_clear
   have hsig' : vs_sub.sim_sig = vs.sim_sig := hout1 .sim_sig (by decide)
   have har' : vs_sub.arena = vs.arena := hout1 .arena (by decide)
-  have hu' : ClassesStateInv F0 F_cur h₀ hp nv vs₀ h' vs_sub part_n neq :=
-    { fr := hu.fr.trans hfr1, cv := hcv1.trans hu.cv
-      fuel := Nat.le_trans (hfuel1 ▸ Nat.le_refl _) hu.fuel
-      bounds := hb1, khdr := sweepKittenHdr_of_frame hu.khdr hb1 hcfg
-      dense := hcore1.toDenseInvW hlm'
-      lens := arrLensOk_merge hcfg hu.lens hlens1 hout1
-      out := fun a ha => (hout1 a fun hm => ha (sweepApplyCoreArrs_sub_sweepClasses hm)).trans
-        (hu.out a ha)
-      ws1 := hws1'.trans hu.ws1
-      refs := by rw [har', hfr1.arena_len]; exact hu.refs
-      repr_ok := by rw [hrep', hcv1]; exact hu.repr_ok
-      gu_other := fun i hi h2 h3 h24 h25 => by rw [hgu_eq]; exact hu.gu_other i hi h2 h3 h24 h25
-      cone := sweepConeOk_congr hu.cone hsc hcv1 hws1' (fun _ _ => by rw [hscr1])
-        (by rw [hscr1]; exact hu.cone.inv) (by rw [hscr1])
-      hwm := by dsimp only [SweepHwmOk] at *; rw [hsc, hgu_eq, hscr1]; exact hu.hwm
-      mv_eq := by rw [hsc, hscr1]; exact hu.mv_eq
-      nv_eq := by rw [hsc, hscr1]; exact hu.nv_eq
-      neq_eq := by rw [hsc, hscr1]; exact hu.neq_eq
-      eqb_ok := by rw [hws2', hcv1]; exact hu.eqb_ok
-      part_ok := by rw [hsc, hscr1, hmv, hsig']; exact hu.part_ok }
+  have hu' := classesInv_merge_sub hu sweepApplyCoreArrs_sub_sweepClasses hfr1 hcv1
+    (hfuel1 ▸ Nat.le_refl _) hb1 (hcore1.toDenseInvW hlm') hlens1 hout1
+    (hout1 .work_stk1 (by decide)) (hout1 .work_stk2 (by decide)) hsig'
+    (hout1 .repr (by decide)) (by rw [har', hfr1.arena_len])
+    (fun _ _ _ _ _ _ => by rw [hgu_eq]) (fun _ _ => by rw [hscr1])
   exact hk ok h' vs_sub m' hu' hfail hsucc hscr1 hsig' (by
     fcarve for sweepApplyCoreArrs
     rw [arrSet_congr_hdr_vals (as := sweepClassesArrs.filter (· ∉ sweepApplyCoreArrs))
-      hcfg fun a ha => hout1 a (by simpa using (List.mem_filter.mp ha).2)]
+      hfr1.hdr.cfg fun a ha => hout1 a (by simpa using (List.mem_filter.mp ha).2)]
     framecalc)
 
 public theorem classes_addBinRaw_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -777,8 +810,7 @@ public theorem classes_addBinRaw_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     hu.dense.cur_level_zero⟩
   have hb1 : SweepHdrBounds h' :=
     { dense := { hu.bounds.dense with wlen_le := hab.ok.wlen_le }
-      scratch_cap_lt := hu.bounds.scratch_cap_lt
-      tmp_len_le := hu.bounds.tmp_len_le
+      scratch_cap_lt := hu.bounds.scratch_cap_lt, tmp_len_le := hu.bounds.tmp_len_le
       min_clr_len_le := hu.bounds.min_clr_len_le }
   have hval : vs_sub.values = vs.values := hab.unowned_eq .values (by decide)
   have hlvl : vs_sub.level = vs.level := hab.unowned_eq .level (by decide)
@@ -787,9 +819,9 @@ public theorem classes_addBinRaw_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
   have htp : vs_sub.trail_pos = vs.trail_pos := hab.unowned_eq .trail_pos (by decide)
   have hft : vs_sub.frame_trail = vs.frame_trail := hab.unowned_eq .frame_trail (by decide)
   have har : vs_sub.arena = vs.arena := hab.unowned_eq .arena (by decide)
-  have hlm0 : vs_sub.lit_mark = vs.lit_mark := hab.unowned_eq .lit_mark (by decide)
   have hlm : ∀ l < 2 * h'.max_vars.toNat, vs_sub.lit_mark[l]?.getD 0#8 = 0#8 := by
-    rw [hlm0]; exact hu.dense.lit_marks_clear
+    rw [show vs_sub.lit_mark = vs.lit_mark from hab.unowned_eq .lit_mark (by decide)]
+    exact hu.dense.lit_marks_clear
   have hws1 : vs_sub.work_stk1 = vs.work_stk1 := hab.unowned_eq .work_stk1 (by decide)
   have hws2 : vs_sub.work_stk2 = vs.work_stk2 := hab.unowned_eq .work_stk2 (by decide)
   have hrep : vs_sub.repr = vs.repr := hab.unowned_eq .repr (by decide)
@@ -820,25 +852,9 @@ public theorem classes_addBinRaw_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
         (har ▸ w.arena) hwat' (har ▸ w.srch_ok)
       cur_level_zero := hu.dense.cur_level_zero, lit_marks_clear := hlm
       arena_nodup := har ▸ hu.dense.arena_nodup, dense_nz := hu.dense.dense_nz }
-  have hgu_eq : ∀ i < 64, i ≠ 2 → i ≠ 3 → i ≠ 24 → i ≠ 25 →
-      vs_sub.glue_used[i]? = vs₀.glue_used[i]? := fun i hi h2 h3 h24 h25 =>
-    (hab.gu_other i hi h24 h25).trans (hu.gu_other i hi h2 h3 h24 h25)
-  have h33 : vs_sub.glue_used[swpGuHwm]? = vs.glue_used[swpGuHwm]? :=
-    hab.gu_other 33 (by decide) (by decide) (by decide)
-  have hu' : ClassesStateInv F0 F_cur h₀ hp nv vs₀ h' vs_sub part_n neq :=
-    { fr := hu.fr.trans hfr1, cv := hu.cv, fuel := hu.fuel, bounds := hb1
-      khdr := sweepKittenHdr_of_frame hu.khdr hb1 hcfg, dense := hd'
-      lens := arrLensOk_merge hcfg hu.lens hab.ok.arr_lens hab.unowned_eq
-      out := fun a ha => (hab.unowned_eq a fun hm => ha (addBinRawArrs_sub_sweepClasses hm)).trans
-        (hu.out a ha)
-      ws1 := hws1.trans hu.ws1, refs := by rw [har]; exact hu.refs
-      repr_ok := by rw [hrep]; exact hu.repr_ok, gu_other := hgu_eq
-      cone := sweepConeOk_congr hu.cone rfl rfl hws1 (fun _ _ => by rw [hscr])
-        (by rw [hscr]; exact hu.cone.inv) (by rw [hscr])
-      hwm := by dsimp only [SweepHwmOk] at *; rw [h33, hscr]; exact hu.hwm
-      mv_eq := by rw [hscr]; exact hu.mv_eq, nv_eq := by rw [hscr]; exact hu.nv_eq
-      neq_eq := by rw [hscr]; exact hu.neq_eq, eqb_ok := by rw [hws2]; exact hu.eqb_ok
-      part_ok := by rw [hscr, hsig]; exact hu.part_ok }
+  have hu' := classesInv_merge_sub hu addBinRawArrs_sub_sweepClasses hfr1 rfl (Nat.le_refl _)
+    hb1 hd' hab.ok.arr_lens hab.unowned_eq hws1 hws2 hsig hrep (by rw [har]; rfl)
+    (fun i hi _ _ h24 h25 => hab.gu_other i hi h24 h25) (fun _ _ => by rw [hscr])
   exact hk r h' vs_sub m' hu' hab.ret hab.on_2 rfl hscr hsig (by
     fcarve for addBinRawArrs
     rw [arrSet_congr_hdr_vals (as := sweepClassesArrs.filter (· ∉ addBinRawArrs))
@@ -867,40 +883,14 @@ public theorem classes_subLit_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     arrLensOk_subset sweepElsArArrs_sub_sweepClasses hu.lens, hl, hrl, hne, heq, by framecalc,
     fun ok h' vs_sub m' hfr1 hcv1 hfuel1 hb1 hd1 hlens1 hout1 hrep1 _ hscr1 hgu1 hrefs1
       hfail hm' => ?_⟩
-  have hcfg : h.CfgEq h' := hfr1.hdr.cfg
-  have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hcfg
-  have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
-  have hks_eq : kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs_sub.scratch_buf =
-      kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf :=
-    classes_kittenState_drop_eq hscr1
-  have hws1 : vs_sub.work_stk1 = vs.work_stk1 := hout1 .work_stk1 (by decide)
-  have hws2 : vs_sub.work_stk2 = vs.work_stk2 := hout1 .work_stk2 (by decide)
-  have hsig : vs_sub.sim_sig = vs.sim_sig := hout1 .sim_sig (by decide)
-  have h33 : vs_sub.glue_used[swpGuHwm]? = vs.glue_used[swpGuHwm]? :=
-    hgu1 swpGuHwm (by decide) (by decide) (by decide)
-  have hu' : ClassesStateInv F0 F_cur h₀ hp nv vs₀ h' vs_sub part_n neq :=
-    { fr := hu.fr.trans hfr1, cv := hcv1.trans hu.cv
-      fuel := Nat.le_trans (hfuel1 ▸ Nat.le_refl _) hu.fuel
-      bounds := hb1, khdr := sweepKittenHdr_of_frame hu.khdr hb1 hcfg, dense := hd1
-      lens := arrLensOk_merge hcfg hu.lens hlens1 hout1
-      out := fun a ha => (hout1 a fun hm => ha (sweepElsArArrs_sub_sweepClasses hm)).trans
-        (hu.out a ha)
-      ws1 := hws1.trans hu.ws1, refs := hrefs1.trans hu.refs
-      repr_ok := by rw [hrep1, hcv1]; exact hu.repr_ok
-      gu_other := fun i hi h2 h3 h24 h25 =>
-        (hgu1 i hi h24 h25).trans (hu.gu_other i hi h2 h3 h24 h25)
-      cone := sweepConeOk_congr_ge1280 hu.cone hsc hcv1 hws1 hscr1
-        (by rw [hks_eq]; exact hu.cone.inv) (by rw [hks_eq])
-      hwm := by dsimp only [SweepHwmOk] at *; rw [hsc, h33, hks_eq]; exact hu.hwm
-      mv_eq := by rw [hsc, hks_eq]; exact hu.mv_eq
-      nv_eq := by rw [hsc, hks_eq]; exact hu.nv_eq
-      neq_eq := by rw [hsc, hks_eq]; exact hu.neq_eq
-      eqb_ok := by rw [hws2, hcv1]; exact hu.eqb_ok
-      part_ok := by rw [hsc, hks_eq, hmv, hsig]; exact hu.part_ok }
+  have hu' := classesInv_merge_sub hu sweepElsArArrs_sub_sweepClasses hfr1 hcv1
+    (hfuel1 ▸ Nat.le_refl _) hb1 hd1 hlens1 hout1 (hout1 .work_stk1 (by decide))
+    (hout1 .work_stk2 (by decide)) (hout1 .sim_sig (by decide)) hrep1 hrefs1
+    (fun i hi _ _ h24 h25 => hgu1 i hi h24 h25) hscr1
   exact hk ok h' vs_sub m' hu' hfail (by
     fcarve for sweepElsArArrs
     rw [arrSet_congr_hdr_vals (as := sweepClassesArrs.filter (· ∉ sweepElsArArrs))
-      hcfg fun a ha => hout1 a (by simpa using (List.mem_filter.mp ha).2)]
+      hfr1.hdr.cfg fun a ha => hout1 a (by simpa using (List.mem_filter.mp ha).2)]
     framecalc)
 
 public structure ClassesPtrs (h₀ h : FullHdr) (vs₀ : ArrVals)
@@ -930,14 +920,14 @@ public theorem classes_k6Base_lt {h : FullHdr} (hscr_ge : kittenMinScr ≤ h.scr
       (kittenLayoutOfCap h.scratch_cap.toNat).scrLen ∧
     (kittenLayoutOfCap h.scratch_cap.toNat).scrLen = h.scratch_cap.toNat ∧
     (kittenLayoutOfCap h.scratch_cap.toNat).k6Base + 32 < 2 ^ 32 := by
-  have hL : (kittenLayoutOfCap h.scratch_cap.toNat).Valid :=
-    kittenLayoutOfCap_valid hscr_ge hcap_lt
   have hscr : (kittenLayoutOfCap h.scratch_cap.toNat).scrLen = h.scratch_cap.toNat :=
     kittenLayoutOfCap_scrLen hscr_ge
-  have hk := hL.2.2.1
-  unfold dimacsBound at hcap_lt
-  unfold KittenLayout.scrLen KittenLayout.k6Fixed at *
-  omega
+  have hkb : (kittenLayoutOfCap h.scratch_cap.toNat).k6Base + 32 ≤
+      (kittenLayoutOfCap h.scratch_cap.toNat).scrLen :=
+    Nat.le_trans (Nat.add_le_add_left (Nat.le_add_right 32 _) _) (Nat.le_add_right _ _)
+  have hlt : (kittenLayoutOfCap h.scratch_cap.toNat).scrLen < 2 ^ 32 := by
+    rw [hscr]; exact Nat.lt_trans hcap_lt (by decide)
+  exact ⟨hkb, hscr, Nat.lt_of_le_of_lt hkb hlt⟩
 
 public theorem classes_k_ptrs_ofNat {h₀ h : FullHdr} {vs₀ vs : ArrVals}
     {k assump k_ext : BitVec 64}
@@ -950,35 +940,41 @@ public theorem classes_k_ptrs_ofNat {h₀ h : FullHdr} {vs₀ vs : ArrVals}
     k_ext = h.scratch_buf + BitVec.ofNat 64 (4 * (1280 + L.maxV)) := by
   intro L
   obtain ⟨hkb_le, hscr_L, hkb32⟩ := classes_k6Base_lt hscr_ge hcap_lt
-  have hk6_def : L.k6Base = 1280 + 2 * L.maxV := rfl
-  refine ⟨by dsimp only [L] at *; omega, ?_, ?_⟩
-  · rw [hpt.k_eq]; dsimp only [L] at hkb32 ⊢; c0_grind
-  · rw [hpt.kext_eq]; dsimp only [L] at hkb32 hk6_def ⊢; c0_grind
+  have hk_lt32 : L.k6Base < 2 ^ 32 := Nat.lt_of_le_of_lt (Nat.le_add_right _ 32) hkb32
+  have hkext_le : 1280 + L.maxV ≤ L.k6Base := by
+    unfold KittenLayout.k6Base; rw [Nat.two_mul, ← Nat.add_assoc]; exact Nat.le_add_right _ _
+  exact ⟨hscr_len.symm ▸ hscr_L ▸
+      Nat.le_trans (Nat.add_le_add_left (by decide : 25 ≤ 32) _) hkb_le,
+    hpt.k_eq.trans (sweep_addr_u32 _ _ (Common.bv32_ofNat_toNat hk_lt32)),
+    hpt.kext_eq.trans (sweep_addr_u32 _ _
+      (Common.bv32_ofNat_toNat (Nat.lt_of_le_of_lt hkext_le hk_lt32)))⟩
 
 public theorem classes_ks_hdr_words {L : KittenLayout} {scr : List (BitVec 32)}
-    (hL : L.Valid) (hlen : scr.length = L.scrLen) :
+    (_hL : L.Valid) (hlen : scr.length = L.scrLen) :
     let ks := kittenStateOfScratch L scr
     scr[L.k6Base + 11]? = some ks.ticks ∧ scr[L.k6Base + 14]? = some ks.acap ∧
     scr[L.k6Base + 18]? = some ks.status ∧ scr[L.k6Base + 21]? = some ks.max_v ∧
     scr[L.k6Base + 24]? = some ks.neq := by
-  have h25 : 25 ≤ (scr.drop L.k6Base).length := by
-    rw [List.length_drop, hlen]; have := hL.2.2.1; unfold KittenLayout.scrLen KittenLayout.k6Fixed
-    omega
-  have hg : ∀ j < 25, scr[L.k6Base + j]? = some ((scr.drop L.k6Base)[j]?.getD 0#32) := by
-    intro j hj
-    have hlt : L.k6Base + j < scr.length := by
-      rw [hlen]; have := hL.2.2.1; unfold KittenLayout.scrLen KittenLayout.k6Fixed; omega
-    rw [← List.getElem?_drop, List.getElem?_eq_getElem (by omega), Option.getD_some]
-  refine ⟨hg 11 (by decide), hg 14 (by decide), hg 18 (by decide), hg 21 (by decide),
+  have h32 : 32 ≤ (scr.drop L.k6Base).length := by
+    rw [List.length_drop, hlen, KittenLayout.scrLen, KittenLayout.k6Fixed,
+      Nat.add_assoc L.k6Base, Nat.add_sub_cancel_left, Nat.add_assoc]
+    exact Nat.le_add_right 32 _
+  have hg : ∀ j < 25, scr[L.k6Base + j]? = some ((scr.drop L.k6Base)[j]?.getD 0#32) :=
+    fun j hj => by
+      rw [← List.getElem?_drop,
+        List.getElem?_eq_getElem (Nat.lt_of_lt_of_le (Nat.lt_trans hj (by decide)) h32),
+        Option.getD_some]
+  exact ⟨hg 11 (by decide), hg 14 (by decide), hg 18 (by decide), hg 21 (by decide),
     hg 24 (by decide)⟩
 
 public theorem sweepPartU32Ok_prefix_eq {ks_nv max_vars dst : Nat} {p1 p2 : List (BitVec 32)}
     (hp1 : SweepPartU32Ok ks_nv max_vars dst p1) (hpre : ∀ i < dst, p2[i]? = p1[i]?) :
     SweepPartU32Ok ks_nv max_vars dst p2 :=
   ⟨hp1.1, fun i hi => by rw [hpre i hi]; exact hp1.2.1 i hi,
-    fun hgt => by rw [hpre (dst - 1) (by omega)]; exact hp1.2.2.1 hgt,
+    fun hgt => by rw [hpre (dst - 1) (Nat.sub_lt hgt Nat.zero_lt_one)]; exact hp1.2.2.1 hgt,
     fun hgt i hi => by
-      rw [hpre i hi, hpre (i - 1) (by omega), hpre (i - 2) (by omega)]
+      rw [hpre i hi, hpre (i - 1) (Nat.lt_of_le_of_lt (Nat.sub_le i 1) hi),
+        hpre (i - 2) (Nat.lt_of_le_of_lt (Nat.sub_le i 2) hi)]
       exact hp1.2.2.2.1 hgt i hi,
     fun i hi j hj => by rw [hpre i hi, hpre j hj]; exact hp1.2.2.2.2 i hi j hj⟩
 
@@ -1021,11 +1017,13 @@ public theorem classes_part_upd_inv {F0 F_cur h₀ hp nv vs₀ h vs part_n dst n
     (Eq (h.At hp) ⋆ ArrSet h sweepClassesArrs (vs.set .sim_sig sig') ⋆ R) m := by
   intro sig'
   have hmv := hu.bounds.dense.max_vars_lt
-  have hpeq : part_u32'.length % 2 = 0 := by rw [hlen]; omega
+  have hpeq : part_u32'.length % 2 = 0 := by rw [hlen]; exact Nat.mul_mod_right 2 _
   have hp_fit : 4 * part_u32'.length ≤ 2 ^ 64 := by
-    rw [hlen]; have := hmv; unfold dimacsBound at this; omega
+    rw [hlen]
+    exact Nat.le_of_lt (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left
+      (Nat.mul_lt_mul_of_pos_left hmv Nat.zero_lt_two) (by decide)) (by decide))
   have hsig_len : sig'.length = h.max_vars.toNat := by
-    dsimp only [sig']; rw [swpPackU32List_length, hlen]; omega
+    dsimp only [sig']; rw [swpPackU32List_length, hlen, Nat.mul_div_right _ Nat.zero_lt_two]
   have hu' := classesInv_set_sig hu hsig_len (sweepPartStackOk_of_u32 hpeq hp_ok)
   refine ⟨hu', ?_⟩
   rw [sweepClasses_carve_sig h (vs.set .sim_sig sig'),
@@ -1037,9 +1035,7 @@ public theorem classes_part_upd_inv {F0 F_cur h₀ hp nv vs₀ h vs part_n dst n
 
 public theorem classes_xor1_lt {x : BitVec 32} {n : Nat} (hx : x.toNat < 2 * n) :
     (x ^^^ 1#32).toNat < 2 * n := by
-  have hdiv : x.toNat = 2 * (x.toNat / 2) + x.toNat % 2 := (Nat.div_add_mod _ _).symm
-  rw [bv32_lit_xor1, hdiv, nat_xor1_lit2 (x.toNat / 2) (x.toNat % 2) (Nat.mod_lt _ (by decide))]
-  omega
+  rw [Common.bv32_xor1_toNat]; exact Common.nat_xor1_lt hx
 
 public theorem classes_assump_bounds {h₀ h : FullHdr} {vs₀ vs : ArrVals}
     {k assump k_ext : BitVec 64}
@@ -1064,23 +1060,28 @@ public theorem classes_assump_bounds {h₀ h : FullHdr} {vs₀ vs : ArrVals}
     (kittenStateOfScratch L vs.scratch_buf).max_v.toNat
   have hE_le : E.effV ≤ L.maxV := by
     rw [← kittenSubOf_cap L (kittenStateOfScratch L vs.scratch_buf).max_v.toNat]; exact hE.2.2.1
-  have hLscr_eq : L.k6Base + (32 + 40 * L.maxV) ≤ L.scrLen := by
-    unfold KittenLayout.scrLen KittenLayout.k6Fixed; omega
-  have hL1 : 512 ≤ L.maxV := hL.1
-  have ho_le : E.oAssump + 1 < 32 + 40 * L.maxV := by unfold KittenSub.oAssump; omega
+  have ho_le : E.oAssump + 1 < L.k6Fixed := by
+    unfold KittenSub.oAssump KittenLayout.k6Fixed
+    rw [Nat.add_assoc 32]
+    refine Nat.add_lt_add_left (Nat.lt_of_le_of_lt
+      (Nat.add_le_add_right (Nat.mul_le_mul_left 9 hE_le) 1)
+      (Nat.lt_of_lt_of_le (m := 9 * L.maxV + L.maxV) ?_ ?_)) 32
+    · exact Nat.add_lt_add_left (Nat.lt_of_lt_of_le (by decide : 1 < 512) hL.1) (9 * L.maxV)
+    · rw [show 9 * L.maxV + L.maxV = 10 * L.maxV by
+        rw [show (10 : Nat) = 9 + 1 from rfl, Nat.add_mul, Nat.one_mul]]
+      exact Nat.mul_le_mul_right L.maxV (by decide)
   have hla1 : L.k6Base + E.oAssump + 1 < vs.scratch_buf.length := by
-    rw [hscr_len, ← hL_scr]; omega
+    rw [hscr_len, ← hL_scr, Nat.add_assoc]
+    exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left ho_le L.k6Base) (Nat.le_add_right _ L.acap)
   obtain ⟨hkb25, hk_eq, hkext_eq⟩ := classes_k_ptrs_ofNat hscr_ge hcap_lt hscr_len hpt
   have hass_eq : assump = h.scratch_buf + BitVec.ofNat 64 (4 * (L.k6Base + E.oAssump)) := by
-    have h1 := hpt.assump_eq
     have hE_eq : (kittenSubOf L
         (kittenStateOfScratch (kittenLayoutOfCap h₀.scratch_cap.toNat)
           vs₀.scratch_buf).max_v.toNat).oAssump = E.oAssump := by
       dsimp only [E, L]; rw [hmv_eq, hsc0]
-    rw [hE_eq] at h1; rw [h1]
-    have : L.k6Base + E.oAssump < 2 ^ 30 := by
-      rw [hscr_len] at hla1; unfold dimacsBound at hcap_lt; omega
-    c0_grind
+    have ha32 : L.k6Base + E.oAssump < 2 ^ 32 := Nat.lt_trans
+      (Nat.lt_of_le_of_lt (Nat.le_succ _) (hscr_len ▸ hla1)) (Nat.lt_trans hcap_lt (by decide))
+    rw [hpt.assump_eq, hE_eq]; exact sweep_addr_u32 _ _ (Common.bv32_ofNat_toNat ha32)
   exact ⟨hkb25, hla1, hk_eq, hass_eq, hkext_eq⟩
 
 public theorem classes_prep_solve2_inv {F0 F_cur h₀ hp nv vs₀ h vs part_n neq}
@@ -1108,24 +1109,27 @@ public theorem classes_gl_eq (gv l : BitVec 32) (hgv : gv.toNat < 2 ^ 30) :
     (gv <<< 1#32) ||| (l &&& 1#32) = BitVec.ofNat 32 (2 * gv.toNat + l.toNat % 2) := by
   have hand : (l &&& 1#32).toNat = l.toNat % 2 := by
     rw [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.and_one_is_mod]
-  have hlt : 2 * gv.toNat + l.toNat % 2 < 2 ^ 32 := by omega
+  have hm := Nat.mod_lt l.toNat Nat.zero_lt_two
+  have hlt : 2 * gv.toNat + l.toNat % 2 < 2 ^ 32 :=
+    Nat.lt_trans (sweep_2mul_lt_of_lt hgv _ hm) (by decide)
   apply BitVec.eq_of_toNat_eq
-  rw [bv32_shl1_or_bit gv _ hgv (by rw [hand]; omega), hand, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt hlt]
+  rw [bv32_shl1_or_bit gv _ hgv (hand ▸ hm), hand, Common.bv32_ofNat_toNat hlt]
 
 public theorem classes_go_xor1_eq (gv_o other : BitVec 32) (hgv : gv_o.toNat < 2 ^ 30) :
     2 * gv_o.toNat + (other.toNat ^^^ 1) % 2 =
       ((BitVec.ofNat 32 (2 * gv_o.toNat + other.toNat % 2)) ^^^ 1#32).toNat := by
-  have hm := Nat.mod_lt other.toNat (by decide : 0 < 2)
+  have hm := Nat.mod_lt other.toNat Nat.zero_lt_two
   have hx := nat_xor1_lit2 (other.toNat / 2) (other.toNat % 2) hm
-  rw [show 2 * (other.toNat / 2) + other.toNat % 2 = other.toNat by omega] at hx
-  have hgo := nat_xor1_lit2 gv_o.toNat (other.toNat % 2) hm
-  have hlt : 2 * gv_o.toNat + other.toNat % 2 < 2 ^ 32 := by omega
-  rw [bv32_lit_xor1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt, hgo, hx]; omega
+  rw [Nat.div_add_mod other.toNat 2] at hx
+  have hlt : 2 * gv_o.toNat + other.toNat % 2 < 2 ^ 32 :=
+    Nat.lt_trans (sweep_2mul_lt_of_lt hgv _ hm) (by decide)
+  have hsub_lt : 1 - other.toNat % 2 < 2 := Nat.lt_of_le_of_lt (Nat.sub_le 1 _) (by decide)
+  rw [bv32_lit_xor1, Common.bv32_ofNat_toNat hlt, nat_xor1_lit2 gv_o.toNat _ hm, hx,
+    Nat.add_comm (2 * (other.toNat / 2)), Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hsub_lt]
 
 public theorem classes_sweepKExt_get {L : KittenLayout} {scr : List (BitVec 32)} {i : Nat}
-    (hi : i < L.maxV) : (sweepKExt L scr)[i]? = scr[1280 + L.maxV + i]? := by
-  unfold sweepKExt; rw [List.getElem?_take, ite_eq_left hi, List.getElem?_drop]
+    (hi : i < L.maxV) : (sweepKExt L scr)[i]? = scr[1280 + L.maxV + i]? :=
+  sweepKExt_getElem? hi
 
 public theorem classes_acap_eq_of_mv {L : KittenLayout} {P1 P2 : (Nat → Bool) → Prop}
     {scr1 scr2 : List (BitVec 32)}
@@ -1138,15 +1142,8 @@ public theorem classes_acap_eq_of_mv {L : KittenLayout} {P1 P2 : (Nat → Bool) 
 public theorem classes_part_m3_m2_lt {ks_nv max_vars part_n : Nat} {part : List (BitVec 32)}
     (hp : SweepPartU32Ok ks_nv max_vars part_n part) (hpart3 : 3 ≤ part_n) :
     (part[part_n - 3]?.getD 0#32).toNat < 2 * ks_nv ∧
-    (part[part_n - 2]?.getD 0#32).toNat < 2 * ks_nv := by
-  have hlast := hp.2.2.1 (by omega)
-  have hmem := hp.2.2.2.1 (by omega) (part_n - 1) (by omega) hlast
-  have hne3 : part[part_n - 3]?.getD 0#32 ≠ 0xFFFFFFFF#32 := by
-    simpa [show part_n - 1 - 2 = part_n - 3 by omega] using hmem.2.2
-  have hne2 : part[part_n - 2]?.getD 0#32 ≠ 0xFFFFFFFF#32 := by
-    simpa [show part_n - 1 - 1 = part_n - 2 by omega] using hmem.2.1
-  exact ⟨(hp.2.1 (part_n - 3) (by omega)).elim (absurd · hne3) id,
-    (hp.2.1 (part_n - 2) (by omega)).elim (absurd · hne2) id⟩
+    (part[part_n - 2]?.getD 0#32).toNat < 2 * ks_nv :=
+  let h := part_m3_m2_props hp hpart3; ⟨h.2.2.1, h.2.2.2.1⟩
 
 /-! ## Shared Inline Core-Filter WP Proof (`D4a`) -/
 
@@ -1169,7 +1166,6 @@ private c0_subexpr_slice! swFilterCoreSlice from swFilterCoreSub at []
   cut [k_in at [to_jnz, jnzT, to_group, body 0, to_jnz, jnzT, to_group, entry, to_jnz, jnzT,
     to_group, entry]]
 
-set_option maxRecDepth 8192 in
 private theorem swFilterCoreSub_decomp (hp pK pExt : Val i64) (c_cnt c_off : Val i32)
     (Jdone : Tup Cont [[]]) :
     swFilterCoreSub hp pK pExt c_cnt c_off Jdone =
@@ -1186,55 +1182,35 @@ private theorem swf_gl_step {L : KittenLayout} {scr k_ext_sl : List (BitVec 32)}
     (hil : il.toNat < 2 * nv) :
     let ki := (il >>> (1#32 : BitVec 32)).toNat
     have hki : ki < k_ext_sl.length := by
-      dsimp only [ki]; rw [hkext_len]
-      have : (il >>> (1#32 : BitVec 32)).toNat = il.toNat / 2 := by
-        show (il >>> (1 : Nat)).toNat = _; rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-      omega
+      dsimp only [ki]; rw [hkext_len, Common.bv32_lshr1_toNat]
+      exact Nat.lt_of_lt_of_le (sweep_div2_lt hil) hnv
     let gl := (k_ext_sl[ki]'hki <<< (1#32 : BitVec 32)) ||| (il &&& 1#32)
     gl.toNat < 2 * mv := by
   intro ki hki gl
-  have hki_eq : ki = il.toNat / 2 := by
-    show (il >>> (1 : Nat)).toNat = _; rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  have hd_nv : il.toNat / 2 < nv := sweep_div2_lt hil
   have hgv_eq : k_ext_sl[ki]'hki = scr[1280 + L.maxV + il.toNat / 2]?.getD 0#32 := by
-    rw [← hkext_get (il.toNat / 2) (by omega), ← hki_eq,
+    rw [← hkext_get (il.toNat / 2) (Nat.lt_of_lt_of_le hd_nv hnv), ← Common.bv32_lshr1_toNat il,
       List.getElem?_eq_getElem hki, Option.getD_some]
-  have hgv_lt : (k_ext_sl[ki]'hki).toNat < cv := by
-    rw [hgv_eq]; exact hkext_lt (il.toNat / 2) (by omega)
-  have hgl_nat : gl.toNat = 2 * (k_ext_sl[ki]'hki).toNat + il.toNat % 2 := by
-    dsimp only [gl]
-    have hgv_30 : (k_ext_sl[ki]'hki).toNat < 2 ^ 30 := by omega
-    have hsh0 : (k_ext_sl[ki]'hki <<< (1#32 : BitVec 32)) = k_ext_sl[ki]'hki <<< (1 : Nat) := rfl
-    rw [hsh0]
-    generalize k_ext_sl[ki]'hki = gv at hgv_30
-    have hbit : (il &&& 1#32) = 0#32 ∨ (il &&& 1#32) = 1#32 := by grind
-    have hmod : (il &&& 1#32).toNat = il.toNat % 2 := by grind
-    rcases hbit with hb | hb
-    · rw [hb] at hmod ⊢; grind
-    · rw [hb] at hmod ⊢
-      have h1 : (gv <<< (1 : Nat) ||| 1#32).toNat = (gv <<< (1 : Nat)).toNat + 1 := by
-        rw [BitVec.toNat_or, BitVec.toNat_shiftLeft]
-        have h2 : (gv.toNat <<< 1) % 2 ^ 32 = 2 * gv.toNat := by
-          rw [Nat.shiftLeft_eq, Nat.pow_one]; omega
-        rw [h2]; change (2 * gv.toNat ||| 1) = 2 * gv.toNat + 1
-        apply Nat.eq_of_testBit_eq; intro k
-        rw [Nat.testBit_or]
-        cases k with
-        | zero => simp
-        | succ k =>
-          have hd : (2 * gv.toNat + 1) / 2 = gv.toNat := by omega
-          have hd2 : (2 * gv.toNat) / 2 = gv.toNat := by omega
-          simp [Nat.testBit_succ, hd, hd2]
-      rw [h1, ← hmod]; grind
-  omega
+  have hgv_mv : (k_ext_sl[ki]'hki).toNat < mv :=
+    Nat.lt_of_lt_of_le (hgv_eq ▸ hkext_lt (il.toNat / 2) hd_nv) hcv
+  have hlt : 2 * (k_ext_sl[ki]'hki).toNat + il.toNat % 2 < 2 * mv :=
+    sweep_2mul_lt_of_lt hgv_mv _ (Nat.mod_lt _ Nat.zero_lt_two)
+  dsimp only [gl]
+  rw [classes_gl_eq _ il (Nat.lt_trans hgv_mv hmv30),
+    Common.bv32_ofNat_toNat (Nat.lt_trans hlt
+      (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hmv30 Nat.zero_lt_two) (by decide)))]
+  exact hlt
 
 private theorem swf_il_mem_lits {ks : KittenState} {cid off_nat j : Nat}
     (hoff : off_nat = kittenClauseOff ks cid) (hj : j < kittenClauseSize ks cid)
     (har : off_nat + j < ks.arena.length) :
     (ks.arena[off_nat + j]'har).toNat ∈ kittenClauseLits ks cid := by
   unfold kittenClauseLits; rw [List.mem_map]
-  refine ⟨ks.arena[off_nat + j]'har, ?_, rfl⟩
-  rw [List.mem_take_iff_getElem]
-  exact ⟨j, by rw [List.length_drop]; omega, by simp [List.getElem_drop, hoff]⟩
+  refine ⟨ks.arena[off_nat + j]'har, List.mem_take_iff_getElem.mpr ?_, rfl⟩
+  exact ⟨j, by
+    rw [List.length_drop, ← hoff]
+    exact Nat.lt_min.mpr ⟨hj, Nat.lt_sub_of_add_lt (Nat.add_comm off_nat j ▸ har)⟩,
+    by simp [List.getElem_drop, hoff]⟩
 
 private theorem swf_split_core_mem {H0 V0 Kp Kx Hd Co Cs Ar Cr R0 : Mem 64 → Prop} {m : Mem 64}
     (hm : (H0 ⋆ ((Kp ⋆ Kx) ⋆ (Hd ⋆ Co ⋆ Cs ⋆ Ar ⋆ Cr)) ⋆ V0 ⋆ R0) m) :
@@ -1294,36 +1270,41 @@ private theorem swf_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       fsteps_nogrp
       · ftactic =>
           have hfj_lt : fj.toNat < sz32.toNat := by assumption
+          have hacap32 : E.acap < 2 ^ 32 := Nat.lt_trans hE_acap_lt (by decide)
+          have hoffj_al : off32.toNat + fj.toNat < ks.alen.toNat :=
+            Nat.lt_of_lt_of_le (Nat.add_lt_add_left hfj_lt _) hwf1
+          have hoffj_cap : off32.toNat + fj.toNat < E.acap := Nat.lt_of_lt_of_le hoffj_al hal_le
           have hoffj_eq : (off32 + fj).toNat = off32.toNat + fj.toNat :=
-            Common.bv32_add_toNat (by unfold dimacsBound at hE_acap_lt; omega)
-          have hoffj_al : off32.toNat + fj.toNat < ks.alen.toNat := by omega
-          have hoffj_ar : off32.toNat + fj.toNat < ar.length := by rw [har_len]; omega
-          have hoffj_lt : (off32 + fj).toNat < ar.length := by rw [hoffj_eq]; exact hoffj_ar
+            Common.bv32_add_toNat (Nat.lt_trans hoffj_cap hacap32)
+          have hoffj_ar : off32.toNat + fj.toNat < ar.length := har_len.symm ▸ hoffj_cap
+          have hoffj_ks : off32.toNat + fj.toNat < ks.arena.length := harena_len.symm ▸ hoffj_cap
+          have hoffj_lt : (off32 + fj).toNat < ar.length := hoffj_eq ▸ hoffj_ar
           have hoffj_64 := Lib.KissatBvKit.bv32_zext64_lt hoffj_lt
           have har_eq_ks : ar[off32.toNat + fj.toNat]'hoffj_ar =
-              ks.arena[off32.toNat + fj.toNat]'(by rw [harena_len]; omega) := by
+              ks.arena[off32.toNat + fj.toNat]'hoffj_ks := by
             have h := har_old _ hoffj_al
-            rw [List.getElem?_eq_getElem hoffj_ar,
-              List.getElem?_eq_getElem (by rw [harena_len]; omega), Option.some.injEq] at h
+            rw [List.getElem?_eq_getElem hoffj_ar, List.getElem?_eq_getElem hoffj_ks,
+              Option.some.injEq] at h
             exact h
           have hil_lt : (ar[off32.toNat + fj.toNat]'hoffj_ar).toNat < 2 * ks.nv.toNat := by
             rw [har_eq_ks]
-            exact hwf.2.1 _ (swf_il_mem_lits hoff_eq (by rw [← hcsz_eq]; exact hfj_lt)
-              (by rw [harena_len]; omega))
+            exact hwf.2.1 _ (swf_il_mem_lits hoff_eq (hcsz_eq ▸ hfj_lt) hoffj_ks)
           have hki_inb :
               ((ar[off32.toNat + fj.toNat]'hoffj_ar) >>> (1 : Nat)).toNat < k_ext_sl.length := by
-            rw [hkext_len]; exact Lib.KissatBvKit.bv32_shr1_nat_lt (by omega)
+            rw [hkext_len]
+            exact Lib.KissatBvKit.bv32_shr1_nat_lt
+              (Nat.lt_of_lt_of_le hil_lt (Nat.mul_le_mul_left 2 hknv_le))
           have hki_64 := Lib.KissatBvKit.bv32_zext64_lt hki_inb
           have hgl_mv := swf_gl_step hknv_le hcv_le hmv_30 hkext_len hkext_get hkext_lt hil_lt
           have hgl_inb :
               ((k_ext_sl[((ar[off32.toNat + fj.toNat]'hoffj_ar) >>> (1#32 : BitVec 32)).toNat]'
                 hki_inb <<< (1#32 : BitVec 32)) |||
-                ((ar[off32.toNat + fj.toNat]'hoffj_ar) &&& 1#32)).toNat < vals.length := by
-            rw [hval_len]; exact hgl_mv
+                ((ar[off32.toNat + fj.toNat]'hoffj_ar) &&& 1#32)).toNat < vals.length :=
+            hval_len.symm ▸ hgl_mv
           have hgl_64 := Lib.KissatBvKit.bv32_zext64_lt hgl_inb
           have hfj1 : (fj + 1).toNat = fj.toNat + 1 :=
-            Common.bv32_add_toNat
-                (by change fj.toNat + 1 < 2 ^ 32; unfold dimacsBound at hE_acap_lt; omega)
+            Common.bv32_add_toNat (Nat.lt_of_le_of_lt (Nat.le_trans hfj_lt
+              (Nat.le_trans (Nat.le_add_left _ _) (Nat.le_trans hwf1 hal_le))) hacap32)
           sym =>
             fsteps_nogrp
             · ftactic => exact hJex true nz fj
@@ -1334,8 +1315,8 @@ private theorem swf_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   rw [Blocks.get_here]; subst me
                   sym =>
                     fsteps_nogrp
-                    · ftactic => rw [hfj1]; omega
-                    · ftactic => exact ⟨rfl, by rw [hfj1]; omega⟩
+                    · ftactic => rw [hfj1]; exact sweep_sub_lt_sub (Nat.lt_succ_self _) hfj_lt
+                    · ftactic => exact ⟨rfl, by rw [hfj1]; exact hfj_lt⟩
                 · intro Jnx hJnx
                   sym =>
                     fsteps_nogrp
@@ -1424,15 +1405,13 @@ private theorem swf_core_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · ftactic =>
         have hcnt_pos : 0 < c_cnt.toNat := by assumption
         have halen_le : ks.alen.toNat ≤ c_off.toNat := halen hcnt_pos
+        have hacap32 : E.acap < 2 ^ 32 := Nat.lt_trans hE_acap_lt (by decide)
         have hacap_eq : ks.acap.toNat = E.acap := by
-          rw [hcl.acap_eq, BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt (by unfold dimacsBound at hE_acap_lt; omega)]
-        have hbd_E : c_off.toNat + c_cnt.toNat ≤ E.acap := by rw [← hacap_eq]; exact hbd
-        have h21 : (kittenHdrWords ks)[21]'(by rw [hkh_len]; omega) = E.mv32 := by
-          change ks.max_v = E.mv32; exact hE_mv
-        have h23 : (kittenHdrWords ks)[23]'(by rw [hkh_len]; omega) = E.mc32 := by
-          change ks.max_cl = E.mc32; exact hcl.max_cl_eq
-        have h1 : (kittenHdrWords ks)[1]'(by rw [hkh_len]; omega) = ks.nc := rfl
+          rw [hcl.acap_eq, Common.bv32_ofNat_toNat hacap32]
+        have hbd_E : c_off.toNat + c_cnt.toNat ≤ E.acap := hacap_eq ▸ hbd
+        have h21 : (kittenHdrWords ks)[21]'(hkh_len.symm ▸ (by decide)) = E.mv32 := hE_mv
+        have h23 : (kittenHdrWords ks)[23]'(hkh_len.symm ▸ (by decide)) = E.mc32 := hcl.max_cl_eq
+        have h1 : (kittenHdrWords ks)[1]'(hkh_len.symm ▸ (by decide)) = ks.nc := rfl
         have hknv_le : ks.nv.toNat ≤ L.maxV := Nat.le_trans hcl.nv_le (hE_cap ▸ hE.2.2.1)
         have hnc_le : ks.nc.toNat ≤ E.maxCl := hcl.nc_le
         have hclSz_len : ks.clSz.length = E.maxCl := hsh.clSz_len
@@ -1440,23 +1419,22 @@ private theorem swf_core_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         have harena_len : ks.arena.length = E.acap := hsh.arena_len
         let k_pre := (scr.take L.k6Base).take (1280 + L.maxV)
         let k_ext_sl := (scr.take L.k6Base).drop (1280 + L.maxV)
-        have htake_len : (scr.take L.k6Base).length = L.k6Base := by
-          rw [List.length_take, hscr_L]; unfold KittenLayout.scrLen; omega
-        have hkpre_len : k_pre.length = 1280 + L.maxV := by
-          dsimp only [k_pre]; rw [List.length_take, htake_len]; unfold KittenLayout.k6Base; omega
+        have htake_len : (scr.take L.k6Base).length = L.k6Base :=
+          List.length_take_of_le (hscr_L.symm ▸
+            Nat.le_trans (Nat.le_add_right L.k6Base L.k6Fixed) (Nat.le_add_right _ L.acap))
+        have hkpre_le : 1280 + L.maxV ≤ L.k6Base := by
+          unfold KittenLayout.k6Base; rw [Nat.two_mul, ← Nat.add_assoc]; exact Nat.le_add_right _ _
+        have hkpre_len : k_pre.length = 1280 + L.maxV :=
+          List.length_take_of_le (htake_len.symm ▸ hkpre_le)
         have hkext_len : k_ext_sl.length = L.maxV := by
-          dsimp only [k_ext_sl]; rw [List.length_drop, htake_len]
-          unfold KittenLayout.k6Base; omega
+          dsimp only [k_ext_sl]
+          rw [List.length_drop, htake_len, KittenLayout.k6Base, Nat.two_mul, ← Nat.add_assoc,
+            Nat.add_sub_cancel_left]
         have hkext_get : ∀ ki < L.maxV,
-            k_ext_sl[ki]?.getD 0#32 = scr[1280 + L.maxV + ki]?.getD 0#32 := by
-          intro ki hki; dsimp only [k_ext_sl]
-          have h1' : 1280 + L.maxV + ki < L.k6Base := by unfold KittenLayout.k6Base; omega
-          have h2' : 1280 + L.maxV + ki < scr.length := by
-            rw [hscr_L]; unfold KittenLayout.scrLen; omega
-          have hki_lt_drop : ki < (scr.take L.k6Base).length - (1280 + L.maxV) := by
-            rw [htake_len]; unfold KittenLayout.k6Base; omega
-          rw [List.getElem?_eq_getElem (by rw [List.length_drop]; exact hki_lt_drop),
-            List.getElem_drop, List.getElem_take, List.getElem?_eq_getElem h2']
+            k_ext_sl[ki]?.getD 0#32 = scr[1280 + L.maxV + ki]?.getD 0#32 := fun ki hki => by
+          dsimp only [k_ext_sl]
+          rw [List.getElem?_drop,
+            List.getElem?_take_of_lt (sweep_k6_sub_add_lt hki (Nat.le_refl L.k6Base))]
         have hpre_split : array (t := i32) h.scratch_buf (scr.take L.k6Base) =
             (array (t := i32) h.scratch_buf k_pre ⋆
               array (t := i32) (h.scratch_buf + BitVec.ofNat 64 (4 * (1280 + L.maxV)))
@@ -1512,13 +1490,15 @@ private theorem swf_core_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 fsteps_nogrp
                 · ftactic =>
                     have hfi_lt : fi.toNat < c_cnt.toNat := by assumption
+                    have hpos_cap : c_off.toNat + fi.toNat < E.acap :=
+                      Nat.lt_of_lt_of_le (Nat.add_lt_add_left hfi_lt _) hbd_E
                     have hfi1 : (fi + 1).toNat = fi.toNat + 1 :=
-                      Common.bv32_add_toNat
-                          (by change fi.toNat + 1 < 2 ^ 32; unfold dimacsBound at hE_acap_lt; omega)
+                      Common.bv32_add_toNat (Nat.lt_of_le_of_lt
+                        (Nat.le_trans hfi_lt (Nat.le_trans (Nat.le_add_left _ _) hbd_E)) hacap32)
                     have hpos_eq : (c_off + fi).toNat = c_off.toNat + fi.toNat :=
-                      Common.bv32_add_toNat (by unfold dimacsBound at hE_acap_lt; omega)
+                      Common.bv32_add_toNat (Nat.lt_trans hpos_cap hacap32)
                     have hpos_lt : (c_off + fi).toNat < ar.length := by
-                      rw [har_len, hpos_eq]; omega
+                      rw [har_len, hpos_eq]; exact hpos_cap
                     have hpos_inb64 := Lib.KissatBvKit.bv32_zext64_lt hpos_lt
                     refine wp_join_state (fun _ : Unit => ())
                       (fun _ m1 => ∃ ar1 : List (BitVec 32), ar1.length = E.acap ∧
@@ -1536,8 +1516,9 @@ private theorem swf_core_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       rw [Blocks.get_here]
                       sym =>
                         fsteps_nogrp
-                        · ftactic => rw [hfi1]; omega
-                        · ftactic => exact ⟨by rw [hfi1]; omega, ar1, har1_len, har1_old, hm1⟩
+                        · ftactic => rw [hfi1]; exact sweep_sub_lt_sub (Nat.lt_succ_self _) hfi_lt
+                        · ftactic =>
+                            exact ⟨by rw [hfi1]; exact hfi_lt, ar1, har1_len, har1_old, hm1⟩
                     · intro Jfi hJfi
                       sym =>
                         fsteps_nogrp
@@ -1579,7 +1560,9 @@ private theorem swf_core_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                         rename_i _ par hpar _ hm_st
                                         exact hJfi () _ ⟨par, by rw [hpar]; simp [har_len],
                                           fun i hi => by
-                                            rw [hpar, List.getElem?_set_ne (by omega)]
+                                            rw [hpar, List.getElem?_set_ne (Nat.ne_of_gt
+                                              (Nat.lt_of_lt_of_le hi (Nat.le_trans halen_le
+                                                (Nat.le_add_right _ _))))]
                                             exact har_old i hi,
                                           by fperm hm_st⟩
                                     · ftactic => exact hJfi () ml ⟨ar, har_len, har_old, hml⟩
@@ -1663,7 +1646,7 @@ public theorem sweep_filter_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (h.scratch_buf + BitVec.ofNat 64 (4 * (1280 + L.maxV))) c_cnt c_off Jdone) m := by
   dsimp only
   rw [swFilterCoreSub_decomp]
-  have hmv_30 : h.max_vars.toNat < 2 ^ 30 := by unfold dimacsBound at hmv_lt; omega
+  have hmv_30 : h.max_vars.toNat < 2 ^ 30 := sweep_lt30_of_db hmv_lt
   refine swf_core_slice_wp hscr_ge hcap_lt hscr_len hinv hbd halen hm ?_ hDone
   intro L E ks k_ext_sl ar learned sz32 off32 cid Jex R_in ml hL_eq hks_eq hE hE_cap hE_acap_lt
     hE_mv hknv_le harena_len har_len har_old hkext_len hkext_get hinvE hcid_lt hcsz_eq hoff_eq

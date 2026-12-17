@@ -10,6 +10,7 @@ public meta import Lean.Meta.Sym.Simp
 public meta import Lean.Meta.Sym.Grind
 public meta import Lean.Elab.Tactic.Grind.Basic
 public meta import Lean.Elab.Tactic.Location
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `wnf` Simpset Attributes & Shared `Sym.Simp` Location Runner (`FrameCalc.WnfAttr`)
@@ -73,9 +74,7 @@ end FC.Wnf
 namespace FC.SymSimp
 
 open Lean Meta Elab Tactic
-
-@[noinline] private def instExpr (e : Expr) : MetaM Expr :=
-  instantiateMVars e
+open FC.MetaUtil (instExpr)
 
 @[noinline] private def findHypFVar (tacName : String) (mvarId : MVarId) (hStx : Syntax) :
     MetaM FVarId := do

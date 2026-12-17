@@ -8,7 +8,7 @@ public import LeanQbe.T.Main
 public import LeanQbe.T.Arm64.Isa
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
-meta import LeanQbe.T.MainHints
+meta import LeanQbe.T.Arm64.LratBytesOracle
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.MainCertMeta
 meta import LeanQbe.T.Examples.LratBytes.Build.Flat
@@ -16,9 +16,9 @@ meta import LeanQbe.T.Examples.LratBytes.Build.Flat
 /-!
 # Stack Bounds for `lratBytesModule` (AArch64)
 
-Computes reverse-accumulated `lratAllExt` stack bounds over materialized `lratBytesFlatMod`;
-register-allocation hints are synthesized live by `LratBytesS` via `(hints := live)` so zero
-`Hints` literals are serialized into `.olean.private`.
+Computes reverse-accumulated `lratAllExt` stack bounds over materialized `lratBytesFlatMod`
+using static precomputed register-allocation hints from `LratBytesOracle` (zero live `MainHints`
+dependency).
 -/
 
 set_option autoImplicit false
@@ -41,11 +41,12 @@ run_cmd do
     | throwError "LratBytesBounds (Arm64): failed to decode lratBytesFlatMod.fns"
   if flatFns.length != 8 then
     throwError "LratBytesBounds (Arm64): expected 8 functions, got {flatFns.length}"
-  let hintsFn := spillHintsFn armIsa
-  let tasks := flatFns.toArray.map fun tf => Task.spawn fun () =>
+  let hintsList := LeanQbe.T.Arm64.LratBytesOracle.hints
+  if hintsList.length != 8 then
+    throwError "LratBytesBounds (Arm64): expected 8 oracle hints, got {hintsList.length}"
+  let tasks := (flatFns.zip hintsList).toArray.map fun (tf, h) => Task.spawn fun () =>
     let ef := earlyOptFlat tf
     let mf := midStageFlat armLegalTarget ef
-    let h := hintsFn mf.toFn
     (mf.sig, h, TFlat.ext mf.body)
   let stage1 := tasks.map Task.get
   let mut acc : List (SigEntry × Nat) := []

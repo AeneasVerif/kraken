@@ -35,9 +35,6 @@ x64_native_image fe52Img := fe52Cert.code exports ["fe52_mul", "fe52_sqr", "fe52
   "fe52_carry", "fe52_mul_limbs", "fe52_sqr_limbs", "fe52_add_limbs", "fe52_sub_limbs",
   "fe52_carry_limbs"]
 
-private def isX64RetDir : x64Target.toIsa.Directive → Bool
-  | .instr (.regular _ _ .ret) => true | _ => false
-
 fiat_doit_audit! fe52_x64_abiClean_raw fe52_x64_doit_raw fe52_x64_core_fns_eq
   fe52_x64_core_branchless_raw fe52X64AbiClean fe52X64DoitSafe fe52X64CoreBranchless
   fe52_x64_abiClean fe52_x64_doit_syntactic fe52_x64_core_branchless

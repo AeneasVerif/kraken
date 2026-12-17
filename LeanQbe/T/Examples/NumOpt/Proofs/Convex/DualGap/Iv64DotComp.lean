@@ -40,7 +40,8 @@ open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Iv64DotNormComp
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 open Float.Model
-
+open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Iv64ScalarComp.Kit (ldF64_mul8 loadVal_f64_arr64_add
+  loadVal_f64_cell64 store_f64_cell64 wp_ld)
 
 /-! ## 2. `iv_dot_f64` & `iv_norm2_sq_f64` Completeness WP Proofs -/
 
@@ -84,7 +85,6 @@ private def dotCompTailInv (as bs : List (BitVec 64)) (n : Nat) (A B : Rat)
   ratPow (1 - u64) d * P ≤ f64ValRat abs_s ∧
   f64ValRat abs_s ≤ ratPow (1 + u64) d * P ∧
   P ≤ (j.toNat : Rat) * ((1 + u64) * (A * B) + eta64)
-
 
 private theorem dotComp_rump_prebounds {n : Nat} {s abs_s : BitVec 64} {A B : Rat}
     {as bs : List (BitVec 64)}
@@ -817,38 +817,6 @@ private theorem dotComp_exactZero_finish {as bs : List (BitVec 64)} {n : Nat} {A
   dsimp only; rw [hd0, f64ValRat_zero]
   exact ⟨rat_sub_le_self hδNN, Rat.le_refl, Rat.le_refl, rat_le_add_nn hδNN⟩
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs} (h : loadVal m t p = some v)
-    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem loadVal_f64_arr64_mul8 {a i : BitVec 64} {xs : List (BitVec 64)}
-    {R : Mem 64 → Prop} {m : Mem 64} (hi : i.toNat < xs.length) (h : (array64 a xs ⋆ R) m) :
-    loadVal m f64 (a + i * 8#64) = some xs[i.toNat] := by
-  rw [show a + i * 8#64 = a + BitVec.ofNat 64 (8 * i.toNat) from addr_mul8 a i i.toNat rfl]
-  rw [array64_focus a xs hi, sep_assoc] at h
-  exact loadVal_cell (t := f64) (by decide) h
-
-private theorem loadVal_f64_arr64_add {k : Nat} {a i : BitVec 64} {xs : List (BitVec 64)}
-    {R : Mem 64 → Prop} {m : Mem 64} (hk64 : i.toNat + k < 2 ^ 64)
-    (hi : i.toNat + k < xs.length) (h : (array64 a xs ⋆ R) m) :
-    loadVal m f64 (a + (i + BitVec.ofNat 64 k) * 8#64) = some xs[i.toNat + k] := by
-  have hkLt : k < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_left k i.toNat) hk64
-  have hik : (i + BitVec.ofNat 64 k).toNat = i.toNat + k := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hkLt, Nat.mod_eq_of_lt hk64]
-  rw [show a + (i + BitVec.ofNat 64 k) * 8#64 = a + BitVec.ofNat 64 (8 * (i.toNat + k)) from
-    addr_mul8 a (i + BitVec.ofNat 64 k) (i.toNat + k) hik]
-  rw [array64_focus a xs hi, sep_assoc] at h
-  exact loadVal_cell (t := f64) (by decide) h
-
-private theorem store_f64_cell64 {a v0 : BitVec 64} (v : BitVec 64) {R : Mem 64 → Prop}
-    {m : Mem 64} (h : (cell64 a v0 ⋆ R) m) :
-    storeOk m f64 a ∧ (cell64 a v ⋆ R) (storeMem m f64 a v) :=
-  store_cell (t := f64) v (by decide) h
-
-private theorem loadVal_f64_cell64 {a v : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (h : (cell64 a v ⋆ R) m) : loadVal m f64 a = some v :=
-  loadVal_cell (t := f64) (by decide) h
-
 private theorem dotComp_ez_step {as bs : List (BitVec 64)} {n : Nat} {k : BitVec 64}
     (hkLt : k.toNat < n) (hk1 : (k + 1#64).toNat = k.toNat + 1)
     (hEz : ∀ idx < k.toNat,
@@ -933,8 +901,8 @@ public theorem iv_dot_f64_comp_wp (Γ : Env)
     have hi3_64 : i.toNat + 3 < 2 ^ 64 :=
       Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide : 3 ≤ 4) _) hi4_64
     fsteps_straight
-    refine wp_ld (loadVal_f64_arr64_mul8 (hasL.symm ▸ hi0) hRa) ?_; fsteps_straight
-    refine wp_ld (loadVal_f64_arr64_mul8 (hbsL.symm ▸ hi0) hRb) ?_; fsteps_straight
+    refine wp_ld (ldF64_mul8 (hasL.symm ▸ hi0) hRa) ?_; fsteps_straight
+    refine wp_ld (ldF64_mul8 (hbsL.symm ▸ hi0) hRb) ?_; fsteps_straight
     refine wp_ld (loadVal_f64_arr64_add (k := 1) hi1_64 (hasL.symm ▸ hi1) hRa) ?_; fsteps_straight
     refine wp_ld (loadVal_f64_arr64_add (k := 1) hi1_64 (hbsL.symm ▸ hi1) hRb) ?_; fsteps_straight
     refine wp_ld (loadVal_f64_arr64_add (k := 2) hi2_64 (hasL.symm ▸ hi2) hRa) ?_; fsteps_straight
@@ -969,8 +937,8 @@ public theorem iv_dot_f64_comp_wp (Γ : Env)
     rcases hinvT with ⟨hjLe, hsF, haF, hsErr, haLo, haHi, hPbd⟩
     fguard => hjLt hjGe
     · fsteps_straight
-      refine wp_ld (loadVal_f64_arr64_mul8 (hasL.symm ▸ hjLt) hRa) ?_; fsteps_straight
-      refine wp_ld (loadVal_f64_arr64_mul8 (hbsL.symm ▸ hjLt) hRb) ?_; fsteps_straight
+      refine wp_ld (ldF64_mul8 (hasL.symm ▸ hjLt) hRa) ?_; fsteps_straight
+      refine wp_ld (ldF64_mul8 (hbsL.symm ▸ hjLt) hRb) ?_; fsteps_straight
       rename_i pNew hpNew sNew hsNew haNew
       have hj1 : (j + 1#64).toNat = j.toNat + 1 :=
         bv64_add1_toNat j (Nat.lt_trans (Nat.add_lt_add_right (Nat.lt_of_lt_of_le hjLt hnM) 1)
@@ -1152,13 +1120,13 @@ public theorem iv_dot_f64_comp_wp (Γ : Env)
       rcases hinvZ with ⟨hkLe, hEz⟩
       fguard => hkLt hkGe
       · fsteps_straight; apply wp_unroll_group; intro _ _; fsteps_straight
-        refine wp_ld (loadVal_f64_arr64_mul8 (i := k) (hasL.symm ▸ hkLt) hRa) ?_
+        refine wp_ld (ldF64_mul8 (i := k) (hasL.symm ▸ hkLt) hRa) ?_
         have hk1 : (k + 1#64).toNat = k.toNat + 1 :=
           bv64_add1_toNat k (Nat.lt_trans (Nat.add_lt_add_right (Nat.lt_of_lt_of_le hkLt hnM) 1)
             (by decide))
         fguard => _ haEq
         · fsteps_straight
-          refine wp_ld (loadVal_f64_arr64_mul8 (i := k) (hbsL.symm ▸ hkLt) hRb) ?_
+          refine wp_ld (ldF64_mul8 (i := k) (hbsL.symm ▸ hkLt) hRb) ?_
           fguard => _ hbEq
           · fsteps_straight; exact hJezOk false k (fun h => nomatch h)
           · fsteps_straight

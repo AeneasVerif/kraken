@@ -34,6 +34,7 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.GroupConjHiCases
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.HalfCoordConj
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.ParseAndEntry
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.PrimalUpper
+public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.PrimalUpperBase
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.RescaleDual
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.SglBisectAlpha
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.ValidateProb
@@ -164,6 +165,7 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafNudgeMath
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafPoolComp
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafPrimalKComp
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafPrimalKMath
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafPrimalKMathBase
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafProposeComp
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafProposeCoordComp
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafProposeTailComp
@@ -189,6 +191,7 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ApplyScreenOps
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ArchimedeanLift
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.CheckBytes
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.CheckBytesHelpers
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.CheckBytesHelpersBase
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.CheckDualTile
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.Core
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.Dot4Tile
@@ -281,6 +284,7 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.VarProShift.Weights
 public import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
 public import LeanQbe.T.Examples.NumOpt.Slvs.Build.KrawczykCheck.Flat
 public import LeanQbe.T.Examples.NumOpt.Slvs.Build.Slvs2Krawczyk.Flat
+public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykBridge
 public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckAbsF64Wp
 public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckAdWp

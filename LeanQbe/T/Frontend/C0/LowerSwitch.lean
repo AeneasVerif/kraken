@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Frontend.C0.LowerBase
+import Std.Data.HashSet.Basic
 
 /-!
 # C0 Switch, Balanced `.ult` Bisection (OPT-12), Else-If Chain, and Const-Table Lowering
@@ -221,7 +222,7 @@ private abbrev SwitchBlockInfo :=
   Nat × SwitchArm × List (Nat × String × C0Type × Ty) × Nat × List LVar
 
 private def collectSwitchBlocks (env : LocalEnv) :
-    List SwitchArm → Nat → Bool → Std.HashSet String → List SwitchBlockInfo →
+    List SwitchArm → Nat → Bool → Std.HashMap String Unit → List SwitchBlockInfo →
     LowerM (List SwitchBlockInfo)
   | [], _, _, _, accRev => pure accRev.reverse
   | arm :: rest, idx, prevFalls, chainMut, accRev => do

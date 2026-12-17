@@ -35,9 +35,6 @@ arm64_image_check fe52Img := fe52Cert.code exports ["fe52_mul", "fe52_sqr", "fe5
   "fe52_carry", "fe52_mul_limbs", "fe52_sqr_limbs", "fe52_add_limbs", "fe52_sub_limbs",
   "fe52_carry_limbs"]
 
-private def isArm64RetDir : armTarget.toIsa.Directive → Bool
-  | .instr ⟨_, .RET _⟩ => true | _ => false
-
 fiat_doit_audit! fe52_arm64_abiClean_raw fe52_arm64_doit_raw fe52_arm64_core_fns_eq
   fe52_arm64_core_branchless_raw fe52Arm64AbiClean fe52Arm64DoitSafe fe52Arm64CoreBranchless
   fe52_arm64_abiClean fe52_arm64_doit_syntactic fe52_arm64_core_branchless

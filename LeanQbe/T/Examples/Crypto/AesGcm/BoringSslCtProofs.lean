@@ -15,6 +15,7 @@ import LeanQbe.T.WPGenConjLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WfLemmas
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Examples.Crypto.ArithKit
 
 /-!
 # BoringSSL-Fidelity In-Place-Safe AES-GCM Constant-Time Proofs (`AesGcm.BoringSslCtProofs`)
@@ -43,6 +44,7 @@ open LeanQbe.T.Examples.Crypto.AesBitsliced
 open LeanQbe.T.Examples.Crypto.CtKit
 open LeanQbe.T.Examples.Crypto.CtKit (ModuleOkG moduleOkG_of_checkAcyclic ctEnvEntry ct_call_inv)
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Crypto.ArithKit (bv64_ne_zero_of_pos dec_sub1_lt)
 
 /-! ## 1. Exact Microarchitectural `LeakTrace` Descriptors & `aesGcmBsslCtEnv` -/
 
@@ -285,14 +287,6 @@ disjoint and exact in-place (`out = ct_tag`) valid invocations. -/
 
 /-! ## 2. Shared CT Helpers (`Refines`, Stack Workspace, `callExpandKeyK`, `gcmInitWsK`) -/
 
-private theorem dec_sub1_lt {n k : Nat} (hk1 : k + 1 < n) : n - 1 - (k + 1) < n - 1 - k := by
-  rw [Nat.sub_sub, Nat.sub_sub, Nat.add_comm 1 (k + 1), Nat.add_comm 1 k]
-  exact Nat.sub_succ_lt_self n (k + 1) hk1
-private theorem bv64_ne_zero_of_pos {n : Nat} (hpos : 0 < n) (hlt : n < 2 ^ 64) :
-    BitVec.ofNat 64 n ≠ 0#64 := fun h => by
-  have h1 := congrArg BitVec.toNat h
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt] at h1
-  exact Nat.ne_of_gt hpos h1
 private theorem pt_lt_u64 {n : Nat} (h : n ≤ gcmMaxPtBytes) : n < 2 ^ 64 :=
   Nat.lt_of_le_of_lt h (by unfold gcmMaxPtBytes; decide)
 private theorem aad_lt_u64 {n : Nat} (h : n ≤ gcmMaxAadBytes) : n < 2 ^ 64 :=

@@ -641,33 +641,24 @@ theorem walk_cycle_nonneg {α : Type} [LE α] [LT α] [Std.LawfulOrderLT α] [St
   · omega
 
 /-- List of vertices visited by a walk (length `len + 1`). -/
-noncomputable def walkVerts {edges : List OrdEdge} {u t len : Nat} {w : Int}
+def walkVerts {edges : List OrdEdge} {u t len : Nat} {w : Int}
     (p : Walk edges u t len w) : List Nat :=
-  Walk.rec (motive := fun _ _ _ _ _ => List Nat)
-    (fun u => [u])
-    (fun {u _ _ _ _ _} _ _ ih => u :: ih)
-    p
-
-private theorem walkVerts_nil {edges : List OrdEdge} (u : Nat) :
-    walkVerts (Walk.nil (edges := edges) u) = [u] := rfl
-
-private theorem walkVerts_cons {edges : List OrdEdge} {u v t len : Nat} {k w : Int}
-    (he : ⟨u, v, k⟩ ∈ edges) (rest : Walk edges v t len w) :
-    walkVerts (Walk.cons he rest) = u :: walkVerts rest := rfl
+  match p with
+  | .nil u => [u]
+  | .cons (u := u) _ rest => u :: walkVerts rest
 
 theorem walkVerts_length {edges u t len w} (p : Walk edges u t len w) :
     (walkVerts p).length = len + 1 := by
   induction p with
   | nil => rfl
-  | cons he _ ih => rw [walkVerts_cons, List.length_cons, ih]
+  | cons _ _ ih => simp [walkVerts, ih]
 
 theorem walkVerts_lt {edges : List OrdEdge} (nVars : Nat)
     (hvalid : ∀ e ∈ edges, e.u < nVars ∧ e.v < nVars) :
     ∀ {u t len w} (p : Walk edges u t len w), u < nVars → ∀ x ∈ walkVerts p, x < nVars
-  | _, _, _, _, .nil _, hu, x, hx => by rw [walkVerts_nil] at hx; simp at hx; subst hx; exact hu
+  | _, _, _, _, .nil _, hu, x, hx => by simp [walkVerts] at hx; subst hx; exact hu
   | _, _, _, _, .cons he rest, hu, x, hx => by
-    rw [walkVerts_cons] at hx
-    simp only [List.mem_cons] at hx
+    simp only [walkVerts, List.mem_cons] at hx
     rcases hx with rfl | hx'
     · exact hu
     · exact walkVerts_lt nVars hvalid rest (hvalid _ he).2 x hx'
@@ -779,8 +770,8 @@ private theorem walk_split_at {edges : List OrdEdge} :
     obtain ⟨mid, w1, w2, hw, p1, p2, hv, hmid⟩ :=
       walk_split_at rest k (Nat.le_of_succ_le_succ hk)
     refine ⟨mid, _ + w1, w2, by omega, .cons he p1, (Nat.succ_sub_succ _ _).symm ▸ p2, ?_, ?_⟩
-    · rw [walkVerts_cons, walkVerts_cons, List.take_succ_cons, List.cons_append, walkVerts_cast, hv]
-    · simp only [walkVerts_cons, List.getElem_cons_succ]; exact hmid
+    · simp only [walkVerts, List.take_succ_cons, List.cons_append, walkVerts_cast, hv]
+    · simp only [walkVerts, List.getElem_cons_succ]; exact hmid
 
 /-- Any walk of length `≥ nVars` contains a non-empty cycle and can be strictly shortened without
 increasing weight when all constraints hold. -/

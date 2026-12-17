@@ -182,21 +182,6 @@ def buildPackedCecUnsatProof (words : Array Nat) (hPost : Expr)
   return mkAppN (mkConst ``unsat_of_cec_packed [])
     #[wcE, pkE, reflectedExpr, sb0, sb1, outsE, hPost, hparse, hprob]
 
-private def withAttestHeartbeats {α : Type} (act : MetaM α) : MetaM α := do
-  let cctx ← readThe Core.Context
-  let cstate ← getThe Core.State
-  let mctx ← readThe Meta.Context
-  let mstate ← getThe Meta.State
-  let t ← (IO.asTask (prio := .dedicated) do
-    (act.run mctx mstate).toIO { cctx with maxHeartbeats := 0 } cstate : IO _)
-  match ← (IO.wait t : IO _) with
-  | .ok ((val, mstate'), cstate') =>
-    set (mstate' : Meta.State)
-    set (cstate' : Core.State)
-    return val
-  | .error e =>
-    throwError "{e}"
-
 private def mkCecRunExecWitness (words : Array Nat) (workCap : Nat)
     (probBA hintsBA : ByteArray) (cfg : ExecConfig) : UnsatWitness :=
   mkAttestedWitness words fun reflectedExpr _ => withAttestHeartbeats do

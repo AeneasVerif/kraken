@@ -22,6 +22,7 @@ import LeanQbe.T.Logic.C0StepRules
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.Crypto.ArithKit
 
 /-!
 # Core Marshaling, Well-Formedness, & Lower Function Proofs (`AesGcm.CoreProofs`)
@@ -46,6 +47,8 @@ open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.SemExt LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Crypto.AesBitsliced
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Crypto.ArithKit (bv64_or_xor_eq_zero_iff bv64_sub_ofNat dec_sub1_lt
+  lt_ceil_of_lt_sub mul16_lt_of_lt_ceil mul16_succ_le_of_lt_div take_drop_len)
 
 local fc_simp_set! wpU := [
   op1_eq_mk, op2_eq_mk, op3_eq_mk, wp_let_copy_eq, wp_let_add_eq, wp_let_sub_eq, wp_let_mul_eq,
@@ -69,37 +72,8 @@ theorem bv64_ofNat_ult_iff {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
   rw [BitVec.ult_iff_toNat_lt, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
     Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]
 
-private theorem dec_sub1_lt {n k : Nat} (hk1 : k + 1 < n) : n - 1 - (k + 1) < n - 1 - k := by
-  rw [Nat.sub_sub, Nat.sub_sub, Nat.add_comm 1 (k + 1), Nat.add_comm 1 k]
-  exact Nat.sub_succ_lt_self n (k + 1) hk1
-private theorem mul16_succ_le_of_lt_div {k n : Nat} (h : k < n / 16) : 16 * k + 16 ≤ n :=
-  Nat.mul_succ 16 k ▸ Nat.le_trans (Nat.mul_le_mul_left 16 h) (Nat.mul_div_le n 16)
-private theorem mul16_lt_of_lt_ceil {k n : Nat} (h : k < (n + 15) / 16) : 16 * k < n := by
-  have h1 : 16 * k + 1 + 15 ≤ n + 15 := by
-    rw [Nat.add_assoc, ← Nat.mul_succ]
-    exact Nat.le_trans (Nat.mul_le_mul_left 16 h) (Nat.mul_div_le _ 16)
-  exact Nat.le_of_add_le_add_right h1
-private theorem lt_ceil_of_lt_sub {k n : Nat} (h : 16 < n - 16 * k) : k + 1 < (n + 15) / 16 := by
-  have h1 : 16 * (k + 1) < n := Nat.mul_succ 16 k ▸ Nat.add_lt_of_lt_sub' h
-  have h2 : (k + 2) * 16 ≤ n + 15 := by
-    rw [Nat.mul_comm, Nat.mul_succ, show (16 : Nat) = 1 + 15 from rfl, ← Nat.add_assoc]
-    exact Nat.add_le_add_right h1 15
-  exact (Nat.le_div_iff_mul_le (by decide)).mpr h2
 private theorem sub_add1_eq {n k : Nat} (h : k < n) : 1 + (n - (k + 1)) = n - k := by
   rw [Nat.add_comm, ← Nat.sub_add_comm h, Nat.add_sub_add_right]
-private theorem bv64_sub_ofNat {a b : Nat} (hab : b ≤ a) (ha : a < 2 ^ 64) :
-    BitVec.ofNat 64 a - BitVec.ofNat 64 b = BitVec.ofNat 64 (a - b) := by
-  have hb : b < 2 ^ 64 := Nat.lt_of_le_of_lt hab ha
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le (by
-      rw [BitVec.le_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]; exact hab),
-    BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha,
-    Nat.mod_eq_of_lt hb, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le a b) ha)]
-private theorem take_drop_len {α : Type} {a b : List α} {k : Nat}
-    (hab : a.length = b.length) (hk : k ≤ b.length) :
-    (a.take k ++ b.drop k).length = b.length := by
-  rw [List.length_append, List.length_take_of_le (hab ▸ hk), List.length_drop, Nat.add_sub_of_le hk]
 
 theorem bv64_cultl_step1 {k n : Nat} (hn : n < 2 ^ 64) (hk : k < n) :
     BitVec.ofNat 64 k + 1#64 = BitVec.ofNat 64 (k + 1) ∧
@@ -195,16 +169,6 @@ theorem xorBytes_getElem :
   | _ :: _, _ :: _, 0, _, _ => rfl
   | _ :: xs, _ :: ys, k + 1, hx, hy =>
       xorBytes_getElem xs ys k (by simpa using hx) (by simpa using hy)
-
-private theorem bv64_or_xor_eq_zero_iff (a0 a1 b0 b1 : BitVec 64) :
-    ((a0 ^^^ b0) ||| (a1 ^^^ b1)) = 0#64 ↔ a0 = b0 ∧ a1 = b1 := by
-  constructor
-  · intro h
-    have hb : ∀ i (hi : i < 64), a0[i] = b0[i] ∧ a1[i] = b1[i] := fun i _ => by
-      simpa using congrArg (fun v => v[i]) h
-    exact ⟨BitVec.eq_of_getElem_eq fun i hi => (hb i hi).1,
-      BitVec.eq_of_getElem_eq fun i hi => (hb i hi).2⟩
-  · rintro ⟨rfl, rfl⟩; simp
 
 private theorem int_toBytes8_bswap64 (n : Nat) (hn : n < 2 ^ 64) :
     Int.toBytes 8 (bswap64 (BitVec.ofNat 64 n)).toNat = u64ToBEBytes n := by

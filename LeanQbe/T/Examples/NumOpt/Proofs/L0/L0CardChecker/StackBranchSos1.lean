@@ -15,6 +15,7 @@ import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
 
 /-!
 # `NumOpt.Proofs.L0CardChecker.StackBranchSos1`: WP Proofs for Functions 14–15 (`<= std3`)
@@ -36,20 +37,10 @@ open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext FC.Head LeanQbe.
 open Spec Src.L0CardChecker Proofs CheckerHelpers L0CardSpecs
 open Specs FrameHelpers MathHelpers StepHelpers StackBranch LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (bv_sub1_toNat)
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (bv_pos_of_ne0 n_align8_le
+  n_le_align8 n_lt_succ_iff_ne n_lt_succ_ne n_sub1_add1 n_sub1_lt n_sub1_ne n_sub_lt sos1_prod_lt)
 
-private theorem n_sub_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a := by
-  rw [Nat.sub_succ']; exact Nat.sub_lt (Nat.sub_pos_of_lt h) Nat.zero_lt_one
-private theorem n_lt_ne {k a : Nat} (h : k < a + 1) (hne : k ≠ a) : k < a :=
-  Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp h) hne
-private theorem n_lt_succ_iff_ne {k a : Nat} (hne : k ≠ a) : (k < a + 1) ↔ (k < a) :=
-  ⟨fun h => n_lt_ne h hne, fun h => Nat.lt_succ_of_lt h⟩
-private theorem n_sub1_lt {a : Nat} (h : 0 < a) : a - 1 < a := Nat.sub_lt h Nat.zero_lt_one
-private theorem n_sub1_add1 {a : Nat} (h : 0 < a) : a = (a - 1) + 1 := (Nat.sub_add_cancel h).symm
-private theorem n_sub1_ne {a : Nat} (h : 0 < a) : a - 1 ≠ a := Nat.ne_of_lt (n_sub1_lt h)
-private theorem bv_pos_of_ne0 {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat :=
-  Nat.pos_of_ne_zero fun hz => h (BitVec.eq_of_toNat_eq hz)
-private theorem bv_sub1_toNat {x : BitVec 64} (h : 0 < x.toNat) : (x - 1#64).toNat = x.toNat - 1 :=
-  BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
 private theorem n_cur2_eq (c r : Nat) : r + c + 2 = c + 2 + r := by
   rw [Nat.add_comm r c, Nat.add_right_comm]
 private theorem n_cur2_lt {c r cnt n : Nat} (hr : r < cnt) (hf : c + 2 + cnt ≤ n) :
@@ -60,18 +51,6 @@ private theorem bv8_3_add_ne255 (g : Fin 64) : BitVec.ofNat 8 (3 + g.val) ≠ 25
   rw [Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.add_lt_add_left g.isLt 3) (by decide))] at h1
   exact Nat.not_lt_of_ge (Nat.le_of_eq h1.symm)
     (Nat.lt_of_lt_of_le (Nat.add_lt_add_left g.isLt 3) (by decide))
-private theorem n_align8_ge (x : Nat) : x ≤ bwenAlign8 x := by
-  have h1 := Nat.div_add_mod (x + 7) 8
-  have h2 : (x + 7) % 8 ≤ 7 := Nat.le_of_lt_succ (Nat.mod_lt (x + 7) (by decide : 0 < 8))
-  rw [bwenAlign8, Nat.mul_comm]
-  exact Nat.le_of_add_le_add_right (h1 ▸ Nat.add_le_add_left h2 _)
-private theorem n_align8_le (x : Nat) : bwenAlign8 x ≤ x + 7 := by
-  rw [bwenAlign8, Nat.mul_comm]
-  exact Nat.le_trans (Nat.le_add_right _ ((x + 7) % 8)) (Nat.le_of_eq (Nat.div_add_mod (x + 7) 8))
-private theorem sos1_prod_lt {p md : Nat} (hp : p ≤ 16384) (hmd : md ≤ p + 2) :
-    md * bwenAlign8 p < 2 ^ 40 :=
-  Nat.lt_of_le_of_lt (Nat.mul_le_mul (Nat.le_trans hmd (Nat.add_le_add_right hp 2))
-    (Nat.le_trans (n_align8_le p) (Nat.add_le_add_right hp 7))) (by decide)
 private def sos1BufsSh (st0 : BwenL0C1StateStruct) (sb0 : L0C1Bufs) : Mem 64 → Prop :=
   Shield (array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
     array64 st0.pWork2n sb0.w2nWs ⋆ array64 st0.pColNormHi sb0.colNormHiWs ⋆
@@ -108,7 +87,6 @@ private theorem sos1_mk_wf {n p M maxD : Nat} {sb0 : L0C1Bufs} (hwf : L0C1BufsWf
    hwf.2.2.2.2.2.2.2.2.1, hwf.2.2.2.2.2.2.2.2.2.1, hwf.2.2.2.2.2.2.2.2.2.2.1,
    hwf.2.2.2.2.2.2.2.2.2.2.2.1, hwf.2.2.2.2.2.2.2.2.2.2.2.2.1, hwf.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
    hwf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hwf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
-
 
 /-! ## 1. Pure Stack-Row & Compact State-Cell Helpers -/
 
@@ -953,7 +931,7 @@ private theorem l0c1_step_sos1_tag3_wp (Γ : Env)
     if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
   let pool := decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat
   have hPtSelf := l0c1PtEq_refl st0
-  have hStrGe : P.p ≤ bwenAlign8 P.p := n_align8_ge P.p
+  have hStrGe : P.p ≤ bwenAlign8 P.p := n_le_align8 P.p
   have hProdLt : st0.maxDepth.toNat * bwenAlign8 P.p < 2 ^ 40 := sos1_prod_lt hp16k hmdLe
   have hSaL : sb0.stackAssignBs.length = st0.maxDepth.toNat * bwenAlign8 P.p := hsbWf.2.2.2.2.2.1
   have hMmL : sb0.stackMmWs.length = st0.maxDepth.toNat := hsbWf.2.2.2.2.2.2.1
@@ -1147,7 +1125,7 @@ private theorem l0c1_step_sos1_tag3_wp (Γ : Env)
               · simp only [hkj, ↓reduceIte]; dsimp only [v]
                 rw [getElem_eq_getD r0Init 0#8 hjR0 hkj.symm]
                 dsimp only [r0Init]; exact i8_row_take_getD (Nat.lt_of_lt_of_le k.isLt hStrGe)
-              · simp only [hkj, ↓reduceIte]; exact hCopy k (n_lt_ne hk hkj)
+              · simp only [hkj, ↓reduceIte]; exact hCopy k (n_lt_succ_ne hk hkj)
           · -- Exit copy loop: check `((mm0 >> g) & 1) == 0`, then loop `r < cnt`!
             ftactic =>
               have hjDone : P.p ≤ jBV.toNat := hpEq ▸ Nat.le_of_not_lt (by assumption)
@@ -1210,7 +1188,7 @@ private theorem l0c1_step_sos1_tag4_wp (Γ : Env)
     if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
   let pool := decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat
   have hPtSelf := l0c1PtEq_refl st0
-  have hStrGe : P.p ≤ bwenAlign8 P.p := n_align8_ge P.p
+  have hStrGe : P.p ≤ bwenAlign8 P.p := n_le_align8 P.p
   have hProdLt : st0.maxDepth.toNat * bwenAlign8 P.p < 2 ^ 40 := sos1_prod_lt hp16k hmdLe
   have hSaL : sb0.stackAssignBs.length = st0.maxDepth.toNat * bwenAlign8 P.p := hsbWf.2.2.2.2.2.1
   have hMmL : sb0.stackMmWs.length = st0.maxDepth.toNat := hsbWf.2.2.2.2.2.2.1
@@ -1400,7 +1378,7 @@ private theorem l0c1_step_sos1_tag4_wp (Γ : Env)
               · simp only [hkj, ↓reduceIte]; dsimp only [v]
                 rw [getElem_eq_getD r0Init 0#8 hjR0 hkj.symm]
                 dsimp only [r0Init]; exact i8_row_take_getD (Nat.lt_of_lt_of_le k.isLt hStrGe)
-              · simp only [hkj, ↓reduceIte]; exact hCopy k (n_lt_ne hk hkj)
+              · simp only [hkj, ↓reduceIte]; exact hCopy k (n_lt_succ_ne hk hkj)
           · ftactic =>
               have hjDone : P.p ≤ jBV.toNat := hpEq ▸ Nat.le_of_not_lt (by assumption)
               have hCopyAll : ∀ k : Fin P.p, r1.getD k.val 0#8 = ndTop.raw k := fun k =>
@@ -1464,7 +1442,7 @@ private theorem l0c1_step_sos1_tag5_wp (Γ : Env)
     if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
   let pool := decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat
   have hPtSelf := l0c1PtEq_refl st0
-  have hStrGe : P.p ≤ bwenAlign8 P.p := n_align8_ge P.p
+  have hStrGe : P.p ≤ bwenAlign8 P.p := n_le_align8 P.p
   have hProdLt : st0.maxDepth.toNat * bwenAlign8 P.p < 2 ^ 40 := sos1_prod_lt hp16k hmdLe
   have hSaL : sb0.stackAssignBs.length = st0.maxDepth.toNat * bwenAlign8 P.p := hsbWf.2.2.2.2.2.1
   have hMmL : sb0.stackMmWs.length = st0.maxDepth.toNat := hsbWf.2.2.2.2.2.2.1
@@ -1729,8 +1707,7 @@ private theorem l0c1_step_sos1_tag5_wp (Γ : Env)
                    rw [getElem_eq_getD topInit 0#8 hjTop rfl] at hneT
                    dsimp only [topInit] at hneT
                    rwa [i8_row_take_getD (j := jBV.toNat) (Nat.lt_of_lt_of_le hjLt hStrGe)] at hneT
-                 · exact hUniq k (n_lt_ne hk hkj) hne)
-
+                 · exact hUniq k (n_lt_succ_ne hk hkj) hne)
 
 theorem l0c1_step_sos1_wp (Γ : Env) :
     ∀ xs m Q X, l0c1StepSos1Spec xs m Q X →

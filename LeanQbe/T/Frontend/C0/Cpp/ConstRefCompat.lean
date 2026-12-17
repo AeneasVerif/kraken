@@ -11,8 +11,8 @@ public import LeanQbe.T.Frontend.C0.Cpp.Abi16B
 public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrep
 public import LeanQbe.T.Frontend.C0.Cpp.ConstRefAlias
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypesRaii
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+public import Std.Data.HashMap.Basic
+public import Std.Data.HashSet.Basic
 
 /-!
 # C++0 Pass-3 Context, `ResolveHooks`, Type Compatibility & Upcast Coercions (`Cpp.ConstRefCompat`)
