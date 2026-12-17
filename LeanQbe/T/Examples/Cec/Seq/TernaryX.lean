@@ -787,41 +787,18 @@ structure TriHierSystem (k : Nat) (ifaces : Fin k → BlackboxIface) where
   subRespects : ∀ s, TriRespectsOutDeps (subs s) (subInOk s) (subOutOk s) (subDep s)
   glueRespects : TriRespectsGlueDeps glue glueDep
 
-private theorem tri_strong_nat_ind (P : Nat → Prop)
-    (h : ∀ n, (∀ m < n, P m) → P n) (n : Nat) : P n := by
-  have hall : ∀ k m, m ≤ k → P m := by
-    intro k
-    induction k with
-    | zero => intro m hm; exact h m (fun _ hlt => by omega)
-    | succ k ih => intro m hm; exact h m (fun j hj => ih j (by omega))
-  exact hall n n (Nat.le_refl n)
-
-/-- Evaluate a single port of `sys : TriHierSystem` in one combinational step by well-founded
-recursion on `sys.rank`. -/
+/-- Evaluate a single port of `sys : TriHierSystem` in one combinational step via structural fuel
+`sys.rank p + 1`. -/
 def evalTriPort {k : Nat} {ifaces : Fin k → BlackboxIface} (sys : TriHierSystem k ifaces)
     (inp : TriBits sys.glue.nIn) (gSt : TriBits sys.glue.nReg)
     (subSt : (s : Fin k) → TriBits (sys.subs s).nReg)
     (p : Port k ifaces) : Tri :=
-  match p with
-  | .subIn s' i =>
-    let subOutPrev : (s : Fin k) → TriBits (ifaces s).nOut := fun s j =>
-      if _h : sys.glueDep s' i s j = true then
-        evalTriPort sys inp gSt subSt (.subOut s j)
-      else
-        .x
-    sys.glue.subInFn inp gSt subOutPrev s' i
-  | .subOut s j =>
-    let subInPrev : TriBits (ifaces s).nIn := fun i =>
-      if _h : sys.subDep s j i = true then
-        evalTriPort sys inp gSt subSt (.subIn s i)
-      else
-        .x
-    (sys.subs s).outFn (TriBits.cast (sys.subInOk s).symm subInPrev) (subSt s)
-      (j.cast (sys.subOutOk s).symm)
-termination_by sys.rank p
-decreasing_by
-  · exact sys.acyclic (.subOut _ _) (.subIn _ _) (.glue (by assumption))
-  · exact sys.acyclic (.subIn _ _) (.subOut _ _) (.sub (by assumption))
+  evalHierPort .x sys.subDep sys.glueDep sys.rank
+    (sys.glue.subInFn inp gSt)
+    (fun s subIn j =>
+      (sys.subs s).outFn (TriBits.cast (sys.subInOk s).symm subIn) (subSt s)
+        (j.cast (sys.subOutOk s).symm))
+    p
 
 /-- Ternary submodule input port values induced by `evalTriPort`. -/
 def triSysSubIn {k : Nat} {ifaces : Fin k → BlackboxIface} (sys : TriHierSystem k ifaces)
@@ -842,13 +819,10 @@ theorem triSysSubIn_eq {k : Nat} {ifaces : Fin k → BlackboxIface} (sys : TriHi
     (inp : TriBits sys.glue.nIn) (gSt : TriBits sys.glue.nReg)
     (subSt : (s : Fin k) → TriBits (sys.subs s).nReg) (s' : Fin k) (i : Fin (ifaces s').nIn) :
     triSysSubIn sys inp gSt subSt s' i =
-      sys.glue.subInFn inp gSt (triSysSubOut sys inp gSt subSt) s' i := by
-  unfold triSysSubIn
-  conv => lhs; unfold evalTriPort
-  dsimp only
-  apply sys.glueRespects
-  intro s j hj
-  simp [triSysSubOut, hj]
+      sys.glue.subInFn inp gSt (triSysSubOut sys inp gSt subSt) s' i :=
+  (evalHierPort_eq Tri.x sys.subDep sys.glueDep sys.rank sys.acyclic _ _
+    (fun s' i => sys.glueRespects s' i inp gSt)
+    (fun s j in1 in2 => sys.subRespects s j in1 in2 (subSt s))).1 s' i
 
 /-- Fixpoint equation for `triSysSubOut`. -/
 theorem triSysSubOut_eq {k : Nat} {ifaces : Fin k → BlackboxIface} (sys : TriHierSystem k ifaces)
@@ -856,101 +830,10 @@ theorem triSysSubOut_eq {k : Nat} {ifaces : Fin k → BlackboxIface} (sys : TriH
     (subSt : (s : Fin k) → TriBits (sys.subs s).nReg) (s : Fin k) (j : Fin (ifaces s).nOut) :
     triSysSubOut sys inp gSt subSt s j =
       (sys.subs s).outFn (TriBits.cast (sys.subInOk s).symm (triSysSubIn sys inp gSt subSt s))
-        (subSt s) (j.cast (sys.subOutOk s).symm) := by
-  unfold triSysSubOut
-  conv => lhs; unfold evalTriPort
-  dsimp only
-  apply sys.subRespects
-  intro i hi
-  simp [triSysSubIn, hi]
-
-/-- Recursive reader for flattened ternary `(glue, sub[0..k-1])` state arrays. -/
-def readPackedTri {k : Nat} (f : Fin k → Nat) (gN : Nat) (gSt : TriBits gN)
-    (sSt : (s : Fin k) → TriBits (f s)) :
-    (m : Nat) → m ≤ k → (idx : Nat) → idx < gN + prefixSum f m → Tri
-  | 0, _, idx, h => gSt ⟨idx, by simpa [prefixSum] using h⟩
-  | m + 1, hm, idx, h =>
-    if hlt : idx < gN + prefixSum f m then
-      readPackedTri f gN gSt sSt m (Nat.le_of_lt hm) idx hlt
-    else
-      have hm' : m < k := hm
-      let off := idx - (gN + prefixSum f m)
-      have hoff : off < f ⟨m, hm'⟩ := by
-        have hps := prefixSum_succ_lt f hm'
-        omega
-      sSt ⟨m, hm'⟩ ⟨off, hoff⟩
-
-private theorem readPackedTri_glue {k : Nat} (f : Fin k → Nat) (gN : Nat) (gSt : TriBits gN)
-    (sSt : (s : Fin k) → TriBits (f s)) (m : Nat) (hm : m ≤ k)
-    (i : Fin gN) (hi : i.val < gN + prefixSum f m) :
-    readPackedTri f gN gSt sSt m hm i.val hi = gSt i := by
-  induction m with
-  | zero => rfl
-  | succ m ih =>
-    unfold readPackedTri
-    have hlt : i.val < gN + prefixSum f m := by omega
-    simp only [hlt, ↓reduceDIte]
-    exact ih (Nat.le_of_lt hm) hlt
-
-private theorem readPackedTri_sub {k : Nat} (f : Fin k → Nat) (gN : Nat) (gSt : TriBits gN)
-    (sSt : (s : Fin k) → TriBits (f s)) (m : Nat) (hm : m ≤ k)
-    (s : Fin k) (hs : s.val < m) (j : Fin (f s))
-    (hj : gN + prefixSum f s.val + j.val < gN + prefixSum f m) :
-    readPackedTri f gN gSt sSt m hm (gN + prefixSum f s.val + j.val) hj = sSt s j := by
-  induction m with
-  | zero => omega
-  | succ m ih =>
-    unfold readPackedTri
-    by_cases hsm : s.val < m
-    · have h1 : prefixSum f s.val + j.val < prefixSum f (s.val + 1) := by
-        rw [prefixSum_succ_lt f s.isLt]
-        simp only [Fin.eta]
-        exact Nat.add_lt_add_left j.isLt _
-      have h2 : prefixSum f (s.val + 1) ≤ prefixSum f m := prefixSum_mono f hsm
-      have hlt : gN + prefixSum f s.val + j.val < gN + prefixSum f m := by omega
-      simp only [hlt, ↓reduceDIte]
-      exact ih (Nat.le_of_lt hm) hsm hlt
-    · have hEq : s.val = m := by omega
-      have hge : ¬ (gN + prefixSum f s.val + j.val < gN + prefixSum f m) := by
-        rw [hEq]; omega
-      simp only [hge, ↓reduceDIte]
-      rcases s with ⟨sv, hltS⟩
-      dsimp only at hEq
-      subst hEq
-      have hoff : gN + prefixSum f sv + j.val - (gN + prefixSum f sv) = j.val := by omega
-      congr 1
-      exact Fin.ext hoff
-
-/-- Pack ternary glue state and all `k` submodule states into one flat register vector. -/
-def packTriState {k : Nat} (f : Fin k → Nat) (gN : Nat) (gSt : TriBits gN)
-    (sSt : (s : Fin k) → TriBits (f s)) : TriBits (gN + prefixSum f k) :=
-  fun idx => readPackedTri f gN gSt sSt k (Nat.le_refl k) idx.val idx.isLt
-
-/-- Extract the ternary glue register slice from a flattened system state. -/
-def unpackTriGlue {k : Nat} (f : Fin k → Nat) (gN : Nat)
-    (st : TriBits (gN + prefixSum f k)) : TriBits gN :=
-  fun i => st ⟨i.val, by omega⟩
-
-/-- Extract submodule slot `s`'s ternary register slice from a flattened system state. -/
-def unpackTriSub {k : Nat} (f : Fin k → Nat) (gN : Nat)
-    (st : TriBits (gN + prefixSum f k)) (s : Fin k) : TriBits (f s) :=
-  fun j => st ⟨gN + prefixSum f s.val + j.val, by
-    have := prefixSum_slot_lt f s j.isLt
-    omega⟩
-
-@[simp] theorem unpackTriGlue_packTriState {k : Nat} (f : Fin k → Nat) (gN : Nat)
-    (gSt : TriBits gN) (sSt : (s : Fin k) → TriBits (f s)) :
-    unpackTriGlue f gN (packTriState f gN gSt sSt) = gSt := by
-  funext i
-  unfold unpackTriGlue packTriState
-  exact readPackedTri_glue f gN gSt sSt k (Nat.le_refl k) i _
-
-@[simp] theorem unpackTriSub_packTriState {k : Nat} (f : Fin k → Nat) (gN : Nat)
-    (gSt : TriBits gN) (sSt : (s : Fin k) → TriBits (f s)) (s : Fin k) :
-    unpackTriSub f gN (packTriState f gN gSt sSt) s = sSt s := by
-  funext j
-  unfold unpackTriSub packTriState
-  exact readPackedTri_sub f gN gSt sSt k (Nat.le_refl k) s s.isLt j _
+        (subSt s) (j.cast (sys.subOutOk s).symm) :=
+  (evalHierPort_eq Tri.x sys.subDep sys.glueDep sys.rank sys.acyclic _ _
+    (fun s' i => sys.glueRespects s' i inp gSt)
+    (fun s j in1 in2 => sys.subRespects s j in1 in2 (subSt s))).2 s j
 
 /-- Compose a `TriHierSystem k` into a single flat closed `TernaryCircuit`. -/
 def composeTernaryCircuit {k : Nat} {ifaces : Fin k → BlackboxIface}
@@ -960,29 +843,29 @@ def composeTernaryCircuit {k : Nat} {ifaces : Fin k → BlackboxIface}
   nReg := sys.glue.nReg + prefixSum (fun s => (sys.subs s).nReg) k
   nX := 0
   initOk := fun st =>
-    let gSt := unpackTriGlue (fun s => (sys.subs s).nReg) sys.glue.nReg st
-    let sSt := unpackTriSub (fun s => (sys.subs s).nReg) sys.glue.nReg st
+    let gSt := unpackGlue (fun s => (sys.subs s).nReg) sys.glue.nReg st
+    let sSt := unpackSub (fun s => (sys.subs s).nReg) sys.glue.nReg st
     sys.glue.initOk gSt ∧ ∀ s, (sys.subs s).initOk (sSt s)
   assume := fun inp st =>
     let f := fun s => (sys.subs s).nReg
-    let gSt := unpackTriGlue f sys.glue.nReg st
-    let sSt := unpackTriSub f sys.glue.nReg st
+    let gSt := unpackGlue f sys.glue.nReg st
+    let sSt := unpackSub f sys.glue.nReg st
     let subIn := triSysSubIn sys inp gSt sSt
     sys.glue.assume inp gSt ∧
       ∀ s, (sys.subs s).assume (TriBits.cast (sys.subInOk s).symm (subIn s)) (sSt s)
   nextLogic := fun inp st _ =>
     let f := fun s => (sys.subs s).nReg
-    let gSt := unpackTriGlue f sys.glue.nReg st
-    let sSt := unpackTriSub f sys.glue.nReg st
+    let gSt := unpackGlue f sys.glue.nReg st
+    let sSt := unpackSub f sys.glue.nReg st
     let subIn := triSysSubIn sys inp gSt sSt
     let subOut := triSysSubOut sys inp gSt sSt
-    packTriState f sys.glue.nReg
+    packState f sys.glue.nReg
       (sys.glue.nextState inp gSt subOut)
       (fun s => (sys.subs s).nextState (TriBits.cast (sys.subInOk s).symm (subIn s)) (sSt s))
   outLogic := fun inp st _ =>
     let f := fun s => (sys.subs s).nReg
-    let gSt := unpackTriGlue f sys.glue.nReg st
-    let sSt := unpackTriSub f sys.glue.nReg st
+    let gSt := unpackGlue f sys.glue.nReg st
+    let sSt := unpackSub f sys.glue.nReg st
     sys.glue.outFn inp gSt (triSysSubOut sys inp gSt sSt)
 
 private theorem composeTernaryCircuit_nextState_eq {k : Nat} {ifaces : Fin k → BlackboxIface}
@@ -990,11 +873,11 @@ private theorem composeTernaryCircuit_nextState_eq {k : Nat} {ifaces : Fin k →
     (st : TriBits (composeTernaryCircuit sys).nReg) :
     (composeTernaryCircuit sys).nextState inp st =
       let f := fun s => (sys.subs s).nReg
-      let gSt := unpackTriGlue f sys.glue.nReg st
-      let sSt := unpackTriSub f sys.glue.nReg st
+      let gSt := unpackGlue f sys.glue.nReg st
+      let sSt := unpackSub f sys.glue.nReg st
       let subIn := triSysSubIn sys inp gSt sSt
       let subOut := triSysSubOut sys inp gSt sSt
-      packTriState f sys.glue.nReg
+      packState f sys.glue.nReg
         (sys.glue.nextState inp gSt subOut)
         (fun s => (sys.subs s).nextState
           (TriBits.cast (sys.subInOk s).symm (subIn s)) (sSt s)) := by
@@ -1035,11 +918,11 @@ def TriProdStateRel {k : Nat} {ifaces : Fin k → BlackboxIface}
     (stS : TriBits (composeTernaryCircuit sysS).nReg)
     (stI : Bits (composeCircuit sysI).nReg) : Prop :=
   R_glue
-    (unpackTriGlue (fun s => (sysS.subs s).nReg) sysS.glue.nReg stS)
+    (unpackGlue (fun s => (sysS.subs s).nReg) sysS.glue.nReg stS)
     (unpackGlue (fun s => (sysI.subs s).nReg) sysI.glue.nReg stI) ∧
   ∀ s : Fin k,
     subR s
-      (unpackTriSub (fun s => (sysS.subs s).nReg) sysS.glue.nReg stS s)
+      (unpackSub (fun s => (sysS.subs s).nReg) sysS.glue.nReg stS s)
       (unpackSub (fun s => (sysI.subs s).nReg) sysI.glue.nReg stI s)
 
 private theorem tri_hier_ports_refine {k : Nat} {ifaces : Fin k → BlackboxIface}
@@ -1097,8 +980,8 @@ private theorem tri_hier_ports_refine {k : Nat} {ifaces : Fin k → BlackboxIfac
       | .subIn s i => Refines (inS s i) (inI s i)
       | .subOut s j => Refines (outS s j) (outI s j) := by
     intro n
-    induction n using tri_strong_nat_ind with
-    | h n ih =>
+    induction n using Nat.strongRecOn with
+    | ind n ih =>
       intro p hp
       cases p with
       | subIn s' i =>
@@ -1198,8 +1081,8 @@ theorem ternaryRefines_compose_stepMiter {k : Nat} {ifaces : Fin k → BlackboxI
   dsimp only [composeTernaryCircuit, composeCircuit] at hAS hAI
   let fS := fun s => (sysS.subs s).nReg
   let fI := fun s => (sysI.subs s).nReg
-  let gStS := unpackTriGlue fS sysS.glue.nReg stS
-  let sStS := unpackTriSub fS sysS.glue.nReg stS
+  let gStS := unpackGlue fS sysS.glue.nReg stS
+  let sStS := unpackSub fS sysS.glue.nReg stS
   let gStI := unpackGlue fI sysI.glue.nReg stI
   let sStI := unpackSub fI sysI.glue.nReg stI
   have hPorts := tri_hier_ports_refine sysS sysI hIn hOut R_glue Inv_glue subR subInv
@@ -1246,25 +1129,20 @@ theorem ternaryRefines_compose_stepMiter {k : Nat} {ifaces : Fin k → BlackboxI
       (hDomI s _ (sStI s) hInIAssume)
       (hR.2 s) (hInv.2 s)
     exact ⟨hSub.2.1, hSub.2.2⟩
-  have hNextEq : (composeTernaryCircuit sysS).nextState inpS stS =
-      packTriState fS sysS.glue.nReg
-        (sysS.glue.nextState inpS gStS (triSysSubOut sysS inpS gStS sStS))
-        (fun s => (sysS.subs s).nextState
-          (TriBits.cast (sysS.subInOk s).symm (triSysSubIn sysS inpS gStS sStS s)) (sStS s)) :=
-    composeTernaryCircuit_nextState_eq sysS inpS stS
+  have hNextEq := composeTernaryCircuit_nextState_eq sysS inpS stS
   refine ⟨?_, ⟨?_, fun s => ?_⟩, ⟨?_, fun s => ?_⟩⟩
   · simpa [TernaryCircuit.outFn, composeTernaryCircuit, composeCircuit] using hg.1
   · dsimp only [TriProdStateRel, composeCircuit]
-    rw [hNextEq, unpackTriGlue_packTriState, unpackGlue_packState]
+    rw [hNextEq, unpackGlue_packState, unpackGlue_packState]
     exact hg.2.1
   · dsimp only [TriProdStateRel, composeCircuit]
-    rw [hNextEq, unpackTriSub_packTriState, unpackSub_packState]
+    rw [hNextEq, unpackSub_packState, unpackSub_packState]
     exact (hSubSteps s).1
   · dsimp only [TriProdStateRel, composeCircuit]
-    rw [hNextEq, unpackTriGlue_packTriState, unpackGlue_packState]
+    rw [hNextEq, unpackGlue_packState, unpackGlue_packState]
     exact hg.2.2.1
   · dsimp only [TriProdStateRel, composeCircuit]
-    rw [hNextEq, unpackTriSub_packTriState, unpackSub_packState]
+    rw [hNextEq, unpackSub_packState, unpackSub_packState]
     exact (hSubSteps s).2
 
 /-- Hierarchical / compositional ternary refinement theorem: if every submodule pair
