@@ -38,3 +38,7 @@ globs = ["KrakenASL.+"]
 [[lean_exe]]
 name = "kraken_asl_run"
 root = "KrakenASL.Diff.Run"
+
+[[lean_exe]]
+name = "kraken_asl_diff"
+root = "KrakenASL.Diff.Kraken"

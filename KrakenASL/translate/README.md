@@ -70,3 +70,14 @@ NZCV, PC and memory. `ARBITRARY` takes `aslref`'s choices on both sides.
   and implementation parameters as ASL `config` values.
 - `asl/replacements.asl`: exception entry (ends in a fault), Kraken's flat data memory in place of
   the spec's translated single-copy access, and the memory-partitioning label (any value).
+
+## Kraken against the spec, and against processors
+
+- `lake exe kraken_asl_diff SEED COUNT` (`Diff/Kraken.lean`): random instructions in the encoder's
+  scope, run through Kraken's `Instr.interp` and, encoded, through `KrakenASL.step` from the proved
+  witness state; `UNSOUND`/`INCOMPLETE` verdicts as in `RATCHET.md`.
+- `translate/hw-diff.py [--qemu | --native | --ssh HOST]`: the same tests run as a static AArch64
+  Linux binary that executes the word and dumps the state from a signal handler. Native on an
+  AArch64 host, `qemu-aarch64` otherwise, or on a remote machine. QEMU disagreements are recorded
+  only (plan decision 11.4).
+

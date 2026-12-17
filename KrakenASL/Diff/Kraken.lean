@@ -1,0 +1,213 @@
+module
+
+public import KrakenASL.Proofs.Headline
+
+/-!
+# Differential testing: Kraken against the translated spec
+
+`lake exe kraken_asl_diff SEED COUNT` runs random instructions in the encoder's scope
+(`Instr.inScope`) from random states through Kraken's `Instr.interp` and, encoded, through the
+spec's `KrakenASL.step` from the proved witness state (`witness`, `witness_ok`), and compares
+general-purpose registers, SP, NZCV, the PC and data memory.
+
+Each side runs twice where it is nondeterministic (Kraken's `undefined`, the spec's `ARBITRARY`),
+with all-zeros and all-ones choices; a component is *determined* on a side when both runs agree.
+Verdicts, as in KrakenSDM:
+
+- `UNSOUND`: Kraken determines a component the spec determines differently, or completes where the
+  spec faults or fails.
+- `INCOMPLETE`: the spec determines a component Kraken does not, or Kraken faults where the spec
+  completes. An error unless the instruction is listed in `imprecise` (`RATCHET.md`).
+
+`lake exe kraken_asl_diff hw SEED COUNT` prints the same tests as JSON lines (word, address,
+initial state, and both sides' outcomes) for `translate/hw-diff.py`, which runs each word on an
+AArch64 processor or under QEMU and compares.
+
+This is a test, not a proof: two oracle choices can miss a value that happens to agree under both.
+-/
+
+@[expose] public section
+
+namespace KrakenASL.Diff
+
+open KrakenASL KrakenASL.Spec
+
+abbrev R := StateM StdGen
+
+def rnd (n : Nat) : R Nat := modifyGet fun g => randNat g 0 (n - 1)
+
+/-- A 64-bit value, biased towards edge cases. -/
+def rnd64 : R (BitVec 64) := do
+  match ← rnd 8 with
+  | 0 => return 0
+  | 1 => return BitVec.allOnes 64
+  | 2 => return BitVec.ofNat 64 (← rnd 256)
+  | 3 => return BitVec.ofNat 64 (2 ^ (← rnd 64))
+  | 4 => return -(BitVec.ofNat 64 (2 ^ (← rnd 64)))
+  | _ => return BitVec.ofNat 64 ((← rnd (2 ^ 32)) * 2 ^ 32 + (← rnd (2 ^ 32)))
+
+def rndBool : R Bool := return (← rnd 2) == 1
+
+def memBase : BitVec 64 := 0x100000
+def memSize : Nat := 256
+def codeBase : Nat := 0x400000
+
+def xregs : Array XReg := #[.X0, .X1, .X2, .X3, .X4, .X5, .X6, .X7, .X8, .X9, .X10, .X11, .X12, .X13,
+  .X14, .X15, .X16, .X17, .X18, .X19, .X20, .X21, .X22, .X23, .X24, .X25, .X26, .X27, .X28, .X29, .X30]
+
+def rndState : R MachineData := do
+  let mut regs : Reg64s := {}
+  for r in xregs do regs := regs.setXReg r (← rnd64)
+  -- SP is 16-byte aligned, as the procedure call standard keeps it.
+  regs := { regs with SP := UInt64.ofBitVec ((← rnd64) &&& ~~~0xF) }
+  let mut m : Mem 64 := ∅
+  for i in [0:memSize] do m := m.insert (memBase + BitVec.ofNat 64 i) (UInt8.ofNat (← rnd 256))
+  return { regs, status := ⟨← rndBool, ← rndBool, ← rndBool, ← rndBool⟩, dmem := m }
+
+def rndRegOrSp (w : RegWidth) : R (RegOrSp w) := do
+  let k ← rnd 32
+  return if h : k < 31 then .low (.reg xregs[k]) w else .low .SP w
+
+/-- A random instruction in scope. Grows with `Instr.inScope`. -/
+def rndInstr : R Instr := do
+  let w := if ← rndBool then RegWidth.W64 else .W32
+  let c : ConstExpr := .int64 (Int64.ofNat (← rnd 4096))
+  let sh := if ← rndBool then ImmShift.S12 else .S0
+  return ⟨w, .ADD_e (← rndRegOrSp w) (← rndRegOrSp w) (.imm ⟨c, sh⟩)⟩
+
+/-! ## Running both sides -/
+
+inductive Result
+  | ok (comps : List (String × String))
+  | fault (why : String)
+  /-- The spec model failed: a translator or environment problem, or something out of scope. -/
+  | specFail (why : String)
+  deriving Inhabited
+
+def hex {n} (v : BitVec n) : String := s!"0x{String.ofList (Nat.toDigits 16 v.toNat)}"
+
+def memComps (m : Mem 64) : List (String × String) :=
+  (List.range memSize).map fun i =>
+    (s!"mem[{i}]", match m.get? (memBase + BitVec.ofNat 64 i) with
+      | some b => toString b.toNat
+      | none => "-")
+
+def b01 (b : Bool) : String := if b then "1" else "0"
+
+def krakenComps (st : MachineState) : List (String × String) :=
+  (xregs.toList.map fun r => (s!"x{r.num}", hex (st.data.regs.getXReg r).toBitVec)) ++
+  [("sp", hex st.data.regs.SP.toBitVec),
+   ("nzcv", b01 st.data.status.n ++ b01 st.data.status.z ++ b01 st.data.status.c ++ b01 st.data.status.v),
+   ("pc", hex st.pc.toBitVec)] ++ memComps st.data.dmem
+
+def specComps (σ : St) : List (String × String) :=
+  (xregs.toList.map fun r => (s!"x{r.num}", hex ((σ.«_R» r.num).v.setWidth 64))) ++
+  [("sp", hex (σ.«_SP_EL0».v.setWidth 64)),
+   ("nzcv", b01 (σ.PSTATE.N.v == 1) ++ b01 (σ.PSTATE.Z.v == 1) ++ b01 (σ.PSTATE.C.v == 1) ++
+      b01 (σ.PSTATE.V.v == 1)),
+   ("pc", hex (σ.«_PC».v.setWidth 64))] ++ memComps σ.mem
+
+/-- Kraken's outcome, with every `undefined` value chosen by `pick`. -/
+def runKraken [Kraken.Labels] (i : Instr) (s : MachineData) (p : Std.Rco Int64) (allOnes : Bool) : Result :=
+  match (KrakenASL.Kraken.run i s p).run (if allOnes then UInt64.ofNat (2 ^ 64 - 1) else 0) with
+  | .ok st => .ok (krakenComps st)
+  | .error e => .fault e
+
+/-- The spec's outcome, with every `ARBITRARY` all zeros or all ones. -/
+def runSpec (e : Enc) (σ : St) (allOnes : Bool) : Result :=
+  let pick := fun w => if allOnes then BitVec.allOnes w else 0
+  match (Arm.run e σ).eval pick (if allOnes then 1 else 0) with
+  | .ok (.ok ((), σ')) => .ok (specComps σ')
+  | .ok (.error (Exn.KrakenException x, _)) => .fault s!"exception {repr x.exc.exceptype}"
+  | .ok (.error (_, _)) => .fault "other exception"
+  | .error m => .specFail m
+
+/-- The components both runs of a side agree on. -/
+def determined : Result → Result → Option (List (String × Option String))
+  | .ok a, .ok b => some (a.zipWith (fun (n, x) (_, y) => (n, if x == y then some x else none)) b)
+  | _, _ => none
+
+inductive Verdict | agree | unsound (why : String) | incomplete (why : String) | specFail (why : String)
+
+def compare (k0 k1 s0 s1 : Result) : Verdict :=
+  match s0, s1 with
+  | .specFail m, _ | _, .specFail m => .specFail m
+  | _, _ =>
+  match determined k0 k1, determined s0 s1 with
+  | some kc, some sc =>
+    match (kc.zip sc).find? (fun ((_, kv), (_, sv)) => kv.isSome && kv != sv) with
+    | some ((n, kv), (_, sv)) => .unsound s!"{n}: kraken {kv} spec {sv}"
+    | none =>
+      match (kc.zip sc).find? (fun ((_, kv), (_, sv)) => kv.isNone && sv.isSome) with
+      | some ((n, _), (_, sv)) => .incomplete s!"{n}: kraken undetermined, spec {sv}"
+      | none => .agree
+  | some _, none => .unsound "kraken completes, spec faults"
+  | none, some _ => .incomplete "kraken faults, spec completes"
+  | none, none => .agree
+
+instance : Kraken.Labels := ⟨fun _ => none⟩
+
+structure Test where
+  i : Instr
+  s : MachineData
+  pc : Int64
+  e : Enc
+
+def rndTest : R (Option Test) := do
+  let i ← rndInstr
+  let s ← rndState
+  let pc := Int64.ofNat (codeBase + 4 * (← rnd 1024))
+  let p : Std.Rco Int64 := ⟨pc, pc + 4⟩
+  return (encode i (·.interp! p)).head?.map fun e => ⟨i, s, pc, e⟩
+
+def jsonStr (s : String) : String := "\"" ++ s ++ "\""
+
+def jsonComps (r : Result) : String :=
+  match r with
+  | .ok cs => "{" ++ ",".intercalate (cs.map fun (n, v) => s!"{jsonStr n}:{jsonStr v}") ++ "}"
+  | .fault w => "{\"fault\":" ++ jsonStr w ++ "}"
+  | .specFail w => "{\"specFail\":" ++ jsonStr (w.replace "\"" "'") ++ "}"
+
+end KrakenASL.Diff
+
+open KrakenASL KrakenASL.Diff in
+public def main (args : List String) : IO UInt32 := do
+  let (hw, rest) := match args with
+    | "hw" :: r => (true, r)
+    | r => (false, r)
+  let seed := (rest.getD 0 "1").toNat!
+  let count := (rest.getD 1 "1000").toNat!
+  let mut g := mkStdGen seed
+  let mut n := 0
+  let mut bad := 0
+  let mut counts : Std.HashMap String Nat := {}
+  while n < count do
+    let (t?, g') := rndTest.run g
+    g := g'
+    let some t := t? | continue
+    n := n + 1
+    let p : Std.Rco Int64 := ⟨t.pc, t.pc + 4⟩
+    let σ := witness t.s t.pc
+    let k0 := runKraken t.i t.s p false
+    let k1 := runKraken t.i t.s p true
+    let s0 := runSpec t.e σ false
+    let s1 := runSpec t.e σ true
+    if hw then
+      IO.println ("{" ++ s!"\"word\":{t.e.word.toNat},\"pc\":{t.pc.toBitVec.toNat}," ++
+        s!"\"init\":{jsonComps (.ok (krakenComps ⟨t.s, t.pc⟩))}," ++
+        s!"\"kraken\":[{jsonComps k0},{jsonComps k1}],\"spec\":[{jsonComps s0},{jsonComps s1}]" ++ "}")
+      continue
+    let name := t.e.cls.name
+    let (tag, msg) := match compare k0 k1 s0 s1 with
+      | .agree => ("agree", "")
+      | .unsound w => ("UNSOUND", w)
+      | .incomplete w => (if imprecise t.i then "imprecise" else "INCOMPLETE", w)
+      | .specFail w => ("SPECFAIL", w)
+    counts := counts.insert tag (counts.getD tag 0 + 1)
+    if tag ∈ ["UNSOUND", "INCOMPLETE", "SPECFAIL"] then
+      bad := bad + 1
+      if bad ≤ 10 then
+        IO.println s!"{tag} {name} word=0x{String.ofList (Nat.toDigits 16 t.e.word.toNat)}: {msg}"
+  unless hw do
+    IO.println s!"tests {n}; {counts.toList}"
+  return if bad == 0 then 0 else 1
