@@ -22,7 +22,6 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.WPLemmas
 import Kraken.Separation
-import Init.Omega
 meta import Lean
 meta import LeanQbe.T.Logic.FrameCalc.Repack
 meta import LeanQbe.T.Logic.C0Grind
@@ -58,6 +57,58 @@ open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.QqbarRootsDeps
 open LeanQbe.T.Examples.Flint.Src.QqbarRoots
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
+
+private theorem dfs_wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
+    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
+private theorem dfs_wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Expr Val Cont rs}
+    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
+    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
+private theorem dfs_stCap_lt56 {plen deg stCap : Nat}
+    (hp : plen < 2 ^ 54) (hd : deg = plen - 1) (hs : stCap = 2 * deg + 8) :
+    stCap < 2 ^ 56 := by
+  have hdeg : deg < 2 ^ 54 := hd ▸ Nat.lt_of_le_of_lt (Nat.sub_le _ _) hp
+  rw [hs]; exact Nat.lt_trans
+    (Nat.add_lt_add_right (Nat.mul_lt_mul_of_pos_left hdeg (by decide)) 8) (by decide)
+private theorem dfs_bv64_lt56 {n : Nat} (h : n < 2 ^ 56) : (BitVec.ofNat 64 n).toNat = n := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
+private theorem dfs_mul_lt62 {c n : Nat} (hc : c < 64) (hn : n < 2 ^ 56) : c * n < 2 ^ 62 :=
+  Nat.lt_of_lt_of_eq (Nat.mul_lt_mul'' hc hn) (by decide)
+private theorem dfs_mul_lt64 {c n : Nat} (hc : c < 2 ^ 8) (hn : n < 2 ^ 56) : c * n < 2 ^ 64 :=
+  Nat.lt_of_lt_of_eq (Nat.mul_lt_mul'' hc hn) (by decide)
+private theorem dfs_mul_le64 {c n : Nat} (hc : c < 2 ^ 8) (hn : n < 2 ^ 56) : c * n ≤ 2 ^ 64 :=
+  Nat.le_of_lt (dfs_mul_lt64 hc hn)
+private theorem dfs_bv64_mul_const {x : BitVec 64} {c n : Nat}
+    (hx : x.toNat = n) (hc : c < 2 ^ 8) (hn : n < 2 ^ 56) :
+    x * BitVec.ofNat 64 c = BitVec.ofNat 64 (c * n) := by
+  apply BitVec.eq_of_toNat_eq
+  have hm : n * c < 2 ^ 64 := Nat.mul_comm c n ▸ dfs_mul_lt64 hc hn
+  rw [BitVec.toNat_mul, hx, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hc (by decide)),
+    Nat.mod_eq_of_lt hm, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (dfs_mul_lt64 hc hn), Nat.mul_comm]
+private theorem dfs_idx16_pair {x : BitVec 64} {n : Nat}
+    (hx : x.toNat = n) (hn56 : n < 2 ^ 56) :
+    2 * x * 8 = BitVec.ofNat 64 (16 * n) ∧
+    (2 * x + 1) * 8 = BitVec.ofNat 64 (16 * n + 8) := by
+  have h2 : 2 * n < 2 ^ 64 := Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hn56 (by decide)) (by decide)
+  have h2p1 : 2 * n + 1 < 2 ^ 64 :=
+    Nat.lt_trans (Nat.add_lt_add_right (Nat.mul_lt_mul_of_pos_left hn56 (by decide)) 1) (by decide)
+  have h16 : 16 * n < 2 ^ 64 := dfs_mul_lt64 (by decide) hn56
+  have h16p8 : 16 * n + 8 < 2 ^ 64 :=
+    Nat.lt_trans (Nat.add_lt_add_right (Nat.mul_lt_mul_of_pos_left hn56 (by decide)) 8) (by decide)
+  refine ⟨BitVec.eq_of_toNat_eq ?_, BitVec.eq_of_toNat_eq ?_⟩
+  · rw [BitVec.toNat_mul, BitVec.toNat_mul, hx, BitVec.toNat_ofNat,
+      show (2 : BitVec 64).toNat = 2 from rfl, show (8 : BitVec 64).toNat = 8 from rfl,
+      Nat.mod_eq_of_lt h2,
+      Nat.mod_eq_of_lt (by rw [Nat.mul_right_comm, Nat.mul_comm 2 8]; exact h16),
+      Nat.mod_eq_of_lt h16, Nat.mul_right_comm, Nat.mul_comm 2 8]
+  · rw [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_mul, hx, BitVec.toNat_ofNat,
+      show (2 : BitVec 64).toNat = 2 from rfl, show (1 : BitVec 64).toNat = 1 from rfl,
+      show (8 : BitVec 64).toNat = 8 from rfl,
+      Nat.mod_eq_of_lt h2, Nat.mod_eq_of_lt h2p1,
+      Nat.mod_eq_of_lt (by rw [Nat.add_mul, Nat.mul_right_comm, Nat.mul_comm 2 8]; exact h16p8),
+      Nat.mod_eq_of_lt h16p8, Nat.add_mul, Nat.mul_right_comm, Nat.mul_comm 2 8, Nat.one_mul]
 
 public section
 
@@ -103,9 +154,11 @@ private theorem dfs_vSt_to_memDom {vStPtr : BitVec 64} {stCap : Nat} {wsV : List
     (hm : (array64 vStPtr wsV ⋆ R) m) :
     (MemDom (inRange vStPtr (16 * stCap)) ⋆ R) m :=
   sep_mono (fun _ h => by
-    have hr := array64_to_region (by omega) h
-    rw [hwsLen, show 8 * (2 * stCap) = 16 * stCap by omega] at hr
-    exact region_to_memDom (by omega) hr) hm
+    have h16eq : 8 * (2 * stCap) = 16 * stCap := (Nat.mul_assoc 8 2 stCap).symm
+    have hle64 : 16 * stCap ≤ 2 ^ 64 := dfs_mul_le64 (by decide) hstCapLt
+    have hr := array64_to_region (hwsLen ▸ h16eq.symm ▸ hle64) h
+    rw [hwsLen, h16eq] at hr
+    exact region_to_memDom hle64 hr) hm
 
 private theorem dfs_alloc_arena_opt_wp {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
     (hArenaAlloc : Γ.Has "fmpz_poly_arena_alloc" fmpzPolyArenaAllocSpec)
@@ -127,7 +180,8 @@ private theorem dfs_alloc_arena_opt_wp {rs : List Ty} {Γ : Env} {Q : Post rs} {
   · exact hk ptr ar' (fun _ => False) emp m' har' hExt hc
       (fun _ h => by rw [memDom_empty]; exact h) (fun h => absurd h0 h) (by fperm hm')
   · exact hk ptr ar' (inRange ptr nBytes) (region ptr nBytes) m' har' hExt hc
-      (fun _ h => region_to_memDom (by omega) h) (fun _ => ⟨rfl, rfl⟩) (by fperm hm')
+      (fun _ h => region_to_memDom (Nat.le_of_lt (Nat.lt_trans hnLt (by decide))) h)
+      (fun _ => ⟨rfl, rfl⟩) (by fperm hm')
 
 private def dfsMainLoopExpr {rs : List Ty}
     (ctxPtr poolPtr tmpIvPtr tmpEncPtr sturmPtr ivStPtr vStPtr scnt
@@ -312,7 +366,11 @@ private theorem dfs_main_loop_wp {rs : List Ty} {Γ : Env}
       (rwPtr + 80#64) (rwPtr + 96#64) (rwPtr + 112#64)
       (BitVec.ofNat 64 deg) (BitVec.ofNat 64 stCap) J8) m8 := by
   have hS0 : S[0]? = some P := hSturm.2.1
-  have hstCapLt : stCap < 2 ^ 56 := by omega
+  have hS56 : S.length < 2 ^ 56 := Nat.lt_trans hSlenLt (by decide)
+  have hdeg56 : deg < 2 ^ 56 :=
+    hdegEq ▸ Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hPlenLt) (by decide)
+  have hstCapLt : stCap < 2 ^ 56 := dfs_stCap_lt56 hPlenLt hdegEq hstCapEq
+  have hstCap8 : 8 ≤ stCap := hstCapEq ▸ Nat.le_add_left 8 (2 * deg)
   unfold dfsMainLoopExpr
   refine wp_loop_group (DfsLoopInv ctxPtr polyPtr arbPtr poolPtr arenaPtr scrPtr
     tmpIvPtr tmpEncPtr sturmPtr ivStPtr vStPtr rwPtr scrCap deg stCap total
@@ -330,58 +388,56 @@ private theorem dfs_main_loop_wp {rs : List Ty} {Γ : Env}
     · fguard_split herrZ herrNz
       · obtain ⟨stk, ivals, encs, rs, wsV, hMeasEq, hstkLen, hspLe, hfLe,
           hivL, henL, hrsL, hwsLen, hVWf, hStkWf, hOutWf, hLeft, hTotL, hmL0⟩ := hL0 herrZ
-        have hspPos : 0 < sp.toNat := by omega
-        have hstkNe : stk ≠ [] := List.ne_nil_of_length_pos (by omega)
+        have hspPos : 0 < sp.toNat := hspGt
+        have hstkNe : stk ≠ [] := List.ne_nil_of_length_pos (hstkLen.symm ▸ hspPos)
         obtain ⟨rest, top, hstkEq⟩ := dfs_list_snoc hstkNe
         subst hstkEq
         simp only [List.length_append, List.length_singleton] at hstkLen
+        have hRestLt : rest.length < stCap := by
+          have h := hspLe; rw [← hstkLen] at h; exact Nat.lt_of_succ_le h
+        have hRest56 : rest.length < 2 ^ 56 := Nat.lt_trans hRestLt hstCapLt
         have hsp1 : (sp - 1).toNat = rest.length := by
-          have h1 : (1 : BitVec 64) ≤ sp := by rw [BitVec.le_def]; show 1 ≤ sp.toNat; omega
-          rw [BitVec.toNat_sub_of_le h1, show (1 : BitVec 64).toNat = 1 from rfl]; omega
-        have hsp32 : (sp - 1) * 32 = BitVec.ofNat 64 (32 * rest.length) := by
-          apply BitVec.eq_of_toNat_eq
-          rw [BitVec.toNat_mul, hsp1, BitVec.toNat_ofNat,
-            show (32 : BitVec 64).toNat = 32 from rfl,
-            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-        have hsp16 : 2 * (sp - 1) * 8 = BitVec.ofNat 64 (16 * rest.length) := by
-          apply BitVec.eq_of_toNat_eq
-          rw [BitVec.toNat_mul, BitVec.toNat_mul, hsp1, BitVec.toNat_ofNat,
-            show (2 : BitVec 64).toNat = 2 from rfl, show (8 : BitVec 64).toNat = 8 from rfl,
-            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-            Nat.mod_eq_of_lt (by omega)]; omega
-        have hsp16_8 : (2 * (sp - 1) + 1) * 8 = BitVec.ofNat 64 (16 * rest.length + 8) := by
-          apply BitVec.eq_of_toNat_eq
-          rw [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_mul, hsp1, BitVec.toNat_ofNat,
-            show (2 : BitVec 64).toNat = 2 from rfl, show (1 : BitVec 64).toNat = 1 from rfl,
-            show (8 : BitVec 64).toNat = 8 from rfl,
-            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+          have h1 : (1 : BitVec 64) ≤ sp := by rw [BitVec.le_def]; exact hspPos
+          rw [BitVec.toNat_sub_of_le h1, show (1 : BitVec 64).toNat = 1 from rfl, ← hstkLen,
+            Nat.add_sub_cancel]
+        have hsp32 : (sp - 1) * 32 = BitVec.ofNat 64 (32 * rest.length) :=
+          dfs_bv64_mul_const hsp1 (by decide) hRest56
+        have ⟨hsp16, hsp16_8⟩ := dfs_idx16_pair hsp1 hRest56
         rw [← hstkLen] at hmL0
         obtain ⟨hnL, hdL, hnH, hdH, hld1, hs1, hld2, hs2, hld3, hs3, hld4, hs4,
           hldV0, hldV1, hVWfRest, hmPop⟩ :=
           dfs_stack_pop_mem (curLoPtr := rwPtr + 16#64) (curHiPtr := rwPtr + 32#64)
-            (m := mL) (by omega) hwsLen hVWf (by fperm hmL0)
-        wp_unfold
-        rw [hsp32, hsp16, hsp16_8,
-            show rwPtr + 16#64 + 8 = rwPtr + 16#64 + 8#64 from rfl,
-            show rwPtr + 32#64 + 8 = rwPtr + 32#64 + 8#64 from rfl]
-        refine ⟨hnL, hld1, hs1, hdL, hld2, hs2, hnH, hld3, hs3, hdH, hld4, hs4,
-          BitVec.ofNat 64 top.vlo, hldV0, BitVec.ofNat 64 top.vhi, hldV1, ?_⟩
+            (m := mL) hRestLt hwsLen hVWf (by fperm hmL0)
+        have hrw16_8 : rwPtr + 16#64 + 8 = rwPtr + 16#64 + 8#64 := rfl
+        have hrw32_8 : rwPtr + 32#64 + 8 = rwPtr + 32#64 + 8#64 := rfl
+        fsteps_straight; rw [hsp32]; refine dfs_wp_ld hld1 ?_
+        fsteps_straight; refine dfs_wp_st hs1 ?_
+        fsteps_straight; rw [hsp32]; refine dfs_wp_ld hld2 ?_
+        fsteps_straight; rw [hrw16_8]; refine dfs_wp_st hs2 ?_
+        fsteps_straight; rw [hsp32]; refine dfs_wp_ld hld3 ?_
+        fsteps_straight; refine dfs_wp_st hs3 ?_
+        fsteps_straight; rw [hsp32]; refine dfs_wp_ld hld4 ?_
+        fsteps_straight; rw [hrw32_8]; refine dfs_wp_st hs4 ?_
+        fsteps_straight; rw [hsp16]; refine dfs_wp_ld hldV0 ?_
+        fsteps_straight; rw [hsp16_8]; refine dfs_wp_ld hldV1 ?_
+        fsteps_straight
         generalize storeMem (storeMem (storeMem (storeMem mL i64 (rwPtr + 16#64) hnL)
           i64 (rwPtr + 16#64 + 8#64) hdL) i64 (rwPtr + 32#64) hnH)
           i64 (rwPtr + 32#64 + 8#64) hdH = mPop at hmPop ⊢
         have hTopWf := hStkWf.1 top (by simp)
         have hvloLt : top.vlo ≤ S.length := hTopWf.2.2.2.2.2.1 ▸ dfs_sturm_var_lt_bound
         have hvhiLt : top.vhi < top.vlo := hTopWf.2.2.2.2.2.2.2
+        have hvlo56 : top.vlo < 2 ^ 56 := Nat.lt_of_le_of_lt hvloLt hS56
+        have hvhi56 : top.vhi < 2 ^ 56 := Nat.lt_trans hvhiLt hvlo56
+        have hvDiff56 : top.vlo - top.vhi < 2 ^ 56 := Nat.lt_of_le_of_lt (Nat.sub_le _ _) hvlo56
         have hvDiff : BitVec.ofNat 64 top.vlo - BitVec.ofNat 64 top.vhi =
             BitVec.ofNat 64 (top.vlo - top.vhi) := by
           apply BitVec.eq_of_toNat_eq
           have hle : BitVec.ofNat 64 top.vhi ≤ BitVec.ofNat 64 top.vlo := by
-            rw [BitVec.le_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-          rw [BitVec.toNat_sub_of_le hle, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+            rw [BitVec.le_def, dfs_bv64_lt56 hvhi56, dfs_bv64_lt56 hvlo56]
+            exact Nat.le_of_lt hvhiLt
+          rw [BitVec.toNat_sub_of_le hle, dfs_bv64_lt56 hvlo56, dfs_bv64_lt56 hvhi56,
+            dfs_bv64_lt56 hvDiff56]
         rw [hvDiff]
         have hToErr : ∀ (stX : PoolState) (mX : Mem 64), stX.Wf → st.Extends stX →
             (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr stX ar2
@@ -400,39 +456,34 @@ private theorem dfs_main_loop_wp {rs : List Ty} {Γ : Env}
         fguard_split hLeaf hSplit
         · have hDiff1 : top.vlo - top.vhi = 1 := by
             have := congrArg BitVec.toNat hLeaf
-            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-              show (1#64 : BitVec 64).toNat = 1 from rfl] at this; exact this
+            rw [dfs_bv64_lt56 hvDiff56, show (1#64 : BitVec 64).toNat = 1 from rfl] at this
+            exact this
           fguard_split hfGeDeg hfLtDeg
-          · have hSl1 := dfs_bigRat_to_slot_sep (by fperm hmPop :
-              (BigRat.AtRat stL (rwPtr + 16#64) top.lo ⋆ _) mPop)
-            have hSl2 := dfs_bigRat_to_slot_sep (by fperm hSl1 :
-              (BigRat.AtRat stL (rwPtr + 32#64) top.hi ⋆ _) mPop)
-            have hSl3 := dfs_bigRat_to_slot_sep (by fperm hSl2 :
-              (BigRat.AtRat stL (rwPtr + 112#64) (1 / 2) ⋆ _) mPop)
+          · fsep_apply [dfs_bigRat_to_slot_sep (p := rwPtr + 16#64),
+              dfs_bigRat_to_slot_sep (p := rwPtr + 32#64),
+              dfs_bigRat_to_slot_sep (p := rwPtr + 112#64)] at hmPop
             have hCol := dfs_collapse_to_err (ivals := ivals) (encs := encs)
-              (stk := rest) (deg := deg) (m := mPop) (by omega) (by omega) (by omega) hstCapLt
-              hwsLen (by rw [hivL, henL]; fperm hSl3)
+              (stk := rest) (deg := deg) (m := mPop) (hivL ▸ hfLe) (henL ▸ hfLe)
+              (Nat.le_of_lt hRestLt) hstCapLt hwsLen (by rw [hivL, henL]; fperm hmPop)
             fsteps_straight; exact hToErr stL mPop hwfL hExt0L (by fperm hCol)
           · have hfLt : found.toNat < deg := by
-              rw [BitVec.ule_eq_decide, decide_eq_false_iff_not] at hfLtDeg
-              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hfLtDeg; omega
-            have hf80 : found * 80 = BitVec.ofNat 64 (80 * found.toNat) := by
-              apply BitVec.eq_of_toNat_eq
-              rw [BitVec.toNat_mul, BitVec.toNat_ofNat,
-                show (80 : BitVec 64).toNat = 80 from rfl,
-                Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+              rw [dfs_bv64_lt56 hdeg56] at hfLtDeg; exact hfLtDeg
+            have hf56 : found.toNat < 2 ^ 56 := Nat.lt_trans hfLt hdeg56
+            have hf80 : found * 80 = BitVec.ofNat 64 (80 * found.toNat) :=
+              dfs_bv64_mul_const rfl (by decide) hf56
             have hEncSp : AcbSlotsAt (tmpEncPtr + BitVec.ofNat 64 (80 * found.toNat)) (deg -
               found.toNat) =
                 (AcbSlot (tmpEncPtr + BitVec.ofNat 64 (80 * found.toNat)) ⋆
                  AcbSlotsAt (tmpEncPtr + BitVec.ofNat 64 (80 * (found.toNat + 1)))
                    (deg - (found.toNat + 1))) := by
-              have hn : deg - found.toNat = (deg - (found.toNat + 1)) + 1 := by omega
+              have hn : deg - found.toNat = (deg - (found.toNat + 1)) + 1 := by
+                rw [Nat.sub_succ]; exact (Nat.succ_pred_eq_of_pos (Nat.sub_pos_of_lt hfLt)).symm
               conv => lhs; rw [hn]
               change AcbSlot (tmpEncPtr + BitVec.ofNat 64 (80 * found.toNat)) ⋆
                 AcbSlotsAt (tmpEncPtr + BitVec.ofNat 64 (80 * found.toNat) + 80#64)
                   (deg - (found.toNat + 1)) = _
               rw [BitVec.add_assoc, show (80#64 : BitVec 64) = BitVec.ofNat 64 80 from rfl,
-                ← BitVec.ofNat_add, show 80 * found.toNat + 80 = 80 * (found.toNat + 1) by omega]
+                ← BitVec.ofNat_add, Nat.mul_succ]
             rw [hEncSp] at hmPop
             obtain ⟨allocB, dPB, dRestB, hdEqB, hmBSp⟩ := dfs_sturm_head_unpack hS0
               (by fperm hmPop : (WithDom (FmpzPolyArrayAt stL sturmPtr S) dSturm ⋆ _) mPop)
@@ -457,22 +508,28 @@ private theorem dfs_main_loop_wp {rs : List Ty} {Γ : Env}
               fguard
               obtain ⟨hnL', hdL', hnH', hdH', hl1, hs1', hl2, hs2', hl3, hs3', hl4, hs4', hmIv⟩ :=
                 dfs_copy_iv_to_tmp (curLoPtr := rwPtr + 16#64) (curHiPtr := rwPtr + 32#64)
-                  (ivals := ivals) (deg := deg) (m := mB) (by omega) (by rw [hivL]; fperm hEncApp)
-              have hf32 : found * 32 = BitVec.ofNat 64 (32 * found.toNat) := by
-                apply BitVec.eq_of_toNat_eq
-                rw [BitVec.toNat_mul, BitVec.toNat_ofNat,
-                  show (32 : BitVec 64).toNat = 32 from rfl,
-                  Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-              wp_unfold; rw [hf32, ← hivL]
-              refine ⟨hnL', hl1, hs1', hdL', hl2, hs2', hnH', hl3, hs3', hdH', hl4, hs4', ?_⟩
+                  (ivals := ivals) (deg := deg) (m := mB) (hivL ▸ hfLt)
+                  (by rw [hivL]; fperm hEncApp)
+              have hf32 : found * 32 = BitVec.ofNat 64 (32 * found.toNat) :=
+                dfs_bv64_mul_const rfl (by decide) hf56
+              fsteps_straight; rw [hf32, ← hivL]; refine dfs_wp_ld hl1 ?_
+              fsteps_straight; refine dfs_wp_st hs1' ?_
+              fsteps_straight; rw [hf32, ← hivL, hrw16_8]; refine dfs_wp_ld hl2 ?_
+              fsteps_straight; refine dfs_wp_st hs2' ?_
+              fsteps_straight; rw [hf32, ← hivL]; refine dfs_wp_ld hl3 ?_
+              fsteps_straight; refine dfs_wp_st hs3' ?_
+              fsteps_straight; rw [hf32, ← hivL, hrw32_8]; refine dfs_wp_ld hl4 ?_
+              fsteps_straight
               rw [show (8 : BitVec 64) = 8#64 from rfl, show (16 : BitVec 64) = 16#64 from rfl,
-                show (24 : BitVec 64) = 24#64 from rfl]
+                show (24 : BitVec 64) = 24#64 from rfl] at *
+              refine dfs_wp_st hs4' ?_; fsteps_straight
               generalize storeMem (storeMem (storeMem (storeMem mB i64
                 (tmpIvPtr + BitVec.ofNat 64 (32 * ivals.length)) hnL') i64
                 (tmpIvPtr + BitVec.ofNat 64 (32 * ivals.length) + 8#64) hdL') i64
                 (tmpIvPtr + BitVec.ofNat 64 (32 * ivals.length) + 16#64) hnH') i64
                 (tmpIvPtr + BitVec.ofNat 64 (32 * ivals.length) + 24#64) hdH' = mIv at hmIv ⊢
-              have hf1 : (found + 1#64).toNat = found.toNat + 1 := q_bv64_add1_toNat (by omega)
+              have hf1 : (found + 1#64).toNat = found.toNat + 1 :=
+                q_bv64_add1_toNat (Nat.lt_trans (Nat.succ_lt_succ hf56) (by decide))
               obtain ⟨hOut', hStk', hLeft'⟩ :=
                 dfs_leaf_post hOutWf hStkWf hLeft hLoLt hLHLt hHiLt hIvt hr
               have hMeasLt :=
@@ -483,12 +540,13 @@ private theorem dfs_main_loop_wp {rs : List Ty} {Γ : Env}
               refine hBack3 _ (sp - 1) (found + 1#64) err _ hMeasLt
                 ⟨stB, Or.inl herrZ, hwfB, hExt0B, fun _ =>
                   ⟨rest, ivals ++ [(lo', hi')], encs ++ [encB], rs ++ [r], wsV,
-                   rfl, hsp1.symm, by rw [hsp1]; omega, by rw [hf1]; omega,
+                   rfl, hsp1.symm, by rw [hsp1]; exact Nat.le_of_lt hRestLt,
+                   by rw [hf1]; exact hfLt,
                    by simp [hivL, hf1], by simp [henL, hf1], by simp [hrsL, hf1],
                    hwsLen, hVWfRest, hStk', hOut', hLeft',
                    by rw [dfsSumVar_append, show dfsSumVar [top] = 1 by
-                     simp [dfsSumVar, hDiff1]] at hTotL
-                      rw [hf1]; omega,
+                     simp [dfsSumVar, hDiff1], ← Nat.add_assoc, Nat.add_right_comm] at hTotL
+                      rw [hf1]; exact hTotL,
                    by rw [hivL] at hmIv; rw [hsp1, hf1]; fperm hmIv⟩,
                   fun h => absurd (herrZ.symm.trans h) (by decide)⟩
             · rintro rfl hmB
@@ -502,13 +560,15 @@ private theorem dfs_main_loop_wp {rs : List Ty} {Γ : Env}
               have hSlH := dfs_bigRat_to_slot_sep (by fperm hB2 :
                 (BigRat.AtRat stL (rwPtr + 112#64) (1 / 2) ⋆ _) mB)
               have hCol := dfs_collapse_to_err (ivals := ivals) (encs := encs)
-                (stk := rest) (deg := deg) (m := mB) (by omega) (by omega) (by omega) hstCapLt
-                hwsLen (by rw [hivL, henL, hEncSp]; fperm hSlH)
+                (stk := rest) (deg := deg) (m := mB) (hivL ▸ hfLe) (henL ▸ hfLe)
+                (Nat.le_of_lt hRestLt) hstCapLt hwsLen (by rw [hivL, henL, hEncSp]; fperm hSlH)
               fguard; fsteps_straight; exact hToErr stB mB hwfB hExt0B (by fperm hCol)
         · have hGe2 : 2 ≤ top.vlo - top.vhi := by
-            apply Classical.byContradiction; intro h
-            have h1 : top.vlo - top.vhi = 1 := by omega
-            rw [h1] at hSplit; exact hSplit rfl
+            have hpos : 0 < top.vlo - top.vhi := Nat.sub_pos_of_lt hvhiLt
+            rcases hd : top.vlo - top.vhi with _ | _ | n
+            · exact absurd (hd ▸ hpos) (Nat.lt_irrefl 0)
+            · exact absurd (hd ▸ rfl) hSplit
+            · exact Nat.le_add_left 2 n
           refine dfs_br_mid_ctx_call hBrMid hwfL (by fperm hmPop)
             (fun rcM stM mM _ hwfM hExtLM => ⟨?_, ?_⟩)
           · rintro rfl hmM
@@ -522,19 +582,15 @@ private theorem dfs_main_loop_wp {rs : List Ty} {Γ : Env}
               (fun sm stS mS hwfS hExtMS hsmRes hmS => ?_)
             have hExt0S := PoolState.Extends.trans hExt0M hExtMS
             have hS4 := dfs_lift_loop4 hExtMS (by fperm hmS)
-            have hS5 := sep_mono (P' := BigRat.AtRat stS (rwPtr + 16#64) top.lo)
-              (fun _ h => BigRat.AtRat.mono hExtMS h)
-              (by fperm hS4 : (BigRat.AtRat stM (rwPtr + 16#64) top.lo ⋆ _) mS)
-            have hS6 := sep_mono (P' := BigRat.AtRat stS (rwPtr + 32#64) top.hi)
-              (fun _ h => BigRat.AtRat.mono hExtMS h)
-              (by fperm hS5 : (BigRat.AtRat stM (rwPtr + 32#64) top.hi ⋆ _) mS)
+            fsep_apply [BigRat.AtRat.mono hExtMS (p := rwPtr + 16#64),
+              BigRat.AtRat.mono hExtMS (p := rwPtr + 32#64)] at hS4
             fguard_split hsmErr hsmOk
             · have hCol := dfs_sm_nz_fail_cleanup (ivals := ivals) (encs := encs)
-                (rest := rest) (deg := deg) (m := mS) (by omega) (by omega) (by omega) hstCapLt
-                hwsLen (by rw [hivL, henL]; fperm hS6)
+                (rest := rest) (deg := deg) (m := mS) (hivL ▸ hfLe) (henL ▸ hfLe)
+                (Nat.le_of_lt hRestLt) hstCapLt hwsLen (by rw [hivL, henL]; fperm hS4)
               fsteps_straight; exact hToErr stS mS hwfS hExt0S (by fperm hCol)
-            · have hsmEq : sm = BitVec.ofInt 64 (zPolySgnRat P ((top.lo + top.hi) / 2)) := by
-                rcases hsmRes with h | h; exact absurd h hsmOk; exact h
+            · have hsmEq : sm = BitVec.ofInt 64 (zPolySgnRat P ((top.lo + top.hi) / 2)) :=
+                hsmRes.resolve_left hsmOk
               refine wp_join_vars2 (fun spN errN mN =>
                 ∃ measN : Nat, measN < meas ∧
                   DfsLoopInv ctxPtr polyPtr arbPtr poolPtr arenaPtr scrPtr
@@ -549,42 +605,36 @@ private theorem dfs_main_loop_wp {rs : List Ty} {Γ : Env}
                   exact dfs_sm_nonzero_branch_wp hSturmVar hPush hPge2 hPlenLt hSimp hSturm
                     hSlenLt hscntEq hdegEq hstCapEq hGap hMeasEq hsp1 hstkLen hspLe hfLe hivL
                     henL hrsL hwsLen hVWf hStkWf hOutWf hLeft hTotL hTopWf hGe2 herrZ hMidNe
-                    hwfS hExt0S (by fperm hS6) hToErr hJ14
+                    hwfS hExt0S (by fperm hS4) hToErr hJ14
                 · have hMidZero : evalZPoly P ((top.lo + top.hi) / 2) = 0 := by
-                    rw [hsmEq] at hsmZ
-                    unfold zPolySgnRat at hsmZ; dsimp only at hsmZ
-                    split at hsmZ
-                    · exact absurd hsmZ (by decide)
-                    · split at hsmZ
-                      · exact absurd hsmZ (by decide)
-                      · grind
+                    rw [hsmEq] at hsmZ; unfold zPolySgnRat at hsmZ; dsimp only at hsmZ
+                    by_cases h1 : evalZPoly P ((top.lo + top.hi) / 2) < 0
+                    · simp only [h1, ↓reduceIte] at hsmZ; exact absurd hsmZ (by decide)
+                    · by_cases h2 : 0 < evalZPoly P ((top.lo + top.hi) / 2)
+                      · simp only [h1, h2, ↓reduceIte] at hsmZ; exact absurd hsmZ (by decide)
+                      · exact Rat.le_antisymm (Rat.not_lt.mp h2) (Rat.not_lt.mp h1)
                   exact dfs_sm_zero_branch_wp hSturmVar hEvalSgn hPush hBrSub hBrAdd hBrMul
                     hPge2 hPlenLt hPnorm hPne hSimp hSturm hSlenLt hscntEq hdegEq hstCapEq
                     hGap hMeasEq hsp1 hstkLen hspLe hfLe hivL henL hrsL hwsLen hVWf hStkWf
                     hOutWf hLeft hTotL hTopWf hGe2 herrZ hMidZero hwfS hExt0S
-                    (by fperm hS6) hToErr hJ14
+                    (by fperm hS4) hToErr hJ14
           · rintro rfl hmM
             have hExt0M := PoolState.Extends.trans hExt0L hExtLM
             have hM1 :=
               sep_mono (P' := WithDom (FmpzPolyArrayAt stM sturmPtr S) dSturm)
               (fun _ ⟨ha, hb⟩ => ⟨FmpzPolyArrayAt.mono hExtLM ha, hb⟩)
               (by fperm hmM : (WithDom (FmpzPolyArrayAt stL sturmPtr S) dSturm ⋆ _) mM)
-            have a1 := dfs_bigRat_to_slot_sep (by fperm hM1 :
-              (BigRat.AtRat stM (rwPtr + 16#64) top.lo ⋆ _) mM)
-            have a2 := dfs_bigRat_to_slot_sep (by fperm a1 :
-              (BigRat.AtRat stM (rwPtr + 32#64) top.hi ⋆ _) mM)
-            have a3 := dfs_bigRat_to_slot_sep (by fperm a2 :
-              (BigRat.AtRat stL (rwPtr + 112#64) (1 / 2) ⋆ _) mM)
+            fsep_apply [dfs_bigRat_to_slot_sep (p := rwPtr + 16#64),
+              dfs_bigRat_to_slot_sep (p := rwPtr + 32#64),
+              dfs_bigRat_to_slot_sep (p := rwPtr + 112#64)] at hM1
             have hCol := dfs_collapse_to_err (ivals := ivals) (encs := encs) (stk := rest)
-              (deg := deg) (m := mM) (by omega) (by omega) (by omega) hstCapLt hwsLen
-              (by rw [hivL, henL]; fperm a3)
+              (deg := deg) (m := mM) (hivL ▸ hfLe) (henL ▸ hfLe) (Nat.le_of_lt hRestLt)
+              hstCapLt hwsLen (by rw [hivL, henL]; fperm hM1)
             fguard; fsteps_straight; exact hToErr stM mM hwfM hExt0M (by fperm hCol)
       · fsteps_straight
         exact hJ8 sp found err mL ⟨fun h => absurd h herrNz, meas, stL, herr01, hwfL, hExt0L, hL0,
           hL1⟩
-    · have hsp0 : sp = 0#64 := by
-        apply BitVec.eq_of_toNat_eq
-        rw [show (0#64 : BitVec 64).toNat = 0 from rfl]; omega
+    · have hsp0 : sp = 0#64 := BitVec.eq_of_toNat_eq (Nat.eq_zero_of_le_zero hspZ)
       fsteps_straight
       exact hJ8 sp found err mL ⟨fun _ => hsp0, meas, stL, herr01, hwfL, hExt0L, hL0, hL1⟩
   · intro J10 hJ10
@@ -593,12 +643,14 @@ private theorem dfs_main_loop_wp {rs : List Ty} {Γ : Env}
       (1#64, 0#64, 0#64, ()) m8
       ⟨st5, Or.inl rfl, hwf5, hExt05, fun _ =>
         ⟨[initItem], [], [], [], wsV1, rfl, rfl,
-         by dsimp only; rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; omega,
+         Nat.le_trans (by decide : (1#64 : BitVec 64).toNat ≤ 8) hstCap8,
          Nat.zero_le _, rfl, rfl, rfl,
          hwsV1Len,
          hInitVWf,
          ⟨fun e he => by simp at he; subst he; exact hInitWf,
-          fun i j hi hj hij => by simp at hi hj; omega⟩,
+          fun i j hi hj hij => by
+            simp only [List.length_singleton] at hi hj
+            exact absurd (Nat.lt_of_lt_of_le hij (Nat.le_of_lt_succ hj)) (Nat.not_lt_zero i)⟩,
          ⟨rfl, rfl, fun _ h => absurd h (by simp), fun _ _ h => absurd h (by simp)⟩,
          fun _ h => absurd h (by simp),
          by dsimp only; simp [dfsSumVar, hInitTot],
@@ -724,24 +776,24 @@ private theorem dfs_post_sturm_init_wp {Γ : Env}
       (rwPtr + 80#64) (rwPtr + 96#64) (rwPtr + 112#64)
       scrPtr (BitVec.ofNat 64 scrCap) vNeg vPos (BitVec.ofNat 64 ar.top)
       (BitVec.ofNat 64 deg) (BitVec.ofNat 64 stCap)) m7 := by
-  have hstCapLt : stCap < 2 ^ 56 := by omega
+  have hstCapLt : stCap < 2 ^ 56 := dfs_stCap_lt56 hPlenLt hdegEq hstCapEq
+  have hstCap8 : 8 ≤ stCap := hstCapEq ▸ Nat.le_add_left 8 (2 * deg)
+  have hstCap1 : 1 ≤ stCap := Nat.le_trans (by decide) hstCap8
+  have hS56 : S.length < 2 ^ 56 := Nat.lt_trans hSlenLt (by decide)
   have hIv0Sp : QqbarIsoIntervalSlotsAt ivStPtr stCap =
       (BigRat.Slot ivStPtr ⋆ BigRat.Slot (ivStPtr + 16#64) ⋆
        QqbarIsoIntervalSlotsAt (ivStPtr + 32#64) (stCap - 1)) := by
-    have hn : stCap = (stCap - 1) + 1 := by omega
-    conv => lhs; rw [hn]
+    conv => lhs; rw [(Nat.sub_add_cancel hstCap1).symm]
     change QqbarIsoIntervalSlot ivStPtr ⋆
       QqbarIsoIntervalSlotsAt (ivStPtr + 32#64) (stCap - 1) = _
     unfold QqbarIsoIntervalSlot; rfl
   have hCleanInit := by
-    have hSlH := dfs_bigRat_to_slot_sep (by fperm hm7b :
-      (BigRat.AtRat st5 (rwPtr + 112#64) (1 / 2) ⋆ _) m7)
-    have hSlI0 := dfs_bigRat_to_slot_sep (by fperm hSlH :
-      (BigRat.AtRat st5 ivStPtr ((-B : Int) : Rat) ⋆ _) m7)
-    have hSlI1 := dfs_bigRat_to_slot_sep (by fperm hSlI0 :
-      (BigRat.AtRat st5 (ivStPtr + 16#64) (B : Rat) ⋆ _) m7)
-    have hd1M := dfs_ivSlots_to_memDom (p := ivStPtr) (n := stCap) (m := m7) (by omega)
-      (by rw [hIv0Sp]; fperm hSlI1)
+    have hSlH := hm7b
+    fsep_apply [dfs_bigRat_to_slot_sep (p := rwPtr + 112#64),
+      dfs_bigRat_to_slot_sep (p := ivStPtr),
+      dfs_bigRat_to_slot_sep (p := ivStPtr + 16#64)] at hSlH
+    have hd1M := dfs_ivSlots_to_memDom (p := ivStPtr) (n := stCap) (m := m7)
+      (dfs_mul_le64 (by decide) hstCapLt) (by rw [hIv0Sp]; fperm hSlH)
     have hd2M := dfs_vSt_to_memDom hstCapLt hwsV0Len (by fperm hd1M)
     have hM := memDom_merge (by fperm hd2M :
       (MemDom (inRange ivStPtr (32 * stCap)) ⋆ MemDom (inRange vStPtr (16 * stCap)) ⋆ _) m7)
@@ -751,37 +803,41 @@ private theorem dfs_post_sturm_init_wp {Γ : Env}
   refine wp_join0 (fun mF => m7 = mF) ?_ ?_
   · rintro _ mF rfl
     obtain ⟨hs1, hs2, hs3, hmClean⟩ := hCleanInit
-    wp_unfold; refine ⟨hs1, hs2, hs3, ?_⟩
+    fsteps_straight; refine dfs_wp_st hs1 ?_; fsteps_straight; refine dfs_wp_st hs2 ?_
+    fsteps_straight; refine dfs_wp_st hs3 ?_; fsteps_straight
     exact (hQ qqbarErrCount st5 _ hwf5 hExt05).1 rfl (by rw [← hdegEq]; fperm hmClean)
   · intro _ hJ6
     fguard_ok (hJ6 m7 rfl) => hvnOk
     fguard_ok (hJ6 m7 rfl) => hvpOk
     fguard_ok (hJ6 m7 rfl) => hvnGe
-    have hvnEq : vNeg = BitVec.ofNat 64 (sturmVarList S ((-B : Int) : Rat)) := by
-      rcases hvNegRes with h | h; exact absurd h hvnOk; exact h
-    have hvpEq : vPos = BitVec.ofNat 64 (sturmVarList S (B : Rat)) := by
-      rcases hvPosRes with h | h; exact absurd h hvpOk; exact h
+    have hvnEq : vNeg = BitVec.ofNat 64 (sturmVarList S ((-B : Int) : Rat)) :=
+      hvNegRes.resolve_left hvnOk
+    have hvpEq : vPos = BitVec.ofNat 64 (sturmVarList S (B : Rat)) :=
+      hvPosRes.resolve_left hvpOk
     have hvnLtS : sturmVarList S ((-B : Int) : Rat) ≤ S.length := dfs_sturm_var_lt_bound
     have hvpLtS : sturmVarList S (B : Rat) ≤ S.length := dfs_sturm_var_lt_bound
+    have hvn56 : sturmVarList S ((-B : Int) : Rat) < 2 ^ 56 := Nat.lt_of_le_of_lt hvnLtS hS56
+    have hvp56 : sturmVarList S (B : Rat) < 2 ^ 56 := Nat.lt_of_le_of_lt hvpLtS hS56
     have hvnNat : vNeg.toNat = sturmVarList S ((-B : Int) : Rat) := by
-      rw [hvnEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      rw [hvnEq]; exact dfs_bv64_lt56 hvn56
     have hvpNat : vPos.toNat = sturmVarList S (B : Rat) := by
-      rw [hvpEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      rw [hvpEq]; exact dfs_bv64_lt56 hvp56
     have hvpLeVn : sturmVarList S (B : Rat) ≤ sturmVarList S ((-B : Int) : Rat) := by
       rw [← hvnNat, ← hvpNat]; exact hvnGe
     let total : Nat := sturmVarList S ((-B : Int) : Rat) - sturmVarList S (B : Rat)
+    have htot56 : total < 2 ^ 56 := Nat.lt_of_le_of_lt (Nat.sub_le _ _) hvn56
     have htotBv : vNeg - vPos = BitVec.ofNat 64 total := by
       apply BitVec.eq_of_toNat_eq
-      have hle : vPos ≤ vNeg := by rw [BitVec.le_def]; omega
-      rw [BitVec.toNat_sub_of_le hle, BitVec.toNat_ofNat, hvnNat, hvpNat,
-        Nat.mod_eq_of_lt (by omega)]
+      have hle : vPos ≤ vNeg := by rw [BitVec.le_def]; exact hvnGe
+      rw [BitVec.toNat_sub_of_le hle, hvnNat, hvpNat, dfs_bv64_lt56 htot56]
     have htotNat : (vNeg - vPos).toNat = total := by
-      rw [htotBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      rw [htotBv]; exact dfs_bv64_lt56 htot56
     fguard_split htot0 htotNz
     · have htotEq0 : total = 0 := by
         have := congrArg BitVec.toNat htot0; rw [htotNat] at this; exact this
       obtain ⟨hs1, hs2, hs3, hmClean⟩ := hCleanInit
-      wp_unfold; refine ⟨hs1, hs2, hs3, ?_⟩
+      fsteps_straight; refine dfs_wp_st hs1 ?_; fsteps_straight; refine dfs_wp_st hs2 ?_
+      fsteps_straight; refine dfs_wp_st hs3 ?_; fsteps_straight
       refine (hQ 0#64 st5 _ hwf5 hExt05).2 (by decide) [] [] [] rfl rfl rfl
         (Nat.zero_le _) (fun _ h => absurd h (by simp))
         (fun _ _ h => absurd h (by simp)) (fun r hr => ?_) (by
@@ -789,13 +845,14 @@ private theorem dfs_post_sturm_init_wp {Γ : Env}
             show (0#64 : BitVec 64).toNat = 0 from rfl, BitVec.add_zero]
           rw [← hdegEq]; fperm hmClean)
       have hmem := sturm_roots_complete hSturm hSimp hCauchyB List.nodup_nil
-        (fun _ h => absurd h (by simp)) (by simp [total] at htotEq0 ⊢; omega) r hr
+        (fun _ h => absurd h (by simp)) htotEq0.symm r hr
       simp at hmem
-    · have htotPos : 0 < total := by
-        apply Classical.byContradiction; intro h
-        have h0 : total = 0 := by omega
-        rw [h0] at htotBv; exact htotNz htotBv
-      have hVsp0 := dfs_v_st_split2 (k := 0) (by omega : 2 * 0 + 1 < wsV0.length)
+    · have htotPos : 0 < total :=
+        Nat.pos_of_ne_zero fun h0 => by rw [h0] at htotBv; exact htotNz htotBv
+      have hws0Gt1 : 2 * 0 + 1 < wsV0.length := by
+        rw [hwsV0Len]; exact Nat.lt_of_lt_of_le (by decide : 1 < 2 * 8)
+          (Nat.mul_le_mul_left 2 hstCap8)
+      have hVsp0 := dfs_v_st_split2 (k := 0) hws0Gt1
         (by fperm hm7b : (array64 vStPtr wsV0 ⋆ _) m7)
       simp only [Nat.mul_zero, Nat.zero_add, BitVec.add_zero] at hVsp0
       fsteps_straight; rw [show vStPtr + (0 : BitVec 64) * 8 = vStPtr from by simp]
@@ -804,7 +861,7 @@ private theorem dfs_post_sturm_init_wp {Γ : Env}
       refine dfs_store_cell64 (addr := vStPtr + 8#64) (val := vPos) (by fperm m7a)
         fun m8 m7b => ?_
       obtain ⟨hwsV1Len, hm8V⟩ := dfs_v_st_merge2 (wsV := wsV0) (k := 0)
-        (v0 := vNeg) (v1 := vPos) (m := m8) (by omega)
+        (v0 := vNeg) (v1 := vPos) (m := m8) hws0Gt1
         (by simp only [Nat.mul_zero, Nat.zero_add, BitVec.add_zero]; fperm m7b)
       let wsV1 := (wsV0.set 0 vNeg).set 1 vPos
       let initItem : DfsItem :=
@@ -818,9 +875,14 @@ private theorem dfs_post_sturm_init_wp {Γ : Env}
         have hC : evalZPolyC P (CReal.ofRat (B : Rat), 0) = (0, 0) := by
           rw [evalZPolyC_ofRat, h0]; rfl
         have := (hCauchyB.2 _ hC).2; grind
+      have hNegBLtB : -B < B := by
+        have h1 := Int.add_lt_add_left hCauchyB.1 (-B)
+        rw [Int.add_left_neg, Int.add_zero] at h1
+        exact Int.lt_trans h1 hCauchyB.1
       have hInitWf : DfsItemWf P S B initItem :=
-        ⟨Rat.le_refl, Rat.intCast_lt_intCast.mpr (by have := hCauchyB.1; omega),
-          Rat.le_refl, hInitNeNeg, hInitNePos, rfl, rfl, by dsimp only [initItem]; omega⟩
+        ⟨Rat.le_refl, Rat.intCast_lt_intCast.mpr hNegBLtB,
+          Rat.le_refl, hInitNeNeg, hInitNePos, rfl, rfl,
+          Nat.lt_of_sub_pos htotPos⟩
       have hIvInit := sep_mono
         (P := BigRat.AtRat st5 ivStPtr ((-B : Int) : Rat) ⋆
           BigRat.AtRat st5 (ivStPtr + 16#64) (B : Rat))
@@ -874,8 +936,8 @@ private theorem dfs_post_sturm_init_wp {Γ : Env}
               (BigRat.AtRat stE (rwPtr + 112#64) (1 / 2) ⋆ _) mE)
             simp only [List.map_nil, QqbarIsoIntervalArrayAt, Nat.mul_zero,
               Nat.sub_zero, show (0#64 : BitVec 64).toNat = 0 from rfl, BitVec.add_zero] at hSlH
-            have hd1M := dfs_ivSlots_to_memDom (p := ivStPtr) (n := stCap) (m := mE) (by omega)
-              (by fperm hSlH)
+            have hd1M := dfs_ivSlots_to_memDom (p := ivStPtr) (n := stCap) (m := mE)
+              (dfs_mul_le64 (by decide) hstCapLt) (by fperm hSlH)
             have hd2M := dfs_vSt_to_memDom hstCapLt hwsL (by fperm hd1M)
             have hM := memDom_merge (by fperm hd2M :
               (MemDom (inRange ivStPtr (32 * stCap)) ⋆ MemDom (inRange vStPtr (16 * stCap)) ⋆ _) mE)
@@ -898,7 +960,8 @@ private theorem dfs_post_sturm_init_wp {Γ : Env}
               h128le hrwEq har2 hExtAr02 hConsIvV (m := mE) (by fperm hM)
             exact ⟨hs1, hs2, hs3, fun h => absurd h (by decide), fun _ => by fperm hmClean⟩
         obtain ⟨hs1, hs2, hs3, hOkC, hErrC⟩ := hCleanStep
-        wp_unfold; refine ⟨hs1, hs2, hs3, ?_⟩
+        fsteps_straight; refine dfs_wp_st hs1 ?_; fsteps_straight; refine dfs_wp_st hs2 ?_
+        fsteps_straight; refine dfs_wp_st hs3 ?_
         generalize storeMem (storeMem (storeMem mE i64 (arbPtr + 8#64) scrPtr)
           i64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap))
           i64 (arenaPtr + 8#64) (BitVec.ofNat 64 ar.top) = mFin at hOkC hErrC ⊢
@@ -918,16 +981,15 @@ private theorem dfs_post_sturm_init_wp {Γ : Env}
             obtain ⟨ivals, encs, rs, hivL, henL, hrsL, hfLe, hOutE, hComp, hmC⟩ :=
               hOkC he0 hfEq
             exact (hQ foundE stE mFin hwfE hExt0E).2 hr ivals encs rs hivL henL hrsL
-              (by omega) (fun i hi => hOutE.2.2.1 i (by omega)) hOutE.2.2.2 hComp
+              (hdegEq ▸ hfLe) (fun i hi => hOutE.2.2.1 i (hrsL.symm ▸ hi)) hOutE.2.2.2 hComp
               (by rw [← hdegEq]; exact hmC)
         · intro _ hJ12
           fguard_split herrZ herrNz
           · fguard_split hfEq hfNe
             · have hneErr : foundE ≠ qqbarErrCount := by
-                intro h0; have := congrArg BitVec.toNat (hfEq.symm.trans h0)
-                rw [htotNat] at this
-                have hmax : qqbarErrCount.toNat = 2 ^ 64 - 1 := by decide
-                omega
+                intro h0; have h1 := congrArg BitVec.toNat (hfEq.symm.trans h0)
+                rw [htotNat] at h1
+                exact Nat.ne_of_lt (Nat.lt_trans htot56 (by decide)) h1
               fsteps_straight
               exact hJ12 foundE mFin ⟨rfl, fun h => absurd h hneErr,
                 fun _ => ⟨rfl, herrZ, hfEq⟩⟩
@@ -939,8 +1001,9 @@ private theorem dfs_post_sturm_init_wp {Γ : Env}
               fun h => absurd rfl h⟩
       · intro J8 hJ8
         have hInitVWf : DfsVStackWf [initItem] wsV1 := fun k hk _ => by
-          simp only [List.length_singleton] at hk; have hk0 : k = 0 := by omega
-          subst hk0; simp [wsV1, hvnEq, hvpEq, initItem]
+          rcases k with _ | k
+          · simp [wsV1, hvnEq, hvpEq, initItem]
+          · simp only [List.length_singleton] at hk; cases Nat.lt_of_succ_lt_succ hk
         exact dfs_main_loop_wp hSturmVar hBisect hBrMid hEvalSgn hPush hBrSub hBrAdd
           hBrMul hPge2 hPnorm hPne hSimp hSturm hSlenLt hscntEq hdegEq hstCapEq
           hPlenLt hGap hInitWf rfl (by dsimp only [wsV1]; simp [hwsV0Len])
@@ -1097,7 +1160,8 @@ private theorem dfs_alloc_init_wp {Γ : Env}
     wp Γ Q X (dfsAllocInitExpr ctxPtr arbPtr poolPtr arenaPtr tmpIvPtr tmpEncPtr sturmPtr
       ivStPtr vStPtr scnt bnd nbnd (BitVec.ofNat 64 ar.top)
       (BitVec.ofNat 64 deg) (BitVec.ofNat 64 stCap)) m4 := by
-  have hstCapLt : stCap < 2 ^ 56 := by omega
+  have hstCapLt : stCap < 2 ^ 56 := dfs_stCap_lt56 hPlenLt hdegEq hstCapEq
+  have hstCap1 : 1 ≤ stCap := Nat.le_trans (by decide) (hstCapEq ▸ Nat.le_add_left 8 (2 * deg))
   unfold dfsAllocInitExpr
   refine wp_join0 (fun mF =>
     (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st2 ar2 scrPtr scrCap ⋆
@@ -1108,13 +1172,8 @@ private theorem dfs_alloc_init_wp {Γ : Env}
       sep_mono (P := Piv) (P' := MemDom d1) hPivDom (by fperm hmF : (Piv ⋆ _) mF)
     have hd2M := sep_mono (P := Pv) (P' := MemDom d2) hPvDom (by fperm hd1M : (Pv ⋆ _) mF)
     have hM := memDom_merge (by fperm hd2M : (MemDom d1 ⋆ MemDom d2 ⋆ _) mF)
-    obtain ⟨hsRel, hmRel⟩ :=
-      dfs_qqbarCtx_release_frame har2 hExtAr02 hCons02 (by fperm hM :
-      (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st2 ar2 scrPtr scrCap ⋆
-       MemDom (fun k => d1 k ∨ d2 k) ⋆ MemDom ar.retired ⋆
-       (QqbarIsoIntervalSlotsAt tmpIvPtr deg ⋆ AcbSlotsAt tmpEncPtr deg ⋆
-        WithDom (FmpzPolyArrayAt st2 sturmPtr S) dSturm ⋆ R)) mF)
-    wp_unfold; refine ⟨hsRel, ?_⟩
+    obtain ⟨hsRel, hmRel⟩ := dfs_qqbarCtx_release_frame har2 hExtAr02 hCons02 (by fperm hM)
+    fsteps_straight; refine dfs_wp_st hsRel ?_; fsteps_straight
     exact (hQ qqbarErrCount st2 _ hwf2 hExt02).1 rfl (by rw [← hdegEq]; fperm hmRel)
   · intro _ hJ4
     fguard_ok (hJ4 m4 hm4) => hivNz
@@ -1132,8 +1191,7 @@ private theorem dfs_alloc_init_wp {Γ : Env}
         WithDom (FmpzPolyArrayAt st2 sturmPtr S) dSturm ⋆ R) m4 := by
       rw [(hPivT hivNz).1, (hPvT hvNz).1] at hm4
       fperm hm4
-    obtain ⟨_, _, _, hu4⟩ := qqbarCtxPtrs_unpack (by fperm hm4R :
-      (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st2 ar2 scrPtr scrCap ⋆ _) m4)
+    obtain ⟨_, _, _, hu4⟩ := qqbarCtxPtrs_unpack (by fperm hm4R)
     have hldS0 : loadVal m4 i64 (arbPtr + 8#64) = some scrPtr :=
       loadVal_cell64 (by fperm hu4)
     have hldC0 : loadVal m4 i64 (arbPtr + 16#64) = some (BitVec.ofNat 64 scrCap) :=
@@ -1146,30 +1204,20 @@ private theorem dfs_alloc_init_wp {Γ : Env}
       fun rwPtr m5 hRwRes => ?_⟩
     fguard_split hrw0 hrwNz
     · rcases hRwRes with ⟨_, hm5⟩ | ⟨_, hne, _⟩
-      · have hctx5 := qqbarCtxPtrs_pack hcap58 hscrPos hscrFit (by fperm hm5 :
-          (cell64 ctxPtr polyPtr ⋆ cell64 (ctxPtr + 8#64) arbPtr ⋆ cell64 polyPtr poolPtr ⋆
-           cell64 (polyPtr + 8#64) arenaPtr ⋆ cell64 arbPtr poolPtr ⋆
-             cell64 (arbPtr + 8#64) scrPtr ⋆
-           cell64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆ BiPool.At poolPtr st2 ⋆
-           FlintArenaAt arenaPtr ar2 ⋆ region scrPtr scrCap ⋆ _) m5)
+      · have hctx5 := qqbarCtxPtrs_pack (ctx := ctxPtr) (poly := polyPtr)
+          (arb := arbPtr) (arena := arenaPtr) hcap58 hscrPos hscrFit (by fperm hm5)
         have hd1M := sep_mono (P := region ivStPtr (32 * stCap))
           (P' := MemDom (inRange ivStPtr (32 * stCap)))
-          (fun _ h => region_to_memDom (by omega) h)
+          (fun _ h => region_to_memDom (dfs_mul_le64 (by decide) hstCapLt) h)
           (by fperm hctx5 : (region ivStPtr (32 * stCap) ⋆ _) m5)
         have hd2M := sep_mono (P := region vStPtr (16 * stCap))
           (P' := MemDom (inRange vStPtr (16 * stCap)))
-          (fun _ h => region_to_memDom (by omega) h)
+          (fun _ h => region_to_memDom (dfs_mul_le64 (by decide) hstCapLt) h)
           (by fperm hd1M : (region vStPtr (16 * stCap) ⋆ _) m5)
         have hM := memDom_merge (by fperm hd2M :
           (MemDom (inRange ivStPtr (32 * stCap)) ⋆ MemDom (inRange vStPtr (16 * stCap)) ⋆ _) m5)
-        obtain ⟨hsRel, hmRel⟩ := dfs_qqbarCtx_release_frame har2 hExtAr02 hConsIvV
-          (by fperm hM :
-            (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st2 ar2 scrPtr scrCap ⋆
-             MemDom (fun k => inRange ivStPtr (32 * stCap) k ∨ inRange vStPtr (16 * stCap) k) ⋆
-             MemDom ar.retired ⋆
-             (QqbarIsoIntervalSlotsAt tmpIvPtr deg ⋆ AcbSlotsAt tmpEncPtr deg ⋆
-              WithDom (FmpzPolyArrayAt st2 sturmPtr S) dSturm ⋆ R)) m5)
-        wp_unfold; refine ⟨hsRel, ?_⟩
+        obtain ⟨hsRel, hmRel⟩ := dfs_qqbarCtx_release_frame har2 hExtAr02 hConsIvV (by fperm hM)
+        fsteps_straight; refine dfs_wp_st hsRel ?_; fsteps_straight
         exact (hQ qqbarErrCount st2 _ hwf2 hExt02).1 rfl (by rw [← hdegEq]; fperm hmRel)
       · exact absurd hrw0 hne
     · rcases hRwRes with ⟨h0, _⟩ | ⟨hrwEq, _, h128le, hm5⟩
@@ -1178,21 +1226,18 @@ private theorem dfs_alloc_init_wp {Γ : Env}
             else (8 * 16 : BitVec 64).toNat) + 7) / 8) * 8 = 128 := by decide
         rw [h128eq] at h128le hm5
         have hsub128 := arbCtxPtrs_sub_bounds hcap58 hscrPos hscrFit h128le
-        have hctx5 :=
-          qqbarCtxPtrs_pack hsub128.1 hsub128.2.1 hsub128.2.2 (by fperm hm5 :
-          (cell64 ctxPtr polyPtr ⋆ cell64 (ctxPtr + 8#64) arbPtr ⋆ cell64 polyPtr poolPtr ⋆
-           cell64 (polyPtr + 8#64) arenaPtr ⋆ cell64 arbPtr poolPtr ⋆
-           cell64 (arbPtr + 8#64) (scrPtr + BitVec.ofNat 64 128) ⋆
-           cell64 (arbPtr + 16#64) (BitVec.ofNat 64 (scrCap - 128)) ⋆ BiPool.At poolPtr st2 ⋆
-           FlintArenaAt arenaPtr ar2 ⋆
-           region (scrPtr + BitVec.ofNat 64 128) (scrCap - 128) ⋆ _) m5)
+        have hctx5 := qqbarCtxPtrs_pack (ctx := ctxPtr) (poly := polyPtr)
+          (arb := arbPtr) (arena := arenaPtr) hsub128.1 hsub128.2.1 hsub128.2.2
+          (by fperm hm5)
         have hRwSl := dfs_region128_to_bigRatSlots8
           (by rw [hrwEq]; fperm hctx5 : (region rwPtr 128 ⋆ _) m5)
-        have hIvSl := region_to_qqbarIsoIntervalSlotsAt stCap ivStPtr (by omega)
+        have hIvSl := region_to_qqbarIsoIntervalSlotsAt stCap ivStPtr
+          (dfs_mul_le64 (by decide) hstCapLt)
           (by fperm hRwSl : (region ivStPtr (32 * stCap) ⋆ _) m5)
         obtain ⟨wsV0, hwsV0Len, hmV0⟩ :=
-          dfs_region_to_array64_sep (2 * stCap) vStPtr (by omega)
-          (m := m5) (by rw [show 8 * (2 * stCap) = 16 * stCap by omega]; fperm hIvSl)
+          dfs_region_to_array64_sep (2 * stCap) vStPtr
+            (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hstCapLt (by decide)) (by decide))
+            (m := m5) (by rw [(Nat.mul_assoc 8 2 stCap).symm]; fperm hIvSl)
         obtain ⟨wh0, wh1, hmHalf⟩ := bigRatSlot_unpack
           (by fperm hmV0 : (BigRat.Slot (rwPtr + 112#64) ⋆ _) m5)
         fsteps_straight
@@ -1206,31 +1251,23 @@ private theorem dfs_alloc_init_wp {Γ : Env}
         refine dfs_store_cell64 (addr := rwPtr + 112#64) (val := biOne) (by fperm hmHalf)
           fun mem5a m5a => ?_
         fsteps_straight
-        obtain ⟨_, _, _, hu5a⟩ := qqbarCtxPtrs_unpack (by fperm m5a :
-          (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st2 ar2
-            (scrPtr + BitVec.ofNat 64 128) (scrCap - 128) ⋆ _) mem5a)
+        obtain ⟨_, _, _, hu5a⟩ := qqbarCtxPtrs_unpack (by fperm m5a)
         refine wp_call_spec hBiFromI64 ?_; dsimp only [vals, Arg.val]
         refine ⟨st2, _, hwf2, by fperm hu5a,
           fun twoH st3 m5b hwf3 hExt23 hInl _ hm5b => ?_⟩
         have hExt03 := PoolState.Extends.trans hExt02 hExt23
         have hTwoDen : BigInt.Denotes st3 twoH 2 :=
           (hInl (by unfold isInlineInt; decide)).2
-        have hctx5b :=
-          qqbarCtxPtrs_pack hsub128.1 hsub128.2.1 hsub128.2.2 (by fperm hm5b :
-          (cell64 ctxPtr polyPtr ⋆ cell64 (ctxPtr + 8#64) arbPtr ⋆ cell64 polyPtr poolPtr ⋆
-           cell64 (polyPtr + 8#64) arenaPtr ⋆ cell64 arbPtr poolPtr ⋆
-           cell64 (arbPtr + 8#64) (scrPtr + BitVec.ofNat 64 128) ⋆
-           cell64 (arbPtr + 16#64) (BitVec.ofNat 64 (scrCap - 128)) ⋆ BiPool.At poolPtr st3 ⋆
-           FlintArenaAt arenaPtr ar2 ⋆
-           region (scrPtr + BitVec.ofNat 64 128) (scrCap - 128) ⋆ _) m5b)
+        have hctx5b := qqbarCtxPtrs_pack (ctx := ctxPtr) (poly := polyPtr)
+          (arb := arbPtr) (arena := arenaPtr) hsub128.1 hsub128.2.1 hsub128.2.2
+          (by fperm hm5b)
         have hSt3 := sep_mono (P' := WithDom (FmpzPolyArrayAt st3 sturmPtr S) dSturm)
           (fun _ ⟨ha, hb⟩ => ⟨FmpzPolyArrayAt.mono hExt23 ha, hb⟩)
           (by fperm hctx5b : (WithDom (FmpzPolyArrayAt st2 sturmPtr S) dSturm ⋆ _) m5b)
         have hIv0Sp : QqbarIsoIntervalSlotsAt ivStPtr stCap =
             (BigRat.Slot ivStPtr ⋆ BigRat.Slot (ivStPtr + 16#64) ⋆
              QqbarIsoIntervalSlotsAt (ivStPtr + 32#64) (stCap - 1)) := by
-          have hn : stCap = (stCap - 1) + 1 := by omega
-          conv => lhs; rw [hn]
+          conv => lhs; rw [(Nat.sub_add_cancel hstCap1).symm]
           change QqbarIsoIntervalSlot ivStPtr ⋆
             QqbarIsoIntervalSlotsAt (ivStPtr + 32#64) (stCap - 1) = _
           unfold QqbarIsoIntervalSlot; rfl
@@ -1318,61 +1355,48 @@ theorem qqbar_sturm_isolate_dfs_wp (Γ : Env)
       hwf, har, hPge2, hPlenLt, hPlead, hSimp, hscntEq, hSlenLt, hSturm, hm, hQ⟩
   dsimp only [Func.wp, qqbar_sturm_isolate_dfs, qqbar_sturm_isolate_dfs_body]
   have hS0 : S[0]? = some P := hSturm.2.1
-  have hPne : P ≠ [] := List.ne_nil_of_length_pos (by omega)
+  have hPpos : 0 < P.length := Nat.lt_of_lt_of_le (by decide) hPge2
+  have hPne : P ≠ [] := List.ne_nil_of_length_pos hPpos
   let deg : Nat := P.length - 1
   let stCap : Nat := 2 * deg + 8
-  have hstCapLt : stCap < 2 ^ 56 := by omega
+  have hP56 : P.length < 2 ^ 56 := Nat.lt_trans hPlenLt (by decide)
+  have hdeg56 : deg < 2 ^ 56 := Nat.lt_of_le_of_lt (Nat.sub_le _ _) hP56
+  have hstCapLt : stCap < 2 ^ 56 := dfs_stCap_lt56 hPlenLt rfl rfl
+  have hstCapPos : 0 < stCap := Nat.add_pos_right (2 * deg) (by decide)
   obtain ⟨δ, hδ, hGap⟩ := sturm_var_diff_ge_two_gap hSturm hSimp
   obtain ⟨alloc0, dP0, dRest, hdSturmEq, hmSp0⟩ := dfs_sturm_head_unpack hS0
     (by fperm hm : (WithDom (FmpzPolyArrayAt st sturmPtr S) dSturm ⋆ _) m)
   obtain ⟨cP0, hsP0, tailP0, hPnorm, hhsP0, _, _, hdenP0, hFlatP0⟩ :=
-    fmpzPolyAtCap_unpack (withDom_elim (by fperm hmSp0 :
-      (WithDom (FmpzPolyAtCap st sturmPtr P alloc0) dP0 ⋆ _) m))
+    fmpzPolyAtCap_unpack (withDom_elim (by fperm hmSp0))
   have hldPlen : loadVal m i64 (sturmPtr + 8#64) = some (BitVec.ofNat 64 P.length) :=
     loadVal_cell64 (by fperm hFlatP0)
   have hldPoly : loadVal m i64 ctxPtr = some polyPtr :=
     qqbarCtxPtrs_load_poly (by fperm hm)
   have hldPool : loadVal m i64 polyPtr = some poolPtr :=
-    (qqbarCtxPtrs_load_pool (by fperm hm :
-      (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st ar scrPtr scrCap ⋆
-       (QqbarIsoIntervalSlotsAt tmpIvPtr deg ⋆ AcbSlotsAt tmpEncPtr deg ⋆
-        WithDom (FmpzPolyArrayAt st sturmPtr S) dSturm ⋆ R)) m)).1
+    (qqbarCtxPtrs_load_pool (by fperm hm)).1
   have hldAr : loadVal m i64 (polyPtr + 8#64) = some arenaPtr :=
     qqbarCtxPtrs_load_arena (by fperm hm)
   have hldArb : loadVal m i64 (ctxPtr + 8#64) = some arbPtr :=
     qqbarCtxPtrs_load_arb (by fperm hm)
   have hldTop : loadVal m i64 (arenaPtr + 8#64) = some (BitVec.ofNat 64 ar.top) :=
     qqbarCtxPtrs_load_arena_top (by fperm hm)
-  have hEnt := dfs_qqbarCtx_enter_frame (by fperm hm :
-    (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st ar scrPtr scrCap ⋆
-     (QqbarIsoIntervalSlotsAt tmpIvPtr deg ⋆ AcbSlotsAt tmpEncPtr deg ⋆
-      WithDom (FmpzPolyArrayAt st sturmPtr S) dSturm ⋆ R)) m)
-  obtain ⟨hcap58, hscrPos, hscrFit, _⟩ := qqbarCtxPtrs_unpack (by fperm hEnt :
-    (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st ar.clearRetired scrPtr scrCap ⋆
-     (MemDom ar.retired ⋆ QqbarIsoIntervalSlotsAt tmpIvPtr deg ⋆ AcbSlotsAt tmpEncPtr deg ⋆
-      WithDom (FmpzPolyArrayAt st sturmPtr S) dSturm ⋆ R)) m)
+  have hEnt := dfs_qqbarCtx_enter_frame (by fperm hm)
+  obtain ⟨hcap58, hscrPos, hscrFit, _⟩ := qqbarCtxPtrs_unpack (by fperm hEnt)
   have hdegBv : BitVec.ofNat 64 P.length - 1 = BitVec.ofNat 64 deg := by
     apply BitVec.eq_of_toNat_eq
     have h1 : (1 : BitVec 64) ≤ BitVec.ofNat 64 P.length := by
-      rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; show 1 ≤ P.length; omega
-    rw [BitVec.toNat_sub_of_le h1, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      show (1 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
+      rw [BitVec.le_def, dfs_bv64_lt56 hP56]; exact hPpos
+    rw [BitVec.toNat_sub_of_le h1, dfs_bv64_lt56 hP56, dfs_bv64_lt56 hdeg56]; rfl
   have hstCapBv : 2 * BitVec.ofNat 64 deg + 8 = BitVec.ofNat 64 stCap := by
     apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+    have h2deg : 2 * deg < 2 ^ 64 := dfs_mul_lt64 (by decide) hdeg56
+    rw [BitVec.toNat_add, BitVec.toNat_mul, dfs_bv64_lt56 hdeg56, dfs_bv64_lt56 hstCapLt,
       show (2 : BitVec 64).toNat = 2 from rfl, show (8 : BitVec 64).toNat = 8 from rfl,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-  have hivSzBv : BitVec.ofNat 64 stCap * 32 = BitVec.ofNat 64 (32 * stCap) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      show (32 : BitVec 64).toNat = 32 from rfl,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-  have hvSzBv : 2 * BitVec.ofNat 64 stCap * 8 = BitVec.ofNat 64 (16 * stCap) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_mul, BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      show (2 : BitVec 64).toNat = 2 from rfl, show (8 : BitVec 64).toNat = 8 from rfl,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+      Nat.mod_eq_of_lt h2deg, Nat.mod_eq_of_lt (Nat.lt_trans hstCapLt (by decide))]
+  have hivSzBv : BitVec.ofNat 64 stCap * 32 = BitVec.ofNat 64 (32 * stCap) :=
+    dfs_bv64_mul_const (dfs_bv64_lt56 hstCapLt) (by decide) hstCapLt
+  have hvSzBv : 2 * BitVec.ofNat 64 stCap * 8 = BitVec.ofNat 64 (16 * stCap) :=
+    (dfs_idx16_pair (dfs_bv64_lt56 hstCapLt) hstCapLt).1
   fsteps_straight
   rw [show sturmPtr + (0 : BitVec 64) * 24 = sturmPtr from by simp]
   refine ⟨BitVec.ofNat 64 P.length, hldPlen, ?_⟩
@@ -1384,10 +1408,15 @@ theorem qqbar_sturm_isolate_dfs_wp (Γ : Env)
   fsteps_straight; refine ⟨BitVec.ofNat 64 ar.top, hldTop, ?_⟩
   fsteps_straight; rw [hstCapBv, hivSzBv]
   refine dfs_alloc_arena_opt_wp hArenaAlloc (by exact har : ar.clearRetired.Wf)
-    (by omega) (by omega) (by omega) (by fperm hEnt)
+    (dfs_mul_lt62 (by decide) hstCapLt) (Nat.mul_pos (by decide) hstCapPos)
+    (by rw [show 32 * stCap = 8 * (4 * stCap) from Nat.mul_assoc 8 4 stCap, Nat.mul_mod_right])
+    (by fperm hEnt)
     fun ivStPtr ar1 d1 Piv m1 har1 hExtAr01 hCons01 hPivDom hPivT hm1P => ?_
   fsteps_straight; rw [hvSzBv]
-  refine dfs_alloc_arena_opt_wp hArenaAlloc har1 (by omega) (by omega) (by omega) (by fperm hm1P)
+  refine dfs_alloc_arena_opt_wp hArenaAlloc har1
+    (dfs_mul_lt62 (by decide) hstCapLt) (Nat.mul_pos (by decide) hstCapPos)
+    (by rw [show 16 * stCap = 8 * (2 * stCap) from Nat.mul_assoc 8 2 stCap, Nat.mul_mod_right])
+    (by fperm hm1P)
     fun vStPtr ar2 d2 Pv m2 har2 hExtAr12 hCons12 hPvDom hPvT hm2P => ?_
   have hExtAr02 := ArenaState.Extends.trans hExtAr01 hExtAr12
   have hCons02 : ar.clearRetired.Conserves ar2 (fun _ => False) (fun k => d1 k ∨ d2 k) :=

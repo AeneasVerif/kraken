@@ -1127,6 +1127,8 @@ private def qStage2 : QSeqModule (.pair .bool .bool) .bool .bool where
 
 private theorem qStage2_wf : qStage2.Wf := by quartz_wf
 
+set_option compiler.extract_closed false
+
 private def qStage1Aig : AigerSeq :=
   { I := 2, L := 1, O := 1, A := 3
   , latchNext := #[12]
@@ -1141,54 +1143,44 @@ private def qStage2Aig : AigerSeq :=
   , outs := #[12]
   , ands := #[(2, 6), (3, 7), (9, 11)] }
 
-private theorem qStage1_comp : compileQSeqToAigSeq qStage1 = some qStage1Aig := by
-  exact fastCompileQSeqToAigSeq_eq qStage1 (by decide)
+private theorem qStage1_comp : compileQSeqToAigSeq qStage1 = some qStage1Aig :=
+  fastCompileQSeqToAigSeq_eq qStage1 (by decide)
 
-private theorem qStage2_comp : compileQSeqToAigSeq qStage2 = some qStage2Aig := by
-  exact fastCompileQSeqToAigSeq_eq qStage2 (by decide)
+private theorem qStage2_comp : compileQSeqToAigSeq qStage2 = some qStage2Aig :=
+  fastCompileQSeqToAigSeq_eq qStage2 (by decide)
 
 /-- Structural gate-level netlists implementing `qStage1` and `qStage2`. -/
-private def stage1Elab : ElabNetlist where
+private def mkStageElab (nm : String) (po d : Nat) : ElabNetlist where
   numNets := 4
-  piIds := #[0, 1] -- 0=en (LSB of pair), 1=clk (MSB)
-  poSigs := #[.net 2]
-  flops := #[{ instName := "u_ff1", laneIdx := 0, qId := 2, dSig := .net 3
+  piIds := #[0, 1]
+  poSigs := #[.net po]
+  flops := #[{ instName := nm, laneIdx := 0, qId := 2, dSig := .net d
              , enConds := [], rst := {}, rootClock := .net 1, clkPol := .posedge }]
   drivers := [{ outId := 3, expr := .xor (.net 2) (.net 0) }]
 
-private def stage2Elab : ElabNetlist where
-  numNets := 4
-  piIds := #[0, 1] -- 0=x, 1=clk
-  poSigs := #[.net 3]
-  flops := #[{ instName := "u_ff2", laneIdx := 0, qId := 2, dSig := .net 0
-             , enConds := [], rst := {}, rootClock := .net 1, clkPol := .posedge }]
-  drivers := [{ outId := 3, expr := .xor (.net 2) (.net 0) }]
+private def stage1Elab : ElabNetlist := mkStageElab "u_ff1" 2 3
+private def stage2Elab : ElabNetlist := mkStageElab "u_ff2" 3 0
 
 private def stage1Aig : Aig := { A := 3, nodes := #[(6, 2), (7, 3), (9, 11)] }
-private def stage2Aig : Aig := { A := 3, nodes := #[(6, 2), (7, 3), (9, 11)] }
+private abbrev stage2Aig : Aig := stage1Aig
 
-private def lcStage1 : LoweredCircuit where
-  elabNet := stage1Elab
-  trace := { moduleName := "stage1", flops := [], asyncResetCount := 0,
+private def mkLcStage (nm : String) (en : ElabNetlist) (nxt out : UInt32) : LoweredCircuit where
+  elabNet := en
+  trace := { moduleName := nm, flops := [], asyncResetCount := 0,
              syncResetCount := 0, noResetCount := 0 }
   aig := stage1Aig
-  nextLits := #[12]
-  outLits := #[6]
+  nextLits := #[nxt]
+  outLits := #[out]
 
-private def lcStage2 : LoweredCircuit where
-  elabNet := stage2Elab
-  trace := { moduleName := "stage2", flops := [], asyncResetCount := 0,
-             syncResetCount := 0, noResetCount := 0 }
-  aig := stage2Aig
-  nextLits := #[2]
-  outLits := #[12]
+private def lcStage1 : LoweredCircuit := mkLcStage "stage1" stage1Elab 12 6
+private def lcStage2 : LoweredCircuit := mkLcStage "stage2" stage2Elab 2 12
 
 private theorem lcStage1_aigWf : lcStage1.aig.Wf := by
   intro i hi
   rcases i with _ | _ | _ | _
-  · simp [lcStage1, stage1Aig]
-  · simp [lcStage1, stage1Aig]
-  · simp [lcStage1, stage1Aig]
+  · simp [lcStage1, mkLcStage, stage1Aig]
+  · simp [lcStage1, mkLcStage, stage1Aig]
+  · simp [lcStage1, mkLcStage, stage1Aig]
   · change _ < 3 at hi; omega
 
 private theorem lcStage2_aigWf : lcStage2.aig.Wf := lcStage1_aigWf
@@ -1220,13 +1212,8 @@ private theorem stage1_step_eq (inp : Bits 2) (st : Bits 1) :
     funext i; rcases i with ⟨_ | _, hi⟩ <;> first | rfl | (exfalso; omega)
   obtain ⟨hn, ho⟩ := h0 (inp 0) (inp 1) (st 0)
   rw [hi, hs]
-  constructor
-  · funext i; rcases i with ⟨_ | _, hi0⟩
-    · exact hn
-    · exfalso; change _ < 1 at hi0; omega
-  · funext j; rcases j with ⟨_ | _, hj0⟩
-    · exact ho
-    · exfalso; change _ < 1 at hj0; omega
+  exact ⟨by funext i; rcases i with ⟨_ | _, hi0⟩; exact hn; exfalso; change _ < 1 at hi0; omega,
+         by funext j; rcases j with ⟨_ | _, hj0⟩; exact ho; exfalso; change _ < 1 at hj0; omega⟩
 
 private theorem stage2_step_eq (inp : Bits 2) (st : Bits 1) :
     lcStage2.toSeqCircuit.nextState inp st =
@@ -1255,57 +1242,46 @@ private theorem stage2_step_eq (inp : Bits 2) (st : Bits 1) :
     funext i; rcases i with ⟨_ | _, hi⟩ <;> first | rfl | (exfalso; omega)
   obtain ⟨hn, ho⟩ := h0 (inp 0) (inp 1) (st 0)
   rw [hi, hs]
-  constructor
-  · funext i; rcases i with ⟨_ | _, hi0⟩
-    · exact hn
-    · exfalso; change _ < 1 at hi0; omega
-  · funext j; rcases j with ⟨_ | _, hj0⟩
-    · exact ho
-    · exfalso; change _ < 1 at hj0; omega
+  exact ⟨by funext i; rcases i with ⟨_ | _, hi0⟩; exact hn; exfalso; change _ < 1 at hi0; omega,
+         by funext j; rcases j with ⟨_ | _, hj0⟩; exact ho; exfalso; change _ < 1 at hj0; omega⟩
 
 private theorem stage1_traceEquiv :
     TraceEquiv ((flattenQSeq qStage1).toSeqCircuit []) lcStage1.toSeqCircuit rfl rfl
       (fun sG sI => Bits.cast rfl sI = sG) := by
   intro sG0 sI0 _ _ hR tr trI _ _ t
-  have hS0 : sI0 = sG0 := hR
-  subst hS0
+  have hS0 : sI0 = sG0 := hR; subst hS0
   have hSt : ∀ k, stateAt lcStage1.toSeqCircuit sI0 trI k =
-      stateAt ((flattenQSeq qStage1).toSeqCircuit []) sI0 tr k := by
-    intro k; induction k with
+      stateAt ((flattenQSeq qStage1).toSeqCircuit []) sI0 tr k := fun k => by
+    induction k with
     | zero => rfl
     | succ k ih =>
       change lcStage1.toSeqCircuit.nextState (tr k) (stateAt lcStage1.toSeqCircuit sI0 trI k) =
         ((flattenQSeq qStage1).toSeqCircuit []).nextState (tr k)
           (stateAt ((flattenQSeq qStage1).toSeqCircuit []) sI0 tr k)
-      rw [ih]
-      exact (stage1_step_eq (tr k) _).1
+      rw [ih]; exact (stage1_step_eq (tr k) _).1
   change lcStage1.toSeqCircuit.outFn (tr t) (stateAt lcStage1.toSeqCircuit sI0 trI t) =
     ((flattenQSeq qStage1).toSeqCircuit []).outFn (tr t)
       (stateAt ((flattenQSeq qStage1).toSeqCircuit []) sI0 tr t)
-  rw [hSt t]
-  exact (stage1_step_eq (tr t) _).2
+  rw [hSt t]; exact (stage1_step_eq (tr t) _).2
 
 private theorem stage2_traceEquiv :
     TraceEquiv ((flattenQSeq qStage2).toSeqCircuit []) lcStage2.toSeqCircuit rfl rfl
       (fun sG sI => Bits.cast rfl sI = sG) := by
   intro sG0 sI0 _ _ hR tr trI _ _ t
-  have hS0 : sI0 = sG0 := hR
-  subst hS0
+  have hS0 : sI0 = sG0 := hR; subst hS0
   have hSt : ∀ k, stateAt lcStage2.toSeqCircuit sI0 trI k =
-      stateAt ((flattenQSeq qStage2).toSeqCircuit []) sI0 tr k := by
-    intro k; induction k with
+      stateAt ((flattenQSeq qStage2).toSeqCircuit []) sI0 tr k := fun k => by
+    induction k with
     | zero => rfl
     | succ k ih =>
       change lcStage2.toSeqCircuit.nextState (tr k) (stateAt lcStage2.toSeqCircuit sI0 trI k) =
         ((flattenQSeq qStage2).toSeqCircuit []).nextState (tr k)
           (stateAt ((flattenQSeq qStage2).toSeqCircuit []) sI0 tr k)
-      rw [ih]
-      exact (stage2_step_eq (tr k) _).1
+      rw [ih]; exact (stage2_step_eq (tr k) _).1
   change lcStage2.toSeqCircuit.outFn (tr t) (stateAt lcStage2.toSeqCircuit sI0 trI t) =
     ((flattenQSeq qStage2).toSeqCircuit []).outFn (tr t)
       (stateAt ((flattenQSeq qStage2).toSeqCircuit []) sI0 tr t)
-  rw [hSt t]
-  exact (stage2_step_eq (tr t) _).2
+  rw [hSt t]; exact (stage2_step_eq (tr t) _).2
 
 private def qMod1 : RModule := RModule.ofQuartz qStage1 qStage1_wf qStage1_comp lay2_11 lay1
 private def qMod2 : RModule := RModule.ofQuartz qStage2 qStage2_wf qStage2_comp lay2_11 lay1
@@ -1319,27 +1295,20 @@ private def nMod2 : RModule :=
     (fun sI => ((flattenQSeq qStage2).toSeqCircuit []).initOk (Bits.cast rfl sI)) lay2_11 lay1
 
 private def wmStagesN : RModule.ParWireMap nMod1 nMod2 where
-  extNIn := 1 -- shared clk
-  extNOut := 1 -- stage2 output y
+  extNIn := 1
+  extNOut := 1
   extInLayout := lay1
   extOutLayout := lay1
   inP := fun f => if f.val == 0 then .peer ⟨0, by decide⟩ else .ext ⟨0, by decide⟩
   inQ := fun f => if f.val == 0 then .peer ⟨0, by decide⟩ else .ext ⟨0, by decide⟩
   extOut := fun _ => .right ⟨0, by decide⟩
   inP_width := by
-    intro f; rcases f with ⟨_ | _ | _, hf⟩
-    · rfl
-    · rfl
-    · change _ < lay2_11.fields.size at hf; rw [lay2_sz] at hf; omega
+    intro f; rcases f with ⟨_ | _ | _, hf⟩; rfl; rfl
+    change _ < lay2_11.fields.size at hf; rw [lay2_sz] at hf; omega
   inQ_width := by
-    intro f; rcases f with ⟨_ | _ | _, hf⟩
-    · rfl
-    · rfl
-    · change _ < lay2_11.fields.size at hf; rw [lay2_sz] at hf; omega
-  extOut_width := by
-    intro e; rcases e with ⟨_ | _, he⟩
-    · rfl
-    · rw [lay1_sz] at he; omega
+    intro f; rcases f with ⟨_ | _ | _, hf⟩; rfl; rfl
+    change _ < lay2_11.fields.size at hf; rw [lay2_sz] at hf; omega
+  extOut_width := by intro e; rcases e with ⟨_ | _, he⟩; rfl; rw [lay1_sz] at he; omega
 
 private def wmStagesQ : RModule.ParWireMap qMod1 qMod2 where
   extNIn := 1
@@ -1350,19 +1319,12 @@ private def wmStagesQ : RModule.ParWireMap qMod1 qMod2 where
   inQ := fun f => if f.val == 0 then .peer ⟨0, by decide⟩ else .ext ⟨0, by decide⟩
   extOut := fun _ => .right ⟨0, by decide⟩
   inP_width := by
-    intro f; rcases f with ⟨_ | _ | _, hf⟩
-    · rfl
-    · rfl
-    · change _ < lay2_11.fields.size at hf; rw [lay2_sz] at hf; omega
+    intro f; rcases f with ⟨_ | _ | _, hf⟩; rfl; rfl
+    change _ < lay2_11.fields.size at hf; rw [lay2_sz] at hf; omega
   inQ_width := by
-    intro f; rcases f with ⟨_ | _ | _, hf⟩
-    · rfl
-    · rfl
-    · change _ < lay2_11.fields.size at hf; rw [lay2_sz] at hf; omega
-  extOut_width := by
-    intro e; rcases e with ⟨_ | _, he⟩
-    · rfl
-    · rw [lay1_sz] at he; omega
+    intro f; rcases f with ⟨_ | _ | _, hf⟩; rfl; rfl
+    change _ < lay2_11.fields.size at hf; rw [lay2_sz] at hf; omega
+  extOut_width := by intro e; rcases e with ⟨_ | _, he⟩; rfl; rw [lay1_sz] at he; omega
 
 -- Automatic AIG field-mask extraction detects `qStage1`/`lcStage1` has NO comb dependency on
 -- `en` (atom 3 is a flop `Q`, not an input atom), so `ranks = #[0, 1]` certifies acyclicity of
