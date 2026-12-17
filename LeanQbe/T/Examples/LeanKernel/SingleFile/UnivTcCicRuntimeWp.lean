@@ -64,7 +64,9 @@ ONE unified `LkTwoZoneInv`-backed invariant (`UnivTcCicRuntimeWpCore.lkUnivTcZon
      `LkTcRootsCov` in `dec_free_ok` and `LkDecOomSafeOn` (supporting freeing fresh temporaries
      that share a constant `Name` like `` `Nat `` or `` `String ``).
    - OOM-freeing `levelMkSucc_ok` & `exprMkSort_ok` via `LkDecOomSafeOn` (handling BOTH shared
-     and fresh `rc = 1#32` levels stolen into `lk_expr_mk_sort` at `TypeChecker/Infer.lean:264`).
+     and fresh `rc = 1#32` levels stolen into `lk_expr_mk_sort` at
+     `TypeChecker/Infer.lean:268,529`), plus public composition theorem
+     `tcLowerCicRuntimePart_inc_succ_mkSort_chain`.
    - `exprEqv_ok` via `LkNoNonMissingSyntaxMData (LiveNatIn H) m` (ZERO byte-scanning `hEmptyMd`!).
    - `levelEquiv_zone_ok` connecting `"lk_level_is_equivalent"` (`lkLevelIsEquivalentSpec438`)
      directly to `lkUnivTcZoneInv` via `lkTwoZoneExpWorld`, alongside `levelEquiv_eq_ok` and
@@ -221,11 +223,13 @@ structure TcLowerCicRuntimePart (cfg : LkUnivTcCfg)
         ∃ cur oldN R', (cell64 (cfg.tc + 8#64) cur ⋆ cell64 (cfg.tc + 16#64) oldN ⋆ R') m' ∧
           ∀ m'', (cell64 (cfg.tc + 8#64) sh ⋆ cell64 (cfg.tc + 16#64) sn ⋆ R') m'' →
             inv H' Δ lps k' m''
-  -- Structural `.mdata` depth bound
+  -- Structural `.mdata` depth bound & heap well-formedness projection
   denE_mdata_le : ∀ H Δ lps k m p eE, inv H Δ lps k m → LiveExprIn H p eE → lkMDataDepth eE ≤ cfg.M
+  inv_heap_wf : ∀ H Δ lps k m, inv H Δ lps k m →
+    LkHeapTcWf cfg.M H ∧ ∀ p o, H p = some o → LkObjCsSzWf o
   -- All 15 Runtime / Core extern fields of `TcLowerCicInv` (all unified over `inv`!)
   inc_ok : ∀ H Δ lps k o m (Q : Post []), inv H Δ lps k m → LkLiveObjAt H o →
-    (∀ H' m', H ⊆_heap H' → inv H' Δ lps k m' → Q () m') →
+    (∀ H' m', H ⊆_heap H' → LkDecNonFreeAt H' o → inv H' Δ lps k m' → Q () m') →
     Γext "lk_inc" t1 [] (o, ()) m Q (fun _ _ _ _ => False)
   dec_ok : ∀ H Δ lps k o m (Q : Post [i32]), inv H Δ lps k m → LkDecNonFreeAt H o →
     (∀ r H' m', H ⊆_heap H' → inv H' Δ lps k m' → Q (r, ()) m') →
@@ -233,7 +237,7 @@ structure TcLowerCicRuntimePart (cfg : LkUnivTcCfg)
   dec_free_ok : ∀ H S Δ lps k o eo steps m (Q : Post [i32]),
     inv H Δ lps k m → H o = some eo → lkRcIsLastRef eo.hdr.rc = true →
     HeapClosed H S → LkEnvSlotsCov cfg.envP m S → LkTcRootsCov cfg.tc m S →
-    cfg.stTailCov H S →
+    cfg.stTailCov H m S →
     LkWorklistDropOomSafe LkPersistMap.empty
       (fun H' => LkHeapLeOn S H H' ∧ LkHeapTcWf cfg.M H' ∧
         ∀ p obj, H' p = some obj → LkObjCsSzWf obj)
@@ -334,13 +338,24 @@ structure TcLowerCicRuntimePart (cfg : LkUnivTcCfg)
   levelMkSucc_ok : ∀ H S Δ lps k u uE m (Q : Post t1), inv H Δ lps k m →
     LiveLevelIn H u uE → uE.DepthBounded → LkDecOomSafeOn cfg H S m u →
     (∀ r H' m', LkHeapLeOn S H H' → inv H' Δ lps k m' →
-      (r ≠ 0#64 → H ⊆_heap H' ∧ LiveLevelIn H' r (.succ uE) ∧ (LkLevel.succ uE).DepthBounded) →
+      (r ≠ 0#64 → H ⊆_heap H' ∧ LiveLevelIn H' r (.succ uE) ∧ (LkLevel.succ uE).DepthBounded ∧
+        H r = none ∧ u ≠ r ∧
+        (∃ eo sc, H' = H.insert r eo ∧ lkRcIsLastRef eo.hdr.rc = true ∧ eo.pay = .ctor [u] sc) ∧
+        HeapClosed H' (fun q => q ≠ r) ∧ LkEnvSlotsCov cfg.envP m' (fun q => q ≠ r) ∧
+        LkTcRootsCov cfg.tc m' (fun q => q ≠ r) ∧ cfg.stTailCov H' m' (fun q => q ≠ r) ∧
+        (∀ q o, q ≠ r → H' q = some o → r ∉ o.pay.children)) →
       Q (r, ()) m') →
     Γext "lk_level_mk_succ" t2 t1 (cfg.rt, u, ()) m Q (fun _ _ _ _ => False)
   exprMkSort_ok : ∀ H S Δ lps k u uE m (Q : Post t1), inv H Δ lps k m →
     LiveLevelIn H u uE → uE.DepthBounded → LkDecOomSafeOn cfg H S m u →
     (∀ r H' m', LkHeapLeOn S H H' → inv H' Δ lps k m' →
-      (r ≠ 0#64 → H ⊆_heap H' ∧ LiveExprIn H' r (.sort uE)) → Q (r, ()) m') →
+      (r ≠ 0#64 → H ⊆_heap H' ∧ LiveExprIn H' r (.sort uE) ∧
+        H r = none ∧ u ≠ r ∧
+        (∃ eo sc, H' = H.insert r eo ∧ lkRcIsLastRef eo.hdr.rc = true ∧ eo.pay = .ctor [u] sc) ∧
+        HeapClosed H' (fun q => q ≠ r) ∧ LkEnvSlotsCov cfg.envP m' (fun q => q ≠ r) ∧
+        LkTcRootsCov cfg.tc m' (fun q => q ≠ r) ∧ cfg.stTailCov H' m' (fun q => q ≠ r) ∧
+        (∀ q o, q ≠ r → H' q = some o → r ∉ o.pay.children)) →
+      Q (r, ()) m') →
     Γext "lk_expr_mk_sort" t2 t1 (cfg.rt, u, ()) m Q (fun _ _ _ _ => False)
   exprEqv_ok : ∀ H Δ lps k a b ea eb m (Q : Post [i32]), inv H Δ lps k m →
     LiveExprIn H a ea → LiveExprIn H b eb →
@@ -773,7 +788,12 @@ private theorem lkUnivTcZoneInv_levelMkSucc_step {cfg : LkUnivTcCfg} {Γext : En
     (hm : lkUnivTcZoneInv cfg H Δ lps k m) (hu : LiveLevelIn H u uE)
     (hdb : uE.DepthBounded) (hOom : LkDecOomSafeOn cfg H S m u)
     (hQ : ∀ r H' m', LkHeapLeOn S H H' → lkUnivTcZoneInv cfg H' Δ lps k m' →
-      (r ≠ 0#64 → H ⊆_heap H' ∧ LiveLevelIn H' r (.succ uE) ∧ (LkLevel.succ uE).DepthBounded) →
+      (r ≠ 0#64 → H ⊆_heap H' ∧ LiveLevelIn H' r (.succ uE) ∧ (LkLevel.succ uE).DepthBounded ∧
+        H r = none ∧ u ≠ r ∧
+        (∃ eo sc, H' = H.insert r eo ∧ lkRcIsLastRef eo.hdr.rc = true ∧ eo.pay = .ctor [u] sc) ∧
+        HeapClosed H' (fun q => q ≠ r) ∧ LkEnvSlotsCov cfg.envP m' (fun q => q ≠ r) ∧
+        LkTcRootsCov cfg.tc m' (fun q => q ≠ r) ∧ cfg.stTailCov H' m' (fun q => q ≠ r) ∧
+        (∀ q o, q ≠ r → H' q = some o → r ∉ o.pay.children)) →
       Q (r, ()) m') :
     Γext "lk_level_mk_succ" t2 t1 (cfg.rt, u, ()) m Q (fun _ _ _ _ => False) := by
   apply hSpec; dsimp only [lkLevelMkSuccSpec]
@@ -838,10 +858,16 @@ private theorem lkUnivTcZoneInv_levelMkSucc_step {cfg : LkUnivTcCfg} {Γext : En
     obtain ⟨mA', mB', hu', hd', hA', hmB'⟩ := sep_iff.mp hTz'; subst hmB'
     have hinv' := lkUnivTcZoneInv_repack hctx hne8 hwfTc' hcs' hfl hchain hlp hle
       (sep_iff.mpr ⟨mA', mB0, hu', hd', hA', hB0⟩)
+    obtain ⟨hcl', hcovEnv', hcovTc', hcovTail', hunref'⟩ :=
+      lkUnivTcZoneInv_fresh_cov (eo := eo) hwfTc.2.1 hfresh hp0 hns hchain hlp hu' hd' hB0
     have hsuccReal : LiveLevelIn (H.insert p eo) p (.succ uE) :=
       ⟨u, ⟨hp0, hns, Or.inl ⟨eo, by simp [LkHeapMap.insert], heoTag, heoOth,
         by dsimp only [eo]; rw [lkLevelSuccData_eq hdb]⟩⟩, liveLevelIn_mono hle hu⟩
-    exact hQ p (H.insert p eo) m' hle.to_on hinv' fun _ => ⟨hle, hsuccReal, hdbSucc⟩
+    have heoLast : lkRcIsLastRef eo.hdr.rc = true := by dsimp only [eo, lkMkCtorHdr]; decide
+    exact hQ p (H.insert p eo) m' hle.to_on hinv' fun _ =>
+      ⟨hle, hsuccReal, hdbSucc, hfresh, lkLiveObjAt_ne_of_fresh hfresh hp0 hns
+        (liveLevelIn_liveObjAt hu), ⟨eo, _, rfl, heoLast, rfl⟩,
+        hcl', hcovEnv', hcovTc', hcovTail', hunref'⟩
 
 private theorem lkUnivTcZoneInv_exprMkSort_step {cfg : LkUnivTcCfg} {Γext : Env}
     (hSpec : Γext.Has "lk_expr_mk_sort" lkExprMkSortSpec)
@@ -850,7 +876,13 @@ private theorem lkUnivTcZoneInv_exprMkSort_step {cfg : LkUnivTcCfg} {Γext : Env
     (hm : lkUnivTcZoneInv cfg H Δ lps k m) (hu : LiveLevelIn H u uE)
     (hdb : uE.DepthBounded) (hOom : LkDecOomSafeOn cfg H S m u)
     (hQ : ∀ r H' m', LkHeapLeOn S H H' → lkUnivTcZoneInv cfg H' Δ lps k m' →
-      (r ≠ 0#64 → H ⊆_heap H' ∧ LiveExprIn H' r (.sort uE)) → Q (r, ()) m') :
+      (r ≠ 0#64 → H ⊆_heap H' ∧ LiveExprIn H' r (.sort uE) ∧
+        H r = none ∧ u ≠ r ∧
+        (∃ eo sc, H' = H.insert r eo ∧ lkRcIsLastRef eo.hdr.rc = true ∧ eo.pay = .ctor [u] sc) ∧
+        HeapClosed H' (fun q => q ≠ r) ∧ LkEnvSlotsCov cfg.envP m' (fun q => q ≠ r) ∧
+        LkTcRootsCov cfg.tc m' (fun q => q ≠ r) ∧ cfg.stTailCov H' m' (fun q => q ≠ r) ∧
+        (∀ q o, q ≠ r → H' q = some o → r ∉ o.pay.children)) →
+      Q (r, ()) m') :
     Γext "lk_expr_mk_sort" t2 t1 (cfg.rt, u, ()) m Q (fun _ _ _ _ => False) := by
   apply hSpec; dsimp only [lkExprMkSortSpec]
   have hLAt := lkLiveHeapInv_extract_level_data (lkUnivTcZoneInv_liveHeapInv hm) hu
@@ -906,10 +938,15 @@ private theorem lkUnivTcZoneInv_exprMkSort_step {cfg : LkUnivTcCfg} {Γext : Env
   obtain ⟨mA', mB', hu', hd', hA', hmB'⟩ := sep_iff.mp hTz'; subst hmB'
   have hinv' := lkUnivTcZoneInv_repack hctx hne8 hwfTc' hcs' hfl hchain hlp hle
     (sep_iff.mpr ⟨mA', mB0, hu', hd', hA', hB0⟩)
+  obtain ⟨hcl', hcovEnv', hcovTc', hcovTail', hunref'⟩ :=
+    lkUnivTcZoneInv_fresh_cov (eo := eo) hwfTc.2.1 hfresh hp0 hns hchain hlp hu' hd' hB0
   have hsortReal : LiveExprIn (H.insert p eo) p (.sort uE) :=
     ⟨u, ⟨hp0, hns, Or.inl ⟨eo, by simp [LkHeapMap.insert], heoTag, heoOth,
       by dsimp only [eo]; rw [lkExprSortData_eq hdb]⟩⟩, liveLevelIn_mono hle hu, hdb⟩
-  exact hQ p (H.insert p eo) m' hle.to_on hinv' fun _ => ⟨hle, hsortReal⟩
+  have heoLast : lkRcIsLastRef eo.hdr.rc = true := by dsimp only [eo, lkMkCtorHdr]; decide
+  exact hQ p (H.insert p eo) m' hle.to_on hinv' fun _ =>
+    ⟨hle, hsortReal, hfresh, lkLiveObjAt_ne_of_fresh hfresh hp0 hns (liveLevelIn_liveObjAt hu),
+      ⟨eo, _, rfl, heoLast, rfl⟩, hcl', hcovEnv', hcovTc', hcovTail', hunref'⟩
 
 private theorem lkUnivTcZoneInv_litType_step {cfg : LkUnivTcCfg} {Γext : Env}
     (hSpec : Γext.Has "lk_lit_type" lkLitTypeSpec) (hLit : EnvLitTypesOk cfg.env)
@@ -1680,12 +1717,21 @@ theorem lkUnivTcCicRuntimePart_of_specs (cfg : LkUnivTcCfg) {Γext : Env}
           ds', er', err', dp', hfl', liveVLCtxChainIn_mono_on hle hcl hSsh hchain, hl',
           by unfold lkTcFieldsMem; fperm hm''⟩⟩⟩
   denE_mdata_le := fun _ _ _ _ _ p eE hm he => (hm.2.2.1.2.2 p eE he).1
+  inv_heap_wf := fun _ _ _ _ _ hm => ⟨hm.2.2.1, hm.2.2.2.1⟩
   inc_ok := fun H Δ lps k o m Q hm hobj hQ => by
     apply hSpecs.inc_has
     rcases hm with ⟨hctx, hne8, hwfTc, hcs0, sh, sn, lctxPool, lp, rd, maxRd, fl, d1, d2, dn, hk,
       nm, ds, er, err, dp, hfl, hchain, hlp, hsep⟩
+    have htz0 : (LkTwoZoneInv cfg.rt H LkPersistMap.empty ⋆
+        (lkEnvLiveMem H cfg.envP cfg.lkenv ⋆
+         lkTcFieldsMem cfg.tc cfg.st sh sn lctxPool ds er lp rd maxRd fl err dp d1 d2 dn hk nm ⋆
+         lkTcStateHdrMem cfg.st cfg.rt cfg.pool cfg.envP ⋆ cfg.stTail H ⋆ cfg.F)) m := by
+      fperm hsep
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hwfO, _, _⟩ := lkTwoZoneInv_unpack htz0
+    have hnf' : LkDecNonFreeAt (H.incAtN o 1) o :=
+      lkDecNonFreeAt_incAtN1 (fun q obj hq => (hwfO q obj hq).2.2.2.1) hobj
     exact lkTwoZoneInv_inc_step hobj (by fperm hsep) fun m' hm' =>
-      hQ (H.incAtN o 1) m' (lkHeapLe_of_incAtN H o 1)
+      hQ (H.incAtN o 1) m' (lkHeapLe_of_incAtN H o 1) hnf'
         (lkUnivTcZoneInv_repack hctx hne8 (lkHeapTcWf_incAtN hwfTc o 1)
           (lkObjCsSzWf_incAtN hcs0 o 1) hfl hchain hlp (lkHeapLe_of_incAtN H o 1) hm')
   dec_ok := fun H Δ lps k o m Q hm hnf hQ => by
@@ -1830,6 +1876,58 @@ theorem lkUnivTcCicRuntimePart_of_specs (cfg : LkUnivTcCfg) {Γext : Env}
     · cases hpers
   box_ok := fun H Δ lps k n m Q hm hQ => by
     apply hSpecs.box_has; exact hQ (lkBox n) m hm rfl
+
+/-- **End-to-End Public Composition Witness (`TypeChecker/Infer.lean:268,529`):**
+chains `inc_ok` → `levelMkSucc_ok` → `lkDecOomSafeOn_fresh_1child` → `exprMkSort_ok` using ONLY
+the public `TcLowerCicRuntimePart` interface (handling OOM at both `lk_level_mk_succ` and
+`lk_expr_mk_sort` while genuinely freeing the fresh `rc = 1` `Level.succ` on `exprMkSort` OOM and
+preserving `H ⊆_heap H_final`)! -/
+theorem tcLowerCicRuntimePart_inc_succ_mkSort_chain {cfg : LkUnivTcCfg}
+    {inv : LkHeapMap → VLCtx → List LkName → Nat → Mem 64 → Prop} {Γext : Env}
+    (R : TcLowerCicRuntimePart cfg inv Γext)
+    {H : LkHeapMap} {Δ : VLCtx} {lps : List LkName} {k : Nat}
+    {u : BitVec 64} {uE : LkLevel} {m : Mem 64} {Q : Post t1}
+    (hm : inv H Δ lps k m) (hu : LiveLevelIn H u uE) (hdb : uE.DepthBounded)
+    (hQ : ∀ s H' m', H ⊆_heap H' → inv H' Δ lps k m' →
+      (s ≠ 0#64 → LiveExprIn H' s (.sort (.succ uE))) → Q (s, ()) m') :
+    Γext "lk_inc" t1 [] (u, ()) m
+      (fun _ m1 =>
+        Γext "lk_level_mk_succ" t2 t1 (cfg.rt, u, ()) m1
+          (fun (u1, ()) m2 =>
+            if u1 = 0#64 then Q (0#64, ()) m2
+            else Γext "lk_expr_mk_sort" t2 t1 (cfg.rt, u1, ()) m2 Q (fun _ _ _ _ => False))
+          (fun _ _ _ _ => False))
+      (fun _ _ _ _ => False) := by
+  refine R.inc_ok H Δ lps k u m _ hm (liveLevelIn_liveObjAt hu) fun H1 m1 hle01 hnf1 hm1 => ?_
+  refine R.levelMkSucc_ok H1 (fun _ => True) Δ lps k u uE m1 _ hm1 (liveLevelIn_mono hle01 hu)
+    hdb (lkDecOomSafeOn_of_nonfree hnf1) fun u1 H2 m2 hle12 hm2 hres1 => ?_
+  dsimp only
+  by_cases hu10 : u1 = 0#64
+  · rw [ite_eq_left hu10]; subst hu10
+    exact hQ 0#64 H2 m2 (hle01.trans hle12) hm2 (fun hc => absurd rfl hc)
+  · rw [ite_eq_right hu10]
+    obtain ⟨hle12', hu1Real, hdb1, hfresh1, huNe, ⟨eo, sc, hH2Eq, hlast, hpay⟩,
+      hcl2, hcovEnv2, hcovTc2, hcovTail2, hunref2⟩ := hres1 hu10
+    have hwf2 := R.inv_heap_wf H2 Δ lps k m2 hm2
+    have hu1Map : H2 u1 = some eo := by rw [hH2Eq]; simp [LkHeapMap.insert]
+    have hnf2 : LkDecNonFreeAt H2 u := by
+      rcases hnf1 with rfl | hsc | ⟨ou, hou, hnl⟩
+      · exact Or.inl rfl
+      · exact Or.inr (Or.inl hsc)
+      · exact Or.inr (Or.inr ⟨ou, by rw [hH2Eq]; simp [LkHeapMap.insert, huNe, hou], hnl⟩)
+    have hOom2 : LkDecOomSafeOn cfg H2 (fun q => q ≠ u1) m2 u1 :=
+      lkDecOomSafeOn_fresh_1child hwf2.1 hwf2.2 hu1Map hlast hpay huNe hnf2
+        (fun h => h rfl) hcl2 hcovEnv2 hcovTc2 hcovTail2 hunref2
+    refine R.exprMkSort_ok H2 (fun q => q ≠ u1) Δ lps k u1 (.succ uE) m2 _ hm2 hu1Real hdb1 hOom2
+      fun s H3 m3 hle23 hm3 hres2 => ?_
+    have hle03 : H ⊆_heap H3 := fun p o _ hp => by
+      obtain ⟨o1, ho1, hp1, ht1, hoth1, hcs1⟩ := hle01 p o trivial hp
+      have hpNe : p ≠ u1 := fun h => by rw [h, hfresh1] at ho1; cases ho1
+      obtain ⟨o2, ho2, hp2, ht2, hoth2, hcs2⟩ := hle12' p o1 trivial ho1
+      obtain ⟨o3, ho3, hp3, ht3, hoth3, hcs3⟩ := hle23 p o2 hpNe ho2
+      exact ⟨o3, ho3, hp3.trans (hp2.trans hp1), ht3.trans (ht2.trans ht1),
+        hoth3.trans (hoth2.trans hoth1), hcs3.trans (hcs2.trans hcs1)⟩
+    exact hQ s H3 m3 hle03 hm3 fun hs0 => (hres2 hs0).2.1
 
 /-! ## 4. Direct Instantiation on Compiled `lkCoreFullCertEnv` + `lk_nat_*` -/
 
@@ -2039,6 +2137,7 @@ end
 #assert_std3 LkRuntimeCoreSpecs
 #assert_std3 TcLowerCicRuntimePart
 #assert_std3 lkUnivTcCicRuntimePart_of_specs
+#assert_std3 tcLowerCicRuntimePart_inc_succ_mkSort_chain
 #assert_std3 lkUnivRtCoreExtraSpecs
 #assert_std3 lkUnivRtCoreSpecsTable
 #assert_std3 lkUnivRtCoreMod

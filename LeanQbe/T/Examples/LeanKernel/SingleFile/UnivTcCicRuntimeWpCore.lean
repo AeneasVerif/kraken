@@ -58,7 +58,8 @@ Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `<= std3`, `0
      `lkUnivTcZoneInv_objs_mem`, `lkUnivTcZoneInv_repack`.
    - `LkDecOomSafeOn` + `lkDecOomSafeOn_of_nonfree` + `lkDecOomSafeOn_fresh_1child` +
      `lkUnivTcZoneInv_dec_oom_step`: supports BOTH non-freeing (`rc ≠ 1`) AND freeing (`rc = 1`,
-     e.g. fresh `lk_level_mk_succ` stolen into `lk_expr_mk_sort` at `TypeChecker/Infer.lean:264`).
+     e.g. fresh `lk_level_mk_succ` stolen into `lk_expr_mk_sort` at
+     `TypeChecker/Infer.lean:268,529`).
 3. **Direct `LkTwoZoneInv` World Witness for `lk_level_is_equivalent`**:
    - `lkTwoZoneExpWorld` (`LkBaseWorld` + `lkTwoZoneExpLevelWorldOps` + `lkTwoZoneExp_normLtOk` +
      `lkTwoZoneExp_canonOps`) instantiated directly on `LkZoneImmortalFull` (`LkTwoZoneInv`),
@@ -201,6 +202,77 @@ theorem liveExprIn_liveObjAt {H : LkHeapMap} {p : BitVec 64} {e : LkExpr}
     (h : LiveExprIn H p e) : LkLiveObjAt H p :=
   Or.inr (Or.inr (liveExprIn_heap_some h).2.2)
 
+theorem liveCInfoIn_liveObjAt {H : LkHeapMap} {p : BitVec 64} {ci : LkConstInfo}
+    (h : LiveCInfoIn H p ci) : LkLiveObjAt H p := by
+  cases ci <;> (
+    obtain ⟨_, hc, _⟩ := h
+    obtain ⟨_, _, o, ho, _⟩ := liveCtor_heap_some_c hc
+    exact Or.inr (Or.inr ⟨o, ho⟩))
+
+theorem liveVLCtxChainIn_liveObjAt {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName}
+    {H : LkHeapMap} {p : BitVec 64} {Δ : VLCtx} (h : LiveVLCtxChainIn env lkenv lps H p Δ) :
+    LkLiveObjAt H p := by
+  rcases Δ with ⟨xs⟩
+  cases xs with
+  | nil => simp only [LiveVLCtxChainIn] at h; rw [h]; exact Or.inr (Or.inl (by decide))
+  | cons hd _ =>
+    rcases hd with ⟨_, b⟩
+    cases b with
+    | vlam _ =>
+      simp only [LiveVLCtxChainIn] at h
+      rcases h with ⟨_, _, _, _, _, _, _, _, _, _, _, hc, _⟩
+      obtain ⟨_, _, o, ho, _⟩ := liveCtor_heap_some_c hc; exact Or.inr (Or.inr ⟨o, ho⟩)
+    | vlet _ _ =>
+      simp only [LiveVLCtxChainIn] at h
+      rcases h with ⟨_, _, _, _, _, _, _, _, _, _, _, _, hc, _⟩
+      obtain ⟨_, _, o, ho, _⟩ := liveCtor_heap_some_c hc; exact Or.inr (Or.inr ⟨o, ho⟩)
+
+theorem lkLiveObjAt_ne_of_fresh {H : LkHeapMap} {p q : BitVec 64}
+    (hfresh : H p = none) (hp0 : p ≠ 0#64) (hns : isTaggedScalar p = false)
+    (hq : LkLiveObjAt H q) : q ≠ p := by
+  intro heq; subst heq
+  rcases hq with h0 | hsc | ⟨o, ho⟩
+  · exact hp0 h0
+  · rw [hns] at hsc; cases hsc
+  · rw [hfresh] at ho; cases ho
+
+theorem lkRcIsLastRef_lkIncRcN1 (hdr : LeanObjHdr) (hrc0 : hdr.rc ≠ 0#32) :
+    lkRcIsLastRef (lkIncRcN hdr 1).rc = false := by
+  have hne : hdr.rc.toNat ≠ 0 := fun hz => hrc0 (BitVec.eq_of_toNat_eq hz)
+  have hlt32 := hdr.rc.isLt
+  have mk : ∀ r : BitVec 32, r.toNat ≠ 1 → r.toNat ≠ 4294967295 → lkRcIsLastRef r = false := by
+    intro r h1 h2
+    unfold lkRcIsLastRef lkRcLastMt
+    simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne]
+    exact ⟨fun hc => h1 (congrArg BitVec.toNat hc), fun hc => h2 (congrArg BitVec.toNat hc)⟩
+  unfold lkIncRcN
+  split
+  · rename_i h0; rcases h0 with h0 | h0
+    · omega
+    · exact absurd h0 hrc0
+  · split
+    · split
+      · exact mk _ (by simp only [BitVec.toNat_ofNat]; omega)
+          (by simp only [BitVec.toNat_ofNat]; omega)
+      · exact mk lkRcStuckSt (by decide) (by decide)
+    · have hst : lkRcSticky.toNat = 2415919104 := rfl
+      split
+      · exact mk hdr.rc (by omega) (by omega)
+      · split
+        · exact mk _ (by simp only [BitVec.toNat_ofNat]; omega)
+            (by simp only [BitVec.toNat_ofNat]; omega)
+        · exact mk lkRcSticky (by decide) (by decide)
+
+theorem lkDecNonFreeAt_incAtN1 {H : LkHeapMap} {o : BitVec 64}
+    (hrc0 : ∀ q obj, H q = some obj → obj.hdr.rc ≠ 0#32)
+    (hobj : LkLiveObjAt H o) : LkDecNonFreeAt (H.incAtN o 1) o := by
+  rcases hobj with rfl | hsc | ⟨obj, hobj⟩
+  · exact Or.inl rfl
+  · exact Or.inr (Or.inl hsc)
+  · refine Or.inr (Or.inr ⟨{ obj with hdr := lkIncRcN obj.hdr 1 }, ?_,
+      lkRcIsLastRef_lkIncRcN1 obj.hdr (hrc0 o obj hobj)⟩)
+    unfold LkHeapMap.incAtN; rw [hobj]; simp [LkHeapMap.insert]
+
 /-- Exact 120-byte spatial layout of `LkTypeChecker` (`TypeChecker/State.lean:233-258`) with every
 scalar/pointer field separated by `⋆`. -/
 @[expose] def lkTcFieldsMem (tc st sh sn lctxPool : BitVec 64)
@@ -285,25 +357,112 @@ theorem lkEnvLiveMem_mono_on_slots {S : BitVec 64 → Prop} {H H' : LkHeapMap}
     exact ⟨ent, hent, hocc, liveNameIn_mono_on hle hcl hSn hnm, hh,
       liveCInfoIn_mono_on hle hcl hSc hci⟩
 
+private theorem lkEnvEntriesMem_det :
+    ∀ {base : BitVec 64} {xs ys : List LkEnvEntryVal} {R1 R2 : Mem 64 → Prop} {m : Mem 64},
+      xs.length = ys.length →
+      (lkEnvEntriesMem base xs ⋆ R1) m → (lkEnvEntriesMem base ys ⋆ R2) m → xs = ys
+  | _, [], [], _, _, _, _, _, _ => rfl
+  | _, [], _ :: _, _, _, _, hlen, _, _ => nomatch hlen
+  | _, _ :: _, [], _, _, _, hlen, _, _ => nomatch hlen
+  | base, e1 :: es1, e2 :: es2, R1, R2, m, hlen, h1, h2 => by
+    dsimp only [lkEnvEntriesMem, LkEnvEntryVal.atPtr] at h1 h2
+    have hn : e1.name = e2.name := upCell64_det ⟨_, by fperm h1⟩ ⟨_, by fperm h2⟩
+    have hh : e1.hash = e2.hash := upCell64_det ⟨_, by fperm h1⟩ ⟨_, by fperm h2⟩
+    have hc : e1.cinfo = e2.cinfo := upCell64_det ⟨_, by fperm h1⟩ ⟨_, by fperm h2⟩
+    have hs : e1.state = e2.state := upCell64_det ⟨_, by fperm h1⟩ ⟨_, by fperm h2⟩
+    have heq : e1 = e2 := by cases e1; cases e2; simp_all
+    have htl := lkEnvEntriesMem_det (base := base + 32#64) (by simpa using hlen)
+      (by fperm h1 : (lkEnvEntriesMem (base + 32#64) es1 ⋆ _) m)
+      (by fperm h2 : (lkEnvEntriesMem (base + 32#64) es2 ⋆ _) m)
+    rw [heq, htl]
+
+theorem lkEnvSlotsCov_of_fresh {H : LkHeapMap} {envP p : BitVec 64} {lkenv : LkEnv}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hEnv : (lkEnvLiveMem H envP lkenv ⋆ R) m)
+    (hfresh : H p = none) (hp0 : p ≠ 0#64) (hns : isTaggedScalar p = false) :
+    LkEnvSlotsCov envP m (fun q => q ≠ p) := by
+  obtain ⟨mE, mR, hu, hd, ⟨_, entries, cap, len, tomb, ver, upGen, qi, tl, slots,
+    _, _, hslen, _, hfwd, _, hmE⟩, _⟩ := sep_iff.mp hEnv
+  have hmE' : (lkEnvStructMem envP entries cap len tomb qi tl ⋆
+      (if cap = 0#64 then emp else lkEnvEntriesMem entries slots) ⋆
+      (cell64 (envP + 40#64) ver ⋆ cell64 (envP + 48#64) 0#64 ⋆
+       cell64 (envP + 56#64) upGen ⋆ Eq mR)) m := by
+    have h0 := sep_iff.mpr ⟨mE, mR, hu, hd, hmE, rfl⟩; fperm h0
+  intro entries' cap' len' tomb' qi' tl' slots' R' hslen' hm' ent hent hocc
+  dsimp only [lkEnvStructMem] at hmE' hm'
+  have hentEq : entries' = entries := upCell64_det ⟨_, by fperm hm'⟩ ⟨_, by fperm hmE'⟩
+  have hcapEq : cap' = cap := upCell64_det ⟨_, by fperm hm'⟩ ⟨_, by fperm hmE'⟩
+  subst hentEq; subst hcapEq
+  have hslotsEq : slots' = slots := by
+    by_cases hcap0 : cap' = 0#64
+    · subst hcap0
+      have h1 : slots'.length = 0 := hslen'
+      have h2 : slots.length = 0 := hslen
+      rw [List.eq_nil_of_length_eq_zero h1, List.eq_nil_of_length_eq_zero h2]
+    · rw [ite_eq_right hcap0] at hmE' hm'
+      exact lkEnvEntriesMem_det (hslen'.trans hslen.symm) (by fperm hm') (by fperm hmE')
+  subst hslotsEq
+  obtain ⟨nm, ci, hnm, _, hci, _, _⟩ := hfwd ent hent hocc
+  exact ⟨lkLiveObjAt_ne_of_fresh hfresh hp0 hns (liveNameIn_liveObjAt hnm),
+    lkLiveObjAt_ne_of_fresh hfresh hp0 hns (liveCInfoIn_liveObjAt hci)⟩
+
+theorem lkTcRootsCov_of_fresh {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName}
+    {H : LkHeapMap} {tc sh lp p : BitVec 64} {Δ : VLCtx} {R : Mem 64 → Prop} {m : Mem 64}
+    (hcells : (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 40#64) lp ⋆ R) m)
+    (hchain : LiveVLCtxChainIn env lkenv lps H sh Δ) (hlp : LiveLpsIn H lp lps)
+    (hfresh : H p = none) (hp0 : p ≠ 0#64) (hns : isTaggedScalar p = false) :
+    LkTcRootsCov tc m (fun q => q ≠ p) := by
+  intro sh' lp' R' hm'
+  have hsh : sh' = sh := upCell64_det ⟨_, by fperm hm'⟩ ⟨_, by fperm hcells⟩
+  have hlpEq : lp' = lp := upCell64_det ⟨_, by fperm hm'⟩ ⟨_, by fperm hcells⟩
+  subst hsh; subst hlpEq
+  exact ⟨lkLiveObjAt_ne_of_fresh hfresh hp0 hns (liveVLCtxChainIn_liveObjAt hchain),
+    lkLiveObjAt_ne_of_fresh hfresh hp0 hns (liveLpsIn_liveObjAt hlp)⟩
+
+theorem lkFreshInsert_closed_and_unref {H : LkHeapMap} {p : BitVec 64} {eo : LkHeapObj}
+    (hnd : LkHeapNoDangling H) (hfresh : H p = none)
+    (hp0 : p ≠ 0#64) (hns : isTaggedScalar p = false) :
+    HeapClosed (H.insert p eo) (fun q => q ≠ p) ∧
+    (∀ q o, q ≠ p → (H.insert p eo) q = some o → p ∉ o.pay.children) := by
+  have hunref : ∀ q o, q ≠ p → (H.insert p eo) q = some o → p ∉ o.pay.children := by
+    intro q o hqp hq hmem
+    simp only [LkHeapMap.insert, hqp, ↓reduceIte] at hq
+    exact lkLiveObjAt_ne_of_fresh hfresh hp0 hns (hnd q o hq p hmem) rfl
+  refine ⟨fun r s hr hedge hsp => ?_, hunref⟩
+  subst hsp
+  rcases hedge with ⟨_, objs, sc, hc, hsIn⟩ | ⟨elems, ha, hsIn⟩
+  · rcases hc with ⟨_, _, ⟨obj, hobj, _, _, hpay⟩ | ⟨_, hpers, _⟩⟩
+    · exact hunref r obj hr hobj (by rw [hpay]; exact hsIn)
+    · cases hpers
+  · rcases ha with ⟨_, _, ⟨obj, _, hobj, _, hpay⟩ | ⟨_, _, _, hpers, _⟩⟩
+    · exact hunref r obj hr hobj (by rw [hpay]; exact hsIn)
+    · cases hpers
+
 /-- Immutable configuration bundle for unified `lkUnivTcZoneInv`, exposing composable
 `stTail : LkHeapMap → Mem 64 → Prop` (holding `LkTcState` offsets `+24..+216` for `SF-2a2`'s
-heap-backed `LkExprMap`/`LkExprPairSet` caches, `ngen`, and `env_ver`) with its exact root
-coverage guard `stTailCov H S`! -/
+heap-backed `LkExprMap`/`LkExprPairSet` caches, `ngen`, and `env_ver`) with its exact memory-indexed
+root-coverage guard `stTailCov H m S`! -/
 structure LkUnivTcCfg where
-  env            : SpecVEnv
-  lkenv          : LkEnv
-  tc             : BitVec 64
-  st             : BitVec 64
-  rt             : BitVec 64
-  pool           : BitVec 64
-  envP           : BitVec 64
-  M              : Nat
-  stTail         : LkHeapMap → Mem 64 → Prop
-  stTailCov      : LkHeapMap → (BitVec 64 → Prop) → Prop
-  stTailCov_univ : ∀ H, stTailCov H (fun _ => True)
-  F              : Mem 64 → Prop
-  stTail_mono_on : ∀ {S H H' m}, LkHeapLeOn S H H' → HeapClosed H S →
-    stTailCov H S → stTail H m → stTail H' m
+  env             : SpecVEnv
+  lkenv           : LkEnv
+  tc              : BitVec 64
+  st              : BitVec 64
+  rt              : BitVec 64
+  pool            : BitVec 64
+  envP            : BitVec 64
+  M               : Nat
+  stTail          : LkHeapMap → Mem 64 → Prop
+  stTailCov       : LkHeapMap → Mem 64 → (BitVec 64 → Prop) → Prop
+  stTailCov_univ  : ∀ H m, stTailCov H m (fun _ => True)
+  stTailCov_fresh : ∀ {H mTail mRest m p eo},
+    mTail.union mRest = m → mTail.inter mRest = ∅ →
+    H p = none → p ≠ 0#64 → isTaggedScalar p = false →
+    stTail H mTail → stTailCov (H.insert p eo) m (fun q => q ≠ p)
+  F               : Mem 64 → Prop
+  stTail_mono_on  : ∀ {S H H' mTail mRest m},
+    mTail.union mRest = m → mTail.inter mRest = ∅ →
+    LkHeapLeOn S H H' → HeapClosed H S →
+    stTailCov H m S → stTail H mTail → stTail H' mTail
 
 /-- **Unified `LkTwoZoneInv`-Backed TypeChecker Invariant (`lkUnivTcZoneInv`):**
 single concrete invariant covering ALL `11` structural `inv_*` fields, `denE_mdata_le`, AND ALL
@@ -371,7 +530,7 @@ theorem lkTcTailFrame_extract_cov {cfg : LkUnivTcCfg} {S : BitVec 64 → Prop} {
     S sh ∧ S lp ∧
     ∃ (mA mB : Mem 64), mA.union mB = m ∧ mA.inter mB = ∅ ∧
       LkTwoZoneInv cfg.rt H LkPersistMap.empty mA ∧
-      (∀ H', LkHeapLeOn S H H' → HeapClosed H S → cfg.stTailCov H S →
+      (∀ H', LkHeapLeOn S H H' → HeapClosed H S → cfg.stTailCov H m S →
         (lkEnvLiveMem H' cfg.envP cfg.lkenv ⋆
          lkTcFieldsMem cfg.tc cfg.st sh sn lctxPool ds er lp rd maxRd fl
            err dp d1 d2 dn hk nm ⋆
@@ -402,11 +561,17 @@ theorem lkTcTailFrame_extract_cov {cfg : LkUnivTcCfg} {S : BitVec 64 → Prop} {
     have h0 : (Eq mA ⋆ (Eq mE ⋆ Eq mR1)) m :=
       sep_iff.mpr ⟨mA, mB, hu, hd, rfl, sep_iff.mpr ⟨mE, mR1, hu1, hd1, rfl, rfl⟩⟩
     fperm h0
-  obtain ⟨mE', mOther, huEO, hdEO, hmE', _⟩ := sep_iff.mp hEnvInM
-  subst hmE'
+  obtain ⟨mE', mOther, huEO, hdEO, hmE', _⟩ := sep_iff.mp hEnvInM; subst hmE'
+  have hTailInM : (Eq mTail ⋆ (Eq mA ⋆ Eq mE ⋆ Eq mT ⋆ Eq mS ⋆ Eq mF)) m := by
+    have h0 : (Eq mA ⋆ (Eq mE ⋆ (Eq mT ⋆ (Eq mS ⋆ (Eq mTail ⋆ Eq mF))))) m :=
+      sep_iff.mpr ⟨mA, mB, hu, hd, rfl, sep_iff.mpr ⟨mE, mR1, hu1, hd1, rfl,
+        sep_iff.mpr ⟨mT, mR2, hu2, hd2, rfl, sep_iff.mpr ⟨mS, mR3, hu3, hd3, rfl,
+          sep_iff.mpr ⟨mTail, mF, hu4, hd4, rfl, rfl⟩⟩⟩⟩⟩
+    fperm h0
+  obtain ⟨mTail', mTOther, huTO, hdTO, hmTail', _⟩ := sep_iff.mp hTailInM; subst hmTail'
   refine ⟨hSsh, hSlp, mA, mB, hu, hd, htz, fun H' hle hcl hcovTail => ?_⟩
   have hEnvM' := lkEnvLiveMem_mono_on_slots huEO hdEO hle hcl hcovEnv hEnvM
-  have hTailM' := cfg.stTail_mono_on hle hcl hcovTail hTailM
+  have hTailM' := cfg.stTail_mono_on huTO hdTO hle hcl hcovTail hTailM
   have hr3' := sep_iff.mpr ⟨mTail, mF, hu4, hd4, hTailM', hFM⟩
   have hr2' := sep_iff.mpr ⟨mS, mR3, hu3, hd3, hStM, hr3'⟩
   have hr1' := sep_iff.mpr ⟨mT, mR2, hu2, hd2, hTcM, hr2'⟩
@@ -421,7 +586,7 @@ theorem lkUnivTcZoneInv_mono_on {cfg : LkUnivTcCfg} {S : BitVec 64 → Prop} {H 
     (hle : LkHeapLeOn S H H') (hcl : HeapClosed H S)
     (hwf' : LkHeapTcWf cfg.M H') (hcs' : ∀ p o, H' p = some o → LkObjCsSzWf o)
     (hcovEnv : LkEnvSlotsCov cfg.envP m S) (hcovTc : LkTcRootsCov cfg.tc m S)
-    (hcovTail : cfg.stTailCov H S)
+    (hcovTail : cfg.stTailCov H m S)
     (hStep : ∀ P, (LkTwoZoneInv cfg.rt H LkPersistMap.empty ⋆ P) m →
       (LkTwoZoneInv cfg.rt H' LkPersistMap.empty ⋆ P) m') :
     lkUnivTcZoneInv cfg H' Δ lps k m' := by
@@ -451,7 +616,7 @@ theorem lkUnivTcZoneInv_mono {cfg : LkUnivTcCfg} {H H' : LkHeapMap}
       (LkTwoZoneInv cfg.rt H' LkPersistMap.empty ⋆ P) m') :
     lkUnivTcZoneInv cfg H' Δ lps k m' :=
   lkUnivTcZoneInv_mono_on hm hle.to_on (heapClosed_true H) hwf' hcs'
-    (lkEnvSlotsCov_univ cfg.envP m) (lkTcRootsCov_univ cfg.tc m) (cfg.stTailCov_univ H) hStep
+    (lkEnvSlotsCov_univ cfg.envP m) (lkTcRootsCov_univ cfg.tc m) (cfg.stTailCov_univ H m) hStep
 
 /-! ## 2. `LkHeapTcWf` / `LkObjCsSzWf` Preservation & `LkTwoZoneInv` Operational Primitives -/
 
@@ -1146,8 +1311,16 @@ theorem lkUnivTcZoneInv_repack {cfg : LkUnivTcCfg} {H H' : LkHeapMap}
   obtain ⟨mT, mR2, hu2, hd2, hTcM, hR2⟩ := sep_iff.mp hR1
   obtain ⟨mS, mR3, hu3, hd3, hStM, hR3⟩ := sep_iff.mp hR2
   obtain ⟨mTail, mF, hu4, hd4, hTailM, hFM⟩ := sep_iff.mp hR3
+  have hTailInM : (Eq mTail ⋆ (Eq mA ⋆ Eq mE ⋆ Eq mT ⋆ Eq mS ⋆ Eq mF)) m' := by
+    have h0 : (Eq mA ⋆ (Eq mE ⋆ (Eq mT ⋆ (Eq mS ⋆ (Eq mTail ⋆ Eq mF))))) m' :=
+      sep_iff.mpr ⟨mA, mB, hu, hd, rfl, sep_iff.mpr ⟨mE, mR1, hu1, hd1, rfl,
+        sep_iff.mpr ⟨mT, mR2, hu2, hd2, rfl, sep_iff.mpr ⟨mS, mR3, hu3, hd3, rfl,
+          sep_iff.mpr ⟨mTail, mF, hu4, hd4, rfl, rfl⟩⟩⟩⟩⟩
+    fperm h0
+  obtain ⟨mTail', mTOther, huTO, hdTO, hmTail', _⟩ := sep_iff.mp hTailInM; subst hmTail'
   have hr3' := sep_iff.mpr ⟨mTail, mF, hu4, hd4,
-    cfg.stTail_mono_on hle.to_on (heapClosed_true H) (cfg.stTailCov_univ H) hTailM, hFM⟩
+    cfg.stTail_mono_on huTO hdTO hle.to_on (heapClosed_true H) (cfg.stTailCov_univ H m') hTailM,
+    hFM⟩
   have hr2' := sep_iff.mpr ⟨mS, mR3, hu3, hd3, hStM, hr3'⟩
   have hr1' := sep_iff.mpr ⟨mT, mR2, hu2, hd2, hTcM, hr2'⟩
   have hrest' := sep_iff.mpr ⟨mE, mR1, hu1, hd1, lkEnvLiveMem_mono hle hEnvM, hr1'⟩
@@ -1155,15 +1328,60 @@ theorem lkUnivTcZoneInv_repack {cfg : LkUnivTcCfg} {H H' : LkHeapMap}
   exact ⟨hctx, hne8, hwf', hcs', sh, sn, lctxPool, lp, rd, maxRd, fl, d1, d2, dn, hk, nm,
     ds, er, err, dp, hfl, liveVLCtxChainIn_mono hle hchain, liveLpsIn_mono hle hlp, by fperm htop⟩
 
+/-- Extract all fresh-allocation root-coverage witnesses (`LkEnvSlotsCov`, `LkTcRootsCov`,
+`cfg.stTailCov`, `HeapClosed`, and no-external-parent-refs) for a freshly allocated pointer `p`! -/
+theorem lkUnivTcZoneInv_fresh_cov {cfg : LkUnivTcCfg} {H : LkHeapMap} {p : BitVec 64}
+    {eo : LkHeapObj} {Δ : VLCtx} {lps : List LkName}
+    {sh sn lctxPool lp rd maxRd fl d1 d2 dn hk nm : BitVec 64}
+    {ds er err dp : BitVec 32} {mA' mB0 m' : Mem 64}
+    (hnd : LkHeapNoDangling H) (hfresh : H p = none)
+    (hp0 : p ≠ 0#64) (hns : isTaggedScalar p = false)
+    (hchain : LiveVLCtxChainIn cfg.env cfg.lkenv lps H sh Δ) (hlp : LiveLpsIn H lp lps)
+    (hu' : mA'.union mB0 = m') (hd' : mA'.inter mB0 = ∅)
+    (hB0 : (lkEnvLiveMem H cfg.envP cfg.lkenv ⋆
+      lkTcFieldsMem cfg.tc cfg.st sh sn lctxPool ds er lp rd maxRd fl err dp d1 d2 dn hk nm ⋆
+      lkTcStateHdrMem cfg.st cfg.rt cfg.pool cfg.envP ⋆ cfg.stTail H ⋆ cfg.F) mB0) :
+    HeapClosed (H.insert p eo) (fun q => q ≠ p) ∧
+    LkEnvSlotsCov cfg.envP m' (fun q => q ≠ p) ∧
+    LkTcRootsCov cfg.tc m' (fun q => q ≠ p) ∧
+    cfg.stTailCov (H.insert p eo) m' (fun q => q ≠ p) ∧
+    (∀ q o, q ≠ p → (H.insert p eo) q = some o → p ∉ o.pay.children) := by
+  obtain ⟨hcl, hunref⟩ := lkFreshInsert_closed_and_unref (eo := eo) hnd hfresh hp0 hns
+  have hAll : (Eq mA' ⋆ (lkEnvLiveMem H cfg.envP cfg.lkenv ⋆
+      (lkTcFieldsMem cfg.tc cfg.st sh sn lctxPool ds er lp rd maxRd fl err dp d1 d2 dn hk nm ⋆
+       (lkTcStateHdrMem cfg.st cfg.rt cfg.pool cfg.envP ⋆ (cfg.stTail H ⋆ cfg.F))))) m' := by
+    have h0 := sep_iff.mpr ⟨mA', mB0, hu', hd', rfl, hB0⟩; fperm h0
+  have hcovEnv : LkEnvSlotsCov cfg.envP m' (fun q => q ≠ p) :=
+    lkEnvSlotsCov_of_fresh (by fperm hAll) hfresh hp0 hns
+  have hcovTc : LkTcRootsCov cfg.tc m' (fun q => q ≠ p) := by
+    have hcells : (cell64 (cfg.tc + 8#64) sh ⋆ cell64 (cfg.tc + 40#64) lp ⋆
+        (Eq mA' ⋆ lkEnvLiveMem H cfg.envP cfg.lkenv ⋆
+         cell64 cfg.tc cfg.st ⋆ cell64 (cfg.tc + 16#64) sn ⋆ cell64 (cfg.tc + 24#64) lctxPool ⋆
+         cell (t := i32) (cfg.tc + 32#64) ds ⋆ cell (t := i32) (cfg.tc + 36#64) er ⋆
+         cell64 (cfg.tc + 48#64) rd ⋆ cell64 (cfg.tc + 56#64) maxRd ⋆ cell64 (cfg.tc + 64#64) fl ⋆
+         cell (t := i32) (cfg.tc + 72#64) err ⋆ cell (t := i32) (cfg.tc + 76#64) dp ⋆
+         cell64 (cfg.tc + 80#64) d1 ⋆ cell64 (cfg.tc + 88#64) d2 ⋆ cell64 (cfg.tc + 96#64) dn ⋆
+         cell64 (cfg.tc + 104#64) hk ⋆ cell64 (cfg.tc + 112#64) nm ⋆
+         lkTcStateHdrMem cfg.st cfg.rt cfg.pool cfg.envP ⋆ cfg.stTail H ⋆ cfg.F)) m' := by
+      unfold lkTcFieldsMem at hAll; fperm hAll
+    exact lkTcRootsCov_of_fresh hcells hchain hlp hfresh hp0 hns
+  have hcovTail : cfg.stTailCov (H.insert p eo) m' (fun q => q ≠ p) := by
+    obtain ⟨mTail, mTRest, huT, hdT, hTailM, _⟩ := sep_iff.mp (by fperm hAll :
+      (cfg.stTail H ⋆ (Eq mA' ⋆ lkEnvLiveMem H cfg.envP cfg.lkenv ⋆
+        lkTcFieldsMem cfg.tc cfg.st sh sn lctxPool ds er lp rd maxRd fl err dp d1 d2 dn hk nm ⋆
+        lkTcStateHdrMem cfg.st cfg.rt cfg.pool cfg.envP ⋆ cfg.F)) m')
+    exact cfg.stTailCov_fresh huT hdT hfresh hp0 hns hTailM
+  exact ⟨hcl, hcovEnv, hcovTc, hcovTail, hunref⟩
+
 /-- **Unified `lk_dec(rt, u)` OOM Safety Precondition (`[P1-1]`):**
 covers BOTH non-freeing `u` (null, scalar, or shared/immortal `rc` with `lkRcIsLastRef = false`)
 AND freeing `u` (`H u = some eu` with `rc = 1#32` — e.g. fresh `lk_level_mk_succ` /
-`lk_level_mk_imax` results stolen into `lk_expr_mk_sort` at `TypeChecker/Infer.lean:264,528`!). -/
+`lk_level_mk_imax` results stolen into `lk_expr_mk_sort` at `TypeChecker/Infer.lean:268,529`!). -/
 @[expose] def LkDecOomSafeOn (cfg : LkUnivTcCfg) (H : LkHeapMap) (S : BitVec 64 → Prop)
     (m : Mem 64) (u : BitVec 64) : Prop :=
   LkDecNonFreeAt H u ∨
   (HeapClosed H S ∧ LkEnvSlotsCov cfg.envP m S ∧ LkTcRootsCov cfg.tc m S ∧
-   cfg.stTailCov H S ∧
+   cfg.stTailCov H m S ∧
    ∃ (eu : LkHeapObj) (steps : Nat),
      H u = some eu ∧ lkRcIsLastRef eu.hdr.rc = true ∧
      LkWorklistDropOomSafe LkPersistMap.empty
@@ -1177,7 +1395,7 @@ theorem lkDecOomSafeOn_of_nonfree {cfg : LkUnivTcCfg} {H : LkHeapMap} {S : BitVe
 
 /-- Constructive discharge of `LkDecOomSafeOn` for a freshly allocated `rc = 1#32` 1-child node
 `eu` at `u ∉ S` whose single child `ch` is `LkDecNonFreeAt H ch` (e.g. a fresh `Level.succ` from
-`lk_level_mk_succ` passed directly to `lk_expr_mk_sort` at `TypeChecker/Infer.lean:264`!). -/
+`lk_level_mk_succ` passed directly to `lk_expr_mk_sort` at `TypeChecker/Infer.lean:268,529`!). -/
 theorem lkDecOomSafeOn_fresh_1child {cfg : LkUnivTcCfg} {H : LkHeapMap} {S : BitVec 64 → Prop}
     {m : Mem 64} {u ch : BitVec 64} {eu : LkHeapObj} {sc : List UInt8}
     (hwfTc : LkHeapTcWf cfg.M H) (hcs0 : ∀ p o, H p = some o → LkObjCsSzWf o)
@@ -1185,7 +1403,8 @@ theorem lkDecOomSafeOn_fresh_1child {cfg : LkUnivTcCfg} {H : LkHeapMap} {S : Bit
     (hpay : eu.pay = .ctor [ch] sc) (hchNe : ch ≠ u) (hchNf : LkDecNonFreeAt H ch)
     (huNotS : ¬ S u) (hcl : HeapClosed H S)
     (hcovEnv : LkEnvSlotsCov cfg.envP m S) (hcovTc : LkTcRootsCov cfg.tc m S)
-    (hcovTail : cfg.stTailCov H S) (hnoRefU : ∀ q o, q ≠ u → H q = some o → u ∉ o.pay.children) :
+    (hcovTail : cfg.stTailCov H m S)
+    (hnoRefU : ∀ q o, q ≠ u → H q = some o → u ∉ o.pay.children) :
     LkDecOomSafeOn cfg H S m u := by
   right; refine ⟨hcl, hcovEnv, hcovTc, hcovTail, eu, 0, hu, hlast, ?_⟩
   dsimp only [LkWorklistDropOomSafe]
@@ -1312,12 +1531,19 @@ theorem lkUnivTcZoneInv_dec_oom_step {cfg : LkUnivTcCfg} {H : LkHeapMap} {S : Bi
         sep_iff.mpr ⟨mA0, mB0, hu0, hd0, rfl, sep_iff.mpr ⟨mE, mR1, hu1, hd1, rfl, rfl⟩⟩
       fperm h0
     obtain ⟨mE', mOther, huEO, hdEO, hmE', _⟩ := sep_iff.mp hEnvInM; subst hmE'
+    have hTailInM : (Eq mTail ⋆ (Eq mA0 ⋆ Eq mE ⋆ Eq mT ⋆ Eq mS ⋆ Eq mF)) m := by
+      have h0 : (Eq mA0 ⋆ (Eq mE ⋆ (Eq mT ⋆ (Eq mS ⋆ (Eq mTail ⋆ Eq mF))))) m :=
+        sep_iff.mpr ⟨mA0, mB0, hu0, hd0, rfl, sep_iff.mpr ⟨mE, mR1, hu1, hd1, rfl,
+          sep_iff.mpr ⟨mT, mR2, hu2, hd2, rfl, sep_iff.mpr ⟨mS, mR3, hu3, hd3, rfl,
+            sep_iff.mpr ⟨mTail, mF, hu4, hd4, rfl, rfl⟩⟩⟩⟩⟩
+      fperm h0
+    obtain ⟨mTail', mTOther, huTO, hdTO, hmTail', _⟩ := sep_iff.mp hTailInM; subst hmTail'
     left; right; dsimp only [lkDecUncondSpec]
     refine ⟨H, LkPersistMap.empty, Eq mB0, hTz1,
       Or.inr (Or.inr ⟨eu, steps, _, hu, hlast, hdrop, fun H' m2 ⟨hle, hwf', hcs'⟩ htz2 => ?_⟩)⟩
     obtain ⟨mA2, mB2, hu2', hd2', hA2, hmB2⟩ := sep_iff.mp htz2; subst hmB2
     have hEnvM' := lkEnvLiveMem_mono_on_slots huEO hdEO hle hcl hcovEnv hEnvM
-    have hTailM' := cfg.stTail_mono_on hle hcl hcovTail hTailM
+    have hTailM' := cfg.stTail_mono_on huTO hdTO hle hcl hcovTail hTailM
     have hr3' := sep_iff.mpr ⟨mTail, mF, hu4, hd4, hTailM', hFM⟩
     have hr2' := sep_iff.mpr ⟨mS, mR3, hu3, hd3, hStM, hr3'⟩
     have hr1' := sep_iff.mpr ⟨mT, mR2, hu2, hd2, hTcM, hr2'⟩
@@ -1985,6 +2211,11 @@ end
 #assert_std3 liveLevelIn_liveObjAt
 #assert_std3 liveLitIn_liveObjAt
 #assert_std3 liveExprIn_liveObjAt
+#assert_std3 liveCInfoIn_liveObjAt
+#assert_std3 liveVLCtxChainIn_liveObjAt
+#assert_std3 lkLiveObjAt_ne_of_fresh
+#assert_std3 lkRcIsLastRef_lkIncRcN1
+#assert_std3 lkDecNonFreeAt_incAtN1
 #assert_std3 lkTcFieldsMem
 #assert_std3 lkTcStateHdrMem
 #assert_std3 LkHeapNoDangling
@@ -1994,6 +2225,9 @@ end
 #assert_std3 LkTcRootsCov
 #assert_std3 lkTcRootsCov_univ
 #assert_std3 lkEnvLiveMem_mono_on_slots
+#assert_std3 lkEnvSlotsCov_of_fresh
+#assert_std3 lkTcRootsCov_of_fresh
+#assert_std3 lkFreshInsert_closed_and_unref
 #assert_std3 LkUnivTcCfg
 #assert_std3 lkUnivTcZoneInv
 #assert_std3 lkUnivTcZoneInv_liveHeapInv
@@ -2018,6 +2252,7 @@ end
 #assert_std3 lkUnivTcZoneInv_split_multiHeap
 #assert_std3 lkUnivTcZoneInv_objs_mem
 #assert_std3 lkUnivTcZoneInv_repack
+#assert_std3 lkUnivTcZoneInv_fresh_cov
 #assert_std3 LkDecOomSafeOn
 #assert_std3 lkDecOomSafeOn_of_nonfree
 #assert_std3 lkDecOomSafeOn_fresh_1child
