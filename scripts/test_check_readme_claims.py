@@ -1460,6 +1460,141 @@ class TestCompactSchemaDefaultsAndSync(unittest.TestCase):
             self.assertIn("stack_bound_2120", errs[0])
             self.assertIn("2072", errs[0])
 
+    def test_r207_bounds_le_extraction_and_manifest_drift(self) -> None:
+        """R207-P1-2: `_CLAIMS_BOUNDS_LE_THEOREM_RE` matches `fun p => Nat.ble p.2 N`."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(
+                root / "LeanQbe" / "Claims" / "X64" / "LcnfRuntimeCore.lean",
+                "module\n"
+                "theorem rtC0CoreCert_bounds_len : rtC0CoreCert.bounds.length = 80 := rfl\n"
+                "theorem rtC0CoreCert_bounds_le : rtC0CoreCert.bounds.all "
+                "(fun p => Nat.ble p.2 328) = true := rfl\n",
+            )
+            _write(
+                root / "LeanQbe" / "Claims" / "Arm64" / "LcnfRuntimeCore.lean",
+                "module\n"
+                "theorem rtC0CoreArm64Cert_bounds_le :\n"
+                "    rtC0CoreArm64Cert.bounds.all (fun p => Nat.ble p.2 272) = true := rfl\n",
+            )
+            _write(
+                root / "LeanQbe" / "Claims" / "X64" / "BitblastArisca.lean",
+                "module\n"
+                "theorem ba_x64_bounds_le : ALinked.baCert.bounds.all "
+                "(fun p => Nat.ble p.2 32768) = true := rfl\n",
+            )
+            _write(
+                root / "LeanQbe" / "Claims" / "Arm64" / "BitblastArisca.lean",
+                "module\n"
+                "theorem ba_arm64_bounds_le : ALinked.baCert.bounds.all "
+                "(fun p => Nat.ble p.2 32768) = true := rfl\n",
+            )
+
+            extracted = crc._extract_claims_stack_bounds(root)
+            self.assertEqual(extracted[("X64", "LcnfRuntimeCore")], 328)
+            self.assertEqual(extracted[("Arm64", "LcnfRuntimeCore")], 272)
+            self.assertEqual(extracted[("X64", "BitblastArisca")], 32768)
+            self.assertEqual(extracted[("Arm64", "BitblastArisca")], 32768)
+
+            ok_claims = [
+                {
+                    "id": "lcnf_rt_c0_x64_bounds",
+                    "file": "LeanQbe/Claims/X64/LcnfRuntimeCore.lean",
+                    "verdicts": ["stack_bound_328"],
+                },
+                {
+                    "id": "lcnf_rt_c0_arm64_bounds",
+                    "file": "LeanQbe/Claims/Arm64/LcnfRuntimeCore.lean",
+                    "verdicts": ["stack_bound_272"],
+                },
+            ]
+            self.assertEqual(crc.check_manifest_stack_bounds(root, ok_claims), [])
+
+            # Mutating `stack_bound_328` -> `stack_bound_312` MUST fail.
+            bad_claims = [
+                {
+                    "id": "lcnf_rt_c0_x64_bounds",
+                    "file": "LeanQbe/Claims/X64/LcnfRuntimeCore.lean",
+                    "verdicts": ["stack_bound_312"],
+                }
+            ]
+            errs = crc.check_manifest_stack_bounds(root, bad_claims)
+            self.assertEqual(len(errs), 1, errs)
+            self.assertIn("stack_bound_312", errs[0])
+            self.assertIn("328", errs[0])
+
+        # Verify live repo Claims/ extraction for LcnfRuntimeCore & BitblastArisca.
+        live_bounds = crc._extract_claims_stack_bounds(REPO_ROOT)
+        self.assertEqual(live_bounds.get(("X64", "LcnfRuntimeCore")), 328)
+        self.assertEqual(live_bounds.get(("Arm64", "LcnfRuntimeCore")), 272)
+        self.assertEqual(live_bounds.get(("X64", "BitblastArisca")), 32768)
+        self.assertEqual(live_bounds.get(("Arm64", "BitblastArisca")), 32768)
+
+    def test_r207_dual_specs_and_le_stack_bounds_drift(self) -> None:
+        """R207-P2-1: extended `dual_specs` + `≤` dual stack bounds enforce doc parity."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pairs = {
+                "LcnfRuntimeCore": (
+                    "theorem rtC0CoreCert_bounds_le : c.bounds.all (fun p => Nat.ble p.2 328) = true := rfl\n",
+                    "theorem rtC0CoreArm64Cert_bounds_le : c.bounds.all (fun p => Nat.ble p.2 272) = true := rfl\n",
+                ),
+                "AigerWitness": (
+                    'theorem wit_x64_bound_eq : c.bound "f" = 192 := rfl\n',
+                    'theorem wit_arm64_bound_eq : c.bound "f" = 192 := rfl\n',
+                ),
+                "AigerBmc": (
+                    'theorem bmc_x64_bound_eq : c.bound "f" = 2104 := rfl\n',
+                    'theorem bmc_arm64_bound_eq : c.bound "f" = 1936 := rfl\n',
+                ),
+                "CecFrontDoor": (
+                    'theorem cecFd_x64_bound_eq : c.bound "f" = 2120 := rfl\n',
+                    'theorem cecFd_arm64_bound_eq : c.bound "f" = 2016 := rfl\n',
+                ),
+                "CecFrontDoor19": (
+                    'theorem cecFd19_x64_bound_eq : c.bound "f" = 2120 := rfl\n',
+                    'theorem cecFd19_arm64_bound_eq : c.bound "f" = 1952 := rfl\n',
+                ),
+                "CecHybrid": (
+                    'theorem cecHyb_x64_bound_eq : c.bound "f" = 31120 := rfl\n',
+                    'theorem cecHyb_arm64_bound_eq : c.bound "f" = 31120 := rfl\n',
+                ),
+                "CecHybridGuest": (
+                    'theorem cecHyb_x64_guest_bound_eq : c.bound "f" = 6352 := rfl\n',
+                    'theorem cecHyb_arm64_guest_bound_eq : c.bound "f" = 5440 := rfl\n',
+                ),
+            }
+            for stem, (x64_src, arm_src) in pairs.items():
+                _write(root / "LeanQbe" / "Claims" / "X64" / f"{stem}.lean", f"module\n{x64_src}")
+                _write(root / "LeanQbe" / "Claims" / "Arm64" / f"{stem}.lean", f"module\n{arm_src}")
+
+            doc = root / "docs" / "details_and_claims.md"
+            good_md = (
+                "| **LCNF** | `80`-fn runtime (`≤ 328 B` / `≤ 272 B` stack) | "
+                "[X64/LcnfRuntimeCore](../LeanQbe/Claims/X64/LcnfRuntimeCore.lean) |\n"
+                "| **HWMCC (`AigerWitness` & `AigerBmc`)** | safety-witness checker (`192 B` / "
+                "`192 B` stack) and bounded model checker (`2,104 B` / `1,936 B` stack) | |\n"
+                "| **Front Doors (`CecFrontDoor` & `CecFrontDoor19`)** | `CecFrontDoor` "
+                "(`2,120 B` / `2,016 B` stack) & `CecFrontDoor19` (`2,120 B` / `1,952 B` stack) | |\n"
+                "| **Hybrid (`CecHybrid`, `CecHybridGuest`)** | Hybrid (`31,120 B` host stack) "
+                "and `WasmGuest` (`6,352 B` / `5,440 B` guest stack) | |\n"
+            )
+            _write(doc, good_md)
+            self.assertEqual(crc.check_readme_stack_bounds(root, doc, good_md), [])
+
+            for label, old, new in (
+                ("LcnfRuntimeCore", "`≤ 328 B` / `≤ 272 B` stack", "`≤ 312 B` / `≤ 272 B` stack"),
+                ("AigerWitness", "`192 B` / `192 B` stack", "`200 B` / `192 B` stack"),
+                ("AigerBmc", "`2,104 B` / `1,936 B` stack", "`2,104 B` / `1,900 B` stack"),
+                ("CecFrontDoor", "`2,120 B` / `2,016 B` stack", "`2,120 B` / `2,000 B` stack"),
+                ("CecFrontDoor19", "`2,120 B` / `1,952 B` stack", "`2,120 B` / `1,960 B` stack"),
+                ("CecHybridGuest", "`6,352 B` / `5,440 B` guest stack", "`6,352 B` / `5,400 B` guest stack"),
+            ):
+                bad_md = good_md.replace(old, new, 1)
+                errs = crc.check_readme_stack_bounds(root, doc, bad_md)
+                self.assertEqual(len(errs), 1, (label, errs))
+                self.assertIn(label, errs[0])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,6 +8,7 @@ import re
 from collections.abc import Mapping, Set as AbstractSet
 from pathlib import Path
 
+from _lean_lexer import scan_lean
 from lean_imports import (
     BARRELS,
     ImportStmt,
@@ -529,80 +530,107 @@ def check_m6_hub_and_leaf_tests(
     return violations
 
 
-_M7_OUT_RE = re.compile(r'/-|--[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\\n])\'', re.S)
-_M7_IN_RE = re.compile(r"/-|-/")
-_M7_ATTR_PFX = r"(?:@\[[^\]]*\]\s*)*"
+_M7_IDENT_SEG = r'(?:«[^»]+»|[^\s.:({\[⦃⦄,=<>@"`]+)'
+_M7_IDENT = rf"(?:{_M7_IDENT_SEG}(?:\.{_M7_IDENT_SEG})*)"
+_M7_UNIV_OPT = r"(?:\.\{[^}]*\})?"
 _M7_MODS = (
     r"(?:(?:public|private|protected|noncomputable|unsafe|partial|local|scoped|meta|nonrec)\s+)*"
 )
-_M7_IDENT = r'(?:«[^»]+»|[^\s:({\[,=<>@"`]+)'
-_M7_DECL_LINE_RE = re.compile(
-    rf"^(?P<indent>[ \t]*){_M7_ATTR_PFX}(?P<mods>{_M7_MODS})"
-    r"(?P<kw>def|abbrev|theorem|lemma|structure|inductive|class|opaque|axiom|instance)\s+"
-    rf"(?P<name>{_M7_IDENT})"
+_M7_PRIO_OPT = r"(?:\(\s*priority\s*:=(?:[^()]|\([^()]*\))*\)\s+)?"
+_M7_DECL_RE = re.compile(
+    rf"^(?P<mods>{_M7_MODS})"
+    rf"(?:(?P<kw_inst>instance)\s+{_M7_PRIO_OPT}|"
+    r"(?P<kw>def|abbrev|theorem|lemma|structure|inductive|class|opaque|axiom)\s+)"
+    rf"(?P<name>{_M7_IDENT}){_M7_UNIV_OPT}"
 )
 _M7_NON_DECL_NAMES: frozenset[str] = frozenset({"where", ":=", "by", "|"})
 _M7_NS_RE = re.compile(rf"^namespace\s+({_M7_IDENT})\s*$")
 _M7_SEC_RE = re.compile(
-    rf"^{_M7_ATTR_PFX}(?P<mods>(?:(?:public|private|meta|noncomputable)\s+)*)"
+    rf"^(?P<mods>(?:(?:public|private|meta|noncomputable)\s+)*)"
     rf"section(?:\s+(?P<name>{_M7_IDENT}))?\s*$"
 )
-_M7_MUT_RE = re.compile(r"^mutual\s*$")
+_M7_MUT_RE = re.compile(
+    r"^(?P<mods>(?:(?:public|private|meta|noncomputable)\s+)*)mutual\s*$"
+)
 _M7_END_RE = re.compile(rf"^end(?:\s+({_M7_IDENT}))?\s*$")
 _M7_MOD_RE = re.compile(r"^module\s*$")
+_M7_SCOPED_IN_PFX_RE = re.compile(r"^(?:open|set_option|attribute|universe|variable)\s+")
+_M7_FIRST_CHARS = frozenset("@acdilmnopstuv")
 
 
-def _strip_cmt_str_m7(src: str) -> str:
-    """Strip Lean comments (`--`, nested `/- -/`) and string/char literals, preserving newlines."""
-    if "/-" not in src and '"' not in src and "--" not in src and "'" not in src:
-        return src
-    out: list[str] = []
-    pos = 0
-    depth = 0
-    n = len(src)
-    while pos < n:
-        if depth == 0:
-            m = _M7_OUT_RE.search(src, pos)
-            if m is None:
-                out.append(src[pos:])
+def _strip_cmd_prefixes(s: str) -> str:
+    """Strip leading balanced `@[...]` attrs and `open`/`set_option`/... `in` prefixes."""
+    while s:
+        if s.startswith("@["):
+            depth = 0
+            i = 1
+            n = len(s)
+            closed = -1
+            while i < n:
+                ch = s[i]
+                if ch == "«":
+                    eg = s.find("»", i + 1)
+                    if eg == -1:
+                        break
+                    i = eg + 1
+                    continue
+                if ch == "[":
+                    depth += 1
+                elif ch == "]":
+                    depth -= 1
+                    if depth == 0:
+                        closed = i + 1
+                        break
+                i += 1
+            if closed == -1:
                 break
-            s, e = m.span()
-            if s > pos:
-                out.append(src[pos:s])
-            tok = m.group(0)
-            if tok == "/-":
-                depth = 1
-                cmt_start = s
-            elif tok.startswith('"'):
-                nl = tok.count("\n")
-                out.append('""' + ("\n" * nl if nl else ""))
-            elif tok.startswith("'"):
-                out.append("''")
-            # `-- ...` line comment: drop up to (not including) newline
-            pos = e
-        else:
-            m = _M7_IN_RE.search(src, pos)
-            if m is None:
-                nl = src[cmt_start:].count("\n")
-                if nl:
-                    out.append("\n" * nl)
-                break
-            tok = m.group(0)
-            pos = m.end()
-            if tok == "/-":
-                depth += 1
-            else:
-                depth -= 1
-                if depth == 0:
-                    nl = src[cmt_start:pos].count("\n")
-                    if nl:
-                        out.append("\n" * nl)
-    return "".join(out)
+            s = s[closed:].lstrip()
+            continue
+        m_in = _M7_SCOPED_IN_PFX_RE.match(s)
+        if m_in:
+            i = m_in.end()
+            n = len(s)
+            depth = 0
+            found_after = -1
+            while i < n:
+                ch = s[i]
+                if ch == "«":
+                    eg = s.find("»", i + 1)
+                    if eg == -1:
+                        break
+                    i = eg + 1
+                    continue
+                if ch in "([{⦃":
+                    depth += 1
+                elif ch in ")]}⦄":
+                    if depth > 0:
+                        depth -= 1
+                elif (
+                    depth == 0
+                    and ch == "i"
+                    and i + 2 < n
+                    and s[i + 1] == "n"
+                    and s[i + 2].isspace()
+                    and (i == 0 or s[i - 1].isspace() or s[i - 1] in ")]}⦄»")
+                ):
+                    found_after = i + 2
+                    break
+                i += 1
+            if found_after != -1:
+                s = s[found_after:].lstrip()
+                continue
+        break
+    return s
 
 
 def extract_public_fqns(src: str) -> list[tuple[str, int]]:
     """Extract `(fqn, line_no)` for all top-level/mutual public declarations in Lean source."""
-    clean = _strip_cmt_str_m7(src)
+    if "/-" not in src and '"' not in src and "--" not in src and "'" not in src and "«" not in src:
+        clean = src
+        states: list[tuple[int, bool]] | None = None
+    else:
+        clean, states, _, _ = scan_lean(src, keep_strings=False, track_states=True)
+    raw_lines = src.splitlines()
     lines = clean.splitlines()
     is_module = False
     for ln in lines:
@@ -617,23 +645,79 @@ def extract_public_fqns(src: str) -> list[tuple[str, int]]:
     in_pub_sec = not is_module
     in_mutual = 0
     out: list[tuple[str, int]] = []
-    for lno, raw_ln in enumerate(lines, 1):
-        if not raw_ln:
+    n_raw = len(raw_lines)
+    n_states = len(states) if states is not None else 0
+    for idx, clean_ln in enumerate(lines):
+        if not clean_ln:
             continue
-        c0 = raw_ln[0]
-        if c0 not in " \t@acdeilmnopstu":
+        s = clean_ln.strip()
+        if not s:
             continue
-        if c0 not in " \t":
-            s = raw_ln.strip()
-            if c0 == "n" and s.startswith("namespace "):
-                m_ns = _M7_NS_RE.match(s)
+        lno = idx + 1
+        # `end` (including indented `end` or `/- doc -/ end`) closes scopes unconditionally.
+        if s == "end" or s.startswith("end "):
+            m_end = _M7_END_RE.match(s)
+            if m_end:
+                ename = m_end.group(1)
+                if stack:
+                    if ename is None:
+                        kind, parts, _, prev_pub = stack.pop()
+                        if kind == "ns":
+                            del ns[-len(parts) :]
+                        elif kind == "mut":
+                            in_mutual = max(0, in_mutual - 1)
+                        in_pub_sec = prev_pub
+                    else:
+                        eparts = ename.split(".")
+                        while stack:
+                            kind, parts, sname, prev_pub = stack.pop()
+                            if kind == "mut":
+                                in_mutual = max(0, in_mutual - 1)
+                                in_pub_sec = prev_pub
+                                continue
+                            if kind == "sec":
+                                in_pub_sec = prev_pub
+                                if sname == ename:
+                                    break
+                                continue
+                            del ns[-len(parts) :]
+                            in_pub_sec = prev_pub
+                            if parts == eparts:
+                                break
+                            if len(parts) > len(eparts) and parts[-len(eparts) :] == eparts:
+                                rem = parts[: -len(eparts)]
+                                stack.append(("ns", rem, ".".join(rem), prev_pub))
+                                ns.extend(rem)
+                                break
+                            if len(eparts) > len(parts) and eparts[-len(parts) :] == parts:
+                                eparts = eparts[: -len(parts)]
+                                continue
+                            break
+                continue
+        if s[0] not in _M7_FIRST_CHARS:
+            continue
+        is_col0 = clean_ln[0] not in " \t"
+        if not is_col0:
+            raw_orig = raw_lines[idx] if idx < n_raw else ""
+            if (raw_orig and raw_orig[0] not in " \t") or (
+                states is not None and idx < n_states and states[idx][0] > 0
+            ):
+                is_col0 = True
+        if not is_col0 and in_mutual == 0:
+            continue
+        cmd = _strip_cmd_prefixes(s) if s[0] in "@aosuv" else s
+        if not cmd:
+            continue
+        if is_col0:
+            if cmd.startswith("namespace "):
+                m_ns = _M7_NS_RE.match(cmd)
                 if m_ns:
                     parts = m_ns.group(1).split(".")
                     stack.append(("ns", parts, m_ns.group(1), in_pub_sec))
                     ns.extend(parts)
                     continue
-            if "section" in s:
-                m_sec = _M7_SEC_RE.match(s)
+            if "section" in cmd:
+                m_sec = _M7_SEC_RE.match(cmd)
                 if m_sec:
                     mods = m_sec.group("mods").split()
                     if "private" in mods:
@@ -645,56 +729,22 @@ def extract_public_fqns(src: str) -> list[tuple[str, int]]:
                     stack.append(("sec", [], m_sec.group("name"), in_pub_sec))
                     in_pub_sec = new_pub
                     continue
-            if c0 == "m" and _M7_MUT_RE.match(s):
-                stack.append(("mut", [], None, in_pub_sec))
-                in_mutual += 1
-                continue
-            if c0 == "e" and (s == "end" or s.startswith("end ")):
-                m_end = _M7_END_RE.match(s)
-                if m_end:
-                    ename = m_end.group(1)
-                    if stack:
-                        if ename is None:
-                            kind, parts, _, prev_pub = stack.pop()
-                            if kind == "ns":
-                                del ns[-len(parts) :]
-                            elif kind == "mut":
-                                in_mutual = max(0, in_mutual - 1)
-                            in_pub_sec = prev_pub
-                        else:
-                            eparts = ename.split(".")
-                            while stack:
-                                kind, parts, sname, prev_pub = stack.pop()
-                                if kind == "mut":
-                                    in_mutual = max(0, in_mutual - 1)
-                                    in_pub_sec = prev_pub
-                                    continue
-                                if kind == "sec":
-                                    in_pub_sec = prev_pub
-                                    if sname == ename:
-                                        break
-                                    continue
-                                del ns[-len(parts) :]
-                                in_pub_sec = prev_pub
-                                if parts == eparts:
-                                    break
-                                if len(parts) > len(eparts) and parts[-len(eparts) :] == eparts:
-                                    rem = parts[: -len(eparts)]
-                                    stack.append(("ns", rem, ".".join(rem), prev_pub))
-                                    ns.extend(rem)
-                                    break
-                                if len(eparts) > len(parts) and eparts[-len(parts) :] == parts:
-                                    eparts = eparts[: -len(parts)]
-                                    continue
-                                break
+            if "mutual" in cmd:
+                m_mut = _M7_MUT_RE.match(cmd)
+                if m_mut:
+                    mods = m_mut.group("mods").split()
+                    if "private" in mods:
+                        new_pub = False
+                    elif "public" in mods:
+                        new_pub = True
+                    else:
+                        new_pub = in_pub_sec
+                    stack.append(("mut", [], None, in_pub_sec))
+                    in_pub_sec = new_pub
+                    in_mutual += 1
                     continue
-        else:
-            if in_mutual == 0:
-                continue
-        m_d = _M7_DECL_LINE_RE.match(raw_ln)
+        m_d = _M7_DECL_RE.match(cmd)
         if not m_d:
-            continue
-        if m_d.group("indent") and in_mutual == 0:
             continue
         mods = set(m_d.group("mods").split())
         if "private" in mods:
@@ -702,17 +752,12 @@ def extract_public_fqns(src: str) -> list[tuple[str, int]]:
         if is_module and not in_pub_sec and "public" not in mods:
             continue
         name = m_d.group("name")
-        if m_d.group("kw") == "instance" and (
-            name in _M7_NON_DECL_NAMES
-            or not (
-                name.startswith("«")
-                or (
-                    m_d.end() < len(raw_ln)
-                    and raw_ln[m_d.end() :].lstrip().startswith((":", "(", "{", "["))
-                )
-            )
-        ):
-            continue
+        if m_d.group("kw_inst") is not None:
+            rest = cmd[m_d.end() :].lstrip()
+            if name in _M7_NON_DECL_NAMES or (
+                rest and not name.startswith("«") and not rest.startswith((":", "(", "{", "[", "⦃"))
+            ):
+                continue
         if name.startswith("_root_."):
             fqn = name[len("_root_.") :]
         elif ns:

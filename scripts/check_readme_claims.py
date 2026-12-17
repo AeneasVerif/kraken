@@ -179,9 +179,10 @@ _RETIRED_TCB_NEGATION_RE = re.compile(
     re.IGNORECASE,
 )
 _DUAL_STACK_RE = re.compile(
-    r"`?([0-9][0-9,]*)\s*B`?\s*/\s*`?([0-9][0-9,]*)\s*B`?(?:\s+host)?\s+stack"
+    r"`?(?:≤\s*)?([0-9][0-9,]*)\s*B`?(?:\s+x86-64)?\s*/\s*"
+    r"`?(?:≤\s*)?([0-9][0-9,]*)\s*B`?(?:\s+Arm64)?(?:\s+(?:host|guest))?\s+stack"
 )
-_SINGLE_STACK_RE = re.compile(r"`?([0-9][0-9,]*)\s*B`?\s+stack")
+_SINGLE_STACK_RE = re.compile(r"`?(?:≤\s*)?([0-9][0-9,]*)\s*B`?(?:\s+(?:host|guest))?\s+stack")
 _EXACT_SINGLE_STACK_RE = re.compile(
     r"(`?[≤<≥>]?\s*`?)([0-9][0-9,]*)\s*B`?(?:\s+host)?\s+stack"
 )
@@ -189,7 +190,7 @@ _CLAIMS_BOUND_THEOREM_RE = re.compile(
     r"theorem\s+(\S*(?:entry_bound|bound_eq)\S*)\s*:[^:=]*?=\s*(\d+)", re.S
 )
 _CLAIMS_BOUNDS_LE_THEOREM_RE = re.compile(
-    r"theorem\s+(\S*bounds_le\S*)\s*:[^:=]*?Nat\.ble\s+\S+\.2\s+(\d+)\s*\)\s*=\s*true",
+    r"theorem\s+(\S*bounds_le\S*)\s*:(?:(?!:=)[\s\S])*?Nat\.ble\s+\S+\.2\s+(\d+)\s*\)\s*=\s*true\s*:=",
     re.S,
 )
 _MANIFEST_STACK_VERDICT_RE = re.compile(r"^stack_bound_(\d+)$")
@@ -1724,13 +1725,53 @@ def _scope_stack_line(mod_stem: str, line: str) -> str | None:
     ):
         return None
     if mod_stem == "CecHybrid":
+        out = line
         m_cec = re.search(
-            r"(?<![A-Za-z])(?:cecCert|Claims/(?:X64|Arm64)/Cec\.lean)", line
+            r"(?<![A-Za-z])(?:cecCert|Claims/(?:X64|Arm64)/Cec\.lean)", out
         )
         if m_cec:
-            m_hyb = re.search(r"\b(?:CecHybrid|Hybrid)\b", line[m_cec.end() :])
+            m_hyb = re.search(r"\b(?:CecHybrid|Hybrid)\b", out[m_cec.end() :])
             if m_hyb:
-                return line[m_cec.end() + m_hyb.start() :]
+                out = out[m_cec.end() + m_hyb.start() :]
+        if "CecHybridGuest" in out or "WasmGuest" in out:
+            m_guest = re.search(r"\b(?:WasmGuest|CecHybridGuest)\b", out)
+            if m_guest:
+                out = out[: m_guest.start()]
+        return out
+    if mod_stem == "CecHybridGuest":
+        m_guest = re.search(r"\bWasmGuest\b", line)
+        if m_guest:
+            return line[m_guest.start() :]
+        return line
+    if mod_stem == "CecFrontDoor" and "CecFrontDoor19" in line:
+        m_fd = re.search(r"\bCecFrontDoor\b[^\n|]*?stack", line)
+        if m_fd:
+            end_pos = m_fd.end()
+            m_fd19 = re.search(r"\bCecFrontDoor19\b", line[m_fd.start() : end_pos])
+            if m_fd19:
+                return line[m_fd.start() : m_fd.start() + m_fd19.start()]
+            return line[m_fd.start() : end_pos]
+        return line
+    if mod_stem == "CecFrontDoor19" and re.search(r"\bCecFrontDoor\b", line):
+        m_fd19 = re.search(r"\bCecFrontDoor19\b[^\n|]*?stack", line)
+        if m_fd19:
+            return line[m_fd19.start() : m_fd19.end()]
+        return None
+    if mod_stem == "AigerWitness" and "AigerBmc" in line:
+        m_wit = re.search(r"\b(?:safety-witness|AigerWitness)\b[^\n|]*?stack", line)
+        if m_wit:
+            seg = line[m_wit.start() : m_wit.end()]
+            m_bmc = re.search(r"\b(?:AigerBmc|bounded model checker)\b", seg)
+            return seg[: m_bmc.start()] if m_bmc else seg
+        return None
+    if mod_stem == "AigerBmc" and "AigerWitness" in line:
+        m_bmc = re.search(r"\bbounded model checker\b", line)
+        if m_bmc:
+            return line[m_bmc.start() :]
+        m_bmc2 = re.search(r"\bAigerBmc\b[^\n|]*?stack", line)
+        if m_bmc2:
+            return line[m_bmc2.start() : m_bmc2.end()]
+        return None
     return line
 
 
@@ -1785,9 +1826,15 @@ def check_readme_stack_bounds(
         ("KissatFidelity", "KissatFidelity"),
         ("Arisca", "Arisca"),
         ("CecFrontDoor", "CecFrontDoor"),
+        ("CecFrontDoor19", "CecFrontDoor19"),
         ("Vibesat", "Vibesat"),
         ("Cec", "Cec"),
         ("CecHybrid", "CecHybrid"),
+        ("CecHybridGuest", "CecHybridGuest"),
+        ("AigerWitness", "AigerWitness"),
+        ("AigerBmc", "AigerBmc"),
+        ("LcnfRuntimeCore", "LcnfRuntimeCore"),
+        ("BitblastArisca", "BitblastArisca"),
     )
     cur_bullet_indent = -1
     cur_bullet_header = ""
