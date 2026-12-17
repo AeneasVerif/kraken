@@ -1250,6 +1250,145 @@ class TestModsysFirewalls(unittest.TestCase):
         self.assertEqual(bvaig.get("LeanQbe.T.Examples.Cec.blastReplicateVec_ok"), 306)
         self.assertEqual(bvaig.get("LeanQbe.T.Examples.Cec.blastSubBorrow_ok"), 731)
 
+    def test_m7_r210_adversarial_coinductive_anon_inst_and_multiline(self) -> None:
+        """Regression suite for Audit R210-P2-1: `coinductive`, anonymous-instance paren FP,
+        multiline `instance (priority := ...)`, split keyword/name, and indented top-level decls."""
+        from firewall.rules_modsys import extract_public_fqns
+
+        # 1. `coinductive` keyword (including live ITree.lean `Specr.SafeSteps{,IO}`).
+        self.assertEqual(
+            extract_public_fqns(
+                "module\n"
+                "namespace Demo\n"
+                "public coinductive StreamPred : Nat → Prop where\n"
+                "  | step : StreamPred n → StreamPred n\n"
+                "private coinductive PrivStream : Nat → Prop where\n"
+                "end Demo\n"
+            ),
+            [("Demo.StreamPred", 3)],
+        )
+        itree = dict(
+            extract_public_fqns(
+                (REPO_ROOT / "LeanQbe/T/Frontend/MiniRustSpec/Upstream/Specr/ITree.lean").read_text()
+            )
+        )
+        self.assertEqual(itree.get("Specr.SafeSteps"), 313)
+        self.assertEqual(itree.get("Specr.SafeStepsIO"), 332)
+
+        # 2. Anonymous instances with parenthesized type args must NOT be misclassified as named,
+        #    while genuine named instances with binders remain extracted.
+        self.assertEqual(
+            [n for n, _ in extract_public_fqns(
+                "module\n"
+                "public instance Inhabited (List Nat) where\n"
+                "  default := []\n"
+                "public instance Inhabited (List Nat)\n"
+                "  where\n"
+                "  default := []\n"
+                "public instance Inhabited (List Nat) := ⟨[]⟩\n"
+                "public instance namedArg (x : Nat) : Inhabited Nat := ⟨x⟩\n"
+                "public instance namedArgMulti (x : Nat)\n"
+                "  : Inhabited Nat := ⟨x⟩\n"
+                "public instance namedMulti\n"
+                "  : Inhabited Nat := ⟨0⟩\n"
+            )],
+            ["namedArg", "namedArgMulti", "namedMulti"],
+        )
+
+        # 3. Multiline `instance` with `(priority := ...)` on line 2 or split across lines.
+        self.assertEqual(
+            extract_public_fqns(
+                "module\n"
+                "public instance\n"
+                "  (priority := high)\n"
+                "  myInstA : Inhabited Nat := ⟨0⟩\n"
+                "public instance (priority :=\n"
+                "  high)\n"
+                "  myInstB : Inhabited Nat := ⟨0⟩\n"
+                "public instance (priority :=\n"
+                "  high) myInstC : Inhabited Nat := ⟨0⟩\n"
+                "public instance\n"
+                "  (priority :=\n"
+                "    high)\n"
+                "  Inhabited (List Nat) where\n"
+                "  default := []\n"
+            ),
+            [("myInstA", 4), ("myInstB", 7), ("myInstC", 9)],
+        )
+
+        # 4. Split keyword/name and top-level indented decl after `open ... in`, modifier, or attr.
+        self.assertEqual(
+            extract_public_fqns(
+                "module\n"
+                "public theorem\n"
+                "  splitThm : True := trivial\n"
+                "public coinductive\n"
+                "  SplitCoind : Prop where\n"
+                "open Foo in\n"
+                "  public def afterIn : Nat := 1\n"
+                "public\n"
+                "  def afterPub : Nat := 1\n"
+                "@[inline]\n"
+                "  public def afterAttr : Nat := 1\n"
+                "@[simp,\n"
+                "  inline]\n"
+                "  public def afterMultiAttr : Nat := 1\n"
+            ),
+            [
+                ("splitThm", 3),
+                ("SplitCoind", 5),
+                ("afterIn", 7),
+                ("afterPub", 9),
+                ("afterAttr", 11),
+                ("afterMultiAttr", 14),
+            ],
+        )
+
+        # End-to-end hub collision test: anonymous `Inhabited (List Nat) where` across two leaves
+        # does NOT spuriously collide, while coinductive + multiline priority + indented decls DO.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def wf(rel: str, body: str) -> None:
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+
+            wf(
+                "LeanQbe/T/CoreHub.lean",
+                "module\npublic import LeanQbe.T.LeafA\npublic import LeanQbe.T.LeafB\n",
+            )
+            wf(
+                "LeanQbe/T/LeafA.lean",
+                "module\n"
+                "public instance Inhabited (List Nat) where\n"
+                "  default := []\n"
+                "public coinductive DupCoind : Prop where\n"
+                "public instance\n"
+                "  (priority := high)\n"
+                "  dupPrioLine2 : Inhabited Nat := ⟨0⟩\n"
+                "public theorem\n"
+                "  dupSplitThm : True := trivial\n"
+                "open Foo in\n"
+                "  public def dupAfterIn : Nat := 1\n",
+            )
+            wf(
+                "LeanQbe/T/LeafB.lean",
+                "module\n"
+                "public instance Inhabited (List Nat) where\n"
+                "  default := []\n"
+                "public coinductive DupCoind : Prop where\n"
+                "public instance dupPrioLine2 : Inhabited Nat := ⟨1⟩\n"
+                "public theorem dupSplitThm : True := trivial\n"
+                "public def dupAfterIn : Nat := 2\n",
+            )
+            groups = cf.run_audit(root, modsys=True, m7_allowlist=frozenset())
+            m7_fqns = {v.module for v in {g.leak_id: g for g in groups}["M7"].violations}
+            self.assertEqual(
+                m7_fqns,
+                {"DupCoind", "dupPrioLine2", "dupSplitThm", "dupAfterIn"},
+            )
+
     def test_real_repo_m0_modsys_invariants_and_report_only_cli(self) -> None:
         groups = cf.run_audit(
             REPO_ROOT,

@@ -208,6 +208,13 @@ _MANIFEST_NOTE_STACK_RE = re.compile(
     r"|entry_bound\s*=\s*(?P<n2>[0-9][0-9,]*)\s*B"
 )
 _CLAIMS_ARCH_FILE_RE = re.compile(r"^LeanQbe/Claims/(X64|Arm64)/([^/]+)\.lean$")
+_DOC_COMMENT_RE = re.compile(r"/-[-!][\s\S]*?-/", re.S)
+_NV_EXACT_BOUND_DOC_RE = re.compile(
+    r"(?:exact\s+(?:[A-Za-z0-9_-]+\s+){0,3}bound\s*(?:\(\s*)?`?(?P<n1>[0-9][0-9,]*)`?"
+    r"|entry_bound\s*=\s*`?(?P<n2>[0-9][0-9,]*)`?"
+    r"|(?P<le>(?:≤|<=)\s*)?`?(?P<n3>[0-9][0-9,]*)\s*B`?(?:\s+[A-Za-z0-9_-]+)?\s+stack)",
+    re.IGNORECASE,
+)
 
 
 class _PathResolveCache:
@@ -1900,6 +1907,49 @@ def check_manifest_stack_bounds(
     return errors
 
 
+def check_claims_nv_docstrings(
+    root: Path,
+    *,
+    _stripped_cache: dict[Path, tuple[str, str, str | None]] | None = None,
+) -> list[str]:
+    """Check 9c: Verify `LeanQbe/Claims/{X64,Arm64}/*Nv.lean` docstrings match base `entry_bound`."""
+    claims_bounds, le_only, _ = _extract_claims_stack_bounds_detailed(
+        root, _stripped_cache=_stripped_cache
+    )
+    if not claims_bounds:
+        return []
+    errors: list[str] = []
+    for arch in ("X64", "Arm64"):
+        arch_dir = root / "LeanQbe" / "Claims" / arch
+        if not arch_dir.is_dir():
+            continue
+        for nv_file in sorted(arch_dir.glob("*Nv.lean")):
+            base_stem = nv_file.stem[:-2]
+            key = (arch, base_stem)
+            if key not in claims_bounds or key in le_only:
+                continue
+            expected = claims_bounds[key]
+            raw, _, _ = _get_stripped_lean(nv_file, _stripped_cache)
+            rel_nv = nv_file.relative_to(root)
+            for m_doc in _DOC_COMMENT_RE.finditer(raw):
+                doc_text = m_doc.group(0)
+                doc_start_line = raw.count("\n", 0, m_doc.start()) + 1
+                for m_b in _NV_EXACT_BOUND_DOC_RE.finditer(doc_text):
+                    if m_b.group("le"):
+                        continue
+                    num_s = m_b.group("n1") or m_b.group("n2") or m_b.group("n3")
+                    if not num_s:
+                        continue
+                    got = int(num_s.replace(",", ""))
+                    if got != expected:
+                        lineno = doc_start_line + doc_text.count("\n", 0, m_b.start())
+                        errors.append(
+                            f"{rel_nv}:{lineno}: stale docstring exact bound {got} != "
+                            f"Claims/{arch}/{base_stem}.lean proved bound {expected}"
+                        )
+    return errors
+
+
 def _iter_readme_stack_blocks(readme_text: str) -> list[tuple[int, str, list[tuple[int, int]]]]:
     """Group bullet continuations into logical blocks while keeping tables/headings per line.
 
@@ -2291,6 +2341,7 @@ def run_checks(
         errors.extend(
             check_manifest_stack_bounds(root, claims, _stripped_cache=stripped_cache)
         )
+        errors.extend(check_claims_nv_docstrings(root, _stripped_cache=stripped_cache))
         errors.extend(check_claims_dir_hygiene(root, _stripped_cache=stripped_cache))
 
     if verify_headlines:

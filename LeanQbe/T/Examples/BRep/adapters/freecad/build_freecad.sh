@@ -126,6 +126,7 @@ else
   STEP_EXP_O="$BUILD_DIR/verified_brep_step_export_x64.o"
   STEP_VER_S="$BUILD_DIR/verified_brep_step_verify_x64.S"
   STEP_VER_O="$BUILD_DIR/verified_brep_step_verify_x64.o"
+  [ -f "$REPO_ROOT/.lake/build/lib/lean/scripts/EmitAsmCommon.olean" ] || (cd "$REPO_ROOT" && lake build EmitAsmCommon)
   (cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepAsm.lean --target pure_gpr_full --out "$PURE_S")
   (cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepAsm.lean --target exact_rat --out "$RAT_S")
   (cd "$REPO_ROOT" && lake env lean --run scripts/EmitStepVerifyAsm.lean --target step_export --out "$STEP_EXP_S")

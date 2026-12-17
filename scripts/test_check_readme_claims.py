@@ -1766,6 +1766,52 @@ class TestCompactSchemaDefaultsAndSync(unittest.TestCase):
         self.assertEqual(live.get(("X64", "VibesatClosed")), 1048)
         self.assertEqual(live.get(("Arm64", "VibesatClosed")), 864)
 
+    def test_r210_claims_nv_docstring_bound_drift(self) -> None:
+        """R210-P2-2: `Claims/*Nv.lean` docstrings must match base module proved `entry_bound`."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(
+                root / "LeanQbe" / "Claims" / "Arm64" / "KissatFidelity.lean",
+                'module\ntheorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1664 := rfl\n',
+            )
+            nv_path = root / "LeanQbe" / "Claims" / "Arm64" / "KissatFidelityNv.lean"
+            # Matching exact bound and separate ceiling docstring PASS.
+            _write(
+                nv_path,
+                "module\n"
+                "/-- Unconditional UNSAT execution at exact bound `1664`. -/\n"
+                "theorem run_unsat : True := trivial\n"
+                "/-- Unconditional UNSAT execution at `2048B` ceiling (`≤ 2048 B` stack). -/\n"
+                "theorem run_unsat_maxB : True := trivial\n",
+            )
+            self.assertEqual(crc.check_claims_nv_docstrings(root), [])
+
+            # Stale `1600` in docstring MUST fail.
+            _write(
+                nv_path,
+                "module\n"
+                "/-- Unconditional UNSAT execution at exact bound `1600`. -/\n"
+                "theorem run_unsat : True := trivial\n",
+            )
+            errs = crc.check_claims_nv_docstrings(root)
+            self.assertEqual(len(errs), 1, errs)
+            self.assertIn("1600", errs[0])
+            self.assertIn("1664", errs[0])
+            self.assertIn("KissatFidelityNv.lean:2", errs[0])
+
+            # Stale `1600 B stack` or `entry_bound = 1600` MUST also fail.
+            _write(
+                nv_path,
+                "module\n"
+                "/-- Runs at `1600 B` stack (entry_bound = 1600). -/\n"
+                "theorem run_unsat : True := trivial\n",
+            )
+            errs2 = crc.check_claims_nv_docstrings(root)
+            self.assertEqual(len(errs2), 2, errs2)
+
+        # Live repo `*Nv.lean` docstrings are in sync.
+        self.assertEqual(crc.check_claims_nv_docstrings(REPO_ROOT), [])
+
 
 if __name__ == "__main__":
     unittest.main()

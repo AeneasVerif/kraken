@@ -144,6 +144,7 @@ if [ -n "$X64_OBJ_DIR" ] && [ -f "$X64_OBJ_DIR/verified_brep_pure_gpr_full_x64.o
 else
   PURE_S="$BUILD_DIR/verified_brep_pure_gpr_full_x64.S"
   PURE_O="$BUILD_DIR/verified_brep_pure_gpr_full_x64.o"
+  [ -f "$REPO_ROOT/.lake/build/lib/lean/scripts/EmitAsmCommon.olean" ] || (cd "$REPO_ROOT" && lake build EmitAsmCommon)
   (cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepAsm.lean --target pure_gpr_full --out "$PURE_S")
   gcc -c "$PURE_S" -o "$PURE_O"
 fi

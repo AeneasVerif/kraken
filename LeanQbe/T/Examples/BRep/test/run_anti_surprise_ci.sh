@@ -92,6 +92,7 @@ elif [ -f "$PURE_O" ]; then
 else
   PURE_S="$BIN_DIR/verified_brep_pure_gpr_full_x64.S"
   echo "  Emitting via lake env lean --run scripts/EmitBRepAsm.lean..."
+  [ -f "$REPO_ROOT/.lake/build/lib/lean/scripts/EmitAsmCommon.olean" ] || (cd "$REPO_ROOT" && lake build EmitAsmCommon)
   (cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepAsm.lean --target pure_gpr_full --out "$PURE_S")
   gcc -c "$PURE_S" -o "$PURE_O"
 fi
