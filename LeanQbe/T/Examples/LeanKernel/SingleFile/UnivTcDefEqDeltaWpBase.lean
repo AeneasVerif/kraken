@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState2
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpFullCic3
 import LeanQbe.T.Logic.FrameCalc
@@ -49,6 +50,7 @@ open LeanQbe.T.Examples.LeanKernel.Core.Spec
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsNameLevelCtors
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgReplace
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel
 open LeanQbe.T.Examples.LeanKernel.Env.Spec
 open LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl
 open LeanQbe.T.Examples.LeanKernel.Env.ProofsUpstreamBase
@@ -56,6 +58,7 @@ open LeanQbe.T.Examples.LeanKernel.Spec
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineProofs
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState2
+open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpCore
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpFullCic
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpFullCic3
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
@@ -259,6 +262,64 @@ theorem const_after_delta_isDefEq {env : SpecVEnv} {lkenv : LkEnv} {lps : List L
 @[expose] def LkHeapMpzWf (H : LkHeapMap) : Prop :=
   ∀ p o mpAlloc mpSize mpD limbs limbCap,
     H p = some o → o.pay = .mpz mpAlloc mpSize mpD limbs limbCap → limbs.length < 2 ^ 31
+
+/-- Universe-level AST size bound (`lkLevelSize u < 2^60`) for live levels in `H`, matching
+`Core/ProofsLevelCanonicalMain.lkLevelIsEquivalentSpec438`. -/
+@[expose] def LkHeapLevelSizeWf (H : LkHeapMap) : Prop :=
+  ∀ p u, LiveLevelIn H p u → lkLevelSize u < 2 ^ 60
+
+/-- Concrete single-threaded RC safety margin `n`: `n < rc.toNat ∧ rc.toNat < 2^31`, ensuring
+at least `n` in-place `lk_dec` decrements without hitting last-ref (`1#32` or `lkRcLastMt`). -/
+@[expose] def lkRcGt (n : Nat) (rc : BitVec 32) : Prop :=
+  n < rc.toNat ∧ rc.toNat < 2 ^ 31
+
+/-- Concrete RC-non-decreasing heap extension (`H ⊆_heap H'` and every live object's `lkRcGt`
+margin is preserved), satisfied by reflexivity, fresh C0 allocations (`H.insert r eo` with
+`H r = none`), and `lk_inc`! -/
+@[expose] def LkHeapExt (H H' : LkHeapMap) : Prop :=
+  H ⊆_heap H' ∧
+  ∀ p o o' n, H p = some o → H' p = some o' → lkRcGt n o.hdr.rc → lkRcGt n o'.hdr.rc
+
+theorem LkHeapExt.refl (H : LkHeapMap) : LkHeapExt H H :=
+  ⟨LkHeapLe.refl H, fun _ _ _ _ h1 h2 hrc => by rw [h1] at h2; cases h2; exact hrc⟩
+
+theorem LkHeapExt.trans {H1 H2 H3 : LkHeapMap} (h12 : LkHeapExt H1 H2) (h23 : LkHeapExt H2 H3) :
+    LkHeapExt H1 H3 := by
+  refine ⟨LkHeapLe.trans h12.1 h23.1, fun p o1 o3 n h1 h3 hrc => ?_⟩
+  obtain ⟨o2, h2, _⟩ := h12.1 p o1 trivial h1
+  exact h23.2 p o2 o3 n h2 h3 (h12.2 p o1 o2 n h1 h2 hrc)
+
+theorem lkHeapExt_of_alloc {H : LkHeapMap} {q : BitVec 64} {obj : LkHeapObj}
+    (hfresh : H q = none) : LkHeapExt H (H.insert q obj) := by
+  refine ⟨lkHeapLe_of_alloc hfresh, fun p o o' n hp hp' hrc => ?_⟩
+  have hne : p ≠ q := fun heq => by rw [heq, hfresh] at hp; cases hp
+  simp only [LkHeapMap.insert, hne, ↓reduceIte, hp] at hp'
+  cases hp'; exact hrc
+
+/-- Tracked live-heap denotation of `LkReducibilityHints` inside `H : LkHeapMap`. -/
+@[expose] def LiveRhIn (H : LkHeapMap) (p : BitVec 64) (rh : LkReducibilityHints) : Prop :=
+  rh.Realizes H LkPersistMap.empty p
+
+theorem liveRhIn_mono_on {S : BitVec 64 → Prop} {H H' : LkHeapMap}
+    (hm : LkHeapLeOn S H H') {p : BitVec 64} (hS : isTaggedScalar p = false → S p)
+    {rh : LkReducibilityHints} (h : LiveRhIn H p rh) : LiveRhIn H' p rh := by
+  cases rh with
+  | opaqueHint | abbrevHint => exact h
+  | regularHint _ => exact lkTwoZoneCtor_monoOn hm.to_lkHeapMonoOn (hS h.2.1) h
+
+theorem liveRhIn_mono {H H' : LkHeapMap} (hm : H ⊆_heap H') {p : BitVec 64}
+    {rh : LkReducibilityHints} (h : LiveRhIn H p rh) : LiveRhIn H' p rh :=
+  liveRhIn_mono_on hm (fun _ => trivial) h
+
+theorem liveLevelsIn_size_lt {H : LkHeapMap} (hsz : LkHeapLevelSizeWf H) :
+    ∀ {p : BitVec 64} {ls : List LkLevel}, LiveLevelsIn H p ls →
+      ∀ u ∈ ls, lkLevelSize u < 2 ^ 60
+  | _, [], _, _, hu => nomatch hu
+  | _, u0 :: rest, hp, u, hu => by
+    rcases hp with ⟨hP, tP, _, hu0, ht⟩
+    rcases List.mem_cons.mp hu with rfl | hmem
+    · exact hsz hP u hu0
+    · exact liveLevelsIn_size_lt hsz ht u hmem
 
 theorem liveLevelsIn_mono_on {S : BitVec 64 → Prop} {H H' : LkHeapMap}
     (hm : LkHeapLeOn S H H') (hcl : HeapClosed H S) {p : BitVec 64} (hS : S p)
@@ -629,6 +690,21 @@ theorem lkExprAppDecomp_head_ne_app : ∀ e : LkExpr, lkExprTag (lkExprAppDecomp
   | .forallE _ _ _ _ | .letE _ _ _ _ _ | .lit _ | .mdata _ _ | .proj _ _ _ => by
     simp only [lkExprAppDecomp, lkExprTag]; decide
 
+theorem lkExprAppDecomp_foldl_app :
+    ∀ (args : List LkExpr) (hd : LkExpr),
+      lkExprAppDecomp (args.foldl .app hd) =
+        ((lkExprAppDecomp hd).1, (lkExprAppDecomp hd).2 ++ args)
+  | [], hd => by simp only [List.foldl_nil, List.append_nil]
+  | a :: rest, hd => by
+    have ih := lkExprAppDecomp_foldl_app rest (.app hd a)
+    dsimp only [List.foldl_cons, lkExprAppDecomp] at ih ⊢
+    rw [ih, List.append_assoc]; rfl
+
+theorem lkExprAppDecomp_foldl_const (nm : LkName) (ls : List LkLevel) (args : List LkExpr) :
+    lkExprAppDecomp (args.foldl .app (.const nm ls)) = (.const nm ls, args) := by
+  have h := lkExprAppDecomp_foldl_app args (.const nm ls)
+  simpa only [lkExprAppDecomp, List.nil_append] using h
+
 theorem liveExprIn_appSpine {rt : BitVec 64} {H : LkHeapMap} {m : Mem 64}
     (hinv : LkLiveHeapInv rt H m) :
     ∀ {p : BitVec 64} {e : LkExpr}, LiveExprIn H p e →
@@ -807,7 +883,7 @@ private theorem liveCInfoIn_upHdrAt {rt : BitVec 64} {H : LkHeapMap} {ciP : BitV
 theorem liveCInfoIn_lkCinfoHintsSpec {rt : BitVec 64} {H : LkHeapMap} {ciP : BitVec 64}
     {ci : LkConstInfo} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hinv : LkLiveHeapInv rt H m) (hci : LiveCInfoIn H ciP ci)
-    (hQ : ∀ hp rh, lkRhValAt hp rh m → Q (hp, ()) m) :
+    (hQ : ∀ hp rh, LiveRhIn H hp rh → lkRhValAt hp rh m → Q (hp, ()) m) :
     lkCinfoHintsSpec (ciP, ()) m Q X := by
   obtain ⟨hns, hdr, R, hR, hiff⟩ := liveCInfoIn_upHdrAt hinv hci
   refine ⟨hns, hdr, R, hR, ?_⟩
@@ -818,9 +894,9 @@ theorem liveCInfoIn_lkCinfoHintsSpec {rt : BitVec 64} {H : LkHeapMap} {ciP : Bit
     rcases hci with ⟨vp, hc, _, _, hp, _, hvc, _, _, hrh, _⟩
     obtain ⟨R1, hR1⟩ := liveCtor_upField hinv hc (i := 0) (by simp)
     obtain ⟨R2, hR2⟩ := liveCtor_upField hinv hvc (i := 2) (by simp)
-    exact ⟨vp, hp, R1, R2, hR1, hR2, hQ hp rh (liveRh_lkRhValAt hinv hrh)⟩
+    exact ⟨vp, hp, R1, R2, hR1, hR2, hQ hp rh hrh (liveRh_lkRhValAt hinv hrh)⟩
   · rw [ite_eq_right h1]
-    exact hQ 1#64 .opaqueHint rfl
+    exact hQ 1#64 .opaqueHint rfl rfl
 
 theorem liveCInfoIn_lkCinfoHasValueSpec {rt : BitVec 64} {H : LkHeapMap} {ciP : BitVec 64}
     {ci : LkConstInfo} {ao : BitVec 32} {m : Mem 64} {Q : Post [i32]} {X : XPost}
@@ -853,51 +929,65 @@ theorem lkRhValAt_lkRhIsRegularSpec {h1 : BitVec 64} {rh1 : LkReducibilityHints}
     rw [sep_assoc] at hm
     exact ⟨hdr, _, hm, hQ _⟩
 
-/-! ## 5. Direct Compiled-Spec Bridges for `lk_tc_level_list_equiv` & `lk_tc_is_delta` -/
+/-! ## 5. Heap-Indexed Compiled-Spec Bridges for `lk_tc_level_list_equiv` & `lk_tc_is_delta` -/
 
-/-- Direct induction over compiled `lkTcLevelListEquivLoop` (`EngineWpState2.lean:768`) backed by
-`LkLiveHeapInv` and `LiveLevelsIn` at exact iteration count `Nat.min ls1.length ls2.length`! -/
-theorem liveLevelsIn_lkTcLevelListEquivLoop {rt tc pool : BitVec 64}
-    {lps : List LkName} {invM : Mem 64 → Prop} {SLevEqv : Spec [i64, i64, i64, i64] [i32]}
-    {Q : Post [i32]}
+/-- Heap-indexed induction over compiled `lkTcLevelListEquivLoop` (`EngineWpState2.lean:768`)
+backed by `LkLiveHeapInv` and `LiveLevelsIn` at exact iteration count
+`Nat.min ls1.length ls2.length`, threading `H ⊆_heap H'`, pinned `(tc, st, rt, pool)` header cells,
+and `lkLevelSize < 2^60` matching `Core/ProofsLevelCanonicalMain.lkLevelIsEquivalentSpec438`! -/
+theorem liveLevelsIn_lkTcLevelListEquivLoop {rt tc st pool : BitVec 64}
+    {lps : List LkName} {invM : LkHeapMap → Mem 64 → Prop}
+    {SLevEqv : Spec [i64, i64, i64, i64] [i32]} {Q : Post [i32]}
+    (hLive : ∀ H m, invM H m → LkLiveHeapInv rt H m)
+    (hPtrs : ∀ H m, invM H m →
+      ∃ R, (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ R) m)
     (hlev : ∀ p1 p2 u1 u2 H m (Q' : Post [i32]),
-      invM m → LkLiveHeapInv rt H m → LiveLevelIn H p1 u1 → LiveLevelIn H p2 u2 →
-      (∀ r m', invM m' → (∃ H', LkLiveHeapInv rt H' m' ∧ H ⊆_heap H') →
+      invM H m → LkLiveHeapInv rt H m →
+      (∃ R, (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ R) m) →
+      LiveLevelIn H p1 u1 → LiveLevelIn H p2 u2 →
+      lkLevelSize u1 < 2 ^ 60 → lkLevelSize u2 < 2 ^ 60 →
+      (∀ r H' m', LkHeapExt H H' → invM H' m' →
         (r ≠ 2#32 → r ≠ 0#32 → ∀ v1 v2,
           lkLevelToVLevel lps u1 = some v1 → lkLevelToVLevel lps u2 = some v2 → v1.Equiv v2) →
         Q' (r, ()) m') →
       lkCps SLevEqv (rt, pool, p1, p2, ()) Q' m)
-    (hsetErr : ∀ m (Q' : Post []), invM m → (∀ m', invM m' → Q' () m') →
+    (hsetErr : ∀ H m (Q' : Post []), invM H m →
+      (∀ H' m', LkHeapExt H H' → invM H' m' → Q' () m') →
       lkCps lkTcSetErrSpec (tc, 15#32, 0#64, 0#64, 0#64, ()) Q' m) :
     ∀ {ls1 ls2 : List LkLevel} {p1 p2 : BitVec 64} {H : LkHeapMap} {m : Mem 64},
-      invM m → LkLiveHeapInv rt H m → LiveLevelsIn H p1 ls1 → LiveLevelsIn H p2 ls2 →
-      (∀ r m', invM m' →
+      invM H m → LiveLevelsIn H p1 ls1 → LiveLevelsIn H p2 ls2 →
+      (∀ u ∈ ls1, lkLevelSize u < 2 ^ 60) → (∀ u ∈ ls2, lkLevelSize u < 2 ^ 60) →
+      (∀ r H' m', LkHeapExt H H' → invM H' m' →
         (r = 1#32 → ∀ us1 us2, lkLevelsToVLevels lps ls1 = some us1 →
           lkLevelsToVLevels lps ls2 = some us2 → VLevel.ListEquiv us1 us2) →
         Q (r, ()) m') →
       lkTcLevelListEquivLoop SLevEqv tc rt pool (Nat.min ls1.length ls2.length) p1 p2 Q m
-  | [], [], p1, p2, _, m, hm, _, hp1, hp2, hQ => by
+  | [], [], p1, p2, H, m, hm, hp1, hp2, _, _, hQ => by
     refine ⟨?_, ?_⟩
     · rw [hp1]; exact Or.inl (by decide)
     · rw [hp1, hp2]
-      exact hQ 1#32 m hm fun _ us1 us2 h1 h2 => by cases h1; cases h2; exact .nil
-  | [], _ :: _, p1, p2, _, m, hm, hlive, hp1, hp2, hQ => by
+      exact hQ 1#32 H m (LkHeapExt.refl H) hm
+        fun _ us1 us2 h1 h2 => by cases h1; cases h2; exact .nil
+  | [], _ :: _, p1, p2, H, m, hm, hp1, hp2, _, _, hQ => by
+    have hlive := hLive H m hm
     rcases hp2 with ⟨_, _, hc2, _, _⟩
     obtain ⟨_, hns2, _, _, _⟩ := liveCtor_upHdrAt hlive hc2
     have hbit2 : (p2 &&& 1#64) = 0#64 := by unfold isTaggedScalar at hns2; simpa using hns2
     refine ⟨?_, ?_⟩
     · rw [hp1]; exact Or.inl (by decide)
     · rw [ite_eq_right (fun hc => hc.2 hbit2)]
-      exact hQ 0#32 m hm fun hc => absurd hc (by decide)
-  | _ :: _, [], p1, p2, _, m, hm, hlive, hp1, hp2, hQ => by
+      exact hQ 0#32 H m (LkHeapExt.refl H) hm fun hc => absurd hc (by decide)
+  | _ :: _, [], p1, p2, H, m, hm, hp1, hp2, _, _, hQ => by
+    have hlive := hLive H m hm
     rcases hp1 with ⟨_, _, hc1, _, _⟩
     obtain ⟨_, hns1, _, _, _⟩ := liveCtor_upHdrAt hlive hc1
     have hbit1 : (p1 &&& 1#64) = 0#64 := by unfold isTaggedScalar at hns1; simpa using hns1
     refine ⟨?_, ?_⟩
     · rw [hp2]; exact Or.inr (by decide)
     · rw [ite_eq_right (fun hc => hc.1 hbit1)]
-      exact hQ 0#32 m hm fun hc => absurd hc (by decide)
-  | u1 :: t1, u2 :: t2, p1, p2, H, m, hm, hlive, hp1, hp2, hQ => by
+      exact hQ 0#32 H m (LkHeapExt.refl H) hm fun hc => absurd hc (by decide)
+  | u1 :: t1, u2 :: t2, p1, p2, H, m, hm, hp1, hp2, hsz1, hsz2, hQ => by
+    have hlive := hLive H m hm
     rcases hp1 with ⟨h1p, t1p, hc1, hu1, ht1⟩
     rcases hp2 with ⟨h2p, t2p, hc2, hu2, ht2⟩
     obtain ⟨_, hns1, _, _, _⟩ := liveCtor_upHdrAt hlive hc1
@@ -909,24 +999,30 @@ theorem liveLevelsIn_lkTcLevelListEquivLoop {rt tc pool : BitVec 64}
     rw [show Nat.min (u1 :: t1).length (u2 :: t2).length = Nat.min t1.length t2.length + 1 by
       simp [Nat.succ_min_succ]]
     refine ⟨hbit1, hbit2, ⟨h1p, R1h, h1h, ⟨h2p, R2h, h2h, ?_⟩⟩⟩
-    refine hlev h1p h2p u1 u2 H m _ hm hlive hu1 hu2 fun eq m3 hm3 ⟨H3, hlive3, hle3⟩ heqv => ?_
+    refine hlev h1p h2p u1 u2 H m _ hm hlive (hPtrs H m hm) hu1 hu2
+      (hsz1 u1 List.mem_cons_self) (hsz2 u2 List.mem_cons_self) fun eq H3 m3 hext3 hm3 heqv => ?_
     dsimp only
     by_cases he2 : eq = 2#32
     · rw [ite_eq_left he2]
-      exact hsetErr m3 _ hm3 fun m4 hm4 => hQ 2#32 m4 hm4 fun hc => absurd hc (by decide)
+      exact hsetErr H3 m3 _ hm3 fun H4 m4 hext4 hm4 =>
+        hQ 2#32 H4 m4 (LkHeapExt.trans hext3 hext4) hm4 fun hc => absurd hc (by decide)
     · rw [ite_eq_right he2]
       by_cases he0 : eq = 0#32
       · rw [ite_eq_left he0]
-        exact hQ 0#32 m3 hm3 fun hc => absurd hc (by decide)
+        exact hQ 0#32 H3 m3 hext3 hm3 fun hc => absurd hc (by decide)
       · rw [ite_eq_right he0]
-        have hc1' := lkTwoZoneCtor_monoOn hle3.to_lkHeapMonoOn trivial hc1
-        have hc2' := lkTwoZoneCtor_monoOn hle3.to_lkHeapMonoOn trivial hc2
+        have hlive3 := hLive H3 m3 hm3
+        have hc1' := lkTwoZoneCtor_monoOn hext3.1.to_lkHeapMonoOn trivial hc1
+        have hc2' := lkTwoZoneCtor_monoOn hext3.1.to_lkHeapMonoOn trivial hc2
         obtain ⟨R1t, h1t⟩ := liveCtor_upField hlive3 hc1' (i := 1) (by simp)
         obtain ⟨R2t, h2t⟩ := liveCtor_upField hlive3 hc2' (i := 1) (by simp)
         refine ⟨t1p, R1t, h1t, ⟨t2p, R2t, h2t, ?_⟩⟩
-        exact liveLevelsIn_lkTcLevelListEquivLoop hlev hsetErr hm3 hlive3
-          (liveLevelsIn_mono hle3 ht1) (liveLevelsIn_mono hle3 ht2) fun r m' hm' htlEq =>
-            hQ r m' hm' fun hr1 us1 us2 hl1 hl2 => by
+        exact liveLevelsIn_lkTcLevelListEquivLoop hLive hPtrs hlev hsetErr hm3
+          (liveLevelsIn_mono hext3.1 ht1) (liveLevelsIn_mono hext3.1 ht2)
+          (fun u hu => hsz1 u (List.mem_cons_of_mem _ hu))
+          (fun u hu => hsz2 u (List.mem_cons_of_mem _ hu))
+          fun r H' m' hext' hm' htlEq =>
+            hQ r H' m' (LkHeapExt.trans hext3 hext') hm' fun hr1 us1 us2 hl1 hl2 => by
               simp only [lkLevelsToVLevels] at hl1 hl2
               cases hlu1 : lkLevelToVLevel lps u1 with
               | none => rw [hlu1] at hl1; cases hl1
@@ -944,56 +1040,66 @@ theorem liveLevelsIn_lkTcLevelListEquivLoop {rt tc pool : BitVec 64}
                       rw [hlu2, hlt2] at hl2; cases hl2
                       exact .cons (heqv he2 he0 v1 v2 hlu1 hlu2) (htlEq hr1 vs1 vs2 hlt1 hlt2)
 
-/-- Direct discharge of compiled `lkTcLevelListEquivSpec` (`EngineWpState2.lean:786`) from
-`LkLiveHeapInv` + `LiveLevelsIn`! -/
+/-- Direct heap-indexed discharge of compiled `lkTcLevelListEquivSpec` (`EngineWpState2.lean:786`)
+from `LkLiveHeapInv` + `LiveLevelsIn` + `lkLevelSize < 2^60`! -/
 theorem liveLevelsIn_lkTcLevelListEquivSpec {rt tc st pool : BitVec 64}
-    {lps : List LkName} {invM : Mem 64 → Prop} {SLevEqv : Spec [i64, i64, i64, i64] [i32]}
+    {lps : List LkName} {invM : LkHeapMap → Mem 64 → Prop}
+    {SLevEqv : Spec [i64, i64, i64, i64] [i32]}
     {ls1 ls2 : List LkLevel} {p1 p2 : BitVec 64} {H : LkHeapMap} {m : Mem 64} {Q : Post [i32]}
-    {X : XPost} {R : Mem 64 → Prop}
-    (hm : invM m) (hlive : LkLiveHeapInv rt H m)
-    (hptrs : (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ R) m)
+    {X : XPost}
+    (hm : invM H m)
+    (hLive : ∀ H0 m0, invM H0 m0 → LkLiveHeapInv rt H0 m0)
+    (hPtrs : ∀ H0 m0, invM H0 m0 →
+      ∃ R, (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ R) m0)
     (hp1 : LiveLevelsIn H p1 ls1) (hp2 : LiveLevelsIn H p2 ls2)
+    (hsz1 : ∀ u ∈ ls1, lkLevelSize u < 2 ^ 60) (hsz2 : ∀ u ∈ ls2, lkLevelSize u < 2 ^ 60)
     (hlev : ∀ q1 q2 u1 u2 H0 m0 (Q' : Post [i32]),
-      invM m0 → LkLiveHeapInv rt H0 m0 → LiveLevelIn H0 q1 u1 → LiveLevelIn H0 q2 u2 →
-      (∀ r m', invM m' → (∃ H', LkLiveHeapInv rt H' m' ∧ H0 ⊆_heap H') →
+      invM H0 m0 → LkLiveHeapInv rt H0 m0 →
+      (∃ R, (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ R) m0) →
+      LiveLevelIn H0 q1 u1 → LiveLevelIn H0 q2 u2 →
+      lkLevelSize u1 < 2 ^ 60 → lkLevelSize u2 < 2 ^ 60 →
+      (∀ r H' m', LkHeapExt H0 H' → invM H' m' →
         (r ≠ 2#32 → r ≠ 0#32 → ∀ v1 v2,
           lkLevelToVLevel lps u1 = some v1 → lkLevelToVLevel lps u2 = some v2 → v1.Equiv v2) →
         Q' (r, ()) m') →
       lkCps SLevEqv (rt, pool, q1, q2, ()) Q' m0)
-    (hsetErr : ∀ m0 (Q' : Post []), invM m0 → (∀ m', invM m' → Q' () m') →
+    (hsetErr : ∀ H0 m0 (Q' : Post []), invM H0 m0 →
+      (∀ H' m', LkHeapExt H0 H' → invM H' m' → Q' () m') →
       lkCps lkTcSetErrSpec (tc, 15#32, 0#64, 0#64, 0#64, ()) Q' m0)
-    (hQ : ∀ r m', invM m' →
+    (hQ : ∀ r H' m', LkHeapExt H H' → invM H' m' →
       (r = 1#32 → ∀ us1 us2, lkLevelsToVLevels lps ls1 = some us1 →
         lkLevelsToVLevels lps ls2 = some us2 → VLevel.ListEquiv us1 us2) →
       Q (r, ()) m') :
     lkTcLevelListEquivSpec SLevEqv (tc, p1, p2, ()) m Q X :=
+  let ⟨R, hptrs⟩ := hPtrs H m hm
   ⟨st, rt, pool, Nat.min ls1.length ls2.length, R, hptrs,
-    liveLevelsIn_lkTcLevelListEquivLoop hlev hsetErr hm hlive hp1 hp2 hQ⟩
+    liveLevelsIn_lkTcLevelListEquivLoop hLive hPtrs hlev hsetErr hm hp1 hp2 hsz1 hsz2 hQ⟩
 
-/-- Direct discharge of compiled `lkTcIsDeltaSpec` (`EngineWpState2.lean:1140`) from
-`LkLiveHeapInv` + `LiveExprIn` + `lk_env_find_rt` realization! -/
+/-- Direct heap-indexed discharge of compiled `lkTcIsDeltaSpec` (`EngineWpState2.lean:1140`) from
+`LkLiveHeapInv` + `LiveExprIn` + pinned `(tc, st, rt, pool, envP)` + `envP ≠ 0#64`! -/
 theorem liveExprIn_lkTcIsDeltaSpec {rt tc st pool envP : BitVec 64}
-    {invM : Mem 64 → Prop} {SFind : Spec [i64, i64, i64, i64] [i64]}
+    {invM : LkHeapMap → Mem 64 → Prop} {SFind : Spec [i64, i64, i64, i64] [i64]}
     {eP : BitVec 64} {eE : LkExpr} {H : LkHeapMap} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     {R : Mem 64 → Prop}
-    (hm : invM m) (hlive : LkLiveHeapInv rt H m)
+    (hm : invM H m) (hLive : ∀ H0 m0, invM H0 m0 → LkLiveHeapInv rt H0 m0)
     (hptrs : (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
       cell64 (st + 16#64) envP ⋆ R) m)
     (he : LiveExprIn H eP eE)
     (hfind : ∀ nmP nm H0 m0 (Q' : Post [i64]),
-      invM m0 → LkLiveHeapInv rt H0 m0 → LiveNameIn H0 nmP nm →
-      (∀ ci m', invM m' →
-        (∃ H', LkLiveHeapInv rt H' m' ∧ H0 ⊆_heap H' ∧
-          (ci ≠ 0#64 → ∃ ciV, LiveCInfoIn H' ci ciV ∧ ciV.name = nm)) →
+      invM H0 m0 → LkLiveHeapInv rt H0 m0 →
+      (∃ R0, (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
+        cell64 (st + 16#64) envP ⋆ R0) m0) →
+      envP ≠ 0#64 → LiveNameIn H0 nmP nm →
+      (∀ ci H' m', LkHeapExt H0 H' → invM H' m' →
+        (ci ≠ 0#64 → ∃ ciV, LiveCInfoIn H' ci ciV ∧ ciV.name = nm) →
         Q' (ci, ()) m') →
       lkCps SFind (rt, pool, envP, nmP, ()) Q' m0)
-    (hQ : ∀ ci m', invM m' →
-      (ci ≠ 0#64 → ∃ (H' : LkHeapMap) (ciV : LkConstInfo) (nm : LkName)
-          (ls : List LkLevel) (args : List LkExpr),
-        LkLiveHeapInv rt H' m' ∧ H ⊆_heap H' ∧
+    (hQ : ∀ ci H' m', LkHeapExt H H' → invM H' m' →
+      (ci ≠ 0#64 → ∃ (ciV : LkConstInfo) (nm : LkName) (ls : List LkLevel) (args : List LkExpr),
         LiveCInfoIn H' ci ciV ∧ eE = args.foldl .app (.const nm ls) ∧ ciV.name = nm) →
       Q (ci, ()) m') :
     lkTcIsDeltaSpec SFind (tc, eP, ()) m Q X := by
+  have hlive := hLive H m hm
   dsimp only [lkTcIsDeltaSpec]
   refine liveExprIn_lkExprGetAppFnSpec hlive he fun hdP hhd => ?_
   refine liveExprIn_lkObjTagSpec hlive hhd ?_
@@ -1006,45 +1112,1043 @@ theorem liveExprIn_lkTcIsDeltaSpec {rt tc st pool envP : BitVec 64}
     refine ⟨st, envP, cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ R, by fperm hptrs, ?_⟩
     by_cases henv : envP = 0#64
     · rw [ite_eq_left henv]
-      exact hQ 0#64 m hm fun h0 => (h0 rfl).elim
+      exact hQ 0#64 H m (LkHeapExt.refl H) hm fun h0 => (h0 rfl).elim
     · rw [ite_eq_right henv]
       refine ⟨rt, pool, R, hptrs, ?_⟩
       refine liveExprIn_const_ctorGet0 hlive hhd fun nmP hnm => ?_
-      refine hfind nmP nm H m _ hm hlive hnm fun ci m4 hm4 ⟨H4, hlive4, hle4, hci⟩ => ?_
+      refine hfind nmP nm H m _ hm hlive ⟨R, hptrs⟩ henv hnm fun ci H4 m4 hext4 hm4 hci => ?_
       dsimp only
       by_cases hci0 : ci = 0#64
       · rw [ite_eq_left hci0]
-        exact hQ 0#64 m4 hm4 fun h0 => (h0 rfl).elim
+        exact hQ 0#64 H4 m4 hext4 hm4 fun h0 => (h0 rfl).elim
       · rw [ite_eq_right hci0]
+        have hlive4 := hLive H4 m4 hm4
         obtain ⟨ciV, hciLive, hciNm⟩ := hci hci0
         refine liveCInfoIn_lkCinfoHasValueSpec hlive4 hciLive fun hv => ?_
         dsimp only
         by_cases hhv0 : hv = 0#32
         · rw [ite_eq_left hhv0]
-          exact hQ 0#64 m4 hm4 fun h0 => (h0 rfl).elim
+          exact hQ 0#64 H4 m4 hext4 hm4 fun h0 => (h0 rfl).elim
         · rw [ite_eq_right hhv0]
-          have hhd4 : LiveExprIn H4 hdP (.const nm ls) := liveExprIn_mono hle4 hhd
+          have hhd4 : LiveExprIn H4 hdP (.const nm ls) := liveExprIn_mono hext4.1 hhd
           refine liveExprIn_const_ctorGet1 hlive4 hhd4 fun usP hus => ?_
           refine ⟨ls.length, liveList_lkListChainAt hlive4 hus, ?_⟩
           refine liveCInfoIn_lkCinfoNumLParamsSpec hlive4 hciLive ?_
           by_cases hlen : BitVec.ofNat 64 ls.length ≠
               BitVec.ofNat 64 ciV.toConstantVal.levelParams.length
           · rw [ite_eq_left hlen]
-            exact hQ 0#64 m4 hm4 fun h0 => (h0 rfl).elim
+            exact hQ 0#64 H4 m4 hext4 hm4 fun h0 => (h0 rfl).elim
           · rw [ite_eq_right hlen]
             have heEq : eE = (lkExprAppDecomp eE).2.foldl .app (.const nm ls) := by
               rw [← hdec, lkExprAppDecomp_eq]
-            exact hQ ci m4 hm4 fun _ =>
-              ⟨H4, ciV, nm, ls, (lkExprAppDecomp eE).2, hlive4, hle4, hciLive, heEq, hciNm⟩
+            exact hQ ci H4 m4 hext4 hm4 fun _ =>
+              ⟨ciV, nm, ls, (lkExprAppDecomp eE).2, hciLive, heEq, hciNm⟩
   | bvar _ | fvar _ | mvar _ | sort _ | app _ _ | lam _ _ _ _ | forallE _ _ _ _
   | letE _ _ _ _ _ | lit _ | mdata _ _ | proj _ _ _ =>
     split
-    · exact hQ 0#64 m hm fun h0 => (h0 rfl).elim
+    · exact hQ 0#64 H m (LkHeapExt.refl H) hm fun h0 => (h0 rfl).elim
     · next hc => exact (hc (by dsimp only [lkExprTag]; decide)).elim
+
+/-! ## 6. Heap-Indexed Denotations, `LiveFootprint`, & Concrete RC-Drop Safety -/
+
+/-- Heap-indexed kernel-to-`VExpr` denotation in tracked live heap `H : LkHeapMap`. -/
+@[expose] def denVOfH (env : SpecVEnv) (lkenv : LkEnv) (lps : List LkName)
+    (H : LkHeapMap) (Δ : VLCtx) (p : BitVec 64) (e' : VExpr) : Prop :=
+  ∃ eE, LiveExprIn H p eE ∧ TrExprS env lkenv lps Δ eE e'
+
+theorem denVOfH_mono_on {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName}
+    {S : BitVec 64 → Prop} {H H' : LkHeapMap} {Δ : VLCtx} {p : BitVec 64} {e' : VExpr}
+    (hm : LkHeapLeOn S H H') (hcl : HeapClosed H S) (hS : S p)
+    (h : denVOfH env lkenv lps H Δ p e') : denVOfH env lkenv lps H' Δ p e' :=
+  let ⟨eE, hd, htr⟩ := h; ⟨eE, liveExprIn_mono_on hm hcl hS hd, htr⟩
+
+theorem denVOfH_mono {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName}
+    {H H' : LkHeapMap} {Δ : VLCtx} {p : BitVec 64} {e' : VExpr}
+    (hm : H ⊆_heap H') (h : denVOfH env lkenv lps H Δ p e') :
+    denVOfH env lkenv lps H' Δ p e' :=
+  denVOfH_mono_on hm (heapClosed_true H) trivial h
+
+/-- Heap-indexed `SameAppHead`: both `t` and `s` denote applications in live heap `H` headed by
+the same constant `nm` with equivalent universe-level lists. -/
+@[expose] def SameAppHeadH (lps : List LkName) (H : LkHeapMap) (t s : BitVec 64) : Prop :=
+  ∃ (nm : LkName) (ls1 ls2 : List LkLevel) (args1 args2 : List LkExpr),
+    LiveExprIn H t (args1.foldl .app (.const nm ls1)) ∧
+    LiveExprIn H s (args2.foldl .app (.const nm ls2)) ∧
+    ∃ us1 us2, lkLevelsToVLevels lps ls1 = some us1 ∧
+      lkLevelsToVLevels lps ls2 = some us2 ∧ VLevel.ListEquiv us1 us2
+
+theorem sameAppHeadH_mono_on {lps : List LkName} {S : BitVec 64 → Prop} {H H' : LkHeapMap}
+    {t s : BitVec 64} (hm : LkHeapLeOn S H H') (hcl : HeapClosed H S) (hSt : S t) (hSs : S s)
+    (h : SameAppHeadH lps H t s) : SameAppHeadH lps H' t s :=
+  let ⟨nm, ls1, ls2, a1, a2, ht, hs, hus⟩ := h
+  ⟨nm, ls1, ls2, a1, a2, liveExprIn_mono_on hm hcl hSt ht, liveExprIn_mono_on hm hcl hSs hs, hus⟩
+
+theorem sameAppHeadH_mono {lps : List LkName} {H H' : LkHeapMap} {t s : BitVec 64}
+    (hm : H ⊆_heap H') (h : SameAppHeadH lps H t s) : SameAppHeadH lps H' t s :=
+  sameAppHeadH_mono_on hm (heapClosed_true H) trivial trivial h
+
+/-- Live-or-scalar pointer validity in tracked heap `H` (matching `SF-2a1.LkLiveObjAt`). -/
+@[expose] def LkLiveObjAtH (H : LkHeapMap) (p : BitVec 64) : Prop :=
+  p = 0#64 ∨ isTaggedScalar p = true ∨ ∃ o, H p = some o
+
+/-- No live object in `H` holds a dangling pointer to an unmapped non-scalar address
+(matching `SF-2a1.LkHeapNoDangling`). -/
+@[expose] def LkHeapNoDanglingH (H : LkHeapMap) : Prop :=
+  ∀ q o, H q = some o → ∀ c ∈ o.pay.children, LkLiveObjAtH H c
+
+theorem lkLiveObjAtH_mono_on {S : BitVec 64 → Prop} {H H' : LkHeapMap}
+    (hm : LkHeapLeOn S H H') {p : BitVec 64} (hS : S p) (h : LkLiveObjAtH H p) :
+    LkLiveObjAtH H' p := by
+  rcases h with rfl | hsc | ⟨o, ho⟩
+  · exact Or.inl rfl
+  · exact Or.inr (Or.inl hsc)
+  · obtain ⟨o', ho', _⟩ := hm p o hS ho; exact Or.inr (Or.inr ⟨o', ho'⟩)
+
+theorem liveExprIn_heap_some {H : LkHeapMap} {p : BitVec 64} {e : LkExpr}
+    (h : LiveExprIn H p e) : ∃ o, H p = some o := by
+  have hctor : ∀ {tag objs sc}, LkTwoZoneCtor H LkPersistMap.empty p tag objs sc →
+      ∃ o, H p = some o := fun hc => by
+    rcases hc with ⟨_, _, ⟨o, ho, _⟩ | ⟨_, hp, _⟩⟩
+    · exact ⟨o, ho⟩
+    · cases hp
+  cases e with
+  | bvar _ => rcases h with ⟨_, hc, _⟩; exact hctor hc
+  | fvar _ => rcases h with ⟨_, hc, _⟩; exact hctor hc
+  | mvar _ => rcases h with ⟨_, hc, _⟩; exact hctor hc
+  | sort _ => rcases h with ⟨_, hc, _⟩; exact hctor hc
+  | const _ _ => rcases h with ⟨_, _, hc, _⟩; exact hctor hc
+  | app _ _ => rcases h with ⟨_, _, hc, _⟩; exact hctor hc
+  | lam _ _ _ _ => rcases h with ⟨_, _, _, hc, _⟩; exact hctor hc
+  | forallE _ _ _ _ => rcases h with ⟨_, _, _, hc, _⟩; exact hctor hc
+  | letE _ _ _ _ _ => rcases h with ⟨_, _, _, _, hc, _⟩; exact hctor hc
+  | lit _ => rcases h with ⟨_, hc, _⟩; exact hctor hc
+  | mdata _ _ => rcases h with ⟨_, _, hc, _⟩; exact hctor hc
+  | proj _ _ _ => rcases h with ⟨_, _, _, hc, _⟩; exact hctor hc
+
+theorem liveExprIn_liveObjAtH {H : LkHeapMap} {p : BitVec 64} {e : LkExpr}
+    (h : LiveExprIn H p e) : LkLiveObjAtH H p :=
+  Or.inr (Or.inr (liveExprIn_heap_some h))
+
+/-- Live-closed footprint in `H`: child-edge closed (`HeapClosed H S`) AND every pointer in `S`
+is live/scalar/null in `H` (never an unallocated address). Preserved automatically by any
+`LkHeapLeOn S H H'`! -/
+@[expose] def LiveFootprint (H : LkHeapMap) (S : BitVec 64 → Prop) : Prop :=
+  HeapClosed H S ∧ ∀ p, S p → LkLiveObjAtH H p
+
+theorem liveFootprint_empty (H : LkHeapMap) : LiveFootprint H (fun _ => False) :=
+  ⟨fun _ _ h => h.elim, fun _ h => h.elim⟩
+
+theorem heapReach_noDangling {H : LkHeapMap} (hnd : LkHeapNoDanglingH H)
+    {R : BitVec 64 → Prop} (hR : ∀ p, R p → LkLiveObjAtH H p) :
+    ∀ {q}, HeapReach H R q → LkLiveObjAtH H q := by
+  intro q hq
+  induction hq with
+  | root hr => exact hR _ hr
+  | @step p q _ hedge _ =>
+    rcases hedge with ⟨tag, objs, sc, hc, hmem⟩ | ⟨elems, ha, hmem⟩
+    · rcases hc with ⟨_, _, ⟨op, hp, _, _, hpay⟩ | ⟨_, hpers, _⟩⟩
+      · exact hnd p op hp q (by rw [hpay]; exact hmem)
+      · cases hpers
+    · rcases ha with ⟨_, _, ⟨op, _, hp, _, hpay⟩ | ⟨_, _, _, hpers, _⟩⟩
+      · exact hnd p op hp q (by rw [hpay]; exact hmem)
+      · cases hpers
+
+theorem liveFootprint_reach {H : LkHeapMap} (hnd : LkHeapNoDanglingH H)
+    {R : BitVec 64 → Prop} (hR : ∀ p, R p → LkLiveObjAtH H p) :
+    LiveFootprint H (HeapReach H R) :=
+  ⟨heapClosed_reach H R, fun _ hq => heapReach_noDangling hnd hR hq⟩
+
+theorem liveFootprint_mono_on {S : BitVec 64 → Prop} {H H' : LkHeapMap}
+    (hfp : LiveFootprint H S) (hle : LkHeapLeOn S H H') : LiveFootprint H' S := by
+  refine ⟨fun p q hSp hedge => ?_, fun p hSp => lkLiveObjAtH_mono_on hle hSp (hfp.2 p hSp)⟩
+  rcases hedge with ⟨tag, objs, sc, hc, hmem⟩ | ⟨elems, ha, hmem⟩
+  · rcases hc with ⟨hp0, hns, ⟨op', hp', htag, hoth, hpay⟩ | ⟨_, hpers, _⟩⟩
+    · rcases hfp.2 p hSp with rfl | hsc | ⟨op, hp⟩
+      · exact (hp0 rfl).elim
+      · rw [hns] at hsc; cases hsc
+      · obtain ⟨op'', hp'', hpayEq, htagEq, hothEq, _⟩ := hle p op hSp hp
+        rw [hp''] at hp'; cases hp'
+        exact hfp.1 p q hSp (Or.inl ⟨tag, objs, sc,
+          ⟨hp0, hns, Or.inl ⟨op, hp, htagEq ▸ htag, hothEq ▸ hoth, hpayEq ▸ hpay⟩⟩, hmem⟩)
+    · cases hpers
+  · rcases ha with ⟨hp0, hns, ⟨op', arrCap, hp', htag, hpay⟩ | ⟨_, _, _, hpers, _⟩⟩
+    · rcases hfp.2 p hSp with rfl | hsc | ⟨op, hp⟩
+      · exact (hp0 rfl).elim
+      · rw [hns] at hsc; cases hsc
+      · obtain ⟨op'', hp'', hpayEq, htagEq, _, _⟩ := hle p op hSp hp
+        rw [hp''] at hp'; cases hp'
+        exact hfp.1 p q hSp (Or.inr ⟨elems,
+          ⟨hp0, hns, Or.inl ⟨op, arrCap, hp, htagEq ▸ htag, hpayEq ▸ hpay⟩⟩, hmem⟩)
+    · cases hpers
+
+theorem heapReach_fwd_of_leOn {H H' : LkHeapMap} {R R' : BitVec 64 → Prop}
+    (hle : LkHeapLeOn (HeapReach H R) H H') (hsub : ∀ p, R p → R' p) :
+    ∀ {q}, HeapReach H R q → HeapReach H' R' q := by
+  intro q hq
+  induction hq with
+  | root hr => exact TwoZoneReach.root (hsub _ hr)
+  | @step p1 p2 hp1 hedge ih =>
+    rcases hedge with ⟨tag, objs, sc, hc, hmem⟩ | ⟨elems, ha, hmem⟩
+    · exact TwoZoneReach.step ih
+        (Or.inl ⟨tag, objs, sc, lkTwoZoneCtor_monoOn hle.to_lkHeapMonoOn hp1 hc, hmem⟩)
+    · rcases ha with ⟨hp0, hns, ⟨op, arrCap, hp, htag, hpay⟩ | ⟨_, _, _, hpers, _⟩⟩
+      · obtain ⟨op', hp', hpay', htag', _, _⟩ := hle p1 op hp1 hp
+        exact TwoZoneReach.step ih
+          (Or.inr ⟨elems, ⟨hp0, hns, Or.inl ⟨op', arrCap, hp', by rw [htag', htag],
+            by rw [hpay', hpay]⟩⟩, hmem⟩)
+      · cases hpers
+
+theorem heapReach_back_of_leOn {H H' : LkHeapMap} {R : BitVec 64 → Prop}
+    (hnd : LkHeapNoDanglingH H) (hR : ∀ p, R p → LkLiveObjAtH H p)
+    (hle : LkHeapLeOn (HeapReach H R) H H') :
+    ∀ {q}, HeapReach H' R q → HeapReach H R q := by
+  intro q hq
+  induction hq with
+  | root hr => exact TwoZoneReach.root hr
+  | @step p q _ hedge ih =>
+    rcases hedge with ⟨tag, objs, sc, hc, hmem⟩ | ⟨elems, ha, hmem⟩
+    · rcases hc with ⟨hp0, hns, ⟨op', hp', htag, hoth, hpay⟩ | ⟨_, hpers, _⟩⟩
+      · rcases heapReach_noDangling hnd hR ih with rfl | hsc | ⟨op, hp⟩
+        · exact (hp0 rfl).elim
+        · rw [hns] at hsc; cases hsc
+        · obtain ⟨op'', hp'', hpayEq, htagEq, hothEq, _⟩ := hle p op ih hp
+          rw [hp''] at hp'; cases hp'
+          exact TwoZoneReach.step ih (Or.inl ⟨tag, objs, sc,
+            ⟨hp0, hns, Or.inl ⟨op, hp, htagEq ▸ htag, hothEq ▸ hoth, hpayEq ▸ hpay⟩⟩, hmem⟩)
+      · cases hpers
+    · rcases ha with ⟨hp0, hns, ⟨op', arrCap, hp', htag, hpay⟩ | ⟨_, _, _, hpers, _⟩⟩
+      · rcases heapReach_noDangling hnd hR ih with rfl | hsc | ⟨op, hp⟩
+        · exact (hp0 rfl).elim
+        · rw [hns] at hsc; cases hsc
+        · obtain ⟨op'', hp'', hpayEq, htagEq, _, _⟩ := hle p op ih hp
+          rw [hp''] at hp'; cases hp'
+          exact TwoZoneReach.step ih (Or.inr ⟨elems,
+            ⟨hp0, hns, Or.inl ⟨op, arrCap, hp, htagEq ▸ htag, hpayEq ▸ hpay⟩⟩, hmem⟩)
+      · cases hpers
+
+theorem lkRcGt_not_lastRef {n : Nat} {rc : BitVec 32} (hn : 1 ≤ n) (h : lkRcGt n rc) :
+    lkRcIsLastRef rc = false := by
+  unfold lkRcIsLastRef lkRcLastMt
+  simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne]
+  constructor
+  · intro heq; rw [heq] at h
+    have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
+    have hlt := h.1
+    omega
+  · intro heq; rw [heq] at h; exact absurd h.2 (by decide)
+
+/-- Exact single-handle RC drop-safety on live-closed surviving footprint `S`:
+`o` is null, a tagged scalar (`1#64`), a live non-last-ref object (`rc ≥ 2`), or a live object
+whose reachable subgraph intersects `S` only at non-last-ref objects (`rc ≥ 2`). -/
+@[expose] def LkDecDropSafe (H : LkHeapMap) (S : BitVec 64 → Prop) (o : BitVec 64) : Prop :=
+  o = 0#64 ∨ isTaggedScalar o = true ∨
+  (∃ obj, H o = some obj ∧ lkRcGt 1 obj.hdr.rc) ∨
+  ((∃ obj, H o = some obj) ∧
+    ∀ q obj, HeapReach H (fun p => p = o) q → S q → H q = some obj → lkRcGt 1 obj.hdr.rc)
+
+theorem lkDecDropSafe_one (H : LkHeapMap) (S : BitVec 64 → Prop) : LkDecDropSafe H S 1#64 :=
+  Or.inr (Or.inl (by decide))
+
+theorem lkDecDropSafe_empty {H : LkHeapMap} {o : BitVec 64} (ho : ∃ obj, H o = some obj) :
+    LkDecDropSafe H (fun _ => False) o :=
+  Or.inr (Or.inr (Or.inr ⟨ho, fun _ _ _ hF _ => hF.elim⟩))
+
+theorem lkDecDropSafe_anti {H : LkHeapMap} {S S' : BitVec 64 → Prop} {o : BitVec 64}
+    (hsub : ∀ p, S' p → S p) (h : LkDecDropSafe H S o) : LkDecDropSafe H S' o := by
+  rcases h with rfl | hsc | hnr | ⟨ho, hall⟩
+  · exact Or.inl rfl
+  · exact Or.inr (Or.inl hsc)
+  · exact Or.inr (Or.inr (Or.inl hnr))
+  · exact Or.inr (Or.inr (Or.inr ⟨ho, fun q obj hr hS' hq => hall q obj hr (hsub q hS') hq⟩))
+
+theorem lkDecDropSafe_liveObjAt {H : LkHeapMap} {S : BitVec 64 → Prop} {o : BitVec 64}
+    (h : LkDecDropSafe H S o) : LkLiveObjAtH H o := by
+  rcases h with rfl | hsc | ⟨obj, ho, _⟩ | ⟨ho, _⟩
+  · exact Or.inl rfl
+  · exact Or.inr (Or.inl hsc)
+  · exact Or.inr (Or.inr ⟨obj, ho⟩)
+  · exact Or.inr (Or.inr ho)
+
+/-- Concrete post-drop heap transition predicate matching real C0 `lk_dec(rt, o)`:
+1. Preserves live-closed surviving footprint `S` (`LkHeapLeOn S H H'`);
+2. Any object `p` not reachable from `o` in `H` is completely untouched (`H' p = H p`);
+3. If `o` is non-last-ref (`rc ≥ 2`), `lk_dec` performs an in-place RC decrement on `o` only
+   (leaving every `p ≠ o` untouched and preserving `rc ≥ 2` whenever `o` had `rc ≥ 3`). -/
+@[expose] def LkDecStep (S : BitVec 64 → Prop) (o : BitVec 64) (H H' : LkHeapMap) : Prop :=
+  LkHeapLeOn S H H' ∧
+  (∀ p o0 o', H p = some o0 → H' p = some o' → o'.pay = o0.pay) ∧
+  (∀ p obj, H p = some obj → ¬ HeapReach H (fun q => q = o) p → H' p = some obj) ∧
+  (∀ objA, H o = some objA → lkRcGt 1 objA.hdr.rc →
+    (∀ p obj, p ≠ o → H p = some obj → H' p = some obj) ∧
+    ∃ objA', H' o = some objA' ∧ (lkRcGt 2 objA.hdr.rc → lkRcGt 1 objA'.hdr.rc))
+
+theorem lkDecStep_of_free {S : BitVec 64 → Prop} {H : LkHeapMap} {r : BitVec 64} {eo : LkHeapObj}
+    (hr : H r = some eo) (hrc1 : eo.hdr.rc = 1#32) (hnot : ¬ S r) :
+    LkDecStep S r H (H.erase r) := by
+  refine ⟨lkHeapLeOn_of_free hnot, fun p o0 o' hp hp' => ?_,
+    fun p obj hp hnr => ?_, fun objA ho hgt => ?_⟩
+  · by_cases hpr : p = r
+    · subst hpr; simp [LkHeapMap.erase] at hp'
+    · simp only [LkHeapMap.erase, hpr, ↓reduceIte] at hp'; rw [hp] at hp'; cases hp'; rfl
+  · have hne : p ≠ r := fun heq => hnr (heq ▸ TwoZoneReach.root rfl)
+    simp [LkHeapMap.erase, hne, hp]
+  · rw [hr] at ho; cases ho; rw [hrc1] at hgt; exact absurd hgt.1 (by decide)
+
+theorem lkDecStep_of_shared {S : BitVec 64 → Prop} {H : LkHeapMap} {o : BitVec 64}
+    {obj : LkHeapObj} (ho : H o = some obj) (_hgt : lkRcGt 1 obj.hdr.rc) :
+    LkDecStep S o H (H.insert o { obj with hdr := { obj.hdr with rc := obj.hdr.rc - 1#32 } }) := by
+  refine ⟨(lkHeapLe_of_rcUpdate ho).to_on, fun p o0 o' hp hp' => ?_,
+    fun p obj0 hp hnr => ?_, fun objA hA _ => ?_⟩
+  · by_cases hpo : p = o
+    · subst hpo; simp only [LkHeapMap.insert, ↓reduceIte] at hp'; cases hp'; rw [ho] at hp
+      cases hp; rfl
+    · simp only [LkHeapMap.insert, hpo, ↓reduceIte] at hp'; rw [hp] at hp'; cases hp'; rfl
+  · have hne : p ≠ o := fun heq => hnr (heq ▸ TwoZoneReach.root rfl)
+    simp [LkHeapMap.insert, hne, hp]
+  · rw [ho] at hA; cases hA
+    refine ⟨fun p obj0 hne hp => by simp [LkHeapMap.insert, hne, hp],
+      { obj with hdr := { obj.hdr with rc := obj.hdr.rc - 1#32 } },
+      by simp [LkHeapMap.insert], fun hgt2 => ?_⟩
+    dsimp only [lkRcGt] at hgt2 ⊢
+    have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
+    have hlt := hgt2.1
+    have hsub : (obj.hdr.rc - 1#32).toNat = obj.hdr.rc.toNat - 1 := by
+      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), h1]
+    omega
+
+/-- Kripke-monotone recursive RC-drop safety of an ordered list of owned handles `hs` relative to
+live-closed surviving footprint `S`. -/
+@[expose] def LkHandlesSafe (H : LkHeapMap) (S : BitVec 64 → Prop) : List (BitVec 64) → Prop
+  | [] => True
+  | o :: rest =>
+    ∀ H0, LkHeapWf H0 → LkHeapNoDanglingH H0 → LkHeapExt H H0 →
+      LkDecDropSafe H0 (HeapReach H0 (fun p => S p ∨ ∃ x ∈ rest, p = x)) o ∧
+      ∀ H', LkHeapWf H' → LkHeapNoDanglingH H' →
+        LkDecStep (HeapReach H0 (fun p => S p ∨ ∃ x ∈ rest, p = x)) o H0 H' →
+        LkHandlesSafe H' S rest
+
+theorem lkHandlesSafe_mono_ext {H H1 : LkHeapMap} {S : BitVec 64 → Prop} {hs : List (BitVec 64)}
+    (hext : LkHeapExt H H1) (h : LkHandlesSafe H S hs) : LkHandlesSafe H1 S hs := by
+  cases hs with
+  | nil => trivial
+  | cons o rest =>
+    intro H0 hwf0 hnd0 hext0
+    exact h H0 hwf0 hnd0 (LkHeapExt.trans hext hext0)
+
+theorem lkHandlesSafe_of_inc2 {H : LkHeapMap} {S : BitVec 64 → Prop} {a b : BitVec 64}
+    (ha : ∃ objA, H a = some objA ∧ lkRcGt 1 objA.hdr.rc)
+    (hb : ∃ objB, H b = some objB ∧ lkRcGt 1 objB.hdr.rc)
+    (hab : a = b → ∃ objA, H a = some objA ∧ lkRcGt 2 objA.hdr.rc) :
+    LkHandlesSafe H S [a, b] := by
+  intro H0 _ _ hext0
+  obtain ⟨objA, hA, hgt1A⟩ := ha
+  obtain ⟨objA0, hA0, _⟩ := hext0.1 a objA trivial hA
+  have hgt1A0 : lkRcGt 1 objA0.hdr.rc := hext0.2 a objA objA0 1 hA hA0 hgt1A
+  refine ⟨Or.inr (Or.inr (Or.inl ⟨objA0, hA0, hgt1A0⟩)), fun H' _ _ hst H1 _ _ hext1 => ?_⟩
+  have hB' : ∃ objB', H' b = some objB' ∧ lkRcGt 1 objB'.hdr.rc := by
+    by_cases heq : a = b
+    · subst heq
+      obtain ⟨objA2, hA2, hgt2A⟩ := hab rfl
+      rw [hA] at hA2; cases hA2
+      have hgt2A0 : lkRcGt 2 objA0.hdr.rc := hext0.2 a objA objA0 2 hA hA0 hgt2A
+      obtain ⟨_, objA', hA', hgt1'⟩ := hst.2.2.2 objA0 hA0 hgt1A0
+      exact ⟨objA', hA', hgt1' hgt2A0⟩
+    · obtain ⟨objB, hB, hgt1B⟩ := hb
+      obtain ⟨objB0, hB0, _⟩ := hext0.1 b objB trivial hB
+      have hgt1B0 : lkRcGt 1 objB0.hdr.rc := hext0.2 b objB objB0 1 hB hB0 hgt1B
+      obtain ⟨hother, _⟩ := hst.2.2.2 objA0 hA0 hgt1A0
+      exact ⟨objB0, hother b objB0 (Ne.symm heq) hB0, hgt1B0⟩
+  obtain ⟨objB', hB', hgt1B'⟩ := hB'
+  obtain ⟨objB1, hB1, _⟩ := hext1.1 b objB' trivial hB'
+  exact ⟨Or.inr (Or.inr (Or.inl ⟨objB1, hB1, hext1.2 b objB' objB1 1 hB' hB1 hgt1B'⟩)),
+    fun _ _ _ _ => trivial⟩
+
+/-- Concrete borrowing heap step on live-closed footprint `S`:
+preserves `LkHeapLeOn S H H'` AND preserves drop-safety of any caller-owned handle list `hs`
+living inside `S`. -/
+@[expose] def BorrowStepH (S : BitVec 64 → Prop) (H H' : LkHeapMap) : Prop :=
+  LkHeapLeOn S H H' ∧
+  ∀ (S0 : BitVec 64 → Prop) (hs : List (BitVec 64)),
+    LiveFootprint H S0 → (∀ p, S0 p → S p) → (∀ x ∈ hs, S x) →
+    LkHandlesSafe H S0 hs → LkHandlesSafe H' S0 hs
+
+theorem borrowStepH_refl (S : BitVec 64 → Prop) (H : LkHeapMap) : BorrowStepH S H H :=
+  ⟨LkHeapLeOn.refl S H, fun _ _ _ _ _ h => h⟩
+
+theorem borrowStepH_of_heapExt {S : BitVec 64 → Prop} {H H' : LkHeapMap}
+    (hext : LkHeapExt H H') : BorrowStepH S H H' :=
+  ⟨hext.1.to_on, fun _ _ _ _ _ h => lkHandlesSafe_mono_ext hext h⟩
+
+/-- Concrete fresh-owned return contract: transitioning `H → H'` returning freshly owned handle
+`r` satisfies `BorrowStepH S H H'`, makes `r` drop-safe relative to `S`, AND inserts `r` at ANY
+position `hs1 ++ r :: hs2` in any caller-owned handle list living inside `S`. -/
+@[expose] def FreshOwnedH (H H' : LkHeapMap) (S : BitVec 64 → Prop) (r : BitVec 64) : Prop :=
+  BorrowStepH S H H' ∧
+  LkDecDropSafe H' S r ∧
+  (∀ (S0 : BitVec 64 → Prop) (hs1 hs2 : List (BitVec 64)),
+    LiveFootprint H S0 → (∀ p, S0 p → S p) →
+    (∀ x ∈ hs1 ++ hs2, S x) →
+    LkHandlesSafe H S0 (hs1 ++ hs2) →
+    LkHandlesSafe H' S0 (hs1 ++ r :: hs2))
+
+/-! ## 7. Concrete Heap-Indexed `LkLiveHeapInv` → Compiled-Spec Delta Layer -/
+
+/-- Minimal concrete heap-indexed `LkLiveHeapInv` contract linking `invH H Δ lps k m` directly to
+`UnivHeapDen.LkLiveHeapInv rt H m`, `LkHeapMpzWf H`, `LkHeapLevelSizeWf H`, `LkHeapNoDanglingH H`,
+and the separated `tc -> st -> (rt, pool, envP)` header cells (ZERO static pre-heap `H0`!). -/
+structure TcLiveHeapBackedH (rt pool st tc : BitVec 64)
+    (invH : LkHeapMap → VLCtx → List LkName → Nat → Mem 64 → Prop) : Prop where
+  inv_live : ∀ {H Δ lps k m}, invH H Δ lps k m →
+    LkLiveHeapInv rt H m ∧ LkHeapMpzWf H ∧ LkHeapLevelSizeWf H ∧ LkHeapNoDanglingH H ∧
+    ∃ (envP : BitVec 64) (R : Mem 64 → Prop),
+      (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
+        cell64 (st + 16#64) envP ⋆ R) m
+
+/-- Direct `SingleFile/UnivHeapDen.lean` (`LkConcreteHeapDen` / `LkLiveHeapInvCore`) constructor
+for `TcLiveHeapBackedH`! -/
+theorem tcLiveHeapBackedH_of_concreteHeapCore {rt pool st tc : BitVec 64}
+    {invH : LkHeapMap → VLCtx → List LkName → Nat → Mem 64 → Prop}
+    (hinv : ∀ {H Δ lps k m}, invH H Δ lps k m →
+      LkHeapMpzWf H ∧ LkHeapLevelSizeWf H ∧ LkHeapNoDanglingH H ∧
+      ∃ (envP : BitVec 64) (R : Mem 64 → Prop),
+        ((lkConcreteHeapDen rt).heapCore H ⋆ cell64 tc st ⋆ cell64 st rt ⋆
+          cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envP ⋆ R) m) :
+    TcLiveHeapBackedH rt pool st tc invH where
+  inv_live := fun hm => by
+    obtain ⟨hmpz, hlsz, hnd, envP, R, hsep⟩ := hinv hm
+    have hlive : LkLiveHeapInv rt _ _ :=
+      (lkConcreteHeapDen rt).heapInv_of_core
+        (F := cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
+          cell64 (st + 16#64) envP ⋆ R)
+        (by fperm hsep)
+    exact ⟨hlive, hmpz, hlsz, hnd, envP, (lkConcreteHeapDen rt).heapCore _ ⋆ R, by fperm hsep⟩
+
+/-- Real compiled lower-layer specs satisfied by `Γext` over heap-indexed `invH`, with ALL
+audit preconditions enforced (`envFind_ok` pinned `envP ≠ 0`, `psetContains_fail_ok` live `a, b`
+and pinned `rt, pool, st`, `levEqv_ok` pinned `pool` and `lkLevelSize < 2^60`). -/
+structure TcLiveDeltaExternsH (rt pool st tc : BitVec 64)
+    (invH : LkHeapMap → VLCtx → List LkName → Nat → Mem 64 → Prop)
+    (SLevEqv : Spec [i64, i64, i64, i64] [i32])
+    (SFind : Spec [i64, i64, i64, i64] [i64]) (Γext : Env) : Prop where
+  ctorGet_spec : Γext.Has "lk_ctor_get" lkCtorGetSpec
+  tag_spec : Γext.Has "lk_obj_tag" lkObjTagSpec
+  nameEq_spec : Γext.Has "lk_name_eq" Env.ProofsUpstreamBase.lkNameEqSpec
+  natBeq_spec : Γext.Has "lk_nat_beq" Env.ProofsUpstreamBase.lkNatBeqRoSpec
+  getAppFn_spec : Γext.Has "lk_expr_get_app_fn" lkExprGetAppFnSpec
+  cinfoName_spec : Γext.Has "lk_cinfo_name" (lkCinfoCValFieldSpec 0)
+  cinfoHints_spec : Γext.Has "lk_cinfo_hints" lkCinfoHintsSpec
+  rhCompare_spec : Γext.Has "lk_rh_compare" lkRhCompareSpec
+  rhIsRegular_spec : Γext.Has "lk_rh_is_regular" (lkRhIsTagSpec 2#32)
+  levelListEquiv_spec : Γext.Has "lk_tc_level_list_equiv" (lkTcLevelListEquivSpec SLevEqv)
+  isDelta_spec : Γext.Has "lk_tc_is_delta" (lkTcIsDeltaSpec SFind)
+  levEqv_ok : ∀ H Δ lps k q1 q2 u1 u2 m (Q' : Post [i32]),
+    invH H Δ lps k m →
+    (∃ R, (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ R) m) →
+    LiveLevelIn H q1 u1 → LiveLevelIn H q2 u2 →
+    lkLevelSize u1 < 2 ^ 60 → lkLevelSize u2 < 2 ^ 60 →
+    (∀ r H' m', LkHeapExt H H' → invH H' Δ lps k m' →
+      (r ≠ 2#32 → r ≠ 0#32 → ∀ v1 v2,
+        lkLevelToVLevel lps u1 = some v1 → lkLevelToVLevel lps u2 = some v2 → v1.Equiv v2) →
+      Q' (r, ()) m') →
+    lkCps SLevEqv (rt, pool, q1, q2, ()) Q' m
+  setErr_cps_spec : ∀ H Δ lps k m (Q' : Post []), invH H Δ lps k m →
+    (∀ H' m', LkHeapExt H H' → invH H' Δ lps k m' → Q' () m') →
+    lkCps lkTcSetErrSpec (tc, 15#32, 0#64, 0#64, 0#64, ()) Q' m
+  envFind_ok : ∀ H Δ lps k envP nmP nm m (Q' : Post [i64]),
+    invH H Δ lps k m →
+    (∃ R, (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
+      cell64 (st + 16#64) envP ⋆ R) m) →
+    envP ≠ 0#64 → LiveNameIn H nmP nm →
+    (∀ ci H' m', LkHeapExt H H' → invH H' Δ lps k m' →
+      (ci ≠ 0#64 → ∃ ciV, LiveCInfoIn H' ci ciV ∧ ciV.name = nm) →
+      Q' (ci, ()) m') →
+    lkCps SFind (rt, pool, envP, nmP, ()) Q' m
+  psetContains_fail_ok : ∀ H Δ lps k a b aE bE m (Q : Post [i32]),
+    invH H Δ lps k m →
+    (∃ R, (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ R) m) →
+    LiveExprIn H a aE → LiveExprIn H b bE →
+    (∀ r H' m', LkHeapExt H H' → invH H' Δ lps k m' → Q (r, ()) m') →
+    Γext "lk_expr_pset_contains" t5 [i32] (rt, pool, st + 184#64, a, b, ()) m Q
+      (fun _ _ _ _ => False)
+
+/-- Heap-indexed concrete delta lower-layer extern bundle (all 15 delta-specific externs,
+advancing `LkHeapExt H H'` and directly discharged from `TcLiveHeapBackedH` +
+`TcLiveDeltaExternsH`!). -/
+structure TcDeltaLowerOpsH (rt pool st tc : BitVec 64)
+    (invH : LkHeapMap → VLCtx → List LkName → Nat → Mem 64 → Prop) (Γext : Env) : Prop where
+  inv_wf : ∀ {H Δ lps k m}, invH H Δ lps k m → LkHeapWf H
+  inv_noDangling : ∀ {H Δ lps k m}, invH H Δ lps k m → LkHeapNoDanglingH H
+  inv_ptrs : ∀ {H Δ lps k m}, invH H Δ lps k m →
+    ∃ envP R, (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
+      cell64 (st + 16#64) envP ⋆ R) m
+  ctorGet_const0 : ∀ H Δ lps k o nm ls m (Q : Post t1), invH H Δ lps k m →
+    LiveExprIn H o (.const nm ls) →
+    (∀ v, LiveNameIn H v nm → Q (v, ()) m) →
+    Γext "lk_ctor_get" [i64, i32] t1 (o, 0#32, ()) m Q (fun _ _ _ _ => False)
+  ctorGet_const1 : ∀ H Δ lps k o nm ls m (Q : Post t1), invH H Δ lps k m →
+    LiveExprIn H o (.const nm ls) →
+    (∀ v, LiveLevelsIn H v ls → Q (v, ()) m) →
+    Γext "lk_ctor_get" [i64, i32] t1 (o, 1#32, ()) m Q (fun _ _ _ _ => False)
+  ctorGet_fvar0 : ∀ H Δ lps k o id m (Q : Post t1), invH H Δ lps k m →
+    LiveExprIn H o (.fvar id) →
+    (∀ v, LiveNameIn H v id → Q (v, ()) m) →
+    Γext "lk_ctor_get" [i64, i32] t1 (o, 0#32, ()) m Q (fun _ _ _ _ => False)
+  ctorGet_proj0 : ∀ H Δ lps k o sn i e m (Q : Post t1), invH H Δ lps k m →
+    LiveExprIn H o (.proj sn i e) →
+    (∀ v, LiveNameIn H v sn → Q (v, ()) m) →
+    Γext "lk_ctor_get" [i64, i32] t1 (o, 0#32, ()) m Q (fun _ _ _ _ => False)
+  ctorGet_proj1 : ∀ H Δ lps k o sn i e m (Q : Post t1), invH H Δ lps k m →
+    LiveExprIn H o (.proj sn i e) →
+    (∀ v, LiveNatIn H v i → Q (v, ()) m) →
+    Γext "lk_ctor_get" [i64, i32] t1 (o, 1#32, ()) m Q (fun _ _ _ _ => False)
+  ctorGet_proj2 : ∀ H Δ lps k o sn i e m (Q : Post t1), invH H Δ lps k m →
+    LiveExprIn H o (.proj sn i e) →
+    (∀ v, LiveExprIn H v e → Q (v, ()) m) →
+    Γext "lk_ctor_get" [i64, i32] t1 (o, 2#32, ()) m Q (fun _ _ _ _ => False)
+  tag_expr_ok : ∀ H Δ lps k e eE m (Q : Post [i32]), invH H Δ lps k m →
+    LiveExprIn H e eE → Q (BitVec.ofNat 32 (lkExprTag eE), ()) m →
+    Γext "lk_obj_tag" t1 [i32] (e, ()) m Q (fun _ _ _ _ => False)
+  nameEq_ok : ∀ H Δ lps k pool' a b n1 n2 m (Q : Post [i32]), invH H Δ lps k m →
+    LiveNameIn H a n1 → LiveNameIn H b n2 →
+    (∀ r, (r ≠ 0#32 → n1 = n2) → Q (r, ()) m) →
+    Γext "lk_name_eq" t3 [i32] (pool', a, b, ()) m Q (fun _ _ _ _ => False)
+  natBeq_ok : ∀ H Δ lps k pool' a b i1 i2 m (Q : Post t1), invH H Δ lps k m →
+    LiveNatIn H a i1 → LiveNatIn H b i2 →
+    (∀ r, (r ≠ 0#64 → i1 = i2) → Q (r, ()) m) →
+    Γext "lk_nat_beq" t3 t1 (pool', a, b, ()) m Q (fun _ _ _ _ => False)
+  levelListEquiv_ok : ∀ H Δ lps k tl sl l1 l2 m (Q : Post [i32]), invH H Δ lps k m →
+    LiveLevelsIn H tl l1 → LiveLevelsIn H sl l2 →
+    (∀ r H' m', LkHeapExt H H' → invH H' Δ lps k m' →
+      (r = 1#32 → ∀ us1 us2, lkLevelsToVLevels lps l1 = some us1 →
+        lkLevelsToVLevels lps l2 = some us2 → VLevel.ListEquiv us1 us2) →
+      Q (r, ()) m') →
+    Γext "lk_tc_level_list_equiv" t3 [i32] (tc, tl, sl, ()) m Q (fun _ _ _ _ => False)
+  getAppFn_ok : ∀ H Δ lps k e eE m (Q : Post t1), invH H Δ lps k m →
+    LiveExprIn H e eE →
+    (∀ f, LiveExprIn H f (lkExprAppDecomp eE).1 → Q (f, ()) m) →
+    Γext "lk_expr_get_app_fn" t1 t1 (e, ()) m Q (fun _ _ _ _ => False)
+  isDelta_ok : ∀ H Δ lps k e eE m (Q : Post t1), invH H Δ lps k m → LiveExprIn H e eE →
+    (∀ ci H' m', LkHeapExt H H' → invH H' Δ lps k m' →
+      (ci ≠ 0#64 → ∃ (ciV : LkConstInfo) (nm : LkName) (ls : List LkLevel) (args : List LkExpr),
+        LiveCInfoIn H' ci ciV ∧ eE = args.foldl .app (.const nm ls) ∧ ciV.name = nm) →
+      Q (ci, ()) m') →
+    Γext "lk_tc_is_delta" t2 t1 (tc, e, ()) m Q (fun _ _ _ _ => False)
+  cinfoName_ok : ∀ H Δ lps k ci ciV m (Q : Post t1), invH H Δ lps k m → LiveCInfoIn H ci ciV →
+    (∀ nm, LiveNameIn H nm ciV.name → Q (nm, ()) m) →
+    Γext "lk_cinfo_name" t1 t1 (ci, ()) m Q (fun _ _ _ _ => False)
+  cinfoHints_ok : ∀ H Δ lps k ci ciV m (Q : Post t1), invH H Δ lps k m → LiveCInfoIn H ci ciV →
+    (∀ hp, (∃ rh, LiveRhIn H hp rh) → Q (hp, ()) m) →
+    Γext "lk_cinfo_hints" t1 t1 (ci, ()) m Q (fun _ _ _ _ => False)
+  rhCompare_ok : ∀ H Δ lps k h1 h2 rh1 rh2 m (Q : Post [i32]), invH H Δ lps k m →
+    LiveRhIn H h1 rh1 → LiveRhIn H h2 rh2 →
+    (∀ r, Q (r, ()) m) →
+    Γext "lk_rh_compare" t2 [i32] (h1, h2, ()) m Q (fun _ _ _ _ => False)
+  rhIsRegular_ok : ∀ H Δ lps k h rh m (Q : Post [i32]), invH H Δ lps k m → LiveRhIn H h rh →
+    (∀ r, Q (r, ()) m) →
+    Γext "lk_rh_is_regular" t1 [i32] (h, ()) m Q (fun _ _ _ _ => False)
+  psetContains_fail_ok : ∀ H Δ lps k a b aE bE m (Q : Post [i32]), invH H Δ lps k m →
+    (∃ R, (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ R) m) →
+    LiveExprIn H a aE → LiveExprIn H b bE →
+    (∀ r H' m', LkHeapExt H H' → invH H' Δ lps k m' → Q (r, ()) m') →
+    Γext "lk_expr_pset_contains" t5 [i32] (rt, pool, st + 184#64, a, b, ()) m Q
+      (fun _ _ _ _ => False)
+
+/-- **Heap-Indexed Concrete `LkLiveHeapInv` Discharge of `TcDeltaLowerOpsH`**:
+walks ALL 15 real compiled specs backed directly by heap-indexed `invH H Δ lps k m`! -/
+theorem tcDeltaLowerOpsH_of_liveHeap {rt pool st tc : BitVec 64}
+    {invH : LkHeapMap → VLCtx → List LkName → Nat → Mem 64 → Prop}
+    {SLevEqv SFind} {Γext : Env}
+    (hb : TcLiveHeapBackedH rt pool st tc invH)
+    (he : TcLiveDeltaExternsH rt pool st tc invH SLevEqv SFind Γext) :
+    TcDeltaLowerOpsH rt pool st tc invH Γext where
+  inv_wf := fun hm => lkLiveHeapInv_wf (hb.inv_live hm).1
+  inv_noDangling := fun hm => (hb.inv_live hm).2.2.2.1
+  inv_ptrs := fun hm => (hb.inv_live hm).2.2.2.2
+  ctorGet_const0 := fun _ _ _ _ _ _ _ _ _ hm hd hQ =>
+    he.ctorGet_spec _ _ _ _ (liveExprIn_const_ctorGet0 (hb.inv_live hm).1 hd hQ)
+  ctorGet_const1 := fun _ _ _ _ _ _ _ _ _ hm hd hQ =>
+    he.ctorGet_spec _ _ _ _ (liveExprIn_const_ctorGet1 (hb.inv_live hm).1 hd hQ)
+  ctorGet_fvar0 := fun _ _ _ _ _ _ _ _ hm hd hQ =>
+    he.ctorGet_spec _ _ _ _ (liveExprIn_fvar_ctorGet0 (hb.inv_live hm).1 hd hQ)
+  ctorGet_proj0 := fun _ _ _ _ _ _ _ _ _ _ hm hd hQ =>
+    he.ctorGet_spec _ _ _ _ (liveExprIn_proj_ctorGet0 (hb.inv_live hm).1 hd hQ)
+  ctorGet_proj1 := fun _ _ _ _ _ _ _ _ _ _ hm hd hQ =>
+    he.ctorGet_spec _ _ _ _ (liveExprIn_proj_ctorGet1 (hb.inv_live hm).1 hd hQ)
+  ctorGet_proj2 := fun _ _ _ _ _ _ _ _ _ _ hm hd hQ =>
+    he.ctorGet_spec _ _ _ _ (liveExprIn_proj_ctorGet2 (hb.inv_live hm).1 hd hQ)
+  tag_expr_ok := fun _ _ _ _ _ _ _ _ hm hd hQ =>
+    he.tag_spec _ _ _ _ (liveExprIn_lkObjTagSpec (hb.inv_live hm).1 hd hQ)
+  nameEq_ok := fun _ _ _ _ _ _ _ n1 n2 _ _ hm h1 h2 hQ => by
+    obtain ⟨hlive, hmpz, _⟩ := hb.inv_live hm
+    apply he.nameEq_spec
+    exact liveNameIn_lkNameEqSpec hlive hmpz h1 h2 (hQ _ fun hr => by
+      by_cases heq : n1 = n2
+      · exact heq
+      · rw [ite_eq_right heq] at hr; exact (hr rfl).elim)
+  natBeq_ok := fun _ _ _ _ _ _ _ i1 i2 _ _ hm h1 h2 hQ => by
+    obtain ⟨hlive, hmpz, _⟩ := hb.inv_live hm
+    apply he.natBeq_spec
+    exact liveNatIn_lkNatBeqRoSpec hlive hmpz h1 h2 (hQ _ fun hr => by
+      by_cases heq : i1 = i2
+      · exact heq
+      · rw [ite_eq_right heq] at hr; exact (hr rfl).elim)
+  levelListEquiv_ok := fun H Δ lps k tl sl l1 l2 m Q hm h1 h2 hQ => by
+    obtain ⟨_, _, hlsz, _⟩ := hb.inv_live hm
+    apply he.levelListEquiv_spec
+    exact liveLevelsIn_lkTcLevelListEquivSpec (rt := rt) (tc := tc) (st := st) (pool := pool)
+      (invM := fun H0 m0 => invH H0 Δ lps k m0) (lps := lps) hm
+      (fun _ _ hm0 => (hb.inv_live hm0).1)
+      (fun _ _ hm0 =>
+        let ⟨_, _, _, _, envP0, R0, hp0⟩ := hb.inv_live hm0
+        ⟨cell64 (st + 16#64) envP0 ⋆ R0, by fperm hp0⟩)
+      h1 h2 (liveLevelsIn_size_lt hlsz h1) (liveLevelsIn_size_lt hlsz h2)
+      (fun q1 q2 u1 u2 H0 m0 Q' hm0 _ hp0 hq1 hq2 hsu1 hsu2 hQ' =>
+        he.levEqv_ok H0 Δ lps k q1 q2 u1 u2 m0 Q' hm0 hp0 hq1 hq2 hsu1 hsu2 hQ')
+      (fun H0 m0 Q' hm0 hQ' => he.setErr_cps_spec H0 Δ lps k m0 Q' hm0 hQ') hQ
+  getAppFn_ok := fun _ _ _ _ _ _ _ _ hm hd hQ =>
+    he.getAppFn_spec _ _ _ _ (liveExprIn_lkExprGetAppFnSpec (hb.inv_live hm).1 hd hQ)
+  isDelta_ok := fun H Δ lps k e eE m Q hm hd hQ => by
+    obtain ⟨_, _, _, _, envP, R, hptrs⟩ := hb.inv_live hm
+    apply he.isDelta_spec
+    exact liveExprIn_lkTcIsDeltaSpec (rt := rt) (tc := tc) (st := st) (pool := pool) (envP := envP)
+      (invM := fun H0 m0 => invH H0 Δ lps k m0) (R := R) hm
+      (fun _ _ hm0 => (hb.inv_live hm0).1) hptrs hd
+      (fun nmP nm H0 m0 Q' hm0 _ hp0 henv hnm hQ' =>
+        he.envFind_ok H0 Δ lps k envP nmP nm m0 Q' hm0 hp0 henv hnm hQ') hQ
+  cinfoName_ok := fun _ _ _ _ _ _ _ _ hm hci hQ =>
+    he.cinfoName_spec _ _ _ _ (liveCInfoIn_lkCinfoNameSpec (hb.inv_live hm).1 hci hQ)
+  cinfoHints_ok := fun _ _ _ _ _ _ _ _ hm hci hQ =>
+    he.cinfoHints_spec _ _ _ _
+      (liveCInfoIn_lkCinfoHintsSpec (hb.inv_live hm).1 hci fun hp rh hrh _ => hQ hp ⟨rh, hrh⟩)
+  rhCompare_ok := fun _ _ _ _ _ _ _ _ _ _ hm hr1 hr2 hQ =>
+    he.rhCompare_spec _ _ _ _
+      (lkRhValAt_lkRhCompareSpec (liveRh_lkRhValAt (hb.inv_live hm).1 hr1)
+        (liveRh_lkRhValAt (hb.inv_live hm).1 hr2) (hQ _))
+  rhIsRegular_ok := fun _ _ _ _ _ _ _ _ hm hr hQ =>
+    he.rhIsRegular_spec _ _ _ _
+      (lkRhValAt_lkRhIsRegularSpec (liveRh_lkRhValAt (hb.inv_live hm).1 hr) hQ)
+  psetContains_fail_ok := fun H Δ lps k a b aE bE m Q hm hp ha hb' hQ =>
+    he.psetContains_fail_ok H Δ lps k a b aE bE m Q hm hp ha hb' hQ
+
+/-! ## 8. Non-Vacuity Fresh-Allocation Composition Sanity Checks (`H.insert r eo`) -/
+
+private theorem heapReach_bvar_only {H : LkHeapMap} {r : BitVec 64} {eo : LkHeapObj}
+    (hR : H r = some eo) (hpay : eo.pay = .ctor [1#64] (scalarToBytes i64 (LkExpr.bvar 0).data)) :
+    ∀ {q}, HeapReach H (fun p => p = r) q → q = r ∨ q = 1#64 := by
+  intro q hq
+  induction hq with
+  | root hr => exact Or.inl hr
+  | @step p1 p2 _ hedge ih =>
+    rcases ih with rfl | rfl
+    · rcases hedge with ⟨_, objs, _, hc, hmem⟩ | ⟨_, ha, _⟩
+      · rcases hc with ⟨_, _, ⟨op, hp, _, _, hpay'⟩ | ⟨_, hp, _⟩⟩
+        · rw [hR] at hp; cases hp; rw [hpay] at hpay'; cases hpay'
+          simp only [List.mem_singleton] at hmem; exact Or.inr hmem
+        · cases hp
+      · rcases ha with ⟨_, _, ⟨op, _, hp, _, hpay'⟩ | ⟨_, _, _, hp, _⟩⟩
+        · rw [hR] at hp; cases hp; rw [hpay] at hpay'; cases hpay'
+        · cases hp
+    · rcases hedge with ⟨_, _, _, ⟨_, hns, _⟩, _⟩ | ⟨_, ⟨_, hns, _⟩, _⟩
+      · exact absurd hns (by decide)
+      · exact absurd hns (by decide)
+
+private theorem fresh_bvar_insert_handles {r : BitVec 64} {eo : LkHeapObj}
+    (hr0 : r ≠ 0#64) (hrns : isTaggedScalar r = false)
+    (hpay : eo.pay = .ctor [1#64] (scalarToBytes i64 (LkExpr.bvar 0).data))
+    {S0 : BitVec 64 → Prop} :
+    ∀ (hs1 hs2 : List (BitVec 64)) {H0 Hcur : LkHeapMap},
+      LkHeapWf H0 → LkHeapNoDanglingH H0 → H0 r = none →
+      LkHeapExt H0 Hcur →
+      (∃ eo', Hcur r = some eo' ∧ eo'.pay = eo.pay) →
+      LiveFootprint H0 S0 →
+      (∀ x ∈ hs1 ++ hs2, LkLiveObjAtH H0 x) →
+      LkHandlesSafe H0 S0 (hs1 ++ hs2) →
+      LkHandlesSafe Hcur S0 (hs1 ++ r :: hs2)
+  | [], hs2, H0, Hcur, hwf0, hnd0, hfresh, hextCur, ⟨eo', hCurR, hpay'⟩, hfp0, hhsLive, hhs => by
+    intro H' hwf' hnd' hext'
+    have hext0' : LkHeapExt H0 H' := LkHeapExt.trans hextCur hext'
+    obtain ⟨eo'', hR', hpay'', _⟩ := hext'.1 r eo' trivial hCurR
+    have hpayR : eo''.pay = .ctor [1#64] (scalarToBytes i64 (LkExpr.bvar 0).data) :=
+      hpay''.trans (hpay'.trans hpay)
+    have hR0 : ∀ p, (S0 p ∨ ∃ x ∈ hs2, p = x) → LkLiveObjAtH H0 p := fun p hp =>
+      hp.elim (hfp0.2 p) fun ⟨x, hx, hpx⟩ => hpx ▸ hhsLive x hx
+    refine ⟨Or.inr (Or.inr (Or.inr ⟨⟨eo'', hR'⟩, fun q obj hrq hSq hq' => ?_⟩)),
+      fun H'' _ _ hst => ?_⟩
+    · rcases heapReach_bvar_only hR' hpayR hrq with hqr | hq1
+      · subst hqr
+        have hr0' : HeapReach H0 (fun p => S0 p ∨ ∃ x ∈ hs2, p = x) q :=
+          heapReach_back_of_leOn hnd0 hR0 hext0'.1.to_on hSq
+        rcases heapReach_noDangling hnd0 hR0 hr0' with h0 | hsc | ⟨o0, ho0⟩
+        · exact (hr0 h0).elim
+        · rw [hrns] at hsc; cases hsc
+        · rw [hfresh] at ho0; cases ho0
+      · subst hq1; exact absurd (hwf' 1#64 obj hq').2 (by decide)
+    · have hext0'' : LkHeapExt H0 H'' := by
+        refine ⟨fun p o _ ho => ?_, fun p o o'' n ho ho'' hrc => ?_⟩
+        · obtain ⟨o', ho', hp1, ht1, hoth1, hcs1⟩ := hext0'.1 p o trivial ho
+          have hnr : ¬ HeapReach H' (fun q => q = r) p := fun hrp => by
+            rcases heapReach_bvar_only hR' hpayR hrp with hpr | hp1'
+            · subst hpr; rw [hfresh] at ho; cases ho
+            · subst hp1'; exact absurd (hwf0 1#64 o ho).2 (by decide)
+          exact ⟨o', hst.2.2.1 p o' ho' hnr, hp1, ht1, hoth1, hcs1⟩
+        · obtain ⟨o', ho', _⟩ := hext0'.1 p o trivial ho
+          have hnr : ¬ HeapReach H' (fun q => q = r) p := fun hrp => by
+            rcases heapReach_bvar_only hR' hpayR hrp with hpr | hp1'
+            · subst hpr; rw [hfresh] at ho; cases ho
+            · subst hp1'; exact absurd (hwf0 1#64 o ho).2 (by decide)
+          have heq := hst.2.2.1 p o' ho' hnr
+          rw [heq] at ho''; cases ho''
+          exact hext0'.2 p o o'' n ho ho' hrc
+      exact lkHandlesSafe_mono_ext hext0'' hhs
+  | a :: hs1, hs2, H0, Hcur, hwf0, hnd0, hfresh, hextCur,
+      ⟨eo', hCurR, hpay'⟩, hfp0, hhsLive, hhs => by
+    intro H' hwf' hnd' hext'
+    have hext0' : LkHeapExt H0 H' := LkHeapExt.trans hextCur hext'
+    obtain ⟨eo'', hR', hpay'', _⟩ := hext'.1 r eo' trivial hCurR
+    have hpayR : eo''.pay = .ctor [1#64] (scalarToBytes i64 (LkExpr.bvar 0).data) :=
+      hpay''.trans (hpay'.trans hpay)
+    let Hclean : LkHeapMap := fun p => match H0 p with | none => none | some _ => H' p
+    have hwfC : LkHeapWf Hclean := fun p o hp => by
+      dsimp only [Hclean] at hp
+      cases h0 : H0 p with
+      | none => rw [h0] at hp; cases hp
+      | some _ => rw [h0] at hp; exact hwf' p o hp
+    have hndC : LkHeapNoDanglingH Hclean := fun q o hq c hc => by
+      dsimp only [Hclean] at hq
+      cases h0 : H0 q with
+      | none => rw [h0] at hq; cases hq
+      | some o0 =>
+        rw [h0] at hq
+        obtain ⟨o', hq', hp', _⟩ := hext0'.1 q o0 trivial h0
+        rw [hq'] at hq; cases hq; rw [hp'] at hc
+        rcases hnd0 q o0 h0 c hc with rfl | hsc | ⟨oc, hoc⟩
+        · exact Or.inl rfl
+        · exact Or.inr (Or.inl hsc)
+        · obtain ⟨oc', hoc', _⟩ := hext0'.1 c oc trivial hoc
+          exact Or.inr (Or.inr ⟨oc', by dsimp only [Hclean]; rw [hoc]; exact hoc'⟩)
+    have hext0C : LkHeapExt H0 Hclean := by
+      refine ⟨fun p o _ ho => ?_, fun p o o' n ho ho' hrc => ?_⟩
+      · obtain ⟨o', hp', rest⟩ := hext0'.1 p o trivial ho
+        exact ⟨o', by dsimp only [Hclean]; rw [ho]; exact hp', rest⟩
+      · dsimp only [Hclean] at ho'; rw [ho] at ho'; exact hext0'.2 p o o' n ho ho' hrc
+    have hextC' : LkHeapExt Hclean H' := by
+      refine ⟨fun p o _ ho => ?_, fun p o o' n ho ho' hrc => ?_⟩
+      · dsimp only [Hclean] at ho
+        cases h0 : H0 p with
+        | none => rw [h0] at ho; cases ho
+        | some _ => rw [h0] at ho; dsimp only at ho; exact ⟨o, ho, rfl, rfl, rfl, rfl⟩
+      · dsimp only [Hclean] at ho
+        cases h0 : H0 p with
+        | none => rw [h0] at ho; cases ho
+        | some _ => rw [h0] at ho; dsimp only at ho; rw [ho] at ho'; cases ho'; exact hrc
+    have h0step := hhs Hclean hwfC hndC hext0C
+    have haLive0 : LkLiveObjAtH H0 a := hhsLive a List.mem_cons_self
+    have hRestLive0 : ∀ x ∈ hs1 ++ hs2, LkLiveObjAtH H0 x := fun x hx =>
+      hhsLive x (List.mem_cons_of_mem a hx)
+    have hRRest0 : ∀ p, (S0 p ∨ ∃ x ∈ hs1 ++ hs2, p = x) → LkLiveObjAtH H0 p := fun p hp =>
+      hp.elim (hfp0.2 p) fun ⟨x, hx, hpx⟩ => hpx ▸ hRestLive0 x hx
+    have hRa0 : ∀ p, p = a → LkLiveObjAtH H0 p := fun _ hpa => hpa ▸ haLive0
+    have hDropA :
+        LkDecDropSafe H' (HeapReach H' (fun p => S0 p ∨ ∃ x ∈ hs1 ++ r :: hs2, p = x)) a := by
+      rcases h0step.1 with rfl | hsc | ⟨oA, hA, hgtA⟩ | ⟨⟨oA, hA⟩, hall⟩
+      · exact Or.inl rfl
+      · exact Or.inr (Or.inl hsc)
+      · obtain ⟨oA', hA', _⟩ := hextC'.1 a oA trivial hA
+        exact Or.inr (Or.inr (Or.inl ⟨oA', hA', hextC'.2 a oA oA' 1 hA hA' hgtA⟩))
+      · obtain ⟨oA', hA', _⟩ := hextC'.1 a oA trivial hA
+        refine Or.inr (Or.inr (Or.inr ⟨⟨oA', hA'⟩, fun q obj hrq hSq hq' => ?_⟩))
+        have hrq0 : HeapReach H0 (fun p => p = a) q :=
+          heapReach_back_of_leOn hnd0 hRa0 hext0'.1.to_on hrq
+        have hqLive0 : LkLiveObjAtH H0 q := heapReach_noDangling hnd0 hRa0 hrq0
+        have hqInC : ∃ oq, Hclean q = some oq ∧ oq = obj := by
+          rcases hqLive0 with rfl | hsc' | ⟨oq0, hq0⟩
+          · exact ((hwf' 0#64 obj hq').1 rfl).elim
+          · have := (hwf' q obj hq').2; rw [this] at hsc'; cases hsc'
+          · exact ⟨obj, by dsimp only [Hclean]; rw [hq0]; exact hq', rfl⟩
+        obtain ⟨oq, hqC, rfl⟩ := hqInC
+        have hqNeR : q ≠ r := fun heq => by
+          subst heq
+          rcases hqLive0 with h0 | hsc' | ⟨oq0, hq0⟩
+          · exact hr0 h0
+          · rw [hrns] at hsc'; cases hsc'
+          · rw [hfresh] at hq0; cases hq0
+        have hqNe1 : q ≠ 1#64 := fun heq => by
+          subst heq; exact absurd (hwf' 1#64 oq hq').2 (by decide)
+        -- Path `hSq` cannot start at `r` (since `HeapReach H' (· = r) q → q = r ∨ q = 1#64`)!
+        have hSqNoR : HeapReach H' (fun p => S0 p ∨ ∃ x ∈ hs1 ++ hs2, p = x) q := by
+          have haux : ∀ {z}, HeapReach H' (fun p => S0 p ∨ ∃ x ∈ hs1 ++ r :: hs2, p = x) z →
+              HeapReach H' (fun p => S0 p ∨ ∃ x ∈ hs1 ++ hs2, p = x) z ∨
+              HeapReach H' (fun p => p = r) z := fun hz => by
+            induction hz with
+            | root hrt =>
+              rcases hrt with h | ⟨x, hx, hpx⟩
+              · exact Or.inl (TwoZoneReach.root (Or.inl h))
+              · subst hpx
+                rcases List.mem_append.mp hx with hx1 | hx2
+                · exact Or.inl (TwoZoneReach.root
+                    (Or.inr ⟨_, List.mem_append_left _ hx1, rfl⟩))
+                · rcases List.mem_cons.mp hx2 with hxr | hx2'
+                  · subst hxr; exact Or.inr (TwoZoneReach.root rfl)
+                  · exact Or.inl (TwoZoneReach.root
+                      (Or.inr ⟨_, List.mem_append_right _ hx2', rfl⟩))
+            | step _ hedge ih =>
+              rcases ih with h1 | h2
+              · exact Or.inl (TwoZoneReach.step h1 hedge)
+              · exact Or.inr (TwoZoneReach.step h2 hedge)
+          rcases haux hSq with h1 | h2
+          · exact h1
+          · rcases heapReach_bvar_only hR' hpayR h2 with hqr | hq1
+            · exact (hqNeR hqr).elim
+            · exact (hqNe1 hq1).elim
+        have hSq0 : HeapReach H0 (fun p => S0 p ∨ ∃ x ∈ hs1 ++ hs2, p = x) q :=
+          heapReach_back_of_leOn hnd0 hRRest0 hext0'.1.to_on hSqNoR
+        have hSqC : HeapReach Hclean (fun p => S0 p ∨ ∃ x ∈ hs1 ++ hs2, p = x) q :=
+          heapReach_fwd_of_leOn hext0C.1.to_on (fun _ h => h) hSq0
+        have hrqC : HeapReach Hclean (fun p => p = a) q :=
+          heapReach_fwd_of_leOn hext0C.1.to_on (fun _ h => h) hrq0
+        exact hall q oq hrqC hSqC hqC
+    refine ⟨hDropA, fun H'' hwf'' hnd'' hst => ?_⟩
+    let H''clean : LkHeapMap := fun p => match H0 p with | none => none | some _ => H'' p
+    have hwf''C : LkHeapWf H''clean := fun p o hp => by
+      dsimp only [H''clean] at hp
+      cases h0 : H0 p with
+      | none => rw [h0] at hp; cases hp
+      | some _ => rw [h0] at hp; exact hwf'' p o hp
+    have hnd''C : LkHeapNoDanglingH H''clean := fun q o hq c hc => by
+      dsimp only [H''clean] at hq
+      cases h0 : H0 q with
+      | none => rw [h0] at hq; cases hq
+      | some o0 =>
+        rw [h0] at hq
+        have hqC : H'' q = some o := hq
+        have hpayEq : o.pay = o0.pay := by
+          obtain ⟨o', hq', hp', _⟩ := hext0'.1 q o0 trivial h0
+          exact (hst.2.1 q o' o hq' hqC).trans hp'
+        rw [hpayEq] at hc
+        rcases hnd0 q o0 h0 c hc with rfl | hsc | ⟨oc, hoc⟩
+        · exact Or.inl rfl
+        · exact Or.inr (Or.inl hsc)
+        · rcases hnd'' q o hq c (hpayEq.symm ▸ hc) with rfl | hsc | ⟨oc', hoc'⟩
+          · exact Or.inl rfl
+          · exact Or.inr (Or.inl hsc)
+          · exact Or.inr (Or.inr ⟨oc', by dsimp only [H''clean]; rw [hoc]; exact hoc'⟩)
+    have hstC : LkDecStep (HeapReach Hclean (fun p => S0 p ∨ ∃ x ∈ hs1 ++ hs2, p = x))
+        a Hclean H''clean := by
+      refine ⟨fun p o hSp hp => ?_, fun p o o' hp hp' => ?_,
+        fun p o hp hnr => ?_, fun oA hA hgt1 => ?_⟩
+      · dsimp only [Hclean] at hp
+        cases h0 : H0 p with
+        | none => rw [h0] at hp; cases hp
+        | some _ =>
+          rw [h0] at hp
+          have hSp' : HeapReach H' (fun q => S0 q ∨ ∃ x ∈ hs1 ++ r :: hs2, q = x) p :=
+            heapReach_fwd_of_leOn hextC'.1.to_on
+              (fun q hq => hq.elim Or.inl fun ⟨x, hx, hqx⟩ =>
+                Or.inr ⟨x, by
+                  rcases List.mem_append.mp hx with hx1 | hx2
+                  · exact List.mem_append_left _ hx1
+                  · exact List.mem_append_right _ (List.mem_cons_of_mem _ hx2), hqx⟩) hSp
+          obtain ⟨o', hp', rest⟩ := hst.1 p o hSp' hp
+          exact ⟨o', by dsimp only [H''clean]; rw [h0]; exact hp', rest⟩
+      · dsimp only [Hclean] at hp; dsimp only [H''clean] at hp'
+        cases h0 : H0 p with
+        | none => rw [h0] at hp; cases hp
+        | some _ => rw [h0] at hp hp'; exact hst.2.1 p o o' hp hp'
+      · dsimp only [Hclean] at hp
+        cases h0 : H0 p with
+        | none => rw [h0] at hp; cases hp
+        | some _ =>
+          rw [h0] at hp
+          have hnr' : ¬ HeapReach H' (fun q => q = a) p := fun hr' =>
+            hnr (heapReach_fwd_of_leOn hext0C.1.to_on (fun _ h => h)
+              (heapReach_back_of_leOn hnd0 hRa0 hext0'.1.to_on hr'))
+          dsimp only [H''clean]; rw [h0]; exact hst.2.2.1 p o hp hnr'
+      · dsimp only [Hclean] at hA
+        cases h0 : H0 a with
+        | none => rw [h0] at hA; cases hA
+        | some _ =>
+          rw [h0] at hA
+          obtain ⟨hother, oA', hA', hgt2⟩ := hst.2.2.2 oA hA hgt1
+          refine ⟨fun p o hne hp => ?_, oA', by dsimp only [H''clean]; rw [h0]; exact hA', hgt2⟩
+          dsimp only [Hclean] at hp
+          cases h0p : H0 p with
+          | none => rw [h0p] at hp; cases hp
+          | some _ => rw [h0p] at hp; dsimp only [H''clean]; rw [h0p]; exact hother p o hne hp
+    have hhs'' : LkHandlesSafe H''clean S0 (hs1 ++ hs2) := h0step.2 H''clean hwf''C hnd''C hstC
+    have hext'' : LkHeapExt H''clean H'' := by
+      refine ⟨fun p o _ ho => ?_, fun p o o' n ho ho' hrc => ?_⟩
+      · dsimp only [H''clean] at ho
+        cases h0 : H0 p with
+        | none => rw [h0] at ho; cases ho
+        | some _ => rw [h0] at ho; dsimp only at ho; exact ⟨o, ho, rfl, rfl, rfl, rfl⟩
+      · dsimp only [H''clean] at ho
+        cases h0 : H0 p with
+        | none => rw [h0] at ho; cases ho
+        | some _ => rw [h0] at ho; dsimp only at ho; rw [ho] at ho'; cases ho'; exact hrc
+    have hfresh'' : H''clean r = none := by dsimp only [H''clean]; rw [hfresh]
+    have hnrR : ¬ HeapReach H' (fun q => q = a) r := fun hr => by
+      have hr0' := heapReach_back_of_leOn hnd0 hRa0 hext0'.1.to_on hr
+      rcases heapReach_noDangling hnd0 hRa0 hr0' with h0 | hsc | ⟨o0, ho0⟩
+      · exact hr0 h0
+      · rw [hrns] at hsc; cases hsc
+      · rw [hfresh] at ho0; cases ho0
+    have hR'' : H'' r = some eo'' := hst.2.2.1 r eo'' hR' hnrR
+    have hle0''C :
+        LkHeapLeOn (HeapReach H0 (fun p => S0 p ∨ ∃ x ∈ hs1 ++ hs2, p = x)) H0 H''clean :=
+      LkHeapLeOn.trans hext0C.1.to_on
+        (LkHeapLeOn.anti
+          (fun _ hp => heapReach_fwd_of_leOn hext0C.1.to_on (fun _ h => h) hp) hstC.1)
+    have hfp0'' : LiveFootprint H''clean S0 :=
+      liveFootprint_mono_on hfp0
+        (LkHeapLeOn.anti (fun _ hp => TwoZoneReach.root (Or.inl hp)) hle0''C)
+    have hLive'' : ∀ x ∈ hs1 ++ hs2, LkLiveObjAtH H''clean x := fun x hx =>
+      lkLiveObjAtH_mono_on hle0''C (TwoZoneReach.root (Or.inr ⟨x, hx, rfl⟩)) (hRestLive0 x hx)
+    exact fresh_bvar_insert_handles hr0 hrns hpay hs1 hs2 hwf''C hnd''C hfresh'' hext''
+      ⟨eo'', hR'', hpay''.trans hpay'⟩ hfp0'' hLive'' hhs''
+
+/-- **Concrete Fresh-Allocation Realization of `FreshOwnedH`**:
+proves that inserting a brand-new `rc = 1#32` `.bvar 0` object `eo` at ANY unmapped aligned
+non-zero non-scalar address `r` (`H0 r = none`) produces `H1 := H0.insert r eo` satisfying
+`FreshOwnedH H0 H1 S r` (ZERO axioms, ZERO sorries)! -/
+theorem freshOwnedH_of_fresh_bvar {H0 : LkHeapMap} {S : BitVec 64 → Prop} {r : BitVec 64}
+    {eo : LkHeapObj}
+    (hwf0 : LkHeapWf H0) (hnd0 : LkHeapNoDanglingH H0) (hfpS : LiveFootprint H0 S)
+    (hr0 : r ≠ 0#64) (hrns : isTaggedScalar r = false) (hfresh : H0 r = none)
+    (hpay : eo.pay = .ctor [1#64] (scalarToBytes i64 (LkExpr.bvar 0).data)) :
+    FreshOwnedH H0 (H0.insert r eo) S r := by
+  have hext : LkHeapExt H0 (H0.insert r eo) := lkHeapExt_of_alloc hfresh
+  have hwf1 : LkHeapWf (H0.insert r eo) := fun p o hp => by
+    by_cases hpr : p = r
+    · subst hpr; exact ⟨hr0, hrns⟩
+    · simp only [LkHeapMap.insert, hpr, ↓reduceIte] at hp; exact hwf0 p o hp
+  have hR1 : (H0.insert r eo) r = some eo := by simp [LkHeapMap.insert]
+  refine ⟨borrowStepH_of_heapExt hext, ?_, fun S0 hs1 hs2 hfp0 hS0 hhsS hhs => ?_⟩
+  · refine Or.inr (Or.inr (Or.inr ⟨⟨eo, hR1⟩, fun q obj hrq hSq hq1 => ?_⟩))
+    rcases heapReach_bvar_only hR1 hpay hrq with hqr | hq1'
+    · subst hqr
+      rcases hfpS.2 q hSq with h0 | hsc | ⟨o0, ho0⟩
+      · exact (hr0 h0).elim
+      · rw [hrns] at hsc; cases hsc
+      · rw [hfresh] at ho0; cases ho0
+    · subst hq1'; exact absurd (hwf1 1#64 obj hq1).2 (by decide)
+  · exact fresh_bvar_insert_handles hr0 hrns hpay hs1 hs2 hwf0 hnd0 hfresh hext ⟨eo, hR1, rfl⟩
+      hfp0 (fun x hx => hfpS.2 x (hhsS x hx)) hhs
+
+/-- **Non-Vacuity Fresh-Allocation Composition Sanity Check (`fresh_alloc_composition_sanity`)**:
+proves end-to-end that heap-indexed denotations compose seamlessly with a real fresh `rc = 1#32`
+allocation `H1 := H0.insert r eo` (where `H0 r = none` — impossible under any static pre-heap
+`H0`!) AND subsequent freeing `H2 := H1.erase r`, while preserving existing `LiveExprIn _ p0 e0`!
+-/
+theorem fresh_alloc_composition_sanity {H0 : LkHeapMap} {p0 r : BitVec 64} {e0 : LkExpr}
+    {eo : LkHeapObj}
+    (hwf0 : LkHeapWf H0) (hnd0 : LkHeapNoDanglingH H0) (hp0 : LiveExprIn H0 p0 e0)
+    (hr0 : r ≠ 0#64) (hrns : isTaggedScalar r = false) (hfresh : H0 r = none)
+    (htag : eo.hdr.tag.toNat = 0) (hoth : eo.hdr.other.toNat = 1) (hrc1 : eo.hdr.rc = 1#32)
+    (hpay : eo.pay = .ctor [1#64] (scalarToBytes i64 (LkExpr.bvar 0).data)) :
+    let S := HeapReach H0 (fun p => p = p0)
+    let H1 := H0.insert r eo
+    let H2 := H1.erase r
+    LkHeapExt H0 H1 ∧ LiveExprIn H1 p0 e0 ∧ LiveExprIn H1 r (.bvar 0) ∧
+    FreshOwnedH H0 H1 S r ∧ LkDecStep S r H1 H2 ∧ LiveExprIn H2 p0 e0 := by
+  intro S H1 H2
+  have hfpS : LiveFootprint H0 S :=
+    liveFootprint_reach hnd0 fun p hp => hp ▸ liveExprIn_liveObjAtH hp0
+  have hext : LkHeapExt H0 H1 := lkHeapExt_of_alloc hfresh
+  have hp01 : LiveExprIn H1 p0 e0 := liveExprIn_mono hext.1 hp0
+  have hr1 : LiveExprIn H1 r (.bvar 0) :=
+    ⟨1#64, ⟨hr0, hrns, Or.inl ⟨eo, by simp [H1, LkHeapMap.insert], htag, hoth, hpay⟩⟩,
+      Or.inl (Or.inl ⟨Nat.zero_le _, rfl⟩), by decide⟩
+  have hfr : FreshOwnedH H0 H1 S r :=
+    freshOwnedH_of_fresh_bvar hwf0 hnd0 hfpS hr0 hrns hfresh hpay
+  have hnotS : ¬ S r := fun hSr => by
+    rcases hfpS.2 r hSr with h0 | hsc | ⟨o0, ho0⟩
+    · exact hr0 h0
+    · rw [hrns] at hsc; cases hsc
+    · rw [hfresh] at ho0; cases ho0
+  have hst : LkDecStep S r H1 H2 :=
+    lkDecStep_of_free (by simp [H1, LkHeapMap.insert]) hrc1 hnotS
+  have hp02 : LiveExprIn H2 p0 e0 :=
+    liveExprIn_mono_on hst.1 (liveFootprint_mono_on hfpS hext.1.to_on).1
+      (TwoZoneReach.root rfl) hp01
+  exact ⟨hext, hp01, hr1, hfr, hst, hp02⟩
+
+/-- **Two-Handle Fresh-Allocation & Sequential Freeing Sanity Check**:
+allocates TWO disjoint fresh `rc = 1#32` expressions `r1 ≠ r2` on top of `H0`, proving BOTH
+`LkHandlesSafe H2 S [r1, r2]` and `LkHandlesSafe H2 S [r2, r1]`, then sequentially freeing `r1`
+and `r2` while preserving `LiveExprIn _ p0 e0`! -/
+theorem fresh_alloc_pair_drop_sanity {H0 : LkHeapMap} {p0 r1 r2 : BitVec 64} {e0 : LkExpr}
+    {eo1 eo2 : LkHeapObj}
+    (hwf0 : LkHeapWf H0) (hnd0 : LkHeapNoDanglingH H0) (hp0 : LiveExprIn H0 p0 e0)
+    (hr10 : r1 ≠ 0#64) (hr1ns : isTaggedScalar r1 = false) (hf1 : H0 r1 = none)
+    (hr20 : r2 ≠ 0#64) (hr2ns : isTaggedScalar r2 = false) (hf2 : H0 r2 = none)
+    (hne : r1 ≠ r2)
+    (hrc1 : eo1.hdr.rc = 1#32) (hrc2 : eo2.hdr.rc = 1#32)
+    (hpay1 : eo1.pay = .ctor [1#64] (scalarToBytes i64 (LkExpr.bvar 0).data))
+    (hpay2 : eo2.pay = .ctor [1#64] (scalarToBytes i64 (LkExpr.bvar 0).data)) :
+    let S := HeapReach H0 (fun p => p = p0)
+    let H1 := H0.insert r1 eo1
+    let H2 := H1.insert r2 eo2
+    let H3 := (H2.erase r1).erase r2
+    LkHandlesSafe H2 S [r1, r2] ∧ LkHandlesSafe H2 S [r2, r1] ∧
+    LkDecStep S r1 H2 (H2.erase r1) ∧ LkDecStep S r2 (H2.erase r1) H3 ∧
+    LiveExprIn H3 p0 e0 := by
+  intro S H1 H2 H3
+  have hfpS : LiveFootprint H0 S :=
+    liveFootprint_reach hnd0 fun p hp => hp ▸ liveExprIn_liveObjAtH hp0
+  have hfr1 : FreshOwnedH H0 H1 S r1 :=
+    freshOwnedH_of_fresh_bvar hwf0 hnd0 hfpS hr10 hr1ns hf1 hpay1
+  have hhs1 : LkHandlesSafe H1 S [r1] :=
+    hfr1.2.2 S [] [] hfpS (fun _ h => h) (fun _ h => nomatch h) trivial
+  have hwf1 : LkHeapWf H1 := fun p o hp => by
+    by_cases hpr : p = r1
+    · subst hpr; exact ⟨hr10, hr1ns⟩
+    · simp only [H1, LkHeapMap.insert, hpr, ↓reduceIte] at hp; exact hwf0 p o hp
+  have hnd1 : LkHeapNoDanglingH H1 := fun q o hq c hc => by
+    by_cases hqr : q = r1
+    · subst hqr; simp only [H1, LkHeapMap.insert, ↓reduceIte] at hq; cases hq
+      rw [hpay1] at hc; simp only [LkObjPayload.children, List.mem_singleton] at hc
+      subst hc; exact Or.inr (Or.inl (by decide))
+    · simp only [H1, LkHeapMap.insert, hqr, ↓reduceIte] at hq
+      exact lkLiveObjAtH_mono_on (S := fun _ => True) (lkHeapLe_of_alloc hf1).to_on trivial
+        (hnd0 q o hq c hc)
+  have hf2' : H1 r2 = none := by simp [H1, LkHeapMap.insert, hne.symm, hf2]
+  have hfpS1 : LiveFootprint H1 S := liveFootprint_mono_on hfpS hfr1.1.1
+  have hSr1 : LiveFootprint H1 (HeapReach H1 (fun p => S p ∨ p = r1)) :=
+    liveFootprint_reach hnd1 fun p hp => hp.elim (hfpS1.2 p)
+      (fun h => h ▸ Or.inr (Or.inr ⟨eo1, by simp [H1, LkHeapMap.insert]⟩))
+  have hfr2 : FreshOwnedH H1 H2 (HeapReach H1 (fun p => S p ∨ p = r1)) r2 :=
+    freshOwnedH_of_fresh_bvar hwf1 hnd1 hSr1 hr20 hr2ns hf2' hpay2
+  have hhs21 : LkHandlesSafe H2 S [r2, r1] :=
+    hfr2.2.2 S [] [r1] hfpS1 (fun _ hp => TwoZoneReach.root (Or.inl hp))
+      (fun x hx => by simp only [List.nil_append, List.mem_singleton] at hx; subst hx
+                      exact TwoZoneReach.root (Or.inr rfl)) hhs1
+  have hhs12 : LkHandlesSafe H2 S [r1, r2] :=
+    hfr2.2.2 S [r1] [] hfpS1 (fun _ hp => TwoZoneReach.root (Or.inl hp))
+      (fun x hx => by simp only [List.append_nil, List.mem_singleton] at hx; subst hx
+                      exact TwoZoneReach.root (Or.inr rfl)) hhs1
+  have hnotS1 : ¬ S r1 := fun hSr => by
+    rcases hfpS.2 r1 hSr with h0 | hsc | ⟨o0, ho0⟩
+    · exact hr10 h0
+    · rw [hr1ns] at hsc; cases hsc
+    · rw [hf1] at ho0; cases ho0
+  have hnotS2 : ¬ S r2 := fun hSr => by
+    rcases hfpS.2 r2 hSr with h0 | hsc | ⟨o0, ho0⟩
+    · exact hr20 h0
+    · rw [hr2ns] at hsc; cases hsc
+    · rw [hf2] at ho0; cases ho0
+  have hst1 : LkDecStep S r1 H2 (H2.erase r1) :=
+    lkDecStep_of_free (by simp [H2, H1, LkHeapMap.insert, hne]) hrc1 hnotS1
+  have hst2 : LkDecStep S r2 (H2.erase r1) H3 :=
+    lkDecStep_of_free (by simp [H2, LkHeapMap.erase, LkHeapMap.insert, hne.symm]) hrc2 hnotS2
+  have hle : LkHeapLeOn S H0 H3 :=
+    LkHeapLeOn.trans (lkHeapLe_of_alloc hf1).to_on
+      (LkHeapLeOn.trans (lkHeapLe_of_alloc hf2').to_on
+        (LkHeapLeOn.trans hst1.1 hst2.1))
+  exact ⟨hhs12, hhs21, hst1, hst2, liveExprIn_mono_on hle hfpS.1 (TwoZoneReach.root rfl) hp0⟩
 
 end
 
-/-! ## 6. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
+/-! ## 9. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
 
 #assert_std3 vExprConstsOk
 #assert_std3 vEnvDefEqConstsOk
@@ -1061,6 +2165,18 @@ end
 #assert_std3 const_after_delta_isDefEq
 #assert_std3 LiveLevelsIn
 #assert_std3 LkHeapMpzWf
+#assert_std3 LkHeapLevelSizeWf
+#assert_std3 lkRcGt
+#assert_std3 LkHeapExt
+#assert_std3 LkHeapExt.refl
+#assert_std3 LkHeapExt.trans
+#assert_std3 lkHeapExt_of_alloc
+#assert_std3 LiveRhIn
+#assert_std3 liveRhIn_mono_on
+#assert_std3 liveRhIn_mono
+#assert_std3 liveLevelsIn_size_lt
+#assert_std3 lkExprAppDecomp_foldl_app
+#assert_std3 lkExprAppDecomp_foldl_const
 #assert_std3 liveLevelsIn_mono_on
 #assert_std3 liveLevelsIn_mono
 #assert_std3 liveLevelsIn_func
@@ -1100,5 +2216,47 @@ end
 #assert_std3 liveLevelsIn_lkTcLevelListEquivLoop
 #assert_std3 liveLevelsIn_lkTcLevelListEquivSpec
 #assert_std3 liveExprIn_lkTcIsDeltaSpec
+#assert_std3 denVOfH
+#assert_std3 denVOfH_mono_on
+#assert_std3 denVOfH_mono
+#assert_std3 SameAppHeadH
+#assert_std3 sameAppHeadH_mono_on
+#assert_std3 sameAppHeadH_mono
+#assert_std3 LkLiveObjAtH
+#assert_std3 LkHeapNoDanglingH
+#assert_std3 lkLiveObjAtH_mono_on
+#assert_std3 liveExprIn_heap_some
+#assert_std3 liveExprIn_liveObjAtH
+#assert_std3 LiveFootprint
+#assert_std3 liveFootprint_empty
+#assert_std3 heapReach_noDangling
+#assert_std3 liveFootprint_reach
+#assert_std3 liveFootprint_mono_on
+#assert_std3 heapReach_fwd_of_leOn
+#assert_std3 heapReach_back_of_leOn
+#assert_std3 lkRcGt_not_lastRef
+#assert_std3 LkDecDropSafe
+#assert_std3 lkDecDropSafe_one
+#assert_std3 lkDecDropSafe_empty
+#assert_std3 lkDecDropSafe_anti
+#assert_std3 lkDecDropSafe_liveObjAt
+#assert_std3 LkDecStep
+#assert_std3 lkDecStep_of_free
+#assert_std3 lkDecStep_of_shared
+#assert_std3 LkHandlesSafe
+#assert_std3 lkHandlesSafe_mono_ext
+#assert_std3 lkHandlesSafe_of_inc2
+#assert_std3 BorrowStepH
+#assert_std3 borrowStepH_refl
+#assert_std3 borrowStepH_of_heapExt
+#assert_std3 FreshOwnedH
+#assert_std3 TcLiveHeapBackedH
+#assert_std3 tcLiveHeapBackedH_of_concreteHeapCore
+#assert_std3 TcLiveDeltaExternsH
+#assert_std3 TcDeltaLowerOpsH
+#assert_std3 tcDeltaLowerOpsH_of_liveHeap
+#assert_std3 freshOwnedH_of_fresh_bvar
+#assert_std3 fresh_alloc_composition_sanity
+#assert_std3 fresh_alloc_pair_drop_sanity
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpBase
