@@ -1415,6 +1415,11 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.MutationTest
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinSpec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeSpec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpCache
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpMaps
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpState
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp2
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.WpDecode
