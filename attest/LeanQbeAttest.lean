@@ -116,9 +116,8 @@ private def runCoreBatch (pinOf : Arch → MetaM Name) (k? : Option Name) (proc 
           | .ok c => pure (some (some c, a, e, pin, r, img, hfn))
           | .error m => if real?.isNone && pol == .auto then pure none else throwError "{m}"
     | _, _ => pure none
-  let chkIR (c : Name) : MetaM Unit := do
-    discard <| ensureStd3ClosedOfTypeIn sess (mkConst c) (← mkAppM ``InterpRealization #[unit])
-  if vk && rs?.isNone then return ← (runQbe3VerifiedExec env chkIR proc unit modE uc fn abi encs
+  let chkS (e ty : Expr) : MetaM Unit := discard <| ensureStd3ClosedOfTypeIn sess e ty
+  if vk && rs?.isNone then return ← (runQbe3VerifiedExec env chkS proc unit modE uc fn abi encs
     cfg real? pol (nat?.map fun p => p.2.1.casesOn .x86_64 .aarch64))
   let (results, ir?) ← match nat? with
     | some (some c, a, e, pin, r, img, hfn) =>
@@ -130,7 +129,7 @@ private def runCoreBatch (pinOf : Arch → MetaM Name) (k? : Option Name) (proc 
     | _ =>
       if real?.isSome || pol == .nativeOnly then throwError "attest: no Realization for `{uc}`"
       if vk && cfg.interpFuel.isNone then
-        return ← runQbe3VerifiedProbe env chkIR proc unit modE uc fn abi encs rs cfg
+        return ← runQbe3VerifiedProbe env chkS proc unit modE uc fn abi encs rs cfg
       let irE ← kInterpTarget env unit modE uc cfg.interpRealizations
       let (fnNatE, _) := (mkApp2 (mkConst ``InterpRealization.flatNat) unit irE,
         ← ensureStd3ClosedOfTypeIn sess irE (← mkAppM ``InterpRealization #[unit]))

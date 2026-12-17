@@ -473,6 +473,99 @@ run_meta do
   logInfo "attest negative tests: PASS (35 calls rejected for the intended reason, 0 images \
     loaded, 0 executions)"
 
+/-! ## 7b. Verified-Mode Registry & Mode-Downgrade Fail-Closed Tests (`WT46-P0-1`, `WT46-P1-1`) -/
+
+open Lean Meta Elab in
+run_meta do
+  let count ← IO.mkRef 0
+  let expectFail {α : Type} (label needle : String) (act : MetaM α) : MetaM Unit := do
+    try
+      discard act
+      throwError "{label}: unexpectedly succeeded"
+    catch e =>
+      let msg ← e.toMessageData.toString
+      unless (msg.splitOn needle).length > 1 do
+        throwError "{label}: expected `{needle}`, got `{msg}`"
+      count.modify (· + 1)
+  let addDeclQuiet (d : Declaration) : MetaM Unit := do
+    let msgs := (← getThe Core.State).messages
+    withOptions (fun o => Elab.async.set o false) (addDecl d)
+    modifyThe Core.State fun s => { s with messages := msgs }
+  let n0 ← loadedImages
+  let lenP := mkConst ``toyLenProc
+  let one := #[bytes [1, 2, 3]]
+  -- Invalid `leanqbe.attest.mode` always fails closed in both modes.
+  expectFail "invalid attest.mode option" "invalid leanqbe.attest.mode" <|
+    withOptions (fun o => leanqbe.attest.mode.set o "bogus") isVerifiedKernelMode
+  let envMode := ((← IO.getEnv "LEANQBE_KERNEL_MODE").getD "").trimAscii.toString
+  if envMode == "verified" then
+    -- In-file `set_option leanqbe.attest.mode "upstream"` must NOT downgrade `verified`.
+    expectFail "downgrade verified->upstream" "cannot downgrade" <|
+      withOptions (fun o => leanqbe.attest.mode.set o "upstream") isVerifiedKernelMode
+    expectFail "downgrade verified->upstream (runExec)" "cannot downgrade" <|
+      withOptions (fun o => leanqbe.attest.mode.set o "upstream") (runExec lenP one)
+    let autoStay ← withOptions (fun o => leanqbe.attest.mode.set o "auto") isVerifiedKernelMode
+    unless autoStay do
+      throwError "LEANQBE_KERNEL_MODE=verified must stay verified under leanqbe.attest.mode=auto"
+  let vk ← isVerifiedKernelMode
+  if vk then
+    let modE := mkApp (mkConst ``QbeUnit.mod) (mkConst ``toyUnit)
+    let opsTy ← mkEq (mkApp (mkConst ``LeanQbe.T.Module.opsDet) modE) (mkConst ``Bool.true)
+    let nsaTy ← mkEq (mkApp (mkConst ``LeanQbe.T.Module.noStackAlloc) modE) (mkConst ``Bool.true)
+    -- 1. `sorryAx` `@[qbe_ops_det]` entry rejected fail-closed before `Kernel.whnf`.
+    withoutModifyingEnv do
+      let nm := `AttestTest.sorryOpsDet
+      let v := mkApp2 (mkConst ``sorryAx [Level.zero]) opsTy (mkConst ``Bool.false)
+      addDeclQuiet (.thmDecl { name := nm, levelParams := [], type := opsTy, value := v })
+      modifyEnv fun e => qbeOpsDetExt.addEntry e { unitConst := ``toyUnit, thmConst := nm }
+      expectFail "sorry @[qbe_ops_det]" "sorryAx" <| runExec lenP one
+    -- 2. Custom-axiom `@[qbe_ops_det]` entry rejected fail-closed.
+    withoutModifyingEnv do
+      let axNm := `AttestTest.evilOpsDetAx
+      let thmNm := `AttestTest.evilOpsDet
+      let thmVal := mkConst axNm
+      addDeclQuiet (.axiomDecl {
+        name := axNm, levelParams := [], type := opsTy, isUnsafe := false })
+      addDeclQuiet (.thmDecl { name := thmNm, levelParams := [], type := opsTy, value := thmVal })
+      modifyEnv fun e => qbeOpsDetExt.addEntry e { unitConst := ``toyUnit, thmConst := thmNm }
+      expectFail "custom-axiom @[qbe_ops_det]" "disallowed axiom outside std3" <|
+        runExec lenP one
+    -- 3. `sorryAx` `@[qbe_no_stack_alloc]` entry rejected fail-closed.
+    withoutModifyingEnv do
+      let nm := `AttestTest.sorryNoStackAlloc
+      let v := mkApp2 (mkConst ``sorryAx [Level.zero]) nsaTy (mkConst ``Bool.false)
+      addDeclQuiet (.thmDecl { name := nm, levelParams := [], type := nsaTy, value := v })
+      modifyEnv fun e => qbeNoStackAllocExt.addEntry e { unitConst := ``toyUnit, thmConst := nm }
+      expectFail "sorry @[qbe_no_stack_alloc]" "sorryAx" <| runExec lenP one
+    -- 4. Custom-axiom `@[qbe_det_float_mod]` entry rejected fail-closed.
+    withoutModifyingEnv do
+      let nsaNm := `AttestTest.goodNoStackAlloc
+      let nsaVal := mkApp2 (mkConst ``qbeUnit_noStackAlloc_of_exprNoStackAlloc) (mkConst ``toyUnit)
+        (← mkEqRefl (mkConst ``Bool.true))
+      addDeclQuiet (.thmDecl { name := nsaNm, levelParams := [], type := nsaTy, value := nsaVal })
+      let modNm := `AttestTest.evilDetFloatMod
+      let modTy := mkConst ``LeanQbe.T.Module
+      addDeclQuiet (.axiomDecl {
+        name := modNm, levelParams := [], type := modTy, isUnsafe := false })
+      modifyEnv fun e =>
+        let e := qbeNoStackAllocExt.addEntry e { unitConst := ``toyUnit, thmConst := nsaNm }
+        qbeDetFloatModExt.addEntry e { unitConst := ``toyUnit, thmConst := modNm }
+      expectFail "custom-axiom @[qbe_det_float_mod]" "disallowed axiom outside std3" <|
+        runExec lenP one
+    -- 5. Local `_qbe3_opsDet` `sorryAx` theorem must NOT hijack `ensureLocalThm`.
+    withoutModifyingEnv do
+      let hijack := `AttestTest.hijack._qbe3_opsDet
+      let v := mkApp2 (mkConst ``sorryAx [Level.zero]) opsTy (mkConst ``Bool.false)
+      addDeclQuiet (.thmDecl { name := hijack, levelParams := [], type := opsTy, value := v })
+      let (res, prf) ← runExec lenP one
+      unless res.rc == 3 do throwError "ensureLocalThm hijack: expected rc=3, got {res.rc}"
+      if prf.getUsedConstants.contains hijack then
+        throwError "CRITICAL: ensureLocalThm reused poisoned local sorry theorem {hijack}"
+  unless (← loadedImages) == n0 do
+    throwError "verified-mode registry/downgrade negative tests loaded an image"
+  logInfo s!"attest verified-mode TCB security tests: PASS (vk={vk}, envMode={envMode}, \
+    rejections={← count.get}, loadedImages={← loadedImages})"
+
 /-! ## 8. Pin Spoofing -/
 
 /-- The attack: a caller-declared constant with the NAME of the x86-64 pinned `byteSem`. -/

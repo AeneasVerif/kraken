@@ -779,17 +779,31 @@ register_option leanqbe.attest.mode : String := {
 private initialize gVerifiedKernelAuto : IO.Ref (Option Bool) ← IO.mkRef none
 
 /-- Detect whether `LeanQbe.Attest` runs in zero-axiom verified-kernel (`evalQbe3Wp` PHOAS JIT)
-mode (`true`) or upstream pinned-observation mode (`false`). Precedence: `leanqbe.attest.mode`
-option > `LEANQBE_KERNEL_MODE` env var > cached 1-shot `Kernel.whnf` probe on `qbe3ProbeMod`
-(when `LK_PHOAS_JIT_SO` is non-empty). Invalid mode values fail closed. -/
+mode (`true`) or upstream pinned-observation mode (`false`). Both `LEANQBE_KERNEL_MODE` and
+`leanqbe.attest.mode` are validated against `{"", "auto", "verified", "upstream"}` (fail-closed on
+invalid values), and `LEANQBE_KERNEL_MODE=verified` cannot be downgraded by in-file
+`leanqbe.attest.mode` (`upstream` throws; `auto` stays verified). Otherwise falls back to a cached
+1-shot `Kernel.whnf` probe on `qbe3ProbeMod` when `LK_PHOAS_JIT_SO` is non-empty. -/
 def detectVerifiedKernelMode : MetaM Bool := do
   let optMode := (leanqbe.attest.mode.get (← getOptions)).trimAscii.toString
-  let raw ← if !optMode.isEmpty then pure optMode
-    else pure (((← IO.getEnv "LEANQBE_KERNEL_MODE").getD "").trimAscii.toString)
+  let envMode := ((← IO.getEnv "LEANQBE_KERNEL_MODE").getD "").trimAscii.toString
+  let valid (s : String) : Bool := s.isEmpty || s == "auto" || s == "verified" || s == "upstream"
+  unless valid envMode do
+    throwError "attest: invalid LEANQBE_KERNEL_MODE `{envMode}` \
+      (expected `verified`, `upstream`, or `auto`)"
+  unless valid optMode do
+    throwError "attest: invalid leanqbe.attest.mode `{optMode}` \
+      (expected `verified`, `upstream`, or `auto`)"
+  if envMode == "verified" then
+    if optMode == "upstream" then
+      throwError "attest: leanqbe.attest.mode=`upstream` cannot downgrade \
+        LEANQBE_KERNEL_MODE=`verified`"
+    return true
+  let raw := if !optMode.isEmpty then optMode else envMode
   match raw with
   | "verified" => return true
   | "upstream" => return false
-  | "" | "auto" =>
+  | _ =>
     if let some cached ← gVerifiedKernelAuto.get then return cached
     let so := ((← IO.getEnv "LK_PHOAS_JIT_SO").getD "").trimAscii.toString
     if so.isEmpty then
@@ -807,8 +821,6 @@ def detectVerifiedKernelMode : MetaM Bool := do
       | .error _ => false
     gVerifiedKernelAuto.set (some ok)
     return ok
-  | other =>
-    throwError "attest: invalid mode `{other}` (expected `verified`, `upstream`, or `auto`)"
 
 /-- Entry in the untrusted `@[qbe_ops_det]` discovery registry. -/
 structure QbeOpsDetEntry where
@@ -1071,7 +1083,8 @@ private def ensureLocalThm (ty val : Lean.Expr) (pfx : Name) : MetaM Lean.Expr :
     | none =>
       match ci with
       | .thmInfo v =>
-        if v.levelParams.isEmpty && (nm.toString.splitOn pfxStr).length > 1 && v.type == ty then
+        if v.levelParams.isEmpty && (nm.toString.splitOn pfxStr).length > 1 &&
+            v.type == ty && v.value == val then
           some nm
         else none
       | _ => none
@@ -1080,13 +1093,14 @@ private def ensureLocalThm (ty val : Lean.Expr) (pfx : Name) : MetaM Lean.Expr :
   addDecl (.thmDecl { name := nm, levelParams := [], type := ty, value := val })
   return mkConst nm
 
-private def tryResolveOpsDetProof (env : Environment) (unit modE : Lean.Expr) (uc : Name) :
+private def tryResolveOpsDetProof (env : Environment)
+    (chkS : Lean.Expr → Lean.Expr → MetaM Unit) (unit modE : Lean.Expr) (uc : Name) :
     MetaM (Option Lean.Expr) := do
   let expTy ← mkEq (mkApp (mkConst ``LeanQbe.T.Module.opsDet) modE) (mkConst ``Bool.true)
   if let some thm := findQbeOpsDet? env uc then
     let c := mkConst thm
-    if (Kernel.check env {} c >>= fun ty => Kernel.isDefEq env {} ty expTy) matches .ok true then
-      return some c
+    chkS c expTy
+    return some c
   -- Skip expensive `exprOpsDet` walk when the unit is explicitly registered for `detFloatMod`.
   if (findQbeNoStackAlloc? env uc).isSome || (findQbeDetFloatMod? env uc).isSome then
     return none
@@ -1098,13 +1112,14 @@ private def tryResolveOpsDetProof (env : Environment) (unit modE : Lean.Expr) (u
     return some (← ensureLocalThm uTy val `_qbe3_opsDet)
   return none
 
-private def resolveNoStackAllocProof (env : Environment) (unit modE : Lean.Expr) (uc : Name) :
+private def resolveNoStackAllocProof (env : Environment)
+    (chkS : Lean.Expr → Lean.Expr → MetaM Unit) (unit modE : Lean.Expr) (uc : Name) :
     MetaM Lean.Expr := do
   let expTy ← mkEq (mkApp (mkConst ``LeanQbe.T.Module.noStackAlloc) modE) (mkConst ``Bool.true)
   if let some thm := findQbeNoStackAlloc? env uc then
     let c := mkConst thm
-    if (Kernel.check env {} c >>= fun ty => Kernel.isDefEq env {} ty expTy) matches .ok true then
-      return c
+    chkS c expTy
+    return c
   kBoolTrue env "module uses `stackalloc` (`noStackAlloc` required for `detFloatMod`)"
     (mkApp (mkConst ``moduleExprNoStackAlloc) modE)
   let val := mkApp2 (mkConst ``qbeUnit_noStackAlloc_of_exprNoStackAlloc) unit
@@ -1133,8 +1148,8 @@ private def mkDecideLeProof (a b : Lean.Expr) : MetaM Lean.Expr := do
 for integer modules and falls back to `detFloatMod` for floating-point/SIMD `noStackAlloc` modules.
 May register one transparent safe `Module` helper `def` when `qbe3WrapMod`, uncached `detFloatMod`,
 or an anonymous `QbeUnit` is used. -/
-def prepareQbe3Batch (proc unit modE : Lean.Expr) (uc : Name)
-    (fn : String) (abi : NativeAbi) (numIns : Nat) : MetaM Qbe3BatchPrep := do
+def prepareQbe3Batch (chkS : Lean.Expr → Lean.Expr → MetaM Unit) (proc unit modE : Lean.Expr)
+    (uc : Name) (fn : String) (abi : NativeAbi) (numIns : Nat) : MetaM Qbe3BatchPrep := do
   let env := (← getEnv).setExporting false
   let eqDef x y := Kernel.isDefEq env {} x y matches .ok true
   let unitCanon := if uc != .anonymous && eqDef (mkConst uc) unit then mkConst uc else unit
@@ -1144,14 +1159,18 @@ def prepareQbe3Batch (proc unit modE : Lean.Expr) (uc : Name)
     | some mc => if eqDef mc rawMod then mc else rawMod
     | none => rawMod
   let hext ← kExternsEmpty env baseMod
-  let (useDetFloat, hdet, targetMod) ← match ← tryResolveOpsDetProof env unitCanon baseMod uc with
+  let (useDetFloat, hdet, targetMod) ←
+    match ← tryResolveOpsDetProof env chkS unitCanon baseMod uc with
     | some hOps => pure (false, hOps, baseMod)
     | none =>
-      let hno ← resolveNoStackAllocProof env unitCanon baseMod uc
+      let hno ← resolveNoStackAllocProof env chkS unitCanon baseMod uc
       let detApp := mkApp (mkConst ``detFloatMod) baseMod
-      let detMod := match findQbeDetFloatMod? env uc with
-        | some dc => if eqDef (mkConst dc) detApp then mkConst dc else detApp
-        | none => detApp
+      let detMod ← match findQbeDetFloatMod? env uc with
+        | some dc =>
+          let dcE := mkConst dc
+          chkS dcE (mkConst ``LeanQbe.T.Module)
+          pure (if eqDef dcE detApp then dcE else detApp)
+        | none => pure detApp
       pure (true, hno, detMod)
   let shape ← classifyQbe3Shape abi numIns
   match shape with
@@ -1598,31 +1617,33 @@ def kCheckOfType (prf expTy : Lean.Expr) : MetaM Unit := do
   | .ok false => throwError "attest: proof type mismatch"
   | .error ex => throwError "attest: {ex.toMessageData (← getOptions)}"
 
-/-- Execute a full attested batch through `evalQbe3Wp` (`0` minted axioms, kernel-checked). -/
-def runQbe3Batch (proc unit modE : Lean.Expr) (uc : Name) (fn : String) (abi : NativeAbi)
+/-- Execute a full attested batch through `evalQbe3Wp` (`0` minted axioms, `Std3Guard`-checked). -/
+def runQbe3Batch (chkS : Lean.Expr → Lean.Expr → MetaM Unit) (proc unit modE : Lean.Expr)
+    (uc : Name) (fn : String) (abi : NativeAbi)
     (encs : Array (Array ByteArray × Lean.Expr × Lean.Expr × Lean.Expr)) (mech : ExecMechanism) :
     MetaM (Array (ExecResult × Lean.Expr)) := do
-  let prep0 ← prepareQbe3Batch proc unit modE uc fn abi encs[0]!.1.size
+  let prep0 ← prepareQbe3Batch chkS proc unit modE uc fn abi encs[0]!.1.size
   encs.mapM fun (ins, bsE, insE, hdom) => do
     let prep ← if ins.size == prep0.numIns then pure prep0
-      else prepareQbe3Batch proc unit modE uc fn abi ins.size
+      else prepareQbe3Batch chkS proc unit modE uc fn abi ins.size
     let (res, prf) ← runQbe3Item prep ins bsE insE hdom mech
     let obsE ← mkObsExpr res.rc res.outputs
-    kCheckOfType prf (mkApp3 (mkConst ``NativeProc.post) proc insE obsE)
+    chkS prf (mkApp3 (mkConst ``NativeProc.post) proc insE obsE)
     pure (res, prf)
 
 /-- Execute a full unattested `probeExec` batch through `evalQbe3Wp` with dynamic slice reads. -/
-def runQbe3ProbeBatch (proc unit modE : Lean.Expr) (uc : Name) (fn : String) (abi : NativeAbi)
+def runQbe3ProbeBatch (chkS : Lean.Expr → Lean.Expr → MetaM Unit) (proc unit modE : Lean.Expr)
+    (uc : Name) (fn : String) (abi : NativeAbi)
     (encs : Array (Array ByteArray × Lean.Expr × Lean.Expr × Lean.Expr)) (rs : ProbeSlices)
     (mech : ExecMechanism) : MetaM (Array ExecResult) := do
-  let prep0 ← prepareQbe3Batch proc unit modE uc fn abi encs[0]!.1.size
+  let prep0 ← prepareQbe3Batch chkS proc unit modE uc fn abi encs[0]!.1.size
   encs.mapM fun (ins, bsE, _, hdom) => do
     let prep ← if ins.size == prep0.numIns then pure prep0
-      else prepareQbe3Batch proc unit modE uc fn abi ins.size
+      else prepareQbe3Batch chkS proc unit modE uc fn abi ins.size
     runQbe3Probe prep ins bsE hdom rs mech
 
 /-- Verified-kernel attested dispatch helper (`0` minted axioms, `<= std3`, fail-closed). -/
-def runQbe3VerifiedExec (env : Environment) (checkIR : Name → MetaM Unit)
+def runQbe3VerifiedExec (env : Environment) (chkS : Lean.Expr → Lean.Expr → MetaM Unit)
     (proc unit modE : Lean.Expr) (uc : Name) (fn : String) (abi : NativeAbi)
     (encs : Array (Array ByteArray × Lean.Expr × Lean.Expr × Lean.Expr))
     (cfg : ExecConfig) (real? : Option Lean.Expr) (pol : ExecPolicy)
@@ -1631,17 +1652,20 @@ def runQbe3VerifiedExec (env : Environment) (checkIR : Name → MetaM Unit)
     | some a => pure (.native a)
     | none =>
       if real?.isSome || pol == .nativeOnly then throwError "attest: no Realization for `{uc}`"
-      if let some irC := findInterpRealization? env uc cfg.interpRealizations then checkIR irC
+      if let some irC := findInterpRealization? env uc cfg.interpRealizations then
+        chkS (mkConst irC) (mkApp (mkConst `LeanQbe.T.Native.InterpRealization) unit)
       pure .interp
-  runQbe3Batch proc unit modE uc fn abi encs mech
+  runQbe3Batch chkS proc unit modE uc fn abi encs mech
 
 /-- Verified-kernel unattested probe dispatch helper (`0` minted axioms, dynamic scratch reads). -/
-def runQbe3VerifiedProbe (env : Environment) (checkIR : Name → MetaM Unit)
+def runQbe3VerifiedProbe (env : Environment) (chkS : Lean.Expr → Lean.Expr → MetaM Unit)
     (proc unit modE : Lean.Expr) (uc : Name) (fn : String) (abi : NativeAbi)
     (encs : Array (Array ByteArray × Lean.Expr × Lean.Expr × Lean.Expr))
     (rs : ProbeSlices) (cfg : ExecConfig) : MetaM (Array (ExecResult × Lean.Expr)) := do
-  if let some irC := findInterpRealization? env uc cfg.interpRealizations then checkIR irC
-  (·.map (·, mkConst ``True.intro)) <$> runQbe3ProbeBatch proc unit modE uc fn abi encs rs .interp
+  if let some irC := findInterpRealization? env uc cfg.interpRealizations then
+    chkS (mkConst irC) (mkApp (mkConst `LeanQbe.T.Native.InterpRealization) unit)
+  (·.map (·, mkConst ``True.intro)) <$>
+    runQbe3ProbeBatch chkS proc unit modE uc fn abi encs rs .interp
 
 end
 

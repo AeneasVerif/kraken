@@ -825,6 +825,10 @@ PY
     echo "FAIL [verified_examples_std3]: unexpected upstream TC fallback (fk_up_tc_calls!=0)" >&2
     exit 1
   }
+  if grep -qE "wp_jit_rejects=[1-9]|fk_up_tc_calls=[1-9]" "$log"; then
+    echo "FAIL [verified_examples_std3]: non-zero wp_jit_rejects or fk_up_tc_calls in log" >&2
+    exit 1
+  fi
 fi
 
 echo "== native_ci.sh: ALL PASSED ($ARCH, PAGESIZE=$PAGESIZE, kernel=$KERNEL_MODE) =="
