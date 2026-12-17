@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Spec.Convex.BwenDuality
-import Init.Grind
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -33,6 +32,114 @@ Per-Index-Weighted Elastic Net (`L0BwenProb`) and exhaustive Branch-and-Bound (`
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.NumOpt.Spec
+
+private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
+private local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
+
+private theorem r_sub_self (a : Rat) : a - a = 0 := by
+  rw [Rat.sub_eq_add_neg, Rat.add_neg_cancel]
+
+private theorem r_sub_zero (a : Rat) : a - 0 = a := by
+  rw [Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
+
+private theorem r_zero_sub (a : Rat) : 0 - a = -a := by
+  rw [Rat.sub_eq_add_neg, Rat.zero_add]
+
+private theorem r_neg_sub (a b : Rat) : -(a - b) = b - a := by
+  rw [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg, Rat.add_comm, ← Rat.sub_eq_add_neg]
+
+private theorem r_sub_add_cancel (a b : Rat) : a - b + b = a := by
+  rw [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero]
+
+private theorem r_add_sub_cancel (a b : Rat) : a + b - b = a := by
+  rw [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.add_neg_cancel, Rat.add_zero]
+
+private theorem r_add_le_right {a b : Rat} (h : a ≤ b) (c : Rat) : a + c ≤ b + c :=
+  Rat.add_le_add_right.mpr h
+
+private theorem r_add_le_left {a b : Rat} (h : a ≤ b) (c : Rat) : c + a ≤ c + b :=
+  Rat.add_le_add_left.mpr h
+
+private theorem r_add_le {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
+  Rat.le_trans (r_add_le_right h1 c) (r_add_le_left h2 b)
+
+private theorem r_add_lt_right {a b : Rat} (h : a < b) (c : Rat) : a + c < b + c :=
+  Rat.add_lt_add_right.mpr h
+
+private theorem r_sub_nonneg_of_le {a b : Rat} (h : a ≤ b) : 0 ≤ b - a := by
+  have := r_add_le_right h (-a)
+  rwa [Rat.add_neg_cancel, ← Rat.sub_eq_add_neg] at this
+
+private theorem r_sub_nonpos_of_le {a b : Rat} (h : a ≤ b) : a - b ≤ 0 := by
+  have := r_add_le_right h (-b)
+  rwa [Rat.add_neg_cancel, ← Rat.sub_eq_add_neg] at this
+
+private theorem r_le_of_sub_nonneg {a b : Rat} (h : 0 ≤ b - a) : a ≤ b := by
+  have := r_add_le_right h a
+  rwa [Rat.zero_add, r_sub_add_cancel] at this
+
+private theorem r_sub_le {a b c d : Rat} (h1 : a ≤ b) (h2 : d ≤ c) : a - c ≤ b - d := by
+  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]
+  exact r_add_le h1 (Rat.neg_le_neg h2)
+
+private theorem r_le_add_of_sub_le {a b c : Rat} (h : a - b ≤ c) : a ≤ c + b := by
+  have := r_add_le_right h b; rwa [r_sub_add_cancel] at this
+
+private theorem r_sub_le_of_le_add {a b c : Rat} (h : a ≤ c + b) : a - b ≤ c := by
+  have := r_add_le_right h (-b)
+  rwa [← Rat.sub_eq_add_neg, ← Rat.sub_eq_add_neg, r_add_sub_cancel] at this
+
+private theorem r_le_add_of_nn_right {a b : Rat} (hb : 0 ≤ b) : a ≤ a + b := by
+  have := r_add_le_left hb a; rwa [Rat.add_zero] at this
+
+private theorem r_le_add_of_nn_left {a b : Rat} (ha : 0 ≤ a) : b ≤ a + b := by
+  have := r_add_le_right ha b; rwa [Rat.zero_add] at this
+
+private theorem r_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
+  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
+
+private theorem r_mul_sub (a b c : Rat) : a * (b - c) = a * b - a * c := by
+  rw [Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_neg, ← Rat.sub_eq_add_neg]
+
+private theorem r_neg_pos {a : Rat} (h : a < 0) : 0 < -a := by
+  have := Rat.neg_lt_neg h; rwa [Rat.neg_zero] at this
+
+private theorem r_neg_nonneg {a : Rat} (h : a ≤ 0) : 0 ≤ -a := by
+  have := Rat.neg_le_neg h; rwa [Rat.neg_zero] at this
+
+private theorem r_neg_nonpos {a : Rat} (h : 0 ≤ a) : -a ≤ 0 := by
+  have := Rat.neg_le_neg h; rwa [Rat.neg_zero] at this
+
+private theorem r_lt_of_le_of_ne {a b : Rat} (hle : a ≤ b) (hne : a ≠ b) : a < b :=
+  Rat.not_le.mp fun h => hne (Rat.le_antisymm hle h)
+
+private theorem r_not_le_of_lt {a b : Rat} (h : a < b) : ¬(b ≤ a) := Rat.not_le.mpr h
+
+private theorem r_lt_of_le_lt {a b c : Rat} (h1 : a ≤ b) (h2 : b < c) : a < c :=
+  Rat.not_le.mp fun h => Rat.not_le.mpr h2 (Rat.le_trans h h1)
+
+private theorem r_lt_of_lt_le {a b c : Rat} (h1 : a < b) (h2 : b ≤ c) : a < c :=
+  Rat.not_le.mp fun h => Rat.not_le.mpr h1 (Rat.le_trans h2 h)
+
+private theorem r_lt_trans {a b c : Rat} (h1 : a < b) (h2 : b < c) : a < c :=
+  r_lt_of_lt_le h1 (Rat.le_of_lt h2)
+
+private theorem r_le_of_eq {a b : Rat} (h : a = b) : a ≤ b := h ▸ Rat.le_refl
+
+private theorem r_half_two : (2 : Rat) * (1 / 2) = 1 := by
+  rw [Rat.div_def, Rat.one_mul, Rat.mul_inv_cancel 2 (by decide)]
+
+private theorem r_two_eq : (2 : Rat) = 1 + 1 := by
+  change ((2 : Nat) : Rat) = ((1 : Nat) : Rat) + ((1 : Nat) : Rat)
+  rw [← Rat.natCast_add]
+
+private theorem r_sq_sub_expand (a b : Rat) :
+    (a - b) * (a - b) = a * a + ((-2) * (a * b) + b * b) := by
+  rw [r_sub_mul, r_mul_sub, r_mul_sub, Rat.mul_comm b a, r_two_eq, Rat.neg_add,
+    Rat.add_mul, Rat.neg_mul, Rat.one_mul]
+  simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]; ac_rfl
 
 /-! ## 1. `L0BwenProb` & Coordinate `ℓ₀` Fenchel Conjugate -/
 
@@ -106,15 +213,19 @@ public section
 
 theorem penCoord_zero (j : Fin p) : P.penCoord j 0 = 0 := by
   unfold BwenProblem.penCoord ratPosPart ratNegPart ratSq
-  simp; grind
+  simp only [Rat.le_refl, ↓reduceIte, Rat.neg_zero, Rat.mul_zero, Rat.add_zero]
 
 theorem rat_max_ge_left (a b : Rat) : a ≤ max a b := by
   change a ≤ if a ≤ b then b else a
-  split <;> grind
+  by_cases h : a ≤ b
+  · simp only [h, ↓reduceIte]
+  · simp only [h, ↓reduceIte]; exact Rat.le_refl
 
 theorem rat_max_ge_right (a b : Rat) : b ≤ max a b := by
   change b ≤ if a ≤ b then b else a
-  split <;> grind
+  by_cases h : a ≤ b
+  · simp only [h, ↓reduceIte]; exact Rat.le_refl
+  · simp only [h, ↓reduceIte]; exact Rat.le_of_lt (Rat.not_le.mp h)
 
 /-- **Universal `ℓ₀` Fenchel Conjugate Inequality (`<= std3`):**
 For any `z ∈ [lo j, hi j]` (with `0 ∈ [lo j, hi j]` and `h_j(0) = 0`),
@@ -126,13 +237,16 @@ public theorem l0_fenchel_conj_le (j : Fin p) (v z : Rat)
   by_cases h0 : z = 0
   · subst h0
     rw [P.penCoord_zero j]
-    simp only [↓reduceIte]
-    have hge := rat_max_ge_left 0 (P.conjCoord j v - P.lam0 j)
-    grind
+    simp only [↓reduceIte, Rat.mul_zero, r_sub_zero]
+    exact rat_max_ge_left 0 (P.conjCoord j v - P.lam0 j)
   · simp only [h0, ↓reduceIte]
     have hf := P.toBwenProblem.penCoord_fenchel_ineq j v hz
-    have hge := rat_max_ge_right 0 (P.conjCoord j v - P.lam0 j)
-    grind
+    have h1 : v * z - P.penCoord j z ≤ P.conjCoord j v :=
+      r_sub_le_of_le_add (by rwa [Rat.add_comm] at hf)
+    have h2 : v * z - P.lam0 j - P.penCoord j z = v * z - P.penCoord j z - P.lam0 j := by
+      simp only [Rat.sub_eq_add_neg]; ac_rfl
+    rw [h2]
+    exact Rat.le_trans (r_sub_le h1 Rat.le_refl) (rat_max_ge_right 0 (P.conjCoord j v - P.lam0 j))
 
 /-- Per-coordinate node Fenchel inequality under any `NodeState`. -/
 public theorem l0_node_coord_fenchel_ineq (j : Fin p) (s : NodeState) (v z : Rat)
@@ -145,15 +259,33 @@ public theorem l0_node_coord_fenchel_ineq (j : Fin p) (s : NodeState) (v z : Rat
     have hz0 : z = 0 := hs.1 rfl
     subst hz0
     rw [P.penCoord_zero j]
-    simp; grind
+    simp only [↓reduceIte, Rat.add_zero, Rat.zero_mul, r_sub_zero]
+    exact Rat.le_refl
   | fixed1 =>
     have hzne : z ≠ 0 := hs.2 rfl
     simp only [hzne, ↓reduceIte]
     have hf := P.toBwenProblem.penCoord_fenchel_ineq j v hz
-    grind
+    have heq : P.lam0 j + P.penCoord j z + (P.conjCoord j v - P.lam0 j) =
+        P.penCoord j z + P.conjCoord j v := by
+      rw [Rat.sub_eq_add_neg,
+        show P.lam0 j + P.penCoord j z + (P.conjCoord j v + -P.lam0 j) =
+          (P.lam0 j + -P.lam0 j) + (P.penCoord j z + P.conjCoord j v) by ac_rfl,
+        Rat.add_neg_cancel, Rat.zero_add]
+    rw [heq, Rat.mul_comm z v]
+    exact r_sub_nonneg_of_le hf
   | undec =>
     have hf := P.l0_fenchel_conj_le j v z hz
-    grind
+    have h1 := r_add_le_right hf ((if z = 0 then 0 else P.lam0 j) + P.penCoord j z)
+    have hlhs : v * z - (if z = 0 then 0 else P.lam0 j) - P.penCoord j z +
+        ((if z = 0 then 0 else P.lam0 j) + P.penCoord j z) = z * v := by
+      simp only [Rat.sub_eq_add_neg]
+      rw [show v * z + -(if z = 0 then 0 else P.lam0 j) + -P.penCoord j z +
+            ((if z = 0 then 0 else P.lam0 j) + P.penCoord j z) =
+          z * v + ((-(if z = 0 then 0 else P.lam0 j) + (if z = 0 then 0 else P.lam0 j)) +
+            (-P.penCoord j z + P.penCoord j z)) by ac_rfl,
+        Rat.neg_add_cancel, Rat.neg_add_cancel, Rat.add_zero, Rat.add_zero]
+    rw [hlhs, Rat.add_comm (max 0 _)] at h1
+    exact r_sub_nonneg_of_le h1
 
 /-- **Exact Node Primal-Dual Gap Decomposition (`<= std3`):**
 `primalL0Obj P β - nodeDualObj P assign θ = ½ ‖res(β) - θ‖₂² + ∑_j Δ_j(β_j, X_jᵀ θ)`. -/
@@ -168,15 +300,24 @@ public theorem l0_node_dual_gap_decomp (assign : Fin p → NodeState) (β : RVec
     have hdot : dot (P.res β) θ = dot P.y θ - dot (P.matVec β) θ := by
       unfold dot BwenProblem.res vecSub
       rw [← finSum_sub]
-      exact finSum_congr fun i => by grind
+      exact finSum_congr fun i => r_sub_mul _ _ _
     have hns : normSq (vecSub (P.res β) θ) =
         normSq (P.res β) - 2 * dot (P.res β) θ + normSq θ := by
       unfold normSq dot vecSub ratSq
       have h1 : finSum (fun i => (P.res β i - θ i) * (P.res β i - θ i)) =
           finSum (fun i => P.res β i * P.res β i + ((-2) * (P.res β i * θ i) + θ i * θ i)) :=
-        finSum_congr fun i => by grind
-      rw [h1, finSum_add, finSum_add, finSum_mul_left]; grind
-    rw [hns, hdot]; grind
+        finSum_congr fun i => r_sq_sub_expand _ _
+      rw [h1, finSum_add, finSum_add, finSum_mul_left, Rat.neg_mul, ← Rat.add_assoc,
+        ← Rat.sub_eq_add_neg]
+    rw [hns, hdot, Rat.mul_add, r_mul_sub, r_mul_sub 2, r_mul_sub (1 / 2),
+      ← Rat.mul_assoc (1 / 2) 2, ← Rat.mul_assoc (1 / 2) 2,
+      Rat.mul_comm (1 / 2) 2, r_half_two, Rat.one_mul, Rat.one_mul]
+    simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+    rw [show (1 / 2) * normSq (P.res β) + (-dot P.y θ + dot (P.matVec β) θ) +
+          (1 / 2) * normSq θ + -dot (P.matVec β) θ =
+        (1 / 2) * normSq (P.res β) + (-dot P.y θ + (1 / 2) * normSq θ) +
+          (dot (P.matVec β) θ + -dot (P.matVec β) θ) by ac_rfl,
+      Rat.add_neg_cancel, Rat.add_zero]
   rw [P.toBwenProblem.dot_matVec β θ] at hsq
   have hsum : finSum (fun j => P.primalL0Coord j (β j)) +
       finSum (fun j => P.nodeConjCoord j (assign j) (P.xtVec θ j)) -
@@ -184,7 +325,16 @@ public theorem l0_node_dual_gap_decomp (assign : Fin p → NodeState) (β : RVec
       finSum (fun j => P.primalL0Coord j (β j) +
         P.nodeConjCoord j (assign j) (P.xtVec θ j) - β j * P.xtVec θ j) := by
     rw [← finSum_add, ← finSum_sub]
-  grind
+  rw [← hsum]
+  have hstep : (1 / 2) * normSq (P.res β) + finSum (fun j => P.primalL0Coord j (β j)) -
+      (dot P.y θ - (1 / 2) * normSq θ -
+        finSum (fun j => P.nodeConjCoord j (assign j) (P.xtVec θ j))) =
+      ((1 / 2) * normSq (P.res β) - (dot P.y θ - (1 / 2) * normSq θ)) +
+      (finSum (fun j => P.primalL0Coord j (β j)) +
+        finSum (fun j => P.nodeConjCoord j (assign j) (P.xtVec θ j))) := by
+    simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]; ac_rfl
+  rw [hstep, hsq]
+  simp only [Rat.sub_eq_add_neg]; ac_rfl
 
 /-- **Node Weak Duality (`<= std3`):**
 For any node partition `assign`, any box-feasible `β` consistent with `assign`, and any `θ`:
@@ -199,7 +349,8 @@ public theorem l0_node_weak_duality {assign : Fin p → NodeState} {β : RVec p}
       P.nodeConjCoord j (assign j) (P.xtVec θ j) - β j * P.xtVec θ j) :=
     finSum_nonneg fun j =>
       P.l0_node_coord_fenchel_ineq j (assign j) (P.xtVec θ j) (β j) (hβ j) (hcons j)
-  unfold nodeDualGap at hdec; grind
+  unfold nodeDualGap at hdec
+  exact r_le_of_sub_nonneg (hdec ▸ Rat.add_nonneg h1 h2)
 
 /-- **Node `1`-Strong-Concavity Dual Sphere (`<= std3`):**
 For any box-feasible `β` consistent with `assign` and any `θ`:
@@ -212,7 +363,10 @@ public theorem l0_node_dual_sphere {assign : Fin p → NodeState} {β : RVec p}
       P.nodeConjCoord j (assign j) (P.xtVec θ j) - β j * P.xtVec θ j) :=
     finSum_nonneg fun j =>
       P.l0_node_coord_fenchel_ineq j (assign j) (P.xtVec θ j) (β j) (hβ j) (hcons j)
-  grind
+  have hle : (1 / 2) * normSq (vecSub (P.res β) θ) ≤ P.nodeDualGap assign β θ := by
+    rw [hdec]; exact r_le_add_of_nn_right h2
+  have hm := Rat.mul_le_mul_of_nonneg_left hle (by decide : (0 : Rat) ≤ 2)
+  rwa [← Rat.mul_assoc, r_half_two, Rat.one_mul] at hm
 
 /-- Helper: a single non-negative summand is bounded by the full `finSum`. -/
 theorem finSum_single_le {k : Nat} (f : Fin k → Rat) (hf : ∀ i, 0 ≤ f i) (j : Fin k) :
@@ -243,11 +397,12 @@ public theorem l0_screen_fix0_sound {assign : Fin p → NodeState} {β : RVec p}
     (fun k => P.primalL0Coord k (β k) +
       P.nodeConjCoord k (assign k) (P.xtVec θ k) - β k * P.xtVec θ k)
     (fun k => P.l0_node_coord_fenchel_ineq k (assign k) (P.xtVec θ k) (β k) (hβ k) (hcons k)) j
-  have hgap_le : P.nodeDualGap assign β θ ≤ G := by
-    unfold nodeDualGap; grind
+  have hgap_le : P.nodeDualGap assign β θ ≤ G :=
+    Rat.le_trans (r_sub_le hU Rat.le_refl) hG
   have hΔ : P.primalL0Coord j (β j) +
       P.nodeConjCoord j .undec (P.xtVec θ j) - β j * P.xtVec θ j ≤ G := by
-    rw [hundec] at hterm_le; grind
+    rw [hundec] at hterm_le
+    exact Rat.le_trans hterm_le (Rat.le_trans (r_le_add_of_nn_left h1) (hdec ▸ hgap_le))
   by_cases h0 : β j = 0
   · exact h0
   · exfalso
@@ -255,7 +410,23 @@ public theorem l0_screen_fix0_sound {assign : Fin p → NodeState} {β : RVec p}
     simp only [h0, ↓reduceIte] at hΔ
     have hf := P.toBwenProblem.penCoord_fenchel_ineq j (P.xtVec θ j) (hβ j)
     have hmax := rat_max_ge_left 0 (P.conjCoord j (P.xtVec θ j) - P.lam0 j)
-    grind
+    have hnn1 : 0 ≤ P.penCoord j (β j) + P.conjCoord j (P.xtVec θ j) - β j * P.xtVec θ j := by
+      rw [Rat.mul_comm (β j)]; exact r_sub_nonneg_of_le hf
+    have hsum_nn : 0 ≤ (P.penCoord j (β j) + P.conjCoord j (P.xtVec θ j) - β j * P.xtVec θ j) +
+        max 0 (P.conjCoord j (P.xtVec θ j) - P.lam0 j) := Rat.add_nonneg hnn1 hmax
+    have hlt := r_lt_of_le_lt (r_add_le_left hΔ (P.conjCoord j (P.xtVec θ j))) hscr
+    have hlt' : (P.penCoord j (β j) + P.conjCoord j (P.xtVec θ j) - β j * P.xtVec θ j) +
+        max 0 (P.conjCoord j (P.xtVec θ j) - P.lam0 j) + P.lam0 j < 0 + P.lam0 j := by
+      rw [Rat.zero_add]
+      rwa [show P.conjCoord j (P.xtVec θ j) +
+            (P.lam0 j + P.penCoord j (β j) +
+              max 0 (P.conjCoord j (P.xtVec θ j) - P.lam0 j) - β j * P.xtVec θ j) =
+          (P.penCoord j (β j) + P.conjCoord j (P.xtVec θ j) - β j * P.xtVec θ j) +
+            max 0 (P.conjCoord j (P.xtVec θ j) - P.lam0 j) + P.lam0 j by
+        simp only [Rat.sub_eq_add_neg]; ac_rfl] at hlt
+    exact r_not_le_of_lt (r_add_lt_right hlt' (-P.lam0 j))
+      (by rwa [Rat.add_assoc, Rat.add_neg_cancel, Rat.add_zero, Rat.add_assoc,
+        Rat.add_neg_cancel, Rat.add_zero])
 
 /-- **Simultaneous Node Screening to `fixed1` (`<= std3`):**
 If `assign j = .undec` and `lam0 j + G < conjCoord j (X_jᵀ θ)` where `G ≥ U - D_node(assign, θ)`,
@@ -275,17 +446,20 @@ public theorem l0_screen_fix1_sound {assign : Fin p → NodeState} {β : RVec p}
     (fun k => P.primalL0Coord k (β k) +
       P.nodeConjCoord k (assign k) (P.xtVec θ k) - β k * P.xtVec θ k)
     (fun k => P.l0_node_coord_fenchel_ineq k (assign k) (P.xtVec θ k) (β k) (hβ k) (hcons k)) j
-  have hgap_le : P.nodeDualGap assign β θ ≤ G := by
-    unfold nodeDualGap; grind
+  have hgap_le : P.nodeDualGap assign β θ ≤ G :=
+    Rat.le_trans (r_sub_le hU Rat.le_refl) hG
   have hΔ : P.primalL0Coord j (β j) +
       P.nodeConjCoord j .undec (P.xtVec θ j) - β j * P.xtVec θ j ≤ G := by
-    rw [hundec] at hterm_le; grind
+    rw [hundec] at hterm_le
+    exact Rat.le_trans hterm_le (Rat.le_trans (r_le_add_of_nn_left h1) (hdec ▸ hgap_le))
   intro h0
   unfold primalL0Coord nodeConjCoord at hΔ
   rw [h0, P.penCoord_zero j] at hΔ
-  simp only [↓reduceIte] at hΔ
+  simp only [↓reduceIte, Rat.add_zero, Rat.zero_add, Rat.zero_mul, r_sub_zero] at hΔ
   have hmax := rat_max_ge_right 0 (P.conjCoord j (P.xtVec θ j) - P.lam0 j)
-  grind
+  have hle := r_le_add_of_sub_le (Rat.le_trans hmax hΔ)
+  rw [Rat.add_comm] at hle
+  exact r_not_le_of_lt hscr hle
 
 /-- **Simultaneous Multi-Coordinate Screening Soundness (`<= std3`):**
 Applying `screenAssign` simultaneously across all coordinates preserves consistency of EVERY
@@ -334,31 +508,49 @@ public theorem l0_node_gap_safe_zero {assign : Fin p → NodeState} {βstar : RV
     (hsqNeg : 2 * G * P.colSq j < ratSq (P.xtVec θ j + P.lamNeg j)) :
     βstar j = 0 := by
   have hsph := P.l0_node_dual_sphere hstar hcons θ
-  have hgap_le : P.nodeDualGap assign βstar θ ≤ G := by unfold nodeDualGap; grind
+  have hgap_le : P.nodeDualGap assign βstar θ ≤ G :=
+    Rat.le_trans (r_sub_le hU Rat.le_refl) hG
   have hcs := cauchy_schwarz_sq (P.col j) (vecSub (P.res βstar) θ)
   have hdiff_eq : dot (P.col j) (vecSub (P.res βstar) θ) = P.corr βstar j - P.xtVec θ j := by
     unfold BwenProblem.corr BwenProblem.xtVec dot vecSub
     rw [← finSum_sub]
-    exact finSum_congr fun i => by grind
+    exact finSum_congr fun i => r_mul_sub _ _ _
   rw [hdiff_eq] at hcs
   have hbd : ratSq (P.corr βstar j - P.xtVec θ j) ≤ 2 * G * P.colSq j := by
-    have hm := Rat.mul_le_mul_of_nonneg_left
-      (by grind : normSq (vecSub (P.res βstar) θ) ≤ 2 * G) (normSq_nonneg (P.col j))
-    unfold BwenProblem.colSq at *; grind
+    have hns_le : normSq (vecSub (P.res βstar) θ) ≤ 2 * G :=
+      Rat.le_trans hsph (Rat.mul_le_mul_of_nonneg_left hgap_le (by decide : (0 : Rat) ≤ 2))
+    have hm := Rat.mul_le_mul_of_nonneg_left hns_le (normSq_nonneg (P.col j))
+    unfold BwenProblem.colSq
+    exact Rat.le_trans hcs (by rwa [Rat.mul_comm (normSq (P.col j)) (2 * G)] at hm)
   have hstrict_pos : P.corr βstar j < P.lamPos j := by
     by_cases h : P.corr βstar j < P.lamPos j
     · exact h
     · exfalso
+      have hge : P.lamPos j ≤ P.corr βstar j := Rat.not_lt.mp h
+      have h1 : 0 ≤ P.lamPos j - P.xtVec θ j := r_sub_nonneg_of_le (Rat.le_of_lt hpos)
+      have hle : P.lamPos j - P.xtVec θ j ≤ P.corr βstar j - P.xtVec θ j :=
+        r_sub_le hge Rat.le_refl
+      have h2 : 0 ≤ P.corr βstar j - P.xtVec θ j := Rat.le_trans h1 hle
       have habs : (P.lamPos j - P.xtVec θ j).abs ≤ (P.corr βstar j - P.xtVec θ j).abs := by
-        rw [rat_abs_eq, rat_abs_eq]; split <;> split <;> grind
-      have := rat_sq_le_sq_of_abs_le habs; grind
+        rw [rat_abs_eq, rat_abs_eq, ite_eq_left h1, ite_eq_left h2]; exact hle
+      exact r_not_le_of_lt hsqPos (Rat.le_trans (rat_sq_le_sq_of_abs_le habs) hbd)
   have hstrict_neg : -P.lamNeg j < P.corr βstar j := by
     by_cases h : -P.lamNeg j < P.corr βstar j
     · exact h
     · exfalso
+      have hle_c : P.corr βstar j ≤ -P.lamNeg j := Rat.not_lt.mp h
+      have h1 : 0 ≤ P.xtVec θ j + P.lamNeg j := by
+        have := r_sub_nonneg_of_le (Rat.le_of_lt hneg)
+        rwa [Rat.sub_eq_add_neg, Rat.neg_neg] at this
+      have hle : P.xtVec θ j + P.lamNeg j ≤ P.xtVec θ j - P.corr βstar j := by
+        have := r_add_le_left (Rat.neg_le_neg hle_c) (P.xtVec θ j)
+        rwa [Rat.neg_neg, ← Rat.sub_eq_add_neg] at this
+      have h2 : 0 ≤ P.xtVec θ j - P.corr βstar j := Rat.le_trans h1 hle
       have habs : (P.xtVec θ j + P.lamNeg j).abs ≤ (P.corr βstar j - P.xtVec θ j).abs := by
-        rw [rat_abs_eq, rat_abs_eq]; split <;> split <;> grind
-      have := rat_sq_le_sq_of_abs_le habs; grind
+        rw [← rat_abs_neg (P.corr βstar j - P.xtVec θ j), r_neg_sub,
+          rat_abs_eq, rat_abs_eq, ite_eq_left h1, ite_eq_left h2]
+        exact hle
+      exact r_not_le_of_lt hsqNeg (Rat.le_trans (rat_sq_le_sq_of_abs_le habs) hbd)
   by_cases h0 : βstar j = 0
   · exact h0
   · exfalso
@@ -396,16 +588,38 @@ public theorem l0_node_gap_safe_zero {assign : Fin p → NodeState} {βstar : RV
               unfold setCoord
               by_cases hkj : k = j
               · subst hkj; simp [h0]
-              · simp [hkj]; grind
+              · simp [hkj, r_sub_self]
           rw [hc, finSum_ite_eq]
-        grind
-      grind
+        rw [← hl0s]; simp only [Rat.sub_eq_add_neg, Rat.neg_add]; ac_rfl
+      rw [show (1 / 2) * normSq (P.res (setCoord βstar j t)) +
+            finSum (fun k => (if setCoord βstar j t k = 0 then 0 else P.lam0 k) +
+              P.penCoord k (setCoord βstar j t k)) -
+            ((1 / 2) * normSq (P.res βstar) +
+              finSum (fun k => (if βstar k = 0 then 0 else P.lam0 k) + P.penCoord k (βstar k))) =
+          ((1 / 2) * normSq (P.res (setCoord βstar j t)) - (1 / 2) * normSq (P.res βstar)) +
+            (finSum (fun k => (if setCoord βstar j t k = 0 then 0 else P.lam0 k) +
+                P.penCoord k (setCoord βstar j t k)) -
+              finSum (fun k => (if βstar k = 0 then 0 else P.lam0 k) + P.penCoord k (βstar k))) by
+        simp only [Rat.sub_eq_add_neg, Rat.neg_add]; ac_rfl, h1]
+      simp only [Rat.sub_eq_add_neg, Rat.neg_add]; ac_rfl
     have hl0_le : (if t = 0 then 0 else P.lam0 j) - P.lam0 j ≤ 0 := by
-      have := P.hlam0 j
-      by_cases ht0 : t = 0 <;> simp [ht0] <;> grind
+      have hlam := P.hlam0 j
+      by_cases ht0 : t = 0
+      · simp only [ht0, ↓reduceIte, r_zero_sub]; exact r_neg_nonpos hlam
+      · simp only [ht0, ↓reduceIte, r_sub_self]; exact Rat.le_refl
     have hgain0 : P.coordGain βstar j = 0 := by
       have h1 := P.toBwenProblem.coordGain_nonneg hstar j
-      unfold BwenProblem.coordGain at h1 ⊢; grind
+      unfold BwenProblem.coordGain at h1 ⊢
+      have hdiff_nn : 0 ≤ P.primalL0Obj (setCoord βstar j t) - P.primalL0Obj βstar :=
+        r_sub_nonneg_of_le hopt
+      rw [hl0_diff] at hdiff_nn
+      have hobj_nn : 0 ≤ P.obj (setCoord βstar j t) - P.obj βstar :=
+        Rat.le_trans hdiff_nn (by
+          have := r_add_le_left hl0_le (P.obj (setCoord βstar j t) - P.obj βstar)
+          rwa [Rat.add_zero] at this)
+      have hgain_np : P.obj βstar - P.obj (setCoord βstar j t) ≤ 0 := by
+        have := Rat.neg_le_neg hobj_nn; rwa [Rat.neg_zero, r_neg_sub] at this
+      exact Rat.le_antisymm hgain_np h1
     have hfix : P.coordTarget βstar j = βstar j := by
       have hq := P.toBwenProblem.coordGain_ge_half_quad hstar j
       rw [hgain0] at hq
@@ -413,11 +627,13 @@ public theorem l0_node_gap_safe_zero {assign : Fin p → NodeState} {βstar : RV
         have hnn := ratSq_nonneg (P.coordTarget βstar j - βstar j)
         by_cases hz : ratSq (P.coordTarget βstar j - βstar j) = 0
         · exact hz
-        · have hpos' : 0 < ratSq (P.coordTarget βstar j - βstar j) := by grind
+        · have hpos' : 0 < ratSq (P.coordTarget βstar j - βstar j) :=
+            r_lt_of_le_of_ne hnn (Ne.symm hz)
           have hmul := rat_mul_pos
             (rat_div_pos (P.toBwenProblem.curv_pos j) (by decide : (0 : Rat) < 2)) hpos'
-          grind
-      have := (ratSq_eq_zero_iff _).mp hsq0; grind
+          exact absurd hq (r_not_le_of_lt hmul)
+      have hsub0 := (ratSq_eq_zero_iff _).mp hsq0
+      rw [← r_sub_add_cancel (P.coordTarget βstar j) (βstar j), hsub0, Rat.zero_add]
     -- Derive contradiction from `coordTarget βstar j = βstar j ≠ 0` and `-lamNeg < corr < lamPos`:
     have h0in := P.hzero j
     by_cases hgt : 0 < βstar j
@@ -426,78 +642,145 @@ public theorem l0_node_gap_safe_zero {assign : Fin p → NodeState} {βstar : RV
         change 0 < P.coordTarget βstar j; rw [hfix]; exact hgt
       have hu_pos : 0 < ratSoftAsym (P.lamPos j) (P.lamNeg j)
           (P.colSq j * βstar j + P.corr βstar j) / P.curv j := by
-        unfold ratClamp at hcl; split at hcl
-        · grind
-        · split at hcl <;> grind
+        unfold ratClamp at hcl
+        by_cases h1 : ratSoftAsym (P.lamPos j) (P.lamNeg j)
+            (P.colSq j * βstar j + P.corr βstar j) / P.curv j < P.lo j
+        · simp only [h1, ↓reduceIte] at hcl; exact absurd h0in.1 (r_not_le_of_lt hcl)
+        · simp only [h1, ↓reduceIte] at hcl
+          by_cases h2 : P.hi j < ratSoftAsym (P.lamPos j) (P.lamNeg j)
+              (P.colSq j * βstar j + P.corr βstar j) / P.curv j
+          · simp only [h2, ↓reduceIte] at hcl; exact r_lt_trans hcl h2
+          · simp only [h2, ↓reduceIte] at hcl; exact hcl
       have hle_u : βstar j ≤ ratSoftAsym (P.lamPos j) (P.lamNeg j)
           (P.colSq j * βstar j + P.corr βstar j) / P.curv j := by
         have hcl_eq : βstar j = ratClamp (P.lo j) (P.hi j) (ratSoftAsym (P.lamPos j) (P.lamNeg j)
             (P.colSq j * βstar j + P.corr βstar j) / P.curv j) := hfix.symm
-        unfold ratClamp at hcl_eq; split at hcl_eq
-        · grind
-        · split at hcl_eq <;> grind
+        unfold ratClamp at hcl_eq
+        by_cases h1 : ratSoftAsym (P.lamPos j) (P.lamNeg j)
+            (P.colSq j * βstar j + P.corr βstar j) / P.curv j < P.lo j
+        · simp only [h1, ↓reduceIte] at hcl_eq
+          exact absurd (hcl_eq ▸ h0in.1) (r_not_le_of_lt hgt)
+        · simp only [h1, ↓reduceIte] at hcl_eq
+          by_cases h2 : P.hi j < ratSoftAsym (P.lamPos j) (P.lamNeg j)
+              (P.colSq j * βstar j + P.corr βstar j) / P.curv j
+          · simp only [h2, ↓reduceIte] at hcl_eq; exact Rat.le_of_lt (hcl_eq ▸ h2)
+          · simp only [h2, ↓reduceIte] at hcl_eq
+            exact r_le_of_eq hcl_eq
       have hs_pos : 0 < ratSoftAsym (P.lamPos j) (P.lamNeg j)
           (P.colSq j * βstar j + P.corr βstar j) := by
-        have := rat_mul_pos hu_pos (P.toBwenProblem.curv_pos j)
-        have hne : P.curv j ≠ 0 := by have := P.toBwenProblem.curv_pos j; grind
-        have heq : (ratSoftAsym (P.lamPos j) (P.lamNeg j)
-            (P.colSq j * βstar j + P.corr βstar j) / P.curv j) * P.curv j =
-            ratSoftAsym (P.lamPos j) (P.lamNeg j) (P.colSq j * βstar j + P.corr βstar j) := by
-          grind
-        grind
+        have hm := rat_mul_pos hu_pos (P.toBwenProblem.curv_pos j)
+        have hne : P.curv j ≠ 0 :=
+          fun hz => r_not_le_of_lt (P.toBwenProblem.curv_pos j) (hz ▸ Rat.le_refl)
+        rwa [Rat.div_def, Rat.mul_assoc, Rat.inv_mul_cancel _ hne, Rat.mul_one] at hm
       have hg_gt : P.lamPos j < P.colSq j * βstar j + P.corr βstar j := by
         unfold ratSoftAsym at hs_pos
-        split at hs_pos
-        · assumption
-        · split at hs_pos <;> grind
+        by_cases h1 : P.lamPos j < P.colSq j * βstar j + P.corr βstar j
+        · exact h1
+        · simp only [h1, ↓reduceIte] at hs_pos
+          by_cases h2 : P.colSq j * βstar j + P.corr βstar j < -P.lamNeg j
+          · simp only [h2, ↓reduceIte] at hs_pos
+            have hlt0 := r_add_lt_right h2 (P.lamNeg j)
+            rw [Rat.neg_add_cancel] at hlt0
+            exact absurd (Rat.le_of_lt hs_pos) (r_not_le_of_lt hlt0)
+          · simp only [h2, ↓reduceIte] at hs_pos
+            exact absurd Rat.le_refl (r_not_le_of_lt hs_pos)
       have hsoft_eq : ratSoftAsym (P.lamPos j) (P.lamNeg j)
           (P.colSq j * βstar j + P.corr βstar j) =
           P.colSq j * βstar j + P.corr βstar j - P.lamPos j := by
         unfold ratSoftAsym; simp [hg_gt]
       rw [hsoft_eq, rat_le_div_iff (P.toBwenProblem.curv_pos j)] at hle_u
       have hrho_b : 0 ≤ P.rho j * βstar j := Rat.mul_nonneg (P.hrho j) (Rat.le_of_lt hgt)
-      unfold BwenProblem.curv at hle_u; grind
-    · have hlt : βstar j < 0 := by grind
+      unfold BwenProblem.curv at hle_u
+      rw [Rat.mul_add] at hle_u
+      have hdiff_le := r_add_le_left hle_u (-(βstar j * P.colSq j))
+      rw [← Rat.add_assoc, Rat.neg_add_cancel, Rat.zero_add,
+        show -(βstar j * P.colSq j) + (P.colSq j * βstar j + P.corr βstar j - P.lamPos j) =
+          (-(βstar j * P.colSq j) + βstar j * P.colSq j) + (P.corr βstar j - P.lamPos j) by
+        simp only [Rat.sub_eq_add_neg]; ac_rfl,
+        Rat.neg_add_cancel, Rat.zero_add, Rat.mul_comm (βstar j)] at hdiff_le
+      have hlt_neg : P.corr βstar j - P.lamPos j < 0 := by
+        have := r_add_lt_right hstrict_pos (-P.lamPos j)
+        rwa [Rat.add_neg_cancel, ← Rat.sub_eq_add_neg] at this
+      exact r_not_le_of_lt hlt_neg (Rat.le_trans hrho_b hdiff_le)
+    · have hlt : βstar j < 0 := r_lt_of_le_of_ne (Rat.not_lt.mp hgt) h0
       have hcl : ratClamp (P.lo j) (P.hi j) (ratSoftAsym (P.lamPos j) (P.lamNeg j)
             (P.colSq j * βstar j + P.corr βstar j) / P.curv j) < 0 := by
         change P.coordTarget βstar j < 0; rw [hfix]; exact hlt
       have hu_neg : ratSoftAsym (P.lamPos j) (P.lamNeg j)
           (P.colSq j * βstar j + P.corr βstar j) / P.curv j < 0 := by
-        unfold ratClamp at hcl; split at hcl
-        · grind
-        · split at hcl <;> grind
+        unfold ratClamp at hcl
+        by_cases h1 : ratSoftAsym (P.lamPos j) (P.lamNeg j)
+            (P.colSq j * βstar j + P.corr βstar j) / P.curv j < P.lo j
+        · simp only [h1, ↓reduceIte] at hcl; exact r_lt_trans h1 hcl
+        · simp only [h1, ↓reduceIte] at hcl
+          by_cases h2 : P.hi j < ratSoftAsym (P.lamPos j) (P.lamNeg j)
+              (P.colSq j * βstar j + P.corr βstar j) / P.curv j
+          · simp only [h2, ↓reduceIte] at hcl; exact absurd h0in.2 (r_not_le_of_lt hcl)
+          · simp only [h2, ↓reduceIte] at hcl; exact hcl
       have hge_u : ratSoftAsym (P.lamPos j) (P.lamNeg j)
           (P.colSq j * βstar j + P.corr βstar j) / P.curv j ≤ βstar j := by
         have hcl_eq : βstar j = ratClamp (P.lo j) (P.hi j) (ratSoftAsym (P.lamPos j) (P.lamNeg j)
             (P.colSq j * βstar j + P.corr βstar j) / P.curv j) := hfix.symm
-        unfold ratClamp at hcl_eq; split at hcl_eq
-        · grind
-        · split at hcl_eq <;> grind
+        unfold ratClamp at hcl_eq
+        by_cases h1 : ratSoftAsym (P.lamPos j) (P.lamNeg j)
+            (P.colSq j * βstar j + P.corr βstar j) / P.curv j < P.lo j
+        · simp only [h1, ↓reduceIte] at hcl_eq; exact Rat.le_of_lt (hcl_eq ▸ h1)
+        · simp only [h1, ↓reduceIte] at hcl_eq
+          by_cases h2 : P.hi j < ratSoftAsym (P.lamPos j) (P.lamNeg j)
+              (P.colSq j * βstar j + P.corr βstar j) / P.curv j
+          · simp only [h2, ↓reduceIte] at hcl_eq
+            exact absurd (hcl_eq ▸ h0in.2) (r_not_le_of_lt hlt)
+          · simp only [h2, ↓reduceIte] at hcl_eq
+            exact r_le_of_eq hcl_eq.symm
       have hs_neg : ratSoftAsym (P.lamPos j) (P.lamNeg j)
           (P.colSq j * βstar j + P.corr βstar j) < 0 := by
-        have := rat_mul_pos (by grind : 0 < -(ratSoftAsym (P.lamPos j) (P.lamNeg j)
-            (P.colSq j * βstar j + P.corr βstar j) / P.curv j)) (P.toBwenProblem.curv_pos j)
-        have hne : P.curv j ≠ 0 := by have := P.toBwenProblem.curv_pos j; grind
-        have heq : (-(ratSoftAsym (P.lamPos j) (P.lamNeg j)
-            (P.colSq j * βstar j + P.corr βstar j) / P.curv j)) * P.curv j =
-            -ratSoftAsym (P.lamPos j) (P.lamNeg j)
-              (P.colSq j * βstar j + P.corr βstar j) := by grind
-        grind
+        have hm := rat_mul_pos (r_neg_pos hu_neg) (P.toBwenProblem.curv_pos j)
+        have hne : P.curv j ≠ 0 :=
+          fun hz => r_not_le_of_lt (P.toBwenProblem.curv_pos j) (hz ▸ Rat.le_refl)
+        rw [Rat.neg_mul, Rat.div_def, Rat.mul_assoc, Rat.inv_mul_cancel _ hne, Rat.mul_one] at hm
+        have := Rat.neg_lt_neg hm; rwa [Rat.neg_neg, Rat.neg_zero] at this
       have hg_lt : P.colSq j * βstar j + P.corr βstar j < -P.lamNeg j := by
         unfold ratSoftAsym at hs_neg
-        split at hs_neg
-        · grind
-        · split at hs_neg <;> grind
+        by_cases h1 : P.lamPos j < P.colSq j * βstar j + P.corr βstar j
+        · simp only [h1, ↓reduceIte] at hs_neg
+          have hpos' := r_add_lt_right h1 (-P.lamPos j)
+          rw [Rat.add_neg_cancel, ← Rat.sub_eq_add_neg] at hpos'
+          exact absurd (Rat.le_of_lt hpos') (r_not_le_of_lt hs_neg)
+        · simp only [h1, ↓reduceIte] at hs_neg
+          by_cases h2 : P.colSq j * βstar j + P.corr βstar j < -P.lamNeg j
+          · exact h2
+          · simp only [h2, ↓reduceIte] at hs_neg
+            exact absurd Rat.le_refl (r_not_le_of_lt hs_neg)
       have hsoft_eq : ratSoftAsym (P.lamPos j) (P.lamNeg j)
           (P.colSq j * βstar j + P.corr βstar j) =
           P.colSq j * βstar j + P.corr βstar j + P.lamNeg j := by
         unfold ratSoftAsym
         have hnot : ¬(P.lamPos j < P.colSq j * βstar j + P.corr βstar j) := by
-          have := P.hlam j; grind
+          intro h1
+          have hsum := r_lt_trans h1 hg_lt
+          have hle0 := r_add_lt_right hsum (P.lamNeg j)
+          rw [Rat.neg_add_cancel] at hle0
+          exact r_not_le_of_lt hle0 (P.hlam j)
         simp [hnot, hg_lt]
       rw [hsoft_eq, rat_div_le_iff (P.toBwenProblem.curv_pos j)] at hge_u
-      have hrho_b : 0 ≤ P.rho j * (-βstar j) := Rat.mul_nonneg (P.hrho j) (by grind)
-      unfold BwenProblem.curv at hge_u; grind
+      have hrho_b : 0 ≤ P.rho j * (-βstar j) :=
+        Rat.mul_nonneg (P.hrho j) (Rat.le_of_lt (r_neg_pos hlt))
+      unfold BwenProblem.curv at hge_u
+      rw [Rat.mul_add] at hge_u
+      have hdiff_le := r_add_le_left hge_u (-(βstar j * P.colSq j))
+      rw [show -(βstar j * P.colSq j) + (P.colSq j * βstar j + P.corr βstar j + P.lamNeg j) =
+            (-(βstar j * P.colSq j) + βstar j * P.colSq j) + (P.corr βstar j + P.lamNeg j) by
+          ac_rfl,
+        show -(βstar j * P.colSq j) + (βstar j * P.colSq j + βstar j * P.rho j) =
+            (-(βstar j * P.colSq j) + βstar j * P.colSq j) + P.rho j * βstar j by ac_rfl,
+        Rat.neg_add_cancel, Rat.zero_add, Rat.zero_add] at hdiff_le
+      have hrho_np : P.rho j * βstar j ≤ 0 := by
+        rw [Rat.mul_neg] at hrho_b
+        have := Rat.neg_le_neg hrho_b; rwa [Rat.neg_neg, Rat.neg_zero] at this
+      have hpos_c : 0 < P.corr βstar j + P.lamNeg j := by
+        have := r_add_lt_right hstrict_neg (P.lamNeg j)
+        rwa [Rat.neg_add_cancel] at this
+      exact r_not_le_of_lt hpos_c (Rat.le_trans hdiff_le hrho_np)
 
 end
 end L0BwenProb
@@ -570,7 +853,11 @@ public theorem l0_bnb_subtree_opt {m p n_nodes n_leaves : Nat}
   | @leaf idx assign l _ hdual =>
     intro β hβ hcons
     have hw := P.l0_node_weak_duality hβ hcons (T.leafThetas l)
-    grind
+    have h1 : P_hi - tol ≤ P.primalL0Obj β := Rat.le_trans hdual hw
+    have h2 := r_add_le_right (r_le_add_of_sub_le h1) (-P.primalL0Obj β)
+    rw [Rat.add_comm (P.primalL0Obj β) tol, Rat.add_assoc, Rat.add_neg_cancel, Rat.add_zero,
+      ← Rat.sub_eq_add_neg] at h2
+    exact h2
   | @branch idx left right assign j _ _ _ _ _ _ ihL ihR =>
     intro β hβ hcons
     by_cases h0 : β j = 0
@@ -591,7 +878,7 @@ public theorem l0_bnb_tree_global_opt {m p n_nodes n_leaves : Nat}
       ∀ β : RVec p, P.BoxFeas β → P.primalL0Obj β_best - P.primalL0Obj β ≤ tol := by
   refine ⟨hfeas, fun β hβ => ?_⟩
   have hsub := l0_bnb_subtree_opt hroot β hβ (consistent_all_undec β)
-  grind
+  exact Rat.le_trans (r_sub_le hP Rat.le_refl) hsub
 
 /-! ## 3. In-Place DFS Open-Stack Partition Invariant & Leaf Completeness -/
 
@@ -624,7 +911,7 @@ public theorem l0_dfs_stack_incumbent_update {m p : Nat} {P : L0BwenProb m p}
   refine ⟨hfeas, hPnew, fun β hβ => ?_⟩
   rcases hinv.2.2 β hβ with hopen | hcert
   · exact Or.inl hopen
-  · exact Or.inr (by grind)
+  · exact Or.inr (Rat.le_trans (r_sub_le hle Rat.le_refl) hcert)
 
 /-- Pruning the top node `a` via certified dual lower bound `P_hi - nodeDualObj P a θ ≤ tol`
 preserves `OpenStackInv`. -/
@@ -638,7 +925,7 @@ public theorem l0_dfs_stack_prune {m p : Nat} {P : L0BwenProb m p}
   · simp only [List.mem_cons] at hb
     rcases hb with rfl | hrest
     · have hw := P.l0_node_weak_duality hβ hcons θ
-      exact Or.inr (by grind)
+      exact Or.inr (Rat.le_trans (r_sub_le Rat.le_refl hw) hprune)
     · exact Or.inl ⟨b, hrest, hcons⟩
   · exact Or.inr hcert
 
@@ -657,7 +944,7 @@ public theorem l0_dfs_stack_screen {m p : Nat} {P : L0BwenProb m p}
     · by_cases hU : P.primalL0Obj β ≤ P_hi
       · have hsc := P.l0_screen_simultaneous_sound hβ hcons hU hG
         exact Or.inl ⟨P.screenAssign b θ G, by simp, hsc⟩
-      · exact Or.inr (by grind)
+      · exact Or.inr (Rat.le_trans (r_sub_nonpos_of_le (Rat.le_of_lt (Rat.not_le.mp hU))) htol)
     · exact Or.inl ⟨b, List.mem_cons_of_mem _ hrest, hcons⟩
   · exact Or.inr hcert
 
@@ -687,7 +974,7 @@ public theorem l0_dfs_stack_screen_partial {m p : Nat} {P : L0BwenProb m p}
         · rw [hf1]
           have hnz := P.l0_screen_fix1_sound hβ hcons hU hG j hu hscr
           exact ⟨fun h => (by cases h), fun _ => hnz⟩
-      · exact Or.inr (by grind)
+      · exact Or.inr (Rat.le_trans (r_sub_nonpos_of_le (Rat.le_of_lt (Rat.not_le.mp hU))) htol)
     · exact Or.inl ⟨b, List.mem_cons_of_mem _ hrest, hcons⟩
   · exact Or.inr hcert
 
@@ -719,7 +1006,7 @@ public theorem l0_dfs_stack_empty_global_opt {m p : Nat} {P : L0BwenProb m p}
   refine ⟨hinv.1, fun β hβ => ?_⟩
   rcases hinv.2.2 β hβ with ⟨_, hmem, _⟩ | hcert
   · simp at hmem
-  · have hP := hinv.2.1; grind
+  · exact Rat.le_trans (r_sub_le hinv.2.1 Rat.le_refl) hcert
 
 /-- Leaf `BWEN` subproblem induced by a complete assignment (`assign j ≠ .undec` for all `j`):
 `fixed0` coordinates are pinned to `[0, 0]`, `fixed1` coordinates retain `[lo j, hi j]`. -/
@@ -766,7 +1053,7 @@ public theorem l0_leaf_complete_of_bwen_subproblem {m p : Nat} (P : L0BwenProb m
     dsimp only [leafBwenProb] at hj
     by_cases h0 : assign j = .fixed0
     · simp only [h0, ↓reduceIte] at hj
-      have hbz : β_leaf j = 0 := by grind
+      have hbz : β_leaf j = 0 := Rat.le_antisymm hj.2 hj.1
       rw [hbz]; exact P.hzero j
     · simp only [h0, ↓reduceIte] at hj
       exact hj
@@ -790,12 +1077,15 @@ public theorem l0_leaf_complete_of_bwen_subproblem {m p : Nat} (P : L0BwenProb m
         have hj := hfeas j
         dsimp only [leafBwenProb] at hj
         simp only [ha, ↓reduceIte] at hj
-        have hbz : β_leaf j = 0 := by grind
-        simp [hbz]; grind
+        have hbz : β_leaf j = 0 := Rat.le_antisymm hj.2 hj.1
+        simp only [hbz, ↓reduceIte, reduceCtorEq, Rat.zero_add, Rat.add_zero]; exact Rat.le_refl
       | fixed1 =>
         have hl0 := P.hlam0 j
-        by_cases hbz : β_leaf j = 0 <;> simp [hbz] <;> grind
-    grind
+        by_cases hbz : β_leaf j = 0
+        · simp only [hbz, ↓reduceIte, Rat.zero_add]; exact r_le_add_of_nn_right hl0
+        · simp only [hbz, ↓reduceIte]; rw [Rat.add_comm]; exact Rat.le_refl
+    rw [Rat.add_assoc]
+    exact r_add_le_left hsum_le _
   have hdual_eq : P.nodeDualObj assign θ_leaf =
       (leafBwenProb P assign).dualObj θ_leaf + leafL0Const P assign := by
     unfold L0BwenProb.nodeDualObj BwenProblem.dualObj leafL0Const
@@ -821,10 +1111,22 @@ public theorem l0_leaf_complete_of_bwen_subproblem {m p : Nat} (P : L0BwenProb m
           · have hcl :
                 ratClamp 0 0 (ratSoftAsym (P.lamPos j) (P.lamNeg j) (P.xtVec θ_leaf j) /
                   P.rho j) = 0 := by
-              unfold ratClamp; split <;> (try split) <;> grind
-            rw [hcl]; simp; grind
-          · simp; grind
-        rw [hcj0]; grind
+              unfold ratClamp
+              by_cases h1 : ratSoftAsym (P.lamPos j) (P.lamNeg j) (P.xtVec θ_leaf j) /
+                  P.rho j < 0
+              · simp only [h1, ↓reduceIte]
+              · simp only [h1, ↓reduceIte]
+                by_cases h2 : 0 < ratSoftAsym (P.lamPos j) (P.lamNeg j) (P.xtVec θ_leaf j) /
+                    P.rho j
+                · simp only [h2, ↓reduceIte]
+                · simp only [h2, ↓reduceIte]
+                  exact Rat.le_antisymm (Rat.not_lt.mp h2) (Rat.not_lt.mp h1)
+            rw [hcl]
+            simp only [Rat.le_refl, ↓reduceIte, Rat.neg_zero, Rat.mul_zero, Rat.add_zero,
+              r_sub_zero]
+          · simp only [Rat.le_refl, ↓reduceIte, Rat.neg_zero, Rat.mul_zero, Rat.add_zero,
+              r_sub_zero, and_self]
+        rw [hcj0]; simp only [reduceCtorEq, ↓reduceIte, r_sub_zero]
       | fixed1 =>
         simp only [L0BwenProb.nodeConjCoord, ↓reduceIte]
         have hcj : (leafBwenProb P assign).conjCoord j (P.xtVec θ_leaf j) =
@@ -834,8 +1136,21 @@ public theorem l0_leaf_complete_of_bwen_subproblem {m p : Nat} (P : L0BwenProb m
           simp only [ha]
           rfl
         rw [hcj]
-    rw [h1]; grind
-  exact ⟨hbox, hprimal, by grind⟩
+    rw [h1]; simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]; ac_rfl
+  refine ⟨hbox, hprimal, ?_⟩
+  rw [hdual_eq]
+  have hsub := r_sub_le hprimal (Rat.le_refl (a := (leafBwenProb P assign).dualObj θ_leaf +
+    leafL0Const P assign))
+  have hcancel : (leafBwenProb P assign).obj β_leaf + leafL0Const P assign -
+      ((leafBwenProb P assign).dualObj θ_leaf + leafL0Const P assign) =
+      (leafBwenProb P assign).obj β_leaf - (leafBwenProb P assign).dualObj θ_leaf := by
+    simp only [Rat.sub_eq_add_neg, Rat.neg_add]
+    rw [show (leafBwenProb P assign).obj β_leaf + leafL0Const P assign +
+          (-(leafBwenProb P assign).dualObj θ_leaf + -leafL0Const P assign) =
+        (leafBwenProb P assign).obj β_leaf + -(leafBwenProb P assign).dualObj θ_leaf +
+          (leafL0Const P assign + -leafL0Const P assign) by ac_rfl,
+      Rat.add_neg_cancel, Rat.add_zero]
+  exact Rat.le_trans (hcancel ▸ hsub) hgap
 
 end
 
