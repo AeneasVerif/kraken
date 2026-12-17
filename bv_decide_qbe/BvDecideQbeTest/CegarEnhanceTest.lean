@@ -20,7 +20,7 @@ Verifies:
    goals under `bv_decide_qbe +uf`.
 3. SAT goals (both UF chains and array read-over-write) cleanly return counterexamples with `0`
    emitted axioms, `.upstream` mode preserves upstream CEGAR parity, and all theorems depend only
-   on `≤ std3` + valid `_leanqbe.bv_solve.ax`.
+   on `≤ std3 + LeanQbeAttest` (`BvSolveRunExec`, zero `_leanqbe.bv_solve.ax`).
 -/
 
 set_option autoImplicit false

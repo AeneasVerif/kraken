@@ -243,11 +243,9 @@ def runAll : MetaM Unit := do
   assertTrue "probeExec suite minted 0 attest obs axioms"
     (countAttestObsAxioms (← getEnv) == att0)
 
-  -- 7. Explicit `runExec` UNSAT commit via `witness.buildUnsatProof?` mints 1 attest obs (`0` bv_solve.ax)
+  -- 7. Explicit `runExec` UNSAT commit via `witness.buildUnsatProof` mints 1 attest obs (`0` legacy)
   match rRetryU.result with
   | .unsat wit =>
-    let some buildFn := wit.buildUnsatProof?
-      | throwError "expected buildUnsatProof? on LeanQbeAttest UnsatWitness"
     let exprDef ← Lean.mkAuxDeclName `_ffitest_expr_def
     Lean.addDecl <| .defnDecl {
       name := exprDef
@@ -257,7 +255,7 @@ def runAll : MetaM Unit := do
       hints := .abbrev
       safety := .safe
     }
-    let (axNm, prf) ← buildFn (mkConst exprDef) none
+    let (axNm, prf) ← wit.buildUnsatProof (mkConst exprDef) none
     let thmNm ← Lean.mkAuxDeclName `_ffitest_unsat
     Lean.addDecl <| .thmDecl {
       name := thmNm
