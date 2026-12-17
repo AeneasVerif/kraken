@@ -22,6 +22,7 @@ import LeanQbe.T.WPLemmas
 import Kraken.Separation
 import Init.Omega
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 
 /-!
 # `NumOpt.Slvs.Proofs.KrawczykCheckAdWp`: FrameCalc V2.8 WPs for Forward-Mode Slope AD
@@ -53,6 +54,7 @@ open LeanQbe.T.Examples.NumOpt.Slvs.Proofs
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Specs
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 
 /-! ## 1. Private Join, Pointer, Scratch-Memory & 2-Point Slope Helpers -/
 
@@ -65,14 +67,6 @@ private theorem wp_join0_jump {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       (fun _ => Blocks.cons (fun _ => Expr.jump Jend ()) Blocks.nil) entry) m :=
   wp_join_state0 (α := α) (Inv := Inv) (fun _ st m' hI => hJend st m' hI) hentry
 
-private theorem bv32_setWidth64_ofNat (n : Nat) (hn : n < 2 ^ 32) :
-    (BitVec.ofNat 32 n).setWidth 64 = BitVec.ofNat 64 n := by
-  have h232 : (2 ^ 32 : Nat) = 4294967296 := by decide
-  have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-
 private theorem bv64_align8_4x (n : Nat) (hn : n ≤ 65536) :
     ((4 * (BitVec.ofNat 32 n).setWidth 64 + 7) &&& ~~~7) =
       BitVec.ofNat 64 (slvs1Align8 (4 * n)) := by
@@ -83,12 +77,6 @@ private theorem bv64_align8_4x (n : Nat) (hn : n ≤ 65536) :
       Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
   have h := slvs1Align8_bv_eq ((4 : BitVec 64) * (BitVec.ofNat 32 n).setWidth 64) (by omega)
   rw [h4n] at h; exact h
-
-private theorem bv64_free_off (nn nc al8 : Nat) (col : BitVec 64) :
-    64#64 + 16#64 * BitVec.ofNat 64 nn + 8#64 * BitVec.ofNat 64 nc +
-      BitVec.ofNat 64 (al8 * 8) + 4#64 * col =
-      BitVec.ofNat 64 (8 * (8 + 2 * nn + nc + al8) + 4 * col.toNat) := by
-  apply BitVec.eq_of_toNat_eq; c0_grind
 
 private theorem ofInt32_ofBytes_toBytes4 (x : Int) :
     BitVec.ofInt 32 (Int.ofBytes (Int.toBytes 4 x)) = BitVec.ofInt 32 x := by
@@ -586,18 +574,6 @@ private theorem ad_node_d_ptr_eq (scrPtr : BitVec 64) (nv me nn : Nat)
   repeat rw [Nat.mod_eq_of_lt (by omega)]
   omega
 
-private theorem ad_node_mul16_eq (p : BitVec 64) (k : Nat) :
-    p + BitVec.ofNat 64 k * 16 = p + BitVec.ofNat 64 (16 * k) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, show (16 : BitVec 64).toNat = 16 from rfl]
-  rw [Nat.mul_comm, Nat.mul_mod 16 (k % 2 ^ 64), Nat.mod_mod, ← Nat.mul_mod]
-
-private theorem ad_node_idx16_eq (p idx : BitVec 64) :
-    p + idx * 16 = p + BitVec.ofNat 64 (16 * idx.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, show (16 : BitVec 64).toNat = 16 from rfl]
-  rw [Nat.mul_comm]
-
 private theorem ad_col_d_ptr (scrPtr : BitVec 64) {P : Slvs1Problem} {rt : Nat}
     (hrt : rt < P.nNodes) :
     scrPtr + 160 + (4 * (BitVec.ofNat 32 P.nVars).setWidth 64 + 7 &&& ~~~7) +
@@ -609,7 +585,7 @@ private theorem ad_col_d_ptr (scrPtr : BitVec 64) {P : Slvs1Problem} {rt : Nat}
   unfold slvs1MaxVars slvs1MaxEqs slvs1MaxNodes at *
   rw [ad_node_val_ptr_eq scrPtr P.nVars (by omega),
     ad_node_d_ptr_eq scrPtr P.nVars P.mEqs P.nNodes (by omega) (by omega) (by omega),
-    bv32_setWidth64_ofNat rt (by omega), ad_node_mul16_eq]
+    bv32_setWidth64_ofNat rt (by omega), bv64_add_ofNat_mul16]
 
 private theorem ad_col_j_ptr (scrPtr : BitVec 64) {P : Slvs1Problem} (row colBV : BitVec 64) :
     scrPtr + 160 + (4 * (BitVec.ofNat 32 P.nVars).setWidth 64 + 7 &&& ~~~7) +
@@ -664,19 +640,6 @@ private theorem ad_node_op_of_eq {ws : List (BitVec 64)} {P : Slvs1Problem} {idx
     rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h1; exact h1
   rw [hNdEq]; unfold slvs1ExtractNode; rw [hEqN]
-
-private theorem ad_node_op_eq_8 {u : Nat} (hle : u ≤ 8)
-    (h0 : BitVec.ofNat 32 u ≠ BitVec.ofNat 32 0) (h1 : BitVec.ofNat 32 u ≠ BitVec.ofNat 32 1)
-    (h2 : BitVec.ofNat 32 u ≠ BitVec.ofNat 32 2) (h3 : BitVec.ofNat 32 u ≠ BitVec.ofNat 32 3)
-    (h4 : BitVec.ofNat 32 u ≠ BitVec.ofNat 32 4) (h5 : BitVec.ofNat 32 u ≠ BitVec.ofNat 32 5)
-    (h6 : BitVec.ofNat 32 u ≠ BitVec.ofNat 32 6) (h7 : BitVec.ofNat 32 u ≠ BitVec.ofNat 32 7) :
-    BitVec.ofNat 32 u = BitVec.ofNat 32 8 := by
-  have heq : u = 8 := by
-    by_cases hc : u = 8
-    · exact hc
-    · rcases (show u = 0 ∨ u = 1 ∨ u = 2 ∨ u = 3 ∨ u = 4 ∨ u = 5 ∨ u = 6 ∨ u = 7 by omega) with
-        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact absurd rfl (by assumption)
-  rw [heq]
 
 private theorem ad_post_const {P : Slvs1Problem} {valWs dWs : List Fb64Word} {tv : Fin P.nVars}
     {i : Nat} (hi : i < P.nNodes) (hdL : dWs.length = P.nNodes)
@@ -990,7 +953,7 @@ public theorem slvs1_ad_node_wp (Γ : Env)
         (by omega) (by omega) (by omega)
       rw [hValPtrEq, hDPtrEq]
       clear hValPtrEq hDPtrEq
-      have hPdi := ad_node_idx16_eq dPtr idx
+      have hPdi := bv64_add_idx_mul16 dPtr idx
       let aNat := slvs1GetU32 ws 8 (4 * idx.toNat + 1)
       let bNat := slvs1GetU32 ws 8 (4 * idx.toNat + 2)
       have haEq : (P.nodes ⟨idx.toNat, hidx⟩).a = aNat := by rw [hNdEq]; rfl
@@ -1094,8 +1057,8 @@ public theorem slvs1_ad_node_wp (Γ : Env)
                 (by rw [hdL]; exact hidx) hm
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
               rw [hPdi, bv32_setWidth64_ofNat aNat (by omega),
-                bv32_setWidth64_ofNat bNat (by omega), ad_node_mul16_eq dPtr aNat,
-                ad_node_mul16_eq dPtr bNat]
+                bv32_setWidth64_ofNat bNat (by omega), bv64_add_ofNat_mul16 dPtr aNat,
+                bv64_add_ofNat_mul16 dPtr bNat]
               refine hAdd _ m _ X ⟨_, _, Fd, hRa, hRb, hSd, fun w m1 hwf hadd hm1 => ?_⟩
               exact hJend (tmps, w) m1 ⟨hLens.1, hwf, hUd w m1 hm1, fun hne =>
                 ad_post_addsub hidx hdL hop haEq hbEq hNd.1 hNd.2 hwf hne
@@ -1116,8 +1079,8 @@ public theorem slvs1_ad_node_wp (Γ : Env)
                 (by rw [hdL]; exact hidx) hm
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
               rw [hPdi, bv32_setWidth64_ofNat aNat (by omega),
-                bv32_setWidth64_ofNat bNat (by omega), ad_node_mul16_eq dPtr aNat,
-                ad_node_mul16_eq dPtr bNat]
+                bv32_setWidth64_ofNat bNat (by omega), bv64_add_ofNat_mul16 dPtr aNat,
+                bv64_add_ofNat_mul16 dPtr bNat]
               refine hSub _ m _ X ⟨_, _, Fd, hRa, hRb, hSd, fun w m1 hwf hsub hm1 => ?_⟩
               exact hJend (tmps, w) m1 ⟨hLens.1, hwf, hUd w m1 hm1, fun hne =>
                 ad_post_addsub hidx hdL hop haEq hbEq hNd.1 hNd.2 hwf hne
@@ -1138,7 +1101,7 @@ public theorem slvs1_ad_node_wp (Γ : Env)
               rw [show scrPtr + BitVec.ofNat 64 (16 * 0) = scrPtr by simp] at hS0 hU0
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
               rw [bv32_setWidth64_ofNat aNat (by omega), bv32_setWidth64_ofNat bNat (by omega),
-                ad_node_mul16_eq dPtr aNat, ad_node_mul16_eq valPtr bNat]
+                bv64_add_ofNat_mul16 dPtr aNat, bv64_add_ofNat_mul16 valPtr bNat]
               refine hMul _ m _ X ⟨_, _, F0, hRda, hRvb, hS0, fun w0 m1 hwf0 hmul0 hm1 => ?_⟩
               have hm1' := hU0 w0 m1 hm1
               have hRva := scr_read_val hm1' (j := aNat) (by rw [hLens.2.2.1]; omega)
@@ -1149,7 +1112,7 @@ public theorem slvs1_ad_node_wp (Γ : Env)
                 (by rw [List.length_set, hLens.1]; decide) hm1'
               clear hm hm1 hS0 hU0; sym => fsteps_nogrp; ftactic =>
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
-              rw [ad_node_mul16_eq valPtr aNat, ad_node_mul16_eq dPtr bNat]
+              rw [bv64_add_ofNat_mul16 valPtr aNat, bv64_add_ofNat_mul16 dPtr bNat]
               refine hMul _ m1 _ X ⟨_, _, F1, hRva, hRdb, hS1, fun w1 m2 hwf1 hmul1 hm2 => ?_⟩
               have hm2' := hU1 w1 m2 hm2
               have hR0 := scr_read_tmp_set0_after1 hLens.1 hwf0 hm2'
@@ -1187,7 +1150,7 @@ public theorem slvs1_ad_node_wp (Γ : Env)
               rw [show scrPtr + BitVec.ofNat 64 (16 * 0) = scrPtr by simp] at hS0 hU0
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
               rw [bv32_setWidth64_ofNat aNat (by omega), bv32_setWidth64_ofNat bNat (by omega),
-                ad_node_mul16_eq dPtr aNat, ad_node_mul16_eq valPtr bNat]
+                bv64_add_ofNat_mul16 dPtr aNat, bv64_add_ofNat_mul16 valPtr bNat]
               refine hMul _ m _ X ⟨_, _, F0, hRda, hRvb, hS0, fun w0 m1 hwf0 hmul0 hm1 => ?_⟩
               have hm1' := hU0 w0 m1 hm1
               have hRva := scr_read_val hm1' (j := aNat) (by rw [hLens.2.2.1]; omega) hvaOk.1
@@ -1197,7 +1160,7 @@ public theorem slvs1_ad_node_wp (Γ : Env)
                 (by rw [List.length_set, hLens.1]; decide) hm1'
               clear hm hm1 hS0 hU0; sym => fsteps_nogrp; ftactic =>
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
-              rw [ad_node_mul16_eq valPtr aNat, ad_node_mul16_eq dPtr bNat]
+              rw [bv64_add_ofNat_mul16 valPtr aNat, bv64_add_ofNat_mul16 dPtr bNat]
               refine hMul _ m1 _ X ⟨_, _, F1, hRva, hRdb, hS1, fun w1 m2 hwf1 hmul1 hm2 => ?_⟩
               have hm2' := hU1 w1 m2 hm2
               let tmps2 := (tmps.set 0 w0).set 1 w1
@@ -1216,7 +1179,7 @@ public theorem slvs1_ad_node_wp (Γ : Env)
               obtain ⟨F3, hS3, hU3⟩ := scr_focus_tmp (k := 3) (by rw [htL3]; decide) hm3'
               clear hm2' hm3 hS2 hU2; sym => fsteps_nogrp; ftactic =>
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
-              rw [ad_node_mul16_eq valPtr bNat]
+              rw [bv64_add_ofNat_mul16 valPtr bNat]
               refine hSqr _ m3 _ X ⟨_, F3, hRvb3, hS3, fun w3 m4 hwf3 hsqr3 hm4 => ?_⟩
               have hm4' := hU3 w3 m4 hm4
               let tmps4 := tmps3.set 3 w3
@@ -1260,7 +1223,7 @@ public theorem slvs1_ad_node_wp (Γ : Env)
               obtain ⟨Fd, hSd, hUd⟩ := scr_focus_d hroF (k := idx.toNat)
                 (by rw [hdL]; exact hidx) hm
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
-              rw [hPdi, bv32_setWidth64_ofNat aNat (by omega), ad_node_mul16_eq dPtr aNat]
+              rw [hPdi, bv32_setWidth64_ofNat aNat (by omega), bv64_add_ofNat_mul16 dPtr aNat]
               refine hNeg _ m _ X ⟨_, Fd, hRa, hSd, fun w m1 hwf hneg hm1 => ?_⟩
               exact hJend (tmps, w) m1 ⟨hLens.1, hwf, hUd w m1 hm1,
                 ad_post_neg hidx hdL hop haEq hNd.1 hwf hneg⟩
@@ -1278,7 +1241,7 @@ public theorem slvs1_ad_node_wp (Γ : Env)
               have hRvi := scr_read_val hm (j := idx.toNat) (by rw [hLens.2.2.1]; exact hidx)
                 hviOk.1
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
-              rw [bv32_setWidth64_ofNat aNat (by omega), ad_node_mul16_eq valPtr aNat]
+              rw [bv32_setWidth64_ofNat aNat (by omega), bv64_add_ofNat_mul16 valPtr aNat]
               refine hSgn _ m _ X ⟨_, _, hRva, hm, fun rc1 _ hsgn1 _ => ?_⟩
               sym =>
                 fsteps_nogrp
@@ -1288,7 +1251,7 @@ public theorem slvs1_ad_node_wp (Γ : Env)
                 · ftactic =>
                     have hLoPos := (brep_fb64_sgn_pos_lo (hsgn1 hc)).2
                     apply wp_call_of_spec; dsimp only [vals, Arg.val]
-                    rw [ad_node_idx16_eq valPtr]
+                    rw [bv64_add_idx_mul16 valPtr]
                     refine hSgn _ m _ X ⟨_, _, hRvi, hm, fun rc2 _ _ _ => ?_⟩
                     sym =>
                       fsteps_nogrp
@@ -1300,7 +1263,7 @@ public theorem slvs1_ad_node_wp (Γ : Env)
                             (by rw [hLens.1]; decide) hm
                           rw [show scrPtr + BitVec.ofNat 64 (16 * 0) = scrPtr by simp] at hS0 hU0
                           apply wp_call_of_spec; dsimp only [vals, Arg.val]
-                          rw [ad_node_idx16_eq valPtr]
+                          rw [bv64_add_idx_mul16 valPtr]
                           refine hAdd _ m _ X ⟨_, _, F0, hRvi, hRvi, hS0,
                             fun w0 m1 hwf0 hadd0 hm1 => ?_⟩
                           have hm1' := hU0 w0 m1 hm1
@@ -1334,7 +1297,7 @@ public theorem slvs1_ad_node_wp (Γ : Env)
                                   (by rw [hdL]; exact hidx) hm2'
                                 clear hm1' hm2 hS1 hU1; sym => fsteps_nogrp; ftactic =>
                                 apply wp_call_of_spec; dsimp only [vals, Arg.val]
-                                rw [hPdi, ad_node_mul16_eq dPtr aNat]
+                                rw [hPdi, bv64_add_ofNat_mul16 dPtr aNat]
                                 refine hMul _ m2 _ X ⟨_, w1, Fd, hRda2, hR1, hSd,
                                   fun w m3 hwf hmul3 hm3 => ?_⟩
                                 exact hJend (tmps2, w) m3 ⟨htL2, hwf, hUd w m3 hm3,
@@ -1343,7 +1306,7 @@ public theorem slvs1_ad_node_wp (Γ : Env)
           · ftactic => -- else: op == 8 (SQUARE)
               have hop : (P.nodes ⟨idx.toNat, hidx⟩).op = .square :=
                 ad_node_op_of_eq 8 hidx hNdEq hOpLt (by decide)
-                  (ad_node_op_eq_8 hOpLt (by assumption) (by assumption) (by assumption)
+                  (slvs_node_op_eq_8 hOpLt (by assumption) (by assumption) (by assumption)
                     (by assumption) (by assumption) (by assumption) (by assumption) (by assumption))
               unfold SlvsNode.ValidWireAt at hNd; rw [hop, haEq] at hNd
               have hRva := scr_read_val hm (j := aNat) (by rw [hLens.2.2.1]; omega)
@@ -1351,7 +1314,7 @@ public theorem slvs1_ad_node_wp (Γ : Env)
               obtain ⟨F0, hS0, hU0⟩ := scr_focus_tmp (k := 0) (by rw [hLens.1]; decide) hm
               rw [show scrPtr + BitVec.ofNat 64 (16 * 0) = scrPtr by simp] at hS0 hU0
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
-              rw [bv32_setWidth64_ofNat aNat (by omega), ad_node_mul16_eq valPtr aNat]
+              rw [bv32_setWidth64_ofNat aNat (by omega), bv64_add_ofNat_mul16 valPtr aNat]
               refine hAdd _ m _ X ⟨_, _, F0, hRva, hRva, hS0, fun w0 m1 hwf0 hadd0 hm1 => ?_⟩
               have hm1' := hU0 w0 m1 hm1
               let tmps1 := tmps.set 0 w0
@@ -1364,7 +1327,7 @@ public theorem slvs1_ad_node_wp (Γ : Env)
                 (by rw [hdL]; exact hidx) hm1'
               clear hm hm1 hS0 hU0; sym => fsteps_nogrp; ftactic =>
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
-              rw [hPdi, ad_node_mul16_eq dPtr aNat]
+              rw [hPdi, bv64_add_ofNat_mul16 dPtr aNat]
               refine hMul _ m1 _ X ⟨w0, _, Fd, hR0, hRda1, hSd, fun w m2 hwf hmul2 hm2 => ?_⟩
               exact hJend (tmps1, w) m2 ⟨htL1, hwf, hUd w m2 hm2,
                 ad_post_square hidx hdL hop haEq hNd.1 hwf hadd0 hmul2⟩

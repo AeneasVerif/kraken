@@ -19,6 +19,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Definition.RegBounds
 
 /-!
 # FrameCalc WP Proof of `kissat_def_kitten_analyze` (`Proofs.Definition.kissat_def_kitten_analyze`)
@@ -45,29 +46,6 @@ open LeanQbe.T.Examples.Kissat.Ref
 /-! ## 0. Pure `Nat` & Frame-Preservation Micro-Kit -/
 
 private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem n_ne_gt_d {a b c : Nat} (h : b ≤ c) (hd : decide (a < b) = true) : c ≠ a :=
-  Nat.ne_of_gt (Nat.lt_of_lt_of_le (d_true hd) h)
-private theorem n_div2_lt {l n : Nat} (h : l < 2 * n) : l / 2 < n :=
-  Nat.div_lt_of_lt_mul (Nat.mul_comm 2 n ▸ h)
-private theorem k_mul1 {a b : Nat} (h : a < b) : a < 1 * b := (Nat.one_mul b).symm ▸ h
-private theorem k_rge (k1 k2 : Nat) {mv x : Nat} (hk : decide (k1 ≤ k2) = true) :
-    4224 + k1 * mv ≤ 4224 + k2 * mv + x :=
-  Nat.le_trans (Nat.add_le_add_left (Nat.mul_le_mul_right mv (d_true hk)) _) (Nat.le_add_right _ _)
-private theorem k_rlt (k1 c1 k2 : Nat) {mv x : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k1 * mv + x < 4224 + k2 * mv := by
-  have h1 : (k1 + c1) * mv ≤ k2 * mv := Nat.mul_le_mul_right mv (d_true hk)
-  rw [Nat.add_mul] at h1
-  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hx _)
-    (Nat.add_assoc 4224 (k1 * mv) (c1 * mv) ▸ Nat.add_le_add_left h1 4224)
-private theorem k_rlen (k c : Nat) {mv x len : Nat} (hx : x < c * mv)
-    (hb : 4224 + 47 * mv ≤ len) (hk : decide (k + c ≤ 47) = true) :
-    4224 + k * mv + x < len := Nat.lt_of_lt_of_le (k_rlt k c 47 hx hk) hb
-private theorem k_r0_lt (k2 : Nat) {mv x : Nat} (hx : x < mv) (hk : decide (1 ≤ k2) = true) :
-    4224 + x < 4224 + k2 * mv := by
-  have h := k_rlt 0 1 k2 (k_mul1 hx) hk; rwa [Nat.zero_mul, Nat.add_zero] at h
-private theorem k_r1_lt (k2 : Nat) {mv x : Nat} (hx : x < mv) (hk : decide (2 ≤ k2) = true) :
-    4224 + mv + x < 4224 + k2 * mv := by
-  have h := k_rlt 1 1 k2 (k_mul1 hx) hk; rwa [Nat.one_mul] at h
 private theorem dk6_off_add_lt {scr : List (BitVec 32)} {cid off k : Nat}
     (hend : dk6End scr cid ≤ off) (hk : k < dk6Sz scr cid) : dk6Off scr cid + k < off := by
   unfold dk6End at hend; split at hend
@@ -93,13 +71,13 @@ private theorem fr_reg (k c : Nat) {scra scrb : List (BitVec 32)} {mv acap x : N
     (hx : x < c * mv) (h47 : decide (k + c ≤ 47) = true)
     (h69 : decide (k + c ≤ 6 ∨ 9 ≤ k) = true) (h43 : decide (k + c ≤ 43 ∨ 45 ≤ k) = true) :
     scrb[4224 + k * mv + x]? = scra[4224 + k * mv + x]? :=
-  hfr _ (k_rlen k c hx (Nat.le_trans (Nat.le_add_right _ _) hfit) h47)
+  hfr _ (k_reg_lt_len0 k c hx (Nat.le_trans (Nat.le_add_right _ _) hfit) h47)
     (n_ne_gt_d scr_ge4224 rfl) (n_ne_gt_d scr_ge4224 rfl)
     (n_ne_gt_d scr_ge4224 rfl) (n_ne_gt_d scr_ge4224 rfl)
-    ((d_true h69).imp (fun h => k_rlt k c 6 hx (decide_eq_true h))
-      (fun h => k_rge 9 k (decide_eq_true h)))
-    ((d_true h43).imp (fun h => k_rlt k c 43 hx (decide_eq_true h))
-      (fun h => k_rge 45 k (decide_eq_true h)))
+    ((d_true h69).imp (fun h => k_reg_lt_base k c 6 hx (decide_eq_true h))
+      (fun h => k_reg_ge_base 9 k (decide_eq_true h)))
+    ((d_true h43).imp (fun h => k_reg_lt_base k c 43 hx (decide_eq_true h))
+      (fun h => k_reg_ge_base 45 k (decide_eq_true h)))
 private theorem fr_ar {scra scrb : List (BitVec 32)} {mv acap off k : Nat}
     (hfit : 4224 + 47 * mv + acap ≤ scra.length)
     (hfr : ∀ idx < scra.length, idx ≠ fkhNana → idx ≠ fkhNkl → idx ≠ fkhNres → idx ≠ fkhOpen →
@@ -110,17 +88,8 @@ private theorem fr_ar {scra scrb : List (BitVec 32)} {mv acap off k : Nat}
   hfr _ (Nat.add_assoc (4224 + 47 * mv) off k ▸ Nat.lt_of_lt_of_le (Nat.add_lt_add_left hlt _) hfit)
     (n_ne_gt_d scr_ge4224_2 rfl) (n_ne_gt_d scr_ge4224_2 rfl)
     (n_ne_gt_d scr_ge4224_2 rfl) (n_ne_gt_d scr_ge4224_2 rfl)
-    (Or.inr (Nat.le_trans (k_rge 9 47 rfl) (Nat.le_add_right _ _)))
-    (Or.inr (Nat.le_trans (k_rge 45 47 rfl) (Nat.le_add_right _ _)))
-private theorem n_xor1_mod2 (l : Nat) : (l ^^^ 1) % 2 = 1 - l % 2 := by
-  rw [fa1_nat_xor1_eq]
-  rcases Nat.mod_two_eq_zero_or_one l with h | h <;> rw [h]
-  · rw [Nat.mul_zero, Nat.sub_zero, Nat.add_mod, h]
-  · have hd := (Nat.div_add_mod l 2).symm; rw [h] at hd
-    have hsub : l + 1 - 2 * 1 = 2 * (l / 2) := by
-      conv => lhs; rw [hd]
-      rw [show 2 * 1 = 2 from rfl, Nat.add_assoc, show 1 + 1 = 2 from rfl, Nat.add_sub_cancel]
-    rw [hsub, Nat.mul_mod_right]
+    (Or.inr (Nat.le_trans (k_reg_ge_base 9 47 rfl) (Nat.le_add_right _ _)))
+    (Or.inr (Nat.le_trans (k_reg_ge_base 45 47 rfl) (Nat.le_add_right _ _)))
 
 /-! ## 1. 1UIP Resolution Semantic Transition Lemmas -/
 
@@ -615,7 +584,7 @@ private theorem ana_step_res_sem {scr0 scrd scre : List (BitVec 32)} {mv idx' : 
   have hbge : 4224 + 47 * mv ≤ scrd.length := Nat.le_trans (Nat.le_add_right _ _) hfit
   have hrsn_d : scrd[4224 + mv + p.toNat / 2]?.getD 0xFFFFFFFF#32 = rsn := by
     have hlt_r := Nat.lt_of_lt_of_le
-      (k_r1_lt 47 (Nat.lt_of_lt_of_le (n_div2_lt htr_i.1) hnv_le) rfl) hbge
+      (k_reg1_lt_base 47 (Nat.lt_of_lt_of_le (n_div2_lt htr_i.1) hnv_le) rfl) hbge
     rw [List.getElem?_eq_getElem hlt_r, Option.getD_some] at hrsn_gd ⊢; exact hrsn_gd
   rw [hrsn_d] at hrsn_prop
   have hrsn_ok : rsn.toNat < (scrd[fkhNc]?.getD 0#32).toNat ∧
@@ -976,7 +945,7 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
       have hi_sub_lt : (i - 1#32).toNat < mv.toNat :=
         hi1 ▸ Nat.lt_of_lt_of_le (Nat.sub_lt hi_pos (d_true rfl)) hi_le
       have hana_lt : 4224 + 5 * mv.toNat + (i - 1#32).toNat < scrc.length :=
-        hlc.symm ▸ k_rlen 5 1 (k_mul1 hi_sub_lt) hlen_scr rfl
+        hlc.symm ▸ k_reg_lt_len0 5 1 (k_mul1 hi_sub_lt) hlen_scr rfl
       have hcap_lt := fidK6BufOk_len_lt hok
       refine FC.Head.head_wp_sub rfl rfl <|
         scr_off_load_wp (n := 4224 + 5 * mv.toNat + (i - 1#32).toNat)
@@ -1003,9 +972,9 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
       change (slit >>> (1 : Nat)).toNat < nv.toNat at hpv_lt; rw [hpv_eq] at hpv_lt
       have hpv_mv := Nat.lt_of_lt_of_le hpv_lt hnv_le
       have hfl_lt : 4224 + 6 * mv.toNat + slit.toNat / 2 < scrc.length :=
-        hlc.symm ▸ k_rlen 6 1 (k_mul1 hpv_mv) hlen_scr rfl
+        hlc.symm ▸ k_reg_lt_len0 6 1 (k_mul1 hpv_mv) hlen_scr rfl
       have hlv_lt : 4224 + slit.toNat / 2 < scrc.length :=
-        hlc.symm ▸ Nat.lt_of_lt_of_le (k_r0_lt 47 hpv_mv rfl) hlen_scr
+        hlc.symm ▸ Nat.lt_of_lt_of_le (k_reg0_lt_base 47 hpv_mv rfl) hlen_scr
       refine scr_off_load_wp (n := 4224 + 6 * mv.toNat + slit.toNat / 2)
         (by change (4224#32 + 6#32 * mv + (slit >>> (1 : Nat))).toNat = _
             rw [← hpv_eq]
@@ -1051,7 +1020,7 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
               hlv_eq' (hi_step ▸ hs) hl (Or.inl h0), hmd⟩))
         (fun _ => ?_)
       have hrsn_lt : 4224 + mv.toNat + slit.toNat / 2 < scrd.length :=
-        scr_len_set_lt (hlc.symm ▸ Nat.lt_of_lt_of_le (k_r1_lt 47 hpv_mv rfl) hlen_scr)
+        scr_len_set_lt (hlc.symm ▸ Nat.lt_of_lt_of_le (k_reg1_lt_base 47 hpv_mv rfl) hlen_scr)
       refine scr_off_load_wp (n := 4224 + mv.toNat + slit.toNat / 2)
         (by change (4224#32 + mv + (slit >>> (1 : Nat))).toNat = _
             rw [← hpv_eq]; exact scr_off1_add hmv_hi (hpv_eq.symm ▸ Nat.lt_of_lt_of_le hpv_mv

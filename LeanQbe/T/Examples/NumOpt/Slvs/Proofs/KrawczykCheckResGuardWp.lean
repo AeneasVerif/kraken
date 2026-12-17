@@ -22,6 +22,7 @@ import LeanQbe.T.WPLemmas
 import Kraken.Separation
 import Init.Omega
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 
 /-!
 # `NumOpt.Slvs.Proofs.KrawczykCheckResGuardWp`: FrameCalc V2.8 WPs for Residuals & GD&T Guards
@@ -52,6 +53,7 @@ open LeanQbe.T.Examples.NumOpt.Slvs.Proofs
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Specs
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 
 /-! ## 1. Private Join, Pointer, Scratch-Memory & Interval Helpers -/
 
@@ -64,14 +66,6 @@ private theorem wp_join1_pure_rg {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs
   wp_join_state_pure (α := Unit) (proj := fun _ => (v, ())) (Inv := fun _ => True)
     (fun J _ _ => hbody J) (fun J hJ => hentry J (hJ () trivial))
 
-private theorem bv32_setWidth64_ofNat (n : Nat) (hn : n < 2 ^ 32) :
-    (BitVec.ofNat 32 n).setWidth 64 = BitVec.ofNat 64 n := by
-  have h232 : (2 ^ 32 : Nat) = 4294967296 := by decide
-  have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-
 private theorem bv64_align8_4x (n : Nat) (hn : n ≤ 65536) :
     ((4 * (BitVec.ofNat 32 n).setWidth 64 + 7) &&& ~~~7) =
       BitVec.ofNat 64 (slvs1Align8 (4 * n)) := by
@@ -83,74 +77,9 @@ private theorem bv64_align8_4x (n : Nat) (hn : n ≤ 65536) :
   have h := slvs1Align8_bv_eq ((4 : BitVec 64) * (BitVec.ofNat 32 n).setWidth 64) (by omega)
   rw [h4n] at h; exact h
 
-private theorem flags_bit1_eq_zero {f : Nat} (hf : f < 4) :
-    (BitVec.ofNat 64 f &&& 1#64 = 0) ↔ (f % 2 == 1) = false := by
-  rcases (show f = 0 ∨ f = 1 ∨ f = 2 ∨ f = 3 by omega) with rfl | rfl | rfl | rfl <;> decide
-
-private theorem flags_bit1_ne_zero {f : Nat} (hf : f < 4)
-    (hne : BitVec.ofNat 64 f &&& 1#64 ≠ 0) : (f % 2 == 1) = true := by
-  rcases (show f = 0 ∨ f = 1 ∨ f = 2 ∨ f = 3 by omega) with rfl | rfl | rfl | rfl
-  · exact absurd rfl hne
-  · rfl
-  · exact absurd rfl hne
-  · rfl
-
-private theorem bv64_eq_root_off (nn nc : Nat) (r : BitVec 64) :
-    64#64 + 16#64 * BitVec.ofNat 64 nn + 8#64 * BitVec.ofNat 64 nc + 4#64 * r =
-      BitVec.ofNat 64 (8 * (8 + 2 * nn + nc) + 4 * r.toNat) := by
-  apply BitVec.eq_of_toNat_eq; c0_grind
-
-private theorem bv64_guard_off0 (nn nc al8 nv me : Nat) :
-    (64 : BitVec 64) + 16 * BitVec.ofNat 64 nn + 8 * BitVec.ofNat 64 nc +
-      2 * BitVec.ofNat 64 (al8 * 8) + 8 * BitVec.ofNat 64 nv + 8 * BitVec.ofNat 64 me =
-      BitVec.ofNat 64 (8 * (8 + 2 * nn + nc + 2 * al8 + nv + me)) := by
-  apply BitVec.eq_of_toNat_eq; c0_grind
-
-private theorem bv64_guard_off1 (nn nc al8 nv me : Nat) :
-    (64 : BitVec 64) + 16 * BitVec.ofNat 64 nn + 8 * BitVec.ofNat 64 nc +
-      2 * BitVec.ofNat 64 (al8 * 8) + 8 * BitVec.ofNat 64 nv + 8 * BitVec.ofNat 64 me +
-      8 * BitVec.ofNat 64 me * BitVec.ofNat 64 me =
-      BitVec.ofNat 64 (8 * (8 + 2 * nn + nc + 2 * al8 + nv + me + me * me)) := by
-  apply BitVec.eq_of_toNat_eq; c0_grind
-
-private theorem bv64_guard_idx (w0 nv : Nat) (g : BitVec 64) :
-    BitVec.ofNat 64 (8 * w0) + 8#64 * BitVec.ofNat 64 nv + 4#64 * g =
-      BitVec.ofNat 64 (8 * (w0 + nv) + 4 * g.toNat) := by
-  apply BitVec.eq_of_toNat_eq; c0_grind
-
 private theorem bv64_val_ptr_add (a : Nat) :
     (160 : BitVec 64) + BitVec.ofNat 64 a = BitVec.ofNat 64 (160 + a) := by
   apply BitVec.eq_of_toNat_eq; c0_grind
-
-private theorem bv64_mul16_comm (k : Nat) :
-    BitVec.ofNat 64 k * 16 = BitVec.ofNat 64 (16 * k) := by
-  apply BitVec.eq_of_toNat_eq; c0_grind
-
-private theorem bv64_add_mul16_eq (p : BitVec 64) (a b c : Nat) :
-    p + BitVec.ofNat 64 a + BitVec.ofNat 64 b + BitVec.ofNat 64 c * 16#64 =
-      p + BitVec.ofNat 64 (a + b) + BitVec.ofNat 64 (16 * c) := by
-  rw [BitVec.add_assoc p (BitVec.ofNat 64 a) (BitVec.ofNat 64 b)]
-  congr 1
-  · congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-  · apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, show (16#64 : BitVec 64).toNat = 16 from rfl]
-    rw [Nat.mul_comm, Nat.mul_mod 16 (c % 2 ^ 64), Nat.mod_mod, ← Nat.mul_mod]
-
-private theorem bv64_res_ptr_eq (p : BitVec 64) (a b n : Nat) (r : BitVec 64) :
-    p + BitVec.ofNat 64 a + BitVec.ofNat 64 b + BitVec.ofNat 64 n * 16#64 + r * 16#64 =
-      p + BitVec.ofNat 64 (a + b + 16 * n) + BitVec.ofNat 64 (16 * r.toNat) := by
-  rw [BitVec.add_assoc p (BitVec.ofNat 64 a) (BitVec.ofNat 64 b),
-    BitVec.add_assoc p (BitVec.ofNat 64 a + BitVec.ofNat 64 b) (BitVec.ofNat 64 n * 16#64)]
-  congr 1
-  · congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat,
-      show (16#64 : BitVec 64).toNat = 16 from rfl]
-    rw [← Nat.add_mod a b, Nat.mul_comm (n % 2 ^ 64) 16,
-      Nat.mul_mod 16 (n % 2 ^ 64), Nat.mod_mod, ← Nat.mul_mod, ← Nat.add_mod]
-  · apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, show (16#64 : BitVec 64).toNat = 16 from rfl]
-    rw [Nat.mul_comm]
 
 private theorem ofInt32_ofBytes_toBytes4 (x : Int) :
     BitVec.ofInt 32 (Int.ofBytes (Int.toBytes 4 x)) = BitVec.ofInt 32 x := by

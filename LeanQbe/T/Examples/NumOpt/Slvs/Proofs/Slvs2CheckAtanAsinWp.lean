@@ -24,6 +24,7 @@ import LeanQbe.T.WPLemmas
 import Kraken.Separation
 import Init.Omega
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 
 /-!
 # `NumOpt.Slvs.Proofs.Slvs2CheckAtanAsinWp`: FrameCalc V2.10 WPs for `atan`, `asin`, `hull`, `acos`
@@ -60,6 +61,7 @@ open LeanQbe.T.Examples.NumOpt.Slvs.Proofs
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2Helpers
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 
 /-! ## 1. Auxiliary Helpers (`iterHalve`, `f64` constants, `cAtanSumC` step, array unfoldings) -/
 
@@ -143,18 +145,6 @@ private theorem cAtanSumC_succ_even (t : CReal) (k : Nat) (hev : k % 2 = 0) :
   have hne : ¬ k % 2 = 1 := by omega
   simp only [hne, ↓reduceIte, CReal.div_eq_mul_inv]; grind
 
-private theorem bv64_and1_odd_aa {k : BitVec 64} (hne : k &&& 1#64 ≠ 0#64) : k.toNat % 2 = 1 := by
-  have h : (k &&& 1#64).toNat ≠ 0 := fun h0 => hne (BitVec.eq_of_toNat_eq h0)
-  rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod] at h
-  omega
-
-private theorem bv64_and1_even_aa {k : BitVec 64} (heq : k &&& 1#64 = 0#64) : k.toNat % 2 = 0 := by
-  have h := congrArg BitVec.toNat heq
-  rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod] at h
-  exact h
-
 private theorem fb64_arr7_unfold (p : BitVec 64) (a0 a1 a2 a3 a4 a5 a6 : Fb64Word) :
     Slvs2Fb64ArrayAt p [a0, a1, a2, a3, a4, a5, a6] =
       (Fb64WordAt p a0 ⋆ Fb64WordAt (p + 16#64) a1 ⋆ Fb64WordAt (p + 32#64) a2 ⋆
@@ -190,12 +180,6 @@ private theorem fb64_exp_bd_aa {w : Fb64Word} (hwf : w.Wf) (hfin : w.rad_m ≠ f
     rw [h1] at h; simp only [Int.ofNat_eq_natCast] at h; omega
   exact ⟨by rw [hse]; simp only [Int.ofNat_eq_natCast]; omega, hse⟩
 
-private theorem bv32_sw64_aa (r : BitVec 32) : (r.setWidth 64).toNat = r.toNat := by
-  have hr := r.isLt
-  have h232 : (2 ^ 32 : Nat) = 4294967296 := by decide
-  have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-
 private theorem mem_cast_of_aa {Q P : Mem 64 → Prop} {m1 m2 : Mem 64}
     (_hsrc : Q m1) (h : P m1) (heq : m1 = m2 := by rfl) : P m2 := heq ▸ h
 
@@ -208,14 +192,6 @@ private theorem wp_join0_unit_aa {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   wp_join_state0 (α := Unit) (Inv := fun _ m' => m' = m)
     (fun J _ _ hEq => hEq ▸ hbody J)
     (fun J hJ => hentry J (hJ () m rfl))
-
-private theorem mul16_0 : (0 : BitVec 64) * 16 = 0#64 := rfl
-private theorem mul16_1 : (1 : BitVec 64) * 16 = 16#64 := rfl
-private theorem mul16_2 : (2 : BitVec 64) * 16 = 32#64 := rfl
-private theorem mul16_3 : (3 : BitVec 64) * 16 = 48#64 := rfl
-private theorem mul16_4 : (4 : BitVec 64) * 16 = 64#64 := rfl
-private theorem mul16_5 : (5 : BitVec 64) * 16 = 80#64 := rfl
-private theorem mul16_6 : (6 : BitVec 64) * 16 = 96#64 := rfl
 
 /-! ## 2. WPs for Functions `31`–`37` -/
 
@@ -569,7 +545,7 @@ theorem slvs2_ball_atan_taylor_wp (Γ : Env)
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
-                            have hodd := bv64_and1_odd_aa hc
+                            have hodd := bv64_and1_odd hc
                             apply wp_call_of_spec; dsimp only [vals, Arg.val]
                             rw [mul16_1, mul16_6]
                             refine hSub _ _ _ _ ⟨a1, b6, _,
@@ -581,7 +557,7 @@ theorem slvs2_ball_atan_taylor_wp (Γ : Env)
                             rw [← cAtanSumC_succ_odd t k.toNat hodd]
                             exact hA1' _ _ (hLoopEnc t ht).1 (hTermEnc t ht)
                         · ftactic =>
-                            have hev := bv64_and1_even_aa hc
+                            have hev := bv64_and1_even hc
                             apply wp_call_of_spec; dsimp only [vals, Arg.val]
                             rw [mul16_1, mul16_6]
                             refine hAdd _ _ _ _ ⟨a1, b6, _,
@@ -1025,7 +1001,7 @@ theorem slvs2_ball_asin_wp (Γ : Env)
                 have hzN : (0 : BitVec 64).toNat = 0 := rfl
                 have h0z : Int.ofNat 0 = 0 := rfl
                 rw [ite_eq_right hneF, hzN, h0z, Int.sub_zero, Int.add_zero,
-                  bv32_sw64_aa, haExpSe] at h
+                  bv32_setWidth64_toNat, haExpSe] at h
                 exact h (CReal.le_refl _) (CReal.le_refl _)
               sym => fsteps_nogrp; ftactic =>
               apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2, mul16_1]

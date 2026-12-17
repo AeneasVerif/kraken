@@ -24,6 +24,7 @@ import LeanQbe.T.WPLemmas
 import Kraken.Separation
 import Init.Omega
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 
 /-!
 # `NumOpt.Slvs.Proofs.Slvs2CheckSinCosWp`: FrameCalc V2.10 WPs for Pure-GPR `sin` & `cos`
@@ -58,6 +59,7 @@ open LeanQbe.T.Examples.NumOpt.Slvs.Proofs
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2Helpers
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 
 /-! ## 1. Auxiliary Taylor Recurrence, Constant, & Memory Helpers -/
 
@@ -168,18 +170,6 @@ private theorem rtCosSum_succ_even (u : Rat) (j : Nat) (hev : j % 2 = 0) :
   have hne : ¬ j % 2 = 1 := by omega
   simp only [hne, ↓reduceIte]; grind
 
-private theorem bv64_and1_odd {j : BitVec 64} (hne : j &&& 1#64 ≠ 0#64) : j.toNat % 2 = 1 := by
-  have h : (j &&& 1#64).toNat ≠ 0 := fun h0 => hne (BitVec.eq_of_toNat_eq h0)
-  rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod] at h
-  omega
-
-private theorem bv64_and1_even {j : BitVec 64} (heq : j &&& 1#64 = 0#64) : j.toNat % 2 = 0 := by
-  have h := congrArg BitVec.toNat heq
-  rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod] at h
-  exact h
-
 private theorem fb64_exp_le_2p40 {w : Fb64Word} (hwf : w.Wf) (hfin : w.rad_m ≠ fb64IndetRad) :
     Int.ofNat (w.exp.signExtend 64).toInt.natAbs ≤ 2 ^ 40 ∧
     (w.exp.signExtend 64).toInt = w.exp.toInt := by
@@ -190,12 +180,6 @@ private theorem fb64_exp_le_2p40 {w : Fb64Word} (hwf : w.Wf) (hfin : w.rad_m ≠
     have h1 : (1 <<< 29 : Int) = 2 ^ 29 := by decide
     rw [h1] at h; simp only [Int.ofNat_eq_natCast] at h; omega
   exact ⟨by rw [hse]; simp only [Int.ofNat_eq_natCast]; omega, hse⟩
-
-private theorem bv32_setWidth64_toNat_sc (r : BitVec 32) : (r.setWidth 64).toNat = r.toNat := by
-  have hr := r.isLt
-  have h232 : (2 ^ 32 : Nat) = 4294967296 := by decide
-  have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
 
 private theorem fb64_arr3_unfold (p : BitVec 64) (w0 w1 w2 : Fb64Word) :
     Slvs2Fb64ArrayAt p [w0, w1, w2] =
@@ -252,14 +236,6 @@ private theorem wp_join0_ret {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
     (fun J _ m' hQ => hbody J m' hQ)
     (fun J hJ => hentry J (fun m' hQ => hJ () m' hQ))
 
-private theorem m16_0 : (0 : BitVec 64) * 16 = 0#64 := rfl
-
-private theorem m16_1 : (1 : BitVec 64) * 16 = 16#64 := rfl
-private theorem m16_2 : (2 : BitVec 64) * 16 = 32#64 := rfl
-private theorem m16_3 : (3 : BitVec 64) * 16 = 48#64 := rfl
-private theorem m16_4 : (4 : BitVec 64) * 16 = 64#64 := rfl
-private theorem m16_5 : (5 : BitVec 64) * 16 = 80#64 := rfl
-private theorem m16_6 : (6 : BitVec 64) * 16 = 96#64 := rfl
 private theorem m16_7 : (7 : BitVec 64) * 16 = 112#64 := rfl
 private theorem m16_8 : (8 : BitVec 64) * 16 = 128#64 := rfl
 private theorem m16_9 : (9 : BitVec 64) * 16 = 144#64 := rfl
@@ -304,7 +280,7 @@ theorem slvs2_ball_sin_cos_reduce_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           ftactic =>
-            apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_1]
+            apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_1]
             refine hPackS _ _ _ _ ⟨_, by decide, fb64WordAt_to_slot (by fperm hm1),
               fun wh0 m2 hwfH0 hH0Enc hm2 => ?_⟩
             have hH0 : wh0.Encloses (CReal.ofRat (dyadicVal 215888603272 (-37))) := by
@@ -318,20 +294,20 @@ theorem slvs2_ball_sin_cos_reduce_wp (Γ : Env)
             sym =>
               fsteps_nogrp
               ftactic =>
-                apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2, m16_1]
+                apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2, mul16_1]
                 refine hMul _ _ _ _ ⟨wk, wh0, _, fb64WordAt_reads (by fperm hm2) hwfK,
                   fb64WordAt_reads hm2 hwfH0, fb64WordAt_to_slot (by fperm hm2),
                   fun wp0 m3 hwfP0 hP0Enc hm3 => ?_⟩
                 sym =>
                   fsteps_nogrp
                   ftactic =>
-                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2]
+                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2]
                     refine hSub _ _ _ _ ⟨wxm, wp0, _, fb64WordAt_reads (by fperm hm3) hWfXm,
                       fb64WordAt_reads hm3 hwfP0, by fperm hm3, fun wr0 m4 hwfR0 hR0Enc hm4 => ?_⟩
                     sym =>
                       fsteps_nogrp
                       ftactic =>
-                        apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_1]
+                        apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_1]
                         refine hPackS _ _ _ _ ⟨_, by decide, fb64WordAt_to_slot (by fperm hm4),
                           fun wh1 m5 hwfH1 hH1Enc hm5 => ?_⟩
                         have hH1 : wh1.Encloses (CReal.ofRat (dyadicVal 96840404044 (-75))) := by
@@ -346,14 +322,14 @@ theorem slvs2_ball_sin_cos_reduce_wp (Γ : Env)
                         sym =>
                           fsteps_nogrp
                           ftactic =>
-                            apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2, m16_1]
+                            apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2, mul16_1]
                             refine hMul _ _ _ _ ⟨wk, wh1, _, fb64WordAt_reads (by fperm hm5) hwfK,
                               fb64WordAt_reads hm5 hwfH1, fb64WordAt_to_slot (by fperm hm5),
                               fun wp1 m6 hwfP1 hP1Enc hm6 => ?_⟩
                             sym =>
                               fsteps_nogrp
                               ftactic =>
-                                apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2]
+                                apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2]
                                 refine hSub _ _ _ _ ⟨wr0, wp1, _,
                                   fb64WordAt_reads (by fperm hm6) hwfR0, fb64WordAt_reads hm6 hwfP1,
                                   fb64WordAt_to_slot (by fperm hm6),
@@ -361,7 +337,7 @@ theorem slvs2_ball_sin_cos_reduce_wp (Γ : Env)
                                 sym =>
                                   fsteps_nogrp
                                   ftactic =>
-                                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_1]
+                                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_1]
                                     refine hPackS _ _ _ _ ⟨_, by decide,
                                       fb64WordAt_to_slot (by fperm hm7),
                                       fun wh2 m8 hwfH2 hH2Enc hm8 => ?_⟩
@@ -383,7 +359,7 @@ theorem slvs2_ball_sin_cos_reduce_wp (Γ : Env)
                                       fsteps_nogrp
                                       ftactic =>
                                         apply wp_call_of_spec; dsimp only [vals, Arg.val]
-                                        rw [m16_2, m16_1]
+                                        rw [mul16_2, mul16_1]
                                         refine hMul _ _ _ _ ⟨wk, wh2, _,
                                           fb64WordAt_reads (by fperm hm8) hwfK,
                                           fb64WordAt_reads hm8 hwfH2,
@@ -393,7 +369,7 @@ theorem slvs2_ball_sin_cos_reduce_wp (Γ : Env)
                                           fsteps_nogrp
                                           ftactic =>
                                             apply wp_call_of_spec; dsimp only [vals, Arg.val]
-                                            rw [m16_2]
+                                            rw [mul16_2]
                                             refine hSub _ _ _ _ ⟨wr1, wp2, _,
                                               fb64WordAt_reads (by fperm hm9) hwfR1,
                                               fb64WordAt_reads hm9 hwfP2,
@@ -443,7 +419,7 @@ theorem slvs2_ball_sin_taylor_wp (Γ : Env)
     have h := fb64WordAt_to_slot (by fperm hm1 : (Fb64WordAt workPtr w0 ⋆ _) m1)
     fperm h
   obtain ⟨hld3, hok3, hld4, hok4, hld5, hok5, hm2⟩ := fb64Slot_copy hm1s
-  have hzAdd : workPtr + (0 : BitVec 64) * 16 = workPtr := by rw [m16_0, BitVec.add_zero]
+  have hzAdd : workPtr + (0 : BitVec 64) * 16 = workPtr := by rw [mul16_0, BitVec.add_zero]
   sym => fsteps_nogrp; ftactic =>
   refine ⟨_, hld0, hok0, ?_⟩; sym => fsteps_nogrp; ftactic =>
   refine ⟨_, hld1, hok1, ?_⟩; sym => fsteps_nogrp; ftactic =>
@@ -499,22 +475,22 @@ theorem slvs2_ball_sin_taylor_wp (Γ : Env)
             have h : (0 : CReal) < CReal.ofRat (((2 * j.toNat) * (2 * j.toNat + 1) : Nat) : Rat) :=
               (CReal.ofRat_lt_iff 0 _).mpr (Rat.natCast_pos.mpr (Nat.mul_pos (by omega) (by omega)))
             exact h.2.symm
-          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2]
+          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2]
           refine hFromI64 _ _ _ _ ⟨_, fb64WordAt_to_slot (by fperm hml),
             fun wd md hwfD hDEnc hmd => ?_⟩
           rw [hDenInt, Int.ofNat_eq_natCast, Rat.intCast_natCast] at hDEnc
           sym => fsteps_nogrp; ftactic =>
-          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_1, m16_2]
+          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_1, mul16_2]
           refine hInv _ _ _ _ ⟨wd, _, fb64WordAt_reads hmd hwfD,
             fb64WordAt_to_slot (by fperm hmd), fun wi mi hwfI _ hIEnc hmi => ?_⟩
           have hInvEnc := hIEnc _ hDEnc hDenPos
           sym => fsteps_nogrp; ftactic =>
-          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2]
+          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2]
           refine hMul _ _ _ _ ⟨wt, wu2, _, fb64WordAt_reads (by fperm hmi) hwfT,
             fb64WordAt_reads (by fperm hmi) hWfU2, fb64WordAt_to_slot (by fperm hmi),
             fun wp mp hwfP hPEnc hmp => ?_⟩
           sym => fsteps_nogrp; ftactic =>
-          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2, m16_1]
+          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2, mul16_1]
           refine hMul _ _ _ _ ⟨wp, wi, _, fb64WordAt_reads hmp hwfP,
             fb64WordAt_reads (by fperm hmp) hwfI, fb64WordAt_to_slot (by fperm hmp),
             fun wt' mt' hwfT' hT'Enc hmt' => ?_⟩
@@ -567,7 +543,7 @@ theorem slvs2_ball_sin_taylor_wp (Γ : Env)
             have h10 : (10 : BitVec 64).toNat = 10 := rfl
             omega
           rw [hj10] at hREnc hTEnc
-          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2]
+          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2]
           refine hFromI64 _ _ _ _ ⟨_, fb64WordAt_to_slot (by fperm hml),
             fun wd md hwfD hDEnc hmd => ?_⟩
           have h420 : ((420#64 : BitVec 64).toInt : Rat) =
@@ -578,16 +554,16 @@ theorem slvs2_ball_sin_taylor_wp (Γ : Env)
               (CReal.ofRat_lt_iff 0 _).mpr (by decide)
             exact h.2.symm
           sym => fsteps_nogrp; ftactic =>
-          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_1, m16_2]
+          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_1, mul16_2]
           refine hInv _ _ _ _ ⟨wd, _, fb64WordAt_reads hmd hwfD,
             fb64WordAt_to_slot (by fperm hmd), fun wi mi hwfI _ hIEnc hmi => ?_⟩
           sym => fsteps_nogrp; ftactic =>
-          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2]
+          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2]
           refine hMul _ _ _ _ ⟨wt, wu2, _, fb64WordAt_reads (by fperm hmi) hwfT,
             fb64WordAt_reads (by fperm hmi) hWfU2, fb64WordAt_to_slot (by fperm hmi),
             fun wp mp hwfP hPEnc hmp => ?_⟩
           sym => fsteps_nogrp; ftactic =>
-          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2, m16_1]
+          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2, mul16_1]
           refine hMul _ _ _ _ ⟨wp, wi, _, fb64WordAt_reads hmp hwfP,
             fb64WordAt_reads (by fperm hmp) hwfI, fb64WordAt_to_slot (by fperm hmp),
             fun wt10 mt10 hwfT10 hT10Enc hmt10 => ?_⟩
@@ -596,13 +572,13 @@ theorem slvs2_ball_sin_taylor_wp (Γ : Env)
             rw [← hst]
             exact hT10Enc _ _ (hPEnc _ _ hTEnc hu2Enc) (hIEnc _ hDEnc h420Ne)
           sym => fsteps_nogrp; ftactic =>
-          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2]
+          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2]
           refine hErr _ _ _ _ ⟨wt10, _, fb64WordAt_reads hmt10 hwfT10,
             fb64WordAt_to_slot (by fperm hmt10), fun we me hwfE hEEnc hme => ?_⟩
           have hRemEnc : we.Encloses (cSin (CReal.ofRat uq) - CReal.ofRat (rtSinSum uq 10)) :=
             hEEnc _ _ hTailTerm (slvs2_sin_taylor_tail huLt1)
           sym => fsteps_nogrp; ftactic =>
-          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2]
+          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2]
           refine hAdd _ _ _ _ ⟨wRes, we, _, fb64WordAt_reads (by fperm hme) hwfR,
             fb64WordAt_reads hme hwfE, fb64WordAt_to_slot (by fperm hme),
             fun wOut mOut hwfOut hOutEnc hmOut => ?_⟩
@@ -700,21 +676,21 @@ theorem slvs2_ball_cos_taylor_wp (Γ : Env)
                       (CReal.ofRat_lt_iff 0 _).mpr
                         (Rat.natCast_pos.mpr (Nat.mul_pos (by omega) (by omega)))
                     exact h.2.symm
-                  apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2]
+                  apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2]
                   refine hFromI64 _ _ _ _ ⟨_, fb64WordAt_to_slot (by fperm hml),
                     fun wd md hwfD hDEnc hmd => ?_⟩
                   rw [hDenInt, Int.ofNat_eq_natCast, Rat.intCast_natCast] at hDEnc
                   sym =>
                     fsteps_nogrp
                     ftactic =>
-                      apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_1, m16_2]
+                      apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_1, mul16_2]
                       refine hInv _ _ _ _ ⟨wd, _, fb64WordAt_reads hmd hwfD,
                         fb64WordAt_to_slot (by fperm hmd), fun wi mi hwfI _ hIEnc hmi => ?_⟩
                       have hInvEnc := hIEnc _ hDEnc hDenPos
                       sym =>
                         fsteps_nogrp
                         ftactic =>
-                          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2]
+                          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2]
                           refine hMul _ _ _ _ ⟨wt, wu2, _, fb64WordAt_reads (by fperm hmi) hwfT,
                             fb64WordAt_reads (by fperm hmi) hWfU2,
                             fb64WordAt_to_slot (by fperm hmi),
@@ -722,7 +698,8 @@ theorem slvs2_ball_cos_taylor_wp (Γ : Env)
                           sym =>
                             fsteps_nogrp
                             ftactic =>
-                              apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2, m16_1]
+                              apply wp_call_of_spec; dsimp only [vals, Arg.val]
+                              rw [mul16_2, mul16_1]
                               refine hMul _ _ _ _ ⟨wp, wi, _, fb64WordAt_reads hmp hwfP,
                                 fb64WordAt_reads (by fperm hmp) hwfI,
                                 fb64WordAt_to_slot (by fperm hmp),
@@ -782,7 +759,7 @@ theorem slvs2_ball_cos_taylor_wp (Γ : Env)
                     have h10 : (10 : BitVec 64).toNat = 10 := rfl
                     omega
                   rw [hj10] at hREnc hTEnc
-                  apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2]
+                  apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2]
                   refine hFromI64 _ _ _ _ ⟨_, fb64WordAt_to_slot (by fperm hml),
                     fun wd md hwfD hDEnc hmd => ?_⟩
                   have h380 : ((380#64 : BitVec 64).toInt : Rat) =
@@ -795,13 +772,13 @@ theorem slvs2_ball_cos_taylor_wp (Γ : Env)
                   sym =>
                     fsteps_nogrp
                     ftactic =>
-                      apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_1, m16_2]
+                      apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_1, mul16_2]
                       refine hInv _ _ _ _ ⟨wd, _, fb64WordAt_reads hmd hwfD,
                         fb64WordAt_to_slot (by fperm hmd), fun wi mi hwfI _ hIEnc hmi => ?_⟩
                       sym =>
                         fsteps_nogrp
                         ftactic =>
-                          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2]
+                          apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2]
                           refine hMul _ _ _ _ ⟨wt, wu2, _, fb64WordAt_reads (by fperm hmi) hwfT,
                             fb64WordAt_reads (by fperm hmi) hWfU2,
                             fb64WordAt_to_slot (by fperm hmi),
@@ -809,7 +786,8 @@ theorem slvs2_ball_cos_taylor_wp (Γ : Env)
                           sym =>
                             fsteps_nogrp
                             ftactic =>
-                              apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2, m16_1]
+                              apply wp_call_of_spec; dsimp only [vals, Arg.val]
+                              rw [mul16_2, mul16_1]
                               refine hMul _ _ _ _ ⟨wp, wi, _, fb64WordAt_reads hmp hwfP,
                                 fb64WordAt_reads (by fperm hmp) hwfI,
                                 fb64WordAt_to_slot (by fperm hmp),
@@ -822,7 +800,7 @@ theorem slvs2_ball_cos_taylor_wp (Γ : Env)
                               sym =>
                                 fsteps_nogrp
                                 ftactic =>
-                                  apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2]
+                                  apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2]
                                   refine hErr _ _ _ _ ⟨wt10, _, fb64WordAt_reads hmt10 hwfT10,
                                     fb64WordAt_to_slot (by fperm hmt10),
                                     fun we me hwfE hEEnc hme => ?_⟩
@@ -832,7 +810,8 @@ theorem slvs2_ball_cos_taylor_wp (Γ : Env)
                                   sym =>
                                     fsteps_nogrp
                                     ftactic =>
-                                      apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2]
+                                      apply wp_call_of_spec; dsimp only [vals, Arg.val]
+                                      rw [mul16_2]
                                       refine hAdd _ _ _ _ ⟨wRes, we, _,
                                         fb64WordAt_reads (by fperm hme) hwfR,
                                         fb64WordAt_reads hme hwfE,
@@ -930,7 +909,7 @@ theorem slvs2_ball_sin_cos_core_wp (Γ : Env)
                     sym => fsteps_nogrp; ftactic =>
                     refine ⟨_, hRX1.2.1, ?_⟩; sym => fsteps_nogrp; ftactic =>
                     refine ⟨_, hRX1.2.2.1, ?_⟩; sym => fsteps_nogrp; ftactic =>
-                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_1]
+                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_1]
                     refine hPack _ _ _ _ ⟨_, hxExpBd, fb64WordAt_to_slot (by fperm hm1),
                       fun wxr m2 hwfXr hXrEnc hm2 => ?_⟩
                     have hXrBall : ∀ δ : CReal,
@@ -943,28 +922,29 @@ theorem slvs2_ball_sin_cos_core_wp (Γ : Env)
                       have hzN : (0 : BitVec 64).toNat = 0 := rfl
                       have h0z : Int.ofNat 0 = 0 := rfl
                       rw [ite_eq_right hneF, hzN, h0z, Int.zero_sub, Int.zero_add,
-                        bv32_setWidth64_toNat_sc, hxExpSe, slvs_dyadicVal_neg] at h
+                        bv32_setWidth64_toNat, hxExpSe, slvs_dyadicVal_neg] at h
                       exact h h1 h2
                     sym => fsteps_nogrp; ftactic =>
-                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2]
+                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2]
                     refine hPackS _ _ _ _ ⟨_, by decide, fb64WordAt_to_slot (by fperm hm2),
                       fun w2a m3 hwf2a _ hm3 => ?_⟩
                     sym => fsteps_nogrp; ftactic =>
-                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_3, m16_2]
+                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_3, mul16_2]
                     refine hMul _ _ _ _ ⟨wxm, w2a, _, fb64WordAt_reads (by fperm hm3) hwfXm,
                       fb64WordAt_reads hm3 hwf2a, fb64WordAt_to_slot (by fperm hm3),
                       fun w3a m4 hwf3a _ hm4 => ?_⟩
                     sym => fsteps_nogrp; ftactic =>
-                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_2]
+                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_2]
                     refine hFromF64 _ _ _ _ ⟨_, fb64WordAt_to_slot (by fperm hm4),
                       fun w2b m5 hwf2b _ _ hm5 => ?_⟩
                     sym => fsteps_nogrp; ftactic =>
-                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_4, m16_3, m16_2]
+                    apply wp_call_of_spec; dsimp only [vals, Arg.val]
+                    rw [mul16_4, mul16_3, mul16_2]
                     refine hAdd _ _ _ _ ⟨w3a, w2b, _, fb64WordAt_reads (by fperm hm5) hwf3a,
                       fb64WordAt_reads hm5 hwf2b, fb64WordAt_to_slot (by fperm hm5),
                       fun w4a m6 hwf4a _ hm6 => ?_⟩
                     sym => fsteps_nogrp; ftactic =>
-                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_4]
+                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_4]
                     refine hFloor _ _ _ _ ⟨w4a, _, fb64WordAt_reads hm6 hwf4a, hm6, fun k => ?_⟩
                     have ha1 : wPtr + 80#64 + 16#64 = wPtr + 96#64 := by rw [BitVec.add_assoc]; rfl
                     have ha2 : wPtr + 80#64 + 32#64 = wPtr + 112#64 := by rw [BitVec.add_assoc]; rfl
@@ -981,7 +961,7 @@ theorem slvs2_ball_sin_cos_core_wp (Γ : Env)
                         (by fperm hm6 : (Fb64WordAt (wPtr + 64#64) w4a ⋆ _) m6)
                       fperm h
                     sym => fsteps_nogrp; ftactic =>
-                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_4, m16_5]
+                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_4, mul16_5]
                     refine hReduce _ _ _ _ ⟨wxm, [w5, w6, w7], _, hwfXm, rfl, hRedMem,
                       fun wr wRed m7 hwfR hRedL hREnc hm7 => ?_⟩
                     rcases wRed with _ | ⟨w5', _ | ⟨w6', _ | ⟨w7', _ | ⟨_, _⟩⟩⟩⟩ <;> simp at hRedL
@@ -995,14 +975,14 @@ theorem slvs2_ball_sin_cos_core_wp (Γ : Env)
                         m7 rfl (by rw [fb64_arr13_unfold]; fperm hm7)
                     refine wp_join0_unit (fun _ => hFb7) (fun J1 hJ1 => ?_)
                     sym => fsteps_nogrp; ftactic =>
-                    rw [m16_4]; refine ⟨_, hRR7.2.1, ?_⟩
+                    rw [mul16_4]; refine ⟨_, hRR7.2.1, ?_⟩
                     sym =>
                       fsteps_nogrp
                       · ftactic => exact hJ1
                       ftactic =>
                       have hrFin : wr.rad_m ≠ fb64IndetRad := hc
                       obtain ⟨hrExpBd, hrExpSe⟩ := fb64_exp_le_2p40 hwfR hrFin
-                      apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_4]
+                      apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_4]
                       refine hMidLt _ _ _ _ ⟨wr, _, hRR7, hm7, fun bMidR hb01 hMidR1 => ?_⟩
                       sym =>
                         fsteps_nogrp
@@ -1014,9 +994,9 @@ theorem slvs2_ball_sin_cos_core_wp (Γ : Env)
                             · exact absurd h0 hc
                             · exact h1)
                         let uq : Rat := dyadicVal wr.mid_m.toInt wr.exp.toInt
-                        rw [m16_4]; refine ⟨_, hRR7.1, ?_⟩; sym => fsteps_nogrp; ftactic =>
-                        rw [m16_4]; refine ⟨_, hRR7.2.2.1, ?_⟩; sym => fsteps_nogrp; ftactic =>
-                        apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_5]
+                        rw [mul16_4]; refine ⟨_, hRR7.1, ?_⟩; sym => fsteps_nogrp; ftactic =>
+                        rw [mul16_4]; refine ⟨_, hRR7.2.2.1, ?_⟩; sym => fsteps_nogrp; ftactic =>
+                        apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_5]
                         refine hPackS _ _ _ _ ⟨_, hrExpBd, fb64WordAt_to_slot (by fperm hm7),
                           fun wu m8 hwfU hUEnc hm8 => ?_⟩
                         have hUPoint : wu.Encloses (CReal.ofRat uq) := by
@@ -1027,9 +1007,9 @@ theorem slvs2_ball_sin_cos_core_wp (Γ : Env)
                           exact h (CReal.le_refl _) (CReal.le_refl _)
                         have hRR8 := fb64WordAt_reads (by fperm hm8) hwfR
                         sym => fsteps_nogrp; ftactic =>
-                        rw [m16_4]; refine ⟨_, hRR8.2.1, ?_⟩; sym => fsteps_nogrp; ftactic =>
-                        rw [m16_4]; refine ⟨_, hRR8.2.2.1, ?_⟩; sym => fsteps_nogrp; ftactic =>
-                        apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_6]
+                        rw [mul16_4]; refine ⟨_, hRR8.2.1, ?_⟩; sym => fsteps_nogrp; ftactic =>
+                        rw [mul16_4]; refine ⟨_, hRR8.2.2.1, ?_⟩; sym => fsteps_nogrp; ftactic =>
+                        apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_6]
                         refine hPack _ _ _ _ ⟨_, hrExpBd, fb64WordAt_to_slot (by fperm hm8),
                           fun wrr m9 hwfRr hRrEnc hm9 => ?_⟩
                         have hRrBall : ∀ δ : CReal,
@@ -1042,10 +1022,10 @@ theorem slvs2_ball_sin_cos_core_wp (Γ : Env)
                           have hzN : (0 : BitVec 64).toNat = 0 := rfl
                           have h0z : Int.ofNat 0 = 0 := rfl
                           rw [ite_eq_right hneF, hzN, h0z, Int.zero_sub, Int.zero_add,
-                            bv32_setWidth64_toNat_sc, hrExpSe, slvs_dyadicVal_neg] at h
+                            bv32_setWidth64_toNat, hrExpSe, slvs_dyadicVal_neg] at h
                           exact h h1 h2
                         sym => fsteps_nogrp; ftactic =>
-                        apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_7, m16_5]
+                        apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_7, mul16_5]
                         refine hSqr _ _ _ _ ⟨wu, _, fb64WordAt_reads (by fperm hm9) hwfU,
                           fb64WordAt_to_slot (by fperm hm9), fun wu2 m10 hwfU2 hU2Enc hm10 => ?_⟩
                         have hU2Point : wu2.Encloses (CReal.ofRat (uq * uq)) := by
@@ -1068,7 +1048,7 @@ theorem slvs2_ball_sin_cos_core_wp (Γ : Env)
                           fperm h
                         sym => fsteps_nogrp; ftactic =>
                         apply wp_call_of_spec; dsimp only [vals, Arg.val]
-                        rw [m16_8, m16_5, m16_7, m16_10]
+                        rw [m16_8, mul16_5, m16_7, m16_10]
                         refine hSinT _ _ _ _ ⟨wu, wu2, uq, [w10, w11, w12], _,
                           hwfU, hwfU2, huqLt1, hUPoint, hU2Point, rfl, hSinTMem,
                           fun wSinU wT1 m11 hwfSU hT1L hSUEnc hm11 => ?_⟩
@@ -1094,28 +1074,28 @@ theorem slvs2_ball_sin_cos_core_wp (Γ : Env)
                           simp at hT2L
                         rw [fb64_arr3_unfold, ha3, ha4] at hm12
                         sym => fsteps_nogrp; ftactic =>
-                        apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_8, m16_6]
+                        apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_8, mul16_6]
                         refine hAdd _ _ _ _ ⟨wSinU, wrr, _,
                           fb64WordAt_reads (by fperm hm12) hwfSU,
                           fb64WordAt_reads (by fperm hm12) hwfRr,
                           fb64WordAt_to_slot (by fperm hm12),
                           fun wSR m13 hwfSR hSREnc hm13 => ?_⟩
                         sym => fsteps_nogrp; ftactic =>
-                        apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_9, m16_6]
+                        apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_9, mul16_6]
                         refine hAdd _ _ _ _ ⟨wCosU, wrr, _,
                           fb64WordAt_reads (by fperm hm13) hwfCU,
                           fb64WordAt_reads (by fperm hm13) hwfRr,
                           fb64WordAt_to_slot (by fperm hm13),
                           fun wCR m14 hwfCR hCREnc hm14 => ?_⟩
                         sym => fsteps_nogrp; ftactic =>
-                        apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_8, m16_1]
+                        apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_8, mul16_1]
                         refine hAdd _ _ _ _ ⟨wSR, wxr, _,
                           fb64WordAt_reads (by fperm hm14) hwfSR,
                           fb64WordAt_reads (by fperm hm14) hwfXr,
                           fb64WordAt_to_slot (by fperm hm14),
                           fun wSX m15 hwfSX hSXEnc hm15 => ?_⟩
                         sym => fsteps_nogrp; ftactic =>
-                        apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_9, m16_1]
+                        apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [m16_9, mul16_1]
                         refine hAdd _ _ _ _ ⟨wCR, wxr, _,
                           fb64WordAt_reads (by fperm hm15) hwfCR,
                           fb64WordAt_reads (by fperm hm15) hwfXr,

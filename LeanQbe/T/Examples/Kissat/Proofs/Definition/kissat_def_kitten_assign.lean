@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Definition.RegBounds
 
 /-!
 # FrameCalc WP Proof of `kissat_def_kitten_assign`
@@ -40,10 +41,6 @@ open LeanQbe.T.Examples.Kissat.Src.Definition
 
 private theorem k_dlt {a b : Nat} (h : decide (a < b) = true) : a < b := of_decide_eq_true h
 private theorem k_dne {a b : Nat} (h : decide (a ≠ b) = true) : a ≠ b := of_decide_eq_true h
-private theorem n_eq_of_lt_succ {a b : Nat} (h1 : a < b + 1) (h2 : ¬ a < b) : a = b :=
-  Nat.le_antisymm (Nat.le_of_lt_succ h1) (Nat.le_of_not_lt h2)
-private theorem n_div2_lt {l n : Nat} (h : l < 2 * n) : l / 2 < n :=
-  Nat.div_lt_of_lt_mul (Nat.mul_comm 2 n ▸ h)
 private theorem n_lt_mul2 {l nv mv : Nat} (hl : l < 2 * nv) (hnv : nv ≤ mv) : l < 2 * mv :=
   Nat.lt_of_lt_of_le hl (Nat.mul_le_mul_left 2 hnv)
 private theorem n_xor1_ne (l : Nat) : l ≠ l ^^^ 1 := fun h => by
@@ -52,33 +49,20 @@ private theorem n_xor1_ne (l : Nat) : l ≠ l ^^^ 1 := fun h => by
   cases hb : l.testBit 0 <;> rw [hb] at ht <;> cases ht
 private theorem n_sub_lt {a b b1 : Nat} (hlt : b < a) (hb1 : b1 = b + 1) : a - b1 < a - b :=
   hb1 ▸ Nat.sub_succ a b ▸ Nat.pred_lt (Nat.sub_ne_zero_of_lt hlt)
-private theorem n_lt_u32 {a len : Nat} (ha : a < len) (hl : len < 2 ^ 30) : a < 2 ^ 32 :=
-  Nat.lt_trans ha (Nat.lt_trans hl (k_dlt rfl))
-private theorem n_mul_lt_u32 (k : Nat) {mv : Nat} (hmv : mv ≤ 8192)
-    (hk : decide (k * 8192 < 2 ^ 32) = true) : k * mv < 2 ^ 32 :=
-  Nat.lt_of_le_of_lt (Nat.mul_le_mul_left k hmv) (of_decide_eq_true hk)
 private theorem n_lt_u30 (k : Nat) {x mv : Nat} (hx : x < k * mv) (hmv : mv ≤ 8192)
     (hk : decide (k * 8192 ≤ 2 ^ 30) = true) : x < 2 ^ 30 :=
   Nat.lt_of_lt_of_le hx (Nat.le_trans (Nat.mul_le_mul_left k hmv) (of_decide_eq_true hk))
 private theorem n_add1_lt_u32 {a b : Nat} (hab : a < b) (hb : b ≤ 65535) : a + 1 < 2 ^ 32 :=
   Nat.lt_of_le_of_lt (Nat.le_trans hab hb) (k_dlt rfl)
-private theorem k_mul1 {a b : Nat} (h : a < b) : a < 1 * b := (Nat.one_mul b).symm ▸ h
 private theorem k_acap_u30 {mv acap len : Nat} (hfit : 4224 + 47 * mv + acap ≤ len)
     (hl : len < 2 ^ 30) : acap < 2 ^ 30 :=
   Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_left acap _) hfit) hl
-private theorem k_hdr_lt_base {i a b : Nat} (hi : i < 4224) : i < 4224 + a + b :=
-  Nat.lt_of_lt_of_le hi (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))
-private theorem k_hdr_lt {i mv acap len : Nat} (hfit : 4224 + 47 * mv + acap ≤ len)
-    (hi : decide (i < 4224) = true) : i < len :=
-  Nat.lt_of_lt_of_le (k_hdr_lt_base (of_decide_eq_true hi)) hfit
 private theorem k_hdr_ne_ge {i j : Nat} (hi : decide (i < 4224) = true) (hj : 4224 ≤ j) : j ≠ i :=
   Nat.ne_of_gt (Nat.lt_of_lt_of_le (of_decide_eq_true hi) hj)
-private theorem k_hdr_ne_add {i a : Nat} (hi : i < 4224) : i ≠ 4224 + a :=
+private theorem k_hdr_ne_add0 {i a : Nat} (hi : i < 4224) : i ≠ 4224 + a :=
   Nat.ne_of_lt (Nat.lt_of_lt_of_le hi (Nat.le_add_right _ _))
-private theorem k_hdr_ne_reg {i a b : Nat} (hi : i < 4224) : i ≠ 4224 + a + b :=
-  Nat.ne_of_lt (k_hdr_lt_base hi)
 private theorem k_hdr_ne_ar1 {i a b c : Nat} (hi : i < 4224) : i ≠ 4224 + a + b + c :=
-  Nat.ne_of_lt (Nat.lt_of_lt_of_le (k_hdr_lt_base hi) (Nat.le_add_right _ _))
+  Nat.ne_of_lt (Nat.lt_of_lt_of_le (k_hdr_lt_reg hi) (Nat.le_add_right _ _))
 private theorem k_base_le {k1 k2 mv : Nat} (h : k1 ≤ k2) : 4224 + k1 * mv ≤ 4224 + k2 * mv :=
   Nat.add_le_add_left (Nat.mul_le_mul_right mv h) 4224
 private theorem k_reg_lt_base' {k1 c1 k2 mv x : Nat} (hx : x < c1 * mv) (h : k1 + c1 ≤ k2) :
@@ -87,47 +71,13 @@ private theorem k_reg_lt_base' {k1 c1 k2 mv x : Nat} (hx : x < c1 * mv) (h : k1 
   rw [Nat.add_mul] at h1
   exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hx _)
     (Nat.add_assoc 4224 (k1 * mv) (c1 * mv) ▸ Nat.add_le_add_left h1 4224)
-private theorem k_reg_lt_reg (k1 c1 k2 : Nat) {mv x y : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k1 * mv + x < 4224 + k2 * mv + y :=
-  Nat.lt_of_lt_of_le (k_reg_lt_base' hx (of_decide_eq_true hk)) (Nat.le_add_right _ _)
-private theorem k_reg_ge_base (k1 k2 : Nat) {mv x : Nat} (hk : decide (k1 ≤ k2) = true) :
-    4224 + k1 * mv ≤ 4224 + k2 * mv + x := Nat.le_trans (k_base_le (of_decide_eq_true hk))
-  (Nat.le_add_right _ _)
-private theorem k_reg_lt_len (k c : Nat) {mv x acap len : Nat} (hx : x < c * mv)
-    (hfit : 4224 + 47 * mv + acap ≤ len) (hk : decide (k + c ≤ 47) = true) :
-    4224 + k * mv + x < len := Nat.lt_of_lt_of_le (k_reg_lt_reg k c 47 hx hk) hfit
-private theorem k_ar_lt_len {mv x acap len : Nat} (hx : x < acap)
-    (hfit : 4224 + 47 * mv + acap ≤ len) : 4224 + 47 * mv + x < len :=
-  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hx _) hfit
-private theorem k_ar2_lt_len {mv x y acap len : Nat} (hxy : x + y < acap)
-    (hfit : 4224 + 47 * mv + acap ≤ len) : 4224 + 47 * mv + x + y < len :=
-  Nat.add_assoc _ x y ▸ k_ar_lt_len hxy hfit
-private theorem k_ar3_lt_len {mv x y z acap len : Nat} (hxyz : x + y + z < acap)
-    (hfit : 4224 + 47 * mv + acap ≤ len) : 4224 + 47 * mv + x + y + z < len := by
-  rw [Nat.add_assoc (4224 + 47 * mv), Nat.add_assoc (4224 + 47 * mv)]
-  exact k_ar_lt_len (Nat.add_assoc x y z ▸ hxyz) hfit
-private theorem k_reg_ne_lo (k1 c1 k2 : Nat) {mv x y : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k1 * mv + x ≠ 4224 + k2 * mv + y :=
-  Nat.ne_of_lt (k_reg_lt_reg k1 c1 k2 hx hk)
-private theorem k_reg_ne_hi (k1 c1 k2 : Nat) {mv x y : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k2 * mv + y ≠ 4224 + k1 * mv + x :=
-  (k_reg_ne_lo k1 c1 k2 hx hk).symm
-private theorem k_reg_ne_ar1 (k1 c1 : Nat) {mv x y z : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ 47) = true) : 4224 + k1 * mv + x ≠ 4224 + 47 * mv + y + z :=
-  Nat.ne_of_lt (Nat.lt_of_lt_of_le (k_reg_lt_reg k1 c1 47 hx hk) (Nat.le_add_right _ _))
-private theorem k_reg0_lt_base {k2 mv x : Nat} (hx : x < mv) (h : 1 ≤ k2) :
+private theorem k_reg0_lt_base' {k2 mv x : Nat} (hx : x < mv) (h : 1 ≤ k2) :
     4224 + x < 4224 + k2 * mv := by
   have h1 := k_reg_lt_base' (k1 := 0) (c1 := 1) (k2 := k2) (k_mul1 hx) h
   rwa [Nat.zero_mul, Nat.add_zero] at h1
-private theorem k_reg0_lt_reg (k2 : Nat) {mv x y : Nat} (hx : x < mv)
-    (hk : decide (1 ≤ k2) = true) : 4224 + x < 4224 + k2 * mv + y :=
-  Nat.lt_of_lt_of_le (k_reg0_lt_base hx (of_decide_eq_true hk)) (Nat.le_add_right _ _)
-private theorem k_reg1_lt_base {k2 mv x : Nat} (hx : x < mv) (h : 2 ≤ k2) :
+private theorem k_reg1_lt_base' {k2 mv x : Nat} (hx : x < mv) (h : 2 ≤ k2) :
     4224 + mv + x < 4224 + k2 * mv := by
   have h1 := k_reg_lt_base' (k1 := 1) (c1 := 1) (k2 := k2) (k_mul1 hx) h; rwa [Nat.one_mul] at h1
-private theorem k_reg1_lt_reg (k2 : Nat) {mv x y : Nat} (hx : x < mv)
-    (hk : decide (2 ≤ k2) = true) : 4224 + mv + x < 4224 + k2 * mv + y :=
-  Nat.lt_of_lt_of_le (k_reg1_lt_base hx (of_decide_eq_true hk)) (Nat.le_add_right _ _)
 private theorem k_ne_of_disj {idx k1 k2 a b mv x : Nat} (hlo : 4224 + k1 * mv ≤ idx)
     (hhi : idx < 4224 + k2 * mv) (hx : x < b * mv) (hd : k2 ≤ a ∨ a + b ≤ k1) :
     idx ≠ 4224 + a * mv + x :=
@@ -138,8 +88,6 @@ private theorem k_disj_sub {k1 k2 a b lo hi : Nat} (h : k2 ≤ lo ∨ hi ≤ k1)
     (h1 : decide (lo ≤ a ∧ a + b ≤ hi) = true) : k2 ≤ a ∨ a + b ≤ k1 :=
   h.elim (fun hl => Or.inl (Nat.le_trans hl (of_decide_eq_true h1).1))
     (fun hr => Or.inr (Nat.le_trans (of_decide_eq_true h1).2 hr))
-private theorem k_reg_same_ne {a x y : Nat} (h : x ≠ y) : a + x ≠ a + y :=
-  fun heq => h (Nat.add_left_cancel heq)
 private theorem dk6_off_add_lt_of_end {scr : List (BitVec 32)} {cid off k : Nat}
     (hend : dk6End scr cid ≤ off) (hk : k < dk6Sz scr cid) : dk6Off scr cid + k < off := by
   unfold dk6End at hend; split at hend
@@ -161,8 +109,8 @@ private structure AssignPreKeep (scr0 : List (BitVec 32)) (mv lit te : BitVec 32
 private theorem pk_hdr {scr0 scr : List (BitVec 32)} {mv lit te : BitVec 32}
     (hfit : 4224 + 47 * mv.toNat + (scr0[fkhAcap]?.getD 0#32).toNat ≤ scr0.length)
     (hk : AssignPreKeep scr0 mv lit te scr) {i : Nat} (hi : i < 4224) : scr[i]? = scr0[i]? :=
-  hk.pres i (Nat.lt_of_lt_of_le (k_hdr_lt_base hi) hfit)
-    (k_hdr_ne_add hi) (k_hdr_ne_reg hi) (k_hdr_ne_reg hi) (k_hdr_lt_base hi)
+  hk.pres i (Nat.lt_of_lt_of_le (k_hdr_lt_reg hi) hfit)
+    (k_hdr_ne_add0 hi) (k_hdr_ne_reg hi) (k_hdr_ne_reg hi) (k_hdr_lt_reg hi)
 
 private theorem pk_range {scr0 scr : List (BitVec 32)} {mv lit te : BitVec 32}
     (hfit : 4224 + 47 * mv.toNat + (scr0[fkhAcap]?.getD 0#32).toNat ≤ scr0.length)
@@ -172,7 +120,7 @@ private theorem pk_range {scr0 scr : List (BitVec 32)} {mv lit te : BitVec 32}
   rcases of_decide_eq_true hd with ⟨h1, h47, h9⟩
   have hlt47 := Nat.lt_of_lt_of_le hhi (k_base_le h47)
   exact hk.pres idx (Nat.lt_of_lt_of_le hlt47 (Nat.le_trans (Nat.le_add_right _ _) hfit))
-    (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg0_lt_base (n_div2_lt hlit) h1) hlo))
+    (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg0_lt_base' (n_div2_lt hlit) h1) hlo))
     (k_ne_of_disj hlo hhi hlit h9) (k_ne_of_disj hlo hhi (fa1_nat_xor1_lt hlit) h9)
     (Nat.lt_of_lt_of_le hlt47 (Nat.le_add_right _ _))
 
@@ -290,7 +238,7 @@ private theorem assignMid_of_preKeep {scr0 scr : List (BitVec 32)} {mv lit rsn0 
     fun h1 h2 h3 => hk.pres idx (Nat.lt_of_lt_of_le hi
       (Nat.le_trans (Nat.add_le_add_left hal_le _) hfit)) h1 h2 h3 hi
   have hr_hdr : ∀ (i : Nat), decide (i < 4224) = true → scr_cl[i]? = scr0[i]? := fun i hi =>
-    hrest_eq i (k_hdr_lt_base (of_decide_eq_true hi))
+    hrest_eq i (k_hdr_lt_reg (of_decide_eq_true hi))
   have hr_reg : ∀ (k c : Nat) {x : Nat}, x < c * mv.toNat → decide (k + c ≤ 47) = true →
       scr_cl[4224 + k * mv.toNat + x]? = scr0[4224 + k * mv.toNat + x]? := fun k c _ hx hkc =>
     hrest_eq _ (k_reg_lt_reg k c 47 hx hkc)
@@ -412,12 +360,12 @@ private theorem assign_commit_finish {scr0 scrm scr' : List (BitVec 32)}
   have hfit_m : 4224 + 47 * mv.toNat + (scrm[fkhAcap]?.getD 0#32).toNat ≤ scrm.length :=
     hmv_m' ▸ fidK6BufOk_fit hbuf_m
   have hpr_hdr : ∀ idx < 4224, idx ≠ fkhTrlEnd → idx ≠ fkhUnass → scr'[idx]? = scrm[idx]? :=
-    fun idx hlt h1 h2 => hpres idx (Nat.lt_of_lt_of_le (k_hdr_lt_base hlt) hfit_m) h1 h2
+    fun idx hlt h1 h2 => hpres idx (Nat.lt_of_lt_of_le (k_hdr_lt_reg hlt) hfit_m) h1 h2
       (k_hdr_ne_reg hlt) (k_hdr_ne_reg hlt) (k_hdr_ne_reg hlt)
   have hpr_hi : ∀ idx, 4224 + 7 * mv.toNat ≤ idx → idx < scrm.length → scr'[idx]? = scrm[idx]? :=
     fun idx h1 h2 => hpres idx h2 (k_hdr_ne_ge rfl (Nat.le_trans (Nat.le_add_right _ _) h1))
       (k_hdr_ne_ge rfl (Nat.le_trans (Nat.le_add_right _ _) h1))
-      (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg1_lt_base hdv (of_decide_eq_true rfl)) h1))
+      (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg1_lt_base' hdv (of_decide_eq_true rfl)) h1))
       (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg_lt_base' (k_mul1 hte_lt) (of_decide_eq_true rfl))
         h1))
       (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg_lt_base' (k_mul1 hdv) (of_decide_eq_true rfl)) h1))
@@ -440,7 +388,7 @@ private theorem assign_commit_finish {scr0 scrm scr' : List (BitVec 32)}
         rw [hmv_eq] at h1 h2
         rw [hpres idx (hlen_m ▸ hi) (k_hdr_ne_ge rfl (Nat.le_trans (Nat.le_add_right _ _) h1))
           (k_hdr_ne_ge rfl (Nat.le_trans (Nat.le_add_right _ _) h1))
-          (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg1_lt_base hdv (Nat.le_refl _)) h1))
+          (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg1_lt_base' hdv (Nat.le_refl _)) h1))
           (k_ne_of_disj h1 h2 (k_mul1 hte_lt) (Or.inl (Nat.le_refl _)))
           (k_ne_of_disj h1 h2 (k_mul1 hdv) (Or.inl (of_decide_eq_true rfl)))]
         exact hfr.2.2.2.2.1 idx hi (hmv_eq.symm ▸ h1) (hmv_eq.symm ▸ h2),
@@ -465,7 +413,7 @@ private theorem assign_commit_finish {scr0 scrm scr' : List (BitVec 32)}
     fun hpre => ?_⟩
   rcases hmid.sem hpre with ⟨scr_cl, hbuf_cl, hpre_cl, hlen_cl, hcl_eq⟩
   have hcl_hdr : ∀ (i : Nat), decide (i < 4224) = true → scrm[i]? = scr_cl[i]? := fun i hi =>
-    hcl_eq i (k_hdr_lt hfit_m hi) (k_hdr_ne_add (of_decide_eq_true hi))
+    hcl_eq i (k_hdr_lt hfit_m hi) (k_hdr_ne_add0 (of_decide_eq_true hi))
       (k_hdr_ne_reg (of_decide_eq_true hi)) (k_hdr_ne_reg (of_decide_eq_true hi))
   have hmv_cl : scr_cl[fkhMaxV]?.getD 0#32 = mv := by rw [← hcl_hdr fkhMaxV rfl, hmv_m']
   have hlvl_cl : scr_cl[fkhLvl]?.getD 0#32 = scr0[fkhLvl]?.getD 0#32 := by
@@ -482,7 +430,7 @@ private theorem assign_commit_finish {scr0 scrm scr' : List (BitVec 32)}
     (by rw [hmv_cl, hpr_hi _ (k_reg_ge_base 7 9 rfl)
           (k_reg_lt_len 9 2 (fa1_nat_xor1_lt hlit_lt) hfit_m rfl)]; exact hmid.v2)
     (by rw [hlvl_cl, hpres _ (Nat.lt_of_lt_of_le (k_reg0_lt_reg 47 hdv rfl) hfit_m)
-          (k_hdr_ne_add (k_dlt rfl)).symm (k_hdr_ne_add (k_dlt rfl)).symm
+          (k_hdr_ne_add0 (k_dlt rfl)).symm (k_hdr_ne_add0 (k_dlt rfl)).symm
           (Nat.ne_of_lt (Nat.one_mul mv.toNat ▸ k_reg0_lt_reg 1 hdv rfl))
           (Nat.ne_of_lt (k_reg0_lt_reg 5 hdv rfl)) (Nat.ne_of_lt (k_reg0_lt_reg 6 hdv rfl))]
         exact hmid.lv)
@@ -638,7 +586,7 @@ private theorem assign_d7b_commit_ok {scr0 scrl scr1 : List (BitVec 32)}
     rw [halen1, BitVec.add_assoc, BitVec.ofNat_add, BitVec.ofNat_toNat]; rfl
   have hhdr : ∀ idx < 4224, idx ≠ fkhNc → idx ≠ fkhTicks → idx ≠ fkhAlen → idx ≠ fkhNunits →
       scr1[idx]? = scr0[idx]? := fun idx hlt h1 h2 h3 h4 =>
-    (hpres idx (Nat.lt_of_lt_of_le (k_hdr_lt_base hlt) hfit) h1 h2 h3 h4 (k_hdr_ne_reg hlt)
+    (hpres idx (Nat.lt_of_lt_of_le (k_hdr_lt_reg hlt) hfit) h1 h2 h3 h4 (k_hdr_ne_reg hlt)
       (k_hdr_ne_reg hlt) (k_hdr_ne_reg hlt) (fun _ => k_hdr_ne_reg hlt)
       (k_hdr_ne_reg hlt) (k_hdr_ne_ar1 hlt)).trans (pk_hdr hfit hinv.pre hlt)
   have hge_pr : ∀ {idx}, 4224 ≤ idx → idx < scr0.length → idx ≠ 4224 + lit.toNat / 2 →
@@ -687,7 +635,7 @@ private theorem assign_d7b_commit_ok {scr0 scrl scr1 : List (BitVec 32)}
   have hacap1 := hhdr fkhAcap (k_dlt rfl) (k_dne rfl) (k_dne rfl) (k_dne rfl) (k_dne rfl)
   have hte1 := hhdr fkhTrlEnd (k_dlt rfl) (k_dne rfl) (k_dne rfl) (k_dne rfl) (k_dne rfl)
   have hnc_n : (scr1[fkhNc]?.getD 0#32).toNat = (scr0[fkhNc]?.getD 0#32).toNat + 1 :=
-    hnc1 ▸ fa1_bv32_add1 (Nat.lt_of_le_of_lt hnc_lt (n_mul_lt_u32 4 hmv_hi rfl))
+    hnc1 ▸ fa1_bv32_add1 (Nat.lt_of_le_of_lt hnc_lt (n_mul_u32 4 hmv_hi rfl))
   have halen_n :
       (scr1[fkhAlen]?.getD 0#32).toNat = (scr0[fkhAlen]?.getD 0#32).toNat + 1 + nant.toNat := by
     have hs : (scr0[fkhAlen]?.getD 0#32).toNat + (1 + nant.toNat) < 2 ^ 32 :=
@@ -713,7 +661,7 @@ private theorem assign_d7b_commit_ok {scr0 scrl scr1 : List (BitVec 32)}
           Nat.le_trans (k_base_le hk1) (Nat.le_add_right _ _)
         exact hge_pr (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))
           (Nat.lt_of_lt_of_le hlt47 (Nat.le_trans (Nat.le_add_right _ _) hfit))
-          (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg0_lt_base hdv (of_decide_eq_true rfl)) hge29))
+          (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg0_lt_base' hdv (of_decide_eq_true rfl)) hge29))
           (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg_lt_base' hlit_lt (of_decide_eq_true rfl)) hge29))
           (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg_lt_base' hxor_lt (of_decide_eq_true rfl)) hge29))
           h29 h33 h37 (fun _ => Nat.ne_of_lt (Nat.lt_of_lt_of_le hlt41 (Nat.le_add_right _ _)))
@@ -740,7 +688,7 @@ private theorem assign_d7b_commit_ok {scr0 scrl scr1 : List (BitVec 32)}
     have hlt47 := Nat.lt_of_lt_of_le hhi (k_base_le h47)
     exact hge_pr (Nat.le_trans (Nat.le_add_right _ _) hlo)
       (Nat.lt_of_lt_of_le hlt47 (Nat.le_trans (Nat.le_add_right _ _) hfit))
-      (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg0_lt_base hdv h1) hlo))
+      (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg0_lt_base' hdv h1) hlo))
       (k_ne_of_disj hlo hhi hlit_lt h9) (k_ne_of_disj hlo hhi hxor_lt h9)
       (k_ne_of_disj hlo hhi hnc_lt (k_disj_sub h29 rfl))
       (k_ne_of_disj hlo hhi hnc_lt (k_disj_sub h29 rfl))
@@ -767,14 +715,14 @@ private theorem assign_d7b_commit_ok {scr0 scrl scr1 : List (BitVec 32)}
   have hnu_le : (scr0[fkhNunits]?.getD 0#32).toNat ≤ (scr1[fkhNunits]?.getD 0#32).toNat := by
     rcases hnu1 with heq | ⟨hlt, hinc, _⟩
     · rw [heq]; exact Nat.le_refl _
-    · rw [hinc, fa1_bv32_add1 (Nat.lt_of_le_of_lt hlt (n_mul_lt_u32 2 hmv_hi rfl))]
+    · rw [hinc, fa1_bv32_add1 (Nat.lt_of_le_of_lt hlt (n_mul_u32 2 hmv_hi rfl))]
       exact Nat.le_succ _
   refine ⟨hbuf1, hfr1, hnu_le, hte1,
     by rw [hpres_lo _ (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))
          (k_reg_lt_base' hlit_lt (of_decide_eq_true rfl))]; exact hinv.pre.v1,
     by rw [hpres_lo _ (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))
          (k_reg_lt_base' hxor_lt (of_decide_eq_true rfl))]; exact hinv.pre.v2,
-    by rw [hpres_lo _ (Nat.le_add_right _ _) (k_reg0_lt_base hdv (of_decide_eq_true rfl))]
+    by rw [hpres_lo _ (Nat.le_add_right _ _) (k_reg0_lt_base' hdv (of_decide_eq_true rfl))]
        exact hinv.pre.lv,
     fun l hl h1 h2 => hge_pr (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))
       (k_reg_lt_len 9 2 hl hfit rfl) (Nat.ne_of_gt (k_reg0_lt_reg 9 hdv rfl))
@@ -784,11 +732,11 @@ private theorem assign_d7b_commit_ok {scr0 scrl scr1 : List (BitVec 32)}
   let scr_cl := assignRestore scr0 scr1 mv lit
   have hcl_len : scr_cl.length = scr0.length := by rw [assignRestore_len, hlen]
   have hne_cl : ∀ idx, 4224 + 29 * mv.toNat ≤ idx → scr_cl[idx]? = scr1[idx]? := fun idx hi =>
-    assignRestore_ne (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg0_lt_base hdv (k_dlt rfl)) hi))
+    assignRestore_ne (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg0_lt_base' hdv (k_dlt rfl)) hi))
       (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg_lt_base' hlit_lt (of_decide_eq_true rfl)) hi))
       (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg_lt_base' hxor_lt (of_decide_eq_true rfl)) hi))
   have hcl_hdr : ∀ idx < 4224, scr_cl[idx]? = scr1[idx]? := fun idx hi =>
-    assignRestore_ne (k_hdr_ne_add hi) (k_hdr_ne_reg hi) (k_hdr_ne_reg hi)
+    assignRestore_ne (k_hdr_ne_add0 hi) (k_hdr_ne_reg hi) (k_hdr_ne_reg hi)
   have hge47_29 : ∀ {a b : Nat}, 4224 + 29 * mv.toNat ≤ 4224 + 47 * mv.toNat + a + b :=
     Nat.le_trans (k_reg_ge_base 29 47 rfl) (Nat.le_add_right _ _)
   rcases dk6_assign_lvl0_unit_ok hok hpre hlvl0 hrsn_ne (hmv_eq.symm ▸ hnc_lt) hinv.nant_lo
@@ -1061,7 +1009,7 @@ private theorem assign_pkc_ok {scrm pka pkb pkc : List (BitVec 32)} {mv lit rsn'
         List.getElem?_set_ne h3.symm, List.getElem?_set_ne h2.symm],
     by rw [hpkc, hpkb, hpka, List.getElem?_set_ne (k_hdr_ne_reg (k_dlt rfl)),
         List.getElem?_set_ne (Nat.ne_of_gt (k_reg1_lt_reg 5 hdv rfl)),
-        List.getElem?_set_self (Nat.lt_of_lt_of_le (k_reg1_lt_base hdv (of_decide_eq_true rfl))
+        List.getElem?_set_self (Nat.lt_of_lt_of_le (k_reg1_lt_base' hdv (of_decide_eq_true rfl))
           hlen)],
     by rw [hpkc, hpkb, List.getElem?_set_ne (k_hdr_ne_reg (k_dlt rfl)), List.getElem?_set_self
         (by rw [hpka, List.length_set]
@@ -1102,7 +1050,7 @@ private theorem assign_prologue_wp {Γ : Env} {Q : Post []} {X : XPost} {hp : Bi
   rw [hmv_eq] at hmv_lo hmv_hi hfit
   have hret_noop : (2 * mv.toNat ≤ lit.toNat ∨ mv.toNat ≤ te.toNat) → Q () m := by
     rw [← hmv_eq, ← hte_eq]; exact hnoop
-  have hshl1 := fa1_bv32_shl1 (n_mul_lt_u32 2 hmv_hi rfl)
+  have hshl1 := fa1_bv32_shl1 (n_mul_u32 2 hmv_hi rfl)
   unfold assignPrologueSub
   sym =>
     fsteps_nogrp
@@ -1302,7 +1250,7 @@ public theorem kissat_def_kitten_assign_wp (Γ : Env)
         (fun _ => head_wp_jump rfl rfl (hJ1 rsn_cid pk3 _ (hmid_skip pk3 hpre3) hm3))
     have hmc_n : (mv <<< (2 : Nat)).toNat = 4 * mv.toNat := by
       rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm,
-        Nat.mod_eq_of_lt (n_mul_lt_u32 4 hmv_hi rfl)]
+        Nat.mod_eq_of_lt (n_mul_u32 4 hmv_hi rfl)]
     let nc := pk3[4193]'(hpk3_len ▸ k_hdr_lt hfit rfl)
     change rsn_cid.toNat < nc.toNat at hrsn_lt; change nc.toNat < (mv <<< (2 : Nat)).toNat at hnc_lt
     rw [hmc_n] at hnc_lt; have hrsn_4 := Nat.lt_trans hrsn_lt hnc_lt
@@ -1408,7 +1356,7 @@ public theorem kissat_def_kitten_assign_wp (Γ : Env)
       have hnu_lt7 : fkhNunits < scr7.length := hlen7 ▸ k_hdr_lt hfit rfl
       have hnu_val : scr7[fkhNunits]'hnu_lt7 = scr[fkhNunits]?.getD 0#32 := by
         rw [← hnu_gd, List.getElem?_eq_getElem hnu_lt7]; rfl
-      have hmax_o := scr_bv32_shl1_nat (n_mul_lt_u32 2 hmv_hi rfl)
+      have hmax_o := scr_bv32_shl1_nat (n_mul_u32 2 hmv_hi rfl)
       refine wp_join0 (fun mf => ∃ scrf, AssignMid scr mv lit rsn_cid nc scrf ∧
           (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrf ⋆ R) mf)
         (fun _ mf hmf => by

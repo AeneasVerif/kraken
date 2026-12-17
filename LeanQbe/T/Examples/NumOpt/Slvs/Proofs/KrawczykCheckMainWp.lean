@@ -21,6 +21,7 @@ import LeanQbe.T.WPLemmas
 import Kraken.Separation
 import Init.Omega
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 
 /-!
 # `NumOpt.Slvs.Proofs.KrawczykCheckMainWp`: FrameCalc V2.8 WP for `slvs1_check_krawczyk_iv64`
@@ -53,6 +54,7 @@ open LeanQbe.T.Examples.NumOpt.Slvs.Proofs
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Specs
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 
 /-! ## 1. Private Join, Byte-Word Round-Trip & Scratch Slicing Helpers -/
 
@@ -64,14 +66,6 @@ private theorem wp_join1_pure_main {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post 
     wp Γ Q X (.group (sig := [[t]]) bodies entry) m :=
   wp_join_state_pure (α := Unit) (proj := fun _ => (v, ())) (Inv := fun _ => True)
     (fun J _ _ => hbody J) (fun J hJ => hentry J (hJ () trivial))
-
-private theorem bv32_setWidth64_ofNat (n : Nat) (hn : n < 2 ^ 32) :
-    (BitVec.ofNat 32 n).setWidth 64 = BitVec.ofNat 64 n := by
-  have h232 : (2 ^ 32 : Nat) = 4294967296 := by decide
-  have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
 
 private theorem slvs1LeBytes8_eq_packU64LE (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
     slvs1LeBytes8 b0 b1 b2 b3 b4 b5 b6 b7 = BytesWord.packU64LE b0 b1 b2 b3 b4 b5 b6 b7 := by
@@ -255,10 +249,6 @@ private theorem scr_v2f_split_to_bytes {scrPtr : BitVec 64} {bTmp bRest : List U
     rw [hbT]; fperm hm3
   exact ⟨bTmp ++ (bV2f ++ bRest), by simp [hbT, hbVL, hbR]; omega,
     bytes_join_at (by simp [hbT, hbVL, hbR]; omega) hm4⟩
-
-private theorem bv_add_ofNat_eq (p : BitVec 64) (a b : Nat) :
-    p + BitVec.ofNat 64 a + BitVec.ofNat 64 b = p + BitVec.ofNat 64 (a + b) := by
-  rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
 
 private theorem bytes_carve_fb64 {p : BitVec 64} {bs : List UInt8} {off n : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -891,24 +881,6 @@ private theorem slvs1_ltOne_of_bits {u : BitVec 64}
   simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq]
   refine ⟨hnn, hsmall.elim Or.inl fun hlt => Or.inr (BitVec.lt_def.mpr hlt)⟩
 
-private theorem flag_bit1_resOnly {fl : Nat} (hfl : fl < 4) :
-    ((BitVec.ofNat 32 fl).setWidth 64 &&& 1#64 ≠ 0 →
-      (1 : BitVec 64) = if (fl % 2 == 1) = true then 1#64 else 0#64) ∧
-    ((BitVec.ofNat 32 fl).setWidth 64 &&& 1#64 = 0 →
-      (0 : BitVec 64) = if (fl % 2 == 1) = true then 1#64 else 0#64) := by
-  rw [bv32_setWidth64_ofNat fl (by omega)]
-  rcases (show fl = 0 ∨ fl = 1 ∨ fl = 2 ∨ fl = 3 by omega) with rfl | rfl | rfl | rfl <;>
-    exact ⟨fun h => by revert h; decide, fun h => by revert h; decide⟩
-
-private theorem flag_bit2_boxGdt {fl : Nat} (hfl : fl < 4) :
-    ((BitVec.ofNat 32 fl).setWidth 64 &&& 2#64 ≠ 0 →
-      (1 : BitVec 64) = if (fl / 2 % 2 == 1) = true then 1#64 else 0#64) ∧
-    ((BitVec.ofNat 32 fl).setWidth 64 &&& 2#64 = 0 →
-      (0 : BitVec 64) = if (fl / 2 % 2 == 1) = true then 1#64 else 0#64) := by
-  rw [bv32_setWidth64_ofNat fl (by omega)]
-  rcases (show fl = 0 ∨ fl = 1 ∨ fl = 2 ∨ fl = 3 by omega) with rfl | rfl | rfl | rfl <;>
-    exact ⟨fun h => by revert h; decide, fun h => by revert h; decide⟩
-
 private theorem validDims_of_expNe {fl nv me nn nc ng : Nat}
     (hne : slvs1ExpectedBytes fl nv me nn nc ng ≠ 0) :
     fl < 4 ∧ 1 ≤ nv ∧ nv ≤ slvs1MaxVars ∧ 1 ≤ me ∧ me ≤ slvs1MaxEqs ∧ me ≤ nv ∧
@@ -1045,26 +1017,6 @@ private theorem scrMem_err_ret_Q {inPtr scrPtr outPtr : BitVec 64}
     (by fperm hm1 : (array64 inPtr ws ⋆ bytes scrPtr scrBs' ⋆
       array64 outPtr (outWs.set 0 rc) ⋆ bytes (outPtr + 48#64) (outBs.drop 48) ⋆ R) m')
   exact hQ rc scrBs' _ m' hScrL' hOutL' hm2 (slvs1CheckBytesWitness_of_ne_ok hNe1 hNe2)
-
-private theorem dof_bv_eq {nVars mEqs : Nat} (hNv : nVars < 2 ^ 32) (hMe : mEqs ≤ nVars) :
-    (BitVec.ofNat 32 nVars).setWidth 64 - (BitVec.ofNat 32 mEqs).setWidth 64 =
-      BitVec.ofNat 64 (nVars - mEqs) := by
-  rw [bv32_setWidth64_ofNat nVars hNv, bv32_setWidth64_ofNat mEqs (by omega)]
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le (by
-        rw [BitVec.le_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega),
-    BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-
-private theorem bool_of_flagBV_ne {b : Bool}
-    (hne : (if b = true then 1#64 else 0#64) ≠ 0#64) : b = true :=
-  Classical.byContradiction fun hb => by rw [ite_eq_right hb] at hne; exact hne rfl
-
-private theorem bool_of_flagBV_eq {b : Bool}
-    (hz : (if b = true then 1#64 else 0#64) = 0#64) : b = false :=
-  Bool.eq_false_iff.mpr fun hb => by
-    rw [ite_eq_left hb] at hz; exact (by decide : (1#64 : BitVec 64) ≠ 0#64) hz
 
 private theorem wp_wr_u64_err_var {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {outPtr : BitVec 64} {outWs : List (BitVec 64)} {R : Mem 64 → Prop}

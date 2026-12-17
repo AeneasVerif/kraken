@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Definition
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa1Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Definition.RegBounds
 
 /-!
 # Helpers for `kissat_def_kitten_shrink_and_shuffle` (`Proofs.Definition.FcShrinkHelpers`)
@@ -27,63 +28,12 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
 
 /-! ## 0. Pure `Nat` & Scratch-Region Micro-Kit -/
 
-private theorem n_lt_of_lt_succ_ne {a b : Nat} (h1 : a < b + 1) (h2 : a ≠ b) : a < b :=
-  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h1) h2
-private theorem n_div2_lt {l n : Nat} (h : l < 2 * n) : l / 2 < n :=
-  Nat.div_lt_of_lt_mul (Nat.mul_comm 2 n ▸ h)
 private theorem n_mul_lt_mul {c a b x : Nat} (hx : x < c * a) (hab : a ≤ b) : x < c * b :=
   Nat.lt_of_lt_of_le hx (Nat.mul_le_mul_left c hab)
-private theorem n_2lt8 {w nc mv : Nat} (hw : w < 2 * nc) (hnc : nc ≤ 4 * mv) : w < 8 * mv := by
-  have h1 := Nat.lt_of_lt_of_le hw (Nat.mul_le_mul_left 2 hnc)
-  rwa [← Nat.mul_assoc] at h1
 private theorem n_2k_lt_2succ (n : Nat) : 2 * n < 2 * (n + 1) :=
   Nat.mul_lt_mul_of_pos_left (Nat.lt_succ_self n) (by decide)
 private theorem n_2k1_lt_2succ (n : Nat) : 2 * n + 1 < 2 * (n + 1) := by
   rw [Nat.mul_add, Nat.mul_one]; exact Nat.add_lt_add_left (by decide) _
-private theorem k_mul1 {a b : Nat} (h : a < b) : a < 1 * b := (Nat.one_mul b).symm ▸ h
-private theorem k_ge4224 {a b : Nat} : 4224 ≤ 4224 + a + b :=
-  Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)
-private theorem k_hdr_lt_reg {i a b : Nat} (hi : i < 4224) : i < 4224 + a + b :=
-  Nat.lt_of_lt_of_le hi k_ge4224
-private theorem k_hdr_lt_base {i a : Nat} (hi : i < 4224) : i < 4224 + a :=
-  Nat.lt_of_lt_of_le hi (Nat.le_add_right _ _)
-private theorem k_hdr_ne_reg {i a b : Nat} (hi : i < 4224) : i ≠ 4224 + a + b :=
-  Nat.ne_of_lt (k_hdr_lt_reg hi)
-private theorem k_reg_lt_base (k1 c1 k2 : Nat) {mv x : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k1 * mv + x < 4224 + k2 * mv := by
-  have h1 : (k1 + c1) * mv ≤ k2 * mv := Nat.mul_le_mul_right mv (of_decide_eq_true hk)
-  rw [Nat.add_mul] at h1
-  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hx _)
-    (Nat.add_assoc 4224 (k1 * mv) (c1 * mv) ▸ Nat.add_le_add_left h1 4224)
-private theorem k_reg_lt_reg (k1 c1 k2 : Nat) {mv x y : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k1 * mv + x < 4224 + k2 * mv + y :=
-  Nat.lt_of_lt_of_le (k_reg_lt_base k1 c1 k2 hx hk) (Nat.le_add_right _ _)
-private theorem k_base_le (k1 k2 : Nat) {mv : Nat} (hk : decide (k1 ≤ k2) = true) :
-    4224 + k1 * mv ≤ 4224 + k2 * mv :=
-  Nat.add_le_add_left (Nat.mul_le_mul_right mv (of_decide_eq_true hk)) 4224
-private theorem k_reg_ge_base (k1 k2 : Nat) {mv x : Nat} (hk : decide (k1 ≤ k2) = true) :
-    4224 + k1 * mv ≤ 4224 + k2 * mv + x :=
-  Nat.le_trans (k_base_le k1 k2 hk) (Nat.le_add_right _ _)
-private theorem k_reg_lt_len (k c : Nat) {mv x acap len : Nat} (hx : x < c * mv)
-    (hfit : 4224 + 47 * mv + acap ≤ len) (hk : decide (k + c ≤ 47) = true) :
-    4224 + k * mv + x < len := Nat.lt_of_lt_of_le (k_reg_lt_reg k c 47 hx hk) hfit
-private theorem k_ar_lt_len {mv x acap len : Nat} (hx : x < acap)
-    (hfit : 4224 + 47 * mv + acap ≤ len) : 4224 + 47 * mv + x < len :=
-  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hx _) hfit
-private theorem k_reg_ne_lo (k1 c1 k2 : Nat) {mv x y : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k1 * mv + x ≠ 4224 + k2 * mv + y :=
-  Nat.ne_of_lt (k_reg_lt_reg k1 c1 k2 hx hk)
-private theorem k_reg_ne_hi (k1 c1 k2 : Nat) {mv x y : Nat} (hx : x < c1 * mv)
-    (hk : decide (k1 + c1 ≤ k2) = true) : 4224 + k2 * mv + y ≠ 4224 + k1 * mv + x :=
-  (k_reg_ne_lo k1 c1 k2 hx hk).symm
-private theorem k_reg0_lt_base (k2 : Nat) {mv x : Nat} (hx : x < mv)
-    (hk : decide (1 ≤ k2) = true) : 4224 + x < 4224 + k2 * mv := by
-  have h1 := k_reg_lt_base 0 1 k2 (k_mul1 hx) hk; rwa [Nat.zero_mul, Nat.add_zero] at h1
-private theorem k_reg1_lt_base (k2 : Nat) {mv x : Nat} (hx : x < mv)
-    (hk : decide (2 ≤ k2) = true) : 4224 + mv + x < 4224 + k2 * mv := by
-  have h1 := k_reg_lt_base 1 1 k2 (k_mul1 hx) hk; rwa [Nat.one_mul] at h1
-private theorem k_reg_same_ne {a x y : Nat} (h : x ≠ y) : a + x ≠ a + y :=
-  fun heq => h (Nat.add_left_cancel heq)
 private theorem dk6_off_add_lt_of_end {scr : List (BitVec 32)} {cid off k : Nat}
     (hend : dk6End scr cid ≤ off) (hk : k < dk6Sz scr cid) : dk6Off scr cid + k < off := by
   unfold dk6End at hend; split at hend
@@ -208,7 +158,7 @@ public theorem shrinkInv_of_watch {scr0 scr scr' : List (BitVec 32)} {mv acap : 
     ShrinkInv scr0 scr' mv acap := by
   have hfit' : 4215 ≤ scr.length := h.1.symm ▸ hfit
   have hlo : ∀ i < 4215, scr'[i]? = scr[i]? := fun i hi =>
-    hpres i (Nat.lt_of_lt_of_le hi hfit') (Or.inl (k_hdr_lt_base (Nat.lt_trans hi (by decide))))
+    hpres i (Nat.lt_of_lt_of_le hi hfit') (Or.inl (k_hdr_lt_kbase (Nat.lt_trans hi (by decide))))
   refine ⟨hlen'.trans h.1,
     fun i hi => (hlo i (Nat.lt_trans hi (by decide))).trans (h.2.1 i hi),
     fun i h1 h2 => (hlo i (Nat.lt_trans h2 (by decide))).trans (h.2.2.1 i h1 h2),
@@ -280,8 +230,9 @@ private theorem compactClOk_set_ge41 {scr_pre scr : List (BitVec 32)} {mv acap v
     CompactClOk scr_pre (scr.set idx v) mv acap new_nc dst_off := by
   have hlt : ∀ {j}, j < 4224 + 41 * mv.toNat → (scr.set idx v)[j]? = scr[j]? := fun {j} hj =>
     List.getElem?_set_ne (Nat.ne_of_gt (Nat.lt_of_lt_of_le hj hidx))
-  exact compactClOk_of_pres hcl (hlt (k_hdr_lt_base (by decide))) (hlt (k_hdr_lt_base (by decide)))
-    (hlt (k_hdr_lt_base (by decide))) (hlt (k_hdr_lt_base (by decide)))
+  exact compactClOk_of_pres hcl
+    (hlt (k_hdr_lt_kbase (by decide))) (hlt (k_hdr_lt_kbase (by decide)))
+    (hlt (k_hdr_lt_kbase (by decide))) (hlt (k_hdr_lt_kbase (by decide)))
     fun k hk => ⟨hlt (k_reg_lt_base 29 4 41 hk rfl), hlt (k_reg_lt_base 33 4 41 hk rfl),
       hlt (k_reg_lt_base 37 4 41 hk rfl)⟩
 
@@ -290,7 +241,7 @@ public theorem compactClOk_set_arena {scr_pre scr : List (BitVec 32)} {mv acap v
     (hcl : CompactClOk scr_pre scr mv acap new_nc dst_off)
     (hidx : 4224 + 47 * mv.toNat ≤ idx) :
     CompactClOk scr_pre (scr.set idx v) mv acap new_nc dst_off :=
-  compactClOk_set_ge41 hcl (Nat.le_trans (k_base_le 41 47 rfl) hidx)
+  compactClOk_set_ge41 hcl (Nat.le_trans (k_base_le_base 41 47 rfl) hidx)
 
 public theorem compactClOk_set_4199 {scr_pre scr : List (BitVec 32)} {mv acap v : BitVec 32}
     {new_nc dst_off : Nat}
@@ -319,12 +270,12 @@ public theorem compactClOk_of_watch {scr_pre scr scr' : List (BitVec 32)} {mv ac
     CompactClOk scr_pre scr' mv acap new_nc dst_off := by
   have hhdr : ∀ j, decide (j < 4224) = true → scr'[j]? = scr[j]? := fun j hj =>
     hpres j (Nat.lt_of_lt_of_le (of_decide_eq_true hj) (Nat.le_trans (Nat.le_add_right _ _) hfit))
-      (Or.inl (k_hdr_lt_base (of_decide_eq_true hj)))
+      (Or.inl (k_hdr_lt_kbase (of_decide_eq_true hj)))
   have hcl_r : ∀ k c, decide (29 ≤ k) = true → decide (k + 4 ≤ 45) = true →
       c < 4 * mv.toNat → scr'[4224 + k * mv.toNat + c]? = scr[4224 + k * mv.toNat + c]? :=
     fun k c hlo hhi hc =>
       have hlt45 := k_reg_lt_base k 4 45 hc hhi
-      hpres _ (Nat.lt_of_lt_of_le hlt45 (Nat.le_trans (k_base_le 45 47 rfl) hfit))
+      hpres _ (Nat.lt_of_lt_of_le hlt45 (Nat.le_trans (k_base_le_base 45 47 rfl) hfit))
         (Or.inr (Or.inl ⟨k_reg_ge_base 29 k hlo, hlt45⟩))
   exact compactClOk_of_pres hcl (hhdr fkhMaxV rfl) (hhdr fkhNc rfl) (hhdr fkhAlen rfl)
     (hhdr fkhAcap rfl) fun c hc => ⟨hcl_r 29 c rfl rfl hc, hcl_r 33 c rfl rfl hc,
@@ -650,9 +601,9 @@ public theorem dk6_inv_origSubset_of_set_irrel {scr0 scr : List (BitVec 32)} {id
       (scr.set idx v)[j]? = scr[j]? := fun {j} h1 h2 => by
     apply hne j
     rcases hirrel with hlt | ⟨_, hhi⟩ | ⟨_, hhi⟩ | hlo
-    · exact Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_hdr_lt_base (Nat.lt_trans hlt (by decide))) h1)
+    · exact Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_hdr_lt_kbase (Nat.lt_trans hlt (by decide))) h1)
     · exact Nat.ne_of_gt
-        (Nat.lt_of_lt_of_le (k_hdr_lt_base (Nat.lt_of_le_of_lt hhi (by decide))) h1)
+        (Nat.lt_of_lt_of_le (k_hdr_lt_kbase (Nat.lt_of_le_of_lt hhi (by decide))) h1)
     · exact Nat.ne_of_gt (Nat.lt_of_lt_of_le hhi h1)
     · exact Nat.ne_of_lt (Nat.lt_of_lt_of_le h2 hlo)
   have hreg : ∀ k c, decide (5 ≤ k) = true → decide (k + c ≤ 47) = true →
@@ -708,7 +659,7 @@ public theorem dk6_inv_origSubset_of_pickRandom {scr0 scr scr' : List (BitVec 32
       (Or.inr (k_hdr_lt_reg (by decide))))
     (fun u hu => have hu' := Nat.lt_of_lt_of_le hu hnv_le
       ⟨hpres _ (Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le (k_reg0_lt_base 47 hu' rfl)
-          (Nat.le_add_right _ _)) hfit) (Or.inr (k_hdr_lt_base (by decide))),
+          (Nat.le_add_right _ _)) hfit) (Or.inr (k_hdr_lt_kbase (by decide))),
        hpres _ (Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le (k_reg1_lt_base 47 hu' rfl)
           (Nat.le_add_right _ _)) hfit) (Or.inr (k_hdr_lt_reg (by decide)))⟩)
     (fun i hi => hreg 5 1 rfl (k_mul1 (Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le hi hte_le) hnv_le)))
@@ -937,7 +888,7 @@ public theorem compactSem_after_cls {scr0 scr_pre scr1 scr2 scr3 : List (BitVec 
     hne3 _ (k_reg_ne_hi 29 4 47 hnc_lt rfl) (k_reg_ne_hi 33 4 47 hnc_lt rfl)
       (k_reg_ne_hi 37 4 47 hnc_lt rfl)
   have hhdr : ∀ j, decide (j < 4224) = true → scr3[j]? = scr1[j]? := fun _ hj =>
-    hlt29 (k_hdr_lt_base (of_decide_eq_true hj))
+    hlt29 (k_hdr_lt_kbase (of_decide_eq_true hj))
   have hmv3 : scr3[fkhMaxV]? = scr0[fkhMaxV]? := (hhdr fkhMaxV rfl).trans hcs1.1
   have hnv3 : scr3[fkhNv]? = scr0[fkhNv]? := (hhdr fkhNv rfl).trans hcs1.2.1
   have hmv3_n : (scr3[fkhMaxV]?.getD 0#32).toNat = mv := by rw [hmv3, hmv0]
@@ -1207,7 +1158,7 @@ public theorem dk6_inv_origSubset_of_unit_swap {scr0 scr : List (BitVec 32)} {mv
     hne j (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg_lt_base 41 2 45 hui2 rfl) hj))
       (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg_lt_base 41 2 45 hrj2 rfl) hj))
   have hhdr : ∀ j, decide (j < 4224) = true → scr'[j]? = scr[j]? := fun _ hj =>
-    hlo (k_hdr_lt_base (of_decide_eq_true hj))
+    hlo (k_hdr_lt_kbase (of_decide_eq_true hj))
   have hmv' := hhdr fkhMaxV rfl; have hnv' := hhdr fkhNv rfl; have hnc' := hhdr fkhNc rfl
   exact dk6_inv_origSubset_of_pres hinv hsub hbuf' hmv hmv' hnv' hnc' (hhdr fkhOrigNc rfl)
     (hhdr fkhAlen rfl) (hhdr fkhLvl rfl) (hhdr fkhTrlEnd rfl) (hhdr fkhIncons rfl)
@@ -1418,7 +1369,7 @@ public theorem compactSem_set_unit {scr0 scr_pre scr : List (BitVec 32)}
     hne j (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg_lt_base 41 4 45 hnu_4 rfl) hj))
   have hhdr : ∀ j, decide (j < 4224) = true →
       (scr.set (4224 + 41 * mv + nunits) new_nc_v)[j]? = scr[j]? := fun _ hj =>
-    hlo (k_hdr_lt_base (of_decide_eq_true hj))
+    hlo (k_hdr_lt_kbase (of_decide_eq_true hj))
   have hmv := hhdr fkhMaxV rfl
   have hnv := hhdr fkhNv rfl
   exact compactSem_of_pres hmv0 hcs hmv hnv (hhdr fkhLvl rfl) (hhdr fkhTrlEnd rfl)
@@ -1485,7 +1436,7 @@ public theorem compactSem_of_watch {scr0 scr_pre scr scr' : List (BitVec 32)}
       scr'[4224 + 47 * mv + k]? = scr[4224 + 47 * mv + k]? :=
     fun k hk => hpres _ (k_ar_lt_len hk hfit) (Or.inr (Or.inr (Nat.le_add_right _ _)))
   have hhdr : ∀ j, decide (j < 4224) = true → scr'[j]? = scr[j]? := fun _ hj =>
-    hlo _ (k_hdr_lt_base (of_decide_eq_true hj))
+    hlo _ (k_hdr_lt_kbase (of_decide_eq_true hj))
   refine compactSem_of_pres hmv0 hcs (hhdr fkhMaxV rfl) (hhdr fkhNv rfl)
     (hhdr fkhLvl rfl) (hhdr fkhTrlEnd rfl)
     (fun v hv => have hv' := Nat.lt_of_lt_of_le hv hnv_le
@@ -1664,7 +1615,7 @@ public theorem dk6_inv_origSubset_of_wshuffle_relink {scr0 scr_in scr' : List (B
     hpres idx (Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg_lt_base 11 2 21 hlit2 rfl) h1)) h2
       (fun w hw => Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_reg_lt_base 13 8 21 (hws_lt w hw) rfl) h1))
   have hhdr : ∀ j, decide (j < 4224) = true → scr'[j]? = scr_in[j]? := fun _ hj =>
-    hlo (k_hdr_lt_base (of_decide_eq_true hj))
+    hlo (k_hdr_lt_kbase (of_decide_eq_true hj))
   have hmv' := hhdr fkhMaxV rfl; have hnv' := hhdr fkhNv rfl; have hnc' := hhdr fkhNc rfl
   have hlit_ch : lit < chains.length := by rw [hch.1]; exact hlit
   have hws_sub' : ∀ w ∈ ws, w ∈ chains[lit]'hlit_ch := fun w hw => by
