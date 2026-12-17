@@ -11,6 +11,7 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import Init.Data.Rat.Lemmas
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
@@ -48,9 +49,37 @@ open LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.Spectral.VarProShift.Specs
 open LeanQbe.T.Examples.NumOpt.Proofs.Spectral.VarProShift.Helpers
 open LeanQbe.T.Examples.GrindCheckers.Common
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 
 /-! ## 1. Pure Arithmetic & Stencil Helpers -/
+
+private theorem sub_succ_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a :=
+  Nat.sub_lt_sub_left h (Nat.lt_succ_self a)
+
+private theorem lt_of_lt_succ_ne {a b : Nat} (h : a < b + 1) (hne : a ≠ b) : a < b :=
+  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h) hne
+
+private theorem bv_add1_max {x : BitVec 64} {n : Nat} (hx : x.toNat < n) (hn : n ≤ bwenMaxDim) :
+    (x + 1#64).toNat = x.toNat + 1 :=
+  Index64.bv64_add1_toNat (Nat.lt_of_le_of_lt (Nat.le_trans hx hn) (by decide))
+
+private theorem fcmp_lt_false_ge {a b : BitVec 64}
+    (ha : f64IsFinite a = true) (hb : f64IsFinite b = true)
+    (hf : fcmpLeaf .lt .d a b = false) : f64ValRat b ≤ f64ValRat a := by
+  by_cases h : f64ValRat b ≤ f64ValRat a
+  · exact h
+  · exfalso; have ht := (fcmpLeaf_eq_rat_lt ha hb).mpr (by grind); rw [hf] at ht; cases ht
+
+private theorem fcmp_gt_false_le {a b : BitVec 64}
+    (ha : f64IsFinite a = true) (hb : f64IsFinite b = true)
+    (hf : fcmpLeaf .gt .d a b = false) : f64ValRat a ≤ f64ValRat b := by
+  by_cases h : f64ValRat a ≤ f64ValRat b
+  · exact h
+  · exfalso; have ht := (fcmpLeaf_eq_rat_gt ha hb).mpr (by grind); rw [hf] at ht; cases ht
+
+private theorem fcmp_lt_zero_false_ge {a : BitVec 64} (ha : f64IsFinite a = true)
+    (hf : fcmpLeaf .lt .d a 0#64 = false) : 0 ≤ f64ValRat a := by
+  have h := fcmp_lt_false_ge ha f64IsFinite_zero hf; rwa [f64ValRat_zero] at h
 
 private theorem f64ValRat_zero' : f64ValRat (0 : BitVec 64) = 0 := f64ValRat_zero
 private theorem f64ValRat_half' : f64ValRat (4602678819172646912 : BitVec 64) = (1 : Rat) / 2 :=
@@ -101,7 +130,13 @@ private theorem idx_b_eq {i m t : Nat} (neg : Bool) (hm : m ≤ 4) (ht : t < 4) 
     ((if neg then i + 9 - m - t else i + m + t + 7 : Nat) : Int) - 8 =
       if neg then (i : Int) - (m : Int) + 1 - (t : Int)
       else (i : Int) + (m : Int) + (t : Int) - 1 := by
-  cases neg <;> simp only [↓reduceIte, Bool.false_eq_true] <;> omega
+  cases neg
+  · simp only [Bool.false_eq_true, ↓reduceIte]; grind
+  · simp only [↓reduceIte]
+    have hle : m + t ≤ i + 9 :=
+      Nat.le_trans (Nat.add_le_add hm (Nat.le_of_lt ht))
+        (Nat.le_trans (by decide) (Nat.le_add_left 9 i))
+    rw [Nat.sub_sub, Int.ofNat_sub hle]; grind
 
 private theorem tap_term_eq {n : Nat} (mode : ShiftMode) (y : RVec n)
     (i : Fin n) (neg : Bool) (m : Nat) (f : Rat) (t : Fin 4) (hm : m ≤ 4) :
@@ -109,21 +144,21 @@ private theorem tap_term_eq {n : Nat} (mode : ShiftMode) (y : RVec n)
       evalTapR mode y i
         (((if neg then i.val + 9 - m - t.val else i.val + m + t.val + 7 : Nat) : Int) - 8) =
       match t with
-      | ⟨0, _⟩ => shfWeights mode f ⟨0, by omega⟩ *
+      | ⟨0, _⟩ => shfWeights mode f 0 *
           evalTapR mode y i
             (if neg then (i.val : Int) - (m : Int) + 1 else (i.val : Int) + (m : Int) - 1)
-      | ⟨1, _⟩ => shfWeights mode f ⟨1, by omega⟩ *
+      | ⟨1, _⟩ => shfWeights mode f 1 *
           evalTapR mode y i (if neg then (i.val : Int) - (m : Int) else (i.val : Int) + (m : Int))
-      | ⟨2, _⟩ => shfWeights mode f ⟨2, by omega⟩ *
+      | ⟨2, _⟩ => shfWeights mode f 2 *
           evalTapR mode y i
             (if neg then (i.val : Int) - (m : Int) - 1 else (i.val : Int) + (m : Int) + 1)
-      | ⟨3, _⟩ => shfWeights mode f ⟨3, by omega⟩ *
+      | ⟨3, _⟩ => shfWeights mode f 3 *
           evalTapR mode y i
             (if neg then (i.val : Int) - (m : Int) - 2 else (i.val : Int) + (m : Int) + 2) := by
   rw [idx_b_eq neg hm t.isLt]
   match t with
   | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ | ⟨3, _⟩ =>
-    cases neg <;> simp only [↓reduceIte, Bool.false_eq_true] <;> congr 2 <;> omega
+    cases neg <;> simp only [↓reduceIte, Bool.false_eq_true] <;> congr 2 <;> grind
 
 private theorem tap_sum4_eq_mirrored {n : Nat} (mode : ShiftMode) (y : RVec n)
     (i : Fin n) (s : Rat) (neg : Bool) (m : Nat) (f : Rat)
@@ -140,93 +175,111 @@ private theorem tap_sum4_eq_mirrored {n : Nat} (mode : ShiftMode) (y : RVec n)
         let idxB : Nat := if neg then i.val + 9 - m - t else i.val + m + t + 7
         shfWeights mode f ⟨t, ht⟩ * evalTapR mode y i ((idxB : Int) - 8)
       else 0) 0 =
-      shfWeights mode f ⟨0, by omega⟩ * evalTapR mode y i
+      shfWeights mode f ⟨0, by decide⟩ * evalTapR mode y i
           (((if neg then i.val + 9 - m - 0 else i.val + m + 0 + 7 : Nat) : Int) - 8) +
-      shfWeights mode f ⟨1, by omega⟩ * evalTapR mode y i
+      shfWeights mode f ⟨1, by decide⟩ * evalTapR mode y i
           (((if neg then i.val + 9 - m - 1 else i.val + m + 1 + 7 : Nat) : Int) - 8) +
-      shfWeights mode f ⟨2, by omega⟩ * evalTapR mode y i
+      shfWeights mode f ⟨2, by decide⟩ * evalTapR mode y i
           (((if neg then i.val + 9 - m - 2 else i.val + m + 2 + 7 : Nat) : Int) - 8) +
-      shfWeights mode f ⟨3, by omega⟩ * evalTapR mode y i
+      shfWeights mode f ⟨3, by decide⟩ * evalTapR mode y i
           (((if neg then i.val + 9 - m - 3 else i.val + m + 3 + 7 : Nat) : Int) - 8) := by
     simp [List.range_succ, Rat.zero_add]
-  have ht0 := tap_term_eq mode y i neg m f ⟨0, by omega⟩ hm
-  have ht1 := tap_term_eq mode y i neg m f ⟨1, by omega⟩ hm
-  have ht2 := tap_term_eq mode y i neg m f ⟨2, by omega⟩ hm
-  have ht3 := tap_term_eq mode y i neg m f ⟨3, by omega⟩ hm
+  have ht0 := tap_term_eq mode y i neg m f ⟨0, by decide⟩ hm
+  have ht1 := tap_term_eq mode y i neg m f ⟨1, by decide⟩ hm
+  have ht2 := tap_term_eq mode y i neg m f ⟨2, by decide⟩ hm
+  have ht3 := tap_term_eq mode y i neg m f ⟨3, by decide⟩ hm
   dsimp only at ht0 ht1 ht2 ht3
   rw [h1, ht0, ht1, ht2, ht3]
   exact (shiftOpVec_eq_mirrored mode n s y i neg m f hneg ha hf0 hf1).symm
 
+private theorem sub8_lt {idxB n : Nat} (hge : 8 ≤ idxB) (hlt : idxB < n + 8) : idxB - 8 < n :=
+  Nat.sub_lt_left_of_lt_add hge (Nat.add_comm n 8 ▸ hlt)
+
+private theorem int_sub8_toNat {k : Nat} (h : 8 ≤ k) : ((k : Int) - 8).toNat = k - 8 := by
+  rw [show (8 : Int) = ((8 : Nat) : Int) from rfl, ← Int.ofNat_sub h, Int.toNat_natCast]
+
 private theorem evalTapR_idxB_in {n : Nat} (hn : 2 ≤ n) (mode : ShiftMode) (y : RVec n) (i : Fin n)
     {idxB : Nat} (hge : 8 ≤ idxB) (hlt : idxB < n + 8) :
-    evalTapR mode y i ((idxB : Int) - 8) = y ⟨idxB - 8, by omega⟩ := by
-  have hgeI : (0 : Int) ≤ (idxB : Int) - 8 := by omega
-  have htoNat : ((idxB : Int) - 8).toNat = idxB - 8 := by omega
+    evalTapR mode y i ((idxB : Int) - 8) = y ⟨idxB - 8, sub8_lt hge hlt⟩ := by
+  have hgeI : (0 : Int) ≤ (idxB : Int) - 8 := Int.sub_nonneg_of_le (Int.ofNat_le.mpr hge)
+  have htoNat : ((idxB : Int) - 8).toNat = idxB - 8 := int_sub8_toNat hge
+  have hltN : idxB - 8 < n := sub8_lt hge hlt
   cases mode with
   | linearClamp =>
     unfold evalTapR evalClampR
-    have hnot : ¬((idxB : Int) - 8 < 0) := by omega
-    simp only [hnot, ↓reduceIte, htoNat, show idxB - 8 < n by omega, ↓reduceDIte]
+    simp only [Int.not_lt.mpr hgeI, ↓reduceIte, htoNat, hltN, ↓reduceDIte]
   | catmullLinExtrap =>
-    unfold evalTapR
-    rw [dite_eq_left hn]
-    unfold evalLinExtrapR
-    simp only [hgeI, ↓reduceDIte, htoNat, show idxB - 8 < n by omega]
+    unfold evalTapR; rw [dite_eq_left hn]; unfold evalLinExtrapR
+    simp only [hgeI, ↓reduceDIte, htoNat, hltN]
 
 private theorem evalTapR_idxB_clamp_lo {n : Nat} (y : RVec n) (i : Fin n)
     {idxB : Nat} (hlt : idxB < 8) :
-    evalTapR .linearClamp y i ((idxB : Int) - 8) = y ⟨0, by have := i.isLt; omega⟩ := by
+    evalTapR .linearClamp y i ((idxB : Int) - 8) =
+      y ⟨0, Nat.lt_of_le_of_lt (Nat.zero_le _) i.isLt⟩ := by
   unfold evalTapR evalClampR
-  have hneg : (idxB : Int) - 8 < 0 := by omega
+  have hneg : (idxB : Int) - 8 < 0 := Int.sub_neg_of_lt (Int.ofNat_lt.mpr hlt)
   simp only [hneg, ↓reduceIte]
 
 private theorem evalTapR_idxB_clamp_hi {n : Nat} (y : RVec n) (i : Fin n)
     {idxB : Nat} (hge : n + 8 ≤ idxB) :
-    evalTapR .linearClamp y i ((idxB : Int) - 8) = y ⟨n - 1, by have := i.isLt; omega⟩ := by
+    evalTapR .linearClamp y i ((idxB : Int) - 8) =
+      y ⟨n - 1, Nat.sub_lt (Nat.lt_of_le_of_lt (Nat.zero_le _) i.isLt) Nat.zero_lt_one⟩ := by
   unfold evalTapR evalClampR
-  have hnot : ¬((idxB : Int) - 8 < 0) := by omega
-  have htoNat : ¬(((idxB : Int) - 8).toNat < n) := by omega
+  have hge8 : 8 ≤ idxB := Nat.le_trans (Nat.le_add_left 8 n) hge
+  have hnot : ¬((idxB : Int) - 8 < 0) :=
+    Int.not_lt.mpr (Int.sub_nonneg_of_le (Int.ofNat_le.mpr hge8))
+  have htoNat : ¬(((idxB : Int) - 8).toNat < n) := by
+    rw [int_sub8_toNat hge8]; exact Nat.not_lt.mpr (Nat.le_sub_of_add_le hge)
   simp only [hnot, ↓reduceIte, htoNat, ↓reduceDIte]
 
 private theorem evalTapR_idxB_extrap_lo {n : Nat} (hn : 2 ≤ n) (y : RVec n) (i : Fin n)
     {idxB : Nat} (hlt : idxB < 8) :
     evalTapR .catmullLinExtrap y i ((idxB : Int) - 8) =
-      y ⟨0, by omega⟩ - ((8 - idxB : Nat) : Rat) * (y ⟨1, by omega⟩ - y ⟨0, by omega⟩) := by
-  unfold evalTapR
-  rw [dite_eq_left hn]
-  unfold evalLinExtrapR
-  have hnot : ¬((0 : Int) ≤ (idxB : Int) - 8) := by omega
+      y ⟨0, Nat.lt_of_lt_of_le (by decide) hn⟩ -
+        ((8 - idxB : Nat) : Rat) *
+          (y ⟨1, Nat.lt_of_lt_of_le (by decide) hn⟩ -
+           y ⟨0, Nat.lt_of_lt_of_le (by decide) hn⟩) := by
+  unfold evalTapR; rw [dite_eq_left hn]; unfold evalLinExtrapR
+  have hnot : ¬((0 : Int) ≤ (idxB : Int) - 8) :=
+    Int.not_le.mpr (Int.sub_neg_of_lt (Int.ofNat_lt.mpr hlt))
   rw [dite_eq_right hnot]
   have hcast : (((idxB : Int) - 8 : Int) : Rat) = -((8 - idxB : Nat) : Rat) := by
-    have : ((idxB : Int) - 8 : Int) = -((8 - idxB : Nat) : Int) := by omega
+    have : ((idxB : Int) - 8 : Int) = -((8 - idxB : Nat) : Int) := by
+      rw [Int.ofNat_sub (Nat.le_of_lt hlt)]; grind
     rw [this, Rat.intCast_neg, Rat.intCast_natCast]
-  change y ⟨0, by omega⟩ +
-    (((idxB : Int) - 8 : Int) : Rat) * (y ⟨1, by omega⟩ - y ⟨0, by omega⟩) = _
+  change y ⟨0, Nat.lt_of_lt_of_le (by decide) hn⟩ +
+    (((idxB : Int) - 8 : Int) : Rat) *
+      (y ⟨1, Nat.lt_of_lt_of_le (by decide) hn⟩ - y ⟨0, Nat.lt_of_lt_of_le (by decide) hn⟩) = _
   rw [hcast]; grind
 
 private theorem evalTapR_idxB_extrap_hi {n : Nat} (hn : 2 ≤ n) (y : RVec n) (i : Fin n)
     {idxB : Nat} (hge : n + 8 ≤ idxB) :
     evalTapR .catmullLinExtrap y i ((idxB : Int) - 8) =
-      y ⟨n - 1, by omega⟩ + ((idxB - n - 7 : Nat) : Rat) *
-        (y ⟨n - 1, by omega⟩ - y ⟨n - 2, by omega⟩) := by
-  unfold evalTapR
-  rw [dite_eq_left hn]
-  unfold evalLinExtrapR
-  have hgeI : (0 : Int) ≤ (idxB : Int) - 8 := by omega
-  have hnotLt : ¬(((idxB : Int) - 8).toNat < n) := by omega
-  rw [dite_eq_left hgeI, dite_eq_right hnotLt]
-  dsimp only
+      y ⟨n - 1, Nat.sub_lt (Nat.lt_of_lt_of_le (by decide) hn) (by decide)⟩ +
+        ((idxB - n - 7 : Nat) : Rat) *
+          (y ⟨n - 1, Nat.sub_lt (Nat.lt_of_lt_of_le (by decide) hn) (by decide)⟩ -
+           y ⟨n - 2, Nat.sub_lt (Nat.lt_of_lt_of_le (by decide) hn) (by decide)⟩) := by
+  unfold evalTapR; rw [dite_eq_left hn]; unfold evalLinExtrapR
+  have hge8 : 8 ≤ idxB := Nat.le_trans (Nat.le_add_left 8 n) hge
+  have hgeI : (0 : Int) ≤ (idxB : Int) - 8 := Int.sub_nonneg_of_le (Int.ofNat_le.mpr hge8)
+  have hnotLt : ¬(((idxB : Int) - 8).toNat < n) := by
+    rw [int_sub8_toNat hge8]; exact Nat.not_lt.mpr (Nat.le_sub_of_add_le hge)
+  rw [dite_eq_left hgeI, dite_eq_right hnotLt]; dsimp only
   have hcast : (((idxB : Int) - 8 : Int) : Rat) - (((n - 1 : Nat) : Int) : Rat) =
       ((idxB - n - 7 : Nat) : Rat) := by
     rw [Rat.intCast_sub, Rat.intCast_natCast, Rat.intCast_natCast]
-    have h1 : (idxB : Rat) = ((idxB - n - 7 : Nat) : Rat) + ((n - 1 : Nat) : Rat) + 8 := by
-      have : idxB = (idxB - n - 7) + (n - 1) + 8 := by omega
-      have hc := congrArg (fun x : Nat => (x : Rat)) this
-      simp only [Rat.natCast_add] at hc; exact hc
-    grind
-  change y ⟨n - 1, by omega⟩ +
+    have hnat : idxB = (idxB - n - 7) + (n - 1) + 8 := by
+      have hn1 : 1 ≤ n := Nat.le_trans (by decide) hn
+      have h7 : n - 1 + 8 = n + 7 := by
+        rw [show (8 : Nat) = 1 + 7 from rfl, ← Nat.add_assoc, Nat.sub_add_cancel hn1]
+      rw [Nat.sub_sub, Nat.add_assoc, h7,
+        Nat.sub_add_cancel (Nat.le_trans (Nat.add_le_add_left (by decide) n) hge)]
+    have hc := congrArg (fun x : Nat => (x : Rat)) hnat
+    simp only [Rat.natCast_add] at hc; grind
+  change y ⟨n - 1, Nat.sub_lt (Nat.lt_of_lt_of_le (by decide) hn) (by decide)⟩ +
     ((((idxB : Int) - 8 : Int) : Rat) - (((n - 1 : Nat) : Int) : Rat)) *
-      (y ⟨n - 1, by omega⟩ - y ⟨n - 2, by omega⟩) = _
+      (y ⟨n - 1, Nat.sub_lt (Nat.lt_of_lt_of_le (by decide) hn) (by decide)⟩ -
+       y ⟨n - 2, Nat.sub_lt (Nat.lt_of_lt_of_le (by decide) hn) (by decide)⟩) = _
   rw [hcast]
 
 /-! ## 2. Structural Sub-ASTs (`c0_subexpr!`) -/
@@ -313,10 +366,10 @@ private theorem apply_tap_mul_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           (f64IsFinite_iff_expMask p11Lo).mpr (by assumption)
         have hp11HiF : f64IsFinite p11Hi = true :=
           (f64IsFinite_iff_expMask p11Hi).mpr (by assumption)
-        have hwlEq : wLoWs[t.toNat]'(by omega) = wLoWs.getD t.toNat 0#64 :=
-          getElem_eq_getD wLoWs t.toNat (by omega) 0#64
-        have hwhEq : wHiWs[t.toNat]'(by omega) = wHiWs.getD t.toNat 0#64 :=
-          getElem_eq_getD wHiWs t.toNat (by omega) 0#64
+        have hwlEq : wLoWs[t.toNat]'(hwLoL.symm ▸ htLt) = wLoWs.getD t.toNat 0#64 :=
+          getElem_eq_getD wLoWs t.toNat (hwLoL.symm ▸ htLt) 0#64
+        have hwhEq : wHiWs[t.toNat]'(hwHiL.symm ▸ htLt) = wHiWs.getD t.toNat 0#64 :=
+          getElem_eq_getD wHiWs t.toNat (hwHiL.symm ▸ htLt) 0#64
         obtain ⟨_, hvlF, hb00Lo⟩ := hp00Lo hp00LoF
         obtain ⟨_, _, hb00Hi⟩ := hp00Hi hp00HiF
         obtain ⟨_, hvhF, hb01Lo⟩ := hp01Lo hp01LoF
@@ -338,14 +391,7 @@ private theorem apply_tap_mul_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hlt := (fcmpLeaf_eq_rat_lt hp01LoF hp00LoF).mp (by assumption)
                   exact ⟨hp01LoF, by grind, Rat.le_refl⟩
               · tactic =>
-                  have hge : f64ValRat p00Lo ≤ f64ValRat p01Lo := by
-                    by_cases hle : f64ValRat p00Lo ≤ f64ValRat p01Lo
-                    · exact hle
-                    · exfalso
-                      have ht := (fcmpLeaf_eq_rat_lt hp01LoF hp00LoF).mpr (by grind)
-                      have hf : fcmpLeaf .lt .d p01Lo p00Lo = false := by assumption
-                      rw [hf] at ht; cases ht
-                  exact ⟨hp00LoF, Rat.le_refl, hge⟩)
+                  exact ⟨hp00LoF, Rat.le_refl, fcmp_lt_false_ge hp01LoF hp00LoF (by assumption)⟩)
         refine wp_join_same (ts := [f64])
           (fun (m2, ()) => f64IsFinite m2 = true ∧
             f64ValRat m2 ≤ f64ValRat p00Lo ∧ f64ValRat m2 ≤ f64ValRat p01Lo ∧
@@ -358,14 +404,7 @@ private theorem apply_tap_mul_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hlt := (fcmpLeaf_eq_rat_lt hp10LoF hm1F).mp (by assumption)
                   exact ⟨hp10LoF, by grind, by grind, Rat.le_refl⟩
               · tactic =>
-                  have hge : f64ValRat m1 ≤ f64ValRat p10Lo := by
-                    by_cases hle : f64ValRat m1 ≤ f64ValRat p10Lo
-                    · exact hle
-                    · exfalso
-                      have ht := (fcmpLeaf_eq_rat_lt hp10LoF hm1F).mpr (by grind)
-                      have hf : fcmpLeaf .lt .d p10Lo m1 = false := by assumption
-                      rw [hf] at ht; cases ht
-                  exact ⟨hm1F, hm10, hm11, hge⟩)
+                  exact ⟨hm1F, hm10, hm11, fcmp_lt_false_ge hp10LoF hm1F (by assumption)⟩)
         refine wp_join_same (ts := [f64])
           (fun (pLo, ()) => f64IsFinite pLo = true ∧
             f64ValRat pLo ≤ f64ValRat p00Lo ∧ f64ValRat pLo ≤ f64ValRat p01Lo ∧
@@ -378,14 +417,7 @@ private theorem apply_tap_mul_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hlt := (fcmpLeaf_eq_rat_lt hp11LoF hm2F).mp (by assumption)
                   exact ⟨hp11LoF, by grind, by grind, by grind, Rat.le_refl⟩
               · tactic =>
-                  have hge : f64ValRat m2 ≤ f64ValRat p11Lo := by
-                    by_cases hle : f64ValRat m2 ≤ f64ValRat p11Lo
-                    · exact hle
-                    · exfalso
-                      have ht := (fcmpLeaf_eq_rat_lt hp11LoF hm2F).mpr (by grind)
-                      have hf : fcmpLeaf .lt .d p11Lo m2 = false := by assumption
-                      rw [hf] at ht; cases ht
-                  exact ⟨hm2F, hm20, hm21, hm22, hge⟩)
+                  exact ⟨hm2F, hm20, hm21, hm22, fcmp_lt_false_ge hp11LoF hm2F (by assumption)⟩)
         refine wp_join_same (ts := [f64])
           (fun (M1, ()) => f64IsFinite M1 = true ∧
             f64ValRat p00Hi ≤ f64ValRat M1 ∧ f64ValRat p01Hi ≤ f64ValRat M1)
@@ -397,14 +429,7 @@ private theorem apply_tap_mul_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hgt := (fcmpLeaf_eq_rat_gt hp01HiF hp00HiF).mp (by assumption)
                   exact ⟨hp01HiF, by grind, Rat.le_refl⟩
               · tactic =>
-                  have hle : f64ValRat p01Hi ≤ f64ValRat p00Hi := by
-                    by_cases h : f64ValRat p01Hi ≤ f64ValRat p00Hi
-                    · exact h
-                    · exfalso
-                      have ht := (fcmpLeaf_eq_rat_gt hp01HiF hp00HiF).mpr (by grind)
-                      have hf : fcmpLeaf .gt .d p01Hi p00Hi = false := by assumption
-                      rw [hf] at ht; cases ht
-                  exact ⟨hp00HiF, Rat.le_refl, hle⟩)
+                  exact ⟨hp00HiF, Rat.le_refl, fcmp_gt_false_le hp01HiF hp00HiF (by assumption)⟩)
         refine wp_join_same (ts := [f64])
           (fun (M2, ()) => f64IsFinite M2 = true ∧
             f64ValRat p00Hi ≤ f64ValRat M2 ∧ f64ValRat p01Hi ≤ f64ValRat M2 ∧
@@ -417,14 +442,7 @@ private theorem apply_tap_mul_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hgt := (fcmpLeaf_eq_rat_gt hp10HiF hM1F).mp (by assumption)
                   exact ⟨hp10HiF, by grind, by grind, Rat.le_refl⟩
               · tactic =>
-                  have hle : f64ValRat p10Hi ≤ f64ValRat M1 := by
-                    by_cases h : f64ValRat p10Hi ≤ f64ValRat M1
-                    · exact h
-                    · exfalso
-                      have ht := (fcmpLeaf_eq_rat_gt hp10HiF hM1F).mpr (by grind)
-                      have hf : fcmpLeaf .gt .d p10Hi M1 = false := by assumption
-                      rw [hf] at ht; cases ht
-                  exact ⟨hM1F, hM10, hM11, hle⟩)
+                  exact ⟨hM1F, hM10, hM11, fcmp_gt_false_le hp10HiF hM1F (by assumption)⟩)
         refine wp_join_same (ts := [f64])
           (fun (pHi, ()) => f64IsFinite pHi = true ∧
             f64ValRat p00Hi ≤ f64ValRat pHi ∧ f64ValRat p01Hi ≤ f64ValRat pHi ∧
@@ -456,14 +474,7 @@ private theorem apply_tap_mul_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hgt := (fcmpLeaf_eq_rat_gt hp11HiF hM2F).mp (by assumption)
                   exact ⟨hp11HiF, by grind, by grind, by grind, Rat.le_refl⟩
               · tactic =>
-                  have hle : f64ValRat p11Hi ≤ f64ValRat M2 := by
-                    by_cases h : f64ValRat p11Hi ≤ f64ValRat M2
-                    · exact h
-                    · exfalso
-                      have ht := (fcmpLeaf_eq_rat_gt hp11HiF hM2F).mpr (by grind)
-                      have hf : fcmpLeaf .gt .d p11Hi M2 = false := by assumption
-                      rw [hf] at ht; cases ht
-                  exact ⟨hM2F, hM20, hM21, hM22, hle⟩)
+                  exact ⟨hM2F, hM20, hM21, hM22, fcmp_gt_false_le hp11HiF hM2F (by assumption)⟩)
     all_goals tactic => exact hFalse
 
 private theorem apply_post_inner_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
@@ -511,15 +522,7 @@ private theorem apply_post_inner_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               · tactic =>
                   have hgt := (fcmpLeaf_eq_rat_gt he1F he2F).mp (by assumption)
                   exact ⟨he1F, Rat.le_refl, by grind⟩
-              · tactic =>
-                  have hle : f64ValRat e1 ≤ f64ValRat e2 := by
-                    by_cases h : f64ValRat e1 ≤ f64ValRat e2
-                    · exact h
-                    · exfalso
-                      have ht := (fcmpLeaf_eq_rat_gt he1F he2F).mpr (by grind)
-                      have hf : fcmpLeaf .gt .d e1 e2 = false := by assumption
-                      rw [hf] at ht; cases ht
-                  exact ⟨he2F, hle, Rat.le_refl⟩)
+              · tactic => exact ⟨he2F, fcmp_gt_false_le he1F he2F (by assumption), Rat.le_refl⟩)
         refine wp_join_same (ts := [f64])
           (fun (ei, ()) => f64IsFinite ei = true ∧
             f64ValRat e1 ≤ f64ValRat ei ∧ f64ValRat e2 ≤ f64ValRat ei ∧ 0 ≤ f64ValRat ei)
@@ -530,15 +533,7 @@ private theorem apply_post_inner_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               · tactic =>
                   have hlt := (fcmpLeaf_lt_zero_iff hei0F).mp (by assumption)
                   refine ⟨f64IsFinite_zero, ?_, ?_, ?_⟩ <;> rw [f64ValRat_zero'] <;> grind
-              · tactic =>
-                  have hge : 0 ≤ f64ValRat ei0 := by
-                    by_cases h : 0 ≤ f64ValRat ei0
-                    · exact h
-                    · exfalso
-                      have ht := (fcmpLeaf_lt_zero_iff hei0F).mpr (by grind)
-                      have hf : fcmpLeaf .lt .d ei0 0#64 = false := by assumption
-                      rw [hf] at ht; cases ht
-                  exact ⟨hei0F, hei01, hei02, hge⟩)
+              · tactic => exact ⟨hei0F, hei01, hei02, fcmp_lt_zero_false_ge hei0F (by assumption)⟩)
         obtain ⟨habs, _⟩ := apply_entry_err_bound hLo hHi he1Bd he2Bd hei1 hei2
         sym =>
           fsteps_nogrp
@@ -569,14 +564,8 @@ private theorem apply_post_inner_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       have hgt := (fcmpLeaf_eq_rat_gt heiF hmaxF).mp (by assumption)
                       exact ⟨heiF, by grind, by grind, Rat.le_refl⟩
                   · tactic =>
-                      have hle : f64ValRat ei ≤ f64ValRat maxErrHi := by
-                        by_cases h : f64ValRat ei ≤ f64ValRat maxErrHi
-                        · exact h
-                        · exfalso
-                          have ht := (fcmpLeaf_eq_rat_gt heiF hmaxF).mpr (by grind)
-                          have hf : fcmpLeaf .gt .d ei maxErrHi = false := by assumption
-                          rw [hf] at ht; cases ht
-                      exact ⟨hmaxF, hmaxNN, Rat.le_refl, hle⟩)
+                      exact ⟨hmaxF, hmaxNN, Rat.le_refl,
+                        fcmp_gt_false_le heiF hmaxF (by assumption)⟩)
     all_goals tactic => exact hFalse yOutCur ml hyOutL hm
 
 private theorem apply_tap_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
@@ -618,9 +607,16 @@ private theorem apply_tap_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   let yVec : RVec nBit.toNat := fun k => f64ValRat (yInWs.getD k.val 0#64)
   let idxBNat : Nat :=
     if neg then i.toNat + 9 - mBit.toNat - t.toNat else i.toNat + mBit.toNat + t.toNat + 7
-  have hidxBLt : idxBNat < 2 ^ 60 := by
-    unfold bwenMaxDim at hnM
-    cases neg <;> simp only [idxBNat, ↓reduceIte, Bool.false_eq_true] <;> omega
+  have hiM : i.toNat < bwenMaxDim := Nat.lt_of_lt_of_le hiLt hnM
+  have hidxBLt53 : idxBNat < 2 ^ 53 := by
+    cases neg
+    · simp only [idxBNat, Bool.false_eq_true, ↓reduceIte]
+      exact Nat.lt_of_lt_of_le
+        (Nat.add_lt_add_right (Nat.add_lt_add (Nat.add_lt_add_of_lt_of_le hiM hmLe) htLt) 7)
+        (by decide)
+    · simp only [idxBNat, ↓reduceIte]
+      exact Nat.lt_of_le_of_lt (Nat.le_trans (Nat.sub_le _ _) (Nat.sub_le _ _))
+        (Nat.lt_of_lt_of_le (Nat.add_lt_add_right hiM 9) (by decide))
   unfold applyTapBodySub
   refine wp_join_same (ts := [i64])
     (fun (idxB, ()) => idxB.toNat = idxBNat)
@@ -631,23 +627,28 @@ private theorem apply_tap_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         · tactic =>
             have hnt : neg = true := by assumption
             subst hnt; dsimp only [idxBNat]; simp only [↓reduceIte]
-            unfold bwenMaxDim at hnM
-            have h9 : (i + (9 : BitVec 64)).toNat = i.toNat + 9 := by
-              rw [BitVec.toNat_add, show (9 : BitVec 64).toNat = 9 from rfl,
-                Nat.mod_eq_of_lt (by omega)]
+            have h9 : (i + (9 : BitVec 64)).toNat = i.toNat + 9 :=
+              Index64.bv64_add_toNat (Nat.lt_of_lt_of_le (Nat.add_lt_add_right hiM 9) (by decide))
+            have hmLe9 : mBit.toNat ≤ i.toNat + 9 :=
+              Nat.le_trans hmLe (Nat.le_trans (by decide) (Nat.le_add_left 9 i.toNat))
             have hm9 : (i + (9 : BitVec 64) - mBit).toNat = i.toNat + 9 - mBit.toNat := by
-              rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, h9]; omega), h9]
-            rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hm9]; omega), hm9]
+              rw [Index64.bv64_sub_toNat (h9.symm ▸ hmLe9), h9]
+            have htLe : t.toNat ≤ i.toNat + 9 - mBit.toNat :=
+              Nat.le_sub_of_add_le (Nat.le_trans (Nat.add_le_add (Nat.le_of_lt htLt) hmLe)
+                (Nat.le_trans (by decide) (Nat.le_add_left 9 i.toNat)))
+            rw [Index64.bv64_sub_toNat (hm9.symm ▸ htLe), hm9]
         · tactic =>
             have hnf : neg = false := by assumption
             subst hnf; dsimp only [idxBNat]; simp only [Bool.false_eq_true, ↓reduceIte]
-            unfold bwenMaxDim at hnM
-            have h1 : (i + mBit).toNat = i.toNat + mBit.toNat := by
-              rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+            have h1 : (i + mBit).toNat = i.toNat + mBit.toNat :=
+              Index64.bv64_add_toNat
+                (Nat.lt_of_lt_of_le (Nat.add_lt_add_of_lt_of_le hiM hmLe) (by decide))
             have h2 : (i + mBit + t).toNat = i.toNat + mBit.toNat + t.toNat := by
-              rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
-            rw [BitVec.toNat_add, h2, show (7 : BitVec 64).toNat = 7 from rfl,
-              Nat.mod_eq_of_lt (by omega)])
+              rw [Index64.bv64_add_toNat (h1.symm ▸ Nat.lt_of_lt_of_le
+                (Nat.add_lt_add (Nat.add_lt_add_of_lt_of_le hiM hmLe) htLt) (by decide)), h1]
+            rw [Index64.bv64_add_toNat (h2.symm ▸ Nat.lt_of_lt_of_le
+              (Nat.add_lt_add_right (Nat.add_lt_add (Nat.add_lt_add_of_lt_of_le hiM hmLe) htLt) 7)
+              (by decide)), h2]; rfl)
   let vEx : Rat := evalTapR mode yVec ⟨i.toNat, hiLt⟩ ((idxBNat : Int) - 8)
   refine wp_join_same (ts := [f64, f64])
     (fun (vl, vh, ()) =>
@@ -656,9 +657,15 @@ private theorem apply_tap_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (fun _ (vl, vh, ()) ⟨hvLo, hvHi⟩ => by
       obtain ⟨hwLoF, hwHiF, hwLoB, hwHiB⟩ := hwEncl ⟨t.toNat, htLt⟩
       exact apply_tap_mul_wp hAddLo hAddHi hMulLo hMulHi htLt hwLoL hwHiL
-        (sep_cast hm (by fperm)) haccLoF haccHiF haccLo haccHi hwLoF hwHiF hwLoB hwHiB
+        (fperm% hm) haccLoF haccHiF haccLo haccHi hwLoF hwHiF hwLoB hwHiB
         hvLo hvHi hFalse hNext)
     (fun vJs hvJ => by
+      have hy0Lt : 0 < yInWs.length := hyInL.symm ▸ Nat.lt_of_lt_of_le (by decide) hn2
+      have hy1Lt : 1 < yInWs.length := hyInL.symm ▸ Nat.lt_of_lt_of_le (by decide) hn2
+      have hyn1Lt : nBit.toNat - 1 < yInWs.length :=
+        hyInL.symm ▸ Nat.sub_lt (Nat.lt_of_lt_of_le (by decide) hn2) (by decide)
+      have hyn2Lt : nBit.toNat - 2 < yInWs.length :=
+        hyInL.symm ▸ Nat.sub_lt (Nat.lt_of_lt_of_le (by decide) hn2) (by decide)
       refine wp_join_same (ts := [])
         (fun () => idxBNat < 8 ∨ nBit.toNat + 8 ≤ idxBNat)
         (fun _ () hOob => by
@@ -688,16 +695,15 @@ private theorem apply_tap_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                               have hlt8 : idxBNat < 8 := by
                                 have : idxB.toNat < (8 : BitVec 64).toNat := by assumption
                                 rwa [hidxBEq] at this
-                              have hget := getElem_eq_getD yInWs 0 (by omega) 0#64
+                              have hget := getElem_eq_getD yInWs 0 hy0Lt 0#64
                               have hev := evalTapR_idxB_clamp_lo yVec ⟨i.toNat, hiLt⟩ hlt8
                               dsimp only [vEx]; rw [hev, hget]
                               exact ⟨fun _ => Rat.le_refl, fun _ => Rat.le_refl⟩
                           · tactic =>
-                              have hgeN8 : nBit.toNat + 8 ≤ idxBNat := by
-                                have hnot : ¬(idxB.toNat < (8 : BitVec 64).toNat) := by assumption
-                                rw [hidxBEq, show (8 : BitVec 64).toNat = 8 from rfl] at hnot
-                                rcases hOob with h | h <;> omega
-                              have hget := getElem_eq_getD yInWs (nBit.toNat - 1) (by omega) 0#64
+                              have hnot : ¬(idxBNat < 8) :=
+                                hidxBEq ▸ (by assumption : ¬(idxB.toNat < (8 : BitVec 64).toNat))
+                              have hgeN8 : nBit.toNat + 8 ≤ idxBNat := hOob.resolve_left hnot
+                              have hget := getElem_eq_getD yInWs (nBit.toNat - 1) hyn1Lt 0#64
                               have hev := evalTapR_idxB_clamp_hi yVec ⟨i.toNat, hiLt⟩ hgeN8
                               dsimp only [vEx]; rw [hev, hget]
                               exact ⟨fun _ => Rat.le_refl, fun _ => Rat.le_refl⟩)
@@ -733,17 +739,17 @@ private theorem apply_tap_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             fsteps_nogrp; fcall hSubHi; rename_i vh hvh
                             fsteps_nogrp
                             tactic =>
-                              have hlt8 : idxBNat < 8 := by
-                                have : idxB.toNat < (8 : BitVec 64).toNat := by assumption
-                                rwa [hidxBEq, show (8 : BitVec 64).toNat = 8 from rfl] at this
+                              have hlt8 : idxBNat < 8 :=
+                                hidxBEq ▸ (by assumption : idxB.toNat < (8 : BitVec 64).toNat)
                               have hdVal : f64ValRat (packFloat .d
                                   (Float.Model.UnpackedFloat.ofInt .binary64
                                     ((8 - idxB.toNat : Nat) : Int))) =
                                   ((8 - idxBNat : Nat) : Rat) := by
                                 rw [hidxBEq]
-                                exact (uitofp64_exact_lt_2_53 (8 - idxBNat) (by omega)).2
-                              have hg0 := getElem_eq_getD yInWs 0 (by omega) 0#64
-                              have hg1 := getElem_eq_getD yInWs 1 (by omega) 0#64
+                                exact (uitofp64_exact_lt_2_53 (8 - idxBNat)
+                                  (Nat.lt_of_le_of_lt (Nat.sub_le 8 _) (by decide))).2
+                              have hg0 := getElem_eq_getD yInWs 0 hy0Lt 0#64
+                              have hg1 := getElem_eq_getD yInWs 1 hy1Lt 0#64
                               have hev := evalTapR_idxB_extrap_lo hn2 yVec ⟨i.toNat, hiLt⟩ hlt8
                               have hdNN : (0 : Rat) ≤ ((8 - idxBNat : Nat) : Rat) := by
                                 exact_mod_cast Nat.zero_le _
@@ -772,22 +778,20 @@ private theorem apply_tap_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             fsteps_nogrp; fcall hAddHi; rename_i vh hvh
                             fsteps_nogrp
                             tactic =>
-                              have hgeN8 : nBit.toNat + 8 ≤ idxBNat := by
-                                have hnot : ¬(idxB.toNat < (8 : BitVec 64).toNat) := by assumption
-                                rw [hidxBEq, show (8 : BitVec 64).toNat = 8 from rfl] at hnot
-                                rcases hOob with h | h <;> omega
-                              have hdLt53 : idxBNat - nBit.toNat - 7 < 2 ^ 53 := by
-                                unfold bwenMaxDim at hnM
-                                cases neg <;>
-                                  simp only [idxBNat, ↓reduceIte, Bool.false_eq_true] <;> omega
+                              have hnot : ¬(idxBNat < 8) :=
+                                hidxBEq ▸ (by assumption : ¬(idxB.toNat < (8 : BitVec 64).toNat))
+                              have hgeN8 : nBit.toNat + 8 ≤ idxBNat := hOob.resolve_left hnot
+                              have hdLt53 : idxBNat - nBit.toNat - 7 < 2 ^ 53 :=
+                                Nat.lt_of_le_of_lt (Nat.le_trans (Nat.sub_le _ _) (Nat.sub_le _ _))
+                                  hidxBLt53
                               have hdVal : f64ValRat (packFloat .d
                                   (Float.Model.UnpackedFloat.ofInt .binary64
                                     ((idxB.toNat - nBit.toNat - 7 : Nat) : Int))) =
                                   ((idxBNat - nBit.toNat - 7 : Nat) : Rat) := by
                                 rw [hidxBEq]
                                 exact (uitofp64_exact_lt_2_53 (idxBNat - nBit.toNat - 7) hdLt53).2
-                              have hg1 := getElem_eq_getD yInWs (nBit.toNat - 1) (by omega) 0#64
-                              have hg2 := getElem_eq_getD yInWs (nBit.toNat - 2) (by omega) 0#64
+                              have hg1 := getElem_eq_getD yInWs (nBit.toNat - 1) hyn1Lt 0#64
+                              have hg2 := getElem_eq_getD yInWs (nBit.toNat - 2) hyn2Lt 0#64
                               have hev := evalTapR_idxB_extrap_hi hn2 yVec ⟨i.toNat, hiLt⟩ hgeN8
                               have hdNN : (0 : Rat) ≤ ((idxBNat - nBit.toNat - 7 : Nat) : Rat) := by
                                 exact_mod_cast Nat.zero_le _
@@ -812,44 +816,29 @@ private theorem apply_tap_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             fsteps_nogrp
             · -- in-bounds: 8 <= idxB < n + 8
               tactic =>
-                have hge8 : 8 ≤ idxBNat := by
-                  have hge : (8 : BitVec 64).toNat ≤ idxB.toNat := by assumption
-                  rw [hidxBEq, show (8 : BitVec 64).toNat = 8 from rfl] at hge; exact hge
-                have hltN8 : idxBNat < nBit.toNat + 8 := by
-                  have hlt : idxB.toNat < nBit.toNat + 8 := by assumption
-                  rwa [← hidxBEq]
-                have hget : yInWs[idxB.toNat - 8]'(by omega) =
-                    yInWs.getD (idxBNat - 8) 0#64 := by
-                  rw [getElem_eq_getD yInWs _ (by omega) 0#64, hidxBEq]
+                have hge8 : 8 ≤ idxBNat :=
+                  hidxBEq ▸ (by assumption : (8 : BitVec 64).toNat ≤ idxB.toNat)
+                have hltN8 : idxBNat < nBit.toNat + 8 :=
+                  hidxBEq ▸ (by assumption : idxB.toNat < nBit.toNat + 8)
+                have hltW : idxB.toNat - 8 < yInWs.length :=
+                  hyInL.symm ▸ hidxBEq.symm ▸ sub8_lt hge8 hltN8
+                have hget : yInWs[idxB.toNat - 8]'hltW = yInWs.getD (idxBNat - 8) 0#64 := by
+                  rw [getElem_eq_getD yInWs _ hltW 0#64, hidxBEq]
                 have hev := evalTapR_idxB_in hn2 mode yVec ⟨i.toNat, hiLt⟩ hge8 hltN8
                 dsimp only [vEx]; rw [hev, hget]
                 exact ⟨fun _ => Rat.le_refl, fun _ => Rat.le_refl⟩
-            · -- oob branch 1
-              tactic =>
-                first
-                | (have hge : (nBit.toNat + 8) % 2 ^ 64 ≤ idxB.toNat := by assumption
-                   unfold bwenMaxDim at hnM
-                   rw [Nat.mod_eq_of_lt (by omega), hidxBEq] at hge; exact Or.inr hge)
-                | (have hnotLt : ¬(idxB.toNat < nBit.toNat + 8) := by assumption
-                   rw [hidxBEq] at hnotLt; exact Or.inr (by omega))
-                | (have hnotGe : ¬((8 : BitVec 64).toNat ≤ idxB.toNat) := by assumption
-                   rw [hidxBEq, show (8 : BitVec 64).toNat = 8 from rfl] at hnotGe
-                   exact Or.inl (by omega))
-                | (have hlt : idxB.toNat < (8 : BitVec 64).toNat := by assumption
-                   rw [hidxBEq, show (8 : BitVec 64).toNat = 8 from rfl] at hlt; exact Or.inl hlt)
-            · -- oob branch 2
-              tactic =>
-                first
-                | (have hge : (nBit.toNat + 8) % 2 ^ 64 ≤ idxB.toNat := by assumption
-                   unfold bwenMaxDim at hnM
-                   rw [Nat.mod_eq_of_lt (by omega), hidxBEq] at hge; exact Or.inr hge)
-                | (have hnotLt : ¬(idxB.toNat < nBit.toNat + 8) := by assumption
-                   rw [hidxBEq] at hnotLt; exact Or.inr (by omega))
-                | (have hnotGe : ¬((8 : BitVec 64).toNat ≤ idxB.toNat) := by assumption
-                   rw [hidxBEq, show (8 : BitVec 64).toNat = 8 from rfl] at hnotGe
-                   exact Or.inl (by omega))
-                | (have hlt : idxB.toNat < (8 : BitVec 64).toNat := by assumption
-                   rw [hidxBEq, show (8 : BitVec 64).toNat = 8 from rfl] at hlt; exact Or.inl hlt)))
+            all_goals tactic =>
+              first
+              | (have hge : (nBit.toNat + 8) % 2 ^ 64 ≤ idxB.toNat := by assumption
+                 rw [Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.add_le_add_right hnM 8) (by decide)),
+                   hidxBEq] at hge
+                 exact Or.inr hge)
+              | (have hnotLt : ¬(idxB.toNat < nBit.toNat + 8) := by assumption
+                 exact Or.inr (Nat.le_of_not_lt (hidxBEq ▸ hnotLt)))
+              | (have hnotGe : ¬((8 : BitVec 64).toNat ≤ idxB.toNat) := by assumption
+                 exact Or.inl (Nat.lt_of_not_le (hidxBEq ▸ hnotGe)))
+              | (have hlt : idxB.toNat < (8 : BitVec 64).toNat := by assumption
+                 exact Or.inl (hidxBEq ▸ hlt))))
 
 private theorem apply_outer_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hAddLo : Γ.Has "f64_add_lo" f64AddLoSpec)
@@ -922,7 +911,7 @@ private theorem apply_outer_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           refine ⟨yOutWs, hyOutL, hm, Nat.zero_le _,
             f64IsFinite_zero, by rw [f64ValRat_zero']; exact Rat.le_refl,
             f64IsFinite_zero, by rw [f64ValRat_zero']; exact Rat.le_refl,
-            fun k hk _ => by rw [show (0 : BitVec 64).toNat = 0 from rfl] at hk; omega,
+            fun _ hk _ => absurd (show _ < 0 from hk) (Nat.not_lt_zero _),
             by rw [show (0 : BitVec 64).toNat = 0 from rfl, f64ValRat_zero']; exact Rat.le_refl⟩)
     (fun oJs (err2, maxE, i, ()) mL hinv ih => by
       obtain ⟨yOutCur, hyOutCurL, hmL, hiLe, herr2F, herr2NN, hmaxF, hmaxNN, hprev, hsumLe⟩ := hinv
@@ -944,29 +933,23 @@ private theorem apply_outer_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 oJs (err2', maxE', i + 1#64, ()) m' := by
               intro mid err2' maxE' m' hmidF herr2'F herr2'NN hmaxE'F hmaxE'NN hmeLe hrowE
                 hsumStep hm'
-              have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
-                unfold bwenMaxDim at hnM
-                rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by omega)]
-              refine ih (err2', maxE', i + 1#64, ()) m' (by dsimp only; rw [hi1]; omega)
-                ⟨yOutCur.set i.toNat mid, by simp [hyOutCurL], hm', by rw [hi1]; omega,
+              have hi1 : (i + 1#64).toNat = i.toNat + 1 := bv_add1_max hiLt hnM
+              have hiLen : i.toNat < yOutCur.length := hyOutCurL.symm ▸ hiLt
+              refine ih (err2', maxE', i + 1#64, ()) m'
+                (by dsimp only; rw [hi1]; exact sub_succ_lt hiLt)
+                ⟨yOutCur.set i.toNat mid, by simp [hyOutCurL], hm', hi1.symm ▸ hiLt,
                   herr2'F, herr2'NN, hmaxE'F, hmaxE'NN, ?_, ?_⟩
               · intro k hk hkn
                 rw [hi1] at hk
                 by_cases hki : k = i.toNat
                 · subst hki
-                  rw [← getElem_eq_getD _ _ (by simp [hyOutCurL]; omega),
-                    List.getElem_set_self (by simp [hyOutCurL]; omega)]
+                  rw [Index64.list_getD_set_self yOutCur _ _ _ hiLen]
                   exact ⟨hmidF, hrowE⟩
-                · have hkLt : k < i.toNat := by omega
-                  rw [← getElem_eq_getD _ _ (by simp [hyOutCurL]; omega),
-                    List.getElem_set_ne (by omega) (by simp [hyOutCurL]; omega),
-                    getElem_eq_getD _ _ (by omega)]
-                  obtain ⟨hf, habs⟩ := hprev k hkLt hkn
+                · rw [Index64.list_getD_set_ne yOutCur _ _ (Ne.symm hki)]
+                  obtain ⟨hf, habs⟩ := hprev k (lt_of_lt_succ_ne hk hki) hkn
                   exact ⟨hf, Rat.le_trans habs hmeLe⟩
               · rw [hi1, foldl_range_add_step, dite_eq_left hiLt,
-                  ← getElem_eq_getD _ _ (by simp [hyOutCurL]; omega),
-                  List.getElem_set_self (by simp [hyOutCurL]; omega)]
+                  Index64.list_getD_set_self yOutCur _ _ _ hiLen]
                 have hcong : ∀ m : Nat, m ≤ i.toNat →
                     (List.range m).foldl (fun acc k =>
                       acc + if hk : k < nBit.toNat then
@@ -979,13 +962,11 @@ private theorem apply_outer_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   induction m with
                   | zero => rfl
                   | succ m' ihm =>
-                    rw [foldl_range_add_step, foldl_range_add_step, ihm (by omega)]
+                    rw [foldl_range_add_step, foldl_range_add_step, ihm (Nat.le_of_lt hm)]
                     congr 1
-                    have hlt' : m' < nBit.toNat := by omega
+                    have hlt' : m' < nBit.toNat := Nat.lt_trans hm hiLt
                     rw [dite_eq_left hlt', dite_eq_left hlt',
-                      ← getElem_eq_getD _ _ (by simp [hyOutCurL]; omega),
-                      List.getElem_set_ne (by omega) (by simp [hyOutCurL]; omega),
-                      getElem_eq_getD _ _ (by omega)]
+                      Index64.list_getD_set_ne yOutCur _ _ (Nat.ne_of_gt hm)]
                 rw [hcong i.toNat (Nat.le_refl _)]
                 grind
             refine wp_loop_inv_same (ts := [f64, f64, i64])
@@ -1018,46 +999,41 @@ private theorem apply_outer_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       have htLt : t.toNat < 4 := by assumption
                       exact apply_tap_body_wp hAddLo hAddHi hSubLo hSubHi hMulLo hMulHi
                         hn2 hnM hmLe hiLt htLt hmode hyInL hwLoL hwHiL hyInFin
-                        (sep_cast hmL (by fperm)) haccLoF haccHiF haccLoB haccHiB hwEncl
-                        (hPost false yOutCur e0 e1 mL hyOutCurL hmL (fun h => absurd h (by decide)))
+                        (fperm% hmL) haccLoF haccHiF haccLoB haccHiB hwEncl
+                        (hPost false yOutCur e0 e1 mL hyOutCurL hmL (fun h => nomatch h))
                         (fun accLo' accHi' haLoF haHiF haLoB haHiB => by
-                          have ht1 : (t + 1#64).toNat = t.toNat + 1 := by
-                            rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                              Nat.mod_eq_of_lt (by omega)]
-                          refine ihT (accLo', accHi', t + 1#64, ()) (by dsimp only; rw [ht1]; omega)
-                            ⟨by rw [ht1]; omega, haLoF, haHiF, ?_, ?_⟩
+                          have ht1 : (t + 1#64).toNat = t.toNat + 1 :=
+                            Index64.bv64_add1_toNat
+                              (Nat.lt_trans (Nat.add_lt_add_right htLt 1) (by decide))
+                          refine ihT (accLo', accHi', t + 1#64, ())
+                            (by dsimp only; rw [ht1]; exact sub_succ_lt htLt)
+                            ⟨ht1.symm ▸ htLt, haLoF, haHiF, ?_, ?_⟩
                           · rw [ht1, foldl_range_add_step, dite_eq_left htLt]; exact haLoB
                           · rw [ht1, foldl_range_add_step, dite_eq_left htLt]; exact haHiB)
                   · -- t == 4: post-inner
                     ftactic =>
-                      have ht4 : t.toNat = 4 := by
-                        have hnot : ¬(t.toNat < (4 : BitVec 64).toNat) := by assumption
-                        rw [show (4 : BitVec 64).toNat = 4 from rfl] at hnot
-                        omega
+                      have ht4 : t.toNat = 4 :=
+                        Nat.le_antisymm htLe
+                          (Nat.le_of_not_lt (by assumption : ¬(t.toNat < (4 : BitVec 64).toNat)))
                       rw [ht4, tap_sum4_eq_mirrored mode yInVec ⟨i.toNat, hiLt⟩ sRat neg
                         mBit.toNat fRat hmLe hneg haEq hf0 hf1] at haccLoB haccHiB
                       exact apply_post_inner_wp (oJs := (oJs, ())) (mid := r)
-                        hAddHi hSubHi hMulHi hiLt hyOutCurL
-                        (sep_cast hmL (by fperm))
+                        hAddHi hSubHi hMulHi hiLt hyOutCurL (fperm% hmL)
                         haccLoB haccHiB herr2F herr2NN hmaxF hmaxNN
                         (fun yOut' m' hl' hm' => hPost false yOut' e0 e1 m' hl'
-                          (sep_cast hm' (by fperm)) (fun h => absurd h (by decide)))
+                          (fperm% hm') (fun h => nomatch h))
                         (fun err2' maxE' m' h1 h2 h3 h4 h5 h6 h7 h8 hm' =>
-                          hOuterNext r err2' maxE' m' h1 h2 h3 h4 h5 h6 h7 h8
-                            (sep_cast hm' (by fperm))))
+                          hOuterNext r err2' maxE' m' h1 h2 h3 h4 h5 h6 h7 h8 (fperm% hm')))
         · -- i == n: write err_pair[0..1] and return true
           fsteps
           tactic =>
-            have hiN : i.toNat = nBit.toNat := by
-              have hnot : ¬(i.toNat < nBit.toNat) := by assumption
-              omega
-            refine hPost true yOutCur err2 maxE _ hyOutCurL (sep_cast (by assumption) (by fperm)) ?_
+            have hiN : i.toNat = nBit.toNat :=
+              Nat.le_antisymm hiLe (Nat.le_of_not_lt (by assumption))
+            refine hPost true yOutCur err2 maxE _ hyOutCurL (by fperm) ?_
             intro _
-            refine ⟨fun k => (hprev k.val (by omega) k.isLt).1, herr2F, herr2NN, hmaxF, hmaxNN, ?_,
-              fun k => (hprev k.val (by omega) k.isLt).2⟩
-            rw [normSq_vecSub_eq_foldl]
-            rw [hiN] at hsumLe
-            exact hsumLe)
+            refine ⟨fun k => (hprev k.val (hiN.symm ▸ k.isLt) k.isLt).1, herr2F, herr2NN, hmaxF,
+              hmaxNN, ?_, fun k => (hprev k.val (hiN.symm ▸ k.isLt) k.isLt).2⟩
+            rw [normSq_vecSub_eq_foldl]; rw [hiN] at hsumLe; exact hsumLe)
 
 /-! ## 4. Main Theorem: `bwen_shf_apply_vec_wp` (`<= std3`) -/
 
@@ -1200,7 +1176,7 @@ private theorem apply_nonzero_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       array64 yOutPtr yOutWs ⋆ cell64 errPtr (errWs.getD 0 0#64) ⋆
                         cell64 (errPtr + 8#64) (errWs.getD 1 0#64) ⋆
                         array64 yInPtr yInWs ⋆ R,
-                      sep_cast hm (by fperm), by simp [herrL], by simp [herrL],
+                      fperm% hm, by simp [herrL], by simp [herrL],
                       fun ok wLo' wHi' m' hwLo'L hwHi'L hm' hWOk => by
                         cases ok with
                         | false =>
@@ -1209,10 +1185,8 @@ private theorem apply_nonzero_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             tactic =>
                               refine hPost false yOutWs
                                 ([errWs.getD 0 0#64, errWs.getD 1 0#64] ++ wLo' ++ wHi') m'
-                                hyOutL (by simp [hwLo'L, hwHi'L]) ?_
-                                (fun h => absurd h (by decide))
-                              rw [← array64_err10_join errPtr _ _ hwLo'L hwHi'L]
-                              exact sep_cast hm' (by fperm)
+                                hyOutL (by simp [hwLo'L, hwHi'L]) ?_ (fun h => nomatch h)
+                              rw [← array64_err10_join errPtr _ _ hwLo'L hwHi'L]; exact fperm% hm'
                         | true =>
                           obtain ⟨_, _, _, mode', hmode', hwEncl⟩ := hWOk rfl
                           have hmeq : mode' = mode := by
@@ -1223,13 +1197,12 @@ private theorem apply_nonzero_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             ftactic =>
                               exact apply_outer_wp hAddLo hAddHi hSubLo hSubHi hMulLo hMulHi
                                 hn2 hnM hmLe hmode hnegEq haDecomp hf0 hf1
-                                hyInL hyOutL hwLo'L hwHi'L hyInFin hwEncl
-                                (sep_cast hm' (by fperm))
+                                hyInL hyOutL hwLo'L hwHi'L hyInFin hwEncl (fperm% hm')
                                 (fun ok' yOut' e0' e1' m'' hyO'L hm'' hOOk => by
                                   refine hPost ok' yOut' ([e0', e1'] ++ wLo' ++ wHi') m''
                                     hyO'L (by simp [hwLo'L, hwHi'L]) ?_ ?_
                                   · rw [← array64_err10_join errPtr e0' e1' hwLo'L hwHi'L]
-                                    exact sep_cast hm'' (by fperm)
+                                    exact fperm% hm''
                                   · intro hok'T
                                     obtain ⟨hyOF, he0F, he0NN, he1F, he1NN, hnsq, hlinf⟩ :=
                                       hOOk hok'T
@@ -1349,7 +1322,7 @@ public theorem bwen_shf_apply_vec_wp {Γ : Env}
   by_cases hbad : yInPtr = 0#64 ∨ yOutPtr = 0#64 ∨ errPtr = 0#64 ∨
       nBit.toNat < 2 ∨ bwenMaxDim < nBit.toNat ∨ 1 < modeBit.toNat
   · have hQ := hEarly hbad
-    unfold Func.wp bwen_shf_apply_vec_body
+    dsimp only [Func.wp, bwen_shf_apply_vec_body]
     sym =>
       fsteps_nogrp
       all_goals tactic =>
@@ -1361,39 +1334,33 @@ public theorem bwen_shf_apply_vec_wp {Γ : Env}
            have h4 : ¬(nBit.toNat < (2 : BitVec 64).toNat) := by assumption
            have h5 : ¬((1048576 : BitVec 64).toNat < nBit.toNat) := by assumption
            have h6 : ¬((1 : BitVec 64).toNat < modeBit.toNat) := by assumption
-           rw [show (2 : BitVec 64).toNat = 2 from rfl] at h4
-           rw [show (1048576 : BitVec 64).toNat = 1048576 from rfl] at h5
-           rw [show (1 : BitVec 64).toNat = 1 from rfl] at h6
-           rcases hbad with rfl | rfl | rfl | h | h | h
-           · exact absurd rfl h1
-           · exact absurd rfl h2
-           · exact absurd rfl h3
-           · omega
-           · unfold bwenMaxDim at h; omega
-           · omega)
+           exfalso; rcases hbad with rfl | rfl | rfl | h | h | h
+           · exact h1 rfl
+           · exact h2 rfl
+           · exact h3 rfl
+           · exact h4 h
+           · exact h5 h
+           · exact h6 h)
   · have hyInNe : yInPtr ≠ 0#64 := fun h => hbad (Or.inl h)
     have hyOutNe : yOutPtr ≠ 0#64 := fun h => hbad (Or.inr (Or.inl h))
     have herrNe : errPtr ≠ 0#64 := fun h => hbad (Or.inr (Or.inr (Or.inl h)))
-    have hn2 : 2 ≤ nBit.toNat := by
-      by_cases h : 2 ≤ nBit.toNat; · exact h
-      · exfalso; exact hbad (Or.inr (Or.inr (Or.inr (Or.inl (by omega)))))
-    have hnM : nBit.toNat ≤ bwenMaxDim := by
-      by_cases h : nBit.toNat ≤ bwenMaxDim; · exact h
-      · exfalso; exact hbad (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (by omega))))))
-    have hmodeLe : modeBit.toNat ≤ 1 := by
-      by_cases h : modeBit.toNat ≤ 1; · exact h
-      · exfalso; exact hbad (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (by omega))))))
-    obtain ⟨mode, hmode⟩ : ∃ mode : ShiftMode, decodeShiftMode modeBit.toNat = some mode := by
-      have h01 : modeBit.toNat = 0 ∨ modeBit.toNat = 1 := by omega
-      rcases h01 with h0 | h1
-      · exact ⟨.linearClamp, by rw [h0]; rfl⟩
-      · exact ⟨.catmullLinExtrap, by rw [h1]; rfl⟩
+    have hn2 : 2 ≤ nBit.toNat :=
+      Nat.le_of_not_lt fun h => hbad (Or.inr (Or.inr (Or.inr (Or.inl h))))
+    have hnM : nBit.toNat ≤ bwenMaxDim :=
+      Nat.le_of_not_lt fun h => hbad (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h)))))
+    have hmodeLe : modeBit.toNat ≤ 1 :=
+      Nat.le_of_not_lt fun h => hbad (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr h)))))
+    obtain ⟨mode, hmode⟩ : ∃ mode : ShiftMode, decodeShiftMode modeBit.toNat = some mode :=
+      match hm : modeBit.toNat with
+      | 0 => ⟨.linearClamp, rfl⟩
+      | 1 => ⟨.catmullLinExtrap, rfl⟩
+      | _ + 2 => absurd (Nat.le_of_succ_le_succ (hm ▸ hmodeLe)) (Nat.not_succ_le_zero _)
     obtain ⟨yInWs, yOutWs, errWs, R, hm, hyInL, hyOutL, herrL, hPost⟩ :=
       hMain hyInNe hyOutNe herrNe hn2 hnM hmodeLe
-    have hFalse0 : Q (false, ()) m := hPost false yOutWs errWs m hyOutL herrL hm
-      (fun h => absurd h (by decide))
+    have hFalse0 : Q (false, ()) m :=
+      hPost false yOutWs errWs m hyOutL herrL hm (fun h => nomatch h)
     have hnM' : nBit.toNat ≤ 1048576 := hnM
-    unfold Func.wp bwen_shf_apply_vec_body
+    dsimp only [Func.wp, bwen_shf_apply_vec_body]
     sym =>
       fsteps_nogrp
       · -- all 8 entry guards passed: enter chk < n finiteness loop
@@ -1410,44 +1377,37 @@ public theorem bwen_shf_apply_vec_wp {Γ : Env}
               sym =>
                 fsteps_nogrp
                 tactic =>
-                  exact ⟨Nat.zero_le _, fun k hk => by
-                    rw [show (0 : BitVec 64).toNat = 0 from rfl] at hk; omega⟩)
+                  exact ⟨Nat.zero_le _,
+                    fun _ hk => absurd (show _ < 0 from hk) (Nat.not_lt_zero _)⟩)
             (fun cJs (chk, ()) ⟨hchkLe, hchkPrev⟩ ihC => by
               sym =>
                 fsteps_nogrp
                 · -- chk < n: measure decrease
                   tactic =>
                     have hlt : chk.toNat < nBit.toNat := by assumption
-                    have hc1 : (chk + (1 : BitVec 64)).toNat = chk.toNat + 1 := by
-                      unfold bwenMaxDim at hnM
-                      rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                        Nat.mod_eq_of_lt (by omega)]
-                    rw [hc1]; omega
+                    have hc1 : (chk + (1 : BitVec 64)).toNat = chk.toNat + 1 := bv_add1_max hlt hnM
+                    rw [hc1]; exact sub_succ_lt hlt
                 · -- chk < n: invariant preserved at chk + 1
                   tactic =>
                     have hlt : chk.toNat < nBit.toNat := by assumption
-                    have hget := getElem_eq_getD yInWs chk.toNat (by omega) 0#64
+                    have hget := getElem_eq_getD yInWs chk.toNat (hyInL.symm ▸ hlt) 0#64
                     have hfin : f64IsFinite (yInWs.getD chk.toNat 0#64) = true := by
                       rw [← hget]; exact (f64IsFinite_iff_expMask _).mpr (by assumption)
-                    have hc1 : (chk + (1 : BitVec 64)).toNat = chk.toNat + 1 := by
-                      unfold bwenMaxDim at hnM
-                      rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                        Nat.mod_eq_of_lt (by omega)]
-                    refine ⟨by rw [hc1]; omega, ?_⟩
-                    intro k hk; rw [hc1] at hk
+                    have hc1 : (chk + (1 : BitVec 64)).toNat = chk.toNat + 1 := bv_add1_max hlt hnM
+                    refine ⟨hc1.symm ▸ hlt, fun k hk => ?_⟩
+                    rw [hc1] at hk
                     by_cases hkeq : k = chk.toNat
                     · subst hkeq; exact hfin
-                    · exact hchkPrev k (by omega)
+                    · exact hchkPrev k (lt_of_lt_succ_ne hk hkeq)
                 · -- chk < n and y_in[chk] non-finite -> false
                   tactic => exact hFalse0
                 · -- chk == n, delta == 0.0 fast path
                   ftactic =>
-                    have hchkN : chk.toNat = nBit.toNat := by
-                      have hnot : ¬(chk.toNat < nBit.toNat) := by assumption
-                      omega
+                    have hchkN : chk.toNat = nBit.toNat :=
+                      Nat.le_antisymm hchkLe (Nat.le_of_not_lt (by assumption))
                     have hyInFin : ∀ k : Fin nBit.toNat,
                         f64IsFinite (yInWs.getD k.val 0#64) = true :=
-                      fun k => hchkPrev k.val (by omega)
+                      fun k => hchkPrev k.val (hchkN.symm ▸ k.isLt)
                     have hdel0 : f64ValRat deltaBit = 0 := by
                       have h1 := (fcmpLeaf_eq_rat_eq hdelF f64IsFinite_zero).mp (by assumption)
                       rwa [f64ValRat_zero] at h1
@@ -1465,61 +1425,52 @@ public theorem bwen_shf_apply_vec_wp {Γ : Env}
                           fsteps_nogrp
                           tactic =>
                             exact ⟨yOutWs, hyOutL, hm, Nat.zero_le _,
-                              fun j hj => by
-                                rw [show (0 : BitVec 64).toNat = 0 from rfl] at hj; omega⟩)
+                              fun _ hj => absurd (show _ < 0 from hj) (Nat.not_lt_zero _)⟩)
                       (fun kJs (k, ()) mL ⟨yOutCur, hyOCL, hmL, hkLe, hkPrev⟩ ihK => by
                         sym =>
                           fsteps_nogrp
                           · -- k < n: measure decrease
                             tactic =>
                               have hkLt : k.toNat < nBit.toNat := by assumption
-                              have hk1 : (k + (1 : BitVec 64)).toNat = k.toNat + 1 := by
-                                unfold bwenMaxDim at hnM
-                                rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                                  Nat.mod_eq_of_lt (by omega)]
-                              rw [hk1]; omega
+                              have hk1 : (k + (1 : BitVec 64)).toNat = k.toNat + 1 :=
+                                bv_add1_max hkLt hnM
+                              rw [hk1]; exact sub_succ_lt hkLt
                           · -- k < n: invariant preserved at k + 1
                             tactic =>
                               have hkLt : k.toNat < nBit.toNat := by assumption
-                              have hk1 : (k + (1 : BitVec 64)).toNat = k.toNat + 1 := by
-                                unfold bwenMaxDim at hnM
-                                rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                                  Nat.mod_eq_of_lt (by omega)]
-                              refine ⟨yOutCur.set k.toNat (yInWs[k.toNat]'(by omega)),
-                                by simp [hyOCL], (by framecalc), by rw [hk1]; omega, ?_⟩
-                              intro j hj; rw [hk1] at hj
+                              have hk1 : (k + (1 : BitVec 64)).toNat = k.toNat + 1 :=
+                                bv_add1_max hkLt hnM
+                              have hkIn : k.toNat < yInWs.length := hyInL.symm ▸ hkLt
+                              have hkOut : k.toNat < yOutCur.length := hyOCL.symm ▸ hkLt
+                              refine ⟨yOutCur.set k.toNat (yInWs[k.toNat]'hkIn),
+                                by simp [hyOCL], (by framecalc), hk1.symm ▸ hkLt, fun j hj => ?_⟩
+                              rw [hk1] at hj
                               by_cases hjk : j = k.toNat
                               · subst hjk
-                                rw [← getElem_eq_getD _ _ (by simp [hyOCL]; omega),
-                                  List.getElem_set_self (by simp [hyOCL]; omega),
-                                  getElem_eq_getD _ _ (by omega)]
-                              · rw [← getElem_eq_getD _ _ (by simp [hyOCL]; omega),
-                                  List.getElem_set_ne (by omega) (by simp [hyOCL]; omega),
-                                  getElem_eq_getD _ _ (by omega)]
-                                exact hkPrev j (by omega)
+                                rw [Index64.list_getD_set_self yOutCur _ _ _ hkOut,
+                                  getElem_eq_getD _ _ hkIn]
+                              · rw [Index64.list_getD_set_ne yOutCur _ _ (Ne.symm hjk)]
+                                exact hkPrev j (lt_of_lt_succ_ne hj hjk)
                           · -- k == n: write err_pair[0] = 0, err_pair[1] = 0, return true
                             tactic =>
-                              have hkN : k.toNat = nBit.toNat := by
-                                have hnot : ¬(k.toNat < nBit.toNat) := by assumption
-                                omega
+                              have hkN : k.toNat = nBit.toNat :=
+                                Nat.le_antisymm hkLe (Nat.le_of_not_lt (by assumption))
                               let errOut := (errWs.set 0 0#64).set 1 0#64
                               have herrOutL : errOut.length = 10 := by
                                 dsimp only [errOut]; simp [herrL]
                               have he0 : errOut.getD 0 0#64 = 0#64 := by
                                 dsimp only [errOut]
-                                rw [← getElem_eq_getD _ 0 (by simp [herrL]),
-                                  List.getElem_set_ne (by omega) (by simp [herrL]),
-                                  List.getElem_set_self (by simp [herrL])]
+                                rw [Index64.list_getD_set_ne _ _ _ (by decide),
+                                  Index64.list_getD_set_self _ _ _ _ (by rw [herrL]; decide)]
                               have he1 : errOut.getD 1 0#64 = 0#64 := by
                                 dsimp only [errOut]
-                                rw [← getElem_eq_getD _ 1 (by simp [herrL]),
-                                  List.getElem_set_self (by simp [herrL])]
+                                rw [Index64.list_getD_set_self _ _ _ _ (by simp [herrL])]
                               refine hPost true yOutCur errOut _ hyOCL herrOutL ?_ ?_
                               · dsimp only [errOut]; framecalc
                               · intro _
                                 have hyEq : ∀ j : Fin nBit.toNat,
                                     yOutCur.getD j.val 0#64 = yInWs.getD j.val 0#64 :=
-                                  fun j => hkPrev j.val (by omega)
+                                  fun j => hkPrev j.val (hkN.symm ▸ j.isLt)
                                 refine ⟨hdelF, hdelBd, mode, hmode,
                                   fun j => ⟨hyInFin j, by rw [hyEq j]; exact hyInFin j⟩,
                                   by rw [he0]; exact f64IsFinite_zero,
@@ -1550,12 +1501,11 @@ public theorem bwen_shf_apply_vec_wp {Γ : Env}
                                   unfold Rat.abs; split <;> grind)
                 · -- chk == n, delta != 0.0: delegate to apply_nonzero_wp
                   ftactic =>
-                    have hchkN : chk.toNat = nBit.toNat := by
-                      have hnot : ¬(chk.toNat < nBit.toNat) := by assumption
-                      omega
+                    have hchkN : chk.toNat = nBit.toNat :=
+                      Nat.le_antisymm hchkLe (Nat.le_of_not_lt (by assumption))
                     have hyInFin : ∀ k : Fin nBit.toNat,
                         f64IsFinite (yInWs.getD k.val 0#64) = true :=
-                      fun k => hchkPrev k.val (by omega)
+                      fun k => hchkPrev k.val (hchkN.symm ▸ k.isLt)
                     exact apply_nonzero_wp hAddLo hAddHi hSubLo hSubHi hMulLo hMulHi hWts
                       hn2 hnM hmode hdelF hdelBd hyInL hyOutL herrL hyInFin hm hPost)
       all_goals tactic => exact hFalse0

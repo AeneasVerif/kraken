@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Spec.Convex.BwenConvergence
 public import LeanQbe.T.Examples.NumOpt.Interval.Float64ModelBridge3
+import Init.Data.Rat.Lemmas
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!

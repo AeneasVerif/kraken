@@ -471,18 +471,26 @@ theorem fpSub_eq_int_mod {a b : Nat} (ha : a < p256) (hb : b < p256) :
   unfold fpSub
   rw [Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]
   by_cases hle : b ≤ a
-  · have h1 : a + (p256 - b) = (a - b) + p256 := by omega
-    rw [h1, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
-    have h2 : (a : Int) - (b : Int) = ((a - b : Nat) : Int) := by omega
-    rw [h2, Int.emod_eq_of_lt (by omega) (by omega)]
-  · have h1 : a + (p256 - b) < p256 := by omega
+  · have h1 : a + (p256 - b) = (a - b) + p256 := by
+      rw [← Nat.add_sub_assoc (Nat.le_of_lt hb), Nat.add_comm a p256,
+        Nat.add_sub_assoc hle, Nat.add_comm]
+    have hlt : a - b < p256 := Nat.lt_of_le_of_lt (Nat.sub_le a b) ha
+    rw [h1, Nat.add_mod_right, Nat.mod_eq_of_lt hlt]
+    have h2 : (a : Int) - (b : Int) = ((a - b : Nat) : Int) := (Int.ofNat_sub hle).symm
+    rw [h2, Int.emod_eq_of_lt (Int.natCast_nonneg _) (Int.ofNat_lt.mpr hlt)]
+  · have hab : a < b := Nat.lt_of_not_le hle
+    have h1 : a + (p256 - b) < p256 :=
+      Nat.lt_of_lt_of_le (Nat.add_lt_add_right hab (p256 - b))
+        (by rw [Nat.add_sub_of_le (Nat.le_of_lt hb)]; exact Nat.le_refl _)
     rw [Nat.mod_eq_of_lt h1]
     have h2 : ((a : Int) - (b : Int)) % (p256 : Int) =
         (((a : Int) - (b : Int)) + (p256 : Int)) % (p256 : Int) := by
       rw [Int.add_emod_right]
     rw [h2]
-    have h3 : (a : Int) - (b : Int) + (p256 : Int) = ((a + (p256 - b) : Nat) : Int) := by omega
-    rw [h3, Int.emod_eq_of_lt (by omega) (by omega)]
+    have h3 : (a : Int) - (b : Int) + (p256 : Int) = ((a + (p256 - b) : Nat) : Int) := by
+      rw [Int.sub_eq_add_neg, Int.add_assoc, Int.add_comm (-(b : Int)), ← Int.sub_eq_add_neg,
+        ← Int.ofNat_sub (Nat.le_of_lt hb), ← Int.natCast_add]
+    rw [h3, Int.emod_eq_of_lt (Int.natCast_nonneg _) (Int.ofNat_lt.mpr h1)]
 
 theorem fpOpp_eq_of_lt {a : Nat} (ha : a < p256) :
     fpOpp a = (p256 - a) % p256 := by
@@ -524,7 +532,8 @@ theorem fpOpp_int_cast (a : Nat) :
 
 private theorem nat_eq_of_int_mod_eq {x y : Nat} (hx : x < p256) (hy : y < p256)
     (h : (x : Int) % (p256 : Int) = (y : Int) % (p256 : Int)) : x = y := by
-  rw [Int.emod_eq_of_lt (by omega) (by omega), Int.emod_eq_of_lt (by omega) (by omega)] at h
+  rw [Int.emod_eq_of_lt (Int.natCast_nonneg _) (Int.ofNat_lt.mpr hx),
+    Int.emod_eq_of_lt (Int.natCast_nonneg _) (Int.ofNat_lt.mpr hy)] at h
   exact Int.ofNat.inj h
 
 /-! ### Montgomery Ring Isomorphism Theorems -/
@@ -945,10 +954,264 @@ private theorem cong_zero_iff (a b : Int) : Cong a b ↔ Cong (a - b) 0 := by
   constructor
   · intro h; rw [Int.sub_emod, h, Int.sub_self]
   · intro h
-    have h1 : a = (a - b) + b := by omega
+    have h1 : a = (a - b) + b := (Int.sub_add_cancel a b).symm
     rw [h1, Int.add_emod, h, Int.zero_emod, Int.zero_add, Int.emod_emod]
 
 private theorem a256_cong : Cong (a256 : Int) (-3 : Int) := by unfold Cong; decide
+
+end
+
+section ZPolyKit
+private local instance : Std.Associative (α := Int) (· + ·) := ⟨Int.add_assoc⟩
+private local instance : Std.Commutative (α := Int) (· + ·) := ⟨Int.add_comm⟩
+private local instance : Std.Associative (α := Int) (· * ·) := ⟨Int.mul_assoc⟩
+private local instance : Std.Commutative (α := Int) (· * ·) := ⟨Int.mul_comm⟩
+
+private inductive IExpr where
+  | v (i : Nat) | c (k : Int) | add (a b : IExpr) | sub (a b : IExpr)
+  | neg (a : IExpr) | mul (a b : IExpr)
+
+private local instance : Add IExpr := ⟨IExpr.add⟩
+private local instance : Sub IExpr := ⟨IExpr.sub⟩
+private local instance : Neg IExpr := ⟨IExpr.neg⟩
+private local instance : Mul IExpr := ⟨IExpr.mul⟩
+private local instance {k : Nat} : OfNat IExpr k := ⟨IExpr.c (k : Int)⟩
+
+private def ieEval (env : Nat → Int) : IExpr → Int
+  | .v i => env i
+  | .c k => k
+  | .add a b => ieEval env a + ieEval env b
+  | .sub a b => ieEval env a - ieEval env b
+  | .neg a => -ieEval env a
+  | .mul a b => ieEval env a * ieEval env b
+
+private def mEval (env : Nat → Int) : List Nat → Int
+  | [] => 1
+  | i :: is => env i * mEval env is
+
+private def mInsert (x : Nat) : List Nat → List Nat
+  | [] => [x]
+  | y :: ys => if Nat.ble x y then x :: y :: ys else y :: mInsert x ys
+
+private theorem mEval_mInsert (env : Nat → Int) (x : Nat) (b : List Nat) :
+    mEval env (mInsert x b) = env x * mEval env b := by
+  induction b with
+  | nil => rfl
+  | cons y ys ih =>
+    unfold mInsert
+    cases Nat.ble x y with
+    | true => rfl
+    | false =>
+      change env y * mEval env (mInsert x ys) = env x * (env y * mEval env ys)
+      rw [ih]; ac_rfl
+
+private def mMul (a b : List Nat) : List Nat :=
+  a.foldl (fun acc x => mInsert x acc) b
+
+private theorem mEval_mMul (env : Nat → Int) (a b : List Nat) :
+    mEval env (mMul a b) = mEval env a * mEval env b := by
+  unfold mMul
+  induction a generalizing b with
+  | nil => change mEval env b = 1 * mEval env b; rw [Int.one_mul]
+  | cons x xs ih =>
+    change mEval env (xs.foldl _ (mInsert x b)) = (env x * mEval env xs) * mEval env b
+    rw [ih, mEval_mInsert]; ac_rfl
+
+private def mCmp : List Nat → List Nat → Ordering
+  | [], [] => .eq
+  | [], _ :: _ => .lt
+  | _ :: _, [] => .gt
+  | x :: xs, y :: ys =>
+    if Nat.ble x y then
+      if Nat.ble y x then mCmp xs ys else .lt
+    else .gt
+
+private abbrev ZPoly := List (List Nat × Int)
+
+private def pEval (env : Nat → Int) : ZPoly → Int
+  | [] => 0
+  | (m, c) :: ts => c * mEval env m + pEval env ts
+
+private def pInsert (m : List Nat) (c : Int) : ZPoly → ZPoly
+  | [] => if c == 0 then [] else [(m, c)]
+  | (m', c') :: ts =>
+    if c == 0 then (m', c') :: ts
+    else match mCmp m m' with
+    | .lt => (m, c) :: (m', c') :: ts
+    | .gt => (m', c') :: pInsert m c ts
+    | .eq => if c + c' == 0 then ts else (m', c + c') :: ts
+
+private theorem mCmp_eq : ∀ {a b : List Nat}, mCmp a b = .eq → a = b
+  | [], [], _ => rfl
+  | x :: xs, y :: ys, h => by
+    unfold mCmp at h
+    cases h1 : Nat.ble x y with
+    | false => rw [h1] at h; cases h
+    | true =>
+      rw [h1] at h
+      cases h2 : Nat.ble y x with
+      | false => rw [h2] at h; cases h
+      | true =>
+        rw [h2] at h
+        have hxy : x = y := Nat.le_antisymm (Nat.le_of_ble_eq_true h1) (Nat.le_of_ble_eq_true h2)
+        rw [hxy, mCmp_eq h]
+
+private theorem pEval_pInsert (env : Nat → Int) (m : List Nat) (c : Int) (p : ZPoly) :
+    pEval env (pInsert m c p) = c * mEval env m + pEval env p := by
+  induction p with
+  | nil =>
+    unfold pInsert
+    cases hc : (c == 0) with
+    | true =>
+      rw [beq_iff_eq.mp hc]; change (0 : Int) = 0 * mEval env m + 0
+      rw [Int.zero_mul, Int.add_zero]
+    | false => rfl
+  | cons hd ts ih =>
+    rcases hd with ⟨m', c'⟩
+    unfold pInsert
+    cases hc : (c == 0) with
+    | true =>
+      rw [beq_iff_eq.mp hc]; change pEval env ((m', c') :: ts) = 0 * mEval env m + _
+      rw [Int.zero_mul, Int.zero_add]
+    | false =>
+      cases ho : mCmp m m' with
+      | lt => rfl
+      | gt =>
+        change c' * mEval env m' + pEval env (pInsert m c ts) =
+          c * mEval env m + (c' * mEval env m' + pEval env ts)
+        rw [ih]; ac_rfl
+      | eq =>
+        have hm := mCmp_eq ho; subst hm
+        cases hcc : (c + c' == 0) with
+        | true =>
+          have hz : c + c' = 0 := beq_iff_eq.mp hcc
+          change pEval env ts = c * mEval env m + (c' * mEval env m + pEval env ts)
+          rw [← Int.add_assoc, ← Int.add_mul, hz, Int.zero_mul, Int.zero_add]
+        | false =>
+          change (c + c') * mEval env m + pEval env ts =
+            c * mEval env m + (c' * mEval env m + pEval env ts)
+          rw [Int.add_mul, Int.add_assoc]
+
+private def pAdd (p q : ZPoly) : ZPoly :=
+  p.foldl (fun acc t => pInsert t.1 t.2 acc) q
+
+private theorem pEval_pAdd (env : Nat → Int) (p q : ZPoly) :
+    pEval env (pAdd p q) = pEval env p + pEval env q := by
+  unfold pAdd
+  induction p generalizing q with
+  | nil => change pEval env q = 0 + pEval env q; rw [Int.zero_add]
+  | cons t ts ih =>
+    rcases t with ⟨m, c⟩
+    change pEval env (ts.foldl _ (pInsert m c q)) = (c * mEval env m + pEval env ts) + pEval env q
+    rw [ih (pInsert m c q), pEval_pInsert]; ac_rfl
+
+private def pNeg : ZPoly → ZPoly
+  | [] => []
+  | (m, c) :: ts => (m, -c) :: pNeg ts
+
+private theorem pEval_pNeg (env : Nat → Int) (p : ZPoly) :
+    pEval env (pNeg p) = -pEval env p := by
+  induction p with
+  | nil => rfl
+  | cons t ts ih =>
+    rcases t with ⟨m, c⟩
+    change (-c) * mEval env m + pEval env (pNeg ts) = -(c * mEval env m + pEval env ts)
+    rw [ih, Int.neg_mul, Int.neg_add]
+
+private def pScale (m : List Nat) (c : Int) (q : ZPoly) (acc : ZPoly) : ZPoly :=
+  q.foldl (fun a t => pInsert (mMul m t.1) (c * t.2) a) acc
+
+private theorem pEval_pScale (env : Nat → Int) (m : List Nat) (c : Int) (q acc : ZPoly) :
+    pEval env (pScale m c q acc) = c * mEval env m * pEval env q + pEval env acc := by
+  unfold pScale
+  induction q generalizing acc with
+  | nil =>
+      change pEval env acc = c * mEval env m * 0 + pEval env acc
+      rw [Int.mul_zero, Int.zero_add]
+  | cons t ts ih =>
+    rcases t with ⟨m2, c2⟩
+    change pEval env (ts.foldl _ (pInsert (mMul m m2) (c * c2) acc)) =
+      c * mEval env m * (c2 * mEval env m2 + pEval env ts) + pEval env acc
+    rw [ih, pEval_pInsert, mEval_mMul, Int.mul_add]; ac_rfl
+
+private def pMul (p q : ZPoly) : ZPoly :=
+  p.foldl (fun acc t => pScale t.1 t.2 q acc) []
+
+private theorem pEval_pMul (env : Nat → Int) (p q : ZPoly) :
+    pEval env (pMul p q) = pEval env p * pEval env q := by
+  unfold pMul
+  have h : ∀ acc, pEval env (p.foldl (fun a t => pScale t.1 t.2 q a) acc) =
+      pEval env p * pEval env q + pEval env acc := by
+    induction p with
+    | nil => intro acc; change pEval env acc = 0 * pEval env q + pEval env acc
+             rw [Int.zero_mul, Int.zero_add]
+    | cons t ts ih =>
+      intro acc; rcases t with ⟨m, c⟩
+      change pEval env (ts.foldl _ (pScale m c q acc)) =
+        (c * mEval env m + pEval env ts) * pEval env q + pEval env acc
+      rw [ih, pEval_pScale, Int.add_mul]; ac_rfl
+  rw [h []]; change pEval env p * pEval env q + 0 = _; rw [Int.add_zero]
+
+private def pNorm : IExpr → ZPoly
+  | .v i => [([i], 1)]
+  | .c k => if k == 0 then [] else [([], k)]
+  | .add a b => pAdd (pNorm a) (pNorm b)
+  | .sub a b => pAdd (pNorm a) (pNeg (pNorm b))
+  | .neg a => pNeg (pNorm a)
+  | .mul a b => pMul (pNorm a) (pNorm b)
+
+private theorem pEval_pNorm (env : Nat → Int) (e : IExpr) :
+    pEval env (pNorm e) = ieEval env e := by
+  induction e with
+  | v i =>
+    change 1 * (env i * 1) + 0 = env i
+    rw [Int.one_mul, Int.mul_one, Int.add_zero]
+  | c k =>
+    unfold pNorm
+    cases hk : (k == 0) with
+    | true => exact (beq_iff_eq.mp hk).symm
+    | false => change k * 1 + 0 = k; rw [Int.mul_one, Int.add_zero]
+  | add a b iha ihb => rw [pNorm, pEval_pAdd, iha, ihb]; rfl
+  | sub a b iha ihb => rw [pNorm, pEval_pAdd, pEval_pNeg, iha, ihb, ← Int.sub_eq_add_neg]; rfl
+  | neg a iha => rw [pNorm, pEval_pNeg, iha]; rfl
+  | mul a b iha ihb => rw [pNorm, pEval_pMul, iha, ihb]; rfl
+
+private theorem ie_eq (env : Nat → Int) (e1 e2 : IExpr)
+    (h : (pNorm (e1 - e2)).isEmpty = true) :
+    ieEval env e1 = ieEval env e2 := by
+  have hp : pNorm (e1 - e2) = [] := by
+    cases h0 : pNorm (e1 - e2) with
+    | nil => rfl
+    | cons _ _ => rw [h0] at h; cases h
+  have h1 : ieEval env e1 - ieEval env e2 = 0 := by
+    have := pEval_pNorm env (e1 - e2)
+    rw [hp] at this; exact this.symm
+  rw [← Int.sub_add_cancel (ieEval env e1) (ieEval env e2), h1, Int.zero_add]
+
+private theorem int_add2 (x : Int) : x + x = 2 * x := by
+  rw [show (2 : Int) = 1 + 1 from rfl, Int.add_mul, Int.one_mul]
+private theorem int_add3 (x : Int) : x + x + x = 3 * x := by
+  rw [int_add2, show (3 : Int) = 2 + 1 from rfl, Int.add_mul, Int.one_mul]
+private theorem int_add4 (x : Int) : (x + x) + (x + x) = 4 * x := by
+  rw [int_add2 x, show (4 : Int) = 2 + 2 from rfl, Int.add_mul]
+private theorem int_add8_4 (x : Int) : 4 * x + 4 * x = 8 * x := by
+  rw [show (8 : Int) = 4 + 4 from rfl, Int.add_mul]
+private theorem int_add8 (x : Int) : ((x + x) + (x + x)) + ((x + x) + (x + x)) = 8 * x := by
+  rw [int_add4 x, int_add8_4]
+
+end ZPolyKit
+
+@[expose] public section
+
+private local instance : Std.Associative (α := Int) (· + ·) := ⟨Int.add_assoc⟩
+private local instance : Std.Commutative (α := Int) (· + ·) := ⟨Int.add_comm⟩
+private local instance : Std.Associative (α := Int) (· * ·) := ⟨Int.mul_assoc⟩
+private local instance : Std.Commutative (α := Int) (· * ·) := ⟨Int.mul_comm⟩
+private local instance : Add IExpr := ⟨IExpr.add⟩
+private local instance : Sub IExpr := ⟨IExpr.sub⟩
+private local instance : Neg IExpr := ⟨IExpr.neg⟩
+private local instance : Mul IExpr := ⟨IExpr.mul⟩
+private local instance {k : Nat} : OfNat IExpr k := ⟨IExpr.c (k : Int)⟩
 
 private theorem jacDouble_coords_cong (P : JacPt) :
     let X1 : Int := P.X
@@ -973,14 +1236,14 @@ private theorem jacDouble_coords_cong (P : JacPt) :
   have h5 := cong_fpMul h3 h4
   have ha0 := cong_fpAdd (cong_fpAdd h5 h5) h5
   have ha : Cong _ (3 * (((P.X : Int) - P.Z * P.Z) * (P.X + P.Z * P.Z))) :=
-    cong_trans ha0 (cong_of_eq (by omega))
+    cong_trans ha0 (cong_of_eq (int_add3 _))
   have hb2 := cong_fpAdd h2 h2
   have hb4 := cong_fpAdd hb2 hb2
   have hb4' : Cong _ (4 * ((P.X : Int) * (P.Y * P.Y))) :=
-    cong_trans hb4 (cong_of_eq (by omega))
+    cong_trans hb4 (cong_of_eq (int_add4 _))
   have hb8 := cong_fpAdd hb4' hb4'
   have hb8' : Cong _ (8 * ((P.X : Int) * (P.Y * P.Y))) :=
-    cong_trans hb8 (cong_of_eq (by omega))
+    cong_trans hb8 (cong_of_eq (int_add8_4 _))
   have hX3 := cong_fpSub (cong_fpSqr ha) hb8'
   have hZ3 := cong_fpSub (cong_fpSub (cong_fpSqr (cong_fpAdd (cong_refl (P.Y : Int))
     (cong_refl (P.Z : Int)))) h1) h0
@@ -989,7 +1252,7 @@ private theorem jacDouble_coords_cong (P : JacPt) :
   have hg8 := cong_fpAdd hg4 hg4
   have hg16 := cong_fpAdd hg8 hg8
   have hg8' : Cong _ (8 * (((P.Y : Int) * P.Y) * (P.Y * P.Y))) :=
-    cong_trans hg16 (cong_of_eq (by omega))
+    cong_trans hg16 (cong_of_eq (int_add8 _))
   have hY3 := cong_fpSub (cong_fpMul ha (cong_fpSub hb4' hX3)) hg8'
   exact ⟨hX3, hY3, hZ3⟩
 
@@ -1037,7 +1300,8 @@ theorem jacDouble_inf {P : JacPt} (hZ : P.Z % p256 = 0) : (jacDouble P).Z = 0 :=
       (((P.Y : Int) + 0) * (P.Y + 0) - P.Y * P.Y - 0 * 0) :=
     cong_sub (cong_sub (cong_mul (cong_add (cong_refl _) hZi) (cong_add (cong_refl _) hZi))
       (cong_refl _)) (cong_mul hZi hZi)
-  exact cong_trans hZ3 (cong_trans h1 (cong_of_eq (by grind)))
+  exact cong_trans hZ3 (cong_trans h1 (cong_of_eq (by
+    rw [Int.add_zero, Int.sub_self, Int.mul_zero, Int.sub_zero]; rfl)))
 
 theorem jacDouble_two_torsion {P : JacPt} (hY : P.Y % p256 = 0) : (jacDouble P).Z = 0 := by
   refine nat_eq_of_int_mod_eq (fpSub_lt _ _) p256_pos ?_
@@ -1047,7 +1311,8 @@ theorem jacDouble_two_torsion {P : JacPt} (hY : P.Y % p256 = 0) : (jacDouble P).
       ((0 + (P.Z : Int)) * (0 + P.Z) - 0 * 0 - P.Z * P.Z) :=
     cong_sub (cong_sub (cong_mul (cong_add hYi (cong_refl _)) (cong_add hYi (cong_refl _)))
       (cong_mul hYi hYi)) (cong_refl _)
-  exact cong_trans hZ3 (cong_trans h1 (cong_of_eq (by grind)))
+  exact cong_trans hZ3 (cong_trans h1 (cong_of_eq (by
+    rw [Int.zero_add, Int.mul_zero, Int.sub_zero, Int.sub_self]; rfl)))
 
 theorem jacAdd_left_inf {P Q : JacPt} (hP : P.Z % p256 = 0) (hQ : Q.canonical) :
     jacAdd P Q = Q := by
@@ -1105,7 +1370,10 @@ theorem jacAdd_neg_inf {P : JacPt} (hZ : P.Z % p256 ≠ 0)
       rw [hR.2] at hRcong
       have hneg := cong_neg hRcong
       have h2i : Cong ((2 * P.Y * (P.Z * P.Z * P.Z) : Nat) : Int) 0 :=
-        cong_trans (cong_of_eq (by push_cast; grind)) (cong_symm hneg)
+        cong_trans (cong_of_eq (by
+          push_cast
+          rw [Int.sub_eq_add_neg, Int.neg_add, Int.neg_mul, Int.neg_neg,
+            Int.mul_assoc 2, ← int_add2])) (cong_symm hneg)
       unfold Cong at h2i
       exact h2YZ (by exact_mod_cast h2i)
   · simp [fpMul]
@@ -1121,28 +1389,16 @@ private theorem jacDouble_poly_core (X1 Y2 Z2 b : Int) :
     Y3 * Y3 - (X3 * X3 * X3 - 3 * X3 * (16 * (Y2 * Y2) * (Z2 * Z2)) +
       b * (64 * (Y2 * Y2 * Y2) * (Z2 * Z2 * Z2))) =
       64 * (Y2 * Y2 * Y2) * (Y2 - (X1 * X1 * X1 - 3 * X1 * (Z2 * Z2) + b * (Z2 * Z2 * Z2))) := by
-  dsimp only
-  let A := 3 * ((X1 - Z2) * (X1 + Z2))
-  let B := X1 * Y2
-  let X3 := A * A - 8 * B
-  let Y3 := A * (4 * B - X3) - 8 * (Y2 * Y2)
-  have h1 : Y3 * Y3 - X3 * X3 * X3 =
-      64 * (Y2 * Y2 * Y2 * Y2) + 512 * (B * B * B) - 48 * (A * A) * (B * B) +
-      16 * (A * A * A) * (Y2 * Y2) - 192 * A * B * (Y2 * Y2) := by
-    dsimp only [Y3, X3]; grind
-  have hA : A + 3 * (Z2 * Z2) - 3 * (X1 * X1) = 0 := by dsimp only [A]; grind
-  have hA2 : 8 * (X1 * X1 * X1) - 3 * A * X1 - 6 * X1 * (Z2 * Z2) =
-      3 * X1 * (Z2 * Z2) - X1 * X1 * X1 := by dsimp only [A]; grind
-  have h2 : 512 * (B * B * B) - 48 * (A * A) * (B * B) + 16 * (A * A * A) * (Y2 * Y2) -
-      192 * A * B * (Y2 * Y2) + 3 * X3 * (16 * (Y2 * Y2) * (Z2 * Z2)) =
-      16 * (A * A) * (Y2 * Y2) * (A + 3 * (Z2 * Z2) - 3 * (X1 * X1)) +
-      64 * (Y2 * Y2 * Y2) * (8 * (X1 * X1 * X1) - 3 * A * X1 - 6 * X1 * (Z2 * Z2)) := by
-    dsimp only [X3, B]; grind
-  rw [hA, hA2] at h2
-  change Y3 * Y3 - (X3 * X3 * X3 - 3 * X3 * (16 * (Y2 * Y2) * (Z2 * Z2)) +
-      b * (64 * (Y2 * Y2 * Y2) * (Z2 * Z2 * Z2))) =
-    64 * (Y2 * Y2 * Y2) * (Y2 - (X1 * X1 * X1 - 3 * X1 * (Z2 * Z2) + b * (Z2 * Z2 * Z2)))
-  grind
+  let x1 := IExpr.v 0; let y2 := IExpr.v 1; let z2 := IExpr.v 2; let bv := IExpr.v 3
+  let be := x1 * y2
+  let al := 3 * ((x1 - z2) * (x1 + z2))
+  let x3 := al * al - 8 * be
+  let y3 := al * (4 * be - x3) - 8 * (y2 * y2)
+  exact ie_eq (fun | 0 => X1 | 1 => Y2 | 2 => Z2 | 3 => b | _ => 0)
+    (y3 * y3 - (x3 * x3 * x3 - 3 * x3 * (16 * (y2 * y2) * (z2 * z2)) +
+      bv * (64 * (y2 * y2 * y2) * (z2 * z2 * z2))))
+    (64 * (y2 * y2 * y2) * (y2 - (x1 * x1 * x1 - 3 * x1 * (z2 * z2) + bv * (z2 * z2 * z2))))
+    (by decide +kernel)
 
 /-- Pure `Int` polynomial identity for Jacobian doubling (`dbl-2001-b`). -/
 private theorem jacDouble_poly_int (X1 Y1 Z1 b : Int) :
@@ -1158,16 +1414,21 @@ private theorem jacDouble_poly_int (X1 Y1 Z1 b : Int) :
         (Y1 * Y1 - (X1 * X1 * X1 - 3 * X1 * (Z1 * Z1 * Z1 * Z1) +
           b * (Z1 * Z1 * Z1 * Z1 * Z1 * Z1))) := by
   dsimp only
-  have hZ3 : (Y1 + Z1) * (Y1 + Z1) - Y1 * Y1 - Z1 * Z1 = 2 * Y1 * Z1 := by grind
+  have hZ3 : (Y1 + Z1) * (Y1 + Z1) - Y1 * Y1 - Z1 * Z1 = 2 * Y1 * Z1 := by
+    let y := IExpr.v 0; let z := IExpr.v 1
+    exact ie_eq (fun | 0 => Y1 | 1 => Z1 | _ => 0)
+      ((y + z) * (y + z) - y * y - z * z) (2 * y * z) (by decide +kernel)
   rw [hZ3]
   have hZ3_4 : 2 * Y1 * Z1 * (2 * Y1 * Z1) * (2 * Y1 * Z1) * (2 * Y1 * Z1) =
-      16 * ((Y1 * Y1) * (Y1 * Y1)) * ((Z1 * Z1) * (Z1 * Z1)) := by grind
+      16 * ((Y1 * Y1) * (Y1 * Y1)) * ((Z1 * Z1) * (Z1 * Z1)) := by
+    rw [show (16 : Int) = 2 * 2 * 2 * 2 from rfl]; ac_rfl
   have hZ3_6 : 2 * Y1 * Z1 * (2 * Y1 * Z1) * (2 * Y1 * Z1) * (2 * Y1 * Z1) *
       (2 * Y1 * Z1) * (2 * Y1 * Z1) =
-      64 * ((Y1 * Y1) * (Y1 * Y1) * (Y1 * Y1)) * ((Z1 * Z1) * (Z1 * Z1) * (Z1 * Z1)) := by grind
-  have hY6 : Y1 * Y1 * Y1 * Y1 * Y1 * Y1 = (Y1 * Y1) * (Y1 * Y1) * (Y1 * Y1) := by grind
-  have hZ4 : Z1 * Z1 * Z1 * Z1 = (Z1 * Z1) * (Z1 * Z1) := by grind
-  have hZ6 : Z1 * Z1 * Z1 * Z1 * Z1 * Z1 = (Z1 * Z1) * (Z1 * Z1) * (Z1 * Z1) := by grind
+      64 * ((Y1 * Y1) * (Y1 * Y1) * (Y1 * Y1)) * ((Z1 * Z1) * (Z1 * Z1) * (Z1 * Z1)) := by
+    rw [show (64 : Int) = 2 * 2 * 2 * 2 * 2 * 2 from rfl]; ac_rfl
+  have hY6 : Y1 * Y1 * Y1 * Y1 * Y1 * Y1 = (Y1 * Y1) * (Y1 * Y1) * (Y1 * Y1) := by ac_rfl
+  have hZ4 : Z1 * Z1 * Z1 * Z1 = (Z1 * Z1) * (Z1 * Z1) := by ac_rfl
+  have hZ6 : Z1 * Z1 * Z1 * Z1 * Z1 * Z1 = (Z1 * Z1) * (Z1 * Z1) * (Z1 * Z1) := by ac_rfl
   rw [hZ3_6, hZ3_4, hY6, hZ6, hZ4]
   exact jacDouble_poly_core X1 (Y1 * Y1) (Z1 * Z1) b
 
@@ -1189,81 +1450,84 @@ private theorem jacAdd_poly_int (U1 S1 U2 S2 Z12 b : Int) :
     Ya * Ya - (Xa * Xa * Xa - 3 * Xa * (Za * Za * Za * Za) + b * (Za * Za * Za * Za * Za * Za)) =
       (H3 * H3 + W) * e1 - W * e2 := by
   dsimp only
-  let H := U2 - U1
-  let R := S2 - S1
-  let H2 := H * H
-  let H3 := H * H2
-  let V := U1 * H2
-  let Z4 := Z12 * Z12 * Z12 * Z12
-  let Z6 := Z12 * Z12 * Z12 * Z12 * Z12 * Z12
-  let Q := 3 * V + H3 - R * R
-  let Xa := R * R - H3 - V - V
+  let H := U2 - U1; let R := S2 - S1; let H2 := H * H; let H3 := H * H2
+  let V := U1 * H2; let Q := 3 * V + H3 - R * R; let Xa := R * R - H3 - V - V
   let Ya := R * (V - Xa) - S1 * H3
+  let Z4 := Z12 * Z12 * Z12 * Z12; let Z6 := Z12 * Z12 * Z12 * Z12 * Z12 * Z12
   have hZa4 : (Z12 * H) * (Z12 * H) * (Z12 * H) * (Z12 * H) = H2 * H2 * Z4 := by
-    dsimp only [H2, Z4]; grind
+    dsimp only [H2, Z4]; ac_rfl
   have hZa6 : (Z12 * H) * (Z12 * H) * (Z12 * H) * (Z12 * H) * (Z12 * H) * (Z12 * H) =
       H3 * H3 * Z6 := by
-    dsimp only [H3, H2, Z6]; grind
-  have hU2 : U2 = U1 + H := by dsimp only [H]; grind
-  have hS2 : S2 = S1 + R := by dsimp only [R]; grind
-  have hYa : Ya = R * Q - S1 * H3 := by dsimp only [Ya, Q, Xa]; grind
-  have hdiff :
-      (S1 + R) * (S1 + R) - ((U1 + H) * (U1 + H) * (U1 + H) - 3 * (U1 + H) * Z4 + b * Z6) -
-      (S1 * S1 - (U1 * U1 * U1 - 3 * U1 * Z4 + b * Z6)) =
-      2 * S1 * R + R * R - (3 * U1 * U1 * H + 3 * U1 * H2 + H3 - 3 * H * Z4) := by
-    dsimp only [H2, H3]; grind
-  -- Rewrite in terms of (U1, H, R, S1, Z4, Z6, b) where U2 = U1 + H, S2 = S1 + R:
-  change Ya * Ya - (Xa * Xa * Xa - 3 * Xa * ((Z12 * H) * (Z12 * H) * (Z12 * H) * (Z12 * H)) +
-      b * ((Z12 * H) * (Z12 * H) * (Z12 * H) * (Z12 * H) * (Z12 * H) * (Z12 * H))) =
-    (H3 * H3 + H3 * Q) * (S1 * S1 - (U1 * U1 * U1 - 3 * U1 * Z4 + b * Z6)) -
-    H3 * Q * (S2 * S2 - (U2 * U2 * U2 - 3 * U2 * Z4 + b * Z6))
-  rw [hZa6, hZa4, hU2, hS2, hYa]
-  -- Eliminate S1 and b*Z6 directly:
-  have hcore :
-      (R * Q - S1 * H3) * (R * Q - S1 * H3) - (Xa * Xa * Xa - 3 * Xa * (H2 * H2 * Z4) +
-        b * (H3 * H3 * Z6)) -
+    dsimp only [H3, H2, Z6]; ac_rfl
+  have hU2 : U2 = U1 + H := by dsimp only [H]; rw [Int.add_comm, Int.sub_add_cancel]
+  have hS2 : S2 = S1 + R := by dsimp only [R]; rw [Int.add_comm, Int.sub_add_cancel]
+  have hYa : Ya = R * Q - S1 * H3 := by
+    dsimp only [Ya, Q, Xa]
+    let vr := IExpr.v 0; let vv := IExpr.v 1; let vh := IExpr.v 2; let vs := IExpr.v 3
+    exact ie_eq (fun | 0 => R | 1 => V | 2 => H3 | 3 => S1 | _ => 0)
+      (vr * (vv - (vr * vr - vh - vv - vv)) - vs * vh) (vr * (3 * vv + vh - vr * vr) - vs * vh)
+      (by decide +kernel)
+  have hV3 : V * V * V = H3 * H3 * (U1 * U1 * U1) := by dsimp only [V, H3, H2]; ac_rfl
+  have hZ4c : 3 * Xa * (H2 * H2) - (H3 * H3 + H3 * Q) * (3 * U1) + H3 * Q * (3 * (U1 + H)) = 0 := by
+    dsimp only [Xa, Q, V, H3, H2]
+    let vr := IExpr.v 0; let vu := IExpr.v 1; let vh := IExpr.v 2
+    let h2 := vh * vh; let h3 := vh * h2; let v := vu * h2
+    let q := 3 * v + h3 - vr * vr; let xa := vr * vr - h3 - v - v
+    exact ie_eq (fun | 0 => R | 1 => U1 | 2 => H | _ => 0)
+      (3 * xa * (h2 * h2) - (h3 * h3 + h3 * q) * (3 * vu) + h3 * q * (3 * (vu + vh))) 0
+      (by decide +kernel)
+  have hfac : H3 * ((U1 + H) * (U1 + H) * (U1 + H) - U1 * U1 * U1) =
+      3 * V * V + 3 * V * H3 + H3 * H3 := by
+    dsimp only [V, H3, H2]
+    let vu := IExpr.v 0; let vh := IExpr.v 1
+    let h2 := vh * vh; let h3 := vh * h2; let v := vu * h2
+    exact ie_eq (fun | 0 => U1 | 1 => H | _ => 0)
+      (h3 * ((vu + vh) * (vu + vh) * (vu + vh) - vu * vu * vu))
+      (3 * v * v + 3 * v * h3 + h3 * h3) (by decide +kernel)
+  have hmain : R * R * Q * Q - Xa * Xa * Xa + V * V * V +
+      Q * (H3 * (R * R) - (3 * V * V + 3 * V * H3 + H3 * H3)) = 0 := by
+    dsimp only [Q, Xa]
+    let vr2 := IExpr.v 0; let vv := IExpr.v 1; let vh3 := IExpr.v 2
+    let q := 3 * vv + vh3 - vr2; let xa := vr2 - vh3 - vv - vv
+    exact ie_eq (fun | 0 => R * R | 1 => V | 2 => H3 | _ => 0)
+      (vr2 * q * q - xa * xa * xa + vv * vv * vv +
+        q * (vh3 * vr2 - (3 * vv * vv + 3 * vv * vh3 + vh3 * vh3))) 0 (by decide +kernel)
+  have hL : Ya * Ya - (Xa * Xa * Xa - 3 * Xa * ((Z12 * H) * (Z12 * H) * (Z12 * H) * (Z12 * H)) +
+      b * ((Z12 * H) * (Z12 * H) * (Z12 * H) * (Z12 * H) * (Z12 * H) * (Z12 * H))) -
       ((H3 * H3 + H3 * Q) * (S1 * S1 - (U1 * U1 * U1 - 3 * U1 * Z4 + b * Z6)) -
-        H3 * Q * ((S1 + R) * (S1 + R) - ((U1 + H) * (U1 + H) * (U1 + H) -
-          3 * (U1 + H) * Z4 + b * Z6))) =
-      R * R * Q * Q - Xa * Xa * Xa + 3 * Xa * H2 * H2 * Z4 +
-        (H3 * H3 + H3 * Q) * (U1 * U1 * U1 - 3 * U1 * Z4) +
-        H3 * Q * (R * R - ((U1 + H) * (U1 + H) * (U1 + H) - 3 * (U1 + H) * Z4)) := by
-    grind
-  have hzero :
-      R * R * Q * Q - Xa * Xa * Xa + 3 * Xa * H2 * H2 * Z4 +
-        (H3 * H3 + H3 * Q) * (U1 * U1 * U1 - 3 * U1 * Z4) +
-        H3 * Q * (R * R - ((U1 + H) * (U1 + H) * (U1 + H) - 3 * (U1 + H) * Z4)) = 0 := by
-    have hZ4c : 3 * Xa * H2 * H2 - (H3 * H3 + H3 * Q) * (3 * U1) + H3 * Q * (3 * (U1 + H)) = 0 := by
-      dsimp only [Xa, Q, V, H3, H2]; grind
-    have hrest : R * R * Q * Q - Xa * Xa * Xa + (H3 * H3 + H3 * Q) * (U1 * U1 * U1) +
-        H3 * Q * (R * R - (U1 + H) * (U1 + H) * (U1 + H)) = 0 := by
-      -- Substitute Xa = R^2 - H3 - 2V, Q = 3V + H3 - R^2 = V - Xa!
-      have hQeq : Q = V - Xa := by dsimp only [Q, Xa]; grind
-      have hH3U : (U1 + H) * (U1 + H) * (U1 + H) - U1 * U1 * U1 =
-          3 * U1 * U1 * H + 3 * U1 * H2 + H3 := by dsimp only [H2, H3]; grind
-      have hstep : (H3 * H3 + H3 * Q) * (U1 * U1 * U1) +
-          H3 * Q * (R * R - (U1 + H) * (U1 + H) * (U1 + H)) =
-          V * V * V + H3 * Q * (R * R - 3 * U1 * U1 * H - 3 * U1 * H2 - H3) := by
-        have hV3 : V * V * V = H3 * H3 * (U1 * U1 * U1) := by dsimp only [V, H3, H2]; grind
-        rw [hV3]; grind
-      have hfactor : H3 * (3 * U1 * U1 * H + 3 * U1 * H2 + H3) =
-          3 * V * V + 3 * V * H3 + H3 * H3 := by
-        dsimp only [V, H3, H2]; grind
-      have hmain_gen : ∀ R2 V0 H30 : Int,
-          R2 * (3 * V0 + H30 - R2) * (3 * V0 + H30 - R2) -
-          (R2 - H30 - V0 - V0) * (R2 - H30 - V0 - V0) * (R2 - H30 - V0 - V0) +
-          V0 * V0 * V0 +
-          (3 * V0 + H30 - R2) * (H30 * R2 - (3 * V0 * V0 + 3 * V0 * H30 + H30 * H30)) = 0 := by
-        intros; grind
-      have hmain := hmain_gen (R * R) V H3
-      have hmain' : R * R * Q * Q - Xa * Xa * Xa + V * V * V +
-          Q * (H3 * R * R - (3 * V * V + 3 * V * H3 + H3 * H3)) = 0 := by
-        rw [Int.mul_assoc H3 R R]
-        simpa only [Q, Xa] using hmain
-      rw [← hfactor] at hmain'
-      grind
-    grind
-  grind
+        H3 * Q * (S2 * S2 - (U2 * U2 * U2 - 3 * U2 * Z4 + b * Z6))) = 0 := by
+    rw [hZa6, hZa4, hU2, hS2, hYa]
+    have hbz : b * (H3 * H3 * Z6) = H3 * H3 * (b * Z6) := by ac_rfl
+    rw [hbz]
+    have hstep1 :
+        (R * Q - S1 * H3) * (R * Q - S1 * H3) - (Xa * Xa * Xa - 3 * Xa * (H2 * H2 * Z4) +
+          H3 * H3 * (b * Z6)) -
+        ((H3 * H3 + H3 * Q) * (S1 * S1 - (U1 * U1 * U1 - 3 * U1 * Z4 + b * Z6)) -
+          H3 * Q * ((S1 + R) * (S1 + R) - ((U1 + H) * (U1 + H) * (U1 + H) -
+            3 * (U1 + H) * Z4 + b * Z6))) =
+        (R * R * Q * Q - Xa * Xa * Xa + H3 * H3 * (U1 * U1 * U1) +
+          Q * (H3 * (R * R) - H3 * ((U1 + H) * (U1 + H) * (U1 + H) - U1 * U1 * U1))) +
+        Z4 * (3 * Xa * (H2 * H2) - (H3 * H3 + H3 * Q) * (3 * U1) +
+          H3 * Q * (3 * (U1 + H))) := by
+      let vr := IExpr.v 0; let vq := IExpr.v 1; let vs1 := IExpr.v 2; let vh3 := IExpr.v 3
+      let vxa := IExpr.v 4; let vh22 := IExpr.v 5; let vz4 := IExpr.v 6; let vbz6 := IExpr.v 7
+      let vu1 := IExpr.v 8; let vu13 := IExpr.v 9; let vu23 := IExpr.v 10; let vu2 := IExpr.v 11
+      have h := ie_eq (fun
+          | 0 => R | 1 => Q | 2 => S1 | 3 => H3 | 4 => Xa | 5 => H2 * H2 | 6 => Z4
+          | 7 => b * Z6 | 8 => U1 | 9 => U1 * U1 * U1 | 10 => (U1 + H) * (U1 + H) * (U1 + H)
+          | 11 => U1 + H | _ => 0)
+        ((vr * vq - vs1 * vh3) * (vr * vq - vs1 * vh3) -
+            (vxa * vxa * vxa - 3 * vxa * (vh22 * vz4) + vh3 * vh3 * vbz6) -
+          ((vh3 * vh3 + vh3 * vq) * (vs1 * vs1 - (vu13 - 3 * vu1 * vz4 + vbz6)) -
+            vh3 * vq * ((vs1 + vr) * (vs1 + vr) - (vu23 - 3 * vu2 * vz4 + vbz6))))
+        ((vr * vr * vq * vq - vxa * vxa * vxa + vh3 * vh3 * vu13 +
+            vq * (vh3 * (vr * vr) - vh3 * (vu23 - vu13))) +
+          vz4 * (3 * vxa * vh22 - (vh3 * vh3 + vh3 * vq) * (3 * vu1) +
+            vh3 * vq * (3 * vu2))) (by decide +kernel)
+      exact h
+    rw [hstep1, hZ4c, Int.mul_zero, Int.add_zero, hfac, ← hV3]
+    exact hmain
+  rw [← Int.sub_add_cancel (Ya * Ya - _) _, hL, Int.zero_add]
 
 private theorem curveRhs_cong (P : JacPt) :
     Cong ((fpAdd (fpAdd (fpMul (fpSqr P.X) P.X)
@@ -1278,7 +1542,13 @@ private theorem curveRhs_cong (P : JacPt) :
   have haX := cong_fpMul a256_cong (cong_fpMul (cong_refl (P.X : Int)) hZ4)
   have hbZ := cong_fpMul (cong_refl (b256 : Int)) hZ6
   refine cong_trans (cong_fpAdd (cong_fpAdd hX3 haX) hbZ) (cong_of_eq ?_)
-  grind
+  rw [Int.sub_eq_add_neg]
+  have h1 : (-3 : Int) * ((P.X : Int) * ((P.Z : Int) * P.Z * (P.Z * P.Z))) =
+      -(3 * (P.X : Int) * (P.Z * P.Z * P.Z * P.Z)) := by
+    rw [show (-3 : Int) = -(3 : Int) from rfl, Int.neg_mul]; congr 1; ac_rfl
+  have h2 : (b256 : Int) * ((P.Z : Int) * P.Z * (P.Z * P.Z) * (P.Z * P.Z)) =
+      (b256 : Int) * (P.Z * P.Z * P.Z * P.Z * P.Z * P.Z) := by ac_rfl
+  rw [h1, h2]
 
 private theorem jacOnCurve_iff_cong {P : JacPt} (hc : P.canonical) :
     P.onCurve ↔
@@ -1312,12 +1582,12 @@ private theorem curveEval_cong {X X' Y Y' Z Z' : Int}
   have hZ2 := cong_mul hZ hZ
   have hZ4 := cong_mul hZ2 hZ2
   have hZ4' : Cong (Z * Z * Z * Z) (Z' * Z' * Z' * Z') := by
-    have ha : Z * Z * Z * Z = (Z * Z) * (Z * Z) := by grind
-    have hb : Z' * Z' * Z' * Z' = (Z' * Z') * (Z' * Z') := by grind
+    have ha : Z * Z * Z * Z = (Z * Z) * (Z * Z) := by ac_rfl
+    have hb : Z' * Z' * Z' * Z' = (Z' * Z') * (Z' * Z') := by ac_rfl
     rw [ha, hb]; exact hZ4
   have hZ6' : Cong (Z * Z * Z * Z * Z * Z) (Z' * Z' * Z' * Z' * Z' * Z') := by
-    have ha : Z * Z * Z * Z * Z * Z = (Z * Z * Z * Z) * (Z * Z) := by grind
-    have hb : Z' * Z' * Z' * Z' * Z' * Z' = (Z' * Z' * Z' * Z') * (Z' * Z') := by grind
+    have ha : Z * Z * Z * Z * Z * Z = (Z * Z * Z * Z) * (Z * Z) := by ac_rfl
+    have hb : Z' * Z' * Z' * Z' * Z' * Z' = (Z' * Z' * Z' * Z') * (Z' * Z') := by ac_rfl
     rw [ha, hb]; exact cong_mul hZ4' hZ2
   exact cong_sub (cong_mul hY hY)
     (cong_add (cong_sub (cong_mul (cong_mul hX hX) hX)
@@ -1338,7 +1608,8 @@ theorem jacNeg_onCurve {P : JacPt} (hP : P.onCurve) : (jacNeg P).onCurve := by
       simp [jacNeg, Nat.mod_eq_of_lt hP.1.2.2, Cong]
     have hY : Cong ((jacNeg P).Y : Int) (-(P.Y : Int)) := cong_fpOpp (cong_refl _)
     have hE := curveEval_cong hX hY hZ'
-    have hnegSq : (-(P.Y : Int)) * (-(P.Y : Int)) = (P.Y : Int) * P.Y := by grind
+    have hnegSq : (-(P.Y : Int)) * (-(P.Y : Int)) = (P.Y : Int) * P.Y := by
+      rw [Int.neg_mul, Int.mul_neg, Int.neg_neg]
     rw [hnegSq] at hE
     exact cong_trans hE hEq
 
@@ -1396,7 +1667,12 @@ theorem jacAdd_onCurve {P Q : JacPt} (hP : P.onCurve) (hQ : Q.onCurve) :
               ((P.Y : Int) * P.Y - ((P.X : Int) * P.X * P.X -
                 3 * P.X * (P.Z * P.Z * P.Z * P.Z) +
                 (b256 : Int) * (P.Z * P.Z * P.Z * P.Z * P.Z * P.Z))) := by
-            dsimp only [U1, S1, Z12]; grind
+            dsimp only [U1, S1, Z12]
+            rw [Int.mul_sub, Int.mul_add, Int.mul_sub]; congr 1
+            · ac_rfl
+            · congr 1
+              · congr 1 <;> ac_rfl
+              · ac_rfl
           exact cong_trans (cong_of_eq hid)
             (by simpa [Cong] using cong_mul (cong_refl _) hPe)
         have he2 : Cong (S2 * S2 - (U2 * U2 * U2 - 3 * U2 * (Z12 * Z12 * Z12 * Z12) +
@@ -1407,7 +1683,12 @@ theorem jacAdd_onCurve {P Q : JacPt} (hP : P.onCurve) (hQ : Q.onCurve) :
               ((Q.Y : Int) * Q.Y - ((Q.X : Int) * Q.X * Q.X -
                 3 * Q.X * (Q.Z * Q.Z * Q.Z * Q.Z) +
                 (b256 : Int) * (Q.Z * Q.Z * Q.Z * Q.Z * Q.Z * Q.Z))) := by
-            dsimp only [U2, S2, Z12]; grind
+            dsimp only [U2, S2, Z12]
+            rw [Int.mul_sub, Int.mul_add, Int.mul_sub]; congr 1
+            · ac_rfl
+            · congr 1
+              · congr 1 <;> ac_rfl
+              · ac_rfl
           exact cong_trans (cong_of_eq hid)
             (by simpa [Cong] using cong_mul (cong_refl _) hQe)
         let H := U2 - U1
@@ -1447,24 +1728,41 @@ theorem jacDouble_affine (P : JacPt) (x1 y1 lam : Int)
   have hZ3' : Cong ((jacDouble P).Z : Int) (2 * y1 * Z * Z * Z * Z) := by
     have hsub := cong_sub (cong_sub (cong_mul (cong_add hY1 (cong_refl Z))
       (cong_add hY1 (cong_refl Z))) (cong_mul hY1 hY1)) (cong_refl (Z * Z))
-    exact cong_trans hZ3 (cong_trans hsub (cong_of_eq (by dsimp only [Z]; grind)))
+    exact cong_trans hZ3 (cong_trans hsub (cong_of_eq (by
+      dsimp only [Z]
+      let a := IExpr.v 0; let b := IExpr.v 1
+      have h : (y1 * (P.Z : Int) * P.Z * P.Z + P.Z) * (y1 * P.Z * P.Z * P.Z + P.Z) -
+          y1 * P.Z * P.Z * P.Z * (y1 * P.Z * P.Z * P.Z) - (P.Z : Int) * P.Z =
+          2 * (y1 * P.Z * P.Z * P.Z) * P.Z :=
+        ie_eq (fun | 0 => y1 * (P.Z : Int) * P.Z * P.Z | 1 => (P.Z : Int) | _ => 0)
+          ((a + b) * (a + b) - a * a - b * b) (2 * a * b) (by decide +kernel)
+      rw [h]; ac_rfl)))
   have halpha : Cong (3 * (((P.X : Int) - Z * Z) * (P.X + Z * Z)))
       (lam * (2 * y1 * Z * Z * Z * Z)) := by
     have h1 := cong_mul (cong_refl 3) (cong_mul (cong_sub hX1 (cong_refl (Z * Z)))
       (cong_add hX1 (cong_refl (Z * Z))))
     have h2 : 3 * ((x1 * Z * Z - Z * Z) * (x1 * Z * Z + Z * Z)) =
-        (3 * x1 * x1 - 3) * (Z * Z * Z * Z) := by grind
+        (3 * x1 * x1 - 3) * (Z * Z * Z * Z) := by
+      let vx := IExpr.v 0; let vz := IExpr.v 1
+      have h := ie_eq (fun | 0 => x1 | 1 => Z * Z | _ => 0)
+        (3 * ((vx * vz - vz) * (vx * vz + vz))) ((3 * vx * vx - 3) * (vz * vz)) (by decide +kernel)
+      rw [show x1 * Z * Z = x1 * (Z * Z) by ac_rfl,
+        show Z * Z * Z * Z = (Z * Z) * (Z * Z) by ac_rfl]
+      exact h
     have h3 := cong_mul (cong_symm hlam) (cong_refl (Z * Z * Z * Z))
-    have h4 : 2 * y1 * lam * (Z * Z * Z * Z) = lam * (2 * y1 * Z * Z * Z * Z) := by grind
+    have h4 : 2 * y1 * lam * (Z * Z * Z * Z) = lam * (2 * y1 * Z * Z * Z * Z) := by ac_rfl
     exact cong_trans h1 (cong_trans (cong_of_eq h2) (cong_trans h3 (cong_of_eq h4)))
   have hbeta : Cong ((P.X : Int) * ((P.Y : Int) * P.Y))
       (x1 * (y1 * y1) * (Z * Z * Z * Z * Z * Z * Z * Z)) := by
     have h1 := cong_mul hX1 (cong_mul hY1 hY1)
-    exact cong_trans h1 (cong_of_eq (by dsimp only [Z]; grind))
+    exact cong_trans h1 (cong_of_eq (by dsimp only [Z]; ac_rfl))
   have hX3' : Cong ((jacDouble P).X : Int)
       ((lam * lam - 2 * x1) * (2 * y1 * Z * Z * Z * Z) * (2 * y1 * Z * Z * Z * Z)) := by
     have h1 := cong_sub (cong_mul halpha halpha) (cong_mul (cong_refl 8) hbeta)
-    exact cong_trans hX3 (cong_trans h1 (cong_of_eq (by grind)))
+    exact cong_trans hX3 (cong_trans h1 (cong_of_eq (by
+      rw [Int.sub_mul, Int.sub_mul]; congr 1
+      · ac_rfl
+      · rw [show (8 : Int) = 2 * 2 * 2 from rfl]; ac_rfl)))
   have hX3_fin : Cong ((jacDouble P).X : Int)
       ((lam * lam - 2 * x1) * (jacDouble P).Z * (jacDouble P).Z) := by
     have h2 := cong_mul (cong_mul (cong_refl (lam * lam - 2 * x1)) (cong_symm hZ3'))
@@ -1473,7 +1771,7 @@ theorem jacDouble_affine (P : JacPt) (x1 y1 lam : Int)
   have hgamma2 : Cong (((P.Y : Int) * P.Y) * (P.Y * P.Y))
       (y1 * y1 * y1 * y1 * (Z * Z * Z * Z * Z * Z * Z * Z * Z * Z * Z * Z)) := by
     have h1 := cong_mul (cong_mul hY1 hY1) (cong_mul hY1 hY1)
-    exact cong_trans h1 (cong_of_eq (by dsimp only [Z]; grind))
+    exact cong_trans h1 (cong_of_eq (by dsimp only [Z]; ac_rfl))
   have hY3' : Cong ((jacDouble P).Y : Int)
       ((lam * (x1 - (lam * lam - 2 * x1)) - y1) *
         (2 * y1 * Z * Z * Z * Z) * (2 * y1 * Z * Z * Z * Z) * (2 * y1 * Z * Z * Z * Z)) := by
@@ -1481,7 +1779,18 @@ theorem jacDouble_affine (P : JacPt) (x1 y1 lam : Int)
       (cong_mul halpha (cong_sub (cong_mul (cong_refl 4) hbeta)
         (cong_trans (cong_symm hX3) hX3')))
       (cong_mul (cong_refl 8) hgamma2)
-    exact cong_trans hY3 (cong_trans h1 (cong_of_eq (by grind)))
+    exact cong_trans hY3 (cong_trans h1 (cong_of_eq (by
+      let vl := IExpr.v 0; let vx := IExpr.v 1; let vy := IExpr.v 2; let vz := IExpr.v 3
+      let zz := 2 * vy * vz
+      have h := ie_eq (fun | 0 => lam | 1 => x1 | 2 => y1 | 3 => Z * Z * Z * Z | _ => 0)
+        (vl * zz * (4 * (vx * (vy * vy) * (vz * vz)) - (vl * vl - 2 * vx) * zz * zz) -
+          8 * (vy * vy * vy * vy * (vz * vz * vz)))
+        ((vl * (vx - (vl * vl - 2 * vx)) - vy) * zz * zz * zz) (by decide +kernel)
+      rw [show Z * Z * Z * Z * Z * Z * Z * Z * Z * Z * Z * Z =
+          (Z * Z * Z * Z) * (Z * Z * Z * Z) * (Z * Z * Z * Z) by ac_rfl,
+        show Z * Z * Z * Z * Z * Z * Z * Z = (Z * Z * Z * Z) * (Z * Z * Z * Z) by ac_rfl,
+        show 2 * y1 * Z * Z * Z * Z = 2 * y1 * (Z * Z * Z * Z) by ac_rfl]
+      exact h)))
   have hY3_fin : Cong ((jacDouble P).Y : Int)
       ((lam * (x1 - (lam * lam - 2 * x1)) - y1) *
         (jacDouble P).Z * (jacDouble P).Z * (jacDouble P).Z) := by
@@ -1519,34 +1828,48 @@ theorem jacAddCore_affine (P Q : JacPt) (x1 y1 x2 y2 lam : Int)
   let Z2 : Int := Q.Z
   let Z12 : Int := Z1 * Z2
   have hU1 : Cong ((P.X : Int) * (Z2 * Z2)) (x1 * Z12 * Z12) :=
-    cong_trans (cong_mul hX1 (cong_refl _)) (cong_of_eq (by dsimp only [Z1, Z2, Z12]; grind))
+    cong_trans (cong_mul hX1 (cong_refl _)) (cong_of_eq (by dsimp only [Z1, Z2, Z12]; ac_rfl))
   have hU2 : Cong ((Q.X : Int) * (Z1 * Z1)) (x2 * Z12 * Z12) :=
-    cong_trans (cong_mul hX2 (cong_refl _)) (cong_of_eq (by dsimp only [Z1, Z2, Z12]; grind))
+    cong_trans (cong_mul hX2 (cong_refl _)) (cong_of_eq (by dsimp only [Z1, Z2, Z12]; ac_rfl))
   have hS1 : Cong ((P.Y : Int) * (Z2 * Z2 * Z2)) (y1 * Z12 * Z12 * Z12) :=
-    cong_trans (cong_mul hY1 (cong_refl _)) (cong_of_eq (by dsimp only [Z1, Z2, Z12]; grind))
+    cong_trans (cong_mul hY1 (cong_refl _)) (cong_of_eq (by dsimp only [Z1, Z2, Z12]; ac_rfl))
   have hS2 : Cong ((Q.Y : Int) * (Z1 * Z1 * Z1)) (y2 * Z12 * Z12 * Z12) :=
-    cong_trans (cong_mul hY2 (cong_refl _)) (cong_of_eq (by dsimp only [Z1, Z2, Z12]; grind))
+    cong_trans (cong_mul hY2 (cong_refl _)) (cong_of_eq (by dsimp only [Z1, Z2, Z12]; ac_rfl))
   have hH : Cong ((Q.X : Int) * (Z1 * Z1) - (P.X : Int) * (Z2 * Z2))
       ((x2 - x1) * Z12 * Z12) :=
-    cong_trans (cong_sub hU2 hU1) (cong_of_eq (by grind))
+    cong_trans (cong_sub hU2 hU1) (cong_of_eq (by rw [Int.sub_mul, Int.sub_mul]))
   have hR : Cong ((Q.Y : Int) * (Z1 * Z1 * Z1) - (P.Y : Int) * (Z2 * Z2 * Z2))
       (lam * ((x2 - x1) * Z12 * Z12 * Z12)) := by
     have h1 := cong_trans (cong_sub hS2 hS1) (cong_of_eq (by
-      show y2 * Z12 * Z12 * Z12 - y1 * Z12 * Z12 * Z12 = (y2 - y1) * (Z12 * Z12 * Z12); grind))
+      show y2 * Z12 * Z12 * Z12 - y1 * Z12 * Z12 * Z12 = (y2 - y1) * (Z12 * Z12 * Z12)
+      rw [Int.sub_mul]; congr 1 <;> ac_rfl))
     have h2 := cong_mul (cong_symm hlam) (cong_refl (Z12 * Z12 * Z12))
-    exact cong_trans h1 (cong_trans h2 (cong_of_eq (by grind)))
+    exact cong_trans h1 (cong_trans h2 (cong_of_eq (by ac_rfl)))
   let Za0 : Int := (x2 - x1) * Z12 * Z12 * Z12
   have hZa0_eq : Za0 = (x2 - x1) * Z1 * Z1 * Z1 * Z2 * Z2 * Z2 := by
-    dsimp only [Za0, Z12]; grind
+    dsimp only [Za0, Z12]; ac_rfl
   have hZa' : Cong ((jacAddCore P Q).1.Z : Int) Za0 :=
     cong_trans hZa
-      (cong_trans (cong_mul (cong_refl Z12) hH) (cong_of_eq (by dsimp only [Za0]; grind)))
+      (cong_trans (cong_mul (cong_refl Z12) hH) (cong_of_eq (by dsimp only [Za0]; ac_rfl)))
   have hH2 := cong_mul hH hH
   have hH3 := cong_mul hH hH2
   have hV := cong_mul hU1 hH2
   have hXa' : Cong ((jacAddCore P Q).1.X : Int) ((lam * lam - x1 - x2) * Za0 * Za0) := by
     have h1 := cong_sub (cong_sub (cong_sub (cong_mul hR hR) hH3) hV) hV
-    exact cong_trans hXa (cong_trans h1 (cong_of_eq (by dsimp only [Za0]; grind)))
+    exact cong_trans hXa (cong_trans h1 (cong_of_eq (by
+      dsimp only [Za0]
+      let vl := IExpr.v 0; let vx1 := IExpr.v 1; let vx2 := IExpr.v 2; let vz := IExpr.v 3
+      let vd := vx2 - vx1
+      have h := ie_eq (fun | 0 => lam | 1 => x1 | 2 => x2 | 3 => Z12 * Z12 * Z12 | _ => 0)
+        (vl * (vd * vz) * (vl * (vd * vz)) - vd * vd * vd * (vz * vz) -
+          vx1 * vd * vd * (vz * vz) - vx1 * vd * vd * (vz * vz))
+        ((vl * vl - vx1 - vx2) * (vd * vz) * (vd * vz)) (by decide +kernel)
+      have h1 : (x2 - x1) * Z12 * Z12 * ((x2 - x1) * Z12 * Z12 * ((x2 - x1) * Z12 * Z12)) =
+          (x2 - x1) * (x2 - x1) * (x2 - x1) * ((Z12 * Z12 * Z12) * (Z12 * Z12 * Z12)) := by ac_rfl
+      have h2 : x1 * Z12 * Z12 * ((x2 - x1) * Z12 * Z12 * ((x2 - x1) * Z12 * Z12)) =
+          x1 * (x2 - x1) * (x2 - x1) * ((Z12 * Z12 * Z12) * (Z12 * Z12 * Z12)) := by ac_rfl
+      have h3 : (x2 - x1) * Z12 * Z12 * Z12 = (x2 - x1) * (Z12 * Z12 * Z12) := by ac_rfl
+      rw [h1, h2, h3]; exact h)))
   have hXa_fin : Cong ((jacAddCore P Q).1.X : Int)
       ((lam * lam - x1 - x2) * (jacAddCore P Q).1.Z * (jacAddCore P Q).1.Z) :=
     cong_trans hXa' (cong_mul (cong_mul (cong_refl _) (cong_symm hZa')) (cong_symm hZa'))
@@ -1555,7 +1878,26 @@ theorem jacAddCore_affine (P Q : JacPt) (x1 y1 x2 y2 lam : Int)
     have h1 := cong_sub
       (cong_mul hR (cong_sub hV (cong_trans (cong_symm hXa) hXa')))
       (cong_mul hS1 hH3)
-    exact cong_trans hYa (cong_trans h1 (cong_of_eq (by dsimp only [Za0]; grind)))
+    exact cong_trans hYa (cong_trans h1 (cong_of_eq (by
+      dsimp only [Za0]
+      let vl := IExpr.v 0; let vx1 := IExpr.v 1; let vx2 := IExpr.v 2
+      let vy1 := IExpr.v 3; let vz := IExpr.v 4
+      let vd := vx2 - vx1
+      have h := ie_eq
+        (fun | 0 => lam | 1 => x1 | 2 => x2 | 3 => y1 | 4 => Z12 * Z12 * Z12 | _ => 0)
+        (vl * (vd * vz) * (vx1 * (vd * vd * vz * vz) -
+          (vl * vl - vx1 - vx2) * (vd * vz) * (vd * vz)) -
+          vy1 * vz * (vd * vd * vd * vz * vz))
+        ((vl * (vx1 - (vl * vl - vx1 - vx2)) - vy1) * (vd * vz) * (vd * vz) * (vd * vz))
+        (by decide +kernel)
+      have hA : x1 * Z12 * Z12 * ((x2 - x1) * Z12 * Z12 * ((x2 - x1) * Z12 * Z12)) =
+          x1 * ((x2 - x1) * (x2 - x1) * (Z12 * Z12 * Z12) * (Z12 * Z12 * Z12)) := by ac_rfl
+      have hB : (x2 - x1) * Z12 * Z12 * Z12 = (x2 - x1) * (Z12 * Z12 * Z12) := by ac_rfl
+      have hC : y1 * Z12 * Z12 * Z12 *
+            ((x2 - x1) * Z12 * Z12 * ((x2 - x1) * Z12 * Z12 * ((x2 - x1) * Z12 * Z12))) =
+          y1 * (Z12 * Z12 * Z12) *
+            ((x2 - x1) * (x2 - x1) * (x2 - x1) * (Z12 * Z12 * Z12) * (Z12 * Z12 * Z12)) := by ac_rfl
+      rw [hA, hC, hB]; exact h)))
   have hYa_fin : Cong ((jacAddCore P Q).1.Y : Int)
       ((lam * (x1 - (lam * lam - x1 - x2)) - y1) *
         (jacAddCore P Q).1.Z * (jacAddCore P Q).1.Z * (jacAddCore P Q).1.Z) :=

@@ -148,7 +148,7 @@ extern \"C\" i32 bssl_tls13_process_alert(
   return bssl_tls13_fail_emit(hs, BSSL_AD_ILLEGAL_PARAMETER, out_rec, out_rec_len, allow_plain);
 }
 
-// UPSTREAM: third_party/openssl/boringssl/src/ssl/s3_pkt.cc:ssl3_send_alert (L390-L430)
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/s3_pkt.cc:ssl_send_alert (L319-L396)
 extern \"C\" i32 bssl_tls13_close_notify(SSL_HANDSHAKE *hs, u8 *out_rec, size_t *out_len) {
   if (out_len != nullptr) *out_len = 0ULL;
   if (hs == nullptr || hs->dead != 0u || out_rec == nullptr || out_len == nullptr ||

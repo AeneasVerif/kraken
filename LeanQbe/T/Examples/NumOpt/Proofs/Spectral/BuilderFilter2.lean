@@ -55,11 +55,6 @@ public section
 private theorem bv64_toNat_0 : ((0 : BitVec 64)).toNat = 0 := rfl
 private theorem bv64_toNat_1 : ((1 : BitVec 64)).toNat = 1 := rfl
 private theorem bv64_toNat_2 : ((2 : BitVec 64)).toNat = 2 := rfl
-private theorem bv64_toNat_3 : ((3 : BitVec 64)).toNat = 3 := rfl
-private theorem bv64_toNat_7 : ((7 : BitVec 64)).toNat = 7 := rfl
-private theorem bv64_toNat_32 : ((32 : BitVec 64)).toNat = 32 := rfl
-private theorem bv64_toNat_64 : ((64 : BitVec 64)).toNat = 64 := rfl
-private theorem bv64_toNat_maxDim : ((1048576 : BitVec 64)).toNat = 1048576 := rfl
 private theorem bv64_toNat_ne_zero {x : BitVec 64} (h : x ≠ 0#64) : 1 ≤ x.toNat :=
   Nat.pos_of_ne_zero fun h0 => h (BitVec.eq_of_toNat_eq h0)
 private theorem bv64_add_small {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) :
@@ -208,8 +203,7 @@ private theorem array64_slice_join (base : BitVec 64) {off len : Nat}
     (array64 base l0 ⋆ array64 (base + BitVec.ofNat 64 (8 * off)) l1 ⋆
       array64 (base + BitVec.ofNat 64 (8 * (off + len))) l2) =
       array64 base (l0 ++ l1 ++ l2) := by
-  rw [array64_append, array64_append]
-  simp only [List.length_append, h0, h1, sep_assoc]
+  rw [array64_append, array64_append, List.length_append, h0, h1, sep_assoc]
 private theorem cell_rejoin {base cellPtr : BitVec 64} {idx : Nat}
     {xs pk : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (hidx : idx + 1 ≤ xs.length) (hpk : pk.length = 1)
@@ -223,7 +217,7 @@ private theorem cell_rejoin {base cellPtr : BitVec 64} {idx : Nat}
     rw [List.length_append, List.length_append, hpreL, hpk, List.length_drop,
       Nat.add_sub_of_le hidx], ?_⟩
   rw [← array64_slice_join base (xs.take idx) pk (xs.drop (idx + 1)) hpreL hpk, hptr]
-  exact sep_cast hm (by sep_perm)
+  exact fperm% hm
 private theorem array64_split2_n (p : BitVec 64) (xs : List (BitVec 64)) (n : Nat)
     (h : 2 * n ≤ xs.length) :
     array64 p xs =
@@ -237,8 +231,7 @@ private theorem array64_join2_n (p : BitVec 64) {n : Nat} (a b c : List (BitVec 
     (ha : a.length = n) (hb : b.length = n) :
     (array64 p a ⋆ array64 (p + BitVec.ofNat 64 (8 * n)) b ⋆
       array64 (p + BitVec.ofNat 64 (8 * (2 * n))) c) = array64 p (a ++ b ++ c) := by
-  rw [array64_append, array64_append]
-  simp only [List.length_append, ha, hb, (Nat.two_mul n).symm, sep_assoc]
+  rw [array64_append, array64_append, List.length_append, ha, hb, ← Nat.two_mul, sep_assoc]
 private theorem array64_split3_n (p : BitVec 64) (xs : List (BitVec 64)) (n : Nat)
     (h : 3 * n ≤ xs.length) :
     array64 p xs =
@@ -250,16 +243,25 @@ private theorem array64_split3_n (p : BitVec 64) (xs : List (BitVec 64)) (n : Na
     array64_split_add p (xs.drop (2 * n)) (2 * n) n
       (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' (h3n ▸ h)),
     List.drop_drop, h3n]
-  sep_perm
+  fperm
 private theorem array64_join3_n (p : BitVec 64) {n : Nat} (a b c d : List (BitVec 64))
     (ha : a.length = n) (hb : b.length = n) (hc : c.length = n) :
     (array64 p a ⋆ array64 (p + BitVec.ofNat 64 (8 * n)) b ⋆
       array64 (p + BitVec.ofNat 64 (8 * (2 * n))) c ⋆
       array64 (p + BitVec.ofNat 64 (8 * (3 * n))) d) = array64 p (a ++ b ++ c ++ d) := by
-  rw [array64_append, array64_append, array64_append]
-  simp only [List.length_append, ha, hb, hc, (Nat.two_mul n).symm, add_two_mul_self n, sep_assoc]
+  rw [array64_append, array64_append, array64_append, List.length_append, List.length_append,
+    List.length_append, ha, hb, hc, ← Nat.two_mul, add_two_mul_self, sep_assoc, sep_assoc]
 
 /-! ## 2. `bwen_sc_cap_sigma_and_spikes_wp` -/
+private theorem wp_cut_tail {α : Type} {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 64}
+    {f : α → Expr Val Cont [.bool]} {a : α}
+    (P : α → Prop) (ha : P a) (hf : ∀ k : α, P k → wp Γ Q X (f k) m) :
+    wp Γ Q X (f a) m := hf a ha
+private theorem wp_cut_tail2 {α β : Type} {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 64}
+    {f : α → β → Expr Val Cont [.bool]} {a : α} {b : β}
+    (P1 : α → Prop) (P2 : β → Prop) (ha : P1 a) (hb : P2 b)
+    (hf : ∀ k1 k2, P1 k1 → P2 k2 → wp Γ Q X (f k1 k2) m) :
+    wp Γ Q X (f a b) m := hf a b ha hb
 private def CapState (outPtr maskPtr scrPtr d2Ptr sbPtr yPtr : BitVec 64) (n : Nat)
     (yws : List (BitVec 64)) (Rcap : Mem 64 → Prop) (m : Mem 64) : Prop :=
   ∃ sigO maskO s0 s1 s2 : List (BitVec 64),
@@ -279,7 +281,17 @@ private theorem wp_call_sort {Γ : Env} {Q : Post [.bool]} {X : XPost}
   refine call_step (S := bwenScSortF64Spec) hSort ⟨fun _ => hk xs m hL hm, fun _ _ => ?_⟩
   exact ⟨h2.symm ▸ hnMax, xs, R, h1 ▸ hm, h2 ▸ hL,
     fun xs' m' hL' hm' => hk xs' m' (h2 ▸ hL') (h1 ▸ hm')⟩
-private c0_subexpr! capSigInSub from bwen_sc_cap_sigma_and_spikes_body at
+private def SpikeTailState (maskPtr scrPtr d2Ptr sbPtr : BitVec 64) (n : Nat)
+    (Rtail : Mem 64 → Prop) (m : Mem 64) : Prop :=
+  ∃ maskO s0 s1 s2 : List (BitVec 64),
+    maskO.length = n ∧ s0.length = n ∧ s1.length = n ∧ s2.length = n ∧
+    (array64 maskPtr maskO ⋆ array64 scrPtr s0 ⋆ array64 d2Ptr s1 ⋆ array64 sbPtr s2 ⋆ Rtail) m
+private c0_subexpr_slice! capEntrySl from bwen_sc_cap_sigma_and_spikes_body at []
+  cut [kSig at [to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
+                to_group 1, body 0, to_group 1, entry, to_jnz 1, jnzT],
+       kSp at [to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
+               to_group 1, body 0, to_group 1, body 0]]
+private c0_subexpr! capSigSub from bwen_sc_cap_sigma_and_spikes_body at
   [to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
    to_group 1, body 0, to_group 1, entry, to_jnz 1, jnzT]
 private theorem cap_sig_in_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
@@ -295,8 +307,8 @@ private theorem cap_sig_in_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       sigO.length = nBV.toNat → maskO.length = nBV.toNat → s0.length = nBV.toNat →
       (array64 outPtr sigO ⋆ array64 maskPtr maskO ⋆ array64 scrPtr s0 ⋆
         array64 sigPtr sigWs ⋆ Rrest) m' → J.1 (i, ()) m') :
-    wp Γ Q X (capSigInSub sigPtr outPtr scrPtr nBV maskPtr effCap J) m0 := by
-  unfold capSigInSub; have h0 := bv64_toNat_0
+    wp Γ Q X (capSigSub sigPtr outPtr scrPtr nBV maskPtr effCap J) m0 := by
+  dsimp only [capSigSub]; have h0 := bv64_toNat_0
   have h1 := bv64_toNat_1; have hmid := bv64_ushr_nat nBV 1
   have hnAnd1 : (nBV &&& (1 : BitVec 64)).toNat = nBV.toNat % 2 := by
     rw [BitVec.toNat_and, h1, Nat.and_one_is_mod]
@@ -308,29 +320,24 @@ private theorem cap_sig_in_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (μ := fun (i, ()) => nBV.toNat - i.toNat)
     · fjump; tactic => exact ⟨Nat.zero_le _, s00, hs00, hm0⟩
     · ftactic =>
-        rename_i ml ihi hiLe s0 hs0L hml
-        sym =>
+        rename_i ml ihi hiLe s0 hs0L hml; sym =>
           fsteps_nogrp
           · ftactic =>
               have hiLt : i.toNat < nBV.toNat := by assumption
-              have hiInc := bv_inc_n hiLt hnMax
-              sym =>
+              have hiInc := bv_inc_n hiLt hnMax; sym =>
                 fjoin_same
                 · fsteps_nogrp
                   · tactic => exact dec_sub hiInc hiLt
                   · tactic =>
-                      refine ⟨inc_le hiInc hiLt, _, ?_, sep_cast (by assumption) (by fperm)⟩
-                      exact Eq.trans (by assumption) hs0L
+                      refine ⟨inc_le hiInc hiLt, _, Eq.trans (by assumption) hs0L, ?_⟩; fperm
                 · fsteps_nogrp
           · ftactic =>
-              refine wp_call_sort hSort rfl rfl hnMax hs0L (sep_cast hml (by fperm))
+              refine wp_call_sort hSort rfl rfl hnMax hs0L (fperm% hml)
                 fun s0' m1 hs0' hm1 => ?_
               have hm1' : (array64 outPtr sigO0 ⋆ array64 maskPtr maskO0 ⋆ array64 scrPtr s0' ⋆
-                  array64 sigPtr sigWs ⋆ Rrest) m1 := sep_cast hm1 (by fperm)
-              clear hm1
-              sym =>
-                fsteps_nogrp
-                fjoin_same
+                  array64 sigPtr sigWs ⋆ Rrest) m1 := fperm% hm1
+              clear hm1; sym =>
+                fsteps_nogrp; fjoin_same
                 · fjoin_same
                   · fsteps_nogrp
                     floop_inv (inv := fun (i, ()) m2 =>
@@ -341,160 +348,27 @@ private theorem cap_sig_in_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       (μ := fun (i, ()) => nBV.toNat - i.toNat)
                     · fjump; tactic => exact ⟨Nat.zero_le _, sigO0, maskO0, hso0, hmo0, hm1'⟩
                     · ftactic =>
-                        rename_i m2 ihi2 hiLe2 sigO maskO hsoL hmoL hm2
-                        sym =>
+                        rename_i m2 ihi2 hiLe2 sigO maskO hsoL hmoL hm2; sym =>
                           fsteps_nogrp
                           · ftactic =>
                               have hiLt : i.toNat < nBV.toNat := by assumption
-                              have hiInc := bv_inc_n hiLt hnMax
-                              sym =>
+                              have hiInc := bv_inc_n hiLt hnMax; sym =>
                                 fjoin_same
                                 · fjoin_same
                                   · fsteps_nogrp
                                     · tactic => exact dec_sub hiInc hiLt
                                     · tactic =>
-                                        refine ⟨inc_le hiInc hiLt, _, _, ?_, ?_,
-                                          sep_cast (by assumption) (by fperm)⟩
-                                        · exact Eq.trans (by assumption) hsoL
-                                        · exact Eq.trans (by assumption) hmoL
+                                        refine ⟨inc_le hiInc hiLt, _, _,
+                                          Eq.trans (by assumption) hsoL,
+                                          Eq.trans (by assumption) hmoL, ?_⟩; fperm
                                   · fsteps_nogrp
                                 · fsteps_nogrp
                           · tactic => exact hJ i sigO maskO s0' m2 hsoL hmoL hs0' hm2
                   · fsteps_nogrp
                 · fsteps_nogrp
-private def SpikeTailState (maskPtr scrPtr d2Ptr sbPtr : BitVec 64) (n : Nat)
-    (Rtail : Mem 64 → Prop) (m : Mem 64) : Prop :=
-  ∃ maskO s0 s1 s2 : List (BitVec 64),
-    maskO.length = n ∧ s0.length = n ∧ s1.length = n ∧ s2.length = n ∧
-    (array64 maskPtr maskO ⋆ array64 scrPtr s0 ⋆ array64 d2Ptr s1 ⋆ array64 sbPtr s2 ⋆ Rtail) m
-private c0_subexpr! capSpikeSub from bwen_sc_cap_sigma_and_spikes_body at
+private c0_subexpr! capSpSub from bwen_sc_cap_sigma_and_spikes_body at
   [to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
    to_group 1, body 0, to_group 1, body 0]
-private c0_subexpr! capSpikeTailSub from capSpikeSub at
-  [to_jnz 1, jnzT, to_jnz 1, jnzF, to_jnz 1, jnzF, to_group 1, body 0, to_jnz 1, jnzF,
-   after_call "bwen_sc_sort_f64" 1]
-private c0_subexpr! capSpikeEndSub from capSpikeTailSub at
-  [body 0, to_group 1, body 0, to_group 1, body 0, to_jnz 1, jnzF, after_call "bwen_sc_sort_f64" 1]
-private theorem cap_spike_end_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
-    {scrPtr nBV maskPtr d2Ptr sbPtr madM : BitVec 64}
-    {Rtail : Mem 64 → Prop} {m0 : Mem 64}
-    (hn7 : 7 ≤ nBV.toNat) (hnMax : nBV.toNat ≤ 1048576)
-    (hSt0 : SpikeTailState maskPtr scrPtr d2Ptr sbPtr nBV.toNat Rtail m0)
-    (hQ : ∀ m', SpikeTailState maskPtr scrPtr d2Ptr sbPtr nBV.toNat Rtail m' → Q (true, ()) m') :
-    wp Γ Q X (capSpikeEndSub scrPtr nBV maskPtr d2Ptr sbPtr madM) m0 := by
-  unfold capSpikeEndSub; have h0 := bv64_toNat_0
-  have h1 := bv64_toNat_1; have hmid := bv64_ushr_nat nBV 1
-  have hnAnd1 : (nBV &&& (1 : BitVec 64)).toNat = nBV.toNat % 2 := by
-    rw [BitVec.toNat_and, h1, Nat.and_one_is_mod]
-  rcases hSt0 with ⟨maskO, s0, s1, s2, hmo, hs0, hs1, hs2, hm0⟩
-  sym =>
-    fsteps_nogrp
-    fjoin_same
-    · fsteps_nogrp
-      fjoin_same
-      · floop_inv (inv := fun (i, _, ()) m4 => m4 = m0 ∧ i.toNat ≤ nBV.toNat)
-          (μ := fun (i, _, ()) => nBV.toNat - i.toNat)
-        · fjump; tactic => exact ⟨rfl, Nat.zero_le _⟩
-        · ftactic =>
-            rename_i ih3 hiLe3
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                  have hiLt : i.toNat < nBV.toNat := by assumption
-                  have hiInc := bv_inc_n hiLt hnMax
-                  sym =>
-                    fjoin_same
-                    · fsteps_nogrp
-                      · tactic => exact dec_sub hiInc hiLt
-                      · tactic => exact ⟨rfl, inc_le hiInc hiLt⟩
-                    · fsteps_nogrp
-              · fjoin (fun (_, ()) m5 =>
-                  SpikeTailState maskPtr scrPtr d2Ptr sbPtr nBV.toNat Rtail m5)
-                · ftactic =>
-                    rename_i m5 hSt5
-                    sym =>
-                      fsteps_nogrp
-                      tactic => exact hSt5
-                · fsteps_nogrp
-                  fjoin_same
-                  · fsteps_nogrp
-                    · floop_inv
-                        (inv := fun (i, ()) m5 =>
-                          i.toNat ≤ nBV.toNat ∧
-                          SpikeTailState maskPtr scrPtr d2Ptr sbPtr nBV.toNat Rtail m5)
-                        (μ := fun (i, ()) => nBV.toNat - i.toNat)
-                      · fjump
-                        tactic => exact ⟨Nat.zero_le _, maskO, s0, s1, s2, hmo, hs0, hs1, hs2, hm0⟩
-                      · ftactic =>
-                          rename_i m5 ih5 hiLe5 hSt5
-                          rcases hSt5 with ⟨maskO5, s05, s15, s25, hmo5, hs05, hs15, hs25, hm5⟩
-                          sym =>
-                            fsteps_nogrp
-                            · ftactic =>
-                                have hiLt : i.toNat < nBV.toNat := by assumption
-                                have hiInc := bv_inc_n hiLt hnMax
-                                sym =>
-                                  fjoin0 (SpikeTailState maskPtr scrPtr d2Ptr sbPtr nBV.toNat Rtail)
-                                  · ftactic =>
-                                      rename_i m6 hS6
-                                      sym =>
-                                        fsteps_nogrp
-                                        · tactic => exact dec_sub hiInc hiLt
-                                        · tactic => exact ⟨inc_le hiInc hiLt, hS6⟩
-                                  · fsteps_nogrp
-                                    · tactic =>
-                                        refine ⟨_, s05, s15, s25, ?_, hs05, hs15, hs25,
-                                          sep_cast (by assumption) (by fperm)⟩
-                                        exact Eq.trans (by assumption) hmo5
-                                    · tactic =>
-                                        exact ⟨maskO5, s05, s15, s25, hmo5, hs05, hs15, hs25, hm5⟩
-                                    · tactic =>
-                                        exact ⟨maskO5, s05, s15, s25, hmo5, hs05, hs15, hs25, hm5⟩
-                            · tactic => exact ⟨maskO5, s05, s15, s25, hmo5, hs05, hs15, hs25, hm5⟩
-                    · tactic => exact ⟨maskO, s0, s1, s2, hmo, hs0, hs1, hs2, hm0⟩
-                  · fsteps_nogrp
-      · fsteps_nogrp
-    · fsteps_nogrp
-private theorem cap_spike_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
-    (hSort : Γ.Has "bwen_sc_sort_f64" bwenScSortF64Spec)
-    {scrPtr nBV maskPtr d2Ptr sbPtr : BitVec 64}
-    {Rtail : Mem 64 → Prop} {m0 : Mem 64}
-    (hn7 : 7 ≤ nBV.toNat) (hnMax : nBV.toNat ≤ 1048576)
-    (hSt0 : SpikeTailState maskPtr scrPtr d2Ptr sbPtr nBV.toNat Rtail m0)
-    (hQ : ∀ m', SpikeTailState maskPtr scrPtr d2Ptr sbPtr nBV.toNat Rtail m' → Q (true, ()) m') :
-    wp Γ Q X (capSpikeTailSub scrPtr nBV maskPtr d2Ptr sbPtr) m0 := by
-  unfold capSpikeTailSub; have h0 := bv64_toNat_0
-  have h1 := bv64_toNat_1; have hmid := bv64_ushr_nat nBV 1
-  have hnAnd1 : (nBV &&& (1 : BitVec 64)).toNat = nBV.toNat % 2 := by
-    rw [BitVec.toNat_and, h1, Nat.and_one_is_mod]
-  rcases hSt0 with ⟨maskO, s0, s1, s2, hmo, hs0, hs1, hs2, hm0⟩
-  sym =>
-    fsteps_nogrp
-    fjoin_same
-    · fsteps_nogrp
-      fjoin_same
-      · floop_inv
-          (inv := fun (i, ()) m2 =>
-            i.toNat ≤ nBV.toNat ∧ SpikeTailState maskPtr scrPtr d2Ptr sbPtr nBV.toNat Rtail m2)
-          (μ := fun (i, ()) => nBV.toNat - i.toNat)
-        · fjump; tactic => exact ⟨Nat.zero_le _, maskO, s0, s1, s2, hmo, hs0, hs1, hs2, hm0⟩
-        · ftactic =>
-            rename_i m2 ihi2 hiLe2 hSt2
-            rcases hSt2 with ⟨maskO2, s02, s12, s22, hmo2, hs02, hs12, hs22, hm2⟩
-            sym =>
-              fsteps_nogrp
-              · tactic => exact dec_sub_n (by assumption) hnMax
-              · tactic =>
-                  refine ⟨inc_le_n (by assumption) hnMax, maskO2, s02, s12, _, hmo2, hs02, hs12,
-                    ?_, sep_cast (by assumption) (by fperm)⟩
-                  exact Eq.trans (by assumption) hs22
-              · ftactic =>
-                  refine wp_call_sort hSort (ptr := sbPtr) (nBV := nBV) rfl rfl hnMax hs22
-                    (sep_cast hm2 (by fperm)) fun s23 m3 hs23 hm3 => ?_
-                  exact cap_spike_end_wp hn7 hnMax
-                    ⟨maskO2, s02, s12, s23, hmo2, hs02, hs12, hs23, sep_cast hm3 (by fperm)⟩ hQ
-      · fsteps_nogrp
-    · fsteps_nogrp
 private theorem cap_spike_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hSort : Γ.Has "bwen_sc_sort_f64" bwenScSortF64Spec)
     {yPtr scrPtr nBV outPtr maskPtr : BitVec 64} {doSp shByp : Bool}
@@ -504,100 +378,170 @@ private theorem cap_spike_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       yPtr nBV.toNat yws Rcap m0)
     (hQ : ∀ m', CapState outPtr maskPtr scrPtr (scrPtr + nBV * 8) (scrPtr + 2 * nBV * 8)
       yPtr nBV.toNat yws Rcap m' → Q (true, ()) m') :
-    wp Γ Q X (capSpikeSub yPtr scrPtr nBV doSp shByp maskPtr) m0 := by
-  unfold capSpikeSub
+    wp Γ Q X (capSpSub yPtr scrPtr nBV doSp shByp maskPtr) m0 := by
+  dsimp only [capSpSub]
   let d2Ptr := scrPtr + nBV * 8; let sbPtr := scrPtr + 2 * nBV * 8
-  have h0 := bv64_toNat_0; have h1 := bv64_toNat_1; have h2 := bv64_toNat_2; have h7 := bv64_toNat_7
+  have h0 := bv64_toNat_0; have h1 := bv64_toNat_1; have h2 := bv64_toNat_2
+  have h7 : (7 : BitVec 64).toNat = 7 := rfl; have hmid := bv64_ushr_nat nBV 1
+  have hnAnd1 : (nBV &&& (1 : BitVec 64)).toNat = nBV.toNat % 2 := by
+    rw [BitVec.toNat_and, h1, Nat.and_one_is_mod]
   sym =>
     fsteps_nogrp
     · tactic => exact hSt0
     · tactic => exact hSt0
     · ftactic =>
-        have hn7 : 7 ≤ nBV.toNat := Nat.le_of_not_lt (by assumption)
-        sym =>
-          fsteps_nogrp
-          floop_inv (inv := fun (i, ()) ml =>
-              i.toNat ≤ nBV.toNat ∧
-              CapState outPtr maskPtr scrPtr d2Ptr sbPtr yPtr nBV.toNat yws Rcap ml)
-            (μ := fun (i, ()) => nBV.toNat - i.toNat)
-          · fjump; tactic => exact ⟨Nat.zero_le _, hSt0⟩
-          · ftactic =>
-              rename_i ml ihi hiLe hSt
-              rcases hSt with ⟨sigO, maskO, s0, s1, s2, hsoL, hmoL, hs0L, hs1L, hs2L, hml⟩
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    have hiLt : i.toNat < nBV.toNat := by assumption
-                    have hiInc := bv_inc_n hiLt hnMax
-                    sym =>
-                      fjoin_same (fun (im2 : BitVec 64) => im2.toNat < nBV.toNat)
-                      · ftactic =>
-                          rename_i im2 him2
-                          sym =>
-                            fjoin_same (fun (im1 : BitVec 64) => im1.toNat < nBV.toNat)
-                            · ftactic =>
-                                rename_i im1 him1
-                                sym =>
-                                  fjoin_same (fun (ip1 : BitVec 64) => ip1.toNat < nBV.toNat)
-                                  · ftactic =>
-                                      rename_i ip1 hip1
-                                      sym =>
-                                        fjoin_same (fun (ip2 : BitVec 64) => ip2.toNat < nBV.toNat)
-                                        · ftactic =>
-                                            rename_i ip2 hip2
-                                            sym =>
-                                              fsteps_nogrp
-                                              fjoin_same
-                                              · fjoin_same
-                                                · fjoin_same
-                                                  · fjoin_same
-                                                    · fsteps_nogrp
-                                                      · tactic => exact dec_sub hiInc hiLt
-                                                      · tactic =>
-                                                          refine ⟨inc_le hiInc hiLt, sigO,
-                                                            maskO, _, _, _, hsoL, hmoL, ?_, ?_, ?_,
-                                                            sep_cast (by assumption) (by fperm)⟩
-                                                          · exact Eq.trans (by assumption) hs0L
-                                                          · exact Eq.trans (by assumption) hs1L
-                                                          · exact Eq.trans (by assumption) hs2L
-                                                    · fsteps_nogrp
-                                                  · fsteps_nogrp
-                                                · fsteps_nogrp
-                                              · fsteps_nogrp
-                                        · fsteps_nogrp
-                                          · tactic =>
-                                              have hadd := bv64_add_small (a := i) (b := 2)
-                                                (Nat.lt_of_le_of_lt
-                                                  (Nat.add_le_add (Nat.le_trans (Nat.le_of_lt hiLt)
-                                                    hnMax) (Nat.le_refl 2)) (by decide))
-                                              rw [hadd, h2]; exact by assumption
-                                          · tactic =>
-                                              rw [bv64_sub_small (a := nBV) (b := 1) hn1, h1]
-                                              exact Nat.sub_lt hn1 (by decide)
-                                  · fsteps_nogrp
-                                    · tactic => rw [hiInc]; exact by assumption
-                                    · tactic =>
-                                        rw [bv64_sub_small (a := nBV) (b := 1) hn1, h1]
-                                        exact Nat.sub_lt hn1 (by decide)
+      have hn7 : 7 ≤ nBV.toNat := Nat.le_of_not_lt (by assumption); sym =>
+        fsteps_nogrp
+        floop_inv (inv := fun (i, ()) ml => i.toNat ≤ nBV.toNat ∧
+            CapState outPtr maskPtr scrPtr d2Ptr sbPtr yPtr nBV.toNat yws Rcap ml)
+          (μ := fun (i, ()) => nBV.toNat - i.toNat)
+        · fjump; tactic => exact ⟨Nat.zero_le _, hSt0⟩
+        · ftactic =>
+          rename_i ml ihi hiLe hSt
+          rcases hSt with ⟨sigO, maskO, s0, s1, s2, hsoL, hmoL, hs0L, hs1L, hs2L, hml⟩; sym =>
+            fsteps_nogrp
+            · ftactic =>
+              have hiLt : i.toNat < nBV.toNat := by assumption
+              have hiInc := bv_inc_n hiLt hnMax; sym =>
+                fjoin_same (fun (im2 : BitVec 64) => im2.toNat < nBV.toNat)
+                · fjoin_same (fun (im1 : BitVec 64) => im1.toNat < nBV.toNat)
+                  · fjoin_same (fun (ip1 : BitVec 64) => ip1.toNat < nBV.toNat)
+                    · fjoin_same (fun (ip2 : BitVec 64) => ip2.toNat < nBV.toNat)
+                      · fsteps_nogrp; fjoin_same
+                        · fjoin_same
+                          · fjoin_same
+                            · fjoin_same
+                              · fsteps_nogrp
+                                · tactic => exact dec_sub hiInc hiLt
+                                · tactic =>
+                                  refine ⟨inc_le hiInc hiLt, sigO, maskO, _, _, _, hsoL, hmoL,
+                                    Eq.trans (by assumption) hs0L, Eq.trans (by assumption) hs1L,
+                                    Eq.trans (by assumption) hs2L, ?_⟩; fperm
+                              · fsteps_nogrp
                             · fsteps_nogrp
-                              · tactic =>
-                                  rw [bv64_sub_small (a := i) (b := 1) (by assumption), h1]
-                                  exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) hiLt
-                              · tactic => exact hn1
+                          · fsteps_nogrp
+                        · fsteps_nogrp
                       · fsteps_nogrp
                         · tactic =>
-                            rw [bv64_sub_small (a := i) (b := 2) (by assumption), h2]
-                            exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) hiLt
-                        · tactic => exact hn1
-                · ftactic =>
-                    refine wp_call_sort hSort (ptr := sbPtr) (nBV := nBV) rfl rfl hnMax hs2L
-                      (sep_cast hml (by fperm)) fun s2' m1 hs2L' hm1 => ?_
-                    exact cap_spike_tail_wp hSort hn7 hnMax
-                      (Rtail := array64 outPtr sigO ⋆ array64 yPtr yws ⋆ Rcap)
-                      ⟨maskO, s0, s1, s2', hmoL, hs0L, hs1L, hs2L', sep_cast hm1 (by fperm)⟩
-                      fun m' ⟨maskO', s0', s1', s2'', hmo', hs0', hs1', hs2'', hm'⟩ =>
-                        hQ m' ⟨sigO, maskO', s0', s1', s2'', hsoL, hmo', hs0', hs1', hs2'',
-                          sep_cast hm' (by fperm)⟩
+                          have hadd := bv64_add_small (a := i) (b := 2) (Nat.lt_of_le_of_lt
+                            (Nat.add_le_add (Nat.le_trans (Nat.le_of_lt hiLt) hnMax)
+                              (Nat.le_refl 2)) (by decide))
+                          rw [hadd, h2]; exact by assumption
+                        · tactic =>
+                          rw [bv64_sub_small (a := nBV) (b := 1) hn1, h1]
+                          exact Nat.sub_lt hn1 (by decide)
+                    · fsteps_nogrp
+                      · tactic => rw [hiInc]; exact by assumption
+                      · tactic =>
+                        rw [bv64_sub_small (a := nBV) (b := 1) hn1, h1]
+                        exact Nat.sub_lt hn1 (by decide)
+                  · fsteps_nogrp
+                    · tactic =>
+                      rw [bv64_sub_small (a := i) (b := 1) (by assumption), h1]
+                      exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) hiLt
+                    · tactic => exact hn1
+                · fsteps_nogrp
+                  · tactic =>
+                    rw [bv64_sub_small (a := i) (b := 2) (by assumption), h2]
+                    exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) hiLt
+                  · tactic => exact hn1
+            · ftactic =>
+              refine wp_call_sort hSort (ptr := sbPtr) (nBV := nBV) rfl rfl hnMax hs2L (fperm% hml)
+                fun s2' m1 hs2L' hm1 => ?_
+              let Rtail := array64 outPtr sigO ⋆ array64 yPtr yws ⋆ Rcap
+              have hm1' : (array64 maskPtr maskO ⋆ array64 scrPtr s0 ⋆ array64 d2Ptr s1 ⋆
+                  array64 sbPtr s2' ⋆ Rtail) m1 := fperm% [Rtail] hm1
+              clear hm1
+              have hStT : SpikeTailState maskPtr scrPtr d2Ptr sbPtr nBV.toNat Rtail m1 :=
+                ⟨maskO, s0, s1, s2', hmoL, hs0L, hs1L, hs2L', hm1'⟩
+              have hQT : ∀ m', SpikeTailState maskPtr scrPtr d2Ptr sbPtr nBV.toNat Rtail m' →
+                  Q (true, ()) m' := fun m' ⟨mO', s0', s1', s2'', hmO', hs0', hs1', hs2'', hm'⟩ =>
+                hQ m' ⟨sigO, mO', s0', s1', s2'', hsoL, hmO', hs0', hs1', hs2'', fperm% [Rtail] hm'⟩
+              sym =>
+                fsteps_nogrp; fjoin_same
+                · fsteps_nogrp; fjoin_same
+                  · floop_inv (inv := fun (i, ()) m2 => i.toNat ≤ nBV.toNat ∧
+                        SpikeTailState maskPtr scrPtr d2Ptr sbPtr nBV.toNat Rtail m2)
+                      (μ := fun (i, ()) => nBV.toNat - i.toNat)
+                    · fjump; tactic => exact ⟨Nat.zero_le _, hStT⟩
+                    · ftactic =>
+                      rename_i m2 ihi2 hiLe2 hSt2
+                      rcases hSt2 with ⟨maskO2, s02, s12, s22, hmo2, hs02, hs12, hs22, hm2⟩; sym =>
+                        fsteps_nogrp
+                        · tactic => exact dec_sub_n (by assumption) hnMax
+                        · tactic =>
+                          refine ⟨inc_le_n (by assumption) hnMax, maskO2, s02, s12, _, hmo2, hs02,
+                            hs12, Eq.trans (by assumption) hs22, ?_⟩; fperm
+                        · ftactic =>
+                          refine wp_call_sort hSort (ptr := sbPtr) (nBV := nBV) rfl rfl hnMax hs22
+                            (fperm% hm2) fun s23 m3 hs23 hm3 => ?_
+                          have hm3' : (array64 maskPtr maskO2 ⋆ array64 scrPtr s02 ⋆
+                              array64 d2Ptr s12 ⋆ array64 sbPtr s23 ⋆ Rtail) m3 := fperm% hm3
+                          clear hm3
+                          have hSt3 : SpikeTailState maskPtr scrPtr d2Ptr sbPtr nBV.toNat Rtail m3
+                              := ⟨maskO2, s02, s12, s23, hmo2, hs02, hs12, hs23, hm3'⟩
+                          sym =>
+                            fsteps_nogrp; fjoin_same
+                            · fsteps_nogrp; fjoin_same
+                              · floop_inv
+                                  (inv := fun (i, _, ()) m4 => m4 = m3 ∧ i.toNat ≤ nBV.toNat)
+                                  (μ := fun (i, _, ()) => nBV.toNat - i.toNat)
+                                · fjump; tactic => exact ⟨rfl, Nat.zero_le _⟩
+                                · ftactic =>
+                                  rename_i ih3 hiLe3; sym =>
+                                    fsteps_nogrp
+                                    · ftactic =>
+                                      have hiLt : i.toNat < nBV.toNat := by assumption
+                                      have hiInc := bv_inc_n hiLt hnMax; sym =>
+                                        fjoin_same
+                                        · fsteps_nogrp
+                                          · tactic => exact dec_sub hiInc hiLt
+                                          · tactic => exact ⟨rfl, inc_le hiInc hiLt⟩
+                                        · fsteps_nogrp
+                                    · fjoin (fun (_, ()) m5 =>
+                                        SpikeTailState maskPtr scrPtr d2Ptr sbPtr nBV.toNat Rtail
+                                          m5)
+                                      · ftactic =>
+                                        rename_i m5 hSt5; sym =>
+                                          fsteps_nogrp; tactic => exact hQT m5 hSt5
+                                      · fsteps_nogrp; fjoin_same
+                                        · fsteps_nogrp
+                                          · floop_inv
+                                              (inv := fun (i, ()) m5 => i.toNat ≤ nBV.toNat ∧
+                                                SpikeTailState maskPtr scrPtr d2Ptr sbPtr nBV.toNat
+                                                  Rtail m5)
+                                              (μ := fun (i, ()) => nBV.toNat - i.toNat)
+                                            · fjump; tactic => exact ⟨Nat.zero_le _, hSt3⟩
+                                            · ftactic =>
+                                              rename_i m5 ih5 hiLe5 hSt5; have hCur5 := hSt5
+                                              rcases hSt5 with ⟨maskO5, s05, s15, s25, hmo5, hs05,
+                                                hs15, hs25, hm5⟩
+                                              sym =>
+                                                fsteps_nogrp
+                                                · ftactic =>
+                                                  have hiLt : i.toNat < nBV.toNat := by assumption
+                                                  have hiInc := bv_inc_n hiLt hnMax; sym =>
+                                                    fjoin0 (SpikeTailState maskPtr scrPtr d2Ptr
+                                                      sbPtr nBV.toNat Rtail)
+                                                    · ftactic =>
+                                                      rename_i m6 hS6; sym =>
+                                                        fsteps_nogrp
+                                                        · tactic => exact dec_sub hiInc hiLt
+                                                        · tactic => exact ⟨inc_le hiInc hiLt, hS6⟩
+                                                    · fsteps_nogrp
+                                                      · tactic =>
+                                                        refine ⟨_, s05, s15, s25,
+                                                          Eq.trans (by assumption) hmo5, hs05,
+                                                          hs15, hs25, ?_⟩; fperm
+                                                      · tactic => exact hCur5
+                                                      · tactic => exact hCur5
+                                                · tactic => exact hCur5
+                                          · tactic => exact hSt3
+                                        · fsteps_nogrp
+                              · fsteps_nogrp
+                            · fsteps_nogrp
+                  · fsteps_nogrp
+                · fsteps_nogrp
     · tactic => exact hSt0
 
 public theorem bwen_sc_cap_sigma_and_spikes_wp (Γ : Env)
@@ -605,9 +549,33 @@ public theorem bwen_sc_cap_sigma_and_spikes_wp (Γ : Env)
     ∀ xs m Q X, bwenScCapSigmaAndSpikesSpec xs m Q X →
       Func.wp Γ bwen_sc_cap_sigma_and_spikes_body xs m Q X := by
   rintro ⟨yPtr, sigPtr, nFlags, capRatio, outPtr, scrPtr, ⟨⟩⟩ mem Q X ⟨hBad, hGood⟩
-  unfold Func.wp bwen_sc_cap_sigma_and_spikes_body; have h0 := bv64_toNat_0
+  dsimp only [Func.wp]; fsplit_wp capEntrySl_eq
+  refine wp_cut_tail2
+    (fun kSig => ∀ (nBV maskPtr effCap : BitVec 64) (J : Tup Cont [[i64]])
+      (sigWs sigO0 maskO0 s00 : List (BitVec 64)) (Rrest : Mem 64 → Prop) (m0 : Mem 64),
+      1 ≤ nBV.toNat → nBV.toNat ≤ 1048576 → nBV.toNat ≤ sigWs.length →
+      sigO0.length = nBV.toNat → maskO0.length = nBV.toNat → s00.length = nBV.toNat →
+      (array64 outPtr sigO0 ⋆ array64 maskPtr maskO0 ⋆ array64 scrPtr s00 ⋆
+        array64 sigPtr sigWs ⋆ Rrest) m0 →
+      (∀ i sigO maskO s0 m', sigO.length = nBV.toNat → maskO.length = nBV.toNat →
+        s0.length = nBV.toNat → (array64 outPtr sigO ⋆ array64 maskPtr maskO ⋆ array64 scrPtr s0 ⋆
+          array64 sigPtr sigWs ⋆ Rrest) m' → J.1 (i, ()) m') →
+      wp Γ Q X (kSig nBV maskPtr effCap J) m0)
+    (fun kSp => ∀ (nBV maskPtr : BitVec 64) (doSp shByp : Bool) (yws : List (BitVec 64))
+      (Rcap : Mem 64 → Prop) (m1 : Mem 64),
+      1 ≤ nBV.toNat → nBV.toNat ≤ 1048576 → nBV.toNat ≤ yws.length →
+      CapState outPtr maskPtr scrPtr (scrPtr + nBV * 8) (scrPtr + 2 * nBV * 8)
+        yPtr nBV.toNat yws Rcap m1 →
+      (∀ m', CapState outPtr maskPtr scrPtr (scrPtr + nBV * 8) (scrPtr + 2 * nBV * 8)
+        yPtr nBV.toNat yws Rcap m' → Q (true, ()) m') →
+      wp Γ Q X (kSp nBV doSp shByp maskPtr) m1)
+    (fun _ _ _ _ _ _ _ _ _ _ h1 h2 h3 h4 h5 h6 hm hJ =>
+      cap_sig_in_wp hSort h1 h2 h3 h4 h5 h6 hm hJ)
+    (fun _ _ _ _ _ _ _ h1 h2 h3 hSt hQ => cap_spike_wp hSort h1 h2 h3 hSt hQ)
+    (fun kSig kSp hkSig hkSp => ?_)
+  dsimp only [capEntrySl]; have h0 := bv64_toNat_0
   have h1 := bv64_toNat_1; have h2 := bv64_toNat_2
-  have hMax := bv64_toNat_maxDim; have hnDef := bv64_and_lo32 nFlags
+  have hMax : (1048576 : BitVec 64).toNat = 1048576 := rfl; have hnDef := bv64_and_lo32 nFlags
   sym =>
     fsteps_nogrp
     · tactic => exact Or.inl (by assumption)
@@ -618,14 +586,11 @@ public theorem bwen_sc_cap_sigma_and_spikes_wp (Γ : Env)
         exact Or.inr (Or.inr (Or.inr (Or.inl (by rw [hEq]; rfl))))
     · tactic => exact Or.inr (Or.inr (Or.inr (Or.inr (hnDef.symm ▸ by assumption))))
     · ftactic =>
-        have hYNe : yPtr ≠ 0#64 := by assumption
-        have hOutNe : outPtr ≠ 0#64 := by assumption
-        have hScrNe : scrPtr ≠ 0#64 := by assumption
         have hn1 : 1 ≤ (nFlags &&& 0xFFFFFFFF#64).toNat := bv64_toNat_ne_zero (by assumption)
         have hnMax : (nFlags &&& 0xFFFFFFFF#64).toNat ≤ bwenMaxDim := hnDef.symm ▸ by assumption
         obtain ⟨yws, sigWs, ows0, sws0, R, hm0, hyLen, hsigLen, hoLen, hsLen, hQ⟩ :=
-          hGood hYNe hOutNe hScrNe hn1 hnMax
-        unfold bwenMaxDim at hnMax
+          hGood (by assumption) (by assumption) (by assumption) hn1 hnMax
+        dsimp only [bwenMaxDim] at hnMax
         let nBV : BitVec 64 := nFlags &&& 0xFFFFFFFF#64
         have hnBVeq : nBV.toNat = nFlags.toNat % 2 ^ 32 := hnDef; have hn1' : 1 ≤ nBV.toNat := hn1
         have hnMax' : nBV.toNat ≤ 1048576 := hnMax
@@ -657,29 +622,28 @@ public theorem bwen_sc_cap_sigma_and_spikes_wp (Γ : Env)
             len_drop_take (h2nn ▸ hs2), len_drop_take (h3nn ▸ hsLen), ?_⟩
           rw [array64_split2_n outPtr ows0 nBV.toNat hoLen,
             array64_split3_n scrPtr sws0 nBV.toNat hsLen, hmaskPtr, hd2Ptr, hsbPtr] at hm0
-          exact sep_cast hm0 (by dsimp only [Rcap, Rbase]; fperm)
+          exact fperm% [Rcap, Rbase] hm0
         have hCapQ : ∀ m', CapState outPtr maskPtr scrPtr d2Ptr sbPtr yPtr nBV.toNat yws Rcap m' →
             Q (true, ()) m' := by
           rintro m' ⟨sigO, maskO, s0, s1, s2, hsoL, hmoL, hs0L, hs1L, hs2L, hm'⟩
           refine hQ true (sigO ++ maskO ++ outRest) (s0 ++ s1 ++ s2 ++ scrRest) m'
-            (by simp only [List.length_append, hsoL, hmoL, outRest, List.length_drop, h2nn]
+            (by rw [List.length_append, List.length_append, hsoL, hmoL, List.length_drop, h2nn]
                 exact Nat.add_sub_of_le hoLen)
-            (by simp only [List.length_append, hs0L, hs1L, hs2L, scrRest, List.length_drop, h2nn,
-                  h3nn]
+            (by rw [List.length_append, List.length_append, List.length_append, hs0L, hs1L, hs2L,
+                  List.length_drop, h2nn, h3nn]
                 exact Nat.add_sub_of_le hsLen)
             ?_
           rw [← array64_join2_n outPtr sigO maskO outRest hsoL hmoL,
             ← array64_join3_n scrPtr s0 s1 s2 scrRest hs0L hs1L hs2L,
             hmaskPtr, hd2Ptr, hsbPtr]
-          exact sep_cast hm' (by dsimp only [Rcap, Rbase]; fperm)
+          exact fperm% [Rcap, Rbase] hm'
         sym =>
-          fsteps_nogrp
-          fjoin_same
+          fsteps_nogrp; fjoin_same
           · fjoin (fun (_, ()) m1 =>
               CapState outPtr maskPtr scrPtr d2Ptr sbPtr yPtr nBV.toNat yws Rcap m1)
             · ftactic =>
                 rename_i m1 hSt1
-                exact cap_spike_wp hSort hn1' hnMax' hyLen hSt1 hCapQ
+                exact hkSp nBV maskPtr _ _ yws Rcap m1 hn1' hnMax' hyLen hSt1 hCapQ
             · fsteps_nogrp
               · ftactic =>
                   have hSigNe : sigPtr ≠ 0#64 := by assumption
@@ -688,13 +652,13 @@ public theorem bwen_sc_cap_sigma_and_spikes_wp (Γ : Env)
                   have hRcapEq : Rcap = (array64 sigPtr sigWs ⋆ Rbase) := by
                     dsimp only [Rcap]; rw [ite_eq_right hSigNe]
                   rw [hRcapEq] at hm
-                  exact cap_sig_in_wp hSort hn1' hnMax' hsInL hsoL hmoL hs0L
-                    (Rrest := array64 d2Ptr s1 ⋆ array64 sbPtr s2 ⋆ array64 yPtr yws ⋆ Rbase)
-                    (sep_cast hm (by fperm))
+                  exact hkSig nBV maskPtr _ _ sigWs sigO maskO s0
+                    (array64 d2Ptr s1 ⋆ array64 sbPtr s2 ⋆ array64 yPtr yws ⋆ Rbase) mem
+                    hn1' hnMax' hsInL hsoL hmoL hs0L (fperm% hm)
                     fun i sigO' maskO' s0' m' hso' hmo' hs0' hm' => by
                       apply_assumption
                       exact ⟨sigO', maskO', s0', s1, s2, hso', hmo', hs0', hs1L, hs2L,
-                        by rw [hRcapEq]; exact sep_cast hm' (by fperm)⟩
+                        by rw [hRcapEq]; exact fperm% hm'⟩
               · floop_inv
                   (inv := fun (i, ()) ml =>
                     i.toNat ≤ nBV.toNat ∧
@@ -702,17 +666,16 @@ public theorem bwen_sc_cap_sigma_and_spikes_wp (Γ : Env)
                   (μ := fun (i, ()) => nBV.toNat - i.toNat)
                 · fjump; tactic => exact ⟨Nat.zero_le _, hSt0⟩
                 · ftactic =>
-                    rename_i ml ihi hiLe hSt
+                    rename_i ml ihi hiLe hSt; have hCur := hSt
                     rcases hSt with ⟨sigO, maskO, s0, s1, s2, hsoL, hmoL, hs0L, hs1L, hs2L, hml⟩
                     sym =>
                       fsteps_nogrp
                       · tactic => exact dec_sub_n (hnBVeq.symm ▸ by assumption) hnMax'
                       · tactic =>
                           refine ⟨inc_le_n (hnBVeq.symm ▸ by assumption) hnMax', _, _, s0, s1, s2,
-                            ?_, ?_, hs0L, hs1L, hs2L, sep_cast (by assumption) (by fperm)⟩
-                          · exact Eq.trans (by assumption) hsoL
-                          · exact Eq.trans (by assumption) hmoL
-                      · tactic => exact ⟨sigO, maskO, s0, s1, s2, hsoL, hmoL, hs0L, hs1L, hs2L, hml⟩
+                            Eq.trans (by assumption) hsoL, Eq.trans (by assumption) hmoL,
+                            hs0L, hs1L, hs2L, ?_⟩; fperm
+                      · tactic => exact hCur
           · fsteps_nogrp
 
 /-! ## 3. `bwen_sc_form_normal_and_chol_wp` -/
@@ -722,19 +685,15 @@ private def CholMLState (mPtr lPtr : BitVec 64) (mLen lLen : Nat) (R : Mem 64 �
     (array64 mPtr mws ⋆ array64 lPtr lws ⋆ R) m
 private def CholLState (lPtr : BitVec 64) (lLen : Nat) (R : Mem 64 → Prop) (m : Mem 64) : Prop :=
   ∃ lws : List (BitVec 64), lws.length = lLen ∧ (array64 lPtr lws ⋆ R) m
-private c0_subexpr! formNormalBlkSub from bwen_sc_form_normal_and_chol_body at
+private c0_subexpr_slice! formEntrySl from bwen_sc_form_normal_and_chol_body at []
+  cut [kBlk at [to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
+                to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
+                to_group 1, body 0, to_jnz 1, jnzF, to_group 1, body 0, to_jnz 1, jnzF, to_group 1]]
+private c0_subexpr! formBlkSub from bwen_sc_form_normal_and_chol_body at
   [to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
    to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
-   to_group 1, body 0, to_jnz 1, jnzF,
-   to_group 1, body 0, to_jnz 1, jnzF,
-   to_group 1]
-private c0_subexpr! formCholSub from bwen_sc_form_normal_and_chol_body at
-  [to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
-   to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
-   to_group 1, body 0, to_jnz 1, jnzF,
-   to_group 1, body 0, to_jnz 1, jnzF,
-   to_group 1, body 0, to_jnz 1, jnzF,
-   to_group 1, body 0]
+   to_group 1, body 0, to_jnz 1, jnzF, to_group 1, body 0, to_jnz 1, jnzF, to_group 1]
+private c0_subexpr! formCholSub from formBlkSub at [body 0, to_jnz 1, jnzF, to_group 1, body 0]
 private c0_subexpr! formCholJSub from formCholSub at
   [body 0, to_jnz 1, jnzT, to_group 1, body 0, to_group 1, body 0, to_jnz 1, jnzF]
 private theorem add_le_sub1_lt {j dm n : Nat} (hj : j < n) (h : dm ≤ n - 1 - j) : j + dm < n := by
@@ -754,7 +713,7 @@ private theorem form_chol_j_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hQtrue : ∀ m', CholLState lPtr lLen R m' → Q (true, ()) m')
     (hJnext : ∀ m', CholLState lPtr lLen R m' → J.1 (tBV, att + 1, ()) m') :
     wp Γ Q X (formCholJSub lPtr nBV bBV J att tBV) m0 := by
-  unfold formCholJSub; have h0 := bv64_toNat_0
+  dsimp only [formCholJSub]; have h0 := bv64_toNat_0
   have h1 := bv64_toNat_1; have hb65 : bBV.toNat + 1 ≤ 65 := Nat.add_le_add_right hbLe 1
   have hTotLe : (bBV.toNat + 1) * nBV.toNat ≤ 65 * 1048576 := Nat.mul_le_mul hb65 hnMax
   have hnLeL : nBV.toNat ≤ lLen := n_le_mul_succ hlLen
@@ -763,28 +722,22 @@ private theorem form_chol_j_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (μ := fun (_, j, ()) => nBV.toNat - j.toNat)
     · fjump; tactic => exact ⟨Nat.zero_le _, hSt0⟩
     · ftactic =>
-        rename_i mj ihj hjLe hSt
-        sym =>
+        rename_i mj ihj hjLe hSt; sym =>
           fjoin0 (CholLState lPtr lLen R)
           · ftactic =>
-              rename_i mEx hEx
-              sym =>
+              rename_i mEx hEx; sym =>
                 fsteps_nogrp
                 · tactic => exact hEx
                 · tactic => exact hJnext mEx hEx
           · ftactic =>
-              rcases hSt with ⟨lws, hlL, hmj⟩
-              have hCur : CholLState lPtr lLen R mj := ⟨lws, hlL, hmj⟩
-              sym =>
+              have hCur := hSt; rcases hSt with ⟨lws, hlL, hmj⟩; sym =>
                 fsteps_nogrp
                 · ftactic =>
                     have hjLt : j.toNat < nBV.toNat := by assumption
-                    have hjInc := bv_inc_n hjLt hnMax
-                    sym =>
+                    have hjInc := bv_inc_n hjLt hnMax; sym =>
                       fjoin (fun (_, ()) m1 => CholLState lPtr lLen R m1)
                       · ftactic =>
-                          rename_i m1 hSt1
-                          sym =>
+                          rename_i m1 hSt1; sym =>
                             fsteps_nogrp
                             · tactic => exact dec_sub hjInc hjLt
                             · tactic => exact ⟨inc_le hjInc hjLt, hSt1⟩
@@ -806,23 +759,19 @@ private theorem form_chol_j_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                   sym =>
                                     fjoin0 (CholLState lPtr lLen R)
                                     · ftactic =>
-                                        rename_i m2 hSt2
-                                        sym => fsteps_nogrp; tactic => exact hSt2
+                                        rename_i m2 hSt2; sym => fsteps_nogrp; tactic => exact hSt2
                                     · fsteps_nogrp
                                       · floop_inv
                                           (inv := fun (d, ()) md =>
                                             1 ≤ d.toNat ∧ d.toNat ≤ dm.toNat + 1 ∧
                                             CholLState lPtr lLen R md)
                                           (μ := fun (d, ()) => dm.toNat + 1 - d.toNat)
-                                        · fjump
-                                          tactic =>
-                                            refine ⟨Nat.le_refl 1, Nat.le_add_left 1 _, _, ?_,
-                                              sep_cast (by assumption) (by fperm)⟩
-                                            exact Eq.trans (by assumption) hlL
+                                        · fjump; tactic =>
+                                            refine ⟨Nat.le_refl 1, Nat.le_add_left 1 _, _,
+                                              Eq.trans (by assumption) hlL, ?_⟩; fperm
                                         · ftactic =>
-                                            rename_i md ihd hd1 hdLe hStd
-                                            rcases hStd with ⟨lwsD, hlLD, hmd⟩
-                                            sym =>
+                                            rename_i md ihd hd1 hdLe hStd; have hCurD := hStd
+                                            rcases hStd with ⟨lwsD, hlLD, hmd⟩; sym =>
                                               fsteps_nogrp
                                               · ftactic =>
                                                   have hdLeDm : d.toNat ≤ dm.toNat := by assumption
@@ -845,19 +794,16 @@ private theorem form_chol_j_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                                     · tactic => exact dec_sub hdInc hdLt1
                                                     · tactic =>
                                                         refine ⟨hdInc ▸ Nat.le_add_left 1 _,
-                                                          inc_le hdInc hdLt1, _, ?_,
-                                                          sep_cast (by assumption) (by fperm)⟩
-                                                        exact Eq.trans (by assumption) hlLD
+                                                          inc_le hdInc hdLt1, _,
+                                                          Eq.trans (by assumption) hlLD, ?_⟩; fperm
                                               · floop_inv
                                                   (inv := fun (r, ()) mr =>
                                                     r.toNat ≤ dm.toNat ∧ CholLState lPtr lLen R mr)
                                                   (μ := fun (r, ()) => dm.toNat - r.toNat)
-                                                · fjump
-                                                  tactic => exact ⟨Nat.zero_le _, lwsD, hlLD, hmd⟩
+                                                · fjump; tactic => exact ⟨Nat.zero_le _, hCurD⟩
                                                 · ftactic =>
-                                                    rename_i mr ihr hrLe hStr
-                                                    rcases hStr with ⟨lwsR, hlLR, hmr⟩
-                                                    sym =>
+                                                    rename_i mr ihr hrLe hStr; have hCurR := hStr
+                                                    rcases hStr with ⟨lwsR, hlLR, hmr⟩; sym =>
                                                       fsteps_nogrp
                                                       · ftactic =>
                                                           have hrLt : r.toNat < dm.toNat :=
@@ -897,13 +843,11 @@ private theorem form_chol_j_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                                               (μ := fun (s, ()) =>
                                                                 (dm - r).toNat - s.toNat)
                                                             · fjump
-                                                              tactic =>
-                                                                exact ⟨Nat.zero_le _, lwsR, hlLR,
-                                                                  hmr⟩
+                                                              tactic => exact ⟨Nat.zero_le _, hCurR⟩
                                                             · ftactic =>
                                                                 rename_i ms ihs hsLe hSts
-                                                                rcases hSts with
-                                                                  ⟨lwsS, hlLS, hms⟩
+                                                                have hCurS := hSts
+                                                                rcases hSts with ⟨lwsS, hlLS, hms⟩
                                                                 sym =>
                                                                   fsteps_nogrp
                                                                   · ftactic =>
@@ -924,21 +868,18 @@ private theorem form_chol_j_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                                                               hsLtD
                                                                         · tactic =>
                                                                             refine ⟨inc_le hsInc
-                                                                              hsLtD, _, ?_,
-                                                                              sep_cast
+                                                                              hsLtD, _,
+                                                                              Eq.trans
                                                                                 (by assumption)
-                                                                                (by fperm)⟩
-                                                                            exact Eq.trans
-                                                                              (by assumption) hlLS
+                                                                                hlLS, ?_⟩; fperm
                                                                   · tactic =>
                                                                       exact dec_sub hrInc hrLt
                                                                   · tactic =>
                                                                       exact ⟨inc_le hrInc hrLt,
-                                                                        lwsS, hlLS, hms⟩
-                                                      · tactic => exact ⟨lwsR, hlLR, hmr⟩
+                                                                        hCurS⟩
+                                                      · tactic => exact hCurR
                                       · tactic =>
-                                          refine ⟨_, ?_, sep_cast (by assumption) (by fperm)⟩
-                                          exact Eq.trans (by assumption) hlL
+                                          refine ⟨_, Eq.trans (by assumption) hlL, ?_⟩; fperm
                               · fsteps_nogrp
                                 · tactic =>
                                     have h : bBV.toNat ≤ nBV.toNat - 1 - j.toNat :=
@@ -960,7 +901,8 @@ private theorem form_chol_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hSt0 : CholMLState mPtr lPtr mLen lLen R m0)
     (hQ : ∀ (ok : Bool) (m' : Mem 64), CholMLState mPtr lPtr mLen lLen R m' → Q (ok, ()) m') :
     wp Γ Q X (formCholSub mPtr lPtr nBV bBV totBV t0) m0 := by
-  unfold formCholSub; have h0 := bv64_toNat_0; have h1 := bv64_toNat_1; have h2 := bv64_toNat_2
+  dsimp only [formCholSub]; have h0 := bv64_toNat_0; have h1 := bv64_toNat_1
+  have h2 := bv64_toNat_2
   have hTotBd : totBV.toNat ≤ 65 * 1048576 :=
     htot.symm ▸ Nat.mul_le_mul (Nat.add_le_add_right hbLe 1) hnMax
   have hnLeM : nBV.toNat ≤ mLen := n_le_mul_succ hmLen
@@ -969,17 +911,14 @@ private theorem form_chol_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (μ := fun (_, att, ()) => 2 - att.toNat)
     · fjump; tactic => exact ⟨Nat.zero_le _, hSt0⟩
     · ftactic =>
-        rename_i ml iha hattLe hSt
-        sym =>
+        rename_i ml iha hattLe hSt; sym =>
           fsteps_nogrp
           · ftactic =>
               have hattLt : att.toNat < 2 := by assumption
-              have hattInc := bv_inc_n hattLt (by decide)
-              sym =>
+              have hattInc := bv_inc_n hattLt (by decide); sym =>
                 fjoin0 (CholMLState mPtr lPtr mLen lLen R)
                 · ftactic =>
-                    rename_i m1 hSt1
-                    sym =>
+                    rename_i m1 hSt1; sym =>
                       floop_inv (inv := fun (t, ()) mt =>
                           t.toNat ≤ totBV.toNat ∧ CholMLState mPtr lPtr mLen lLen R mt)
                         (μ := fun (t, ()) => totBV.toNat - t.toNat)
@@ -990,53 +929,44 @@ private theorem form_chol_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             fsteps_nogrp
                             · tactic => exact dec_sub_tot (by assumption) hTotBd
                             · tactic =>
-                                refine ⟨inc_le_tot (by assumption) hTotBd, mws, _, hmL, ?_,
-                                  sep_cast (by assumption) (by fperm)⟩
-                                exact Eq.trans (by assumption) hlL
+                                refine ⟨inc_le_tot (by assumption) hTotBd, mws, _, hmL,
+                                  Eq.trans (by assumption) hlL, ?_⟩; fperm
                             · ftactic =>
                                 exact form_chol_j_wp hn1 hnMax hbLe hlLen
-                                  (R := array64 mPtr mws ⋆ R)
-                                  ⟨lws, hlL, sep_cast hmt (by fperm)⟩
+                                  (R := array64 mPtr mws ⋆ R) ⟨lws, hlL, fperm% hmt⟩
                                   (fun m' ⟨lws', hlL', hm'⟩ =>
-                                    hQ true m' ⟨mws, lws', hmL, hlL', sep_cast hm' (by fperm)⟩)
+                                    hQ true m' ⟨mws, lws', hmL, hlL', fperm% hm'⟩)
                                   (fun m' ⟨lws', hlL', hm'⟩ =>
                                     iha (t, att + 1, ()) m' (dec_sub hattInc hattLt)
-                                      ⟨inc_le hattInc hattLt, mws, lws', hmL, hlL',
-                                        sep_cast hm' (by fperm)⟩)
+                                      ⟨inc_le hattInc hattLt, mws, lws', hmL, hlL', fperm% hm'⟩)
                 · ftactic =>
-                    rcases hSt with ⟨mws0, lws0, hmL0, hlL0, hml⟩
-                    sym =>
+                    have hCur := hSt; rcases hSt with ⟨mws0, lws0, hmL0, hlL0, hml⟩; sym =>
                       fsteps_nogrp
                       · floop_inv (inv := fun (_, j, ()) mj => mj = ml ∧ j.toNat ≤ nBV.toNat)
                           (μ := fun (_, j, ()) => nBV.toNat - j.toNat)
                         · fjump; tactic => exact ⟨rfl, Nat.zero_le _⟩
                         · ftactic =>
-                            rename_i ihj hjLe
-                            sym =>
+                            rename_i ihj hjLe; sym =>
                               fsteps_nogrp
                               · tactic => exact dec_sub_n (by assumption) hnMax
                               · tactic => exact ⟨rfl, inc_le_n (by assumption) hnMax⟩
-                              · fsteps_nogrp
-                                fjoin_same
+                              · fsteps_nogrp; fjoin_same
                                 · fsteps_nogrp
                                   floop_inv (inv := fun (j, ()) mj2 =>
                                       j.toNat ≤ nBV.toNat ∧ CholMLState mPtr lPtr mLen lLen R mj2)
                                     (μ := fun (j, ()) => nBV.toNat - j.toNat)
-                                  · fjump
-                                    tactic => exact ⟨Nat.zero_le _, mws0, lws0, hmL0, hlL0, hml⟩
+                                  · fjump; tactic => exact ⟨Nat.zero_le _, hCur⟩
                                   · ftactic =>
-                                      rename_i mj2 ihj2 hjLe2 hSt2
-                                      rcases hSt2 with ⟨mws2, lws2, hmL2, hlL2, hmj2⟩
-                                      sym =>
+                                      rename_i mj2 ihj2 hjLe2 hSt2; have hCur2 := hSt2
+                                      rcases hSt2 with ⟨mws2, lws2, hmL2, hlL2, hmj2⟩; sym =>
                                         fsteps_nogrp
                                         · tactic => exact dec_sub_n (by assumption) hnMax
                                         · tactic =>
-                                            refine ⟨inc_le_n (by assumption) hnMax, _, lws2, ?_,
-                                              hlL2, sep_cast (by assumption) (by fperm)⟩
-                                            exact Eq.trans (by assumption) hmL2
-                                        · tactic => exact ⟨mws2, lws2, hmL2, hlL2, hmj2⟩
+                                            refine ⟨inc_le_n (by assumption) hnMax, _, lws2,
+                                              Eq.trans (by assumption) hmL2, hlL2, ?_⟩; fperm
+                                        · tactic => exact hCur2
                                 · fsteps_nogrp
-                      · tactic => exact ⟨mws0, lws0, hmL0, hlL0, hml⟩
+                      · tactic => exact hCur
           · tactic => exact hSt
 private theorem form_normal_blk_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {fPtr wPtr delta mPtr lPtr nBV mBV nbBV bBV totBV t0 wBV : BitVec 64}
@@ -1051,8 +981,8 @@ private theorem form_normal_blk_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hQ : ∀ (ok : Bool) (m' : Mem 64),
       CholMLState mPtr lPtr mLen lLen (array64 fPtr fws ⋆ array64 wPtr wws ⋆ R) m' →
         Q (ok, ()) m') :
-    wp Γ Q X (formNormalBlkSub fPtr wPtr delta mPtr lPtr nBV mBV nbBV bBV totBV t0 wBV) m0 := by
-  unfold formNormalBlkSub; have h0 := bv64_toNat_0
+    wp Γ Q X (formBlkSub fPtr wPtr delta mPtr lPtr nBV mBV nbBV bBV totBV t0 wBV) m0 := by
+  dsimp only [formBlkSub]; have h0 := bv64_toNat_0
   have h1 := bv64_toNat_1; let w : Nat := 2 * mBV.toNat + 1
   let Rfull : Mem 64 → Prop := array64 fPtr fws ⋆ array64 wPtr wws ⋆ R
   have hw65 : w ≤ 65 := Nat.add_le_add_right (Nat.mul_le_mul_left 2 hmLe) 1
@@ -1107,9 +1037,10 @@ private theorem form_normal_blk_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     rcases hStb with ⟨mwsB, lwsB, hmB, hlB, hmb⟩
                     refine ⟨Nat.zero_le _, mwsB, lwsB, hmB, hlB, ?_⟩
                     dsimp only [Rfull] at hmb; rw [hWsplit] at hmb
-                    exact sep_cast hmb (by dsimp only [RwBlk]; fperm)
+                    exact fperm% [RwBlk] hmb
                 · ftactic =>
-                    rename_i mi ihi hiLe hSti; rcases hSti with ⟨mwsI, lwsI, hmI, hlI, hmi⟩
+                    rename_i mi ihi hiLe hSti; have hCurI := hSti
+                    rcases hSti with ⟨mwsI, lwsI, hmI, hlI, hmi⟩
                     let Ri := array64 fPtr fws ⋆ array64 wBlkPtr wBlkWs ⋆ RwBlk
                     sym =>
                       fsteps_nogrp
@@ -1187,11 +1118,10 @@ private theorem form_normal_blk_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                                   tactic =>
                                                     refine ⟨Nat.le_refl _, hj0Le1, mwsI, lwsI, hmI,
                                                       hlI, ?_⟩
-                                                    rw [hFsplit] at hmi
-                                                    exact sep_cast hmi
-                                                      (by dsimp only [RfRow]; fperm)
+                                                    rw [hFsplit] at hmi; exact fperm% [RfRow] hmi
                                                 · ftactic =>
                                                     rename_i mc1 ihc1 hc1Lo hc1Hi hStc1
+                                                    have hCurC1 := hStc1
                                                     rcases hStc1 with ⟨mws1, lws1, hm1, hl1, hmc1⟩
                                                     sym =>
                                                       fsteps_nogrp
@@ -1234,11 +1164,10 @@ private theorem form_normal_blk_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                                                   · fjump
                                                                     tactic =>
                                                                       exact ⟨Nat.le_refl _,
-                                                                        hc1LeC2m, mws1, lws1, hm1,
-                                                                        hl1, hmc1⟩
+                                                                        hc1LeC2m, hCurC1⟩
                                                                   · ftactic =>
                                                                       rename_i mc2 ihc2 hc2Lo hc2Hi
-                                                                        hStc2
+                                                                        hStc2; have hCurC2 := hStc2
                                                                       rcases hStc2 with ⟨mws2, lws2,
                                                                         hm2, hl2, hmc2⟩
                                                                       sym =>
@@ -1317,11 +1246,8 @@ private theorem form_normal_blk_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                                                                       hc2Lt, mws3,
                                                                                     lws2,
                                                                                     h3L.trans hm2,
-                                                                                    hl2, sep_cast
-                                                                                      hm3
-                                                                                      (by dsimp only
-                                                                                            [Rc]
-                                                                                          fperm)⟩
+                                                                                    hl2,
+                                                                                    fperm% [Rc] hm3⟩
                                                                         · tactic =>
                                                                             exact dec_sub hc1Inc
                                                                               hc1Lt
@@ -1330,8 +1256,7 @@ private theorem form_normal_blk_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                                                               Nat.le_trans hc1Lo
                                                                                 (Nat.le_succ _),
                                                                               inc_le hc1Inc hc1Lt,
-                                                                              mws2, lws2, hm2, hl2,
-                                                                              hmc2⟩
+                                                                              hCurC2⟩
                                                             · fsteps_nogrp
                                                               · tactic =>
                                                                   exact (Nat.min_eq_left
@@ -1347,8 +1272,7 @@ private theorem form_normal_blk_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                                       · tactic =>
                                                           refine ⟨mws1, lws1, hm1, hl1, ?_⟩
                                                           dsimp only [Ri]; rw [hFsplit]
-                                                          exact sep_cast hmc1
-                                                            (by dsimp only [RfRow]; fperm)
+                                                          exact fperm% [RfRow] hmc1
                                           · fsteps_nogrp
                                             · tactic =>
                                                 exact (Nat.min_eq_left
@@ -1363,12 +1287,11 @@ private theorem form_normal_blk_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                           rw [bv64_sub_small (Nat.le_of_lt (by assumption)),
                                             ite_eq_left (by assumption)]
                                       · tactic => rw [ite_eq_right (by assumption)]; exact h0
-                              · tactic => exact ⟨mwsI, lwsI, hmI, hlI, hmi⟩
+                              · tactic => exact hCurI
                       · tactic => exact dec_sub hblkInc hblkLt
                       · tactic =>
                           refine ⟨inc_le hblkInc hblkLt, mwsI, lwsI, hmI, hlI, ?_⟩
-                          dsimp only [Rfull]; rw [hWsplit]
-                          exact sep_cast hmi (by dsimp only [RwBlk]; fperm)
+                          dsimp only [Rfull]; rw [hWsplit]; exact fperm% [RwBlk] hmi
           · fjoin0 (CholMLState mPtr lPtr mLen lLen Rfull)
             · ftactic =>
                 rename_i mD hStD
@@ -1380,25 +1303,44 @@ private theorem form_normal_blk_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   (μ := fun (j, ()) => nBV.toNat - j.toNat)
                 · fjump; tactic => exact ⟨Nat.zero_le _, hStb⟩
                 · ftactic =>
-                    rename_i mj ihj hjLe hStj; rcases hStj with ⟨mwsJ, lwsJ, hmJ, hlJ, hmj⟩
+                    rename_i mj ihj hjLe hStj; have hCurJ := hStj
+                    rcases hStj with ⟨mwsJ, lwsJ, hmJ, hlJ, hmj⟩
                     sym =>
                       fsteps_nogrp
                       · tactic => exact dec_sub_n (by assumption) hnMax
                       · tactic =>
-                          refine ⟨inc_le_n (by assumption) hnMax, _, lwsJ, ?_, hlJ,
-                            sep_cast (by assumption) (by fperm)⟩
-                          exact Eq.trans (by assumption) hmJ
-                      · tactic => exact ⟨mwsJ, lwsJ, hmJ, hlJ, hmj⟩
+                          refine ⟨inc_le_n (by assumption) hnMax, _, lwsJ,
+                            Eq.trans (by assumption) hmJ, hlJ, ?_⟩; fperm
+                      · tactic => exact hCurJ
               · tactic => exact hStb
 
 public theorem bwen_sc_form_normal_and_chol_wp (Γ : Env) :
     ∀ xs m Q X, bwenScFormNormalAndCholSpec xs m Q X →
       Func.wp Γ bwen_sc_form_normal_and_chol_body xs m Q X := by
   rintro ⟨fPtr, wPtr, nmn, delta, mPtr, lPtr, ⟨⟩⟩ mem Q X ⟨hBad, hGood⟩
-  unfold Func.wp bwen_sc_form_normal_and_chol_body; have h0 := bv64_toNat_0
+  dsimp only [Func.wp]; fsplit_wp formEntrySl_eq
+  refine wp_cut_tail
+    (fun kBlk => ∀ (nBV mBV nbBV bBV totBV t0 wBV : BitVec 64) (fws wws : List (BitVec 64))
+      (mLen lLen : Nat) (R : Mem 64 → Prop) (mt : Mem 64),
+      1 ≤ nBV.toNat → nBV.toNat ≤ 1048576 → mBV.toNat ≤ 32 → 1 ≤ nbBV.toNat → nbBV.toNat ≤ 3 →
+      bBV.toNat ≤ 64 → wBV.toNat = 2 * mBV.toNat + 1 → totBV.toNat = (bBV.toNat + 1) * nBV.toNat →
+      nbBV.toNat * (nBV.toNat * (2 * mBV.toNat + 1)) ≤ fws.length →
+      nbBV.toNat * nBV.toNat ≤ wws.length → (bBV.toNat + 1) * nBV.toNat ≤ mLen →
+      (bBV.toNat + 1) * nBV.toNat ≤ lLen →
+      CholMLState mPtr lPtr mLen lLen (array64 fPtr fws ⋆ array64 wPtr wws ⋆ R) mt →
+      (∀ ok m', CholMLState mPtr lPtr mLen lLen (array64 fPtr fws ⋆ array64 wPtr wws ⋆ R) m' →
+        Q (ok, ()) m') →
+      wp Γ Q X (kBlk nBV mBV nbBV bBV totBV t0 wBV) mt)
+    (fun _ _ _ _ _ _ _ _ _ _ _ _ _ hn1 hnMax hmLe hnb1 hnbLe hbLe hwBV htot hfLen hwLen hmLen hlLen
+        hStt hQfull =>
+      form_normal_blk_wp hn1 hnMax hmLe hnb1 hnbLe hbLe hwBV htot hfLen hwLen hmLen hlLen
+        hStt hQfull)
+    (fun kBlk hkBlk => ?_)
+  dsimp only [formEntrySl]; have h0 := bv64_toNat_0
   have h1 := bv64_toNat_1; have h2 := bv64_toNat_2
-  have h3 := bv64_toNat_3; have h32 := bv64_toNat_32
-  have h64 := bv64_toNat_64; have hMax := bv64_toNat_maxDim; have hnDef := bv64_and_lo32 nmn
+  have h3 : (3 : BitVec 64).toNat = 3 := rfl; have h32 : (32 : BitVec 64).toNat = 32 := rfl
+  have h64 : (64 : BitVec 64).toNat = 64 := rfl
+  have hMax : (1048576 : BitVec 64).toNat = 1048576 := rfl; have hnDef := bv64_and_lo32 nmn
   have hmDef : ((nmn >>> 32#64) &&& 255#64).toNat = (nmn.toNat / 2 ^ 32) % 256 := by
     rw [bv64_and_255]
     change (nmn >>> (32 : Nat)).toNat % 256 = _
@@ -1429,18 +1371,15 @@ public theorem bwen_sc_form_normal_and_chol_wp (Γ : Env) :
         exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
           (hnbDef.symm ▸ by assumption))))))))
     · ftactic =>
-        have hFNe : fPtr ≠ 0#64 := by assumption
-        have hWNe : wPtr ≠ 0#64 := by assumption
-        have hMNe : mPtr ≠ 0#64 := by assumption
-        have hLNe : lPtr ≠ 0#64 := by assumption
         have hn1 : 1 ≤ (nmn &&& 0xFFFFFFFF#64).toNat := bv64_toNat_ne_zero (by assumption)
         have hnMax : (nmn &&& 0xFFFFFFFF#64).toNat ≤ bwenMaxDim := hnDef.symm ▸ by assumption
         have hmLe : ((nmn >>> 32#64) &&& 255#64).toNat ≤ 32 := hmDef.symm ▸ by assumption
         have hnb1 : 1 ≤ ((nmn >>> 40#64) &&& 255#64).toNat := bv64_toNat_ne_zero (by assumption)
         have hnbLe : ((nmn >>> 40#64) &&& 255#64).toNat ≤ 3 := hnbDef.symm ▸ by assumption
         obtain ⟨fws, wws, mws0, lws0, R, hm0, hfLen, hwLen, hmLen, hlLen, hQ⟩ :=
-          hGood hFNe hWNe hMNe hLNe hn1 hnMax hmLe hnb1 hnbLe
-        unfold bwenMaxDim at hnMax
+          hGood (by assumption) (by assumption) (by assumption) (by assumption)
+            hn1 hnMax hmLe hnb1 hnbLe
+        dsimp only [bwenMaxDim] at hnMax
         let nBV : BitVec 64 := nmn &&& (4294967295 : BitVec 64)
         let mBV : BitVec 64 := (nmn >>> (32 : Nat)) &&& (255 : BitVec 64)
         let nbBV : BitVec 64 := (nmn >>> (40 : Nat)) &&& (255 : BitVec 64)
@@ -1452,11 +1391,11 @@ public theorem bwen_sc_form_normal_and_chol_wp (Γ : Env) :
         have hnbLe' : nbBV.toNat ≤ 3 := hnbLe
         let Rfull : Mem 64 → Prop := array64 fPtr fws ⋆ array64 wPtr wws ⋆ R
         have hSt0 : CholMLState mPtr lPtr mws0.length lws0.length Rfull mem :=
-          ⟨mws0, lws0, rfl, rfl, sep_cast hm0 (by dsimp only [Rfull]; fperm)⟩
+          ⟨mws0, lws0, rfl, rfl, fperm% [Rfull] hm0⟩
         have hQfull : ∀ (ok : Bool) (m' : Mem 64),
             CholMLState mPtr lPtr mws0.length lws0.length Rfull m' → Q (ok, ()) m' := by
           rintro ok m' ⟨mws', lws', hmL', hlL', hm'⟩
-          exact hQ ok mws' lws' m' hmL' hlL' (sep_cast hm' (by dsimp only [Rfull]; fperm))
+          exact hQ ok mws' lws' m' hmL' hlL' (fperm% [Rfull] hm')
         sym =>
           fsteps_nogrp
           fjoin_same (fun (bBV : BitVec 64) => bBV.toNat = min (nBV.toNat - 1) (2 * mBV.toNat))
@@ -1488,7 +1427,8 @@ public theorem bwen_sc_form_normal_and_chol_wp (Γ : Env) :
                   (μ := fun (t, ()) => ((bBV + 1) * nBV).toNat - t.toNat)
                 · fjump; tactic => exact ⟨Nat.zero_le _, hSt0⟩
                 · ftactic =>
-                    rename_i mt iht htLe hStt; rcases hStt with ⟨mws, lws, hmL, hlL, hmt⟩
+                    rename_i mt iht htLe hStt; have hCurT := hStt
+                    rcases hStt with ⟨mws, lws, hmL, hlL, hmt⟩
                     sym =>
                       fsteps_nogrp
                       · tactic =>
@@ -1498,12 +1438,12 @@ public theorem bwen_sc_form_normal_and_chol_wp (Γ : Env) :
                       · tactic =>
                           have htLt : t.toNat < ((bBV + 1) * nBV).toNat := by
                             rw [hTotEq, hnEq]; assumption
-                          refine ⟨inc_le_tot htLt hTotBd, _, lws, ?_, hlL,
-                            sep_cast (by assumption) (by fperm)⟩
-                          exact Eq.trans (by assumption) hmL
+                          refine ⟨inc_le_tot htLt hTotBd, _, lws,
+                            Eq.trans (by assumption) hmL, hlL, ?_⟩; fperm
                       · ftactic =>
-                          exact form_normal_blk_wp hn1' hnMax' hmLe' hnb1' hnbLe' hbLe hwBV hTotEq
-                            hfLen hwLen hmLenB hlLenB ⟨mws, lws, hmL, hlL, hmt⟩ hQfull
+                          exact hkBlk _ _ _ _ _ _ _ fws wws mws0.length lws0.length R mt hn1' hnMax'
+                            hmLe' hnb1' hnbLe' hbLe hwBV hTotEq hfLen hwLen hmLenB hlLenB hCurT
+                            hQfull
           · fsteps_nogrp
             · tactic =>
                 rw [bv64_sub_small (a := nBV) (b := 1) hn1', h1]

@@ -1998,9 +1998,7 @@ private theorem replay_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 hPoolFinE hDeferSub hTileME hInvE hmE1 (fun m' h => hTo m' (hJevFull false m' h))
                 hQFail) hQEff)
 
-public section
-
-theorem l0c1_replay_stream_wp (Γ : Env)
+public theorem l0c1_replay_stream_wp (Γ : Env)
     (hSparse : Γ.Has "l0c1_sparse_primal_upper" l0c1SparsePrimalUpperSpec)
     (hPoolIns : Γ.Has "l0c1_pool_insert" l0c1PoolInsertSpec)
     (hCheckTile : Γ.Has "l0c1_check_dual_tile" l0c1CheckDualTileSpec)
@@ -2199,8 +2197,6 @@ theorem l0c1_replay_stream_wp (Γ : Env)
                   hMM hmd1 hmdLe hCs hMinEff hValidE hlam0Fin hLam0Ok hPtE hWfE hmE hevDone hevLe
                   hevCur hlcTc hplE hspE hCnE hPoolFinE hDeferSub hTileME hInvE' hLastScr ihev'
                   hQFail)
-end
-
 #assert_std3 l0c1_replay_stream_wp
 
 end LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ReplayStream

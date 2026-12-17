@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+import Init.Data.Rat.Lemmas
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
@@ -50,11 +51,16 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
 /-! ## 1. Bit-Packing, Flag, & Error-Exit Helpers -/
 
+private theorem bv_inc_cnt {i : BitVec 64} {n : Nat} (hlt : i.toNat < n)
+    (hn : n ≤ (spcMaxBw + 1) * bwenMaxDim) : (i + 1).toNat = i.toNat + 1 :=
+  bv64_add1_toNat i (Nat.lt_of_le_of_lt (Nat.le_trans hlt hn) (by decide))
+
 private theorem pack_n_and_b_eq {nBV bBV : BitVec 64}
     (hnM : nBV.toNat ≤ bwenMaxDim) (hbM : bBV.toNat ≤ spcMaxBw) :
     ((nBV ||| (bBV <<< 32#64)) &&& 0xFFFFFFFF#64).toNat = nBV.toNat ∧
     ((nBV ||| (bBV <<< 32#64)) >>> 32#64).toNat = bBV.toNat := by
-  unfold bwenMaxDim at hnM; unfold spcMaxBw at hbM
+  have hn32 : nBV.toNat < 2 ^ 32 := Nat.lt_of_le_of_lt hnM (by decide)
+  have hb32 : bBV.toNat < 2 ^ 32 := Nat.lt_of_le_of_lt hbM (by decide)
   have hsh : bBV <<< 32#64 = bBV <<< 32 := rfl
   have hsr : ∀ x : BitVec 64, x >>> 32#64 = x >>> 32 := fun _ => rfl
   rw [hsh, hsr]
@@ -66,16 +72,15 @@ private theorem pack_n_and_b_eq {nBV bBV : BitVec 64}
         rw [BitVec.getElem_eq_testBit_toNat]
         change (2 ^ 32 - 1).testBit i = true
         rw [Nat.testBit_two_pow_sub_one]; exact decide_eq_true h32
-      simp [hm, show ¬ 32 ≤ i by omega]
+      simp [hm, Nat.not_le.mpr h32]
     · have hm : (0xFFFFFFFF#64 : BitVec 64)[i] = false := by
         rw [BitVec.getElem_eq_testBit_toNat]
         change (2 ^ 32 - 1).testBit i = false
         rw [Nat.testBit_two_pow_sub_one]; exact decide_eq_false h32
       have hn0 : nBV[i] = false := by
         rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_eq_decide_div_mod_eq]
-        have hpow : 2 ^ 32 ≤ 2 ^ i := Nat.pow_le_pow_right (by omega) (by omega)
-        have hlt : nBV.toNat < 2 ^ i := by omega
-        rw [Nat.div_eq_of_lt hlt]; rfl
+        have hpow : 2 ^ 32 ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) (Nat.le_of_not_lt h32)
+        rw [Nat.div_eq_of_lt (Nat.lt_of_lt_of_le hn32 hpow)]; rfl
       simp [hm, hn0]
   have hhi : (nBV ||| (bBV <<< 32)) >>> 32 = bBV := by
     apply BitVec.eq_of_getElem_eq; intro i hi
@@ -83,18 +88,19 @@ private theorem pack_n_and_b_eq {nBV bBV : BitVec 64}
     by_cases h32 : 32 + i < 64
     · have hn0 : nBV[32 + i] = false := by
         rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_eq_decide_div_mod_eq]
-        have hpow : 2 ^ 32 ≤ 2 ^ (32 + i) := Nat.pow_le_pow_right (by omega) (by omega)
-        have hlt : nBV.toNat < 2 ^ (32 + i) := by omega
-        rw [Nat.div_eq_of_lt hlt]; rfl
+        have hpow : 2 ^ 32 ≤ 2 ^ (32 + i) :=
+          Nat.pow_le_pow_right (by decide) (Nat.le_add_right 32 i)
+        rw [Nat.div_eq_of_lt (Nat.lt_of_lt_of_le hn32 hpow)]; rfl
       simp [h32, hn0]
-    · have hb0 : bBV[i] = false := by
+    · have h64 : 64 ≤ 32 + i := Nat.le_of_not_lt h32
+      have hi32 : 32 ≤ i := Nat.le_of_add_le_add_left (show 32 + 32 ≤ 32 + i from h64)
+      have hb0 : bBV[i] = false := by
         rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_eq_decide_div_mod_eq]
-        have hpow : 2 ^ 32 ≤ 2 ^ i := Nat.pow_le_pow_right (by omega) (by omega)
-        have hlt : bBV.toNat < 2 ^ i := by omega
-        rw [Nat.div_eq_of_lt hlt]; rfl
+        have hpow : 2 ^ 32 ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) hi32
+        rw [Nat.div_eq_of_lt (Nat.lt_of_lt_of_le hb32 hpow)]; rfl
       have hge : nBV.getLsbD (32 + i) = false := by
         rw [BitVec.getLsbD, Nat.testBit_eq_decide_div_mod_eq]
-        have hpow : 2 ^ 64 ≤ 2 ^ (32 + i) := Nat.pow_le_pow_right (by omega) (by omega)
+        have hpow : 2 ^ 64 ≤ 2 ^ (32 + i) := Nat.pow_le_pow_right (by decide) h64
         rw [Nat.div_eq_of_lt (Nat.lt_of_lt_of_le nBV.isLt hpow)]; rfl
       simp [h32, hb0, hge]
   exact ⟨congrArg BitVec.toNat hlo, congrArg BitVec.toNat hhi⟩
@@ -125,9 +131,9 @@ private theorem bytes64_ofBytes_take8 (ws : List (BitVec 64)) (k : Nat) (hk : k 
       rw [hcons, List.take_left' hlen8, BitVec.ofInt_ofBytes_toBytes 64 8 rfl w]
     | succ k' =>
       simp only [List.getD_eq_getElem?_getD, List.getElem?_cons_succ]
-      rw [hcons, show 8 * (k' + 1) = 8 + 8 * k' by omega, ← List.drop_drop,
-        List.drop_left' hlen8]
-      exact ih k' (by simp at hk; omega)
+      rw [hcons, show 8 * (k' + 1) = 8 + 8 * k' from by rw [Nat.mul_succ, Nat.add_comm],
+        ← List.drop_drop, List.drop_left' hlen8]
+      exact ih k' (Nat.lt_of_succ_lt_succ hk)
 
 private c0_subexpr! applyErr1 from applyS1 at
   [after_call "bwen_sc_prob_bytes_size", to_group 1, body 0]
@@ -165,13 +171,13 @@ private theorem wp_err_entry {Γ : Env} {Q : Post [i64]} {X : XPost}
   · obtain ⟨hwNe, hw64, hwAl⟩ := hok
     obtain ⟨hdrWs, hhdrL, _, hsp⟩ := work_split_hdr_only hw64 hwb60 (workPtr := workPtr)
     rw [hsp, array64_hdr8_split hhdrL] at hm
-    unfold applyErrBlock
+    dsimp only [applyErrBlock]
     sym =>
       fsteps
       all_goals tactic =>
         first
         | exact absurd (by assumption : workPtr = 0#64) hwNe
-        | (have hlt : wlen.toNat < 64 := by assumption; omega)
+        | exact absurd (by assumption : wlen.toNat < 64) (Nat.not_lt.mpr (hwl.symm ▸ hw64))
         | exact absurd hwAl (by assumption)
         | (rename_i m' hm'
            obtain ⟨hlen', hjoin⟩ := work_rejoin_hdr_only hw64 (hdrWs' :=
@@ -179,17 +185,40 @@ private theorem wp_err_entry {Γ : Env} {Q : Post [i64]} {X : XPost}
               6#64, 0#64, 0#64, 0x7FF0000000000000#64]) rfl hwb60 (workPtr := workPtr)
            refine hQ 0#64 _ m' hlen' (Or.inl rfl) ?_ (fun h => absurd h (by decide))
            rw [← hjoin, ← array64_hdr8_join]
-           exact sep_cast hm' (by fperm))
-  · unfold applyErrBlock
+           exact fperm% hm')
+  · dsimp only [applyErrBlock]
     sym =>
       fsteps
       all_goals tactic =>
         first
-        | (have h1 : workPtr ≠ 0#64 := by assumption
-           have h2 : ¬ wlen.toNat < 64 := by assumption
-           have h3 : (workPtr &&& 7#64) = 0#64 := by assumption
-           exact absurd ⟨h1, by omega, h3⟩ hok)
+        | exact absurd ⟨by assumption, hwl ▸ Nat.le_of_not_lt (by assumption), by assumption⟩ hok
         | exact hQ 0#64 wb m rfl (Or.inl rfl) (by assumption) (fun h => absurd h (by decide))
+
+private theorem err_hdr_ret0 {probPtr condPtr workPtr : BitVec 64}
+    {pb cb wb : List UInt8} {outWs : List (BitVec 64)} {code : BitVec 64}
+    {R : Mem 64 → Prop} {Q : Post [i64]} {m' : Mem 64}
+    (hfit : 64 + pb.length ≤ wb.length) (houtL : outWs.length * 8 = pb.length)
+    (hwb60 : wb.length < 2 ^ 60)
+    (hm' : (cell64 workPtr 0#64 ⋆ cell64 (workPtr + 8#64) 0x7FF0000000000000#64 ⋆
+      cell64 (workPtr + 16#64) 0x7FF0000000000000#64 ⋆
+      cell64 (workPtr + 24#64) 0x7FF0000000000000#64 ⋆
+      cell64 (workPtr + 32#64) code ⋆ cell64 (workPtr + 40#64) 0#64 ⋆
+      cell64 (workPtr + 48#64) 0#64 ⋆ cell64 (workPtr + 56#64) 0x7FF0000000000000#64 ⋆
+      bytes probPtr pb ⋆ bytes condPtr cb ⋆ array64 (workPtr + 64#64) outWs ⋆
+      bytes (workPtr + BitVec.ofNat 64 (64 + pb.length)) (wb.drop (64 + pb.length)) ⋆ R) m')
+    (hQ : ∀ (rc : BitVec 64) (wb' : List UInt8) (m' : Mem 64),
+      wb'.length = wb.length → (rc = 0#64 ∨ rc = 1#64) →
+      (bytes probPtr pb ⋆ bytes condPtr cb ⋆ bytes workPtr wb' ⋆ R) m' →
+      (rc = 1#64 → BwenSpectralApplyWitness pb cb wb') → Q (rc, ()) m') :
+    Q (0#64, ()) m' := by
+  refine ret0_of_hdr_body (hdrWs' := [0#64, 0x7FF0000000000000#64, 0x7FF0000000000000#64,
+    0x7FF0000000000000#64, code, 0#64, 0#64, 0x7FF0000000000000#64]) hfit houtL hwb60 ?_ rfl hQ
+  rw [← array64_hdr8_join]; exact fperm% hm'
+
+private theorem not_lt64_of_fit {wlen : BitVec 64} {pb wb : List UInt8}
+    (hwl : wlen.toNat = wb.length) (hfit : 64 + pb.length ≤ wb.length)
+    (hlt : wlen.toNat < 64) : False :=
+  absurd hlt (Nat.not_lt.mpr (hwl.symm ▸ Nat.le_trans (Nat.le_add_right 64 pb.length) hfit))
 
 private theorem wp_err_code1 {Γ : Env} {Q : Post [i64]} {X : XPost}
     {probPtr condPtr workPtr wlen : BitVec 64}
@@ -207,23 +236,15 @@ private theorem wp_err_code1 {Γ : Env} {Q : Post [i64]} {X : XPost}
       (rc = 1#64 → BwenSpectralApplyWitness pb cb wb') → Q (rc, ()) m') :
     wp Γ Q X (applyErr1 workPtr wlen) m := by
   rw [array64_hdr8_split hhdrL] at hm
-  unfold applyErr1
+  dsimp only [applyErr1]
   sym =>
     fsteps
     all_goals tactic =>
       first
       | exact absurd (by assumption : workPtr = 0#64) hworkNe
-      | (have hltW : wlen.toNat < 64 := by assumption; omega)
+      | exact not_lt64_of_fit hwl hfit (by assumption)
       | exact absurd hworkAl (by assumption)
-      | (rename_i m' hm'
-         have hmJ : (bytes probPtr pb ⋆ bytes condPtr cb ⋆
-             array64 workPtr [0#64, 0x7FF0000000000000#64, 0x7FF0000000000000#64,
-               0x7FF0000000000000#64, 1#64, 0#64, 0#64, 0x7FF0000000000000#64] ⋆
-             array64 (workPtr + 64#64) outWs ⋆
-             bytes (workPtr + BitVec.ofNat 64 (64 + pb.length))
-               (wb.drop (64 + pb.length)) ⋆ R) m' := by
-           rw [← array64_hdr8_join]; exact sep_cast hm' (by fperm)
-         exact ret0_of_hdr_body hfit houtL hwb60 hmJ rfl hQ)
+      | (rename_i m' hm'; exact err_hdr_ret0 hfit houtL hwb60 (fperm% hm') hQ)
 
 private theorem wp_err_code2 {Γ : Env} {Q : Post [i64]} {X : XPost}
     {probPtr condPtr workPtr wlen : BitVec 64}
@@ -241,23 +262,15 @@ private theorem wp_err_code2 {Γ : Env} {Q : Post [i64]} {X : XPost}
       (rc = 1#64 → BwenSpectralApplyWitness pb cb wb') → Q (rc, ()) m') :
     wp Γ Q X (applyErr2 workPtr wlen) m := by
   rw [array64_hdr8_split hhdrL] at hm
-  unfold applyErr2
+  dsimp only [applyErr2]
   sym =>
     fsteps
     all_goals tactic =>
       first
       | exact absurd (by assumption : workPtr = 0#64) hworkNe
-      | (have hltW : wlen.toNat < 64 := by assumption; omega)
+      | exact not_lt64_of_fit hwl hfit (by assumption)
       | exact absurd hworkAl (by assumption)
-      | (rename_i m' hm'
-         have hmJ : (bytes probPtr pb ⋆ bytes condPtr cb ⋆
-             array64 workPtr [0#64, 0x7FF0000000000000#64, 0x7FF0000000000000#64,
-               0x7FF0000000000000#64, 2#64, 0#64, 0#64, 0x7FF0000000000000#64] ⋆
-             array64 (workPtr + 64#64) outWs ⋆
-             bytes (workPtr + BitVec.ofNat 64 (64 + pb.length))
-               (wb.drop (64 + pb.length)) ⋆ R) m' := by
-           rw [← array64_hdr8_join]; exact sep_cast hm' (by fperm)
-         exact ret0_of_hdr_body hfit houtL hwb60 hmJ rfl hQ)
+      | (rename_i m' hm'; exact err_hdr_ret0 hfit houtL hwb60 (fperm% hm') hQ)
 
 private theorem wp_err_code3 {Γ : Env} {Q : Post [i64]} {X : XPost}
     {probPtr condPtr workPtr wlen : BitVec 64}
@@ -275,23 +288,15 @@ private theorem wp_err_code3 {Γ : Env} {Q : Post [i64]} {X : XPost}
       (rc = 1#64 → BwenSpectralApplyWitness pb cb wb') → Q (rc, ()) m') :
     wp Γ Q X (applyErr4a workPtr wlen) m := by
   rw [array64_hdr8_split hhdrL] at hm
-  unfold applyErr4a
+  dsimp only [applyErr4a]
   sym =>
     fsteps
     all_goals tactic =>
       first
       | exact absurd (by assumption : workPtr = 0#64) hworkNe
-      | (have hltW : wlen.toNat < 64 := by assumption; omega)
+      | exact not_lt64_of_fit hwl hfit (by assumption)
       | exact absurd hworkAl (by assumption)
-      | (rename_i m' hm'
-         have hmJ : (bytes probPtr pb ⋆ bytes condPtr cb ⋆
-             array64 workPtr [0#64, 0x7FF0000000000000#64, 0x7FF0000000000000#64,
-               0x7FF0000000000000#64, 3#64, 0#64, 0#64, 0x7FF0000000000000#64] ⋆
-             array64 (workPtr + 64#64) outWs ⋆
-             bytes (workPtr + BitVec.ofNat 64 (64 + pb.length))
-               (wb.drop (64 + pb.length)) ⋆ R) m' := by
-           rw [← array64_hdr8_join]; exact sep_cast hm' (by fperm)
-         exact ret0_of_hdr_body hfit houtL hwb60 hmJ rfl hQ)
+      | (rename_i m' hm'; exact err_hdr_ret0 hfit houtL hwb60 (fperm% hm') hQ)
 
 private theorem wp_err_code4 {Γ : Env} {Q : Post [i64]} {X : XPost}
     {probPtr condPtr workPtr wlen : BitVec 64}
@@ -309,23 +314,15 @@ private theorem wp_err_code4 {Γ : Env} {Q : Post [i64]} {X : XPost}
       (rc = 1#64 → BwenSpectralApplyWitness pb cb wb') → Q (rc, ()) m') :
     wp Γ Q X (applyErr5c workPtr wlen) m := by
   rw [array64_hdr8_split hhdrL] at hm
-  unfold applyErr5c
+  dsimp only [applyErr5c]
   sym =>
     fsteps
     all_goals tactic =>
       first
       | exact absurd (by assumption : workPtr = 0#64) hworkNe
-      | (have hltW : wlen.toNat < 64 := by assumption; omega)
+      | exact not_lt64_of_fit hwl hfit (by assumption)
       | exact absurd hworkAl (by assumption)
-      | (rename_i m' hm'
-         have hmJ : (bytes probPtr pb ⋆ bytes condPtr cb ⋆
-             array64 workPtr [0#64, 0x7FF0000000000000#64, 0x7FF0000000000000#64,
-               0x7FF0000000000000#64, 4#64, 0#64, 0#64, 0x7FF0000000000000#64] ⋆
-             array64 (workPtr + 64#64) outWs ⋆
-             bytes (workPtr + BitVec.ofNat 64 (64 + pb.length))
-               (wb.drop (64 + pb.length)) ⋆ R) m' := by
-           rw [← array64_hdr8_join]; exact sep_cast hm' (by fperm)
-         exact ret0_of_hdr_body hfit houtL hwb60 hmJ rfl hQ)
+      | (rename_i m' hm'; exact err_hdr_ret0 hfit houtL hwb60 (fperm% hm') hQ)
 
 private theorem loadVal_f64_cell64 {a v : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (cell64 a v ⋆ R) m) : loadVal m f64 a = some v :=
@@ -369,11 +366,12 @@ private theorem apply_s5_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have houtL8 : C.outWs.length * 8 = C.pb.length := by
     rw [C.houtWsL, C.hpwsL, C.hpLenEq]
   have hpwsB_mem : array64 C.probPtr C.pws = bytes C.probPtr C.pb := by
-    rw [array64_eq_bytes C.probPtr C.pws (by
-      have := bwenProbBytesSize_lt_2_60 C.nBV.toNat C.pBV.toNat C.ngBV.toNat
-      have := C.hpwsL; omega), C.hpwsB]
+    have hlt := bwenProbBytesSize_lt_2_60 C.nBV.toNat C.pBV.toNat C.ngBV.toNat
+    rw [array64_eq_bytes C.probPtr C.pws
+      (Nat.mul_comm C.pws.length 8 ▸ C.hpwsL.symm ▸ Nat.le_of_lt (Nat.lt_trans hlt (by decide))),
+      C.hpwsB]
   have hnb := pack_n_and_b_eq C.hnM C.hbM
-  unfold applyS5
+  dsimp only [applyS5]
   sym =>
     fsteps_nogrp
     fjoin (fun (cholHiBit, ()) mJ =>
@@ -415,7 +413,7 @@ private theorem apply_s5_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   (array64 C.workPtr hdrWsJ ⋆ bytes C.condPtr C.cb ⋆
                     bytes (C.workPtr + BitVec.ofNat 64 (64 + C.pb.length))
                       (C.wb.drop (64 + C.pb.length)) ⋆ R)) mJ := by
-                rw [hpwsB_mem]; exact sep_cast hmJ (by fperm)
+                rw [hpwsB_mem]; exact fperm% hmJ
               refine head_wp_call (vs := (C.probPtr, C.workPtr + 64#64, C.nBV, C.pBV, C.ngBV,
                 C.plen, ())) rfl
                 (hValTail _ mJ _ X ⟨fun hbad => by
@@ -430,7 +428,7 @@ private theorem apply_s5_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   bytes C.condPtr C.cb ⋆ array64 (C.workPtr + 64#64) outWs' ⋆
                   bytes (C.workPtr + BitVec.ofNat 64 (64 + C.pb.length))
                     (C.wb.drop (64 + C.pb.length)) ⋆ R) mT := by
-                rw [← hpwsB_mem]; exact sep_cast hmT (by fperm)
+                rw [← hpwsB_mem]; exact fperm% hmT
               have hout'L8 : outWs'.length * 8 = C.pb.length := by
                 rw [houtWs'L, C.hpwsL, C.hpLenEq]
               cases okT
@@ -490,7 +488,7 @@ private theorem apply_s5_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                  bytes (C.workPtr + BitVec.ofNat 64 (64 + C.pb.length))
                    (C.wb.drop (64 + C.pb.length)) ⋆ R)) m0 := by
               rw [array64_hdr8_split C.hhdrL, hCondSplit, ite_eq_left hhasM, ← hcurOff] at hm0
-              exact sep_cast hm0 (by fperm)
+              exact fperm% hm0
             refine head_wp_call (vs := (lPtr, C.condPtr + curOff, C.nBV ||| (C.bBV <<< 32#64),
               C.tolBit, C.workPtr + 8#64, ())) rfl
               (hCheckChol _ m0 _ X ⟨fun hbad => by
@@ -498,10 +496,10 @@ private theorem apply_s5_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   · exact absurd h hlNeM
                   · exact absurd h hmNe
                   · exact absurd h hsNe
-                  · rw [hnb.1] at h; have := C.hn1; omega
-                  · rw [hnb.1] at h; have := C.hnM; omega
-                  · rw [hnb.2] at h; have := C.hbM; omega
-                  · rw [hnb.1, hnb.2] at h; have := C.hbn; omega,
+                  · exact absurd (hnb.1 ▸ h) (Nat.ne_of_gt C.hn1)
+                  · exact absurd (hnb.1 ▸ h) (Nat.not_lt.mpr C.hnM)
+                  · exact absurd (hnb.2 ▸ h) (Nat.not_lt.mpr C.hbM)
+                  · exact absurd (hnb.1 ▸ hnb.2 ▸ h) (Nat.not_le.mpr C.hbn),
                 fun _ _ _ _ _ _ _ =>
                   ⟨C.lws, C.mws, C.hdrWs.getD 1 0#64, _, hmSp,
                    by rw [hnb.1, hnb.2]; exact C.hlwsL, by rw [hnb.1, hnb.2]; exact hmLen,
@@ -513,7 +511,7 @@ private theorem apply_s5_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 bytes (C.workPtr + BitVec.ofNat 64 (64 + C.pb.length))
                   (C.wb.drop (64 + C.pb.length)) ⋆ R) mC := by
               rw [hCondSplit, ite_eq_left hhasM, ← hcurOff, ← array64_hdr8_join]
-              exact sep_cast hmC (by fperm)
+              exact fperm% hmC
             cases okC
             · sym =>
                 fsteps_nogrp
@@ -528,7 +526,7 @@ private theorem apply_s5_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   have ha8 : C.workPtr + (8 : BitVec 64) + (0 : BitVec 64) * (8 : BitVec 64) =
                       C.workPtr + 8#64 := by simp
                   have hld : loadVal mC f64 (C.workPtr + 8#64) = some err' :=
-                    loadVal_f64_cell64 (sep_cast hmC (by fperm))
+                    loadVal_f64_cell64 (fperm% hmC)
                   refine ⟨err', by dsimp only; rw [ha8]; exact hld, ?_⟩
                   sym =>
                     fsteps_nogrp
@@ -596,19 +594,15 @@ private theorem apply_s4_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hcur0 : (64 : BitVec 64) + bandBytes =
       BitVec.ofNat 64 (8 * (8 + (C.bBV.toNat + 1) * C.nBV.toNat)) := by
     rw [hbandB]; apply BitVec.eq_of_toNat_eq
-    unfold spcMaxBw bwenMaxDim at hbn_le
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    have h64 : (64 : BitVec 64).toNat = 64 := rfl
-    rw [h64, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat, show (64 : BitVec 64).toNat = 64 from rfl,
+      Nat.add_mod_mod, Nat.mul_add]
   have hcur1 : (64 : BitVec 64) + bandBytes + C.nBV * (8 : BitVec 64) =
       BitVec.ofNat 64 (8 * (8 + (C.bBV.toNat + 1) * C.nBV.toNat + C.nBV.toNat)) := by
     rw [hcur0]; apply BitVec.eq_of_toNat_eq
-    have hnM := C.hnM; unfold spcMaxBw bwenMaxDim at hbn_le hnM
-    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat]
-    have h8 : (8 : BitVec 64).toNat = 8 := rfl
-    rw [h8, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-  unfold applyS4
+    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat,
+      show (8 : BitVec 64).toNat = 8 from rfl, Nat.mod_add_mod, Nat.add_mod_mod, Nat.mul_add,
+      Nat.mul_comm C.nBV.toNat 8]
+  dsimp only [applyS4]
   sym =>
     fsteps_nogrp
     fjoin (fun (curOff, wPtr, ()) mJ =>
@@ -663,14 +657,14 @@ private theorem apply_s4_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                        bytes (C.workPtr + BitVec.ofNat 64 (64 + C.pb.length))
                          (C.wb.drop (64 + C.pb.length)) ⋆ R)) m0 := by
                     rw [hCondBase, ite_eq_left hhasW, ← hcur0] at hm0
-                    exact sep_cast hm0 (by fperm)
+                    exact fperm% hm0
                   refine head_wp_call (vs := (C.condPtr + (64#64 + bandBytes), C.nBV, C.cflags,
                     scEffCapBits C.capBit, ())) rfl
                     (hValW _ m0 _ X ⟨fun hbad => by
                         rcases hbad with h | h | h
                         · exact absurd h hnullW
-                        · dsimp only at h; have := C.hn1; simp [h] at this
-                        · dsimp only at h; have := C.hnM; omega,
+                        · exact absurd (congrArg BitVec.toNat h) (Nat.ne_of_gt C.hn1)
+                        · exact absurd h (Nat.not_lt.mpr C.hnM),
                       fun _ _ _ => ⟨C.wws, _, hmW, hwLen, fun okW hokW => ?_⟩⟩)
                   cases okW
                   · sym =>
@@ -766,18 +760,16 @@ private theorem apply_s3_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hbn_le : (C.bBV.toNat + 1) * C.nBV.toNat ≤ (spcMaxBw + 1) * bwenMaxDim :=
     Nat.mul_le_mul (Nat.add_le_add_right C.hbM 1) C.hnM
   have hlCntEq : ((C.bBV + 1#64) * C.nBV).toNat = (C.bBV.toNat + 1) * C.nBV.toNat := by
-    have hbM := C.hbM; have hnM := C.hnM
-    unfold spcMaxBw at hbM hbn_le; unfold bwenMaxDim at hnM hbn_le
-    rw [BitVec.toNat_mul, BitVec.toNat_add]
-    have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
-    have hm1 : (C.bBV.toNat + 1) % 2 ^ 64 = C.bBV.toNat + 1 := Nat.mod_eq_of_lt (by omega)
-    rw [h1, hm1, Nat.mod_eq_of_lt (by omega)]
+    have hb1 : (C.bBV + 1#64).toNat = C.bBV.toNat + 1 :=
+      bv64_add1_toNat C.bBV (Nat.lt_of_le_of_lt (Nat.add_le_add_right C.hbM 1) (by decide))
+    rw [BitVec.toNat_mul, hb1,
+      Nat.mod_eq_of_lt
+        (Nat.lt_of_le_of_lt hbn_le (by decide : (spcMaxBw + 1) * bwenMaxDim < 2 ^ 64))]
   have hbandB : (C.bBV + 1#64) * C.nBV * 8#64 =
       BitVec.ofNat 64 (8 * ((C.bBV.toNat + 1) * C.nBV.toNat)) := by
     apply BitVec.eq_of_toNat_eq
-    unfold spcMaxBw bwenMaxDim at hbn_le
-    rw [BitVec.toNat_mul, hlCntEq]; simp only [BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+    rw [BitVec.toNat_mul, hlCntEq, show (8#64 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_ofNat,
+      Nat.mul_comm]
   have hmL : (array64 (C.condPtr + 64#64) C.lws ⋆
       (array64 C.workPtr C.hdrWs ⋆ bytes C.probPtr C.pb ⋆
        array64 C.condPtr (C.cws.take 8) ⋆
@@ -790,8 +782,8 @@ private theorem apply_s3_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
        array64 (C.workPtr + 64#64) C.outWs ⋆
        bytes (C.workPtr + BitVec.ofNat 64 (64 + C.pb.length))
          (C.wb.drop (64 + C.pb.length)) ⋆ R)) m0 := by
-    rw [hCondBase] at hm0; exact sep_cast hm0 (by fperm)
-  unfold applyS3Loop
+    rw [hCondBase] at hm0; exact fperm% hm0
+  dsimp only [applyS3Loop]
   let lCnt := (C.bBV.toNat + 1) * C.nBV.toNat
   refine wp_loop_inv (ts := [i64])
     (fun (li, ()) mL => mL = m0 ∧ li.toNat ≤ lCnt ∧
@@ -810,9 +802,8 @@ private theorem apply_s3_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         have haddr : C.condPtr + 64#64 + li * 8#64 =
             C.condPtr + 64#64 + BitVec.ofNat 64 (8 * li.toNat) := by
           congr 1; apply BitVec.eq_of_toNat_eq
-          unfold spcMaxBw bwenMaxDim at hbn_le
-          simp only [BitVec.toNat_mul, BitVec.toNat_ofNat]
-          rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+          rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_ofNat,
+            Nat.mul_comm]
         sym =>
           fsteps_nogrp
           ftactic =>
@@ -821,34 +812,28 @@ private theorem apply_s3_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             sym =>
               fsteps_nogrp
               · tactic =>
-                  have h1 : (1 : BitVec 64).toNat = 1 := rfl
-                  have hli1 : (li + (1 : BitVec 64)).toNat = li.toNat + 1 := by
-                    unfold spcMaxBw bwenMaxDim at hbn_le
-                    rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
-                  omega
+                  exact bv_inc_cnt hliLt hbn_le ▸ Nat.sub_lt_sub_left hliLt (Nat.lt_succ_self _)
               · tactic =>
-                  have h1 : (1 : BitVec 64).toNat = 1 := rfl
-                  have hli1 : (li + (1 : BitVec 64)).toNat = li.toNat + 1 := by
-                    unfold spcMaxBw bwenMaxDim at hbn_le
-                    rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
+                  have hli1 := bv_inc_cnt hliLt hbn_le
                   have hfin : f64IsFinite (C.lws.getD li.toNat 0#64) = true := by
                     rw [List.getD_eq_getElem?_getD,
                       List.getElem?_eq_getElem (by rw [C.hlwsL]; exact hliLt), Option.getD_some]
                     exact (f64IsFinite_iff_expMask _).mpr (by assumption)
-                  refine ⟨rfl, by omega, fun k hk => ?_⟩
+                  refine ⟨rfl, hli1 ▸ hliLt, fun k hk => ?_⟩
                   rw [hli1] at hk
                   by_cases hltK : k < li.toNat
                   · exact hPrev k hltK
-                  · have : k = li.toNat := by omega
+                  · have : k = li.toNat :=
+                      Nat.le_antisymm (Nat.le_of_lt_succ hk) (Nat.le_of_not_lt hltK)
                     subst this; exact hfin
               · tactic =>
                   exact wp_err_code2 C.hworkNe C.hworkAl C.hwl C.hfit C.hhdrL houtL8
                     C.hwb60 hm0 hQ
     · tactic =>
         have hge : (C.bBV.toNat + 1) * C.nBV.toNat ≤ li.toNat := by assumption
-        have hliEq : li.toNat = lCnt := by omega
+        have hliEq : li.toNat = lCnt := Nat.le_antisymm hliLe hge
         have hlFin : ∀ k : Fin lCnt, f64IsFinite (C.lws.getD k.val 0#64) = true :=
-          fun k => hPrev k.val (by omega)
+          fun k => hPrev k.val (hliEq.symm ▸ k.isLt)
         fsplit_wp (apply_s4_wp hSqrtHi hValW hCheckChol hApplyVec hValTail C rfl hbandB hlFin
           hCondBase hm0 hQ)
 
@@ -887,7 +872,7 @@ private theorem apply_s2_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {kErr : Expr Val Cont [i64]}
     {kNext : Val i64 → Val i64 → Val f64 → Val f64 → Val i64 → Val i64 → Val i64 →
       Expr Val Cont [i64]}
-    (hcl : clen.toNat = cb.length) (hcb64 : 64 ≤ cb.length) (hcb60 : cb.length < 2 ^ 60)
+    (hcl : clen.toNat = cb.length) (hcb64 : 64 ≤ cb.length)
     (hcwsB : bytes64 cws = cb) (hcwsL : cws.length * 8 = cb.length)
     (hn1 : 1 ≤ nBV.toNat) (hnM : nBV.toNat ≤ bwenMaxDim)
     (hm0 : (bytes condPtr cb ⋆ R) m0)
@@ -902,11 +887,12 @@ private theorem apply_s2_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       wp Γ Q X (kNext bBV cflags capBit tolBit ((bBV + 1#64) * nBV * 8#64) (condPtr + 64#64)
         ((bBV + 1#64) * nBV)) m0) :
     wp Γ Q X (applyS2Slice condPtr clen nBV kErr kNext) m0 := by
-  have hcLen8 : 8 ≤ cws.length := by omega
+  have hcLen8 : 8 ≤ cws.length :=
+    Nat.le_of_mul_le_mul_right (hcwsL.symm ▸ hcb64) (by decide : 0 < 8)
   have hcld : ∀ k, k < 8 →
       BitVec.ofInt 64 (Int.ofBytes ((cb.drop (8 * k)).take 8)) = cws.getD k 0#64 :=
-    fun k hk => by rw [← hcwsB]; exact bytes64_ofBytes_take8 cws k (by omega)
-  unfold applyS2Slice
+    fun k hk => by rw [← hcwsB]; exact bytes64_ofBytes_take8 cws k (Nat.lt_of_lt_of_le hk hcLen8)
+  dsimp only [applyS2Slice]
   sym =>
     fsteps_nogrp
     fcall hCondSz
@@ -921,28 +907,28 @@ private theorem apply_s2_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
            let cflags := BitVec.ofInt 64 (Int.ofBytes ((cb.drop 32).take 8))
            let capBit := BitVec.ofInt 64 (Int.ofBytes ((cb.drop 40).take 8))
            let tolBit := BitVec.ofInt 64 (Int.ofBytes ((cb.drop 48).take 8))
-           have hbEq : bBV = cws.getD 3 0#64 := hcld 3 (by omega)
-           have hflEq : cflags = cws.getD 4 0#64 := hcld 4 (by omega)
-           have hcapEq : capBit = cws.getD 5 0#64 := hcld 5 (by omega)
-           have htolEq : tolBit = cws.getD 6 0#64 := hcld 6 (by omega)
+           have hbEq : bBV = cws.getD 3 0#64 := hcld 3 (by decide)
+           have hflEq : cflags = cws.getD 4 0#64 := hcld 4 (by decide)
+           have hcapEq : capBit = cws.getD 5 0#64 := hcld 5 (by decide)
+           have htolEq : tolBit = cws.getD 6 0#64 := hcld 6 (by decide)
            have hmagC : cws.getD 0 0#64 = spc1WireMagic := by
              have h : BitVec.ofInt 64 (Int.ofBytes (cb.take 8)) = spc1WireMagic := by assumption
-             have h0 := hcld 0 (by omega); simp only [Nat.mul_zero, List.drop_zero] at h0
+             have h0 := hcld 0 (by decide); simp only [Nat.mul_zero, List.drop_zero] at h0
              rw [← h0]; exact h
            have hverC : cws.getD 1 0#64 = spc1WireVersion := by
              have h : BitVec.ofInt 64 (Int.ofBytes ((cb.drop 8).take 8)) = spc1WireVersion :=
                by assumption
-             have h1 := hcld 1 (by omega); rw [← h1]; exact h
+             have h1 := hcld 1 (by decide); rw [← h1]; exact h
            have hnC : cws.getD 2 0#64 = nBV := by
              have h : BitVec.ofInt 64 (Int.ofBytes ((cb.drop 16).take 8)) = nBV := by assumption
-             have h2 := hcld 2 (by omega); rw [← h2]; exact h
+             have h2 := hcld 2 (by decide); rw [← h2]; exact h
            have hcexNe : BitVec.ofNat 64 (spc1CondBytesSize nBV.toNat bBV.toNat cflags) ≠ 0#64 :=
              by assumption
            have htotC0 : BitVec.ofInt 64 (Int.ofBytes ((cb.drop 56).take 8)) =
                BitVec.ofNat 64 (spc1CondBytesSize nBV.toNat bBV.toNat cflags) := by assumption
            have htotC : cws.getD 7 0#64 =
                BitVec.ofNat 64 (spc1CondBytesSize nBV.toNat bBV.toNat cflags) := by
-             have h7 := hcld 7 (by omega); rw [← h7]; exact htotC0
+             have h7 := hcld 7 (by decide); rw [← h7]; exact htotC0
            have hclenEq : clen =
                BitVec.ofNat 64 (spc1CondBytesSize nBV.toNat bBV.toNat cflags) := by assumption
            have hszNe : spc1CondBytesSize nBV.toNat bBV.toNat cflags ≠ 0 :=
@@ -950,14 +936,23 @@ private theorem apply_s2_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
            obtain ⟨_, _, hbM, hbn, hflMask⟩ := spc1_valid_dims_of_ne_zero hszNe
            have hszLt : spc1CondBytesSize nBV.toNat bBV.toNat cflags < 2 ^ 60 := by
              rw [spc1CondBytesSize_eq_of_valid hn1 hnM hbM hbn hflMask]
-             have hbn_le : (bBV.toNat + 1) * nBV.toNat ≤ (spcMaxBw + 1) * bwenMaxDim :=
-               Nat.mul_le_mul (Nat.add_le_add_right hbM 1) hnM
-             unfold spc1HdrBytes
-             unfold spcMaxBw at hbn_le; unfold bwenMaxDim at hbn_le hnM
-             split <;> split <;> omega
+             have hbn8 : (bBV.toNat + 1) * nBV.toNat * 8 ≤ (spcMaxBw + 1) * bwenMaxDim * 8 :=
+               Nat.mul_le_mul_right 8 (Nat.mul_le_mul (Nat.add_le_add_right hbM 1) hnM)
+             have hwLe : (if spcHasWeights cflags then nBV.toNat * 8 else 0) ≤ bwenMaxDim * 8 := by
+               split
+               · exact Nat.mul_le_mul_right 8 hnM
+               · exact Nat.zero_le _
+             have hmLe : (if spcHasNormalM cflags then (bBV.toNat + 1) * nBV.toNat * 8 else 0) ≤
+                 (spcMaxBw + 1) * bwenMaxDim * 8 := by
+               split
+               · exact hbn8
+               · exact Nat.zero_le _
+             exact Nat.lt_of_le_of_lt
+               (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add_left hbn8 spc1HdrBytes) hwLe) hmLe)
+               (by decide)
            have hcexToNat : (BitVec.ofNat 64 (spc1CondBytesSize nBV.toNat bBV.toNat cflags)).toNat =
                spc1CondBytesSize nBV.toNat bBV.toNat cflags := by
-             simp only [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
+             rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (Nat.lt_trans hszLt (by decide))
            have hcSz : spc1CondBytesSize nBV.toNat bBV.toNat cflags = cb.length := by
              rw [← hcl, hclenEq, hcexToNat]
            have hc7 : (cws.getD 7 0#64).toNat = cb.length := by rw [htotC, hcexToNat, hcSz]
@@ -970,7 +965,7 @@ private theorem apply_s1_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {probPtr plen : BitVec 64} {pb : List UInt8} {pws : List (BitVec 64)}
     {R : Mem 64 → Prop} {m0 : Mem 64}
     {kErr : Expr Val Cont [i64]} {kNext : Val i64 → Val i64 → Val i64 → Expr Val Cont [i64]}
-    (hpl : plen.toNat = pb.length) (hpb64 : 64 ≤ pb.length) (hpb60 : pb.length < 2 ^ 60)
+    (hpl : plen.toNat = pb.length) (hpb64 : 64 ≤ pb.length)
     (hpwsB : bytes64 pws = pb) (hpwsL8 : pws.length * 8 = pb.length)
     (hm0 : (bytes probPtr pb ⋆ R) m0)
     (hErr : wp Γ Q X kErr m0)
@@ -985,10 +980,12 @@ private theorem apply_s1_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (pws.getD 7 0#64).toNat = bwenProbBytesSize nBV.toNat pBV.toNat ngBV.toNat →
       wp Γ Q X (kNext nBV pBV ngBV) m0) :
     wp Γ Q X (applyS1Slice probPtr plen kErr kNext) m0 := by
+  have hpLen8 : 8 ≤ pws.length :=
+    Nat.le_of_mul_le_mul_right (hpwsL8.symm ▸ hpb64) (by decide : 0 < 8)
   have hld : ∀ k, k < 8 →
       BitVec.ofInt 64 (Int.ofBytes ((pb.drop (8 * k)).take 8)) = pws.getD k 0#64 :=
-    fun k hk => by rw [← hpwsB]; exact bytes64_ofBytes_take8 pws k (by omega)
-  unfold applyS1Slice
+    fun k hk => by rw [← hpwsB]; exact bytes64_ofBytes_take8 pws k (Nat.lt_of_lt_of_le hk hpLen8)
+  dsimp only [applyS1Slice]
   sym =>
     fsteps_nogrp
     fcall hProbSz
@@ -1002,21 +999,21 @@ private theorem apply_s1_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         | (let nBV := BitVec.ofInt 64 (Int.ofBytes ((pb.drop 16).take 8))
            let pBV := BitVec.ofInt 64 (Int.ofBytes ((pb.drop 24).take 8))
            let ngBV := BitVec.ofInt 64 (Int.ofBytes ((pb.drop 32).take 8))
-           have hnEq : nBV = pws.getD 2 0#64 := hld 2 (by omega)
-           have hpEq : pBV = pws.getD 3 0#64 := hld 3 (by omega)
-           have hngEq : ngBV = pws.getD 4 0#64 := hld 4 (by omega)
+           have hnEq : nBV = pws.getD 2 0#64 := hld 2 (by decide)
+           have hpEq : pBV = pws.getD 3 0#64 := hld 3 (by decide)
+           have hngEq : ngBV = pws.getD 4 0#64 := hld 4 (by decide)
            have hmagP : pws.getD 0 0#64 = bwenWireMagic := by
              have h : BitVec.ofInt 64 (Int.ofBytes (pb.take 8)) = bwenWireMagic := by assumption
-             have h0 := hld 0 (by omega); simp only [Nat.mul_zero, List.drop_zero] at h0
+             have h0 := hld 0 (by decide); simp only [Nat.mul_zero, List.drop_zero] at h0
              rw [← h0]; exact h
            have hverP : pws.getD 1 0#64 = bwenWireVersion := by
              have h : BitVec.ofInt 64 (Int.ofBytes ((pb.drop 8).take 8)) = bwenWireVersion :=
                by assumption
-             have h1 := hld 1 (by omega); rw [← h1]; exact h
+             have h1 := hld 1 (by decide); rw [← h1]; exact h
            have hflP : pws.getD 5 0#64 = 0#64 := by
              have h : BitVec.ofInt 64 (Int.ofBytes ((pb.drop 40).take 8)) = 0#64 := by assumption
-             have h5 := hld 5 (by omega); rw [← h5]; exact h
-           have htotEq := hld 7 (by omega)
+             have h5 := hld 5 (by decide); rw [← h5]; exact h
+           have htotEq := hld 7 (by decide)
            have hpexNe : BitVec.ofNat 64 (bwenProbBytesSize nBV.toNat pBV.toNat ngBV.toNat) ≠
                0#64 := by assumption
            have htotP00 : BitVec.ofInt 64 (Int.ofBytes ((pb.drop 56).take 8)) =
@@ -1033,11 +1030,11 @@ private theorem apply_s1_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
            have hpexToNat : (BitVec.ofNat 64
                (bwenProbBytesSize nBV.toNat pBV.toNat ngBV.toNat)).toNat =
                bwenProbBytesSize nBV.toNat pBV.toNat ngBV.toNat := by
-             simp only [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
+             rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (Nat.lt_trans hszLt (by decide))
            have hpLenEq : pb.length = bwenProbBytesSize nBV.toNat pBV.toNat ngBV.toNat := by
              rw [← hpl, hplenEq, hpexToNat]
-           have hpwsL : pws.length * 8 = bwenProbBytesSize nBV.toNat pBV.toNat ngBV.toNat := by
-             omega
+           have hpwsL : pws.length * 8 = bwenProbBytesSize nBV.toNat pBV.toNat ngBV.toNat :=
+             hpwsL8.trans hpLenEq
            have htotP : (pws.getD 7 0#64).toNat =
                bwenProbBytesSize nBV.toNat pBV.toNat ngBV.toNat := by rw [htotP0, hpexToNat]
            exact hNext nBV pBV ngBV hn1 hnM hp1 hpM hng hpwsL hpLenEq hmagP hverP
@@ -1054,7 +1051,7 @@ private theorem apply_entry_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       64 ≤ pb.length → 64 ≤ cb.length → 64 + pb.length ≤ wb.length →
       wp Γ Q X kNext m) :
     wp Γ Q X (applyEntrySlice probPtr plen condPtr clen workPtr wlen kErr kNext) m := by
-  unfold applyEntrySlice
+  dsimp only [applyEntrySlice]
   sym =>
     fjoin (fun _ mE => mE = m)
     · tactic =>
@@ -1070,19 +1067,12 @@ private theorem apply_entry_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
              rw [← hpl]; exact mod8_of_and7_eq_zero (by assumption)
            have hclenMod : cb.length % 8 = 0 := by
              rw [← hcl]; exact mod8_of_and7_eq_zero (by assumption)
-           have h64 : (64 : BitVec 64).toNat = 64 := rfl
-           have hpb64 : 64 ≤ pb.length := by
-             have h : ¬ plen.toNat < (64 : BitVec 64).toNat := by assumption
-             rw [h64, hpl] at h; omega
-           have hcb64 : 64 ≤ cb.length := by
-             have h : ¬ clen.toNat < (64 : BitVec 64).toNat := by assumption
-             rw [h64, hcl] at h; omega
-           have hwb64 : 64 ≤ wb.length := by
-             have h : ¬ wlen.toNat < (64 : BitVec 64).toNat := by assumption
-             rw [h64, hwl] at h; omega
-           have hfit : 64 + pb.length ≤ wb.length := by
-             have h : plen.toNat ≤ wlen.toNat - 64 := by assumption
-             rw [hpl, hwl] at h; omega
+           have hpb64 : 64 ≤ pb.length := hpl ▸ Nat.le_of_not_lt (by assumption)
+           have hcb64 : 64 ≤ cb.length := hcl ▸ Nat.le_of_not_lt (by assumption)
+           have hwb64 : 64 ≤ wb.length := hwl ▸ Nat.le_of_not_lt (by assumption)
+           have hfit : 64 + pb.length ≤ wb.length :=
+             Nat.add_comm pb.length 64 ▸ Nat.add_le_of_le_sub hwb64
+               (hpl ▸ hwl ▸ (by assumption : plen.toNat ≤ wlen.toNat - 64))
            exact hNext hworkNe hworkAl hplenMod hclenMod hpb64 hcb64 hfit)
 
 /-- **EXPORT 1 (`bwen_spectral_apply_banded_bytes`) WP Soundness (`<= std3`, `0` sorry):**
@@ -1100,8 +1090,7 @@ public theorem bwen_spectral_apply_banded_bytes_wp {Γ : Env}
       Func.wp Γ bwen_spectral_apply_banded_bytes_body xs m Q X := by
   intro (probPtr, plen, condPtr, clen, workPtr, wlen, ()) m Q X hspec
   obtain ⟨pb, cb, wb, R, hm, hpl, hcl, hwl, hpb60, hcb60, hwb60, hQ⟩ := hspec
-  unfold Func.wp
-  rw [applySplit_eq]
+  refine FC.Ext.func_wp_eq (applySplit_eq probPtr plen condPtr clen workPtr wlen) ?_
   refine apply_entry_slice_wp hpl hcl hwl (wp_err_entry hwl hwb60 hm hQ) ?_
   intro hworkNe hworkAl hplenMod hclenMod hpb64 hcb64 hfit
   obtain ⟨pws, hpwsB, hpwsL8, _⟩ := bytes_mod8_to_array64 (p := probPtr) hplenMod hpb60
@@ -1112,19 +1101,17 @@ public theorem bwen_spectral_apply_banded_bytes_wp {Γ : Env}
       array64 (workPtr + 64#64) outWs ⋆
       bytes (workPtr + BitVec.ofNat 64 (64 + pb.length))
         (wb.drop (64 + pb.length)) ⋆ R) m := by
-    rw [hWorkSp] at hm; exact sep_cast hm (by fperm)
-  have hmP : (bytes probPtr pb ⋆ (bytes condPtr cb ⋆ bytes workPtr wb ⋆ R)) m :=
-    sep_cast hm (by fperm)
-  have hmC : (bytes condPtr cb ⋆ (bytes probPtr pb ⋆ bytes workPtr wb ⋆ R)) m :=
-    sep_cast hm (by fperm)
-  refine apply_s1_slice_wp hProbSz hpl hpb64 hpb60 hpwsB hpwsL8 hmP
+    rw [hWorkSp] at hm; exact fperm% hm
+  refine apply_s1_slice_wp hProbSz hpl hpb64 hpwsB hpwsL8 (fperm% hm)
     (wp_err_code1 hworkNe hworkAl hwl hfit hhdrL houtL8 hwb60 hm0 hQ) ?_
   intro nBV pBV ngBV hn1 hnM hp1 hpM hng hpwsL hpLenEq hmagP hverP hnP hpP hngP hflP htotP
-  refine apply_s2_slice_wp hCondSz hcl hcb64 hcb60 hcwsB hcwsL8 hn1 hnM hmC
+  refine apply_s2_slice_wp hCondSz hcl hcb64 hcwsB hcwsL8 hn1 hnM (fperm% hm)
     (wp_err_code2 hworkNe hworkAl hwl hfit hhdrL houtL8 hwb60 hm0 hQ) ?_
   intro bBV cflags capBit tolBit hbM hbn hflMask hcLen8 hc0 hc1 hc2 hc3 hc4 hc5 hc6 hcSz hc7
   have hcwsMem : bytes condPtr cb = array64 condPtr cws := by
-    rw [array64_eq_bytes condPtr cws (by omega), hcwsB]
+    rw [array64_eq_bytes condPtr cws
+      (Nat.mul_comm cws.length 8 ▸ hcwsL8.symm ▸ Nat.le_of_lt (Nat.lt_trans hcb60 (by decide))),
+      hcwsB]
   obtain ⟨_, hlL, hwL, hmL, hCondArr⟩ :=
     cond_split_sections (condPtr := condPtr) (cws := cws)
       hn1 hnM hbM hbn hflMask (by rw [hcwsL8, ← hcSz])
@@ -1136,7 +1123,8 @@ public theorem bwen_spectral_apply_banded_bytes_wp {Γ : Env}
     { probPtr, plen, condPtr, workPtr, wlen, nBV, pBV, ngBV, bBV, cflags, capBit, tolBit,
       pb, cb, wb, pws, cws, hdrWs, outWs, lws, wws, mws,
       hworkNe, hworkAl, hpl, hwl, hfit, hwb60, hpwsB, hcwsB, hpwsL, hpLenEq,
-      houtWsL := by omega, hhdrL, hn1, hnM, hp1, hpM, hng, hbM, hbn, hflMask,
+      houtWsL := Nat.eq_of_mul_eq_mul_right (by decide : 0 < 8) (houtL8.trans hpwsL8.symm),
+      hhdrL, hn1, hnM, hp1, hpM, hng, hbM, hbn, hflMask,
       hmagP, hverP, hnP, hpP, hngP, hflP, htotP, hcLen8,
       hc0, hc1, hc2, hc3, hc4, hc5, hc6, hcSz, hc7,
       hlwsEq := rfl, hlwsL := hlL,

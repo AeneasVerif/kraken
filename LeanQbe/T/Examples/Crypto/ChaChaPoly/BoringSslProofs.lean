@@ -13,6 +13,7 @@ import LeanQbe.T.WfLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
+import LeanQbe.T.Examples.Crypto.ArithKit
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
@@ -40,6 +41,22 @@ namespace LeanQbe.T.Examples.Crypto.ChaChaPoly
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Crypto.ArithKit (bv64_ne_zero_of_pos dec_sub1_lt take_drop_len)
+
+private theorem lt_pow64_of_le_aeadMax {n : Nat} (h : n ≤ aeadMaxPtLen) : n < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt h (by decide)
+private theorem add16_lt_pow64_of_le_aeadMax {n : Nat} (h : n ≤ aeadMaxPtLen) : n + 16 < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt (Nat.add_le_add_right h 16) (by decide)
+private theorem add_le_of_le_sub {a b c : Nat} (hac : a ≤ c) (h : b ≤ c - a) : a + b ≤ c := by
+  have := Nat.add_le_add_left h a; rwa [Nat.add_sub_of_le hac] at this
+private theorem le_of_add_add_le {a b c d : Nat} (h : a + b + c ≤ d) : b + c ≤ d :=
+  Nat.le_trans (Nat.le_add_left _ a) (Nat.add_assoc a b c ▸ h)
+private theorem div64_sub1_lt {m : Nat} (h : 64 ≤ m - 64) : (m - 64) / 64 - 1 < m / 64 - 1 := by
+  have h64 : 64 ≤ m := Nat.le_trans h (Nat.sub_le m 64)
+  have hd : m / 64 = (m - 64) / 64 + 1 := by
+    conv => lhs; rw [← Nat.sub_add_cancel h64, Nat.add_div_right _ (by decide : 0 < 64)]
+  have hpos : 1 ≤ (m - 64) / 64 := Nat.div_pos h (by decide)
+  rw [hd, Nat.add_sub_cancel]; exact Nat.sub_lt hpos Nat.zero_lt_one
 
 local fc_simp_set! callS := [vals_cons, vals_nil, Arg.val_var, Arg.val_imm]
 
@@ -99,17 +116,13 @@ private theorem stack96_split (p : BitVec 64) {bs : List UInt8} (hlen : bs.lengt
       Eq (bs.At p) =
         (Eq (ks64.At p) ⋆ Eq (ws8.At (p + 64#64)) ⋆
           Eq (calc16.At (p + 72#64)) ⋆ Eq (pad8.At (p + 88#64))) := by
-  refine ⟨bs.take 64, (bs.drop 64).take 8, (bs.drop 72).take 16, bs.drop 88,
-    List.length_take_of_le (by omega),
-    List.length_take_of_le (by rw [List.length_drop]; omega),
-    List.length_take_of_le (by rw [List.length_drop]; omega),
-    by rw [List.length_drop]; omega, ?_⟩
-  have h1 : (bs.take 64).length = 64 := List.length_take_of_le (by omega)
+  have h1 : (bs.take 64).length = 64 := List.length_take_of_le (by rw [hlen]; decide)
   have h2 : ((bs.drop 64).take 8).length = 8 :=
-    List.length_take_of_le (by rw [List.length_drop]; omega)
+    List.length_take_of_le (by rw [List.length_drop, hlen]; decide)
   have h3 : ((bs.drop 72).take 16).length = 16 :=
-    List.length_take_of_le (by rw [List.length_drop]; omega)
-  have h4 : (bs.drop 88).length = 8 := by rw [List.length_drop]; omega
+    List.length_take_of_le (by rw [List.length_drop, hlen]; decide)
+  have h4 : (bs.drop 88).length = 8 := by rw [List.length_drop, hlen]
+  refine ⟨bs.take 64, (bs.drop 64).take 8, (bs.drop 72).take 16, bs.drop 88, h1, h2, h3, h4, ?_⟩
   conv => lhs; rw [← List.take_append_drop 64 bs,
     ← List.take_append_drop 8 (bs.drop 64), List.drop_drop,
     ← List.take_append_drop 16 (bs.drop 72), List.drop_drop]
@@ -126,7 +139,7 @@ private theorem stack96_merge_to_region (p : BitVec 64) {ws88 pad8 : List UInt8}
     (hm : (Eq (ws88.At p) ⋆ Eq (pad8.At (p + 88#64)) ⋆ R) m) :
     (R ⋆ region p 96) m := by
   have hm1 : (Eq ((ws88 ++ pad8).At p) ⋆ R) m := by
-    rw [eq_append_At p ws88 pad8 (le_pow64_of_le128 (by omega)), h88]
+    rw [eq_append_At p ws88 pad8 (le_pow64_of_le128 (by rw [h88, h8]; decide)), h88]
     fperm hm
   have hm2 : (region p 96 ⋆ R) m := eq_At_to_region (by rw [List.length_append, h88, h8]) hm1
   fperm hm2
@@ -161,7 +174,7 @@ private theorem bssl_ws72_to_64_8 (ws72 : BitVec 64) (otk scr40 : List UInt8)
     (otk ++ scr40.take 32).length = 64 ∧ (scr40.drop 32).length = 8 ∧
     (Eq (otk.At ws72) ⋆ Eq (scr40.At (ws72 + 32#64))) =
       (Eq ((otk ++ scr40.take 32).At ws72) ⋆ Eq ((scr40.drop 32).At (ws72 + 64#64))) := by
-  have htk : (scr40.take 32).length = 32 := List.length_take_of_le (by omega)
+  have htk : (scr40.take 32).length = 32 := List.length_take_of_le (by rw [hscr]; decide)
   have hdr : (scr40.drop 32).length = 8 := by rw [List.length_drop, hscr]
   refine ⟨by rw [List.length_append, hotk, htk], hdr, ?_⟩
   conv => rhs; rw [eq_append_At ws72 otk (scr40.take 32)
@@ -472,7 +485,8 @@ private theorem chacha20XorCore_inplace_tail_wp {Q : Post []} {X : XPost}
     let ksBlk := chacha20BlockBytes keyBs rctr nonceBs
     have hksBlkL : ksBlk.length = 64 := chacha20BlockBytes_length keyBs rctr nonceBs
     let xTail := xorBytes remIn ksBlk
-    have hxTailL : xTail.length = remIn.length := xorBytes_length_left remIn ksBlk (by omega)
+    have hxTailL : xTail.length = remIn.length :=
+      xorBytes_length_left remIn ksBlk (hksBlkL ▸ Nat.le_of_lt hremLt64)
     refine wp_loop_break_group
       (fun () m3 => (Eq (xTail.At (out + BitVec.ofNat 64 off)) ⋆
         (Eq (ksBlk.At ks64) ⋆ Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆
@@ -486,64 +500,66 @@ private theorem chacha20XorCore_inplace_tail_wp {Q : Post []} {X : XPost}
       (fun B L n ⟨i, ⟨⟩⟩ mT hB hL ⟨k, hk, hn, hi, hmT⟩ => ?_)
       (fun B L _ hL => by
         fsteps_straight; exact hL (remIn.length - 1) (0#64, ()) m2
-          ⟨0, hremPos, by omega, rfl,
+          ⟨0, hremPos, rfl, rfl,
             by simp only [List.take_zero, List.drop_zero, List.nil_append]; fperm hm2⟩)
     · dsimp only [Blocks.get_here]; fsteps_straight
       have hxorEq : chacha20_xor keyBs rctr nonceBs remIn = xTail := by
         have hne : remIn ≠ [] := fun hn => by rw [hn] at hremPos; simp at hremPos
         rw [chacha20_xor_chunk keyBs rctr nonceBs remIn hne,
-          List.take_of_length_le (by omega), List.drop_eq_nil_of_le (by omega),
+          List.take_of_length_le (Nat.le_of_lt hremLt64),
+          List.drop_eq_nil_of_le (Nat.le_of_lt hremLt64),
           chacha20_xor_nil, List.append_nil]
       rw [hxorEq] at hstreamEq
       have hmerge : (Eq (preOut.At out) ⋆ Eq (xTail.At (out + BitVec.ofNat 64 off))) =
           Eq ((chacha20_xor keyBs ctr0 nonceBs inBs).At out) := by
         rw [← hstreamEq, eq_append_At out preOut xTail
-          (by rw [hxTailL]; dsimp [remIn, off]; rw [List.length_drop]; omega)]
+          (by rw [hxTailL, hremInL, Nat.add_sub_of_le hoffLe]; exact Nat.le_of_lt hinLt)]
       have hm3' : ((Eq (preOut.At out) ⋆ Eq (xTail.At (out + BitVec.ofNat 64 off))) ⋆
           (Eq (ksBlk.At ks64) ⋆ Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆ R)) m3 := by
         fperm hm3
       rw [hmerge] at hm3'
       exact hQ ksBlk m3 hksBlkL (by fperm hm3')
     · subst hi; dsimp only [Blocks.get_here]; fsteps_straight
-      have hcurL : (xTail.take k ++ remIn.drop k).length = remIn.length := by
-        rw [List.length_append, List.length_take_of_le (by omega), List.length_drop]; omega
-      have hcurAt : (xTail.take k ++ remIn.drop k)[k]'(by omega) = remIn[k] := by
-        have htk : (xTail.take k).length = k := List.length_take_of_le (by omega)
+      have hcurL : (xTail.take k ++ remIn.drop k).length = remIn.length :=
+        take_drop_len hxTailL (Nat.le_of_lt hk)
+      have hcurAt : (xTail.take k ++ remIn.drop k)[k]'(hcurL.symm ▸ hk) = remIn[k] := by
+        have htk : (xTail.take k).length = k :=
+          List.length_take_of_le (hxTailL ▸ Nat.le_of_lt hk)
         have hle : (xTail.take k).length ≤ k := Nat.le_of_eq htk
         rw [List.getElem_append_right hle]
         simp only [htk, Nat.sub_self, List.getElem_drop, Nat.add_zero]
-      have hlIn := loadu8_At (i := k) (by omega : k < (xTail.take k ++ remIn.drop k).length)
-        (le_pow64_of_le64 (by rw [hcurL]; omega)) hmT
+      have hlIn := loadu8_At (i := k) (hcurL.symm ▸ hk)
+        (le_pow64_of_le64 (hcurL ▸ Nat.le_of_lt hremLt64)) hmT
       rw [hcurAt] at hlIn
       have hmKs : (Eq (ksBlk.At ks64) ⋆
           (Eq ((xTail.take k ++ remIn.drop k).At (out + BitVec.ofNat 64 off)) ⋆
             Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆
             Eq (preOut.At out) ⋆ R)) mT := by fperm hmT
-      have hlKs := loadu8_At (i := k) (by omega : k < ksBlk.length)
+      have hlKs := loadu8_At (i := k) (hksBlkL ▸ Nat.lt_trans hk hremLt64)
         (le_pow64_of_le64 (Nat.le_of_eq hksBlkL)) hmKs
       obtain ⟨okSt, hmT1⟩ := storeu8_At (i := k)
         (BitVec.ofNat 8 remIn[k].toNat ^^^ BitVec.ofNat 8 ksBlk[k].toNat)
-        (by omega : k < (xTail.take k ++ remIn.drop k).length)
-        (le_pow64_of_le64 (by rw [hcurL]; omega)) hmT
+        (hcurL.symm ▸ hk)
+        (le_pow64_of_le64 (hcurL ▸ Nat.le_of_lt hremLt64)) hmT
       refine wp_load_of hlIn ?_; fsteps_straight
       refine wp_load_of hlKs ?_; fsteps_straight
       refine wp_store_sep ⟨okSt, hmT1⟩ fun _ hmT1 => ?_; fsteps_straight
       have hxElem : UInt8.ofNat
           ((BitVec.ofNat 8 remIn[k].toNat ^^^ BitVec.ofNat 8 ksBlk[k].toNat).toNat) =
-          xTail[k]'(by omega) := by
+          xTail[k]'(hxTailL.symm ▸ hk) := by
         rw [uint8_bv8_xor]
-        exact (xorBytes_getElem remIn ksBlk k hk (by omega)).symm
-      rw [hxElem, take_append_drop_set xTail remIn k (by omega) hxTailL] at hmT1
+        exact (xorBytes_getElem remIn ksBlk k hk (hksBlkL ▸ Nat.lt_trans hk hremLt64)).symm
+      rw [hxElem, take_append_drop_set xTail remIn k (hxTailL.symm ▸ hk) hxTailL] at hmT1
       have hr64 : remIn.length < 2 ^ 64 :=
         Nat.lt_of_lt_of_le hremLt64 (le_pow64_of_le64 (by decide))
       obtain ⟨hi1, hlt1, heq1⟩ := bv64_cultl_step1 hr64 hk
       refine wp_jnz_v (fun hmore => ?_) (fun hdone => ?_)
       · fsteps_straight; have hk1 : k + 1 < remIn.length := hlt1 hmore
-        exact hi1 ▸ hL (remIn.length - 1 - (k + 1)) (BitVec.ofNat 64 (k + 1), ()) _ (by omega)
-          ⟨k + 1, hk1, by omega, rfl, hmT1⟩
+        exact hi1 ▸ hL (remIn.length - 1 - (k + 1)) (BitVec.ofNat 64 (k + 1), ()) _
+          (hn ▸ dec_sub1_lt hk1) ⟨k + 1, hk1, rfl, rfl, hmT1⟩
       · fsteps_straight; have hk1 := heq1 hdone
-        rw [hk1, List.take_of_length_le (by omega), List.drop_eq_nil_of_le (by omega),
-          List.append_nil] at hmT1
+        rw [hk1, List.take_of_length_le (Nat.le_of_eq hxTailL),
+          List.drop_eq_nil_of_le (Nat.le_refl _), List.append_nil] at hmT1
         exact hB () _ hmT1
   · fsteps_straight
     have hnoRem := bne_eq_false_iff_eq.mp hnoRem
@@ -588,7 +604,7 @@ private theorem chacha20XorCore_inplace_block64_wp {Q : Post []} {X : XPost}
     hksCurL, hkeyL, hnonceL, by fperm hmB, fun mC hmC => ?_⟩
   let ksBlk := chacha20BlockBytes keyBs cctr nonceBs
   have hksBlkL : ksBlk.length = 64 := chacha20BlockBytes_length keyBs cctr nonceBs
-  obtain ⟨hKsWL, hfKsW⟩ := bytesToWords64_spec 8 ksBlk (by omega)
+  obtain ⟨hKsWL, hfKsW⟩ := bytesToWords64_spec 8 ksBlk hksBlkL
   obtain ⟨hInWL, hfInW⟩ := bytesToWords64_spec 8 (remIn.take 64)
     (by rw [List.length_take_of_le hremGe64])
   let ksWs := bytesToWords64 8 ksBlk
@@ -604,7 +620,7 @@ private theorem chacha20XorCore_inplace_block64_wp {Q : Post []} {X : XPost}
     have htk64 : (remIn.take 64).length = 64 := List.length_take_of_le hremGe64
     rw [eq_append_At (out + BitVec.ofNat 64 off) (remIn.take 64) (remIn.drop 64)
           (by rw [← List.length_append, List.take_append_drop]
-              exact Nat.le_trans (by omega) (Nat.le_of_lt hinLt)),
+              exact Nat.le_trans (hremInL ▸ Nat.sub_le _ _) (Nat.le_of_lt hinLt)),
         htk64, array64_eq_At (out + BitVec.ofNat 64 off) inWs
           (le_pow64_of_le64 (by simp [inWs, hInWL])), hfInW]; rfl
   let zWs := List.zipWith (· ^^^ ·) inWs ksWs
@@ -626,7 +642,8 @@ private theorem chacha20XorCore_inplace_block64_wp {Q : Post []} {X : XPost}
     have hAtZ : array64 (out + BitVec.ofNat 64 off) zWs =
         Eq ((xorBytes (remIn.take 64) ksBlk).At (out + BitVec.ofNat 64 off)) := by
       rw [array64_eq_At (out + BitVec.ofNat 64 off) zWs (le_pow64_of_le64 (by simp [hzWL]))]
-      dsimp [zWs]; rw [flatMap_u64ToLE_zipWith_xor inWs ksWs (by omega), hfInW, hfKsW]
+      dsimp [zWs]
+      rw [flatMap_u64ToLE_zipWith_xor inWs ksWs (hInWL.trans hKsWL.symm), hfInW, hfKsW]
     let x64 := xorBytes (remIn.take 64) ksBlk
     have hx64L : x64.length = 64 := by
       dsimp [x64]
@@ -634,20 +651,21 @@ private theorem chacha20XorCore_inplace_block64_wp {Q : Post []} {X : XPost}
         List.length_take_of_le hremGe64]
     let preOut1 := preOut ++ x64
     have hpreOut1L : preOut1.length = off + 64 := by simp [preOut1, off, hx64L]
+    have hoff64Lt : off + 64 ≤ inBs.length := add_le_of_le_sub hoffLe (hremInL ▸ hremGe64)
     have hmergeOut : (Eq (preOut.At out) ⋆ Eq (x64.At (out + BitVec.ofNat 64 off))) =
         Eq (preOut1.At out) := by
       have hx64Bound : preOut.length + x64.length ≤ 2 ^ 64 := by
-        rw [hx64L]; dsimp [remIn] at hremGe64; rw [List.length_drop] at hremGe64; omega
+        rw [hx64L]; exact Nat.le_trans hoff64Lt (Nat.le_of_lt hinLt)
       dsimp [preOut1]
       rw [eq_append_At out preOut x64 hx64Bound]
-    have hoff64Lt : off + 64 ≤ inBs.length := by omega
     have haddrOut :
         out + BitVec.ofNat 64 off + (64 : BitVec 64) = out + BitVec.ofNat 64 (off + 64) := by
       rw [BitVec.add_assoc, show (64 : BitVec 64) = BitVec.ofNat 64 64 from rfl, bv64_add_ofNat_nat]
     have hclenSub : BitVec.ofNat 64 remIn.length - (64 : BitVec 64) =
         BitVec.ofNat 64 (inBs.drop (off + 64)).length := by
       rw [show remIn.length = (inBs.drop (off + 64)).length + 64 by
-          rw [hremInL, List.length_drop]; omega,
+            rw [hremInL, List.length_drop, ← Nat.sub_sub,
+              Nat.sub_add_cancel (hremInL ▸ hremGe64)],
         ← bv64_add_ofNat_nat, show BitVec.ofNat 64 64 = (64 : BitVec 64) from rfl,
         BitVec.add_sub_cancel]
     have hdrop64 : remIn.drop 64 = inBs.drop (off + 64) := by
@@ -674,41 +692,44 @@ private theorem chacha20XorCore_inplace_block64_wp {Q : Post []} {X : XPost}
       by rw [hpreOut1L]; exact haddrOut, by rw [hpreOut1L]; exact hstreamNext,
       by rw [hpreOut1L, haddrOut]; exact hmNext⟩
   · subst hj; dsimp only [Blocks.get_here]; fsteps_straight
-    have hcurWL : (zWs.take k ++ inWs.drop k).length = 8 := by
-      rw [List.length_append, List.length_take_of_le (by omega), List.length_drop, hInWL]; omega
-    have hcurAtW : (zWs.take k ++ inWs.drop k)[k]'(by omega) = inWs[k]'(by omega) := by
-      have htk : (zWs.take k).length = k := List.length_take_of_le (by omega)
+    have hcurWL : (zWs.take k ++ inWs.drop k).length = 8 :=
+      (take_drop_len (hzWL.trans hInWL.symm) (hInWL ▸ Nat.le_of_lt hk)).trans hInWL
+    have hcurAtW :
+        (zWs.take k ++ inWs.drop k)[k]'(hcurWL.symm ▸ hk) = inWs[k]'(hInWL.symm ▸ hk) := by
+      have htk : (zWs.take k).length = k := List.length_take_of_le (hzWL ▸ Nat.le_of_lt hk)
       have hle : (zWs.take k).length ≤ k := Nat.le_of_eq htk
       rw [List.getElem_append_right hle]
       simp only [htk, Nat.sub_self, List.getElem_drop, Nat.add_zero]
-    have hlInW := loadVal_array64 (i := k) (by omega : k < (zWs.take k ++ inWs.drop k).length) hmW
+    have hlInW := loadVal_array64 (i := k) (hcurWL.symm ▸ hk) hmW
     rw [hcurAtW] at hlInW
     have hmKsW : (array64 ks64 ksWs ⋆
         (array64 (out + BitVec.ofNat 64 off) (zWs.take k ++ inWs.drop k) ⋆
           Eq ((remIn.drop 64).At (out + BitVec.ofNat 64 off + 64)) ⋆
           Eq (preOut.At out) ⋆ Eq (keyBs.At kn44) ⋆ Eq (nonceBs.At (kn44 + 32)) ⋆ R)) mW := by
       dsimp [FrameW] at hmW; fperm hmW
-    have hlKsW := loadVal_array64 (i := k) (by omega : k < ksWs.length) hmKsW
+    have hlKsW := loadVal_array64 (i := k) (hKsWL.symm ▸ hk) hmKsW
     obtain ⟨okStW, hmW1⟩ := store_array64 (i := k)
-      (inWs[k]'(by omega) ^^^ ksWs[k]'(by omega))
-      (by omega : k < (zWs.take k ++ inWs.drop k).length) hmW
+      (inWs[k]'(hInWL.symm ▸ hk) ^^^ ksWs[k]'(hKsWL.symm ▸ hk)) (hcurWL.symm ▸ hk) hmW
     refine wp_load_of hlInW ?_; fsteps_straight
     refine wp_load_of hlKsW ?_; fsteps_straight
     refine wp_store_sep ⟨okStW, hmW1⟩ fun _ hmW1 => ?_; fsteps_straight
-    have hsetW : (zWs.take k ++ inWs.drop k).set k (inWs[k]'(by omega) ^^^ ksWs[k]'(by omega)) =
+    have hsetW :
+        (zWs.take k ++ inWs.drop k).set k
+          (inWs[k]'(hInWL.symm ▸ hk) ^^^ ksWs[k]'(hKsWL.symm ▸ hk)) =
         zWs.take (k + 1) ++ inWs.drop (k + 1) := by
-      rw [show inWs[k]'(by omega) ^^^ ksWs[k]'(by omega) = zWs[k]'(by omega) by simp [zWs]]
-      exact take_append_drop_set zWs inWs k (by omega) (by omega)
+      rw [show inWs[k]'(hInWL.symm ▸ hk) ^^^ ksWs[k]'(hKsWL.symm ▸ hk) =
+          zWs[k]'(hzWL.symm ▸ hk) by simp [zWs]]
+      exact take_append_drop_set zWs inWs k (hzWL.symm ▸ hk) (hzWL.trans hInWL.symm)
     rw [hsetW] at hmW1
     obtain ⟨hj1, hlt1, heq1⟩ := bv64_cultl_step (k := k) (step := 8) (n := 8)
       (by decide) (by decide) hk
     refine wp_jnz_v (fun hmoreW => ?_) (fun hdoneW => ?_)
     · fsteps_straight; have hk1 : k + 1 < 8 := hlt1 hmoreW
-      exact hj1 ▸ hLW (7 - (k + 1)) (BitVec.ofNat 64 (8 * (k + 1)), ()) _ (by omega)
-        ⟨k + 1, hk1, rfl, rfl, hmW1⟩
+      exact hj1 ▸ hLW (7 - (k + 1)) (BitVec.ofNat 64 (8 * (k + 1)), ()) _
+        (hnw ▸ dec_sub1_lt (n := 8) hk1) ⟨k + 1, hk1, rfl, rfl, hmW1⟩
     · fsteps_straight
-      rw [heq1 hdoneW, List.take_of_length_le (by omega), List.drop_eq_nil_of_le (by omega),
-        List.append_nil] at hmW1
+      rw [heq1 hdoneW, List.take_of_length_le (Nat.le_of_eq hzWL),
+        List.drop_eq_nil_of_le (Nat.le_of_eq hInWL), List.append_nil] at hmW1
       exact hBW () _ hmW1
 
 /-- Exact in-place (`out = inp`) functional WP theorem for `chacha20_xor_core`. -/
@@ -761,17 +782,17 @@ private theorem chacha20XorCore_inplace_wp :
     have hclenEq := hst1.2.2.1
     have hdLen : (inBs.drop (preOut ++ x64).length).length =
         (inBs.drop preOut.length).length - 64 := by
-      rw [List.length_drop, List.length_drop, List.length_append, hxL]; omega
+      rw [List.length_drop, List.length_drop, List.length_append, hxL, ← Nat.sub_sub]
     have hdLt : (inBs.drop (preOut ++ x64).length).length < 2 ^ 64 :=
-      Nat.lt_of_le_of_lt (by rw [List.length_drop]; omega) hinLt
+      Nat.lt_of_le_of_lt (by rw [List.length_drop]; exact Nat.sub_le _ _) hinLt
     refine wp_jnz_v (fun hmoreB => ?_) (fun hdoneB => ?_)
     · fsteps_straight
       have hge64' : 64 ≤ (inBs.drop (preOut ++ x64).length).length := by
-        rw [hclenEq, BitVec.ule_iff_toNat_le, show (64 : BitVec 64).toNat = 64 from rfl,
-          BitVec.toNat_ofNat, Nat.mod_eq_of_lt hdLt] at hmoreB; omega
+        rwa [hclenEq, BitVec.ule_iff_toNat_le, show (64 : BitVec 64).toNat = 64 from rfl,
+          BitVec.toNat_ofNat, Nat.mod_eq_of_lt hdLt] at hmoreB
       have hdivLt : (inBs.drop (preOut ++ x64).length).length / 64 - 1 <
           (inBs.drop preOut.length).length / 64 - 1 := by
-        rw [hdLen] at hge64' ⊢; omega
+        rw [hdLen] at hge64' ⊢; exact div64_sub1_lt hge64'
       exact hL ((inBs.drop (preOut ++ x64).length).length / 64 - 1) _ mW (by rw [hn]; exact hdivLt)
         ⟨preOut ++ x64, ksBlk, hge64', rfl, hst1⟩
     · fsteps_straight
@@ -781,7 +802,8 @@ private theorem chacha20XorCore_inplace_wp :
             (BitVec.ofNat 64 (inBs.drop (preOut ++ x64).length).length) = true) :=
           Bool.eq_false_iff.mp hdoneB
         rw [BitVec.ule_iff_toNat_le, show (64 : BitVec 64).toNat = 64 from rfl,
-          BitVec.toNat_ofNat, Nat.mod_eq_of_lt hdLt] at hnot; omega
+          BitVec.toNat_ofNat, Nat.mod_eq_of_lt hdLt] at hnot
+        exact Nat.lt_of_not_le hnot
       exact hB _ mW ⟨preOut ++ x64, ksBlk, hlt64', hst1⟩
   · fsteps_straight
     have hinLt64 : inBs.length < 64 := by
@@ -789,7 +811,7 @@ private theorem chacha20XorCore_inplace_wp :
         Bool.eq_false_iff.mp hlt64
       have hnot : ¬ (64 ≤ inBs.length) := by
         simpa [BitVec.ule_iff_toNat_le, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hinLt] using hnot0
-      omega
+      exact Nat.lt_of_not_le hnot
     exact hTail (out, out, BitVec.ofNat 64 inBs.length, ctr0, ()) m
       ⟨[], oldKs, by simpa using hinLt64, hinitState⟩
 
@@ -823,10 +845,11 @@ public theorem chachaCheckAlias_eval_eq (in_p in_len out_p out_len : BitVec 64) 
   have h := checkAlias_or_bool (in_p == out_p) (in_len == 0#64) (out_len == 0#64)
     (in_p.ult out_p) (in_len.ule (out_p - in_p)) (out_len.ule (in_p - out_p))
   unfold chachaCheckAliasB
-  have h1 : (in_p == out_p) = decide (in_p = out_p) := by cases hh : (in_p == out_p) <;> simp_all
-  have h2 : (in_len == 0#64) = decide (in_len = 0#64) := by cases hh : (in_len == 0#64) <;> simp_all
+  have h1 : (in_p == out_p) = decide (in_p = out_p) := by by_cases h' : in_p = out_p <;> simp [h']
+  have h2 : (in_len == 0#64) = decide (in_len = 0#64) := by
+    by_cases h' : in_len = 0#64 <;> simp [h']
   have h3 : (out_len == 0#64) = decide (out_len = 0#64) := by
-    cases hh : (out_len == 0#64) <;> simp_all
+    by_cases h' : out_len = 0#64 <;> simp [h']
   rw [h1, h2, h3] at h ⊢
   simpa only [decide_eq_true_eq] using h
 
@@ -853,16 +876,12 @@ private theorem chachaCopyBytes_wp (Γ : Env) :
   rintro ⟨dst, src, len, ⟨⟩⟩ m Q X ⟨oldDst, srcBs, R, hlenEq, hlenLt, rfl, hm, hQ⟩
   dsimp only [Func.wp, chachaCopyBytesBody]; fsteps_straight
   rcases Nat.eq_zero_or_pos srcBs.length with h0 | hpos
-  · have hd : oldDst = [] := List.eq_nil_of_length_eq_zero (by omega)
+  · have hd : oldDst = [] := List.eq_nil_of_length_eq_zero (hlenEq.trans h0)
     have hs : srcBs = [] := List.eq_nil_of_length_eq_zero h0
     subst hd hs
     exact wp_jnz_v (fun _ => by fsteps_straight; exact hQ m hm)
       (fun h => absurd h (by decide))
-  · have hne0 : BitVec.ofNat 64 srcBs.length ≠ 0#64 := fun heq => by
-      have := congrArg BitVec.toNat heq
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlenLt,
-        show (0#64 : BitVec 64).toNat = 0 from rfl] at this
-      omega
+  · have hne0 : BitVec.ofNat 64 srcBs.length ≠ 0#64 := bv64_ne_zero_of_pos hpos hlenLt
     refine wp_jnz_v (fun h => absurd (beq_iff_eq.mp h) hne0) (fun _ => ?_)
     refine wp_loop_break_group
       (fun () m' => (Eq (srcBs.At dst) ⋆ Eq (srcBs.At src) ⋆ R) m')
@@ -871,17 +890,17 @@ private theorem chachaCopyBytes_wp (Γ : Env) :
           i = BitVec.ofNat 64 k ∧
           (Eq ((srcBs.take k ++ oldDst.drop k).At dst) ⋆ Eq (srcBs.At src) ⋆ R) m')
       (fun _ () m' hm' => by dsimp only [Blocks.get_here]; fsteps_straight; exact hQ m' hm')
-      (fun B L rem ⟨i, ⟨⟩⟩ m' hB hL ⟨k, hk, _, hi, hm'⟩ => ?_)
+      (fun B L rem ⟨i, ⟨⟩⟩ m' hB hL ⟨k, hk, hrem, hi, hm'⟩ => ?_)
       (fun B L _ hL => by
         fsteps_straight
-        exact hL (srcBs.length - 1) (0#64, ()) m ⟨0, hpos, by omega, rfl, by simpa using hm⟩)
+        exact hL (srcBs.length - 1) (0#64, ()) m ⟨0, hpos, rfl, rfl, by simpa using hm⟩)
     subst hi; dsimp only [Blocks.get_here]; fsteps_straight
     have hl := loadu8_At (i := k) hk (Nat.le_of_lt hlenLt)
       (by fperm hm' : (Eq (srcBs.At src) ⋆ (Eq ((srcBs.take k ++ oldDst.drop k).At dst) ⋆ R)) m')
-    have hcurL : (srcBs.take k ++ oldDst.drop k).length = srcBs.length := by
-      rw [List.length_append, List.length_take_of_le (by omega), List.length_drop]; omega
+    have hcurL : (srcBs.take k ++ oldDst.drop k).length = srcBs.length :=
+      (take_drop_len hlenEq.symm (hlenEq ▸ Nat.le_of_lt hk)).trans hlenEq
     obtain ⟨okSt, hm1⟩ := storeu8_At (bs := srcBs.take k ++ oldDst.drop k) (i := k)
-      (BitVec.ofNat 8 (srcBs[k]'hk).toNat) (by omega) (by omega)
+      (BitVec.ofNat 8 (srcBs[k]'hk).toNat) (hcurL.symm ▸ hk) (hcurL ▸ Nat.le_of_lt hlenLt)
       (by fperm hm' : (Eq ((srcBs.take k ++ oldDst.drop k).At dst) ⋆ (Eq (srcBs.At src) ⋆ R)) m')
     have hu8 : UInt8.ofNat (BitVec.ofNat 8 (srcBs[k]'hk).toNat).toNat = srcBs[k]'hk := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (srcBs[k]'hk).toNat_lt, UInt8.ofNat_toNat]
@@ -891,11 +910,11 @@ private theorem chachaCopyBytes_wp (Γ : Env) :
     obtain ⟨hi1, hlt1, heq1⟩ := bv64_cultl_step1 hlenLt hk
     refine wp_jnz_v (fun hmore => ?_) (fun hdone => ?_)
     · fsteps_straight; have hk1 : k + 1 < srcBs.length := hlt1 hmore
-      exact hi1 ▸ hL (srcBs.length - 1 - (k + 1)) (BitVec.ofNat 64 (k + 1), ()) _ (by omega)
-        ⟨k + 1, hk1, by omega, rfl, by fperm hm1⟩
+      exact hi1 ▸ hL (srcBs.length - 1 - (k + 1)) (BitVec.ofNat 64 (k + 1), ()) _
+        (hrem ▸ dec_sub1_lt hk1) ⟨k + 1, hk1, rfl, rfl, by fperm hm1⟩
     · fsteps_straight
       rw [heq1 hdone, List.take_of_length_le (Nat.le_refl _),
-        List.drop_eq_nil_of_le (by omega), List.append_nil] at hm1
+        List.drop_eq_nil_of_le (Nat.le_of_eq hlenEq), List.append_nil] at hm1
       exact hB () _ (by fperm hm1)
 
 /-! ## 5. 4-Case BoringSSL AEAD WP Proofs (`seal`, `open`, `open_inplace_entry`) -/
@@ -920,7 +939,7 @@ private theorem aeadChaChaBsslSealWork_gen_wp {Q : Post [i64]} {X : XPost}
     wp chaChaPolyBsslEnv Q X
       (aeadChaChaBsslSealWorkK out cfg60 aad (BitVec.ofNat 64 aadBs.length) pt
         (BitVec.ofNat 64 ptBs.length)) m := by
-  have hptLt : ptBs.length < 2 ^ 64 := by dsimp [aeadMaxPtLen] at hptMax; omega
+  have hptLt : ptBs.length < 2 ^ 64 := lt_pow64_of_le_aeadMax hptMax
   have hcfgSp := chachaBsslCfg_split cfg60 hk hn (nonceLen := 12) (by decide) hmo
   dsimp only [aeadChaChaBsslSealWorkK]
   refine ⟨⟨by decide, by decide, by decide⟩, fun ws72 bs _ hbs m_all hm_all done hdone => ?_⟩
@@ -992,7 +1011,7 @@ private theorem aeadChaChaBsslSealWork_gen_wp {Q : Post [i64]} {X : XPost}
         Eq (outRem.At (out + BitVec.ofNat 64 ptBs.length + 16#64)) ⋆
         Eq ((chachaBsslCfg key32 nonce12 12 maxOutLen).At cfg60) ⋆
         Eq (aadBs.At aad) ⋆ ptFrame ⋆ Eq (pad8.At (ws72 + 88#64)) ⋆ R,
-      le_pow64_of_le128 (by omega), by rw [hws88L]; rfl,
+      le_pow64_of_le128 (by rw [hws88L]; decide), by rw [hws88L]; rfl,
       by rw [hAtWs88, hcfgSp]; fperm hm3, fun m4 hm4 => ?_⟩
     fsteps_straight; rw [hws88L] at hm4
     have hAtOutFin :
@@ -1002,10 +1021,10 @@ private theorem aeadChaChaBsslSealWork_gen_wp {Q : Post [i64]} {X : XPost}
       have hcomb : aeadSealCombined key32 nonce12 aadBs ptBs = ctBs ++ tagBs := rfl
       rw [hcomb, List.append_assoc,
         eq_append_At out ctBs (tagBs ++ outRem)
-          (by rw [hctL, List.length_append, htagL]; omega),
+          (by rw [hctL, List.length_append, htagL, ← Nat.add_assoc]; exact houtRemBound),
         hctL,
         eq_append_At (out + BitVec.ofNat 64 ptBs.length) tagBs outRem
-          (by rw [htagL]; omega),
+          (by rw [htagL]; exact le_of_add_add_le houtRemBound),
         htagL]
       sep_perm
     have hmReg := stack96_merge_to_region ws72 List.length_replicate hpad8L
@@ -1036,8 +1055,10 @@ private theorem aeadChaChaBsslSealWork_disjoint_wp {Q : Post [i64]} {X : XPost}
   let outPt := oldOut.take ptBs.length
   let outTag := (oldOut.drop ptBs.length).take 16
   let outRem := oldOut.drop (ptBs.length + 16)
-  have houtPtL : outPt.length = ptBs.length := List.length_take_of_le (by omega)
-  have houtTagL : outTag.length = 16 := List.length_take_of_le (by rw [List.length_drop]; omega)
+  have houtPtL : outPt.length = ptBs.length :=
+    List.length_take_of_le (houtL ▸ Nat.le_trans (Nat.le_add_right _ 16) hneed)
+  have houtTagL : outTag.length = 16 :=
+    List.length_take_of_le (by rw [List.length_drop, houtL]; exact Nat.le_sub_of_add_le' hneed)
   have hAtOldOut : Eq (oldOut.At out) =
       (Eq (outPt.At out) ⋆ Eq (outTag.At (out + BitVec.ofNat 64 ptBs.length)) ⋆
         Eq (outRem.At (out + BitVec.ofNat 64 ptBs.length + 16#64))) := by
@@ -1046,13 +1067,17 @@ private theorem aeadChaChaBsslSealWork_disjoint_wp {Q : Post [i64]} {X : XPost}
       rw [show oldOut.drop (ptBs.length + 16) = (oldOut.drop ptBs.length).drop 16 by
             rw [List.drop_drop, Nat.add_comm], List.take_append_drop, List.take_append_drop]
     conv => lhs; rw [hsp]
-    rw [eq_append_At out outPt (outTag ++ outRem) (by rw [← List.length_append, ← hsp]; omega),
+    rw [eq_append_At out outPt (outTag ++ outRem)
+          (by rw [← List.length_append, ← hsp, houtL]; exact Nat.le_of_lt hmo),
       houtPtL, eq_append_At (out + BitVec.ofNat 64 ptBs.length) outTag outRem
-        (by rw [houtTagL, List.length_drop]; omega), houtTagL]
+        (by rw [houtTagL, List.length_drop, houtL, ← Nat.sub_sub,
+              Nat.add_sub_of_le (Nat.le_sub_of_add_le' hneed)]
+            exact Nat.le_trans (Nat.sub_le _ _) (Nat.le_of_lt hmo)), houtTagL]
     sep_perm
   rw [hAtOldOut] at hm
   exact aeadChaChaBsslSealWork_gen_wp hk hn hmo houtTagL
-    (by dsimp [outRem]; rw [List.length_drop]; omega) haadLt hptMax (Or.inl ⟨houtPtL, rfl⟩) hm hQ
+    (by dsimp [outRem]; rw [List.length_drop, houtL, Nat.add_sub_of_le hneed]
+        exact Nat.le_of_lt hmo) haadLt hptMax (Or.inl ⟨houtPtL, rfl⟩) hm hQ
 
 private theorem aeadChaChaBsslSealWork_inplace_wp {Q : Post [i64]} {X : XPost}
     {out cfg60 aad : BitVec 64} {key32 nonce12 ptBs tailOut aadBs : List UInt8}
@@ -1075,13 +1100,15 @@ private theorem aeadChaChaBsslSealWork_inplace_wp {Q : Post [i64]} {X : XPost}
   have hAtInOut : Eq ((ptBs ++ tailOut).At out) =
       (Eq (ptBs.At out) ⋆ Eq (outTag.At (out + BitVec.ofNat 64 ptBs.length)) ⋆
         Eq (outRem.At (out + BitVec.ofNat 64 ptBs.length + 16#64))) := by
-    rw [eq_append_At out ptBs tailOut (by omega),
+    rw [eq_append_At out ptBs tailOut (htot ▸ Nat.le_of_lt hmo),
       show tailOut = outTag ++ outRem from (List.take_append_drop 16 tailOut).symm,
       eq_append_At (out + BitVec.ofNat 64 ptBs.length) outTag outRem
-        (by rw [houtTagL, List.length_drop]; omega), houtTagL]
+        (by rw [houtTagL, List.length_drop, Nat.add_sub_of_le htail16]
+            exact Nat.le_trans (Nat.le_add_left _ ptBs.length) (htot ▸ Nat.le_of_lt hmo)), houtTagL]
     sep_perm
   have houtRemB : ptBs.length + 16 + outRem.length ≤ 2 ^ 64 := by
-    dsimp [outRem]; rw [List.length_drop]; omega
+    dsimp [outRem]; rw [List.length_drop, Nat.add_assoc, Nat.add_sub_of_le htail16, htot]
+    exact Nat.le_of_lt hmo
   rw [hAtInOut] at hm
   exact aeadChaChaBsslSealWork_gen_wp (ptFrame := emp) (R := R) hk hn hmo houtTagL
     houtRemB haadLt hptMax (Or.inr ⟨rfl, rfl, rfl⟩)
@@ -1120,7 +1147,7 @@ private theorem aeadChaChaBsslSeal_wp :
       (fun _ () m' hm' => by
         subst hm'; dsimp only [Blocks.get_here]; fsteps_straight; frecipe sc
         refine ⟨oldOut, Eq ((chachaBsslCfg key32 nonce12 nonceLen maxOutLen).At cfg60) ⋆ R,
-          by omega, by rw [houtL], by fperm hm,
+          houtL ▸ hmo, by rw [houtL], by fperm hm,
           fun m1 hm1 => by fsteps_straight; rw [houtL] at hm1; exact hQ m1 (by fperm hm1)⟩)
       (fun JFail hFail => ?_)
     fsteps_straight
@@ -1133,16 +1160,19 @@ private theorem aeadChaChaBsslSeal_wp :
     fsteps_straight
     have hptLe : pt_len.toNat ≤ aeadMaxPtLen := by
       rw [Bool.eq_false_iff, ne_eq, BitVec.ult_iff_toNat_lt] at hptOk
-      have hmax : (274877906880 : BitVec 64).toNat = aeadMaxPtLen := rfl
-      omega
+      exact Nat.not_lt.mp hptOk
     refine wp_jnz_v (fun _ => by fsteps_straight; exact hFail () m rfl) (fun hmoOk => ?_)
     exfalso
     rw [Bool.eq_false_iff, ne_eq, BitVec.ult_iff_toNat_lt] at hmoOk
     have haddToNat : (pt_len + (16 : BitVec 64)).toNat = pt_len.toNat + 16 := by
       rw [BitVec.toNat_add, show (16 : BitVec 64).toNat = 16 from rfl,
-        Nat.mod_eq_of_lt (by dsimp [aeadMaxPtLen] at hptLe; omega)]
+        Nat.mod_eq_of_lt (add16_lt_pow64_of_le_aeadMax hptLe)]
     rw [haddToNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmo] at hmoOk
-    rcases hbad with h1 | h2 | h3 <;> omega
+    have hmoGe : pt_len.toNat + 16 ≤ maxOutLen := Nat.not_lt.mp hmoOk
+    rcases hbad with h1 | h2 | h3
+    · exact h1 hnl12
+    · exact Nat.not_lt.mpr hptLe h2
+    · exact Nat.not_lt.mpr hmoGe h3
   · -- Cases 3 & 4: disjoint or exact in-place valid seal
     obtain ⟨ptLen, hnl12, hptEq, hal, hneed, hptMax, hwork⟩ :
         ∃ ptLen : Nat, nonceLen = 12 ∧ pt_len = BitVec.ofNat 64 ptLen ∧
@@ -1155,26 +1185,28 @@ private theorem aeadChaChaBsslSeal_wp :
         ⟨rfl, rfl, ptBs, tailOut, aadBs, R, htot, htail16, haadLt, hptMax, rfl, rfl, hm, hQ⟩
       · exact ⟨ptBs.length, rfl, rfl, halias, hneed, hptMax,
           aeadChaChaBsslSealWork_disjoint_wp hk hn hmo houtL hneed haadLt hptMax hm hQ⟩
-      · exact ⟨ptBs.length, rfl, rfl, chachaCheckAliasB_same _ _ _, by omega, hptMax,
+      · exact ⟨ptBs.length, rfl, rfl, chachaCheckAliasB_same _ _ _,
+          htot ▸ Nat.add_le_add_left htail16 ptBs.length, hptMax,
           aeadChaChaBsslSealWork_inplace_wp hk hn hmo htot htail16 haadLt hptMax hm hQ⟩
     subst hnl12 hptEq
     rw [hal]; simp only [↓reduceIte]
     refine wp_jnz_v (fun h => absurd h (by decide)) (fun _ => ?_)
     refine wp_join_group (fun () _ => False) (fun _ _ _ hf => False.elim hf) fun _ _ => ?_
     fsteps_straight
-    have hptLt : ptLen < 2 ^ 64 := by dsimp [aeadMaxPtLen] at hptMax; omega
+    have hptLt : ptLen < 2 ^ 64 := lt_pow64_of_le_aeadMax hptMax
     refine wp_jnz_v (fun h => absurd h (by decide)) (fun _ => ?_); fsteps_straight
     refine wp_jnz_v (fun hgt => ?_) (fun _ => ?_)
     · exfalso
       rw [BitVec.ult_iff_toNat_lt, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hptLt,
-        show (274877906880 : BitVec 64).toNat = aeadMaxPtLen from rfl] at hgt; omega
+        show (274877906880 : BitVec 64).toNat = aeadMaxPtLen from rfl] at hgt
+      exact Nat.not_lt.mpr hptMax hgt
     fsteps_straight
     refine wp_jnz_v (fun hshort => ?_) (fun _ => hwork)
     exfalso
     rw [BitVec.ult_iff_toNat_lt, BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
       show (16 : BitVec 64).toNat = 16 from rfl, Nat.mod_eq_of_lt hptLt,
-      Nat.mod_eq_of_lt hmo, Nat.mod_eq_of_lt (by omega : ptLen + 16 < 2 ^ 64)] at hshort
-    omega
+      Nat.mod_eq_of_lt hmo, Nat.mod_eq_of_lt (add16_lt_pow64_of_le_aeadMax hptMax)] at hshort
+    exact Nat.not_lt.mpr hneed hshort
 
 private theorem aeadChaChaBsslOpenWork_disjoint_wp {Q : Post [i64]} {X : XPost}
     {out cfg60 aad ct_tag : BitVec 64} {key32 nonce12 oldOut aadBs ctTagBs : List UInt8}
@@ -1197,24 +1229,28 @@ private theorem aeadChaChaBsslOpenWork_disjoint_wp {Q : Post [i64]} {X : XPost}
     wp chaChaPolyBsslEnv Q X
       (aeadChaChaBsslOpenWorkK out cfg60 (BitVec.ofNat 64 maxOutLen) aad
         (BitVec.ofNat 64 aadBs.length) ct_tag (BitVec.ofNat 64 ctLen)) m := by
-  have hctLt : ctLen < 2 ^ 64 := by dsimp [aeadMaxPtLen] at hctMax; omega
-  have hctTagLt : ctTagBs.length < 2 ^ 64 := by dsimp [aeadMaxPtLen] at hctMax; omega
+  have hctLt : ctLen < 2 ^ 64 := lt_pow64_of_le_aeadMax hctMax
+  have hctTagLt : ctTagBs.length < 2 ^ 64 := hctTagL ▸ add16_lt_pow64_of_le_aeadMax hctMax
   have hcfgSp := chachaBsslCfg_split cfg60 hk hn (nonceLen := 12) (by decide) hmo
   let ctBs := ctTagBs.take ctLen
   let tagIn := ctTagBs.drop ctLen
-  have hctBsL : ctBs.length = ctLen := List.length_take_of_le (by omega)
+  have hctBsL : ctBs.length = ctLen := List.length_take_of_le (hctTagL ▸ Nat.le_add_right _ 16)
   have htagInL : tagIn.length = 16 := by simp [tagIn, hctTagL]
   have hAtCtTag : Eq (ctTagBs.At ct_tag) =
       (Eq (ctBs.At ct_tag) ⋆ Eq (tagIn.At (ct_tag + BitVec.ofNat 64 ctLen))) := by
     conv => lhs; rw [← List.take_append_drop ctLen ctTagBs]
-    rw [eq_append_At ct_tag ctBs tagIn (by rw [hctBsL, htagInL]; omega), hctBsL]
+    rw [eq_append_At ct_tag ctBs tagIn
+      (by rw [hctBsL, htagInL]; exact Nat.le_of_lt (hctTagL ▸ hctTagLt)), hctBsL]
   let outCt := oldOut.take ctLen
   let outRem := oldOut.drop ctLen
-  have houtCtL : outCt.length = ctLen := List.length_take_of_le (by omega)
+  have houtCtL : outCt.length = ctLen := List.length_take_of_le (houtL ▸ hctLeMax)
   have hAtOldOut : Eq (oldOut.At out) =
       (Eq (outCt.At out) ⋆ Eq (outRem.At (out + BitVec.ofNat 64 ctLen))) := by
     conv => lhs; rw [← List.take_append_drop ctLen oldOut]
-    rw [eq_append_At out outCt outRem (by rw [houtCtL, List.length_drop]; omega), houtCtL]
+    rw [eq_append_At out outCt outRem
+      (by rw [houtCtL, List.length_drop, houtL, Nat.add_sub_of_le hctLeMax]
+          exact Nat.le_of_lt hmo),
+      houtCtL]
   dsimp only [aeadChaChaBsslOpenWorkK]
   refine ⟨⟨by decide, by decide, by decide⟩, fun ws72 bs _ hbs m_all hm_all done hdone => ?_⟩
   obtain ⟨ks0, ws8, calc0, pad8, hks0L, hws8L, hcalc0L, hpad8L, hAtStack⟩ := stack96_split ws72 hbs
@@ -1289,17 +1325,20 @@ private theorem aeadChaChaBsslOpenWork_disjoint_wp {Q : Post [i64]} {X : XPost}
   have hkeepEq : (((if okBool then 1#64 else 0#64) : Val i64) == (1 : Val i64)) = okBool := by
     cases okBool <;> decide
   have hcurOutL : (ptRaw ++ outRem).length = maxOutLen := by
-    rw [List.length_append, hptRawL, List.length_drop, houtL]; omega
+    rw [List.length_append, hptRawL, List.length_drop, houtL, Nat.add_sub_of_le hctLeMax]
   have hAtCurOut : Eq ((ptRaw ++ outRem).At out) =
       (Eq (ptRaw.At out) ⋆ Eq (outRem.At (out + BitVec.ofNat 64 ctLen))) := by
-    rw [eq_append_At out ptRaw outRem (by rw [hptRawL, List.length_drop, houtL]; omega), hptRawL]
+    rw [eq_append_At out ptRaw outRem
+      (by rw [hptRawL, List.length_drop, houtL, Nat.add_sub_of_le hctLeMax]
+          exact Nat.le_of_lt hmo),
+      hptRawL]
   frecipe sc
   refine ⟨ptRaw ++ outRem,
     Eq (ks2.At ws72) ⋆ Eq ((scr40'.drop 32).At (ws72 + 64#64)) ⋆
       Eq (expTag.At (ws72 + 72#64)) ⋆
       Eq ((chachaBsslCfg key32 nonce12 12 maxOutLen).At cfg60) ⋆
       Eq (aadBs.At aad) ⋆ Eq (ctTagBs.At ct_tag) ⋆ Eq (pad8.At (ws72 + 88#64)) ⋆ R,
-    by omega, by rw [hcurOutL],
+    hcurOutL ▸ hmo, by rw [hcurOutL],
     by rw [hAtCurOut, hcfgSp, hAtCtTag]; dsimp only [ptRaw]; fperm hm4,
     fun m5 hm5 => ?_⟩
   rw [hkeepEq, hcurOutL] at hm5
@@ -1310,7 +1349,7 @@ private theorem aeadChaChaBsslOpenWork_disjoint_wp {Q : Post [i64]} {X : XPost}
     Eq ((if okBool then ptRaw ++ outRem else List.replicate maxOutLen 0).At out) ⋆
       Eq ((chachaBsslCfg key32 nonce12 12 maxOutLen).At cfg60) ⋆
       Eq (aadBs.At aad) ⋆ Eq (ctTagBs.At ct_tag) ⋆ Eq (pad8.At (ws72 + 88#64)) ⋆ R,
-    le_pow64_of_le128 (by omega), by rw [hws88L]; rfl,
+    le_pow64_of_le128 (by rw [hws88L]; decide), by rw [hws88L]; rfl,
     by rw [hAtWs88]; fperm hm5,
     fun m6 hm6 => ?_⟩
   fsteps_straight
@@ -1358,11 +1397,11 @@ private theorem aeadChaChaBsslOpenWork_inplace_wp {Q : Post [i64]} {X : XPost}
     wp chaChaPolyBsslEnv Q X
       (aeadChaChaBsslOpenWorkK out cfg60 (BitVec.ofNat 64 maxOutLen) aad
         (BitVec.ofNat 64 aadBs.length) out (BitVec.ofNat 64 ctLen)) m := by
-  have hctLt : ctLen < 2 ^ 64 := by dsimp [aeadMaxPtLen] at hctMax; omega
+  have hctLt : ctLen < 2 ^ 64 := lt_pow64_of_le_aeadMax hctMax
   have hcfgSp := chachaBsslCfg_split cfg60 hk hn (nonceLen := 12) (by decide) hmo
   let ctBs := ctTagBs.take ctLen
   let tagIn := ctTagBs.drop ctLen
-  have hctBsL : ctBs.length = ctLen := List.length_take_of_le (by omega)
+  have hctBsL : ctBs.length = ctLen := List.length_take_of_le (hctTagL ▸ Nat.le_add_right _ 16)
   have htagInL : tagIn.length = 16 := by simp [tagIn, hctTagL]
   have hAtBuf : Eq ((ctTagBs ++ extraOut).At out) =
       (Eq (ctBs.At out) ⋆ Eq (tagIn.At (out + BitVec.ofNat 64 ctLen)) ⋆
@@ -1370,9 +1409,10 @@ private theorem aeadChaChaBsslOpenWork_inplace_wp {Q : Post [i64]} {X : XPost}
     rw [show ctTagBs = ctBs ++ tagIn from (List.take_append_drop ctLen ctTagBs).symm,
       List.append_assoc,
       eq_append_At out ctBs (tagIn ++ extraOut)
-        (by rw [hctBsL, List.length_append, htagInL]; omega),
+        (by rw [hctBsL, List.length_append, htagInL, ← Nat.add_assoc]; exact htotLe64),
       hctBsL,
-      eq_append_At (out + BitVec.ofNat 64 ctLen) tagIn extraOut (by rw [htagInL]; omega),
+      eq_append_At (out + BitVec.ofNat 64 ctLen) tagIn extraOut
+        (by rw [htagInL]; exact le_of_add_add_le htotLe64),
       htagInL]
     sep_perm
   dsimp only [aeadChaChaBsslOpenWorkK]
@@ -1452,10 +1492,10 @@ private theorem aeadChaChaBsslOpenWork_inplace_wp {Q : Post [i64]} {X : XPost}
     cases okBool <;> decide
   let fullDec := ptRaw ++ tagIn ++ extraOut
   have hfullDecL : fullDec.length = ctLen + 16 + extraOut.length := by
-    simp [fullDec, hptRawL, htagInL]; omega
+    simp [fullDec, hptRawL, htagInL, Nat.add_assoc]
   let curMax := fullDec.take maxOutLen
   let remAfter := fullDec.drop maxOutLen
-  have hcurMaxL : curMax.length = maxOutLen := List.length_take_of_le (by rw [hfullDecL]; omega)
+  have hcurMaxL : curMax.length = maxOutLen := List.length_take_of_le (hfullDecL ▸ hmaxLeTot)
   have hAtFullDec :
       (Eq (ptRaw.At out) ⋆ Eq (tagIn.At (out + BitVec.ofNat 64 ctLen)) ⋆
         Eq (extraOut.At (out + BitVec.ofNat 64 ctLen + 16#64))) =
@@ -1466,15 +1506,18 @@ private theorem aeadChaChaBsslOpenWork_inplace_wp {Q : Post [i64]} {X : XPost}
       dsimp only [fullDec]
       rw [List.append_assoc,
         eq_append_At out ptRaw (tagIn ++ extraOut)
-          (by rw [hptRawL, List.length_append, htagInL]; omega),
+          (by rw [hptRawL, List.length_append, htagInL, ← Nat.add_assoc]; exact htotLe64),
         hptRawL,
-        eq_append_At (out + BitVec.ofNat 64 ctLen) tagIn extraOut (by rw [htagInL]; omega),
+        eq_append_At (out + BitVec.ofNat 64 ctLen) tagIn extraOut
+          (by rw [htagInL]; exact le_of_add_add_le htotLe64),
         htagInL]
       sep_perm
     have h2 : Eq (fullDec.At out) =
         (Eq (curMax.At out) ⋆ Eq (remAfter.At (out + BitVec.ofNat 64 maxOutLen))) := by
       conv => lhs; rw [← List.take_append_drop maxOutLen fullDec]
-      rw [eq_append_At out curMax remAfter (by rw [hcurMaxL, List.length_drop]; omega), hcurMaxL]
+      rw [eq_append_At out curMax remAfter
+        (by rw [hcurMaxL, List.length_drop, hfullDecL, Nat.add_sub_of_le hmaxLeTot]
+            exact htotLe64), hcurMaxL]
     rw [← h1, h2]
   frecipe sc
   refine ⟨curMax,
@@ -1483,7 +1526,7 @@ private theorem aeadChaChaBsslOpenWork_inplace_wp {Q : Post [i64]} {X : XPost}
       Eq (expTag.At (ws72 + 72#64)) ⋆
       Eq ((chachaBsslCfg key32 nonce12 12 maxOutLen).At cfg60) ⋆
       Eq (aadBs.At aad) ⋆ Eq (pad8.At (ws72 + 88#64)) ⋆ R,
-    by omega, by rw [hcurMaxL],
+    hcurMaxL ▸ hmo, by rw [hcurMaxL],
     by have hm4' : ((Eq (ptRaw.At out) ⋆ Eq (tagIn.At (out + BitVec.ofNat 64 ctLen)) ⋆
            Eq (extraOut.At (out + BitVec.ofNat 64 ctLen + 16#64))) ⋆
            (Eq (ks2.At ws72) ⋆ Eq ((scr40'.drop 32).At (ws72 + 64#64)) ⋆
@@ -1503,7 +1546,7 @@ private theorem aeadChaChaBsslOpenWork_inplace_wp {Q : Post [i64]} {X : XPost}
       Eq (remAfter.At (out + BitVec.ofNat 64 maxOutLen)) ⋆
       Eq ((chachaBsslCfg key32 nonce12 12 maxOutLen).At cfg60) ⋆
       Eq (aadBs.At aad) ⋆ Eq (pad8.At (ws72 + 88#64)) ⋆ R,
-    le_pow64_of_le128 (by omega), by rw [hws88L]; rfl,
+    le_pow64_of_le128 (by rw [hws88L]; decide), by rw [hws88L]; rfl,
     by rw [hAtWs88]; fperm hm5,
     fun m6 hm6 => ?_⟩
   fsteps_straight
@@ -1523,12 +1566,15 @@ private theorem aeadChaChaBsslOpenWork_inplace_wp {Q : Post [i64]} {X : XPost}
     cases okBool
     · simp only [Bool.false_eq_true, ↓reduceIte]
       rw [eq_append_At out (List.replicate maxOutLen 0) ((ctTagBs ++ extraOut).drop maxOutLen)
-            (by rw [List.length_replicate, List.length_drop, List.length_append, hctTagL]; omega),
+            (by rw [List.length_replicate, List.length_drop, List.length_append, hctTagL,
+                  Nat.add_sub_of_le hmaxLeTot]
+                exact htotLe64),
           List.length_replicate, hremEq]
     · simp only [↓reduceIte]
       conv => rhs; rw [← List.take_append_drop maxOutLen fullDec]
       rw [eq_append_At out curMax remAfter
-        (by rw [hcurMaxL, List.length_drop, hfullDecL]; omega), hcurMaxL]
+        (by rw [hcurMaxL, List.length_drop, hfullDecL, Nat.add_sub_of_le hmaxLeTot]
+            exact htotLe64), hcurMaxL]
   have hmReg := stack96_merge_to_region ws72 List.length_replicate hpad8L
     (by fperm hm6 : (Eq ((List.replicate 88 0).At ws72) ⋆ Eq (pad8.At (ws72 + 88#64)) ⋆
       ((Eq ((if okBool then curMax else List.replicate maxOutLen 0).At out) ⋆
@@ -1585,7 +1631,7 @@ private theorem aeadChaChaBsslOpen_wp :
       (fun _ () m' hm' => by
         subst hm'; dsimp only [Blocks.get_here]; fsteps_straight; frecipe sc
         refine ⟨oldOut, Eq ((chachaBsslCfg key32 nonce12 nonceLen maxOutLen).At cfg60) ⋆ R,
-          by omega, by rw [houtL], by fperm hm,
+          houtL ▸ hmo, by rw [houtL], by fperm hm,
           fun m1 hm1 => by fsteps_straight; rw [houtL] at hm1; exact hQ m1 (by fperm hm1)⟩)
       (fun JFail hFail => ?_)
     fsteps_straight
@@ -1598,19 +1644,24 @@ private theorem aeadChaChaBsslOpen_wp :
     fsteps_straight
     have hctGe16 : 16 ≤ ct_tag_len.toNat := by
       rw [Bool.eq_false_iff, ne_eq, BitVec.ult_iff_toNat_lt] at hge16
-      have h16 : (16 : BitVec 64).toNat = 16 := rfl; omega
+      exact Nat.not_lt.mp hge16
     have hsubToNat : (ct_tag_len - (16 : BitVec 64)).toNat = ct_tag_len.toNat - 16 := by
       rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by simpa using hctGe16))]; rfl
     refine wp_jnz_v (fun _ => by fsteps_straight; exact hFail () m rfl) (fun hlongOk => ?_)
     fsteps_straight
     have hctLe : ct_tag_len.toNat - 16 ≤ aeadMaxPtLen := by
       rw [Bool.eq_false_iff, ne_eq, BitVec.ult_iff_toNat_lt, hsubToNat] at hlongOk
-      have hmax : (274877906880 : BitVec 64).toNat = aeadMaxPtLen := rfl; omega
+      exact Nat.not_lt.mp hlongOk
     refine wp_jnz_v (fun _ => by fsteps_straight; exact hFail () m rfl) (fun hmoOk => ?_)
     exfalso
     rw [Bool.eq_false_iff, ne_eq, BitVec.ult_iff_toNat_lt, hsubToNat, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt hmo] at hmoOk
-    rcases hbad with h1 | h2 | h3 | h4 <;> omega
+    have hmoGe : ct_tag_len.toNat - 16 ≤ maxOutLen := Nat.not_lt.mp hmoOk
+    rcases hbad with h1 | h2 | h3 | h4
+    · exact h1 hnl12
+    · exact Nat.not_lt.mpr hctGe16 h2
+    · exact Nat.not_lt.mpr hctLe h3
+    · exact Nat.not_lt.mpr hmoGe h4
   · -- Cases 3 & 4: disjoint or exact in-place valid open
     obtain ⟨ctLen, hnl12, hctEq, hal, hctLeMax, hctMax, hwork⟩ :
         ∃ ctLen : Nat, nonceLen = 12 ∧ ct_tag_len = BitVec.ofNat 64 (ctLen + 16) ∧
@@ -1634,8 +1685,8 @@ private theorem aeadChaChaBsslOpen_wp :
     refine wp_jnz_v (fun h => absurd h (by decide)) (fun _ => ?_)
     refine wp_join_group (fun () _ => False) (fun _ _ _ hf => False.elim hf) fun _ _ => ?_
     fsteps_straight
-    have hctLt : ctLen < 2 ^ 64 := by dsimp [aeadMaxPtLen] at hctMax; omega
-    have hctTagLt : ctLen + 16 < 2 ^ 64 := by dsimp [aeadMaxPtLen] at hctMax; omega
+    have hctLt : ctLen < 2 ^ 64 := lt_pow64_of_le_aeadMax hctMax
+    have hctTagLt : ctLen + 16 < 2 ^ 64 := add16_lt_pow64_of_le_aeadMax hctMax
     have hsub16 : BitVec.ofNat 64 (ctLen + 16) - (16 : BitVec 64) = BitVec.ofNat 64 ctLen := by
       rw [← bv64_add_ofNat_nat, show BitVec.ofNat 64 16 = (16 : BitVec 64) from rfl,
         BitVec.add_sub_cancel]
@@ -1643,17 +1694,20 @@ private theorem aeadChaChaBsslOpen_wp :
     refine wp_jnz_v (fun hshort => ?_) (fun _ => ?_)
     · exfalso
       rw [BitVec.ult_iff_toNat_lt, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hctTagLt,
-        show (16 : BitVec 64).toNat = 16 from rfl] at hshort; omega
+        show (16 : BitVec 64).toNat = 16 from rfl] at hshort
+      exact Nat.not_lt.mpr (Nat.le_add_left 16 ctLen) hshort
     fsteps_straight; rw [hsub16]
     refine wp_jnz_v (fun hlong => ?_) (fun _ => ?_)
     · exfalso
       rw [BitVec.ult_iff_toNat_lt, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hctLt,
-        show (274877906880 : BitVec 64).toNat = aeadMaxPtLen from rfl] at hlong; omega
+        show (274877906880 : BitVec 64).toNat = aeadMaxPtLen from rfl] at hlong
+      exact Nat.not_lt.mpr hctMax hlong
     fsteps_straight
     refine wp_jnz_v (fun hshortOut => ?_) (fun _ => hwork)
     exfalso
     rw [BitVec.ult_iff_toNat_lt, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt hctLt, Nat.mod_eq_of_lt hmo] at hshortOut; omega
+      Nat.mod_eq_of_lt hctLt, Nat.mod_eq_of_lt hmo] at hshortOut
+    exact Nat.not_lt.mpr hctLeMax hshortOut
 
 /-- Functional correctness of 6-arg `aead_chacha20_poly1305_bssl_open_inplace_entry`. -/
 private theorem aeadChaChaInplaceOpenEntry_wp :
@@ -1662,19 +1716,19 @@ private theorem aeadChaChaInplaceOpenEntry_wp :
   rintro ⟨buf, cfg60, aad, aad_len, src_ct_tag, ct_tag_len, ⟨⟩⟩ m Q X
     ⟨oldBuf, key32, nonce12, aadBs, ctTagBs, ctLen, maxOutLen, R,
       hk, hn, hctTagL, holdL, hctLeMax, hmaxLeCt, haadLt, hctMax, rfl, rfl, hm, hQ⟩
-  have hctTagLt : ctLen + 16 < 2 ^ 64 := by dsimp [aeadMaxPtLen] at hctMax; omega
+  have hctTagLt : ctLen + 16 < 2 ^ 64 := add16_lt_pow64_of_le_aeadMax hctMax
   dsimp only [Func.wp, aeadChaChaInplaceOpenEntryBody]
   frecipe sc
   refine ⟨oldBuf, ctTagBs,
     Eq ((chachaBsslCfg key32 nonce12 12 maxOutLen).At cfg60) ⋆ Eq (aadBs.At aad) ⋆ R,
-    holdL.trans hctTagL.symm, by omega, by rw [hctTagL], by fperm hm, fun m1 hm1 => ?_⟩
+    holdL.trans hctTagL.symm, hctTagL ▸ hctTagLt, by rw [hctTagL], by fperm hm, fun m1 hm1 => ?_⟩
   frecipe sc
   refine ⟨key32, nonce12, 12, maxOutLen,
     Eq (ctTagBs.At buf) ⋆ Eq (aadBs.At aad) ⋆ Eq (ctTagBs.At src_ct_tag) ⋆ R,
-    hk, hn, by decide, by omega, by fperm hm1,
+    hk, hn, by decide, Nat.lt_of_le_of_lt hmaxLeCt hctTagLt, by fperm hm1,
     Or.inr (Or.inr (Or.inr ⟨rfl, rfl, ctTagBs, [], aadBs, ctLen,
       Eq (ctTagBs.At src_ct_tag) ⋆ R, hctTagL, hctLeMax, by simpa using hmaxLeCt,
-      by simp; omega, haadLt, hctMax, rfl, rfl,
+      by rw [List.length_nil, Nat.add_zero]; exact Nat.le_of_lt hctTagLt, haadLt, hctMax, rfl, rfl,
       by rw [List.append_nil]; fperm hm1, fun m2 hm2 => ?_⟩))⟩
   fsteps_straight
   have hQ' := hQ m2

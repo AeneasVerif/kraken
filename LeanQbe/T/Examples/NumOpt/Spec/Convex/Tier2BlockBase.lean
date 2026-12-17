@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.NumOpt.Spec.Wire
 public import LeanQbe.T.Examples.NumOpt.Spec.Convex.BwenConvergence
 public import LeanQbe.T.Examples.NumOpt.Spec.RateGuard
 public import LeanQbe.T.Examples.NumOpt.Interval.Float64Rat
+import Init.Data.Rat.Lemmas
 
 /-!
 # `NumOpt.Spec.Tier2BlockConvergence`: Disjoint-Block Perturbed CD Contraction (`<= std3`)

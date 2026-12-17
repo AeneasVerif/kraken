@@ -687,7 +687,7 @@ theorem head_wp_ffma_vec {d : Nat} {a b c : Arg Val (Ty.vec d f64)}
   | 0, _ => rfl
   | k + 1, (lo, hi) => by
     simp only [vecF64ToList, List.length_append, vecF64ToList_length k]
-    omega
+    rw [Nat.pow_succ, Nat.mul_two]
 
 theorem vecF64OfList_toList : ∀ (k : Nat) (v : Val (Ty.vec k f64)),
     vecF64OfList k (vecF64ToList k v) = v
@@ -705,14 +705,17 @@ theorem vecF64ToList_ofList : ∀ (k : Nat) (ys : List (BitVec 64)),
   | 0, _ :: _ :: _, h => by simp at h
   | k + 1, ys, h => by
     simp only [vecF64OfList, vecF64ToList]
-    have h1 : (ys.take (2 ^ k)).length = 2 ^ k := by simp [List.length_take]; omega
-    have h2 : (ys.drop (2 ^ k)).length = 2 ^ k := by simp [List.length_drop]; omega
+    have hle : 2 ^ k ≤ ys.length := by
+      rw [h, Nat.pow_succ, Nat.mul_two]; exact Nat.le_add_right _ _
+    have h1 : (ys.take (2 ^ k)).length = 2 ^ k := List.length_take_of_le hle
+    have h2 : (ys.drop (2 ^ k)).length = 2 ^ k := by
+      rw [List.length_drop, h, Nat.pow_succ, Nat.mul_two, Nat.add_sub_cancel]
     rw [vecF64ToList_ofList k _ h1, vecF64ToList_ofList k _ h2, List.take_append_drop]
 
 theorem lane_vecF64OfList : ∀ (k : Nat) (ys : List (BitVec 64)) (i : Nat),
     i < 2 ^ k → lane k (vecF64OfList k ys) i = ys.getD i 0#64
   | 0, ys, i, hi => by
-    have : i = 0 := by omega
+    have : i = 0 := Nat.le_zero.mp (Nat.le_of_lt_succ hi)
     subst this; rfl
   | k + 1, ys, i, hi => by
     simp only [lane, vecF64OfList]
@@ -721,9 +724,13 @@ theorem lane_vecF64OfList : ∀ (k : Nat) (ys : List (BitVec 64)) (i : Nat),
       rw [lane_vecF64OfList k _ i hlt]
       simp only [List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hlt]
     · rename_i hge
-      rw [lane_vecF64OfList k _ (i - 2 ^ k) (by omega)]
+      have hle : 2 ^ k ≤ i := Nat.le_of_not_lt hge
+      have hsub : i - 2 ^ k < 2 ^ k := by
+        rw [Nat.pow_succ, Nat.mul_two] at hi
+        exact Nat.sub_lt_left_of_lt_add hle hi
+      rw [lane_vecF64OfList k _ (i - 2 ^ k) hsub]
       simp only [List.getD_eq_getElem?_getD, List.getElem?_drop]
-      congr 2; omega
+      congr 2; exact Nat.add_sub_of_le hle
 
 /-- Lane extraction from a flattened `vecF64ToList`. -/
 theorem vecF64ToList_getD {d l : Nat} {v : Val (Ty.vec d f64)} (hl : l < 2 ^ d) :
@@ -753,26 +760,30 @@ theorem array64_splice_vecF64_getD {d i idx : Nat} {xs : List (BitVec 64)}
     rw [List.length_append, hlen1, hlen2]
   by_cases hmid : i ≤ idx ∧ idx < i + 2 ^ d
   · simp only [hmid, and_self, ↓reduceIte]
-    rw [List.getD_eq_getElem?_getD, List.getElem?_append_left (by omega),
-      List.getElem?_append_right (by omega), hlen1, ← List.getD_eq_getElem?_getD]
-    exact vecF64ToList_getD (by omega)
+    rw [List.getD_eq_getElem?_getD, List.getElem?_append_left (by rw [hlen12]; exact hmid.2),
+      List.getElem?_append_right (by rw [hlen1]; exact hmid.1), hlen1, ← List.getD_eq_getElem?_getD]
+    exact vecF64ToList_getD (Nat.sub_lt_left_of_lt_add hmid.1 hmid.2)
   · simp only [hmid, ↓reduceIte]
     by_cases hlo : idx < i
-    · rw [List.getD_eq_getElem?_getD, List.getElem?_append_left (by omega),
-        List.getElem?_append_left (by omega), List.getElem?_take_of_lt hlo,
+    · rw [List.getD_eq_getElem?_getD,
+        List.getElem?_append_left
+          (by rw [hlen12]; exact Nat.lt_of_lt_of_le hlo (Nat.le_add_right i _)),
+        List.getElem?_append_left (by rw [hlen1]; exact hlo), List.getElem?_take_of_lt hlo,
         ← List.getD_eq_getElem?_getD]
-    · have hhi : i + 2 ^ d ≤ idx := by omega
-      rw [List.getD_eq_getElem?_getD, List.getElem?_append_right (by omega), hlen12,
-        List.getElem?_drop, ← List.getD_eq_getElem?_getD]
-      congr 1; omega
+    · have hhi : i + 2 ^ d ≤ idx := Nat.le_of_not_lt fun h => hmid ⟨Nat.le_of_not_lt hlo, h⟩
+      rw [List.getD_eq_getElem?_getD, List.getElem?_append_right (by rw [hlen12]; exact hhi),
+        hlen12, List.getElem?_drop, ← List.getD_eq_getElem?_getD]
+      congr 1; exact Nat.add_sub_of_le hhi
 
 /-- Arbitrary power-of-2 stride mask: `n &&& ~~~(2^k - 1) = n - n % 2^k`. -/
 theorem bv64_and_not_pow2_sub1_toNat (k : Nat) (hk : k ≤ 63) (n : BitVec 64) :
     (n &&& ~~~(BitVec.ofNat 64 (2 ^ k - 1))).toNat = n.toNat - n.toNat % 2 ^ k := by
   have hdiv : n.toNat - n.toNat % 2 ^ k = (n.toNat >>> k) <<< k := by
     rw [Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
-    have := Nat.div_add_mod n.toNat (2 ^ k)
-    rw [Nat.mul_comm] at this; omega
+    have hdm := Nat.div_add_mod n.toNat (2 ^ k)
+    rw [Nat.mul_comm] at hdm
+    conv => lhs; arg 1; rw [← hdm]
+    exact Nat.add_sub_cancel _ _
   rw [hdiv]
   apply Nat.eq_of_testBit_eq
   intro j
@@ -783,14 +794,12 @@ theorem bv64_and_not_pow2_sub1_toNat (k : Nat) (hk : k ≤ 63) (n : BitVec 64) :
   · simp only [hj, decide_true, Bool.true_and]
     rw [← BitVec.testBit_toNat]
     by_cases hjk : k ≤ j
-    · have hnotlt : ¬(j < k) := by omega
-      simp [hjk, hnotlt, Nat.add_sub_cancel' hjk]
-    · have hlt : j < k := by omega
-      simp [hjk, hlt]
-  · have hge : 64 ≤ j := by omega
+    · simp [hjk, Nat.not_lt.mpr hjk, Nat.add_sub_cancel' hjk]
+    · simp [hjk, Nat.lt_of_not_ge hjk]
+  · have hge : 64 ≤ j := Nat.le_of_not_lt hj
     have hnTest : n.toNat.testBit j = false :=
       Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le n.isLt (Nat.pow_le_pow_right (by decide) hge))
-    have hkj : k ≤ j := by omega
+    have hkj : k ≤ j := Nat.le_trans hk (Nat.le_trans (by decide : 63 ≤ 64) hge)
     simp only [hj, decide_false, Bool.false_and, Bool.and_false, hkj, decide_true, Bool.true_and]
     rw [Nat.add_sub_cancel' hkj, hnTest]
 
@@ -804,39 +813,51 @@ theorem bv64_measure_sub_pow2 {k : Nat} {x : BitVec 64} {n : Nat}
     (x + BitVec.ofNat 64 (2 ^ k)).toNat ≤ n - n % 2 ^ k ∧
     (x + BitVec.ofNat 64 (2 ^ k)).toNat % 2 ^ k = 0 := by
   have hpowPos : 0 < 2 ^ k := Nat.two_pow_pos k
-  have hpowLt : 2 ^ k < 2 ^ 64 := Nat.pow_lt_pow_right (by decide) (by omega)
+  have hpowLt : 2 ^ k < 2 ^ 64 :=
+    Nat.pow_lt_pow_right (by decide) (Nat.lt_of_le_of_lt hk (by decide))
   have hmodN : (n - n % 2 ^ k) % 2 ^ k = 0 := by
-    have := Nat.div_add_mod n (2 ^ k)
-    have heq : n - n % 2 ^ k = 2 ^ k * (n / 2 ^ k) := by omega
+    have hdm := Nat.div_add_mod n (2 ^ k)
+    have heq : n - n % 2 ^ k = 2 ^ k * (n / 2 ^ k) := by
+      conv => lhs; arg 1; rw [← hdm]
+      exact Nat.add_sub_cancel _ _
     rw [heq, Nat.mul_mod_right]
   have hle : x.toNat + 2 ^ k ≤ n - n % 2 ^ k := by
     have hx : x.toNat = 2 ^ k * (x.toNat / 2 ^ k) := by
-      have := Nat.div_add_mod x.toNat (2 ^ k); omega
+      have hdm := Nat.div_add_mod x.toNat (2 ^ k)
+      rw [hmod, Nat.add_zero] at hdm; exact hdm.symm
     have hm : n - n % 2 ^ k = 2 ^ k * ((n - n % 2 ^ k) / 2 ^ k) := by
-      have := Nat.div_add_mod (n - n % 2 ^ k) (2 ^ k); omega
+      have hdm := Nat.div_add_mod (n - n % 2 ^ k) (2 ^ k)
+      rw [hmodN, Nat.add_zero] at hdm; exact hdm.symm
     have hdivLt : x.toNat / 2 ^ k < (n - n % 2 ^ k) / 2 ^ k := by
       match Nat.lt_or_ge (x.toNat / 2 ^ k) ((n - n % 2 ^ k) / 2 ^ k) with
       | .inl h => exact h
       | .inr hge =>
-        have : 2 ^ k * ((n - n % 2 ^ k) / 2 ^ k) ≤ 2 ^ k * (x.toNat / 2 ^ k) :=
-          Nat.mul_le_mul_left (2 ^ k) hge
-        omega
-    have : 2 ^ k * (x.toNat / 2 ^ k + 1) ≤ 2 ^ k * ((n - n % 2 ^ k) / 2 ^ k) :=
+        have h1 : n - n % 2 ^ k ≤ x.toNat := by
+          rw [hm, hx]; exact Nat.mul_le_mul_left (2 ^ k) hge
+        exact absurd hlt (Nat.not_lt.mpr h1)
+    have hmul : 2 ^ k * (x.toNat / 2 ^ k + 1) ≤ 2 ^ k * ((n - n % 2 ^ k) / 2 ^ k) :=
       Nat.mul_le_mul_left (2 ^ k) hdivLt
-    rw [Nat.mul_add, Nat.mul_one] at this
-    omega
+    rw [Nat.mul_add, Nat.mul_one, ← hx, ← hm] at hmul
+    exact hmul
+  have hle_n : x.toNat + 2 ^ k ≤ n := Nat.le_trans hle (Nat.sub_le n _)
   have hadd : (x + BitVec.ofNat 64 (2 ^ k)).toNat = x.toNat + 2 ^ k := by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hpowLt,
-      Nat.mod_eq_of_lt (by omega)]
-  refine ⟨hadd, by omega, by rw [hadd]; omega, by rw [hadd]; omega, ?_⟩
-  rw [hadd, Nat.add_mod, hmod, Nat.mod_self, Nat.add_zero, Nat.zero_mod]
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hle_n hn)]
+  refine ⟨hadd, hle_n, ?_, hadd ▸ hle, ?_⟩
+  · rw [hadd]
+    exact Nat.sub_lt_sub_left hlt (Nat.lt_add_of_pos_right hpowPos)
+  · rw [hadd, Nat.add_mod, hmod, Nat.mod_self, Nat.add_zero, Nat.zero_mod]
 
 theorem vecF64_size : ∀ k : Nat, (Ty.vec k f64).size = 64 * 2 ^ k
   | 0 => rfl
-  | k + 1 => by simp only [Ty.size, vecF64_size k]; omega
+  | k + 1 => by
+    simp only [Ty.size, vecF64_size k]
+    rw [Nat.pow_succ, Nat.mul_two, Nat.mul_add]
 
 theorem vecF64_bytes (k : Nat) : (Ty.vec k f64).bytes = 8 * 2 ^ k := by
-  simp only [Ty.bytes, vecF64_size]; omega
+  simp only [Ty.bytes, vecF64_size]
+  rw [show 64 * 2 ^ k = 8 * (8 * 2 ^ k) by rw [← Nat.mul_assoc],
+    Nat.mul_add_div (by decide : 0 < 8), show 7 / 8 = 0 from rfl, Nat.add_zero]
 
 private theorem toBytes_append_nat_fc (a b n : Nat) :
     Int.toBytes (a + b) (n : Int) =
@@ -846,7 +867,7 @@ private theorem toBytes_append_nat_fc (a b n : Nat) :
   | succ a ih =>
     rw [Nat.succ_add, Int.toBytes, Int.toBytes, List.cons_append]
     congr 1
-    have h1 : (n : Int) / 256 = ((n / 256 : Nat) : Int) := by omega
+    have h1 : (n : Int) / 256 = ((n / 256 : Nat) : Int) := (Int.natCast_ediv n 256).symm
     rw [h1, ih (n / 256), Nat.div_div_eq_div_mul, Nat.mul_comm 256, ← Nat.pow_succ]
 
 private theorem toBytes_bv_toInt_eq_toNat_fc (n : Nat) (b : BitVec (8 * n)) :
@@ -876,11 +897,11 @@ theorem toBytes_vecF64_eq_bytesOf : ∀ (k : Nat) (v : Val (Ty.vec k f64)),
       toBits, Ty.bytes, Ty.size, f64, i64, Fmt.width, BitVec.setWidth_eq]
   | k + 1, (lo, hi) => by
     have hsz : (Ty.vec (k + 1) f64).size = 8 * (Ty.vec (k + 1) f64).bytes := by
-      rw [vecF64_size, vecF64_bytes]; omega
+      rw [vecF64_size, vecF64_bytes, ← Nat.mul_assoc]
     have hszk : (Ty.vec k f64).size = 8 * (Ty.vec k f64).bytes := by
-      rw [vecF64_size, vecF64_bytes]; omega
+      rw [vecF64_size, vecF64_bytes, ← Nat.mul_assoc]
     have hb : (Ty.vec (k + 1) f64).bytes = (Ty.vec k f64).bytes + (Ty.vec k f64).bytes := by
-      rw [vecF64_bytes, vecF64_bytes]; omega
+      rw [vecF64_bytes, vecF64_bytes, Nat.pow_succ, Nat.mul_two, Nat.mul_add]
     let n := (Ty.vec k f64).bytes
     have hbv : ((toBits (Ty.vec (k + 1) f64) (lo, hi)).setWidth
         (8 * (Ty.vec (k + 1) f64).bytes)).toNat =
@@ -930,7 +951,7 @@ theorem loadVal_vecF64_of_array64 {k : Nat} {m : Mem 64} {a : BitVec 64}
     {ys : List (BitVec 64)} {R : Mem 64 → Prop}
     (h : (array64 a ys ⋆ R) m) (hlen : ys.length = 2 ^ k) (hw : 8 * 2 ^ k ≤ 2 ^ 64) :
     loadVal m (Ty.vec k f64) a = some (vecF64OfList k ys) := by
-  have hfit : 8 * ys.length ≤ 2 ^ 64 := by omega
+  have hfit : 8 * ys.length ≤ 2 ^ 64 := hlen ▸ hw
   rw [array64_eq_bytesOf_i64 hfit] at h
   have hv := toBytes_vecF64_eq_bytesOf k (vecF64OfList k ys)
   rw [vecF64ToList_ofList k ys hlen] at hv
@@ -938,7 +959,7 @@ theorem loadVal_vecF64_of_array64 {k : Nat} {m : Mem 64} {a : BitVec 64}
   have hbw : (Ty.vec k f64).bytes ≤ 2 ^ 64 := by rw [vecF64_bytes]; exact hw
   have hload := Mem.loadInt_sep _ a (Ty.vec k f64).bytes R m h (Int.toBytes_length _ _) hbw
   have hsz : (Ty.vec k f64).size = 8 * (Ty.vec k f64).bytes := by
-    rw [vecF64_size, vecF64_bytes]; omega
+    rw [vecF64_size, vecF64_bytes, ← Nat.mul_assoc]
   cases k with
   | zero =>
     unfold loadVal
@@ -980,7 +1001,7 @@ theorem storeOk_vecF64_of_array64 {k : Nat} {m : Mem 64} {a : BitVec 64}
     {ys : List (BitVec 64)} {R : Mem 64 → Prop}
     (h : (array64 a ys ⋆ R) m) (hlen : ys.length = 2 ^ k) (hw : 8 * 2 ^ k ≤ 2 ^ 64) :
     storeOk m (Ty.vec k f64) a := by
-  have hfit : 8 * ys.length ≤ 2 ^ 64 := by omega
+  have hfit : 8 * ys.length ≤ 2 ^ 64 := hlen ▸ hw
   rw [array64_eq_bytesOf_i64 hfit] at h
   have hlenB : (bytesOf (t := i64) ys).length = (Ty.vec k f64).bytes := by
     rw [bytesOf_length, vecF64_bytes, hlen]; rfl
@@ -992,7 +1013,7 @@ theorem storeMem_vecF64_array64 {k : Nat} {m : Mem 64} {a : BitVec 64}
     (h : (array64 a ys ⋆ R) m) (hlen : ys.length = 2 ^ k) (hw : 8 * 2 ^ k ≤ 2 ^ 64)
     (v : Val (Ty.vec k f64)) :
     (array64 a (vecF64ToList k v) ⋆ R) (storeMem m (Ty.vec k f64) a v) := by
-  have hfit : 8 * ys.length ≤ 2 ^ 64 := by omega
+  have hfit : 8 * ys.length ≤ 2 ^ 64 := hlen ▸ hw
   have hfitV : 8 * (vecF64ToList k v).length ≤ 2 ^ 64 := by
     rw [vecF64ToList_length]; exact hw
   rw [array64_eq_bytesOf_i64 hfit] at h

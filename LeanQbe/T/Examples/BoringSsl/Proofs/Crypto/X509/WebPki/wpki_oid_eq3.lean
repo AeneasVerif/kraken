@@ -18,9 +18,9 @@ meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# FrameCalc V2.9 WP Proof for `asym_oid_eq3`
+# FrameCalc V2.9 WP Proof for `wpki_oid_eq3`
 
-Proves `asym_oid_eq3_wp` against `asymOidEq3PtrSpec ro` (`const CBS *oid`, `BytesReadable`
+Proves `wpki_oid_eq3_wp` against `asymOidEq3PtrSpec ro` (`const CBS *oid`, `BytesReadable`
 RAM/`.rodata`, exact 3-byte OID equality for BC/KU/SAN/EKU dispatch).
 -/
 
@@ -38,12 +38,12 @@ open LeanQbe.T.Examples.BoringSsl.Proofs.Lib
 open LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.X509
 open scoped LeanQbe.T.FC
 
-/-- Canonical FrameCalc V2.9 WP proof for pointer-based `asym_oid_eq3`. -/
-public theorem asym_oid_eq3_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
+/-- Canonical FrameCalc V2.9 WP proof for pointer-based `wpki_oid_eq3`. -/
+public theorem wpki_oid_eq3_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
     ∀ a m Q X, asymOidEq3PtrSpec ro a m Q X →
-      Func.wpRoInd ro Γ Ψ asym_oid_eq3_body a m Q X := by
+      Func.wpRoInd ro Γ Ψ wpki_oid_eq3_body a m Q X := by
   rintro ⟨oidPtr, b0Bv, b1Bv, b2Bv, ⟨⟩⟩ m Q X hspec
-  unfold Func.wpRoInd asym_oid_eq3_body
+  unfold Func.wpRoInd wpki_oid_eq3_body
   dsimp only [asymOidEq3PtrSpec] at hspec
   let b0 : UInt8 := UInt8.ofBitVec b0Bv
   let b1 : UInt8 := UInt8.ofBitVec b1Bv
@@ -121,6 +121,6 @@ public theorem asym_oid_eq3_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
       exact ⟨fun ht => absurd (hNe.symm.trans ht) (by decide),
         fun _ => hJ (0#32, ()) m ⟨rfl, rfl⟩⟩
 
-#assert_std3 asym_oid_eq3_wp
+#assert_std3 wpki_oid_eq3_wp
 
 end LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki

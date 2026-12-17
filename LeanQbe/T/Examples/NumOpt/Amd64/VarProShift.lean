@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.NumOpt.Amd64.DualShard
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker
 public import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Native.Std3Guard
+import Init.Data.Rat.Lemmas
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 

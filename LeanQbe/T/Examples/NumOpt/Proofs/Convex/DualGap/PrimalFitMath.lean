@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.Iv64DotComp
 import LeanQbe.T.Examples.NumOpt.Proofs.PrimalResMath
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+import Init.Data.Rat.Lemmas
 
 /-!
 # `NumOpt.Proofs.DualGap.PrimalFitMath`: Pure Bounds for Vectorized `bwen_primal_upper` (`<= std3`)
