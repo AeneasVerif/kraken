@@ -45,6 +45,37 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
 /-! ## 1. Shared Helper Heap Views & Call Framing Wrappers -/
 
+private theorem take_drop_len {α : Type} (xs : List α) {o n : Nat} (h : o + n ≤ xs.length) :
+    ((xs.drop o).take n).length = n := by
+  rw [List.length_take_of_le]
+  rw [List.length_drop]; exact Nat.le_sub_of_add_le' h
+
+private theorem effNg_le_maxDim (P : UnifiedProb) : P.effNg ≤ bwenMaxDim := by
+  unfold UnifiedProb.effNg; split
+  · exact Nat.le_trans P.hp.1 P.hp.2
+  · exact Nat.le_trans P.hng P.hp.2
+
+private theorem step64_bv {i b : BitVec 64} (hlt : i.toNat < b.toNat)
+    (hb : b.toNat ≤ bwenMaxDim) :
+    b.toNat - (i + 1).toNat < b.toNat - i.toNat ∧ (i + 1).toNat ≤ b.toNat := by
+  have hi1 : (i + 1).toNat = i.toNat + 1 :=
+    bv64_add1_toNat i (Nat.lt_of_le_of_lt (Nat.le_trans hlt hb) (by decide))
+  exact ⟨hi1 ▸ Nat.sub_lt_sub_left hlt (Nat.lt_succ_self _), hi1 ▸ hlt⟩
+
+private theorem step64_nat {i : BitVec 64} {n : Nat} (hlt : i.toNat < n)
+    (hn : n ≤ bwenMaxDim) :
+    n - (i + 1).toNat < n - i.toNat ∧ (i + 1).toNat ≤ n := by
+  have hi1 : (i + 1).toNat = i.toNat + 1 :=
+    bv64_add1_toNat i (Nat.lt_of_le_of_lt (Nat.le_trans hlt hn) (by decide))
+  exact ⟨hi1 ▸ Nat.sub_lt_sub_left hlt (Nat.lt_succ_self _), hi1 ▸ hlt⟩
+
+private theorem step32_nat {x : BitVec 32} {b : Nat} (hlt : x.toNat < b) (hb : b ≤ 100) :
+    b - (x + 1).toNat < b - x.toNat ∧ (x + 1).toNat ≤ b := by
+  have hx1 : (x + 1).toNat = x.toNat + 1 := by
+    rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_trans hlt hb) (by decide))]
+  exact ⟨hx1 ▸ Nat.sub_lt_sub_left hlt (Nat.lt_succ_self _), hx1 ▸ hlt⟩
+
 /-- Shared 3-pointer heap invariant for `bwen_rescale_kaczmarz_project` and
 `bwen_rescale_compute_alpha`. -/
 private def HelperMem (probPtr thetaOutPtr outPtr : BitVec 64)
@@ -200,9 +231,9 @@ private theorem iv_dot_helper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     exact ⟨probMem_col_slice (R := array64 thetaOutPtr thetaWs ⋆ restOut ⋆ R)
         (sep_cast hmR (by fperm)) hVal hj,
       ⟨ProbMem probPtr ps pb ⋆ restOut ⋆ R, sep_cast hmR (by fperm)⟩⟩
-  · simp [List.length_take, List.length_drop, hPn]; omega
-  · omega
-  · unfold bwenMaxDim at hnM; omega
+  · exact (take_drop_len pb.xWs hfit).trans hPn.symm
+  · exact hthetaL.trans hPn.symm
+  · exact hPn.symm ▸ Nat.lt_of_le_of_lt hnM (by decide)
   · intro ok lo' hi' m' hm' _
     have hmRe : HelperMem probPtr thetaOutPtr outPtr ps pb thetaWs
         { out0 with tmp_lo := lo', tmp_hi := hi' } R m' := by
@@ -349,7 +380,7 @@ public theorem bwen_rescale_kaczmarz_project_wp (Γ : Env)
       Func.wp Γ bwen_rescale_kaczmarz_project_body xs m Q X := by
   rintro ⟨probPtr, thetaOutPtr, outPtr, ⟨⟩⟩ mem Q X
     ⟨ps, pb, P, thetaWs, out0, R, hm, hVal, hthetaL, hQ⟩
-  unfold Func.wp bwen_rescale_kaczmarz_project_body
+  dsimp only [Func.wp, bwen_rescale_kaczmarz_project_body]
   have hPn : ps.n.toNat = P.n := hVal.1
   have hnM : P.n ≤ bwenMaxDim := P.hn.2
   have hpM : P.p ≤ bwenMaxDim := P.hp.2
@@ -368,12 +399,7 @@ public theorem bwen_rescale_kaczmarz_project_wp (Γ : Env)
     · fsteps_nogrp
       ftactic =>
         have hngEq : ng.toNat = P.effNg := by assumption
-        have hngLeM : ng.toNat ≤ bwenMaxDim := by
-          have hne : P.effNg ≤ P.p := by
-            unfold UnifiedProb.effNg; split
-            · exact P.hp.1
-            · exact P.hng
-          omega
+        have hngLeM : ng.toNat ≤ bwenMaxDim := hngEq ▸ effNg_le_maxDim P
         refine wp_loop_inv_same (ts := [.bool, i64])
           (fun (_, g, ()) => g.toNat ≤ ng.toNat)
           (fun (_, g, ()) => ng.toNat - g.toNat)
@@ -382,7 +408,7 @@ public theorem bwen_rescale_kaczmarz_project_wp (Γ : Env)
         · sym =>
             fsteps_nogrp
             · ftactic =>
-                have hgLt : g.toNat < P.effNg := by unfold UnifiedProb.effNg; omega
+                have hgLt : g.toNat < P.effNg := Nat.lt_of_lt_of_eq (by assumption) hngEq
                 refine wp_bwen_grp_all
                   (F := array64 thetaOutPtr thetaWs ⋆ BwenCertOutMem outPtr out0 ⋆ R)
                   (by unfold HelperMem at hm0; exact sep_cast hm0 (by fperm))
@@ -392,8 +418,8 @@ public theorem bwen_rescale_kaczmarz_project_wp (Γ : Env)
                 sym =>
                   fjoin_same
                   · fsteps
-                    · tactic => bv_inc1 g as hg1; rw [hg1]; omega
-                    · tactic => bv_inc1 g as hg1; rw [hg1]; omega
+                    · tactic => exact (step64_bv (by assumption) hngLeM).1
+                    · tactic => exact (step64_bv (by assumption) hngLeM).2
                   · fjoin0_same
                     · ftactic =>
                         refine wp_loop_inv_same (ts := [.bool, i64])
@@ -405,8 +431,10 @@ public theorem bwen_rescale_kaczmarz_project_wp (Γ : Env)
                             fsteps_nogrp
                             · fjoin_same
                               · fsteps
-                                · tactic => bv_inc1 j as hj1; rw [hj1]; omega
-                                · tactic => bv_inc1 j as hj1; rw [hj1]; omega
+                                · tactic =>
+                                    exact (step64_bv (by assumption) (Nat.le_trans hg1p hpM)).1
+                                · tactic =>
+                                    exact (step64_bv (by assumption) (Nat.le_trans hg1p hpM)).2
                               · fsteps_nogrp
                                 fjoin_same
                                 fjoin0_same
@@ -448,8 +476,8 @@ public theorem bwen_rescale_kaczmarz_project_wp (Γ : Env)
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
-                                    have hg5Lt : g5.toNat < P.effNg := by
-                                      unfold UnifiedProb.effNg; omega
+                                    have hg5Lt : g5.toNat < P.effNg :=
+                                      Nat.lt_of_lt_of_eq (by assumption) hngEq
                                     refine wp_bwen_grp_all
                                       (F := array64 thetaOutPtr th5 ⋆
                                         BwenCertOutMem outPtr out5 ⋆ R)
@@ -459,10 +487,10 @@ public theorem bwen_rescale_kaczmarz_project_wp (Γ : Env)
                                       fjoin! (fun (_ : Tup Val [.bool]) ml6 =>
                                         HelperInv probPtr thetaOutPtr outPtr ps pb P R ml6)
                                       · fsteps
-                                        · tactic => bv_inc1 g5 as h1; rw [h1]; omega
+                                        · tactic => exact (step64_bv (by assumption) hngLeM).1
                                         · tactic =>
-                                            bv_inc1 g5 as h1
-                                            exact ⟨by rw [h1]; omega, by assumption⟩
+                                            exact ⟨(step64_bv (by assumption) hngLeM).2,
+                                              by assumption⟩
                                       · fjoin0_same
                                         · ftactic => exact (by
   refine wp_while_break_state (brkTs := [.bool, i64]) (lpTs := [.bool, i64])
@@ -481,8 +509,9 @@ public theorem bwen_rescale_kaczmarz_project_wp (Γ : Env)
       · fjoin! (fun (_ : Tup Val [.bool]) ml6' =>
           HelperInv probPtr thetaOutPtr outPtr ps pb P R ml6')
         · fsteps
-          · tactic => bv_inc1 j6 as h1; rw [h1]; omega
-          · tactic => bv_inc1 j6 as h1; exact ⟨by rw [h1]; omega, by assumption⟩
+          · tactic => exact (step64_bv (by assumption) (Nat.le_trans hg1p hpM)).1
+          · tactic =>
+              exact ⟨(step64_bv (by assumption) (Nat.le_trans hg1p hpM)).2, by assumption⟩
         · fsteps_nogrp
           · fjoin_same
             · fsteps_nogrp
@@ -495,7 +524,7 @@ public theorem bwen_rescale_kaczmarz_project_wp (Γ : Env)
                   · fsteps_nogrp
                     ftactic =>
                       have hj6Lt : j6.toNat < g1.toNat := by assumption
-                      have hj6p : j6.toNat < P.p := by omega
+                      have hj6p : j6.toNat < P.p := Nat.lt_of_lt_of_le hj6Lt hg1p
                       refine iv_dot_helper_wp hDot rfl hm6 hVal hj6p hth6
                         fun ok6 out7 m7 hm7 => ?_
                       have hC7 := helper_view_coord hm7
@@ -512,8 +541,8 @@ public theorem bwen_rescale_kaczmarz_project_wp (Γ : Env)
                                 · ftactic =>
                                     have hCT7 := helper_view_col_theta hm7 hVal hj6p
                                     have hColL :
-                                        ((pb.xWs.drop (j6.toNat * P.n)).take P.n).length = P.n := by
-                                      have := col_fit hVal hj6p; simp; omega
+                                        ((pb.xWs.drop (j6.toNat * P.n)).take P.n).length = P.n :=
+                                      take_drop_len pb.xWs (col_fit hVal hj6p)
                                     clear hC7
                                     refine wp_loop_inv_same (ts := [f64, i64])
                                       (fun (_, k7, ()) => k7.toNat ≤ P.n)
@@ -523,8 +552,8 @@ public theorem bwen_rescale_kaczmarz_project_wp (Γ : Env)
                                     · sym => fsteps; tactic => exact Nat.zero_le _
                                     · sym =>
                                         fsteps_nogrp
-                                        · tactic => bv_inc1 k7 as hk1; rw [hk1]; omega
-                                        · tactic => bv_inc1 k7 as hk1; rw [hk1]; omega
+                                        · tactic => exact (step64_nat (hPn ▸ by assumption) hnM).1
+                                        · tactic => exact (step64_nat (hPn ▸ by assumption) hnM).2
                                         · fjoin! (fun (_ : Tup Val [i64]) mlX =>
                                             HelperInv probPtr thetaOutPtr outPtr ps pb P R mlX)
                                           · fsteps; tactic => exact by assumption
@@ -548,11 +577,13 @@ public theorem bwen_rescale_kaczmarz_project_wp (Γ : Env)
                                                   clear hCT7
                                                   sym =>
                                                     fsteps
-                                                    · tactic => bv_inc1 k8 as hk1; rw [hk1]; omega
+                                                    · tactic =>
+                                                        exact (step64_nat (hPn ▸ by assumption)
+                                                          hnM).1
                                                     · tactic =>
                                                         rename_i pk8 _ hpk8 hm8'
-                                                        bv_inc1 k8 as hk1
-                                                        exact ⟨by rw [hk1]; omega, pk8, by omega,
+                                                        exact ⟨(step64_nat (hPn ▸ by assumption)
+                                                          hnM).2, pk8, by simp [hpk8, hth8],
                                                           sep_cast hm8' (by fperm)⟩
                                                     · tactic =>
                                                         exact ⟨th8, out7, hth8,
@@ -569,8 +600,9 @@ public theorem bwen_rescale_kaczmarz_project_wp (Γ : Env)
       · tactic => exact ⟨th6, out6, hth6, hm6⟩
   · sym => fsteps; tactic => exact ⟨hg01, th5, out5, hth5, hm5⟩)
                                         · fsteps; tactic => exact ⟨th5, out5, hth5, hm5⟩
-                                · tactic => wnf_omega
-                                · tactic => exact ⟨by wnf_omega, th5, out5, hth5, hm5⟩
+                                · tactic => exact (step32_nat hswLt (by decide)).1
+                                · tactic =>
+                                    exact ⟨(step32_nat hswLt (by decide)).2, th5, out5, hth5, hm5⟩
                                 · tactic => exact ⟨th5, out5, hth5, hm5⟩
                         · tactic => exact hInv4
                     · sym => fsteps; tactic => exact ⟨thetaWs, out0, hthetaL, hm0⟩
@@ -593,7 +625,7 @@ public theorem bwen_rescale_compute_alpha_wp (Γ : Env)
       Func.wp Γ bwen_rescale_compute_alpha_body xs m Q X := by
   rintro ⟨probPtr, thetaOutPtr, outPtr, ⟨⟩⟩ mem Q X
     ⟨ps, pb, P, thetaWs, out0, R, hm, hVal, hthetaL, hQ⟩
-  unfold Func.wp bwen_rescale_compute_alpha_body
+  dsimp only [Func.wp, bwen_rescale_compute_alpha_body]
   have hPn : ps.n.toNat = P.n := hVal.1
   have hPp : ps.p.toNat = P.p := hVal.2.1
   have hnM : P.n ≤ bwenMaxDim := P.hn.2
@@ -614,12 +646,7 @@ public theorem bwen_rescale_compute_alpha_wp (Γ : Env)
     · fsteps_nogrp
       ftactic =>
         have hngEq : ng.toNat = P.effNg := by assumption
-        have hngLeM : ng.toNat ≤ bwenMaxDim := by
-          have hne : P.effNg ≤ P.p := by
-            unfold UnifiedProb.effNg; split
-            · exact P.hp.1
-            · exact P.hng
-          omega
+        have hngLeM : ng.toNat ≤ bwenMaxDim := hngEq ▸ effNg_le_maxDim P
         have hCP3 := helper_view_coord hm0
         clear hHdr0
         refine wp_while_break_state (brkTs := [.bool, i64]) (lpTs := [i64])
@@ -649,7 +676,8 @@ public theorem bwen_rescale_compute_alpha_wp (Γ : Env)
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have hg11Lt : g11.toNat < P.effNg := by unfold UnifiedProb.effNg; omega
+                          have hg11Lt : g11.toNat < P.effNg :=
+                            Nat.lt_of_lt_of_eq (by assumption) hngEq
                           refine wp_bwen_grp_all
                             (F := array64 thetaOutPtr thetaWs ⋆ BwenCertOutMem outPtr out11 ⋆ R)
                             (by unfold HelperMem at hm11; exact sep_cast hm11 (by fperm))
@@ -658,9 +686,9 @@ public theorem bwen_rescale_compute_alpha_wp (Γ : Env)
                             fjoin! (fun (_ : Tup Val [i64, f64]) ml11' =>
                               AlphaInv probPtr thetaOutPtr outPtr ps pb thetaWs R ml11')
                             · fsteps
-                              · tactic => bv_inc1 g11 as h1; rw [h1]; omega
+                              · tactic => exact (step64_bv (by assumption) hngLeM).1
                               · tactic =>
-                                  bv_inc1 g11 as h1; exact ⟨by rw [h1]; omega, by assumption⟩
+                                  exact ⟨(step64_bv (by assumption) hngLeM).2, by assumption⟩
                             · fjoin0_same
                               · ftactic =>
                                   refine wp_while_break_state
@@ -681,16 +709,19 @@ public theorem bwen_rescale_compute_alpha_wp (Γ : Env)
                                       · fjoin! (fun (_ : Tup Val [f64]) ml12' =>
                                           AlphaInv probPtr thetaOutPtr outPtr ps pb thetaWs R ml12')
                                         · fsteps
-                                          · tactic => bv_inc1 j12 as h1; rw [h1]; omega
                                           · tactic =>
-                                              bv_inc1 j12 as h1
-                                              exact ⟨by rw [h1]; omega, by assumption⟩
+                                              exact (step64_bv (by assumption)
+                                                (Nat.le_trans hg1p hpM)).1
+                                          · tactic =>
+                                              exact ⟨(step64_bv (by assumption)
+                                                (Nat.le_trans hg1p hpM)).2, by assumption⟩
                                         · fsteps_nogrp
                                           · fjoin0_same
                                             · fsteps_nogrp
                                               ftactic =>
                                                 have hj12Lt : j12.toNat < g1.toNat := by assumption
-                                                have hj12p : j12.toNat < P.p := by omega
+                                                have hj12p : j12.toNat < P.p :=
+                                                  Nat.lt_of_lt_of_le hj12Lt hg1p
                                                 refine iv_dot_helper_wp hDot rfl hm12 hVal hj12p
                                                   hthetaL fun ok12 out13 m13 hm13 => ?_
                                                 have hC13 := helper_view_coord hm13
@@ -759,8 +790,8 @@ public theorem bwen_rescale_compute_alpha_wp (Γ : Env)
                             · sym => fsteps; tactic => exact Nat.zero_le _
                             · sym =>
                                 fsteps_nogrp
-                                · tactic => bv_inc1 i13 as h1; rw [h1]; omega
-                                · tactic => bv_inc1 i13 as h1; rw [h1]; omega
+                                · tactic => exact (step64_nat (hPn ▸ by assumption) hnM).1
+                                · tactic => exact (step64_nat (hPn ▸ by assumption) hnM).2
                                 · fjoin_same
                                   fsteps_nogrp
                                   fjoin_same
@@ -770,10 +801,11 @@ public theorem bwen_rescale_compute_alpha_wp (Γ : Env)
               · fsteps_nogrp
                 fjoin_same
                 · fsteps
-                  · tactic => bv_inc1 g10 as h1; rw [h1]; omega
-                  · tactic => bv_inc1 g10 as h1; rw [h1]; omega
+                  · tactic => exact (step64_bv (by assumption) hngLeM).1
+                  · tactic => exact (step64_bv (by assumption) hngLeM).2
                 · ftactic =>
-                    have hg10Lt : g10.toNat < P.effNg := by unfold UnifiedProb.effNg; omega
+                    have hg10Lt : g10.toNat < P.effNg :=
+                      Nat.lt_of_lt_of_eq (by assumption) hngEq
                     refine wp_bwen_grp_kind
                       (F := array64 thetaOutPtr thetaWs ⋆ BwenCertOutMem outPtr out0 ⋆ R)
                       (by unfold HelperMem at hm0; exact sep_cast hm0 (by fperm))
@@ -795,8 +827,8 @@ public theorem bwen_rescale_compute_alpha_wp (Γ : Env)
             · fjoin0_same
               · fjoin0_same
                 · fsteps
-                  · tactic => bv_inc1 j9 as h1; rw [h1]; omega
-                  · tactic => bv_inc1 j9 as h1; exact ⟨rfl, by rw [h1]; omega⟩
+                  · tactic => exact (step64_nat (hPp ▸ by assumption) hpM).1
+                  · tactic => exact ⟨rfl, (step64_nat (hPp ▸ by assumption) hpM).2⟩
                 · fsteps; tactic => rfl
               · fsteps; tactic => rfl
             · tactic => rfl
@@ -819,7 +851,7 @@ public theorem bwen_rescale_dual_for_beta_wp (Γ : Env)
       Func.wp Γ bwen_rescale_dual_for_beta_body xs m Q X := by
   rintro ⟨probPtr, betaPtr, rPtr, thetaOutPtr, outPtr, ⟨⟩⟩ mem Q X
     ⟨ps, pb, P, betaWs, rWs, thetaWs, out0, R, hm, hVal, hbetaL, hrL, hthetaL, hQ⟩
-  unfold Func.wp bwen_rescale_dual_for_beta_body
+  dsimp only [Func.wp, bwen_rescale_dual_for_beta_body]
   have hPn : ps.n.toNat = P.n := hVal.1
   have hnM : P.n ≤ bwenMaxDim := P.hn.2
   have hm0 : RescaleMem probPtr betaPtr rPtr thetaOutPtr outPtr ps pb betaWs rWs thetaWs out0 R
@@ -844,11 +876,10 @@ public theorem bwen_rescale_dual_for_beta_wp (Γ : Env)
         clear hm0 hHdr0
         sym =>
           fsteps_nogrp
-          · tactic => bv_inc1 i as h1; rw [h1]; omega
+          · tactic => exact (step64_nat (hPn ▸ by assumption) hnM).1
           · tactic =>
               rename_i pk _ hpk hm'
-              bv_inc1 i as h1
-              exact ⟨by rw [h1]; omega, pk, outL, by omega,
+              exact ⟨(step64_nat (hPn ▸ by assumption) hnM).2, pk, outL, by simp [hpk, hthL],
                 rescale_of_r_theta (sep_cast hm' (by fperm))⟩
           · tactic =>
               have hOutL := rescale_view_out hmL
@@ -887,12 +918,11 @@ public theorem bwen_rescale_dual_for_beta_wp (Γ : Env)
                 have hTh14 := rescale_view_theta hm14
                 sym =>
                   fsteps_nogrp
-                  · tactic => bv_inc1 i14 as h1; rw [h1]; omega
+                  · tactic => exact (step64_nat (hPn ▸ by assumption) hnM).1
                   · tactic =>
                       rename_i pk14 _ hpk14 hm14'
-                      bv_inc1 i14 as h1
-                      exact ⟨by rw [h1]; omega, pk14, out14, by omega,
-                        rescale_of_theta (sep_cast hm14' (by fperm))⟩
+                      exact ⟨(step64_nat (hPn ▸ by assumption) hnM).2, pk14, out14,
+                        by simp [hpk14, hth14], rescale_of_theta (sep_cast hm14' (by fperm))⟩
                   · -- Retry loop (`retry < 6u`) + `theta = 0` fallback
                     ftactic =>
                       clear hTh14 J14 ih14 hi14Le
@@ -921,11 +951,11 @@ public theorem bwen_rescale_dual_for_beta_wp (Γ : Env)
                           have hTh17 := rescale_view_theta hm17
                           sym =>
                             fsteps_nogrp
-                            · tactic => bv_inc1 i17 as h1; rw [h1]; omega
+                            · tactic => exact (step64_nat (hPn ▸ by assumption) hnM).1
                             · tactic =>
                                 rename_i pk17 _ hpk17 hm17'
-                                bv_inc1 i17 as h1
-                                exact ⟨by rw [h1]; omega, pk17, out17, by omega,
+                                exact ⟨(step64_nat (hPn ▸ by assumption) hnM).2, pk17, out17,
+                                  by simp [hpk17, hth17],
                                   rescale_of_theta (sep_cast hm17' (by fperm))⟩
                             · ftactic =>
                                 refine dual_lower_rescale_wp hDual rfl hm17 hVal hbetaL hth17
@@ -968,14 +998,17 @@ public theorem bwen_rescale_dual_for_beta_wp (Γ : Env)
                                       have hTh16 := rescale_view_theta hm16
                                       sym =>
                                         fsteps
-                                        · tactic => bv_inc1 i16 as h1; rw [h1]; omega
+                                        · tactic =>
+                                            exact (step64_nat (hPn ▸ by assumption) hnM).1
                                         · tactic =>
                                             rename_i pk16 _ hpk16 hm16'
-                                            bv_inc1 i16 as h1
-                                            exact ⟨by rw [h1]; omega, pk16, out16, by omega,
+                                            exact ⟨(step64_nat (hPn ▸ by assumption) hnM).2, pk16,
+                                              out16, by simp [hpk16, hth16],
                                               rescale_of_theta (sep_cast hm16' (by fperm))⟩
-                                        · tactic => wnf_omega
-                                        · tactic => exact ⟨by wnf_omega, th16, out16, hth16, hm16⟩
+                                        · tactic => exact (step32_nat hr15Lt (by decide)).1
+                                        · tactic =>
+                                            exact ⟨(step32_nat hr15Lt (by decide)).2, th16, out16,
+                                              hth16, hm16⟩
                           · tactic => exact ⟨th15, out15, hth15, hm15⟩
                       · sym => fsteps; tactic => exact ⟨th14, out14, hth14, hm14⟩
 
@@ -986,21 +1019,16 @@ public theorem bwen_rescale_dual_wp (Γ : Env)
       Func.wp Γ bwen_rescale_dual_body xs m Q X := by
   rintro ⟨probPtr, rPtr, thetaOutPtr, outPtr, ⟨⟩⟩ mem Q X
     ⟨ps, pb, P, rWs, thetaWs, out0, R, hm, hVal, hrL, hthetaL, hQ⟩
-  unfold Func.wp bwen_rescale_dual_body
+  dsimp only [Func.wp, bwen_rescale_dual_body]
   have hm' : (ProbMem probPtr ps pb ⋆
       (if (0#64 : BitVec 64) = 0#64 then emp else array64 0#64 []) ⋆
       array64 rPtr rWs ⋆ array64 thetaOutPtr thetaWs ⋆ BwenCertOutMem outPtr out0 ⋆ R) mem := by
     simp only [↓reduceIte]; exact sep_cast hm (by fperm)
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine head_wp_call (vs := (probPtr, 0#64, rPtr, thetaOutPtr, outPtr, ())) rfl
-        (hRescale _ mem _ X ⟨ps, pb, P, [], rWs, thetaWs, out0, R, hm', hVal,
-          fun h => absurd rfl h, hrL, hthetaL, fun ok thetaWs' out' m' htl' hm'' _ => ?_⟩)
-      sym =>
-        fsteps
-        tactic =>
-          simp only [↓reduceIte] at hm''
-          exact hQ ok thetaWs' out' m' htl' (sep_cast hm'' (by fperm))
+  fsteps_straight
+  refine head_wp_call (vs := (probPtr, 0#64, rPtr, thetaOutPtr, outPtr, ())) rfl
+    (hRescale _ mem _ X ⟨ps, pb, P, [], rWs, thetaWs, out0, R, hm', hVal,
+      fun h => absurd rfl h, hrL, hthetaL, fun ok thetaWs' out' m' htl' hm'' _ => ?_⟩)
+  fsteps_straight; simp only [↓reduceIte] at hm''
+  exact hQ ok thetaWs' out' m' htl' (sep_cast hm'' (by fperm))
 
 end LeanQbe.T.Examples.NumOpt.Proofs.Checker.RescaleDual

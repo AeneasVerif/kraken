@@ -1095,7 +1095,7 @@ public theorem f64_add_lo_comp_wp (Γ : Env)
     (hDn : Γ.Has "f64_next_dn" f64NextDnSpec) :
     ∀ xs m Q X, f64AddLoCompSpec xs m Q X → Func.wp Γ f64_add_lo_body xs m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ mem Q X ⟨ha, hb, habs, hQ⟩
-  unfold Func.wp f64_add_lo_body
+  dsimp only [Func.wp, f64_add_lo_body]
   fsteps_straight; apply wp_unroll_group; intro _ _
   refine wp_jnz_t (expMask_ne_true ha) ?_; fsteps_straight
   refine wp_jnz_t (expMask_ne_true hb) ?_; fsteps_straight
@@ -1127,7 +1127,7 @@ public theorem f64_add_hi_comp_wp (Γ : Env)
     (hUp : Γ.Has "f64_next_up" f64NextUpSpec) :
     ∀ xs m Q X, f64AddHiCompSpec xs m Q X → Func.wp Γ f64_add_hi_body xs m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ mem Q X ⟨ha, hb, habs, hQ⟩
-  unfold Func.wp f64_add_hi_body
+  dsimp only [Func.wp, f64_add_hi_body]
   fsteps_straight; apply wp_unroll_group; intro _ _
   refine wp_jnz_t (expMask_ne_true ha) ?_; fsteps_straight
   refine wp_jnz_t (expMask_ne_true hb) ?_; fsteps_straight
@@ -1159,7 +1159,7 @@ public theorem f64_sub_lo_comp_wp (Γ : Env)
     (hDn : Γ.Has "f64_next_dn" f64NextDnSpec) :
     ∀ xs m Q X, f64SubLoCompSpec xs m Q X → Func.wp Γ f64_sub_lo_body xs m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ mem Q X ⟨ha, hb, habs, hQ⟩
-  unfold Func.wp f64_sub_lo_body
+  dsimp only [Func.wp, f64_sub_lo_body]
   fsteps_straight; apply wp_unroll_group; intro _ _
   refine wp_jnz_t (expMask_ne_true ha) ?_; fsteps_straight
   refine wp_jnz_t (expMask_ne_true hb) ?_; fsteps_straight
@@ -1192,7 +1192,7 @@ public theorem f64_sub_hi_comp_wp (Γ : Env)
     (hUp : Γ.Has "f64_next_up" f64NextUpSpec) :
     ∀ xs m Q X, f64SubHiCompSpec xs m Q X → Func.wp Γ f64_sub_hi_body xs m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ mem Q X ⟨ha, hb, habs, hQ⟩
-  unfold Func.wp f64_sub_hi_body
+  dsimp only [Func.wp, f64_sub_hi_body]
   fsteps_straight; apply wp_unroll_group; intro _ _
   refine wp_jnz_t (expMask_ne_true ha) ?_; fsteps_straight
   refine wp_jnz_t (expMask_ne_true hb) ?_; fsteps_straight
@@ -1225,7 +1225,7 @@ public theorem f64_mul_lo_comp_wp (Γ : Env)
     (hDn : Γ.Has "f64_next_dn" f64NextDnSpec) :
     ∀ xs m Q X, f64MulLoCompSpec xs m Q X → Func.wp Γ f64_mul_lo_body xs m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ mem Q X ⟨ha, hb, habs, hQ⟩
-  unfold Func.wp f64_mul_lo_body
+  dsimp only [Func.wp, f64_mul_lo_body]
   fsteps_straight; apply wp_unroll_group; intro _ _
   refine wp_jnz_t (expMask_ne_true ha) ?_; fsteps_straight
   refine wp_jnz_t (expMask_ne_true hb) ?_; fsteps_straight
@@ -1257,7 +1257,7 @@ public theorem f64_mul_hi_comp_wp (Γ : Env)
     (hUp : Γ.Has "f64_next_up" f64NextUpSpec) :
     ∀ xs m Q X, f64MulHiCompSpec xs m Q X → Func.wp Γ f64_mul_hi_body xs m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ mem Q X ⟨ha, hb, habs, hQ⟩
-  unfold Func.wp f64_mul_hi_body
+  dsimp only [Func.wp, f64_mul_hi_body]
   fsteps_straight; apply wp_unroll_group; intro _ _
   refine wp_jnz_t (expMask_ne_true ha) ?_; fsteps_straight
   refine wp_jnz_t (expMask_ne_true hb) ?_; fsteps_straight
@@ -1289,7 +1289,7 @@ public theorem f64_div_lo_comp_wp (Γ : Env)
     (hDn : Γ.Has "f64_next_dn" f64NextDnSpec) :
     ∀ xs m Q X, f64DivLoCompSpec xs m Q X → Func.wp Γ f64_div_lo_body xs m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ mem Q X ⟨ha, hb, hbNe0, habs, hQ⟩
-  unfold Func.wp f64_div_lo_body
+  dsimp only [Func.wp, f64_div_lo_body]
   have hbEq0F : fcmpLeaf .eq .d b 0#64 = false :=
     Bool.eq_false_iff.mpr fun h => hbNe0 ((fcmpLeaf_eq_zero_iff hb).mp h)
   fsteps_straight; apply wp_unroll_group; intro _ _
@@ -1317,7 +1317,7 @@ public theorem f64_div_hi_comp_wp (Γ : Env)
     (hUp : Γ.Has "f64_next_up" f64NextUpSpec) :
     ∀ xs m Q X, f64DivHiCompSpec xs m Q X → Func.wp Γ f64_div_hi_body xs m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ mem Q X ⟨ha, hb, hbNe0, habs, hQ⟩
-  unfold Func.wp f64_div_hi_body
+  dsimp only [Func.wp, f64_div_hi_body]
   have hbEq0F : fcmpLeaf .eq .d b 0#64 = false :=
     Bool.eq_false_iff.mpr fun h => hbNe0 ((fcmpLeaf_eq_zero_iff hb).mp h)
   fsteps_straight; apply wp_unroll_group; intro _ _
@@ -1345,7 +1345,7 @@ public theorem f64_sqrt_hi_comp_wp (Γ : Env)
     (hUp : Γ.Has "f64_next_up" f64NextUpSpec) :
     ∀ xs m Q X, f64SqrtHiCompSpec xs m Q X → Func.wp Γ f64_sqrt_hi_body xs m Q X := by
   rintro ⟨x, ⟨⟩⟩ mem Q X ⟨hx, hxNN, hxBd, hQ⟩
-  unfold Func.wp f64_sqrt_hi_body
+  dsimp only [Func.wp, f64_sqrt_hi_body]
   have hxLt0F : fcmpLeaf .lt .d x 0#64 = false :=
     Bool.eq_false_iff.mpr fun h => Rat.not_le.mpr ((fcmpLeaf_lt_zero_iff hx).mp h) hxNN
   fsteps_straight; apply wp_unroll_group; intro _ _
@@ -1601,7 +1601,7 @@ public theorem iv_norm_dot_err_hi_comp_wp (Γ : Env)
       Func.wp Γ iv_norm_dot_err_hi_body xs m Q X := by
   rintro ⟨a2, inv1mcHi, ctHi, etaN, ⟨⟩⟩ mem Q X
     ⟨ha2F, ha2NN, hinvF, hinvNN, hinvLe2, hctF, hctNN, hctBd, hetaF, hetaNN, hetaBd, hsumBd, hQ⟩
-  unfold Func.wp iv_norm_dot_err_hi_body
+  dsimp only [Func.wp, iv_norm_dot_err_hi_body]
   have hsumNN : 0 ≤ f64ValRat a2 + f64ValRat etaN := r_an ha2NN hetaNN
   have hsumAbs : (f64ValRat a2 + f64ValRat etaN).abs ≤ pow2Z 950 := by
     rw [r_abs_nn hsumNN]; exact r_tr hsumBd (pow2Z_le_of_le (by decide))
@@ -1691,7 +1691,7 @@ public theorem iv_norm_enclose_pair_comp_wp (Γ : Env)
   rintro ⟨inv1mcHi, ctHi, etaN, loPtr, hiPtr, ⟨⟩⟩ mem Q X
     ⟨s0, a20, R, hm, hs0F, hs0Bd, ha2F, ha2NN, hinvF, hinvNN, hinvLe2, hctF, hctNN, hctBd,
      hetaF, hetaNN, hetaBd, hsumBd, hQ⟩
-  unfold Func.wp iv_norm_enclose_pair_body; dsimp only
+  dsimp only [Func.wp, iv_norm_enclose_pair_body]
   fsteps_straight
   refine wp_ld (loadVal_f64_cell64 (fperm% hm)) ?_; fsteps_straight
   refine wp_ld (loadVal_f64_cell64 (fperm% hm)) ?_; fsteps_straight
