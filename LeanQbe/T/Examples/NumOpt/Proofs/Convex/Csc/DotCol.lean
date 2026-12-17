@@ -10,6 +10,7 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import Init.Data.Rat.Lemmas
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic

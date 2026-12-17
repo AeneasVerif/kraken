@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import Init.Data.Rat.Basic
-public import Init.Data.Rat.Lemmas
+import Init.Data.Rat.Lemmas
 
 /-!
 # `NumOpt.Spec.RatKit`: Zero-Mathlib `Rat` Vector, Sum, Clamping, and Soft-Thresholding Toolkit
