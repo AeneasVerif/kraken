@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import Std.Internal.Sat.CNF.Sat
 public import LeanQbe.T.Examples.Cpc.SmtLib2.Ops
 public import LeanQbe.T.Examples.Cpc.Wire.AuxWire
 public import LeanQbe.T.Examples.Cpc.Dag.View

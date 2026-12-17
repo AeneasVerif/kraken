@@ -4,7 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import Std.Internal.Sat.CNF.Entails
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog
+import Std.Internal.Sat.CNF.Redundancy
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Leb128
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RupSound
 import LeanQbe.T.Logic.FrameCalc.WnfTactics

@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import Std.Internal.Sat.CNF.Sat
 public import LeanQbe.T.Examples.Bitblast.Spec.Core
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.Bvp1
 public import LeanQbe.T.Examples.Bitblast.Ref.Tseitin
