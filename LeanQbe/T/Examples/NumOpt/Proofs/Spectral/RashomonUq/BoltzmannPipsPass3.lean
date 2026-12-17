@@ -70,8 +70,8 @@ public theorem partSumQ_congr {f g : Nat → Rat} : ∀ k : Nat,
     (∀ j < k, f j = g j) → partSumQ f k = partSumQ g k
   | 0, _ => rfl
   | k + 1, h => by
-      rw [partSumQ_succ, partSumQ_succ, partSumQ_congr k (fun j hj => h j (by omega)),
-        h k (by omega)]
+      rw [partSumQ_succ, partSumQ_succ,
+        partSumQ_congr k (fun j hj => h j (Nat.lt_succ_of_lt hj)), h k (Nat.lt_succ_self k)]
 
 public theorem partSumQ_eq_finSum {n : Nat} (f : Fin n → Rat) :
     partSumQ (fun j => if h : j < n then f ⟨j, h⟩ else 0) n = finSum f := by
@@ -82,15 +82,16 @@ public theorem partSumQ_eq_finSum {n : Nat} (f : Fin n → Rat) :
     induction k with
     | zero => simp [partSumQ_zero]
     | succ k ih =>
-      rw [partSumQ_succ, ih (by omega)]
+      rw [partSumQ_succ, ih (Nat.le_of_succ_le hk)]
       have htake : (List.finRange n).take (k + 1) =
-          (List.finRange n).take k ++ [⟨k, by omega⟩] := by
-        rw [List.take_add_one, List.getElem?_eq_getElem (by rw [List.length_finRange]; omega)]
+          (List.finRange n).take k ++ [⟨k, hk⟩] := by
+        rw [List.take_add_one, List.getElem?_eq_getElem (List.length_finRange ▸ hk)]
         simp [List.getElem_finRange]
       rw [htake, List.foldl_append]
-      simp only [List.foldl_cons, List.foldl_nil, show k < n by omega, ↓reduceDIte]
+      have hlt : k < n := hk
+      simp only [List.foldl_cons, List.foldl_nil, hlt, ↓reduceDIte]
   rw [aux n (Nat.le_refl _),
-    List.take_of_length_le (by rw [List.length_finRange]; exact Nat.le_refl _)]
+    List.take_of_length_le (List.length_finRange ▸ Nat.le_refl _)]
   rfl
 
 public theorem fcmpLeaf_gt_false_le {a b : BitVec 64}
@@ -118,33 +119,215 @@ public theorem ebicValid_of_prefix_eq {pws cws w1 w2 : List (BitVec 64)}
   rw [h4, hElo m hm, hEhi m hm, hEhi _ hbestLt]; exact h
 
 private theorem strictlySorted_ne_of_lt {l : List Nat} (hs : StrictlySorted l)
-    {u t : Nat} (hu : u < t) (ht : t < l.length) : l[u]'(by omega) ≠ l[t]'ht := by
-  have hlt : l[u]'(by omega) < l[t]'ht := List.pairwise_iff_getElem.mp hs u t (by omega) ht hu
-  omega
+    {u t : Nat} (hu : u < t) (ht : t < l.length) : l[u]'(Nat.lt_trans hu ht) ≠ l[t]'ht :=
+  Nat.ne_of_lt (List.pairwise_iff_getElem.mp hs u t (Nat.lt_trans hu ht) ht hu)
+
+private theorem add_mul2 (a n : Nat) : a + 2 * n = a + n + n := by
+  rw [Nat.two_mul, ← Nat.add_assoc]
+
+private theorem add_mul3 (a n : Nat) : a + 3 * n = a + n + n + n := by
+  rw [Nat.succ_mul, ← Nat.add_assoc, add_mul2]
+
+private theorem add_mul4 (a n : Nat) : a + 4 * n = a + n + n + n + n := by
+  rw [Nat.succ_mul, ← Nat.add_assoc, add_mul3]
+
+private theorem f64ValRat_one_nonneg : (0 : Rat) ≤ f64ValRat 0x3FF0000000000000#64 :=
+  f64ValRat_one ▸ by decide
+
+private theorem f64ValRat_one_le_one : f64ValRat 0x3FF0000000000000#64 ≤ 1 :=
+  f64ValRat_one ▸ Rat.le_refl
+
+private theorem f64ValRat_zero_nonneg : (0 : Rat) ≤ f64ValRat 0#64 :=
+  f64ValRat_zero ▸ Rat.le_refl
+
+private theorem ctx_nc_le {pws cws : List (BitVec 64)} {wLen : Nat} (ctx : BpCtx pws cws wLen) :
+    ctx.ncBV.toNat ≤ 65536 := ctx.hncEq ▸ ctx.hPoolHdr.2.2.2.2.2.2.2.2.1
+
+private theorem ctx_nc_pos {pws cws : List (BitVec 64)} {wLen : Nat} (ctx : BpCtx pws cws wLen) :
+    1 ≤ ctx.ncBV.toNat := ctx.hncEq ▸ ctx.hPoolHdr.2.2.2.2.2.2.2.1
+
+private theorem ctx_m_le {pws cws : List (BitVec 64)} {wLen : Nat} (ctx : BpCtx pws cws wLen) :
+    ctx.mBV.toNat ≤ 4096 :=
+  Nat.le_trans (by rw [ctx.hmEq, ctx.hnpEq]; exact ctx.hCertHdr.2.2.2.2.1)
+    (ctx.hnpEq ▸ ctx.hPoolHdr.2.2.2.2.2.2.2.2.2.2.1)
+
+private theorem ctx_scr_lt_pow60 {pws cws : List (BitVec 64)} {wLen : Nat}
+    (ctx : BpCtx pws cws wLen) : ctx.scrOff.toNat + 4 < 2 ^ 60 := by
+  rw [ctx.hscr]
+  exact Nat.lt_of_le_of_lt (Nat.add_le_add_right
+    (Nat.add_le_add (Nat.add_le_add_left (Nat.mul_le_mul_left 4 (ctx_m_le ctx)) _)
+      (Nat.mul_le_mul_left 2 (ctx_nc_le ctx))) 4) (by decide)
+
+private theorem ctx_lt_plo_of_lt8 {pws cws : List (BitVec 64)} {wLen k : Nat}
+    (ctx : BpCtx pws cws wLen) (hk : k < 8) : k < ctx.ploOff.toNat :=
+  ctx.hplo ▸ Nat.lt_of_lt_of_le hk (Nat.le_add_right _ _)
+
+private theorem ctx_elo_lt_plo {pws cws : List (BitVec 64)} {wLen k : Nat}
+    (ctx : BpCtx pws cws wLen) (hk : k < ctx.mBV.toNat) :
+    ruqOutHdrWords + k < ctx.ploOff.toNat := by
+  rw [ctx.hplo, add_mul4]
+  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk _)
+    (Nat.le_trans (Nat.le_add_right _ _)
+      (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)))
+
+private theorem ctx_ehi_lt_plo {pws cws : List (BitVec 64)} {wLen k : Nat}
+    (ctx : BpCtx pws cws wLen) (hk : k < ctx.mBV.toNat) :
+    ctx.ehiOff.toNat + k < ctx.ploOff.toNat := by
+  rw [ctx.hehi, ctx.hplo, add_mul4]
+  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk _)
+    (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))
+
+private theorem ctx_wlo_lt_plo {pws cws : List (BitVec 64)} {wLen k : Nat}
+    (ctx : BpCtx pws cws wLen) (hk : k < ctx.mBV.toNat) :
+    ctx.wloOff.toNat + k < ctx.ploOff.toNat := by
+  rw [ctx.hwlo, ctx.hplo, add_mul2, add_mul4]
+  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk _) (Nat.le_add_right _ _)
+
+private theorem ctx_whi_lt_plo {pws cws : List (BitVec 64)} {wLen k : Nat}
+    (ctx : BpCtx pws cws wLen) (hk : k < ctx.mBV.toNat) :
+    ctx.whiOff.toNat + k < ctx.ploOff.toNat := by
+  rw [ctx.hwhi, ctx.hplo, add_mul3, add_mul4]; exact Nat.add_lt_add_left hk _
+
+private theorem ctx_plo_phi_eq {pws cws : List (BitVec 64)} {wLen : Nat}
+    (ctx : BpCtx pws cws wLen) : ctx.ploOff.toNat + ctx.ncBV.toNat = ctx.phiOff.toNat := by
+  rw [ctx.hplo, ctx.hphi]
+
+private theorem ctx_phi_scr_eq {pws cws : List (BitVec 64)} {wLen : Nat}
+    (ctx : BpCtx pws cws wLen) : ctx.phiOff.toNat + ctx.ncBV.toNat = ctx.scrOff.toNat := by
+  rw [ctx.hphi, ctx.hscr, add_mul2]
+
+private theorem ctx_plo_lt_phi {pws cws : List (BitVec 64)} {wLen : Nat}
+    (ctx : BpCtx pws cws wLen) : ctx.ploOff.toNat < ctx.phiOff.toNat :=
+  ctx_plo_phi_eq ctx ▸ Nat.lt_add_of_pos_right (ctx_nc_pos ctx)
+
+private theorem ctx_plo_add_lt_scr {pws cws : List (BitVec 64)} {wLen c : Nat}
+    (ctx : BpCtx pws cws wLen) (hc : c < ctx.ncBV.toNat) :
+    ctx.ploOff.toNat + c < ctx.scrOff.toNat :=
+  Nat.lt_of_lt_of_le (ctx_plo_phi_eq ctx ▸ Nat.add_lt_add_left hc _)
+    (ctx_phi_scr_eq ctx ▸ Nat.le_add_right _ _)
+
+private theorem ctx_phi_add_lt_scr {pws cws : List (BitVec 64)} {wLen c : Nat}
+    (ctx : BpCtx pws cws wLen) (hc : c < ctx.ncBV.toNat) :
+    ctx.phiOff.toNat + c < ctx.scrOff.toNat := ctx_phi_scr_eq ctx ▸ Nat.add_lt_add_left hc _
+
+private theorem ctx_lt64_of_lt_scr {pws cws : List (BitVec 64)} {wLen k : Nat}
+    (ctx : BpCtx pws cws wLen) (hk : k < ctx.scrOff.toNat) : k < 2 ^ 64 :=
+  Nat.lt_trans hk (Nat.lt_trans (Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (by decide))
+    (Nat.le_of_lt (ctx_scr_lt_pow60 ctx))) (by decide))
+
+private theorem add1_lt64_of_le {x b : Nat} (hx : x < b) (hb : b ≤ 65536) : x + 1 < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt (Nat.le_trans hx hb) (by decide)
+
+private theorem getD_set2_lt {w : List (BitVec 64)} {off1 off2 c idx : Nat}
+    {v1 v2 : BitVec 64} (h12 : off1 ≤ off2) (hidx : idx < off1) :
+    ((w.set (off1 + c) v1).set (off2 + c) v2).getD idx 0#64 = w.getD idx 0#64 := by
+  rw [bp_getD_set_ne _ _ (Nat.ne_of_gt (Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le hidx h12)
+      (Nat.le_add_right _ _))),
+    bp_getD_set_ne _ _ (Nat.ne_of_gt (Nat.lt_of_lt_of_le hidx (Nat.le_add_right _ _)))]
+
+private theorem getD_set2_self1 {w : List (BitVec 64)} {off1 off2 c : Nat}
+    {v1 v2 : BitVec 64} (h12 : off1 < off2) (h1 : off1 + c < w.length) :
+    ((w.set (off1 + c) v1).set (off2 + c) v2).getD (off1 + c) 0#64 = v1 := by
+  rw [bp_getD_set_ne _ _ (Nat.ne_of_gt (Nat.add_lt_add_right h12 c)), bp_getD_set_eq _ _ h1]
+
+private theorem getD_set2_self2 {w : List (BitVec 64)} {off1 off2 c : Nat}
+    {v1 v2 : BitVec 64} (h2 : off2 + c < w.length) :
+    ((w.set (off1 + c) v1).set (off2 + c) v2).getD (off2 + c) 0#64 = v2 :=
+  bp_getD_set_eq (w.set (off1 + c) v1) v2 (by rw [List.length_set]; exact h2)
+
+private theorem getD_set2_ne1 {w : List (BitVec 64)} {off1 off2 n c j : Nat}
+    {v1 v2 : BitVec 64} (hsep : off1 + n ≤ off2) (hj : j < n) (hne : j ≠ c) :
+    ((w.set (off1 + c) v1).set (off2 + c) v2).getD (off1 + j) 0#64 = w.getD (off1 + j) 0#64 := by
+  rw [bp_getD_set_ne _ _ (Nat.ne_of_gt (Nat.lt_of_lt_of_le
+      (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj off1) hsep) (Nat.le_add_right _ _))),
+    bp_getD_set_ne _ _ (fun h => hne (Nat.add_left_cancel h).symm)]
+
+private theorem getD_set2_ne2 {w : List (BitVec 64)} {off1 off2 n c j : Nat}
+    {v1 v2 : BitVec 64} (hsep : off1 + n ≤ off2) (hc : c < n) (hne : j ≠ c) :
+    ((w.set (off1 + c) v1).set (off2 + c) v2).getD (off2 + j) 0#64 = w.getD (off2 + j) 0#64 := by
+  rw [bp_getD_set_ne _ _ (fun h => hne (Nat.add_left_cancel h).symm),
+    bp_getD_set_ne _ _ (Nat.ne_of_lt (Nat.lt_of_lt_of_le
+      (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hc off1) hsep) (Nat.le_add_right _ _)))]
+
+private theorem scr4_len_eq {a b n : Nat} (h1 : a + 4 ≤ n) (h2 : b = n - (a + 4)) :
+    a + 4 + b = n := h2 ▸ Nat.add_sub_of_le h1
+
+private def BpHdrInv (pws cws wM : List (BitVec 64)) (eRef zLo zHi : BitVec 64) : Prop :=
+  wM.getD 4 0#64 = eRef ∧ wM.getD 5 0#64 = zLo ∧ wM.getD 6 0#64 = zHi ∧
+  f64IsFinite eRef = true ∧ f64IsFinite zLo = true ∧ f64IsFinite zHi = true ∧
+  0 < f64ValRat zLo ∧ f64ValRat zLo ≤ f64ValRat zHi ∧ EbicValid pws cws wM
+
+private def BpWInv {pws cws : List (BitVec 64)} {wLen : Nat}
+    (ctx : BpCtx pws cws wLen) (wM : List (BitVec 64)) : Prop :=
+  ∀ m < ctx.mBV.toNat,
+    let wl := wM.getD (ctx.wloOff.toNat + m) 0#64
+    let wh := wM.getD (ctx.whiOff.toNat + m) 0#64
+    f64IsFinite wl = true ∧ 0 ≤ f64ValRat wl ∧ f64ValRat wl ≤ 1 ∧
+    f64IsFinite wh = true ∧ 0 ≤ f64ValRat wh ∧ f64ValRat wh ≤ 1
+
+private def BpUInv {pws cws : List (BitVec 64)} {wLen : Nat}
+    (ctx : BpCtx pws cws wLen) (wM : List (BitVec 64)) (eRef zLo zHi : BitVec 64) : Prop :=
+  ∃ uLo uHi : Fin ctx.mBV.toNat → Rat,
+    (∀ m : Fin ctx.mBV.toNat,
+      ExpNegBracket
+        ((1 / 2) * (f64ValRat (wM.getD (ruqOutHdrWords + m.val) 0#64) - f64ValRat eRef))
+        ((1 / 2) * (f64ValRat (wM.getD (ctx.ehiOff.toNat + m.val) 0#64) - f64ValRat eRef))
+        (uLo m) (uHi m)) ∧
+    f64ValRat zLo ≤ finSum uLo ∧ finSum uHi ≤ f64ValRat zHi ∧
+    (∀ m : Fin ctx.mBV.toNat,
+      f64ValRat (wM.getD (ctx.wloOff.toNat + m.val) 0#64) ≤ uLo m / f64ValRat zHi ∧
+      (f64ValRat (wM.getD (ctx.whiOff.toNat + m.val) 0#64) = 1 ∨
+        uHi m / f64ValRat zLo ≤ f64ValRat (wM.getD (ctx.whiOff.toNat + m.val) 0#64)))
+
+private def BpPost (Q : Post [.bool]) (poolPtr certPtr workPtr : BitVec 64)
+    (pws cws : List (BitVec 64)) (wLen : Nat) (R : Mem 64 → Prop) : Prop :=
+  ∀ (ok : Bool) (wws' : List (BitVec 64)) (m' : Mem 64),
+    wws'.length = wLen →
+    (array64 poolPtr pws ⋆ array64 certPtr cws ⋆ array64 workPtr wws' ⋆ R) m' →
+    (ok = true →
+      ∃ (P : RuqPoolSpec) (C : RuqCertSpec P) (O : RuqOutSpec P C),
+        decodeRuqPoolWords pws = some P ∧ decodeRuqCertWords P cws = some C ∧
+        let hdrOut : List (BitVec 64) :=
+          [1#64, 0#64, BitVec.ofNat 64 C.mDedup, BitVec.ofNat 64 C.bestIdx.val] ++
+            (wws'.drop 4).take (4 + 4 * C.mDedup + 2 * P.nComps)
+        decodeRuqOutWords P C hdrOut = some O ∧ RuqRatCert P C O) →
+    Q (ok, ()) m'
+
+private theorem transfer_pre_plo {pws cws wM w' : List (BitVec 64)} {wLen : Nat}
+    {eRef zLo zHi : BitVec 64} (ctx : BpCtx pws cws wLen)
+    (hPre : ∀ idx < ctx.ploOff.toNat, w'.getD idx 0#64 = wM.getD idx 0#64)
+    (hHdr : BpHdrInv pws cws wM eRef zLo zHi) (hW : BpWInv ctx wM)
+    (hU : BpUInv ctx wM eRef zLo zHi) :
+    BpHdrInv pws cws w' eRef zLo zHi ∧ BpWInv ctx w' ∧ BpUInv ctx w' eRef zLo zHi := by
+  have hmEq : ctx.mBV.toNat = (cws.getD 2 0#64).toNat := congrArg BitVec.toNat ctx.hmEq
+  have hEb' : EbicValid pws cws w' := ebicValid_of_prefix_eq hHdr.2.2.2.2.2.2.2.2
+    (hPre 4 (ctx_lt_plo_of_lt8 ctx (by decide)))
+    (fun k hk => hPre _ (ctx_elo_lt_plo ctx (hmEq.symm ▸ hk)))
+    (fun k hk => hPre _ (by
+      rw [← hmEq, ← ctx.hehi]; exact ctx_ehi_lt_plo ctx (hmEq.symm ▸ hk)))
+    ctx.hCertHdr.2.2.2.2.2.1
+  refine ⟨⟨(hPre 4 (ctx_lt_plo_of_lt8 ctx (by decide))).trans hHdr.1,
+    (hPre 5 (ctx_lt_plo_of_lt8 ctx (by decide))).trans hHdr.2.1,
+    (hPre 6 (ctx_lt_plo_of_lt8 ctx (by decide))).trans hHdr.2.2.1,
+    hHdr.2.2.2.1, hHdr.2.2.2.2.1, hHdr.2.2.2.2.2.1, hHdr.2.2.2.2.2.2.1,
+    hHdr.2.2.2.2.2.2.2.1, hEb'⟩,
+    fun k hk => by
+      rw [hPre _ (ctx_wlo_lt_plo ctx hk), hPre _ (ctx_whi_lt_plo ctx hk)]; exact hW k hk, ?_⟩
+  obtain ⟨uLo, uHi, h1, h2, h3, h4⟩ := hU
+  refine ⟨uLo, uHi, fun k => ?_, h2, h3, fun k => ?_⟩
+  · rw [hPre _ (ctx_elo_lt_plo ctx k.isLt), hPre _ (ctx_ehi_lt_plo ctx k.isLt)]; exact h1 k
+  · rw [hPre _ (ctx_wlo_lt_plo ctx k.isLt), hPre _ (ctx_whi_lt_plo ctx k.isLt)]; exact h4 k
+
+private theorem finSum_cast {n1 n2 : Nat} (hn : n1 = n2) (f : Fin n1 → Rat) :
+    finSum (fun i : Fin n2 => f ⟨i.val, hn ▸ i.isLt⟩) = finSum f := by
+  subst hn; rfl
 
 private theorem mk_bpPre4Inv {pws cws wM wC : List (BitVec 64)} {wLen : Nat}
     {eRef zLo zHi : BitVec 64} (ctx : BpCtx pws cws wLen)
     (hwCL : wC.length = ctx.scrOff.toNat)
     (hPreEq : ∀ idx < ctx.ploOff.toNat, wC.getD idx 0#64 = wM.getD idx 0#64)
-    (hHdr : wM.getD 4 0#64 = eRef ∧ wM.getD 5 0#64 = zLo ∧ wM.getD 6 0#64 = zHi ∧
-      f64IsFinite eRef = true ∧ f64IsFinite zLo = true ∧ f64IsFinite zHi = true ∧
-      0 < f64ValRat zLo ∧ f64ValRat zLo ≤ f64ValRat zHi ∧ EbicValid pws cws wM)
-    (hW : ∀ m < ctx.mBV.toNat,
-      let wl := wM.getD (ctx.wloOff.toNat + m) 0#64
-      let wh := wM.getD (ctx.whiOff.toNat + m) 0#64
-      f64IsFinite wl = true ∧ 0 ≤ f64ValRat wl ∧ f64ValRat wl ≤ 1 ∧
-      f64IsFinite wh = true ∧ 0 ≤ f64ValRat wh ∧ f64ValRat wh ≤ 1)
-    (hU : ∃ uLo uHi : Fin ctx.mBV.toNat → Rat,
-      (∀ m : Fin ctx.mBV.toNat,
-        ExpNegBracket
-          ((1 / 2) * (f64ValRat (wM.getD (ruqOutHdrWords + m.val) 0#64) - f64ValRat eRef))
-          ((1 / 2) * (f64ValRat (wM.getD (ctx.ehiOff.toNat + m.val) 0#64) - f64ValRat eRef))
-          (uLo m) (uHi m)) ∧
-      f64ValRat zLo ≤ finSum uLo ∧ finSum uHi ≤ f64ValRat zHi ∧
-      (∀ m : Fin ctx.mBV.toNat,
-        f64ValRat (wM.getD (ctx.wloOff.toNat + m.val) 0#64) ≤ uLo m / f64ValRat zHi ∧
-        (f64ValRat (wM.getD (ctx.whiOff.toNat + m.val) 0#64) = 1 ∨
-          uHi m / f64ValRat zLo ≤ f64ValRat (wM.getD (ctx.whiOff.toNat + m.val) 0#64))))
+    (hHdr : BpHdrInv pws cws wM eRef zLo zHi) (hW : BpWInv ctx wM)
+    (hU : BpUInv ctx wM eRef zLo zHi)
     (hClamped : ∀ j : Fin ctx.ncBV.toNat,
       let pl := wC.getD (ctx.ploOff.toNat + j.val) 0#64
       let ph := wC.getD (ctx.phiOff.toNat + j.val) 0#64
@@ -160,70 +343,38 @@ private theorem mk_bpPre4Inv {pws cws wM wC : List (BitVec 64)} {wLen : Nat}
           if j.val ∈ dcs m then f64ValRat (wM.getD (ctx.whiOff.toNat + m.val) 0#64) else 0) ≤
           f64ValRat ph)) :
     BpPre4Inv pws cws wC eRef zLo zHi := by
-  have hCert := ctx.hCertHdr
-  have hplo := ctx.hplo; have hphi := ctx.hphi; have hscr := ctx.hscr
-  have hehi := ctx.hehi; have hwlo := ctx.hwlo; have hwhi := ctx.hwhi
+  obtain ⟨hHdrC, hWC, hUC⟩ := transfer_pre_plo ctx hPreEq hHdr hW hU
+  have hmEq' : ctx.mBV.toNat = (cws.getD 2 0#64).toNat := congrArg BitVec.toNat ctx.hmEq
   have hdk := ctx.hdk; have hdcset := ctx.hdcset
-  have hbestLt : (cws.getD 3 0#64).toNat < (cws.getD 2 0#64).toNat := hCert.2.2.2.2.2.1
-  have hmEq' : ctx.mBV.toNat = (cws.getD 2 0#64).toNat := by rw [ctx.hmEq]
-  have hEbC : EbicValid pws cws wC := ebicValid_of_prefix_eq hHdr.2.2.2.2.2.2.2.2
-    (hPreEq 4 (by rw [hplo]; unfold ruqOutHdrWords; omega))
-    (fun m hm => hPreEq _ (by rw [hplo]; unfold ruqOutHdrWords; omega))
-    (fun m hm => hPreEq _ (by rw [hplo]; unfold ruqOutHdrWords; omega))
-    hbestLt
+  have hehi := ctx.hehi; have hwlo := ctx.hwlo; have hwhi := ctx.hwhi
+  have hplo := ctx.hplo; have hphi := ctx.hphi; have hscr := ctx.hscr
   unfold BpPre4Inv
-  refine ⟨by rw [hwCL, hscr, ctx.hmEq, ctx.hncEq],
-    by rw [hPreEq 4 (by rw [hplo]; unfold ruqOutHdrWords; omega)]; exact hHdr.1,
-    by rw [hPreEq 5 (by rw [hplo]; unfold ruqOutHdrWords; omega)]; exact hHdr.2.1,
-    by rw [hPreEq 6 (by rw [hplo]; unfold ruqOutHdrWords; omega)]; exact hHdr.2.2.1,
-    hHdr.2.2.2.1, hHdr.2.2.2.2.1, hHdr.2.2.2.2.2.1, hHdr.2.2.2.2.2.2.1,
-    hHdr.2.2.2.2.2.2.2.1, hEbC, fun m hm => ?_, ?_, fun j => ?_⟩
-  · have hw := hW m (by omega)
-    have hidx1 : ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + m =
-        ctx.wloOff.toNat + m := by rw [hwlo]; omega
-    have hidx2 : ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-        (cws.getD 2 0#64).toNat + m = ctx.whiOff.toNat + m := by rw [hwhi]; omega
-    rw [hidx1, hidx2, hPreEq _ (by rw [hwlo, hplo]; omega), hPreEq _ (by rw [hwhi, hplo]; omega)]
-    exact hw
-  · obtain ⟨uLo, uHi, huBr, hzL, hzH, hWR⟩ := hU
-    have hCast : ∀ {n1 n2 : Nat} (hn : n1 = n2) (f : Fin n1 → Rat),
-        finSum (fun i : Fin n2 => f ⟨i.val, hn ▸ i.isLt⟩) = finSum f := by
-      intro n1 n2 hn f; subst hn; rfl
-    refine ⟨fun m => uLo ⟨m.val, by omega⟩, fun m => uHi ⟨m.val, by omega⟩,
-      fun m => ?_, by rw [hCast hmEq' uLo]; exact hzL, by rw [hCast hmEq' uHi]; exact hzH,
-      fun m => ?_⟩
-    · have hb := huBr ⟨m.val, by omega⟩
-      have hehiE : ruqOutHdrWords + (cws.getD 2 0#64).toNat + m.val = ctx.ehiOff.toNat + m.val := by
-        rw [hehi]; omega
-      rw [hehiE, hPreEq _ (by rw [hplo]; omega), hPreEq _ (by rw [hehi, hplo]; omega)]
-      exact hb
-    · have hr := hWR ⟨m.val, by omega⟩
-      have hidx1 : ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + m.val =
-          ctx.wloOff.toNat + m.val := by rw [hwlo]; omega
-      have hidx2 : ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-          (cws.getD 2 0#64).toNat + m.val = ctx.whiOff.toNat + m.val := by rw [hwhi]; omega
-      rw [hidx1, hidx2, hPreEq _ (by rw [hwlo, hplo]; omega), hPreEq _ (by rw [hwhi, hplo]; omega)]
-      exact hr
+  refine ⟨by rw [hwCL, hscr, ctx.hmEq, ctx.hncEq], hHdrC.1, hHdrC.2.1, hHdrC.2.2.1,
+    hHdrC.2.2.2.1, hHdrC.2.2.2.2.1, hHdrC.2.2.2.2.2.1, hHdrC.2.2.2.2.2.2.1,
+    hHdrC.2.2.2.2.2.2.2.1, hHdrC.2.2.2.2.2.2.2.2, fun m hm => ?_, ?_, fun j => ?_⟩
+  · have hw := hWC m (hmEq'.symm ▸ hm)
+    rw [← hmEq', ← add_mul3, ← hwhi, ← add_mul2, ← hwlo]; exact hw
+  · obtain ⟨uLo, uHi, huBr, hzL, hzH, hWR⟩ := hUC
+    refine ⟨fun m => uLo ⟨m.val, hmEq'.symm ▸ m.isLt⟩, fun m => uHi ⟨m.val, hmEq'.symm ▸ m.isLt⟩,
+      fun m => ?_, by rw [finSum_cast hmEq' uLo]; exact hzL,
+      by rw [finSum_cast hmEq' uHi]; exact hzH, fun m => ?_⟩
+    · have hb := huBr ⟨m.val, hmEq'.symm ▸ m.isLt⟩
+      simp only [← hmEq', ← hehi]; exact hb
+    · have hr := hWR ⟨m.val, hmEq'.symm ▸ m.isLt⟩
+      simp only [← hmEq']; rw [← add_mul3, ← hwhi, ← add_mul2, ← hwlo]; exact hr
   · have hj := hClamped ⟨j.val, by rw [ctx.hncEq]; exact j.isLt⟩
-    have hidx1 : ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-        (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + j.val = ctx.ploOff.toNat + j.val := by
-      rw [hplo]; omega
-    have hidx2 : ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-        (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + (pws.getD 4 0#64).toNat + j.val =
-        ctx.phiOff.toNat + j.val := by rw [hphi, ctx.hncEq]; omega
-    rw [hidx1, hidx2]
-    have hSumLo :
+    have hSumEq : ∀ (off1 off2 : Nat), (∀ m < ctx.mBV.toNat, off1 + m = off2 + m) →
+        (∀ m < ctx.mBV.toNat, off2 + m < ctx.ploOff.toNat) →
         finSum (fun m : Fin (cws.getD 2 0#64).toNat =>
           if j.val ∈ (List.range (cws.getD (ruqCertHdrWords + (pws.getD 5 0#64).toNat +
             2 * (cws.getD 2 0#64).toNat + m.val) 0#64).toNat).map (fun t =>
               (cws.getD (ruqCertHdrWords + (pws.getD 5 0#64).toNat + 2 * (cws.getD 2 0#64).toNat +
                 (cws.getD 2 0#64).toNat + m.val * (pws.getD 6 0#64).toNat + t) 0#64).toNat) then
-            f64ValRat (wC.getD (ruqOutHdrWords + (cws.getD 2 0#64).toNat +
-              (cws.getD 2 0#64).toNat + m.val) 0#64) else 0) =
+            f64ValRat (wC.getD (off1 + m.val) 0#64) else 0) =
         finSum (fun m : Fin ctx.mBV.toNat =>
           if j.val ∈ (List.range (cws.getD (ctx.dkOff.toNat + m.val) 0#64).toNat).map (fun t =>
               (cws.getD (ctx.dcsetOff.toNat + m.val * ctx.kcBV.toNat + t) 0#64).toNat) then
-            f64ValRat (wM.getD (ctx.wloOff.toNat + m.val) 0#64) else 0) := by
+            f64ValRat (wM.getD (off2 + m.val) 0#64) else 0) := fun off1 off2 hoff hlt => by
       rw [← partSumQ_eq_finSum, ← partSumQ_eq_finSum, ← hmEq']
       refine partSumQ_congr ctx.mBV.toNat fun m hm => ?_
       have h1 : ruqCertHdrWords + (pws.getD 5 0#64).toNat + 2 * ctx.mBV.toNat + m =
@@ -231,36 +382,23 @@ private theorem mk_bpPre4Inv {pws cws wM wC : List (BitVec 64)} {wLen : Nat}
       have h2 : ∀ t, ruqCertHdrWords + (pws.getD 5 0#64).toNat + 2 * ctx.mBV.toNat +
           ctx.mBV.toNat + m * (pws.getD 6 0#64).toNat + t =
           ctx.dcsetOff.toNat + m * ctx.kcBV.toNat + t := fun t => by
-        rw [hdcset, ctx.hnpEq, ctx.hkcEq]; omega
-      have h3 : ruqOutHdrWords + ctx.mBV.toNat + ctx.mBV.toNat + m =
-          ctx.wloOff.toNat + m := by rw [hwlo]; omega
-      simp only [hm, ↓reduceDIte, h1, h2, h3,
-        hPreEq (ctx.wloOff.toNat + m) (by rw [hwlo, hplo]; omega)]
-    have hSumHi :
-        finSum (fun m : Fin (cws.getD 2 0#64).toNat =>
-          if j.val ∈ (List.range (cws.getD (ruqCertHdrWords + (pws.getD 5 0#64).toNat +
-            2 * (cws.getD 2 0#64).toNat + m.val) 0#64).toNat).map (fun t =>
-              (cws.getD (ruqCertHdrWords + (pws.getD 5 0#64).toNat + 2 * (cws.getD 2 0#64).toNat +
-                (cws.getD 2 0#64).toNat + m.val * (pws.getD 6 0#64).toNat + t) 0#64).toNat) then
-            f64ValRat (wC.getD (ruqOutHdrWords + (cws.getD 2 0#64).toNat +
-              (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat + m.val) 0#64) else 0) =
-        finSum (fun m : Fin ctx.mBV.toNat =>
-          if j.val ∈ (List.range (cws.getD (ctx.dkOff.toNat + m.val) 0#64).toNat).map (fun t =>
-              (cws.getD (ctx.dcsetOff.toNat + m.val * ctx.kcBV.toNat + t) 0#64).toNat) then
-            f64ValRat (wM.getD (ctx.whiOff.toNat + m.val) 0#64) else 0) := by
-      rw [← partSumQ_eq_finSum, ← partSumQ_eq_finSum, ← hmEq']
-      refine partSumQ_congr ctx.mBV.toNat fun m hm => ?_
-      have h1 : ruqCertHdrWords + (pws.getD 5 0#64).toNat + 2 * ctx.mBV.toNat + m =
-          ctx.dkOff.toNat + m := by rw [hdk, ctx.hnpEq]
-      have h2 : ∀ t, ruqCertHdrWords + (pws.getD 5 0#64).toNat + 2 * ctx.mBV.toNat +
-          ctx.mBV.toNat + m * (pws.getD 6 0#64).toNat + t =
-          ctx.dcsetOff.toNat + m * ctx.kcBV.toNat + t := fun t => by
-        rw [hdcset, ctx.hnpEq, ctx.hkcEq]; omega
-      have h3 : ruqOutHdrWords + ctx.mBV.toNat + ctx.mBV.toNat +
-          ctx.mBV.toNat + m = ctx.whiOff.toNat + m := by rw [hwhi]; omega
-      simp only [hm, ↓reduceDIte, h1, h2, h3,
-        hPreEq (ctx.whiOff.toNat + m) (by rw [hwhi, hplo]; omega)]
-    dsimp only; rw [hSumLo, hSumHi]; exact hj
+        rw [hdcset, ctx.hnpEq, ctx.hkcEq, add_mul2, add_mul3]
+      simp only [hm, ↓reduceDIte, h1, h2, hoff m hm, hPreEq _ (hlt m hm)]
+    have hSumLo := hSumEq
+      (ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat) ctx.wloOff.toNat
+      (fun m _ => by rw [hwlo, hmEq', add_mul2]) (fun m hm => ctx_wlo_lt_plo ctx hm)
+    have hSumHi := hSumEq
+      (ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
+        (cws.getD 2 0#64).toNat) ctx.whiOff.toNat
+      (fun m _ => by rw [hwhi, hmEq', add_mul3]) (fun m hm => ctx_whi_lt_plo ctx hm)
+    dsimp only at hj ⊢
+    rw [hSumLo, hSumHi]
+    have hplo' : ruqOutHdrWords + (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
+        (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat = ctx.ploOff.toNat := by
+      rw [hplo, hmEq', add_mul4]
+    have hphi' : ctx.ploOff.toNat + (pws.getD 4 0#64).toNat = ctx.phiOff.toNat := by
+      rw [← ctx.hncEq, ctx_plo_phi_eq]
+    rw [hplo', hphi']; exact hj
 
 /-! ## 2. Pass 3c: Clamp `pip_lo[c], pip_hi[c]` into `[0, 1]` (`bpPass3ClampSub`) -/
 
@@ -291,18 +429,10 @@ private theorem bp_pass3_clamp_store_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
         array64 (workPtr + (ctx.scrOff + 4#64) * 8#64) wTail ⋆ R) m2 →
       J (c + (1 : BitVec 64), ()) m2) :
     wp Γ Q X (bpPass3ClampStoreSub workPtr ctx.ploOff ctx.phiOff (J, ()) c pl2 ph2) mc := by
-  have hPool := ctx.hPoolHdr; have hCert := ctx.hCertHdr
-  have hncM : ctx.ncBV.toNat ≤ 65536 := by rw [ctx.hncEq]; exact hPool.2.2.2.2.2.2.2.2.1
-  have hmM : ctx.mBV.toNat ≤ 4096 := by
-    rw [ctx.hmEq]; have := hCert.2.2.2.2.1; have := hPool.2.2.2.2.2.2.2.2.2.2.1
-    unfold ruqMaxPool at this; omega
-  have hBig : 2 ^ 64 = 18446744073709551616 := by decide
-  have hplo := ctx.hplo; have hphi := ctx.hphi; have hscr := ctx.hscr
-  unfold ruqOutHdrWords at hplo hphi hscr
   have hPloAdd : (ctx.ploOff + c).toNat = ctx.ploOff.toNat + c.toNat :=
-    bp_bv_add_toNat_small (by omega)
+    bp_bv_add_toNat_small (ctx_lt64_of_lt_scr ctx (ctx_plo_add_lt_scr ctx hcLt))
   have hPhiAdd : (ctx.phiOff + c).toNat = ctx.phiOff.toNat + c.toNat :=
-    bp_bv_add_toNat_small (by omega)
+    bp_bv_add_toNat_small (ctx_lt64_of_lt_scr ctx (ctx_phi_add_lt_scr ctx hcLt))
   unfold bpPass3ClampStoreSub
   refine wp_join_let _ _ (fun (_ : Tup Val []) m1 =>
     ∃ w1 : List (BitVec 64), w1 = wC.set (ctx.ploOff.toNat + c.toNat) pl2 ∧
@@ -314,7 +444,8 @@ private theorem bp_pass3_clamp_store_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
       cell64 (workPtr + (ctx.scrOff + 3#64) * 8#64) s3 ⋆
       array64 (workPtr + (ctx.scrOff + 4#64) * 8#64) wTail ⋆ R) m1) ?_ ?_
   · intro JsW1 hJsW1
-    have hLt1 : (ctx.ploOff + c).toNat < wC.length := by rw [hPloAdd, hwCL]; omega
+    have hLt1 : (ctx.ploOff + c).toNat < wC.length :=
+      hPloAdd.symm ▸ hwCL ▸ ctx_plo_add_lt_scr ctx hcLt
     sym =>
       fsteps
       ftactic =>
@@ -341,7 +472,8 @@ private theorem bp_pass3_clamp_store_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
       cell64 (workPtr + (ctx.scrOff + 3#64) * 8#64) s3 ⋆
       array64 (workPtr + (ctx.scrOff + 4#64) * 8#64) wTail ⋆ R) m2) ?_ ?_
   · intro JsW2 hJsW2
-    have hLt2 : (ctx.phiOff + c).toNat < w1.length := by rw [hPhiAdd, hw1L]; omega
+    have hLt2 : (ctx.phiOff + c).toNat < w1.length :=
+      hPhiAdd.symm ▸ hw1L ▸ ctx_phi_add_lt_scr ctx hcLt
     sym =>
       fsteps
       ftactic =>
@@ -374,25 +506,8 @@ private theorem bp_pass3_clamp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       cell64 (workPtr + (ctx.scrOff + 2#64) * 8#64) s2 ⋆
       cell64 (workPtr + (ctx.scrOff + 3#64) * 8#64) s3 ⋆
       array64 (workPtr + (ctx.scrOff + 4#64) * 8#64) wTail ⋆ R) mem)
-    (hHdr : wM.getD 4 0#64 = eRef ∧ wM.getD 5 0#64 = zLo ∧ wM.getD 6 0#64 = zHi ∧
-      f64IsFinite eRef = true ∧ f64IsFinite zLo = true ∧ f64IsFinite zHi = true ∧
-      0 < f64ValRat zLo ∧ f64ValRat zLo ≤ f64ValRat zHi ∧ EbicValid pws cws wM)
-    (hW : ∀ m < ctx.mBV.toNat,
-      let wl := wM.getD (ctx.wloOff.toNat + m) 0#64
-      let wh := wM.getD (ctx.whiOff.toNat + m) 0#64
-      f64IsFinite wl = true ∧ 0 ≤ f64ValRat wl ∧ f64ValRat wl ≤ 1 ∧
-      f64IsFinite wh = true ∧ 0 ≤ f64ValRat wh ∧ f64ValRat wh ≤ 1)
-    (hU : ∃ uLo uHi : Fin ctx.mBV.toNat → Rat,
-      (∀ m : Fin ctx.mBV.toNat,
-        ExpNegBracket
-          ((1 / 2) * (f64ValRat (wM.getD (ruqOutHdrWords + m.val) 0#64) - f64ValRat eRef))
-          ((1 / 2) * (f64ValRat (wM.getD (ctx.ehiOff.toNat + m.val) 0#64) - f64ValRat eRef))
-          (uLo m) (uHi m)) ∧
-      f64ValRat zLo ≤ finSum uLo ∧ finSum uHi ≤ f64ValRat zHi ∧
-      (∀ m : Fin ctx.mBV.toNat,
-        f64ValRat (wM.getD (ctx.wloOff.toNat + m.val) 0#64) ≤ uLo m / f64ValRat zHi ∧
-        (f64ValRat (wM.getD (ctx.whiOff.toNat + m.val) 0#64) = 1 ∨
-          uHi m / f64ValRat zLo ≤ f64ValRat (wM.getD (ctx.whiOff.toNat + m.val) 0#64))))
+    (hHdr : BpHdrInv pws cws wM eRef zLo zHi) (hW : BpWInv ctx wM)
+    (hU : BpUInv ctx wM eRef zLo zHi)
     (hPipRaw : ∀ c : Fin ctx.ncBV.toNat,
       let pl := wM.getD (ctx.ploOff.toNat + c.val) 0#64
       let ph := wM.getD (ctx.phiOff.toNat + c.val) 0#64
@@ -405,24 +520,11 @@ private theorem bp_pass3_clamp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       finSum (fun m : Fin ctx.mBV.toNat =>
         if c.val ∈ dcs m then f64ValRat (wM.getD (ctx.whiOff.toNat + m.val) 0#64) else 0) ≤
         f64ValRat ph)
-    (hPost : ∀ (ok : Bool) (wws' : List (BitVec 64)) (m' : Mem 64),
-      wws'.length = wLen →
-      (array64 poolPtr pws ⋆ array64 certPtr cws ⋆ array64 workPtr wws' ⋆ R) m' →
-      (ok = true →
-        ∃ (P : RuqPoolSpec) (C : RuqCertSpec P) (O : RuqOutSpec P C),
-          decodeRuqPoolWords pws = some P ∧ decodeRuqCertWords P cws = some C ∧
-          let hdrOut : List (BitVec 64) :=
-            [1#64, 0#64, BitVec.ofNat 64 C.mDedup, BitVec.ofNat 64 C.bestIdx.val] ++
-              (wws'.drop 4).take (4 + 4 * C.mDedup + 2 * P.nComps)
-          decodeRuqOutWords P C hdrOut = some O ∧ RuqRatCert P C O) →
-      Q (ok, ()) m') :
+    (hPost : BpPost Q poolPtr certPtr workPtr pws cws wLen R) :
     wp Γ Q X (bpPass3ClampSub workPtr ctx.nRawBV ctx.ncBV ctx.kcBV ctx.flagsBV ctx.nEffBV
       ctx.gammaBV ctx.unseenBV ctx.kMinBV ctx.ploOff ctx.phiOff ctx.scrOff eRef zLo) mem := by
-  have hPool := ctx.hPoolHdr; have hCert := ctx.hCertHdr
-  have hncM : ctx.ncBV.toNat ≤ 65536 := by rw [ctx.hncEq]; exact hPool.2.2.2.2.2.2.2.2.1
-  have hmM : ctx.mBV.toNat ≤ 4096 := by
-    rw [ctx.hmEq]; have := hCert.2.2.2.2.1; have := hPool.2.2.2.2.2.2.2.2.2.2.1
-    unfold ruqMaxPool at this; omega
+  have hncM : ctx.ncBV.toNat ≤ 65536 := ctx_nc_le ctx
+  have hmM : ctx.mBV.toNat ≤ 4096 := ctx_m_le ctx
   have hBig : 2 ^ 64 = 18446744073709551616 := by decide
   have hplo := ctx.hplo; have hphi := ctx.hphi; have hscr := ctx.hscr
   unfold ruqOutHdrWords at hplo hphi hscr
@@ -463,28 +565,29 @@ private theorem bp_pass3_clamp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       exact ⟨wM, hwML, hm, Nat.zero_le _, fun _ _ => rfl, fun _ _ => ⟨rfl, rfl⟩,
         fun _ h => by simp at h⟩
   · by_cases hcDone : ctx.ncBV.toNat ≤ c.toNat
-    · have hcEq : c.toNat = ctx.ncBV.toNat := by omega
+    · have hcEq : c.toNat = ctx.ncBV.toNat := Nat.le_antisymm hcLe hcDone
       sym =>
         fstep
         fstep
         ftactic =>
           exact bp_pass4_wp hIvLn hIvExp hAddLo hAddHi hSubLo hSubHi hMulLo hDivHi ctx hwCL hwTL
-            hmc (mk_bpPre4Inv ctx hwCL hPreEq hHdr hW hU (fun j => hClamped j (by omega))) hPost
-    · have hcLt : c.toNat < ctx.ncBV.toNat := by omega
-      have hploLt : c.toNat + ctx.ploOff.toNat < wC.length := by rw [hwCL]; omega
-      have hphiLt : c.toNat + ctx.phiOff.toNat < wC.length := by rw [hwCL]; omega
+            hmc (mk_bpPre4Inv ctx hwCL hPreEq hHdr hW hU
+              (fun j => hClamped j (by rw [hcEq]; exact j.isLt))) hPost
+    · have hcLt : c.toNat < ctx.ncBV.toNat := Nat.lt_of_not_le hcDone
+      have hploLt : c.toNat + ctx.ploOff.toNat < wC.length :=
+        Nat.add_comm _ _ ▸ hwCL ▸ ctx_plo_add_lt_scr ctx hcLt
+      have hphiLt : c.toNat + ctx.phiOff.toNat < wC.length :=
+        Nat.add_comm _ _ ▸ hwCL ▸ ctx_phi_add_lt_scr ctx hcLt
       have hcRaw := hPipRaw ⟨c.toNat, hcLt⟩
       have hcUn := hUnclamped ⟨c.toNat, hcLt⟩ (Nat.le_refl _)
       have hplEq : wC[c.toNat + ctx.ploOff.toNat]'hploLt =
-          wM.getD (ctx.ploOff.toNat + c.toNat) 0#64 := by
-        rw [bp_getElem_eq_getD_eq wC hploLt (j := ctx.ploOff.toNat + c.toNat) (by omega), hcUn.1]
+          wM.getD (ctx.ploOff.toNat + c.toNat) 0#64 :=
+        (bp_getElem_eq_getD_eq wC hploLt (Nat.add_comm _ _)).trans hcUn.1
       have hphEq : wC[c.toNat + ctx.phiOff.toNat]'hphiLt =
-          wM.getD (ctx.phiOff.toNat + c.toNat) 0#64 := by
-        rw [bp_getElem_eq_getD_eq wC hphiLt (j := ctx.phiOff.toNat + c.toNat) (by omega), hcUn.2]
-      have hplF : f64IsFinite (wC[c.toNat + ctx.ploOff.toNat]'hploLt) = true := by
-        rw [hplEq]; exact hcRaw.1
-      have hphF : f64IsFinite (wC[c.toNat + ctx.phiOff.toNat]'hphiLt) = true := by
-        rw [hphEq]; exact hcRaw.2.1
+          wM.getD (ctx.phiOff.toNat + c.toNat) 0#64 :=
+        (bp_getElem_eq_getD_eq wC hphiLt (Nat.add_comm _ _)).trans hcUn.2
+      have hplF : f64IsFinite (wC[c.toNat + ctx.ploOff.toNat]'hploLt) = true := hplEq ▸ hcRaw.1
+      have hphF : f64IsFinite (wC[c.toNat + ctx.phiOff.toNat]'hphiLt) = true := hphEq ▸ hcRaw.2.1
       have hSumLoNN : 0 ≤ finSum (fun m : Fin ctx.mBV.toNat =>
           if c.toNat ∈ dcs m then f64ValRat (wM.getD (ctx.wloOff.toNat + m.val) 0#64) else 0) := by
         rw [← partSumQ_eq_finSum]
@@ -506,13 +609,12 @@ private theorem bp_pass3_clamp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           · intro Js1 hJs1
             sym =>
               fsteps_nogrp
-              · tactic => exact hJs1 _ mc ⟨rfl, f64IsFinite_zero_c,
-                  by change 0 ≤ f64ValRat 0#64; rw [f64ValRat_zero]; exact Rat.le_refl,
+              · tactic => exact hJs1 _ mc ⟨rfl, f64IsFinite_zero_c, f64ValRat_zero_nonneg,
                   by change f64ValRat 0#64 ≤ _; rw [f64ValRat_zero]; exact hSumLoNN⟩
               · tactic =>
                   have hge := fcmpLeaf_lt_false_ge hplF f64IsFinite_zero_c (by assumption)
                   rw [f64ValRat_zero] at hge
-                  exact hJs1 _ mc ⟨rfl, hplF, hge, by rw [hplEq]; exact hcRaw.2.2.1⟩
+                  exact hJs1 _ mc ⟨rfl, hplF, hge, hplEq ▸ hcRaw.2.2.1⟩
           rintro ⟨pl1, ⟨⟩⟩ m' ⟨hm', hpl1F, hpl10, hpl1Le⟩; subst m'
           sym =>
             fsteps_nogrp
@@ -529,11 +631,9 @@ private theorem bp_pass3_clamp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       have hgt1 : 1 < f64ValRat pl1 := by
                         have h := (fcmpLeaf_eq_rat_gt hpl1F f64IsFinite_one_c).mp (by assumption)
                         rwa [f64ValRat_one] at h
-                      exact hJs2 _ mc ⟨rfl, f64IsFinite_one_c,
-                        by change 0 ≤ f64ValRat 0x3FF0000000000000#64; rw [f64ValRat_one]; grind,
-                        by change f64ValRat 0x3FF0000000000000#64 ≤ 1; rw [f64ValRat_one]
-                           exact Rat.le_refl,
-                        by change f64ValRat 0x3FF0000000000000#64 ≤ _; rw [f64ValRat_one]; grind⟩
+                      exact hJs2 _ mc ⟨rfl, f64IsFinite_one_c, f64ValRat_one_nonneg,
+                        f64ValRat_one_le_one,
+                        f64ValRat_one.symm ▸ Rat.le_trans (Rat.le_of_lt hgt1) hpl1Le⟩
                   · tactic =>
                       have hle1 : f64ValRat pl1 ≤ 1 := by
                         have h := fcmpLeaf_gt_false_le hpl1F f64IsFinite_one_c (by assumption)
@@ -557,14 +657,12 @@ private theorem bp_pass3_clamp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             have h :=
                               (fcmpLeaf_eq_rat_lt hphF f64IsFinite_zero_c).mp (by assumption)
                             rw [f64ValRat_zero, hphEq] at h; exact h
-                          exact hJs3 _ mc ⟨rfl, f64IsFinite_zero_c,
-                            by change 0 ≤ f64ValRat 0#64; rw [f64ValRat_zero]; exact Rat.le_refl,
-                            by change _ ≤ f64ValRat 0#64; rw [f64ValRat_zero]
-                               have := hcRaw.2.2.2; grind⟩
+                          exact hJs3 _ mc ⟨rfl, f64IsFinite_zero_c, f64ValRat_zero_nonneg,
+                            f64ValRat_zero.symm ▸ Rat.le_trans hcRaw.2.2.2 (Rat.le_of_lt hphLt0)⟩
                       · tactic =>
                           have hge := fcmpLeaf_lt_false_ge hphF f64IsFinite_zero_c (by assumption)
                           rw [f64ValRat_zero] at hge
-                          exact hJs3 _ mc ⟨rfl, hphF, hge, by rw [hphEq]; exact hcRaw.2.2.2⟩
+                          exact hJs3 _ mc ⟨rfl, hphF, hge, hphEq ▸ hcRaw.2.2.2⟩
                   rintro ⟨ph1, ⟨⟩⟩ m' ⟨hm', hph1F, hph10, hph1Ge⟩; subst m'
                   sym =>
                     fsteps_nogrp
@@ -580,11 +678,7 @@ private theorem bp_pass3_clamp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         sym =>
                           fsteps_nogrp
                           · tactic => exact hJs4 _ mc ⟨rfl, f64IsFinite_one_c,
-                              by
-                                change 0 ≤ f64ValRat 0x3FF0000000000000#64
-                                rw [f64ValRat_one]; grind,
-                              by change f64ValRat 0x3FF0000000000000#64 ≤ 1; rw [f64ValRat_one]
-                                 exact Rat.le_refl, Or.inl f64ValRat_one⟩
+                              f64ValRat_one_nonneg, f64ValRat_one_le_one, Or.inl f64ValRat_one⟩
                           · tactic =>
                               have hle1 : f64ValRat ph1 ≤ 1 := by
                                 have h := fcmpLeaf_gt_false_le hph1F f64IsFinite_one_c
@@ -595,26 +689,29 @@ private theorem bp_pass3_clamp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       refine bp_pass3_clamp_store_wp ctx hwCL hcLt hmc
                         fun w2 m2 hw2Eq hw2L hm2 => ?_
                       dsimp only at hw2Eq
-                      have hc1N := bp_bv_add1_toNat (a := c) (by omega)
-                      refine ih (c + (1 : BitVec 64), ()) m2 (by dsimp only; rw [hc1N]; omega) ?_
+                      have hc1N := bp_bv_add1_toNat (a := c) (add1_lt64_of_le hcLt hncM)
+                      have hsep := Nat.le_of_eq (ctx_plo_phi_eq ctx)
+                      refine ih (c + (1 : BitVec 64), ()) m2
+                        (by dsimp only; rw [hc1N]
+                            exact Nat.sub_lt_sub_left hcLt (Nat.lt_succ_self _)) ?_
                       dsimp only
-                      refine ⟨w2, hw2L, hm2, by rw [hc1N]; omega, fun idx hidx => ?_,
+                      refine ⟨w2, hw2L, hm2, hc1N ▸ hcLt, fun idx hidx => ?_,
                         fun j hj => ?_, fun j hj => ?_⟩
-                      · rw [hw2Eq, bp_getD_set_ne _ _ (by omega), bp_getD_set_ne _ _ (by omega)]
+                      · rw [hw2Eq, getD_set2_lt (Nat.le_of_lt (ctx_plo_lt_phi ctx)) hidx]
                         exact hPreEq idx hidx
-                      · rw [hc1N] at hj; have := j.isLt
-                        rw [hw2Eq, bp_getD_set_ne _ _ (by omega), bp_getD_set_ne _ _ (by omega),
-                          bp_getD_set_ne _ _ (by omega), bp_getD_set_ne _ _ (by omega)]
-                        exact hUnclamped j (by omega)
-                      · rw [hc1N] at hj; have := j.isLt
+                      · rw [hc1N] at hj
+                        have hne : j.val ≠ c.toNat := Nat.ne_of_gt hj
+                        rw [hw2Eq, getD_set2_ne1 hsep j.isLt hne, getD_set2_ne2 hsep hcLt hne]
+                        exact hUnclamped j (Nat.le_of_succ_le hj)
+                      · rw [hc1N] at hj
                         by_cases hjc : j.val = c.toNat
-                        · rw [hjc, hw2Eq, bp_getD_set_ne _ _ (by omega),
-                            bp_getD_set_eq _ _ (by rw [hwCL]; omega),
-                            bp_getD_set_eq _ _ (by rw [List.length_set, hwCL]; omega)]
+                        · rw [hjc, hw2Eq,
+                            getD_set2_self1 (ctx_plo_lt_phi ctx)
+                              (hwCL ▸ ctx_plo_add_lt_scr ctx hcLt),
+                            getD_set2_self2 (hwCL ▸ ctx_phi_add_lt_scr ctx hcLt)]
                           exact ⟨hpl2F, hpl20, hpl21, hph2F, hph20, hph21, hpl2Le, hph2Ge⟩
-                        · rw [hw2Eq, bp_getD_set_ne _ _ (by omega), bp_getD_set_ne _ _ (by omega),
-                            bp_getD_set_ne _ _ (by omega), bp_getD_set_ne _ _ (by omega)]
-                          exact hClamped j (by omega)
+                        · rw [hw2Eq, getD_set2_ne1 hsep j.isLt hjc, getD_set2_ne2 hsep hcLt hjc]
+                          exact hClamped j (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hj) hjc)
 
 /-! ## 3. Pass 3b: Accumulate `pip_lo[cid], pip_hi[cid]` (`bpPass3AccSub`) -/
 
@@ -633,54 +730,27 @@ private theorem bp_pass3_acc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       cell64 (workPtr + (ctx.scrOff + 2#64) * 8#64) s2 ⋆
       cell64 (workPtr + (ctx.scrOff + 3#64) * 8#64) s3 ⋆
       array64 (workPtr + (ctx.scrOff + 4#64) * 8#64) wTail ⋆ R) mem)
-    (hHdr : wM.getD 4 0#64 = eRef ∧ wM.getD 5 0#64 = zLo ∧ wM.getD 6 0#64 = zHi ∧
-      f64IsFinite eRef = true ∧ f64IsFinite zLo = true ∧ f64IsFinite zHi = true ∧
-      0 < f64ValRat zLo ∧ f64ValRat zLo ≤ f64ValRat zHi ∧ EbicValid pws cws wM)
-    (hW : ∀ m < ctx.mBV.toNat,
-      let wl := wM.getD (ctx.wloOff.toNat + m) 0#64
-      let wh := wM.getD (ctx.whiOff.toNat + m) 0#64
-      f64IsFinite wl = true ∧ 0 ≤ f64ValRat wl ∧ f64ValRat wl ≤ 1 ∧
-      f64IsFinite wh = true ∧ 0 ≤ f64ValRat wh ∧ f64ValRat wh ≤ 1)
-    (hU : ∃ uLo uHi : Fin ctx.mBV.toNat → Rat,
-      (∀ m : Fin ctx.mBV.toNat,
-        ExpNegBracket
-          ((1 / 2) * (f64ValRat (wM.getD (ruqOutHdrWords + m.val) 0#64) - f64ValRat eRef))
-          ((1 / 2) * (f64ValRat (wM.getD (ctx.ehiOff.toNat + m.val) 0#64) - f64ValRat eRef))
-          (uLo m) (uHi m)) ∧
-      f64ValRat zLo ≤ finSum uLo ∧ finSum uHi ≤ f64ValRat zHi ∧
-      (∀ m : Fin ctx.mBV.toNat,
-        f64ValRat (wM.getD (ctx.wloOff.toNat + m.val) 0#64) ≤ uLo m / f64ValRat zHi ∧
-        (f64ValRat (wM.getD (ctx.whiOff.toNat + m.val) 0#64) = 1 ∨
-          uHi m / f64ValRat zLo ≤ f64ValRat (wM.getD (ctx.whiOff.toNat + m.val) 0#64))))
+    (hHdr : BpHdrInv pws cws wM eRef zLo zHi) (hW : BpWInv ctx wM)
+    (hU : BpUInv ctx wM eRef zLo zHi)
     (hZero : ∀ c < ctx.ncBV.toNat,
       wM.getD (ctx.ploOff.toNat + c) 0#64 = 0#64 ∧ wM.getD (ctx.phiOff.toNat + c) 0#64 = 0#64)
-    (hPost : ∀ (ok : Bool) (wws' : List (BitVec 64)) (m' : Mem 64),
-      wws'.length = wLen →
-      (array64 poolPtr pws ⋆ array64 certPtr cws ⋆ array64 workPtr wws' ⋆ R) m' →
-      (ok = true →
-        ∃ (P : RuqPoolSpec) (C : RuqCertSpec P) (O : RuqOutSpec P C),
-          decodeRuqPoolWords pws = some P ∧ decodeRuqCertWords P cws = some C ∧
-          let hdrOut : List (BitVec 64) :=
-            [1#64, 0#64, BitVec.ofNat 64 C.mDedup, BitVec.ofNat 64 C.bestIdx.val] ++
-              (wws'.drop 4).take (4 + 4 * C.mDedup + 2 * P.nComps)
-          decodeRuqOutWords P C hdrOut = some O ∧ RuqRatCert P C O) →
-      Q (ok, ()) m') :
+    (hPost : BpPost Q poolPtr certPtr workPtr pws cws wLen R) :
     wp Γ Q X (bpPass3AccSub certPtr workPtr ctx.nRawBV ctx.ncBV ctx.kcBV ctx.flagsBV ctx.nEffBV
       ctx.gammaBV ctx.unseenBV ctx.kMinBV ctx.mBV ctx.dkOff ctx.dcsetOff ctx.wloOff ctx.whiOff
       ctx.ploOff ctx.phiOff ctx.scrOff eRef zLo) mem := by
-  have hPool := ctx.hPoolHdr; have hCert := ctx.hCertHdr; have hDed := ctx.hDedup
-  have hncM : ctx.ncBV.toNat ≤ 65536 := by rw [ctx.hncEq]; exact hPool.2.2.2.2.2.2.2.2.1
-  have hnpM : ctx.npBV.toNat ≤ 4096 := by rw [ctx.hnpEq]; exact hPool.2.2.2.2.2.2.2.2.2.2.1
-  have hkcM : ctx.kcBV.toNat ≤ 63 := by rw [ctx.hkcEq]; exact hPool.2.2.2.2.2.2.2.2.2.2.2.1
-  have hmNP : ctx.mBV.toNat ≤ ctx.npBV.toNat := by rw [ctx.hmEq, ctx.hnpEq]; exact hCert.2.2.2.2.1
+  have hncM : ctx.ncBV.toNat ≤ 65536 := ctx_nc_le ctx
+  have hnpM : ctx.npBV.toNat ≤ 4096 := ctx.hnpEq ▸ ctx.hPoolHdr.2.2.2.2.2.2.2.2.2.2.1
+  have hkcM : ctx.kcBV.toNat ≤ 63 := ctx.hkcEq ▸ ctx.hPoolHdr.2.2.2.2.2.2.2.2.2.2.2.1
+  have hmM : ctx.mBV.toNat ≤ 4096 := ctx_m_le ctx
   have hBig : 2 ^ 64 = 18446744073709551616 := by decide
   have hwlo := ctx.hwlo; have hwhi := ctx.hwhi; have hplo := ctx.hplo
   have hphi := ctx.hphi; have hscr := ctx.hscr; have hdk := ctx.hdk; have hdcset := ctx.hdcset
   have hcLen : cws.length =
       ruqCertHdrWords + ctx.npBV.toNat + ctx.mBV.toNat * (3 + ctx.kcBV.toNat) := by
-    have h := hCert.2.2.2.2.2.2.2.2.2.2.2
-    unfold ruqCertBytesSize at h; rw [← ctx.hnpEq, ← ctx.hmEq, ← ctx.hkcEq] at h; omega
-  have hScrBig : ctx.scrOff.toNat + 4 < 2 ^ 60 := by unfold ruqOutHdrWords at hscr; omega
+    have h := ctx.hCertHdr.2.2.2.2.2.2.2.2.2.2.2
+    unfold ruqCertBytesSize at h; rw [← ctx.hnpEq, ← ctx.hmEq, ← ctx.hkcEq] at h
+    exact Nat.eq_of_mul_eq_mul_right (by decide : 0 < 8) h
+  have hScrBig : ctx.scrOff.toNat + 4 < 2 ^ 60 := ctx_scr_lt_pow60 ctx
   have hwFit := ctx.hwFit
   have hFail : ∀ (wC : List (BitVec 64)) (m' : Mem 64), wC.length = ctx.scrOff.toNat →
       (array64 poolPtr pws ⋆ array64 certPtr cws ⋆ array64 workPtr wC ⋆
@@ -692,8 +762,9 @@ private theorem bp_pass3_acc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     fun wC m' hwl hm' => by
       have hj := bp_array64_join_scr4 workPtr ctx.scrOff wC wTail s0 s1 s2 s3 hwl hScrBig
       exact hPost false (wC ++ [s0, s1, s2, s3] ++ wTail) m'
-        (by simp only [List.length_append, List.length_cons, List.length_nil, hwl, hwTL]; omega)
-        (by rw [← hj]; exact sep_cast hm' (by fperm)) (fun h => Bool.noConfusion h)
+        (by simp only [List.length_append, List.length_cons, List.length_nil, hwl]
+            exact scr4_len_eq hwFit hwTL)
+        (by rw [← hj]; exact fperm% hm') (fun h => Bool.noConfusion h)
   let dcs (m : Nat) : List Nat :=
     (List.range (cws.getD (ctx.dkOff.toNat + m) 0#64).toNat).map fun t =>
       (cws.getD (ctx.dcsetOff.toNat + m * ctx.kcBV.toNat + t) 0#64).toNat
@@ -731,49 +802,11 @@ private theorem bp_pass3_acc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       rw [show (0 : BitVec 64).toNat = 0 from rfl, partSumQ_zero, partSumQ_zero, f64ValRat_zero]
       exact ⟨f64IsFinite_zero_c, f64IsFinite_zero_c, Rat.le_refl, Rat.le_refl⟩
   · by_cases hmDone : ctx.mBV.toNat ≤ m.toNat
-    · have hmEq : m.toNat = ctx.mBV.toNat := by omega
+    · have hmEq : m.toNat = ctx.mBV.toNat := Nat.le_antisymm hmLe hmDone
       sym =>
         fsteps_nogrp
         ftactic =>
-          have hbestLt : (cws.getD 3 0#64).toNat < (cws.getD 2 0#64).toNat := hCert.2.2.2.2.2.1
-          have hHdrA : wA.getD 4 0#64 = eRef ∧ wA.getD 5 0#64 = zLo ∧ wA.getD 6 0#64 = zHi ∧
-              f64IsFinite eRef = true ∧ f64IsFinite zLo = true ∧ f64IsFinite zHi = true ∧
-              0 < f64ValRat zLo ∧ f64ValRat zLo ≤ f64ValRat zHi ∧ EbicValid pws cws wA :=
-            ⟨by rw [hPreA 4 (by omega)]; exact hHdr.1,
-             by rw [hPreA 5 (by omega)]; exact hHdr.2.1,
-             by rw [hPreA 6 (by omega)]; exact hHdr.2.2.1,
-             hHdr.2.2.2.1, hHdr.2.2.2.2.1, hHdr.2.2.2.2.2.1, hHdr.2.2.2.2.2.2.1,
-             hHdr.2.2.2.2.2.2.2.1,
-             ebicValid_of_prefix_eq hHdr.2.2.2.2.2.2.2.2 (hPreA 4 (by omega))
-               (fun k hk => hPreA _ (by
-                 have := congrArg BitVec.toNat ctx.hmEq; unfold ruqOutHdrWords; omega))
-               (fun k hk => hPreA _ (by
-                 have := congrArg BitVec.toNat ctx.hmEq; unfold ruqOutHdrWords; omega))
-               hbestLt⟩
-          have hWA : ∀ k < ctx.mBV.toNat,
-              let wl := wA.getD (ctx.wloOff.toNat + k) 0#64
-              let wh := wA.getD (ctx.whiOff.toNat + k) 0#64
-              f64IsFinite wl = true ∧ 0 ≤ f64ValRat wl ∧ f64ValRat wl ≤ 1 ∧
-              f64IsFinite wh = true ∧ 0 ≤ f64ValRat wh ∧ f64ValRat wh ≤ 1 := fun k hk => by
-            rw [hPreA _ (by omega), hPreA _ (by omega)]; exact hW k hk
-          have hUA : ∃ uLo uHi : Fin ctx.mBV.toNat → Rat,
-              (∀ k : Fin ctx.mBV.toNat,
-                ExpNegBracket
-                  ((1 / 2) * (f64ValRat (wA.getD (ruqOutHdrWords + k.val) 0#64) - f64ValRat eRef))
-                  ((1 / 2) * (f64ValRat (wA.getD (ctx.ehiOff.toNat + k.val) 0#64) - f64ValRat eRef))
-                  (uLo k) (uHi k)) ∧
-              f64ValRat zLo ≤ finSum uLo ∧ finSum uHi ≤ f64ValRat zHi ∧
-              (∀ k : Fin ctx.mBV.toNat,
-                f64ValRat (wA.getD (ctx.wloOff.toNat + k.val) 0#64) ≤ uLo k / f64ValRat zHi ∧
-                (f64ValRat (wA.getD (ctx.whiOff.toNat + k.val) 0#64) = 1 ∨
-                  uHi k / f64ValRat zLo ≤
-                    f64ValRat (wA.getD (ctx.whiOff.toNat + k.val) 0#64))) := by
-            obtain ⟨uLo, uHi, h1, h2, h3, h4⟩ := hU
-            refine ⟨uLo, uHi, fun k => ?_, h2, h3, fun k => ?_⟩
-            · rw [hPreA _ (by unfold ruqOutHdrWords; omega),
-                hPreA _ (by have := ctx.hehi; unfold ruqOutHdrWords at this; omega)]
-              exact h1 k
-            · rw [hPreA _ (by omega), hPreA _ (by omega)]; exact h4 k
+          obtain ⟨hHdrA, hWA, hUA⟩ := transfer_pre_plo ctx hPreA hHdr hW hU
           refine bp_pass3_clamp_wp hIvLn hIvExp hAddLo hAddHi hSubLo hSubHi hMulLo hDivHi ctx
             hwAL hwTL hmm hHdrA hWA hUA (fun c => ?_) hPost
           have ha := hAccA c.val c.isLt
@@ -784,64 +817,56 @@ private theorem bp_pass3_acc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 else 0) := by
             rw [← partSumQ_eq_finSum]
             refine partSumQ_congr ctx.mBV.toNat fun j hj => ?_
-            simp only [hj, ↓reduceDIte, hPreA (ctx.wloOff.toNat + j) (by omega)]
+            simp only [hj, ↓reduceDIte, hPreA _ (ctx_wlo_lt_plo ctx hj)]
           have hEqHi : sumHi c.val ctx.mBV.toNat =
               finSum (fun k : Fin ctx.mBV.toNat =>
                 if c.val ∈ dcs k.val then f64ValRat (wA.getD (ctx.whiOff.toNat + k.val) 0#64)
                 else 0) := by
             rw [← partSumQ_eq_finSum]
             refine partSumQ_congr ctx.mBV.toNat fun j hj => ?_
-            simp only [hj, ↓reduceDIte, hPreA (ctx.whiOff.toNat + j) (by omega)]
+            simp only [hj, ↓reduceDIte, hPreA _ (ctx_whi_lt_plo ctx hj)]
           rw [hEqLo, hEqHi] at ha
           exact ha
-    · have hmLt : m.toNat < ctx.mBV.toNat := by omega
-      have hwloLt : m.toNat + ctx.wloOff.toNat < wA.length := by rw [hwAL]; omega
-      have hwhiLt : m.toNat + ctx.whiOff.toNat < wA.length := by rw [hwAL]; omega
+    · have hmLt : m.toNat < ctx.mBV.toNat := Nat.lt_of_not_le hmDone
+      have hPloLtScr : ctx.ploOff.toNat < ctx.scrOff.toNat :=
+        Nat.lt_trans (ctx_plo_lt_phi ctx)
+          (ctx_phi_scr_eq ctx ▸ Nat.lt_add_of_pos_right (ctx_nc_pos ctx))
+      have hwloLt : m.toNat + ctx.wloOff.toNat < wA.length := by
+        rw [Nat.add_comm, hwAL]; exact Nat.lt_trans (ctx_wlo_lt_plo ctx hmLt) hPloLtScr
+      have hwhiLt : m.toNat + ctx.whiOff.toNat < wA.length := by
+        rw [Nat.add_comm, hwAL]; exact Nat.lt_trans (ctx_whi_lt_plo ctx hmLt) hPloLtScr
       have hdkLt : m.toNat + ctx.dkOff.toNat < cws.length := by
-        have := Nat.mul_le_mul_left ctx.mBV.toNat (show 3 ≤ 3 + ctx.kcBV.toNat by omega); omega
-      have hdedM := hDed.2.1 m.toNat (by rw [← ctx.hmEq]; exact hmLt)
+        rw [Nat.add_comm, hdk, hcLen, Nat.add_assoc]
+        refine Nat.add_lt_add_left
+          (Nat.lt_of_lt_of_le ?_ (Nat.mul_le_mul_left _ (Nat.le_add_right 3 _))) _
+        rw [Nat.mul_comm ctx.mBV.toNat 3, Nat.succ_mul 2]
+        exact Nat.add_lt_add_left hmLt _
+      have hdedM := ctx.hDedup.2.1 m.toNat (ctx.hmEq ▸ hmLt)
       let wl := wA[m.toNat + ctx.wloOff.toNat]'hwloLt
       let wh := wA[m.toNat + ctx.whiOff.toNat]'hwhiLt
       let km := cws[m.toNat + ctx.dkOff.toNat]'hdkLt
-      have hwlD : wl = wM.getD (ctx.wloOff.toNat + m.toNat) 0#64 := by
-        dsimp only [wl]
-        rw [bp_getElem_eq_getD_eq wA hwloLt (j := ctx.wloOff.toNat + m.toNat) (by omega),
-          hPreA _ (by omega)]
-      have hwhD : wh = wM.getD (ctx.whiOff.toNat + m.toNat) 0#64 := by
-        dsimp only [wh]
-        rw [bp_getElem_eq_getD_eq wA hwhiLt (j := ctx.whiOff.toNat + m.toNat) (by omega),
-          hPreA _ (by omega)]
+      have hwlD : wl = wM.getD (ctx.wloOff.toNat + m.toNat) 0#64 :=
+        (bp_getElem_eq_getD_eq wA hwloLt (Nat.add_comm _ _)).trans
+          (hPreA _ (ctx_wlo_lt_plo ctx hmLt))
+      have hwhD : wh = wM.getD (ctx.whiOff.toNat + m.toNat) 0#64 :=
+        (bp_getElem_eq_getD_eq wA hwhiLt (Nat.add_comm _ _)).trans
+          (hPreA _ (ctx_whi_lt_plo ctx hmLt))
       have hkmD : km = cws.getD (ctx.dkOff.toNat + m.toNat) 0#64 :=
-        bp_getElem_eq_getD_eq cws hdkLt (j := ctx.dkOff.toNat + m.toNat) (by omega)
+        bp_getElem_eq_getD_eq cws hdkLt (Nat.add_comm _ _)
+      have hdkE : ruqCertHdrWords + (pws.getD 5 0#64).toNat + (cws.getD 2 0#64).toNat +
+          (cws.getD 2 0#64).toNat + m.toNat = ctx.dkOff.toNat + m.toNat := by
+        rw [ctx.hdk, ctx.hnpEq, ctx.hmEq, add_mul2]
+      have hdcE : ∀ t, ruqCertHdrWords + (pws.getD 5 0#64).toNat + (cws.getD 2 0#64).toNat +
+          (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
+          m.toNat * (pws.getD 6 0#64).toNat + t =
+          ctx.dcsetOff.toNat + m.toNat * ctx.kcBV.toNat + t := fun t => by
+        rw [ctx.hdcset, ctx.hnpEq, ctx.hmEq, ctx.hkcEq, add_mul3]
       have hkmLe : km.toNat ≤ ctx.kcBV.toNat := by
-        rw [hkmD, ctx.hkcEq]
-        have h := hdedM.2.2.1
-        simpa only [show ctx.dkOff.toNat + m.toNat =
-          ruqCertHdrWords + (pws.getD 5 0#64).toNat + (cws.getD 2 0#64).toNat +
-            (cws.getD 2 0#64).toNat + m.toNat by
-          rw [hdk, ctx.hnpEq, ctx.hmEq]; unfold ruqCertHdrWords; omega] using h
+        rw [hkmD, ctx.hkcEq, ← hdkE]; exact hdedM.2.2.1
       have hsortM : StrictlySorted (dcs m.toNat) := by
-        have h := hdedM.2.2.2.1
-        have hdkE : ruqCertHdrWords + (pws.getD 5 0#64).toNat + (cws.getD 2 0#64).toNat +
-            (cws.getD 2 0#64).toNat + m.toNat = ctx.dkOff.toNat + m.toNat := by
-          rw [hdk, ctx.hnpEq, ctx.hmEq]; unfold ruqCertHdrWords; omega
-        have hdcE : ∀ t, ruqCertHdrWords + (pws.getD 5 0#64).toNat + (cws.getD 2 0#64).toNat +
-            (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-            m.toNat * (pws.getD 6 0#64).toNat + t =
-            ctx.dcsetOff.toNat + m.toNat * ctx.kcBV.toNat + t := fun t => by
-          rw [hdcset, ctx.hnpEq, ctx.hmEq, ctx.hkcEq]; unfold ruqCertHdrWords; omega
-        simpa only [dcs, hdkE, hdcE] using h
+        simpa only [dcs, hdkE, hdcE] using hdedM.2.2.2.1
       have hbndM : ∀ c ∈ dcs m.toNat, c < ctx.ncBV.toNat := by
-        have h := hdedM.2.2.2.2
-        have hdkE : ruqCertHdrWords + (pws.getD 5 0#64).toNat + (cws.getD 2 0#64).toNat +
-            (cws.getD 2 0#64).toNat + m.toNat = ctx.dkOff.toNat + m.toNat := by
-          rw [hdk, ctx.hnpEq, ctx.hmEq]; unfold ruqCertHdrWords; omega
-        have hdcE : ∀ t, ruqCertHdrWords + (pws.getD 5 0#64).toNat + (cws.getD 2 0#64).toNat +
-            (cws.getD 2 0#64).toNat + (cws.getD 2 0#64).toNat +
-            m.toNat * (pws.getD 6 0#64).toNat + t =
-            ctx.dcsetOff.toNat + m.toNat * ctx.kcBV.toNat + t := fun t => by
-          rw [hdcset, ctx.hnpEq, ctx.hmEq, ctx.hkcEq]; unfold ruqCertHdrWords; omega
-        rw [ctx.hncEq]; simpa only [dcs, hdkE, hdcE] using h
+        rw [ctx.hncEq]; simpa only [dcs, hdkE, hdcE] using hdedM.2.2.2.2
       have hMulMBd : m.toNat * ctx.kcBV.toNat ≤ ctx.mBV.toNat * ctx.kcBV.toNat :=
         Nat.mul_le_mul_right _ (Nat.le_of_lt hmLt)
       sym =>
@@ -879,13 +904,14 @@ private theorem bp_pass3_acc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 rintro ⟨u, hu, _⟩; simp at hu
               simp only [hno, ↓reduceIte, Rat.add_zero]; exact ha
           · by_cases htDone : km.toNat ≤ t.toNat
-            · have htEq : t.toNat = km.toNat := by omega
+            · have htEq : t.toNat = km.toNat := Nat.le_antisymm htLe htDone
+              have hm1N := bp_bv_add1_toNat (a := m)
+                (add1_lt64_of_le hmLt (Nat.le_trans hmM (by decide)))
               sym =>
                 fsteps
-                · tactic => rw [bp_bv_add1_toNat (by omega)]; omega
+                · tactic => rw [hm1N]; exact Nat.sub_lt_sub_left hmLt (Nat.lt_succ_self _)
                 · tactic =>
-                    have hm1N := bp_bv_add1_toNat (a := m) (by omega)
-                    refine ⟨wT, hwTL', hmt, by rw [hm1N]; omega, hPreT, fun c hc => ?_⟩
+                    refine ⟨wT, hwTL', hmt, hm1N ▸ hmLt, hPreT, fun c hc => ?_⟩
                     have ha := hAccT c hc
                     have hhitIff :
                         (∃ u < t.toNat, (cws.getD (ctx.dcsetOff.toNat + m.toNat * ctx.kcBV.toNat +
@@ -901,19 +927,25 @@ private theorem bp_pass3_acc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                           m.toNat * ctx.kcBV.toNat + u) 0#64).toNat = c := fun h =>
                         hmem (hhitIff.mp h)
                       simp only [hh, hmem, ↓reduceIte, Rat.add_zero] at ha ⊢; exact ha
-            · have htLt : t.toNat < km.toNat := by omega
+            · have htLt : t.toNat < km.toNat := Nat.lt_of_not_le htDone
+              have hdcOrd : t.toNat + ctx.dcsetOff.toNat + m.toNat * ctx.kcBV.toNat =
+                  ctx.dcsetOff.toNat + m.toNat * ctx.kcBV.toNat + t.toNat := by
+                rw [Nat.add_comm t.toNat, Nat.add_right_comm]
               have hdcLt : t.toNat + ctx.dcsetOff.toNat + m.toNat * ctx.kcBV.toNat <
                   cws.length := by
                 have h1 : m.toNat * ctx.kcBV.toNat + t.toNat < ctx.mBV.toNat * ctx.kcBV.toNat := by
                   have hmul : (m.toNat + 1) * ctx.kcBV.toNat ≤ ctx.mBV.toNat * ctx.kcBV.toNat :=
-                    Nat.mul_le_mul_right _ (by omega)
-                  rw [Nat.add_mul, Nat.one_mul] at hmul; omega
-                rw [Nat.mul_add] at hcLen; omega
+                    Nat.mul_le_mul_right _ hmLt
+                  rw [Nat.add_mul, Nat.one_mul] at hmul
+                  exact Nat.lt_of_lt_of_le
+                    (Nat.add_lt_add_left (Nat.lt_of_lt_of_le htLt hkmLe) _) hmul
+                rw [hdcOrd, hdcset, hcLen, Nat.mul_add, Nat.mul_comm ctx.mBV.toNat 3,
+                  Nat.add_assoc (8 + ctx.npBV.toNat + 3 * ctx.mBV.toNat),
+                  Nat.add_assoc (8 + ctx.npBV.toNat)]
+                exact Nat.add_lt_add_left (Nat.add_lt_add_left h1 _) _
               let cid := cws[t.toNat + ctx.dcsetOff.toNat + m.toNat * ctx.kcBV.toNat]'hdcLt
               have hcidD : cid = cws.getD (ctx.dcsetOff.toNat + m.toNat * ctx.kcBV.toNat +
-                  t.toNat) 0#64 :=
-                bp_getElem_eq_getD_eq cws hdcLt
-                  (j := ctx.dcsetOff.toNat + m.toNat * ctx.kcBV.toNat + t.toNat) (by omega)
+                  t.toNat) 0#64 := bp_getElem_eq_getD_eq cws hdcLt hdcOrd
               have hcidMem : cid.toNat ∈ dcs m.toNat := by
                 dsimp only [dcs]; rw [← hkmD, List.mem_map]
                 exact ⟨t.toNat, List.mem_range.mpr htLt, by rw [← hcidD]⟩
@@ -924,17 +956,18 @@ private theorem bp_pass3_acc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 rintro ⟨u, hu, heq⟩
                 have hdLen : (dcs m.toNat).length = km.toNat := by
                   dsimp only [dcs]; rw [List.length_map, List.length_range, ← hkmD]
-                have hne := strictlySorted_ne_of_lt hsortM hu (by rw [hdLen]; exact htLt)
+                have hne := strictlySorted_ne_of_lt hsortM hu (hdLen.symm ▸ htLt)
                 dsimp only [dcs] at hne
                 simp only [List.getElem_map, List.getElem_range] at hne
                 have hne2 :
                     (cws.getD (ctx.dcsetOff.toNat + m.toNat * ctx.kcBV.toNat + u) 0#64).toNat ≠
                     (cws.getD (ctx.dcsetOff.toNat + m.toNat * ctx.kcBV.toNat +
-                      t.toNat) 0#64).toNat :=
-                  hne
+                      t.toNat) 0#64).toNat := hne
                 rw [← hcidD] at hne2; exact hne2 heq
-              have hploCidLt : ctx.ploOff.toNat + cid.toNat < wT.length := by rw [hwTL']; omega
-              have hphiCidLt : ctx.phiOff.toNat + cid.toNat < wT.length := by rw [hwTL']; omega
+              have hploCidLt : ctx.ploOff.toNat + cid.toNat < wT.length :=
+                hwTL' ▸ ctx_plo_add_lt_scr ctx hcidLt
+              have hphiCidLt : ctx.phiOff.toNat + cid.toNat < wT.length :=
+                hwTL' ▸ ctx_phi_add_lt_scr ctx hcidLt
               sym =>
                 fsteps_nogrp
                 fcall hAddLo; rename_i plNew hplNew; fsteps_nogrp
@@ -951,9 +984,9 @@ private theorem bp_pass3_acc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     rw [bp_getElem_eq_getD_eq wT _ (j := ctx.phiOff.toNat + cid.toNat)
                       (by dsimp only [cid])] at haddH
                     have hPloAdd : (ctx.ploOff + cid).toNat = ctx.ploOff.toNat + cid.toNat :=
-                      bp_bv_add_toNat_small (by omega)
+                      bp_bv_add_toNat_small (ctx_lt64_of_lt_scr ctx (ctx_plo_add_lt_scr ctx hcidLt))
                     have hPhiAdd : (ctx.phiOff + cid).toNat = ctx.phiOff.toNat + cid.toNat :=
-                      bp_bv_add_toNat_small (by omega)
+                      bp_bv_add_toNat_small (ctx_lt64_of_lt_scr ctx (ctx_phi_add_lt_scr ctx hcidLt))
                     refine wp_join_let _ _ (fun (_ : Tup Val []) m1 =>
                       ∃ w1 : List (BitVec 64), w1 = wT.set (ctx.ploOff.toNat + cid.toNat) plNew ∧
                       w1.length = ctx.scrOff.toNat ∧
@@ -964,14 +997,12 @@ private theorem bp_pass3_acc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         cell64 (workPtr + (ctx.scrOff + 3#64) * 8#64) s3 ⋆
                         array64 (workPtr + (ctx.scrOff + 4#64) * 8#64) wTail ⋆ R) m1) ?_ ?_
                     · intro JsW1 hJsW1
-                      have hLt1 : (ctx.ploOff + cid).toNat < wT.length := by
-                        rw [hPloAdd, hwTL']; omega
+                      have hLt1 : (ctx.ploOff + cid).toNat < wT.length := hPloAdd.symm ▸ hploCidLt
                       sym =>
                         fsteps
                         tactic =>
                           refine hJsW1 () _ ⟨_, rfl, by rw [List.length_set, hwTL'], ?_⟩
-                          rw [show ctx.ploOff.toNat + cid.toNat = cid.toNat + ctx.ploOff.toNat
-                            by omega]
+                          rw [Nat.add_comm ctx.ploOff.toNat cid.toNat]
                           framecalc
                     rintro ⟨⟩ m1 ⟨w1, hw1Eq, hw1L, hm1⟩
                     clear hmt
@@ -985,8 +1016,8 @@ private theorem bp_pass3_acc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         cell64 (workPtr + (ctx.scrOff + 3#64) * 8#64) s3 ⋆
                         array64 (workPtr + (ctx.scrOff + 4#64) * 8#64) wTail ⋆ R) m2) ?_ ?_
                     · intro JsW2 hJsW2
-                      have hLt2 : (ctx.phiOff + cid).toNat < w1.length := by
-                        rw [hPhiAdd, hw1L]; omega
+                      have hLt2 : (ctx.phiOff + cid).toNat < w1.length :=
+                        hPhiAdd.symm ▸ hw1L ▸ ctx_phi_add_lt_scr ctx hcidLt
                       sym =>
                         fsteps
                         ftactic =>
@@ -1003,33 +1034,33 @@ private theorem bp_pass3_acc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                 from hPhiAdd.symm]
                               framecalc
                     rintro ⟨⟩ m2 ⟨w2, hw2Eq, hw2L, hm2⟩
+                    have ht1N := bp_bv_add1_toNat (a := t)
+                      (add1_lt64_of_le (Nat.lt_of_lt_of_le htLt hkmLe)
+                        (Nat.le_trans hkcM (by decide)))
+                    have hsep := Nat.le_of_eq (ctx_plo_phi_eq ctx)
                     sym =>
                       fsteps
-                      · tactic => rw [bp_bv_add1_toNat (by omega)]; omega
+                      · tactic => rw [ht1N]; exact Nat.sub_lt_sub_left htLt (Nat.lt_succ_self _)
                       · tactic =>
-                          have ht1N := bp_bv_add1_toNat (a := t) (by omega)
-                          refine ⟨w2, hw2L, hm2, by rw [ht1N]; omega, fun idx hidx => ?_,
-                            fun c hc => ?_⟩
-                          · rw [hw2Eq, bp_getD_set_ne _ _ (by omega), hw1Eq,
-                              bp_getD_set_ne _ _ (by omega)]
+                          refine ⟨w2, hw2L, hm2, ht1N ▸ htLt, fun idx hidx => ?_, fun c hc => ?_⟩
+                          · rw [hw2Eq, hw1Eq, getD_set2_lt (Nat.le_of_lt (ctx_plo_lt_phi ctx)) hidx]
                             exact hPreT idx hidx
                           · rw [ht1N]
                             by_cases hcc : c = cid.toNat
                             · subst hcc
-                              rw [hw2Eq, bp_getD_set_ne _ _ (by omega), hw1Eq,
-                                bp_getD_set_eq _ _ hploCidLt,
-                                bp_getD_set_eq _ _ (by rw [List.length_set]; exact hphiCidLt)]
+                              rw [hw2Eq, hw1Eq,
+                                getD_set2_self1 (ctx_plo_lt_phi ctx) hploCidLt,
+                                getD_set2_self2 hphiCidLt]
                               have hhitNew : ∃ u < t.toNat + 1,
                                   (cws.getD (ctx.dcsetOff.toNat + m.toNat * ctx.kcBV.toNat + u)
                                     0#64).toNat = cid.toNat :=
-                                ⟨t.toNat, by omega, by rw [← hcidD]⟩
+                                ⟨t.toNat, Nat.lt_succ_self _, by rw [← hcidD]⟩
                               have hprev := hAccT cid.toNat hcidLt
                               simp only [hcidFresh, ↓reduceIte, Rat.add_zero] at hprev
                               simp only [hhitNew, ↓reduceIte]
                               exact ⟨hplF, hphF, by grind, by grind⟩
-                            · rw [hw2Eq, bp_getD_set_ne _ _ (by omega), hw1Eq,
-                                bp_getD_set_ne _ _ (by omega),
-                                bp_getD_set_ne _ _ (by omega), bp_getD_set_ne _ _ (by omega)]
+                            · rw [hw2Eq, hw1Eq, getD_set2_ne1 hsep hc hcc,
+                                getD_set2_ne2 hsep hcidLt hcc]
                               have hhitSame :
                                   (∃ u < t.toNat + 1,
                                     (cws.getD (ctx.dcsetOff.toNat + m.toNat * ctx.kcBV.toNat + u)
@@ -1041,8 +1072,8 @@ private theorem bp_pass3_acc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                 · rintro ⟨u, hu, heq⟩
                                   by_cases hut : u = t.toNat
                                   · subst hut; rw [← hcidD] at heq; exact absurd heq.symm hcc
-                                  · exact ⟨u, by omega, heq⟩
-                                · rintro ⟨u, hu, heq⟩; exact ⟨u, by omega, heq⟩
+                                  · exact ⟨u, Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hu) hut, heq⟩
+                                · rintro ⟨u, hu, heq⟩; exact ⟨u, Nat.lt_succ_of_lt hu, heq⟩
                               have hprev := hAccT c hc
                               by_cases hh : ∃ u < t.toNat,
                                   (cws.getD (ctx.dcsetOff.toNat + m.toNat * ctx.kcBV.toNat + u)
@@ -1108,11 +1139,8 @@ public theorem bp_pass3_zero_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     wp Γ Q X (bpPass3ZeroSub certPtr workPtr ctx.nRawBV ctx.ncBV ctx.kcBV ctx.flagsBV ctx.nEffBV
       ctx.gammaBV ctx.unseenBV ctx.kMinBV ctx.mBV ctx.dkOff ctx.dcsetOff ctx.wloOff ctx.whiOff
       ctx.ploOff ctx.phiOff ctx.scrOff eRef zLo) mem := by
-  have hPool := ctx.hPoolHdr; have hCert := ctx.hCertHdr
-  have hncM : ctx.ncBV.toNat ≤ 65536 := by rw [ctx.hncEq]; exact hPool.2.2.2.2.2.2.2.2.1
-  have hmM : ctx.mBV.toNat ≤ 4096 := by
-    rw [ctx.hmEq]; have := hCert.2.2.2.2.1; have := hPool.2.2.2.2.2.2.2.2.2.2.1
-    unfold ruqMaxPool at this; omega
+  have hncM : ctx.ncBV.toNat ≤ 65536 := ctx_nc_le ctx
+  have hmM : ctx.mBV.toNat ≤ 4096 := ctx_m_le ctx
   have hBig : 2 ^ 64 = 18446744073709551616 := by decide
   have hplo := ctx.hplo; have hphi := ctx.hphi; have hscr := ctx.hscr
   unfold ruqOutHdrWords at hplo hphi hscr
@@ -1137,60 +1165,18 @@ public theorem bp_pass3_zero_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   · sym => fsteps; tactic =>
       exact ⟨wM, hwML, hm, Nat.zero_le _, fun _ _ => rfl, fun _ h => by simp at h⟩
   · by_cases hcDone : ctx.ncBV.toNat ≤ c.toNat
-    · have hcEq : c.toNat = ctx.ncBV.toNat := by omega
+    · have hcEq : c.toNat = ctx.ncBV.toNat := Nat.le_antisymm hcLe hcDone
       sym =>
         fsteps_nogrp
         ftactic =>
-          have hbestLt : (cws.getD 3 0#64).toNat < (cws.getD 2 0#64).toNat := hCert.2.2.2.2.2.1
-          have hHdrZ : wZ.getD 4 0#64 = eRef ∧ wZ.getD 5 0#64 = zLo ∧ wZ.getD 6 0#64 = zHi ∧
-              f64IsFinite eRef = true ∧ f64IsFinite zLo = true ∧ f64IsFinite zHi = true ∧
-              0 < f64ValRat zLo ∧ f64ValRat zLo ≤ f64ValRat zHi ∧ EbicValid pws cws wZ :=
-            ⟨by rw [hPreZ 4 (by omega)]; exact hHdr.1,
-             by rw [hPreZ 5 (by omega)]; exact hHdr.2.1,
-             by rw [hPreZ 6 (by omega)]; exact hHdr.2.2.1,
-             hHdr.2.2.2.1, hHdr.2.2.2.2.1, hHdr.2.2.2.2.2.1, hHdr.2.2.2.2.2.2.1,
-             hHdr.2.2.2.2.2.2.2.1,
-             ebicValid_of_prefix_eq hHdr.2.2.2.2.2.2.2.2 (hPreZ 4 (by omega))
-               (fun k hk => hPreZ _ (by
-                 have := congrArg BitVec.toNat ctx.hmEq; unfold ruqOutHdrWords; omega))
-               (fun k hk => hPreZ _ (by
-                 have := congrArg BitVec.toNat ctx.hmEq; unfold ruqOutHdrWords; omega))
-               hbestLt⟩
-          have hWZ : ∀ k < ctx.mBV.toNat,
-              let wl := wZ.getD (ctx.wloOff.toNat + k) 0#64
-              let wh := wZ.getD (ctx.whiOff.toNat + k) 0#64
-              f64IsFinite wl = true ∧ 0 ≤ f64ValRat wl ∧ f64ValRat wl ≤ 1 ∧
-              f64IsFinite wh = true ∧ 0 ≤ f64ValRat wh ∧ f64ValRat wh ≤ 1 := fun k hk => by
-            rw [hPreZ _ (by have := ctx.hwlo; unfold ruqOutHdrWords at this; omega),
-              hPreZ _ (by have := ctx.hwhi; unfold ruqOutHdrWords at this; omega)]
-            exact hW k hk
-          have hUZ : ∃ uLo uHi : Fin ctx.mBV.toNat → Rat,
-              (∀ k : Fin ctx.mBV.toNat,
-                ExpNegBracket
-                  ((1 / 2) * (f64ValRat (wZ.getD (ruqOutHdrWords + k.val) 0#64) - f64ValRat eRef))
-                  ((1 / 2) * (f64ValRat (wZ.getD (ctx.ehiOff.toNat + k.val) 0#64) - f64ValRat eRef))
-                  (uLo k) (uHi k)) ∧
-              f64ValRat zLo ≤ finSum uLo ∧ finSum uHi ≤ f64ValRat zHi ∧
-              (∀ k : Fin ctx.mBV.toNat,
-                f64ValRat (wZ.getD (ctx.wloOff.toNat + k.val) 0#64) ≤ uLo k / f64ValRat zHi ∧
-                (f64ValRat (wZ.getD (ctx.whiOff.toNat + k.val) 0#64) = 1 ∨
-                  uHi k / f64ValRat zLo ≤
-                    f64ValRat (wZ.getD (ctx.whiOff.toNat + k.val) 0#64))) := by
-            obtain ⟨uLo, uHi, h1, h2, h3, h4⟩ := hU
-            refine ⟨uLo, uHi, fun k => ?_, h2, h3, fun k => ?_⟩
-            · rw [hPreZ _ (by unfold ruqOutHdrWords; omega),
-                hPreZ _ (by have := ctx.hehi; unfold ruqOutHdrWords at this; omega)]
-              exact h1 k
-            · rw [hPreZ _ (by have := ctx.hwlo; unfold ruqOutHdrWords at this; omega),
-                hPreZ _ (by have := ctx.hwhi; unfold ruqOutHdrWords at this; omega)]
-              exact h4 k
+          obtain ⟨hHdrZ, hWZ, hUZ⟩ := transfer_pre_plo ctx hPreZ hHdr hW hU
           exact bp_pass3_acc_wp hIvLn hIvExp hAddLo hAddHi hSubLo hSubHi hMulLo hDivHi ctx
-            hwZL hwTL hmc hHdrZ hWZ hUZ (fun j hj => hZSoFar j (by omega)) hPost
-    · have hcLt : c.toNat < ctx.ncBV.toNat := by omega
+            hwZL hwTL hmc hHdrZ hWZ hUZ (fun j hj => hZSoFar j (hcEq.symm ▸ hj)) hPost
+    · have hcLt : c.toNat < ctx.ncBV.toNat := Nat.lt_of_not_le hcDone
       have hPloAdd : (ctx.ploOff + c).toNat = ctx.ploOff.toNat + c.toNat :=
-        bp_bv_add_toNat_small (by omega)
+        bp_bv_add_toNat_small (ctx_lt64_of_lt_scr ctx (ctx_plo_add_lt_scr ctx hcLt))
       have hPhiAdd : (ctx.phiOff + c).toNat = ctx.phiOff.toNat + c.toNat :=
-        bp_bv_add_toNat_small (by omega)
+        bp_bv_add_toNat_small (ctx_lt64_of_lt_scr ctx (ctx_phi_add_lt_scr ctx hcLt))
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -1204,12 +1190,13 @@ public theorem bp_pass3_zero_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               cell64 (workPtr + (ctx.scrOff + 3#64) * 8#64) s3 ⋆
               array64 (workPtr + (ctx.scrOff + 4#64) * 8#64) wTail ⋆ R) m1) ?_ ?_
           · intro JsW1 hJsW1
-            have hLt1 : (ctx.ploOff + c).toNat < wZ.length := by rw [hPloAdd, hwZL]; omega
+            have hLt1 : (ctx.ploOff + c).toNat < wZ.length :=
+              hPloAdd.symm ▸ hwZL ▸ ctx_plo_add_lt_scr ctx hcLt
             sym =>
               fsteps
               tactic =>
                 refine hJsW1 () _ ⟨_, rfl, by rw [List.length_set, hwZL], ?_⟩
-                rw [show ctx.ploOff.toNat + c.toNat = c.toNat + ctx.ploOff.toNat by omega]
+                rw [Nat.add_comm ctx.ploOff.toNat c.toNat]
                 framecalc
           rintro ⟨⟩ m1 ⟨w1, hw1Eq, hw1L, hm1⟩
           clear hmc
@@ -1223,7 +1210,8 @@ public theorem bp_pass3_zero_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               cell64 (workPtr + (ctx.scrOff + 3#64) * 8#64) s3 ⋆
               array64 (workPtr + (ctx.scrOff + 4#64) * 8#64) wTail ⋆ R) m2) ?_ ?_
           · intro JsW2 hJsW2
-            have hLt2 : (ctx.phiOff + c).toNat < w1.length := by rw [hPhiAdd, hw1L]; omega
+            have hLt2 : (ctx.phiOff + c).toNat < w1.length :=
+              hPhiAdd.symm ▸ hw1L ▸ ctx_phi_add_lt_scr ctx hcLt
             sym =>
               fsteps
               ftactic =>
@@ -1239,25 +1227,27 @@ public theorem bp_pass3_zero_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     rw [show ctx.phiOff.toNat + c.toNat = (ctx.phiOff + c).toNat from hPhiAdd.symm]
                     framecalc
           rintro ⟨⟩ m2 ⟨w2, hw2Eq, hw2L, hm2⟩
+          have hc1N := bp_bv_add1_toNat (a := c) (add1_lt64_of_le hcLt hncM)
+          have hsep := Nat.le_of_eq (ctx_plo_phi_eq ctx)
           sym =>
             fsteps
-            · tactic => rw [bp_bv_add1_toNat (by omega)]; omega
+            · tactic => rw [hc1N]; exact Nat.sub_lt_sub_left hcLt (Nat.lt_succ_self _)
             · tactic =>
-                have hc1N := bp_bv_add1_toNat (a := c) (by omega)
-                refine ⟨w2, hw2L, hm2, by rw [hc1N]; omega, fun idx hidx => ?_, fun j hj => ?_⟩
-                · rw [hw2Eq, bp_getD_set_ne _ _ (by omega), hw1Eq, bp_getD_set_ne _ _ (by omega)]
+                refine ⟨w2, hw2L, hm2, hc1N ▸ hcLt, fun idx hidx => ?_, fun j hj => ?_⟩
+                · rw [hw2Eq, hw1Eq, getD_set2_lt (Nat.le_of_lt (ctx_plo_lt_phi ctx)) hidx]
                   exact hPreZ idx hidx
                 · rw [hc1N] at hj
                   by_cases hjc : j = c.toNat
                   · subst hjc
-                    rw [hw2Eq, bp_getD_set_ne _ _ (by omega), hw1Eq,
-                      bp_getD_set_eq _ _ (by rw [hwZL]; omega),
-                      bp_getD_set_eq _ _ (by rw [List.length_set, hwZL]; omega)]
+                    rw [hw2Eq, hw1Eq,
+                      getD_set2_self1 (ctx_plo_lt_phi ctx) (hwZL ▸ ctx_plo_add_lt_scr ctx hcLt),
+                      getD_set2_self2 (hwZL ▸ ctx_phi_add_lt_scr ctx hcLt)]
                     exact ⟨rfl, rfl⟩
-                  · rw [hw2Eq, bp_getD_set_ne _ _ (by omega), hw1Eq,
-                      bp_getD_set_ne _ _ (by omega), bp_getD_set_ne _ _ (by omega),
-                      bp_getD_set_ne _ _ (by omega)]
-                    exact hZSoFar j (by omega)
+                  · have hjLt : j < c.toNat := Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hj) hjc
+                    rw [hw2Eq, hw1Eq,
+                      getD_set2_ne1 hsep (Nat.lt_trans hjLt hcLt) hjc,
+                      getD_set2_ne2 hsep hcLt hjc]
+                    exact hZSoFar j hjLt
 
 #assert_std3 bp_pass3_zero_wp
 
