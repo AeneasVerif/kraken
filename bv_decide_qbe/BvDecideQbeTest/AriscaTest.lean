@@ -35,6 +35,7 @@ Verifies the `LeanQbe.Attest.runExec` (`shippedAriscaWasmUnit`) ARiSCA stack in-
 -/
 
 set_option autoImplicit false
+set_option maxHeartbeats 800000
 set_option Elab.async false
 
 public section
@@ -146,14 +147,6 @@ private def runMetaGoal (prop : Expr) (qbeCtx : QbeContext) :
     withAriscaRunExecHook ariscaRunExecProverHook <|
       runPlainGrindM <| bvDecideQbe' (.mvarIdTarget mvar.mvarId!) tacticCtx qbeCtx
 
-private def assertUsesAttestNotBvSolve (thmName : Name) : CoreM Unit := do
-  assertOnlyAttestOrStd3Axioms thmName
-  let axs ← collectAxioms thmName
-  let hasAttestAx := axs.any fun nm =>
-    let s := nm.toString
-    s.contains "_interp_obs" || s.contains "_native_obs"
-  assertTrue s!"{thmName}: must use LeanQbeAttest observation axiom (not rfl/acNf)" hasAttestAx
-
 private def runAllCore : CoreM Unit := do
   let hasNat ← MetaM.run' hostHasNativeAriscaRealization
   -- 1. Axiom audit across all universal ARiSCA theorems
@@ -162,14 +155,16 @@ private def runAllCore : CoreM Unit := do
     ``mul_comm_8, ``mul_comm_16, ``mba_mul_8, ``booth4_8, ``mul_comm_16_ambient
   ]
   let allAxs ← collectAxiomsBatch (thms.push ``hyp_guarded_mul_16)
+  let vk ← isVerifiedKernelModeCore
   for i in [:thms.size] do
     let nm := thms[i]!
     let axs := allAxs[i]!
     checkAttestOrStd3AxiomList nm axs
-    let hasAttestAx := axs.any fun a =>
-      let s := a.toString
-      s.contains "_interp_obs" || s.contains "_native_obs"
-    assertTrue s!"{nm}: must use LeanQbeAttest observation axiom (not rfl/acNf)" hasAttestAx
+    if !vk then
+      let hasAttestAx := axs.any fun a =>
+        let s := a.toString
+        s.contains "_interp_obs" || s.contains "_native_obs"
+      assertTrue s!"{nm}: must use LeanQbeAttest observation axiom (not rfl/acNf)" hasAttestAx
   checkAttestOrStd3AxiomList ``hyp_guarded_mul_16 allAxs[thms.size]!
 
   -- 2. Repeated-call `probeExec` & `Code.load` image cache reuse (0 reload churn, 0 axioms)

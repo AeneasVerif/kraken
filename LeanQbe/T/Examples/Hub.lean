@@ -1555,6 +1555,8 @@ public import LeanQbe.T.Examples.Native.AriscaWasmInterp.Elab
 public import LeanQbe.T.Examples.Native.AriscaWasmInterp.SliceG0
 public import LeanQbe.T.Examples.Native.AriscaWasmInterp.SliceG1
 public import LeanQbe.T.Examples.Native.AriscaWasmShipped
+public import LeanQbe.T.Examples.Native.AriscaWasmShippedDet
+public import LeanQbe.T.Examples.Native.BvDecideUnitsDet
 public import LeanQbe.T.Examples.Native.BvSolve
 public import LeanQbe.T.Examples.Native.BvWordsEncode
 public import LeanQbe.T.Examples.Native.CecCircuit

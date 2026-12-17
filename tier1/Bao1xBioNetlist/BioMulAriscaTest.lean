@@ -565,10 +565,22 @@ run_meta do
     UInt32.ofNat (2 * (10 + 1 + j.val))
   unless checkAigLaneEmbedFast ambAig ambOuts 0 gImpl piMap outInv gateMap do
     throwError "BioMulAriscaTest: checkAigLaneEmbedFast failed on lifted 4x4 lane!"
+  let vk ← LeanQbe.Attest.isVerifiedKernelMode
   let imgs ← LeanQbe.Attest.loadedImages
+  if vk then
+    unless imgs == 0 do
+      throwError "BioMulAriscaTest: expected loadedImages=0, got {imgs}"
+    for nm in [`Bao1xBioNetlist.BioMulAriscaTest.Synth4.gold4_eq_signedMul8,
+               `Bao1xBioNetlist.BioMulAriscaTest.Synth4.impl4_eq_signedMul8,
+               `Bao1xBioNetlist.BioMulAriscaTest.Synth4.impl4_eq_gold4_via_spec1,
+               `Bao1xBioNetlist.BioMulAriscaTest.Synth4.miter4_spec2_equiv] do
+      let axs ← collectAxioms nm
+      for ax in axs do
+        unless LeanQbe.T.Native.Std3Guard.allowedStd3Axioms.contains ax do
+          throwError "BioMulAriscaTest: {nm} has unexpected axiom {ax}"
   IO.println s!"BioMulAriscaTest [x86-64 JIT ariscaReal]: gold4={msG}ms (rc=20), \
 impl4={msI}ms (rc=20), miter4_s2={msM}ms (rc=20), mutant={msMut}ms (rc=0 REJECT), \
-embedFast=OK, loadedImages={imgs}"
+embedFast=OK, loadedImages={imgs}, vk={vk}"
 
 /-! ## 3. CI-Safe Executable Entry Point (`bio_mul_arisca_test`) -/
 

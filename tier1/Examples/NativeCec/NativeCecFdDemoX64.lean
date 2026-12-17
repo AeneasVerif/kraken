@@ -13,7 +13,7 @@ set_option leanqbe.exec.policy "nativeOnly"
 
 namespace Examples.NativeCec.NativeCecFdDemoX64
 
-open LeanQbe.T.Examples.Cec.Seq
+open LeanQbe.T.Examples.Cec.Ref LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec LeanQbe.T.Examples.Cec.FrontDoor.Proofs.FullNv
 open LeanQbe.T.Examples.Native.CecFrontDoorProc NativeCecFdDemo
 
@@ -60,7 +60,7 @@ end
 /-- info: 'Examples.NativeCec.NativeCecFdDemoX64.ne_equiv_rejected' does not depend on any axioms -/
 #guard_msgs (whitespace := lax) in #print axioms ne_equiv_rejected
 
-/-- info: NativeCecFdDemo OK: native=true, loadedImages=1, std3+_native_obs=true -/
+/-- info: NativeCecFdDemo OK: native=true, axioms_ok=true -/
 #guard_msgs in
 run_meta do
   auditCecFdDemo

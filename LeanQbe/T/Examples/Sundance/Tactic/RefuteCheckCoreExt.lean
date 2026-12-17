@@ -240,15 +240,15 @@ private theorem evalBinaryOp_imp_evalDagPureOp? {sig1 sig2 : Sig} (d : DagView)
     · dsimp only [evalBinaryOp] at hev; rw [dite_eq_right hσEq] at hev; cases hev
   case bvand | bvor | bvxor | bvadd | bvmul =>
     cases σ0 <;> cases σ1 <;> (try (cases hev; done))
-    unfold evalBinaryOp at hev
-    obtain ⟨hEq, rfl⟩ := evalBvDite_same_eq_some _ hev; subst hEq
+    unfold evalBinaryOp at hev; dsimp only at hev
+    obtain ⟨hEq, hdv⟩ := evalBvDite_same_eq_some _ hev; clear hev; subst hEq; subst hdv
     unfold evalDagPureOp? Cpc.Wire.evalPureOpWith? evalTheoryOp? toTheoryModel
     dsimp only [castDynList?, castDynVal?, bind, Option.bind]
     simp only [↓reduceDIte, foldLeft1]
   case bvsub | bvudiv | bvurem | bvsdiv | bvsrem | bvsmod | bvshl | bvlshr | bvashr =>
     cases σ0 <;> cases σ1 <;> (try (cases hev; done))
-    unfold evalBinaryOp at hev
-    obtain ⟨hEq, rfl⟩ := evalBvDite_same_eq_some _ hev; subst hEq
+    unfold evalBinaryOp at hev; dsimp only at hev
+    obtain ⟨hEq, hdv⟩ := evalBvDite_same_eq_some _ hev; clear hev; subst hEq; subst hdv
     unfold evalDagPureOp? Cpc.Wire.evalPureOpWith? evalTheoryOp? toTheoryModel
     dsimp only [castDynVal?, bind, Option.bind]; simp only [↓reduceDIte]
   case bvconcat =>
@@ -257,8 +257,8 @@ private theorem evalBinaryOp_imp_evalDagPureOp? {sig1 sig2 : Sig} (d : DagView)
     unfold evalDagPureOp? Cpc.Wire.evalPureOpWith? evalTheoryOp? toTheoryModel; rfl
   case bvult | bvule | bvslt | bvsle =>
     cases σ0 <;> cases σ1 <;> (try (cases hev; done))
-    unfold evalBinaryOp at hev
-    obtain ⟨hEq, rfl⟩ := evalBvDite_eq_some (τ := .bool) _ hev; subst hEq
+    unfold evalBinaryOp at hev; dsimp only at hev
+    obtain ⟨hEq, hdv⟩ := evalBvDite_eq_some (τ := .bool) _ hev; clear hev; subst hEq; subst hdv
     unfold evalDagPureOp? Cpc.Wire.evalPureOpWith? evalTheoryOp? toTheoryModel
     dsimp only [castDynVal?, bind, Option.bind]; simp only [↓reduceDIte]
 
