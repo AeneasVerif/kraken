@@ -759,6 +759,35 @@ never simultaneously `1`. -/
 @[expose] def fifoStep {α : Type} (q : List α) (outFire inFire : Bool) (inPay : α) : List α :=
   (if outFire then q.tail else q) ++ (if inFire then [inPay] else [])
 
+private theorem bv1_01 : (0#1 : BitVec 1) ≠ 1#1 := by decide
+private theorem bv1_10 : (1#1 : BitVec 1) ≠ 0#1 := by decide
+
+private theorem simpleInv_0l {b : BitVec 1} : simpleSliceInv 0#1 b := fun h => bv1_01 h.1
+private theorem simpleInv_0r {a : BitVec 1} : simpleSliceInv a 0#1 := fun h => bv1_01 h.2
+private theorem skidInv_t0 {r v : BitVec 1} : skidSliceInv r v 0#1 :=
+  ⟨fun h => absurd h bv1_01, fun _ => rfl⟩
+private theorem skidInv_r0 : skidSliceInv 0#1 1#1 1#1 :=
+  ⟨fun _ => ⟨rfl, rfl⟩, fun h => absurd h bv1_01⟩
+
+private theorem addrSimpleSlice_protocol (st : AxilAddrSimpleSliceState) (a : AxilAddr)
+    (mr : BitVec 1) (hInv : simpleSliceInv st.s_axil_aready_reg st.m_axil_avalid_reg) :
+    let n := (addrSimpleSliceSpec 0#1 a mr st).1
+    simpleSliceInv n.s_axil_aready_reg n.m_axil_avalid_reg ∧
+    (st.m_axil_avalid_reg = 1#1 → mr = 0#1 →
+      n.m_axil_avalid_reg = 1#1 ∧ n.m_axil_aaddr_reg = st.m_axil_aaddr_reg ∧
+      n.m_axil_aprot_reg = st.m_axil_aprot_reg) ∧
+    simpleQueue n.m_axil_avalid_reg (n.m_axil_aaddr_reg, n.m_axil_aprot_reg) =
+      fifoStep (simpleQueue st.m_axil_avalid_reg (st.m_axil_aaddr_reg, st.m_axil_aprot_reg))
+        (st.m_axil_avalid_reg == 1#1 && mr == 1#1)
+        (a.valid == 1#1 && st.s_axil_aready_reg == 1#1) (a.addr, a.prot) := by
+  rcases st with ⟨sr, ma, mp, mv⟩; rcases a with ⟨sa, sp, sv⟩
+  rcases bv1_cases sr with rfl | rfl <;> rcases bv1_cases mv with rfl | rfl <;>
+    first | exact absurd ⟨rfl, rfl⟩ hInv |
+      (rcases bv1_cases sv with rfl | rfl <;> rcases bv1_cases mr with rfl | rfl <;>
+        exact ⟨by first | exact simpleInv_0l | exact simpleInv_0r,
+          by first | exact fun h _ => absurd h bv1_01 | exact fun _ h => absurd h bv1_10
+                   | exact fun _ _ => ⟨rfl, rfl, rfl⟩, rfl⟩)
+
 /-- One-step invariant preservation, valid/payload stability, and exact 1-in/1-out FIFO
 conservation for `qAxilRegRdM` (AR simple register slice, `REG_TYPE = 1`). -/
 theorem qAxilRegRdM_protocol_step (st : AxilAddrSimpleSliceState) (inp : AxilRegRdIn)
@@ -778,18 +807,9 @@ theorem qAxilRegRdM_protocol_step (st : AxilAddrSimpleSliceState) (inp : AxilReg
         (inp.s.ar.valid == 1#1 && out.s.arready == 1#1)
         (inp.s.ar.addr, inp.s.ar.prot) := by
   have hEq := qAxilRegRdM_step_eq st inp
-  have h1 := congrArg Prod.fst hEq
-  have h2 := congrArg Prod.snd hEq
-  dsimp only at h1 h2 ⊢
-  rw [h1, h2]
-  clear h1 h2 hEq
-  rcases st with ⟨sr, ma, mp, mv⟩
-  rcases inp with ⟨rst, ⟨⟨sa, sp, sv⟩, srr⟩, ⟨mr, r⟩⟩
-  simp only at hRst hInv ⊢
-  subst hRst
-  rcases bv1_cases sr with rfl | rfl <;> rcases bv1_cases mv with rfl | rfl <;>
-    rcases bv1_cases sv with rfl | rfl <;> rcases bv1_cases mr with rfl | rfl <;>
-    simp_all [simpleSliceInv, simpleQueue, fifoStep]
+  have h1 := congrArg Prod.fst hEq; have h2 := congrArg Prod.snd hEq
+  dsimp only at h1 h2 ⊢; rw [h1, h2, hRst]; clear h1 h2 hEq
+  exact addrSimpleSlice_protocol st inp.s.ar inp.m.arready hInv
 
 /-- One-step invariant preservation, valid/payload stability, and exact 1-in/1-out FIFO
 conservation for `qAxilRegWrS` (B simple register slice, `REG_TYPE = 1`). -/
@@ -808,18 +828,16 @@ theorem qAxilRegWrS_protocol_step (st : AxilBSimpleSliceState) (inp : AxilRegWrI
         (inp.m.b.valid == 1#1 && out.m.bready == 1#1)
         inp.m.b.resp := by
   have hEq := qAxilRegWrS_step_eq st inp
-  have h1 := congrArg Prod.fst hEq
-  have h2 := congrArg Prod.snd hEq
-  dsimp only at h1 h2 ⊢
-  rw [h1, h2]
-  clear h1 h2 hEq
-  rcases st with ⟨mr, sb, sv⟩
-  rcases inp with ⟨rst, ⟨aw, w, sr⟩, ⟨awr, wr, ⟨mb, mv⟩⟩⟩
-  simp only at hRst hInv ⊢
-  subst hRst
+  have h1 := congrArg Prod.fst hEq; have h2 := congrArg Prod.snd hEq
+  dsimp only at h1 h2 ⊢; rw [h1, h2, hRst]; clear h1 h2 hEq
+  rcases st with ⟨mr, sb, sv⟩; rcases inp with ⟨_, ⟨_, _, sr⟩, ⟨_, _, ⟨mb, mv⟩⟩⟩
+  dsimp only at hInv ⊢
   rcases bv1_cases mr with rfl | rfl <;> rcases bv1_cases sv with rfl | rfl <;>
-    rcases bv1_cases mv with rfl | rfl <;> rcases bv1_cases sr with rfl | rfl <;>
-    simp_all [simpleSliceInv, simpleQueue, fifoStep]
+    first | exact absurd ⟨rfl, rfl⟩ hInv |
+      (rcases bv1_cases mv with rfl | rfl <;> rcases bv1_cases sr with rfl | rfl <;>
+        exact ⟨by first | exact simpleInv_0l | exact simpleInv_0r,
+          by first | exact fun h _ => absurd h bv1_01 | exact fun _ h => absurd h bv1_10
+                   | exact fun _ _ => ⟨rfl, rfl⟩, rfl⟩)
 
 /-- One-step invariant preservation, valid/payload stability, and exact 1-in/1-out FIFO
 conservation for BOTH the `AW` simple slice and the `W` skid slice of `qAxilRegWrM`. -/
@@ -858,35 +876,20 @@ theorem qAxilRegWrM_protocol_step (st : AxilRegWrMState) (inp : AxilRegWrIn)
         (inp.s.w.valid == 1#1 && out.s.wready == 1#1)
         (inp.s.w.data, inp.s.w.strb) := by
   have hEq := qAxilRegWrM_step_eq st inp
-  have h1 := congrArg Prod.fst hEq
-  have h2 := congrArg Prod.snd hEq
-  dsimp only at h1 h2 ⊢
-  rw [h1, h2]
-  clear h1 h2 hEq
-  rcases st with ⟨⟨asr, ama, amp, amv⟩, ⟨wsr, wmd, wms, wmv, wtd, wts, wtv⟩⟩
-  rcases inp with ⟨rst, ⟨⟨saa, sap, sav⟩, ⟨swd, sws, swv⟩, sbr⟩, ⟨mar, mwr, mb⟩⟩
-  simp only at hRst hAwInv hWInv ⊢
-  subst hRst
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rcases bv1_cases asr with rfl | rfl <;> rcases bv1_cases amv with rfl | rfl <;>
-      rcases bv1_cases sav with rfl | rfl <;> rcases bv1_cases mar with rfl | rfl <;>
-      simp_all [simpleSliceInv]
-  · rcases bv1_cases wsr with rfl | rfl <;> rcases bv1_cases wmv with rfl | rfl <;>
-      rcases bv1_cases wtv with rfl | rfl <;> rcases bv1_cases swv with rfl | rfl <;>
-      rcases bv1_cases mwr with rfl | rfl <;> simp_all [skidSliceInv]
-  · rcases bv1_cases asr with rfl | rfl <;> rcases bv1_cases amv with rfl | rfl <;>
-      rcases bv1_cases sav with rfl | rfl <;> rcases bv1_cases mar with rfl | rfl <;>
-      simp_all [simpleSliceInv]
-  · rcases bv1_cases wsr with rfl | rfl <;> rcases bv1_cases wmv with rfl | rfl <;>
-      rcases bv1_cases wtv with rfl | rfl <;> rcases bv1_cases swv with rfl | rfl <;>
-      rcases bv1_cases mwr with rfl | rfl <;> simp_all [skidSliceInv]
-  · rcases bv1_cases asr with rfl | rfl <;> rcases bv1_cases amv with rfl | rfl <;>
-      rcases bv1_cases sav with rfl | rfl <;> rcases bv1_cases mar with rfl | rfl <;>
-      simp_all [simpleSliceInv, simpleQueue, fifoStep]
-  · rcases bv1_cases wsr with rfl | rfl <;> rcases bv1_cases wmv with rfl | rfl <;>
-      rcases bv1_cases wtv with rfl | rfl <;> rcases bv1_cases swv with rfl | rfl <;>
-      rcases bv1_cases mwr with rfl | rfl <;>
-      simp_all [skidSliceInv, skidQueue, fifoStep]
+  have h1 := congrArg Prod.fst hEq; have h2 := congrArg Prod.snd hEq
+  dsimp only at h1 h2 ⊢; rw [h1, h2, hRst]; clear h1 h2 hEq
+  have hAw := addrSimpleSlice_protocol st.aw inp.s.aw inp.m.awready hAwInv
+  rcases st with ⟨_, ⟨wsr, wmd, wms, wmv, wtd, wts, wtv⟩⟩
+  rcases inp with ⟨_, ⟨_, ⟨swd, sws, swv⟩, _⟩, ⟨_, mwr, _⟩⟩
+  dsimp only at hWInv ⊢
+  refine ⟨hAw.1, ?_, hAw.2.1, ?_, hAw.2.2, ?_⟩ <;>
+    (rcases bv1_cases wsr with rfl | rfl <;> rcases bv1_cases wmv with rfl | rfl <;>
+      rcases bv1_cases wtv with rfl | rfl <;>
+      first | exact absurd (hWInv.1 rfl) (by decide) | exact absurd (hWInv.2 rfl) (by decide) |
+        (rcases bv1_cases swv with rfl | rfl <;> rcases bv1_cases mwr with rfl | rfl <;>
+          first | exact skidInv_t0 | exact skidInv_r0
+                | exact fun h _ => absurd h bv1_01 | exact fun _ h => absurd h bv1_10
+                | exact fun _ _ => ⟨rfl, rfl, rfl⟩ | rfl))
 
 /-- One-step invariant preservation, valid/payload stability, and exact 1-in/1-out FIFO
 conservation for the clean (`USE_ECO = 0`) R-channel skid slice `qAxilRegRdSClean`. -/
@@ -912,19 +915,17 @@ theorem qAxilRegRdSClean_protocol_step (st : AxilRSkidSliceState) (inp : AxilReg
         (inp.m.r.valid == 1#1 && out.m.rready == 1#1)
         (inp.m.r.data, inp.m.r.resp) := by
   have hEq := qAxilRegRdSClean_step_eq st inp
-  have h1 := congrArg Prod.fst hEq
-  have h2 := congrArg Prod.snd hEq
-  dsimp only at h1 h2 ⊢
-  rw [h1, h2]
-  clear h1 h2 hEq
-  rcases st with ⟨mr, sd, sr, sv, td, tr, tv⟩
-  rcases inp with ⟨rst, ⟨sar, srr⟩, ⟨mar, ⟨md, mrsp, mv⟩⟩⟩
-  simp only at hRst hInv ⊢
-  subst hRst
+  have h1 := congrArg Prod.fst hEq; have h2 := congrArg Prod.snd hEq
+  dsimp only at h1 h2 ⊢; rw [h1, h2, hRst]; clear h1 h2 hEq
+  rcases st with ⟨mr, sd, sr, sv, td, tr, tv⟩; rcases inp with ⟨_, ⟨_, srr⟩, ⟨_, ⟨md, mrsp, mv⟩⟩⟩
+  dsimp only at hInv ⊢
   rcases bv1_cases mr with rfl | rfl <;> rcases bv1_cases sv with rfl | rfl <;>
-    rcases bv1_cases tv with rfl | rfl <;> rcases bv1_cases mv with rfl | rfl <;>
-    rcases bv1_cases srr with rfl | rfl <;>
-    simp_all [skidSliceInv, skidQueue, fifoStep]
+    rcases bv1_cases tv with rfl | rfl <;>
+    first | exact absurd (hInv.1 rfl) (by decide) | exact absurd (hInv.2 rfl) (by decide) |
+      (rcases bv1_cases mv with rfl | rfl <;> rcases bv1_cases srr with rfl | rfl <;>
+        exact ⟨by first | exact skidInv_t0 | exact skidInv_r0,
+          by first | exact fun h _ => absurd h bv1_01 | exact fun _ h => absurd h bv1_10
+                   | exact fun _ _ => ⟨rfl, rfl, rfl⟩, rfl⟩)
 
 /-- **ECO #13 Conditional Equivalence**: silicon `qAxilRegRdS` (`USE_ECO = 1`) agrees bit-for-bit
 with clean `qAxilRegRdSClean` (`USE_ECO = 0`) whenever the simultaneous backpressure condition
@@ -944,9 +945,9 @@ theorem qAxilRegRdS_eq_clean_when_no_eco13_backpressure
     simp only at hNoEco
     rcases bv1_cases rst with rfl | rfl
     · rcases bv1_cases mr with rfl | rfl <;> rcases bv1_cases sv with rfl | rfl <;>
-        rcases bv1_cases tv with rfl | rfl <;> rcases bv1_cases mv with rfl | rfl <;>
         rcases bv1_cases srr with rfl | rfl <;>
-        simp_all [rSkidSliceEco13Spec, rSkidSliceCleanSpec]
+        first | exact absurd ⟨rfl, rfl, rfl⟩ hNoEco |
+          (rcases bv1_cases tv with rfl | rfl <;> rcases bv1_cases mv with rfl | rfl <;> rfl)
     · rfl
   have hOf : (AxilRSkidSliceState.ofQ
       (qAxilRegRdS.stepFn st.toQ inp.toQ).1,

@@ -1205,13 +1205,7 @@ private theorem wrActiveInv_counts (wr : CrossbarWrState) (wrIn : CrossbarWrIn)
             else wrIn.m0.b.valid == 1#1) && (wr.sFifo.fifo_rd_valid_reg == 1#1)) = 1#1 ∧
             wr.sReg.m_axil_bready_reg = 1#1 then 1 else 0) := by
     dsimp only [crossbarWrStepSpec]; rw [hRst, hBr1]
-    simp only [simpleSliceInv] at hSimp
-    rcases bv1_cases wr.sReg.m_axil_bready_reg with hmr | hmr <;>
-      rcases bv1_cases wr.sReg.s_axil_bvalid_reg with hsv | hsv <;>
-      cases hX : ((if (wr.sFifo.fifo_rd_decerr_reg == 1#1) = true then true
-        else if (wr.sFifo.fifo_rd_select_reg == 1#1) = true then wrIn.m1.b.valid == 1#1
-        else wrIn.m0.b.valid == 1#1) && (wr.sFifo.fifo_rd_valid_reg == 1#1)) <;>
-      simp_all [bSimpleSliceSpec, simpleSliceInv, sRegWrCount]
+    simpa only [and_true] using bSimpleSlice_count_step wr.sReg _ 1#1 hSimp
   have hSFBal := slaveRespFifo_count_step
     (BitVec.ofBool ((wr.sAddr.m_rc_valid_reg == 1#1) && (wr.sFifo.fifo_half_full_reg == 0#1)))
     wr.sAddr.m_select_reg wr.sAddr.m_decerr_reg

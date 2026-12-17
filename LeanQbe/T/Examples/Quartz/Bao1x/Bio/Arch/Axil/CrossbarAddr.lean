@@ -588,6 +588,8 @@ theorem qCrossbarAddrWr_decode_spec (st : CrossbarAddrWrState) (inp : CrossbarAd
            fun h => by cases h <;> exact ⟨rfl, rfl, rfl⟩,
            fun h => by cases h <;> exact ⟨rfl, rfl⟩⟩
 
+private theorem bv1_01_addr : (0#1 : BitVec 1) ≠ 1#1 := by decide
+
 /-- Safety invariant for `qCrossbarAddrRd`: `m_axil_avalid_reg` and `m_decerr_reg` are never
 simultaneously `1` (a decode error is never forwarded to any master). -/
 theorem qCrossbarAddrRd_decerr_mutex_step (st : CrossbarAddrRdState) (inp : CrossbarAddrIn)
@@ -608,7 +610,9 @@ theorem qCrossbarAddrRd_decerr_mutex_step (st : CrossbarAddrRdState) (inp : Cros
       cases hHit : (inPeriWindow addr || inMemWindow addr) <;> simp
     · simp only [hTrig]
       rcases bv1_cases mav with rfl | rfl <;> rcases bv1_cases dec with rfl | rfl <;>
-        rcases bv1_cases mr with rfl | rfl <;> simp_all
+        first | exact absurd ⟨rfl, rfl⟩ hInv
+              | (rcases bv1_cases mr with rfl | rfl <;>
+                  first | exact fun h => bv1_01_addr h.1 | exact fun h => bv1_01_addr h.2)
   · simp
 
 /-- Safety invariant for `qCrossbarAddrWr`: `m_axil_avalid_reg` and `m_decerr_reg` are never
@@ -631,7 +635,9 @@ theorem qCrossbarAddrWr_decerr_mutex_step (st : CrossbarAddrWrState) (inp : Cros
       cases hHit : (inPeriWindow addr || inMemWindow addr) <;> simp
     · simp only [hTrig]
       rcases bv1_cases mav with rfl | rfl <;> rcases bv1_cases dec with rfl | rfl <;>
-        rcases bv1_cases mr with rfl | rfl <;> simp_all
+        first | exact absurd ⟨rfl, rfl⟩ hInv
+              | (rcases bv1_cases mr with rfl | rfl <;>
+                  first | exact fun h => bv1_01_addr h.1 | exact fun h => bv1_01_addr h.2)
   · simp
 
 end
