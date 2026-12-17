@@ -5,6 +5,9 @@ public import LeanQbe.T.Examples.BRep.Build.PureGprFull.Flat
 public import LeanQbe.T.Examples.BRep.Build.RurNfp.Flat
 public import LeanQbe.T.Examples.BRep.Build.StepExport.Flat
 public import LeanQbe.T.Examples.BRep.Build.StepVerify.Flat
+public import LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalCoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath
+public import LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalWp
 public import LeanQbe.T.Examples.BRep.Proofs.BezierCertMath
 public import LeanQbe.T.Examples.BRep.Proofs.BezierCertWp
 public import LeanQbe.T.Examples.BRep.Proofs.BivPolyAlgWp
@@ -161,6 +164,7 @@ public import LeanQbe.T.Examples.BRep.Query.Src.Cad2DCert
 public import LeanQbe.T.Examples.BRep.Query.Src.ConstraintsSolve
 public import LeanQbe.T.Examples.BRep.Query.Src.RurCheck
 public import LeanQbe.T.Examples.BRep.Query.Src.ValidMap2DCert
+public import LeanQbe.T.Examples.BRep.Ref.AnalyticTotal
 public import LeanQbe.T.Examples.BRep.Ref.BezierCert
 public import LeanQbe.T.Examples.BRep.Ref.BivPoly
 public import LeanQbe.T.Examples.BRep.Ref.Bsp3D
@@ -179,6 +183,7 @@ public import LeanQbe.T.Examples.BRep.Ref.SuperpowersSet3
 public import LeanQbe.T.Examples.BRep.Ref.Tier0
 public import LeanQbe.T.Examples.BRep.Ref.TopoName
 public import LeanQbe.T.Examples.BRep.Ref.UvArrange
+public import LeanQbe.T.Examples.BRep.Spec.AnalyticTotal
 public import LeanQbe.T.Examples.BRep.Spec.BezierCert
 public import LeanQbe.T.Examples.BRep.Spec.BivPoly
 public import LeanQbe.T.Examples.BRep.Spec.Bsp3D
@@ -203,6 +208,7 @@ public import LeanQbe.T.Examples.BRep.Spec.Tier0
 public import LeanQbe.T.Examples.BRep.Spec.TopoName
 public import LeanQbe.T.Examples.BRep.Spec.UvArrange
 public import LeanQbe.T.Examples.BRep.Spec.XformProd
+public import LeanQbe.T.Examples.BRep.Src.AnalyticTotal
 public import LeanQbe.T.Examples.BRep.Src.BezierCert
 public import LeanQbe.T.Examples.BRep.Src.BivPoly
 public import LeanQbe.T.Examples.BRep.Src.Bsp3D

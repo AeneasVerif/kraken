@@ -327,6 +327,7 @@ public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmGuestS02
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmGuestS03
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmGuestS04
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmGuestS05
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepAnalyticTotal
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepBsp3D
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepDcel2D

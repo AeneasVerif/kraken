@@ -54,7 +54,7 @@ BREP_DIR = QUERY_DIR.parent
 BREP_RUNTIME_DIR = BREP_DIR / "runtime"
 
 CACHE_DIR = Path(tempfile.gettempdir()) / f"pybrep_query_cache_{os.getuid()}"
-BUILD_SCHEMA_VERSION = "pybrep_bridge_v8"
+BUILD_SCHEMA_VERSION = "pybrep_bridge_v9"
 MAX_COMPILE_WORKERS = 4
 
 VERIFIED_X64_TARGETS: tuple[tuple[str, str, str], ...] = (
@@ -107,10 +107,17 @@ PROFILE_PROD_X64_TARGET: tuple[str, str, str] = (
     "LeanQbe/T/Examples/BRep/Amd64/NativeBRepProfileProd.lean",
 )
 
+ANALYTIC_TOTAL_X64_TARGET: tuple[str, str, str] = (
+    "analytic_total",
+    "verified_brep_analytic_total_x64",
+    "LeanQbe/T/Examples/BRep/Amd64/NativeBRepAnalyticTotal.lean",
+)
+
 ALL_VERIFIED_X64_TARGETS: tuple[tuple[str, str, str], ...] = (
     *VERIFIED_X64_TARGETS,
     STEP_VERIFY_X64_TARGET,
     PROFILE_PROD_X64_TARGET,
+    ANALYTIC_TOTAL_X64_TARGET,
 )
 
 VERIFIED_X64_C0_SOURCES: tuple[str, ...] = (
@@ -126,6 +133,7 @@ VERIFIED_X64_C0_SOURCES: tuple[str, ...] = (
     "LeanQbe/T/Examples/BRep/Src/StepExport.lean",
     "LeanQbe/T/Examples/BRep/Src/StepVerify.lean",
     "LeanQbe/T/Examples/BRep/Src/ProfileProd.lean",
+    "LeanQbe/T/Examples/BRep/Src/AnalyticTotal.lean",
     "LeanQbe/T/Examples/BRep/Src/NumFieldPrim.lean",
     "LeanQbe/T/Examples/BRep/Src/RurNfpMod.lean",
     "LeanQbe/T/Examples/BRep/Query/Src/ConstraintsSolve.lean",
@@ -548,6 +556,7 @@ def _verified_x64_source_paths(repo_root: Path) -> list[Path]:
         repo_root / "scripts" / "EmitBRepAsm.lean",
         repo_root / "scripts" / "EmitStepVerifyAsm.lean",
         repo_root / "scripts" / "EmitProfileProdAsm.lean",
+        repo_root / "scripts" / "EmitAnalyticTotalAsm.lean",
     ]
     olean_root = repo_root / ".lake" / "build" / "lib" / "lean"
     for _, _, rel in ALL_VERIFIED_X64_TARGETS:
@@ -670,6 +679,30 @@ def ensure_verified_x64_objects(force: bool = False) -> tuple[list[Path], str]:
                 f"{' '.join(pp_cmd)}\n--- stdout ---\n{pp_proc.stdout}\n--- stderr ---\n{pp_proc.stderr}"
             )
 
+        at_stem = ANALYTIC_TOTAL_X64_TARGET[1]
+        at_s = tmp_dir / f"{at_stem}.S"
+        at_cmd = [
+            "lake",
+            "env",
+            "lean",
+            "--run",
+            str(repo_root / "scripts" / "EmitAnalyticTotalAsm.lean"),
+            "--out",
+            str(at_s),
+        ]
+        at_proc = subprocess.run(
+            at_cmd,
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if at_proc.returncode != 0:
+            raise RuntimeError(
+                f"Verified x86-64 analytic_total emission failed (rc={at_proc.returncode}): "
+                f"{' '.join(at_cmd)}\n--- stdout ---\n{at_proc.stdout}\n--- stderr ---\n{at_proc.stderr}"
+            )
+
         asm_jobs: list[tuple[list[str], Path]] = []
         for _, stem, _ in ALL_VERIFIED_X64_TARGETS:
             s_path = tmp_dir / f"{stem}.S"
@@ -776,6 +809,8 @@ def ensure_bridge_library(
         BREP_RUNTIME_DIR / "brep_bsp3d_fastpath.inc",
         BREP_RUNTIME_DIR / "brep_poly_bool_total_proto.h",
         BREP_RUNTIME_DIR / "brep_poly_bool_total_live.inc",
+        BREP_RUNTIME_DIR / "brep_analytic_total_proto.h",
+        BREP_RUNTIME_DIR / "brep_analytic_total_live.inc",
         BREP_RUNTIME_DIR / "brep_step_v2_proto.h",
         BREP_RUNTIME_DIR / "brep_step_v2_live.inc",
         BREP_RUNTIME_DIR / "brep_exact_core.h",
@@ -858,6 +893,7 @@ def ensure_bridge_library(
                 "-DBREP_LINK_VERIFIED_X64",
                 "-DBREP_LINK_VERIFIED_X64_STEP_V2",
                 "-DBREP_LINK_VERIFIED_X64_PROFILE_PROD",
+                "-DBREP_LINK_VERIFIED_X64_ANALYTIC_TOTAL",
             ]
             if use_verified_x64
             else []
