@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Flint.Spec.CaFull
 public import LeanQbe.T.Examples.Flint.Proofs.CaMath
 public import LeanQbe.T.Examples.Flint.Proofs.CaHeap
 public import LeanQbe.T.Examples.Flint.Proofs.CaTailKit
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -53,11 +54,6 @@ open LeanQbe.T.Examples.Flint.Spec.CaDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
 public section
-
-private theorem wp_ld {Γ : Env} {t : Ty} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs}
-    (h : loadVal m t p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
 
 private theorem wp_st_var {Γ : Env} {t : Ty} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs}

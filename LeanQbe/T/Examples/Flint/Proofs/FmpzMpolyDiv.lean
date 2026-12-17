@@ -54,8 +54,6 @@ public section
 
 /-! ## 1. Reusable Multi-Temp Arena, `OptDom`, Focus & Single-Slot Steal Helpers -/
 
-private theorem div_bv64_lt56 {n : Nat} (h : n < 2 ^ 56) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
 private theorem div_8lt64 {n : Nat} (h : n < 2 ^ 56) : 8 * n ≤ 2 ^ 64 :=
   Nat.le_of_lt (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left h (by decide : 0 < 8)) (by decide))
 private theorem div_row0_le {m n k al nv : Nat} (h1 : m = n) (h2 : m + k = al) (hp : 0 < n) :
@@ -1697,7 +1695,7 @@ private theorem divexact_loop_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     fmpzMpolyBufAt_withDom_unpack hmBufQ
   have hnvQNat : (BitVec.ofNat 64 nvQ).toNat = nvQ := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnvQLt]
-  have hallocQNat : (BitVec.ofNat 64 allocQ).toNat = allocQ := div_bv64_lt56 (hcsQLen ▸ hcsQLt)
+  have hallocQNat : (BitVec.ofNat 64 allocQ).toNat = allocQ := fk_ofNat56 (hcsQLen ▸ hcsQLt)
   have hldNvQ : loadVal ml i64 (qPtr + 32#64) = some (BitVec.ofNat 64 nvQ) :=
     loadVal_cell64 (fperm% hflatQ)
   have hldAlQ : loadVal ml i64 (qPtr + 24#64) = some (BitVec.ofNat 64 allocQ) := by
@@ -1707,7 +1705,7 @@ private theorem divexact_loop_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (fperm% hExtRes :
         (WithDom (FmpzMpolyAtCap stl qtmp Qp alQtmpL) dQtmpL ⋆ _) ml))
   have hQpLenNat : (BitVec.ofNat 64 Qp.terms.length).toNat = Qp.terms.length :=
-    div_bv64_lt56 (Nat.lt_of_le_of_lt (hlenQp ▸ halQp ▸ Nat.le_add_right _ _) hltQp)
+    fk_ofNat56 (Nat.lt_of_le_of_lt (hlenQp ▸ halQp ▸ Nat.le_add_right _ _) hltQp)
   have hldLenQtmp : loadVal ml i64 (qtmp + 16#64) =
       some (BitVec.ofNat 64 Qp.terms.length) := loadVal_cell64 (fperm% hflQp)
   fsteps_straight
@@ -1843,8 +1841,8 @@ theorem fmpz_mpoly_divexact_wp (Γ : Env)
     hldCB, hldEB, hldBi⟩ := fmpzMpolyBinCapPre_read_b (m := m) (by fperm hUnpCtx)
   have hnvANat : (BitVec.ofNat 64 A.nvars).toNat = A.nvars := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnvALt]
-  have hlaNat : (BitVec.ofNat 64 A.terms.length).toNat = A.terms.length := div_bv64_lt56 hlaLt
-  have hlbNat : (BitVec.ofNat 64 B.terms.length).toNat = B.terms.length := div_bv64_lt56 hlbLt
+  have hlaNat : (BitVec.ofNat 64 A.terms.length).toNat = A.terms.length := fk_ofNat56 hlaLt
+  have hlbNat : (BitVec.ofNat 64 B.terms.length).toNat = B.terms.length := fk_ofNat56 hlbLt
   have hldAr : loadVal m i64 (ctx + 8#64) = some arena := loadVal_cell64 (fperm% hUnpCtx)
   have hldPool : loadVal m i64 ctx = some pool := loadVal_cell64 (fperm% hUnpCtx)
   dsimp only [Func.wp, fmpz_mpoly_divexact, fmpz_mpoly_divexact_body]
@@ -2142,7 +2140,7 @@ theorem fmpz_mpoly_divexact_wp (Γ : Env)
                           loadVal_cell64 (fperm% hflRem)
                         have hRemLenNat : (BitVec.ofNat 64 Rem.terms.length).toNat =
                             Rem.terms.length :=
-                          div_bv64_lt56
+                          fk_ofNat56
                             (Nat.lt_of_le_of_lt (hlenR ▸ halR ▸ Nat.le_add_right _ _) hltR)
                         refine ⟨BitVec.ofNat 64 Rem.terms.length, hldLenR, ?_⟩
                         fbranch hremPos hremZero

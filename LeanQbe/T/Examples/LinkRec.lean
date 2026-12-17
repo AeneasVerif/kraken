@@ -101,50 +101,59 @@ def evenOddRecEnv (k : Nat) : Env
   | _, _, _ => fun _ _ _ _ => False
 
 private theorem bv64_sub_one_toNat {n : BitVec 64} (hn : n.toNat ≠ 0) :
-    (n - 1#64).toNat = n.toNat - 1 := by
-  have hlt : n.toNat < 2 ^ 64 := n.isLt
-  rw [BitVec.toNat_sub]
-  simp only [BitVec.toNat_ofNat]
-  omega
+    (n - 1#64).toNat = n.toNat - 1 :=
+  BitVec.toNat_sub_of_le (BitVec.le_def.mpr (Nat.pos_of_ne_zero hn))
+
+private theorem pred_mod2_eq1_iff {m : Nat} (hm : m ≠ 0) : (m - 1) % 2 = 1 ↔ m % 2 = 0 := by
+  obtain ⟨k, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hm
+  rw [Nat.succ_sub_one, Nat.succ_eq_add_one, Nat.add_mod]
+  rcases Nat.mod_two_eq_zero_or_one k with h | h <;> simp [h]
+
+private theorem pred_mod2_eq0_iff {m : Nat} (hm : m ≠ 0) : (m - 1) % 2 = 0 ↔ m % 2 = 1 := by
+  obtain ⟨k, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hm
+  rw [Nat.succ_sub_one, Nat.succ_eq_add_one, Nat.add_mod]
+  rcases Nat.mod_two_eq_zero_or_one k with h | h <;> simp [h]
 
 theorem isEven_step (Γ : Env) (k : Nat)
     (hodd : ∀ k' < k, ∀ args m Q X, isOddSpec k' args m Q X → Γ "isOdd" [i64] [i64] args m Q X) :
     ∀ args m Q X, isEvenSpec k args m Q X → Func.wp Γ isEven.body args m Q X := by
   rintro ⟨n, ⟨⟩⟩ m Q X ⟨hn, hQ⟩
-  dsimp only [Func.wp, isEven]; wp_unfold
+  dsimp only [Func.wp, isEven]
+  simp only [wp_let_cmp_eq, wp_let_sub_eq, wp_jnz, wp_ret, vals_cons, vals_nil,
+    Arg.val_var, Arg.val_imm, liftCmp, lift2, evalBits_eq_beq, cast_eq, beq_iff_eq,
+    beq_eq_false_iff_ne]
   constructor
   · intro h0
     subst h0; exact hQ
   · intro hne
     have hnz : n.toNat ≠ 0 := fun hz => hne (BitVec.eq_of_toNat_eq hz)
-    have hk1 : k - 1 < k := by omega
+    have hk1 : k - 1 < k := Nat.sub_lt (Nat.lt_of_lt_of_le (Nat.pos_of_ne_zero hnz) hn) (by decide)
     refine wp_call_of_spec _ _ (hodd (k - 1) hk1 (n - 1#64, ()) m Q X ⟨?_, ?_⟩)
-    · rw [bv64_sub_one_toNat hnz]; omega
+    · rw [bv64_sub_one_toNat hnz]; exact Nat.sub_le_sub_right hn 1
     · have hsub := bv64_sub_one_toNat hnz
       have heq : isOddVal (n - 1#64) = isEvenVal n := by
-        simp only [isOddVal, isEvenVal, hsub]
-        have : (n.toNat - 1) % 2 = 1 ↔ n.toNat % 2 = 0 := by omega
-        simp [this]
+        simp only [isOddVal, isEvenVal, hsub, pred_mod2_eq1_iff hnz]
       rw [heq]; exact hQ
 
 theorem isOdd_step (Γ : Env) (k : Nat)
     (heven : ∀ k' < k, ∀ args m Q X, isEvenSpec k' args m Q X → Γ "isEven" [i64] [i64] args m Q X) :
     ∀ args m Q X, isOddSpec k args m Q X → Func.wp Γ isOdd.body args m Q X := by
   rintro ⟨n, ⟨⟩⟩ m Q X ⟨hn, hQ⟩
-  dsimp only [Func.wp, isOdd]; wp_unfold
+  dsimp only [Func.wp, isOdd]
+  simp only [wp_let_cmp_eq, wp_let_sub_eq, wp_jnz, wp_ret, vals_cons, vals_nil,
+    Arg.val_var, Arg.val_imm, liftCmp, lift2, evalBits_eq_beq, cast_eq, beq_iff_eq,
+    beq_eq_false_iff_ne]
   constructor
   · intro h0
     subst h0; exact hQ
   · intro hne
     have hnz : n.toNat ≠ 0 := fun hz => hne (BitVec.eq_of_toNat_eq hz)
-    have hk1 : k - 1 < k := by omega
+    have hk1 : k - 1 < k := Nat.sub_lt (Nat.lt_of_lt_of_le (Nat.pos_of_ne_zero hnz) hn) (by decide)
     refine wp_call_of_spec _ _ (heven (k - 1) hk1 (n - 1#64, ()) m Q X ⟨?_, ?_⟩)
-    · rw [bv64_sub_one_toNat hnz]; omega
+    · rw [bv64_sub_one_toNat hnz]; exact Nat.sub_le_sub_right hn 1
     · have hsub := bv64_sub_one_toNat hnz
       have heq : isEvenVal (n - 1#64) = isOddVal n := by
-        simp only [isEvenVal, isOddVal, hsub]
-        have : (n.toNat - 1) % 2 = 0 ↔ n.toNat % 2 = 1 := by omega
-        simp [this]
+        simp only [isEvenVal, isOddVal, hsub, pred_mod2_eq0_iff hnz]
       rw [heq]; exact hQ
 
 theorem evenOddRecMod_wp_step :
@@ -196,7 +205,10 @@ theorem recSum_step (Γ : Env) (k : Nat)
       Γ "recSum" [i64, i64] [i64] args m Q X) :
     ∀ args m Q X, recSumSpec k args m Q X → Func.wp Γ recSum.body args m Q X := by
   rintro ⟨n, f, ⟨⟩⟩ m Q X ⟨hf, hout⟩
-  dsimp only [Func.wp, recSum]; wp_unfold
+  dsimp only [Func.wp, recSum]
+  simp only [wp_let_cmp_eq, wp_let_sub_eq, wp_jnz, wp_ret, wp_exit,
+    vals_cons, vals_nil, Arg.val_var, Arg.val_imm, liftCmp, lift2, evalBits_eq_beq, cast_eq,
+    beq_iff_eq, beq_eq_false_iff_ne]
   constructor
   · intro hf0
     subst hf0; exact hout
@@ -210,11 +222,13 @@ theorem recSum_step (Γ : Env) (k : Nat)
     · intro hnne
       have hbeq : (n == 0#64) = false := beq_false_of_ne hnne
       simp only [hbeq, Bool.false_eq_true, ↓reduceIte] at hout
-      have hk1 : k - 1 < k := by omega
-      have hfsub : (f - 1#64).toNat = f' := by rw [bv64_sub_one_toNat hfnz, hf']; omega
+      have hk1 : k - 1 < k :=
+        Nat.sub_lt (Nat.lt_of_lt_of_le (Nat.pos_of_ne_zero hfnz) hf) (by decide)
+      have hfsub : (f - 1#64).toNat = f' := by
+        rw [bv64_sub_one_toNat hfnz, hf', Nat.succ_sub_one]
       refine wp_call_of_spec _ _ (hrec (k - 1) hk1 (n - 1#64, f - 1#64, ()) m
         (fun r m' => Q (n + r.1, ()) m') X ⟨?_, ?_⟩)
-      · rw [hfsub]; omega
+      · rw [hfsub]; exact Nat.le_sub_one_of_lt (Nat.lt_of_lt_of_le (hf' ▸ Nat.lt_succ_self f') hf)
       · rw [hfsub]
         cases ho : recSumOutcome (n - 1#64) f' with
         | inl s => rw [ho] at hout; exact hout

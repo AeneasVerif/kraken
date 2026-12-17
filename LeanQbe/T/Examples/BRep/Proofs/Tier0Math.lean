@@ -18,6 +18,7 @@ import Init.Grind
 import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # Pure Mathematical Soundness for Tier -1 / Tier 0 B-Rep Filters (`BRep/Proofs/Tier0Math.lean`)
@@ -42,6 +43,8 @@ namespace LeanQbe.T.Examples.BRep.Proofs
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv64_and_msb_ne_zero_iff dyadic_add_same_exp
+  dyadic_mono_exp dyadic_mono_mant dyadic_neg_mant dyadic_shift_int dyadic_sub_same_exp)
 
 /-! ## 1. Private `dyadicVal` & `BitVec 64` Helpers -/
 
@@ -55,49 +58,10 @@ private theorem dyadicVal_nonneg_of_nonneg {m : Int} (hm : 0 ≤ m) (e : Int) :
   rw [dyadicVal_eq_zpow]
   exact Rat.mul_nonneg (Rat.intCast_nonneg.mpr hm) (Rat.le_of_lt (Rat.zpow_pos (by decide)))
 
-private theorem dyadicVal_neg_mant (m e : Int) :
-    dyadicVal (-m) e = -dyadicVal m e := by
-  rw [dyadicVal_eq_zpow, dyadicVal_eq_zpow, Rat.intCast_neg]; grind
-
-private theorem dyadicVal_add_same_exp (m1 m2 e : Int) :
-    dyadicVal m1 e + dyadicVal m2 e = dyadicVal (m1 + m2) e := by
-  rw [dyadicVal_eq_zpow, dyadicVal_eq_zpow, dyadicVal_eq_zpow, Rat.intCast_add]; grind
-
-private theorem dyadicVal_sub_same_exp (m1 m2 e : Int) :
-    dyadicVal m1 e - dyadicVal m2 e = dyadicVal (m1 - m2) e := by
-  rw [dyadicVal_eq_zpow, dyadicVal_eq_zpow, dyadicVal_eq_zpow, Rat.intCast_sub]; grind
-
-private theorem dyadicVal_mono_mant {m1 m2 : Int} (h : m1 ≤ m2) (e : Int) :
-    dyadicVal m1 e ≤ dyadicVal m2 e := by
-  rw [dyadicVal_eq_zpow, dyadicVal_eq_zpow]
-  exact Rat.mul_le_mul_of_nonneg_right (Rat.intCast_le_intCast.mpr h)
-    (Rat.le_of_lt (Rat.zpow_pos (by decide)))
-
 private theorem dyadicVal_strictMono_mant {m1 m2 : Int} (h : m1 < m2) (e : Int) :
     dyadicVal m1 e < dyadicVal m2 e := by
   rw [dyadicVal_eq_zpow, dyadicVal_eq_zpow]
   exact Rat.mul_lt_mul_of_pos_right (Rat.intCast_lt_intCast.mpr h) (Rat.zpow_pos (by decide))
-
-private theorem dyadicVal_mono_exp {m : Int} (hm : 0 ≤ m) {e1 e2 : Int} (he : e1 ≤ e2) :
-    dyadicVal m e1 ≤ dyadicVal m e2 := by
-  rw [dyadicVal_eq_zpow, dyadicVal_eq_zpow]
-  have hz : (2 : Rat) ^ e1 ≤ (2 : Rat) ^ e2 := by
-    have hdiff : e2 = e1 + ((e2 - e1).toNat : Int) := by omega
-    rw [hdiff, Rat.zpow_add (by decide), Rat.zpow_natCast]
-    have hge1 : (1 : Rat) ≤ (2 : Rat) ^ (e2 - e1).toNat := by
-      have hnat : 1 ≤ 2 ^ (e2 - e1).toNat := Nat.one_le_two_pow
-      simpa [Rat.natCast_pow] using Rat.natCast_le_natCast.mpr hnat
-    have := Rat.mul_le_mul_of_nonneg_left hge1 (Rat.le_of_lt (Rat.zpow_pos (a := (2 : Rat))
-      (by decide) (n := e1)))
-    rwa [Rat.mul_one] at this
-  exact Rat.mul_le_mul_of_nonneg_left hz (Rat.intCast_nonneg.mpr hm)
-
-private theorem dyadicVal_shift_int (m : Int) (s : Nat) (e : Int) :
-    dyadicVal (m * ((2 ^ s : Nat) : Int)) e = dyadicVal m (e + (s : Int)) := by
-  rw [dyadicVal_eq_zpow, dyadicVal_eq_zpow, Rat.intCast_mul, Rat.intCast_natCast, Rat.natCast_pow]
-  have h2 : ((2 : Nat) : Rat) = (2 : Rat) := rfl
-  rw [h2, ← Rat.zpow_natCast, Rat.zpow_add (by decide)]
-  grind
 
 private theorem dyadicVal_abs (m e : Int) :
     (dyadicVal m e).abs = dyadicVal (m.natAbs : Int) e := by
@@ -106,9 +70,9 @@ private theorem dyadicVal_abs (m e : Int) :
     rw [hnat, Rat.abs_of_nonneg (dyadicVal_nonneg_of_nonneg hm e)]
   · have hnat : (m.natAbs : Int) = -m := by omega
     have hle : dyadicVal m e ≤ 0 := by
-      have := dyadicVal_mono_mant (show m ≤ 0 by omega) e
+      have := dyadic_mono_mant (show m ≤ 0 by omega) e
       rwa [dyadicVal_zero] at this
-    rw [hnat, dyadicVal_neg_mant, Rat.abs_of_nonpos hle]
+    rw [hnat, dyadic_neg_mant, Rat.abs_of_nonpos hle]
 
 private theorem nat_xor_two_pow_63_of_lt {n : Nat} (hn : n < 2 ^ 63) :
     n ^^^ 2 ^ 63 = n + 2 ^ 63 := by
@@ -166,41 +130,6 @@ private theorem bv64_and_body_toNat (u : BitVec 64) :
     (u &&& 0x7FFFFFFFFFFFFFFF#64).toNat = u.toNat % 2 ^ 63 := by
   rw [BitVec.toNat_and, show (0x7FFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 63 - 1 by decide,
     Nat.and_two_pow_sub_one_eq_mod]
-
-private theorem bv64_and_msb_ne_zero_iff (u : BitVec 64) :
-    ((u &&& 0x8000000000000000#64) != 0#64) = decide (2 ^ 63 ≤ u.toNat) := by
-  have hbit : (u &&& 0x8000000000000000#64).toNat =
-      if 2 ^ 63 ≤ u.toNat then 2 ^ 63 else 0 := by
-    rw [BitVec.toNat_and, show (0x8000000000000000#64 : BitVec 64).toNat = 2 ^ 63 by decide]
-    apply Nat.eq_of_testBit_eq; intro i
-    rw [Nat.testBit_and, Nat.testBit_two_pow]
-    by_cases hi : i = 63
-    · subst hi
-      simp only [decide_true, Bool.and_true]
-      by_cases hge : 2 ^ 63 ≤ u.toNat
-      · simp only [hge, ↓reduceIte, Nat.testBit_two_pow, decide_true]
-        simp only [Nat.testBit, Nat.shiftRight_eq_div_pow]
-        have hlt := u.isLt
-        have hd : u.toNat / 2 ^ 63 = 1 := by omega
-        rw [hd]; decide
-      · simp only [hge, ↓reduceIte, Nat.zero_testBit]
-        simp only [Nat.testBit, Nat.shiftRight_eq_div_pow]
-        have hd : u.toNat / 2 ^ 63 = 0 := Nat.div_eq_of_lt (by omega)
-        rw [hd]; decide
-    · have hne : decide (63 = i) = false := by simp; omega
-      rw [hne, Bool.and_false]
-      split
-      · rw [Nat.testBit_two_pow, hne]
-      · simp
-  by_cases hge : 2 ^ 63 ≤ u.toNat
-  · simp only [hge, decide_true, ↓reduceIte] at hbit ⊢
-    rw [bne_iff_ne]
-    intro h0
-    have := congrArg BitVec.toNat h0
-    rw [hbit] at this; simp at this
-  · simp only [hge, decide_false, ↓reduceIte] at hbit ⊢
-    rw [bne_eq_false_iff_eq]
-    exact BitVec.eq_of_toNat_eq (by rw [hbit]; rfl)
 
 private theorem bv64_f64SignBit_eq (u : BitVec 64) :
     f64SignBit u = decide (2 ^ 63 ≤ u.toNat) := by
@@ -391,9 +320,9 @@ private theorem f64MagOfBody_strictMono {b1 b2 : Nat} (hlt : b1 < b2) :
         dyadicVal_strictMono_mant (by omega) (-1074)
       have hstep2 : dyadicVal ((2 ^ 52 : Nat) : Int) (-1074) ≤
           dyadicVal ((2 ^ 52 + f2 : Nat) : Int) ((e2 : Int) - 1075) := by
-        have hm := dyadicVal_mono_mant
+        have hm := dyadic_mono_mant
           (show ((2 ^ 52 : Nat) : Int) ≤ ((2 ^ 52 + f2 : Nat) : Int) by omega) (-1074)
-        have he := dyadicVal_mono_exp
+        have he := dyadic_mono_exp
           (show (0 : Int) ≤ ((2 ^ 52 + f2 : Nat) : Int) by omega)
           (show (-1074 : Int) ≤ (e2 : Int) - 1075 by omega)
         exact Rat.le_trans hm he
@@ -406,14 +335,14 @@ private theorem f64MagOfBody_strictMono {b1 b2 : Nat} (hlt : b1 < b2) :
       have hshift :
           dyadicVal (((2 ^ 52 : Nat) : Int) * ((2 ^ 1 : Nat) : Int)) ((e1 : Int) - 1075) =
             dyadicVal ((2 ^ 52 : Nat) : Int) ((e1 : Int) - 1075 + 1) :=
-        dyadicVal_shift_int ((2 ^ 52 : Nat) : Int) 1 ((e1 : Int) - 1075)
+        dyadic_shift_int ((2 ^ 52 : Nat) : Int) 1 ((e1 : Int) - 1075)
       rw [hshift] at hstep1
       have hstep2 : dyadicVal ((2 ^ 52 : Nat) : Int) ((e1 : Int) - 1075 + 1) ≤
           dyadicVal ((2 ^ 52 + f2 : Nat) : Int) ((e2 : Int) - 1075) := by
-        have hm := dyadicVal_mono_mant
+        have hm := dyadic_mono_mant
           (show ((2 ^ 52 : Nat) : Int) ≤ ((2 ^ 52 + f2 : Nat) : Int) by omega)
           ((e1 : Int) - 1075 + 1)
-        have he := dyadicVal_mono_exp
+        have he := dyadic_mono_exp
           (show (0 : Int) ≤ ((2 ^ 52 + f2 : Nat) : Int) by omega)
           (show (e1 : Int) - 1075 + 1 ≤ (e2 : Int) - 1075 by omega)
         exact Rat.le_trans hm he
@@ -674,7 +603,7 @@ public theorem fb64_sgn_neg_sound {w : Fb64Word} {x : CReal}
   have hbounds := henc.resolve_left hfin
   have hposRat : (0 : Rat) < dyadicVal (-(w.mid_m.toInt + Int.ofNat w.rad_m.toNat)) w.exp.toInt :=
     dyadicVal_pos_of_pos (by omega) w.exp.toInt
-  rw [dyadicVal_neg_mant] at hposRat
+  rw [dyadic_neg_mant] at hposRat
   have hnegC : CReal.ofRat (dyadicVal (w.mid_m.toInt + Int.ofNat w.rad_m.toNat) w.exp.toInt) <
       (0 : CReal) :=
     (CReal.ofRat_lt_iff _ 0).mpr (by grind)
@@ -701,14 +630,14 @@ public theorem fb64_neg_encloses {w : Fb64Word} {x : CReal}
   have hlo :
       CReal.ofRat (dyadicVal (-w.mid_m.toInt - Int.ofNat w.rad_m.toNat) w.exp.toInt) ≤ -x := by
     have h1 := CReal.neg_le_neg hbounds.2
-    rw [← CReal.ofRat_neg, ← dyadicVal_neg_mant] at h1
+    rw [← CReal.ofRat_neg, ← dyadic_neg_mant] at h1
     have heq : -(w.mid_m.toInt + Int.ofNat w.rad_m.toNat) =
         -w.mid_m.toInt - Int.ofNat w.rad_m.toNat := by simp only [Int.ofNat_eq_natCast]; omega
     rwa [heq] at h1
   have hhi :
       -x ≤ CReal.ofRat (dyadicVal (-w.mid_m.toInt + Int.ofNat w.rad_m.toNat) w.exp.toInt) := by
     have h1 := CReal.neg_le_neg hbounds.1
-    rw [← CReal.ofRat_neg, ← dyadicVal_neg_mant] at h1
+    rw [← CReal.ofRat_neg, ← dyadic_neg_mant] at h1
     have heq : -(w.mid_m.toInt - Int.ofNat w.rad_m.toNat) =
         -w.mid_m.toInt + Int.ofNat w.rad_m.toNat := by simp only [Int.ofNat_eq_natCast]; omega
     rwa [heq] at h1
@@ -730,11 +659,11 @@ public theorem fb64_encloses_of_shift_up {x : CReal} {m m' : Int} {rad rad' : Na
   have hhiInt : m + (rad : Int) ≤ (m' + (rad' : Int)) * ((2 ^ s : Nat) : Int) := by
     rw [Int.add_mul]; omega
   have hloD : dyadicVal (m' - (rad' : Int)) (e + (s : Int)) ≤ dyadicVal (m - (rad : Int)) e := by
-    rw [← dyadicVal_shift_int (m' - (rad' : Int)) s e]
-    exact dyadicVal_mono_mant hloInt e
+    rw [← dyadic_shift_int (m' - (rad' : Int)) s e]
+    exact dyadic_mono_mant hloInt e
   have hhiD : dyadicVal (m + (rad : Int)) e ≤ dyadicVal (m' + (rad' : Int)) (e + (s : Int)) := by
-    rw [← dyadicVal_shift_int (m' + (rad' : Int)) s e]
-    exact dyadicVal_mono_mant hhiInt e
+    rw [← dyadic_shift_int (m' + (rad' : Int)) s e]
+    exact dyadic_mono_mant hhiInt e
   exact ⟨CReal.le_trans ((CReal.ofRat_le_iff _ _).mpr hloD) hxlo,
          CReal.le_trans hxhi ((CReal.ofRat_le_iff _ _).mpr hhiD)⟩
 
@@ -879,7 +808,7 @@ public theorem fb64_encloses_of_shift_left {x : CReal} {m : Int} {rad ls : Nat} 
     have h1 : m * ((2 ^ ls : Nat) : Int) - ((rad * 2 ^ ls : Nat) : Int) =
         (m - (rad : Int)) * ((2 ^ ls : Nat) : Int) := by
       rw [Int.sub_mul, Int.natCast_mul]
-    rw [h1, dyadicVal_shift_int]
+    rw [h1, dyadic_shift_int]
     congr 1; omega
   have heqHi :
       dyadicVal (m * ((2 ^ ls : Nat) : Int) + ((rad * 2 ^ ls : Nat) : Int)) (e - (ls : Int)) =
@@ -887,7 +816,7 @@ public theorem fb64_encloses_of_shift_left {x : CReal} {m : Int} {rad ls : Nat} 
     have h1 : m * ((2 ^ ls : Nat) : Int) + ((rad * 2 ^ ls : Nat) : Int) =
         (m + (rad : Int)) * ((2 ^ ls : Nat) : Int) := by
       rw [Int.add_mul, Int.natCast_mul]
-    rw [h1, dyadicVal_shift_int]
+    rw [h1, dyadic_shift_int]
     congr 1; omega
   rw [heqLo, heqHi]
   exact ⟨hxlo, hxhi⟩
@@ -903,10 +832,10 @@ public theorem fb64_add_encloses_raw {x y : CReal} {am bm : Int} {ar br : Nat} {
   simp only [Int.ofNat_eq_natCast] at hxlo hxhi hylo hyhi ⊢
   have hlo : dyadicVal ((am + bm) - ((ar + br : Nat) : Int)) e =
       dyadicVal (am - (ar : Int)) e + dyadicVal (bm - (br : Int)) e := by
-    rw [dyadicVal_add_same_exp]; congr 1; omega
+    rw [dyadic_add_same_exp]; congr 1; omega
   have hhi : dyadicVal ((am + bm) + ((ar + br : Nat) : Int)) e =
       dyadicVal (am + (ar : Int)) e + dyadicVal (bm + (br : Int)) e := by
-    rw [dyadicVal_add_same_exp]; congr 1; omega
+    rw [dyadic_add_same_exp]; congr 1; omega
   rw [hlo, hhi, CReal.ofRat_add, CReal.ofRat_add]
   exact ⟨by grind, by grind⟩
 
@@ -941,19 +870,19 @@ public theorem fb64_add_encloses_far {x y : CReal} {am bm : Int} {ar br : Nat} {
     have hbound : bm + (br : Int) ≤ ((2 ^ 61 : Nat) : Int) ∧
         -((2 ^ 61 : Nat) : Int) ≤ bm - (br : Int) := by omega
     have hy_ub : dyadicVal (bm + (br : Int)) be ≤ dyadicVal 1 ae := by
-      have h1 := dyadicVal_mono_mant hbound.1 be
+      have h1 := dyadic_mono_mant hbound.1 be
       have h2 : dyadicVal ((2 ^ 61 : Nat) : Int) be = dyadicVal 1 (be + 61) := by
-        simpa [Int.one_mul] using dyadicVal_shift_int 1 61 be
+        simpa [Int.one_mul] using dyadic_shift_int 1 61 be
       rw [h2] at h1
-      exact Rat.le_trans h1 (dyadicVal_mono_exp (by omega) hgap)
+      exact Rat.le_trans h1 (dyadic_mono_exp (by omega) hgap)
     have hy_lb : dyadicVal (-1) ae ≤ dyadicVal (bm - (br : Int)) be := by
-      have h1 := dyadicVal_mono_mant hbound.2 be
+      have h1 := dyadic_mono_mant hbound.2 be
       have h2 : dyadicVal (-((2 ^ 61 : Nat) : Int)) be = dyadicVal (-1) (be + 61) := by
-        simpa [Int.neg_mul, Int.one_mul] using dyadicVal_shift_int (-1) 61 be
+        simpa [Int.neg_mul, Int.one_mul] using dyadic_shift_int (-1) 61 be
       rw [h2] at h1
       have h3 : dyadicVal (-1) ae ≤ dyadicVal (-1) (be + 61) := by
-        rw [dyadicVal_neg_mant, dyadicVal_neg_mant]
-        have := dyadicVal_mono_exp (m := 1) (by omega) hgap; grind
+        rw [dyadic_neg_mant, dyadic_neg_mant]
+        have := dyadic_mono_exp (m := 1) (by omega) hgap; grind
       exact Rat.le_trans h3 h1
     have hy_c_lo : CReal.ofRat (dyadicVal (-1) ae) ≤ y :=
       CReal.le_trans ((CReal.ofRat_le_iff _ _).mpr hy_lb) hylo
@@ -961,10 +890,10 @@ public theorem fb64_add_encloses_far {x y : CReal} {am bm : Int} {ar br : Nat} {
       CReal.le_trans hyhi ((CReal.ofRat_le_iff _ _).mpr hy_ub)
     have hlo : dyadicVal (am - ((ar + 1 : Nat) : Int)) ae =
         dyadicVal (am - (ar : Int)) ae + dyadicVal (-1) ae := by
-      rw [dyadicVal_add_same_exp]; congr 1; omega
+      rw [dyadic_add_same_exp]; congr 1; omega
     have hhi : dyadicVal (am + ((ar + 1 : Nat) : Int)) ae =
         dyadicVal (am + (ar : Int)) ae + dyadicVal 1 ae := by
-      rw [dyadicVal_add_same_exp]; congr 1; omega
+      rw [dyadic_add_same_exp]; congr 1; omega
     rw [hlo, hhi, CReal.ofRat_add, CReal.ofRat_add]
     exact ⟨by grind, by grind⟩
 
@@ -984,11 +913,11 @@ public theorem fb64_mul_encloses_raw {x y : CReal} {am bm : Int} {ra rb : Nat} {
     dyadicVal_nonneg_of_nonneg (Int.natCast_nonneg rb) be⟩
   have hx : CReal.inBall x ba := by
     unfold CReal.inBall; dsimp only [ba]
-    rw [dyadicVal_sub_same_exp, dyadicVal_add_same_exp]
+    rw [dyadic_sub_same_exp, dyadic_add_same_exp]
     exact ⟨hxlo, hxhi⟩
   have hy : CReal.inBall y bb := by
     unfold CReal.inBall; dsimp only [bb]
-    rw [dyadicVal_sub_same_exp, dyadicVal_add_same_exp]
+    rw [dyadic_sub_same_exp, dyadic_add_same_exp]
     exact ⟨hylo, hyhi⟩
   have hmul := CReal.inBall_mul hx hy
   unfold CReal.inBall RatBall.mul at hmul
@@ -1000,9 +929,9 @@ public theorem fb64_mul_encloses_raw {x y : CReal} {am bm : Int} {ra rb : Nat} {
       dyadicVal (Int.ofNat ra) ae * dyadicVal (Int.ofNat rb) be =
       dyadicVal (Int.ofNat (am.natAbs * rb + bm.natAbs * ra + ra * rb)) (ae + be) := by
     rw [dyadicVal_abs, dyadicVal_abs, dyadicVal_mul, dyadicVal_mul, dyadicVal_mul,
-      Int.add_comm be ae, dyadicVal_add_same_exp, dyadicVal_add_same_exp]
+      Int.add_comm be ae, dyadic_add_same_exp, dyadic_add_same_exp]
     congr 1
-  rw [hmid, hrad, dyadicVal_sub_same_exp, dyadicVal_add_same_exp] at hmul
+  rw [hmid, hrad, dyadic_sub_same_exp, dyadic_add_same_exp] at hmul
   exact hmul
 
 /-- Tight non-negative ball squaring soundness matching both branches of `brep_fb64_sqr`
@@ -1029,10 +958,10 @@ public theorem fb64_sqr_encloses_raw {x : CReal} {am : Int} {ra : Nat} {ae : Int
     have hhiInt : am + (ra : Int) ≤ ((ma + ra : Nat) : Int) := by omega
     have hloInt : -((ma + ra : Nat) : Int) ≤ am - (ra : Int) := by omega
     have h1 : x ≤ CReal.ofRat (dyadicVal ((ma + ra : Nat) : Int) ae) :=
-      CReal.le_trans hxhi ((CReal.ofRat_le_iff _ _).mpr (dyadicVal_mono_mant hhiInt ae))
+      CReal.le_trans hxhi ((CReal.ofRat_le_iff _ _).mpr (dyadic_mono_mant hhiInt ae))
     have h2 : -CReal.ofRat (dyadicVal ((ma + ra : Nat) : Int) ae) ≤ x := by
-      have := CReal.le_trans ((CReal.ofRat_le_iff _ _).mpr (dyadicVal_mono_mant hloInt ae)) hxlo
-      rwa [dyadicVal_neg_mant, CReal.ofRat_neg] at this
+      have := CReal.le_trans ((CReal.ofRat_le_iff _ _).mpr (dyadic_mono_mant hloInt ae)) hxlo
+      rwa [dyadic_neg_mant, CReal.ofRat_neg] at this
     have hsq : x * x ≤
         CReal.ofRat (dyadicVal ((ma + ra : Nat) : Int) ae) *
           CReal.ofRat (dyadicVal ((ma + ra : Nat) : Int) ae) := by
@@ -1058,7 +987,7 @@ public theorem fb64_sqr_encloses_raw {x : CReal} {am : Int} {ra : Nat} {ae : Int
           (ae + ae - 1) = dyadicVal (((ma + ra) * (ma + ra) : Nat) : Int) (ae + ae) := by
         have h2 : (((ma + ra) * (ma + ra) : Nat) : Int) + (((ma + ra) * (ma + ra) : Nat) : Int) =
             (((ma + ra) * (ma + ra) : Nat) : Int) * ((2 ^ 1 : Nat) : Int) := by omega
-        rw [h2, dyadicVal_shift_int]; congr 1; omega
+        rw [h2, dyadic_shift_int]; congr 1; omega
       rw [hshift]
       exact hxabs_ub
   · rename_i hgt
@@ -1088,7 +1017,7 @@ public theorem fb64_sqr_encloses_raw {x : CReal} {am : Int} {ra : Nat} {ae : Int
           (CReal.mul_le_mul_of_nonneg_right hle1 hx0)
       · have heq : -((ma - ra : Nat) : Int) = am + (ra : Int) := by omega
         have hle1 : x ≤ -CReal.ofRat (dyadicVal ((ma - ra : Nat) : Int) ae) := by
-          rw [← CReal.ofRat_neg, ← dyadicVal_neg_mant, heq]; exact hxhi
+          rw [← CReal.ofRat_neg, ← dyadic_neg_mant, heq]; exact hxhi
         have hle2 : CReal.ofRat (dyadicVal ((ma - ra : Nat) : Int) ae) ≤ -x := by grind
         have hnx0 : (0 : CReal) ≤ -x := CReal.le_trans hlb0 hle2
         have hm := CReal.le_trans (CReal.mul_le_mul_of_nonneg_left hle2 hlb0)
@@ -1117,9 +1046,9 @@ public theorem fb64_from_key_interval_encloses_raw {x lo hi : CReal}
   have h2x_hi : (2 : CReal) * x ≤ (lo + hi) + (hi - lo) := by grind
   have hdm_le : dm + (dr : Int) ≤ ((dm.natAbs + dr : Nat) : Int) := by omega
   have hd_ub : hi - lo ≤ CReal.ofRat (dyadicVal ((dm.natAbs + dr : Nat) : Int) de) :=
-    CReal.le_trans hdHi ((CReal.ofRat_le_iff _ _).mpr (dyadicVal_mono_mant hdm_le de))
+    CReal.le_trans hdHi ((CReal.ofRat_le_iff _ _).mpr (dyadic_mono_mant hdm_le de))
   have hhalf : ∀ k e, dyadicVal k (e - 1) * (2 : Rat) = dyadicVal k e := fun k e => by
-    have h1 := dyadicVal_shift_int k 1 (e - 1)
+    have h1 := dyadic_shift_int k 1 (e - 1)
     rw [show e - 1 + ((1 : Nat) : Int) = e by omega] at h1
     rw [dyadicVal_eq_zpow, dyadicVal_eq_zpow] at h1 ⊢
     rw [Rat.intCast_mul] at h1

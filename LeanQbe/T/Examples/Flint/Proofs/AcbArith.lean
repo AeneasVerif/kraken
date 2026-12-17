@@ -47,17 +47,6 @@ open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.AcbArbDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_store2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {ctx v1 v2 : BitVec 64} {k : Expr Val Cont rs}
-    (h1 : storeOk m i64 (ctx + 8#64))
-    (h2 : storeOk (storeMem m i64 (ctx + 8#64) v1) i64 (ctx + 16#64))
-    (hk : wp Γ Q X k (storeMem (storeMem m i64 (ctx + 8#64) v1) i64 (ctx + 16#64) v2)) :
-    wp Γ Q X (.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 8)) fun p1 =>
-      .store (t := i64) (Arg.var v1) (Arg.var p1.1)
-        (.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 16)) fun p2 =>
-        .store (t := i64) (Arg.var v2) (Arg.var p2.1) k)) m := by
-  fsteps_straight; exact ⟨h1, by fsteps_straight; exact ⟨h2, hk⟩⟩
-
 private theorem wp_acb_ctx_loads {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {ctx pool scr : BitVec 64} {st : PoolState} {cap : Nat} {R : Mem 64 → Prop}
     {k : BitVec 64 → BitVec 64 → Expr Val Cont rs}

@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.CaMath
 public import LeanQbe.T.Examples.Flint.Proofs.CaHeap
 public import LeanQbe.T.Examples.Flint.Proofs.CaFieldCore
 public import LeanQbe.T.Examples.Flint.Proofs.CaFieldEvalBody
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -55,25 +56,7 @@ open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.CaDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_ret_store_off {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
-    {p off v : BitVec 64} {rv : Arg Val i64}
-    (h : storeOk m i64 (p + off)) (hk : Q (rv.val, ()) (storeMem m i64 (p + off) v)) :
-    wp Γ Q X (.let_ (op2 (OpCode.add i64) (Arg.var p) (Arg.imm off)) fun p1 =>
-      .store (t := i64) (Arg.var v) (Arg.var p1.1) (.ret (rv, ()))) m := by
-  fsteps_straight; exact ⟨h, by fsteps_straight; exact hk⟩
-
 public section
-
 
 private theorem bigIntListDenotes_getElem {st : PoolState} :
     ∀ {hs : List (BitVec 64)} {zs : List Int} (_ : BigIntListDenotes st hs zs)
@@ -95,7 +78,6 @@ private theorem caCtxSubPtrs_loads {L : CaCtxLayout} {ctx : BitVec 64} {st : Poo
   unfold CaCtxSubPtrs FlintArenaAt at hm
   exact ⟨loadVal_cell64 (fperm% hm), loadVal_cell64 (fperm% hm),
          loadVal_cell64 (fperm% hm), loadVal_cell64 (fperm% hm)⟩
-
 
 private def CaSubRest (L : CaCtxLayout) (ctx : BitVec 64) (st : PoolState) : Mem 64 → Prop :=
   cell64 ctx L.polyPtr ⋆ cell64 (ctx + 8#64) L.arbPtr ⋆
@@ -699,7 +681,6 @@ private theorem acbSlot_ne_acbAt {st : PoolState} {p q : BitVec 64} {v : AcbVal}
   exact acbSlot_ne_acbReads_eval
     (sep_iff.mpr ⟨m1, m2, rfl, hd, h1, ⟨acbAt_to_acbReads h2, h2⟩⟩)
 
-
 private theorem ca_qqbar_refine_ov_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {L : CaCtxLayout} {ctx zPtr pPtr dp mid pm dpz step nxt it : BitVec 64}
     {st stD st2 st3 st4 : PoolState} {ar arD : ArenaState}
@@ -1176,7 +1157,6 @@ private theorem ca_qqbar_refine_resub {L : CaCtxLayout} {ctx : BitVec 64}
        cell64 L.polyPtr L.poolPtr ⋆ cell64 (L.polyPtr + 8#64) L.arenaPtr ⋆ F)) (m1.union m2) :=
     sep_iff.mpr ⟨m1, m2, rfl, hd, ⟨hScrWf.1, hScrWf.2.1, hScrWf.2.2, h1⟩, h2⟩
   fperm [CaSubRest] hArb
-
 
 theorem ca_qqbar_refine_acb_wp (Γ : Env)
     (hAlloc : Γ.Has "ca_field_arena_alloc" caFieldArenaAllocSpec)

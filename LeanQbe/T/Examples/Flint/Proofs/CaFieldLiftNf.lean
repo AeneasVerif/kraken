@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Flint.Spec.CaFull
 public import LeanQbe.T.Examples.Flint.Proofs.CaMath
 public import LeanQbe.T.Examples.Flint.Proofs.CaHeap
 public import LeanQbe.T.Examples.Flint.Proofs.CaFieldCore
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -49,26 +50,6 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Src.CaField
 open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.CaDeps
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st32_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : BitVec 32} {k : Expr Val Cont rs}
-    (h : storeOk m i32 p) (hk : wp Γ Q X k (storeMem m i32 p v)) :
-    wp Γ Q X (.store (t := i32) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
 
 public section
 
@@ -645,8 +626,6 @@ private theorem ca_lift_nf_canon_fail_slot {st : PoolState} {resPtr dstFi : BitV
       (fperm% hR16 : (FmpqPolyEmptySlot (resPtr + 32#64) ⋆ _) m)
   exact caFullSlot_of_mpoly_slots_lift (m := m) (fperm% hR32)
 
-
-
 private theorem ca_lift_nf_canon_ok_den {cs : CaCtxState}
     {fi pos eIdx denP den8 D : Nat} {dstFi : BitVec 64} {P minp : FmpqPoly}
     {esD : List Nat} {idD : List FmpzMpoly} {ivD : Bool} {scD : Int} {vpD : FmpzPoly}
@@ -1157,7 +1136,6 @@ private theorem ca_lift_nf_fromZ_fail_retire {L : CaCtxLayout}
   have hSlF := ca_lift_nf_fromZ_fail_slot (st := st) (m := m6) (fperm% hm6d)
   obtain ⟨ar5, har5, hE45, hm6'⟩ := ca_lift_retire_hdr (m := m6) har4 hRet (fperm% hSlF)
   exact ⟨ar5, har5, ArenaState.Extends.trans hE34 hE45, hm6'⟩
-
 
 theorem ca_lift_to_field_wp_nf (Γ : Env)
     (hCopy : Γ.Has "ca_copy_struct" caCopyStructFullSpec)

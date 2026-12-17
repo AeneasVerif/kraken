@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.QqbarPowRat
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarOps
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarBinop
 public import LeanQbe.T.Examples.Flint.Proofs.FmpzPolyMath
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Std.BigNum.Proofs.BigRatMath
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
@@ -56,16 +57,6 @@ open LeanQbe.T.Examples.Flint.Src.Qqbar
 open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.QqbarDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
 
 public section
 

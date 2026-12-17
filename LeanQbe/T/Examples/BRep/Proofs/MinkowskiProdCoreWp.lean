@@ -15,14 +15,12 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
-import Init.Omega
 
 /-!
 # FrameCalc V2.10 Core WP Proofs (`1`–`7`) for Phase 6 Wave P6-4 Minkowski & Chamfer Producer
@@ -50,11 +48,10 @@ namespace LeanQbe.T.Examples.BRep.Proofs
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open LeanQbe.T.C0Grind
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.MinkowskiProd
 open LeanQbe.T.Examples.BRep.Spec
-open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Reusable Load/Store, BitVec, & Separation-Logic Heap Helpers -/
 
@@ -80,26 +77,22 @@ public theorem bv64_add1_toNat_mp {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
 
 public theorem bv64_mul64_mp (base i : BitVec 64) :
     base + i * (64 : BitVec 64) = base + BitVec.ofNat 64 (64 * i.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
+  congr 1; apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_mul, show (64 : BitVec 64).toNat = 64 from rfl, BitVec.toNat_ofNat,
+      Nat.mul_comm]
 
 public theorem bv64_mul32_mp (base i : BitVec 64) :
     base + i * (32 : BitVec 64) = base + BitVec.ofNat 64 (32 * i.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
+  congr 1; apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_mul, show (32 : BitVec 64).toNat = 32 from rfl, BitVec.toNat_ofNat,
+      Nat.mul_comm]
 
 public theorem bv64_ofInt_toInt_mp {v : Int} (hv : minkpInI64Range v) :
-    (BitVec.ofInt 64 v).toInt = v := by
-  rw [BitVec.toInt_ofInt, Int.bmod_def]
-  unfold minkpInI64Range at hv; omega
+    (BitVec.ofInt 64 v).toInt = v :=
+  BitVec.toInt_ofInt_eq_self (by decide) hv.1 hv.2
 
-public theorem bv64_toInt_inRange_mp (x : BitVec 64) : minkpInI64Range x.toInt := by
-  unfold minkpInI64Range; have h1 := x.le_toInt; have h2 := x.toInt_lt; constructor <;> omega
-
-private theorem bv64_ofInt_toNat_int_mp {v : Int} (hv : minkpInI64Range v) :
-    ((BitVec.ofInt 64 v).toNat : Int) = if 0 ≤ v then v else v + 2 ^ 64 := by
-  have h1 := bv64_ofInt_toInt_mp hv
-  rw [BitVec.toInt_eq_toNat_cond] at h1
-  have hlt := (BitVec.ofInt 64 v).isLt
-  unfold minkpInI64Range at hv; split at h1 <;> split <;> omega
+public theorem bv64_toInt_inRange_mp (x : BitVec 64) : minkpInI64Range x.toInt :=
+  ⟨x.le_toInt, x.toInt_lt⟩
 
 public theorem bv64_ofInt_eq_iff_mp {a b : Int}
     (ha : minkpInI64Range a) (hb : minkpInI64Range b) :
@@ -109,143 +102,146 @@ public theorem bv64_ofInt_eq_iff_mp {a b : Int}
    fun h => by subst h; rfl⟩
 
 public theorem bv64_ofInt_eq_zero_iff_mp {v : Int} (hv : minkpInI64Range v) :
-    BitVec.ofInt 64 v = 0#64 ↔ v = 0 := by
-  have hz : (0#64 : BitVec 64) = BitVec.ofInt 64 0 := rfl
-  rw [hz]; exact bv64_ofInt_eq_iff_mp hv (by unfold minkpInI64Range; omega)
+    BitVec.ofInt 64 v = 0#64 ↔ v = 0 :=
+  bv64_ofInt_eq_iff_mp hv (b := 0) ⟨by decide, by decide⟩
 
 public theorem bv64_ofInt_slt_true_iff_mp {a b : Int}
     (ha : minkpInI64Range a) (hb : minkpInI64Range b) :
     (BitVec.ofInt 64 a).slt (BitVec.ofInt 64 b) = true ↔ a < b := by
   rw [BitVec.slt_iff_toInt_lt, bv64_ofInt_toInt_mp ha, bv64_ofInt_toInt_mp hb]
 
-public theorem bv64_ofInt_slt_false_iff_mp {a b : Int}
-    (ha : minkpInI64Range a) (hb : minkpInI64Range b) :
-    (BitVec.ofInt 64 a).slt (BitVec.ofInt 64 b) = false ↔ b ≤ a := by
-  have h := bv64_ofInt_slt_true_iff_mp ha hb
-  cases hcmp : (BitVec.ofInt 64 a).slt (BitVec.ofInt 64 b)
-  · simp only [hcmp, Bool.false_eq_true, false_iff] at h
-    exact ⟨fun _ => by omega, fun _ => rfl⟩
-  · simp only [hcmp, true_iff] at h
-    exact ⟨fun hf => (by cases hf), fun hle => by omega⟩
-
 public theorem bv64_sle_true_iff_mp {a b : BitVec 64} :
     a.sle b = true ↔ a.toInt ≤ b.toInt := BitVec.sle_iff_toInt_le
 
 public theorem bv64_sle_false_iff_mp {a b : BitVec 64} :
     a.sle b = false ↔ b.toInt < a.toInt := by
-  have h := BitVec.sle_iff_toInt_le (x := a) (y := b)
-  cases hc : a.sle b
-  · simp only [hc, Bool.false_eq_true, false_iff] at h
-    exact ⟨fun _ => by omega, fun _ => rfl⟩
-  · simp only [hc, true_iff] at h
-    exact ⟨fun hf => (by cases hf), fun hlt => by omega⟩
+  rw [← Bool.not_eq_true, BitVec.sle_iff_toInt_le, Int.not_le]
 
 public theorem bv64_sle0_mp {x : BitVec 64} (h : x.sle (0 : BitVec 64) = true) :
-    x.toInt ≤ 0 := by
-  have h1 := bv64_sle_true_iff_mp.mp h
-  rwa [show (0 : BitVec 64).toInt = 0 from rfl] at h1
-
+    x.toInt ≤ 0 := bv64_sle_true_iff_mp.mp h
 public theorem bv64_sgt0_mp {x : BitVec 64} (h : x.sle (0 : BitVec 64) = false) :
-    0 < x.toInt := by
-  have h1 := bv64_sle_false_iff_mp.mp h
-  rwa [show (0 : BitVec 64).toInt = 0 from rfl] at h1
+    0 < x.toInt := bv64_sle_false_iff_mp.mp h
 
 public theorem bv64_slt_true_iff_mp {a b : BitVec 64} :
     a.slt b = true ↔ a.toInt < b.toInt := BitVec.slt_iff_toInt_lt
 
 public theorem bv64_slt_false_iff_mp {a b : BitVec 64} :
     a.slt b = false ↔ b.toInt ≤ a.toInt := by
-  have h := BitVec.slt_iff_toInt_lt (x := a) (y := b)
-  cases hc : a.slt b
-  · simp only [hc, Bool.false_eq_true, false_iff] at h
-    exact ⟨fun _ => by omega, fun _ => rfl⟩
-  · simp only [hc, true_iff] at h
-    exact ⟨fun hf => (by cases hf), fun hle => by omega⟩
+  rw [← Bool.not_eq_true, BitVec.slt_iff_toInt_lt, Int.not_lt]
+
+public theorem bv64_ofInt_slt_false_iff_mp {a b : Int}
+    (ha : minkpInI64Range a) (hb : minkpInI64Range b) :
+    (BitVec.ofInt 64 a).slt (BitVec.ofInt 64 b) = false ↔ b ≤ a := by
+  rw [bv64_slt_false_iff_mp, bv64_ofInt_toInt_mp ha, bv64_ofInt_toInt_mp hb]
 
 public theorem bv64_ofInt_mul_mp (a b : Int) :
     BitVec.ofInt 64 a * BitVec.ofInt 64 b = BitVec.ofInt 64 (a * b) :=
   (BitVec.ofInt_mul (n := 64) (x := a) (y := b)).symm
 
 public theorem bv64_ofInt_add_mp (a b : Int) :
-    BitVec.ofInt 64 a + BitVec.ofInt 64 b = BitVec.ofInt 64 (a + b) := by
-  apply BitVec.eq_of_toInt_eq
-  rw [BitVec.toInt_add, BitVec.toInt_ofInt, BitVec.toInt_ofInt, BitVec.toInt_ofInt]
-  simp only [Int.bmod_def]; omega
+    BitVec.ofInt 64 a + BitVec.ofInt 64 b = BitVec.ofInt 64 (a + b) :=
+  (BitVec.ofInt_add (n := 64) (x := a) (y := b)).symm
 
 public theorem bv64_ofInt_sub_mp (a b : Int) :
     BitVec.ofInt 64 a - BitVec.ofInt 64 b = BitVec.ofInt 64 (a - b) := by
-  apply BitVec.eq_of_toInt_eq
-  rw [BitVec.toInt_sub, BitVec.toInt_ofInt, BitVec.toInt_ofInt, BitVec.toInt_ofInt]
-  simp only [Int.bmod_def]; omega
+  rw [Int.sub_eq_add_neg, BitVec.ofInt_add, BitVec.ofInt_neg, ← BitVec.sub_eq_add_neg]
 
 public theorem bv64_zero_sub_ofInt_mp (a : Int) :
     (0 : BitVec 64) - BitVec.ofInt 64 a = BitVec.ofInt 64 (-a) := by
   have h0 : (0 : BitVec 64) = BitVec.ofInt 64 0 := rfl
-  rw [h0, bv64_ofInt_sub_mp]; simp
+  rw [h0, bv64_ofInt_sub_mp, Int.zero_sub]
 
 private theorem bv64_shift_le_iff_mp {v : Int} (hv : minkpInI64Range v)
     {B : Nat} (hB : B < 2 ^ 60) :
     ((BitVec.ofInt 64 v).toNat + B) % 2 ^ 64 ≤ 2 * B ↔ (-(B : Int) ≤ v ∧ v ≤ (B : Int)) := by
-  have h := bv64_ofInt_toNat_int_mp hv
-  unfold minkpInI64Range at hv
-  split at h
-  · have hnat : (BitVec.ofInt 64 v).toNat = v.toNat := by omega
-    rw [Nat.mod_eq_of_lt (by omega)]; omega
-  · have hsum : (BitVec.ofInt 64 v).toNat + B =
-        if (-(B : Int) ≤ v) then (v + (B : Int)).toNat + 2 ^ 64
-        else (v + (B : Int) + 2 ^ 64).toNat := by split <;> omega
-    rw [hsum]; split
-    · rw [Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]; omega
-    · rw [Nat.mod_eq_of_lt (by omega)]; omega
+  have htoInt : (BitVec.ofInt 64 v).toInt = v := bv64_ofInt_toInt_mp hv
+  rw [BitVec.toInt_eq_toNat_cond] at htoInt
+  generalize hn : (BitVec.ofInt 64 v).toNat = n at htoInt ⊢
+  have hlt64 : n < 2 ^ 64 := hn ▸ (BitVec.ofInt 64 v).isLt
+  split at htoInt
+  case isTrue h2 =>
+    subst htoInt
+    have hn63 : n < 2 ^ 63 :=
+      Nat.lt_of_mul_lt_mul_left (a := 2) (by rw [show 2 * 2 ^ 63 = 2 ^ 64 from rfl]; exact h2)
+    rw [Nat.mod_eq_of_lt (Nat.lt_trans (Nat.add_lt_add hn63 hB) (by decide)),
+        Nat.two_mul, Nat.add_le_add_iff_right]
+    exact ⟨fun h => ⟨Int.le_trans (Int.neg_nonpos_of_nonneg (Int.natCast_nonneg B))
+        (Int.natCast_nonneg _), Int.ofNat_le.mpr h⟩,
+      fun h => Int.ofNat_le.mp h.2⟩
+  case isFalse h2 =>
+    subst htoInt
+    have hn63 : 2 ^ 63 ≤ n :=
+      Nat.le_of_mul_le_mul_left (c := 2)
+        (by rw [show 2 * 2 ^ 63 = 2 ^ 64 from rfl]; exact Nat.le_of_not_lt h2) (by decide)
+    let M : Int := ((2 ^ 64 : Nat) : Int)
+    by_cases hwrap : n + B < 2 ^ 64
+    · rw [Nat.mod_eq_of_lt hwrap]
+      have hgt : 2 * B < n + B :=
+        Nat.lt_of_lt_of_le
+          (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left hB (by decide))
+            (by decide : 2 * 2 ^ 60 ≤ 2 ^ 63))
+          (Nat.le_trans hn63 (Nat.le_add_right _ _))
+      refine ⟨fun hle => absurd hgt (Nat.not_lt.mpr hle), fun ⟨hlo, _⟩ => ?_⟩
+      have h1 := Int.add_le_add_right (Int.add_le_add_right hlo M) (B : Int)
+      rw [Int.sub_add_cancel, Int.add_comm (-(B : Int)), Int.add_assoc, Int.add_left_neg,
+          Int.add_zero, ← Int.natCast_add] at h1
+      exact absurd hwrap (Nat.not_lt.mpr (Int.ofNat_le.mp h1))
+    · have hwle : 2 ^ 64 ≤ n + B := Nat.le_of_not_lt hwrap
+      have hsubLt : n + B - 2 ^ 64 < B :=
+        Nat.sub_lt_left_of_lt_add hwle (Nat.add_lt_add_right hlt64 B)
+      rw [Nat.mod_eq_sub_mod hwle,
+          Nat.mod_eq_of_lt (Nat.lt_trans hsubLt (Nat.lt_trans hB (by decide)))]
+      have hle2B : n + B - 2 ^ 64 ≤ 2 * B :=
+        Nat.le_of_lt (Nat.lt_of_lt_of_le hsubLt (by rw [Nat.two_mul]; exact Nat.le_add_left B B))
+      have hlo : -(B : Int) ≤ (n : Int) - M := by
+        have h1 : M ≤ (n : Int) + (B : Int) := by
+          rw [← Int.natCast_add]; exact Int.ofNat_le.mpr hwle
+        have h2' := Int.sub_le_sub_right (Int.sub_le_sub_right h1 (B : Int)) M
+        rw [Int.add_sub_cancel] at h2'
+        have h3 : M - (B : Int) - M = -(B : Int) := by
+          rw [Int.sub_eq_add_neg, Int.sub_eq_add_neg, Int.add_assoc,
+              Int.add_comm (-(B : Int)), ← Int.add_assoc, Int.add_right_neg, Int.zero_add]
+        rwa [h3] at h2'
+      have hhi : (n : Int) - M ≤ (B : Int) := by
+        have h1 : (n : Int) ≤ M := Int.ofNat_le.mpr (Nat.le_of_lt hlt64)
+        have h2' := Int.sub_le_sub_right h1 M
+        rw [Int.sub_self] at h2'
+        exact Int.le_trans h2' (Int.natCast_nonneg B)
+      exact ⟨fun _ => ⟨hlo, hhi⟩, fun _ => hle2B⟩
 
 public theorem bv64_coord_ok_mp {v : Int} (hv : minkpInI64Range v)
     (h : ¬ BitVec.toNat (524288 : BitVec 64) <
       ((BitVec.ofInt 64 v).toNat + BitVec.toNat (262144 : BitVec 64)) % 2 ^ 64) :
-    -bsp3dCoordBound ≤ v ∧ v ≤ bsp3dCoordBound := by
-  have h1 : BitVec.toNat (262144 : BitVec 64) = 262144 := rfl
-  have h2 : BitVec.toNat (524288 : BitVec 64) = 524288 := rfl
-  rw [h1, h2] at h; exact (bv64_shift_le_iff_mp hv (B := 262144) (by omega)).mp (by omega)
+    -bsp3dCoordBound ≤ v ∧ v ≤ bsp3dCoordBound :=
+  (bv64_shift_le_iff_mp hv (B := 262144) (by decide)).mp (Nat.le_of_not_lt h)
 
 public theorem bv64_coord_fail_mp {v : Int} (hv : minkpInI64Range v)
     (h : BitVec.toNat (524288 : BitVec 64) <
       ((BitVec.ofInt 64 v).toNat + BitVec.toNat (262144 : BitVec 64)) % 2 ^ 64) :
-    ¬ (-bsp3dCoordBound ≤ v ∧ v ≤ bsp3dCoordBound) := by
-  have h1 : BitVec.toNat (262144 : BitVec 64) = 262144 := rfl
-  have h2 : BitVec.toNat (524288 : BitVec 64) = 524288 := rfl
-  rw [h1, h2] at h; intro hb
-  have hle := (bv64_shift_le_iff_mp hv (B := 262144) (by omega)).mpr hb; omega
+    ¬ (-bsp3dCoordBound ≤ v ∧ v ≤ bsp3dCoordBound) :=
+  fun hb => Nat.not_lt.mpr ((bv64_shift_le_iff_mp hv (B := 262144) (by decide)).mpr hb) h
 
 public theorem bv64_planeD_ok_mp {v : Int} (hv : minkpInI64Range v)
     (h : ¬ BitVec.toNat (549755813888 : BitVec 64) <
       ((BitVec.ofInt 64 v).toNat + BitVec.toNat (274877906944 : BitVec 64)) % 2 ^ 64) :
-    -bsp3dPlaneDBound ≤ v ∧ v ≤ bsp3dPlaneDBound := by
-  have h1 : BitVec.toNat (274877906944 : BitVec 64) = 274877906944 := rfl
-  have h2 : BitVec.toNat (549755813888 : BitVec 64) = 549755813888 := rfl
-  rw [h1, h2] at h; exact (bv64_shift_le_iff_mp hv (B := 274877906944) (by omega)).mp (by omega)
+    -bsp3dPlaneDBound ≤ v ∧ v ≤ bsp3dPlaneDBound :=
+  (bv64_shift_le_iff_mp hv (B := 274877906944) (by decide)).mp (Nat.le_of_not_lt h)
 
 public theorem bv64_planeD_fail_mp {v : Int} (hv : minkpInI64Range v)
     (h : BitVec.toNat (549755813888 : BitVec 64) <
       ((BitVec.ofInt 64 v).toNat + BitVec.toNat (274877906944 : BitVec 64)) % 2 ^ 64) :
-    ¬ (-bsp3dPlaneDBound ≤ v ∧ v ≤ bsp3dPlaneDBound) := by
-  have h1 : BitVec.toNat (274877906944 : BitVec 64) = 274877906944 := rfl
-  have h2 : BitVec.toNat (549755813888 : BitVec 64) = 549755813888 := rfl
-  rw [h1, h2] at h; intro hb
-  have hle := (bv64_shift_le_iff_mp hv (B := 274877906944) (by omega)).mpr hb; omega
+    ¬ (-bsp3dPlaneDBound ≤ v ∧ v ≤ bsp3dPlaneDBound) :=
+  fun hb => Nat.not_lt.mpr ((bv64_shift_le_iff_mp hv (B := 274877906944) (by decide)).mpr hb) h
 
 private theorem bv64_or_eq_zero_iff_mp (x y : BitVec 64) :
-    (x ||| y) = 0#64 ↔ x = 0#64 ∧ y = 0#64 := by
-  constructor
-  · intro h
-    constructor
-    · apply BitVec.eq_of_getElem_eq; intro k hk
+    (x ||| y) = 0#64 ↔ x = 0#64 ∧ y = 0#64 :=
+  ⟨fun h => ⟨BitVec.eq_of_getElem_eq fun k hk => by
       have h1 := congrArg (fun b : BitVec 64 => b[k]'hk) h
-      simp only [BitVec.getElem_or, BitVec.getElem_zero, Bool.or_eq_false_iff] at h1 ⊢
-      exact h1.1
-    · apply BitVec.eq_of_getElem_eq; intro k hk
+      simp only [BitVec.getElem_or, BitVec.getElem_zero, Bool.or_eq_false_iff] at h1 ⊢; exact h1.1,
+    BitVec.eq_of_getElem_eq fun k hk => by
       have h1 := congrArg (fun b : BitVec 64 => b[k]'hk) h
-      simp only [BitVec.getElem_or, BitVec.getElem_zero, Bool.or_eq_false_iff] at h1 ⊢
-      exact h1.2
-  · rintro ⟨rfl, rfl⟩; rfl
+      simp only [BitVec.getElem_or, BitVec.getElem_zero, Bool.or_eq_false_iff] at h1 ⊢; exact h1.2⟩,
+   fun ⟨hx, hy⟩ => by rw [hx, hy]; rfl⟩
 
 public theorem bv64_or3_eq_zero_iff_mp (x y z : BitVec 64) :
     ((x ||| y) ||| z) = 0#64 ↔ x = 0#64 ∧ y = 0#64 ∧ z = 0#64 := by
@@ -259,16 +255,10 @@ public theorem bv64_open_mask_bit_mp (omBv i : BitVec 64) (hi : i.toNat < 64) :
       Nat.and_one_is_mod]
   unfold minkpIsOpenFace
   simp only [hi, decide_true, Bool.true_and, Nat.testBit, Nat.and_comm 1, Nat.and_one_is_mod]
-  have hlt : (omBv.toNat >>> i.toNat) % 2 < 2 := Nat.mod_lt _ (by omega)
-  cases h : (omBv.toNat >>> i.toNat) % 2 with
-  | zero => simp
-  | succ k =>
-    have hk : k = 0 := by omega
-    subst hk; simp
+  rcases Nat.mod_two_eq_zero_or_one (omBv.toNat >>> i.toNat) with h | h <;> simp [h]
 
 public theorem fail6_iff_mp {P : Prop} (hNot : ¬ P) : (6#64 : BitVec 64) = 1#64 ↔ P :=
   ⟨fun h => absurd h (by decide), fun hp => False.elim (hNot hp)⟩
-
 public theorem fail5_iff_mp {P : Prop} (hNot : ¬ P) : (5#64 : BitVec 64) = 1#64 ↔ P :=
   ⟨fun h => absurd h (by decide), fun hp => False.elim (hNot hp)⟩
 
@@ -425,6 +415,16 @@ public theorem minkpNodeSlot_store {p : BitVec 64} (nd : Bsp3DNodeModel)
     obtain ⟨mA, mB, hu', hdj', hA', hB'⟩ := sep_iff.mp hmArr
     exact sep_iff.mpr ⟨mA, mB, hu', hdj', ⟨ha, hb, hc, hd, hl, hs, hcn, hcp, hA'⟩, hB'⟩
 
+private theorem bv64_step64_left_mp (k : Nat) :
+    (64#64 : BitVec 64) + BitVec.ofNat 64 (64 * k) = BitVec.ofNat 64 (64 * (k + 1)) := by
+  change BitVec.ofNat 64 64 + BitVec.ofNat 64 (64 * k) = _
+  rw [← BitVec.ofNat_add, Nat.add_comm, ← Nat.mul_succ]
+
+private theorem bv64_step64_right_mp (k : Nat) :
+    BitVec.ofNat 64 (64 * k) + (64#64 : BitVec 64) = BitVec.ofNat 64 (64 * (k + 1)) := by
+  change BitVec.ofNat 64 (64 * k) + BitVec.ofNat 64 64 = _
+  rw [← BitVec.ofNat_add, ← Nat.mul_succ]
+
 public theorem minkpNodeArrayAt_append {p : BitVec 64} (xs ys : List Bsp3DNodeModel) :
     MinkpNodeArrayAt p (xs ++ ys) =
       (MinkpNodeArrayAt p xs ⋆ MinkpNodeArrayAt (p + BitVec.ofNat 64 (64 * xs.length)) ys) := by
@@ -434,7 +434,7 @@ public theorem minkpNodeArrayAt_append {p : BitVec 64} (xs ys : List Bsp3DNodeMo
   | cons x xs ih =>
     funext m
     have hptr : p + 64#64 + BitVec.ofNat 64 (64 * xs.length) =
-        p + BitVec.ofNat 64 (64 * (xs.length + 1)) := by rw [BitVec.add_assoc]; congr 1; wnf_omega
+        p + BitVec.ofNat 64 (64 * (xs.length + 1)) := by rw [BitVec.add_assoc, bv64_step64_left_mp]
     simp only [List.cons_append, MinkpNodeArrayAt, List.length_cons]
     rw [ih (p := p + 64#64), hptr]; exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
 
@@ -446,8 +446,9 @@ public theorem minkpNodeArrayAt_snoc {p : BitVec 64} (xs : List Bsp3DNodeModel)
   funext m; exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
 
 public theorem minkpNodeSlots_split_head {p : BitVec 64} {n : Nat} (hn : 0 < n) :
-    MinkpNodeSlots p n = (MinkpNodeSlot p ⋆ MinkpNodeSlots (p + 64#64) (n - 1)) := by
-  obtain ⟨k, rfl⟩ : ∃ k, n = k + 1 := ⟨n - 1, by omega⟩; simp [MinkpNodeSlots]
+    MinkpNodeSlots p n = (MinkpNodeSlot p ⋆ MinkpNodeSlots (p + 64#64) (n - 1)) :=
+  match n, hn with
+  | _ + 1, _ => rfl
 
 public theorem minkpNodeSlots_append_one {base : BitVec 64} {xs : List Bsp3DNodeModel}
     {rem : Nat} (hrem : 0 < rem) (nd : Bsp3DNodeModel)
@@ -482,7 +483,8 @@ public theorem minkpNodeSlots_append_one {base : BitVec 64} {xs : List Bsp3DNode
   refine ⟨ok0, ok1, ok2, ok3, ok4, ok5, ok6, ok7, ?_⟩
   rw [minkpNodeArrayAt_snoc]
   have hPtr : base + BitVec.ofNat 64 (64 * xs.length) + 64#64 =
-      base + BitVec.ofNat 64 (64 * (xs.length + 1)) := by rw [BitVec.add_assoc]; congr 1; wnf_omega
+      base + BitVec.ofNat 64 (64 * (xs.length + 1)) := by
+    rw [BitVec.add_assoc, bv64_step64_right_mp]
   rw [← hPtr]; fperm hm8
 
 public theorem minkpNodeSlots_append_leafIn {base : BitVec 64} {xs : List Bsp3DNodeModel}
@@ -502,10 +504,10 @@ public theorem minkpNodeSlots_append_leafIn {base : BitVec 64} {xs : List Bsp3DN
     storeOk m3 i64 (p + 24#64) ∧ storeOk m4 i64 (p + 32#64) ∧ storeOk m5 i64 (p + 40#64) ∧
     storeOk m6 i64 (p + 48#64) ∧ storeOk m7 i64 (p + 56#64) ∧
     (MinkpNodeArrayAt base (xs ++ [minkpLeafIn]) ⋆
-      MinkpNodeSlots (base + BitVec.ofNat 64 (64 * (xs.length + 1))) (rem - 1) ⋆ R) m8 := by
-  have h0R : minkpInI64Range 0 := by unfold minkpInI64Range; omega
-  exact minkpNodeSlots_append_one hrem minkpLeafIn h0R h0R h0R h0R (by decide) (by decide)
-    (by decide) (by decide) hm
+      MinkpNodeSlots (base + BitVec.ofNat 64 (64 * (xs.length + 1))) (rem - 1) ⋆ R) m8 :=
+  minkpNodeSlots_append_one hrem minkpLeafIn
+    ⟨by decide, by decide⟩ ⟨by decide, by decide⟩ ⟨by decide, by decide⟩ ⟨by decide, by decide⟩
+    (by decide) (by decide) (by decide) (by decide) hm
 
 public theorem minkpNodeSlots_append_leafOut {base : BitVec 64} {xs : List Bsp3DNodeModel}
     {rem : Nat} (hrem : 0 < rem) {R : Mem 64 → Prop} {m : Mem 64}
@@ -524,10 +526,10 @@ public theorem minkpNodeSlots_append_leafOut {base : BitVec 64} {xs : List Bsp3D
     storeOk m3 i64 (p + 24#64) ∧ storeOk m4 i64 (p + 32#64) ∧ storeOk m5 i64 (p + 40#64) ∧
     storeOk m6 i64 (p + 48#64) ∧ storeOk m7 i64 (p + 56#64) ∧
     (MinkpNodeArrayAt base (xs ++ [minkpLeafOut]) ⋆
-      MinkpNodeSlots (base + BitVec.ofNat 64 (64 * (xs.length + 1))) (rem - 1) ⋆ R) m8 := by
-  have h0R : minkpInI64Range 0 := by unfold minkpInI64Range; omega
-  exact minkpNodeSlots_append_one hrem minkpLeafOut h0R h0R h0R h0R (by decide) (by decide)
-    (by decide) (by decide) hm
+      MinkpNodeSlots (base + BitVec.ofNat 64 (64 * (xs.length + 1))) (rem - 1) ⋆ R) m8 :=
+  minkpNodeSlots_append_one hrem minkpLeafOut
+    ⟨by decide, by decide⟩ ⟨by decide, by decide⟩ ⟨by decide, by decide⟩ ⟨by decide, by decide⟩
+    (by decide) (by decide) (by decide) (by decide) hm
 
 public theorem minkpBufAt_loads {p dstPtr : BitVec 64} {cap count pad : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -577,70 +579,213 @@ public theorem minkpBufAt_store_count_rhs {p dstPtr : BitVec 64} {cap count pad 
 
 public theorem minkp_intAbs_range {v : Int} (hv : -bsp3dCoordBound ≤ v ∧ v ≤ bsp3dCoordBound) :
     minkpInI64Range (minkpIntAbs v) ∧ 0 ≤ minkpIntAbs v ∧ minkpIntAbs v ≤ bsp3dCoordBound := by
-  unfold minkpIntAbs minkpInI64Range bsp3dCoordBound at *; split <;> omega
+  unfold minkpIntAbs; split
+  case isTrue h =>
+    have h1 : 0 ≤ -v := Int.neg_nonneg_of_nonpos (Int.le_of_lt h)
+    have h2 : -v ≤ bsp3dCoordBound := Int.neg_le_of_neg_le hv.1
+    exact ⟨⟨Int.le_trans (by decide) h1, Int.lt_of_le_of_lt h2 (by decide)⟩, h1, h2⟩
+  case isFalse h =>
+    have h1 : 0 ≤ v := Int.not_lt.mp h
+    exact ⟨⟨Int.le_trans (by decide) h1, Int.lt_of_le_of_lt hv.2 (by decide)⟩, h1, hv.2⟩
+
+private theorem intAbs_pos_of_ne0 {v : Int} (h : v ≠ 0) : 1 ≤ minkpIntAbs v := by
+  unfold minkpIntAbs; split
+  case isTrue hlt => exact Int.neg_le_neg (Int.le_sub_one_of_lt hlt)
+  case isFalse hlt =>
+    match v, Int.not_lt.mp hlt, h with
+    | (0 : Nat), _, hne => exact False.elim (hne rfl)
+    | (k + 1 : Nat), _, _ => exact Int.ofNat_le.mpr (Nat.succ_le_succ (Nat.zero_le k))
+private theorem int_max_ge_left (a b : Int) : a ≤ (if a < b then b else a) := by
+  split
+  case isTrue h => exact Int.le_of_lt h
+  case isFalse => exact Int.le_refl a
+private theorem int_max_ge_right (a b : Int) : b ≤ (if a < b then b else a) := by
+  split
+  case isTrue => exact Int.le_refl b
+  case isFalse h => exact Int.not_lt.mp h
+private theorem int_max_le {a b u : Int} (ha : a ≤ u) (hb : b ≤ u) :
+    (if a < b then b else a) ≤ u := by split <;> assumption
+
+private theorem supportNorm_pos_le {pl : Plane3D} (hB : pl.Bounded) (mk : Nat) :
+    1 ≤ minkpSupportNorm pl mk ∧ minkpSupportNorm pl mk ≤ 786432 := by
+  rcases hB with ⟨a1, a2, b1, b2, c1, c2, _, _, hNz⟩
+  have ⟨_, ha0, haU⟩ := minkp_intAbs_range ⟨a1, a2⟩
+  have ⟨_, hb0, hbU⟩ := minkp_intAbs_range ⟨b1, b2⟩
+  have ⟨_, hc0, hcU⟩ := minkp_intAbs_range ⟨c1, c2⟩
+  unfold minkpSupportNorm; dsimp only; split
+  · refine ⟨?_, Int.add_le_add (Int.add_le_add haU hbU) hcU⟩
+    rcases hNz with ha | hb | hc
+    · simpa [Int.add_zero] using Int.add_le_add (Int.add_le_add (intAbs_pos_of_ne0 ha) hb0) hc0
+    · simpa [Int.zero_add, Int.add_zero] using
+        Int.add_le_add (Int.add_le_add ha0 (intAbs_pos_of_ne0 hb)) hc0
+    · simpa [Int.add_zero, Int.zero_add] using
+        Int.add_le_add (Int.add_le_add ha0 hb0) (intAbs_pos_of_ne0 hc)
+  · refine ⟨?_, Int.le_trans (int_max_le (int_max_le haU hbU) hcU) (by decide)⟩
+    rcases hNz with ha | hb | hc
+    · exact Int.le_trans (intAbs_pos_of_ne0 ha)
+        (Int.le_trans (int_max_ge_left _ _) (int_max_ge_left _ _))
+    · exact Int.le_trans (intAbs_pos_of_ne0 hb)
+        (Int.le_trans (int_max_ge_right _ _) (int_max_ge_left _ _))
+    · exact Int.le_trans (intAbs_pos_of_ne0 hc) (int_max_ge_right _ _)
+
+private theorem minkpOffsetPlane_d_inRange {pl : Plane3D} {r : Int}
+    (hB : pl.Bounded) (hr : minkpValidRadius r) (mk dir : Nat) :
+    minkpInI64Range (minkpOffsetPlane pl r mk dir).d := by
+  have ⟨h1, hU⟩ := supportNorm_pos_le hB mk
+  have hr0 : 0 ≤ r := Int.le_trans (by decide) hr.1
+  have hh0 : 0 ≤ minkpSupportNorm pl mk := Int.le_trans (by decide) h1
+  have hm0 : 0 ≤ r * minkpSupportNorm pl mk := Int.mul_nonneg hr0 hh0
+  have hmU : r * minkpSupportNorm pl mk ≤ 206158430208 := Int.mul_le_mul hr.2 hU hh0 (by decide)
+  have hd1 := hB.2.2.2.2.2.2.1; have hd2 := hB.2.2.2.2.2.2.2.1
+  unfold minkpOffsetPlane; dsimp only; split
+  · exact ⟨Int.le_trans (b := -bsp3dPlaneDBound + 0) (by decide) (Int.add_le_add hd1 hm0),
+      Int.lt_of_le_of_lt (b := bsp3dPlaneDBound + 206158430208)
+        (Int.add_le_add hd2 hmU) (by decide)⟩
+  · exact ⟨Int.le_trans (b := -bsp3dPlaneDBound - 206158430208)
+        (by decide) (Int.sub_le_sub hd1 hmU),
+      Int.lt_of_le_of_lt (b := bsp3dPlaneDBound - 0) (Int.sub_le_sub hd2 hm0) (by decide)⟩
+private theorem planeD_inRange {pl : Plane3D} (hB : pl.Bounded) : minkpInI64Range pl.d :=
+  ⟨Int.le_trans (by decide) hB.2.2.2.2.2.2.1, Int.lt_of_le_of_lt hB.2.2.2.2.2.2.2.1 (by decide)⟩
 
 public theorem minkp_sup_le0_implies_not_bnd {pl : Plane3D} {mk : Nat} {hBv : BitVec 64}
     (hMk : mk ≤ 1) (hLe0 : hBv.toInt ≤ 0)
     (hOk : (pl.Bounded ∧ mk ≤ 1) → hBv = BitVec.ofInt 64 (minkpSupportNorm pl mk)) :
     ¬ pl.Bounded := fun hB => by
-  have hEq := hOk ⟨hB, hMk⟩
-  have hSB := minkpSupportNorm_bounds hB hMk (r := 1)
-    ⟨by omega, by unfold minkpCoordBound bsp3dCoordBound; omega⟩
-  have hHR : minkpInI64Range (minkpSupportNorm pl mk) := by
-    unfold minkpInI64Range minkpCoordBound bsp3dCoordBound at *; split at hSB <;> omega
-  have := congrArg BitVec.toInt hEq; rw [bv64_ofInt_toInt_mp hHR] at this; omega
+  have ⟨h1, hU⟩ := supportNorm_pos_le hB mk
+  have hHR : minkpInI64Range (minkpSupportNorm pl mk) :=
+    ⟨Int.le_trans (by decide) h1, Int.lt_of_le_of_lt hU (by decide)⟩
+  have hEq := congrArg BitVec.toInt (hOk ⟨hB, hMk⟩)
+  rw [bv64_ofInt_toInt_mp hHR] at hEq
+  exact Int.not_lt.mpr (hEq ▸ hLe0) (Int.lt_of_lt_of_le (by decide) h1)
 
 public theorem minkp_sup_gt0_implies_bnd {pl : Plane3D} {mk : Nat} {hBv : BitVec 64}
     (hGt0 : 0 < hBv.toInt)
     (hFail : ¬ (pl.Bounded ∧ mk ≤ 1) → hBv = BitVec.ofInt 64 (-1)) :
     pl.Bounded ∧ mk ≤ 1 := by
   apply Classical.byContradiction; intro hNot
-  have hEq := hFail hNot
-  have hNeg1R : minkpInI64Range (-1) := by unfold minkpInI64Range; omega
-  have := congrArg BitVec.toInt hEq; rw [bv64_ofInt_toInt_mp hNeg1R] at this; omega
+  have hEq := congrArg BitVec.toInt (hFail hNot)
+  rw [bv64_ofInt_toInt_mp ⟨by decide, by decide⟩] at hEq
+  exact absurd (hEq ▸ hGt0) (by decide)
 
 public theorem minkp_nonzero_of_or_ne {pl : Plane3D}
     (hNe : ((BitVec.ofInt 64 pl.a ||| BitVec.ofInt 64 pl.b) ||| BitVec.ofInt 64 pl.c) ≠ 0#64) :
     pl.NonZero := by
   apply Classical.byContradiction; intro hAll; apply hNe
-  have h1 : pl.a = 0 ∧ pl.b = 0 ∧ pl.c = 0 := by unfold Plane3D.NonZero at hAll; grind
-  rw [h1.1, h1.2.1, h1.2.2]; rfl
+  have ha : pl.a = 0 := Classical.not_not.mp fun h => hAll (Or.inl h)
+  have hb : pl.b = 0 := Classical.not_not.mp fun h => hAll (Or.inr (Or.inl h))
+  have hc : pl.c = 0 := Classical.not_not.mp fun h => hAll (Or.inr (Or.inr h))
+  rw [ha, hb, hc]; rfl
 
 public theorem minkp_not_nonzero_of_or_eq {pl : Plane3D}
     (haR : minkpInI64Range pl.a) (hbR : minkpInI64Range pl.b) (hcR : minkpInI64Range pl.c)
     (hEq : ((BitVec.ofInt 64 pl.a ||| BitVec.ofInt 64 pl.b) ||| BitVec.ofInt 64 pl.c) = 0#64) :
     ¬ pl.NonZero := by
   have ⟨ha0, hb0, hc0⟩ := (bv64_or3_eq_zero_iff_mp _ _ _).mp hEq
-  have haZ := (bv64_ofInt_eq_zero_iff_mp haR).mp ha0
-  have hbZ := (bv64_ofInt_eq_zero_iff_mp hbR).mp hb0
-  have hcZ := (bv64_ofInt_eq_zero_iff_mp hcR).mp hc0
-  intro hNz; rcases hNz with h | h | h <;> omega
+  rintro (h | h | h)
+  · exact h ((bv64_ofInt_eq_zero_iff_mp haR).mp ha0)
+  · exact h ((bv64_ofInt_eq_zero_iff_mp hbR).mp hb0)
+  · exact h ((bv64_ofInt_eq_zero_iff_mp hcR).mp hc0)
 
 public theorem minkp_open_false_of_ite_eq0 {b : Bool}
     (h : (if b = true then (1 : BitVec 64) else (0 : BitVec 64)) = (0 : BitVec 64)) :
-    b = false := by
-  cases b with
-  | false => rfl
-  | true => simp at h
+    b = false := by cases b with | false => rfl | true => simp at h
 
 public theorem minkp_open_true_of_ite_ne0 {b : Bool}
     (h : (if b = true then (1 : BitVec 64) else (0 : BitVec 64)) ≠ (0 : BitVec 64)) :
-    b = true := by
-  cases b with
-  | false => simp at h
-  | true => rfl
+    b = true := by cases b with | false => simp at h | true => rfl
+
+private theorem bv64_toNat_eq1_of_ne0 {x : BitVec 64} (hle : x.toNat ≤ 1) (hne : x ≠ 0) :
+    x.toNat = 1 := by
+  match hn : x.toNat, hle with
+  | 0, _ => exact False.elim (hne (BitVec.eq_of_toNat_eq hn)) | 1, _ => rfl
+private theorem bv64_toNat_eq0_of_ne1 {x : BitVec 64} (hle : x.toNat ≤ 1) (hne : x ≠ 1) :
+    x.toNat = 0 := by
+  match hn : x.toNat, hle with
+  | 0, _ => rfl | 1, _ => exact False.elim (hne (BitVec.eq_of_toNat_eq hn))
+private theorem bv64_toNat_eq2_of_ne01 {x : BitVec 64} (hle : x.toNat ≤ 2)
+    (h0 : x ≠ 0) (h1 : x ≠ 1) : x.toNat = 2 := by
+  match hn : x.toNat, hle with
+  | 0, _ => exact False.elim (h0 (BitVec.eq_of_toNat_eq hn))
+  | 1, _ => exact False.elim (h1 (BitVec.eq_of_toNat_eq hn)) | 2, _ => rfl
+private theorem bv64_slt_lo_fail {x : BitVec 64} (lo : BitVec 64) (h : x.slt lo = true)
+    (hle : lo.toInt ≤ x.toInt) : False := Int.not_lt.mpr hle (BitVec.slt_iff_toInt_lt.mp h)
+private theorem bv64_slt_hi_fail {x : BitVec 64} (hi : BitVec 64) (h : hi.slt x = true)
+    (hle : x.toInt ≤ hi.toInt) : False := Int.not_lt.mpr hle (BitVec.slt_iff_toInt_lt.mp h)
+private theorem bv64_validRadius_of_slt_false (x : BitVec 64)
+    (hlo : x.slt 1 = false) (hhi : (262144 : BitVec 64).slt x = false) : minkpValidRadius x.toInt :=
+  ⟨bv64_slt_false_iff_mp.mp hlo, bv64_slt_false_iff_mp.mp hhi⟩
+private theorem cap_ult_fail {n c cap : Nat} (hCap64 : cap < 2 ^ 64)
+    (hnc64 : n + c < 2 ^ 64) (hlt : cap % 2 ^ 64 < (n + c) % 2 ^ 64) (hle : n + c ≤ cap) : False :=
+  Nat.not_lt.mpr hle (by rwa [Nat.mod_eq_of_lt hCap64, Nat.mod_eq_of_lt hnc64] at hlt)
+private theorem cap_ult_ok {n c cap : Nat} (hCap64 : cap < 2 ^ 64)
+    (hnc64 : n + c < 2 ^ 64) (hnlt : ¬ cap % 2 ^ 64 < (n + c) % 2 ^ 64) : n + c ≤ cap :=
+  Nat.le_of_not_lt (by rwa [Nat.mod_eq_of_lt hCap64, Nat.mod_eq_of_lt hnc64] at hnlt)
+private theorem roArr_len_lt64 {base : BitVec 64} {planes : List Plane3D} {m : Mem 64}
+    (h : MinkPlaneRoArrayAt base planes m) : planes.length < 2 ^ 64 :=
+  Nat.lt_of_lt_of_le h.1 (by decide)
+private theorem ofNat64_eq0_fail {n : Nat} (hLen64 : (BitVec.ofNat 64 n).toNat = n)
+    (h0 : BitVec.ofNat 64 n = 0) (hpos : 0 < n) : False :=
+  Nat.ne_of_gt hpos (hLen64 ▸ congrArg BitVec.toNat h0)
+private theorem ofNat64_pos_of_ne0 {n : Nat} (h : BitVec.ofNat 64 n ≠ 0) : 0 < n :=
+  Nat.pos_of_ne_zero fun hz => h (hz ▸ rfl)
+private theorem loop_step_toNat {i : BitVec 64} {n : Nat} (hi : i.toNat < n) (hn : n < 2 ^ 64) :
+    (i + 1#64).toNat = i.toNat + 1 :=
+  bv64_add1_toNat_mp (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hi) hn)
+private theorem loop_measure_dec {i : BitVec 64} {n : Nat} (hi : i.toNat < n) (hn : n < 2 ^ 64) :
+    n - (i + 1#64).toNat < n - i.toNat :=
+  loop_step_toNat hi hn ▸ Nat.sub_succ_lt_self n i.toNat hi
+private theorem loop_inv_step {i : BitVec 64} {n : Nat} {P : (k : Nat) → k < n → Prop}
+    (hi : i.toNat < n) (hn : n < 2 ^ 64)
+    (hPre : ∀ (k : Nat) (_ : k < i.toNat) (hkL : k < n), P k hkL) (hCur : P i.toNat hi) :
+    (i + 1#64).toNat ≤ n ∧ ∀ (k : Nat) (_ : k < (i + 1#64).toNat) (hkL : k < n), P k hkL := by
+  rw [loop_step_toNat hi hn]; refine ⟨Nat.succ_le_of_lt hi, fun k hk hkL => ?_⟩
+  rcases Nat.lt_succ_iff_lt_or_eq.mp hk with hlt | rfl
+  · exact hPre k hlt hkL
+  · exact hCur
+private theorem loop_exit_eq {i : BitVec 64} {n : Nat} (hiLe : i.toNat ≤ n)
+    (hLen64 : (BitVec.ofNat 64 n).toNat = n) (hNotLt : ¬ i.toNat < (BitVec.ofNat 64 n).toNat) :
+    i.toNat = n := Nat.le_antisymm hiLe (Nat.le_of_not_lt (hLen64 ▸ hNotLt))
+private theorem bv64_add_small_toNat {n c : Nat} (hn : n ≤ minkpMaxPlanes) (hc : c ≤ 2) :
+    (BitVec.ofNat 64 n + BitVec.ofNat 64 c).toNat = n + c := by
+  have hn64 : n < 2 ^ 64 := Nat.lt_of_le_of_lt hn (by decide)
+  have hc64 : c < 2 ^ 64 := Nat.lt_of_le_of_lt hc (by decide)
+  have hsum : n + c < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.add_le_add hn hc) (by decide)
+  rw [BitVec.toNat_add, bv64_ofNat_toNat_mp hn64, bv64_ofNat_toNat_mp hc64, Nat.mod_eq_of_lt hsum]
+private theorem bv64_add_small_eq {n c : Nat} (hn : n ≤ minkpMaxPlanes) (hc : c ≤ 2) :
+    BitVec.ofNat 64 n + BitVec.ofNat 64 c = BitVec.ofNat 64 (n + c) :=
+  BitVec.eq_of_toNat_eq (by
+    rw [bv64_add_small_toNat hn hc,
+        bv64_ofNat_toNat_mp (Nat.lt_of_le_of_lt (Nat.add_le_add hn hc) (by decide))])
+private theorem cap_sub_pos_of_lt {i n cap : Nat} (hi : i < n) (hCap : n + 2 ≤ cap) :
+    0 < cap - i :=
+  Nat.sub_pos_of_lt
+    (Nat.lt_of_lt_of_le (Nat.lt_trans hi (Nat.lt_add_of_pos_right (by decide))) hCap)
+private theorem cap_sub_n_pos {n cap : Nat} (hCap : n + 2 ≤ cap) : 0 < cap - n :=
+  Nat.sub_pos_of_lt (Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (by decide)) hCap)
+private theorem cap_sub_n1_pos {n cap : Nat} (hCap : n + 2 ≤ cap) : 0 < cap - n - 1 := by
+  rw [Nat.sub_sub]; exact Nat.sub_pos_of_lt (Nat.lt_of_lt_of_le (Nat.lt_succ_self (n + 1)) hCap)
+private theorem coord_sub_inRange {x r : Int} (hx1 : -bsp3dCoordBound ≤ x)
+    (hx2 : x ≤ bsp3dCoordBound) (hr : minkpValidRadius r) : minkpInI64Range (x - r) :=
+  ⟨Int.le_trans (by decide) (Int.sub_le_sub hx1 hr.2),
+   Int.lt_of_le_of_lt (Int.sub_le_sub hx2 hr.1) (by decide)⟩
+private theorem coord_add_inRange {x r : Int} (hx1 : -bsp3dCoordBound ≤ x)
+    (hx2 : x ≤ bsp3dCoordBound) (hr : minkpValidRadius r) : minkpInI64Range (x + r) :=
+  ⟨Int.le_trans (by decide) (Int.add_le_add hx1 hr.1),
+   Int.lt_of_le_of_lt (Int.add_le_add hx2 hr.2) (by decide)⟩
+private theorem coord_neg_inRange {x : Int} (hx1 : -bsp3dCoordBound ≤ x)
+    (hx2 : x ≤ bsp3dCoordBound) : minkpInI64Range (-x) :=
+  ⟨Int.le_trans (by decide) (Int.neg_le_neg hx2),
+   Int.lt_of_le_of_lt (Int.neg_le_of_neg_le hx1) (by decide)⟩
 
 /-! ## 2. `brep_minkp_support_norm_wp` (`1`) -/
 
 public theorem brep_minkp_support_norm_wp (Γ : Env) :
     ∀ xs m Q X, brepMinkpSupportNormSpec xs m Q X →
       Func.wp Γ brep_minkp_support_norm.body xs m Q X := by
-  dsimp [brep_minkp_support_norm]
+  dsimp only [brep_minkp_support_norm]
   rintro ⟨plPtr, mkBv, ⟨⟩⟩ m Q X ⟨pl, hPl, hQ⟩
   rcases hPl with ⟨haR, hbR, hcR, hdR, la, lb, lc, ld⟩
-  have h0R : minkpInI64Range 0 := by unfold minkpInI64Range; omega
-  have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-  have h1N : BitVec.toNat (1 : BitVec 64) = 1 := rfl
+  have h0R : minkpInI64Range 0 := ⟨by decide, by decide⟩
   have hNeg1 : (0#64 : BitVec 64) - 1#64 = BitVec.ofInt 64 (-1) := rfl
   have hFail : ¬ (pl.Bounded ∧ mkBv.toNat ≤ 1) → Q (0#64 - 1#64, ()) m :=
     fun hN => hQ _ (fun h => False.elim (hN h)) (fun _ => hNeg1)
@@ -648,33 +793,30 @@ public theorem brep_minkp_support_norm_wp (Γ : Env) :
       rc = BitVec.ofInt 64 (minkpSupportNorm pl mkBv.toNat) → Q (rc, ()) m :=
     fun rc hP hEq => hQ rc (fun _ => hEq) (fun hN => False.elim (hN hP))
   clear hQ
-  unfold Func.wp brep_minkp_support_norm_body
+  dsimp only [Func.wp, brep_minkp_support_norm_body]
   sym =>
   fsteps_nogrp
-  · ftactic => apply hFail; rintro ⟨_, hmk⟩; omega
+  · ftactic => exact hFail fun ⟨_, hmk⟩ => Nat.not_lt.mpr hmk (by assumption)
   ftactic =>
-  have hMkLe : mkBv.toNat ≤ 1 := by omega
+  have hMkLe : mkBv.toNat ≤ 1 := Nat.le_of_not_lt (by assumption)
   sym =>
   ftactic => apply wp_load64_mp la
   fsteps_nogrp; ftactic => apply wp_load64_mp lb
   fsteps_nogrp; ftactic => apply wp_load64_mp lc
   fsteps_nogrp; ftactic => apply wp_load64_mp ld
   fsteps_nogrp
+  · ftactic => exact hFail fun ⟨hB, _⟩ => bv64_coord_fail_mp haR (by assumption) ⟨hB.1, hB.2.1⟩
   · ftactic =>
-      apply hFail; have h := bv64_coord_fail_mp haR (by assumption); rintro ⟨hB, _⟩;
-      exact h ⟨hB.1, hB.2.1⟩
+      exact hFail fun ⟨hB, _⟩ => bv64_coord_fail_mp hbR (by assumption) ⟨hB.2.2.1, hB.2.2.2.1⟩
   · ftactic =>
-      apply hFail; have h := bv64_coord_fail_mp hbR (by assumption); rintro ⟨hB, _⟩;
-      exact h ⟨hB.2.2.1, hB.2.2.2.1⟩
+      exact hFail fun ⟨hB, _⟩ =>
+        bv64_coord_fail_mp hcR (by assumption) ⟨hB.2.2.2.2.1, hB.2.2.2.2.2.1⟩
   · ftactic =>
-      apply hFail; have h := bv64_coord_fail_mp hcR (by assumption); rintro ⟨hB, _⟩;
-      exact h ⟨hB.2.2.2.2.1, hB.2.2.2.2.2.1⟩
+      exact hFail fun ⟨hB, _⟩ =>
+        minkp_not_nonzero_of_or_eq haR hbR hcR (by assumption) hB.2.2.2.2.2.2.2.2
   · ftactic =>
-      apply hFail; have h := minkp_not_nonzero_of_or_eq haR hbR hcR (by assumption); rintro ⟨hB, _⟩;
-      exact h hB.2.2.2.2.2.2.2.2
-  · ftactic =>
-      apply hFail; have h := bv64_planeD_fail_mp hdR (by assumption); rintro ⟨hB, _⟩;
-      exact h ⟨hB.2.2.2.2.2.2.1, hB.2.2.2.2.2.2.2.1⟩
+      exact hFail fun ⟨hB, _⟩ =>
+        bv64_planeD_fail_mp hdR (by assumption) ⟨hB.2.2.2.2.2.2.1, hB.2.2.2.2.2.2.2.1⟩
   ftactic =>
   rename_i hga hgb hgc hgnz
   have haB := bv64_coord_ok_mp haR hga; have hbB := bv64_coord_ok_mp hbR hgb
@@ -699,17 +841,13 @@ public theorem brep_minkp_support_norm_wp (Γ : Env) :
         sym =>
         fsteps_nogrp
         · ftactic =>
-            have hMk0 : mkBv.toNat = 0 := by
-              have h := congrArg BitVec.toNat (by assumption : mkBv = 0); rwa [h0N] at h
+            have hMk0 : mkBv.toNat = 0 := congrArg BitVec.toNat (by assumption : mkBv = 0)
             exact hOk _ ⟨hPlBnd, hMkLe⟩ (by
               rw [bv64_ofInt_add_mp, bv64_ofInt_add_mp]; unfold minkpSupportNorm; simp [hMk0])
         ftactic =>
-        have hMk1 : mkBv.toNat = 1 := by
-          have hNe : mkBv ≠ (0 : BitVec 64) := by assumption
-          have hNe0 : mkBv.toNat ≠ 0 := fun h => hNe (BitVec.eq_of_toNat_eq (by rw [h, h0N]))
-          omega
+        have hMk1 : mkBv.toNat = 1 := bv64_toNat_eq1_of_ne0 hMkLe (by assumption)
         let m1Val : Int :=
-          if minkpIntAbs pl.b > minkpIntAbs pl.a then minkpIntAbs pl.b else minkpIntAbs pl.a
+          if minkpIntAbs pl.a < minkpIntAbs pl.b then minkpIntAbs pl.b else minkpIntAbs pl.a
         have hm1R : minkpInI64Range m1Val := by dsimp only [m1Val]; split <;> assumption
         apply wp_join_group (ts := [i64])
           (P := fun (v, ()) m4 => m = m4 ∧ v = BitVec.ofInt 64 m1Val)
@@ -733,47 +871,43 @@ public theorem brep_minkp_support_norm_wp (Γ : Env) :
                 have hGe := (bv64_ofInt_slt_false_iff_mp hm1R hacR).mp (by assumption)
                 refine ⟨rfl, ?_⟩; unfold minkpSupportNorm
                 simp only [Nat.reduceBEq, Bool.false_eq_true, ↓reduceIte]
-                dsimp only [m1Val] at hGe ⊢
-                simp only [show ¬ ((if minkpIntAbs pl.a < minkpIntAbs pl.b then minkpIntAbs pl.b
-                  else minkpIntAbs pl.a) < minkpIntAbs pl.c) by omega, ↓reduceIte]
+                dsimp only [m1Val] at hGe ⊢; simp only [Int.not_lt.mpr hGe, ↓reduceIte]
         · intro Jm1 hJm1
           sym =>
           fsteps
           · ftactic =>
-              have hLt := (bv64_ofInt_slt_true_iff_mp haaR habR).mp (by assumption)
-              refine ⟨rfl, ?_⟩; dsimp only [m1Val];
-                simp [show minkpIntAbs pl.b > minkpIntAbs pl.a by omega]
+              exact ⟨rfl, by
+                simp [m1Val, (bv64_ofInt_slt_true_iff_mp haaR habR).mp (by assumption)]⟩
           · ftactic =>
-              have hGe := (bv64_ofInt_slt_false_iff_mp haaR habR).mp (by assumption)
-              refine ⟨rfl, ?_⟩; dsimp only [m1Val];
-                simp [show ¬ minkpIntAbs pl.b > minkpIntAbs pl.a by omega]
+              exact ⟨rfl, by simp [m1Val,
+                Int.not_lt.mpr ((bv64_ofInt_slt_false_iff_mp haaR habR).mp (by assumption))]⟩
       · intro Jc hJc
         sym =>
         fsteps
         · ftactic =>
-            have hLt := (bv64_ofInt_slt_true_iff_mp hcR h0R).mp (by assumption); refine ⟨rfl, ?_⟩;
-            rw [bv64_zero_sub_ofInt_mp]; unfold minkpIntAbs; simp [hLt]
+            have hLt := (bv64_ofInt_slt_true_iff_mp hcR h0R).mp (by assumption)
+            exact ⟨rfl, by rw [bv64_zero_sub_ofInt_mp]; unfold minkpIntAbs; simp [hLt]⟩
         · ftactic =>
-            have hGe := (bv64_ofInt_slt_false_iff_mp hcR h0R).mp (by assumption); refine ⟨rfl, ?_⟩;
-            unfold minkpIntAbs; simp [show ¬ pl.c < 0 by omega]
+            exact ⟨rfl, by unfold minkpIntAbs; simp [Int.not_lt.mpr
+              ((bv64_ofInt_slt_false_iff_mp hcR h0R).mp (by assumption))]⟩
     · intro Jb hJb
       sym =>
       fsteps
       · ftactic =>
-          have hLt := (bv64_ofInt_slt_true_iff_mp hbR h0R).mp (by assumption); refine ⟨rfl, ?_⟩;
-          rw [bv64_zero_sub_ofInt_mp]; unfold minkpIntAbs; simp [hLt]
+          have hLt := (bv64_ofInt_slt_true_iff_mp hbR h0R).mp (by assumption)
+          exact ⟨rfl, by rw [bv64_zero_sub_ofInt_mp]; unfold minkpIntAbs; simp [hLt]⟩
       · ftactic =>
-          have hGe := (bv64_ofInt_slt_false_iff_mp hbR h0R).mp (by assumption); refine ⟨rfl, ?_⟩;
-          unfold minkpIntAbs; simp [show ¬ pl.b < 0 by omega]
+          exact ⟨rfl, by unfold minkpIntAbs; simp [Int.not_lt.mpr
+            ((bv64_ofInt_slt_false_iff_mp hbR h0R).mp (by assumption))]⟩
   · intro Ja hJa
     sym =>
     fsteps
     · ftactic =>
-        have hLt := (bv64_ofInt_slt_true_iff_mp haR h0R).mp (by assumption); refine ⟨rfl, ?_⟩;
-        rw [bv64_zero_sub_ofInt_mp]; unfold minkpIntAbs; simp [hLt]
+        have hLt := (bv64_ofInt_slt_true_iff_mp haR h0R).mp (by assumption)
+        exact ⟨rfl, by rw [bv64_zero_sub_ofInt_mp]; unfold minkpIntAbs; simp [hLt]⟩
     · ftactic =>
-        have hGe := (bv64_ofInt_slt_false_iff_mp haR h0R).mp (by assumption); refine ⟨rfl, ?_⟩;
-        unfold minkpIntAbs; simp [show ¬ pl.a < 0 by omega]
+        exact ⟨rfl, by unfold minkpIntAbs; simp [Int.not_lt.mpr
+          ((bv64_ofInt_slt_false_iff_mp haR h0R).mp (by assumption))]⟩
 
 /-! ## 3. `brep_minkp_offset_plane_linf_wp` (`2`) -/
 
@@ -781,14 +915,9 @@ public theorem brep_minkp_offset_plane_linf_wp (Γ : Env)
     (hSup : Γ.Has "brep_minkp_support_norm" brepMinkpSupportNormSpec) :
     ∀ xs m Q X, brepMinkpOffsetPlaneLinfSpec xs m Q X →
       Func.wp Γ brep_minkp_offset_plane_linf.body xs m Q X := by
-  dsimp [brep_minkp_offset_plane_linf]
+  dsimp only [brep_minkp_offset_plane_linf]
   rintro ⟨inPtr, rBv, mkBv, dirBv, outPtr, ⟨⟩⟩ m Q X ⟨pl, R, hm0, hRro, hQ⟩
   have hPlRo := minkpPlaneRoAt_frame hm0 hRro
-  have hrR := bv64_toInt_inRange_mp rBv
-  have h1R : minkpInI64Range 1 := by unfold minkpInI64Range; omega
-  have hMaxR : minkpInI64Range 262144 := by unfold minkpInI64Range; omega
-  have h0R : minkpInI64Range 0 := by unfold minkpInI64Range; omega
-  have h1N : BitVec.toNat (1 : BitVec 64) = 1 := rfl
   let P := minkpOffsetPlaneOk pl rBv.toInt mkBv.toNat dirBv.toNat
   have hFail6 : ¬ P → Q (6#64, ()) m :=
     fun hN => hQ 6#64 m (Or.inr rfl) (fail6_iff_mp hN) (fun h => absurd h (by decide))
@@ -799,38 +928,30 @@ public theorem brep_minkp_offset_plane_linf_wp (Γ : Env)
     fun m' hP hm' => hQ 1#64 m' (Or.inl rfl) ⟨fun _ => hP, fun _ => rfl⟩ (fun _ => hm')
       (fun h => absurd rfl h)
   clear hQ
-  unfold Func.wp brep_minkp_offset_plane_linf_body
+  dsimp only [Func.wp, brep_minkp_offset_plane_linf_body]
   sym =>
   fsteps_nogrp
-  · ftactic => apply hFail6; intro h; have := h.2.2.2.1; omega
-  · ftactic =>
-      apply hFail6;
-      have hLt := (bv64_ofInt_slt_true_iff_mp hrR h1R).mp (by rwa [BitVec.ofInt_toInt]); intro h;
-      have := h.2.1.1; omega
-  · ftactic =>
-      apply hFail6;
-      have hGt := (bv64_ofInt_slt_true_iff_mp hMaxR hrR).mp (by rwa [BitVec.ofInt_toInt]); intro h;
-      have := h.2.1.2; unfold minkpCoordBound bsp3dCoordBound at this; omega
+  · ftactic => exact hFail6 fun h => Nat.not_lt.mpr h.2.2.2.1 (by assumption)
+  · ftactic => exact hFail6 fun h => bv64_slt_lo_fail 1 (by assumption) h.2.1.1
+  · ftactic => exact hFail6 fun h => bv64_slt_hi_fail 262144 (by assumption) h.2.1.2
   ftactic =>
-  have hDirLe : dirBv.toNat ≤ 1 := by omega
+  have hDirLe : dirBv.toNat ≤ 1 := Nat.le_of_not_lt (by assumption)
   have hrOk : minkpValidRadius rBv.toInt :=
-    ⟨(bv64_ofInt_slt_false_iff_mp hrR h1R).mp (by rwa [BitVec.ofInt_toInt]),
-     (bv64_ofInt_slt_false_iff_mp hMaxR hrR).mp (by rwa [BitVec.ofInt_toInt])⟩
+    bv64_validRadius_of_slt_false rBv (by assumption) (by assumption)
   apply wp_call_of_spec; apply hSup; dsimp only [vals, Arg.val, brepMinkpSupportNormSpec]
   refine ⟨pl, hPlRo, fun hBv hOkSup hFailSup => ?_⟩
   sym =>
   fsteps_nogrp
   · ftactic =>
-      apply hFail6; intro h
-      exact minkp_sup_le0_implies_not_bnd h.2.2.1 (bv64_sle0_mp (by assumption)) hOkSup h.1
+      exact hFail6 fun h =>
+        minkp_sup_le0_implies_not_bnd h.2.2.1 (bv64_sle0_mp (by assumption)) hOkSup h.1
   ftactic =>
   have hPlMk := minkp_sup_gt0_implies_bnd (bv64_sgt0_mp (by assumption)) hFailSup
   have hEqH : hBv = BitVec.ofInt 64 (minkpSupportNorm pl mkBv.toNat) := hOkSup hPlMk
-  have hSB := minkpSupportNorm_bounds hPlMk.1 hPlMk.2 hrOk
-  rcases hPlRo with ⟨haR, hbR, hcR, hdR, la, lb, lc, ld⟩
+  rcases hPlRo with ⟨haR, hbR, hcR, _, la, lb, lc, ld⟩
   let outPl := minkpOffsetPlane pl rBv.toInt mkBv.toNat dirBv.toNat
-  have hOutDR : minkpInI64Range outPl.d := by
-    dsimp only [outPl]; unfold minkpOffsetPlane minkpInI64Range; dsimp only; split <;> omega
+  have hOutDR : minkpInI64Range outPl.d :=
+    minkpOffsetPlane_d_inRange hPlMk.1 hrOk mkBv.toNat dirBv.toNat
   sym =>
   ftactic => apply wp_load64_mp la
   fsteps_nogrp; ftactic => apply wp_load64_mp lb
@@ -842,8 +963,8 @@ public theorem brep_minkp_offset_plane_linf_wp (Γ : Env)
     sym =>
     fsteps_nogrp
     · ftactic =>
-        apply hFail6; have hBadD := bv64_planeD_fail_mp hOutDR (by assumption)
-        intro h; exact hBadD ⟨h.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.1⟩
+        exact hFail6 fun h => bv64_planeD_fail_mp hOutDR (by assumption)
+          ⟨h.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.1⟩
     ftactic =>
     have hOkD := bv64_planeD_ok_mp hOutDR (by assumption)
     have hOutBnd : outPl.Bounded := by
@@ -860,16 +981,12 @@ public theorem brep_minkp_offset_plane_linf_wp (Γ : Env)
     sym =>
     fsteps
     · ftactic =>
-        have hD1 : dirBv.toNat = 1 := by
-          have h := congrArg BitVec.toNat (by assumption : dirBv = 1); rwa [h1N] at h
+        have hD1 : dirBv.toNat = 1 := congrArg BitVec.toNat (by assumption : dirBv = 1)
         refine ⟨rfl, ?_⟩
         rw [hEqH, ← BitVec.ofInt_toInt (x := rBv), bv64_ofInt_mul_mp, bv64_ofInt_sub_mp]
         dsimp only [outPl]; unfold minkpOffsetPlane; simp [hD1]
     · ftactic =>
-        have hD0 : dirBv.toNat = 0 := by
-          have hNe : dirBv ≠ (1 : BitVec 64) := by assumption
-          have hNe1 : dirBv.toNat ≠ 1 := fun h => hNe (BitVec.eq_of_toNat_eq (by rw [h, h1N]))
-          omega
+        have hD0 : dirBv.toNat = 0 := bv64_toNat_eq0_of_ne1 hDirLe (by assumption)
         refine ⟨rfl, ?_⟩
         rw [hEqH, ← BitVec.ofInt_toInt (x := rBv), bv64_ofInt_mul_mp, bv64_ofInt_add_mp]
         dsimp only [outPl]; unfold minkpOffsetPlane; simp [hD0]
@@ -880,51 +997,30 @@ public theorem brep_minkp_check_offset_planes_wp (Γ : Env)
     (hSup : Γ.Has "brep_minkp_support_norm" brepMinkpSupportNormSpec) :
     ∀ xs m Q X, brepMinkpCheckOffsetPlanesSpec xs m Q X →
       Func.wp Γ brep_minkp_check_offset_planes.body xs m Q X := by
-  dsimp [brep_minkp_check_offset_planes]
+  dsimp only [brep_minkp_check_offset_planes]
   rintro ⟨planesPtr, nBv, rBv, mkBv, dirBv, omBv, ⟨⟩⟩ m Q X ⟨planes, rfl, hArr, hQ⟩
-  have hLen64 := bv64_ofNat_toNat_mp (n := planes.length) (by have := hArr.1; omega)
-  have hrR := bv64_toInt_inRange_mp rBv
-  have h1R : minkpInI64Range 1 := by unfold minkpInI64Range; omega
-  have hMaxR : minkpInI64Range 262144 := by unfold minkpInI64Range; omega
-  have h0R : minkpInI64Range 0 := by unfold minkpInI64Range; omega
-  have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-  have h1N : BitVec.toNat (1 : BitVec 64) = 1 := rfl
-  have h64N : BitVec.toNat (64 : BitVec 64) = 64 := rfl
-  have hMaxP : minkpMaxPlanes = 0x03FFFFFF := rfl
-  have hMaxPN : BitVec.toNat (0x03FFFFFF : BitVec 64) = 0x03FFFFFF := rfl
+  have hLenLt64 := roArr_len_lt64 hArr
+  have hLen64 := bv64_ofNat_toNat_mp hLenLt64
   let P := minkpOffsetPlanesOk planes rBv.toInt mkBv.toNat dirBv.toNat omBv.toNat
   have hFail6 : ¬ P → Q (6#64, ()) m := fun hN => hQ 6#64 (Or.inr rfl) (fail6_iff_mp hN)
   have hOkRet : P → Q (1#64, ()) m := fun hP => hQ 1#64 (Or.inl rfl) ⟨fun _ => hP, fun _ => rfl⟩
   clear hQ
-  unfold Func.wp brep_minkp_check_offset_planes_body
+  dsimp only [Func.wp, brep_minkp_check_offset_planes_body]
   sym =>
   fsteps_nogrp
-  · ftactic =>
-      apply hFail6; intro h;
-      have := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 planes.length = 0);
-      rw [hLen64, h0N] at this; have := h.1; omega
-  · ftactic => apply hFail6; intro h; have := h.2.1; omega
-  · ftactic => apply hFail6; intro h; have := h.2.2.2.2.1; omega
-  · ftactic =>
-      apply hFail6;
-      have hLt := (bv64_ofInt_slt_true_iff_mp hrR h1R).mp (by rwa [BitVec.ofInt_toInt]); intro h;
-      have := h.2.2.1.1; omega
-  · ftactic =>
-      apply hFail6;
-      have hGt := (bv64_ofInt_slt_true_iff_mp hMaxR hrR).mp (by rwa [BitVec.ofInt_toInt]); intro h;
-      have := h.2.2.1.2; unfold minkpCoordBound bsp3dCoordBound at this; omega
-  · ftactic => apply hFail6; intro h; have := h.2.2.2.1; omega
+  · ftactic => exact hFail6 fun h => ofNat64_eq0_fail hLen64 (by assumption) h.1
+  · ftactic => exact hFail6 fun h => Nat.not_lt.mpr h.2.1 (hLen64 ▸ by assumption)
+  · ftactic => exact hFail6 fun h => Nat.not_lt.mpr h.2.2.2.2.1 (by assumption)
+  · ftactic => exact hFail6 fun h => bv64_slt_lo_fail 1 (by assumption) h.2.2.1.1
+  · ftactic => exact hFail6 fun h => bv64_slt_hi_fail 262144 (by assumption) h.2.2.1.2
+  · ftactic => exact hFail6 fun h => Nat.not_lt.mpr h.2.2.2.1 (by assumption)
   ftactic =>
-  have hLenPos : 0 < planes.length := Classical.byContradiction fun h0 => by
-    have hNe0 : BitVec.ofNat 64 planes.length ≠ 0#64 := by assumption
-    have hz : planes.length = 0 := by omega
-    exact hNe0 (by simp [hz])
-  have hLenMax : planes.length ≤ minkpMaxPlanes := by omega
-  have hDirLe : dirBv.toNat ≤ 1 := by omega
-  have hMkLe : mkBv.toNat ≤ 1 := by omega
+  have hLenPos : 0 < planes.length := ofNat64_pos_of_ne0 (by assumption)
+  have hLenMax : planes.length ≤ minkpMaxPlanes := Nat.le_of_not_lt (hLen64 ▸ by assumption)
+  have hDirLe : dirBv.toNat ≤ 1 := Nat.le_of_not_lt (by assumption)
+  have hMkLe : mkBv.toNat ≤ 1 := Nat.le_of_not_lt (by assumption)
   have hrOk : minkpValidRadius rBv.toInt :=
-    ⟨(bv64_ofInt_slt_false_iff_mp hrR h1R).mp (by rwa [BitVec.ofInt_toInt]),
-     (bv64_ofInt_slt_false_iff_mp hMaxR hrR).mp (by rwa [BitVec.ofInt_toInt])⟩
+    bv64_validRadius_of_slt_false rBv (by assumption) (by assumption)
   floop_inv
     (inv := fun (i, ()) ml =>
       ml = m ∧ i.toNat ≤ planes.length ∧
@@ -932,13 +1028,12 @@ public theorem brep_minkp_check_offset_planes_wp (Γ : Env)
         (planes[k]'hkL).Bounded ∧
         (minkpMaskedPlane (planes[k]'hkL) rBv.toInt mkBv.toNat dirBv.toNat omBv.toNat k).Bounded)
     (μ := fun (i, ()) => planes.length - i.toNat)
-  · fjump; refine ⟨rfl, by omega, fun k hk _ => by rw [h0N] at hk; omega⟩
+  · fjump; exact ⟨rfl, Nat.zero_le _, fun _ hk _ => False.elim (Nat.not_lt_zero _ hk)⟩
   rename_i ih hiLe hPre
   sym =>
   fsteps_nogrp
   · ftactic =>
-      have hiLt : i.toNat < planes.length := by omega
-      have hi1Nat := bv64_add1_toNat_mp (x := i) (by omega)
+      have hiLt : i.toNat < planes.length := hLen64 ▸ by assumption
       have hPlRo := minkpPlaneRoArr_at_bv hArr i hiLt
       let curPl := planes[i.toNat]'hiLt
       apply wp_call_of_spec; apply hSup; dsimp only [vals, Arg.val, brepMinkpSupportNormSpec]
@@ -946,15 +1041,14 @@ public theorem brep_minkp_check_offset_planes_wp (Γ : Env)
       sym =>
       fsteps_nogrp
       · ftactic =>
-          apply hFail6; intro h
-          exact minkp_sup_le0_implies_not_bnd hMkLe (bv64_sle0_mp (by assumption)) hOkSup
-            (h.2.2.2.2.2 i.toNat hiLt).1
+          exact hFail6 fun h =>
+            minkp_sup_le0_implies_not_bnd hMkLe (bv64_sle0_mp (by assumption)) hOkSup
+              (h.2.2.2.2.2 i.toNat hiLt).1
       ftactic =>
       have hCurBnd : curPl.Bounded :=
         (minkp_sup_gt0_implies_bnd (bv64_sgt0_mp (by assumption)) hFailSup).1
       have hEqH : hBv = BitVec.ofInt 64 (minkpSupportNorm curPl mkBv.toNat) :=
         hOkSup ⟨hCurBnd, hMkLe⟩
-      have hSB := minkpSupportNorm_bounds hCurBnd hMkLe hrOk
       apply wp_join_group (ts := [i64])
         (P := fun (ov, ()) m1 =>
           m = m1 ∧
@@ -967,14 +1061,8 @@ public theorem brep_minkp_check_offset_planes_wp (Γ : Env)
         · rintro _Ji ⟨⟩ m2 ⟨rfl, hMaskBnd⟩
           sym =>
           fsteps_nogrp
-          · ftactic => have hI1 := hi1Nat; omega
-          ftactic =>
-          have hI1 := hi1Nat
-          refine ⟨rfl, by omega, fun k hk hkL => ?_⟩
-          by_cases hki : k < i.toNat
-          · exact hPre k hki hkL
-          · have hEqk : k = i.toNat := by omega
-            subst hEqk; exact ⟨hCurBnd, hMaskBnd⟩
+          · ftactic => exact loop_measure_dec hiLt hLenLt64
+          ftactic => exact ⟨rfl, loop_inv_step hiLt hLenLt64 hPre ⟨hCurBnd, hMaskBnd⟩⟩
         · intro Ji hJi
           sym =>
           fsteps_nogrp
@@ -983,9 +1071,8 @@ public theorem brep_minkp_check_offset_planes_wp (Γ : Env)
                 minkp_open_false_of_ite_eq0 (by assumption)
               rcases hPlRo with ⟨_, _, _, _, _, _, _, ld⟩
               let offPl := minkpOffsetPlane curPl rBv.toInt mkBv.toNat dirBv.toNat
-              have hOffDR : minkpInI64Range offPl.d := by
-                dsimp only [offPl]; unfold minkpOffsetPlane minkpInI64Range; dsimp only;
-                  split <;> omega
+              have hOffDR : minkpInI64Range offPl.d :=
+                minkpOffsetPlane_d_inRange hCurBnd hrOk mkBv.toNat dirBv.toNat
               sym =>
               ftactic => apply wp_load64_mp ld
               fsteps_nogrp; ftactic =>
@@ -996,8 +1083,8 @@ public theorem brep_minkp_check_offset_planes_wp (Γ : Env)
                 fsteps_nogrp
                 · ftactic =>
                     apply hFail6; have hBadD := bv64_planeD_fail_mp hOffDR (by assumption)
-                    intro h; have hMB := (h.2.2.2.2.2 i.toNat hiLt).2;
-                      unfold minkpMaskedPlane at hMB
+                    intro h; have hMB := (h.2.2.2.2.2 i.toNat hiLt).2
+                    unfold minkpMaskedPlane at hMB
                     simp only [hClosed, Bool.false_eq_true, ↓reduceIte] at hMB
                     exact hBadD ⟨hMB.2.2.2.2.2.2.1, hMB.2.2.2.2.2.2.2.1⟩
                 ftactic =>
@@ -1005,46 +1092,37 @@ public theorem brep_minkp_check_offset_planes_wp (Γ : Env)
                 have hOffBnd : offPl.Bounded := by
                   rcases hCurBnd with ⟨a1, a2, b1, b2, c1, c2, _, _, hnz⟩
                   exact ⟨a1, a2, b1, b2, c1, c2, hOkD.1, hOkD.2, hnz⟩
-                have hMaskBnd :
-                    (minkpMaskedPlane curPl rBv.toInt mkBv.toNat dirBv.toNat omBv.toNat
-                      i.toNat).Bounded := by
-                  unfold minkpMaskedPlane; simp only [hClosed, Bool.false_eq_true, ↓reduceIte];
-                    exact hOffBnd
-                exact ⟨rfl, hMaskBnd⟩
+                refine ⟨rfl, ?_⟩
+                unfold minkpMaskedPlane; simp only [hClosed, Bool.false_eq_true, ↓reduceIte]
+                exact hOffBnd
               · intro Jd hJd
                 sym =>
                 fsteps
                 · ftactic =>
-                    have hD1 : dirBv.toNat = 1 := by
-                      have h := congrArg BitVec.toNat (by assumption : dirBv = 1); rwa [h1N] at h
+                    have hD1 : dirBv.toNat = 1 := congrArg BitVec.toNat (by assumption : dirBv = 1)
                     refine ⟨rfl, ?_⟩
                     rw [hEqH, ← BitVec.ofInt_toInt (x := rBv), bv64_ofInt_mul_mp, bv64_ofInt_sub_mp]
                     dsimp only [offPl]; unfold minkpOffsetPlane; simp [hD1]; rfl
                 · ftactic =>
-                    have hD0 : dirBv.toNat = 0 := by
-                      have hNe : dirBv ≠ (1 : BitVec 64) := by assumption
-                      have hNe1 : dirBv.toNat ≠ 1 :=
-                        fun h => hNe (BitVec.eq_of_toNat_eq (by rw [h, h1N]))
-                      omega
+                    have hD0 : dirBv.toNat = 0 := bv64_toNat_eq0_of_ne1 hDirLe (by assumption)
                     refine ⟨rfl, ?_⟩
                     rw [hEqH, ← BitVec.ofInt_toInt (x := rBv), bv64_ofInt_mul_mp, bv64_ofInt_add_mp]
                     dsimp only [offPl]; unfold minkpOffsetPlane; simp [hD0]; rfl
           · ftactic =>
               have hOpen : minkpIsOpenFace omBv.toNat i.toNat = true :=
                 minkp_open_true_of_ite_ne0 (by assumption)
-              have hMaskBnd :
-                  (minkpMaskedPlane curPl rBv.toInt mkBv.toNat dirBv.toNat omBv.toNat
-                    i.toNat).Bounded := by
-                unfold minkpMaskedPlane; simp only [hOpen, ↓reduceIte]; exact hCurBnd
-              exact ⟨rfl, hMaskBnd⟩
+              refine ⟨rfl, ?_⟩
+              unfold minkpMaskedPlane; simp only [hOpen, ↓reduceIte]; exact hCurBnd
       · intro Jo hJo
         sym =>
         fsteps
-        · ftactic => exact ⟨rfl, bv64_open_mask_bit_mp omBv i (by omega)⟩
-        · ftactic => refine ⟨rfl, ?_⟩; unfold minkpIsOpenFace; simp [show ¬ i.toNat < 64 by omega]
+        · ftactic => exact ⟨rfl, bv64_open_mask_bit_mp omBv i (by assumption)⟩
+        · ftactic =>
+            refine ⟨rfl, ?_⟩; unfold minkpIsOpenFace
+            simp [show ¬ i.toNat < 64 from by assumption]
   ftactic =>
-  have hiEnd : i.toNat = planes.length := by omega
-  exact hOkRet ⟨hLenPos, hLenMax, hrOk, hMkLe, hDirLe, fun k hk => hPre k (by omega) hk⟩
+  have hiEnd := loop_exit_eq hiLe hLen64 (by assumption)
+  exact hOkRet ⟨hLenPos, hLenMax, hrOk, hMkLe, hDirLe, fun k hk => hPre k (hiEnd ▸ hk) hk⟩
 
 /-! ## 5. `brep_minkp_check_hspace_bounds_wp` (`4`) -/
 
@@ -1052,46 +1130,36 @@ public theorem brep_minkp_check_hspace_bounds_wp (Γ : Env)
     (hSup : Γ.Has "brep_minkp_support_norm" brepMinkpSupportNormSpec) :
     ∀ xs m Q X, brepMinkpCheckHspaceBoundsSpec xs m Q X →
       Func.wp Γ brep_minkp_check_hspace_bounds.body xs m Q X := by
-  dsimp [brep_minkp_check_hspace_bounds]
+  dsimp only [brep_minkp_check_hspace_bounds]
   rintro ⟨planesPtr, nBv, witPtr, ⟨⟩⟩ m Q X ⟨planes, wit, rfl, hArr, hWit, hQ⟩
-  have hLen64 := bv64_ofNat_toNat_mp (n := planes.length) (by have := hArr.1; omega)
-  have h0R : minkpInI64Range 0 := by unfold minkpInI64Range; omega
-  have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-  have hMaxP : minkpMaxPlanes = 0x03FFFFFF := rfl
-  have hMaxPN : BitVec.toNat (0x03FFFFFF : BitVec 64) = 0x03FFFFFF := rfl
+  have hLenLt64 := roArr_len_lt64 hArr
+  have hLen64 := bv64_ofNat_toNat_mp hLenLt64
   rcases hWit with ⟨hxR, hyR, hzR, _, lx, ly, lz, _⟩
   let P := MinkpHspaceBoundsOk planes wit.pt
   have hFail6 : ¬ P → Q (6#64, ()) m := fun hN => hQ 6#64 (Or.inr rfl) (fail6_iff_mp hN)
   have hOkRet : P → Q (1#64, ()) m := fun hP => hQ 1#64 (Or.inl rfl) ⟨fun _ => hP, fun _ => rfl⟩
   clear hQ
-  unfold Func.wp brep_minkp_check_hspace_bounds_body
+  dsimp only [Func.wp, brep_minkp_check_hspace_bounds_body]
   sym =>
   fsteps_nogrp
-  · ftactic =>
-      apply hFail6; intro h;
-      have := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 planes.length = 0);
-      rw [hLen64, h0N] at this; have := h.1; omega
-  · ftactic => apply hFail6; intro h; have := h.2.1; omega
+  · ftactic => exact hFail6 fun h => ofNat64_eq0_fail hLen64 (by assumption) h.1
+  · ftactic => exact hFail6 fun h => Nat.not_lt.mpr h.2.1 (hLen64 ▸ by assumption)
   ftactic =>
-  have hLenPos : 0 < planes.length := Classical.byContradiction fun h0 => by
-    have hNe0 : BitVec.ofNat 64 planes.length ≠ 0#64 := by assumption
-    have hz : planes.length = 0 := by omega
-    exact hNe0 (by simp [hz])
-  have hLenMax : planes.length ≤ minkpMaxPlanes := by omega
+  have hLenPos : 0 < planes.length := ofNat64_pos_of_ne0 (by assumption)
+  have hLenMax : planes.length ≤ minkpMaxPlanes := Nat.le_of_not_lt (hLen64 ▸ by assumption)
   sym =>
   ftactic => apply wp_load64_mp lx
   fsteps_nogrp; ftactic => apply wp_load64_mp ly
   fsteps_nogrp; ftactic => apply wp_load64_mp lz
   fsteps_nogrp
   · ftactic =>
-      apply hFail6; have h := bv64_coord_fail_mp hxR (by assumption); intro hp;
-      exact h ⟨hp.2.2.1.1, hp.2.2.1.2.1⟩
+      exact hFail6 fun hp => bv64_coord_fail_mp hxR (by assumption) ⟨hp.2.2.1.1, hp.2.2.1.2.1⟩
   · ftactic =>
-      apply hFail6; have h := bv64_coord_fail_mp hyR (by assumption); intro hp;
-      exact h ⟨hp.2.2.1.2.2.1, hp.2.2.1.2.2.2.1⟩
+      exact hFail6 fun hp =>
+        bv64_coord_fail_mp hyR (by assumption) ⟨hp.2.2.1.2.2.1, hp.2.2.1.2.2.2.1⟩
   · ftactic =>
-      apply hFail6; have h := bv64_coord_fail_mp hzR (by assumption); intro hp;
-      exact h ⟨hp.2.2.1.2.2.2.2.1, hp.2.2.1.2.2.2.2.2⟩
+      exact hFail6 fun hp =>
+        bv64_coord_fail_mp hzR (by assumption) ⟨hp.2.2.1.2.2.2.2.1, hp.2.2.1.2.2.2.2.2⟩
   ftactic =>
   rename_i hgx hgy
   have hxB := bv64_coord_ok_mp hxR hgx; have hyB := bv64_coord_ok_mp hyR hgy
@@ -1103,13 +1171,12 @@ public theorem brep_minkp_check_hspace_bounds_wp (Γ : Env)
       ∀ (k : Nat) (hk : k < i.toNat) (hkL : k < planes.length),
         (planes[k]'hkL).Bounded ∧ evalPlaneInt wit.pt (planes[k]'hkL) < 0)
     (μ := fun (i, ()) => planes.length - i.toNat)
-  · fjump; refine ⟨rfl, by omega, fun k hk _ => by rw [h0N] at hk; omega⟩
+  · fjump; exact ⟨rfl, Nat.zero_le _, fun _ hk _ => False.elim (Nat.not_lt_zero _ hk)⟩
   rename_i ih hiLe hPre
   sym =>
   fsteps_nogrp
   · ftactic =>
-      have hiLt : i.toNat < planes.length := by omega
-      have hi1Nat := bv64_add1_toNat_mp (x := i) (by omega)
+      have hiLt : i.toNat < planes.length := hLen64 ▸ by assumption
       have hPlRo := minkpPlaneRoArr_at_bv hArr i hiLt
       let curPl := planes[i.toNat]'hiLt
       apply wp_call_of_spec; apply hSup; dsimp only [vals, Arg.val, brepMinkpSupportNormSpec]
@@ -1117,15 +1184,21 @@ public theorem brep_minkp_check_hspace_bounds_wp (Γ : Env)
       sym =>
       fsteps_nogrp
       · ftactic =>
-          apply hFail6; intro h
-          exact minkp_sup_le0_implies_not_bnd (by omega) (bv64_sle0_mp (by assumption)) hOkSup
-            (h.2.2.2 i.toNat hiLt).1
+          exact hFail6 fun h =>
+            minkp_sup_le0_implies_not_bnd (by decide) (bv64_sle0_mp (by assumption)) hOkSup
+              (h.2.2.2 i.toNat hiLt).1
       ftactic =>
       have hCurBnd : curPl.Bounded :=
         (minkp_sup_gt0_implies_bnd (bv64_sgt0_mp (by assumption)) hFailSup).1
       have hEvB := evalPlaneInt_in_i64 hPtBnd hCurBnd
       have hEvR : minkpInI64Range (evalPlaneInt wit.pt curPl) :=
         ⟨hEvB.2.2.2.2.2.2.2.2.2.2.2.2.1, hEvB.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+      have hValEq : BitVec.ofInt 64 curPl.a * BitVec.ofInt 64 wit.x +
+          BitVec.ofInt 64 curPl.b * BitVec.ofInt 64 wit.y +
+          BitVec.ofInt 64 curPl.c * BitVec.ofInt 64 wit.z +
+          BitVec.ofInt 64 curPl.d = BitVec.ofInt 64 (evalPlaneInt wit.pt curPl) := by
+        rw [bv64_ofInt_mul_mp, bv64_ofInt_mul_mp, bv64_ofInt_mul_mp,
+            bv64_ofInt_add_mp, bv64_ofInt_add_mp, bv64_ofInt_add_mp]; rfl
       rcases hPlRo with ⟨_, _, _, _, la, lb, lc, ld⟩
       sym =>
       fsteps_nogrp; ftactic => apply wp_load64_mp la
@@ -1134,68 +1207,44 @@ public theorem brep_minkp_check_hspace_bounds_wp (Γ : Env)
       fsteps_nogrp; ftactic => apply wp_load64_mp ld
       fsteps_nogrp
       · ftactic =>
-          apply hFail6
-          have hValEq : BitVec.ofInt 64 curPl.a * BitVec.ofInt 64 wit.x +
-              BitVec.ofInt 64 curPl.b * BitVec.ofInt 64 wit.y +
-              BitVec.ofInt 64 curPl.c * BitVec.ofInt 64 wit.z +
-              BitVec.ofInt 64 curPl.d = BitVec.ofInt 64 (evalPlaneInt wit.pt curPl) := by
-            rw [bv64_ofInt_mul_mp, bv64_ofInt_mul_mp, bv64_ofInt_mul_mp,
-                bv64_ofInt_add_mp, bv64_ofInt_add_mp, bv64_ofInt_add_mp]; rfl
-          have hGe0 : 0 ≤ evalPlaneInt wit.pt curPl := by
-            have hT : (0 : BitVec 64).sle (BitVec.ofInt 64 (evalPlaneInt wit.pt curPl)) = true := by
-              rw [← hValEq]; assumption
-            have h := bv64_sle_true_iff_mp.mp hT
-            rw [bv64_ofInt_toInt_mp hEvR, show (0 : BitVec 64).toInt = 0 from rfl] at h; exact h
-          dsimp only [curPl] at hGe0; intro h; have := (h.2.2.2 i.toNat hiLt).2; omega
-      · ftactic => have hI1 := hi1Nat; omega
+          have hT : (0 : BitVec 64).sle (BitVec.ofInt 64 (evalPlaneInt wit.pt curPl)) = true := by
+            rw [← hValEq]; assumption
+          have hGe0 := bv64_ofInt_toInt_mp hEvR ▸ bv64_sle_true_iff_mp.mp hT
+          exact hFail6 fun h => Int.not_lt.mpr hGe0 (h.2.2.2 i.toNat hiLt).2
+      · ftactic => exact loop_measure_dec hiLt hLenLt64
       ftactic =>
-      have hValEq : BitVec.ofInt 64 curPl.a * BitVec.ofInt 64 wit.x +
-          BitVec.ofInt 64 curPl.b * BitVec.ofInt 64 wit.y +
-          BitVec.ofInt 64 curPl.c * BitVec.ofInt 64 wit.z +
-          BitVec.ofInt 64 curPl.d = BitVec.ofInt 64 (evalPlaneInt wit.pt curPl) := by
-        rw [bv64_ofInt_mul_mp, bv64_ofInt_mul_mp, bv64_ofInt_mul_mp,
-            bv64_ofInt_add_mp, bv64_ofInt_add_mp, bv64_ofInt_add_mp]; rfl
-      have hLt0 : evalPlaneInt wit.pt curPl < 0 := by
-        have hF : (0 : BitVec 64).sle (BitVec.ofInt 64 (evalPlaneInt wit.pt curPl)) = false := by
-          rw [← hValEq]; assumption
-        have h := bv64_sle_false_iff_mp.mp hF
-        rw [bv64_ofInt_toInt_mp hEvR, show (0 : BitVec 64).toInt = 0 from rfl] at h; exact h
-      have hI1 : (i + (1 : BitVec 64)).toNat = i.toNat + 1 := hi1Nat
-      refine ⟨rfl, by omega, fun k hk hkL => ?_⟩
-      by_cases hki : k < i.toNat
-      · exact hPre k hki hkL
-      · have hEqk : k = i.toNat := by omega
-        subst hEqk; exact ⟨hCurBnd, hLt0⟩
+      have hF : (0 : BitVec 64).sle (BitVec.ofInt 64 (evalPlaneInt wit.pt curPl)) = false := by
+        rw [← hValEq]; assumption
+      have hLt0 := bv64_ofInt_toInt_mp hEvR ▸ bv64_sle_false_iff_mp.mp hF
+      exact ⟨rfl, loop_inv_step hiLt hLenLt64 hPre ⟨hCurBnd, hLt0⟩⟩
   ftactic =>
-  have hiEnd : i.toNat = planes.length := by omega
-  exact hOkRet ⟨hLenPos, hLenMax, hPtBnd, fun k hk => hPre k (by omega) hk⟩
+  have hiEnd := loop_exit_eq hiLe hLen64 (by assumption)
+  exact hOkRet ⟨hLenPos, hLenMax, hPtBnd, fun k hk => hPre k (hiEnd ▸ hk) hk⟩
 
 /-! ## 6. `brep_minkp_build_hspace_bsp_wp` (`5`) -/
 
 private theorem minkp_internals_take_succ (planes : List Plane3D) {i : Nat}
-  (hi : i < planes.length) :
+    (hi : i < planes.length) :
     let internals := (List.range planes.length).map fun k =>
       minkpInternalNode (planes.getD k default) (k + 1) (planes.length + 1)
     internals.take (i + 1) =
       internals.take i ++ [minkpInternalNode (planes[i]'hi) (i + 1) (planes.length + 1)] := by
-  dsimp only; rw [List.take_succ_eq_append_getElem (by simp; omega)]
+  dsimp only
+  rw [List.take_succ_eq_append_getElem (by rw [List.length_map, List.length_range]; exact hi)]
   simp [List.getD_eq_getElem?_getD, hi]
 
 public theorem brep_minkp_build_hspace_bsp_wp (Γ : Env)
     (hSup : Γ.Has "brep_minkp_support_norm" brepMinkpSupportNormSpec) :
     ∀ xs m Q X, brepMinkpBuildHspaceBspSpec xs m Q X →
       Func.wp Γ brep_minkp_build_hspace_bsp.body xs m Q X := by
-  dsimp [brep_minkp_build_hspace_bsp]
+  dsimp only [brep_minkp_build_hspace_bsp]
   rintro ⟨planesPtr, nBv, outPtr, ⟨⟩⟩ m Q X ⟨planes, dstPtr, cap, count0, pad, R,
     rfl, hCap57, hm0, hRro, hQ⟩
   have hArr0 := minkpPlaneRoArrayAt_frame
     (fperm% hm0 : ((MinkpBufAt outPtr dstPtr cap count0 pad ⋆ MinkpNodeSlots dstPtr cap) ⋆ R) m)
       hRro
-  have hLen64 := bv64_ofNat_toNat_mp (n := planes.length) (by have := hArr0.1; omega)
-  have h0R : minkpInI64Range 0 := by unfold minkpInI64Range; omega
-  have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-  have hMaxP : minkpMaxPlanes = 0x03FFFFFF := rfl
-  have hMaxPN : BitVec.toNat (0x03FFFFFF : BitVec 64) = 0x03FFFFFF := rfl
+  have hLenLt64 := roArr_len_lt64 hArr0
+  have hLen64 := bv64_ofNat_toNat_mp hLenLt64
   let P := (0 < planes.length ∧ planes.length ≤ minkpMaxPlanes ∧
     ∀ (i : Nat) (hi : i < planes.length), (planes[i]'hi).Bounded) ∧ planes.length + 2 ≤ cap
   have hFail6 : ¬ P → Q (6#64, ()) m :=
@@ -1211,32 +1260,25 @@ public theorem brep_minkp_build_hspace_bsp_wp (Γ : Env)
     fun m' hP hm' => hQ 1#64 m' (Or.inl rfl) ⟨fun _ => hP, fun _ => rfl⟩ (fun _ => hm')
       (fun h => absurd rfl h)
   clear hQ
-  unfold Func.wp brep_minkp_build_hspace_bsp_body
+  dsimp only [Func.wp, brep_minkp_build_hspace_bsp_body]
   sym =>
   fsteps_nogrp
-  · ftactic =>
-      apply hFail6; rintro ⟨h, _⟩;
-      have := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 planes.length = 0);
-      rw [hLen64, h0N] at this; have := h.1; omega
-  · ftactic => apply hFail6; rintro ⟨h, _⟩; have := h.2.1; omega
+  · ftactic => exact hFail6 fun ⟨h, _⟩ => ofNat64_eq0_fail hLen64 (by assumption) h.1
+  · ftactic => exact hFail6 fun ⟨h, _⟩ => Nat.not_lt.mpr h.2.1 (hLen64 ▸ by assumption)
   ftactic =>
-  have hLenPos : 0 < planes.length := Classical.byContradiction fun h0 => by
-    have hNe0 : BitVec.ofNat 64 planes.length ≠ 0#64 := by assumption
-    have hz : planes.length = 0 := by omega
-    exact hNe0 (by simp [hz])
-  have hLenMax : planes.length ≤ minkpMaxPlanes := by omega
+  have hLenPos : 0 < planes.length := ofNat64_pos_of_ne0 (by assumption)
+  have hLenMax : planes.length ≤ minkpMaxPlanes := Nat.le_of_not_lt (hLen64 ▸ by assumption)
   floop_inv
     (inv := fun (k, ()) ml =>
       ml = m ∧ k.toNat ≤ planes.length ∧
       ∀ (j : Nat) (hj : j < k.toNat) (hjL : j < planes.length), (planes[j]'hjL).Bounded)
     (μ := fun (k, ()) => planes.length - k.toNat)
-  · fjump; refine ⟨rfl, by omega, fun j hj _ => by rw [h0N] at hj; omega⟩
+  · fjump; exact ⟨rfl, Nat.zero_le _, fun _ hj _ => False.elim (Nat.not_lt_zero _ hj)⟩
   rename_i ih hkLe hPre
   sym =>
   fsteps_nogrp
   · ftactic =>
-      have hkLt : k.toNat < planes.length := by omega
-      have hk1Nat := bv64_add1_toNat_mp (x := k) (by omega)
+      have hkLt : k.toNat < planes.length := hLen64 ▸ by assumption
       have hPlRo := minkpPlaneRoArr_at_bv hArr0 k hkLt
       let curPl := planes[k.toNat]'hkLt
       apply wp_call_of_spec; apply hSup; dsimp only [vals, Arg.val, brepMinkpSupportNormSpec]
@@ -1244,40 +1286,37 @@ public theorem brep_minkp_build_hspace_bsp_wp (Γ : Env)
       sym =>
       fsteps_nogrp
       · ftactic =>
-          apply hFail6; rintro ⟨h, _⟩
-          exact minkp_sup_le0_implies_not_bnd (by omega) (bv64_sle0_mp (by assumption)) hOkSup
-            (h.2.2 k.toNat hkLt)
-      · ftactic => have hK1 := hk1Nat; omega
+          exact hFail6 fun ⟨h, _⟩ =>
+            minkp_sup_le0_implies_not_bnd (by decide) (bv64_sle0_mp (by assumption)) hOkSup
+              (h.2.2 k.toNat hkLt)
+      · ftactic => exact loop_measure_dec hkLt hLenLt64
       ftactic =>
       have hCurBnd : curPl.Bounded :=
         (minkp_sup_gt0_implies_bnd (bv64_sgt0_mp (by assumption)) hFailSup).1
-      have hK1 : (k + (1 : BitVec 64)).toNat = k.toNat + 1 := hk1Nat
-      refine ⟨rfl, by omega, fun j hj hjL => ?_⟩
-      by_cases hjk : j < k.toNat
-      · exact hPre j hjk hjL
-      · have hEqj : j = k.toNat := by omega
-        subst hEqj; exact hCurBnd
+      exact ⟨rfl, loop_inv_step hkLt hLenLt64 hPre hCurBnd⟩
   ftactic =>
-  have hkEnd : k.toNat = planes.length := by omega
+  have hkEnd := loop_exit_eq hkLe hLen64 (by assumption)
   have hAllBnd : ∀ (j : Nat) (hj : j < planes.length), (planes[j]'hj).Bounded :=
-    fun j hj => hPre j (by omega) hj
+    fun j hj => hPre j (hkEnd ▸ hj) hj
   obtain ⟨hCap64, _, _, lDst, lCap⟩ :=
     minkpBufAt_loads (fperm% hm0 : (MinkpBufAt outPtr dstPtr cap count0 pad ⋆ _) m)
-  have hCapToN := bv64_ofNat_toNat_mp hCap64
-  have h2N : BitVec.toNat (2 : BitVec 64) = 2 := rfl
-  have hTotToN : (BitVec.ofNat 64 planes.length + (2 : BitVec 64)).toNat = planes.length + 2 := by
-    rw [BitVec.toNat_add, hLen64, h2N, Nat.mod_eq_of_lt (by omega)]
   have hOutLeafToN : (BitVec.ofNat 64 planes.length + (1 : BitVec 64)).toNat = planes.length + 1 :=
-    by
-    rw [BitVec.toNat_add, hLen64, show BitVec.toNat (1 : BitVec 64) = 1 from rfl,
-        Nat.mod_eq_of_lt (by omega)]
+    bv64_add_small_toNat hLenMax (c := 1) (by decide)
+  have hCpEq : BitVec.ofNat 64 planes.length + (1 : BitVec 64) =
+      BitVec.ofNat 64 (planes.length + 1) := bv64_add_small_eq hLenMax (c := 1) (by decide)
+  have hTotEq : BitVec.ofNat 64 planes.length + (2 : BitVec 64) =
+      BitVec.ofNat 64 (planes.length + 2) := bv64_add_small_eq hLenMax (c := 2) (by decide)
+  have hN1Lt64 : planes.length + 1 < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_right hLenMax 1) (by decide)
+  have hN2Lt64 : planes.length + 2 < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_right hLenMax 2) (by decide)
   sym =>
   fsteps_nogrp; ftactic => dsimp only; apply wp_load64_mp lDst
   fsteps_nogrp; ftactic => dsimp only; apply wp_load64_mp lCap
   fsteps_nogrp
-  · ftactic => apply hFail5; rintro ⟨_, hc⟩; omega
+  · ftactic => exact hFail5 fun ⟨_, hc⟩ => cap_ult_fail hCap64 hN2Lt64 (by assumption) hc
   ftactic =>
-  have hCapOk : planes.length + 2 ≤ cap := by omega
+  have hCapOk : planes.length + 2 ≤ cap := cap_ult_ok hCap64 hN2Lt64 (by assumption)
   let internals := (List.range planes.length).map fun idx =>
     minkpInternalNode (planes.getD idx default) (idx + 1) (planes.length + 1)
   have hIntLen : internals.length = planes.length := by simp [internals]
@@ -1288,15 +1327,17 @@ public theorem brep_minkp_build_hspace_bsp_wp (Γ : Env)
        MinkpNodeArrayAt dstPtr (internals.take i.toNat) ⋆
        MinkpNodeSlots (dstPtr + BitVec.ofNat 64 (64 * i.toNat)) (cap - i.toNat) ⋆ R) ml)
     (μ := fun (i, ()) => planes.length - i.toNat)
-  · fjump; refine ⟨by omega, ?_⟩; rw [h0N]
-    simp only [List.take_zero, MinkpNodeArrayAt, Nat.mul_zero, BitVec.add_zero, Nat.sub_zero]
+  · fjump; refine ⟨Nat.zero_le _, ?_⟩
+    simp only [show (0 : BitVec 64).toNat = 0 from rfl, List.take_zero, MinkpNodeArrayAt,
+      Nat.mul_zero, BitVec.add_zero, Nat.sub_zero]
     fperm hm0
   rename_i ml2 ih2 hiLe2 hInv2
   sym =>
   fsteps_nogrp
   · ftactic =>
-      have hiLt : i.toNat < planes.length := by omega
-      have hi1Nat := bv64_add1_toNat_mp (x := i) (by omega)
+      have hiLt : i.toNat < planes.length := hLen64 ▸ by assumption
+      have hi1Lt64 : i.toNat + 1 < 2 ^ 64 := Nat.lt_trans (Nat.succ_lt_succ hiLt) hN1Lt64
+      have hi1Nat := bv64_add1_toNat_mp hi1Lt64
       have hArrCur := minkpPlaneRoArrayAt_frame
         (fperm% hInv2 : ((MinkpBufAt outPtr dstPtr cap count0 pad ⋆
           MinkpNodeArrayAt dstPtr (internals.take i.toNat) ⋆
@@ -1305,19 +1346,15 @@ public theorem brep_minkp_build_hspace_bsp_wp (Γ : Env)
       rcases hPlRo with ⟨haR, hbR, hcR, hdR, la, lb, lc, ld⟩
       let nd := minkpInternalNode (planes[i.toNat]'hiLt) (i.toNat + 1) (planes.length + 1)
       have hTakeLen : (internals.take i.toNat).length = i.toNat :=
-        List.length_take_of_le (by omega)
+        List.length_take_of_le (hIntLen.symm ▸ Nat.le_of_lt hiLt)
       have hStep := minkpNodeSlots_append_one (base := dstPtr) (xs := internals.take i.toNat)
-        (rem := cap - i.toNat) (by omega) nd haR hbR hcR hdR
-        (by simp [nd, minkpInternalNode]) (by simp [nd, minkpInternalNode])
-        (by simp [nd, minkpInternalNode]; omega) (by simp [nd, minkpInternalNode]; omega)
+        (rem := cap - i.toNat) (cap_sub_pos_of_lt hiLt hCapOk) nd haR hbR hcR hdR
+        (show 0 < 2 ^ 64 by decide) (show 0 < 2 ^ 64 by decide) hi1Lt64 hN1Lt64
         (by rw [hTakeLen]; fperm hInv2)
       rw [hTakeLen, ← bv64_mul64_mp dstPtr i] at hStep
       obtain ⟨ok0, ok1, ok2, ok3, ok4, ok5, ok6, ok7, hNext⟩ := hStep
       have hCnEq : i + (1 : BitVec 64) = BitVec.ofNat 64 (i.toNat + 1) :=
-        BitVec.eq_of_toNat_eq (by rw [hi1Nat, bv64_ofNat_toNat_mp (by omega)])
-      have hCpEq : BitVec.ofNat 64 planes.length + (1 : BitVec 64) =
-          BitVec.ofNat 64 (planes.length + 1) :=
-        BitVec.eq_of_toNat_eq (by rw [hOutLeafToN, bv64_ofNat_toNat_mp (by omega)])
+        BitVec.eq_of_toNat_eq (by rw [hi1Nat, bv64_ofNat_toNat_mp hi1Lt64])
       sym =>
       ftactic => apply wp_load64_mp la
       fsteps_nogrp; ftactic => apply wp_load64_mp lb
@@ -1332,20 +1369,19 @@ public theorem brep_minkp_build_hspace_bsp_wp (Γ : Env)
       fsteps_nogrp; ftactic => rw [hCnEq]; apply wp_store64_mp ok6
       fsteps_nogrp; ftactic => rw [hCpEq]; apply wp_store64_mp ok7
       fsteps_nogrp
-      · ftactic => omega
+      · ftactic => exact loop_measure_dec hiLt hLenLt64
       ftactic =>
-      have hI1 : (i + (1 : BitVec 64)).toNat = i.toNat + 1 := hi1Nat
-      refine ⟨by omega, ?_⟩
-      rw [hI1, minkp_internals_take_succ planes hiLt,
-          show cap - (i.toNat + 1) = cap - i.toNat - 1 by omega]
+      rw [hi1Nat]
+      refine ⟨Nat.succ_le_of_lt hiLt, ?_⟩
+      rw [minkp_internals_take_succ planes hiLt, ← Nat.sub_sub]
       rw [show BitVec.ofNat 64 nd.childPos = BitVec.ofNat 64 (planes.length + 1) from rfl] at hNext
       fperm hNext
   ftactic =>
-  have hiEnd : i.toNat = planes.length := by omega
-  rw [hiEnd] at hInv2
-  rw [show internals.take planes.length = internals by rw [← hIntLen, List.take_length]] at hInv2
+  have hiEnd := loop_exit_eq hiLe2 hLen64 (by assumption)
+  rw [hiEnd, show internals.take planes.length = internals by rw [← hIntLen, List.take_length]]
+    at hInv2
   have hStepIn := minkpNodeSlots_append_leafIn (base := dstPtr) (xs := internals)
-    (rem := cap - planes.length) (by omega) (by rw [hIntLen]; fperm hInv2)
+    (rem := cap - planes.length) (cap_sub_n_pos hCapOk) (by rw [hIntLen]; fperm hInv2)
   rw [hIntLen] at hStepIn
   have hPtrN : dstPtr + BitVec.ofNat 64 planes.length * (64 : BitVec 64) =
       dstPtr + BitVec.ofNat 64 (64 * planes.length) := by rw [bv64_mul64_mp, hLen64]
@@ -1353,16 +1389,14 @@ public theorem brep_minkp_build_hspace_bsp_wp (Γ : Env)
   obtain ⟨ok0, ok1, ok2, ok3, ok4, ok5, ok6, ok7, hmIn⟩ := hStepIn
   have hInLen : (internals ++ [minkpLeafIn]).length = planes.length + 1 := by simp [hIntLen]
   have hStepOut := minkpNodeSlots_append_leafOut (base := dstPtr) (xs := internals ++ [minkpLeafIn])
-    (rem := cap - planes.length - 1) (by omega) (by rw [hInLen]; fperm hmIn)
+    (rem := cap - planes.length - 1) (cap_sub_n1_pos hCapOk) (by rw [hInLen]; fperm hmIn)
   rw [hInLen] at hStepOut
   have hPtrN1 : dstPtr + (BitVec.ofNat 64 planes.length + (1 : BitVec 64)) * (64 : BitVec 64) =
       dstPtr + BitVec.ofNat 64 (64 * (planes.length + 1)) := by rw [bv64_mul64_mp, hOutLeafToN]
   rw [← hPtrN1] at hStepOut
   obtain ⟨p0, p1, p2, p3, p4, p5, p6, p7, hmOut⟩ := hStepOut
-  have hTotEq : BitVec.ofNat 64 planes.length + (2 : BitVec 64) =
-      BitVec.ofNat 64 (planes.length + 2) :=
-    BitVec.eq_of_toNat_eq (by rw [hTotToN, bv64_ofNat_toNat_mp (by omega)])
-  obtain ⟨okCnt, hmFin⟩ := minkpBufAt_store_count_rhs (planes.length + 2) (by omega) hmOut
+  obtain ⟨okCnt, hmFin⟩ :=
+    minkpBufAt_store_count_rhs (planes.length + 2) (Nat.lt_of_le_of_lt hCapOk hCap64) hmOut
   sym =>
   ftactic => apply wp_store64_mp ok0
   fsteps_nogrp; ftactic => apply wp_store64_mp ok1
@@ -1385,7 +1419,7 @@ public theorem brep_minkp_build_hspace_bsp_wp (Γ : Env)
   apply hOkRet _ ⟨⟨hLenPos, hLenMax, hAllBnd⟩, hCapOk⟩
   have hBuildEq : (internals ++ [minkpLeafIn]) ++ [minkpLeafOut] =
       minkpBuildHspaceNodes planes := by simp [internals, minkpBuildHspaceNodes]
-  rw [hBuildEq, show cap - planes.length - 1 - 1 = cap - (planes.length + 2) by omega] at hmFin
+  rw [hBuildEq, Nat.sub_sub, Nat.sub_sub, Nat.add_assoc] at hmFin
   fperm hmFin
 
 /-! ## 7. `brep_minkp_produce_erode_bsp_wp` (`6`) -/
@@ -1402,7 +1436,7 @@ private theorem minkp_erode_internals_take_succ (planes : List Plane3D) (r : Int
   dsimp only
   have hEL : (minkpMaskedPlanes planes r mk 0 om).length = planes.length := by
     unfold minkpMaskedPlanes; simp
-  rw [List.take_succ_eq_append_getElem (by simp [hEL]; omega)]
+  rw [List.take_succ_eq_append_getElem (by rw [List.length_map, List.length_range, hEL]; exact hi)]
   simp [minkpMaskedPlanes, List.getD_eq_getElem?_getD, hi]
 
 public theorem brep_minkp_produce_erode_bsp_wp (Γ : Env)
@@ -1410,17 +1444,14 @@ public theorem brep_minkp_produce_erode_bsp_wp (Γ : Env)
     (hChk : Γ.Has "brep_minkp_check_offset_planes" brepMinkpCheckOffsetPlanesSpec) :
     ∀ xs m Q X, brepMinkpProduceErodeBspSpec xs m Q X →
       Func.wp Γ brep_minkp_produce_erode_bsp.body xs m Q X := by
-  dsimp [brep_minkp_produce_erode_bsp]
+  dsimp only [brep_minkp_produce_erode_bsp]
   rintro ⟨planesPtr, nBv, rBv, mkBv, omBv, outPtr, ⟨⟩⟩ m Q X ⟨planes, dstPtr, cap, count0, pad, R,
     rfl, hCap57, hm0, hRro, hQ⟩
   have hArr0 := minkpPlaneRoArrayAt_frame
     (fperm% hm0 : ((MinkpBufAt outPtr dstPtr cap count0 pad ⋆ MinkpNodeSlots dstPtr cap) ⋆ R) m)
       hRro
-  have hLen64 := bv64_ofNat_toNat_mp (n := planes.length) (by have := hArr0.1; omega)
-  have h0R : minkpInI64Range 0 := by unfold minkpInI64Range; omega
-  have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-  have h64N : BitVec.toNat (64 : BitVec 64) = 64 := rfl
-  have hMaxP : minkpMaxPlanes = 0x03FFFFFF := rfl
+  have hLenLt64 := roArr_len_lt64 hArr0
+  have hLen64 := bv64_ofNat_toNat_mp hLenLt64
   let eroded := minkpMaskedPlanes planes rBv.toInt mkBv.toNat 0 omBv.toNat
   let P := minkpOffsetPlanesOk planes rBv.toInt mkBv.toNat 0 omBv.toNat ∧ planes.length + 2 ≤ cap
   have hFail6 : ¬ P → Q (6#64, ()) m :=
@@ -1436,33 +1467,35 @@ public theorem brep_minkp_produce_erode_bsp_wp (Γ : Env)
     fun m' hP hm' => hQ 1#64 m' (Or.inl rfl) ⟨fun _ => hP, fun _ => rfl⟩ (fun _ => hm')
       (fun h => absurd rfl h)
   clear hQ
-  unfold Func.wp brep_minkp_produce_erode_bsp_body
+  dsimp only [Func.wp, brep_minkp_produce_erode_bsp_body]
   apply wp_call_of_spec; apply hChk; dsimp only [vals, Arg.val, brepMinkpCheckOffsetPlanesSpec]
   refine ⟨planes, rfl, hArr0, fun rcChk _ hIffChk => ?_⟩
   sym =>
   fsteps_nogrp
-  · ftactic => apply hFail6; rintro ⟨h, _⟩; exact (by assumption : rcChk ≠ 1#64) (hIffChk.mpr h)
+  · ftactic => exact hFail6 fun ⟨h, _⟩ => (by assumption : rcChk ≠ 1#64) (hIffChk.mpr h)
   ftactic =>
   have hOk : minkpOffsetPlanesOk planes rBv.toInt mkBv.toNat 0 omBv.toNat :=
     hIffChk.mp (by assumption)
-  have hLenPos := hOk.1; have hLenMax := hOk.2.1; have hMkLe := hOk.2.2.2.1
+  have hLenMax := hOk.2.1; have hMkLe := hOk.2.2.2.1
   obtain ⟨hCap64, _, _, lDst, lCap⟩ :=
     minkpBufAt_loads (fperm% hm0 : (MinkpBufAt outPtr dstPtr cap count0 pad ⋆ _) m)
-  have hCapToN := bv64_ofNat_toNat_mp hCap64
-  have h2N : BitVec.toNat (2 : BitVec 64) = 2 := rfl
-  have hTotToN : (BitVec.ofNat 64 planes.length + (2 : BitVec 64)).toNat = planes.length + 2 := by
-    rw [BitVec.toNat_add, hLen64, h2N, Nat.mod_eq_of_lt (by omega)]
   have hOutLeafToN : (BitVec.ofNat 64 planes.length + (1 : BitVec 64)).toNat = planes.length + 1 :=
-    by
-    rw [BitVec.toNat_add, hLen64, show BitVec.toNat (1 : BitVec 64) = 1 from rfl,
-        Nat.mod_eq_of_lt (by omega)]
+    bv64_add_small_toNat hLenMax (c := 1) (by decide)
+  have hCpEq : BitVec.ofNat 64 planes.length + (1 : BitVec 64) =
+      BitVec.ofNat 64 (planes.length + 1) := bv64_add_small_eq hLenMax (c := 1) (by decide)
+  have hTotEq : BitVec.ofNat 64 planes.length + (2 : BitVec 64) =
+      BitVec.ofNat 64 (planes.length + 2) := bv64_add_small_eq hLenMax (c := 2) (by decide)
+  have hN1Lt64 : planes.length + 1 < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_right hLenMax 1) (by decide)
+  have hN2Lt64 : planes.length + 2 < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_right hLenMax 2) (by decide)
   sym =>
   fsteps_nogrp; ftactic => dsimp only; apply wp_load64_mp lDst
   fsteps_nogrp; ftactic => dsimp only; apply wp_load64_mp lCap
   fsteps_nogrp
-  · ftactic => apply hFail5; rintro ⟨_, hc⟩; omega
+  · ftactic => exact hFail5 fun ⟨_, hc⟩ => cap_ult_fail hCap64 hN2Lt64 (by assumption) hc
   ftactic =>
-  have hCapOk : planes.length + 2 ≤ cap := by omega
+  have hCapOk : planes.length + 2 ≤ cap := cap_ult_ok hCap64 hN2Lt64 (by assumption)
   have hELen : eroded.length = planes.length := by
     dsimp only [eroded]; unfold minkpMaskedPlanes; simp
   let internals := (List.range eroded.length).map fun idx =>
@@ -1475,59 +1508,45 @@ public theorem brep_minkp_produce_erode_bsp_wp (Γ : Env)
        MinkpNodeArrayAt dstPtr (internals.take i.toNat) ⋆
        MinkpNodeSlots (dstPtr + BitVec.ofNat 64 (64 * i.toNat)) (cap - i.toNat) ⋆ R) ml)
     (μ := fun (i, ()) => planes.length - i.toNat)
-  · fjump; refine ⟨by omega, ?_⟩; rw [h0N]
-    simp only [List.take_zero, MinkpNodeArrayAt, Nat.mul_zero, BitVec.add_zero, Nat.sub_zero]
+  · fjump; refine ⟨Nat.zero_le _, ?_⟩
+    simp only [show (0 : BitVec 64).toNat = 0 from rfl, List.take_zero, MinkpNodeArrayAt,
+      Nat.mul_zero, BitVec.add_zero, Nat.sub_zero]
     fperm hm0
   rename_i ml2 ih2 hiLe2 hInv2
   sym =>
   fsteps_nogrp
   · ftactic =>
-      have hiLt : i.toNat < planes.length := by omega
-      have hi1Nat := bv64_add1_toNat_mp (x := i) (by omega)
+      have hiLt : i.toNat < planes.length := hLen64 ▸ by assumption
+      have hi1Lt64 : i.toNat + 1 < 2 ^ 64 := Nat.lt_trans (Nat.succ_lt_succ hiLt) hN1Lt64
+      have hi1Nat := bv64_add1_toNat_mp hi1Lt64
       have hArrCur := minkpPlaneRoArrayAt_frame
         (fperm% hInv2 : ((MinkpBufAt outPtr dstPtr cap count0 pad ⋆
           MinkpNodeArrayAt dstPtr (internals.take i.toNat) ⋆
           MinkpNodeSlots (dstPtr + BitVec.ofNat 64 (64 * i.toNat)) (cap - i.toNat)) ⋆ R) ml2) hRro
       have hPlRo := minkpPlaneRoArr_at_bv hArrCur i hiLt
-      have ⟨haR, hbR, hcR, hdR, la, lb, lc, ld⟩ := hPlRo
+      have ⟨haR, hbR, hcR, _, la, lb, lc, ld⟩ := hPlRo
       let curPl := planes[i.toNat]'hiLt
       let effPl := minkpMaskedPlane curPl rBv.toInt mkBv.toNat 0 omBv.toNat i.toNat
       have hCurBnd := (hOk.2.2.2.2.2 i.toNat hiLt).1
-      have hEffBnd := (hOk.2.2.2.2.2 i.toNat hiLt).2
-      have hEffDR : minkpInI64Range effPl.d := by
-        dsimp only [effPl, curPl] at hEffBnd ⊢
-        rcases hEffBnd with ⟨_, _, _, _, _, _, d1, d2, _⟩
-        unfold minkpInI64Range bsp3dPlaneDBound at *; omega
+      have hEffDR : minkpInI64Range effPl.d := planeD_inRange (hOk.2.2.2.2.2 i.toNat hiLt).2
       let nd := minkpInternalNode effPl (i.toNat + 1) (planes.length + 1)
       have hTakeLen : (internals.take i.toNat).length = i.toNat :=
-        List.length_take_of_le (by omega)
-      have hStep := minkpNodeSlots_append_one (base := dstPtr) (xs := internals.take i.toNat)
-        (rem := cap - i.toNat) (by omega) nd
-        (by
-          dsimp only [nd, effPl, minkpInternalNode, minkpMaskedPlane, minkpOffsetPlane]
-          split <;> exact haR)
-        (by
-          dsimp only [nd, effPl, minkpInternalNode, minkpMaskedPlane, minkpOffsetPlane]
-          split <;> exact hbR)
-        (by
-          dsimp only [nd, effPl, minkpInternalNode, minkpMaskedPlane, minkpOffsetPlane]
-          split <;> exact hcR)
-        hEffDR (by simp [nd, minkpInternalNode]) (by simp [nd, minkpInternalNode])
-        (by simp [nd, minkpInternalNode]; omega) (by simp [nd, minkpInternalNode]; omega)
-        (by rw [hTakeLen]; fperm hInv2)
-      rw [hTakeLen, ← bv64_mul64_mp dstPtr i] at hStep
-      obtain ⟨ok0, ok1, ok2, ok3, ok4, ok5, ok6, ok7, hNext⟩ := hStep
+        List.length_take_of_le (hIntLen.symm ▸ Nat.le_of_lt hiLt)
       have hNdA : nd.a = curPl.a := by
         dsimp only [nd, effPl, minkpInternalNode, minkpMaskedPlane, minkpOffsetPlane]; split <;> rfl
       have hNdB : nd.b = curPl.b := by
         dsimp only [nd, effPl, minkpInternalNode, minkpMaskedPlane, minkpOffsetPlane]; split <;> rfl
       have hNdC : nd.c = curPl.c := by
         dsimp only [nd, effPl, minkpInternalNode, minkpMaskedPlane, minkpOffsetPlane]; split <;> rfl
+      have hStep := minkpNodeSlots_append_one (base := dstPtr) (xs := internals.take i.toNat)
+        (rem := cap - i.toNat) (cap_sub_pos_of_lt hiLt hCapOk) nd
+        (hNdA ▸ haR) (hNdB ▸ hbR) (hNdC ▸ hcR) hEffDR
+        (show 0 < 2 ^ 64 by decide) (show 0 < 2 ^ 64 by decide) hi1Lt64 hN1Lt64
+        (by rw [hTakeLen]; fperm hInv2)
+      rw [hTakeLen, ← bv64_mul64_mp dstPtr i] at hStep
+      obtain ⟨ok0, ok1, ok2, ok3, ok4, ok5, ok6, ok7, hNext⟩ := hStep
       have hCnEq : i + (1 : BitVec 64) = BitVec.ofNat 64 (i.toNat + 1) :=
-        BitVec.eq_of_toNat_eq (by rw [hi1Nat, bv64_ofNat_toNat_mp (by omega)])
-      have hCpEq : BitVec.ofNat 64 planes.length + (1 : BitVec 64) =
-          BitVec.ofNat 64 (planes.length + 1) :=
-        BitVec.eq_of_toNat_eq (by rw [hOutLeafToN, bv64_ofNat_toNat_mp (by omega)])
+        BitVec.eq_of_toNat_eq (by rw [hi1Nat, bv64_ofNat_toNat_mp hi1Lt64])
       sym =>
       ftactic => apply wp_load64_mp la
       fsteps_nogrp; ftactic => apply wp_load64_mp lb
@@ -1555,12 +1574,12 @@ public theorem brep_minkp_produce_erode_bsp_wp (Γ : Env)
           fsteps_nogrp; ftactic => rw [hCnEq]; apply wp_store64_mp ok6
           fsteps_nogrp; ftactic => rw [hCpEq]; apply wp_store64_mp ok7
           fsteps_nogrp
-          · ftactic => omega
+          · ftactic => exact loop_measure_dec hiLt hLenLt64
           ftactic =>
-          have hI1 : (i + (1 : BitVec 64)).toNat = i.toNat + 1 := hi1Nat
-          refine ⟨by omega, ?_⟩
-          rw [hI1, minkp_erode_internals_take_succ planes rBv.toInt mkBv.toNat omBv.toNat hiLt,
-              show cap - (i.toNat + 1) = cap - i.toNat - 1 by omega]
+          rw [hi1Nat]
+          refine ⟨Nat.succ_le_of_lt hiLt, ?_⟩
+          rw [minkp_erode_internals_take_succ planes rBv.toInt mkBv.toNat omBv.toNat hiLt,
+              ← Nat.sub_sub]
           rw [show BitVec.ofNat 64 nd.childPos =
             BitVec.ofNat 64 (planes.length + 1) from rfl] at hNext
           fperm hNext
@@ -1570,8 +1589,8 @@ public theorem brep_minkp_produce_erode_bsp_wp (Γ : Env)
           · ftactic =>
               have hClosed : minkpIsOpenFace omBv.toNat i.toNat = false :=
                 minkp_open_false_of_ite_eq0 (by assumption)
-              apply wp_call_of_spec; apply hSup;
-                dsimp only [vals, Arg.val, brepMinkpSupportNormSpec]
+              apply wp_call_of_spec; apply hSup
+              dsimp only [vals, Arg.val, brepMinkpSupportNormSpec]
               refine ⟨curPl, hPlRo, fun hBv hOkSup _ => ?_⟩
               have hEqH := hOkSup ⟨hCurBnd, hMkLe⟩
               sym =>
@@ -1588,14 +1607,16 @@ public theorem brep_minkp_produce_erode_bsp_wp (Γ : Env)
       · intro Jo hJo
         sym =>
         fsteps
-        · ftactic => exact ⟨rfl, bv64_open_mask_bit_mp omBv i (by omega)⟩
-        · ftactic => refine ⟨rfl, ?_⟩; unfold minkpIsOpenFace; simp [show ¬ i.toNat < 64 by omega]
+        · ftactic => exact ⟨rfl, bv64_open_mask_bit_mp omBv i (by assumption)⟩
+        · ftactic =>
+            refine ⟨rfl, ?_⟩; unfold minkpIsOpenFace
+            simp [show ¬ i.toNat < 64 from by assumption]
   ftactic =>
-  have hiEnd : i.toNat = planes.length := by omega
-  rw [hiEnd] at hInv2
-  rw [show internals.take planes.length = internals by rw [← hIntLen, List.take_length]] at hInv2
+  have hiEnd := loop_exit_eq hiLe2 hLen64 (by assumption)
+  rw [hiEnd, show internals.take planes.length = internals by rw [← hIntLen, List.take_length]]
+    at hInv2
   have hStepIn := minkpNodeSlots_append_leafIn (base := dstPtr) (xs := internals)
-    (rem := cap - planes.length) (by omega) (by rw [hIntLen]; fperm hInv2)
+    (rem := cap - planes.length) (cap_sub_n_pos hCapOk) (by rw [hIntLen]; fperm hInv2)
   rw [hIntLen] at hStepIn
   have hPtrN : dstPtr + BitVec.ofNat 64 planes.length * (64 : BitVec 64) =
       dstPtr + BitVec.ofNat 64 (64 * planes.length) := by rw [bv64_mul64_mp, hLen64]
@@ -1603,16 +1624,14 @@ public theorem brep_minkp_produce_erode_bsp_wp (Γ : Env)
   obtain ⟨ok0, ok1, ok2, ok3, ok4, ok5, ok6, ok7, hmIn⟩ := hStepIn
   have hInLen : (internals ++ [minkpLeafIn]).length = planes.length + 1 := by simp [hIntLen]
   have hStepOut := minkpNodeSlots_append_leafOut (base := dstPtr) (xs := internals ++ [minkpLeafIn])
-    (rem := cap - planes.length - 1) (by omega) (by rw [hInLen]; fperm hmIn)
+    (rem := cap - planes.length - 1) (cap_sub_n1_pos hCapOk) (by rw [hInLen]; fperm hmIn)
   rw [hInLen] at hStepOut
   have hPtrN1 : dstPtr + (BitVec.ofNat 64 planes.length + (1 : BitVec 64)) * (64 : BitVec 64) =
       dstPtr + BitVec.ofNat 64 (64 * (planes.length + 1)) := by rw [bv64_mul64_mp, hOutLeafToN]
   rw [← hPtrN1] at hStepOut
   obtain ⟨p0, p1, p2, p3, p4, p5, p6, p7, hmOut⟩ := hStepOut
-  have hTotEq : BitVec.ofNat 64 planes.length + (2 : BitVec 64) =
-      BitVec.ofNat 64 (planes.length + 2) :=
-    BitVec.eq_of_toNat_eq (by rw [hTotToN, bv64_ofNat_toNat_mp (by omega)])
-  obtain ⟨okCnt, hmFin⟩ := minkpBufAt_store_count_rhs (planes.length + 2) (by omega) hmOut
+  obtain ⟨okCnt, hmFin⟩ :=
+    minkpBufAt_store_count_rhs (planes.length + 2) (Nat.lt_of_le_of_lt hCapOk hCap64) hmOut
   sym =>
   ftactic => apply wp_store64_mp ok0
   fsteps_nogrp; ftactic => apply wp_store64_mp ok1
@@ -1635,32 +1654,39 @@ public theorem brep_minkp_produce_erode_bsp_wp (Γ : Env)
   apply hOkRet _ ⟨hOk, hCapOk⟩
   have hBuildEq : (internals ++ [minkpLeafIn]) ++ [minkpLeafOut] =
       minkpBuildHspaceNodes eroded := by simp [internals, minkpBuildHspaceNodes]
-  rw [hBuildEq, show cap - planes.length - 1 - 1 = cap - (planes.length + 2) by omega] at hmFin
+  rw [hBuildEq, Nat.sub_sub, Nat.sub_sub, Nat.add_assoc] at hmFin
   fperm hmFin
 
-/-! ## 8. `brep_minkp_check_axis_dilate_wp`, `brep_minkp_write_axis_slab_wp`, &
-  `brep_minkp_produce_dilate_box_bsp_wp` -/
+/-! ## 8. `brep_minkp_check_axis_dilate_wp` & `brep_minkp_write_axis_slab_wp` -/
 
 private theorem bv64_sub_coord_toNat_mp (x y : BitVec 64) :
     (2 ^ 64 - y.toNat + x.toNat + BitVec.toNat (262144 : BitVec 64)) % 2 ^ 64 =
       ((BitVec.ofInt 64 (x.toInt - y.toInt)).toNat + BitVec.toNat (262144 : BitVec 64)) % 2 ^ 64 :=
         by
-  have hEq : x - y = BitVec.ofInt 64 (x.toInt - y.toInt) := by
+  have hxy : x - y = BitVec.ofInt 64 (x.toInt - y.toInt) := by
     rw [← bv64_ofInt_sub_mp, BitVec.ofInt_toInt, BitVec.ofInt_toInt]
-  rw [← hEq, BitVec.toNat_sub]; have := y.isLt; have := x.isLt; omega
+  have h1 : (x - y + (262144 : BitVec 64)).toNat =
+      ((BitVec.ofInt 64 (x.toInt - y.toInt)).toNat +
+        BitVec.toNat (262144 : BitVec 64)) % 2 ^ 64 := by
+    rw [hxy, BitVec.toNat_add]
+  rw [← h1, BitVec.toNat_add, BitVec.toNat_sub, Nat.mod_add_mod]
 
 private theorem bv64_add_coord_toNat_mp (x y : BitVec 64) :
     (x.toNat + y.toNat + BitVec.toNat (262144 : BitVec 64)) % 2 ^ 64 =
       ((BitVec.ofInt 64 (x.toInt + y.toInt)).toNat + BitVec.toNat (262144 : BitVec 64)) % 2 ^ 64 :=
         by
-  have hEq : x + y = BitVec.ofInt 64 (x.toInt + y.toInt) := by
+  have hxy : x + y = BitVec.ofInt 64 (x.toInt + y.toInt) := by
     rw [← bv64_ofInt_add_mp, BitVec.ofInt_toInt, BitVec.ofInt_toInt]
-  rw [← hEq, BitVec.toNat_add]; have := y.isLt; have := x.isLt; omega
+  have h1 : (x + y + (262144 : BitVec 64)).toNat =
+      ((BitVec.ofInt 64 (x.toInt + y.toInt)).toNat +
+        BitVec.toNat (262144 : BitVec 64)) % 2 ^ 64 := by
+    rw [hxy, BitVec.toNat_add]
+  rw [← h1, BitVec.toNat_add, BitVec.toNat_add, Nat.mod_add_mod]
 
 public theorem brep_minkp_check_axis_dilate_wp (Γ : Env) :
     ∀ xs m Q X, brepMinkpCheckAxisDilateSpec xs m Q X →
       Func.wp Γ brep_minkp_check_axis_dilate.body xs m Q X := by
-  dsimp [brep_minkp_check_axis_dilate]
+  dsimp only [brep_minkp_check_axis_dilate]
   rintro ⟨loBv, hiBv, rBv, ⟨⟩⟩ m Q X ⟨hrOk, hQ⟩
   let P := -bsp3dCoordBound ≤ loBv.toInt ∧ loBv.toInt ≤ bsp3dCoordBound ∧
     -bsp3dCoordBound ≤ hiBv.toInt ∧ hiBv.toInt ≤ bsp3dCoordBound ∧ loBv.toInt < hiBv.toInt ∧
@@ -1669,134 +1695,111 @@ public theorem brep_minkp_check_axis_dilate_wp (Γ : Env) :
   have hFail6 : ¬ P → Q (6#64, ()) m := fun hN => hQ 6#64 (Or.inr rfl) (fail6_iff_mp hN)
   have hOkRet : P → Q (1#64, ()) m := fun hP => hQ 1#64 (Or.inl rfl) ⟨fun _ => hP, fun _ => rfl⟩
   clear hQ
-  unfold Func.wp brep_minkp_check_axis_dilate_body
+  dsimp only [Func.wp, brep_minkp_check_axis_dilate_body]
   sym =>
     fsteps_nogrp
     · ftactic =>
         apply hFail6
         have hloEq : loBv.toNat = (BitVec.ofInt 64 loBv.toInt).toNat := by rw [BitVec.ofInt_toInt]
         have h := bv64_coord_fail_mp (bv64_toInt_inRange_mp loBv) (by rw [← hloEq]; assumption)
-        intro hp; exact h ⟨hp.1, hp.2.1⟩
+        exact fun hp => h ⟨hp.1, hp.2.1⟩
     · ftactic =>
         apply hFail6
         have hhiEq : hiBv.toNat = (BitVec.ofInt 64 hiBv.toInt).toNat := by rw [BitVec.ofInt_toInt]
         have h := bv64_coord_fail_mp (bv64_toInt_inRange_mp hiBv) (by rw [← hhiEq]; assumption)
-        intro hp; exact h ⟨hp.2.2.1, hp.2.2.2.1⟩
+        exact fun hp => h ⟨hp.2.2.1, hp.2.2.2.1⟩
     · ftactic =>
         apply hFail6
         have h := bv64_sle_true_iff_mp.mp (by assumption : hiBv.sle loBv = true)
-        intro hp; have := hp.2.2.2.2.1; omega
+        exact fun hp => Int.not_lt.mpr h hp.2.2.2.2.1
     · ftactic =>
-        apply hFail6; intro hp
-        have hrOk' : 1 ≤ rBv.toInt ∧ rBv.toInt ≤ 262144 := by
-          unfold minkpValidRadius minkpCoordBound bsp3dCoordBound at hrOk; exact hrOk
-        have hR : minkpInI64Range (loBv.toInt - rBv.toInt) := by
-          have := hp.1; have := hp.2.1; unfold minkpInI64Range bsp3dCoordBound at *; omega
-        have h := bv64_coord_fail_mp hR (by rw [← bv64_sub_coord_toNat_mp]; assumption)
+        refine hFail6 fun hp => ?_
+        have h := bv64_coord_fail_mp (coord_sub_inRange hp.1 hp.2.1 hrOk)
+          (by rw [← bv64_sub_coord_toNat_mp]; assumption)
         exact h ⟨hp.2.2.2.2.2.1, hp.2.2.2.2.2.2.1⟩
     · ftactic =>
-        apply hFail6; intro hp
-        have hrOk' : 1 ≤ rBv.toInt ∧ rBv.toInt ≤ 262144 := by
-          unfold minkpValidRadius minkpCoordBound bsp3dCoordBound at hrOk; exact hrOk
-        have hR : minkpInI64Range (hiBv.toInt + rBv.toInt) := by
-          have := hp.2.2.1; have := hp.2.2.2.1; unfold minkpInI64Range bsp3dCoordBound at *; omega
-        have h := bv64_coord_fail_mp hR (by rw [← bv64_add_coord_toNat_mp]; assumption)
+        refine hFail6 fun hp => ?_
+        have h := bv64_coord_fail_mp (coord_add_inRange hp.2.2.1 hp.2.2.2.1 hrOk)
+          (by rw [← bv64_add_coord_toNat_mp]; assumption)
         exact h ⟨hp.2.2.2.2.2.2.2.1, hp.2.2.2.2.2.2.2.2⟩
     · ftactic =>
         rename_i hlo hhi hcmp hdlo
         have hloEq : loBv.toNat = (BitVec.ofInt 64 loBv.toInt).toNat := by rw [BitVec.ofInt_toInt]
         have hhiEq : hiBv.toNat = (BitVec.ofInt 64 hiBv.toInt).toNat := by rw [BitVec.ofInt_toInt]
-        have hrOk' : 1 ≤ rBv.toInt ∧ rBv.toInt ≤ 262144 := by
-          unfold minkpValidRadius minkpCoordBound bsp3dCoordBound at hrOk; exact hrOk
         rw [hloEq] at hlo; rw [hhiEq] at hhi; rw [bv64_sub_coord_toNat_mp] at hdlo
         have hloB := bv64_coord_ok_mp (bv64_toInt_inRange_mp loBv) hlo
         have hhiB := bv64_coord_ok_mp (bv64_toInt_inRange_mp hiBv) hhi
         have hlt : loBv.toInt < hiBv.toInt := bv64_sle_false_iff_mp.mp hcmp
-        have hdloR : minkpInI64Range (loBv.toInt - rBv.toInt) := by
-          unfold minkpInI64Range bsp3dCoordBound at *; omega
-        have hdhiR : minkpInI64Range (hiBv.toInt + rBv.toInt) := by
-          unfold minkpInI64Range bsp3dCoordBound at *; omega
-        have hdloB := bv64_coord_ok_mp hdloR hdlo
-        have hdhiB := bv64_coord_ok_mp hdhiR (by rw [← bv64_add_coord_toNat_mp]; assumption)
+        have hdloB := bv64_coord_ok_mp (coord_sub_inRange hloB.1 hloB.2 hrOk) hdlo
+        have hdhiB := bv64_coord_ok_mp (coord_add_inRange hhiB.1 hhiB.2 hrOk)
+          (by rw [← bv64_add_coord_toNat_mp]; assumption)
         exact hOkRet ⟨hloB.1, hloB.2, hhiB.1, hhiB.2, hlt, hdloB.1, hdloB.2, hdhiB.1, hdhiB.2⟩
 
 public theorem brep_minkp_write_axis_slab_wp (Γ : Env) :
     ∀ xs m Q X, brepMinkpWriteAxisSlabSpec xs m Q X →
       Func.wp Γ brep_minkp_write_axis_slab.body xs m Q X := by
-  dsimp [brep_minkp_write_axis_slab]
+  dsimp only [brep_minkp_write_axis_slab]
   rintro ⟨dstPtr, idxBv, axisBv, loBv, hiBv, ⟨⟩⟩ m Q X
     ⟨R, hIdxLe, hAxLe, hLo1, hLo2, hHi1, hHi2, hm0, hQ⟩
-  have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-  have h1N : BitVec.toNat (1 : BitVec 64) = 1 := rfl
-  have h0R : minkpInI64Range 0 := by unfold minkpInI64Range; omega
-  have h1R : minkpInI64Range 1 := by unfold minkpInI64Range; omega
-  have hNeg1R : minkpInI64Range (-1) := by unfold minkpInI64Range; omega
   have hLoR : minkpInI64Range loBv.toInt := bv64_toInt_inRange_mp loBv
-  have hNHiR : minkpInI64Range (-hiBv.toInt) := by
-    unfold minkpInI64Range minkpCoordBound bsp3dCoordBound at *; omega
+  have hNHiR : minkpInI64Range (-hiBv.toInt) := coord_neg_inRange hHi1 hHi2
   let na : Int := if axisBv.toNat == 0 then 1 else 0
   let nb : Int := if axisBv.toNat == 1 then 1 else 0
   let nc : Int := if axisBv.toNat == 2 then 1 else 0
-  have hNaR : minkpInI64Range na := by dsimp only [na]; split <;> assumption
-  have hNbR : minkpInI64Range nb := by dsimp only [nb]; split <;> assumption
-  have hNcR : minkpInI64Range nc := by dsimp only [nc]; split <;> assumption
-  have hNNaR : minkpInI64Range (-na) := by dsimp only [na]; split <;> assumption
-  have hNNbR : minkpInI64Range (-nb) := by dsimp only [nb]; split <;> assumption
-  have hNNcR : minkpInI64Range (-nc) := by dsimp only [nc]; split <;> assumption
+  have hNaR : minkpInI64Range na := by dsimp only [na]; split <;> exact ⟨by decide, by decide⟩
+  have hNbR : minkpInI64Range nb := by dsimp only [nb]; split <;> exact ⟨by decide, by decide⟩
+  have hNcR : minkpInI64Range nc := by dsimp only [nc]; split <;> exact ⟨by decide, by decide⟩
+  have hNNaR : minkpInI64Range (-na) := by dsimp only [na]; split <;> exact ⟨by decide, by decide⟩
+  have hNNbR : minkpInI64Range (-nb) := by dsimp only [nb]; split <;> exact ⟨by decide, by decide⟩
+  have hNNcR : minkpInI64Range (-nc) := by dsimp only [nc]; split <;> exact ⟨by decide, by decide⟩
   let n0 := minkpInternalNode ⟨-na, -nb, -nc, loBv.toInt⟩ (idxBv.toNat + 1) 7
   let n1 := minkpInternalNode ⟨na, nb, nc, -hiBv.toInt⟩ (idxBv.toNat + 2) 7
-  unfold Func.wp brep_minkp_write_axis_slab_body
+  dsimp only [Func.wp, brep_minkp_write_axis_slab_body]
   sym =>
     fsteps_nogrp; ftactic =>
       apply wp_join_group (ts := [i64, i64, i64])
         (P := fun (va, vb, vc, ()) m1 =>
           m = m1 ∧ va = BitVec.ofInt 64 na ∧ vb = BitVec.ofInt 64 nb ∧ vc = BitVec.ofInt 64 nc)
       · rintro _Jax ⟨va, vb, vc, ⟨⟩⟩ m1 ⟨rfl, rfl, rfl, rfl⟩
-        have hIdx1N : (idxBv + (1 : BitVec 64)).toNat = idxBv.toNat + 1 :=
-          bv64_add1_toNat_mp (x := idxBv) (by omega)
+        have hIdx1Lt64 : idxBv.toNat + 1 < 2 ^ 64 :=
+          Nat.lt_of_le_of_lt (Nat.add_le_add_right hIdxLe 1) (by decide)
+        have hIdx2Lt64 : idxBv.toNat + 2 < 2 ^ 64 :=
+          Nat.lt_of_le_of_lt (Nat.add_le_add_right hIdxLe 2) (by decide)
         have hIdx1Eq : idxBv + (1 : BitVec 64) = BitVec.ofNat 64 (idxBv.toNat + 1) :=
-          BitVec.eq_of_toNat_eq (by rw [hIdx1N, bv64_ofNat_toNat_mp (by omega)])
-        have hIdx2Eq : BitVec.ofNat 64 (idxBv.toNat + 1) + (1 : BitVec 64) =
-          BitVec.ofNat 64 (idxBv.toNat + 2) :=
           BitVec.eq_of_toNat_eq
-            (by rw [bv64_add1_toNat_mp (by rw [bv64_ofNat_toNat_mp (by omega)]; omega),
-            bv64_ofNat_toNat_mp (by omega), bv64_ofNat_toNat_mp (by omega)])
+            (by rw [bv64_add1_toNat_mp hIdx1Lt64, bv64_ofNat_toNat_mp hIdx1Lt64])
+        have hIdx2Eq : BitVec.ofNat 64 (idxBv.toNat + 1) + (1 : BitVec 64) =
+            BitVec.ofNat 64 (idxBv.toNat + 2) :=
+          BitVec.eq_of_toNat_eq (by
+            rw [bv64_add1_toNat_mp (by rw [bv64_ofNat_toNat_mp hIdx1Lt64]; exact hIdx2Lt64),
+                bv64_ofNat_toNat_mp hIdx1Lt64, bv64_ofNat_toNat_mp hIdx2Lt64])
         let base := dstPtr + BitVec.ofNat 64 (64 * idxBv.toNat)
-        have hPtr0 : dstPtr + idxBv * (64 : BitVec 64) = base := bv64_mul64_mp dstPtr idxBv
+        have hPtr0 := bv64_mul64_mp dstPtr idxBv
         have hPtr1 : dstPtr + BitVec.ofNat 64 (idxBv.toNat + 1) * (64 : BitVec 64) =
-          base + BitVec.ofNat 64 (64 * 1) := by
-          dsimp only [base]; rw [bv64_mul64_mp, bv64_ofNat_toNat_mp (by omega), BitVec.add_assoc];
-            congr 1; wnf_omega
-        have hS0 := minkpNodeSlots_append_one (base := base) (xs := []) (rem := 2) (by omega)
-          n0 hNNaR hNNbR hNNcR hLoR (by simp [n0, minkpInternalNode])
-            (by simp [n0, minkpInternalNode])
-          (by simp [n0, minkpInternalNode]; omega)
-          (by simp [n0, minkpInternalNode]) (by simp [MinkpNodeArrayAt]; fperm hm0)
+            base + BitVec.ofNat 64 (64 * 1) := by
+          dsimp only [base]
+          rw [bv64_mul64_mp, bv64_ofNat_toNat_mp hIdx1Lt64, ← bv64_step64_right_mp,
+              BitVec.add_assoc]
+        have hS0 := minkpNodeSlots_append_one (base := base) (xs := []) (rem := 2) (by decide)
+          n0 hNNaR hNNbR hNNcR hLoR (show 0 < 2 ^ 64 by decide) (show 0 < 2 ^ 64 by decide)
+          hIdx1Lt64 (show 7 < 2 ^ 64 by decide) (by simp [MinkpNodeArrayAt]; fperm hm0)
         simp only [List.length_nil, Nat.mul_zero, BitVec.add_zero, List.nil_append] at hS0
         obtain ⟨a0, a1, a2, a3, a4, a5, a6, a7, hm1⟩ := hS0
-        have hS1 := minkpNodeSlots_append_one (base := base) (xs := [n0]) (rem := 1) (by omega)
-          n1 hNaR hNbR hNcR hNHiR (by simp [n1, minkpInternalNode])
-            (by simp [n1, minkpInternalNode])
-          (by simp [n1, minkpInternalNode]; omega) (by simp [n1, minkpInternalNode])
-          (by simp only [List.length_singleton]; fperm hm1)
+        have hS1 := minkpNodeSlots_append_one (base := base) (xs := [n0]) (rem := 1) (by decide)
+          n1 hNaR hNbR hNcR hNHiR (show 0 < 2 ^ 64 by decide) (show 0 < 2 ^ 64 by decide)
+          hIdx2Lt64 (show 7 < 2 ^ 64 by decide) (by simp only [List.length_singleton]; fperm hm1)
         simp only [List.length_singleton, Nat.sub_self, MinkpNodeSlots] at hS1
         obtain ⟨b0, b1, b2, b3, b4, b5, b6, b7, hm2⟩ := hS1
         sym =>
           fsteps_nogrp; ftactic =>
-            have hSubA : (0 : BitVec 64) - BitVec.ofInt 64 na = BitVec.ofInt 64 (-na) :=
-              bv64_zero_sub_ofInt_mp na
-            have hSubB : (0 : BitVec 64) - BitVec.ofInt 64 nb = BitVec.ofInt 64 (-nb) :=
-              bv64_zero_sub_ofInt_mp nb
-            have hSubC : (0 : BitVec 64) - BitVec.ofInt 64 nc = BitVec.ofInt 64 (-nc) :=
-              bv64_zero_sub_ofInt_mp nc
             have hSubH : (0 : BitVec 64) - hiBv = BitVec.ofInt 64 (-hiBv.toInt) := by
               rw [← bv64_zero_sub_ofInt_mp hiBv.toInt, BitVec.ofInt_toInt]
-            have hLoEq : loBv = BitVec.ofInt 64 loBv.toInt := (BitVec.ofInt_toInt).symm
             sym =>
-              ftactic => rw [hSubA, hPtr0]; apply wp_store64_mp a0
-              fsteps_nogrp; ftactic => rw [hSubB, hPtr0]; apply wp_store64_mp a1
-              fsteps_nogrp; ftactic => rw [hSubC, hPtr0]; apply wp_store64_mp a2
-              fsteps_nogrp; ftactic => rw [hLoEq, hPtr0]; apply wp_store64_mp a3
+              ftactic => rw [bv64_zero_sub_ofInt_mp, hPtr0]; apply wp_store64_mp a0
+              fsteps_nogrp; ftactic => rw [bv64_zero_sub_ofInt_mp, hPtr0]; apply wp_store64_mp a1
+              fsteps_nogrp; ftactic => rw [bv64_zero_sub_ofInt_mp, hPtr0]; apply wp_store64_mp a2
+              fsteps_nogrp; ftactic =>
+                rw [(BitVec.ofInt_toInt (x := loBv)).symm, hPtr0]; apply wp_store64_mp a3
               fsteps_nogrp; ftactic => rw [hPtr0]; apply wp_store64_mp a4
               fsteps_nogrp; ftactic => rw [hPtr0]; apply wp_store64_mp a5
               fsteps_nogrp; ftactic => rw [hIdx1Eq, hPtr0]; apply wp_store64_mp a6
@@ -1816,19 +1819,14 @@ public theorem brep_minkp_write_axis_slab_wp (Γ : Env) :
         sym =>
           fsteps
           · ftactic =>
-              have hA0 : axisBv.toNat = 0 := by
-                have h := congrArg BitVec.toNat (by assumption : axisBv = 0); rwa [h0N] at h
+              have hA0 : axisBv.toNat = 0 := congrArg BitVec.toNat (by assumption : axisBv = 0)
               refine ⟨rfl, ?_, ?_, ?_⟩ <;> simp [na, nb, nc, hA0]
           · ftactic =>
-              have hA1 : axisBv.toNat = 1 := by
-                have h := congrArg BitVec.toNat (by assumption : axisBv = 1); rwa [h1N] at h
+              have hA1 : axisBv.toNat = 1 := congrArg BitVec.toNat (by assumption : axisBv = 1)
               refine ⟨rfl, ?_, ?_, ?_⟩ <;> simp [na, nb, nc, hA1]
           · ftactic =>
-              have hNe0 : axisBv.toNat ≠ 0 :=
-                fun h => (by assumption : axisBv ≠ 0) (BitVec.eq_of_toNat_eq (by rw [h, h0N]))
-              have hNe1 : axisBv.toNat ≠ 1 :=
-                fun h => (by assumption : axisBv ≠ 1) (BitVec.eq_of_toNat_eq (by rw [h, h1N]))
-              have hA2 : axisBv.toNat = 2 := by omega
+              have hA2 : axisBv.toNat = 2 :=
+                bv64_toNat_eq2_of_ne01 hAxLe (by assumption) (by assumption)
               refine ⟨rfl, ?_, ?_, ?_⟩ <;> simp [na, nb, nc, hA2]
 
 /-! ## 9. `#assert_std3` Guards (`100%` of Public Theorems) -/

@@ -70,22 +70,6 @@ open LeanQbe.T.Examples.Flint.Src.FmpzPoly
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs} (h : loadVal m i64 p = some v)
-    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs} (h : storeOk m i64 p)
-    (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs} (h : storeOk m i64 p)
-    (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-/-! ## Private Shared Helpers -/
-
 private theorem cbc_arb_slot_ne_slot {p q : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (ArbSlot p ⋆ ArbSlot q ⋆ R) m) : p ≠ q := by
   have h1 := arb_slot_unpack (fperm% hm : (ArbSlot p ⋆ (ArbSlot q ⋆ R)) m)

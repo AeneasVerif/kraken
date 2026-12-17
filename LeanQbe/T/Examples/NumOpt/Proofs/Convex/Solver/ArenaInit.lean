@@ -81,7 +81,7 @@ private theorem decodeProbWords_some_hdr {pws : List (BitVec 64)} {P : UnifiedPr
   · dsimp only at h
     split at h
     · rename_i hge hhdr
-      exact ⟨by omega, hhdr⟩
+      exact ⟨Nat.not_lt.mp hge, hhdr⟩
     · cases h
 
 private theorem valid_dims_of_bwenProbBytesSize_ne_zero {n p ng : Nat}
@@ -92,7 +92,8 @@ private theorem valid_dims_of_bwenProbBytesSize_ne_zero {n p ng : Nat}
   · exact absurd rfl h
   · rename_i hnot
     simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hnot
-    omega
+    exact ⟨Nat.pos_of_ne_zero hnot.1.1.1.1, Nat.not_lt.mp hnot.1.1.2,
+      Nat.pos_of_ne_zero hnot.1.1.1.2, Nat.not_lt.mp hnot.1.2, Nat.not_lt.mp hnot.2⟩
 
 private theorem bwenProb_ptrs_core (bufPtr nW pW : BitVec 64) :
     let n := nW.toNat; let p := pW.toNat
@@ -117,6 +118,15 @@ private theorem bwenProb_ptrs_core (bufPtr nW pW : BitVec 64) :
       Nat.add_mod_mod, Nat.mod_add_mod, Nat.mul_mod_mod, Nat.mod_mul_mod]
     congr 1; grind)
 
+private theorem bv64_align8_mul4_of_le {x : BitVec 64} (hx : x.toNat ≤ bwenMaxDim + 1) :
+    ((x * 4#64 + 7#64) &&& ~~~7#64) = BitVec.ofNat 64 (bwenAlign8 (x.toNat * 4)) := by
+  have hx4 : (x * 4#64).toNat = x.toNat * 4 := by
+    rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.mul_le_mul_right 4 hx) (by decide))]
+  rw [bwenAlign8_bv_eq_ofNat _
+    (hx4 ▸ Nat.lt_of_le_of_lt (Nat.add_le_add_right (Nat.mul_le_mul_right 4 hx) 7) (by decide)),
+    hx4]
+
 private theorem bwenProb_ptrs_grp (bufPtr nW pW ngW : BitVec 64)
     (hngM : ngW.toNat ≤ bwenMaxDim) :
     let n := nW.toNat; let p := pW.toNat; let ng := ngW.toNat
@@ -129,19 +139,15 @@ private theorem bwenProb_ptrs_grp (bufPtr nW pW ngW : BitVec 64)
     let offGw := offGk + bwenAlign8 (ng * 4) / 8
     bufPtr + (oGp + a1) = bufPtr + BitVec.ofNat 64 (8 * offGk) ∧
     bufPtr + (oGp + a1 + a2) = bufPtr + BitVec.ofNat 64 (8 * offGw) := by
-  have hMax : bwenMaxDim = 1048576 := rfl
-  have h1 : ((ngW + 1#64) * 4#64).toNat = (ngW.toNat + 1) * 4 := by
-    rw [BitVec.toNat_mul, bv64_add_toNat ngW 1#64 (by simp; omega)]
-    simp only [BitVec.toNat_ofNat]; rw [Nat.mod_eq_of_lt (by omega)]
+  have hng1 : (ngW + 1#64).toNat = ngW.toNat + 1 :=
+    bv64_add_toNat ngW 1#64
+      (Nat.lt_of_le_of_lt (Nat.add_le_add_right hngM 1) (by decide))
   have ha1 : (((ngW + 1#64) * 4#64 + 7#64) &&& ~~~7#64) =
       BitVec.ofNat 64 (bwenAlign8 ((ngW.toNat + 1) * 4)) := by
-    rw [bwenAlign8_bv_eq_ofNat _ (by omega), h1]
-  have h2 : (ngW * 4#64).toNat = ngW.toNat * 4 := by
-    rw [BitVec.toNat_mul]; simp only [BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega)]
+    rw [bv64_align8_mul4_of_le (hng1 ▸ Nat.add_le_add_right hngM 1), hng1]
   have ha2 : ((ngW * 4#64 + 7#64) &&& ~~~7#64) =
-      BitVec.ofNat 64 (bwenAlign8 (ngW.toNat * 4)) := by
-    rw [bwenAlign8_bv_eq_ofNat _ (by omega), h2]
+      BitVec.ofNat 64 (bwenAlign8 (ngW.toNat * 4)) :=
+    bv64_align8_mul4_of_le (Nat.le_trans hngM (Nat.le_succ _))
   have hD1 := bwenAlign8_div8_mul8 ((ngW.toNat + 1) * 4)
   have hD2 := bwenAlign8_div8_mul8 (ngW.toNat * 4)
   dsimp only
@@ -185,7 +191,7 @@ public theorem bwen_vsolv_parse_prob_arena_wp (Γ : Env)
     ∀ xs m Q X, bwenVsolvParseProbArenaSpec xs m Q X →
       Func.wp Γ bwen_vsolv_parse_prob_arena_body xs m Q X := by
   rintro ⟨bufPtr, blen, probOutPtr, ⟨⟩⟩ mem Q X ⟨pBs, ps0, R, hm, hbl, hp60, hQ⟩
-  unfold Func.wp bwen_vsolv_parse_prob_arena_body
+  dsimp only [Func.wp, bwen_vsolv_parse_prob_arena_body]
   have hRetFalse :
       (probOutPtr ≠ 0#64 → (blen &&& 7#64) = 0#64 →
         (∃ pws P, bytes64 pws = pBs ∧ decodeProbWords pws = some P) → False) →
@@ -199,15 +205,20 @@ public theorem bwen_vsolv_parse_prob_arena_wp (Γ : Env)
       fsteps
       tactic =>
         refine hRetFalse fun _ _ ⟨pws, P, hbp, hdec⟩ => ?_
-        have h8 := (decodeProbWords_some_hdr hdec).1
-        have hlen : pBs.length = 8 * pws.length := by rw [← hbp, bytes64_length_eq]
-        omega
+        have h8 := Nat.mul_le_mul_left 8 (decodeProbWords_some_hdr hdec).1
+        rw [← bytes64_length_eq, hbp, ← hbl] at h8
+        exact Nat.not_le_of_gt hlt64 h8
   by_cases hal : (blen &&& 7#64) = 0#64
   · have hbl8 : blen.toNat % 8 = 0 := toNat_mod8_of_and7 blen hal
+    have hBsDiv8 : pBs.length = 8 * (pBs.length / 8) :=
+      (Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero (hbl ▸ hbl8))).symm
     obtain ⟨pws, hpwsL, hpwsB⟩ :=
-      GrindCheckers.Common.exists_words64 (pBs.length / 8) pBs (by omega)
-    have h8pws : 8 * pws.length ≤ 2 ^ 64 := by omega
-    have hpwsGe8 : 8 ≤ pws.length := by omega
+      GrindCheckers.Common.exists_words64 (pBs.length / 8) pBs hBsDiv8
+    have h8pwsEq : 8 * pws.length = blen.toNat := by rw [hpwsL, ← hBsDiv8, ← hbl]
+    have h8pws : 8 * pws.length ≤ 2 ^ 64 := h8pwsEq ▸ Nat.le_of_lt blen.isLt
+    have hpwsGe8 : 8 ≤ pws.length :=
+      Nat.le_of_mul_le_mul_left
+        (show 8 * 8 ≤ 8 * pws.length from h8pwsEq.symm ▸ Nat.not_lt.mp hlt64) (by decide)
     have hSplit8 : array64 bufPtr pws =
         (array64 bufPtr [pws.getD 0 0#64, pws.getD 1 0#64, pws.getD 2 0#64, pws.getD 3 0#64,
           pws.getD 4 0#64, pws.getD 5 0#64, pws.getD 6 0#64, pws.getD 7 0#64] ⋆
@@ -223,7 +234,7 @@ public theorem bwen_vsolv_parse_prob_arena_wp (Γ : Env)
         rwa [array64_eq_bytes bufPtr pws h8pws, hpwsB]
       rw [hSplit8] at hm1
       dsimp only [BwenProbMem, BwenProbStruct.toWords] at hm1
-      exact sep_cast hm1 (by fperm)
+      exact fperm% hm1
     have hBack : ∀ (ps' : BwenProbStruct) (m' : Mem 64),
         (array64 bufPtr [pws.getD 0 0#64, pws.getD 1 0#64, pws.getD 2 0#64,
           pws.getD 3 0#64, pws.getD 4 0#64, pws.getD 5 0#64, pws.getD 6 0#64, pws.getD 7 0#64] ⋆
@@ -232,7 +243,7 @@ public theorem bwen_vsolv_parse_prob_arena_wp (Γ : Env)
         (bytes bufPtr pBs ⋆ BwenProbMem probOutPtr ps' ⋆ R) m' := by
       intro ps' m' hm'
       rw [← hpwsB, ← array64_eq_bytes bufPtr pws h8pws, hSplit8]
-      exact sep_cast hm' (by fperm)
+      exact fperm% hm'
     have hDecSame : ∀ (pws' : List (BitVec 64)) (P : UnifiedProb),
         bytes64 pws' = pBs → decodeProbWords pws' = some P → decodeProbWords pws = some P := by
       intro pws' P hb hdec
@@ -265,7 +276,8 @@ public theorem bwen_vsolv_parse_prob_arena_wp (Γ : Env)
           let expBv := BitVec.ofNat 64 expNat
           have hexpLt : expNat < 2 ^ 60 :=
             bwenProbBytesSize_lt_2_60 nW.toNat pW.toNat ngW.toNat
-          have hexpToNat : expBv.toNat = expNat := toNat_ofNat_lt64 (by omega)
+          have hexpToNat : expBv.toNat = expNat :=
+            toNat_ofNat_lt64 (Nat.lt_trans hexpLt (by decide))
           sym =>
             fsteps
             · tactic =>
@@ -283,8 +295,8 @@ public theorem bwen_vsolv_parse_prob_arena_wp (Γ : Env)
                 refine hRetFalse fun _ _ ⟨pws', P, hb, hdec⟩ => ?_
                 have hhdr := decodeProbWords_some_hdr (hDecSame pws' P hb hdec)
                 have hblEq : blen.toNat = expBv.toNat := by
-                  rw [hexpToNat]; dsimp only [expNat, nW, pW, ngW]
-                  rw [← hhdr.2.2.2.2.2.2.2.2.2.2.2]; omega
+                  rw [hexpToNat, ← h8pwsEq, Nat.mul_comm 8 pws.length]
+                  exact hhdr.2.2.2.2.2.2.2.2.2.2.2
                 exact (by assumption : blen ≠ expBv) (BitVec.eq_of_toNat_eq hblEq)
             · tactic =>
                 have hexpNe : expBv ≠ 0#64 := by assumption
@@ -295,8 +307,7 @@ public theorem bwen_vsolv_parse_prob_arena_wp (Γ : Env)
                 have hblEq : blen = expBv := by assumption
                 have htotEq : totW = expBv := by assumption
                 have hszEq : expNat = pws.length * 8 := by
-                  have h1 : blen.toNat = expBv.toNat := congrArg BitVec.toNat hblEq
-                  rw [hexpToNat] at h1; omega
+                  rw [← hexpToNat, ← hblEq, ← h8pwsEq, Nat.mul_comm]
                 have htotNat : totW.toNat = pws.length * 8 := by
                   rw [htotEq, hexpToNat, hszEq]
                 have hngPos : ngW.toNat > 0 := by
@@ -321,17 +332,17 @@ public theorem bwen_vsolv_parse_prob_arena_wp (Γ : Env)
                    bufPtr + BitVec.ofNat 64 (8 * offGPtr),
                    bufPtr + BitVec.ofNat 64 (8 * offGKind),
                    bufPtr + BitVec.ofNat 64 (8 * offGW)⟩
-                have hLay : ParsedProbLayout bufPtr pws ps' (probBufsOfWords pws n p ng) := by
-                  refine ⟨hpwsGe8, by assumption, by assumption, by assumption,
+                have hLay : ParsedProbLayout bufPtr pws ps' (probBufsOfWords pws n p ng) :=
+                  ⟨hpwsGe8, by assumption, by assumption, by assumption,
                     rfl, rfl, rfl, hn1, hnM, hp1, hpM, hngP,
                     hszEq, htotNat, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
                     rfl, rfl, rfl, rfl, rfl, rfl, rfl,
                     fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩,
-                    fun h0 => absurd h0 (by dsimp only [ps']; omega)⟩
+                    fun h0 => absurd h0 (Nat.ne_of_gt hngPos)⟩
                 obtain ⟨Rtail, hToProb, hFromProb⟩ :=
                   bwn1_probBuf_split (probOutPtr := probOutPtr) (R := R) hLay
                 have hCore := bwenProb_ptrs_core bufPtr nW pW
-                have hGrp := bwenProb_ptrs_grp bufPtr nW pW ngW (by omega)
+                have hGrp := bwenProb_ptrs_grp bufPtr nW pW ngW (Nat.le_trans hngP hpM)
                 refine hQ true ps' _ ?_ (fun _ _ _ => rfl) fun _ =>
                   ⟨hpo0, pws, probBufsOfWords pws n p ng, Rtail, hpwsB, hLay,
                     fun m0 hm0 => hToProb m0 (hpwsB ▸ hm0),
@@ -342,7 +353,7 @@ public theorem bwen_vsolv_parse_prob_arena_wp (Γ : Env)
                 rw [← hCore.1, ← hCore.2.1, ← hCore.2.2.1, ← hCore.2.2.2.1, ← hCore.2.2.2.2.1,
                   ← hCore.2.2.2.2.2.1, ← hCore.2.2.2.2.2.2.1, ← hCore.2.2.2.2.2.2.2,
                   ← hGrp.1, ← hGrp.2]
-                framecalc
+                exact sep_cast (by assumption) (by fperm)
             · tactic =>
                 have hexpNe : expBv ≠ 0#64 := by assumption
                 have hexpNeN : expNat ≠ 0 := fun h0 =>
@@ -352,13 +363,12 @@ public theorem bwen_vsolv_parse_prob_arena_wp (Γ : Env)
                 have hblEq : blen = expBv := by assumption
                 have htotEq : totW = expBv := by assumption
                 have hszEq : expNat = pws.length * 8 := by
-                  have h1 : blen.toNat = expBv.toNat := congrArg BitVec.toNat hblEq
-                  rw [hexpToNat] at h1; omega
+                  rw [← hexpToNat, ← hblEq, ← h8pwsEq, Nat.mul_comm]
                 have htotNat : totW.toNat = pws.length * 8 := by
                   rw [htotEq, hexpToNat, hszEq]
                 have hng0 : ngW.toNat = 0 := by
                   have h : ¬(0#64 < ngW) := by assumption
-                  rw [BitVec.lt_def] at h; simp at h; omega
+                  rw [BitVec.lt_def] at h; exact Nat.eq_zero_of_not_pos h
                 let n := nW.toNat; let p := pW.toNat; let ng := ngW.toNat
                 let offX := 8; let offY := offX + n * p; let offLp := offY + n
                 let offLn := offLp + p; let offRho := offLn + p
@@ -373,12 +383,12 @@ public theorem bwen_vsolv_parse_prob_arena_wp (Γ : Env)
                    bufPtr + BitVec.ofNat 64 (8 * offLo),
                    bufPtr + BitVec.ofNat 64 (8 * offHi),
                    0#64, 0#64, 0#64⟩
-                have hLay : ParsedProbLayout bufPtr pws ps' (probBufsOfWords pws n p ng) := by
-                  refine ⟨hpwsGe8, by assumption, by assumption, by assumption,
+                have hLay : ParsedProbLayout bufPtr pws ps' (probBufsOfWords pws n p ng) :=
+                  ⟨hpwsGe8, by assumption, by assumption, by assumption,
                     rfl, rfl, rfl, hn1, hnM, hp1, hpM, hngP,
                     hszEq, htotNat, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
                     rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-                    fun hpos => absurd hpos (by dsimp only [ps']; omega),
+                    fun hpos => absurd (hng0 ▸ hpos) (Nat.lt_irrefl 0),
                     fun _ => ⟨rfl, rfl, rfl⟩⟩
                 obtain ⟨Rtail, hToProb, hFromProb⟩ :=
                   bwn1_probBuf_split (probOutPtr := probOutPtr) (R := R) hLay
@@ -392,7 +402,7 @@ public theorem bwen_vsolv_parse_prob_arena_wp (Γ : Env)
                   offLn, offRho, offLo, offHi, n, p, ng]
                 rw [← hCore.1, ← hCore.2.1, ← hCore.2.2.1, ← hCore.2.2.2.1, ← hCore.2.2.2.2.1,
                   ← hCore.2.2.2.2.2.1, ← hCore.2.2.2.2.2.2.1]
-                framecalc
+                exact sep_cast (by assumption) (by fperm)
   · sym => fsteps; tactic => exact hRetFalse fun _ h _ => hal h
 
 /-! ## 3. `bwen_vsolv_init_state_arena_wp` -/
@@ -404,7 +414,7 @@ public theorem bwen_vsolv_init_state_arena_wp (Γ : Env)
     ∀ xs m Q X, bwenVsolvInitStateArenaSpec xs m Q X →
       Func.wp Γ bwen_vsolv_init_state_arena_body xs m Q X := by
   rintro ⟨probPtr, workPtr, wlen, stPtr, ⟨⟩⟩ mem Q X ⟨hNull, hNonNull⟩
-  unfold Func.wp bwen_vsolv_init_state_arena_body
+  dsimp only [Func.wp, bwen_vsolv_init_state_arena_body]
   by_cases hprob0 : probPtr = 0#64
   · subst hprob0; sym => fsteps; tactic => exact Or.inl rfl
   by_cases hst0 : stPtr = 0#64
@@ -437,9 +447,9 @@ public theorem bwen_vsolv_init_state_arena_wp (Γ : Env)
        let bTheta := bBeta + ps.p * 8#64
        let bScreen := bTheta + ps.n * 8#64
        let bProb := bScreen + ((ps.p + 7#64) &&& ~~~7#64)
-       let bCfg := bProb + ((104#64 + 7#64) &&& ~~~7#64)
-       let bSt := bCfg + ((32#64 + 7#64) &&& ~~~7#64)
-       let bCn2 := bSt + ((168#64 + 7#64) &&& ~~~7#64)
+       let bCfg := bProb + (111#64 &&& ~~~7#64)
+       let bSt := bCfg + (39#64 &&& ~~~7#64)
+       let bCn2 := bSt + (175#64 &&& ~~~7#64)
        let bCnh := bCn2 + ps.p * 8#64
        let bGfrob := bCnh + ps.p * 8#64
        let bR := bGfrob + effNg * 8#64
@@ -513,7 +523,8 @@ public theorem bwen_vsolv_init_state_arena_wp (Γ : Env)
               let needBv := BitVec.ofNat 64 needNat
               have hneedLt : needNat < 2 ^ 60 :=
                 bwenVsolvWorkBytes_lt_2_60 ps.n.toNat ps.p.toNat ps.nGroups.toNat
-              have hneedToNat : needBv.toNat = needNat := toNat_ofNat_lt64 (by omega)
+              have hneedToNat : needBv.toNat = needNat :=
+                toNat_ofNat_lt64 (Nat.lt_trans hneedLt (by decide))
               sym =>
                 fsteps
                 · tactic =>
@@ -522,18 +533,14 @@ public theorem bwen_vsolv_init_state_arena_wp (Γ : Env)
                     have h0n : needNat = 0 := by rw [← hneedToNat, h0]; rfl
                     exact bwenVsolvWorkBytes_ne_zero_of_valid hn1 hnM hp1 hpM hngP h0n
                 · tactic =>
-                    refine hRetFalse fun _ _ _ _ _ _ hle => ?_
-                    have hlt : wlen.toNat < needBv.toNat := by wnf_omega
-                    rw [hneedToNat] at hlt; omega
+                    exact hRetFalse fun _ _ _ _ _ _ hle => Nat.not_le_of_gt (by assumption) hle
                 · tactic =>
                     have hne : needBv ≠ 0#64 := by assumption
                     have hneN : needNat ≠ 0 := fun h0 =>
                       hne (BitVec.eq_of_toNat_eq (by rw [hneedToNat, h0]; rfl))
-                    have hge : ¬(wlen.toNat < needBv.toNat) := by wnf_omega
-                    rw [hneedToNat] at hge
-                    refine hFinish effNg _ (by assumption) heff hneN (by omega) ?_
+                    refine hFinish effNg _ (by assumption) heff hneN (by assumption) ?_
                     dsimp only [ivNInfBits, ivPInfBits, bwenErrOk]
-                    framecalc
+                    exact sep_cast (by assumption) (by fperm)
         · sym =>
             fsteps
             · tactic =>

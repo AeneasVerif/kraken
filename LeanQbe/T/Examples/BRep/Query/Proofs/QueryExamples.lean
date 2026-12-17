@@ -49,6 +49,7 @@ open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Proofs
 open LeanQbe.T.Examples.BRep.Query.Ref
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (sq_lt_sq_bounds_loc)
 
 /-! ## 1. Weakest-Precondition Monotonicity & `wp ↔ Wp` Equivalence -/
 
@@ -677,23 +678,6 @@ private theorem ball_coord_bounds {p q : Pt3} {r : CReal}
   have _ := hr
   exact ⟨by grind, by grind, by grind⟩
 
-/-- Helper: strict square inequality `x * x < r * r` with `r > 0` implies `-r < x ∧ x < r`. -/
-private theorem sq_lt_sq_bounds {x r : CReal} (hr : (0 : CReal) < r) (h : x * x < r * r) :
-    -r < x ∧ x < r := by
-  constructor
-  · apply Classical.byContradiction; intro hle
-    have hge : r ≤ -x := by grind
-    have hmul := CReal.mul_le_mul_of_nonneg_left hge hr.1
-    have hmul2 := CReal.mul_le_mul_of_nonneg_right hge (CReal.le_trans hr.1 hge)
-    have hsq : r * r ≤ (-x) * (-x) := CReal.le_trans hmul hmul2
-    grind
-  · apply Classical.byContradiction; intro hle
-    have hge : r ≤ x := by grind
-    have hmul := CReal.mul_le_mul_of_nonneg_left hge hr.1
-    have hmul2 := CReal.mul_le_mul_of_nonneg_right hge (CReal.le_trans hr.1 hge)
-    have hsq : r * r ≤ x * x := CReal.le_trans hmul hmul2
-    grind
-
 /-- Subspace `RegularizeIn (PlaneSet 0 0 1 0)` preserves the 2D square `[0, 10]² × {0}`
 identically (in contrast to 3D `Regularize`, which annihilates every 2D plane). -/
 public theorem regularizeIn_planeZ0_square_preserved :
@@ -712,7 +696,7 @@ public theorem regularizeIn_planeZ0_square_preserved :
       have hr : (0 : CReal) < -p.1 := by grind
       obtain ⟨q, hqball, hUq, _, δ, hδ, hsub⟩ := hcl (-p.1) hr
       have hSq : Sq q := hsub q (cReal_ball_self hδ) hUq
-      have hxb := (sq_lt_sq_bounds hr (ball_coord_bounds hr hqball).1).1
+      have hxb := (sq_lt_sq_bounds_loc hr (ball_coord_bounds hr hqball).1).1
       have := hSq.2.1
       grind
     have hx10 : p.1 ≤ CReal.ofRat 10 := by
@@ -720,7 +704,7 @@ public theorem regularizeIn_planeZ0_square_preserved :
       have hr : (0 : CReal) < p.1 - CReal.ofRat 10 := by grind
       obtain ⟨q, hqball, hUq, _, δ, hδ, hsub⟩ := hcl (p.1 - CReal.ofRat 10) hr
       have hSq : Sq q := hsub q (cReal_ball_self hδ) hUq
-      have hxb := (sq_lt_sq_bounds hr (ball_coord_bounds hr hqball).1).2
+      have hxb := (sq_lt_sq_bounds_loc hr (ball_coord_bounds hr hqball).1).2
       have := hSq.2.2.1
       grind
     have hy0 : (0 : CReal) ≤ p.2.1 := by
@@ -728,7 +712,7 @@ public theorem regularizeIn_planeZ0_square_preserved :
       have hr : (0 : CReal) < -p.2.1 := by grind
       obtain ⟨q, hqball, hUq, _, δ, hδ, hsub⟩ := hcl (-p.2.1) hr
       have hSq : Sq q := hsub q (cReal_ball_self hδ) hUq
-      have hyb := (sq_lt_sq_bounds hr (ball_coord_bounds hr hqball).2.1).1
+      have hyb := (sq_lt_sq_bounds_loc hr (ball_coord_bounds hr hqball).2.1).1
       have := hSq.2.2.2.1
       grind
     have hy10 : p.2.1 ≤ CReal.ofRat 10 := by
@@ -736,7 +720,7 @@ public theorem regularizeIn_planeZ0_square_preserved :
       have hr : (0 : CReal) < p.2.1 - CReal.ofRat 10 := by grind
       obtain ⟨q, hqball, hUq, _, δ, hδ, hsub⟩ := hcl (p.2.1 - CReal.ofRat 10) hr
       have hSq : Sq q := hsub q (cReal_ball_self hδ) hUq
-      have hyb := (sq_lt_sq_bounds hr (ball_coord_bounds hr hqball).2.1).2
+      have hyb := (sq_lt_sq_bounds_loc hr (ball_coord_bounds hr hqball).2.1).2
       have := hSq.2.2.2.2
       grind
     exact ⟨hpz, hx0, hx10, hy0, hy10⟩
@@ -791,8 +775,8 @@ public theorem regularizeIn_planeZ0_square_preserved :
     intro w hw hUw
     have hwz : w.2.2 = (0 : CReal) := by unfold U PlaneSet at hUw; grind
     have hδ : (0 : CReal) < (5 : CReal) * t := cReal_mul_pos (by grind) htpos
-    have hxb := sq_lt_sq_bounds hδ (ball_coord_bounds hδ hw).1
-    have hyb := sq_lt_sq_bounds hδ (ball_coord_bounds hδ hw).2.1
+    have hxb := sq_lt_sq_bounds_loc hδ (ball_coord_bounds hδ hw).1
+    have hyb := sq_lt_sq_bounds_loc hδ (ball_coord_bounds hδ hw).2.1
     have h1mt : (0 : CReal) ≤ (1 : CReal) - t := by grind
     have hqx_lo : (5 : CReal) * t ≤ q.1 := by
       dsimp only [q]
@@ -943,8 +927,10 @@ private theorem bracket_plate_topFace_unique :
         by unfold PlaneSet Dir3.vec; grind, (1 : CReal), CReal.zero_lt_one, ?_⟩
       intro q hqball hUq
       have hqz : q.2.2 = CReal.ofRat 6 := by unfold PlaneSet Dir3.vec at hUq; grind
-      have hxb := sq_lt_sq_bounds CReal.zero_lt_one (ball_coord_bounds CReal.zero_lt_one hqball).1
-      have hyb := sq_lt_sq_bounds CReal.zero_lt_one (ball_coord_bounds CReal.zero_lt_one hqball).2.1
+      have hxb := sq_lt_sq_bounds_loc CReal.zero_lt_one
+        (ball_coord_bounds CReal.zero_lt_one hqball).1
+      have hyb := sq_lt_sq_bounds_loc CReal.zero_lt_one
+        (ball_coord_bounds CReal.zero_lt_one hqball).2.1
       constructor
       · intro r hr
         exact ⟨q, cReal_ball_self hr, by grind, by grind, by grind, by grind, by grind, by grind⟩
@@ -976,7 +962,7 @@ private theorem bracket_plate_topFace_unique :
     apply Classical.byContradiction; intro hgt
     have hgap : (0 : CReal) < d' - CReal.ofRat 6 := by grind
     obtain ⟨w, hwball, hwmem⟩ := hbd.1 (d' - CReal.ofRat 6) hgap
-    have hzb := (sq_lt_sq_bounds hgap (ball_coord_bounds hgap hwball).2.2).2
+    have hzb := (sq_lt_sq_bounds_loc hgap (ball_coord_bounds hgap hwball).2.2).2
     have hwz := hwmem.2.2.2.2.2
     grind
   have hdeq : d' = CReal.ofRat 6 := CReal.le_antisymm hd_le hd_ge
@@ -1042,18 +1028,20 @@ public theorem bracket_valid_domain_open_0_20 (p : CReal) :
     refine ⟨(CReal.ofRat 30, CReal.ofRat 10, CReal.ofRat 3), ?_⟩
     apply interior_subset_interior_regularize
     refine ⟨(1 : CReal), CReal.zero_lt_one, fun q hq => ?_⟩
-    have hxb := sq_lt_sq_bounds CReal.zero_lt_one (ball_coord_bounds CReal.zero_lt_one hq).1
-    have hyb := sq_lt_sq_bounds CReal.zero_lt_one (ball_coord_bounds CReal.zero_lt_one hq).2.1
-    have hzb := sq_lt_sq_bounds CReal.zero_lt_one (ball_coord_bounds CReal.zero_lt_one hq).2.2
+    have hxb := sq_lt_sq_bounds_loc CReal.zero_lt_one (ball_coord_bounds CReal.zero_lt_one hq).1
+    have hyb := sq_lt_sq_bounds_loc CReal.zero_lt_one (ball_coord_bounds CReal.zero_lt_one hq).2.1
+    have hzb := sq_lt_sq_bounds_loc CReal.zero_lt_one (ball_coord_bounds CReal.zero_lt_one hq).2.2
     constructor
     · intro r hr
       refine ⟨q, cReal_ball_self hr, ?_⟩
       obtain ⟨δ, hδ, hsub⟩ := cReal_ball_sub_ball CReal.zero_lt_one hq
       refine ⟨δ, hδ, fun w hw => Or.inl ?_⟩
       have hwb := hsub w hw
-      have hwxb := sq_lt_sq_bounds CReal.zero_lt_one (ball_coord_bounds CReal.zero_lt_one hwb).1
-      have hwyb := sq_lt_sq_bounds CReal.zero_lt_one (ball_coord_bounds CReal.zero_lt_one hwb).2.1
-      have hwzb := sq_lt_sq_bounds CReal.zero_lt_one (ball_coord_bounds CReal.zero_lt_one hwb).2.2
+      have hwxb := sq_lt_sq_bounds_loc CReal.zero_lt_one (ball_coord_bounds CReal.zero_lt_one hwb).1
+      have hwyb := sq_lt_sq_bounds_loc CReal.zero_lt_one
+        (ball_coord_bounds CReal.zero_lt_one hwb).2.1
+      have hwzb := sq_lt_sq_bounds_loc CReal.zero_lt_one
+        (ball_coord_bounds CReal.zero_lt_one hwb).2.2
       dsimp only [BoxSet3Real, RealExpr.eval]
       exact ⟨by grind, by grind, by grind, by grind, by grind, by grind⟩
     · intro hhole

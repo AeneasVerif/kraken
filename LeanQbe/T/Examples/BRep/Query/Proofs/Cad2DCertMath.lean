@@ -16,6 +16,7 @@ import Init.Grind
 import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # Pure Mathematical Soundness Proofs for Phase 3d 2D Algebraic CAD Certifier
@@ -47,20 +48,10 @@ namespace LeanQbe.T.Examples.BRep.Query.Proofs
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Query.Ref
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (ite_false_c2 ite_true_c2)
+open LeanQbe.T.Examples.BRep.Query.Proofs (evalSlicePoly_neg)
 
 /-! ## 1. Basic `CReal` & Dyadic Arithmetic Helpers -/
-
-private theorem ite_true_eq {c : Prop} [Decidable c] {α : Type} {a b : α} (h : c) :
-    (if c then a else b) = a := by
-  split
-  · rfl
-  · contradiction
-
-private theorem ite_false_eq {c : Prop} [Decidable c] {α : Type} {a b : α} (h : ¬ c) :
-    (if c then a else b) = b := by
-  split
-  · contradiction
-  · rfl
 
 private theorem two_pow_pos_nat (s : Nat) : 0 < 2 ^ s :=
   Nat.pow_pos (by decide : 0 < 2)
@@ -298,10 +289,10 @@ private theorem cad2dPowNonnegLoLoop_sound {a : Int} {s : Nat}
     simp only [cad2dPowNonnegLoLoop] at hok ⊢
     let nxt := cad2dDivFloor2s (acc * a) s
     by_cases hbad : (nxt < 0 || nxt > cad2dMaxIv) = true
-    · rw [ite_true_eq hbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
+    · rw [ite_true_c2 hbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
     · have hok' : cad2dInIvRange (cad2dPowNonnegLoLoop a s k nxt) = true := by
-        rwa [ite_false_eq hbad] at hok
-      rw [ite_false_eq hbad]
+        rwa [ite_false_c2 hbad] at hok
+      rw [ite_false_c2 hbad]
       have hnxt0 : 0 ≤ nxt := by
         simp only [Bool.or_eq_true, decide_eq_true_eq] at hbad; omega
       have hnxtMax : nxt ≤ cad2dMaxIv := by
@@ -355,10 +346,10 @@ private theorem cad2dPowNonnegHiLoop_sound {a : Int} {s : Nat}
     simp only [cad2dPowNonnegHiLoop] at hok ⊢
     let nxt := cad2dDivCeil2s (acc * a) s
     by_cases hbad : (nxt < 0 || nxt > cad2dMaxIv) = true
-    · rw [ite_true_eq hbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
+    · rw [ite_true_c2 hbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
     · have hok' : cad2dInIvRange (cad2dPowNonnegHiLoop a s k nxt) = true := by
-        rwa [ite_false_eq hbad] at hok
-      rw [ite_false_eq hbad]
+        rwa [ite_false_c2 hbad] at hok
+      rw [ite_false_c2 hbad]
       have hnxt0 : 0 ≤ nxt := by
         simp only [Bool.or_eq_true, decide_eq_true_eq] at hbad; omega
       have hnxtMax : nxt ≤ cad2dMaxIv := by
@@ -404,8 +395,8 @@ public theorem cad2dPowNonnegLo_sound {a : Int} {exp s : Nat} {x : CReal}
       cad2dDyadicReal (cad2dPowNonnegLo a exp s) s ≤ cad2dCRealPow x exp := by
   unfold cad2dPowNonnegLo at hok ⊢
   by_cases hbad : (a < 0 || a > cad2dMaxIv || exp > cad2dMaxDeg || s > cad2dMaxShift) = true
-  · rw [ite_true_eq hbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
-  · rw [ite_false_eq hbad] at hok ⊢
+  · rw [ite_true_c2 hbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
+  · rw [ite_false_c2 hbad] at hok ⊢
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hbad
     have ha0 : 0 ≤ a := by omega
     have haMax : a ≤ cad2dMaxIv := by omega
@@ -426,8 +417,8 @@ public theorem cad2dPowNonnegHi_sound {a : Int} {exp s : Nat} {x : CReal}
       cad2dCRealPow x exp ≤ cad2dDyadicReal (cad2dPowNonnegHi a exp s) s := by
   unfold cad2dPowNonnegHi at hok ⊢
   by_cases hbad : (a < 0 || a > cad2dMaxIv || exp > cad2dMaxDeg || s > cad2dMaxShift) = true
-  · rw [ite_true_eq hbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
-  · rw [ite_false_eq hbad] at hok ⊢
+  · rw [ite_true_c2 hbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
+  · rw [ite_false_c2 hbad] at hok ⊢
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hbad
     have ha0 : 0 ≤ a := by omega
     have haMax : a ≤ cad2dMaxIv := by omega
@@ -451,12 +442,12 @@ public theorem cad2dPowLo_sound {lo hi : Int} {exp s : Nat} {x : CReal}
   by_cases hbad :
       (lo > hi || lo < -cad2dMaxIv || hi > cad2dMaxIv ||
         exp > cad2dMaxDeg || s > cad2dMaxShift) = true
-  · rw [ite_true_eq hbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
-  · rw [ite_false_eq hbad] at hok ⊢
+  · rw [ite_true_c2 hbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
+  · rw [ite_false_c2 hbad] at hok ⊢
     by_cases he0 : exp = 0
     · subst he0
       have hz : ((0 : Nat) == 0) = true := rfl
-      dsimp only; rw [ite_true_eq hz, dyadic_one s, cad2dCRealPow]; exact CReal.le_refl _
+      dsimp only; rw [ite_true_c2 hz, dyadic_one s, cad2dCRealPow]; exact CReal.le_refl _
     · have hbe0 : (exp == 0) = false := beq_false_of_ne he0
       simp only [hbe0, Bool.false_eq_true, ↓reduceIte] at hok ⊢
       by_cases hev : exp % 2 = 0
@@ -486,8 +477,8 @@ public theorem cad2dPowLo_sound {lo hi : Int} {exp s : Nat} {x : CReal}
         · simp only [hlo0, ↓reduceIte] at hok ⊢
           let hm := cad2dPowNonnegHi (-lo) exp s
           by_cases hmbad : (hm < 0 || hm > cad2dMaxIv) = true
-          · rw [ite_true_eq hmbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
-          · rw [ite_false_eq hmbad] at hok ⊢
+          · rw [ite_true_c2 hmbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
+          · rw [ite_false_c2 hmbad] at hok ⊢
             have hmOk : cad2dInIvRange hm = true := by
               rw [cad2dInIvRange_iff]
               simp only [Bool.or_eq_true, decide_eq_true_eq] at hmbad
@@ -515,12 +506,12 @@ public theorem cad2dPowHi_sound {lo hi : Int} {exp s : Nat} {x : CReal}
   by_cases hbad :
       (lo > hi || lo < -cad2dMaxIv || hi > cad2dMaxIv ||
         exp > cad2dMaxDeg || s > cad2dMaxShift) = true
-  · rw [ite_true_eq hbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
-  · rw [ite_false_eq hbad] at hok ⊢
+  · rw [ite_true_c2 hbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
+  · rw [ite_false_c2 hbad] at hok ⊢
     by_cases he0 : exp = 0
     · subst he0
       have hz : ((0 : Nat) == 0) = true := rfl
-      dsimp only; rw [ite_true_eq hz, dyadic_one s, cad2dCRealPow]; exact CReal.le_refl _
+      dsimp only; rw [ite_true_c2 hz, dyadic_one s, cad2dCRealPow]; exact CReal.le_refl _
     · have hbe0 : (exp == 0) = false := beq_false_of_ne he0
       simp only [hbe0, Bool.false_eq_true, ↓reduceIte] at hok ⊢
       by_cases hev : exp % 2 = 0
@@ -573,8 +564,8 @@ public theorem cad2dPowHi_sound {lo hi : Int} {exp s : Nat} {x : CReal}
         · simp only [hhi0, ↓reduceIte] at hok ⊢
           let lm := cad2dPowNonnegLo (-hi) exp s
           by_cases hlmbad : (lm < 0 || lm > cad2dMaxIv) = true
-          · rw [ite_true_eq hlmbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
-          · rw [ite_false_eq hlmbad] at hok ⊢
+          · rw [ite_true_c2 hlmbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
+          · rw [ite_false_c2 hlmbad] at hok ⊢
             have lmOk : cad2dInIvRange lm = true := by
               rw [cad2dInIvRange_iff]
               simp only [Bool.or_eq_true, decide_eq_true_eq] at hlmbad
@@ -614,7 +605,7 @@ private theorem creal_mul_le_corners {a0 a1 b0 b1 x y M : CReal}
     (by grind) (by grind) (by grind) (by grind)
   grind
 
-private theorem mul_bound_prod {a b : Int}
+public theorem mul_bound_prod {a b : Int}
     (ha0 : -cad2dMaxIv ≤ a) (ha1 : a ≤ cad2dMaxIv)
     (hb0 : -cad2dMaxIv ≤ b) (hb1 : b ≤ cad2dMaxIv) :
     -cad2dMaxProd ≤ a * b ∧ a * b ≤ cad2dMaxProd := by
@@ -636,8 +627,8 @@ public theorem cad2dIvMulLo_sound {alo ahi blo bhi : Int} {s : Nat} {x y : CReal
       (alo > ahi || blo > bhi || s > cad2dMaxShift ||
         alo < -cad2dMaxIv || ahi > cad2dMaxIv ||
         blo < -cad2dMaxIv || bhi > cad2dMaxIv) = true
-  · rw [ite_true_eq hbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
-  · rw [ite_false_eq hbad] at hok ⊢
+  · rw [ite_true_c2 hbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
+  · rw [ite_false_c2 hbad] at hok ⊢
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hbad
     let p0 := alo * blo
     let p1 := alo * bhi
@@ -648,8 +639,8 @@ public theorem cad2dIvMulLo_sound {alo ahi blo bhi : Int} {s : Nat} {x y : CReal
     let mn3 := if p3 < mn2 then p3 else mn2
     let r := cad2dDivFloor2s mn3 s
     by_cases hrbad : (r < -cad2dMaxIv || r > cad2dMaxIv) = true
-    · rw [ite_true_eq hrbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
-    · rw [ite_false_eq hrbad]
+    · rw [ite_true_c2 hrbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
+    · rw [ite_false_c2 hrbad]
       have hmn0 : mn3 ≤ p0 := by dsimp [mn3, mn2, mn1]; split <;> split <;> split <;> omega
       have hmn1 : mn3 ≤ p1 := by dsimp [mn3, mn2, mn1]; split <;> split <;> split <;> omega
       have hmn2 : mn3 ≤ p2 := by dsimp [mn3, mn2, mn1]; split <;> split <;> split <;> omega
@@ -684,8 +675,8 @@ public theorem cad2dIvMulHi_sound {alo ahi blo bhi : Int} {s : Nat} {x y : CReal
       (alo > ahi || blo > bhi || s > cad2dMaxShift ||
         alo < -cad2dMaxIv || ahi > cad2dMaxIv ||
         blo < -cad2dMaxIv || bhi > cad2dMaxIv) = true
-  · rw [ite_true_eq hbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
-  · rw [ite_false_eq hbad] at hok ⊢
+  · rw [ite_true_c2 hbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
+  · rw [ite_false_c2 hbad] at hok ⊢
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hbad
     let p0 := alo * blo
     let p1 := alo * bhi
@@ -696,8 +687,8 @@ public theorem cad2dIvMulHi_sound {alo ahi blo bhi : Int} {s : Nat} {x y : CReal
     let mx3 := if p3 > mx2 then p3 else mx2
     let r := cad2dDivCeil2s mx3 s
     by_cases hrbad : (r < -cad2dMaxIv || r > cad2dMaxIv) = true
-    · rw [ite_true_eq hrbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
-    · rw [ite_false_eq hrbad]
+    · rw [ite_true_c2 hrbad] at hok; rw [cad2dIvErr_not_in_range] at hok; cases hok
+    · rw [ite_false_c2 hrbad]
       have hmx0 : p0 ≤ mx3 := by dsimp [mx3, mx2, mx1]; split <;> split <;> split <;> omega
       have hmx1 : p1 ≤ mx3 := by dsimp [mx3, mx2, mx1]; split <;> split <;> split <;> omega
       have hmx2 : p2 ≤ mx3 := by dsimp [mx3, mx2, mx1]; split <;> split <;> split <;> omega
@@ -856,9 +847,9 @@ public theorem evalBivIvRaw_sound {terms : List Cad2DTermModel} {s : Nat}
         xLo > xHi || yLo > yHi ||
         xLo < -cad2dMaxIv || xHi > cad2dMaxIv ||
         yLo < -cad2dMaxIv || yHi > cad2dMaxIv) = true
-  · rw [ite_true_eq hG]
+  · rw [ite_true_c2 hG]
     exact ⟨fun h => by omega, fun h => by omega⟩
-  · rw [ite_false_eq hG]
+  · rw [ite_false_c2 hG]
     cases hAcc : cad2dEvalTermsAcc xLo xHi yLo yHi s terms 0 0 with
     | none => dsimp only; exact ⟨fun h => by omega, fun h => by omega⟩
     | some pr =>
@@ -905,18 +896,18 @@ public theorem evalBivIvRaw_cases (terms : List Cad2DTermModel) (s : Nat)
         xLo > xHi || yLo > yHi ||
         xLo < -cad2dMaxIv || xHi > cad2dMaxIv ||
         yLo < -cad2dMaxIv || yHi > cad2dMaxIv) = true
-  · rw [ite_true_eq hG]; exact Or.inr (Or.inr rfl)
-  · rw [ite_false_eq hG]
+  · rw [ite_true_c2 hG]; exact Or.inr (Or.inr rfl)
+  · rw [ite_false_c2 hG]
     cases cad2dEvalTermsAcc xLo xHi yLo yHi s terms 0 0 with
     | none => exact Or.inr (Or.inr rfl)
     | some pr =>
       dsimp only
       by_cases h1 : 0 < pr.1
-      · rw [ite_true_eq h1]; exact Or.inl rfl
-      · rw [ite_false_eq h1]
+      · rw [ite_true_c2 h1]; exact Or.inl rfl
+      · rw [ite_false_c2 h1]
         by_cases h2 : pr.2 < 0
-        · rw [ite_true_eq h2]; exact Or.inr (Or.inl rfl)
-        · rw [ite_false_eq h2]; exact Or.inr (Or.inr rfl)
+        · rw [ite_true_c2 h2]; exact Or.inr (Or.inl rfl)
+        · rw [ite_false_c2 h2]; exact Or.inr (Or.inr rfl)
 
 /-! ## 4. 2D Box Sign-Invariance & Zero-Crossing Exclusion (`boxSignInv_no_barrier_zeros`) -/
 
@@ -1012,12 +1003,6 @@ private theorem evalSlicePoly_cad2dTerms (terms : List Cad2DTermModel) (x y : CR
     simp only [cad2dTermsToSliceY, evalSlicePoly_add, evalSlicePoly_monomialY, ih,
       evalCad2DPolyReal, evalCad2DTermReal]; grind
 
-private theorem evalSlicePoly_neg_map (p : List CReal) (y : CReal) :
-    evalSlicePoly (p.map (- ·)) y = -evalSlicePoly p y := by
-  induction p with
-  | nil => simp [evalSlicePoly, CReal.neg_zero]
-  | cons a ps ih => simp only [List.map_cons, evalSlicePoly, ih]; grind
-
 /-- Constructive IVT for sparse bivariate polynomials along a vertical fiber `x = x0`. -/
 public theorem evalCad2DPolyReal_ivt_y (terms : List Cad2DTermModel) (x0 : CReal)
     {y0 y1 : CReal} (hy : y0 < y1)
@@ -1038,11 +1023,11 @@ public theorem evalCad2DPolyReal_ivt_y (terms : List Cad2DTermModel) (x0 : CReal
     exact ⟨r, hlt0, hlt1, hz⟩
   · let pNeg := (cad2dTermsToSliceY x0 terms).map (- ·)
     have hNeg' : evalSlicePoly pNeg y0 < (0 : CReal) := by
-      dsimp [pNeg]; rw [evalSlicePoly_neg_map, evalSlicePoly_cad2dTerms]; grind
+      dsimp [pNeg]; rw [evalSlicePoly_neg, evalSlicePoly_cad2dTerms]; grind
     have hPos' : (0 : CReal) < evalSlicePoly pNeg y1 := by
-      dsimp [pNeg]; rw [evalSlicePoly_neg_map, evalSlicePoly_cad2dTerms]; grind
+      dsimp [pNeg]; rw [evalSlicePoly_neg, evalSlicePoly_cad2dTerms]; grind
     obtain ⟨r, hr0, hr1, hz⟩ := evalSlicePoly_ivt pNeg hy hNeg' hPos'
-    dsimp [pNeg] at hz; rw [evalSlicePoly_neg_map, evalSlicePoly_cad2dTerms] at hz
+    dsimp [pNeg] at hz; rw [evalSlicePoly_neg, evalSlicePoly_cad2dTerms] at hz
     have hz' : evalCad2DPolyReal terms x0 r = (0 : CReal) := by grind
     have hlt0 : y0 < r := ⟨hr0, fun heq => by rw [heq, hz'] at hPos; exact hPos.2 rfl⟩
     have hlt1 : r < y1 := ⟨hr1, fun heq => by rw [← heq, hz'] at hNeg; exact hNeg.2 rfl⟩
@@ -1477,10 +1462,10 @@ private theorem intSegs_sum_exact :
                   by_cases hv : v ≤ hi
                   · have h1 : lo ≤ u ∧ v ≤ hi := ⟨by omega, hv⟩
                     have h2 : b ≤ u ∧ v ≤ hi := ⟨hbu, hv⟩
-                    rw [ite_true_eq h1, ite_true_eq h2]
+                    rw [ite_true_c2 h1, ite_true_c2 h2]
                   · have h1 : ¬ (lo ≤ u ∧ v ≤ hi) := by omega
                     have h2 : ¬ (b ≤ u ∧ v ≤ hi) := by omega
-                    rw [ite_false_eq h1, ite_false_eq h2]
+                    rw [ite_false_c2 h1, ite_false_c2 h2]
                 rw [hseg, ihu hys.2 fun z hz => hge z (by simp [hz])]
           rw [hStep, intSegs_sum_exact (b :: rest) hrest b hi hblt (by simp) hhi']
           omega
@@ -1657,14 +1642,14 @@ public theorem quadtreeCover_exact_partition
               ⟨Int.le_trans hLx0T h1.1, Int.le_trans h1.2 hLx1T⟩
             have hB : hdr.target.yLo ≤ v.1 ∧ v.2 ≤ hdr.target.yHi :=
               ⟨Int.le_trans hLy0T h2.1, Int.le_trans h2.2 hLy1T⟩
-            rw [ite_true_eq hAll, Nat.one_mul, ite_true_eq hA, ite_true_eq hB,
-                ite_true_eq h1, ite_true_eq h2]
+            rw [ite_true_c2 hAll, Nat.one_mul, ite_true_c2 hA, ite_true_c2 hB,
+                ite_true_c2 h1, ite_true_c2 h2]
           · have hN : ¬ ((leaves[i]'hi).box.xLo ≤ u.1 ∧ u.2 ≤ (leaves[i]'hi).box.xHi ∧
                 (leaves[i]'hi).box.yLo ≤ v.1 ∧ v.2 ≤ (leaves[i]'hi).box.yHi) := by grind
-            rw [ite_false_eq hN, Nat.zero_mul, ite_true_eq h1, ite_false_eq h2, Nat.mul_zero]
+            rw [ite_false_c2 hN, Nat.zero_mul, ite_true_c2 h1, ite_false_c2 h2, Nat.mul_zero]
         · have hN : ¬ ((leaves[i]'hi).box.xLo ≤ u.1 ∧ u.2 ≤ (leaves[i]'hi).box.xHi ∧
               (leaves[i]'hi).box.yLo ≤ v.1 ∧ v.2 ≤ (leaves[i]'hi).box.yHi) := by grind
-          rw [ite_false_eq hN, Nat.zero_mul, ite_false_eq h1, Nat.zero_mul]
+          rw [ite_false_c2 hN, Nat.zero_mul, ite_false_c2 h1, Nat.zero_mul]
       have hFold : ∀ (us : List (Int × Int)), (∀ u ∈ us, u ∈ intSegs xs) →
           sumNat (fun u => sumNat (fun v => leafCoversCell (leaves[i]'hi) u v * cellArea u v)
             (intSegs ys)) us =
@@ -1729,7 +1714,7 @@ public theorem quadtreeCover_exact_partition
         by_cases hCov : lf.box.xLo ≤ u.1 ∧ u.2 ≤ lf.box.xHi ∧
             lf.box.yLo ≤ v.1 ∧ v.2 ≤ lf.box.yHi
         · have h1 : leafCoversCell lf u v = 1 := by
-            dsimp [leafCoversCell]; rw [ite_true_eq hCov]
+            dsimp [leafCoversCell]; rw [ite_true_c2 hCov]
           have hRest0 : sumNat (fun l => leafCoversCell l u v) rest = 0 := by
             suffices hZ : ∀ (k : Nat) (hk : k < rest.length),
                 leafCoversCell (rest[k]'hk) u v = 0 by
@@ -1751,7 +1736,7 @@ public theorem quadtreeCover_exact_partition
             simp only [hNc, ↓reduceIte]
           rw [h1, hRest0]; omega
         · have h0 : leafCoversCell lf u v = 0 := by
-            dsimp [leafCoversCell]; rw [ite_false_eq hCov]
+            dsimp [leafCoversCell]; rw [ite_false_c2 hCov]
           rw [h0, Nat.zero_add]
           exact ih fun i j hi hj hij => by
             have h := hD (i + 1) (j + 1) (by simp; omega) (by simp; omega) (by omega)
@@ -1836,7 +1821,7 @@ public theorem quadtreeCover_exact_partition
       dsimp [cellArea, segLenIn]
       have hxB : hdr.target.xLo ≤ sx.1 ∧ sx.2 ≤ hdr.target.xHi := ⟨hsxLo, hsxHi⟩
       have hyB : hdr.target.yLo ≤ sy.1 ∧ sy.2 ≤ hdr.target.yHi := ⟨hsyLo, hsyHi⟩
-      rw [ite_true_eq hxB, ite_true_eq hyB]
+      rw [ite_true_c2 hxB, ite_true_c2 hyB]
       exact Nat.mul_pos (by omega) (by omega)
     have hCntPos : 0 < sumNat (fun lf => leafCoversCell lf sx sy) leaves := by
       by_cases h0 : sumNat (fun lf => leafCoversCell lf sx sy) leaves = 0
@@ -1856,8 +1841,8 @@ public theorem quadtreeCover_exact_partition
             dsimp [leafCoversCell] at h1 ⊢
             by_cases hc : l.box.xLo ≤ sx.1 ∧ sx.2 ≤ l.box.xHi ∧
                 l.box.yLo ≤ sy.1 ∧ sy.2 ≤ l.box.yHi
-            · rw [ite_true_eq hc] at h1; exact absurd rfl h1
-            · rw [ite_false_eq hc]
+            · rw [ite_true_c2 hc] at h1; exact absurd rfl h1
+            · rw [ite_false_c2 hc]
           rw [h0, Nat.zero_add] at hpos
           obtain ⟨lf, hmem, hlf1⟩ := ihr hpos
           exact ⟨lf, by simp [hmem], hlf1⟩

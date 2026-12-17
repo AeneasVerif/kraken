@@ -124,7 +124,8 @@ theorem wp_call_oom_01 {Γ : Env} {fn : String} {as rs : List Ty}
                 args := (Arg.var p.1, Arg.imm 0#64, ()) } fun p1 =>
           .jnz (Arg.var p1.1) cleanup cont) m := by
   refine ⟨_, X, hHas _ m _ X hPre, fun ⟨r, ⟨⟩⟩ m' hr => ?_, fun _ _ _ _ h => h⟩
-  wp_unfold
+  simp only [wp_let_cmp_eq, wp_jnz, Arg.val_var, Arg.val_imm, liftCmp,
+    evalBits_eq_beq, cast_eq, beq_iff_eq, beq_eq_false_iff_ne]
   rcases hr with ⟨rfl, hfail⟩ | ⟨rfl, hok⟩
   · exact ⟨fun _ => hfail, fun h => absurd rfl h⟩
   · exact ⟨fun h => absurd h (by decide), fun _ => hok⟩
@@ -144,7 +145,8 @@ theorem wp_call_oom_01_dep {Γ : Env} {fn : String} {as rs : List Ty}
                 args := (Arg.var p.1, Arg.imm 0#64, ()) } fun p1 =>
           .jnz (Arg.var p1.1) (cleanup p.1) (cont p.1)) m := by
   refine ⟨_, X, hHas _ m _ X hPre, fun ⟨r, ⟨⟩⟩ m' hr => ?_, fun _ _ _ _ h => h⟩
-  wp_unfold
+  simp only [wp_let_cmp_eq, wp_jnz, Arg.val_var, Arg.val_imm, liftCmp,
+    evalBits_eq_beq, cast_eq, beq_iff_eq, beq_eq_false_iff_ne]
   rcases hr with ⟨rfl, hfail⟩ | ⟨rfl, hok⟩
   · exact ⟨fun _ => hfail, fun h => absurd rfl h⟩
   · exact ⟨fun h => absurd h (by decide), fun _ => hok⟩
@@ -165,7 +167,8 @@ theorem wp_call_oom_01_ne {Γ : Env} {fn : String} {as rs : List Ty}
                 args := (Arg.var p.1, Arg.imm 0#64, ()) } fun p1 =>
           .jnz (Arg.var p1.1) cont cleanup) m := by
   refine ⟨_, X, hHas _ m _ X hPre, fun ⟨r, ⟨⟩⟩ m' hr => ?_, fun _ _ _ _ h => h⟩
-  wp_unfold
+  simp only [wp_let_cmp_eq, wp_jnz, Arg.val_var, Arg.val_imm, liftCmp,
+    evalBits_ne_bne, cast_eq, bne_iff_ne, bne_eq_false_iff_eq]
   rcases hr with ⟨rfl, hfail⟩ | ⟨rfl, hok⟩
   · exact ⟨fun h => absurd rfl h, fun _ => hfail⟩
   · exact ⟨fun _ => hok, fun h => absurd h (by decide)⟩

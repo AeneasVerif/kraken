@@ -27,6 +27,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.10 Quadtree, Top-Level WP Proofs & Closed `QbeUnit`
@@ -55,83 +56,13 @@ open LeanQbe.T.Examples.BRep.Query.Ref
 open LeanQbe.T.Examples.BRep.Query.Src.Cad2DCert
 open LeanQbe.T.Examples.BRep.Query.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv64_eq_const_iff_mc bv64_mul32_bz
+  bv_ofNat_toNat_lt fail6_iff_prof slt_false_toInt wp_load64_bz)
+open LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertKit (bv64_add1_toNat_c2 bv64_mul64_cf
+  bv64_neg_ofInt_c2 bv64_ofInt_eq_iff_ce bv64_ofInt_toInt_c2 bv64_pack_hi_cf bv64_pack_lo_cf
+  bv64_sle_false_c2 bv64_sle_true_c2 cad2dInI64Range_of_bounds evalRaw_in_i64_cf termArr_slice_ce)
 
 /-! ## 1. Private Load, BitVec, Slice, & Prefix-Sum Helpers -/
-
-private theorem wp_load64_cw {Γ : Env} {rs : List Ty} {Q : Cont rs}
-    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {v : BitVec 64} {k : BitVec 64 → Expr Val Cont rs}
-    (h : loadVal m i64 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i64 (Arg.var a) k) m := ⟨v, h, hk⟩
-
-private theorem cad2dInI64Range_of_bounds_cw {v : Int}
-    (hlo : -9223372036854775808 ≤ v) (hhi : v < 9223372036854775808) :
-    cad2dInI64Range v := by
-  unfold cad2dInI64Range
-  have h63 : (2 ^ 63 : Int) = 9223372036854775808 := by decide
-  rw [h63]; exact ⟨hlo, hhi⟩
-
-private theorem bv64_ofNat_toNat_cw {n : Nat} (hn : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
-
-private theorem bv64_add1_toNat_cw {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + (1 : BitVec 64)).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
-
-private theorem bv64_mul32_cw (base i : BitVec 64) :
-    base + i * (32 : BitVec 64) = base + BitVec.ofNat 64 (32 * i.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-
-private theorem bv64_mul64_cw (base i : BitVec 64) :
-    base + i * (64 : BitVec 64) = base + BitVec.ofNat 64 (64 * i.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-
-private theorem bv64_ofInt_toInt_cw {v : Int} (hv : cad2dInI64Range v) :
-    (BitVec.ofInt 64 v).toInt = v := by
-  rw [BitVec.toInt_ofInt, Int.bmod_def]
-  unfold cad2dInI64Range at hv; omega
-
-private theorem bv64_slt_false_cw {a b : BitVec 64} (h : a.slt b = false) :
-    b.toInt ≤ a.toInt := by
-  have hlt := BitVec.slt_iff_toInt_lt (x := a) (y := b)
-  rw [h] at hlt
-  have hnot : ¬ (a.toInt < b.toInt) := fun hc => by cases hlt.mpr hc
-  omega
-
-private theorem bv64_sle_true_cw {a b : BitVec 64} (h : a.sle b = true) :
-    a.toInt ≤ b.toInt :=
-  BitVec.sle_iff_toInt_le.mp h
-
-private theorem bv64_sle_false_cw {a b : BitVec 64} (h : a.sle b = false) :
-    b.toInt < a.toInt := by
-  have hle := BitVec.sle_iff_toInt_le (x := a) (y := b)
-  rw [h] at hle
-  have hnot : ¬ (a.toInt ≤ b.toInt) := fun hc => by cases hle.mpr hc
-  omega
-
-private theorem bv64_ofInt_eq_iff_cw {a b : Int}
-    (ha : cad2dInI64Range a) (hb : cad2dInI64Range b) :
-    BitVec.ofInt 64 a = BitVec.ofInt 64 b ↔ a = b := by
-  constructor
-  · intro h
-    have hi := congrArg BitVec.toInt h
-    rwa [bv64_ofInt_toInt_cw ha, bv64_ofInt_toInt_cw hb] at hi
-  · intro h; subst h; rfl
-
-private theorem bv64_ofNat_eq_iff_cw {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
-    BitVec.ofNat 64 a = BitVec.ofNat 64 b ↔ a = b := by
-  constructor
-  · intro h
-    have hn := congrArg BitVec.toNat h
-    rwa [bv64_ofNat_toNat_cw ha, bv64_ofNat_toNat_cw hb] at hn
-  · intro h; subst h; rfl
-
-private theorem bv64_neg_ofInt_cw (v : Int) :
-    -(BitVec.ofInt 64 v) = BitVec.ofInt 64 (-v) := by
-  apply BitVec.eq_of_toInt_eq
-  rw [BitVec.toInt_neg, BitVec.toInt_ofInt, BitVec.toInt_ofInt]
-  simp only [Int.bmod_def]; omega
 
 private theorem bv64_sub_toNat_of_le_int_cw {a b : Int}
     (ha : -cad2dMaxIv ≤ a) (hab : a ≤ b) (hb : b ≤ cad2dMaxIv) :
@@ -146,90 +77,10 @@ private theorem bv64_sub_toNat_of_le_int_cw {a b : Int}
   have h1 : (b - a) % ((2 ^ 64 : Nat) : Int) = b - a := by rw [h64]; omega
   rw [h1]
 
-private theorem bv64_pack_lo_cw (n s : Nat) (hn : n < 2 ^ 32) (_hs : s < 2 ^ 32) :
-    (((BitVec.ofNat 64 s <<< (32 % 64)) ||| BitVec.ofNat 64 n) &&&
-      0xFFFFFFFF#64).toNat = n := by
-  have h1 : (((BitVec.ofNat 64 s <<< (32 % 64)) ||| BitVec.ofNat 64 n) &&&
-      0xFFFFFFFF#64) = BitVec.ofNat 64 n := by
-    apply BitVec.eq_of_getLsbD_eq; intro k
-    have hMask : (0xFFFFFFFF#64 : BitVec 64).getLsbD k = decide (k < 32) := by
-      have hEq : (0xFFFFFFFF#64 : BitVec 64) = BitVec.ofNat 64 (2 ^ 32 - 1) := by decide
-      rw [hEq, BitVec.getLsbD_ofNat, Nat.testBit_two_pow_sub_one]
-      by_cases hk : k < 32
-      · simp [hk, show k < 64 by omega]
-      · simp [hk]
-    simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
-      BitVec.getLsbD_ofNat, hMask]
-    by_cases hk : k < 32
-    · simp [hk, show k < 64 by omega]
-    · have hnt : n.testBit k = false :=
-        Nat.testBit_lt_two_pow
-          (Nat.lt_of_lt_of_le hn (Nat.pow_le_pow_right (by decide) (by omega)))
-      simp [hk, hnt]
-  rw [h1, bv64_ofNat_toNat_cw (by omega)]
-
-private theorem bv64_pack_hi_cw (n s : Nat) (hn : n < 2 ^ 32) (hs : s < 2 ^ 32) :
-    (((BitVec.ofNat 64 s <<< (32 % 64)) ||| BitVec.ofNat 64 n) >>> 32#64).toNat = s := by
-  have hShift : (((BitVec.ofNat 64 s <<< (32 % 64)) ||| BitVec.ofNat 64 n) >>> 32#64) =
-      (((BitVec.ofNat 64 s <<< 32) ||| BitVec.ofNat 64 n) >>> 32) := rfl
-  rw [hShift]
-  have h1 : (((BitVec.ofNat 64 s <<< 32) ||| BitVec.ofNat 64 n) >>> 32) =
-      BitVec.ofNat 64 s := by
-    apply BitVec.eq_of_getLsbD_eq; intro k
-    simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
-      BitVec.getLsbD_ofNat]
-    by_cases hk : k < 32
-    · have hnt : n.testBit (32 + k) = false :=
-        Nat.testBit_lt_two_pow
-          (Nat.lt_of_lt_of_le hn (Nat.pow_le_pow_right (by decide) (by omega)))
-      have hsub : 32 + k - 32 = k := by omega
-      simp [show 32 + k < 64 by omega, show 32 ≤ 32 + k by omega, hsub, hnt,
-        show k < 64 by omega]
-    · have hst : s.testBit k = false :=
-        Nat.testBit_lt_two_pow
-          (Nat.lt_of_lt_of_le hs (Nat.pow_le_pow_right (by decide) (by omega)))
-      by_cases hk64 : 32 + k < 64
-      · have hsub : 32 + k - 32 = k := by omega
-        have hnt : n.testBit (32 + k) = false :=
-          Nat.testBit_lt_two_pow
-            (Nat.lt_of_lt_of_le hn (Nat.pow_le_pow_right (by decide) (by omega)))
-        simp [hk64, hsub, hst, hnt]
-      · simp [hk64, hst]
-  rw [h1, bv64_ofNat_toNat_cw (by omega)]
-
-private theorem fail6_iff_cw {P : Prop} (hNot : ¬ P) :
-    (6#64 : BitVec 64) = 1#64 ↔ P :=
-  ⟨fun h => absurd h (by decide), fun hp => False.elim (hNot hp)⟩
-
 private theorem leafArr_at_bv_cw {p : BitVec 64} {lfs : List Cad2DQuadLeafModel} {m : Mem 64}
     (hArr : Cad2DQuadLeafArrayAt p lfs m) (k : BitVec 64) (hk : k.toNat < lfs.length) :
     Cad2DQuadLeafAt (p + k * (64 : BitVec 64)) (lfs[k.toNat]'hk) m := by
-  rw [bv64_mul64_cw]; exact hArr.2 k.toNat hk
-
-private theorem termArr_slice_cw {p : BitVec 64} {pool : List Cad2DTermModel} {m : Mem 64}
-    (hArr : Cad2DTermArrayAt p pool m) {off len : Nat}
-    (hOff : off ≤ pool.length) (hLen : len ≤ pool.length - off) :
-    Cad2DTermArrayAt (p + BitVec.ofNat 64 off * (32 : BitVec 64))
-      (cad2dSliceTerms pool off len) m ∧
-    (cad2dSliceTerms pool off len).length = len := by
-  have hSlen : (cad2dSliceTerms pool off len).length = len := by
-    unfold cad2dSliceTerms; rw [List.length_take, List.length_drop]; omega
-  refine ⟨⟨by have := hArr.1; omega, fun i hi => ?_⟩, hSlen⟩
-  have hIdx : off + i < pool.length := by omega
-  have hGet : (cad2dSliceTerms pool off len)[i]'hi = pool[off + i]'hIdx := by
-    simp only [cad2dSliceTerms, List.getElem_take, List.getElem_drop]
-  rw [hGet]
-  have hAddr : p + BitVec.ofNat 64 off * (32 : BitVec 64) + BitVec.ofNat 64 (32 * i) =
-      p + BitVec.ofNat 64 (32 * (off + i)) := by
-    rw [BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq
-    have hP := hArr.1
-    rw [BitVec.toNat_add, BitVec.toNat_mul,
-      bv64_ofNat_toNat_cw (by omega), show (32 : BitVec 64).toNat = 32 from rfl,
-      bv64_ofNat_toNat_cw (by omega), bv64_ofNat_toNat_cw (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-    omega
-  rw [hAddr]; exact hArr.2 (off + i) hIdx
+  rw [bv64_mul64_cf]; exact hArr.2 k.toNat hk
 
 private theorem leavesAreaSum_foldl_shift_cw (init : Nat) (ls : List Cad2DQuadLeafModel) :
     ls.foldl (fun acc lf => acc + cad2dBoxAreaNat lf.box) init =
@@ -261,7 +112,7 @@ private theorem leavesAreaSum_take_le_cw (ls : List Cad2DQuadLeafModel) (k : Nat
 private theorem bv64_mode_bit0_cw {m : Nat} (hm : m ≤ 3) :
     (BitVec.ofNat 64 m &&& 1#64) = 0#64 ↔ m % 2 = 0 := by
   have h1 : (BitVec.ofNat 64 m &&& 1#64).toNat = m % 2 := by
-    rw [BitVec.toNat_and, bv64_ofNat_toNat_cw (by omega),
+    rw [BitVec.toNat_and, bv_ofNat_toNat_lt (by omega),
       show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod]
   constructor
   · intro h; rw [← h1, h]; rfl
@@ -275,12 +126,6 @@ private theorem bv64_mode_bit1_cw {m : Nat} (hm : m ≤ 3) :
   | 2 => decide
   | 3 => decide
   | _ + 4 => omega
-
-private theorem evalRaw_in_i64_cw (terms : List Cad2DTermModel) (s : Nat)
-    (xLo xHi yLo yHi : Int) :
-    cad2dInI64Range (cad2dEvalBivIvRaw terms s xLo xHi yLo yHi) := by
-  rcases evalBivIvRaw_cases terms s xLo xHi yLo yHi with h | h | h <;> rw [h] <;>
-    exact cad2dInI64Range_of_bounds_cw (by decide) (by decide)
 
 private theorem box_area_le_2p62_cw {b : Cad2DBoxModel}
     (hx0 : -cad2dMaxIv ≤ b.xLo) (hx : b.xLo < b.xHi) (hx1 : b.xHi ≤ cad2dMaxIv)
@@ -300,7 +145,7 @@ public theorem bq_cad2d_check_leaves_disjoint_wp (Γ : Env) :
       Func.wp Γ bq_cad2d_check_leaves_disjoint.body xs m Q X := by
   dsimp [bq_cad2d_check_leaves_disjoint]
   rintro ⟨leavesPtr, nLeavesBv, ⟨⟩⟩ m Q X ⟨leaves, rfl, hArrL, hQ⟩
-  have hLenL := bv64_ofNat_toNat_cw (n := leaves.length) (by have := hArrL.1; omega)
+  have hLenL := bv_ofNat_toNat_lt (n := leaves.length) (by have := hArrL.1; omega)
   have hMaxL : (256 : BitVec 64).toNat = cad2dMaxLeaves := rfl
   unfold Func.wp bq_cad2d_check_leaves_disjoint_body
   sym =>
@@ -310,9 +155,9 @@ public theorem bq_cad2d_check_leaves_disjoint_wp (Γ : Env) :
         have h0 : leaves.length = 0 := by
           have hn := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 leaves.length = 0)
           rwa [hLenL] at hn
-        exact fail6_iff_cw fun hOk => by have := hOk.1; omega
+        exact fail6_iff_prof fun hOk => by have := hOk.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cw fun hOk => by have := hOk.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.1; omega
     ftactic =>
       have hLpos : 1 ≤ leaves.length := Classical.byContradiction fun h0 =>
         (by assumption : BitVec.ofNat 64 leaves.length ≠ 0)
@@ -335,21 +180,21 @@ public theorem bq_cad2d_check_leaves_disjoint_wp (Γ : Env) :
               let lfi := leaves[i.toNat]'hiLt
               have hLi : Cad2DQuadLeafAt (leavesPtr + i * (64 : BitVec 64)) lfi m :=
                 leafArr_at_bv_cw hArrL i hiLt
-              have hxi0 := bv64_ofInt_toInt_cw hLi.1.1
-              have hxi1 := bv64_ofInt_toInt_cw hLi.1.2.1
-              have hyi0 := bv64_ofInt_toInt_cw hLi.1.2.2.1
-              have hyi1 := bv64_ofInt_toInt_cw hLi.1.2.2.2.1
+              have hxi0 := bv64_ofInt_toInt_c2 hLi.1.1
+              have hxi1 := bv64_ofInt_toInt_c2 hLi.1.2.1
+              have hyi0 := bv64_ofInt_toInt_c2 hLi.1.2.2.1
+              have hyi1 := bv64_ofInt_toInt_c2 hLi.1.2.2.2.1
               sym =>
-                ftactic => apply wp_load64_cw hLi.1.2.2.2.2.1
+                ftactic => apply wp_load64_bz hLi.1.2.2.2.2.1
                 fsteps_nogrp
-                ftactic => apply wp_load64_cw hLi.1.2.2.2.2.2.1
+                ftactic => apply wp_load64_bz hLi.1.2.2.2.2.2.1
                 fsteps_nogrp
-                ftactic => apply wp_load64_cw hLi.1.2.2.2.2.2.2.1
+                ftactic => apply wp_load64_bz hLi.1.2.2.2.2.2.2.1
                 fsteps_nogrp
-                ftactic => apply wp_load64_cw hLi.1.2.2.2.2.2.2.2
+                ftactic => apply wp_load64_bz hLi.1.2.2.2.2.2.2.2
                 fsteps_nogrp
                 ftactic =>
-                  have hi1 := bv64_add1_toNat_cw (x := i)
+                  have hi1 := bv64_add1_toNat_c2 (x := i)
                     (by unfold cad2dMaxLeaves at hLle; omega)
                   floop_inv
                     (inv := fun (j, ()) ml =>
@@ -368,18 +213,18 @@ public theorem bq_cad2d_check_leaves_disjoint_wp (Γ : Env) :
                           let lfj := leaves[j.toNat]'hjLt
                           have hLj : Cad2DQuadLeafAt (leavesPtr + j * (64 : BitVec 64)) lfj m :=
                             leafArr_at_bv_cw hArrL j hjLt
-                          have hxj0 := bv64_ofInt_toInt_cw hLj.1.1
-                          have hxj1 := bv64_ofInt_toInt_cw hLj.1.2.1
-                          have hyj0 := bv64_ofInt_toInt_cw hLj.1.2.2.1
-                          have hyj1 := bv64_ofInt_toInt_cw hLj.1.2.2.2.1
+                          have hxj0 := bv64_ofInt_toInt_c2 hLj.1.1
+                          have hxj1 := bv64_ofInt_toInt_c2 hLj.1.2.1
+                          have hyj0 := bv64_ofInt_toInt_c2 hLj.1.2.2.1
+                          have hyj1 := bv64_ofInt_toInt_c2 hLj.1.2.2.2.1
                           sym =>
-                            ftactic => apply wp_load64_cw hLj.1.2.2.2.2.1
+                            ftactic => apply wp_load64_bz hLj.1.2.2.2.2.1
                             fsteps_nogrp
-                            ftactic => apply wp_load64_cw hLj.1.2.2.2.2.2.1
+                            ftactic => apply wp_load64_bz hLj.1.2.2.2.2.2.1
                             fsteps_nogrp
-                            ftactic => apply wp_load64_cw hLj.1.2.2.2.2.2.2.1
+                            ftactic => apply wp_load64_bz hLj.1.2.2.2.2.2.2.1
                             fsteps_nogrp
-                            ftactic => apply wp_load64_cw hLj.1.2.2.2.2.2.2.2
+                            ftactic => apply wp_load64_bz hLj.1.2.2.2.2.2.2.2
                             fsteps_nogrp
                             ftactic =>
                               apply wp_join_group (ts := [])
@@ -388,11 +233,11 @@ public theorem bq_cad2d_check_leaves_disjoint_wp (Γ : Env) :
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
-                                      have hj1 := bv64_add1_toNat_cw (x := j)
+                                      have hj1 := bv64_add1_toNat_c2 (x := j)
                                         (by unfold cad2dMaxLeaves at hLle; omega)
                                       rw [hj1]; omega
                                   · ftactic =>
-                                      have hj1 := bv64_add1_toNat_cw (x := j)
+                                      have hj1 := bv64_add1_toNat_c2 (x := j)
                                         (by unfold cad2dMaxLeaves at hLle; omega)
                                       refine ⟨rfl, by rw [hj1]; omega, by rw [hj1]; omega,
                                         fun b hb h1 h2 => ?_⟩
@@ -419,29 +264,29 @@ public theorem bq_cad2d_check_leaves_disjoint_wp (Γ : Env) :
                                           (BitVec.ofInt 64 lfj.box.yHi) = true)
                                       rw [hxj0, hxi1] at h1; rw [hxi0, hxj1] at h2
                                       rw [hyj0, hyi1] at h3; rw [hyi0, hyj1] at h4
-                                      exact fail6_iff_cw fun hOk => by
+                                      exact fail6_iff_prof fun hOk => by
                                         have hD : Cad2DBoxDisjoint lfi.box lfj.box :=
                                           hOk.2.2 i.toNat j.toNat hiLt hjLt (by omega)
                                         rcases hD with hA | hB | hC | hE <;> omega
                                   · ftactic =>
-                                      have h := bv64_slt_false_cw
+                                      have h := slt_false_toInt
                                         (a := BitVec.ofInt 64 lfi.box.yLo)
                                         (b := BitVec.ofInt 64 lfj.box.yHi) (by assumption)
                                       rw [hyi0, hyj1] at h
                                       exact ⟨rfl, Or.inr (Or.inr (Or.inr h))⟩
                                   · ftactic =>
-                                      have h := bv64_slt_false_cw
+                                      have h := slt_false_toInt
                                         (a := BitVec.ofInt 64 lfj.box.yLo)
                                         (b := BitVec.ofInt 64 lfi.box.yHi) (by assumption)
                                       rw [hyj0, hyi1] at h
                                       exact ⟨rfl, Or.inr (Or.inr (Or.inl h))⟩
                                   · ftactic =>
-                                      have h := bv64_slt_false_cw
+                                      have h := slt_false_toInt
                                         (a := BitVec.ofInt 64 lfi.box.xLo)
                                         (b := BitVec.ofInt 64 lfj.box.xHi) (by assumption)
                                       rw [hxi0, hxj1] at h; exact ⟨rfl, Or.inr (Or.inl h)⟩
                                   · ftactic =>
-                                      have h := bv64_slt_false_cw
+                                      have h := slt_false_toInt
                                         (a := BitVec.ofInt 64 lfj.box.xLo)
                                         (b := BitVec.ofInt 64 lfi.box.xHi) (by assumption)
                                       rw [hxj0, hxi1] at h; exact ⟨rfl, Or.inl h⟩
@@ -471,49 +316,49 @@ public theorem bq_cad2d_check_invalid_leaf_wp (Γ : Env)
   dsimp [bq_cad2d_check_invalid_leaf]
   rintro ⟨poolPtr, nPoolBv, barPtr, nBarBv, hdrPtr, lfPtr, ⟨⟩⟩ m Q X
     ⟨pool, barriers, hdr, lf, rfl, rfl, hArrP, hArrB, hHdr, hLf, hQ⟩
-  have hLenP := bv64_ofNat_toNat_cw (n := pool.length) (by have := hArrP.1; omega)
-  have hLenB := bv64_ofNat_toNat_cw (n := barriers.length) (by have := hArrB.1; omega)
-  have hShN := bv64_ofNat_toNat_cw hHdr.2.1
-  have hlx0 := bv64_ofInt_toInt_cw hLf.1.1
-  have hlx1 := bv64_ofInt_toInt_cw hLf.1.2.1
-  have hly0 := bv64_ofInt_toInt_cw hLf.1.2.2.1
-  have hly1 := bv64_ofInt_toInt_cw hLf.1.2.2.2.1
-  have hWxI := bv64_ofInt_toInt_cw hLf.2.1
-  have hWyI := bv64_ofInt_toInt_cw hLf.2.2.1
-  have hStN := bv64_ofNat_toNat_cw hLf.2.2.2.1
-  have hWbN := bv64_ofNat_toNat_cw hLf.2.2.2.2.1
+  have hLenP := bv_ofNat_toNat_lt (n := pool.length) (by have := hArrP.1; omega)
+  have hLenB := bv_ofNat_toNat_lt (n := barriers.length) (by have := hArrB.1; omega)
+  have hShN := bv_ofNat_toNat_lt hHdr.2.1
+  have hlx0 := bv64_ofInt_toInt_c2 hLf.1.1
+  have hlx1 := bv64_ofInt_toInt_c2 hLf.1.2.1
+  have hly0 := bv64_ofInt_toInt_c2 hLf.1.2.2.1
+  have hly1 := bv64_ofInt_toInt_c2 hLf.1.2.2.2.1
+  have hWxI := bv64_ofInt_toInt_c2 hLf.2.1
+  have hWyI := bv64_ofInt_toInt_c2 hLf.2.2.1
+  have hStN := bv_ofNat_toNat_lt hLf.2.2.2.1
+  have hWbN := bv_ofNat_toNat_lt hLf.2.2.2.2.1
   have hMaxP : (4096 : BitVec 64).toNat = cad2dMaxPool := rfl
   have hMaxB : (256 : BitVec 64).toNat = cad2dMaxBarriers := rfl
   have hMaxS : (16 : BitVec 64).toNat = cad2dMaxShift := rfl
   have hMaxT : (64 : BitVec 64).toNat = cad2dMaxTerms := rfl
-  have h1R : cad2dInI64Range 1 := cad2dInI64Range_of_bounds_cw (by omega) (by omega)
-  have hm1R : cad2dInI64Range (-1) := cad2dInI64Range_of_bounds_cw (by omega) (by omega)
+  have h1R : cad2dInI64Range 1 := cad2dInI64Range_of_bounds (by omega) (by omega)
+  have hm1R : cad2dInI64Range (-1) := cad2dInI64Range_of_bounds (by omega) (by omega)
   unfold Func.wp bq_cad2d_check_invalid_leaf_body
   sym =>
-    ftactic => apply wp_load64_cw hHdr.2.2.2.2.2.1
+    ftactic => apply wp_load64_bz hHdr.2.2.2.2.2.1
     fsteps_nogrp
-    ftactic => apply wp_load64_cw hLf.1.2.2.2.2.1
+    ftactic => apply wp_load64_bz hLf.1.2.2.2.2.1
     fsteps_nogrp
-    ftactic => apply wp_load64_cw hLf.1.2.2.2.2.2.1
+    ftactic => apply wp_load64_bz hLf.1.2.2.2.2.2.1
     fsteps_nogrp
-    ftactic => apply wp_load64_cw hLf.1.2.2.2.2.2.2.1
+    ftactic => apply wp_load64_bz hLf.1.2.2.2.2.2.2.1
     fsteps_nogrp
-    ftactic => apply wp_load64_cw hLf.1.2.2.2.2.2.2.2
+    ftactic => apply wp_load64_bz hLf.1.2.2.2.2.2.2.2
     fsteps_nogrp
-    ftactic => apply wp_load64_cw hLf.2.2.2.2.2.1
+    ftactic => apply wp_load64_bz hLf.2.2.2.2.2.1
     fsteps_nogrp
-    ftactic => apply wp_load64_cw hLf.2.2.2.2.2.2.1
+    ftactic => apply wp_load64_bz hLf.2.2.2.2.2.2.1
     fsteps_nogrp
-    ftactic => apply wp_load64_cw hLf.2.2.2.2.2.2.2.1
+    ftactic => apply wp_load64_bz hLf.2.2.2.2.2.2.2.1
     fsteps_nogrp
-    ftactic => apply wp_load64_cw hLf.2.2.2.2.2.2.2.2
+    ftactic => apply wp_load64_bz hLf.2.2.2.2.2.2.2.2
     fsteps_nogrp
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cw fun hOk => by have := hOk.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cw fun hOk => by have := hOk.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cw fun hOk => by have := hOk.2.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.2.1; omega
     ftactic =>
       have hPle : pool.length ≤ cad2dMaxPool := by omega
       have hBle : barriers.length ≤ cad2dMaxBarriers := by omega
@@ -529,18 +374,18 @@ public theorem bq_cad2d_check_invalid_leaf_wp (Γ : Env)
           · ftactic =>
               have hNe0 : lf.status ≠ cad2dLeafInvalid := fun h0 =>
                 (by assumption : BitVec.ofNat 64 lf.status ≠ 0)
-                  ((bv64_ofNat_eq_iff_cw hLf.2.2.2.1 (by decide)).mpr h0)
+                  ((bv64_eq_const_iff_mc hLf.2.2.2.1 (by decide)).mpr h0)
               have hNe2 : lf.status ≠ cad2dLeafAllInvalid := fun h2 =>
                 (by assumption : BitVec.ofNat 64 lf.status ≠ 2)
-                  ((bv64_ofNat_eq_iff_cw hLf.2.2.2.1 (by decide)).mpr h2)
-              exact fail6_iff_cw fun hOk => by rcases hOk.2.2.2.1 with h | h <;> contradiction
+                  ((bv64_eq_const_iff_mc hLf.2.2.2.1 (by decide)).mpr h2)
+              exact fail6_iff_prof fun hOk => by rcases hOk.2.2.2.1 with h | h <;> contradiction
           · ftactic =>
               have h2 : lf.status = cad2dLeafAllInvalid :=
-                (bv64_ofNat_eq_iff_cw hLf.2.2.2.1 (by decide)).mp (by assumption)
+                (bv64_eq_const_iff_mc hLf.2.2.2.1 (by decide)).mp (by assumption)
               exact ⟨rfl, Or.inr h2⟩
           · ftactic =>
               have h0 : lf.status = cad2dLeafInvalid :=
-                (bv64_ofNat_eq_iff_cw hLf.2.2.2.1 (by decide)).mp (by assumption)
+                (bv64_eq_const_iff_mc hLf.2.2.2.1 (by decide)).mp (by assumption)
               exact ⟨rfl, Or.inl h0⟩
       rintro _Jst ⟨⟩ ml ⟨hml, hStInv⟩; subst ml
       sym =>
@@ -550,38 +395,38 @@ public theorem bq_cad2d_check_invalid_leaf_wp (Γ : Env)
             have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
               (BitVec.ofInt 64 lf.witX).slt (BitVec.ofInt 64 lf.box.xLo) = true)
             rw [hWxI, hlx0] at h
-            exact fail6_iff_cw fun hOk => by have := hOk.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
               (BitVec.ofInt 64 lf.box.xHi).slt (BitVec.ofInt 64 lf.witX) = true)
             rw [hWxI, hlx1] at h
-            exact fail6_iff_cw fun hOk => by have := hOk.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
               (BitVec.ofInt 64 lf.witY).slt (BitVec.ofInt 64 lf.box.yLo) = true)
             rw [hWyI, hly0] at h
-            exact fail6_iff_cw fun hOk => by have := hOk.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
               (BitVec.ofInt 64 lf.box.yHi).slt (BitVec.ofInt 64 lf.witY) = true)
             rw [hWyI, hly1] at h
-            exact fail6_iff_cw fun hOk => by have := hOk.2.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
-            exact fail6_iff_cw fun hOk => by rcases hOk.2.2.2.2.2.2.2.2 with ⟨hb, _⟩; omega
+            exact fail6_iff_prof fun hOk => by rcases hOk.2.2.2.2.2.2.2.2 with ⟨hb, _⟩; omega
         ftactic =>
           have hWIn : lf.box.xLo ≤ lf.witX ∧ lf.witX ≤ lf.box.xHi ∧
               lf.box.yLo ≤ lf.witY ∧ lf.witY ≤ lf.box.yHi := by
-            have h1 := bv64_slt_false_cw (a := BitVec.ofInt 64 lf.witX)
+            have h1 := slt_false_toInt (a := BitVec.ofInt 64 lf.witX)
               (b := BitVec.ofInt 64 lf.box.xLo) (by assumption)
-            have h2 := bv64_slt_false_cw (a := BitVec.ofInt 64 lf.box.xHi)
+            have h2 := slt_false_toInt (a := BitVec.ofInt 64 lf.box.xHi)
               (b := BitVec.ofInt 64 lf.witX) (by assumption)
-            have h3 := bv64_slt_false_cw (a := BitVec.ofInt 64 lf.witY)
+            have h3 := slt_false_toInt (a := BitVec.ofInt 64 lf.witY)
               (b := BitVec.ofInt 64 lf.box.yLo) (by assumption)
-            have h4 := bv64_slt_false_cw (a := BitVec.ofInt 64 lf.box.yHi)
+            have h4 := slt_false_toInt (a := BitVec.ofInt 64 lf.box.yHi)
               (b := BitVec.ofInt 64 lf.witY) (by assumption)
             rw [hWxI, hlx0] at h1; rw [hWxI, hlx1] at h2
             rw [hWyI, hly0] at h3; rw [hWyI, hly1] at h4; omega
@@ -589,15 +434,15 @@ public theorem bq_cad2d_check_invalid_leaf_wp (Γ : Env)
           let wb := barriers[lf.witBarrier]'hWbLt
           have hWB : Cad2DBarrierAt (barPtr + BitVec.ofNat 64 lf.witBarrier * (32 : BitVec 64))
               wb m := by
-            rw [bv64_mul32_cw, hWbN]; exact hArrB.2 lf.witBarrier hWbLt
-          have hWOffN := bv64_ofNat_toNat_cw hWB.1
-          have hWLenN := bv64_ofNat_toNat_cw hWB.2.1
+            rw [bv64_mul32_bz, hWbN]; exact hArrB.2 lf.witBarrier hWbLt
+          have hWOffN := bv_ofNat_toNat_lt hWB.1
+          have hWLenN := bv_ofNat_toNat_lt hWB.2.1
           sym =>
-            ftactic => apply wp_load64_cw hWB.2.2.2.2.1
+            ftactic => apply wp_load64_bz hWB.2.2.2.2.1
             fsteps_nogrp
-            ftactic => apply wp_load64_cw hWB.2.2.2.2.2.1
+            ftactic => apply wp_load64_bz hWB.2.2.2.2.2.1
             fsteps_nogrp
-            ftactic => apply wp_load64_cw hWB.2.2.2.2.2.2.1
+            ftactic => apply wp_load64_bz hWB.2.2.2.2.2.2.1
             fsteps_nogrp
             · ftactic => exact Or.inr rfl
             · ftactic =>
@@ -605,17 +450,17 @@ public theorem bq_cad2d_check_invalid_leaf_wp (Γ : Env)
                   have hn := congrArg BitVec.toNat
                     (by assumption : BitVec.ofNat 64 wb.termLen = 0)
                   rwa [hWLenN] at hn
-                exact fail6_iff_cw fun hOk => by
+                exact fail6_iff_prof fun hOk => by
                   rcases hOk.2.2.2.2.2.2.2.2 with ⟨_, h1, _⟩
                   have : 1 ≤ wb.termLen := h1; omega
             · ftactic => exact Or.inr rfl
             · ftactic =>
-                exact fail6_iff_cw fun hOk => by
+                exact fail6_iff_prof fun hOk => by
                   rcases hOk.2.2.2.2.2.2.2.2 with ⟨_, _, h1, _⟩
                   have : wb.termLen ≤ cad2dMaxTerms := h1; omega
             · ftactic => exact Or.inr rfl
             · ftactic =>
-                exact fail6_iff_cw fun hOk => by
+                exact fail6_iff_prof fun hOk => by
                   rcases hOk.2.2.2.2.2.2.2.2 with ⟨_, _, _, h1, _⟩
                   have : wb.termOff ≤ pool.length := h1; omega
             · ftactic => exact Or.inr rfl
@@ -625,7 +470,7 @@ public theorem bq_cad2d_check_invalid_leaf_wp (Γ : Env)
                     pool.length - wb.termOff := by
                   rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr
                       (by rw [hLenP, hWOffN]; exact hWOffLe)), hLenP, hWOffN]
-                exact fail6_iff_cw fun hOk => by
+                exact fail6_iff_prof fun hOk => by
                   rcases hOk.2.2.2.2.2.2.2.2 with ⟨_, _, _, _, h1, _⟩
                   have : wb.termLen ≤ pool.length - wb.termOff := h1; omega
             ftactic =>
@@ -649,30 +494,30 @@ public theorem bq_cad2d_check_invalid_leaf_wp (Γ : Env)
                   · ftactic =>
                       have hNe1 : wb.reqSign ≠ 1 := fun h1 =>
                         (by assumption : BitVec.ofInt 64 wb.reqSign ≠ 1)
-                          ((bv64_ofInt_eq_iff_cw hWB.2.2.1 h1R).mpr h1)
+                          ((bv64_ofInt_eq_iff_ce hWB.2.2.1 h1R).mpr h1)
                       have hNem1 : wb.reqSign ≠ -1 := fun hm1 =>
                         (by assumption : BitVec.ofInt 64 wb.reqSign ≠ -(1 : BitVec 64))
-                          ((bv64_ofInt_eq_iff_cw hWB.2.2.1 hm1R).mpr hm1)
-                      exact fail6_iff_cw fun hOk => by
+                          ((bv64_ofInt_eq_iff_ce hWB.2.2.1 hm1R).mpr hm1)
+                      exact fail6_iff_prof fun hOk => by
                         rcases hOk.2.2.2.2.2.2.2.2 with ⟨_, _, _, _, _, hOr, _⟩
                         rcases hOr with h | h <;> contradiction
                   · ftactic =>
                       have hm1 : wb.reqSign = -1 :=
-                        (bv64_ofInt_eq_iff_cw hWB.2.2.1 hm1R).mp (by assumption)
+                        (bv64_ofInt_eq_iff_ce hWB.2.2.1 hm1R).mp (by assumption)
                       exact ⟨rfl, Or.inr hm1⟩
                   · ftactic =>
                       have h1 : wb.reqSign = 1 :=
-                        (bv64_ofInt_eq_iff_cw hWB.2.2.1 h1R).mp (by assumption)
+                        (bv64_ofInt_eq_iff_ce hWB.2.2.1 h1R).mp (by assumption)
                       exact ⟨rfl, Or.inl h1⟩
               rintro _Jreq ⟨⟩ ml ⟨hml, hWReqOr⟩; subst ml
               have hNReqR : cad2dInI64Range (-wb.reqSign) :=
-                cad2dInI64Range_of_bounds_cw (by rcases hWReqOr with h | h <;> omega)
+                cad2dInI64Range_of_bounds (by rcases hWReqOr with h | h <;> omega)
                   (by rcases hWReqOr with h | h <;> omega)
-              have hWSl := termArr_slice_cw hArrP hWOffLe hWLenRem
-              have hWPLo := bv64_pack_lo_cw wb.termLen hdr.scaleShift
+              have hWSl := termArr_slice_ce hArrP hWOffLe hWLenRem
+              have hWPLo := bv64_pack_lo_cf wb.termLen hdr.scaleShift
                 (by unfold cad2dMaxTerms at hWTLle; omega)
                 (by unfold cad2dMaxShift at hShLe; omega)
-              have hWPHi := bv64_pack_hi_cw wb.termLen hdr.scaleShift
+              have hWPHi := bv64_pack_hi_cf wb.termLen hdr.scaleShift
                 (by unfold cad2dMaxTerms at hWTLle; omega)
                 (by unfold cad2dMaxShift at hShLe; omega)
               apply wp_call_of_spec; apply hCore
@@ -681,7 +526,7 @@ public theorem bq_cad2d_check_invalid_leaf_wp (Γ : Env)
                 by rw [hWSl.2]; exact hWPLo, hWSl.1, ?_⟩
               have h32 : (32 : BitVec 64).toNat = 32 := rfl
               rw [h32, hWPHi, hWxI, hWyI]
-              have hEvWR := evalRaw_in_i64_cw (cad2dSliceTerms pool wb.termOff wb.termLen)
+              have hEvWR := evalRaw_in_i64_cf (cad2dSliceTerms pool wb.termOff wb.termLen)
                 hdr.scaleShift lf.witX lf.witX lf.witY lf.witY
               sym =>
                 fsteps_nogrp
@@ -691,9 +536,9 @@ public theorem bq_cad2d_check_invalid_leaf_wp (Γ : Env)
                         hdr.scaleShift lf.witX lf.witX lf.witY lf.witY ≠ -wb.reqSign :=
                       fun hEq => by
                         apply (by assumption : BitVec.ofInt 64 _ ≠ -(BitVec.ofInt 64 _))
-                        rw [bv64_neg_ofInt_cw]
-                        exact (bv64_ofInt_eq_iff_cw hEvWR hNReqR).mpr hEq
-                    exact fail6_iff_cw fun hOk => by
+                        rw [bv64_neg_ofInt_c2]
+                        exact (bv64_ofInt_eq_iff_ce hEvWR hNReqR).mpr hEq
+                    exact fail6_iff_prof fun hOk => by
                       rcases hOk.2.2.2.2.2.2.2.2 with ⟨_, _, _, _, _, _, hEv, _⟩
                       exact hNe hEv
                 ftactic =>
@@ -703,8 +548,8 @@ public theorem bq_cad2d_check_invalid_leaf_wp (Γ : Env)
                         (cad2dSliceTerms pool wb.termOff wb.termLen)
                         hdr.scaleShift lf.witX lf.witX lf.witY lf.witY) =
                         -(BitVec.ofInt 64 wb.reqSign) := by assumption
-                    rw [bv64_neg_ofInt_cw] at hBv
-                    exact (bv64_ofInt_eq_iff_cw hEvWR hNReqR).mp hBv
+                    rw [bv64_neg_ofInt_c2] at hBv
+                    exact (bv64_ofInt_eq_iff_ce hEvWR hNReqR).mp hBv
                   apply wp_join_group (ts := [])
                     (P := fun _ ml => ml = m ∧
                       (lf.status = cad2dLeafAllInvalid →
@@ -723,13 +568,13 @@ public theorem bq_cad2d_check_invalid_leaf_wp (Γ : Env)
                       fsteps_nogrp
                       · ftactic =>
                           have hSt2 : lf.status = cad2dLeafAllInvalid :=
-                            (bv64_ofNat_eq_iff_cw hLf.2.2.2.1 (by decide)).mp (by assumption)
+                            (bv64_eq_const_iff_mc hLf.2.2.2.1 (by decide)).mp (by assumption)
                           apply wp_call_of_spec; apply hEv
                           dsimp only [vals, Arg.val, bqCad2dEvalBivIvSpec]
                           refine ⟨cad2dSliceTerms pool wb.termOff wb.termLen, lf.box,
                             by rw [hWSl.2], hWSl.1, hLf.1, ?_⟩
                           rw [hShN]
-                          have hEvBR := evalRaw_in_i64_cw
+                          have hEvBR := evalRaw_in_i64_cf
                             (cad2dSliceTerms pool wb.termOff wb.termLen)
                             hdr.scaleShift lf.box.xLo lf.box.xHi lf.box.yLo lf.box.yHi
                           sym =>
@@ -740,9 +585,9 @@ public theorem bq_cad2d_check_invalid_leaf_wp (Γ : Env)
                                     (cad2dSliceTerms pool wb.termOff wb.termLen)
                                     lf.box hdr.scaleShift ≠ -wb.reqSign := fun hEq => by
                                   apply (by assumption : BitVec.ofInt 64 _ ≠ -(BitVec.ofInt 64 _))
-                                  rw [bv64_neg_ofInt_cw]
-                                  exact (bv64_ofInt_eq_iff_cw hEvBR hNReqR).mpr hEq
-                                exact fail6_iff_cw fun hOk => by
+                                  rw [bv64_neg_ofInt_c2]
+                                  exact (bv64_ofInt_eq_iff_ce hEvBR hNReqR).mpr hEq
+                                exact fail6_iff_prof fun hOk => by
                                   rcases hOk.2.2.2.2.2.2.2.2 with ⟨_, _, _, _, _, _, _, hA⟩
                                   exact hNe (hA hSt2)
                             · ftactic =>
@@ -753,13 +598,13 @@ public theorem bq_cad2d_check_invalid_leaf_wp (Γ : Env)
                                       (cad2dSliceTerms pool wb.termOff wb.termLen)
                                       lf.box hdr.scaleShift) =
                                       -(BitVec.ofInt 64 wb.reqSign) := by assumption
-                                  rw [bv64_neg_ofInt_cw] at hBv
-                                  exact (bv64_ofInt_eq_iff_cw hEvBR hNReqR).mp hBv
+                                  rw [bv64_neg_ofInt_c2] at hBv
+                                  exact (bv64_ofInt_eq_iff_ce hEvBR hNReqR).mp hBv
                                 exact ⟨rfl, fun _ => hEvBOk⟩
                       · ftactic =>
                           have hNe2 : lf.status ≠ cad2dLeafAllInvalid := fun h2 =>
                             (by assumption : BitVec.ofNat 64 lf.status ≠ 2)
-                              ((bv64_ofNat_eq_iff_cw hLf.2.2.2.1 (by decide)).mpr h2)
+                              ((bv64_eq_const_iff_mc hLf.2.2.2.1 (by decide)).mpr h2)
                           exact ⟨rfl, fun h2 => absurd h2 hNe2⟩
 
 #assert_std3 bq_cad2d_check_invalid_leaf_wp
@@ -783,9 +628,9 @@ private theorem lf_box_bounds_cw {t b : Cad2DBoxModel}
     (h6 : (BitVec.ofInt 64 t.yHi).slt (BitVec.ofInt 64 b.yHi) = false) :
     t.xLo ≤ b.xLo ∧ b.xLo < b.xHi ∧ b.xHi ≤ t.xHi ∧
     t.yLo ≤ b.yLo ∧ b.yLo < b.yHi ∧ b.yHi ≤ t.yHi := by
-  have c1 := bv64_slt_false_cw h1; have c2 := bv64_sle_false_cw h2
-  have c3 := bv64_slt_false_cw h3; have c4 := bv64_slt_false_cw h4
-  have c5 := bv64_sle_false_cw h5; have c6 := bv64_slt_false_cw h6
+  have c1 := slt_false_toInt h1; have c2 := bv64_sle_false_c2 h2
+  have c3 := slt_false_toInt h3; have c4 := slt_false_toInt h4
+  have c5 := bv64_sle_false_c2 h5; have c6 := slt_false_toInt h6
   rw [hbx0, htx0] at c1; rw [hbx0, hbx1] at c2; rw [hbx1, htx1] at c3
   rw [hby0, hty0] at c4; rw [hby0, hby1] at c5; rw [hby1, hty1] at c6; omega
 
@@ -810,20 +655,20 @@ public theorem bq_cad2d_check_quadtree_cover_wp (Γ : Env)
   dsimp [bq_cad2d_check_quadtree_cover]
   rintro ⟨poolPtr, nPoolBv, barPtr, nBarBv, hdrPtr, leavesPtr, ⟨⟩⟩ m Q X
     ⟨pool, barriers, hdr, leaves, rfl, rfl, hNlEq, hArrP, hArrB, hHdr, hArrL, hQ⟩
-  have hLenP := bv64_ofNat_toNat_cw (n := pool.length) (by have := hArrP.1; omega)
-  have hLenB := bv64_ofNat_toNat_cw (n := barriers.length) (by have := hArrB.1; omega)
+  have hLenP := bv_ofNat_toNat_lt (n := pool.length) (by have := hArrP.1; omega)
+  have hLenB := bv_ofNat_toNat_lt (n := barriers.length) (by have := hArrB.1; omega)
   have hMaxP : (4096 : BitVec 64).toNat = cad2dMaxPool := rfl
   have hMaxB : (256 : BitVec 64).toNat = cad2dMaxBarriers := rfl
   have hMaxS : (16 : BitVec 64).toNat = cad2dMaxShift := rfl
   have hMaxL : (256 : BitVec 64).toNat = cad2dMaxLeaves := rfl
   have hNegIv : (-(1073741824 : BitVec 64)).toInt = -cad2dMaxIv := by decide
   have hPosIv : (1073741824 : BitVec 64).toInt = cad2dMaxIv := by decide
-  have hTx0I := bv64_ofInt_toInt_cw hHdr.1.1
-  have hTx1I := bv64_ofInt_toInt_cw hHdr.1.2.1
-  have hTy0I := bv64_ofInt_toInt_cw hHdr.1.2.2.1
-  have hTy1I := bv64_ofInt_toInt_cw hHdr.1.2.2.2.1
-  have hShN := bv64_ofNat_toNat_cw hHdr.2.1
-  have hNlN := bv64_ofNat_toNat_cw hHdr.2.2.1
+  have hTx0I := bv64_ofInt_toInt_c2 hHdr.1.1
+  have hTx1I := bv64_ofInt_toInt_c2 hHdr.1.2.1
+  have hTy0I := bv64_ofInt_toInt_c2 hHdr.1.2.2.1
+  have hTy1I := bv64_ofInt_toInt_c2 hHdr.1.2.2.2.1
+  have hShN := bv_ofNat_toNat_lt hHdr.2.1
+  have hNlN := bv_ofNat_toNat_lt hHdr.2.2.1
   unfold Func.wp bq_cad2d_check_quadtree_cover_body
   sym =>
     fsteps_nogrp
@@ -832,17 +677,17 @@ public theorem bq_cad2d_check_quadtree_cover_wp (Γ : Env)
         have h0 : pool.length = 0 := by
           have hn := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 pool.length = 0)
           rwa [hLenP] at hn
-        exact fail6_iff_cw fun hOk => by have := hOk.1; omega
+        exact fail6_iff_prof fun hOk => by have := hOk.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cw fun hOk => by have := hOk.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.1; omega
     · ftactic => exact Or.inr rfl
     · ftactic =>
         have h0 : barriers.length = 0 := by
           have hn := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 barriers.length = 0)
           rwa [hLenB] at hn
-        exact fail6_iff_cw fun hOk => by have := hOk.2.2.1; omega
+        exact fail6_iff_prof fun hOk => by have := hOk.2.2.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cw fun hOk => by have := hOk.2.2.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.1; omega
     ftactic =>
       have hPpos : 1 ≤ pool.length := Classical.byContradiction fun h0 =>
         (by assumption : BitVec.ofNat 64 pool.length ≠ 0)
@@ -853,64 +698,64 @@ public theorem bq_cad2d_check_quadtree_cover_wp (Γ : Env)
           (BitVec.eq_of_toNat_eq (by rw [hLenB]; change barriers.length = 0; omega))
       have hBle : barriers.length ≤ cad2dMaxBarriers := by omega
       sym =>
-        ftactic => apply wp_load64_cw hHdr.1.2.2.2.2.1
+        ftactic => apply wp_load64_bz hHdr.1.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_cw hHdr.1.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hHdr.1.2.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_cw hHdr.1.2.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hHdr.1.2.2.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_cw hHdr.1.2.2.2.2.2.2.2
+        ftactic => apply wp_load64_bz hHdr.1.2.2.2.2.2.2.2
         fsteps_nogrp
-        ftactic => apply wp_load64_cw hHdr.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hHdr.2.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_cw hHdr.2.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hHdr.2.2.2.2.2.2.1
         fsteps_nogrp
         · ftactic => exact Or.inr rfl
-        · ftactic => exact fail6_iff_cw fun hOk => by have := hOk.2.2.2.2.1; omega
+        · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h0 : hdr.nLeaves = 0 := by
               have hn := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 hdr.nLeaves = 0)
               rwa [hNlN] at hn
-            exact fail6_iff_cw fun hOk => by have := hOk.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
-        · ftactic => exact fail6_iff_cw fun hOk => by have := hOk.2.2.2.2.2.2.1; omega
+        · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
               (BitVec.ofInt 64 hdr.target.xLo).slt (-(1073741824 : BitVec 64)) = true)
             rw [hTx0I, hNegIv] at h
-            exact fail6_iff_cw fun hOk => by have := hOk.2.2.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
-            have h := bv64_sle_true_cw (a := BitVec.ofInt 64 hdr.target.xHi)
+            have h := bv64_sle_true_c2 (a := BitVec.ofInt 64 hdr.target.xHi)
               (b := BitVec.ofInt 64 hdr.target.xLo) (by assumption)
             rw [hTx0I, hTx1I] at h
-            exact fail6_iff_cw fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
               (1073741824 : BitVec 64).slt (BitVec.ofInt 64 hdr.target.xHi) = true)
             rw [hTx1I, hPosIv] at h
-            exact fail6_iff_cw fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
               (BitVec.ofInt 64 hdr.target.yLo).slt (-(1073741824 : BitVec 64)) = true)
             rw [hTy0I, hNegIv] at h
-            exact fail6_iff_cw fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
-            have h := bv64_sle_true_cw (a := BitVec.ofInt 64 hdr.target.yHi)
+            have h := bv64_sle_true_c2 (a := BitVec.ofInt 64 hdr.target.yHi)
               (b := BitVec.ofInt 64 hdr.target.yLo) (by assumption)
             rw [hTy0I, hTy1I] at h
-            exact fail6_iff_cw fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
               (1073741824 : BitVec 64).slt (BitVec.ofInt 64 hdr.target.yHi) = true)
             rw [hTy1I, hPosIv] at h
-            exact fail6_iff_cw fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.1; omega
         ftactic =>
           have hShLe : hdr.scaleShift ≤ cad2dMaxShift := by omega
           have hLpos : 1 ≤ leaves.length := Classical.byContradiction fun h0 =>
@@ -920,17 +765,17 @@ public theorem bq_cad2d_check_quadtree_cover_wp (Γ : Env)
           have hTB : -cad2dMaxIv ≤ hdr.target.xLo ∧ hdr.target.xLo < hdr.target.xHi ∧
               hdr.target.xHi ≤ cad2dMaxIv ∧ -cad2dMaxIv ≤ hdr.target.yLo ∧
               hdr.target.yLo < hdr.target.yHi ∧ hdr.target.yHi ≤ cad2dMaxIv := by
-            have h1 := bv64_slt_false_cw (a := BitVec.ofInt 64 hdr.target.xLo)
+            have h1 := slt_false_toInt (a := BitVec.ofInt 64 hdr.target.xLo)
               (b := -(1073741824 : BitVec 64)) (by assumption)
-            have h2 := bv64_sle_false_cw (a := BitVec.ofInt 64 hdr.target.xHi)
+            have h2 := bv64_sle_false_c2 (a := BitVec.ofInt 64 hdr.target.xHi)
               (b := BitVec.ofInt 64 hdr.target.xLo) (by assumption)
-            have h3 := bv64_slt_false_cw (a := (1073741824 : BitVec 64))
+            have h3 := slt_false_toInt (a := (1073741824 : BitVec 64))
               (b := BitVec.ofInt 64 hdr.target.xHi) (by assumption)
-            have h4 := bv64_slt_false_cw (a := BitVec.ofInt 64 hdr.target.yLo)
+            have h4 := slt_false_toInt (a := BitVec.ofInt 64 hdr.target.yLo)
               (b := -(1073741824 : BitVec 64)) (by assumption)
-            have h5 := bv64_sle_false_cw (a := BitVec.ofInt 64 hdr.target.yHi)
+            have h5 := bv64_sle_false_c2 (a := BitVec.ofInt 64 hdr.target.yHi)
               (b := BitVec.ofInt 64 hdr.target.yLo) (by assumption)
-            have h6 := bv64_slt_false_cw (a := (1073741824 : BitVec 64))
+            have h6 := slt_false_toInt (a := (1073741824 : BitVec 64))
               (b := BitVec.ofInt 64 hdr.target.yHi) (by assumption)
             rw [hTx0I, hNegIv] at h1; rw [hTx0I, hTx1I] at h2; rw [hTx1I, hPosIv] at h3
             rw [hTy0I, hNegIv] at h4; rw [hTy0I, hTy1I] at h5; rw [hTy1I, hPosIv] at h6; omega
@@ -942,7 +787,7 @@ public theorem bq_cad2d_check_quadtree_cover_wp (Γ : Env)
             fsteps_nogrp
             · ftactic => exact Or.inr rfl
             · ftactic =>
-                exact fail6_iff_cw fun hOk =>
+                exact fail6_iff_prof fun hOk =>
                   (by assumption : rd ≠ 1#64)
                     (hiffd.mpr hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1)
             ftactic =>
@@ -977,18 +822,18 @@ public theorem bq_cad2d_check_quadtree_cover_wp (Γ : Env)
                       let lf := leaves[i.toNat]'hiLt
                       have hL : Cad2DQuadLeafAt (leavesPtr + i * (64 : BitVec 64)) lf m :=
                         leafArr_at_bv_cw hArrL i hiLt
-                      have hlx0 := bv64_ofInt_toInt_cw hL.1.1
-                      have hlx1 := bv64_ofInt_toInt_cw hL.1.2.1
-                      have hly0 := bv64_ofInt_toInt_cw hL.1.2.2.1
-                      have hly1 := bv64_ofInt_toInt_cw hL.1.2.2.2.1
+                      have hlx0 := bv64_ofInt_toInt_c2 hL.1.1
+                      have hlx1 := bv64_ofInt_toInt_c2 hL.1.2.1
+                      have hly0 := bv64_ofInt_toInt_c2 hL.1.2.2.1
+                      have hly1 := bv64_ofInt_toInt_c2 hL.1.2.2.2.1
                       sym =>
-                        ftactic => apply wp_load64_cw hL.1.2.2.2.2.1
+                        ftactic => apply wp_load64_bz hL.1.2.2.2.2.1
                         fsteps_nogrp
-                        ftactic => apply wp_load64_cw hL.1.2.2.2.2.2.1
+                        ftactic => apply wp_load64_bz hL.1.2.2.2.2.2.1
                         fsteps_nogrp
-                        ftactic => apply wp_load64_cw hL.1.2.2.2.2.2.2.1
+                        ftactic => apply wp_load64_bz hL.1.2.2.2.2.2.2.1
                         fsteps_nogrp
-                        ftactic => apply wp_load64_cw hL.1.2.2.2.2.2.2.2
+                        ftactic => apply wp_load64_bz hL.1.2.2.2.2.2.2.2
                         fsteps_nogrp
                         · ftactic => exact Or.inr rfl
                         · ftactic =>
@@ -996,15 +841,15 @@ public theorem bq_cad2d_check_quadtree_cover_wp (Γ : Env)
                               (BitVec.ofInt 64 lf.box.xLo).slt
                                 (BitVec.ofInt 64 hdr.target.xLo) = true)
                             rw [hlx0, hTx0I] at h
-                            exact fail6_iff_cw fun hOk => by
+                            exact fail6_iff_prof fun hOk => by
                               have h1 : hdr.target.xLo ≤ lf.box.xLo :=
                                 (hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 i.toNat hiLt).1; omega
                         · ftactic => exact Or.inr rfl
                         · ftactic =>
-                            have h := bv64_sle_true_cw (a := BitVec.ofInt 64 lf.box.xHi)
+                            have h := bv64_sle_true_c2 (a := BitVec.ofInt 64 lf.box.xHi)
                               (b := BitVec.ofInt 64 lf.box.xLo) (by assumption)
                             rw [hlx0, hlx1] at h
-                            exact fail6_iff_cw fun hOk => by
+                            exact fail6_iff_prof fun hOk => by
                               have h1 : lf.box.xLo < lf.box.xHi :=
                                 (hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 i.toNat hiLt).2.1; omega
                         · ftactic => exact Or.inr rfl
@@ -1013,7 +858,7 @@ public theorem bq_cad2d_check_quadtree_cover_wp (Γ : Env)
                               (BitVec.ofInt 64 hdr.target.xHi).slt
                                 (BitVec.ofInt 64 lf.box.xHi) = true)
                             rw [hlx1, hTx1I] at h
-                            exact fail6_iff_cw fun hOk => by
+                            exact fail6_iff_prof fun hOk => by
                               have h1 : lf.box.xHi ≤ hdr.target.xHi :=
                                 (hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 i.toNat hiLt).2.2.1; omega
                         · ftactic => exact Or.inr rfl
@@ -1022,15 +867,15 @@ public theorem bq_cad2d_check_quadtree_cover_wp (Γ : Env)
                               (BitVec.ofInt 64 lf.box.yLo).slt
                                 (BitVec.ofInt 64 hdr.target.yLo) = true)
                             rw [hly0, hTy0I] at h
-                            exact fail6_iff_cw fun hOk => by
+                            exact fail6_iff_prof fun hOk => by
                               have h1 : hdr.target.yLo ≤ lf.box.yLo :=
                                 (hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 i.toNat hiLt).2.2.2.1; omega
                         · ftactic => exact Or.inr rfl
                         · ftactic =>
-                            have h := bv64_sle_true_cw (a := BitVec.ofInt 64 lf.box.yHi)
+                            have h := bv64_sle_true_c2 (a := BitVec.ofInt 64 lf.box.yHi)
                               (b := BitVec.ofInt 64 lf.box.yLo) (by assumption)
                             rw [hly0, hly1] at h
-                            exact fail6_iff_cw fun hOk => by
+                            exact fail6_iff_prof fun hOk => by
                               have h1 : lf.box.yLo < lf.box.yHi :=
                                 (hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 i.toNat hiLt).2.2.2.2.1; omega
                         · ftactic => exact Or.inr rfl
@@ -1039,7 +884,7 @@ public theorem bq_cad2d_check_quadtree_cover_wp (Γ : Env)
                               (BitVec.ofInt 64 hdr.target.yHi).slt
                                 (BitVec.ofInt 64 lf.box.yHi) = true)
                             rw [hly1, hTy1I] at h
-                            exact fail6_iff_cw fun hOk => by
+                            exact fail6_iff_prof fun hOk => by
                               have h1 : lf.box.yHi ≤ hdr.target.yHi :=
                                 (hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 i.toNat hiLt).2.2.2.2.2.1
                               omega
@@ -1062,7 +907,7 @@ public theorem bq_cad2d_check_quadtree_cover_wp (Γ : Env)
                               rw [← hRemN, ← hLAreaN]
                               simp only [BitVec.toNat_sub, BitVec.toNat_mul, Nat.add_mod_mod]
                               assumption
-                            exact fail6_iff_cw fun hOk => by
+                            exact fail6_iff_prof fun hOk => by
                               have hSumLe := leavesAreaSum_take_le_cw leaves (i.toNat + 1)
                               rw [leavesAreaSum_take_succ_cw leaves i.toNat hiLt,
                                 ← hAreaEq, hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hSumLe
@@ -1094,7 +939,7 @@ public theorem bq_cad2d_check_quadtree_cover_wp (Γ : Env)
                             rw [BitVec.toNat_add, hLAreaN, Nat.mod_eq_of_lt (by omega),
                               hAreaEq, leavesAreaSum_take_succ_cw leaves i.toNat hiLt]
                           sym =>
-                            ftactic => apply wp_load64_cw hL.2.2.2.2.2.2.2.1
+                            ftactic => apply wp_load64_bz hL.2.2.2.2.2.2.2.1
                             fsteps_nogrp
                             ftactic =>
                               apply wp_join_group (ts := [])
@@ -1105,11 +950,11 @@ public theorem bq_cad2d_check_quadtree_cover_wp (Γ : Env)
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
-                                      have hi1 := bv64_add1_toNat_cw (x := i)
+                                      have hi1 := bv64_add1_toNat_c2 (x := i)
                                         (by unfold cad2dMaxLeaves at hLle; omega)
                                       rw [hi1]; omega
                                   · ftactic =>
-                                      have hi1 := bv64_add1_toNat_cw (x := i)
+                                      have hi1 := bv64_add1_toNat_c2 (x := i)
                                         (by unfold cad2dMaxLeaves at hLle; omega)
                                       refine ⟨rfl, by rw [hi1]; omega,
                                         by rw [hi1]; exact hAreaNextN,
@@ -1125,7 +970,7 @@ public theorem bq_cad2d_check_quadtree_cover_wp (Γ : Env)
                                   fsteps_nogrp
                                   · ftactic =>
                                       have hSt1 : lf.status = cad2dLeafValid :=
-                                        (bv64_ofNat_eq_iff_cw hL.2.2.2.1 (by decide)).mp
+                                        (bv64_eq_const_iff_mc hL.2.2.2.1 (by decide)).mp
                                           (by assumption)
                                       apply wp_call_of_spec; apply hBoxInv
                                       dsimp only [vals, Arg.val, bqCad2dCheckBoxSignInvSpec]
@@ -1136,7 +981,7 @@ public theorem bq_cad2d_check_quadtree_cover_wp (Γ : Env)
                                         fsteps_nogrp
                                         · ftactic => exact Or.inr rfl
                                         · ftactic =>
-                                            exact fail6_iff_cw fun hOk => by
+                                            exact fail6_iff_prof fun hOk => by
                                               rcases (hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
                                                   i.toNat hiLt).2.2.2.2.2.2 with
                                                   ⟨_, hSI⟩ | ⟨hInv, _⟩
@@ -1168,7 +1013,7 @@ public theorem bq_cad2d_check_quadtree_cover_wp (Γ : Env)
                                               fsteps_nogrp
                                               · ftactic => exact Or.inr rfl
                                               · ftactic =>
-                                                  exact fail6_iff_cw fun hOk => by
+                                                  exact fail6_iff_prof fun hOk => by
                                                     rcases (hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
                                                         i.toNat hiLt).2.2.2.2.2.2 with
                                                         ⟨h1, _⟩ | hInvPay
@@ -1186,30 +1031,30 @@ public theorem bq_cad2d_check_quadtree_cover_wp (Γ : Env)
                                           fsteps_nogrp
                                           · ftactic =>
                                               have h0 : lf.status = cad2dLeafInvalid :=
-                                                (bv64_ofNat_eq_iff_cw hL.2.2.2.1 (by decide)).mp
+                                                (bv64_eq_const_iff_mc hL.2.2.2.1 (by decide)).mp
                                                   (by assumption)
                                               exact ⟨rfl, Or.inl h0⟩
                                           · ftactic =>
                                               have h2 : lf.status = cad2dLeafAllInvalid :=
-                                                (bv64_ofNat_eq_iff_cw hL.2.2.2.1 (by decide)).mp
+                                                (bv64_eq_const_iff_mc hL.2.2.2.1 (by decide)).mp
                                                   (by assumption)
                                               exact ⟨rfl, Or.inr h2⟩
                                           · ftactic => exact Or.inr rfl
                                           · ftactic =>
                                               have hNe1 : lf.status ≠ cad2dLeafValid := fun h1 =>
                                                 (by assumption : BitVec.ofNat 64 lf.status ≠ 1)
-                                                  ((bv64_ofNat_eq_iff_cw hL.2.2.2.1
+                                                  ((bv64_eq_const_iff_mc hL.2.2.2.1
                                                     (by decide)).mpr h1)
                                               have hNe0 : lf.status ≠ cad2dLeafInvalid := fun h0 =>
                                                 (by assumption : BitVec.ofNat 64 lf.status ≠ 0)
-                                                  ((bv64_ofNat_eq_iff_cw hL.2.2.2.1
+                                                  ((bv64_eq_const_iff_mc hL.2.2.2.1
                                                     (by decide)).mpr h0)
                                               have hNe2 : lf.status ≠ cad2dLeafAllInvalid :=
                                                 fun h2 =>
                                                   (by assumption : BitVec.ofNat 64 lf.status ≠ 2)
-                                                    ((bv64_ofNat_eq_iff_cw hL.2.2.2.1
+                                                    ((bv64_eq_const_iff_mc hL.2.2.2.1
                                                       (by decide)).mpr h2)
-                                              exact fail6_iff_cw fun hOk => by
+                                              exact fail6_iff_prof fun hOk => by
                                                 rcases (hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
                                                     i.toNat hiLt).2.2.2.2.2.2 with
                                                     ⟨h1, _⟩ | ⟨h0 | h2, _⟩
@@ -1220,7 +1065,7 @@ public theorem bq_cad2d_check_quadtree_cover_wp (Γ : Env)
                   · ftactic =>
                       have hiEq : i.toNat = leaves.length := by omega
                       rw [hiEq, List.take_length] at hAreaEq
-                      exact fail6_iff_cw fun hOk => by
+                      exact fail6_iff_prof fun hOk => by
                         apply (by assumption : areaAcc ≠ _)
                         apply BitVec.eq_of_toNat_eq
                         rw [hAreaEq, hTotN]; exact hOk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
@@ -1251,30 +1096,30 @@ public theorem bq_cad2d_check_all_wp (Γ : Env)
   dsimp [bq_cad2d_check_all]
   rintro ⟨certPtr, poolPtr, barPtr, spansPtr, leavesPtr, ⟨⟩⟩ m Q X
     ⟨cert, pool, barriers, spans, leaves, hNpEq, hNbEq, hCert, hArrP, hArrB, hSpCond, hLfCond, hQ⟩
-  have hShN := bv64_ofNat_toNat_cw hCert.2.2.1
-  have hMdN := bv64_ofNat_toNat_cw hCert.2.2.2.1
+  have hShN := bv_ofNat_toNat_lt hCert.2.2.1
+  have hMdN := bv_ofNat_toNat_lt hCert.2.2.2.1
   have hMaxS : (16 : BitVec 64).toNat = cad2dMaxShift := rfl
   have hMaxM : (3 : BitVec 64).toNat = cad2dModeAll := rfl
   unfold Func.wp bq_cad2d_check_all_body
   sym =>
-    ftactic => apply wp_load64_cw hCert.2.2.2.2.1
+    ftactic => apply wp_load64_bz hCert.2.2.2.2.1
     fsteps_nogrp
-    ftactic => apply wp_load64_cw hCert.2.2.2.2.2.1
+    ftactic => apply wp_load64_bz hCert.2.2.2.2.2.1
     fsteps_nogrp
-    ftactic => apply wp_load64_cw hCert.2.2.2.2.2.2.1
+    ftactic => apply wp_load64_bz hCert.2.2.2.2.2.2.1
     fsteps_nogrp
-    ftactic => apply wp_load64_cw hCert.2.2.2.2.2.2.2.1
+    ftactic => apply wp_load64_bz hCert.2.2.2.2.2.2.2.1
     fsteps_nogrp
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cw fun hOk => by have := hOk.2.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.2.1; omega
     · ftactic => exact Or.inr rfl
     · ftactic =>
         have h0 : cert.modeFlags = 0 := by
           have hn := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 cert.modeFlags = 0)
           rwa [hMdN] at hn
-        exact fail6_iff_cw fun hOk => by have := hOk.2.2.2.1; omega
+        exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cw fun hOk => by have := hOk.2.2.2.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.1; omega
     ftactic =>
       have hShLe : cert.scaleShift ≤ cad2dMaxShift := by omega
       have hMdPos : 1 ≤ cert.modeFlags := Classical.byContradiction fun h0 =>
@@ -1289,7 +1134,7 @@ public theorem bq_cad2d_check_all_wp (Γ : Env)
         fsteps_nogrp
         · ftactic => exact Or.inr rfl
         · ftactic =>
-            exact fail6_iff_cw fun hOk =>
+            exact fail6_iff_prof fun hOk =>
               (by assumption : r1 ≠ 1#64) (hiff1.mpr hOk.2.2.2.2.2.1)
         ftactic =>
           have hBarOk : Cad2DBarriersOk pool barriers := hiff1.mp (by assumption)
@@ -1324,16 +1169,16 @@ public theorem bq_cad2d_check_all_wp (Γ : Env)
                   fsteps_nogrp
                   · ftactic =>
                       have hMd3 : cert.modeFlags = cad2dModeAll :=
-                        (bv64_ofNat_eq_iff_cw hCert.2.2.2.1 (by decide)).mp (by assumption)
+                        (bv64_eq_const_iff_mc hCert.2.2.2.1 (by decide)).mp (by assumption)
                       have hFibH := hCert.2.2.2.2.2.2.2.2.1
                       have hQuadH := hCert.2.2.2.2.2.2.2.2.2
-                      have hFxI := bv64_ofInt_toInt_cw hFibH.1
-                      have hFy0I := bv64_ofInt_toInt_cw hFibH.2.1
-                      have hFy1I := bv64_ofInt_toInt_cw hFibH.2.2.1
-                      have hTx0I := bv64_ofInt_toInt_cw hQuadH.1.1
-                      have hTx1I := bv64_ofInt_toInt_cw hQuadH.1.2.1
-                      have hTy0I := bv64_ofInt_toInt_cw hQuadH.1.2.2.1
-                      have hTy1I := bv64_ofInt_toInt_cw hQuadH.1.2.2.2.1
+                      have hFxI := bv64_ofInt_toInt_c2 hFibH.1
+                      have hFy0I := bv64_ofInt_toInt_c2 hFibH.2.1
+                      have hFy1I := bv64_ofInt_toInt_c2 hFibH.2.2.1
+                      have hTx0I := bv64_ofInt_toInt_c2 hQuadH.1.1
+                      have hTx1I := bv64_ofInt_toInt_c2 hQuadH.1.2.1
+                      have hTy0I := bv64_ofInt_toInt_c2 hQuadH.1.2.2.1
+                      have hTy1I := bv64_ofInt_toInt_c2 hQuadH.1.2.2.2.1
                       have hLdFx : loadVal m i64 (certPtr + 32#64) =
                           some (BitVec.ofInt 64 cert.fiberHdr.xSample) :=
                         hFibH.2.2.2.2.2.2.2.2.1
@@ -1371,19 +1216,19 @@ public theorem bq_cad2d_check_all_wp (Γ : Env)
                           rw [BitVec.add_assoc]; rfl
                         rwa [ha] at h
                       sym =>
-                        ftactic => apply wp_load64_cw hLdFx
+                        ftactic => apply wp_load64_bz hLdFx
                         fsteps_nogrp
-                        ftactic => apply wp_load64_cw hLdFy0
+                        ftactic => apply wp_load64_bz hLdFy0
                         fsteps_nogrp
-                        ftactic => apply wp_load64_cw hLdFy1
+                        ftactic => apply wp_load64_bz hLdFy1
                         fsteps_nogrp
-                        ftactic => apply wp_load64_cw hLdTx0
+                        ftactic => apply wp_load64_bz hLdTx0
                         fsteps_nogrp
-                        ftactic => apply wp_load64_cw hLdTx1
+                        ftactic => apply wp_load64_bz hLdTx1
                         fsteps_nogrp
-                        ftactic => apply wp_load64_cw hLdTy0
+                        ftactic => apply wp_load64_bz hLdTy0
                         fsteps_nogrp
-                        ftactic => apply wp_load64_cw hLdTy1
+                        ftactic => apply wp_load64_bz hLdTy1
                         fsteps_nogrp
                         · ftactic => exact Or.inr rfl
                         · ftactic =>
@@ -1391,7 +1236,7 @@ public theorem bq_cad2d_check_all_wp (Γ : Env)
                               (BitVec.ofInt 64 cert.fiberHdr.xSample).slt
                                 (BitVec.ofInt 64 cert.quadHdr.target.xLo) = true)
                             rw [hFxI, hTx0I] at h
-                            exact fail6_iff_cw fun hOk => by
+                            exact fail6_iff_prof fun hOk => by
                               have := (hOk.2.2.2.2.2.2.2.2 hMd3).1; omega
                         · ftactic => exact Or.inr rfl
                         · ftactic =>
@@ -1399,42 +1244,42 @@ public theorem bq_cad2d_check_all_wp (Γ : Env)
                               (BitVec.ofInt 64 cert.quadHdr.target.xHi).slt
                                 (BitVec.ofInt 64 cert.fiberHdr.xSample) = true)
                             rw [hFxI, hTx1I] at h
-                            exact fail6_iff_cw fun hOk => by
+                            exact fail6_iff_prof fun hOk => by
                               have := (hOk.2.2.2.2.2.2.2.2 hMd3).2.1; omega
                         · ftactic => exact Or.inr rfl
                         · ftactic =>
                             have hNe : cert.fiberHdr.yDomLo ≠ cert.quadHdr.target.yLo :=
                               fun hEq =>
                                 (by assumption : BitVec.ofInt 64 _ ≠ BitVec.ofInt 64 _)
-                                  ((bv64_ofInt_eq_iff_cw hFibH.2.1 hQuadH.1.2.2.1).mpr hEq)
-                            exact fail6_iff_cw fun hOk =>
+                                  ((bv64_ofInt_eq_iff_ce hFibH.2.1 hQuadH.1.2.2.1).mpr hEq)
+                            exact fail6_iff_prof fun hOk =>
                               hNe (hOk.2.2.2.2.2.2.2.2 hMd3).2.2.1
                         · ftactic => exact Or.inr rfl
                         · ftactic =>
                             have hNe : cert.fiberHdr.yDomHi ≠ cert.quadHdr.target.yHi :=
                               fun hEq =>
                                 (by assumption : BitVec.ofInt 64 _ ≠ BitVec.ofInt 64 _)
-                                  ((bv64_ofInt_eq_iff_cw hFibH.2.2.1 hQuadH.1.2.2.2.1).mpr hEq)
-                            exact fail6_iff_cw fun hOk =>
+                                  ((bv64_ofInt_eq_iff_ce hFibH.2.2.1 hQuadH.1.2.2.2.1).mpr hEq)
+                            exact fail6_iff_prof fun hOk =>
                               hNe (hOk.2.2.2.2.2.2.2.2 hMd3).2.2.2
                         · ftactic =>
-                            have h1 := bv64_slt_false_cw
+                            have h1 := slt_false_toInt
                               (a := BitVec.ofInt 64 cert.fiberHdr.xSample)
                               (b := BitVec.ofInt 64 cert.quadHdr.target.xLo) (by assumption)
-                            have h2 := bv64_slt_false_cw
+                            have h2 := slt_false_toInt
                               (a := BitVec.ofInt 64 cert.quadHdr.target.xHi)
                               (b := BitVec.ofInt 64 cert.fiberHdr.xSample) (by assumption)
                             rw [hFxI, hTx0I] at h1; rw [hFxI, hTx1I] at h2
                             have h3 : cert.fiberHdr.yDomLo = cert.quadHdr.target.yLo :=
-                              (bv64_ofInt_eq_iff_cw hFibH.2.1 hQuadH.1.2.2.1).mp (by assumption)
+                              (bv64_ofInt_eq_iff_ce hFibH.2.1 hQuadH.1.2.2.1).mp (by assumption)
                             have h4 : cert.fiberHdr.yDomHi = cert.quadHdr.target.yHi :=
-                              (bv64_ofInt_eq_iff_cw hFibH.2.2.1 hQuadH.1.2.2.2.1).mp
+                              (bv64_ofInt_eq_iff_ce hFibH.2.2.1 hQuadH.1.2.2.2.1).mp
                                 (by assumption)
                             exact ⟨rfl, fun _ => ⟨h1, h2, h3, h4⟩⟩
                   · ftactic =>
                       have hNe3 : cert.modeFlags ≠ cad2dModeAll := fun h3 =>
                         (by assumption : BitVec.ofNat 64 cert.modeFlags ≠ 3)
-                          ((bv64_ofNat_eq_iff_cw hCert.2.2.2.1 (by decide)).mpr h3)
+                          ((bv64_eq_const_iff_mc hCert.2.2.2.1 (by decide)).mpr h3)
                       exact ⟨rfl, fun h3 => absurd h3 hNe3⟩
             · intro J2 hJ2
               sym =>
@@ -1454,18 +1299,18 @@ public theorem bq_cad2d_check_all_wp (Γ : Env)
                         rw [BitVec.add_assoc]; rfl
                       rwa [hAdd] at h
                     sym =>
-                      ftactic => apply wp_load64_cw hLoadQSh
+                      ftactic => apply wp_load64_bz hLoadQSh
                       fsteps_nogrp
                       · ftactic => exact Or.inr rfl
                       · ftactic =>
                           have hNe : cert.quadHdr.scaleShift ≠ cert.scaleShift := fun hEq =>
                             (by assumption : BitVec.ofNat 64 _ ≠ BitVec.ofNat 64 _)
-                              ((bv64_ofNat_eq_iff_cw hQuadH.2.1 hCert.2.2.1).mpr hEq)
-                          exact fail6_iff_cw fun hOk =>
+                              ((bv64_eq_const_iff_mc hQuadH.2.1 hCert.2.2.1).mpr hEq)
+                          exact fail6_iff_prof fun hOk =>
                             hNe (hOk.2.2.2.2.2.2.2.1 hBit1).1
                       ftactic =>
                         have hQShEq : cert.quadHdr.scaleShift = cert.scaleShift :=
-                          (bv64_ofNat_eq_iff_cw hQuadH.2.1 hCert.2.2.1).mp (by assumption)
+                          (bv64_eq_const_iff_mc hQuadH.2.1 hCert.2.2.1).mp (by assumption)
                         apply wp_call_of_spec; apply hQuad
                         dsimp only [vals, Arg.val, bqCad2dCheckQuadtreeCoverSpec]
                         refine ⟨pool, barriers, cert.quadHdr, leaves,
@@ -1476,7 +1321,7 @@ public theorem bq_cad2d_check_all_wp (Γ : Env)
                           fsteps_nogrp
                           · ftactic => exact Or.inr rfl
                           · ftactic =>
-                              exact fail6_iff_cw fun hOk =>
+                              exact fail6_iff_prof fun hOk =>
                                 (by assumption : r3 ≠ 1#64)
                                   (hiff3.mpr (hOk.2.2.2.2.2.2.2.1 hBit1).2)
                           · ftactic =>
@@ -1504,18 +1349,18 @@ public theorem bq_cad2d_check_all_wp (Γ : Env)
                       rw [BitVec.add_assoc]; rfl
                     rwa [hAdd] at h
                   sym =>
-                    ftactic => apply wp_load64_cw hLoadFSh
+                    ftactic => apply wp_load64_bz hLoadFSh
                     fsteps_nogrp
                     · ftactic => exact Or.inr rfl
                     · ftactic =>
                         have hNe : cert.fiberHdr.scaleShift ≠ cert.scaleShift := fun hEq =>
                           (by assumption : BitVec.ofNat 64 _ ≠ BitVec.ofNat 64 _)
-                            ((bv64_ofNat_eq_iff_cw hFibH.2.2.2.1 hCert.2.2.1).mpr hEq)
-                        exact fail6_iff_cw fun hOk =>
+                            ((bv64_eq_const_iff_mc hFibH.2.2.2.1 hCert.2.2.1).mpr hEq)
+                        exact fail6_iff_prof fun hOk =>
                           hNe (hOk.2.2.2.2.2.2.1 hBit0).1
                     ftactic =>
                       have hFShEq : cert.fiberHdr.scaleShift = cert.scaleShift :=
-                        (bv64_ofNat_eq_iff_cw hFibH.2.2.2.1 hCert.2.2.1).mp (by assumption)
+                        (bv64_eq_const_iff_mc hFibH.2.2.2.1 hCert.2.2.1).mp (by assumption)
                       apply wp_call_of_spec; apply hFib
                       dsimp only [vals, Arg.val, bqCad2dCheckFiberLiftSpec]
                       refine ⟨pool, barriers, cert.fiberHdr, spans,
@@ -1526,7 +1371,7 @@ public theorem bq_cad2d_check_all_wp (Γ : Env)
                         fsteps_nogrp
                         · ftactic => exact Or.inr rfl
                         · ftactic =>
-                            exact fail6_iff_cw fun hOk =>
+                            exact fail6_iff_prof fun hOk =>
                               (by assumption : r2 ≠ 1#64)
                                 (hiff2.mpr (hOk.2.2.2.2.2.2.1 hBit0).2)
                         · ftactic =>

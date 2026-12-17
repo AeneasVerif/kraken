@@ -55,6 +55,9 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (at_exists_min_pos)
+open LeanQbe.T.Examples.BRep.Proofs.Set3MathKit (at_closure_mono at_interior_idemp at_interior_mono
+  at_interior_subset at_not_closure_iff at_subset_closure mem_iff_interior_off_boundary)
 
 /-! ## 1. Pure Point-Set Topology & `RegOp` Off-Boundary Characterization (`<= std3`) -/
 
@@ -80,63 +83,16 @@ public theorem boolOpCode_ofNat {n : Nat} (hn : n ≤ 2) : boolOpCode (boolOpOfN
 public theorem boolOpOfNat_code (op : BoolOp) : boolOpOfNat (boolOpCode op) = op := by
   cases op <;> rfl
 
-private theorem interior_subset_ms {S : Set3} {p : Pt3} (h : Interior S p) : S p := by
-  obtain ⟨r, hr, hsub⟩ := h
-  exact hsub p (cReal_ball_self hr)
-
-private theorem subset_closure_ms {S : Set3} {p : Pt3} (h : S p) : Closure S p :=
-  fun _ hr => ⟨p, cReal_ball_self hr, h⟩
-
-private theorem interior_mono_ms {S T : Set3} (hsub : ∀ p, S p → T p) {p : Pt3}
-    (h : Interior S p) : Interior T p := by
-  obtain ⟨r, hr, hball⟩ := h
-  exact ⟨r, hr, fun q hq => hsub q (hball q hq)⟩
-
-private theorem closure_mono_ms {S T : Set3} (hsub : ∀ p, S p → T p) {p : Pt3}
-    (h : Closure S p) : Closure T p := by
-  intro r hr
-  obtain ⟨q, hq, hSq⟩ := h r hr
-  exact ⟨q, hq, hsub q hSq⟩
-
-private theorem exists_min_pos_ms {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    ∃ r : CReal, (0 : CReal) < r ∧ r ≤ a ∧ r ≤ b := by
-  rcases CReal.le_total a b with h | h
-  · exact ⟨a, ha, CReal.le_refl a, h⟩
-  · exact ⟨b, hb, h, CReal.le_refl b⟩
-
-private theorem not_closure_iff_ms {K : Set3} {p : Pt3} :
-    ¬ Closure K p ↔ ∃ r : CReal, (0 : CReal) < r ∧ ∀ q : Pt3, Ball p r q → ¬ K q := by
-  constructor
-  · intro hnc
-    apply Classical.byContradiction
-    intro hno
-    apply hnc
-    intro r hr
-    apply Classical.byContradiction
-    intro hnone
-    apply hno
-    exact ⟨r, hr, fun q hq hKq => hnone ⟨q, hq, hKq⟩⟩
-  · rintro ⟨r, hr, hout⟩ hc
-    obtain ⟨q, hq, hKq⟩ := hc r hr
-    exact hout q hq hKq
-
-private theorem interior_open_ms {U : Set3} {p : Pt3} (h : Interior U p) :
-    Interior (Interior U) p := by
-  obtain ⟨r, hr, hball⟩ := h
-  refine ⟨r, hr, fun q hq => ?_⟩
-  obtain ⟨δ, hδ, hsub⟩ := cReal_ball_sub_ball hr hq
-  exact ⟨δ, hδ, fun z hz => hball z (hsub z hz)⟩
-
 /-- Every regularized set `Regularize U = Closure (Interior U)` is regular closed. -/
 public theorem isRegularClosed_regularize (U : Set3) : IsRegularClosed (Regularize U) := by
   intro p
   constructor
   · intro hp
-    exact closure_mono_ms (fun q hq =>
-      interior_mono_ms (fun z hz => subset_closure_ms hz) (interior_open_ms hq)) hp
+    exact at_closure_mono (fun q hq =>
+      at_interior_mono (fun z hz => at_subset_closure hz) (at_interior_idemp hq)) hp
   · intro hp
     exact isClosed3_closure (Interior U) p
-      (closure_mono_ms (fun q hq => interior_subset_ms hq) hp)
+      (at_closure_mono (fun q hq => at_interior_subset hq) hp)
 
 /-- Every regularized CSG Boolean `RegOp op S_A S_B` is unconditionally regular closed. -/
 public theorem isRegularClosed_regOp (op : BoolOp) (S_A S_B : Set3) :
@@ -146,8 +102,8 @@ public theorem isRegularClosed_regOp (op : BoolOp) (S_A S_B : Set3) :
 /-- The topological boundary `Boundary S` of any set `S : Set3` is closed. -/
 public theorem isClosed3_boundary (S : Set3) : IsClosed3 (Boundary S) := by
   intro p hcl
-  exact ⟨isClosed3_closure S p (closure_mono_ms (fun _ h => h.1) hcl),
-    isClosed3_closure (fun q => ¬ S q) p (closure_mono_ms (fun _ h => h.2) hcl)⟩
+  exact ⟨isClosed3_closure S p (at_closure_mono (fun _ h => h.1) hcl),
+    isClosed3_closure (fun q => ¬ S q) p (at_closure_mono (fun _ h => h.2) hcl)⟩
 
 /-- The topological boundary of any closed set has empty interior. -/
 public theorem emptyInterior3_boundary_of_isClosed3 {S : Set3} (hS : IsClosed3 S) :
@@ -168,9 +124,9 @@ public theorem emptyInterior3_union_closed {K1 K2 : Set3}
     apply hK1e p
     refine ⟨r, hr, fun q hq => Classical.byContradiction fun hn => hall ⟨q, hq, hn⟩⟩
   obtain ⟨q, hq, hnK1q⟩ := hex
-  obtain ⟨δ1, hδ1, hout1⟩ := not_closure_iff_ms.mp (fun hcl => hnK1q (hK1c q hcl))
+  obtain ⟨δ1, hδ1, hout1⟩ := at_not_closure_iff.mp (fun hcl => hnK1q (hK1c q hcl))
   obtain ⟨δ2, hδ2, hsub2⟩ := cReal_ball_sub_ball hr hq
-  obtain ⟨δ, hδ, hle1, hle2⟩ := exists_min_pos_ms hδ1 hδ2
+  obtain ⟨δ, hδ, hle1, hle2⟩ := at_exists_min_pos hδ1 hδ2
   apply hK2e q
   refine ⟨δ, hδ, fun w hw => ?_⟩
   have h12 := hball w (hsub2 w (cReal_ball_mono hδ.1 hle2 hw))
@@ -180,21 +136,12 @@ public theorem emptyInterior3_union_closed {K1 K2 : Set3}
 /-- `IsClosed3` is preserved under `SetEq3`. -/
 public theorem isClosed3_of_setEq3 {S T : Set3} (hEq : SetEq3 S T) (hS : IsClosed3 S) :
     IsClosed3 T :=
-  fun p hp => (hEq p).mp (hS p (closure_mono_ms (fun q hq => (hEq q).mpr hq) hp))
+  fun p hp => (hEq p).mp (hS p (at_closure_mono (fun q hq => (hEq q).mpr hq) hp))
 
 /-- `EmptyInterior3` is preserved under `SetEq3`. -/
 public theorem emptyInterior3_of_setEq3 {S T : Set3} (hEq : SetEq3 S T) (hS : EmptyInterior3 S) :
     EmptyInterior3 T :=
-  fun p hp => hS p (interior_mono_ms (fun q hq => (hEq q).mpr hq) hp)
-
-private theorem mem_iff_interior_off_boundary {S : Set3} {p : Pt3} (hnb : ¬ Boundary S p) :
-    S p ↔ Interior S p := by
-  constructor
-  · intro hSp
-    have hncl : ¬ Closure (fun q => ¬ S q) p := fun h => hnb ⟨subset_closure_ms hSp, h⟩
-    obtain ⟨r, hr, hball⟩ := not_closure_iff_ms.mp hncl
-    exact ⟨r, hr, fun q hq => Classical.byContradiction (hball q hq)⟩
-  · exact interior_subset_ms
+  fun p hp => hS p (at_interior_mono (fun q hq => (hEq q).mpr hq) hp)
 
 /-- Off the union `Boundary S_A ∪ Boundary S_B`, `RegOp op S_A S_B` coincides pointwise with the
 exact Boolean operation on `(S_A p, S_B p)`. -/
@@ -212,35 +159,35 @@ public theorem regOp_off_boundary_iff {S_A S_B : Set3}
   | union =>
     constructor
     · intro hp
-      exact isClosed3_union hAc hBc p (closure_mono_ms (fun _ h => interior_subset_ms h) hp)
+      exact isClosed3_union hAc hBc p (at_closure_mono (fun _ h => at_interior_subset h) hp)
     · rintro (hAp | hBp)
-      · exact subset_closure_ms (interior_mono_ms (fun _ h => Or.inl h)
+      · exact at_subset_closure (at_interior_mono (fun _ h => Or.inl h)
           ((mem_iff_interior_off_boundary hnA).mp hAp))
-      · exact subset_closure_ms (interior_mono_ms (fun _ h => Or.inr h)
+      · exact at_subset_closure (at_interior_mono (fun _ h => Or.inr h)
           ((mem_iff_interior_off_boundary hnB).mp hBp))
   | inter =>
     constructor
     · intro hp
-      exact ⟨hAc p (closure_mono_ms (fun _ h => (interior_subset_ms h).1) hp),
-        hBc p (closure_mono_ms (fun _ h => (interior_subset_ms h).2) hp)⟩
+      exact ⟨hAc p (at_closure_mono (fun _ h => (at_interior_subset h).1) hp),
+        hBc p (at_closure_mono (fun _ h => (at_interior_subset h).2) hp)⟩
     · rintro ⟨hAp, hBp⟩
       obtain ⟨r1, hr1, hb1⟩ := (mem_iff_interior_off_boundary hnA).mp hAp
       obtain ⟨r2, hr2, hb2⟩ := (mem_iff_interior_off_boundary hnB).mp hBp
-      obtain ⟨r, hr, hl1, hl2⟩ := exists_min_pos_ms hr1 hr2
-      exact subset_closure_ms ⟨r, hr, fun q hq =>
+      obtain ⟨r, hr, hl1, hl2⟩ := at_exists_min_pos hr1 hr2
+      exact at_subset_closure ⟨r, hr, fun q hq =>
         ⟨hb1 q (cReal_ball_mono hr.1 hl1 hq), hb2 q (cReal_ball_mono hr.1 hl2 hq)⟩⟩
   | diff =>
     constructor
     · intro hp
-      refine ⟨hAc p (closure_mono_ms (fun _ h => (interior_subset_ms h).1) hp), fun hBp => ?_⟩
+      refine ⟨hAc p (at_closure_mono (fun _ h => (at_interior_subset h).1) hp), fun hBp => ?_⟩
       obtain ⟨r, hr, hbB⟩ := (mem_iff_interior_off_boundary hnB).mp hBp
       obtain ⟨q, hq, hInt⟩ := hp r hr
-      exact (interior_subset_ms hInt).2 (hbB q hq)
+      exact (at_interior_subset hInt).2 (hbB q hq)
     · rintro ⟨hAp, hnBp⟩
       obtain ⟨r1, hr1, hb1⟩ := (mem_iff_interior_off_boundary hnA).mp hAp
-      obtain ⟨r2, hr2, hb2⟩ := not_closure_iff_ms.mp (fun hcl => hnBp (hBc p hcl))
-      obtain ⟨r, hr, hl1, hl2⟩ := exists_min_pos_ms hr1 hr2
-      exact subset_closure_ms ⟨r, hr, fun q hq =>
+      obtain ⟨r2, hr2, hb2⟩ := at_not_closure_iff.mp (fun hcl => hnBp (hBc p hcl))
+      obtain ⟨r, hr, hl1, hl2⟩ := at_exists_min_pos hr1 hr2
+      exact at_subset_closure ⟨r, hr, fun q hq =>
         ⟨hb1 q (cReal_ball_mono hr.1 hl1 hq), hb2 q (cReal_ball_mono hr.1 hl2 hq)⟩⟩
 
 /-- Connect a verified `regOpBitBool` parity witness directly to pointwise `RegOp` agreement off

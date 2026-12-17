@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Flint.Spec.CaFull
 public import LeanQbe.T.Examples.Flint.Proofs.CaMath
 public import LeanQbe.T.Examples.Flint.Proofs.CaHeap
 public import LeanQbe.T.Examples.Flint.Proofs.CaFieldCore
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -51,18 +52,7 @@ open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.CaDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
 public section
-
 
 /-! ## Shared `Arb`/`Acb` Slot, Region, & `CaCtxSubPtrs` Helpers -/
 
@@ -285,7 +275,6 @@ theorem evalZPolyC_drop_last (P : FmpzPoly) (hne : P ≠ []) :
   simp only [evalZPolyC]
   rw [show (0, 0) = CComplex.zero from rfl, CComplex.cMul_zero, CComplex.cAdd_zero]
 
-
 theorem fmpzPolyReads_mono_mem' {st : PoolState} {m1 m2 : Mem 64} {p : BitVec 64}
     {P : FmpzPoly} (hsub : memSub m1 m2) (h : FmpzPolyReads st m1 p P) :
     FmpzPolyReads st m2 p P := by
@@ -293,7 +282,6 @@ theorem fmpzPolyReads_mono_mem' {st : PoolState} {m1 m2 : Mem 64} {p : BitVec 64
   exact ⟨cPtr, hs, alloc, h1, h2, h3, h4, h5,
     loadVal_of_memSub hsub h6, loadVal_of_memSub hsub h7, loadVal_of_memSub hsub h8,
     fun i hi => loadVal_of_memSub hsub (h9 i hi)⟩
-
 
 theorem acbSlot_ne_acbReads_eval {st : PoolState} {p q : BitVec 64} {v : AcbVal}
     {P : Mem 64 → Prop} {m : Mem 64}
@@ -325,7 +313,6 @@ theorem acbSlot_ne_acbReads_eval {st : PoolState} {p q : BitVec 64} {v : AcbVal}
   exact (eq_empty_iff_forall_not_mem.mp hd p)
     (by rw [inter_eq, mem_inter_iff]; exact ⟨hmemA, hmemB⟩)
 
-
 theorem array64_loadVal_idx : ∀ (ws : List (BitVec 64)) (p : BitVec 64)
     (F : Mem 64 → Prop) (m : Mem 64), (array64 p ws ⋆ F) m →
     ∀ (i : Nat) (hi : i < ws.length), loadVal m i64 (p + BitVec.ofNat 64 (8 * i)) = some (ws[i]'hi)
@@ -341,7 +328,6 @@ theorem array64_loadVal_idx : ∀ (ws : List (BitVec 64)) (p : BitVec 64)
       rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
     simpa [haddr] using hrec
 
-
 theorem fmpzPolyAt_to_fmpzPolyReads {st : PoolState} {p : BitVec 64} {P : FmpzPoly}
     {m : Mem 64} (hm : FmpzPolyAt st p P m) : FmpzPolyReads st m p P := by
   obtain ⟨hNorm, cPtr, hs, tail, hLen, hAllocLt, hDen, hMem⟩ := hm
@@ -354,7 +340,6 @@ theorem fmpzPolyAt_to_fmpzPolyReads {st : PoolState} {p : BitVec 64} {P : FmpzPo
        cell64 (p + 16#64) (BitVec.ofNat 64 (hs.length + tail.length)))) m := fperm% hMem
   have hget := array64_loadVal_idx (hs ++ tail) cPtr _ m harr i (by simp; omega)
   simpa [List.getElem_append_left hi] using hget
-
 
 /-! ## 28. `ca_field_eval_ext_acb_wp` (Fn 28) -/
 
@@ -782,8 +767,6 @@ private theorem ca_field_eval_ext_store_tmp {Γ : Env} {L : CaCtxLayout}
   rw [hEp]
   exact hContK _ _ hExt' hCQ' hLN' List.length_set (fperm% hm2C)
 
-
-
 private theorem ca_field_eval_ext_split_argB {L : CaCtxLayout} {ctx argB res : BitVec 64}
     {st : PoolState} {ar : ArenaState} {cs : CaCtxState} {FA R : Mem 64 → Prop} {m1 : Mem 64}
     (har : ar.Wf) (hk1 : 160 ≤ ar.cap - ar.top)
@@ -1082,8 +1065,6 @@ private theorem ca_field_eval_ext_exit_pre {L : CaCtxLayout} {ctx argB res extId
     sep_iff.mpr ⟨ma, mb, rfl, hd, ha, ⟨hEncB, hb⟩⟩
   refine ⟨fun hEq => ?_, hPre⟩
   rw [← hEq] at hPre; exact acbSlot_ne_acbReads_eval hPre rfl
-
-
 
 theorem ca_field_eval_ext_acb_wp (Γ : Env)
     (hAlloc : Γ.Has "ca_field_arena_alloc" caFieldArenaAllocSpec)

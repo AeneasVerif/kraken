@@ -30,6 +30,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.10b WP Proofs — Modular Composition & Proof-Carrying RUR Verifier (`Fns 7–13`)
@@ -66,20 +67,9 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Query.Src.RurCheck
 open LeanQbe.T.Examples.BRep.Query.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (wp_call_spec wp_ld)
 
 /-! ## 1. Array Monotonicity & Index-Focus Helpers (`VarPow`, `Term`, `Poly`, `Ineq`, `Coords`) -/
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_call_spec {Γ : Env} {fn : Sym} {as bs rs : List Ty}
-    {S : Spec as bs} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs}
-    (h : Γ.Has fn S) (hs : S (vals args) m (fun r m' => wp Γ Q X (k r) m') X) :
-    wp Γ Q X (.call fn args k) m :=
-  wp_call_of_spec args k (h _ _ _ _ hs)
 
 private theorem rur_varPowArrayAt_split {p : BitVec 64} :
     ∀ (es : List RurVarPowModel) (i : Nat) (hi : i < es.length),

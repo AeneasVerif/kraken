@@ -55,6 +55,11 @@ open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Proofs
 open LeanQbe.T.Examples.BRep.Query.Ref
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (ball_coord_diff_ab rat_le_two_pow_of_nonneg
+  rs_twoPowInv_nonneg rs_twoPowInv_pos rs_twoPowInv_succ sq_lt_sq_bounds_loc twoPowInv_mul_pow_loc
+  twoPowInv_zero_eq)
+open LeanQbe.T.Examples.BRep.Query.Proofs (cRealSum_add cRealSum_comm cRealSum_congr cRealSum_scale
+  cRealSum_zero polyMapRangeAux_getD)
 
 /-! ## 1. Slice Evaluators, Bivariate Homomorphisms, Transpose, & CAD Projection -/
 
@@ -162,39 +167,6 @@ public theorem evalBivZPolyReal_mul (P Q : BivZPoly) (u v : CReal) :
       exact evalParamPoly_scale a Q u v
     rw [hsc]; grind
 
-private theorem cRealSum_congr_loc {f g : Nat → CReal} {n : Nat}
-    (h : ∀ k, k < n → f k = g k) : cRealSum f n = cRealSum g n := by
-  induction n with
-  | zero => rfl
-  | succ m ih =>
-    simp only [cRealSum]
-    rw [ih (fun k hk => h k (by omega)), h m (Nat.lt_succ_self m)]
-
-private theorem cRealSum_zero_loc (n : Nat) :
-    cRealSum (fun _ => (0 : CReal)) n = (0 : CReal) := by
-  induction n with
-  | zero => rfl
-  | succ m ih => simp [cRealSum, ih, CReal.add_zero]
-
-private theorem cRealSum_add_loc (f g : Nat → CReal) (n : Nat) :
-    cRealSum (fun k => f k + g k) n = cRealSum f n + cRealSum g n := by
-  induction n with
-  | zero => simp [cRealSum, CReal.add_zero]
-  | succ m ih => simp only [cRealSum, ih]; grind
-
-private theorem cRealSum_scale_loc (c : CReal) (f : Nat → CReal) (n : Nat) :
-    cRealSum (fun k => c * f k) n = c * cRealSum f n := by
-  induction n with
-  | zero => simp [cRealSum, CReal.mul_zero]
-  | succ m ih => simp only [cRealSum, ih]; grind
-
-private theorem cRealSum_comm_loc (f : Nat → Nat → CReal) (m n : Nat) :
-    cRealSum (fun i => cRealSum (fun j => f i j) n) m =
-      cRealSum (fun j => cRealSum (fun i => f i j) m) n := by
-  induction m with
-  | zero => simp [cRealSum, cRealSum_zero_loc]
-  | succ k ih => simp only [cRealSum, ih, ← cRealSum_add_loc]
-
 private theorem cRealSum_shift_loc (m : Nat) (f : Nat → CReal) :
     cRealSum f (m + 1) = f 0 + cRealSum (fun k => f (k + 1)) m := by
   induction m with
@@ -218,15 +190,15 @@ private theorem evalZPolyReal_eq_cRealSum_ge (a : FmpzPoly) {N : Nat} (hN : a.le
     | nil =>
       simp only [Query.Ref.evalZPolyReal, List.getD_nil, cRealPow, CReal.one_mul,
         Rat.intCast_zero, CReal.ofRat_zero, CReal.zero_add]
-      exact Eq.trans (cRealSum_zero_loc m).symm
-        (cRealSum_congr_loc fun _ _ => (CReal.mul_zero _).symm)
+      exact Eq.trans (cRealSum_zero m).symm
+        (cRealSum_congr fun _ _ => (CReal.mul_zero _).symm)
     | cons c cs =>
       simp only [List.length_cons] at hN
       simp only [Query.Ref.evalZPolyReal, List.getD_cons_zero, List.getD_cons_succ, cRealPow,
         CReal.one_mul]
-      rw [ih cs (by omega), ← cRealSum_scale_loc]
+      rw [ih cs (by omega), ← cRealSum_scale]
       congr 1
-      apply cRealSum_congr_loc
+      apply cRealSum_congr
       intro k _
       grind
 
@@ -241,8 +213,8 @@ private theorem evalBivZPolyReal_eq_cRealSum_loc (P : BivZPoly) (u v : CReal) :
     rw [cRealSum_shift_loc]
     simp only [cRealPow, CReal.one_mul, List.getD_cons_zero, List.getD_cons_succ]
     congr 1
-    rw [← cRealSum_scale_loc]
-    apply cRealSum_congr_loc
+    rw [← cRealSum_scale]
+    apply cRealSum_congr
     intro k _
     grind
 
@@ -278,18 +250,6 @@ private theorem polyMapRangeAux_len_loc {α : Type} (f : Nat → α) (s n : Nat)
   | zero => rfl
   | succ k ih => simp [polyMapRangeAux, ih]
 
-private theorem polyMapRangeAux_getD_loc {α : Type} (f : Nat → α) (s n idx : Nat) (d : α)
-    (h : idx < n) : (polyMapRangeAux f s n).getD idx d = f (s + idx) := by
-  induction n generalizing s idx with
-  | zero => omega
-  | succ k ih =>
-    cases idx with
-    | zero => simp [polyMapRangeAux]
-    | succ j =>
-      simp only [polyMapRangeAux, List.getD_cons_succ]
-      rw [ih (s + 1) j (by omega)]
-      congr 1; omega
-
 /-- **Exact Bivariate Transpose Symmetry**: `evalBivZPolyReal (bivTranspose P) v u = P(u, v)`. -/
 public theorem evalBivZPolyReal_transpose (P : BivZPoly) (u v : CReal) :
     evalBivZPolyReal (bivTranspose P) v u = evalBivZPolyReal P u v := by
@@ -305,15 +265,15 @@ public theorem evalBivZPolyReal_transpose (P : BivZPoly) (u v : CReal) :
         cRealPow u k * (cRealPow v i *
           CReal.ofRat (((P.getD i zPolyZero).getD k 0 : Int) : Rat))) P.length)
       (bivMaxULen P) := by
-    apply cRealSum_congr_loc
+    apply cRealSum_congr
     intro k hk
     have hget : (bivTranspose P).getD k zPolyZero = bivExtractUCoeff k P := by
       unfold bivTranspose polyMapRange
-      simpa using polyMapRangeAux_getD_loc (fun j => bivExtractUCoeff j P)
+      simpa using polyMapRangeAux_getD (fun j => bivExtractUCoeff j P)
         0 (bivMaxULen P) k zPolyZero hk
     rw [hget, evalZPolyReal_eq_cRealSum_ge (bivExtractUCoeff k P)
-      (by rw [bivExtractUCoeff_length]; exact Nat.le_refl _) v, ← cRealSum_scale_loc]
-    apply cRealSum_congr_loc
+      (by rw [bivExtractUCoeff_length]; exact Nat.le_refl _) v, ← cRealSum_scale]
+    apply cRealSum_congr
     intro i _
     rw [bivExtractUCoeff_getD]
   have hrhs : cRealSum (fun i =>
@@ -322,14 +282,14 @@ public theorem evalBivZPolyReal_transpose (P : BivZPoly) (u v : CReal) :
         cRealPow u k * (cRealPow v i *
           CReal.ofRat (((P.getD i zPolyZero).getD k 0 : Int) : Rat))) (bivMaxULen P))
       P.length := by
-    apply cRealSum_congr_loc
+    apply cRealSum_congr
     intro i _
     rw [evalZPolyReal_eq_cRealSum_ge (P.getD i zPolyZero) (bivMaxULen_ge_getD P i) u,
-      ← cRealSum_scale_loc]
-    apply cRealSum_congr_loc
+      ← cRealSum_scale]
+    apply cRealSum_congr
     intro k _
     grind
-  rw [hlhs, hrhs, cRealSum_comm_loc]
+  rw [hlhs, hrhs, cRealSum_comm]
 
 /-- **Vertical 1D Slice Homomorphism**: fixing `u = u0` reduces `evalBivZPolyReal P u0 v`
 to univariate evaluation `evalSlicePoly (slicePolyU P u0) v`. -/
@@ -423,56 +383,6 @@ public theorem biv_no_double_root_of_discU_ne_zero
   exact no_double_root_of_paramDisc_ne_zero P hP hDisc v hPv hDv
 
 /-! ## 2. Real-Slice Lipschitz Continuity, Constructive IVT, & 2D Rectangular Sign Invariance -/
-
-private theorem twoPowInv_pos_2d (n : Nat) : (0 : Rat) < twoPowInv n := by
-  unfold twoPowInv; rw [Rat.div_def, Rat.one_mul]
-  exact Rat.inv_pos.mpr (Rat.pow_pos (by decide))
-
-private theorem twoPowInv_nonneg_2d (n : Nat) : (0 : Rat) ≤ twoPowInv n :=
-  Rat.le_of_lt (twoPowInv_pos_2d n)
-
-private theorem twoPowInv_zero_2d : twoPowInv 0 = 1 := by
-  unfold twoPowInv; rw [Rat.pow_zero, Rat.div_def, Rat.mul_inv_cancel 1 (by decide)]
-
-private theorem twoPowInv_succ_2d (n : Nat) : twoPowInv (n + 1) = twoPowInv n / 2 := by
-  unfold twoPowInv; rw [Rat.pow_succ, Rat.div_def, Rat.div_def, Rat.div_def, Rat.inv_mul_rev]
-  grind
-
-private theorem twoPowInv_mul_pow_2d (k n : Nat) :
-    (2 : Rat) ^ k * twoPowInv (n + k) = twoPowInv n := by
-  induction k with
-  | zero => simp
-  | succ j ih =>
-    rw [show n + (j + 1) = (n + j) + 1 by omega, twoPowInv_succ_2d, Rat.pow_succ, Rat.div_def]
-    have h2 : (2 : Rat) * (2 : Rat)⁻¹ = 1 := Rat.mul_inv_cancel 2 (by decide)
-    calc
-      (2 : Rat) ^ j * 2 * (twoPowInv (n + j) * 2⁻¹)
-        = (2 : Rat) ^ j * twoPowInv (n + j) * (2 * 2⁻¹) := by grind
-      _ = twoPowInv n := by rw [ih, h2, Rat.mul_one]
-
-private theorem rat_le_two_pow_2d (r : Rat) (hr : 0 ≤ r) : ∃ s : Nat, r ≤ (2 : Rat) ^ s := by
-  have nat_lt : ∀ n : Nat, n < 2 ^ n := by
-    intro n; induction n with
-    | zero => decide
-    | succ k ih => have := @Nat.one_le_two_pow k; rw [Nat.pow_succ]; omega
-  refine ⟨r.num.natAbs + 1, ?_⟩
-  have h1 : r ≤ (r.num.natAbs : Rat) := by
-    have hnum : r.num ≤ (r.num.natAbs : Int) := by omega
-    have hden : (1 : Rat) ≤ (r.den : Rat) := Rat.natCast_le_natCast.mpr r.den_pos
-    have hmul : r * (r.den : Rat) = (r.num : Rat) := by
-      have hne : (r.den : Rat) ≠ 0 := Rat.ne_of_gt (Rat.natCast_pos.mpr r.den_pos)
-      conv => lhs; arg 1; rw [← Rat.mkRat_self r, Rat.mkRat_eq_div]
-      exact Rat.div_mul_cancel hne
-    have hle1 : r ≤ r * (r.den : Rat) := by
-      have := Rat.mul_le_mul_of_nonneg_left hden hr; rwa [Rat.mul_one] at this
-    have hle2 : (r.num : Rat) ≤ (r.num.natAbs : Rat) := by
-      rw [← Rat.intCast_natCast]; exact Rat.intCast_le_intCast.mpr hnum
-    grind
-  have h2 : (r.num.natAbs : Rat) ≤ (2 : Rat) ^ (r.num.natAbs + 1) := by
-    have hlt := nat_lt (r.num.natAbs + 1)
-    have hle := Rat.natCast_le_natCast.mpr (show r.num.natAbs ≤ 2 ^ (r.num.natAbs + 1) by omega)
-    rwa [Rat.natCast_pow] at hle
-  exact Rat.le_trans h1 h2
 
 private theorem creal_exists_abs_bound (x : CReal) :
     ∃ B : Rat, (0 : Rat) ≤ B ∧ CReal.ofRat (-B) ≤ x ∧ x ≤ CReal.ofRat B := by
@@ -599,10 +509,10 @@ private noncomputable def bisectRealIter (p : List CReal) (a b : Rat) : Nat → 
 private theorem bisectRealIter_width (p : List CReal) (a b : Rat) (n : Nat) :
     (bisectRealIter p a b n).2 - (bisectRealIter p a b n).1 = (b - a) * twoPowInv n := by
   induction n with
-  | zero => simp [bisectRealIter, twoPowInv_zero_2d]
+  | zero => simp [bisectRealIter, twoPowInv_zero_eq]
   | succ k ih =>
     simp only [bisectRealIter, bisectRealStep]
-    split <;> rw [twoPowInv_succ_2d]
+    split <;> rw [rs_twoPowInv_succ]
     · have : (bisectRealIter p a b k).2 -
           ((bisectRealIter p a b k).1 + (bisectRealIter p a b k).2) / 2 =
           ((bisectRealIter p a b k).2 - (bisectRealIter p a b k).1) / 2 := by grind
@@ -635,7 +545,7 @@ private theorem bisectRealIter_nested (p : List CReal) {a b : Rat} (hab : a ≤ 
   | refl => exact ⟨Rat.le_refl, Rat.le_refl⟩
   | @step k _ ih =>
     have hw : 0 ≤ (bisectRealIter p a b k).2 - (bisectRealIter p a b k).1 := by
-      rw [bisectRealIter_width]; exact Rat.mul_nonneg (by grind) (twoPowInv_nonneg_2d k)
+      rw [bisectRealIter_width]; exact Rat.mul_nonneg (by grind) (rs_twoPowInv_nonneg k)
     simp only [bisectRealIter, bisectRealStep]
     split
     · exact ⟨by grind, ih.2⟩
@@ -646,7 +556,7 @@ private theorem evalSlicePoly_ivt_rat (p : List CReal) {a b : Rat} (hab : a < b)
     (hb : (0 : CReal) ≤ evalSlicePoly p (CReal.ofRat b)) :
     ∃ r : CReal, CReal.ofRat a ≤ r ∧ r ≤ CReal.ofRat b ∧ evalSlicePoly p r = (0 : CReal) := by
   have hab_le : a ≤ b := Rat.le_of_lt hab
-  obtain ⟨s, hs⟩ := rat_le_two_pow_2d (b - a) (by grind)
+  obtain ⟨s, hs⟩ := rat_le_two_pow_of_nonneg (b - a) (by grind)
   have rat_abs_le_iff_2d : ∀ {x y : Rat}, x.abs ≤ y ↔ -y ≤ x ∧ x ≤ y := by
     intro x y; unfold Rat.abs; split <;> grind
   let seq : RegSeq := {
@@ -662,12 +572,12 @@ private theorem evalSlicePoly_ivt_rat (p : List CReal) {a b : Rat} (hab : a < b)
             (b - a) * twoPowInv (i + s) := by
           have hw := bisectRealIter_width p a b (i + s); grind
         have hbd : (b - a) * twoPowInv (i + s) ≤ twoPowInv i := by
-          have h1 := Rat.mul_le_mul_of_nonneg_right hs (twoPowInv_nonneg_2d (i + s))
-          rwa [twoPowInv_mul_pow_2d] at h1
+          have h1 := Rat.mul_le_mul_of_nonneg_right hs (rs_twoPowInv_nonneg (i + s))
+          rwa [twoPowInv_mul_pow_loc] at h1
         have habs : ((bisectRealIter p a b (i + s)).1 - (bisectRealIter p a b (j + s)).1).abs =
             (bisectRealIter p a b (j + s)).1 - (bisectRealIter p a b (i + s)).1 := by
           rw [Rat.abs_sub_comm, Rat.abs_of_nonneg (by grind)]
-        have hj0 := twoPowInv_nonneg_2d j
+        have hj0 := rs_twoPowInv_nonneg j
         rw [habs]; grind
       cases Nat.le_total m n with
       | inl h => exact hpair m n h
@@ -685,7 +595,7 @@ private theorem evalSlicePoly_ivt_rat (p : List CReal) {a b : Rat} (hab : a < b)
       apply CReal.inBall_of_approx seq bk
       intro n
       dsimp only [bk, seq]
-      have hnn := twoPowInv_nonneg_2d n
+      have hnn := rs_twoPowInv_nonneg n
       cases Nat.le_total k (n + s) with
       | inl hle =>
         have hnest := bisectRealIter_nested p hab_le hle
@@ -698,8 +608,8 @@ private theorem evalSlicePoly_ivt_rat (p : List CReal) {a b : Rat} (hab : a < b)
         have hinvn := bisectRealIter_inv p hab_le ha hb (n + s)
         have hw := bisectRealIter_width p a b (n + s)
         have hbd : (b - a) * twoPowInv (n + s) ≤ twoPowInv n := by
-          have := Rat.mul_le_mul_of_nonneg_right hs (twoPowInv_nonneg_2d (n + s))
-          rwa [twoPowInv_mul_pow_2d] at this
+          have := Rat.mul_le_mul_of_nonneg_right hs (rs_twoPowInv_nonneg (n + s))
+          rwa [twoPowInv_mul_pow_loc] at this
         rw [rat_abs_le_iff_2d]; grind
     have hlo_eq : bk.mid - bk.rad = lo := by dsimp [bk]; grind
     have hhi_eq : bk.mid + bk.rad = hi := by dsimp [bk]; grind
@@ -729,7 +639,7 @@ private theorem evalSlicePoly_ivt_rat (p : List CReal) {a b : Rat} (hab : a < b)
     have hinv := bisectRealIter_inv p hab_le ha hb n
     have hloM := hM_in iv.1 hnest.1 (Rat.le_trans hinv.1 hnest.2)
     let δ := (b - a) * twoPowInv n
-    have hδ : 0 ≤ δ := Rat.mul_nonneg (by grind) (twoPowInv_nonneg_2d n)
+    have hδ : 0 ≤ δ := Rat.mul_nonneg (by grind) (rs_twoPowInv_nonneg n)
     have hd : CReal.ofRat (-δ) ≤ r - CReal.ofRat iv.1 ∧ r - CReal.ofRat iv.1 ≤ CReal.ofRat δ := by
       have h1 : 0 ≤ r - CReal.ofRat iv.1 := CReal.sub_nonneg_iff.mpr (hlo_le n)
       have h2 : r - CReal.ofRat iv.1 ≤ CReal.ofRat iv.2 - CReal.ofRat iv.1 := by
@@ -749,7 +659,7 @@ private theorem evalSlicePoly_ivt_rat (p : List CReal) {a b : Rat} (hab : a < b)
     have hinv := bisectRealIter_inv p hab_le ha hb n
     have hhiM := hM_in iv.2 (Rat.le_trans hnest.1 hinv.1) hnest.2
     let δ := (b - a) * twoPowInv n
-    have hδ : 0 ≤ δ := Rat.mul_nonneg (by grind) (twoPowInv_nonneg_2d n)
+    have hδ : 0 ≤ δ := Rat.mul_nonneg (by grind) (rs_twoPowInv_nonneg n)
     have hd : CReal.ofRat (-δ) ≤ CReal.ofRat iv.2 - r ∧ CReal.ofRat iv.2 - r ≤ CReal.ofRat δ := by
       have h1 : 0 ≤ CReal.ofRat iv.2 - r := CReal.sub_nonneg_iff.mpr (hle_hi n)
       have h2 : CReal.ofRat iv.2 - r ≤ CReal.ofRat iv.2 - CReal.ofRat iv.1 := by
@@ -851,7 +761,7 @@ public theorem evalSlicePoly_ivt (p : List CReal) {a b : CReal} (hab : a < b)
   obtain ⟨r, hqa_r, hr_qb, hroot⟩ := evalSlicePoly_ivt_rat p hqa_lt_qb hqa_neg hqb_pos
   exact ⟨r, CReal.le_trans hqa_lo.1 hqa_r, CReal.le_trans hr_qb hqb_hi.1, hroot⟩
 
-private theorem evalSlicePoly_neg (p : List CReal) (x : CReal) :
+public theorem evalSlicePoly_neg (p : List CReal) (x : CReal) :
     evalSlicePoly (p.map (- ·)) x = -evalSlicePoly p x := by
   induction p with
   | nil => simp [evalSlicePoly, CReal.neg_zero]
@@ -1122,35 +1032,6 @@ def pocket2DInvalidCell : ValidMap2DCell :=
 
 end
 
-private theorem sq_lt_sq_bounds_2d {x r : CReal} (hr : (0 : CReal) < r) (h : x * x < r * r) :
-    -r < x ∧ x < r := by
-  constructor
-  · apply Classical.byContradiction; intro hle
-    have hge : r ≤ -x := by grind
-    have hsq : r * r ≤ (-x) * (-x) :=
-      CReal.le_trans (CReal.mul_le_mul_of_nonneg_left hge hr.1)
-        (CReal.mul_le_mul_of_nonneg_right hge (CReal.le_trans hr.1 hge))
-    grind
-  · apply Classical.byContradiction; intro hle
-    have hge : r ≤ x := by grind
-    have hsq : r * r ≤ x * x :=
-      CReal.le_trans (CReal.mul_le_mul_of_nonneg_left hge hr.1)
-        (CReal.mul_le_mul_of_nonneg_right hge (CReal.le_trans hr.1 hge))
-    grind
-
-private theorem ball_coord_diff_2d {p q : Pt3} {r : CReal}
-    (hr : (0 : CReal) < r) (hq : Ball p r q) :
-    (-r < p.1 - q.1 ∧ p.1 - q.1 < r) ∧
-    (-r < p.2.1 - q.2.1 ∧ p.2.1 - q.2.1 < r) ∧
-    (-r < p.2.2 - q.2.2 ∧ p.2.2 - q.2.2 < r) := by
-  unfold Ball distSq at hq
-  have hx := CReal.sq_nonneg (p.1 - q.1)
-  have hy := CReal.sq_nonneg (p.2.1 - q.2.1)
-  have hz := CReal.sq_nonneg (p.2.2 - q.2.2)
-  exact ⟨sq_lt_sq_bounds_2d hr (by grind),
-         sq_lt_sq_bounds_2d hr (by grind),
-         sq_lt_sq_bounds_2d hr (by grind)⟩
-
 /-- Exact algebraic 2D validity domain of `pocket2DParamProg`:
 valid iff `0 < v ∧ v < u ∧ u + v < 20`. -/
 public theorem pocket2D_validDomain_iff (u v : CReal) :
@@ -1187,7 +1068,7 @@ public theorem pocket2D_validDomain_iff (u v : CReal) :
     obtain ⟨δ, hδ, hsub⟩ := cReal_ball_sub_ball hr_pos hq
     intro rad hrad
     refine ⟨q, cReal_ball_self hrad, δ, hδ, fun w hw => Or.inl ?_⟩
-    rcases ball_coord_diff_2d hr_pos (hsub w hw) with ⟨⟨_, _⟩, ⟨_, _⟩, ⟨_, _⟩⟩
+    rcases ball_coord_diff_ab hr_pos (hsub w hw) with ⟨⟨_, _⟩, ⟨_, _⟩, ⟨_, _⟩⟩
     dsimp only [BoxSet3Real]
     have h2vh : vh + vh = v := by
       dsimp only [vh]; rw [CReal.div_eq_mul_inv]

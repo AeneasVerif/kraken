@@ -15,6 +15,7 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2 WP Proofs — Cond2/Cond3 Sheet & Face Bijection Maps + Full `CertCheckV2` `SegCert`
@@ -36,63 +37,14 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.Examples.BRep.Src.CertCheckV2
 open LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv32_eq_nat bv32_zext64_toNat_m bv64_add_mul32
+  bv64_op2_of_le2 bv64_pos_of_ne bv_add1_toNat eq0_of_le1 eq1_of_le1 filter_take_succ_len
+  loadVal_array8_i32 wp_load32_m zext32_eq_toNat zext32_le)
 
 /-! ## Private BitVec, Load & Filter-Length Helpers -/
 
-private theorem bv32_zext64_toNat_m (n : Nat) (hn : n < 2 ^ 32) :
-    (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = n := by
-  rw [BitVec.zeroExtend, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (Nat.lt_trans hn (by decide))]
-
-private theorem zext32_le {x k : Nat} (hx : x < 2 ^ 32)
-    (h : (BitVec.zeroExtend 64 (BitVec.ofNat 32 x)).toNat ≤ k) : x ≤ k := by
-  rwa [bv32_zext64_toNat_m x hx] at h
-
-private theorem bv32_eq_nat {x y : Nat} (hx : x < 2 ^ 32) (hy : y < 2 ^ 32)
-    (h : BitVec.ofNat 32 x = BitVec.ofNat 32 y) : x = y := by
-  have h1 := congrArg BitVec.toNat h
-  rwa [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hy] at h1
-
-private theorem zext32_eq_toNat {x : Nat} {y : BitVec 64} (hx : x < 2 ^ 32)
-    (h : BitVec.zeroExtend 64 (BitVec.ofNat 32 x) = y) : x = y.toNat := by
-  have h1 := congrArg BitVec.toNat h
-  rwa [bv32_zext64_toNat_m x hx] at h1
-
-private theorem bv64_pos_of_ne {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat :=
-  Nat.pos_of_ne_zero fun h0 => h (BitVec.eq_of_toNat_eq h0)
-
-private theorem bv64_add1_toNat {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
-
 private theorem not_le1_add2 (n : Nat) : ¬ n + 2 ≤ 1 :=
   Nat.not_le_of_gt (Nat.succ_lt_succ (Nat.zero_lt_succ _))
-
-private theorem eq0_of_le1 {n : Nat} (hle : n ≤ 1) (h1 : n ≠ 1) : n = 0 := by
-  match n with
-  | 0 => rfl
-  | 1 => exact absurd rfl h1
-  | k + 2 => exact absurd hle (not_le1_add2 k)
-
-private theorem eq1_of_le1 {n : Nat} (hle : n ≤ 1) (h0 : n ≠ 0) : n = 1 := by
-  match n with
-  | 0 => exact absurd rfl h0
-  | 1 => rfl
-  | k + 2 => exact absurd hle (not_le1_add2 k)
-
-private theorem bv64_op2_of_le2 {op : BitVec 64} (hle : op.toNat ≤ 2)
-    (hne0 : op ≠ 0#64) (hne1 : op ≠ 1#64) : op = 2#64 := by
-  apply BitVec.eq_of_toNat_eq
-  have h0 : op.toNat ≠ 0 := fun h => hne0 (BitVec.eq_of_toNat_eq h)
-  have h1 : op.toNat ≠ 1 := fun h => hne1 (BitVec.eq_of_toNat_eq h)
-  change op.toNat = 2
-  match h : op.toNat with
-  | 0 => exact absurd h h0
-  | 1 => exact absurd h h1
-  | 2 => rfl
-  | _ + 3 =>
-      exact absurd (h ▸ hle) (Nat.not_le_of_gt
-        (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ _))))
 
 private theorem zext32_iff_of_bit {x : Nat} {w : BitVec 64} {P : Prop}
     (hx : x < 2 ^ 32) (hw : w = 0#64 ∨ w = 1#64)
@@ -115,12 +67,6 @@ private theorem zext32_bit_inv {o : Nat} (ho : o ≤ 1) :
   | 0 => exact ⟨Or.inr rfl, by decide⟩
   | 1 => exact ⟨Or.inl rfl, by decide⟩
   | k + 2 => exact absurd ho (not_le1_add2 k)
-
-private theorem wp_load32_m {Γ : Env} {rs : List Ty} {Q : Cont rs}
-    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {v : BitVec 32} {k : BitVec 32 → Expr Val Cont rs}
-    (h : loadVal m i32 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i32 (Arg.var a) k) m := ⟨v, h, hk⟩
 
 private theorem wp_jnz_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {a b : BitVec 64} {e1 e2 : Expr Val Cont rs}
@@ -172,13 +118,6 @@ private theorem wp_join_fwd2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (fun _ ⟨_, _⟩ hx => hx)
     (fun J2 hJ2 => h J2 fun wk wf hx => hJ2 (wk, wf) hx)
 
-private theorem filter_take_succ_len {α : Type} (p : α → Bool) (xs : List α)
-    (i : Nat) (hi : i < xs.length) :
-    ((xs.take (i + 1)).filter p).length =
-      ((xs.take i).filter p).length + (if p (xs[i]'hi) then 1 else 0) := by
-  rw [List.take_succ_eq_append_getElem hi, List.filter_append, List.length_append]
-  cases hp : p (xs[i]'hi) <;> simp [hp]
-
 private theorem exists_take_succ_iff {α : Type} {P : α → Prop} {xs : List α} {i : Nat}
     (hi : i < xs.length) :
     (∃ x ∈ xs.take (i + 1), P x) ↔ (∃ x ∈ xs.take i, P x) ∨ P (xs[i]'hi) := by
@@ -191,12 +130,6 @@ private theorem exists_take_succ_iff {α : Type} {P : α → Prop} {xs : List α
   · rintro (⟨x, hx, hPx⟩ | hPi)
     · exact ⟨x, List.mem_append_left _ hx, hPx⟩
     · exact ⟨xs[i]'hi, List.mem_append_right _ (List.mem_singleton.mpr rfl), hPi⟩
-
-private theorem bv64_add_mul32 (p : BitVec 64) (n : Nat) :
-    p + 32#64 + BitVec.ofNat 64 (32 * n) = p + BitVec.ofNat 64 (32 * (n + 1)) := by
-  rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_add_mod, Nat.add_mod_mod, Nat.mul_succ, Nat.add_comm]
 
 private theorem bv64_ptr_mul32 (p k : BitVec 64) :
     p + k * 32#64 = p + BitVec.ofNat 64 (32 * k.toNat) := by
@@ -225,29 +158,6 @@ private theorem array32_split {α : Type}
         hCons, hCons, ih, bv64_add_mul32, bv64_add_mul32, sep_comm_l]
       congr 1; exact (sep_assoc _ _ _).symm
 
-private theorem loadVal_array8_i32 {p : BitVec 64} {v0 v1 v2 v3 v4 v5 v6 v7 : BitVec 32}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (h : (array (t := i32) p [v0, v1, v2, v3, v4, v5, v6, v7] ⋆ R) m) :
-    loadVal m i32 p = some v0 ∧
-    loadVal m i32 (p + 4#64) = some v1 ∧
-    loadVal m i32 (p + 8#64) = some v2 ∧
-    loadVal m i32 (p + 12#64) = some v3 ∧
-    loadVal m i32 (p + 16#64) = some v4 ∧
-    loadVal m i32 (p + 20#64) = some v5 ∧
-    loadVal m i32 (p + 24#64) = some v6 ∧
-    loadVal m i32 (p + 28#64) = some v7 := by
-  let xs : List (BitVec 32) := [v0, v1, v2, v3, v4, v5, v6, v7]
-  exact ⟨by
-      have h0 := loadVal_array (t := i32) (xs := xs) (i := 0) (by decide) (show 0 < 8 by decide) h
-      rwa [show BitVec.ofNat 64 (i32.bytes * 0) = 0#64 from rfl, BitVec.add_zero] at h0,
-    loadVal_array (t := i32) (xs := xs) (i := 1) (by decide) (show 1 < 8 by decide) h,
-    loadVal_array (t := i32) (xs := xs) (i := 2) (by decide) (show 2 < 8 by decide) h,
-    loadVal_array (t := i32) (xs := xs) (i := 3) (by decide) (show 3 < 8 by decide) h,
-    loadVal_array (t := i32) (xs := xs) (i := 4) (by decide) (show 4 < 8 by decide) h,
-    loadVal_array (t := i32) (xs := xs) (i := 5) (by decide) (show 5 < 8 by decide) h,
-    loadVal_array (t := i32) (xs := xs) (i := 6) (by decide) (show 6 < 8 by decide) h,
-    loadVal_array (t := i32) (xs := xs) (i := 7) (by decide) (show 7 < 8 by decide) h⟩
-
 private theorem sheetMapArrayAt_loads {p : BitVec 64} {es : List SheetMapEntryModel}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (SheetMapArrayAt p es ⋆ R) m) (k : BitVec 64) (hk : k.toNat < es.length) :
@@ -271,7 +181,7 @@ private theorem sheetMapArrayAt_loads {p : BitVec 64} {es : List SheetMapEntryMo
   exact ⟨h0, h1, h2, h3, h4, h5, h6, h7,
     loadVal_array8_i32 (sep_iff.mpr ⟨mE, mR, hd, hu, hArr, hmR⟩)⟩
 
-private theorem faceMapArrayAt_loads {p : BitVec 64} {es : List FaceMapEntryModel}
+public theorem faceMapArrayAt_loads {p : BitVec 64} {es : List FaceMapEntryModel}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (FaceMapArrayAt p es ⋆ R) m) (k : BitVec 64) (hk : k.toNat < es.length) :
     let e := es[k.toNat]'hk
@@ -333,7 +243,7 @@ private theorem outCnt_add1_toNat {α : Type} {p : α → Bool} {xs : List α}
     {outCnt i : BitVec 64} (hiLt : i.toNat < xs.length) (hLen56 : xs.length < 2 ^ 56)
     (hOutEq : outCnt.toNat = ((xs.take i.toNat).filter p).length) :
     (outCnt + 1#64).toNat = outCnt.toNat + 1 :=
-  bv64_add1_toNat (Nat.lt_trans
+  bv_add1_toNat (Nat.lt_trans
     (Nat.succ_lt_succ (Nat.lt_of_le_of_lt (hOutEq ▸
       Nat.le_trans (List.length_filter_le _ _) (List.length_take_le _ _)) hiLt))
     (Nat.lt_trans (Nat.succ_lt_succ hLen56) (by decide)))
@@ -353,7 +263,7 @@ private theorem uv_step_inv {opNat : Nat} {entries : List FaceMapEntryModel}
     ∀ (j : Nat), j < (i + 1#64).toNat → ∀ (hjL : j < entries.length),
       UvFaceEntryOk opNat entries j hjL := by
   have hi1 : (i + 1#64).toNat = i.toNat + 1 :=
-    bv64_add1_toNat (Nat.lt_trans (Nat.succ_lt_succ hiLt)
+    bv_add1_toNat (Nat.lt_trans (Nat.succ_lt_succ hiLt)
       (Nat.lt_trans (Nat.succ_lt_succ hLen56) (by decide)))
   refine ⟨hi1 ▸ Nat.sub_lt_sub_left hiLt (Nat.lt_succ_self _), hi1 ▸ hiLt, ?_, fun j hj hjL => ?_⟩
   · rw [hi1, filter_take_succ_len _ entries i.toNat hiLt, ← hOutEq]; exact hOutN
@@ -379,7 +289,7 @@ private theorem sheet_step_inv {opNat nA : Nat} {entries : List SheetMapEntryMod
     ∀ (j : Nat), j < (i + 1#64).toNat → ∀ (hjL : j < entries.length),
       SheetMapEntryOk opNat nA entries j hjL := by
   have hi1 : (i + 1#64).toNat = i.toNat + 1 :=
-    bv64_add1_toNat (Nat.lt_trans (Nat.succ_lt_succ hiLt)
+    bv_add1_toNat (Nat.lt_trans (Nat.succ_lt_succ hiLt)
       (Nat.lt_trans (Nat.succ_lt_succ hLen56) (by decide)))
   refine ⟨hi1 ▸ Nat.sub_lt_sub_left hiLt (Nat.lt_succ_self _), hi1 ▸ hiLt, ?_,
     hi1 ▸ hOutAnyNxt, fun j hj hjL => ?_⟩

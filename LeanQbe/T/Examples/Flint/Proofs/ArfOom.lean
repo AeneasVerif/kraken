@@ -64,11 +64,6 @@ open LeanQbe.T.Examples.Flint.Src.Arf
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
 private theorem wp_st_ctx2 {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {ctx v1 v2 : BitVec 64} {rv : Arg Val i64}
     (h : storeOk m i64 (ctx + 8#64) ∧
@@ -213,7 +208,6 @@ private theorem oom_div_shift_neg_bounds {xe3 ye3 sh : BitVec 64} {zx3 zy3 : Int
     by rw [hreI]; unfold arfExpBound biMaxLimbs at *; omega,
     by rw [hreI]; unfold arfExpBound biMaxLimbs at *; omega,
     by rw [hreI, oom_div_shift_neg_eq, habsDiv]⟩
-
 
 private theorem arf_div_finish_oom_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {ctx poolPtr scrPtr res err rh qS re prec' : BitVec 64} {scrCap : Nat}

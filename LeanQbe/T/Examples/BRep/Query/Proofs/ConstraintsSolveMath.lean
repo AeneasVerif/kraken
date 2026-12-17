@@ -50,6 +50,7 @@ open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Proofs
 open LeanQbe.T.Examples.BRep.Query.Ref
 open LeanQbe.T.Examples.BRep.Query.Spec
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (cReal_sq_eq_iff_dcel cSqrt_pos_dcel)
 
 /-! ## 0. Public `CReal` Polynomial Evaluation & Private `CReal` Helpers -/
 
@@ -74,31 +75,9 @@ private theorem cReal_ofRat_div {p q : Rat} (hq : q ≠ 0) :
     rw [← CReal.ofRat_mul, Rat.div_mul_cancel hq]
   rw [CReal.div_eq_mul_inv, ← hm, CReal.mul_assoc, CReal.mul_inv_cancel hqR, CReal.mul_one]
 
-private theorem cReal_sq_eq_iff {u v : CReal} :
-    u * u = v * v ↔ u = v ∨ u = -v := by
-  constructor
-  · intro h
-    have h0 : (u - v) * (u + v) = (0 : CReal) := by grind
-    rcases CReal.mul_eq_zero_iff.mp h0 with h1 | h2
-    · exact Or.inl (by grind)
-    · exact Or.inr (by grind)
-  · rintro (rfl | rfl)
-    · rfl
-    · grind
-
 private theorem cSqrt_eq_zero_of_zero : cSqrt (0 : CReal) = (0 : CReal) := by
   have h := cSqrt_mul_self (CReal.le_refl (0 : CReal))
   rcases CReal.mul_eq_zero_iff.mp h with h0 | h0 <;> exact h0
-
-private theorem cSqrt_pos_of_pos {x : CReal} (hx : (0 : CReal) < x) :
-    (0 : CReal) < cSqrt x := by
-  have hnn : (0 : CReal) ≤ cSqrt x := cSqrt_nonneg x
-  have hne : cSqrt x ≠ (0 : CReal) := by
-    intro h0
-    have hsq := cSqrt_mul_self hx.1
-    rw [h0, CReal.zero_mul] at hsq
-    grind
-  exact ⟨hnn, fun h => hne h.symm⟩
 
 /-! ## 1. `ratSgn` & `quadSgnRat` Soundness on `CReal` -/
 
@@ -175,7 +154,7 @@ public theorem quadSgnRat_sound {a b d : Rat} (hd : 0 ≤ d) :
     · have hd_pos : 0 < d := by grind
       have hb_ne : b ≠ 0 := by grind
       have hs_pos : (0 : CReal) < cSqrt (CReal.ofRat d) :=
-        cSqrt_pos_of_pos ((CReal.ofRat_lt_iff 0 d).mpr hd_pos)
+        cSqrt_pos_dcel ((CReal.ofRat_lt_iff 0 d).mpr hd_pos)
       have hq_unfold : quadSgnRat a b d =
           if ratSgn a = 0 ∨ ratSgn a = ratSgn b then ratSgn b
           else
@@ -437,7 +416,7 @@ public theorem lineCircleSolRat_rad_pos {a b c cx cy r2 : Rat} {base : QuadPt2Ra
                   have := Rat.mul_nonneg hbn hbn; grind
               grind
           have hs_pos : (0 : CReal) < cSqrt (CReal.ofRat delta) :=
-            cSqrt_pos_of_pos ((CReal.ofRat_lt_iff 0 delta).mpr hrad)
+            cSqrt_pos_dcel ((CReal.ofRat_lt_iff 0 delta).mpr hrad)
           simp only [QuadPt2CReal, QuadPt2Rat.conj, Prod.mk.injEq] at heq
           rcases heq with ⟨hx, hy⟩
           rw [CReal.ofRat_neg] at hx hy
@@ -603,7 +582,7 @@ public theorem lineCircleSolRat_sound_complete {a b c cx cy r2 : Rat} {res : Qua
               rw [hp]; ext <;> dsimp only <;> grind
           · rintro ⟨t, hp, htsq⟩
             rw [← hsq] at htsq
-            rcases cReal_sq_eq_iff.mp htsq with rfl | rfl
+            rcases cReal_sq_eq_iff_dcel.mp htsq with rfl | rfl
             · exact Or.inl hp
             · refine Or.inr ?_
               rw [hp]; ext <;> dsimp only <;> grind
@@ -830,7 +809,7 @@ private theorem polyLastD_eq_getD (p : FmpqPoly) (hne : p ≠ []) :
       rw [polyLastD_cons_cons, ih (by simp)]
       simp
 
-private theorem qPolyNormalise_getD_loc (p : FmpqPoly) (i : Nat) :
+public theorem qPolyNormalise_getD_loc (p : FmpqPoly) (i : Nat) :
     (qPolyNormalise p).getD i 0 = p.getD i 0 := by
   induction p generalizing i with
   | nil => rfl
@@ -858,7 +837,7 @@ private theorem qPolyNormalise_getD_loc (p : FmpqPoly) (i : Nat) :
         rw [hcs] at this
         simpa using this
 
-private theorem qPolyNormalise_length_le_loc (p : FmpqPoly) :
+public theorem qPolyNormalise_length_le_loc (p : FmpqPoly) :
     (qPolyNormalise p).length ≤ p.length := by
   induction p with
   | nil => simp [qPolyNormalise]
@@ -876,7 +855,7 @@ private theorem list_length_pos_of_ne_nil {α : Type} {l : List α} (h : l ≠ [
   | nil => exact absurd rfl h
   | cons _ _ => simp
 
-private theorem qPolyNormalise_idemp_loc (p : FmpqPoly) :
+public theorem qPolyNormalise_idemp_loc (p : FmpqPoly) :
     qPolyNormalise (qPolyNormalise p) = qPolyNormalise p := by
   induction p with
   | nil => rfl
@@ -942,7 +921,7 @@ public theorem qPolyIsNormal_iff_last_ne_zero {p : FmpqPoly} (hne : p ≠ []) :
   exact ⟨fun h => qPolyIsNormal_last_ne_zero_loc h hne,
          fun h => qPolyIsNormal_of_last_ne_zero_loc hne h⟩
 
-private theorem qPoly_eq_of_normal_getD_loc {a b : FmpqPoly}
+public theorem qPoly_eq_of_normal_getD_loc {a b : FmpqPoly}
     (ha : qPolyIsNormal a) (hb : qPolyIsNormal b)
     (hget : ∀ i, a.getD i 0 = b.getD i 0) : a = b := by
   have hlen : a.length = b.length := by
@@ -993,7 +972,7 @@ private theorem qPolyNeg_getD_loc (p : FmpqPoly) (i : Nat) :
   · have h1 : p.length ≤ i := by omega
     simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none h1]
 
-private theorem qPolySub_getD_loc (a b : FmpqPoly) (i : Nat) :
+public theorem qPolySub_getD_loc (a b : FmpqPoly) (i : Nat) :
     (qPolySub a b).getD i 0 = a.getD i 0 - b.getD i 0 := by
   unfold qPolySub; rw [qPolyAdd_getD_loc, qPolyNeg_getD_loc]; grind
 

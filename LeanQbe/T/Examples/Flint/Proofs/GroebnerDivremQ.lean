@@ -59,22 +59,9 @@ open LeanQbe.T.Examples.Flint.Src.Groebner
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {va : Arg Val i64} {k : Expr Val Cont rs}
-    (hok : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p va.val)) :
-    wp Γ Q X (.store (t := i64) va (Arg.var p) k) m := ⟨hok, hk⟩
-
-private theorem dq_lt64 {n : Nat} (h : n < 2 ^ 56) : n < 2 ^ 64 := Nat.lt_trans h (by decide)
-private theorem dq_ofNat64 {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
 private theorem dq_ofNat_mp {m n t al : Nat} (h1 : m = n) (h2 : m + t = al) (h3 : al < 2 ^ 56) :
     (BitVec.ofNat 64 n).toNat = n :=
-  dq_ofNat64 (dq_lt64 (Nat.lt_of_le_of_lt (h1 ▸ h2 ▸ Nat.le_add_right m t) h3))
+  fk_ofNat64 (fk_lt64_56 (Nat.lt_of_le_of_lt (h1 ▸ h2 ▸ Nat.le_add_right m t) h3))
 private theorem dq_align8_4nv_le64 {nv : Nat} (h56 : nv < 2 ^ 56) :
     (4 * nv + 7) / 8 * 8 ≤ 2 ^ 64 :=
   Nat.le_trans (Nat.mul_le_mul_right 8 (Nat.div_le_div_right
@@ -804,7 +791,7 @@ private theorem divremQ_zero_f_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
          FmpzMpolyAt st fPtr F ⋆ FmpzMpolyArrayAt st gensPtr Gs ⋆ R)
           (storeMem mR i64 (rPtr + 16#64) 0#64))
     (fun _ mR ⟨arR, alR', dR', harR, hExtR, hstL, hmR⟩ => ?_) (fun Jr hJr => ?_)
-  · fsteps_straight; refine wp_st hstL ?_; dsimp only [Arg.val]; fsteps_straight
+  · fsteps_straight; refine wp_st_arg hstL ?_; dsimp only [Arg.val]; fsteps_straight
     refine wp_join0 (fun mEnd =>
         (FlintPolyCtxAt ctxPtr st arR ⋆ optScaleOutAt st scPtr 1 ⋆
          WithDom (FmpzMpolyAt st rPtr (mpolyZero F.nvars)) dR' ⋆
@@ -820,7 +807,7 @@ private theorem divremQ_zero_f_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         (Spec.optCell64 scPtr wSc ⋆ _) (storeMem mR i64 (rPtr + 16#64) 0#64))
     fbranch hNz hZ
     · obtain ⟨hstSc, hmSc⟩ := hScNz hNz
-      fsteps_straight; refine wp_st hstSc ?_; dsimp only [Arg.val]; fsteps_straight
+      fsteps_straight; refine wp_st_arg hstSc ?_; dsimp only [Arg.val]; fsteps_straight
       exact hJsc _ (by fperm hmSc)
     · fsteps_straight; exact hJsc _ (by have h := hSc0 hZ; fperm h)
   · fsteps_straight; refine wp_ld hldNvR ?_
@@ -828,8 +815,8 @@ private theorem divremQ_zero_f_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · have hne : nvR ≠ F.nvars := fun h => hnvNe (by rw [h])
       obtain ⟨hs0, hs1, hs2, arR, dR', harR, hExtR, _, hmR⟩ := hDiffR hne
       have hstR := hmR st
-      fsteps_straight; refine wp_st hs0 ?_; dsimp only [Arg.val]
-      fsteps_straight; refine wp_st hs1 ?_; dsimp only [Arg.val]; fsteps_straight
+      fsteps_straight; refine wp_st_arg hs0 ?_; dsimp only [Arg.val]
+      fsteps_straight; refine wp_st_arg hs1 ?_; dsimp only [Arg.val]; fsteps_straight
       exact hJr _ ⟨arR, 0, dR', harR, hExtR, hs2, by fperm hstR⟩
     · have heq : nvR = F.nvars := by
         have h := congrArg BitVec.toNat hnvEq; rw [hnvRNat, hFNvNat] at h; exact h
@@ -934,7 +921,7 @@ private theorem divremQ_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (by fperm hmAt : (Spec.optCell64 scPtr wSc ⋆ _) mS)
     fbranch hNz hZ
     · obtain ⟨hstSc, hmSc⟩ := hScNz hNz
-      fsteps_straight; refine wp_st hstSc ?_; dsimp only [Arg.val]; fsteps_straight
+      fsteps_straight; refine wp_st_arg hstSc ?_; dsimp only [Arg.val]; fsteps_straight
       exact hJsc _ (by fperm hmSc)
     · fsteps_straight; exact hJsc _ (by have h := hSc0 hZ; fperm h)
   · subst h0
@@ -1159,7 +1146,7 @@ private theorem divremQ_hit_scale_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       Q (0#64, ()) mF) :
     wp Γ Q X (dqHitScaleExpr ctxPtr gensPtr ngens poolPtr pPtr remPtr prodPtr qexp
       kIn scIn (Jstep, ()) absCg qcoeff) m1 := by
-  have hnv64 : F.nvars < 2 ^ 64 := dq_lt64 hnv56
+  have hnv64 : F.nvars < 2 ^ 64 := fk_lt64_56 hnv56
   dsimp only [dqHitScaleExpr]
   fjoin_vars (inv := fun sc2 m2 =>
     ∃ (st2 : PoolState) (ar2 : ArenaState) (alP2 alRem2 : Nat) (dP2 dRem2 : BitVec 64 → Prop),
@@ -1324,8 +1311,8 @@ private theorem divremQ_hit_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       Q (0#64, ()) mF) :
     wp Γ Q X (dqHitBodyExpr ctxPtr gensPtr ngens (BitVec.ofNat 64 F.nvars) poolPtr
       pPtr remPtr prodPtr qexp kIn scIn (Jstep, ())) ml := by
-  have hnv64 : F.nvars < 2 ^ 64 := dq_lt64 hnv56
-  have hFNvNat : (BitVec.ofNat 64 F.nvars).toNat = F.nvars := dq_ofNat64 hnv64
+  have hnv64 : F.nvars < 2 ^ 64 := fk_lt64_56 hnv56
+  have hFNvNat : (BitVec.ofNat 64 F.nvars).toNat = F.nvars := fk_ofNat64 hnv64
   have hGkOk := hcanGs (Gs[kIn.toNat]'hkLtN) (List.getElem_mem hkLtN)
   have hg0Nz : g0.coeff ≠ 0 := (hGkOk.2.1 g0 (by rw [hGHead]; exact List.mem_cons_self ..)).1
   -- Load `cg = gens[k].coeffs[0]` and `cp = p->coeffs[0]`
@@ -1562,7 +1549,7 @@ private theorem divremQ_miss_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (JafterDiv, ())) ml := by
   have hExpCopyDisj : Γ.Has "mpoly_exp_copy" mpolyExpCopyDisjSpec :=
     hExpCopy.of_le Spec.le_or_left
-  have hFNvNat : (BitVec.ofNat 64 F.nvars).toNat = F.nvars := dq_ofNat64 hnv64
+  have hFNvNat : (BitVec.ofNat 64 F.nvars).toNat = F.nvars := fk_ofNat64 hnv64
   obtain ⟨cP, eP, hsP, cTailP, eTailP, hlenEP, hu32P, hnvPLt, hlenP, halP, hltP, hetP, hbytesP,
       hdenP, hDP, hflP⟩ :=
     fmpzMpolyRawAtCap_withDom_unpack (withDom_mono_pred (fun _ ha => ha.2)
@@ -1648,16 +1635,16 @@ private theorem divremQ_miss_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     have hpLenLeAl : P.terms.length ≤ alP := hlenP ▸ halP ▸ Nat.le_add_right _ _
     have hpRestLt64 : pRest.length < 2 ^ 64 :=
       Nat.lt_trans (by rw [hPHead]; exact Nat.lt_succ_self _)
-        (dq_lt64 (Nat.lt_of_le_of_lt hpLenLeAl hltP))
+        (fk_lt64_56 (Nat.lt_of_le_of_lt hpLenLeAl hltP))
     have hpRestLen : pRest.length = P.terms.length - 1 := by rw [hPHead]; simp
     have hlenM1 : BitVec.ofNat 64 P.terms.length - 1 = BitVec.ofNat 64 pRest.length := by
       apply BitVec.eq_of_toNat_eq
       rw [BitVec.toNat_sub_of_le
           (by rw [BitVec.le_def, hPLenNat]; change 1 ≤ P.terms.length; rw [hPHead]; simp),
-        hPLenNat, show (1 : BitVec 64).toNat = 1 from rfl, dq_ofNat64 hpRestLt64]
+        hPLenNat, show (1 : BitVec 64).toNat = 1 from rfl, fk_ofNat64 hpRestLt64]
       exact hpRestLen.symm
     have hNewLenNat : (BitVec.ofNat 64 P.terms.length - 1).toNat = pRest.length := by
-      rw [hlenM1, dq_ofNat64 hpRestLt64]
+      rw [hlenM1, fk_ofNat64 hpRestLt64]
     fsteps_straight; refine wp_ld hldLenP ?_; fsteps_straight
     -- Shift loop `while (i < new_len)` (`i = 0 .. pRest.length`)
     fwhile_vars (μ := fun i => pRest.length - i.toNat)
@@ -1689,7 +1676,7 @@ private theorem divremQ_miss_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         have hiLtAl : i.toNat < alP := Nat.lt_trans (Nat.lt_succ_self _) hi1LtAl
         have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
           rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-            Nat.mod_eq_of_lt (Nat.lt_trans hi1LtAl (dq_lt64 hltP))]
+            Nat.mod_eq_of_lt (Nat.lt_trans hi1LtAl (fk_lt64_56 hltP))]
         have hldCPs : loadVal mSh i64 pPtr = some cP := loadVal_cell64 (by fperm hmSh)
         have hci1Eq : cArr[i.toNat + 1]'(hcLen.symm ▸ hi1LtAl) = hsP[i.toNat + 1]'hi1LtHs := by
           have h1 := congrArg (·[0]?) hcDrop
@@ -1707,7 +1694,7 @@ private theorem divremQ_miss_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           (v := hsP[i.toNat + 1]'hi1LtHs) (hcLen.symm ▸ hiLtAl)
           (by fperm hmSh : (array64 cP cArr ⋆ _) mSh)
         fsteps_straight; refine wp_ld hldCPs ?_; fsteps_straight; refine wp_ld hldCPs ?_
-        fsteps_straight; refine wp_ld hldCi1 ?_; fsteps_straight; refine wp_st hstC ?_
+        fsteps_straight; refine wp_ld hldCi1 ?_; fsteps_straight; refine wp_st_arg hstC ?_
         dsimp only [Arg.val]
         let cArr' := cArr.set i.toNat (hsP[i.toNat + 1]'hi1LtHs)
         have hcPref' : cArr'.take (i.toNat + 1) = (hsP.drop 1).take (i.toNat + 1) := by
@@ -1769,7 +1756,7 @@ private theorem divremQ_miss_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             rw [BitVec.toNat_mul, BitVec.toNat_mul, hFNvNat, ← hPNv,
               show (4 : BitVec 64).toNat = 4 from rfl,
               Nat.mod_eq_of_lt (dq_row_lt64 (Nat.le_of_lt hiLtAl) hbytesP), Nat.mul_comm,
-              Nat.mod_eq_of_lt hlt1, dq_ofNat64 hlt1]
+              Nat.mod_eq_of_lt hlt1, fk_ofNat64 hlt1]
           have hptr2 : eP + (i + 1) * BitVec.ofNat 64 F.nvars * 4 =
               eP + BitVec.ofNat 64 (4 * ((i.toNat + 1) * P.nvars)) := by
             have hlt2 := Nat.lt_of_le_of_lt
@@ -1779,7 +1766,7 @@ private theorem divremQ_miss_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               show (i + 1).toNat = i.toNat + 1 from hi1, hFNvNat, ← hPNv,
               show (4 : BitVec 64).toNat = 4 from rfl,
               Nat.mod_eq_of_lt (dq_row_lt64 (Nat.le_of_lt hi1LtAl) hbytesP), Nat.mul_comm,
-              Nat.mod_eq_of_lt hlt2, dq_ofNat64 hlt2]
+              Nat.mod_eq_of_lt hlt2, fk_ofNat64 hlt2]
           have hFoc2 := array32_slice_focus2 (a := eP) (xs := eArr)
             (off1 := i.toNat * P.nvars) (off2 := (i.toNat + 1) * P.nvars) (len := P.nvars)
             (hsum1 ▸ Nat.le_refl _) (by rw [heLen, hsum2]; exact hb2)
@@ -1825,7 +1812,7 @@ private theorem divremQ_miss_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         obtain ⟨hstLen, hmShEnd⟩ := store_cell64 (m := mSh) (BitVec.ofNat 64 pRest.length)
           (by fperm hmSh : (cell64 (pPtr + 16#64) (BitVec.ofNat 64 P.terms.length) ⋆
             _) mSh)
-        fsteps_straight; refine wp_st hstLen ?_
+        fsteps_straight; refine wp_st_arg hstLen ?_
         dsimp only [Arg.val, lift2]; rw [hlenM1]; fsteps_straight
         have hcPrefFull : cArr.take pRest.length = hsP.drop 1 := by
           rw [← hiEq, hcPref, List.take_of_length_le (by simp [hlenP, hiEq, hpRestLen])]
@@ -1920,8 +1907,8 @@ private theorem divremQ_outer_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
          FmpzMpolyArrayAt st' gensPtr Gs ⋆ R) m' → Q (0#64, ()) m')) :
     wp Γ Q X (dqOuterLoopExpr ctxPtr scPtr rPtr gensPtr ngens (BitVec.ofNat 64 F.nvars)
       poolPtr arenaPtr kVal pPtr remPtr prodPtr qexp) mInit := by
-  have hnv64 : F.nvars < 2 ^ 64 := dq_lt64 hnv56
-  have hFNvNat : (BitVec.ofNat 64 F.nvars).toNat = F.nvars := dq_ofNat64 hnv64
+  have hnv64 : F.nvars < 2 ^ 64 := fk_lt64_56 hnv56
+  have hFNvNat : (BitVec.ofNat 64 F.nvars).toNat = F.nvars := fk_ofNat64 hnv64
   have hRet0 : ∀ (stF : PoolState) (arF : ArenaState) (Pp Prem Pprod : Mem 64 → Prop)
       (dPF dRemF dProdF : BitVec 64 → Prop) (qexpWsF : List (BitVec 32)) (mF : Mem 64),
       stF.Wf → st.Extends stF → arF.Wf → ar.Extends arF → qexpWsF.length = F.nvars →
@@ -2088,7 +2075,7 @@ private theorem divremQ_outer_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           · rcases hCase with ⟨_, rfl, rfl, hkLe, hallPrev⟩ | ⟨h1, _⟩
             · have hkEqN : kIn.toNat = Gs.length := Nat.le_antisymm hkLe (hGsLen ▸ hkGe)
               have hkEq : kIn = BitVec.ofNat 64 Gs.length :=
-                BitVec.eq_of_toNat_eq (by rw [hkEqN, dq_ofNat64 (hGsLen ▸ ngens.isLt)])
+                BitVec.eq_of_toNat_eq (by rw [hkEqN, fk_ofNat64 (hGsLen ▸ ngens.isLt)])
               have hIndivP0 : ∀ g ∈ Gs, match g.terms with
                   | lt :: _ => mpolyExpDivides p0.exp lt.exp = false | [] => True := by
                 intro g hg; obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp hg
@@ -2153,7 +2140,7 @@ theorem fmpz_mpoly_divrem_ideal_q_wp (Γ : Env)
       Func.wp Γ fmpz_mpoly_divrem_ideal_q.body xs m Q X := by
   rintro ⟨ctxPtr, scPtr, rPtr, fPtr, gensPtr, ngens, ⟨⟩⟩ m Q X
     ⟨st, ar, F, Gs, wSc, dRem, R, hst, har, hnv56, hGsLen, hGsNv, hm, hQ⟩
-  have hnv64 : F.nvars < 2 ^ 64 := dq_lt64 hnv56
+  have hnv64 : F.nvars < 2 ^ 64 := fk_lt64_56 hnv56
   have hGsAllCan : ∀ g ∈ Gs, mpolyIsCanonical g :=
     fmpzMpolyArrayAt_all_canonical (by fperm hm : (FmpzMpolyArrayAt st gensPtr Gs ⋆ _) m)
   have hGsCanon : ∀ g ∈ Gs, g.nvars = F.nvars ∧ mpolyIsCanonical g :=
@@ -2297,17 +2284,18 @@ theorem fmpz_mpoly_divrem_ideal_q_wp (Γ : Env)
               dq_init_three_hdrs (st := st) (p1 := pPtr) (p2 := remPtr) (p3 := prodPtr)
                 (nv := F.nvars) hnv64 (by fperm hmQexp :
                   (region pPtr 40 ⋆ region remPtr 40 ⋆ region prodPtr 40 ⋆ _) m4)
-            fsteps_straight; refine wp_st hs0 ?_; dsimp only [Arg.val]; fsteps_straight
-            refine wp_st hs1 ?_; dsimp only [Arg.val]; fsteps_straight; refine wp_st hs2 ?_
-            dsimp only [Arg.val]; fsteps_straight; refine wp_st hs3 ?_; dsimp only [Arg.val]
-            fsteps_straight; refine wp_st hs4 ?_; dsimp only [Arg.val]; refine wp_st hs5 ?_
-            dsimp only [Arg.val]; fsteps_straight; refine wp_st hs6 ?_; dsimp only [Arg.val]
-            fsteps_straight; refine wp_st hs7 ?_; dsimp only [Arg.val]; fsteps_straight
-            refine wp_st hs8 ?_; dsimp only [Arg.val]; fsteps_straight; refine wp_st hs9 ?_
-            dsimp only [Arg.val]; refine wp_st hs10 ?_; dsimp only [Arg.val]; fsteps_straight
-            refine wp_st hs11 ?_; dsimp only [Arg.val]; fsteps_straight; refine wp_st hs12 ?_
-            dsimp only [Arg.val]; fsteps_straight; refine wp_st hs13 ?_; dsimp only [Arg.val]
-            fsteps_straight; refine wp_st hs14 ?_; dsimp only [Arg.val]; fsteps_straight
+            fsteps_straight; refine wp_st_arg hs0 ?_; dsimp only [Arg.val]; fsteps_straight
+            refine wp_st_arg hs1 ?_; dsimp only [Arg.val]; fsteps_straight; refine wp_st_arg hs2 ?_
+            dsimp only [Arg.val]; fsteps_straight; refine wp_st_arg hs3 ?_; dsimp only [Arg.val]
+            fsteps_straight; refine wp_st_arg hs4 ?_; dsimp only [Arg.val]; refine wp_st_arg hs5 ?_
+            dsimp only [Arg.val]; fsteps_straight; refine wp_st_arg hs6 ?_; dsimp only [Arg.val]
+            fsteps_straight; refine wp_st_arg hs7 ?_; dsimp only [Arg.val]; fsteps_straight
+            refine wp_st_arg hs8 ?_; dsimp only [Arg.val]; fsteps_straight; refine wp_st_arg hs9 ?_
+            dsimp only [Arg.val]; refine wp_st_arg hs10 ?_; dsimp only [Arg.val]; fsteps_straight
+            refine wp_st_arg hs11 ?_; dsimp only [Arg.val]; fsteps_straight
+            refine wp_st_arg hs12 ?_
+            dsimp only [Arg.val]; fsteps_straight; refine wp_st_arg hs13 ?_; dsimp only [Arg.val]
+            fsteps_straight; refine wp_st_arg hs14 ?_; dsimp only [Arg.val]; fsteps_straight
             change wp _ _ _ _ (dqS5 (dqS5 (dqS5 m4 pPtr F.nvars) remPtr F.nvars) prodPtr F.nvars)
             generalize hmInitEq : dqS5 (dqS5 (dqS5 m4 pPtr F.nvars) remPtr F.nvars) prodPtr
               F.nvars = mH at hmHdrs ⊢
@@ -2360,16 +2348,16 @@ theorem fmpz_mpoly_divrem_ideal_q_wp (Γ : Env)
               · fsteps_straight; exact hRetOpt
               · fsteps_straight; exact hJnc m4 ⟨rfl, fun _ => hqNz⟩
             · have hnv0 : F.nvars = 0 :=
-                Nat.eq_zero_of_le_zero (by rw [dq_ofNat64 hnv64] at hnvZ; simpa using hnvZ)
+                Nat.eq_zero_of_le_zero (by rw [fk_ofNat64 hnv64] at hnvZ; simpa using hnvZ)
               fsteps_straight
               exact hJnc m4 ⟨rfl, fun h => absurd (hnv0 ▸ h) (Nat.lt_irrefl 0)⟩
         · -- Entry of `qexp` ternary
           fbranch hnvPos hnvZ
-          · have hnvGt0 : 0 < F.nvars := by rw [dq_ofNat64 hnv64] at hnvPos; exact hnvPos
+          · have hnvGt0 : 0 < F.nvars := by rw [fk_ofNat64 hnv64] at hnvPos; exact hnvPos
             have h4nvLt : 4 * F.nvars < 2 ^ 64 :=
               Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hnv56 (by decide : 0 < 4)) (by decide)
             have h4nv : (BitVec.ofNat 64 F.nvars * 4).toNat = 4 * F.nvars := by
-              rw [BitVec.toNat_mul, dq_ofNat64 hnv64, show (4 : BitVec 64).toNat = 4 from rfl,
+              rw [BitVec.toNat_mul, fk_ofNat64 hnv64, show (4 : BitVec 64).toNat = 4 from rfl,
                 Nat.mul_comm, Nat.mod_eq_of_lt h4nvLt]
             have hSzEq : ((if BitVec.toNat (lift2 (fun {n} x1 x2 => x1 * x2)
                 (fun x1 x2 => x1 && x2) i64 (BitVec.ofNat 64 F.nvars) 4) = 0 then 8

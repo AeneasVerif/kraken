@@ -16,6 +16,7 @@ import Init.Grind
 import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Proofs.CRealBridge
 
 /-!
 # Soundness of Pure-Lean `PolySystem` Decomposition (`BRep/Query/Proofs/DecomposeSound.lean`)
@@ -46,6 +47,7 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Query.Ref
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (list_getD_eq)
 
 /-! ## 1. Tuple Update (`vecRSet`) & Plan Semantics (`LinearSubst.holds`, `DecompPlan.holds`) -/
 
@@ -961,15 +963,6 @@ public theorem finalizePartition_mem_iff (m : Nat) (rawBlocks : List (List Nat))
         rw [List.mem_filter]
         exact ⟨(mem_natRange_iff m idx).mpr hidx, by simp [hfalse]⟩
 
-private theorem list_getD_eq_getElem {α : Type} (xs : List α) (d : α) {i : Nat}
-    (hi : i < xs.length) : xs.getD i d = xs[i]'hi := by
-  induction xs generalizing i with
-  | nil => simp at hi
-  | cons x xs ih =>
-    cases i with
-    | zero => rfl
-    | succ j => exact ih (by simp at hi; omega)
-
 /-- **Dulmage-Mendelsohn Exact Equation Partition Theorem**: `dmDecomposeEqs eqs` preserves
 the EXACT set of equations (`∃ b ∈ dmDecomposeEqs eqs, eq ∈ b.eqs ↔ eq ∈ eqs`). -/
 public theorem dmDecomposeEqs_mem_iff {V : GTy → Type} {k : Nat}
@@ -988,7 +981,7 @@ public theorem dmDecomposeEqs_mem_iff {V : GTy → Type} {k : Nat}
       simp only [buildBlockFromIndices] at heq
       rcases List.mem_map.mp heq with ⟨i, hi, rfl⟩
       have hilt : i < eqs.length := (finalizePartition_mem_iff eqs.length _ i).mp ⟨idxs, hidxs, hi⟩
-      rw [list_getD_eq_getElem eqs polyZero hilt]
+      rw [list_getD_eq eqs polyZero hilt]
       exact List.getElem_mem hilt
     · intro heq
       obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem heq
@@ -996,7 +989,7 @@ public theorem dmDecomposeEqs_mem_iff {V : GTy → Type} {k : Nat}
       refine ⟨buildBlockFromIndices eqs idxs, List.mem_map.mpr ⟨idxs, hidxs, rfl⟩, ?_⟩
       simp only [buildBlockFromIndices]
       refine List.mem_map.mpr ⟨i, hmem, ?_⟩
-      exact list_getD_eq_getElem eqs polyZero hi
+      exact list_getD_eq eqs polyZero hi
 
 /-- `allBlockEqs` of `decomposeSystem sys` contains the exact same equations as `remainingEqs`. -/
 public theorem allBlockEqs_mem_iff {V : GTy → Type} {k : Nat}
@@ -1140,5 +1133,112 @@ public theorem wp_forEachSolve_decompose_iff {k : Nat}
 #assert_std3 decompose_reconstructSys_holds_iff
 #assert_std3 wp_theSolve_decompose_iff
 #assert_std3 wp_forEachSolve_decompose_iff
+
+namespace DecomposeKit
+
+open LeanQbe.T.Examples.Flint.Ref LeanQbe.T.Examples.Flint.Proofs
+open LeanQbe.T.Examples.BRep.Query.Ref
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit
+
+public theorem cRealPow_add (x : CReal) (m n : Nat) :
+    cRealPow x (m + n) = cRealPow x m * cRealPow x n := by
+  induction m with
+  | zero => simp [cRealPow, CReal.one_mul]
+  | succ k ih => rw [Nat.succ_add, cRealPow, cRealPow, ih, CReal.mul_assoc]
+public theorem polyExpr_eval_append {k : Nat} (p q : PolyExpr GTy.denote k)
+    (xs : (gVecR k).denote) :
+    PolyExpr.eval (p ++ q) xs = PolyExpr.eval p xs + PolyExpr.eval q xs := by
+  induction p with
+  | nil => simp [PolyExpr.eval, CReal.zero_add]
+  | cons t ts ih => simp only [List.cons_append, PolyExpr.eval, ih]; grind
+public theorem polyExpr_eval_polyNeg {k : Nat} (p : PolyExpr GTy.denote k)
+    (xs : (gVecR k).denote) :
+    PolyExpr.eval (polyNeg p) xs = -PolyExpr.eval p xs := by
+  induction p with
+  | nil => simp [polyNeg, PolyExpr.eval, CReal.neg_zero]
+  | cons t ts ih =>
+    simp only [polyNeg, List.map_cons, PolyExpr.eval, PolyTerm.eval, RealExpr.eval] at ih ⊢
+    rw [ih]; grind
+public theorem polyExpr_eval_polyRat {k : Nat} (q : Rat) (xs : (gVecR k).denote) :
+    PolyExpr.eval (polyRat (V := GTy.denote) (k := k) q) xs = CReal.ofRat q := by
+  simp [polyRat, polyConst, PolyExpr.eval, PolyTerm.eval, RealExpr.eval, monomialEval,
+    CReal.mul_one, CReal.add_zero]
+public theorem polyExpr_eval_polyScale {k : Nat} (c : RealExpr GTy.denote)
+    (p : PolyExpr GTy.denote k) (xs : (gVecR k).denote) :
+    PolyExpr.eval (polyScale c p) xs = c.eval * PolyExpr.eval p xs := by
+  induction p with
+  | nil => simp [polyScale, PolyExpr.eval, CReal.mul_zero]
+  | cons t ts ih =>
+    simp only [polyScale, List.map_cons, PolyExpr.eval, PolyTerm.eval, RealExpr.eval] at ih ⊢
+    rw [ih]; grind
+public theorem polyExpr_eval_polyVar {k : Nat} (i : Fin k) (xs : (gVecR k).denote) :
+    PolyExpr.eval (polyVar (V := GTy.denote) i) xs = vecRGet xs i := by
+  simp only [polyVar, PolyExpr.eval, PolyTerm.eval, RealExpr.eval, monomialEval, cRealPow]
+  have h1 : CReal.ofRat (1 : Rat) = (1 : CReal) := rfl
+  rw [h1]; grind
+public theorem monomialEval_insertExp {k : Nat} (i : Fin k) (e : Nat)
+    (exps : List (Fin k × Nat)) (xs : (gVecR k).denote) :
+    monomialEval (insertExp i e exps) xs =
+      cRealPow (vecRGet xs i) e * monomialEval exps xs := by
+  induction exps with
+  | nil =>
+    unfold insertExp
+    by_cases he : e = 0
+    · subst he
+      simp [monomialEval, cRealPow, CReal.one_mul]
+    · have hbe : (e == 0) = false := beq_false_of_ne he
+      simp [hbe, monomialEval, CReal.mul_one]
+  | cons head rest ih =>
+    rcases head with ⟨j, e'⟩
+    unfold insertExp
+    by_cases hij : i = j
+    · subst hij
+      simp only [beq_self_eq_true, ite_true]
+      by_cases hs : e + e' = 0
+      · have he0 : e = 0 := Nat.eq_zero_of_add_eq_zero_right hs
+        have he'0 : e' = 0 := Nat.eq_zero_of_add_eq_zero_left hs
+        subst he0; subst he'0
+        simp [monomialEval, cRealPow, CReal.one_mul]
+      · have hbs : (e + e' == 0) = false := beq_false_of_ne hs
+        simp only [hbs, Bool.false_eq_true, ite_false, monomialEval]
+        rw [cRealPow_add, CReal.mul_assoc]
+    · have hbij : (i == j) = false := beq_false_of_ne hij
+      simp only [hbij, Bool.false_eq_true, ite_false, monomialEval, ih]
+      grind
+public theorem polyExpr_eval_polySub {k : Nat} (p q : PolyExpr GTy.denote k)
+    (xs : (gVecR k).denote) :
+    PolyExpr.eval (polySub p q) xs = PolyExpr.eval p xs - PolyExpr.eval q xs := by
+  rw [polySub, polyExpr_eval_append, polyExpr_eval_polyNeg, CReal.sub_eq_add_neg]
+public theorem monomialEval_mulExps {k : Nat} (e1 e2 : List (Fin k × Nat))
+    (xs : (gVecR k).denote) :
+    monomialEval (mulExps e1 e2) xs = monomialEval e1 xs * monomialEval e2 xs := by
+  unfold mulExps
+  induction e2 generalizing e1 with
+  | nil => simp [monomialEval, CReal.mul_one]
+  | cons pair rest ih =>
+    rcases pair with ⟨i, e⟩
+    simp only [List.foldl_cons, monomialEval, ih, monomialEval_insertExp]
+    grind
+public theorem polyExpr_eval_polyMul {k : Nat} (p q : PolyExpr GTy.denote k)
+    (xs : (gVecR k).denote) :
+    PolyExpr.eval (polyMul p q) xs = PolyExpr.eval p xs * PolyExpr.eval q xs := by
+  unfold polyMul
+  induction p with
+  | nil => simp [PolyExpr.eval, CReal.zero_mul]
+  | cons t1 ts1 ih =>
+    simp only [List.flatMap_cons, polyExpr_eval_append, PolyExpr.eval, ih]
+    have hrow : PolyExpr.eval
+        (q.map fun t2 => ⟨.mul t1.coeff t2.coeff, mulExps t1.exps t2.exps⟩) xs =
+        t1.eval xs * PolyExpr.eval q xs := by
+      clear ih
+      induction q with
+      | nil => simp [PolyExpr.eval, CReal.mul_zero]
+      | cons t2 ts2 ihq =>
+        simp only [List.map_cons, PolyExpr.eval, PolyTerm.eval, RealExpr.eval,
+          monomialEval_mulExps] at ihq ⊢
+        rw [ihq]; grind
+    rw [hrow]; grind
+
+end DecomposeKit
 
 end LeanQbe.T.Examples.BRep.Query.Proofs

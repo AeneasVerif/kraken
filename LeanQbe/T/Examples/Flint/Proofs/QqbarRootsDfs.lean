@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Flint.Spec.QqbarRootsFull
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsMath
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsHeap
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsSturmCore
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsDfsHelpers
 import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsDfsBody
 import LeanQbe.T.Logic.Bytes
@@ -72,8 +73,6 @@ private theorem dfs_stCap_lt56 {plen deg stCap : Nat}
   have hdeg : deg < 2 ^ 54 := hd ▸ Nat.lt_of_le_of_lt (Nat.sub_le _ _) hp
   rw [hs]; exact Nat.lt_trans
     (Nat.add_lt_add_right (Nat.mul_lt_mul_of_pos_left hdeg (by decide)) 8) (by decide)
-private theorem dfs_bv64_lt56 {n : Nat} (h : n < 2 ^ 56) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
 private theorem dfs_mul_lt62 {c n : Nat} (hc : c < 64) (hn : n < 2 ^ 56) : c * n < 2 ^ 62 :=
   Nat.lt_of_lt_of_eq (Nat.mul_lt_mul'' hc hn) (by decide)
 private theorem dfs_mul_lt64 {c n : Nat} (hc : c < 2 ^ 8) (hn : n < 2 ^ 56) : c * n < 2 ^ 64 :=
@@ -434,10 +433,10 @@ private theorem dfs_main_loop_wp {rs : List Ty} {Γ : Env}
             BitVec.ofNat 64 (top.vlo - top.vhi) := by
           apply BitVec.eq_of_toNat_eq
           have hle : BitVec.ofNat 64 top.vhi ≤ BitVec.ofNat 64 top.vlo := by
-            rw [BitVec.le_def, dfs_bv64_lt56 hvhi56, dfs_bv64_lt56 hvlo56]
+            rw [BitVec.le_def, fk_ofNat56 hvhi56, fk_ofNat56 hvlo56]
             exact Nat.le_of_lt hvhiLt
-          rw [BitVec.toNat_sub_of_le hle, dfs_bv64_lt56 hvlo56, dfs_bv64_lt56 hvhi56,
-            dfs_bv64_lt56 hvDiff56]
+          rw [BitVec.toNat_sub_of_le hle, fk_ofNat56 hvlo56, fk_ofNat56 hvhi56,
+            fk_ofNat56 hvDiff56]
         rw [hvDiff]
         have hToErr : ∀ (stX : PoolState) (mX : Mem 64), stX.Wf → st.Extends stX →
             (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr stX ar2
@@ -456,7 +455,7 @@ private theorem dfs_main_loop_wp {rs : List Ty} {Γ : Env}
         fguard_split hLeaf hSplit
         · have hDiff1 : top.vlo - top.vhi = 1 := by
             have := congrArg BitVec.toNat hLeaf
-            rw [dfs_bv64_lt56 hvDiff56, show (1#64 : BitVec 64).toNat = 1 from rfl] at this
+            rw [fk_ofNat56 hvDiff56, show (1#64 : BitVec 64).toNat = 1 from rfl] at this
             exact this
           fguard_split hfGeDeg hfLtDeg
           · fsep_apply [dfs_bigRat_to_slot_sep (p := rwPtr + 16#64),
@@ -467,7 +466,7 @@ private theorem dfs_main_loop_wp {rs : List Ty} {Γ : Env}
               (Nat.le_of_lt hRestLt) hstCapLt hwsLen (by rw [hivL, henL]; fperm hmPop)
             fsteps_straight; exact hToErr stL mPop hwfL hExt0L (by fperm hCol)
           · have hfLt : found.toNat < deg := by
-              rw [dfs_bv64_lt56 hdeg56] at hfLtDeg; exact hfLtDeg
+              rw [fk_ofNat56 hdeg56] at hfLtDeg; exact hfLtDeg
             have hf56 : found.toNat < 2 ^ 56 := Nat.lt_trans hfLt hdeg56
             have hf80 : found * 80 = BitVec.ofNat 64 (80 * found.toNat) :=
               dfs_bv64_mul_const rfl (by decide) hf56
@@ -664,7 +663,6 @@ private theorem dfs_main_loop_wp {rs : List Ty} {Γ : Env}
             fperm hIvInit⟩,
         fun h => absurd h (by decide)⟩
 
-
 private def dfsPostSturmInitExpr (ctxPtr arbPtr poolPtr arenaPtr tmpIvPtr tmpEncPtr sturmPtr
     ivStPtr vStPtr scnt rwPtr rw1 rw2 rw3 rw4 rw5 rw6 rw7 scrPtr scrCapBv vNeg vPos
     arTopBv degBv stCapBv : BitVec 64) : Expr Val Cont [i64] :=
@@ -819,9 +817,9 @@ private theorem dfs_post_sturm_init_wp {Γ : Env}
     have hvn56 : sturmVarList S ((-B : Int) : Rat) < 2 ^ 56 := Nat.lt_of_le_of_lt hvnLtS hS56
     have hvp56 : sturmVarList S (B : Rat) < 2 ^ 56 := Nat.lt_of_le_of_lt hvpLtS hS56
     have hvnNat : vNeg.toNat = sturmVarList S ((-B : Int) : Rat) := by
-      rw [hvnEq]; exact dfs_bv64_lt56 hvn56
+      rw [hvnEq]; exact fk_ofNat56 hvn56
     have hvpNat : vPos.toNat = sturmVarList S (B : Rat) := by
-      rw [hvpEq]; exact dfs_bv64_lt56 hvp56
+      rw [hvpEq]; exact fk_ofNat56 hvp56
     have hvpLeVn : sturmVarList S (B : Rat) ≤ sturmVarList S ((-B : Int) : Rat) := by
       rw [← hvnNat, ← hvpNat]; exact hvnGe
     let total : Nat := sturmVarList S ((-B : Int) : Rat) - sturmVarList S (B : Rat)
@@ -829,9 +827,9 @@ private theorem dfs_post_sturm_init_wp {Γ : Env}
     have htotBv : vNeg - vPos = BitVec.ofNat 64 total := by
       apply BitVec.eq_of_toNat_eq
       have hle : vPos ≤ vNeg := by rw [BitVec.le_def]; exact hvnGe
-      rw [BitVec.toNat_sub_of_le hle, hvnNat, hvpNat, dfs_bv64_lt56 htot56]
+      rw [BitVec.toNat_sub_of_le hle, hvnNat, hvpNat, fk_ofNat56 htot56]
     have htotNat : (vNeg - vPos).toNat = total := by
-      rw [htotBv]; exact dfs_bv64_lt56 htot56
+      rw [htotBv]; exact fk_ofNat56 htot56
     fguard_split htot0 htotNz
     · have htotEq0 : total = 0 := by
         have := congrArg BitVec.toNat htot0; rw [htotNat] at this; exact this
@@ -1333,7 +1331,6 @@ private theorem dfs_alloc_init_wp {Γ : Env}
           hSimp hPlenLt hSturm hSlenLt hscntEq hdegEq hstCapEq hGap hCauchyB hvNegRes
           hvPosRes hwsV0Len hwf5 hExt05 har2 hExtAr02 hConsIvV (by fperm hm7b) hQ
 
-
 theorem qqbar_sturm_isolate_dfs_wp (Γ : Env)
     (hArenaAlloc : Γ.Has "fmpz_poly_arena_alloc" fmpzPolyArenaAllocSpec)
     (hCauchy : Γ.Has "qqbar_cauchy_bound_pow2" qqbarCauchyBoundPow2Spec)
@@ -1385,18 +1382,18 @@ theorem qqbar_sturm_isolate_dfs_wp (Γ : Env)
   have hdegBv : BitVec.ofNat 64 P.length - 1 = BitVec.ofNat 64 deg := by
     apply BitVec.eq_of_toNat_eq
     have h1 : (1 : BitVec 64) ≤ BitVec.ofNat 64 P.length := by
-      rw [BitVec.le_def, dfs_bv64_lt56 hP56]; exact hPpos
-    rw [BitVec.toNat_sub_of_le h1, dfs_bv64_lt56 hP56, dfs_bv64_lt56 hdeg56]; rfl
+      rw [BitVec.le_def, fk_ofNat56 hP56]; exact hPpos
+    rw [BitVec.toNat_sub_of_le h1, fk_ofNat56 hP56, fk_ofNat56 hdeg56]; rfl
   have hstCapBv : 2 * BitVec.ofNat 64 deg + 8 = BitVec.ofNat 64 stCap := by
     apply BitVec.eq_of_toNat_eq
     have h2deg : 2 * deg < 2 ^ 64 := dfs_mul_lt64 (by decide) hdeg56
-    rw [BitVec.toNat_add, BitVec.toNat_mul, dfs_bv64_lt56 hdeg56, dfs_bv64_lt56 hstCapLt,
+    rw [BitVec.toNat_add, BitVec.toNat_mul, fk_ofNat56 hdeg56, fk_ofNat56 hstCapLt,
       show (2 : BitVec 64).toNat = 2 from rfl, show (8 : BitVec 64).toNat = 8 from rfl,
       Nat.mod_eq_of_lt h2deg, Nat.mod_eq_of_lt (Nat.lt_trans hstCapLt (by decide))]
   have hivSzBv : BitVec.ofNat 64 stCap * 32 = BitVec.ofNat 64 (32 * stCap) :=
-    dfs_bv64_mul_const (dfs_bv64_lt56 hstCapLt) (by decide) hstCapLt
+    dfs_bv64_mul_const (fk_ofNat56 hstCapLt) (by decide) hstCapLt
   have hvSzBv : 2 * BitVec.ofNat 64 stCap * 8 = BitVec.ofNat 64 (16 * stCap) :=
-    (dfs_idx16_pair (dfs_bv64_lt56 hstCapLt) hstCapLt).1
+    (dfs_idx16_pair (fk_ofNat56 hstCapLt) hstCapLt).1
   fsteps_straight
   rw [show sturmPtr + (0 : BitVec 64) * 24 = sturmPtr from by simp]
   refine ⟨BitVec.ofNat 64 P.length, hldPlen, ?_⟩

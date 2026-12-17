@@ -59,11 +59,6 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
 /-! ## Private `ArfBinPre`, Scratch Carving, & Alignment Helpers -/
 
-private theorem wp_ld {Γ : Env} {t : Ty} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs}
-    (h : loadVal m t p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
-
 private theorem wp_store2_ret_and {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {ctx v1 v2 : BitVec 64} {a : Arg Val i64}
     (h : storeOk m i64 (ctx + 8#64) ∧
@@ -316,7 +311,6 @@ public theorem arfBinPre_mono_sep {st st' : PoolState} {res x y : BitVec 64} {vx
 public theorem oom_magAt_to_slot_sep {p : BitVec 64} {v : Option Rat} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (MagAt p v ⋆ R) m) : (MagSlot p ⋆ R) m :=
   sep_mono (P' := MagSlot p) (fun _ h => magAt_to_slot h) hm
-
 
 private theorem arf_add_large_gap_oom_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {ctx poolPtr scrPtr res err py am ae bm be prec' : BitVec 64}
@@ -1511,7 +1505,6 @@ theorem arf_mul_err_oom_wp (Γ : Env)
         region scrPtr scrCap ⋆ (ArfSlot res ⋆ MagSlot err ⋆ ArfBinRest st1 res x y _ _ ⋆ R)) m2)
     have hr := hc; fsep_apply [ArfBinRest.mono hExt2] at hr
     exact (hQ 0#64 st2 vr er m2 (Or.inl rfl) hwf2 hExtAll).2 rfl (fperm% hr)
-
 
 end
 

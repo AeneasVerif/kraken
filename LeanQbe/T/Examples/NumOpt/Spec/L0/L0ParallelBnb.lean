@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0El0psTricks
 public import LeanQbe.T.Native.ByteSemCommon
-import Init.Grind
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -66,6 +65,80 @@ private theorem arch_lt_add_of_abs_lt {b a c ε : R} (hba : b ≤ a) (hnear : ab
   have h1 := arch_add_lt_right (arch_lt_of_le_lt (le_absR (a - c)) hnear) c
   rw [arch_sub_cancel_add, add_comm ε c] at h1; exact arch_lt_of_le_lt hba h1
 end ArchHelpers
+
+private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
+private local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
+
+private theorem r_sub_zero (a : Rat) : a - 0 = a := by
+  rw [Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
+
+private theorem r_zero_div (a : Rat) : (0 : Rat) / a = 0 := by
+  rw [Rat.div_def, Rat.zero_mul]
+
+private theorem r_sub_add_cancel (a b : Rat) : a - b + b = a := by
+  rw [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero]
+
+private theorem r_add_le_right {a b : Rat} (h : a ≤ b) (c : Rat) : a + c ≤ b + c :=
+  Rat.add_le_add_right.mpr h
+
+private theorem r_add_le_left {a b : Rat} (h : a ≤ b) (c : Rat) : c + a ≤ c + b :=
+  Rat.add_le_add_left.mpr h
+
+private theorem r_add_le {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
+  Rat.le_trans (r_add_le_right h1 c) (r_add_le_left h2 b)
+
+private theorem r_add_lt_right {a b : Rat} (h : a < b) (c : Rat) : a + c < b + c :=
+  Rat.add_lt_add_right.mpr h
+
+private theorem r_sub_nonneg_of_le {a b : Rat} (h : a ≤ b) : 0 ≤ b - a := by
+  have := r_add_le_right h (-a)
+  rwa [Rat.add_neg_cancel, ← Rat.sub_eq_add_neg] at this
+
+private theorem r_sub_nonpos_of_le {a b : Rat} (h : a ≤ b) : a - b ≤ 0 := by
+  have := r_add_le_right h (-b)
+  rwa [Rat.add_neg_cancel, ← Rat.sub_eq_add_neg] at this
+
+private theorem r_le_of_sub_nonneg {a b : Rat} (h : 0 ≤ b - a) : a ≤ b := by
+  have := r_add_le_right h a
+  rwa [Rat.zero_add, r_sub_add_cancel] at this
+
+private theorem r_sub_le {a b c d : Rat} (h1 : a ≤ b) (h2 : d ≤ c) : a - c ≤ b - d := by
+  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]
+  exact r_add_le h1 (Rat.neg_le_neg h2)
+
+private theorem r_le_add_of_sub_le {a b c : Rat} (h : a - b ≤ c) : a ≤ c + b := by
+  have := r_add_le_right h b; rwa [r_sub_add_cancel] at this
+
+private theorem r_sub_le_swap {a b c : Rat} (h : a - b ≤ c) : a - c ≤ b := by
+  have h1 := r_add_le_right (r_le_add_of_sub_le h) (-c)
+  rwa [Rat.add_comm c b, Rat.add_assoc, Rat.add_neg_cancel, Rat.add_zero,
+    ← Rat.sub_eq_add_neg] at h1
+
+private theorem r_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
+  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
+
+private theorem r_mul_sub (a b c : Rat) : a * (b - c) = a * b - a * c := by
+  rw [Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_neg, ← Rat.sub_eq_add_neg]
+
+private theorem r_not_le_of_lt {a b : Rat} (h : a < b) : ¬(b ≤ a) := Rat.not_le.mpr h
+
+private theorem r_lt_of_le_lt {a b c : Rat} (h1 : a ≤ b) (h2 : b < c) : a < c :=
+  Rat.not_le.mp fun h => Rat.not_le.mpr h2 (Rat.le_trans h h1)
+
+private theorem r_half_two : (2 : Rat) * (1 / 2) = 1 := by
+  rw [Rat.div_def, Rat.one_mul, Rat.mul_inv_cancel 2 (by decide)]
+
+private theorem r_two_eq : (2 : Rat) = 1 + 1 := by
+  change ((2 : Nat) : Rat) = ((1 : Nat) : Rat) + ((1 : Nat) : Rat)
+  rw [← Rat.natCast_add]
+
+private theorem r_sq_sub_expand (a b : Rat) :
+    (a - b) * (a - b) = a * a + ((-2) * (a * b) + b * b) := by
+  rw [r_sub_mul, r_mul_sub, r_mul_sub, Rat.mul_comm b a, r_two_eq, Rat.neg_add,
+    Rat.add_mul, Rat.neg_mul, Rat.one_mul]
+  simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]; ac_rfl
 
 /-- Unified parallel `ℓ₀` specification on `P : UnifiedProb` (arbitrary `Option Rat` bounds incl.
 `[0, +∞)^p`, `.atMost K` / `.exact K`, optional `COMP_DISTINCT`, optional `MinEffect δ_min`). -/
@@ -264,8 +337,8 @@ private theorem parL0_exists_rat_approx_same_supp {R : Type u} [ArchimedeanField
   have hcard : CardFeas cfg.mode q := by
     have hc := hfeas.2.1
     cases hmode : cfg.mode with
-    | atMost K => rw [hmode] at hc; dsimp only [CardFeas, CardFeasR] at hc ⊢; omega
-    | exact K => rw [hmode] at hc; dsimp only [CardFeas, CardFeasR] at hc ⊢; omega
+    | atMost K => rw [hmode] at hc; dsimp only [CardFeas, CardFeasR] at hc ⊢; rwa [hcard_eq]
+    | exact K => rw [hmode] at hc; dsimp only [CardFeas, CardFeasR] at hc ⊢; rwa [hcard_eq]
   have hl0_eq :
       finSumR (fun j : Fin P.p =>
         open Classical in if ofRat (R := R) (q j) = 0 then (0 : R) else ofRat (cfg.lam0 j)) =
@@ -292,7 +365,7 @@ private theorem parL0_exists_rat_approx_same_supp {R : Type u} [ArchimedeanField
 private theorem fin_pigeonhole_par {m n : Nat} (hlt : n < m) (f : Fin m → Fin n) :
     ∃ i j : Fin m, i ≠ j ∧ f i = f j := by
   induction m generalizing n with
-  | zero => omega
+  | zero => exact False.elim (Nat.not_lt_zero n hlt)
   | succ m ih =>
     cases n with
     | zero => exact False.elim (Nat.not_lt_zero _ (f ⟨0, Nat.zero_lt_succ m⟩).isLt)
@@ -300,20 +373,41 @@ private theorem fin_pigeonhole_par {m n : Nat} (hlt : n < m) (f : Fin m → Fin 
       by_cases hex : ∃ i : Fin m, f i.castSucc = f ⟨m, Nat.lt_succ_self m⟩
       · rcases hex with ⟨i, hi⟩
         exact ⟨i.castSucc, ⟨m, Nat.lt_succ_self m⟩,
-          fun heq => by have := congrArg Fin.val heq; simp at this; omega, hi⟩
+          fun heq => Nat.ne_of_lt i.isLt (by simpa using congrArg Fin.val heq), hi⟩
       · let last := f ⟨m, Nat.lt_succ_self m⟩
+        have hgt_of_nlt : ∀ i : Fin m, ¬((f i.castSucc).val < last.val) →
+            last.val < (f i.castSucc).val := fun i h =>
+          Nat.lt_of_le_of_ne (Nat.le_of_not_lt h) (fun hv => hex ⟨i, Fin.ext hv.symm⟩)
         let g : Fin m → Fin n := fun i =>
-          if hlt' : (f i.castSucc).val < last.val then ⟨(f i.castSucc).val, by omega⟩
-          else ⟨(f i.castSucc).val - 1, by
-            have hnv : (f i.castSucc).val ≠ last.val := fun hv => hex ⟨i, Fin.ext hv⟩
-            have := (f i.castSucc).isLt; omega⟩
-        rcases ih (by omega) g with ⟨i, j, hij, hgeq⟩
+          if hlt' : (f i.castSucc).val < last.val then
+            ⟨(f i.castSucc).val, Nat.lt_of_lt_of_le hlt' (Nat.le_of_lt_succ last.isLt)⟩
+          else
+            ⟨(f i.castSucc).val - 1, by
+              have hpos : 1 ≤ (f i.castSucc).val :=
+                Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.zero_le _) (hgt_of_nlt i hlt'))
+              exact Nat.lt_of_succ_lt_succ ((Nat.sub_add_cancel hpos).symm ▸ (f i.castSucc).isLt)⟩
+        rcases ih (Nat.lt_of_succ_lt_succ hlt) g with ⟨i, j, hij, hgeq⟩
         refine ⟨i.castSucc, j.castSucc,
           fun heq => hij (Fin.ext (by simpa using congrArg Fin.val heq)), Fin.ext ?_⟩
         have hgv := congrArg Fin.val hgeq; dsimp only [g] at hgv
-        have hni : (f i.castSucc).val ≠ last.val := fun hv => hex ⟨i, Fin.ext hv⟩
-        have hnj : (f j.castSucc).val ≠ last.val := fun hv => hex ⟨j, Fin.ext hv⟩
-        split at hgv <;> split at hgv <;> simp only at hgv <;> omega
+        by_cases hi' : (f i.castSucc).val < last.val
+        · by_cases hj' : (f j.castSucc).val < last.val
+          · simp only [hi', hj', ↓reduceDIte] at hgv; exact hgv
+          · simp only [hi', hj', ↓reduceDIte] at hgv
+            have hle : last.val ≤ (f j.castSucc).val - 1 :=
+              Nat.le_sub_one_of_lt (hgt_of_nlt j hj')
+            exact absurd (hgv ▸ hi') (Nat.not_lt.mpr hle)
+        · by_cases hj' : (f j.castSucc).val < last.val
+          · simp only [hi', hj', ↓reduceDIte] at hgv
+            have hle : last.val ≤ (f i.castSucc).val - 1 :=
+              Nat.le_sub_one_of_lt (hgt_of_nlt i hi')
+            exact absurd (hgv.symm ▸ hj') (Nat.not_lt.mpr hle)
+          · simp only [hi', hj', ↓reduceDIte] at hgv
+            have hpi : 1 ≤ (f i.castSucc).val :=
+              Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.zero_le _) (hgt_of_nlt i hi'))
+            have hpj : 1 ≤ (f j.castSucc).val :=
+              Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.zero_le _) (hgt_of_nlt j hj'))
+            rw [← Nat.sub_add_cancel hpi, ← Nat.sub_add_cancel hpj, hgv]
 
 private theorem parL0_rashomon_of_all_covered {P : UnifiedProb} {cfg : ParL0Spec P}
     {M : Nat} {pool : TopMPool P.p} {tol : Rat} (hvalid : ParTopMPoolValid P cfg M pool)
@@ -323,16 +417,20 @@ private theorem parL0_rashomon_of_all_covered {P : UnifiedProb} {cfg : ParL0Spec
   · intro β hβ hnot
     rcases hcov β hβ with ⟨a, ha, hs, _⟩ | ⟨hfull, hMpos, hcut⟩
     · exact False.elim (hnot a ha hs)
-    · have := (hvalid.2.1 (M - 1) (by omega)).2; exact ⟨hfull, hMpos, hcut, by grind⟩
+    · have hle := (hvalid.2.1 (M - 1) (by rw [hfull]; exact Nat.sub_lt hMpos Nat.zero_lt_one)).2
+      exact ⟨hfull, hMpos, hcut, Rat.le_trans (r_sub_le hle Rat.le_refl) hcut⟩
   · intro a ha β hβ hsupp
-    have := (hvalid.2.1 a ha).2
+    have hle := (hvalid.2.1 a ha).2
     rcases hcov β hβ with ⟨b, hb, hsb, hgap⟩ | ⟨hfull, hMpos, hcut⟩
     · have hab : a = b := by
         by_cases heq : a = b
         · exact heq
         · exact False.elim (hvalid.2.2.1 a b ha hb heq (suppEq_trans (suppEq_symm hsupp) hsb))
-      subst hab; exact ⟨hgap, by grind⟩
-    · have := hvalid.2.2.2 a (M - 1) (by omega) (by omega); exact ⟨by grind, by grind⟩
+      subst hab; exact ⟨hgap, Rat.le_trans (r_sub_le hle Rat.le_refl) hgap⟩
+    · have hmono := hvalid.2.2.2 a (M - 1) (Nat.le_sub_one_of_lt (hfull ▸ ha))
+        (by rw [hfull]; exact Nat.sub_lt hMpos Nat.zero_lt_one)
+      have hgap := Rat.le_trans (r_sub_le hmono Rat.le_refl) hcut
+      exact ⟨hgap, Rat.le_trans (r_sub_le hle Rat.le_refl) hgap⟩
   · intro f hf hdistinct
     have hle := hvalid.1
     by_cases heq : pool.len = M
@@ -341,11 +439,11 @@ private theorem parL0_rashomon_of_all_covered {P : UnifiedProb} {cfg : ParL0Spec
       have hmap : ∀ i : Fin M, ∃ a : Fin pool.len, suppEq (f i) (pool.beta a.val) := fun i =>
         match hcov (f i) (hf i) with
         | Or.inl ⟨a, ha, hs, _⟩ => ⟨⟨a, ha⟩, hs⟩
-        | Or.inr ⟨hfull, _, _⟩ => by omega
+        | Or.inr ⟨hfull, _, _⟩ => absurd hfull heq
       let g : Fin M → Fin pool.len := fun i => Classical.choose (hmap i)
       have hg : ∀ i : Fin M, suppEq (f i) (pool.beta (g i).val) :=
         fun i => Classical.choose_spec (hmap i)
-      rcases fin_pigeonhole_par (by omega : pool.len < M) g with ⟨i, j, hij, hgeq⟩
+      rcases fin_pigeonhole_par (Nat.lt_of_le_of_ne hle heq) g with ⟨i, j, hij, hgeq⟩
       have hfi := hg i; rw [hgeq] at hfi
       exact hdistinct i j hij (suppEq_trans hfi (suppEq_symm (hg j)))
 
@@ -373,18 +471,16 @@ private theorem parL0_lift_rashomon_R {R : Type u} [ArchimedeanField R]
     have ⟨hfull, hMpos, _, _⟩ := hopt.2.1 q0 hq0_feas fun a ha hsq =>
       hnot a ha fun j => by rw [ofRat_eq_zero_iff]; exact (hq0_supp j).symm.trans (hsq j)
     have hbound := parL0_lift_lb_R (R := R) hval hδ hβ' (bound := pool.pHi (M - 1) - tol)
-      fun q hqf hqs => by
-        have := (hopt.2.1 q hqf fun a ha hsq =>
-          hnot a ha fun j => by rw [ofRat_eq_zero_iff]; exact (hqs j).symm.trans (hsq j)).2.2.1
-        grind
+      fun q hqf hqs => r_sub_le_swap (hopt.2.1 q hqf fun a ha hsq =>
+        hnot a ha fun j => by rw [ofRat_eq_zero_iff]; exact (hqs j).symm.trans (hsq j)).2.2.1
     rw [ofRat_sub] at hbound; have hg := arch_sub_le_swap hbound
     exact ⟨hfull, hMpos, hg, arch_sub_le_of_le
-      (by rw [parL0ObjR_ofRat]; exact ofRat_le (hopt.1.2.1 (M - 1) (by omega)).2) hg⟩
+      (by rw [parL0ObjR_ofRat]
+          exact ofRat_le (hopt.1.2.1 (M - 1)
+            (by rw [hfull]; exact Nat.sub_lt hMpos Nat.zero_lt_one)).2) hg⟩
   · have hbound := parL0_lift_lb_R (R := R) hval hδ hβ' (bound := pool.pHi a - tol)
-      fun q hqf hqs => by
-        have := (hopt.2.2.1 a ha q hqf fun j => by
-          have hs := hsupp j; rw [ofRat_eq_zero_iff] at hs; exact (hqs j).trans hs).1
-        grind
+      fun q hqf hqs => r_sub_le_swap (hopt.2.2.1 a ha q hqf fun j => by
+        have hs := hsupp j; rw [ofRat_eq_zero_iff] at hs; exact (hqs j).trans hs).1
     rw [ofRat_sub] at hbound; have hg := arch_sub_le_swap hbound
     exact ⟨hg, arch_sub_le_of_le
       (by rw [parL0ObjR_ofRat]; exact ofRat_le (hopt.1.2.1 a ha).2) hg⟩
@@ -475,10 +571,14 @@ public theorem l0_topm_resplit_dag_sound {N : Nat}
   have hclose : ∀ r : Nat, ∀ i : Fin N, rank i ≤ r →
       L0TopMSubtreeClosed P cfg M P_final tol (dagNode i) := by
     intro r; induction r with
-    | zero => intro i _ β hβ hsat; exact (hdag i β hβ hsat).elim id fun ⟨_, hlt, _⟩ => by omega
+    | zero =>
+      intro i hi β hβ hsat
+      exact (hdag i β hβ hsat).elim id fun ⟨_, hlt, _⟩ =>
+        absurd (Nat.lt_of_lt_of_le hlt hi) (Nat.not_lt_zero _)
     | succ r ih =>
-      intro i _ β hβ hsat
-      exact (hdag i β hβ hsat).elim id fun ⟨j, hlt, hjsat⟩ => ih j (by omega) β hβ hjsat
+      intro i hi β hβ hsat
+      exact (hdag i β hβ hsat).elim id fun ⟨j, hlt, hjsat⟩ =>
+        ih j (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le hlt hi)) β hβ hjsat
   refine l0_topm_frontier_union_sound hfront fun s hs => ?_
   have hs' : s < roots.length := by simpa [List.length_map] using hs
   have heq : (roots.map dagNode)[s]'hs = dagNode (roots[s]'hs') := by simp
@@ -552,15 +652,14 @@ private theorem unified_dot_matVec (P : UnifiedProb) (β : RVec P.p) (θ : RVec 
   have h1 : finSum (fun i => finSum (fun j => P.X i j * β j) * θ i) =
       finSum (fun i => finSum (fun j => P.X i j * β j * θ i)) :=
     finSum_congr fun i => by
-      have hm : finSum (fun j => P.X i j * β j) * θ i =
-          θ i * finSum (fun j => P.X i j * β j) := by grind
-      rw [hm, ← finSum_mul_left]; exact finSum_congr fun j => by grind
+      rw [Rat.mul_comm _ (θ i), ← finSum_mul_left]; exact finSum_congr fun j => by ac_rfl
   rw [h1, finSum_swap]
   refine finSum_congr fun j => ?_
-  unfold dot; rw [← finSum_mul_left]; exact finSum_congr fun i => by grind
+  unfold dot; rw [← finSum_mul_left]; exact finSum_congr fun i => by ac_rfl
 
 private theorem unified_penCoord_zero (P : UnifiedProb) (j : Fin P.p) : P.penCoord j 0 = 0 := by
-  unfold UnifiedProb.penCoord ratPosPart ratNegPart ratSq; simp; grind
+  unfold UnifiedProb.penCoord ratPosPart ratNegPart ratSq
+  simp only [Rat.le_refl, ↓reduceIte, Rat.neg_zero, Rat.mul_zero, Rat.add_zero]
 private theorem unified_coord_gap_nonneg {P : UnifiedProb} {lam0 : RVec P.p}
     {ν : Fin P.p → NodeState} {θ : RVec P.n} {μ : Rat} {C : Fin P.p → Rat}
     (hC : ∀ j : Fin P.p, ν j ≠ .fixed0 →
@@ -568,17 +667,38 @@ private theorem unified_coord_gap_nonneg {P : UnifiedProb} {lam0 : RVec P.p}
     {β : RVec P.p} (hβ : P.BoxFeas β) (hcons : Consistent ν β) (j : Fin P.p) :
     0 ≤ unifiedCoordGap P lam0 ν θ μ C β j := by
   unfold unifiedCoordGap; cases hs : ν j with
-  | fixed0 => rw [(hcons j).1 hs, unified_penCoord_zero]; simp; grind
+  | fixed0 =>
+    rw [(hcons j).1 hs, unified_penCoord_zero]
+    simp only [↓reduceIte, Rat.add_zero, Rat.zero_mul, r_sub_zero]; exact Rat.le_refl
   | fixed1 =>
-    have hnz := (hcons j).2 hs; have := hC j (by rw [hs]; decide) (β j) (hβ j).1 (hβ j).2
-    simp only [hnz, ↓reduceIte]; grind
+    have hnz := (hcons j).2 hs
+    have hc := hC j (by rw [hs]; decide) (β j) (hβ j).1 (hβ j).2
+    simp only [hnz, ↓reduceIte]
+    have heq : lam0 j + P.penCoord j (β j) + (C j - lam0 j) = P.penCoord j (β j) + C j := by
+      rw [Rat.sub_eq_add_neg,
+        show lam0 j + P.penCoord j (β j) + (C j + -lam0 j) =
+          (lam0 j + -lam0 j) + (P.penCoord j (β j) + C j) by ac_rfl,
+        Rat.add_neg_cancel, Rat.zero_add]
+    rw [heq, Rat.mul_comm (β j)]; exact r_sub_nonneg_of_le hc
   | undec =>
     by_cases hz : β j = 0
-    · rw [hz, unified_penCoord_zero]; simp only [↓reduceIte, ne_eq, not_true_eq_false]
-      have := L0BwenProb.rat_max_ge_left 0 (C j - lam0 j - μ); grind
-    · have := hC j (by rw [hs]; decide) (β j) (hβ j).1 (hβ j).2
-      have := L0BwenProb.rat_max_ge_right 0 (C j - lam0 j - μ)
-      simp only [hz, ↓reduceIte, ne_eq, not_false_eq_true]; grind
+    · rw [hz, unified_penCoord_zero]
+      simp only [↓reduceIte, ne_eq, not_true_eq_false, Rat.add_zero, Rat.zero_add, Rat.zero_mul,
+        r_sub_zero]
+      exact L0BwenProb.rat_max_ge_left 0 (C j - lam0 j - μ)
+    · have hc := hC j (by rw [hs]; decide) (β j) (hβ j).1 (hβ j).2
+      have hmax := L0BwenProb.rat_max_ge_right 0 (C j - lam0 j - μ)
+      simp only [hz, ↓reduceIte, ne_eq, not_false_eq_true]
+      have h1 : P.penCoord j (β j) + C j ≤
+          lam0 j + P.penCoord j (β j) + (max 0 (C j - lam0 j - μ) + μ) := by
+        have hm := r_add_le_left (r_add_le_right hmax μ) (lam0 j + P.penCoord j (β j))
+        rwa [show lam0 j + P.penCoord j (β j) + (C j - lam0 j - μ + μ) =
+            P.penCoord j (β j) + C j by
+          rw [r_sub_add_cancel, Rat.sub_eq_add_neg,
+            show lam0 j + P.penCoord j (β j) + (C j + -lam0 j) =
+              (lam0 j + -lam0 j) + (P.penCoord j (β j) + C j) by ac_rfl,
+            Rat.add_neg_cancel, Rat.zero_add]] at hm
+      rw [Rat.mul_comm (β j)]; exact r_sub_nonneg_of_le (Rat.le_trans hc h1)
 private theorem unified_card_dual_sum_le {P : UnifiedProb} {lam0 : RVec P.p}
     {ν : Fin P.p → NodeState} {K : Nat} {θ : RVec P.n} {μ D_lo : Rat} {C : Fin P.p → Rat}
     (hcert : UnifiedCachedDualCert P lam0 ν K θ μ D_lo C)
@@ -588,14 +708,24 @@ private theorem unified_card_dual_sum_le {P : UnifiedProb} {lam0 : RVec P.p}
   have hsq : (1 / 2) * normSq (P.res β) - (dot P.y θ - (1 / 2) * normSq θ) =
       (1 / 2) * normSq (vecSub (P.res β) θ) - dot (P.matVec β) θ := by
     have hdot : dot (P.res β) θ = dot P.y θ - dot (P.matVec β) θ := by
-      unfold dot UnifiedProb.res vecSub; rw [← finSum_sub]; exact finSum_congr fun i => by grind
+      unfold dot UnifiedProb.res vecSub; rw [← finSum_sub]
+      exact finSum_congr fun i => r_sub_mul _ _ _
     have hns : normSq (vecSub (P.res β) θ) =
         normSq (P.res β) - 2 * dot (P.res β) θ + normSq θ := by
       unfold normSq dot vecSub ratSq
       rw [finSum_congr (g := fun i => P.res β i * P.res β i +
-            ((-2) * (P.res β i * θ i) + θ i * θ i)) (fun i => by grind),
-        finSum_add, finSum_add, finSum_mul_left]; grind
-    rw [hns, hdot]; grind
+            ((-2) * (P.res β i * θ i) + θ i * θ i)) (fun i => r_sq_sub_expand _ _),
+        finSum_add, finSum_add, finSum_mul_left, Rat.neg_mul, ← Rat.add_assoc,
+        ← Rat.sub_eq_add_neg]
+    rw [hns, hdot, Rat.mul_add, r_mul_sub, r_mul_sub 2, r_mul_sub (1 / 2),
+      ← Rat.mul_assoc (1 / 2) 2, ← Rat.mul_assoc (1 / 2) 2,
+      Rat.mul_comm (1 / 2) 2, r_half_two, Rat.one_mul, Rat.one_mul]
+    simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+    rw [show (1 / 2) * normSq (P.res β) + (-dot P.y θ + dot (P.matVec β) θ) +
+          (1 / 2) * normSq θ + -dot (P.matVec β) θ =
+        (1 / 2) * normSq (P.res β) + (-dot P.y θ + (1 / 2) * normSq θ) +
+          (dot (P.matVec β) θ + -dot (P.matVec β) θ) by ac_rfl,
+      Rat.add_neg_cancel, Rat.add_zero]
   rw [unified_dot_matVec P β θ] at hsq
   have hcomb :
       finSum (fun j : Fin P.p => (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j)) +
@@ -607,7 +737,15 @@ private theorem unified_card_dual_sum_le {P : UnifiedProb} {lam0 : RVec P.p}
       finSum (unifiedCoordGap P lam0 ν θ μ C β) := by
     rw [← finSum_add, ← finSum_sub, ← finSum_add, ← finSum_sub]
     exact finSum_congr fun j => by
-      unfold unifiedCoordGap; cases ν j <;> (by_cases hz : β j = 0 <;> simp [hz] <;> grind)
+      unfold unifiedCoordGap; cases ν j
+      · by_cases hz : β j = 0
+        · simp only [hz, ↓reduceIte, ne_eq, not_true_eq_false, and_false, reduceCtorEq,
+            r_sub_zero, Rat.add_zero]
+        · simp only [hz, ↓reduceIte, ne_eq, not_false_eq_true, and_true, reduceCtorEq,
+            r_sub_zero, Rat.add_assoc]
+      · simp only [reduceCtorEq, false_and, ↓reduceIte, r_sub_zero, Rat.add_zero]
+      · simp only [reduceCtorEq, false_and, ↓reduceIte, Rat.add_zero]
+        simp only [Rat.sub_eq_add_neg]; ac_rfl
   have hns_nn : 0 ≤ (1 / 2) * normSq (vecSub (P.res β) θ) :=
     Rat.mul_nonneg (rat_div_nonneg (by decide) (by decide)) (normSq_nonneg _)
   have hcnt : finCount (fun j : Fin P.p => (ν j == .undec) && (if β j = 0 then false else true)) ≤
@@ -623,7 +761,8 @@ private theorem unified_card_dual_sum_le {P : UnifiedProb} {lam0 : RVec P.p}
       rcases hj with h1 | ⟨_, hnz⟩
       · simp [(hcons j).2 h1]
       · exact hnz
-    unfold nodeFixed1Count; omega
+    unfold nodeFixed1Count
+    exact Nat.le_sub_of_add_le' (hadd ▸ Nat.le_trans hle hcard)
   have hμsum : finSum (fun j : Fin P.p => if ν j = .undec ∧ β j ≠ 0 then μ else 0) =
       (finCount (fun j : Fin P.p => (ν j == .undec) && (if β j = 0 then false else true)) : Rat) *
         μ := by
@@ -632,8 +771,68 @@ private theorem unified_card_dual_sum_le {P : UnifiedProb} {lam0 : RVec P.p}
   have hμdiff : 0 ≤ ((K - nodeFixed1Count ν : Nat) : Rat) * μ -
       finSum (fun j : Fin P.p => if ν j = .undec ∧ β j ≠ 0 then μ else 0) := by
     rw [hμsum]
-    have hm := Rat.mul_le_mul_of_nonneg_right (Rat.natCast_le_natCast.mpr hcnt) hμ; grind
-  unfold parL0Obj; grind
+    exact r_sub_nonneg_of_le (Rat.mul_le_mul_of_nonneg_right (Rat.natCast_le_natCast.mpr hcnt) hμ)
+  unfold parL0Obj
+  have h1 : (1 / 2 : Rat) * normSq (P.res β) +
+      finSum (fun j : Fin P.p => (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j)) -
+      (dot P.y θ - (1 / 2 : Rat) * normSq θ - ((K - nodeFixed1Count ν : Nat) : Rat) * μ +
+        finSum (fun j : Fin P.p => if ν j = .fixed1 then lam0 j else 0) -
+        finSum (fun j : Fin P.p =>
+          match ν j with | .fixed0 => 0 | .fixed1 => C j | .undec => max 0 (C j - lam0 j - μ))) ≤
+      (1 / 2 : Rat) * normSq (P.res β) +
+      finSum (fun j : Fin P.p => (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j)) - D_lo :=
+    r_sub_le Rat.le_refl hDlo
+  have hdecomp : (1 / 2 : Rat) * normSq (P.res β) +
+      finSum (fun j : Fin P.p => (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j)) -
+      (dot P.y θ - (1 / 2 : Rat) * normSq θ - ((K - nodeFixed1Count ν : Nat) : Rat) * μ +
+        finSum (fun j : Fin P.p => if ν j = .fixed1 then lam0 j else 0) -
+        finSum (fun j : Fin P.p =>
+          match ν j with | .fixed0 => 0 | .fixed1 => C j | .undec => max 0 (C j - lam0 j - μ))) =
+      finSum (unifiedCoordGap P lam0 ν θ μ C β) +
+      ((1 / 2 : Rat) * normSq (vecSub (P.res β) θ) +
+        (((K - nodeFixed1Count ν : Nat) : Rat) * μ -
+          finSum (fun j : Fin P.p => if ν j = .undec ∧ β j ≠ 0 then μ else 0))) := by
+    rw [← hcomb]
+    have hstep : (1 / 2 : Rat) * normSq (P.res β) +
+        finSum (fun j : Fin P.p => (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j)) -
+        (dot P.y θ - (1 / 2 : Rat) * normSq θ - ((K - nodeFixed1Count ν : Nat) : Rat) * μ +
+          finSum (fun j : Fin P.p => if ν j = .fixed1 then lam0 j else 0) -
+          finSum (fun j : Fin P.p =>
+            match ν j with | .fixed0 => 0 | .fixed1 => C j | .undec => max 0 (C j - lam0 j - μ))) =
+        ((1 / 2 : Rat) * normSq (P.res β) - (dot P.y θ - (1 / 2 : Rat) * normSq θ)) +
+        (finSum (fun j : Fin P.p => (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j)) +
+          finSum (fun j : Fin P.p =>
+            match ν j with | .fixed0 => 0 | .fixed1 => C j | .undec => max 0 (C j - lam0 j - μ)) -
+          finSum (fun j : Fin P.p => if ν j = .fixed1 then lam0 j else 0) +
+          ((K - nodeFixed1Count ν : Nat) : Rat) * μ) := by
+      simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]; ac_rfl
+    rw [hstep, hsq]
+    simp only [Rat.sub_eq_add_neg]
+    rw [show (1 / 2 : Rat) * normSq (vecSub (P.res β) θ) + -finSum (fun j => β j * P.xtVec θ j) +
+          (finSum (fun j => (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j)) +
+            finSum (fun j => match ν j with
+              | .fixed0 => 0 | .fixed1 => C j | .undec => max 0 (C j + -lam0 j + -μ)) +
+            -finSum (fun j => if ν j = .fixed1 then lam0 j else 0) +
+            ((K - nodeFixed1Count ν : Nat) : Rat) * μ) =
+        finSum (fun j => (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j)) +
+          finSum (fun j => match ν j with
+            | .fixed0 => 0 | .fixed1 => C j | .undec => max 0 (C j + -lam0 j + -μ)) +
+          -finSum (fun j => if ν j = .fixed1 then lam0 j else 0) +
+          (finSum (fun j => if ν j = .undec ∧ β j ≠ 0 then μ else 0) +
+            -finSum (fun j => if ν j = .undec ∧ β j ≠ 0 then μ else 0)) +
+          -finSum (fun j => β j * P.xtVec θ j) +
+          ((1 / 2 : Rat) * normSq (vecSub (P.res β) θ) + ((K - nodeFixed1Count ν : Nat) : Rat) * μ)
+        by rw [Rat.add_neg_cancel, Rat.add_zero]; ac_rfl]
+    ac_rfl
+  rw [hdecomp] at h1
+  have hle_sum : finSum (unifiedCoordGap P lam0 ν θ μ C β) ≤
+      finSum (unifiedCoordGap P lam0 ν θ μ C β) +
+      ((1 / 2) * normSq (vecSub (P.res β) θ) +
+        (((K - nodeFixed1Count ν : Nat) : Rat) * μ -
+          finSum (fun j : Fin P.p => if ν j = .undec ∧ β j ≠ 0 then μ else 0))) := by
+    have := r_add_le_left (Rat.add_nonneg hns_nn hμdiff) (finSum (unifiedCoordGap P lam0 ν θ μ C β))
+    rwa [Rat.add_zero] at this
+  exact Rat.le_trans hle_sum h1
 
 private theorem unified_card_dual_weak_duality {P : UnifiedProb} {lam0 : RVec P.p}
     {ν : Fin P.p → NodeState} {K : Nat} {θ : RVec P.n} {μ D_lo : Rat} {C : Fin P.p → Rat}
@@ -643,7 +842,7 @@ private theorem unified_card_dual_weak_duality {P : UnifiedProb} {lam0 : RVec P.
   have hle := unified_card_dual_sum_le hcert hcons hcard
   have hnn := finSum_nonneg (f := unifiedCoordGap P lam0 ν θ μ C β)
     fun j => unified_coord_gap_nonneg hcert.1 hβ hcons j
-  grind
+  exact r_le_of_sub_nonneg (Rat.le_trans hnn hle)
 private theorem unified_screen_fix0_sound {P : UnifiedProb} {lam0 : RVec P.p}
     {ν : Fin P.p → NodeState} {K : Nat} {θ : RVec P.n} {μ D_lo U G : Rat} {C : Fin P.p → Rat}
     (hcert : UnifiedCachedDualCert P lam0 ν K θ μ D_lo C)
@@ -656,11 +855,33 @@ private theorem unified_screen_fix0_sound {P : UnifiedProb} {lam0 : RVec P.p}
     have hsum := unified_card_dual_sum_le hcert hcons hcard
     have hsing := L0BwenProb.finSum_single_le (unifiedCoordGap P lam0 ν θ μ C β)
       (fun i => unified_coord_gap_nonneg hcert.1 hβ hcons i) j
-    have hgapj : unifiedCoordGap P lam0 ν θ μ C β j ≤ G := by grind
+    have hgapj : unifiedCoordGap P lam0 ν θ μ C β j ≤ G :=
+      Rat.le_trans hsing (Rat.le_trans hsum (Rat.le_trans (r_sub_le hU Rat.le_refl) hG))
     unfold unifiedCoordGap at hgapj; rw [hu] at hgapj
     simp only [hz, ↓reduceIte, ne_eq, not_false_eq_true] at hgapj
-    have := hcert.1 j (by rw [hu]; decide) (β j) (hβ j).1 (hβ j).2
-    have := L0BwenProb.rat_max_ge_left 0 (C j - lam0 j - μ); grind
+    have hc := hcert.1 j (by rw [hu]; decide) (β j) (hβ j).1 (hβ j).2
+    have hmax := L0BwenProb.rat_max_ge_left 0 (C j - lam0 j - μ)
+    have hnn1 : 0 ≤ P.penCoord j (β j) + C j - β j * P.xtVec θ j := by
+      rw [Rat.mul_comm (β j)]; exact r_sub_nonneg_of_le hc
+    have hnn := Rat.add_nonneg hnn1 hmax
+    have hlt := r_lt_of_le_lt (r_add_le_left hgapj (C j - lam0 j)) hscr
+    have hlt' : (P.penCoord j (β j) + C j - β j * P.xtVec θ j) +
+        max 0 (C j - lam0 j - μ) + μ < 0 + μ := by
+      rw [Rat.zero_add]
+      rwa [show C j - lam0 j +
+            (lam0 j + P.penCoord j (β j) + (max 0 (C j - lam0 j - μ) + μ) - β j * P.xtVec θ j) =
+          (P.penCoord j (β j) + C j - β j * P.xtVec θ j) +
+            max 0 (C j - lam0 j - μ) + μ by
+        simp only [Rat.sub_eq_add_neg]
+        rw [show C j + -lam0 j +
+              (lam0 j + P.penCoord j (β j) + (max 0 (C j + -lam0 j + -μ) + μ) +
+                -(β j * P.xtVec θ j)) =
+            (-lam0 j + lam0 j) + ((P.penCoord j (β j) + C j + -(β j * P.xtVec θ j)) +
+              max 0 (C j + -lam0 j + -μ) + μ) by ac_rfl,
+          Rat.neg_add_cancel, Rat.zero_add]] at hlt
+    exact r_not_le_of_lt (r_add_lt_right hlt' (-μ))
+      (by rwa [Rat.add_assoc, Rat.add_neg_cancel, Rat.add_zero, Rat.add_assoc,
+        Rat.add_neg_cancel, Rat.add_zero])
 private theorem unified_screen_fix1_sound {P : UnifiedProb} {lam0 : RVec P.p}
     {ν : Fin P.p → NodeState} {K : Nat} {θ : RVec P.n} {μ D_lo U G : Rat} {C : Fin P.p → Rat}
     (hcert : UnifiedCachedDualCert P lam0 ν K θ μ D_lo C)
@@ -671,10 +892,15 @@ private theorem unified_screen_fix1_sound {P : UnifiedProb} {lam0 : RVec P.p}
   have hsum := unified_card_dual_sum_le hcert hcons hcard
   have hsing := L0BwenProb.finSum_single_le (unifiedCoordGap P lam0 ν θ μ C β)
     (fun i => unified_coord_gap_nonneg hcert.1 hβ hcons i) j
-  have hgapj : unifiedCoordGap P lam0 ν θ μ C β j ≤ G := by grind
+  have hgapj : unifiedCoordGap P lam0 ν θ μ C β j ≤ G :=
+    Rat.le_trans hsing (Rat.le_trans hsum (Rat.le_trans (r_sub_le hU Rat.le_refl) hG))
   unfold unifiedCoordGap at hgapj; rw [hu, hz, unified_penCoord_zero] at hgapj
-  simp only [↓reduceIte, ne_eq, not_true_eq_false] at hgapj
-  have := L0BwenProb.rat_max_ge_right 0 (C j - lam0 j - μ); grind
+  simp only [↓reduceIte, ne_eq, not_true_eq_false, Rat.add_zero, Rat.zero_add, Rat.zero_mul,
+    r_sub_zero] at hgapj
+  have hmax := L0BwenProb.rat_max_ge_right 0 (C j - lam0 j - μ)
+  have hle := r_le_add_of_sub_le (Rat.le_trans hmax hgapj)
+  rw [Rat.add_comm] at hle
+  exact r_not_le_of_lt hscr hle
 private theorem suppEqBool_iff {p : Nat} (β₁ β₂ : RVec p) :
     suppEqBool β₁ β₂ = true ↔ suppEq β₁ β₂ := by
   unfold suppEqBool; rw [List.all_eq_true, suppEq_iff_suppMask]
@@ -708,7 +934,8 @@ private theorem insertSorted_sorted_par {p : Nat} (e : TopMEntry p) (l : List (T
         List.pairwise_cons.mpr ⟨hx, hxs⟩⟩
     · rename_i hgt
       exact List.pairwise_cons.mpr ⟨fun y hy =>
-        ((insertSorted_mem_par e xs y).mp hy).elim (fun h => by rw [h]; grind) (hx y), ih hxs⟩
+        ((insertSorted_mem_par e xs y).mp hy).elim
+          (fun h => by rw [h]; exact Rat.le_of_lt (Rat.not_le.mp hgt)) (hx y), ih hxs⟩
 private theorem insertSorted_distinct_par {p : Nat} (e : TopMEntry p) (l : List (TopMEntry p))
     (hd : l.Pairwise (fun a b => ¬ suppEq a.beta b.beta))
     (hne : ∀ x ∈ l, ¬ suppEq e.beta x.beta) :
@@ -730,13 +957,17 @@ private theorem pairwise_iff_getD_par {α : Type} (R : α → α → Prop) (l : 
   | cons _ xs ih =>
     rw [List.pairwise_cons, ih]; constructor
     · rintro ⟨hx, hxs⟩ i j hij hj
-      cases j with | zero => omega | succ j' => cases i with
-        | zero => exact hx _ (getD_mem_par xs d (by simp at hj; omega))
-        | succ i' => exact hxs i' j' (by omega) (by simp at hj; omega)
-    · intro h; refine ⟨fun y hy => ?_, fun i j hij hj =>
-        by simpa using h (i + 1) (j + 1) (by omega) (by simp; omega)⟩
-      rcases exists_getD_par xs d hy with ⟨k, hk, rfl⟩
-      simpa using h 0 (k + 1) (Nat.zero_lt_succ k) (by simp; omega)
+      cases j with
+      | zero => exact absurd hij (Nat.not_lt_zero _)
+      | succ j' =>
+        cases i with
+        | zero => exact hx _ (getD_mem_par xs d (Nat.lt_of_succ_lt_succ (by simpa using hj)))
+        | succ i' =>
+          exact hxs i' j' (Nat.lt_of_succ_lt_succ hij) (Nat.lt_of_succ_lt_succ (by simpa using hj))
+    · intro h; refine ⟨fun y hy => ?_, fun i j hij hj => ?_⟩
+      · rcases exists_getD_par xs d hy with ⟨k, hk, rfl⟩
+        simpa using h 0 (k + 1) (Nat.zero_lt_succ k) (by simpa using Nat.succ_lt_succ hk)
+      · simpa using h (i + 1) (j + 1) (Nat.succ_lt_succ hij) (by simpa using Nat.succ_lt_succ hj)
 private theorem parTopMPoolValid_iff_pw (P : UnifiedProb) (cfg : ParL0Spec P)
     (M : Nat) (pool : TopMPool P.p) :
     ParTopMPoolValid P cfg M pool ↔
@@ -749,8 +980,9 @@ private theorem parTopMPoolValid_iff_pw (P : UnifiedProb) (cfg : ParL0Spec P)
       pairwise_iff_getD_par _ pool.entries (defaultTopMEntry P.p)]
   constructor
   · rintro ⟨hle, hfeas, hdist, hsort⟩
-    refine ⟨hle, fun x hx => ?_, fun i j hij hj => hdist i j (by omega) hj (by omega),
-      fun i j hij hj => hsort i j (by omega) hj⟩
+    refine ⟨hle, fun x hx => ?_,
+      fun i j hij hj => hdist i j (Nat.lt_trans hij hj) hj (Nat.ne_of_lt hij),
+      fun i j hij hj => hsort i j (Nat.le_of_lt hij) hj⟩
     rcases exists_getD_par pool.entries (defaultTopMEntry P.p) hx with ⟨a, ha, rfl⟩
     exact hfeas a ha
   · rintro ⟨hle, hfeas, hdist, hsort⟩
@@ -758,11 +990,12 @@ private theorem parTopMPoolValid_iff_pw (P : UnifiedProb) (cfg : ParL0Spec P)
       fun a b ha hb hab => by
         by_cases hlt : a < b
         · exact hdist a b hlt hb
-        · exact fun h => hdist b a (by omega) ha (suppEq_symm h),
+        · exact fun h => hdist b a (Nat.lt_of_le_of_ne (Nat.le_of_not_lt hlt) (Ne.symm hab))
+            ha (suppEq_symm h),
       fun a b hab hb => by
         by_cases heq : a = b
         · subst heq; exact Rat.le_refl
-        · exact hsort a b (by omega) hb⟩
+        · exact hsort a b (Nat.lt_of_le_of_ne hab heq) hb⟩
 private theorem sorted_take_dom {p M : Nat} (hM : 0 < M) {l : List (TopMEntry p)}
     (hs : l.Pairwise (fun a b => a.pHi ≤ b.pHi)) {x : TopMEntry p} (hx : x ∈ l) :
     let pool' : TopMPool p := ⟨l.take M⟩
@@ -773,12 +1006,16 @@ private theorem sorted_take_dom {p M : Nat} (hM : 0 < M) {l : List (TopMEntry p)
     fun k hk => by rw [List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hk,
       ← List.getD_eq_getElem?_getD]
   by_cases hlt : i < M
-  · exact Or.inl ⟨i, by unfold pool' TopMPool.len; rw [List.length_take]; omega,
+  · exact Or.inl ⟨i, by
+        unfold pool' TopMPool.len; rw [List.length_take]; exact Nat.lt_min.mpr ⟨hlt, hi⟩,
       by unfold pool' TopMPool.beta; rw [hget i hlt, hgi]; exact suppEq_refl _,
       by unfold pool' TopMPool.pHi; rw [hget i hlt, hgi]; exact Rat.le_refl⟩
-  · refine Or.inr ⟨by unfold pool' TopMPool.len; rw [List.length_take]; omega, hM, ?_⟩
-    unfold pool' TopMPool.pHi; rw [hget (M - 1) (by omega), ← hgi]
-    exact (pairwise_iff_getD_par _ l (defaultTopMEntry p)).mp hs (M - 1) i (by omega) hi
+  · refine Or.inr ⟨by
+        unfold pool' TopMPool.len; rw [List.length_take]
+        exact Nat.min_eq_left (Nat.le_trans (Nat.le_of_not_lt hlt) (Nat.le_of_lt hi)), hM, ?_⟩
+    unfold pool' TopMPool.pHi; rw [hget (M - 1) (Nat.sub_lt hM Nat.zero_lt_one), ← hgi]
+    exact (pairwise_iff_getD_par _ l (defaultTopMEntry p)).mp hs (M - 1) i
+      (Nat.lt_of_lt_of_le (Nat.sub_lt hM Nat.zero_lt_one) (Nat.le_of_not_lt hlt)) hi
 private theorem poolDominates_refl {p : Nat} (M : Nat) (pool : TopMPool p) :
     PoolDominates M pool pool :=
   ⟨Nat.le_refl _, fun hf _ => ⟨hf, Rat.le_refl⟩,
@@ -802,8 +1039,8 @@ private theorem distinct_pool_no_inj_lt {p k n : Nat} {pw res : TopMPool p}
     fun i => Classical.choose_spec (hmap i)
   rcases fin_pigeonhole_par hlt g with ⟨i, j, hij, hgeq⟩
   have hi := hg i; rw [hgeq] at hi
-  exact hdist i.val j.val (by omega) (by omega) (fun hv => hij (Fin.ext hv))
-    (suppEq_trans hi (suppEq_symm (hg j)))
+  exact hdist i.val j.val (Nat.lt_of_lt_of_le i.isLt hkle) (Nat.lt_of_lt_of_le j.isLt hkle)
+    (fun hv => hij (Fin.ext hv)) (suppEq_trans hi (suppEq_symm (hg j)))
 private theorem poolDominates_of_entry_cov {P : UnifiedProb} {cfg : ParL0Spec P} {M : Nat}
     {res pw : TopMPool P.p} (hres : ParTopMPoolValid P cfg M res)
     (hpw : ParTopMPoolValid P cfg M pw)
@@ -816,21 +1053,22 @@ private theorem poolDominates_of_entry_cov {P : UnifiedProb} {cfg : ParL0Spec P}
     · exact False.elim (distinct_pool_no_inj_lt hpw.2.2.1 (Nat.le_refl _) hlt fun i =>
         match hcov i.val i.isLt with
         | Or.inl ⟨b, hb, hsb, _⟩ => ⟨⟨b, hb⟩, hsb⟩
-        | Or.inr ⟨hfM, _, _⟩ => by have := hpw.1; omega)
-    · omega
+        | Or.inr ⟨hfM, _, _⟩ => absurd (hfM ▸ hlt) (Nat.not_lt.mpr hpw.1))
+    · exact Nat.le_of_not_lt hlt
   refine ⟨hlen_ge, fun hfull hMpos => ?_, hcov⟩
-  have hfM : res.len = M := by have := hres.1; omega
+  have hfM : res.len = M := Nat.le_antisymm hres.1 (hfull ▸ hlen_ge)
   refine ⟨hfM, ?_⟩
   by_cases hgt : pw.pHi (M - 1) < res.pHi (M - 1)
-  · exact False.elim (distinct_pool_no_inj_lt hpw.2.2.1 (by omega) (by omega : M - 1 < M)
+  · have hMsub : M - 1 < M := Nat.sub_lt hMpos Nat.zero_lt_one
+    exact False.elim (distinct_pool_no_inj_lt hpw.2.2.1 (hfull ▸ Nat.le_refl M) hMsub
       fun i => by
-        have hi_le := hpw.2.2.2 i.val (M - 1) (by omega) (by omega)
-        rcases hcov i.val (by omega) with ⟨b, hb, hsb, hleb⟩ | ⟨_, _, hleb⟩
+        have hi_le := hpw.2.2.2 i.val (M - 1) (Nat.le_sub_one_of_lt i.isLt) (hfull ▸ hMsub)
+        rcases hcov i.val (hfull ▸ i.isLt) with ⟨b, hb, hsb, hleb⟩ | ⟨_, _, hleb⟩
         · by_cases hbl : b = M - 1
-          · subst hbl; grind
-          · exact ⟨⟨b, by omega⟩, hsb⟩
-        · grind)
-  · grind
+          · subst hbl; exact absurd (Rat.le_trans hleb hi_le) (r_not_le_of_lt hgt)
+          · exact ⟨⟨b, Nat.lt_of_le_of_ne (Nat.le_sub_one_of_lt (hfM ▸ hb)) hbl⟩, hsb⟩
+        · exact absurd (Rat.le_trans hleb hi_le) (r_not_le_of_lt hgt))
+  · exact Rat.not_lt.mp hgt
 
 private theorem poolMergeEntry_sound {P : UnifiedProb} {cfg : ParL0Spec P}
     {M : Nat} (hM : 0 < M) {pool : TopMPool P.p} (hv : ParTopMPoolValid P cfg M pool)
@@ -873,7 +1111,7 @@ private theorem poolMergeEntry_sound {P : UnifiedProb} {cfg : ParL0Spec P}
         by_cases hle : x.pHi ≤ e.pHi
         · exact False.elim (hany (List.any_eq_true.mpr
             ⟨x, hx, by simp [(suppEqBool_iff e.beta x.beta).mpr hseq, hle]⟩))
-        · grind
+        · exact Rat.not_le.mp hle
       rcases he_cov with ⟨b, hb, hsb, hleb⟩ | ⟨hf, hMp, hleb⟩
       · exact Or.inl ⟨b, hb, suppEq_trans (suppEq_symm hseq) hsb,
           Rat.le_trans hleb (Rat.le_of_lt hlt)⟩
@@ -916,13 +1154,17 @@ public theorem l0_par_cutoff_monotone {P : UnifiedProb} {cfg : ParL0Spec P}
     (∀ {M : Nat} {P_early P_final : TopMPool P.p}, PoolDominates M P_final P_early →
       ∀ β : RVec P.p, ParTopMCovered P cfg M P_early tol β →
         ParTopMCovered P cfg M P_final tol β) := by
-  refine ⟨fun h => by grind, fun h => by grind, fun h => by grind, fun _ h => by grind, ?_⟩
+  refine ⟨fun h => Rat.le_trans (r_sub_le hle Rat.le_refl) h,
+    fun h => r_lt_of_le_lt hle h,
+    fun h => Rat.le_trans (r_sub_le hle Rat.le_refl) h,
+    fun _ h => Rat.le_trans h hle, ?_⟩
   intro M P_early P_final hdom β hcov
   rcases hcov with ⟨a, ha, hs, hgap⟩ | ⟨hfull, hMpos, hcut⟩
   · rcases hdom.2.2 a ha with ⟨b, hb, hsb, hleb⟩ | ⟨hf, hMpos, hleb⟩
-    · exact Or.inl ⟨b, hb, suppEq_trans hs hsb, by grind⟩
-    · exact Or.inr ⟨hf, hMpos, by grind⟩
-  · have ⟨hf, hleb⟩ := hdom.2.1 hfull hMpos; exact Or.inr ⟨hf, hMpos, by grind⟩
+    · exact Or.inl ⟨b, hb, suppEq_trans hs hsb, Rat.le_trans (r_sub_le hleb Rat.le_refl) hgap⟩
+    · exact Or.inr ⟨hf, hMpos, Rat.le_trans (r_sub_le hleb Rat.le_refl) hgap⟩
+  · have ⟨hf, hleb⟩ := hdom.2.1 hfull hMpos
+    exact Or.inr ⟨hf, hMpos, Rat.le_trans (r_sub_le hleb Rat.le_refl) hcut⟩
 
 /-- **Theorem 2b — Monotone `DUAL_PRUNE` Transfer (`<= std3`, zero re-solving!):** -/
 public theorem l0_par_dual_prune_monotone {P : UnifiedProb} {cfg : ParL0Spec P}
@@ -932,9 +1174,9 @@ public theorem l0_par_dual_prune_monotone {P : UnifiedProb} {cfg : ParL0Spec P}
     (hprune_early : U_early - D_lo ≤ tol)
     (hfull : P_final.len = M) (hMpos : 0 < M) (hle : P_final.pHi (M - 1) ≤ U_early) :
     P_final.pHi (M - 1) - D_lo ≤ tol ∧ L0TopMSubtreeClosed P cfg M P_final tol F := by
-  refine ⟨by grind, fun β hβ hsat => ?_⟩
-  have := unified_card_dual_weak_duality hcert hβ.1 hsat.1 (cardFeas_le_cap hβ.2.1)
-  exact Or.inr ⟨hfull, hMpos, by grind⟩
+  refine ⟨Rat.le_trans (r_sub_le hle Rat.le_refl) hprune_early, fun β hβ hsat => ?_⟩
+  have hwd := unified_card_dual_weak_duality hcert hβ.1 hsat.1 (cardFeas_le_cap hβ.2.1)
+  exact Or.inr ⟨hfull, hMpos, Rat.le_trans (r_sub_le hle hwd) hprune_early⟩
 
 section KelleyMonotone
 variable {m p T : Nat} (P : L0BwenProb m p) {w : Fin T → Rat} {θ : Fin T → RVec m}
@@ -951,9 +1193,11 @@ public theorem l0_par_kelley_dual_prune_monotone (hw : ∀ t, 0 ≤ w t) (hw1 : 
     (∀ {R : Type u} [ArchimedeanField R] (β : Fin p → R),
       P.toBwenProblem.BoxFeasR β → ConsistentR ν β → supportSizeR β ≤ K →
       ofRat (R := R) U_final - P.objR β ≤ ofRat tol) := by
-  refine ⟨by grind, fun {R} _ β hβ hcons hcard => ?_⟩
+  have hprune_fin : U_final - kelleyMuDualObj c_agg_lo g_agg_hi ν K μ ≤ tol :=
+    Rat.le_trans (r_sub_le hle Rat.le_refl) hprune_early
+  refine ⟨hprune_fin, fun {R} _ β hβ hcons hcard => ?_⟩
   have hwd := l0_el0ps_kelley_multicut_weak_duality_R P hw hw1 θ hc hg hμ hβ hcons hcard
-  have hq : U_final - tol ≤ kelleyMuDualObj c_agg_lo g_agg_hi ν K μ := by grind
+  have hq : U_final - tol ≤ kelleyMuDualObj c_agg_lo g_agg_hi ν K μ := r_sub_le_swap hprune_fin
   have hsubR := ofRat_le (R := R) hq; rw [ofRat_sub] at hsubR
   exact arch_sub_le_swap (le_trans hsubR (le_trans hwd.1 hwd.2))
 
@@ -989,7 +1233,7 @@ public theorem l0_par_fix0_monotone {P : UnifiedProb} {cfg : ParL0Spec P}
     U_final - D_lo ≤ G ∧
     (∀ β : RVec P.p, ParL0Feas P cfg β → Consistent ν β →
       parL0Obj P cfg.lam0 β ≤ U_final → β j = 0) :=
-  ⟨by grind, fun β hβ hcons hU =>
+  ⟨Rat.le_trans (r_sub_le hle Rat.le_refl) hG_early, fun _ hβ hcons hU =>
     unified_screen_fix0_sound hcert hβ.1 hcons (cardFeas_le_cap hβ.2.1)
       (Rat.le_trans hU hle) hG_early j hu hscr⟩
 
@@ -1002,7 +1246,7 @@ public theorem l0_par_fix1_monotone {P : UnifiedProb} {cfg : ParL0Spec P}
     U_final - D_lo ≤ G ∧
     (∀ β : RVec P.p, ParL0Feas P cfg β → Consistent ν β →
       parL0Obj P cfg.lam0 β ≤ U_final → β j ≠ 0) :=
-  ⟨by grind, fun β hβ hcons hU =>
+  ⟨Rat.le_trans (r_sub_le hle Rat.le_refl) hG_early, fun _ hβ hcons hU =>
     unified_screen_fix1_sound hcert hβ.1 hcons (cardFeas_le_cap hβ.2.1)
       (Rat.le_trans hU hle) hG_early j hu hscr⟩
 
@@ -1016,7 +1260,7 @@ public theorem l0_par_must_pick_monotone {R : Type u} [ArchimedeanField R]
     (∀ β : Fin p → R, P.toBwenProblem.BoxFeasR β → ConsistentR ν β →
       CompDistinctFeasR compId β → supportSizeR β ≤ K → P.objR β ≤ ofRat U_final →
       ∃ j : Fin p, compId j = c ∧ ν j = .undec ∧ β j ≠ 0) :=
-  ⟨by grind, fun β hβ hcons hcomp hcard hU =>
+  ⟨r_lt_of_le_lt hle hmp_early, fun _ hβ hcons hcomp hcard hU =>
     l0_el0ps_cluster_must_pick_sound_R P compId hβ hcons hcomp hcard hμ
       (le_trans hU (ofRat_le hle)) c hmp_early⟩
 
@@ -1031,10 +1275,15 @@ public theorem l0_par_mp_dom0_monotone {P : UnifiedProb} {cfg : ParL0Spec P}
     U_final - D_lo ≤ G ∧
     (∀ β : RVec P.p, ParL0Feas P cfg β → Consistent ν β →
       parL0Obj P cfg.lam0 β ≤ U_final → β j₀ = 0) := by
-  refine ⟨by grind, fun β hβ hcons hU => ?_⟩
+  refine ⟨Rat.le_trans (r_sub_le hle Rat.le_refl) hG_early, fun β hβ hcons hU => ?_⟩
   by_cases hz : β j₀ = 0
   · exact hz
-  · exfalso; have := hcert.2.2 β hβ.1 hcons (hβ.2.2.2 hcd) j₀ hgrp0 hz; grind
+  · exfalso
+    have hlb := hcert.2.2 β hβ.1 hcons (hβ.2.2.2 hcd) j₀ hgrp0 hz
+    have hlt := r_add_lt_right hscr D_lo
+    rw [Rat.add_comm (mpMax - _) D_lo] at hlt
+    have hub := Rat.le_trans hlb (Rat.le_trans hU (Rat.le_trans hle (r_le_add_of_sub_le hG_early)))
+    exact r_not_le_of_lt hlt hub
 
 /-- **Theorem 2f — Exact Root-OBBT Compatibility (`<= std3`):** -/
 public theorem l0_par_root_obbt_compat {P : UnifiedProb} {cfg : ParL0Spec P}
@@ -1051,7 +1300,8 @@ public theorem l0_par_root_obbt_compat {P : UnifiedProb} {cfg : ParL0Spec P}
   · have hb := hobbt β hβ (Rat.le_trans hU hle)
     exact hclosed β hβ ⟨hsat.1, hsat.2.1, fun j =>
       ⟨optLoMax_sat _ _ _ (hsat.2.2 j).1 (hb j).1, optHiMin_sat _ _ _ (hsat.2.2 j).2 (hb j).2⟩⟩
-  · exact Or.inr ⟨hfull, hMpos, by grind⟩
+  · exact Or.inr ⟨hfull, hMpos,
+      Rat.le_trans (r_sub_nonpos_of_le (Rat.le_of_lt (Rat.not_le.mp hU))) htol⟩
 /-- **Theorem 2g — Monotonic Multi-Worker Pool Merge Soundness (`<= std3`):** -/
 public theorem l0_par_pool_merge_sound {P : UnifiedProb} {cfg : ParL0Spec P}
     {M : Nat} (hM : 0 < M) {pools : List (TopMPool P.p)}
@@ -1351,8 +1601,9 @@ end
 /-! ## 4. Negative Non-Vacuity Theorems (Proof Architecture Checklist §5) -/
 private def parCexProb : UnifiedProb := {
   n := 1, p := 1, ng := 0,
-  hn := ⟨by omega, by unfold bwenMaxDim; omega⟩, hp := ⟨by omega, by unfold bwenMaxDim; omega⟩,
-  hng := by omega, X := fun _ _ => 1, y := fun _ => 2,
+  hn := ⟨Nat.le_refl 1, by unfold bwenMaxDim; decide⟩,
+  hp := ⟨Nat.le_refl 1, by unfold bwenMaxDim; decide⟩,
+  hng := Nat.zero_le 1, X := fun _ _ => 1, y := fun _ => 2,
   lamPos := fun _ => 0, lamNeg := fun _ => 0, rho := fun _ => 0,
   lo := fun _ => some 0, hi := fun _ => none,
   hlamPos := fun _ => Rat.le_refl, hlamNeg := fun _ => Rat.le_refl, hrho := fun _ => Rat.le_refl,
@@ -1364,15 +1615,18 @@ private def parCexCfg : ParL0Spec parCexProb := { lam0 := fun _ => 0, mode := .a
 private def parCexIdx0 : Fin parCexProb.p := ⟨0, by decide⟩
 private def parCexZeroPool : TopMPool parCexProb.p := ⟨[⟨fun _ => 0, 2⟩]⟩
 private theorem finSum_fin1_par (f : Fin 1 → Rat) : finSum f = f 0 := by
-  unfold finSum; change (0 : Rat) + f 0 = f 0; grind
+  unfold finSum; exact Rat.zero_add _
 private theorem parCex_idx_eq (j : Fin parCexProb.p) : j = parCexIdx0 := by
-  apply Fin.ext; have hj := j.isLt; change j.val < 1 at hj; change j.val = 0; omega
+  apply Fin.ext; have hj := j.isLt; change j.val < 1 at hj; change j.val = 0
+  exact Nat.le_zero.mp (Nat.le_of_lt_succ hj)
 private theorem parCex_obj_eq (β : RVec parCexProb.p) :
     parL0Obj parCexProb parCexCfg.lam0 β = (1 / 2) * ratSq (2 - β parCexIdx0) := by
   unfold parL0Obj normSq UnifiedProb.res vecSub UnifiedProb.matVec UnifiedProb.penCoord
     ratPosPart ratNegPart parCexProb parCexCfg parCexIdx0
   rw [finSum_fin1_par, finSum_fin1_par, finSum_fin1_par]
-  dsimp only; split <;> (try split) <;> grind
+  dsimp only
+  rw [Rat.one_mul, r_zero_div]
+  simp only [Rat.zero_mul, Rat.add_zero, ite_self]; rfl
 private theorem parCex_validProb : ParL0ValidProb parCexProb parCexCfg.lam0 :=
   ⟨rfl, fun _ => rfl, fun _ => ⟨Rat.le_refl, trivial, Rat.le_refl⟩⟩
 private theorem parCex_zero_feas : ParL0Feas parCexProb parCexCfg (fun _ => 0) :=
@@ -1386,7 +1640,8 @@ private theorem parCex_two_feas : ParL0Feas parCexProb parCexCfg (fun _ => 2) :=
 private theorem parCex_two_not_in_pool :
     ∀ a : Nat, a < parCexZeroPool.len → ¬ suppEq (fun _ => (2 : Rat)) (parCexZeroPool.beta a) := by
   intro a ha hsq
-  have ha0 : a = 0 := by unfold TopMPool.len parCexZeroPool at ha; simp at ha; omega
+  have ha0 : a = 0 := by
+    unfold TopMPool.len parCexZeroPool at ha; simp at ha; exact ha
   subst ha0
   exact (by decide : (2 : Rat) ≠ 0)
     ((hsq parCexIdx0).mpr (by unfold TopMPool.beta parCexZeroPool; rfl))
@@ -1394,7 +1649,10 @@ private theorem parCex_pool_valid : ParTopMPoolValid parCexProb parCexCfg 1 parC
   refine (parTopMPoolValid_iff_pw parCexProb parCexCfg 1 parCexZeroPool).mpr
     ⟨Nat.le_refl 1, fun x hx => ?_, List.pairwise_singleton _ _, List.pairwise_singleton _ _⟩
   have hxeq : x = ⟨fun _ => 0, 2⟩ := by simpa [parCexZeroPool] using hx
-  rw [hxeq]; refine ⟨parCex_zero_feas, ?_⟩; rw [parCex_obj_eq]; unfold ratSq; grind
+  rw [hxeq]; refine ⟨parCex_zero_feas, ?_⟩
+  rw [parCex_obj_eq]; unfold ratSq
+  rw [r_sub_zero, ← Rat.mul_assoc, Rat.mul_comm (1 / 2) 2, r_half_two, Rat.one_mul]
+  exact Rat.le_refl
 
 public section
 
@@ -1416,11 +1674,18 @@ public theorem l0_par_missing_shard_not_closed :
     have hz : β parCexIdx0 = 0 := (hsat.1 parCexIdx0).1 rfl
     refine Or.inl ⟨0, by decide, fun j => ?_, ?_⟩
     · rw [parCex_idx_eq j]; unfold TopMPool.beta parCexZeroPool; simp [hz]
-    · rw [parCex_obj_eq, hz]; unfold TopMPool.pHi parCexZeroPool ratSq; simp; grind
+    · rw [parCex_obj_eq, hz]; unfold TopMPool.pHi parCexZeroPool ratSq
+      change (2 : Rat) - 1 / 2 * ((2 - 0) * (2 - 0)) ≤ 0
+      rw [r_sub_zero, ← Rat.mul_assoc, Rat.mul_comm (1 / 2) 2, r_half_two, Rat.one_mul,
+        Rat.sub_eq_add_neg, Rat.add_neg_cancel]
+      exact Rat.le_refl
   · intro hopt
     have hcut := (hopt.2.1 (fun _ => 2) parCex_two_feas parCex_two_not_in_pool).2.2.1
     rw [parCex_obj_eq] at hcut
-    unfold TopMPool.pHi parCexZeroPool ratSq at hcut; simp at hcut; grind
+    unfold TopMPool.pHi parCexZeroPool ratSq at hcut
+    change (2 : Rat) - 1 / 2 * ((2 - 2) * (2 - 2)) ≤ 0 at hcut
+    rw [Rat.sub_eq_add_neg 2 2, Rat.add_neg_cancel, Rat.zero_mul, Rat.mul_zero, r_sub_zero] at hcut
+    exact absurd hcut (by decide)
 
 /-- **Theorem 4b — Empty-Frontier Equivalence (`<= std3`):** -/
 public theorem l0_par_empty_frontier_iff_root_closed {P : UnifiedProb} {cfg : ParL0Spec P}
@@ -1445,15 +1710,20 @@ public theorem l0_par_cut_increase_unsound :
   let F1 : ParFrontierNode parCexProb.p := ParFrontierNode.ofAssign (fun _ => .fixed1)
   have hp0 : parCexZeroPool.pHi 0 = 2 := by unfold TopMPool.pHi parCexZeroPool; rfl
   refine ⟨parCexProb, parCexCfg, parCexZeroPool, F1, fun _ => 0, fun _ => 0, 0, 0, 0,
-    by rw [hp0]; grind, ?_, by grind, by rw [hp0]; grind, ?_⟩
+    by rw [hp0]; decide, ?_, by rw [r_sub_zero]; exact Rat.le_refl,
+    by rw [hp0, r_sub_zero]; decide, ?_⟩
   · refine ⟨fun j _ z _ _ => ?_, Rat.le_refl, ?_, ?_⟩
     · unfold UnifiedProb.xtVec UnifiedProb.col dot UnifiedProb.penCoord ratPosPart ratNegPart
         ratSq parCexProb
-      rw [finSum_fin1_par]; dsimp only; split <;> (try split) <;> grind
+      rw [finSum_fin1_par]; dsimp only
+      rw [Rat.mul_zero, Rat.zero_mul, r_zero_div]
+      simp only [Rat.zero_mul, Rat.add_zero]; exact Rat.le_refl
     · unfold nodeFixed1Count finCount F1 ParFrontierNode.ofAssign parCexCfg CardMode.cap parCexProb
       decide
     · unfold dot normSq ratSq parCexProb parCexCfg F1 ParFrontierNode.ofAssign
-      rw [finSum_fin1_par, finSum_fin1_par, finSum_fin1_par, finSum_fin1_par]; dsimp only; grind
+      rw [finSum_fin1_par, finSum_fin1_par, finSum_fin1_par, finSum_fin1_par]; dsimp only
+      simp only [Rat.mul_zero, r_sub_zero, Rat.add_zero, ↓reduceIte]
+      exact Rat.le_refl
   · intro hcl
     have hsat : F1.Sat (fun _ => 2) :=
       ⟨fun _ => ⟨(fun h => by cases h), fun _ => (by decide : (2 : Rat) ≠ 0)⟩,
@@ -1461,7 +1731,10 @@ public theorem l0_par_cut_increase_unsound :
     rcases hcl (fun _ => 2) parCex_two_feas hsat with ⟨a, ha, hsq, _⟩ | ⟨_, _, hcut⟩
     · exact parCex_two_not_in_pool a ha hsq
     · rw [parCex_obj_eq] at hcut; have hp0' : parCexZeroPool.pHi (1 - 1) = 2 := hp0
-      rw [hp0'] at hcut; unfold ratSq at hcut; grind
+      rw [hp0'] at hcut; unfold ratSq at hcut
+      rw [Rat.sub_eq_add_neg 2 2, Rat.add_neg_cancel, Rat.zero_mul, Rat.mul_zero,
+        r_sub_zero] at hcut
+      exact absurd hcut (by decide)
 
 end
 /-! ## 5. `<= std3` Compile-Time Axiom Guards -/

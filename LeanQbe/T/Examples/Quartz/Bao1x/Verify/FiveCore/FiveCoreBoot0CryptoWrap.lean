@@ -34,14 +34,109 @@ open LeanQbe.T.Examples.Crypto.Ed25519
 open LeanQbe.T.Examples.Crypto.Sha512.Spec
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (fin4_cases_mk)
 
+private theorem cw_out_sub {a lo hi lo' hi' : Nat} (h : a < lo ∨ hi ≤ a)
+    (h1 : lo ≤ lo') (h2 : hi' ≤ hi) : a < lo' ∨ hi' ≤ a :=
+  h.imp (fun hlt => Nat.lt_of_lt_of_le hlt h1) (Nat.le_trans h2)
+
+private theorem cw_out_mid {a lo m1 m2 hi o1 o2 : Nat}
+    (h : a < lo ∨ (m1 ≤ a ∧ a < m2) ∨ hi ≤ a)
+    (h1 : lo ≤ o1) (h2 : o2 ≤ m1 ∨ m2 ≤ o1) (h3 : o2 ≤ hi) : a < o1 ∨ o2 ≤ a := by
+  rcases h with h | ⟨hlo, hhi⟩ | h
+  · exact Or.inl (Nat.lt_of_lt_of_le h h1)
+  · rcases h2 with h2 | h2
+    · exact Or.inr (Nat.le_trans h2 hlo)
+    · exact Or.inl (Nat.lt_of_lt_of_le hhi h2)
+  · exact Or.inr (Nat.le_trans h3 h)
+
+private theorem cw_out_mid_sub {a lo hi lo' m1 m2 hi' : Nat} (h : a < lo ∨ hi ≤ a)
+    (h1 : lo ≤ lo') (h2 : hi' ≤ hi) : a < lo' ∨ (m1 ≤ a ∧ a < m2) ∨ hi' ≤ a :=
+  match h with
+  | Or.inl hlt => Or.inl (Nat.lt_of_lt_of_le hlt h1)
+  | Or.inr hge => Or.inr (Or.inr (Nat.le_trans h2 hge))
+
+private theorem cw_out_mid_of_not_in2 {a l1 h1 l2 h2 : Nat} (_h12 : h1 ≤ l2)
+    (hn1 : ¬(l1 ≤ a ∧ a < h1)) (hn2 : ¬(l2 ≤ a ∧ a < h2)) :
+    a < l1 ∨ (h1 ≤ a ∧ a < l2) ∨ h2 ≤ a :=
+  match Nat.lt_or_ge a l1 with
+  | Or.inl h => Or.inl h
+  | Or.inr hge1 =>
+    have hgeH1 : h1 ≤ a := Nat.le_of_not_lt fun hlt => hn1 ⟨hge1, hlt⟩
+    match Nat.lt_or_ge a l2 with
+    | Or.inl h => Or.inr (Or.inl ⟨hgeH1, h⟩)
+    | Or.inr hge2 => Or.inr (Or.inr (Nat.le_of_not_lt fun hlt => hn2 ⟨hge2, hlt⟩))
+
+private theorem cw_out_mid_of_not_in3 {a l1 h1 l2 h2 h3 : Nat}
+    (hn1 : ¬(l1 ≤ a ∧ a < h1)) (hn2 : ¬(l2 ≤ a ∧ a < h2)) (hn3 : ¬(h2 ≤ a ∧ a < h3)) :
+    a < l1 ∨ (h1 ≤ a ∧ a < l2) ∨ h3 ≤ a :=
+  match Nat.lt_or_ge a l1 with
+  | Or.inl h => Or.inl h
+  | Or.inr hge1 =>
+    have hgeH1 : h1 ≤ a := Nat.le_of_not_lt fun hlt => hn1 ⟨hge1, hlt⟩
+    match Nat.lt_or_ge a l2 with
+    | Or.inl h => Or.inr (Or.inl ⟨hgeH1, h⟩)
+    | Or.inr hge2 =>
+      have hgeH2 : h2 ≤ a := Nat.le_of_not_lt fun hlt => hn2 ⟨hge2, hlt⟩
+      Or.inr (Or.inr (Nat.le_of_not_lt fun hlt => hn3 ⟨hgeH2, hlt⟩))
+
+private theorem cw_sub_ge_of_out {a b : BitVec 32} {lo len : Nat} (hB : b.toNat = lo)
+    (hLen : lo + len ≤ 2 ^ 32) (hOut : a.toNat < lo ∨ lo + len ≤ a.toNat) :
+    len ≤ (a - b).toNat := by
+  rw [BitVec.toNat_sub, hB]
+  rcases hOut with hlt | hge
+  · have hSlt : 2 ^ 32 - lo + a.toNat < 2 ^ 32 := by
+      have h1 : 2 ^ 32 - lo + a.toNat < 2 ^ 32 - lo + lo := Nat.add_lt_add_left hlt _
+      rwa [Nat.sub_add_cancel (Nat.le_trans (Nat.le_add_right lo len) hLen)] at h1
+    rw [Nat.mod_eq_of_lt hSlt]
+    exact Nat.le_trans (Nat.le_sub_of_add_le (Nat.add_comm lo len ▸ hLen)) (Nat.le_add_right _ _)
+  · have hLoLeA : lo ≤ a.toNat := Nat.le_trans (Nat.le_add_right lo len) hge
+    have hEq : 2 ^ 32 - lo + a.toNat = (a.toNat - lo) + 2 ^ 32 := by
+      have h1 : 2 ^ 32 - lo + a.toNat = 2 ^ 32 - lo + (lo + (a.toNat - lo)) :=
+        congrArg (2 ^ 32 - lo + ·) (Nat.add_sub_of_le hLoLeA).symm
+      rw [h1, ← Nat.add_assoc, Nat.sub_add_cancel (Nat.le_trans (Nat.le_add_right lo len) hLen),
+          Nat.add_comm]
+    rw [hEq, Nat.add_mod_right, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) a.isLt)]
+    exact Nat.le_sub_of_add_le (Nat.add_comm lo len ▸ hge)
+
+private theorem cw_sub_lt_of_in {a b : BitVec 32} {lo len : Nat} (hB : b.toNat = lo)
+    (hLo : lo ≤ 2 ^ 32) (hIn : lo ≤ a.toNat ∧ a.toNat < lo + len) : (a - b).toNat < len := by
+  rw [BitVec.toNat_sub, hB]
+  have hEq : 2 ^ 32 - lo + a.toNat = (a.toNat - lo) + 2 ^ 32 := by
+    have h1 : 2 ^ 32 - lo + a.toNat = 2 ^ 32 - lo + (lo + (a.toNat - lo)) :=
+      congrArg (2 ^ 32 - lo + ·) (Nat.add_sub_of_le hIn.1).symm
+    rw [h1, ← Nat.add_assoc, Nat.sub_add_cancel hLo, Nat.add_comm]
+  rw [hEq, Nat.add_mod_right, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) a.isLt)]
+  exact Nat.sub_lt_left_of_lt_add hIn.1 (Nat.add_comm lo len ▸ hIn.2)
+
+private theorem cw_bv32_add2 {base : BitVec 32} {bVal o1 o2 : Nat}
+    (hB : base.toNat = bVal) (hNw : bVal + o1 + o2 < 2 ^ 32) :
+    (base + BitVec.ofNat 32 o1 + BitVec.ofNat 32 o2).toNat = bVal + o1 + o2 := by
+  have h1 : (base + BitVec.ofNat 32 o1).toNat = bVal + o1 := by
+    rw [vc_bv32_add_ofNat (hB ▸ Nat.lt_of_le_of_lt (Nat.le_add_right _ o2) hNw), hB]
+  rw [vc_bv32_add_ofNat (h1 ▸ hNw), h1]
+
+private theorem cw_enum3 {lo x : Nat} (h1 : lo ≤ x) (h2 : x ≤ lo + 2) :
+    x = lo + 2 ∨ x = lo + 1 ∨ x = lo := by
+  have hk : x - lo ≤ 2 := Nat.sub_le_of_le_add (Nat.add_comm _ _ ▸ h2)
+  have hx : x = lo + (x - lo) := (Nat.add_sub_of_le h1).symm
+  match h : x - lo, hk with
+  | 2, _ => exact Or.inl (hx.trans (congrArg (lo + ·) h))
+  | 1, _ => exact Or.inr (Or.inl (hx.trans (congrArg (lo + ·) h)))
+  | 0, _ => exact Or.inr (Or.inr (hx.trans (congrArg (lo + ·) h)))
+  | n + 3, hLe =>
+    exact absurd hLe (Nat.not_le.mpr
+      (Nat.lt_of_lt_of_le (by decide : 2 < 3) (Nat.le_add_left 3 n)))
+
+private theorem cw_ne_of_not_in {a b lo hi : Nat} (hOut : ¬(lo ≤ a ∧ a ≤ hi))
+    (h1 : lo ≤ b) (h2 : b ≤ hi) : b ≠ a := fun hEq => hOut (hEq ▸ ⟨h1, h2⟩)
+
 private theorem cw_map_range32_append_left {r s : List UInt8} (hr : r.length = 32) :
     (List.range 32).map (fun i => (r ++ s).getD i 0) = r := by
   apply List.ext_getElem (by simp [hr])
   intro i hi _
   have hi32 : i < 32 := by simp at hi; exact hi
   simp only [List.getElem_map, List.getElem_range, List.getD_eq_getElem?_getD,
-    List.getElem?_append_left (show i < r.length by omega),
-    List.getElem?_eq_getElem (show i < r.length by omega)]; rfl
+    List.getElem?_append_left (hr.symm ▸ hi32),
+    List.getElem?_eq_getElem (hr.symm ▸ hi32)]; rfl
 
 private theorem cw_map_range32_append_right {r s : List UInt8}
     (hr : r.length = 32) (hs : s.length = 32) :
@@ -49,9 +144,9 @@ private theorem cw_map_range32_append_right {r s : List UInt8}
   apply List.ext_getElem (by simp [hs])
   intro i hi _
   have hi32 : i < 32 := by simp at hi; exact hi
-  simp only [List.getElem_map, List.getElem_range, List.getD_eq_getElem?_getD,
-    List.getElem?_append_right (show r.length ≤ 32 + i by omega), hr, Nat.add_sub_cancel_left,
-    List.getElem?_eq_getElem (show i < s.length by omega)]; rfl
+  simp only [List.getElem_map, List.getElem_range, List.getD_eq_getElem?_getD]
+  rw [List.getElem?_append_right (hr.symm ▸ Nat.le_add_right 32 i), hr, Nat.add_sub_cancel_left,
+      List.getElem?_eq_getElem (hs.symm ▸ hi32)]; rfl
 
 private theorem cw_vexRBytes_length : vexRBytes.length = 32 := by decide
 
@@ -190,15 +285,14 @@ public theorem fiveCore_decomp_exec (env : MmioEnv 32) {x : BitVec 32} (k : Fin 
       rw [wordRegionV2_eq_byteRegionV2, wordRegionV2_eq_byteRegionV2]
       apply byteRegionV2_congr; intro idx hIdx
       dsimp only [wordBytes]; congr 1
-      have hI : idx / 4 < 40 := by omega
       unfold extPack40
       by_cases h10 : idx / 4 < 10
       · simp [h10]
       · by_cases h20 : idx / 4 < 20
-        · simp only [h10, h20, ↓reduceIte]; rw [show 10 + (idx / 4 - 10) = idx / 4 by omega]
+        · simp only [h10, h20, ↓reduceIte]; rw [Nat.add_sub_of_le (Nat.le_of_not_lt h10)]
         · by_cases h30 : idx / 4 < 30
-          · simp only [h10, h20, h30, ↓reduceIte]; rw [show 20 + (idx / 4 - 20) = idx / 4 by omega]
-          · simp only [h10, h20, h30, ↓reduceIte]; rw [show 30 + (idx / 4 - 30) = idx / 4 by omega]
+          · simp only [h10, h20, h30, ↓reduceIte]; rw [Nat.add_sub_of_le (Nat.le_of_not_lt h20)]
+          · simp only [h10, h20, h30, ↓reduceIte]; rw [Nat.add_sub_of_le (Nat.le_of_not_lt h30)]
     rw [hAs]; exact hS3
   have hMem0 := cw_carve_sep_chain2 (cw_carve_sep_chain2 (cw_carve_sep_chain2
     (cw_carve_sep_chain2 (cw_carve_sep_chain2 (cw_carve_sep_chain2 hS1 hS2) hS3') hS4) hS5) hS6) hS7
@@ -233,15 +327,15 @@ public theorem fiveCore_decomp_exec (env : MmioEnv 32) {x : BitVec 32} (k : Fin 
        0x611f_f8e0 ≤ a.toNat) →
       st'.mach.data.dmem.get? a = st.mach.data.dmem.get? a := by
     intro a hOut
-    have hOutSp : 4 * 612 ≤ (a - spBase).toNat := by
-      have hB : spBase.toNat = 0x611f_ea9c := by decide
-      rw [BitVec.toNat_sub]; omega
-    have hOutTag : 4 * 1 ≤ (a - outPtr).toNat := by
-      have hB : outPtr.toNat = 0x611f_f83c := by decide
-      rw [BitVec.toNat_sub]; omega
-    have hOutExt : 4 * 40 ≤ (a - (outPtr + 4#32)).toNat := by
-      have hB : (outPtr + 4#32).toNat = 0x611f_f840 := by decide
-      rw [BitVec.toNat_sub]; omega
+    have hOutSp : 4 * 612 ≤ (a - spBase).toNat :=
+      cw_sub_ge_of_out (lo := 0x611f_ea9c) (by decide) (by decide)
+        (cw_out_mid hOut (by decide) (Or.inl (by decide)) (by decide))
+    have hOutTag : 4 * 1 ≤ (a - outPtr).toNat :=
+      cw_sub_ge_of_out (lo := 0x611f_f83c) (by decide) (by decide)
+        (cw_out_mid hOut (by decide) (Or.inr (by decide)) (by decide))
+    have hOutExt : 4 * 40 ≤ (a - (outPtr + 4#32)).toNat :=
+      cw_sub_ge_of_out (lo := 0x611f_f840) (by decide) (by decide)
+        (cw_out_mid hOut (by decide) (Or.inr (by decide)) (by decide))
     have hRest0 : ∀ (Q : Mem 32 → Prop),
         ((CryptoRegionV2.word spBase 612 stW).asSep ⋆
          (CryptoRegionV2.word outPtr 1 tagW).asSep ⋆
@@ -315,9 +409,7 @@ public theorem fiveCore_decomp_exec (env : MmioEnv 32) {x : BitVec 32} (k : Fin 
            (CryptoRegionV2.rodata RODATA_SQRT_M1_OFF 40).asSep ⋆ Eq r7)) st'.mach.data.dmem := by
         fperm hMemSemP
       rw [LeanQbe.T.sep_iff] at hM1; rcases hM1 with ⟨m1, m2, hu, hi, hm1, _⟩
-      have hSub : (a - spBase).toNat < 4 * 612 := by
-        have hB : spBase.toNat = 0x611f_ea9c := by decide
-        rw [BitVec.toNat_sub]; omega
+      have hSub : (a - spBase).toNat < 4 * 612 := cw_sub_lt_of_in (by decide) (by decide) hIn1
       obtain ⟨b, hb⟩ := cw_wordRegion_get?_some (by decide) hm1 a hSub
       exact ⟨b, hu ▸ cw_union_get?_some_left hi hb⟩
     · by_cases hIn2 : 0x611f_f83c ≤ a.toNat ∧ a.toNat < 0x611f_f840
@@ -330,9 +422,7 @@ public theorem fiveCore_decomp_exec (env : MmioEnv 32) {x : BitVec 32} (k : Fin 
              (CryptoRegionV2.rodata RODATA_SQRT_M1_OFF 40).asSep ⋆ Eq r7)) st'.mach.data.dmem := by
           fperm hMemSemP
         rw [LeanQbe.T.sep_iff] at hM2; rcases hM2 with ⟨m1, m2, hu, hi, hm1, _⟩
-        have hSub : (a - outPtr).toNat < 4 * 1 := by
-          have hB : outPtr.toNat = 0x611f_f83c := by decide
-          rw [BitVec.toNat_sub]; omega
+        have hSub : (a - outPtr).toNat < 4 * 1 := cw_sub_lt_of_in (by decide) (by decide) hIn2
         obtain ⟨b, hb⟩ := cw_wordRegion_get?_some (by decide) hm1 a hSub
         exact ⟨b, hu ▸ cw_union_get?_some_left hi hb⟩
       · by_cases hIn3 : 0x611f_f840 ≤ a.toNat ∧ a.toNat < 0x611f_f8e0
@@ -346,16 +436,13 @@ public theorem fiveCore_decomp_exec (env : MmioEnv 32) {x : BitVec 32} (k : Fin 
                  by
             fperm hMemSemP
           rw [LeanQbe.T.sep_iff] at hM3; rcases hM3 with ⟨m1, m2, hu, hi, hm1, _⟩
-          have hSub : (a - (outPtr + 4#32)).toNat < 4 * 40 := by
-            have hB : (outPtr + 4#32).toNat = 0x611f_f840 := by decide
-            rw [BitVec.toNat_sub]; omega
+          have hSub : (a - (outPtr + 4#32)).toNat < 4 * 40 :=
+            cw_sub_lt_of_in (by decide) (by decide) hIn3
           obtain ⟨b, hb⟩ := cw_wordRegion_get?_some (by decide) hm1 a hSub
           exact ⟨b, hu ▸ cw_union_get?_some_left hi hb⟩
-        · rw [hPresOut a (by omega)]; exact hInv.2.1 a hLo hHi
-  obtain ⟨hInv', hNs'⟩ := cw_inv_of_sram_patch hInv (fun a hOut => by
-    have hS0 : SRAM_BASE.toNat = 0x6100_0000 := by decide
-    have hS1 : SRAM_TOP.toNat = 0x6120_0000 := by decide
-    exact hPresOut a (by omega)) hSram'
+        · rw [hPresOut a (cw_out_mid_of_not_in3 hIn1 hIn2 hIn3)]; exact hInv.2.1 a hLo hHi
+  obtain ⟨hInv', hNs'⟩ := cw_inv_of_sram_patch hInv (fun a hOut =>
+    hPresOut a (cw_out_mid_sub hOut (by decide) (by decide))) hSram'
   have hTagLoad : Mem.loadInt st'.mach.data.dmem outPtr 4 = some 1 := by
     have hM2 : ((CryptoRegionV2.word outPtr 1 (fun _ => 1#32)).asSep ⋆
         ((CryptoRegionV2.word spBase 612 stackW').asSep ⋆
@@ -389,19 +476,16 @@ public theorem fiveCore_decomp_exec (env : MmioEnv 32) {x : BitVec 32} (k : Fin 
                   by rw [hA0]; exact Or.inr (by decide)⟩,
                  by rw [hA1]; exact Or.inl ⟨by decide, by decide⟩, trivial, by rw [hA0]; rfl⟩)
   have hLe : nAv ≤ kSem := Classical.byContradiction fun hGt => by
-    have hAvK := hBAv.2 kSem (by omega) st' hBSem
+    have hAvK := hBAv.2 kSem (Nat.lt_of_not_ge hGt) st' hBSem
     have hPc32 : pc32 st' = 0x6000_ad70#32 := by unfold pc32; rw [hPcSem]; exact cw_pc64_to32 _
     rw [hPc32] at hAvK; revert hAvK; decide
   have hEqN : nAv = kSem := Classical.byContradiction fun hNe => by
     have hTail := boot0Steps_suffix_of_le hBAv.1 hBSem hLe
     have hContra := hNoRev stAv hPcAv hLAv (by rw [hSpAv]; decide) hCalAv
-      (fun a hO => hOutAv a (by change a.toNat < spBase.toNat ∨ spBase.toNat + 2448 ≤ a.toNat
-                                have h1 : spBase.toNat = 0x611f_ea9c := by decide
-                                omega)
-        (by change a.toNat < outPtr.toNat ∨ outPtr.toNat + 164 ≤ a.toNat
-            have h2 : outPtr.toNat = 0x611f_f83c := by decide
-            omega))
-      hInvAv (kSem - nAv) (by omega) st' hTail hPcSem
+      (fun a hO => hOutAv a
+        (cw_out_mid hO (by decide) (Or.inl (by decide)) (by decide))
+        (cw_out_mid hO (by decide) (Or.inr (by decide)) (by decide)))
+      hInvAv (kSem - nAv) (Nat.sub_pos_of_lt (Nat.lt_of_le_of_ne hLe hNe)) st' hTail hPcSem
     exact hContra hLSem
   subst hEqN
   have hEqS : stAv = st' := MmioByteSteps.deterministic hBAv.1 hBSem
@@ -538,12 +622,12 @@ public theorem fiveCore_verify_st_exec (env0 : MmioEnv 32) {x : BitVec 32} (st :
       (fun h => by simp [sc1MsgBytes] at h) (by decide) (by decide)
       hBX hBY hBZ hBT hAX hAY hAZ hAT hLayF hMsgF hMem
   have hLe : nAv ≤ kSem := Classical.byContradiction fun hGt => by
-    have hAvK := hBAv.2 kSem (by omega) stSem hBSem
+    have hAvK := hBAv.2 kSem (Nat.lt_of_not_ge hGt) stSem hBSem
     have hPc32 : pc32 stSem = 0x6000_b5c4#32 := by unfold pc32; rw [hPcSem]; exact cw_pc64_to32 _
     rw [hPc32] at hAvK; revert hAvK; decide
   have hEqN : nAv = kSem := Classical.byContradiction fun hNe => by
-    exact hNoRev (kSem -
-      nAv) (by omega) stSem (boot0Steps_suffix_of_le hBAv.1 hBSem hLe) hPcSem hMmioSem
+    exact hNoRev (kSem - nAv) (Nat.sub_pos_of_lt (Nat.lt_of_le_of_ne hLe hNe)) stSem
+      (boot0Steps_suffix_of_le hBAv.1 hBSem hLe) hPcSem hMmioSem
   subst hEqN
   have hEqS : stAv = stSem := MmioByteSteps.deterministic hBAv.1 hBSem
   subst hEqS
@@ -605,7 +689,265 @@ private def cwC9aP3Init : RxState :=
     |>.set .s5 (some 28#32)) |>.set .s8 (some 0x611f_f374#32)
   ⟨0x6000_6d36#32, 0, r, .leaf none, t⟩
 
-set_option maxRecDepth 8192 in
+private noncomputable def cwAddrNoSeed (addr : BitVec 32) : Bool :=
+  !(0x6002_0500 ≤ addr.toNat && addr.toNat < 0x6002_0504)
+
+private noncomputable def cwReadNoSeed (addr : BitVec 32) : MemWidth → Bool
+  | .W8 => cwAddrNoSeed addr
+  | .W16 => cwAddrNoSeed addr && cwAddrNoSeed (addr + 1#32)
+  | .W32 => cwAddrNoSeed addr && cwAddrNoSeed (addr + 1#32) &&
+            cwAddrNoSeed (addr + 2#32) && cwAddrNoSeed (addr + 3#32)
+  | .W64 => true
+
+private noncomputable def cwOpNoSeed (s : RxState) : Operation → Bool
+  | .LB _ ⟨b, .int64 imm⟩ | .LBU _ ⟨b, .int64 imm⟩ =>
+    match s.regs.get b with
+    | some base => cwReadNoSeed (base + imm.toBitVec.setWidth 32) .W8
+    | none => true
+  | .LH _ ⟨b, .int64 imm⟩ | .LHU _ ⟨b, .int64 imm⟩ =>
+    match s.regs.get b with
+    | some base => cwReadNoSeed (base + imm.toBitVec.setWidth 32) .W16
+    | none => true
+  | .LW _ ⟨b, .int64 imm⟩ =>
+    match s.regs.get b with
+    | some base => cwReadNoSeed (base + imm.toBitVec.setWidth 32) .W32
+    | none => true
+  | _ => true
+
+private noncomputable def cwStepNoSeed (s : RxState) : Bool :=
+  match boot0FetchDecodeFast s.pc with
+  | none => true
+  | some (_, ⟨op⟩) => cwOpNoSeed s op
+
+private noncomputable def cwRxRunFrameNoSeed
+    (mmioVal : Nat → BitVec 32 → Nat → Option (BitVec 32))
+    (avoidB : BitVec 32 → Bool) (lo hi pLo pHi : Nat) (untr : List Reg) :
+    Nat → RxState → RxMmioSummary → Option (RxState × RxMmioSummary)
+  | 0, s, acc => some (s, acc)
+  | n + 1, s, acc =>
+    if !cwStepNoSeed s then none
+    else match rxStepFrame lo hi pLo pHi untr s, rxStepDirect 0#32 mmioVal avoidB s with
+      | some d, some s1 =>
+        cwRxRunFrameNoSeed mmioVal avoidB lo hi pLo pHi untr n s1
+          ⟨acc.opt2Cnt + d.opt2Cnt, acc.digCnt + d.digCnt,
+           acc.sawDig0 || d.sawDig0, acc.sawDig56 || d.sawDig56⟩
+      | _, _ => none
+
+private noncomputable def cwRxRunDirectNoSeed
+    (mmioVal : Nat → BitVec 32 → Nat → Option (BitVec 32))
+    (avoidB : BitVec 32 → Bool) : Nat → RxState → Option RxState
+  | 0, s => some s
+  | n + 1, s =>
+    if !cwStepNoSeed s then none
+    else match rxStepDirect 0#32 mmioVal avoidB s with
+      | some s1 => cwRxRunDirectNoSeed mmioVal avoidB n s1
+      | none => none
+
+private theorem cwAddrNoSeed_eq (seed addr : BitVec 32) (h : cwAddrNoSeed addr = true) :
+    rxReadRoByte seed addr = rxReadRoByte 0#32 addr := by
+  unfold cwAddrNoSeed at h; simp only [Bool.not_eq_true'] at h
+  unfold rxReadRoByte rxReadRoByteGen; dsimp only
+  split
+  · rfl
+  · split
+    · rfl
+    · simp only [h, Bool.false_eq_true, ↓reduceIte]
+
+private theorem cwReadNoSeed_eq (seed addr : BitVec 32) (mw : MemWidth)
+    (h : cwReadNoSeed addr mw = true) : rxReadRo seed addr mw = rxReadRo 0#32 addr mw := by
+  cases mw with
+  | W8 => unfold rxReadRo; rw [cwAddrNoSeed_eq seed addr h]
+  | W16 =>
+    simp only [cwReadNoSeed, Bool.and_eq_true] at h
+    unfold rxReadRo; rw [cwAddrNoSeed_eq seed addr h.1, cwAddrNoSeed_eq seed _ h.2]
+  | W32 =>
+    simp only [cwReadNoSeed, Bool.and_eq_true] at h
+    unfold rxReadRo
+    rw [cwAddrNoSeed_eq seed addr h.1.1.1, cwAddrNoSeed_eq seed _ h.1.1.2,
+        cwAddrNoSeed_eq seed _ h.1.2, cwAddrNoSeed_eq seed _ h.2]
+  | W64 => rfl
+
+private theorem cwDoLoadNoSeed_eq (seed : BitVec 32)
+    (mmioVal : Nat → BitVec 32 → Nat → Option (BitVec 32))
+    (nextPc : BitVec 32) (s : RxState) (rd b : Reg) (imm : Int64) (mw : MemWidth) (sg : Bool)
+    (h : (match s.regs.get b with
+      | some base => cwReadNoSeed (base + imm.toBitVec.setWidth 32) mw
+      | none => true) = true) :
+    (match s.regs.get b with
+      | none => none
+      | some base =>
+        let addr := base + imm.toBitVec.setWidth 32
+        if !isAligned mw addr then none
+        else if realUnmappedAddrB addr then
+          if !isBioM0AddrB addr then
+            let rv := (mmioVal s.dt addr mw.bits).map (fun v =>
+              let mask := if mw == MemWidth.W8 then v &&& 0xFF#32
+                          else if mw == MemWidth.W16 then v &&& 0xFFFF#32 else v
+              rxSextVal mw sg mask)
+            some { s with pc := nextPc, dt := s.dt + 1, regs := s.regs.set rd rv }
+          else none
+        else match rxReadRo seed addr mw with
+          | some v =>
+              some { s with pc := nextPc, dt := s.dt + 1,
+                            regs := s.regs.set rd (some (rxSextVal mw sg v)) }
+          | none =>
+            match rxSramLoad s.sramLo s.sramHi addr mw with
+            | some ov =>
+                some { s with pc := nextPc, dt := s.dt + 1,
+                              regs := s.regs.set rd (ov.map (rxSextVal mw sg)) }
+            | none => none) =
+    (match s.regs.get b with
+      | none => none
+      | some base =>
+        let addr := base + imm.toBitVec.setWidth 32
+        if !isAligned mw addr then none
+        else if realUnmappedAddrB addr then
+          if !isBioM0AddrB addr then
+            let rv := (mmioVal s.dt addr mw.bits).map (fun v =>
+              let mask := if mw == MemWidth.W8 then v &&& 0xFF#32
+                          else if mw == MemWidth.W16 then v &&& 0xFFFF#32 else v
+              rxSextVal mw sg mask)
+            some { s with pc := nextPc, dt := s.dt + 1, regs := s.regs.set rd rv }
+          else none
+        else match rxReadRo 0#32 addr mw with
+          | some v =>
+              some { s with pc := nextPc, dt := s.dt + 1,
+                            regs := s.regs.set rd (some (rxSextVal mw sg v)) }
+          | none =>
+            match rxSramLoad s.sramLo s.sramHi addr mw with
+            | some ov =>
+                some { s with pc := nextPc, dt := s.dt + 1,
+                              regs := s.regs.set rd (ov.map (rxSextVal mw sg)) }
+            | none => none) := by
+  cases hR : s.regs.get b with
+  | none => rfl
+  | some base =>
+    rw [hR] at h; dsimp only
+    split
+    · rfl
+    · split
+      · rfl
+      · rw [cwReadNoSeed_eq seed _ mw h]
+
+private theorem cwExecMemNoSeed_eq (seed : BitVec 32)
+    (mmioVal : Nat → BitVec 32 → Nat → Option (BitVec 32))
+    (nextPc : BitVec 32) (op : Operation) (s : RxState) (h : cwOpNoSeed s op = true) :
+    rxExecMem seed mmioVal nextPc op s = rxExecMem 0#32 mmioVal nextPc op s := by
+  unfold rxExecMem; dsimp only
+  split
+  · exact cwDoLoadNoSeed_eq seed mmioVal nextPc s _ _ _ .W8 true h
+  · exact cwDoLoadNoSeed_eq seed mmioVal nextPc s _ _ _ .W16 true h
+  · exact cwDoLoadNoSeed_eq seed mmioVal nextPc s _ _ _ .W32 false h
+  · exact cwDoLoadNoSeed_eq seed mmioVal nextPc s _ _ _ .W8 false h
+  · exact cwDoLoadNoSeed_eq seed mmioVal nextPc s _ _ _ .W16 false h
+  · rfl
+  · rfl
+  · rfl
+  · rfl
+  · rfl
+
+private theorem cwFastExecMemNoSeed_eq (seed : BitVec 32)
+    (mmioVal : Nat → BitVec 32 → Nat → Option (BitVec 32))
+    (nextPc : BitVec 32) (op : Operation) (s : RxState) (h : cwOpNoSeed s op = true) :
+    rxFastExecMem seed mmioVal nextPc op s = rxFastExecMem 0#32 mmioVal nextPc op s := by
+  unfold rxFastExecMem; dsimp only
+  split
+  · cases s.regs.get _ with
+    | none => rfl
+    | some _ =>
+      dsimp only; split
+      · rfl
+      · exact cwExecMemNoSeed_eq seed mmioVal nextPc _ s h
+  · cases s.regs.get _ with
+    | none => rfl
+    | some _ =>
+      dsimp only; split
+      · rfl
+      · exact cwExecMemNoSeed_eq seed mmioVal nextPc _ s h
+  · exact cwExecMemNoSeed_eq seed mmioVal nextPc op s h
+
+private theorem cwStepNoSeed_eq (seed : BitVec 32)
+    (mmioVal : Nat → BitVec 32 → Nat → Option (BitVec 32))
+    (avoidB : BitVec 32 → Bool) (s : RxState) (h : cwStepNoSeed s = true) :
+    rxStepDirect seed mmioVal avoidB s = rxStepDirect 0#32 mmioVal avoidB s := by
+  unfold rxStepDirect; dsimp only; split
+  · rfl
+  · cases hF : boot0FetchDecodeFast s.pc with
+    | none => rfl
+    | some p =>
+      rcases p with ⟨sz, ⟨op⟩⟩
+      dsimp only [cwStepNoSeed] at h; rw [hF] at h; dsimp only at h ⊢
+      split
+      · exact cwFastExecMemNoSeed_eq seed mmioVal _ _ s h
+      · exact cwFastExecMemNoSeed_eq seed mmioVal _ _ s h
+      · unfold rxExecOp; dsimp only
+        cases rxExecAluI (s.pc + BitVec.ofNat 32 sz) op s with
+        | some _ => rfl
+        | none =>
+          cases rxExecAluR (s.pc + BitVec.ofNat 32 sz) op s with
+          | some _ => rfl
+          | none =>
+            cases rxExecCtrl (s.pc + BitVec.ofNat 32 sz) op s with
+            | some _ => rfl
+            | none => exact cwExecMemNoSeed_eq seed mmioVal _ op s h
+
+private theorem cwRxRunFrameNoSeed_eq (seed : BitVec 32)
+    (mmioVal : Nat → BitVec 32 → Nat → Option (BitVec 32))
+    (avoidB : BitVec 32 → Bool) (lo hi pLo pHi : Nat) (untr : List Reg) :
+    ∀ n s acc res, cwRxRunFrameNoSeed mmioVal avoidB lo hi pLo pHi untr n s acc = some res →
+      rxRunDirectFrame seed mmioVal avoidB lo hi pLo pHi untr n s acc = some res
+  | 0, _, _, _, h => h
+  | n + 1, s, acc, res, h => by
+    unfold cwRxRunFrameNoSeed at h
+    cases hNs : cwStepNoSeed s with
+    | false => simp [hNs] at h
+    | true =>
+      simp only [hNs, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+      unfold rxRunDirectFrame; rw [cwStepNoSeed_eq seed mmioVal avoidB s hNs]
+      cases hF : rxStepFrame lo hi pLo pHi untr s <;> rw [hF] at h
+      · cases h
+      · cases hS : rxStepDirect 0#32 mmioVal avoidB s <;> rw [hS] at h
+        · cases h
+        · exact cwRxRunFrameNoSeed_eq seed mmioVal avoidB lo hi pLo pHi untr n _ _ res h
+
+private theorem cwRxRunFrameNoSeed_map (seed : BitVec 32)
+    (mmioVal : Nat → BitVec 32 → Nat → Option (BitVec 32))
+    (avoidB : BitVec 32 → Bool) (lo hi pLo pHi : Nat) (untr : List Reg)
+    (n : Nat) (s : RxState) (acc : RxMmioSummary) (P : RxState × RxMmioSummary → Bool)
+    (h : (cwRxRunFrameNoSeed mmioVal avoidB lo hi pLo pHi untr n s acc).map P = some true) :
+    (rxRunDirectFrame seed mmioVal avoidB lo hi pLo pHi untr n s acc).map P = some true := by
+  cases hr : cwRxRunFrameNoSeed mmioVal avoidB lo hi pLo pHi untr n s acc with
+  | none => rw [hr] at h; cases h
+  | some res => rw [cwRxRunFrameNoSeed_eq seed mmioVal avoidB lo hi pLo pHi untr n s acc res hr]
+                rw [hr] at h; exact h
+
+private theorem cwRxRunDirectNoSeed_eq (seed : BitVec 32)
+    (mmioVal : Nat → BitVec 32 → Nat → Option (BitVec 32))
+    (avoidB : BitVec 32 → Bool) :
+    ∀ n s res, cwRxRunDirectNoSeed mmioVal avoidB n s = some res →
+      rxRunDirect seed mmioVal avoidB n s = some res
+  | 0, _, _, h => h
+  | n + 1, s, res, h => by
+    unfold cwRxRunDirectNoSeed at h
+    cases hNs : cwStepNoSeed s with
+    | false => simp [hNs] at h
+    | true =>
+      simp only [hNs, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+      unfold rxRunDirect; rw [cwStepNoSeed_eq seed mmioVal avoidB s hNs]
+      cases hS : rxStepDirect 0#32 mmioVal avoidB s <;> rw [hS] at h
+      · cases h
+      · exact cwRxRunDirectNoSeed_eq seed mmioVal avoidB n _ res h
+
+private theorem cwRxRunDirectNoSeed_map (seed : BitVec 32)
+    (mmioVal : Nat → BitVec 32 → Nat → Option (BitVec 32))
+    (avoidB : BitVec 32 → Bool) (n : Nat) (s : RxState) (P : RxState → Bool)
+    (h : (cwRxRunDirectNoSeed mmioVal avoidB n s).map P = some true) :
+    (rxRunDirect seed mmioVal avoidB n s).map P = some true := by
+  cases hr : cwRxRunDirectNoSeed mmioVal avoidB n s with
+  | none => rw [hr] at h; cases h
+  | some res => rw [cwRxRunDirectNoSeed_eq seed mmioVal avoidB n s res hr]
+                rw [hr] at h; exact h
+
 private theorem cwC9aP1_rfl (x : BitVec 32) :
     (rxRunDirectFrame x vaChMmio (fun p => p != 0x6000_6c9a#32) 0x611f_c000 0x611f_f800
         0x611f_f42c 0x611f_f800 [] 481 cwC9aP1Init ⟨0, 0, false, false⟩).map (fun p =>
@@ -617,27 +959,28 @@ private theorem cwC9aP1_rfl (x : BitVec 32) :
       (s.regs.get .a2 == some 0x611f_f7f4#32) && (s.regs.get .a3 == some 0x611f_f41c#32) &&
       (s.regs.get .a4 == some 0xa8#32) && (s.regs.get .a7 == some 0xa8#32) &&
       (s.regs.get .t6 == some 0x611f_f414#32) && (p.2.digCnt == 0) &&
-      (vaSha512Hdr924.all fun q => s.sramHi.get 6 (baseIdx + q.1) == some q.2)) = some true := rfl
+      (vaSha512Hdr924.all fun q => s.sramHi.get 6 (baseIdx + q.1) == some q.2)) = some true :=
+  cwRxRunFrameNoSeed_map x _ _ _ _ _ _ _ _ _ _ _ (by decide +kernel)
 
-set_option maxRecDepth 8192 in
 private theorem cwC9aP2_rfl (x : BitVec 32) :
     (rxRunDirectFrame x vaChMmio (fun p => p != 0x6000_6c9a#32) 0x611f_c000 0x611f_f42c
         0x611f_f374 0x611f_f418 [] 106 cwC9aP2Init ⟨0, 0, false, false⟩).map (fun p =>
       let s := p.1
       (s.pc == 0x6000_6d32#32) && (s.regs.get .sp == some 0x611f_f1fc#32) &&
       (s.regs.get .s2 == some 0x611f_f334#32) && (s.regs.get .s3 == some 0x611f_f394#32) &&
-      (s.regs.get .s8 == some 0x611f_f374#32) && (p.2.digCnt == 0)) = some true := rfl
+      (s.regs.get .s8 == some 0x611f_f374#32) && (p.2.digCnt == 0)) = some true :=
+  cwRxRunFrameNoSeed_map x _ _ _ _ _ _ _ _ _ _ _ (by decide +kernel)
 
-set_option maxRecDepth 8192 in
 private theorem cwC9aP3_rfl (x : BitVec 32) :
     (rxRunDirect x vaChMmio (fun p => p != 0x6000_6c9a#32) 229 cwC9aP3Init).map (fun s =>
-      (s.pc == 0x6001_3eb6#32) && (s.regs.get .t6 == some 0x4002_0400#32)) = some true := rfl
+      (s.pc == 0x6001_3eb6#32) && (s.regs.get .t6 == some 0x4002_0400#32)) = some true :=
+  cwRxRunDirectNoSeed_map x _ _ _ _ _ (by decide +kernel)
 
 private theorem cw_step_avoids {env : MmioEnv 32} {P : BitVec 32 → Prop} {pc : BitVec 32}
     {s0 s1 : MmioState 32} (hPc : s0.mach.pc = pc64 pc) (hP : P pc) (hS : Boot0Step env s0 s1) :
     Boot0StepsAvoids env P 1 s0 s1 :=
   ⟨.step hS (.refl _), fun j hj sj hSj => by
-    have hj0 : j = 0 := by omega
+    have hj0 : j = 0 := Nat.lt_one_iff.mp hj
     subst hj0
     have hEq := MmioByteSteps.deterministic hSj (.refl _)
     subst hEq; unfold pc32; rw [hPc, cw_pc64_to32]; exact hP⟩
@@ -679,16 +1022,26 @@ private theorem cw_storeInt_byte0_eq {dmem : Mem 32} {src dst : BitVec 32} {b0 :
         have hb2 : b2.toNat < 256 := b2.toBitVec.isLt
         have hb3 : b3.toNat < 256 := b3.toBitVec.isLt
         have hRawNat : raw =
-          ↑(b0.toNat + 256 * b1.toNat + 65536 * b2.toNat + 16777216 * b3.toNat) := by
-          omega
+          ↑(b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat))) := by
+          rw [← hLd]
+          simp only [Int.zero_mul, Int.zero_add, Int.natCast_add, Int.natCast_mul,
+            show ((256 : Nat) : Int) = 256 from rfl, Int.add_comm, Int.mul_comm]
+        have hPackLt : b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)) < 2 ^ 32 :=
+          Nat.lt_of_lt_of_le (Nat.add_lt_add_right hb0 _)
+            (Nat.le_trans (Nat.add_le_add_left (Nat.mul_le_mul_left 256
+              (Nat.le_trans (Nat.add_le_add_right (Nat.le_sub_one_of_lt hb1) _)
+                (Nat.add_le_add_left (Nat.mul_le_mul_left 256
+                  (Nat.le_trans (Nat.add_le_add_right (Nat.le_sub_one_of_lt hb2) _)
+                    (Nat.add_le_add_left (Nat.mul_le_mul_left 256 (Nat.le_sub_one_of_lt hb3)) _)))
+                  _))) _) (by decide))
         have hBvNat : (BitVec.ofInt 32 raw).toNat =
-            b0.toNat + 256 * b1.toNat + 65536 * b2.toNat + 16777216 * b3.toNat := by
-          rw [hRawNat, BitVec.toNat_ofInt]
-          change ((b0.toNat + 256 * b1.toNat + 65536 * b2.toNat + 16777216 * b3.toNat : Int) %
-            (2 ^ 32 : Int)).toNat = _
-          omega
+            b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)) := by
+          rw [hRawNat, BitVec.toNat_ofInt,
+              Int.emod_eq_of_lt (Int.natCast_nonneg _) (Int.ofNat_lt.mpr hPackLt),
+              Int.toNat_natCast]
         change (((BitVec.ofInt 32 raw).setWidth 8).toNat) = b0.toNat
-        rw [BitVec.toNat_setWidth, hBvNat]; omega
+        rw [BitVec.toNat_setWidth, hBvNat, show 2 ^ 8 = 256 from rfl,
+            Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hb0]
 
 private theorem cw_c9a_hits_mmio_no_revisit (env : MmioEnv 32) {x : BitVec 32}
     (st : MmioState 32) (hCh : VaChReady env) (hInv : FiveCoreRealMemInv x st.mach.data.dmem)
@@ -778,7 +1131,8 @@ private theorem cw_c9a_hits_mmio_no_revisit (env : MmioEnv 32) {x : BitVec 32}
         (hChAg envD1 st1.tick (vaChReady_of_nonDigestEq (withDigestFrom_nonDigestEq ..) hCh))
         (withDigestFrom_envDigestFrom st1.tick env []) (hD1.symm ▸ hInv) hM1 hR1x
     have hB482 : Boot0StepsAvoids env (fun p => (p != 0x6000_6c9a#32) = true) 481 st1 st482 :=
-      cw_boot0StepsAvoids_of_withDigestFrom_zero hB482D hLog482 (by dsimp only at hDig482; omega)
+      cw_boot0StepsAvoids_of_withDigestFrom_zero hB482D hLog482
+        (by simpa [h1Dig0] using hDig482.symm)
     -- Step 2: `LW a5, 0(a2)` (`0x6001_3eb4`) + `SW a5, 0(t6)` (`0x6001_3eb6`) copying byte 0 = 28!
     have hdLw : boot0FetchDecode 0x6001_3eb4#32 = some (2, ⟨.LW .a5 ⟨.a2, .int64 0⟩⟩) :=
       boot0FetchDecode_of_fast (by decide) (by decide) (by decide) (by decide)
@@ -827,7 +1181,8 @@ private theorem cw_c9a_hits_mmio_no_revisit (env : MmioEnv 32) {x : BitVec 32}
             0x611f_f374#32 + BitVec.ofNat 32 (4 * p.1) := by
           simp only [vaSha512Hdr924, List.mem_cons, List.not_mem_nil, or_false] at hp
           rcases hp with rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> decide
-        rw [← hEqA]; exact hM482.2.2.2.2 _ _ (by omega) (h1Hdr p hp)
+        rw [← hEqA]
+        exact hM482.2.2.2.2 _ _ (Nat.lt_trans (Nat.add_lt_add_left hP7 _) (by decide)) (h1Hdr p hp)
       rw [← hLoad482, hD484']; apply va_loadWord_of_bytes; intro j hj
       rw [LeanQbe.T.mem_storeInt_def]
       exact storeBytes_get?_outside (by rw [Int.toBytes_length]; decide) (fun i hi heq => by
@@ -835,8 +1190,17 @@ private theorem cw_c9a_hits_mmio_no_revisit (env : MmioEnv 32) {x : BitVec 32}
         have hN := congrArg BitVec.toNat heq
         have hB1 : (0x611f_f374#32 : BitVec 32).toNat = 0x611f_f374 := by decide
         have hB2 : (0x611f_f414#32 : BitVec 32).toNat = 0x611f_f414 := by decide
-        rw [vc_bv32_add_ofNat (by rw [vc_bv32_add_ofNat (by omega), hB1]; omega),
-            vc_bv32_add_ofNat (by omega), hB1, vc_bv32_add_ofNat (by omega), hB2] at hN; omega)
+        have hP4 : 4 * p.1 + j < 28 :=
+          Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _)
+            (Nat.add_le_add_right (Nat.mul_le_mul_left 4 (Nat.le_sub_one_of_lt hP7)) 4)
+        rw [cw_bv32_add2 hB1 (by
+              rw [Nat.add_assoc]
+              exact Nat.lt_trans (Nat.add_lt_add_left hP4 _) (by decide)),
+            vc_bv32_add_ofNat (hB2 ▸ Nat.lt_trans (Nat.add_lt_add_left hi _) (by decide)), hB2]
+          at hN
+        exact Nat.ne_of_lt (Nat.lt_of_lt_of_le
+          (by rw [Nat.add_assoc]; exact Nat.lt_trans (Nat.add_lt_add_left hP4 _) (by decide))
+          (Nat.le_add_right _ i)) hN)
     -- Segment 2 (`c9a+484 → c9a+590`, 106 steps, protecting `[0x611f_f374, 0x611f_f418)`)
     have hM484 : RxStateMatches st484.tick cwC9aP2Init st484 := by
       have hG : ∀ r : Reg, r ≠ .a5 → st484.mach.data.regs.get r = st482.mach.data.regs.get r :=
@@ -874,7 +1238,8 @@ private theorem cw_c9a_hits_mmio_no_revisit (env : MmioEnv 32) {x : BitVec 32}
           (hChAg envD2 st484.tick (vaChReady_of_nonDigestEq (withDigestFrom_nonDigestEq ..) hCh))
           (withDigestFrom_envDigestFrom st484.tick env []) hInv484 hM484 hR2x
       have hB590 : Boot0StepsAvoids env (fun p => (p != 0x6000_6c9a#32) = true) 106 st484 st590 :=
-        cw_boot0StepsAvoids_of_withDigestFrom_zero hB590D hLog590 (by dsimp only at hDig590; omega)
+        cw_boot0StepsAvoids_of_withDigestFrom_zero hB590D hLog590
+          (by simpa [h2Dig0] using hDig590.symm)
       -- Step 3 (`c9a+590 → c9a+591`): 1-step `LBU s5, 160(s8)`
       have hdLbu : boot0FetchDecode 0x6000_6d32#32 = some (4, ⟨.LBU .s5 ⟨.s8, .int64 160⟩⟩) :=
         boot0FetchDecode_of_fast (by decide) (by decide) (by decide) (by decide)
@@ -915,11 +1280,19 @@ private theorem cw_c9a_hits_mmio_no_revisit (env : MmioEnv 32) {x : BitVec 32}
                 simp only [vaSha512Hdr924, List.mem_cons, List.not_mem_nil, or_false] at hp
                 rcases hp with rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> decide
               have hB1 : (0x611f_f374#32 : BitVec 32).toNat = 0x611f_f374 := by decide
+              have hP4 : 4 * p.1 + j < 28 :=
+                Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _)
+                  (Nat.add_le_add_right (Nat.mul_le_mul_left 4 (Nat.le_sub_one_of_lt hP7)) 4)
               have hTo : (0x611f_f374#32 + BitVec.ofNat 32 (4 * p.1) + BitVec.ofNat 32 j).toNat =
-                  0x611f_f374 + 4 * p.1 + j := by
-                rw [vc_bv32_add_ofNat (by rw [vc_bv32_add_ofNat (by omega), hB1]; omega),
-                    vc_bv32_add_ofNat (by omega), hB1]
-              exact hMem590 _ (Or.inr (Or.inr ⟨by omega, by omega⟩))
+                  0x611f_f374 + 4 * p.1 + j :=
+                cw_bv32_add2 hB1 (by
+                  rw [Nat.add_assoc]
+                  exact Nat.lt_trans (Nat.add_lt_add_left hP4 _) (by decide))
+              exact hMem590 _ (Or.inr (Or.inr
+                ⟨hTo ▸ Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _),
+                 hTo ▸ by
+                   rw [Nat.add_assoc]
+                   exact Nat.lt_trans (Nat.add_lt_add_left hP4 _) (by decide)⟩))
       have hP3Dec := cwC9aP3_rfl x
       cases hR3x : rxRunDirect x vaChMmio (fun p => p != 0x6000_6c9a#32) 229 cwC9aP3Init with
       | none => rw [hR3x] at hP3Dec; cases hP3Dec
@@ -948,18 +1321,19 @@ private theorem cw_c9a_hits_mmio_no_revisit (env : MmioEnv 32) {x : BitVec 32}
               (.step hSt483 (.step hSt484 (.refl _)))) hB590.1)
                 (.step hSt591 (.refl _))) hB820.1) with
             ⟨pfx, hLp⟩
-          have hL820 := congrArg List.length hLp; rw [List.length_append, hL1] at hL820; omega
+          have hL820 := congrArg List.length hLp; rw [List.length_append, hL1] at hL820
+          exact Nat.lt_of_le_of_lt (hL820 ▸ Nat.le_add_left st.mmioLog.length pfx.length) hGrowG
         apply boot0Steps_no_revisit_of_avoid_and_grow hBAll _ hGrowAll
         intro j hj1 hjLt sj hSj
-        have hJm : j = 1 + (j - 1) := by omega
+        have hJm : j = 1 + (j - 1) := (Nat.add_sub_of_le hj1).symm
         rw [hJm] at hSj
         obtain ⟨sm, hA, hB⟩ := cw_boot0Steps_split hSj
         have hSm : sm = st1 := MmioByteSteps.deterministic hA (.step hSt1 (.refl _))
         subst hSm
-        have hAv := hBTail.2 (j - 1) (by omega) sj hB
+        have hAv := hBTail.2 (j - 1)
+          (Nat.sub_lt_left_of_lt_add hj1 (Nat.add_comm 1 _ ▸ hjLt)) sj hB
         simp only [bne_iff_ne] at hAv; exact hAv
 
-set_option maxRecDepth 4096 in
 private theorem cw_ph_pre_tryFrom (env0 : MmioEnv 32) {x : BitVec 32} (st : MmioState 32)
     (hInv : FiveCoreRealMemInv x st.mach.data.dmem)
     (hPc : st.mach.pc = pc64 PC_VERIFY_PREHASHED)
@@ -1042,7 +1416,7 @@ private theorem cw_ph_pre_tryFrom (env0 : MmioEnv 32) {x : BitVec 32} (st : Mmio
       (s.regs.get .s1 == .argPtr 1 0) && (s.stk.get 6 247 == .symRa) &&
       (s.stk.get 6 246 == .symCal .s0) && (s.stk.get 6 245 == .symCal .s1) &&
       ([Reg.s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10, .s11].all
-        fun r => s.regs.get r == .symCal r)) = some true := by decide
+        fun r => s.regs.get r == .symCal r)) = some true := by decide +kernel
   cases hP10 : avRun cwPhPre10Cfg [] isCryptoPcB 10 cwPhPre10Init with
   | none => rw [hP10] at hP10Dec; cases hP10Dec
   | some s10 =>
@@ -1053,10 +1427,10 @@ private theorem cw_ph_pre_tryFrom (env0 : MmioEnv 32) {x : BitVec 32} (st : Mmio
     obtain ⟨n10, st10, hB10, hL10, hInv10, hNs10, hPres10, hM10⟩ :=
       avRun_sound env0 hE (fun _ h => by cases h) 10 hInv hM0 hP10
     have hMem10 : ∀ a : BitVec 32, (a.toNat < 0x611f_c000 ∨ 0x611f_f42c ≤ a.toNat) →
-        st10.mach.data.dmem.get? a = st.mach.data.dmem.get? a := fun a hOut => by
-      have hS : spBase.toNat = 0x611f_f04c := by decide
-      exact hPres10 a (by change a.toNat < spBase.toNat ∨ spBase.toNat + 992 ≤ a.toNat; omega)
-        (fun _ _ hw => by cases hw)
+        st10.mach.data.dmem.get? a = st.mach.data.dmem.get? a := fun a hOut =>
+      hPres10 a (cw_out_sub hOut
+        (by change 0x611f_c000 ≤ 0x611f_f04c; decide)
+        (by change 0x611f_f04c + 992 ≤ 0x611f_f42c; decide)) (fun _ _ hw => by cases hw)
     have hRa10 : Mem.loadInt st10.mach.data.dmem 0x611f_f428#32 4 =
         some ((0x6000_b66a#32 : BitVec 32).toNat : Int) := by
       have h := hM10.2.2 247 (by change 4 * 247 + 4 ≤ 992; decide) (by rw [h10RaS]; decide)
@@ -1079,10 +1453,9 @@ private theorem cw_ph_pre_tryFrom (env0 : MmioEnv 32) {x : BitVec 32} (st : Mmio
       rw [hOut1 _ (disjointSpan_sub_ge (by decide) (by decide) (Or.inl (by decide)) hi)]
       have hB0 : (0x611f_f374#32 : BitVec 32).toNat = 0x611f_f374 := by decide
       have hTo : (0x611f_f374#32 + BitVec.ofNat 32 i).toNat = 0x611f_f374 + i := by
-        rw [vc_bv32_add_ofNat (by omega), hB0]
-      have hSB : SRAM_BASE.toNat = 0x6100_0000 := by decide
-      have hST : SRAM_TOP.toNat = 0x6120_0000 := by decide
-      exact hInv10.2.1 _ (by omega) (by omega)
+        rw [vc_bv32_add_ofNat (hB0 ▸ Nat.lt_trans (Nat.add_lt_add_left hi _) (by decide)), hB0]
+      exact hInv10.2.1 _ (hTo ▸ Nat.le_trans (by decide) (Nat.le_add_right _ i))
+        (hTo ▸ Nat.lt_trans (Nat.add_lt_add_left hi _) (by decide))
     let sretInit : Nat → UInt8 := fun i => if hi : i < 65 then Classical.choose (hEx65 i hi) else 0
     obtain ⟨r2b, hS2b, hOut2b, _⟩ := cw_mem_carve_byte r1 0x611f_f374#32 65 sretInit (by decide)
       (fun i hi => by simp only [sretInit, hi,
@@ -1091,10 +1464,10 @@ private theorem cw_ph_pre_tryFrom (env0 : MmioEnv 32) {x : BitVec 32} (st : Mmio
       cw_mem_carve_byte r2b 0x611f_f714#32 64 sigB (by decide) (fun i hi => by
       have hB0 : (0x611f_f714#32 : BitVec 32).toNat = 0x611f_f714 := by decide
       have hTo : (0x611f_f714#32 + BitVec.ofNat 32 i).toNat = 0x611f_f714 + i := by
-        rw [vc_bv32_add_ofNat (by omega), hB0]
+        rw [vc_bv32_add_ofNat (hB0 ▸ Nat.lt_trans (Nat.add_lt_add_left hi _) (by decide)), hB0]
       rw [hOut2b _ (disjointSpan_sub_ge (by decide) (by decide) (Or.inl (by decide)) hi),
           hOut1 _ (disjointSpan_sub_ge (by decide) (by decide) (Or.inl (by decide)) hi),
-          hMem10 _ (Or.inr (by omega))]
+          hMem10 _ (Or.inr (hTo ▸ Nat.le_trans (by decide) (Nat.le_add_right _ i)))]
       exact hSig i hi)
     obtain ⟨r4, hS4, _, _⟩ := cw_mem_carve_rodata st10.mach.data.dmem r3 RODATA_BASEPOINT_L_OFF 36
       hInv10.1 (by decide) (fun i hi => by
@@ -1117,12 +1490,12 @@ private theorem cw_ph_pre_tryFrom (env0 : MmioEnv 32) {x : BitVec 32} (st : Mmio
          0x611f_f3b5 ≤ a.toNat) →
         stT.mach.data.dmem.get? a = st10.mach.data.dmem.get? a := by
       intro a hOut
-      have hO1 : 4 * 168 ≤ (a - spBase).toNat := by
-        have hB : spBase.toNat = 0x611f_f04c := by decide
-        rw [BitVec.toNat_sub]; omega
-      have hO2 : 65 ≤ (a - 0x611f_f374#32).toNat := by
-        have hB : (0x611f_f374#32 : BitVec 32).toNat = 0x611f_f374 := by decide
-        rw [BitVec.toNat_sub]; omega
+      have hO1 : 4 * 168 ≤ (a - spBase).toNat :=
+        cw_sub_ge_of_out (lo := 0x611f_f04c) (by decide) (by decide)
+          (cw_out_mid hOut (by decide) (Or.inl (by decide)) (by decide))
+      have hO2 : 65 ≤ (a - 0x611f_f374#32).toNat :=
+        cw_sub_ge_of_out (lo := 0x611f_f374) (by decide) (by decide)
+          (cw_out_mid hOut (by decide) (Or.inr (by decide)) (by decide))
       have h0' : ((CryptoRegionV2.word spBase 168 stW).asSep ⋆
           ((CryptoRegionV2.byte 0x611f_f374#32 65 sretInit).asSep ⋆
            ((CryptoRegionV2.byte 0x611f_f714#32 64 sigB).asSep ⋆
@@ -1158,9 +1531,7 @@ private theorem cw_ph_pre_tryFrom (env0 : MmioEnv 32) {x : BitVec 32} (st : Mmio
                by
           fperm hMemT
         rw [LeanQbe.T.sep_iff] at hM1; rcases hM1 with ⟨m1, m2, hu, hi, hm1, _⟩
-        have hSub : (a - spBase).toNat < 4 * 168 := by
-          have hB : spBase.toNat = 0x611f_f04c := by decide
-          rw [BitVec.toNat_sub]; omega
+        have hSub : (a - spBase).toNat < 4 * 168 := cw_sub_lt_of_in (by decide) (by decide) hIn1
         obtain ⟨b, hb⟩ := cw_wordRegion_get?_some (by decide) hm1 a hSub
         exact ⟨b, hu ▸ cw_union_get?_some_left hi hb⟩
       · by_cases hIn2 : 0x611f_f374 ≤ a.toNat ∧ a.toNat < 0x611f_f3b5
@@ -1171,16 +1542,13 @@ private theorem cw_ph_pre_tryFrom (env0 : MmioEnv 32) {x : BitVec 32} (st : Mmio
                  Eq r4)) stT.mach.data.dmem := by
             fperm hMemT
           rw [LeanQbe.T.sep_iff] at hM2; rcases hM2 with ⟨m1, m2, hu, hi, hm1, _⟩
-          have hSub : (a - 0x611f_f374#32).toNat < 65 := by
-            have hB : (0x611f_f374#32 : BitVec 32).toNat = 0x611f_f374 := by decide
-            rw [BitVec.toNat_sub]; omega
+          have hSub : (a - 0x611f_f374#32).toNat < 65 :=
+            cw_sub_lt_of_in (by decide) (by decide) hIn2
           obtain ⟨b, hb⟩ := cw_byteRegion_get?_some (by decide) hm1 a hSub
           exact ⟨b, hu ▸ cw_union_get?_some_left hi hb⟩
-        · rw [hPresT a (by omega)]; exact hInv10.2.1 a hLo hHi
-    obtain ⟨hInvT, hNsT⟩ := cw_inv_of_sram_patch hInv10 (fun a hOut => by
-      have hS0 : SRAM_BASE.toNat = 0x6100_0000 := by decide
-      have hS1 : SRAM_TOP.toNat = 0x6120_0000 := by decide
-      exact hPresT a (by omega)) hSramT
+        · rw [hPresT a (cw_out_mid_of_not_in2 (by decide) hIn1 hIn2)]; exact hInv10.2.1 a hLo hHi
+    obtain ⟨hInvT, hNsT⟩ := cw_inv_of_sram_patch hInv10 (fun a hOut =>
+      hPresT a (cw_out_mid_sub hOut (by decide) (by decide))) hSramT
     have hSL : (List.range 32).map (fun i => sigB (32 + i)) = vexSBytes :=
       cw_map_range32_append_right cw_vexRBytes_length cw_vexSBytes_length
     have hTag0 : sretOut 0 = 0 := by rw [hTagT, hSL, ite_eq_left vexSBytes_lt_edL]
@@ -1215,8 +1583,10 @@ private theorem cw_ph_pre_tryFrom (env0 : MmioEnv 32) {x : BitVec 32} (st : Mmio
     have hLoadBr : ∀ addr : BitVec 32, 0x611f_f41c ≤ addr.toNat → addr.toNat + 4 < 2 ^ 32 →
         Mem.loadInt stBr.mach.data.dmem addr 4 = Mem.loadInt st10.mach.data.dmem addr 4 := by
       intro addr hLo hNw; rw [hDBr, hDLbu]; apply va_loadWord_of_bytes; intro j hj
-      have hTo : (addr + BitVec.ofNat 32 j).toNat = addr.toNat + j := vc_bv32_add_ofNat (by omega)
-      exact hPresT _ (Or.inr (Or.inr (by omega)))
+      have hTo : (addr + BitVec.ofNat 32 j).toNat = addr.toNat + j :=
+        vc_bv32_add_ofNat (Nat.lt_trans (Nat.add_lt_add_left hj _) hNw)
+      exact hPresT _ (Or.inr (Or.inr (hTo ▸ Nat.le_trans (by decide)
+        (Nat.le_trans hLo (Nat.le_add_right _ _)))))
     refine ⟨n10, nT, st10, stBr, hB10, hL10, hInv10,
       by have h := hM10.1; rw [h10D, h10Pc] at h; exact h,
       by have h := hM10.2.1 .sp; rw [h10Sp] at h; exact h.2,
@@ -1247,7 +1617,8 @@ private theorem cw_ph_pre_tryFrom (env0 : MmioEnv 32) {x : BitVec 32} (st : Mmio
       (hLoadBr _ (by decide) (by decide)).trans hRa10,
       (hLoadBr _ (by decide) (by decide)).trans hS010,
       (hLoadBr _ (by decide) (by decide)).trans hS110,
-      fun a hO => by rw [hDBr, hDLbu, hPresT a (by omega), hMem10 a hO]⟩
+      fun a hO => by
+        rw [hDBr, hDLbu, hPresT a (cw_out_mid_sub hO (by decide) (by decide)), hMem10 a hO]⟩
 
 private theorem cw_ph_avoids_bridge (env' : MmioEnv 32) {x : BitVec 32} {n10 nT nC : Nat}
     {st st10 stBr stE : MmioState 32} {pfx : List (MmioEvent 32)}
@@ -1314,14 +1685,9 @@ private theorem cw_ph_avoids_bridge (env' : MmioEnv 32) {x : BitVec 32} {n10 nT 
   have hOutAvT' : ∀ a : BitVec 32,
     (a.toNat < 0x611f_f04c ∨ (0x611f_f2ec ≤ a.toNat ∧ a.toNat < 0x611f_f374) ∨
       0x611f_f3b5 ≤ a.toNat) → stAvT.mach.data.dmem.get? a = st10.mach.data.dmem.get? a :=
-    fun a hO => hOutAvT a (by change a.toNat < spBase.toNat ∨ spBase.toNat + 672 ≤ a.toNat
-                              have h1 : spBase.toNat = 0x611f_f04c := by decide
-                              omega)
-      (by
-        change a.toNat < (0x611f_f374#32 : BitVec 32).toNat ∨
-          (0x611f_f374#32 : BitVec 32).toNat + 65 ≤ a.toNat
-        have h2 : (0x611f_f374#32 : BitVec 32).toNat = 0x611f_f374 := by decide
-        omega)
+    fun a hO => hOutAvT a
+      (cw_out_mid hO (by decide) (Or.inl (by decide)) (by decide))
+      (cw_out_mid hO (by decide) (Or.inr (by decide)) (by decide))
   obtain ⟨bAv, hBAvGet⟩ := hInvAvT.2.1 0x611f_f374#32 (by decide) (by decide)
   have hdLbu : boot0FetchDecode 0x6000_6c90#32 = some (4, ⟨.LBU .a0 ⟨.sp, .int64 136⟩⟩) :=
     boot0FetchDecode_of_fast (by decide) (by decide) (by decide) (by decide)
@@ -1333,8 +1699,8 @@ private theorem cw_ph_avoids_bridge (env' : MmioEnv 32) {x : BitVec 32} {n10 nT 
         LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def]
     simp only [List.range_one, List.map_cons, List.map_nil, BitVec.add_zero, hBAvGet,
       List.mapM_cons, List.mapM_nil, id_eq, Option.pure_def, Option.bind_eq_bind,
-      Option.bind_some, Option.map_some, Int.ofBytes, List.foldr_cons, List.foldr_nil]
-    congr 1; omega
+      Option.bind_some, Option.map_some, Int.ofBytes, List.foldr_cons, List.foldr_nil,
+      Int.zero_mul, Int.zero_add]
   obtain ⟨stAvL, hStAvL, hLAvL, hPcAvL, hDAvL, hRAvL⟩ := vc_step_lbu env' hPcAvT hdLbu hLoadAv
   let cAv := (stAvL.mach.data.regs.get .a0 == stAvL.mach.data.regs.get .x0)
   obtain ⟨stAvB, hStAvB, hLAvB, hPcAvB, hDAvB, hRAvB⟩ := vc_step_br env' hPcAvL hdBr (cond := cAv)
@@ -1363,7 +1729,7 @@ private theorem cw_ph_avoids_bridge (env' : MmioEnv 32) {x : BitVec 32} {n10 nT 
        (((Tree4.leaf AvVal.unk).set 6 247 .symRa).set 6 246 (.symCal .s0)).set 6 245 (.symCal .s1)⟩
     have hRejDec : (avRun cwPhPre10Cfg [] isCryptoPcB 7 sRejInit).map (fun sr =>
       sr.done && (sr.regs.get .sp == .spOff 992) &&
-      (rvCalleeSaved.all fun r => sr.regs.get r == .symCal r)) = some true := by decide
+      (rvCalleeSaved.all fun r => sr.regs.get r == .symCal r)) = some true := by decide +kernel
     cases hRej : avRun cwPhPre10Cfg [] isCryptoPcB 7 sRejInit with
     | none => rw [hRej] at hRejDec; cases hRejDec
     | some sr =>
@@ -1372,8 +1738,10 @@ private theorem cw_ph_avoids_bridge (env' : MmioEnv 32) {x : BitVec 32} {n10 nT 
       have hLoadAvB : ∀ addr : BitVec 32, 0x611f_f41c ≤ addr.toNat → addr.toNat + 4 < 2 ^ 32 →
           Mem.loadInt stAvB.mach.data.dmem addr 4 = Mem.loadInt st10.mach.data.dmem addr 4 := by
         intro addr hLo hNw; rw [hDAvB, hDAvL]; apply va_loadWord_of_bytes; intro j hj
-        have hTo : (addr + BitVec.ofNat 32 j).toNat = addr.toNat + j := vc_bv32_add_ofNat (by omega)
-        exact hOutAvT' _ (Or.inr (Or.inr (by omega)))
+        have hTo : (addr + BitVec.ofNat 32 j).toNat = addr.toNat + j :=
+          vc_bv32_add_ofNat (Nat.lt_trans (Nat.add_lt_add_left hj _) hNw)
+        exact hOutAvT' _ (Or.inr (Or.inr (hTo ▸ Nat.le_trans (by decide)
+          (Nat.le_trans hLo (Nat.le_add_right _ _)))))
       have hMRej : AvStateMatches e sRejInit stAvB := by
         have hG : ∀ r : Reg, sRejInit.regs.get r = match r with
           | .x0 => .lit 0#32 | .x2 => .spOff 672
@@ -1393,7 +1761,7 @@ private theorem cw_ph_avoids_bridge (env' : MmioEnv 32) {x : BitVec 32} {n10 nT 
           | _ => trivial
         · dsimp only [e] at hIdx
           by_cases hIn : 245 ≤ idx ∧ idx ≤ 247
-          · have hDec : idx = 247 ∨ idx = 246 ∨ idx = 245 := by omega
+          · have hDec : idx = 247 ∨ idx = 246 ∨ idx = 245 := cw_enum3 hIn.1 hIn.2
             rcases hDec with rfl | rfl | rfl
             · have hS : sRejInit.stk.get 6 247 = .symRa := by decide
               rw [hS]; exact ⟨0x6000_b66a#32,
@@ -1404,11 +1772,18 @@ private theorem cw_ph_avoids_bridge (env' : MmioEnv 32) {x : BitVec 32} {n10 nT 
             · have hS : sRejInit.stk.get 6 245 = .symCal .s1 := by decide
               rw [hS]; exact ⟨st.mach.data.regs.get .s1,
                 (hLoadAvB 0x611f_f420#32 (by decide) (by decide)).trans hS1Stk10, rfl⟩
-          · have hOutS : sRejInit.stk.get 6 idx = .unk := by
+          · have hIdxLt : idx < 4 ^ 6 :=
+              Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_left idx (by decide : 0 < 4))
+                (Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (by decide : 0 < 4))
+                  (Nat.le_trans hIdx (by decide)))
+            have hOutS : sRejInit.stk.get 6 idx = .unk := by
               dsimp only [sRejInit]
-              rw [Tree4.get_set_ne 6 _ 245 idx _ (by decide) (by omega) (by omega),
-                  Tree4.get_set_ne 6 _ 246 idx _ (by decide) (by omega) (by omega),
-                  Tree4.get_set_ne 6 _ 247 idx _ (by decide) (by omega) (by omega)]
+              rw [Tree4.get_set_ne 6 _ 245 idx _ (by decide) hIdxLt
+                    (cw_ne_of_not_in hIn (by decide) (by decide)),
+                  Tree4.get_set_ne 6 _ 246 idx _ (by decide) hIdxLt
+                    (cw_ne_of_not_in hIn (by decide) (by decide)),
+                  Tree4.get_set_ne 6 _ 247 idx _ (by decide) hIdxLt
+                    (cw_ne_of_not_in hIn (by decide) (by decide))]
               exact vc_tree4_get_leaf AvVal.unk 6 idx
             exact absurd hOutS hNe
       obtain ⟨nR, stR, hBR, hLR, hInvR, _, hPresR, hMR⟩ :=
@@ -1418,7 +1793,7 @@ private theorem cw_ph_avoids_bridge (env' : MmioEnv 32) {x : BitVec 32} {n10 nT 
         (vc_boot0_step_avoids hPcAvL (by decide) hStAvB)) hBR
       have hLe : n10 + nAvT + 1 + 1 + nR ≤ n10 + nT + 2 + nC :=
         Classical.byContradiction fun hGt => by
-        have hAvK := hBToR.2 (n10 + nT + 2 + nC) (by omega) stE hBAll
+        have hAvK := hBToR.2 (n10 + nT + 2 + nC) (Nat.lt_of_not_ge hGt) stE hBAll
         have hPc32 : pc32 stE = 0x6000_b66a#32 := by unfold pc32; rw [hPcE]; exact cw_pc64_to32 _
         rw [hPc32] at hAvK; revert hAvK; decide
       have hLToR : stR.mmioLog = st.mmioLog := by rw [hLR, hLAvB, hLAvL, hLAvT, hL10]
@@ -1429,15 +1804,18 @@ private theorem cw_ph_avoids_bridge (env' : MmioEnv 32) {x : BitVec 32} {n10 nT 
         have hLen := congrArg List.length hLToR; rw [List.length_append] at hLen
         have hPos : 0 < pfx.length := by
           cases pfx with | nil => simp [countDigestReads] at hDigE | cons _ _ => simp
-        omega
+        exact Nat.ne_of_gt (Nat.lt_add_of_pos_left hPos) hLen
       · exact hNoRev stR (by have h := hMR.1; rw [hRejDec.1.1] at h; exact h)
           (by have h := hMR.2.1 .sp; rw [hRejDec.1.2] at h; exact h.2)
           (fun r hr => by have h := hMR.2.1 r; rw [hRejDec.2 r hr] at h; exact h)
           (fun a hO => by
-            have hS : spBase.toNat = 0x611f_f04c := by decide
-            rw [hPresR a (by change a.toNat < spBase.toNat ∨ spBase.toNat + 992 ≤ a.toNat; omega)
-                  (fun _ _ hw => by cases hw), hDAvB, hDAvL, hOutAvT' a (by omega), hMem10 a hO])
-          hInvR hLToR (n10 + nT + 2 + nC - (n10 + nAvT + 1 + 1 + nR)) (by omega) stE
+            rw [hPresR a (cw_out_sub hO
+                  (by change 0x611f_c000 ≤ 0x611f_f04c; decide)
+                  (by change 0x611f_f04c + 992 ≤ 0x611f_f42c; decide))
+                  (fun _ _ hw => by cases hw),
+                hDAvB, hDAvL, hOutAvT' a (cw_out_mid_sub hO (by decide) (by decide)), hMem10 a hO])
+          hInvR hLToR (n10 + nT + 2 + nC - (n10 + nAvT + 1 + 1 + nR))
+          (Nat.sub_pos_of_lt (Nat.lt_of_le_of_ne hLe hEq)) stE
           (boot0Steps_suffix_of_le hBToR.1 hBAll hLe) hPcE ⟨pfx, hLogE, Or.inr ⟨hOptE, hDigE⟩⟩
   | true =>
     have hHdrAvB : ∀ p ∈ vaSha512Hdr924,
@@ -1448,11 +1826,18 @@ private theorem cw_ph_avoids_bridge (env' : MmioEnv 32) {x : BitVec 32} {n10 nT 
         simp only [vaSha512Hdr924, List.mem_cons, List.not_mem_nil, or_false] at hp
         rcases hp with rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> decide
       have hB0 : (0x611f_f754#32 : BitVec 32).toNat = 0x611f_f754 := by decide
+      have hP4 : 4 * p.1 + j < 28 :=
+        Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _)
+          (Nat.add_le_add_right (Nat.mul_le_mul_left 4 (Nat.le_sub_one_of_lt hP)) 4)
       have hTo : (0x611f_f754#32 + BitVec.ofNat 32 (4 * p.1) + BitVec.ofNat 32 j).toNat =
-          0x611f_f754 + 4 * p.1 + j := by
-        rw [vc_bv32_add_ofNat (by rw [vc_bv32_add_ofNat (by omega), hB0]; omega),
-            vc_bv32_add_ofNat (by omega), hB0]
-      rw [hOutAvT' _ (Or.inr (Or.inr (by omega))), hMem10 _ (Or.inr (by omega))]
+          0x611f_f754 + 4 * p.1 + j :=
+        cw_bv32_add2 hB0 (by
+          rw [Nat.add_assoc]
+          exact Nat.lt_trans (Nat.add_lt_add_left hP4 _) (by decide))
+      rw [hOutAvT' _ (Or.inr (Or.inr (hTo ▸ Nat.le_trans (by decide)
+            (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))))),
+          hMem10 _ (Or.inr (hTo ▸ Nat.le_trans (by decide)
+            (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))))]
     have hPosAvB : stAvB.mach.data.dmem.get? (0x611f_f754#32 + 160#32) = some 28 := by
       rw [hDAvB, hDAvL, hOutAvT' _ (Or.inr (Or.inr (by decide))), hMem10 _ (Or.inr (by decide)),
         hPos0]
@@ -1475,10 +1860,13 @@ private theorem cw_ph_avoids_bridge (env' : MmioEnv 32) {x : BitVec 32} {n10 nT 
     have hLAvToB : stAvB.mmioLog = st.mmioLog := by rw [hLAvB, hLAvL, hLAvT, hL10]
     have hEqNT : n10 + nAvT + 1 + 1 = n10 + nT + 2 := Classical.byContradiction fun hNe => by
       by_cases hLt : n10 + nAvT + 1 + 1 < n10 + nT + 2
-      · exact hNoRevAv (n10 + nT + 2 - (n10 + nAvT + 1 + 1)) (by omega) stBr
-          (boot0Steps_suffix_of_le hBAvToB.1 hBPre (by omega)) hPcBr (hLBr.trans hLAvToB.symm)
-      · exact hNoRevSem (n10 + nAvT + 1 + 1 - (n10 + nT + 2)) (by omega) stAvB
-          (boot0Steps_suffix_of_le hBPre hBAvToB.1 (by omega))
+      · exact hNoRevAv (n10 + nT + 2 - (n10 + nAvT + 1 + 1)) (Nat.sub_pos_of_lt hLt) stBr
+          (boot0Steps_suffix_of_le hBAvToB.1 hBPre (Nat.le_of_lt hLt)) hPcBr
+          (hLBr.trans hLAvToB.symm)
+      · have hGt : n10 + nT + 2 < n10 + nAvT + 1 + 1 :=
+          Nat.lt_of_le_of_ne (Nat.le_of_not_lt hLt) (Ne.symm hNe)
+        exact hNoRevSem (n10 + nAvT + 1 + 1 - (n10 + nT + 2)) (Nat.sub_pos_of_lt hGt) stAvB
+          (boot0Steps_suffix_of_le hBPre hBAvToB.1 (Nat.le_of_lt hGt))
           (by rw [hcAv] at hPcAvB; exact hPcAvB) (hLAvToB.trans hLBr.symm)
     have hSBrEq : stAvB = stBr := MmioByteSteps.deterministic (hEqNT ▸ hBAvToB.1) hBPre
     have hBPreAv : Boot0StepsAvoids env' (fun p => isCryptoPcB p = true) (n10 + nT + 2) st stBr :=
@@ -1492,7 +1880,7 @@ private theorem cw_hasherBytesWithPad_eq (m pad1 pad2 : List UInt8) :
 
 private theorem cw_hasherWithPad_getD_live {msg pad1 pad2 : List UInt8}
     (hp1 : pad1.length = 4) (hp2 : pad2.length = 7) {i : Nat}
-    (hi : i < 168) (hLive : i < 28 ∨ (32 ≤ i ∧ i ≤ 160)) :
+    (_hi : i < 168) (hLive : i < 28 ∨ (32 ≤ i ∧ i ≤ 160)) :
     (sha512HasherStateBytesWithPad msg pad1 pad2).getD i 0 =
       (sha512HasherStateBytes msg).getD i 0 := by
   have hAux : ∀ (pfx mid p1 p2 q1 q2 : List UInt8),
@@ -1505,15 +1893,28 @@ private theorem cw_hasherWithPad_getD_live {msg pad1 pad2 : List UInt8}
     have hQ1 : (pfx ++ q1).length = 32 := by simp [hP, hq1']
     have hL1 : ((pfx ++ p1) ++ mid).length = 161 := by simp [hP, hp1', hM]
     have hL2 : ((pfx ++ q1) ++ mid).length = 161 := by simp [hP, hq1', hM]
-    rw [List.getElem?_append_left (by omega : i < ((pfx ++ p1) ++ mid).length),
-        List.getElem?_append_left (by omega : i < ((pfx ++ q1) ++ mid).length)]
-    rcases hLive with hLt28 | ⟨hGe32, hLe160⟩
-    · rw [List.getElem?_append_left (by omega : i < (pfx ++ p1).length),
-          List.getElem?_append_left (by omega : i < (pfx ++ q1).length),
-          List.getElem?_append_left (by omega : i < pfx.length),
-          List.getElem?_append_left (by omega : i < pfx.length)]
-    · rw [List.getElem?_append_right (by omega : (pfx ++ p1).length ≤ i),
-          List.getElem?_append_right (by omega : (pfx ++ q1).length ≤ i), hP1, hQ1]
+    have hLt161 : i < 161 := by
+      rcases hLive with h | ⟨_, h⟩
+      · exact Nat.lt_trans h (by decide)
+      · exact Nat.lt_of_le_of_lt h (by decide)
+    have hA1 : (((pfx ++ p1) ++ mid) ++ p2)[i]? = ((pfx ++ p1) ++ mid)[i]? :=
+      List.getElem?_append_left (hL1.symm ▸ hLt161)
+    have hA2 : (((pfx ++ q1) ++ mid) ++ q2)[i]? = ((pfx ++ q1) ++ mid)[i]? :=
+      List.getElem?_append_left (hL2.symm ▸ hLt161)
+    rw [hA1, hA2]
+    rcases hLive with hLt28 | ⟨hGe32, _⟩
+    · have hB1 : ((pfx ++ p1) ++ mid)[i]? = (pfx ++ p1)[i]? :=
+        List.getElem?_append_left (hP1.symm ▸ Nat.lt_trans hLt28 (by decide))
+      have hB2 : ((pfx ++ q1) ++ mid)[i]? = (pfx ++ q1)[i]? :=
+        List.getElem?_append_left (hQ1.symm ▸ Nat.lt_trans hLt28 (by decide))
+      have hC1 : (pfx ++ p1)[i]? = pfx[i]? := List.getElem?_append_left (hP.symm ▸ hLt28)
+      have hC2 : (pfx ++ q1)[i]? = pfx[i]? := List.getElem?_append_left (hP.symm ▸ hLt28)
+      rw [hB1, hB2, hC1, hC2]
+    · have hB1 : ((pfx ++ p1) ++ mid)[i]? = mid[i - 32]? := by
+        rw [List.getElem?_append_right (hP1.symm ▸ hGe32), hP1]
+      have hB2 : ((pfx ++ q1) ++ mid)[i]? = mid[i - 32]? := by
+        rw [List.getElem?_append_right (hQ1.symm ▸ hGe32), hQ1]
+      rw [hB1, hB2]
   unfold sha512HasherStateBytesWithPad sha512HasherStateBytes
   dsimp only
   let pfx : List UInt8 :=
@@ -1552,7 +1953,10 @@ private theorem cw_hasherWithPad_getD_live {msg pad1 pad2 : List UInt8}
   exact hAux pfx mid pad1 pad2 (List.replicate 4 0) (List.replicate 7 0)
     (by simp [pfx])
     (by simp only [mid, List.length_append, List.length_drop, List.length_replicate,
-          List.length_cons, List.length_nil]; omega)
+          List.length_cons, List.length_nil]
+        have hSub : msg.length - 128 * (msg.length / 128) = msg.length % 128 :=
+          Nat.sub_eq_of_eq_add (Nat.add_comm _ _ ▸ (Nat.div_add_mod msg.length 128).symm)
+        rw [hSub, Nat.add_sub_of_le (Nat.le_of_lt (Nat.mod_lt _ (by decide)))])
     hp1 (by decide) hp2 (by decide)
 
 private theorem cw_ph_sem_decision (env' : MmioEnv 32) {x : BitVec 32} (k : Fin 4)
@@ -1597,8 +2001,8 @@ private theorem cw_ph_sem_decision (env' : MmioEnv 32) {x : BitVec 32} (k : Fin 
     CombohashDriver.sha512HasherStateBytesWithPad_length payload pad1 pad2 hp1 hp2
   let hasherW : Nat → BitVec 32 := fun j => CombohashDriver.bytesU32LEAt hasherBs (4 * j)
   obtain ⟨r3, hSH, hOut3, _⟩ :=
-    cw_mem_carve_at r2 0x611f_f754#32 hasherBs (by omega) (fun i hi => by
-    have hi' : i < 168 := by omega
+    cw_mem_carve_at r2 0x611f_f754#32 hasherBs (hHLen.symm ▸ by decide) (fun i hi => by
+    have hi' : i < 168 := hHLen ▸ hi
     rw [hOut2 _ (disjointSpan_sub_ge (by decide) (by decide) (Or.inl (by decide)) hi'),
         hOut1 _ (disjointSpan_sub_ge (by decide) (by decide) (Or.inl (by decide)) hi')]
     have hEqH : hasherBs = sha512HasherStateBytesWithPad payload pad1 pad2 :=
@@ -1607,19 +2011,18 @@ private theorem cw_ph_sem_decision (env' : MmioEnv 32) {x : BitVec 32} (k : Fin 
   rw [← wordRegionV2_bytesU32LEAt 0x611f_f754#32 42 hasherBs hHLen] at hSH
   obtain ⟨r4, hSSig, hOut4, _⟩ :=
     cw_mem_carve_byte r3 0x611f_f714#32 64 sigB (by decide) (fun i hi => by
-    rw [hOut3 _ (by have := disjointSpan_sub_ge (a1 := 0x611f_f754#32) (n1 := 168)
-                      (a2 := 0x611f_f714#32) (n2 := 64) (by decide) (by decide)
-                        (Or.inr (by decide)) hi
-                    omega),
+    rw [hOut3 _ (hHLen.symm ▸ disjointSpan_sub_ge (a1 := 0x611f_f754#32) (n1 := 168)
+                  (a2 := 0x611f_f714#32) (n2 := 64) (by decide) (by decide)
+                  (Or.inr (by decide)) hi),
         hOut2 _ (disjointSpan_sub_ge (by decide) (by decide) (Or.inl (by decide)) hi),
         hOut1 _ (disjointSpan_sub_ge (by decide) (by decide) (Or.inl (by decide)) hi)]
     exact hSig i hi)
   obtain ⟨r5, hSRoL, _, _⟩ := cw_mem_carve_rodata st.mach.data.dmem r4 RODATA_BASEPOINT_L_OFF 36
     hInv.1 (by decide) (fun i hi => by
       rw [hOut4 _ (disjointSpan_sub_ge (by decide) (by decide) (Or.inr (by decide)) hi),
-          hOut3 _ (by have := disjointSpan_sub_ge (a1 := 0x611f_f754#32) (n1 := 168)
-                        (a2 := BOOT0_START + BitVec.ofNat 32 RODATA_BASEPOINT_L_OFF) (n2 := 36)
-                        (by decide) (by decide) (Or.inr (by decide)) hi; omega),
+          hOut3 _ (hHLen.symm ▸ disjointSpan_sub_ge (a1 := 0x611f_f754#32) (n1 := 168)
+                    (a2 := BOOT0_START + BitVec.ofNat 32 RODATA_BASEPOINT_L_OFF) (n2 := 36)
+                    (by decide) (by decide) (Or.inr (by decide)) hi),
           hOut2 _ (disjointSpan_sub_ge (by decide) (by decide) (Or.inr (by decide)) hi),
           hOut1 _ (disjointSpan_sub_ge (by decide) (by decide) (Or.inr (by decide)) hi)])
   let pkB : Nat → UInt8 := fun i =>
@@ -1658,12 +2061,12 @@ private theorem cw_ph_sem_decision (env' : MmioEnv 32) {x : BitVec 32} (k : Fin 
       (by decide) (by decide) hSpCalSram (by decide) (by decide) (Or.inr (by decide))
       (by decide) (by decide) (by decide) (by decide) hBX hBY hBZ hBT hAX hAY hAZ hAT hLayF hMem
   have hLe : nE ≤ kSem := Classical.byContradiction fun hGt => by
-    have hAvK := hAvAll.2 kSem (by omega) stSem hBSem
+    have hAvK := hAvAll.2 kSem (Nat.lt_of_not_ge hGt) stSem hBSem
     have hPc32 : pc32 stSem = 0x6000_b66a#32 := by unfold pc32; rw [hPcSem]; exact cw_pc64_to32 _
     rw [hPc32] at hAvK; revert hAvK; decide
   have hEqN : nE = kSem := Classical.byContradiction fun hNe => by
-    exact hNoRevE (kSem -
-      nE) (by omega) stSem (boot0Steps_suffix_of_le hAvAll.1 hBSem hLe) hPcSem hMmioSem
+    exact hNoRevE (kSem - nE) (Nat.sub_pos_of_lt (Nat.lt_of_le_of_ne hLe hNe)) stSem
+      (boot0Steps_suffix_of_le hAvAll.1 hBSem hLe) hPcSem hMmioSem
   have hEqS : stE = stSem := MmioByteSteps.deterministic (hEqN ▸ hAvAll.1) hBSem
   rw [hEqS]
   have hPkL : (List.range 32).map pkB = bv256ToLEBytes (bao1xBoot0Pubkeys k).pk :=
@@ -1751,7 +2154,8 @@ public theorem fiveCore_verify_ph_exec (env0 : MmioEnv 32) {x : BitVec 32} (k : 
     va_sha512_hdr924_of_live_bytes (msg := vexStage1SignedPayloadBytes)
       vexStage1SignedPayloadBytes_length fun i hi hLive => by
         have hK : i <
-          (sha512HasherStateBytesWithPad vexStage1SignedPayloadBytes pad1 pad2).length := by omega
+          (sha512HasherStateBytesWithPad vexStage1SignedPayloadBytes pad1 pad2).length :=
+          hHLen924.symm ▸ hi
         rw [hHasher i hK, ← cw_hasherWithPad_getD_live hp1 hp2 hi hLive,
             List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hK]; rfl
   have hHdrBr : ∀ p ∈ vaSha512Hdr924,
@@ -1762,11 +2166,16 @@ public theorem fiveCore_verify_ph_exec (env0 : MmioEnv 32) {x : BitVec 32} (k : 
       simp only [vaSha512Hdr924, List.mem_cons, List.not_mem_nil, or_false] at hp
       rcases hp with rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> decide
     have hB0 : (0x611f_f754#32 : BitVec 32).toNat = 0x611f_f754 := by decide
+    have hP4 : 4 * p.1 + j < 28 :=
+      Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _)
+        (Nat.add_le_add_right (Nat.mul_le_mul_left 4 (Nat.le_sub_one_of_lt hP)) 4)
     have hTo : (0x611f_f754#32 + BitVec.ofNat 32 (4 * p.1) + BitVec.ofNat 32 j).toNat =
-        0x611f_f754 + 4 * p.1 + j := by
-      rw [vc_bv32_add_ofNat (by rw [vc_bv32_add_ofNat (by omega), hB0]; omega),
-          vc_bv32_add_ofNat (by omega), hB0]
-    exact hMemBr _ (Or.inr (by omega))
+        0x611f_f754 + 4 * p.1 + j :=
+      cw_bv32_add2 hB0 (by
+        rw [Nat.add_assoc]
+        exact Nat.lt_trans (Nat.add_lt_add_left hP4 _) (by decide))
+    exact hMemBr _ (Or.inr (hTo ▸ Nat.le_trans (by decide)
+      (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))))
   have hPosBr : stBr.mach.data.dmem.get? (0x611f_f754#32 + 160#32) = some 28 := by
     rw [hMemBr _ (Or.inr (by decide)), hPos0]
   obtain ⟨env', nC, stE, hAgLt, hNdE0, hBC, hNbC, hInvE, hNsC, hPcE, hSpE, hCalE, hMemC,
@@ -1779,15 +2188,19 @@ public theorem fiveCore_verify_ph_exec (env0 : MmioEnv 32) {x : BitVec 32} (k : 
   have hTick10 : st10.tick = st.tick + n10 := boot0Steps_tick_eq hB10.1
   have hBPre' : Boot0Steps env' (n10 + nT + 2) st stBr := by
     have h := boot0Steps_env_agree_lt hBPre0
-      (fun t _ ht => funext fun addr => funext fun w => hAgLt t (by omega) addr w)
+      (fun t _ ht => funext fun addr => funext fun w => hAgLt t (hTickBr ▸ ht) addr w)
       (fun t _ _ => congrFun hNdE0.1 t)
     rwa [← Nat.add_assoc] at h
   have hB10' : Boot0StepsAvoids env' (fun p => isCryptoPcB p = true) n10 st st10 :=
     ⟨boot0Steps_env_agree_lt hB10.1
-       (fun t _ ht => funext fun addr => funext fun w => hAgLt t (by omega) addr w)
+       (fun t _ ht => funext fun addr => funext fun w =>
+         hAgLt t (hTickBr ▸ Nat.lt_of_lt_of_le ht
+           (Nat.add_le_add_left (Nat.le_add_right _ _) _)) addr w)
        (fun t _ _ => congrFun hNdE0.1 t),
      fun j hj sj hSj => hB10.2 j hj sj (boot0Steps_env_agree_lt hSj
-       (fun t _ ht => funext fun addr => funext fun w => (hAgLt t (by omega) addr w).symm)
+       (fun t _ ht => funext fun addr => funext fun w =>
+         (hAgLt t (hTickBr ▸ Nat.lt_of_lt_of_le (Nat.lt_trans ht (Nat.add_lt_add_left hj _))
+           (Nat.add_le_add_left (Nat.le_add_right _ _) _)) addr w).symm)
        (fun t _ _ => (congrFun hNdE0.1 t).symm))⟩
   have hNd' : EnvNonDigestEq env' fiveCoreBaseEnv := envNonDigestEq_trans hNdE0 hNd0
   have hLogE : stE.mmioLog = pfx ++ st.mmioLog := by rw [hLogC, hLBr]
@@ -1798,15 +2211,16 @@ public theorem fiveCore_verify_ph_exec (env0 : MmioEnv 32) {x : BitVec 32} (k : 
       some ((vexRBytes ++ vexSBytes).getD i 0) := fun i hi => by
     have hB : (0x611f_f714#32 : BitVec 32).toNat = 0x611f_f714 := by decide
     have hTo : (0x611f_f714#32 + BitVec.ofNat 32 i).toNat = 0x611f_f714 + i :=
-      vc_bv32_add_ofNat (by omega)
-    rw [hMem10 _ (Or.inr (by omega))]; exact hSig i hi
+      vc_bv32_add_ofNat (hB ▸ Nat.lt_trans (Nat.add_lt_add_left hi _) (by decide))
+    rw [hMem10 _ (Or.inr (hTo ▸ Nat.le_trans (by decide) (Nat.le_add_right _ i)))]; exact hSig i hi
   obtain ⟨stBrF, hBTfF, hInvBrF, hPcBrF, hSpBrF, hS0BrF, hS1BrF, hPrBrF⟩ :=
     fiveCore_tryFrom_vexSig_avoids env' hInv10 hPc10 hRa10 hSp10 hS010 hS110 hA010 hA110 hSig10
   have hBT2' : Boot0Steps env' (nT + 2) st10 stBr := by
-    have h := boot0Steps_suffix_of_le hB10'.1 (by rwa [Nat.add_assoc] at hBPre') (by omega)
+    have h := boot0Steps_suffix_of_le hB10'.1 (by rwa [Nat.add_assoc] at hBPre')
+      (Nat.le_add_right _ _)
     rwa [Nat.add_sub_cancel_left] at h
   have hLeTf : 3326 ≤ nT + 2 := Classical.byContradiction fun hGt => by
-    have hAvK := hBTfF.2 (nT + 2) (by omega) stBr hBT2'
+    have hAvK := hBTfF.2 (nT + 2) (Nat.lt_of_not_ge hGt) stBr hBT2'
     have hPc32 : pc32 stBr = 0x6000_6c9a#32 := by unfold pc32; rw [hPcBr]; exact cw_pc64_to32 _
     exact hAvK.2 hPc32
   have hLogBrF : stBrF.mmioLog = st.mmioLog := by
@@ -1815,7 +2229,11 @@ public theorem fiveCore_verify_ph_exec (env0 : MmioEnv 32) {x : BitVec 32} (k : 
     rw [hLBr, hp1', hL10] at hp2'
     have hLen := congrArg List.length hp2'
     simp only [List.length_append] at hLen
-    have hp1Nil : p1 = [] := List.eq_nil_of_length_eq_zero (by omega)
+    have hP1Z : p1.length = 0 := by
+      have h1 : p2.length + p1.length + st.mmioLog.length = 0 + st.mmioLog.length := by
+        rw [Nat.zero_add, Nat.add_assoc]; exact hLen.symm
+      exact Nat.eq_zero_of_add_eq_zero_left (Nat.add_right_cancel h1)
+    have hp1Nil : p1 = [] := List.eq_nil_of_length_eq_zero hP1Z
     rw [hp1', hp1Nil, List.nil_append, hL10]
   have hHdrBrF : ∀ p ∈ vaSha512Hdr924,
       Mem.loadInt stBrF.mach.data.dmem (0x611f_f754#32 + BitVec.ofNat 32 (4 * p.1)) 4 =
@@ -1825,16 +2243,28 @@ public theorem fiveCore_verify_ph_exec (env0 : MmioEnv 32) {x : BitVec 32} (k : 
       simp only [vaSha512Hdr924, List.mem_cons, List.not_mem_nil, or_false] at hp
       rcases hp with rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> decide
     have hB0 : (0x611f_f754#32 : BitVec 32).toNat = 0x611f_f754 := by decide
+    have hP4 : 4 * p.1 + j < 28 :=
+      Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _)
+        (Nat.add_le_add_right (Nat.mul_le_mul_left 4 (Nat.le_sub_one_of_lt hP)) 4)
     have hTo : (0x611f_f754#32 + BitVec.ofNat 32 (4 * p.1) + BitVec.ofNat 32 j).toNat =
-        0x611f_f754 + 4 * p.1 + j := by
-      rw [vc_bv32_add_ofNat (by rw [vc_bv32_add_ofNat (by omega), hB0]; omega),
-          vc_bv32_add_ofNat (by omega), hB0]
-    rw [hPrBrF _ (by omega) (by omega), hMem10 _ (Or.inr (by omega))]
+        0x611f_f754 + 4 * p.1 + j :=
+      cw_bv32_add2 hB0 (by
+        rw [Nat.add_assoc]
+        exact Nat.lt_trans (Nat.add_lt_add_left hP4 _) (by decide))
+    rw [hPrBrF _
+          (hTo ▸ Nat.le_trans (by decide)
+            (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)))
+          (hTo ▸ by
+            rw [Nat.add_assoc]
+            exact Nat.lt_trans (Nat.add_lt_add_left hP4 _) (by decide)),
+        hMem10 _ (Or.inr (hTo ▸ Nat.le_trans (by decide)
+          (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))))]
   have hPosBrF : stBrF.mach.data.dmem.get? (0x611f_f754#32 + 160#32) = some 28 := by
     rw [hPrBrF _ (by decide) (by decide), hMem10 _ (Or.inr (by decide)), hPos0]
   have hEqTf : 3326 = nT + 2 := Classical.byContradiction fun hNe => by
     exact cw_c9a_hits_mmio_no_revisit env' stBrF (fiveCoreEnv_vaChReady hNd') hInvBrF hPcBrF
-      hSpBrF hS0BrF hS1BrF hHdrBrF hPosBrF (nT + 2 - 3326) (by omega) stBr
+      hSpBrF hS0BrF hS1BrF hHdrBrF hPosBrF (nT + 2 - 3326)
+      (Nat.sub_pos_of_lt (Nat.lt_of_le_of_ne hLeTf hNe)) stBr
       (boot0Steps_suffix_of_le hBTfF.1 hBT2' hLeTf) hPcBr (hLBr.trans hLogBrF.symm)
   have hEqBr : stBrF = stBr := MmioByteSteps.deterministic (hEqTf ▸ hBTfF.1) hBT2'
   have hBTfAv : Boot0StepsAvoids env' (fun p => isCryptoPcB p = true) (nT + 2) st10 stBr := by
@@ -1844,7 +2274,9 @@ public theorem fiveCore_verify_ph_exec (env0 : MmioEnv 32) {x : BitVec 32} (k : 
     have h := vc_b_tr hB10' hBTfAv; rwa [← Nat.add_assoc] at h
   have hAvAll : Boot0StepsAvoids env' (fun p => isCryptoPcB p = true) (n10 + nT + 2 + nC) st stE :=
     vc_b_tr hBPreAv hBC
-  refine ⟨env', n10 + nT + 2 + nC, stE, fun t ht addr w => hAgLt t (by omega) addr w, hNdE0,
+  refine ⟨env', n10 + nT + 2 + nC, stE,
+    fun t ht addr w => hAgLt t (hTickBr ▸ Nat.lt_of_lt_of_le ht (Nat.le_add_right _ _)) addr w,
+    hNdE0,
     hAvAll, boot0NoBioMmio_trans_steps hBPre' hBC.1 (boot0NoBioMmio_of_log_eq hLBr) hNbC,
     hInvE, nonSramEq_trans hNsBr hNsC, hPcE, hSpE, hCalE,
     fun a hO => (hMemC a hO).trans (hMemBr a hO), hPhCon', ⟨pfx, hLogE, hOptC, hDigC⟩, ?_⟩

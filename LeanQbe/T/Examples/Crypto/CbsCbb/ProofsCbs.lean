@@ -560,22 +560,21 @@ public theorem cbs_eq_of_le_not_lt {i lim : BitVec 64} (hle : i.toNat ≤ lim.to
 public theorem CBS_init_wp (Γ : Env) :
     ∀ a m Q X, cbsInitSpec a m Q X → Func.wp Γ CBS_init_body a m Q X := by
   rintro ⟨cbsPtr, dataPtr, len, ⟨⟩⟩ m Q X ⟨cbs0, R, hm, hQ⟩
-  unfold Func.wp CBS_init_body; sym => fsteps; fperm!
+  sym => fsteps; fperm!
 
 public theorem CBS_data_wp (Γ : Env) :
     ∀ a m Q X, cbsDataSpec a m Q X → Func.wp Γ CBS_data_body a m Q X := by
   rintro ⟨cbsPtr, ⟨⟩⟩ m Q X ⟨cbs, R, hm, hQ⟩
-  unfold Func.wp CBS_data_body; sym => fsteps
+  sym => fsteps
 
 public theorem CBS_len_wp (Γ : Env) :
     ∀ a m Q X, cbsLenSpec a m Q X → Func.wp Γ CBS_len_body a m Q X := by
   rintro ⟨cbsPtr, ⟨⟩⟩ m Q X ⟨cbs, R, hm, hQ⟩
-  unfold Func.wp CBS_len_body; sym => fsteps
+  sym => fsteps
 
 public theorem CBS_skip_wp (Γ : Env) :
     ∀ a m Q X, cbsSkipSpec a m Q X → Func.wp Γ CBS_skip_body a m Q X := by
   rintro ⟨cbsPtr, len, ⟨⟩⟩ m Q X ⟨cbs, R, hm, hpost⟩
-  unfold Func.wp CBS_skip_body
   by_cases hle : len.toNat ≤ cbs.len.toNat
   · rw [ite_eq_left hle] at hpost
     have hbv : ¬ (cbs.len < len) := cbs_not_lt hle
@@ -588,7 +587,6 @@ public theorem CBS_skip_wp (Γ : Env) :
 public theorem CBS_get_u8_wp (Γ : Env) :
     ∀ a m Q X, cbsGetU8Spec a m Q X → Func.wp Γ CBS_get_u8_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, bs, out0, R, hlen, hm, hpost⟩
-  unfold Func.wp CBS_get_u8_body
   have hfit : bs.length ≤ 2 ^ 64 := hlen ▸ Nat.le_of_lt cbs.len.isLt
   cases bs with
   | nil =>
@@ -608,7 +606,6 @@ public theorem CBS_get_u8_wp (Γ : Env) :
 public theorem CBS_get_u16_wp (Γ : Env) :
     ∀ a m Q X, cbsGetU16Spec a m Q X → Func.wp Γ CBS_get_u16_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, bs, out0, R, hlen, hm, hpost⟩
-  unfold Func.wp CBS_get_u16_body
   have hfit : bs.length ≤ 2 ^ 64 := hlen ▸ Nat.le_of_lt cbs.len.isLt
   by_cases hlt : bs.length < 2
   · simp only [Nat.not_le.mpr hlt, ↓reduceDIte] at hpost
@@ -628,7 +625,6 @@ public theorem CBS_get_u16_wp (Γ : Env) :
 public theorem CBS_get_u24_wp (Γ : Env) :
     ∀ a m Q X, cbsGetU24Spec a m Q X → Func.wp Γ CBS_get_u24_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, bs, out0, R, hlen, hm, hpost⟩
-  unfold Func.wp CBS_get_u24_body
   have hfit : bs.length ≤ 2 ^ 64 := hlen ▸ Nat.le_of_lt cbs.len.isLt
   by_cases hlt : bs.length < 3
   · simp only [Nat.not_le.mpr hlt, ↓reduceDIte] at hpost
@@ -648,7 +644,6 @@ public theorem CBS_get_u24_wp (Γ : Env) :
 public theorem CBS_get_u32_wp (Γ : Env) :
     ∀ a m Q X, cbsGetU32Spec a m Q X → Func.wp Γ CBS_get_u32_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, bs, out0, R, hlen, hm, hpost⟩
-  unfold Func.wp CBS_get_u32_body
   have hfit : bs.length ≤ 2 ^ 64 := hlen ▸ Nat.le_of_lt cbs.len.isLt
   by_cases hlt : bs.length < 4
   · simp only [Nat.not_le.mpr hlt, ↓reduceDIte] at hpost
@@ -668,7 +663,6 @@ public theorem CBS_get_u32_wp (Γ : Env) :
 public theorem CBS_get_u64_wp (Γ : Env) :
     ∀ a m Q X, cbsGetU64Spec a m Q X → Func.wp Γ CBS_get_u64_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, bs, out0, R, hlen, hm, hpost⟩
-  unfold Func.wp CBS_get_u64_body
   have hfit : bs.length ≤ 2 ^ 64 := hlen ▸ Nat.le_of_lt cbs.len.isLt
   by_cases hlt : bs.length < 8
   · simp only [Nat.not_le.mpr hlt, ↓reduceDIte] at hpost
@@ -689,7 +683,6 @@ public theorem CBS_get_u64_wp (Γ : Env) :
 public theorem CBS_get_bytes_wp (Γ : Env) :
     ∀ a m Q X, cbsGetBytesSpec a m Q X → Func.wp Γ CBS_get_bytes_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, len, ⟨⟩⟩ m Q X ⟨cbs, out0, bs, R, hlen, hm, hpost⟩
-  unfold Func.wp CBS_get_bytes_body
   by_cases hle : len.toNat ≤ bs.length
   · rw [ite_eq_left hle] at hpost
     have hbv : ¬ (cbs.len < len) := cbs_not_lt (hlen ▸ hle)
@@ -702,7 +695,6 @@ public theorem CBS_get_bytes_wp (Γ : Env) :
 public theorem CBS_copy_bytes_wp (Γ : Env) :
     ∀ a m Q X, cbsCopyBytesSpec a m Q X → Func.wp Γ CBS_copy_bytes_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, len, ⟨⟩⟩ m Q X ⟨cbs, bs, outBs, R, hlenBs, hlenOut, hm, hpost⟩
-  unfold Func.wp CBS_copy_bytes_body
   have hfitBs : bs.length ≤ 2 ^ 64 := hlenBs ▸ Nat.le_of_lt cbs.len.isLt
   have hfitOut : outBs.length ≤ 2 ^ 64 := hlenOut ▸ Nat.le_of_lt len.isLt
   by_cases hle : len.toNat ≤ bs.length
@@ -776,7 +768,6 @@ public theorem CBS_get_u8_length_prefixed_wp (Γ : Env) :
     ∀ a m Q X, cbsGetU8LenPrefixedSpec a m Q X →
       Func.wp Γ CBS_get_u8_length_prefixed_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, out0, bs, R, hlen, hm, hpost⟩
-  unfold Func.wp CBS_get_u8_length_prefixed_body
   have hfit : bs.length ≤ 2 ^ 64 := hlen ▸ Nat.le_of_lt cbs.len.isLt
   cases bs with
   | nil =>
@@ -814,7 +805,6 @@ public theorem CBS_get_u16_length_prefixed_wp (Γ : Env) :
     ∀ a m Q X, cbsGetU16LenPrefixedSpec a m Q X →
       Func.wp Γ CBS_get_u16_length_prefixed_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, out0, bs, R, hlen, hm, hpost⟩
-  unfold Func.wp CBS_get_u16_length_prefixed_body
   have hfit : bs.length ≤ 2 ^ 64 := hlen ▸ Nat.le_of_lt cbs.len.isLt
   by_cases hlt2 : bs.length < 2
   · rw [ite_eq_right (fun h => Nat.not_le.mpr hlt2 h.1)] at hpost
@@ -858,7 +848,6 @@ public theorem CBS_get_u24_length_prefixed_wp (Γ : Env) :
     ∀ a m Q X, cbsGetU24LenPrefixedSpec a m Q X →
       Func.wp Γ CBS_get_u24_length_prefixed_body a m Q X := by
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, out0, bs, R, hlen, hm, hpost⟩
-  unfold Func.wp CBS_get_u24_length_prefixed_body
   have hfit : bs.length ≤ 2 ^ 64 := hlen ▸ Nat.le_of_lt cbs.len.isLt
   by_cases hlt3 : bs.length < 3
   · rw [ite_eq_right (fun h => Nat.not_le.mpr hlt3 h.1)] at hpost
@@ -903,7 +892,6 @@ public theorem CBS_get_u24_length_prefixed_wp (Γ : Env) :
 public theorem CBS_mem_equal_wp (Γ : Env) :
     ∀ a m Q X, cbsMemEqualSpec a m Q X → Func.wp Γ CBS_mem_equal_body a m Q X := by
   rintro ⟨cbsPtr, dataPtr, len, ⟨⟩⟩ m Q X ⟨cbs, bs, dataBs, R, hlenBs, hlenData, hm, hpost⟩
-  unfold Func.wp CBS_mem_equal_body
   have hfitBs : bs.length ≤ 2 ^ 64 := hlenBs ▸ Nat.le_of_lt cbs.len.isLt
   have hfitData : dataBs.length ≤ 2 ^ 64 := hlenData ▸ Nat.le_of_lt len.isLt
   by_cases hlenEq : cbs.len = len

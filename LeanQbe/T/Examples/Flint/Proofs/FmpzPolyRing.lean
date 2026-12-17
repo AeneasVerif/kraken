@@ -49,10 +49,6 @@ open LeanQbe.T.Examples.Flint.Src.FmpzPoly
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem fpr_ofNat_lt {n cap : Nat} (h1 : n ≤ cap) (h2 : cap < 2 ^ 58) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt h1 (Nat.lt_trans h2 (by decide)))]
-
 private theorem fpr_ofNat_max {a b ca cb : Nat} (ha : a ≤ ca) (hca : ca < 2 ^ 58)
     (hb : b ≤ cb) (hcb : cb < 2 ^ 58) :
     (BitVec.ofNat 64 (max a b)).toNat = max a b := by
@@ -64,15 +60,12 @@ private theorem fpr_ofNat_max {a b ca cb : Nat} (ha : a ≤ ca) (hca : ca < 2 ^ 
 private theorem fpr_ofNat_min {a b ca cb : Nat} (ha : a ≤ ca) (hca : ca < 2 ^ 58)
     (_hb : b ≤ cb) (_hcb : cb < 2 ^ 58) :
     (BitVec.ofNat 64 (min a b)).toNat = min a b :=
-  fpr_ofNat_lt (Nat.le_trans (Nat.min_le_left a b) ha) hca
+  fk_ofNat_le58 (Nat.le_trans (Nat.min_le_left a b) ha) hca
 
 private theorem fpr_add1 {x : BitVec 64} {n cap : Nat} (hx : x.toNat < n)
     (h1 : n ≤ cap) (h2 : cap < 2 ^ 58) : (x + 1#64).toNat = x.toNat + 1 := by
   rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
     Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hx (Nat.lt_of_le_of_lt h1 (Nat.lt_trans h2 (by decide))))]
-
-private theorem fpr_sub1 {x : BitVec 64} (h : 1 ≤ x.toNat) : (x - 1#64).toNat = x.toNat - 1 := by
-  rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact h)]; rfl
 
 private theorem fpr_alias_init {ws1 hs : List (BitVec 64)} {n : Nat}
     (hnLe : n ≤ ws1.length) (hhsLen : hs.length = n) (htk : ws1.take n = hs) :
@@ -335,7 +328,7 @@ theorem fmpz_poly_neg_cap_wp (Γ : Env)
   have hRd0 := fmpzPolyUnaryCapPre_reads
     (fperm% hm : (FmpzPolyUnaryCapPre st res a A alloc allocA dRes dA ⋆ _) m)
   rcases hRd0 with ⟨_, _, _, hnormA, _, hAle, hltA, _, _, hldLA, _, _⟩
-  have hANat : (BitVec.ofNat 64 A.length).toNat = A.length := fpr_ofNat_lt hAle hltA
+  have hANat : (BitVec.ofNat 64 A.length).toNat = A.length := fk_ofNat_le58 hAle hltA
   dsimp only [Func.wp, fmpz_poly_neg, fmpz_poly_neg_body]
   fsteps_straight; refine ⟨BitVec.ofNat 64 A.length, hldLA, ?_⟩
   fbranch hlen0 hlenNz
@@ -655,8 +648,8 @@ theorem fmpz_poly_add_cap_wp (Γ : Env)
       (FmpzPolyBinCapPre st res a b A B alloc allocA allocB dRes dA dB ⋆ _) m)
   rcases hRdA0 with ⟨_, _, _, _, _, hAle, hltA, _, _, hldLA, _, _⟩
   rcases hRdB0 with ⟨_, _, _, _, _, hBle, hltB, _, _, hldLB, _, _⟩
-  have hANat : (BitVec.ofNat 64 A.length).toNat = A.length := fpr_ofNat_lt hAle hltA
-  have hBNat : (BitVec.ofNat 64 B.length).toNat = B.length := fpr_ofNat_lt hBle hltB
+  have hANat : (BitVec.ofNat 64 A.length).toNat = A.length := fk_ofNat_le58 hAle hltA
+  have hBNat : (BitVec.ofNat 64 B.length).toNat = B.length := fk_ofNat_le58 hBle hltB
   let maxl := BitVec.ofNat 64 (max A.length B.length)
   let minl := BitVec.ofNat 64 (min A.length B.length)
   have hMaxNat : maxl.toNat = max A.length B.length := fpr_ofNat_max hAle hltA hBle hltB
@@ -1001,8 +994,8 @@ theorem fmpz_poly_sub_wp (Γ : Env)
     (fperm% hm : (FmpzPolyBinPre st res a b A B alloc dRes ⋆ _) m)
   rcases hRdA0 with ⟨_, _, _, _, _, hAle, hltA, _, _, hldLA, _, _⟩
   rcases hRdB0 with ⟨_, _, _, _, _, hBle, hltB, _, _, hldLB, _, _⟩
-  have hANat : (BitVec.ofNat 64 A.length).toNat = A.length := fpr_ofNat_lt hAle hltA
-  have hBNat : (BitVec.ofNat 64 B.length).toNat = B.length := fpr_ofNat_lt hBle hltB
+  have hANat : (BitVec.ofNat 64 A.length).toNat = A.length := fk_ofNat_le58 hAle hltA
+  have hBNat : (BitVec.ofNat 64 B.length).toNat = B.length := fk_ofNat_le58 hBle hltB
   let maxl := BitVec.ofNat 64 (max A.length B.length)
   let minl := BitVec.ofNat 64 (min A.length B.length)
   have hMaxNat : maxl.toNat = max A.length B.length := fpr_ofNat_max hAle hltA hBle hltB
@@ -1324,7 +1317,7 @@ theorem fmpz_poly_scalar_mul_fmpz_cap_wp (Γ : Env)
   have hRd0 := fmpzPolyUnaryCapPre_reads
     (fperm% hm : (FmpzPolyUnaryCapPre st res a A alloc allocA dRes dA ⋆ _) m)
   rcases hRd0 with ⟨_, _, _, hnormA, _, hAle, hltA, _, _, hldLA, _, _⟩
-  have hANat : (BitVec.ofNat 64 A.length).toNat = A.length := fpr_ofNat_lt hAle hltA
+  have hANat : (BitVec.ofNat 64 A.length).toNat = A.length := fk_ofNat_le58 hAle hltA
   dsimp only [Func.wp, fmpz_poly_scalar_mul_fmpz, fmpz_poly_scalar_mul_fmpz_body]
   fsteps_straight; refine ⟨BitVec.ofNat 64 A.length, hldLA, ?_⟩; fsteps_straight
   refine wp_join0_same (A = [] ∨ c = 0) ?_ ?_
@@ -1588,7 +1581,7 @@ theorem fmpz_poly_scalar_divexact_fmpz_cap_wp (Γ : Env)
     have hRd0 := fmpzPolyUnaryCapPre_reads
       (fperm% hm : (FmpzPolyUnaryCapPre st res a A alloc allocA dRes dA ⋆ _) m)
     rcases hRd0 with ⟨_, _, _, hnormA, _, hAle, hltA, _, _, hldLA, _, _⟩
-    have hANat : (BitVec.ofNat 64 A.length).toNat = A.length := fpr_ofNat_lt hAle hltA
+    have hANat : (BitVec.ofNat 64 A.length).toNat = A.length := fk_ofNat_le58 hAle hltA
     fsteps_straight; refine ⟨BitVec.ofNat 64 A.length, hldLA, ?_⟩
     fbranch hl0 hlNz
     · have hA0 : A = [] := by
@@ -1947,7 +1940,7 @@ theorem fmpz_poly_primitive_part_cap_wp (Γ : Env)
   have hRd0 := fmpzPolyUnaryCapPre_reads
     (fperm% hm : (FmpzPolyUnaryCapPre st res p P alloc allocP dRes dP ⋆ _) m)
   rcases hRd0 with ⟨_, _, _, hnormP, _, hPle, hltP, _, _, hldLP, _, _⟩
-  have hPNat : (BitVec.ofNat 64 P.length).toNat = P.length := fpr_ofNat_lt hPle hltP
+  have hPNat : (BitVec.ofNat 64 P.length).toNat = P.length := fk_ofNat_le58 hPle hltP
   dsimp only [Func.wp, fmpz_poly_primitive_part, fmpz_poly_primitive_part_body]
   fsteps_straight; refine ⟨BitVec.ofNat 64 P.length, hldLP, ?_⟩
   fbranch hl0 hlNz
@@ -2012,7 +2005,7 @@ theorem fmpz_poly_primitive_part_cap_wp (Γ : Env)
       have hPsubLt : P.length - 1 < P.length := Nat.sub_lt hPpos Nat.zero_lt_one
       have hHsSubLt : P.length - 1 < hsP.length := hlenP.symm ▸ hPsubLt
       have hlastIdx : (BitVec.ofNat 64 P.length - 1#64).toNat = P.length - 1 := by
-        rw [fpr_sub1 (hPNat.symm ▸ hPpos), hPNat]
+        rw [fk_sub1_tn (hPNat.symm ▸ hPpos), hPNat]
       have hldLead : loadVal m1 i64 (cP + (BitVec.ofNat 64 P.length - 1#64) * 8#64) =
           some (hsP[P.length - 1]'hHsSubLt) := by
         rw [Ext.bv64_ptr_add_mul8, hlastIdx]; exact hallP (P.length - 1) hHsSubLt
@@ -2163,7 +2156,7 @@ theorem fmpz_poly_derivative_cap_wp (Γ : Env)
   have hRd0 := fmpzPolyUnaryCapPre_reads
     (fperm% hmCap : (FmpzPolyUnaryCapPre st res p P alloc allocP dRes dP ⋆ _) m)
   rcases hRd0 with ⟨_, _, _, _, _, hPle, hltP, _, _, hldLP, _, _⟩
-  have hPNat : (BitVec.ofNat 64 P.length).toNat = P.length := fpr_ofNat_lt hPle hltP
+  have hPNat : (BitVec.ofNat 64 P.length).toNat = P.length := fk_ofNat_le58 hPle hltP
   dsimp only [Func.wp, fmpz_poly_derivative, fmpz_poly_derivative_body]
   fsteps_straight; refine ⟨BitVec.ofNat 64 P.length, hldLP, ?_⟩
   fbranch hle1 hgt1
@@ -2188,7 +2181,7 @@ theorem fmpz_poly_derivative_cap_wp (Γ : Env)
     | cons p0 pTail =>
       have hTailLen : pTail.length = P.length - 1 := by simp [hPcons]
       have houtNat : (BitVec.ofNat 64 P.length - 1#64).toNat = P.length - 1 := by
-        rw [fpr_sub1 (hPNat.symm ▸ Nat.le_trans (by decide) hP2), hPNat]
+        rw [fk_sub1_tn (hPNat.symm ▸ Nat.le_trans (by decide) hP2), hPNat]
       have hctx := flintPolyCtxPtrs_unpack
         (fperm% hmCap : (FlintPolyCtxPtrs ctx pool arena st ar ⋆ _) m)
       obtain ⟨n0, ws0, hsP, hws0Len, _, hlenP, hdenP, hAlias0, hbuf0⟩ :=
@@ -2271,7 +2264,7 @@ theorem fmpz_poly_derivative_cap_wp (Γ : Env)
                   BigIntListDenotes.getElem hden' i.toNat hiLt' hilt⟩
                 rw [Ext.bv64_ptr_add_mul8]; exact hall i.toNat hiLt'
             obtain ⟨cP, hPi, hldCP, hldPi, hdPi⟩ := hLoadP
-            have hiSub : (i - 1#64).toNat = i.toNat - 1 := fpr_sub1 hi1le
+            have hiSub : (i - 1#64).toNat = i.toNat - 1 := fk_sub1_tn hi1le
             have hi1 : (i + 1#64).toNat = i.toNat + 1 := fpr_add1 hilt hPle hltP
             have hiSubLtOut : i.toNat - 1 < P.length - 1 := Nat.sub_lt_sub_right hi1le hilt
             have hiSubLtDer : i.toNat - 1 < csDer.length := hcsLen.symm ▸ hiSubLtOut
@@ -2394,7 +2387,7 @@ theorem fmpz_poly_derivative_cap_wp (Γ : Env)
             have houtBv : BitVec.ofNat 64 P.length - 1#64 = BitVec.ofNat 64 csDer.length :=
               BitVec.eq_of_toNat_eq (by
                 rw [houtNat, hcsLen,
-                  fpr_ofNat_lt (Nat.le_trans (Nat.sub_le _ _) hPle) hltP])
+                  fk_ofNat_le58 (Nat.le_trans (Nat.sub_le _ _) hPle) hltP])
             have hraw : (WithDom (FmpzPolyRawAtCap stl res csDer ws1.length) dNew ⋆
                 (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool stl ⋆
                  FlintArenaAt arena ar1 ⋆ FmpzPolyUnaryCapRest stl res p P allocP dP ⋆ R))

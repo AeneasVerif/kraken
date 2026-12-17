@@ -21,6 +21,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.PoolTransferScalarWp
 
 /-!
 # FrameCalc V2 WP Proof — Cross-Pool `BigInt` Deep Transfer (`BRep/Proofs/PoolTransferBiWp.lean`)
@@ -47,11 +48,9 @@ open LeanQbe.T.Std.BigNum.Proofs
 open LeanQbe.T.Examples.BRep.Src.PoolTransfer
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.PoolTransferKit (poolState_extends_refl_bi)
 
 /-! ## Private List & BitVec Helpers -/
-
-private theorem poolState_extends_refl_bi (st : PoolState) : st.Extends st :=
-  ⟨rfl, rfl, rfl, rfl, Nat.le_refl _, rfl⟩
 
 private theorem list_drop_take_eq_of_getD {α : Type} [Inhabited α]
     {a b : List α} {oa ob n : Nat}

@@ -115,155 +115,55 @@ public theorem sound_nextUp_fdiv {a b r : BitVec 64}
   have hseq : r = f64Div a b := floatResultRel_eq_pack_of_res_not_nan hrel hnan
   exact hseq ▸ le_ivNextUp_of_nearestOrOverflow hno (hseq ▸ hf)
 
-private theorem bv64_msb_zero_iff (x : BitVec 64) :
-    (x &&& 0x8000000000000000#64) = 0#64 ↔ x.toNat < 2 ^ 63 := by
-  constructor
-  · intro h0
-    by_cases hge : 2 ^ 63 ≤ x.toNat
-    · have hs : f64Sign x = true := (f64Sign_iff_ge x).mpr hge
-      exact absurd h0 ((f64Sign_iff_mask x).mp hs)
-    · omega
-  · intro hlt
-    by_cases hne : (x &&& 0x8000000000000000#64) ≠ 0#64
-    · have hs : f64Sign x = true := (f64Sign_iff_mask x).mpr hne
-      have hge := (f64Sign_iff_ge x).mp hs
-      omega
-    · exact Classical.byContradiction hne
-
 private theorem ivNextDn_ne_pinf (x : BitVec 64) : ivNextDn x ≠ 0x7FF0000000000000#64 := by
   unfold ivNextDn; dsimp only
-  by_cases h1 : 0x7FF0000000000000#64 < (x &&& 0x7FFFFFFFFFFFFFFF#64)
-  · simp only [h1, ↓reduceIte]; decide
-  · simp only [h1, ↓reduceIte]
-    have hleAbs : (x &&& 0x7FFFFFFFFFFFFFFF#64).toNat ≤ 0x7FF0000000000000 := by
-      by_cases hgt : (0x7FF0000000000000#64 : BitVec 64).toNat < (x &&& 0x7FFFFFFFFFFFFFFF#64).toNat
-      · exact absurd (BitVec.lt_def.mpr hgt) h1
-      · simp only [BitVec.toNat_ofNat] at hgt; omega
-    rw [f64AbsBits_toNat] at hleAbs
-    by_cases h2 : x == 0xFFF0000000000000#64
-    · simp only [h2, ↓reduceIte]; rw [beq_iff_eq.mp h2]; decide
-    · simp only [h2, Bool.false_eq_true, ↓reduceIte]
-      by_cases h3 : (x &&& 0x7FFFFFFFFFFFFFFF#64) == 0#64
-      · simp only [h3, ↓reduceIte]; decide
-      · simp only [h3, Bool.false_eq_true, ↓reduceIte]
-        have hneAbs : x.toNat % 2 ^ 63 ≠ 0 := by
-          intro h0; apply h3; apply beq_iff_eq.mpr
-          apply BitVec.eq_of_toNat_eq; rw [f64AbsBits_toNat, h0]; rfl
-        by_cases h4 : (x &&& 0x8000000000000000#64) == 0#64
-        · simp only [h4, ↓reduceIte]
-          have hlt63 : x.toNat < 2 ^ 63 := (bv64_msb_zero_iff x).mp (beq_iff_eq.mp h4)
-          rw [Nat.mod_eq_of_lt hlt63] at hleAbs hneAbs
+  split
+  · decide
+  · rename_i h1
+    split
+    · rename_i h2; rw [beq_iff_eq.mp h2]; decide
+    · split
+      · decide
+      · split
+        · intro heq
+          have hx : x = 0x7FF0000000000001#64 := by
+            have := congrArg (· + 1#64) heq; rwa [BitVec.sub_add_cancel] at this
+          rw [hx] at h1; exact h1 (by decide)
+        · rename_i h4
           intro heq
-          have heqN := congrArg BitVec.toNat heq
-          rw [BitVec.toNat_sub] at heqN; simp only [BitVec.toNat_ofNat] at heqN
-          omega
-        · simp only [h4, Bool.false_eq_true, ↓reduceIte]
-          have hge63 : 2 ^ 63 ≤ x.toNat := by
-            by_cases hlt : x.toNat < 2 ^ 63
-            · exact absurd (beq_iff_eq.mpr ((bv64_msb_zero_iff x).mpr hlt)) h4
-            · omega
-          have hlt64 := x.isLt
-          intro heq
-          have heqN := congrArg BitVec.toNat heq
-          rw [BitVec.toNat_add] at heqN; simp only [BitVec.toNat_ofNat] at heqN
-          omega
+          have hx : x = 0x7FEFFFFFFFFFFFFF#64 := by
+            have := congrArg (· - 1#64) heq; rwa [BitVec.add_sub_cancel] at this
+          rw [hx] at h4; exact h4 rfl
 
 private theorem ivNextUp_ne_ninf (x : BitVec 64) : ivNextUp x ≠ 0xFFF0000000000000#64 := by
   unfold ivNextUp; dsimp only
-  by_cases h1 : 0x7FF0000000000000#64 < (x &&& 0x7FFFFFFFFFFFFFFF#64)
-  · simp only [h1, ↓reduceIte]; decide
-  · simp only [h1, ↓reduceIte]
-    have hleAbs : (x &&& 0x7FFFFFFFFFFFFFFF#64).toNat ≤ 0x7FF0000000000000 := by
-      by_cases hgt : (0x7FF0000000000000#64 : BitVec 64).toNat < (x &&& 0x7FFFFFFFFFFFFFFF#64).toNat
-      · exact absurd (BitVec.lt_def.mpr hgt) h1
-      · simp only [BitVec.toNat_ofNat] at hgt; omega
-    rw [f64AbsBits_toNat] at hleAbs
-    by_cases h2 : x == 0x7FF0000000000000#64
-    · simp only [h2, ↓reduceIte]; rw [beq_iff_eq.mp h2]; decide
-    · simp only [h2, Bool.false_eq_true, ↓reduceIte]
-      by_cases h3 : (x &&& 0x7FFFFFFFFFFFFFFF#64) == 0#64
-      · simp only [h3, ↓reduceIte]; decide
-      · simp only [h3, Bool.false_eq_true, ↓reduceIte]
-        have hneAbs : x.toNat % 2 ^ 63 ≠ 0 := by
-          intro h0; apply h3; apply beq_iff_eq.mpr
-          apply BitVec.eq_of_toNat_eq; rw [f64AbsBits_toNat, h0]; rfl
-        by_cases h4 : (x &&& 0x8000000000000000#64) != 0#64
-        · simp only [h4, ↓reduceIte]
-          have hge63 : 2 ^ 63 ≤ x.toNat := by
-            by_cases hlt : x.toNat < 2 ^ 63
-            · exact absurd ((bv64_msb_zero_iff x).mpr hlt) (bne_iff_ne.mp h4)
-            · omega
-          have hlt64 := x.isLt
-          by_cases h5 : (x - 1#64) == 0x8000000000000000#64
-          · simp only [h5, ↓reduceIte]; decide
-          · simp only [h5, Bool.false_eq_true, ↓reduceIte]
-            intro heq
-            have heqN := congrArg BitVec.toNat heq
-            rw [BitVec.toNat_sub] at heqN; simp only [BitVec.toNat_ofNat] at heqN
-            omega
-        · simp only [h4, Bool.false_eq_true, ↓reduceIte]
-          have hlt63 : x.toNat < 2 ^ 63 := by
-            by_cases hlt : x.toNat < 2 ^ 63
-            · exact hlt
-            · exfalso; apply h4; apply bne_iff_ne.mpr
-              intro h0; exact hlt ((bv64_msb_zero_iff x).mp h0)
-          rw [Nat.mod_eq_of_lt hlt63] at hleAbs
+  split
+  · decide
+  · rename_i h1
+    split
+    · rename_i h2; rw [beq_iff_eq.mp h2]; decide
+    · split
+      · decide
+      · split
+        · split
+          · decide
+          · intro heq
+            have hx : x = 0xFFF0000000000001#64 := by
+              have := congrArg (· + 1#64) heq; rwa [BitVec.sub_add_cancel] at this
+            rw [hx] at h1; exact h1 (by decide)
+        · rename_i h4
           intro heq
-          have heqN := congrArg BitVec.toNat heq
-          rw [BitVec.toNat_add] at heqN; simp only [BitVec.toNat_ofNat] at heqN
-          omega
+          have hx : x = 0xFFEFFFFFFFFFFFFF#64 := by
+            have := congrArg (· - 1#64) heq; rwa [BitVec.add_sub_cancel] at this
+          rw [hx] at h4; exact h4 rfl
 
 private theorem unpack_ne_pinf_of_ne {b : BitVec 64} (hne : b ≠ 0x7FF0000000000000#64) :
-    unpackFloat .d b ≠ .infinity .positive := by
-  intro hu
-  apply hne
-  have hcmp : fcmpLeaf .eq .d b 0x7FF0000000000000#64 = true := by
-    unfold fcmpLeaf; rw [hu, unpack_pinf]; rfl
-  exact (fcmpLeaf_eq_pinf_iff b).mp hcmp
+    unpackFloat .d b ≠ .infinity .positive := fun hu =>
+  hne ((fcmpLeaf_eq_pinf_iff b).mp (by unfold fcmpLeaf; rw [hu, unpack_pinf]; rfl))
 
 private theorem unpack_ne_ninf_of_ne {b : BitVec 64} (hne : b ≠ 0xFFF0000000000000#64) :
-    unpackFloat .d b ≠ .infinity .negative := by
-  intro hu
-  apply hne
-  have hnf : f64IsFinite b = false := by
-    rw [Bool.eq_false_iff]; intro hf
-    rw [f64IsFinite_iff_isFinite, hu] at hf; cases hf
-  have hnan : isFloatNaN .d b = false := by unfold isFloatNaN; rw [hu]; rfl
-  have hexp2047 : f64Exp b = 2047 := by
-    have hge : 2047 ≤ f64Exp b := by
-      by_cases hlt : f64Exp b < 2047
-      · exact absurd ((f64IsFinite_iff_exp_lt b).mpr hlt) (by rw [hnf]; decide)
-      · omega
-    have hle : f64Exp b < 2048 := by
-      unfold f64Exp; rw [BitVec.toNat_and]
-      have := Nat.and_le_right (n := (b >>> 52).toNat) (m := (0x7FF#64 : BitVec 64).toNat)
-      have h7 : (0x7FF#64 : BitVec 64).toNat = 2047 := rfl
-      omega
-    omega
-  have hmant0 : f64Mant b = 0 := by
-    have hnotgt : ¬(0x7FF0000000000000#64 < (b &&& 0x7FFFFFFFFFFFFFFF#64)) := fun h => by
-      have := (f64IsNaN_iff b).mpr h; rw [hnan] at this; cases this
-    have hexp := f64AbsBits_eq_exp_mant b
-    have hle : (b &&& 0x7FFFFFFFFFFFFFFF#64).toNat ≤ 0x7FF0000000000000 := by
-      by_cases hgt : (0x7FF0000000000000#64 : BitVec 64).toNat < (b &&& 0x7FFFFFFFFFFFFFFF#64).toNat
-      · exact absurd (BitVec.lt_def.mpr hgt) hnotgt
-      · simp only [BitVec.toNat_ofNat] at hgt; omega
-    omega
-  have habsEq : (b &&& 0x7FFFFFFFFFFFFFFF#64).toNat = 2047 * 2 ^ 52 := by
-    rw [f64AbsBits_eq_exp_mant, hexp2047, hmant0]
-  have hlt64 := b.isLt
-  rw [f64AbsBits_toNat] at habsEq
-  by_cases hlt : b.toNat < 2 ^ 63
-  · exfalso
-    have hpi : b = 0x7FF0000000000000#64 := by
-      apply BitVec.eq_of_toNat_eq
-      rw [Nat.mod_eq_of_lt hlt] at habsEq; exact habsEq
-    rw [hpi, unpack_pinf] at hu; cases hu
-  · apply BitVec.eq_of_toNat_eq
-    have hmod : b.toNat % 2 ^ 63 = b.toNat - 2 ^ 63 := by omega
-    rw [hmod] at habsEq
-    change b.toNat = 2 ^ 63 + 2047 * 2 ^ 52
-    omega
+    unpackFloat .d b ≠ .infinity .negative := fun hu =>
+  hne ((fcmpLeaf_eq_ninf_iff b).mp (by unfold fcmpLeaf; rw [hu, unpack_ninf]; rfl))
 
 private theorem unpack_pos_of_valRat_pos {a : BitVec 64}
     (ha : f64IsFinite a = true) (hpos : 0 < f64ValRat a) :
@@ -1581,8 +1481,7 @@ public theorem bwen_l0_vsolv_half_conj_hi_wp (Γ : Env)
     ∀ xs m Q X, bwenL0VsolvHalfConjHiSpec xs m Q X →
       Func.wp Γ bwen_l0_vsolv_half_conj_hi_body xs m Q X := by
   rintro ⟨barC, rhoJ, b, ⟨⟩⟩ mem Q X hQ
-  unfold Func.wp bwen_l0_vsolv_half_conj_hi_body
-  dsimp only [bwenL0VsolvHalfConjHiSpec] at hQ
+  dsimp only [Func.wp, bwen_l0_vsolv_half_conj_hi_body, bwenL0VsolvHalfConjHiSpec] at hQ ⊢
   have hPinfRet : (∀ (ρMin M_ρ M_β M_bar : Rat),
       f64IsFinite barC = true → f64IsFinite rhoJ = true → f64IsFinite b = true →
       0 < ρMin → pow2Z (-200) ≤ ρMin → ρMin ≤ f64ValRat rhoJ →
@@ -1701,7 +1600,7 @@ public theorem lpu_mem_equiv (probPtr lam0Ptr betaPtr outPtr : BitVec 64)
                 array64 ps.pGroupW pb.gWws) ⋆ R, fun outS m0 => ?_⟩
   unfold ProbMem BwenProbMem BwenProbStruct.toWords BwenCertOutMem
     BwenCertOutStruct.toWords LpuExpMem
-  constructor <;> exact fun h => sep_cast h (by ac_rfl)
+  constructor <;> exact fun h => fperm% h
 
 #assert_std3 leaf_primal_fit_row_step
 #assert_std3 leaf_primal_pen_coord_step

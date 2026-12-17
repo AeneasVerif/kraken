@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.CaHeap
 public import LeanQbe.T.Examples.Flint.Proofs.CaTailKit
 public import LeanQbe.T.Examples.Flint.Proofs.CaTransLog
 public import LeanQbe.T.Examples.Flint.Proofs.CaTransLogHelpers
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -55,10 +56,6 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
 private theorem caLogM_reg144_to_slot {p : BitVec 64} {m : Mem 64} (h : region p 144 m) :
     CaFullSlot p m := caHdrSlot_to_caFullSlot h
-
-private theorem caLogM_bv64_ofNat_toNat {n : Nat} (h : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
 
 private theorem caLogM_two_ne_zero : (CReal.ofRat 2, (0 : CReal)) ≠ (0, 0) := fun h => by
   have := (CReal.ofRat_inj (p := 2) (q := 0)).mp (congrArg Prod.fst h); grind
@@ -469,22 +466,6 @@ private theorem caLog_acbAt_to_slot {st : PoolState} {p : BitVec 64} {v : AcbVal
   obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := sep_iff.mp h
   exact sep_iff.mpr ⟨m1, m2, rfl, hd, hArb h1, hArb h2⟩
 
-private theorem caLog_list_set_take {α : Type _} {xs ys : List α} {v : Nat}
-    (hv : v < ys.length) (hvX : v < xs.length) (hpref : xs.take v = ys.take v) :
-    (xs.set v (ys[v]'hv)).take (v + 1) = ys.take (v + 1) := by
-  apply List.ext_getElem
-  · simp [Nat.min_eq_left (Nat.succ_le_of_lt hvX), Nat.min_eq_left (Nat.succ_le_of_lt hv)]
-  · intro j h1 h2
-    simp only [List.getElem_take]
-    by_cases hje : j = v
-    · subst hje; simp [List.getElem_set_self]
-    · have hjlt : j < v := by simp only [List.length_take, List.length_set] at h1; omega
-      rw [List.getElem_set_ne (Ne.symm hje)]
-      have h3 := congrArg (fun l => l[j]?) hpref
-      rw [List.getElem?_take_of_lt hjlt, List.getElem?_take_of_lt hjlt,
-        List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)] at h3
-      exact Option.some.inj h3
-
 private noncomputable abbrev caLogUnscaleExpr (ctx arenaPtr xPtr arg : BitVec 64)
     (Jarg : Cont []) : Expr Val Cont [i64] :=
   .let_ { code := .add i64, args := (Arg.var ctx, Arg.imm 48, ()) } fun pF1 =>
@@ -674,7 +655,7 @@ private theorem caLog_unscale_wp (Γ : Env)
       refine wp_ca_arena_alloc_opt (al := 8) hAlloc hStepK.2.2.1 rfl 8#64 rfl (by decide)
         (fperm% hmK) (fun ufslot ar1 m1 har1 hE1 hm1 => ?_)
       have hBytesEq : (BitVec.ofNat 64 es.length * 8#64).toNat = 8 * es.length := by
-        rw [BitVec.toNat_mul, caLogM_bv64_ofNat_toNat (by omega),
+        rw [BitVec.toNat_mul, fk_ofNat64 (by omega),
           show (8#64 : BitVec 64).toNat = 8 from rfl, Nat.mod_eq_of_lt (by omega)]
         exact Nat.mul_comm _ _
       have hAlEq : ((if (BitVec.ofNat 64 es.length * 8#64).toNat = 0 then 8
@@ -716,8 +697,8 @@ private theorem caLog_unscale_wp (Γ : Env)
             (by dsimp only [MemU]; exact fperm% hm2A))
         (fun Ju ⟨ui, cur⟩ mlU ⟨huiLe, hcurLen, hpref⟩ hmlU ihU => ?_)
       simp only [Blocks.get]; dsimp only [MemU] at hmlU
-      have huiNat := caLogM_bv64_ofNat_toNat (n := ui) (by omega)
-      have hlenNat := caLogM_bv64_ofNat_toNat (n := es.length) (by omega)
+      have huiNat := fk_ofNat64 (n := ui) (by omega)
+      have hlenNat := fk_ofNat64 (n := es.length) (by omega)
       fguard_split huiLt huiGe
       · have huiLt' : ui < es.length := by rw [huiNat, hlenNat] at huiLt; exact huiLt
         obtain ⟨_, hUnpU⟩ :=
@@ -751,7 +732,7 @@ private theorem caLog_unscale_wp (Γ : Env)
         exact ihU (ui + 1, cur.set ui (target[ui]'(by simp [target, huiLt']))) mU1
           (by dsimp only; omega)
           ⟨by omega, by simp [hcurLen],
-           caLog_list_set_take (by simp [target, huiLt']) (by omega) hpref⟩
+           fk_set_take (by simp [target, huiLt']) (by omega) hpref⟩
           (by dsimp only [MemU]; exact fperm% hmU1)
       · have huiEq : ui = es.length := by rw [huiNat, hlenNat] at huiGe; omega
         subst huiEq
@@ -767,7 +748,7 @@ private theorem caLog_unscale_wp (Γ : Env)
           have heiLt : ei < csK.exts.length := hFWf.2.1 ei heiMem
           have hCap : L.extCap < 2 ^ 24 := hcsKWf.1.2.2.2.2.1
           have hLen : csK.exts.length ≤ L.extCap := hcsKWf.2.1
-          rw [caLogM_bv64_ofNat_toNat (by omega)]; exact heiLt
+          rw [fk_ofNat64 (by omega)]; exact heiLt
         refine wp_call_spec hFieldFromExts ?_; dsimp only [vals, Arg.val]
         refine ⟨L, stK, ar2, csK, wUf, target, _, hStep02.1, har2,
           by simp [target, hlenNat], hTargetBnd, fperm% hmlU,
@@ -784,7 +765,7 @@ private theorem caLog_unscale_wp (Γ : Env)
         have hufiNat : (BitVec.ofNat 64 ufi).toNat = ufi := by
           have : cs3.fields.length ≤ L.fieldCap := hcs3Wf.2.2.1
           have : L.fieldCap < 2 ^ 24 := hcs3Wf.1.2.2.2.2.2.2.1
-          exact caLogM_bv64_ofNat_toNat (by omega)
+          exact fk_ofNat64 (by omega)
         fsep_apply [caLog_unaryPre_mono hStepF.2.1 hStepF.2.2.2.2.1] at hm3
         have hLiftPre : (CaCtxFullAt L ctx st3 ar3 cs3 ⋆
             CaUnaryPre L st3 cs3 arg xPtr (.mpolyQ fi Nx Dx)
@@ -1082,7 +1063,7 @@ private theorem caLog_fallback_wp (Γ : Env)
     have heIdxLt : eIdx < csU'.exts.length := (List.getElem?_eq_some_iff.mp hGetE).1
     have heIdxNat : (BitVec.ofNat 64 eIdx).toNat = eIdx := by
       have h1 := hcsU'Wf.1.2.2.2.2.1; have h2 := hcsU'Wf.2.1
-      exact caLogM_bv64_ofNat_toNat (by omega)
+      exact fk_ofNat64 (by omega)
     refine hSucc stG arG csG xrG _ mG hStepUG hwfG hscG ?_ (fperm% hmG)
     rw [hDenG eEnt (by rw [hExtsG, heIdxNat]; exact hGetE), hKindE]
     have heq44 : (4 : BitVec 64) = 4#64 := rfl
@@ -1147,7 +1128,7 @@ theorem ca_log_wp (Γ : Env) (hT : CaTransLaws)
       have hNz : BitVec.ofNat 64 tag ≠ 0#64 := fun h => by
         have h1 := congrArg BitVec.toNat h
         have hPos : 0 < tag := hwfX.1
-        rw [caLogM_bv64_ofNat_toNat hwfX.2, show (0#64 : BitVec 64).toNat = 0 from rfl] at h1
+        rw [fk_ofNat64 hwfX.2, show (0#64 : BitVec 64).toNat = 0 from rfl] at h1
         omega
       exact ⟨BitVec.ofNat 64 tag, hRdX0.2.1, ⟨fun h => absurd h hNz, fun h => absurd rfl (h tag)⟩⟩
   obtain ⟨spX, hldSp, hSpIff⟩ := hldSpX

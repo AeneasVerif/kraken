@@ -70,34 +70,15 @@ open LeanQbe.T.Examples.Flint.Src.FmpzMpoly
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem cmq_bv64_ofNat_lt56 {n : Nat} (h : n < 2 ^ 56) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
-
 private theorem cmq_terms_ne0 {P : FmpzMpoly} (hNe : P.terms ≠ []) (hlt : P.terms.length < 2 ^ 56) :
     BitVec.ofNat 64 P.terms.length ≠ 0#64 := fun h =>
   hNe (List.eq_nil_of_length_eq_zero (by
-    have := congrArg BitVec.toNat h; rwa [cmq_bv64_ofNat_lt56 hlt] at this))
+    have := congrArg BitVec.toNat h; rwa [fk_ofNat56 hlt] at this))
 
 private theorem cmq_terms_nil_of_bv0 {P : FmpzMpoly} (hlt : P.terms.length < 2 ^ 56)
     (h0 : BitVec.ofNat 64 P.terms.length = 0#64) : P.terms = [] :=
   List.eq_nil_of_length_eq_zero (by
-    have := congrArg BitVec.toNat h0; rwa [cmq_bv64_ofNat_lt56 hlt] at this)
+    have := congrArg BitVec.toNat h0; rwa [fk_ofNat56 hlt] at this)
 
 @[expose] public section
 

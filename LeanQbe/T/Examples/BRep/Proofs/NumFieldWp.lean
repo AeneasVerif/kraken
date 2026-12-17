@@ -24,6 +24,8 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
+import LeanQbe.T.Examples.BRep.Proofs.BivPolyWallWp
 
 /-!
 # FrameCalc V2.10b WP Proofs — Canonical Real Primitive Number Field `ℚ(θ)`
@@ -58,111 +60,83 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.NumField
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.BRep.Proofs.BivPolyWallKit (nfp_acbAt_mono nfp_arbAt_to_slot nfp_arfAt_mono
+  nfp_ctxAt_to_ptrs nfp_ctxPtrs_to_at nfp_fmpzPolyAt_to_withDom_atCap nfp_hdr32_memDom
+  nfp_inRange_eq_base_eq nfp_qqbarIsoAt_mono nfp_sgn_store_slots wall_acbAt_to_acbSlot
+  wall_acbAt_to_arbReads_re wall_acbSlot_to_region80 wall_arbAt_mono wall_arbReads_of_arbAt
+  wall_arbSlot_to_region40 wall_cells24_to_region wall_magSlot_to_region16 wall_region16_to_magSlot
+  wall_region40_to_arbSlot wall_region80_to_acbSlot)
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv_ofNat_toNat_lt n_mul8_le64
+  nfp_prec_double_bounds nfp_sep_lift_l region24_to_cells wp_ld wp_ld64 wp_st64_imm wp_st64_var)
 
-/-! ## 1. Private WP, Arithmetic, Heap, Monotonicity, Region, & Exact-Domain Helpers -/
+namespace NumFieldWpKit
 
-private theorem wp_ld64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {R : Mem 64 → Prop} {k : Val i64 → Expr Val Cont rs}
-    (h : (cell64 p v ⋆ R) m) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, loadVal_cell64 h, hk⟩
+open LeanQbe.T LeanQbe.T.FC FC.Head
+open LeanQbe.T.Examples.Flint.Ref LeanQbe.T.Examples.Flint.Spec LeanQbe.T.Examples.Flint.Proofs
+open LeanQbe.T.Examples.BRep.Ref LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit
+open LeanQbe.T.Examples.BRep.Proofs.BivPolyWallKit
+open scoped LeanQbe.T.FC
 
-private theorem wp_ld64_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st64_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {v : Val i64} {p : BitVec 64} {k : Expr Val Cont rs}
-    (hs : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (Arg.imm v) (Arg.var p) k) m := ⟨hs, hk⟩
-
-private theorem wp_st64_var {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {v : Val i64} {p : BitVec 64} {k : Expr Val Cont rs}
-    (hs : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (Arg.var v) (Arg.var p) k) m := ⟨hs, hk⟩
-
-private theorem bv_ofNat_toNat_lt {n : Nat} (h : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
-private theorem n_mul8_le64 {n : Nat} (h : n < 2 ^ 58) : 8 * n ≤ 2 ^ 64 :=
-  Nat.le_of_lt (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide))
-
-private theorem nf_sep_lift_l {P P' R : Mem 64 → Prop} {m : Mem 64}
-    (h : ∀ m0, P m0 → P' m0) (hm : (P ⋆ R) m) : (P' ⋆ R) m :=
-  sep_mono h hm
-
-private theorem nf_arfAt_mono {st st' : PoolState} {p : BitVec 64} {v : ArfVal} {m : Mem 64}
-    (hExt : st.Extends st') (hm : ArfAt st p v m) : ArfAt st' p v m := by
-  rcases hm with ⟨mant, exp, spec, hwf, hcells⟩
-  refine ⟨mant, exp, spec, ?_, hcells⟩
-  cases v with
-  | finite q =>
-    rcases hwf with ⟨hspec, z, hden, hz0, hlo, hhi, hq⟩
-    exact ⟨hspec, z, BigInt.Denotes.mono hExt hden, hz0, hlo, hhi, hq⟩
-  | posInf => exact hwf
-  | negInf => exact hwf
-  | nan => exact hwf
-
-private theorem nf_arbAt_mono {st st' : PoolState} {p : BitVec 64} {v : ArbVal} {m : Mem 64}
-    (hExt : st.Extends st') (hm : ArbAt st p v m) : ArbAt st' p v m := by
-  rcases hm with ⟨mv, rv, hrel, hsep⟩
-  rcases sep_iff.mp hsep with ⟨m1, m2, hu, hd, h1, h2⟩
-  exact ⟨mv, rv, hrel, sep_iff.mpr ⟨m1, m2, hu, hd, nf_arfAt_mono hExt h1, h2⟩⟩
-
-private theorem nf_acbAt_mono {st st' : PoolState} {p : BitVec 64} {v : AcbVal} {m : Mem 64}
-    (hExt : st.Extends st') (hm : AcbAt st p v m) : AcbAt st' p v m := by
-  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, h1, h2⟩
-  exact sep_iff.mpr ⟨m1, m2, hu, hd, nf_arbAt_mono hExt h1, nf_arbAt_mono hExt h2⟩
-
-private theorem nf_qqbarIsoAt_mono {st st' : PoolState} {p : BitVec 64} {P : FmpzPoly}
-    {z : CComplex} {m : Mem 64} (hExt : st.Extends st') (hm : QqbarIsoAt st p P z m) :
-    QqbarIsoAt st' p P z m := by
-  rcases hm with ⟨enc, hne, hev, hcon, huniq, hsep⟩
-  rcases sep_iff.mp hsep with ⟨m1, m2, hu, hd, h1, h2⟩
-  exact ⟨enc, hne, hev, hcon, huniq,
-    sep_iff.mpr ⟨m1, m2, hu, hd, FmpzPolyAt.mono hExt h1, nf_acbAt_mono hExt h2⟩⟩
-
-private theorem nf_ctxAt_to_ptrs {ctx : BitVec 64} {st : PoolState} {ar : ArenaState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (FlintPolyCtxAt ctx st ar ⋆ R) m) :
-    ∃ pool arena : BitVec 64, (FlintPolyCtxPtrs ctx pool arena st ar ⋆ R) m := by
-  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, ⟨pool, arena, hm1⟩, hm2⟩
-  refine ⟨pool, arena, ?_⟩
-  unfold FlintPolyCtxPtrs
-  exact sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩
-
-private theorem nf_ctxPtrs_to_at {ctx pool arena : BitVec 64} {st : PoolState} {ar : ArenaState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (FlintPolyCtxPtrs ctx pool arena st ar ⋆ R) m) :
-    (FlintPolyCtxAt ctx st ar ⋆ R) m := by
-  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, hm1, hm2⟩
-  exact sep_iff.mpr ⟨m1, m2, hu, hd, ⟨pool, arena, hm1⟩, hm2⟩
-
-private theorem nf_fmpqPolyAt_to_atCap {st : PoolState} {p : BitVec 64} {P : FmpqPoly}
-    {m : Mem 64} (hm : FmpqPolyAt st p P m) : ∃ alloc, FmpqPolyAtCap st p P alloc m := by
-  rcases hm with ⟨cs, den, hd, hn, hz, hg, hP, cPtr, hdH, hs, tail,
-    hdnz, hlen, hlt, hden, hdd, hmem⟩
-  exact ⟨hs.length + tail.length, cs, den, hd, hn, hz, hg, hP,
-    cPtr, hdH, hs, tail, hdnz, hlen, rfl, hlt, hden, hdd, hmem⟩
-
-private theorem nf_fmpqPolyAtCap_to_at {st : PoolState} {p : BitVec 64} {P : FmpqPoly}
+public theorem nfp_fmpqPolyAtCap_mono {st st' : PoolState} {p : BitVec 64} {P : FmpqPoly}
+    {alloc : Nat} {m : Mem 64} (hExt : st.Extends st') (hm : FmpqPolyAtCap st p P alloc m) :
+    FmpqPolyAtCap st' p P alloc m := by
+  rcases hm with ⟨cs, den, hd, hn, hz, hg, hP, cPtr, hdH, hs, tail, hdnz, hlen, hal, hlt, hden,
+    hdd, hmem⟩
+  exact ⟨cs, den, hd, hn, hz, hg, hP, cPtr, hdH, hs, tail, hdnz, hlen, hal, hlt,
+    BigIntListDenotes.mono hExt hden, BigInt.Denotes.mono hExt hdd, hmem⟩
+public theorem nfp_fmpqPolyAtCap_to_at {st : PoolState} {p : BitVec 64} {P : FmpqPoly}
     {alloc : Nat} {m : Mem 64} (hm : FmpqPolyAtCap st p P alloc m) : FmpqPolyAt st p P m := by
   rcases hm with ⟨cs, den, hd, hn, hz, hg, hP, cPtr, hdH, hs, tail, hdnz, hlen, hal, hlt, hden,
     hdd, hmem⟩
   exact ⟨cs, den, hd, hn, hz, hg, hP, cPtr, hdH, hs, tail, hdnz, hlen, hal.symm ▸ hlt, hden, hdd,
     by simpa [hal] using hmem⟩
+public theorem nfp_fmpqPolyAtCap_to_slotCap {st : PoolState} {p : BitVec 64} {P : FmpqPoly}
+    {alloc : Nat} {m : Mem 64} (hm : FmpqPolyAtCap st p P alloc m) : FmpqPolySlotCap p alloc m := by
+  rcases hm with ⟨cs, _, _, _, _, _, _, cPtr, hdH, hs, tail, _, hlen, hal, hlt, _, _, hmem⟩
+  exact ⟨cPtr, hdH, cs.length, hs ++ tail, by simp [hlen], by simp [hal], hlt, hmem⟩
+public theorem nfp_fmpqPolyAt_to_atCap {st : PoolState} {p : BitVec 64} {P : FmpqPoly}
+    {m : Mem 64} (hm : FmpqPolyAt st p P m) : ∃ alloc, FmpqPolyAtCap st p P alloc m := by
+  rcases hm with ⟨cs, den, hd, hn, hz, hg, hP, cPtr, hdH, hs, tail,
+    hdnz, hlen, hlt, hden, hdd, hmem⟩
+  exact ⟨hs.length + tail.length, cs, den, hd, hn, hz, hg, hP,
+    cPtr, hdH, hs, tail, hdnz, hlen, rfl, hlt, hden, hdd, hmem⟩
+public theorem nfp_slotCap_atCap_ne {st : PoolState} {p q : BitVec 64} {al1 al2 : Nat}
+    {P : FmpqPoly} {d1 d2 : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (WithDom (FmpqPolySlotCap p al1) d1 ⋆ WithDom (FmpqPolyAtCap st q P al2) d2 ⋆ R) m) :
+    p ≠ q := by
+  have h1 : (WithDom (FmpqPolySlotCap p al1) d1 ⋆
+      (WithDom (FmpqPolyAtCap st q P al2) d2 ⋆ R)) m := by fperm hm
+  rcases sep_iff.mp (withDom_elim h1) with ⟨m1, m2, hu1, hd1,
+    ⟨c1, hdH1, n1, ws1, _, _, _, h1m⟩, hm2⟩
+  have h3 : (WithDom (FmpqPolyAtCap st q P al2) d2 ⋆ (cell64 p c1 ⋆
+      cell64 (p + 8#64) hdH1 ⋆ cell64 (p + 16#64) (BitVec.ofNat 64 n1) ⋆
+      cell64 (p + 24#64) (BitVec.ofNat 64 al1) ⋆ array64 c1 ws1 ⋆ R)) m := by
+    have h0 := sep_iff.mpr ⟨m1, m2, hu1, hd1, h1m, hm2⟩; fperm h0
+  rcases sep_iff.mp (withDom_elim h3) with ⟨m3, m4, hu2, hd2,
+    ⟨_, _, _, _, _, _, _, c2, _, _, _, _, _, _, _, _, _, h3m⟩, hm4⟩
+  have h0 := sep_iff.mpr ⟨m3, m4, hu2, hd2, h3m, hm4⟩
+  exact cell64_sep_ne (fperm% h0 : (cell64 p c1 ⋆ cell64 q c2 ⋆ _) m)
+
+end NumFieldWpKit
+
+open LeanQbe.T.Examples.BRep.Proofs.NumFieldWpKit (nfp_fmpqPolyAtCap_mono nfp_fmpqPolyAtCap_to_at
+  nfp_fmpqPolyAt_to_atCap nfp_slotCap_atCap_ne)
+
+/-! ## 1. Private WP, Arithmetic, Heap, Monotonicity, Region, & Exact-Domain Helpers -/
 
 private theorem nf_at_to_withDom_atCap {st : PoolState} {p : BitVec 64} {P : FmpqPoly}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (FmpqPolyAt st p P ⋆ R) m) :
     ∃ (alloc : Nat) (D : BitVec 64 → Prop), (WithDom (FmpqPolyAtCap st p P alloc) D ⋆ R) m := by
   rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, hat, hm2⟩
-  obtain ⟨alloc, hcap⟩ := nf_fmpqPolyAt_to_atCap hat
+  obtain ⟨alloc, hcap⟩ := nfp_fmpqPolyAt_to_atCap hat
   obtain ⟨D, hdom⟩ := withDom_intro (sep_iff.mpr ⟨m1, m2, hu, hd, hcap, hm2⟩)
   exact ⟨alloc, D, hdom⟩
 
 private theorem nf_withDom_atCap_to_at {st : PoolState} {p : BitVec 64} {P : FmpqPoly}
     {alloc : Nat} {D : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (WithDom (FmpqPolyAtCap st p P alloc) D ⋆ R) m) : (FmpqPolyAt st p P ⋆ R) m :=
-  nf_sep_lift_l (fun _ h => nf_fmpqPolyAtCap_to_at h) (withDom_elim hm)
+  nfp_sep_lift_l (fun _ h => nfp_fmpqPolyAtCap_to_at h) (withDom_elim hm)
 
 private theorem nf_slot_to_withDom_slotCap {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (FmpqPolySlot p ⋆ R) m) :
@@ -174,41 +148,13 @@ private theorem nf_slot_to_withDom_slotCap {p : BitVec 64} {R : Mem 64 → Prop}
 private theorem nf_withDom_slotCap_to_slot {p : BitVec 64} {alloc : Nat}
     {D : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (WithDom (FmpqPolySlotCap p alloc) D ⋆ R) m) : (FmpqPolySlot p ⋆ R) m :=
-  nf_sep_lift_l (fun _ h => ⟨alloc, h⟩) (withDom_elim hm)
-
-private theorem nf_fmpqPolyAtCap_mono {st st' : PoolState} {p : BitVec 64} {P : FmpqPoly}
-    {alloc : Nat} {m : Mem 64} (hExt : st.Extends st') (hm : FmpqPolyAtCap st p P alloc m) :
-    FmpqPolyAtCap st' p P alloc m := by
-  rcases hm with ⟨cs, den, hd, hn, hz, hg, hP, cPtr, hdH, hs, tail, hdnz, hlen, hal, hlt, hden,
-    hdd, hmem⟩
-  exact ⟨cs, den, hd, hn, hz, hg, hP, cPtr, hdH, hs, tail, hdnz, hlen, hal, hlt,
-    BigIntListDenotes.mono hExt hden, BigInt.Denotes.mono hExt hdd, hmem⟩
+  nfp_sep_lift_l (fun _ h => ⟨alloc, h⟩) (withDom_elim hm)
 
 private theorem nf_withDom_atCap_mono_sep {st st' : PoolState} {p : BitVec 64} {P : FmpqPoly}
     {alloc : Nat} {D : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
     (hExt : st.Extends st') (hm : (WithDom (FmpqPolyAtCap st p P alloc) D ⋆ R) m) :
     (WithDom (FmpqPolyAtCap st' p P alloc) D ⋆ R) m :=
-  withDom_mono_pred (fun _ h => nf_fmpqPolyAtCap_mono hExt h) hm
-
-private theorem nf_slotCap_atCap_ne {st : PoolState} {p q : BitVec 64} {al1 al2 : Nat}
-    {P : FmpqPoly} {d1 d2 : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (WithDom (FmpqPolySlotCap p al1) d1 ⋆ WithDom (FmpqPolyAtCap st q P al2) d2 ⋆ R) m) :
-    p ≠ q := by
-  have h1 : (WithDom (FmpqPolySlotCap p al1) d1 ⋆
-      (WithDom (FmpqPolyAtCap st q P al2) d2 ⋆ R)) m := by
-    fperm hm
-  have h2 := withDom_elim h1
-  rcases sep_iff.mp h2 with ⟨m1, m2, hu1, hd1, ⟨c1, hdH1, n1, ws1, _, _, _, h1m⟩, hm2⟩
-  have h3 : (WithDom (FmpqPolyAtCap st q P al2) d2 ⋆ (cell64 p c1 ⋆
-      cell64 (p + 8#64) hdH1 ⋆ cell64 (p + 16#64) (BitVec.ofNat 64 n1) ⋆
-      cell64 (p + 24#64) (BitVec.ofNat 64 al1) ⋆ array64 c1 ws1 ⋆ R)) m := by
-    have h0 := sep_iff.mpr ⟨m1, m2, hu1, hd1, h1m, hm2⟩
-    fperm h0
-  have h4 := withDom_elim h3
-  rcases sep_iff.mp h4 with ⟨m3, m4, hu2, hd2,
-    ⟨_, _, _, _, _, _, _, c2, _, _, _, _, _, _, _, _, _, h3m⟩, hm4⟩
-  have h0 := sep_iff.mpr ⟨m3, m4, hu2, hd2, h3m, hm4⟩
-  exact cell64_sep_ne (fperm% h0 : (cell64 p c1 ⋆ cell64 q c2 ⋆ _) m)
+  withDom_mono_pred (fun _ h => nfp_fmpqPolyAtCap_mono hExt h) hm
 
 private theorem nf_region32_to_hdr {a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (region a 32 ⋆ R) m) :
@@ -227,26 +173,6 @@ private theorem nf_region32_to_hdr {a : BitVec 64} {R : Mem 64 → Prop} {m : Me
   rw [h3, h2, h1] at h0
   fperm h0
 
-private theorem nf_hdr32_memDom {p w0 w1 w2 w3 : BitVec 64} {m : Mem 64}
-    (hm : (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆
-      cell64 (p + 24#64) w3) m) : MemDom (inRange p 32) m := by
-  have h0 : ((cell64 p w0 ⋆ cell64 (p + 8#64) w1) ⋆
-      (cell64 (p + 16#64) w2 ⋆ cell64 (p + 24#64) w3)) m := by fperm hm
-  rcases sep_iff.mp h0 with ⟨m01, m23, hu, hd, h01, h23⟩
-  rcases sep_iff.mp h01 with ⟨m0, m1, hu0, hd0, hc0, hc1⟩
-  rcases sep_iff.mp h23 with ⟨m2, m3, hu2, hd2, hc2, hc3⟩
-  have hr01 : region p 16 m01 := by
-    rw [show (16 : Nat) = 8 + 8 by decide, region_split (by decide)]
-    exact sep_iff.mpr ⟨m0, m1, hu0, hd0, cell64_to_region hc0, cell64_to_region hc1⟩
-  have hr23 : region (p + 16#64) 16 m23 := by
-    have ha : p + 16#64 + 8#64 = p + 24#64 := by rw [BitVec.add_assoc]; rfl
-    rw [show (16 : Nat) = 8 + 8 by decide, region_split (by decide), ha]
-    exact sep_iff.mpr ⟨m2, m3, hu2, hd2, cell64_to_region hc2, cell64_to_region hc3⟩
-  have hr : region p 32 m := by
-    rw [show (32 : Nat) = 16 + 16 by decide, region_split (by decide)]
-    exact sep_iff.mpr ⟨m01, m23, hu, hd, hr01, hr23⟩
-  exact region_to_memDom (by decide) hr
-
 private theorem nf_fmpqPolySlotCap0_pack {p cPtr hd : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (cell64 p cPtr ⋆ cell64 (p + 8#64) hd ⋆ cell64 (p + 16#64) 0#64 ⋆
       cell64 (p + 24#64) 0#64 ⋆ R) m) :
@@ -254,7 +180,7 @@ private theorem nf_fmpqPolySlotCap0_pack {p cPtr hd : BitVec 64} {R : Mem 64 →
   have h0 : ((cell64 p cPtr ⋆ cell64 (p + 8#64) hd ⋆ cell64 (p + 16#64) 0#64 ⋆
       cell64 (p + 24#64) 0#64) ⋆ R) m := by fperm hm
   rcases sep_iff.mp h0 with ⟨m1, m2, hu, hd0, hm1, hm2⟩
-  have hdom : MemDom (inRange p 32) m1 := nf_hdr32_memDom hm1
+  have hdom : MemDom (inRange p 32) m1 := nfp_hdr32_memDom hm1
   have hcap : FmpqPolySlotCap p 0 m1 := by
     refine ⟨cPtr, hd, 0, [], Nat.le_refl 0, rfl, by decide, ?_⟩
     unfold array64
@@ -315,7 +241,7 @@ private theorem nf_ctxPtrs_retire_withDom {ctx pool arena : BitVec 64} {st : Poo
   have h1 := nf_retire_withDom (by fperm hm :
     (FlintArenaAt arena ar ⋆ WithDom P D ⋆
       (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st ⋆ R)) m)
-  exact nf_ctxPtrs_to_at (ctx := ctx) (pool := pool) (arena := arena)
+  exact nfp_ctxPtrs_to_at (ctx := ctx) (pool := pool) (arena := arena)
     (by unfold FlintPolyCtxPtrs; fperm h1)
 
 /-! ## 2. Exact Zero, Equality, Addition, Subtraction, & Negation (`1`–`5`) -/
@@ -410,7 +336,7 @@ public theorem brep_nf_neg_wp (Γ : Env)
   dsimp [brep_nf_neg]
   rintro ⟨ctxPtr, resPtr, aPtr, ⟨⟩⟩ m Q X
     ⟨st, ar, F, A, R, hStWf, hArWf, _hIrred, hAWf, hm, hQ⟩
-  obtain ⟨poolPtr, arenaPtr, h1⟩ := nf_ctxAt_to_ptrs (fperm% hm :
+  obtain ⟨poolPtr, arenaPtr, h1⟩ := nfp_ctxAt_to_ptrs (fperm% hm :
     (FlintPolyCtxAt ctxPtr st ar ⋆ (FmpqPolySlot resPtr ⋆ FmpqPolyAt st aPtr A ⋆ R)) m)
   obtain ⟨allocRes, dRes, h2⟩ := nf_slot_to_withDom_slotCap (fperm% h1 :
     (FmpqPolySlot resPtr ⋆
@@ -419,7 +345,7 @@ public theorem brep_nf_neg_wp (Γ : Env)
     (FmpqPolyAt st aPtr A ⋆
       (FlintPolyCtxPtrs ctxPtr poolPtr arenaPtr st ar ⋆
        WithDom (FmpqPolySlotCap resPtr allocRes) dRes ⋆ R)) m)
-  have hne : resPtr ≠ aPtr := nf_slotCap_atCap_ne (fperm% h3 :
+  have hne : resPtr ≠ aPtr := nfp_slotCap_atCap_ne (fperm% h3 :
     (WithDom (FmpqPolySlotCap resPtr allocRes) dRes ⋆ WithDom (FmpqPolyAtCap st aPtr A allocA) dA ⋆
       (FlintPolyCtxPtrs ctxPtr poolPtr arenaPtr st ar ⋆ R)) m)
   unfold Func.wp brep_nf_neg_body; fsteps_straight
@@ -431,7 +357,7 @@ public theorem brep_nf_neg_wp (Γ : Env)
     · intro _ hm'; fsteps_straight
       unfold FmpqPolyUnaryCapPost FmpqPolyUnaryCapRest at hm'
       simp only [hne, ↓reduceIte] at hm'
-      have h4 := nf_ctxPtrs_to_at (by fperm hm' :
+      have h4 := nfp_ctxPtrs_to_at (by fperm hm' :
         (FlintPolyCtxPtrs ctxPtr poolPtr arenaPtr st' ar' ⋆ _) m')
       have h5 := nf_withDom_atCap_to_at (by fperm h4 :
         (WithDom (FmpqPolyAtCap st' resPtr (qPolyNeg A) alloc') dRes' ⋆ _) m')
@@ -442,7 +368,7 @@ public theorem brep_nf_neg_wp (Γ : Env)
     · intro _ hm'; fsteps_straight
       unfold FmpqPolyUnaryCapFail FmpqPolyUnaryCapRest at hm'
       simp only [hne, ↓reduceIte] at hm'
-      have h4 := nf_ctxPtrs_to_at (by fperm hm' :
+      have h4 := nfp_ctxPtrs_to_at (by fperm hm' :
         (FlintPolyCtxPtrs ctxPtr poolPtr arenaPtr st' ar' ⋆ _) m')
       have h5 := nf_withDom_slotCap_to_slot (by fperm h4 :
         (WithDom (FmpqPolySlotCap resPtr alloc') dRes' ⋆ _) m')
@@ -474,7 +400,7 @@ public theorem brep_nf_mul_wp (Γ : Env)
       cell64 (nfPtr + 136#64) (BitVec.ofNat 64 (F.minPoly.length - 1)) ⋆ R) m := by
     have h0 := sep_iff.mpr ⟨mNf, mR0, huNf, hdNf, hmNfBody, hmR0⟩
     fperm h0
-  obtain ⟨poolPtr, arenaPtr, hCtx⟩ := nf_ctxAt_to_ptrs
+  obtain ⟨poolPtr, arenaPtr, hCtx⟩ := nfp_ctxAt_to_ptrs
     (by fperm hmFlat0 : (FlintPolyCtxAt ctxPtr st ar ⋆ _) m)
   obtain ⟨allocRes, dRes, hRes⟩ := nf_slot_to_withDom_slotCap
     (by fperm hCtx : (FmpqPolySlot resPtr ⋆ _) m)
@@ -493,11 +419,11 @@ public theorem brep_nf_mul_wp (Γ : Env)
     intro st1 m1 R1 hExt hm1
     have h1 := nf_withDom_atCap_to_at (by fperm hm1 :
       (WithDom (FmpqPolyAtCap st1 nfPtr F.minPoly allocM) dM ⋆ _) m1)
-    fsep_apply [nf_qqbarIsoAt_mono hExt] at h1
+    fsep_apply [nfp_qqbarIsoAt_mono hExt] at h1
     have h4 : ((FmpqPolyAt st1 nfPtr F.minPoly ⋆
         QqbarIsoAt st1 (nfPtr + 32#64) Pz (F.theta, (0 : CReal)) ⋆
         cell64 (nfPtr + 136#64) (BitVec.ofNat 64 (F.minPoly.length - 1))) ⋆ R1) m1 := fperm% h1
-    exact nf_sep_lift_l (fun _ h => ⟨Pz, hIrred, hDegLt, h⟩) h4
+    exact nfp_sep_lift_l (fun _ h => ⟨Pz, hIrred, hDegLt, h⟩) h4
   unfold Func.wp brep_nf_mul_body
   fsteps_straight
   apply wp_ld64; · fperm hM
@@ -519,7 +445,7 @@ public theorem brep_nf_mul_wp (Γ : Env)
     intro rc st1 ar1 allocRes' dRes' m1 _ hSt1Wf hStExt1 hAr1Wf hArExt1 _ _
     constructor
     · intro _ hm1; fsteps_straight
-      have h1 := nf_ctxPtrs_to_at (by fperm hm1 :
+      have h1 := nfp_ctxPtrs_to_at (by fperm hm1 :
         (FlintPolyCtxPtrs ctxPtr poolPtr arenaPtr st1 ar1 ⋆ _) m1)
       have h2 := nf_withDom_atCap_to_at (by fperm h1 :
         (WithDom (FmpqPolyAtCap st1 resPtr (qPolyMul A B) allocRes') dRes' ⋆ _) m1)
@@ -533,7 +459,7 @@ public theorem brep_nf_mul_wp (Γ : Env)
       exact (hQ 1#64 st1 ar1 (qPolyMul A B) m1 (Or.inr rfl) hSt1Wf hStExt1 hAr1Wf hArExt1).1
         rfl (nf_mul_deg1_wf hIrred hMle2 hAWf hBWf) (evalNumFieldElem_mul F A B) (fperm% h6)
     · intro _ hm1; fsteps_straight
-      have h1 := nf_ctxPtrs_to_at (by fperm hm1 :
+      have h1 := nfp_ctxPtrs_to_at (by fperm hm1 :
         (FlintPolyCtxPtrs ctxPtr poolPtr arenaPtr st1 ar1 ⋆ _) m1)
       have h2 := nf_withDom_slotCap_to_slot (by fperm h1 :
         (WithDom (FmpqPolySlotCap resPtr allocRes') dRes' ⋆ _) m1)
@@ -577,7 +503,7 @@ public theorem brep_nf_mul_wp (Γ : Env)
     rcases hAllocRes with ⟨rfl, hm1⟩ | ⟨_, hProdNe, _, hAr1Wf, hArExt1, hm1⟩
     · -- `prod == 0`: OOM immediately
       fguard; fsteps_straight
-      have h1 := nf_ctxPtrs_to_at (ctx := ctxPtr) (pool := poolPtr) (arena := arenaPtr)
+      have h1 := nfp_ctxPtrs_to_at (ctx := ctxPtr) (pool := poolPtr) (arena := arenaPtr)
         (by unfold FlintPolyCtxPtrs; fperm hm1 :
           (FlintPolyCtxPtrs ctxPtr poolPtr arenaPtr st ar ⋆ _) m1)
       have h2 := nf_withDom_slotCap_to_slot (by fperm h1 :
@@ -615,7 +541,7 @@ public theorem brep_nf_mul_wp (Γ : Env)
         obtain ⟨hPLt, hLdPLen⟩ := nf_fmpqPolyAtCap_load_len
           (by fperm hm6 : (WithDom (FmpqPolyAtCap st2 prod P allocP) dProd' ⋆ _) m6)
         fguard; fsteps_straight
-        refine wp_ld64_eq hLdPLen ?_; fsteps_straight
+        refine wp_ld hLdPLen ?_; fsteps_straight
         apply wp_ld64; · fperm hm6
         fsteps_straight
         fguard => hPLeDeg _hPGtDeg
@@ -635,7 +561,7 @@ public theorem brep_nf_mul_wp (Γ : Env)
               QqbarIsoAt st (nfPtr + 32#64) Pz (F.theta, (0 : CReal)) ⋆
               cell64 (nfPtr + 136#64) (BitVec.ofNat 64 (F.minPoly.length - 1)) ⋆ R) m6 := by
             unfold FlintPolyCtxPtrs at hm6; fperm hm6
-          have hResNeProd : resPtr ≠ prod := nf_slotCap_atCap_ne
+          have hResNeProd : resPtr ≠ prod := nfp_slotCap_atCap_ne
             (by fperm hUnp6 : (WithDom (FmpqPolySlotCap resPtr allocRes) dRes ⋆
               WithDom (FmpqPolyAtCap st2 prod P allocP) dProd' ⋆ _) m6)
           apply wp_ld64; · fperm hUnp6
@@ -664,7 +590,7 @@ public theorem brep_nf_mul_wp (Γ : Env)
               have hRet := nf_retire_withDom (by fperm hm7 :
                 (FlintArenaAt arenaPtr ar3 ⋆
                  WithDom (FmpqPolyAtCap st2 prod P allocP) dProd' ⋆ _) m7)
-              have h1 := nf_ctxPtrs_to_at (ctx := ctxPtr) (pool := poolPtr) (arena := arenaPtr)
+              have h1 := nfp_ctxPtrs_to_at (ctx := ctxPtr) (pool := poolPtr) (arena := arenaPtr)
                 (by unfold FlintPolyCtxPtrs; fperm hRet :
                   (FlintPolyCtxPtrs ctxPtr poolPtr arenaPtr st2 arRet ⋆ _) m7)
               have h2 := nf_withDom_atCap_to_at (by fperm h1 :
@@ -684,7 +610,7 @@ public theorem brep_nf_mul_wp (Γ : Env)
               have hRet := nf_retire_withDom (by fperm hm7 :
                 (FlintArenaAt arenaPtr ar3 ⋆
                  WithDom (FmpqPolyAtCap st2 prod P allocP) dProd' ⋆ _) m7)
-              have h1 := nf_ctxPtrs_to_at (ctx := ctxPtr) (pool := poolPtr) (arena := arenaPtr)
+              have h1 := nfp_ctxPtrs_to_at (ctx := ctxPtr) (pool := poolPtr) (arena := arenaPtr)
                 (by unfold FlintPolyCtxPtrs; fperm hRet :
                   (FlintPolyCtxPtrs ctxPtr poolPtr arenaPtr st2 arRet ⋆ _) m7)
               have h2 := nf_withDom_slotCap_to_slot (by fperm h1 :
@@ -811,11 +737,11 @@ public theorem brep_nf_inv_wp (Γ : Env)
          cell64 (nfPtr + 136#64) (BitVec.ofNat 64 (F.minPoly.length - 1)) ⋆ R1) m' →
         (NumFieldAt st' nfPtr F ⋆ R1) m' := by
       intro R1 hm1
-      fsep_apply [nf_qqbarIsoAt_mono hStExt] at hm1
+      fsep_apply [nfp_qqbarIsoAt_mono hStExt] at hm1
       have h3 : ((FmpqPolyAt st' nfPtr F.minPoly ⋆
           QqbarIsoAt st' (nfPtr + 32#64) Pz (F.theta, (0 : CReal)) ⋆
           cell64 (nfPtr + 136#64) (BitVec.ofNat 64 (F.minPoly.length - 1))) ⋆ R1) m' := fperm% hm1
-      exact nf_sep_lift_l (fun _ h => ⟨Pz, hIrred, hDegLt, h⟩) h3
+      exact nfp_sep_lift_l (fun _ h => ⟨Pz, hIrred, hDegLt, h⟩) h3
     constructor
     · intro _ Inv hInv hm'; fsteps_straight
       have h1 := withDom_elim (by fperm hm' : (WithDom (FmpqPolyAt st' resPtr Inv) dRes' ⋆ _) m')
@@ -830,138 +756,6 @@ public theorem brep_nf_inv_wp (Γ : Env)
         (fun h => absurd h (by decide))).2 (by decide) (fperm% h2)
 
 /-! ## 4. Exact Certified Sign (`8`: `brep_nf_sgn_wp`) & Segment Certificate -/
-
-private theorem nf_inRange_eq_base_eq {a b : BitVec 64} {n : Nat}
-    (hpos : 0 < n) (hfit : 2 * n < 2 ^ 64)
-    (heq : ∀ k : BitVec 64, inRange a n k ↔ inRange b n k) : a = b := by
-  have h1 : (a - b).toNat < n := (heq a).mp (by simp [inRange, hpos])
-  have hn1lt : n - 1 < n := Nat.sub_lt hpos Nat.zero_lt_one
-  have hnlt64 : n < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_left n (by decide)) hfit
-  have hn1lt64 : n - 1 < 2 ^ 64 := Nat.lt_trans hn1lt hnlt64
-  have hsumlt64 : (a - b).toNat + (n - 1) < 2 ^ 64 := by
-    have hsum : (a - b).toNat + (n - 1) < n + n := Nat.add_lt_add h1 hn1lt
-    rw [← Nat.two_mul] at hsum; exact Nat.lt_trans hsum hfit
-  let k : BitVec 64 := a + BitVec.ofNat 64 (n - 1)
-  have hka : inRange a n k := by
-    unfold inRange k
-    rw [BitVec.add_comm a, BitVec.add_sub_cancel, bv_ofNat_toNat_lt hn1lt64]
-    exact hn1lt
-  have hkb : inRange b n k := (heq k).mp hka
-  unfold inRange at hkb
-  have hsub : k - b = (a - b) + BitVec.ofNat 64 (n - 1) := by
-    dsimp only [k]
-    rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc,
-      BitVec.add_comm (BitVec.ofNat 64 (n - 1)), ← BitVec.add_assoc]
-  rw [hsub, BitVec.toNat_add, bv_ofNat_toNat_lt hn1lt64, Nat.mod_eq_of_lt hsumlt64] at hkb
-  have hd0 : (a - b).toNat = 0 := Classical.byContradiction fun hne => by
-    have hge1 : 1 ≤ (a - b).toNat := Nat.pos_of_ne_zero hne
-    have hgeN : n ≤ (a - b).toNat + (n - 1) := by
-      have := Nat.add_le_add_right hge1 (n - 1)
-      rwa [Nat.add_comm 1, Nat.sub_add_cancel hpos] at this
-    exact Nat.not_lt_of_ge hgeN hkb
-  have hab0 : a - b = 0#64 := BitVec.eq_of_toNat_eq hd0
-  have := congrArg (· + b) hab0
-  simpa [BitVec.sub_add_cancel, BitVec.zero_add] using this
-
-private theorem nf_region16_to_magSlot {p : BitVec 64} {m : Mem 64} (hm : region p 16 m) :
-    MagSlot p m := by
-  obtain ⟨xs, hlen, hxs⟩ := region_to_array64 2 (by decide) hm
-  rcases xs with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> simp at hlen
-  refine ⟨w0, w1, ?_⟩
-  simp only [array64] at hxs
-  have h1 : p + 8 = p + 8#64 := rfl
-  rw [h1] at hxs
-  fperm hxs
-
-private theorem nf_magSlot_to_region16 {p : BitVec 64} {m : Mem 64} (hm : MagSlot p m) :
-    region p 16 m := by
-  rcases hm with ⟨w0, w1, hsep⟩
-  rcases sep_iff.mp hsep with ⟨m1, m2, hu, hd, h1, h2⟩
-  rw [show (16 : Nat) = 8 + 8 by decide, region_split (by decide)]
-  exact sep_iff.mpr ⟨m1, m2, hu, hd, cell64_to_region h1, cell64_to_region h2⟩
-
-private theorem nf_region24_to_cells {p : BitVec 64} {m : Mem 64} (hm : region p 24 m) :
-    ∃ w0 w1 w2 : BitVec 64, (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2) m := by
-  obtain ⟨xs, hlen, hxs⟩ := region_to_array64 3 (by decide) hm
-  rcases xs with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;> simp at hlen
-  refine ⟨w0, w1, w2, ?_⟩
-  simp only [array64] at hxs
-  have h1 : p + 8 = p + 8#64 := rfl
-  have h2 : p + 8 + 8 = p + 16#64 := by rw [BitVec.add_assoc]; rfl
-  rw [h2, h1] at hxs
-  fperm hxs
-
-private theorem nf_cells24_to_region {p w0 w1 w2 : BitVec 64} {m : Mem 64}
-    (hm : (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2) m) : region p 24 m := by
-  have h0 : ((cell64 p w0 ⋆ cell64 (p + 8#64) w1) ⋆ cell64 (p + 16#64) w2) m := by fperm hm
-  rcases sep_iff.mp h0 with ⟨m01, m2, hu, hd, h01, h2⟩
-  rcases sep_iff.mp h01 with ⟨m0, m1, hu0, hd0, hc0, hc1⟩
-  have hr01 : region p 16 m01 := by
-    rw [show (16 : Nat) = 8 + 8 by decide, region_split (by decide)]
-    exact sep_iff.mpr ⟨m0, m1, hu0, hd0, cell64_to_region hc0, cell64_to_region hc1⟩
-  rw [show (24 : Nat) = 16 + 8 by decide, region_split (by decide)]
-  exact sep_iff.mpr ⟨m01, m2, hu, hd, hr01, cell64_to_region h2⟩
-
-private theorem nf_region40_to_arbSlot {p : BitVec 64} {m : Mem 64} (hm : region p 40 m) :
-    ArbSlot p m := by
-  rw [show (40 : Nat) = 24 + 16 by decide, region_split (by decide)] at hm
-  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, h1, h2⟩
-  exact sep_iff.mpr ⟨m1, m2, hu, hd, nf_region24_to_cells h1, nf_region16_to_magSlot h2⟩
-
-private theorem nf_arbSlot_to_region40 {p : BitVec 64} {m : Mem 64} (hm : ArbSlot p m) :
-    region p 40 m := by
-  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, ⟨w0, w1, w2, h1⟩, h2⟩
-  rw [show (40 : Nat) = 24 + 16 by decide, region_split (by decide)]
-  exact sep_iff.mpr ⟨m1, m2, hu, hd, nf_cells24_to_region h1, nf_magSlot_to_region16 h2⟩
-
-private theorem nf_region80_to_acbSlot {p : BitVec 64} {m : Mem 64} (hm : region p 80 m) :
-    AcbSlot p m := by
-  rw [show (80 : Nat) = 40 + 40 by decide, region_split (by decide)] at hm
-  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, h1, h2⟩
-  exact sep_iff.mpr ⟨m1, m2, hu, hd, nf_region40_to_arbSlot h1, nf_region40_to_arbSlot h2⟩
-
-private theorem nf_acbSlot_to_region80 {p : BitVec 64} {m : Mem 64} (hm : AcbSlot p m) :
-    region p 80 m := by
-  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, h1, h2⟩
-  rw [show (80 : Nat) = 40 + 40 by decide, region_split (by decide)]
-  exact sep_iff.mpr ⟨m1, m2, hu, hd, nf_arbSlot_to_region40 h1, nf_arbSlot_to_region40 h2⟩
-
-private theorem nf_arbAt_to_slot {st : PoolState} {p : BitVec 64} {v : ArbVal} {m : Mem 64}
-    (hm : ArbAt st p v m) : ArbSlot p m := by
-  rcases hm with ⟨_, _, _, hsep⟩
-  rcases sep_iff.mp hsep with ⟨m1, m2, hu, hd, ⟨w0, w1, w2, _, h1⟩, ⟨m0, e0, _, _, h2⟩⟩
-  exact sep_iff.mpr ⟨m1, m2, hu, hd, ⟨w0, w1, w2, h1⟩, ⟨m0, e0, h2⟩⟩
-
-private theorem nf_acbAt_to_slot {st : PoolState} {p : BitVec 64} {v : AcbVal} {m : Mem 64}
-    (hm : AcbAt st p v m) : AcbSlot p m := by
-  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, h1, h2⟩
-  exact sep_iff.mpr ⟨m1, m2, hu, hd, nf_arbAt_to_slot h1, nf_arbAt_to_slot h2⟩
-
-private theorem nf_arbReads_of_arbAt {st : PoolState} {p : BitVec 64} {v : ArbVal}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (ArbAt st p v ⋆ R) m) : ArbReads st m p v := by
-  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, ⟨mv, rv, hrel, hsep⟩, hm2⟩
-  rcases sep_iff.mp hsep with ⟨mA, mM, huA, hdA, ⟨mant, exp, spec, hwf, hcells⟩, hMag⟩
-  have hFlat : (cell64 p mant ⋆ cell64 (p + 8#64) exp ⋆ cell64 (p + 16#64) spec ⋆
-      MagAt (p + 24#64) rv ⋆ R) m := by
-    have h0 := sep_iff.mpr ⟨m1, m2, hu, hd, sep_iff.mpr ⟨mA, mM, huA, hdA, hcells, hMag⟩, hm2⟩
-    fperm h0
-  exact ⟨mv, rv, hrel,
-    ⟨mant, exp, spec, hwf,
-      loadVal_cell64 (fperm% hFlat),
-      loadVal_cell64 (fperm% hFlat),
-      loadVal_cell64 (fperm% hFlat)⟩,
-    ⟨cell64 p mant ⋆ cell64 (p + 8#64) exp ⋆ cell64 (p + 16#64) spec ⋆ R, fperm% hFlat⟩⟩
-
-private theorem nf_arbReads_of_acbAt_fst {st : PoolState} {p : BitVec 64} {v : AcbVal}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (AcbAt st p v ⋆ R) m) : ArbReads st m p v.1 := by
-  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, h1, hm2⟩
-  rcases sep_iff.mp h1 with ⟨m1a, m1b, rfl, hd1, h1a, h1b⟩
-  have h0 : (ArbAt st p v.1 ⋆ (ArbAt st (p + 40#64) v.2 ⋆ R)) m := by
-    have h := sep_iff.mpr
-      ⟨m1a.union m1b, m2, hu, hd, sep_iff.mpr ⟨m1a, m1b, rfl, hd1, h1a, h1b⟩, hm2⟩
-    fperm h
-  exact nf_arbReads_of_arbAt h0
 
 private theorem nf_numFieldAt_unpack {st : PoolState} {p : BitVec 64} {F : NumFieldRef}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (NumFieldAt st p F ⋆ R) m) :
@@ -986,14 +780,6 @@ private theorem nf_numFieldAt_unpack {st : PoolState} {p : BitVec 64} {F : NumFi
   refine ⟨Pz, enc0, hIrred, hDegLt, hPzNe, hPzEv, hEnc0Con, hEnc0Uniq, ?_⟩
   have h0 := sep_iff.mpr ⟨mQq, mR1, huQq, hdQq, hmQqBody, hmR1⟩
   fperm h0
-
-private theorem nf_fmpzPolyAt_to_withDom_atCap {st : PoolState} {p : BitVec 64} {P : FmpzPoly}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (FmpzPolyAt st p P ⋆ R) m) :
-    ∃ (alloc : Nat) (D : BitVec 64 → Prop), (WithDom (FmpzPolyAtCap st p P alloc) D ⋆ R) m := by
-  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, hAt, hm2⟩
-  obtain ⟨alloc, hCap⟩ := fmpzPolyAt_to_atCap hAt
-  obtain ⟨D, hDom⟩ := withDom_intro (sep_iff.mpr ⟨m1, m2, hu, hd, hCap, hm2⟩)
-  exact ⟨alloc, D, hDom⟩
 
 private theorem nf_withDom_fmpzAtCap_mono_sep {st st' : PoolState} {p : BitVec 64} {P : FmpzPoly}
     {alloc : Nat} {D : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
@@ -1050,7 +836,7 @@ private theorem nf_borrow_num_view {st : PoolState} {numView aPtr cPtr : BitVec 
     have hm2 : k ∈ mArr0 := (region_to_memDom h8le hArrReg k).mpr hk2
     have hmem := eq_empty_iff_forall_not_mem.mp hdHA k
     exact hmem (by rw [inter_eq, mem_inter_iff]; exact ⟨hm1, hm2⟩)
-  obtain ⟨w0, w1, w2, hCells0⟩ := nf_region24_to_cells hHdr0
+  obtain ⟨w0, w1, w2, hCells0⟩ := region24_to_cells hHdr0
   have hFlat : (cell64 numView w0 ⋆ cell64 (numView + 8#64) w1 ⋆ cell64 (numView + 16#64) w2 ⋆
       array64 cPtr (hs ++ tail) ⋆ cell64 (aPtr + 24#64) (BitVec.ofNat 64 allocA) ⋆ R) m := by
     have h0 := sep_iff.mpr
@@ -1075,7 +861,7 @@ private theorem nf_borrow_num_view {st : PoolState} {numView aPtr cPtr : BitVec 
   rcases sep_iff.mp hGroup with ⟨mV, mR', huV, hdV, hV, hmR'⟩
   rcases sep_iff.mp hV with ⟨mH, mA, rfl, hdHA', hH, hA⟩
   have hDomH : MemDom (inRange numView 24) mH :=
-    region_to_memDom (by decide) (nf_cells24_to_region hH)
+    region_to_memDom (by decide) (wall_cells24_to_region hH)
   have hDomA : MemDom (inRange cPtr (8 * allocA)) mA := by
     have h8le : 8 * allocA ≤ 2 ^ 64 := n_mul8_le64 hAllocLt
     have hlen : (hs ++ tail).length = allocA := by simp [hAllocEq]
@@ -1121,7 +907,7 @@ private theorem nf_restore_num_view {st st' : PoolState} {numView aPtr cPtr hd :
       cell64 (numView + 16#64) (BitVec.ofNat 64 allocA)) ⋆ array64 cPtr' (hs' ++ tail')) mV :=
     fperm% hVCells
   rcases sep_iff.mp hVGroup with ⟨mH, mA, rfl, hdHA', hH, hAarr⟩
-  have hRegH : region numView 24 mH := nf_cells24_to_region hH
+  have hRegH : region numView 24 mH := wall_cells24_to_region hH
   have hDomH : MemDom (inRange numView 24) mH := region_to_memDom (by decide) hRegH
   have h8le : 8 * allocA ≤ 2 ^ 64 := n_mul8_le64 hAllocLt
   have hRegA : region cPtr' (8 * allocA) mA := by
@@ -1143,7 +929,7 @@ private theorem nf_restore_num_view {st st' : PoolState} {numView aPtr cPtr hd :
     rw [← Nat.mul_assoc]
     exact Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left hAllocLt (by decide)) (by decide)
   have hcEq : cPtr' = cPtr :=
-    nf_inRange_eq_base_eq (Nat.mul_pos (by decide) hAllocPos) h2mul8 hRangeEq
+    nfp_inRange_eq_base_eq (Nat.mul_pos (by decide) hAllocPos) h2mul8 hRangeEq
   subst hcEq
   have hFlat : (region numView 24 ⋆
       (cell64 aPtr cPtr' ⋆ cell64 (aPtr + 8#64) hd ⋆
@@ -1166,7 +952,7 @@ private theorem nf_restore_num_view {st st' : PoolState} {numView aPtr cPtr hd :
       cell64 (aPtr + 16#64) (BitVec.ofNat 64 cs.length) ⋆
       cell64 (aPtr + 24#64) (BitVec.ofNat 64 (hs'.length + tail'.length)) ⋆
       array64 cPtr' (hs' ++ tail')) ⋆ (region numView 24 ⋆ R)) m := fperm% hFlat
-  have h2 := nf_sep_lift_l hFmpq h1
+  have h2 := nfp_sep_lift_l hFmpq h1
   fperm h2
 
 private theorem nf_sgn_exit_pack
@@ -1232,7 +1018,7 @@ private theorem nf_sgn_exit_pack
       cell64 (aPtr + 24#64) (BitVec.ofNat 64 allocA) ⋆ R) mCur := by
     have h0 := sep_iff.mpr ⟨mArb, mRest, huArb, hdArb, hArbCells, hmRest⟩
     fperm h0
-  fsep_apply [* nf_acbSlot_to_region80] at hFlatC
+  fsep_apply [* wall_acbSlot_to_region80] at hFlatC
   have hRestA := nf_restore_num_view hExtCur hDenPos hCsNorm hCsZero hCsGcd hAeq
     hHdDen hAllocPos hAllocLt hDisjNv
     (by fperm hFlatC :
@@ -1266,11 +1052,11 @@ private theorem nf_sgn_exit_pack
        FmpqPolyAt st nfPtr F.minPoly ⋆ AcbAt st (nfPtr + 56#64) enc0 ⋆
        cell64 (nfPtr + 136#64) (BitVec.ofNat 64 (F.minPoly.length - 1)) ⋆
        cell64 sgnPtr sgnVal ⋆ FmpqPolyAt stCur aPtr A ⋆ R)) mCur := fperm% hRet3
-  have hCtxBack := nf_sep_lift_l (P' := QqbarCtxAt qctxPtr stCur arRet scrPtr scrCap)
+  have hCtxBack := nfp_sep_lift_l (P' := QqbarCtxAt qctxPtr stCur arRet scrPtr scrCap)
     (fun _ h => ⟨polyPtr, arbPtr, poolPtr, arenaPtr, hScrCapLt, h⟩) hCtxGrp
   have hPzBack := withDom_elim (by fperm hCtxBack :
     (WithDom (FmpzPolyAtCap stCur (nfPtr + 32#64) Pz allocPz) dPz ⋆ _) mCur)
-  fsep_apply [fmpzPolyAtCap_to_at, FmpqPolyAt.mono hExtCur, nf_acbAt_mono hExtCur] at hPzBack
+  fsep_apply [fmpzPolyAtCap_to_at, FmpqPolyAt.mono hExtCur, nfp_acbAt_mono hExtCur] at hPzBack
   have hQqPack : ((FmpzPolyAt stCur (nfPtr + 32#64) Pz ⋆
       AcbAt stCur ((nfPtr + 32#64) + 24#64) enc0) ⋆
       (FmpqPolyAt stCur nfPtr F.minPoly ⋆
@@ -1279,14 +1065,14 @@ private theorem nf_sgn_exit_pack
        cell64 sgnPtr sgnVal ⋆ FmpqPolyAt stCur aPtr A ⋆ R)) mCur := by
     have h56 : (nfPtr + 32#64) + 24#64 = nfPtr + 56#64 := by rw [BitVec.add_assoc]; rfl
     rw [h56]; fperm hPzBack
-  have hQqIso := nf_sep_lift_l (P' := QqbarIsoAt stCur (nfPtr + 32#64) Pz (F.theta, (0 : CReal)))
+  have hQqIso := nfp_sep_lift_l (P' := QqbarIsoAt stCur (nfPtr + 32#64) Pz (F.theta, (0 : CReal)))
     (fun _ h => ⟨enc0, hPzNe, hPzEv, hEnc0Con, hEnc0Uniq, h⟩) hQqPack
   have hNfPack : ((FmpqPolyAt stCur nfPtr F.minPoly ⋆
       QqbarIsoAt stCur (nfPtr + 32#64) Pz (F.theta, (0 : CReal)) ⋆
       cell64 (nfPtr + 136#64) (BitVec.ofNat 64 (F.minPoly.length - 1))) ⋆
       (QqbarCtxAt qctxPtr stCur arRet scrPtr scrCap ⋆
        cell64 sgnPtr sgnVal ⋆ FmpqPolyAt stCur aPtr A ⋆ R)) mCur := fperm% hQqIso
-  have hNf := nf_sep_lift_l (P' := NumFieldAt stCur nfPtr F)
+  have hNf := nfp_sep_lift_l (P' := NumFieldAt stCur nfPtr F)
     (fun _ h => ⟨Pz, hIrred, hDegLt, h⟩) hNfPack
   exact ⟨arRet, hArRetWf, hArRetExt, fperm% hNf⟩
 
@@ -1349,7 +1135,7 @@ private theorem nf_sgn_early_oom_retire
        cell64 (aPtr + 16#64) (BitVec.ofNat 64 cs.length) ⋆
        cell64 (aPtr + 24#64) (BitVec.ofNat 64 allocA) ⋆
        array64 cPtr (hs ++ tail) ⋆ R)) m3 := fperm% h6
-  have h7 := nf_sep_lift_l (P' := QqbarCtxAt qctxPtr st ar6 scrPtr scrCap)
+  have h7 := nfp_sep_lift_l (P' := QqbarCtxAt qctxPtr st ar6 scrPtr scrCap)
     (fun _ h => ⟨polyPtr, arbPtr, poolPtr, arenaPtr, hScrCapLt, h⟩) hCtxGrp
   have hAback : ∀ m0, (cell64 aPtr cPtr ⋆ cell64 (aPtr + 8#64) hd ⋆
       cell64 (aPtr + 16#64) (BitVec.ofNat 64 cs.length) ⋆
@@ -1364,44 +1150,7 @@ private theorem nf_sgn_early_oom_retire
       array64 cPtr (hs ++ tail)) ⋆
       (QqbarCtxAt qctxPtr st ar6 scrPtr scrCap ⋆ NumFieldAt st nfPtr F ⋆
        cell64 sgnPtr oldSgn ⋆ R)) m3 := fperm% h7
-  exact ⟨ar6, hAr6Wf, hArExt06, by have h9 := nf_sep_lift_l hAback h8; fperm h9⟩
-
-private theorem nf_sgn_store_slots {st1 : PoolState} {enc ev sgnPtr oldSgn : BitVec 64}
-    {vEnc vEv : AcbVal} {R1 : Mem 64 → Prop} {mEv : Mem 64} (v32 : BitVec 32)
-    (hm : (AcbAt st1 enc vEnc ⋆ AcbAt st1 ev vEv ⋆ cell64 sgnPtr oldSgn ⋆ R1) mEv) :
-    storeOk mEv i64 sgnPtr ∧
-    (AcbSlot enc ⋆ AcbSlot ev ⋆ cell64 sgnPtr (BitVec.signExtend 64 v32) ⋆ R1)
-      (storeMem mEv i64 sgnPtr (BitVec.signExtend 64 v32)) := by
-  obtain ⟨hst, hmSgn⟩ := store_cell64 (BitVec.signExtend 64 v32)
-    (fperm% hm : (cell64 sgnPtr oldSgn ⋆ _) mEv)
-  fsep_apply [* nf_acbAt_to_slot] at hmSgn
-  exact ⟨hst, fperm% hmSgn⟩
-
-private theorem nf_prec_double_bounds {prec lim' : BitVec 64}
-    (hPrecPos : 0 < prec.toNat) (hLimHi : lim'.toNat ≤ 2 ^ 62)
-    (hNotGt : ¬ (lim' >>> (1 : BitVec 64)).toNat < prec.toNat) :
-    (prec <<< (1 : BitVec 64)).toNat = 2 * prec.toNat ∧
-    0 < (prec <<< (1 : BitVec 64)).toNat ∧
-    (prec <<< (1 : BitVec 64)).toNat < 2 ^ 63 ∧
-    2 ^ 63 - (prec <<< (1 : BitVec 64)).toNat < 2 ^ 63 - prec.toNat := by
-  have hShr : (lim' >>> (1 : BitVec 64)).toNat = lim'.toNat / 2 := by
-    change (lim' >>> (1 : Nat)).toNat = lim'.toNat / 2
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  rw [hShr] at hNotGt
-  have hLeHalf : prec.toNat ≤ lim'.toNat / 2 := Nat.le_of_not_lt hNotGt
-  have h2pLe : 2 * prec.toNat ≤ 2 ^ 62 :=
-    Nat.le_trans (Nat.le_trans (Nat.mul_le_mul_left 2 hLeHalf) (Nat.mul_div_le lim'.toNat 2)) hLimHi
-  have h2pLt63 : 2 * prec.toNat < 2 ^ 63 := Nat.lt_of_le_of_lt h2pLe (by decide)
-  have h2pLt64 : 2 * prec.toNat < 2 ^ 64 := Nat.lt_trans h2pLt63 (by decide)
-  have hEq : (prec <<< (1 : BitVec 64)).toNat = 2 * prec.toNat := by
-    change (prec <<< (1 : Nat)).toNat = 2 * prec.toNat
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm,
-      Nat.mod_eq_of_lt h2pLt64]
-  have hPLt2P : prec.toNat < 2 * prec.toNat := by
-    rw [Nat.two_mul]; exact Nat.lt_add_of_pos_left hPrecPos
-  refine ⟨hEq, hEq ▸ Nat.mul_pos (by decide) hPrecPos, hEq ▸ h2pLt63, ?_⟩
-  rw [hEq]
-  exact Nat.sub_lt_sub_left (Nat.lt_trans hPLt2P h2pLt63) hPLt2P
+  exact ⟨ar6, hAr6Wf, hArExt06, by have h9 := nfp_sep_lift_l hAback h8; fperm h9⟩
 
 public theorem brep_nf_sgn_wp (Γ : Env)
     (hIsNeg : Γ.Has "bi_is_neg" biIsNegSpec)
@@ -1482,7 +1231,7 @@ public theorem brep_nf_sgn_wp (Γ : Env)
             exact loadVal_cell64 (fperm% hF)
           apply wp_ld64; · fperm hFlat0
           fsteps_straight
-          refine wp_ld64_eq hLdC0 ?_; fsteps_straight
+          refine wp_ld hLdC0 ?_; fsteps_straight
           have hSgnC0 := nf_sgn_const_of_int (F := F) hDenPos hc0Ne
           refine wp_join_state_pure (α := BitVec 32) (fun v => (v, ()))
             (fun v => (c0 < 0 → v = -(1 : BitVec 32)) ∧ (¬ c0 < 0 → v = (1 : BitVec 32)))
@@ -1591,13 +1340,13 @@ public theorem brep_nf_sgn_wp (Γ : Env)
       obtain ⟨Pz, enc0, hIrred, hDegLt, hPzNe, hPzEv, hEnc0Con, hEnc0Uniq, hmPz0⟩ :=
         nf_numFieldAt_unpack (by dsimp only [m4, dView]; fperm hm4 :
           (NumFieldAt st nfPtr F ⋆ _) m4)
-      obtain ⟨allocPz, dPz, hmPzDom⟩ := nf_fmpzPolyAt_to_withDom_atCap
+      obtain ⟨allocPz, dPz, hmPzDom⟩ := nfp_fmpzPolyAt_to_withDom_atCap
         (by fperm hmPz0 : (FmpzPolyAt st (nfPtr + 32#64) Pz ⋆ _) m4)
-      fsep_apply [* nf_region80_to_acbSlot] at hmPzDom
-      refine wp_ld64_eq hLdCptr3 ?_; fsteps_straight
+      fsep_apply [* wall_region80_to_acbSlot] at hmPzDom
+      refine wp_ld hLdCptr3 ?_; fsteps_straight
       refine wp_st64_var hstNv0 ?_; fsteps_straight
       refine wp_st64_var hstNv1 ?_; fsteps_straight
-      refine wp_ld64_eq hLdAlloc3 ?_; fsteps_straight
+      refine wp_ld hLdAlloc3 ?_; fsteps_straight
       refine wp_st64_var hstNv2 ?_; fsteps_straight
       apply wp_call_of_spec; apply hAcbSet; dsimp only [vals, Arg.val]
       have h56n : nfPtr + 56 = nfPtr + 56#64 := rfl
@@ -1634,7 +1383,7 @@ public theorem brep_nf_sgn_wp (Γ : Env)
              WithDom (FmpzPolyAtCap st (nfPtr + 32#64) Pz allocPz) dPz ⋆
              cell64 sgnPtr oldSgn ⋆ cell64 (qctxPtr + 8#64) arbPtr ⋆ tailFrame)) m5 := by
           dsimp only [tailFrame]; fperm hm5
-        have h1 := nf_sep_lift_l (P' := ArbCtxPtrs arbPtr poolPtr st scrPtr scrCap)
+        have h1 := nfp_sep_lift_l (P' := ArbCtxPtrs arbPtr poolPtr st scrPtr scrCap)
           (fun _ h => ⟨hScrCapLt, hScrPos, hScrFit, h⟩) h0
         fperm h1
       have hExitPack : ∀ {stCur : PoolState} {sgnVal : BitVec 64} {mCur : Mem 64},
@@ -1690,7 +1439,7 @@ public theorem brep_nf_sgn_wp (Γ : Env)
                 (hEvCon (F.theta, (0 : CReal)) hVEncCon).1
               have hmEvPz := nf_withDom_fmpzAtCap_mono_sep hStExtStep (by fperm hmEv :
                 (WithDom (FmpzPolyAtCap stCur (nfPtr + 32#64) Pz allocPz) dPz ⋆ _) mEv)
-              have hEvReads : ArbReads st1 mEv ev vEv.1 := nf_arbReads_of_acbAt_fst
+              have hEvReads : ArbReads st1 mEv ev vEv.1 := wall_acbAt_to_arbReads_re
                 (fperm% hmEvPz : (AcbAt st1 ev vEv ⋆ _) mEv)
               have hmEvArb : (ArbCtxPtrs arbPtr poolPtr st1 scrPtr scrCap ⋆
                   (AcbAt st1 ev vEv ⋆ WithDom (FmpzPolyAtCap st1 numView cs allocA) dView ⋆
@@ -1716,7 +1465,7 @@ public theorem brep_nf_sgn_wp (Γ : Env)
                   rcases hRcPos with rfl | rfl; exact absurd rfl hRcPosNz; rfl
                 have hElemPos : (0 : CReal) < evalNumFieldElem F A :=
                   hAeq ▸ nf_sgn_of_pos_num hDenPos (hPosSound hRcPos1 _ hEvVal)
-                obtain ⟨hstSgn, hSl⟩ := nf_sgn_store_slots (1 : BitVec 32)
+                obtain ⟨hstSgn, hSl⟩ := nfp_sgn_store_slots (1 : BitVec 32)
                   (by fperm hmEvPz :
                     (AcbAt st1 enc vEnc ⋆ AcbAt st1 ev vEv ⋆ cell64 sgnPtr oldSgn ⋆ _) mEv)
                 have hSext1 : BitVec.signExtend 64 (1 : BitVec 32) = 1#64 := by decide
@@ -1737,7 +1486,7 @@ public theorem brep_nf_sgn_wp (Γ : Env)
                     rcases hRcNeg with rfl | rfl; exact absurd rfl hRcNegNz; rfl
                   have hElemNeg : evalNumFieldElem F A < (0 : CReal) :=
                     hAeq ▸ nf_sgn_of_neg_num hDenPos (hNegSound hRcNeg1 _ hEvVal)
-                  obtain ⟨hstSgn, hSl⟩ := nf_sgn_store_slots (-(1 : BitVec 32))
+                  obtain ⟨hstSgn, hSl⟩ := nfp_sgn_store_slots (-(1 : BitVec 32))
                     (by fperm hmEvPz :
                       (AcbAt st1 enc vEnc ⋆ AcbAt st1 ev vEv ⋆ cell64 sgnPtr oldSgn ⋆ _) mEv)
                   have hSextM1 : BitVec.signExtend 64 (-(1 : BitVec 32)) =
@@ -1752,10 +1501,10 @@ public theorem brep_nf_sgn_wp (Γ : Env)
                     hSt1Wf hStExt1 hArRetWf hArRetExt (fun _ => nf_sgn_tri_neg hElemNeg) hmRet
                 · fsteps_straight
                   have hmEvSlot1 := hmEvPz
-                  fsep_apply [nf_acbAt_to_slot (p := ev)] at hmEvSlot1
+                  fsep_apply [wall_acbAt_to_acbSlot (p := ev)] at hmEvSlot1
                   fguard => _hGtHalf hNotGtHalf
                   · fsteps_straight
-                    fsep_apply [nf_acbAt_to_slot (p := enc)] at hmEvSlot1
+                    fsep_apply [wall_acbAt_to_acbSlot (p := enc)] at hmEvSlot1
                     obtain ⟨arRet, hArRetWf, hArRetExt, hmRet⟩ :=
                       hExitPack (sgnVal := oldSgn) (mCur := mEv) hStExt1 (fperm% hmEvSlot1)
                     exact hQ 2#64 oldSgn st1 arRet mEv (Or.inr (Or.inr rfl)) hSt1Wf hStExt1
@@ -1764,7 +1513,7 @@ public theorem brep_nf_sgn_wp (Γ : Env)
                     have hNotGt' : ¬ (lim' >>> (1 : BitVec 64)).toNat < prec.toNat :=
                       Nat.not_lt_of_ge hNotGtHalf
                     obtain ⟨_, hP2Pos, hP2Lt, hP2Dec⟩ :=
-                      nf_prec_double_bounds hPrecPos hLimHi' hNotGt'
+                      nfp_prec_double_bounds hPrecPos hLimHi' hNotGt'
                     apply wp_ld64; · fperm hmEvSlot1
                     fsteps_straight
                     apply wp_call_of_spec; apply hRefine; dsimp only [vals, Arg.val]
@@ -1792,14 +1541,14 @@ public theorem brep_nf_sgn_wp (Γ : Env)
             · intro _ hmEv; fguard; fsteps_straight
               have hmEvPz := nf_withDom_fmpzAtCap_mono_sep hStExtStep (by fperm hmEv :
                 (WithDom (FmpzPolyAtCap stCur (nfPtr + 32#64) Pz allocPz) dPz ⋆ _) mEv)
-              fsep_apply [nf_acbAt_to_slot (p := enc)] at hmEvPz
+              fsep_apply [wall_acbAt_to_acbSlot (p := enc)] at hmEvPz
               obtain ⟨arRet, hArRetWf, hArRetExt, hmRet⟩ :=
                 hExitPack (sgnVal := oldSgn) (mCur := mEv) hStExt1 (fperm% hmEvPz)
               exact hQ 0#64 oldSgn st1 arRet mEv (Or.inl rfl) hSt1Wf hStExt1
                 hArRetWf hArRetExt (fun h => absurd h (by decide)) hmRet
           · fsteps_straight
             have hmEncSl := hmL
-            fsep_apply [nf_acbAt_to_slot (p := enc)] at hmEncSl
+            fsep_apply [wall_acbAt_to_acbSlot (p := enc)] at hmEncSl
             obtain ⟨arRet, hArRetWf, hArRetExt, hmRet⟩ :=
               hExitPack (sgnVal := oldSgn) (mCur := ml) hStExtCur (fperm% hmEncSl)
             exact hQ 2#64 oldSgn stCur arRet ml (Or.inr (Or.inr rfl)) hStCurWf hStExtCur

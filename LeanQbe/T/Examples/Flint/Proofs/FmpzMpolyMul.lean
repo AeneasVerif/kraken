@@ -51,36 +51,12 @@ public section
 
 /-! ## 1. Reusable Zero-Fast-Path & `BinCap` Exponent-Addition Helpers -/
 
-private theorem mul_bv64_lt56 {n : Nat} (h : n < 2 ^ 56) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
-private theorem mul_bv64_add1 {x : BitVec 64} {n : Nat} (hx : x.toNat < n) (hn : n < 2 ^ 56) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-    Nat.mod_eq_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt hx hn) (by decide))]
-private theorem mul_row_le {i m nv : Nat} (h : i < m) : i * nv + nv ≤ m * nv := by
-  rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right nv h
 private theorem mul_row_drop_le {α} {xs : List α} {i m nv : Nat}
     (hl : xs.length = m * nv) (h : i < m) : nv ≤ (xs.drop (i * nv)).length := by
-  rw [List.length_drop, hl]; exact Nat.le_sub_of_add_le' (mul_row_le h)
+  rw [List.length_drop, hl]; exact Nat.le_sub_of_add_le' (fk_row_le h)
 private theorem mul_len_td {α} {xs : List α} {i m nv : Nat}
     (hl : xs.length = m * nv) (h : i < m) : ((xs.drop (i * nv)).take nv).length = nv :=
   List.length_take_of_le (mul_row_drop_le hl h)
-private theorem mul_row_lt64 {i m nv : Nat} (hi : i < m) (hb : 4 * (m * nv) < 2 ^ 64) :
-    i * nv < 2 ^ 64 :=
-  Nat.lt_of_le_of_lt (Nat.le_trans (Nat.mul_le_mul_right nv (Nat.le_of_lt hi))
-    (Nat.le_trans (Nat.le_mul_of_pos_left _ (by decide : 0 < 4)) (Nat.le_refl _))) hb
-private theorem mul_row_ptr {e idx : BitVec 64} {m nv : Nat}
-    (hnv : (BitVec.ofNat 64 nv).toNat = nv) (hi : idx.toNat < m) (hb : 4 * (m * nv) < 2 ^ 64) :
-    e + idx * BitVec.ofNat 64 nv * 4 = e + BitVec.ofNat 64 (4 * (idx.toNat * nv)) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, BitVec.toNat_mul, hnv, show (4 : BitVec 64).toNat = 4 from rfl,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (mul_row_lt64 hi hb), Nat.mul_comm]
-private theorem mul_sub_dec {n i : Nat} (h : i < n) : n - (i + 1) < n - i :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self i)
-
-/-- Reusable helper for the C0 zero-reset sequence:
-`if (p->nvars != nv) { p->nvars = nv; p->alloc = 0ULL; } p->length = 0ULL;`
-preserving `ar.Conserves` by retiring old buffers when `nvOld ≠ nvNew`. -/
 theorem fmpzMpolySlotCapNv_zero_reset {arena p : BitVec 64} {ar : ArenaState}
     {nvOld nvNew alloc : Nat} {dP : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
     (hwfAr : ar.Wf) (hnvNewLt : nvNew < 2 ^ 64)
@@ -231,7 +207,7 @@ theorem fmpzMpolyBinCapPre_focus_expAdd_ab {st : PoolState}
          esT.drop ((out.toNat + 1) * A.nvars)) ⋆ F') m' := by
     intro ds' m' F' hdsL hm'
     have hEq := array32_slice_repack (a := eT) (xs := esT) (off := out.toNat * A.nvars)
-      (len := A.nvars) (ys := ds') (by rw [hesTLen]; exact mul_row_le hout) hdsL
+      (len := A.nvars) (ys := ds') (by rw [hesTLen]; exact fk_row_le hout) hdsL
     rw [hsumO] at hEq; rw [← hEq]; fperm hm'
   have hlenNew : ∀ ds' : List (BitVec 32), ds'.length = A.nvars →
       (esT.take (out.toNat * A.nvars) ++ ds' ++
@@ -267,9 +243,9 @@ theorem fmpzMpolyBinCapPre_focus_expAdd_ab {st : PoolState}
       rw [Nat.add_mul, Nat.one_mul]
     have hiaAl : ia.toNat < alA := Nat.lt_of_lt_of_le hia (hlenA ▸ halA ▸ Nat.le_add_right _ _)
     have hibAl : ib.toNat < alA := Nat.lt_of_lt_of_le hib (hlenA ▸ halA ▸ Nat.le_add_right _ _)
-    have hptrO := mul_row_ptr (e := eT) hnvNat hout hesTBytesLt
-    have hptrA := mul_row_ptr (e := eA') hnvNat hiaAl hesABytesLt
-    have hptrB := mul_row_ptr (e := eA') hnvNat hibAl hesABytesLt
+    have hptrO := fk_row_ptr (e := eT) hnvNat hout hesTBytesLt
+    have hptrA := fk_row_ptr (e := eA') hnvNat hiaAl hesABytesLt
+    have hptrB := fk_row_ptr (e := eA') hnvNat hibAl hesABytesLt
     have hdecA : (((mpolyEncodeExps A.terms ++ eTailA).drop (ia.toNat * A.nvars)).take A.nvars).map
         BitVec.toNat = (A.terms[ia.toNat]'hia).exp := by
       rw [mpolyEncodeExps_row hlenEA ia.toNat hia];
@@ -279,7 +255,7 @@ theorem fmpzMpolyBinCapPre_focus_expAdd_ab {st : PoolState}
       rw [mpolyEncodeExps_row hlenEA ib.toNat hib];
       exact bv32_map_ofNat_toNat (hu32A _ (List.getElem_mem hib))
     have hFocT := array32_slice_focus (a := eT) (xs := esT) (off := out.toNat * A.nvars)
-      (len := A.nvars) (by rw [hesTLen]; exact mul_row_le hout)
+      (len := A.nvars) (by rw [hesTLen]; exact fk_row_le hout)
     rw [hsumO] at hFocT
     have hPackBack : ∀ (esT' : List (BitVec 32)) (m' : Mem 64),
         (array (t := i32) eT esT' ⋆
@@ -302,7 +278,7 @@ theorem fmpzMpolyBinCapPre_focus_expAdd_ab {st : PoolState}
     by_cases hEq : ia.toNat = ib.toNat
     · right
       have hFocA := array32_slice_focus (a := eA') (xs := mpolyEncodeExps A.terms ++ eTailA)
-        (off := ib.toNat * A.nvars) (len := A.nvars) (by rw [heLen]; exact mul_row_le hibAl)
+        (off := ib.toNat * A.nvars) (len := A.nvars) (by rw [heLen]; exact fk_row_le hibAl)
       have hmF := hflat; rw [hFocT, hFocA] at hmF
       rw [hptrO, hptrA, hptrB, hEq]
       refine ⟨(esT.drop (out.toNat * A.nvars)).take A.nvars,
@@ -344,13 +320,13 @@ theorem fmpzMpolyBinCapPre_focus_expAdd_ab {st : PoolState}
         · exact ⟨_, array32_slice_focus2 (a := eA') (xs := mpolyEncodeExps A.terms ++ eTailA)
             (off1 := ia.toNat * A.nvars) (off2 := ib.toNat * A.nvars) (len := A.nvars)
             (by rw [hsumA]; exact Nat.mul_le_mul_right A.nvars hlt)
-            (by rw [heLen]; exact mul_row_le hibAl)⟩
+            (by rw [heLen]; exact fk_row_le hibAl)⟩
         · have hgt : ib.toNat < ia.toNat :=
             Nat.lt_of_le_of_ne (Nat.not_lt.mp hlt) (Ne.symm hEq)
           have h := array32_slice_focus2 (a := eA') (xs := mpolyEncodeExps A.terms ++ eTailA)
             (off1 := ib.toNat * A.nvars) (off2 := ia.toNat * A.nvars) (len := A.nvars)
             (by rw [hsumB]; exact Nat.mul_le_mul_right A.nvars hgt)
-            (by rw [heLen]; exact mul_row_le hiaAl)
+            (by rw [heLen]; exact fk_row_le hiaAl)
           exact ⟨_, by rw [h]; funext m0; exact propext ⟨fun x => by fperm x, fun x => by fperm x⟩⟩
       have hmF := hflat; rw [hFocT, hFoc2] at hmF
       refine ⟨(esT.drop (out.toNat * A.nvars)).take A.nvars,
@@ -420,9 +396,9 @@ theorem fmpzMpolyBinCapPre_focus_expAdd_ab {st : PoolState}
       rw [Nat.add_mul, Nat.one_mul]
     have hiaAl : ia.toNat < alA := Nat.lt_of_lt_of_le hia (hlenA ▸ halA ▸ Nat.le_add_right _ _)
     have hibAl : ib.toNat < alB := Nat.lt_of_lt_of_le hib (hlenB ▸ halB ▸ Nat.le_add_right _ _)
-    have hptrO := mul_row_ptr (e := eT) hnvNat hout hesTBytesLt
-    have hptrA := mul_row_ptr (e := eA') hnvNat hiaAl hesABytesLt
-    have hptrB := mul_row_ptr (e := eB') hnvNat hibAl (hnvEq ▸ hesBBytesLt)
+    have hptrO := fk_row_ptr (e := eT) hnvNat hout hesTBytesLt
+    have hptrA := fk_row_ptr (e := eA') hnvNat hiaAl hesABytesLt
+    have hptrB := fk_row_ptr (e := eB') hnvNat hibAl (hnvEq ▸ hesBBytesLt)
     have hdecA : (((mpolyEncodeExps A.terms ++ eTailA).drop (ia.toNat * A.nvars)).take A.nvars).map
         BitVec.toNat = (A.terms[ia.toNat]'hia).exp := by
       rw [mpolyEncodeExps_row hlenEA ia.toNat hia];
@@ -432,12 +408,12 @@ theorem fmpzMpolyBinCapPre_focus_expAdd_ab {st : PoolState}
       rw [hnvEq, mpolyEncodeExps_row hlenEB ib.toNat hib];
       exact bv32_map_ofNat_toNat (hu32B _ (List.getElem_mem hib))
     have hFocT := array32_slice_focus (a := eT) (xs := esT) (off := out.toNat * A.nvars)
-      (len := A.nvars) (by rw [hesTLen]; exact mul_row_le hout)
+      (len := A.nvars) (by rw [hesTLen]; exact fk_row_le hout)
     rw [hsumO] at hFocT
     have hFocA := array32_slice_focus (a := eA') (xs := mpolyEncodeExps A.terms ++ eTailA)
-      (off := ia.toNat * A.nvars) (len := A.nvars) (by rw [heALen]; exact mul_row_le hiaAl)
+      (off := ia.toNat * A.nvars) (len := A.nvars) (by rw [heALen]; exact fk_row_le hiaAl)
     have hFocB := array32_slice_focus (a := eB') (xs := mpolyEncodeExps B.terms ++ eTailB)
-      (off := ib.toNat * A.nvars) (len := A.nvars) (by rw [heBLen]; exact mul_row_le hibAl)
+      (off := ib.toNat * A.nvars) (len := A.nvars) (by rw [heBLen]; exact fk_row_le hibAl)
     have hmF := hflatAll; rw [hFocT, hFocA, hFocB] at hmF
     rw [hptrO, hptrA, hptrB]
     refine ⟨(esT.drop (out.toNat * A.nvars)).take A.nvars,
@@ -564,7 +540,7 @@ private theorem mpolyMul_inv_step_nz {st : PoolState} {A B : FmpzMpoly} {cap i j
     mpolyExpAdd (A.terms[i]'hi).exp (B.terms[j]'hj).exp⟩
   have hleCap : out < cap :=
     Nat.lt_of_le_of_lt h3 (Nat.lt_of_lt_of_le
-      (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _) (mul_row_le hi)) hcapLe)
+      (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _) (fk_row_le hi)) hcapLe)
   have hlenNew : tNew.exp.length = A.nvars := by
     have hA := (hcanA.1 _ (List.getElem_mem hi)).2
     have hB := (hcanB.1 _ (List.getElem_mem hj)).2
@@ -754,7 +730,7 @@ private theorem mul_cap_pack_raw {ctx pool arena resPtr aPtr bPtr tmp cT eT out 
     simp only [Nat.add_zero] at houtLe; exact Nat.le_trans houtLe hcapLe
   have houtBv : out = BitVec.ofNat 64 rawTs.length := by
     apply BitVec.eq_of_toNat_eq
-    rw [hrawLen, mul_bv64_lt56 (Nat.lt_of_le_of_lt (hrawLen ▸ houtLeCap) hcapLt)]
+    rw [hrawLen, fk_ofNat56 (Nat.lt_of_le_of_lt (hrawLen ▸ houtLeCap) hcapLt)]
   obtain ⟨hstL, hml1⟩ := store_cell64 (m := ml) out
     (fperm% hml : (cell64 (tmp + 16#64) 0#64 ⋆ _) ml)
   have hcsSp : csL = csL.take out.toNat ++ csL.drop out.toNat := (List.take_append_drop _ _).symm
@@ -953,8 +929,8 @@ private theorem fmpz_mpoly_mul_cap_wp (Γ : Env)
     hldCB, hldEB, hldBi⟩ := fmpzMpolyBinCapPre_read_b (m := m) (fperm% hUnpCtx)
   have hnvANat : (BitVec.ofNat 64 A.nvars).toNat = A.nvars := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnvALt]
-  have hlaNat : (BitVec.ofNat 64 A.terms.length).toNat = A.terms.length := mul_bv64_lt56 hlaLt
-  have hlbNat : (BitVec.ofNat 64 B.terms.length).toNat = B.terms.length := mul_bv64_lt56 hlbLt
+  have hlaNat : (BitVec.ofNat 64 A.terms.length).toNat = A.terms.length := fk_ofNat56 hlaLt
+  have hlbNat : (BitVec.ofNat 64 B.terms.length).toNat = B.terms.length := fk_ofNat56 hlbLt
   have hldAr : loadVal m i64 (ctx + 8#64) = some arena := loadVal_cell64 (fperm% hUnpCtx)
   have hldPool : loadVal m i64 ctx = some pool := loadVal_cell64 (fperm% hUnpCtx)
   dsimp only [Func.wp, fmpz_mpoly_mul, fmpz_mpoly_mul_body]
@@ -1109,18 +1085,18 @@ private theorem fmpz_mpoly_mul_cap_wp (Γ : Env)
               have hBackOuter := hBack
               fbranch hiLt hiGe
               · rw [hlaNat] at hiLt
-                have hi' : (i + 1#64).toNat = i.toNat + 1 := mul_bv64_add1 hiLt hlaLt
+                have hi' : (i + 1#64).toNat = i.toNat + 1 := fk_add1_56 hiLt hlaLt
                 fwhile_vars (μ := fun _ j => B.terms.length - j.toNat)
                   (inv := fun out2 j ml2 => mulLoopInv i j out2 ml2)
                 · rintro ⟨stl2, rawTs2, csL2, esL2, hwf2, hExt2, hInv2, hml2⟩
                   fbranch hjLt hjGe
                   · rw [hlbNat] at hjLt
-                    have hj' : (j + 1#64).toNat = j.toNat + 1 := mul_bv64_add1 hjLt hlbLt
+                    have hj' : (j + 1#64).toNat = j.toNat + 1 := fk_add1_56 hjLt hlbLt
                     have houtLtCap : out2.toNat < cap :=
                       Nat.lt_of_le_of_lt hInv2.2.2.1 (Nat.lt_of_lt_of_le
-                        (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hjLt _) (mul_row_le hiLt)) hcapLe)
+                        (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hjLt _) (fk_row_le hiLt)) hcapLe)
                     have hout' : (out2 + 1#64).toNat = out2.toNat + 1 :=
-                      mul_bv64_add1 houtLtCap hcsT0Lt
+                      fk_add1_56 houtLtCap hcsT0Lt
                     obtain ⟨_, _, _, _, _, _, cA2, eA2, hsA2, hlenA2, hdenA2, hldCA2, hldEA2,
                           hldAi2⟩ :=
                       fmpzMpolyBinCapPre_read_a (m := ml2) (fperm% hml2)
@@ -1157,7 +1133,7 @@ private theorem fmpz_mpoly_mul_cap_wp (Γ : Env)
                         hcRes.elim (fun h => absurd h hcNz) id
                       fjoin_vars (inv := fun out3 ml4 => mulLoopInv i (j + 1#64) out3 ml4)
                       · intro hInvNext; fsteps_straight
-                        exact hBack out3 (j + 1#64) ml4 (by rw [hj']; exact mul_sub_dec hjLt)
+                        exact hBack out3 (j + 1#64) ml4 (by rw [hj']; exact fk_sub_dec hjLt)
                           hInvNext
                       · fbranch hcNe1 hcEq1
                         · have hldCT : loadVal ml3 i64 tmp = some cT :=
@@ -1262,7 +1238,7 @@ private theorem fmpz_mpoly_mul_cap_wp (Γ : Env)
                   · rw [hlbNat] at hjGe
                     have hjEq : j.toNat = B.terms.length := Nat.le_antisymm hInv2.2.1 hjGe
                     rw [hjEq] at hInv2; fsteps_straight
-                    exact hBackOuter out2 (i + 1#64) ml2 (by rw [hi']; exact mul_sub_dec hiLt)
+                    exact hBackOuter out2 (i + 1#64) ml2 (by rw [hi']; exact fk_sub_dec hiLt)
                       ⟨stl2, rawTs2, csL2, esL2, hwf2, hExt2,
                        by rw [hi']; exact mpolyMul_inv_next_i hiLt hInv2, hml2⟩
                 · fsteps_straight
@@ -1288,9 +1264,9 @@ private theorem fmpz_mpoly_mul_cap_wp (Γ : Env)
                   have hnvRNat : (BitVec.ofNat 64 nvRes).toNat = nvRes := by
                     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnvRLt]
                   have hallocRNat : (BitVec.ofNat 64 allocRes).toNat = allocRes :=
-                    mul_bv64_lt56 hallocRLt
+                    fk_ofNat56 hallocRLt
                   have hMulLenNat : (BitVec.ofNat 64 (mpolyMul A B).terms.length).toNat =
-                      (mpolyMul A B).terms.length := mul_bv64_lt56 hMulLenLt
+                      (mpolyMul A B).terms.length := fk_ofNat56 hMulLenLt
                   refine wp_join0_same (nvRes ≠ A.nvars ∨ allocRes < (mpolyMul A B).terms.length)
                     (fun _ _ => ?_) (fun Jst hJst => ?_)
                   · fsteps_straight

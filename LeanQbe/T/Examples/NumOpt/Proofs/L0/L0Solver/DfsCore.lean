@@ -47,9 +47,9 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0VerifiedSolverSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
-open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers.Kit (bv64_addr_i8 bv64_addr_idx
-  bv64_addr_zero bv64_mul8_eq l0StateMem_split_cert wp_blocks_get_here wp_jnz_f wp_jnz_t wp_ld_f64
-  wp_ld_f64_eq wp_ld_i64_eq wp_ld_i8 wp_st_f64 wp_st_f64_eq wp_st_i8)
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers.Kit (bv64_add1_of_lt bv64_addr_i8
+  bv64_addr_idx bv64_addr_zero l0StateMem_split_cert list_lt nat_lt_of_lt_succ_ne nat_sub_succ_lt
+  wp_jnz_f wp_jnz_t wp_ld_f64 wp_ld_f64_eq wp_ld_i64_eq wp_ld_i8 wp_st_f64 wp_st_f64_eq wp_st_i8)
 
 /-! ## 1. Pure Stack-Slot & `BwenL0VsolvState` Splitting Helpers -/
 
@@ -172,6 +172,70 @@ private theorem array_i8_split_at (a : BitVec 64) (xs : List (BitVec 8)) (k : Na
   have h1 : i8.bytes = 1 := rfl
   simp only [h1, Nat.one_mul]
 
+private theorem le_bwenAlign8 (p : Nat) : p ≤ bwenAlign8 p := by
+  unfold bwenAlign8
+  have h1 : (p + 7) % 8 ≤ 7 := Nat.le_of_lt_succ (Nat.mod_lt (p + 7) (by decide))
+  have h2 := Nat.div_add_mod (p + 7) 8; rw [Nat.mul_comm 8] at h2
+  exact Nat.le_of_add_le_add_right (h2 ▸ Nat.add_le_add_left h1 _)
+
+private theorem bwenAlign8_lt_2_58 {p : Nat} (hp : p ≤ l0VsolvMaxP) : bwenAlign8 p < 2 ^ 58 :=
+  Nat.lt_of_le_of_lt
+    (Nat.mul_le_mul_right 8 (Nat.div_le_div_right (Nat.add_le_add_right hp 7))) (by decide)
+
+private theorem stride_bv_toNat {psP : BitVec 64} {p : Nat}
+    (hPp : psP.toNat = p) (hpMax : p ≤ l0VsolvMaxP) :
+    ((psP + 7#64) &&& ~~~7#64).toNat = bwenAlign8 p := by
+  rw [bwenAlign8_bv_eq psP
+    (hPp ▸ Nat.lt_of_le_of_lt (Nat.add_le_add_right hpMax 7) (by decide)), hPp]
+
+private theorem bv64_sub1_toNat {sp : BitVec 64} (h : 0 < sp.toNat) :
+    (sp - 1#64).toNat = sp.toNat - 1 := by
+  have hk : sp.toNat - 1 + 1 = sp.toNat := Nat.sub_add_cancel h
+  have heq : BitVec.ofNat 64 (sp.toNat - 1) + 1#64 = sp := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_add_mod, hk,
+      Nat.mod_eq_of_lt sp.isLt]
+  have hsub : sp - 1#64 = BitVec.ofNat 64 (sp.toNat - 1) :=
+    (congrArg (· - 1#64) heq.symm).trans (BitVec.add_sub_cancel _ _)
+  rw [hsub, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) sp.isLt)]
+
+private theorem bv64_add2_toNat {a : BitVec 64} {bound : Nat}
+    (ha : a.toNat ≤ bound) (hb : bound + 2 < 2 ^ 64) : (a + 2#64).toNat = a.toNat + 2 := by
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat]
+  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.add_le_add_right ha 2) hb)
+
+private theorem bv8_eq_of_setWidth32_eq {b c : BitVec 8}
+    (h : BitVec.setWidth 32 b = BitVec.setWidth 32 c) : b = c := by
+  apply BitVec.eq_of_toNat_eq
+  have h1 := congrArg BitVec.toNat h; simp only [BitVec.toNat_setWidth] at h1
+  rwa [Nat.mod_eq_of_lt (Nat.lt_trans b.isLt (by decide)),
+       Nat.mod_eq_of_lt (Nat.lt_trans c.isLt (by decide))] at h1
+
+private theorem getD_set_self' {α : Type} (xs : List α) (i : Nat) (v d : α) (hi : i < xs.length) :
+    (xs.set i v).getD i d = v := by simp [List.getD_eq_getElem?_getD, hi]
+
+private theorem getD_set_ne' {α : Type} (xs : List α) (i k : Nat) (v d : α) (hne : k ≠ i) :
+    (xs.set i v).getD k d = xs.getD k d := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne.symm]
+
+private theorem slot_take_len {α : Type} {xs : List α} {cap stride k : Nat}
+    (hlen : xs.length = cap * stride) (hk : k + 1 ≤ cap) :
+    ((xs.drop (k * stride)).take stride).length = stride := by
+  have h1 : k * stride + stride ≤ xs.length := by
+    rw [hlen, ← Nat.succ_mul]; exact Nat.mul_le_mul_right stride hk
+  exact List.length_take_of_le (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' h1)
+
+private theorem slot_idx_lt {p stride sp k : Nat} (hk : k < sp) (hp : p ≤ stride) (j : Fin p) :
+    k * stride + j.val < sp * stride :=
+  Nat.lt_of_lt_of_le (Nat.add_lt_add_left (Nat.lt_of_lt_of_le j.isLt hp) _)
+    (Nat.succ_mul k stride ▸ Nat.mul_le_mul_right stride hk)
+
+private theorem pot_step_le {n a b lim : Nat} (hn : 1 ≤ n)
+    (hstep : a + 1 ≤ b) (hpot : n - 1 + b ≤ lim) : n + a ≤ lim := by
+  rw [← Nat.sub_add_cancel hn, Nat.add_assoc, Nat.add_comm 1 a]
+  exact Nat.le_trans (Nat.add_le_add_left hstep _) hpot
+
 private theorem decodeStack_congr {p stride : Nat} (hp : p ≤ stride) {s1 s2 : List (BitVec 8)} :
     ∀ sp : Nat,
       (∀ idx < sp * stride, s1.getD idx 0#8 = s2.getD idx 0#8) →
@@ -179,12 +243,13 @@ private theorem decodeStack_congr {p stride : Nat} (hp : p ≤ stride) {s1 s2 : 
   | 0, _ => rfl
   | sp + 1, h => by
     unfold decodeStack
-    have hsp : sp * stride ≤ (sp + 1) * stride := Nat.mul_le_mul_right stride (Nat.le_succ sp)
-    have htail := decodeStack_congr hp sp (fun idx hlt => h idx (by omega))
-    have hhead : decodeStackSlot p stride s1 sp = decodeStackSlot p stride s2 sp := by
-      funext j; unfold decodeStackSlot
-      have hsucc : (sp + 1) * stride = sp * stride + stride := Nat.succ_mul sp stride
-      rw [h (sp * stride + j.val) (by omega)]
+    have hsucc : (sp + 1) * stride = sp * stride + stride := Nat.succ_mul sp stride
+    have htail := decodeStack_congr hp sp fun idx hlt =>
+      h idx (hsucc ▸ Nat.lt_of_lt_of_le hlt (Nat.le_add_right _ _))
+    have hhead : decodeStackSlot p stride s1 sp = decodeStackSlot p stride s2 sp :=
+      funext fun j => by
+        unfold decodeStackSlot
+        exact congrArg decodeNodeState (h _ (slot_idx_lt (Nat.lt_succ_self sp) hp j))
     rw [hhead, htail]
 
 private theorem decodeStack_root {p stride : Nat} (sbs : List (BitVec 8))
@@ -193,9 +258,22 @@ private theorem decodeStack_root {p stride : Nat} (sbs : List (BitVec 8))
   unfold decodeStack decodeStackSlot
   congr 1; funext j; simp only [Nat.zero_mul, Nat.zero_add, h0 j]; rfl
 
+private theorem bv64_slot_addr0 (base spBV strBV : BitVec 64) {sp stride : Nat}
+    (hspBV : spBV.toNat = sp) (hstrBV : strBV.toNat = stride) :
+    base + BitVec.ofNat 64 (sp * stride) = base + spBV * strBV := by
+  congr 1; apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hspBV, hstrBV]
+
+private theorem bv64_slot_addr1 (base spBV strBV : BitVec 64) {sp stride : Nat}
+    (hspBV : spBV.toNat = sp) (hstrBV : strBV.toNat = stride) :
+    base + BitVec.ofNat 64 (sp * stride) + BitVec.ofNat 64 stride =
+      base + (spBV + 1#64) * strBV := by
+  rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, hspBV, hstrBV,
+    Nat.add_mod_mod, Nat.mod_add_mod, Nat.mod_mul_mod, ← Nat.succ_mul]
+
 private theorem array_i8_slot_split {base : BitVec 64} {sbs : List (BitVec 8)}
-    {p stride sp : Nat} (hlen : sbs.length = (p + 2) * stride)
-    (hsp : sp < p + 2) (hstr : stride = bwenAlign8 p) (hpMax : p ≤ l0VsolvMaxP)
+    {p stride sp : Nat} (hlen : sbs.length = (p + 2) * stride) (hsp : sp < p + 2)
     {spBV strBV : BitVec 64} (hspBV : spBV.toNat = sp) (hstrBV : strBV.toNat = stride) :
     array (t := i8) base sbs =
       (array (t := i8) (base + spBV * strBV) ((sbs.drop (sp * stride)).take stride) ⋆
@@ -206,21 +284,14 @@ private theorem array_i8_slot_split {base : BitVec 64} {sbs : List (BitVec 8)}
     rw [hlen]; exact Nat.mul_le_mul_right stride (Nat.le_of_lt hsp)
   have h2 : sp * stride + stride ≤ sbs.length := by
     rw [hlen, ← Nat.succ_mul]; exact Nat.mul_le_mul_right stride hsp
-  have haddr : base + BitVec.ofNat 64 (sp * stride) = base + spBV * strBV := by
-    congr 1; apply BitVec.eq_of_toNat_eq
-    unfold l0VsolvMaxP at hpMax; unfold bwenAlign8 at hstr
-    have hlt : sp * stride < 2 ^ 30 := by
-      have : sp * stride ≤ 4098 * 4104 := Nat.mul_le_mul (by omega) (by omega)
-      omega
-    simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hspBV, hstrBV]
   rw [array_i8_split_at base sbs (sp * stride) h1,
     array_i8_split_at (base + BitVec.ofNat 64 (sp * stride))
-      (sbs.drop (sp * stride)) stride (by simp; omega), haddr]
+      (sbs.drop (sp * stride)) stride (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' h2),
+    bv64_slot_addr0 base spBV strBV hspBV hstrBV]
   ac_rfl
 
 private theorem array_i8_two_slots_split {base : BitVec 64} {sbs : List (BitVec 8)}
-    {p stride sp : Nat} (hlen : sbs.length = (p + 2) * stride)
-    (hsp2 : sp + 2 ≤ p + 2) (hstr : stride = bwenAlign8 p) (hpMax : p ≤ l0VsolvMaxP)
+    {p stride sp : Nat} (hlen : sbs.length = (p + 2) * stride) (hsp2 : sp + 2 ≤ p + 2)
     {spBV strBV : BitVec 64} (hspBV : spBV.toNat = sp) (hstrBV : strBV.toNat = stride) :
     array (t := i8) base sbs =
       (array (t := i8) (base + spBV * strBV) ((sbs.drop (sp * stride)).take stride) ⋆
@@ -229,41 +300,30 @@ private theorem array_i8_two_slots_split {base : BitVec 64} {sbs : List (BitVec 
         (array (t := i8) base (sbs.take (sp * stride)) ⋆
           array (t := i8) (base + (spBV + 1#64) * strBV + BitVec.ofNat 64 stride)
             (sbs.drop ((sp + 2) * stride)))) := by
-  have h1 : sp * stride ≤ sbs.length := by
-    rw [hlen]; exact Nat.mul_le_mul_right stride (by omega)
-  have h2 : (sp + 1) * stride ≤ sbs.length := by
-    rw [hlen]; exact Nat.mul_le_mul_right stride (by omega)
-  have h3 : (sp + 2) * stride ≤ sbs.length := by
-    rw [hlen]; exact Nat.mul_le_mul_right stride hsp2
   have hsucc1 : sp * stride + stride = (sp + 1) * stride := (Nat.succ_mul sp stride).symm
   have hsucc2 : (sp + 1) * stride + stride = (sp + 2) * stride :=
     (Nat.succ_mul (sp + 1) stride).symm
-  have hlt1 : (sp + 2) * stride < 2 ^ 30 := by
-    unfold l0VsolvMaxP at hpMax; unfold bwenAlign8 at hstr
-    have : (sp + 2) * stride ≤ 4098 * 4104 := Nat.mul_le_mul (by omega) (by omega)
-    omega
-  have haddr0 : base + BitVec.ofNat 64 (sp * stride) = base + spBV * strBV := by
-    congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hspBV, hstrBV]
-  have haddr1 : base + BitVec.ofNat 64 (sp * stride) + BitVec.ofNat 64 stride =
-      base + (spBV + 1#64) * strBV := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    have hsp1 : (spBV + 1#64).toNat = sp + 1 := by
-      unfold l0VsolvMaxP at hpMax; bv_omega
-    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, hsp1, hstrBV]
-    omega
+  have h1 : sp * stride ≤ sbs.length := by
+    rw [hlen]; exact Nat.mul_le_mul_right stride (Nat.le_trans (Nat.le_add_right sp 2) hsp2)
+  have h2 : (sp + 1) * stride ≤ sbs.length := by
+    rw [hlen]; exact Nat.mul_le_mul_right stride (Nat.le_of_succ_le hsp2)
+  have h3 : (sp + 2) * stride ≤ sbs.length := by rw [hlen]; exact Nat.mul_le_mul_right stride hsp2
   rw [array_i8_split_at base sbs (sp * stride) h1,
     array_i8_split_at (base + BitVec.ofNat 64 (sp * stride))
-      (sbs.drop (sp * stride)) stride (by simp; omega),
+      (sbs.drop (sp * stride)) stride
+      (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' (hsucc1.symm ▸ h2)),
     array_i8_split_at (base + BitVec.ofNat 64 (sp * stride) + BitVec.ofNat 64 stride)
-      ((sbs.drop (sp * stride)).drop stride) stride (by simp [List.drop_drop]; omega)]
+      ((sbs.drop (sp * stride)).drop stride) stride
+      (by rw [List.drop_drop, List.length_drop, hsucc1]
+          exact Nat.le_sub_of_add_le' (hsucc2.symm ▸ h3))]
   simp only [List.drop_drop, hsucc1, hsucc2]
-  rw [haddr1, haddr0]; ac_rfl
+  rw [bv64_slot_addr1 base spBV strBV hspBV hstrBV,
+      bv64_slot_addr0 base spBV strBV hspBV hstrBV]; ac_rfl
 
 private theorem array_i8_two_slots_rejoin {base : BitVec 64} {sbs c1 c0 : List (BitVec 8)}
     {p stride sp : Nat} (hlen : sbs.length = (p + 2) * stride)
     (hc1 : c1.length = stride) (hc0 : c0.length = stride)
-    (hsp2 : sp + 2 ≤ p + 2) (hstr : stride = bwenAlign8 p) (hpMax : p ≤ l0VsolvMaxP)
+    (hsp2 : sp + 2 ≤ p + 2) (hpLeStr : p ≤ stride)
     {spBV strBV : BitVec 64} (hspBV : spBV.toNat = sp) (hstrBV : strBV.toNat = stride) :
     let sbs' := sbs.take (sp * stride) ++ c1 ++ c0 ++ sbs.drop ((sp + 2) * stride)
     sbs'.length = (p + 2) * stride ∧
@@ -277,58 +337,41 @@ private theorem array_i8_two_slots_rejoin {base : BitVec 64} {sbs c1 c0 : List (
           array (t := i8) (base + (spBV + 1#64) * strBV + BitVec.ofNat 64 stride)
             (sbs.drop ((sp + 2) * stride)))) := by
   intro sbs'
-  have hpLeStr : p ≤ stride := by rw [hstr]; unfold bwenAlign8; omega
   have h1 : sp * stride ≤ sbs.length := by
-    rw [hlen]; exact Nat.mul_le_mul_right stride (by omega)
-  have h3 : (sp + 2) * stride ≤ sbs.length := by
-    rw [hlen]; exact Nat.mul_le_mul_right stride hsp2
-  have hsucc1 : sp * stride + stride = (sp + 1) * stride := (Nat.succ_mul sp stride).symm
-  have hsucc2 : (sp + 1) * stride + stride = (sp + 2) * stride :=
-    (Nat.succ_mul (sp + 1) stride).symm
+    rw [hlen]; exact Nat.mul_le_mul_right stride (Nat.le_trans (Nat.le_add_right sp 2) hsp2)
+  have h3 : (sp + 2) * stride ≤ (p + 2) * stride := Nat.mul_le_mul_right stride hsp2
+  have hsum2 : sp * stride + stride + stride = (sp + 2) * stride := by
+    rw [← Nat.succ_mul, ← Nat.succ_mul]
   have htakeL : (sbs.take (sp * stride)).length = sp * stride := List.length_take_of_le h1
   have hlen' : sbs'.length = (p + 2) * stride := by
     dsimp only [sbs']
-    simp only [List.length_append, htakeL, hc1, hc0, List.length_drop, hlen]; omega
+    simp only [List.length_append, htakeL, hc1, hc0, List.length_drop, hlen, hsum2]
+    exact Nat.add_sub_of_le h3
   refine ⟨hlen', ?_, ?_, ?_, ?_⟩
   · intro idx hlt; dsimp only [sbs']
     simp only [List.getD_eq_getElem?_getD, List.append_assoc]
-    rw [List.getElem?_append_left (by omega), List.getElem?_take_of_lt hlt]
-  · intro j; dsimp only [sbs']
-    simp only [List.getD_eq_getElem?_getD, List.append_assoc]
-    rw [List.getElem?_append_right (by omega), htakeL, Nat.add_sub_cancel_left,
-      List.getElem?_append_left (by omega)]
-  · intro j; dsimp only [sbs']
-    simp only [List.getD_eq_getElem?_getD, List.append_assoc]
-    rw [List.getElem?_append_right (by omega), htakeL,
-      show (sp + 1) * stride + j.val - sp * stride = stride + j.val by omega,
-      List.getElem?_append_right (by omega), hc1, Nat.add_sub_cancel_left,
-      List.getElem?_append_left (by omega)]
-  · have hsp1 : (spBV + 1#64).toNat = sp + 1 := by
-      unfold l0VsolvMaxP at hpMax; bv_omega
-    have hlt1 : (sp + 2) * stride < 2 ^ 30 := by
-      unfold l0VsolvMaxP at hpMax; unfold bwenAlign8 at hstr
-      have : (sp + 2) * stride ≤ 4098 * 4104 := Nat.mul_le_mul (by omega) (by omega)
-      omega
-    have haddr0 : base + BitVec.ofNat 64 (sp * stride) = base + spBV * strBV := by
-      congr 1; apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hspBV, hstrBV]
-    have haddr1 : base + BitVec.ofNat 64 (sp * stride) + BitVec.ofNat 64 stride =
-        base + (spBV + 1#64) * strBV := by
-      rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, hsp1, hstrBV]; omega
-    dsimp only [sbs']
+    rw [List.getElem?_append_left (htakeL.symm ▸ hlt), List.getElem?_take_of_lt hlt]
+  · intro j; have hj : j.val < stride := Nat.lt_of_lt_of_le j.isLt hpLeStr
+    dsimp only [sbs']; simp only [List.getD_eq_getElem?_getD, List.append_assoc]
+    rw [List.getElem?_append_right (htakeL.symm ▸ Nat.le_add_right _ _), htakeL,
+      Nat.add_sub_cancel_left, List.getElem?_append_left (hc1.symm ▸ hj)]
+  · intro j; have hj : j.val < stride := Nat.lt_of_lt_of_le j.isLt hpLeStr
+    dsimp only [sbs']; simp only [List.getD_eq_getElem?_getD, List.append_assoc]
+    rw [Nat.succ_mul sp stride, Nat.add_assoc (sp * stride) stride j.val,
+      List.getElem?_append_right (htakeL.symm ▸ Nat.le_add_right _ _), htakeL,
+      Nat.add_sub_cancel_left, List.getElem?_append_right (hc1.symm ▸ Nat.le_add_right _ _),
+      hc1, Nat.add_sub_cancel_left, List.getElem?_append_left (hc0.symm ▸ hj)]
+  · dsimp only [sbs']
     rw [array_append, array_append, array_append]
     have hs0 : i8.bytes = 1 := rfl
     simp only [htakeL, hc1, hc0, List.length_append, hs0, Nat.one_mul]
-    have h1a : base + BitVec.ofNat 64 (sp * stride + stride) =
-        base + (spBV + 1#64) * strBV := by
-      rw [← haddr1, BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    have h1a : base + BitVec.ofNat 64 (sp * stride + stride) = base + (spBV + 1#64) * strBV := by
+      rw [BitVec.ofNat_add, ← BitVec.add_assoc]
+      exact bv64_slot_addr1 base spBV strBV hspBV hstrBV
     have h2a : base + BitVec.ofNat 64 (sp * stride + stride + stride) =
         base + (spBV + 1#64) * strBV + BitVec.ofNat 64 stride := by
-      rw [← h1a, BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-    rw [haddr0, h1a, h2a]; ac_rfl
+      rw [BitVec.ofNat_add (sp * stride + stride) stride, ← BitVec.add_assoc, h1a]
+    rw [bv64_slot_addr0 base spBV strBV hspBV hstrBV, h1a, h2a]; ac_rfl
 
 private theorem decodeStack_push2 {p stride sp : Nat} (hp : p ≤ stride)
     {sbs sbs' c1 c0 : List (BitVec 8)} {a : Fin p → NodeState} {jB : Fin p}
@@ -364,11 +407,10 @@ private theorem validNodeByte_eq_zero_iff {b : BitVec 8} (hv : ValidNodeByte b) 
     b = 0#8 ↔ decodeNodeState b = .undec := by
   rcases hv with rfl | rfl | rfl <;> decide
 
-private theorem decodeStack_ne_nil_of_pos {p stride : Nat} (sbs : List (BitVec 8))
-    {sp : Nat} (h : 0 < sp) : decodeStack p stride sbs sp ≠ [] := by
-  cases sp with
-  | zero => omega
-  | succ k => simp [decodeStack]
+private theorem decodeStack_ne_nil_of_pos {p stride : Nat} (sbs : List (BitVec 8)) :
+    ∀ {sp : Nat}, 0 < sp → decodeStack p stride sbs sp ≠ []
+  | 0, h => nomatch h
+  | _ + 1, _ => by simp [decodeStack]
 
 private theorem decodeStackSlot_root {p stride : Nat} (sbs : List (BitVec 8))
     (h0 : ∀ j : Fin p, sbs.getD j.val 0#8 = 0#8) :
@@ -377,13 +419,12 @@ private theorem decodeStackSlot_root {p stride : Nat} (sbs : List (BitVec 8))
 
 private theorem stackBytesValid_init {p stride : Nat} (sbs : List (BitVec 8))
     (h0 : ∀ j : Fin p, sbs.getD j.val 0#8 = 0#8) : StackBytesValid p stride sbs 1 := by
-  intro k hk j
-  have hk0 : k = 0 := by omega
-  subst hk0; simp only [Nat.zero_mul, Nat.zero_add, h0 j]; exact Or.inl rfl
+  intro k hk j; have hk0 := Nat.lt_one_iff.mp hk; subst hk0
+  simp only [Nat.zero_mul, Nat.zero_add, h0 j]; exact Or.inl rfl
 
 private theorem stackBytesValid_pop {p stride : Nat} {sbs : List (BitVec 8)} {sp : Nat}
     (h : StackBytesValid p stride sbs sp) : StackBytesValid p stride sbs (sp - 1) :=
-  fun k hk => h k (by omega)
+  fun k hk => h k (Nat.lt_of_lt_of_le hk (Nat.sub_le sp 1))
 
 private theorem stackBytesValid_push2 {p stride sp : Nat}
     {sbs sbs' c1 c0 : List (BitVec 8)}
@@ -396,13 +437,11 @@ private theorem stackBytesValid_push2 {p stride sp : Nat}
     StackBytesValid p stride sbs' (sp + 2) := by
   intro k hk j
   by_cases hk1 : k < sp
-  · have hlt : k * stride + j.val < sp * stride := by
-      have h1 : (k + 1) * stride ≤ sp * stride := Nat.mul_le_mul_right stride hk1
-      rw [Nat.succ_mul] at h1; omega
-    rw [hpre _ hlt]; exact hPrev k hk1 j
+  · rw [hpre _ (slot_idx_lt hk1 hpLe j)]; exact hPrev k hk1 j
   · by_cases hk2 : k = sp
     · subst hk2; rw [hc1s j]; exact hc1V j
-    · have hk3 : k = sp + 1 := by omega
+    · have hk3 : k = sp + 1 := Nat.le_antisymm (Nat.le_of_lt_succ hk)
+        (Nat.succ_le_of_lt (Nat.lt_of_le_of_ne (Nat.not_lt.mp hk1) (Ne.symm hk2)))
       subst hk3; rw [hc0s j]; exact hc0V j
 
 private theorem dfs_leaf_iters_eq (flags : BitVec 64) :
@@ -411,21 +450,17 @@ private theorem dfs_leaf_iters_eq (flags : BitVec 64) :
       l0VsolvEffLeafIters flags := by
   unfold l0VsolvEffLeafIters l0VsolvDefLeafIters l0VsolvMaxLeafIters
   have hsh : (flags >>> 16#64) = (flags >>> 16) := rfl
-  dsimp only
-  rw [hsh]
+  dsimp only; rw [hsh]
   by_cases h0 : (flags >>> 16) = 0#64
   · simp [h0]
   · simp only [h0, ↓reduceIte]
     by_cases hgt : (4294967296#64 : BitVec 64).ult (flags >>> 16)
     · simp only [hgt, ↓reduceIte]
       have hlt : 4294967296 < (flags >>> 16).toNat := by simpa [BitVec.ult] using hgt
-      change 4294967296 = min (flags >>> 16).toNat 4294967296
-      omega
+      exact (Nat.min_eq_right (Nat.le_of_lt hlt)).symm
     · simp only [hgt, Bool.false_eq_true, ↓reduceIte]
-      have hle : (flags >>> 16).toNat ≤ 4294967296 := by
-        have : ¬(4294967296 < (flags >>> 16).toNat) := by simpa [BitVec.ult] using hgt
-        omega
-      omega
+      have hnlt : ¬(4294967296 < (flags >>> 16).toNat) := by simpa [BitVec.ult] using hgt
+      exact (Nat.min_eq_left (Nat.not_lt.mp hnlt)).symm
 
 /-! ## 2. Structural Sub-ASTs (`c0_subexpr!`) for the DFS Phases -/
 
@@ -527,8 +562,7 @@ private theorem dfs_push_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hpBV : pBV = ps.p) (hsp1Def : sp1 = sp - 1#64)
     (hc1Def : child1Ptr = st0.pStackBuf + sp1 * ((ps.p + 7#64) &&& ~~~7#64))
     (hc0Def : child0Ptr = st0.pStackBuf + (sp1 + 1#64) * ((ps.p + 7#64) &&& ~~~7#64))
-    (hspPos : 0 < sp.toNat) (hspLe : sp.toNat ≤ P.p + 2)
-    (hbjLt : bestJ.toNat < P.p) (hsp2Le : sp1.toNat + 2 ≤ P.p + 2)
+    (hspPos : 0 < sp.toNat) (hbjLt : bestJ.toNat < P.p) (hsp2Le : sp1.toNat + 2 ≤ P.p + 2)
     (hWfA : L0VsolvBufsWf P.n P.p sbA) (hPtA : DfsPtEq stA st0)
     (hStkA : sbA.stackBs = sbL.stackBs)
     (hCurV : AssignBytesValid P.p sbA.curAssignBs)
@@ -552,39 +586,19 @@ private theorem dfs_push_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       stA.nodesExplored Jif) :
     wp Γ Q X (dfsPushSub stPtr pBV sp1 bestJ (Jif, ()) child1Ptr child0Ptr) mA := by
   subst hpBV hsp1Def hc1Def hc0Def
-  have hPp : ps.p.toNat = P.p := hVal.2.1
-  have hPpMax : P.p ≤ l0VsolvMaxP := hL0Val.2.2.1
-  let stride := bwenAlign8 P.p
-  have hpLeStr : P.p ≤ stride := by dsimp only [stride]; unfold bwenAlign8; omega
+  have hPp : ps.p.toNat = P.p := hVal.2.1; have hPpMax : P.p ≤ l0VsolvMaxP := hL0Val.2.2.1
+  let stride := bwenAlign8 P.p; have hpLeStr : P.p ≤ stride := le_bwenAlign8 P.p
   let strideBV : BitVec 64 := (ps.p + 7#64) &&& ~~~7#64
-  have hStrBv : strideBV.toNat = stride := by
-    dsimp only [strideBV, stride]
-    rw [bwenAlign8_bv_eq ps.p (by unfold l0VsolvMaxP at hPpMax; omega), hPp]
+  have hStrBv : strideBV.toNat = stride := stride_bv_toNat hPp hPpMax
   let sp1 : BitVec 64 := sp - 1#64
-  have hsp1ToNat : sp1.toNat = sp.toNat - 1 := by dsimp only [sp1]; bv_omega
+  have hsp1ToNat : sp1.toNat = sp.toNat - 1 := bv64_sub1_toNat hspPos
   have hcurLA : sbA.curAssignBs.length = stride := hWfA.2.2.2.2.2.1
-  have hTwo := array_i8_two_slots_split (base := st0.pStackBuf)
-    hWfA.2.2.2.2.2.2 hsp2Le rfl hPpMax rfl hStrBv
+  have hTwo := array_i8_two_slots_split (base := st0.pStackBuf) hWfA.2.2.2.2.2.2 hsp2Le rfl hStrBv
   let c1Init := (sbA.stackBs.drop (sp1.toNat * stride)).take stride
   let c0Init := (sbA.stackBs.drop ((sp1.toNat + 1) * stride)).take stride
-  have hc1L0 : c1Init.length = stride := by
-    dsimp only [c1Init]
-    simp only [List.length_take, List.length_drop, hWfA.2.2.2.2.2.2]
-    have h1 : (sp1.toNat + 1) * stride = sp1.toNat * stride + stride :=
-      Nat.succ_mul sp1.toNat stride
-    have h2 : (sp1.toNat + 1) * stride ≤ (P.p + 2) * stride :=
-      Nat.mul_le_mul_right stride (by omega)
-    have h3 : (P.p + 2) * bwenAlign8 P.p = (P.p + 2) * stride := rfl
-    omega
-  have hc0L0 : c0Init.length = stride := by
-    dsimp only [c0Init]
-    simp only [List.length_take, List.length_drop, hWfA.2.2.2.2.2.2]
-    have h1 : (sp1.toNat + 2) * stride = (sp1.toNat + 1) * stride + stride :=
-      Nat.succ_mul (sp1.toNat + 1) stride
-    have h2 : (sp1.toNat + 2) * stride ≤ (P.p + 2) * stride :=
-      Nat.mul_le_mul_right stride hsp2Le
-    have h3 : (P.p + 2) * bwenAlign8 P.p = (P.p + 2) * stride := rfl
-    omega
+  have hc1L0 : c1Init.length = stride :=
+    slot_take_len hWfA.2.2.2.2.2.2 (Nat.le_of_succ_le hsp2Le)
+  have hc0L0 : c0Init.length = stride := slot_take_len hWfA.2.2.2.2.2.2 hsp2Le
   unfold DfsExpMem at hmAExp
   have hmATwo :
       (array64 probPtr (probWords ps) ⋆ array64 stPtr (stWords st0 stA) ⋆
@@ -600,7 +614,7 @@ private theorem dfs_push_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     dsimp only [c1Init, c0Init, stride, strideBV, sp1] at hTwo hmAExp ⊢
     rw [hTwo] at hmAExp; exact fperm% hmAExp
   clear hmAExp
-  unfold dfsPushSub
+  dsimp only [dfsPushSub]
   refine wp_loop_inv (ts := [i64])
     (fun (j2, ()) mP2 =>
       j2.toNat ≤ P.p ∧
@@ -625,85 +639,70 @@ private theorem dfs_push_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     exact hJp (0#64, ()) mA
       ⟨Nat.zero_le _, c1Init, c0Init, hc1L0, hc0L0, fun _ h => by simp at h, hmATwo⟩
   · rcases hinvP2 with ⟨hjLe2, c1, c0, hc1L, hc0L, hcEq, hmP2⟩
-    refine wp_blocks_get_here ?_
+    apply wp_blocks_get_here
     fsteps_straight
     fguard => hjLtBv hjGeBv
-    · have hjLt : j2.toNat < P.p := by omega
-      have hj1 := bv64_add1_toNat j2 (by unfold l0VsolvMaxP at hPpMax; omega)
+    · have hjLt : j2.toNat < P.p := hPp ▸ hjLtBv
+      have hj1 : (j2 + 1).toNat = j2.toNat + 1 := bv64_add1_of_lt hjLt hPpMax (by decide)
+      have hjStr : j2.toNat < stride := Nat.lt_of_lt_of_le hjLt hpLeStr
+      have hcurLt := list_lt _ hcurLA hjStr
+      have hc1Lt := list_lt _ hc1L hjStr; have hc0Lt := list_lt _ hc0L hjStr
       fsteps_straight
       refine wp_ld_i64_eq stPtr (stWords st0 stA) 14 st0.pCurAssign (fperm% hmP2) rfl
-        (stWords_lt _ _ 14 (by decide)) rfl ?_
-      fsteps_straight
+        (stWords_lt _ _ 14 (by decide)) rfl ?_; fsteps_straight
       refine wp_ld_i8 st0.pCurAssign sbA.curAssignBs j2.toNat (fperm% hmP2)
-        (bv64_addr_i8 _ _) (by omega) ?_
-      fsteps_straight
+        (bv64_addr_i8 _ _) hcurLt ?_; fsteps_straight
       refine wp_st_i8 (st0.pStackBuf + sp1 * strideBV) c1 j2.toNat (fperm% hmP2)
-        (bv64_addr_i8 _ _) (by omega) fun m1 hm1 => ?_
-      fsteps_straight
+        (bv64_addr_i8 _ _) hc1Lt fun m1 hm1 => ?_; fsteps_straight
       refine wp_st_i8 (st0.pStackBuf + (sp1 + 1#64) * strideBV) c0 j2.toNat (fperm% hm1)
-        (bv64_addr_i8 _ _) (by omega) fun m2 hm2 => ?_
-      fsteps_straight
-      refine ihP2 (j2 + 1, ()) m2 (by dsimp only; rw [hj1]; omega) ?_
-      let v := sbA.curAssignBs[j2.toNat]'(by omega)
-      refine ⟨by rw [hj1]; omega, c1.set j2.toNat v, c0.set j2.toNat v,
+        (bv64_addr_i8 _ _) hc0Lt fun m2 hm2 => ?_; fsteps_straight
+      refine ihP2 (j2 + 1, ()) m2 (by dsimp only; rw [hj1]; exact nat_sub_succ_lt hjLt) ?_
+      let v := sbA.curAssignBs[j2.toNat]'hcurLt
+      refine ⟨by rw [hj1]; exact Nat.succ_le_of_lt hjLt, c1.set j2.toNat v, c0.set j2.toNat v,
         by simp [hc1L], by simp [hc0L], fun q hq => ?_, fperm% hm2⟩
       rw [hj1] at hq
       by_cases hqj : q.val = j2.toNat
-      · have hvE : v = sbA.curAssignBs.getD q.val 0#8 :=
-          getElem_eq_getD sbA.curAssignBs 0#8 (by omega) hqj.symm
-        rw [← hvE]
-        simp [List.getD_eq_getElem?_getD, hqj,
-          show j2.toNat < c1.length by omega, show j2.toNat < c0.length by omega]
-      · have hne : j2.toNat ≠ q.val := by omega
-        simp only [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
-        exact hcEq q (by omega)
-    · fsteps_straight
+      · have hvE : v = sbA.curAssignBs.getD j2.toNat 0#8 :=
+          getElem_eq_getD sbA.curAssignBs 0#8 hcurLt rfl
+        rw [hqj, getD_set_self' _ _ _ _ hc1Lt, getD_set_self' _ _ _ _ hc0Lt, hvE]; exact ⟨rfl, rfl⟩
+      · rw [getD_set_ne' _ _ _ _ _ hqj, getD_set_ne' _ _ _ _ _ hqj]
+        exact hcEq q (nat_lt_of_lt_succ_ne hq hqj)
+    · have hjEq : j2.toNat = P.p := Nat.le_antisymm hjLe2 (hPp ▸ hjGeBv)
+      have hbjStr : bestJ.toNat < stride := Nat.lt_of_lt_of_le hbjLt hpLeStr
+      have hbjC1 := list_lt _ hc1L hbjStr; have hbjC0 := list_lt _ hc0L hbjStr
+      fsteps_straight
       refine wp_st_i8 (st0.pStackBuf + sp1 * strideBV) c1 bestJ.toNat (fperm% hmP2)
-        (bv64_addr_i8 _ _) (by omega) fun m1 hm1 => ?_
-      fsteps_straight
+        (bv64_addr_i8 _ _) hbjC1 fun m1 hm1 => ?_; fsteps_straight
       refine wp_st_i8 (st0.pStackBuf + (sp1 + 1#64) * strideBV) c0 bestJ.toNat (fperm% hm1)
-        (bv64_addr_i8 _ _) (by omega) fun m2 hm2 => ?_
-      fsteps_straight
+        (bv64_addr_i8 _ _) hbjC0 fun m2 hm2 => ?_; fsteps_straight
       let c1' := c1.set bestJ.toNat 2#8
       let c0' := c0.set bestJ.toNat 1#8
       have hc1'L : c1'.length = stride := by simp [c1', hc1L]
       have hc0'L : c0'.length = stride := by simp [c0', hc0L]
       obtain ⟨hStk'L, hPre, hc1s, hc0s, hRej⟩ :=
         array_i8_two_slots_rejoin (base := st0.pStackBuf)
-          hWfA.2.2.2.2.2.2 hc1'L hc0'L hsp2Le rfl hPpMax rfl hStrBv
+          hWfA.2.2.2.2.2.2 hc1'L hc0'L hsp2Le hpLeStr rfl hStrBv
       let sbs' := sbA.stackBs.take (sp1.toNat * stride) ++ c1' ++ c0' ++
         sbA.stackBs.drop ((sp1.toNat + 2) * stride)
       let sbNext : L0VsolvBufs := { sbA with stackBs := sbs' }
-      have hspNext : (sp1 + 2#64).toNat = sp1.toNat + 2 := by
-        have := bv64_add_toNat sp1 2#64
-          (by simp only [BitVec.toNat_ofNat]; unfold l0VsolvMaxP at hPpMax; omega)
-        simp only [BitVec.toNat_ofNat] at this; omega
+      have hspNext : (sp1 + 2#64).toNat = sp1.toNat + 2 :=
+        bv64_add2_toNat (Nat.le_trans (Nat.le_of_add_le_add_right hsp2Le) hPpMax) (by decide)
       have hc1Dec : ∀ q : Fin P.p,
           decodeNodeState (c1'.getD q.val 0#8) =
             setAssign (decodeAssign P.p sbA.curAssignBs) ⟨bestJ.toNat, hbjLt⟩ .fixed1 q := by
         intro q; unfold setAssign
         by_cases hq : q = ⟨bestJ.toNat, hbjLt⟩
-        · subst hq
-          have hg : c1'.getD bestJ.toNat 0#8 = 2#8 := by
-            simp [c1', List.getD_eq_getElem?_getD, show bestJ.toNat < c1.length by omega]
-          rw [hg]; simp [decodeNodeState]
-        · have hne : bestJ.toNat ≠ q.val := fun h => hq (Fin.ext h.symm)
-          have hg : c1'.getD q.val 0#8 = c1.getD q.val 0#8 := by
-            simp [c1', List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
-          rw [hg, (hcEq q (by omega)).1]; simp [hq, decodeAssign]
+        · subst hq; rw [getD_set_self' _ _ _ _ hbjC1]; simp [decodeNodeState]
+        · have hne : q.val ≠ bestJ.toNat := fun h => hq (Fin.ext h)
+          rw [getD_set_ne' _ _ _ _ _ hne, (hcEq q (hjEq.symm ▸ q.isLt)).1]; simp [hq, decodeAssign]
       have hc0Dec : ∀ q : Fin P.p,
           decodeNodeState (c0'.getD q.val 0#8) =
             setAssign (decodeAssign P.p sbA.curAssignBs) ⟨bestJ.toNat, hbjLt⟩ .fixed0 q := by
         intro q; unfold setAssign
         by_cases hq : q = ⟨bestJ.toNat, hbjLt⟩
-        · subst hq
-          have hg : c0'.getD bestJ.toNat 0#8 = 1#8 := by
-            simp [c0', List.getD_eq_getElem?_getD, show bestJ.toNat < c0.length by omega]
-          rw [hg]; simp [decodeNodeState]
-        · have hne : bestJ.toNat ≠ q.val := fun h => hq (Fin.ext h.symm)
-          have hg : c0'.getD q.val 0#8 = c0.getD q.val 0#8 := by
-            simp [c0', List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
-          rw [hg, (hcEq q (by omega)).2]; simp [hq, decodeAssign]
+        · subst hq; rw [getD_set_self' _ _ _ _ hbjC0]; simp [decodeNodeState]
+        · have hne : q.val ≠ bestJ.toNat := fun h => hq (Fin.ext h)
+          rw [getD_set_ne' _ _ _ _ _ hne, (hcEq q (hjEq.symm ▸ q.isLt)).2]; simp [hq, decodeAssign]
       have hDecPush :
           decodeStack P.p stride sbs' (sp1 + 2#64).toNat =
             setAssign (decodeAssign P.p sbA.curAssignBs) ⟨bestJ.toNat, hbjLt⟩ .fixed0 ::
@@ -719,20 +718,12 @@ private theorem dfs_push_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         exact unifiedL0_stack_branch hInvOpen ⟨bestJ.toNat, hbjLt⟩
       have hc1V : AssignBytesValid P.p c1' := fun q => by
         by_cases hq : q.val = bestJ.toNat
-        · rw [hq]; simp only [c1', List.getD_eq_getElem?_getD,
-            List.getElem?_set_self (by omega : bestJ.toNat < c1.length)]
-          exact Or.inr (Or.inr rfl)
-        · have hne : bestJ.toNat ≠ q.val := by omega
-          simp only [c1', List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
-          rw [← List.getD_eq_getElem?_getD, (hcEq q (by omega)).1]; exact hCurV q
+        · rw [hq, getD_set_self' _ _ _ _ hbjC1]; exact Or.inr (Or.inr rfl)
+        · rw [getD_set_ne' _ _ _ _ _ hq, (hcEq q (hjEq.symm ▸ q.isLt)).1]; exact hCurV q
       have hc0V : AssignBytesValid P.p c0' := fun q => by
         by_cases hq : q.val = bestJ.toNat
-        · rw [hq]; simp only [c0', List.getD_eq_getElem?_getD,
-            List.getElem?_set_self (by omega : bestJ.toNat < c0.length)]
-          exact Or.inr (Or.inl rfl)
-        · have hne : bestJ.toNat ≠ q.val := by omega
-          simp only [c0', List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
-          rw [← List.getD_eq_getElem?_getD, (hcEq q (by omega)).2]; exact hCurV q
+        · rw [hq, getD_set_self' _ _ _ _ hbjC0]; exact Or.inr (Or.inl rfl)
+        · rw [getD_set_ne' _ _ _ _ _ hq, (hcEq q (hjEq.symm ▸ q.isLt)).2]; exact hCurV q
       have hStkVNext : StackBytesValid P.p stride sbNext.stackBs (sp1 + 2#64).toNat := by
         dsimp only [sbNext]; rw [hspNext]
         exact stackBytesValid_push2 (hStkA ▸ hsp1ToNat ▸ stackBytesValid_pop hStkV)
@@ -741,23 +732,19 @@ private theorem dfs_push_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           StackDepthInv (decodeStackSlot P.p stride sbNext.stackBs) (sp1 + 2#64).toNat := by
         dsimp only [sbNext]; rw [hspNext, hsp1ToNat]
         refine stackDepthInv_push2 hDepth hspPos (hsp1ToNat ▸ hScr) hBjUndec
-          (fun k hk => by
-            funext q; unfold decodeStackSlot
-            have hlt : k * stride + q.val < sp1.toNat * stride := by
-              have h1 : (k + 1) * stride ≤ sp1.toNat * stride :=
-                Nat.mul_le_mul_right stride (by omega)
-              rw [Nat.succ_mul] at h1; omega
-            rw [hPre _ hlt, hStkA])
+          (fun k hk => funext fun q => by
+            unfold decodeStackSlot
+            rw [hPre _ (slot_idx_lt (hsp1ToNat.symm ▸ hk) hpLeStr q), hStkA])
           (by funext q; unfold decodeStackSlot; rw [← hsp1ToNat, hc1s q]; exact hc1Dec q)
           (by funext q; unfold decodeStackSlot
-              rw [show sp.toNat = sp1.toNat + 1 by omega, hc0s q]; exact hc0Dec q)
+              rw [show sp.toNat = sp1.toNat + 1 by rw [hsp1ToNat, Nat.sub_add_cancel hspPos],
+                hc0s q]
+              exact hc0Dec q)
       have hPotNext : stA.nodesExplored.toNat +
           stackPotential (decodeStack P.p stride sbNext.stackBs (sp1 + 2#64).toNat) ≤
           2 ^ (P.p + 1) - 1 := by
         dsimp only [sbNext]; rw [hDecPush]
-        have hstep := stackPotential_screen_branch_le
-          (decodeStack P.p stride sbL.stackBs sp1.toNat) hScr hBjUndec
-        dsimp only [sp1, stride] at hPot hstep ⊢; omega
+        exact pot_step_le hNodPos (stackPotential_screen_branch_le _ hScr hBjUndec) hPot
       refine hJback j2 (sp1 + 2#64) stA sbNext m2 rfl
         ⟨by rw [hspNext]; exact hsp2Le,
          ⟨hWfA.1, hWfA.2.1, hWfA.2.2.1, hWfA.2.2.2.1, hWfA.2.2.2.2.1,
@@ -813,21 +800,14 @@ private theorem dfs_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     wp Γ Q X (dfsBranchSub probPtr lam0Ptr stPtr tol pBV strideBV stackCap leafIters
       (Jtop, ()) sp1 jVal pruned) mA := by
   subst hpBV hStrDef hCapDef
-  have hPp : ps.p.toNat = P.p := hVal.2.1
-  have hPpMax : P.p ≤ l0VsolvMaxP := hL0Val.2.2.1
-  let stride := bwenAlign8 P.p
-  have hpLeStr : P.p ≤ stride := by dsimp only [stride]; unfold bwenAlign8; omega
-  let strideBV : BitVec 64 := (ps.p + 7#64) &&& ~~~7#64
-  have hStrBv : strideBV.toNat = stride := by
-    dsimp only [strideBV, stride]
-    rw [bwenAlign8_bv_eq ps.p (by unfold l0VsolvMaxP at hPpMax; omega), hPp]
-  have hsp1ToNat : sp1.toNat = sp.toNat - 1 := by rw [hsp1Def]; bv_omega
+  have hPp : ps.p.toNat = P.p := hVal.2.1; have hPpMax : P.p ≤ l0VsolvMaxP := hL0Val.2.2.1
+  let stride := bwenAlign8 P.p; have hpLeStr : P.p ≤ stride := le_bwenAlign8 P.p
+  have hsp1ToNat : sp1.toNat = sp.toNat - 1 := hsp1Def ▸ bv64_sub1_toNat hspPos
+  have hsp1Le : sp1.toNat ≤ P.p + 2 := hsp1ToNat ▸ Nat.le_trans (Nat.sub_le _ _) hspLe
   have hPotPrune : stA.nodesExplored.toNat +
-      stackPotential (decodeStack P.p stride sbL.stackBs sp1.toNat) ≤ 2 ^ (P.p + 1) - 1 := by
-    have hstep := stackPotential_prune_le (decodeStackSlot P.p stride sbL.stackBs sp1.toNat)
-      (decodeStack P.p stride sbL.stackBs sp1.toNat)
-    dsimp only [stride] at hPot hstep ⊢; omega
-  unfold dfsBranchSub
+      stackPotential (decodeStack P.p stride sbL.stackBs sp1.toNat) ≤ 2 ^ (P.p + 1) - 1 :=
+    pot_step_le hNodPos (stackPotential_prune_le _ _) hPot
+  dsimp only [dfsBranchSub]
   c0_hstep
   have hJback : DfsLoopBack probPtr lam0Ptr stPtr tol ps pb P lam0 lam0Ws st0 R
       stA.nodesExplored J := fun jN spN stN' sbN' mN' hNodN' hSt => by
@@ -836,12 +816,10 @@ private theorem dfs_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   cases pruned
   · refine wp_jnz_f rfl ?_
     have hmAExp := (dfsFullMem_iff_expMem stA hPtA sbA mA).mp hmAFull
-    have hmASaved := hmAFull
-    clear hmAFull
+    have hmASaved := hmAFull; clear hmAFull
     unfold DfsExpMem at hmAExp
     have hInvOpen := hInvUn rfl
     have hcurLA : sbA.curAssignBs.length = stride := hWfA.2.2.2.2.2.1
-    have hbCL : sbA.betaCandWs.length = ps.p.toNat := by have := hWfA.2.1; omega
     fsteps_straight
     refine wp_loop_inv_same (ts := [i64, i64, f64])
       (fun (j, bestJ, _, ()) => j.toNat ≤ P.p ∧
@@ -854,12 +832,14 @@ private theorem dfs_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     · fsteps_straight
       exact hJb (0#64, ps.p, _, ()) ⟨Nat.zero_le _, Or.inl ⟨hPp, fun _ h => by simp at h⟩⟩
     · rcases hinvB with ⟨hjB, hBestInv⟩
-      refine wp_blocks_get_here ?_
+      apply wp_blocks_get_here
       fsteps_straight
       fguard => hjLtBv hjGeBv
       · c0_hstep
-        have hjLt : j.toNat < P.p := by omega
-        have hj1 := bv64_add1_toNat j (by unfold l0VsolvMaxP at hPpMax; omega)
+        have hjLt : j.toNat < P.p := hPp ▸ hjLtBv
+        have hj1 : (j + 1).toNat = j.toNat + 1 := bv64_add1_of_lt hjLt hPpMax (by decide)
+        have hcurLt := list_lt _ hcurLA (Nat.lt_of_lt_of_le hjLt hpLeStr)
+        have hbCLt := list_lt _ hWfA.2.1 hjLt
         have hJbNext : ∀ (bJn bMn : BitVec 64),
             ((bJn.toNat = P.p ∧ ∀ k : Fin P.p, k.val < j.toNat + 1 →
                 decodeAssign P.p sbA.curAssignBs k ≠ .undec) ∨
@@ -867,24 +847,21 @@ private theorem dfs_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 decodeAssign P.p sbA.curAssignBs ⟨bJn.toNat, hbj⟩ = .undec)) →
             J (bJn, bMn, ()) mA := by
           intro bJn bMn hBInv'
-          apply hJ (bJn, bMn, ()) mA
-          fsteps_straight
-          exact ihB (j + 1, bJn, bMn, ()) (by dsimp only; rw [hj1]; omega)
-            ⟨by rw [hj1]; omega, by rw [hj1]; exact hBInv'⟩
+          apply hJ (bJn, bMn, ()) mA; fsteps_straight
+          exact ihB (j + 1, bJn, bMn, ()) (by dsimp only; rw [hj1]; exact nat_sub_succ_lt hjLt)
+            ⟨by rw [hj1]; exact Nat.succ_le_of_lt hjLt, by rw [hj1]; exact hBInv'⟩
         clear hJ
         fsteps_straight
         refine wp_ld_i64_eq stPtr (stWords st0 stA) 14 st0.pCurAssign (fperm% hmAExp) rfl
-          (stWords_lt _ _ 14 (by decide)) rfl ?_
-        fsteps_straight
+          (stWords_lt _ _ 14 (by decide)) rfl ?_; fsteps_straight
         refine wp_ld_i8 st0.pCurAssign sbA.curAssignBs j.toNat (fperm% hmAExp)
-          (bv64_addr_i8 _ _) (by omega) ?_
-        fsteps_straight
+          (bv64_addr_i8 _ _) hcurLt ?_; fsteps_straight
         fguard => h032 hne32
         · -- `cur_assign[j] == 0#8` (`undec`)
-          have h08 : sbA.curAssignBs[j.toNat]'(by omega) = 0#8 := by bv_omega
+          have h08 : sbA.curAssignBs[j.toNat]'hcurLt = 0#8 := bv8_eq_of_setWidth32_eq h032
           have hUndecJ : decodeAssign P.p sbA.curAssignBs ⟨j.toNat, hjLt⟩ = .undec := by
             unfold decodeAssign decodeNodeState
-            rw [← getElem_eq_getD sbA.curAssignBs 0#8 (by omega) rfl, h08]; rfl
+            rw [← getElem_eq_getD sbA.curAssignBs 0#8 hcurLt rfl, h08]; rfl
           have hKeep : bestJ ≠ ps.p →
               (bestJ.toNat = P.p ∧ ∀ k : Fin P.p, k.val < j.toNat + 1 →
                   decodeAssign P.p sbA.curAssignBs k ≠ .undec) ∨
@@ -896,22 +873,18 @@ private theorem dfs_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             · exact Or.inr hEx
           fsteps_straight
           refine wp_ld_i64_eq stPtr (stWords st0 stA) 10 st0.pBetaCand (fperm% hmAExp) rfl
-            (stWords_lt _ _ 10 (by decide)) rfl ?_
-          fsteps_straight
+            (stWords_lt _ _ 10 (by decide)) rfl ?_; fsteps_straight
           refine wp_ld_f64 st0.pBetaCand sbA.betaCandWs j.toNat (fperm% hmAExp)
-            (bv64_addr_idx _ _) (by omega) ?_
-          fsteps_straight
+            (bv64_addr_idx _ _) hbCLt ?_; fsteps_straight
           c0_hstep
           have hJinner : ∀ (bJn bMn : BitVec 64),
               ((bJn.toNat = P.p ∧ ∀ k : Fin P.p, k.val < j.toNat + 1 →
-                  decodeAssign P.p sbA.curAssignBs k ≠ .undec) ∨
+                   decodeAssign P.p sbA.curAssignBs k ≠ .undec) ∨
                (∃ hbj : bJn.toNat < P.p,
-                  decodeAssign P.p sbA.curAssignBs ⟨bJn.toNat, hbj⟩ = .undec)) →
+                   decodeAssign P.p sbA.curAssignBs ⟨bJn.toNat, hbj⟩ = .undec)) →
               J (bJn, bMn, ()) mA := by
             intro bJn bMn hB'
-            apply hJ (bJn, bMn, ()) mA
-            fsteps_straight
-            exact hJbNext bJn bMn hB'
+            apply hJ (bJn, bMn, ()) mA; fsteps_straight; exact hJbNext bJn bMn hB'
           clear hJ
           fsteps_straight
           fguard => _ hneP
@@ -930,7 +903,7 @@ private theorem dfs_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             · fsteps_straight; exact hJinner bestJ bestMag (hKeep hneP)
         · -- `cur_assign[j] != 0#8` (not `undec` by `AssignBytesValid`)
           have hne0 : sbA.curAssignBs.getD j.toNat 0#8 ≠ 0#8 := by
-            rw [← getElem_eq_getD sbA.curAssignBs 0#8 (by omega) rfl]
+            rw [← getElem_eq_getD sbA.curAssignBs 0#8 hcurLt rfl]
             intro h; apply hne32; rw [h]; decide
           have hNotU : decodeAssign P.p sbA.curAssignBs ⟨j.toNat, hjLt⟩ ≠ .undec := by
             unfold decodeAssign; intro hU
@@ -941,7 +914,7 @@ private theorem dfs_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           · refine Or.inl ⟨hEqP, fun k hk => ?_⟩
             by_cases hkj : k.val = j.toNat
             · have : k = ⟨j.toNat, hjLt⟩ := Fin.ext hkj; subst this; exact hNotU
-            · exact hAll k (by omega)
+            · exact hAll k (nat_lt_of_lt_succ_ne hk hkj)
           · exact Or.inr hEx
       · -- Exit `best_j` loop (`j = P.p`): `if (best_j >= p) leaf_certify else push2`
         c0_hstep
@@ -950,15 +923,15 @@ private theorem dfs_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           apply hJ (jN, spN, ()) mN'; fsteps_straight
           exact hJback jN spN stN' sbN' mN' hNodN' hSt
         clear hJ
-        have hjEq : j.toNat = P.p := by omega
+        have hjEq : j.toNat = P.p := Nat.le_antisymm hjB (hPp ▸ hjGeBv)
         fsteps_straight
         fguard => hGeP hLtP
         · -- `best_j >= p`: LEAF! Call `bwen_l0_vsolv_leaf_certify`!
           fsteps_straight
           have hLeafAll : ∀ k : Fin P.p, decodeAssign P.p sbA.curAssignBs k ≠ .undec := by
             rcases hBestInv with ⟨_, hAll⟩ | ⟨hbj, _⟩
-            · exact fun k => hAll k (by omega)
-            · omega
+            · exact fun k => hAll k (hjEq.symm ▸ k.isLt)
+            · exact absurd hbj (Nat.not_lt.mpr (hPp ▸ hGeP))
           refine head_wp_call
             (vs := (probPtr, lam0Ptr, stPtr, tol, leafIters, ())) rfl
             (hLeafCert (probPtr, lam0Ptr, stPtr, tol, leafIters, ()) mA _ X
@@ -998,47 +971,43 @@ private theorem dfs_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             have hInvPruned := unifiedL0_stack_prune hInvUp θ hDualCert hGapLe
             fsteps_straight
             exact hJleaf j sp1 stL' sbL' mL' hNodL'
-              ⟨by omega, hWfL', hPtL',
+              ⟨hsp1Le, hWfL', hPtL',
                by rw [hStkL', hsp1ToNat]; exact stackBytesValid_pop hStkV,
                by rw [hStkL', hsp1ToNat]; exact stackDepthInv_pop hDepth,
                by rw [hNodL', hStkL']; exact hPotPrune,
                hBestFL', hBetaFL', by rw [hStkL']; exact hInvPruned, hmL'⟩
         · -- `best_j < p`: check `sp1 + 2 > stack_cap`, then push 2 children!
-          have hbjLt : bestJ.toNat < P.p := by omega
+          have hbjLt : bestJ.toNat < P.p := hPp ▸ hLtP
           have hBjUndec : decodeAssign P.p sbA.curAssignBs ⟨bestJ.toNat, hbjLt⟩ = .undec := by
             rcases hBestInv with ⟨hEqP, _⟩ | ⟨_, hU⟩
-            · omega
+            · exact absurd (hEqP ▸ hbjLt) (Nat.lt_irrefl _)
             · exact hU
-          have hsp2Eq : (sp1 + 2#64).toNat = sp1.toNat + 2 := by
-            have := bv64_add_toNat sp1 2#64
-              (by simp only [BitVec.toNat_ofNat]; unfold l0VsolvMaxP at hPpMax; omega)
-            rw [this]; rfl
-          have hcapEq : (ps.p + 2#64).toNat = P.p + 2 := by
-            have := bv64_add_toNat ps.p 2#64
-              (by simp only [BitVec.toNat_ofNat]; unfold l0VsolvMaxP at hPpMax; omega)
-            rw [this, hPp]; rfl
+          have hsp2Eq : (sp1 + 2#64).toNat = sp1.toNat + 2 :=
+            bv64_add2_toNat (Nat.le_trans hsp1Le (Nat.add_le_add_right hPpMax 2)) (by decide)
+          have hcapEq : (ps.p + 2#64).toNat = P.p + 2 :=
+            hPp ▸ bv64_add2_toNat (hPp ▸ hPpMax) (by decide)
           fsteps_straight
           fguard => hOv hNoOv
           · -- `sp1 + 2 > stack_cap`: IMPOSSIBLE by `StackDepthInv`!
             have hSpLe := (stackDepthInv_branch_sp_le hDepth hspPos
               (hsp1ToNat ▸ hScr) hBjUndec).2
-            rw [hsp2Eq, hcapEq] at hOv; omega
+            rw [hsp2Eq, hcapEq] at hOv
+            exact absurd hOv
+              (Nat.not_lt.mpr (Nat.le_trans (hsp1ToNat.symm ▸ hSpLe) (Nat.le_succ _)))
           · -- `sp1 + 2 <= stack_cap`: push 2 children!
-            have hsp2Le : sp1.toNat + 2 ≤ P.p + 2 := by rw [hsp2Eq, hcapEq] at hNoOv; omega
+            have hsp2Le : sp1.toNat + 2 ≤ P.p + 2 := by rw [hsp2Eq, hcapEq] at hNoOv; exact hNoOv
             fsteps_straight
             refine wp_ld_i64_eq stPtr (stWords st0 stA) 15 st0.pStackBuf (fperm% hmAExp) rfl
-              (stWords_lt _ _ 15 (by decide)) rfl ?_
-            fsteps_straight
+              (stWords_lt _ _ 15 (by decide)) rfl ?_; fsteps_straight
             refine wp_ld_i64_eq stPtr (stWords st0 stA) 15 st0.pStackBuf (fperm% hmAExp) rfl
-              (stWords_lt _ _ 15 (by decide)) rfl ?_
-            fsteps_straight
-            exact dfs_push_wp hVal hL0Val rfl hsp1Def rfl rfl hspPos hspLe hbjLt
+              (stWords_lt _ _ 15 (by decide)) rfl ?_; fsteps_straight
+            exact dfs_push_wp hVal hL0Val rfl hsp1Def rfl rfl hspPos hbjLt
               hsp2Le hWfA hPtA hStkA hCurV hStkV hDepth hNodPos hPot hScr hBjUndec
               hBestFA hBetaFA hInvOpen hmAExp hJleaf
   · refine wp_jnz_t rfl ?_
     fsteps_straight
     exact hJback jVal sp1 stA sbA mA rfl
-      ⟨by omega, hWfA, hPtA,
+      ⟨hsp1Le, hWfA, hPtA,
        by rw [hStkA, hsp1ToNat]; exact stackBytesValid_pop hStkV,
        by rw [hStkA, hsp1ToNat]; exact stackDepthInv_pop hDepth,
        by rw [hStkA]; exact hPotPrune,
@@ -1090,13 +1059,12 @@ private theorem dfs_dual_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       pBV strideBV stackCap leafIters (Jtop, ()) sp1 jVal) mI := by
   subst hpBV hStrDef hCapDef hsp1Def
   have hPpMax : P.p ≤ l0VsolvMaxP := hL0Val.2.2.1
-  let stride := bwenAlign8 P.p
-  have hpLeStr : P.p ≤ stride := by dsimp only [stride]; unfold bwenAlign8; omega
+  let stride := bwenAlign8 P.p; have hpLeStr : P.p ≤ stride := le_bwenAlign8 P.p
   have hmIExp := (dfsFullMem_iff_expMem stI hPtI sbI mI).mp hmIFull
   have hmICert := (dfsFullMem_iff_certSplit stI hPtI sbI mI).mp hmIFull
   clear hmIFull
   unfold DfsExpMem at hmIExp
-  unfold dfsDualSub
+  dsimp only [dfsDualSub]
   fsteps_straight
   c0_hstep
   have hJdual : ∀ pruned stA sbA mA,
@@ -1125,7 +1093,7 @@ private theorem dfs_dual_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       ⟨ps, pb, P, lam0, lam0Ws, sbI.thetaCandWs, sbI.curAssignBs, stI.cert, _,
         fperm% hmICert, hVal, hL0Val, hlamLen,
         by rw [hWfI.2.2.2.2.2.1]; exact hpLeStr,
-        by rw [hWfI.2.2.2.2.2.1]; unfold l0VsolvMaxP at hPpMax; unfold bwenAlign8; omega,
+        by rw [hWfI.2.2.2.2.2.1]; exact bwenAlign8_lt_2_58 hPpMax,
         hWfI.2.2.1, hlamVal, fun okD certD mD1 hmD1 hokD => ?_⟩)
   let stD : BwenL0VsolvStateStruct := { stI with cert := certD }
   have hmD1Full : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
@@ -1199,7 +1167,7 @@ private theorem dfs_dual_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               ⟨ps, pb, P, lam0, lam0Ws, sbI.thetaCandWs, sbI.curAssignBs,
                 stD.cert, _, fperm% hmD1Cert, hVal, hL0Val, hlamLen,
                 by rw [hWfI.2.2.2.2.2.1]; exact hpLeStr,
-                by rw [hWfI.2.2.2.2.2.1]; unfold l0VsolvMaxP at hPpMax; unfold bwenAlign8; omega,
+                by rw [hWfI.2.2.2.2.2.1]; exact bwenAlign8_lt_2_58 hPpMax,
                 hWfI.2.2.1, hlamVal,
                 fun _ curBsS certS mS hcurSL hmS hScrSound => ?_⟩)
           let stS : BwenL0VsolvStateStruct := { stD with cert := certS }
@@ -1353,7 +1321,7 @@ private theorem dfs_inc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   have hmPCert := (dfsFullMem_iff_certSplit stN hPtN sbP mP).mp hmPFull
   clear hmPFull
   unfold DfsExpMem at hmPExp
-  unfold dfsIncSub
+  dsimp only [dfsIncSub]
   fsteps_straight
   c0_hstep
   have hJinc : ∀ jVal stI sbI mI,
@@ -1419,20 +1387,16 @@ private theorem dfs_inc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   · have hLtBest : f64ValRat certC.P_hi < f64ValRat stC.bestPHi :=
       (fcmpLeaf_eq_rat_lt hCandPHiF hBestF).mp hLtBestBv
     let stU : BwenL0VsolvStateStruct := { stC with bestPHi := certC.P_hi }
-    have hbBL : sbC2.betaBestWs.length = ps.p.toNat := by have := hWfC2.1; omega
-    have hbCL : sbC2.betaCandWs.length = ps.p.toNat := by have := hWfC2.2.1; omega
     fsteps_straight
     refine wp_ld_f64_eq stPtr (stWords st0 stC) 1 certC.P_hi (fperm% hmC2Exp) rfl
-      (stWords_lt _ _ 1 (by decide)) rfl ?_
-    fsteps_straight
+      (stWords_lt _ _ 1 (by decide)) rfl ?_; fsteps_straight
     refine wp_st_f64_eq stPtr (stWords st0 stC) (stWords st0 stU) 16 (fperm% hmC2Exp) rfl
-      (stWords_lt _ _ 16 (by decide)) rfl fun mU0 hmU0 => ?_
-    fsteps_straight
+      (stWords_lt _ _ 16 (by decide)) rfl fun mU0 hmU0 => ?_; fsteps_straight
     refine wp_loop_inv (ts := [i64])
       (fun (jU, ()) mU =>
         jU.toNat ≤ P.p ∧
         ∃ bBW : List (BitVec 64),
-          bBW.length = ps.p.toNat ∧
+          bBW.length = P.p ∧
           (∀ q : Fin P.p, q.val < jU.toNat →
             bBW.getD q.val 0#64 = sbC2.betaCandWs.getD q.val 0#64) ∧
           (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
@@ -1441,55 +1405,49 @@ private theorem dfs_inc_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (fun Ju hJu => ?_) (fun Ju (jU, ()) mU hinvU ihU => ?_)
     · fsteps_straight
       exact hJu (0#64, ()) mU0
-        ⟨Nat.zero_le _, sbC2.betaBestWs, hbBL, fun _ h => by simp at h,
+        ⟨Nat.zero_le _, sbC2.betaBestWs, hWfC2.1, fun _ h => by simp at h,
           (dfsFullMem_iff_expMem stU hPtN sbC2 mU0).mpr (by unfold DfsExpMem; exact fperm% hmU0)⟩
     · rcases hinvU with ⟨hjLeU, bBW, hbBWL, hbEqU, hmUP⟩
       have hmU := (dfsFullMem_iff_expMem stU hPtN { sbC2 with betaBestWs := bBW } mU).mp hmUP
       clear hmUP; unfold DfsExpMem at hmU
-      refine wp_blocks_get_here ?_
+      apply wp_blocks_get_here
       fsteps_straight
       fguard => hjLtBv hjGeBv
-      · have hjLt : jU.toNat < P.p := by omega
-        have hj1 := bv64_add1_toNat jU (by unfold l0VsolvMaxP at hPpMax; omega)
+      · have hjLt : jU.toNat < P.p := hPp ▸ hjLtBv
+        have hj1 : (jU + 1).toNat = jU.toNat + 1 := bv64_add1_of_lt hjLt hPpMax (by decide)
+        have hbCLt := list_lt _ hWfC2.2.1 hjLt; have hbBLt := list_lt _ hbBWL hjLt
         fsteps_straight
         refine wp_ld_i64_eq stPtr (stWords st0 stU) 9 st0.pBetaBest (fperm% hmU) rfl
-          (stWords_lt _ _ 9 (by decide)) rfl ?_
-        fsteps_straight
+          (stWords_lt _ _ 9 (by decide)) rfl ?_; fsteps_straight
         refine wp_ld_i64_eq stPtr (stWords st0 stU) 10 st0.pBetaCand (fperm% hmU) rfl
-          (stWords_lt _ _ 10 (by decide)) rfl ?_
-        fsteps_straight
+          (stWords_lt _ _ 10 (by decide)) rfl ?_; fsteps_straight
         refine wp_ld_f64 st0.pBetaCand sbC2.betaCandWs jU.toNat (fperm% hmU)
-          (bv64_addr_idx _ _) (by omega) ?_
-        fsteps_straight
+          (bv64_addr_idx _ _) hbCLt ?_; fsteps_straight
         refine wp_st_f64 st0.pBetaBest bBW jU.toNat (fperm% hmU)
-          (bv64_addr_idx _ _) (by omega) fun mU' hmU' => ?_
-        fsteps_straight
-        refine ihU (jU + 1, ()) mU' (by dsimp only; rw [hj1]; omega) ?_
-        let v := sbC2.betaCandWs[jU.toNat]'(by omega)
-        refine ⟨by rw [hj1]; omega, bBW.set jU.toNat v, by simp [hbBWL], fun q hq => ?_,
-          (dfsFullMem_iff_expMem stU hPtN _ mU').mpr
+          (bv64_addr_idx _ _) hbBLt fun mU' hmU' => ?_; fsteps_straight
+        refine ihU (jU + 1, ()) mU' (by dsimp only; rw [hj1]; exact nat_sub_succ_lt hjLt) ?_
+        let v := sbC2.betaCandWs[jU.toNat]'hbCLt
+        refine ⟨by rw [hj1]; exact Nat.succ_le_of_lt hjLt, bBW.set jU.toNat v, by simp [hbBWL],
+          fun q hq => ?_, (dfsFullMem_iff_expMem stU hPtN _ mU').mpr
             (by unfold DfsExpMem; dsimp only [Arg.val] at hmU'; exact fperm% hmU')⟩
         rw [hj1] at hq
         by_cases hqj : q.val = jU.toNat
-        · have hvE : v = sbC2.betaCandWs.getD q.val 0#64 :=
-            getElem_eq_getD sbC2.betaCandWs 0#64 (by omega) hqj.symm
-          rw [← hvE]
-          simp [List.getD_eq_getElem?_getD, hqj, show jU.toNat < bBW.length by omega]
-        · have hne : jU.toNat ≠ q.val := by omega
-          simp only [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
-          exact hbEqU q (by omega)
-      · fsteps_straight
+        · rw [hqj, getD_set_self' _ _ _ _ hbBLt]
+          exact getElem_eq_getD sbC2.betaCandWs 0#64 hbCLt rfl
+        · rw [getD_set_ne' _ _ _ _ _ hqj]; exact hbEqU q (nat_lt_of_lt_succ_ne hq hqj)
+      · have hjEqU : jU.toNat = P.p := Nat.le_antisymm hjLeU (hPp ▸ hjGeBv)
+        fsteps_straight
         have hEqAll : ∀ q : Fin P.p, bBW.getD q.val 0#64 = sbC2.betaCandWs.getD q.val 0#64 :=
-          fun q => hbEqU q (by omega)
+          fun q => hbEqU q (hjEqU.symm ▸ q.isLt)
         have hFunEq :
             (fun q : Fin P.p => f64ValRat (bBW.getD q.val 0#64)) =
-            (fun q : Fin P.p => f64ValRat (sbC2.betaCandWs.getD q.val 0#64)) := by
-          funext q; rw [hEqAll q]
+            (fun q : Fin P.p => f64ValRat (sbC2.betaCandWs.getD q.val 0#64)) :=
+          funext fun q => by rw [hEqAll q]
         have hInvUp := unifiedL0_stack_incumbent_update hStkInv hCandBox hCandObj
           (Rat.le_of_lt hLtBest)
         rw [← hFunEq] at hInvUp
         exact hJinc2 jU stU { sbC2 with betaBestWs := bBW } mU
-          ⟨⟨by dsimp; omega, hWfC2.2.1, hWfC2.2.2.1, hWfC2.2.2.2.1, hWfC2.2.2.2.2.1,
+          ⟨⟨hbBWL, hWfC2.2.1, hWfC2.2.2.1, hWfC2.2.2.2.1, hWfC2.2.2.2.2.1,
             hWfC2.2.2.2.2.2.1, hWfC2.2.2.2.2.2.2⟩,
            rfl, hPtN, hCurP, hStkP, hCandPHiF,
            fun q => by rw [hEqAll q]; exact hCandBetaF q, hInvUp,
@@ -1546,21 +1504,17 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     wp Γ Q X (dfsLoopSub probPtr lam0Ptr stPtr tol maxNodes flags
       pBV strideBV stackCap leafIters jInit) m1 := by
   subst hpBV hStrDef hCapDef
-  have hPp : ps.p.toNat = P.p := hVal.2.1
-  have hPpMax : P.p ≤ l0VsolvMaxP := hL0Val.2.2.1
-  let stride := bwenAlign8 P.p
-  have hpLeStr : P.p ≤ stride := by dsimp only [stride]; unfold bwenAlign8; omega
+  have hPp : ps.p.toNat = P.p := hVal.2.1; have hPpMax : P.p ≤ l0VsolvMaxP := hL0Val.2.2.1
+  let stride := bwenAlign8 P.p; have hpLeStr : P.p ≤ stride := le_bwenAlign8 P.p
   let strideBV : BitVec 64 := (ps.p + 7#64) &&& ~~~7#64
-  have hStrBv : strideBV.toNat = stride := by
-    dsimp only [strideBV, stride]
-    rw [bwenAlign8_bv_eq ps.p (by unfold l0VsolvMaxP at hPpMax; omega), hPp]
+  have hStrBv : strideBV.toNat = stride := stride_bv_toNat hPp hPpMax
   let st1a : BwenL0VsolvStateStruct := { st1 with bestPHi := st1.cert.P_hi }
   let st1b : BwenL0VsolvStateStruct := { st1a with minDLo := ivPInfBits }
   let st1c : BwenL0VsolvStateStruct := { st1b with maxGapHi := 0#64 }
   let st2 : BwenL0VsolvStateStruct := { st1c with nodesExplored := 0#64 }
   have hm1Exp := (dfsFullMem_iff_expMem st1 hPt1 sb1 m1).mp hm1Full
   clear hm1Full; unfold DfsExpMem at hm1Exp
-  unfold dfsLoopSub
+  dsimp only [dfsLoopSub]
   fsteps_straight
   refine wp_ld_f64_eq stPtr (stWords st0 st1) 1 st1.cert.P_hi (fperm% hm1Exp) rfl
     (stWords_lt _ _ 1 (by decide)) rfl ?_
@@ -1635,14 +1589,12 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             (by unfold DfsExpMem; exact fperm% hmFail))
           (fun h => nomatch h) ?_
         rintro ⟨_, hBud, _⟩
-        have hspPos : 0 < sp.toNat := by
-          by_cases h0 : sp.toNat = 0
-          · exact absurd (BitVec.eq_of_toNat_eq h0) hspNe0
-          · omega
+        have hspPos : 0 < sp.toNat :=
+          Nat.pos_of_ne_zero fun h0 => hspNe0 (BitVec.eq_of_toNat_eq h0)
         have hGe : maxNodes.toNat ≤ stL.nodesExplored.toNat := hExitCond.resolve_left hspNe0
         have hLt := bnb_nodes_lt_budget_of_open hPotL
           (decodeStack_ne_nil_of_pos sbL.stackBs hspPos) hBud
-        omega
+        exact absurd hLt (Nat.not_lt.mpr hGe)
     clear hJ
     fsteps_straight
     fguard => hspPosBv hspLe0
@@ -1653,19 +1605,15 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       fguard => hNodesLt hNodesGe
       · have hspPos : 0 < sp.toNat := by simpa using hspPosBv
         let sp1 : BitVec 64 := sp - 1#64
-        have hsp1ToNat : sp1.toNat = sp.toNat - 1 := by dsimp only [sp1]; bv_omega
-        have hsp1Lt : sp1.toNat < P.p + 2 := by omega
+        have hsp1ToNat : sp1.toNat = sp.toNat - 1 := bv64_sub1_toNat hspPos
+        have hsp1LtSp : sp1.toNat < sp.toNat := hsp1ToNat ▸ Nat.sub_lt hspPos (by decide)
+        have hsp1Lt : sp1.toNat < P.p + 2 := Nat.lt_of_lt_of_le hsp1LtSp hspLe
+        have hspEq : sp.toNat = sp1.toNat + 1 :=
+          (hsp1ToNat ▸ Nat.sub_add_cancel hspPos).symm
         have hStkSplit := array_i8_slot_split (base := st0.pStackBuf)
-          hWfL.2.2.2.2.2.2 hsp1Lt rfl hPpMax rfl hStrBv
+          hWfL.2.2.2.2.2.2 hsp1Lt rfl hStrBv
         let slotBs := (sbL.stackBs.drop (sp1.toNat * stride)).take stride
-        have hslotLen : slotBs.length = stride := by
-          dsimp only [slotBs, stride]
-          simp only [List.length_take, List.length_drop, hWfL.2.2.2.2.2.2]
-          have h1 : (sp1.toNat + 1) * bwenAlign8 P.p ≤ (P.p + 2) * bwenAlign8 P.p :=
-            Nat.mul_le_mul_right (bwenAlign8 P.p) hsp1Lt
-          have h2 : sp1.toNat * bwenAlign8 P.p + bwenAlign8 P.p =
-              (sp1.toNat + 1) * bwenAlign8 P.p := (Nat.succ_mul _ _).symm
-          omega
+        have hslotLen : slotBs.length = stride := slot_take_len hWfL.2.2.2.2.2.2 hsp1Lt
         have hcurLen : sbL.curAssignBs.length = stride := hWfL.2.2.2.2.2.1
         have hmDSlot :
             (array64 probPtr (probWords ps) ⋆ array64 stPtr (stWords st0 stL) ⋆
@@ -1710,43 +1658,37 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           exact hJc (0#64, ()) mD
             ⟨Nat.zero_le _, sbL.curAssignBs, hcurLen, fun _ h => by simp at h, hmDSlot⟩
         · rcases hinvC with ⟨hjLeC, curBs, hcurLC, hcurEq, hmC⟩
-          refine wp_blocks_get_here ?_
+          apply wp_blocks_get_here
           fsteps_straight
           fguard => hjLtBv hjGeBv
-          · have hjLt : j.toNat < P.p := by omega
-            have hj1 := bv64_add1_toNat j (by unfold l0VsolvMaxP at hPpMax; omega)
+          · have hjLt : j.toNat < P.p := hPp ▸ hjLtBv
+            have hj1 : (j + 1).toNat = j.toNat + 1 := bv64_add1_of_lt hjLt hPpMax (by decide)
+            have hjStr : j.toNat < stride := Nat.lt_of_lt_of_le hjLt hpLeStr
+            have hslotLt := list_lt _ hslotLen hjStr; have hcurLt := list_lt _ hcurLC hjStr
             fsteps_straight
             refine wp_ld_i64_eq stPtr (stWords st0 stL) 14 st0.pCurAssign (fperm% hmC) rfl
-              (stWords_lt _ _ 14 (by decide)) rfl ?_
-            fsteps_straight
+              (stWords_lt _ _ 14 (by decide)) rfl ?_; fsteps_straight
             refine wp_ld_i8 (st0.pStackBuf + sp1 * strideBV) slotBs j.toNat (fperm% hmC)
-              (bv64_addr_i8 _ _) (by omega) ?_
-            fsteps_straight
+              (bv64_addr_i8 _ _) hslotLt ?_; fsteps_straight
             refine wp_st_i8 st0.pCurAssign curBs j.toNat (fperm% hmC)
-              (bv64_addr_i8 _ _) (by omega) fun mC' hmC' => ?_
-            fsteps_straight
-            refine ihC (j + 1, ()) mC' (by dsimp only; rw [hj1]; omega) ?_
-            refine ⟨by rw [hj1]; omega, curBs.set j.toNat (slotBs[j.toNat]'(by omega)),
-              by simp [hcurLC], fun q hq => ?_,
+              (bv64_addr_i8 _ _) hcurLt fun mC' hmC' => ?_; fsteps_straight
+            refine ihC (j + 1, ()) mC' (by dsimp only; rw [hj1]; exact nat_sub_succ_lt hjLt) ?_
+            refine ⟨by rw [hj1]; exact Nat.succ_le_of_lt hjLt,
+              curBs.set j.toNat (slotBs[j.toNat]'hslotLt), by simp [hcurLC], fun q hq => ?_,
               by dsimp only [Arg.val] at hmC'; exact fperm% hmC'⟩
             rw [hj1] at hq
             by_cases hqj : q.val = j.toNat
-            · have h1 : (curBs.set j.toNat (slotBs[j.toNat]'(by omega))).getD q.val 0#8 =
-                  slotBs[j.toNat]'(by omega) := by
-                simp [List.getD_eq_getElem?_getD, hqj, show j.toNat < curBs.length by omega]
-              rw [h1, hqj, getElem_eq_getD slotBs 0#8 (by omega) rfl]
+            · rw [hqj, getD_set_self' _ _ _ _ hcurLt, getElem_eq_getD slotBs 0#8 hslotLt rfl]
               dsimp only [slotBs]
               simp only [List.getD_eq_getElem?_getD, List.getElem?_take,
-                List.getElem?_drop, show j.toNat < stride by omega, ↓reduceIte]
-            · have hne : j.toNat ≠ q.val := by omega
-              simp only [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
-              exact hcurEq q (by omega)
-          · have hCurEqSlot : decodeAssign P.p curBs =
+                List.getElem?_drop, hjStr, ↓reduceIte]
+            · rw [getD_set_ne' _ _ _ _ _ hqj]; exact hcurEq q (nat_lt_of_lt_succ_ne hq hqj)
+          · have hjEqC : j.toNat = P.p := Nat.le_antisymm hjLeC (hPp ▸ hjGeBv)
+            have hCurEqSlot : decodeAssign P.p curBs =
                 decodeStackSlot P.p stride sbL.stackBs sp1.toNat := by
-              funext q; unfold decodeAssign decodeStackSlot; rw [hcurEq q (by omega)]
+              funext q; unfold decodeAssign decodeStackSlot; rw [hcurEq q (hjEqC.symm ▸ q.isLt)]
             have hStkCons : decodeStack P.p stride sbL.stackBs sp.toNat =
                 decodeAssign P.p curBs :: decodeStack P.p stride sbL.stackBs sp1.toNat := by
-              have hspEq : sp.toNat = sp1.toNat + 1 := by omega
               rw [hspEq, hCurEqSlot]; rfl
             rw [hStkCons] at hStkInv
             let sbC : L0VsolvBufs := { sbL with curAssignBs := curBs }
@@ -1761,30 +1703,21 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             clear hmC; unfold DfsExpMem at hmCRejoin
             let stN : BwenL0VsolvStateStruct :=
               { stL with nodesExplored := stL.nodesExplored + 1#64 }
-            have hNodesN : stN.nodesExplored.toNat = stL.nodesExplored.toNat + 1 := by
-              dsimp only [stN]
-              have hlt64 : stL.nodesExplored.toNat + 1 < 2 ^ 64 := by
-                have := maxNodes.isLt; omega
-              exact bv64_add1_toNat stL.nodesExplored hlt64
+            have hNodesN : stN.nodesExplored.toNat = stL.nodesExplored.toNat + 1 :=
+              bv64_add1_of_lt hNodesLt (Nat.le_refl _) maxNodes.isLt
             fsteps_straight
             refine wp_ld_i64_eq stPtr (stWords st0 stL) 19 stL.nodesExplored (fperm% hmCRejoin)
-              rfl (stWords_lt _ _ 19 (by decide)) rfl ?_
-            fsteps_straight
+              rfl (stWords_lt _ _ 19 (by decide)) rfl ?_; fsteps_straight
             refine wp_st_i64_eq stPtr (stWords st0 stL) (stWords st0 stN) 19 (fperm% hmCRejoin)
-              rfl (stWords_lt _ _ 19 (by decide)) rfl fun mN hmN => ?_
-            fsteps_straight
+              rfl (stWords_lt _ _ 19 (by decide)) rfl fun mN hmN => ?_; fsteps_straight
             refine wp_ld_i64_eq stPtr (stWords st0 stN) 14 st0.pCurAssign (fperm% hmN) rfl
-              (stWords_lt _ _ 14 (by decide)) rfl ?_
-            fsteps_straight
+              (stWords_lt _ _ 14 (by decide)) rfl ?_; fsteps_straight
             refine wp_ld_i64_eq stPtr (stWords st0 stN) 10 st0.pBetaCand (fperm% hmN) rfl
-              (stWords_lt _ _ 10 (by decide)) rfl ?_
-            fsteps_straight
+              (stWords_lt _ _ 10 (by decide)) rfl ?_; fsteps_straight
             refine wp_ld_i64_eq stPtr (stWords st0 stN) 11 st0.pThetaCand (fperm% hmN) rfl
-              (stWords_lt _ _ 11 (by decide)) rfl ?_
-            fsteps_straight
+              (stWords_lt _ _ 11 (by decide)) rfl ?_; fsteps_straight
             refine wp_ld_i64_eq stPtr (stWords st0 stN) 12 st0.pRCand (fperm% hmN) rfl
-              (stWords_lt _ _ 12 (by decide)) rfl ?_
-            fsteps_straight
+              (stWords_lt _ _ 12 (by decide)) rfl ?_; fsteps_straight
             have hmNState := (dfsFullMem_iff_stateSplit stN hPtL sbC mN).mp
               ((dfsFullMem_iff_expMem stN hPtL sbC mN).mpr (by unfold DfsExpMem; exact fperm% hmN))
             refine head_wp_call
@@ -1795,8 +1728,7 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 ⟨ps, pb, P, lam0, lam0Ws, sbC.betaCandWs, sbC.thetaCandWs,
                   sbC.rCandWs, sbC.curAssignBs, _, fperm% hmNState,
                   hVal, hL0Val, hlamLen, by rw [hcurLC]; exact hpLeStr,
-                  by rw [hcurLC]; dsimp only [stride]; unfold l0VsolvMaxP at hPpMax
-                     unfold bwenAlign8; omega,
+                  by rw [hcurLC]; exact bwenAlign8_lt_2_58 hPpMax,
                   hWfC.2.1, hWfC.2.2.1, hWfC.2.2.2.1,
                   fun bC1 tC1 rC1 mP hbC1L htC1L hrC1L hmP => ?_⟩)
             let sbP : L0VsolvBufs :=
@@ -1808,17 +1740,15 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 L0VsolvStateMem stPtr stN sbP ⋆ R) mP :=
               (dfsFullMem_iff_stateSplit stN hPtL sbP mP).mpr (fperm% hmP)
             have hCurVC : AssignBytesValid P.p curBs := fun q => by
-              rw [hcurEq q (by omega)]
-              exact hStkVL sp1.toNat (by omega) q
+              rw [hcurEq q (hjEqC.symm ▸ q.isLt)]; exact hStkVL sp1.toNat hsp1LtSp q
             have hPotN : stN.nodesExplored.toNat - 1 +
                 stackPotential (decodeStackSlot P.p stride sbL.stackBs sp1.toNat ::
                   decodeStack P.p stride sbL.stackBs sp1.toNat) ≤ 2 ^ (P.p + 1) - 1 := by
-              have hspEq : sp.toNat = sp1.toNat + 1 := by omega
               have hDecEq : decodeStack P.p stride sbL.stackBs sp.toNat =
                   decodeStackSlot P.p stride sbL.stackBs sp1.toNat ::
                     decodeStack P.p stride sbL.stackBs sp1.toNat := by
                 rw [hspEq]; rfl
-              rw [hNodesN, ← hDecEq]; omega
+              rw [hNodesN, Nat.add_sub_cancel, ← hDecEq]; exact hPotL
             have hScrC : ∀ k : Fin P.p, decodeAssign P.p curBs k = .undec →
                 decodeStackSlot P.p stride sbL.stackBs sp1.toNat k = .undec :=
               fun k hk => by rw [← hCurEqSlot]; exact hk
@@ -1829,14 +1759,14 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               have hNodNat : stN'.nodesExplored.toNat = stL.nodesExplored.toNat + 1 := by
                 rw [hNodN', hNodesN]
               exact ihD (maxNodes.toNat - stN'.nodesExplored.toNat)
-                (jN, spN, ()) mN' (by omega)
-                ⟨hspN, stN', sbN', hWfN', by omega, rfl,
+                (jN, spN, ()) mN' (by rw [← hkEq, hNodNat]; exact nat_sub_succ_lt hNodesLt)
+                ⟨hspN, stN', sbN', hWfN', hNodNat ▸ Nat.succ_le_of_lt hNodesLt, rfl,
                   hPtN', hStkVN', hDepN', hPotN', hBestN', hBetaN', hInvN', hmN'⟩
             exact dfs_inc_wp (X := X) (flags := flags) (stN := stN)
               (maxNodes := maxNodes) (jVal := j) hSubHi hPrimalL0 hDualL0
               hScreenL0 hLeafCert hVal hL0Val hlamLen hlamVal htolF htolNN rfl
               rfl rfl rfl hspPos hspLe hWfP hPtL rfl rfl
-              hCurVC hStkVL hDepthL (by omega) hPotN hScrC hBestF hBetaBestF
+              hCurVC hStkVL hDepthL (hNodesN ▸ Nat.succ_pos _) hPotN hScrC hBestF hBetaBestF
               hStkInv hmPFull
               (fun stE sbE mE hWfE hPtE hmE hNoComp =>
                 hQ false stE sbE mE hWfE hPtE hmE (fun h => nomatch h)
@@ -1844,8 +1774,7 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               hLoopBack
       · fsteps_straight; exact hJexit (Or.inr hNodesGe)
     · fsteps_straight
-      have h0 : (0#64 : BitVec 64).toNat = 0 := rfl
-      exact hJexit (Or.inl (BitVec.eq_of_toNat_eq (by omega)))
+      exact hJexit (Or.inl (BitVec.eq_of_toNat_eq (Nat.eq_zero_of_le_zero hspLe0)))
   · fsteps_straight
     exact hJt maxNodes.toNat (jInit, 1#64, ()) m1d
       ⟨by simp, st2, sb1, hWf1, Nat.zero_le _, by simp [st2], hPt1, hStkV1, hDepth1,
@@ -1867,11 +1796,9 @@ public theorem bwen_l0_vsolv_dfs_core_wp (Γ : Env)
   rintro ⟨probPtr, lam0Ptr, stPtr, tol, maxNodes, flags, ⟨⟩⟩ mem Q X
     ⟨ps, pb, P, lam0, lam0Ws, st0, sb0, R, hm, hVal, hL0Val, hWf0, hlamLen, hlamVal,
       htolF, htolNN, hQ⟩
-  unfold Func.wp bwen_l0_vsolv_dfs_core_body
-  have hPp : ps.p.toNat = P.p := hVal.2.1
-  have hPpMax : P.p ≤ l0VsolvMaxP := hL0Val.2.2.1
-  let stride := bwenAlign8 P.p
-  have hpLeStr : P.p ≤ stride := by dsimp only [stride]; unfold bwenAlign8; omega
+  dsimp only [Func.wp, bwen_l0_vsolv_dfs_core_body]
+  have hPp : ps.p.toNat = P.p := hVal.2.1; have hPpMax : P.p ≤ l0VsolvMaxP := hL0Val.2.2.1
+  let stride := bwenAlign8 P.p; have hpLeStr : P.p ≤ stride := le_bwenAlign8 P.p
   have hm0 := (dfsFullMem_iff_expMem st0 (dfsPtEq_refl st0) sb0 mem).mp hm
   clear hm; unfold DfsExpMem at hm0
   fsteps_straight
@@ -1907,8 +1834,8 @@ public theorem bwen_l0_vsolv_dfs_core_wp (Γ : Env)
       have hng : (4294967296#64 : BitVec 64).ult li1 = false := by
         cases h : (4294967296#64 : BitVec 64).ult li1
         · rfl
-        · exfalso; have : 4294967296 < li1.toNat := by simpa [BitVec.ult] using h
-          omega
+        · have hlt' : 4294967296 < li1.toNat := by simpa [BitVec.ult] using h
+          exact absurd hlt' (Nat.not_lt.mpr hle)
       have h := dfs_leaf_iters_eq flags
       dsimp only at h; rw [← hLi1Eq, hng] at h; simpa using h
   · rintro Jli ⟨leafIters, ⟨⟩⟩ hLeafItersEq
@@ -1931,35 +1858,31 @@ public theorem bwen_l0_vsolv_dfs_core_wp (Γ : Env)
       have hm1 := (dfsFullMem_iff_expMem st0 (dfsPtEq_refl st0) sb1 m1).mp hm1P
       have hm1Cert := (dfsFullMem_iff_certSplit st0 (dfsPtEq_refl st0) sb1 m1).mp hm1P
       clear hm1P; unfold DfsExpMem at hm1
-      have hbLen1 : sb1.betaBestWs.length = ps.p.toNat := by have := hWf1.1; omega
-      have hstkGeP : ps.p.toNat ≤ sb1.stackBs.length := by
-        have := hWf1.2.2.2.2.2.2; have := P.hp.1
-        have h2 : 0 < bwenAlign8 P.p := by unfold bwenAlign8; omega
-        have h3 : P.p + 2 ≤ (P.p + 2) * bwenAlign8 P.p := Nat.le_mul_of_pos_right _ h2
-        omega
-      refine wp_blocks_get_here ?_
+      have hstkGeP : P.p ≤ sb1.stackBs.length := by
+        rw [hWf1.2.2.2.2.2.2]
+        exact Nat.le_trans (Nat.le_add_right P.p 2)
+          (Nat.le_mul_of_pos_right _ (Nat.lt_of_lt_of_le P.hp.1 hpLeStr))
+      apply wp_blocks_get_here
       fsteps_straight
       fguard => hjLtBv hjGeBv
-      · have hjLt : j.toNat < P.p := by omega
-        have hj1 := bv64_add1_toNat j (by unfold l0VsolvMaxP at hPpMax; omega)
+      · have hjLt : j.toNat < P.p := hPp ▸ hjLtBv
+        have hj1 : (j + 1).toNat = j.toNat + 1 := bv64_add1_of_lt hjLt hPpMax (by decide)
+        have hbLt1 := list_lt _ hWf1.1 hjLt
+        have hstkLt1 := Nat.lt_of_lt_of_le hjLt hstkGeP
         fsteps_straight
         refine wp_ld_i64_eq stPtr (stWords st0 st0) 9 st0.pBetaBest (fperm% hm1) rfl
-          (stWords_lt _ _ 9 (by decide)) rfl ?_
-        fsteps_straight
+          (stWords_lt _ _ 9 (by decide)) rfl ?_; fsteps_straight
         refine wp_st_f64 st0.pBetaBest sb1.betaBestWs j.toNat (fperm% hm1)
-          (bv64_addr_idx _ _) (by omega) fun m1a hm1a => ?_
-        fsteps_straight
+          (bv64_addr_idx _ _) hbLt1 fun m1a hm1a => ?_; fsteps_straight
         refine wp_ld_i64_eq stPtr (stWords st0 st0) 15 st0.pStackBuf (fperm% hm1a) rfl
-          (stWords_lt _ _ 15 (by decide)) rfl ?_
-        fsteps_straight
+          (stWords_lt _ _ 15 (by decide)) rfl ?_; fsteps_straight
         refine wp_st_i8 st0.pStackBuf sb1.stackBs j.toNat (fperm% hm1a)
-          (bv64_addr_i8 _ _) (by omega) fun m1b hm1b => ?_
-        fsteps_straight
-        refine ih1 (j + 1, ()) m1b (by dsimp only; rw [hj1]; omega) ?_
+          (bv64_addr_i8 _ _) hstkLt1 fun m1b hm1b => ?_; fsteps_straight
+        refine ih1 (j + 1, ()) m1b (by dsimp only; rw [hj1]; exact nat_sub_succ_lt hjLt) ?_
         let sb1' : L0VsolvBufs :=
           { sb1 with betaBestWs := sb1.betaBestWs.set j.toNat 0#64,
                      stackBs := sb1.stackBs.set j.toNat 0#8 }
-        refine ⟨by rw [hj1]; omega, sb1',
+        refine ⟨by rw [hj1]; exact Nat.succ_le_of_lt hjLt, sb1',
           ⟨by simp [sb1', hWf1.1], hWf1.2.1, hWf1.2.2.1, hWf1.2.2.2.1, hWf1.2.2.2.2.1,
             hWf1.2.2.2.2.2.1, by simp [sb1', hWf1.2.2.2.2.2.2]⟩,
           fun k hk => ?_, fun k hk => ?_,
@@ -1967,22 +1890,17 @@ public theorem bwen_l0_vsolv_dfs_core_wp (Γ : Env)
             (by unfold DfsExpMem; dsimp only [sb1']; exact fperm% hm1b)⟩
         · rw [hj1] at hk; dsimp only [sb1']
           by_cases hkj : k.val = j.toNat
-          · rw [hkj]
-            simp [List.getD_eq_getElem?_getD, show j.toNat < sb1.betaBestWs.length by omega]
-          · have hne : j.toNat ≠ k.val := by omega
-            simp only [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
-            exact hZeroB1 k (by omega)
+          · rw [hkj, getD_set_self' _ _ _ _ hbLt1]
+          · rw [getD_set_ne' _ _ _ _ _ hkj]; exact hZeroB1 k (nat_lt_of_lt_succ_ne hk hkj)
         · rw [hj1] at hk; dsimp only [sb1']
           by_cases hkj : k.val = j.toNat
-          · rw [hkj]
-            simp [List.getD_eq_getElem?_getD, show j.toNat < sb1.stackBs.length by omega]
-          · have hne : j.toNat ≠ k.val := by omega
-            simp only [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
-            exact hZero1 k (by omega)
-      · have hZeroBAll : ∀ k : Fin P.p, sb1.betaBestWs.getD k.val 0#64 = 0#64 :=
-          fun k => hZeroB1 k (by omega)
+          · rw [hkj, getD_set_self' _ _ _ _ hstkLt1]
+          · rw [getD_set_ne' _ _ _ _ _ hkj]; exact hZero1 k (nat_lt_of_lt_succ_ne hk hkj)
+      · have hjEq : j.toNat = P.p := Nat.le_antisymm hjLe (hPp ▸ hjGeBv)
+        have hZeroBAll : ∀ k : Fin P.p, sb1.betaBestWs.getD k.val 0#64 = 0#64 :=
+          fun k => hZeroB1 k (hjEq.symm ▸ k.isLt)
         have hRootAll : ∀ k : Fin P.p, sb1.stackBs.getD k.val 0#8 = 0#8 :=
-          fun k => hZero1 k (by omega)
+          fun k => hZero1 k (hjEq.symm ▸ k.isLt)
         fsteps_straight
         refine wp_ld_i64_eq stPtr (stWords st0 st0) 9 st0.pBetaBest (fperm% hm1) rfl
           (stWords_lt _ _ 9 (by decide)) rfl ?_
@@ -2052,7 +1970,7 @@ public theorem bwen_l0_vsolv_dfs_core_wp (Γ : Env)
           stackDepthInv_init _ (decodeStackSlot_root sb1.stackBs hRootAll)
         have hPot1 : stackPotential (decodeStack P.p stride sb1.stackBs 1) ≤
             2 ^ (P.p + 1) - 1 := by
-          rw [decodeStack_root sb1.stackBs hRootAll, stackPotential_root]; omega
+          rw [decodeStack_root sb1.stackBs hRootAll, stackPotential_root]; exact Nat.le_refl _
         fsteps_straight
         exact dfs_loop_wp (X := X) (flags := flags) (jInit := j) (st1 := st1)
           hSubHi hPrimalL0 hDualL0 hScreenL0 hPropose
