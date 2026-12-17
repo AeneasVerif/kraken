@@ -30,6 +30,9 @@
     "Crypto/X509/X509": [
       "LeanQbe/T/Examples/BoringSsl/Src/Crypto/X509/X509.lean"
     ],
+    "Crypto/X509/WebPki": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Crypto/X509/WebPki.lean"
+    ],
     "Crypto/Fipsmodule/Ecdsa": [
       "LeanQbe/T/Examples/BoringSsl/Src/Crypto/Fipsmodule/Ecdsa/Ecdsa.lean"
     ],
@@ -71,6 +74,18 @@
     ],
     "Ssl/Tls13Server": [
       "LeanQbe/T/Examples/BoringSsl/Src/Ssl/Tls13Server.lean"
+    ],
+    "Ssl/TlsRecordM7b": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Ssl/TlsRecordM7b.lean"
+    ],
+    "Ssl/BioSsl": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Ssl/BioSsl.lean"
+    ],
+    "Ssl/SslLib": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Ssl/SslLib.lean"
+    ],
+    "Ssl/Tls13PskMtls": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Ssl/Tls13PskMtls.lean"
     ]
   },
   "legacy_globs": [],
@@ -88,6 +103,7 @@
     "Crypto/Bio/BioMem",
     "Crypto/Curve25519/Curve25519",
     "Crypto/X509/X509",
+    "Crypto/X509/WebPki",
     "Crypto/Fipsmodule/Ecdsa/Ecdsa",
     "Crypto/Fipsmodule/Keccak/Keccak",
     "Crypto/Fipsmodule/MlKem/MlKem",
@@ -101,7 +117,11 @@
     "Ssl/Tls13Client",
     "Ssl/Handshake",
     "Ssl/HandshakeClient",
-    "Ssl/Tls13Server"
+    "Ssl/Tls13Server",
+    "Ssl/TlsRecordM7b",
+    "Ssl/BioSsl",
+    "Ssl/SslLib",
+    "Ssl/Tls13PskMtls"
   ],
   "gf_public_section": [],
   "gf_spec_fn_universe": [],
