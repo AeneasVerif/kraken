@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0RscAndCoercive
 public import LeanQbe.T.Examples.NumOpt.Src.L0.L0VerifiedSolver
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerSpecs
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.Specs
+public import Init.Data.Rat.Lemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Frontend.C0.ProjectElab

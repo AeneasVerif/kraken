@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardSpecs
+public import Init.Data.Rat.Lemmas
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
 import Init.Grind
 meta import LeanQbe.T.Native.Std3Guard

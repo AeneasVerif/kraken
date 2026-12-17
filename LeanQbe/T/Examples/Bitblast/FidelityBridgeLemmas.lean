@@ -8,7 +8,6 @@ public import LeanQbe.T.MainCertInlineProof
 public import LeanQbe.T.Examples.Kissat.KissatAbiCommon
 public import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
-public import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 public import LeanQbe.T.Examples.Bitblast.Src.Full
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver
 public import LeanQbe.T.Examples.Bitblast.Proofs.Full

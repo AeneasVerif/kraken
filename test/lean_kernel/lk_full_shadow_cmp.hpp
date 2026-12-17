@@ -5,6 +5,35 @@
 
 #pragma once
 
+/* Thread-stack-derived `ScopedNatDepth` cap in 1024-frame units (`0` -> default 24,576 on
+ * <= 8 MiB stacks; ~248 on 64 MiB shell worker, ~504 -> 516,096 frames on 128 MiB worker).
+ * Cached `thread_local` so the `pthread` stack query runs once per thread. */
+static inline uint32_t lk_thread_nat_depth_cap_k10() noexcept {
+  static thread_local uint32_t cached = 0xFFFFFFFFu;
+  if (cached != 0xFFFFFFFFu) return cached;
+  size_t ssz = 0u;
+#if defined(__linux__)
+  pthread_attr_t attr;
+  if (pthread_getattr_np(pthread_self(), &attr) == 0) {
+    if (pthread_attr_getstacksize(&attr, &ssz) != 0) ssz = 0u;
+    pthread_attr_destroy(&attr);
+  }
+#elif defined(__APPLE__)
+  ssz = pthread_get_stacksize_np(pthread_self());
+#endif
+  uint32_t cap_k10 = 0u;
+  constexpr size_t kDefaultStackBytes = 8u * 1024u * 1024u;
+  constexpr size_t kReserveBytes = 2u * 1024u * 1024u;
+  if (ssz > kDefaultStackBytes) {
+    size_t frames = (ssz - kReserveBytes) / 256u;
+    size_t k10 = frames / 1024u;
+    if (k10 > 1023u) k10 = 1023u;
+    cap_k10 = (uint32_t)k10;
+  }
+  cached = cap_k10;
+  return cap_k10;
+}
+
 /* ---- Strict Structural ConstantInfo Comparator (full-shadow & !do_check overwrite diff) ---- */
 
 static bool lk_cmp_name_list(uint64_t a, uint64_t b) {

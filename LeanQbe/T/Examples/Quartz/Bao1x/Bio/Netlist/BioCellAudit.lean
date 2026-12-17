@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Cec.Netlist.ReactiveSemantics
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StdCells51
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StdCellsSeq
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioCells
+import Std.Data.HashMap.Lemmas
 
 /-!
 # Kernel-Checked BIO Standard-Cell & Composite-Wrapper Audit (`BioCellAudit`)

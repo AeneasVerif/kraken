@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.MathHelpers
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
+import Init.Data.Rat.Lemmas
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 

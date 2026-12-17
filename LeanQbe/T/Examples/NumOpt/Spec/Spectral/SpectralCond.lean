@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanLifts
-import Init.Grind
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -45,86 +44,78 @@ open LeanQbe.T
 open LeanQbe.T.Examples.NumOpt.Spec
 open LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanField
 
-/-! ### Private `Lean.Grind` Ordered-Ring Instances for `[ArchimedeanField R]` -/
+/-! ### 0. Pure-Kernel `Rat` / `Nat` / `[ArchimedeanField R]` Micro-Kit -/
 
-private def powRS {R : Type u} [ArchimedeanField R] (a : R) : Nat → R
-  | 0 => ofRat 1
-  | n + 1 => powRS a n * a
+private local instance : Std.Associative (α := Nat) (· + ·) := ⟨Nat.add_assoc⟩
+private local instance : Std.Commutative (α := Nat) (· + ·) := ⟨Nat.add_comm⟩
+private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
+private local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Associative (α := R) (· + ·) := ⟨add_assoc⟩
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Commutative (α := R) (· + ·) := ⟨add_comm⟩
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Associative (α := R) (· * ·) := ⟨mul_assoc⟩
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Commutative (α := R) (· * ·) := ⟨mul_comm⟩
 
-private theorem archOfNatS_eq {R : Type u} [ArchimedeanField R] (n : Nat) :
-    @OfNat.ofNat R n
-      (match n with | 0 => inferInstance | k + 1 => ⟨ofRat ((k + 1 : Nat) : Rat)⟩) =
-      ofRat (n : Rat) := by
-  cases n with
-  | zero => exact ofRat_zero.symm
-  | succ _ => rfl
+private theorem r_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
+  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
+private theorem r_mul_sub (a b c : Rat) : a * (b - c) = a * b - a * c := by
+  rw [Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_neg, ← Rat.sub_eq_add_neg]
+private theorem r_half_mul_two : (1 / 2 : Rat) * 2 = 1 := by
+  rw [Rat.div_def, Rat.one_mul, Rat.inv_mul_cancel 2 (by decide)]
 
-private instance (priority := low) instGrindCommRingS {R : Type u} [ArchimedeanField R] :
-    Lean.Grind.CommRing R where
-  ofNat := fun | 0 => inferInstance | n + 1 => ⟨ofRat ((n + 1 : Nat) : Rat)⟩
-  natCast := ⟨fun n => ofRat (n : Rat)⟩
-  intCast := ⟨fun z => ofRat (z : Rat)⟩
-  npow := ⟨powRS⟩
-  nsmul := ⟨fun n a => ofRat (n : Rat) * a⟩
-  zsmul := ⟨fun z a => ofRat (z : Rat) * a⟩
-  add_assoc := add_assoc; add_comm := add_comm; add_zero := add_zero
-  neg_add_cancel := neg_add_cancel; sub_eq_add_neg := sub_eq_add_neg
-  mul_assoc := mul_assoc; mul_comm := mul_comm; mul_one := mul_one; one_mul := one_mul
-  left_distrib := left_distrib; right_distrib := right_distrib
-  zero_mul := zero_mul; mul_zero := mul_zero; pow_zero _ := rfl; pow_succ _ _ := rfl
-  ofNat_succ n := by
-    change ofRat ((n + 1 : Nat) : Rat) =
-      @OfNat.ofNat R n
-        (match n with | 0 => inferInstance | k + 1 => ⟨ofRat ((k + 1 : Nat) : Rat)⟩)
-        + ofRat ((1 : Nat) : Rat)
-    rw [archOfNatS_eq n, Rat.natCast_add, ofRat_add]
-  ofNat_eq_natCast n := archOfNatS_eq n
-  intCast_neg i := by
-    change ofRat ((-i : Int) : Rat) = -ofRat (i : Rat); rw [Rat.intCast_neg, ofRat_neg]
-  neg_zsmul i a := by
-    change ofRat ((-i : Int) : Rat) * a = -(ofRat (i : Rat) * a)
-    rw [Rat.intCast_neg, ofRat_neg, neg_mul]
-  intCast_ofNat n := by
-    rw [archOfNatS_eq n]
-    change ofRat ((n : Int) : Rat) = ofRat (n : Rat)
-    rw [Rat.intCast_natCast]
-
-private instance (priority := low) instStdLinearOrderS {R : Type u} [ArchimedeanField R] :
-    Std.IsLinearOrder R where
-  le_refl := le_refl; le_trans _ _ _ := le_trans; le_antisymm _ _ := le_antisymm
-  le_total := le_total
-
-private instance (priority := low) instStdLawfulLTS {R : Type u} [ArchimedeanField R] :
-    Std.LawfulOrderLT R where
-  lt_iff _ _ := lt_iff_le_not_le
-
-private instance (priority := low) instGrindOrderedAddS {R : Type u} [ArchimedeanField R] :
-    Lean.Grind.OrderedAdd R where
-  add_le_left_iff c := ⟨fun h => add_le_add_right h c, le_of_add_le_add_right⟩
-
-private instance (priority := low) instGrindOrderedRingS {R : Type u} [ArchimedeanField R] :
-    Lean.Grind.OrderedRing R where
-  add_le_left_iff c := ⟨fun h => add_le_add_right h c, le_of_add_le_add_right⟩
-  zero_lt_one := zero_lt_one
-  mul_lt_mul_of_pos_left h hc := mul_lt_mul_of_pos_left h hc
-  mul_lt_mul_of_pos_right h hc := mul_lt_mul_of_pos_right h hc
-
-@[local grind =] private theorem ofRat_zero_grS {R : Type u} [ArchimedeanField R] :
-    ofRat (R := R) 0 = (0 : R) := ofRat_zero
-@[local grind =] private theorem ofRat_one_mul_grS {R : Type u} [ArchimedeanField R] (x : R) :
-    ofRat (R := R) 1 * x = x := one_mul x
-@[local grind =] private theorem mul_ofRat_one_grS {R : Type u} [ArchimedeanField R] (x : R) :
-    x * ofRat (R := R) 1 = x := mul_one x
-@[local grind =] private theorem ofRat_two_mul_grS {R : Type u} [ArchimedeanField R] (x : R) :
+private theorem ar_neg_neg {R : Type u} [ArchimedeanField R] (a : R) : -(-a) = a :=
+  add_left_cancel (c := -a) (by rw [add_neg_cancel, neg_add_cancel])
+private theorem ar_neg_add {R : Type u} [ArchimedeanField R] (a b : R) : -(a + b) = -a + -b :=
+  add_left_cancel (c := a + b) (by
+    rw [add_neg_cancel, show a + b + (-a + -b) = (a + -a) + (b + -b) by ac_rfl,
+      add_neg_cancel, add_neg_cancel, add_zero])
+private theorem ar_neg_le_neg {R : Type u} [ArchimedeanField R] {a b : R} (h : a ≤ b) :
+    -b ≤ -a := by
+  have h1 := add_le_add_left h (-a + -b)
+  rw [show -a + -b + a = -b + (a + -a) by ac_rfl,
+    show -a + -b + b = -a + (b + -b) by ac_rfl,
+    add_neg_cancel, add_neg_cancel, add_zero, add_zero] at h1
+  exact h1
+private theorem ar_add_le {R : Type u} [ArchimedeanField R] {a b c d : R}
+    (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
+  le_trans (add_le_add_right h1 c) (add_le_add_left h2 b)
+private theorem ar_mul_sub {R : Type u} [ArchimedeanField R] (a b c : R) :
+    a * (b - c) = a * b - a * c := by
+  rw [sub_eq_add_neg, left_distrib, mul_neg, ← sub_eq_add_neg]
+private theorem ar_sub_mul {R : Type u} [ArchimedeanField R] (a b c : R) :
+    (a - b) * c = a * c - b * c := by
+  rw [sub_eq_add_neg, right_distrib, neg_mul, ← sub_eq_add_neg]
+private theorem ar_ofRat_two_mul {R : Type u} [ArchimedeanField R] (x : R) :
     ofRat (R := R) 2 * x = x + x := by
   have h2 : ofRat (R := R) 2 = ofRat 1 + ofRat 1 := by
-    rw [← ofRat_add]; exact congrArg ofRat (by grind)
+    rw [← ofRat_add]
+    exact congrArg ofRat (by
+      change ((2 : Nat) : Rat) = ((1 : Nat) : Rat) + ((1 : Nat) : Rat); rw [← Rat.natCast_add])
   rw [h2, right_distrib, one_mul]
-@[local grind =] private theorem mul_ofRat_two_grS {R : Type u} [ArchimedeanField R] (x : R) :
-    x * ofRat (R := R) 2 = x + x := by rw [mul_comm, ofRat_two_mul_grS]
-@[local grind =] private theorem ofRat_half_two_grS {R : Type u} [ArchimedeanField R] :
+private theorem ar_ofRat_half_two {R : Type u} [ArchimedeanField R] :
     ofRat (R := R) (1 / 2) * ofRat 2 = ofRat 1 := by
-  rw [← ofRat_mul]; exact congrArg ofRat (by grind)
+  rw [← ofRat_mul]; exact congrArg ofRat r_half_mul_two
+private theorem ar_transfer_2delta {R : Type u} [ArchimedeanField R]
+    {f1 f2 g1 g2 p1 p2 tol δ : R}
+    (hopt : (f1 + p1) - (f2 + p2) ≤ tol)
+    (he1 : -δ ≤ f1 - g1 ∧ f1 - g1 ≤ δ)
+    (he2 : -δ ≤ f2 - g2 ∧ f2 - g2 ≤ δ) :
+    (g1 + p1) - (g2 + p2) ≤ tol + ofRat 2 * δ := by
+  have h1 : g1 - f1 ≤ δ := by
+    have h := ar_neg_le_neg he1.1
+    rwa [ar_neg_neg, sub_eq_add_neg, ar_neg_add, ar_neg_neg, add_comm, ← sub_eq_add_neg] at h
+  have hre : (g1 + p1) - (g2 + p2) = ((f1 + p1) - (f2 + p2)) + ((g1 - f1) + (f2 - g2)) := by
+    simp only [sub_eq_add_neg, ar_neg_add]
+    rw [show f1 + p1 + (-f2 + -p2) + (g1 + -f1 + (f2 + -g2)) =
+      g1 + p1 + (-g2 + -p2) + (f1 + -f1) + (-f2 + f2) by ac_rfl,
+      add_neg_cancel, neg_add_cancel, add_zero, add_zero]
+  rw [hre, ar_ofRat_two_mul]
+  exact ar_add_le hopt (ar_add_le h1 he2.2)
 
 /-! ## 1. Matrix, Banded Factor, & Quadratic-Form Algebra (`ℚ` & `[ArchimedeanField R]`) -/
 
@@ -240,7 +231,8 @@ private theorem foldl_add_comm_list {R : Type u} [ArchimedeanField R] {α β : T
     | nil => simp only [List.foldl_nil]; exact (add_zero 0).symm
     | cons c cs ih =>
       simp only [List.foldl_cons]
-      rw [hshift cs (fun x => g x + h x), hshift cs g, hshift cs h, ih]; grind
+      rw [hshift cs (fun x => g x + h x), hshift cs g, hshift cs h, ih,
+        zero_add, zero_add, zero_add]; ac_rfl
   have hzero : ∀ {γ : Type} (l : List γ), l.foldl (fun acc (_ : γ) => acc + (0 : R)) 0 = 0 := by
     intro γ l
     induction l with
@@ -354,7 +346,7 @@ public theorem matMulVecR_sub {m n : Nat} {R : Type u} [ArchimedeanField R]
     (A : Mat m n) (u v : Fin n → R) (i : Fin m) :
     matMulVecR A (fun j => u j - v j) i = matMulVecR A u i - matMulVecR A v i := by
   unfold matMulVecR; rw [← finSumR_sub]
-  exact finSumR_congr fun j => by grind
+  exact finSumR_congr fun j => ar_mul_sub _ _ _
 
 /-- **Compressed Residual Identity (`<= std3`):**
 `(A y) - (A X) β = A (y - X β)` for ALL `β ∈ R^p`. -/
@@ -383,7 +375,7 @@ public theorem normSqR_matTranspose_mulVec {m n : Nat} {R : Type u} [Archimedean
         ofRat (A i k) * r i * matMulVecR (matTranspose A) r k) =
       r i * finSumR (fun k : Fin m =>
         ofRat (A i k) * matMulVecR (matTranspose A) r k) := by
-    rw [← finSumR_mul_left]; exact finSumR_congr fun k => by grind
+    rw [← finSumR_mul_left]; exact finSumR_congr fun k => by ac_rfl
   rw [h2]; congr 1; exact (matMul_vecR A (matTranspose A) r i).symm
 
 public theorem normSqR_matMulVec {m n : Nat} {R : Type u} [ArchimedeanField R]
@@ -402,7 +394,7 @@ public theorem normSqR_weighted_matMulVec {m n : Nat} {R : Type u} [ArchimedeanF
   rw [hWA, normSqR_matMulVec WA r]
   unfold quadFormR dotR matMulVecR matMul matTranspose WA ratSq
   refine finSumR_congr fun a => congrArg (r a * ·) (finSumR_congr fun b => ?_)
-  congr 1; apply congrArg ofRat; exact finSum_congr fun i => by grind
+  congr 1; apply congrArg ofRat; exact finSum_congr fun i => by ac_rfl
 
 /-- **Cauchy–Schwarz Frobenius Perturbation Bound (`<= std3`, zero `sqrt`):**
 If `‖E‖_F^2 ≤ ε^2` with `0 ≤ ε`, then `|r^T E r| ≤ ε * ‖r‖₂²` for EVERY `r : Fin n → R`! -/
@@ -434,7 +426,7 @@ public theorem quadFormR_frob_bound {n : Nat} {R : Type u} [ArchimedeanField R]
     have h2 : ofRat (R := R) (frobSq E) ≤ ofRat (ratSq ε) := ofRat_le hfrob
     have h3 := mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right h2 hnr) hnr
     have h4 : normSqR r * (ofRat (ratSq ε) * normSqR r) = sqR (ofRat ε * normSqR r) := by
-      unfold sqR ratSq; rw [ofRat_mul]; grind
+      unfold sqR ratSq; rw [ofRat_mul]; ac_rfl
     exact le_trans (le_trans hcs1 h1) (le_trans h3 (h4 ▸ le_refl _))
   exact absR_le_of_sqR_le (mul_nonneg (ofRat_nonneg hε) hnr) hsq_le
 
@@ -450,17 +442,22 @@ public theorem half_normSqR_perturb_bound {n : Nat} {R : Type u} [ArchimedeanFie
   have hdecomp : normSqR u - normSqR v = ofRat 2 * dotR d v + normSqR d := by
     unfold normSqR dotR sqR d
     rw [← finSumR_sub, ← finSumR_mul_left, ← finSumR_add]
-    exact finSumR_congr fun i => by grind
+    refine finSumR_congr fun i => ?_
+    rw [ar_ofRat_two_mul, ar_sub_mul, ar_sub_mul, ar_mul_sub, ar_mul_sub]
+    simp only [sub_eq_add_neg, ar_neg_add, ar_neg_neg]
+    rw [show u i * v i + -(v i * v i) + (u i * v i + -(v i * v i)) +
+          (u i * u i + -(u i * v i) + (-(v i * u i) + v i * v i)) =
+        u i * u i + -(v i * v i) + (u i * v i + -(u i * v i)) +
+          (u i * v i + -(u i * v i)) + (-(v i * v i) + v i * v i) by ac_rfl,
+      add_neg_cancel, neg_add_cancel, add_zero, add_zero, add_zero]
   have hhalf : ofRat (1 / 2) * normSqR u - ofRat (1 / 2) * normSqR v =
       dotR d v + ofRat (1 / 2) * normSqR d := by
-    have h1 : ofRat (1 / 2) * normSqR u - ofRat (1 / 2) * normSqR v =
-        ofRat (1 / 2) * (normSqR u - normSqR v) := by grind
-    rw [h1, hdecomp, left_distrib, ← mul_assoc, ofRat_half_two_grS, one_mul]
+    rw [← ar_mul_sub, hdecomp, left_distrib, ← mul_assoc, ar_ofRat_half_two, one_mul]
   have hprod : normSqR d * normSqR v ≤ sqR (δ * B) := by
     have h1 : normSqR d * normSqR v ≤ sqR δ * sqR B :=
       le_trans (mul_le_mul_of_nonneg_right hdiff (normSqR_nonneg v))
         (mul_le_mul_of_nonneg_left hv (sqR_nonneg δ))
-    have h2 : sqR δ * sqR B = sqR (δ * B) := by unfold sqR; grind
+    have h2 : sqR δ * sqR B = sqR (δ * B) := by unfold sqR; ac_rfl
     exact h2 ▸ h1
   have hdot_le : absR (dotR d v) ≤ δ * B :=
     absR_le_of_sqR_le (mul_nonneg hδ hB) (le_trans (cauchy_schwarz_sqR d v) hprod)
@@ -470,7 +467,7 @@ public theorem half_normSqR_perturb_bound {n : Nat} {R : Type u} [ArchimedeanFie
     absR_of_nonneg (mul_nonneg (le_of_lt ofRat_half_pos) (normSqR_nonneg d))
   have hd_le : ofRat (R := R) (1 / 2) * normSqR d ≤ ofRat (1 / 2) * sqR δ :=
     mul_le_mul_of_nonneg_left hdiff (le_of_lt ofRat_half_pos)
-  rw [hhalf]; exact le_trans htri (by rw [hd_abs]; grind)
+  rw [hhalf]; exact le_trans htri (by rw [hd_abs]; exact ar_add_le hdot_le hd_le)
 
 /-! ## 2. Multi-Derivative Noise-Weighted Stack & Objectives (`UnifiedProb` & `L0BwenProb`) -/
 
@@ -541,7 +538,7 @@ public theorem multiFitR_eq_half_quadFormR {n : Nat} {R : Type u} [ArchimedeanFi
             ofRat (finSum fun i => ratSq (S.W k i) * S.F k i a * S.F k i b) * r b)))) := by
       refine finSumR_congr fun k => ?_
       rw [hEach k]; unfold quadFormR dotR matMulVecR
-      rw [← finSumR_mul_left]; exact finSumR_congr fun a => by grind
+      rw [← finSumR_mul_left]; exact finSumR_congr fun a => by ac_rfl
     rw [h1, finSumR_comm (m := 3) (n := n)]
     refine finSumR_congr fun a => ?_
     rw [finSumR_mul_left]
@@ -571,9 +568,9 @@ public theorem multiFitR_eq_half_quadFormR {n : Nat} {R : Type u} [ArchimedeanFi
       ofRat (finSum fun k : Fin 3 =>
         S.alpha k * finSum fun i => ratSq (S.W k i) * S.F k i a * S.F k i b) * r b) +
       finSumR (fun b : Fin n => ofRat (S.delta * idMat n a b) * r b)) := by
-    rw [← hd]; grind
+    rw [← hd, left_distrib]; congr 1; ac_rfl
   rw [hmul, ← finSumR_add]; congr 1
-  exact finSumR_congr fun b => by rw [ofRat_add]; grind
+  exact finSumR_congr fun b => by rw [ofRat_add, right_distrib]
 
 end SpectralStack
 
@@ -663,13 +660,13 @@ public theorem banded_cholesky_compression_perturbedR {n b : Nat}
     have h1 : r i * finSumR (fun j => ofRat (matMul L.toMat (matTranspose L.toMat) i j) * r j) -
         r i * finSumR (fun j => ofRat (S.normalMat i j) * r j) =
         r i * (finSumR (fun j => ofRat (matMul L.toMat (matTranspose L.toMat) i j) * r j) -
-          finSumR (fun j => ofRat (S.normalMat i j) * r j)) := by grind
+          finSumR (fun j => ofRat (S.normalMat i j) * r j)) := (ar_mul_sub _ _ _).symm
     rw [h1, ← finSumR_sub]; congr 1
-    exact finSumR_congr fun j => by rw [ofRat_sub]; grind
+    exact finSumR_congr fun j => by rw [ofRat_sub, ar_sub_mul]
   have hfac : ofRat (1 / 2) * quadFormR (matMul L.toMat (matTranspose L.toMat)) r -
       ofRat (1 / 2) * quadFormR S.normalMat r =
       ofRat (1 / 2) * quadFormR (matSub L.gram S.normalMat) r := by
-    rw [← hsub]; grind
+    rw [← hsub, ar_mul_sub]
   rw [hfac, absR_mul, absR_of_nonneg (le_of_lt ofRat_half_pos)]
   exact mul_le_mul_of_nonneg_left
     (quadFormR_frob_bound (matSub L.gram S.normalMat) hε hfrob r)
@@ -718,11 +715,11 @@ public theorem ar_whitener_diag_fold {n : Nat} {R : Type u} [ArchimedeanField R]
   congr 1; congr 1
   change (List.finRange 3).foldl (fun acc (k : Fin 3) =>
     acc + ofRat (S.alpha k) * normSqR (fun i => ofRat (S.W k i) * matMulVecR (S.F k) r i)) 0 = _
-  have hfin3 : List.finRange 3 = [⟨0, by omega⟩, ⟨1, by omega⟩, ⟨2, by omega⟩] := by decide
+  have hfin3 : List.finRange 3 = [⟨0, by decide⟩, ⟨1, by decide⟩, ⟨2, by decide⟩] := by decide
   rw [hfin3]
   simp only [List.foldl_cons, List.foldl_nil, S, ↓reduceIte, zero_add]
-  have h1 : (1 : Nat) ≠ 0 := by omega
-  have h2 : (2 : Nat) ≠ 0 := by omega
+  have h1 : (1 : Nat) ≠ 0 := by decide
+  have h2 : (2 : Nat) ≠ 0 := by decide
   simp only [h1, h2, ↓reduceIte, ofRat_zero, zero_mul, add_zero, one_mul]
   unfold normSqR
   exact finSumR_congr fun i => by dsimp only; rw [hF0 i]
@@ -754,22 +751,25 @@ public theorem weighted_linear_extrap_const {me : Nat} (u w : RVec me) (ut : Rat
         ((suu * w j - su * w j * u j) + ut * (-su * w j + sw * w j * u j)) / det) =
       (1 / det) * finSum (fun j =>
         (suu * w j - su * w j * u j) + ut * (-su * w j + sw * w j * u j)) := by
-    rw [← finSum_mul_left]; exact finSum_congr fun j => by grind
+    rw [← finSum_mul_left]
+    exact finSum_congr fun j => by rw [Rat.div_def, Rat.div_def, Rat.one_mul, Rat.mul_comm]
   rw [hdiv, finSum_add, finSum_sub]
   have h1 : finSum (fun j => suu * w j) = suu * sw := finSum_mul_left suu w
   have h2 : finSum (fun j => su * w j * u j) = su * su := by
-    have : (fun j => su * w j * u j) = (fun j => su * (w j * u j)) := funext fun j => by grind
+    have : (fun j => su * w j * u j) = (fun j => su * (w j * u j)) :=
+      funext fun j => Rat.mul_assoc _ _ _
     rw [this, finSum_mul_left]
   have h3 : finSum (fun j => ut * (-su * w j + sw * w j * u j)) = 0 := by
     rw [finSum_mul_left, finSum_add]
     have ha : finSum (fun j => -su * w j) = (-su) * sw := finSum_mul_left (-su) w
     have hb : finSum (fun j => sw * w j * u j) = sw * su := by
-      have : (fun j => sw * w j * u j) = (fun j => sw * (w j * u j)) := funext fun j => by grind
+      have : (fun j => sw * w j * u j) = (fun j => sw * (w j * u j)) :=
+        funext fun j => Rat.mul_assoc _ _ _
       rw [this, finSum_mul_left]
-    rw [ha, hb]; grind
+    rw [ha, hb, Rat.neg_mul, Rat.mul_comm su sw, Rat.neg_add_cancel, Rat.mul_zero]
   rw [h1, h2, h3]
-  have hnum : suu * sw - su * su + 0 = det := by grind
-  rw [hnum]; grind
+  have hnum : suu * sw - su * su + 0 = det := by dsimp only [det]; rw [Rat.add_zero, Rat.mul_comm]
+  rw [hnum, Rat.div_def, Rat.one_mul, Rat.inv_mul_cancel det hdet]
 
 /-- **Weighted-OLS Linear Ramp Reproduction (`<= std3`):** `∑_j e_j(ut) * u_j = ut`. -/
 public theorem weighted_linear_extrap_linear {me : Nat} (u w : RVec me) (ut : Rat)
@@ -788,7 +788,17 @@ public theorem weighted_linear_extrap_linear {me : Nat} (u w : RVec me) (ut : Ra
       (1 / det) * finSum (fun j =>
         (suu * (w j * u j) - su * (w j * u j * u j)) +
         ut * ((-su) * (w j * u j) + sw * (w j * u j * u j))) := by
-    rw [← finSum_mul_left]; exact finSum_congr fun j => by grind
+    rw [← finSum_mul_left]
+    refine finSum_congr fun j => ?_
+    rw [Rat.div_def, Rat.div_def, Rat.one_mul,
+      show ((suu * w j - su * w j * u j) + ut * (-su * w j + sw * w j * u j)) * det⁻¹ * u j =
+        det⁻¹ * (((suu * w j - su * w j * u j) + ut * (-su * w j + sw * w j * u j)) * u j) by
+          ac_rfl]
+    congr 1
+    rw [Rat.add_mul, r_sub_mul, Rat.mul_assoc ut, Rat.add_mul]
+    congr 1
+    · congr 1 <;> ac_rfl
+    · congr 1; congr 1 <;> ac_rfl
   rw [hdiv, finSum_add, finSum_sub]
   have h1 : finSum (fun j => suu * (w j * u j)) = suu * su := finSum_mul_left suu _
   have h2 : finSum (fun j => su * (w j * u j * u j)) = su * suu := finSum_mul_left su _
@@ -796,8 +806,12 @@ public theorem weighted_linear_extrap_linear {me : Nat} (u w : RVec me) (ut : Ra
       ut * ((-su) * su + sw * suu) := by
     rw [finSum_mul_left, finSum_add, finSum_mul_left, finSum_mul_left]
   rw [h1, h2, h3]
-  have hnum : (suu * su - su * suu) + ut * ((-su) * su + sw * suu) = ut * det := by grind
-  rw [hnum]; grind
+  have hnum : (suu * su - su * suu) + ut * ((-su) * su + sw * suu) = ut * det := by
+    dsimp only [det]
+    rw [Rat.mul_comm suu su, Rat.sub_self, Rat.zero_add, Rat.neg_mul, Rat.add_comm,
+      ← Rat.sub_eq_add_neg]
+  rw [hnum, Rat.div_def, Rat.one_mul, Rat.mul_comm ut det, ← Rat.mul_assoc,
+    Rat.inv_mul_cancel det hdet, Rat.one_mul]
 
 /-- **Weighted-OLS Exact Affine Reproduction (`<= std3`, `[ArchimedeanField R]`):**
 On ANY grid `gridEdge` (uniform or arbitrary non-uniform) with `scale ≠ 0` and `det ≠ 0`,
@@ -817,20 +831,24 @@ public theorem weighted_linear_extrap_affineR {me : Nat} {R : Type u} [Archimede
   intro u ut row
   have hc := weighted_linear_extrap_const u w ut hdet
   have hl := weighted_linear_extrap_linear u w ut hdet
-  have hgrid : ∀ j : Fin me, gridEdge j = g0 + scale * u j := fun j => by
-    change gridEdge j = g0 + scale * ((gridEdge j - g0) / scale); grind
+  have hcancel : ∀ x : Rat, g0 + scale * ((x - g0) / scale) = x := fun x => by
+    rw [Rat.div_def, show scale * ((x - g0) * scale⁻¹) = (x - g0) * (scale * scale⁻¹) by ac_rfl,
+      Rat.mul_inv_cancel scale hscale, Rat.mul_one, Rat.add_comm, Rat.sub_add_cancel]
+  have hgrid : ∀ j : Fin me, gridEdge j = g0 + scale * u j := fun j => (hcancel (gridEdge j)).symm
   have hlam : finSum (fun j => row j * gridEdge j) = target := by
     have h1 : finSum (fun j => row j * gridEdge j) =
         finSum (fun j => g0 * row j + scale * (row j * u j)) :=
-      finSum_congr fun j => by rw [hgrid j]; grind
-    rw [h1, finSum_add, finSum_mul_left, finSum_mul_left, hc, hl]
-    change g0 * 1 + scale * ((target - g0) / scale) = target; grind
+      finSum_congr fun j => by
+        rw [hgrid j, Rat.mul_add]; congr 1 <;> ac_rfl
+    rw [h1, finSum_add, finSum_mul_left, finSum_mul_left, hc, hl, Rat.mul_one]
+    exact hcancel target
   have hsplit : finSumR (fun j => ofRat (row j) * (c0 + c1 * ofRat (gridEdge j))) =
       ofRat (finSum row) * c0 + c1 * ofRat (finSum fun j => row j * gridEdge j) := by
     have h1 : finSumR (fun j => ofRat (row j) * (c0 + c1 * ofRat (gridEdge j))) =
         finSumR (fun j => ofRat (row j) * c0) +
         finSumR (fun j => c1 * ofRat (row j * gridEdge j)) := by
-      rw [← finSumR_add]; exact finSumR_congr fun j => by rw [ofRat_mul]; grind
+      rw [← finSumR_add]
+      exact finSumR_congr fun j => by rw [ofRat_mul, left_distrib]; congr 1; ac_rfl
     rw [h1, finSumR_mul_right, finSumR_mul_left, ← ofRat_finSum, ← ofRat_finSum]
   rw [hsplit, hc, hlam, one_mul]
 
@@ -844,25 +862,37 @@ public theorem weighted_linear_extrap_affineR {me : Nat} {R : Type u} [Archimede
       if j.val = r.val - m then 1 else 0
     else
       if hj : n - me ≤ j.val then
-        eR ⟨r.val - (n + m), by omega⟩ ⟨j.val - (n - me), by omega⟩
+        eR ⟨r.val - (n + m),
+          Nat.sub_lt_left_of_lt_add (Nat.not_lt.mp hI)
+            (by rw [show n + m + m = n + 2 * m by rw [Nat.two_mul, Nat.add_assoc]]; exact r.isLt)⟩
+          ⟨j.val - (n - me),
+            Nat.sub_lt_left_of_lt_add hj
+              (by rw [Nat.sub_add_cancel _hme]; exact j.isLt)⟩
       else 0
 
 /-- Extended grid `lamExt` of length `n + 2m`. -/
 @[expose] public def extGrid (n m : Nat) (lam : RVec n) (tL tR : RVec m) : RVec (n + 2 * m) :=
   fun r =>
     if hL : r.val < m then tL ⟨r.val, hL⟩
-    else if hI : r.val < n + m then lam ⟨r.val - m, by omega⟩
-    else tR ⟨r.val - (n + m), by omega⟩
+    else if hI : r.val < n + m then
+      lam ⟨r.val - m, Nat.sub_lt_left_of_lt_add (Nat.not_lt.mp hL) (Nat.add_comm n m ▸ hI)⟩
+    else tR ⟨r.val - (n + m),
+      Nat.sub_lt_left_of_lt_add (Nat.not_lt.mp hI)
+        (by rw [show n + m + m = n + 2 * m by rw [Nat.two_mul, Nat.add_assoc]]; exact r.isLt)⟩
 
 /-- **Exact Linear Boundary Extension Theorem (`<= std3`, `[ArchimedeanField R]`):**
 `E (c0 · 1 + c1 · λ) = c0 · 1 + c1 · λ_ext` on ALL `n + 2m` rows! -/
 public theorem linear_extrap_preserves_affineR {n m me : Nat} {R : Type u} [ArchimedeanField R]
     (hme : me ≤ n) (lam : RVec n) (tL tR : RVec m) (eL eR : Fin m → Fin me → Rat)
     (hLconst : ∀ a : Fin m, finSum (eL a) = 1)
-    (hLlin : ∀ a : Fin m, finSum (fun t : Fin me => eL a t * lam ⟨t.val, by omega⟩) = tL a)
+    (hLlin : ∀ a : Fin m,
+      finSum (fun t : Fin me => eL a t * lam ⟨t.val, Nat.lt_of_lt_of_le t.isLt hme⟩) = tL a)
     (hRconst : ∀ a : Fin m, finSum (eR a) = 1)
     (hRlin : ∀ a : Fin m,
-      finSum (fun t : Fin me => eR a t * lam ⟨n - me + t.val, by omega⟩) = tR a)
+      finSum (fun t : Fin me =>
+        eR a t * lam ⟨n - me + t.val,
+          Nat.lt_of_lt_of_eq (Nat.add_lt_add_left t.isLt (n - me))
+            (Nat.sub_add_cancel hme)⟩) = tR a)
     (c0 c1 : R) (r : Fin (n + 2 * m)) :
     matMulVecR (linearExtrapMat n m me hme eL eR) (fun j => c0 + c1 * ofRat (lam j)) r =
       c0 + c1 * ofRat (extGrid n m lam tL tR r) := by
@@ -873,18 +903,20 @@ public theorem linear_extrap_preserves_affineR {n m me : Nat} {R : Type u} [Arch
     have h1 : finSumR (fun j : Fin n => ofRat (row j) * (c0 + c1 * ofRat (lam j))) =
         finSumR (fun j : Fin n => ofRat (row j) * c0) +
         finSumR (fun j : Fin n => c1 * ofRat (row j * lam j)) := by
-      rw [← finSumR_add]; exact finSumR_congr fun j => by rw [ofRat_mul]; grind
+      rw [← finSumR_add]
+      exact finSumR_congr fun j => by rw [ofRat_mul, left_distrib]; congr 1; ac_rfl
     rw [h1, finSumR_mul_right, finSumR_mul_left, ← ofRat_finSum, ← ofRat_finSum]
   by_cases hL : r.val < m
   · simp only [hL, ↓reduceDIte]
     rw [hSplitRow]
     have hSlice : ∀ (g : Fin n → Rat),
         finSum (fun j : Fin n => if j.val < me then g j else 0) =
-          finSum (fun t : Fin me => g ⟨t.val, by omega⟩) := fun g => by
+          finSum (fun t : Fin me => g ⟨t.val, Nat.lt_of_lt_of_le t.isLt hme⟩) := fun g => by
       have hs := finSum_slice_eq_rangeSum (p := n) (g0 := 0) (g1 := me) (Nat.zero_le me) hme g
-      have hsub : finSum (fun t : Fin (me - 0) => g ⟨0 + t.val, by omega⟩) =
-          finSum (fun t : Fin me => g ⟨t.val, by omega⟩) :=
-        finSum_congr fun t => congrArg g (Fin.ext (by dsimp only; omega))
+      have hsub : finSum (fun t : Fin (me - 0) =>
+            g ⟨0 + t.val, by rw [Nat.zero_add]; exact Nat.lt_of_lt_of_le t.isLt hme⟩) =
+          finSum (fun t : Fin me => g ⟨t.val, Nat.lt_of_lt_of_le t.isLt hme⟩) :=
+        finSum_congr fun t => congrArg g (Fin.ext (Nat.zero_add t.val))
       rw [← hsub, hs]; unfold rangeSum
       exact finSum_congr fun j => by simp only [Nat.zero_le, true_and]
     have hA : finSum (fun j : Fin n =>
@@ -898,7 +930,8 @@ public theorem linear_extrap_preserves_affineR {n m me : Nat} {R : Type u} [Arch
       rw [h1, hSlice]; exact finSum_congr fun t => by simp [t.isLt]
     have hB : finSum (fun j : Fin n =>
           (if hj : j.val < me then eL ⟨r.val, hL⟩ ⟨j.val, hj⟩ else 0) * lam j) =
-        finSum (fun t : Fin me => eL ⟨r.val, hL⟩ t * lam ⟨t.val, by omega⟩) := by
+        finSum (fun t : Fin me =>
+          eL ⟨r.val, hL⟩ t * lam ⟨t.val, Nat.lt_of_lt_of_le t.isLt hme⟩) := by
       have h1 := finSum_congr (n := n)
         (f := fun j : Fin n =>
           (if hj : j.val < me then eL ⟨r.val, hL⟩ ⟨j.val, hj⟩ else 0) * lam j)
@@ -909,68 +942,88 @@ public theorem linear_extrap_preserves_affineR {n m me : Nat} {R : Type u} [Arch
     rw [hA, hB, hLconst ⟨r.val, hL⟩, hLlin ⟨r.val, hL⟩, one_mul]
   · by_cases hI : r.val < n + m
     · simp only [hL, hI, ↓reduceDIte]
+      have hrm : r.val - m < n :=
+        Nat.sub_lt_left_of_lt_add (Nat.not_lt.mp hL) (Nat.add_comm n m ▸ hI)
       have hEq : finSumR (fun j : Fin n =>
             ofRat (R := R) (if j.val = r.val - m then (1 : Rat) else 0) *
               (c0 + c1 * ofRat (lam j))) =
           finSumR (fun j : Fin n =>
-            if j = ⟨r.val - m, by omega⟩ then c0 + c1 * ofRat (lam ⟨r.val - m, by omega⟩)
+            if j = ⟨r.val - m, hrm⟩ then c0 + c1 * ofRat (lam ⟨r.val - m, hrm⟩)
             else 0) :=
         finSumR_congr fun j => by
-          by_cases hj : j = ⟨r.val - m, by omega⟩
+          by_cases hj : j = ⟨r.val - m, hrm⟩
           · subst hj; simp only [↓reduceIte, one_mul]
           · have hne : j.val ≠ r.val - m := fun hv => hj (Fin.ext hv)
             simp only [hj, hne, ↓reduceIte, ofRat_zero, zero_mul]
       rw [hEq, finSumR_ite_eq]
     · simp only [hL, hI, ↓reduceDIte]
       rw [hSplitRow]
+      have hrm : r.val - (n + m) < m :=
+        Nat.sub_lt_left_of_lt_add (Nat.not_lt.mp hI)
+          (by rw [show n + m + m = n + 2 * m by rw [Nat.two_mul, Nat.add_assoc]]; exact r.isLt)
+      have hmeEq : n - (n - me) = me := Nat.sub_sub_self hme
+      have htLt : ∀ t : Fin me, n - me + t.val < n := fun t =>
+        Nat.lt_of_lt_of_eq (Nat.add_lt_add_left t.isLt (n - me)) (Nat.sub_add_cancel hme)
       have hSlice : ∀ (g : Fin n → Rat),
           finSum (fun j : Fin n => if n - me ≤ j.val then g j else 0) =
-            finSum (fun t : Fin me => g ⟨n - me + t.val, by omega⟩) := fun g => by
+            finSum (fun t : Fin me => g ⟨n - me + t.val, htLt t⟩) := fun g => by
         have hcast : ∀ {a b : Nat} (heq : a = b) (f : Fin b → Rat),
-            finSum (fun t : Fin a => f ⟨t.val, by omega⟩) = finSum f := by
+            finSum (fun t : Fin a => f ⟨t.val, heq ▸ t.isLt⟩) = finSum f := by
           intro a b heq f; subst heq; rfl
         have hs := finSum_slice_eq_rangeSum (p := n) (g0 := n - me) (g1 := n)
           (Nat.sub_le n me) (Nat.le_refl n) g
-        have hmeEq : n - (n - me) = me := by omega
-        have hEq1 : finSum (fun t : Fin (n - (n - me)) => g ⟨n - me + t.val, by omega⟩) =
-            finSum (fun t : Fin me => g ⟨n - me + t.val, by omega⟩) :=
-          hcast hmeEq (fun t : Fin me => g ⟨n - me + t.val, by omega⟩)
+        have hEq1 : finSum (fun t : Fin (n - (n - me)) =>
+              g ⟨n - me + t.val, htLt ⟨t.val, Nat.lt_of_lt_of_eq t.isLt hmeEq⟩⟩) =
+            finSum (fun t : Fin me => g ⟨n - me + t.val, htLt t⟩) :=
+          hcast hmeEq (fun t : Fin me => g ⟨n - me + t.val, htLt t⟩)
         rw [← hEq1, hs]; unfold rangeSum
         exact finSum_congr fun j => by simp only [j.isLt, and_true]
       have hA : finSum (fun j : Fin n =>
             if hj : n - me ≤ j.val then
-              eR ⟨r.val - (n + m), by omega⟩ ⟨j.val - (n - me), by omega⟩ else 0) =
-          finSum (eR ⟨r.val - (n + m), by omega⟩) := by
+              eR ⟨r.val - (n + m), hrm⟩
+                ⟨j.val - (n - me), Nat.sub_lt_left_of_lt_add hj
+                  (by rw [Nat.sub_add_cancel hme]; exact j.isLt)⟩ else 0) =
+          finSum (eR ⟨r.val - (n + m), hrm⟩) := by
         have h1 := finSum_congr (n := n)
           (f := fun j : Fin n =>
             if hj : n - me ≤ j.val then
-              eR ⟨r.val - (n + m), by omega⟩ ⟨j.val - (n - me), by omega⟩ else 0)
+              eR ⟨r.val - (n + m), hrm⟩
+                ⟨j.val - (n - me), Nat.sub_lt_left_of_lt_add hj
+                  (by rw [Nat.sub_add_cancel hme]; exact j.isLt)⟩ else 0)
           (g := fun j : Fin n => if n - me ≤ j.val then
             (if hj : n - me ≤ j.val then
-              eR ⟨r.val - (n + m), by omega⟩ ⟨j.val - (n - me), by omega⟩ else 0) else 0)
+              eR ⟨r.val - (n + m), hrm⟩
+                ⟨j.val - (n - me), Nat.sub_lt_left_of_lt_add hj
+                  (by rw [Nat.sub_add_cancel hme]; exact j.isLt)⟩ else 0) else 0)
           (fun j => by by_cases hj : n - me ≤ j.val <;> simp [hj])
         rw [h1, hSlice]
         refine finSum_congr fun t => ?_
-        have hge : n - me ≤ n - me + t.val := by omega
-        simp only [hge, ↓reduceDIte]; congr 1; apply Fin.ext; dsimp only; omega
+        have hge : n - me ≤ n - me + t.val := Nat.le_add_right _ _
+        simp only [hge, ↓reduceDIte]; congr 1; apply Fin.ext; exact Nat.add_sub_cancel_left _ _
       have hB : finSum (fun j : Fin n =>
             (if hj : n - me ≤ j.val then
-              eR ⟨r.val - (n + m), by omega⟩ ⟨j.val - (n - me), by omega⟩ else 0) * lam j) =
+              eR ⟨r.val - (n + m), hrm⟩
+                ⟨j.val - (n - me), Nat.sub_lt_left_of_lt_add hj
+                  (by rw [Nat.sub_add_cancel hme]; exact j.isLt)⟩ else 0) * lam j) =
           finSum (fun t : Fin me =>
-            eR ⟨r.val - (n + m), by omega⟩ t * lam ⟨n - me + t.val, by omega⟩) := by
+            eR ⟨r.val - (n + m), hrm⟩ t * lam ⟨n - me + t.val, htLt t⟩) := by
         have h1 := finSum_congr (n := n)
           (f := fun j : Fin n =>
             (if hj : n - me ≤ j.val then
-              eR ⟨r.val - (n + m), by omega⟩ ⟨j.val - (n - me), by omega⟩ else 0) * lam j)
+              eR ⟨r.val - (n + m), hrm⟩
+                ⟨j.val - (n - me), Nat.sub_lt_left_of_lt_add hj
+                  (by rw [Nat.sub_add_cancel hme]; exact j.isLt)⟩ else 0) * lam j)
           (g := fun j : Fin n => if n - me ≤ j.val then
             (if hj : n - me ≤ j.val then
-              eR ⟨r.val - (n + m), by omega⟩ ⟨j.val - (n - me), by omega⟩ else 0) * lam j else 0)
+              eR ⟨r.val - (n + m), hrm⟩
+                ⟨j.val - (n - me), Nat.sub_lt_left_of_lt_add hj
+                  (by rw [Nat.sub_add_cancel hme]; exact j.isLt)⟩ else 0) * lam j else 0)
           (fun j => by by_cases hj : n - me ≤ j.val <;> simp [hj])
         rw [h1, hSlice]
         refine finSum_congr fun t => ?_
-        have hge : n - me ≤ n - me + t.val := by omega
-        simp only [hge, ↓reduceDIte]; congr 2; apply Fin.ext; dsimp only; omega
-      rw [hA, hB, hRconst ⟨r.val - (n + m), by omega⟩, hRlin ⟨r.val - (n + m), by omega⟩, one_mul]
+        have hge : n - me ≤ n - me + t.val := Nat.le_add_right _ _
+        simp only [hge, ↓reduceDIte]; congr 2; apply Fin.ext; exact Nat.add_sub_cancel_left _ _
+      rw [hA, hB, hRconst ⟨r.val - (n + m), hrm⟩, hRlin ⟨r.val - (n + m), hrm⟩, one_mul]
 
 /-- Banded Toeplitz correlation matrix `C ∈ ℚ^{n × (n + 2m)}` from kernel `ker`. -/
 @[expose] public def toeplitzCorrMat (n m : Nat) (ker : RVec (2 * m + 1)) : Mat n (n + 2 * m) :=
@@ -983,56 +1036,64 @@ public theorem linear_extrap_preserves_affineR {n m me : Nat} {R : Type u} [Arch
 public theorem toeplitzCorrMat_mulVecR {n m : Nat} {R : Type u} [ArchimedeanField R]
     (ker : RVec (2 * m + 1)) (v : Fin (n + 2 * m) → R) (i : Fin n) :
     matMulVecR (toeplitzCorrMat n m ker) v i =
-      finSumR (fun t : Fin (2 * m + 1) => ofRat (ker t) * v ⟨i.val + t.val, by omega⟩) := by
+      finSumR (fun t : Fin (2 * m + 1) =>
+        ofRat (ker t) * v ⟨i.val + t.val,
+          Nat.add_lt_add_of_lt_of_le i.isLt (Nat.le_of_lt_succ t.isLt)⟩) := by
+  have hit : ∀ t : Fin (2 * m + 1), i.val + t.val < n + 2 * m := fun t =>
+    Nat.add_lt_add_of_lt_of_le i.isLt (Nat.le_of_lt_succ t.isLt)
   let g : Fin (n + 2 * m) → R := fun r =>
     ofRat (toeplitzCorrMat n m ker i r) * v r
-  have hsum : finSumR (fun t : Fin (2 * m + 1) => g ⟨i.val + t.val, by omega⟩) =
+  have hsum : finSumR (fun t : Fin (2 * m + 1) => g ⟨i.val + t.val, hit t⟩) =
       finSumR (fun t : Fin (2 * m + 1) =>
         finSumR (fun r : Fin (n + 2 * m) =>
-          if r = ⟨i.val + t.val, by omega⟩ then g r else 0)) := by
+          if r = ⟨i.val + t.val, hit t⟩ then g r else 0)) := by
     refine finSumR_congr fun t => ?_
-    have hite := finSumR_ite_eq (⟨i.val + t.val, by omega⟩ : Fin (n + 2 * m))
-      (g ⟨i.val + t.val, by omega⟩)
+    have hite := finSumR_ite_eq (⟨i.val + t.val, hit t⟩ : Fin (n + 2 * m))
+      (g ⟨i.val + t.val, hit t⟩)
     rw [← hite]
     exact finSumR_congr fun r => by
-      by_cases h : r = ⟨i.val + t.val, by omega⟩
+      by_cases h : r = ⟨i.val + t.val, hit t⟩
       · subst h; simp only [↓reduceIte]
       · simp only [h, ↓reduceIte]
-  have hEq : finSumR g = finSumR (fun t : Fin (2 * m + 1) => g ⟨i.val + t.val, by omega⟩) := by
+  have hEq : finSumR g = finSumR (fun t : Fin (2 * m + 1) => g ⟨i.val + t.val, hit t⟩) := by
     rw [hsum, finSumR_comm]
     refine finSumR_congr fun r => ?_
     by_cases hr : i.val ≤ r.val ∧ r.val < i.val + (2 * m + 1)
-    · have hite := finSumR_ite_eq (⟨r.val - i.val, by omega⟩ : Fin (2 * m + 1)) (g r)
+    · have hri : r.val - i.val < 2 * m + 1 := Nat.sub_lt_left_of_lt_add hr.1 hr.2
+      have hite := finSumR_ite_eq (⟨r.val - i.val, hri⟩ : Fin (2 * m + 1)) (g r)
       refine hite.symm.trans (finSumR_congr fun t => ?_)
-      by_cases ht : t = ⟨r.val - i.val, by omega⟩
+      by_cases ht : t = ⟨r.val - i.val, hri⟩
       · subst ht
-        have heq : r = ⟨i.val + (r.val - i.val), by omega⟩ := Fin.ext (by dsimp only; omega)
+        have heq : r = ⟨i.val + (r.val - i.val), hit ⟨r.val - i.val, hri⟩⟩ :=
+          Fin.ext (Nat.add_sub_of_le hr.1).symm
         exact (ite_eq_left rfl).trans (ite_eq_left heq).symm
-      · have hne : r ≠ ⟨i.val + t.val, by omega⟩ := fun he => by
+      · have hne : r ≠ ⟨i.val + t.val, hit t⟩ := fun he => by
           have hv : r.val = i.val + t.val := congrArg Fin.val he
-          exact ht (Fin.ext (by dsimp only; omega))
+          exact ht (Fin.ext (show t.val = r.val - i.val by rw [hv, Nat.add_sub_cancel_left]))
         exact (ite_eq_right ht).trans (ite_eq_right hne).symm
     · have hg0 : g r = 0 := by
         unfold g toeplitzCorrMat
-        have hnot : ¬(i.val ≤ r.val ∧ r.val - i.val < 2 * m + 1) := by omega
+        have hnot : ¬(i.val ≤ r.val ∧ r.val - i.val < 2 * m + 1) := fun ⟨h1, h2⟩ =>
+          hr ⟨h1, Nat.add_sub_of_le h1 ▸ Nat.add_lt_add_left h2 i.val⟩
         simp only [hnot, ↓reduceDIte, ofRat_zero, zero_mul]
       have hz : finSumR (fun (_ : Fin (2 * m + 1)) => (0 : R)) = 0 := by
         have hf0 : (fun (_ : Fin (2 * m + 1)) => (0 : R)) =
             (fun _ => ofRat (R := R) (0 : Rat)) := funext fun _ => ofRat_zero.symm
         rw [hf0, ← ofRat_finSum, finSum_zero, ofRat_zero]
       refine (hg0.trans hz.symm).trans (finSumR_congr fun t => ?_)
-      have hne : r ≠ ⟨i.val + t.val, by omega⟩ := fun he => by
+      have hne : r ≠ ⟨i.val + t.val, hit t⟩ := fun he => by
         have hv : r.val = i.val + t.val := congrArg Fin.val he
-        omega
+        exact hr ⟨hv ▸ Nat.le_add_right i.val t.val, hv ▸ Nat.add_lt_add_left t.isLt i.val⟩
       exact (ite_eq_right hne).symm
   change finSumR g = _
   rw [hEq]
   refine finSumR_congr fun t => ?_
   unfold g toeplitzCorrMat
-  have hok : i.val ≤ i.val + t.val ∧ i.val + t.val - i.val < 2 * m + 1 := by omega
+  have hok : i.val ≤ i.val + t.val ∧ i.val + t.val - i.val < 2 * m + 1 :=
+    ⟨Nat.le_add_right _ _, by rw [Nat.add_sub_cancel_left]; exact t.isLt⟩
   rw [dite_eq_left hok]
   have hidx : (⟨i.val + t.val - i.val, hok.2⟩ : Fin (2 * m + 1)) = t :=
-    Fin.ext (by dsimp only; omega)
+    Fin.ext (Nat.add_sub_cancel_left _ _)
   rw [hidx]
 
 /-- **Exact Linear-Boundary Affine Action Theorem (`<= std3`, `[ArchimedeanField R]`):** -/
@@ -1047,18 +1108,22 @@ public theorem linear_boundary_affine_actionR {n m : Nat} {R : Type u} [Archimed
       c1 * ofRat (finSum fun t : Fin (2 * m + 1) => ((t.val : Rat) - (m : Rat)) * dx * ker t) := by
   rw [matMul_vecR, toeplitzCorrMat_mulVecR]
   have h1 : finSumR (fun t : Fin (2 * m + 1) =>
-        ofRat (ker t) * matMulVecR E (fun j => c0 + c1 * ofRat (lam j)) ⟨i.val + t.val, by omega⟩) =
+        ofRat (ker t) * matMulVecR E (fun j => c0 + c1 * ofRat (lam j))
+          ⟨i.val + t.val, Nat.add_lt_add_of_lt_of_le i.isLt (Nat.le_of_lt_succ t.isLt)⟩) =
       finSumR (fun t : Fin (2 * m + 1) =>
         (c0 + c1 * ofRat (lam0 + (i.val : Rat) * dx)) * ofRat (ker t) +
         c1 * ofRat (((t.val : Rat) - (m : Rat)) * dx * ker t)) := by
     refine finSumR_congr fun t => ?_
-    rw [hE c0 c1 ⟨i.val + t.val, by omega⟩]
+    rw [hE c0 c1 ⟨i.val + t.val, Nat.add_lt_add_of_lt_of_le i.isLt (Nat.le_of_lt_succ t.isLt)⟩]
     have hgrid : lam0 + (((i.val + t.val : Nat) : Rat) - (m : Rat)) * dx =
         (lam0 + (i.val : Rat) * dx) + ((t.val : Rat) - (m : Rat)) * dx := by
-      rw [Rat.natCast_add]; grind
+      rw [Rat.natCast_add, Rat.sub_eq_add_neg, Rat.add_assoc, ← Rat.sub_eq_add_neg, Rat.add_mul,
+        Rat.add_assoc]
     dsimp only
-    rw [hgrid, ofRat_add, ofRat_mul (((t.val : Rat) - (m : Rat)) * dx) (ker t)]
-    grind
+    rw [hgrid, ofRat_add, ofRat_mul (((t.val : Rat) - (m : Rat)) * dx) (ker t),
+      left_distrib c1, left_distrib (ofRat (ker t)), left_distrib (ofRat (ker t)),
+      right_distrib c0]
+    ac_rfl
   rw [h1, finSumR_add, finSumR_mul_left, finSumR_mul_left, ← ofRat_finSum, ← ofRat_finSum]
 
 /-- `F_0 1 = 1` on ALL `n` rows including boundaries (`<= std3`). -/
@@ -1072,7 +1137,7 @@ public theorem filt_F0_const_idR {n m : Nat} {R : Type u} [ArchimedeanField R]
   have h := linear_boundary_affine_actionR E k0 lam0 dx lam hE (ofRat 1) 0 i
   have hvec : (fun j : Fin n => ofRat (R := R) 1 + (0 : R) * ofRat (lam j)) =
       (fun _ => ofRat (R := R) 1) := funext fun _ => by rw [zero_mul, add_zero]
-  rw [hvec, hsum] at h; rw [h]; grind
+  rw [hvec, hsum, zero_mul, zero_mul, add_zero, add_zero, mul_one] at h; exact h
 
 /-- `F_1 1 = 0` on ALL `n` rows including boundaries (`<= std3`). -/
 public theorem filt_F1_const_zeroR {n m : Nat} {R : Type u} [ArchimedeanField R]
@@ -1085,7 +1150,7 @@ public theorem filt_F1_const_zeroR {n m : Nat} {R : Type u} [ArchimedeanField R]
   have h := linear_boundary_affine_actionR E k1 lam0 dx lam hE (ofRat 1) 0 i
   have hvec : (fun j : Fin n => ofRat (R := R) 1 + (0 : R) * ofRat (lam j)) =
       (fun _ => ofRat (R := R) 1) := funext fun _ => by rw [zero_mul, add_zero]
-  rw [hvec, hsum] at h; rw [h]; grind
+  rw [hvec, hsum, ofRat_zero, mul_zero, zero_mul, add_zero] at h; exact h
 
 /-- `F_1 λ = 1` on ALL `n` rows including boundaries (`<= std3`). -/
 public theorem filt_F1_linear_oneR {n m : Nat} {R : Type u} [ArchimedeanField R]
@@ -1101,7 +1166,7 @@ public theorem filt_F1_linear_oneR {n m : Nat} {R : Type u} [ArchimedeanField R]
   have h := linear_boundary_affine_actionR E k1 lam0 dx lam hE 0 (ofRat 1) i
   have hvec : (fun j : Fin n => (0 : R) + ofRat 1 * ofRat (lam j)) =
       (fun j => ofRat (R := R) (lam j)) := funext fun _ => by rw [zero_add, one_mul]
-  rw [hvec, hsum, hmom1] at h; rw [h]; grind
+  rw [hvec, hsum, hmom1, ofRat_zero, mul_zero, zero_add, mul_one] at h; exact h
 
 /-- `F_2 (c0 · 1 + c1 · λ) = 0` on ALL `n` rows including boundaries (`<= std3`). -/
 public theorem filt_F2_affine_zeroR {n m : Nat} {R : Type u} [ArchimedeanField R]
@@ -1116,9 +1181,9 @@ public theorem filt_F2_affine_zeroR {n m : Nat} {R : Type u} [ArchimedeanField R
   have h := linear_boundary_affine_actionR E k2 lam0 dx lam hE c0 c1 i
   have hdx : finSum (fun t : Fin (2 * m + 1) => ((t.val : Rat) - (m : Rat)) * dx * k2 t) = 0 := by
     have heq : (fun t : Fin (2 * m + 1) => ((t.val : Rat) - (m : Rat)) * dx * k2 t) =
-        (fun t => dx * (((t.val : Rat) - (m : Rat)) * k2 t)) := funext fun _ => by grind
-    rw [heq, finSum_mul_left, hmom1]; grind
-  rw [hsum, hdx] at h; rw [h]; grind
+        (fun t => dx * (((t.val : Rat) - (m : Rat)) * k2 t)) := funext fun _ => by ac_rfl
+    rw [heq, finSum_mul_left, hmom1, Rat.mul_zero]
+  rw [hsum, hdx, ofRat_zero, mul_zero, mul_zero, add_zero] at h; exact h
 
 /-- `F_2 1 = 0` on ALL `n` rows including boundaries (`<= std3`). -/
 public theorem filt_F2_const_zeroR {n m : Nat} {R : Type u} [ArchimedeanField R]
@@ -1168,10 +1233,9 @@ public theorem general_nonunif_nullspace_transferR {n m : Nat} {R : Type u} [Arc
       finSumR (fun r => ofRat (C i r) * c0) +
       finSumR (fun r => c1 * ofRat (C i r * lamExt r)) := by
     rw [← finSumR_add]
-    exact finSumR_congr fun r => by rw [hE c0 c1 r, ofRat_mul]; grind
+    exact finSumR_congr fun r => by rw [hE c0 c1 r, ofRat_mul, left_distrib]; congr 1; ac_rfl
   rw [h2, finSumR_mul_right, finSumR_mul_left, ← ofRat_finSum, ← ofRat_finSum,
-    hCconst i, hClin i]
-  grind
+    hCconst i, hClin i, ofRat_zero, zero_mul, mul_zero, add_zero]
 
 /-! ## 5. Compositional Optimality-Transfer Theorems (`ℚ` & `[ArchimedeanField R]`) -/
 
@@ -1180,11 +1244,11 @@ block structure (differing only in their conditioned data `(X, y)` vs `(X̃, ỹ
 public structure SameRegAndBox (P Ptilde : UnifiedProb) : Prop where
   hp : Ptilde.p = P.p
   hng : Ptilde.ng = P.ng
-  hlamPos : ∀ j : Fin P.p, Ptilde.lamPos ⟨j.val, by omega⟩ = P.lamPos j
-  hlamNeg : ∀ j : Fin P.p, Ptilde.lamNeg ⟨j.val, by omega⟩ = P.lamNeg j
-  hrho : ∀ j : Fin P.p, Ptilde.rho ⟨j.val, by omega⟩ = P.rho j
-  hlo : ∀ j : Fin P.p, Ptilde.lo ⟨j.val, by omega⟩ = P.lo j
-  hhi : ∀ j : Fin P.p, Ptilde.hi ⟨j.val, by omega⟩ = P.hi j
+  hlamPos : ∀ j : Fin P.p, Ptilde.lamPos ⟨j.val, hp.symm ▸ j.isLt⟩ = P.lamPos j
+  hlamNeg : ∀ j : Fin P.p, Ptilde.lamNeg ⟨j.val, hp.symm ▸ j.isLt⟩ = P.lamNeg j
+  hrho : ∀ j : Fin P.p, Ptilde.rho ⟨j.val, hp.symm ▸ j.isLt⟩ = P.rho j
+  hlo : ∀ j : Fin P.p, Ptilde.lo ⟨j.val, hp.symm ▸ j.isLt⟩ = P.lo j
+  hhi : ∀ j : Fin P.p, Ptilde.hi ⟨j.val, hp.symm ▸ j.isLt⟩ = P.hi j
   hgPtr : ∀ k : Fin (P.effNg + 1),
     Ptilde.gPtr ⟨k.val, by dsimp only [UnifiedProb.effNg]; rw [hng]; exact k.isLt⟩ = P.gPtr k
   hgKind : ∀ g : Fin P.effNg,
@@ -1194,38 +1258,38 @@ public structure SameRegAndBox (P Ptilde : UnifiedProb) : Prop where
 
 private theorem sameRegAndBox_boxFeasR {R : Type u} [ArchimedeanField R]
     {P Ptilde : UnifiedProb} (h : SameRegAndBox P Ptilde) (β : Fin P.p → R) :
-    Ptilde.BoxFeasR (fun j => β ⟨j.val, by have := h.hp; omega⟩) ↔ P.BoxFeasR β := by
+    Ptilde.BoxFeasR (fun j => β ⟨j.val, h.hp ▸ j.isLt⟩) ↔ P.BoxFeasR β := by
   unfold UnifiedProb.BoxFeasR
   constructor
   · intro hb j
-    have h1 := hb ⟨j.val, by have := h.hp; omega⟩
+    have h1 := hb ⟨j.val, h.hp.symm ▸ j.isLt⟩
     rw [h.hlo j, h.hhi j] at h1; exact h1
   · intro hb j
-    have hj : j.val < P.p := by have := h.hp; omega
+    have hj : j.val < P.p := h.hp ▸ j.isLt
     have h1 := hb ⟨j.val, hj⟩
     rw [h.hlo ⟨j.val, hj⟩, h.hhi ⟨j.val, hj⟩]; exact h1
 
 private theorem finSumR_cast {a b : Nat} {R : Type u} [ArchimedeanField R]
     (h : a = b) (f : Fin b → R) :
-    finSumR (fun i : Fin a => f ⟨i.val, by omega⟩) = finSumR f := by
+    finSumR (fun i : Fin a => f ⟨i.val, h ▸ i.isLt⟩) = finSumR f := by
   subst h; rfl
 
 private theorem rangeSumR_cast {a b : Nat} {R : Type u} [ArchimedeanField R]
     (h : a = b) (g0 g1 : Nat) (f : Fin b → R) :
-    rangeSumR g0 g1 (fun i : Fin a => f ⟨i.val, by omega⟩) = rangeSumR g0 g1 f := by
+    rangeSumR g0 g1 (fun i : Fin a => f ⟨i.val, h ▸ i.isLt⟩) = rangeSumR g0 g1 f := by
   subst h; rfl
 
 private theorem sameRegAndBox_normBoundsR {R : Type u} [ArchimedeanField R]
     {P Ptilde : UnifiedProb} (h : SameRegAndBox P Ptilde)
     (β : Fin P.p → R) (s : Fin P.effNg → R) :
-    Ptilde.NormBoundsR (fun j => β ⟨j.val, by have := h.hp; omega⟩)
+    Ptilde.NormBoundsR (fun j => β ⟨j.val, h.hp ▸ j.isLt⟩)
       (fun g => s ⟨g.val, by dsimp only [UnifiedProb.effNg] at g ⊢; rw [← h.hng]; exact g.isLt⟩) ↔
       P.NormBoundsR β s := by
   have heff : Ptilde.effNg = P.effNg := by dsimp only [UnifiedProb.effNg]; rw [h.hng]
   unfold UnifiedProb.NormBoundsR UnifiedProb.g0 UnifiedProb.g1
   constructor
   · intro hn g
-    have hg' : g.val < Ptilde.effNg := by omega
+    have hg' : g.val < Ptilde.effNg := heff.symm ▸ g.isLt
     have h1 := hn ⟨g.val, hg'⟩
     have hp0 : Ptilde.gPtr (Fin.castSucc ⟨g.val, hg'⟩) = P.gPtr g.castSucc := h.hgPtr g.castSucc
     have hp1 : Ptilde.gPtr (Fin.succ ⟨g.val, hg'⟩) = P.gPtr g.succ := h.hgPtr g.succ
@@ -1233,7 +1297,7 @@ private theorem sameRegAndBox_normBoundsR {R : Type u} [ArchimedeanField R]
     rw [hp0, hp1, rangeSumR_cast h.hp (f := fun j => sqR (β j))] at h1
     exact h1
   · intro hn g
-    have hg' : g.val < P.effNg := by omega
+    have hg' : g.val < P.effNg := heff ▸ g.isLt
     have h1 := hn ⟨g.val, hg'⟩
     have hp0 : Ptilde.gPtr g.castSucc = P.gPtr (Fin.castSucc ⟨g.val, hg'⟩) :=
       h.hgPtr (Fin.castSucc ⟨g.val, hg'⟩)
@@ -1247,13 +1311,13 @@ private theorem sameRegAndBox_pen_eq {R : Type u} [ArchimedeanField R]
     {P Ptilde : UnifiedProb} (h : SameRegAndBox P Ptilde)
     (β : Fin P.p → R) (s : Fin P.effNg → R) :
     finSumR (fun g : Fin Ptilde.effNg =>
-      Ptilde.blockPenR g (fun j => β ⟨j.val, by have := h.hp; omega⟩)
+      Ptilde.blockPenR g (fun j => β ⟨j.val, h.hp ▸ j.isLt⟩)
         (s ⟨g.val, by dsimp only [UnifiedProb.effNg] at g ⊢; rw [← h.hng]; exact g.isLt⟩)) =
       finSumR (fun g : Fin P.effNg => P.blockPenR g β (s g)) := by
   have heff : Ptilde.effNg = P.effNg := by dsimp only [UnifiedProb.effNg]; rw [h.hng]
   rw [← finSumR_cast heff (fun g : Fin P.effNg => P.blockPenR g β (s g))]
   refine finSumR_congr fun g => ?_
-  have hg' : g.val < P.effNg := by omega
+  have hg' : g.val < P.effNg := heff ▸ g.isLt
   let gP : Fin P.effNg := ⟨g.val, hg'⟩
   unfold UnifiedProb.blockPenR UnifiedProb.g0 UnifiedProb.g1 UnifiedProb.penCoordR
   have hp0 : Ptilde.gPtr g.castSucc = P.gPtr gP.castSucc := h.hgPtr gP.castSucc
@@ -1263,9 +1327,9 @@ private theorem sameRegAndBox_pen_eq {R : Type u} [ArchimedeanField R]
   rw [hp0, hp1, hk, hw]
   have hbase : rangeSumR (P.gPtr gP.castSucc) (P.gPtr gP.succ)
       (fun j : Fin Ptilde.p =>
-        ofRat (Ptilde.lamPos j) * posPartR (β ⟨j.val, by have := h.hp; omega⟩) +
-        ofRat (Ptilde.lamNeg j) * negPartR (β ⟨j.val, by have := h.hp; omega⟩) +
-        ofRat (Ptilde.rho j / 2) * sqR (β ⟨j.val, by have := h.hp; omega⟩)) =
+        ofRat (Ptilde.lamPos j) * posPartR (β ⟨j.val, h.hp ▸ j.isLt⟩) +
+        ofRat (Ptilde.lamNeg j) * negPartR (β ⟨j.val, h.hp ▸ j.isLt⟩) +
+        ofRat (Ptilde.rho j / 2) * sqR (β ⟨j.val, h.hp ▸ j.isLt⟩)) =
       rangeSumR (P.gPtr gP.castSucc) (P.gPtr gP.succ)
       (fun j : Fin P.p =>
         ofRat (P.lamPos j) * posPartR (β j) +
@@ -1273,10 +1337,10 @@ private theorem sameRegAndBox_pen_eq {R : Type u} [ArchimedeanField R]
         ofRat (P.rho j / 2) * sqR (β j)) := by
     rw [← rangeSumR_cast h.hp]
     refine rangeSumR_congr fun j _ _ => ?_
-    have hj' : j.val < P.p := by have := h.hp; omega
+    have hj' : j.val < P.p := h.hp ▸ j.isLt
     rw [h.hlamPos ⟨j.val, hj'⟩, h.hlamNeg ⟨j.val, hj'⟩, h.hrho ⟨j.val, hj'⟩]
   have habs : rangeSumR (P.gPtr gP.castSucc) (P.gPtr gP.succ)
-      (fun j : Fin Ptilde.p => absR (β ⟨j.val, by have := h.hp; omega⟩)) =
+      (fun j : Fin Ptilde.p => absR (β ⟨j.val, h.hp ▸ j.isLt⟩)) =
       rangeSumR (P.gPtr gP.castSucc) (P.gPtr gP.succ) (fun j : Fin P.p => absR (β j)) :=
     rangeSumR_cast h.hp _ _ (fun j : Fin P.p => absR (β j))
   rw [hbase, habs]
@@ -1288,12 +1352,12 @@ public theorem spectral_cond_unified_opt_transferR {R : Type u} [ArchimedeanFiel
     {βHat : Fin P.p → R} {sHat : Fin P.effNg → R} {tol δHalf : R}
     (hopt : ∀ (β' : Fin Ptilde.p → R) (s' : Fin Ptilde.effNg → R),
       Ptilde.BoxFeasR β' → Ptilde.NormBoundsR β' s' →
-      Ptilde.objR (fun j => βHat ⟨j.val, by have := hsame.hp; omega⟩)
+      Ptilde.objR (fun j => βHat ⟨j.val, hsame.hp ▸ j.isLt⟩)
         (fun g => sHat ⟨g.val, by
           dsimp only [UnifiedProb.effNg] at g ⊢; rw [← hsame.hng]; exact g.isLt⟩) -
         Ptilde.objR β' s' ≤ tol)
     (hfitErr : ∀ β : Fin P.p → R, P.BoxFeasR β →
-      absR (ofRat (1 / 2) * normSqR (Ptilde.resR (fun j => β ⟨j.val, by have := hsame.hp; omega⟩)) -
+      absR (ofRat (1 / 2) * normSqR (Ptilde.resR (fun j => β ⟨j.val, hsame.hp ▸ j.isLt⟩)) -
         S.multiFitR (P.resR β)) ≤ δHalf)
     (hβHat : P.BoxFeasR βHat) :
     ∀ (β' : Fin P.p → R) (s' : Fin P.effNg → R),
@@ -1301,17 +1365,15 @@ public theorem spectral_cond_unified_opt_transferR {R : Type u} [ArchimedeanFiel
       unifiedMultiSpectralObjR P S βHat sHat - unifiedMultiSpectralObjR P S β' s' ≤
         tol + ofRat 2 * δHalf := by
   intro β' s' hβ' hs'
-  have h1 := hopt (fun j => β' ⟨j.val, by have := hsame.hp; omega⟩)
+  have h1 := hopt (fun j => β' ⟨j.val, hsame.hp ▸ j.isLt⟩)
     (fun g => s' ⟨g.val, by
       dsimp only [UnifiedProb.effNg] at g ⊢; rw [← hsame.hng]; exact g.isLt⟩)
     ((sameRegAndBox_boxFeasR hsame β').mpr hβ')
     ((sameRegAndBox_normBoundsR hsame β' s').mpr hs')
   unfold UnifiedProb.objR at h1
   rw [sameRegAndBox_pen_eq hsame βHat sHat, sameRegAndBox_pen_eq hsame β' s'] at h1
-  have he1 := absR_le_iff.mp (hfitErr βHat hβHat)
-  have he2 := absR_le_iff.mp (hfitErr β' hβ')
-  unfold unifiedMultiSpectralObjR
-  grind
+  exact ar_transfer_2delta h1 (absR_le_iff.mp (hfitErr βHat hβHat))
+    (absR_le_iff.mp (hfitErr β' hβ'))
 
 /-- Exact (`δHalf = 0`) convex optimality transfer corollary (`<= std3`, `[ArchimedeanField R]`). -/
 public theorem spectral_cond_unified_exact_transferR {R : Type u} [ArchimedeanField R]
@@ -1319,12 +1381,12 @@ public theorem spectral_cond_unified_exact_transferR {R : Type u} [ArchimedeanFi
     {βHat : Fin P.p → R} {sHat : Fin P.effNg → R} {tol : R}
     (hopt : ∀ (β' : Fin Ptilde.p → R) (s' : Fin Ptilde.effNg → R),
       Ptilde.BoxFeasR β' → Ptilde.NormBoundsR β' s' →
-      Ptilde.objR (fun j => βHat ⟨j.val, by have := hsame.hp; omega⟩)
+      Ptilde.objR (fun j => βHat ⟨j.val, hsame.hp ▸ j.isLt⟩)
         (fun g => sHat ⟨g.val, by
           dsimp only [UnifiedProb.effNg] at g ⊢; rw [← hsame.hng]; exact g.isLt⟩) -
         Ptilde.objR β' s' ≤ tol)
     (hexact : ∀ β : Fin P.p → R,
-      ofRat (1 / 2) * normSqR (Ptilde.resR (fun j => β ⟨j.val, by have := hsame.hp; omega⟩)) =
+      ofRat (1 / 2) * normSqR (Ptilde.resR (fun j => β ⟨j.val, hsame.hp ▸ j.isLt⟩)) =
         S.multiFitR (P.resR β))
     (hβHat : P.BoxFeasR βHat) :
     ∀ (β' : Fin P.p → R) (s' : Fin P.effNg → R),
@@ -1371,9 +1433,8 @@ public theorem spectral_cond_l0_opt_transferR {n1 n2 p : Nat} {R : Type u} [Arch
     rw [add_assoc, hsum]
   have h1 := hopt β' hβ'
   rw [hpen βHat, hpen β'] at h1
-  have he1 := absR_le_iff.mp (hfitErr βHat hβHat)
-  have he2 := absR_le_iff.mp (hfitErr β' hβ')
-  unfold l0MultiSpectralObjR; grind
+  exact ar_transfer_2delta h1 (absR_le_iff.mp (hfitErr βHat hβHat))
+    (absR_le_iff.mp (hfitErr β' hβ'))
 
 /-- **Compositional Top-`M` Rashomon Optimality-Transfer Theorem (`<= std3`,
 `[ArchimedeanField R]`):** -/
@@ -1386,18 +1447,18 @@ public theorem spectral_cond_topm_rashomon_transferR {R : Type u} [ArchimedeanFi
     (hDom : ∀ β : Fin P.p → R, Feas β →
       (∀ a : Nat, a < poolLen → ¬ suppEqR β (poolBeta a)) →
       poolLen = poolM ∧ 0 < poolM ∧
-        unifiedL0ObjR Ptilde (fun j => lam0 ⟨j.val, by have := hsame.hp; omega⟩)
-          (fun j => poolBeta (poolM - 1) ⟨j.val, by have := hsame.hp; omega⟩) -
-        unifiedL0ObjR Ptilde (fun j => lam0 ⟨j.val, by have := hsame.hp; omega⟩)
-          (fun j => β ⟨j.val, by have := hsame.hp; omega⟩) ≤ tol)
+        unifiedL0ObjR Ptilde (fun j => lam0 ⟨j.val, hsame.hp ▸ j.isLt⟩)
+          (fun j => poolBeta (poolM - 1) ⟨j.val, hsame.hp ▸ j.isLt⟩) -
+        unifiedL0ObjR Ptilde (fun j => lam0 ⟨j.val, hsame.hp ▸ j.isLt⟩)
+          (fun j => β ⟨j.val, hsame.hp ▸ j.isLt⟩) ≤ tol)
     (hPerSupp : ∀ a : Nat, a < poolLen → ∀ β : Fin P.p → R, Feas β →
       suppEqR β (poolBeta a) →
-      unifiedL0ObjR Ptilde (fun j => lam0 ⟨j.val, by have := hsame.hp; omega⟩)
-        (fun j => poolBeta a ⟨j.val, by have := hsame.hp; omega⟩) -
-      unifiedL0ObjR Ptilde (fun j => lam0 ⟨j.val, by have := hsame.hp; omega⟩)
-        (fun j => β ⟨j.val, by have := hsame.hp; omega⟩) ≤ tol)
+      unifiedL0ObjR Ptilde (fun j => lam0 ⟨j.val, hsame.hp ▸ j.isLt⟩)
+        (fun j => poolBeta a ⟨j.val, hsame.hp ▸ j.isLt⟩) -
+      unifiedL0ObjR Ptilde (fun j => lam0 ⟨j.val, hsame.hp ▸ j.isLt⟩)
+        (fun j => β ⟨j.val, hsame.hp ▸ j.isLt⟩) ≤ tol)
     (hfitErr : ∀ β : Fin P.p → R, Feas β →
-      absR (ofRat (1 / 2) * normSqR (Ptilde.resR (fun j => β ⟨j.val, by have := hsame.hp; omega⟩)) -
+      absR (ofRat (1 / 2) * normSqR (Ptilde.resR (fun j => β ⟨j.val, hsame.hp ▸ j.isLt⟩)) -
         S.multiFitR (P.resR β)) ≤ δHalf) :
     (∀ β : Fin P.p → R, Feas β →
       (∀ a : Nat, a < poolLen → ¬ suppEqR β (poolBeta a)) →
@@ -1410,15 +1471,15 @@ public theorem spectral_cond_topm_rashomon_transferR {R : Type u} [ArchimedeanFi
         unifiedL0MultiObjR P lam0 S β ≤ tol + ofRat 2 * δHalf) := by
   have hPenEq : ∀ β : Fin P.p → R,
       finSumR (fun j : Fin Ptilde.p =>
-        (open Classical in if β ⟨j.val, by have := hsame.hp; omega⟩ = 0 then (0 : R)
-          else ofRat (lam0 ⟨j.val, by have := hsame.hp; omega⟩)) +
-        Ptilde.penCoordR j (β ⟨j.val, by have := hsame.hp; omega⟩)) =
+        (open Classical in if β ⟨j.val, hsame.hp ▸ j.isLt⟩ = 0 then (0 : R)
+          else ofRat (lam0 ⟨j.val, hsame.hp ▸ j.isLt⟩)) +
+        Ptilde.penCoordR j (β ⟨j.val, hsame.hp ▸ j.isLt⟩)) =
       finSumR (fun j : Fin P.p =>
         (open Classical in if β j = 0 then (0 : R) else ofRat (lam0 j)) +
         P.penCoordR j (β j)) := fun β => by
     rw [← finSumR_cast hsame.hp]
     refine finSumR_congr fun j => ?_
-    have hj' : j.val < P.p := by have := hsame.hp; omega
+    have hj' : j.val < P.p := hsame.hp ▸ j.isLt
     unfold UnifiedProb.penCoordR
     rw [hsame.hlamPos ⟨j.val, hj'⟩, hsame.hlamNeg ⟨j.val, hj'⟩, hsame.hrho ⟨j.val, hj'⟩]
   constructor
@@ -1427,16 +1488,15 @@ public theorem spectral_cond_topm_rashomon_transferR {R : Type u} [ArchimedeanFi
     refine ⟨hpm, hpos, ?_⟩
     unfold unifiedL0ObjR at hle
     rw [hPenEq (poolBeta (poolM - 1)), hPenEq β] at hle
-    have he1 := absR_le_iff.mp (hfitErr (poolBeta (poolM - 1)) (hpoolFeas _ (by omega)))
-    have he2 := absR_le_iff.mp (hfitErr β hβ)
-    unfold unifiedL0MultiObjR; grind
+    have hlt : poolM - 1 < poolLen := hpm.symm ▸ Nat.sub_lt hpos (by decide)
+    exact ar_transfer_2delta hle (absR_le_iff.mp (hfitErr (poolBeta (poolM - 1)) (hpoolFeas _ hlt)))
+      (absR_le_iff.mp (hfitErr β hβ))
   · intro a ha β hβ hsupp
     have hle := hPerSupp a ha β hβ hsupp
     unfold unifiedL0ObjR at hle
     rw [hPenEq (poolBeta a), hPenEq β] at hle
-    have he1 := absR_le_iff.mp (hfitErr (poolBeta a) (hpoolFeas a ha))
-    have he2 := absR_le_iff.mp (hfitErr β hβ)
-    unfold unifiedL0MultiObjR; grind
+    exact ar_transfer_2delta hle (absR_le_iff.mp (hfitErr (poolBeta a) (hpoolFeas a ha)))
+      (absR_le_iff.mp (hfitErr β hβ))
 
 /-- **Concrete `iv64.h` Error-to-`δ_cond` Bridge (`<= std3`, `[ArchimedeanField R]`):** -/
 public theorem spectral_cond_frob_err_to_deltaR {n p b : Nat} {R : Type u} [ArchimedeanField R]
@@ -1486,7 +1546,7 @@ public theorem spectral_cond_frob_err_to_deltaR {n p b : Nat} {R : Type u} [Arch
             X t c) = finSum (fun t => finSum (fun k =>
               matTranspose L.toMat a k * (diagMat w k t * X t c))) := by
           refine finSum_congr fun t => ?_
-          rw [← finSum_mul_right]; exact finSum_congr fun k => by grind
+          rw [← finSum_mul_right]; exact finSum_congr fun k => Rat.mul_assoc _ _ _
         rw [h1, finSum_comm]
         exact finSum_congr fun k =>
           finSum_mul_left (matTranspose L.toMat a k) (fun t => diagMat w k t * X t c)
@@ -1505,8 +1565,9 @@ public theorem spectral_cond_frob_err_to_deltaR {n p b : Nat} {R : Type u} [Arch
           ofRat (matMul (matTranspose L.toMat) (matMul (diagMat w) X) i j) * β j) =
         finSumR (fun j : Fin p => ofRat (Xtilde i j -
           matMul (matTranspose L.toMat) (matMul (diagMat w) X) i j) * β j) := by
-      rw [← finSumR_sub]; exact finSumR_congr fun j => by rw [ofRat_sub]; grind
-    grind
+      rw [← finSumR_sub]; exact finSumR_congr fun j => by rw [ofRat_sub, ar_sub_mul]
+    rw [← hsub]
+    simp only [sub_eq_add_neg, ar_neg_add, ar_neg_neg]; ac_rfl
   have hdY_sq : normSqR dY ≤ sqR (ofRat (R := R) εY) := by
     have hEq : normSqR dY = ofRat (normSq (vecSub ytilde (L.applyLTDiag w y))) := by
       unfold normSqR normSq vecSub sqR ratSq dY
@@ -1537,19 +1598,24 @@ public theorem spectral_cond_frob_err_to_deltaR {n p b : Nat} {R : Type u} [Arch
       unfold ratSq at hle; rw [ofRat_mul] at hle; exact hle
     have h3 := le_trans (mul_le_mul_of_nonneg_right h2 (normSqR_nonneg β))
       (mul_le_mul_of_nonneg_left hNormβ (sqR_nonneg _))
-    have h4 : sqR (ofRat (R := R) εX) * sqR Rβ = sqR (ofRat εX * Rβ) := by unfold sqR; grind
+    have h4 : sqR (ofRat (R := R) εX) * sqR Rβ = sqR (ofRat εX * Rβ) := by unfold sqR; ac_rfl
     exact le_trans h1 (h4 ▸ h3)
   have hdiff_sq : normSqR (fun i => rtilde i - Lwr i) ≤ sqR δApp := by
     have hEq : normSqR (fun i => rtilde i - Lwr i) =
         normSqR dY - ofRat 2 * dotR dY dXβ + normSqR dXβ := by
       unfold normSqR dotR sqR
       rw [← finSumR_mul_left, ← finSumR_sub, ← finSumR_add]
-      exact finSumR_congr fun i => by dsimp only; rw [hdecomp i]; grind
+      have hsqSub : ∀ a b : R, (a - b) * (a - b) = a * a - ofRat 2 * (a * b) + b * b :=
+        fun a b => by
+          rw [ar_sub_mul, ar_mul_sub, ar_mul_sub, ar_ofRat_two_mul]
+          simp only [sub_eq_add_neg, ar_neg_add, ar_neg_neg]; ac_rfl
+      refine finSumR_congr fun i => ?_
+      dsimp only; rw [hdecomp i]; exact hsqSub (dY i) (dXβ i)
     have hprod : normSqR dY * normSqR dXβ ≤ sqR (ofRat εY * (ofRat εX * Rβ)) := by
       have h1 := le_trans (mul_le_mul_of_nonneg_right hdY_sq (normSqR_nonneg dXβ))
         (mul_le_mul_of_nonneg_left hdX_sq (sqR_nonneg _))
       have h2 : sqR (ofRat (R := R) εY) * sqR (ofRat εX * Rβ) =
-          sqR (ofRat εY * (ofRat εX * Rβ)) := by unfold sqR; grind
+          sqR (ofRat εY * (ofRat εX * Rβ)) := by unfold sqR; ac_rfl
       exact h2 ▸ h1
     have hcross_abs : absR (dotR dY dXβ) ≤ ofRat εY * (ofRat εX * Rβ) :=
       absR_le_of_sqR_le (mul_nonneg (ofRat_nonneg hεY) (mul_nonneg (ofRat_nonneg hεX) hRβ))
@@ -1559,15 +1625,19 @@ public theorem spectral_cond_frob_err_to_deltaR {n p b : Nat} {R : Type u} [Arch
     rw [hEq]
     have hδsq : sqR δApp =
         sqR (ofRat εY) + ofRat 2 * (ofRat εY * (ofRat εX * Rβ)) + sqR (ofRat εX * Rβ) := by
-      unfold sqR δApp; grind
+      unfold sqR δApp
+      rw [left_distrib, right_distrib, right_distrib, ar_ofRat_two_mul]; ac_rfl
     rw [hδsq]
     have h2c : -(ofRat (R := R) 2 * dotR dY dXβ) ≤ ofRat 2 * (ofRat εY * (ofRat εX * Rβ)) := by
-      have hm := mul_le_mul_of_nonneg_left hcross (le_of_lt ofRat_two_pos); grind
-    grind
+      have hm := mul_le_mul_of_nonneg_left hcross (le_of_lt ofRat_two_pos)
+      rwa [mul_neg] at hm
+    rw [sub_eq_add_neg]
+    exact ar_add_le (ar_add_le hdY_sq h2c) hdX_sq
   have hδApp_nn : 0 ≤ δApp := by
     have h1 : (0 : R) ≤ ofRat εY := ofRat_nonneg hεY
     have h2 : (0 : R) ≤ ofRat εX * Rβ := mul_nonneg (ofRat_nonneg hεX) hRβ
-    change 0 ≤ ofRat εY + ofRat εX * Rβ; grind
+    change 0 ≤ ofRat εY + ofRat εX * Rβ
+    have h := ar_add_le h1 h2; rwa [zero_add] at h
   have hPart1 := half_normSqR_perturb_bound rtilde Lwr hδApp_nn hRL hdiff_sq hNormLr
   have hPart2 : absR (ofRat (1 / 2) * normSqR Lwr - ofRat (1 / 2) * quadFormR M wr) ≤
       ofRat (1 / 2) * (ofRat εChol * sqR Rr) := by
@@ -1580,11 +1650,11 @@ public theorem spectral_cond_frob_err_to_deltaR {n p b : Nat} {R : Type u} [Arch
       have h1 : wr i * finSumR (fun j => ofRat (L.gram i j) * wr j) -
           wr i * finSumR (fun j => ofRat (M i j) * wr j) =
           wr i * (finSumR (fun j => ofRat (L.gram i j) * wr j) -
-            finSumR (fun j => ofRat (M i j) * wr j)) := by grind
+            finSumR (fun j => ofRat (M i j) * wr j)) := (ar_mul_sub _ _ _).symm
       rw [h1, ← finSumR_sub]; congr 1
-      exact finSumR_congr fun j => by rw [ofRat_sub]; grind
+      exact finSumR_congr fun j => by rw [ofRat_sub, ar_sub_mul]
     have hfac : ofRat (1 / 2) * quadFormR L.gram wr - ofRat (1 / 2) * quadFormR M wr =
-        ofRat (1 / 2) * quadFormR (matSub L.gram M) wr := by rw [← hsub]; grind
+        ofRat (1 / 2) * quadFormR (matSub L.gram M) wr := by rw [← hsub, ar_mul_sub]
     rw [hfac, absR_mul, absR_of_nonneg (le_of_lt ofRat_half_pos)]
     have hb := quadFormR_frob_bound (matSub L.gram M) hεC hChol wr
     have hRrB := mul_le_mul_of_nonneg_left hNormWr (ofRat_nonneg hεC)
@@ -1594,9 +1664,15 @@ public theorem spectral_cond_frob_err_to_deltaR {n p b : Nat} {R : Type u} [Arch
       absR (ofRat (1 / 2) * normSqR Lwr - ofRat (1 / 2) * quadFormR M wr) := by
     have heq : ofRat (1 / 2) * normSqR rtilde - ofRat (1 / 2) * quadFormR M wr =
         (ofRat (1 / 2) * normSqR rtilde - ofRat (1 / 2) * normSqR Lwr) +
-        (ofRat (1 / 2) * normSqR Lwr - ofRat (1 / 2) * quadFormR M wr) := by grind
+        (ofRat (1 / 2) * normSqR Lwr - ofRat (1 / 2) * quadFormR M wr) := by
+      simp only [sub_eq_add_neg]
+      rw [show ofRat (1 / 2) * normSqR rtilde + -(ofRat (1 / 2) * normSqR Lwr) +
+            (ofRat (1 / 2) * normSqR Lwr + -(ofRat (1 / 2) * quadFormR M wr)) =
+          ofRat (1 / 2) * normSqR rtilde + -(ofRat (1 / 2) * quadFormR M wr) +
+            (-(ofRat (1 / 2) * normSqR Lwr) + ofRat (1 / 2) * normSqR Lwr) by ac_rfl,
+        neg_add_cancel, add_zero]
     rw [heq]; exact absR_triangle _ _
-  exact le_trans htri (by grind)
+  exact le_trans htri (ar_add_le hPart1 hPart2)
 
 /-! ## 6. `SPC1` Conditioner Wire Format & Certified Output Constants (`bwen_spectral_cond.h`) -/
 
@@ -1660,9 +1736,16 @@ public theorem lowerBand_gram_zero_outside {n b : Nat} (L : LowerBand n b) (i j 
     intro t
     by_cases hi : t.val ≤ i.val ∧ i.val - t.val ≤ b
     · by_cases hj : t.val ≤ j.val ∧ j.val - t.val ≤ b
-      · omega
-      · simp only [hj, ↓reduceIte]; grind
-    · simp only [hi, ↓reduceIte]; grind
+      · exfalso
+        have hij : i.val - j.val ≤ b := Nat.sub_le_of_le_add (by
+          rw [← Nat.sub_add_cancel hi.1]; exact Nat.add_le_add hi.2 hj.1)
+        have hji : j.val - i.val ≤ b := Nat.sub_le_of_le_add (by
+          rw [← Nat.sub_add_cancel hj.1]; exact Nat.add_le_add hj.2 hi.1)
+        rcases hgt with h | h
+        · exact Nat.not_le.mpr h hij
+        · exact Nat.not_le.mpr h hji
+      · simp only [hj, ↓reduceIte, Rat.mul_zero]
+    · simp only [hi, ↓reduceIte, Rat.zero_mul]
   rw [finSum_congr hzero, finSum_zero]
 
 public theorem lowerBand_gram_symm {n b : Nat} (L : LowerBand n b) (i j : Fin n) :
@@ -1675,10 +1758,10 @@ public theorem symBandMat_symm (n b : Nat) (band : Nat → Nat → Rat) (i j : F
   unfold symBandMat
   by_cases h1 : j.val ≤ i.val
   · by_cases h2 : i.val ≤ j.val
-    · have heq : i.val = j.val := by omega
+    · have heq : i.val = j.val := Nat.le_antisymm h2 h1
       rw [ite_eq_left h1, ite_eq_left h2, heq]
     · rw [ite_eq_left h1, ite_eq_right h2]
-  · have h2 : i.val ≤ j.val := by omega
+  · have h2 : i.val ≤ j.val := Nat.le_of_lt (Nat.not_le.mp h1)
     rw [ite_eq_right h1, ite_eq_left h2]
 
 #assert_std3 banded_cholesky_compression_exactR

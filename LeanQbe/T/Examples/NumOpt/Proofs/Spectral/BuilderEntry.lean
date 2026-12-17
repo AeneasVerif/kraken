@@ -68,10 +68,6 @@ private theorem dec_sub_n {t : BitVec 64} {n : Nat} (ht : t.toNat < n) (hn : n �
     n - (t + 1).toNat < n - t.toNat := dec_sub (bv_inc_n ht hn) ht
 private theorem inc_le_n {t : BitVec 64} {n : Nat} (ht : t.toNat < n) (hn : n ≤ 1048576) :
     (t + 1).toNat ≤ n := inc_le (bv_inc_n ht hn) ht
-private theorem dec_sub_tot {t : BitVec 64} {n : Nat} (ht : t.toNat < n) (hn : n ≤ 65 * 1048576) :
-    n - (t + 1).toNat < n - t.toNat := dec_sub (bv_inc_tot ht hn) ht
-private theorem inc_le_tot {t : BitVec 64} {n : Nat} (ht : t.toNat < n) (hn : n ≤ 65 * 1048576) :
-    (t + 1).toNat ≤ n := inc_le (bv_inc_tot ht hn) ht
 private theorem len_drop_take {α : Type} {xs : List α} {a b : Nat} (h : a + b ≤ xs.length) :
     ((xs.drop a).take b).length = b := by
   rw [List.length_take, List.length_drop, Nat.min_eq_left (Nat.le_sub_of_add_le' h)]
@@ -147,14 +143,14 @@ private theorem focus_spc1_hdr {C : BuildCtx} {m : Mem 64}
     array64 C.maskPtr maskW ⋆ array64 C.rnPtr rnW ⋆ array64 C.wStackPtr wW ⋆
     array64 C.tmpNPtr tmpW ⋆ array64 C.normsPtr normsW ⋆ array64 C.fStackPtr fW ⋆ F0
   refine ⟨len0, spc1Ws.take 8, F, hhdrL,
-    by rw [hSp] at hm; exact sep_cast hm (by dsimp only [F]; fperm),
+    by rw [hSp] at hm; exact fperm% [F] hm,
     fun len' w0 w1 w2 w3 w4 w5 w6 w7 m' hm' => ?_⟩
   let hdr' : List (BitVec 64) := [w0, w1, w2, w3, w4, w5, w6, w7]
   refine hBack len' (hdr' ++ spc1Ws.drop 8) sigW maskW rnW wW tmpW normsW fW m'
     (by rw [List.length_append, show hdr'.length = 8 from rfl, List.length_drop, hspcL]
         exact Nat.add_sub_of_le hSpc8) h7 h8 h9 h10 h11 h12 h13 ?_
   rw [array64_append, show hdr'.length = 8 from rfl]
-  dsimp only [hdr']; rw [← array64_hdr8_join]; exact sep_cast hm' (by dsimp only [F]; fperm)
+  dsimp only [hdr']; rw [← array64_hdr8_join]; exact fperm% [F] hm'
 
 /-! ## 2. `bwen_sc_sharp_and_psd_wp` -/
 private def SharpState (sxPtr xPtr : BitVec 64) (sxLen : Nat) (xws : List (BitVec 64))
@@ -166,7 +162,7 @@ public theorem bwen_sc_sharp_and_psd_wp (Γ : Env)
     ∀ xs m Q X, bwenScSharpAndPsdSpec xs m Q X →
       Func.wp Γ bwen_sc_sharp_and_psd_body xs m Q X := by
   rintro ⟨xPtr, n, p, sxPtr, ⟨⟩⟩ mem Q X ⟨hBad, hGood⟩
-  unfold Func.wp bwen_sc_sharp_and_psd_body
+  dsimp only [Func.wp, bwen_sc_sharp_and_psd_body]
   have h1 : (1 : BitVec 64).toNat = 1 := rfl; have h256 : (256 : BitVec 64).toNat = 256 := rfl
   sym =>
     fsteps_nogrp
@@ -175,25 +171,21 @@ public theorem bwen_sc_sharp_and_psd_wp (Γ : Env)
     · tactic => exact Or.inr (Or.inr (Or.inl (by assumption)))
     · tactic => exact Or.inr (Or.inr (Or.inr (by assumption)))
     · ftactic =>
-      have hxNe : xPtr ≠ 0#64 := by assumption
-      have hsxNe : sxPtr ≠ 0#64 := by assumption
       have hn1 : 1 ≤ n.toNat := bv64_toNat_ne_zero (by assumption)
       have hp1 : 1 ≤ p.toNat := bv64_toNat_ne_zero (by assumption)
-      obtain ⟨hnMax, hpMax, xws, sxws0, R, hm0, hxLen, hsxLen, hQ⟩ := hGood hxNe hsxNe hn1 hp1
-      have hnM := hnMax; have hpM := hpMax; unfold bwenMaxDim at hnM hpM
-      sym =>
+      obtain ⟨hnMax, hpMax, xws, sxws0, R, hm0, hxLen, hsxLen, hQ⟩ :=
+        hGood (by assumption) (by assumption) hn1 hp1
+      have hnM := hnMax; have hpM := hpMax; dsimp only [bwenMaxDim] at hnM hpM; sym =>
         floop_inv (inv := fun (kf, ()) mk => kf.toNat ≤ 32 ∧
             SharpState sxPtr xPtr sxws0.length xws R mk) (μ := fun (kf, ()) => 32 - kf.toNat)
         · fjump; tactic => exact ⟨Nat.zero_le _, sxws0, rfl, hm0⟩
         · ftactic =>
-          rename_i mk ihk hkfLe hSt; rcases hSt with ⟨sxws, hsxL, hmk⟩
-          sym =>
+          rename_i mk ihk hkfLe hSt; rcases hSt with ⟨sxws, hsxL, hmk⟩; sym =>
             fsteps_nogrp
             · tactic => exact dec_sub_n (by assumption) (by decide)
             · tactic =>
-              refine ⟨inc_le_n (by assumption) (by decide), _, ?_,
-                sep_cast (by assumption) (by fperm)⟩
-              exact Eq.trans (by assumption) hsxL
+              refine ⟨inc_le_n (by assumption) (by decide), _, Eq.trans (by assumption) hsxL, ?_⟩
+              fperm
             · fjoin_same (fun (ns : BitVec 64) => ns.toNat = min p.toNat 16)
               · ftactic =>
                 rename_i ns hns
@@ -231,8 +223,7 @@ public theorem bwen_sc_sharp_and_psd_wp (Γ : Env)
                                 let xjPtr := xPtr + sc * st * n * 8
                                 have hmsc' : (array64 sxPtr sxws1 ⋆ array64 xjPtr xjWs ⋆
                                     (Fx ⋆ R)) msc := by
-                                  rw [hXsp] at hmsc
-                                  exact sep_cast hmsc (by dsimp only [xjPtr]; fperm)
+                                  rw [hXsp] at hmsc; exact fperm% [xjPtr] hmsc
                                 clear hmsc; sym =>
                                   fsteps_nogrp
                                   floop_inv (inv := fun (_, _, ii, ()) mii =>
@@ -245,11 +236,11 @@ public theorem bwen_sc_sharp_and_psd_wp (Γ : Env)
                                       · ftactic =>
                                         have hiiLt : ii.toNat < n.toNat := by assumption
                                         have hii1 := bv_inc_n hiiLt hnM; sym =>
-                                          fjoin_same (fun (_ : BitVec 64) => True)
+                                          fjoin_same
                                           · fsteps_nogrp
                                             · tactic => exact dec_sub hii1 hiiLt
                                             · tactic => exact ⟨rfl, inc_le hii1 hiiLt⟩
-                                          · fsteps_nogrp; all_goals tactic => trivial
+                                          · fsteps_nogrp
                                       · floop_inv (inv := fun (kf2, _, _, _, ()) mk2 =>
                                             kf2.toNat ≤ 32 ∧
                                             SharpState sxPtr xjPtr sxws0.length xjWs (Fx ⋆ R) mk2)
@@ -290,31 +281,25 @@ public theorem bwen_sc_sharp_and_psd_wp (Γ : Env)
                                                         · tactic =>
                                                           exact ⟨rfl, hiiAdd ▸ Nat.add_le_add_right
                                                             (Nat.le_of_lt hii2Lt) _⟩
-                                                    · fsteps_nogrp; fjoin_same (fun _ => True)
+                                                    · fsteps_nogrp; fjoin_same
                                                       · fsteps_nogrp
                                                         · tactic => exact dec_sub hkf2Inc hkf2Lt
                                                         · tactic =>
-                                                          refine ⟨inc_le hkf2Inc hkf2Lt, _, ?_,
-                                                            sep_cast (by assumption) (by fperm)⟩
-                                                          exact Eq.trans (by assumption) hsxL2
-                                                      · fsteps_nogrp
-                                                        · fjoin_same (fun _ => True)
-                                                          · tactic => trivial
-                                                          · fsteps_nogrp
-                                                            all_goals tactic => trivial
-                                                        · tactic => trivial
+                                                          refine ⟨inc_le hkf2Inc hkf2Lt, _,
+                                                            Eq.trans (by assumption) hsxL2, ?_⟩
+                                                          fperm
+                                                      · fsteps_nogrp; fjoin_same; fsteps_nogrp
                                             · ftactic =>
                                               have hmk2F : (array64 sxPtr sxws2 ⋆
                                                   array64 xPtr xws ⋆ R) mk2 := by
-                                                rw [hXsp]
-                                                exact sep_cast hmk2 (by dsimp only [xjPtr]; fperm)
+                                                rw [hXsp]; exact fperm% [xjPtr] hmk2
                                               sym =>
-                                                fjoin_same (fun _ => True)
+                                                fjoin_same
                                                 · fsteps_nogrp
                                                   · tactic => exact dec_sub hscInc hscLt
                                                   · tactic =>
                                                     exact ⟨inc_le hscInc hscLt, sxws2, hsxL2, hmk2F⟩
-                                                · fsteps; all_goals tactic => trivial
+                                                · fsteps
                               · fsteps; all_goals tactic => exact hQ _ sxws1 msc hsxL1 hmsc
                       · fsteps_nogrp
                         · tactic =>
@@ -338,8 +323,7 @@ private def DarkCovState (sigPtr rnPtr darkPtr : BitVec 64) (sLen rLen : Nat)
 public theorem bwen_sc_dark_cov_wp (Γ : Env) :
     ∀ xs m Q X, bwenScDarkCovSpec xs m Q X → Func.wp Γ bwen_sc_dark_cov_body xs m Q X := by
   rintro ⟨darkPtr, n, nDark, maxLag, sigPtr, rnPtr, ⟨⟩⟩ mem Q X ⟨hBad, hGood⟩
-  unfold Func.wp bwen_sc_dark_cov_body; have h1 : (1 : BitVec 64).toNat = 1 := rfl
-  sym =>
+  dsimp only [Func.wp, bwen_sc_dark_cov_body]; have h1 : (1 : BitVec 64).toNat = 1 := rfl; sym =>
     fsteps_nogrp
     · tactic => exact Or.inl (by assumption)
     · tactic => exact Or.inr (Or.inl (by assumption))
@@ -347,16 +331,12 @@ public theorem bwen_sc_dark_cov_wp (Γ : Env) :
     · tactic => exact Or.inr (Or.inr (Or.inr (Or.inl (by assumption))))
     · tactic => exact Or.inr (Or.inr (Or.inr (Or.inr (by assumption))))
     · ftactic =>
-      have hDNe : darkPtr ≠ 0#64 := by assumption
-      have hSNe : sigPtr ≠ 0#64 := by assumption
-      have hRNe : rnPtr ≠ 0#64 := by assumption
       have hn1 : 1 ≤ n.toNat := bv64_toNat_ne_zero (by assumption)
       have hnd2 : 2 ≤ nDark.toNat := Nat.le_of_not_lt (by assumption)
       obtain ⟨hnMax, hndMax, dws, sws0, rws0, R, hm0, hdLen, hsLen, hrLen, hQ⟩ :=
-        hGood hDNe hSNe hRNe hn1 hnd2
-      unfold bwenMaxDim at hnMax
-      have hndn : nDark.toNat * n.toNat ≤ 65535 * 1048576 := Nat.mul_le_mul hndMax hnMax
-      sym =>
+        hGood (by assumption) (by assumption) (by assumption) hn1 hnd2
+      dsimp only [bwenMaxDim] at hnMax
+      have hndn : nDark.toNat * n.toNat ≤ 65535 * 1048576 := Nat.mul_le_mul hndMax hnMax; sym =>
         fsteps_nogrp
         floop_inv (inv := fun (_, i, ()) mi => i.toNat ≤ n.toNat ∧
             DarkCovState sigPtr rnPtr darkPtr sws0.length rws0.length dws R mi)
@@ -379,17 +359,15 @@ public theorem bwen_sc_dark_cov_wp (Γ : Env) :
                       have hdLt : d.toNat < nDark.toNat := by assumption
                       have hdInc := bv_inc_n hdLt (Nat.le_trans hndMax (by decide))
                       have ⟨hdn, hdni, hidxLt⟩ :=
-                        mat_idx_bds hdLt hndMax hiLt hnMax (Nat.mul_comm n.toNat _ ▸ hdLen)
-                      sym =>
+                        mat_idx_bds hdLt hndMax hiLt hnMax (Nat.mul_comm n.toNat _ ▸ hdLen); sym =>
                         fsteps_nogrp
                         · tactic => exact dec_sub hdInc hdLt
                         · tactic => exact ⟨rfl, inc_le hdInc hdLt⟩
                     · tactic => exact dec_sub hiInc hiLt
                     · tactic =>
-                      refine ⟨inc_le hiInc hiLt, _, rws, ?_, hrL,
-                        sep_cast (by assumption) (by fperm)⟩
-                      exact Eq.trans (by assumption) hsL
-            · fsteps_nogrp; fjoin_same (fun _ => True)
+                      refine ⟨inc_le hiInc hiLt, _, rws, Eq.trans (by assumption) hsL, hrL, ?_⟩
+                      fperm
+            · fsteps_nogrp; fjoin_same
               · fsteps_nogrp
                 floop_inv (inv := fun (i, ()) mi2 => i.toNat ≤ n.toNat ∧
                     DarkCovState sigPtr rnPtr darkPtr sws0.length rws0.length dws R mi2)
@@ -402,14 +380,14 @@ public theorem bwen_sc_dark_cov_wp (Γ : Env) :
                     · ftactic =>
                       have hi2Lt : i.toNat < n.toNat := by assumption
                       have hi2Inc := bv_inc_n hi2Lt hnMax; sym =>
-                        fsteps_nogrp; fjoin_same (fun _ => True)
+                        fsteps_nogrp; fjoin_same
                         · fsteps_nogrp
                           · tactic => exact dec_sub hi2Inc hi2Lt
                           · tactic =>
-                            refine ⟨inc_le hi2Inc hi2Lt, _, rws2, ?_, hrL2,
-                              sep_cast (by assumption) (by fperm)⟩
-                            exact Eq.trans (by assumption) hsL2
-                        · fsteps_nogrp; all_goals tactic => trivial
+                            refine ⟨inc_le hi2Inc hi2Lt, _, rws2,
+                              Eq.trans (by assumption) hsL2, hrL2, ?_⟩
+                            fperm
+                        · fsteps_nogrp
                     · fsteps_nogrp; fjoin_same (fun (ml : BitVec 64) => ml.toNat < n.toNat)
                       · ftactic =>
                         rename_i ml hmlLt; sym =>
@@ -451,8 +429,7 @@ public theorem bwen_sc_dark_cov_wp (Γ : Env) :
                                         let efPtr := darkPtr + d * n * 8
                                         have hmlag' : (array64 sigPtr sws3 ⋆ array64 rnPtr rws3 ⋆
                                             array64 efPtr efWs ⋆ (Fd ⋆ R)) mlag := by
-                                          rw [hDsp] at hmlag
-                                          exact sep_cast hmlag (by dsimp only [efPtr]; fperm)
+                                          rw [hDsp] at hmlag; exact fperm% [efPtr] hmlag
                                         clear hmlag; sym =>
                                           fsteps_nogrp
                                           floop_inv (inv := fun (_, t, ()) mt =>
@@ -481,25 +458,34 @@ public theorem bwen_sc_dark_cov_wp (Γ : Env) :
                                             · tactic => exact dec_sub hlagInc hlagLt1
                                             · tactic => exact ⟨inc_le hlagInc hlagLt1, hStL2⟩
                                         · fsteps_nogrp
-                                          · fjoin_same (fun _ => True)
+                                          · fjoin_same
                                             · fsteps_nogrp; tactic =>
-                                                refine ⟨sws3, _, hsL3, ?_,
-                                                  sep_cast (by assumption) (by fperm)⟩
-                                                exact Eq.trans (by assumption) hrL3
-                                            · fsteps_nogrp; all_goals tactic => trivial
+                                                refine ⟨sws3, _, hsL3,
+                                                  Eq.trans (by assumption) hrL3, ?_⟩
+                                                fperm
+                                            · fsteps_nogrp
                                           · tactic =>
-                                            refine ⟨sws3, _, hsL3, ?_,
-                                              sep_cast (by assumption) (by fperm)⟩
-                                            exact Eq.trans (by assumption) hrL3
+                                            refine ⟨sws3, _, hsL3,
+                                              Eq.trans (by assumption) hrL3, ?_⟩
+                                            fperm
                               · tactic => exact hQ sws3 rws3 mlag hsL3 hrL3 hmlag
                       · fsteps_nogrp
                         · tactic => exact Nat.lt_trans (by assumption) (Nat.sub_lt hn1 (by decide))
                         · tactic =>
                           rw [bv64_sub_small (a := n) (b := 1) hn1, h1]
                           exact Nat.sub_lt hn1 (by decide)
-              · fsteps_nogrp; all_goals tactic => trivial
+              · fsteps_nogrp
 
 /-! ## 4. `bwen_spectral_build_banded_L_wp` (Sliced Entry & Remaining Branches) -/
+private theorem wp_cut_tail {α : Type} {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 64}
+    {f : α → Expr Val Cont [.bool]} {a : α}
+    (P : α → Prop) (ha : P a) (hf : ∀ k : α, P k → wp Γ Q X (f k) m) :
+    wp Γ Q X (f a) m := hf a ha
+private theorem wp_cut_tail2 {α β : Type} {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 64}
+    {f : α → β → Expr Val Cont [.bool]} {a : α} {b : β}
+    (P1 : α → Prop) (P2 : β → Prop) (ha : P1 a) (hb : P2 b)
+    (hf : ∀ k1 k2, P1 k1 → P2 k2 → wp Γ Q X (f k1 k2) m) :
+    wp Γ Q X (f a b) m := hf a b ha hb
 private c0_subexpr! buildIdentitySub from buildModeDispatchSub at [to_group 1, body 0]
 private c0_subexpr! buildIdWrHdrSub from buildIdentitySub at
   [after_call "bwen_sc_cond_bytes_size", to_jnz 1, jnzF, to_group 1, body 0, to_jnz 1, jnzF]
@@ -518,18 +504,37 @@ private c0_subexpr_slice! buildHeadSlice from bwen_spectral_build_banded_L_body 
              to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
              to_jnz 1, jnzF, to_jnz 1, jnzF,
              to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF]]
+private c0_subexpr_slice! buildAfterGuardsSlice from buildAfterGuardsSub at []
+  cut [k at [to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
+             to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
+             to_group 1, body 0, to_jnz 1, jnzF, to_group 1, body 0, to_group 1, body 0,
+             to_group 1, body 0, to_group 1, body 0]]
+private c0_subexpr_slice! buildPrepSlice from buildPrepSub at []
+  cut [k at [to_group 1, body 0, to_group 1, body 0, to_jnz 1, jnzF]]
+private c0_subexpr_slice! buildPrepPostInitSlice from buildPrepPostInitSub at []
+  cut [k at [to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
+             after_call "bwen_sc_cap_sigma_and_spikes", to_jnz 1, jnzT]]
+private c0_subexpr_slice! buildPostCapSlice from buildPostCapSub at []
+  cut [k at [to_group 1, body 0, to_group 1, body 0]]
+private c0_subexpr_slice! buildPostModeSlice from buildPostModeSub at []
+  cut [k at [to_group 1, body 0, after_call "bwen_sc_cond_bytes_size", to_jnz 1, jnzF,
+             after_call "bwen_sc_form_normal_and_chol", to_jnz 1, jnzT]]
+private c0_subexpr_slice! buildPresScaleSlice from buildPresScaleAndWrSub at []
+  cut [kHdr at [to_group 1, body 0],
+       kPost at [to_group 1, entry, to_jnz 1, jnzT, to_group 1, body 0, to_group 1, body 0,
+                 to_group 1, body 0, to_jnz 1, jnzF]]
 private theorem spc1_has_band (C : BuildCtx) {outB : Nat} (h1 : outB ≤ spcMaxBw)
     (h2 : ∀ mCap : Nat, C.mBV.toNat ≤ mCap → outB ≤ 2 * mCap + 16) :
     8 + 2 * ((outB + 1) * C.n) ≤ C.spc1Len := by
   rcases C.hmCap with ⟨mCap, hmLe, hspc⟩
   have hle : outB ≤ min spcMaxBw (2 * mCap + 16) := Nat.le_min.mpr ⟨h1, h2 mCap hmLe⟩
-  unfold scSpc1MaxBytes spc1HdrBytes at hspc; dsimp only at hspc
+  dsimp only [scSpc1MaxBytes, spc1HdrBytes] at hspc
   have hmin : min spcMaxBw (min spcMaxBw (2 * mCap + 16)) = min spcMaxBw (2 * mCap + 16) :=
     Nat.min_eq_right (Nat.min_le_left _ _)
   rw [hmin] at hspc
   have hmul : (outB + 1) * C.n ≤ (min spcMaxBw (2 * mCap + 16) + 1) * C.n :=
     Nat.mul_le_mul_right C.n (Nat.add_le_add_right hle 1)
-  unfold BuildCtx.n at hmul ⊢
+  dsimp only [BuildCtx.n] at hmul ⊢
   rw [mul_2_8_assoc] at hspc
   have h8 : (8 + 2 * ((outB + 1) * C.nBV.toNat)) * 8 ≤ C.spc1Len * 8 := by
     rw [Nat.add_mul, show 2 * ((outB + 1) * C.nBV.toNat) * 8 = 16 * ((outB + 1) * C.nBV.toNat) from
@@ -539,10 +544,10 @@ private theorem spc1_has_band (C : BuildCtx) {outB : Nat} (h1 : outB ≤ spcMaxB
   exact Nat.le_of_mul_le_mul_right h8 (by decide)
 private theorem spc1_has_id (C : BuildCtx) : 8 + 3 * C.n ≤ C.spc1Len := by
   rcases C.hmCap with ⟨mCap, _, hspc⟩
-  unfold scSpc1MaxBytes spc1HdrBytes at hspc; dsimp only at hspc
+  dsimp only [scSpc1MaxBytes, spc1HdrBytes] at hspc
   have hmul : C.n ≤ (min spcMaxBw (min spcMaxBw (2 * mCap + 16)) + 1) * C.n :=
     Nat.le_mul_of_pos_left C.n (Nat.succ_pos _)
-  unfold BuildCtx.n at hmul ⊢
+  dsimp only [BuildCtx.n] at hmul ⊢
   rw [mul_2_8_assoc] at hspc
   have h8 : (8 + 3 * C.nBV.toNat) * 8 ≤ C.spc1Len * 8 := by
     have h24 : 3 * C.nBV.toNat * 8 = 16 * C.nBV.toNat + C.nBV.toNat * 8 := by
@@ -579,10 +584,11 @@ private theorem spc1_join_id {base : BitVec 64} {n : Nat} (hW lW wW mW tW : List
       array64 (base + BitVec.ofNat 64 (8 * (8 + 2 * n))) mW ⋆
       array64 (base + BitVec.ofNat 64 (8 * (8 + 3 * n))) tW) =
       array64 base (hW ++ lW ++ wW ++ mW ++ tW) := by
-  repeat rw [array64_append]
-  simp only [List.length_append, hh, hl, hw, hm,
+  rw [array64_append, array64_append, array64_append, array64_append,
+    List.length_append, List.length_append, List.length_append, List.length_append,
+    List.length_append, List.length_append, hh, hl, hw, hm,
     show 8 + n + n = 8 + 2 * n from by rw [Nat.add_assoc, ← Nat.two_mul],
-    add_k_mul 8 n 2, sep_assoc]
+    add_k_mul 8 n 2]
 private theorem spc1_band_focus {base bandEnt : BitVec 64} {ws : List (BitVec 64)}
     (h : 8 + 2 * bandEnt.toNat ≤ ws.length) :
     ∃ (lWs mWs : List (BitVec 64)) (F : Mem 64 → Prop),
@@ -614,9 +620,9 @@ private theorem spc1_band_focus {base bandEnt : BitVec 64} {ws : List (BitVec 64
     refine ⟨ws.take 8 ++ l' ++ m' ++ ws.drop (8 + 2 * b), by
       rw [List.length_append, List.length_append, List.length_append, htk8, hl', hm',
         List.length_drop, h2b]; exact Nat.add_sub_of_le h, ?_⟩
-    repeat rw [array64_append]
-    simp only [List.length_append, htk8, hl', hm']
-    rw [h2b, hlAddr, hmAddr]; fperm
+    rw [array64_append, array64_append, array64_append,
+      List.length_append, List.length_append, List.length_append, htk8, hl', hm',
+      h2b, hlAddr, hmAddr]; fperm
 private theorem inv_of_mem3 {p1 p2 p3 : BitVec 64} {n : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     {a1 a2 a3 : List (BitVec 64)}
     (hm : (array64 p1 a1 ⋆ (array64 p2 a2 ⋆ (array64 p3 a3 ⋆ R))) m)
@@ -624,18 +630,21 @@ private theorem inv_of_mem3 {p1 p2 p3 : BitVec 64} {n : Nat} {R : Mem 64 → Pro
     ∃ x1 x2 x3 : List (BitVec 64), x1.length = n ∧ x2.length = n ∧ x3.length = n ∧
       (array64 p1 x1 ⋆ (array64 p2 x2 ⋆ (array64 p3 x3 ⋆ R))) m :=
   ⟨a1, a2, a3, h1, h2, h3, hm⟩
+private theorem bv64_or2_lo32 {n a b : BitVec 64} {k : Nat}
+    (hn : n.toNat < 2 ^ 32) (hk : 32 ≤ k) :
+    ((n ||| (a <<< (32 : Nat)) ||| (b <<< k)) &&& 0xFFFFFFFF#64) = n := by
+  ext i hi; simp only [BitVec.getElem_and, BitVec.getElem_or, BitVec.getElem_shiftLeft,
+    bv64_mask32_bit i hi]
+  by_cases h32 : i < 32
+  · simp [h32, Nat.lt_of_lt_of_le h32 hk]
+  · simp [h32, bv64_bit_zero_of_lt n 32 i hi hn (Nat.le_of_not_lt h32)]
 private theorem pack_nmn_bits {nBV fmBV nbBV : BitVec 64}
     (hn : nBV.toNat < 2 ^ 32) (hfm : fmBV.toNat ≤ 32) (hnb : nbBV.toNat ≤ 3) :
     let nmn := nBV ||| (fmBV <<< (32 : Nat)) ||| (nbBV <<< (40 : Nat))
     (nmn &&& 0xFFFFFFFF#64).toNat = nBV.toNat ∧
     ((nmn >>> 32#64) &&& 255#64).toNat = fmBV.toNat ∧
     ((nmn >>> 40#64) &&& 255#64).toNat = nbBV.toNat := by
-  have h1 : (nBV ||| (fmBV <<< (32 : Nat)) ||| (nbBV <<< (40 : Nat))) &&& 0xFFFFFFFF#64 = nBV := by
-    ext i hi; simp only [BitVec.getElem_and, BitVec.getElem_or, BitVec.getElem_shiftLeft,
-      bv64_mask32_bit i hi]
-    by_cases h32 : i < 32
-    · simp [h32, Nat.lt_trans h32 (by decide : 32 < 40)]
-    · simp [h32, bv64_bit_zero_of_lt nBV 32 i hi hn (Nat.le_of_not_lt h32)]
+  have h1 := bv64_or2_lo32 (a := fmBV) (b := nbBV) hn (by decide : 32 ≤ 40)
   have h2 : ((nBV ||| (fmBV <<< (32 : Nat)) ||| (nbBV <<< (40 : Nat))) >>> (32 : Nat)) &&& 255#64 =
       fmBV := by
     ext i hi; simp only [BitVec.getElem_and, BitVec.getElem_ushiftRight, bv64_mask8_bit i hi]
@@ -666,14 +675,7 @@ private theorem pack_nmn_bits {nBV fmBV nbBV : BitVec 64}
   exact ⟨congrArg BitVec.toNat h1, congrArg BitVec.toNat h2, congrArg BitVec.toNat h3⟩
 private theorem pack_cap_flags_lo32 {nBV spFl shFl : BitVec 64} (hn : nBV.toNat < 2 ^ 32) :
     ((nBV ||| (spFl <<< (32 : Nat)) ||| (shFl <<< (33 : Nat))) &&& 0xFFFFFFFF#64).toNat =
-      nBV.toNat := by
-  have h1 : (nBV ||| (spFl <<< (32 : Nat)) ||| (shFl <<< (33 : Nat))) &&& 0xFFFFFFFF#64 = nBV := by
-    ext i hi; simp only [BitVec.getElem_and, BitVec.getElem_or, BitVec.getElem_shiftLeft,
-      bv64_mask32_bit i hi]
-    by_cases h32 : i < 32
-    · simp [h32, Nat.lt_trans h32 (by decide : 32 < 33)]
-    · simp [h32, bv64_bit_zero_of_lt nBV 32 i hi hn (Nat.le_of_not_lt h32)]
-  exact congrArg BitVec.toNat h1
+      nBV.toNat := congrArg BitVec.toNat (bv64_or2_lo32 hn (by decide : 32 ≤ 33))
 private theorem call_form_normal_chol {Γ : Env} {bs : List Ty} {Q : Post bs} {X : XPost}
     (hChol : Γ.Has "bwen_sc_form_normal_and_chol" bwenScFormNormalAndCholSpec)
     {fPtr wPtr nmn delta mPtr lPtr : BitVec 64} {fws wws mws lws : List (BitVec 64)}
@@ -698,29 +700,25 @@ private theorem build_id_wr_hdr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (C : BuildCtx) {sigmaCap cflags csize : BitVec 64} {mi : Mem 64}
     (hSpc8 : 8 ≤ C.spc1Len) (hStI : BuildSplitState C mi) (hQ : BuildPost C Q) :
     wp Γ Q X (buildIdWrHdrSub C.spc1Ptr C.spc1LenPtr C.nBV sigmaCap cflags csize) mi := by
-  unfold buildIdWrHdrSub
-  obtain ⟨len', hdr, F, _, hmH, hRej⟩ := focus_spc1_hdr hSpc8 hStI
+  dsimp only [buildIdWrHdrSub]; obtain ⟨len', hdr, F, _, hmH, hRej⟩ := focus_spc1_hdr hSpc8 hStI
   sym =>
-    fsteps
-    tactic =>
+    fsteps; tactic =>
       rename_i hmFin
       exact buildSplitState_to_state
-        (hRej csize spc1WireMagic spc1WireVersion C.nBV 0#64 cflags r 0#64 csize _
-          (sep_cast hmFin (by fperm)))
+        (hRej csize spc1WireMagic spc1WireVersion C.nBV 0#64 cflags r 0#64 csize _ (fperm% hmFin))
 private theorem build_identity_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hCondSz : Γ.Has "bwen_sc_cond_bytes_size" bwenScCondBytesSizeSpec)
     (C : BuildCtx) {sigmaCap : BitVec 64} {mem : Mem 64}
     (hSt : BuildSplitState C mem) (hQ : BuildPost C Q) :
     wp Γ Q X (buildIdentitySub C.spc1Ptr C.spc1LenPtr C.nBV sigmaCap C.sigEffPtr C.maskPtr)
       mem := by
-  unfold buildIdentitySub; have hFalse : Q (false, ()) mem := buildPost_of_split hQ false hSt
-  have hSpcId := spc1_has_id C; have hnMax := C.hnMax; unfold bwenMaxDim at hnMax
+  dsimp only [buildIdentitySub]; have hFalse : Q (false, ()) mem := buildPost_of_split hQ false hSt
+  have hSpcId := spc1_has_id C; have hnMax := C.hnMax; dsimp only [bwenMaxDim] at hnMax
   obtain ⟨len', spc1Ws, sigW, maskW, rnW, wW, tmpW, normsW, fW, F0, hspcL, h7, h8, h9, h10, h11,
     h12, h13, hm, hBack⟩ := hSt.focus_core
   let Rrest : Mem 64 → Prop := array64 C.probPtr C.pws ⋆ array64 C.cfgPtr C.cws ⋆
     array64 C.rnPtr rnW ⋆ array64 C.wStackPtr wW ⋆ array64 C.tmpNPtr tmpW ⋆
-    array64 C.normsPtr normsW ⋆ array64 C.fStackPtr fW ⋆ F0
-  sym =>
+    array64 C.normsPtr normsW ⋆ array64 C.fStackPtr fW ⋆ F0; sym =>
     fsteps_nogrp; fcall hCondSz; fsteps_nogrp
     · tactic => exact hFalse
     · ftactic =>
@@ -752,10 +750,8 @@ private theorem build_identity_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         array64 (C.spc1Ptr + BitVec.ofNat 64 (8 * (8 + 3 * C.n))) tWs ⋆ Rrest
       have hmInit : (array64 wPtr wWs0 ⋆ (array64 mPtr mWs0 ⋆ (array64 lPtr lWs0 ⋆
           (array64 C.sigEffPtr sigW ⋆ (array64 C.maskPtr maskW ⋆ Rloc))))) mem := by
-        rw [hSpcSp] at hm
-        exact sep_cast hm (by dsimp only [Rloc, Rrest, hdrWs, lWs0, wWs0, mWs0, tWs]; fperm)
-      clear hm
-      sym =>
+        rw [hSpcSp] at hm; exact fperm% [Rloc, Rrest, hdrWs, lWs0, wWs0, mWs0, tWs] hm
+      clear hm; sym =>
         floop_inv (inv := fun (i, ()) mi => i.toNat ≤ C.n ∧ ∃ wWs mWs lWs : List (BitVec 64),
             wWs.length = C.n ∧ mWs.length = C.n ∧ lWs.length = C.n ∧
             (array64 wPtr wWs ⋆ (array64 mPtr mWs ⋆ (array64 lPtr lWs ⋆
@@ -777,25 +773,23 @@ private theorem build_identity_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               rw [hlAddr, hwAddr, hmAddr] at hJ
               refine build_id_wr_hdr_wp C (le_of_add_le_left hSpcId)
                 (hBack len' (hdrWs ++ lWs ++ wWs ++ mWs ++ tWs) sigW maskW rnW wW tmpW normsW fW mi
-                  (by simp only [List.length_append, hLs.1, hlL, hwL, hmL, hLs.2.2.2.2,
+                  (by rw [List.length_append, List.length_append, List.length_append,
+                        List.length_append, hLs.1, hlL, hwL, hmL, hLs.2.2.2.2,
                         show 8 + C.n + C.n = 8 + 2 * C.n from by rw [Nat.add_assoc, ← Nat.two_mul],
                         add_k_mul 8 C.n 2]
                       exact Nat.add_sub_of_le hSpcId)
                   h7 h8 h9 h10 h11 h12 h13 ?_) hQ
-              rw [← hJ]; exact sep_cast hmi (by dsimp only [Rloc, Rrest]; fperm)
+              rw [← hJ]; exact fperm% [Rloc, Rrest] hmi
 private theorem build_pres_wr_hdr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (C : BuildCtx) {outB csize : BitVec 64} {mJ : Mem 64}
     (hSpc8 : 8 ≤ C.spc1Len) (hStJ : BuildSplitState C mJ) (hQ : BuildPost C Q) :
     wp Γ Q X (buildPresWrHdrSub C.spc1Ptr C.spc1LenPtr C.nBV outB csize) mJ := by
-  unfold buildPresWrHdrSub
-  obtain ⟨len', hdr, F, _, hmWr, hRej⟩ := focus_spc1_hdr hSpc8 hStJ
+  dsimp only [buildPresWrHdrSub]; obtain ⟨len', hdr, F, _, hmWr, hRej⟩ := focus_spc1_hdr hSpc8 hStJ
   sym =>
-    fsteps
-    tactic =>
+    fsteps; tactic =>
       rename_i hmFin
       exact buildSplitState_to_state
-        (hRej csize spc1WireMagic spc1WireVersion C.nBV outB 2#64 0#64 0#64 csize _
-          (sep_cast hmFin (by fperm)))
+        (hRej csize spc1WireMagic spc1WireVersion C.nBV outB 2#64 0#64 0#64 csize _ (fperm% hmFin))
 private theorem build_pres_post_c_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hSort : Γ.Has "bwen_sc_sort_f64" bwenScSortF64Spec)
     {pBV normsPtr bandEnt lOutPtr mOutPtr ns iEnd : BitVec 64} {Jp : Tup Cont [[i64]]}
@@ -812,14 +806,13 @@ private theorem build_pres_post_c_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (array64 lOutPtr lW ⋆ array64 mOutPtr mW ⋆ array64 normsPtr n0S ⋆
         array64 (normsPtr + pBV * 8) n1S ⋆ Rloc) mF → Jp.fst (iEnd, ()) mF) :
     wp Γ Q X (buildPresPostCSub pBV normsPtr bandEnt lOutPtr mOutPtr Jp ns iEnd) mc := by
-  unfold buildPresPostCSub; have h1 : (1 : BitVec 64).toNat = 1 := rfl
+  dsimp only [buildPresPostCSub]; have h1 : (1 : BitVec 64).toNat = 1 := rfl
   refine call_sort_f64_prefix hSort (ws := n0W) (Nat.le_trans hnsLe hpMax) (hn0L.symm ▸ hnsLe)
-    (sep_cast hmc (by fperm)) fun n0S m1 hn0SL hm1 => ?_
-  sym =>
+    (fperm% hmc) fun n0S m1 hn0SL hm1 => ?_; sym =>
     fsteps_nogrp
     ftactic =>
       refine call_sort_f64_prefix hSort (ws := n1W) (Nat.le_trans hnsLe hpMax) (hn1L.symm ▸ hnsLe)
-        (sep_cast hm1 (by fperm)) fun n1S m2 hn1SL hm2 => ?_
+        (fperm% hm1) fun n1S m2 hn1SL hm2 => ?_
       have hmid : (ns >>> (1 : Nat)).toNat = ns.toNat / 2 := by
         rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
       have hdivLt : ns.toNat / 2 < ns.toNat := Nat.div_lt_self hns1 (by decide)
@@ -837,50 +830,34 @@ private theorem build_pres_post_c_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         have hdivPos : 1 ≤ ns.toNat / 2 := Nat.pos_of_ne_zero fun h0 => Nat.ne_of_gt hns1
             (by rw [← Nat.div_add_mod ns.toNat 2, h0, hmod0])
         exact ⟨by rw [bv64_sub_small (hmid.symm ▸ hdivPos), hmid, h1], hdivPos⟩
-      sym =>
-        fjoin_same (fun (_ : BitVec 64) => True)
-        · fsteps_nogrp; fjoin_same (fun (_ : BitVec 64) => True)
+      let St := fun mF => ∃ lW mW : List (BitVec 64),
+        lW.length = bandEnt.toNat ∧ mW.length = bandEnt.toNat ∧
+        (array64 lOutPtr lW ⋆ (array64 mOutPtr mW ⋆
+          (array64 normsPtr n0S ⋆ array64 (normsPtr + pBV * 8) n1S ⋆ Rloc))) mF
+      have hSt0 : St m2 := ⟨lWs0, mWs0, hlL0, hmL0, fperm% hm2⟩; sym =>
+        fjoin_same
+        · fsteps_nogrp; fjoin_same
           · fsteps_nogrp
-            fjoin0 (fun mF => ∃ lW mW : List (BitVec 64),
-              lW.length = bandEnt.toNat ∧ mW.length = bandEnt.toNat ∧
-              (array64 lOutPtr lW ⋆ (array64 mOutPtr mW ⋆
-                (array64 normsPtr n0S ⋆ array64 (normsPtr + pBV * 8) n1S ⋆ Rloc))) mF)
+            fjoin0 St
             · ftactic =>
               rename_i mF lW mW hlW hmW hmF
               exact hDone lW mW n0S n1S mF hlW hmW (hn0SL.trans hn0L) (hn1SL.trans hn1L)
-                (sep_cast hmF (by fperm))
+                (fperm% hmF)
             · fsteps_nogrp
-              · floop_inv
-                  (inv := fun (t, ()) mt =>
-                    t.toNat ≤ bandEnt.toNat ∧ ∃ lW mW : List (BitVec 64),
-                      lW.length = bandEnt.toNat ∧ mW.length = bandEnt.toNat ∧
-                      (array64 lOutPtr lW ⋆ (array64 mOutPtr mW ⋆
-                        (array64 normsPtr n0S ⋆ array64 (normsPtr + pBV * 8) n1S ⋆ Rloc))) mt)
-                  (μ := fun (t, ()) => bandEnt.toNat - t.toNat)
-                · fjump
-                  tactic =>
-                    exact ⟨Nat.zero_le _, lWs0, mWs0, hlL0, hmL0, sep_cast hm2 (by fperm)⟩
-                · ftactic =>
-                  rename_i mt iht htLe lW mW hlW hmW hmt
-                  sym =>
-                    fsteps_nogrp
-                    · tactic => exact dec_sub_tot (by assumption) hbandMax
-                    · tactic =>
-                      rename_i pkM _ hpkM hmNew
-                      refine ⟨inc_le_tot (by assumption) hbandMax, _, pkM, ?_, hpkM.trans hmW,
-                        sep_cast hmNew (by fperm)⟩
-                      exact Eq.trans (by assumption) hlW
-                    · tactic => exact ⟨lW, mW, hlW, hmW, hmt⟩
-              · tactic => exact ⟨lWs0, mWs0, hlL0, hmL0, sep_cast hm2 (by fperm)⟩
-              · tactic => exact ⟨lWs0, mWs0, hlL0, hmL0, sep_cast hm2 (by fperm)⟩
+              floop_inv (inv := fun (t, ()) mt => t.toNat ≤ bandEnt.toNat ∧ St mt)
+                (μ := fun (t, ()) => bandEnt.toNat - t.toNat)
+              · fjump; tactic => exact ⟨Nat.zero_le _, hSt0⟩
+              · ftactic =>
+                rename_i mt iht htLe lW mW hlW hmW hmt; sym =>
+                  fsteps_nogrp
+                  · tactic => exact dec_sub (bv_inc_tot (by assumption) hbandMax) (by assumption)
+                  · tactic =>
+                    rename_i pkM _ hpkM hmNew
+                    exact ⟨inc_le (bv_inc_tot (by assumption) hbandMax) (by assumption), _, pkM,
+                      Eq.trans (by assumption) hlW, hpkM.trans hmW, fperm% hmNew⟩
+                  · tactic => exact ⟨lW, mW, hlW, hmW, hmt⟩
           · fsteps_nogrp
-            · tactic => trivial
-            · ftactic =>
-              have ⟨_, _⟩ := hEvenSub (by assumption); sym => fsteps_nogrp; tactic => trivial
         · fsteps_nogrp
-          · tactic => trivial
-          · ftactic =>
-            have ⟨_, _⟩ := hEvenSub (by assumption); sym => fsteps_nogrp; tactic => trivial
 private theorem build_pres_scale_and_wr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hSort : Γ.Has "bwen_sc_sort_f64" bwenScSortF64Spec)
     (C : BuildCtx) {iDead outB csize bandEnt lOutPtr mOutPtr : BitVec 64} {mem : Mem 64}
@@ -891,17 +868,35 @@ private theorem build_pres_scale_and_wr_wp {Γ : Env} {Q : Post [.bool]} {X : XP
     (hSt : BuildSplitState C mem) (hQ : BuildPost C Q) :
     wp Γ Q X (buildPresScaleAndWrSub C.spc1Ptr C.spc1LenPtr C.nBV C.pBV C.mflags
       C.xInPtr C.normsPtr iDead outB csize bandEnt lOutPtr mOutPtr) mem := by
-  unfold buildPresScaleAndWrSub
+  fsplit_wp buildPresScaleSlice_eq
   have hnDef : C.n = C.nBV.toNat := rfl; have hpDef : C.p = C.pBV.toNat := rfl
   have hn1 := C.hn1; have hnMax := C.hnMax; have hp1 := C.hp1; have hpMax := C.hpMax
   have hSpcB := spc1_has_band C houtBLe houtBMax
-  unfold bwenMaxDim at hnMax hpMax; unfold spcMaxBw at houtBLe
+  dsimp only [bwenMaxDim] at hnMax hpMax; dsimp only [spcMaxBw] at houtBLe
   have hbandMax : bandEnt.toNat ≤ 65 * 1048576 :=
     hbandEq.symm ▸ Nat.mul_le_mul (Nat.add_le_add_right houtBLe 1) hnMax
   have h1 : (1 : BitVec 64).toNat = 1 := rfl; have h32 : (32 : BitVec 64).toNat = 32 := rfl
+  refine wp_cut_tail2
+    (fun kH => ∀ mJ, BuildSplitState C mJ → wp Γ Q X kH mJ)
+    (fun kP => ∀ (Jp : Tup Cont [[i64]]) (ns iEnd : BitVec 64)
+      (lWs0 mWs0 n0W n1W : List (BitVec 64)) (Rloc : Mem 64 → Prop) (mc : Mem 64),
+      1 ≤ ns.toNat → ns.toNat ≤ C.p → lWs0.length = bandEnt.toNat → mWs0.length = bandEnt.toNat →
+      n0W.length = C.p → n1W.length = C.p →
+      (array64 lOutPtr lWs0 ⋆ array64 mOutPtr mWs0 ⋆ array64 C.normsPtr n0W ⋆
+        array64 (C.normsPtr + C.pBV * 8) n1W ⋆ Rloc) mc →
+      (∀ (lW mW n0S n1S : List (BitVec 64)) (mF : Mem 64),
+        lW.length = bandEnt.toNat → mW.length = bandEnt.toNat →
+        n0S.length = C.p → n1S.length = C.p →
+        (array64 lOutPtr lW ⋆ array64 mOutPtr mW ⋆ array64 C.normsPtr n0S ⋆
+          array64 (C.normsPtr + C.pBV * 8) n1S ⋆ Rloc) mF → Jp.fst (iEnd, ()) mF) →
+      wp Γ Q X (kP Jp ns iEnd) mc)
+    (fun _ hStJ => build_pres_wr_hdr_wp C (le_of_add_le_left hSpcB) hStJ hQ)
+    (fun _ _ _ _ _ _ _ _ _ h1 h2 h3 h4 h5 h6 hm hd =>
+      build_pres_post_c_wp hSort C.hpMax h1 h2 hbandMax h3 h4 h5 h6 hm hd)
+    (fun kHdr kPost hkHdr hkPost => ?_)
+  dsimp only [buildPresScaleSlice]
   refine wp_join_group (ts := [i64]) (fun _ mJ => BuildSplitState C mJ)
-    (fun _ _ mJ hStJ => build_pres_wr_hdr_wp C (le_of_add_le_left hSpcB) hStJ hQ) (fun Jp hJp => ?_)
-  sym =>
+    (fun _ _ mJ hStJ => hkHdr mJ hStJ) (fun Jp hJp => ?_); sym =>
     fsteps_nogrp
     · ftactic =>
       obtain ⟨len', spc1Ws, sigW, maskW, rnW, wW, tmpW, normsW, fW, F0, hspcL, h7, h8, h9, h10, h11,
@@ -940,13 +935,11 @@ private theorem build_pres_scale_and_wr_wp {Γ : Env} {Q : Post [.bool]} {X : XP
           h7 h8 h9 h10 h11 (by rw [List.length_append, hn0W, hn1W, ← Nat.two_mul]) h13 ?_
         have hJ2 : (array64 C.normsPtr n0W ⋆ array64 norms1Ptr n1W) =
             array64 C.normsPtr (n0W ++ n1W) := by rw [array64_append, hn0W, hn1Ptr]
-        rw [← hJ1, ← hJ2, hProbSp]; exact sep_cast hmF (by dsimp only [Rloc, xWs]; fperm)
+        rw [← hJ1, ← hJ2, hProbSp]; exact fperm% [Rloc, xWs] hmF
       have hm0 : (array64 lOutPtr lWs0 ⋆ array64 mOutPtr mWs0 ⋆ array64 C.normsPtr n0Ws0 ⋆
           array64 norms1Ptr n1Ws0 ⋆ array64 C.xInPtr xWs ⋆ Rloc) mem := by
-        rw [hSpcSp, hProbSp, hNormsSp] at hm
-        exact sep_cast hm (by dsimp only [Rloc, xWs, n0Ws0, n1Ws0]; fperm)
-      clear hm
-      sym =>
+        rw [hSpcSp, hProbSp, hNormsSp] at hm; exact fperm% [Rloc, xWs, n0Ws0, n1Ws0] hm
+      clear hm; sym =>
         fjoin_same (fun (ns : BitVec 64) => ns.toNat = min C.p 32)
         · ftactic =>
           rename_i ns hns
@@ -967,8 +960,7 @@ private theorem build_pres_scale_and_wr_wp {Γ : Env} {Q : Post [.bool]} {X : XP
                         (array64 lOutPtr lWs0 ⋆ array64 mOutPtr mWs0 ⋆
                           array64 C.xInPtr xWs ⋆ Rloc))) mc)
                   (μ := fun (_, c, ()) => ns.toNat - c.toNat)
-                · fjump; tactic =>
-                    exact ⟨Nat.zero_le _, n0Ws0, n1Ws0, hn0L0, hn1L0, sep_cast hm0 (by fperm)⟩
+                · fjump; tactic => exact ⟨Nat.zero_le _, n0Ws0, n1Ws0, hn0L0, hn1L0, fperm% hm0⟩
                 · ftactic =>
                   rename_i mc ihc hcLe n0W n1W hn0L hn1L hmc; sym =>
                     fsteps_nogrp
@@ -984,7 +976,7 @@ private theorem build_pres_scale_and_wr_wp {Γ : Env} {Q : Post [.bool]} {X : XP
                       have hmc' : (array64 norms1Ptr n1W ⋆ (array64 C.normsPtr n0W ⋆
                           (array64 lOutPtr lWs0 ⋆ (array64 mOutPtr mWs0 ⋆
                             (array64 xjPtr xjWs ⋆ Rx))))) mc := by
-                        rw [hXsp] at hmc; exact sep_cast hmc (by dsimp only [Rx, xjPtr]; fperm)
+                        rw [hXsp] at hmc; exact fperm% [Rx, xjPtr] hmc
                       clear hmc; sym =>
                         fsteps_nogrp
                         floop_inv (inv := fun (i, _, _, ()) mi => mi = mc ∧ i.toNat ≤ C.n)
@@ -1007,8 +999,7 @@ private theorem build_pres_scale_and_wr_wp {Γ : Env} {Q : Post [.bool]} {X : XP
                                   dm.toNat ≤ outB.toNat ∧ dm.toNat ≤ C.n - 1 - i.toNat)
                                 · ftactic =>
                                   rename_i dm hdm1 hdm2
-                                  have hdm64 : dm.toNat ≤ 64 := Nat.le_trans hdm1 houtBLe
-                                  sym =>
+                                  have hdm64 : dm.toNat ≤ 64 := Nat.le_trans hdm1 houtBLe; sym =>
                                     fsteps_nogrp
                                     floop_inv
                                       (inv := fun (_, d, ()) md => md = mc ∧ d.toNat ≤ dm.toNat + 1)
@@ -1050,13 +1041,11 @@ private theorem build_pres_scale_and_wr_wp {Γ : Env} {Q : Post [.bool]} {X : XP
                               rename_i pk0 _ hpk0 _ _ _ pk1 _ hpk1 hmN
                               refine ⟨inc_le hcInc hcLt, pk0, pk1, hpk0.trans hn0L, hpk1.trans hn1L,
                                 ?_⟩
-                              rw [hXsp]; exact sep_cast hmN (by dsimp only [Rx, xjPtr]; fperm)
+                              rw [hXsp]; exact fperm% [Rx, xjPtr] hmN
                     · ftactic =>
-                      exact build_pres_post_c_wp hSort C.hpMax hns1 hnsLeP hbandMax hlL0 hmL0
-                        hn0L hn1L (sep_cast hmc (by fperm))
+                      exact hkPost _ _ _ _ _ _ _ _ _ hns1 hnsLeP hlL0 hmL0 hn0L hn1L (fperm% hmc)
                         fun lW mW n0S n1S mF hlW hmW hn0S hn1S hmF =>
-                          hJp _ mF (hRejoin lW mW n0S n1S mF hlW hmW hn0S hn1S
-                            (sep_cast hmF (by fperm)))
+                          hJp _ mF (hRejoin lW mW n0S n1S mF hlW hmW hn0S hn1S (fperm% hmF))
             · fsteps_nogrp
               · tactic => rw [BitVec.toNat_udiv, ite_eq_left (by assumption)]; rfl
               · tactic => rw [ite_eq_right (by assumption)]; exact h1
@@ -1075,12 +1064,23 @@ private theorem build_post_mode_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hSt : BuildSplitState C mem) (hQ : BuildPost C Q) :
     wp Γ Q X (buildPostModeSub C.spc1Ptr C.spc1LenPtr C.nBV C.pBV C.mflags delta
       C.xInPtr C.wStackPtr C.normsPtr C.fStackPtr iDead nblkBV filtMBV) mem := by
-  unfold buildPostModeSub; have hn1 := C.hn1; have hnMax := C.hnMax; unfold bwenMaxDim at hnMax
+  fsplit_wp buildPostModeSlice_eq
+  refine wp_cut_tail
+    (fun k => ∀ (outB csize bandEnt lOutPtr mOutPtr : BitVec 64) (m1 : Mem 64),
+      outB.toNat ≤ spcMaxBw →
+      (∀ mCap : Nat, C.mBV.toNat ≤ mCap → outB.toNat ≤ 2 * mCap + 16) →
+      bandEnt.toNat = (outB.toNat + 1) * C.n → lOutPtr = C.spc1Ptr + 64 →
+      mOutPtr = C.spc1Ptr + 64 + bandEnt * 8 → BuildSplitState C m1 →
+      wp Γ Q X (k outB csize bandEnt lOutPtr mOutPtr) m1)
+    (fun _ _ _ _ _ _ h1 h2 h3 h4 h5 hSt1 =>
+      build_pres_scale_and_wr_wp hSort C h1 h2 h3 h4 h5 hSt1 hQ)
+    (fun kPres hkPres => ?_)
+  dsimp only [buildPostModeSlice]; have hn1 := C.hn1; have hnMax := C.hnMax
+  dsimp only [bwenMaxDim] at hnMax
   have hFalse : Q (false, ()) mem := buildPost_of_split hQ false hSt
   have hnm1 : (C.nBV - (1 : BitVec 64)).toNat = C.n - 1 := bv64_sub_small hn1
   have h2fm : ((2 : BitVec 64) * filtMBV).toNat = 2 * filtMBV.toNat :=
-    bv64_mul_small (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 hfmLe) (by decide))
-  sym =>
+    bv64_mul_small (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 hfmLe) (by decide)); sym =>
     fsteps_nogrp
     fjoin_same (fun (outB : BitVec 64) => outB.toNat = min (C.n - 1) (2 * filtMBV.toNat))
     · ftactic =>
@@ -1089,8 +1089,7 @@ private theorem build_post_mode_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         houtB.symm ▸ Nat.le_trans (Nat.min_le_right _ _) (Nat.mul_le_mul_left 2 hfmLe)
       have houtBMax : ∀ mCap : Nat, C.mBV.toNat ≤ mCap → outB.toNat ≤ 2 * mCap + 16 :=
         fun mCap hm => houtB.symm ▸ Nat.le_trans (Nat.min_le_right _ _) (hfmCap mCap hm)
-      have hSpcB := spc1_has_band C houtBLe houtBMax
-      sym =>
+      have hSpcB := spc1_has_band C houtBLe houtBMax; sym =>
         fcall hCondSz; rename_i csize; fsteps_nogrp
         · tactic => exact hFalse
         · ftactic =>
@@ -1111,11 +1110,11 @@ private theorem build_post_mode_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             array64 C.rnPtr rnW ⋆ array64 C.tmpNPtr tmpW ⋆ array64 C.normsPtr normsW ⋆ F0
           have hmChol : (array64 mOutPtr mWs0 ⋆ array64 lOutPtr lWs0 ⋆
               array64 C.fStackPtr fW ⋆ array64 C.wStackPtr wW ⋆ Rchol) mem := by
-            rw [hSpcSp] at hm; exact sep_cast hm (by dsimp only [Rchol, lOutPtr, mOutPtr]; fperm)
+            rw [hSpcSp] at hm; exact fperm% [Rchol, lOutPtr, mOutPtr] hm
           have hpk := pack_nmn_bits (nBV := C.nBV) (fmBV := filtMBV) (nbBV := nblkBV)
             (Nat.lt_of_le_of_lt hnMax (by decide)) hfmLe hnb3
           have hfGe : nblkBV.toNat * (C.n * (2 * filtMBV.toNat + 1)) ≤ fW.length := by
-            rw [h13]; unfold BuildCtx.fLen BuildCtx.wMax
+            rw [h13]; dsimp only [BuildCtx.fLen, BuildCtx.wMax]
             have h1 := Nat.mul_le_mul_left C.n
               (Nat.add_le_add_right (Nat.mul_le_mul_left 2 hfmMc) 1)
             have h2 := Nat.mul_le_mul hnb3 h1; rw [Nat.mul_assoc]; exact h2
@@ -1131,11 +1130,11 @@ private theorem build_post_mode_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               have hSt1 : BuildSplitState C m1 := by
                 refine hBack len' spc1Ws' sigW maskW rnW wW tmpW normsW fW m1
                   (hspcL'.trans hspcL) h7 h8 h9 h10 h11 h12 h13 ?_
-                rw [← hJ]; exact sep_cast hm1 (by dsimp only [Rchol, lOutPtr, mOutPtr]; fperm)
+                rw [← hJ]; exact fperm% [Rchol, lOutPtr, mOutPtr] hm1
               cases ok
               · sym => fsteps; tactic => exact buildPost_of_split hQ false hSt1
               · sym => fstep; tactic =>
-                  exact build_pres_scale_and_wr_wp hSort C houtBLe houtBMax hbandEq rfl rfl hSt1 hQ
+                  exact hkPres _ _ _ _ _ m1 houtBLe houtBMax hbandEq rfl rfl hSt1
     · fsteps_nogrp
       · tactic => exact hnm1.trans (Nat.min_eq_left (Nat.le_of_lt (by assumption))).symm
       · tactic => exact h2fm.trans (Nat.min_eq_right (by assumption)).symm
@@ -1146,12 +1145,12 @@ private theorem build_non_id_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       C.mBV C.degBV C.arQBV C.gridIn C.xInPtr C.k012Ptr C.extPtr C.arAPtr C.arIvPtr C.sxPtr
       C.snPtr C.sigEffPtr C.rnPtr C.wStackPtr C.normsPtr C.fStackPtr sharpB iDead C.maskPtr
       effMode) mem := by
-  unfold buildNonIdSub
-  refine wp_join_group (ts := [i64, i64, i64])
-    (fun (_, nblk, filtM, ()) mJ =>
-      nblk.toNat ≤ 3 ∧ filtM.toNat ≤ 32 ∧ filtM.toNat ≤ C.mc ∧
-      (∀ mCap : Nat, C.mBV.toNat ≤ mCap → 2 * filtM.toNat ≤ 2 * mCap + 16) ∧
-      BuildSplitState C mJ)
+  dsimp only [buildNonIdSub]
+  let Ppost : Tup Val [i64, i64, i64] → Mem 64 → Prop := fun (_, nblk, filtM, ()) mJ =>
+    nblk.toNat ≤ 3 ∧ filtM.toNat ≤ 32 ∧ filtM.toNat ≤ C.mc ∧
+    (∀ mCap : Nat, C.mBV.toNat ≤ mCap → 2 * filtM.toNat ≤ 2 * mCap + 16) ∧
+    BuildSplitState C mJ
+  refine wp_join_group (ts := [i64, i64, i64]) Ppost
     (fun _ (_, nblk, filtM, ()) mJ ⟨hnb3, hfm32, hfmMc, hfmCap, hStJ⟩ =>
       build_post_mode_wp E.hCondSz E.hSort E.hChol C hnb3 hfm32 hfmMc hfmCap hStJ hQ)
     (fun Jm hJm => ?_)
@@ -1161,21 +1160,15 @@ private theorem build_non_id_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       hJm (iV, 1#64, C.arQBV, ()) m' ⟨by decide, Nat.le_trans harQLe (by decide),
         Nat.le_min.mpr ⟨Nat.le_trans harQLe (by decide), Nat.le_trans harQLe (Nat.le_add_left 8 _)⟩,
         fun _ _ => Nat.le_trans (Nat.mul_le_mul_left 2 harQLe) (Nat.le_add_left 16 _), hSt'⟩)
-    (fun Ja hJa => ?_)
-  sym =>
+    (fun Ja hJa => ?_); sym =>
     fsteps_nogrp
     · tactic => exact hSt
     · fjoin0 (fun mB => BuildSplitState C mB)
       · ftactic =>
         rename_i mB hStB
-        refine wp_join_group (ts := [i64, i64, i64])
-          (fun (_, nblk, filtM, ()) mJ =>
-            nblk.toNat ≤ 3 ∧ filtM.toNat ≤ 32 ∧ filtM.toNat ≤ C.mc ∧
-            (∀ mCap : Nat, C.mBV.toNat ≤ mCap → 2 * filtM.toNat ≤ 2 * mCap + 16) ∧
-            BuildSplitState C mJ)
+        refine wp_join_group (ts := [i64, i64, i64]) Ppost
           (fun _ (iV, nblk, filtM, ()) mJ hInv => hJm (iV, nblk, filtM, ()) mJ hInv)
-          (fun Jf hJf => ?_)
-        sym =>
+          (fun Jf hJf => ?_); sym =>
           fsteps_nogrp
           · tactic =>
             exact build_ar8_ms_wp E.hSmooth E.hExtrap E.hComp E.hAR C hStB hQ
@@ -1195,10 +1188,9 @@ private theorem build_mode_dispatch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       sigmaCap delta C.mBV C.degBV C.arQBV C.gridIn C.xInPtr C.k012Ptr C.extPtr C.arAPtr
       C.arIvPtr C.sxPtr C.snPtr C.sigEffPtr C.rnPtr C.wStackPtr C.normsPtr C.fStackPtr
       sharpB iDead C.maskPtr effMode) mem := by
-  unfold buildModeDispatchSub
+  dsimp only [buildModeDispatchSub]
   refine wp_join_group (ts := []) (fun _ mI => BuildSplitState C mI)
-    (fun _ _ mI hStI => build_identity_wp E.hCondSz C hStI hQ) (fun Ji hJi => ?_)
-  sym =>
+    (fun _ _ mI hStI => build_identity_wp E.hCondSz C hStI hQ) (fun Ji hJi => ?_); sym =>
     fsteps_nogrp
     · tactic => exact hSt
     · tactic => exact hSt
@@ -1215,13 +1207,18 @@ private theorem build_post_cap_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       C.nDarkBV alpha sigmaCap delta C.mBV C.degBV C.arQBV C.rnIn C.darkIn C.gridIn C.xInPtr
       C.k012Ptr C.extPtr C.arAPtr C.arIvPtr C.sxPtr C.snPtr C.sigEffPtr C.rnPtr C.wStackPtr
       C.normsPtr C.fStackPtr sharpB iDead) mem := by
-  unfold buildPostCapSub
-  sym =>
-    fsteps_nogrp; fjoin_same (fun (_ : Bool) => True)
-    · fsteps_nogrp; fjoin_same (fun (_ : BitVec 64) => True)
-      · tactic => rw [hMaskEq]; exact build_mode_dispatch_wp E C hSt hQ
-      · fsteps; all_goals tactic => trivial
-    · fsteps; all_goals tactic => trivial
+  fsplit_wp buildPostCapSlice_eq
+  refine wp_cut_tail
+    (fun k => ∀ (maskPtr effMode : BitVec 64), maskPtr = C.maskPtr →
+      wp Γ Q X (k maskPtr effMode) mem)
+    (fun _ _ hm => hm ▸ build_mode_dispatch_wp E C hSt hQ)
+    (fun kMode hkMode => ?_)
+  dsimp only [buildPostCapSlice]; sym =>
+    fsteps_nogrp; fjoin_same
+    · fsteps_nogrp; fjoin_same
+      · tactic => exact hkMode _ _ hMaskEq
+      · fsteps
+    · fsteps
 private theorem call_sharp_and_psd {Γ : Env} {bs : List Ty} {Q : Post bs} {X : XPost}
     (hSharp : Γ.Has "bwen_sc_sharp_and_psd" bwenScSharpAndPsdSpec)
     (C : BuildCtx) {m : Mem 64} {k : Tup Val [i64] → Expr Val Cont bs}
@@ -1229,6 +1226,7 @@ private theorem call_sharp_and_psd {Γ : Env} {bs : List Ty} {Q : Post bs} {X : 
     (hk : ∀ (rc : BitVec 64) (m' : Mem 64), BuildSplitState C m' → wp Γ Q X (k (rc, ())) m') :
     wp Γ Q X (Expr.call («as» := [i64, i64, i64, i64]) "bwen_sc_sharp_and_psd"
       (Arg.var C.xInPtr, Arg.var C.nBV, Arg.var C.pBV, Arg.var C.sxPtr, ()) k) m := by
+  have hSt0 := hSt
   rcases hSt with ⟨len', spc1Ws, smallW, k012W, extW, araW, arivW, sxW, snW, sigW, maskW, rnW,
     wW, tmpW, normsW, fW, tailW, hspcL, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12,
     h13, h14, hm⟩
@@ -1245,18 +1243,16 @@ private theorem call_sharp_and_psd {Γ : Env} {bs : List Ty} {Q : Post bs} {X : 
       array64 C.wStackPtr wW ⋆ array64 C.tmpNPtr tmpW ⋆ array64 C.normsPtr normsW ⋆
       array64 C.fStackPtr fW ⋆ array64 (C.scrPtr + BitVec.ofNat 64 (8 * C.scrUsed)) tailW ⋆ C.R
   have hmS : (array64 C.sxPtr sxW ⋆ array64 C.xInPtr xWs ⋆ Rsh) m := by
-    rw [hPsp] at hm; exact sep_cast hm (by dsimp only [Rsh, xWs]; fperm)
+    rw [hPsp] at hm; exact fperm% [Rsh, xWs] hm
   refine head_wp_call (vs := (C.xInPtr, C.nBV, C.pBV, C.sxPtr, ())) rfl
-    (hSharp _ m _ X ⟨fun _ => hk 0#64 m ⟨len', spc1Ws, smallW, k012W, extW, araW, arivW, sxW,
-      snW, sigW, maskW, rnW, wW, tmpW, normsW, fW, tailW, hspcL, h0, h1, h2, h3, h4, h5, h6, h7,
-      h8, h9, h10, h11, h12, h13, h14, hm⟩, fun _ _ _ _ => ?_⟩)
+    (hSharp _ m _ X ⟨fun _ => hk 0#64 m hSt0, fun _ _ _ _ => ?_⟩)
   refine ⟨C.hnMax, C.hpMax, xWs, sxW, Rsh, hmS,
     (len_drop_take hpLen8).symm ▸ Nat.le_refl _, h5.symm ▸ Nat.le_refl _,
     fun rc sxW' m' hsx' hm' => ?_⟩
   refine hk rc m' ⟨len', spc1Ws, smallW, k012W, extW, araW, arivW, sxW', snW, sigW, maskW, rnW,
     wW, tmpW, normsW, fW, tailW, hspcL, h0, h1, h2, h3, h4, hsx'.trans h5, h6, h7, h8, h9, h10, h11,
     h12, h13, h14, ?_⟩
-  rw [hPsp]; exact sep_cast hm' (by dsimp only [Rsh, xWs]; fperm)
+  rw [hPsp]; exact fperm% [Rsh, xWs] hm'
 private theorem call_dark_cov {Γ : Env} {bs : List Ty} {Q : Post bs} {X : XPost}
     (hDark : Γ.Has "bwen_sc_dark_cov" bwenScDarkCovSpec)
     (C : BuildCtx) {maxLag : BitVec 64} {m : Mem 64} {k : Tup Val [] → Expr Val Cont bs}
@@ -1279,12 +1275,12 @@ private theorem call_dark_cov {Γ : Env} {bs : List Ty} {Q : Post bs} {X : XPost
     array64 C.spc1Ptr spc1Ws ⋆ array64 C.sigEffPtr sigW ⋆ array64 C.maskPtr maskW ⋆
     array64 C.wStackPtr wW ⋆ array64 C.normsPtr normsW ⋆ array64 C.fStackPtr fW ⋆ F0
   have hmD : (array64 C.tmpNPtr tmpW ⋆ array64 C.rnPtr rnW ⋆ array64 C.darkIn dWs ⋆ Rd) m := by
-    rw [hCsp] at hm; exact sep_cast hm (by dsimp only [Rd, dWs]; fperm)
+    rw [hCsp] at hm; exact fperm% [Rd, dWs] hm
   refine ⟨C.hnMax, C.hnDarkLe, dWs, tmpW, rnW, Rd, hmD, (len_drop_take hoffBd).symm ▸ Nat.le_refl _,
     h11.symm ▸ Nat.le_mul_of_pos_left C.n (by decide), h9.symm ▸ Nat.le_refl _,
     fun tmpW' rnW' m' htmp' hrn' hm' => hk m' (hBack len' spc1Ws sigW maskW rnW' wW tmpW' normsW fW
       m' hspcL h7 h8 (hrn'.trans h9) h10 (htmp'.trans h11) h12 h13
-      (by rw [hCsp]; exact sep_cast hm' (by dsimp only [Rd, dWs]; fperm)))⟩
+      (by rw [hCsp]; exact fperm% [Rd, dWs] hm'))⟩
 private theorem call_cap_sigma_spikes {Γ : Env} {bs : List Ty} {Q : Post bs} {X : XPost}
     (hCap : Γ.Has "bwen_sc_cap_sigma_and_spikes" bwenScCapSigmaAndSpikesSpec)
     (C : BuildCtx) {effSig nFlags sigmaCap : BitVec 64} {m : Mem 64}
@@ -1329,19 +1325,15 @@ private theorem call_cap_sigma_spikes {Γ : Env} {bs : List Ty} {Q : Post bs} {X
       hspcL (List.length_take_of_le (ho2n.symm ▸ Nat.le_mul_of_pos_left C.n (by decide)))
       (by rw [List.length_drop, ho2n, Nat.two_mul, Nat.add_sub_cancel])
       h9 hw' h11 h12 h13 ?_)
-    rw [hPsp]; exact sep_cast hm' (by dsimp only [Rcore, yWs]; fperm)
+    rw [hPsp]; exact fperm% [Rcore, yWs] hm'
   by_cases hes : effSig = 0#64
   · rw [hnEq]
     refine ⟨yWs, [], sigW ++ maskW, wW, array64 C.cfgPtr C.cws ⋆ array64 C.tmpNPtr tmpW ⋆ Rcore,
       ?_, hyL.symm ▸ Nat.le_refl _, fun h => absurd hes h, hsmL.symm ▸ Nat.le_refl _,
       h10.symm ▸ Nat.le_refl _, fun ok ows' wW' m' ho' hw' hm' => ?_⟩
-    · rw [ite_eq_left hes]; rw [hPsp] at hm
-      have hm1 : (array64 C.sigEffPtr sigW ⋆ array64 C.maskPtr maskW ⋆ array64 C.wStackPtr wW ⋆
-          array64 C.yInPtr yWs ⋆ array64 C.cfgPtr C.cws ⋆ array64 C.tmpNPtr tmpW ⋆ Rcore) m :=
-        sep_cast hm (by dsimp only [Rcore, yWs]; fperm)
-      rw [← hSigJoin]; exact sep_cast hm1 (by fperm)
+    · rw [ite_eq_left hes, ← hSigJoin]; rw [hPsp] at hm; exact fperm% [Rcore, yWs] hm
     · rw [ite_eq_left hes] at hm'
-      exact hDone ok ows' wW' m' (ho'.trans hsmL) (hw'.trans h10) (sep_cast hm' (by fperm))
+      exact hDone ok ows' wW' m' (ho'.trans hsmL) (hw'.trans h10) (fperm% hm')
   · rcases heffSig with rfl | rfl
     · obtain ⟨off, hoffBd, hsp⟩ := C.hsigIn hes
       have hCsp := array64_slice_split C.cfgPtr C.cws off C.n hoffBd; rw [← hsp] at hCsp
@@ -1353,25 +1345,18 @@ private theorem call_cap_sigma_spikes {Γ : Env} {bs : List Ty} {Q : Post bs} {X
       refine ⟨yWs, sWs, sigW ++ maskW, wW, Rc, ?_, hyL.symm ▸ Nat.le_refl _,
         fun _ => (len_drop_take hoffBd).symm ▸ Nat.le_refl _, hsmL.symm ▸ Nat.le_refl _,
         h10.symm ▸ Nat.le_refl _, fun ok ows' wW' m' ho' hw' hm' => ?_⟩
-      · rw [ite_eq_right hes]; rw [hPsp, hCsp] at hm
-        have hm1 : (array64 C.sigEffPtr sigW ⋆ array64 C.maskPtr maskW ⋆ array64 C.wStackPtr wW ⋆
-            array64 C.yInPtr yWs ⋆ array64 C.sigIn sWs ⋆ Rc) m :=
-          sep_cast hm (by dsimp only [Rc, Rcore, yWs, sWs]; fperm)
-        rw [← hSigJoin]; exact sep_cast hm1 (by fperm)
+      · rw [ite_eq_right hes, ← hSigJoin]; rw [hPsp, hCsp] at hm
+        exact fperm% [Rc, Rcore, yWs, sWs] hm
       · rw [ite_eq_right hes] at hm'
         refine hDone ok ows' wW' m' (ho'.trans hsmL) (hw'.trans h10) ?_
-        rw [hCsp]; exact sep_cast hm' (by dsimp only [Rc, sWs]; fperm)
+        rw [hCsp]; exact fperm% [Rc, sWs] hm'
     · rw [hnEq]
       refine ⟨yWs, tmpW, sigW ++ maskW, wW, array64 C.cfgPtr C.cws ⋆ Rcore, ?_,
         hyL.symm ▸ Nat.le_refl _, fun _ => h11.symm ▸ Nat.le_mul_of_pos_left C.n (by decide),
         hsmL.symm ▸ Nat.le_refl _, h10.symm ▸ Nat.le_refl _, fun ok ows' wW' m' ho' hw' hm' => ?_⟩
-      · rw [ite_eq_right hes]; rw [hPsp] at hm
-        have hm1 : (array64 C.sigEffPtr sigW ⋆ array64 C.maskPtr maskW ⋆ array64 C.wStackPtr wW ⋆
-            array64 C.yInPtr yWs ⋆ array64 C.tmpNPtr tmpW ⋆ array64 C.cfgPtr C.cws ⋆ Rcore) m :=
-          sep_cast hm (by dsimp only [Rcore, yWs]; fperm)
-        rw [← hSigJoin]; exact sep_cast hm1 (by fperm)
+      · rw [ite_eq_right hes, ← hSigJoin]; rw [hPsp] at hm; exact fperm% [Rcore, yWs] hm
       · rw [ite_eq_right hes] at hm'
-        exact hDone ok ows' wW' m' (ho'.trans hsmL) (hw'.trans h10) (sep_cast hm' (by fperm))
+        exact hDone ok ows' wW' m' (ho'.trans hsmL) (hw'.trans h10) (fperm% hm')
 private theorem build_prep_post_init_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (E : BuildCalleeEnv Γ) (C : BuildCtx) {mode alpha sigmaCap delta iDead : BitVec 64}
     {sharpB : Bool} {mi : Mem 64} (hMaskEq : C.sigEffPtr + C.nBV * 8 = C.maskPtr)
@@ -1380,8 +1365,12 @@ private theorem build_prep_post_init_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
       C.nDarkBV C.rLenBV alpha sigmaCap delta C.mBV C.degBV C.arQBV C.sigIn C.rnIn C.darkIn
       C.gridIn C.xInPtr C.yInPtr C.k012Ptr C.extPtr C.arAPtr C.arIvPtr C.sxPtr C.snPtr
       C.sigEffPtr C.rnPtr C.wStackPtr C.tmpNPtr C.normsPtr C.fStackPtr sharpB iDead) mi := by
-  unfold buildPrepPostInitSub; have hnM := C.hnMax; unfold bwenMaxDim at hnM
-  sym =>
+  fsplit_wp buildPrepPostInitSlice_eq
+  refine wp_cut_tail
+    (fun k => ∀ (iEnd : BitVec 64) (m4 : Mem 64), BuildSplitState C m4 → wp Γ Q X (k iEnd) m4)
+    (fun _ _ hSt5 => build_post_cap_wp E C hMaskEq hSt5 hQ')
+    (fun kPostCap hkPostCap => ?_)
+  dsimp only [buildPrepPostInitSlice]; have hnM := C.hnMax; dsimp only [bwenMaxDim] at hnM; sym =>
     fjoin (fun (es : Tup Val [i64]) m2 =>
       (es.fst = C.sigIn ∨ es.fst = C.tmpNPtr) ∧ BuildSplitState C m2)
     · ftactic =>
@@ -1389,22 +1378,19 @@ private theorem build_prep_post_init_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
         fjoin (fun (_ : Tup Val [i64]) m3 => BuildSplitState C m3)
         · ftactic =>
           rename_i iEnd m3 hSt4; sym =>
-            fjoin_same (fun (_ : BitVec 64) => True)
-            · ftactic =>
-              rename_i spFl _; sym =>
-                fjoin_same (fun (_ : BitVec 64) => True)
-                · ftactic =>
-                  rename_i shFl _
+            fjoin_same
+            · fjoin_same
+              · ftactic =>
+                  rename_i spFl _ shFl
                   have hpk := pack_cap_flags_lo32 (nBV := C.nBV) (spFl := spFl)
-                    (shFl := shFl) (Nat.lt_of_le_of_lt hnM (by decide))
-                  sym =>
+                    (shFl := shFl) (Nat.lt_of_le_of_lt hnM (by decide)); sym =>
                     fsteps_nogrp; ftactic =>
                       refine call_cap_sigma_spikes E.hCap C hpk hesEq hSt4 fun okC m4 hSt5 => ?_
                       cases okC
                       · sym => fsteps; tactic => exact buildSplitState_to_state hSt5
-                      · sym => fstep; tactic => exact build_post_cap_wp E C hMaskEq hSt5 hQ'
-                · fsteps_nogrp; all_goals tactic => trivial
-            · fsteps_nogrp; all_goals tactic => trivial
+                      · sym => fstep; tactic => exact hkPostCap _ m4 hSt5
+              · fsteps_nogrp
+            · fsteps_nogrp
         · fsteps_nogrp
           · ftactic =>
             have hRnNe : C.rnIn ≠ 0#64 := by assumption
@@ -1422,12 +1408,12 @@ private theorem build_prep_post_init_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
               array64 C.wStackPtr w3 ⋆ array64 C.tmpNPtr tm3 ⋆ array64 C.normsPtr nm3 ⋆
               array64 C.fStackPtr f3 ⋆ F0
             have hmRn : (array64 C.rnPtr rn3 ⋆ array64 C.rnIn rnInW ⋆ Rrn) m2 := by
-              rw [hCsp] at hm3; exact sep_cast hm3 (by dsimp only [Rrn, rnInW]; fperm)
+              rw [hCsp] at hm3; exact fperm% [Rrn, rnInW] hm3
             clear hm3; sym =>
               fjoin_same (fun (lim : BitVec 64) => lim.toNat ≤ C.n ∧ lim.toNat ≤ C.rLenBV.toNat)
               · ftactic =>
                 rename_i lim hlimN hlimR; sym =>
-                  fsteps_nogrp; fjoin_same (fun (_ : BitVec 64) => True)
+                  fsteps_nogrp; fjoin_same
                   · fsteps_nogrp
                     floop_inv (inv := fun (i2, ()) mi2 => i2.toNat ≤ lim.toNat ∧
                         ∃ rn4 : List (BitVec 64), rn4.length = C.n ∧
@@ -1441,131 +1427,117 @@ private theorem build_prep_post_init_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
                         · tactic =>
                           rename_i pkR _ hpkR hmR
                           exact ⟨inc_le_n (by assumption) (Nat.le_trans hlimN hnM), pkR,
-                            hpkR.trans hrn4L, sep_cast hmR (by fperm)⟩
+                            hpkR.trans hrn4L, fperm% hmR⟩
                         · tactic =>
                           refine hBack l3 sp3 sg3 mk3 rn4 w3 tm3 nm3 f3 mi2 hsp3 h7' h8' hrn4L
                             h10' h11' h12' h13' ?_
-                          rw [hCsp]; exact sep_cast hmi2 (by dsimp only [Rrn, rnInW]; fperm)
-                  · fsteps_nogrp; all_goals tactic => trivial
+                          rw [hCsp]; exact fperm% [Rrn, rnInW] hmi2
+                  · fsteps_nogrp
               · fsteps_nogrp
                 · tactic => exact ⟨Nat.le_refl _, Nat.le_of_lt (by assumption)⟩
                 · tactic => exact ⟨Nat.le_of_not_lt (by assumption), Nat.le_refl _⟩
           · tactic => exact hSt3
     · fsteps_nogrp
-      · fjoin_same (fun (_ : BitVec 64) => True)
+      · fjoin_same
         · ftactic =>
-          refine call_dark_cov E.hDark C hSt2 fun mD hStD => ?_
-          sym =>
+          refine call_dark_cov E.hDark C hSt2 fun mD hStD => ?_; sym =>
             fsteps
             · tactic => exact ⟨Or.inr rfl, hStD⟩
             · tactic => exact ⟨Or.inl rfl, hStD⟩
-        · fsteps_nogrp; all_goals tactic => trivial
+        · fsteps_nogrp
       · tactic => exact ⟨Or.inl rfl, hSt2⟩
       · tactic => exact ⟨Or.inl rfl, hSt2⟩
-private structure BuildGuards where
-  probPtr : BitVec 64
-  cfgPtr : BitVec 64
-  spc1Ptr : BitVec 64
-  spc1LenPtr : BitVec 64
-  scrPtr : BitVec 64
-  scrCap : BitVec 64
-  nBV : BitVec 64
-  pBV : BitVec 64
-  mflags : BitVec 64
-  m0 : BitVec 64
-  arQ0 : BitVec 64
-  nDarkBV : BitVec 64
-  rLenBV : BitVec 64
-  pws : List (BitVec 64)
-  cws : List (BitVec 64)
-  spc1Len : Nat
-  R : Mem 64 → Prop
-  hProbNe : probPtr ≠ 0#64
-  hCfgNe : cfgPtr ≠ 0#64
-  hSpc1Ne : spc1Ptr ≠ 0#64
-  hSpc1LenNe : spc1LenPtr ≠ 0#64
-  hScrNe : scrPtr ≠ 0#64
-  hn1 : 1 ≤ nBV.toNat
-  hnMax : nBV.toNat ≤ bwenMaxDim
-  hp1 : 1 ≤ pBV.toNat
-  hpMax : pBV.toNat ≤ bwenMaxDim
-  hm0Le : m0.toNat ≤ 32
-  harQ0Le : arQ0.toNat ≤ 8
-  hnDarkLe : nDarkBV.toNat ≤ 65535
-  hrLenLe : rLenBV.toNat ≤ 65535
-  hmCap : let mCap := if m0.toNat = 0 then min (if nBV.toNat > 1 then nBV.toNat - 1 else 0) 8
-      else min (if nBV.toNat > 1 then nBV.toNat - 1 else 0) m0.toNat
-    scSpc1MaxBytes nBV.toNat (min spcMaxBw (2 * mCap + 16)) ≤ spc1Len * 8
-  hpLen : 8 + nBV.toNat * pBV.toNat + nBV.toNat ≤ pws.length
-  hcLen : 8 + (if (mflags &&& 16#64) != 0#64 then nBV.toNat else 0) +
+private def guardMCap (nBV m0 : BitVec 64) : Nat :=
+  if m0.toNat = 0 then min (if nBV.toNat > 1 then nBV.toNat - 1 else 0) 8
+  else min (if nBV.toNat > 1 then nBV.toNat - 1 else 0) m0.toNat
+private def GuardSt (probPtr cfgPtr spc1Ptr spc1LenPtr scrPtr scrCap : BitVec 64)
+    (pws cws : List (BitVec 64)) (spc1Len : Nat) (R : Mem 64 → Prop) (m : Mem 64) : Prop :=
+  ∃ (len0 : BitVec 64) (spc1Ws scrWs : List (BitVec 64)),
+    spc1Ws.length = spc1Len ∧ scrWs.length = scrCap.toNat ∧
+    (array64 probPtr pws ⋆ array64 cfgPtr cws ⋆ cell64 spc1LenPtr len0 ⋆
+      array64 spc1Ptr spc1Ws ⋆ array64 scrPtr scrWs ⋆ R) m
+private def BuildGuardsOk (probPtr cfgPtr spc1Ptr spc1LenPtr scrPtr nBV pBV mflags m0 arQ0
+    nDarkBV rLenBV : BitVec 64) (pws cws : List (BitVec 64)) (spc1Len : Nat) : Prop :=
+  probPtr ≠ 0#64 ∧ cfgPtr ≠ 0#64 ∧ spc1Ptr ≠ 0#64 ∧ spc1LenPtr ≠ 0#64 ∧ scrPtr ≠ 0#64 ∧
+  1 ≤ nBV.toNat ∧ nBV.toNat ≤ bwenMaxDim ∧ 1 ≤ pBV.toNat ∧ pBV.toNat ≤ bwenMaxDim ∧
+  m0.toNat ≤ 32 ∧ arQ0.toNat ≤ 8 ∧ nDarkBV.toNat ≤ 65535 ∧ rLenBV.toNat ≤ 65535 ∧
+  scSpc1MaxBytes nBV.toNat (min spcMaxBw (2 * guardMCap nBV m0 + 16)) ≤ spc1Len * 8 ∧
+  8 + nBV.toNat * pBV.toNat + nBV.toNat ≤ pws.length ∧
+  8 + (if (mflags &&& 16#64) != 0#64 then nBV.toNat else 0) +
     (if (mflags &&& 32#64) != 0#64 then rLenBV.toNat else 0) +
     (if (mflags &&& 64#64) != 0#64 then nBV.toNat * nDarkBV.toNat else 0) +
     (if (mflags &&& 1024#64) != 0#64 then nBV.toNat else 0) ≤ cws.length
-private def BuildGuards.mCap (G : BuildGuards) : Nat :=
-  if G.m0.toNat = 0 then min (if G.nBV.toNat > 1 then G.nBV.toNat - 1 else 0) 8
-  else min (if G.nBV.toNat > 1 then G.nBV.toNat - 1 else 0) G.m0.toNat
-private def BuildGuards.St (G : BuildGuards) (m : Mem 64) : Prop :=
-  ∃ (len0 : BitVec 64) (spc1Ws scrWs : List (BitVec 64)),
-    spc1Ws.length = G.spc1Len ∧ scrWs.length = G.scrCap.toNat ∧
-    (array64 G.probPtr G.pws ⋆ array64 G.cfgPtr G.cws ⋆ cell64 G.spc1LenPtr len0 ⋆
-      array64 G.spc1Ptr spc1Ws ⋆ array64 G.scrPtr scrWs ⋆ G.R) m
-private def BuildGuards.Post (G : BuildGuards) (Q : Post [.bool]) : Prop :=
-  ∀ (ok : Bool) (m' : Mem 64), G.St m' → Q (ok, ()) m'
+private def PrepGuards (cfgPtr scrCap nBV pBV m0 nDarkBV rLenBV mBV arQBV sigIn rnIn darkIn
+    gridIn : BitVec 64) (cwsLen : Nat) : Prop :=
+  mBV.toNat ≤ 32 ∧ mBV.toNat ≤ guardMCap nBV m0 ∧ (1 < nBV.toNat → mBV.toNat < nBV.toNat) ∧
+  (nBV.toNat = 1 → mBV.toNat = 0) ∧ arQBV.toNat ≤ 8 ∧
+  (1 < nBV.toNat → arQBV.toNat < nBV.toNat) ∧ (nBV.toNat = 1 → arQBV.toNat = 0) ∧
+  scBuildScrF64s nBV.toNat pBV.toNat mBV.toNat ≤ scrCap.toNat ∧
+  (sigIn ≠ 0#64 → ∃ off, off + nBV.toNat ≤ cwsLen ∧ sigIn = cfgPtr + BitVec.ofNat 64 (8 * off)) ∧
+  (rnIn ≠ 0#64 → 1 ≤ rLenBV.toNat ∧ ∃ off, off + rLenBV.toNat ≤ cwsLen ∧
+    rnIn = cfgPtr + BitVec.ofNat 64 (8 * off)) ∧
+  (darkIn ≠ 0#64 → 1 ≤ nDarkBV.toNat ∧ ∃ off, off + nBV.toNat * nDarkBV.toNat ≤ cwsLen ∧
+    darkIn = cfgPtr + BitVec.ofNat 64 (8 * off)) ∧
+  (gridIn ≠ 0#64 → ∃ off, off + nBV.toNat ≤ cwsLen ∧ gridIn = cfgPtr + BitVec.ofNat 64 (8 * off))
 private theorem build_prep_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
-    (E : BuildCalleeEnv Γ) (G : BuildGuards)
-    {mode alpha sigmaCap delta mBV degBV arQBV sigIn rnIn darkIn gridIn : BitVec 64} {mem : Mem 64}
-    (hmLe : mBV.toNat ≤ 32) (hmCapLe : mBV.toNat ≤ G.mCap)
-    (hmLtN : 1 < G.nBV.toNat → mBV.toNat < G.nBV.toNat) (hmZ : G.nBV.toNat = 1 → mBV.toNat = 0)
-    (harQLe : arQBV.toNat ≤ 8) (harQLtN : 1 < G.nBV.toNat → arQBV.toNat < G.nBV.toNat)
-    (harQZ : G.nBV.toNat = 1 → arQBV.toNat = 0)
-    (hScrCap : scBuildScrF64s G.nBV.toNat G.pBV.toNat mBV.toNat ≤ G.scrCap.toNat)
-    (hsigIn : sigIn ≠ 0#64 → ∃ off, off + G.nBV.toNat ≤ G.cws.length ∧
-      sigIn = G.cfgPtr + BitVec.ofNat 64 (8 * off))
-    (hrnIn : rnIn ≠ 0#64 → 1 ≤ G.rLenBV.toNat ∧ ∃ off, off + G.rLenBV.toNat ≤ G.cws.length ∧
-      rnIn = G.cfgPtr + BitVec.ofNat 64 (8 * off))
-    (hdarkIn : darkIn ≠ 0#64 → 1 ≤ G.nDarkBV.toNat ∧ ∃ off,
-      off + G.nBV.toNat * G.nDarkBV.toNat ≤ G.cws.length ∧
-      darkIn = G.cfgPtr + BitVec.ofNat 64 (8 * off))
-    (hgridIn : gridIn ≠ 0#64 → ∃ off, off + G.nBV.toNat ≤ G.cws.length ∧
-      gridIn = G.cfgPtr + BitVec.ofNat 64 (8 * off))
-    (hSt0 : G.St mem) (hQ : G.Post Q) :
-    wp Γ Q X (buildPrepSub G.probPtr G.spc1Ptr G.spc1LenPtr G.scrPtr G.nBV G.pBV G.mflags mode
-      G.nDarkBV G.rLenBV alpha sigmaCap delta mBV degBV arQBV sigIn rnIn darkIn gridIn) mem := by
-  unfold buildPrepSub; have hnM := G.hnMax; have hpM := G.hpMax; unfold bwenMaxDim at hnM hpM
-  have hnpEq : (G.nBV * G.pBV).toNat = G.nBV.toNat * G.pBV.toNat :=
+    (E : BuildCalleeEnv Γ) {probPtr cfgPtr spc1Ptr spc1LenPtr scrPtr scrCap nBV pBV mflags m0
+      arQ0 nDarkBV rLenBV mode alpha sigmaCap delta mBV degBV arQBV sigIn rnIn darkIn gridIn :
+      BitVec 64} {pws cws : List (BitVec 64)} {spc1Len : Nat} {R : Mem 64 → Prop} {mem : Mem 64}
+    (hG : BuildGuardsOk probPtr cfgPtr spc1Ptr spc1LenPtr scrPtr nBV pBV mflags m0 arQ0 nDarkBV
+      rLenBV pws cws spc1Len)
+    (hPg : PrepGuards cfgPtr scrCap nBV pBV m0 nDarkBV rLenBV mBV arQBV sigIn rnIn darkIn gridIn
+      cws.length)
+    (hSt0 : GuardSt probPtr cfgPtr spc1Ptr spc1LenPtr scrPtr scrCap pws cws spc1Len R mem)
+    (hQ : ∀ ok m', GuardSt probPtr cfgPtr spc1Ptr spc1LenPtr scrPtr scrCap pws cws spc1Len R m' →
+      Q (ok, ()) m') :
+    wp Γ Q X (buildPrepSub probPtr spc1Ptr spc1LenPtr scrPtr nBV pBV mflags mode
+      nDarkBV rLenBV alpha sigmaCap delta mBV degBV arQBV sigIn rnIn darkIn gridIn) mem := by
+  rcases hG with ⟨hProbNe, hCfgNe, hSpc1Ne, hSpc1LenNe, hScrNe, hn1, hnMax, hp1, hpMax, _, _,
+    hnDarkLe, hrLenLe, hmCap, hpLen, _⟩
+  rcases hPg with ⟨hmLe, hmCapLe, hmLtN, hmZ, harQLe, harQLtN, harQZ, hScrCap,
+    hsigIn, hrnIn, hdarkIn, hgridIn⟩
+  fsplit_wp buildPrepSlice_eq; have hnM := hnMax; have hpM := hpMax
+  dsimp only [bwenMaxDim] at hnM hpM
+  have hnpEq : (nBV * pBV).toNat = nBV.toNat * pBV.toNat :=
     bv64_mul_small (Nat.lt_of_le_of_lt (Nat.mul_le_mul hnM hpM) (by decide))
-  have h2nEq : ((2 : BitVec 64) * G.nBV).toNat = 2 * G.nBV.toNat :=
+  have h2nEq : ((2 : BitVec 64) * nBV).toNat = 2 * nBV.toNat :=
     bv64_mul_small (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 hnM) (by decide))
-  have h3nEq : ((3 : BitVec 64) * G.nBV).toNat = 3 * G.nBV.toNat :=
+  have h3nEq : ((3 : BitVec 64) * nBV).toNat = 3 * nBV.toNat :=
     bv64_mul_small (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 3 hnM) (by decide))
-  have h2pEq : ((2 : BitVec 64) * G.pBV).toNat = 2 * G.pBV.toNat :=
+  have h2pEq : ((2 : BitVec 64) * pBV).toNat = 2 * pBV.toNat :=
     bv64_mul_small (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 hpM) (by decide))
-  let sigEffPtr := G.scrPtr + 4096 * 8; let maskPtr := sigEffPtr + G.nBV * 8
-  let rnPtr := sigEffPtr + 2 * G.nBV * 8; let wStackPtr := rnPtr + G.nBV * 8
-  let tmpNPtr := wStackPtr + 3 * G.nBV * 8; let normsPtr := tmpNPtr + 2 * G.nBV * 8
-  have hsigP : sigEffPtr = G.scrPtr + BitVec.ofNat 64 (8 * 4096) := rfl
-  have hrnP : rnPtr = G.scrPtr + BitVec.ofNat 64 (8 * (4096 + 2 * G.nBV.toNat)) :=
-    bv64_ptr_mul8_step hsigP ((2 : BitVec 64) * G.nBV) h2nEq
-  have hwP : wStackPtr = G.scrPtr + BitVec.ofNat 64 (8 * (4096 + 3 * G.nBV.toNat)) :=
-    add_k_mul 4096 G.nBV.toNat 2 ▸ bv64_ptr_mul8_step hrnP G.nBV rfl
-  have htmpP : tmpNPtr = G.scrPtr + BitVec.ofNat 64 (8 * (4096 + 6 * G.nBV.toNat)) :=
-    add_km_mul 4096 G.nBV.toNat 3 3 ▸ bv64_ptr_mul8_step hwP ((3 : BitVec 64) * G.nBV) h3nEq
-  have hnormsP : normsPtr = G.scrPtr + BitVec.ofNat 64 (8 * (4096 + 8 * G.nBV.toNat)) :=
-    add_km_mul 4096 G.nBV.toNat 6 2 ▸ bv64_ptr_mul8_step htmpP ((2 : BitVec 64) * G.nBV) h2nEq
+  let sigEffPtr := scrPtr + 4096 * 8; let maskPtr := sigEffPtr + nBV * 8
+  let rnPtr := sigEffPtr + 2 * nBV * 8; let wStackPtr := rnPtr + nBV * 8
+  let tmpNPtr := wStackPtr + 3 * nBV * 8; let normsPtr := tmpNPtr + 2 * nBV * 8
+  have hsigP : sigEffPtr = scrPtr + BitVec.ofNat 64 (8 * 4096) := rfl
+  have hrnP : rnPtr = scrPtr + BitVec.ofNat 64 (8 * (4096 + 2 * nBV.toNat)) :=
+    bv64_ptr_mul8_step hsigP ((2 : BitVec 64) * nBV) h2nEq
+  have hwP : wStackPtr = scrPtr + BitVec.ofNat 64 (8 * (4096 + 3 * nBV.toNat)) :=
+    add_k_mul 4096 nBV.toNat 2 ▸ bv64_ptr_mul8_step hrnP nBV rfl
+  have htmpP : tmpNPtr = scrPtr + BitVec.ofNat 64 (8 * (4096 + 6 * nBV.toNat)) :=
+    add_km_mul 4096 nBV.toNat 3 3 ▸ bv64_ptr_mul8_step hwP ((3 : BitVec 64) * nBV) h3nEq
+  have hnormsP : normsPtr = scrPtr + BitVec.ofNat 64 (8 * (4096 + 8 * nBV.toNat)) :=
+    add_km_mul 4096 nBV.toNat 6 2 ▸ bv64_ptr_mul8_step htmpP ((2 : BitVec 64) * nBV) h2nEq
   let C : BuildCtx :=
-    ⟨G.probPtr, G.cfgPtr, G.spc1Ptr, G.spc1LenPtr, G.scrPtr, G.nBV, G.pBV, G.mflags, mBV, degBV,
-      arQBV, G.nDarkBV, G.rLenBV, sigIn, rnIn, darkIn, gridIn, G.probPtr + 64,
-      G.probPtr + 64 + G.nBV * G.pBV * 8, G.scrPtr + 1024 * 8, G.scrPtr + 1280 * 8,
-      G.scrPtr + 3584 * 8, G.scrPtr + 3664 * 8, G.scrPtr + 3680 * 8, G.scrPtr + 3712 * 8,
-      sigEffPtr, maskPtr, rnPtr, wStackPtr, tmpNPtr, normsPtr, normsPtr + 2 * G.pBV * 8,
-      G.pws, G.cws, G.spc1Len, G.scrCap.toNat, G.R, G.hProbNe, G.hCfgNe, G.hSpc1Ne, G.hSpc1LenNe,
-      G.hScrNe, G.hn1, G.hnMax, G.hp1, G.hpMax, hmLe, hmLtN, hmZ, harQLe, harQLtN, harQZ,
-      G.hnDarkLe, G.hrLenLe, ⟨G.mCap, hmCapLe, G.hmCap⟩, hScrCap, G.hpLen, hsigIn, hrnIn, hdarkIn,
-      hgridIn, rfl, bv64_ptr_mul8_step (a := 8) rfl (G.nBV * G.pBV) hnpEq, rfl, rfl, rfl, rfl, rfl,
-      rfl, hsigP, bv64_ptr_mul8_step hsigP G.nBV rfl, hrnP, hwP, htmpP, hnormsP,
-      bv64_ptr_mul8_step hnormsP ((2 : BitVec 64) * G.pBV) h2pEq⟩
+    ⟨probPtr, cfgPtr, spc1Ptr, spc1LenPtr, scrPtr, nBV, pBV, mflags, mBV, degBV,
+      arQBV, nDarkBV, rLenBV, sigIn, rnIn, darkIn, gridIn, probPtr + 64,
+      probPtr + 64 + nBV * pBV * 8, scrPtr + 1024 * 8, scrPtr + 1280 * 8,
+      scrPtr + 3584 * 8, scrPtr + 3664 * 8, scrPtr + 3680 * 8, scrPtr + 3712 * 8,
+      sigEffPtr, maskPtr, rnPtr, wStackPtr, tmpNPtr, normsPtr, normsPtr + 2 * pBV * 8,
+      pws, cws, spc1Len, scrCap.toNat, R, hProbNe, hCfgNe, hSpc1Ne, hSpc1LenNe,
+      hScrNe, hn1, hnMax, hp1, hpMax, hmLe, hmLtN, hmZ, harQLe, harQLtN, harQZ,
+      hnDarkLe, hrLenLe, ⟨guardMCap nBV m0, hmCapLe, hmCap⟩, hScrCap, hpLen, hsigIn, hrnIn, hdarkIn,
+      hgridIn, rfl, bv64_ptr_mul8_step (a := 8) rfl (nBV * pBV) hnpEq, rfl, rfl, rfl, rfl, rfl,
+      rfl, hsigP, bv64_ptr_mul8_step hsigP nBV rfl, hrnP, hwP, htmpP, hnormsP,
+      bv64_ptr_mul8_step hnormsP ((2 : BitVec 64) * pBV) h2pEq⟩
   have hStSplit0 : BuildSplitState C mem := buildState_to_split hSt0
-  sym =>
+  refine wp_cut_tail
+    (fun k => ∀ (sharpB : Bool) (iDead : BitVec 64) (mi : Mem 64), BuildSplitState C mi →
+      wp Γ Q X (k C.xInPtr C.yInPtr C.k012Ptr C.extPtr C.arAPtr C.arIvPtr C.sxPtr C.snPtr
+        C.sigEffPtr C.rnPtr C.wStackPtr C.tmpNPtr C.normsPtr C.fStackPtr sharpB iDead) mi)
+    (fun _ _ _ hSt2 => build_prep_post_init_wp E C rfl hSt2 hQ)
+    (fun kPostInit hkPostInit => ?_)
+  dsimp only [buildPrepSlice]; sym =>
     fsteps_nogrp; fjoin (fun (_ : Tup Val [.bool]) m1 => BuildSplitState C m1)
     · ftactic =>
       rename_i sharpB m1 hSt1
@@ -1574,31 +1546,28 @@ private theorem build_prep_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       let Rinit : Mem 64 → Prop := array64 C.probPtr C.pws ⋆ array64 C.cfgPtr C.cws ⋆
         cell64 C.spc1LenPtr len' ⋆ array64 C.spc1Ptr spc1Ws ⋆ array64 C.sigEffPtr sigW ⋆
         array64 C.maskPtr maskW ⋆ array64 C.wStackPtr wW ⋆ array64 C.normsPtr normsW ⋆
-        array64 C.fStackPtr fW ⋆ F0
-      sym =>
-        floop_inv (inv := fun (i, ()) mi => i.toNat ≤ G.nBV.toNat ∧
-            ∃ rnW1 tmpW1 : List (BitVec 64), rnW1.length = G.nBV.toNat ∧
-              tmpW1.length = 2 * G.nBV.toNat ∧
+        array64 C.fStackPtr fW ⋆ F0; sym =>
+        floop_inv (inv := fun (i, ()) mi => i.toNat ≤ nBV.toNat ∧
+            ∃ rnW1 tmpW1 : List (BitVec 64), rnW1.length = nBV.toNat ∧
+              tmpW1.length = 2 * nBV.toNat ∧
               (array64 tmpNPtr tmpW1 ⋆ (array64 rnPtr rnW1 ⋆ Rinit)) mi)
-          (μ := fun (i, ()) => G.nBV.toNat - i.toNat)
-        · fjump; tactic =>
-            exact ⟨Nat.zero_le _, rnW, tmpW, h9, h11, sep_cast hm1 (by dsimp only [Rinit]; fperm)⟩
+          (μ := fun (i, ()) => nBV.toNat - i.toNat)
+        · fjump; tactic => exact ⟨Nat.zero_le _, rnW, tmpW, h9, h11, fperm% [Rinit] hm1⟩
         · ftactic =>
-          rename_i mi ihi hiLe rnW1 tmpW1 hrn1L htmp1L hmi
-          sym =>
+          rename_i mi ihi hiLe rnW1 tmpW1 hrn1L htmp1L hmi; sym =>
             fsteps_nogrp
-            · fjoin_same (fun (_ : BitVec 64) => True)
+            · fjoin_same
               · fsteps_nogrp
                 · tactic => exact dec_sub_n (by assumption) hnM
                 · tactic =>
                   rename_i pkR _ hpkR _ _ pkT _ hpkT hmT
                   exact ⟨inc_le_n (by assumption) hnM, pkR, pkT, hpkR.trans hrn1L,
-                    hpkT.trans htmp1L, sep_cast hmT (by fperm)⟩
-              · fsteps_nogrp; all_goals tactic => trivial
+                    hpkT.trans htmp1L, fperm% hmT⟩
+              · fsteps_nogrp
             · tactic =>
-              exact build_prep_post_init_wp E C rfl
+              exact hkPostInit _ _ mi
                 (hBack len' spc1Ws sigW maskW rnW1 wW tmpW1 normsW fW mi hspcL h7 h8 hrn1L h10
-                  htmp1L h12 h13 (sep_cast hmi (by dsimp only [Rinit]; fperm))) hQ
+                  htmp1L h12 h13 (fperm% [Rinit] hmi))
     · fjoin0 (fun mS => BuildSplitState C mS)
       · ftactic =>
         rename_i mS hStS
@@ -1609,7 +1578,7 @@ private theorem scr_cap_of_mod {n p mc m cap : Nat} (hn : n ≤ 1048576) (hp : p
     (hmc : mc = min 32 (m + 8))
     (hle : (4096 + 3 * n * ((2 * mc + 1) % 2 ^ 64) + 8 * n + 2 * p + 256) % 2 ^ 64 ≤ cap) :
     scBuildScrF64s n p m ≤ cap := by
-  unfold scBuildScrF64s; dsimp only
+  dsimp only [scBuildScrF64s]
   have h2m1 := Nat.add_le_add_right (Nat.mul_le_mul_left 2 (hmc ▸ Nat.min_le_left _ _)) 1
   have hnw := Nat.mul_le_mul (Nat.mul_le_mul_left 3 hn) h2m1
   have htot := Nat.add_le_add_right (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add_left hnw 4096)
@@ -1631,33 +1600,45 @@ private theorem coff_step_le {w0 d : Nat} {f mask : BitVec 64} (hne : (f &&& mas
     w0 + d ≤ w0 + if (f &&& mask) != 0#64 then d else 0 := by
   rw [bne_iff_ne.mpr hne]; simp only [↓reduceIte]; exact Nat.le_refl _
 private theorem build_after_guards_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
-    (E : BuildCalleeEnv Γ) (G : BuildGuards) {alpha sigmaCap delta mode deg0 : BitVec 64}
-    {mem : Mem 64} (hSt0 : G.St mem) (hQ : G.Post Q) :
-    wp Γ Q X (buildAfterGuardsSub G.probPtr G.cfgPtr G.spc1Ptr G.spc1LenPtr G.scrPtr G.scrCap
-      G.nBV G.pBV G.mflags alpha sigmaCap delta mode G.m0 deg0 G.arQ0 G.nDarkBV G.rLenBV) mem := by
-  unfold buildAfterGuardsSub; have hFalse : Q (false, ()) mem := hQ false mem hSt0
-  have hn1 := G.hn1; have hnM := G.hnMax; have hpM := G.hpMax; have hm0Le := G.hm0Le
-  have harQ0Le := G.harQ0Le; have hnDarkLe := G.hnDarkLe; have hcLen := G.hcLen
-  unfold bwenMaxDim at hnM hpM
-  sym =>
-    fjoin_same (fun (_ : BitVec 64) => True)
-    · fjoin_same (fun (_ : BitVec 64) => True)
-      · fjoin_same (fun (_ : BitVec 64) => True)
+    (E : BuildCalleeEnv Γ) {probPtr cfgPtr spc1Ptr spc1LenPtr scrPtr scrCap nBV pBV mflags alpha
+      sigmaCap delta mode m0 deg0 arQ0 nDarkBV rLenBV : BitVec 64} {pws cws : List (BitVec 64)}
+    {spc1Len : Nat} {R : Mem 64 → Prop} {mem : Mem 64}
+    (hG : BuildGuardsOk probPtr cfgPtr spc1Ptr spc1LenPtr scrPtr nBV pBV mflags m0 arQ0 nDarkBV
+      rLenBV pws cws spc1Len)
+    (hSt0 : GuardSt probPtr cfgPtr spc1Ptr spc1LenPtr scrPtr scrCap pws cws spc1Len R mem)
+    (hQ : ∀ ok m', GuardSt probPtr cfgPtr spc1Ptr spc1LenPtr scrPtr scrCap pws cws spc1Len R m' →
+      Q (ok, ()) m') :
+    wp Γ Q X (buildAfterGuardsSub probPtr cfgPtr spc1Ptr spc1LenPtr scrPtr scrCap
+      nBV pBV mflags alpha sigmaCap delta mode m0 deg0 arQ0 nDarkBV rLenBV) mem := by
+  fsplit_wp buildAfterGuardsSlice_eq
+  refine wp_cut_tail
+    (fun k => ∀ (alpha' sigmaCap' delta' mBV degBV arQBV sigIn rnIn darkIn gridIn : BitVec 64),
+      PrepGuards cfgPtr scrCap nBV pBV m0 nDarkBV rLenBV mBV arQBV sigIn rnIn darkIn gridIn
+        cws.length →
+      wp Γ Q X (k alpha' sigmaCap' delta' mBV degBV arQBV sigIn rnIn darkIn gridIn) mem)
+    (fun _ _ _ _ _ _ _ _ _ _ hPg => build_prep_wp E hG hPg hSt0 hQ)
+    (fun kPrep hkPrep => ?_)
+  dsimp only [buildAfterGuardsSlice]; have hFalse : Q (false, ()) mem := hQ false mem hSt0
+  rcases hG with ⟨_, _, _, _, _, hn1, hnM, _, hpM, hm0Le, harQ0Le, hnDarkLe, _, _, _, hcLen⟩
+  dsimp only [bwenMaxDim] at hnM hpM; sym =>
+    fjoin_same
+    · fjoin_same
+      · fjoin_same
         · fjoin_same (fun (m1 : BitVec 64) =>
-            m1.toNat ≤ 32 ∧ m1.toNat ≤ (if G.m0.toNat = 0 then 8 else G.m0.toNat))
+            m1.toNat ≤ 32 ∧ m1.toNat ≤ (if m0.toNat = 0 then 8 else m0.toNat))
           · ftactic =>
             rename_i m1 hm1Le hm1Cap; sym =>
-              fjoin_same (fun (mBV : BitVec 64) => mBV.toNat ≤ 32 ∧ mBV.toNat ≤ G.mCap ∧
-                (1 < G.nBV.toNat → mBV.toNat < G.nBV.toNat) ∧ (G.nBV.toNat = 1 → mBV.toNat = 0))
+              fjoin_same (fun (mBV : BitVec 64) => mBV.toNat ≤ 32 ∧ mBV.toNat ≤ guardMCap nBV m0 ∧
+                (1 < nBV.toNat → mBV.toNat < nBV.toNat) ∧ (nBV.toNat = 1 → mBV.toNat = 0))
               · ftactic =>
                 rename_i mBV hmLe hmCapLe hmLtN hmZ; sym =>
-                  fjoin_same (fun (_ : BitVec 64) => True)
+                  fjoin_same
                   · fjoin_same (fun (q1 : BitVec 64) => q1.toNat ≤ 8)
                     · ftactic =>
                       rename_i q1 hq1Le; sym =>
                         fjoin_same (fun (arQBV : BitVec 64) => arQBV.toNat ≤ 8 ∧
-                          (1 < G.nBV.toNat → arQBV.toNat < G.nBV.toNat) ∧
-                          (G.nBV.toNat = 1 → arQBV.toNat = 0))
+                          (1 < nBV.toNat → arQBV.toNat < nBV.toNat) ∧
+                          (nBV.toNat = 1 → arQBV.toNat = 0))
                         · ftactic =>
                           rename_i arQBV harQLe harQLtN harQZ; sym =>
                             fsteps_nogrp
@@ -1669,92 +1650,88 @@ private theorem build_after_guards_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                 · ftactic =>
                                   have hScrCap := scr_cap_of_mod hnM hpM hmc (by assumption)
                                   let w1 := 8 +
-                                    if (G.mflags &&& 16#64) != 0#64 then G.nBV.toNat else 0
+                                    if (mflags &&& 16#64) != 0#64 then nBV.toNat else 0
                                   let w2 := w1 +
-                                    if (G.mflags &&& 32#64) != 0#64 then G.rLenBV.toNat else 0
-                                  let w3 := w2 + if (G.mflags &&& 64#64) != 0#64
-                                    then G.nBV.toNat * G.nDarkBV.toNat else 0
+                                    if (mflags &&& 32#64) != 0#64 then rLenBV.toNat else 0
+                                  let w3 := w2 + if (mflags &&& 64#64) != 0#64
+                                    then nBV.toNat * nDarkBV.toNat else 0
                                   have hw3Le := le_of_add_le_left hcLen
                                   have hw2Le := Nat.le_trans (Nat.le_add_right _ _) hw3Le
-                                  have hw1Le := Nat.le_trans (Nat.le_add_right _ _) hw2Le
-                                  sym =>
+                                  have hw1Le := Nat.le_trans (Nat.le_add_right _ _) hw2Le; sym =>
                                     fjoin_same (fun (p1 : Tup Val [i64, i64]) =>
                                       p1.fst = BitVec.ofNat 64 (8 * w1) ∧
-                                      (p1.snd.fst ≠ 0#64 → ∃ off, off + G.nBV.toNat ≤ w1 ∧
-                                        p1.snd.fst = G.cfgPtr + BitVec.ofNat 64 (8 * off)))
+                                      (p1.snd.fst ≠ 0#64 → ∃ off, off + nBV.toNat ≤ w1 ∧
+                                        p1.snd.fst = cfgPtr + BitVec.ofNat 64 (8 * off)))
                                     · ftactic =>
                                       rename_i coff1 sigIn hcoff1 hsig1; sym =>
                                         fjoin_same (fun (p2 : Tup Val [i64, i64]) =>
                                           p2.fst = BitVec.ofNat 64 (8 * w2) ∧
-                                          (p2.snd.fst ≠ 0#64 → 1 ≤ G.rLenBV.toNat ∧
-                                            ∃ off, off + G.rLenBV.toNat ≤ w2 ∧
-                                              p2.snd.fst = G.cfgPtr + BitVec.ofNat 64 (8 * off)))
+                                          (p2.snd.fst ≠ 0#64 → 1 ≤ rLenBV.toNat ∧
+                                            ∃ off, off + rLenBV.toNat ≤ w2 ∧
+                                              p2.snd.fst = cfgPtr + BitVec.ofNat 64 (8 * off)))
                                         · ftactic =>
                                           rename_i coff2 rnIn hcoff2 hrn1; sym =>
                                             fjoin_same (fun (p3 : Tup Val [i64, i64]) =>
                                               p3.fst = BitVec.ofNat 64 (8 * w3) ∧
-                                              (p3.snd.fst ≠ 0#64 → 1 ≤ G.nDarkBV.toNat ∧
-                                                ∃ off, off + G.nBV.toNat * G.nDarkBV.toNat ≤ w3 ∧
+                                              (p3.snd.fst ≠ 0#64 → 1 ≤ nDarkBV.toNat ∧
+                                                ∃ off, off + nBV.toNat * nDarkBV.toNat ≤ w3 ∧
                                                   p3.snd.fst =
-                                                    G.cfgPtr + BitVec.ofNat 64 (8 * off)))
+                                                    cfgPtr + BitVec.ofNat 64 (8 * off)))
                                             · ftactic =>
                                               rename_i coff3 darkIn hcoff3 hdark1; sym =>
                                                 fjoin_same (fun (gridIn : BitVec 64) =>
                                                   gridIn ≠ 0#64 →
-                                                    ∃ off, off + G.nBV.toNat ≤ G.cws.length ∧
-                                                      gridIn = G.cfgPtr + BitVec.ofNat 64 (8 * off))
+                                                    ∃ off, off + nBV.toNat ≤ cws.length ∧
+                                                      gridIn = cfgPtr + BitVec.ofNat 64 (8 * off))
                                                 · ftactic =>
                                                   rename_i gridIn hgrid1
-                                                  exact build_prep_wp E G hmLe hmCapLe hmLtN hmZ
-                                                    harQLe harQLtN harQZ hScrCap
-                                                    (fun h => let ⟨o, ho, he⟩ := hsig1 h
-                                                      ⟨o, Nat.le_trans ho hw1Le, he⟩)
-                                                    (fun h => let ⟨h1, o, ho, he⟩ := hrn1 h
-                                                      ⟨h1, o, Nat.le_trans ho hw2Le, he⟩)
-                                                    (fun h => let ⟨h1, o, ho, he⟩ := hdark1 h
-                                                      ⟨h1, o, Nat.le_trans ho hw3Le, he⟩)
-                                                    hgrid1 hSt0 hQ
+                                                  exact hkPrep _ _ _ _ _ _ _ _ _ _
+                                                    ⟨hmLe, hmCapLe, hmLtN, hmZ, harQLe, harQLtN,
+                                                      harQZ, hScrCap,
+                                                      fun h => let ⟨o, ho, he⟩ := hsig1 h
+                                                        ⟨o, Nat.le_trans ho hw1Le, he⟩,
+                                                      fun h => let ⟨h1, o, ho, he⟩ := hrn1 h
+                                                        ⟨h1, o, Nat.le_trans ho hw2Le, he⟩,
+                                                      fun h => let ⟨h1, o, ho, he⟩ := hdark1 h
+                                                        ⟨h1, o, Nat.le_trans ho hw3Le, he⟩,
+                                                      hgrid1⟩
                                                 · fsteps_nogrp
                                                   · tactic =>
-                                                    intro _
-                                                    have hb : (G.mflags &&& 1024#64) != 0#64 :=
-                                                      bne_iff_ne.mpr (by assumption)
-                                                    refine ⟨w3, ?_, by rw [hcoff3]⟩
-                                                    rw [hb] at hcLen
+                                                    intro _; refine ⟨w3, ?_, by rw [hcoff3]⟩
+                                                    rw [bne_iff_ne.mpr
+                                                      (by assumption : mflags &&& 1024#64 ≠ 0#64)]
+                                                      at hcLen
                                                     simp only [↓reduceIte] at hcLen; exact hcLen
                                                   · tactic => intro h; exact absurd rfl h
                                             · fsteps_nogrp
                                               · tactic => exact hFalse
                                               · tactic =>
-                                                have hndn : (G.nBV * G.nDarkBV).toNat =
-                                                    G.nBV.toNat * G.nDarkBV.toNat :=
+                                                have hndn : (nBV * nDarkBV).toNat =
+                                                    nBV.toNat * nDarkBV.toNat :=
                                                   bv64_mul_small (Nat.lt_of_le_of_lt
                                                     (Nat.mul_le_mul hnM hnDarkLe) (by decide))
                                                 exact ⟨bv64_coff_step hcoff2 hndn (by assumption),
                                                   fun _ => ⟨bv64_toNat_ne_zero (by assumption), w2,
                                                     coff_step_le (by assumption), by rw [hcoff2]⟩⟩
-                                              · tactic =>
-                                                exact ⟨bv64_coff_skip hcoff2 (by assumption),
-                                                  fun h => absurd rfl h⟩
+                                              · tactic => exact ⟨bv64_coff_skip hcoff2
+                                                  (by assumption), fun h => absurd rfl h⟩
                                         · fsteps_nogrp
                                           · tactic => exact hFalse
                                           · tactic =>
                                             exact ⟨bv64_coff_step hcoff1 rfl (by assumption),
                                               fun _ => ⟨bv64_toNat_ne_zero (by assumption), w1,
                                                 coff_step_le (by assumption), by rw [hcoff1]⟩⟩
-                                          · tactic =>
-                                            exact ⟨bv64_coff_skip hcoff1 (by assumption),
+                                          · tactic => exact ⟨bv64_coff_skip hcoff1 (by assumption),
                                               fun h => absurd rfl h⟩
                                     · fsteps_nogrp
-                                      · tactic =>
-                                        exact ⟨bv64_coff_step (w0 := 8) rfl rfl (by assumption),
+                                      · tactic => exact ⟨bv64_coff_step (w0 := 8) rfl rfl
+                                          (by assumption),
                                           fun _ => ⟨8, coff_step_le (by assumption), rfl⟩⟩
-                                      · tactic =>
-                                        exact ⟨bv64_coff_skip (w0 := 8) rfl (by assumption),
-                                          fun h => absurd rfl h⟩
+                                      · tactic => exact ⟨bv64_coff_skip (w0 := 8) rfl
+                                          (by assumption), fun h => absurd rfl h⟩
                             · fsteps
-                              · tactic =>
-                                exact (Nat.min_eq_left (Nat.le_of_lt (by assumption))).symm
+                              · tactic => exact (Nat.min_eq_left
+                                  (Nat.le_of_lt (by assumption))).symm
                               · tactic =>
                                 have ha : (mBV + (8 : BitVec 64)).toNat = mBV.toNat + 8 :=
                                   bv64_add_small (Nat.lt_of_le_of_lt
@@ -1766,55 +1743,54 @@ private theorem build_after_guards_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             exact ⟨h.1, h.2.2.1, h.2.2.2⟩
                           · tactic => exact ⟨fun h => absurd h (by assumption), fun _ => rfl⟩
                           · tactic =>
-                            have hlt : q1.toNat < G.nBV.toNat := Nat.lt_of_not_le (by assumption)
+                            have hlt : q1.toNat < nBV.toNat := Nat.lt_of_not_le (by assumption)
                             exact ⟨hq1Le, fun _ => hlt, fun h => by
                               rw [h] at hlt; exact Nat.le_zero.mp (Nat.le_of_lt_succ hlt)⟩
                     · fsteps_nogrp
                       · tactic => exact Nat.le_refl 8
                       · tactic => exact harQ0Le
-                  · fsteps_nogrp; all_goals tactic => trivial
+                  · fsteps_nogrp
               · fsteps
                 · tactic =>
-                  dsimp only [BuildGuards.mCap]; rw [mcap_eq]
+                  dsimp only [guardMCap]; rw [mcap_eq]
                   exact clamp_bv_sub1 hn1 (by assumption) hm1Le hm1Cap
                 · tactic => exact ⟨Nat.zero_le _, fun h => absurd h (by assumption), fun _ => rfl⟩
                 · tactic =>
                   have hbd := clamp_sub1_bounds hn1
                     (Nat.le_pred_of_lt (Nat.lt_of_not_le (by assumption))) hm1Cap
-                  dsimp only [BuildGuards.mCap]; rw [mcap_eq]
+                  dsimp only [guardMCap]; rw [mcap_eq]
                   exact ⟨hm1Le, hbd.1, hbd.2.1, hbd.2.2⟩
           · fsteps; all_goals tactic =>
-              by_cases h0m : G.m0.toNat = 0
+              by_cases h0m : m0.toNat = 0
               · rw [ite_eq_left h0m]
                 first | exact Nat.le_refl 8 | (rw [h0m]; exact ⟨by decide, by decide⟩)
               · rw [ite_eq_right h0m]
                 first
-                | exact absurd (congrArg BitVec.toNat (by assumption : G.m0 = 0#64)) h0m
+                | exact absurd (congrArg BitVec.toNat (by assumption : m0 = 0#64)) h0m
                 | exact ⟨hm0Le, Nat.le_refl _⟩
-        · fsteps; all_goals tactic => trivial
-      · fsteps; all_goals tactic => trivial
-    · fsteps; all_goals tactic => trivial
+        · fsteps
+      · fsteps
+    · fsteps
 private theorem build_head_eq (a0 a1 a2 a3 a4 a5 : Val i64) :
     bwen_spectral_build_banded_L_body Val Cont (a0, a1, a2, a3, a4, a5, ()) =
       buildHeadSlice a0 a1 a2 a3 a4 (buildAfterGuardsSub a0 a1 a2 a3 a4 a5) :=
-  (buildHeadSlice_eq a0 a1 a2 a3 a4 a5).trans
-    (congrArg (buildHeadSlice a0 a1 a2 a3 a4)
-      (by funext _ _ _ _ _ _ _ _ _ _ _ _; unfold buildAfterGuardsSub; c0_ast_rfl))
+  buildHeadSlice_eq a0 a1 a2 a3 a4 a5
 private theorem build_head_slice_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {probPtr cfgPtr spc1Ptr spc1LenPtr scrPtr scrCap : BitVec 64} {mem : Mem 64}
     {k : Val i64 → Val i64 → Val i64 → Val f64 → Val f64 → Val f64 →
          Val i64 → Val i64 → Val i64 → Val i64 → Val i64 → Val i64 → Expr Val Cont [.bool]}
     (hSpec : bwenSpectralBuildBandedLSpec
       (probPtr, cfgPtr, spc1Ptr, spc1LenPtr, scrPtr, scrCap, ()) mem Q X)
-    (hk : ∀ (G : BuildGuards) (alpha sigmaCap delta mode deg0 : BitVec 64),
-      G.probPtr = probPtr → G.cfgPtr = cfgPtr → G.spc1Ptr = spc1Ptr → G.spc1LenPtr = spc1LenPtr →
-      G.scrPtr = scrPtr → G.scrCap = scrCap → G.St mem → G.Post Q →
-      wp Γ Q X (k G.nBV G.pBV G.mflags alpha sigmaCap delta mode G.m0 deg0 G.arQ0
-        G.nDarkBV G.rLenBV) mem) :
+    (hk : ∀ (nBV pBV mflags alpha sigmaCap delta mode m0 deg0 arQ0 nDarkBV rLenBV : BitVec 64)
+      (pws cws : List (BitVec 64)) (spc1Len : Nat) (R : Mem 64 → Prop),
+      BuildGuardsOk probPtr cfgPtr spc1Ptr spc1LenPtr scrPtr nBV pBV mflags m0 arQ0 nDarkBV rLenBV
+        pws cws spc1Len →
+      GuardSt probPtr cfgPtr spc1Ptr spc1LenPtr scrPtr scrCap pws cws spc1Len R mem →
+      (∀ ok m', GuardSt probPtr cfgPtr spc1Ptr spc1LenPtr scrPtr scrCap pws cws spc1Len R m' →
+        Q (ok, ()) m') →
+      wp Γ Q X (k nBV pBV mflags alpha sigmaCap delta mode m0 deg0 arQ0 nDarkBV rLenBV) mem) :
     wp Γ Q X (buildHeadSlice probPtr cfgPtr spc1Ptr spc1LenPtr scrPtr k) mem := by
-  rcases hSpec with ⟨hBad, hGood⟩
-  unfold buildHeadSlice
-  sym =>
+  rcases hSpec with ⟨hBad, hGood⟩; dsimp only [buildHeadSlice]; sym =>
     fsteps_nogrp
     · tactic => exact Or.inl (by assumption)
     · tactic => exact Or.inr (Or.inl (by assumption))
@@ -1822,8 +1798,7 @@ private theorem build_head_slice_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     · tactic => exact Or.inr (Or.inr (Or.inr (Or.inl (by assumption))))
     · tactic => exact Or.inr (Or.inr (Or.inr (Or.inr (by assumption))))
     · ftactic =>
-      have hProbNe : probPtr ≠ 0#64 := by assumption
-      have hCfgNe : cfgPtr ≠ 0#64 := by assumption
+      have hProbNe : probPtr ≠ 0#64 := (by assumption); have hCfgNe : cfgPtr ≠ 0#64 := by assumption
       have hSpc1Ne : spc1Ptr ≠ 0#64 := by assumption
       have hSpc1LenNe : spc1LenPtr ≠ 0#64 := by assumption
       have hScrNe : scrPtr ≠ 0#64 := by assumption
@@ -1843,8 +1818,7 @@ private theorem build_head_slice_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         rw [BitVec.toNat_and, h16, Nat.and_two_pow_sub_one_eq_mod]
         exact Nat.le_of_lt_succ (Nat.mod_lt _ (by decide))
       sym =>
-        fsteps_nogrp
-        all_goals try tactic => exact hFalse
+        fsteps_nogrp; all_goals try tactic => exact hFalse
         ftactic =>
           rcases hSpec2 with ⟨hn1, hnMax, hp1, hpMax, hpLen, hcLen, hSpcMax⟩
           have h255 : (255#64 : BitVec 64).toNat = 2 ^ 8 - 1 := rfl
@@ -1855,13 +1829,9 @@ private theorem build_head_slice_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               Nat.and_two_pow_sub_one_eq_mod]; exact by assumption
           simp only [← hgetP2, ← hgetP3, ← hgetC2, ← hgetC3] at hn1 hnMax hp1 hpMax hpLen hcLen
           simp only [← hgetP2, ← hgetC3] at hSpcMax
-          exact hk ⟨probPtr, cfgPtr, spc1Ptr, spc1LenPtr, scrPtr, scrCap, pws[2]'hp2,
-            pws[3]'hp3, cws[2]'hc2, cws[3]'hc3 &&& 255#64,
-            (cws[3]'hc3 >>> (16 : Nat)) &&& 255#64,
-            (cws[3]'hc3 >>> (24 : Nat)) &&& 65535#64,
-            (cws[3]'hc3 >>> (40 : Nat)) &&& 65535#64, pws, cws, spc1Ws.length, R, hProbNe,
-            hCfgNe, hSpc1Ne, hSpc1LenNe, hScrNe, hn1, hnMax, hp1, hpMax, hm0Le, harQ0Le,
-            hMask16 _, hMask16 _, hSpcMax, hpLen, hcLen⟩ _ _ _ _ _ rfl rfl rfl rfl rfl rfl
+          exact hk _ _ _ _ _ _ _ _ _ _ _ _ pws cws spc1Ws.length R
+            ⟨hProbNe, hCfgNe, hSpc1Ne, hSpc1LenNe, hScrNe, hn1, hnMax, hp1, hpMax, hm0Le, harQ0Le,
+              hMask16 _, hMask16 _, hSpcMax, hpLen, hcLen⟩
             ⟨len0, spc1Ws, scrWs, rfl, hscrL, hm0⟩
             (fun ok m' ⟨l', s1, s2, hs1, hs2, hm'⟩ => hQ ok l' s1 s2 m' hs1 (hs2.trans hscrL.symm)
               hm')
@@ -1887,12 +1857,10 @@ public theorem bwen_spectral_build_banded_L_wp (Γ : Env)
     (probPtr, cfgPtr, spc1Ptr, spc1LenPtr, scrPtr, scrCap, ())) mem
   refine Eq.mp (congrArg (fun e => wp Γ Q X e mem)
     (build_head_eq probPtr cfgPtr spc1Ptr spc1LenPtr scrPtr scrCap).symm) ?_
-  refine build_head_slice_wp hSpec fun G alpha sigmaCap delta mode deg0 h0 h1 h2 h3 h4 h5 hSt hQ =>
-    ?_
-  rw [← h0, ← h1, ← h2, ← h3, ← h4, ← h5]
+  refine build_head_slice_wp hSpec fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hG hSt hQ => ?_
   exact build_after_guards_wp
     ⟨hCondSz, hSinCos, hSort, hSmooth, hDeriv, hExtrap, hComp, hCVar, hAR, hCap, hChol,
-     hSharp, hDark⟩ G hSt hQ
+     hSharp, hDark⟩ hG hSt hQ
 
 #assert_std3 bwen_sc_sharp_and_psd_wp
 #assert_std3 bwen_sc_dark_cov_wp

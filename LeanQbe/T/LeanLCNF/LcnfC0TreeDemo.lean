@@ -25,8 +25,8 @@ onto `rtC0CoreMod` via `compile_linked_budget_scc!`:
   `lcnf_dec_ref_cold`.
 * `TreeDemo.treeSize`: `match t with | .leaf => 0 | .node _ l r => 1 + treeSize l + treeSize r`,
   lowering to a second independent two-branch self-recursive `.call` SCC.
-* Shared exact dual-arch stack budget parameters (`maxFrame = 48`, `minEntry = 272`, depth
-  `D = 16`, `exportBound = 272 + 16 * 48 = 1040 ≤ 2048`), exact on both `x64Target` and
+* Shared exact dual-arch stack budget parameters (`maxFrame = 48`, `minEntry = 376`, depth
+  `D = 16`, `exportBound = 376 + 16 * 48 = 1144 ≤ 2048`), exact on both `x64Target` and
   `armTarget`.
 -/
 
@@ -96,7 +96,7 @@ lcnf_lower_thm! treeDemoTfs treeDemoLcMod
 /-- Certified maximum binary-tree recursion depth (`D = 16`, up to `2^16 - 1` nodes). -/
 @[expose] def treeDemoDepthBudget : Nat := 16
 
-/-- Exported stack bound at depth `D = 16`: `272 + 16 * 48 = 1040 ≤ 2048`. -/
+/-- Exported stack bound at depth `D = 16`: `376 + 16 * 48 = 1144 ≤ 2048`. -/
 @[expose] def treeDemoExportBound : Nat :=
   treeDemoMinEntry + treeDemoDepthBudget * treeDemoMaxFrame
 

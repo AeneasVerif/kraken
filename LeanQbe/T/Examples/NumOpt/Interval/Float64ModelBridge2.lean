@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Interval.Float64ModelBridge1
 import Init.Data.Nat.Sqrt.Lemmas
+import Init.Data.Rat.Lemmas
 
 /-!
 # `NumOpt.Spec.Float64ModelBridge2`: IEEE-754 Op Corollaries, `sqrt`, & Rump Enclosures

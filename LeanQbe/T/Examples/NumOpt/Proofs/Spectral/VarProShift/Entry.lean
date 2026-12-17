@@ -48,7 +48,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs.Spectral.VarProShift.EntrySlices
 open LeanQbe.T.Examples.NumOpt.Proofs.Spectral.VarProShift.Weights
 open LeanQbe.T.Examples.NumOpt.Proofs.Spectral.VarProShift.ApplyVec
 open LeanQbe.T.Examples.GrindCheckers.Common
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 
 private theorem vpSplit_eq (p0 p1 p2 p3 p4 p5 : Val i64) :
     bwen_varpro_shift_apply_bytes_body Val Cont (p0, p1, p2, p3, p4, p5, ()) =
@@ -183,6 +183,16 @@ private theorem wp_st_arr64_f64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPo
   let ⟨hok, hst⟩ := store_array64 v.val hi hm
   ⟨ha ▸ hok, hk _ (ha ▸ hst)⟩
 
+private theorem wp_st_arr64_8 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {base : BitVec 64} {xs : List (BitVec 64)} {R : Mem 64 → Prop} (i : Nat)
+    {v a : Arg Val i64} {cont : Expr Val Cont rs}
+    (h8 : xs.length = 8) (hm : (array64 base xs ⋆ R) m)
+    (ha : a.val = base + BitVec.ofNat 64 (8 * i)) (hi : i < 8)
+    (hk : ∀ m', (xs.set i v.val).length = 8 → (array64 base (xs.set i v.val) ⋆ R) m' →
+      wp Γ Q X cont m') :
+    wp Γ Q X (.store (t := i64) v a cont) m :=
+  wp_st_arr64_i64 i hm ha (h8 ▸ hi) fun m' hm' => hk m' (by rw [List.length_set, h8]) hm'
+
 private theorem list_set8_eq {α : Type} (xs : List α) (h8 : xs.length = 8)
     (v0 v1 v2 v3 v4 v5 v6 v7 : α) :
     (((((((xs.set 0 v0).set 1 v1).set 2 v2).set 3 v3).set 4 v4).set 5 v5).set 6 v6).set 7 v7 =
@@ -192,6 +202,23 @@ private theorem list_set8_eq {α : Type} (xs : List α) (h8 : xs.length = 8)
 
 private theorem list_len_lt8 {α : Type} {xs : List α} (h8 : xs.length = 8) {i : Nat} (hi : i < 8) :
     i < xs.length := h8 ▸ hi
+
+private theorem eq_of_bne_false {α : Type} [BEq α] [LawfulBEq α] {a b : α}
+    (h : (a != b) = false) : a = b := by
+  cases h1 : (a == b)
+  · simp [bne, h1] at h
+  · exact beq_iff_eq.mp h1
+
+private theorem bv_mul8_ofNat (x : BitVec 64) : x * 8#64 = BitVec.ofNat 64 (8 * x.toNat) := by
+  rw [BitVec.ofNat_mul, BitVec.ofNat_toNat, BitVec.mul_comm]; rfl
+
+private theorem add_mul_2 (a b : Nat) : a + b + b = a + 2 * b := by rw [Nat.two_mul, Nat.add_assoc]
+private theorem add_mul_3 (a b : Nat) : a + b + b + b = a + 3 * b := by
+  rw [Nat.succ_mul 2, ← Nat.add_assoc, ← add_mul_2]
+private theorem add_mul_4 (a b : Nat) : a + b + b + b + b = a + 4 * b := by
+  rw [Nat.succ_mul 3, ← Nat.add_assoc, ← add_mul_3]
+private theorem add_mul_5 (a b : Nat) : a + b + b + b + b + b = a + 5 * b := by
+  rw [Nat.succ_mul 4, ← Nat.add_assoc, ← add_mul_4]
 
 private theorem ret0_of_hdr_body {probPtr shfPtr workPtr : BitVec 64}
     {pb sb wb : List UInt8} {hdrWs' outWs' : List (BitVec 64)} {R : Mem 64 → Prop} {m' : Mem 64}
@@ -237,24 +264,24 @@ private theorem wp_err_buf {Γ : Env} {Q : Post [i64]} {X : XPost}
         bytes (workPtr + 64#64) (wb.drop 64) ⋆ R)) m := fperm% hm
   fsteps_straight
   refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 0 hm0 (bv64_off0_zero _) (list_len_lt8 hhdrL (by decide)) fun m1 hm1 => ?_
+  refine wp_st_arr64_8 0 hhdrL hm0 (bv64_off0_zero _) (by decide) fun m1 h1 hm1 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
   refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 1 hm1 (bv64_off0 _ _) (by simp [hhdrL]) fun m2 hm2 => ?_
+  refine wp_st_arr64_8 1 h1 hm1 (bv64_off0 _ _) (by decide) fun m2 h2 hm2 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
   refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 2 hm2 (bv64_off0 _ _) (by simp [hhdrL]) fun m3 hm3 => ?_
+  refine wp_st_arr64_8 2 h2 hm2 (bv64_off0 _ _) (by decide) fun m3 h3 hm3 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
   refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 3 hm3 (bv64_off0 _ _) (by simp [hhdrL]) fun m4 hm4 => ?_
+  refine wp_st_arr64_8 3 h3 hm3 (bv64_off0 _ _) (by decide) fun m4 h4 hm4 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 4 hm4 (bv64_off0 _ _) (by simp [hhdrL]) fun m5 hm5 => ?_
+  refine wp_st_arr64_8 4 h4 hm4 (bv64_off0 _ _) (by decide) fun m5 h5 hm5 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 5 hm5 (bv64_off0 _ _) (by simp [hhdrL]) fun m6 hm6 => ?_
+  refine wp_st_arr64_8 5 h5 hm5 (bv64_off0 _ _) (by decide) fun m6 h6 hm6 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 6 hm6 (bv64_off0 _ _) (by simp [hhdrL]) fun m7 hm7 => ?_
+  refine wp_st_arr64_8 6 h6 hm6 (bv64_off0 _ _) (by decide) fun m7 h7 hm7 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 7 hm7 (bv64_off0 _ _) (by simp [hhdrL]) fun m8 hm8 => ?_
+  refine wp_st_arr64_8 7 h7 hm7 (bv64_off0 _ _) (by decide) fun m8 _ hm8 => ?_
   fsteps_straight; dsimp only [Arg.val] at hm8; rw [list_set8_eq hdrWs hhdrL] at hm8
   obtain ⟨hlen', hjoin⟩ := work_rejoin_hdr_only hw64
     (hdrWs' := [0#64, 0x7FF0000000000000#64, 0x7FF0000000000000#64, 0x7FF0000000000000#64,
@@ -289,24 +316,24 @@ private theorem wp_err_prob {Γ : Env} {Q : Post [i64]} {X : XPost}
   refine wp_jnz_split (fun _ => ?_) (fun _ => by fsteps_straight; exact hRet0); fsteps_straight
   refine wp_jnz_split (fun _ => ?_) (fun _ => by fsteps_straight; exact hRet0); fsteps_straight
   refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 0 hm0 (bv64_off0_zero _) (list_len_lt8 hhdrL (by decide)) fun m1 hm1 => ?_
+  refine wp_st_arr64_8 0 hhdrL hm0 (bv64_off0_zero _) (by decide) fun m1 h1 hm1 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
   refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 1 hm1 (bv64_off0 _ _) (by simp [hhdrL]) fun m2 hm2 => ?_
+  refine wp_st_arr64_8 1 h1 hm1 (bv64_off0 _ _) (by decide) fun m2 h2 hm2 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
   refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 2 hm2 (bv64_off0 _ _) (by simp [hhdrL]) fun m3 hm3 => ?_
+  refine wp_st_arr64_8 2 h2 hm2 (bv64_off0 _ _) (by decide) fun m3 h3 hm3 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
   refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 3 hm3 (bv64_off0 _ _) (by simp [hhdrL]) fun m4 hm4 => ?_
+  refine wp_st_arr64_8 3 h3 hm3 (bv64_off0 _ _) (by decide) fun m4 h4 hm4 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 4 hm4 (bv64_off0 _ _) (by simp [hhdrL]) fun m5 hm5 => ?_
+  refine wp_st_arr64_8 4 h4 hm4 (bv64_off0 _ _) (by decide) fun m5 h5 hm5 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 5 hm5 (bv64_off0 _ _) (by simp [hhdrL]) fun m6 hm6 => ?_
+  refine wp_st_arr64_8 5 h5 hm5 (bv64_off0 _ _) (by decide) fun m6 h6 hm6 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 6 hm6 (bv64_off0 _ _) (by simp [hhdrL]) fun m7 hm7 => ?_
+  refine wp_st_arr64_8 6 h6 hm6 (bv64_off0 _ _) (by decide) fun m7 h7 hm7 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 7 hm7 (bv64_off0 _ _) (by simp [hhdrL]) fun m8 hm8 => ?_
+  refine wp_st_arr64_8 7 h7 hm7 (bv64_off0 _ _) (by decide) fun m8 _ hm8 => ?_
   fsteps_straight; dsimp only [Arg.val] at hm8; rw [list_set8_eq hdrWs hhdrL] at hm8
   exact ret0_of_hdr_body hfit rfl houtL hwb60 (fperm% hm8) hQ
 
@@ -337,24 +364,24 @@ private theorem wp_err_shf {Γ : Env} {Q : Post [i64]} {X : XPost}
   refine wp_jnz_split (fun _ => ?_) (fun _ => by fsteps_straight; exact hRet0); fsteps_straight
   refine wp_jnz_split (fun _ => ?_) (fun _ => by fsteps_straight; exact hRet0); fsteps_straight
   refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 0 hm0 (bv64_off0_zero _) (list_len_lt8 hhdrL (by decide)) fun m1 hm1 => ?_
+  refine wp_st_arr64_8 0 hhdrL hm0 (bv64_off0_zero _) (by decide) fun m1 h1 hm1 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
   refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 1 hm1 (bv64_off0 _ _) (by simp [hhdrL]) fun m2 hm2 => ?_
+  refine wp_st_arr64_8 1 h1 hm1 (bv64_off0 _ _) (by decide) fun m2 h2 hm2 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
   refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 2 hm2 (bv64_off0 _ _) (by simp [hhdrL]) fun m3 hm3 => ?_
+  refine wp_st_arr64_8 2 h2 hm2 (bv64_off0 _ _) (by decide) fun m3 h3 hm3 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
   refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 3 hm3 (bv64_off0 _ _) (by simp [hhdrL]) fun m4 hm4 => ?_
+  refine wp_st_arr64_8 3 h3 hm3 (bv64_off0 _ _) (by decide) fun m4 h4 hm4 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 4 hm4 (bv64_off0 _ _) (by simp [hhdrL]) fun m5 hm5 => ?_
+  refine wp_st_arr64_8 4 h4 hm4 (bv64_off0 _ _) (by decide) fun m5 h5 hm5 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 5 hm5 (bv64_off0 _ _) (by simp [hhdrL]) fun m6 hm6 => ?_
+  refine wp_st_arr64_8 5 h5 hm5 (bv64_off0 _ _) (by decide) fun m6 h6 hm6 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 6 hm6 (bv64_off0 _ _) (by simp [hhdrL]) fun m7 hm7 => ?_
+  refine wp_st_arr64_8 6 h6 hm6 (bv64_off0 _ _) (by decide) fun m7 h7 hm7 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 7 hm7 (bv64_off0 _ _) (by simp [hhdrL]) fun m8 hm8 => ?_
+  refine wp_st_arr64_8 7 h7 hm7 (bv64_off0 _ _) (by decide) fun m8 _ hm8 => ?_
   fsteps_straight; dsimp only [Arg.val] at hm8; rw [list_set8_eq hdrWs hhdrL] at hm8
   exact ret0_of_hdr_body hfit rfl houtL hwb60 (fperm% hm8) hQ
 
@@ -385,24 +412,24 @@ private theorem wp_err_nonfin {Γ : Env} {Q : Post [i64]} {X : XPost}
   refine wp_jnz_split (fun _ => ?_) (fun _ => by fsteps_straight; exact hRet0); fsteps_straight
   refine wp_jnz_split (fun _ => ?_) (fun _ => by fsteps_straight; exact hRet0); fsteps_straight
   refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 0 hm0 (bv64_off0_zero _) (list_len_lt8 hhdrL (by decide)) fun m1 hm1 => ?_
+  refine wp_st_arr64_8 0 hhdrL hm0 (bv64_off0_zero _) (by decide) fun m1 h1 hm1 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
   refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 1 hm1 (bv64_off0 _ _) (by simp [hhdrL]) fun m2 hm2 => ?_
+  refine wp_st_arr64_8 1 h1 hm1 (bv64_off0 _ _) (by decide) fun m2 h2 hm2 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
   refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 2 hm2 (bv64_off0 _ _) (by simp [hhdrL]) fun m3 hm3 => ?_
+  refine wp_st_arr64_8 2 h2 hm2 (bv64_off0 _ _) (by decide) fun m3 h3 hm3 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
   refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 3 hm3 (bv64_off0 _ _) (by simp [hhdrL]) fun m4 hm4 => ?_
+  refine wp_st_arr64_8 3 h3 hm3 (bv64_off0 _ _) (by decide) fun m4 h4 hm4 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 4 hm4 (bv64_off0 _ _) (by simp [hhdrL]) fun m5 hm5 => ?_
+  refine wp_st_arr64_8 4 h4 hm4 (bv64_off0 _ _) (by decide) fun m5 h5 hm5 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 5 hm5 (bv64_off0 _ _) (by simp [hhdrL]) fun m6 hm6 => ?_
+  refine wp_st_arr64_8 5 h5 hm5 (bv64_off0 _ _) (by decide) fun m6 h6 hm6 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 6 hm6 (bv64_off0 _ _) (by simp [hhdrL]) fun m7 hm7 => ?_
+  refine wp_st_arr64_8 6 h6 hm6 (bv64_off0 _ _) (by decide) fun m7 h7 hm7 => ?_
   fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-  refine wp_st_arr64_i64 7 hm7 (bv64_off0 _ _) (by simp [hhdrL]) fun m8 hm8 => ?_
+  refine wp_st_arr64_8 7 h7 hm7 (bv64_off0 _ _) (by decide) fun m8 _ hm8 => ?_
   fsteps_straight; dsimp only [Arg.val] at hm8; rw [list_set8_eq hdrWs hhdrL] at hm8
   exact ret0_of_hdr_body hfit rfl houtL hwb60 (fperm% hm8) hQ
 
@@ -430,14 +457,10 @@ private theorem vp_entry_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   refine wp_jnz_split (fun _ => by fsteps_straight; exact hJe) (fun hwl64B => ?_); fsteps_straight
   refine wp_jnz_split (fun _ => by fsteps_straight; exact hJe) (fun hfitB => ?_); fsteps_straight
   have hworkNe : workPtr ≠ 0#64 := fun h => Bool.false_ne_true (hwNeB.symm.trans (beq_iff_eq.mpr h))
-  have hallAl : (((probPtr ||| shfPtr) ||| workPtr) &&& 7#64) = 0#64 := by simpa [bne] using hallAlB
-  have hworkAl : (workPtr &&& 7#64) = 0#64 := bv64_or_and7_zero_right hallAl
-  have hplenMod : pb.length % 8 = 0 :=
-    hpl ▸ mod8_of_and7_eq_zero (by simpa [bne] using hplAlB)
+  have hworkAl : (workPtr &&& 7#64) = 0#64 := bv64_or_and7_zero_right (eq_of_bne_false hallAlB)
+  have hplenMod : pb.length % 8 = 0 := hpl ▸ mod8_of_and7_eq_zero (eq_of_bne_false hplAlB)
   have hpb64 : 64 ≤ pb.length := hpl ▸ Nat.le_of_not_lt (decide_eq_false_iff_not.mp hpl64B)
-  have hsb32 : sb.length = 32 := by
-    have h : slen = 32#64 := by simpa [bne] using hsl32B
-    rw [← hsl, h]; rfl
+  have hsb32 : sb.length = 32 := by rw [← hsl, eq_of_bne_false hsl32B]; rfl
   have hwb64 : 64 ≤ wb.length := hwl ▸ Nat.le_of_not_lt (decide_eq_false_iff_not.mp hwl64B)
   have hfit : 64 + pb.length ≤ wb.length := by
     have hsub : (wlen - 64#64).toNat = wlen.toNat - 64 :=
@@ -486,10 +509,9 @@ private theorem vp_s1_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have g3 := getElem_eq_getD pws 0#64 (hlt 3 (by decide)) rfl
   have g4 := getElem_eq_getD pws 0#64 (hlt 4 (by decide)) rfl
   have g5 := getElem_eq_getD pws 0#64 (hlt 5 (by decide)) rfl
-  have hmag : pws.getD 0 0#64 = bwenWireMagic := g0 ▸ (by simpa [bne, bwenWireMagic] using hmagB)
-  have hver : pws.getD 1 0#64 = bwenWireVersion :=
-    g1 ▸ (by simpa [bne, bwenWireVersion] using hverB)
-  have hfl : pws.getD 5 0#64 = 0#64 := g5 ▸ (by simpa [bne] using hflB)
+  have hmag : pws.getD 0 0#64 = bwenWireMagic := g0 ▸ eq_of_bne_false hmagB
+  have hver : pws.getD 1 0#64 = bwenWireVersion := g1 ▸ eq_of_bne_false hverB
+  have hfl : pws.getD 5 0#64 = 0#64 := g5 ▸ eq_of_bne_false hflB
   have hn2 : 2 ≤ (pws[2]'(hlt 2 (by decide))).toNat :=
     Nat.le_of_not_lt (decide_eq_false_iff_not.mp hn2B)
   have hnM : (pws[2]'(hlt 2 (by decide))).toNat ≤ bwenMaxDim :=
@@ -625,8 +647,8 @@ private theorem vp_s2_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     refine wp_ld_arr64_i64 7 hm (bv64_off0 _ _) h7lt ?_; fsteps_straight
     refine wp_jnz_split (fun _ => by fsteps_straight; exact hJe) (fun htotB => ?_); fsteps_straight
     refine wp_jnz_split (fun _ => by fsteps_straight; exact hJe) (fun hplB => ?_); fsteps_straight
-    have htot : pws[7]'h7lt = pexp := by simpa [bne] using htotB
-    have hplEq : plen = pexp := by simpa [bne] using hplB
+    have htot : pws[7]'h7lt = pexp := eq_of_bne_false htotB
+    have hplEq : plen = pexp := eq_of_bne_false hplB
     have g7 := getElem_eq_getD pws 0#64 h7lt rfl
     exact hNext (nBV * pBV) hnp (by rw [← hplen, hplEq, hpexpEq])
       (by rw [← g7, htot, hpexpEq])
@@ -669,9 +691,8 @@ private theorem vp_s3_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have g1 := getElem_eq_getD sws 0#64 (hlt 1 (by decide)) rfl
   have g2 := getElem_eq_getD sws 0#64 (hlt 2 (by decide)) rfl
   have g3 := getElem_eq_getD sws 0#64 (hlt 3 (by decide)) rfl
-  have hmag : sws.getD 0 0#64 = shf1WireMagic := g0 ▸ (by simpa [bne, shf1WireMagic] using hmagB)
-  have hver : (sws.getD 1 0#64 &&& 0xFFFFFFFF#64) = shf1WireVersion :=
-    g1 ▸ (by simpa [bne, shf1WireVersion] using hverB)
+  have hmag : sws.getD 0 0#64 = shf1WireMagic := g0 ▸ eq_of_bne_false hmagB
+  have hver : (sws.getD 1 0#64 &&& 0xFFFFFFFF#64) = shf1WireVersion := g1 ▸ eq_of_bne_false hverB
   have hmLe : (sws[1]'(hlt 1 (by decide)) >>> 32#64).toNat ≤ 1 :=
     Nat.le_of_not_lt (decide_eq_false_iff_not.mp hmLeB)
   obtain ⟨mode, hdecM, hnatM⟩ := decodeShiftMode_of_le_one hmLe
@@ -698,17 +719,10 @@ private theorem vp_s3_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   exact hNext _ _ _ mode hmag hver (g1 ▸ rfl) hdecM hmBV g2.symm g3.symm
     hdHatF hdMaxF hdMax0 hdMax4 hdAbs
 
-private theorem bv64_addr_64_idx8 (base xk : BitVec 64) (hxk : xk.toNat < 2 ^ 56) :
+private theorem bv64_addr_64_idx8 (base xk : BitVec 64) :
     base + 64#64 + xk * 8#64 = base + BitVec.ofNat 64 (8 * (8 + xk.toNat)) := by
-  rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-  have h8 : (xk * 8#64).toNat = xk.toNat * 8 :=
-    bv64_mul_toNat_lt (Nat.lt_of_le_of_lt (Nat.mul_le_mul_right 8 (Nat.le_of_lt hxk)) (by decide))
-  rw [BitVec.toNat_add, show (64#64 : BitVec 64).toNat = 64 from rfl, h8, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt
-      (Nat.add_le_add_left (Nat.mul_le_mul_right 8 (Nat.le_of_lt hxk)) 64) (by decide)),
-    Nat.mul_add, Nat.mul_comm 8 xk.toNat,
-    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt
-      (Nat.add_le_add_left (Nat.mul_le_mul_right 8 (Nat.le_of_lt hxk)) 64) (by decide))]
+  rw [BitVec.add_assoc, bv_mul8_ofNat, show (64#64 : BitVec 64) = BitVec.ofNat 64 (8 * 8) from rfl,
+    ← BitVec.ofNat_add, ← Nat.mul_add]
 
 private theorem vp_s4_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {probPtr workPtr npBV : BitVec 64} {pws outWs : List (BitVec 64)}
@@ -747,19 +761,18 @@ private theorem vp_s4_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   fsteps_straight
   refine wp_jnz_split (fun hltB => ?_) (fun hgeB => ?_)
   · have hlt : xk.toNat < npBV.toNat := decide_eq_true_iff.mp hltB
-    have hxk56 : xk.toNat < 2 ^ 56 := Nat.lt_trans hlt hnpLt
     have h8xkP : 8 + xk.toNat < pws.length := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hlt 8) hplen
     have h8xkO : 8 + xk.toNat < outCur.length := houtCurL.symm ▸ h8xkP
     have hmP : (array64 probPtr pws ⋆ (array64 (workPtr + 64#64) outCur ⋆ R)) mL := fperm% hmL
     fsteps_straight
-    refine wp_ld_arr64_f64 (8 + xk.toNat) hmP (bv64_addr_64_idx8 probPtr xk hxk56) h8xkP ?_
+    refine wp_ld_arr64_f64 (8 + xk.toNat) hmP (bv64_addr_64_idx8 probPtr xk) h8xkP ?_
     fsteps_straight
     refine wp_jnz_split (fun hfinB => ?_)
       (fun _ => by fsteps_straight; exact hErr outCur mL houtCurL hmL)
     fsteps_straight
     have hmOut : (array64 (workPtr + 64#64) outCur ⋆ (array64 probPtr pws ⋆ R)) mL := fperm% hmL
     refine wp_st_arr64_f64 (8 + xk.toNat) hmOut
-      (bv64_addr_64_idx8 (workPtr + 64#64) xk hxk56) h8xkO fun m' hm' => ?_
+      (bv64_addr_64_idx8 (workPtr + 64#64) xk) h8xkO fun m' hm' => ?_
     dsimp only [Arg.val] at hm'; fsteps_straight
     have hx1 : (xk + 1#64).toNat = xk.toNat + 1 := bv64_add1_lt56 hlt hnpLt
     have hg := getElem_eq_getD pws 0#64 h8xkP rfl
@@ -782,49 +795,15 @@ private theorem vp_s4_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     exact hNext outCur mL houtCurL hmL (hxkEq ▸ hxkPrev)
 
 private theorem vp_s5_addr {probPtr offLpBV pBV j : BitVec 64} {offLp k : Nat}
-    (hoffLpEq : offLpBV.toNat = 8 * offLp) (hbound : offLp + 5 * pBV.toNat < 2 ^ 56)
-    (hk : k ≤ 4) (hj : j.toNat < pBV.toNat) :
+    (hoffLpEq : offLpBV.toNat = 8 * offLp) :
     probPtr + (offLpBV + BitVec.ofNat 64 k * pBV * 8#64) + j * 8#64 =
       probPtr + BitVec.ofNat 64 (8 * (offLp + k * pBV.toNat + j.toNat)) := by
-  rw [BitVec.add_assoc, BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-  have h5p : 5 * pBV.toNat < 2 ^ 56 := Nat.lt_of_le_of_lt (Nat.le_add_left _ offLp) hbound
-  have hkpLe : k * pBV.toNat ≤ 4 * pBV.toNat := Nat.mul_le_mul_right _ hk
-  have hkpLt : k * pBV.toNat < 2 ^ 56 :=
-    Nat.lt_of_le_of_lt (Nat.le_trans hkpLe (Nat.mul_le_mul_right _ (by decide : 4 ≤ 5))) h5p
-  have hjLt : j.toNat < 2 ^ 56 :=
-    Nat.lt_of_lt_of_le hj
-      (Nat.le_trans (Nat.le_mul_of_pos_left _ (by decide : 0 < 5)) (Nat.le_of_lt h5p))
-  have hsumLt : offLp + k * pBV.toNat + j.toNat < 2 ^ 56 := by
-    have h1 : k * pBV.toNat + j.toNat < 5 * pBV.toNat := by
-      rw [show 5 * pBV.toNat = 4 * pBV.toNat + pBV.toNat from Nat.succ_mul 4 _]
-      exact Nat.add_lt_add_of_le_of_lt hkpLe hj
-    exact Nat.lt_trans
-      (Nat.add_assoc offLp (k * pBV.toNat) j.toNat ▸ Nat.add_lt_add_left h1 offLp) hbound
-  have hkMod : k % 2 ^ 64 = k := Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hk (by decide))
-  have hkp : (BitVec.ofNat 64 k * pBV).toNat = k * pBV.toNat := by
-    rw [BitVec.toNat_mul, BitVec.toNat_ofNat, hkMod]
-    exact Nat.mod_eq_of_lt (nat_lt_pow64_of_lt56 hkpLt)
-  have hkp8 : (BitVec.ofNat 64 k * pBV * 8#64).toNat = 8 * (k * pBV.toNat) := by
-    rw [BitVec.toNat_mul, hkp, show (8#64 : BitVec 64).toNat = 8 from rfl, Nat.mul_comm _ 8]
-    exact Nat.mod_eq_of_lt
-      (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 8 (Nat.le_of_lt hkpLt)) (by decide))
-  have hj8 : (j * 8#64).toNat = 8 * j.toNat := by
-    rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl, Nat.mul_comm _ 8]
-    exact Nat.mod_eq_of_lt
-      (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 8 (Nat.le_of_lt hjLt)) (by decide))
-  have h8sum : 8 * (offLp + k * pBV.toNat + j.toNat) < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 8 (Nat.le_of_lt hsumLt)) (by decide)
-  have h8kj : 8 * (k * pBV.toNat) + 8 * j.toNat < 2 ^ 64 := by
-    have h := h8sum
-    rw [Nat.mul_add, Nat.mul_add, Nat.add_assoc] at h
-    exact Nat.lt_of_le_of_lt (Nat.le_add_left _ (8 * offLp)) h
-  have hkj8 : (BitVec.ofNat 64 k * pBV * 8#64 + j * 8#64).toNat =
-      8 * (k * pBV.toNat) + 8 * j.toNat := by
-    rw [BitVec.toNat_add, hkp8, hj8, Nat.mod_eq_of_lt h8kj]
-  rw [BitVec.toNat_add, hoffLpEq, hkj8, BitVec.toNat_ofNat,
-    show 8 * offLp + (8 * (k * pBV.toNat) + 8 * j.toNat) = 8 * (offLp + k * pBV.toNat + j.toNat) by
-      rw [Nat.mul_add, Nat.mul_add, Nat.add_assoc],
-    Nat.mod_eq_of_lt h8sum]
+  have hoffBV : offLpBV = BitVec.ofNat 64 (8 * offLp) := by
+    rw [← hoffLpEq, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  rw [BitVec.add_assoc, BitVec.add_assoc, hoffBV, bv_mul8_ofNat j,
+    BitVec.mul_assoc (BitVec.ofNat 64 k), bv_mul8_ofNat pBV, ← BitVec.ofNat_mul,
+    ← BitVec.ofNat_add, ← BitVec.ofNat_add, Nat.mul_left_comm k 8 pBV.toNat,
+    ← Nat.mul_add, ← Nat.mul_add, Nat.add_assoc]
 
 private theorem vp_s5_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {probPtr nBV pBV npBV : BitVec 64} {pws : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -901,24 +880,23 @@ private theorem vp_s5_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     have h4Lt := hidxLt 4 (by decide)
     have ha0 : probPtr + offLpBV + j * 8#64 =
         probPtr + BitVec.ofNat 64 (8 * (offLp + 0 * pBV.toNat + j.toNat)) := by
-      have h := vp_s5_addr (probPtr := probPtr) (k := 0) hoffLpEq hoffBound (by decide) hjLt
-      simpa using h
+      simpa using vp_s5_addr (probPtr := probPtr) (pBV := pBV) (j := j) (k := 0) hoffLpEq
     have ha1 : probPtr + offLpBV + pBV * 8#64 + j * 8#64 =
         probPtr + BitVec.ofNat 64 (8 * (offLp + 1 * pBV.toNat + j.toNat)) := by
-      have h := vp_s5_addr (probPtr := probPtr) (k := 1) hoffLpEq hoffBound (by decide) hjLt
-      rw [BitVec.add_assoc probPtr offLpBV (pBV * 8#64)]; simpa using h
+      rw [BitVec.add_assoc probPtr offLpBV (pBV * 8#64)]
+      simpa using vp_s5_addr (probPtr := probPtr) (pBV := pBV) (j := j) (k := 1) hoffLpEq
     have ha2 : probPtr + offLpBV + 2#64 * pBV * 8#64 + j * 8#64 =
         probPtr + BitVec.ofNat 64 (8 * (offLp + 2 * pBV.toNat + j.toNat)) := by
-      have h := vp_s5_addr (probPtr := probPtr) (k := 2) hoffLpEq hoffBound (by decide) hjLt
-      rw [BitVec.add_assoc probPtr offLpBV (2#64 * pBV * 8#64)]; exact h
+      rw [BitVec.add_assoc probPtr offLpBV (2#64 * pBV * 8#64)]
+      exact vp_s5_addr (k := 2) hoffLpEq
     have ha3 : probPtr + offLpBV + 3#64 * pBV * 8#64 + j * 8#64 =
         probPtr + BitVec.ofNat 64 (8 * (offLp + 3 * pBV.toNat + j.toNat)) := by
-      have h := vp_s5_addr (probPtr := probPtr) (k := 3) hoffLpEq hoffBound (by decide) hjLt
-      rw [BitVec.add_assoc probPtr offLpBV (3#64 * pBV * 8#64)]; exact h
+      rw [BitVec.add_assoc probPtr offLpBV (3#64 * pBV * 8#64)]
+      exact vp_s5_addr (k := 3) hoffLpEq
     have ha4 : probPtr + offLpBV + 4#64 * pBV * 8#64 + j * 8#64 =
         probPtr + BitVec.ofNat 64 (8 * (offLp + 4 * pBV.toNat + j.toNat)) := by
-      have h := vp_s5_addr (probPtr := probPtr) (k := 4) hoffLpEq hoffBound (by decide) hjLt
-      rw [BitVec.add_assoc probPtr offLpBV (4#64 * pBV * 8#64)]; exact h
+      rw [BitVec.add_assoc probPtr offLpBV (4#64 * pBV * 8#64)]
+      exact vp_s5_addr (k := 4) hoffLpEq
     fsteps_straight
     refine wp_ld_arr64_f64 (offLp + 0 * pBV.toNat + j.toNat) hm ha0 h0Lt ?_; fsteps_straight
     refine wp_ld_arr64_f64 (offLp + 1 * pBV.toNat + j.toNat) hm ha1 h1Lt ?_; fsteps_straight
@@ -978,19 +956,13 @@ private theorem vp_s5_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   · fsteps_straight
     have hjP : j.toNat = pBV.toNat :=
       Nat.le_antisymm hjLe (Nat.not_lt.mp (decide_eq_false_iff_not.mp hjGeB))
-    have h2p : ∀ a b : Nat, a + b + b = a + 2 * b := fun a b => by
-      rw [Nat.two_mul, Nat.add_assoc]
-    have h3p : ∀ a b : Nat, a + b + b + b = a + 3 * b := fun a b => by
-      rw [show 3 * b = 2 * b + b from Nat.succ_mul 2 b, ← Nat.add_assoc a (2 * b) b, ← h2p a b]
-    have h4p : ∀ a b : Nat, a + b + b + b + b = a + 4 * b := fun a b => by
-      rw [show 4 * b = 3 * b + b from Nat.succ_mul 3 b, ← Nat.add_assoc a (3 * b) b, ← h3p a b]
     refine hNext offLpBV hoffLpEq
       (probNonnegVecOk_of_all fun k => (hjPrev k.val (hjP.symm ▸ k.isLt)).1)
       (probNonnegVecOk_of_all fun k => (hjPrev k.val (hjP.symm ▸ k.isLt)).2.1)
       (probNonnegVecOk_of_all fun k => by
-        rw [h2p offLp pBV.toNat]; exact (hjPrev k.val (hjP.symm ▸ k.isLt)).2.2.1)
+        rw [add_mul_2]; exact (hjPrev k.val (hjP.symm ▸ k.isLt)).2.2.1)
       (probBoxOk_of_all fun k => by
-        rw [h4p offLp pBV.toNat, h3p offLp pBV.toNat]
+        rw [add_mul_4, add_mul_3]
         exact (hjPrev k.val (hjP.symm ▸ k.isLt)).2.2.2)
 
 private theorem le_two_mul_align8_div8 (x : Nat) : x ≤ 2 * (bwenAlign8 (x * 4) / 8) := by
@@ -1139,12 +1111,10 @@ private theorem vp_s6_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     refine wp_jnz_split (fun _ => by fsteps_straight; exact hJe0) (fun hgLastB => ?_)
     fsteps_straight
     have hg0Eq : (gpWs.getD 0 0#32).toNat = 0 := by
-      have h0 : BitVec.setWidth 64 (gpWs[0]'h0gp) = 0#64 := by simpa [bne] using hg0B
-      have h0n := congrArg BitVec.toNat h0
+      have h0n := congrArg BitVec.toNat (eq_of_bne_false hg0B)
       rwa [setWidth64_toNat_32, getElem_eq_getD gpWs 0#32 h0gp rfl] at h0n
     have hgLast : (gpWs.getD ngBV.toNat 0#32).toNat = pBV.toNat := by
-      have hL : BitVec.setWidth 64 (gpWs[ngBV.toNat]'hngGp) = pBV := by simpa [bne] using hgLastB
-      have hLn := congrArg BitVec.toNat hL
+      have hLn := congrArg BitVec.toNat (eq_of_bne_false hgLastB)
       rwa [setWidth64_toNat_32, getElem_eq_getD gpWs 0#32 hngGp rfl] at hLn
     refine wp_loop_inv_same (ts := [i64])
       (fun (g, ()) => g.toNat ≤ ngBV.toNat ∧
@@ -1407,25 +1377,24 @@ private theorem vp_s8_hdr_emit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         array64 (workPtr + 64#64) outCur ⋆ R)) mL := fperm% hmL
     clear hm' hm'0
     refine wp_group_unit fun _ _ => ?_; fsteps_straight
-    refine wp_st_arr64_i64 0 hmL0 (bv64_off0_zero _) (list_len_lt8 hhdr'L (by decide))
-      fun m1 hm1 => ?_
+    refine wp_st_arr64_8 0 hhdr'L hmL0 (bv64_off0_zero _) (by decide) fun m1 h1 hm1 => ?_
     fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
     refine wp_group_unit fun _ _ => ?_; fsteps_straight
-    refine wp_st_arr64_i64 1 hm1 (bv64_off0 _ _) (by simp [hhdr'L]) fun m2 hm2 => ?_
+    refine wp_st_arr64_8 1 h1 hm1 (bv64_off0 _ _) (by decide) fun m2 h2 hm2 => ?_
     fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
     refine wp_group_unit fun _ _ => ?_; fsteps_straight
-    refine wp_st_arr64_i64 2 hm2 (bv64_off0 _ _) (by simp [hhdr'L]) fun m3 hm3 => ?_
+    refine wp_st_arr64_8 2 h2 hm2 (bv64_off0 _ _) (by decide) fun m3 h3 hm3 => ?_
     fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
     refine wp_group_unit fun _ _ => ?_; fsteps_straight
-    refine wp_st_arr64_i64 3 hm3 (bv64_off0 _ _) (by simp [hhdr'L]) fun m4 hm4 => ?_
+    refine wp_st_arr64_8 3 h3 hm3 (bv64_off0 _ _) (by decide) fun m4 h4 hm4 => ?_
     fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-    refine wp_st_arr64_i64 4 hm4 (bv64_off0 _ _) (by simp [hhdr'L]) fun m5 hm5 => ?_
+    refine wp_st_arr64_8 4 h4 hm4 (bv64_off0 _ _) (by decide) fun m5 h5 hm5 => ?_
     fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-    refine wp_st_arr64_i64 5 hm5 (bv64_off0 _ _) (by simp [hhdr'L]) fun m6 hm6 => ?_
+    refine wp_st_arr64_8 5 h5 hm5 (bv64_off0 _ _) (by decide) fun m6 h6 hm6 => ?_
     fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-    refine wp_st_arr64_i64 6 hm6 (bv64_off0 _ _) (by simp [hhdr'L]) fun m7 hm7 => ?_
+    refine wp_st_arr64_8 6 h6 hm6 (bv64_off0 _ _) (by decide) fun m7 h7 hm7 => ?_
     fsteps_straight; refine wp_group_unit fun _ _ => ?_; fsteps_straight
-    refine wp_st_arr64_i64 7 hm7 (bv64_off0 _ _) (by simp [hhdr'L]) fun mEnd hmEnd => ?_
+    refine wp_st_arr64_8 7 h7 hm7 (bv64_off0 _ _) (by decide) fun mEnd _ hmEnd => ?_
     fsteps_straight; dsimp only [Arg.val] at hmEnd
     rw [list_set8_eq hdrWs' hhdr'L, getElem_eq_getD hdrWs' 0#64 h0hdr rfl,
       getElem_eq_getD hdrWs' 0#64 h1hdr rfl] at hmEnd
@@ -1539,28 +1508,15 @@ private theorem vp_s8_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     have h8le : 8 * pws.length ≤ 2 ^ 64 :=
       Nat.le_of_lt (Nat.lt_trans (Nat.mul_comm 8 pws.length ▸ hpwsL8.symm ▸ hpb60) (by decide))
     rw [array64_eq_bytes probPtr pws h8le, hpwsB]
-  have hnp8 : (npBV * 8#64).toNat = npBV.toNat * 8 :=
-    bv64_mul_toNat_lt
-      (Nat.lt_of_le_of_lt (Nat.mul_le_mul_right 8 (Nat.le_of_lt hnpLt56)) (by decide))
-  have h64np : (64#64 + npBV * 8#64).toNat = 64 + npBV.toNat * 8 := by
-    rw [BitVec.toNat_add, show (64#64 : BitVec 64).toNat = 64 from rfl, hnp8]
-    exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt
-      (Nat.add_le_add_left (Nat.mul_le_mul_right 8 (Nat.le_of_lt hnpLt56)) 64) (by decide))
   have hyInAddr : probPtr + 64#64 + npBV * 8#64 =
-      probPtr + BitVec.ofNat 64 (8 * (8 + npBV.toNat)) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    rw [h64np, BitVec.toNat_ofNat, Nat.mul_add, Nat.mul_comm 8 npBV.toNat,
-      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt
-        (Nat.add_le_add_left (Nat.mul_le_mul_right 8 (Nat.le_of_lt hnpLt56)) 64) (by decide))]
+      probPtr + BitVec.ofNat 64 (8 * (8 + npBV.toNat)) := bv64_addr_64_idx8 probPtr npBV
   have hyOutAddr : workPtr + 64#64 + 64#64 + npBV * 8#64 =
       workPtr + BitVec.ofNat 64 (128 + 8 * npBV.toNat) := by
-    rw [BitVec.add_assoc, BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    have hlt64 : 128 + 8 * npBV.toNat < 2 ^ 64 :=
-      Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.mul_le_mul_left 8 (Nat.le_of_lt hnpLt56)) 128)
-        (by decide)
-    rw [BitVec.toNat_add, show (64#64 : BitVec 64).toNat = 64 from rfl, h64np, BitVec.toNat_ofNat,
-      ← Nat.add_assoc 64 64, show 64 + 64 = 128 from rfl, Nat.mul_comm npBV.toNat 8,
-      Nat.mod_eq_of_lt hlt64]
+    rw [BitVec.add_assoc, BitVec.add_assoc, bv_mul8_ofNat,
+      show (64#64 : BitVec 64) + (64#64 + BitVec.ofNat 64 (8 * npBV.toNat)) =
+        BitVec.ofNat 64 128 + BitVec.ofNat 64 (8 * npBV.toNat) by
+        rw [← BitVec.add_assoc]; rfl,
+      ← BitVec.ofNat_add]
   unfold vpS8; fsteps_straight
   refine head_wp_call (vs := (probPtr + 64#64 + npBV * 8#64,
     workPtr + 64#64 + 64#64 + npBV * 8#64, nBV, deltaHatBit, modeBV, workPtr, ())) rfl
@@ -1792,7 +1748,7 @@ public theorem bwen_varpro_shift_apply_bytes_wp {Γ : Env}
       Func.wp Γ bwen_varpro_shift_apply_bytes_body xs m Q X := by
   intro (probPtr, plen, shfPtr, slen, workPtr, wlen, ()) m Q X hspec
   obtain ⟨pb, sb, wb, R, hm, hpl, hsl, hwl, hpb60, hsb60, hwb60, hQ⟩ := hspec
-  unfold Func.wp
+  dsimp only [Func.wp]
   rw [vpSplit_eq]
   refine vp_entry_slice_wp hpl hsl hwl (wp_err_buf hwl hwb60 hm hQ) ?_
   intro hworkNe hworkAl hplenMod hpb64 hsb32 hfit
@@ -1893,22 +1849,11 @@ public theorem bwen_varpro_shift_apply_bytes_wp {Γ : Env}
     have h2 : outWs2.getD (8 + k) 0#64 = outWs1.getD (8 + k) 0#64 := by
       simpa only [List.getD_eq_getElem?_getD] using h1
     rw [h2]; exact hxCopy k hk
-  have h5pEq : 8 + npBV.toNat + nBV.toNat +
-      pBV.toNat + pBV.toNat + pBV.toNat + pBV.toNat + pBV.toNat =
-      8 + npBV.toNat + nBV.toNat + 5 * pBV.toNat := by
-    have h2 : ∀ a b, a + b + b = a + 2 * b := fun a b => by rw [Nat.two_mul, Nat.add_assoc]
-    have h3 : ∀ a b, a + b + b + b = a + 3 * b := fun a b => by
-      rw [show 3 * b = 2 * b + b from Nat.succ_mul 2 b, ← Nat.add_assoc a (2 * b) b, ← h2 a b]
-    have h4 : ∀ a b, a + b + b + b + b = a + 4 * b := fun a b => by
-      rw [show 4 * b = 3 * b + b from Nat.succ_mul 3 b, ← Nat.add_assoc a (3 * b) b, ← h3 a b]
-    rw [show 5 * pBV.toNat = 4 * pBV.toNat + pBV.toNat from Nat.succ_mul 4 _,
-      ← Nat.add_assoc (8 + npBV.toNat + nBV.toNat) (4 * pBV.toNat) pBV.toNat,
-      ← h4 (8 + npBV.toNat + nBV.toNat) pBV.toNat]
   exact vp_s8_wp hApplyVec hworkNe hworkAl hpl hwl hfit hwb60 hpwsB hswsB
     hn2 hnM hp1 hpM hng hnp hpwsL hpLenEq hhdrL hout2L
     hmagP hverP hnP hpP hngP hflP htotP hsw4 hs0 hs1v hs1m hdecM hmBV hs2 hs3
     hdHatF hdMaxF hdMax0 hdMax4 hdAbs hxCopy2
-    htailLp htailLn htailRho htailBox (h5pEq.symm ▸ htailGrp) htailCopy (fperm% hm2) hQ
+    htailLp htailLn htailRho htailBox (add_mul_5 _ _ ▸ htailGrp) htailCopy (fperm% hm2) hQ
 
 /-- Segment certificate for all `3` functions of `bwen_varpro_shift_apply.h`. -/
 public theorem varProShiftCert : SegCert iv64Specs varProShiftFns varProShiftSpecs := by

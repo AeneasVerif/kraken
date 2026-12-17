@@ -674,7 +674,7 @@ private abbrev eDerJnz {rs} (pIn : BitVec 64) (tag32 : BitVec 32) (pOut : BitVec
   eCmp32 .ne (Arg.var r.fst) (Arg.imm 0#32) fun ok => Expr.jnz (Arg.var ok.fst) t e
 private abbrev eOidJnz {rs} (pOid : BitVec 64) (b0 b1 b2 : BitVec 32) (t e : Expr Val Cont rs) :=
   eTrunc8 (Arg.imm b0) fun c0 => eTrunc8 (Arg.imm b1) fun c1 => eTrunc8 (Arg.imm b2) fun c2 =>
-  Expr.call (as := [i64, i8, i8, i8]) (bs := [i32]) "asym_oid_eq3"
+  Expr.call (as := [i64, i8, i8, i8]) (bs := [i32]) "wpki_oid_eq3"
     (Arg.var pOid, Arg.var c0.fst, Arg.var c1.fst, Arg.var c2.fst, ()) fun rc =>
   eCmp32 .ne (Arg.var rc.fst) (Arg.imm 0#32) fun nz => Expr.jnz (Arg.var nz.fst) t e
 private abbrev eLoadOff64 {rs} (p off : BitVec 64) (k : Val i64 → Expr Val Cont rs) :=
@@ -968,7 +968,7 @@ private theorem wpRoInd_der24_exact {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
 private theorem wpRoInd_call_oid_eq3_jnz {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv} {rs : List Ty}
     {Q : Post rs} {X : XPost} {m : Mem 64} {oidPtr : BitVec 64} {b0 b1 b2 : BitVec 32}
     {cbs : CBS} {oidBs : List UInt8} {R : Mem 64 → Prop} {t e : Expr Val Cont rs}
-    (hOid : Γ.Has "asym_oid_eq3" (asymOidEq3PtrSpec ro))
+    (hOid : Γ.Has "wpki_oid_eq3" (asymOidEq3PtrSpec ro))
     (hpNe : oidPtr ≠ 0#64) (hlen : oidBs.length = cbs.len.toNat)
     (hm : (Eq (cbs.At oidPtr) ⋆ R) m) (hbr : BytesReadable ro m cbs.data oidBs)
     (ht : oidBs = [UInt8.ofBitVec (b0.setWidth 8), UInt8.ofBitVec (b1.setWidth 8),
@@ -976,7 +976,7 @@ private theorem wpRoInd_call_oid_eq3_jnz {ro : RoState} {Γ : Env} {Ψ : CodeSpe
     (he : oidBs ≠ [UInt8.ofBitVec (b0.setWidth 8), UInt8.ofBitVec (b1.setWidth 8),
       UInt8.ofBitVec (b2.setWidth 8)] → wpRoInd ro Γ Ψ Q X e m) :
     wpRoInd ro Γ Ψ Q X (eOidJnz oidPtr b0 b1 b2 t e) m := by
-  change wpRoInd ro Γ Ψ Q X (.call (as := [i64, i8, i8, i8]) (bs := [i32]) "asym_oid_eq3"
+  change wpRoInd ro Γ Ψ Q X (.call (as := [i64, i8, i8, i8]) (bs := [i32]) "wpki_oid_eq3"
     (Arg.var oidPtr, Arg.var (b0.setWidth 8), Arg.var (b1.setWidth 8),
       Arg.var (b2.setWidth 8), ()) fun rc =>
     eCmp32 .ne (Arg.var rc.fst) (Arg.imm 0#32) fun nz => .jnz (Arg.var nz.fst) t e) m
@@ -1779,7 +1779,7 @@ private theorem wpRoInd_v3_ext_san_eku_other24 {ro : RoState} {Γ : Env} {Ψ : C
     {out0 out : BSSL_X509_PARSED} {cOid cVal : CBS} {oidBs valBs : List UInt8}
     {crit : Bool} {st : ParsedV3Exts} {Rest F : Mem 64 → Prop} {m : Mem 64}
     {JDone : Cont []} {dVal : Cont [i32, i32]}
-    (hOid : Γ.Has "asym_oid_eq3" (asymOidEq3PtrSpec ro))
+    (hOid : Γ.Has "wpki_oid_eq3" (asymOidEq3PtrSpec ro))
     (hSan : Γ.Has "asym_validate_san_ext" (asymValidateSanExtSpec ro))
     (hEku : Γ.Has "asym_parse_eku_ext" (asymParseEkuExtSpec ro))
     (hpOidNe : pOid ≠ 0#64) (hpValNe : pVal ≠ 0#64)
@@ -1944,7 +1944,7 @@ private theorem wpRoInd_v3_ext_dispatch24 {ro : RoState} {Γ : Env} {Ψ : CodeSp
     {dVal : Cont [i32, i32]}
     (hDer : Γ.Has "bssl_der_get_tlv" (bsslDerGetTlv24Spec ro))
     (hBs : Γ.Has "asym_is_valid_bitstring" (asymIsValidBitstringSpec ro))
-    (hOid : Γ.Has "asym_oid_eq3" (asymOidEq3PtrSpec ro))
+    (hOid : Γ.Has "wpki_oid_eq3" (asymOidEq3PtrSpec ro))
     (hSat : Γ.Has "asym_parse_der_uint64_sat" (asymParseDerUint64SatSpec ro))
     (hSan : Γ.Has "asym_validate_san_ext" (asymValidateSanExtSpec ro))
     (hEku : Γ.Has "asym_parse_eku_ext" (asymParseEkuExtSpec ro))
@@ -2024,7 +2024,7 @@ private theorem wpRoInd_v3_ext_loop24 {ro : RoState} {Γ : Env} {Ψ : CodeSpecEn
     (hDer : Γ.Has "bssl_der_get_tlv" (bsslDerGetTlv24Spec ro))
     (hBs : Γ.Has "asym_is_valid_bitstring" (asymIsValidBitstringSpec ro))
     (hDup : Γ.Has "asym_der_exts_has_dup_oid" (asymDerExtsHasDupOidSpec ro))
-    (hOid : Γ.Has "asym_oid_eq3" (asymOidEq3PtrSpec ro))
+    (hOid : Γ.Has "wpki_oid_eq3" (asymOidEq3PtrSpec ro))
     (hSat : Γ.Has "asym_parse_der_uint64_sat" (asymParseDerUint64SatSpec ro))
     (hSan : Γ.Has "asym_validate_san_ext" (asymValidateSanExtSpec ro))
     (hEku : Γ.Has "asym_parse_eku_ext" (asymParseEkuExtSpec ro))
@@ -2302,7 +2302,7 @@ public theorem asym_parse_v3_extensions_wp (ro : RoState) (Γ : Env) (Ψ : CodeS
     (hDer : Γ.Has "bssl_der_get_tlv" (bsslDerGetTlv24Spec ro))
     (hBs : Γ.Has "asym_is_valid_bitstring" (asymIsValidBitstringSpec ro))
     (hDup : Γ.Has "asym_der_exts_has_dup_oid" (asymDerExtsHasDupOidSpec ro))
-    (hOid : Γ.Has "asym_oid_eq3" (asymOidEq3PtrSpec ro))
+    (hOid : Γ.Has "wpki_oid_eq3" (asymOidEq3PtrSpec ro))
     (hSat : Γ.Has "asym_parse_der_uint64_sat" (asymParseDerUint64SatSpec ro))
     (hSan : Γ.Has "asym_validate_san_ext" (asymValidateSanExtSpec ro))
     (hEku : Γ.Has "asym_parse_eku_ext" (asymParseEkuExtSpec ro)) :

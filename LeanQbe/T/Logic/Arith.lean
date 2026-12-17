@@ -76,7 +76,7 @@ theorem drop_high_carry {k B s rhs : Nat} (h : k * B + s = rhs) (hlt : rhs < B) 
   | zero => simpa using h
   | succ k' =>
     have hge : B ≤ (k' + 1) * B := Nat.le_mul_of_pos_left B (Nat.succ_pos k')
-    omega
+    exact absurd (h ▸ hlt) (Nat.not_lt.mpr (Nat.le_trans hge (Nat.le_add_right _ _)))
 
 theorem mul_lt_pow2_two {n : Nat} (a b : BitVec n) :
     a.toNat * b.toNat < 2 ^ n * 2 ^ n :=
@@ -103,12 +103,14 @@ theorem subb2_borrow_eq_decide {n : Nat} {a0 a1 b0 b1 d0 d1 : Nat} {ci w0 w1 : B
           simp only [Nat.add_mul, Nat.mul_assoc]; ac_rfl
   cases w1
   · simp only [Bool.toNat_false, Nat.zero_mul, Nat.add_zero] at hsum
-    have hle : b1 * 2 ^ n + b0 + ci.toNat ≤ a1 * 2 ^ n + a0 := by
-      have := Nat.le_add_left (b1 * 2 ^ n + b0 + ci.toNat) (d1 * 2 ^ n + d0)
-      omega
+    have hle : b1 * 2 ^ n + b0 + ci.toNat ≤ a1 * 2 ^ n + a0 :=
+      hsum ▸ Nat.le_add_left (b1 * 2 ^ n + b0 + ci.toNat) (d1 * 2 ^ n + d0)
     simp [Nat.not_lt_of_le hle]
   · simp only [Bool.toNat_true, Nat.one_mul] at hsum
-    have hlt : a1 * 2 ^ n + a0 < b1 * 2 ^ n + b0 + ci.toNat := by omega
+    have hlt : a1 * 2 ^ n + a0 < b1 * 2 ^ n + b0 + ci.toNat := by
+      have h1 := Nat.add_lt_add_right hD (b1 * 2 ^ n + b0 + ci.toNat)
+      rw [hsum, Nat.add_comm (2 ^ n * 2 ^ n)] at h1
+      exact Nat.lt_of_add_lt_add_right h1
     simp [hlt]
 
 /-- `a * b + c + d < 2^(2n)` for `n`-bit values, proved without `omega` on `2^(2n)`. -/
@@ -120,11 +122,14 @@ theorem mac_bound {n : Nat} (a b c d : BitVec n) :
   have hd : d.toNat ≤ 2 ^ n - 1 := Nat.le_pred_of_lt d.isLt
   have h1 : a.toNat * b.toNat ≤ (2 ^ n - 1) * (2 ^ n - 1) := Nat.mul_le_mul ha hb
   have hp : 1 ≤ (2 ^ n : Nat) := Nat.one_le_pow _ _ (by decide)
-  obtain ⟨k, hk⟩ : ∃ k, 2 ^ n = k + 1 := ⟨2 ^ n - 1, by omega⟩
+  obtain ⟨k, hk⟩ : ∃ k, 2 ^ n = k + 1 := ⟨2 ^ n - 1, (Nat.sub_add_cancel hp).symm⟩
   rw [hk] at h1 hc hd ⊢
   simp only [Nat.add_sub_cancel] at h1 hc hd
   rw [Nat.succ_mul, Nat.mul_succ]
-  omega
+  have hsum : a.toNat * b.toNat + c.toNat + d.toNat ≤ k * k + k + k :=
+    Nat.add_le_add (Nat.add_le_add h1 hc) hd
+  rw [show k * k + k + (k + 1) = (k * k + k + k) + 1 by ac_rfl]
+  exact Nat.lt_succ_of_le hsum
 
 /-- Generic 2-limb addition with carry in/out (prefer `add128_combine` or
 `add256_combine` at concrete widths `≥ 128` to avoid kernel `2^128` reduction). -/
@@ -133,7 +138,7 @@ theorem add2_combine {n : Nat} {a0 a1 b0 b1 s0 s1 : Nat} {ci c0 c1 : Bool}
     (h1 : c1.toNat * 2 ^ n + s1 = a1 + b1 + c0.toNat) :
     c1.toNat * 2 ^ (2 * n) + (s1 * 2 ^ n + s0) =
       (a1 * 2 ^ n + a0) + (b1 * 2 ^ n + b0) + ci.toNat := by
-  rw [show 2 * n = n + n by omega, Nat.pow_add]
+  rw [Nat.two_mul n, Nat.pow_add]
   calc c1.toNat * (2 ^ n * 2 ^ n) + (s1 * 2 ^ n + s0)
       = (c1.toNat * 2 ^ n + s1) * 2 ^ n + s0 := by
           rw [Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
@@ -288,7 +293,7 @@ theorem mac_combine {n : Nat} {a b c d : BitVec n} {lo hi lo1 hi1 lo2 hi2 : Nat}
     · exact hz
     · have hge : 2 ^ n * 2 ^ n ≤ (x1.toNat + x2.toNat) * (2 ^ n * 2 ^ n) :=
         Nat.le_mul_of_pos_left _ hp
-      omega
+      exact absurd (hsum ▸ hlt) (Nat.not_lt.mpr (Nat.le_trans hge (Nat.le_add_right _ _)))
   rw [hx0, Nat.zero_mul, Nat.zero_add] at hsum
   exact hsum
 
@@ -341,10 +346,10 @@ private theorem bitvec_split_toInt {n : Nat} (hn : 1 ≤ n) (x : BitVec (n + n))
     (x.extractLsb' n n).toInt * (2 ^ n : Int) + ((x.setWidth n).toNat : Int) = x.toInt := by
   have hhi_msb : (x.extractLsb' n n).msb = x.msb := by
     simp only [BitVec.msb, BitVec.getMsbD, BitVec.getLsbD_extractLsb']
-    have hlt1 : 0 < n := by omega
-    have hlt2 : 0 < n + n := by omega
-    have hlt3 : n - 1 < n := by omega
-    have heq1 : n + (n - 1) = n + n - 1 := by omega
+    have hlt1 : 0 < n := hn
+    have hlt2 : 0 < n + n := Nat.lt_of_lt_of_le hn (Nat.le_add_right n n)
+    have hlt3 : n - 1 < n := Nat.sub_lt hn Nat.zero_lt_one
+    have heq1 : n + (n - 1) = n + n - 1 := (Nat.add_sub_assoc hn n).symm
     simp [hlt1, hlt2, hlt3, heq1]
   rw [BitVec.toInt_eq_msb_cond, BitVec.toInt_eq_msb_cond, hhi_msb]
   have hnat : ((x.extractLsb' n n).toNat : Int) * (2 ^ n : Int) + ((x.setWidth n).toNat : Int) =
@@ -358,12 +363,17 @@ private theorem bitvec_split_toInt {n : Nat} (hn : 1 ≤ n) (x : BitVec (n + n))
   · simpa using hnat
   · simp only [↓reduceIte, Int.natCast_pow, Int.cast_ofNat_Int] at hnat ⊢
     have hpow : (2 : Int) ^ (n + n) = (2 : Int) ^ n * (2 : Int) ^ n := by rw [← Int.pow_add]
-    rw [Int.sub_mul, hpow, ← hnat]
-    omega
+    rw [Int.sub_mul, hpow, ← hnat, Int.sub_eq_add_neg, Int.sub_eq_add_neg]
+    ac_rfl
 
 private theorem natAbs_le_of_bounds {x : Int} {B : Nat} (h1 : -(B : Int) ≤ x) (h2 : x ≤ (B : Int)) :
     x.natAbs ≤ B := by
-  omega
+  cases x with
+  | ofNat k => exact Int.ofNat_le.mp h2
+  | negSucc k =>
+    have hneg : ((k + 1 : Nat) : Int) ≤ (B : Int) := by
+      have := Int.neg_le_neg h1; rwa [Int.neg_neg] at this
+    exact Int.ofNat_le.mp hneg
 
 /-- Exact signed product identity for `OpCode.smulw`:
 `hi.toInt * 2^n + lo.toNat = a.toInt * b.toInt` for all `n : Nat`. -/
@@ -382,7 +392,7 @@ theorem smulw_toInt {n : Nat} (a b : BitVec n) :
       have h2 : a.toInt ≤ ((2 ^ (n - 1) : Nat) : Int) := by
         have := a.toInt_lt
         simp only [Int.natCast_pow, Int.cast_ofNat_Int] at this ⊢
-        omega
+        exact Int.le_of_lt this
       exact natAbs_le_of_bounds h1 h2
     have hb_abs : b.toInt.natAbs ≤ 2 ^ (n - 1) := by
       have h1 : -((2 ^ (n - 1) : Nat) : Int) ≤ b.toInt := by
@@ -390,14 +400,17 @@ theorem smulw_toInt {n : Nat} (a b : BitVec n) :
       have h2 : b.toInt ≤ ((2 ^ (n - 1) : Nat) : Int) := by
         have := b.toInt_lt
         simp only [Int.natCast_pow, Int.cast_ofNat_Int] at this ⊢
-        omega
+        exact Int.le_of_lt this
       exact natAbs_le_of_bounds h1 h2
     have hprod_abs : (a.toInt * b.toInt).natAbs ≤ 2 ^ (n - 1) * 2 ^ (n - 1) := by
       rw [Int.natAbs_mul]; exact Nat.mul_le_mul ha_abs hb_abs
     have hpow_lt : 2 ^ (n - 1) * 2 ^ (n - 1) < 2 ^ (n + n - 1) := by
       have h1 : 2 ^ (n - 1) * 2 ^ (n - 1) = 2 ^ ((n - 1) + (n - 1)) := (Nat.pow_add _ _ _).symm
       rw [h1]
-      exact Nat.pow_lt_pow_right (by decide) (by omega)
+      have hlt_exp : (n - 1) + (n - 1) < n + n - 1 := by
+        rw [Nat.add_sub_assoc hn1]
+        exact Nat.add_lt_add_right (Nat.sub_lt hn1 Nat.zero_lt_one) (n - 1)
+      exact Nat.pow_lt_pow_right (by decide) hlt_exp
     have hprod_lt : (a.toInt * b.toInt).natAbs < 2 ^ (n + n - 1) :=
       Nat.lt_of_le_of_lt hprod_abs hpow_lt
     have hbounds : -(2 ^ (n + n - 1) : Int) < a.toInt * b.toInt ∧
@@ -405,24 +418,58 @@ theorem smulw_toInt {n : Nat} (a b : BitVec n) :
       have hlt_int : ((a.toInt * b.toInt).natAbs : Int) < ((2 ^ (n + n - 1) : Nat) : Int) := by
         exact_mod_cast hprod_lt
       simp only [Int.natCast_pow, Int.cast_ofNat_Int] at hlt_int
-      omega
+      cases hp : a.toInt * b.toInt with
+      | ofNat k =>
+        rw [hp] at hlt_int
+        have hk : (k : Int) < (2 : Int) ^ (n + n - 1) := hlt_int
+        have hneg0 : -(2 : Int) ^ (n + n - 1) < 0 := by
+          have hpos : (0 : Int) < (2 : Int) ^ (n + n - 1) := Int.pow_pos (by decide)
+          have := Int.neg_lt_neg hpos
+          rwa [Int.neg_zero] at this
+        exact ⟨Int.lt_of_lt_of_le hneg0 (Int.natCast_nonneg k), hk⟩
+      | negSucc k =>
+        rw [hp] at hlt_int
+        have hpos : (0 : Int) < (2 : Int) ^ (n + n - 1) := Int.pow_pos (by decide)
+        have hneg : -(2 : Int) ^ (n + n - 1) < Int.negSucc k := by
+          have := Int.neg_lt_neg hlt_int; exact this
+        exact ⟨hneg, Int.lt_trans (Int.negSucc_lt_zero k) hpos⟩
     have hp_toInt : (BitVec.ofInt (n + n) (a.toInt * b.toInt)).toInt = a.toInt * b.toInt := by
       rw [BitVec.toInt_ofInt, Int.bmod_def]
       simp only [Int.natCast_pow, Int.cast_ofNat_Int]
       have hpow : (2 : Int) ^ (n + n) = 2 * (2 ^ (n + n - 1) : Int) := by
-        rw [show n + n = 1 + (n + n - 1) by omega, Int.pow_add]; simp
-      have hhalf : ((2 : Int) ^ (n + n) + 1) / 2 = (2 ^ (n + n - 1) : Int) := by rw [hpow]; omega
+        have h1 : n + n = 1 + (n + n - 1) := by
+          rw [Nat.add_comm 1, Nat.sub_add_cancel (Nat.le_trans hn1 (Nat.le_add_right n n))]
+        conv => lhs; rw [h1]
+        rw [Int.pow_add, Int.pow_one]
+      have hhalf : ((2 : Int) ^ (n + n) + 1) / 2 = (2 ^ (n + n - 1) : Int) := by
+        rw [hpow, Int.mul_add_ediv_left _ _ (by decide), show (1 : Int) / 2 = 0 from rfl,
+          Int.add_zero]
       rw [hhalf]
+      have hpos2 : (0 : Int) < (2 : Int) ^ (n + n - 1) := Int.pow_pos (by decide)
+      have hhalf_lt : (2 : Int) ^ (n + n - 1) < (2 : Int) ^ (n + n) := by
+        rw [hpow, Int.two_mul]; exact Int.lt_add_of_pos_right _ hpos2
       by_cases hsign : 0 ≤ a.toInt * b.toInt
       · have he : a.toInt * b.toInt % (2 : Int) ^ (n + n) = a.toInt * b.toInt :=
-          Int.emod_eq_of_lt hsign (by omega)
+          Int.emod_eq_of_lt hsign (Int.lt_trans hbounds.2 hhalf_lt)
         simp [he, hbounds.2]
-      · have h1 : 0 ≤ a.toInt * b.toInt + (2 : Int) ^ (n + n) := by omega
-        have h2 : a.toInt * b.toInt + (2 : Int) ^ (n + n) < (2 : Int) ^ (n + n) := by omega
+      · have hneg : a.toInt * b.toInt < 0 := Int.lt_of_not_ge hsign
+        have h1 : 0 ≤ a.toInt * b.toInt + (2 : Int) ^ (n + n) := by
+          have hlo := Int.lt_trans (Int.neg_lt_neg hhalf_lt) hbounds.1
+          have := Int.add_lt_add_right hlo ((2 : Int) ^ (n + n))
+          rw [Int.add_left_neg] at this
+          exact Int.le_of_lt this
+        have h2 : a.toInt * b.toInt + (2 : Int) ^ (n + n) < (2 : Int) ^ (n + n) := by
+          have := Int.add_lt_add_right hneg ((2 : Int) ^ (n + n))
+          rwa [Int.zero_add] at this
         have he : a.toInt * b.toInt % (2 : Int) ^ (n + n) =
             a.toInt * b.toInt + (2 : Int) ^ (n + n) := by
           rw [← Int.add_emod_right, Int.emod_eq_of_lt h1 h2]
-        have hge : ¬ a.toInt * b.toInt + (2 : Int) ^ (n + n) < (2 ^ (n + n - 1) : Int) := by omega
+        have hge : ¬ a.toInt * b.toInt + (2 : Int) ^ (n + n) < (2 ^ (n + n - 1) : Int) := by
+          have hlo := Int.add_lt_add_right hbounds.1 ((2 : Int) ^ (n + n))
+          have hlhs : -(2 : Int) ^ (n + n - 1) + (2 : Int) ^ (n + n) = (2 : Int) ^ (n + n - 1) := by
+            rw [hpow, Int.two_mul, ← Int.add_assoc, Int.add_left_neg, Int.zero_add]
+          rw [hlhs] at hlo
+          exact Int.not_lt.mpr (Int.le_of_lt hlo)
         simp [he, hge]
     have hset : (BitVec.ofInt (n + n) (a.toInt * b.toInt)).setWidth n = a * b := by
       apply BitVec.eq_of_toNat_eq
@@ -493,9 +540,8 @@ theorem sext_toInt {m n : Nat} (a : BitVec m) (_hm : 0 < m) (h : m ≤ n) :
 theorem ofBool_toNat {n : Nat} (hn : 0 < n) (b : Bool) :
     (BitVec.ofNat n b.toNat).toNat = b.toNat := by
   rw [BitVec.toNat_ofNat]
-  have hpow : 1 < 2 ^ n := Nat.one_lt_two_pow (by omega)
-  have hb := Bool.toNat_le b
-  exact Nat.mod_eq_of_lt (by omega)
+  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Bool.toNat_le b)
+    (Nat.one_lt_two_pow (Nat.ne_of_gt hn)))
 
 theorem toNat_sub_one {n : Nat} {a : BitVec n} (ha : a ≠ 0) :
     (a - 1).toNat = a.toNat - 1 := by
@@ -507,7 +553,7 @@ theorem toNat_sub_one {n : Nat} {a : BitVec n} (ha : a ≠ 0) :
       · exact hpos
     have h1 : (1 : BitVec n).toNat = 1 := by
       simp [Nat.mod_eq_of_lt (Nat.one_lt_two_pow hn)]
-    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, h1]; omega), h1]
+    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, h1]; exact ha0), h1]
 
 theorem toNat_add_of_lt {n : Nat} {a b : BitVec n} (h : a.toNat + b.toNat < 2 ^ n) :
     (a + b).toNat = a.toNat + b.toNat := by
@@ -585,7 +631,8 @@ private theorem bitVec_allOnes_eq_neg_one (n : Nat) : BitVec.allOnes n = (-1 : B
     have h1 : (1 : BitVec n).toNat = 1 := by
       show (BitVec.ofNat n 1).toNat = 1
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hp]
-    rw [BitVec.toNat_allOnes, BitVec.toNat_neg, h1, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_allOnes, BitVec.toNat_neg, h1,
+      Nat.mod_eq_of_lt (Nat.sub_lt (Nat.two_pow_pos n) Nat.zero_lt_one)]
 
 theorem sdivDefined_iff {n : Nat} (a b : BitVec n) :
     sdivDefined a b = true ↔ b ≠ 0 ∧ ¬ (a = BitVec.intMin n ∧ b = -1) := by
@@ -613,6 +660,6 @@ theorem sdivDefined_of_pos {n : Nat} {a b : BitVec n} (hb0 : b ≠ 0) (hbpos : 0
     have h1 : (-1 : BitVec n).toInt = -1 := by
       rw [← bitVec_allOnes_eq_neg_one, BitVec.toInt_allOnes]
       simp [Nat.pos_of_ne_zero hn]
-    omega
+    rw [h1] at hbpos; exact absurd hbpos (by decide)
 
 end LeanQbe.T

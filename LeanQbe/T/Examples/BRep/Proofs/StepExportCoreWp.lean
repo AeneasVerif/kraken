@@ -23,7 +23,6 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
-import Init.Omega
 
 /-!
 # FrameCalc V2.8 WP Proofs — Core Primitives & Framing (`StepExportCoreWp.lean`)
@@ -257,15 +256,64 @@ public theorem wp_call_put_bool {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPo
   rw [hBuf, hCap, hPos]
   exact ⟨emitted, R, hm, fun _ _ h' => h'⟩
 
+private theorem stepMaxCap_lt_pow64 : stepMaxCap < 2 ^ 64 := by decide
+
+private theorem step_lt_pow64_of_le_cap {a cap : Nat}
+    (ha : a ≤ cap) (hCap : cap ≤ stepMaxCap) : a < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt (Nat.le_trans ha hCap) stepMaxCap_lt_pow64
+
+private theorem step_add_gt_of_sub_lt {cap len pos : BitVec 64} {em : Nat}
+    (hNotLt : ¬ cap.toNat < len.toNat) (hSubLt : (cap - len).toNat < pos.toNat)
+    (hPos : pos.toNat = em) : cap.toNat < em + len.toNat := by
+  have hLe : len.toNat ≤ cap.toNat := Nat.le_of_not_lt hNotLt
+  rw [bv64_sub_toNat_st hLe, hPos] at hSubLt
+  exact Nat.sub_add_cancel hLe ▸ Nat.add_lt_add_right hSubLt len.toNat
+
+private theorem step_add_le_of_not_sub_lt {cap len pos : BitVec 64} {em : Nat}
+    (hNotLt : ¬ cap.toNat < len.toNat) (hNotSubLt : ¬ (cap - len).toNat < pos.toNat)
+    (hPos : pos.toNat = em) : em + len.toNat ≤ cap.toNat := by
+  have hLe : len.toNat ≤ cap.toNat := Nat.le_of_not_lt hNotLt
+  have hPosLe : em ≤ cap.toNat - len.toNat := by
+    rw [← hPos, ← bv64_sub_toNat_st hLe]
+    exact Nat.le_of_not_lt hNotSubLt
+  exact Nat.sub_add_cancel hLe ▸ Nat.add_le_add_right hPosLe len.toNat
+
+private theorem nat_add_sub_add_eq {em n cap : Nat} (hFit : em + n ≤ cap) :
+    n + (cap - (em + n)) = cap - em := by
+  have h1 : em + (n + (cap - (em + n))) = em + (cap - em) := by
+    rw [← Nat.add_assoc, Nat.add_sub_of_le hFit,
+      Nat.add_sub_of_le (Nat.le_trans (Nat.le_add_right em n) hFit)]
+  exact Nat.add_left_cancel h1
+
+private theorem nat_sub_pred_eq {a b : Nat} (hb : 0 < b) (hle : b ≤ a) :
+    a - (b - 1) = (a - b) + 1 := by
+  have h1 : (b - 1) + (a - (b - 1)) = (b - 1) + ((a - b) + 1) := by
+    rw [Nat.add_sub_of_le (Nat.le_trans (Nat.sub_le b 1) hle),
+      ← Nat.add_assoc, Nat.add_comm (b - 1) (a - b), Nat.add_assoc,
+      Nat.sub_add_cancel hb, Nat.add_comm, Nat.add_sub_of_le hle]
+  exact Nat.add_left_cancel h1
+
+private theorem nat_sub_add_succ_eq {cap em k : Nat} (hFit : em + (k + 1) ≤ cap) :
+    cap - (em + k) = cap - (em + (k + 1)) + 1 := by
+  have h1 : (em + (k + 1)) + (cap - (em + (k + 1)) + 1) =
+      (em + (k + 1)) + (cap - (em + k)) := by
+    have hle : em + k ≤ cap :=
+      Nat.le_trans (Nat.add_le_add_left (Nat.le_succ k) em) hFit
+    rw [← Nat.add_assoc, Nat.add_sub_of_le hFit, ← Nat.add_assoc, Nat.add_comm (em + k) 1,
+      Nat.add_assoc, Nat.add_sub_of_le hle, Nat.add_comm]
+  exact (Nat.add_left_cancel h1).symm
+
 private theorem toBytes1_bv8_eq (b : BitVec 8) :
     Int.toBytes 1 b.toInt = [UInt8.ofNat b.toNat] := by
-  have hlt := b.isLt
+  have hlt : (b.toNat : Int) < (2 ^ 8 : Int) := Int.ofNat_lt.mpr b.isLt
   have hti := BitVec.toInt_eq_toNat_cond (x := b)
   simp only [Int.toBytes, Int.take]
   split at hti
-  · rw [hti, Int.emod_eq_of_lt (by omega) (by omega)]; rfl
-  · rw [hti, show ((b.toNat : Int) - (2 ^ 8 : Nat)) % (2 ^ 8 : Int) = (b.toNat : Int) by omega]
-    rfl
+  · rw [hti, Int.emod_eq_of_lt (Int.natCast_nonneg _) hlt]; rfl
+  · have hsub : ((b.toNat : Int) - (2 ^ 8 : Nat)) % (2 ^ 8 : Int) = (b.toNat : Int) := by
+      rw [Int.sub_eq_add_neg, show -((2 ^ 8 : Nat) : Int) = (-1) * (2 ^ 8 : Int) from rfl,
+        Int.add_mul_emod_self_right, Int.emod_eq_of_lt (Int.natCast_nonneg _) hlt]
+    rw [hti, hsub]; rfl
 
 private theorem bytes_append_eq (a : BitVec 64) (xs ys : List UInt8)
     (hFit : xs.length + ys.length ≤ 2 ^ 64) :
@@ -282,11 +330,17 @@ private theorem bytes_store_front_step {base : BitVec 64} {pre bs pk : List UInt
       region (base + BitVec.ofNat 64 (pre.length + 1)) rem ⋆ R) m' := by
   rw [hPk, toBytes1_bv8_eq, hB] at hm
   have hDropLen : (bs.drop 1).length = rem := by simp [hBs]
-  rw [bytes_append_eq (base + BitVec.ofNat 64 pre.length) [b] (bs.drop 1) (by simp; omega),
+  have h1Rem : [b].length + (bs.drop 1).length ≤ 2 ^ 64 := by
+    rw [List.length_singleton, hDropLen, Nat.add_comm]
+    exact Nat.le_trans (Nat.add_le_add_right (Nat.le_add_left rem pre.length) 1) hFit
+  rw [bytes_append_eq (base + BitVec.ofNat 64 pre.length) [b] (bs.drop 1) h1Rem,
     List.length_singleton, ptr_add_ofNat_assoc] at hm
   have hm1 : (bytes base pre ⋆ bytes (base + BitVec.ofNat 64 pre.length) [b] ⋆
       (bytes (base + BitVec.ofNat 64 (pre.length + 1)) (bs.drop 1) ⋆ R)) m' := by fperm hm
-  have hm2 := bytes_append_frame (by simp; omega) hm1
+  have hPre1 : pre.length + [b].length ≤ 2 ^ 64 := by
+    rw [List.length_singleton]
+    exact Nat.le_trans (Nat.add_le_add_right (Nat.le_add_right pre.length rem) 1) hFit
+  have hm2 := bytes_append_frame hPre1 hm1
   have hm3 : (bytes (base + BitVec.ofNat 64 (pre.length + 1)) (bs.drop 1) ⋆
       (bytes base (pre ++ [b]) ⋆ R)) m' := by fperm hm2
   have hm4 : (region (base + BitVec.ofNat 64 (pre.length + 1)) rem ⋆
@@ -301,15 +355,21 @@ private theorem bytes_store_back_step {a : BitVec 64} {bs pk suf : List UInt8}
     (hB : UInt8.ofNat bv.toNat = b)
     (hm : (bytes a pk ⋆ (bytes (a + BitVec.ofNat 64 (rem + 1)) suf ⋆ R)) m') :
     (region a rem ⋆ bytes (a + BitVec.ofNat 64 rem) (b :: suf) ⋆ R) m' := by
-  have hDropNil : bs.drop (rem + 1) = [] := List.drop_eq_nil_of_le (by omega)
-  have hTakeLen : (bs.take rem).length = rem := List.length_take_of_le (by omega)
+  have hDropNil : bs.drop (rem + 1) = [] := List.drop_eq_nil_of_le (Nat.le_of_eq hBs)
+  have hTakeLen : (bs.take rem).length = rem :=
+    List.length_take_of_le (hBs ▸ Nat.le_succ rem)
   rw [hPk, hDropNil, List.append_nil, toBytes1_bv8_eq, hB] at hm
-  rw [bytes_append_eq a (bs.take rem) [b] (by simp [hTakeLen]; omega), hTakeLen] at hm
+  have hTake1 : (bs.take rem).length + [b].length ≤ 2 ^ 64 := by
+    rw [hTakeLen, List.length_singleton]
+    exact Nat.le_trans (Nat.le_add_right (rem + 1) suf.length) hFit
+  rw [bytes_append_eq a (bs.take rem) [b] hTake1, hTakeLen] at hm
   have hm1 : (bytes (a + BitVec.ofNat 64 rem) [b] ⋆
       bytes (a + BitVec.ofNat 64 rem + 1#64) suf ⋆
       (bytes a (bs.take rem) ⋆ R)) m' := by
     rw [ptr_add_ofNat_assoc]; fperm hm
-  have hm2 := bytes_cons_frame (by omega) hm1
+  have hSuf1 : 1 + suf.length ≤ 2 ^ 64 :=
+    Nat.le_trans (Nat.add_le_add_right (Nat.le_add_left 1 rem) suf.length) hFit
+  have hm2 := bytes_cons_frame hSuf1 hm1
   have hm3 : (bytes a (bs.take rem) ⋆
       (bytes (a + BitVec.ofNat 64 rem) (b :: suf) ⋆ R)) m' := by fperm hm2
   have hm4 : (region a rem ⋆ (bytes (a + BitVec.ofNat 64 rem) (b :: suf) ⋆ R)) m' :=
@@ -324,7 +384,7 @@ public theorem brep_step_put_chunk_wp (Γ : Env) :
       Func.wp Γ brep_step_put_chunk.body xs m Q X := by
   dsimp [brep_step_put_chunk]
   rintro ⟨bufPtr, capBv, posBv, packedBv, lenBv, ⟨⟩⟩ m Q X ⟨emitted, R, hLen8, hm, hQ⟩
-  unfold Func.wp brep_step_put_chunk_body
+  dsimp only [Func.wp, brep_step_put_chunk_body]
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -333,21 +393,24 @@ public theorem brep_step_put_chunk_wp (Γ : Env) :
         exact stepBufState_ovf_append hm
     · ftactic =>
         have hgt : capBv.toNat < lenBv.toNat := by assumption
-        exact stepBufState_to_ovf (by rw [List.length_append, chunkBytesLE_length]; omega) hm
+        refine stepBufState_to_ovf ?_ hm
+        rw [List.length_append, chunkBytesLE_length]
+        exact Nat.lt_of_lt_of_le hgt (Nat.le_add_left _ _)
     · ftactic =>
         have hNe : posBv ≠ stepOvf := by assumption
         obtain ⟨hCap, hEmLe, hPosEq, _⟩ := stepBufState_active_elim hNe hm
-        have hMax : stepMaxCap = 0x0FFFFFFFFFFFFFFF := rfl
         have hPosNat : posBv.toNat = emitted.length := by
-          rw [hPosEq, bv64_ofNat_toNat_st (by omega)]
-        exact stepBufState_to_ovf (by rw [List.length_append, chunkBytesLE_length]; omega) hm
+          rw [hPosEq, bv64_ofNat_toNat_st (step_lt_pow64_of_le_cap hEmLe hCap)]
+        refine stepBufState_to_ovf ?_ hm
+        rw [List.length_append, chunkBytesLE_length]
+        exact step_add_gt_of_sub_lt (by assumption) (by assumption) hPosNat
     · ftactic =>
         have hNe : posBv ≠ stepOvf := by assumption
         obtain ⟨hCap, hEmLe, hPosEq, hmAct⟩ := stepBufState_active_elim hNe hm
-        have hMax : stepMaxCap = 0x0FFFFFFFFFFFFFFF := rfl
         have hPosNat : posBv.toNat = emitted.length := by
-          rw [hPosEq, bv64_ofNat_toNat_st (by omega)]
-        have hFit : emitted.length + lenBv.toNat ≤ capBv.toNat := by omega
+          rw [hPosEq, bv64_ofNat_toNat_st (step_lt_pow64_of_le_cap hEmLe hCap)]
+        have hFit : emitted.length + lenBv.toNat ≤ capBv.toNat :=
+          step_add_le_of_not_sub_lt (by assumption) (by assumption) hPosNat
         floop_inv
           (inv := fun (v, k, ()) ml =>
             k.toNat ≤ lenBv.toNat ∧
@@ -365,14 +428,21 @@ public theorem brep_step_put_chunk_wp (Γ : Env) :
             · ftactic =>
                 have hkLt : k.toNat < lenBv.toNat := by assumption
                 have hk1 : (k + 1).toNat = k.toNat + 1 :=
-                  bv64_add_toNat_st (by change k.toNat + 1 < 2 ^ 64; omega)
-                change lenBv.toNat - (k + 1).toNat < lenBv.toNat - k.toNat; omega
+                  bv64_add_toNat_st (Nat.lt_of_le_of_lt (Nat.add_le_add_right
+                    (Nat.le_trans (Nat.le_of_lt hkLt) hLen8) 1) (by decide))
+                change lenBv.toNat - (k + 1).toNat < lenBv.toNat - k.toNat
+                rw [hk1]
+                exact Nat.sub_lt_sub_left hkLt (Nat.lt_succ_self _)
             · ftactic =>
                 rename_i bs hbs pk hpk _ hm'
                 have hkLt : k.toNat < lenBv.toNat := by assumption
                 have hk1 : (k + 1).toNat = k.toNat + 1 :=
-                  bv64_add_toNat_st (by change k.toNat + 1 < 2 ^ 64; omega)
-                refine ⟨by omega, ?_, ?_⟩
+                  bv64_add_toNat_st (Nat.lt_of_le_of_lt (Nat.add_le_add_right
+                    (Nat.le_trans (Nat.le_of_lt hkLt) hLen8) 1) (by decide))
+                have hk1Le : k.toNat + 1 ≤ lenBv.toNat := Nat.succ_le_of_lt hkLt
+                have hFit1 : emitted.length + (k.toNat + 1) ≤ capBv.toNat :=
+                  Nat.le_trans (Nat.add_le_add_left hk1Le emitted.length) hFit
+                refine ⟨hk1 ▸ hk1Le, ?_, ?_⟩
                 · rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
                     show 2 ^ 8 = 256 from rfl, hvEq, hk1, Nat.div_div_eq_div_mul, ← Nat.pow_succ]
                 · rw [hk1, chunkBytesLE_succ_right, ← List.append_assoc]
@@ -382,25 +452,35 @@ public theorem brep_step_put_chunk_wp (Γ : Env) :
                   have hB : UInt8.ofNat (BitVec.setWidth 8 (v &&& 255#64)).toNat =
                       UInt8.ofNat ((packedBv.toNat / 256 ^ k.toNat) % 256) := by
                     rw [bv64_and_ff_setWidth8, hvEq, UInt8.toNat_toBitVec, UInt8.ofNat_toNat]
-                  have hStep := bytes_store_front_step (rem := capBv.toNat - (emitted.length +
-                      (k.toNat + 1))) (by omega) (by rw [hPreLen]; omega) hpk hB
+                  have hStepFit : (emitted ++ chunkBytesLE packedBv.toNat k.toNat).length +
+                      (capBv.toNat - (emitted.length + (k.toNat + 1))) + 1 ≤ 2 ^ 64 := by
+                    rw [hPreLen, Nat.add_assoc, ← nat_sub_add_succ_eq hFit1,
+                      Nat.add_sub_of_le (Nat.le_trans
+                        (Nat.add_le_add_left (Nat.le_of_lt hkLt) emitted.length) hFit)]
+                    exact Nat.le_of_lt (step_lt_pow64_of_le_cap (Nat.le_refl _) hCap)
+                  have hStep := bytes_store_front_step
+                    (rem := capBv.toNat - (emitted.length + (k.toNat + 1)))
+                    (bs.1.trans (nat_sub_add_succ_eq hFit1)) hStepFit hpk hB
                     (by rw [hPreLen]; exact hm')
                   rw [hPreLen, Nat.add_assoc] at hStep
                   exact hStep
             · ftactic =>
-                have hkEq : k.toNat = lenBv.toNat := by omega
+                have hkEq : k.toNat = lenBv.toNat :=
+                  Nat.le_antisymm hkLe (Nat.le_of_not_lt (by assumption))
                 rw [hkEq] at hmL
                 have hLenEq : (emitted ++ chunkBytesLE packedBv.toNat lenBv.toNat).length =
                     emitted.length + lenBv.toNat := by
                   rw [List.length_append, chunkBytesLE_length]
+                have hFitLt : emitted.length + lenBv.toNat < 2 ^ 64 :=
+                  step_lt_pow64_of_le_cap hFit hCap
                 have hEndEq : posBv + lenBv =
                     BitVec.ofNat 64
                       (emitted ++ chunkBytesLE packedBv.toNat lenBv.toNat).length := by
                   rw [hLenEq]
                   apply BitVec.eq_of_toNat_eq
-                  rw [bv64_add_toNat_st (by omega), hPosNat, bv64_ofNat_toNat_st (by omega)]
+                  rw [bv64_add_toNat_st (hPosNat ▸ hFitLt), hPosNat, bv64_ofNat_toNat_st hFitLt]
                 rw [hEndEq]
-                refine stepBufState_active_intro hCap (by omega) ?_
+                refine stepBufState_active_intro hCap (hLenEq ▸ hFit) ?_
                 rw [hLenEq]; exact hmL
 
 #assert_std3 brep_step_put_chunk_wp
@@ -412,7 +492,7 @@ public theorem brep_step_put_str16_wp (Γ : Env)
       Func.wp Γ brep_step_put_str16.body xs m Q X := by
   dsimp [brep_step_put_str16]
   rintro ⟨bufPtr, capBv, posBv, w0Bv, w1Bv, ⟨⟩⟩ m Q X ⟨emitted, R, hm, hQ⟩
-  unfold Func.wp brep_step_put_str16_body
+  dsimp only [Func.wp, brep_step_put_str16_body]
   apply wp_call_put_chunk hChunk hm; intro pos1 m1 hm1
   apply wp_call_put_chunk hChunk hm1; intro pos2 m2 hm2
   exact hQ pos2 m2 hm2
@@ -426,17 +506,15 @@ public theorem brep_step_dec_len_wp (Γ : Env) :
   dsimp [brep_step_dec_len]
   rintro ⟨vBv, ⟨⟩⟩ m Q X hQ
   dsimp only [brepStepDecLenSpec] at hQ
-  unfold Func.wp brep_step_dec_len_body
+  dsimp only [Func.wp, brep_step_dec_len_body]
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hlt : vBv.toNat < 10 := by
-          have h10 : (10 : BitVec 64).toNat = 10 := rfl; omega
+        have hlt : vBv.toNat < 10 := by assumption
         have hdl : decNatLen vBv.toNat = 1 := by unfold decNatLen; rw [ite_eq_left hlt]
         rw [hdl] at hQ; exact hQ
     · ftactic =>
-        have hge : ¬ vBv.toNat < 10 := by
-          have h10 : (10 : BitVec 64).toNat = 10 := rfl; omega
+        have hge : ¬ vBv.toNat < 10 := by assumption
         have hdl : decNatLen vBv.toNat = decNatLenAux 21 vBv.toNat := by
           unfold decNatLen; rw [ite_eq_right hge]
         floop_inv
@@ -450,30 +528,34 @@ public theorem brep_step_dec_len_wp (Γ : Env) :
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hvPos : 0 < v.toNat := by
-                  have h0 : (0 : BitVec 64).toNat = 0 := rfl; omega
+                have hvPos : 0 < v.toNat := by assumption
                 have hDiv : (v / (10 : BitVec 64)).toNat = v.toNat / 10 :=
                   (bv64_div_rem_toNat v 10 (by decide)).1
-                change (v / (10 : BitVec 64)).toNat < v.toNat; omega
+                change (v / (10 : BitVec 64)).toNat < v.toNat
+                rw [hDiv]
+                exact Nat.div_lt_self hvPos (by decide)
             · ftactic =>
-                have hvPos : 0 < v.toNat := by
-                  have h0 : (0 : BitVec 64).toNat = 0 := rfl; omega
+                have hvPos : 0 < v.toNat := by assumption
                 have hStep := decNatLenAux_step hvPos v.isLt
                 have hDiv : (v / (10 : BitVec 64)).toNat = v.toNat / 10 :=
                   (bv64_div_rem_toNat v 10 (by decide)).1
                 have hdlLe : decNatLen vBv.toNat ≤ 20 := (decNatLen_bounds vBv.isLt).2.1
                 have hn1 : (n + 1).toNat = n.toNat + 1 :=
-                  bv64_add_toNat_st (by change n.toNat + 1 < 2 ^ 64; omega)
-                refine ⟨rfl, by omega, ?_⟩
-                rw [hn1, hDiv]; omega
+                  bv64_add_toNat_st (Nat.lt_of_le_of_lt (Nat.add_le_add_right hnLe 1) (by decide))
+                rw [hStep, ← Nat.add_assoc] at hSum
+                refine ⟨rfl, ?_, ?_⟩
+                · rw [hn1]
+                  exact Nat.le_trans (Nat.le_add_right _ _) (hSum ▸ hdlLe)
+                · rw [hn1, hDiv]; exact hSum
             · ftactic =>
-                have hv0 : v.toNat = 0 := by
-                  have h0 : (0 : BitVec 64).toNat = 0 := rfl; omega
+                have hv0 : v.toNat = 0 :=
+                  Nat.eq_zero_of_le_zero (Nat.le_of_not_lt (by assumption))
                 have hAux0 : decNatLenAux 21 0 = 0 := rfl
                 rw [hv0, hAux0, Nat.add_zero] at hSum
                 have hnEq : n = BitVec.ofNat 64 (decNatLen vBv.toNat) := by
                   apply BitVec.eq_of_toNat_eq
-                  rw [hSum, bv64_ofNat_toNat_st (by omega)]
+                  rw [hSum, bv64_ofNat_toNat_st
+                    (Nat.lt_of_le_of_lt (decNatLen_bounds vBv.isLt).2.1 (by decide))]
                 rw [hnEq]; exact hQ
 
 #assert_std3 brep_step_dec_len_wp
@@ -485,12 +567,12 @@ public theorem brep_step_put_u64_wp (Γ : Env)
       Func.wp Γ brep_step_put_u64.body xs m Q X := by
   dsimp [brep_step_put_u64]
   rintro ⟨bufPtr, capBv, posBv, vBv, ⟨⟩⟩ m Q X ⟨emitted, R, hm, hQ⟩
-  unfold Func.wp brep_step_put_u64_body
+  dsimp only [Func.wp, brep_step_put_u64_body]
   apply wp_call_dec_len hDecLen
   dsimp only [Arg.val]
   have ⟨hDlPos, hDlLe20, hDlPow⟩ := decNatLen_bounds vBv.isLt
   have hDlNat : (BitVec.ofNat 64 (decNatLen vBv.toNat)).toNat = decNatLen vBv.toNat :=
-    bv64_ofNat_toNat_st (by omega)
+    bv64_ofNat_toNat_st (Nat.lt_of_le_of_lt hDlLe20 (by decide))
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -498,52 +580,69 @@ public theorem brep_step_put_u64_wp (Γ : Env)
         subst hEq
         exact stepBufState_ovf_append hm
     · ftactic =>
-        exact stepBufState_to_ovf (by rw [List.length_append, decNatBytes_length]; omega) hm
+        have hgt : capBv.toNat < (BitVec.ofNat 64 (decNatLen vBv.toNat)).toNat := by assumption
+        rw [hDlNat] at hgt
+        refine stepBufState_to_ovf ?_ hm
+        rw [List.length_append, decNatBytes_length]
+        exact Nat.lt_of_lt_of_le hgt (Nat.le_add_left _ _)
     · ftactic =>
         have hNe : posBv ≠ stepOvf := by assumption
         obtain ⟨hCap, hEmLe, hPosEq, _⟩ := stepBufState_active_elim hNe hm
-        have hMax : stepMaxCap = 0x0FFFFFFFFFFFFFFF := rfl
         have hPosNat : posBv.toNat = emitted.length := by
-          rw [hPosEq, bv64_ofNat_toNat_st (by omega)]
-        exact stepBufState_to_ovf (by rw [List.length_append, decNatBytes_length]; omega) hm
+          rw [hPosEq, bv64_ofNat_toNat_st (step_lt_pow64_of_le_cap hEmLe hCap)]
+        refine stepBufState_to_ovf ?_ hm
+        rw [List.length_append, decNatBytes_length, ← hDlNat]
+        exact step_add_gt_of_sub_lt (by assumption) (by assumption) hPosNat
     · ftactic =>
         have hNe : posBv ≠ stepOvf := by assumption
         obtain ⟨hCap, hEmLe, hPosEq, hmAct⟩ := stepBufState_active_elim hNe hm
-        have hMax : stepMaxCap = 0x0FFFFFFFFFFFFFFF := rfl
         have hPosNat : posBv.toNat = emitted.length := by
-          rw [hPosEq, bv64_ofNat_toNat_st (by omega)]
-        have hFit : emitted.length + decNatLen vBv.toNat ≤ capBv.toNat := by omega
+          rw [hPosEq, bv64_ofNat_toNat_st (step_lt_pow64_of_le_cap hEmLe hCap)]
+        have hFit : emitted.length + decNatLen vBv.toNat ≤ capBv.toNat :=
+          hDlNat ▸ step_add_le_of_not_sub_lt (by assumption) (by assumption) hPosNat
+        have hFitLt : emitted.length + decNatLen vBv.toNat < 2 ^ 64 :=
+          step_lt_pow64_of_le_cap hFit hCap
         have hEndEq : posBv + BitVec.ofNat 64 (decNatLen vBv.toNat) =
             BitVec.ofNat 64 (emitted.length + decNatLen vBv.toNat) := by
           apply BitVec.eq_of_toNat_eq
-          rw [bv64_add_toNat_st (by omega), hPosNat, hDlNat, bv64_ofNat_toNat_st (by omega)]
+          rw [bv64_add_toNat_st (by rw [hPosNat, hDlNat]; exact hFitLt), hPosNat, hDlNat,
+            bv64_ofNat_toNat_st hFitLt]
         have hv0 : vBv = 0 := by assumption
         have hv0Nat : vBv.toNat = 0 := by rw [hv0]; rfl
         have hdl1 : decNatLen vBv.toNat = 1 := by rw [hv0Nat]; rfl
+        have hFit1 : emitted.length + 1 ≤ capBv.toNat := hdl1 ▸ hFit
         sym =>
           fsteps_nogrp
           ftactic =>
             rename_i bs hbs pk hpk _ hm'
+            have h0 := nat_sub_add_succ_eq (k := 0) (em := emitted.length) hFit1
+            rw [Nat.add_zero] at h0
+            have hStepFit : emitted.length + (capBv.toNat - (emitted.length + 1)) + 1 ≤ 2 ^ 64 := by
+              rw [Nat.add_assoc, ← h0, Nat.add_sub_of_le hEmLe]
+              exact Nat.le_of_lt (step_lt_pow64_of_le_cap (Nat.le_refl _) hCap)
             have hStep := bytes_store_front_step (rem := capBv.toNat - (emitted.length + 1))
-              (b := UInt8.ofNat 48) (by omega) (by omega) hpk (by decide) hm'
+              (b := UInt8.ofNat 48) (bs.1.trans h0) hStepFit hpk (by decide) hm'
             have hLenEq : (emitted ++ [UInt8.ofNat 48]).length = emitted.length + 1 := by simp
             rw [hEndEq, hv0Nat, decNatBytes_zero, show decNatLen 0 = 1 from rfl, ← hLenEq]
-            refine stepBufState_active_intro hCap (by omega) ?_
+            refine stepBufState_active_intro hCap (hLenEq ▸ hFit1) ?_
             rw [hLenEq]; exact hStep
     · ftactic =>
         have hNe : posBv ≠ stepOvf := by assumption
         obtain ⟨hCap, hEmLe, hPosEq, hmAct⟩ := stepBufState_active_elim hNe hm
-        have hMax : stepMaxCap = 0x0FFFFFFFFFFFFFFF := rfl
         have hPosNat : posBv.toNat = emitted.length := by
-          rw [hPosEq, bv64_ofNat_toNat_st (by omega)]
-        have hFit : emitted.length + decNatLen vBv.toNat ≤ capBv.toNat := by omega
+          rw [hPosEq, bv64_ofNat_toNat_st (step_lt_pow64_of_le_cap hEmLe hCap)]
+        have hFit : emitted.length + decNatLen vBv.toNat ≤ capBv.toNat :=
+          hDlNat ▸ step_add_le_of_not_sub_lt (by assumption) (by assumption) hPosNat
+        have hFitLt : emitted.length + decNatLen vBv.toNat < 2 ^ 64 :=
+          step_lt_pow64_of_le_cap hFit hCap
         have hEndEq : posBv + BitVec.ofNat 64 (decNatLen vBv.toNat) =
             BitVec.ofNat 64 (emitted.length + decNatLen vBv.toNat) := by
           apply BitVec.eq_of_toNat_eq
-          rw [bv64_add_toNat_st (by omega), hPosNat, hDlNat, bv64_ofNat_toNat_st (by omega)]
+          rw [bv64_add_toNat_st (by rw [hPosNat, hDlNat]; exact hFitLt), hPosNat, hDlNat,
+            bv64_ofNat_toNat_st hFitLt]
         have hvNe0 : vBv ≠ 0 := by assumption
-        have hvPos : 0 < vBv.toNat := Classical.byContradiction fun h0 => by
-          apply hvNe0; apply BitVec.eq_of_toNat_eq; change vBv.toNat = 0; omega
+        have hvPos : 0 < vBv.toNat :=
+          Nat.pos_of_ne_zero fun h0 => hvNe0 (BitVec.eq_of_toNat_eq h0)
         obtain ⟨hPowLo, hPowHi⟩ := hDlPow hvPos
         have hTailSplit : (region (bufPtr + BitVec.ofNat 64 emitted.length)
             (decNatLen vBv.toNat) ⋆
@@ -555,13 +654,16 @@ public theorem brep_step_put_u64_wp (Γ : Env)
               (region (bufPtr + BitVec.ofNat 64 emitted.length) (decNatLen vBv.toNat) ⋆
                region (bufPtr + BitVec.ofNat 64 (emitted.length + decNatLen vBv.toNat))
                  (capBv.toNat - (emitted.length + decNatLen vBv.toNat))) := by
+            have hSumEq := nat_add_sub_add_eq hFit
+            have hSplitFit : decNatLen vBv.toNat +
+                (capBv.toNat - (emitted.length + decNatLen vBv.toNat)) ≤ 2 ^ 64 := by
+              rw [hSumEq]
+              exact Nat.le_of_lt
+                (step_lt_pow64_of_le_cap (Nat.sub_le capBv.toNat emitted.length) hCap)
             have hs := region_split (a := bufPtr + BitVec.ofNat 64 emitted.length)
               (n1 := decNatLen vBv.toNat)
-              (n2 := capBv.toNat - (emitted.length + decNatLen vBv.toNat)) (by omega)
-            rw [ptr_add_ofNat_assoc,
-              show decNatLen vBv.toNat +
-                (capBv.toNat - (emitted.length + decNatLen vBv.toNat)) =
-                capBv.toNat - emitted.length by omega] at hs
+              (n2 := capBv.toNat - (emitted.length + decNatLen vBv.toNat)) hSplitFit
+            rw [ptr_add_ofNat_assoc, hSumEq] at hs
             exact hs
           rw [hRegEq] at hmAct
           fperm hmAct
@@ -589,43 +691,48 @@ public theorem brep_step_put_u64_wp (Γ : Env)
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hvPosL : 0 < v.toNat := by
-                  have h0 : (0 : BitVec 64).toNat = 0 := rfl; omega
-                have hRemPos : 0 < rem := Classical.byContradiction fun h0 => by
-                  have hrz : rem = 0 := by omega
-                  rw [hrz, Nat.sub_zero] at hvEq
-                  have := div_pow10_eq_zero_of_lt hPowHi
-                  omega
+                have hvPosL : 0 < v.toNat := by assumption
+                have hRemPos : 0 < rem := Nat.pos_of_ne_zero fun hrz => by
+                  rw [hrz, Nat.sub_zero, div_pow10_eq_zero_of_lt hPowHi] at hvEq
+                  exact Nat.ne_of_gt hvPosL hvEq
                 obtain ⟨hDiv10, hRem10⟩ := bv64_div_rem_toNat v 10 (by decide)
                 have hDiv10' : (v / (10 : BitVec 64)).toNat = v.toNat / 10 := hDiv10
+                have hCurLt : emitted.length + rem < 2 ^ 64 :=
+                  Nat.lt_of_le_of_lt (Nat.add_le_add_left hRemLe emitted.length) hFitLt
                 have hCurNat : cur.toNat = emitted.length + rem := by
-                  rw [hCurEq, bv64_ofNat_toNat_st (by omega)]
+                  rw [hCurEq, bv64_ofNat_toNat_st hCurLt]
+                have hCur1Ge : (1 : BitVec 64).toNat ≤ cur.toNat := by
+                  rw [hCurNat]
+                  exact Nat.le_trans hRemPos (Nat.le_add_left rem emitted.length)
                 have hCur1Nat : (cur - (1 : BitVec 64)).toNat = emitted.length + (rem - 1) := by
-                  rw [bv64_sub_toNat_st (by rw [hCurNat]; change 1 ≤ _; omega), hCurNat]
-                  change emitted.length + rem - 1 = emitted.length + (rem - 1); omega
+                  rw [bv64_sub_toNat_st hCur1Ge, hCurNat]
+                  exact Nat.add_sub_assoc hRemPos emitted.length
                 have hCur1 : cur - (1 : BitVec 64) =
                     BitVec.ofNat 64 (emitted.length + (rem - 1)) := by
                   apply BitVec.eq_of_toNat_eq
-                  rw [hCur1Nat, bv64_ofNat_toNat_st (by omega)]
+                  rw [hCur1Nat, bv64_ofNat_toNat_st
+                    (Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.sub_le rem 1) _) hCurLt)]
                 have hRegPos : region (bufPtr + BitVec.ofNat 64 emitted.length) rem =
                     region (bufPtr + BitVec.ofNat 64 emitted.length) ((rem - 1) + 1) := by
-                  rw [show rem - 1 + 1 = rem by omega]
+                  rw [Nat.sub_add_cancel hRemPos]
                 rw [hRegPos] at hmL
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
-                      change (cur - (1 : BitVec 64)).toNat < cur.toNat; omega
+                      change (cur - (1 : BitVec 64)).toNat < cur.toNat
+                      rw [hCur1Nat, hCurNat]
+                      exact Nat.add_lt_add_left (Nat.sub_lt hRemPos Nat.zero_lt_one) _
                   · ftactic =>
                       rename_i bs hbs pk hpk _ hm'
-                      refine ⟨rem - 1, by omega, hCur1, ?_, ?_⟩
-                      · rw [hDiv10', hvEq, show decNatLen vBv.toNat - (rem - 1) =
-                            (decNatLen vBv.toNat - rem) + 1 by omega,
-                          Nat.div_div_eq_div_mul, ← Nat.pow_succ]
-                      · have hSub1 : decNatLen vBv.toNat - (rem - 1) =
-                            (decNatLen vBv.toNat - rem) + 1 := by omega
-                        rw [hSub1, decFixedBytes_succ_left]
+                      have hSub1 : decNatLen vBv.toNat - (rem - 1) =
+                          (decNatLen vBv.toNat - rem) + 1 :=
+                        nat_sub_pred_eq hRemPos hRemLe
+                      refine ⟨rem - 1, Nat.le_trans (Nat.sub_le rem 1) hRemLe, hCur1, ?_, ?_⟩
+                      · rw [hDiv10', hvEq, hSub1, Nat.div_div_eq_div_mul, ← Nat.pow_succ]
+                      · rw [hSub1, decFixedBytes_succ_left]
                         have hOffEq : (cur - 1#64).toNat - emitted.length = rem - 1 := by
-                          change (cur - (1 : BitVec 64)).toNat - emitted.length = rem - 1; omega
+                          change (cur - (1 : BitVec 64)).toNat - emitted.length = rem - 1
+                          rw [hCur1Nat, Nat.add_sub_cancel_left]
                         rw [hOffEq] at hpk
                         have hB : UInt8.ofNat (BitVec.setWidth 8
                             (48#64 + (v - v / 10#64 * 10#64))).toNat =
@@ -633,26 +740,35 @@ public theorem brep_step_put_u64_wp (Γ : Env)
                               (vBv.toNat / 10 ^ (decNatLen vBv.toNat - rem)) % 10) := by
                           have h48 : (48#64 : BitVec 64).toNat = 48 := rfl
                           have hModLt : v.toNat % 10 < 10 := Nat.mod_lt _ (by decide)
+                          have h48Mod : 48 + v.toNat % 10 < 2 ^ 8 :=
+                            Nat.lt_trans (Nat.add_lt_add_left hModLt 48) (by decide)
                           rw [BitVec.toNat_setWidth,
-                            bv64_add_toNat_st (by rw [h48, hRem10]; omega), h48, hRem10, hvEq,
-                            Nat.mod_eq_of_lt (by omega)]
+                            bv64_add_toNat_st (by
+                              rw [h48, hRem10]; exact Nat.lt_trans h48Mod (by decide)),
+                            h48, hRem10, Nat.mod_eq_of_lt h48Mod, hvEq]
+                        have hBackFit : rem - 1 + 1 +
+                            (decFixedBytes (decNatLen vBv.toNat - rem) vBv.toNat).length ≤
+                            2 ^ 64 := by
+                          rw [decFixedBytes_length, Nat.sub_add_cancel hRemPos,
+                            Nat.add_sub_of_le hRemLe]
+                          exact Nat.le_trans hDlLe20 (by decide)
                         have hStep := bytes_store_back_step (rem := rem - 1)
                           (a := bufPtr + BitVec.ofNat 64 emitted.length)
                           (suf := decFixedBytes (decNatLen vBv.toNat - rem) vBv.toNat)
-                          (by omega) (by rw [decFixedBytes_length]; omega) hpk hB
-                          (by rw [ptr_add_ofNat_assoc, show emitted.length + (rem - 1 + 1) =
-                                emitted.length + rem by omega]; exact hm')
+                          bs.1 hBackFit hpk hB
+                          (by rw [ptr_add_ofNat_assoc, Nat.sub_add_cancel hRemPos]; exact hm')
                         rw [ptr_add_ofNat_assoc] at hStep
                         exact hStep
             · ftactic =>
-                have hv0 : v.toNat = 0 := by
-                  have h0 : (0 : BitVec 64).toNat = 0 := rfl; omega
+                have hv0 : v.toNat = 0 :=
+                  Nat.eq_zero_of_le_zero (Nat.le_of_not_lt (by assumption))
                 have hRem0 : rem = 0 := Classical.byContradiction fun hne => by
                   have hPowLe : 10 ^ (decNatLen vBv.toNat - rem) ≤
                       10 ^ (decNatLen vBv.toNat - 1) :=
-                    Nat.pow_le_pow_right (by decide) (by omega)
+                    Nat.pow_le_pow_right (by decide)
+                      (Nat.sub_le_sub_left (Nat.pos_of_ne_zero hne) _)
                   have hPos := div_pow10_pos_of_le (Nat.le_trans hPowLe hPowLo)
-                  omega
+                  exact Nat.ne_of_gt hPos (hvEq.symm.trans hv0)
                 rw [hRem0, Nat.add_zero, Nat.sub_zero, region_zero] at hmL
                 have hm1 : (bytes bufPtr emitted ⋆
                     bytes (bufPtr + BitVec.ofNat 64 emitted.length)
@@ -663,12 +779,14 @@ public theorem brep_step_put_u64_wp (Γ : Env)
                   dsimp only [Rtail] at hmL
                   unfold decNatBytes
                   fperm hmL
-                have hm2 := bytes_append_frame (by rw [decNatBytes_length]; omega) hm1
+                have hAppFit : emitted.length + (decNatBytes vBv.toNat).length ≤ 2 ^ 64 := by
+                  rw [decNatBytes_length]; exact Nat.le_of_lt hFitLt
+                have hm2 := bytes_append_frame hAppFit hm1
                 have hLenEq : (emitted ++ decNatBytes vBv.toNat).length =
                     emitted.length + decNatLen vBv.toNat := by
                   rw [List.length_append, decNatBytes_length]
                 rw [hEndEq, ← hLenEq]
-                refine stepBufState_active_intro hCap (by omega) ?_
+                refine stepBufState_active_intro hCap (hLenEq ▸ hFit) ?_
                 rw [hLenEq]; fperm hm2
 
 #assert_std3 brep_step_put_u64_wp
@@ -679,7 +797,7 @@ public theorem brep_step_put_u64_zpad6_wp (Γ : Env) :
       Func.wp Γ brep_step_put_u64_zpad6.body xs m Q X := by
   dsimp [brep_step_put_u64_zpad6]
   rintro ⟨bufPtr, capBv, posBv, vBv, ⟨⟩⟩ m Q X ⟨emitted, R, hm, hQ⟩
-  unfold Func.wp brep_step_put_u64_zpad6_body
+  dsimp only [Func.wp, brep_step_put_u64_zpad6_body]
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -687,28 +805,30 @@ public theorem brep_step_put_u64_zpad6_wp (Γ : Env) :
         subst hEq
         exact stepBufState_ovf_append hm
     · ftactic =>
-        have h6 : (6 : BitVec 64).toNat = 6 := rfl
-        exact stepBufState_to_ovf (by rw [List.length_append, decFixedBytes_length]; omega) hm
+        have hgt : capBv.toNat < 6 := by assumption
+        refine stepBufState_to_ovf ?_ hm
+        rw [List.length_append, decFixedBytes_length]
+        exact Nat.lt_of_lt_of_le hgt (Nat.le_add_left _ _)
     · ftactic =>
         have hNe : posBv ≠ stepOvf := by assumption
         obtain ⟨hCap, hEmLe, hPosEq, _⟩ := stepBufState_active_elim hNe hm
-        have hMax : stepMaxCap = 0x0FFFFFFFFFFFFFFF := rfl
         have hPosNat : posBv.toNat = emitted.length := by
-          rw [hPosEq, bv64_ofNat_toNat_st (by omega)]
-        have h6 : (6 : BitVec 64).toNat = 6 := rfl
-        exact stepBufState_to_ovf (by rw [List.length_append, decFixedBytes_length]; omega) hm
+          rw [hPosEq, bv64_ofNat_toNat_st (step_lt_pow64_of_le_cap hEmLe hCap)]
+        refine stepBufState_to_ovf ?_ hm
+        rw [List.length_append, decFixedBytes_length]
+        exact step_add_gt_of_sub_lt (len := 6#64) (by assumption) (by assumption) hPosNat
     · ftactic =>
         have hNe : posBv ≠ stepOvf := by assumption
         obtain ⟨hCap, hEmLe, hPosEq, hmAct⟩ := stepBufState_active_elim hNe hm
-        have hMax : stepMaxCap = 0x0FFFFFFFFFFFFFFF := rfl
         have hPosNat : posBv.toNat = emitted.length := by
-          rw [hPosEq, bv64_ofNat_toNat_st (by omega)]
-        have h6 : (6 : BitVec 64).toNat = 6 := rfl
-        have hFit : emitted.length + 6 ≤ capBv.toNat := by omega
+          rw [hPosEq, bv64_ofNat_toNat_st (step_lt_pow64_of_le_cap hEmLe hCap)]
+        have hFit : emitted.length + 6 ≤ capBv.toNat :=
+          step_add_le_of_not_sub_lt (len := 6#64) (by assumption) (by assumption) hPosNat
+        have hFitLt : emitted.length + 6 < 2 ^ 64 := step_lt_pow64_of_le_cap hFit hCap
         have hEndEq : posBv + (6 : BitVec 64) = BitVec.ofNat 64 (emitted.length + 6) := by
           apply BitVec.eq_of_toNat_eq
-          rw [bv64_add_toNat_st (by rw [h6]; omega), hPosNat, h6,
-            bv64_ofNat_toNat_st (by omega)]
+          rw [bv64_add_toNat_st (hPosNat ▸ hFitLt), hPosNat,
+            show (6 : BitVec 64).toNat = 6 from rfl, bv64_ofNat_toNat_st hFitLt]
         have hTailSplit : (region (bufPtr + BitVec.ofNat 64 emitted.length) 6 ⋆
             region (bufPtr + BitVec.ofNat 64 (emitted.length + 6))
               (capBv.toNat - (emitted.length + 6)) ⋆
@@ -718,11 +838,14 @@ public theorem brep_step_put_u64_zpad6_wp (Γ : Env) :
               (region (bufPtr + BitVec.ofNat 64 emitted.length) 6 ⋆
                region (bufPtr + BitVec.ofNat 64 (emitted.length + 6))
                  (capBv.toNat - (emitted.length + 6))) := by
+            have hSumEq := nat_add_sub_add_eq hFit
+            have hSplitFit : 6 + (capBv.toNat - (emitted.length + 6)) ≤ 2 ^ 64 := by
+              rw [hSumEq]
+              exact Nat.le_of_lt
+                (step_lt_pow64_of_le_cap (Nat.sub_le capBv.toNat emitted.length) hCap)
             have hs := region_split (a := bufPtr + BitVec.ofNat 64 emitted.length)
-              (n1 := 6) (n2 := capBv.toNat - (emitted.length + 6)) (by omega)
-            rw [ptr_add_ofNat_assoc,
-              show 6 + (capBv.toNat - (emitted.length + 6)) =
-                capBv.toNat - emitted.length by omega] at hs
+              (n1 := 6) (n2 := capBv.toNat - (emitted.length + 6)) hSplitFit
+            rw [ptr_add_ofNat_assoc, hSumEq] at hs
             exact hs
           rw [hRegEq] at hmAct
           fperm hmAct
@@ -751,50 +874,70 @@ public theorem brep_step_put_u64_zpad6_wp (Γ : Env) :
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hkLt : k.toNat < 6 := by omega
+                have hkLt : k.toNat < 6 := by assumption
                 have hk1 : (k + 1).toNat = k.toNat + 1 :=
-                  bv64_add_toNat_st (by change k.toNat + 1 < 2 ^ 64; omega)
-                change 6 - (k + 1).toNat < 6 - k.toNat; omega
+                  bv64_add_toNat_st (Nat.lt_trans (Nat.add_lt_add_right hkLt 1) (by decide))
+                change 6 - (k + 1).toNat < 6 - k.toNat
+                rw [hk1]
+                exact Nat.sub_lt_sub_left hkLt (Nat.lt_succ_self _)
             · ftactic =>
                 rename_i bs hbs pk hpk _ hm'
-                have hkLt : k.toNat < 6 := by omega
+                have hkLt : k.toNat < 6 := by assumption
                 obtain ⟨hDiv10, hRem10⟩ := bv64_div_rem_toNat v 10 (by decide)
                 have hDiv10' : (v / (10 : BitVec 64)).toNat = v.toNat / 10 := hDiv10
+                have hRemPos : 0 < 6 - k.toNat := Nat.sub_pos_of_lt hkLt
+                have hSubStep : 6 - (k.toNat + 1) + 1 = 6 - k.toNat := by
+                  rw [← Nat.sub_sub, Nat.sub_add_cancel hRemPos]
+                have hCurLt : emitted.length + (6 - k.toNat) < 2 ^ 64 :=
+                  Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.sub_le 6 k.toNat) _) hFitLt
                 have hCurNat : cur.toNat = emitted.length + (6 - k.toNat) := by
-                  rw [hCurEq, bv64_ofNat_toNat_st (by omega)]
+                  rw [hCurEq, bv64_ofNat_toNat_st hCurLt]
+                have hCur1Ge : (1 : BitVec 64).toNat ≤ cur.toNat := by
+                  rw [hCurNat]
+                  exact Nat.le_trans hRemPos (Nat.le_add_left _ _)
                 have hCur1Nat : (cur - 1).toNat = emitted.length + (6 - (k.toNat + 1)) := by
-                  rw [bv64_sub_toNat_st (by rw [hCurNat]; change 1 ≤ _; omega), hCurNat]
+                  rw [bv64_sub_toNat_st hCur1Ge, hCurNat]
                   change emitted.length + (6 - k.toNat) - 1 =
-                    emitted.length + (6 - (k.toNat + 1)); omega
+                    emitted.length + (6 - (k.toNat + 1))
+                  rw [Nat.add_sub_assoc hRemPos, Nat.sub_sub]
                 have hCur1 : cur - 1 = BitVec.ofNat 64 (emitted.length + (6 - (k.toNat + 1))) := by
                   apply BitVec.eq_of_toNat_eq
-                  rw [hCur1Nat, bv64_ofNat_toNat_st (by omega)]
+                  rw [hCur1Nat, bv64_ofNat_toNat_st
+                    (Nat.lt_of_le_of_lt
+                      (Nat.add_le_add_left (Nat.sub_le 6 (k.toNat + 1)) _) hFitLt)]
                 have hk1 : (k + 1).toNat = k.toNat + 1 :=
-                  bv64_add_toNat_st (by change k.toNat + 1 < 2 ^ 64; omega)
-                refine ⟨by omega, by rw [hk1]; exact hCur1, ?_, ?_⟩
+                  bv64_add_toNat_st (Nat.lt_trans (Nat.add_lt_add_right hkLt 1) (by decide))
+                refine ⟨hk1 ▸ Nat.succ_le_of_lt hkLt, by rw [hk1]; exact hCur1, ?_, ?_⟩
                 · rw [hk1, hDiv10', hvEq, Nat.div_div_eq_div_mul, ← Nat.pow_succ]
                 · rw [hk1, decFixedBytes_succ_left]
                   have hOffEq : (cur - 1#64).toNat - emitted.length = 6 - (k.toNat + 1) := by
-                    change (cur - 1).toNat - emitted.length = 6 - (k.toNat + 1); omega
+                    change (cur - 1).toNat - emitted.length = 6 - (k.toNat + 1)
+                    rw [hCur1Nat, Nat.add_sub_cancel_left]
                   rw [hOffEq] at hpk
                   have hB : UInt8.ofNat (BitVec.setWidth 8
                       (48#64 + (v - v / 10#64 * 10#64))).toNat =
                       UInt8.ofNat (48 + (vBv.toNat / 10 ^ k.toNat) % 10) := by
                     have h48 : (48#64 : BitVec 64).toNat = 48 := rfl
                     have hModLt : v.toNat % 10 < 10 := Nat.mod_lt _ (by decide)
+                    have h48Mod : 48 + v.toNat % 10 < 2 ^ 8 :=
+                      Nat.lt_trans (Nat.add_lt_add_left hModLt 48) (by decide)
                     rw [BitVec.toNat_setWidth,
-                      bv64_add_toNat_st (by rw [h48, hRem10]; omega), h48, hRem10, hvEq,
-                      Nat.mod_eq_of_lt (by omega)]
+                      bv64_add_toNat_st (by
+                        rw [h48, hRem10]; exact Nat.lt_trans h48Mod (by decide)),
+                      h48, hRem10, Nat.mod_eq_of_lt h48Mod, hvEq]
+                  have hBackFit : 6 - (k.toNat + 1) + 1 +
+                      (decFixedBytes k.toNat vBv.toNat).length ≤ 2 ^ 64 := by
+                    rw [decFixedBytes_length, hSubStep, Nat.sub_add_cancel hkLe]; decide
                   have hStep := bytes_store_back_step (rem := 6 - (k.toNat + 1))
                     (a := bufPtr + BitVec.ofNat 64 emitted.length)
                     (suf := decFixedBytes k.toNat vBv.toNat)
-                    (by omega) (by rw [decFixedBytes_length]; omega) hpk hB
-                    (by rw [ptr_add_ofNat_assoc, show emitted.length + (6 - (k.toNat + 1) + 1) =
-                          emitted.length + (6 - k.toNat) by omega]; exact hm')
+                    (bs.1.trans hSubStep.symm) hBackFit hpk hB
+                    (by rw [ptr_add_ofNat_assoc, hSubStep]; exact hm')
                   rw [ptr_add_ofNat_assoc] at hStep
                   exact hStep
             · ftactic =>
-                have hk6 : k.toNat = 6 := by omega
+                have hk6 : k.toNat = 6 :=
+                  Nat.le_antisymm hkLe (Nat.le_of_not_lt (by assumption))
                 rw [hk6, Nat.sub_self, Nat.add_zero, region_zero] at hmL
                 have hm1 : (bytes bufPtr emitted ⋆
                     bytes (bufPtr + BitVec.ofNat 64 emitted.length)
@@ -802,12 +945,14 @@ public theorem brep_step_put_u64_zpad6_wp (Γ : Env) :
                     (region (bufPtr + BitVec.ofNat 64 (emitted.length + 6))
                       (capBv.toNat - (emitted.length + 6)) ⋆ R)) ml := by
                   dsimp only [Rtail] at hmL; fperm hmL
-                have hm2 := bytes_append_frame (by rw [decFixedBytes_length]; omega) hm1
+                have hAppFit : emitted.length + (decFixedBytes 6 vBv.toNat).length ≤ 2 ^ 64 := by
+                  rw [decFixedBytes_length]; exact Nat.le_of_lt hFitLt
+                have hm2 := bytes_append_frame hAppFit hm1
                 have hLenEq : (emitted ++ decFixedBytes 6 vBv.toNat).length =
                     emitted.length + 6 := by
                   rw [List.length_append, decFixedBytes_length]
                 rw [hEndEq, ← hLenEq]
-                refine stepBufState_active_intro hCap (by omega) ?_
+                refine stepBufState_active_intro hCap (hLenEq ▸ hFit) ?_
                 rw [hLenEq]; fperm hm2
 
 #assert_std3 brep_step_put_u64_zpad6_wp
@@ -821,7 +966,7 @@ public theorem brep_step_put_u64_fixed6_wp (Γ : Env)
       Func.wp Γ brep_step_put_u64_fixed6.body xs m Q X := by
   dsimp [brep_step_put_u64_fixed6]
   rintro ⟨bufPtr, capBv, posBv, magBv, ⟨⟩⟩ m Q X ⟨emitted, R, hm, hQ⟩
-  unfold Func.wp brep_step_put_u64_fixed6_body
+  dsimp only [Func.wp, brep_step_put_u64_fixed6_body]
   obtain ⟨hWhole, hFrac⟩ := bv64_div_rem_toNat magBv 1000000 (by decide)
   sym =>
     fsteps_nogrp
@@ -849,7 +994,7 @@ public theorem brep_step_put_fixed6_wp (Γ : Env)
       Func.wp Γ brep_step_put_fixed6.body xs m Q X := by
   dsimp [brep_step_put_fixed6]
   rintro ⟨bufPtr, capBv, posBv, vBv, ⟨⟩⟩ m Q X ⟨emitted, R, hm, hQ⟩
-  unfold Func.wp brep_step_put_fixed6_body
+  dsimp only [Func.wp, brep_step_put_fixed6_body]
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -894,7 +1039,7 @@ public theorem brep_step_put_ref_wp (Γ : Env)
       Func.wp Γ brep_step_put_ref.body xs m Q X := by
   dsimp [brep_step_put_ref]
   rintro ⟨bufPtr, capBv, posBv, idBv, ⟨⟩⟩ m Q X ⟨emitted, R, hm, hQ⟩
-  unfold Func.wp brep_step_put_ref_body
+  dsimp only [Func.wp, brep_step_put_ref_body]
   apply wp_call_put_chunk hChunk hm; intro pos1 m1 hm1
   apply wp_call_put_u64 hU64 hm1; intro pos2 m2 hm2
   apply hQ pos2 m2
@@ -914,7 +1059,7 @@ public theorem brep_step_put_fixed6_sep_wp (Γ : Env)
       Func.wp Γ brep_step_put_fixed6_sep.body xs m Q X := by
   dsimp [brep_step_put_fixed6_sep]
   rintro ⟨bufPtr, capBv, posBv, vBv, sepBv, ⟨⟩⟩ m Q X ⟨emitted, R, hm, hQ⟩
-  unfold Func.wp brep_step_put_fixed6_sep_body
+  dsimp only [Func.wp, brep_step_put_fixed6_sep_body]
   apply wp_call_put_chunk hChunk hm; intro pos1 m1 hm1
   apply wp_call_put_fixed6 hFix hm1; intro pos2 m2 hm2
   apply hQ pos2 m2
@@ -930,7 +1075,7 @@ public theorem brep_step_put_bool_wp (Γ : Env)
       Func.wp Γ brep_step_put_bool.body xs m Q X := by
   dsimp [brep_step_put_bool]
   rintro ⟨bufPtr, capBv, posBv, bBv, ⟨⟩⟩ m Q X ⟨emitted, R, hm, hQ⟩
-  unfold Func.wp brep_step_put_bool_body
+  dsimp only [Func.wp, brep_step_put_bool_body]
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -952,7 +1097,7 @@ public theorem brep_step_put_bool_wp (Γ : Env)
         dsimp only [Arg.val] at hm1
         rw [show (0x00000000002E462E : BitVec 64).toNat = 0x2E462E from rfl,
           show (3 : BitVec 64).toNat = 3 from rfl, chunk_false_eq] at hm1
-        unfold stepBoolBytes; rw [ite_eq_right (by omega)]; exact hm1
+        unfold stepBoolBytes; rw [ite_eq_right (fun h => h hEq0)]; exact hm1
 
 #assert_std3 brep_step_put_bool_wp
 
@@ -993,7 +1138,7 @@ public theorem brep_step_emit_root_prod_wp (Γ : Env)
       Func.wp Γ brep_step_emit_root_prod.body xs m Q X := by
   dsimp [brep_step_emit_root_prod]
   rintro ⟨bufPtr, capBv, posBv, ⟨⟩⟩ m Q X ⟨emitted, R, hm, hQ⟩
-  unfold Func.wp brep_step_emit_root_prod_body
+  dsimp only [Func.wp, brep_step_emit_root_prod_body]
   apply wp_call_put_str16 hStr16 hm; intro p1 m1 h1
   apply wp_call_put_str16 hStr16 h1; intro p2 m2 h2
   apply wp_call_put_str16 hStr16 h2; intro p3 m3 h3
@@ -1024,7 +1169,7 @@ public theorem brep_step_emit_root_units_wp (Γ : Env)
       Func.wp Γ brep_step_emit_root_units.body xs m Q X := by
   dsimp [brep_step_emit_root_units]
   rintro ⟨bufPtr, capBv, posBv, ⟨⟩⟩ m Q X ⟨emitted, R, hm, hQ⟩
-  unfold Func.wp brep_step_emit_root_units_body
+  dsimp only [Func.wp, brep_step_emit_root_units_body]
   apply wp_call_put_str16 hStr16 hm; intro p1 m1 h1
   apply wp_call_put_str16 hStr16 h1; intro p2 m2 h2
   apply wp_call_put_str16 hStr16 h2; intro p3 m3 h3
@@ -1057,7 +1202,7 @@ public theorem brep_step_emit_root_origin_wp (Γ : Env)
       Func.wp Γ brep_step_emit_root_origin.body xs m Q X := by
   dsimp [brep_step_emit_root_origin]
   rintro ⟨bufPtr, capBv, posBv, ⟨⟩⟩ m Q X ⟨emitted, R, hm, hQ⟩
-  unfold Func.wp brep_step_emit_root_origin_body
+  dsimp only [Func.wp, brep_step_emit_root_origin_body]
   apply wp_call_put_str16 hStr16 hm; intro p1 m1 h1
   apply wp_call_put_str16 hStr16 h1; intro p2 m2 h2
   apply wp_call_put_str16 hStr16 h2; intro p3 m3 h3
@@ -1094,7 +1239,7 @@ public theorem brep_step_emit_header_wp (Γ : Env)
       Func.wp Γ brep_step_emit_header.body xs m Q X := by
   dsimp [brep_step_emit_header]
   rintro ⟨bufPtr, capBv, posBv, ⟨⟩⟩ m Q X ⟨emitted, R, hm, hQ⟩
-  unfold Func.wp brep_step_emit_header_body
+  dsimp only [Func.wp, brep_step_emit_header_body]
   apply wp_call_put_str16 hStr16 hm; intro p1 m1 h1
   apply wp_call_put_str16 hStr16 h1; intro p2 m2 h2
   apply wp_call_put_str16 hStr16 h2; intro p3 m3 h3
@@ -1141,7 +1286,7 @@ public theorem brep_step_emit_header_ap242_wp (Γ : Env)
       Func.wp Γ brep_step_emit_header_ap242.body xs m Q X := by
   dsimp [brep_step_emit_header_ap242]
   rintro ⟨bufPtr, capBv, posBv, ⟨⟩⟩ m Q X ⟨emitted, R, hm, hQ⟩
-  unfold Func.wp brep_step_emit_header_ap242_body
+  dsimp only [Func.wp, brep_step_emit_header_ap242_body]
   apply wp_call_put_str16 hStr16 hm; intro p1 m1 h1
   apply wp_call_put_str16 hStr16 h1; intro p2 m2 h2
   apply wp_call_put_str16 hStr16 h2; intro p3 m3 h3
@@ -1195,7 +1340,7 @@ public theorem brep_step_emit_footer_wp (Γ : Env)
       Func.wp Γ brep_step_emit_footer.body xs m Q X := by
   dsimp [brep_step_emit_footer]
   rintro ⟨bufPtr, capBv, posBv, ⟨⟩⟩ m Q X ⟨emitted, R, hm, hQ⟩
-  unfold Func.wp brep_step_emit_footer_body
+  dsimp only [Func.wp, brep_step_emit_footer_body]
   apply wp_call_put_str16 hStr16 hm; intro p1 m1 h1
   apply wp_call_put_chunk hChunk h1; intro p2 m2 h2
   apply wp_call_put_chunk hChunk h2; intro p3 m3 h3

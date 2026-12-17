@@ -10,6 +10,7 @@ import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+import Init.Data.Rat.Lemmas
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
@@ -41,7 +42,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.Spectral.VarProShift.Specs
 open LeanQbe.T.Examples.NumOpt.Proofs.Spectral.VarProShift.Helpers
 open LeanQbe.T.Examples.GrindCheckers.Common
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 
 private theorem array64_len4_split {p : BitVec 64} {ws : List (BitVec 64)} (hl : ws.length = 4) :
     array64 p ws =
@@ -50,8 +51,9 @@ private theorem array64_len4_split {p : BitVec 64} {ws : List (BitVec 64)} (hl :
   match ws, hl with
   | [a0, a1, a2, a3], _ =>
     simp only [array64, List.getD_eq_getElem?_getD, List.getElem?_cons_zero,
-      List.getElem?_cons_succ, Option.getD_some, sep_emp]
-    ac_rfl
+      List.getElem?_cons_succ, Option.getD_some, sep_emp, sep_assoc]
+    have ha : ∀ a b : BitVec 64, p + a + b = p + (a + b) := BitVec.add_assoc p
+    simp only [ha]; rfl
 
 private theorem array64_len4_join (p a0 a1 a2 a3 : BitVec 64) :
     (cell64 p a0 ⋆ cell64 (p + 8#64) a1 ⋆ cell64 (p + 16#64) a2 ⋆ cell64 (p + 24#64) a3) =
@@ -107,14 +109,10 @@ private theorem catmull_weights_from_chain
     (hw1Lo : w1Lo ≤ (1 / 2) * t1Lo) (hw1Hi : (1 / 2) * t1Hi ≤ w1Hi)
     (hw2Lo : w2Lo ≤ (1 / 2) * t2Lo) (hw2Hi : (1 / 2) * t2Hi ≤ w2Hi)
     (hw3Lo : w3Lo ≤ (1 / 2) * t3Lo) (hw3Hi : (1 / 2) * t3Hi ≤ w3Hi) :
-    (w0Lo ≤ shfWeights .catmullLinExtrap f ⟨0, by omega⟩ ∧
-      shfWeights .catmullLinExtrap f ⟨0, by omega⟩ ≤ w0Hi) ∧
-    (w1Lo ≤ shfWeights .catmullLinExtrap f ⟨1, by omega⟩ ∧
-      shfWeights .catmullLinExtrap f ⟨1, by omega⟩ ≤ w1Hi) ∧
-    (w2Lo ≤ shfWeights .catmullLinExtrap f ⟨2, by omega⟩ ∧
-      shfWeights .catmullLinExtrap f ⟨2, by omega⟩ ≤ w2Hi) ∧
-    (w3Lo ≤ shfWeights .catmullLinExtrap f ⟨3, by omega⟩ ∧
-      shfWeights .catmullLinExtrap f ⟨3, by omega⟩ ≤ w3Hi) := by
+    (w0Lo ≤ shfWeights .catmullLinExtrap f 0 ∧ shfWeights .catmullLinExtrap f 0 ≤ w0Hi) ∧
+    (w1Lo ≤ shfWeights .catmullLinExtrap f 1 ∧ shfWeights .catmullLinExtrap f 1 ≤ w1Hi) ∧
+    (w2Lo ≤ shfWeights .catmullLinExtrap f 2 ∧ shfWeights .catmullLinExtrap f 2 ≤ w2Hi) ∧
+    (w3Lo ≤ shfWeights .catmullLinExtrap f 3 ∧ shfWeights .catmullLinExtrap f 3 ≤ w3Hi) := by
   have hf3a : f2Lo * f ≤ f * f * f := Rat.mul_le_mul_of_nonneg_right hf2Lo hf0
   have hf3b : f * f * f ≤ f2Hi * f := Rat.mul_le_mul_of_nonneg_right hf2Hi hf0
   have hf3Lo' : f3Lo ≤ f * f * f := Rat.le_trans hf3Lo hf3a
@@ -134,7 +132,7 @@ public theorem bwen_shf_weights_wp {Γ : Env}
   intro (fBit, modeBit, wLoPtr, wHiPtr, ()) m Q X ⟨hEarly, hMain⟩
   by_cases hbad : wLoPtr = 0#64 ∨ wHiPtr = 0#64 ∨ 1 < modeBit.toNat
   · have hQ := hEarly hbad
-    unfold Func.wp bwen_shf_weights_body
+    dsimp only [Func.wp, bwen_shf_weights_body]
     sym =>
       fsteps_nogrp
       all_goals tactic =>
@@ -142,16 +140,15 @@ public theorem bwen_shf_weights_wp {Γ : Env}
         | exact hQ
         | (have h1 : wLoPtr ≠ 0#64 := by assumption
            have h2 : wHiPtr ≠ 0#64 := by assumption
-           have h3 : modeBit.toNat ≤ 1 := by
-             have hle : ¬ ((1 : BitVec 64).toNat < modeBit.toNat) := by assumption
-             omega
-           rcases hbad with rfl | rfl | hgt <;> omega)
+           have h3 : modeBit.toNat ≤ 1 :=
+             Nat.le_of_not_lt (by assumption : ¬ ((1 : BitVec 64).toNat < modeBit.toNat))
+           rcases hbad with rfl | rfl | hgt
+           · exact h1 rfl
+           · exact h2 rfl
+           · exact Nat.not_lt.mpr h3 hgt)
   · have hwLoNe : wLoPtr ≠ 0#64 := fun h => hbad (Or.inl h)
     have hwHiNe : wHiPtr ≠ 0#64 := fun h => hbad (Or.inr (Or.inl h))
-    have hmodeLe : modeBit.toNat ≤ 1 := by
-      by_cases hle : modeBit.toNat ≤ 1
-      · exact hle
-      · exfalso; exact hbad (Or.inr (Or.inr (by omega)))
+    have hmodeLe : modeBit.toNat ≤ 1 := Nat.le_of_not_lt fun h => hbad (Or.inr (Or.inr h))
     obtain ⟨wLo0, wHi0, R, hm, hLoL, hHiL, hPost⟩ := hMain hwLoNe hwHiNe hmodeLe
     rw [array64_len4_split hLoL, array64_len4_split hHiL] at hm
     have hRetFalse : ∀ (a0 a1 a2 a3 b0 b1 b2 b3 : BitVec 64) (m' : Mem 64),
@@ -160,11 +157,9 @@ public theorem bwen_shf_weights_wp {Γ : Env}
           cell64 wHiPtr b0 ⋆ cell64 (wHiPtr + 8#64) b1 ⋆ cell64 (wHiPtr + 16#64) b2 ⋆
           cell64 (wHiPtr + 24#64) b3 ⋆ R) m' → Q (false, ()) m' := by
       intro a0 a1 a2 a3 b0 b1 b2 b3 m' hm'
-      refine hPost false [a0, a1, a2, a3] [b0, b1, b2, b3] m' rfl rfl ?_
-        (fun h => absurd h (by decide))
-      rw [← array64_len4_join, ← array64_len4_join]
-      exact sep_cast hm' (by fperm)
-    unfold Func.wp bwen_shf_weights_body
+      refine hPost false [a0, a1, a2, a3] [b0, b1, b2, b3] m' rfl rfl ?_ (fun h => nomatch h)
+      rw [← array64_len4_join, ← array64_len4_join]; exact fperm% hm'
+    dsimp only [Func.wp, bwen_shf_weights_body]
     sym =>
       fsteps_nogrp
       · -- f == 0.0 fast path
@@ -175,30 +170,25 @@ public theorem bwen_shf_weights_wp {Γ : Env}
           have hf0 : f64ValRat fBit = 0 := f64_eq_zero_of_fcmp hfF (by assumption)
           refine hPost true [0#64, 0x3FF0000000000000#64, 0#64, 0#64]
             [0#64, 0x3FF0000000000000#64, 0#64, 0#64] _ rfl rfl ?_ ?_
-          · rw [← array64_len4_join, ← array64_len4_join]
-            exact sep_cast (by assumption) (by fperm)
+          · rw [← array64_len4_join, ← array64_len4_join]; fperm
           · intro _
-            have hmode : ∃ mode : ShiftMode, decodeShiftMode modeBit.toNat = some mode := by
-              have h01 : modeBit.toNat = 0 ∨ modeBit.toNat = 1 := by omega
-              rcases h01 with h0 | h1
-              · exact ⟨.linearClamp, by rw [h0]; rfl⟩
-              · exact ⟨.catmullLinExtrap, by rw [h1]; rfl⟩
+            have hmode : ∃ mode : ShiftMode, decodeShiftMode modeBit.toNat = some mode :=
+              match hm : modeBit.toNat with
+              | 0 => ⟨.linearClamp, rfl⟩
+              | 1 => ⟨.catmullLinExtrap, rfl⟩
+              | _ + 2 => absurd (Nat.le_of_succ_le_succ (hm ▸ hmodeLe)) (Nat.not_succ_le_zero _)
             obtain ⟨mode, hdecM⟩ := hmode
             obtain ⟨hz0, hz1, hz2, hz3⟩ := shfWeights_zero mode
-            refine ⟨hfF, hfGe, hfLt, mode, hdecM, ?_⟩
-            intro t; rw [hf0]
+            refine ⟨hfF, hfGe, hfLt, mode, hdecM, fun t => ?_⟩
+            rw [hf0]
             match t with
-            | ⟨0, _⟩ =>
-              simp only [hz0, List.getD_cons_zero, f64IsFinite_zero, f64ValRat_zero,
+            | ⟨0, _⟩ => simp only [hz0, List.getD_cons_zero, f64IsFinite_zero, f64ValRat_zero,
                 Rat.le_refl, and_self]
-            | ⟨1, _⟩ =>
-              simp only [hz1, List.getD_cons_succ, List.getD_cons_zero, f64IsFinite_one,
+            | ⟨1, _⟩ => simp only [hz1, List.getD_cons_succ, List.getD_cons_zero, f64IsFinite_one,
                 f64ValRat_one, Rat.le_refl, and_self]
-            | ⟨2, _⟩ =>
-              simp only [hz2, List.getD_cons_succ, List.getD_cons_zero, f64IsFinite_zero,
+            | ⟨2, _⟩ => simp only [hz2, List.getD_cons_succ, List.getD_cons_zero, f64IsFinite_zero,
                 f64ValRat_zero, Rat.le_refl, and_self]
-            | ⟨3, _⟩ =>
-              simp only [hz3, List.getD_cons_succ, List.getD_cons_zero, f64IsFinite_zero,
+            | ⟨3, _⟩ => simp only [hz3, List.getD_cons_succ, List.getD_cons_zero, f64IsFinite_zero,
                 f64ValRat_zero, Rat.le_refl, and_self]
       · -- mode == 0 (LINEAR_CLAMP)
         fcall hSubLo; rename_i olo0 holo0
@@ -213,10 +203,10 @@ public theorem bwen_shf_weights_wp {Γ : Env}
               (f64IsFinite_iff_expMask olo0).mpr (by assumption)
             have hohiF : f64IsFinite ohi = true :=
               (f64IsFinite_iff_expMask ohi).mpr (by assumption)
-            have holo0Bd : f64ValRat olo0 ≤ 1 - f64ValRat fBit := by
-              have h := (holo0 holo0F).2.2; rwa [f64ValRat_one'] at h
-            have hohiBd : 1 - f64ValRat fBit ≤ f64ValRat ohi := by
-              have h := (hohi hohiF).2.2; rwa [f64ValRat_one'] at h
+            have holo0Bd : f64ValRat olo0 ≤ 1 - f64ValRat fBit :=
+              f64ValRat_one' ▸ (holo0 holo0F).2.2
+            have hohiBd : 1 - f64ValRat fBit ≤ f64ValRat ohi :=
+              f64ValRat_one' ▸ (hohi hohiF).2.2
             refine wp_join_same (ts := [f64])
               (fun (olo, ()) => f64IsFinite olo = true ∧ f64ValRat olo ≤ 1 - f64ValRat fBit)
               (fun _ (olo, ()) ⟨holoF, holoBd⟩ => by
@@ -226,25 +216,20 @@ public theorem bwen_shf_weights_wp {Γ : Env}
                     have hm0 : modeBit = 0#64 := by assumption
                     refine hPost true [0#64, olo, fBit, 0#64] [0#64, ohi, fBit, 0#64] _
                       rfl rfl ?_ ?_
-                    · rw [← array64_len4_join, ← array64_len4_join]
-                      exact sep_cast (by assumption) (by fperm)
+                    · rw [← array64_len4_join, ← array64_len4_join]; fperm
                     · intro _
-                      refine ⟨hfF, hfGe, hfLt, .linearClamp, by rw [hm0]; rfl, ?_⟩
-                      intro t
+                      refine ⟨hfF, hfGe, hfLt, .linearClamp, by rw [hm0]; rfl, fun t => ?_⟩
                       match t with
-                      | ⟨0, _⟩ | ⟨3, _⟩ =>
-                        simp [shfWeights, f64IsFinite_zero, f64ValRat_zero]
-                      | ⟨1, _⟩ =>
-                        simpa [shfWeights] using ⟨holoF, hohiF, holoBd, hohiBd⟩
-                      | ⟨2, _⟩ =>
-                        simp [shfWeights, hfF])
+                      | ⟨0, _⟩ | ⟨3, _⟩ => simp [shfWeights, f64IsFinite_zero, f64ValRat_zero]
+                      | ⟨1, _⟩ => simpa [shfWeights] using ⟨holoF, hohiF, holoBd, hohiBd⟩
+                      | ⟨2, _⟩ => simp [shfWeights, hfF])
               (fun _ hJ => by
                 sym =>
                   fsteps_nogrp
                   · tactic => exact ⟨f64IsFinite_zero, by rw [f64ValRat_zero']; grind⟩
                   · tactic => exact ⟨holo0F, holo0Bd⟩)
-        · tactic => exact hRetFalse _ _ _ _ _ _ _ _ _ (sep_cast (by assumption) (by fperm))
-        · tactic => exact hRetFalse _ _ _ _ _ _ _ _ _ (sep_cast (by assumption) (by fperm))
+        · tactic => exact hRetFalse _ _ _ _ _ _ _ _ _ (by fperm)
+        · tactic => exact hRetFalse _ _ _ _ _ _ _ _ _ (by fperm)
       · -- mode == 1 (CATMULL_LIN_EXTRAP)
         fcall hMulLo; rename_i f2Lo0 hf2Lo0
         fcall hMulHi; rename_i f2Hi hf2Hi
@@ -253,10 +238,9 @@ public theorem bwen_shf_weights_wp {Γ : Env}
             (f64IsFinite_iff_expMask fBit).mpr (by assumption)
           have hfGe : 0 ≤ f64ValRat fBit := f64_ge_zero_of_fcmp hfF (by assumption)
           have hfLt : f64ValRat fBit < 1 := f64_lt_one_of_fcmp hfF (by assumption)
-          have hm1 : modeBit.toNat = 1 := by
-            have hne : modeBit ≠ 0#64 := by assumption
-            have : modeBit.toNat ≠ 0 := fun hz => hne (BitVec.eq_of_toNat_eq hz)
-            omega
+          have hm1 : modeBit.toNat = 1 :=
+            Nat.le_antisymm hmodeLe (Nat.pos_of_ne_zero fun hz =>
+              (by assumption : modeBit ≠ 0#64) (BitVec.eq_of_toNat_eq hz))
           refine wp_join_same (ts := [f64])
             (fun (f2Lo, ()) => f64IsFinite f2Lo = true →
               0 ≤ f64ValRat f2Lo ∧ f64ValRat f2Lo ≤ f64ValRat fBit * f64ValRat fBit)
@@ -372,18 +356,17 @@ public theorem bwen_shf_weights_wp {Γ : Env}
                               ht3LoB ht3HiB hw0LoB hw0HiB hw1LoB hw1HiB hw2LoB hw2HiB hw3LoB hw3HiB
                             refine hPost true [w0Lo, w1Lo, w2Lo, w3Lo] [w0Hi, w1Hi, w2Hi, w3Hi] _
                               rfl rfl ?_ ?_
-                            · rw [← array64_len4_join, ← array64_len4_join]
-                              exact sep_cast (by assumption) (by fperm)
+                            · rw [← array64_len4_join, ← array64_len4_join]; fperm
                             · intro _
-                              refine ⟨hfF, hfGe, hfLt, .catmullLinExtrap, by rw [hm1]; rfl, ?_⟩
-                              intro t
+                              refine ⟨hfF, hfGe, hfLt, .catmullLinExtrap, by rw [hm1]; rfl,
+                                fun t => ?_⟩
                               match t with
                               | ⟨0, _⟩ => simpa using ⟨hw0LoF, hw0HiF, hc0.1, hc0.2⟩
                               | ⟨1, _⟩ => simpa using ⟨hw1LoF, hw1HiF, hc1.1, hc1.2⟩
                               | ⟨2, _⟩ => simpa using ⟨hw2LoF, hw2HiF, hc2.1, hc2.2⟩
                               | ⟨3, _⟩ => simpa using ⟨hw3LoF, hw3HiF, hc3.1, hc3.2⟩
                         all_goals tactic =>
-                          exact hRetFalse _ _ _ _ _ _ _ _ _ (sep_cast (by assumption) (by fperm)))
+                          exact hRetFalse _ _ _ _ _ _ _ _ _ (by fperm))
                     (fun _ hJ => by
                       sym =>
                         fsteps_nogrp
@@ -410,7 +393,7 @@ public theorem bwen_shf_weights_wp {Γ : Env}
                         rw [hf] at ht; cases ht
                     exact ⟨hge, (hf2Lo0 hf2F).2.2⟩)
       all_goals tactic =>
-        exact hRetFalse _ _ _ _ _ _ _ _ _ (sep_cast (by assumption) (by fperm))
+        exact hRetFalse _ _ _ _ _ _ _ _ _ (by fperm)
 
 #assert_std3 bwen_shf_weights_wp
 

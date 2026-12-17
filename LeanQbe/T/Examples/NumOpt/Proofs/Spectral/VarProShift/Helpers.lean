@@ -34,6 +34,9 @@ open LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.Spectral.VarProShift.Specs
 open LeanQbe.T.Examples.GrindCheckers.Common
 
+private theorem le_addR {a b c : Nat} (h : a ≤ b) : a ≤ b + c :=
+  Nat.le_trans h (Nat.le_add_right b c)
+
 public section
 
 /-! ## 1. Exact IEEE-754 Binary64 Constants & Exact Subtraction on `[0, 4]` -/
@@ -77,16 +80,8 @@ public theorem f64ValRat_five : f64ValRat 0x4014000000000000#64 = 5 := by
   rw [h0, pow2Z_zero]; grind
 
 private theorem pow2_le_div_two_pow_log2 {k : Nat} (hk : 0 < k) :
-    2 ^ Nat.log2 k ≤ k ∧ k < 2 ^ (Nat.log2 k + 1) := by
-  have h1 : 2 ^ Nat.log2 k ≤ k := (Nat.le_log2 (by omega)).mp (Nat.le_refl _)
-  have h2 : k < 2 ^ (Nat.log2 k + 1) := by
-    by_cases hlt : k < 2 ^ (Nat.log2 k + 1)
-    · exact hlt
-    · exfalso
-      have hle : 2 ^ (Nat.log2 k + 1) ≤ k := by omega
-      have hlg := (Nat.le_log2 (by omega)).mpr hle
-      omega
-  exact ⟨h1, h2⟩
+    2 ^ Nat.log2 k ≤ k ∧ k < 2 ^ (Nat.log2 k + 1) :=
+  ⟨Nat.log2_self_le (Nat.ne_of_gt hk), Nat.lt_log2_self⟩
 
 /-- Every dyadic rational `k * 2^(-52)` with `0 ≤ k < 2^52` is an exact finite `binary64`. -/
 private theorem exists_f64_dyadic_52 (k : Nat) (hk : k < 2 ^ 52) :
@@ -95,45 +90,37 @@ private theorem exists_f64_dyadic_52 (k : Nat) (hk : k < 2 ^ 52) :
   · subst hz
     refine ⟨0#64, f64IsFinite_zero, ?_⟩
     rw [f64ValRat_zero]; grind
-  · have hpos : 0 < k := by omega
+  · have hpos : 0 < k := Nat.pos_of_ne_zero hz
     obtain ⟨hlo, hhi⟩ := pow2_le_div_two_pow_log2 hpos
-    have hrLt : Nat.log2 k < 52 := by
-      by_cases hlt : Nat.log2 k < 52
-      · exact hlt
-      · exfalso
-        have hpow : 2 ^ 52 ≤ 2 ^ Nat.log2 k := Nat.pow_le_pow_right (by omega) (by omega)
-        omega
+    have hrLt : Nat.log2 k < 52 := (Nat.log2_lt hz).mpr hk
     let sh : Nat := 52 - Nat.log2 k
     let exp : Nat := 1023 - sh
     let mant : Nat := k * 2 ^ sh - 2 ^ 52
-    have hsh1 : 1 ≤ sh ∧ sh ≤ 52 := by dsimp only [sh]; omega
-    have hexp : 971 ≤ exp ∧ exp ≤ 1022 := by dsimp only [exp, sh]; omega
+    have hsh1 : 1 ≤ sh ∧ sh ≤ 52 := ⟨Nat.sub_pos_of_lt hrLt, Nat.sub_le 52 _⟩
+    have hexp : 971 ≤ exp ∧ exp ≤ 1022 :=
+      ⟨Nat.le_sub_of_add_le (Nat.add_le_add_left hsh1.2 971), Nat.sub_le_sub_left hsh1.1 1023⟩
     have hloM : 2 ^ 52 ≤ k * 2 ^ sh := by
       have hmul : 2 ^ Nat.log2 k * 2 ^ sh ≤ k * 2 ^ sh := Nat.mul_le_mul_right _ hlo
-      rw [← Nat.pow_add, show Nat.log2 k + sh = 52 by dsimp only [sh]; omega] at hmul
+      rw [← Nat.pow_add, Nat.add_sub_of_le (Nat.le_of_lt hrLt)] at hmul
       exact hmul
     have hhiM : k * 2 ^ sh < 2 ^ 53 := by
       have hmul : k * 2 ^ sh < 2 ^ (Nat.log2 k + 1) * 2 ^ sh :=
         Nat.mul_lt_mul_of_pos_right hhi (Nat.two_pow_pos sh)
-      rw [← Nat.pow_add, show Nat.log2 k + 1 + sh = 53 by dsimp only [sh]; omega] at hmul
+      rw [← Nat.pow_add, Nat.add_right_comm, Nat.add_sub_of_le (Nat.le_of_lt hrLt)] at hmul
       exact hmul
     have hmantLt : mant < 2 ^ 52 := by
-      dsimp only [mant]
-      have : 2 ^ 53 = 2 ^ 52 + 2 ^ 52 := by decide
-      omega
+      have h53 : 2 ^ 53 = 2 ^ 52 + 2 ^ 52 := by decide
+      exact Nat.sub_lt_left_of_lt_add hloM (h53 ▸ hhiM)
     let w : BitVec 64 := BitVec.ofNat 64 (exp * 2 ^ 52 + mant)
-    have hwVal : exp * 2 ^ 52 + mant < 2 ^ 63 := by
-      have : 2 ^ 63 = 2048 * 2 ^ 52 := by decide
-      omega
+    have hwVal : exp * 2 ^ 52 + mant < 2 ^ 63 :=
+      Nat.lt_of_lt_of_le (Nat.add_lt_add_left hmantLt _)
+        (Nat.le_trans (Nat.add_le_add_right (Nat.mul_le_mul_right _ hexp.2) _) (by decide))
     have hwToNat : w.toNat = exp * 2 ^ 52 + mant := by
-      dsimp only [w]
-      rw [BitVec.toNat_ofNat]
-      have h64 : 2 ^ 63 < 2 ^ 64 := by decide
-      exact Nat.mod_eq_of_lt (by omega)
+      dsimp only [w]; rw [BitVec.toNat_ofNat]
+      exact Nat.mod_eq_of_lt (Nat.lt_trans hwVal (by decide))
     have hsign : f64Sign w = false := by
       rw [Bool.eq_false_iff]; intro ht
-      have hge := (f64Sign_iff_ge w).mp ht
-      omega
+      exact Nat.not_le.mpr hwVal (hwToNat ▸ (f64Sign_iff_ge w).mp ht)
     have hexpW : f64Exp w = exp := by
       unfold f64Exp
       rw [BitVec.toNat_and, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hwToNat]
@@ -141,26 +128,27 @@ private theorem exists_f64_dyadic_52 (k : Nat) (hk : k < 2 ^ 52) :
       rw [hm11, Nat.and_two_pow_sub_one_eq_mod]
       have hdiv : (exp * 2 ^ 52 + mant) / 2 ^ 52 = exp := by
         rw [Nat.mul_comm, Nat.mul_add_div (by decide), Nat.div_eq_of_lt hmantLt, Nat.add_zero]
-      rw [hdiv]
-      exact Nat.mod_eq_of_lt (by omega)
+      rw [hdiv]; exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hexp.2 (by decide))
     have hmantW : f64Mant w = mant := by
       unfold f64Mant
       rw [BitVec.toNat_and, hwToNat]
       have hm52 : (0x000FFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 52 - 1 := rfl
       rw [hm52, Nat.and_two_pow_sub_one_eq_mod, Nat.mul_comm, Nat.mul_add_mod,
         Nat.mod_eq_of_lt hmantLt]
-    refine ⟨w, (f64IsFinite_iff_exp_lt w).mpr (by omega), ?_⟩
+    refine ⟨w, (f64IsFinite_iff_exp_lt w).mpr
+      (Nat.lt_of_le_of_lt (hexpW.symm ▸ hexp.2) (by decide)), ?_⟩
     unfold f64ValRat f64MagRat
     rw [hsign, hexpW, hmantW]
-    have hnz : (exp == 0) = false := by
-      rw [beq_eq_false_iff_ne]; omega
+    have hnz : (exp == 0) = false :=
+      beq_false_of_ne (Nat.ne_of_gt (Nat.lt_of_lt_of_le (by decide) hexp.1))
     simp only [Bool.false_eq_true, ↓reduceIte, hnz]
-    have hnat : 2 ^ 52 + mant = k * 2 ^ sh := by dsimp only [mant]; omega
+    have hnat : 2 ^ 52 + mant = k * 2 ^ sh := Nat.add_sub_of_le hloM
     have haddM : ((2 ^ 52 + mant : Nat) : Rat) = (k : Rat) * pow2Z (sh : Int) := by
       rw [hnat, Rat.natCast_mul, ← pow2Z_ofNat_eq sh]
     rw [haddM, Rat.mul_assoc, ← pow2Z_add]
     have heq : (sh : Int) + ((exp : Int) - 1075) = -52 := by
-      dsimp only [exp, sh]; omega
+      dsimp only [exp]
+      rw [Int.ofNat_sub (Nat.le_trans hsh1.2 (by decide))]; grind
     rw [heq]
 
 private theorem f64_exp_eq_of_range {a : BitVec 64} (ha : f64IsFinite a = true)
@@ -189,7 +177,7 @@ private theorem f64_exp_eq_of_range {a : BitVec 64} (ha : f64IsFinite a = true)
       have h2 := Rat.mul_lt_mul_of_pos_right h1 (pow2Z_pos (-1074))
       rw [← pow2Z_ofNat_eq 52, ← pow2Z_add] at h2
       have h3 : pow2Z (((52 : Nat) : Int) + -1074) < pow2Z 0 := by
-        have hle : pow2Z (((52 : Nat) : Int) + -1074) ≤ pow2Z (-1) := pow2Z_le_of_le (by omega)
+        have hle : pow2Z (((52 : Nat) : Int) + -1074) ≤ pow2Z (-1) := pow2Z_le_of_le (by decide)
         have hneg1 : pow2Z (-1) = (1 : Rat) / 2 := pow2Z_neg_one
         have hz : pow2Z 0 = 1 := pow2Z_zero
         grind
@@ -206,29 +194,32 @@ private theorem f64_exp_eq_of_range {a : BitVec 64} (ha : f64IsFinite a = true)
       have h2 := Rat.mul_le_mul_of_nonneg_right h1
         (Rat.le_of_lt (pow2Z_pos ((f64Exp a : Int) - 1075)))
       rw [← pow2Z_ofNat_eq 52, ← pow2Z_add] at h2
-      have he : ((52 : Nat) : Int) + ((f64Exp a : Int) - 1075) = (f64Exp a : Int) - 1023 := by omega
+      have he : ((52 : Nat) : Int) + ((f64Exp a : Int) - 1075) = (f64Exp a : Int) - 1023 := by grind
       rwa [he] at h2
     have hlt_pow : ((2 ^ 52 + f64Mant a : Nat) : Rat) * pow2Z ((f64Exp a : Int) - 1075) <
         pow2Z ((f64Exp a : Int) - 1022) := by
       have h53 : 2 ^ 53 = 2 ^ 52 + 2 ^ 52 := by decide
       have h1 : ((2 ^ 52 + f64Mant a : Nat) : Rat) < ((2 ^ 53 : Nat) : Rat) := by
-        have : 2 ^ 52 + f64Mant a < 2 ^ 53 := by omega
-        exact_mod_cast this
+        exact_mod_cast h53.symm ▸ Nat.add_lt_add_left hmanLt (2 ^ 52)
       have h2 := Rat.mul_lt_mul_of_pos_right h1 (pow2Z_pos ((f64Exp a : Int) - 1075))
       rw [← pow2Z_ofNat_eq 53, ← pow2Z_add] at h2
-      have he : ((53 : Nat) : Int) + ((f64Exp a : Int) - 1075) = (f64Exp a : Int) - 1022 := by omega
+      have he : ((53 : Nat) : Int) + ((f64Exp a : Int) - 1075) = (f64Exp a : Int) - 1022 := by grind
       rwa [he] at h2
     by_cases hlt1023 : f64Exp a < 1023
     · exfalso
-      have hle : pow2Z ((f64Exp a : Int) - 1022) ≤ pow2Z 0 := pow2Z_le_of_le (by omega)
+      have hle : pow2Z ((f64Exp a : Int) - 1022) ≤ pow2Z 0 :=
+        pow2Z_le_of_le (by have : (f64Exp a : Int) < 1023 := Int.ofNat_lt.mpr hlt1023; grind)
       rw [pow2Z_zero] at hle; grind
     · by_cases hgt1024 : 1024 < f64Exp a
       · exfalso
         have hp2 : pow2Z ((2 : Nat) : Int) = 4 := by rw [pow2Z_ofNat_eq 2]; grind
         have hle : pow2Z ((2 : Nat) : Int) ≤ pow2Z ((f64Exp a : Int) - 1023) :=
-          pow2Z_le_of_le (by omega)
+          pow2Z_le_of_le (by
+            have : (1024 : Int) < (f64Exp a : Int) := Int.ofNat_lt.mpr hgt1024; grind)
         rw [hp2] at hle; grind
-      · omega
+      · rcases Nat.eq_or_lt_of_le (Nat.le_of_not_lt hlt1023) with h | h
+        · exact Or.inl h.symm
+        · exact Or.inr (Nat.le_antisymm (Nat.le_of_not_lt hgt1024) h)
 
 /-- **Exact Binary64 Integer-Part Subtraction on `[1, 4)` (`<= std3`):**
 For finite `a` with `m ≤ f64ValRat a < m + 1` (`m ∈ {1, 2, 3}`) and exact float constant `mBits`
@@ -288,13 +279,13 @@ public theorem f64Sub_int_exact_123 {a mBits : BitVec 64} {m : Nat}
         rw [hm51, Rat.natCast_mul]; grind
       have hval' : f64ValRat a = 2 + ((2 * f64Mant a : Nat) : Rat) * pow2Z (-52) := by
         unfold f64ValRat f64MagRat; rw [hsign, he1024]; simpa [hnz] using hval
+      have h52 : 2 ^ 52 = 2 * 2 ^ 51 := by decide
       by_cases hhalf : f64Mant a < 2 ^ 51
-      · have hlt1 : ((2 * f64Mant a : Nat) : Rat) * pow2Z (-52) < 1 := by
+      · have h2mLt : 2 * f64Mant a < 2 ^ 52 :=
+          h52.symm ▸ Nat.mul_lt_mul_of_pos_left hhalf (by decide)
+        have hlt1 : ((2 * f64Mant a : Nat) : Rat) * pow2Z (-52) < 1 := by
           have h1 : ((2 * f64Mant a : Nat) : Rat) < ((2 ^ 52 : Nat) : Rat) := by
-            have : 2 * f64Mant a < 2 ^ 52 := by
-              have : 2 ^ 52 = 2 * 2 ^ 51 := by decide
-              omega
-            exact_mod_cast this
+            exact_mod_cast h2mLt
           have h2 := Rat.mul_lt_mul_of_pos_right h1 (pow2Z_pos (-52))
           rw [← pow2Z_ofNat_eq 52, ← pow2Z_add] at h2
           have : ((52 : Nat) : Int) + -52 = 0 := by decide
@@ -304,33 +295,26 @@ public theorem f64Sub_int_exact_123 {a mBits : BitVec 64} {m : Nat}
             Rat.mul_nonneg (by exact_mod_cast Nat.zero_le _) (Rat.le_of_lt (pow2Z_pos (-52)))
           rcases hmRange with rfl | rfl | rfl <;> grind
         subst hm2
-        refine ⟨2 * f64Mant a, ?_, ?_⟩
-        · have h52 : 2 ^ 52 = 2 * 2 ^ 51 := by decide
-          omega
-        · rw [hval]; grind
-      · have hge1 : 1 ≤ ((2 * f64Mant a : Nat) : Rat) * pow2Z (-52) := by
+        exact ⟨2 * f64Mant a, h2mLt, by rw [hval]; grind⟩
+      · have h2mGe : 2 ^ 52 ≤ 2 * f64Mant a :=
+          h52.symm ▸ Nat.mul_le_mul_left 2 (Nat.le_of_not_lt hhalf)
+        have hge1 : 1 ≤ ((2 * f64Mant a : Nat) : Rat) * pow2Z (-52) := by
           have h1 : ((2 ^ 52 : Nat) : Rat) ≤ ((2 * f64Mant a : Nat) : Rat) := by
-            have : 2 ^ 52 ≤ 2 * f64Mant a := by
-              have : 2 ^ 52 = 2 * 2 ^ 51 := by decide
-              omega
-            exact_mod_cast this
+            exact_mod_cast h2mGe
           have h2 := Rat.mul_le_mul_of_nonneg_right h1 (Rat.le_of_lt (pow2Z_pos (-52)))
           rw [← pow2Z_ofNat_eq 52, ← pow2Z_add] at h2
           have : ((52 : Nat) : Int) + -52 = 0 := by decide
           rw [this, pow2Z_zero] at h2; exact h2
         have hm3 : m = 3 := by rcases hmRange with rfl | rfl | rfl <;> grind
         subst hm3
-        have hklt : 2 * f64Mant a - 2 ^ 52 < 2 ^ 52 := by
-          have : 2 ^ 52 = 2 * 2 ^ 51 := by decide
-          omega
+        have hklt : 2 * f64Mant a - 2 ^ 52 < 2 ^ 52 :=
+          Nat.sub_lt_left_of_lt_add h2mGe
+            (by rw [← Nat.two_mul]; exact Nat.mul_lt_mul_of_pos_left hmanLt (by decide))
         refine ⟨2 * f64Mant a - 2 ^ 52, hklt, ?_⟩
         rw [hval]
         have hsub : ((2 * f64Mant a - 2 ^ 52 : Nat) : Rat) =
             ((2 * f64Mant a : Nat) : Rat) - ((2 ^ 52 : Nat) : Rat) := by
-          have hle : 2 ^ 52 ≤ 2 * f64Mant a := by
-            have : 2 ^ 52 = 2 * 2 ^ 51 := by decide
-            omega
-          have hadd : (2 * f64Mant a - 2 ^ 52) + 2 ^ 52 = 2 * f64Mant a := Nat.sub_add_cancel hle
+          have hadd : (2 * f64Mant a - 2 ^ 52) + 2 ^ 52 = 2 * f64Mant a := Nat.sub_add_cancel h2mGe
           have hcast := congrArg (fun x : Nat => (x : Rat)) hadd
           rw [Rat.natCast_add] at hcast; grind
         have h52pow : ((2 ^ 52 : Nat) : Rat) * pow2Z (-52) = 1 := by
@@ -425,24 +409,11 @@ public theorem finSum_eq_foldl_range {n : Nat} (f : Fin n → Rat) (g : Nat → 
     | succ k ih =>
       intro hk init
       have htk : (List.finRange n).take (k + 1) =
-          (List.finRange n).take k ++ [⟨k, by omega⟩] := by
-        refine List.ext_getElem ?_ ?_
-        · simp only [List.length_take, List.length_finRange, List.length_append,
-            List.length_singleton]; omega
-        · intro idx hi1 hi2
-          by_cases hlt : idx < k
-          · rw [List.getElem_take, List.getElem_append_left (by simp; omega),
-              List.getElem_take]
-          · have heq : idx = k := by
-              simp only [List.length_take, List.length_finRange] at hi1; omega
-            subst heq
-            rw [List.getElem_take, List.getElem_finRange,
-              List.getElem_append_right (by simp; omega)]
-            simp only [List.length_take, List.length_finRange, Nat.min_eq_left (by omega : idx ≤ n),
-              Nat.sub_self, List.getElem_singleton]
-            rfl
-      rw [htk, List.foldl_append, List.range_succ, List.foldl_append, ih (by omega)]
-      simp only [List.foldl_cons, List.foldl_nil, h ⟨k, by omega⟩]
+          (List.finRange n).take k ++ [⟨k, hk⟩] := by
+        rw [List.take_add_one, List.getElem?_eq_getElem (by rw [List.length_finRange]; exact hk)]
+        simp [List.getElem_finRange]
+      rw [htk, List.foldl_append, List.range_succ, List.foldl_append, ih (Nat.le_of_lt hk)]
+      simp only [List.foldl_cons, List.foldl_nil, h ⟨k, hk⟩]
   have hfull := hgen n (Nat.le_refl n) 0
   rw [List.take_of_length_le (by simp)] at hfull
   exact hfull
@@ -505,15 +476,19 @@ public theorem decodeProbWords_of_varpro_copy {pws outPws : List (BitVec 64)}
       decodeProbWords pws = some P ∧
       decodeProbWords outPws = some Psh ∧
       (∀ (i : Fin P.n) (j : Fin P.p),
-        Psh.X ⟨i.val, by omega⟩ ⟨j.val, by have := hsame.hp; omega⟩ = P.X i j) ∧
+        Psh.X ⟨i.val, hN.symm ▸ i.isLt⟩ ⟨j.val, hsame.hp.symm ▸ j.isLt⟩ = P.X i j) ∧
       (∀ i : Fin n,
-        P.y ⟨i.val, by omega⟩ = f64ValRat (pws.getD (8 + n * p + i.val) 0#64) ∧
-        Psh.y ⟨i.val, by omega⟩ = f64ValRat (outPws.getD (8 + n * p + i.val) 0#64)) := by
+        P.y ⟨i.val, hPn.symm ▸ i.isLt⟩ = f64ValRat (pws.getD (8 + n * p + i.val) 0#64) ∧
+        Psh.y ⟨i.val, (hN.trans hPn).symm ▸ i.isLt⟩ =
+          f64ValRat (outPws.getD (8 + n * p + i.val) 0#64)) := by
   have hsz := bwenProbBytesSize_eq_of_valid hn.1 hn.2 hp.1 hp.2 hng
-  have hszNe : bwenProbBytesSize n p ng ≠ 0 := by
-    rw [hsz]; unfold bwenWireHdrBytes; split <;> omega
-  have hpLen8 : 8 ≤ pws.length := by
-    rw [hsz] at hlen; unfold bwenWireHdrBytes at hlen; split at hlen <;> omega
+  have hsz64 : 64 ≤ bwenProbBytesSize n p ng := by
+    rw [hsz]; unfold bwenWireHdrBytes; split
+    · exact le_addR (le_addR (le_addR (le_addR (le_addR (le_addR (Nat.le_refl 64))))))
+    · exact le_addR (le_addR (le_addR (Nat.le_refl 64)))
+  have hszNe : bwenProbBytesSize n p ng ≠ 0 := Nat.ne_of_gt (Nat.lt_of_lt_of_le (by decide) hsz64)
+  have hpLen8 : 8 ≤ pws.length :=
+    Nat.le_of_mul_le_mul_right (hlen.symm ▸ hsz64) (by decide : 0 < 8)
   have hgetHdr : ∀ k : Nat, k < 8 → outPws.getD k 0#64 = pws.getD k 0#64 := fun k hk => by
     have h1 := congrArg (fun l => l.getD k 0#64) hhdrCopy
     simpa only [List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hk] using h1
@@ -521,17 +496,15 @@ public theorem decodeProbWords_of_varpro_copy {pws outPws : List (BitVec 64)}
       outPws.getD k 0#64 = pws.getD k 0#64 := fun k hk => by
     have h1 := congrArg (fun l => l.getD (k - (8 + n * p + n)) 0#64) htailCopy
     simp only [List.getD_eq_getElem?_getD, List.getElem?_drop] at h1
-    have hadd : 8 + n * p + n + (k - (8 + n * p + n)) = k := by omega
-    rwa [hadd] at h1
+    rwa [Nat.add_sub_of_le hk] at h1
+  have hflatLt : ∀ (i : Fin n) (j : Fin p), j.val * n + i.val < n * p := fun i j => by
+    have h1 : j.val * n + n ≤ p * n := by
+      have := Nat.mul_le_mul_right n j.isLt; rwa [Nat.succ_mul] at this
+    rw [Nat.mul_comm p n] at h1
+    exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left i.isLt _) h1
   have hxOut : ∀ (i : Fin n) (j : Fin p),
       f64IsFinite (outPws.getD (8 + j.val * n + i.val) 0#64) = true := fun i j => by
-    have hlt : j.val * n + i.val < n * p := by
-      have h1 : j.val * n + n ≤ p * n := by
-        have := Nat.mul_le_mul_right n (show j.val + 1 ≤ p by omega)
-        rwa [Nat.add_mul, Nat.one_mul] at this
-      rw [Nat.mul_comm p n] at h1; omega
-    have hidx : 8 + j.val * n + i.val = 8 + (j.val * n + i.val) := by omega
-    rw [hidx, hxCopy _ hlt, ← hidx]; exact hxIn i j
+    rw [Nat.add_assoc, hxCopy _ (hflatLt i j), ← Nat.add_assoc]; exact hxIn i j
   have hmkP : ∀ (ws : List (BitVec 64)),
       ws.length = pws.length →
       (∀ k < 8, ws.getD k 0#64 = pws.getD k 0#64) →
@@ -541,16 +514,20 @@ public theorem decodeProbWords_of_varpro_copy {pws outPws : List (BitVec 64)}
       ∃ (Q : UnifiedProb) (hQn : Q.n = n) (hQp : Q.p = p) (hQng : Q.ng = ng),
         decodeProbWords ws = some Q ∧
         (∀ (i : Fin n) (j : Fin p),
-          Q.X ⟨i.val, by omega⟩ ⟨j.val, by omega⟩ =
+          Q.X ⟨i.val, hQn.symm ▸ i.isLt⟩ ⟨j.val, hQp.symm ▸ j.isLt⟩ =
             f64ValRat (ws.getD (8 + j.val * n + i.val) 0#64)) ∧
-        (∀ i : Fin n, Q.y ⟨i.val, by omega⟩ = f64ValRat (ws.getD (8 + n * p + i.val) 0#64)) ∧
+        (∀ i : Fin n,
+          Q.y ⟨i.val, hQn.symm ▸ i.isLt⟩ = f64ValRat (ws.getD (8 + n * p + i.val) 0#64)) ∧
         (∀ j : Fin p,
-          Q.lamPos ⟨j.val, by omega⟩ = f64ValRat (pws.getD (8 + n * p + n + j.val) 0#64) ∧
-          Q.lamNeg ⟨j.val, by omega⟩ = f64ValRat (pws.getD (8 + n * p + n + p + j.val) 0#64) ∧
-          Q.rho ⟨j.val, by omega⟩ = f64ValRat (pws.getD (8 + n * p + n + p + p + j.val) 0#64) ∧
-          Q.lo ⟨j.val, by omega⟩ =
+          Q.lamPos ⟨j.val, hQp.symm ▸ j.isLt⟩ =
+            f64ValRat (pws.getD (8 + n * p + n + j.val) 0#64) ∧
+          Q.lamNeg ⟨j.val, hQp.symm ▸ j.isLt⟩ =
+            f64ValRat (pws.getD (8 + n * p + n + p + j.val) 0#64) ∧
+          Q.rho ⟨j.val, hQp.symm ▸ j.isLt⟩ =
+            f64ValRat (pws.getD (8 + n * p + n + p + p + j.val) 0#64) ∧
+          Q.lo ⟨j.val, hQp.symm ▸ j.isLt⟩ =
             (decodeLoBound (pws.getD (8 + n * p + n + p + p + p + j.val) 0#64)).getD none ∧
-          Q.hi ⟨j.val, by omega⟩ =
+          Q.hi ⟨j.val, hQp.symm ▸ j.isLt⟩ =
             (decodeHiBound (pws.getD (8 + n * p + n + p + p + p + p + j.val) 0#64)).getD none) ∧
         (∀ k : Fin ((if ng == 0 then 1 else ng) + 1),
           Q.gPtr ⟨k.val, by rw [hQng]; exact k.isLt⟩ =
@@ -577,8 +554,8 @@ public theorem decodeProbWords_of_varpro_copy {pws outPws : List (BitVec 64)}
         ws.length * 8 =
           bwenProbBytesSize (ws.getD 2 0#64).toNat (ws.getD 3 0#64).toNat
             (ws.getD 4 0#64).toNat := by
-      rw [hwh 0 (by omega), hwh 1 (by omega), hwh 2 (by omega), hwh 3 (by omega),
-        hwh 4 (by omega), hwh 5 (by omega), hwh 7 (by omega), hnW, hpW, hngW, hwl]
+      rw [hwh 0 (by decide), hwh 1 (by decide), hwh 2 (by decide), hwh 3 (by decide),
+        hwh 4 (by decide), hwh 5 (by decide), hwh 7 (by decide), hnW, hpW, hngW, hwl]
       exact ⟨hmag, hver, hfl, hn.1, hn.2, hp.1, hp.2, hng, hszNe, htot, hlen⟩
     have hxOk : ((List.finRange n).all fun i =>
         (List.finRange p).all fun j =>
@@ -588,19 +565,21 @@ public theorem decodeProbWords_of_varpro_copy {pws outPws : List (BitVec 64)}
       List.all_eq_true.mpr fun i _ => hwy i
     have hnnEq : ∀ off, 8 + n * p + n ≤ off →
         probNonnegVecOk ws p off = probNonnegVecOk pws p off := fun off ho => by
-      unfold probNonnegVecOk; congr 1; funext j; rw [hwt (off + j.val) (by omega)]
+      unfold probNonnegVecOk; congr 1; funext j; rw [hwt (off + j.val) (le_addR ho)]
+    have h5p : 8 + n * p + n ≤ 8 + n * p + n + p + p + p + p + p :=
+      le_addR (le_addR (le_addR (le_addR (le_addR (Nat.le_refl _)))))
     have hboxEq : probBoxOk ws p (8 + n * p + n + p + p + p) (8 + n * p + n + p + p + p + p) =
         probBoxOk pws p (8 + n * p + n + p + p + p) (8 + n * p + n + p + p + p + p) := by
       unfold probBoxOk; congr 1; funext j
-      rw [hwt (8 + n * p + n + p + p + p + j.val) (by omega),
-        hwt (8 + n * p + n + p + p + p + p + j.val) (by omega)]
+      rw [hwt _ (le_addR (le_addR (le_addR (le_addR (Nat.le_refl _))))),
+        hwt _ (le_addR (le_addR (le_addR (le_addR (le_addR (Nat.le_refl _))))))]
     have hgpEq : probGPtrFn ws p ng (8 + n * p + n + p + p + p + p + p) =
         probGPtrFn pws p ng (8 + n * p + n + p + p + p + p + p) := by
       funext k; unfold probGPtrFn
       by_cases h0 : (ng == 0) = true
       · simp only [h0, ↓reduceIte]
       · simp only [h0, Bool.false_eq_true, ↓reduceIte]
-        unfold getU32Word; rw [hwt _ (by omega)]
+        unfold getU32Word; rw [hwt _ (le_addR h5p)]
     have hgkEq : probGKindOpt ws ng
           (8 + n * p + n + p + p + p + p + p + bwenAlign8 ((ng + 1) * 4) / 8) =
         probGKindOpt pws ng
@@ -609,7 +588,7 @@ public theorem decodeProbWords_of_varpro_copy {pws outPws : List (BitVec 64)}
       by_cases h0 : (ng == 0) = true
       · simp only [h0, ↓reduceIte]
       · simp only [h0, Bool.false_eq_true, ↓reduceIte]
-        unfold getU32Word; rw [hwt _ (by omega)]
+        unfold getU32Word; rw [hwt _ (le_addR (le_addR h5p))]
     have hgwEq : probGWFn ws ng
           (8 + n * p + n + p + p + p + p + p + bwenAlign8 ((ng + 1) * 4) / 8 +
             bwenAlign8 (ng * 4) / 8) =
@@ -619,7 +598,7 @@ public theorem decodeProbWords_of_varpro_copy {pws outPws : List (BitVec 64)}
       funext g; unfold probGWFn
       by_cases h0 : (ng == 0) = true
       · simp only [h0, ↓reduceIte]
-      · simp only [h0, Bool.false_eq_true, ↓reduceIte]; rw [hwt _ (by omega)]
+      · simp only [h0, Bool.false_eq_true, ↓reduceIte]; rw [hwt _ (le_addR (le_addR (le_addR h5p)))]
     have hgrpEq : probGrpOk ws p ng
           (8 + n * p + n + p + p + p + p + p)
           (8 + n * p + n + p + p + p + p + p + bwenAlign8 ((ng + 1) * 4) / 8)
@@ -648,14 +627,15 @@ public theorem decodeProbWords_of_varpro_copy {pws outPws : List (BitVec 64)}
               f64IsFinite w && decide (0 ≤ f64ValRat w))) := by
         funext g; by_cases h0 : (ng == 0) = true
         · simp only [h0, ↓reduceIte]
-        · simp only [h0, Bool.false_eq_true, ↓reduceIte]; rw [hwt _ (by omega)]
+        · simp only [h0, Bool.false_eq_true, ↓reduceIte]
+          rw [hwt _ (le_addR (le_addR (le_addR h5p)))]
       rw [hall]; exact htailGrp
     have hlpW : probNonnegVecOk ws p (8 + n * p + n) = true := by
-      rw [hnnEq _ (by omega)]; exact htailLp
+      rw [hnnEq _ (Nat.le_refl _)]; exact htailLp
     have hlnW : probNonnegVecOk ws p (8 + n * p + n + p) = true := by
-      rw [hnnEq _ (by omega)]; exact htailLn
+      rw [hnnEq _ (Nat.le_add_right _ _)]; exact htailLn
     have hrhoW : probNonnegVecOk ws p (8 + n * p + n + p + p) = true := by
-      rw [hnnEq _ (by omega)]; exact htailRho
+      rw [hnnEq _ (le_addR (Nat.le_add_right _ _))]; exact htailRho
     have hboxW : probBoxOk ws p (8 + n * p + n + p + p + p)
         (8 + n * p + n + p + p + p + p) = true := by
       rw [hboxEq]; exact htailBox
@@ -666,10 +646,10 @@ public theorem decodeProbWords_of_varpro_copy {pws outPws : List (BitVec 64)}
             (List.finRange p).all fun j =>
               f64IsFinite (ws.getD (8 + j.val * n + i.val) 0#64)) := by
       unfold decodeProbWords
-      rw [ite_eq_right (by omega : ¬(ws.length < 8)), dite_eq_left hhdr]
-      have hn' : (ws.getD 2 0#64).toNat = n := by rw [hwh 2 (by omega), hnW]
-      have hp' : (ws.getD 3 0#64).toNat = p := by rw [hwh 3 (by omega), hpW]
-      have hng' : (ws.getD 4 0#64).toNat = ng := by rw [hwh 4 (by omega), hngW]
+      rw [ite_eq_right (Nat.not_lt.mpr (hwl.symm ▸ hpLen8)), dite_eq_left hhdr]
+      have hn' : (ws.getD 2 0#64).toNat = n := by rw [hwh 2 (by decide), hnW]
+      have hp' : (ws.getD 3 0#64).toNat = p := by rw [hwh 3 (by decide), hpW]
+      have hng' : (ws.getD 4 0#64).toNat = ng := by rw [hwh 4 (by decide), hngW]
       exact buildUnifiedProbFromValidated_castV ws hn' hp' hng' hn hp hng _ _ _
     have hbuild : buildUnifiedProbFromValidated ws n p ng (8 + n * p) hn hp hng
         (fun i j => f64ValRat (ws.getD (8 + j.val * n + i.val) 0#64))
@@ -704,8 +684,11 @@ public theorem decodeProbWords_of_varpro_copy {pws outPws : List (BitVec 64)}
       exact dite_eq_left ⟨hxOk, hyOk, hlpW, hlnW, hrhoW, hboxW, hgrpEq⟩
     refine ⟨_, rfl, rfl, rfl, hdec.trans hbuild, fun _ _ => rfl, fun _ => rfl, ?_, ?_, ?_⟩
     · intro j; dsimp only
-      exact ⟨by rw [hwt _ (by omega)], by rw [hwt _ (by omega)], by rw [hwt _ (by omega)],
-        by rw [hwt _ (by omega)], by rw [hwt _ (by omega)]⟩
+      exact ⟨by rw [hwt _ (Nat.le_add_right _ _)],
+        by rw [hwt _ (le_addR (Nat.le_add_right _ _))],
+        by rw [hwt _ (le_addR (le_addR (Nat.le_add_right _ _)))],
+        by rw [hwt _ (le_addR (le_addR (le_addR (Nat.le_add_right _ _))))],
+        by rw [hwt _ (le_addR (le_addR (le_addR (le_addR (Nat.le_add_right _ _)))))]⟩
     · intro k; dsimp only; exact congrFun hgpEq k
     · intro g; dsimp only; exact ⟨congrArg (·.getD .bwen) (congrFun hgkEq g), congrFun hgwEq g⟩
   obtain ⟨P, hPn, hPp, hPng, hdecP, hPX, hPy, hPreg, hPgp, hPgk⟩ :=
@@ -714,13 +697,17 @@ public theorem decodeProbWords_of_varpro_copy {pws outPws : List (BitVec 64)}
     hmkP outPws houtLen hgetHdr hgetTail hxOut hyOut
   have hsame : SameRegAndBox P Psh := by
     refine ⟨hPshp.trans hPp.symm, hPshng.trans hPng.symm, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · intro j; exact (hPshreg ⟨j.val, by omega⟩).1.trans (hPreg ⟨j.val, by omega⟩).1.symm
-    · intro j; exact (hPshreg ⟨j.val, by omega⟩).2.1.trans (hPreg ⟨j.val, by omega⟩).2.1.symm
-    · intro j; exact (hPshreg ⟨j.val, by omega⟩).2.2.1.trans (hPreg ⟨j.val, by omega⟩).2.2.1.symm
+    · intro j; exact (hPshreg ⟨j.val, hPp ▸ j.isLt⟩).1.trans (hPreg ⟨j.val, hPp ▸ j.isLt⟩).1.symm
     · intro j
-      exact (hPshreg ⟨j.val, by omega⟩).2.2.2.1.trans (hPreg ⟨j.val, by omega⟩).2.2.2.1.symm
+      exact (hPshreg ⟨j.val, hPp ▸ j.isLt⟩).2.1.trans (hPreg ⟨j.val, hPp ▸ j.isLt⟩).2.1.symm
     · intro j
-      exact (hPshreg ⟨j.val, by omega⟩).2.2.2.2.trans (hPreg ⟨j.val, by omega⟩).2.2.2.2.symm
+      exact (hPshreg ⟨j.val, hPp ▸ j.isLt⟩).2.2.1.trans (hPreg ⟨j.val, hPp ▸ j.isLt⟩).2.2.1.symm
+    · intro j
+      exact (hPshreg ⟨j.val, hPp ▸ j.isLt⟩).2.2.2.1.trans
+        (hPreg ⟨j.val, hPp ▸ j.isLt⟩).2.2.2.1.symm
+    · intro j
+      exact (hPshreg ⟨j.val, hPp ▸ j.isLt⟩).2.2.2.2.trans
+        (hPreg ⟨j.val, hPp ▸ j.isLt⟩).2.2.2.2.symm
     · intro k
       have hk : k.val < (if ng == 0 then 1 else ng) + 1 := by
         dsimp only [UnifiedProb.effNg] at k; rw [← hPng]; exact k.isLt
@@ -734,19 +721,13 @@ public theorem decodeProbWords_of_varpro_copy {pws outPws : List (BitVec 64)}
         dsimp only [UnifiedProb.effNg] at g; rw [← hPng]; exact g.isLt
       exact (hPshgk ⟨g.val, hg⟩).2.trans (hPgk ⟨g.val, hg⟩).2.symm
   have hXeq : ∀ (i : Fin P.n) (j : Fin P.p),
-      Psh.X ⟨i.val, by have := hPshn.trans hPn.symm; omega⟩
-        ⟨j.val, by have := hsame.hp; omega⟩ = P.X i j := fun i j => by
-    have hi : i.val < n := by omega
-    have hj : j.val < p := by omega
-    have hlt : j.val * n + i.val < n * p := by
-      have h1 : j.val * n + n ≤ p * n := by
-        have := Nat.mul_le_mul_right n (show j.val + 1 ≤ p by omega)
-        rwa [Nat.add_mul, Nat.one_mul] at this
-      rw [Nat.mul_comm p n] at h1; omega
+      Psh.X ⟨i.val, (hPshn.trans hPn.symm).symm ▸ i.isLt⟩
+        ⟨j.val, hsame.hp.symm ▸ j.isLt⟩ = P.X i j := fun i j => by
+    have hi : i.val < n := hPn ▸ i.isLt
+    have hj : j.val < p := hPp ▸ j.isLt
     have h1 := hPshX ⟨i.val, hi⟩ ⟨j.val, hj⟩
     have h2 := hPX ⟨i.val, hi⟩ ⟨j.val, hj⟩
-    have hidx : 8 + j.val * n + i.val = 8 + (j.val * n + i.val) := by omega
-    rw [hidx, hxCopy _ hlt, ← hidx] at h1
+    rw [Nat.add_assoc, hxCopy _ (hflatLt ⟨i.val, hi⟩ ⟨j.val, hj⟩), ← Nat.add_assoc] at h1
     exact h1.trans h2.symm
   exact ⟨P, Psh, hPn, hPp, hPng, hPshn.trans hPn.symm, hsame, hdecP, hdecPsh, hXeq,
     fun i => ⟨hPy i, hPshY i⟩⟩

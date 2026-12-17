@@ -24,8 +24,8 @@ and linking onto `rtC0CoreMod`:
   with live-across-call tagged scalar `v` and runtime `lcnf_nat_slow` / `lcnf_dec_ref_cold`.
 * `MutRecDemo.forestSum`: sums a `Forest` (`nil ↦ 0`, `cons hd tl ↦ roseSum hd + forestSum tl`),
   calling both `roseSum` and `forestSum` with live-across-call `tl` and `roseSum hd`.
-* Exact dual-arch stack budget parameters (`maxFrame = 48`, `minEntry = 272`, depth `D = 16`,
-  `exportBound = 272 + 16 * 48 = 1040 ≤ 2048`), exact on both `x64Target` and `armTarget`.
+* Exact dual-arch stack budget parameters (`maxFrame = 48`, `minEntry = 376`, depth `D = 16`,
+  `exportBound = 376 + 16 * 48 = 1144 ≤ 2048`), exact on both `x64Target` and `armTarget`.
 -/
 
 set_option autoImplicit false
@@ -108,7 +108,7 @@ x86-64 and AArch64 (`forestSum` is tight at `48`). -/
 /-- Certified maximum mutual call-depth (`D = 16`). -/
 @[expose] def mutRecDemoDepthBudget : Nat := 16
 
-/-- Exported stack bound at depth `D = 16`: `272 + 16 * 48 = 1040 ≤ 2048`. -/
+/-- Exported stack bound at depth `D = 16`: `376 + 16 * 48 = 1144 ≤ 2048`. -/
 @[expose] def mutRecDemoExportBound : Nat :=
   mutRecDemoMinEntry + mutRecDemoDepthBudget * mutRecDemoMaxFrame
 

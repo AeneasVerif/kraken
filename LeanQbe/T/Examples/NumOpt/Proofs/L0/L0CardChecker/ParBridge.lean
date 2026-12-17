@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.Specs
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0ParallelBnb
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.MathHelpers
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
+import Init.Data.Rat.Lemmas
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!

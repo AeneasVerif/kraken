@@ -8,7 +8,7 @@ public import LeanQbe.T.IL
 public import LeanQbe.T.Flat
 public import LeanQbe.T.Frontend.C0.ToFlat
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
-import Std.Data.HashMap
+import Std.Data.HashMap.Basic
 
 /-!
 # C++0 Surface Inline Attributes → `FnInlineAttr` & `InlineHint` (`Cpp.InlineAttr`)

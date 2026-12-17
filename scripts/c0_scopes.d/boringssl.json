@@ -86,6 +86,9 @@
     ],
     "Ssl/Tls13PskMtls": [
       "LeanQbe/T/Examples/BoringSsl/Src/Ssl/Tls13PskMtls.lean"
+    ],
+    "Ssl/Tls13M7Adapters": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Ssl/Tls13M7Adapters.lean"
     ]
   },
   "legacy_globs": [],
@@ -121,7 +124,8 @@
     "Ssl/TlsRecordM7b",
     "Ssl/BioSsl",
     "Ssl/SslLib",
-    "Ssl/Tls13PskMtls"
+    "Ssl/Tls13PskMtls",
+    "Ssl/Tls13M7Adapters"
   ],
   "gf_public_section": [],
   "gf_spec_fn_universe": [],
