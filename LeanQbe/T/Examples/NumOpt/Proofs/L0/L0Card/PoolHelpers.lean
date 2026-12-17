@@ -43,25 +43,15 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (bool_eq_of_bv32_toNat_eq
+  bv8_zext32_eq_iff fcmpLeaf_eq_zero_iff list_set_getD_eq row_take_getD row_take_len)
 
 /-! ## 1. Pure Row-Slice & `f64` Comparison Helpers -/
 
-private theorem bv8_zext32_eq_iff (b : BitVec 8) (k : Nat) (hk : k < 256) :
-    b.zeroExtend 32 = BitVec.ofNat 32 k ↔ b = BitVec.ofNat 8 k := by
-  constructor <;> intro h <;> bv_omega
-
-private theorem bool_eq_of_bv32_toNat_eq (b1 b2 : Bool) :
-    BitVec.ofNat 32 b1.toNat = BitVec.ofNat 32 b2.toNat ↔ b1 = b2 := by
-  cases b1 <;> cases b2 <;> decide
-
-private theorem fcmpLeaf_eq_zero_iff {a : BitVec 64} (ha : f64IsFinite a = true) :
-    fcmpLeaf .eq .d a 0#64 = true ↔ f64ValRat a = 0 := by
-  rw [fcmpLeaf_eq_rat_eq ha f64IsFinite_zero, f64ValRat_zero]
-
-private theorem array64_row_split_eq {base : BitVec 64} {ws : List (BitVec 64)}
+public theorem array64_row_split_eq {base : BitVec 64} {ws : List (BitVec 64)}
     {M p : Nat} {aBV pBV : BitVec 64}
     (hlen : ws.length = M * p) (ha : aBV.toNat < M) (hpEq : pBV.toNat = p)
-    (hM : M ≤ l0CardMaxM) (hp : p ≤ l0CardMaxP) :
+    (hM : M ≤ 64) (hp : p ≤ 16384) :
     array64 base ws =
       (array64 (base + aBV * pBV * 8#64) ((ws.drop (aBV.toNat * p)).take p) ⋆
         (array64 base (ws.take (aBV.toNat * p)) ⋆
@@ -74,7 +64,6 @@ private theorem array64_row_split_eq {base : BitVec 64} {ws : List (BitVec 64)}
     exact Nat.mul_le_mul_right p ha
   have haddr : base + BitVec.ofNat 64 (8 * (aBV.toNat * p)) = base + aBV * pBV * 8#64 := by
     congr 1; apply BitVec.eq_of_toNat_eq
-    unfold l0CardMaxM at hM; unfold l0CardMaxP at hp
     have hlt : aBV.toNat * p < 2 ^ 22 := by
       have := Nat.mul_le_mul (by omega : aBV.toNat ≤ 64) hp; omega
     simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hpEq]
@@ -84,7 +73,6 @@ private theorem array64_row_split_eq {base : BitVec 64} {ws : List (BitVec 64)}
       base + BitVec.ofNat 64 (8 * (aBV.toNat * p)) + BitVec.ofNat 64 (8 * p) =
         base + BitVec.ofNat 64 (8 * (aBV.toNat * p + p)) := by
     rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    unfold l0CardMaxM at hM; unfold l0CardMaxP at hp
     have hlt : aBV.toNat * p < 2 ^ 22 := by
       have := Nat.mul_le_mul (by omega : aBV.toNat ≤ 64) hp; omega
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
@@ -97,10 +85,10 @@ private theorem array64_row_split_eq {base : BitVec 64} {ws : List (BitVec 64)}
     List.drop_drop, haddr2, haddr]
   ac_rfl
 
-private theorem array64_adj_rows_split_eq {base : BitVec 64} {ws : List (BitVec 64)}
+public theorem array64_adj_rows_split_eq {base : BitVec 64} {ws : List (BitVec 64)}
     {M p : Nat} {posBV pBV : BitVec 64}
     (hlen : ws.length = M * p) (hpos0 : 0 < posBV.toNat) (hposM : posBV.toNat < M)
-    (hpEq : pBV.toNat = p) (hM : M ≤ l0CardMaxM) (hp : p ≤ l0CardMaxP) :
+    (hpEq : pBV.toNat = p) (hM : M ≤ 64) (hp : p ≤ 16384) :
     array64 base ws =
       (array64 (base + (posBV - 1#64) * pBV * 8#64)
           ((ws.drop ((posBV.toNat - 1) * p)).take p) ⋆
@@ -122,7 +110,6 @@ private theorem array64_adj_rows_split_eq {base : BitVec 64} {ws : List (BitVec 
       base + BitVec.ofNat 64 (8 * ((posBV.toNat - 1) * p)) =
         base + (posBV - 1#64) * pBV * 8#64 := by
     congr 1; apply BitVec.eq_of_toNat_eq
-    unfold l0CardMaxM at hM; unfold l0CardMaxP at hp
     have hlt : (posBV.toNat - 1) * p < 2 ^ 22 := by
       have := Nat.mul_le_mul (by omega : posBV.toNat - 1 ≤ 64) hp; omega
     simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hpEq, hpm1]
@@ -132,7 +119,6 @@ private theorem array64_adj_rows_split_eq {base : BitVec 64} {ws : List (BitVec 
       base + BitVec.ofNat 64 (8 * ((posBV.toNat - 1) * p)) + BitVec.ofNat 64 (8 * p) =
         base + posBV * pBV * 8#64 := by
     rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    unfold l0CardMaxM at hM; unfold l0CardMaxP at hp
     have hlt1 : (posBV.toNat - 1) * p < 2 ^ 22 := by
       have := Nat.mul_le_mul (by omega : posBV.toNat - 1 ≤ 64) hp; omega
     have hlt2 : posBV.toNat * p < 2 ^ 22 := by
@@ -145,7 +131,6 @@ private theorem array64_adj_rows_split_eq {base : BitVec 64} {ws : List (BitVec 
       base + posBV * pBV * 8#64 + BitVec.ofNat 64 (8 * p) =
         base + BitVec.ofNat 64 (8 * (posBV.toNat * p + p)) := by
     rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    unfold l0CardMaxM at hM; unfold l0CardMaxP at hp
     have hlt : posBV.toNat * p < 2 ^ 22 := by
       have := Nat.mul_le_mul (by omega : posBV.toNat ≤ 64) hp; omega
     simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, hpEq]
@@ -160,23 +145,11 @@ private theorem array64_adj_rows_split_eq {base : BitVec 64} {ws : List (BitVec 
     List.drop_drop, haddr_tail, haddr_lo]
   ac_rfl
 
-private theorem row_take_len {ws : List (BitVec 64)} {M p a : Nat}
-    (hlen : ws.length = M * p) (ha : a < M) :
-    ((ws.drop (a * p)).take p).length = p := by
-  simp only [List.length_take, List.length_drop, hlen]
-  have h1 : a * p + p = (a + 1) * p := (Nat.succ_mul a p).symm
-  have h2 : (a + 1) * p ≤ M * p := Nat.mul_le_mul_right p ha
-  omega
-
-private theorem row_take_getD {ws : List (BitVec 64)} {a p j : Nat} (hj : j < p) :
-    ((ws.drop (a * p)).take p).getD j 0#64 = ws.getD (a * p + j) 0#64 := by
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_take, List.getElem?_drop, hj, ↓reduceIte]
-
-private theorem array64_row_rejoin {base : BitVec 64} {ws rowNew : List (BitVec 64)}
+public theorem array64_row_rejoin {base : BitVec 64} {ws rowNew : List (BitVec 64)}
     {M p : Nat} {aBV pBV : BitVec 64}
     (hlen : ws.length = M * p) (hrow : rowNew.length = p)
     (ha : aBV.toNat < M) (hpEq : pBV.toNat = p)
-    (hM : M ≤ l0CardMaxM) (hp : p ≤ l0CardMaxP) :
+    (hM : M ≤ 64) (hp : p ≤ 16384) :
     let ws' := ws.take (aBV.toNat * p) ++ rowNew ++ ws.drop (aBV.toNat * p + p)
     ws'.length = M * p ∧
     (∀ r : Nat, r < M → ∀ j : Nat, j < p →
@@ -244,15 +217,235 @@ private theorem array64_row_rejoin {base : BitVec 64} {ws rowNew : List (BitVec 
     rw [htake, hmid, hdrop] at hsp
     exact hsp
 
-private theorem list_set_getD_eq {α : Type} (l : List α) (d : α) (i k : Nat) (v : α)
-    (hi : i < l.length) :
-    (l.set i v).getD k d = if k = i then v else l.getD k d := by
-  by_cases hk : k = i
-  · subst hk
-    simp only [↓reduceIte, List.getD_eq_getElem?_getD,
-      List.getElem?_eq_getElem (by simp; exact hi : k < (l.set k v).length),
-      List.getElem_set_self, Option.getD_some]
-  · simp only [hk, ↓reduceIte, List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hk)]
+public theorem pool_write_post_decode
+    {p M len0 newLen posInit pos : Nat} {pHiBit : BitVec 64}
+    {pHiWs pBetaWs pHiCur pBetaCur candWs rowCur : List (BitVec 64)}
+    (hHiL : pHiCur.length = M)
+    (hPoolFin : PoolWordsFinite p len0 pHiWs pBetaWs)
+    (hpHiFin : f64IsFinite pHiBit = true)
+    (hcandFin : ∀ j : Fin p, f64IsFinite (candWs.getD j.val 0#64) = true)
+    (hnlLe : newLen ≤ M) (hpiLt : posInit < newLen) (hpiLeOld : posInit ≤ len0)
+    (hposLe : pos ≤ posInit)
+    (hTailOld : ∀ k : Nat, posInit < k → k < newLen → k < len0)
+    (hLeft : ∀ k : Nat, k < pos →
+      pHiCur.getD k 0#64 = pHiWs.getD k 0#64 ∧
+      ∀ j : Fin p, pBetaCur.getD (k * p + j.val) 0#64 = pBetaWs.getD (k * p + j.val) 0#64)
+    (hMid : ∀ k : Nat, pos < k → k ≤ posInit →
+      pHiCur.getD k 0#64 = pHiWs.getD (k - 1) 0#64 ∧
+      f64ValRat pHiBit ≤ f64ValRat (pHiWs.getD (k - 1) 0#64) ∧
+      ∀ j : Fin p, pBetaCur.getD (k * p + j.val) 0#64 = pBetaWs.getD ((k - 1) * p + j.val) 0#64)
+    (hRight : ∀ k : Nat, posInit < k → k < newLen →
+      pHiCur.getD k 0#64 = pHiWs.getD k 0#64 ∧
+      ∀ j : Fin p, pBetaCur.getD (k * p + j.val) 0#64 = pBetaWs.getD (k * p + j.val) 0#64)
+    (hrcEq : ∀ k : Nat, k < p → rowCur.getD k 0#64 = candWs.getD k 0#64)
+    {pBetaFinal : List (BitVec 64)}
+    (hFinalBGet : ∀ r : Nat, r < M → ∀ j : Nat, j < p →
+      pBetaFinal.getD (r * p + j) 0#64 =
+        if r = pos then rowCur.getD j 0#64 else pBetaCur.getD (r * p + j) 0#64) :
+    let pHiFinList := pHiCur.set pos pHiBit
+    let pool0 := decodePool p pHiWs pBetaWs len0
+    let cand : TopMEntry p := ⟨fun j => f64ValRat (candWs.getD j.val 0#64), f64ValRat pHiBit⟩
+    PoolWordsFinite p newLen pHiFinList pBetaFinal ∧
+    ∀ i : Nat, i < newLen →
+      (decodePool p pHiFinList pBetaFinal newLen).entries.getD i (defaultTopMEntry p) =
+        if i < pos then pool0.entries.getD i (defaultTopMEntry p)
+        else if i = pos then cand
+        else if i ≤ posInit then pool0.entries.getD (i - 1) (defaultTopMEntry p)
+        else pool0.entries.getD i (defaultTopMEntry p) := by
+  let pHiFinList := pHiCur.set pos pHiBit
+  let pool0 := decodePool p pHiWs pBetaWs len0
+  let cand : TopMEntry p := ⟨fun j => f64ValRat (candWs.getD j.val 0#64), f64ValRat pHiBit⟩
+  have hHiGet : ∀ a : Nat, a < newLen →
+      pHiFinList.getD a 0#64 =
+        if a < pos then pHiWs.getD a 0#64
+        else if a = pos then pHiBit
+        else if a ≤ posInit then pHiWs.getD (a - 1) 0#64
+        else pHiWs.getD a 0#64 := by
+    intro a ha; dsimp only [pHiFinList]
+    rw [list_set_getD_eq _ _ _ _ _ (by omega)]
+    by_cases h1 : a < pos
+    · have hne : a ≠ pos := by omega
+      simp only [h1, hne, ↓reduceIte]; exact (hLeft a h1).1
+    · by_cases h2 : a = pos
+      · subst h2; simp only [Nat.lt_irrefl, ↓reduceIte]
+      · simp only [h1, h2, ↓reduceIte]
+        by_cases h3 : a ≤ posInit
+        · simp only [h3, ↓reduceIte]; exact (hMid a (by omega) h3).1
+        · simp only [h3, ↓reduceIte]; exact (hRight a (by omega) ha).1
+  have hBetaGet : ∀ a : Nat, a < newLen → ∀ j : Fin p,
+      pBetaFinal.getD (a * p + j.val) 0#64 =
+        if a < pos then pBetaWs.getD (a * p + j.val) 0#64
+        else if a = pos then candWs.getD j.val 0#64
+        else if a ≤ posInit then pBetaWs.getD ((a - 1) * p + j.val) 0#64
+        else pBetaWs.getD (a * p + j.val) 0#64 := by
+    intro a ha j
+    rw [hFinalBGet a (by omega) j.val j.isLt]
+    by_cases h1 : a < pos
+    · have hne : a ≠ pos := by omega
+      simp only [h1, hne, ↓reduceIte]; exact (hLeft a h1).2 j
+    · by_cases h2 : a = pos
+      · subst h2; simp only [Nat.lt_irrefl, ↓reduceIte]; exact hrcEq j.val j.isLt
+      · simp only [h1, h2, ↓reduceIte]
+        by_cases h3 : a ≤ posInit
+        · simp only [h3, ↓reduceIte]; exact (hMid a (by omega) h3).2.2 j
+        · simp only [h3, ↓reduceIte]; exact (hRight a (by omega) ha).2 j
+  refine ⟨?_, ?_⟩
+  · intro a ha; rw [hHiGet a ha]
+    by_cases h1 : a < pos
+    · simp only [h1, ↓reduceIte]
+      refine ⟨(hPoolFin a (by omega)).1, fun j => ?_⟩
+      rw [hBetaGet a ha j]; simp only [h1, ↓reduceIte]; exact (hPoolFin a (by omega)).2 j
+    · by_cases h2 : a = pos
+      · rw [h2]; simp only [Nat.lt_irrefl, ↓reduceIte]
+        refine ⟨hpHiFin, fun j => ?_⟩
+        rw [hBetaGet pos (h2 ▸ ha) j]; simp only [Nat.lt_irrefl, ↓reduceIte]; exact hcandFin j
+      · simp only [h1, h2, ↓reduceIte]
+        by_cases h3 : a ≤ posInit
+        · simp only [h3, ↓reduceIte]
+          refine ⟨(hPoolFin (a - 1) (by omega)).1, fun j => ?_⟩
+          rw [hBetaGet a ha j]; simp [h1, h2, h3]; exact (hPoolFin (a - 1) (by omega)).2 j
+        · simp only [h3, ↓reduceIte]
+          have haOld := hTailOld a (by omega) ha
+          refine ⟨(hPoolFin a haOld).1, fun j => ?_⟩
+          rw [hBetaGet a ha j]; simp [h1, h2, h3]; exact (hPoolFin a haOld).2 j
+  · intro i hi; rw [decodePool_getD hi]
+    by_cases h1 : i < pos
+    · simp only [h1, ↓reduceIte]; rw [decodePool_getD (by omega : i < len0)]
+      apply topMEntry_ext
+      · intro j; dsimp only [decodePoolEntry]; rw [hBetaGet i hi j]; simp [h1]
+      · dsimp only [decodePoolEntry]; rw [hHiGet i hi]; simp [h1]
+    · by_cases h2 : i = pos
+      · rw [h2]; simp only [Nat.lt_irrefl, ↓reduceIte]
+        apply topMEntry_ext
+        · intro j; dsimp only [decodePoolEntry, cand]
+          rw [hBetaGet pos (h2 ▸ hi) j]; simp only [Nat.lt_irrefl, ↓reduceIte]
+        · dsimp only [decodePoolEntry, cand]
+          rw [hHiGet pos (h2 ▸ hi)]; simp only [Nat.lt_irrefl, ↓reduceIte]
+      · simp only [h1, h2, ↓reduceIte]
+        by_cases h3 : i ≤ posInit
+        · simp only [h3, ↓reduceIte]; rw [decodePool_getD (by omega : i - 1 < len0)]
+          apply topMEntry_ext
+          · intro j; dsimp only [decodePoolEntry]; rw [hBetaGet i hi j]; simp [h1, h2, h3]
+          · dsimp only [decodePoolEntry]; rw [hHiGet i hi]; simp [h1, h2, h3]
+        · simp only [h3, ↓reduceIte]; have hiOld := hTailOld i (by omega) hi
+          rw [decodePool_getD hiOld]
+          apply topMEntry_ext
+          · intro j; dsimp only [decodePoolEntry]; rw [hBetaGet i hi j]; simp [h1, h2, h3]
+          · dsimp only [decodePoolEntry]; rw [hHiGet i hi]; simp [h1, h2, h3]
+
+public theorem pool_shift_step_post
+    {base pBV posBV pHiBit : BitVec 64} {p M posInit newLen : Nat}
+    {pHiWs pBetaWs pHiCur pBetaCur dstCur : List (BitVec 64)}
+    (hpEq : pBV.toNat = p) (hM : M ≤ 64) (hp : p ≤ 16384)
+    (hHiL : pHiCur.length = M) (hBetaL : pBetaCur.length = M * p) (hdcL : dstCur.length = p)
+    (hnlLe : newLen ≤ M) (hpiLt : posInit < newLen)
+    (hpos0 : 0 < posBV.toNat) (hposM : posBV.toNat < M) (hposLe : posBV.toNat ≤ posInit)
+    (hpm1 : (posBV - 1#64).toNat = posBV.toNat - 1)
+    (hPrevEq : pHiCur[posBV.toNat - 1]'(by omega) = pHiWs.getD (posBV.toNat - 1) 0#64)
+    (hLeRat : f64ValRat pHiBit ≤ f64ValRat (pHiWs.getD (posBV.toNat - 1) 0#64))
+    (hLeft : ∀ k : Nat, k < posBV.toNat →
+      pHiCur.getD k 0#64 = pHiWs.getD k 0#64 ∧
+      ∀ j : Fin p, pBetaCur.getD (k * p + j.val) 0#64 = pBetaWs.getD (k * p + j.val) 0#64)
+    (hMid : ∀ k : Nat, posBV.toNat < k → k ≤ posInit →
+      pHiCur.getD k 0#64 = pHiWs.getD (k - 1) 0#64 ∧
+      f64ValRat pHiBit ≤ f64ValRat (pHiWs.getD (k - 1) 0#64) ∧
+      ∀ j : Fin p, pBetaCur.getD (k * p + j.val) 0#64 = pBetaWs.getD ((k - 1) * p + j.val) 0#64)
+    (hRight : ∀ k : Nat, posInit < k → k < newLen →
+      pHiCur.getD k 0#64 = pHiWs.getD k 0#64 ∧
+      ∀ j : Fin p, pBetaCur.getD (k * p + j.val) 0#64 = pBetaWs.getD (k * p + j.val) 0#64)
+    (hdcEq : ∀ k : Nat, k < p →
+      dstCur.getD k 0#64 = ((pBetaCur.drop ((posBV.toNat - 1) * p)).take p).getD k 0#64) :
+    let srcRow := (pBetaCur.drop ((posBV.toNat - 1) * p)).take p
+    let pHiNext := pHiCur.set posBV.toNat (pHiCur[posBV.toNat - 1]'(by omega))
+    let pBetaNext := pBetaCur.take (posBV.toNat * p) ++ dstCur ++
+      pBetaCur.drop (posBV.toNat * p + p)
+    pBetaNext.length = M * p ∧
+    (array64 (base + posBV * pBV * 8#64) dstCur ⋆
+      (array64 base (pBetaCur.take ((posBV.toNat - 1) * p)) ⋆
+        array64 (base + (posBV - 1#64) * pBV * 8#64) srcRow ⋆
+        array64 (base + BitVec.ofNat 64 (8 * (posBV.toNat * p + p)))
+          (pBetaCur.drop (posBV.toNat * p + p)))) = array64 base pBetaNext ∧
+    (∀ k : Nat, k < (posBV - 1#64).toNat →
+      pHiNext.getD k 0#64 = pHiWs.getD k 0#64 ∧
+      ∀ j : Fin p, pBetaNext.getD (k * p + j.val) 0#64 = pBetaWs.getD (k * p + j.val) 0#64) ∧
+    (∀ k : Nat, (posBV - 1#64).toNat < k → k ≤ posInit →
+      pHiNext.getD k 0#64 = pHiWs.getD (k - 1) 0#64 ∧
+      f64ValRat pHiBit ≤ f64ValRat (pHiWs.getD (k - 1) 0#64) ∧
+      ∀ j : Fin p, pBetaNext.getD (k * p + j.val) 0#64 =
+        pBetaWs.getD ((k - 1) * p + j.val) 0#64) ∧
+    (∀ k : Nat, posInit < k → k < newLen →
+      pHiNext.getD k 0#64 = pHiWs.getD k 0#64 ∧
+      ∀ j : Fin p, pBetaNext.getD (k * p + j.val) 0#64 = pBetaWs.getD (k * p + j.val) 0#64) := by
+  let srcRow := (pBetaCur.drop ((posBV.toNat - 1) * p)).take p
+  let pHiNext := pHiCur.set posBV.toNat (pHiCur[posBV.toNat - 1]'(by omega))
+  have hSrcL : srcRow.length = p := row_take_len hBetaL (by omega)
+  have hDstEqSrc : dstCur = srcRow := by
+    apply List.ext_getElem (by omega)
+    intro i hi1 hi2
+    have h : dstCur.getD i 0#64 = srcRow.getD i 0#64 := hdcEq i (by omega)
+    simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi1,
+      List.getElem?_eq_getElem hi2, Option.getD_some] at h
+    exact h
+  obtain ⟨hNextBLen, hNextBGet, hRejoin⟩ :=
+    array64_row_rejoin (base := base) hBetaL hdcL hposM hpEq hM hp
+  have hTakeSplit : array64 base (pBetaCur.take (posBV.toNat * p)) =
+      (array64 base (pBetaCur.take ((posBV.toNat - 1) * p)) ⋆
+        array64 (base + (posBV - 1#64) * pBV * 8#64) srcRow) := by
+    have h1 : (posBV.toNat - 1) * p ≤ (pBetaCur.take (posBV.toNat * p)).length := by
+      rw [List.length_take, hBetaL]
+      have := Nat.mul_le_mul_right p (by omega : posBV.toNat - 1 ≤ posBV.toNat)
+      have := Nat.mul_le_mul_right p (Nat.le_of_lt hposM); omega
+    rw [array64_split_at base _ ((posBV.toNat - 1) * p) h1]
+    have ht1 : (pBetaCur.take (posBV.toNat * p)).take ((posBV.toNat - 1) * p) =
+        pBetaCur.take ((posBV.toNat - 1) * p) := by
+      rw [List.take_take, Nat.min_eq_left (Nat.mul_le_mul_right p (by omega))]
+    have ht2 : (pBetaCur.take (posBV.toNat * p)).drop ((posBV.toNat - 1) * p) = srcRow := by
+      rw [List.drop_take, show posBV.toNat * p - (posBV.toNat - 1) * p = p by
+        rw [← Nat.sub_mul, show posBV.toNat - (posBV.toNat - 1) = 1 by omega, Nat.one_mul]]
+    have haddr : base + BitVec.ofNat 64 (8 * ((posBV.toNat - 1) * p)) =
+        base + (posBV - 1#64) * pBV * 8#64 := by
+      congr 1; apply BitVec.eq_of_toNat_eq
+      have hlt : (posBV.toNat - 1) * p < 2 ^ 22 := by
+        have := Nat.mul_le_mul (by omega : posBV.toNat - 1 ≤ 64) hp; omega
+      simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hpEq, hpm1]
+      change (8 * ((posBV.toNat - 1) * p)) % 2 ^ 64 =
+        (((posBV.toNat - 1) * p % 2 ^ 64) * 8) % 2 ^ 64
+      rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
+        Nat.mod_eq_of_lt (by omega)]; omega
+    rw [ht1, ht2, haddr]
+  refine ⟨hNextBLen, ?_, ?_, ?_, ?_⟩
+  · rw [← hRejoin, hTakeSplit]
+  · intro k hk; rw [hpm1] at hk
+    refine ⟨?_, fun j => ?_⟩
+    · rw [list_set_getD_eq _ _ _ _ _ (by omega)]
+      have hne : k ≠ posBV.toNat := by omega
+      simp only [hne, ↓reduceIte]; exact (hLeft k (by omega)).1
+    · rw [hNextBGet k (by omega) j.val j.isLt]
+      have hne : k ≠ posBV.toNat := by omega
+      simp only [hne, ↓reduceIte]; exact (hLeft k (by omega)).2 j
+  · intro k hk1 hk2; rw [hpm1] at hk1
+    by_cases hkeq : k = posBV.toNat
+    · subst hkeq
+      refine ⟨?_, hLeRat, fun j => ?_⟩
+      · rw [list_set_getD_eq _ _ _ _ _ (by omega)]
+        simp only [↓reduceIte]; exact hPrevEq
+      · rw [hNextBGet posBV.toNat hposM j.val j.isLt]
+        simp only [↓reduceIte, hDstEqSrc]
+        dsimp only [srcRow]; rw [row_take_getD j.isLt]
+        exact (hLeft (posBV.toNat - 1) (by omega)).2 j
+    · refine ⟨?_, (hMid k (by omega) hk2).2.1, fun j => ?_⟩
+      · rw [list_set_getD_eq _ _ _ _ _ (by omega)]
+        simp only [hkeq, ↓reduceIte]; exact (hMid k (by omega) hk2).1
+      · rw [hNextBGet k (by omega) j.val j.isLt]
+        simp only [hkeq, ↓reduceIte]; exact (hMid k (by omega) hk2).2.2 j
+  · intro k hk1 hk2
+    refine ⟨?_, fun j => ?_⟩
+    · rw [list_set_getD_eq _ _ _ _ _ (by omega)]
+      have hne : k ≠ posBV.toNat := by omega
+      simp only [hne, ↓reduceIte]; exact (hRight k hk1 hk2).1
+    · rw [hNextBGet k (by omega) j.val j.isLt]
+      have hne : k ≠ posBV.toNat := by omega
+      simp only [hne, ↓reduceIte]; exact (hRight k hk1 hk2).2 j
 
 /-! ## 2. `bwen_l0_card_try_close_leaf_wp` -/
 
@@ -540,7 +733,8 @@ private theorem pool_write_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hposM : posBV.toNat < M := by omega
   let rowDst := (pBetaCur.drop (posBV.toNat * p)).take p
   have hRowLen : rowDst.length = p := row_take_len hBetaL hposM
-  have hRowSplit := array64_row_split_eq (base := st0.pPoolBeta) hBetaL hposM rfl hMM hpM
+  have hRowSplit := array64_row_split_eq (base := st0.pPoolBeta) hBetaL hposM rfl hMM
+    (Nat.le_trans hpM (by decide))
   have hmRow :
       (array64 stPtr [st0.cert.D_lo, st0.cert.P_hi, st0.cert.gap_hi, st0.cert.rad_hi,
         st0.cert.tmp_lo, st0.cert.tmp_hi, st0.cert.certified, st0.cert.screenedCount,
@@ -607,103 +801,13 @@ private theorem pool_write_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           · tactic =>
               have hjEq : jBV.toNat = p := by omega
               obtain ⟨hFinalBLen, hFinalBGet, hRejoin⟩ :=
-                array64_row_rejoin (base := st0.pPoolBeta) hBetaL hrcL hposM rfl hMM hpM
+                array64_row_rejoin (base := st0.pPoolBeta) hBetaL hrcL hposM rfl hMM
+                  (Nat.le_trans hpM (by decide))
               let pBetaFinal := pBetaCur.take (posBV.toNat * p) ++
                 rowCur ++ pBetaCur.drop (posBV.toNat * p + p)
-              have hHiGet : ∀ a : Nat, a < newLenBV.toNat →
-                  pHiFinList.getD a 0#64 =
-                    if a < posBV.toNat then pHiWs.getD a 0#64
-                    else if a = posBV.toNat then pHiBit
-                    else if a ≤ posInitBV.toNat then pHiWs.getD (a - 1) 0#64
-                    else pHiWs.getD a 0#64 := by
-                intro a ha; dsimp only [pHiFinList]
-                rw [list_set_getD_eq _ _ _ _ _ (by omega)]
-                by_cases h1 : a < posBV.toNat
-                · have hne : a ≠ posBV.toNat := by omega
-                  simp only [h1, hne, ↓reduceIte]; exact (hLeft a h1).1
-                · by_cases h2 : a = posBV.toNat
-                  · subst h2; simp only [Nat.lt_irrefl, ↓reduceIte]
-                  · simp only [h1, h2, ↓reduceIte]
-                    by_cases h3 : a ≤ posInitBV.toNat
-                    · simp only [h3, ↓reduceIte]; exact (hMid a (by omega) h3).1
-                    · simp only [h3, ↓reduceIte]; exact (hRight a (by omega) ha).1
-              have hBetaGet : ∀ a : Nat, a < newLenBV.toNat → ∀ j : Fin p,
-                  pBetaFinal.getD (a * p + j.val) 0#64 =
-                    if a < posBV.toNat then pBetaWs.getD (a * p + j.val) 0#64
-                    else if a = posBV.toNat then candWs.getD j.val 0#64
-                    else if a ≤ posInitBV.toNat then pBetaWs.getD ((a - 1) * p + j.val) 0#64
-                    else pBetaWs.getD (a * p + j.val) 0#64 := by
-                intro a ha j
-                rw [hFinalBGet a (by omega) j.val j.isLt]
-                by_cases h1 : a < posBV.toNat
-                · have hne : a ≠ posBV.toNat := by omega
-                  simp only [h1, hne, ↓reduceIte]; exact (hLeft a h1).2 j
-                · by_cases h2 : a = posBV.toNat
-                  · subst h2; simp only [Nat.lt_irrefl, ↓reduceIte]; exact hrcEq j.val (by omega)
-                  · simp only [h1, h2, ↓reduceIte]
-                    by_cases h3 : a ≤ posInitBV.toNat
-                    · simp only [h3, ↓reduceIte]; exact (hMid a (by omega) h3).2.2 j
-                    · simp only [h3, ↓reduceIte]; exact (hRight a (by omega) ha).2 j
-              have hFinNew : PoolWordsFinite p newLenBV.toNat pHiFinList pBetaFinal := by
-                intro a ha; rw [hHiGet a ha]
-                by_cases h1 : a < posBV.toNat
-                · simp only [h1, ↓reduceIte]
-                  refine ⟨(hPoolFin a (by omega)).1, fun j => ?_⟩
-                  rw [hBetaGet a ha j]; simp only [h1, ↓reduceIte]
-                  exact (hPoolFin a (by omega)).2 j
-                · by_cases h2 : a = posBV.toNat
-                  · subst h2; simp only [Nat.lt_irrefl, ↓reduceIte]
-                    refine ⟨hpHiFin, fun j => ?_⟩
-                    rw [hBetaGet posBV.toNat ha j]; simp only [Nat.lt_irrefl, ↓reduceIte]
-                    exact hcandFin j
-                  · simp only [h1, h2, ↓reduceIte]
-                    by_cases h3 : a ≤ posInitBV.toNat
-                    · simp only [h3, ↓reduceIte]
-                      refine ⟨(hPoolFin (a - 1) (by omega)).1, fun j => ?_⟩
-                      rw [hBetaGet a ha j]; simp [h1, h2, h3]
-                      exact (hPoolFin (a - 1) (by omega)).2 j
-                    · simp only [h3, ↓reduceIte]
-                      have haOld := hTailOld a (by omega) ha
-                      refine ⟨(hPoolFin a haOld).1, fun j => ?_⟩
-                      rw [hBetaGet a ha j]; simp [h1, h2, h3]
-                      exact (hPoolFin a haOld).2 j
-              have hEntries : ∀ i : Nat, i < newLenBV.toNat →
-                  (decodePool p pHiFinList pBetaFinal newLenBV.toNat).entries.getD i
-                    (defaultTopMEntry p) =
-                    if i < posBV.toNat then pool0.entries.getD i (defaultTopMEntry p)
-                    else if i = posBV.toNat then cand
-                    else if i ≤ posInitBV.toNat then
-                      pool0.entries.getD (i - 1) (defaultTopMEntry p)
-                    else pool0.entries.getD i (defaultTopMEntry p) := by
-                intro i hi; rw [decodePool_getD hi]
-                by_cases h1 : i < posBV.toNat
-                · simp only [h1, ↓reduceIte]
-                  rw [decodePool_getD (by omega : i < len0)]
-                  apply topMEntry_ext
-                  · intro j; dsimp only [decodePoolEntry]; rw [hBetaGet i hi j]; simp [h1]
-                  · dsimp only [decodePoolEntry]; rw [hHiGet i hi]; simp [h1]
-                · by_cases h2 : i = posBV.toNat
-                  · subst h2; simp only [Nat.lt_irrefl, ↓reduceIte]
-                    apply topMEntry_ext
-                    · intro j; dsimp only [decodePoolEntry, cand]
-                      rw [hBetaGet posBV.toNat hi j]; simp only [Nat.lt_irrefl, ↓reduceIte]
-                    · dsimp only [decodePoolEntry, cand]
-                      rw [hHiGet posBV.toNat hi]; simp only [Nat.lt_irrefl, ↓reduceIte]
-                  · simp only [h1, h2, ↓reduceIte]
-                    by_cases h3 : i ≤ posInitBV.toNat
-                    · simp only [h3, ↓reduceIte]
-                      rw [decodePool_getD (by omega : i - 1 < len0)]
-                      apply topMEntry_ext
-                      · intro j; dsimp only [decodePoolEntry]; rw [hBetaGet i hi j]; simp [h1, h2,
-                        h3]
-                      · dsimp only [decodePoolEntry]; rw [hHiGet i hi]; simp [h1, h2, h3]
-                    · simp only [h3, ↓reduceIte]
-                      have hiOld := hTailOld i (by omega) hi
-                      rw [decodePool_getD hiOld]
-                      apply topMEntry_ext
-                      · intro j; dsimp only [decodePoolEntry]; rw [hBetaGet i hi j]; simp [h1, h2,
-                        h3]
-                      · dsimp only [decodePoolEntry]; rw [hHiGet i hi]; simp [h1, h2, h3]
+              obtain ⟨hFinNew, hEntries⟩ := pool_write_post_decode hHiL hPoolFin hpHiFin
+                hcandFin hnlLe hpiLt hpiLeOld hposLe hTailOld hLeft hMid hRight
+                (fun k hk => hrcEq k (by omega)) hFinalBGet
               refine hCont posBV.toNat pHiFinList pBetaFinal _
                 hHiFinLen hFinalBLen hposLe hFinNew hPrevLt
                 (fun k hk1 hk2 => (hMid (k + 1) (by omega) (by omega)).2.1)
@@ -930,99 +1034,16 @@ private theorem pool_shift_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       · tactic => rw [hpm1]; omega
                       · tactic =>
                           have hjEq : jBV.toNat = p := by omega
-                          have hDstEqSrc : dstCur = srcRow := by
-                            apply List.ext_getElem (by omega)
-                            intro i hi1 hi2
-                            have h := hdcEq i (by omega)
-                            simp only [List.getD_eq_getElem?_getD,
-                              List.getElem?_eq_getElem hi1,
-                              List.getElem?_eq_getElem hi2,
-                              Option.getD_some] at h
-                            exact h
-                          obtain ⟨hNextBLen, hNextBGet, hRejoin⟩ :=
-                            array64_row_rejoin (base := st0.pPoolBeta)
-                              hBetaL hdcL hposM rfl hMM hpM
-                          let pBetaNext := pBetaCur.take (posBV.toNat * p) ++
-                            dstCur ++ pBetaCur.drop (posBV.toNat * p + p)
-                          have hTakeSplit :
-                              array64 st0.pPoolBeta (pBetaCur.take (posBV.toNat * p)) =
-                                (array64 st0.pPoolBeta (pBetaCur.take ((posBV.toNat - 1) * p)) ⋆
-                                  array64 (st0.pPoolBeta + (posBV - 1#64) * pBV * 8#64) srcRow) :=
-                                    by
-                            have h1 : (posBV.toNat - 1) * p ≤ (pBetaCur.take (posBV.toNat *
-                              p)).length := by
-                              rw [List.length_take, hBetaL]
-                              have :=
-                                Nat.mul_le_mul_right p (by omega : posBV.toNat - 1 ≤ posBV.toNat)
-                              have := Nat.mul_le_mul_right p (Nat.le_of_lt hposM)
-                              omega
-                            rw [array64_split_at st0.pPoolBeta _ ((posBV.toNat - 1) * p) h1]
-                            have ht1 : (pBetaCur.take (posBV.toNat * p)).take ((posBV.toNat - 1) *
-                              p) =
-                                pBetaCur.take ((posBV.toNat - 1) * p) := by
-                              rw [List.take_take, Nat.min_eq_left
-                                (Nat.mul_le_mul_right p (by omega))]
-                            have ht2 : (pBetaCur.take (posBV.toNat * p)).drop ((posBV.toNat - 1) *
-                              p) = srcRow := by
-                              rw [List.drop_take,
-                                show posBV.toNat * p - (posBV.toNat - 1) * p = p by
-                                  rw [← Nat.sub_mul,
-                                    show posBV.toNat - (posBV.toNat - 1) = 1 by omega, Nat.one_mul]]
-                            have haddr : st0.pPoolBeta + BitVec.ofNat 64 (8 * ((posBV.toNat - 1) *
-                              p)) =
-                                st0.pPoolBeta + (posBV - 1#64) * pBV * 8#64 := by
-                              congr 1; apply BitVec.eq_of_toNat_eq
-                              unfold l0CardMaxM at hMM; unfold l0CardMaxP at hpM
-                              have hlt : (posBV.toNat - 1) * p < 2 ^ 22 := by
-                                have := Nat.mul_le_mul (by omega : posBV.toNat - 1 ≤ 64) hpM
-                                dsimp only [p]; omega
-                              have hpm1' : (posBV - 1#64).toNat = posBV.toNat - 1 := hpm1
-                              simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hpm1']
-                              change (8 * ((posBV.toNat - 1) * p)) % 2 ^ 64 =
-                                (((posBV.toNat - 1) * p % 2 ^ 64) * 8) % 2 ^ 64
-                              rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-                                Nat.mod_eq_of_lt (by omega)]
-                              omega
-                            rw [ht1, ht2, haddr]
-                          refine ⟨pHiNext, pBetaNext, ?_, hHiNextL, hNextBLen, by rw [hpm1]; omega,
-                            ?_, ?_, ?_⟩
-                          · dsimp only [pBetaNext]; rw [← hRejoin, hTakeSplit]
-                            exact sep_cast hmS (by ac_rfl)
-                          · intro k hk; rw [hpm1] at hk
-                            refine ⟨?_, fun j => ?_⟩
-                            · dsimp only [pHiNext]
-                              rw [list_set_getD_eq _ _ _ _ _ (by omega)]
-                              have hne : k ≠ posBV.toNat := by omega
-                              simp only [hne, ↓reduceIte]; exact (hLeft k (by omega)).1
-                            · rw [hNextBGet k (by omega) j.val j.isLt]
-                              have hne : k ≠ posBV.toNat := by omega
-                              simp only [hne, ↓reduceIte]; exact (hLeft k (by omega)).2 j
-                          · intro k hk1 hk2; rw [hpm1] at hk1
-                            by_cases hkeq : k = posBV.toNat
-                            · subst hkeq
-                              refine ⟨?_, hLeRat, fun j => ?_⟩
-                              · dsimp only [pHiNext]
-                                rw [list_set_getD_eq _ _ _ _ _ (by omega)]
-                                simp only [↓reduceIte]; exact hPrevEq
-                              · rw [hNextBGet posBV.toNat hposM j.val j.isLt]
-                                simp only [↓reduceIte, hDstEqSrc]
-                                dsimp only [srcRow]; rw [row_take_getD j.isLt]
-                                exact (hLeft (posBV.toNat - 1) (by omega)).2 j
-                            · refine ⟨?_, (hMid k (by omega) hk2).2.1, fun j => ?_⟩
-                              · dsimp only [pHiNext]
-                                rw [list_set_getD_eq _ _ _ _ _ (by omega)]
-                                simp only [hkeq, ↓reduceIte]; exact (hMid k (by omega) hk2).1
-                              · rw [hNextBGet k (by omega) j.val j.isLt]
-                                simp only [hkeq, ↓reduceIte]; exact (hMid k (by omega) hk2).2.2 j
-                          · intro k hk1 hk2
-                            refine ⟨?_, fun j => ?_⟩
-                            · dsimp only [pHiNext]
-                              rw [list_set_getD_eq _ _ _ _ _ (by omega)]
-                              have hne : k ≠ posBV.toNat := by omega
-                              simp only [hne, ↓reduceIte]; exact (hRight k hk1 hk2).1
-                            · rw [hNextBGet k (by omega) j.val j.isLt]
-                              have hne : k ≠ posBV.toNat := by omega
-                              simp only [hne, ↓reduceIte]; exact (hRight k hk1 hk2).2 j
+                          obtain ⟨hNextBLen, hArrEq, hLeft', hMid', hRight'⟩ :=
+                            pool_shift_step_post (base := st0.pPoolBeta) (pBV := pBV)
+                              rfl hMM (Nat.le_trans hpM (by decide)) hHiL hBetaL hdcL hnlLe hpiLt
+                              hpos0 hposM hposLe hpm1 hPrevEq hLeRat hLeft hMid hRight
+                              (fun k hk => hdcEq k (by omega))
+                          refine ⟨pHiNext, pBetaCur.take (posBV.toNat * p) ++ dstCur ++
+                            pBetaCur.drop (posBV.toNat * p + p), ?_, hHiNextL, hNextBLen,
+                            by rw [hpm1]; omega, hLeft', hMid', hRight'⟩
+                          dsimp only [p, srcRow] at hmS ⊢
+                          rw [← hArrEq]; exact sep_cast hmS (by ac_rfl)
               · -- `pos > 0 && !(p_hi <= pool_pHi[pos - 1])`: `hExitShift` auto-applied!
                 tactic =>
                   intro hpos0

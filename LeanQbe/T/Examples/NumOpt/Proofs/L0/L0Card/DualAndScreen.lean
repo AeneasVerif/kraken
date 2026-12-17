@@ -41,34 +41,10 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (bv8_zext32_eq_iff bv_sub1_toNat
+  col_take_len list_set_getD_eq normSq_congr_dim r_add r_sub rat_max0_eq_zero_of_le)
 
 /-! ## 0. Shared Pure Arithmetic, Struct-Word, & Direct Memory Stepping Helpers -/
-
-private theorem bv8_zext32_eq_iff (b : BitVec 8) (k : Nat) (hk : k < 256) :
-    b.zeroExtend 32 = BitVec.ofNat 32 k ↔ b = BitVec.ofNat 8 k := by
-  have hk32 : k < 2 ^ 32 := Nat.lt_trans hk (by decide)
-  have hb32 : b.toNat < 2 ^ 32 := Nat.lt_trans b.isLt (by decide)
-  constructor
-  · intro h
-    have h1 := congrArg BitVec.toNat h
-    rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb32,
-      Nat.mod_eq_of_lt hk32] at h1
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]; exact h1
-  · intro h
-    subst h; apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt hk, Nat.mod_eq_of_lt hk32]
-
-private theorem list_set_getD_eq {α : Type} (l : List α) (d : α) (i k : Nat) (v : α)
-    (hi : i < l.length) :
-    (l.set i v).getD k d = if k = i then v else l.getD k d := by
-  by_cases hk : k = i
-  · subst hk
-    simp only [↓reduceIte, List.getD_eq_getElem?_getD,
-      List.getElem?_eq_getElem (by simp; exact hi : k < (l.set k v).length),
-      List.getElem_set_self, Option.getD_some]
-  · simp only [hk, ↓reduceIte, List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hk)]
 
 private theorem bwenCertOutMem_split_tmp (p : BitVec 64) (s : BwenCertOutStruct) :
     BwenCertOutMem p s =
@@ -250,11 +226,6 @@ private theorem bv64_add1_of_lt_bv {x b : BitVec 64} (h : x.toNat < b.toNat) :
     (x + 1#64).toNat = x.toNat + 1 :=
   bv64_add1_toNat x (Nat.lt_of_le_of_lt h b.isLt)
 
-private theorem bv64_sub1_toNat {b : BitVec 64} (h : 0 < b.toNat) :
-    (b - 1#64).toNat = b.toNat - 1 := by
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by exact h : (1#64 : BitVec 64).toNat ≤ b.toNat))]
-  rfl
-
 private theorem dot_eq_prob_y {n : Nat} {yWs thetaWs : List (BitVec 64)} {y : RVec n}
     (hn : ∀ i : Fin n, f64ValRat (yWs.getD i.val 0#64) = y i)
     {n' : Nat} (heq : n' = n) :
@@ -262,11 +233,6 @@ private theorem dot_eq_prob_y {n : Nat} {yWs thetaWs : List (BitVec 64)} {y : RV
       (fun i : Fin n' => f64ValRat (thetaWs.getD i.val 0#64)) =
       dot y (fun i : Fin n => f64ValRat (thetaWs.getD i.val 0#64)) := by
   subst heq; unfold dot; exact finSum_congr fun i => by dsimp only; rw [hn i]
-
-private theorem normSq_congr_dim {n n' : Nat} (heq : n' = n) (thetaWs : List (BitVec 64)) :
-    normSq (fun i : Fin n' => f64ValRat (thetaWs.getD i.val 0#64)) =
-      normSq (fun i : Fin n => f64ValRat (thetaWs.getD i.val 0#64)) := by
-  subst heq; rfl
 
 private theorem dot_col_eq_xtVec {P : UnifiedProb} {xWs thetaWs : List (BitVec 64)}
     {j : Fin P.p} {n' : Nat} (heq : n' = P.n)
@@ -283,15 +249,6 @@ private theorem dot_col_eq_xtVec {P : UnifiedProb} {xWs thetaWs : List (BitVec 6
     simp only [List.getD_eq_getElem?_getD, List.getElem?_take, List.getElem?_drop,
       i.isLt, ↓reduceIte]
   rw [hget, hx i]
-
-private theorem col_take_len {xWs : List (BitVec 64)} {n p j : Nat}
-    (hlen : xWs.length = n * p) (hj : j < p) :
-    ((xWs.drop (j * n)).take n).length = n := by
-  simp only [List.length_take, List.length_drop, hlen]
-  have h1 : j * n + n = (j + 1) * n := (Nat.succ_mul j n).symm
-  have h2 : (j + 1) * n ≤ p * n := Nat.mul_le_mul_right n hj
-  rw [Nat.mul_comm n p]
-  exact Nat.min_eq_left (Nat.le_sub_of_add_le' (h1.symm ▸ h2))
 
 private theorem col_ptr_eq {pX j psN : BitVec 64} {n p : Nat}
     (hPn : psN.toNat = n) (hnMax : n ≤ bwenMaxDim) (hpMax : p ≤ l0CardMaxP) (hj : j.toNat < p) :
@@ -358,31 +315,18 @@ private theorem finCount_range_full {p : Nat} (f : Fin p → Bool) :
     finCount (fun k : Fin p => (decide (k.val < p)) && f k) = finCount f :=
   finCount_congr fun k => by simp [k.isLt]
 
-private theorem rat_add_le_add {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  Rat.le_trans (Rat.add_le_add_right.mpr h1) (Rat.add_le_add_left.mpr h2)
-
-private theorem rat_sub_le_sub {a b c d : Rat} (h1 : a ≤ b) (h2 : d ≤ c) : a - c ≤ b - d := by
-  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]
-  exact rat_add_le_add h1 (Rat.neg_le_neg_iff.mpr h2)
-
 private theorem rat_max0_le_of_le {x y : Rat} (hy : 0 ≤ y) (hxy : x ≤ y) : max (0 : Rat) x ≤ y := by
   change (if (0 : Rat) ≤ x then x else 0) ≤ y
   by_cases h : (0 : Rat) ≤ x
   · rw [ite_eq_left h]; exact hxy
   · rw [ite_eq_right h]; exact hy
 
-private theorem rat_max0_eq_zero_of_le {x : Rat} (hx : x ≤ 0) : max (0 : Rat) x = 0 := by
-  change (if (0 : Rat) ≤ x then x else 0) = 0
-  by_cases h : (0 : Rat) ≤ x
-  · rw [ite_eq_left h]; exact Rat.le_antisymm hx h
-  · rw [ite_eq_right h]
-
 private theorem rat_sub_sub_le {c l μ s d : Rat} (hs : s ≤ l + μ) (hd : c - s ≤ d) :
     c - l - μ ≤ d := by
   have h1 : c - l - μ = c - (l + μ) := by
     rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.neg_add, Rat.add_assoc]
   rw [h1]
-  exact Rat.le_trans (rat_sub_le_sub Rat.le_refl hs) hd
+  exact Rat.le_trans (r_sub Rat.le_refl hs) hd
 
 private theorem sub_step1_lt {b : Nat} {x : BitVec 64}
     (h1 : (x + 1#64).toNat = x.toNat + 1) (hlt : x.toNat < b) :
@@ -395,9 +339,9 @@ private theorem ndl_final_bound_alg
     (hSubGe : cjBV + rMuHi ≤ subHi) (hMulGe : rmuR ≤ rMuHi)
     (hDualFitLe : dualFitLo ≤ fitR) (hFlLe : flBV ≤ flR) (hCjGe : cjR ≤ cjBV) :
     dLo ≤ fitR - rmuR + flR - cjR := by
-  have h1 : baseLo ≤ fitR + flR := Rat.le_trans hBaseLe (rat_add_le_add hDualFitLe hFlLe)
-  have h2 : cjR + rmuR ≤ subHi := Rat.le_trans (rat_add_le_add hCjGe hMulGe) hSubGe
-  have h3 : baseLo - subHi ≤ (fitR + flR) - (cjR + rmuR) := rat_sub_le_sub h1 h2
+  have h1 : baseLo ≤ fitR + flR := Rat.le_trans hBaseLe (r_add hDualFitLe hFlLe)
+  have h2 : cjR + rmuR ≤ subHi := Rat.le_trans (r_add hCjGe hMulGe) hSubGe
+  have h3 : baseLo - subHi ≤ (fitR + flR) - (cjR + rmuR) := r_sub h1 h2
   have h4 : (fitR + flR) - (cjR + rmuR) = fitR - rmuR + flR - cjR := by
     simp only [Rat.sub_eq_add_neg, Rat.neg_add]
     rw [Rat.add_assoc fitR flR (-cjR + -rmuR), Rat.add_comm (-cjR) (-rmuR),
@@ -412,7 +356,7 @@ private theorem ndl_fit_bound_alg {fitLo ytLo halfTtHi ttHi ytR ttR : Rat}
   have hHalfNN : (0 : Rat) ≤ 1 / 2 := Rat.le_of_lt (pow2Z_neg_one ▸ pow2Z_pos (-1))
   have h1 : (1 / 2 : Rat) * ttR ≤ halfTtHi :=
     Rat.le_trans (Rat.mul_le_mul_of_nonneg_left httGe hHalfNN) hHalfGe
-  exact Rat.le_trans hFitLe (rat_sub_le_sub hytLe h1)
+  exact Rat.le_trans hFitLe (r_sub hytLe h1)
 
 private theorem rat_lt_of_le_lt_le {a b c d : Rat} (h1 : a ≤ b) (h2 : b < c) (h3 : c ≤ d) :
     a < d :=
@@ -801,7 +745,7 @@ public theorem bwen_l0_card_select_mu_wp (Γ : Env) :
       have hloLtHi : loBV.toNat < hiBV.toNat := Nat.lt_of_le_of_lt hloLeR hrLtHi
       have hhiLeP : hiBV.toNat ≤ p := Nat.le_trans hhiLeCnt hcntLe
       have hhiPos : 0 < hiBV.toNat := Nat.lt_of_le_of_lt (Nat.zero_le _) hloLtHi
-      have hhiM1 : (hiBV - 1#64).toNat = hiBV.toNat - 1 := bv64_sub1_toNat hhiPos
+      have hhiM1 : (hiBV - 1#64).toNat = hiBV.toNat - 1 := bv_sub1_toNat hhiPos
       have hhiM1Lt : (hiBV - 1#64).toNat < p :=
         Nat.lt_of_lt_of_le (hhiM1 ▸ Nat.sub_lt hhiPos (by decide)) hhiLeP
       fsteps_straight
@@ -1328,10 +1272,10 @@ public theorem bwen_l0_card_node_dual_lower_wp (Γ : Env)
       · rw [hk1_1, hk1Eq, finCount_range_step _ hjLt, hassF1]; rfl
       · obtain ⟨_, _, hle⟩ := hAddL hflNF
         rw [rangeSum_step (Nat.zero_le _) hjLt, hassF1]; simp only [↓reduceIte]
-        exact Rat.le_trans hle (hlV ▸ rat_add_le_add hFlLe Rat.le_refl)
+        exact Rat.le_trans hle (hlV ▸ r_add hFlLe Rat.le_refl)
       · obtain ⟨_, _, hle⟩ := hAddH hcjNF
         rw [rangeSum_step (Nat.zero_le _) hjLt, hassF1]
-        exact Rat.le_trans (hcV ▸ rat_add_le_add hCjGe Rat.le_refl) hle
+        exact Rat.le_trans (hcV ▸ r_add hCjGe Rat.le_refl) hle
     · -- `s != FIXED1`
       have hne2 : curBs[j.toNat]'hjCur ≠ 2#8 := fun h =>
         hne2z ((bv8_zext32_eq_iff _ 2 (by decide)).mpr h)
@@ -1426,7 +1370,7 @@ public theorem bwen_l0_card_node_dual_lower_wp (Γ : Env)
             rwa [f64ValRat_zero] at this
           rw [rangeSum_step (Nat.zero_le _) hjLt, hassU]
           exact Rat.le_trans
-            (rat_add_le_add hCjGe (rat_max0_le_of_le (Rat.le_of_lt hgt0) hSubBound)) hle
+            (r_add hCjGe (rat_max0_le_of_le (Rat.le_of_lt hgt0) hSubBound)) hle
         · fsteps_straight
           refine hJ3Ok cjHi fun _ => ?_
           have hle0 : f64ValRat diffHi ≤ 0 := by

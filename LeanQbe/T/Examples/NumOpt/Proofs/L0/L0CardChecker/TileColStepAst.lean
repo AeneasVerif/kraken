@@ -38,19 +38,13 @@ namespace LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.TileColStepAst
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext FC.Head LeanQbe.T.Frontend.C0
 open Spec Src.L0CardChecker Proofs CheckerSpecs CheckerHelpers Specs FrameHelpers MathHelpers
 open TileColStepHelpers Examples.GrindCheckers.Common
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (bv8_eq_3_add bv_pos_of_ne0
+  n_add_lt128 n_align8_le n_lt_succ_iff_ne n_lt_succ_ne n_mul_add_lt)
 
 private theorem n_lt16_ne_add {k c t : Nat} (hk : k < 16) (hc : decide (16 ≤ c) = true) :
     k ≠ c + t :=
   Nat.ne_of_lt (Nat.lt_of_lt_of_le hk (Nat.le_trans (of_decide_eq_true hc) (Nat.le_add_right c t)))
 
-private theorem n_lt_ne {k a : Nat} (h : k < a + 1) (hne : k ≠ a) : k < a :=
-  Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp h) hne
-private theorem n_lt_succ_iff_ne {k a : Nat} (hne : k ≠ a) : (k < a + 1) ↔ (k < a) :=
-  ⟨fun h => n_lt_ne h hne, fun h => Nat.lt_succ_of_lt h⟩
-private theorem bv_pos_of_ne0 {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat :=
-  Nat.pos_of_ne_zero fun hz => h (BitVec.eq_of_toNat_eq hz)
-private theorem n_mul_add_lt {a b c d : Nat} (ha : a < d) (hb : b < c) : a * c + b < d * c :=
-  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hb _) (Nat.succ_mul a c ▸ Nat.mul_le_mul_right c ha)
 private theorem n_mul_add_ne {k1 k2 c r1 r2 : Nat} (hne : k1 ≠ k2) (h1 : r1 < c) (h2 : r2 < c) :
     k1 * c + r1 ≠ k2 * c + r2 := fun h =>
   match Nat.lt_or_gt_of_ne hne with
@@ -58,18 +52,10 @@ private theorem n_mul_add_ne {k1 k2 c r1 r2 : Nat} (hne : k1 ≠ k2) (h1 : r1 < 
       (Nat.le_add_right _ r2)) (h ▸ Nat.add_lt_add_left h1 _)
   | .inr hgt => Nat.not_lt_of_ge (Nat.le_trans (Nat.succ_mul k2 c ▸ Nat.mul_le_mul_right c hgt)
       (Nat.le_add_right _ r1)) (h.symm ▸ Nat.add_lt_add_left h2 _)
-private theorem bv8_eq_3_add {a : BitVec 8} (h3 : 3 ≤ a.toNat) :
-    a = BitVec.ofNat 8 (3 + (a.toNat - 3)) :=
-  BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.add_sub_of_le h3, Nat.mod_eq_of_lt a.isLt])
-private theorem n_add_lt128 {c t : Nat} (ht : t < 16) (hc : decide (c + 16 ≤ 128) = true) :
-    c + t < 128 := Nat.lt_of_lt_of_le (Nat.add_lt_add_left ht c) (of_decide_eq_true hc)
 private theorem n_add_ne16 {a b t1 t2 : Nat} (h1 : t1 < 16) (hab : decide (a + 16 ≤ b) = true) :
     a + t1 ≠ b + t2 :=
   Nat.ne_of_lt (Nat.lt_of_lt_of_le (Nat.add_lt_add_left h1 a)
     (Nat.le_trans (of_decide_eq_true hab) (Nat.le_add_right b t2)))
-private theorem n_align8_le (x : Nat) : bwenAlign8 x ≤ x + 7 := by
-  rw [bwenAlign8, Nat.mul_comm]
-  exact Nat.le_trans (Nat.le_add_right _ ((x + 7) % 8)) (Nat.le_of_eq (Nat.div_add_mod (x + 7) 8))
 
 fc_unfold colStepStCells
 
@@ -973,7 +959,6 @@ private theorem col_step_ast_undec_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         exact (hErrRet 5#64 tloV thiV cnHi1 cnOk1 tf3 clg3 mmax3 mcnt3 _ hcnHiL hcnOkL htf3L
           hclg3L hmmax3L hmcnt3L hKeep4 (hUnpackS 5#64 tf3 clg3 _ (by framecalc)))
 
-
 private theorem col_step_ast_else_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hAddLo : Γ.Has "f64_add_lo" f64AddLoSpec)
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)
@@ -1242,8 +1227,8 @@ private theorem col_step_ast_else_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             apply BitVec.eq_of_toNat_eq
             have hne1 : astB.toNat ≠ 1 := fun h => hNotF0 (BitVec.eq_of_toNat_eq h)
             have hne2 : astB.toNat ≠ 2 := fun h => hAstNe2 (BitVec.eq_of_toNat_eq h)
-            have hlt2 := n_lt_ne hlt3 hne2
-            exact Nat.eq_zero_of_le_zero (Nat.lt_succ_iff.mp (n_lt_ne hlt2 hne1))
+            have hlt2 := n_lt_succ_ne hlt3 hne2
+            exact Nat.eq_zero_of_le_zero (Nat.lt_succ_iff.mp (n_lt_succ_ne hlt2 hne1))
           fsplit_wp (col_step_ast_undec_wp hAddHi hRo hlam0L hcompL hjLt hValid hPp hpM hCompD
             hcnHiL hcnOkL htf3L hclg3L hmmax3L hmcnt3L ht16 ht16' hAst0 hLmLo hDiffHi hKeep4
               hLeafCur hmV hErrRet hJa2)

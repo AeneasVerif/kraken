@@ -8,6 +8,8 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardSpecs
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
 import Init.Grind
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 
 /-!
 # `NumOpt.Proofs.L0Card.MathHelpers`: Pure `UnifiedProb` `ℓ₀`-Card / Top-`M` / Path Lemmas
@@ -303,7 +305,7 @@ private theorem getD_take_of_lt {α : Type} (l : List α) (d : α) {n i : Nat} (
       | zero => rfl
       | succ k => exact ih (by omega)
 
-private theorem pairwise_iff_getD {α : Type} (R : α → α → Prop) (l : List α) (d : α) :
+public theorem pairwise_iff_getD {α : Type} (R : α → α → Prop) (l : List α) (d : α) :
     l.Pairwise R ↔ ∀ a b : Nat, a < b → b < l.length → R (l.getD a d) (l.getD b d) := by
   induction l with
   | nil => simp
@@ -1398,5 +1400,344 @@ public theorem bwenL0CardWorkBytes_mod8 (n p slots flags : Nat) :
 #assert_std3 unifiedL0_topm_stack_empty_rashomon_opt
 #assert_std3 unifiedL0_topm_m1_global_opt
 #assert_std3 unifiedL0_card_path_monotone
+
+
+namespace Kit
+
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext FC.Head LeanQbe.T.Frontend.C0
+open LeanQbe.T.Examples.NumOpt.Proofs
+open LeanQbe.T.Examples.GrindCheckers.Common
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
+open Float.Model
+
+private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
+private local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
+
+public theorem bool_eq_of_bv32_toNat_eq (b1 b2 : Bool) :
+    BitVec.ofNat 32 b1.toNat = BitVec.ofNat 32 b2.toNat ↔ b1 = b2 := by
+  cases b1 <;> cases b2 <;> decide
+public theorem bv64_toNat_maxDim : ((1048576 : BitVec 64)).toNat = 1048576 := rfl
+public theorem bv64_toNat_maxM : ((64 : BitVec 64)).toNat = 64 := rfl
+public theorem bv64_toNat_maxP : ((16384 : BitVec 64)).toNat = 16384 := rfl
+public theorem bv8_zext32_eq_iff (b : BitVec 8) (k : Nat) (hk : k < 256) :
+    b.zeroExtend 32 = BitVec.ofNat 32 k ↔ b = BitVec.ofNat 8 k := by
+  constructor <;> intro h <;> bv_omega
+public theorem bv_sub1_toNat {x : BitVec 64} (h : 0 < x.toNat) : (x - 1#64).toNat = x.toNat - 1 :=
+  BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
+public theorem col_take_len {xWs : List (BitVec 64)} {n p j : Nat}
+    (hlen : xWs.length = n * p) (hj : j < p) :
+    ((xWs.drop (j * n)).take n).length = n := by
+  simp only [List.length_take, List.length_drop, hlen]
+  have h1 : j * n + n = (j + 1) * n := (Nat.succ_mul j n).symm
+  have h2 : (j + 1) * n ≤ p * n := Nat.mul_le_mul_right n hj
+  rw [Nat.mul_comm n p]
+  exact Nat.min_eq_left (Nat.le_sub_of_add_le' (h1.symm ▸ h2))
+public theorem exists_getD_of_mem {α : Type} (l : List α) (d : α) {x : α} (hx : x ∈ l) :
+    ∃ i : Nat, i < l.length ∧ l.getD i d = x := by
+  rcases List.getElem_of_mem hx with ⟨i, hi, rfl⟩
+  exact ⟨i, hi, by rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]; rfl⟩
+public theorem fcmpLeaf_eq_zero_iff {a : BitVec 64} (ha : f64IsFinite a = true) :
+    fcmpLeaf .eq .d a 0#64 = true ↔ f64ValRat a = 0 := by
+  rw [fcmpLeaf_eq_rat_eq ha f64IsFinite_zero, f64ValRat_zero]
+public theorem getD_mem_of_lt {α : Type} (l : List α) (d : α) {i : Nat} (hi : i < l.length) :
+    l.getD i d ∈ l := by
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]; exact List.getElem_mem hi
+public theorem insertSorted_length {p : Nat} (e : TopMEntry p) (l : List (TopMEntry p)) :
+    (insertSorted e l).length = l.length + 1 := by
+  induction l with
+  | nil => rfl
+  | cons hd tl ih => unfold insertSorted; split <;> simp [ih]
+public theorem insertSorted_mem {p : Nat} (e x : TopMEntry p) (l : List (TopMEntry p)) :
+    x ∈ insertSorted e l ↔ x = e ∨ x ∈ l := by
+  induction l with
+  | nil => simp [insertSorted]
+  | cons hd tl ih =>
+    unfold insertSorted; split
+    · simp
+    · simp only [List.mem_cons, ih]
+      exact ⟨fun h => by rcases h with rfl | rfl | h' <;> simp [*],
+             fun h => by rcases h with rfl | rfl | h' <;> simp [*]⟩
+public theorem list_cons_of_len {α : Type} {xs : List α} {n : Nat} (h : xs.length = n + 1) :
+    ∃ x tl, xs = x :: tl ∧ tl.length = n := by
+  cases xs with
+  | nil => cases h
+  | cons x tl => exact ⟨x, tl, rfl, Nat.succ.inj h⟩
+public theorem list_set_getD_eq {α : Type} (l : List α) (d : α) (i j : Nat) (v : α)
+    (hi : i < l.length) :
+    (l.set i v).getD j d = if j = i then v else l.getD j d := by
+  by_cases hji : j = i
+  · subst hji; simp [List.getD_eq_getElem?_getD, List.getElem?_set_self hi]
+  · simp [hji, List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hji)]
+public theorem nat_le_pow64_of_pow60 {a : Nat} (h : a < 2 ^ 60) : a ≤ 2 ^ 64 :=
+  Nat.le_of_lt (Nat.lt_trans h (by decide))
+public theorem nat_lt_pow64_of_pow60 {a : Nat} (h : a < 2 ^ 60) : a < 2 ^ 64 :=
+  Nat.lt_trans h (by decide)
+public theorem normSq_congr_dim {n n' : Nat} (heq : n' = n) (thetaWs : List (BitVec 64)) :
+    normSq (fun i : Fin n' => f64ValRat (thetaWs.getD i.val 0#64)) =
+      normSq (fun i : Fin n => f64ValRat (thetaWs.getD i.val 0#64)) := by
+  subst heq; rfl
+public theorem pairwise_take {α : Type} {R : α → α → Prop} {l : List α}
+    (hp : l.Pairwise R) (n : Nat) : (l.take n).Pairwise R := by
+  induction l generalizing n with
+  | nil => simp
+  | cons x xs ih =>
+    cases n with
+    | zero => simp
+    | succ n =>
+      have hc := List.pairwise_cons.mp hp
+      rw [List.take_succ_cons, List.pairwise_cons]
+      exact ⟨fun y hy => hc.1 y (List.mem_of_mem_take hy), ih hc.2 n⟩
+public theorem pu_col_split {pX : BitVec 64} {xWs : List (BitVec 64)} {n p : Nat}
+    {jBV nBV : BitVec 64} (hlen : xWs.length = n * p) (hj : jBV.toNat < p)
+    (hnEq : nBV.toNat = n) (hn : n ≤ bwenMaxDim) (hp : p ≤ l0CardMaxP) :
+    array64 pX xWs =
+      (array64 (pX + jBV * nBV * 8#64) ((xWs.drop (jBV.toNat * n)).take n) ⋆
+        (array64 pX (xWs.take (jBV.toNat * n)) ⋆
+          array64 (pX + jBV * nBV * 8#64 + BitVec.ofNat 64 (8 * n))
+            ((xWs.drop (jBV.toNat * n)).drop n))) := by
+  have hjn_le : jBV.toNat * n ≤ xWs.length := by
+    rw [hlen, Nat.mul_comm]; exact Nat.mul_le_mul_left n (Nat.le_of_lt hj)
+  have hjn_n_le : jBV.toNat * n + n ≤ xWs.length := by
+    rw [hlen, show jBV.toNat * n + n = (jBV.toNat + 1) * n from (Nat.succ_mul _ _).symm,
+      Nat.mul_comm n p]
+    exact Nat.mul_le_mul_right n hj
+  have haddr : pX + BitVec.ofNat 64 (8 * (jBV.toNat * n)) = pX + jBV * nBV * 8#64 := by
+    congr 1; apply BitVec.eq_of_toNat_eq; unfold bwenMaxDim at hn; unfold l0CardMaxP at hp
+    have hjn_lt : jBV.toNat * n < 2 ^ 35 := by
+      have : jBV.toNat * n ≤ 16384 * 1048576 := Nat.mul_le_mul (by omega) hn; omega
+    simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hnEq]
+    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    omega
+  rw [array64_split_at pX xWs (jBV.toNat * n) hjn_le,
+    array64_split_at (pX + BitVec.ofNat 64 (8 * (jBV.toNat * n)))
+      (xWs.drop (jBV.toNat * n)) n (by simp; omega), haddr]; sep_perm
+public theorem r_abs_nn {x : Rat} (h : 0 ≤ x) : x.abs = x := by rw [rat_abs_eq, ite_eq_left h]
+public theorem r_abs_sub_le (a b : Rat) : (a - b).abs ≤ a.abs + b.abs := by
+  rw [Rat.sub_eq_add_neg, ← rat_abs_neg b]; exact rat_abs_add_le a (-b)
+public theorem r_add {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
+  Rat.le_trans (Rat.add_le_add_right.mpr h1) (Rat.add_le_add_left.mpr h2)
+public theorem r_add_sub_cancel (a b : Rat) : a - b + b = a := by
+  rw [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero]
+public theorem r_al {a b c : Rat} (h : a ≤ b) : c + a ≤ c + b := Rat.add_le_add_left.mpr h
+public theorem r_an {a b : Rat} (ha : 0 ≤ a) (hb : 0 ≤ b) : 0 ≤ a + b := Rat.add_nonneg ha hb
+public theorem r_ar {a b c : Rat} (h : a ≤ b) : a + c ≤ b + c := Rat.add_le_add_right.mpr h
+public theorem r_div2_eq (a : Rat) : a / 2 = (1 / 2) * a := by
+  rw [Rat.div_def, Rat.div_def, Rat.one_mul, Rat.mul_comm]
+public theorem r_e : (0 : Rat) ≤ eta64 := Rat.le_of_lt eta64_pos
+public theorem r_inv_mul {a b : Rat} (ha : a ≠ 0) (hb : b ≠ 0) : (a * b)⁻¹ = a⁻¹ * b⁻¹ := by
+  have hab : a * b ≠ 0 := fun h => by
+    have h1 := congrArg (a⁻¹ * ·) h
+    rw [← Rat.mul_assoc, Rat.inv_mul_cancel a ha, Rat.one_mul, Rat.mul_zero] at h1; exact hb h1
+  have hm : (a * b) * (a⁻¹ * b⁻¹) = 1 := by
+    rw [show a * b * (a⁻¹ * b⁻¹) = (a * a⁻¹) * (b * b⁻¹) by ac_rfl,
+      Rat.mul_inv_cancel a ha, Rat.mul_inv_cancel b hb, Rat.mul_one]
+  have h2 := congrArg ((a * b)⁻¹ * ·) hm
+  rw [← Rat.mul_assoc, Rat.inv_mul_cancel (a * b) hab, Rat.one_mul, Rat.mul_one] at h2
+  exact h2.symm
+public theorem r_ml {a b c : Rat} (h : a ≤ b) (hc : 0 ≤ c) : c * a ≤ c * b :=
+  Rat.mul_le_mul_of_nonneg_left h hc
+public theorem r_mn {a b : Rat} (ha : 0 ≤ a) (hb : 0 ≤ b) : 0 ≤ a * b := Rat.mul_nonneg ha hb
+public theorem r_mr {a b c : Rat} (h : a ≤ b) (hc : 0 ≤ c) : a * c ≤ b * c :=
+  Rat.mul_le_mul_of_nonneg_right h hc
+public theorem r_mul_a3 (a b c d : Rat) : a * (b * c * d) = b * a * c * d := by ac_rfl
+public theorem r_mul_lcomm (a b c : Rat) : a * (b * c) = b * (a * c) := by ac_rfl
+public theorem r_mul_one_div (a b : Rat) : a * (1 / b) = a / b := by
+  rw [Rat.div_def, Rat.div_def, Rat.one_mul]
+public theorem r_mul_sub (a b c : Rat) : a * (b - c) = a * b - a * c := by
+  rw [Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_neg, ← Rat.sub_eq_add_neg]
+public theorem r_nadd (a b c : Nat) (h : (a + b == c) = true) :
+    OfNat.ofNat (α := Rat) a + OfNat.ofNat b = OfNat.ofNat c := by
+  change (a : Rat) + (b : Rat) = (c : Rat); rw [← Rat.natCast_add, beq_iff_eq.mp h]
+public theorem r_nat_s1 (c : Nat) (x : Rat) : ((c + 1 : Nat) : Rat) * x = (c : Rat) * x + x := by
+  rw [Rat.natCast_add, Rat.add_mul, show ((1 : Nat) : Rat) = 1 from rfl, Rat.one_mul]
+public theorem r_neg_sub (a b : Rat) : -(a - b) = b - a := by
+  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg, Rat.add_comm]
+public theorem r_nle (a b : Nat) (h : Nat.ble a b = true) :
+    OfNat.ofNat (α := Rat) a ≤ OfNat.ofNat b := Rat.natCast_le_natCast.mpr (Nat.le_of_ble_eq_true h)
+public theorem r_nlt (a b : Nat) (h : Nat.ble (a + 1) b = true) :
+    OfNat.ofNat (α := Rat) a < OfNat.ofNat b :=
+  Rat.natCast_lt_natCast.mpr (Nat.le_of_ble_eq_true h)
+public theorem r_nmul (a b c : Nat) (h : (a * b == c) = true) :
+    OfNat.ofNat (α := Rat) a * OfNat.ofNat b = OfNat.ofNat c := by
+  change (a : Rat) * (b : Rat) = (c : Rat); rw [← Rat.natCast_mul, beq_iff_eq.mp h]
+public theorem r_nn {n : Nat} : (0 : Rat) ≤ (n : Rat) := Rat.natCast_nonneg
+public theorem r_p2_le1 {k : Int} (hk : decide (k ≤ 0) = true) : pow2Z k ≤ 1 := by
+  rw [← pow2Z_zero]; exact pow2Z_le_of_le (of_decide_eq_true hk)
+public theorem r_p2_nat_le (c k : Nat) (h : Nat.ble c (2 ^ k) = true) :
+    OfNat.ofNat (α := Rat) c ≤ pow2Z (k : Int) := by
+  change (c : Rat) ≤ pow2Z (k : Int); rw [pow2Z_ofNat_eq k]
+  exact Rat.natCast_le_natCast.mpr (Nat.le_of_ble_eq_true h)
+public theorem r_p2_one_le {k : Int} (hk : decide (0 ≤ k) = true) : (1 : Rat) ≤ pow2Z k := by
+  rw [← pow2Z_zero]; exact pow2Z_le_of_le (of_decide_eq_true hk)
+public theorem r_qadd_q (a b d c : Nat) (h : (a + b == c) = true) :
+    OfNat.ofNat (α := Rat) a / OfNat.ofNat d + OfNat.ofNat b / OfNat.ofNat d =
+      OfNat.ofNat c / OfNat.ofNat d := by
+  change (a : Rat) / (d : Rat) + (b : Rat) / (d : Rat) = (c : Rat) / (d : Rat)
+  rw [Rat.div_def, Rat.div_def, Rat.div_def, ← Rat.add_mul, ← Rat.natCast_add, beq_iff_eq.mp h]
+public theorem r_qeq_n (a b c : Nat) (h : (Nat.ble 1 b && (a == c * b)) = true) :
+    OfNat.ofNat (α := Rat) a / OfNat.ofNat b = OfNat.ofNat c := by
+  have ⟨hb, heq⟩ := Bool.and_eq_true_iff.mp h; change (a : Rat) / (b : Rat) = (c : Rat)
+  have h1 : (a : Rat) = (c : Rat) * (b : Rat) := by rw [← Rat.natCast_mul, beq_iff_eq.mp heq]
+  rw [h1, Rat.mul_div_cancel (Rat.ne_of_gt (Rat.natCast_pos.mpr (Nat.le_of_ble_eq_true hb)))]
+public theorem r_qle (a b c d : Nat)
+    (h : (Nat.ble 1 b && Nat.ble 1 d && Nat.ble (a * d) (c * b)) = true) :
+    OfNat.ofNat (α := Rat) a / OfNat.ofNat b ≤ OfNat.ofNat c / OfNat.ofNat d := by
+  have ⟨h1, h3⟩ := Bool.and_eq_true_iff.mp h; have ⟨hb, hd⟩ := Bool.and_eq_true_iff.mp h1
+  change (a : Rat) / (b : Rat) ≤ (c : Rat) / (d : Rat)
+  rw [rat_div_le_iff (Rat.natCast_pos.mpr (Nat.le_of_ble_eq_true hb)),
+    show (c : Rat) / (d : Rat) * (b : Rat) = ((c : Rat) * (b : Rat)) / (d : Rat) by
+      rw [Rat.div_def, Rat.div_def]; ac_rfl,
+    rat_le_div_iff (Rat.natCast_pos.mpr (Nat.le_of_ble_eq_true hd)),
+    ← Rat.natCast_mul, ← Rat.natCast_mul]
+  exact Rat.natCast_le_natCast.mpr (Nat.le_of_ble_eq_true h3)
+public theorem r_qle_n (a b c : Nat) (h : (Nat.ble 1 b && Nat.ble a (c * b)) = true) :
+    OfNat.ofNat (α := Rat) a / OfNat.ofNat b ≤ OfNat.ofNat c := by
+  have ⟨hb, hle⟩ := Bool.and_eq_true_iff.mp h; change (a : Rat) / (b : Rat) ≤ (c : Rat)
+  rw [rat_div_le_iff (Rat.natCast_pos.mpr (Nat.le_of_ble_eq_true hb)), ← Rat.natCast_mul]
+  exact Rat.natCast_le_natCast.mpr (Nat.le_of_ble_eq_true hle)
+public theorem r_qnn (a b : Nat) (hb : Nat.ble 1 b = true) :
+    (0 : Rat) ≤ OfNat.ofNat a / OfNat.ofNat b :=
+  rat_div_nonneg Rat.natCast_nonneg (Rat.natCast_pos.mpr (Nat.le_of_ble_eq_true hb))
+public theorem r_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
+  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
+public theorem r_sub_pos {a b : Rat} (h : b < a) : 0 < a - b := by
+  have h1 := Rat.add_lt_add_right (c := -b).mpr h
+  rwa [Rat.add_neg_cancel, ← Rat.sub_eq_add_neg] at h1
+public theorem r_sub_sub (a b c : Rat) : a - b - c = a - (b + c) := by
+  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.neg_add, Rat.add_assoc]
+public theorem r_sub_tri (a b c : Rat) : (a - b) + (b - c) = a - c := by
+  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg,
+    show a + -b + (b + -c) = a + (-b + b) + -c by ac_rfl, Rat.neg_add_cancel, Rat.add_zero]
+public theorem r_sub_zero (a : Rat) : a - 0 = a := by
+  rw [Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
+public theorem r_tr {a b c : Rat} (h1 : a ≤ b) (h2 : b ≤ c) : a ≤ c := Rat.le_trans h1 h2
+public theorem r_u : (0 : Rat) ≤ u64 := Rat.le_of_lt u64_pos
+public theorem r_u128 : u64 ≤ 1 / 128 := by
+  have h : (128 : Rat) * u64 ≤ 1 := by
+    unfold u64
+    rw [show (128 : Rat) = pow2Z ((7 : Nat) : Int) by rw [pow2Z_ofNat_eq 7]; decide,
+      ← pow2Z_add, show (1 : Rat) = pow2Z 0 from rfl]
+    exact pow2Z_le_of_le (by decide)
+  rw [rat_le_div_iff (by decide : (0 : Rat) < 128), Rat.mul_comm]
+  exact h
+public theorem r_zero_sub (a : Rat) : 0 - a = -a := by
+  rw [Rat.sub_eq_add_neg, Rat.zero_add]
+public theorem rat_max0_eq_zero_of_le {x : Rat} (hx : x ≤ 0) : max (0 : Rat) x = 0 := by
+  change (if (0 : Rat) ≤ x then x else 0) = 0
+  by_cases h : (0 : Rat) ≤ x
+  · rw [ite_eq_left h]; exact Rat.le_antisymm hx h
+  · rw [ite_eq_right h]
+public theorem row_take_getD {ws : List (BitVec 64)} {a p j : Nat} (hj : j < p) :
+    ((ws.drop (a * p)).take p).getD j 0#64 = ws.getD (a * p + j) 0#64 := by
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_take, List.getElem?_drop, hj, ↓reduceIte]
+public theorem row_take_len {ws : List (BitVec 64)} {M p a : Nat}
+    (hlen : ws.length = M * p) (ha : a < M) :
+    ((ws.drop (a * p)).take p).length = p := by
+  simp only [List.length_take, List.length_drop, hlen]
+  have h1 : a * p + p = (a + 1) * p := (Nat.succ_mul a p).symm
+  have h2 : (a + 1) * p ≤ M * p := Nat.mul_le_mul_right p ha
+  omega
+public theorem list_len8_elim {α : Type} (xs : List α) (h : xs.length = 8) :
+    ∃ x0 x1 x2 x3 x4 x5 x6 x7, xs = [x0, x1, x2, x3, x4, x5, x6, x7] := by
+  obtain ⟨x0, t1, rfl, h1⟩ := list_cons_of_len h; obtain ⟨x1, t2, rfl, h2⟩ := list_cons_of_len h1
+  obtain ⟨x2, t3, rfl, h3⟩ := list_cons_of_len h2; obtain ⟨x3, t4, rfl, h4⟩ := list_cons_of_len h3
+  obtain ⟨x4, t5, rfl, h5⟩ := list_cons_of_len h4; obtain ⟨x5, t6, rfl, h6⟩ := list_cons_of_len h5
+  obtain ⟨x6, t7, rfl, h7⟩ := list_cons_of_len h6; obtain ⟨x7, t8, rfl, h8⟩ := list_cons_of_len h7
+  rw [List.eq_nil_of_length_eq_zero h8]
+  exact ⟨x0, x1, x2, x3, x4, x5, x6, x7, rfl⟩
+public theorem r_add3 {a1 b1 a2 b2 a3 b3 : Rat} (h1 : a1 ≤ b1) (h2 : a2 ≤ b2) (h3 : a3 ≤ b3) :
+    a1 + a2 + a3 ≤ b1 + b2 + b3 := r_add (r_add h1 h2) h3
+public theorem r_sub {a b c d : Rat} (h1 : a ≤ b) (h2 : d ≤ c) : a - c ≤ b - d := by
+  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; exact r_add h1 (Rat.neg_le_neg h2)
+public theorem r_le_add_r {a b : Rat} (hb : 0 ≤ b) : a ≤ a + b := by
+  have h := r_al (c := a) hb; rwa [Rat.add_zero] at h
+public theorem r_le_add_l {a b : Rat} (ha : 0 ≤ a) : b ≤ a + b := by
+  have h := r_ar (c := b) ha; rwa [Rat.zero_add] at h
+public theorem r_1le_mul {a b : Rat} (ha : 1 ≤ a) (hb : 0 ≤ b) : b ≤ a * b := by
+  have h := r_mr ha hb; rwa [Rat.one_mul] at h
+public theorem r_le1_mul {a b : Rat} (ha : a ≤ 1) (hb : 0 ≤ b) : a * b ≤ b := by
+  have h := r_mr ha hb; rwa [Rat.one_mul] at h
+public theorem r_nadd_q (c a b e : Nat) (h : (Nat.ble 1 b && (c * b + a == e)) = true) :
+    OfNat.ofNat (α := Rat) c + OfNat.ofNat a / OfNat.ofNat b = OfNat.ofNat e / OfNat.ofNat b := by
+  have ⟨hb, heq⟩ := Bool.and_eq_true_iff.mp h
+  change (c : Rat) + (a : Rat) / (b : Rat) = (e : Rat) / (b : Rat)
+  have hc : (c : Rat) = ((c * b : Nat) : Rat) / (b : Rat) :=
+    (r_qeq_n (c * b) b c (Bool.and_eq_true_iff.mpr ⟨hb, beq_iff_eq.mpr rfl⟩)).symm
+  rw [hc, Rat.div_def, Rat.div_def, Rat.div_def, ← Rat.add_mul, ← Rat.natCast_add,
+    beq_iff_eq.mp heq]
+public theorem r_nsub_q (c a b e : Nat)
+    (h : (Nat.ble 1 b && Nat.ble a (c * b) && (c * b - a == e)) = true) :
+    OfNat.ofNat (α := Rat) c - OfNat.ofNat a / OfNat.ofNat b = OfNat.ofNat e / OfNat.ofNat b := by
+  have ⟨h1, heq⟩ := Bool.and_eq_true_iff.mp h; have ⟨hb, hle⟩ := Bool.and_eq_true_iff.mp h1
+  have hadd : OfNat.ofNat (α := Rat) e / OfNat.ofNat b + OfNat.ofNat a / OfNat.ofNat b =
+      OfNat.ofNat c := by
+    have hs : e + a = c * b := by
+      rw [← beq_iff_eq.mp heq, Nat.sub_add_cancel (Nat.le_of_ble_eq_true hle)]
+    change (e : Rat) / (b : Rat) + (a : Rat) / (b : Rat) = (c : Rat)
+    rw [Rat.div_def, Rat.div_def, ← Rat.add_mul, ← Rat.div_def, ← Rat.natCast_add, hs]
+    exact r_qeq_n (c * b) b c (Bool.and_eq_true_iff.mpr ⟨hb, beq_iff_eq.mpr rfl⟩)
+  rw [← hadd, Rat.sub_eq_add_neg, Rat.add_assoc, Rat.add_neg_cancel, Rat.add_zero]
+public theorem r_qmul_n (a b c d : Nat) (h : (Nat.ble 1 b && (a * c == d * b)) = true) :
+    OfNat.ofNat (α := Rat) a / OfNat.ofNat b * OfNat.ofNat c = OfNat.ofNat d := by
+  change (a : Rat) / (b : Rat) * (c : Rat) = (d : Rat)
+  rw [Rat.div_def, Rat.mul_assoc, Rat.mul_comm ((b : Rat)⁻¹), ← Rat.mul_assoc, ← Rat.div_def,
+    ← Rat.natCast_mul]; exact r_qeq_n (a * c) b d h
+public theorem r_qeq_q (a b c d : Nat)
+    (h : (Nat.ble 1 b && Nat.ble 1 d && (a * d == c * b)) = true) :
+    OfNat.ofNat (α := Rat) a / OfNat.ofNat b = OfNat.ofNat c / OfNat.ofNat d := by
+  have ⟨h1, heq⟩ := Bool.and_eq_true_iff.mp h; have ⟨hb, hd⟩ := Bool.and_eq_true_iff.mp h1
+  exact Rat.le_antisymm
+    (r_qle a b c d (Bool.and_eq_true_iff.mpr
+      ⟨h1, Nat.ble_eq.mpr (Nat.le_of_eq (beq_iff_eq.mp heq))⟩))
+    (r_qle c d a b (Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨hd, hb⟩,
+      Nat.ble_eq.mpr (Nat.le_of_eq (beq_iff_eq.mp heq).symm)⟩))
+public theorem r_p2_scale {x : Rat} (c k : Nat) (e r : Int) (hx : x ≤ pow2Z e)
+    (h1 : Nat.ble c (2 ^ k) = true) (h2 : decide ((k : Int) + e ≤ r) = true) :
+    OfNat.ofNat c * x ≤ pow2Z r := by
+  have h1' : OfNat.ofNat c * x ≤ pow2Z (k : Int) * pow2Z e :=
+    r_tr (r_ml hx (r_nle 0 c rfl)) (r_mr (r_p2_nat_le c k h1) (Rat.le_of_lt (pow2Z_pos e)))
+  rw [← pow2Z_add] at h1'; exact r_tr h1' (pow2Z_le_of_le (of_decide_eq_true h2))
+public theorem r_4u_nn : (0 : Rat) ≤ 4 * u64 := r_mn (r_nle 0 4 rfl) r_u
+public theorem list_len24_elim {α : Type} (xs : List α) (h : xs.length = 24) :
+    ∃ x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x19 x20 x21 x22 x23,
+      xs = [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17,
+            x18, x19, x20, x21, x22, x23] := by
+  have h8 : 8 ≤ xs.length := h ▸ (by decide : 8 ≤ 24)
+  have h16 : 8 ≤ (xs.drop 8).length := by rw [List.length_drop, h]; decide
+  obtain ⟨x0, x1, x2, x3, x4, x5, x6, x7, ha⟩ :=
+    list_len8_elim (xs.take 8) (List.length_take_of_le h8)
+  obtain ⟨x8, x9, x10, x11, x12, x13, x14, x15, hb⟩ :=
+    list_len8_elim ((xs.drop 8).take 8) (List.length_take_of_le h16)
+  obtain ⟨x16, x17, x18, x19, x20, x21, x22, x23, hc⟩ :=
+    list_len8_elim (xs.drop 16) (by rw [List.length_drop, h])
+  have heq : xs = xs.take 8 ++ (xs.drop 8).take 8 ++ xs.drop 16 := by
+    rw [List.append_assoc, show xs.drop 16 = (xs.drop 8).drop 8 by rw [List.drop_drop],
+      List.take_append_drop, List.take_append_drop]
+  rw [ha, hb, hc] at heq
+  exact ⟨x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17,
+    x18, x19, x20, x21, x22, x23, heq⟩
+public theorem r_abs_band {x e M d : Rat} (he : e.abs ≤ M) (hlo : e - d ≤ x) (hhi : x ≤ e + d) :
+    x.abs ≤ M + d := by
+  have ⟨h1, h2⟩ := rat_abs_le_iff.mp he; refine rat_abs_le_iff.mpr ⟨?_, r_tr hhi (r_ar h2)⟩
+  rw [Rat.neg_add, ← Rat.sub_eq_add_neg]; exact r_tr (r_sub h1 Rat.le_refl) hlo
+public theorem r_sub_nn {a b : Rat} (h : b ≤ a) : 0 ≤ a - b := by
+  have h1 := r_sub h (Rat.le_refl (a := b)); rwa [Rat.sub_self] at h1
+public theorem r_sub_le_self {a b : Rat} (hb : 0 ≤ b) : a - b ≤ a := by
+  rw [Rat.sub_right_le_iff_le_add]; exact r_le_add_r hb
+public theorem r_hu4 : 4 * u64 ≤ 1 / 8 := by
+  have h := r_ml r_u128 (by decide : (0 : Rat) ≤ 4)
+  rw [show (4 : Rat) * (1 / 128) = 4 / 128 by rw [Rat.div_def, Rat.div_def, Rat.one_mul]] at h
+  exact r_tr h (r_qle 4 128 1 8 rfl)
+public theorem r_p2_sum3 {x y z : Rat} {k c : Int} (hx : x ≤ pow2Z k) (hy : y ≤ pow2Z k)
+    (hz : z ≤ pow2Z k) (hkc : decide (2 + k ≤ c) = true) : x + y + z ≤ pow2Z c := by
+  have h3 : x + y + z ≤ 3 * pow2Z k := by
+    rw [← r_nadd 2 1 3 rfl, ← r_nadd 1 1 2 rfl, Rat.add_mul, Rat.add_mul, Rat.one_mul]
+    exact r_add3 hx hy hz
+  exact r_tr h3 (r_p2_scale 3 2 k c Rat.le_refl rfl hkc)
+public theorem r_4u_le1 : 4 * u64 ≤ 1 := r_tr r_hu4 (r_qle_n 1 8 1 rfl)
+
+end Kit
 
 end LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers

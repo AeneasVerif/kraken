@@ -15,6 +15,7 @@ import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
 
 /-!
 # `NumOpt.Proofs.L0CardChecker.StackInfeas`: WP Proofs for Functions 16–17 (`<= std3`)
@@ -38,33 +39,15 @@ open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext FC.Head LeanQbe.
 open Spec Src.L0CardChecker Proofs CheckerHelpers L0CardSpecs Specs FrameHelpers MathHelpers
 open StepHelpers TileColStepHelpers Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (bv_sub1_toNat)
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (bv8_eq_3_add
+  bv8_eq_of_setWidth32_eq bv8_ne_of_setWidth32_ne bv_pos_of_ne0 finCount_fin64_step finCount_lt_full
+  finCount_lt_zero i8_row_take_getD i8_row_take_len n_align8_le n_le_align8 n_lt_succ_iff_ne
+  n_lt_succ_ne n_sub1_add1 n_sub1_lt n_sub_lt sos1_prod_lt wp_join_group_eb wp_with_mem)
 
-private theorem n_sub_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a := by
-  rw [Nat.sub_succ']; exact Nat.sub_lt (Nat.sub_pos_of_lt h) Nat.zero_lt_one
-private theorem n_lt_ne {k a : Nat} (h : k < a + 1) (hne : k ≠ a) : k < a :=
-  Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp h) hne
-private theorem n_lt_succ_iff_ne {k a : Nat} (hne : k ≠ a) : (k < a + 1) ↔ (k < a) :=
-  ⟨fun h => n_lt_ne h hne, fun h => Nat.lt_succ_of_lt h⟩
-private theorem n_sub1_lt {a : Nat} (h : 0 < a) : a - 1 < a := Nat.sub_lt h Nat.zero_lt_one
-private theorem n_sub1_add1 {a : Nat} (h : 0 < a) : a = (a - 1) + 1 := (Nat.sub_add_cancel h).symm
-private theorem bv_pos_of_ne0 {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat :=
-  Nat.pos_of_ne_zero fun hz => h (BitVec.eq_of_toNat_eq hz)
-private theorem bv_sub1_toNat {x : BitVec 64} (h : 0 < x.toNat) : (x - 1#64).toNat = x.toNat - 1 :=
-  BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
-private theorem n_align8_ge (x : Nat) : x ≤ bwenAlign8 x := by
-  have h1 := Nat.div_add_mod (x + 7) 8
-  have h2 : (x + 7) % 8 ≤ 7 := Nat.le_of_lt_succ (Nat.mod_lt (x + 7) (by decide : 0 < 8))
-  rw [bwenAlign8, Nat.mul_comm]
-  exact Nat.le_of_add_le_add_right (h1 ▸ Nat.add_le_add_left h2 _)
-private theorem n_align8_le (x : Nat) : bwenAlign8 x ≤ x + 7 := by
-  rw [bwenAlign8, Nat.mul_comm]
-  exact Nat.le_trans (Nat.le_add_right _ ((x + 7) % 8)) (Nat.le_of_eq (Nat.div_add_mod (x + 7) 8))
 private theorem rat_ite01_nn (c : Prop) [Decidable c] : (0 : Rat) ≤ if c then (1 : Rat) else 0 :=
   if h : c then (ite_eq_left h) ▸ (by decide : (0 : Rat) ≤ 1)
   else (ite_eq_right h) ▸ Rat.le_refl
-private theorem bv8_eq_3_add {a : BitVec 8} (h3 : 3 ≤ a.toNat) :
-    a = BitVec.ofNat 8 (3 + (a.toNat - 3)) :=
-  BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.add_sub_of_le h3, Nat.mod_eq_of_lt a.isLt])
 private theorem bv8_ge3_of_ne012 {a : BitVec 8} (h0 : a ≠ 0#8) (h1 : a ≠ 1#8) (h2 : a ≠ 2#8) :
     3 ≤ a.toNat := by
   match hm : a.toNat with
@@ -82,10 +65,6 @@ private theorem bv8_eq1_of_lt3 {a : BitVec 8} (hlt : a.toNat < 3) (h0 : a ≠ 0#
 
 /-! ## 1. Pure Helpers: Support Lower Bound, Box Infeasibility, Row Splits, & State Splits -/
 
-private theorem wp_with_mem {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {e : Expr Val Cont rs} {m : Mem 64} (h : ∀ m' : Mem 64, m' = m → wp Γ Q X e m') :
-    wp Γ Q X e m := h m rfl
-
 private theorem decodeL0C1Stack_congr {p stride : Nat}
     {a1 a2 : List (BitVec 8)} {m1 m2 : List (BitVec 64)} :
     ∀ k : Nat,
@@ -100,36 +79,6 @@ private theorem decodeL0C1Stack_congr {p stride : Nat}
       · exact hm k (Nat.lt_succ_self k)
     · exact decodeL0C1Stack_congr k
         (fun r hr => ha r (Nat.lt_succ_of_lt hr)) (fun r hr => hm r (Nat.lt_succ_of_lt hr))
-
-private theorem i8_row_take_len {bs : List (BitVec 8)} {rows stride r : Nat}
-    (hlen : bs.length = rows * stride) (hr : r < rows) :
-    ((bs.drop (r * stride)).take stride).length = stride := by
-  simp only [List.length_take, List.length_drop, hlen]
-  exact Nat.min_eq_left (Nat.le_sub_of_add_le'
-    ((Nat.succ_mul r stride).symm ▸ Nat.mul_le_mul_right stride hr))
-
-private theorem i8_row_take_getD {bs : List (BitVec 8)} {r stride j : Nat} (hj : j < stride) :
-    ((bs.drop (r * stride)).take stride).getD j 0#8 = bs.getD (r * stride + j) 0#8 := by
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_take, List.getElem?_drop, hj, ↓reduceIte]
-
-private theorem finCount_fin64_step {g : Nat} (hg : g < 64) (q : Fin 64 → Bool) :
-    finCount (fun k : Fin 64 => decide (k.val < g + 1) && q k) =
-      finCount (fun k : Fin 64 => decide (k.val < g) && q k) + (if q ⟨g, hg⟩ then 1 else 0) :=
-  finCount_lt_step_eq hg q
-
-private theorem finCount_lt_zero' {n : Nat} (q : Fin n → Bool) :
-    finCount (fun k : Fin n => decide (k.val < 0) && q k) = 0 := by
-  have h : (finCount (fun k : Fin n => decide (k.val < 0) && q k) : Rat) = 0 := by
-    rw [finCount_cast_rat]
-    have hz : (fun k : Fin n => if (decide (k.val < 0) && q k) = true then (1 : Rat) else 0) =
-      fun _ => 0 :=
-      funext fun _ => by simp
-    rw [hz]; exact finSum_zero
-  exact Rat.natCast_inj.mp h
-
-private theorem finCount_lt_full {n : Nat} (q : Fin n → Bool) :
-    finCount (fun k : Fin n => decide (k.val < n) && q k) = finCount q := by
-  congr 1; funext k; simp [k.isLt]
 
 /-- Lower bound on `supportCount β`: every `FIXED1` coordinate and every active SOS1 group
 contributes a distinct nonzero entry of `β`! -/
@@ -341,26 +290,6 @@ private abbrev infStCells (stPtr : BitVec 64) (st : BwenL0C1StateStruct)
 
 fc_unfold infStCells
 
-private theorem bv8_eq_of_setWidth32_eq {a b : BitVec 8}
-    (h : BitVec.setWidth 32 a = BitVec.setWidth 32 b) : a = b := by
-  have h' := congrArg BitVec.toNat h
-  simp only [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans a.isLt (by decide : 2 ^ 8 <
-    2 ^ 32)),
-    Nat.mod_eq_of_lt (Nat.lt_trans b.isLt (by decide : 2 ^ 8 < 2 ^ 32))] at h'
-  exact BitVec.eq_of_toNat_eq h'
-
-private theorem bv8_ne_of_setWidth32_ne {a b : BitVec 8}
-    (h : BitVec.setWidth 32 a ≠ BitVec.setWidth 32 b) : a ≠ b :=
-  fun heq => h (congrArg (BitVec.setWidth 32) heq)
-
-private theorem wp_join_group_eb {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs} (Inv : Tup Val ts → Mem 64 → Prop)
-    (hentry : ∀ (J : Cont ts), (∀ xs m', Inv xs m' → J xs m') → wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) xs m', Inv xs m' → wp Γ Q X ((bodies (J, ())).get Member.here xs) m') :
-    wp Γ Q X (Expr.group bodies entry) m :=
-  wp_join_group Inv hbody hentry
-
 private theorem l0c1StMem_split_inf (stPtr : BitVec 64) (st : BwenL0C1StateStruct) :
     BwenL0C1StateMem stPtr st = infStCells stPtr st st.cert.err_code st.sp := by
   unfold BwenL0C1StateMem infStCells infStShield Shield
@@ -558,10 +487,10 @@ private theorem infeas_tag6_loop3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         fsteps
         all_goals tactic =>
           first
-          | exact ⟨Nat.zero_le _, by rw [h0BV, finCount_lt_zero'], fun h => nomatch h⟩
-          | exact ⟨by rw [h0BV, finCount_lt_zero'], fun h => nomatch h⟩
+          | exact ⟨Nat.zero_le _, by rw [h0BV, finCount_lt_zero], fun h => nomatch h⟩
+          | exact ⟨by rw [h0BV, finCount_lt_zero], fun h => nomatch h⟩
           | exact Nat.zero_le _
-          | rw [h0BV, finCount_lt_zero']
+          | rw [h0BV, finCount_lt_zero]
           | (intro h; cases h))
     (fun J3 (gBV, mpAct, empMp, ()) ⟨hgLe3, hmpActEq, hempOk⟩ ih3 => ?_)
   by_cases hgDone : 64 ≤ gBV.toNat
@@ -795,7 +724,7 @@ private theorem infeas_tag6_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   unfold infeasTag6Loop2Sub
   subst htopPtr
   have hloL := hVal.hloL; have hhiL := hVal.hhiL
-  have hStrGe : P.p ≤ bwenAlign8 P.p := n_align8_ge P.p
+  have hStrGe : P.p ≤ bwenAlign8 P.p := n_le_align8 P.p
   let ndTop : L0C1Node P.p := decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs
     (st0.sp.toNat - 1)
   refine wp_loop_inv (ts := [i64, i64, .bool, i64])
@@ -820,8 +749,8 @@ private theorem infeas_tag6_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (fun (_, _, _, jBV, ()) _ => P.p - jBV.toNat)
     (fun J2 hJ2 => by
       sym => fsteps; tactic =>
-        exact ⟨mc1, hm1, hmc1L, Nat.zero_le _, by rw [h0BV, finCount_lt_zero'],
-          by rw [h0BV, finCount_lt_zero'], fun g => by rw [hzeroAll g, h0BV, finCount_lt_zero'],
+        exact ⟨mc1, hm1, hmc1L, Nat.zero_le _, by rw [h0BV, finCount_lt_zero],
+          by rw [h0BV, finCount_lt_zero], fun g => by rw [hzeroAll g, h0BV, finCount_lt_zero],
           fun h => nomatch h⟩)
     (fun J2 (k1, nUnd, boxInf, jBV, ()) m2 ⟨mc2, hm2, hmc2L, hjLe2, hk1Eq, hnuEq, hmcEq,
       hboxOk⟩ ih2 => ?_)
@@ -1050,11 +979,6 @@ private def infRowMem (probPtr stPtr errC sp' : BitVec 64) (p : Nat)
     infSaRest st0 sb0 p ⋆ array64 st0.pStackMm sb0.stackMmWs ⋆
     array64 st0.pTileMpCnt mc ⋆ infSbSh st0 sb0 ⋆ R
 
-private theorem inf_prod_lt {p md : Nat} (hp : p ≤ 16384) (hmd : md ≤ p + 2) :
-    md * bwenAlign8 p < 2 ^ 40 :=
-  Nat.lt_of_le_of_lt (Nat.mul_le_mul (Nat.le_trans hmd (Nat.add_le_add_right hp 2))
-    (Nat.le_trans (n_align8_le p) (Nat.add_le_add_right hp 7))) (by decide)
-
 private theorem inf_mk_wf {n p M maxD : Nat} {sb0 : L0C1Bufs}
     {sa' : List (BitVec 8)} {mc' : List (BitVec 64)}
     (hsbWf : L0C1BufsWf n p M maxD sb0)
@@ -1137,8 +1061,8 @@ private theorem l0c1_step_infeas_tag6_wp (Γ : Env)
   have hPp := hVal.hp; have hpM := hVal.hpM
   have hp16k : P.p ≤ 16384 := by unfold l0c1MaxP at hpM; exact hpM
   have hPtSelf : L0C1PtEq st0 st0 := l0c1PtEq_refl st0
-  have hStrGe : P.p ≤ bwenAlign8 P.p := n_align8_ge P.p
-  have hProdLt : st0.maxDepth.toNat * bwenAlign8 P.p < 2 ^ 40 := inf_prod_lt hp16k hmdLe
+  have hStrGe : P.p ≤ bwenAlign8 P.p := n_le_align8 P.p
+  have hProdLt : st0.maxDepth.toNat * bwenAlign8 P.p < 2 ^ 40 := sos1_prod_lt hp16k hmdLe
   have hSaL : sb0.stackAssignBs.length = st0.maxDepth.toNat * bwenAlign8 P.p := hsbWf.2.2.2.2.2.1
   have hMmL : sb0.stackMmWs.length = st0.maxDepth.toNat := hsbWf.2.2.2.2.2.2.1
   have hMcL : sb0.tileMpCntWs.length = l0c1TileB * 64 := hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.1
@@ -1216,7 +1140,7 @@ private theorem l0c1_step_infeas_tag6_wp (Γ : Env)
             rw [hpk, list_set_getD_eq _ _ _ _ _ (hmc1L' ▸ Nat.lt_trans hgLt (by decide))]
             by_cases hgg : g.val = gBV.toNat
             · simp [hgg]
-            · simp [hgg]; exact hzero1 g (n_lt_ne hg hgg)
+            · simp [hgg]; exact hzero1 g (n_lt_succ_ne hg hgg)
         · -- Exit zeroing loop → delegate Loop 2 + Loop 3 to `infeas_tag6_loop2_wp`!
           ftactic =>
             have hgDone : 64 ≤ gBV.toNat := Nat.le_of_not_lt (by assumption)
@@ -1275,8 +1199,8 @@ private theorem l0c1_step_infeas_tag7_wp (Γ : Env)
   have hPp := hVal.hp; have hpM := hVal.hpM
   have hp16k : P.p ≤ 16384 := by unfold l0c1MaxP at hpM; exact hpM
   have hPtSelf : L0C1PtEq st0 st0 := l0c1PtEq_refl st0
-  have hStrGe : P.p ≤ bwenAlign8 P.p := n_align8_ge P.p
-  have hProdLt : st0.maxDepth.toNat * bwenAlign8 P.p < 2 ^ 40 := inf_prod_lt hp16k hmdLe
+  have hStrGe : P.p ≤ bwenAlign8 P.p := n_le_align8 P.p
+  have hProdLt : st0.maxDepth.toNat * bwenAlign8 P.p < 2 ^ 40 := sos1_prod_lt hp16k hmdLe
   have hSaL : sb0.stackAssignBs.length = st0.maxDepth.toNat * bwenAlign8 P.p := hsbWf.2.2.2.2.2.1
   have hMmL : sb0.stackMmWs.length = st0.maxDepth.toNat := hsbWf.2.2.2.2.2.2.1
   have hMcL : sb0.tileMpCntWs.length = l0c1TileB * 64 := hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.1
@@ -1329,7 +1253,7 @@ private theorem l0c1_step_infeas_tag7_wp (Γ : Env)
           mpAct.toNat = finCount (fun g : Fin 64 =>
             decide (g.val < gBV.toNat) && bit64Test ndTop.mm g.val))
         (fun (_, gBV, ()) => 64 - gBV.toNat)
-        (fun J1 hJ1 => by sym => fsteps; tactic => rw [h0BV, finCount_lt_zero'])
+        (fun J1 hJ1 => by sym => fsteps; tactic => rw [h0BV, finCount_lt_zero])
         (fun J1 (mpAct, gBV, ()) ⟨hgLe, hmpEq⟩ ih1 => ?_)
       by_cases hgDone : 64 ≤ gBV.toNat
       · have hgEq : gBV.toNat = 64 := Nat.le_antisymm hgLe hgDone
@@ -1344,7 +1268,7 @@ private theorem l0c1_step_infeas_tag7_wp (Γ : Env)
                   decide (k.val < jBV.toNat) && (ndTop.raw k == 2#8)))
               (fun (_, jBV, ()) => P.p - jBV.toNat)
               (fun J2 hJ2 => by sym => fsteps; tactic =>
-                exact ⟨Nat.zero_le _, by rw [h0BV, finCount_lt_zero']⟩)
+                exact ⟨Nat.zero_le _, by rw [h0BV, finCount_lt_zero]⟩)
               (fun J2 (k1, jBV, ()) ⟨hjLe, hk1Eq⟩ ih2 => ?_)
             by_cases hjDone : P.p ≤ jBV.toNat
             · have hjEq : jBV.toNat = P.p := Nat.le_antisymm hjLe hjDone
@@ -1519,8 +1443,8 @@ private theorem l0c1_step_infeas_tag8_wp (Γ : Env)
   have hPp := hVal.hp; have hpM := hVal.hpM
   have hp16k : P.p ≤ 16384 := by unfold l0c1MaxP at hpM; exact hpM
   have hPtSelf : L0C1PtEq st0 st0 := l0c1PtEq_refl st0
-  have hStrGe : P.p ≤ bwenAlign8 P.p := n_align8_ge P.p
-  have hProdLt : st0.maxDepth.toNat * bwenAlign8 P.p < 2 ^ 40 := inf_prod_lt hp16k hmdLe
+  have hStrGe : P.p ≤ bwenAlign8 P.p := n_le_align8 P.p
+  have hProdLt : st0.maxDepth.toNat * bwenAlign8 P.p < 2 ^ 40 := sos1_prod_lt hp16k hmdLe
   have hSaL : sb0.stackAssignBs.length = st0.maxDepth.toNat * bwenAlign8 P.p := hsbWf.2.2.2.2.2.1
   have hMmL : sb0.stackMmWs.length = st0.maxDepth.toNat := hsbWf.2.2.2.2.2.2.1
   have hMcL : sb0.tileMpCntWs.length = l0c1TileB * 64 := hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.1
@@ -1588,7 +1512,7 @@ private theorem l0c1_step_infeas_tag8_wp (Γ : Env)
         (fun (_, _, jBV, ()) => P.p - jBV.toNat)
         (fun J1 hJ1 => by
           sym => fsteps; tactic =>
-            exact ⟨Nat.zero_le _, by rw [h0BV, finCount_lt_zero'], by rw [h0BV, finCount_lt_zero'],
+            exact ⟨Nat.zero_le _, by rw [h0BV, finCount_lt_zero], by rw [h0BV, finCount_lt_zero],
               fun _ h => absurd h (Nat.not_lt_zero _)⟩)
         (fun J1 (k1, nUnd, jBV, ()) ⟨hjLe, hk1Eq, hnuEq, hnoMp⟩ ih1 => ?_)
       by_cases hjDone : P.p ≤ jBV.toNat
@@ -1721,7 +1645,7 @@ private theorem l0c1_step_infeas_tag8_wp (Γ : Env)
                  fun k hk => by
                    rw [hj1] at hk; by_cases hkj : k.val = jBV.toNat
                    · exact Or.inr (Or.inr (by have : k = jF := Fin.ext hkj; subst this; exact hs2))
-                   · exact hnoMp k (n_lt_ne hk hkj)⟩)
+                   · exact hnoMp k (n_lt_succ_ne hk hkj)⟩)
             | (have hs0 : ndTop.raw jF = 0#8 := by
                  rw [← hTopEq jF, ← getElem_eq_getD topInit 0#8 hjTop rfl]
                  have h1 : BitVec.setWidth 32 (topInit[jBV.toNat]'hjTop) = 0 := by assumption
@@ -1731,7 +1655,7 @@ private theorem l0c1_step_infeas_tag8_wp (Γ : Env)
                  fun k hk => by
                    rw [hj1] at hk; by_cases hkj : k.val = jBV.toNat
                    · exact Or.inl (by have : k = jF := Fin.ext hkj; subst this; exact hs0)
-                   · exact hnoMp k (n_lt_ne hk hkj)⟩)
+                   · exact hnoMp k (n_lt_succ_ne hk hkj)⟩)
             | (have hs1 : ndTop.raw jF = 1#8 := by
                  have hne0 : ndTop.raw jF ≠ 0#8 := by
                    rw [← hTopEq jF, ← getElem_eq_getD topInit 0#8 hjTop rfl]
@@ -1749,8 +1673,7 @@ private theorem l0c1_step_infeas_tag8_wp (Γ : Env)
                  fun k hk => by
                    rw [hj1] at hk; by_cases hkj : k.val = jBV.toNat
                    · exact Or.inr (Or.inl (by have : k = jF := Fin.ext hkj; subst this; exact hs1))
-                   · exact hnoMp k (n_lt_ne hk hkj)⟩)
-
+                   · exact hnoMp k (n_lt_succ_ne hk hkj)⟩)
 
 public section
 
@@ -1764,7 +1687,6 @@ theorem l0c1_step_infeas_collapse_wp (Γ : Env) :
   · exact l0c1_step_infeas_tag6_wp Γ probPtr stPtr mem Q X hpre
   · exact l0c1_step_infeas_tag7_wp Γ probPtr stPtr mem Q X hpre
   · exact l0c1_step_infeas_tag8_wp Γ probPtr stPtr mem Q X hpre
-
 
 end
 

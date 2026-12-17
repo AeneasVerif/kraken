@@ -53,6 +53,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.LeafPrimalKMath
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafMath
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (list_set_getD_eq pu_col_split)
 
 /-! ## 1. Framing Helpers & `c0_subexpr!` Slices for `bwen_l0_card_primal_upper` -/
 
@@ -88,38 +89,6 @@ private theorem cardPuCMem_rejoin {probPtr lam0Ptr betaPtr work2nPtr outPtr : Bi
   unfold CardPuCMem at hm
   unfold ProbMem BwenProbMem BwenProbStruct.toWords BwenCertOutMem BwenCertOutStruct.toWords
   rw [array64_append, haddr]; exact sep_cast hm (by sep_perm)
-
-private theorem puC_col_split {pX : BitVec 64} {xWs : List (BitVec 64)} {n p : Nat}
-    {jBV nBV : BitVec 64} (hlen : xWs.length = n * p) (hj : jBV.toNat < p)
-    (hnEq : nBV.toNat = n) (hn : n ≤ bwenMaxDim) (hp : p ≤ l0CardMaxP) :
-    array64 pX xWs =
-      (array64 (pX + jBV * nBV * 8#64) ((xWs.drop (jBV.toNat * n)).take n) ⋆
-        (array64 pX (xWs.take (jBV.toNat * n)) ⋆
-          array64 (pX + jBV * nBV * 8#64 + BitVec.ofNat 64 (8 * n))
-            ((xWs.drop (jBV.toNat * n)).drop n))) := by
-  have hjn_le : jBV.toNat * n ≤ xWs.length := by
-    rw [hlen, Nat.mul_comm]; exact Nat.mul_le_mul_left n (Nat.le_of_lt hj)
-  have hjn_n_le : jBV.toNat * n + n ≤ xWs.length := by
-    rw [hlen, show jBV.toNat * n + n = (jBV.toNat + 1) * n from (Nat.succ_mul _ _).symm,
-      Nat.mul_comm n p]
-    exact Nat.mul_le_mul_right n hj
-  have haddr : pX + BitVec.ofNat 64 (8 * (jBV.toNat * n)) = pX + jBV * nBV * 8#64 := by
-    congr 1; apply BitVec.eq_of_toNat_eq; unfold bwenMaxDim at hn; unfold l0CardMaxP at hp
-    have hjn_lt : jBV.toNat * n < 2 ^ 35 := by
-      have : jBV.toNat * n ≤ 16384 * 1048576 := Nat.mul_le_mul (by omega) hn; omega
-    simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hnEq]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-    omega
-  rw [array64_split_at pX xWs (jBV.toNat * n) hjn_le,
-    array64_split_at (pX + BitVec.ofNat 64 (8 * (jBV.toNat * n)))
-      (xWs.drop (jBV.toNat * n)) n (by simp; omega), haddr]; sep_perm
-
-private theorem puC_list_set_getD {α : Type} (l : List α) (d : α) (i j : Nat) (v : α)
-    (hi : i < l.length) :
-    (l.set i v).getD j d = if j = i then v else l.getD j d := by
-  by_cases hji : j = i
-  · subst hji; simp [List.getD_eq_getElem?_getD, List.getElem?_set_self hi]
-  · simp [hji, List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hji)]
 
 private theorem bwen_penCoord_zero {n p : Nat} (B : BwenProblem n p) (k : Fin p) :
     B.penCoord k 0 = 0 := by
@@ -773,7 +742,7 @@ private theorem card_pu_col_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   have hXVal := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hbjAbs : (β jF).abs ≤ Rg.M_β := by
     have ⟨h1, h2⟩ := hBox jF; have ⟨h3, h4⟩ := Rg.hbox jF; rw [rat_abs_le_iff] at h3 h4 ⊢; grind
-  have hColSp := puC_col_split (pX := ps.pX) hXLen hjLt hPn hPnMax hPpMax
+  have hColSp := pu_col_split (pX := ps.pX) hXLen hjLt hPn hPnMax hPpMax
   have hColLen : ((pb.xWs.drop (j.toNat * P.n)).take P.n).length = P.n := col_take_len hXLen hjLt
   let xjWs := (pb.xWs.drop (j.toNat * P.n)).take P.n
   let Rrest : Mem 64 → Prop :=
@@ -898,8 +867,8 @@ private theorem card_pu_col_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       · tactic =>
                           refine ⟨by rw [hi1]; omega, rL1.set i.toNat nlW, rH1.set i.toNat nhW,
                             by simp [hrL1], by simp [hrH1], fun k => ?_, by framecalc⟩
-                          rw [puC_list_set_getD rL1 0#64 i.toNat k.val nlW (by omega),
-                            puC_list_set_getD rH1 0#64 i.toNat k.val nhW (by omega), hi1]
+                          rw [list_set_getD_eq rL1 0#64 i.toNat k.val nlW (by omega),
+                            list_set_getD_eq rH1 0#64 i.toNat k.val nhW (by omega), hi1]
                           by_cases hki : k.val = i.toNat
                           · have hkEq : k = iF := Fin.ext hki; subst hkEq
                             simp only [hki, ↓reduceIte, Nat.lt_succ_self]
@@ -1370,8 +1339,8 @@ public theorem bwen_l0_card_primal_upper_k_comp_wp (Γ : Env)
                     by simp [hrLoL], by simp [hrHiL], fun k hk => ?_,
                     by unfold CardPuCMem; framecalc⟩
                   rw [hi1] at hk
-                  rw [puC_list_set_getD rLo 0#64 i.toNat k.val _ (by omega),
-                    puC_list_set_getD rHi 0#64 i.toNat k.val _ (by omega)]
+                  rw [list_set_getD_eq rLo 0#64 i.toNat k.val _ (by omega),
+                    list_set_getD_eq rHi 0#64 i.toNat k.val _ (by omega)]
                   by_cases hki : k.val = i.toNat
                   · simp only [hki, ↓reduceIte]
                     have hyE :=

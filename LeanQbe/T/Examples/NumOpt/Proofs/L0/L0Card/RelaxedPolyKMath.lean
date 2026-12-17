@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.RelaxedCoordMath
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafMath
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafCcdMath
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
 
 /-!
 # `NumOpt.Proofs.L0Card.RelaxedPolyKMath`: Support-`K` (`ρ > 0`) Leaf Contraction & Closure Math
@@ -31,6 +32,11 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.CompleteSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.RelaxedCoordMath
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafMath
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafCcdMath
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (r_abs_nn r_add r_add_sub_cancel
+  r_div2_eq r_inv_mul r_le_add_l r_le_add_r r_mul_sub r_nadd r_neg_sub r_nle r_nlt r_nmul r_qeq_n
+  r_qle r_qmul_n r_qnn r_sub r_sub_mul r_sub_nn r_sub_pos r_sub_tri r_sub_zero r_zero_sub)
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.RelaxedCoordMath.Kit (polyK_approxCycle_final_at_step
+  polyK_step_obj_diff)
 
 @[expose] public section
 
@@ -92,82 +98,6 @@ private abbrev r_ml {a b c : Rat} (h : a ≤ b) (hc : 0 ≤ c) : c * a ≤ c * b
   Rat.mul_le_mul_of_nonneg_left h hc
 private abbrev r_mr {a b c : Rat} (h : a ≤ b) (hc : 0 ≤ c) : a * c ≤ b * c :=
   Rat.mul_le_mul_of_nonneg_right h hc
-private theorem r_add {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  r_tr (r_ar h1) (r_al h2)
-private theorem r_sub {a b c d : Rat} (h1 : a ≤ b) (h2 : d ≤ c) : a - c ≤ b - d := by
-  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; exact r_add h1 (Rat.neg_le_neg h2)
-private theorem r_le_add_r {a b : Rat} (hb : 0 ≤ b) : a ≤ a + b := by
-  have h := r_al (c := a) hb; rwa [Rat.add_zero] at h
-private theorem r_le_add_l {a b : Rat} (ha : 0 ≤ a) : b ≤ a + b := by
-  have h := r_ar (c := b) ha; rwa [Rat.zero_add] at h
-private theorem r_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
-  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
-private theorem r_mul_sub (a b c : Rat) : a * (b - c) = a * b - a * c := by
-  rw [Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_neg, ← Rat.sub_eq_add_neg]
-private theorem r_sub_zero (a : Rat) : a - 0 = a := by
-  rw [Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
-private theorem r_zero_sub (a : Rat) : 0 - a = -a := by
-  rw [Rat.sub_eq_add_neg, Rat.zero_add]
-private theorem r_neg_sub (a b : Rat) : -(a - b) = b - a := by
-  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg, Rat.add_comm]
-private theorem r_add_sub_cancel (a b : Rat) : a - b + b = a := by
-  rw [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero]
-private theorem r_sub_tri (a b c : Rat) : (a - b) + (b - c) = a - c := by
-  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg,
-    show a + -b + (b + -c) = a + (-b + b) + -c by ac_rfl, Rat.neg_add_cancel, Rat.add_zero]
-private theorem r_nle (a b : Nat) (h : Nat.ble a b = true) :
-    OfNat.ofNat (α := Rat) a ≤ OfNat.ofNat b := Rat.natCast_le_natCast.mpr (Nat.le_of_ble_eq_true h)
-private theorem r_nlt (a b : Nat) (h : Nat.ble (a + 1) b = true) :
-    OfNat.ofNat (α := Rat) a < OfNat.ofNat b :=
-  Rat.natCast_lt_natCast.mpr (Nat.le_of_ble_eq_true h)
-private theorem r_nadd (a b c : Nat) (h : (a + b == c) = true) :
-    OfNat.ofNat (α := Rat) a + OfNat.ofNat b = OfNat.ofNat c := by
-  change (a : Rat) + (b : Rat) = (c : Rat); rw [← Rat.natCast_add, beq_iff_eq.mp h]
-private theorem r_nmul (a b c : Nat) (h : (a * b == c) = true) :
-    OfNat.ofNat (α := Rat) a * OfNat.ofNat b = OfNat.ofNat c := by
-  change (a : Rat) * (b : Rat) = (c : Rat); rw [← Rat.natCast_mul, beq_iff_eq.mp h]
-private theorem r_qnn (a b : Nat) (hb : Nat.ble 1 b = true) :
-    (0 : Rat) ≤ OfNat.ofNat a / OfNat.ofNat b :=
-  rat_div_nonneg Rat.natCast_nonneg (Rat.natCast_pos.mpr (Nat.le_of_ble_eq_true hb))
-private theorem r_qle (a b c d : Nat)
-    (h : (Nat.ble 1 b && Nat.ble 1 d && Nat.ble (a * d) (c * b)) = true) :
-    OfNat.ofNat (α := Rat) a / OfNat.ofNat b ≤ OfNat.ofNat c / OfNat.ofNat d := by
-  have ⟨h1, h3⟩ := Bool.and_eq_true_iff.mp h; have ⟨hb, hd⟩ := Bool.and_eq_true_iff.mp h1
-  change (a : Rat) / (b : Rat) ≤ (c : Rat) / (d : Rat)
-  rw [rat_div_le_iff (Rat.natCast_pos.mpr (Nat.le_of_ble_eq_true hb)),
-    show (c : Rat) / (d : Rat) * (b : Rat) = ((c : Rat) * (b : Rat)) / (d : Rat) by
-      rw [Rat.div_def, Rat.div_def]; ac_rfl,
-    rat_le_div_iff (Rat.natCast_pos.mpr (Nat.le_of_ble_eq_true hd)),
-    ← Rat.natCast_mul, ← Rat.natCast_mul]
-  exact Rat.natCast_le_natCast.mpr (Nat.le_of_ble_eq_true h3)
-private theorem r_qeq_n (a b c : Nat) (h : (Nat.ble 1 b && (a == c * b)) = true) :
-    OfNat.ofNat (α := Rat) a / OfNat.ofNat b = OfNat.ofNat c := by
-  have ⟨hb, heq⟩ := Bool.and_eq_true_iff.mp h; change (a : Rat) / (b : Rat) = (c : Rat)
-  have h1 : (a : Rat) = (c : Rat) * (b : Rat) := by rw [← Rat.natCast_mul, beq_iff_eq.mp heq]
-  rw [h1, Rat.mul_div_cancel (Rat.ne_of_gt (Rat.natCast_pos.mpr (Nat.le_of_ble_eq_true hb)))]
-private theorem r_qmul_n (a b c d : Nat) (h : (Nat.ble 1 b && (a * c == d * b)) = true) :
-    OfNat.ofNat (α := Rat) a / OfNat.ofNat b * OfNat.ofNat c = OfNat.ofNat d := by
-  change (a : Rat) / (b : Rat) * (c : Rat) = (d : Rat)
-  rw [Rat.div_def, Rat.mul_assoc, Rat.mul_comm ((b : Rat)⁻¹), ← Rat.mul_assoc, ← Rat.div_def,
-    ← Rat.natCast_mul]; exact r_qeq_n (a * c) b d h
-private theorem r_sub_nn {a b : Rat} (h : b ≤ a) : 0 ≤ a - b := by
-  have h1 := r_sub h (Rat.le_refl (a := b)); rwa [Rat.sub_self] at h1
-private theorem r_sub_pos {a b : Rat} (h : b < a) : 0 < a - b := by
-  have h1 := Rat.add_lt_add_right (c := -b).mpr h
-  rwa [Rat.add_neg_cancel, ← Rat.sub_eq_add_neg] at h1
-private theorem r_abs_nn {x : Rat} (h : 0 ≤ x) : x.abs = x := by rw [rat_abs_eq, ite_eq_left h]
-private theorem r_div2_eq (a : Rat) : a / 2 = (1 / 2) * a := by
-  rw [Rat.div_def, Rat.div_def, Rat.one_mul, Rat.mul_comm]
-private theorem r_inv_mul_pair {a b : Rat} (ha : a ≠ 0) (hb : b ≠ 0) :
-    (a * b)⁻¹ = a⁻¹ * b⁻¹ := by
-  have hab : a * b ≠ 0 := fun h0 => hb (by
-    have h := congrArg (a⁻¹ * ·) h0
-    rwa [← Rat.mul_assoc, Rat.inv_mul_cancel _ ha, Rat.one_mul, Rat.mul_zero] at h)
-  have hm : (a * b) * (a⁻¹ * b⁻¹) = 1 := by
-    rw [show a * b * (a⁻¹ * b⁻¹) = (a * a⁻¹) * (b * b⁻¹) by ac_rfl,
-      Rat.mul_inv_cancel _ ha, Rat.mul_inv_cancel _ hb, Rat.mul_one]
-  have h := congrArg ((a * b)⁻¹ * ·) hm
-  rw [← Rat.mul_assoc, Rat.inv_mul_cancel _ hab, Rat.one_mul, Rat.mul_one] at h; exact h.symm
 private theorem r_young_sub {r d ρ : Rat} (hρ : 0 < ρ) :
     r * d - (ρ / 2) * ratSq d ≤ ratSq r / (2 * ρ) := by
   have h2ρ : 0 < 2 * ρ := rat_mul_pos (r_nlt 0 2 rfl) hρ
@@ -176,7 +106,7 @@ private theorem r_young_sub {r d ρ : Rat} (hρ : 0 < ρ) :
   have halg : ratSq (r - ρ * d) / (2 * ρ) = ratSq r / (2 * ρ) - r * d + (ρ / 2) * ratSq d := by
     unfold ratSq
     rw [r_sub_mul, r_mul_sub, r_mul_sub, Rat.div_def, Rat.div_def, Rat.div_def,
-      r_inv_mul_pair (by decide : (2 : Rat) ≠ 0) hne, r_sub_mul, r_sub_mul, r_sub_mul]
+      r_inv_mul (by decide : (2 : Rat) ≠ 0) hne, r_sub_mul, r_sub_mul, r_sub_mul]
     have h1 : r * (ρ * d) * (2⁻¹ * ρ⁻¹) = (1 / 2) * (r * d) := by
       rw [Rat.div_def, Rat.one_mul,
         show r * (ρ * d) * (2⁻¹ * ρ⁻¹) = 2⁻¹ * (r * d) * (ρ * ρ⁻¹) by ac_rfl,
@@ -275,21 +205,6 @@ private theorem l0CardStopGapK_nonneg (n K : Nat) {M_X M_y M_β M_lam M_ρ ρMin
     r_an (r_an hMlam (r_mn hMρ hMβ))
       (r_mn (r_mn (r_nn n) hMX) (l0LeafMrK_nonneg K hMy hMX hMβ))
   exact r_mn (r_nn K) (r_an h1 (r_mn hL hε))
-
-private theorem polyK_approxCycle_final_at_step {p : Nat} {steps pre suf : List (ApproxStep p)}
-    {st : ApproxStep p} (β0 : RVec p)
-    (hnodup : (steps.map ApproxStep.coord).Nodup)
-    (hsp : steps = pre ++ st :: suf) (hacc : st.accepted = true) :
-    approxCycle steps β0 st.coord = st.value := by
-  have hnotS : st.coord ∉ suf.map ApproxStep.coord := by
-    rw [hsp, List.map_append, List.map_cons] at hnodup
-    exact (List.nodup_cons.mp (List.nodup_append.mp hnodup).2.1).1
-  rw [hsp, approxCycle_append]
-  have hstep : approxCycle (st :: suf) (approxCycle pre β0) =
-      approxCycle suf (setCoord (approxCycle pre β0) st.coord st.value) := by
-    dsimp only [approxCycle]; unfold applyApproxStep; rw [hacc]; simp only [↓reduceIte]
-  rw [hstep, approxCycle_apply_of_not_mem hnotS]
-  unfold setCoord; simp only [↓reduceIte]
 
 private theorem polyK_corr_setCoord {n p : Nat} (B : BwenProblem n p) (β : RVec p)
     (j : Fin p) (v : Rat) :
@@ -608,104 +523,6 @@ private theorem polyK_tele_actualStepSq_le {n p K : Nat} (B_a : BwenProblem n p)
     rw [hfc]; exact hcard
   exact r_tr hfull (r_al (r_mr (Rat.natCast_le_natCast.mpr hfiltLe) hstepNN))
 
-private theorem polyK_step_obj_diff {n p K : Nat} {P : L0BwenProb n p}
-    (Rg : BwenBoxRegime P.toBwenProblem) (a : Fin p → NodeState)
-    (hleaf : ∀ j, a j ≠ .undec) (hcard : nodeFixed1Count a ≤ K)
-    {βcur : RVec p} (j : Fin p) {val tVal εc : Rat} (hεcNN : 0 ≤ εc)
-    (hnBox : (leafBwenProb P a).BoxFeas (setCoord βcur j val))
-    (htBox : (leafBwenProb P a).BoxFeas (setCoord βcur j tVal))
-    (herr : (val - tVal).abs ≤ εc) :
-    let B_a := leafBwenProb P a
-    let cMax := l0LeafCMax n Rg.M_X Rg.M_ρ
-    let G1 := (n : Rat) * Rg.M_X * l0LeafMrK K Rg.M_y Rg.M_X Rg.M_β + Rg.M_lam + Rg.M_ρ * Rg.M_β
-    B_a.obj (setCoord βcur j val) - B_a.obj (setCoord βcur j tVal) ≤
-      (cMax / 2) * ratSq εc + G1 * εc := by
-  intro B_a cMax G1
-  let βnxt := setCoord βcur j val; let βt := setCoord βcur j tVal
-  let MrK := l0LeafMrK K Rg.M_y Rg.M_X Rg.M_β
-  have hexp := B_a.obj_sub_expansion βnxt βt
-  have hmv : normSq (vecSub (B_a.matVec βnxt) (B_a.matVec βt)) =
-      B_a.colSq j * ratSq (val - tVal) := by
-    have h1 : ∀ i : Fin n, B_a.matVec βnxt i - B_a.matVec βt i = B_a.X i j * (val - tVal) :=
-      fun i => by
-        unfold BwenProblem.matVec; rw [← finSum_sub]
-        rw [finSum_congr (g := fun k => if k = j then B_a.X i j * (val - tVal) else 0) fun k => by
-            dsimp only [βnxt, βt]; unfold setCoord
-            by_cases h : k = j
-            · subst h; simp only [↓reduceIte]; exact (r_mul_sub _ _ _).symm
-            · simp only [h, ↓reduceIte, Rat.sub_self], finSum_ite_eq]
-    unfold normSq vecSub BwenProblem.colSq BwenProblem.col
-    have hcolEq : finSum (fun i : Fin n => ratSq (B_a.matVec βnxt i - B_a.matVec βt i)) =
-        finSum (fun i : Fin n => ratSq (val - tVal) * ratSq (B_a.X i j)) :=
-      finSum_congr fun i => by rw [h1 i]; unfold ratSq; ac_rfl
-    rw [hcolEq, finSum_mul_left, Rat.mul_comm]; rfl
-  have hcolLe : B_a.colSq j ≤ (n : Rat) * ratSq Rg.M_X := by
-    unfold BwenProblem.colSq normSq BwenProblem.col; rw [← finSum_const (n := n)]
-    exact finSum_le fun i => rat_sq_le_sq_of_abs_le (a := B_a.X i j) (b := Rg.M_X)
-      (by rw [r_abs_nn Rg.hMX]; exact Rg.hX i j)
-  have htSupp : supportCount βt ≤ K := by
-    refine Nat.le_trans (finCount_le fun k hk => ?_) hcard
-    cases hak : a k with
-    | fixed1 => rfl
-    | undec => exact absurd hak (hleaf k)
-    | fixed0 =>
-      have h0 := leafBoxFeas_supportedOn P a hleaf htBox k
-        (by unfold leafSupportMask; rw [hak]; rfl)
-      dsimp only [βt] at hk; simp [h0] at hk
-  have hcorr : (B_a.corr βt j).abs ≤ (n : Rat) * Rg.M_X * MrK := by
-    unfold BwenProblem.corr dot BwenProblem.col; refine r_tr (finSum_abs_le_l1 _) ?_
-    unfold l1Norm; rw [Rat.mul_assoc (n : Rat), ← finSum_const (n := n)]
-    exact finSum_le fun i => by
-      rw [rat_abs_mul]
-      exact rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _) (Rg.hX i j)
-        (leaf_res_abs_le_MrK (leafRegimeOf P Rg a) htBox htSupp i)
-  have hpenSum : finSum (fun k => B_a.penCoord k (βnxt k) - B_a.penCoord k (βt k)) =
-      B_a.penCoord j val - B_a.penCoord j tVal := by
-    rw [finSum_congr (g := fun k => if k = j then B_a.penCoord j val - B_a.penCoord j tVal else 0)
-      fun k => by
-        dsimp only [βnxt, βt]; unfold setCoord
-        by_cases h : k = j
-        · subst h; simp only [↓reduceIte]
-        · simp only [h, ↓reduceIte, Rat.sub_self], finSum_ite_eq]
-  have hcorrSum : finSum (fun k => B_a.corr βt k * (βnxt k - βt k)) =
-      B_a.corr βt j * (val - tVal) := by
-    rw [finSum_congr (g := fun k => if k = j then B_a.corr βt j * (val - tVal) else 0) fun k => by
-        dsimp only [βnxt, βt]; unfold setCoord
-        by_cases h : k = j
-        · subst h; simp only [↓reduceIte]
-        · simp only [h, ↓reduceIte, Rat.sub_self, Rat.mul_zero], finSum_ite_eq]
-  have hpenD := card_penCoord_diff_le B_a (leafRegimeOf P Rg a) j
-    ((leafRegimeOf P Rg a).boxFeas_abs_le hnBox j)
-    ((leafRegimeOf P Rg a).boxFeas_abs_le htBox j)
-  dsimp only [leafRegimeOf, βnxt, βt] at hpenD; simp only [setCoord, ↓reduceIte] at hpenD
-  have hsqE := rat_sq_le_sq_of_abs_le (a := val - tVal) (b := εc)
-    (by rw [r_abs_nn hεcNN]; exact herr)
-  have h1h := r_ml (rat_mul_le_mul (normSq_nonneg _) (ratSq_nonneg _) hcolLe hsqE) (r_qnn 1 2 rfl)
-  have h2' := r_ml hsqE (rat_div_nonneg Rg.hMρ (r_nlt 0 2 rfl))
-  have h3' := r_ml herr (r_an Rg.hMlam (r_mn Rg.hMρ Rg.hMβ))
-  have h4' : -(B_a.corr βt j * (val - tVal)) ≤ (n : Rat) * Rg.M_X * MrK * εc := by
-    have ha' := rat_neg_le_abs (B_a.corr βt j * (val - tVal)); rw [rat_abs_mul] at ha'
-    exact r_tr ha' (rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _) hcorr herr)
-  have hpen2 := r_tr hpenD (r_add h3' h2')
-  rw [hmv, hpenSum, hcorrSum] at hexp
-  have hcomb : (1 / 2) * (B_a.colSq j * ratSq (val - tVal)) - B_a.corr βt j * (val - tVal) +
-      (B_a.penCoord j val - B_a.penCoord j tVal) ≤
-      (1 / 2) * ((n : Rat) * ratSq Rg.M_X * ratSq εc) + (n : Rat) * Rg.M_X * MrK * εc +
-      ((Rg.M_lam + Rg.M_ρ * Rg.M_β) * εc + (Rg.M_ρ / 2) * ratSq εc) := by
-    rw [Rat.sub_eq_add_neg]; exact r_add (r_add h1h h4') hpen2
-  rw [hexp]
-  refine r_tr hcomb ?_
-  dsimp only [cMax, G1]; unfold l0LeafCMax
-  rw [r_div2_eq ((n : Rat) * ratSq Rg.M_X + Rg.M_ρ), r_div2_eq Rg.M_ρ,
-    Rat.mul_add (1 / 2), Rat.add_mul ((1 / 2) * _),
-    Rat.add_mul ((n : Rat) * Rg.M_X * MrK + Rg.M_lam), Rat.add_mul ((n : Rat) * Rg.M_X * MrK),
-    Rat.add_mul Rg.M_lam]
-  rw [show (1 / 2) * ((n : Rat) * ratSq Rg.M_X * ratSq εc) + (n : Rat) * Rg.M_X * MrK * εc +
-      (Rg.M_lam * εc + Rg.M_ρ * Rg.M_β * εc + (1 / 2) * Rg.M_ρ * ratSq εc) =
-      (1 / 2) * ((n : Rat) * ratSq Rg.M_X) * ratSq εc + (1 / 2) * Rg.M_ρ * ratSq εc +
-      ((n : Rat) * Rg.M_X * MrK * εc + Rg.M_lam * εc + Rg.M_ρ * Rg.M_β * εc) by ac_rfl]
-  exact Rat.le_refl
-
 private theorem polyK_vg_bound {n p : Nat} {P : L0BwenProb n p}
     (Rg : BwenBoxRegime P.toBwenProblem) (hρPos : 0 < Rg.ρMin)
     (a : Fin p → NodeState) (hleaf : ∀ j, a j ≠ .undec)
@@ -1011,7 +828,7 @@ theorem l0_card_polyK_cycle_contraction {n p K : Nat} {P : L0BwenProb n p}
       have halg : ∀ m k l2 nw ns : Rat, m ≠ 0 →
           (1 / (2 * m)) * (k * (k * l2 * (4 * nw + 2 * ns))) =
           (k * k * l2 / m) * (ns + 2 * nw) := fun m k l2 nw ns hmn => by
-        rw [Rat.div_def, Rat.div_def, Rat.one_mul, r_inv_mul_pair (by decide : (2 : Rat) ≠ 0) hmn,
+        rw [Rat.div_def, Rat.div_def, Rat.one_mul, r_inv_mul (by decide : (2 : Rat) ≠ 0) hmn,
           Rat.mul_add (k * l2), Rat.mul_add k, Rat.mul_add (2⁻¹ * m⁻¹),
           Rat.mul_add (k * k * l2 * m⁻¹)]
         have ha : 2⁻¹ * m⁻¹ * (k * (k * l2 * (4 * nw))) = k * k * l2 * m⁻¹ * (2 * nw) := by
@@ -1036,7 +853,7 @@ theorem l0_card_polyK_cycle_contraction {n p K : Nat} {P : L0BwenProb n p}
     (rat_div_nonneg (r_mn (r_nn K) (ratSq_nonneg L_K)) hρPos)
   have hce : ((K : Rat) * ratSq L_K / Rg.ρMin) * (4 / Rg.ρMin) = c := by
     dsimp only [c]; unfold bwenCycleRatioC ratSq
-    rw [Rat.div_def, Rat.div_def, Rat.div_def, r_inv_mul_pair hne hne]; ac_rfl
+    rw [Rat.div_def, Rat.div_def, Rat.div_def, r_inv_mul hne hne]; ac_rfl
   have hcNN : 0 ≤ c :=
     rat_div_nonneg (r_mn (r_mn (r_nle 0 4 rfl) (r_nn K)) (ratSq_nonneg L_K))
       (rat_mul_pos hρPos hρPos)
@@ -1513,7 +1330,7 @@ theorem l0_card_polyK_leaf_gap_closes {n p K K_sweeps : Nat} {P : L0BwenProb n p
       rw [← Rat.mul_assoc, r_qmul_n 1 8 32 4 rfl] at h
       refine r_tr h (r_tr ?_ (r_qle 1 32 1 3 rfl))
       rw [Rat.div_def, Rat.div_def, Rat.div_def, Rat.one_mul, Rat.one_mul, Rat.one_mul,
-        ← r_inv_mul_pair (by decide : (8 : Rat) ≠ 0) (by decide : (4 : Rat) ≠ 0), r_nmul 8 4 32 rfl]
+        ← r_inv_mul (by decide : (8 : Rat) ≠ 0) (by decide : (4 : Rat) ≠ 0), r_nmul 8 4 32 rfl]
       exact Rat.le_refl
     have h1u43 : 1 + 4 * u64 ≤ 4 / 3 := by
       have h := r_al (c := (1 : Rat)) hu4
@@ -1524,7 +1341,7 @@ theorem l0_card_polyK_leaf_gap_closes {n p K K_sweeps : Nat} {P : L0BwenProb n p
     have h := r_mr h1u43 (r_mn (r_qnn 3 8 rfl) (Rat.le_of_lt htolPos))
     rwa [show (4 / 3) * ((3 / 8) * tol) = tol / 2 by
       rw [Rat.div_def, Rat.div_def, Rat.div_def, ← r_nmul 4 2 8 rfl,
-        r_inv_mul_pair (by decide : (4 : Rat) ≠ 0) (by decide : (2 : Rat) ≠ 0),
+        r_inv_mul (by decide : (4 : Rat) ≠ 0) (by decide : (2 : Rat) ≠ 0),
         show 4 * 3⁻¹ * (3 * (4⁻¹ * 2⁻¹) * tol) =
           (4 * 4⁻¹) * (3⁻¹ * 3) * (tol * 2⁻¹) by ac_rfl,
         Rat.mul_inv_cancel _ (by decide), Rat.inv_mul_cancel _ (by decide),

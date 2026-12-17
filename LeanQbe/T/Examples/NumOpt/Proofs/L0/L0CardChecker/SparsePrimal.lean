@@ -38,11 +38,8 @@ open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext FC.Head LeanQbe.
 open Float.Model Spec Src.L0CardChecker Proofs CheckerSpecs CheckerHelpers PrimalResMath
 open L0CardSpecs Specs FrameHelpers SparsePrimalHelpers MathHelpers Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (n_lt_succ_ne n_sub_lt)
 
-private theorem n_sub_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a := by
-  rw [Nat.sub_succ']; exact Nat.sub_lt (Nat.sub_pos_of_lt h) Nat.zero_lt_one
-private theorem n_lt_ne {k a : Nat} (h : k < a + 1) (hne : k ≠ a) : k < a :=
-  Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp h) hne
 private theorem n_idx2_eq (pos r : Nat) : 2 * r + pos + 1 = pos + 1 + 2 * r := by
   rw [Nat.add_comm (2 * r) pos, Nat.add_right_comm]
 private theorem n_idx2_val_eq (pos r : Nat) : 2 * r + pos + 2 = pos + 1 + 2 * r + 1 := by
@@ -308,7 +305,7 @@ private theorem spu_loop3_step3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                     compWs.getD idxBV.toNat 0#64 :=
                                     getElem_eq_getD compWs 0#64 _ rfl
                                   rw [hc1, hc2]; exact hceq
-                                · exact hr0Inv t (n_lt_ne ht0 hte) ht
+                                · exact hr0Inv t (n_lt_succ_ne ht0 hte) ht
                 · tactic =>
                     intro hcd
                     have hf : compDB = false := by assumption
@@ -823,7 +820,7 @@ private theorem spu_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           rw [list_set_getD_eq _ _ _ _ _ (htbL ▸ hjzLt)]
           by_cases hje : j.val = jzBV.toNat
           · simp only [hje, ↓reduceIte]
-          · simp only [hje, ↓reduceIte]; exact hzeroInv j (n_lt_ne hj hje)
+          · simp only [hje, ↓reduceIte]; exact hzeroInv j (n_lt_succ_ne hj hje)
 
 private c0_subexpr! spuLoop1Sub from l0c1_sparse_primal_upper_body at [to_loop 1]
 
@@ -1019,7 +1016,7 @@ private theorem spu_loop1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               getElem_eq_getD pb.yWs 0#64 (hVal.hyL ▸ hiLt) hti.symm
             rw [hyiEq, ← (hVal.hyFin t).2]
             exact primalResRowState_init (pb.yWs.getD t.val 0#64)
-          · simp only [hti, ↓reduceIte]; exact hrowInv t (n_lt_ne ht hti)
+          · simp only [hti, ↓reduceIte]; exact hrowInv t (n_lt_succ_ne ht hti)
 
 public section
 

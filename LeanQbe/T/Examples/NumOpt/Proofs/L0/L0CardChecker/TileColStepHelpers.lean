@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
 
 /-!
 # `NumOpt.Proofs.L0CardChecker.TileColStepHelpers`: Pure Slicing & Leaf-Scan Helpers (`<= std3`)
@@ -745,5 +746,230 @@ theorem l0c1StMem_join_colStep (stPtr : BitVec 64) (st : BwenL0C1StateStruct)
 
 
 end
+
+
+namespace Kit
+
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit
+
+public theorem n_lt4_cases {a : Nat} (h : a < 4) :
+    a = 0 ∨ a = 1 ∨ a = 2 ∨ a = 3 := by
+  match a with
+  | 0 => exact Or.inl rfl
+  | 1 => exact Or.inr (Or.inl rfl)
+  | 2 => exact Or.inr (Or.inr (Or.inl rfl))
+  | 3 => exact Or.inr (Or.inr (Or.inr rfl))
+  | _ + 4 => exact absurd h (Nat.not_lt_of_ge (Nat.le_add_left 4 _))
+
+private theorem rat_abs_sub_le {a b e : Rat} (h : Rat.abs (a - b) ≤ e) :
+    a - e ≤ b ∧ b ≤ a + e := by
+  have ⟨h1, h2⟩ := rat_abs_le_iff.mp h
+  refine ⟨?_, ?_⟩
+  · have h3 := Rat.add_le_add_right (c := b - e).mpr h2
+    rw [show a - b + (b - e) = a - e by
+        rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg,
+          Rat.add_assoc, ← Rat.add_assoc (-b) b, Rat.neg_add_cancel, Rat.zero_add],
+      show e + (b - e) = b by
+        rw [Rat.sub_eq_add_neg, Rat.add_comm b, ← Rat.add_assoc,
+          Rat.add_neg_cancel, Rat.zero_add]] at h3
+    exact h3
+  · have h3 := Rat.add_le_add_right (c := b + e).mpr h1
+    rw [show -e + (b + e) = b by
+        rw [Rat.add_comm b e, ← Rat.add_assoc, Rat.neg_add_cancel, Rat.zero_add],
+      show a - b + (b + e) = a + e by
+        rw [Rat.sub_eq_add_neg, Rat.add_assoc, ← Rat.add_assoc (-b) b,
+          Rat.neg_add_cancel, Rat.zero_add]] at h3
+    exact h3
+
+public theorem mc_dot4_batch_slot_ok {P : UnifiedProb} {pb : L0C1ProbBufs} {sb0 : L0C1Bufs}
+    {n' t0 t : Nat} {jF : Fin P.p} {out' : List (BitVec 64)}
+    (hPn : n' = P.n) (htLo : t0 ≤ t) (htHi : t < t0 + 4)
+    (hDot4Post : ∀ k : Fin 4, f64IsFinite (out'.getD k.val 0#64) = true →
+      (∀ i : Fin n',
+        f64IsFinite (((pb.xWs.drop (jF.val * P.n)).take P.n).getD i.val 0#64) = true ∧
+        f64IsFinite ((match k.val with
+          | 0 => (sb0.tileThetaWs.drop (t0 * P.n)).take P.n
+          | 1 => (sb0.tileThetaWs.drop ((t0 + 1) * P.n)).take P.n
+          | 2 => (sb0.tileThetaWs.drop ((t0 + 2) * P.n)).take P.n
+          | _ => (sb0.tileThetaWs.drop ((t0 + 3) * P.n)).take P.n).getD i.val 0#64) = true) ∧
+      ∀ ca cb nuHi denLo coeffHi etaN errHi : BitVec 64,
+        0 ≤ f64ValRat ca → 0 ≤ f64ValRat cb →
+        normSq (fun i : Fin n' =>
+          f64ValRat (((pb.xWs.drop (jF.val * P.n)).take P.n).getD i.val 0#64)) ≤
+          ratSq (f64ValRat ca) →
+        normSq (fun i : Fin n' => f64ValRat ((match k.val with
+          | 0 => (sb0.tileThetaWs.drop (t0 * P.n)).take P.n
+          | 1 => (sb0.tileThetaWs.drop ((t0 + 1) * P.n)).take P.n
+          | 2 => (sb0.tileThetaWs.drop ((t0 + 2) * P.n)).take P.n
+          | _ => (sb0.tileThetaWs.drop ((t0 + 3) * P.n)).take P.n).getD i.val 0#64)) ≤
+          ratSq (f64ValRat cb) →
+        (n' : Rat) * u64 ≤ f64ValRat nuHi →
+        f64ValRat denLo ≤ 1 - f64ValRat nuHi → 0 < f64ValRat denLo →
+        f64ValRat nuHi / f64ValRat denLo ≤ f64ValRat coeffHi →
+        ((n' : Rat) * eta64) / f64ValRat denLo ≤ f64ValRat etaN →
+        f64ValRat coeffHi * (f64ValRat ca * f64ValRat cb) + f64ValRat etaN ≤ f64ValRat errHi →
+        Rat.abs (f64ValRat (out'.getD k.val 0#64) -
+          dot (fun i : Fin n' =>
+              f64ValRat (((pb.xWs.drop (jF.val * P.n)).take P.n).getD i.val 0#64))
+            (fun i : Fin n' => f64ValRat ((match k.val with
+              | 0 => (sb0.tileThetaWs.drop (t0 * P.n)).take P.n
+              | 1 => (sb0.tileThetaWs.drop ((t0 + 1) * P.n)).take P.n
+              | 2 => (sb0.tileThetaWs.drop ((t0 + 2) * P.n)).take P.n
+              | _ => (sb0.tileThetaWs.drop ((t0 + 3) * P.n)).take P.n).getD i.val 0#64))) ≤
+          f64ValRat errHi) :
+    Dot4SlotOk P pb sb0 jF t (out'.getD (t - t0) 0#64) := by
+  let k4 : Fin 4 := ⟨t - t0, Nat.sub_lt_left_of_lt_add htLo (Nat.add_comm t0 4 ▸ htHi)⟩
+  dsimp only [Dot4SlotOk]
+  intro hsF ca cb nuHi denLo coeffHi etaN errHi hca0 hcb0 hcaN hcbN hnu hden hdenP hco heta herr
+  have hpost := (hDot4Post k4 hsF).2 ca cb nuHi denLo coeffHi etaN errHi hca0 hcb0
+  have hfn : ∀ (m : Nat) (hm : m = P.n),
+      (normSq (fun i : Fin m =>
+          f64ValRat (((pb.xWs.drop (jF.val * P.n)).take P.n).getD i.val 0#64)) ≤
+        ratSq (f64ValRat ca) →
+       normSq (fun i : Fin m => f64ValRat ((match k4.val with
+          | 0 => (sb0.tileThetaWs.drop (t0 * P.n)).take P.n
+          | 1 => (sb0.tileThetaWs.drop ((t0 + 1) * P.n)).take P.n
+          | 2 => (sb0.tileThetaWs.drop ((t0 + 2) * P.n)).take P.n
+          | _ => (sb0.tileThetaWs.drop ((t0 + 3) * P.n)).take P.n).getD i.val 0#64)) ≤
+        ratSq (f64ValRat cb) →
+       Rat.abs (f64ValRat (out'.getD k4.val 0#64) -
+         dot (fun i : Fin m =>
+             f64ValRat (((pb.xWs.drop (jF.val * P.n)).take P.n).getD i.val 0#64))
+           (fun i : Fin m => f64ValRat ((match k4.val with
+             | 0 => (sb0.tileThetaWs.drop (t0 * P.n)).take P.n
+             | 1 => (sb0.tileThetaWs.drop ((t0 + 1) * P.n)).take P.n
+             | 2 => (sb0.tileThetaWs.drop ((t0 + 2) * P.n)).take P.n
+             | _ => (sb0.tileThetaWs.drop ((t0 + 3) * P.n)).take P.n).getD i.val 0#64))) ≤
+         f64ValRat errHi) →
+      Rat.abs (f64ValRat (out'.getD k4.val 0#64) -
+        dot (fun i : Fin P.n => f64ValRat (pb.xWs.getD (jF.val * P.n + i.val) 0#64))
+          (fun i : Fin P.n => f64ValRat (sb0.tileThetaWs.getD (t * P.n + i.val) 0#64))) ≤
+        f64ValRat errHi := by
+    intro m hm; subst hm; intro hUse
+    have hxE : (fun i : Fin P.n =>
+        f64ValRat (((pb.xWs.drop (jF.val * P.n)).take P.n).getD i.val 0#64)) =
+        (fun i : Fin P.n => f64ValRat (pb.xWs.getD (jF.val * P.n + i.val) 0#64)) :=
+      funext fun i => by rw [col_take_getD i.isLt]
+    have htEq : t = t0 + k4.val := (Nat.add_sub_of_le htLo).symm
+    have hbE : (fun i : Fin P.n => f64ValRat ((match k4.val with
+        | 0 => (sb0.tileThetaWs.drop (t0 * P.n)).take P.n
+        | 1 => (sb0.tileThetaWs.drop ((t0 + 1) * P.n)).take P.n
+        | 2 => (sb0.tileThetaWs.drop ((t0 + 2) * P.n)).take P.n
+        | _ => (sb0.tileThetaWs.drop ((t0 + 3) * P.n)).take P.n).getD i.val 0#64)) =
+        (fun i : Fin P.n => f64ValRat (sb0.tileThetaWs.getD (t * P.n + i.val) 0#64)) := by
+      funext i
+      rcases n_lt4_cases k4.isLt with h | h | h | h <;>
+        (simp only [h]; rw [col_take_getD i.isLt, htEq, h]; try rw [Nat.add_zero])
+    rw [hxE, hbE] at hUse; exact hUse hcaN hcbN
+  exact hfn n' hPn fun h1 h2 =>
+    hpost h1 h2 (by rw [hPn]; exact hnu) hden hdenP hco (by rw [hPn]; exact heta) herr
+public theorem mc_dot4_v_enc {P : UnifiedProb} {pb : L0C1ProbBufs}
+    {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {jF : Fin P.p} {tN : Nat}
+    {cnJ tauHi errHi sBit vLo vHi : BitVec 64}
+    (hCs : CsConstsOk P.n st0.nCoeffHi st0.etaN)
+    (hcnJNN : 0 ≤ f64ValRat cnJ) (hcnJNorm : normSq (P.col jF) ≤ ratSq (f64ValRat cnJ))
+    (hxVecEq : (fun i : Fin P.n => f64ValRat (pb.xWs.getD (jF.val * P.n + i.val) 0#64)) = P.col jF)
+    (htau0 : 0 ≤ f64ValRat tauHi)
+    (htauNorm : normSq (fun i : Fin P.n =>
+      f64ValRat (sb0.tileThetaWs.getD (tN * P.n + i.val) 0#64)) ≤ ratSq (f64ValRat tauHi))
+    (hSlot : Dot4SlotOk P pb sb0 jF tN sBit)
+    (hsF : f64IsFinite sBit = true) (herrF : f64IsFinite errHi = true)
+    (herrBd : f64IsFinite errHi = true →
+      f64ValRat st0.nCoeffHi * (f64ValRat cnJ * f64ValRat tauHi) + f64ValRat st0.etaN ≤
+        f64ValRat errHi)
+    (hVLo : f64IsFinite vLo = true → f64IsFinite sBit = true ∧ f64IsFinite errHi = true ∧
+      f64ValRat vLo ≤ f64ValRat sBit - f64ValRat errHi)
+    (hVHi : f64IsFinite vHi = true → f64IsFinite sBit = true ∧ f64IsFinite errHi = true ∧
+      f64ValRat sBit + f64ValRat errHi ≤ f64ValRat vHi)
+    (hvLoF : f64IsFinite vLo = true) (hvHiF : f64IsFinite vHi = true) :
+    f64ValRat vLo ≤ P.xtVec (fun i : Fin P.n =>
+      f64ValRat (sb0.tileThetaWs.getD (tN * P.n + i.val) 0#64)) jF ∧
+    P.xtVec (fun i : Fin P.n =>
+      f64ValRat (sb0.tileThetaWs.getD (tN * P.n + i.val) 0#64)) jF ≤ f64ValRat vHi := by
+  rcases hCs with ⟨_, _, nuHi, denLo, _, _, hnu, hden, hdenP, hcoeff, heta⟩
+  have habs := hSlot hsF cnJ tauHi nuHi denLo st0.nCoeffHi st0.etaN errHi
+    hcnJNN htau0 (by rw [hxVecEq]; exact hcnJNorm) htauNorm
+    hnu hden hdenP hcoeff heta (herrBd herrF)
+  rw [hxVecEq] at habs
+  obtain ⟨_, _, hloLe⟩ := hVLo hvLoF
+  obtain ⟨_, _, hhiGe⟩ := hVHi hvHiF
+  have habs2 := rat_abs_sub_le habs
+  exact ⟨Rat.le_trans hloLe habs2.1, Rat.le_trans habs2.2 hhiGe⟩
+public theorem mc_dot_norm_enc {P : UnifiedProb} {ps : BwenL0C1ProbStruct}
+    {pb : L0C1ProbBufs} {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs}
+    {jF : Fin P.p} {tN : Nat} {cnJ tauHi errHi dLo dHi : BitVec 64}
+    (hVal : ValidatedL0C1Prob ps pb P) (hPn : ps.n.toNat = P.n)
+    (hxJFin : ∀ i : Fin P.n, f64IsFinite (pb.xWs.getD (jF.val * P.n + i.val) 0#64) = true)
+    (hCs : CsConstsOk P.n st0.nCoeffHi st0.etaN)
+    (hcnJNN : 0 ≤ f64ValRat cnJ) (hcnJNorm : normSq (P.col jF) ≤ ratSq (f64ValRat cnJ))
+    (htau0 : 0 ≤ f64ValRat tauHi)
+    (htauNorm : normSq (fun i : Fin P.n =>
+      f64ValRat (sb0.tileThetaWs.getD (tN * P.n + i.val) 0#64)) ≤ ratSq (f64ValRat tauHi))
+    (herrBd : f64IsFinite errHi = true →
+      f64ValRat st0.nCoeffHi * (f64ValRat cnJ * f64ValRat tauHi) + f64ValRat st0.etaN ≤
+        f64ValRat errHi)
+    (herrFPos : 0 < ps.n.toNat → f64IsFinite errHi = true)
+    (hposD : 0 < ps.n.toNat →
+      ∀ ca cb nuHi denLo coeffHi etaN,
+        0 ≤ f64ValRat ca → 0 ≤ f64ValRat cb →
+        normSq (fun i : Fin ps.n.toNat =>
+          f64ValRat (((pb.xWs.drop (jF.val * P.n)).take P.n).getD i.val 0#64)) ≤
+          ratSq (f64ValRat ca) →
+        normSq (fun i : Fin ps.n.toNat =>
+          f64ValRat (((sb0.tileThetaWs.drop (tN * P.n)).take P.n).getD i.val 0#64)) ≤
+          ratSq (f64ValRat cb) →
+        (ps.n.toNat : Rat) * u64 ≤ f64ValRat nuHi →
+        f64ValRat denLo ≤ 1 - f64ValRat nuHi → 0 < f64ValRat denLo →
+        f64ValRat nuHi / f64ValRat denLo ≤ f64ValRat coeffHi →
+        ((ps.n.toNat : Rat) * eta64) / f64ValRat denLo ≤ f64ValRat etaN →
+        f64ValRat coeffHi * (f64ValRat ca * f64ValRat cb) + f64ValRat etaN ≤ f64ValRat errHi →
+        f64ValRat dLo ≤ dot (fun i : Fin ps.n.toNat =>
+            f64ValRat (((pb.xWs.drop (jF.val * P.n)).take P.n).getD i.val 0#64))
+          (fun i : Fin ps.n.toNat =>
+            f64ValRat (((sb0.tileThetaWs.drop (tN * P.n)).take P.n).getD i.val 0#64)) ∧
+        dot (fun i : Fin ps.n.toNat =>
+            f64ValRat (((pb.xWs.drop (jF.val * P.n)).take P.n).getD i.val 0#64))
+          (fun i : Fin ps.n.toNat =>
+            f64ValRat (((sb0.tileThetaWs.drop (tN * P.n)).take P.n).getD i.val 0#64)) ≤
+          f64ValRat dHi) :
+    f64ValRat dLo ≤ P.xtVec (fun i : Fin P.n =>
+      f64ValRat (sb0.tileThetaWs.getD (tN * P.n + i.val) 0#64)) jF ∧
+    P.xtVec (fun i : Fin P.n =>
+      f64ValRat (sb0.tileThetaWs.getD (tN * P.n + i.val) 0#64)) jF ≤ f64ValRat dHi := by
+  have hn1 := hVal.hn1
+  have herrF : f64IsFinite errHi = true := herrFPos (hPn.symm ▸ hn1)
+  rcases hCs with ⟨_, _, nuHi, denLo, _, _, hnu, hden, hdenP, hcoeff, heta⟩
+  let θt : RVec P.n := fun i => f64ValRat (sb0.tileThetaWs.getD (tN * P.n + i.val) 0#64)
+  have hfn : ∀ (n' : Nat) (hnE : n' = P.n),
+      let aV : RVec n' := fun i =>
+        f64ValRat (((pb.xWs.drop (jF.val * P.n)).take P.n).getD i.val 0#64)
+      let bV : RVec n' := fun i =>
+        f64ValRat (((sb0.tileThetaWs.drop (tN * P.n)).take P.n).getD i.val 0#64)
+      normSq aV ≤ ratSq (f64ValRat cnJ) ∧ normSq bV ≤ ratSq (f64ValRat tauHi) ∧
+      dot aV bV = P.xtVec θt jF := by
+    intro n' hnE; subst hnE
+    have hxE : (fun i : Fin P.n =>
+        f64ValRat (((pb.xWs.drop (jF.val * P.n)).take P.n).getD i.val 0#64)) = P.col jF :=
+      funext fun i => by rw [col_take_getD i.isLt, hVal.hxVal i jF (hxJFin i)]; rfl
+    have hbE : (fun i : Fin P.n =>
+        f64ValRat (((sb0.tileThetaWs.drop (tN * P.n)).take P.n).getD i.val 0#64)) = θt :=
+      funext fun i => by rw [col_take_getD i.isLt]
+    dsimp only; rw [hxE, hbE]; exact ⟨hcnJNorm, htauNorm, rfl⟩
+  obtain ⟨hcaN', hcbN', hdotE⟩ := hfn ps.n.toNat hPn
+  have hres := hposD (hPn.symm ▸ hn1) cnJ tauHi nuHi denLo st0.nCoeffHi st0.etaN
+    hcnJNN htau0 hcaN' hcbN' (by rw [hPn]; exact hnu) hden hdenP hcoeff
+    (by rw [hPn]; exact heta) (herrBd herrF)
+  rwa [hdotE] at hres
+public theorem mc_pack_prob {probPtr : BitVec 64} {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs}
+    {m0 : Mem 64} :
+    (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
+        ps.pRho, ps.pLo, ps.pHi] ⋆ array64 ps.pX pb.xWs ⋆
+      Shield (array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
+        array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs)) m0 ↔
+    L0C1ProbMem probPtr ps pb m0 := by
+  unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords Shield; sep_perm!
+
+end Kit
 
 end LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.TileColStepHelpers

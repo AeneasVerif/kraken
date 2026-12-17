@@ -51,23 +51,10 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ObbtHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ObbtDualRadius
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (array64_chunk_off
+  array64_cons_off d_true n_add_lt_16mul n_le_align8 n_lt_succ_ne n_sub_succ_lt)
 
 /-! ## 3. Nat Micro-Kit, Memory Framing & Split WP for `l0c1_step_obbt` -/
-
-private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem n_lt_succ_ne {a b : Nat} (h1 : a < b + 1) (h2 : a ≠ b) : a < b :=
-  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h1) h2
-private theorem n_sub_succ_lt {a b : Nat} (h : b < a) : a - (b + 1) < a - b :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self b)
-private theorem n_add_lt_16mul {j p : Nat} (hj : j < p) : p + j < 16 * p :=
-  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj p)
-    (Nat.two_mul p ▸ Nat.mul_le_mul_right p (d_true rfl))
-private theorem n_le_align8 (p : Nat) : p ≤ bwenAlign8 p := by
-  unfold bwenAlign8
-  have h1 : p + (p + 7) % 8 ≤ 8 * ((p + 7) / 8) + (p + 7) % 8 := by
-    rw [Nat.div_add_mod]
-    exact Nat.add_le_add_left (Nat.le_of_lt_succ (Nat.mod_lt _ (d_true rfl))) p
-  rw [Nat.mul_comm] at h1; exact Nat.le_of_add_le_add_right h1
 
 private def obbtStepShield (stPtr : BitVec 64) (st : BwenL0C1StateStruct) : Mem 64 → Prop :=
   Shield (array64 stPtr [st.cert.certified, st.cert.D_lo, st.cert.P_hi, st.cert.gap_hi] ⋆
@@ -110,16 +97,6 @@ private theorem obbtStepCells_split_tmp (stPtr : BitVec 64) (st : BwenL0C1StateS
       (cell64 (stPtr + 40#64) tlo ⋆ cell64 (stPtr + 48#64) thi ⋆
         obbtStepNoTmp stPtr st errC curP) := by
   unfold obbtStepCells obbtStepNoTmp; sep_perm!
-
-private theorem array64_chunk_off (p off off' : BitVec 64) (xs ys : List (BitVec 64))
-    (h : off + BitVec.ofNat 64 (8 * xs.length) = off') :
-    array64 (p + off) (xs ++ ys) = (array64 (p + off) xs ⋆ array64 (p + off') ys) := by
-  rw [array64_append, BitVec.add_assoc, h]
-
-private theorem array64_cons_off (p off off' x : BitVec 64) (xs : List (BitVec 64))
-    (h : off + 8 = off') :
-    array64 (p + off) (x :: xs) = (cell64 (p + off) x ⋆ array64 (p + off') xs) := by
-  rw [array64_cons, BitVec.add_assoc, h]
 
 private theorem l0c1StMem_split_obbtStep (stPtr : BitVec 64) (st : BwenL0C1StateStruct) :
     BwenL0C1StateMem stPtr st =

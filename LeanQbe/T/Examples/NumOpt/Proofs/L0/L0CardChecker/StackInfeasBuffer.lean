@@ -47,12 +47,11 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StepHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.TileColStepHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (bv8_eq_of_setWidth32_eq
+  bv8_ne_of_setWidth32_ne finCount_fin64_step finCount_lt_full finCount_lt_zero i8_row_take_getD
+  i8_row_take_len wp_join_group_eb wp_with_mem)
 
 /-! ## 1. Pure Helpers: Support Lower Bound, Box Infeasibility, Row Splits, & State Splits -/
-
-private theorem wp_with_mem {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {e : Expr Val Cont rs} {m : Mem 64} (h : ∀ m' : Mem 64, m' = m → wp Γ Q X e m') :
-    wp Γ Q X e m := h m rfl
 
 private theorem decodeL0C1Stack_congr {p stride : Nat}
     {a1 a2 : List (BitVec 8)} {m1 m2 : List (BitVec 64)} :
@@ -68,58 +67,8 @@ private theorem decodeL0C1Stack_congr {p stride : Nat}
       · exact hm k (Nat.lt_succ_self k)
     · exact decodeL0C1Stack_congr k (fun r hr => ha r (by omega)) (fun r hr => hm r (by omega))
 
-private theorem i8_row_take_len {bs : List (BitVec 8)} {rows stride r : Nat}
-    (hlen : bs.length = rows * stride) (hr : r < rows) :
-    ((bs.drop (r * stride)).take stride).length = stride := by
-  simp only [List.length_take, List.length_drop, hlen]
-  have h1 : r * stride + stride = (r + 1) * stride := (Nat.succ_mul r stride).symm
-  have h2 : (r + 1) * stride ≤ rows * stride := Nat.mul_le_mul_right stride hr
-  omega
-
-private theorem i8_row_take_getD {bs : List (BitVec 8)} {r stride j : Nat} (hj : j < stride) :
-    ((bs.drop (r * stride)).take stride).getD j 0#8 = bs.getD (r * stride + j) 0#8 := by
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_take, List.getElem?_drop, hj, ↓reduceIte]
-
-private theorem finCount_fin64_step {g : Nat} (hg : g < 64) (q : Fin 64 → Bool) :
-    finCount (fun k : Fin 64 => decide (k.val < g + 1) && q k) =
-      finCount (fun k : Fin 64 => decide (k.val < g) && q k) + (if q ⟨g, hg⟩ then 1 else 0) :=
-  finCount_lt_step_eq hg q
-
-private theorem finCount_lt_zero' {n : Nat} (q : Fin n → Bool) :
-    finCount (fun k : Fin n => decide (k.val < 0) && q k) = 0 := by
-  have h : (finCount (fun k : Fin n => decide (k.val < 0) && q k) : Rat) = 0 := by
-    rw [finCount_cast_rat]
-    have hz : (fun k : Fin n => if (decide (k.val < 0) && q k) = true then (1 : Rat) else 0) =
-      fun _ => 0 :=
-      funext fun _ => by simp
-    rw [hz]; exact finSum_zero
-  exact Rat.natCast_inj.mp h
-
-private theorem finCount_lt_full {n : Nat} (q : Fin n → Bool) :
-    finCount (fun k : Fin n => decide (k.val < n) && q k) = finCount q := by
-  congr 1; funext k; simp [k.isLt]
-
 /-- Lower bound on `supportCount β`: every `FIXED1` coordinate and every active SOS1 group
 contributes a distinct nonzero entry of `β`! -/
-private theorem bv8_eq_of_setWidth32_eq {a b : BitVec 8}
-    (h : BitVec.setWidth 32 a = BitVec.setWidth 32 b) : a = b := by
-  have h' := congrArg BitVec.toNat h
-  simp only [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans a.isLt (by decide : 2 ^ 8 <
-    2 ^ 32)),
-    Nat.mod_eq_of_lt (Nat.lt_trans b.isLt (by decide : 2 ^ 8 < 2 ^ 32))] at h'
-  exact BitVec.eq_of_toNat_eq h'
-
-private theorem bv8_ne_of_setWidth32_ne {a b : BitVec 8}
-    (h : BitVec.setWidth 32 a ≠ BitVec.setWidth 32 b) : a ≠ b :=
-  fun heq => h (congrArg (BitVec.setWidth 32) heq)
-
-private theorem wp_join_group_eb {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs} (Inv : Tup Val ts → Mem 64 → Prop)
-    (hentry : ∀ (J : Cont ts), (∀ xs m', Inv xs m' → J xs m') → wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) xs m', Inv xs m' → wp Γ Q X ((bodies (J, ())).get Member.here xs) m') :
-    wp Γ Q X (Expr.group bodies entry) m :=
-  wp_join_group Inv hbody hentry
 
 private def bufStShield (stPtr : BitVec 64) (st : BwenL0C1StateStruct) : Mem 64 → Prop :=
   Shield (array64 stPtr [st.cert.certified, st.cert.D_lo, st.cert.P_hi, st.cert.gap_hi] ⋆
@@ -989,7 +938,7 @@ private theorem l0c1_step_buffer_tag9_wp (Γ : Env)
                 (fun (_, jBV, ()) => P.p - jBV.toNat)
                 (fun J1 hJ1 => by sym => fsteps; all_goals tactic =>
                   first | exact ⟨by rw [h0BV]; omega, by rw [h0BV,
-                    finCount_lt_zero']⟩ | (rw [h0BV]; omega) | rw [h0BV, finCount_lt_zero'])
+                    finCount_lt_zero]⟩ | (rw [h0BV]; omega) | rw [h0BV, finCount_lt_zero])
                 (fun J1 (k1, jBV, ()) ⟨hjLe, hk1E⟩ ih1 => ?_)
               by_cases hjDone : P.p ≤ jBV.toNat
               · have hm9Exit := hRej9 ()
@@ -1076,7 +1025,6 @@ private theorem l0c1_step_buffer_tag9_wp (Γ : Env)
         (by rw [hDaSplit]; ac_rfl) (by rw [hDthSplit]; ac_rfl) hTopEq hTileM hInv0
         hmJ hk1Eq hCutOk hPack hMkWf hErrRet hQPost
       exact hPost9
-
 
 private c0_subexpr! bufTag10Loop1Sub from l0c1_step_buffer_leaf_body at
   [to_group 1, entry, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
@@ -1367,7 +1315,7 @@ private theorem buf_tag10_loop1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       ∀ k : Fin P.p, k.val < jBV.toNat → ndTop.raw k = 1#8 ∨ ndTop.raw k = 2#8)
     (fun (_, jBV, ()) => P.p - jBV.toNat)
     (fun J1 hJ1 => by sym => fsteps; tactic =>
-      exact ⟨by omega, by rw [h0BV, finCount_lt_zero'], fun _ h => by omega⟩)
+      exact ⟨by omega, by rw [h0BV, finCount_lt_zero], fun _ h => by omega⟩)
     (fun J1 (k1, jBV, ()) ⟨hjLe, hk1E, hDec⟩ ih1 => ?_)
   by_cases hjDone : P.p ≤ jBV.toNat
   · have hjEq : jBV.toNat = P.p := by omega
@@ -1716,7 +1664,6 @@ private theorem l0c1_step_buffer_tag10_wp (Γ : Env)
         (by rw [hDaSplit]; ac_rfl) (by rw [hDthSplit]; ac_rfl) hTopEq hTileM hInv0
         hmJ hk1Eq hCutOk hPack hMkWf hErrRet hQPost
       exact hPost10
-
 
 theorem l0c1_step_buffer_leaf_wp (Γ : Env) :
     ∀ xs m Q X, l0c1StepBufferLeafSpec xs m Q X →
