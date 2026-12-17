@@ -83,24 +83,6 @@ private theorem uint128_eq_iff (u v : UInt128Struct) :
 private theorem absUInt64_toNat {x : Int} (hx : x.natAbs < 2^64) :
     (absUInt64 x).toNat = x.natAbs := by
   unfold absUInt64; rw [UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt hx
-private theorem i_eq_of_sub_eq_zero {a b : Int} (h : a - b = 0) : a = b := by
-  rw [← Int.sub_add_cancel a b, h, Int.zero_add]
-private theorem i_neg_eq_zero {x : Int} (h : -x = 0) : x = 0 := by rw [← Int.neg_neg x, h]; rfl
-private theorem i_natAbs_le_of_bounds {x : Int} {B : Nat}
-    (hlo : -(B : Int) ≤ x) (hhi : x ≤ (B : Int)) : x.natAbs ≤ B := by
-  by_cases hx : 0 ≤ x
-  · exact Int.ofNat_le.mp (Int.natAbs_of_nonneg hx ▸ hhi)
-  · have h1 : -x ≤ (B : Int) := by have := Int.neg_le_neg hlo; rwa [Int.neg_neg] at this
-    exact Int.ofNat_le.mp (Int.ofNat_natAbs_of_nonpos (Int.le_of_lt (Int.not_le.mp hx)) ▸ h1)
-private theorem i_bounds_of_natAbs_le {x : Int} {B : Nat} (h : x.natAbs ≤ B) :
-    -(B : Int) ≤ x ∧ x ≤ (B : Int) := by
-  have hB : (x.natAbs : Int) ≤ (B : Int) := Int.ofNat_le.mpr h
-  by_cases hx : 0 ≤ x
-  · rw [Int.natAbs_of_nonneg hx] at hB
-    exact ⟨Int.le_trans (Int.neg_nonpos_of_nonneg (Int.natCast_nonneg B)) hx, hB⟩
-  · have hle := Int.le_of_lt (Int.not_le.mp hx); rw [Int.ofNat_natAbs_of_nonpos hle] at hB
-    have hlo : -(B : Int) ≤ x := by have := Int.neg_le_neg hB; rwa [Int.neg_neg] at this
-    exact ⟨hlo, Int.le_trans hle (Int.natCast_nonneg B)⟩
 private theorem i_min_max_comm (a b : Int) : min a b = min b a ∧ max a b = max b a := by
   change (if a ≤ b then a else b) = (if b ≤ a then b else a) ∧
     (if a ≤ b then b else a) = (if b ≤ a then a else b)
@@ -385,15 +367,14 @@ private theorem det_sign_combine {d : Int} {A1 A2 B1 B2 C1 C2 D1 D2 : Prop} :
 
 /-! ### Shared `Rat` Rounding & Line-Intersection Helpers -/
 
-private theorem rat_0_div : (0 : Rat) = ((0 : Int) : Rat) / ((1 : Int) : Rat) := by
-  rw [Rat.div_def, show ((0 : Int) : Rat) = 0 from rfl, Rat.zero_mul]
 private theorem rat_neg_div_int (a b : Int) :
     -((a : Rat) / (b : Rat)) = ((-a : Int) : Rat) / (b : Rat) := by
   rw [Rat.div_def, Rat.div_def, Rat.intCast_neg, Rat.neg_mul]
 private theorem rat_half_bounds_zero : -((1 : Rat) / 2) ≤ 0 ∧ (0 : Rat) ≤ (1 : Rat) / 2 :=
   ⟨by change -(((1 : Int) : Rat) / ((2 : Int) : Rat)) ≤ 0
-      rw [rat_neg_div_int, rat_0_div]; exact rat_div_le_div (by decide) (by decide) (by decide),
-   by rw [rat_0_div]; exact rat_div_le_div (by decide) (by decide) (by decide)⟩
+      rw [rat_neg_div_int, rat_zero_eq_div_one];
+        exact rat_div_le_div (by decide) (by decide) (by decide),
+   by rw [rat_zero_eq_div_one]; exact rat_div_le_div (by decide) (by decide) (by decide)⟩
 private theorem rat_widen_half_to_three_half {r : Rat}
     (h1 : -((1 : Rat) / 2) ≤ r) (h2 : r ≤ (1 : Rat) / 2) :
     -((3 : Rat) / 2) ≤ r ∧ r ≤ (3 : Rat) / 2 := by
@@ -412,15 +393,6 @@ private theorem rat_div_le_div_iff {a b c d : Int} (hb : 0 < b) (hd : 0 < d) :
   rw [Rat.mul_assoc, Rat.mul_comm (b : Rat) (d : Rat), ← Rat.mul_assoc, Rat.div_mul_cancel hd0,
     ← Rat.intCast_mul, ← Rat.intCast_mul] at h2
   exact (rat_le_iff_int _ _).mp h2
-private theorem rat_neg_add_self (c : Rat) : -c + c = 0 := by
-  rw [Rat.add_comm, ← Rat.sub_eq_add_neg, Rat.sub_self]
-private theorem rat_sub_eq_add_sub (a b c : Rat) : (a + b) - (a + c) = b - c := by
-  rw [Rat.sub_eq_add_neg, Rat.neg_add, Rat.add_assoc, Rat.add_left_comm b (-a) (-c),
-    ← Rat.add_assoc a (-a), Rat.add_comm a (-a), rat_neg_add_self, Rat.zero_add,
-    ← Rat.sub_eq_add_neg]
-private theorem rat_sub_add_sub (a b c : Rat) : (a - b) + (b - c) = a - c := by
-  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.add_assoc, ← Rat.add_assoc (-b) b (-c),
-    rat_neg_add_self, Rat.zero_add, ← Rat.sub_eq_add_neg]
 private theorem rat_add_div_int (k a d : Int) (hd : (d : Rat) ≠ 0) :
     (k : Rat) + (a : Rat) / (d : Rat) = ((k * d + a : Int) : Rat) / (d : Rat) := by
   rw [Rat.intCast_add, Rat.intCast_mul, Rat.div_def, Rat.div_def, Rat.add_mul,
@@ -464,7 +436,7 @@ private theorem int_mono_bounds_of_err_le_half {lo hi r : Int} {q : Rat}
     (hlo : (lo : Rat) ≤ q) (hhi : q ≤ (hi : Rat)) : lo ≤ r ∧ r ≤ hi := by
   have hr1 : (r : Rat) = (r : Rat) / ((1 : Int) : Rat) := by
     have h := rat_add_div_int r 0 1 (by decide)
-    rw [rat_0_div.symm, Rat.add_zero, Int.mul_one, Int.add_zero] at h; exact h
+    rw [rat_zero_eq_div_one.symm, Rat.add_zero, Int.mul_one, Int.add_zero] at h; exact h
   have hcancel : q + ((r : Rat) - q) = (r : Rat) := by
     rw [Rat.add_comm, Rat.sub_eq_add_neg, Rat.add_assoc, rat_neg_add_self, Rat.add_zero]
   have h1 := rat_add_le_add hlo herr.1
@@ -1053,7 +1025,7 @@ theorem getLineIntersectPt64_spec (ln1a ln1b ln2a ln2b : Point64) :
             rw [Int.sub_zero, show ((0 : Int) : Rat) = 0 from rfl, Rat.zero_add] at hb0
             have ⟨hr1, hr2⟩ := roundRat_mono_bounds hb0.1 hb0.2
             have ⟨hm1, hm2⟩ := i_min_max_add_sub a1 b1
-            exact ⟨by rw [Rat.intCast_add, rat_sub_eq_add_sub]; exact roundRat_error_le_half _,
+            exact ⟨by rw [Rat.intCast_add, rat_add_sub_add_left]; exact roundRat_error_le_half _,
               by rw [hm1]; exact Int.add_le_add_left hr1 _,
               by rw [hm2]; exact Int.add_le_add_left hr2 _⟩
         have hx := hAxis ln1a.x ln1b.x ln2a.x ln2b.x (fun hv => by
@@ -1086,7 +1058,7 @@ theorem issue1095_exact_boundary_pin :
     refine hv ⟨by rw [hpos]; exact rat_div_pos (by decide) (by decide), ?_, rfl⟩
     rw [hpos]; apply Rat.not_le.mp; intro hle
     have h1 := rat_add_div_int 1 0 1 (by decide)
-    rw [rat_0_div.symm, Rat.add_zero, Int.mul_one, Int.add_zero] at h1
+    rw [rat_zero_eq_div_one.symm, Rat.add_zero, Int.mul_one, Int.add_zero] at h1
     rw [show (1 : Rat) = _ from h1, rat_div_le_div_iff (by decide) (by decide)] at hle
     exact absurd hle (by decide)
 

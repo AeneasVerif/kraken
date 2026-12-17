@@ -41,26 +41,6 @@ open LeanQbe.T.Examples.Clipper2.Ref
 
 /-! ## 0. Local Elementary `Rat` & `Int` Helpers -/
 
-private theorem rcp_add_sub_cancel_l (a b : Rat) : a + (b - a) = b :=
-  (Rat.add_comm a _).trans Rat.sub_add_cancel
-
-private theorem rcp_sub_sub_cancel (a b c : Rat) : (a - c) - (b - c) = a - b := by
-  rw [Rat.sub_eq_add_neg (a - c), r_neg_sub c b, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg,
-    Rat.add_assoc a (-c), ← Rat.add_assoc (-c) c (-b), Rat.neg_add_cancel, Rat.zero_add,
-    ← Rat.sub_eq_add_neg]
-
-private theorem rcp_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
-  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
-
-private theorem rcp_sub_div (a b d : Rat) : (a - b) / d = a / d - b / d := by
-  rw [Rat.div_def, rcp_sub_mul, ← Rat.div_def, ← Rat.div_def]
-
-private theorem rcp_div_self {d : Rat} (hd : d ≠ 0) : d / d = 1 :=
-  (Rat.div_def d d).trans (Rat.mul_inv_cancel d hd)
-
-private theorem rcp_one_sub_div {a d : Rat} (hd : d ≠ 0) : 1 - a / d = (d - a) / d := by
-  rw [rcp_sub_div, rcp_div_self hd]
-
 private theorem rcp_div_neg_neg (a : Rat) {b : Rat} (hb : b ≠ 0) : (-a) / (-b) = a / b := by
   have hnb : -b ≠ 0 := fun h => hb (by rw [← Rat.neg_neg b, h]; rfl)
   have h1 : (a / b) * (-b) = -a := by
@@ -75,50 +55,9 @@ private theorem rcp_div_cancel_left {a b c : Rat} (hc : c ≠ 0) :
       Rat.mul_comm a (b⁻¹ * c⁻¹), ← Rat.mul_assoc c, Rat.mul_comm b⁻¹ c⁻¹,
       ← Rat.mul_assoc c c⁻¹, Rat.mul_inv_cancel c hc, Rat.one_mul, Rat.mul_comm]
 
-private theorem rcp_min_eq_l {a b : Rat} (h : a ≤ b) : min a b = a :=
-  ite_eq_left (c := a ≤ b) h
-
-private theorem rcp_max_eq_r {a b : Rat} (h : a ≤ b) : max a b = b :=
-  ite_eq_left (c := a ≤ b) h
-
-private theorem rcp_min_eq_r {a b : Rat} (h : b ≤ a) : min a b = b :=
-  if h' : a ≤ b then (ite_eq_left (c := a ≤ b) h').trans (Rat.le_antisymm h' h)
-  else ite_eq_right (c := a ≤ b) h'
-
-private theorem rcp_max_eq_l {a b : Rat} (h : b ≤ a) : max a b = a :=
-  if h' : a ≤ b then (ite_eq_left (c := a ≤ b) h').trans (Rat.le_antisymm h h')
-  else ite_eq_right (c := a ≤ b) h'
-
 private theorem rcp_le_min {x a b : Rat} (h1 : x ≤ a) (h2 : x ≤ b) : x ≤ min a b :=
-  if h : a ≤ b then (rcp_min_eq_l h).symm ▸ h1
-  else (rcp_min_eq_r (Rat.le_of_lt (Rat.not_le.mp h))).symm ▸ h2
-
-private theorem rcp_max_le {a b x : Rat} (h1 : a ≤ x) (h2 : b ≤ x) : max a b ≤ x :=
-  if h : a ≤ b then (rcp_max_eq_r h).symm ▸ h2
-  else (rcp_max_eq_l (Rat.le_of_lt (Rat.not_le.mp h))).symm ▸ h1
-
-private theorem rcp_param_01 (u v w : Rat) (huv : u ≠ v)
-    (hlo : min u v ≤ w) (hhi : w ≤ max u v) :
-    0 ≤ (w - u) / (v - u) ∧ (w - u) / (v - u) ≤ 1 := by
-  have hne := r_sub_ne_zero huv.symm
-  rw [Rat.le_iff_sub_nonneg ((w - u) / (v - u)) 1, rcp_one_sub_div hne, rcp_sub_sub_cancel v w u]
-  by_cases hlt : u < v
-  · have hinv := Rat.le_of_lt (Rat.inv_pos.mpr ((Rat.lt_iff_sub_pos _ _).mp hlt))
-    rw [rcp_min_eq_l (Rat.le_of_lt hlt)] at hlo
-    rw [rcp_max_eq_r (Rat.le_of_lt hlt)] at hhi
-    rw [Rat.div_def, Rat.div_def]
-    exact ⟨Rat.mul_nonneg ((Rat.le_iff_sub_nonneg _ _).mp hlo) hinv,
-      Rat.mul_nonneg ((Rat.le_iff_sub_nonneg _ _).mp hhi) hinv⟩
-  · have hgt : v < u :=
-      if h : v < u then h else absurd (Rat.le_antisymm (Rat.not_lt.mp h) (Rat.not_lt.mp hlt)) huv
-    have hinv := Rat.le_of_lt (Rat.inv_pos.mpr ((Rat.lt_iff_sub_pos _ _).mp hgt))
-    have hne' := r_sub_ne_zero huv
-    rw [rcp_min_eq_r (Rat.le_of_lt hgt)] at hlo
-    rw [rcp_max_eq_l (Rat.le_of_lt hgt)] at hhi
-    rw [← r_neg_sub w u, ← r_neg_sub v w, ← r_neg_sub v u,
-      rcp_div_neg_neg _ hne', rcp_div_neg_neg _ hne', Rat.div_def, Rat.div_def]
-    exact ⟨Rat.mul_nonneg ((Rat.le_iff_sub_nonneg _ _).mp hhi) hinv,
-      Rat.mul_nonneg ((Rat.le_iff_sub_nonneg _ _).mp hlo) hinv⟩
+  if h : a ≤ b then (rat_min_eq_left h).symm ▸ h1
+  else (rat_min_eq_right (Rat.le_of_lt (Rat.not_le.mp h))).symm ▸ h2
 
 private theorem rcp_lerp_xAtYQ (a b m : PtQ) (t : Rat)
     (hmx : m.x = a.x + t * (b.x - a.x)) (hmy : m.y = a.y + t * (b.y - a.y)) (y : Rat) :
@@ -150,49 +89,12 @@ private theorem rcp_lerp_xAtYQ (a b m : PtQ) (t : Rat)
 private theorem rcp_xAtYQ_between (a b : PtQ) (y : Rat) (hnh : a.y ≠ b.y)
     (hlo : min a.y b.y ≤ y) (hhi : y ≤ max a.y b.y) :
     min a.x b.x ≤ xAtYQ a b y ∧ xAtYQ a b y ≤ max a.x b.x := by
-  have ht := rcp_param_01 a.y b.y y hnh hlo hhi
+  have ht := rat_param_01 a.y b.y y hnh hlo hhi
   have hx : xAtYQ a b y = a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x) := by
     unfold xAtYQ
     rw [Rat.div_def, Rat.div_def, Rat.mul_assoc (y - a.y), Rat.mul_comm (b.x - a.x),
       ← Rat.mul_assoc (y - a.y)]
   rw [hx]; exact rat_lerp_bounds a.x b.x _ ht.1 ht.2
-
-private theorem rcp_edgeWindQ_xAt (a b q : PtQ) :
-    (a.y ≤ q.y → q.y < b.y → edgeWindQ a b q = if xAtYQ a b q.y < q.x then 1 else 0) ∧
-    (b.y ≤ q.y → q.y < a.y → edgeWindQ a b q = if xAtYQ a b q.y < q.x then -1 else 0) ∧
-    ((a.y ≤ q.y ∧ b.y ≤ q.y) ∨ (q.y < a.y ∧ q.y < b.y) → edgeWindQ a b q = 0) := by
-  refine ⟨fun h1 h2 => ?_, fun h1 h2 => ?_, fun h => ?_⟩
-  · have hlt := rat_lt_of_le_of_lt h1 h2
-    have hdp := (Rat.lt_iff_sub_pos _ _).mp hlt
-    have hnh : a.y ≠ b.y := fun he => Rat.lt_irrefl (he ▸ hlt)
-    have hiff : crossPtQ a b q < 0 ↔ xAtYQ a b q.y < q.x := by
-      rw [crossPtQ_eq_xAtYQ hnh q]
-      refine ⟨fun hc => if hx : xAtYQ a b q.y < q.x then hx else absurd hc (Rat.not_lt.mpr
-        (Rat.mul_nonneg (Rat.le_of_lt hdp) ((Rat.le_iff_sub_nonneg _ _).mp (Rat.not_lt.mp hx)))),
-        fun hx => ?_⟩
-      have hm := Rat.mul_pos hdp ((Rat.lt_iff_sub_pos _ _).mp hx)
-      rw [Rat.lt_iff_sub_pos, Rat.sub_eq_add_neg 0, Rat.zero_add, ← Rat.mul_neg, r_neg_sub]
-      exact hm
-    unfold edgeWindQ; dsimp only; simp only [h1, h2, true_and, hiff, ↓reduceIte]
-  · have hlt := rat_lt_of_le_of_lt h1 h2
-    have hdp := (Rat.lt_iff_sub_pos _ _).mp hlt
-    have hnh : a.y ≠ b.y := fun he => Rat.lt_irrefl (he ▸ hlt)
-    have hid : crossPtQ a b q = (a.y - b.y) * (q.x - xAtYQ a b q.y) := by
-      rw [crossPtQ_eq_xAtYQ hnh q, ← r_neg_sub a.y b.y, ← r_neg_sub q.x (xAtYQ a b q.y),
-        Rat.neg_mul, Rat.mul_neg, Rat.neg_neg]
-    have hiff : crossPtQ a b q > 0 ↔ xAtYQ a b q.y < q.x := by
-      rw [hid]
-      refine ⟨fun hc => if hx : xAtYQ a b q.y < q.x then hx else ?_,
-        fun hx => Rat.mul_pos hdp ((Rat.lt_iff_sub_pos _ _).mp hx)⟩
-      have hm := Rat.mul_nonneg (Rat.le_of_lt hdp)
-        ((Rat.le_iff_sub_nonneg _ _).mp (Rat.not_lt.mp hx))
-      rw [← r_neg_sub (xAtYQ a b q.y) q.x, Rat.mul_neg] at hm
-      exact absurd hc (Rat.not_lt.mpr ((Rat.le_iff_sub_nonneg _ _).mpr
-        (by rw [Rat.sub_eq_add_neg 0, Rat.zero_add]; exact hm)))
-    unfold edgeWindQ; dsimp only; simp only [Rat.not_le.mpr h2, h1, true_and, hiff, ↓reduceIte]
-  · unfold edgeWindQ; dsimp only
-    exact h.elim (fun p => by simp [p.1, Rat.not_lt.mpr p.2])
-      fun p => by simp [Rat.not_le.mpr p.1, Rat.not_le.mpr p.2]
 
 private theorem rcp_edgeWindQ_split (a b m q : PtQ) (t : Rat)
     (ht0 : 0 ≤ t) (ht1 : t ≤ 1)
@@ -202,42 +104,42 @@ private theorem rcp_edgeWindQ_split (a b m q : PtQ) (t : Rat)
   rw [← hmy] at hm_bds
   have hx := rcp_lerp_xAtYQ a b m t hmx hmy q.y
   by_cases ha : a.y ≤ q.y <;> by_cases hb : b.y ≤ q.y <;> by_cases hm : m.y ≤ q.y
-  · rw [(rcp_edgeWindQ_xAt a b q).2.2 (Or.inl ⟨ha, hb⟩),
-      (rcp_edgeWindQ_xAt a m q).2.2 (Or.inl ⟨ha, hm⟩),
-      (rcp_edgeWindQ_xAt m b q).2.2 (Or.inl ⟨hm, hb⟩)]; rfl
+  · rw [(edgeWindQ_xAt a b q).2.2 (Or.inl ⟨ha, hb⟩),
+      (edgeWindQ_xAt a m q).2.2 (Or.inl ⟨ha, hm⟩),
+      (edgeWindQ_xAt m b q).2.2 (Or.inl ⟨hm, hb⟩)]; rfl
   · exfalso
     have hlt := Rat.not_le.mp hm
-    exact Rat.lt_irrefl (rat_lt_of_lt_of_le hlt (Rat.le_trans hm_bds.2 (rcp_max_le ha hb)))
+    exact Rat.lt_irrefl (rat_lt_of_lt_of_le hlt (Rat.le_trans hm_bds.2 (rat_max_le ha hb)))
   · have hqltb := Rat.not_le.mp hb
     have hne_mb : m.y ≠ b.y := fun h => Rat.lt_irrefl (rat_lt_of_le_of_lt hm (h ▸ hqltb))
-    rw [(rcp_edgeWindQ_xAt a b q).1 ha hqltb,
-      (rcp_edgeWindQ_xAt a m q).2.2 (Or.inl ⟨ha, hm⟩),
-      (rcp_edgeWindQ_xAt m b q).1 hm hqltb, hx.2 hne_mb, Int.zero_add]
+    rw [(edgeWindQ_xAt a b q).1 ha hqltb,
+      (edgeWindQ_xAt a m q).2.2 (Or.inl ⟨ha, hm⟩),
+      (edgeWindQ_xAt m b q).1 hm hqltb, hx.2 hne_mb, Int.zero_add]
   · have hqltb := Rat.not_le.mp hb; have hqltm := Rat.not_le.mp hm
     have hne_am : a.y ≠ m.y := fun h => Rat.lt_irrefl (rat_lt_of_le_of_lt ha (h ▸ hqltm))
-    rw [(rcp_edgeWindQ_xAt a b q).1 ha hqltb,
-      (rcp_edgeWindQ_xAt a m q).1 ha hqltm,
-      (rcp_edgeWindQ_xAt m b q).2.2 (Or.inr ⟨hqltm, hqltb⟩), hx.1 hne_am, Int.add_zero]
+    rw [(edgeWindQ_xAt a b q).1 ha hqltb,
+      (edgeWindQ_xAt a m q).1 ha hqltm,
+      (edgeWindQ_xAt m b q).2.2 (Or.inr ⟨hqltm, hqltb⟩), hx.1 hne_am, Int.add_zero]
   · have hqlta := Rat.not_le.mp ha
     have hne_am : a.y ≠ m.y := fun h => Rat.lt_irrefl (rat_lt_of_le_of_lt hm (h ▸ hqlta))
-    rw [(rcp_edgeWindQ_xAt a b q).2.1 hb hqlta,
-      (rcp_edgeWindQ_xAt a m q).2.1 hm hqlta,
-      (rcp_edgeWindQ_xAt m b q).2.2 (Or.inl ⟨hm, hb⟩), hx.1 hne_am, Int.add_zero]
+    rw [(edgeWindQ_xAt a b q).2.1 hb hqlta,
+      (edgeWindQ_xAt a m q).2.1 hm hqlta,
+      (edgeWindQ_xAt m b q).2.2 (Or.inl ⟨hm, hb⟩), hx.1 hne_am, Int.add_zero]
   · have hqlta := Rat.not_le.mp ha; have hqltm := Rat.not_le.mp hm
     have hne_mb : m.y ≠ b.y := fun h => Rat.lt_irrefl (rat_lt_of_le_of_lt hb (h ▸ hqltm))
-    rw [(rcp_edgeWindQ_xAt a b q).2.1 hb hqlta,
-      (rcp_edgeWindQ_xAt a m q).2.2 (Or.inr ⟨hqlta, hqltm⟩),
-      (rcp_edgeWindQ_xAt m b q).2.1 hb hqltm, hx.2 hne_mb, Int.zero_add]
+    rw [(edgeWindQ_xAt a b q).2.1 hb hqlta,
+      (edgeWindQ_xAt a m q).2.2 (Or.inr ⟨hqlta, hqltm⟩),
+      (edgeWindQ_xAt m b q).2.1 hb hqltm, hx.2 hne_mb, Int.zero_add]
   · exfalso
     have hqlta := Rat.not_le.mp ha; have hqltb := Rat.not_le.mp hb
     have hmin_lt : q.y < min a.y b.y :=
-      if h : a.y ≤ b.y then (rcp_min_eq_l h).symm ▸ hqlta
-      else (rcp_min_eq_r (Rat.le_of_lt (Rat.not_le.mp h))).symm ▸ hqltb
+      if h : a.y ≤ b.y then (rat_min_eq_left h).symm ▸ hqlta
+      else (rat_min_eq_right (Rat.le_of_lt (Rat.not_le.mp h))).symm ▸ hqltb
     exact Rat.lt_irrefl (rat_lt_of_lt_of_le hmin_lt (Rat.le_trans hm_bds.1 hm))
   · have hqlta := Rat.not_le.mp ha; have hqltb := Rat.not_le.mp hb; have hqltm := Rat.not_le.mp hm
-    rw [(rcp_edgeWindQ_xAt a b q).2.2 (Or.inr ⟨hqlta, hqltb⟩),
-      (rcp_edgeWindQ_xAt a m q).2.2 (Or.inr ⟨hqlta, hqltm⟩),
-      (rcp_edgeWindQ_xAt m b q).2.2 (Or.inr ⟨hqltm, hqltb⟩)]; rfl
+    rw [(edgeWindQ_xAt a b q).2.2 (Or.inr ⟨hqlta, hqltb⟩),
+      (edgeWindQ_xAt a m q).2.2 (Or.inr ⟨hqlta, hqltm⟩),
+      (edgeWindQ_xAt m b q).2.2 (Or.inr ⟨hqltm, hqltb⟩)]; rfl
 
 /-! ## 1. Half-Plane Geometry, Containment & Fixed-Point Lemmas -/
 
@@ -284,26 +186,26 @@ private theorem rcp_between_of_straddle {u w v : Rat}
     intro x y hxv hvy
     have hlt := rat_lt_of_le_of_lt hxv hvy
     exact ⟨fun h => Rat.lt_irrefl (h ▸ hlt),
-      by rw [rcp_min_eq_l (Rat.le_of_lt hlt)]; exact hxv,
-      by rw [rcp_max_eq_r (Rat.le_of_lt hlt)]; exact Rat.le_of_lt hvy⟩
+      by rw [rat_min_eq_left (Rat.le_of_lt hlt)]; exact hxv,
+      by rw [rat_max_eq_right (Rat.le_of_lt hlt)]; exact Rat.le_of_lt hvy⟩
   have h2 : ∀ {x y : Rat}, x < v → v ≤ y → x ≠ y ∧ min x y ≤ v ∧ v ≤ max x y := by
     intro x y hxv hvy
     have hlt := rat_lt_of_lt_of_le hxv hvy
     exact ⟨fun h => Rat.lt_irrefl (h ▸ hlt),
-      by rw [rcp_min_eq_l (Rat.le_of_lt hlt)]; exact Rat.le_of_lt hxv,
-      by rw [rcp_max_eq_r (Rat.le_of_lt hlt)]; exact hvy⟩
+      by rw [rat_min_eq_left (Rat.le_of_lt hlt)]; exact Rat.le_of_lt hxv,
+      by rw [rat_max_eq_right (Rat.le_of_lt hlt)]; exact hvy⟩
   have h3 : ∀ {x y : Rat}, v ≤ x → y < v → x ≠ y ∧ min x y ≤ v ∧ v ≤ max x y := by
     intro x y hvx hyv
     have hlt := rat_lt_of_lt_of_le hyv hvx
     exact ⟨fun h => Rat.lt_irrefl (h ▸ hlt),
-      by rw [rcp_min_eq_r (Rat.le_of_lt hlt)]; exact Rat.le_of_lt hyv,
-      by rw [rcp_max_eq_l (Rat.le_of_lt hlt)]; exact hvx⟩
+      by rw [rat_min_eq_right (Rat.le_of_lt hlt)]; exact Rat.le_of_lt hyv,
+      by rw [rat_max_eq_left (Rat.le_of_lt hlt)]; exact hvx⟩
   have h4 : ∀ {x y : Rat}, v < x → y ≤ v → x ≠ y ∧ min x y ≤ v ∧ v ≤ max x y := by
     intro x y hvx hyv
     have hlt := rat_lt_of_le_of_lt hyv hvx
     exact ⟨fun h => Rat.lt_irrefl (h ▸ hlt),
-      by rw [rcp_min_eq_r (Rat.le_of_lt hlt)]; exact hyv,
-      by rw [rcp_max_eq_l (Rat.le_of_lt hlt)]; exact Rat.le_of_lt hvx⟩
+      by rw [rat_min_eq_right (Rat.le_of_lt hlt)]; exact hyv,
+      by rw [rat_max_eq_left (Rat.le_of_lt hlt)]; exact Rat.le_of_lt hvx⟩
   rcases h with ⟨hvu, hwv⟩ | ⟨huv, hvw⟩ | ⟨huv, hvw⟩ | ⟨hvu, hwv⟩
   · exact h3 hvu hwv
   · exact h2 huv hvw
@@ -321,10 +223,11 @@ private theorem intersectHalfPlaneQ_on_seg (hp : HalfPlaneQ) (a b : PtQ)
       ∃ t : Rat, 0 ≤ t ∧ t ≤ 1 ∧
         v = a.x + t * (b.x - a.x) ∧ yAtXQ a b v = a.y + t * (b.y - a.y) := by
     intro v ⟨hneX, hlo, hhi⟩
-    have ht := rcp_param_01 a.x b.x v hneX hlo hhi
+    have ht := rat_param_01 a.x b.x v hneX hlo hhi
     have hdx := r_sub_ne_zero hneX.symm
     refine ⟨(v - a.x) / (b.x - a.x), ht.1, ht.2, ?_, ?_⟩
-    · rw [Rat.div_def, Rat.mul_assoc, Rat.inv_mul_cancel _ hdx, Rat.mul_one, rcp_add_sub_cancel_l]
+    · rw [Rat.div_def, Rat.mul_assoc, Rat.inv_mul_cancel _ hdx, Rat.mul_one,
+        rat_add_sub_cancel_left]
     · unfold yAtXQ
       rw [Rat.div_def, Rat.div_def, Rat.mul_assoc (v - a.x), Rat.mul_comm (b.y - a.y),
         ← Rat.mul_assoc (v - a.x)]
@@ -332,13 +235,14 @@ private theorem intersectHalfPlaneQ_on_seg (hp : HalfPlaneQ) (a b : PtQ)
       ∃ t : Rat, 0 ≤ t ∧ t ≤ 1 ∧
         xAtYQ a b v = a.x + t * (b.x - a.x) ∧ v = a.y + t * (b.y - a.y) := by
     intro v ⟨hneY, hlo, hhi⟩
-    have ht := rcp_param_01 a.y b.y v hneY hlo hhi
+    have ht := rat_param_01 a.y b.y v hneY hlo hhi
     have hdy := r_sub_ne_zero hneY.symm
     refine ⟨(v - a.y) / (b.y - a.y), ht.1, ht.2, ?_, ?_⟩
     · unfold xAtYQ
       rw [Rat.div_def, Rat.div_def, Rat.mul_assoc (v - a.y), Rat.mul_comm (b.x - a.x),
         ← Rat.mul_assoc (v - a.y)]
-    · rw [Rat.div_def, Rat.mul_assoc, Rat.inv_mul_cancel _ hdy, Rat.mul_one, rcp_add_sub_cancel_l]
+    · rw [Rat.div_def, Rat.mul_assoc, Rat.inv_mul_cancel _ hdy, Rat.mul_one,
+        rat_add_sub_cancel_left]
   cases hp with
   | geX v =>
     refine ⟨by simp [inHalfPlaneQ, intersectHalfPlaneQ], Rat.le_refl,
@@ -399,13 +303,13 @@ private theorem rcp_inHP_convex (hp0 : HalfPlaneQ) (a b m : PtQ) (t : Rat)
     exact Rat.le_trans (rcp_le_min ha hb) hx.1
   | leX v =>
     simp only [inHalfPlaneQ, decide_eq_true_eq] at ha hb ⊢
-    exact Rat.le_trans hx.2 (rcp_max_le ha hb)
+    exact Rat.le_trans hx.2 (rat_max_le ha hb)
   | geY v =>
     simp only [inHalfPlaneQ, decide_eq_true_eq] at ha hb ⊢
     exact Rat.le_trans (rcp_le_min ha hb) hy.1
   | leY v =>
     simp only [inHalfPlaneQ, decide_eq_true_eq] at ha hb ⊢
-    exact Rat.le_trans hy.2 (rcp_max_le ha hb)
+    exact Rat.le_trans hy.2 (rat_max_le ha hb)
 
 private theorem ringEdgesAux_mem_endpoints (first : PtQ) (vs : List PtQ) :
     ∀ e ∈ ringEdgesAux first vs, e.a ∈ vs ∧ (e.b ∈ vs ∨ e.b = first) := by
@@ -590,70 +494,72 @@ private theorem ext_edgeWindQ_eq_pot_diff (hp : HalfPlaneQ) (q a b : PtQ)
   | geX v =>
     dsimp only [strictInHalfPlaneQ, extHalfPlaneQ, halfPlanePot] at hq ha hb ⊢
     by_cases hay : a.y ≤ q.y <;> by_cases hby : b.y ≤ q.y
-    · rw [(rcp_edgeWindQ_xAt a b q).2.2 (Or.inl ⟨hay, hby⟩),
+    · rw [(edgeWindQ_xAt a b q).2.2 (Or.inl ⟨hay, hby⟩),
         ite_eq_right (Rat.not_lt.mpr hay), ite_eq_right (Rat.not_lt.mpr hby)]; rfl
     · have hqltb := Rat.not_le.mp hby
       have hnh : a.y ≠ b.y := fun h => Rat.lt_irrefl (rat_lt_of_le_of_lt hay (h ▸ hqltb))
       have hlo : min a.y b.y ≤ q.y := by
-        rw [rcp_min_eq_l (Rat.le_of_lt (rat_lt_of_le_of_lt hay hqltb))]; exact hay
+        rw [rat_min_eq_left (Rat.le_of_lt (rat_lt_of_le_of_lt hay hqltb))]; exact hay
       have hhi : q.y ≤ max a.y b.y := by
-        rw [rcp_max_eq_r (Rat.le_of_lt (rat_lt_of_le_of_lt hay hqltb))]; exact Rat.le_of_lt hqltb
+        rw [rat_max_eq_right (Rat.le_of_lt (rat_lt_of_le_of_lt hay hqltb))];
+          exact Rat.le_of_lt hqltb
       have hxb := rcp_xAtYQ_between a b q.y hnh hlo hhi
       have hxlt : xAtYQ a b q.y < q.x :=
-        rat_lt_of_le_of_lt (Rat.le_trans hxb.2 (rcp_max_le ha hb)) hq
-      rw [(rcp_edgeWindQ_xAt a b q).1 hay hqltb, ite_eq_left hxlt,
+        rat_lt_of_le_of_lt (Rat.le_trans hxb.2 (rat_max_le ha hb)) hq
+      rw [(edgeWindQ_xAt a b q).1 hay hqltb, ite_eq_left hxlt,
         ite_eq_left hqltb, ite_eq_right (Rat.not_lt.mpr hay)]; rfl
     · have hqlta := Rat.not_le.mp hay
       have hnh : a.y ≠ b.y := fun h => Rat.lt_irrefl (rat_lt_of_le_of_lt hby (h ▸ hqlta))
       have hlo : min a.y b.y ≤ q.y := by
-        rw [rcp_min_eq_r (Rat.le_of_lt (rat_lt_of_le_of_lt hby hqlta))]; exact hby
+        rw [rat_min_eq_right (Rat.le_of_lt (rat_lt_of_le_of_lt hby hqlta))]; exact hby
       have hhi : q.y ≤ max a.y b.y := by
-        rw [rcp_max_eq_l (Rat.le_of_lt (rat_lt_of_le_of_lt hby hqlta))]; exact Rat.le_of_lt hqlta
+        rw [rat_max_eq_left (Rat.le_of_lt (rat_lt_of_le_of_lt hby hqlta))]; exact Rat.le_of_lt hqlta
       have hxb := rcp_xAtYQ_between a b q.y hnh hlo hhi
       have hxlt : xAtYQ a b q.y < q.x :=
-        rat_lt_of_le_of_lt (Rat.le_trans hxb.2 (rcp_max_le ha hb)) hq
-      rw [(rcp_edgeWindQ_xAt a b q).2.1 hby hqlta, ite_eq_left hxlt,
+        rat_lt_of_le_of_lt (Rat.le_trans hxb.2 (rat_max_le ha hb)) hq
+      rw [(edgeWindQ_xAt a b q).2.1 hby hqlta, ite_eq_left hxlt,
         ite_eq_right (Rat.not_lt.mpr hby), ite_eq_left hqlta]; rfl
     · have hqlta := Rat.not_le.mp hay; have hqltb := Rat.not_le.mp hby
-      rw [(rcp_edgeWindQ_xAt a b q).2.2 (Or.inr ⟨hqlta, hqltb⟩),
+      rw [(edgeWindQ_xAt a b q).2.2 (Or.inr ⟨hqlta, hqltb⟩),
         ite_eq_left hqlta, ite_eq_left hqltb]; rfl
   | leX v =>
     dsimp only [strictInHalfPlaneQ, extHalfPlaneQ, halfPlanePot] at hq ha hb ⊢
     rw [Int.sub_self]
     by_cases hay : a.y ≤ q.y <;> by_cases hby : b.y ≤ q.y
-    · exact (rcp_edgeWindQ_xAt a b q).2.2 (Or.inl ⟨hay, hby⟩)
+    · exact (edgeWindQ_xAt a b q).2.2 (Or.inl ⟨hay, hby⟩)
     · have hqltb := Rat.not_le.mp hby
       have hnh : a.y ≠ b.y := fun h => Rat.lt_irrefl (rat_lt_of_le_of_lt hay (h ▸ hqltb))
       have hlo : min a.y b.y ≤ q.y := by
-        rw [rcp_min_eq_l (Rat.le_of_lt (rat_lt_of_le_of_lt hay hqltb))]; exact hay
+        rw [rat_min_eq_left (Rat.le_of_lt (rat_lt_of_le_of_lt hay hqltb))]; exact hay
       have hhi : q.y ≤ max a.y b.y := by
-        rw [rcp_max_eq_r (Rat.le_of_lt (rat_lt_of_le_of_lt hay hqltb))]; exact Rat.le_of_lt hqltb
+        rw [rat_max_eq_right (Rat.le_of_lt (rat_lt_of_le_of_lt hay hqltb))];
+          exact Rat.le_of_lt hqltb
       have hxb := rcp_xAtYQ_between a b q.y hnh hlo hhi
       have hnotlt : ¬(xAtYQ a b q.y < q.x) :=
         Rat.not_lt.mpr (Rat.le_of_lt
           (rat_lt_of_lt_of_le hq (Rat.le_trans (rcp_le_min ha hb) hxb.1)))
-      rw [(rcp_edgeWindQ_xAt a b q).1 hay hqltb, ite_eq_right hnotlt]
+      rw [(edgeWindQ_xAt a b q).1 hay hqltb, ite_eq_right hnotlt]
     · have hqlta := Rat.not_le.mp hay
       have hnh : a.y ≠ b.y := fun h => Rat.lt_irrefl (rat_lt_of_le_of_lt hby (h ▸ hqlta))
       have hlo : min a.y b.y ≤ q.y := by
-        rw [rcp_min_eq_r (Rat.le_of_lt (rat_lt_of_le_of_lt hby hqlta))]; exact hby
+        rw [rat_min_eq_right (Rat.le_of_lt (rat_lt_of_le_of_lt hby hqlta))]; exact hby
       have hhi : q.y ≤ max a.y b.y := by
-        rw [rcp_max_eq_l (Rat.le_of_lt (rat_lt_of_le_of_lt hby hqlta))]; exact Rat.le_of_lt hqlta
+        rw [rat_max_eq_left (Rat.le_of_lt (rat_lt_of_le_of_lt hby hqlta))]; exact Rat.le_of_lt hqlta
       have hxb := rcp_xAtYQ_between a b q.y hnh hlo hhi
       have hnotlt : ¬(xAtYQ a b q.y < q.x) :=
         Rat.not_lt.mpr (Rat.le_of_lt
           (rat_lt_of_lt_of_le hq (Rat.le_trans (rcp_le_min ha hb) hxb.1)))
-      rw [(rcp_edgeWindQ_xAt a b q).2.1 hby hqlta, ite_eq_right hnotlt]
-    · exact (rcp_edgeWindQ_xAt a b q).2.2 (Or.inr ⟨Rat.not_le.mp hay, Rat.not_le.mp hby⟩)
+      rw [(edgeWindQ_xAt a b q).2.1 hby hqlta, ite_eq_right hnotlt]
+    · exact (edgeWindQ_xAt a b q).2.2 (Or.inr ⟨Rat.not_le.mp hay, Rat.not_le.mp hby⟩)
   | geY v =>
     dsimp only [strictInHalfPlaneQ, extHalfPlaneQ, halfPlanePot] at hq ha hb ⊢
     rw [Int.sub_self]
-    exact (rcp_edgeWindQ_xAt a b q).2.2
+    exact (edgeWindQ_xAt a b q).2.2
       (Or.inl ⟨Rat.le_of_lt (rat_lt_of_le_of_lt ha hq), Rat.le_of_lt (rat_lt_of_le_of_lt hb hq)⟩)
   | leY v =>
     dsimp only [strictInHalfPlaneQ, extHalfPlaneQ, halfPlanePot] at hq ha hb ⊢
     rw [Int.sub_self]
-    exact (rcp_edgeWindQ_xAt a b q).2.2
+    exact (edgeWindQ_xAt a b q).2.2
       (Or.inr ⟨rat_lt_of_lt_of_le hq ha, rat_lt_of_lt_of_le hq hb⟩)
 
 private theorem ringWindingQ_zero_of_all_ext (hp : HalfPlaneQ) (ring : List PtQ) (q : PtQ)

@@ -22,38 +22,6 @@ public section
 
 /-! ### Off-Boundary Winding Equivalence (`unionEdgesExactQ_winding_eq`) -/
 
-private theorem edgeWindQ_xAt (a b q : PtQ) : (a.y ≤ q.y → q.y < b.y → edgeWindQ a b q = if xAtYQ a
-    b q.y < q.x then 1 else 0) ∧ (b.y ≤ q.y → q.y < a.y → edgeWindQ a b q = if xAtYQ a b q.y < q.x
-    then -1 else 0) ∧ ((a.y ≤ q.y ∧ b.y ≤ q.y) ∨ (q.y < a.y ∧ q.y < b.y) → edgeWindQ a b q = 0) :=
-    by
-  refine ⟨fun h1 h2 => ?_, fun h1 h2 => ?_, fun h => ?_⟩
-  · have hlt := rat_lt_of_le_of_lt h1 h2; have hdp := (Rat.lt_iff_sub_pos _ _).mp hlt
-    have hnh : a.y ≠ b.y := fun he => Rat.lt_irrefl (he ▸ hlt)
-    have hiff : crossPtQ a b q < 0 ↔ xAtYQ a b q.y < q.x := by
-      rw [crossPtQ_eq_xAtYQ hnh q]
-      refine ⟨fun hc => if hx : xAtYQ a b q.y < q.x then hx else absurd hc (Rat.not_lt.mpr
-        (Rat.mul_nonneg (Rat.le_of_lt hdp) ((Rat.le_iff_sub_nonneg _ _).mp (Rat.not_lt.mp hx)))),
-        fun hx => ?_⟩
-      have hm := Rat.mul_pos hdp ((Rat.lt_iff_sub_pos _ _).mp hx)
-      rw [Rat.lt_iff_sub_pos, Rat.sub_eq_add_neg 0, Rat.zero_add, ← Rat.mul_neg, r_neg_sub]
-      exact hm
-    unfold edgeWindQ; dsimp only; simp only [h1, h2, true_and, hiff, ↓reduceIte]
-  · have hlt := rat_lt_of_le_of_lt h1 h2; have hdp := (Rat.lt_iff_sub_pos _ _).mp hlt
-    have hnh : a.y ≠ b.y := fun he => Rat.lt_irrefl (he ▸ hlt)
-    have hid : crossPtQ a b q = (a.y - b.y) * (q.x - xAtYQ a b q.y) := by
-      rw [crossPtQ_eq_xAtYQ hnh q]; grind
-    have hiff : crossPtQ a b q > 0 ↔ xAtYQ a b q.y < q.x := by
-      rw [hid]; refine ⟨fun hc => if hx : xAtYQ a b q.y < q.x then hx else ?_, fun hx => Rat.mul_pos
-        hdp ((Rat.lt_iff_sub_pos _ _).mp hx)⟩
-      have hm := Rat.mul_nonneg (Rat.le_of_lt hdp) ((Rat.le_iff_sub_nonneg _ _).mp (Rat.not_lt.mp
-        hx))
-      rw [← r_neg_sub (xAtYQ a b q.y) q.x, Rat.mul_neg] at hm
-      exact absurd hc (Rat.not_lt.mpr ((Rat.le_iff_sub_nonneg _ _).mpr
-        (by rw [Rat.sub_eq_add_neg 0, Rat.zero_add]; exact hm)))
-    unfold edgeWindQ; dsimp only; simp only [Rat.not_le.mpr h2, h1, true_and, hiff, ↓reduceIte]
-  · unfold edgeWindQ; dsimp only
-    exact h.elim (fun p => by simp [p.1, Rat.not_lt.mpr p.2])
-      fun p => by simp [Rat.not_le.mpr p.1, Rat.not_le.mpr p.2]
 private theorem fillPred_zero (fr : FillRule) : fillPred fr 0 = false := by cases fr <;> rfl
 private theorem slabStepOpt_wind (fr : FillRule) (up dn : List DirectedEdgeQ) (yLo yHi yMid xm :
     Rat) (q : PtQ) (wPrev wCurr : Int) (hyLo : yLo ≤ q.y) (hyHi : q.y < yHi) (hspan : ∀ x ∈ up ++

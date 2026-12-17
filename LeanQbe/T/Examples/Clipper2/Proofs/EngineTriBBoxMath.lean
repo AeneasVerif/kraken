@@ -23,8 +23,6 @@ open LeanQbe.T.Examples.Clipper2.Ref
 
 /-! ## 0. Arithmetic & List Micro-Helpers -/
 
-private theorem i_eq_of_sub_zero {a b : Int} (h : a - b = 0) : a = b := by
-  rw [← Int.sub_add_cancel a b, h, Int.zero_add]
 private theorem i_mul_two (a : Int) : 2 * a = a + a := by
   change (1 + 1 : Int) * a = a + a; rw [Int.add_mul, Int.one_mul]
 private theorem i_mul_three (a : Int) : 3 * a = a + a + a := by
@@ -44,8 +42,6 @@ private theorem i_add_neg_pn {a b : Int} (ha : a ≤ 0) (hb : b < 0) : a + b < 0
   rw [← Int.neg_add] at hp; exact Int.neg_pos.mp hp
 private theorem i_add_neg_np {a b : Int} (ha : a < 0) (hb : b ≤ 0) : a + b < 0 :=
     Int.add_comm a b ▸ i_add_neg_pn hb ha
-private theorem eq2D_iff (a b : Point64) : a.eq2D b = true ↔ a.x = b.x ∧ a.y = b.y := by
-  unfold Point64.eq2D; simp
 private theorem i_neg_of_add_zero {a b : Int} (h : a + b = 0) : a = -b := by
   have h1 := congrArg (· + -b) h
   rwa [Int.add_assoc, Int.add_right_neg, Int.add_zero, Int.zero_add] at h1
@@ -74,15 +70,7 @@ private theorem foldl_nat_shift {α : Type} (f : α →
   | nil => exact (Nat.add_zero init).symm
   | cons x xs ih =>
     simp only [List.foldl_cons]; rw [ih (init + f x), ih (0 + f x), Nat.zero_add, Nat.add_assoc]
-private theorem eq2D_refl (a : Point64) : a.eq2D a = true := (eq2D_iff a a).mpr ⟨rfl, rfl⟩
-private theorem r_min_eq_left {a b : Rat} (h : a ≤ b) : min a b = a := ite_eq_left (c := a ≤ b) h
-private theorem r_max_eq_right {a b : Rat} (h : a ≤ b) : max a b = b := ite_eq_left (c := a ≤ b) h
-private theorem r_min_eq_right {a b : Rat} (h : b ≤ a) : min a b = b :=
-    if h' : a ≤ b then (ite_eq_left (c := a ≤ b) h').trans (Rat.le_antisymm h' h)
-  else ite_eq_right (c := a ≤ b) h'
-private theorem r_max_eq_left {a b : Rat} (h : b ≤ a) : max a b = a :=
-    if h' : a ≤ b then (ite_eq_left (c := a ≤ b) h').trans (Rat.le_antisymm h h')
-  else ite_eq_right (c := a ≤ b) h'
+private theorem eq2D_refl (a : Point64) : a.eq2D a = true := (pt64_eq2D_iff a a).mpr ⟨rfl, rfl⟩
 private theorem rat_cvx_bounds {s : Rat} (hs0 : 0 ≤ s) (hs1 : s ≤ 1) (u v : Rat) : min u v ≤ (1 -
     s) * u + s * v ∧ (1 - s) * u + s * v ≤ max u v := by
   have hs1' : 0 ≤ 1 - s := (Rat.le_iff_sub_nonneg _ _).mp hs1
@@ -90,12 +78,12 @@ private theorem rat_cvx_bounds {s : Rat} (hs0 : 0 ≤ s) (hs1 : s ≤ 1) (u v : 
     rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.one_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg,
       Rat.sub_add_cancel]
   by_cases h : u ≤ v
-  · rw [r_min_eq_left h, r_max_eq_right h]
+  · rw [rat_min_eq_left h, rat_max_eq_right h]
     exact ⟨by conv => lhs; rw [hc u]
               exact rat_add_le_add Rat.le_refl (rat_mul_le_mul_of_nonneg_left h hs0),
       by conv => rhs; rw [hc v]
          exact rat_add_le_add (rat_mul_le_mul_of_nonneg_left h hs1') Rat.le_refl⟩
-  · have h' := Rat.le_of_lt (Rat.not_le.mp h); rw [r_min_eq_right h', r_max_eq_left h']
+  · have h' := Rat.le_of_lt (Rat.not_le.mp h); rw [rat_min_eq_right h', rat_max_eq_left h']
     exact ⟨by conv => lhs; rw [hc v]
               exact rat_add_le_add (rat_mul_le_mul_of_nonneg_left h' hs1') Rat.le_refl,
       by conv => rhs; rw [hc u]
@@ -385,23 +373,23 @@ private theorem area2_split_id (ax ay mx my bx by_ : Int) :
       -((bx - ax) * (my - by_) - (by_ - ay) * (mx - bx)) := by grind
 private theorem area2Term_zero_of_eq2D (e : DirectedEdge64) (h : e.a.eq2D e.b =
     true) : e.area2Term = 0 := by
-  have hx := ((eq2D_iff e.a e.b).mp h).1
+  have hx := ((pt64_eq2D_iff e.a e.b).mp h).1
   unfold DirectedEdge64.area2Term; rw [hx, Int.sub_self, Int.mul_zero]
 private theorem area2Term_rev_raw (a b : Point64) : (a.y + b.y) * (a.x - b.x) + (b.y +
     a.y) * (b.x - a.x) = 0 := by
   rw [Int.add_comm b.y a.y, ← Int.neg_sub a.x b.x, Int.mul_neg, Int.add_right_neg]
 private theorem area2Term_rev_cancel (e1 e2 : DirectedEdge64) (h1 : e1.a.eq2D e2.b =
     true) (h2 : e1.b.eq2D e2.a = true) : e1.area2Term + e2.area2Term = 0 := by
-  have p1 := (eq2D_iff e1.a e2.b).mp h1; have p2 := (eq2D_iff e1.b e2.a).mp h2
+  have p1 := (pt64_eq2D_iff e1.a e2.b).mp h1; have p2 := (pt64_eq2D_iff e1.b e2.a).mp h2
   unfold DirectedEdge64.area2Term; rw [p1.1, p1.2, p2.1, p2.2]; exact area2Term_rev_raw e2.b e2.a
 private theorem area2Term_collinear_split (a m b : Point64) (hcol : cross2 a b m =
     0) : (DirectedEdge64.mk a m).area2Term + (DirectedEdge64.mk m b).area2Term =
     (DirectedEdge64.mk a b).area2Term := by
   have hid := area2_split_id a.x a.y m.x m.y b.x b.y
-  change _ = -cross2 a b m at hid; rw [hcol] at hid; exact i_eq_of_sub_zero hid
+  change _ = -cross2 a b m at hid; rw [hcol] at hid; exact i_eq_of_sub_eq_zero hid
 private theorem edgeWind2_zero_of_eq2D (a b q2 : Point64) (h : a.eq2D b = true) : edgeWind2 a b q2 =
     0 := by
-  have ⟨hx, hy⟩ := (eq2D_iff a b).mp h; unfold edgeWind2; dsimp only; rw [hx, hy]
+  have ⟨hx, hy⟩ := (pt64_eq2D_iff a b).mp h; unfold edgeWind2; dsimp only; rw [hx, hy]
   by_cases hle : 2 * b.y ≤ q2.y
   · rw [ite_eq_left hle, ite_eq_right fun hc => Int.not_lt.mpr hle hc.1]
   · rw [ite_eq_right hle, ite_eq_right fun hc => hle hc.1]
@@ -413,7 +401,7 @@ private theorem edgeWind2_side_rev (a b q2 : Point64) : (b.x - a.x) * (q2.y - 2 
     edgeWind2_side_rev_alg a.x a.y b.x b.y q2.x q2.y
 private theorem edgeWind2_rev_cancel (a b a' b' q2 : Point64) (h1 : a.eq2D b' =
     true) (h2 : b.eq2D a' = true) : edgeWind2 a b q2 + edgeWind2 a' b' q2 = 0 := by
-  have p1 := (eq2D_iff a b').mp h1; have p2 := (eq2D_iff b a').mp h2
+  have p1 := (pt64_eq2D_iff a b').mp h1; have p2 := (pt64_eq2D_iff b a').mp h2
   have hsr := edgeWind2_side_rev b' a' q2; unfold edgeWind2; rw [p1.1, p1.2, p2.1, p2.2]
   change (if 2 * b'.y ≤ q2.y then if 2 * a'.y > q2.y ∧
     ((a'.x - b'.x) * (q2.y - 2 * b'.y) - (a'.y - b'.y) * (q2.x -
@@ -447,7 +435,7 @@ private theorem edgeWind2_side_rel1 (a m b q2 : Point64) (hcol : cross2 a b m =
     (m.y - a.y) * ((b.x - a.x) * (q2.y - 2 * a.y) - (b.y - a.y) * (q2.x - 2 * a.x)) := by
   have hid := edgeWind2_side_rel_id a.x a.y m.x m.y b.x b.y q2.x q2.y
   change _ = -(q2.y - 2 * a.y) * cross2 a b m at hid
-  rw [hcol, Int.mul_zero] at hid; exact i_eq_of_sub_zero hid
+  rw [hcol, Int.mul_zero] at hid; exact i_eq_of_sub_eq_zero hid
 private theorem edgeWind2_collinear_up (a m b q2 : Point64) (hcol : cross2 a b m =
     0) (h1 : a.y ≤ m.y) (h2 : m.y ≤ b.y) : edgeWind2 a m q2 + edgeWind2 m b q2 = edgeWind2 a b q2 :=
     by
@@ -693,14 +681,16 @@ private theorem cancelOneOpposing64_some_spec (es es' : List DirectedEdge64) (h 
         rw [hrem] at h; injection h with heq; subst heq
         have r := removeFirstEdge64_some_spec e.rev tail rest hrem
         refine ⟨congrArg Nat.succ r.1, r.2.elim fun e0 he0 => ?_⟩
-        have he_l1 : 1 ≤ e.l1Len := Nat.pos_of_ne_zero fun hz => hdeg ((eq2D_iff e.a e.b).mpr (by
+        have he_l1 : 1 ≤ e.l1Len :=
+          Nat.pos_of_ne_zero fun hz => hdeg ((pt64_eq2D_iff e.a e.b).mpr (by
           unfold DirectedEdge64.l1Len at hz
-          exact ⟨(i_eq_of_sub_zero (Int.natAbs_eq_zero.mp
+          exact ⟨(i_eq_of_sub_eq_zero (Int.natAbs_eq_zero.mp
                    (Nat.eq_zero_of_le_zero (hz ▸ Nat.le_add_right _ _)))).symm,
-                 (i_eq_of_sub_zero (Int.natAbs_eq_zero.mp
+                 (i_eq_of_sub_eq_zero (Int.natAbs_eq_zero.mp
                    (Nat.eq_zero_of_le_zero (hz ▸ Nat.le_add_left _ _)))).symm⟩))
         have he0_l1 : e0.l1Len = e.l1Len := by
-          have p1 := (eq2D_iff e0.a e.b).mp he0.1; have p2 := (eq2D_iff e0.b e.a).mp he0.2.1
+          have p1 := (pt64_eq2D_iff e0.a e.b).mp he0.1;
+            have p2 := (pt64_eq2D_iff e0.b e.a).mp he0.2.1
           unfold DirectedEdge64.l1Len
           rw [p1.1, p1.2, p2.1, p2.2, ← Int.neg_sub e.b.x, ← Int.neg_sub e.b.y, Int.natAbs_neg,
             Int.natAbs_neg]
@@ -731,9 +721,10 @@ private theorem cancelOneOpposing64_none_spec (es : List DirectedEdge64) (hnd : 
         refine (List.mem_cons.mp h1).elim (fun h1e => ?_) (fun h1t => ?_)
         · subst h1e; refine (List.mem_cons.mp h2).elim (fun h2e => ?_) (fun h2t => ?_)
           · subst h2e; rw [hboth.1] at hnd_e; cases hnd_e
-          · have p1 := (eq2D_iff e1.a e2.b).mp hboth.1; have p2 := (eq2D_iff e1.b e2.a).mp hboth.2
-            exact hnone e2 h2t ⟨(eq2D_iff e2.a e1.b).mpr ⟨p2.1.symm, p2.2.symm⟩,
-              (eq2D_iff e2.b e1.a).mpr ⟨p1.1.symm, p1.2.symm⟩⟩
+          · have p1 := (pt64_eq2D_iff e1.a e2.b).mp hboth.1;
+              have p2 := (pt64_eq2D_iff e1.b e2.a).mp hboth.2
+            exact hnone e2 h2t ⟨(pt64_eq2D_iff e2.a e1.b).mpr ⟨p2.1.symm, p2.2.symm⟩,
+              (pt64_eq2D_iff e2.b e1.a).mpr ⟨p1.1.symm, p1.2.symm⟩⟩
         · exact (List.mem_cons.mp h2).elim (fun h2e => by subst h2e; exact hnone e1 h1t hboth)
             (fun h2t => htail e1 h1t e2 h2t hboth)
 /-- HEADLINE TRACK-A THEOREM 4 (`EliminateZeroWidthBridges` Soundness & Strict Termination). -/
@@ -940,12 +931,13 @@ theorem bboxDisjoint_no_edge_enters_tri (ring : List Point64) (l r t b : Int)
     u < c → v < c →
     (1 - s) * u + s * v < c :=
     fun {u v c} hu hv => rat_lt_of_le_of_lt (rat_cvx_bounds hs0 hs1 u v).2 (if h : u ≤ v then
-    (r_max_eq_right h).symm ▸ hv else (r_max_eq_left (Rat.le_of_lt (Rat.not_le.mp h))).symm ▸ hu)
+    (rat_max_eq_right h).symm ▸ hv else (rat_max_eq_left (Rat.le_of_lt
+      (Rat.not_le.mp h))).symm ▸ hu)
   have hcvx_gt : ∀ {u v c : Rat},
     c < u → c < v →
     c < (1 - s) * u + s * v :=
-    fun {u v c} hu hv => rat_lt_of_lt_of_le (if h : u ≤ v then (r_min_eq_left h).symm ▸ hu else
-    (r_min_eq_right (Rat.le_of_lt (Rat.not_le.mp h))).symm ▸ hv) (rat_cvx_bounds hs0 hs1 u v).1
+    fun {u v c} hu hv => rat_lt_of_lt_of_le (if h : u ≤ v then (rat_min_eq_left h).symm ▸ hu else
+    (rat_min_eq_right (Rat.le_of_lt (Rat.not_le.mp h))).symm ▸ hv) (rat_cvx_bounds hs0 hs1 u v).1
   unfold ringBBoxDisjoint at hdisj
   simp only [Bool.or_eq_true, List.all_eq_true, decide_eq_true_eq] at hdisj
   dsimp only [engLerpPtQ, Point64.toPointQ] at hbox; rcases hdisj with ((h1 | h2) | h3) | h4
@@ -1120,9 +1112,9 @@ theorem crossesInteriorTri_sound (c0 c1 c2 pa pb : Point64)
     have cd := collinear3_id pa.x pa.y pb.x pb.y c0.x c0.y c1.x c1.y c2.x c2.y
     have cx := cd.1; have cy := cd.2; dsimp only at cx cy; unfold cross2 at hz
     rw [hz.1, hz.2.1, hz.2.2, Int.sub_self, Int.mul_zero, Int.mul_zero, Int.sub_self] at cx cy
-    have hx := (i_eq_of_sub_zero ((Int.mul_eq_zero.mp cx.symm).resolve_right hnd)).symm
-    have hy := (i_eq_of_sub_zero ((Int.mul_eq_zero.mp cy.symm).resolve_right hnd)).symm
-    rw [(eq2D_iff pa pb).mpr ⟨hx, hy⟩] at hpa_ne; cases hpa_ne
+    have hx := (i_eq_of_sub_eq_zero ((Int.mul_eq_zero.mp cx.symm).resolve_right hnd)).symm
+    have hy := (i_eq_of_sub_eq_zero ((Int.mul_eq_zero.mp cy.symm).resolve_right hnd)).symm
+    rw [(pt64_eq2D_iff pa pb).mpr ⟨hx, hy⟩] at hpa_ne; cases hpa_ne
   have hb0 : crossQ c1.toPointQ c2.toPointQ (engLerpPtQ pa.toPointQ pb.toPointQ s) *
         (cross2 pa pb c0 : Rat) +
       crossQ c2.toPointQ c0.toPointQ (engLerpPtQ pa.toPointQ pb.toPointQ s) *

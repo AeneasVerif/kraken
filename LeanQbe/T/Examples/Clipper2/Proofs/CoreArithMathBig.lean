@@ -28,50 +28,20 @@ open LeanQbe.T.Examples.Clipper2.Ref
 
 /-! ## 0. Compact Local `Nat` / `Int` / `Rat` / `UInt64` Helpers -/
 
-private theorem cab_lt_of_mul_add_lt {a b B C : Nat} (h : a * B + b < C * B) : a < C :=
-  Nat.lt_of_not_ge fun hge =>
-    Nat.not_le.mpr h (Nat.le_trans (Nat.mul_le_mul_right B hge) (Nat.le_add_right _ _))
-private theorem cab_mul_add_lt {a b B C : Nat} (ha : a < C) (hb : b < B) : a * B + b < C * B := by
-  have hm := Nat.mul_le_mul_right B ha; rw [Nat.succ_mul] at hm
-  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hb (a * B)) hm
 private theorem n_add2_swap (a b c d : Nat) : (a + b) + (c + d) = (a + c) + (b + d) := by
   rw [Nat.add_assoc a, Nat.add_left_comm b c, ← Nat.add_assoc a]
-private theorem i_add2_swap (a b c d : Int) : (a + b) + (c + d) = (a + c) + (b + d) := by
-  rw [Int.add_assoc a, Int.add_left_comm b c, ← Int.add_assoc a]
 private theorem i_mul2_swap (a b c d : Int) : (a * b) * (c * d) = (a * c) * (b * d) := by
   rw [Int.mul_assoc a, Int.mul_left_comm b c, ← Int.mul_assoc a]
-private theorem r_add2_swap (a b c d : Rat) : (a + b) + (c + d) = (a + c) + (b + d) := by
-  rw [Rat.add_assoc a, Rat.add_left_comm b c, ← Rat.add_assoc a]
-private theorem r_mul2_swap (a b c d : Rat) : (a * b) * (c * d) = (a * c) * (b * d) := by
-  rw [Rat.mul_assoc a, ← Rat.mul_assoc b c, Rat.mul_comm b c, Rat.mul_assoc c b, ← Rat.mul_assoc a]
 private theorem i_le_of_sub_nonpos {a b : Int} (h : a - b ≤ 0) : a ≤ b :=
   Int.sub_nonneg.mp (by rw [← Int.neg_sub]; exact Int.neg_nonneg_of_nonpos h)
 private theorem i_add_right_cancel {a b c : Int} (h : a + c = b + c) : a = b :=
   Int.add_left_cancel (by rw [Int.add_comm c a, Int.add_comm c b]; exact h)
-private theorem i_neg_natAbs_lt {x : Int} {B : Nat} (h : x.natAbs < B) : -(B : Int) < x := by
-  have h1 : (-x : Int) ≤ (x.natAbs : Int) := by rw [← Int.natAbs_neg x]; exact Int.le_natAbs
-  have h2 := Int.neg_lt_neg (Int.lt_of_le_of_lt h1 (Int.ofNat_lt.mpr h)); rwa [Int.neg_neg] at h2
 private theorem ite_u64_toNat (p : Prop) [Decidable p] :
     (if p then (1 : UInt64) else 0).toNat = if p then 1 else 0 := by
   by_cases h : p <;> simp [h]
 private theorem ite_u64_le1 (p : Prop) [Decidable p] :
     (if p then (1 : UInt64) else 0).toNat ≤ 1 := by
   by_cases h : p <;> simp [h]
-private theorem r_sub_mul' (a b c : Rat) : (a - b) * c = a * c - b * c := by
-  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
-private theorem r_mul_sub (a b c : Rat) : a * (b - c) = a * b - a * c := by
-  rw [Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_neg, ← Rat.sub_eq_add_neg]
-private theorem r_div_neg_neg (a b : Rat) : (-a) / (-b) = a / b := by
-  by_cases hb : b = 0
-  · rw [hb, Rat.neg_zero, Rat.div_def, Rat.div_def, Rat.inv_zero, Rat.mul_zero, Rat.mul_zero]
-  · have hnb : -b ≠ 0 := fun h => hb (by rw [← Rat.neg_neg b, h, Rat.neg_zero])
-    have hinv : (-b)⁻¹ = -(b⁻¹) := by
-      have h1 : (-b) * -(b⁻¹) = 1 := by
-        rw [Rat.neg_mul, Rat.mul_neg, Rat.neg_neg, Rat.mul_inv_cancel _ hb]
-      have h2 := congrArg ((-b)⁻¹ * ·) h1
-      rw [← Rat.mul_assoc, Rat.inv_mul_cancel _ hnb, Rat.one_mul, Rat.mul_one] at h2
-      exact h2.symm
-    rw [Rat.div_def, hinv, Rat.neg_mul, Rat.mul_neg, Rat.neg_neg, ← Rat.div_def]
 
 public section
 
@@ -158,7 +128,7 @@ private theorem getLineIntersect_core_spec (ln1a ln1b : PointI64)
           dsimp only; rw [hds, Int.neg_mul, Int.one_mul, Int.neg_neg]
         have hnE : ({ num0 with sign := -num0.sign } : SignedInt128).toInt = -numInt := by
           rw [← hnumV]; unfold SignedInt128.toInt SignedInt128.magNat; simp [Int.neg_mul]
-        rw [hdE, hnE, Rat.intCast_neg, Rat.intCast_neg, r_div_neg_neg]
+        rw [hdE, hnE, Rat.intCast_neg, Rat.intCast_neg, rat_div_neg_neg]
       · have hds : det0.sign = 1 := hdetC.1.elim
           (fun h => absurd (h ▸ (by decide : (-1 : Int) < 0)) hneg)
           fun h => h.elim (fun h => absurd h hdsNe) id
@@ -375,7 +345,7 @@ private theorem limbs3_add_int_eq {s2 s1 s0 hi lo hiu sx c0 c1a c1b m1 s1' s0' B
       ← Int.mul_assoc sx B B, Int.add_assoc (s2 * (B * B)),
       Int.add_left_comm (sx * B * B) (s1 * B), ← Int.add_assoc (s2 * (B * B)),
       Int.add_comm (sx * B * B) (hiu * B), ← Int.add_mul hiu (sx * B), hhi,
-      i_add2_swap (s2 * (B * B) + s1 * B) (hi * B) s0 lo]
+      i_add4 (s2 * (B * B) + s1 * B) (hi * B) s0 lo]
 
 /-- `addInt128To192` is bit-exact with zero `Int64` overflow when `s2 + sext` has carry headroom. -/
 theorem addInt128To192_exact (acc : Int192Acc) (lo : UInt64) (hi : Int64)
@@ -428,16 +398,16 @@ theorem addInt128To192_exact (acc : Int192Acc) (lo : UInt64) (hi : Int64)
     (htoI ((ite_u64_toNat (acc.s1 + hi.toUInt64 < acc.s1)).symm ▸ u64_add_carry acc.s1 hi.toUInt64))
     (htoI ((ite_u64_toNat (acc.s1 + hi.toUInt64 + c0 < acc.s1 + hi.toUInt64)).symm ▸
       u64_add_carry (acc.s1 + hi.toUInt64) c0)) huhiI
-private theorem int192Acc_empty_toInt : ({} : Int192Acc).toInt = 0 := by
+theorem int192Acc_empty_toInt : ({} : Int192Acc).toInt = 0 := by
   unfold Int192Acc.toInt; have h0i : (0 : Int64).toInt = 0 := rfl; simp [h0i]
-private theorem int192Acc_s2_headroom (a : Int192Acc) (h : Int64) (hb : a.toInt.natAbs < 2^185) :
+theorem int192Acc_s2_headroom (a : Int192Acc) (h : Int64) (hb : a.toInt.natAbs < 2^185) :
     -(2^63 : Int) ≤ a.s2.toInt + (if h < 0 then -1 else 0) ∧
     a.s2.toInt + (if h < 0 then -1 else 0) + 2 < 2^63 := by
   unfold Int192Acc.toInt at hb
   have hrem_nn : (0 : Int) ≤ (a.s1.toNat : Int) * 2^64 + (a.s0.toNat : Int) :=
     Int.add_nonneg (Int.mul_nonneg (Int.natCast_nonneg _) (by decide)) (Int.natCast_nonneg _)
   have hrem_lt : (a.s1.toNat : Int) * 2^64 + (a.s0.toNat : Int) < 2^128 := by
-    have h2 := Int.ofNat_lt.mpr (cab_mul_add_lt (u64_lt_pow64 a.s1) (u64_lt_pow64 a.s0))
+    have h2 := Int.ofNat_lt.mpr (n_mul_add_lt (u64_lt_pow64 a.s1) (u64_lt_pow64 a.s0))
     simpa only [Int.natCast_add, Int.natCast_mul, i_cast_pow2 64,
       show (2^64 : Int) * 2^64 = 2^128 by decide] using h2
   have h185 : (2^57 : Int) * 2^128 = 2^185 := by decide
@@ -470,10 +440,10 @@ private theorem shifted_cross_step (ox oy px py cx cy : Int) :
   rw [Int.sub_mul, Int.mul_sub, Int.mul_sub, Int.sub_mul, Int.mul_sub, Int.mul_sub,
       Int.mul_comm ox cy, Int.mul_comm oy cx, Int.mul_comm oy ox]
   simp only [Int.sub_eq_add_neg, Int.neg_add, Int.neg_neg]
-  rw [i_add2_swap (px * cy + -(px * oy)) (-(cy * ox) + ox * oy)
+  rw [i_add4 (px * cy + -(px * oy)) (-(cy * ox) + ox * oy)
                   (-(py * cx) + py * ox) (cx * oy + -(ox * oy)),
-      i_add2_swap (px * cy) (-(px * oy)) (-(py * cx)) (py * ox),
-      i_add2_swap (-(cy * ox)) (ox * oy) (cx * oy) (-(ox * oy)),
+      i_add4 (px * cy) (-(px * oy)) (-(py * cx)) (py * ox),
+      i_add4 (-(cy * ox)) (ox * oy) (cx * oy) (-(ox * oy)),
       Int.add_right_neg, Int.add_zero, Int.add_comm (-(cy * ox)) (cx * oy),
       Int.add_assoc (px * cy + -(py * cx)),
       Int.add_comm (-(px * oy) + py * ox) (cx * oy + -(cy * ox)), ← Int.add_assoc]
@@ -499,7 +469,7 @@ private theorem shiftedArea2Pref_sub_shoelace (path : Path64) (hn : 3 ≤ path.s
         (path[1]!.x * path[0]!.y - path[1]!.y * path[0]!.x) = 0 := by
       rw [Int.mul_comm path[1]!.x path[0]!.y, Int.mul_comm path[1]!.y path[0]!.x,
           Int.sub_eq_add_neg, Int.sub_eq_add_neg, Int.add_comm (path[0]!.y * path[1]!.x),
-          i_add2_swap, Int.add_right_neg, Int.add_left_neg, Int.add_zero]
+          i_add4, Int.add_right_neg, Int.add_left_neg, Int.add_zero]
     rw [Int.add_assoc, hanti, Int.add_zero]
   | succ k ih =>
     intro hle; have hk := ih (Nat.le_trans (Nat.le_succ k) hle)
@@ -523,7 +493,7 @@ private theorem shiftedArea2Pref_sub_shoelace (path : Path64) (hn : 3 ≤ path.s
           path[k + 2]!.x path[k + 2]!.y,
         Int.add_assoc, Int.add_comm (path[k + 1]!.x * path[0]!.y - path[k + 1]!.y * path[0]!.x),
         Int.sub_add_cancel, Int.add_assoc]
-private theorem area2_step_exact (acc0 : Int192Acc) (p0 pi pj : PointI64) (k : Nat)
+theorem area2_step_exact (acc0 : Int192Acc) (p0 pi pj : PointI64) (k : Nat)
     (hv0 : ValidI64 p0) (hvi : ValidI64 pi) (hvj : ValidI64 pj)
     (hbd : acc0.toInt.natAbs ≤ k * 2^125) (hk : k + 1 < 2^60) :
     let p1 := multiplyInt64Portable (pi.x - p0.x) (pj.y - p0.y)
@@ -644,7 +614,7 @@ private theorem nat_or_eq_zero {x y : Nat} : x ||| y = 0 ↔ x = 0 ∧ y = 0 := 
                    rw [Nat.testBit_or, Bool.or_eq_false_iff] at this; rw [Nat.zero_testBit])
   · exact this.1
   · exact this.2
-private theorem bigInt256_isZero_iff (a : BigInt256) : a.isZero = true ↔ a.magNat = 0 := by
+theorem bigInt256_isZero_iff (a : BigInt256) : a.isZero = true ↔ a.magNat = 0 := by
   unfold BigInt256.isZero BigInt256.magNat
   rw [beq_iff_eq, ← UInt64.toNat_inj, show (0 : UInt64).toNat = 0 from rfl,
     UInt64.toNat_or, UInt64.toNat_or,
@@ -674,18 +644,18 @@ private theorem u64_lex_cmp (x y : UInt64) (rx ry B : Nat) (hrx : rx < B) (hry :
   · have hneN : x.toNat ≠ y.toNat := fun h => (bne_iff_ne.mp hne) (UInt64.toNat_inj.mp h)
     rw [ite_eq_left hne]
     by_cases hgt : x > y
-    · have hlt := Nat.lt_of_lt_of_le (cab_mul_add_lt (UInt64.lt_iff_toNat_lt.mp hgt) hry)
+    · have hlt := Nat.lt_of_lt_of_le (n_mul_add_lt (UInt64.lt_iff_toNat_lt.mp hgt) hry)
         (Nat.le_add_right _ rx)
       rw [ite_eq_left hgt, triSign_pos (Int.sub_pos.mpr (Int.ofNat_lt.mpr hlt))]
     · have hltN := Nat.lt_of_le_of_ne (Nat.not_lt.mp (mt UInt64.lt_iff_toNat_lt.mpr hgt)) hneN
       exact (ite_eq_right hgt).trans (triSign_of_neg (i_sub_neg (Int.ofNat_lt.mpr
-        (Nat.lt_of_lt_of_le (cab_mul_add_lt hltN hrx) (Nat.le_add_right _ _))))).symm
+        (Nat.lt_of_lt_of_le (n_mul_add_lt hltN hrx) (Nat.le_add_right _ _))))).symm
   · have heq : x.toNat = y.toNat :=
       congrArg UInt64.toNat (Classical.byContradiction fun h => hne (bne_iff_ne.mpr h))
     rw [ite_eq_right hne, heq, Int.natCast_add, Int.natCast_add, Int.add_sub_add_left]
 private theorem u64_limb_lt (x : UInt64) (r B : Nat) (hr : r < B) :
-    x.toNat * B + r < 2^64 * B := cab_mul_add_lt (u64_lt_pow64 x) hr
-private theorem bigInt256_cmpMag_exact (a b : BigInt256) :
+    x.toNat * B + r < 2^64 * B := n_mul_add_lt (u64_lt_pow64 x) hr
+theorem bigInt256_cmpMag_exact (a b : BigInt256) :
     BigInt256.cmpMag a b = triSign ((a.magNat : Int) - (b.magNat : Int)) := by
   have h128 : (2^128 : Nat) = 2^64 * 2^64 := by rw [← Nat.pow_add]
   have h192 : (2^192 : Nat) = 2^64 * 2^128 := by rw [← Nat.pow_add]
@@ -710,7 +680,7 @@ private theorem u64_add_carry2 (x y c : UInt64) (hc : c.toNat ≤ 1) :
   have hsum : (x + y + c).toNat + (k1 + k2) * 2^64 = x.toNat + y.toNat + c.toNat := by
     rw [Nat.add_mul, Nat.add_comm (k1 * 2^64), ← Nat.add_assoc, u64_add_carry (x + y) c,
         Nat.add_right_comm, u64_add_carry x y]
-  have hle1 : k1 + k2 ≤ 1 := Nat.le_of_lt_succ (cab_lt_of_mul_add_lt (by
+  have hle1 : k1 + k2 ≤ 1 := Nat.le_of_lt_succ (n_lt_of_mul_add_lt (by
     rw [Nat.add_comm, hsum]
     exact Nat.lt_of_le_of_lt (Nat.add_le_add (Nat.add_le_add (Nat.le_sub_one_of_lt (u64_lt_pow64 x))
       (Nat.le_sub_one_of_lt (u64_lt_pow64 y))) hc) (by decide)))
@@ -761,7 +731,7 @@ theorem bigInt256_addMag_exact (a b : BigInt256) (h : a.magNat + b.magNat < 2^25
     have hlt := hcomb.symm ▸ h
     rw [Nat.add_assoc, Nat.add_assoc,
       show (2^256 : Nat) = 2^64 * 2^192 by rw [← Nat.pow_add]] at hlt
-    exact cab_lt_of_mul_add_lt hlt
+    exact n_lt_of_mul_add_lt hlt
   have h3_lt1 := Nat.lt_of_le_of_lt (Nat.le_add_right _ c2.toNat) h3_lt
   change (a.w3 + b.w3 + c2).toNat * 2^192 + (a.w2 + b.w2 + c1).toNat * 2^128 +
       (a.w1 + b.w1 + c0).toNat * 2^64 + (a.w0 + b.w0).toNat = a.magNat + b.magNat
@@ -969,7 +939,7 @@ private theorem u64_mul_add_carry (ai bj cur carry : UInt64) :
         Nat.add_comm (k2 * 2^64), u64_add_carry (cur + p.lo) carry,
         ← Nat.add_assoc (p.hi.toNat * 2^64 + k1 * 2^64), Nat.add_assoc (p.hi.toNat * 2^64),
         Nat.add_comm (k1 * 2^64), u64_add_carry cur p.lo, Nat.add_left_comm (p.hi.toNat * 2^64), hp]
-  have hlt : p.hi.toNat + k1 + k2 < 2^64 := cab_lt_of_mul_add_lt (hval.symm ▸
+  have hlt : p.hi.toNat + k1 + k2 < 2^64 := n_lt_of_mul_add_lt (hval.symm ▸
     Nat.lt_of_le_of_lt (Nat.add_le_add (Nat.add_le_add (Nat.le_sub_one_of_lt (u64_lt_pow64 cur))
       (Nat.mul_le_mul (Nat.le_sub_one_of_lt (u64_lt_pow64 ai))
         (Nat.le_sub_one_of_lt (u64_lt_pow64 bj))))
@@ -1267,24 +1237,16 @@ private theorem bigInt256_bilin_exact (isAdd : Bool) (a b c d : Int64)
     exact ⟨by change (p1.add p2).toInt = _; rw [h.1, hp1I, hp2I],
            by change (p1.add p2).magNat < _; rw [h.2, hp1I, hp2I, Nat.pow_succ 2 124, Nat.mul_two]
               exact Nat.lt_of_le_of_lt (Int.natAbs_add_le _ _) (Nat.add_lt_add hp1N hp2N)⟩
-private theorem rat_sq_sub_expand (u v : Rat) :
-    (u - v) * (u - v) = u * u - 2 * (u * v) + v * v := by
-  have h2 : (2 : Rat) * (u * v) = u * v + u * v := by
-    rw [show (2 : Rat) = ((1 + 1 : Int) : Rat) from rfl, Rat.intCast_add, Rat.intCast_one,
-        Rat.add_mul, Rat.one_mul]
-  rw [r_sub_mul', r_mul_sub, r_mul_sub, Rat.mul_comm v u, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg,
-      Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg, Rat.sub_eq_add_neg, h2, Rat.neg_add,
-      Rat.add_assoc (u * u), ← Rat.add_assoc (-(u * v)) (-(u * v)), ← Rat.add_assoc (u * u)]
 private theorem rat_sq_dist_quad (ax ay dx dy t : Rat) :
     (ax - t * dx) * (ax - t * dx) + (ay - t * dy) * (ay - t * dy) =
       (ax * ax + ay * ay) - 2 * t * (ax * dx + ay * dy) + t * t * (dx * dx + dy * dy) := by
   have hm : ∀ a d : Rat, 2 * (a * (t * d)) = 2 * t * (a * d) := fun a d => by
     rw [← Rat.mul_assoc a t d, Rat.mul_comm a t, Rat.mul_assoc t a d, ← Rat.mul_assoc 2 t]
   rw [rat_sq_sub_expand ax (t * dx), rat_sq_sub_expand ay (t * dy),
-      r_mul2_swap t dx t dx, r_mul2_swap t dy t dy, hm ax dx, hm ay dy,
+      rat_mul4 t dx t dx, rat_mul4 t dy t dy, hm ax dx, hm ay dy,
       Rat.mul_add (2 * t), Rat.mul_add (t * t), Rat.sub_eq_add_neg, Rat.sub_eq_add_neg,
-      Rat.sub_eq_add_neg, Rat.neg_add, r_add2_swap (ax * ax + _) (t * t * (dx * dx)),
-      r_add2_swap (ax * ax) (-(2 * t * (ax * dx))) (ay * ay) (-(2 * t * (ay * dy)))]
+      Rat.sub_eq_add_neg, Rat.neg_add, rat_add4 (ax * ax + _) (t * t * (dx * dx)),
+      rat_add4 (ax * ax) (-(2 * t * (ax * dx))) (ay * ay) (-(2 * t * (ay * dy)))]
 private theorem rat_sq_dist_ge_end0 {axI ayI dxI dyI : Int} {t : Rat} (ht0 : 0 ≤ t)
     (hqN : axI * dxI + ayI * dyI ≤ 0) (hlS : 0 < dxI * dxI + dyI * dyI) :
     ((axI * axI + ayI * ayI : Int) : Rat) ≤
@@ -1304,13 +1266,13 @@ private theorem rat_sq_dist_ge_end1 {axI ayI dxI dyI : Int} {t : Rat} (ht1 : t �
       ((ayI : Rat) - t * (dyI : Rat)) * ((ayI : Rat) - t * (dyI : Rat)) := by
   let s : Rat := 1 - t; have hs0 : 0 ≤ s := (Rat.le_iff_sub_nonneg t 1).mp ht1
   have hrew : ∀ (u v : Rat), u - t * v = (u - v) - s * (-v) := fun u v => by
-    dsimp only [s]; rw [Rat.mul_neg, Rat.sub_eq_add_neg (u - v), Rat.neg_neg, r_sub_mul',
+    dsimp only [s]; rw [Rat.mul_neg, Rat.sub_eq_add_neg (u - v), Rat.neg_neg, rat_sub_mul,
         Rat.one_mul, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg,
         Rat.add_assoc u (-v), ← Rat.add_assoc (-v) v, Rat.neg_add_cancel, Rat.zero_add]
   rw [hrew (axI : Rat) (dxI : Rat), hrew (ayI : Rat) (dyI : Rat)]
   have hq' : (axI - dxI) * (-dxI) + (ayI - dyI) * (-dyI) ≤ 0 := by
     rw [Int.sub_mul, Int.sub_mul, Int.mul_neg, Int.mul_neg, Int.mul_neg, Int.mul_neg,
-        Int.sub_neg, Int.sub_neg, i_add2_swap (-(axI * dxI)) (dxI * dxI),
+        Int.sub_neg, Int.sub_neg, i_add4 (-(axI * dxI)) (dxI * dxI),
         Int.add_comm (-(axI * dxI) + -(ayI * dyI))]
     have hneg := Int.neg_nonpos_of_nonneg (Int.sub_nonneg.mpr hqN)
     rwa [Int.neg_sub, Int.sub_eq_add_neg, Int.neg_add] at hneg
@@ -1326,18 +1288,18 @@ private theorem int_lagrange_2d (ax ay dx dy : Int) :
       i_mul2_swap dy dy ax ax, Int.mul_comm dy ax, i_mul2_swap dx dx ay ay,
       Int.mul_comm (ay * dy) (ax * dx), i_mul2_swap ax dy dx ay, Int.mul_comm dy ay,
       Int.mul_comm (dx * ay) (ax * dy), i_mul2_swap ax dy dx ay, Int.mul_comm dy ay,
-      i_add2_swap (ax * dx * (ax * dx) + ax * dx * (ay * dy))
+      i_add4 (ax * dx * (ax * dx) + ax * dx * (ay * dy))
                   (ax * dx * (ay * dy) + ay * dy * (ay * dy))
                   (ax * dy * (ax * dy) + -(ax * dx * (ay * dy)))
                   (-(ax * dx * (ay * dy)) + dx * ay * (dx * ay)),
-      i_add2_swap (ax * dx * (ax * dx)) (ax * dx * (ay * dy))
+      i_add4 (ax * dx * (ax * dx)) (ax * dx * (ay * dy))
                   (ax * dy * (ax * dy)) (-(ax * dx * (ay * dy))), Int.add_right_neg, Int.add_zero,
-      i_add2_swap (ax * dx * (ay * dy)) (ay * dy * (ay * dy))
+      i_add4 (ax * dx * (ay * dy)) (ay * dy * (ay * dy))
                   (-(ax * dx * (ay * dy))) (dx * ay * (dx * ay)), Int.add_right_neg, Int.zero_add,
-      i_add2_swap (ax * dx * (ax * dx)) (ax * dy * (ax * dy))
+      i_add4 (ax * dx * (ax * dx)) (ax * dy * (ax * dy))
                   (ay * dy * (ay * dy)) (dx * ay * (dx * ay)),
       Int.add_comm (ax * dy * (ax * dy)) (ay * dy * (ay * dy)),
-      i_add2_swap (ax * dx * (ax * dx)) (dx * ay * (dx * ay))
+      i_add4 (ax * dx * (ax * dx)) (dx * ay * (dx * ay))
                   (ay * dy * (ay * dy)) (ax * dy * (ax * dy)),
       Int.add_comm (dx * ay * (dx * ay)) (ax * dy * (ax * dy))]
 private theorem rat_lagrange_quad (axI ayI dxI dyI : Int) (t : Rat) :
@@ -1355,7 +1317,7 @@ private theorem rat_lagrange_quad (axI ayI dxI dyI : Int) (t : Rat) :
       congrArg (fun z : Int => (z : Rat)) (int_lagrange_2d axI ayI dxI dyI)
   rw [← Rat.intCast_mul axI dxI, ← Rat.intCast_mul ayI dyI, ← Rat.intCast_add,
       ← Rat.intCast_mul dxI dxI, ← Rat.intCast_mul dyI dyI, ← Rat.intCast_add,
-      Rat.mul_add, r_mul_sub, hL]
+      Rat.mul_add, rat_mul_sub, hL]
   generalize ((dxI * dxI + dyI * dyI : Int) : Rat) = L
   generalize ((axI * dxI + ayI * dyI : Int) : Rat) = Q
   have hm1 : L * (2 * t * Q) = 2 * (L * t * Q) := by
@@ -1420,14 +1382,14 @@ private theorem seg_dist_le1_interior {axI ayI dxI dyI : Int}
     rw [hmulT, Rat.sub_self, Rat.zero_mul, Rat.zero_add] at hlagS
     have hm := Rat.mul_nonneg ((Rat.le_iff_sub_nonneg _ _).mp
       (Rat.intCast_le_intCast.mpr (i_le_of_sub_nonpos hle))) (Rat.le_of_lt (Rat.inv_pos.mpr hlSQ))
-    rw [r_sub_mul', Rat.mul_inv_cancel _ hne] at hm
+    rw [rat_sub_mul, Rat.mul_inv_cancel _ hne] at hm
     have h2 := congrArg (· * (lS : Rat)⁻¹) hlagS
     have hinv : ∀ u : Rat, (lS : Rat) * u * (lS : Rat)⁻¹ = u := fun u => by
       rw [Rat.mul_comm (lS : Rat) u, Rat.mul_assoc, Rat.mul_inv_cancel _ hne, Rat.mul_one]
     rw [hinv] at h2; rw [h2]; exact (Rat.le_iff_sub_nonneg _ _).mpr hm
   · rintro ⟨t, _, _, hle⟩
     have hmul := Rat.mul_nonneg ((Rat.le_iff_sub_nonneg _ _).mp hle) (Rat.le_of_lt hlSQ)
-    rw [r_sub_mul', Rat.one_mul, Rat.mul_comm _ (lS : Rat),
+    rw [rat_sub_mul, Rat.one_mul, Rat.mul_comm _ (lS : Rat),
         rat_lagrange_quad axI ayI dxI dyI t] at hmul
     have hsq0 : ((crI * crI : Int) : Rat) ≤
         ((lS : Rat) * t - (qN : Rat)) * ((lS : Rat) * t - (qN : Rat)) +
