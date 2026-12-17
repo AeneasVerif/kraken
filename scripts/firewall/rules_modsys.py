@@ -529,7 +529,8 @@ def check_m6_hub_and_leaf_tests(
     return violations
 
 
-_M7_CMT_STR_RE = re.compile(r'/-|-/|--[^\n]*|"(?:\\.|[^"\\])*"', re.S)
+_M7_OUT_RE = re.compile(r'/-|--[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\\n])\'', re.S)
+_M7_IN_RE = re.compile(r"/-|-/")
 _M7_ATTR_PFX = r"(?:@\[[^\]]*\]\s*)*"
 _M7_MODS = (
     r"(?:(?:public|private|protected|noncomputable|unsafe|partial|local|scoped|meta|nonrec)\s+)*"
@@ -537,9 +538,10 @@ _M7_MODS = (
 _M7_IDENT = r'(?:«[^»]+»|[^\s:({\[,=<>@"`]+)'
 _M7_DECL_LINE_RE = re.compile(
     rf"^(?P<indent>[ \t]*){_M7_ATTR_PFX}(?P<mods>{_M7_MODS})"
-    r"(?P<kw>def|abbrev|theorem|lemma|structure|inductive|class|opaque|axiom)\s+"
+    r"(?P<kw>def|abbrev|theorem|lemma|structure|inductive|class|opaque|axiom|instance)\s+"
     rf"(?P<name>{_M7_IDENT})"
 )
+_M7_NON_DECL_NAMES: frozenset[str] = frozenset({"where", ":=", "by", "|"})
 _M7_NS_RE = re.compile(rf"^namespace\s+({_M7_IDENT})\s*$")
 _M7_SEC_RE = re.compile(
     rf"^{_M7_ATTR_PFX}(?P<mods>(?:(?:public|private|meta|noncomputable)\s+)*)"
@@ -551,44 +553,50 @@ _M7_MOD_RE = re.compile(r"^module\s*$")
 
 
 def _strip_cmt_str_m7(src: str) -> str:
-    """Strip Lean comments (`--`, nested `/- -/`) and string literals, preserving newlines."""
-    if "/-" not in src and '"' not in src and "--" not in src:
+    """Strip Lean comments (`--`, nested `/- -/`) and string/char literals, preserving newlines."""
+    if "/-" not in src and '"' not in src and "--" not in src and "'" not in src:
         return src
     out: list[str] = []
     pos = 0
     depth = 0
-    for m in _M7_CMT_STR_RE.finditer(src):
-        tok = m.group(0)
-        s, e = m.span()
+    n = len(src)
+    while pos < n:
         if depth == 0:
+            m = _M7_OUT_RE.search(src, pos)
+            if m is None:
+                out.append(src[pos:])
+                break
+            s, e = m.span()
             if s > pos:
                 out.append(src[pos:s])
+            tok = m.group(0)
             if tok == "/-":
                 depth = 1
+                cmt_start = s
             elif tok.startswith('"'):
                 nl = tok.count("\n")
                 out.append('""' + ("\n" * nl if nl else ""))
-            elif tok.startswith("--"):
-                pass
-            else:
-                out.append(tok)
+            elif tok.startswith("'"):
+                out.append("''")
+            # `-- ...` line comment: drop up to (not including) newline
             pos = e
         else:
+            m = _M7_IN_RE.search(src, pos)
+            if m is None:
+                nl = src[cmt_start:].count("\n")
+                if nl:
+                    out.append("\n" * nl)
+                break
+            tok = m.group(0)
+            pos = m.end()
             if tok == "/-":
                 depth += 1
-            elif tok == "-/":
+            else:
                 depth -= 1
                 if depth == 0:
-                    nl = src[pos:e].count("\n")
+                    nl = src[cmt_start:pos].count("\n")
                     if nl:
                         out.append("\n" * nl)
-                    pos = e
-    if depth == 0 and pos < len(src):
-        out.append(src[pos:])
-    elif depth > 0:
-        nl = src[pos:].count("\n")
-        if nl:
-            out.append("\n" * nl)
     return "".join(out)
 
 
@@ -613,7 +621,7 @@ def extract_public_fqns(src: str) -> list[tuple[str, int]]:
         if not raw_ln:
             continue
         c0 = raw_ln[0]
-        if c0 not in " \t@acdilmnopst":
+        if c0 not in " \t@acdeilmnopstu":
             continue
         if c0 not in " \t":
             s = raw_ln.strip()
@@ -694,6 +702,17 @@ def extract_public_fqns(src: str) -> list[tuple[str, int]]:
         if is_module and not in_pub_sec and "public" not in mods:
             continue
         name = m_d.group("name")
+        if m_d.group("kw") == "instance" and (
+            name in _M7_NON_DECL_NAMES
+            or not (
+                name.startswith("«")
+                or (
+                    m_d.end() < len(raw_ln)
+                    and raw_ln[m_d.end() :].lstrip().startswith((":", "(", "{", "["))
+                )
+            )
+        ):
+            continue
         if name.startswith("_root_."):
             fqn = name[len("_root_.") :]
         elif ns:
@@ -766,17 +785,19 @@ def check_m7_hub_fqn_collisions(
     fqns_by_rel = dict(_map_fork_or_inline(_extract_public_fqns_file, work, chunksize=64))
 
     collisions: dict[tuple[str, str, int, str, int], list[str]] = collections.defaultdict(list)
+    seen_allow: set[str] = set()
     for hub, mods in sorted(hub_closures.items()):
         owner: dict[str, tuple[str, int]] = {}
         for mod in sorted(mods):
             rel = rel_by_mod[mod]
             for fqn, lno in fqns_by_rel.get(rel, ()):
-                if fqn in eff_allow:
-                    continue
                 prev = owner.get(fqn)
                 if prev is None:
                     owner[fqn] = (mod, lno)
                 elif prev[0] != mod:
+                    if fqn in eff_allow:
+                        seen_allow.add(fqn)
+                        continue
                     (m1, l1), (m2, l2) = sorted([(prev[0], prev[1]), (mod, lno)])
                     key = (fqn, rel_by_mod[m1], l1, rel_by_mod[m2], l2)
                     collisions[key].append(hub)
@@ -797,6 +818,18 @@ def check_m7_hub_fqn_collisions(
                 ),
             )
         )
+    if allowlist is None and len(present_hubs) == len(BARRELS):
+        for stale in sorted(eff_allow - seen_allow):
+            violations.append(
+                Violation(
+                    leak_id="M7",
+                    file="scripts/firewall/allowlists.py",
+                    line=1,
+                    module=stale,
+                    kind="m7-stale-allowlist",
+                    detail=f"stale M7_FQN_COLLISION_ALLOWLIST entry `{stale}` (no longer collides; remove it)",
+                )
+            )
     return sorted(rel_by_mod[m] for m in all_hub_mods), violations
 
 

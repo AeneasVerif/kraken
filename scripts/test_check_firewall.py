@@ -850,6 +850,47 @@ class TestModsysFirewalls(unittest.TestCase):
             )
             self.assertEqual({g.leak_id: g for g in groups_al}["M7"].violations, [])
 
+            # Adversarial R206-P1-1 / P1-2 / P2-3 checks:
+            # 1) `end` pops `namespace` and `public section` (not dead code!),
+            # 2) `unsafe` decls and named `instance`s are extracted,
+            # 3) `--` or unmatched `"` inside `/- ... -/` and char literal `'"'` do NOT swallow
+            #    subsequent public decls.
+            wf(
+                "LeanQbe/T/LeafA.lean",
+                "module\n"
+                "namespace Outer\n"
+                "public section\n"
+                "def insidePub : Nat := 1\n"
+                "end\n"
+                "def privateAfterEnd : Nat := 1\n"
+                "end Outer\n"
+                "/- doc with --opt-flags and unmatched \" quote -/\n"
+                "public def afterDocComment : Nat := 1\n"
+                "private def quoteChar : Char := '\"'\n"
+                "public def afterCharLit : Nat := 1\n"
+                "public unsafe def unsafeCollision : Nat := 1\n"
+                "public instance namedInst : Inhabited Nat := ⟨0⟩\n",
+            )
+            wf(
+                "LeanQbe/T/LeafB.lean",
+                "module\n"
+                "namespace Outer\n"
+                "def privateAfterEnd : Nat := 2\n"
+                "end Outer\n"
+                "public def afterDocComment : Nat := 2\n"
+                "public def afterCharLit : Nat := 2\n"
+                "public def unsafeCollision : Nat := 2\n"
+                "public instance namedInst : Inhabited Nat := ⟨1⟩\n",
+            )
+            groups_r206 = cf.run_audit(root, modsys=True, m7_allowlist=frozenset())
+            m7_r206 = {g.leak_id: g for g in groups_r206}["M7"].violations
+            m7_fqns = {v.module for v in m7_r206}
+            self.assertEqual(
+                m7_fqns,
+                {"afterDocComment", "afterCharLit", "unsafeCollision", "namedInst"},
+                m7_r206,
+            )
+
     def test_real_repo_m0_modsys_invariants_and_report_only_cli(self) -> None:
         groups = cf.run_audit(
             REPO_ROOT,

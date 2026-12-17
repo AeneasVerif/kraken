@@ -188,6 +188,10 @@ _EXACT_SINGLE_STACK_RE = re.compile(
 _CLAIMS_BOUND_THEOREM_RE = re.compile(
     r"theorem\s+(\S*(?:entry_bound|bound_eq)\S*)\s*:[^:=]*?=\s*(\d+)", re.S
 )
+_CLAIMS_BOUNDS_LE_THEOREM_RE = re.compile(
+    r"theorem\s+(\S*bounds_le\S*)\s*:[^:=]*?Nat\.ble\s+\S+\.2\s+(\d+)\s*\)\s*=\s*true",
+    re.S,
+)
 _MANIFEST_STACK_VERDICT_RE = re.compile(r"^stack_bound_(\d+)$")
 _CLAIMS_ARCH_FILE_RE = re.compile(r"^LeanQbe/Claims/(X64|Arm64)/([^/]+)\.lean$")
 
@@ -1693,8 +1697,12 @@ def _extract_claims_stack_bounds(
             continue
         for lean_file in sorted(arch_dir.glob("*.lean")):
             _, txt, _ = _get_stripped_lean(lean_file, _stripped_cache)
+            key = (arch, lean_file.stem)
             for m in _CLAIMS_BOUND_THEOREM_RE.finditer(txt):
-                bounds[(arch, lean_file.stem)] = int(m.group(2))
+                bounds[key] = int(m.group(2))
+            if key not in bounds:
+                for m in _CLAIMS_BOUNDS_LE_THEOREM_RE.finditer(txt):
+                    bounds[key] = int(m.group(2))
     return bounds
 
 
@@ -2022,6 +2030,16 @@ def run_checks(
                     root, readme_path, readme_text, _stripped_cache=stripped_cache
                 )
             )
+            details_path = root / "docs" / "details_and_claims.md"
+            if details_path.is_file():
+                errors.extend(
+                    check_readme_stack_bounds(
+                        root,
+                        details_path,
+                        details_path.read_text(encoding="utf-8"),
+                        _stripped_cache=stripped_cache,
+                    )
+                )
         readme_real = (
             resolve_cache.resolve_in_root(os.fspath(readme_path))[0]
             if readme_path.exists()
