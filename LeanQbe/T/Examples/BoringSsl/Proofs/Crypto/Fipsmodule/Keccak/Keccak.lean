@@ -43,10 +43,12 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.Fipsmodule.Keccak.Keccak
 
-open LeanQbe.T LeanQbe.T.SemExt
+open Std Std.ExtHashMap
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.SemExt
 open LeanQbe.T.Examples.BoringSsl.Src.Crypto.Fipsmodule.Keccak.Keccak
 open LeanQbe.T.Examples.BoringSsl.Spec.Crypto.Mem
 open LeanQbe.T.Examples.BoringSsl.Spec.Crypto.Fipsmodule.Keccak.Keccak
+open scoped LeanQbe.T.FC
 
 private theorem table_hit {e : SpecEntry} {rest : List SpecEntry} {fn : Fn}
     (hn : e.name = fn.name) (ha : e.as = fn.as) (hr : e.rs = fn.rs)
@@ -76,6 +78,29 @@ public theorem specs_sigs (ro : RoState) :
       bssl_keccak_fns.map Fn.sig := rfl
 
 public theorem bssl_keccak_doit : bssl_keccak_fns.all fnIsDoitSafe = true := by decide +kernel
+
+/-- Every `.rodata` layout extending `bssl_keccak_rodata` satisfies `KeccakRoMem ro` (certifying
+byte-for-byte identity of `k_keccak_{rc,pi_idx,rho_rot}` against `Ref.MlKem768`). -/
+public theorem bssl_keccak_roOk {ro : RoState} {R_ext : Mem 64 → Prop}
+    (hPack : (rodataMem ro.addr bssl_keccak_rodata ⋆ R_ext) ro.mem) :
+    KeccakRoMem ro := by
+  have mk : ∀ (i : Nat) (hi : i < bssl_keccak_rodata.length) (nm : Sym) (bs : List UInt8),
+      (bssl_keccak_rodata[i]'hi).name = nm →
+      (bssl_keccak_rodata[i]'hi).evalBytes = bs →
+      ∃ p R, ro.addr nm = some p ∧ (Eq (bs.At p) ⋆ R) ro.mem := by
+    intro i hi nm bs hnm hbs
+    have hmem : bssl_keccak_rodata[i]'hi ∈ bssl_keccak_rodata := List.getElem_mem hi
+    obtain ⟨m1, m2, hu, hd, hm1, _⟩ := sep_iff.mp hPack
+    obtain ⟨p, R1, hAddr, _, _, _, hAt⟩ := rodataMem_lookup hmem hm1
+    rw [hnm] at hAddr; rw [hbs] at hAt
+    have hfull : (Eq (bs.At p) ⋆ (R1 ⋆ Eq m2)) ro.mem := by
+      have hs : ((Eq (bs.At p) ⋆ R1) ⋆ Eq m2) ro.mem :=
+        sep_iff.mpr ⟨m1, m2, hu, hd, hAt, rfl⟩
+      rwa [sep_assoc] at hs
+    exact ⟨p, R1 ⋆ Eq m2, hAddr, hfull⟩
+  exact ⟨mk 0 (by decide) "k_keccak_rc" keccakRcBytes rfl (by decide),
+    mk 1 (by decide) "k_keccak_pi_idx" keccakPiIdxBytes rfl (by decide),
+    mk 2 (by decide) "k_keccak_rho_rot" keccakRhoRotBytes rfl (by decide)⟩
 
 /-- Subsystem bundle soundness: every function in
 `Src.Crypto.Fipsmodule.Keccak.Keccak.bssl_keccak_fns`
@@ -138,6 +163,7 @@ public theorem keccak_ok (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
 #assert_std3 specs_noExit
 #assert_std3 specs_sigs
 #assert_std3 bssl_keccak_doit
+#assert_std3 bssl_keccak_roOk
 #assert_std3 keccak_ok
 
 end LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.Fipsmodule.Keccak.Keccak

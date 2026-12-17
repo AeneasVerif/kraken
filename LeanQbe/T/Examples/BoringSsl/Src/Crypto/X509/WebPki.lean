@@ -164,14 +164,14 @@ static i32 asym_parse_der_uint64_sat(const CBS *in, u64 *out_val) {
   return 1;
 }
 
-// UPSTREAM: third_party/openssl/boringssl/src/crypto/x509/x509_cmp.cc:OBJ_cmp (L1-L150)
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/obj/obj.cc:OBJ_cmp (L104-L145)
 static i32 asym_oid_eq_bytes(const CBS *oid, const u8 *want, size_t want_len) {
   if (oid == nullptr || oid->len != want_len) return 0;
   return (bssl_ct_memeq(oid->data, want, want_len) == 1ULL) ? 1 : 0;
 }
 
-// UPSTREAM: third_party/openssl/boringssl/src/crypto/x509/x_x509.cc:d2i_X509 (L1-L200)
-static i32 asym_oid_eq3(const CBS *oid, u8 b0, u8 b1, u8 b2) {
+// UPSTREAM: third_party/openssl/boringssl/src/crypto/x509/x_x509.cc:d2i_X509 (L330-L365)
+static i32 wpki_oid_eq3(const CBS *oid, u8 b0, u8 b1, u8 b2) {
   return (oid != nullptr && oid->len == 3ULL && oid->data[0] == b0 &&
           oid->data[1] == b1 && oid->data[2] == b2) ? 1 : 0;
 }
@@ -1045,7 +1045,7 @@ static i32 asym_parse_v3_extensions(const CBS *tbs_tail, BSSL_X509_PARSED *out) 
       else if (bcrit.data[0] != 0x00u) return 0;
     }
     if (!bssl_der_get_tlv(&ext, 0x04u, &val) || ext.len != 0ULL) return 0;
-    if (asym_oid_eq3(&oid, 0x55u, 0x1du, 0x13u)) {
+    if (wpki_oid_eq3(&oid, 0x55u, 0x1du, 0x13u)) {
       out->seen_bc = 1u;
       CBS bc;
       if (!bssl_der_get_tlv(&val, 0x30u, &bc) || val.len != 0ULL) return 0;
@@ -1062,7 +1062,7 @@ static i32 asym_parse_v3_extensions(const CBS *tbs_tail, BSSL_X509_PARSED *out) 
         if (!asym_parse_der_uint64_sat(&pl, &out->pathlen)) return 0;
         out->has_pathlen = 1u;
       }
-    } else if (asym_oid_eq3(&oid, 0x55u, 0x1du, 0x0fu)) {
+    } else if (wpki_oid_eq3(&oid, 0x55u, 0x1du, 0x0fu)) {
       out->seen_ku = 1u;
       CBS ku_bits;
       if (!bssl_der_get_tlv(&val, 0x03u, &ku_bits) || val.len != 0ULL) return 0;
@@ -1073,11 +1073,11 @@ static i32 asym_parse_v3_extensions(const CBS *tbs_tail, BSSL_X509_PARSED *out) 
       }
       if (any_nz == 0u) return 0;
       out->ku_byte1 = ku_bits.data[1];
-    } else if (asym_oid_eq3(&oid, 0x55u, 0x1du, 0x11u)) {
+    } else if (wpki_oid_eq3(&oid, 0x55u, 0x1du, 0x11u)) {
       if (!asym_validate_san_ext(&val, &out->san_seq)) return 0;
       out->seen_san = 1u;
       out->san_critical = crit;
-    } else if (asym_oid_eq3(&oid, 0x55u, 0x1du, 0x25u)) {
+    } else if (wpki_oid_eq3(&oid, 0x55u, 0x1du, 0x25u)) {
       if (!asym_parse_eku_ext(&val, &out->eku_mask)) return 0;
       out->seen_eku = 1u;
     } else {
@@ -1197,7 +1197,7 @@ extern \"C\" i32 bssl_x509_verify_cert_sig(const u8 *cert_der, const BSSL_X509_P
 }
 
 // UPSTREAM: third_party/openssl/boringssl/src/crypto/x509/x509_lu.cc
-//   :X509_STORE_add_cert (L1-L180)
+//   :X509_STORE_add_cert (L351-L390)
 extern \"C\" i32 bssl_x509_trust_anchor_from_der(const u8 *root_der, size_t root_len,
                                                  BSSL_X509_TRUST_ANCHOR *out) {
   if (root_der == nullptr || out == nullptr) return 0;

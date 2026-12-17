@@ -103,19 +103,19 @@ public def PmRoHasBytes (ro : RoState) (sym : Sym) (bs : List UInt8) : Prop :=
 public structure Tls13PskMtlsRo (ro : RoState) : Prop where
   lbl_res_master :
     PmRoHasBytes ro
-      "__cpp0_ro_LeanQbe_T_Examples_BoringSsl_Src_Ssl_Tls13PskMtls_bssl_psk_prim_9483aeac_str_0"
+      "__cpp0_ro_LeanQbe_T_Examples_BoringSsl_Src_Ssl_Tls13PskMtls_bssl_psk_prim_af5292b2_str_0"
       (Tls13.labelResMaster ++ [0])
   lbl_resumption :
     PmRoHasBytes ro
-      "__cpp0_ro_LeanQbe_T_Examples_BoringSsl_Src_Ssl_Tls13PskMtls_bssl_psk_prim_9483aeac_str_1"
+      "__cpp0_ro_LeanQbe_T_Examples_BoringSsl_Src_Ssl_Tls13PskMtls_bssl_psk_prim_af5292b2_str_1"
       (Ref.PskMtls.labelResumption ++ [0])
   lbl_res_binder :
     PmRoHasBytes ro
-      "__cpp0_ro_LeanQbe_T_Examples_BoringSsl_Src_Ssl_Tls13PskMtls_bssl_psk_prim_9483aeac_str_2"
+      "__cpp0_ro_LeanQbe_T_Examples_BoringSsl_Src_Ssl_Tls13PskMtls_bssl_psk_prim_af5292b2_str_2"
       (Tls13.labelResBinder ++ [0])
   lbl_finished :
     PmRoHasBytes ro
-      "__cpp0_ro_LeanQbe_T_Examples_BoringSsl_Src_Ssl_Tls13PskMtls_bssl_psk_prim_9483aeac_str_3"
+      "__cpp0_ro_LeanQbe_T_Examples_BoringSsl_Src_Ssl_Tls13PskMtls_bssl_psk_prim_af5292b2_str_3"
       (Tls13.labelFinished ++ [0])
   empty_sha256 : PmRoHasBytes ro "k_pm_empty_sha256" Tls13Hash.sha256.emptyHash
   empty_sha384 : PmRoHasBytes ro "k_pm_empty_sha384" Tls13Hash.sha384.emptyHash
