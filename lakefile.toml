@@ -28,3 +28,13 @@ supportInterpreter = true
 name = "att2intel"
 root = "Att2Intel"
 supportInterpreter = true
+
+# KrakenASL (not a default target: KrakenASL/Generated/ is produced by
+# KrakenASL/translate/prepare.py from Arm's files, which are not committed).
+[[lean_lib]]
+name = "KrakenASL"
+globs = ["KrakenASL.+"]
+
+[[lean_exe]]
+name = "kraken_asl_run"
+root = "KrakenASL.Diff.Run"

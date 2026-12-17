@@ -24,16 +24,21 @@ begin
 end;
 
 // Kraken's data memory: a flat, byte-addressed store of the bytes Kraken
-// knows; an address outside it faults. In the Lean translation these two
-// primitives read and write the memory component of the state related to
-// Kraken's `dmem` by `Rel`; the bodies here serve type-checking and
-// `aslref` runs only.
-readonly func KrakenMemRead{size : integer{8, 16, 32, 64, 128, 256}}(address : bits(64)) => bits(size)
+// knows. In the Lean translation these three primitives read the memory
+// component of the state, which `Rel` relates to Kraken's `dmem`
+// (KrakenASL/Asl/Env.lean); the bodies here serve type-checking and `aslref`
+// runs only.
+readonly impdef func KrakenMemMapped(address : bits(64), bytes : integer) => boolean
+begin
+    return TRUE;
+end;
+
+readonly impdef func KrakenMemRead{size : integer{8, 16, 32, 64, 128, 256}}(address : bits(64)) => bits(size)
 begin
     return Zeros{size};
 end;
 
-func KrakenMemWrite{size : integer{8, 16, 32, 64, 128, 256}}(address : bits(64), value : bits(size))
+impdef func KrakenMemWrite{size : integer{8, 16, 32, 64, 128, 256}}(address : bits(64), value : bits(size))
 begin
     return;
 end;
@@ -41,19 +46,34 @@ end;
 // Replaces the spec's single-copy-atomic access. The spec's version
 // translates the virtual address, checks permissions, tags, watchpoints and
 // external aborts, then accesses physical memory. Kraken has no translation
-// (virtual = physical, `Rel`), and the checks it drops are excluded by
-// `Inv` (GAPS.md). Alignment is checked by the caller, `Mem`, which is kept.
+// (virtual = physical, `Rel`): an address Kraken does not map takes a
+// level 3 translation fault, as an unmapped page would, through the spec's
+// own abort path. The checks dropped are excluded by `Inv` (GAPS.md).
+// Alignment is checked by the caller, `Mem`, which is kept.
 accessor AArch64_MemSingle{size : integer{8, 16, 32, 64, 128, 256}}(address : bits(64),
                                                                     accdesc : AccessDescriptor,
                                                                     aligned : boolean
                                                                    ) <=> value : bits(size)
 begin
     getter
+        KrakenMemCheck(address, size DIV 8, accdesc);
         return KrakenMemRead{size}(address);
     end;
 
     setter
+        KrakenMemCheck(address, size DIV 8, accdesc);
         KrakenMemWrite{size}(address, value);
+    end;
+end;
+
+// The translation fault for an access to memory Kraken does not map.
+func KrakenMemCheck(address : bits(64), bytes : integer, accdesc : AccessDescriptor)
+begin
+    if !KrakenMemMapped(address, bytes) then
+        var fault : FaultRecord = NoFault(accdesc, address);
+        fault.statuscode = Fault_Translation;
+        fault.level = 3;
+        AArch64_Abort(fault);
     end;
 end;
 

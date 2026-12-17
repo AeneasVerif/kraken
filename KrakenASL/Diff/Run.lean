@@ -1,0 +1,92 @@
+module
+
+public import KrakenASL.Generated.Spec
+
+/-!
+# Running the translated spec on test cases
+
+`lake exe kraken_asl_run` reads test cases from standard input, one per line, runs each through the
+Lean translation of Arm's ASL from `St.init` with the test's registers and memory, and prints the
+outcome in the format the `aslref` harness of `translate/difftest.py` prints, so that the two can
+be compared line by line. A test line is
+
+  `<id> <function> <word> <pc> <sp_el0> <nzcv> <membase> <memhex> <features> <impdefs> <x0> ... <x30>`
+
+with hexadecimal numbers (no prefix); `memhex` gives the memory window's bytes in address order;
+`features` is a comma-separated list of the features `IsFeatureImplemented` reports; `impdefs` is a
+`;`-separated list of `<kind>=<key>=<value>` (kind `I`, `B` or `b` for `ImpDefInt`, `ImpDefBool`
+and `ImpDefBit`; spaces in the key written `_`).
+`ARBITRARY` takes `aslref`'s choices: zero for a bitvector, the lowest allowed value for an
+integer, the first label for an enumeration.
+-/
+
+open KrakenASL KrakenASL.Spec
+
+def hexNat (s : String) : Nat :=
+  s.foldl (fun n c => n * 16 + (if c.isDigit then c.toNat - '0'.toNat
+    else c.toLower.toNat - 'a'.toNat + 10)) 0
+
+def hexBits (b : Asl.Bits) : String :=
+  let digits := (b.w + 3) / 4
+  let s := String.ofList (Nat.toDigits 16 b.v.toNat)
+  "0x" ++ String.ofList (List.replicate (digits - s.length) '0') ++ s
+
+def memBytes (m : Asl.Mem) (base : Nat) (n : Nat) : Asl.Bits :=
+  -- The window as one bitvector, byte `i` at bits `[8i +: 8]`.
+  let v := (List.range n).foldr (fun i acc =>
+    acc * 256 + ((m.get? (BitVec.ofNat 64 (base + i))).map UInt8.toNat).getD 0) 0
+  ⟨8 * n, BitVec.ofNat (8 * n) v⟩
+
+/-- A value no bounded `integer{...}` contains, so that `ARBITRARY : integer{...}` takes its lowest
+allowed value, as `aslref` does. -/
+def pickInt : Int := -(2 ^ 100)
+
+def runTest (line : String) : String := Id.run do
+  let ws := (line.splitOn " ").filter (· ≠ "")
+  let get (i : Nat) := hexNat (ws.getD i "0")
+  let some f := instrTable.lookup (ws.getD 1 "") | return s!"{ws.getD 0 "?"} unknown function"
+  let base := get 6
+  let memhex := ws.getD 7 ""
+  let nmem := memhex.length / 2
+  let mem : Asl.Mem := (List.range nmem).foldl (fun m i =>
+    m.insert (BitVec.ofNat 64 (base + i)) (UInt8.ofNat (hexNat ((memhex.drop (2 * i)).take 2).toString))) ∅
+  let nzcv := get 5
+  let feats := (ws.getD 8 "").splitOn ","
+  let impdefs := ((ws.getD 9 "").splitOn ";").filterMap fun e =>
+    match e.splitOn "=" with
+    | [k, key, v] => some (k, key.replace "_" " ", v)
+    | _ => none
+  let impdef (k key : String) : Option String :=
+    (impdefs.find? fun (k', key', _) => k' = k ∧ key' = key).map (·.2.2)
+  let s0 : St := { St.init with
+    oracle_IsFeatureImplemented := fun f => ((toString (repr f)).splitOn ".").getLast! ∈ feats,
+    oracle_ImpDefInt := fun key => ((impdef "I" key).bind String.toInt?).getD 0,
+    oracle_ImpDefBool := fun key => impdef "B" key == some "1",
+    oracle_ImpDefBit := fun key => Asl.Bits.lit 1 (if impdef "b" key == some "1" then 1 else 0),
+    _R := fun i => Asl.Bits.lit 64 (get (10 + i.toNat)),
+    _PC := Asl.Bits.lit 64 (get 3),
+    _SP_EL0 := Asl.Bits.lit 64 (get 4),
+    PSTATE := { St.init.PSTATE with
+      N := Asl.Bits.lit 1 (nzcv / 8 % 2), Z := Asl.Bits.lit 1 (nzcv / 4 % 2),
+      C := Asl.Bits.lit 1 (nzcv / 2 % 2), V := Asl.Bits.lit 1 (nzcv % 2) },
+    mem := mem }
+  let res := ((f (Asl.Bits.lit 32 (get 2))).run s0).eval (fun _ => 0) pickInt
+  let (status, s) := match res with
+    | .ok (.ok ((), s)) => ("ok", some s)
+    | .ok (.error (Exn.KrakenException e, s)) => (s!"exception {repr e.exc.exceptype}", some s)
+    | .ok (.error (_, s)) => ("other exception", some s)
+    | .error m => (s!"failure #{m.replace " " "_"}", none)
+  match s with
+  | none => return s!"{ws.getD 0 "?"} {status}"
+  | some s =>
+    let regs := (List.range 31).map fun i => hexBits (s._R (Int.ofNat i))
+    let nzcvOut := Asl.Bits.concat (Asl.Bits.concat (Asl.Bits.concat s.PSTATE.N s.PSTATE.Z) s.PSTATE.C) s.PSTATE.V
+    return String.intercalate " " ([ws.getD 0 "?", status] ++ regs ++
+      [hexBits s._SP_EL0, hexBits nzcvOut, hexBits s._PC, hexBits (memBytes s.mem base nmem)])
+
+public def main : IO Unit := do
+  let stdin ← IO.getStdin
+  repeat
+    let line ← stdin.getLine
+    if line.isEmpty then break
+    IO.println (runTest (String.ofList (line.toList.filter (· ≠ '\n'))))

@@ -1,5 +1,0 @@
-; KrakenASL slicer: built against the pinned herdtools7 `asllib` library
-; (public name `aslref`; see KrakenASL/translate/README.md).
-(executable
- (name slicer)
- (libraries aslref str))

@@ -10,3 +10,4 @@ __pycache__/
 
 # KrakenASL: Arm spec downloads and everything derived from them (not redistributable)
 /KrakenASL/.cache/
+/KrakenASL/Generated/

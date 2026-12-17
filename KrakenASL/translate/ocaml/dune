@@ -1,0 +1,5 @@
+; KrakenASL's OCaml tools, built against the pinned herdtools7 `asllib`
+; library (public name `aslref`; see KrakenASL/translate/README.md).
+(executables
+ (names slicer lower)
+ (libraries aslref str))

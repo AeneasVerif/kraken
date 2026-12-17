@@ -4,16 +4,16 @@
 // functions; these three are not declared anywhere.
 //
 // - `IsFeatureImplemented`: which architecture features the processor has.
-//   In the Lean translation every call reads the universally quantified
-//   parameter `F : Features`; the body here is only for type-checking and
-//   `aslref` runs, which supply their own feature set.
+//   Declared `impdef`, so the Lean translation makes it an oracle (a field of
+//   the state, quantified over by the theorems); the body here is only for
+//   type-checking, and `aslref` runs supply their own `implementation`.
 // - `ReservedEncoding`, `See`: decode markers in instruction pseudocode
 //   (a reserved encoding; "see another instruction"). Reaching either is a
 //   model failure in the Lean translation.
 //
 // This file is our own text, not Arm's.
 
-readonly func IsFeatureImplemented(f : Feature) => boolean
+readonly impdef func IsFeatureImplemented(f : Feature) => boolean
 begin
     return FALSE;
 end;

@@ -2,18 +2,19 @@
 """Prepare Arm's A64 ASL for KrakenASL: fetch, verify, bundle, slice, check.
 
 Arm's machine-readable release may not be redistributed, so nothing this
-script produces is committed: everything lands in `KrakenASL/.cache/`
-(git-ignored). The steps:
+script produces is committed: everything lands in `KrakenASL/.cache/` and
+`KrakenASL/Generated/` (both git-ignored). The steps:
 
 1. Find the three pinned tarballs in `$KRAKEN_ASL_DIR`, or download them from
    Arm's site into the cache, and check their SHA-256 (`RELEASE` below).
 2. Clone herdtools7 at the pinned commit (BSD-3-Clause `asllib`) and build
-   `aslref` and our slicer (`slicer/`) with dune.
+   `aslref` and our tools (`ocaml/`: the slicer and the lowering) with dune.
 3. Bundle the XML into ASL with herdtools7's `bundler.py`.
 4. Slice: keep what the roots reach (`roots.txt`), leave out what we replace
    (`replaced.txt`, defined in `asl/replacements.asl`), stub what we cut
    (`cuts.txt`).
 5. Type-check the slice strictly with `aslref`.
+6. Lower it to Lean (`KrakenASL/Generated/Spec.lean`).
 
 Usage: KrakenASL/translate/prepare.py [--offline]
 """
@@ -128,7 +129,7 @@ def unpack(paths):
 
 
 def tools():
-    """Build aslref and the slicer from the pinned herdtools7; return their paths."""
+    """Build aslref and our tools from the pinned herdtools7; return their paths."""
     herd = CACHE / "herdtools7"
     if not herd.exists():
         # `$KRAKEN_HERDTOOLS` may name a local clone to copy from.
@@ -137,12 +138,12 @@ def tools():
         run("git", "fetch", "-q", "origin", cwd=herd)
         run("git", "checkout", "-q", HERDTOOLS_COMMIT, cwd=herd)
     (CACHE / "dune-workspace").write_text("(lang dune 3.0)\n")
-    link = CACHE / "slicer"
+    link = CACHE / "ocaml"
     if not link.exists():
-        link.symlink_to(HERE / "slicer")
-    run("dune", "build", "./herdtools7/asllib/aslref.exe", "./slicer/slicer.exe", cwd=CACHE)
+        link.symlink_to(HERE / "ocaml")
+    run("dune", "build", "./herdtools7/asllib/aslref.exe", "./ocaml/slicer.exe", "./ocaml/lower.exe", cwd=CACHE)
     build = CACHE / "_build" / "default"
-    return herd, build / "herdtools7/asllib/aslref.exe", build / "slicer/slicer.exe"
+    return herd, build / "herdtools7/asllib/aslref.exe", build / "ocaml/slicer.exe", build / "ocaml/lower.exe"
 
 
 def bundle(herd, isa, sysreg, features):
@@ -181,7 +182,7 @@ def main():
     args = ap.parse_args()
     CACHE.mkdir(exist_ok=True)
     isa, sysreg, features = unpack(fetch(args.offline))
-    herd, aslref, slicer = tools()
+    herd, aslref, slicer, lower = tools()
     files = bundle(herd, isa, sysreg, features)
     out = CACHE / "out"
     out.mkdir(exist_ok=True)
@@ -192,6 +193,10 @@ def main():
     run(aslref, "--no-exec", "--version-eac1", out / "slice.asl", asl / "replacements.asl")
     print((out / "slice-report.txt").read_text().split("impdef reached")[0].rstrip())
     print(f"slice type-checks: {out / 'slice.asl'}")
+    gen = KRAKEN_ASL / "Generated"
+    gen.mkdir(exist_ok=True)
+    run(lower, "-o", gen / "Spec.lean", out / "slice.asl", asl / "replacements.asl")
+    print(f"lowered: {gen / 'Spec.lean'}")
 
 
 if __name__ == "__main__":

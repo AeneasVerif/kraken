@@ -1,8 +1,8 @@
 # KrakenASL translator
 
-Turns Arm's machine-readable A64 specification (ASL) into the slice that KrakenASL's Lean model is
-translated from. Arm's release may not be redistributed, so only this tooling is committed; every
-spec file, and everything derived from one, is written to `KrakenASL/.cache/` (git-ignored).
+Turns Arm's machine-readable A64 specification (ASL) into KrakenASL's Lean model of it. Arm's
+release may not be redistributed, so only this tooling is committed; every spec file, and everything
+derived from one, is written to `KrakenASL/.cache/` and `KrakenASL/Generated/` (both git-ignored).
 
 ## Running it
 
@@ -41,6 +41,23 @@ The release is the one the Arm ARM DDI 0487 N.a (14 Dec 2026) documents.
    - `cuts.txt`: kept as a signature with an `unreachable` body. Every theorem must prove a cut is not
      reached, so a wrong cut makes a proof fail, never a theorem false. Not trusted.
 5. **Type-check** the slice, `asl/interface.asl` and `asl/replacements.asl` strictly with `aslref`.
+6. **Lower** to Lean (`ocaml/lower.ml`, **trusted**): type-checks again with asllib exactly as `aslref`
+   does, then translates construct by construct into `KrakenASL/Generated/Spec.lean`, which runs on
+   `KrakenASL/Asl/Runtime.lean` and `Env.lean` (trusted). Bitvectors carry their width at run time.
+   An `impdef` function with a result becomes an oracle, a field of the state; a recursive group
+   gets fuel. Anything the lowering does not handle stops it.
+
+## Checking the lowering against `aslref`
+
+```sh
+lake build kraken_asl_run
+python3 KrakenASL/translate/difftest.py --seed 2 --per-class 20
+```
+
+For random words of every class in `roots.txt` and random registers, flags, memory, feature sets
+and implementation-defined values, runs the class in `aslref` and in the Lean model from the same
+state and compares the outcome (normal end, exception kind or failure), every register, SP_EL0,
+NZCV, PC and memory. `ARBITRARY` takes `aslref`'s choices on both sides.
 
 ## Our ASL
 
