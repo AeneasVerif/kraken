@@ -85,6 +85,8 @@ open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Iv64DotComp
 open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.DualRescaleCertComp
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Iv64ScalarComp.Kit (ldF64_mul8 wp_ld wp_st_f64
+  wp_st_i64)
 
 /-! ## 1. Pure Dual-Gap Loop Invariant & Helper Lemmas -/
 
@@ -280,57 +282,7 @@ private theorem regime_refresh_res_bound {n p : Nat} {B : BwenProblem n p} (R : 
     have h423p := pow2Z_pos 423
     grind
 
-private theorem regime_res_abs_le_Mr' {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
-    {β : RVec p} (hBox : B.BoxFeas β) (i : Fin n) : (B.res β i).abs ≤ R.M_r := by
-  unfold BwenProblem.res BwenProblem.matVec vecSub BwenBoxRegime.M_r
-  have h1 := rat_abs_add_le (B.y i) (-(finSum fun j : Fin p => B.X i j * β j))
-  rw [rat_abs_neg, show B.y i + -(finSum fun j : Fin p => B.X i j * β j) =
-    B.y i - finSum fun j : Fin p => B.X i j * β j by grind] at h1
-  have h2 : (finSum fun j : Fin p => B.X i j * β j).abs ≤ (p : Rat) * R.M_X * R.M_β := by
-    have ha := finSum_abs_le_l1 (fun j : Fin p => B.X i j * β j); unfold l1Norm at ha
-    have hb : finSum (fun j : Fin p => (B.X i j * β j).abs) ≤ finSum (fun _ : Fin p =>
-      R.M_X * R.M_β) := by
-      refine finSum_le fun j => ?_; rw [rat_abs_mul]
-      have hβj : (β j).abs ≤ R.M_β := by
-        have ⟨hl, hh⟩ := hBox j; have ⟨hlB, hhB⟩ := R.hbox j; rw [rat_abs_le_iff] at hlB hhB ⊢
-        grind
-      exact rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _) (R.hX i j) hβj
-    rw [finSum_const] at hb
-    have hmul : (p : Rat) * (R.M_X * R.M_β) = (p : Rat) * R.M_X * R.M_β := by grind
-    grind
-  have := R.hy i; grind
-
 /-! ## 2. Direct WP Helpers & `bwen_vsolv_solve_core_comp_wp` (Guaranteed `return true`) -/
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs} (h : loadVal m t p = some v)
-    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem ldF64_mul8 {a i : BitVec 64} {xs : List (BitVec 64)} {R : Mem 64 → Prop}
-    {m : Mem 64} (hi : i.toNat < xs.length) (h : (array64 a xs ⋆ R) m) :
-    loadVal m f64 (a + i * 8#64) = some xs[i.toNat] := by
-  rw [show a + i * 8#64 = a + BitVec.ofNat 64 (8 * i.toNat) from addr_mul8 a i i.toNat rfl]
-  rw [array64_focus a xs hi, sep_assoc] at h; exact loadVal_cell (t := f64) (by decide) h
-
-private theorem wp_st_f64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} (a : BitVec 64)
-    (off : Nat) {p : BitVec 64} {xs : List (BitVec 64)} {v : Arg Val f64} {R : Mem 64 → Prop}
-    {m : Mem 64} {cont : Expr Val Cont rs} (hp : p = a + BitVec.ofNat 64 (8 * off))
-    (h : (array64 a xs ⋆ R) m) (hi : off < xs.length)
-    (hk : ∀ m', (array64 a (xs.set off v.val) ⋆ R) m' → wp Γ Q X cont m') :
-    wp Γ Q X (.store (t := f64) v (Arg.var p) cont) m := by
-  rw [array64_focus a xs hi, sep_assoc] at h
-  obtain ⟨h1, h2⟩ := store_cell (t := f64) v.val (by decide) h
-  exact ⟨hp ▸ h1, hk _ (by dsimp only [Arg.val]; rw [hp, array64_set a xs hi, sep_assoc]; exact h2)⟩
-
-private theorem wp_st_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} (a : BitVec 64)
-    (off : Nat) {p : BitVec 64} {xs : List (BitVec 64)} {v : Arg Val i64} {R : Mem 64 → Prop}
-    {m : Mem 64} {cont : Expr Val Cont rs} (hp : p = a + BitVec.ofNat 64 (8 * off))
-    (h : (array64 a xs ⋆ R) m) (hi : off < xs.length)
-    (hk : ∀ m', (array64 a (xs.set off v.val) ⋆ R) m' → wp Γ Q X cont m') :
-    wp Γ Q X (.store (t := i64) v (Arg.var p) cont) m := by
-  rw [array64_focus a xs hi, sep_assoc] at h
-  obtain ⟨h1, h2⟩ := store_cell (t := i64) v.val (by decide) h
-  exact ⟨hp ▸ h1, hk _ (by dsimp only [Arg.val]; rw [hp, array64_set a xs hi, sep_assoc]; exact h2)⟩
 
 private theorem fm_ld_p {probPtr cfgPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
     {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs} {R : Mem 64 → Prop}
@@ -775,7 +727,7 @@ private theorem solve_core_post_prenorm_comp_wp {Γ : Env} {Q : Post [.bool]} {X
       have htri := rat_abs_add_le (f64ValRat (rWsF.getD i.val 0#64) - B.res βL i) (B.res βL i)
       rw [show f64ValRat (rWsF.getD i.val 0#64) - B.res βL i + B.res βL i =
         f64ValRat (rWsF.getD i.val 0#64) by grind] at htri
-      have hrb := regime_res_abs_le_Mr' Reg hBoxL i
+      have hrb := Iv64ScalarComp.Kit.regime_res_abs_le Reg hBoxL i
       have hδMax : Reg.δ_r0 ≤ Reg.δ_rMax := by
         unfold BwenBoxRegime.δ_r0 BwenBoxRegime.δ_rMax; grind
       exact ⟨hf, hδ0, by unfold BwenBoxRegime.M_rHat; grind⟩

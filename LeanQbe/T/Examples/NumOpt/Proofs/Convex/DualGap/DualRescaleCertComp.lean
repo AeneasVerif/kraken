@@ -73,67 +73,17 @@ open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.DualLowerComp
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 open Float.Model
+open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Iv64ScalarComp.Kit (bv64_add1_max bv64_addr_idx8
+  decodeHiBound_some_fin decodeLoBound_some_fin eta64_le_pow2Z_z fmul_one_exact ldF64_idx ldF64_mul8
+  list_lt nat_sub_succ_lt pow2Z_mul_pow2 pow2Z_sum2 pow2Z_sum3_le_eq pow2Z_sum4 r_abs_nn r_add_le
+  rat_add_le_left rat_add_le_right rat_half_le_one rat_sub_nonneg_of_le regime_M_r_le_421
+  regime_res_abs_le u64_le_pow2Z_z wp_group_1 wp_jnz_f wp_jnz_split wp_jnz_t wp_ld wp_st_f64
+  wp_st_i64)
 
 /-! ## 1. Pure Helpers & Shared Heap Views -/
 
 private structure BoxP (P : Prop) : Prop where
   unbox : P
-
-private theorem list_lt {α : Type} {xs : List α} (n : Nat) {i : Nat}
-    (hlen : xs.length = n) (hi : i < n) : i < xs.length := hlen ▸ hi
-
-private theorem bv64_addr_idx8 (base j : BitVec 64) :
-    base + j * 8#64 = base + BitVec.ofNat 64 (8 * j.toNat) :=
-  congrArg (base + ·) (by apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm])
-
-private theorem nat_sub_succ_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self a)
-
-private theorem bv64_add1_max {j : BitVec 64} {n : Nat} (hj : j.toNat < n) (hn : n ≤ bwenMaxDim) :
-    (j + 1#64).toNat = j.toNat + 1 :=
-  bv64_add1_toNat j (Nat.lt_of_le_of_lt (Nat.le_trans hj hn) (by decide))
-
-private theorem wp_jnz_t {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs} (hc : c.val = true)
-    (ht : wp Γ Q X t m) : wp Γ Q X (.jnz c t e) m :=
-  ⟨fun _ => ht, fun h => Bool.noConfusion (hc.symm.trans h)⟩
-
-private theorem wp_jnz_f {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs} (hc : c.val = false)
-    (he : wp Γ Q X e m) : wp Γ Q X (.jnz c t e) m :=
-  ⟨fun h => Bool.noConfusion (hc.symm.trans h), fun _ => he⟩
-
-private theorem wp_jnz_split {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs}
-    (ht : c.val = true → wp Γ Q X t m) (he : c.val = false → wp Γ Q X e m) :
-    wp Γ Q X (.jnz c t e) m :=
-  ⟨ht, he⟩
-
-private theorem wp_group_1 {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {cont : Tup Val [t] → Expr Val Cont rs}
-    {body : Tup Cont [[t]] → Expr Val Cont rs}
-    (h : ∀ J : Cont [t], (∀ v m', wp Γ Q X (cont (v, ())) m' → J (v, ()) m') →
-      wp Γ Q X (body (J, ())) m) :
-    wp Γ Q X (.group (fun _ => .cons cont .nil) body) m :=
-  fun ⟨J, ⟨⟩⟩ ⟨hJ, _⟩ => h J (fun v m' hm' => hJ (v, ()) m' hm')
-
-private theorem decodeLoBound_some_fin {w : BitVec 64} {r : Rat}
-    (h : decodeLoBound w = some (some r)) : f64IsFinite w = true ∧ f64ValRat w = r := by
-  unfold decodeLoBound at h
-  by_cases hf : f64IsFinite w = true
-  · simp only [hf, ↓reduceIte, Option.some.injEq] at h; exact ⟨hf, h⟩
-  · simp only [hf, Bool.false_eq_true, ↓reduceIte] at h
-    cases hn : (w == 0xFFF0000000000000#64) <;>
-      simp only [hn, Bool.false_eq_true, ↓reduceIte] at h <;> cases h
-
-private theorem decodeHiBound_some_fin {w : BitVec 64} {r : Rat}
-    (h : decodeHiBound w = some (some r)) : f64IsFinite w = true ∧ f64ValRat w = r := by
-  unfold decodeHiBound at h
-  by_cases hf : f64IsFinite w = true
-  · simp only [hf, ↓reduceIte, Option.some.injEq] at h; exact ⟨hf, h⟩
-  · simp only [hf, Bool.false_eq_true, ↓reduceIte] at h
-    cases hp : (w == 0x7FF0000000000000#64) <;>
-      simp only [hp, Bool.false_eq_true, ↓reduceIte] at h <;> cases h
 
 private def HelperMem (probPtr thetaOutPtr outPtr : BitVec 64)
     (ps : BwenProbStruct) (pb : ProbBufs) (thetaWs : List (BitVec 64))
@@ -220,66 +170,16 @@ private theorem rescale_of_theta {probPtr betaPtr rPtr thetaOutPtr outPtr : BitV
     RescaleMem probPtr betaPtr rPtr thetaOutPtr outPtr ps pb betaWs rWs thetaWs' outL R m :=
   fperm% [RescaleMem, Shield] hm
 
-private theorem u64_le_pow2Z_z : u64 ≤ pow2Z (-53) := Rat.le_refl
-
-private theorem eta64_le_pow2Z_z : eta64 ≤ pow2Z (-1075) := Rat.le_refl
-
-private theorem rat_abs_of_nn {x : Rat} (h : 0 ≤ x) : x.abs = x := by
-  rw [rat_abs_eq, ite_eq_left h]
-
-private theorem rat_add_le_right {a b : Rat} (c : Rat) (h : a ≤ b) : a + c ≤ b + c :=
-  Rat.add_le_add_right.mpr h
-
-private theorem rat_add_le_left {a b : Rat} (c : Rat) (h : a ≤ b) : c + a ≤ c + b :=
-  Rat.add_le_add_left.mpr h
-
-private theorem rat_add_le_add {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  Rat.le_trans (rat_add_le_right c h1) (rat_add_le_left b h2)
-
-private theorem rat_sub_nonneg {a b : Rat} (h : a ≤ b) : 0 ≤ b - a := by
-  have h1 := rat_add_le_right (-a) h
-  rwa [Rat.add_neg_cancel, ← Rat.sub_eq_add_neg] at h1
-
 private theorem rat_neg_le_of_le {a b : Rat} (h : -b ≤ a) : -a ≤ b := by
   have h1 := rat_add_le_right b (rat_add_le_left (-a) h)
   rw [Rat.add_comm (-a) (-b), Rat.add_assoc, Rat.add_comm (-a) b, ← Rat.add_assoc (-b),
     Rat.neg_add_cancel, Rat.zero_add, Rat.add_comm (-a) a, Rat.add_neg_cancel, Rat.zero_add] at h1
   exact h1
 
-private theorem rat_half_le_one : (1 / 2 : Rat) ≤ 1 := by
-  have h := rat_div_le_div_of_nonneg_right (by decide : (1 : Rat) ≤ 2) (by decide : (0 : Rat) < 2)
-  rw [Rat.div_def (2 : Rat) 2, Rat.mul_inv_cancel 2 (by decide)] at h
-  exact h
-
-private theorem pow2Z_mul_pow2 (k : Nat) (e e' : Int) (he : (k : Int) + e = e') :
-    ((2 ^ k : Nat) : Rat) * pow2Z e = pow2Z e' := by
-  rw [← he, pow2Z_add, pow2Z_ofNat_eq k]
-
-private theorem pow2Z_sum2 (e e' : Int) (he : (1 : Int) + e = e') :
-    pow2Z e + pow2Z e = pow2Z e' := by
-  rw [← pow2Z_mul_pow2 1 e e' he]
-  have h2 : ((2 ^ 1 : Nat) : Rat) = (1 : Rat) + 1 := Rat.natCast_add 1 1
-  rw [h2, Rat.add_mul, Rat.one_mul]
-
-private theorem pow2Z_sum4 (e e' : Int) (he : (2 : Int) + e = e') :
-    pow2Z e + pow2Z e + pow2Z e + pow2Z e = pow2Z e' := by
-  rw [← pow2Z_mul_pow2 2 e e' he]
-  have h4 : ((2 ^ 2 : Nat) : Rat) = (1 : Rat) + 1 + 1 + 1 := by
-    have h2 : ((2 : Nat) : Rat) = (1 : Rat) + 1 := Rat.natCast_add 1 1
-    have h3 : ((3 : Nat) : Rat) = ((2 : Nat) : Rat) + 1 := Rat.natCast_add 2 1
-    have h4' : ((4 : Nat) : Rat) = ((3 : Nat) : Rat) + 1 := Rat.natCast_add 3 1
-    change ((4 : Nat) : Rat) = _; rw [h4', h3, h2]
-  rw [h4, Rat.add_mul, Rat.add_mul, Rat.add_mul, Rat.one_mul]
-
-private theorem pow2Z_sum3_le (e e' : Int) (he : (2 : Int) + e = e') :
-    pow2Z e + pow2Z e + pow2Z e ≤ pow2Z e' := by
-  have h := rat_add_le_left (pow2Z e + pow2Z e + pow2Z e) (Rat.le_of_lt (pow2Z_pos e))
-  rw [Rat.add_zero, pow2Z_sum4 e e' he] at h; exact h
-
 private theorem pow2Z_add_le2 {a b : Rat} {e1 e2 e e' : Int}
     (ha : a ≤ pow2Z e1) (hb : b ≤ pow2Z e2) (h1 : e1 ≤ e) (h2 : e2 ≤ e) (he : (1 : Int) + e = e') :
     a + b ≤ pow2Z e' := by
-  have h := rat_add_le_add (Rat.le_trans ha (pow2Z_le_of_le h1))
+  have h := r_add_le (Rat.le_trans ha (pow2Z_le_of_le h1))
     (Rat.le_trans hb (pow2Z_le_of_le h2))
   rwa [pow2Z_sum2 e e' he] at h
 
@@ -287,15 +187,15 @@ private theorem pow2Z_add_le3 {a b c : Rat} {e1 e2 e3 e e' : Int}
     (ha : a ≤ pow2Z e1) (hb : b ≤ pow2Z e2) (hc : c ≤ pow2Z e3)
     (h1 : e1 ≤ e) (h2 : e2 ≤ e) (h3 : e3 ≤ e) (he : (2 : Int) + e = e') :
     a + b + c ≤ pow2Z e' :=
-  Rat.le_trans (rat_add_le_add (rat_add_le_add (Rat.le_trans ha (pow2Z_le_of_le h1))
+  Rat.le_trans (r_add_le (r_add_le (Rat.le_trans ha (pow2Z_le_of_le h1))
     (Rat.le_trans hb (pow2Z_le_of_le h2))) (Rat.le_trans hc (pow2Z_le_of_le h3)))
-    (pow2Z_sum3_le e e' he)
+    (pow2Z_sum3_le_eq e e' he)
 
 private theorem pow2Z_add_le4 {a b c d : Rat} {e1 e2 e3 e4 e e' : Int}
     (ha : a ≤ pow2Z e1) (hb : b ≤ pow2Z e2) (hc : c ≤ pow2Z e3) (hd : d ≤ pow2Z e4)
     (h1 : e1 ≤ e) (h2 : e2 ≤ e) (h3 : e3 ≤ e) (h4 : e4 ≤ e) (he : (2 : Int) + e = e') :
     a + b + c + d ≤ pow2Z e' := by
-  have h := rat_add_le_add (rat_add_le_add (rat_add_le_add (Rat.le_trans ha (pow2Z_le_of_le h1))
+  have h := r_add_le (r_add_le (r_add_le (Rat.le_trans ha (pow2Z_le_of_le h1))
     (Rat.le_trans hb (pow2Z_le_of_le h2))) (Rat.le_trans hc (pow2Z_le_of_le h3)))
     (Rat.le_trans hd (pow2Z_le_of_le h4))
   rwa [pow2Z_sum4 e e' he] at h
@@ -307,49 +207,12 @@ private theorem pow2Z_mul_le' {a b : Rat} {e1 e2 e3 : Int}
   rw [← pow2Z_add] at h
   exact Rat.le_trans h (pow2Z_le_of_le he)
 
-private theorem fmul_one_exact {x y : BitVec 64}
-    (hxF : f64IsFinite x = true) (hxAbs : (f64ValRat x).abs ≤ pow2Z 950)
-    (hRel : floatResultRel .d (UnpackedFloat.mul .binary64
-      (unpackFloat .d 0x3FF0000000000000#64) (unpackFloat .d x)) y) :
-    f64IsFinite y = true ∧ f64ValRat y = f64ValRat x := by
-  obtain ⟨hnan, hno⟩ := fmul_nearestOrOverflow f64IsFinite_one hxF
-  have heq : y = f64Mul 0x3FF0000000000000#64 x := floatResultRel_eq_pack_of_res_not_nan hRel hnan
-  have h1x : (f64ValRat 0x3FF0000000000000#64 * f64ValRat x).abs ≤ pow2Z 950 := by
-    rw [f64ValRat_one, Rat.one_mul]; exact hxAbs
-  have hyFin : f64IsFinite (f64Mul 0x3FF0000000000000#64 x) = true :=
-    f64IsFinite_of_nearestOrOverflow_lt hno (pow2Z_le_lt_maxFinP_1000 h1x (by decide))
-  have h := (fmul_isNearestF64 f64IsFinite_one hxF hyFin).2 x hxF
-  rw [f64ValRat_one, Rat.one_mul, Rat.sub_self, show (0 : Rat).abs = 0 by decide,
-    rat_abs_le_iff] at h
-  refine ⟨heq ▸ hyFin, ?_⟩
-  rw [heq]
-  have hle : f64ValRat (f64Mul 0x3FF0000000000000#64 x) ≤ f64ValRat x := by
-    have h1 := rat_add_le_right (f64ValRat x) h.2
-    rwa [Rat.sub_add_cancel, Rat.zero_add] at h1
-  have hge : f64ValRat x ≤ f64ValRat (f64Mul 0x3FF0000000000000#64 x) := by
-    have h1 := rat_add_le_right (f64ValRat x) h.1
-    rwa [Rat.sub_add_cancel, show (-0 : Rat) + f64ValRat x = f64ValRat x from Rat.zero_add _] at h1
-  exact Rat.le_antisymm hle hge
-
-private theorem regime_M_r_le_421' {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B) :
-    R.M_r ≤ pow2Z 421 := by
-  have hp20 : (p : Rat) ≤ pow2Z 20 := by
-    rw [show (20 : Int) = ((20 : Nat) : Int) from rfl, pow2Z_ofNat_eq 20]
-    exact Rat.natCast_le_natCast.mpr R.hDims.2.2.2
-  have hXB := pow2Z_mul_le' R.hMX R.hMβ R.hNoOverflow.1 R.hNoOverflow.2.2.1
-    (by decide : (200 : Int) + 200 ≤ 400)
-  have hpXB := pow2Z_mul_le' (Rat.natCast_nonneg (a := p)) (Rat.mul_nonneg R.hMX R.hMβ) hp20 hXB
-    (by decide : (20 : Int) + 400 ≤ 420)
-  rw [← Rat.mul_assoc] at hpXB
-  exact pow2Z_add_le2 R.hNoOverflow.2.1 hpXB (by decide) (by decide)
-    (by decide : (1 : Int) + 420 = 421)
-
 private theorem regime_M_rHat_le_422' {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B) :
     R.M_rHat ≤ pow2Z 422 := by
   have hp20 : (p : Rat) ≤ pow2Z 20 := by
     rw [show (20 : Int) = ((20 : Nat) : Int) from rfl, pow2Z_ofNat_eq 20]
     exact Rat.natCast_le_natCast.mpr R.hDims.2.2.2
-  have hMr421 := regime_M_r_le_421' R
+  have hMr421 := regime_M_r_le_421 R
   have hpu : 12 * (p : Rat) * u64 ≤ 1 / 2 := by
     have h12 : 12 * (p : Rat) ≤ pow2Z 24 := by
       have h1 := Rat.mul_le_mul_of_nonneg_left hp20 (by decide : (0 : Rat) ≤ 12)
@@ -386,28 +249,11 @@ private theorem box_abs_le_M_beta {n p : Nat} {B : BwenProblem n p} (R : BwenBox
   rw [rat_abs_le_iff] at hlB hhB ⊢
   exact ⟨Rat.le_trans hlB.1 hz.1, Rat.le_trans hz.2 hhB.2⟩
 
-private theorem regime_res_abs_le' {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
-    {β : RVec p} (hBox : B.BoxFeas β) (i : Fin n) : (B.res β i).abs ≤ R.M_r := by
-  unfold BwenProblem.res BwenProblem.matVec vecSub BwenBoxRegime.M_r
-  have h1 := rat_abs_add_le (B.y i) (-(finSum fun j : Fin p => B.X i j * β j))
-  rw [rat_abs_neg, ← Rat.sub_eq_add_neg] at h1
-  have h2 : (finSum fun j : Fin p => B.X i j * β j).abs ≤ (p : Rat) * R.M_X * R.M_β := by
-    have ha := finSum_abs_le_l1 (fun j : Fin p => B.X i j * β j); unfold l1Norm at ha
-    have hb : finSum (fun j : Fin p => (B.X i j * β j).abs) ≤ finSum (fun _ : Fin p =>
-      R.M_X * R.M_β) :=
-      finSum_le fun j => by
-        rw [rat_abs_mul]
-        exact rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _) (R.hX i j)
-          (box_abs_le_M_beta R (hBox j))
-    rw [finSum_const, ← Rat.mul_assoc] at hb
-    exact Rat.le_trans ha hb
-  exact Rat.le_trans h1 (rat_add_le_add (R.hy i) h2)
-
 private theorem regime_theta_abs_le_M_rHat {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
     {β : RVec p} {θ : RVec n} (hBox : B.BoxFeas β)
     (hθ : ∀ i : Fin n, (θ i - B.res β i).abs ≤ R.δ_r0) (i : Fin n) :
     (θ i).abs ≤ R.M_rHat := by
-  have h1 := regime_res_abs_le' R hBox i
+  have h1 := regime_res_abs_le R hBox i
   have h2 := hθ i
   have htri := rat_abs_add_le (θ i - B.res β i) (B.res β i)
   rw [Rat.sub_add_cancel] at htri
@@ -421,8 +267,8 @@ private theorem regime_theta_abs_le_M_rHat {n p : Nat} {B : BwenProblem n p} (R 
     have ht2 : 2 * (p : Rat) * eta64 ≤ 6 * (p : Rat) * eta64 :=
       Rat.mul_le_mul_of_nonneg_right
         (Rat.mul_le_mul_of_nonneg_right (by decide : (2 : Rat) ≤ 6) hp) (Rat.le_of_lt eta64_pos)
-    exact rat_add_le_add ht1 ht2
-  exact Rat.le_trans htri (by rw [Rat.add_comm]; exact rat_add_le_add h1 (Rat.le_trans h2 hδLe))
+    exact r_add_le ht1 ht2
+  exact Rat.le_trans htri (by rw [Rat.add_comm]; exact r_add_le h1 (Rat.le_trans h2 hδLe))
 
 private theorem ratPosPart_bounds {x M : Rat} (hM : 0 ≤ M) (hx : x.abs ≤ M) :
     0 ≤ ratPosPart x ∧ ratPosPart x ≤ M := by
@@ -436,7 +282,8 @@ private theorem ratNegPart_bounds {x M : Rat} (hM : 0 ≤ M) (hx : x.abs ≤ M) 
   unfold ratNegPart; rw [rat_abs_le_iff] at hx
   by_cases h : x ≤ 0
   · rw [ite_eq_left h]
-    have h0 : 0 ≤ -x := by have hs := rat_sub_nonneg h; rwa [Rat.sub_eq_add_neg, Rat.zero_add] at hs
+    have h0 : 0 ≤ -x := by have hs := rat_sub_nonneg_of_le h; rwa [Rat.sub_eq_add_neg,
+      Rat.zero_add] at hs
     exact ⟨h0, rat_neg_le_of_le hx.1⟩
   · rw [ite_eq_right h]; exact ⟨Rat.le_refl, hM⟩
 
@@ -459,7 +306,7 @@ private theorem penCoord_le_M_reg_term {n p : Nat} {B : BwenProblem n p} (R : Bw
     · have h0' : z ≤ 0 := Rat.le_of_lt (Rat.not_le.mp h0)
       simp only [h0, h0', ↓reduceIte, Rat.mul_zero, Rat.zero_add] at hlnB ⊢; exact hlnB
   have hz2 : ratSq z ≤ ratSq R.M_β :=
-    rat_sq_le_sq_of_abs_le (by rw [rat_abs_of_nn R.hMβ]; exact hz)
+    rat_sq_le_sq_of_abs_le (by rw [r_abs_nn R.hMβ]; exact hz)
   have hrB := rat_mul_le_mul (B.hrho c) (ratSq_nonneg z) (R.hrhoHi c) hz2
   have hrHalf : (B.rho c / 2) * ratSq z ≤ R.M_ρ * ratSq R.M_β := by
     have h1 : (B.rho c / 2) * ratSq z = (1 / 2 : Rat) * (B.rho c * ratSq z) := by
@@ -469,7 +316,7 @@ private theorem penCoord_le_M_reg_term {n p : Nat} {B : BwenProblem n p} (R : Bw
       (Rat.mul_nonneg (B.hrho c) (ratSq_nonneg z))
     rw [Rat.one_mul] at h2
     exact Rat.le_trans h2 hrB
-  exact rat_add_le_add hl1 hrHalf
+  exact r_add_le hl1 hrHalf
 
 private theorem checkCert_sub_950 {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
     {β : RVec p} {θ : RVec n} {pHi dLo : Rat}
@@ -486,7 +333,7 @@ private theorem checkCert_sub_950 {n p : Nat} {B : BwenProblem n p} (R : BwenBox
     rw [show (20 : Int) = ((20 : Nat) : Int) from rfl, pow2Z_ofNat_eq 20]
     exact Rat.natCast_le_natCast.mpr R.hDims.2.2.2
   have hMrH422 := regime_M_rHat_le_422' R
-  have hMr421 := regime_M_r_le_421' R
+  have hMr421 := regime_M_r_le_421 R
   have hMfit862 : R.M_fit ≤ pow2Z 862 := by
     have hm1 := pow2Z_mul_le' R.M_r_nonneg R.M_r_nonneg hMr421 hMr421
       (by decide : (421 : Int) + 421 ≤ 842)
@@ -529,20 +376,20 @@ private theorem checkCert_sub_950 {n p : Nat} {B : BwenProblem n p} (R : BwenBox
         (Rat.mul_nonneg R.hMρ (ratSq_nonneg R.M_β)))
       hp20 hConjTerm844 (by decide : (20 : Int) + 844 ≤ 868)
   have hWeak := B.bwen_weak_duality hBox θ
-  have hDiffNN : 0 ≤ pHi - dLo := rat_sub_nonneg (Rat.le_trans hdHi (Rat.le_trans hWeak hpLo))
-  rw [rat_abs_of_nn hDiffNN]
+  have hDiffNN : 0 ≤ pHi - dLo := rat_sub_nonneg_of_le (Rat.le_trans hdHi (Rat.le_trans hWeak hpLo))
+  rw [r_abs_nn hDiffNN]
   have hObjUb : B.obj β ≤ R.M_fit + R.M_reg := by
     have h1 : normSq (B.res β) ≤ R.M_fit := by
       unfold normSq BwenBoxRegime.M_fit; rw [← finSum_const (n := n)]
       refine finSum_le fun i => rat_sq_le_sq_of_abs_le (by
-        rw [rat_abs_of_nn R.M_r_nonneg]; exact regime_res_abs_le' R hBox i)
+        rw [r_abs_nn R.M_r_nonneg]; exact regime_res_abs_le R hBox i)
     have h2 : finSum (fun c : Fin p => B.penCoord c (β c)) ≤ R.M_reg := by
       unfold BwenBoxRegime.M_reg; rw [← finSum_const (n := p)]
       exact finSum_le fun c => penCoord_le_M_reg_term R c (box_abs_le_M_beta R (hBox c))
     have h1' : (1 / 2) * normSq (B.res β) ≤ R.M_fit := by
       have h := Rat.mul_le_mul_of_nonneg_right rat_half_le_one (normSq_nonneg (B.res β))
       rw [Rat.one_mul] at h; exact Rat.le_trans h h1
-    exact rat_add_le_add h1' h2
+    exact r_add_le h1' h2
   have hθBd := fun i => regime_theta_abs_le_M_rHat R hBox hθ i
   have hDualAbs : (B.dualObj θ).abs ≤ R.M_dfit + R.M_conj := by
     have hDot : (dot B.y θ).abs ≤ (n : Rat) * R.M_y * R.M_rHat := by
@@ -556,7 +403,7 @@ private theorem checkCert_sub_950 {n p : Nat} {B : BwenProblem n p} (R : BwenBox
     have hNorm : normSq θ ≤ (n : Rat) * ratSq R.M_rHat := by
       unfold normSq; rw [← finSum_const (n := n)]
       exact finSum_le fun i =>
-        rat_sq_le_sq_of_abs_le (by rw [rat_abs_of_nn R.M_rHat_nonneg]; exact hθBd i)
+        rat_sq_le_sq_of_abs_le (by rw [r_abs_nn R.M_rHat_nonneg]; exact hθBd i)
     have hConj : (finSum (fun c : Fin p => B.conjCoord c (B.xtVec θ c))).abs ≤ R.M_conj := by
       have ha := finSum_abs_le_l1 (fun c : Fin p => B.conjCoord c (B.xtVec θ c))
       unfold l1Norm at ha
@@ -585,9 +432,9 @@ private theorem checkCert_sub_950 {n p : Nat} {B : BwenProblem n p} (R : BwenBox
               (ratSq_nonneg z))
         have hpenUb := penCoord_le_M_reg_term R c hzAbs
         have htri := rat_abs_add_le (B.xtVec θ c * z) (-B.penCoord c z)
-        rw [rat_abs_neg, ← Rat.sub_eq_add_neg, rat_abs_of_nn hpenNN] at htri
+        rw [rat_abs_neg, ← Rat.sub_eq_add_neg, r_abs_nn hpenNN] at htri
         rw [hzEq]
-        have hsum := Rat.le_trans htri (rat_add_le_add hvz hpenUb)
+        have hsum := Rat.le_trans htri (r_add_le hvz hpenUb)
         rwa [← Rat.add_assoc, Rat.mul_comm R.M_lam R.M_β, ← Rat.mul_add] at hsum
       rw [finSum_const] at hb; exact Rat.le_trans ha hb
     have hnsNN := normSq_nonneg θ
@@ -603,10 +450,10 @@ private theorem checkCert_sub_950 {n p : Nat} {B : BwenProblem n p} (R : BwenBox
       (-(finSum fun c : Fin p => B.conjCoord c (B.xtVec θ c)))
     rw [← Rat.sub_eq_add_neg, rat_abs_neg] at h1
     have h2 := rat_abs_add_le (dot B.y θ) (-((1 / 2) * normSq θ))
-    rw [← Rat.sub_eq_add_neg, rat_abs_neg, rat_abs_of_nn hHalfNN] at h2
-    have h3 := Rat.le_trans h2 (rat_add_le_add hDot hhalfN)
+    rw [← Rat.sub_eq_add_neg, rat_abs_neg, r_abs_nn hHalfNN] at h2
+    have h3 := Rat.le_trans h2 (r_add_le hDot hhalfN)
     rw [hdfitEq] at h3
-    exact Rat.le_trans h1 (rat_add_le_add h3 hConj)
+    exact Rat.le_trans h1 (r_add_le h3 hConj)
   have h1le20 : (1 : Rat) ≤ pow2Z 20 := by rw [← pow2Z_zero]; exact pow2Z_le_of_le (by decide)
   have hEp864 : R.E_primal_hi ≤ pow2Z 864 := by
     have hnp : (n : Rat) * (p : Rat) + (n : Rat) + (p : Rat) + 1 ≤ pow2Z 42 := by
@@ -1233,41 +1080,6 @@ public theorem bwen_rescale_compute_alpha_comp_wp (Γ : Env) :
       · exact h h3
 
 /-! ## 4. `bwen_rescale_dual_for_beta_comp_wp` (Returns `true` on Retry 0 with `θ = r`) -/
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs} (h : loadVal m t p = some v)
-    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem ldF64_mul8 {a i : BitVec 64} {xs : List (BitVec 64)} {R : Mem 64 → Prop}
-    {m : Mem 64} (hi : i.toNat < xs.length) (h : (array64 a xs ⋆ R) m) :
-    loadVal m f64 (a + i * 8#64) = some xs[i.toNat] := by
-  rw [show a + i * 8#64 = a + BitVec.ofNat 64 (8 * i.toNat) from addr_mul8 a i i.toNat rfl]
-  rw [array64_focus a xs hi, sep_assoc] at h; exact loadVal_cell (t := f64) (by decide) h
-
-private theorem ldF64_idx {a : BitVec 64} {xs : List (BitVec 64)} {i : Nat} {R : Mem 64 → Prop}
-    {m : Mem 64} (hi : i < xs.length) (h : (array64 a xs ⋆ R) m) :
-    loadVal m f64 (a + BitVec.ofNat 64 (8 * i)) = some xs[i] := by
-  rw [array64_focus a xs hi, sep_assoc] at h; exact loadVal_cell (t := f64) (by decide) h
-
-private theorem wp_st_f64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} (a : BitVec 64)
-    (off : Nat) {p : BitVec 64} {xs : List (BitVec 64)} {v : Arg Val f64} {R : Mem 64 → Prop}
-    {m : Mem 64} {cont : Expr Val Cont rs} (hp : p = a + BitVec.ofNat 64 (8 * off))
-    (h : (array64 a xs ⋆ R) m) (hi : off < xs.length)
-    (hk : ∀ m', (array64 a (xs.set off v.val) ⋆ R) m' → wp Γ Q X cont m') :
-    wp Γ Q X (.store (t := f64) v (Arg.var p) cont) m := by
-  rw [array64_focus a xs hi, sep_assoc] at h
-  obtain ⟨h1, h2⟩ := store_cell (t := f64) v.val (by decide) h
-  exact ⟨hp ▸ h1, hk _ (by dsimp only [Arg.val]; rw [hp, array64_set a xs hi, sep_assoc]; exact h2)⟩
-
-private theorem wp_st_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} (a : BitVec 64)
-    (off : Nat) {p : BitVec 64} {xs : List (BitVec 64)} {v : Arg Val i64} {R : Mem 64 → Prop}
-    {m : Mem 64} {cont : Expr Val Cont rs} (hp : p = a + BitVec.ofNat 64 (8 * off))
-    (h : (array64 a xs ⋆ R) m) (hi : off < xs.length)
-    (hk : ∀ m', (array64 a (xs.set off v.val) ⋆ R) m' → wp Γ Q X cont m') :
-    wp Γ Q X (.store (t := i64) v (Arg.var p) cont) m := by
-  rw [array64_focus a xs hi, sep_assoc] at h
-  obtain ⟨h1, h2⟩ := store_cell (t := i64) v.val (by decide) h
-  exact ⟨hp ▸ h1, hk _ (by dsimp only [Arg.val]; rw [hp, array64_set a xs hi, sep_assoc]; exact h2)⟩
 
 public theorem bwen_rescale_dual_for_beta_comp_wp (Γ : Env)
     (hDual : Γ.Has "bwen_dual_lower" bwenDualLowerCompSpec)

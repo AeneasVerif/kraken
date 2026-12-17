@@ -53,6 +53,11 @@ open LeanQbe.T.Examples.GrindCheckers.Common
 open LeanQbe.T.Native.Std3Guard
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 open Float.Model
+open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Iv64ScalarComp.Kit (bv64_add1_max bv64_addr_idx4
+  bv64_addr_idx8 fmul_one_exact ldF64_idx ldF64_mul8 list_lt nat_sub_succ_lt pow2Z_mul_pow2
+  pow2Z_sum2 pow2Z_sum3_le_eq pow2Z_sum4 r_add_le r_lt_le rat_add_le_left rat_add_le_right
+  rat_half_le_one rat_min_le_right rat_sub_nonneg_of_le wp_group_1 wp_jnz_f wp_jnz_split wp_jnz_t
+  wp_ld wp_st_f64 wp_st_i64)
 
 public section
 
@@ -69,24 +74,6 @@ private def T2RescaleMem (probPtr betaPtr rPtr thetaOutPtr outPtr : BitVec 64)
     (outL : BwenCertOutStruct) (R : Mem 64 → Prop) : Mem 64 → Prop :=
   ProbMem probPtr ps pb ⋆ array64 betaPtr betaWs ⋆
   array64 rPtr rWs ⋆ array64 thetaOutPtr thetaWs ⋆ BwenCertOutMem outPtr outL ⋆ R
-
-private theorem list_lt {α : Type} {xs : List α} (n : Nat) {i : Nat}
-    (hlen : xs.length = n) (hi : i < n) : i < xs.length := hlen ▸ hi
-
-private theorem bv64_addr_idx8 (base j : BitVec 64) :
-    base + j * 8#64 = base + BitVec.ofNat 64 (8 * j.toNat) :=
-  congrArg (base + ·) (by apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm])
-
-private theorem bv64_addr_idx4 (base j : BitVec 64) :
-    base + j * 4#64 = base + BitVec.ofNat 64 (4 * j.toNat) :=
-  congrArg (base + ·) (by apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm])
-
-private theorem nat_sub_succ_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self a)
-
-private theorem bv64_add1_max {j : BitVec 64} {n : Nat} (hj : j.toNat < n) (hn : n ≤ bwenMaxDim) :
-    (j + 1#64).toNat = j.toNat + 1 :=
-  bv64_add1_toNat j (Nat.lt_of_le_of_lt (Nat.le_trans hj hn) (by decide))
 
 private theorem effNg_le_max (P : UnifiedProb) : P.effNg ≤ bwenMaxDim := by
   unfold UnifiedProb.effNg
@@ -111,66 +98,6 @@ private theorem effNg_of_pos {P : UnifiedProb} (hp : 0 < P.ng) : P.effNg = P.ng 
   unfold UnifiedProb.effNg
   have hne : (P.ng == 0) = false := beq_false_of_ne (Nat.ne_of_gt hp)
   simp only [hne, Bool.false_eq_true, ↓reduceIte]
-
-private theorem wp_jnz_t {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs} (hc : c.val = true)
-    (ht : wp Γ Q X t m) : wp Γ Q X (.jnz c t e) m :=
-  ⟨fun _ => ht, fun h => Bool.noConfusion (hc.symm.trans h)⟩
-
-private theorem wp_jnz_f {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs} (hc : c.val = false)
-    (he : wp Γ Q X e m) : wp Γ Q X (.jnz c t e) m :=
-  ⟨fun h => Bool.noConfusion (hc.symm.trans h), fun _ => he⟩
-
-private theorem wp_jnz_split {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs}
-    (ht : c.val = true → wp Γ Q X t m) (he : c.val = false → wp Γ Q X e m) :
-    wp Γ Q X (.jnz c t e) m :=
-  ⟨ht, he⟩
-
-private theorem wp_group_1 {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {cont : Tup Val [t] → Expr Val Cont rs}
-    {body : Tup Cont [[t]] → Expr Val Cont rs}
-    (h : ∀ J : Cont [t], (∀ v m', wp Γ Q X (cont (v, ())) m' → J (v, ()) m') →
-      wp Γ Q X (body (J, ())) m) :
-    wp Γ Q X (.group (fun _ => .cons cont .nil) body) m :=
-  fun ⟨J, ⟨⟩⟩ ⟨hJ, _⟩ => h J (fun v m' hm' => hJ (v, ()) m' hm')
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs} (h : loadVal m t p = some v)
-    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem ldF64_mul8 {a i : BitVec 64} {xs : List (BitVec 64)} {R : Mem 64 → Prop}
-    {m : Mem 64} (hi : i.toNat < xs.length) (h : (array64 a xs ⋆ R) m) :
-    loadVal m f64 (a + i * 8#64) = some xs[i.toNat] := by
-  rw [bv64_addr_idx8 a i]
-  rw [array64_focus a xs hi, sep_assoc] at h
-  exact loadVal_cell (t := f64) (by decide) h
-
-private theorem ldF64_idx {a : BitVec 64} {xs : List (BitVec 64)} {i : Nat} {R : Mem 64 → Prop}
-    {m : Mem 64} (hi : i < xs.length) (h : (array64 a xs ⋆ R) m) :
-    loadVal m f64 (a + BitVec.ofNat 64 (8 * i)) = some xs[i] := by
-  rw [array64_focus a xs hi, sep_assoc] at h; exact loadVal_cell (t := f64) (by decide) h
-
-private theorem wp_st_f64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} (a : BitVec 64)
-    (off : Nat) {p : BitVec 64} {xs : List (BitVec 64)} {v : Arg Val f64} {R : Mem 64 → Prop}
-    {m : Mem 64} {cont : Expr Val Cont rs} (hp : p = a + BitVec.ofNat 64 (8 * off))
-    (h : (array64 a xs ⋆ R) m) (hi : off < xs.length)
-    (hk : ∀ m', (array64 a (xs.set off v.val) ⋆ R) m' → wp Γ Q X cont m') :
-    wp Γ Q X (.store (t := f64) v (Arg.var p) cont) m := by
-  rw [array64_focus a xs hi, sep_assoc] at h
-  obtain ⟨h1, h2⟩ := store_cell (t := f64) v.val (by decide) h
-  exact ⟨hp ▸ h1, hk _ (by dsimp only [Arg.val]; rw [hp, array64_set a xs hi, sep_assoc]; exact h2)⟩
-
-private theorem wp_st_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} (a : BitVec 64)
-    (off : Nat) {p : BitVec 64} {xs : List (BitVec 64)} {v : Arg Val i64} {R : Mem 64 → Prop}
-    {m : Mem 64} {cont : Expr Val Cont rs} (hp : p = a + BitVec.ofNat 64 (8 * off))
-    (h : (array64 a xs ⋆ R) m) (hi : off < xs.length)
-    (hk : ∀ m', (array64 a (xs.set off v.val) ⋆ R) m' → wp Γ Q X cont m') :
-    wp Γ Q X (.store (t := i64) v (Arg.var p) cont) m := by
-  rw [array64_focus a xs hi, sep_assoc] at h
-  obtain ⟨h1, h2⟩ := store_cell (t := i64) v.val (by decide) h
-  exact ⟨hp ▸ h1, hk _ (by dsimp only [Arg.val]; rw [hp, array64_set a xs hi, sep_assoc]; exact h2)⟩
 
 private theorem wp_t2h_ld_prob {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr thetaOutPtr outPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -263,30 +190,6 @@ private theorem t2_rescale_of_theta {probPtr betaPtr rPtr thetaOutPtr outPtr : B
         BwenCertOutMem outPtr outL ⋆ R)) m) :
     T2RescaleMem probPtr betaPtr rPtr thetaOutPtr outPtr ps pb betaWs rWs thetaWs' outL R m :=
   fperm% [T2RescaleMem, Shield] hm
-
-private theorem t2_fmul_one_exact {x y : BitVec 64}
-    (hxF : f64IsFinite x = true) (hxAbs : (f64ValRat x).abs ≤ pow2Z 950)
-    (hRel : floatResultRel .d (UnpackedFloat.mul .binary64
-      (unpackFloat .d 0x3FF0000000000000#64) (unpackFloat .d x)) y) :
-    f64IsFinite y = true ∧ f64ValRat y = f64ValRat x := by
-  obtain ⟨hnan, hno⟩ := fmul_nearestOrOverflow f64IsFinite_one hxF
-  have heq : y = f64Mul 0x3FF0000000000000#64 x := floatResultRel_eq_pack_of_res_not_nan hRel hnan
-  have h1x : (f64ValRat 0x3FF0000000000000#64 * f64ValRat x).abs ≤ pow2Z 950 := by
-    rw [f64ValRat_one, Rat.one_mul]; exact hxAbs
-  have hyFin : f64IsFinite (f64Mul 0x3FF0000000000000#64 x) = true :=
-    f64IsFinite_of_nearestOrOverflow_lt hno (pow2Z_le_lt_maxFinP_1000 h1x (by decide))
-  have h := (fmul_isNearestF64 f64IsFinite_one hxF hyFin).2 x hxF
-  rw [f64ValRat_one, Rat.one_mul, Rat.sub_self, show (0 : Rat).abs = 0 by decide,
-    rat_abs_le_iff] at h
-  refine ⟨heq ▸ hyFin, ?_⟩
-  rw [heq]
-  have hle : f64ValRat (f64Mul 0x3FF0000000000000#64 x) ≤ f64ValRat x := by
-    have h1 := Rat.add_le_add_right (c := f64ValRat x).mpr h.2
-    rwa [Rat.sub_add_cancel, Rat.zero_add] at h1
-  have hge : f64ValRat x ≤ f64ValRat (f64Mul 0x3FF0000000000000#64 x) := by
-    have h1 := Rat.add_le_add_right (c := f64ValRat x).mpr h.1
-    rwa [Rat.sub_add_cancel, show (-0 : Rat) + f64ValRat x = f64ValRat x from Rat.zero_add _] at h1
-  exact Rat.le_antisymm hle hge
 
 private theorem t2_rho_eq_zero_false {w : BitVec 64} {r : Rat}
     (hwF : f64IsFinite w = true) (hwV : f64ValRat w = r) (hrPos : 0 < r) :
@@ -795,7 +698,7 @@ public theorem bwen_rescale_dual_for_beta_t2_comp_wp (Γ : Env)
       have h1 : (i14 + 1#64).toNat = i14.toNat + 1 := bv64_add1_max hiLt hnM
       have hgt := getElem_eq_getD th14 0#64 hiTh rfl
       have ⟨hcurF, hcurV⟩ := hPres14 ⟨i14.toNat, hiLt⟩
-      have ⟨hyF, hyV⟩ := t2_fmul_one_exact (hgt.symm ▸ hcurF)
+      have ⟨hyF, hyV⟩ := fmul_one_exact (hgt.symm ▸ hcurF)
         (by rw [hgt, hcurV]; exact Rat.le_trans (hrBd ⟨i14.toNat, hiLt⟩).2.1 hMrH950) hRel
       refine ih14 (i14 + 1#64, ()) m14' (by dsimp only; rw [h1]; exact nat_sub_succ_lt hiLt)
         ⟨h1 ▸ hiLt, th14.set i14.toNat r, by rw [List.length_set, hth14],
@@ -836,30 +739,11 @@ private theorem rat_min_le_left (a b : Rat) : min a b ≤ a := by
   · simp only [h, ↓reduceIte]; exact Rat.le_refl
   · simp only [h, ↓reduceIte]; exact Rat.le_of_lt (Rat.not_le.mp h)
 
-private theorem rat_min_le_right (a b : Rat) : min a b ≤ b := by
-  change (if a ≤ b then a else b) ≤ b
-  by_cases h : a ≤ b
-  · simp only [h]; exact h
-  · simp only [h, ↓reduceIte]; exact Rat.le_refl
-
 private theorem rat_min_nonneg {a b : Rat} (ha : 0 ≤ a) (hb : 0 ≤ b) : 0 ≤ min a b := by
   change 0 ≤ if a ≤ b then a else b
   by_cases h : a ≤ b
   · simp only [h, ↓reduceIte]; exact ha
   · simp only [h, ↓reduceIte]; exact hb
-
-private theorem rat_add_le_right {a b : Rat} (c : Rat) (h : a ≤ b) : a + c ≤ b + c :=
-  Rat.add_le_add_right.mpr h
-
-private theorem rat_add_le_left {a b : Rat} (c : Rat) (h : a ≤ b) : c + a ≤ c + b :=
-  Rat.add_le_add_left.mpr h
-
-private theorem rat_add_le_add {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  Rat.le_trans (rat_add_le_right c h1) (rat_add_le_left b h2)
-
-private theorem rat_sub_nonneg {a b : Rat} (h : a ≤ b) : 0 ≤ b - a := by
-  have h1 := rat_add_le_right (-a) h
-  rwa [Rat.add_neg_cancel, ← Rat.sub_eq_add_neg] at h1
 
 private theorem rat_mul_div_cancel_left {a b : Rat} (ha : a ≠ 0) : a * (b / a) = b := by
   rw [Rat.div_def, Rat.mul_comm b a⁻¹, ← Rat.mul_assoc, Rat.mul_inv_cancel a ha, Rat.one_mul]
@@ -867,46 +751,12 @@ private theorem rat_mul_div_cancel_left {a b : Rat} (ha : a ≠ 0) : a * (b / a)
 private theorem rat_div_div_half {ρ x : Rat} : x / (ρ / 2) = (2 / ρ) * x := by
   rw [Rat.div_def, Rat.div_def, Rat.div_def, Rat.inv_mul_rev, Rat.inv_inv, Rat.mul_comm x]
 
-private theorem pow2Z_mul_pow2 (k : Nat) (e e' : Int) (he : (k : Int) + e = e') :
-    ((2 ^ k : Nat) : Rat) * pow2Z e = pow2Z e' := by
-  rw [← he, pow2Z_add, pow2Z_nat_eq k]
-
-private theorem rat_half_le_one : (1 / 2 : Rat) ≤ 1 := by
-  have h := rat_div_le_div_of_nonneg_right (by decide : (1 : Rat) ≤ 2) (by decide : (0 : Rat) < 2)
-  rw [Rat.div_def (2 : Rat) 2, Rat.mul_inv_cancel 2 (by decide)] at h
-  exact h
-
 private theorem rat_two_div_four : (2 : Rat) / 4 = 1 / 2 := by
   have h4 : (4 : Rat) = (2 : Rat) * 2 := by
     change ((2 * 2 : Nat) : Rat) = ((2 : Nat) : Rat) * ((2 : Nat) : Rat)
     exact Rat.natCast_mul 2 2
   rw [h4, Rat.div_def, Rat.inv_mul_rev, ← Rat.mul_assoc,
     Rat.mul_inv_cancel 2 (by decide), Rat.one_mul, Rat.div_def, Rat.one_mul]
-
-private theorem rat_add2_eq_pow2 (e e' : Int) (he : (1 : Int) + e = e') :
-    pow2Z e + pow2Z e = pow2Z e' := by
-  rw [← pow2Z_mul_pow2 1 e e' he]
-  have h2 : ((2 ^ 1 : Nat) : Rat) = (1 : Rat) + 1 := Rat.natCast_add 1 1
-  rw [h2, Rat.add_mul, Rat.one_mul]
-
-private theorem rat_add4_eq_pow2 (e e' : Int) (he : (2 : Int) + e = e') :
-    pow2Z e + pow2Z e + pow2Z e + pow2Z e = pow2Z e' := by
-  rw [← pow2Z_mul_pow2 2 e e' he]
-  have h4 : ((2 ^ 2 : Nat) : Rat) = (1 : Rat) + 1 + 1 + 1 := by
-    have h2 : ((2 : Nat) : Rat) = (1 : Rat) + 1 := Rat.natCast_add 1 1
-    have h3 : ((3 : Nat) : Rat) = ((2 : Nat) : Rat) + 1 := Rat.natCast_add 2 1
-    have h4' : ((4 : Nat) : Rat) = ((3 : Nat) : Rat) + 1 := Rat.natCast_add 3 1
-    change ((4 : Nat) : Rat) = _; rw [h4', h3, h2]
-  rw [h4, Rat.add_mul, Rat.add_mul, Rat.add_mul, Rat.one_mul]
-
-private theorem rat_add3_le_pow2 (e e' : Int) (he : (2 : Int) + e = e') :
-    pow2Z e + pow2Z e + pow2Z e ≤ pow2Z e' := by
-  have h := rat_add_le_left (pow2Z e + pow2Z e + pow2Z e) (Rat.le_of_lt (pow2Z_pos e))
-  rw [Rat.add_zero, rat_add4_eq_pow2 e e' he] at h
-  exact h
-
-private theorem rat_lt_of_lt_of_le {a b c : Rat} (h1 : a < b) (h2 : b ≤ c) : a < c :=
-  Rat.not_le.mp fun hca => Rat.not_le.mpr h1 (Rat.le_trans h2 hca)
 
 private theorem rat_rearr_5 (D Ep X B Ed : Rat) :
     (D + Ep) + (X + B + Ed) = (D + X) + (B + Ep + Ed) := by
@@ -978,7 +828,7 @@ private theorem t2_checkCert_gap_math {P : UnifiedProb} (T2 : Tier2DualGapRegime
       0 ≤ gapHi ∧ gapHi ≤ tolVal := by
   have hρMin := T2.R.hρMinPos
   obtain ⟨hDistDiv, hβNear⟩ := t2_beta_near T2 hBox hsβ hTarget
-  have hDiffNN : 0 ≤ pHi - dLo := rat_sub_nonneg (Rat.le_trans hWeakD hPhiLo)
+  have hDiffNN : 0 ≤ pHi - dLo := rat_sub_nonneg_of_le (Rat.le_trans hWeakD hPhiLo)
   have hPhi900 : pHi ≤ pow2Z 900 := by
     have ⟨hMr221, _, _, _, _, _, _, _, _, _, hMregT2Ge, _, hMreg0, hMreg363, _, _, _, _⟩ :=
       t2_pow2_bounds T2
@@ -1001,7 +851,7 @@ private theorem t2_checkCert_gap_math {P : UnifiedProb} (T2 : Tier2DualGapRegime
                 (Tier2PrimalComp.t2_pen_coord_bd T2 hBox j).1
           rw [finSum_const, ← Rat.mul_assoc] at hb
           exact Rat.le_trans ha hb
-        exact Rat.le_trans h1 (rat_add_le_add (T2.R.hy i) h2))
+        exact Rat.le_trans h1 (r_add_le (T2.R.hy i) h2))
     have hMfit470 : T2.boxReg.M_fit ≤ pow2Z 470 := by
       unfold BwenBoxRegime.M_fit
       have h1 := pow2Z_mul_le_z T2.boxReg.M_r_nonneg T2.boxReg.M_r_nonneg hMr221 hMr221
@@ -1055,7 +905,7 @@ private theorem t2_checkCert_gap_math {P : UnifiedProb} (T2 : Tier2DualGapRegime
         have h := Rat.mul_le_mul_of_nonneg_right rat_half_le_one (normSq_nonneg (P.res β))
         rw [Rat.one_mul] at h
         exact Rat.le_trans h hfitUb
-      exact rat_add_le_add hfitHalf hreg2
+      exact r_add_le hfitHalf hreg2
     have hEp475 : T2.E_primal_t2 ≤ pow2Z 475 := by
       unfold Tier2DualGapRegime.E_primal_t2 BwenBoxRegime.E_primal_hi
       have hnNN : (0 : Rat) ≤ (P.n : Rat) := Rat.natCast_nonneg
@@ -1067,12 +917,12 @@ private theorem t2_checkCert_gap_math {P : UnifiedProb} (T2 : Tier2DualGapRegime
         have h1 : (P.n : Rat) ≤ pow2Z 40 := Rat.le_trans hn20 (pow2Z_le_of_le (by decide))
         have h2 : (P.p : Rat) ≤ pow2Z 40 := Rat.le_trans hp20 (pow2Z_le_of_le (by decide))
         have h3 : (1 : Rat) ≤ pow2Z 40 := by rw [← pow2Z_zero]; exact pow2Z_le_of_le (by decide)
-        have hsum := rat_add_le_add (rat_add_le_add (rat_add_le_add hm h1) h2) h3
-        rwa [rat_add4_eq_pow2 40 42 (by decide)] at hsum
+        have hsum := r_add_le (r_add_le (r_add_le hm h1) h2) h3
+        rwa [pow2Z_sum4 40 42 (by decide)] at hsum
       have hp121 : (P.p : Rat) + 1 ≤ pow2Z 21 := by
         have h1 : (1 : Rat) ≤ pow2Z 20 := by rw [← pow2Z_zero]; exact pow2Z_le_of_le (by decide)
-        have hsum := rat_add_le_add hp20 h1
-        rwa [rat_add2_eq_pow2 20 21 (by decide)] at hsum
+        have hsum := r_add_le hp20 h1
+        rwa [pow2Z_sum2 20 21 (by decide)] at hsum
       have h512u : 512 * ((P.n : Rat) + (P.p : Rat) + 1) * u64 ≤ 1 := by
         have h1 : (P.n : Rat) + (P.p : Rat) + 1 ≤ pow2Z 42 := by
           have hle : (P.n : Rat) + (P.p : Rat) + 1 ≤
@@ -1123,8 +973,8 @@ private theorem t2_checkCert_gap_math {P : UnifiedProb} (T2 : Tier2DualGapRegime
           have h1 : T2.R.M_ρ ≤ pow2Z 221 :=
             Rat.le_trans T2.R.hNoOverflow.2.2.2.2.1 (pow2Z_le_of_le (by decide))
           have h2 : (1 : Rat) ≤ pow2Z 221 := by rw [← pow2Z_zero]; exact pow2Z_le_of_le (by decide)
-          have hsum := rat_add_le_add (rat_add_le_add hMr221 h1) h2
-          exact Rat.le_trans hsum (rat_add3_le_pow2 221 223 (by decide))
+          have hsum := r_add_le (r_add_le hMr221 h1) h2
+          exact Rat.le_trans hsum (pow2Z_sum3_le_eq 221 223 (by decide))
         have h512 : 512 * ((P.n : Rat) * (P.p : Rat) + (P.n : Rat) + (P.p : Rat) + 1) ≤
             pow2Z 51 := by
           have hm := Rat.mul_le_mul_of_nonneg_left hnp (by decide : (0 : Rat) ≤ 512)
@@ -1142,9 +992,9 @@ private theorem t2_checkCert_gap_math {P : UnifiedProb} (T2 : Tier2DualGapRegime
       have ht4 : 256 * ((P.p : Rat) + 1) * (T2.R.M_w + T2.R.M_β + 1) * eta64 ≤ pow2Z 470 := by
         have hW : T2.R.M_w + T2.R.M_β + 1 ≤ pow2Z 102 := by
           have h1 : (1 : Rat) ≤ pow2Z 100 := by rw [← pow2Z_zero]; exact pow2Z_le_of_le (by decide)
-          have hsum := rat_add_le_add (rat_add_le_add T2.R.hNoOverflow.2.2.2.2.2.1
+          have hsum := r_add_le (r_add_le T2.R.hNoOverflow.2.2.2.2.2.1
             T2.R.hNoOverflow.2.2.1) h1
-          exact Rat.le_trans hsum (rat_add3_le_pow2 100 102 (by decide))
+          exact Rat.le_trans hsum (pow2Z_sum3_le_eq 100 102 (by decide))
         have h256 : 256 * ((P.p : Rat) + 1) ≤ pow2Z 29 := by
           have hm := Rat.mul_le_mul_of_nonneg_left hp121 (by decide : (0 : Rat) ≤ 256)
           rw [show (256 : Rat) * pow2Z 21 = ((2 ^ 8 : Nat) : Rat) * pow2Z 21 from rfl,
@@ -1160,23 +1010,23 @@ private theorem t2_checkCert_gap_math {P : UnifiedProb} (T2 : Tier2DualGapRegime
       have h1_470 : (1 : Rat) ≤ pow2Z 470 := by rw [← pow2Z_zero]; exact pow2Z_le_of_le (by decide)
       have ht1' : 512 * ((P.n : Rat) + (P.p : Rat) + 1) * u64 *
           (T2.boxReg.M_fit + T2.boxReg.M_reg) ≤ pow2Z 470 + pow2Z 470 :=
-        Rat.le_trans ht1 (rat_add_le_add hMfit470 (Rat.le_trans hMreg1 hMreg470))
+        Rat.le_trans ht1 (r_add_le hMfit470 (Rat.le_trans hMreg1 hMreg470))
       have ht3' : 256 * ((P.p : Rat) + 1) * ((P.p : Rat) + 1) * u64 * (T2.M_reg_t2 + 1) ≤
           pow2Z 470 + pow2Z 470 :=
-        Rat.le_trans ht3 (rat_add_le_add hMreg470 h1_470)
+        Rat.le_trans ht3 (r_add_le hMreg470 h1_470)
       have hρEq : T2.boxReg.M_ρ = T2.R.M_ρ := rfl
       rw [hρEq]
-      have hsum := rat_add_le_add (rat_add_le_add (rat_add_le_add ht1' ht2) ht3') ht4
+      have hsum := r_add_le (r_add_le (r_add_le ht1' ht2) ht3') ht4
       have h6le32 : (pow2Z 470 + pow2Z 470) + pow2Z 470 + (pow2Z 470 + pow2Z 470) + pow2Z 470 ≤
           pow2Z 475 := by
-        have h2a := rat_add2_eq_pow2 470 471 (by decide)
+        have h2a := pow2Z_sum2 470 471 (by decide)
         rw [h2a]
         have h1 : pow2Z 471 + pow2Z 470 ≤ pow2Z 471 + pow2Z 471 :=
           rat_add_le_left _ (pow2Z_le_of_le (by decide))
         have h2 : pow2Z 471 + pow2Z 470 + pow2Z 471 + pow2Z 470 ≤
             pow2Z 471 + pow2Z 471 + pow2Z 471 + pow2Z 471 :=
-          rat_add_le_add (rat_add_le_right _ h1) (pow2Z_le_of_le (by decide))
-        rw [rat_add4_eq_pow2 471 473 (by decide)] at h2
+          r_add_le (rat_add_le_right _ h1) (pow2Z_le_of_le (by decide))
+        rw [pow2Z_sum4 471 473 (by decide)] at h2
         exact Rat.le_trans h2 (pow2Z_le_of_le (by decide))
       exact Rat.le_trans hsum h6le32
     have hPhiTight := hPhiUbAll sTight hTightNB
@@ -1184,8 +1034,8 @@ private theorem t2_checkCert_gap_math {P : UnifiedProb} (T2 : Tier2DualGapRegime
       Rat.le_trans hMfit470 (pow2Z_le_of_le (by decide))
     have hMreg475 : T2.M_reg_t2 ≤ pow2Z 475 := Rat.le_trans hMreg363 (pow2Z_le_of_le (by decide))
     have hsum := Rat.le_trans hPhiTight
-      (rat_add_le_add (Rat.le_trans hObjTight (rat_add_le_add hMfit475 hMreg475)) hEp475)
-    exact Rat.le_trans (Rat.le_trans hsum (rat_add3_le_pow2 475 477 (by decide)))
+      (r_add_le (Rat.le_trans hObjTight (r_add_le hMfit475 hMreg475)) hEp475)
+    exact Rat.le_trans (Rat.le_trans hsum (pow2Z_sum3_le_eq 475 477 (by decide)))
       (pow2Z_le_of_le (by decide))
   have hPhiUb : pHi ≤ P.unifiedObj β sβ + T2.E_primal_t2 := hPhiUbAll sβ hsβ
   have hSub950 : (pHi - dLo).abs ≤ pow2Z 950 := by
@@ -1199,8 +1049,8 @@ private theorem t2_checkCert_gap_math {P : UnifiedProb} (T2 : Tier2DualGapRegime
       exact h2
     have h800 : -dLo ≤ pow2Z 900 := Rat.le_trans hnegDlo (pow2Z_le_of_le (by decide))
     have hsum : pHi - dLo ≤ pow2Z 900 + pow2Z 900 := by
-      rw [Rat.sub_eq_add_neg]; exact rat_add_le_add hPhi900 h800
-    rw [rat_add2_eq_pow2 900 901 (by decide)] at hsum
+      rw [Rat.sub_eq_add_neg]; exact r_add_le hPhi900 h800
+    rw [pow2Z_sum2 900 901 (by decide)] at hsum
     exact Rat.le_trans hsum (pow2Z_le_of_le (by decide))
   refine ⟨hβNear, hSub950, fun gapHi hgapGe hgapLe => ?_⟩
   have hCblkNN : 0 ≤ T2.C_blk_dual + (P.p : Rat) * T2.C_coord_global +
@@ -1235,7 +1085,7 @@ private theorem t2_checkCert_gap_math {P : UnifiedProb} (T2 : Tier2DualGapRegime
     have hnn := Rat.mul_nonneg (rat_div_nonneg (by decide : (0 : Rat) ≤ 2) hρMin) hCblkNN
     have h1 := rat_add_le_left (1 : Rat) hnn
     rw [Rat.add_zero] at h1
-    exact rat_lt_of_lt_of_le (by decide : (0 : Rat) < 1) h1
+    exact r_lt_le (by decide : (0 : Rat) < 1) h1
   have hMinL : P.unifiedObj β sβ - P.unifiedObj T2.βstar T2.sStar ≤
       (tolVal - T2.E_cert_t2) / ((1 + 4 * u64) * T2.C_dual_t2) :=
     Rat.le_trans hTarget (rat_min_le_left _ _)
@@ -1256,7 +1106,7 @@ private theorem t2_checkCert_gap_math {P : UnifiedProb} (T2 : Tier2DualGapRegime
       rw [Rat.add_comm (P.unifiedObj β sβ) T2.E_primal_t2, Rat.add_assoc,
         Rat.add_comm T2.E_primal_t2, ← Rat.sub_eq_add_neg, ← Rat.sub_eq_add_neg] at h1
       exact h1
-    have hSum := rat_add_le_add hPhiSplit hDloGap'
+    have hSum := r_add_le hPhiSplit hDloGap'
     have hLhs : (pHi - P.unifiedObj T2.βstar T2.sStar) + (P.unifiedObj T2.βstar T2.sStar - dLo) =
         pHi - dLo := by
       rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.add_assoc pHi,
@@ -1279,7 +1129,7 @@ private theorem t2_checkCert_gap_math {P : UnifiedProb} (T2 : Tier2DualGapRegime
     have h := rat_add_le_left (1 : Rat)
       (Rat.mul_nonneg (by decide : (0 : Rat) ≤ 4) (Rat.le_of_lt u64_pos))
     rw [Rat.add_zero] at h
-    exact rat_lt_of_lt_of_le (by decide : (0 : Rat) < 1) h
+    exact r_lt_le (by decide : (0 : Rat) < 1) h
   have h1u : 0 < (1 + 4 * u64) * T2.C_dual_t2 := rat_mul_pos h1uPos hCdualPos
   have hMulSub := Rat.mul_le_mul_of_nonneg_left hSubLe (Rat.le_of_lt h1uPos)
   have hMulTar := Rat.mul_le_mul_of_nonneg_left hMinL (Rat.le_of_lt h1u)

@@ -54,6 +54,8 @@ open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Iv64DotComp
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.DualLowerCompMath
+open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Iv64ScalarComp.Kit (dot_eq_prob_y ldF64_idx ldF64_mul8
+  normSq_congr_dim wp_ld)
 
 private structure BoxP (P : Prop) : Prop where
   unbox : P
@@ -207,21 +209,6 @@ private theorem coord_conj_comp_grp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
       (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
         array64 thetaPtr thetaWs ⋆ BwenCertOutMem outPtr outL ⋆ R,
       sep_cast hm (by ac_rfl), hVal, hRhoSep, hvloF, hvhiF, hvAbs, hvloLe, hvhiGe, hWidth, hk⟩
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs} (h : loadVal m t p = some v)
-    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem ldF64_mul8 {a i : BitVec 64} {xs : List (BitVec 64)} {R : Mem 64 → Prop}
-    {m : Mem 64} (hi : i.toNat < xs.length) (h : (array64 a xs ⋆ R) m) :
-    loadVal m f64 (a + i * 8#64) = some xs[i.toNat] := by
-  rw [show a + i * 8#64 = a + BitVec.ofNat 64 (8 * i.toNat) from addr_mul8 a i i.toNat rfl]
-  rw [array64_focus a xs hi, sep_assoc] at h; exact loadVal_cell (t := f64) (by decide) h
-
-private theorem ldF64_idx {a : BitVec 64} {xs : List (BitVec 64)} {i : Nat} {R : Mem 64 → Prop}
-    {m : Mem 64} (hi : i < xs.length) (h : (array64 a xs ⋆ R) m) :
-    loadVal m f64 (a + BitVec.ofNat 64 (8 * i)) = some xs[i] := by
-  rw [array64_focus a xs hi, sep_assoc] at h; exact loadVal_cell (t := f64) (by decide) h
 
 private theorem wp_st_f64_zero {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {a : BitVec 64}
     {xs : List (BitVec 64)} (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
@@ -723,18 +710,6 @@ public theorem bwen_group_conj_hi_comp_wp (Γ : Env)
     hctF hctNN hctUb hct450 hNormCtx hPres0 hf0 hQflat
 
 /-! ## 5. `bwen_dual_lower_comp_wp` (Tier-1 `P.ng = 0`) -/
-
-private theorem dot_eq_prob_y {n : Nat} {yWs thetaWs : List (BitVec 64)} {y : RVec n}
-    (hn : ∀ i : Fin n, f64ValRat (yWs.getD i.val 0#64) = y i) {n' : Nat} (heq : n' = n) :
-    dot (fun i : Fin n' => f64ValRat (yWs.getD i.val 0#64))
-        (fun i : Fin n' => f64ValRat (thetaWs.getD i.val 0#64)) =
-      dot y (fun i : Fin n => f64ValRat (thetaWs.getD i.val 0#64)) := by
-  subst heq; unfold dot; exact finSum_congr fun i => by dsimp only; rw [hn i]
-
-private theorem normSq_congr_dim {n n' : Nat} (heq : n' = n) (thetaWs : List (BitVec 64)) :
-    normSq (fun i : Fin n' => f64ValRat (thetaWs.getD i.val 0#64)) =
-      normSq (fun i : Fin n => f64ValRat (thetaWs.getD i.val 0#64)) := by
-  subst heq; rfl
 
 public theorem bwen_dual_lower_comp_wp (Γ : Env)
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiCompSpec)
