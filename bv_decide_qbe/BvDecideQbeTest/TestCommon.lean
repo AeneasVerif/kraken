@@ -3,6 +3,7 @@ module
 public import Lean
 public import BvDecideQbe.FFI
 public meta import Lean
+public meta import LeanQbeAttest
 public meta import BvDecideQbe.FFI
 
 /-!
@@ -14,16 +15,20 @@ Shared assertion helpers, axiom audits, and `CoreM` runner shared across
 
 set_option autoImplicit false
 
-public section
-
 namespace BvDecideQbeTest.TestCommon
 
 open Lean
 open BvDecideQbe
 
+public section
+
 /-- Fail the test with `msg` when condition `b` is false. -/
 def assertTrue (msg : String) (b : Bool) : IO Unit := do
   if !b then throw (IO.userError s!"ASSERTION FAILED: {msg}")
+
+end
+
+public meta section
 
 /-- Standard Lean axioms allowed in every `bv_decide_qbe` theorem proof. -/
 def stdAxioms : Array Name := #[``propext, ``Classical.choice, ``Quot.sound]
@@ -91,12 +96,30 @@ def collectAxiomsBatch (names : Array Name) : CoreM (Array (Array Name)) := do
     out := out.push (s.toArray.qsort Name.lt)
   return out
 
-/-- Validate that a pre-collected axiom list `axs` for `thmName` contains ONLY `stdAxioms`
-(strictly `<= std3`, zero `_interp_obs`, `_native_obs`, or `_leanqbe.*` axioms). -/
+/-- Query `LeanQbe.Attest.isVerifiedKernelMode` from `CoreM`. -/
+def isVerifiedKernelModeCore : CoreM Bool :=
+  Meta.MetaM.run' LeanQbe.Attest.isVerifiedKernelMode
+
+/-- Validate `axs` for `thmName`: strictly `<= std3` (`0` obs) in verified-kernel mode, or
+`stdAxioms` + well-typed `LeanQbeAttest` `_interp_obs` / `_native_obs` in upstream-kernel mode. -/
 def checkAttestOrStd3AxiomList (thmName : Name) (axs : Array Name) : CoreM Unit := do
+  let vk ← isVerifiedKernelModeCore
+  let env ← getEnv
   for ax in axs do
     if !stdAxioms.contains ax then
-      throwError "expected 0 minted axioms (<= std3) in {thmName}, found {ax}"
+      if vk then
+        throwError "expected 0 minted axioms (<= std3) in {thmName}, found {ax}"
+      let s := ax.toString
+      let some axInfo := env.find? ax
+        | throwError "missing axiom info for {ax} in {thmName}"
+      if s.contains "_interp_obs" then
+        unless axInfo.isAxiom && isValidAttestInterpObsType axInfo.type do
+          throwError "{ax}: invalid LeanQbeAttest _interp_obs axiom type shape"
+      else if s.contains "_native_obs" then
+        unless axInfo.isAxiom && isValidAttestNativeObsType axInfo.type do
+          throwError "{ax}: invalid LeanQbeAttest _native_obs axiom type shape"
+      else
+        throwError "unexpected non-LeanQbeAttest axiom {ax} in {thmName}"
 
 /-- Assert every theorem in `thmNames` depends on zero axioms outside `stdAxioms` (batched). -/
 def assertZeroSolverAxiomsBatch (thmNames : Array Name) : CoreM Unit := do
@@ -106,21 +129,18 @@ def assertZeroSolverAxiomsBatch (thmNames : Array Name) : CoreM Unit := do
       if !stdAxioms.contains ax then
         throwError "expected 0 solver axioms (<= std3) in {nm}, found {ax}"
 
-/-- Assert every theorem in `thmNames` depends ONLY on `stdAxioms` and well-typed `LeanQbeAttest`
-observation axioms (`_interp_obs` / `_native_obs`), batched in one `handleRequest` pass. -/
+/-- Assert every theorem in `thmNames` satisfies `checkAttestOrStd3AxiomList` (batched). -/
 def assertOnlyAttestOrStd3AxiomsBatch (thmNames : Array Name) : CoreM Unit := do
   let allAxs ← collectAxiomsBatch thmNames
   for nm in thmNames, axs in allAxs do
     checkAttestOrStd3AxiomList nm axs
 
-/-- Assert `thmName` depends ONLY on `stdAxioms` and well-typed `LeanQbeAttest` observation axioms
-(`_interp_obs` / `_native_obs`), with ZERO per-goal `_leanqbe.*` conclusion axioms. -/
+/-- Assert `thmName` satisfies `checkAttestOrStd3AxiomList` (strictly ZERO `_leanqbe.*`). -/
 def assertOnlyAttestOrStd3Axioms (thmName : Name) : CoreM Unit := do
   let axs := (← collectAxiomsBatch #[thmName])[0]!
   checkAttestOrStd3AxiomList thmName axs
 
-/-- Assert `thmName` depends only on `stdAxioms` and well-typed `LeanQbeAttest` observation axioms
-(strictly ZERO `_leanqbe.bv_solve.ax` conclusion axioms). -/
+/-- Assert `thmName` depends only on allowed axioms (strictly ZERO `_leanqbe.bv_solve.ax`). -/
 def assertOnlyAllowedAxioms (thmName : Name) : CoreM Unit :=
   assertOnlyAttestOrStd3Axioms thmName
 
@@ -132,5 +152,7 @@ def runCoreMain (modName : Name) (fileName : String) (core : CoreM Unit) : IO Un
   let ctx : Core.Context := { fileName := fileName, fileMap := default }
   let ((), _) ← (core.toIO ctx { env := env })
   pure ()
+
+end
 
 end BvDecideQbeTest.TestCommon

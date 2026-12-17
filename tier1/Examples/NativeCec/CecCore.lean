@@ -219,25 +219,47 @@ def runExecCec (workCap : Nat) (hintsBA : ByteArray) (g0E outs0E g1E outs1E : Ex
 
 open LeanQbe.T.Native.Std3Guard in
 def auditCecDemo (thms : List Name) : MetaM Unit := do
-  let isObs (n : Name) : Bool :=
-    (n.toString.splitOn "_native_obs").length > 1 ||
+  let vk ← LeanQbe.Attest.isVerifiedKernelMode
+  let isNatObs (n : Name) : Bool :=
+    (n.toString.splitOn "_native_obs").length > 1 &&
+    (n.toString.splitOn "_native_obs_unpinned").length == 1
+  let isIntObs (n : Name) : Bool :=
     (n.toString.splitOn "_interp_obs").length > 1
+  let isObs (n : Name) : Bool := isNatObs n || isIntObs n
   let (res, _, _, _, _, _, _) ← runExecCec cecWorkCapDefault ByteArray.empty
     (mkConst ``muxSpecCircuit |>.proj ``Prod 0)
     (mkConst ``muxSpecCircuit |>.proj ``Prod 1)
     (mkConst ``muxXorCircuit |>.proj ``Prod 0)
     (mkConst ``muxXorCircuit |>.proj ``Prod 1)
   let imgs ← LeanQbe.Attest.loadedImages
-  unless imgs == 0 do
-    throwError "expected loadedImages=0 for {repr res.mechanism}, got {imgs}"
+  let expectNat := res.mechanism matches .native _
+  if vk then
+    unless imgs == 0 do
+      throwError "expected loadedImages=0 for {repr res.mechanism}, got {imgs}"
+  else if expectNat then
+    unless imgs == 1 do
+      throwError "expected loadedImages=1 for {repr res.mechanism}, got {imgs}"
+  else
+    unless imgs == 0 do
+      throwError "expected loadedImages=0 for {repr res.mechanism}, got {imgs}"
   for thm in thms do
     let axs ← collectAxioms thm
-    unless (axs.filter isObs).isEmpty do
-      throwError "{thm}: expected 0 obs axioms (<= std3), got {axs}"
-    for ax in axs do
-      if !allowedStd3Axioms.contains ax then
-        throwError "{thm}: unexpected axiom {ax}"
-  IO.println s!"NativeCecDemo OK: mechanism={repr res.mechanism}, loadedImages={imgs}"
+    if vk then
+      unless (axs.filter isObs).isEmpty do
+        throwError "{thm}: expected 0 obs axioms (<= std3), got {axs}"
+      for ax in axs do
+        if !allowedStd3Axioms.contains ax then throwError "{thm}: unexpected axiom {ax}"
+    else
+      if expectNat then
+        unless axs.any isNatObs && !axs.any isIntObs do
+          throwError "{thm}: expected _native_obs axiom, got {axs}"
+      else if res.mechanism == .interp then
+        unless axs.any isIntObs && !axs.any isNatObs do
+          throwError "{thm}: expected _interp_obs axiom, got {axs}"
+      for ax in axs do
+        if !isObs ax && !allowedStd3Axioms.contains ax then
+          throwError "{thm}: unexpected axiom {ax}"
+  IO.println s!"NativeCecDemo OK: mechanism={repr res.mechanism}, loadedImages={imgs}, vk={vk}"
 
 end
 

@@ -145,6 +145,7 @@ private def assertHasAttestObs (thmName : Name) : CoreM Unit := do
   assertZeroSolverAxioms thmName
 
 private def runAllCore : CoreM Unit := do
+  let vk ← isVerifiedKernelModeCore
   let hasNativeReal ← MetaM.run' hostHasNativeAriscaRealization
   let autoThms : Array Name := #[
     ``auto_mul_comm_8, ``auto_mul_comm_16, ``auto_mba_add_8, ``auto_mba_mul_8,
@@ -163,14 +164,30 @@ private def runAllCore : CoreM Unit := do
     for ax in axs do
       assertTrue s!"{nm}: forbidden per-goal conclusion axiom {ax}"
         (!ax.toString.contains "_leanqbe.")
-  -- 1. `.auto` theorems: strictly `<= std3`, ZERO minted observation or per-goal axioms
+  -- 1. `.auto` theorems: strictly `<= std3` in verified mode, `_native_obs`/`_interp_obs` upstream
   for i in [:autoThms.size] do
-    checkNoPerGoal autoThms[i]! allAxs[i]!
+    let nm := autoThms[i]!
+    let axs := allAxs[i]!
+    checkNoPerGoal nm axs
+    if !vk then
+      if hasNativeReal then
+        assertTrue s!"{nm}: expected LeanQbeAttest _native_obs axiom"
+          (axs.any (·.toString.contains "_native_obs"))
+        assertTrue s!"{nm}: unexpected _interp_obs when native realization active"
+          (!axs.any (·.toString.contains "_interp_obs"))
+      else
+        assertTrue s!"{nm}: expected LeanQbeAttest observation axiom"
+          (axs.any fun a => a.toString.contains "_interp_obs" || a.toString.contains "_native_obs")
 
-  -- 2. `.interpOnly` theorems: strictly `<= std3`, ZERO minted observation or per-goal axioms
+  -- 2. `.interpOnly` theorems: strictly `<= std3` in verified mode, `_interp_obs` upstream
   let o1 := autoThms.size
   for i in [:interpThms.size] do
-    checkNoPerGoal interpThms[i]! allAxs[o1 + i]!
+    let nm := interpThms[i]!
+    let axs := allAxs[o1 + i]!
+    checkNoPerGoal nm axs
+    if !vk then
+      assertTrue s!"{nm}: expected LeanQbeAttest _interp_obs axiom"
+        (axs.any (·.toString.contains "_interp_obs"))
 
   -- 3. `.kernelOnly` theorems: strictly `<= std3`, ZERO custom axioms
   let o2 := o1 + interpThms.size
@@ -229,8 +246,9 @@ private def runAllCore : CoreM Unit := do
         ((← getAriscaStats).calls == ffiBeforeNat)
       assertTrue ".nativeOnly minted 0 bv_solve axioms"
         (countBvSolveAxioms (← getEnv) == bvAx0)
-      assertTrue ".nativeOnly minted 0 attest observation axioms (<= std3)"
-        (countAttestObsAxioms (← getEnv) == attBeforeNat)
+      let wantNatAtt := if vk then attBeforeNat else attBeforeNat + 1
+      assertTrue s!".nativeOnly attest obs count (vk={vk})"
+        (countAttestObsAxioms (← getEnv) == wantNatAtt)
     else
       let natRejected ←
         try

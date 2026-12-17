@@ -215,7 +215,7 @@ private def benchC0AndAttest (label : String) (kind : BenchKind) (goalTy : Expr)
     name := thmName, levelParams := [], type := goalTy, value := prfVal
   }
   addDecl decl
-  auditAttestedObsAxioms label thmName
+  auditAttestedObsAxioms label thmName "_native_obs"
 
   let bestKer ← checkDeclsBestOf envWithObs #[decl] 5 (← getOptions)
   setEnv envBefore

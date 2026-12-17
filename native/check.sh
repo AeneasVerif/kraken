@@ -286,7 +286,8 @@ def _is_protected_native_or_attest_mod(mod: str) -> bool:
 # in-process mint site; every other entry is listed explicitly.
 attest_rel = "attest/LeanQbeAttest.lean"
 axiom_decl_allow = {
-    # Tests (negative tests declare fake axioms; 0 production `.axiomDecl` sites repo-wide).
+    attest_rel,
+    # Tests (negative tests declare fake axioms).
     "LeanQbeTest/T/Std3GuardTest.lean",
     "attest/Test/AttestTest.lean",
     "attest/Test/AttestInterpTest.lean",
@@ -474,16 +475,17 @@ elif attest_mod.is_file() and native_mod.is_file():
         errs.append(
             f"{attest_rel}: {attest_code_lines} code lines exceeds <= {attest_max_code_lines} limit"
         )
-    if attest_mints != 0:
+    if attest_mints != 1:
         errs.append(
-            f"{attest_rel}: expected 0 `.axiomDecl` mint sites, found {attest_mints}"
+            f"{attest_rel}: expected exactly 1 `.axiomDecl` mint site, found {attest_mints}"
         )
     attest_summary = (
         f"attest static guard: OK (LeanQbeAttest.lean: {attest_code_lines} code lines <= "
         f"{attest_max_code_lines}, 0 @[extern], 0 evalExpr/evalConst, 0 `import all`, "
-        f"0 `.axiomDecl` mint sites; `runAttestedWith` under attest/Test/ only; "
-        f"`.axiomDecl` in {len(axiom_decl_seen)} and `axiomInfo` in {len(axiom_bypass_seen)} "
-        "allowlisted file(s) repo-wide, 0 `AxiomVal` / `addDeclWithoutChecking`)"
+        f"1 `.axiomDecl` mint site (upstream mode only); `runAttestedWith` under attest/Test/ "
+        f"only; `.axiomDecl` in {len(axiom_decl_seen)} and `axiomInfo` in "
+        f"{len(axiom_bypass_seen)} allowlisted file(s) repo-wide, 0 `AxiomVal` / "
+        "`addDeclWithoutChecking`)"
     )
 
 # 5. Runtime-to-term TCB helpers in LeanQbe/T/Native/ExecConfigElab.lean:
@@ -736,6 +738,59 @@ elif std3_guard_mod.is_file():
         "0 sorry/admit/unsafe/@[extern]/@[implemented_by]/evalExpr/import all/addDecl)"
     )
 
+# 6b. Qbe3WpElab & QbePhoasJitBridge* purity guard: zero `.axiomDecl`/axiom bypasses,
+# zero `@[extern]`/`@[implemented_by]`/`@[csimp]`, zero `unsafe`, zero `sorry`/`admit`,
+# zero `import all`.
+qbe3wp_guard_rels = [
+    "LeanQbe/T/Native/Qbe3WpElab.lean",
+    "LeanQbe/T/Native/QbePhoasJitBridge.lean",
+    "LeanQbe/T/Native/QbePhoasJitBridgeElab.lean",
+    "LeanQbe/T/Amd64/Native/QbePhoasJitBridge.lean",
+]
+qbe3wp_guard_checked = 0
+qbe3wp_unsafe_re = _BannedTokenScanner(
+    re.compile(
+        rf"\b(?:{_BANNED_CORE_WORDS_S})\b|(?<!\.)\bunsafe\b|{_NATIVE_CFG_RE_S}",
+        re.MULTILINE,
+    )
+)
+qbe3wp_axiom_re = re.compile(
+    r"\b(?:axiomDecl|axiomInfo|AxiomVal|addDeclWithoutChecking|elabAxiom)\b"
+)
+qbe3wp_ml_tok_re = _BannedTokenScanner(
+    re.compile(rf"{_NATIVE_CFG_RE_S}|\bimport\s+all\b", re.DOTALL | re.MULTILINE)
+)
+for qrel in qbe3wp_guard_rels:
+    qp = repo_root / qrel
+    if not qp.is_file():
+        continue
+    qbe3wp_guard_checked += 1
+    qraw = qp.read_text(encoding="utf-8")
+    for imp_ln, mod, _is_pub, _is_meta, is_all in _safe_parse_imports(qrel, qraw):
+        if is_all:
+            errs.append(f"{qrel}:{imp_ln}: forbidden `import all {mod}`")
+    qcode, qunclosed = strip_comments_and_strings_checked(qraw)
+    if qunclosed is not None:
+        errs.append(f"{qrel}: {qunclosed}")
+    for lineno, ln in enumerate(qcode.splitlines(), 1):
+        if (
+            _has_banned_tok(qrel, ln, qbe3wp_unsafe_re)
+            or axiom_re.search(ln)
+            or imp_by_re.search(ln)
+            or any_extern_re.search(ln)
+            or any_csimp_re.search(ln)
+            or eval_re.search(ln)
+            or any_import_all_re.match(ln)
+            or qbe3wp_axiom_re.search(ln)
+        ):
+            errs.append(f"{qrel}:{lineno}: forbidden token in `{ln.strip()[:80]}`")
+    if any_banned_attr_re.search(qcode) or qbe3wp_ml_tok_re.search(qcode):
+        errs.append(f"{qrel}: forbidden multi-line attr/`decide +native`/`import all`")
+qbe3wp_guard_summary = (
+    f"qbe3wp/phoas-jit guard: OK ({qbe3wp_guard_checked} files: 0 .axiomDecl, 0 @[extern], "
+    "0 @[implemented_by], 0 unsafe, 0 evalExpr/evalConst, 0 `import all`)"
+)
+
 # 7. Compiled Native/Interp runtime stack guard (G3): pure Lean modules executed directly by
 # `LeanQbeAttest` (`NatBytes`, `Portable`, `Interp*`, `InterpCodec*`, etc.) must have 0
 # `@[implemented_by]`, 0 `@[extern]`, 0 `unsafe`, 0 `eval*`, 0 `import all`, and 0 `Lean` meta
@@ -957,6 +1012,8 @@ if exec_elab_summary:
     print(exec_elab_summary)
 if std3_guard_summary:
     print(std3_guard_summary)
+if qbe3wp_guard_summary:
+    print(qbe3wp_guard_summary)
 if native_runtime_summary:
     print(native_runtime_summary)
 if vk_parity_summary:

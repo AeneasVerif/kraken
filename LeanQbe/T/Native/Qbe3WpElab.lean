@@ -684,6 +684,32 @@ public theorem nativeProc_returns_of_detFloatMod_wrapped_out1_zero_canon {P : Na
   exact nativeProc_returns_of_detFloatMod_wrapped_out1_zero hext hfresh houts hscr0 h3 hdom
     (qbe3PackBufs_fit_of_lens bs P.abi.scratch hfit) hle hwp' hrc' hbuf' hrem
 
+/-- Minimal 1-instruction QBE function (`ret 42`) for `detectVerifiedKernelMode` Mode-V probe. -/
+@[expose] public def qbe3ProbeFn : LeanQbe.T.Fn :=
+  ⟨"qbe3_probe", qbe3Sig, [.bits 64], fun _ _ _ => .ret (.imm 42#64, ())⟩
+
+/-- Minimal 1-function QBE module used by `detectVerifiedKernelMode` to probe `evalQbe3Wp`. -/
+@[expose] public def qbe3ProbeMod : LeanQbe.T.Module where
+  fns := [qbe3ProbeFn]
+  externs := []
+  exits := []
+
+/-- `Qbe3WpSingleton` certificate for `qbe3ProbeMod` (`<= std3`, zero axioms). -/
+public theorem qbe3ProbeMod_singleton :
+    Qbe3WpSingleton qbe3ProbeMod "qbe3_probe" ByteArray.empty ByteArray.empty ByteArray.empty := by
+  refine ⟨(42, ByteArray.empty, ByteArray.empty, ByteArray.empty), rfl, rfl, by decide,
+    (fun _ _ _ _ _ _ _ => False), qbe3ProbeFn.body, ?_, List.mem_singleton_self _, ?_⟩
+  · refine ⟨List.Pairwise.cons (fun _ h => nomatch h) .nil, fun pre fn post hsplit => ?_⟩
+    cases pre with
+    | nil =>
+      cases hsplit
+      exact ⟨fun _ _ _ _ _ _ => .ret (.cons (.imm _) .nil), by trivial,
+        fun _ _ _ _ h => False.elim h⟩
+    | cons _ pre' => cases pre' <;> cases hsplit
+  · refine ⟨(42, ByteArray.empty, ByteArray.empty, ByteArray.empty), ?_, rfl⟩
+    simp only [qbe3ReadOut, vals, Arg.val, ByteArray.size_empty, mem_loadBytes_def]
+    rfl
+
 public section
 /-- Attribute registering a `unit.mod.opsDet = true` proof for `O(1)` lookup in `Qbe3WpElab`. -/
 syntax (name := qbeOpsDetAttr) "qbe_ops_det" (ppSpace ident)? : attr
@@ -736,12 +762,53 @@ end
 #assert_std3 nativeProc_returns_of_detFloatMod_wrapped_noOut_canon
 #assert_std3 nativeProc_returns_of_detFloatMod_wrapped_out1_canon
 #assert_std3 nativeProc_returns_of_detFloatMod_wrapped_out1_zero_canon
+#assert_std3 qbe3ProbeMod_singleton
 
 /-! ## 2. `MetaM` Zero-Axiom `evalQbe3Wp` Proof-Term Builder -/
 
 public meta section
 
 open Lean Meta Elab
+
+/-- Explicit attestation kernel mode (`""`/`"auto"`, `"verified"`, or `"upstream"`). -/
+register_option leanqbe.attest.mode : String := {
+  defValue := ""
+  descr := "Attestation kernel mode for LeanQbe.Attest (auto, verified, or upstream)"
+}
+
+private initialize gVerifiedKernelAuto : IO.Ref (Option Bool) ← IO.mkRef none
+
+/-- Detect whether `LeanQbe.Attest` runs in zero-axiom verified-kernel (`evalQbe3Wp` PHOAS JIT)
+mode (`true`) or upstream pinned-observation mode (`false`). Precedence: `leanqbe.attest.mode`
+option > `LEANQBE_KERNEL_MODE` env var > cached 1-shot `Kernel.whnf` probe on `qbe3ProbeMod`
+(when `LK_PHOAS_JIT_SO` is non-empty). Invalid mode values fail closed. -/
+def detectVerifiedKernelMode : MetaM Bool := do
+  let optMode := (leanqbe.attest.mode.get (← getOptions)).trimAscii.toString
+  let raw ← if !optMode.isEmpty then pure optMode
+    else pure (((← IO.getEnv "LEANQBE_KERNEL_MODE").getD "").trimAscii.toString)
+  match raw with
+  | "verified" => return true
+  | "upstream" => return false
+  | "" | "auto" =>
+    if let some cached ← gVerifiedKernelAuto.get then return cached
+    let so := ((← IO.getEnv "LK_PHOAS_JIT_SO").getD "").trimAscii.toString
+    if so.isEmpty then
+      gVerifiedKernelAuto.set (some false)
+      return false
+    let env := (← getEnv).setExporting false
+    unless env.contains ``qbe3ProbeMod && env.contains ``qbe3ProbeMod_singleton do
+      return false
+    let probeE := mkApp6 (mkConst ``evalQbe3Wp)
+      (mkConst ``qbe3ProbeMod) (mkStrLit "qbe3_probe")
+      (mkConst ``ByteArray.empty) (mkConst ``ByteArray.empty) (mkConst ``ByteArray.empty)
+      (mkConst ``qbe3ProbeMod_singleton)
+    let ok := match Kernel.whnf env {} probeE with
+      | .ok r => r.consumeMData.getAppFn.isConstOf ``Prod.mk
+      | .error _ => false
+    gVerifiedKernelAuto.set (some ok)
+    return ok
+  | other =>
+    throwError "attest: invalid mode `{other}` (expected `verified`, `upstream`, or `auto`)"
 
 /-- Entry in the untrusted `@[qbe_ops_det]` discovery registry. -/
 structure QbeOpsDetEntry where
@@ -993,32 +1060,49 @@ private def ensureModConst (modVal : Lean.Expr) : MetaM Lean.Expr := do
       value := modVal, hints := .abbrev, safety := .safe })
     return mkConst nm
 
+private def ensureLocalThm (ty val : Lean.Expr) (pfx : Name) : MetaM Lean.Expr := do
+  let env := (← getEnv).setExporting false
+  let existing? := env.constants.map₂.foldl (init := none) fun acc nm ci =>
+    match acc with
+    | some _ => acc
+    | none => match ci with | .thmInfo v => if v.type == ty then some nm else none | _ => none
+  if let some nm := existing? then return mkConst nm
+  let nm ← mkAuxDeclName pfx
+  addDecl (.thmDecl { name := nm, levelParams := [], type := ty, value := val })
+  return mkConst nm
+
 private def tryResolveOpsDetProof (env : Environment) (unit modE : Lean.Expr) (uc : Name) :
     MetaM (Option Lean.Expr) := do
+  let expTy ← mkEq (mkApp (mkConst ``LeanQbe.T.Module.opsDet) modE) (mkConst ``Bool.true)
   if let some thm := findQbeOpsDet? env uc then
     let c := mkConst thm
-    let expTy ← mkEq (mkApp (mkConst ``LeanQbe.T.Module.opsDet) modE) (mkConst ``Bool.true)
     if (Kernel.check env {} c >>= fun ty => Kernel.isDefEq env {} ty expTy) matches .ok true then
       return some c
   -- Skip expensive `exprOpsDet` walk when the unit is explicitly registered for `detFloatMod`.
   if (findQbeNoStackAlloc? env uc).isSome || (findQbeDetFloatMod? env uc).isSome then
     return none
   if (← kWhnf env (mkApp (mkConst ``LeanQbe.T.Module.exprOpsDet) modE)).isConstOf ``Bool.true then
-    return some (mkApp2 (mkConst ``qbeUnit_opsDet_of_exprOpsDet) unit
-      (← mkEqRefl (mkConst ``Bool.true)))
+    let val := mkApp2 (mkConst ``qbeUnit_opsDet_of_exprOpsDet) unit
+      (← mkEqRefl (mkConst ``Bool.true))
+    let uTy ← mkEq (mkApp (mkConst ``LeanQbe.T.Module.opsDet) (mkApp (mkConst ``QbeUnit.mod) unit))
+      (mkConst ``Bool.true)
+    return some (← ensureLocalThm uTy val `_qbe3_opsDet)
   return none
 
 private def resolveNoStackAllocProof (env : Environment) (unit modE : Lean.Expr) (uc : Name) :
     MetaM Lean.Expr := do
+  let expTy ← mkEq (mkApp (mkConst ``LeanQbe.T.Module.noStackAlloc) modE) (mkConst ``Bool.true)
   if let some thm := findQbeNoStackAlloc? env uc then
     let c := mkConst thm
-    let expTy ← mkEq (mkApp (mkConst ``LeanQbe.T.Module.noStackAlloc) modE) (mkConst ``Bool.true)
     if (Kernel.check env {} c >>= fun ty => Kernel.isDefEq env {} ty expTy) matches .ok true then
       return c
   kBoolTrue env "module uses `stackalloc` (`noStackAlloc` required for `detFloatMod`)"
     (mkApp (mkConst ``moduleExprNoStackAlloc) modE)
-  return mkApp2 (mkConst ``qbeUnit_noStackAlloc_of_exprNoStackAlloc) unit
+  let val := mkApp2 (mkConst ``qbeUnit_noStackAlloc_of_exprNoStackAlloc) unit
     (← mkEqRefl (mkConst ``Bool.true))
+  let uTy ← mkEq (mkApp (mkConst ``LeanQbe.T.Module.noStackAlloc)
+    (mkApp (mkConst ``QbeUnit.mod) unit)) (mkConst ``Bool.true)
+  ensureLocalThm uTy val `_qbe3_noStackAlloc
 
 private def mkFreshWrapName (env : Environment) (modE : Lean.Expr) :
     MetaM (String × Lean.Expr) := do
@@ -1527,6 +1611,28 @@ def runQbe3ProbeBatch (proc unit modE : Lean.Expr) (uc : Name) (fn : String) (ab
     let prep ← if ins.size == prep0.numIns then pure prep0
       else prepareQbe3Batch proc unit modE uc fn abi ins.size
     runQbe3Probe prep ins bsE hdom rs mech
+
+/-- Verified-kernel attested dispatch helper (`0` minted axioms, `<= std3`, fail-closed). -/
+def runQbe3VerifiedExec (env : Environment) (checkIR : Name → MetaM Unit)
+    (proc unit modE : Lean.Expr) (uc : Name) (fn : String) (abi : NativeAbi)
+    (encs : Array (Array ByteArray × Lean.Expr × Lean.Expr × Lean.Expr))
+    (cfg : ExecConfig) (real? : Option Lean.Expr) (pol : ExecPolicy)
+    (natArch? : Option NativeArch) : MetaM (Array (ExecResult × Lean.Expr)) := do
+  let mech ← match natArch? with
+    | some a => pure (.native a)
+    | none =>
+      if real?.isSome || pol == .nativeOnly then throwError "attest: no Realization for `{uc}`"
+      if let some irC := findInterpRealization? env uc cfg.interpRealizations then checkIR irC
+      pure .interp
+  runQbe3Batch proc unit modE uc fn abi encs mech
+
+/-- Verified-kernel unattested probe dispatch helper (`0` minted axioms, dynamic scratch reads). -/
+def runQbe3VerifiedProbe (env : Environment) (checkIR : Name → MetaM Unit)
+    (proc unit modE : Lean.Expr) (uc : Name) (fn : String) (abi : NativeAbi)
+    (encs : Array (Array ByteArray × Lean.Expr × Lean.Expr × Lean.Expr))
+    (rs : ProbeSlices) (cfg : ExecConfig) : MetaM (Array (ExecResult × Lean.Expr)) := do
+  if let some irC := findInterpRealization? env uc cfg.interpRealizations then checkIR irC
+  (·.map (·, mkConst ``True.intro)) <$> runQbe3ProbeBatch proc unit modE uc fn abi encs rs .interp
 
 end
 

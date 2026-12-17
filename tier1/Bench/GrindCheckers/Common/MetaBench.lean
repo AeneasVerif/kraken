@@ -10,6 +10,7 @@ public import LeanQbe.T.Native.Std3Guard
 public meta import Lean
 public meta import LeanQbe.T.Native.NatBytes
 public meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Qbe3WpElab
 
 /-!
 # `Common.MetaBench`: Shared `MetaM` / C++ Kernel Benchmark & Proof-Term Harness
@@ -324,24 +325,38 @@ def benchGrindGoalPrint (sid : String) (sz : Nat) (code : String) : MetaM Unit :
       s!"GRIND|{sid}|{sz}|ok=1|tac_ns={tacNs}|ker_ns={kerNs}|" ++
       s!"dag={gm.dag}|eager={gm.eager}|rfl={gm.rfls}")
 
-/-- Verify `thmName` depends only on `allowedStd3Axioms` (`0` observation axioms, `<= std3`). -/
-def auditAttestedObsAxioms (label : String) (thmName : Name)
-    (_obsMarker : String := "_obs") : MetaM Unit := do
-  let axs ← collectAxioms thmName
-  let isObs (nm : Name) : Bool :=
-    (nm.toString.splitOn "_native_obs").length > 1 ||
-    (nm.toString.splitOn "_interp_obs").length > 1
-  unless (axs.filter isObs).isEmpty do
-    throwError "{label}: expected 0 obs axioms (<= std3), got {axs}"
-  for ax in axs do
-    unless allowedStd3Axioms.contains ax do
-      throwError "{label}: disallowed axiom {ax}"
-
 structure C0ProofMeas where
   encMs : Float
   jitMs : Float
   kerMs : Float
   dag   : Nat
+
+end
+
+public meta section
+
+/-- Verify `thmName` depends only on `allowedStd3Axioms` (`0` obs) in verified-kernel mode, or
+`allowedStd3Axioms` plus exactly one observation axiom containing `obsMarker` in upstream mode. -/
+def auditAttestedObsAxioms (label : String) (thmName : Name)
+    (obsMarker : String := "_obs") : MetaM Unit := do
+  let vk ← LeanQbe.T.Native.detectVerifiedKernelMode
+  let axs ← collectAxioms thmName
+  if vk then
+    let isObs (nm : Name) : Bool :=
+      (nm.toString.splitOn "_native_obs").length > 1 ||
+      (nm.toString.splitOn "_interp_obs").length > 1
+    unless (axs.filter isObs).isEmpty do
+      throwError "{label}: expected 0 obs axioms (<= std3), got {axs}"
+    for ax in axs do
+      unless allowedStd3Axioms.contains ax do
+        throwError "{label}: disallowed axiom {ax}"
+  else
+    let isObs (nm : Name) : Bool := (nm.toString.splitOn obsMarker).length > 1
+    unless (axs.filter isObs).size == 1 do
+      throwError "{label}: expected 1 {obsMarker} axiom, got {axs}"
+    for ax in axs do
+      unless isObs ax || allowedStd3Axioms.contains ax do
+        throwError "{label}: disallowed axiom {ax}"
 
 end
 

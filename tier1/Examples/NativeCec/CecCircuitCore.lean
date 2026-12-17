@@ -371,20 +371,31 @@ def auditCecCircuitDemo (posThms : List Name) (rejThm : Name) : MetaM Unit := do
     if System.Platform.target.startsWith "x86_64" then
       unless mech == .native .x86_64 do
         throwError "expected .native .x86_64, got {repr mech}"
-  unless imgs == 0 do
-    throwError "expected loadedImages=0, got {imgs}"
-  let isObs (n : Name) : Bool :=
-    (n.toString.splitOn "_native_obs").length > 1 ||
-    (n.toString.splitOn "_interp_obs").length > 1
+  let vk ← LeanQbe.Attest.isVerifiedKernelMode
+  let wantImgs : Nat := if vk then 0 else 1
+  unless imgs == wantImgs do
+    throwError "expected loadedImages={wantImgs}, got {imgs}"
+  let isNatObs (n : Name) : Bool :=
+    (n.toString.splitOn "_native_obs").length > 1 &&
+    (n.toString.splitOn "_native_obs_unpinned").length == 1
+  let isIntObs (n : Name) : Bool := (n.toString.splitOn "_interp_obs").length > 1
+  let isObs (n : Name) : Bool := isNatObs n || isIntObs n
   for thm in posThms do
     let some ci := env.find? thm | throwError "missing theorem {thm}"
     if ci.isUnsafe then throwError "{thm}: unexpectedly marked unsafe"
     let axs ← collectAxioms thm
-    unless (axs.filter isObs).isEmpty do
-      throwError "{thm}: expected 0 obs axioms (<= std3), got {axs}"
-    for ax in axs do
-      unless allowedStd3Axioms.contains ax do
-        throwError "{thm}: unexpected axiom {ax}"
+    if vk then
+      unless (axs.filter isObs).isEmpty do
+        throwError "{thm}: expected 0 obs axioms (<= std3), got {axs}"
+      for ax in axs do
+        unless allowedStd3Axioms.contains ax do
+          throwError "{thm}: unexpected axiom {ax}"
+    else
+      unless (axs.filter isNatObs).size == 1 && !axs.any isIntObs do
+        throwError "{thm}: expected single _native_obs axiom, got {axs}"
+      for ax in axs do
+        unless isNatObs ax || allowedStd3Axioms.contains ax do
+          throwError "{thm}: unexpected axiom {ax}"
   for ax in (← collectAxioms rejThm) do
     unless allowedStd3Axioms.contains ax do
       throwError "{rejThm}: unexpected axiom {ax}"

@@ -31,25 +31,44 @@ public theorem ci_neg : ¬ (RE.star (.range 97 98)).lang "abc".toList := by rege
 
 open Lean Meta LeanQbe.T.Native.Std3Guard in
 run_meta do
+  let vk ← LeanQbe.Attest.isVerifiedKernelMode
   let isNat (n : Name) : Bool := (n.toString.splitOn "_native_obs").length > 1
   let isInt (n : Name) : Bool := (n.toString.splitOn "_interp_obs").length > 1
-  let probeRes ← LeanQbe.Attest.probeExec
-    (mkApp (mkConst ``RegexC0.rxProc) (mkNatLit 256))
-    #[ByteArray.empty, ByteArray.empty]
-  let native := probeRes.mechanism matches .native _
-  let imgs ← LeanQbe.Attest.loadedImages
-  let want : Nat := if native then 1 else 0
-  unless imgs == want do throwError "expected loadedImages={want}, got {imgs}"
-  for thm in [``ci_pos, ``ci_neg] do
-    let axs ← collectAxioms thm
-    let obs := axs.filter fun ax => isNat ax || isInt ax
-    unless obs.isEmpty do
-      throwError "{thm}: expected 0 obs axioms (<= std3), got {axs}"
-    for ax in axs do
-      unless allowedStd3Axioms.contains ax do
-        throwError "{thm}: unexpected axiom {ax}"
-  IO.println s!"RegexDemo (mechanism={if native then "native" else "interp"}, \
-    loadedImages={imgs}): membership verified PASS (<= std3)"
+  if vk then
+    let imgsPre ← LeanQbe.Attest.loadedImages
+    unless imgsPre == 0 do throwError "expected loadedImages=0 before probe, got {imgsPre}"
+    let probeRes ← LeanQbe.Attest.probeExec
+      (mkApp (mkConst ``RegexC0.rxProc) (mkNatLit 256))
+      #[ByteArray.empty, ByteArray.empty]
+    let native := probeRes.mechanism matches .native _
+    let imgs ← LeanQbe.Attest.loadedImages
+    let want : Nat := if native then 1 else 0
+    unless imgs == want do throwError "expected loadedImages={want}, got {imgs}"
+    for thm in [``ci_pos, ``ci_neg] do
+      let axs ← collectAxioms thm
+      let obs := axs.filter fun ax => isNat ax || isInt ax
+      unless obs.isEmpty do
+        throwError "{thm}: expected 0 obs axioms (<= std3), got {axs}"
+      for ax in axs do
+        unless allowedStd3Axioms.contains ax do throwError "{thm}: unexpected axiom {ax}"
+    IO.println s!"RegexDemo (mechanism={if native then "native" else "interp"}, \
+      loadedImages={imgsPre}): membership verified PASS (<= std3)"
+  else
+    let native := (← collectAxioms ``ci_pos).any isNat
+    let imgs ← LeanQbe.Attest.loadedImages
+    let want : Nat := if native then 1 else 0
+    unless imgs == want do throwError "expected loadedImages={want}, got {imgs}"
+    for thm in [``ci_pos, ``ci_neg] do
+      let axs ← collectAxioms thm
+      let obs := axs.filter fun ax => isNat ax || isInt ax
+      unless obs.size == 1 && (if native then obs.all isNat else obs.all isInt) do
+        let tag := if native then "_native_obs" else "_interp_obs"
+        throwError "{thm}: expected one {tag}, got {axs}"
+      for ax in axs do
+        unless isNat ax || isInt ax || allowedStd3Axioms.contains ax do
+          throwError "{thm}: unexpected axiom {ax}"
+    IO.println s!"RegexDemo (mechanism={if native then "native" else "interp"}, \
+      loadedImages={imgs}): membership attested PASS"
 
 #print axioms ci_pos
 #print axioms ci_neg

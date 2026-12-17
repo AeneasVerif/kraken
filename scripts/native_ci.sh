@@ -2,7 +2,9 @@
 # End-to-end portability CI gate for in-process verified native execution (`LeanQbeNative` +
 # `LeanQbeAttest` + `tier1/Examples/NativeCollatz{,X64,Arm64}` + `tier1/Examples/NativeLrat{,X64,Arm64}`).
 #
-# Usage: scripts/native_ci.sh [--static-only | --no-pagesize-64k]
+# Usage: scripts/native_ci.sh [--static-only] [--no-pagesize-64k]
+#                             [--kernel=<upstream|verified|both>]
+#                             [--verified-tc <dir>] [--phoas-jit-so <path>]
 #
 # Reproducible steps executed (under `timeout` and bounded cgroup when available):
 #   0. Host & Lean 4 toolchain audit (`uname -m`, `getconf PAGESIZE`, `readelf` GMP vs non-GMP
@@ -50,6 +52,9 @@ cd "$ROOT"
 
 STATIC_ONLY=0
 CHECK_PAGESIZE_64K=1
+KERNEL_MODE="${LEANQBE_CI_KERNEL:-upstream}"
+VERIFIED_TC="${LEANQBE_VERIFIED_TC:-}"
+PHOAS_JIT_SO="${LK_PHOAS_JIT_SO:-}"
 JOBS="${LEAN_NUM_THREADS:-3}"
 
 while [ $# -gt 0 ]; do
@@ -62,6 +67,30 @@ while [ $# -gt 0 ]; do
       CHECK_PAGESIZE_64K=0
       shift
       ;;
+    --kernel=*)
+      KERNEL_MODE="${1#--kernel=}"
+      shift
+      ;;
+    --kernel)
+      KERNEL_MODE="$2"
+      shift 2
+      ;;
+    --verified-tc=*)
+      VERIFIED_TC="${1#--verified-tc=}"
+      shift
+      ;;
+    --verified-tc)
+      VERIFIED_TC="$2"
+      shift 2
+      ;;
+    --phoas-jit-so=*)
+      PHOAS_JIT_SO="${1#--phoas-jit-so=}"
+      shift
+      ;;
+    --phoas-jit-so)
+      PHOAS_JIT_SO="$2"
+      shift 2
+      ;;
     -h|--help)
       sed -n '2,32p' "${BASH_SOURCE[0]}"
       exit 0
@@ -73,8 +102,24 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+case "$KERNEL_MODE" in
+  upstream|verified|both) ;;
+  *) echo "native_ci.sh: invalid --kernel '$KERNEL_MODE' (upstream|verified|both)" >&2; exit 2 ;;
+esac
+
 if [ "$STATIC_ONLY" -eq 1 ]; then
   exec timeout 60 bash "$ROOT/native/check.sh" --static-only
+fi
+
+if [ "$KERNEL_MODE" = "both" ]; then
+  EXTRA_ARGS=()
+  [ "$CHECK_PAGESIZE_64K" -eq 0 ] && EXTRA_ARGS+=(--no-pagesize-64k)
+  [ -n "$VERIFIED_TC" ] && EXTRA_ARGS+=(--verified-tc "$VERIFIED_TC")
+  [ -n "$PHOAS_JIT_SO" ] && EXTRA_ARGS+=(--phoas-jit-so "$PHOAS_JIT_SO")
+  echo "== native_ci: --kernel=both [pass 1/2: upstream] =="
+  bash "${BASH_SOURCE[0]}" --kernel=upstream "${EXTRA_ARGS[@]}"
+  echo "== native_ci: --kernel=both [pass 2/2: verified] =="
+  exec bash "${BASH_SOURCE[0]}" --kernel=verified "${EXTRA_ARGS[@]}"
 fi
 
 # shellcheck source=scripts/common.sh
@@ -84,38 +129,93 @@ leanqbe_export_lake_cache "$ROOT"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-native-ci.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
+if [ "$KERNEL_MODE" = "verified" ]; then
+  if [ -z "$VERIFIED_TC" ] || [ ! -x "$VERIFIED_TC/bin/lean" ]; then
+    echo "native_ci.sh: --kernel=verified requires --verified-tc <dir> (or LEANQBE_VERIFIED_TC)" >&2
+    exit 2
+  fi
+  if [ -z "$PHOAS_JIT_SO" ] || [ ! -f "$PHOAS_JIT_SO" ]; then
+    echo "native_ci.sh: --kernel=verified requires --phoas-jit-so <path> (or LK_PHOAS_JIT_SO)" >&2
+    exit 2
+  fi
+  export PATH="$VERIFIED_TC/bin:$PATH"
+  export LEAN="$VERIFIED_TC/bin/lean"
+  export LEAN_SYSROOT="$VERIFIED_TC"
+  export LK_PHOAS_JIT_SO="$PHOAS_JIT_SO"
+  export LEANQBE_KERNEL_MODE="verified"
+  export LAKE_CACHE_DIR="${LEANQBE_VERIFIED_LAKE_CACHE:-$TMP/verified_lake_cache}"
+  mkdir -p "$LAKE_CACHE_DIR"
+else
+  export LEANQBE_KERNEL_MODE="upstream"
+  unset LK_PHOAS_JIT_SO || true
+fi
+
 check_demo_log() {
   local label="$1" log="$2" expect_mode="$3" imgs_key="$4"
-  local std3_re='depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]$'
-  if grep -qE "_native_obs|_interp_obs|sorryAx" "$log"; then
-    echo "FAIL [$label]: unexpected non-std3 axiom in log" >&2; cat "$log" >&2; exit 1
-  fi
-  grep -qE "$std3_re" "$log" || {
-    echo "FAIL [$label]: missing std3 axiom list" >&2; cat "$log" >&2; exit 1; }
-  if grep -E "depends on axioms: " "$log" | grep -qvE "$std3_re"; then
-    echo "FAIL [$label]: non-std3 axiom in #print axioms output" >&2; cat "$log" >&2; exit 1
-  fi
-  if [ "$expect_mode" = "native" ]; then
-    grep -q "${imgs_key}=1" "$log" || {
-      echo "FAIL [$label]: expected ${imgs_key}=1" >&2; cat "$log" >&2; exit 1; }
-  else
+  if [ "$KERNEL_MODE" = "verified" ]; then
+    local std3_re='depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]$'
+    if grep -qE "_native_obs|_interp_obs|sorryAx" "$log"; then
+      echo "FAIL [$label]: unexpected non-std3 axiom in verified mode" >&2; cat "$log" >&2; exit 1
+    fi
+    grep -qE "$std3_re" "$log" || {
+      echo "FAIL [$label]: missing std3 axiom list" >&2; cat "$log" >&2; exit 1; }
+    if grep -E "depends on axioms: " "$log" | grep -qvE "$std3_re"; then
+      echo "FAIL [$label]: non-std3 axiom in #print axioms output" >&2; cat "$log" >&2; exit 1
+    fi
     grep -q "${imgs_key}=0" "$log" || {
-      echo "FAIL [$label]: expected ${imgs_key}=0" >&2; cat "$log" >&2; exit 1; }
+      echo "FAIL [$label]: expected ${imgs_key}=0 in verified mode" >&2; cat "$log" >&2; exit 1; }
+  else
+    if [ "$expect_mode" = "native" ]; then
+      grep -q "_native_obs" "$log" || {
+        echo "FAIL [$label]: missing _native_obs" >&2; cat "$log" >&2; exit 1; }
+      if grep -q "_interp_obs" "$log"; then
+        echo "FAIL [$label]: unexpected _interp_obs in native mode" >&2; cat "$log" >&2; exit 1
+      fi
+      grep -q "${imgs_key}=1" "$log" || {
+        echo "FAIL [$label]: expected ${imgs_key}=1" >&2; cat "$log" >&2; exit 1; }
+    else
+      grep -q "_interp_obs" "$log" || {
+        echo "FAIL [$label]: missing _interp_obs" >&2; cat "$log" >&2; exit 1; }
+      if grep -q "_native_obs" "$log"; then
+        echo "FAIL [$label]: unexpected _native_obs in interp mode" >&2; cat "$log" >&2; exit 1
+      fi
+      grep -q "${imgs_key}=0" "$log" || {
+        echo "FAIL [$label]: expected ${imgs_key}=0" >&2; cat "$log" >&2; exit 1; }
+    fi
   fi
 }
 
 check_onefile_log() {
-  local label="$1" log="$2" _expect_mode="$3"
-  local std3_re='depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]$'
-  if grep -qE "_native_obs|_interp_obs|sorryAx" "$log"; then
-    echo "FAIL [$label]: unexpected non-std3 axiom in log" >&2; cat "$log" >&2; exit 1
-  fi
-  for thm in collatz_27 collatz_837799; do
-    grep -qE "${thm}' (${std3_re%\$}|does not depend on any axioms)" "$log" || {
-      echo "FAIL [$label]: missing std3 axiom output for ${thm}" >&2; cat "$log" >&2; exit 1; }
-  done
-  if grep -E "depends on axioms: " "$log" | grep -qvE "$std3_re"; then
-    echo "FAIL [$label]: non-std3 axiom in #print axioms output" >&2; cat "$log" >&2; exit 1
+  local label="$1" log="$2" expect_mode="$3"
+  if [ "$KERNEL_MODE" = "verified" ]; then
+    local std3_re='depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]$'
+    if grep -qE "_native_obs|_interp_obs|sorryAx" "$log"; then
+      echo "FAIL [$label]: unexpected non-std3 axiom in verified mode" >&2; cat "$log" >&2; exit 1
+    fi
+    for thm in collatz_27 collatz_837799; do
+      grep -qE "${thm}' (${std3_re%\$}|does not depend on any axioms)" "$log" || {
+        echo "FAIL [$label]: missing std3 axiom output for ${thm}" >&2; cat "$log" >&2; exit 1; }
+    done
+    if grep -E "depends on axioms: " "$log" | grep -qvE "$std3_re"; then
+      echo "FAIL [$label]: non-std3 axiom in #print axioms output" >&2; cat "$log" >&2; exit 1
+    fi
+  else
+    if [ "$expect_mode" = "native" ]; then
+      grep -q "collatz_27\._native_obs" "$log" && grep -q "collatz_837799\._native_obs" "$log" || {
+        echo "FAIL [$label]: missing _native_obs" >&2; cat "$log" >&2; exit 1; }
+      if grep -q "_interp_obs" "$log"; then
+        echo "FAIL [$label]: unexpected _interp_obs in native mode" >&2; cat "$log" >&2; exit 1
+      fi
+    else
+      grep -q "collatz_27\._interp_obs" "$log" && grep -q "collatz_837799\._interp_obs" "$log" || {
+        echo "FAIL [$label]: missing _interp_obs" >&2; cat "$log" >&2; exit 1; }
+      if grep -q "_native_obs" "$log"; then
+        echo "FAIL [$label]: unexpected _native_obs in interp mode" >&2; cat "$log" >&2; exit 1
+      fi
+    fi
+    if grep -q "sorryAx" "$log"; then
+      echo "FAIL [$label]: unexpected sorryAx" >&2; cat "$log" >&2; exit 1
+    fi
   fi
 }
 
@@ -124,9 +224,19 @@ if leanqbe_scope_available; then
   HAS_SYSTEMD_USER=1
 fi
 RUN_SCOPE=()
-build_cgroup_cmd RUN_SCOPE 18G "" leanqbe-builds.slice -- \
-  env "LAKE_CACHE_DIR=$LAKE_CACHE_DIR" LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true \
+SCOPE_ENV=(
+  env
+  "LAKE_CACHE_DIR=$LAKE_CACHE_DIR"
+  LAKE_ARTIFACT_CACHE=true
+  LAKE_RESTORE_ARTIFACTS=true
   "LEAN_NUM_THREADS=$JOBS"
+  "LEANQBE_KERNEL_MODE=$LEANQBE_KERNEL_MODE"
+)
+if [ "$KERNEL_MODE" = "verified" ]; then
+  SCOPE_ENV+=("PATH=$PATH" "LEAN=$LEAN" "LEAN_SYSROOT=$LEAN_SYSROOT"
+    "LK_PHOAS_JIT_SO=$LK_PHOAS_JIT_SO")
+fi
+build_cgroup_cmd RUN_SCOPE 18G "" leanqbe-builds.slice -- "${SCOPE_ENV[@]}"
 
 echo "== native_ci: 0. host & Lean 4 toolchain audit =="
 ARCH="$(uname -m)"
@@ -294,7 +404,7 @@ for entry in "${DEMOS[@]}"; do
 done
 
 echo "== native_ci: 4. 4 demos live W^X-denied fallback (MemoryDenyWriteExecute=yes) =="
-if [ "$HAS_SYSTEMD_USER" -eq 1 ]; then
+if [ "$HAS_SYSTEMD_USER" -eq 1 ] && [ "$KERNEL_MODE" = "upstream" ]; then
   for entry in "${DEMOS[@]}"; do
     IFS=":" read -r label workdir file _none_file imgs_key <<<"$entry"
     log="$TMP/${label}_wx.log"
@@ -304,6 +414,7 @@ if [ "$HAS_SYSTEMD_USER" -eq 1 ]; then
       -p MemoryDenyWriteExecute=yes \
       -p "WorkingDirectory=$workdir" \
       env -u LEANQBE_NATIVE_HOST \
+      "LEANQBE_KERNEL_MODE=$LEANQBE_KERNEL_MODE" \
       "LAKE_CACHE_DIR=$LAKE_CACHE_DIR" \
       LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true \
       "LEAN_NUM_THREADS=$JOBS" \
@@ -312,7 +423,7 @@ if [ "$HAS_SYSTEMD_USER" -eq 1 ]; then
     check_demo_log "$label (W^X fallback)" "$log" "interp" "$imgs_key"
   done
 else
-  echo "native_ci: systemd-run --user unavailable; skipping live MDWE demo fallback"
+  echo "native_ci: skipping live MDWE fallback (systemd_user=$HAS_SYSTEMD_USER, kernel=$KERNEL_MODE)"
 fi
 
 echo "== native_ci: 5. zero-axiom .kernelOnly check (Collatz(27) <= std3) =="
@@ -549,7 +660,7 @@ log="$TMP/collatz_onefile_interp.log"
 cat "$log"
 check_onefile_log "collatz_onefile (interp)" "$log" "interp"
 
-if [ "$HAS_SYSTEMD_USER" -eq 1 ]; then
+if [ "$HAS_SYSTEMD_USER" -eq 1 ] && [ "$KERNEL_MODE" = "upstream" ]; then
   log="$TMP/collatz_onefile_wx.log"
   timeout 300 systemd-run --user --wait --pipe --quiet \
     --slice=leanqbe-builds.slice \
@@ -557,6 +668,7 @@ if [ "$HAS_SYSTEMD_USER" -eq 1 ]; then
     -p MemoryDenyWriteExecute=yes \
     -p "WorkingDirectory=$ONEFILE_DIR" \
     env -u LEANQBE_NATIVE_HOST \
+    "LEANQBE_KERNEL_MODE=$LEANQBE_KERNEL_MODE" \
     "LAKE_CACHE_DIR=$LAKE_CACHE_DIR" \
     LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true \
     "LEAN_NUM_THREADS=$JOBS" \

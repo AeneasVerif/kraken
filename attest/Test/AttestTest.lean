@@ -42,11 +42,13 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.Attest
 open Lean Meta Elab in
 -- Return values, kernel-checked proofs, and ONE mapping for two entry points.
 run_meta do
+  let vk ← isVerifiedKernelMode
   let good := host ``goodX64 ``goodArm64
   let n0 ← loadedImages
-  -- Entry point 1 (`toy_id`): 0 attest-side `Code.load` (executed via in-kernel `evalQbe3Wp`).
+  -- Entry point 1 (`toy_id`): 0 loads in verified mode, 1 load in upstream mode.
   let ty ← expectRc "len" 3 (mkConst ``toyLenProc) good #[bytes [1, 2, 3]]
-  unless (← loadedImages) == n0 do throwError "len: expected 0 attest-side loads"
+  let want1 := if vk then n0 else n0 + 1
+  unless (← loadedImages) == want1 do throwError "len: expected {want1} loads"
   -- The proved statement is about exactly the bytes that were passed.
   let want ← Term.TermElabM.run' <| Term.elabTerm
     (← `(toyLenProc.post (sizedInputs #[⟨3, 0x01030201⟩]) { rc := 3#64, outs := sizedOutputs #[] }))
@@ -76,9 +78,10 @@ run_meta do
   let good2 := host ``good2X64 ``good2Arm64
   discard <| expectRc "seven (image 2)" 7 (mkConst ``toySevenProc) good2 #[]
   discard <| expectRc "len (image 2)" 1 (mkConst ``toyLenProc) good2 #[bytes [9]]
-  unless (← loadedImages) == n0 do throwError "expected 0 attest-side loads in total"
-  logInfo "attest positive tests: PASS (11 zero-axiom calls, live output-buffer readback \
-    verified, 0 attest-side loads)"
+  let want2 := if vk then n0 else n0 + 2
+  unless (← loadedImages) == want2 do throwError "expected {want2} loads in total"
+  logInfo m!"attest positive tests: PASS (vk={vk}, 11 calls, live output-buffer readback \
+    verified, loadedImages={← loadedImages})"
 
 /-! ## 6. Minting from a Tactic, with and without Asynchronous Elaboration -/
 
@@ -128,36 +131,49 @@ example : True := by
       toy_attest toySevenProc
   trivial
 
-/--
-info: '_private.AttestTest.0.AttestTest.two_entries_async' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
 #print axioms two_entries_async
-
-/--
-info: '_private.AttestTest.0.AttestTest.seven_sync' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
 #print axioms seven_sync
 
 open Lean Meta Elab in
--- Every theorem depends on `std3` only (`0` minted observation axioms!).
+-- Verified mode: strictly `std3` (`0` minted axioms).
+-- Upstream mode: `std3` + `_native_obs_unpinned` only (`15` distinct axioms, `0` `_native_obs`).
 run_meta do
-  let isObs (n : Name) : Bool := (n.toString.splitOn "_native_obs").length > 1 ||
+  let vk ← isVerifiedKernelMode
+  let isUnpinned (n : Name) : Bool := (n.toString.splitOn "_native_obs_unpinned").length > 1
+  let isAnyObs (n : Name) : Bool := (n.toString.splitOn "_native_obs").length > 1 ||
     (n.toString.splitOn "_interp_obs").length > 1
   for thm in [``two_entries_async, ``seven_sync, ``write_scratch_roundtrip, ``write_scratch_bytes,
       ``len_is_three] do
     let axs ← collectAxioms thm
-    for ax in axs do
-      unless Std3Guard.allowedStd3Axioms.contains ax do
-        throwError "{thm}: unexpected axiom outside std3: {ax}"
-  let minted := (← getEnv).constants.fold (init := (0 : Nat)) fun k n ci =>
-    if ci.isAxiom && isObs n then k + 1 else k
-  unless minted == 0 do throwError "expected 0 minted observation axioms, found {minted}"
-  logInfo "attest tactic tests: PASS (Elab.async true and false, live output-buffer round-trip, \
-    strictly <= std3, 0 minted observation axioms)"
+    if vk then
+      for ax in axs do
+        unless Std3Guard.allowedStd3Axioms.contains ax do
+          throwError "{thm}: unexpected axiom outside std3: {ax}"
+    else
+      unless axs.any isUnpinned do throwError "{thm}: no observation axiom"
+      for ax in axs do
+        if isUnpinned ax then
+          let some ci := (← getEnv).find? ax | throwError "{ax}: missing axiom"
+          unless ci.isAxiom && ci.type.getAppFn.isConstOf ``LeanQbe.T.Native.CodeImage.Returns do
+            throwError "{ax}: expected narrowed CodeImage.Returns axiom, got {ci.type}"
+        else unless Std3Guard.allowedStd3Axioms.contains ax do
+          throwError "{thm}: unexpected axiom {ax}"
+  if vk then
+    let minted := (← getEnv).constants.fold (init := (0 : Nat)) fun k n ci =>
+      if ci.isAxiom && isAnyObs n then k + 1 else k
+    unless minted == 0 do throwError "expected 0 minted observation axioms, found {minted}"
+    logInfo "attest tactic tests: PASS (Elab.async true and false, live output-buffer round-trip, \
+      strictly <= std3, 0 minted observation axioms)"
+  else
+    let minted := (← getEnv).constants.fold (init := (0 : Nat)) fun k n ci =>
+      if ci.isAxiom && isUnpinned n then k + 1 else k
+    unless minted == 15 do throwError "expected 15 minted observation axioms, found {minted}"
+    let production := (← getEnv).constants.fold (init := (0 : Nat)) fun k n _ =>
+      if (n.toString.splitOn "_native_obs").length > 1 && !isUnpinned n then k + 1 else k
+    unless production == 0 do throwError "runAttestedWith minted under the production prefix"
+    logInfo "attest tactic tests: PASS (minting under Elab.async true and false, live \
+      output-buffer round-trip, axioms are std3 + _native_obs_unpinned only, 15 distinct axioms, \
+      0 under _native_obs)"
 
 /-! ## 7. Negative Tests: Zero Loads, Zero Executions -/
 

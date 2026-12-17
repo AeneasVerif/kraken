@@ -164,15 +164,33 @@ def kCheckPrf (tag : String) (h : Expr) : MetaM Unit := do
 def axiomCount (env : Environment) : Nat :=
   env.constants.fold (init := 0) fun k _ ci => if ci.isAxiom then k + 1 else k
 
-def checkInterpAxioms (thm : Name) : CoreM Unit := do
+def checkInterpAxioms (vk : Bool) (thm : Name) : CoreM Unit := do
   let axs ← collectAxioms thm
-  for ax in axs do
-    unless Std3Guard.allowedStd3Axioms.contains ax do
-      throwError "{thm}: disallowed axiom outside std3: {ax} (all: {axs})"
+  if vk then
+    for ax in axs do
+      unless Std3Guard.allowedStd3Axioms.contains ax do
+        throwError "{thm}: disallowed axiom outside std3: {ax} (all: {axs})"
+  else
+    let isInterp (n : Name) : Bool := (n.toString.splitOn "_interp_obs").length > 1
+    let isNative (n : Name) : Bool := (n.toString.splitOn "_native_obs").length > 1
+    unless axs.any isInterp do throwError "{thm}: expected an `_interp_obs` axiom, got {axs}"
+    if axs.any isNative then throwError "{thm}: unexpected `_native_obs` axiom in {axs}"
+    for ax in axs do
+      if isInterp ax then
+        let some ci := (← getEnv).find? ax | throwError "{ax}: missing axiom"
+        let (``Eq, #[_, lhs, _]) := ci.type.getAppFnArgs
+          | throwError "{ax}: expected Eq interp observation axiom, got {ci.type}"
+        unless ci.isAxiom && lhs.getAppFn.isConstOf ``interpFlatNatResult do
+          throwError "{ax}: expected interpFlatNatResult LHS, got {lhs}"
+      else unless Std3Guard.allowedStd3Axioms.contains ax do
+        throwError "{thm}: disallowed axiom {ax}"
 
 run_meta do
+  let vk ← isVerifiedKernelMode
   unless (← loadedImages) == 0 do throwError "expected 0 loadedImages before `.interpOnly` tests"
   let axStart := axiomCount (← getEnv)
+  let f0 ← loadedFlatModules
+  unless vk || f0 == 1 do throwError "expected 1 cached Collatz FlatModule from tactics, got {f0}"
 
   -- Collatz(837799) via `.interpOnly` (`0` axioms via `evalQbe3Wp`)
   let (rCol, hCol) ← runExec (mkConst ``collatz837799Proc) #[] { policy := some .interpOnly }
@@ -228,13 +246,19 @@ run_meta do
     throwError "Curve25519 subMod25519 arithmetic mismatch"
   kCheckPrf "CurveSub" hSub
 
-  unless axiomCount (← getEnv) == axStart do
-    throwError "CRITICAL: runExec minted an axiom in positive suite"
+  if vk then
+    unless axiomCount (← getEnv) == axStart do
+      throwError "CRITICAL: runExec minted an axiom in verified-kernel positive suite"
+  else
+    unless axiomCount (← getEnv) == axStart + 7 do
+      throwError "expected 7 minted `_interp_obs` axioms in upstream positive suite"
+    unless (← loadedFlatModules) == f0 + 2 do
+      throwError "expected 2 additional cached FlatModules (Lrat + Curve25519)"
   unless (← loadedImages) == 0 do throwError "CRITICAL: native Code.load called in interp suite"
 
   -- Axiom audits on proven theorems above
-  checkInterpAxioms ``collatz837799_option_interp
-  checkInterpAxioms ``collatz837799_auto_fallback
+  checkInterpAxioms vk ``collatz837799_option_interp
+  checkInterpAxioms vk ``collatz837799_auto_fallback
   logInfo "attest-interp positive encodeModuleToNat + kernelOnly tests: PASS \
     (Collatz, 3 LratBytes, 3 Curve25519Limbs, 0 Code.load)"
 end
@@ -255,6 +279,7 @@ meta section
 open Lean Meta Elab
 
 run_meta do
+  let vk ← isVerifiedKernelMode
   let axBefore := axiomCount (← getEnv)
   let imgs0 ← loadedImages
   -- Registry lookup finds `lratInterpReal` automatically
@@ -272,12 +297,18 @@ run_meta do
   unless rColIR.mechanism == .interp && rColIR.rc == 1 do
     throwError "cfg.interpRealizations collatzInterpReal unexpected result"
   kCheckPrf "ColIR" hColIR
-  -- Both calls minted 0 axioms (`<= std3`)
-  unless axiomCount (← getEnv) == axBefore do
-    throwError "expected 0 minted axioms from `@[interp_realization]` calls"
-  for prf in [hFast, hColIR] do
-    if prf.getUsedConstants.any fun n => (n.toString.splitOn "_interp_obs").length > 1 then
-      throwError "unexpected `_interp_obs` constant in zero-axiom proof"
+  if vk then
+    unless axiomCount (← getEnv) == axBefore do
+      throwError "expected 0 minted axioms from `@[interp_realization]` calls"
+    for prf in [hFast, hColIR] do
+      if prf.getUsedConstants.any fun n => (n.toString.splitOn "_interp_obs").length > 1 then
+        throwError "unexpected `_interp_obs` constant in zero-axiom proof"
+  else
+    unless axiomCount (← getEnv) == axBefore + 2 do
+      throwError "expected 2 minted `_interp_obs` axioms in upstream mode"
+    for prf in [hFast, hColIR] do
+      unless prf.getUsedConstants.any fun n => (n.toString.splitOn "_interp_obs").length > 1 do
+        throwError "expected `_interp_obs` constant in upstream proof"
 
   -- `probeExec` (`0` axioms minted!) with dynamic scratch slices under `.interpOnly`, `.auto`,
   -- and `.kernelOnly`

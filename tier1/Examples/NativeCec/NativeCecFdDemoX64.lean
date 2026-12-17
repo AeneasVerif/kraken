@@ -60,7 +60,7 @@ end
 /-- info: 'Examples.NativeCec.NativeCecFdDemoX64.ne_equiv_rejected' does not depend on any axioms -/
 #guard_msgs (whitespace := lax) in #print axioms ne_equiv_rejected
 
-/-- info: NativeCecFdDemo OK: native=true, loadedImages=0, std3=true -/
+/-- info: NativeCecFdDemo OK: native=true, axioms_ok=true -/
 #guard_msgs in
 run_meta do
   auditCecFdDemo

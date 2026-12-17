@@ -678,9 +678,12 @@ end
 
 open LeanQbe.T.Native.Std3Guard in
 run_meta do
-  let isObs (n : Name) : Bool :=
-    (n.toString.splitOn "_native_obs").length > 1 ||
-    (n.toString.splitOn "_interp_obs").length > 1
+  let vk ← LeanQbe.Attest.isVerifiedKernelMode
+  let isNatObs (n : Name) : Bool :=
+    (n.toString.splitOn "_native_obs").length > 1 &&
+    (n.toString.splitOn "_native_obs_unpinned").length == 1
+  let isIntObs (n : Name) : Bool := (n.toString.splitOn "_interp_obs").length > 1
+  let isObs (n : Name) : Bool := isNatObs n || isIntObs n
 
   let workLen := bwenL0VsolvWorkBytes 16 10
   let outLen := Cases.bwenOutHdrBytes + 8 * 10
@@ -706,11 +709,18 @@ run_meta do
   let posThms := [``l0_bnb_demo_global_opt, ``l0_bnb_nonneg_global_opt]
   for thm in posThms do
     let axs ← collectAxioms thm
-    unless (axs.filter isObs).isEmpty do
-      throwError "{thm}: expected 0 obs axioms (<= std3), got {axs}"
-    for ax in axs do
-      unless allowedStd3Axioms.contains ax do
-        throwError "{thm}: unexpected axiom {ax}"
+    if vk then
+      unless (axs.filter isObs).isEmpty do
+        throwError "{thm}: expected 0 obs axioms (<= std3), got {axs}"
+      for ax in axs do
+        unless allowedStd3Axioms.contains ax do throwError "{thm}: unexpected axiom {ax}"
+    else
+      let natObs := axs.filter isNatObs
+      unless natObs.size == 1 && !axs.any isIntObs do
+        throwError "{thm}: expected exactly 1 _native_obs axiom, got {axs}"
+      for ax in axs do
+        unless isNatObs ax || allowedStd3Axioms.contains ax do
+          throwError "{thm}: unexpected axiom {ax}"
   let rejThms := [``l0_bnb_hostile_bad_cfg_rejected, ``l0_bnb_hostile_corrupt_magic_rejected,
     ``l0_bnb_empty_cfg_impossible, ``l0_bnb_empty_out_impossible,
     ``l0_bnb_hostile_neg_lam0_impossible, ``l0_bnb_hostile_nan_tol_impossible]
@@ -1495,9 +1505,12 @@ end
 
 open LeanQbe.T.Native.Std3Guard in
 run_meta do
-  let isObs (n : Name) : Bool :=
-    (n.toString.splitOn "_native_obs").length > 1 ||
-    (n.toString.splitOn "_interp_obs").length > 1
+  let vk ← LeanQbe.Attest.isVerifiedKernelMode
+  let isNatObs (n : Name) : Bool :=
+    (n.toString.splitOn "_native_obs").length > 1 &&
+    (n.toString.splitOn "_native_obs_unpinned").length == 1
+  let isIntObs (n : Name) : Bool := (n.toString.splitOn "_interp_obs").length > 1
+  let isObs (n : Name) : Bool := isNatObs n || isIntObs n
 
   -- Probe 1: Top-5 Rashomon with poisoned warm-pool via `bwen_l0_card_solve_bytes`
   let workTop5 := bwenL0CardWorkBytesHost 20 10 5
@@ -1544,11 +1557,18 @@ run_meta do
     ``l0_card_beers_law_path_q1_4, ``l0_card_beers_law_top5_rashomon]
   for thm in posThms do
     let axs ← collectAxioms thm
-    unless (axs.filter isObs).isEmpty do
-      throwError "{thm}: expected 0 obs axioms (<= std3), got {axs}"
-    for ax in axs do
-      unless allowedStd3Axioms.contains ax do
-        throwError "{thm}: unexpected axiom {ax}"
+    if vk then
+      unless (axs.filter isObs).isEmpty do
+        throwError "{thm}: expected 0 obs axioms (<= std3), got {axs}"
+      for ax in axs do
+        unless allowedStd3Axioms.contains ax do throwError "{thm}: unexpected axiom {ax}"
+    else
+      let natObs := axs.filter isNatObs
+      unless natObs.size == 1 && !axs.any isIntObs do
+        throwError "{thm}: expected exactly 1 _native_obs axiom, got {axs}"
+      for ax in axs do
+        unless isNatObs ax || allowedStd3Axioms.contains ax do
+          throwError "{thm}: unexpected axiom {ax}"
   let rejThms := [``l0_card_hostile_k_gt_p_rejected, ``l0_card_hostile_m0_rejected,
     ``l0_card_hostile_neg_lam0_rejected, ``l0_card_hostile_corrupt_magic_rejected,
     ``l0_card_empty_cfg_impossible, ``l0_card_empty_out_impossible,
@@ -2124,20 +2144,30 @@ end
 
 open LeanQbe.T.Native.Std3Guard in
 run_meta do
-  let isObs (n : Name) : Bool :=
-    (n.toString.splitOn "_native_obs").length > 1 ||
-    (n.toString.splitOn "_interp_obs").length > 1
+  let vk ← LeanQbe.Attest.isVerifiedKernelMode
+  let isNatObs (n : Name) : Bool :=
+    (n.toString.splitOn "_native_obs").length > 1 &&
+    (n.toString.splitOn "_native_obs_unpinned").length == 1
+  let isIntObs (n : Name) : Bool := (n.toString.splitOn "_interp_obs").length > 1
+  let isObs (n : Name) : Bool := isNatObs n || isIntObs n
 
-  -- Verify strictly <= std3 (0 obs axioms & zero concurrency axioms)
-  for posNm in [``bwen_lasso_multishard_2way_certified,
-      ``l0_card_l0c1_checker_beers_law_attested,
-      ``l0_card_par_l0c1_beers_law_attested] do
+  -- Verify exact obs counts (0 <= std3 in verified mode, 3/1/3 _native_obs in upstream mode)
+  for (posNm, wantNat) in [(``bwen_lasso_multishard_2way_certified, 3),
+      (``l0_card_l0c1_checker_beers_law_attested, 1),
+      (``l0_card_par_l0c1_beers_law_attested, 3)] do
     let axs ← collectAxioms posNm
-    unless (axs.filter isObs).isEmpty do
-      throwError "{posNm}: expected 0 obs axioms (<= std3), got {axs}"
-    for ax in axs do
-      unless allowedStd3Axioms.contains ax do
-        throwError "{posNm}: unexpected axiom {ax}"
+    if vk then
+      unless (axs.filter isObs).isEmpty do
+        throwError "{posNm}: expected 0 obs axioms (<= std3), got {axs}"
+      for ax in axs do
+        unless allowedStd3Axioms.contains ax do throwError "{posNm}: unexpected axiom {ax}"
+    else
+      let natObs := axs.filter isNatObs
+      unless natObs.size == wantNat && !axs.any isIntObs do
+        throwError "{posNm}: expected {wantNat} _native_obs, got {axs}"
+      for ax in axs do
+        unless isNatObs ax || allowedStd3Axioms.contains ax do
+          throwError "{posNm}: unexpected axiom {ax}"
 
   for negNm in [``l0_card_l0c1_empty_prob_impossible, ``l0_card_l0c1_empty_out_impossible] do
     let axsNeg ← collectAxioms negNm
@@ -2174,14 +2204,15 @@ run_meta do
     unless rChk.mechanism == .native .x86_64 do
       throwError "expected .native .x86_64 for bwenL0CardCheckerImg, got {repr rChk.mechanism}"
     let imgs ← LeanQbe.Attest.loadedImages
-    unless imgs == 5 do
-      throwError "expected 5 shared W^X probeExec images (+L0CardChecker), got {imgs}"
+    let wantImgs : Nat := if vk then 5 else 6
+    unless imgs == wantImgs do
+      throwError "expected {wantImgs} shared W^X images (+L0CardChecker), got {imgs}"
 
-  IO.println ("NativeNumOptX64/Wave3 (multishard_2way_obs=0 [<=std3]" ++
+  let imgsFinal ← LeanQbe.Attest.loadedImages
+  IO.println (s!"NativeNumOptX64/Wave3 (vk={vk}" ++
     s!", l0c1_cert_bytes={certBA.size}, l0c1_K={kWord}, l0c1_tol={tolF64}" ++
     s!", l0c1_leaves={leaves}, l0c1_pool={plen}/{poolM}" ++
-    ", par_l0c1_obs=0 [<=std3, 0 conc axioms]" ++
-    s!", l0c1_pHi={pHi}, l0c1_gapHi={gapHi}, shared_mmap_images=5) -> PASS")
+    s!", l0c1_pHi={pHi}, l0c1_gapHi={gapHi}, shared_mmap_images={imgsFinal}) -> PASS")
 
 #print axioms bwen_lasso_multishard_2way_certified
 #print axioms l0_card_l0c1_checker_beers_law_attested
