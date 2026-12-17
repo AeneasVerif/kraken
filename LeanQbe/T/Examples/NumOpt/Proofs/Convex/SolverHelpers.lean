@@ -47,11 +47,10 @@ open Float.Model
 
 /-! ## 1. Sizing Arithmetic & Exact Work-Slab Framing (`VsolvStateMem` ↔ `bytes`) -/
 
-@[expose] public section
-
 /-- Pointer-offset layout predicate (the 11 pointer fields of `VsolvInitLayout`, invariant across
 `bwen_vsolv_solve_core` even as `st.iters` and `st.cert` change). -/
-def VsolvPtrsAt (workPtr : BitVec 64) (n p ng : Nat) (st : BwenVsolvStateStruct) : Prop :=
+@[expose] public def VsolvPtrsAt (workPtr : BitVec 64) (n p ng : Nat) (st : BwenVsolvStateStruct) :
+    Prop :=
   let effNg := if ng == 0 then 1 else ng
   let oBeta := bwenOutHdrBytes
   let oTheta := oBeta + p * 8
@@ -80,7 +79,8 @@ def VsolvPtrsAt (workPtr : BitVec 64) (n p ng : Nat) (st : BwenVsolvStateStruct)
   st.pRTmp = workPtr + BitVec.ofNat 64 oRTmp
 
 /-- All 11 backing arrays of `BwenVsolvState` at their canonical `workPtr` offsets. -/
-def VsolvWorkArraysMem (workPtr : BitVec 64) (n p ng : Nat) (sb : VsolvBufs) : Mem 64 → Prop :=
+@[expose] public def VsolvWorkArraysMem (workPtr : BitVec 64) (n p ng : Nat) (sb : VsolvBufs) : Mem
+    64 → Prop :=
   let effNg := if ng == 0 then 1 else ng
   let oBeta := bwenOutHdrBytes
   let oTheta := oBeta + p * 8
@@ -109,12 +109,13 @@ def VsolvWorkArraysMem (workPtr : BitVec 64) (n p ng : Nat) (sb : VsolvBufs) : M
   array64 (workPtr + BitVec.ofNat 64 oRTmp) sb.rTmpWs
 
 /-- Per-coordinate residual drift bound after `j` CCD updates inside one covering cycle. -/
-def ccdDriftBound {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B) (j : Nat) : Rat :=
+@[expose] public def ccdDriftBound {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B) (j :
+    Nat) : Rat :=
   ratPow (1 + u64) j * (R.δ_r0 + (j : Rat) * (4 * u64 * R.M_r + eta64))
 
 /-- Exact pure IEEE-754 model of `bwen_vsolv_scalar_prox_step` (`bwen_verified_solver.h:51-63`)
 on finite inputs. -/
-def vsolvScalarProxStep (cJ aJ lpJ lnJ loJ hiJ : BitVec 64) : BitVec 64 :=
+@[expose] public def vsolvScalarProxStep (cJ aJ lpJ lnJ loJ hiJ : BitVec 64) : BitVec 64 :=
   let clamp (x : BitVec 64) : BitVec 64 :=
     if fcmpLeaf .lt .d x loJ then loJ
     else if fcmpLeaf .gt .d x hiJ then hiJ
@@ -127,9 +128,6 @@ def vsolvScalarProxStep (cJ aJ lpJ lnJ loJ hiJ : BitVec 64) : BitVec 64 :=
       else 0#64
     clamp xUnc
 
-end
-
-public section
 
 /-! ### Private Pure-Kernel `Rat`/`Nat` Micro-Kit -/
 
@@ -235,7 +233,7 @@ private theorem le_bwenAlign8 (k : Nat) : k ≤ bwenAlign8 k := by
   have hle : (k + 7) / 8 * 8 + (k + 7) % 8 ≤ (k + 7) / 8 * 8 + 7 := Nat.add_le_add_left hmod _
   rw [hdm] at hle; exact Nat.le_of_add_le_add_right hle
 
-theorem bwenVsolvWorkBytes_eq_of_valid {n p ng : Nat}
+public theorem bwenVsolvWorkBytes_eq_of_valid {n p ng : Nat}
     (hn1 : 1 ≤ n) (hnM : n ≤ bwenMaxDim) (hp1 : 1 ≤ p) (hpM : p ≤ bwenMaxDim) (hng : ng ≤ p) :
     bwenVsolvWorkBytes n p ng =
       let effNg := if ng == 0 then 1 else ng
@@ -250,7 +248,7 @@ theorem bwenVsolvWorkBytes_eq_of_valid {n p ng : Nat}
       Nat.not_lt.mpr hpM⟩, Nat.not_lt.mpr hng⟩
   simp only [hfalse, Bool.false_eq_true, ↓reduceIte]
 
-theorem bwenVsolvWorkBytes_lt_2_60 (n p ng : Nat) :
+public theorem bwenVsolvWorkBytes_lt_2_60 (n p ng : Nat) :
     bwenVsolvWorkBytes n p ng < 2 ^ 60 := by
   unfold bwenVsolvWorkBytes bwenMaxDim bwenOutHdrBytes
   split
@@ -278,7 +276,7 @@ theorem bwenVsolvWorkBytes_lt_2_60 (n p ng : Nat) :
     have h4 := Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add h3 h2n8) hp8) hp8) hn8
     exact Nat.lt_of_le_of_lt h4 (by decide)
 
-theorem valid_dims_of_bwenVsolvWorkBytes_ne_zero {n p ng : Nat}
+public theorem valid_dims_of_bwenVsolvWorkBytes_ne_zero {n p ng : Nat}
     (h : bwenVsolvWorkBytes n p ng ≠ 0) :
     1 ≤ n ∧ n ≤ bwenMaxDim ∧ 1 ≤ p ∧ p ≤ bwenMaxDim ∧ ng ≤ p := by
   unfold bwenVsolvWorkBytes at h
@@ -289,7 +287,7 @@ theorem valid_dims_of_bwenVsolvWorkBytes_ne_zero {n p ng : Nat}
     exact ⟨Nat.pos_of_ne_zero hnot.1.1.1.1, Nat.le_of_not_lt hnot.1.1.2,
       Nat.pos_of_ne_zero hnot.1.1.1.2, Nat.le_of_not_lt hnot.1.2, Nat.le_of_not_lt hnot.2⟩
 
-theorem bwenVsolvWorkBytes_ne_zero_of_valid {n p ng : Nat}
+public theorem bwenVsolvWorkBytes_ne_zero_of_valid {n p ng : Nat}
     (hn1 : 1 ≤ n) (hnM : n ≤ bwenMaxDim) (hp1 : 1 ≤ p) (hpM : p ≤ bwenMaxDim) (hng : ng ≤ p) :
     bwenVsolvWorkBytes n p ng ≠ 0 := by
   rw [bwenVsolvWorkBytes_eq_of_valid hn1 hnM hp1 hpM hng]
@@ -298,13 +296,13 @@ theorem bwenVsolvWorkBytes_ne_zero_of_valid {n p ng : Nat}
     repeat apply Nat.add_pos_left
     decide)
 
-theorem vsolvPtrsAt_of_initLayout {workPtr : BitVec 64} {ps : BwenProbStruct}
+public theorem vsolvPtrsAt_of_initLayout {workPtr : BitVec 64} {ps : BwenProbStruct}
     {st : BwenVsolvStateStruct} (h : VsolvInitLayout workPtr ps st) :
     VsolvPtrsAt workPtr ps.n.toNat ps.p.toNat ps.nGroups.toNat st := by
   rcases h with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, _⟩
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
 
-theorem vsolvStateMem_eq_of_ptrs {workPtr stPtr : BitVec 64} {n p ng : Nat}
+public theorem vsolvStateMem_eq_of_ptrs {workPtr stPtr : BitVec 64} {n p ng : Nat}
     {st : BwenVsolvStateStruct} {sb : VsolvBufs}
     (hptrs : VsolvPtrsAt workPtr n p ng st) :
     VsolvStateMem stPtr st sb =
@@ -344,7 +342,7 @@ private theorem toBytes1_u8_toBitVec (u : UInt8) :
   simp only [Int.toBytes, Int.take]
   rw [Int.emod_eq_of_lt ha.1 ha.2]; simp
 
-theorem bytesOf_i8_map_toBitVec (bs : List UInt8) :
+public theorem bytesOf_i8_map_toBitVec (bs : List UInt8) :
     bytesOf (t := i8) (bs.map UInt8.toBitVec) = bs := by
   induction bs with
   | nil => rfl
@@ -354,14 +352,14 @@ theorem bytesOf_i8_map_toBitVec (bs : List UInt8) :
     rw [BitVec.setWidth_eq, toBytes1_u8_toBitVec, ih]
     rfl
 
-theorem array_i8_eq_bytes (a : BitVec 64) (xs : List (BitVec 8)) (h : xs.length ≤ 2 ^ 64) :
+public theorem array_i8_eq_bytes (a : BitVec 64) (xs : List (BitVec 8)) (h : xs.length ≤ 2 ^ 64) :
     array (t := i8) a xs = bytes a (bytesOf (t := i8) xs) := by
   have h1 : i8.bytes * xs.length ≤ 2 ^ 64 := by change 1 * xs.length ≤ 2 ^ 64; rwa [Nat.one_mul]
   funext m; apply propext; constructor
   · intro hm; exact (array_eq_bytesOf (t := i8) a xs h1 hm).symm
   · rintro rfl; exact array_bytes (t := i8) a xs h1
 
-theorem bytes_eq_array_i8 (a : BitVec 64) (bs : List UInt8) (h : bs.length ≤ 2 ^ 64) :
+public theorem bytes_eq_array_i8 (a : BitVec 64) (bs : List UInt8) (h : bs.length ≤ 2 ^ 64) :
     bytes a bs = array (t := i8) a (bs.map UInt8.toBitVec) := by
   rw [array_i8_eq_bytes a (bs.map UInt8.toBitVec) (by simpa using h), bytesOf_i8_map_toBitVec]
 
@@ -649,7 +647,7 @@ carves `bytes workPtr (bytes64 wws)` into header, `BwenProbMem`, `BwenVsolvCfgMe
 `BwenVsolvStateMem`, `VsolvWorkArraysMem` (with `VsolvBufsWf`, `screen` as `array (t := i8)`),
 and `Rtail`; and provides BOTH raw-array and packed-`VsolvStateMem` reverse rejoining producing
 `wb'` of length `wws.length * 8` with exact header and `beta` byte slices! -/
-theorem vsolv_work_slab_split {workPtr : BitVec 64} {wws : List (BitVec 64)} {n p ng : Nat}
+public theorem vsolv_work_slab_split {workPtr : BitVec 64} {wws : List (BitVec 64)} {n p ng : Nat}
     (hn1 : 1 ≤ n) (hnM : n ≤ bwenMaxDim) (hp1 : 1 ≤ p) (hpM : p ≤ bwenMaxDim) (hng : ng ≤ p)
     (hneed : bwenVsolvWorkBytes n p ng ≤ wws.length * 8) (hlen60 : wws.length * 8 < 2 ^ 60) :
     let hdrAndOut := bwenOutHdrBytes + p * 8 + n * 8 + bwenAlign8 p
@@ -847,11 +845,11 @@ theorem vsolv_work_slab_split {workPtr : BitVec 64} {wws : List (BitVec 64)} {n 
 
 /-! ## 2. Zero-Clamp & Tier-1 Duality-to-Objective Helpers -/
 
-theorem bwenZeroClamp_boxFeas {n p : Nat} (B : BwenProblem n p) :
+public theorem bwenZeroClamp_boxFeas {n p : Nat} (B : BwenProblem n p) :
     B.BoxFeas (bwenZeroClamp B) :=
   fun j => ratClamp_mem (B.hbox j)
 
-theorem ivClamp_finite_eq_ratClamp {xW loW hiW : BitVec 64}
+public theorem ivClamp_finite_eq_ratClamp {xW loW hiW : BitVec 64}
     (hx : f64IsFinite xW = true) (hlo : f64IsFinite loW = true) (hhi : f64IsFinite hiW = true) :
     let w := if fcmpLeaf .lt .d xW loW then loW
              else if fcmpLeaf .gt .d xW hiW then hiW
@@ -871,7 +869,7 @@ theorem ivClamp_finite_eq_ratClamp {xW loW hiW : BitVec 64}
         fun h => h2 ((fcmpLeaf_eq_rat_gt hx hhi).mpr h)
       rw [ite_eq_right h2, ite_eq_right hngt]; exact ⟨hx, rfl⟩
 
-theorem ivClamp_zero_eq_bwenZeroClamp {loW hiW : BitVec 64}
+public theorem ivClamp_zero_eq_bwenZeroClamp {loW hiW : BitVec 64}
     (hlo : f64IsFinite loW = true) (hhi : f64IsFinite hiW = true)
     (hle : f64ValRat loW ≤ f64ValRat hiW) :
     let w := if fcmpLeaf .lt .d 0#64 loW then loW
@@ -885,12 +883,12 @@ theorem ivClamp_zero_eq_bwenZeroClamp {loW hiW : BitVec 64}
   have hmem := ratClamp_mem (x := 0) hle
   exact ⟨hf, hv, hv ▸ hmem.1, hv ▸ hmem.2⟩
 
-theorem hbwen_of_validated_ng0 {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+public theorem hbwen_of_validated_ng0 {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
     (hval : ValidatedProb ps pb P) (hng0 : P.ng = 0) :
     ∀ g : Fin P.effNg, P.gKind g = .bwen ∨ P.gWeight g = 0 :=
   fun g => Or.inl ((hval.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 hng0).2.2 g).1
 
-theorem exists_normBounds (P : UnifiedProb) (β : RVec P.p) :
+private theorem exists_normBounds (P : UnifiedProb) (β : RVec P.p) :
     ∃ sβ : Fin P.effNg → Rat, P.NormBounds β sβ := by
   refine ⟨fun g => rangeSum (P.g0 g) (P.g1 g) (fun j => ratSq (β j)) + 1, fun g => ?_⟩
   let a := rangeSum (P.g0 g) (P.g1 g) (fun j => ratSq (β j))
@@ -903,7 +901,7 @@ theorem exists_normBounds (P : UnifiedProb) (β : RVec P.p) :
   rw [Rat.add_assoc (a * a) a, ← Rat.add_assoc (a * a) a]; rw [Rat.add_assoc (a * a) a]
   exact r_tr h2 h3
 
-theorem tier1_obj_sub_le_of_cert {P : UnifiedProb} {betaWs : List (BitVec 64)}
+private theorem tier1_obj_sub_le_of_cert {P : UnifiedProb} {betaWs : List (BitVec 64)}
     {tol Dlo Phi ghi : BitVec 64}
     (hw : UnifiedCertWitness P betaWs tol Dlo Phi ghi)
     (loVal hiVal : RVec P.p)
@@ -920,7 +918,8 @@ theorem tier1_obj_sub_le_of_cert {P : UnifiedProb} {betaWs : List (BitVec 64)}
   have ⟨h1, h2⟩ := hgap βstar hstar
   exact ⟨hw.2.2.2.2.2.2.2.2.2.1, hβ, Rat.le_trans h1 h2⟩
 
-theorem tier1_obj_sub_le_of_cert_validated {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+public theorem tier1_obj_sub_le_of_cert_validated {ps : BwenProbStruct} {pb : ProbBufs} {P :
+    UnifiedProb}
     {betaWs : List (BitVec 64)} {tol Dlo Phi ghi : BitVec 64}
     (hval : ValidatedProb ps pb P) (hng0 : P.ng = 0)
     (hw : UnifiedCertWitness P betaWs tol Dlo Phi ghi)
@@ -935,7 +934,7 @@ theorem tier1_obj_sub_le_of_cert_validated {ps : BwenProbStruct} {pb : ProbBufs}
     B.BoxFeas β ∧ B.obj β - B.obj βstar ≤ f64ValRat tol :=
   tier1_obj_sub_le_of_cert hw loVal hiVal hlo hhi hcurv (hbwen_of_validated_ng0 hval hng0) hstar
 
-theorem tier1_primal_lower_le_obj {P : UnifiedProb} {pLo : BitVec 64}
+public theorem tier1_primal_lower_le_obj {P : UnifiedProb} {pLo : BitVec 64}
     (loVal hiVal : RVec P.p)
     (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
     (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
@@ -947,7 +946,7 @@ theorem tier1_primal_lower_le_obj {P : UnifiedProb} {pLo : BitVec 64}
   rw [P.toBwenProblem_obj_eq loVal hiVal hlo hhi hcurv hbwen β sβ]
   exact hPlo sβ hsβ
 
-theorem tier1_obj_le_primal_upper {P : UnifiedProb} {pHi : BitVec 64}
+public theorem tier1_obj_le_primal_upper {P : UnifiedProb} {pHi : BitVec 64}
     (loVal hiVal : RVec P.p)
     (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
     (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
@@ -958,7 +957,7 @@ theorem tier1_obj_le_primal_upper {P : UnifiedProb} {pHi : BitVec 64}
   rw [P.toBwenProblem_obj_eq loVal hiVal hlo hhi hcurv hbwen β sβ]
   exact hPhi
 
-theorem unifiedProb_eq_of_fields {P P' : UnifiedProb}
+public theorem unifiedProb_eq_of_fields {P P' : UnifiedProb}
     (hn : P'.n = P.n) (hp : P'.p = P.p) (hng : P'.ng = P.ng)
     (hX : ∀ i j, P'.X i j =
       P.X ⟨i.val, Nat.lt_of_lt_of_eq i.isLt hn⟩ ⟨j.val, Nat.lt_of_lt_of_eq j.isLt hp⟩)
@@ -1042,7 +1041,7 @@ private theorem ratSoftAsym_mono_sub {lp ln x y : Rat} (hlam : 0 ≤ lp + ln) (h
       · rw [ite_eq_right hy1, ite_eq_right (Rat.not_lt.mpr (r_tr hxge hxy)), Rat.sub_self]
         exact ⟨Rat.le_refl, r_sub_nn hxy⟩
 
-theorem ratSoftAsym_lipschitz {lp ln x y : Rat} (hlam : 0 ≤ lp + ln) :
+public theorem ratSoftAsym_lipschitz {lp ln x y : Rat} (hlam : 0 ≤ lp + ln) :
     (ratSoftAsym lp ln x - ratSoftAsym lp ln y).abs ≤ (x - y).abs := by
   rcases Rat.le_total (a := x) (b := y) with hxy | hyx
   · have ⟨h0, hle⟩ := ratSoftAsym_mono_sub hlam hxy
@@ -1052,7 +1051,7 @@ theorem ratSoftAsym_lipschitz {lp ln x y : Rat} (hlam : 0 ≤ lp + ln) :
   · have ⟨h0, hle⟩ := ratSoftAsym_mono_sub hlam hyx
     rw [r_abs_nn h0, r_abs_nn (r_sub_nn hyx)]; exact hle
 
-theorem ratSoftAsym_abs_le {lp ln x : Rat} (hlp : 0 ≤ lp) (hln : 0 ≤ ln) :
+public theorem ratSoftAsym_abs_le {lp ln x : Rat} (hlp : 0 ≤ lp) (hln : 0 ≤ ln) :
     (ratSoftAsym lp ln x).abs ≤ x.abs := by
   have h0 : ratSoftAsym lp ln 0 = 0 := by
     unfold ratSoftAsym
@@ -1061,7 +1060,7 @@ theorem ratSoftAsym_abs_le {lp ln x : Rat} (hlp : 0 ≤ lp) (hln : 0 ≤ ln) :
   have h := ratSoftAsym_lipschitz (x := x) (y := 0) (Rat.add_nonneg hlp hln)
   rwa [h0, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero, Rat.add_zero] at h
 
-theorem scalar_prox_step_ieee754_err
+private theorem scalar_prox_step_ieee754_err
     {cJ aJ lp ln loJ hiJ numFl quotFl newB : BitVec 64}
     {gEx dEx δc δa : Rat}
     (_hcF : f64IsFinite cJ = true) (haF : f64IsFinite aJ = true)
@@ -1185,7 +1184,7 @@ private theorem bwenMaxDim_le_pow2Z20 {k : Nat} (hk : k ≤ bwenMaxDim) :
 private theorem u64_le_half : u64 ≤ 1 / 2 := by
   unfold u64; rw [← pow2Z_neg_one]; exact pow2Z_le_of_le (by decide)
 
-theorem pow2Z_900_lt_maxFinP : pow2Z 900 < f64ValRat ivMaxFinP := by
+public theorem pow2Z_900_lt_maxFinP : pow2Z 900 < f64ValRat ivMaxFinP := by
   rw [f64ValRat_maxFinP]
   have h1 : (1 : Rat) ≤ ((2 ^ 53 - 1 : Nat) : Rat) :=
     Rat.natCast_le_natCast.mpr (by decide : 1 ≤ 2 ^ 53 - 1)
@@ -1207,7 +1206,7 @@ private theorem k_mul_u64_le_half {k : Nat} (hk : k ≤ 2 ^ 21) : (k : Rat) * u6
   rw [pow2Z_neg_one] at hle
   exact Rat.le_trans hm hle
 
-theorem ratPow_one_add_u64_sub_one_le {k : Nat} (hk : k ≤ 2 ^ 21) :
+public theorem ratPow_one_add_u64_sub_one_le {k : Nat} (hk : k ≤ 2 ^ 21) :
     ratPow (1 + u64) k - 1 ≤ 2 * (k : Rat) * u64 := by
   have hku := k_mul_u64_le_half hk
   have hlt1 : (k : Rat) * u64 < 1 := rat_lt_of_le_of_lt hku
@@ -1231,7 +1230,7 @@ theorem ratPow_one_add_u64_sub_one_le {k : Nat} (hk : k ≤ 2 ^ 21) :
     rwa [Rat.mul_assoc 2]
   exact Rat.le_trans hgam hdiv
 
-theorem ratPow_one_add_u64_le_two {k : Nat} (hk : k ≤ 2 ^ 21) :
+public theorem ratPow_one_add_u64_le_two {k : Nat} (hk : k ≤ 2 ^ 21) :
     ratPow (1 + u64) k ≤ 2 := by
   have h1 := r_ar (c := (1 : Rat)) (ratPow_one_add_u64_sub_one_le hk)
   rw [Rat.sub_add_cancel] at h1
@@ -1240,14 +1239,14 @@ theorem ratPow_one_add_u64_le_two {k : Nat} (hk : k ≤ 2 ^ 21) :
   have h3 := r_ar (c := (1 : Rat)) h2; rw [← r_two_mul 1, Rat.mul_one] at h3
   exact r_tr h1 h3
 
-theorem fmaEtaCoeff_u64_le_two_mul {k : Nat} (hk : k ≤ 2 ^ 21) :
+public theorem fmaEtaCoeff_u64_le_two_mul {k : Nat} (hk : k ≤ 2 ^ 21) :
     fmaEtaCoeff u64 k ≤ 2 * (k : Rat) := by
   have h1 := fmaEtaCoeff_le (Rat.le_of_lt u64_pos) k
   have h2 := Rat.mul_le_mul_of_nonneg_left (ratPow_one_add_u64_le_two hk)
     (Rat.natCast_nonneg (a := k))
   rw [Rat.mul_comm (k : Rat) 2] at h2; exact r_tr h1 h2
 
-theorem colSq_dot_bound_of_pow200 {n : Nat} (hn : n ≤ bwenMaxDim) {x : RVec n}
+public theorem colSq_dot_bound_of_pow200 {n : Nat} (hn : n ≤ bwenMaxDim) {x : RVec n}
     (hx : ∀ i : Fin n, (x i).abs ≤ pow2Z 200) :
     2 * finSum (fun i : Fin n => (x i * x i).abs) + 2 * (n : Rat) * eta64 < pow2Z 900 := by
   have hsq : finSum (fun i : Fin n => (x i * x i).abs) ≤ (n : Rat) * pow2Z 400 := by
@@ -1268,13 +1267,13 @@ theorem colSq_dot_bound_of_pow200 {n : Nat} (hn : n ≤ bwenMaxDim) {x : RVec n}
   have hsum := pow2Z_sum_le h1 h2 (k := 421) (c := 422) (by decide) (by decide) rfl
   exact rat_lt_of_le_of_lt hsum (pow2Z_lt_of_lt (by decide))
 
-theorem ccdDriftBound_zero {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B) :
+private theorem ccdDriftBound_zero {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B) :
     ccdDriftBound R 0 = R.δ_r0 := by
   unfold ccdDriftBound; rw [ratPow_zero]
   change 1 * (R.δ_r0 + (0 : Rat) * _) = R.δ_r0
   rw [Rat.zero_mul, Rat.add_zero, Rat.one_mul]
 
-theorem ccdDriftBound_mono {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+private theorem ccdDriftBound_mono {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
     {j k : Nat} (hjk : j ≤ k) :
     ccdDriftBound R j ≤ ccdDriftBound R k := by
   unfold ccdDriftBound
@@ -1290,7 +1289,7 @@ theorem ccdDriftBound_mono {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime 
     Rat.add_nonneg R.δ_r0_nonneg (Rat.mul_nonneg Rat.natCast_nonneg hAr)
   exact rat_mul_le_mul hnn1 hnn2 hpow hlin
 
-theorem ccdDriftBound_le_δ_rMax {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+public theorem ccdDriftBound_le_δ_rMax {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
     {j : Nat} (hj : j ≤ p) :
     ccdDriftBound R j ≤ R.δ_rMax := by
   refine Rat.le_trans (ccdDriftBound_mono R hj) ?_
@@ -1319,7 +1318,7 @@ theorem ccdDriftBound_le_δ_rMax {n p : Nat} {B : BwenProblem n p} (R : BwenBoxR
     rw [show 2 * ((p : Rat) * eta64) = 2 * (p : Rat) * eta64 by ac_rfl]; ac_rfl
   rwa [heq] at hm
 
-theorem regime_pow2_bounds {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B) :
+private theorem regime_pow2_bounds {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B) :
     R.M_r ≤ pow2Z 421 ∧
     R.δ_rMax ≤ pow2Z 393 ∧
     R.M_rHat ≤ pow2Z 422 ∧
@@ -1385,7 +1384,7 @@ theorem regime_pow2_bounds {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime 
   exact ⟨hMr, hδrMax, hMrHat, hRef, hCol, hCorr,
     ccdDriftBound_zero R ▸ ccdDriftBound_le_δ_rMax R (Nat.zero_le p), pow2Z_900_lt_maxFinP⟩
 
-theorem regime_res_abs_le {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+public theorem regime_res_abs_le {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
     {β : RVec p} (hβ : B.BoxFeas β) (i : Fin n) :
     (B.y i).abs + finSum (fun j : Fin p => (B.X i j * β j).abs) ≤ R.M_r ∧
     (B.res β i).abs ≤ R.M_r := by
@@ -1402,7 +1401,7 @@ theorem regime_res_abs_le {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B
   rw [← Rat.sub_eq_add_neg, rat_abs_neg] at htri
   exact r_tr htri (r_tr (r_al (finSum_abs_le_l1 (fun j : Fin p => B.X i j * β j))) h1)
 
-theorem regime_refresh_residual_drift {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+public theorem regime_refresh_residual_drift {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
     {β : RVec p} (hβ : B.BoxFeas β) :
     0 ≤ R.M_r ∧
     (∀ i : Fin n, (B.y i).abs + finSum (fun j : Fin p => (B.X i j * β j).abs) ≤ R.M_r) ∧
@@ -1418,7 +1417,7 @@ theorem regime_refresh_residual_drift {n p : Nat} {B : BwenProblem n p} (R : Bwe
   rw [ccdDriftBound_zero R]
   exact hr i
 
-theorem regime_dot_precond_corr {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+public theorem regime_dot_precond_corr {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
     {β : RVec p} (hβ : B.BoxFeas β) {rVec : RVec n} {δr : Rat}
     (hδr : δr ≤ R.δ_rMax) (hrDrift : ∀ i : Fin n, (rVec i - B.res β i).abs ≤ δr) (j : Fin p) :
     finSum (fun i : Fin n => (B.X i j * rVec i).abs) ≤ (n : Rat) * R.M_X * R.M_rHat ∧
@@ -2194,7 +2193,7 @@ private theorem regime_res_update_step {n p : Nat} {B : BwenProblem n p} (R : Bw
 discharges NO-OVERFLOW (`isNaN = false`, `f64IsFinite = true`), curvature bounds, gradient bounds,
 scalar proximal error `≤ R.ε_coord`, exact zero-difference detection, and residual drift propagation
 `ccdDriftBound R j → ccdDriftBound R (j + 1)` across BOTH `diff == 0` and `diff != 0` branches! -/
-theorem regime_ccd_coord_step {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+public theorem regime_ccd_coord_step {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
     {cn2Ws betaWs rWs : List (BitVec 64)} {rhoJ lpJ lnJ loJ hiJ dotJ : BitVec 64}
     {xCol : Fin n → BitVec 64} (j : Fin p)
     (hcn2 : ColNorm2Ok B cn2Ws)
@@ -2269,7 +2268,7 @@ theorem regime_ccd_coord_step {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegi
 
 /-! ## 5. Full-Cycle Convergence Bridge (`Tier1CycleProgress` from Step List) -/
 
-theorem approxCycle_boxFeas {n p : Nat} {B : BwenProblem n p}
+public theorem approxCycle_boxFeas {n p : Nat} {B : BwenProblem n p}
     (steps : List (ApproxStep p)) {β0 : RVec p} (hβ0 : B.BoxFeas β0)
     (hstepBox : ∀ st ∈ steps, st.accepted = true →
       B.lo st.coord ≤ st.value ∧ st.value ≤ B.hi st.coord) :
@@ -2284,24 +2283,24 @@ theorem approxCycle_boxFeas {n p : Nat} {B : BwenProblem n p}
       · exact hβ0
     · intro s hs ha; exact hstepBox s (List.mem_cons_of_mem st hs) ha
 
-theorem approxCycle_snoc {p : Nat} (steps : List (ApproxStep p)) (st : ApproxStep p)
+private theorem approxCycle_snoc {p : Nat} (steps : List (ApproxStep p)) (st : ApproxStep p)
     (β0 : RVec p) :
     approxCycle (steps ++ [st]) β0 = applyApproxStep (approxCycle steps β0) st := by
   rw [approxCycle_append]; rfl
 
-theorem approxCycle_snoc_accepted {p : Nat} (steps : List (ApproxStep p)) (j : Fin p)
+public theorem approxCycle_snoc_accepted {p : Nat} (steps : List (ApproxStep p)) (j : Fin p)
     (v : Rat) (β0 : RVec p) :
     approxCycle (steps ++ [⟨j, v, true⟩]) β0 = setCoord (approxCycle steps β0) j v := by
   rw [approxCycle_snoc]; rfl
 
-theorem finRange_take_succ {p j : Nat} (hj : j < p) :
+public theorem finRange_take_succ {p j : Nat} (hj : j < p) :
     (List.finRange p).take (j + 1) = (List.finRange p).take j ++ [⟨j, hj⟩] := by
   have hjLen : j < (List.finRange p).length := by simp [hj]
   rw [List.take_succ_eq_append_getElem hjLen]
   simp only [List.getElem_finRange]
   rfl
 
-theorem list_split_of_snoc {α : Type} :
+public theorem list_split_of_snoc {α : Type} :
     ∀ {xs pre suf : List α} {xNew x : α},
       xs ++ [xNew] = pre ++ x :: suf →
       (pre = xs ∧ x = xNew ∧ suf = []) ∨
@@ -2328,7 +2327,7 @@ theorem list_split_of_snoc {α : Type} :
       · exact Or.inl ⟨rfl, rfl, rfl⟩
       · exact Or.inr ⟨suf', rfl, rfl⟩
 
-theorem setCoord_of_getD_update {p : Nat} (betaWs : List (BitVec 64)) (j : Fin p)
+public theorem setCoord_of_getD_update {p : Nat} (betaWs : List (BitVec 64)) (j : Fin p)
     (newB : BitVec 64) (hlen : betaWs.length = p) :
     (fun k : Fin p => f64ValRat ((betaWs.set j.val newB).getD k.val 0#64)) =
       setCoord (fun k : Fin p => f64ValRat (betaWs.getD k.val 0#64)) j (f64ValRat newB) := by
@@ -2343,7 +2342,7 @@ Directly produces the complete conclusion of `Tier1CycleProgress` (BOTH `ρMin >
 contraction AND `ρ = 0` reciprocal step) from a duplicate-free covering step list `steps` with
 `steps.map ApproxStep.coord = List.finRange p`, all steps accepted, box-feasible, and within
 `R.ε_coord` of `B.coordTarget`! -/
-theorem regime_ccd_cycle_progress {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+public theorem regime_ccd_cycle_progress {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
     {steps : List (ApproxStep p)} (hcoords : steps.map ApproxStep.coord = List.finRange p)
     (hacc : ∀ st ∈ steps, st.accepted = true)
     {β0 : RVec p} (hβ0 : B.BoxFeas β0)
@@ -2476,6 +2475,5 @@ theorem regime_ccd_cycle_progress {n p : Nat} {B : BwenProblem n p} (R : BwenBox
       dsimp only [β', w] at h2 hflLe ⊢
       exact r_tr h2 (r_al hflLe)
 
-end
 
 end LeanQbe.T.Examples.NumOpt.Proofs.SolverHelpers
