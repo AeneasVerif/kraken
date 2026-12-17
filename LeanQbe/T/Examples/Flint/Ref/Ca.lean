@@ -254,8 +254,11 @@ def exQuickstartExact : CReal := (cPi - 3) * (cPi - 3)
 /-- Example 2 (`binet.c`): exact Fibonacci recurrence `F_n`. -/
 def exFib : Nat → Nat
   | 0 => 0
-  | 1 => 1
-  | n + 2 => exFib (n + 1) + exFib n
+  | m + 1 =>
+    let prev := exFib m
+    match m with
+    | 0 => 1
+    | n + 1 => prev + exFib n
 
 /-- Example 4 (`swinnerton_dyer_poly.c`): exact Swinnerton-Dyer polynomials `S_1`, `S_2`, `S_3`. -/
 def exSwinnertonDyer1 : FmpzPoly := [-2, 0, 1]

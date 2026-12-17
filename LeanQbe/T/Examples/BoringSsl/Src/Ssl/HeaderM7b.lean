@@ -43,7 +43,7 @@ cpp0_header! "bssl_tls13_m7b.hpp" "
 
 #include \"bssl_tls13.hpp\"
 
-// Mandatory verified CSPRNG callback hook retiring `[BSSL-DEV-011]`.
+// Mandatory verified CSPRNG callback hook for `SSL_*` sessions (addresses `BSSL-DEV-011`).
 typedef i32 (*bssl_rand_fn)(void *ctx, u8 *out, size_t len);
 
 static constexpr size_t BSSL_MAX_PLAIN_RECORD = 16384ULL;

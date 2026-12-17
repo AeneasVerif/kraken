@@ -30,6 +30,23 @@ open LeanQbe.T.Examples.NumOpt.Proofs.Spectral.VarProShift.Specs
 open LeanQbe.T.Examples.NumOpt.Proofs.Spectral.VarProShift.Helpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 
+private theorem le64_of_lt60 {n : Nat} (h : n < 2 ^ 60) : n ≤ 2 ^ 64 :=
+  Nat.le_of_lt (Nat.lt_trans h (by decide))
+
+private theorem add_ofNat_eq {p : BitVec 64} {a b : Nat} :
+    p + BitVec.ofNat 64 a + BitVec.ofNat 64 b = p + BitVec.ofNat 64 (a + b) := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+
+private theorem le_drop_of_add_le {α : Type _} {xs : List α} {a b : Nat}
+    (h : a + b ≤ xs.length) : b ≤ (xs.drop a).length := by
+  rw [List.length_drop]; exact Nat.le_sub_of_add_le' h
+
+private theorem len_take_drop_le64 {bs : List UInt8} {k : Nat}
+    (hk : k ≤ bs.length) (h60 : bs.length < 2 ^ 60) :
+    (bs.take k).length + (bs.drop k).length ≤ 2 ^ 64 := by
+  rw [List.length_take_of_le hk, List.length_drop, Nat.add_sub_of_le hk]
+  exact le64_of_lt60 h60
+
 public section
 
 /-! ## 1. BitVec / Alignment / `SHF1` Word-Packing Helpers -/
@@ -63,7 +80,7 @@ public theorem decodeShiftMode_of_le_one {m : Nat} (hm : m ≤ 1) :
   match m with
   | 0 => exact ⟨.linearClamp, rfl, rfl⟩
   | 1 => exact ⟨.catmullLinExtrap, rfl, rfl⟩
-  | _ + 2 => omega
+  | _ + 2 => exact absurd (Nat.le_of_succ_le_succ hm) (Nat.not_succ_le_zero _)
 
 /-! ## 2. Byte / `array64` Splitting & Rejoining Helpers -/
 
@@ -71,9 +88,12 @@ public theorem bytes_mod8_to_array64 {p : BitVec 64} {bs : List UInt8}
     (hmod : bs.length % 8 = 0) (hlt : bs.length < 2 ^ 60) :
     ∃ ws : List (BitVec 64),
       bytes64 ws = bs ∧ ws.length * 8 = bs.length ∧ array64 p ws = bytes p bs := by
-  obtain ⟨ws, hlen, hbytes⟩ := FC.exists_words64 (bs.length / 8) bs (by omega)
-  refine ⟨ws, hbytes, by omega, ?_⟩
-  rw [array64_eq_bytes p ws (by omega), hbytes]
+  have hmul : 8 * (bs.length / 8) = bs.length :=
+    Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero hmod)
+  obtain ⟨ws, hlen, hbytes⟩ := FC.exists_words64 (bs.length / 8) bs hmul.symm
+  have hlen8 : 8 * ws.length = bs.length := hlen.symm ▸ hmul
+  refine ⟨ws, hbytes, Nat.mul_comm ws.length 8 ▸ hlen8, ?_⟩
+  rw [array64_eq_bytes p ws (hlen8.symm ▸ le64_of_lt60 hlt), hbytes]
 
 public theorem array64_hdr8_split {p : BitVec 64} {ws : List (BitVec 64)} (hl : ws.length = 8) :
     array64 p ws =
@@ -101,16 +121,14 @@ public theorem work_split_hdr_only {workPtr : BitVec 64} {wb : List UInt8}
     ∃ hdrWs : List (BitVec 64),
       hdrWs.length = 8 ∧ bytes64 hdrWs = wb.take 64 ∧
       bytes workPtr wb = (array64 workPtr hdrWs ⋆ bytes (workPtr + 64#64) (wb.drop 64)) := by
-  have h1 := eq_append_At workPtr (wb.take 64) (wb.drop 64) (by simp; omega)
-  rw [List.take_append_drop, List.length_take_of_le (by omega)] at h1
+  have htk : (wb.take 64).length = 64 := List.length_take_of_le h64
+  have h1 := eq_append_At workPtr (wb.take 64) (wb.drop 64) (len_take_drop_le64 h64 hwb60)
+  rw [List.take_append_drop, htk] at h1
   obtain ⟨hdrWs, hhdrB, hhdrL, hhdrA⟩ :=
-    bytes_mod8_to_array64 (p := workPtr) (bs := wb.take 64)
-      (by rw [List.length_take_of_le (by omega)]) (by rw [List.length_take_of_le (by omega)]; omega)
-  refine ⟨hdrWs, by rw [List.length_take_of_le (by omega)] at hhdrL; omega, hhdrB, ?_⟩
-  change bytes workPtr wb = _; dsimp only [bytes]; rw [h1]
-  change (bytes workPtr (wb.take 64) ⋆ bytes (workPtr + 64#64) (wb.drop 64)) =
-    (array64 workPtr hdrWs ⋆ bytes (workPtr + 64#64) (wb.drop 64))
-  rw [← hhdrA]
+    bytes_mod8_to_array64 (p := workPtr) (bs := wb.take 64) (by rw [htk]) (by rw [htk]; decide)
+  exact ⟨hdrWs, Nat.eq_of_mul_eq_mul_right (by decide : 0 < 8) (hhdrL.trans htk), hhdrB,
+    by rw [show bytes workPtr wb = (bytes workPtr (wb.take 64) ⋆
+      bytes (workPtr + 64#64) (wb.drop 64)) from h1, ← hhdrA]⟩
 
 public theorem work_rejoin_hdr_only {workPtr : BitVec 64} {wb : List UInt8}
     {hdrWs' : List (BitVec 64)} (h64 : 64 ≤ wb.length) (hhdrL : hdrWs'.length = 8)
@@ -120,12 +138,12 @@ public theorem work_rejoin_hdr_only {workPtr : BitVec 64} {wb : List UInt8}
     (array64 workPtr hdrWs' ⋆ bytes (workPtr + 64#64) (wb.drop 64)) = bytes workPtr wb' := by
   intro wb'
   have hlenH : (bytes64 hdrWs').length = 64 := by rw [bytes64_length, hhdrL]
-  refine ⟨by dsimp only [wb']; rw [List.length_append, List.length_drop, hlenH]; omega, ?_⟩
-  rw [array64_eq_bytes workPtr hdrWs' (by omega)]
-  have h1 := eq_append_At workPtr (bytes64 hdrWs') (wb.drop 64)
-    (by rw [hlenH, List.length_drop]; omega)
-  rw [hlenH] at h1
-  exact h1.symm
+  have htot : (bytes64 hdrWs').length + (wb.drop 64).length = wb.length := by
+    rw [hlenH, List.length_drop, Nat.add_sub_of_le h64]
+  refine ⟨by dsimp only [wb']; rw [List.length_append, htot], ?_⟩
+  rw [array64_eq_bytes workPtr hdrWs' (by rw [hhdrL]; decide)]
+  have h1 := eq_append_At workPtr (bytes64 hdrWs') (wb.drop 64) (htot.symm ▸ le64_of_lt60 hwb60)
+  rw [hlenH] at h1; exact h1.symm
 
 public theorem work_split_hdr_body {workPtr : BitVec 64} {wb : List UInt8} {plen : Nat}
     (hfit : 64 + plen ≤ wb.length) (hplen8 : plen % 8 = 0) (hwb60 : wb.length < 2 ^ 60) :
@@ -135,32 +153,29 @@ public theorem work_split_hdr_body {workPtr : BitVec 64} {wb : List UInt8} {plen
       bytes workPtr wb =
         (array64 workPtr hdrWs ⋆ array64 (workPtr + 64#64) outWs ⋆
           bytes (workPtr + BitVec.ofNat 64 (64 + plen)) (wb.drop (64 + plen))) := by
-  have h1 := eq_append_At workPtr (wb.take 64) (wb.drop 64) (by simp; omega)
-  rw [List.take_append_drop, List.length_take_of_le (by omega)] at h1
+  have h64 : 64 ≤ wb.length := Nat.le_trans (Nat.le_add_right 64 plen) hfit
+  have htk64 : (wb.take 64).length = 64 := List.length_take_of_le h64
+  have hplLe : plen ≤ (wb.drop 64).length := le_drop_of_add_le hfit
+  have htkP : ((wb.drop 64).take plen).length = plen := List.length_take_of_le hplLe
+  have hdLt : (wb.drop 64).length < 2 ^ 60 :=
+    Nat.lt_of_le_of_lt (by rw [List.length_drop]; exact Nat.sub_le _ _) hwb60
+  have h1 := eq_append_At workPtr (wb.take 64) (wb.drop 64) (len_take_drop_le64 h64 hwb60)
+  rw [List.take_append_drop, htk64] at h1
   have h2 := eq_append_At (workPtr + 64#64) ((wb.drop 64).take plen) ((wb.drop 64).drop plen)
-    (by simp; omega)
-  rw [List.take_append_drop, List.length_take_of_le (by simp; omega), List.drop_drop] at h2
+    (len_take_drop_le64 hplLe hdLt)
+  rw [List.take_append_drop, htkP, List.drop_drop] at h2
   obtain ⟨hdrWs, hhdrB, hhdrL, hhdrA⟩ :=
-    bytes_mod8_to_array64 (p := workPtr) (bs := wb.take 64)
-      (by rw [List.length_take_of_le (by omega)]) (by rw [List.length_take_of_le (by omega)]; omega)
+    bytes_mod8_to_array64 (p := workPtr) (bs := wb.take 64) (by rw [htk64]) (by rw [htk64]; decide)
   obtain ⟨outWs, houtB, houtL, houtA⟩ :=
     bytes_mod8_to_array64 (p := workPtr + 64#64) (bs := (wb.drop 64).take plen)
-      (by rw [List.length_take_of_le (by simp; omega)]; exact hplen8)
-      (by rw [List.length_take_of_le (by simp; omega)]; omega)
-  have haddr : workPtr + 64#64 + BitVec.ofNat 64 plen = workPtr + BitVec.ofNat 64 (64 + plen) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  refine ⟨hdrWs, outWs, by rw [List.length_take_of_le (by omega)] at hhdrL; omega,
-    by rw [List.length_take_of_le (by simp; omega)] at houtL; exact houtL, hhdrB, houtB, ?_⟩
-  change bytes workPtr wb = _; dsimp only [bytes]; rw [h1, h2, haddr]
-  change (bytes workPtr (wb.take 64) ⋆
-    (bytes (workPtr + 64#64) ((wb.drop 64).take plen) ⋆
-      bytes (workPtr + BitVec.ofNat 64 (64 + plen)) (wb.drop (64 + plen)))) =
-    (array64 workPtr hdrWs ⋆ array64 (workPtr + 64#64) outWs ⋆
-      bytes (workPtr + BitVec.ofNat 64 (64 + plen)) (wb.drop (64 + plen)))
-  rw [← hhdrA, ← houtA, sep_assoc]
+      (htkP.symm ▸ hplen8) (htkP.symm ▸ Nat.lt_of_le_of_lt hplLe hdLt)
+  refine ⟨hdrWs, outWs, Nat.eq_of_mul_eq_mul_right (by decide : 0 < 8) (hhdrL.trans htk64),
+    houtL.trans htkP, hhdrB, houtB, ?_⟩
+  have hsp : bytes workPtr wb =
+      (bytes workPtr (wb.take 64) ⋆ (bytes (workPtr + 64#64) ((wb.drop 64).take plen) ⋆
+        bytes (workPtr + BitVec.ofNat 64 (64 + plen)) (wb.drop (64 + plen)))) := by
+    dsimp only [bytes]; rw [h1, h2, add_ofNat_eq]
+  rw [hsp, ← hhdrA, ← houtA, sep_assoc]
 
 public theorem work_rejoin_hdr_body {workPtr : BitVec 64} {wb : List UInt8}
     {hdrWs' outWs' : List (BitVec 64)} {plen : Nat}
@@ -174,29 +189,29 @@ public theorem work_rejoin_hdr_body {workPtr : BitVec 64} {wb : List UInt8}
       bytes workPtr wb' := by
   intro wb'
   have hlenH : (bytes64 hdrWs').length = 64 := by rw [bytes64_length, hhdrL]
-  have hlenO : (bytes64 outWs').length = plen := by rw [bytes64_length]; omega
+  have hlenO : (bytes64 outWs').length = plen := by rw [bytes64_length, Nat.mul_comm, houtL]
   have hdropL : (wb.drop (64 + plen)).length = wb.length - (64 + plen) := List.length_drop
-  have haddr : workPtr + 64#64 + BitVec.ofNat 64 plen = workPtr + BitVec.ofNat 64 (64 + plen) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+  have htot : 64 + plen + (wb.length - (64 + plen)) = wb.length := Nat.add_sub_of_le hfit
+  have hpl64 : plen ≤ 2 ^ 64 :=
+    le64_of_lt60 (Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_left plen 64) hfit) hwb60)
+  have h1le : plen + (wb.length - (64 + plen)) ≤ 2 ^ 64 := by
+    have hle : plen + (wb.length - (64 + plen)) ≤ wb.length := by
+      conv => rhs; rw [← htot, Nat.add_assoc]
+      exact Nat.le_add_left _ 64
+    exact le64_of_lt60 (Nat.lt_of_le_of_lt hle hwb60)
   refine ⟨by
-      dsimp only [wb']
-      rw [List.length_append, List.length_append, hdropL, hlenH, hlenO]; omega,
+      dsimp only [wb']; rw [List.length_append, List.length_append, hdropL, hlenH, hlenO, htot],
     by dsimp only [wb']; rw [List.append_assoc, List.take_left' hlenH],
     by dsimp only [wb']; rw [List.append_assoc, List.drop_left' hlenH, List.take_left' hlenO], ?_⟩
-  rw [array64_eq_bytes workPtr hdrWs' (by omega),
-    array64_eq_bytes (workPtr + 64#64) outWs' (by omega)]
+  rw [array64_eq_bytes workPtr hdrWs' (by rw [hhdrL]; decide),
+    array64_eq_bytes (workPtr + 64#64) outWs' (by rw [Nat.mul_comm, houtL]; exact hpl64)]
   have h1 := eq_append_At (workPtr + 64#64) (bytes64 outWs') (wb.drop (64 + plen))
-    (by rw [hlenO, hdropL]; omega)
-  rw [hlenO, haddr] at h1
+    (by rw [hlenO, hdropL]; exact h1le)
+  rw [hlenO, add_ofNat_eq] at h1
   have h2 := eq_append_At workPtr (bytes64 hdrWs') (bytes64 outWs' ++ wb.drop (64 + plen))
-    (by rw [hlenH, List.length_append, hlenO, hdropL]; omega)
-  rw [hlenH] at h2
-  rw [sep_assoc]
-  dsimp only [bytes]
-  rw [← h1, ← h2]
+    (by rw [hlenH, List.length_append, hlenO, hdropL, ← Nat.add_assoc, htot]
+        exact le64_of_lt60 hwb60)
+  rw [hlenH] at h2; rw [sep_assoc]; dsimp only [bytes]; rw [← h1, ← h2]
   dsimp only [wb']; rw [List.append_assoc]
 
 public theorem array64_split_at' (p : BitVec 64) (ws : List (BitVec 64)) (k : Nat)
@@ -227,35 +242,27 @@ public theorem work_split_for_apply_vec (workPtr : BitVec 64) (hdrWs outWs : Lis
        array64 (workPtr + 128#64) ((outWs.drop 8).take np) ⋆
        array64 (workPtr + BitVec.ofNat 64 (128 + 8 * np)) ((outWs.drop (8 + np)).take n) ⋆
        array64 (workPtr + BitVec.ofNat 64 (128 + 8 * (np + n))) (outWs.drop (8 + np + n))) := by
-  have h2 := array64_split_at (workPtr + 64#64) outWs 2 (by omega)
-  have ha1 : workPtr + 64#64 + BitVec.ofNat 64 (8 * 2) = workPtr + 80#64 := by
-    rw [BitVec.add_assoc]; rfl
-  have h8 := array64_split_at (workPtr + 80#64) (outWs.drop 2) 6 (by simp; omega)
-  have ha2 : workPtr + 80#64 + BitVec.ofNat 64 (8 * 6) = workPtr + 128#64 := by
-    rw [BitVec.add_assoc]; rfl
-  have hnp := array64_split_at (workPtr + 128#64) ((outWs.drop 2).drop 6) np (by simp; omega)
-  have ha3 : workPtr + 128#64 + BitVec.ofNat 64 (8 * np) =
-      workPtr + BitVec.ofNat 64 (128 + 8 * np) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+  have _ := hnpLt
+  have h8le : 8 + np ≤ outWs.length := Nat.le_trans (Nat.le_add_right _ n) houtL
+  have h8o : 8 ≤ outWs.length := Nat.le_trans (Nat.le_add_right 8 np) h8le
+  have h2 := array64_split_at (workPtr + 64#64) outWs 2 (Nat.le_trans (by decide) h8o)
+  have h8 := array64_split_at (workPtr + 80#64) (outWs.drop 2) 6 (le_drop_of_add_le h8o)
+  have hnp := array64_split_at (workPtr + 128#64) ((outWs.drop 2).drop 6) np
+    (by rw [List.drop_drop]; exact le_drop_of_add_le h8le)
   have hn := array64_split_at (workPtr + BitVec.ofNat 64 (128 + 8 * np))
-    (((outWs.drop 2).drop 6).drop np) n (by simp; omega)
+    (((outWs.drop 2).drop 6).drop np) n
+    (by rw [List.drop_drop, List.drop_drop, ← Nat.add_assoc]; exact le_drop_of_add_le houtL)
   have ha4 : workPtr + BitVec.ofNat 64 (128 + 8 * np) + BitVec.ofNat 64 (8 * n) =
       workPtr + BitVec.ofNat 64 (128 + 8 * (np + n)) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]; omega
+    rw [add_ofNat_eq, Nat.add_assoc, ← Nat.mul_add]
   have h10 : (array64 workPtr hdrWs ⋆ array64 (workPtr + 64#64) (outWs.take 2)) =
       array64 workPtr (hdrWs ++ outWs.take 2) := by
-    have h := array64_join_at workPtr hdrWs (outWs.take 2)
-    rw [hhdrL] at h; exact h
-  rw [h2, ha1, h8, ha2, hnp, ha3, hn, ha4]
+    have h := array64_join_at workPtr hdrWs (outWs.take 2); rw [hhdrL] at h; exact h
+  rw [h2, show workPtr + 64#64 + BitVec.ofNat 64 (8 * 2) = workPtr + 80#64 from add_ofNat_eq,
+    h8, show workPtr + 80#64 + BitVec.ofNat 64 (8 * 6) = workPtr + 128#64 from add_ofNat_eq,
+    hnp, add_ofNat_eq, hn, ha4]
   simp only [List.drop_drop, show 2 + 6 = 8 from rfl]
-  rw [← sep_assoc, h10]
-  simp only [sep_assoc]
+  rw [← sep_assoc, h10]; simp only [sep_assoc]
 
 public theorem work_rejoin_from_apply_vec (workPtr : BitVec 64)
     (err10 outMid6 outX outY outTail : List (BitVec 64))
@@ -273,46 +280,36 @@ public theorem work_rejoin_from_apply_vec (workPtr : BitVec 64)
       (array64 workPtr hdrWs' ⋆ array64 (workPtr + 64#64) outWs') := by
   intro hdrWs' outWs'
   have hhl : hdrWs'.length = 8 := by dsimp only [hdrWs']; simp [h10]
+  have hd2 : (err10.drop 8).length = 2 := by simp [h10]
+  have h8 : (err10.drop 8 ++ outMid6).length = 8 := by rw [List.length_append, hd2, h6]
+  have h8x : (err10.drop 8 ++ outMid6 ++ outX).length = 8 + outX.length := by
+    rw [List.length_append, h8]
+  have h8xy : (err10.drop 8 ++ outMid6 ++ outX ++ outY).length = 8 + outX.length + outY.length := by
+    rw [List.length_append, h8x]
   have hol : outWs'.length = 8 + outX.length + outY.length + outTail.length := by
-    dsimp only [outWs']; simp [h10, h6]; omega
+    dsimp only [outWs']; rw [List.length_append, h8xy]
   refine ⟨hhl, hol, ?_⟩
   have hsp := work_split_for_apply_vec workPtr hdrWs' outWs' outX.length outY.length hhl
-    (by omega) hnpLt
+    (hol.symm ▸ Nat.le_add_right _ _) hnpLt
   have he1 : hdrWs' ++ outWs'.take 2 = err10 := by
     dsimp only [hdrWs', outWs']
     have htk : (err10.drop 8 ++ outMid6 ++ outX ++ outY ++ outTail).take 2 = err10.drop 8 := by
-      have hd2 : (err10.drop 8).length = 2 := by simp [h10]
-      simp only [List.append_assoc]
-      exact List.take_left' hd2
+      simp only [List.append_assoc]; exact List.take_left' hd2
     rw [htk, List.take_append_drop]
   have he2 : (outWs'.drop 2).take 6 = outMid6 := by
-    dsimp only [outWs']
-    have hd2 : (err10.drop 8).length = 2 := by simp [h10]
-    simp only [List.append_assoc]
-    rw [List.drop_left' hd2, List.take_left' h6]
+    dsimp only [outWs']; simp only [List.append_assoc]; rw [List.drop_left' hd2, List.take_left' h6]
   have he3 : (outWs'.drop 8).take outX.length = outX := by
     dsimp only [outWs']
-    have h8 : (err10.drop 8 ++ outMid6).length = 8 := by simp [h10, h6]
-    have hrew : err10.drop 8 ++ outMid6 ++ outX ++ outY ++ outTail =
-        (err10.drop 8 ++ outMid6) ++ (outX ++ (outY ++ outTail)) := by
-      simp only [List.append_assoc]
-    rw [hrew, List.drop_left' h8, List.take_left' rfl]
+    rw [show err10.drop 8 ++ outMid6 ++ outX ++ outY ++ outTail =
+      (err10.drop 8 ++ outMid6) ++ (outX ++ (outY ++ outTail)) by simp only [List.append_assoc],
+      List.drop_left' h8, List.take_left' rfl]
   have he4 : (outWs'.drop (8 + outX.length)).take outY.length = outY := by
     dsimp only [outWs']
-    have h8x : (err10.drop 8 ++ outMid6 ++ outX).length = 8 + outX.length := by
-      simp [h10, h6]; omega
-    have hrew : err10.drop 8 ++ outMid6 ++ outX ++ outY ++ outTail =
-        (err10.drop 8 ++ outMid6 ++ outX) ++ (outY ++ outTail) := by
-      simp only [List.append_assoc]
-    rw [hrew, List.drop_left' h8x, List.take_left' rfl]
-  have he5 : outWs'.drop (8 + outX.length + outY.length) = outTail := by
-    dsimp only [outWs']
-    have h8xy : (err10.drop 8 ++ outMid6 ++ outX ++ outY).length =
-        8 + outX.length + outY.length := by
-      simp [h10, h6]; omega
-    rw [List.drop_left' h8xy]
-  rw [he1, he2, he3, he4, he5] at hsp
-  exact hsp.symm
+    rw [show err10.drop 8 ++ outMid6 ++ outX ++ outY ++ outTail =
+      (err10.drop 8 ++ outMid6 ++ outX) ++ (outY ++ outTail) by simp only [List.append_assoc],
+      List.drop_left' h8x, List.take_left' rfl]
+  have he5 : outWs'.drop (8 + outX.length + outY.length) = outTail := List.drop_left' h8xy
+  rw [he1, he2, he3, he4, he5] at hsp; exact hsp.symm
 
 /-! ## 3. `BWN1` Regularizer / Box / Group Validation Predicates -/
 
@@ -323,10 +320,12 @@ public theorem f64_not_nan_cases (b : BitVec 64)
   by_cases hfin : f64Exp b < 2047
   · exact Or.inl ((f64IsFinite_iff_exp_lt b).mpr hfin)
   · right
-    have he2047 : f64Exp b = 2047 := by omega
+    have he2047 : f64Exp b = 2047 :=
+      Nat.le_antisymm (Nat.le_of_lt_succ hexpLt) (Nat.le_of_not_lt hfin)
     have hnotLt : ¬(2047 * 2 ^ 52 < (b &&& 0x7FFFFFFFFFFFFFFF#64).toNat) := hnn
     rw [f64AbsBits_eq_exp_mant, he2047] at hnotLt
-    have hm0 : f64Mant b = 0 := by omega
+    have hm0 : f64Mant b = 0 :=
+      Nat.eq_zero_of_not_pos fun hp => hnotLt (Nat.lt_add_of_pos_right hp)
     have hdec := f64_toNat_decomp b
     rw [he2047, hm0, Nat.add_zero] at hdec
     cases hs : f64Sign b
@@ -369,18 +368,16 @@ public theorem decodeBlockKind_isSome_of_le_two {k : Nat} (hk : k ≤ 2) :
     (decodeBlockKind k).isSome = true := by
   match k with
   | 0 | 1 | 2 => rfl
-  | _ + 3 => omega
+  | _ + 3 =>
+    exact absurd (Nat.le_of_succ_le_succ (Nat.le_of_succ_le_succ hk)) (Nat.not_succ_le_zero _)
 
 public theorem probNonnegVecOk_of_all {pws : List (BitVec 64)} {p off : Nat}
     (h : ∀ j : Fin p,
       f64IsFinite (pws.getD (off + j.val) 0#64) = true ∧
       0 ≤ f64ValRat (pws.getD (off + j.val) 0#64)) :
-    probNonnegVecOk pws p off = true := by
-  unfold probNonnegVecOk
-  refine List.all_eq_true.mpr fun j _ => ?_
-  obtain ⟨hf, hnn⟩ := h j
-  dsimp only
-  rw [hf, decide_eq_true hnn]; rfl
+    probNonnegVecOk pws p off = true :=
+  List.all_eq_true.mpr fun j _ => by
+    obtain ⟨hf, hnn⟩ := h j; dsimp only; rw [hf, decide_eq_true hnn]; rfl
 
 public theorem probBoxOk_of_all {pws : List (BitVec 64)} {p offLo offHi : Nat}
     (h : ∀ j : Fin p,
@@ -388,11 +385,9 @@ public theorem probBoxOk_of_all {pws : List (BitVec 64)} {p offLo offHi : Nat}
         decodeLoBound (pws.getD (offLo + j.val) 0#64) = some loO ∧
         decodeHiBound (pws.getD (offHi + j.val) 0#64) = some hiO ∧
         optBoundLe loO hiO = true) :
-    probBoxOk pws p offLo offHi = true := by
-  unfold probBoxOk
-  refine List.all_eq_true.mpr fun j _ => ?_
-  obtain ⟨loO, hiO, hdl, hdh, hle⟩ := h j
-  rw [hdl, hdh]; exact hle
+    probBoxOk pws p offLo offHi = true :=
+  List.all_eq_true.mpr fun j _ => by
+    obtain ⟨loO, hiO, hdl, hdh, hle⟩ := h j; rw [hdl, hdh]; exact hle
 
 public theorem probGrpOk_zero (pws : List (BitVec 64)) {p offGp offGk offGw : Nat}
     (hp1 : 1 ≤ p) : probGrpOk pws p 0 offGp offGk offGw = true := by
@@ -400,10 +395,10 @@ public theorem probGrpOk_zero (pws : List (BitVec 64)) {p offGp offGk offGw : Na
   simp only [beq_self_eq_true, ↓reduceIte, Bool.and_true]
   refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨rfl, by simp⟩, ?_⟩
   refine List.all_eq_true.mpr fun g _ => ?_
-  have hg0 : g.val = 0 := by have h := g.isLt; simp only [beq_self_eq_true, ↓reduceIte] at h; omega
-  have hlt : 0 < p := by omega
+  have hg0 : g.val = 0 :=
+    Nat.lt_one_iff.mp (by have h := g.isLt; simp only [beq_self_eq_true, ↓reduceIte] at h; exact h)
   simp only [Fin.castSucc, Fin.succ, hg0, Fin.val_castAdd, Option.isSome_some, Bool.and_true]
-  exact decide_eq_true hlt
+  exact decide_eq_true hp1
 
 public theorem probGrpOk_pos {pws : List (BitVec 64)} {p ng offGp offGk offGw : Nat}
     (hngPos : 0 < ng)
@@ -415,7 +410,7 @@ public theorem probGrpOk_pos {pws : List (BitVec 64)} {p ng offGp offGk offGw : 
       f64IsFinite (pws.getD (offGw + k.val) 0#64) = true ∧
       0 ≤ f64ValRat (pws.getD (offGw + k.val) 0#64)) :
     probGrpOk pws p ng offGp offGk offGw = true := by
-  have hnz : (ng == 0) = false := beq_false_of_ne (by omega)
+  have hnz : (ng == 0) = false := beq_false_of_ne (Nat.ne_of_gt hngPos)
   unfold probGrpOk probGPtrFn probGKindOpt
   simp only [hnz, Bool.false_eq_true, ↓reduceIte]
   refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
@@ -441,20 +436,21 @@ public theorem prob_grp_split_mem (probPtr : BitVec 64) (pws : List (BitVec 64))
          ((pws.drop (offGp + wGp + wGk)).take ng) ⋆
        array64 (probPtr + BitVec.ofNat 64 (8 * (offGp + wGp + wGk + ng)))
          (pws.drop (offGp + wGp + wGk + ng))) := by
-  have h1 := array64_split_at' probPtr pws offGp (by omega)
+  have h3le : offGp + wGp + wGk ≤ pws.length := Nat.le_trans (Nat.le_add_right _ ng) hlen
+  have h2le : offGp + wGp ≤ pws.length := Nat.le_trans (Nat.le_add_right _ wGk) h3le
+  have h1le : offGp ≤ pws.length := Nat.le_trans (Nat.le_add_right _ wGp) h2le
+  have h1 := array64_split_at' probPtr pws offGp h1le
   have h2 := array64_split_at' (probPtr + BitVec.ofNat 64 (8 * offGp)) (pws.drop offGp) wGp
-    (by simp; omega)
+    (le_drop_of_add_le h2le)
   have ha : ∀ a b : Nat,
       probPtr + BitVec.ofNat 64 (8 * a) + BitVec.ofNat 64 (8 * b) =
-        probPtr + BitVec.ofNat 64 (8 * (a + b)) := fun a b => by
-    rw [BitVec.add_assoc]; congr 1
-    rw [← BitVec.ofNat_add, Nat.mul_add]
+        probPtr + BitVec.ofNat 64 (8 * (a + b)) := fun a b => by rw [add_ofNat_eq, ← Nat.mul_add]
   have h3 := array64_split_at' (probPtr + BitVec.ofNat 64 (8 * (offGp + wGp)))
-    ((pws.drop offGp).drop wGp) wGk (by simp; omega)
+    ((pws.drop offGp).drop wGp) wGk (by rw [List.drop_drop]; exact le_drop_of_add_le h3le)
   have h4 := array64_split_at' (probPtr + BitVec.ofNat 64 (8 * (offGp + wGp + wGk)))
-    (((pws.drop offGp).drop wGp).drop wGk) ng (by simp; omega)
-  rw [h1, h2, ha, h3, ha, h4, ha]
-  simp only [List.drop_drop, sep_assoc]
+    (((pws.drop offGp).drop wGp).drop wGk) ng
+    (by rw [List.drop_drop, List.drop_drop, ← Nat.add_assoc]; exact le_drop_of_add_le hlen)
+  rw [h1, h2, ha, h3, ha, h4, ha]; simp only [List.drop_drop, sep_assoc]
   rw [array64_eq_array_i32_unpack (probPtr + BitVec.ofNat 64 (8 * offGp)),
     array64_eq_array_i32_unpack (probPtr + BitVec.ofNat 64 (8 * (offGp + wGp)))]
 

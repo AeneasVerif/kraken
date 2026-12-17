@@ -19,7 +19,6 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.WPLemmas
 import Kraken.Separation
-import Init.Omega
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -114,9 +113,9 @@ theorem slvs2Fb64ArrayAt_slice {p : BitVec 64} {ws : List Fb64Word} {k len : Nat
      (Slvs2Fb64ArrayAt p pre ⋆
       Slvs2Fb64ArrayAt (p + BitVec.ofNat 64 (16 * (k + len))) suf ⋆ R)) m := by
   intro pre mid suf
-  have hpreL : pre.length = k := List.length_take_of_le (by omega)
+  have hpreL : pre.length = k := List.length_take_of_le (by c0_grind)
   have hmidL : mid.length = len := by
-    dsimp only [mid]; rw [List.length_take, List.length_drop]; omega
+    dsimp only [mid]; rw [List.length_take, List.length_drop]; c0_grind
   have hsufL : suf.length = ws.length - (k + len) := List.length_drop
   have hwsEq : ws = pre ++ (mid ++ suf) := by
     dsimp only [pre, mid, suf]
@@ -146,29 +145,29 @@ theorem slvs2Fb64ArrayAt_unslice {p : BitVec 64} {pre mid' suf : List Fb64Word} 
   have hptr : p + BitVec.ofNat 64 (16 * k) + BitVec.ofNat 64 (16 * len) =
       p + BitVec.ofNat 64 (16 * (k + len)) := by
     rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-  refine ⟨by simp [hpreL, hmidL]; omega, ?_, ?_, ?_, ?_⟩
+  refine ⟨by simp [hpreL, hmidL]; c0_grind, ?_, ?_, ?_, ?_⟩
   · intro j hj
-    have hj1 : j < (pre ++ mid').length := by simp [hpreL]; omega
-    have hj2 : j < pre.length := by omega
-    have hj3 : j < (pre ++ mid' ++ suf).length := by simp [hpreL, hmidL]; omega
+    have hj1 : j < (pre ++ mid').length := by simp [hpreL]; c0_grind
+    have hj2 : j < pre.length := by c0_grind
+    have hj3 : j < (pre ++ mid' ++ suf).length := by simp [hpreL, hmidL]; c0_grind
     simp only [List.getD, List.getElem?_eq_getElem hj3, List.getElem?_eq_getElem hj2,
       Option.getD_some, List.getElem_append_left hj1, List.getElem_append_left hj2]
   · intro j hj
-    have hj1 : k + j < (pre ++ mid').length := by simp [hpreL, hmidL]; omega
-    have hj2 : j < mid'.length := by omega
-    have hj3 : k + j < (pre ++ mid' ++ suf).length := by simp [hpreL, hmidL]; omega
-    have hge : pre.length ≤ k + j := by omega
+    have hj1 : k + j < (pre ++ mid').length := by simp [hpreL, hmidL]; c0_grind
+    have hj2 : j < mid'.length := by c0_grind
+    have hj3 : k + j < (pre ++ mid' ++ suf).length := by simp [hpreL, hmidL]; c0_grind
+    have hge : pre.length ≤ k + j := by c0_grind
     simp only [List.getD, List.getElem?_eq_getElem hj3, List.getElem?_eq_getElem hj2,
       Option.getD_some]
     rw [List.getElem_append_left hj1, List.getElem_append_right hge]
-    congr 1; omega
+    congr 1; c0_grind
   · intro j hj
-    have hj3 : k + len + j < (pre ++ mid' ++ suf).length := by simp [hpreL, hmidL]; omega
+    have hj3 : k + len + j < (pre ++ mid' ++ suf).length := by simp [hpreL, hmidL]; c0_grind
     have hge : (pre ++ mid').length ≤ k + len + j := by simp [hpreL, hmidL]
     simp only [List.getD, List.getElem?_eq_getElem hj3, List.getElem?_eq_getElem hj,
       Option.getD_some]
     rw [List.getElem_append_right hge]
-    congr 1; simp only [List.length_append, hpreL, hmidL]; omega
+    congr 1; simp only [List.length_append, hpreL, hmidL]; c0_grind
   · rw [List.append_assoc, slvs2Fb64ArrayAt_append, slvs2Fb64ArrayAt_append, hpreL, hmidL, hptr]
     fperm hm
 
@@ -288,7 +287,7 @@ public theorem ad_node_op_of_eq {ws : List (BitVec 64)} {P : Slvs2Problem} {idx 
   have hEqN : slvs1GetU32 ws 8 (4 * idx) = n := by
     have h1 := congrArg BitVec.toNat heq
     rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h1; exact h1
+      Nat.mod_eq_of_lt (by c0_grind), Nat.mod_eq_of_lt (by c0_grind)] at h1; exact h1
   rw [hNdEq]; unfold slvs2ExtractNode
   change (Slvs2Op.ofNat? (slvs1GetU32 ws 8 (4 * idx))).getD .const = _
   rw [hEqN]
@@ -296,7 +295,7 @@ public theorem ad_node_op_of_eq {ws : List (BitVec 64)} {P : Slvs2Problem} {idx 
 public theorem ad_node_val_ptr_eq (scrPtr : BitVec 64) (nv : Nat) (hnv : nv ≤ 2048) :
     scrPtr + 512 + (4 * (BitVec.ofNat 32 nv).setWidth 64 + 7 &&& ~~~7) =
       scrPtr + BitVec.ofNat 64 (slvs2OffVal nv) := by
-  rw [bv64_align8_4x nv (by omega)]
+  rw [bv64_align8_4x nv (by c0_grind)]
   unfold slvs2OffVal slvs2TmpBytes slvs2Align8 slvs1Align8
   rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
@@ -321,8 +320,8 @@ public theorem fb64_exp_le_2p40 {w : Fb64Word} (hwf : w.Wf) (hfin : w.rad_m ≠ 
   have he : w.exp.toInt.natAbs ≤ 2 ^ 29 := by
     have h := hF.2.2; unfold fb64MaxExp at h
     have h1 : (1 <<< 29 : Int) = 2 ^ 29 := by decide
-    rw [h1] at h; simp only [Int.ofNat_eq_natCast] at h; omega
-  exact ⟨by rw [hse]; simp only [Int.ofNat_eq_natCast]; omega, hse⟩
+    rw [h1] at h; simp only [Int.ofNat_eq_natCast] at h; c0_grind
+  exact ⟨by rw [hse]; simp only [Int.ofNat_eq_natCast]; c0_grind, hse⟩
 
 public theorem mem_cast_of {Q P : Mem 64 → Prop} {m1 m2 : Mem 64}
     (_hsrc : Q m1) (h : P m1) (heq : m1 = m2 := by rfl) : P m2 := heq ▸ h
@@ -503,7 +502,7 @@ public theorem ad_node_op_le_12 {ws : List (BitVec 64)} {P : Slvs2Problem} {idx 
   · rw [hbad] at hchk; cases hchk
   · simp only [Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq, not_or] at hbad
     cases hp : P.isV2 <;> rw [hp] at hbad <;> simp at hbad <;>
-      change slvs2GetU32 ws 8 (4 * idx) ≤ 12 <;> omega
+      change slvs2GetU32 ws 8 (4 * idx) ≤ 12 <;> c0_grind
 
 public theorem slvs1_valid_word_bounds {ws : List (BitVec 64)} {P : Slvs2Problem}
     (hV : Slvs2ValidInput ws P) :
@@ -525,12 +524,12 @@ public theorem slvs1_valid_word_bounds {ws : List (BitVec 64)} {P : Slvs2Problem
     have hh := hE.1; unfold slvs2CheckHeader at hh
     by_cases h8 : ws.length < 8
     · rw [ite_eq_left h8] at hh; cases hh
-    · omega
+    · c0_grind
   have hval : slvs1ValidDims P.flags P.nVars P.mEqs P.nNodes P.nConsts P.nGuards = true :=
     Classical.byContradiction fun hnf => by
       have h0 : slvs1ExpectedBytes P.flags P.nVars P.mEqs P.nNodes P.nConsts P.nGuards = 0 := by
         unfold slvs1ExpectedBytes; rw [ite_eq_right hnf]
-      omega
+      c0_grind
   unfold slvs1ExpectedBytes slvs1PayloadBytesRaw slvs1HdrBytes at hlen
   rw [ite_eq_left hval] at hlen
   have ha1 := slvs1Align8_div8_mul8 (4 * P.mEqs)
@@ -539,7 +538,7 @@ public theorem slvs1_valid_word_bounds {ws : List (BitVec 64)} {P : Slvs2Problem
   rcases Bool.eq_false_or_eq_true P.resOnly with hro | hro <;>
     rcases Bool.eq_false_or_eq_true P.boxGdt with hbg | hbg <;> by_cases hng0 : 0 < P.nGuards <;>
     simp only [hro, hbg, hng0, Bool.false_eq_true, and_self, and_false, false_and,
-      ↓reduceIte] at hlen ⊢ <;> omega
+      ↓reduceIte] at hlen ⊢ <;> c0_grind
 
 end Kit
 

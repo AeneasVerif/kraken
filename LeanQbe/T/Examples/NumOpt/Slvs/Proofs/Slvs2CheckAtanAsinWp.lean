@@ -22,7 +22,6 @@ import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import Kraken.Separation
-import Init.Omega
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckHelpers
@@ -99,7 +98,7 @@ private theorem f64_half_aa :
 
 private theorem cPow_odd_mul_sq (t : CReal) (k : Nat) (hk : 1 ≤ k) :
     cPow t (2 * k - 1) * (t * t) = cPow t (2 * k + 1) := by
-  have heq : 2 * k + 1 = (2 * k - 1) + 1 + 1 := by omega
+  have heq : 2 * k + 1 = (2 * k - 1) + 1 + 1 := by c0_grind
   rw [heq]
   change cPow t (2 * k - 1) * (t * t) = t * (t * cPow t (2 * k - 1))
   grind
@@ -125,7 +124,7 @@ private theorem cAtanSumC_succ_even (t : CReal) (k : Nat) (hev : k % 2 = 0) :
   change _ = cAtanSumC t k +
     (if k % 2 = 1 then (-1 : CReal) else 1) * cPow t (2 * k + 1) /
       CReal.ofRat ((2 * k + 1 : Nat) : Rat)
-  have hne : ¬ k % 2 = 1 := by omega
+  have hne : ¬ k % 2 = 1 := by c0_grind
   simp only [hne, ↓reduceIte, CReal.div_eq_mul_inv]; grind
 
 private theorem fb64_arr7_unfold (p : BitVec 64) (a0 a1 a2 a3 a4 a5 a6 : Fb64Word) :
@@ -180,7 +179,7 @@ theorem slvs2_ball_atan_halve4_wp (Γ : Env)
     have h := fb64WordAt_to_slot (by fperm hMem : (Fb64WordAt wPtr w0 ⋆ _) m)
     fperm h
   obtain ⟨l0, o0, l1, o1, l2, o2, hm1⟩ := fb64Slot_copy hInitSlot
-  unfold Func.wp slvs2_ball_atan_halve4_body
+  dsimp only [Func.wp, slvs2_ball_atan_halve4_body]
   sym => fsteps_nogrp; ftactic =>
   rw [hzAdd]; refine ⟨_, l0, o0, ?_⟩; sym => fsteps_nogrp; ftactic =>
   rw [hzAdd]; refine ⟨_, l1, o1, ?_⟩; sym => fsteps_nogrp; ftactic =>
@@ -207,7 +206,7 @@ theorem slvs2_ball_atan_halve4_wp (Γ : Env)
             have h : step < (4 : BitVec 64) := by assumption
             rw [BitVec.lt_def] at h
             have h4 : (4 : BitVec 64).toNat = 4 := rfl
-            omega
+            c0_grind
           apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_1]
           refine hSqr _ _ _ _ ⟨a0, _, fb64WordAt_reads (by fperm hml) hwf0,
             fb64WordAt_to_slot (by fperm hml), fun b1 m1 hwf1 h1Enc hm1' => ?_⟩
@@ -271,13 +270,14 @@ theorem slvs2_ball_atan_halve4_wp (Γ : Env)
             · tactic =>
                 have hs1 : (step + 1#64).toNat = step.toNat + 1 := by
                   rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                    Nat.mod_eq_of_lt (by omega)]
-                rw [show (step + 1 : BitVec 64).toNat = step.toNat + 1 from hs1]; omega
+                    Nat.mod_eq_of_lt (by c0_grind)]
+                rw [show (step + 1 : BitVec 64).toNat = step.toNat + 1 from hs1]; c0_grind
             · tactic =>
                 have hs1 : (step + 1#64).toNat = step.toNat + 1 := by
                   rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                    Nat.mod_eq_of_lt (by omega)]
-                refine ⟨by rw [show (step + 1 : BitVec 64).toNat = step.toNat + 1 from hs1]; omega,
+                    Nat.mod_eq_of_lt (by c0_grind)]
+                refine ⟨by
+                    rw [show (step + 1 : BitVec 64).toNat = step.toNat + 1 from hs1]; c0_grind,
                   b0, b1, b2, b3, b4, b5, b6, hwf0',
                   by rw [show (step + 1 : BitVec 64).toNat = step.toNat + 1 from hs1]
                      exact hNextEnc,
@@ -287,7 +287,7 @@ theorem slvs2_ball_atan_halve4_wp (Γ : Env)
             have hnot : ¬ step < (4 : BitVec 64) := by assumption
             rw [BitVec.lt_def] at hnot
             have h4 : (4 : BitVec 64).toNat = 4 := rfl
-            omega
+            c0_grind
           rw [hs4] at h0Enc
           obtain ⟨l3, o3, l4, o4, l5, o5, hmFin⟩ := fb64Slot_copy (by fperm hml :
             (Fb64Slot resPtr ⋆ Fb64WordAt wPtr a0 ⋆ _) _)
@@ -316,7 +316,7 @@ theorem slvs2_ball_atan_taylor_wp (Γ : Env)
   rcases wks with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6,
     _ | ⟨_, _⟩⟩⟩⟩⟩⟩⟩⟩ <;> simp at hLen
   rw [fb64_arr7_unfold] at hMem
-  unfold Func.wp slvs2_ball_atan_taylor_body
+  dsimp only [Func.wp, slvs2_ball_atan_taylor_body]
   sym => fsteps_nogrp; ftactic =>
   apply wp_call_of_spec; dsimp only [vals, Arg.val]
   refine hFromF64 _ _ _ _ ⟨_, fb64WordAt_to_slot (by fperm hMem),
@@ -419,7 +419,7 @@ theorem slvs2_ball_atan_taylor_wp (Γ : Env)
                         have h : k < (10 : BitVec 64) := by assumption
                         rw [BitVec.lt_def] at h
                         have h10 : (10 : BitVec 64).toNat = 10 := rfl
-                        omega
+                        c0_grind
                       apply wp_call_of_spec; dsimp only [vals, Arg.val]
                       rw [mul16_3, mul16_2]
                       refine hMul _ _ _ _ ⟨a2, bw2, _, fb64WordAt_reads (by fperm hml) hwfA2,
@@ -443,16 +443,16 @@ theorem slvs2_ball_atan_taylor_wp (Γ : Env)
                         have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
                         have h2k : ((2 : BitVec 64) * k).toNat = 2 * k.toNat := by
                           rw [BitVec.toNat_mul, show (2 : BitVec 64).toNat = 2 from rfl,
-                            Nat.mod_eq_of_lt (by omega)]
+                            Nat.mod_eq_of_lt (by c0_grind)]
                         have hN : ((2 : BitVec 64) * k + 1).toNat = 2 * k.toNat + 1 := by
                           rw [BitVec.toNat_add, h2k, show (1 : BitVec 64).toNat = 1 from rfl,
-                            Nat.mod_eq_of_lt (by omega)]
+                            Nat.mod_eq_of_lt (by c0_grind)]
                         rw [BitVec.toInt_eq_toNat_cond, hN]
-                        simp only [show 2 * (2 * k.toNat + 1) < 2 ^ 64 by omega,
+                        simp only [show 2 * (2 * k.toNat + 1) < 2 ^ 64 by c0_grind,
                           ↓reduceIte, Int.ofNat_eq_natCast]
                       have hDenNe : CReal.ofRat ((2 * k.toNat + 1 : Nat) : Rat) ≠ 0 := by
                         have h : (0 : CReal) < CReal.ofRat ((2 * k.toNat + 1 : Nat) : Rat) :=
-                          (CReal.ofRat_lt_iff 0 _).mpr (Rat.natCast_pos.mpr (by omega))
+                          (CReal.ofRat_lt_iff 0 _).mpr (Rat.natCast_pos.mpr (by c0_grind))
                         exact h.2.symm
                       sym => fsteps_nogrp; ftactic =>
                       apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_4]
@@ -481,7 +481,7 @@ theorem slvs2_ball_atan_taylor_wp (Γ : Env)
                         fun t ht => h6Enc _ _ (hNextPow t ht) (h5Enc _ h4Enc hDenNe)
                       have hk1 : (k + 1#64).toNat = k.toNat + 1 := by
                         rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                          Nat.mod_eq_of_lt (by omega)]
+                          Nat.mod_eq_of_lt (by c0_grind)]
                       dsimp only
                       refine wp_join_state0 (α := Fb64Word)
                         (Inv := fun a1' m12 =>
@@ -493,11 +493,11 @@ theorem slvs2_ball_atan_taylor_wp (Γ : Env)
                             Fb64WordAt (wPtr + 80#64) b5 ⋆ Fb64WordAt (wPtr + 96#64) b6 ⋆ R)
                             m12)
                         (fun _ a1' m12 ⟨hwfA1', hSum', hm12⟩ =>
-                          ih (k + 1#64, ()) m12 (by rw [hk1]; omega)
-                            ⟨by rw [hk1]; omega, by rw [hk1]; omega,
+                          ih (k + 1#64, ()) m12 (by rw [hk1]; c0_grind)
+                            ⟨by rw [hk1]; c0_grind, by rw [hk1]; c0_grind,
                               a1', b3, b3, b4, b5, b6, hwfA1', hwf3,
                               fun t ht => by
-                                rw [hk1, show 2 * (k.toNat + 1) - 1 = 2 * k.toNat + 1 by omega]
+                                rw [hk1, show 2 * (k.toNat + 1) - 1 = 2 * k.toNat + 1 by c0_grind]
                                 exact ⟨hSum' t ht, hNextPow t ht⟩,
                               hm12⟩)
                         (fun Jm hJm => ?_)
@@ -532,7 +532,7 @@ theorem slvs2_ball_atan_taylor_wp (Γ : Env)
                         have hnot : ¬ k < (10 : BitVec 64) := by assumption
                         rw [BitVec.lt_def] at hnot
                         have h10 : (10 : BitVec 64).toNat = 10 := rfl
-                        omega
+                        c0_grind
                       rw [hk10] at hLoopEnc
                       apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_3, mul16_2]
                       refine hMul _ _ _ _ ⟨a2, bw2, _, fb64WordAt_reads (by fperm hml) hwfA2,
@@ -606,7 +606,7 @@ theorem slvs2_ball_atan_point_wp (Γ : Env)
   rcases wks with _ | ⟨w0, rest⟩ <;> simp at hLen
   have hRX := fb64WordAt_reads (by fperm hMem) hWfX
   have hzAdd : wPtr + (0 : BitVec 64) * 16 = wPtr := by rw [mul16_0, BitVec.add_zero]
-  unfold Func.wp slvs2_ball_atan_point_body
+  dsimp only [Func.wp, slvs2_ball_atan_point_body]
   sym => fsteps_nogrp; ftactic =>
   refine ⟨_, hRX.2.1, ?_⟩
   sym =>
@@ -672,7 +672,7 @@ theorem slvs2_ball_asin_point_wp (Γ : Env)
     have h2 : wPtr + 32#64 + 16#64 = wPtr + 48#64 := by rw [BitVec.add_assoc]; rfl
     have h3 : wPtr + 48#64 + 16#64 = wPtr + 64#64 := by rw [BitVec.add_assoc]; rfl
     rw [h1, h2, h3]; exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
-  unfold Func.wp slvs2_ball_asin_point_body
+  dsimp only [Func.wp, slvs2_ball_asin_point_body]
   sym => fsteps_nogrp; ftactic =>
   refine ⟨_, hRP0.2.1, ?_⟩
   sym =>
@@ -807,7 +807,7 @@ theorem slvs2_ball_hull_wp (Γ : Env)
     apply wp_call_of_spec; dsimp only [vals, Arg.val]
     refine hIndet _ _ _ _ ⟨_, by fperm hMem, fun wRes m1 hwfR hRE hm1 =>
       hQ wRes [w0, w1, w2, w3] m1 hwfR rfl (fun _ _ _ _ _ _ _ => hRE _) (by fperm hm1)⟩
-  unfold Func.wp slvs2_ball_hull_body
+  dsimp only [Func.wp, slvs2_ball_hull_body]
   refine wp_join0_unit (fun _ => hInd0) (fun J0 hJ0 => ?_)
   sym => fsteps_nogrp; ftactic =>
   refine ⟨_, hRLo.2.1, ?_⟩
@@ -895,7 +895,7 @@ theorem slvs2_ball_asin_wp (Γ : Env)
     intro a0 a1; funext mx; simp only [Slvs2Fb64ArrayAt]
     exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
   rw [hArr16] at hMem
-  unfold Func.wp slvs2_ball_asin_body
+  dsimp only [Func.wp, slvs2_ball_asin_body]
   sym => fsteps_nogrp; ftactic =>
   apply wp_call_of_spec; dsimp only [vals, Arg.val]
   refine hAbsLt1 _ _ _ _ ⟨wa, [w0, w1], _, hWfA, rfl, by rw [hArr2]; fperm hMem,
@@ -1011,7 +1011,7 @@ theorem slvs2_ball_asin_wp (Γ : Env)
               apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_1, mul16_3, mul16_4]
               refine hAsinPt _ _ _ _ ⟨wHi, rest1, _, hwfHi, hRL1, hAsHiMem,
                 fun wAsHi rest2 m7 hwfAH hRL2 hAHEnc hm7 => ?_⟩
-              have h4 : 0 + 4 ≤ rest2.length := by omega
+              have h4 : 0 + 4 ≤ rest2.length := by c0_grind
               obtain ⟨_, hR4L, _, hSl4⟩ := slvs2Fb64ArrayAt_slice (k := 0) (len := 4) h4
                 (by fperm hm7 : (Slvs2Fb64ArrayAt (wPtr + 64#64) rest2 ⋆ _) m7)
               simp only [Nat.mul_zero, BitVec.add_zero, List.take_zero, List.drop_zero,
@@ -1058,7 +1058,7 @@ theorem slvs2_ball_acos_wp (Γ : Env)
       Slvs2Fb64ArrayAt (wPtr + 32#64) rest ⋆ (Fb64Slot resPtr ⋆ Fb64WordAt wPtr w0 ⋆ R)) m := by
     have h := fb64WordAt_to_slot (by fperm hMem : (Fb64WordAt (wPtr + 16#64) w1 ⋆ _) m)
     fperm h
-  unfold Func.wp slvs2_ball_acos_body
+  dsimp only [Func.wp, slvs2_ball_acos_body]
   sym => fsteps_nogrp; ftactic =>
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_1, mul16_2]
   refine hAsin _ _ _ _ ⟨wa, rest, _, hWfA, hLen, hAsinPre,

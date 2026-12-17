@@ -6,12 +6,15 @@ module
 
 public import LeanQbe.T.Examples.GrindCheckers.CC.Proc
 public import LeanQbeAttest
+public import LeanQbe.T.Native.Qbe3WpElab
+import LeanQbe.T.FlatLemmas
 import Common.MetaBench
 import Common.ExecJit
 import Common.BenchCases
 meta import Lean
 meta import LeanQbeNative
 meta import LeanQbeAttest
+meta import LeanQbe.T.Native.Qbe3WpElab
 meta import LeanQbe.T.Examples.GrindCheckers.CC.Proc
 meta import Common.MetaBench
 meta import Common.ExecJit
@@ -31,6 +34,11 @@ namespace CcBench
 
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec
 open LeanQbe.T.Examples.GrindCheckers.CC
+
+/-- Pre-proved `ccUnit.mod.opsDet = true` (`O(1)` lookup in `Qbe3WpElab` instead of re-reducing
+`exprOpsDet` on every benchmark repetition). -/
+@[qbe_ops_det] public theorem ccUnit_opsDet : ccUnit.mod.opsDet = true :=
+  qbeUnit_opsDet_of_exprOpsDet ccUnit (by t_kernel_rfl)
 
 meta section
 
@@ -317,7 +325,7 @@ private def benchC0AndAttest (label : String) (kind : BenchKind) (goalTy : Expr)
     name := thmName, levelParams := [], type := goalTy, value := prfVal
   }
   addDecl decl
-  auditAttestedObsAxioms label thmName "_obs"
+  auditAttestedObsAxioms label thmName
 
   let bestKer ← checkDeclsBestOf envWithObs #[decl] 5 (← getOptions)
   setEnv envBefore

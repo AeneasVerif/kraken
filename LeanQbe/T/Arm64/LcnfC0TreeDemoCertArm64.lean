@@ -25,7 +25,7 @@ depth `D = 16`, `exportBound = 1144 ≤ 2048`) and compositionally appended onto
 1. `treeDemoArm64ProgCert`: `2`-chunk `.recBudgetSCC` user certificate (`treeSum`, `treeSize`)
    with `ext := rtC0CoreArm64AllExt`.
 2. `treeDemoArm64Cert`: closed `82`-function `LinkedCertScc` (`maxBound = 2048`,
-   `bound treeDemoSumName = 1040`, `bound treeDemoSizeName = 1040`).
+   `bound treeDemoSumName = 1144`, `bound treeDemoSizeName = 1144`).
 3. `treeDemoArm64_treeSum_fnSpec` & `treeDemoArm64_treeSize_fnSpec`: source-level
    `armTarget.Defined` + `armTarget.FnSpec` via `LinkedCertScc.fnSpec_host_src_of_le`.
 4. `treeDemoArm64_treeSum_sample_run`, `treeDemoArm64_treeSum_leaf_run`,

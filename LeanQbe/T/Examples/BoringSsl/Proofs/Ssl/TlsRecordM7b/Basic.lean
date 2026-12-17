@@ -49,8 +49,9 @@ FrameCalc V2.9 helpers (`0` `public section`, `<= std3`, `framecalc.check true`)
 1. **Kernel-Verified DOIT Safety & 99.5% Stackalloc Reduction:**
    - `tflatStackBytes` / `tflatStackAlignedBytes` summing exact static `stackalloc` bytes
    - `bssl_tls_record_m7b_doit` (`fnIsDoitSafe = true` for both functions)
-   - `bssl_tls_record_m7b_stack_verified`: `57` B raw / `80` B 16B-aligned (`<= 160` B) vs M6's
-     `16,442` / `16,740` B raw (`16,480` / `16,768` B aligned).
+   - `bssl_tls_record_m7b_stack_verified`: `57` B raw / `80` B 16B-aligned (`<= 160` B) per-function
+     QBE IR static `stackalloc` (excluding AEAD callee frames) vs M6's `16,442` / `16,740` B raw
+     (`16,480` / `16,752` B aligned).
 2. **Uniform Case-4 Exact In-Place `EvpAeadDispatch` Bridges:**
    - `evpAeadDispatch_lookup_inplace_sealv` (Case 4 `outPtr = ptPtr` across all 3 cipher suites)
    - `evpAeadDispatch_lookup_inplace_openv` (Case 4 `outPtr = ctPtr` across all 3 cipher suites).

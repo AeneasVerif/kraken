@@ -11,6 +11,8 @@ public import BvDecideQbe.CecFFI
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.Examples.Native.AriscaWasmShipped
 public import LeanQbe.T.Examples.Native.AriscaCheck
+public import LeanQbe.T.Examples.Native.BvDecideUnitsDet
+public import LeanQbe.T.Examples.Native.AriscaWasmShippedDet
 public import BvDecideQbeHost
 public import Tier1.Host
 public import Tier1.PostKit
@@ -24,6 +26,8 @@ public meta import LeanQbe.T.Native.ExecConfig
 public meta import LeanQbe.T.FastInterp.Realization
 public meta import LeanQbe.T.Examples.Native.AriscaWasmShipped
 public meta import LeanQbe.T.Examples.Native.AriscaCheck
+public meta import LeanQbe.T.Examples.Native.BvDecideUnitsDet
+public meta import LeanQbe.T.Examples.Native.AriscaWasmShippedDet
 public meta import BvDecideQbeHost
 public meta import Tier1.Host
 public meta import Tier1.PostKit

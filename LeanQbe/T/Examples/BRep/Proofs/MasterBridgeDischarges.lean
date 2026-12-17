@@ -24,9 +24,6 @@ import LeanQbe.T.Examples.BRep.Proofs.Set3Math
 import LeanQbe.T.Examples.BRep.Proofs.Tier0Math
 import LeanQbe.T.Examples.BRep.Proofs.UvArrangeMath
 import Init.Data.Rat.Lemmas
-import Init.Grind.Ordered.Rat
-import Init.Grind
-import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -69,6 +66,38 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
+
+/-! ## 0. Pure-Kernel `Rat` Order Helpers -/
+
+private theorem r_lt_le {a b c : Rat} (h1 : a < b) (h2 : b ≤ c) : a < c :=
+  Rat.not_le.mp fun hca => Rat.not_le.mpr h1 (Rat.le_trans h2 hca)
+
+private theorem r_le_lt {a b c : Rat} (h1 : a ≤ b) (h2 : b < c) : a < c :=
+  Rat.not_le.mp fun hca => Rat.not_le.mpr h2 (Rat.le_trans hca h1)
+
+private theorem r_lt_tr {a b c : Rat} (h1 : a < b) (h2 : b < c) : a < c :=
+  r_lt_le h1 (Rat.le_of_lt h2)
+
+private theorem r_le_max_left (a b : Rat) : a ≤ max a b := by
+  show a ≤ if a ≤ b then b else a
+  split
+  · next h => exact h
+  · exact Rat.le_refl
+
+private theorem r_le_max_right (a b : Rat) : b ≤ max a b := by
+  show b ≤ if a ≤ b then b else a
+  split
+  · exact Rat.le_refl
+  · next h => exact Rat.le_of_lt (Rat.not_le.mp h)
+
+private theorem r_max_le {a b c : Rat} (ha : a ≤ c) (hb : b ≤ c) : max a b ≤ c := by
+  show (if a ≤ b then b else a) ≤ c
+  split
+  · exact hb
+  · exact ha
+
+private theorem r_lt_of_le_ne {a b : Rat} (hle : a ≤ b) (hne : a ≠ b) : a < b :=
+  Rat.not_le.mp fun hba => hne (Rat.le_antisymm hle hba)
 
 /-! ## 1. Parametric & Concrete Disjoint-Boundary Boolean Soundness (0 Open Bridges) -/
 
@@ -145,7 +174,9 @@ private theorem boxContainsRat_disjoint_false {bA bB : Box3Rat}
   unfold boxContainsRat at hA hB
   rw [decide_eq_true_eq] at hA hB
   apply hNoOv
-  exact ⟨by grind, by grind, by grind, by grind, by grind, by grind⟩
+  exact ⟨Rat.le_trans hA.1 hB.2.1, Rat.le_trans hB.1 hA.2.1,
+         Rat.le_trans hA.2.2.1 hB.2.2.2.1, Rat.le_trans hB.2.2.1 hA.2.2.2.1,
+         Rat.le_trans hA.2.2.2.2.1 hB.2.2.2.2.2, Rat.le_trans hB.2.2.2.2.1 hA.2.2.2.2.2⟩
 
 private theorem disjointBoxes_gridParity (op : BoolOp) {bA bB : Box3Rat}
     (hNoOv : Box3Rat.overlaps bA bB = false) :
@@ -305,16 +336,22 @@ public theorem brep_disjoint_ivBox3_bvh_sound_set3 (op : BoolOp) {kA kB : IvBox3
       unfold BoxSet3 InBox3; dsimp only [px, py, pz]
       have hwfA := boxStrictWf_to_wf hsA
       unfold Box3Rat.Wf at hwfA
-      exact ⟨(CReal.ofRat_le_iff _ _).mpr (by grind), (CReal.ofRat_le_iff _ _).mpr (by grind),
-             (CReal.ofRat_le_iff _ _).mpr (by grind), (CReal.ofRat_le_iff _ _).mpr (by grind),
-             (CReal.ofRat_le_iff _ _).mpr (by grind), (CReal.ofRat_le_iff _ _).mpr (by grind)⟩
+      exact ⟨(CReal.ofRat_le_iff _ _).mpr (r_le_max_left _ _),
+             (CReal.ofRat_le_iff _ _).mpr (r_max_le hwfA.1 hov.2.1),
+             (CReal.ofRat_le_iff _ _).mpr (r_le_max_left _ _),
+             (CReal.ofRat_le_iff _ _).mpr (r_max_le hwfA.2.1 hov.2.2.2.1),
+             (CReal.ofRat_le_iff _ _).mpr (r_le_max_left _ _),
+             (CReal.ofRat_le_iff _ _).mpr (r_max_le hwfA.2.2 hov.2.2.2.2.2)⟩
     have hB : BoxSet3 bB (px, py, pz) := by
       unfold BoxSet3 InBox3; dsimp only [px, py, pz]
       have hwfB := boxStrictWf_to_wf hsB
       unfold Box3Rat.Wf at hwfB
-      exact ⟨(CReal.ofRat_le_iff _ _).mpr (by grind), (CReal.ofRat_le_iff _ _).mpr (by grind),
-             (CReal.ofRat_le_iff _ _).mpr (by grind), (CReal.ofRat_le_iff _ _).mpr (by grind),
-             (CReal.ofRat_le_iff _ _).mpr (by grind), (CReal.ofRat_le_iff _ _).mpr (by grind)⟩
+      exact ⟨(CReal.ofRat_le_iff _ _).mpr (r_le_max_right _ _),
+             (CReal.ofRat_le_iff _ _).mpr (r_max_le hov.1 hwfB.1),
+             (CReal.ofRat_le_iff _ _).mpr (r_le_max_right _ _),
+             (CReal.ofRat_le_iff _ _).mpr (r_max_le hov.2.2.1 hwfB.2.1),
+             (CReal.ofRat_le_iff _ _).mpr (r_le_max_right _ _),
+             (CReal.ofRat_le_iff _ _).mpr (r_max_le hov.2.2.2.2.1 hwfB.2.2)⟩
     exact hDisj (px, py, pz) hA hB
   have hRegA := boxSet3_isRegularClosed hsA
   have hRegB := boxSet3_isRegularClosed hsB
@@ -506,7 +543,7 @@ public theorem cornerOverlapBoxUvSpecs_fmap_no_coplanar (op : BoolOp) :
   intro e he
   obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem he
   have ⟨hLen, hBack⟩ := buildFaceMapEntries_backed_by_certs op cornerOverlapBoxUvSpecs
-  have hjS : j < cornerOverlapBoxUvSpecs.length := by omega
+  have hjS : j < cornerOverlapBoxUvSpecs.length := hLen ▸ hj
   have hb := hBack j hjS
   have hEqIn : ((buildFaceMapEntries op cornerOverlapBoxUvSpecs)[j]'hj).inOther =
       (cornerOverlapBoxUvSpecs[j]'hjS).inOther := hb.2.2.1
@@ -542,7 +579,12 @@ private theorem not_onFace_imp_open_rat {b : Box3Rat} {p : Rat × Rat × Rat}
   rw [hin, Bool.true_and, decide_eq_false_iff_not] at hnf
   unfold boxContainsRat at hin
   rw [decide_eq_true_eq] at hin
-  grind
+  exact ⟨r_lt_of_le_ne hin.1 (fun h => hnf (Or.inl h.symm)),
+    r_lt_of_le_ne hin.2.1 (fun h => hnf (Or.inr (Or.inl h))),
+    r_lt_of_le_ne hin.2.2.1 (fun h => hnf (Or.inr (Or.inr (Or.inl h.symm)))),
+    r_lt_of_le_ne hin.2.2.2.1 (fun h => hnf (Or.inr (Or.inr (Or.inr (Or.inl h))))),
+    r_lt_of_le_ne hin.2.2.2.2.1 (fun h => hnf (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h.symm)))))),
+    r_lt_of_le_ne hin.2.2.2.2.2 (fun h => hnf (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr h))))))⟩
 
 private theorem slabOverlap_gridParity (op : BoolOp)
     {x0 x0' x1 x1' y0 y1 z0 z1 : Rat}
@@ -566,12 +608,24 @@ private theorem slabOverlap_gridParity (op : BoolOp)
     simp only [boolOpCode, regOpBitBool]
     apply Bool.eq_iff_iff.mpr
     simp only [Bool.or_eq_true, boxContainsRat, decide_eq_true_eq, outB, slabOverlapOutBox, bA, bB]
-    grind
+    constructor
+    · rintro ⟨h1, h2, h3, h4, h5, h6⟩
+      rcases Rat.le_total (a := cell.probe.1) (b := x1) with hle | hge
+      · exact Or.inl ⟨h1, hle, h3, h4, h5, h6⟩
+      · exact Or.inr ⟨Rat.le_trans (Rat.le_of_lt hx2) hge, h2, h3, h4, h5, h6⟩
+    · rintro (⟨h1, h2, h3, h4, h5, h6⟩ | ⟨h1, h2, h3, h4, h5, h6⟩)
+      · exact ⟨h1, Rat.le_trans h2 (Rat.le_of_lt hx3), h3, h4, h5, h6⟩
+      · exact ⟨Rat.le_trans (Rat.le_of_lt hx1) h1, h2, h3, h4, h5, h6⟩
   | inter =>
     simp only [boolOpCode, regOpBitBool]
     apply Bool.eq_iff_iff.mpr
     simp only [Bool.and_eq_true, boxContainsRat, decide_eq_true_eq, outB, slabOverlapOutBox, bA, bB]
-    grind
+    constructor
+    · rintro ⟨h1, h2, h3, h4, h5, h6⟩
+      exact ⟨⟨Rat.le_trans (Rat.le_of_lt hx1) h1, h2, h3, h4, h5, h6⟩,
+             ⟨h1, Rat.le_trans h2 (Rat.le_of_lt hx3), h3, h4, h5, h6⟩⟩
+    · rintro ⟨⟨_, h2, h3, h4, h5, h6⟩, ⟨h1, _, _, _, _, _⟩⟩
+      exact ⟨h1, h2, h3, h4, h5, h6⟩
   | diff =>
     simp only [boolOpCode, regOpBitBool]
     apply Bool.eq_iff_iff.mpr
@@ -581,16 +635,20 @@ private theorem slabOverlap_gridParity (op : BoolOp)
       unfold boxContainsRat at hOut; rw [decide_eq_true_eq] at hOut
       dsimp only [outB, slabOverlapOutBox] at hOut
       have hInA : boxContainsRat bA cell.probe = true := by
-        unfold boxContainsRat; rw [decide_eq_true_eq]; dsimp only [bA]; grind
+        unfold boxContainsRat; rw [decide_eq_true_eq]; dsimp only [bA]
+        exact ⟨hOut.1, Rat.le_trans hOut.2.1 (Rat.le_of_lt hx2), hOut.2.2⟩
       refine ⟨hInA, Bool.eq_false_iff.mpr fun hInB => ?_⟩
       have hOpenB := not_onFace_imp_open_rat hInB hnfB
-      dsimp only [bB] at hOpenB; grind
+      dsimp only [bB] at hOpenB
+      exact Rat.not_le.mpr hOpenB.1 hOut.2.1
     · rintro ⟨hInA, hNotB⟩
       unfold boxContainsRat at hInA hNotB ⊢
       rw [decide_eq_true_eq] at hInA ⊢
       rw [decide_eq_false_iff_not] at hNotB
       dsimp only [outB, slabOverlapOutBox, bA, bB] at hInA hNotB ⊢
-      grind
+      refine ⟨hInA.1, ?_, hInA.2.2⟩
+      exact Rat.le_of_lt (Rat.not_le.mp fun hge =>
+        hNotB ⟨hge, Rat.le_trans hInA.2.1 (Rat.le_of_lt hx3), hInA.2.2⟩)
 
 /-- **Flagship Corollary 2A (`brep_overlapping_slab_boxes_sound_set3`):**
 For ANY two parametrically overlapping slab boxes (`x0 < x0' < x1 < x1'`, `y0 < y1`, `z0 < z1`)
@@ -613,10 +671,13 @@ public theorem brep_overlapping_slab_boxes_sound_set3 (op : BoolOp)
   let bA : Box3Rat := ⟨x0, x1, y0, y1, z0, z1⟩
   let bB : Box3Rat := ⟨x0', x1', y0, y1, z0, z1⟩
   let outB := slabOverlapOutBox op x0 x0' x1 x1' y0 y1 z0 z1
-  have hsA : boxStrictWf bA := ⟨by grind, hy, hz⟩
-  have hsB : boxStrictWf bB := ⟨by grind, hy, hz⟩
+  have hsA : boxStrictWf bA := ⟨r_lt_tr hx1 hx2, hy, hz⟩
+  have hsB : boxStrictWf bB := ⟨r_lt_tr hx2 hx3, hy, hz⟩
   have hsC : boxStrictWf outB := by
-    cases op <;> (dsimp only [outB, slabOverlapOutBox]; exact ⟨by grind, hy, hz⟩)
+    cases op
+    · exact ⟨r_lt_tr (r_lt_tr hx1 hx2) hx3, hy, hz⟩
+    · exact ⟨hx2, hy, hz⟩
+    · exact ⟨hx1, hy, hz⟩
   have hUnionEq : SetEq3 (BoxSet3 outB) (boxUnionSet3 [outB]) := by
     intro p; simp [boxUnionSet3]
   have hCover : RaySamplesCoverSolids (BoxSet3 bA) (BoxSet3 bB) (BoxSet3 outB)
@@ -676,7 +737,16 @@ private theorem cornerOverlap_gridParity (op : BoolOp)
       Bool.or_false, boolOpCode, regOpBitBool]
     apply Bool.eq_iff_iff.mpr
     simp only [Bool.and_eq_true, boxContainsRat, decide_eq_true_eq, bA, bB]
-    grind
+    constructor
+    · rintro ⟨h1, h2, h3, h4, h5, h6⟩
+      exact ⟨⟨Rat.le_trans (Rat.le_of_lt hx1) h1, h2,
+              Rat.le_trans (Rat.le_of_lt hy1) h3, h4,
+              Rat.le_trans (Rat.le_of_lt hz1) h5, h6⟩,
+             ⟨h1, Rat.le_trans h2 (Rat.le_of_lt hx3),
+              h3, Rat.le_trans h4 (Rat.le_of_lt hy3),
+              h5, Rat.le_trans h6 (Rat.le_of_lt hz3)⟩⟩
+    · rintro ⟨⟨_, h2, _, h4, _, h6⟩, ⟨h1, _, h3, _, h5, _⟩⟩
+      exact ⟨h1, h2, h3, h4, h5, h6⟩
   | diff =>
     simp only [outBs, cornerOverlapOutBoxes, boxUnionContainsRat, List.any_cons, List.any_nil,
       Bool.or_false, boolOpCode, regOpBitBool]
@@ -688,22 +758,39 @@ private theorem cornerOverlap_gridParity (op : BoolOp)
         unfold boxContainsRat at hOut ⊢
         simp only [decide_eq_true_eq] at hOut ⊢
         dsimp only [bA]
-        rcases hOut with h1 | h2 | h3 <;> grind
+        rcases hOut with ⟨h1, h2, h3, h4, h5, h6⟩ | ⟨h1, h2, h3, h4, h5, h6⟩ |
+            ⟨h1, h2, h3, h4, h5, h6⟩
+        · exact ⟨h1, Rat.le_trans h2 (Rat.le_of_lt hx2), h3, h4, h5, h6⟩
+        · exact ⟨Rat.le_trans (Rat.le_of_lt hx1) h1, h2,
+                 h3, Rat.le_trans h4 (Rat.le_of_lt hy2), h5, h6⟩
+        · exact ⟨Rat.le_trans (Rat.le_of_lt hx1) h1, h2,
+                 Rat.le_trans (Rat.le_of_lt hy1) h3, h4,
+                 h5, Rat.le_trans h6 (Rat.le_of_lt hz2)⟩
       refine ⟨hInA, Bool.eq_false_iff.mpr fun hInB => ?_⟩
       have hOpenB := not_onFace_imp_open_rat hInB hnfB
       unfold boxContainsRat at hOut
       simp only [decide_eq_true_eq] at hOut
       dsimp only [bB] at hOpenB
-      rcases hOut with h1 | h2 | h3 <;> grind
+      rcases hOut with h1 | h2 | h3
+      · exact Rat.not_le.mpr hOpenB.1 h1.2.1
+      · exact Rat.not_le.mpr hOpenB.2.2.1 h2.2.2.2.1
+      · exact Rat.not_le.mpr hOpenB.2.2.2.2.1 h3.2.2.2.2.2
     · rintro ⟨hInA, hNotB⟩
       unfold boxContainsRat at hInA hNotB ⊢
       simp only [decide_eq_true_eq, decide_eq_false_iff_not] at hInA hNotB ⊢
       dsimp only [bA, bB] at hInA hNotB
       by_cases hpx : cell.probe.1 ≤ x0'
-      · exact Or.inl (by grind)
-      · by_cases hpy : cell.probe.2.1 ≤ y0'
-        · exact Or.inr (Or.inl (by grind))
-        · exact Or.inr (Or.inr (by grind))
+      · exact Or.inl ⟨hInA.1, hpx, hInA.2.2⟩
+      · have hpx' : x0' ≤ cell.probe.1 := Rat.le_of_lt (Rat.not_le.mp hpx)
+        by_cases hpy : cell.probe.2.1 ≤ y0'
+        · exact Or.inr (Or.inl ⟨hpx', hInA.2.1, hInA.2.2.1, hpy, hInA.2.2.2.2⟩)
+        · have hpy' : y0' ≤ cell.probe.2.1 := Rat.le_of_lt (Rat.not_le.mp hpy)
+          have hpz : cell.probe.2.2 ≤ z0' :=
+            Rat.le_of_lt (Rat.not_le.mp fun hge => hNotB
+              ⟨hpx', Rat.le_trans hInA.2.1 (Rat.le_of_lt hx3),
+               hpy', Rat.le_trans hInA.2.2.2.1 (Rat.le_of_lt hy3),
+               hge, Rat.le_trans hInA.2.2.2.2.2 (Rat.le_of_lt hz3)⟩)
+          exact Or.inr (Or.inr ⟨hpx', hInA.2.1, hpy', hInA.2.2.2.1, hInA.2.2.2.2.1, hpz⟩)
 
 /-- **Flagship Corollary 2B (`brep_overlapping_3d_corner_boxes_sound_set3`):**
 For ANY two parametrically 3D corner-overlapping boxes (`x0 < x0' < x1 < x1'`,
@@ -730,16 +817,21 @@ public theorem brep_overlapping_3d_corner_boxes_sound_set3 (op : BoolOp)
   let bA : Box3Rat := ⟨x0, x1, y0, y1, z0, z1⟩
   let bB : Box3Rat := ⟨x0', x1', y0', y1', z0', z1'⟩
   let outBs := cornerOverlapOutBoxes op x0 x0' x1 x1' y0 y0' y1 y1' z0 z0' z1 z1'
-  have hsA : boxStrictWf bA := ⟨by grind, by grind, by grind⟩
-  have hsB : boxStrictWf bB := ⟨by grind, by grind, by grind⟩
+  have hsA : boxStrictWf bA := ⟨r_lt_tr hx1 hx2, r_lt_tr hy1 hy2, r_lt_tr hz1 hz2⟩
+  have hsB : boxStrictWf bB := ⟨r_lt_tr hx2 hx3, r_lt_tr hy2 hy3, r_lt_tr hz2 hz3⟩
   have hRegC : IsRegularClosed (boxUnionSet3 outBs) := by
     apply isRegularClosed_boxUnionSet3
     intro b hb
     cases op <;> simp only [outBs, cornerOverlapOutBoxes, List.mem_cons, List.not_mem_nil,
       or_false] at hb
-    · rcases hb with rfl | rfl <;> exact ⟨by grind, by grind, by grind⟩
-    · rcases hb with rfl; exact ⟨by grind, by grind, by grind⟩
-    · rcases hb with rfl | rfl | rfl <;> exact ⟨by grind, by grind, by grind⟩
+    · rcases hb with rfl | rfl
+      · exact hsA
+      · exact hsB
+    · rcases hb with rfl; exact ⟨hx2, hy2, hz2⟩
+    · rcases hb with rfl | rfl | rfl
+      · exact ⟨hx1, r_lt_tr hy1 hy2, r_lt_tr hz1 hz2⟩
+      · exact ⟨hx2, hy1, r_lt_tr hz1 hz2⟩
+      · exact ⟨hx2, hy2, hz1⟩
   obtain ⟨hW, hEq, _, hKeptCnt, hLoops, hDisj, hCoinc⟩ :=
     brep_full_dual_partition_cert_sound_set3 (l3Disj := l3Disj) (l3Coinc := l3Coinc)
       (boxSet3_isRegularClosed hsA) (boxSet3_isRegularClosed hsB) hRegC
@@ -879,7 +971,8 @@ public theorem uv_hole_and_curved_export_complete_discharge
   have hNestPl : FaceNestingValid
       (mkPlanarOuterLoop faceId 4 :: mkPlanarHoleLoops faceId 4 [4]) faceId 8 :=
     faceNestingValid_planar_with_holes faceId 4 [4] (by decide)
-      (fun c hc => by simp only [List.mem_singleton] at hc; omega) (by decide) (by decide)
+      (fun c hc => by simp only [List.mem_singleton] at hc; subst hc; decide)
+      (by decide) (by decide)
   have hExpPl := exportLoopValid_of_faceNestingValid (surfKind := 1) hNestPl (by decide)
     fun l hl _ => by
       simp only [mkPlanarOuterLoop, mkPlanarHoleLoops, List.mem_cons, List.not_mem_nil,

@@ -33,7 +33,6 @@ meta import Bao1xOssBusNetlist.OssBusProjHelpers
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 2048
 set_option leanqbe.exec.policy "auto"
 set_option leanqbe.exec.interpFuel 200000000
 
@@ -157,7 +156,6 @@ end
 public section
 
 -- 1. `ahb2apb_bio_sfr_gl.v` (84 FF) vs `qAhb2Apb 0x124000#24` (full kernel-checked zero-gap)
-set_option maxHeartbeats 700000 in
 run_meta do
   let t0 ← IO.monoMsNow
   let (bytes, _) ← readAndAttestSha256 liveNs "ahb2apb" ahb2ApbSynthPin.fileName
@@ -298,7 +296,6 @@ run_meta do
 | prep={tPrep - t0}ms cec={tCec - tPrep}ms mut={tEnd - tCec}ms"
 
 -- 2. `axil_cdc_gl.v` (322/330 FF) vs `qAxilCdc` (closed 5-image projected zero-gap + linked mutant)
-set_option maxHeartbeats 700000 in
 run_meta do
   let stInvE ← withLocalDeclD `q (mkApp (mkConst ``QType.interp) (mkConst ``AxilCdcState.qtype))
     fun qF => mkLambdaFVars #[qF]

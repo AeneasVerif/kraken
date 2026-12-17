@@ -61,15 +61,29 @@ theorem bv64_truncate32_setWidth64_of_lt {x : BitVec 64} (hx : x.toNat < 2 ^ 32)
 
 theorem bv32_setWidth64_add_of_lt {x y : BitVec 32} (h : x.toNat + y.toNat < 2 ^ 32) :
     (x + y).setWidth 64 = x.setWidth 64 + y.setWidth 64 := by
-  bv_omega
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_setWidth,
+    BitVec.toNat_setWidth, Nat.mod_eq_of_lt h,
+    Nat.mod_eq_of_lt (Nat.lt_trans h (by decide)),
+    Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide)),
+    Nat.mod_eq_of_lt (Nat.lt_trans y.isLt (by decide)),
+    Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
 
 theorem bv32_setWidth64_sub_of_le {x y : BitVec 32} (h : y.toNat ≤ x.toNat) :
     (x - y).setWidth 64 = x.setWidth 64 - y.setWidth 64 := by
-  bv_omega
+  have hx64 : (x.setWidth 64).toNat = x.toNat :=
+    bv_toNat_setWidth_of_le x (by decide)
+  have hy64 : (y.setWidth 64).toNat = y.toNat :=
+    bv_toNat_setWidth_of_le y (by decide)
+  apply BitVec.eq_of_toNat_eq
+  rw [bv_toNat_setWidth_of_le _ (by decide), BitVec.toNat_sub_of_le (BitVec.le_def.mpr h),
+    BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hx64, hy64]; exact h)), hx64, hy64]
 
 theorem bv64_add_truncate32 (x y : BitVec 64) :
     (x + y).truncate 32 = x.truncate 32 + y.truncate 32 := by
-  bv_omega
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.truncate_eq_setWidth, BitVec.toNat_setWidth, BitVec.toNat_add]
+  rw [Nat.mod_mod_of_dvd _ (by decide : 2 ^ 32 ∣ 2 ^ 64), Nat.add_mod]
 
 theorem bv32_xor_one_lt {x : BitVec 32} {n : Nat} (hx : x.toNat < 2 * n) :
     (x ^^^ 1#32).toNat < 2 * n := by
@@ -83,7 +97,17 @@ theorem bv32_xor_one_lt {x : BitVec 32} {n : Nat} (hx : x.toNat < 2 * n) :
     apply BitVec.eq_of_getLsbD_eq
     intro i _
     simp [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_xor, BitVec.getLsbD_one]
-  omega
+  have hdiv : (x ^^^ 1#32).toNat / 2 < n := by
+    rw [h1]; exact (Nat.div_lt_iff_lt_mul (by decide : 0 < 2)).mpr (Nat.mul_comm 2 n ▸ hx)
+  have hdm := Nat.div_add_mod (x ^^^ 1#32).toNat 2
+  have hmod := Nat.mod_lt (x ^^^ 1#32).toNat (by decide : 0 < 2)
+  have hle : 2 * ((x ^^^ 1#32).toNat / 2) + 2 ≤ 2 * n := by
+    have := Nat.mul_le_mul_left 2 (Nat.succ_le_of_lt hdiv)
+    rwa [Nat.mul_succ] at this
+  have hlt : (x ^^^ 1#32).toNat < 2 * ((x ^^^ 1#32).toNat / 2) + 2 := by
+    conv => lhs; rw [← hdm]
+    exact Nat.add_lt_add_left hmod _
+  exact Nat.lt_of_lt_of_le hlt hle
 
 theorem bv32_shl1_or_one_ushiftRight1 {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
     (((x <<< 1) ||| 1#32) >>> 1).toNat = x.toNat := by
@@ -93,9 +117,9 @@ theorem bv32_shl1_or_one_ushiftRight1 {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
   simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
     BitVec.getLsbD_one]
   by_cases hi31 : i < 31
-  · have h1 : 1 + i < 32 := by omega
+  · have h1 : 1 + i < 32 := Nat.add_comm 1 i ▸ Nat.succ_lt_succ hi31
     simp [h1]
-  · have hi_eq : i = 31 := by omega
+  · have hi_eq : i = 31 := Nat.le_antisymm (Nat.le_of_lt_succ hi) (Nat.le_of_not_lt hi31)
     subst hi_eq
     have hxf : x.getLsbD 31 = false := by
       rw [BitVec.getLsbD]; exact Nat.testBit_lt_two_pow hx
@@ -270,7 +294,9 @@ theorem bv_getLsbD_one_shl {w k i : Nat} :
     · subst hik; simp [hiw, hw0]
     · by_cases hlt : i < k
       · simp [hiw, hw0, hik, hlt]
-      · simp [hiw, hw0, hik, hlt, show i - k ≠ 0 by omega]
+      · simp [hiw, hw0, hik, hlt,
+          Nat.ne_of_gt (Nat.sub_pos_of_lt
+            (Nat.lt_of_le_of_ne (Nat.le_of_not_lt hlt) (Ne.symm hik)))]
   · simp [hiw]
 
 theorem bv_getLsbD_bitmask {w k : Nat} (hk : k < w) (i : Nat) :
@@ -373,17 +399,20 @@ theorem bv_getLsbD_fieldMask_uncond {w off len i : Nat} :
   by_cases hiw : i < w
   · by_cases hoff : off ≤ i
     · by_cases hhi : i < off + len
-      · simp [hiw, hoff, hhi, show ¬ (i < off) by omega, show i - off < w by omega,
-          show i - off < len by omega]
-      · simp [hiw, hoff, hhi, show ¬ (i - off < len) by omega]
-    · simp [hiw, hoff, show i < off by omega]
+      · simp [hiw, hoff, hhi, Nat.not_lt.mpr hoff,
+          Nat.lt_of_le_of_lt (Nat.sub_le i off) hiw,
+          Nat.sub_lt_left_of_lt_add hoff hhi]
+      · have hnot : ¬ (i - off < len) := fun h =>
+          hhi (by have := Nat.add_lt_add_left h off; rwa [Nat.add_sub_of_le hoff] at this)
+        simp [hiw, hoff, hhi, hnot]
+    · simp [hiw, hoff, Nat.lt_of_not_ge hoff]
   · simp [hiw]
 
 theorem bv_getLsbD_fieldMask {w off len : Nat} (hlen : off + len ≤ w) (i : Nat) :
     (BitVec.ofNat w (2 ^ len - 1) <<< off).getLsbD i = decide (off ≤ i ∧ i < off + len) := by
   rw [bv_getLsbD_fieldMask_uncond]
   by_cases h : off ≤ i ∧ i < off + len
-  · simp [h.1, h.2, show i < w by omega]
+  · simp [h.1, h.2, Nat.lt_of_lt_of_le h.2 hlen]
   · by_cases h1 : off ≤ i
     · have h2 : ¬ (i < off + len) := fun h2 => h ⟨h1, h2⟩
       simp [h1, h2]
@@ -397,8 +426,11 @@ theorem bv_fieldMask_disjoint {w off₁ len₁ off₂ len₂ : Nat}
   apply BitVec.eq_of_getLsbD_eq; intro i _
   rw [BitVec.getLsbD_and, bv_getLsbD_fieldMask h1, bv_getLsbD_fieldMask h2, BitVec.getLsbD_zero]
   by_cases h1i : off₁ ≤ i ∧ i < off₁ + len₁
-  · have : ¬ (off₂ ≤ i ∧ i < off₂ + len₂) := by omega
-    simp [h1i, this]
+  · have hnot : ¬ (off₂ ≤ i ∧ i < off₂ + len₂) := fun h2i =>
+      hdisj.elim
+        (fun hd => Nat.not_lt.mpr (Nat.le_trans hd h2i.1) h1i.2)
+        (fun hd => Nat.not_lt.mpr (Nat.le_trans hd h1i.1) h2i.2)
+    simp [h1i, hnot]
   · simp [h1i]
 
 theorem bv_field_val_in_mask {w off len : Nat} {v : BitVec w}
@@ -409,12 +441,15 @@ theorem bv_field_val_in_mask {w off len : Nat} {v : BitVec w}
   by_cases hiw : i < w
   · by_cases hioff : i < off
     · simp [hiw, hioff]
-    · by_cases hlen' : i - off < len
-      · simp [hiw, hioff, show off ≤ i ∧ i < off + len by omega]
+    · have hge : off ≤ i := Nat.le_of_not_lt hioff
+      by_cases hlen' : i - off < len
+      · have hhi : i < off + len := by
+          have := Nat.add_lt_add_left hlen' off; rwa [Nat.add_sub_of_le hge] at this
+        simp [hiw, hioff, hge, hhi]
       · have hv0 : v.getLsbD (i - off) = false := by
           rw [BitVec.getLsbD]
           exact Nat.testBit_lt_two_pow
-            (Nat.lt_of_lt_of_le hv (Nat.pow_le_pow_right (by decide) (by omega)))
+            (Nat.lt_of_lt_of_le hv (Nat.pow_le_pow_right (by decide) (Nat.le_of_not_lt hlen')))
         simp [hv0]
   · simp [hiw]
 
@@ -424,14 +459,15 @@ theorem bv_packed_extract_self {w off len : Nat} {v : BitVec w}
   apply BitVec.eq_of_getLsbD_eq; intro i _
   rw [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_shiftLeft]
   by_cases hlt : i < len
-  · simp [show off + i < w by omega, show ¬ (off + i < off) by omega, Nat.add_sub_cancel_left]
+  · simp [Nat.lt_of_lt_of_le (Nat.add_lt_add_left hlt off) hlen,
+      Nat.not_lt.mpr (Nat.le_add_right off i), Nat.add_sub_cancel_left]
   · have hv0 : v.getLsbD i = false := by
       rw [BitVec.getLsbD]
       exact Nat.testBit_lt_two_pow
-        (Nat.lt_of_lt_of_le hv (Nat.pow_le_pow_right (by decide) (by omega)))
+        (Nat.lt_of_lt_of_le hv (Nat.pow_le_pow_right (by decide) (Nat.le_of_not_lt hlt)))
     rw [hv0]
     by_cases hw : off + i < w
-    · simp [hw, show ¬ (off + i < off) by omega, Nat.add_sub_cancel_left, hv0]
+    · simp [hw, Nat.not_lt.mpr (Nat.le_add_right off i), Nat.add_sub_cancel_left, hv0]
     · simp [hw]
 
 theorem bv_packed_extract_clear_or {w off len : Nat} (x v : BitVec w)
@@ -463,7 +499,7 @@ theorem bv_packed_update_getLsbD_in {w off len : Nat} (x v : BitVec w)
     dsimp only [mask]; rw [bv_getLsbD_fieldMask hlen]; exact decide_eq_true ⟨hlo, hhi⟩
   rw [BitVec.getLsbD_and, hmask, Bool.and_true] at hm
   rw [hm, BitVec.getLsbD_shiftLeft]
-  simp [show i < w by omega, show ¬ (i < off) by omega]
+  simp [Nat.lt_of_lt_of_le hhi hlen, Nat.not_lt.mpr hlo]
 
 theorem bv_packed_update_getLsbD_out {w off len : Nat} (x v : BitVec w)
     (hlen : off + len ≤ w) (hv : v.toNat < 2 ^ len) {i : Nat} (hi : i < w)
@@ -472,7 +508,8 @@ theorem bv_packed_update_getLsbD_out {w off len : Nat} (x v : BitVec w)
     ((x &&& ~~~mask) ||| (v <<< off)).getLsbD i = x.getLsbD i := by
   intro mask
   have hm0 : mask.getLsbD i = false := by
-    dsimp only [mask]; rw [bv_getLsbD_fieldMask hlen]; exact decide_eq_false (by omega)
+    dsimp only [mask]; rw [bv_getLsbD_fieldMask hlen]
+    exact decide_eq_false (fun h => hout.elim (Nat.not_lt.mpr h.1) (Nat.not_lt.mpr · h.2))
   have hv0 : (v <<< off).getLsbD i = false := by
     rw [BitVec.getLsbD_shiftLeft]
     rcases hout with hlt | hge
@@ -480,7 +517,8 @@ theorem bv_packed_update_getLsbD_out {w off len : Nat} (x v : BitVec w)
     · have hvf : v.getLsbD (i - off) = false := by
         rw [BitVec.getLsbD]
         exact Nat.testBit_lt_two_pow
-          (Nat.lt_of_lt_of_le hv (Nat.pow_le_pow_right (by decide) (by omega)))
+          (Nat.lt_of_lt_of_le hv (Nat.pow_le_pow_right (by decide)
+            (Nat.le_sub_of_add_le' hge)))
       simp [hvf]
   rw [BitVec.getLsbD_or, hv0, Bool.or_false, BitVec.getLsbD_and, BitVec.getLsbD_not, hm0,
     Bool.not_false, decide_eq_true hi]
@@ -488,20 +526,21 @@ theorem bv_packed_update_getLsbD_out {w off len : Nat} (x v : BitVec w)
 
 theorem bv_packed_extract_lt {w off len : Nat} (x : BitVec w) (hlen : off + len ≤ w) :
     (((x &&& (BitVec.ofNat w (2 ^ len - 1) <<< off)) >>> off)).toNat < 2 ^ len := by
+  have hlenw : len ≤ w := Nat.le_trans (Nat.le_add_left len off) hlen
   have heq :
       (((x &&& (BitVec.ofNat w (2 ^ len - 1) <<< off)) >>> off) &&&
         BitVec.ofNat w (2 ^ len - 1)) =
       ((x &&& (BitVec.ofNat w (2 ^ len - 1) <<< off)) >>> off) := by
     apply BitVec.eq_of_getLsbD_eq; intro i _
-    rw [BitVec.getLsbD_and, bv_getLsbD_lowMask (by omega)]
+    rw [BitVec.getLsbD_and, bv_getLsbD_lowMask hlenw]
     by_cases hil : i < len
     · simp [hil]
     · have hf : ((x &&& (BitVec.ofNat w (2 ^ len - 1) <<< off)) >>> off).getLsbD i = false := by
         rw [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_and, bv_getLsbD_fieldMask hlen,
-          decide_eq_false (by omega), Bool.and_false]
+          decide_eq_false (fun h => hil (Nat.lt_of_add_lt_add_left h.2)), Bool.and_false]
       simp [hil, hf]
   have hto := congrArg BitVec.toNat heq
-  rw [bv_mask_low_bits_toNat _ (by omega)] at hto
+  rw [bv_mask_low_bits_toNat _ hlenw] at hto
   rw [← hto]
   exact Nat.mod_lt _ (Nat.two_pow_pos len)
 
@@ -527,13 +566,14 @@ theorem bv_getLsbD_place_byte {w k j : Nat} (b : BitVec 8) :
   by_cases hjw : j < w
   · by_cases hlo : 8 * k ≤ j
     · by_cases hhi : j < 8 * k + 8
-      · simp [hjw, hlo, hhi, show ¬ (j < 8 * k) by omega, show j - 8 * k < w by omega]
+      · simp [hjw, hlo, hhi, Nat.not_lt.mpr hlo, Nat.lt_of_le_of_lt (Nat.sub_le j _) hjw]
       · have hb0 : b.getLsbD (j - 8 * k) = false := by
           rw [BitVec.getLsbD]
           exact Nat.testBit_lt_two_pow
-            (Nat.lt_of_lt_of_le b.isLt (Nat.pow_le_pow_right (by decide) (by omega)))
-        simp [hjw, hlo, hhi, show ¬ (j < 8 * k) by omega, hb0]
-    · simp [hjw, hlo, show j < 8 * k by omega]
+            (Nat.lt_of_lt_of_le b.isLt (Nat.pow_le_pow_right (by decide)
+              (Nat.le_sub_of_add_le' (Nat.le_of_not_lt hhi))))
+        simp [hjw, hlo, hhi, Nat.not_lt.mpr hlo, hb0]
+    · simp [hjw, hlo, Nat.lt_of_not_ge hlo]
   · simp [hjw]
 
 theorem nat_byte_lanes_16 {P : Nat → Prop}
@@ -542,7 +582,8 @@ theorem nat_byte_lanes_16 {P : Nat → Prop}
   intro j hj
   by_cases h8 : j < 8
   · exact h0 j h8
-  · simpa [Nat.add_sub_of_le (show 8 ≤ j by omega)] using h1 (j - 8) (by omega)
+  · have hge : 8 ≤ j := Nat.le_of_not_lt h8
+    simpa [Nat.add_sub_of_le hge] using h1 (j - 8) (Nat.sub_lt_left_of_lt_add hge hj)
 
 theorem nat_byte_lanes_24 {P : Nat → Prop}
     (h0 : ∀ r, r < 8 → P r) (h1 : ∀ r, r < 8 → P (8 + r))
@@ -551,7 +592,8 @@ theorem nat_byte_lanes_24 {P : Nat → Prop}
   intro j hj
   by_cases h16 : j < 16
   · exact nat_byte_lanes_16 h0 h1 j h16
-  · simpa [Nat.add_sub_of_le (show 16 ≤ j by omega)] using h2 (j - 16) (by omega)
+  · have hge : 16 ≤ j := Nat.le_of_not_lt h16
+    simpa [Nat.add_sub_of_le hge] using h2 (j - 16) (Nat.sub_lt_left_of_lt_add hge hj)
 
 theorem nat_byte_lanes_32 {P : Nat → Prop}
     (h0 : ∀ r, r < 8 → P r) (h1 : ∀ r, r < 8 → P (8 + r))
@@ -560,7 +602,8 @@ theorem nat_byte_lanes_32 {P : Nat → Prop}
   intro j hj
   by_cases h24 : j < 24
   · exact nat_byte_lanes_24 h0 h1 h2 j h24
-  · simpa [Nat.add_sub_of_le (show 24 ≤ j by omega)] using h3 (j - 24) (by omega)
+  · have hge : 24 ≤ j := Nat.le_of_not_lt h24
+    simpa [Nat.add_sub_of_le hge] using h3 (j - 24) (Nat.sub_lt_left_of_lt_add hge hj)
 
 theorem nat_byte_lanes_64 {P : Nat → Prop}
     (h0 : ∀ r, r < 8 → P r) (h1 : ∀ r, r < 8 → P (8 + r))
@@ -571,13 +614,14 @@ theorem nat_byte_lanes_64 {P : Nat → Prop}
   intro j hj
   by_cases h32 : j < 32
   · exact nat_byte_lanes_32 h0 h1 h2 h3 j h32
-  · have hhigh := nat_byte_lanes_32 (P := fun k => P (32 + k))
+  · have hge : 32 ≤ j := Nat.le_of_not_lt h32
+    have hhigh := nat_byte_lanes_32 (P := fun k => P (32 + k))
       h4
       (fun r hr => by simpa [← Nat.add_assoc] using h5 r hr)
       (fun r hr => by simpa [← Nat.add_assoc] using h6 r hr)
       (fun r hr => by simpa [← Nat.add_assoc] using h7 r hr)
-      (j - 32) (by omega)
-    simpa [Nat.add_sub_of_le (show 32 ≤ j by omega)] using hhigh
+      (j - 32) (Nat.sub_lt_left_of_lt_add hge hj)
+    simpa [Nat.add_sub_of_le hge] using hhigh
 
 attribute [bv_bit_simp]
   BitVec.shiftLeft_eq' BitVec.ushiftRight_eq' BitVec.sshiftRight_eq' BitVec.getLsbD_one
@@ -631,8 +675,11 @@ theorem bv_getLsbD_lit_range {w lo len : Nat} {x : BitVec w}
   rw [h, BitVec.getLsbD_ofNat, Nat.testBit_shiftLeft, Nat.testBit_two_pow_sub_one]
   by_cases hlo : lo ≤ j
   · by_cases hhi : j < lo + len
-    · simp [hlo, hhi, Nat.lt_of_lt_of_le hhi hle, show j - lo < len by omega]
-    · simp [hlo, hhi, show ¬ (j - lo < len) by omega]
+    · simp [hlo, hhi, Nat.lt_of_lt_of_le hhi hle,
+        Nat.sub_lt_left_of_lt_add hlo hhi]
+    · have hnot : ¬ (j - lo < len) := fun h =>
+        hhi (by have := Nat.add_lt_add_left h lo; rwa [Nat.add_sub_of_le hlo] at this)
+      simp [hlo, hhi, hnot]
   · simp [hlo]
 
 theorem bv_getLsbD_lit_or {w a b : Nat} {x : BitVec w}
@@ -659,55 +706,49 @@ theorem bv_getLsbD_false_of_toNat_le_ble {w B k : Nat} {x : BitVec w}
     (Nat.lt_of_le_of_lt hx (Nat.lt_of_succ_le (Nat.le_of_ble_eq_true hble))) j hj
 
 theorem lane_decide_add_lt_true {c r m : Nat} (hr : r < 8) (h : Nat.ble (c + 8) m = true) :
-    decide (c + r < m) = true := by
-  have hm : c + 8 ≤ m := Nat.le_of_ble_eq_true h
-  exact decide_eq_true (by omega)
+    decide (c + r < m) = true :=
+  decide_eq_true (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hr c) (Nat.le_of_ble_eq_true h))
 
 theorem lane_decide_add_lt_false {c r m : Nat} (h : Nat.ble m c = true) :
-    decide (c + r < m) = false := by
-  have hm : m ≤ c := Nat.le_of_ble_eq_true h
-  exact decide_eq_false (by omega)
+    decide (c + r < m) = false :=
+  decide_eq_false (Nat.not_lt.mpr (Nat.le_trans (Nat.le_of_ble_eq_true h) (Nat.le_add_right c r)))
 
 theorem lane_decide_lt_true {r m : Nat} (hr : r < 8) (h : Nat.ble 8 m = true) :
-    decide (r < m) = true := by
-  have hm : 8 ≤ m := Nat.le_of_ble_eq_true h
-  exact decide_eq_true (by omega)
+    decide (r < m) = true :=
+  decide_eq_true (Nat.lt_of_lt_of_le hr (Nat.le_of_ble_eq_true h))
 
 theorem lane_decide_le_add_true {l c r : Nat} (h : Nat.ble l c = true) :
-    decide (l ≤ c + r) = true := by
-  have hl : l ≤ c := Nat.le_of_ble_eq_true h
-  exact decide_eq_true (by omega)
+    decide (l ≤ c + r) = true :=
+  decide_eq_true (Nat.le_trans (Nat.le_of_ble_eq_true h) (Nat.le_add_right c r))
 
 theorem lane_decide_le_add_false {l c r : Nat} (hr : r < 8) (h : Nat.ble (c + 8) l = true) :
-    decide (l ≤ c + r) = false := by
-  have hl : c + 8 ≤ l := Nat.le_of_ble_eq_true h
-  exact decide_eq_false (by omega)
+    decide (l ≤ c + r) = false :=
+  decide_eq_false (Nat.not_le.mpr
+    (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hr c) (Nat.le_of_ble_eq_true h)))
 
 theorem lane_decide_le_false {l r : Nat} (hr : r < 8) (h : Nat.ble 8 l = true) :
-    decide (l ≤ r) = false := by
-  have hl : 8 ≤ l := Nat.le_of_ble_eq_true h
-  exact decide_eq_false (by omega)
+    decide (l ≤ r) = false :=
+  decide_eq_false (Nat.not_le.mpr (Nat.lt_of_lt_of_le hr (Nat.le_of_ble_eq_true h)))
 
 theorem lane_add_sub {c r d k : Nat} (h : d + k = c) : (c + r) - d = k + r := by
-  omega
+  rw [← h, Nat.add_assoc, Nat.add_sub_cancel_left]
 
 theorem lane_add_sub_zero {c r d : Nat} (hr : r < 8) (h : Nat.ble (c + 8) d = true) :
-    (c + r) - d = 0 := by
-  have hd : c + 8 ≤ d := Nat.le_of_ble_eq_true h
-  omega
+    (c + r) - d = 0 :=
+  Nat.sub_eq_zero_of_le
+    (Nat.le_trans (Nat.le_of_lt (Nat.add_lt_add_left hr c)) (Nat.le_of_ble_eq_true h))
 
-theorem lane_sub_zero {r d : Nat} (hr : r < 8) (h : Nat.ble 8 d = true) : r - d = 0 := by
-  have hd : 8 ≤ d := Nat.le_of_ble_eq_true h
-  omega
+theorem lane_sub_zero {r d : Nat} (hr : r < 8) (h : Nat.ble 8 d = true) : r - d = 0 :=
+  Nat.sub_eq_zero_of_le (Nat.le_trans (Nat.le_of_lt hr) (Nat.le_of_ble_eq_true h))
 
 theorem lane_add_assoc_lit {a b r k : Nat} (h : a + b = k) : a + (b + r) = k + r := by
-  omega
+  rw [← Nat.add_assoc, h]
 
 theorem lane_add_div8 {c r q : Nat} (hr : r < 8) (hq : 8 * q = c) : (c + r) / 8 = q := by
-  omega
+  rw [← hq, Nat.mul_add_div (by decide : 0 < 8), Nat.div_eq_of_lt hr, Nat.add_zero]
 
 theorem lane_add_mod8 {c r q : Nat} (hr : r < 8) (hq : 8 * q = c) : (c + r) % 8 = r := by
-  omega
+  rw [← hq, Nat.mul_add_mod, Nat.mod_eq_of_lt hr]
 
 /-! ## 6. Tactic Syntax Declarations (`c0_bv_bits`, `clearexcept`) -/
 

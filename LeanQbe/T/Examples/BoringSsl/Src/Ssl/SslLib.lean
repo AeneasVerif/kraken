@@ -27,7 +27,7 @@ Mirrors upstream `ssl/ssl_lib.cc`, `ssl/ssl_buffer.cc`, `ssl/s3_pkt.cc`, `crypto
   `M7B-CAP-1`)
 - `BSSL_BIO` memory adapter (`bssl_bio_init`, `bio_mem_obj_*`, `bssl_bio_s_mem_bio`)
 - Fail-closed mandatory CSPRNG callback (`ssl_ct_is_all_zero`, `ssl_rand_bytes_nonzero`,
-  `ssl_rand_server_random`, `bssl_ssl_set_rand`, retiring `BSSL-DEV-011`)
+  `ssl_rand_server_random`, `bssl_ssl_set_rand`, closing `SSL_*` entropy under `BSSL-DEV-011`)
 - Complete BIO-driven `SSL_*` lifecycle (`init`, `set_bio`, `get_{r,w}bio`, `set_arena`,
   `set_{connect,accept}_state`, `set_{mode,max_send_fragment,quiet_shutdown,verify_mode}`,
   `pending`, `in_init`, `is_init_finished`, `get_shutdown`, `do_handshake`, `connect`, `accept`,
@@ -669,7 +669,7 @@ static i32 ssl_fill_read_buf(BSSL_SSL *ssl, size_t target) {
   return 1;
 }
 
-// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_both.cc:ssl_send_alert (L1-L58)
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/s3_pkt.cc:ssl_send_alert (L319-L360)
 static i32 ssl_abort_with_alert(BSSL_SSL *ssl, u32 alert, u8 allow_plain) {
   SSL_HANDSHAKE *hs = &ssl->srv.hs;
   size_t alen[1];

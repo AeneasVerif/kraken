@@ -12,7 +12,7 @@ public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.asym_is_val
 public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.asym_is_valid_der_integer
 public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.asym_parse_der_uint64_sat
 public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.asym_oid_eq_bytes
-public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.asym_oid_eq3
+public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.wpki_oid_eq3
 public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.asym_parse_sig_alg_seq
 public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.asym_be32_lt
 public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.asym_check_p256_sec1_point

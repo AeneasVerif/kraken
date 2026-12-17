@@ -19,7 +19,6 @@ certificates for the remaining 8 per-port Path 1 BIO channels (`imem 0..3` at `0
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace Bao1xOssBusNetlist.OssBusWordPkgs
 
@@ -39,18 +38,18 @@ open QuartzWordCerts
 
 public section
 
-private theorem fnPrgen32_u32P    : modWordFnWordsU32 fnPrgen32 = true := rfl
-private theorem fnPrgen38_u32P    : modWordFnWordsU32 fnPrgen38 = true := rfl
-private theorem fnA2aCmd_u32P     : modWordFnWordsU32 fnA2aCmd = true := rfl
-private theorem fnA2aCtrl_u32P    : modWordFnWordsU32 fnA2aCtrl = true := rfl
-private theorem fnA2aWr_u32P      : modWordFnWordsU32 fnA2aWr = true := rfl
-private theorem fnA2aRd_u32P      : modWordFnWordsU32 fnA2aRd = true := rfl
-private theorem fnAxi2Ahb_u32P    : modWordFnWordsU32 fnAxi2Ahb = true := rfl
-private theorem fnCdcWr_u32P      : modWordFnWordsU32 fnCdcWr = true := rfl
-private theorem fnCdcRd_u32P      : modWordFnWordsU32 fnCdcRd = true := rfl
-private theorem fnBioChanCdc_u32P : modWordFnWordsU32 fnBioChanCdc = true := rfl
-private theorem fnCdcOut_u32P     : modWordFnWordsU32 fnCdcOut = true := rfl
-private theorem fnA2aOut_u32P     : modWordFnWordsU32 fnA2aOut = true := rfl
+private theorem fnPrgen32_u32P    : modWordFnWordsU32 fnPrgen32 = true := by decide +kernel
+private theorem fnPrgen38_u32P    : modWordFnWordsU32 fnPrgen38 = true := by decide +kernel
+private theorem fnA2aCmd_u32P     : modWordFnWordsU32 fnA2aCmd = true := by decide +kernel
+private theorem fnA2aCtrl_u32P    : modWordFnWordsU32 fnA2aCtrl = true := by decide +kernel
+private theorem fnA2aWr_u32P      : modWordFnWordsU32 fnA2aWr = true := by decide +kernel
+private theorem fnA2aRd_u32P      : modWordFnWordsU32 fnA2aRd = true := by decide +kernel
+private theorem fnAxi2Ahb_u32P    : modWordFnWordsU32 fnAxi2Ahb = true := by decide +kernel
+private theorem fnCdcWr_u32P      : modWordFnWordsU32 fnCdcWr = true := by decide +kernel
+private theorem fnCdcRd_u32P      : modWordFnWordsU32 fnCdcRd = true := by decide +kernel
+private theorem fnBioChanCdc_u32P : modWordFnWordsU32 fnBioChanCdc = true := by decide +kernel
+private theorem fnCdcOut_u32P     : modWordFnWordsU32 fnCdcOut = true := by decide +kernel
+private theorem fnA2aOut_u32P     : modWordFnWordsU32 fnA2aOut = true := by decide +kernel
 
 private theorem mkBioChanPortCalleesOk (base : BitVec 24)
     (fnApb fnTop : ModWordFn)
@@ -136,26 +135,22 @@ private theorem mkBioChanPortParse (fnApb fnTop : ModWordFn)
          fnCdcWr, fnCdcRd, fnBioChanCdc, fnCdcOut, fnA2aOut, fnApb, fnTop]⟩
     parseModWordPkg (encodeModWordPkgSized pkg).toList = some pkg := by
   intro pkg
-  refine parseModWordPkg_encodeModWordPkgSized pkg (by change 14 < 2 ^ 32; decide) fun f hf => ?_
-  change f ∈ [fnPrgen32, fnPrgen38, fnA2aCmd, fnA2aCtrl, fnA2aWr, fnA2aRd, fnAxi2Ahb,
-    fnCdcWr, fnCdcRd, fnBioChanCdc, fnCdcOut, fnA2aOut, fnApb, fnTop] at hf
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact fnPrgen32_u32P
-  · exact fnPrgen38_u32P
-  · exact fnA2aCmd_u32P
-  · exact fnA2aCtrl_u32P
-  · exact fnA2aWr_u32P
-  · exact fnA2aRd_u32P
-  · exact fnAxi2Ahb_u32P
-  · exact fnCdcWr_u32P
-  · exact fnCdcRd_u32P
-  · exact fnBioChanCdc_u32P
-  · exact fnCdcOut_u32P
-  · exact fnA2aOut_u32P
-  · exact h12
-  · exact h13
+  refine parseModWordPkg_encodeModWordPkgSized pkg (by change 14 < 2 ^ 32; decide)
+    (List.forall_mem_cons.mpr ⟨fnPrgen32_u32P,
+     List.forall_mem_cons.mpr ⟨fnPrgen38_u32P,
+     List.forall_mem_cons.mpr ⟨fnA2aCmd_u32P,
+     List.forall_mem_cons.mpr ⟨fnA2aCtrl_u32P,
+     List.forall_mem_cons.mpr ⟨fnA2aWr_u32P,
+     List.forall_mem_cons.mpr ⟨fnA2aRd_u32P,
+     List.forall_mem_cons.mpr ⟨fnAxi2Ahb_u32P,
+     List.forall_mem_cons.mpr ⟨fnCdcWr_u32P,
+     List.forall_mem_cons.mpr ⟨fnCdcRd_u32P,
+     List.forall_mem_cons.mpr ⟨fnBioChanCdc_u32P,
+     List.forall_mem_cons.mpr ⟨fnCdcOut_u32P,
+     List.forall_mem_cons.mpr ⟨fnA2aOut_u32P,
+     List.forall_mem_cons.mpr ⟨h12,
+     List.forall_mem_cons.mpr ⟨h13,
+       List.forall_mem_nil _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩)
 
 /-! ## 1. Four IMEM Port Packages (`imem0..3`: `0x125000..0x128000`) -/
 
@@ -175,7 +170,8 @@ def bioChanImem0Cert : OssModWordCert pkgBioChanImem0 (qBioChannel 0x125000#24) 
   hRoot := rfl
   hCallees := mkBioChanPortCalleesOk 0x125000#24 fnAhb2ApbImem0 fnBioChanImem0 rfl
     bioChanCalleesImem0 rfl
-  hPkgParse := mkBioChanPortParse fnAhb2ApbImem0 fnBioChanImem0 rfl rfl
+  hPkgParse := mkBioChanPortParse fnAhb2ApbImem0 fnBioChanImem0
+    (by decide +kernel) (by decide +kernel)
 
 @[expose] def fnAhb2ApbImem1 : ModWordFn := flattenModQSeq [] (qAhb2Apb 0x126000#24)
 @[expose] def bioChanCalleesImem1 : List (Option Nat) :=
@@ -193,7 +189,8 @@ def bioChanImem1Cert : OssModWordCert pkgBioChanImem1 (qBioChannel 0x126000#24) 
   hRoot := rfl
   hCallees := mkBioChanPortCalleesOk 0x126000#24 fnAhb2ApbImem1 fnBioChanImem1 rfl
     bioChanCalleesImem1 rfl
-  hPkgParse := mkBioChanPortParse fnAhb2ApbImem1 fnBioChanImem1 rfl rfl
+  hPkgParse := mkBioChanPortParse fnAhb2ApbImem1 fnBioChanImem1
+    (by decide +kernel) (by decide +kernel)
 
 @[expose] def fnAhb2ApbImem2 : ModWordFn := flattenModQSeq [] (qAhb2Apb 0x127000#24)
 @[expose] def bioChanCalleesImem2 : List (Option Nat) :=
@@ -211,7 +208,8 @@ def bioChanImem2Cert : OssModWordCert pkgBioChanImem2 (qBioChannel 0x127000#24) 
   hRoot := rfl
   hCallees := mkBioChanPortCalleesOk 0x127000#24 fnAhb2ApbImem2 fnBioChanImem2 rfl
     bioChanCalleesImem2 rfl
-  hPkgParse := mkBioChanPortParse fnAhb2ApbImem2 fnBioChanImem2 rfl rfl
+  hPkgParse := mkBioChanPortParse fnAhb2ApbImem2 fnBioChanImem2
+    (by decide +kernel) (by decide +kernel)
 
 @[expose] def fnAhb2ApbImem3 : ModWordFn := flattenModQSeq [] (qAhb2Apb 0x128000#24)
 @[expose] def bioChanCalleesImem3 : List (Option Nat) :=
@@ -229,7 +227,8 @@ def bioChanImem3Cert : OssModWordCert pkgBioChanImem3 (qBioChannel 0x128000#24) 
   hRoot := rfl
   hCallees := mkBioChanPortCalleesOk 0x128000#24 fnAhb2ApbImem3 fnBioChanImem3 rfl
     bioChanCalleesImem3 rfl
-  hPkgParse := mkBioChanPortParse fnAhb2ApbImem3 fnBioChanImem3 rfl rfl
+  hPkgParse := mkBioChanPortParse fnAhb2ApbImem3 fnBioChanImem3
+    (by decide +kernel) (by decide +kernel)
 
 /-! ## 2. Four FIFO Port Packages (`fifo0..3`: `0x129000..0x12C000`) -/
 
@@ -249,7 +248,8 @@ def bioChanFifo0Cert : OssModWordCert pkgBioChanFifo0 (qBioChannel 0x129000#24) 
   hRoot := rfl
   hCallees := mkBioChanPortCalleesOk 0x129000#24 fnAhb2ApbFifo0 fnBioChanFifo0 rfl
     bioChanCalleesFifo0 rfl
-  hPkgParse := mkBioChanPortParse fnAhb2ApbFifo0 fnBioChanFifo0 rfl rfl
+  hPkgParse := mkBioChanPortParse fnAhb2ApbFifo0 fnBioChanFifo0
+    (by decide +kernel) (by decide +kernel)
 
 @[expose] def fnAhb2ApbFifo1 : ModWordFn := flattenModQSeq [] (qAhb2Apb 0x12A000#24)
 @[expose] def bioChanCalleesFifo1 : List (Option Nat) :=
@@ -267,7 +267,8 @@ def bioChanFifo1Cert : OssModWordCert pkgBioChanFifo1 (qBioChannel 0x12A000#24) 
   hRoot := rfl
   hCallees := mkBioChanPortCalleesOk 0x12A000#24 fnAhb2ApbFifo1 fnBioChanFifo1 rfl
     bioChanCalleesFifo1 rfl
-  hPkgParse := mkBioChanPortParse fnAhb2ApbFifo1 fnBioChanFifo1 rfl rfl
+  hPkgParse := mkBioChanPortParse fnAhb2ApbFifo1 fnBioChanFifo1
+    (by decide +kernel) (by decide +kernel)
 
 @[expose] def fnAhb2ApbFifo2 : ModWordFn := flattenModQSeq [] (qAhb2Apb 0x12B000#24)
 @[expose] def bioChanCalleesFifo2 : List (Option Nat) :=
@@ -285,7 +286,8 @@ def bioChanFifo2Cert : OssModWordCert pkgBioChanFifo2 (qBioChannel 0x12B000#24) 
   hRoot := rfl
   hCallees := mkBioChanPortCalleesOk 0x12B000#24 fnAhb2ApbFifo2 fnBioChanFifo2 rfl
     bioChanCalleesFifo2 rfl
-  hPkgParse := mkBioChanPortParse fnAhb2ApbFifo2 fnBioChanFifo2 rfl rfl
+  hPkgParse := mkBioChanPortParse fnAhb2ApbFifo2 fnBioChanFifo2
+    (by decide +kernel) (by decide +kernel)
 
 @[expose] def fnAhb2ApbFifo3 : ModWordFn := flattenModQSeq [] (qAhb2Apb 0x12C000#24)
 @[expose] def bioChanCalleesFifo3 : List (Option Nat) :=
@@ -303,7 +305,8 @@ def bioChanFifo3Cert : OssModWordCert pkgBioChanFifo3 (qBioChannel 0x12C000#24) 
   hRoot := rfl
   hCallees := mkBioChanPortCalleesOk 0x12C000#24 fnAhb2ApbFifo3 fnBioChanFifo3 rfl
     bioChanCalleesFifo3 rfl
-  hPkgParse := mkBioChanPortParse fnAhb2ApbFifo3 fnBioChanFifo3 rfl rfl
+  hPkgParse := mkBioChanPortParse fnAhb2ApbFifo3 fnBioChanFifo3
+    (by decide +kernel) (by decide +kernel)
 
 /-! ## 3. Uniform `BioPort`-Parameterized Dispatch (`<= std3`) -/
 
@@ -319,18 +322,31 @@ def bioChanFifo3Cert : OssModWordCert pkgBioChanFifo3 (qBioChannel 0x12C000#24) 
   | .fifo ⟨2, _⟩ => pkgBioChanFifo2
   | .fifo ⟨3, _⟩ => pkgBioChanFifo3
 
+private def castBioChanCert {pkg : ModWordPkg} {b1 b2 : BitVec 24} (hb : b1 = b2)
+    (c : OssModWordCert pkg (qBioChannel b1)) : OssModWordCert pkg (qBioChannel b2) :=
+  hb ▸ c
+
+private theorem base_add_eq (base b : BitVec 24) (k n : Nat) (hn : n = k)
+    (hb : b = base + BitVec.ofNat 24 (0x1000 * n)) :
+    b = base + BitVec.ofNat 24 (0x1000 * k) :=
+  hn ▸ hb
+
 /-- Uniform `<= std3` `OssModWordCert` for `qBioChannel (bioPortBase24 port)` on all 9 BIO ports. -/
 def bioChanPortCert : (port : BioPort) →
     OssModWordCert (bioChanPortPkg port) (qBioChannel (bioPortBase24 port))
   | .sfr         => bioChanCert
   | .imem ⟨0, _⟩ => bioChanImem0Cert
   | .imem ⟨1, _⟩ => bioChanImem1Cert
-  | .imem ⟨2, _⟩ => bioChanImem2Cert
-  | .imem ⟨3, _⟩ => bioChanImem3Cert
+  | .imem ⟨2, _⟩ =>
+    castBioChanCert (base_add_eq 0x125000#24 0x127000#24 2 2 rfl rfl) bioChanImem2Cert
+  | .imem ⟨3, _⟩ =>
+    castBioChanCert (base_add_eq 0x125000#24 0x128000#24 3 3 rfl rfl) bioChanImem3Cert
   | .fifo ⟨0, _⟩ => bioChanFifo0Cert
   | .fifo ⟨1, _⟩ => bioChanFifo1Cert
-  | .fifo ⟨2, _⟩ => bioChanFifo2Cert
-  | .fifo ⟨3, _⟩ => bioChanFifo3Cert
+  | .fifo ⟨2, _⟩ =>
+    castBioChanCert (base_add_eq 0x129000#24 0x12B000#24 2 2 rfl rfl) bioChanFifo2Cert
+  | .fifo ⟨3, _⟩ =>
+    castBioChanCert (base_add_eq 0x129000#24 0x12C000#24 3 3 rfl rfl) bioChanFifo3Cert
 
 #assert_std3 bioChanImem0Cert
 #assert_std3 bioChanImem1Cert

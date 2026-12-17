@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Frontend.C0.Syntax
 public import LeanQbe.T.Frontend.C0.Lexer
 public import Std.Data.HashMap.Basic
-public import Std.Data.HashSet.Basic
+import Std.Data.HashSet.Basic
 
 /-!
 # Preprocessor-Reusing C++0 Lexer (`LeanQbe.T.Frontend.C0.Cpp.Lexer`)
@@ -54,7 +54,7 @@ public structure CppTok : Type where
 public def scopeSentinel : String := "__leanqbe_cpp0_scope__"
 
 /-- Tier 1 C++0 keywords plus Tier 2/3 keywords recognized for fail-closed diagnostics. -/
-public def cppKeywords : Std.HashSet String :=
+private def cppKeywords : Std.HashSet String :=
   Std.HashSet.ofList
     [ -- Tier 1
       "namespace", "using", "class", "public", "private", "protected"

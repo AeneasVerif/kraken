@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.NumOpt.Spec.Convex.BwenDuality
 public import LeanQbe.T.Examples.NumOpt.Spec.RateGuard
 public import LeanQbe.T.Examples.NumOpt.Interval.Float64Rat
+import Init.Data.Rat.Lemmas
 
 /-!
 # `NumOpt.Spec.BwenConvergence`: Complete Concrete Finite-Precision Convergence Theorems (`<= std3`)

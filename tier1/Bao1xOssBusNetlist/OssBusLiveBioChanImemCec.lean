@@ -35,7 +35,6 @@ all 5 verified x86-64 JIT images (`imgs = 5`, `flat = 0`, ZERO open hypotheses, 
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 2048
 set_option leanqbe.exec.policy "auto"
 set_option leanqbe.exec.interpFuel 200000000
 
@@ -78,22 +77,18 @@ end
 
 public section
 
-set_option maxHeartbeats 700000 in
 run_meta do
   runImemChan "oss_bio_chan_imem0" ossBioChanImem0SynthPin.fileName "oss_bio_chan_imem0"
     0x125000 ``bioChanImem0Cert ``pkgBioChanImem0 bioChanImem0Cert
 
-set_option maxHeartbeats 700000 in
 run_meta do
   runImemChan "oss_bio_chan_imem1" ossBioChanImem1SynthPin.fileName "oss_bio_chan_imem1"
     0x126000 ``bioChanImem1Cert ``pkgBioChanImem1 bioChanImem1Cert
 
-set_option maxHeartbeats 700000 in
 run_meta do
   runImemChan "oss_bio_chan_imem2" ossBioChanImem2SynthPin.fileName "oss_bio_chan_imem2"
     0x127000 ``bioChanImem2Cert ``pkgBioChanImem2 bioChanImem2Cert
 
-set_option maxHeartbeats 700000 in
 run_meta do
   runImemChan "oss_bio_chan_imem3" ossBioChanImem3SynthPin.fileName "oss_bio_chan_imem3"
     0x128000 ``bioChanImem3Cert ``pkgBioChanImem3 bioChanImem3Cert

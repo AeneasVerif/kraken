@@ -58,7 +58,7 @@ public section
 public theorem bwen_sc_exp_wp (Γ : Env) :
     ∀ xs m Q X, bwenScExpSpec xs m Q X → Func.wp Γ bwen_sc_exp_body xs m Q X := by
   rintro ⟨x, ⟨⟩⟩ m Q X hQ
-  unfold Func.wp bwen_sc_exp_body
+  dsimp only [Func.wp, bwen_sc_exp_body]
   sym =>
     fsteps
     all_goals tactic => exact hQ _
@@ -68,7 +68,7 @@ public theorem bwen_sc_exp_wp (Γ : Env) :
 public theorem bwen_sc_sin_cos_wp (Γ : Env) :
     ∀ xs m Q X, bwenScSinCosSpec xs m Q X → Func.wp Γ bwen_sc_sin_cos_body xs m Q X := by
   rintro ⟨x, wantCos, ⟨⟩⟩ m Q X hQ
-  unfold Func.wp bwen_sc_sin_cos_body
+  dsimp only [Func.wp, bwen_sc_sin_cos_body]
   sym =>
     fsteps
     all_goals tactic => exact hQ _
@@ -112,7 +112,7 @@ private theorem add_two_mul_self (n : Nat) : 2 * n + n = 3 * n := by rw [Nat.suc
 public theorem bwen_sc_sort_f64_wp (Γ : Env) :
     ∀ xs m Q X, bwenScSortF64Spec xs m Q X → Func.wp Γ bwen_sc_sort_f64_body xs m Q X := by
   rintro ⟨arrPtr, n, ⟨⟩⟩ m Q X ⟨hEarly, hMain⟩
-  unfold Func.wp bwen_sc_sort_f64_body
+  dsimp only [Func.wp, bwen_sc_sort_f64_body]
   sym =>
     fsteps_nogrp
     · tactic => exact Or.inl (by assumption)
@@ -230,7 +230,7 @@ private theorem array64_split3_out (p : BitVec 64) (xs : List (BitVec 64)) (L : 
     array64_split_add p (xs.drop (2 * L)) (2 * L) L
       (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' (h2L ▸ hL)),
     List.drop_drop, h2L]
-  sep_perm
+  fperm
 private theorem array64_join3_out (p : BitVec 64) {L : Nat} (l0 l1 l2 l3 : List (BitVec 64))
     (h0 : l0.length = L) (h1 : l1.length = L) (h2 : l2.length = L) :
     (array64 p l0 ⋆ array64 (p + BitVec.ofNat 64 (8 * L)) l1 ⋆
@@ -247,7 +247,7 @@ private theorem array64_split3_scr (p : BitVec 64) (xs : List (BitVec 64)) (h : 
     array64_split_add p (xs.drop 600) 600 100
       (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' h),
     List.drop_drop]
-  sep_perm
+  fperm
 private theorem array64_join3_scr (p : BitVec 64) (s0 s1 s2 : List (BitVec 64))
     (h0 : s0.length = 600) (h1 : s1.length = 100) :
     (array64 p s0 ⋆ array64 (p + BitVec.ofNat 64 (8 * 600)) s1 ⋆
@@ -274,7 +274,7 @@ private theorem deriv_norm_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hQ : ∀ (k1U k2U : List (BitVec 64)) (mU : Mem 64), k1U.length = Ln → k2U.length = Ln →
       (array64 k1Ptr k1U ⋆ (array64 k2Ptr k2U ⋆ (array64 wpPtr wpW ⋆ R))) mU → Q (true, ()) mU) :
     wp Γ Q X (derivNormSub dx mBV LBV k1Ptr k2Ptr wpPtr tDead s1 sk2 swp) m0 := by
-  unfold derivNormSub; have h0n : (0 : BitVec 64).toNat = 0 := rfl
+  dsimp only [derivNormSub]; have h0n : (0 : BitVec 64).toNat = 0 := rfl
   let Rwp : Mem 64 → Prop := array64 wpPtr wpW ⋆ R
   refine wp_join_group (ts := [i64])
     (fun _ m5 => ∃ k1X, k1X.length = Ln ∧ (array64 k1Ptr k1X ⋆ (array64 k2Ptr k2W ⋆ Rwp)) m5)
@@ -353,7 +353,7 @@ private theorem deriv_loop4_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       k1U.length = Ln → k2U.length = Ln → wpU.length = wpLen →
       (array64 k1Ptr k1U ⋆ (array64 k2Ptr k2U ⋆ (array64 wpPtr wpU ⋆ R))) mU → Q (true, ()) mU) :
     wp Γ Q X (derivLoop4Sub alpha dx mBV LBV k1Ptr k2Ptr wpPtr) m0 := by
-  unfold derivLoop4Sub; have h0n : (0 : BitVec 64).toNat = 0 := rfl
+  dsimp only [derivLoop4Sub]; have h0n : (0 : BitVec 64).toNat = 0 := rfl
   refine wp_loop_inv (ts := [i64, f64, f64, f64])
     (fun (t, _, _, _, ()) mL4 =>
       t.toNat ≤ Ln ∧
@@ -405,7 +405,7 @@ private theorem deriv_loops13_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (array64 k1Ptr k1U ⋆ (array64 k2Ptr k2U ⋆
         (array64 ksubPtr ksubWs ⋆ (array64 wpPtr wpU ⋆ R)))) mU → Q (true, ()) mU) :
     wp Γ Q X (derivLoops13Sub alpha dx mBV LBV k1Ptr k2Ptr ksubPtr wpPtr) m0 := by
-  unfold derivLoops13Sub; have h0n : (0 : BitVec 64).toNat = 0 := rfl
+  dsimp only [derivLoops13Sub]; have h0n : (0 : BitVec 64).toNat = 0 := rfl
   have h1n : (1 : BitVec 64).toNat = 1 := rfl
   have hLnLe : Ln ≤ 65 := hLnEq ▸ Nat.add_le_add_right (Nat.mul_le_mul_left 2 hmLe32) 1
   have hLsNat : 2 * (mBV.toNat - 1) + 1 = Ln - 2 := by
@@ -477,23 +477,17 @@ private theorem deriv_loops13_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                 · exact Eq.trans (by assumption) (Eq.trans (by assumption) hk1W)
                                 · exact Eq.trans (by assumption) (Eq.trans (by assumption) hk2W)
                       · ftactic =>
-                          have hm3Sep : (array64 k1Ptr k1W ⋆ (array64 k2Ptr k2W ⋆
-                              (array64 wpPtr wp0 ⋆ (array64 ksubPtr ksubWs ⋆ R)))) mL3 := by
-                            dsimp only [Rsw] at hmL3; fperm hmL3
-                          have hQ4 : ∀ (k1U k2U wpU : List (BitVec 64)) (mU : Mem 64),
-                              k1U.length = Ln → k2U.length = Ln → wpU.length = wpLen →
-                              (array64 k1Ptr k1U ⋆ (array64 k2Ptr k2U ⋆
-                                (array64 wpPtr wpU ⋆ (array64 ksubPtr ksubWs ⋆ R)))) mU →
-                              Q (true, ()) mU := fun k1U k2U wpU mU hk1U hk2U hwpU hmU =>
-                            hQ k1U k2U wpU mU hk1U hk2U hwpU (by fperm hmU)
-                          fsplit_wp (deriv_loop4_wp hExp hLn hLnLe hwpGe hk1W hk2W hwpL hm3Sep hQ4)
+                          dsimp only [Rsw] at hmL3
+                          fsplit_wp (deriv_loop4_wp hExp hLn hLnLe hwpGe hk1W hk2W hwpL
+                            (fperm% hmL3) fun k1U k2U wpU mU hk1U hk2U hwpU hmU =>
+                              hQ k1U k2U wpU mU hk1U hk2U hwpU (fperm% hmU))
 
 public theorem bwen_sc_ms_deriv_kernels_wp (Γ : Env) (hExp : Γ.Has "bwen_sc_exp" bwenScExpSpec)
     (hSmooth : Γ.Has "bwen_sc_ms_smooth_kernel" bwenScMsSmoothKernelSpec) :
     ∀ xs m Q X, bwenScMsDerivKernelsSpec xs m Q X →
       Func.wp Γ bwen_sc_ms_deriv_kernels_body xs m Q X := by
   rintro ⟨mdm, alpha, dx, outPtr, scrPtr, ⟨⟩⟩ m Q X hSpec
-  unfold Func.wp bwen_sc_ms_deriv_kernels_body
+  dsimp only [Func.wp, bwen_sc_ms_deriv_kernels_body]
   have hmv : (mdm &&& 255#64).toNat = mdm.toNat % 256 :=
     LeanQbe.T.bv_toNat_and_two_pow_sub_one (k := 8) mdm
   sym =>
@@ -669,7 +663,7 @@ private theorem smooth_small_m_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hQ : ∀ (ok : Bool) (owsU : List (BitVec 64)) (mU : Mem 64),
       owsU.length = outLen → (array64 outPtr owsU ⋆ R) mU → Q (ok, ()) mU) :
     wp Γ Q X (smoothSmallMSub mBV alpha outPtr LBV) m0 := by
-  unfold smoothSmallMSub; have h0n : (0 : BitVec 64).toNat = 0 := rfl
+  dsimp only [smoothSmallMSub]; have h0n : (0 : BitVec 64).toNat = 0 := rfl
   refine wp_loop_inv (ts := [f64, i64])
     (fun (_, t, ()) m1 =>
       t.toNat ≤ Ln ∧ ∃ ows1, ows1.length = outLen ∧ (array64 outPtr ows1 ⋆ R) m1)
@@ -740,7 +734,7 @@ private theorem smooth_back_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         (array64 colsPtr colsWs ⋆ (array64 aPtr aWs ⋆ (array64 bPtr bWs ⋆ R)))))) mU →
       Q (ok, ()) mU) :
     wp Γ Q X (smoothBackSub outPtr wbPtr LBV ncBV colsPtr aPtr bPtr kapPtr) m0 := by
-  unfold smoothBackSub
+  dsimp only [smoothBackSub]
   have h0n : (0 : BitVec 64).toNat = 0 := rfl; have h1n : (1 : BitVec 64).toNat = 1 := rfl
   let Rro : Mem 64 → Prop := array64 wbPtr wbWs ⋆ (array64 colsPtr colsWs ⋆
     (array64 aPtr aWs ⋆ (array64 bPtr bWs ⋆ R)))
@@ -861,7 +855,7 @@ private theorem smooth_gauss_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         (array64 kapPtr kapU ⋆ (array64 wbPtr wbWs ⋆ (array64 colsPtr colsWs ⋆ R)))))) mU →
       Q (ok, ()) mU) :
     wp Γ Q X (smoothGaussSub outPtr wbPtr LBV ncBV colsPtr aPtr bPtr kapPtr) m0 := by
-  unfold smoothGaussSub; have h0n : (0 : BitVec 64).toNat = 0 := rfl
+  dsimp only [smoothGaussSub]; have h0n : (0 : BitVec 64).toNat = 0 := rfl
   let Rrest : Mem 64 → Prop := array64 outPtr ows0 ⋆ (array64 kapPtr kap0 ⋆ (array64 wbPtr wbWs ⋆
       (array64 colsPtr colsWs ⋆ R)))
   refine wp_loop_inv (ts := [i64])
@@ -1008,17 +1002,10 @@ private theorem smooth_gauss_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                             (Eq.trans (by assumption) hb1)
                           · tactic => exact ⟨a1, b1, ha1, hb1, hm1⟩
       · ftactic =>
-          have hmBack : (array64 outPtr ows0 ⋆ (array64 kapPtr kap0 ⋆ (array64 wbPtr wbWs ⋆
-              (array64 colsPtr colsWs ⋆ (array64 aPtr a1 ⋆ (array64 bPtr b1 ⋆ R)))))) m1 := by
-            dsimp only [Rrest] at hm1; fperm hm1
-          have hQBack : ∀ (ok : Bool) (owsU kapU : List (BitVec 64)) (mU : Mem 64),
-              owsU.length = outLen → kapU.length = kapLen →
-              (array64 outPtr owsU ⋆ (array64 kapPtr kapU ⋆ (array64 wbPtr wbWs ⋆
-                (array64 colsPtr colsWs ⋆ (array64 aPtr a1 ⋆ (array64 bPtr b1 ⋆ R)))))) mU →
-              Q (ok, ()) mU := fun ok owsU kapU mU howsU hkapU hmU =>
-            hQ ok owsU a1 b1 kapU mU howsU ha1 hb1 hkapU (by fperm hmU)
+          dsimp only [Rrest] at hm1
           fsplit_wp (smooth_back_wp hLn hLnLe hOutGe hnc hncLe hkapGe howsL hwbL hcolsL
-            ha1 hb1 hkapL hmBack hQBack)
+            ha1 hb1 hkapL (fperm% hm1) fun ok owsU kapU mU howsU hkapU hmU =>
+              hQ ok owsU a1 b1 kapU mU howsU ha1 hb1 hkapU (fperm% hmU))
 private theorem smooth_build_ab_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {outPtr wbPtr LBV ncBV uPtr colsPtr aPtr bPtr kapPtr tDead : BitVec 64}
     {Ln ncn outLen kapLen : Nat}
@@ -1038,7 +1025,7 @@ private theorem smooth_build_ab_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           (array64 kapPtr kapU ⋆ R))))))) mU →
       Q (ok, ()) mU) :
     wp Γ Q X (smoothBuildABSub outPtr wbPtr LBV ncBV uPtr colsPtr aPtr bPtr kapPtr tDead) m0 := by
-  unfold smoothBuildABSub; have h0n : (0 : BitVec 64).toNat = 0 := rfl
+  dsimp only [smoothBuildABSub]; have h0n : (0 : BitVec 64).toNat = 0 := rfl
   let Rro : Mem 64 → Prop := array64 wbPtr wbWs ⋆ (array64 uPtr uWs ⋆ (array64 colsPtr colsWs ⋆
       (array64 outPtr ows0 ⋆ (array64 kapPtr kap0 ⋆ R))))
   refine wp_loop_inv (ts := [i64, i64]) (fun (_, rowR, ()) m1 => rowR.toNat ≤ ncn ∧
@@ -1152,19 +1139,10 @@ private theorem smooth_build_ab_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                     refine ⟨inc_le hr1 hrLt, a3, _, ha3, ?_, by assumption⟩
                                     exact Eq.trans (by assumption) hb1
       · ftactic =>
-          have hmG : (array64 aPtr a1 ⋆ (array64 bPtr b1 ⋆ (array64 outPtr ows0 ⋆
-              (array64 kapPtr kap0 ⋆ (array64 wbPtr wbWs ⋆
-                (array64 colsPtr colsWs ⋆ (array64 uPtr uWs ⋆ R))))))) m1 := by
-            dsimp only [Rro] at hm1; fperm hm1
-          have hQG : ∀ (ok : Bool) (owsU aU bU kapU : List (BitVec 64)) (mU : Mem 64),
-              owsU.length = outLen → aU.length = 40 → bU.length = 10 → kapU.length = kapLen →
-              (array64 aPtr aU ⋆ (array64 bPtr bU ⋆ (array64 outPtr owsU ⋆
-                (array64 kapPtr kapU ⋆ (array64 wbPtr wbWs ⋆
-                  (array64 colsPtr colsWs ⋆ (array64 uPtr uWs ⋆ R))))))) mU →
-              Q (ok, ()) mU := fun ok owsU aU bU kapU mU howsU haU hbU hkapU hmU =>
-            hQ ok owsU aU bU kapU mU howsU haU hbU hkapU (by fperm hmU)
+          dsimp only [Rro] at hm1
           fsplit_wp (smooth_gauss_wp hLn hLnLe hOutGe hnc hncLe hkapGe howsL hwbL hcolsL
-            ha1 hb1 hkapL hmG hQG)
+            ha1 hb1 hkapL (fperm% hm1) fun ok owsU aU bU kapU mU howsU haU hbU hkapU hmU =>
+              hQ ok owsU aU bU kapU mU howsU haU hbU hkapU (fperm% hmU))
 private theorem smooth_fill_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hExp : Γ.Has "bwen_sc_exp" bwenScExpSpec)
     (hSinCos : Γ.Has "bwen_sc_sin_cos" bwenScSinCosSpec)
@@ -1179,7 +1157,7 @@ private theorem smooth_fill_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       owsU.length = outLen → swsU.length = swsLen →
       (array64 outPtr owsU ⋆ array64 scrPtr swsU ⋆ R) mU → Q (ok, ()) mU) :
     wp Γ Q X (smoothFillSub mBV alpha isMs1 outPtr scrPtr LBV cycles ncBV) m0 := by
-  unfold smoothFillSub; have h0n : (0 : BitVec 64).toNat = 0 := rfl
+  dsimp only [smoothFillSub]; have h0n : (0 : BitVec 64).toNat = 0 := rfl
   have hsws600 : 600 ≤ sws0.length := hswsL.symm ▸ hSwsGe
   have hscrSplit := array64_split6 scrPtr sws0 68 68 344 40 10 (Nat.le_trans (by decide) hsws600)
   let wb0 := sws0.take 68; let u0 := (sws0.drop 68).take 68
@@ -1329,30 +1307,18 @@ private theorem smooth_fill_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                     exact hRejoin true ows2 wb1 u1 cols1 a0 b0 kap0 m2
                                       hows2 hwb1 hu1 hcols1 haL0 hbL0 hkapL0 hm2
                 · ftactic =>
-                    have hmAB : (array64 (scrPtr + 480 * 8) a0 ⋆ (array64 (scrPtr + 520 * 8) b0 ⋆
-                        (array64 scrPtr wb1 ⋆ (array64 (scrPtr + 68 * 8) u1 ⋆
-                          (array64 (scrPtr + 136 * 8) cols1 ⋆ (array64 outPtr ows0 ⋆
-                            (array64 (scrPtr + 530 * 8) kap0 ⋆ R))))))) m1 := by
-                      fperm hm1
-                    have hQAB : ∀ (ok : Bool) (owsU aU bU kapU : List (BitVec 64)) (mU : Mem 64),
-                        owsU.length = outLen → aU.length = 40 → bU.length = 10 →
-                        kapU.length = swsLen - 530 →
-                        (array64 (scrPtr + 480 * 8) aU ⋆ (array64 (scrPtr + 520 * 8) bU ⋆
-                          (array64 scrPtr wb1 ⋆ (array64 (scrPtr + 68 * 8) u1 ⋆
-                            (array64 (scrPtr + 136 * 8) cols1 ⋆ (array64 outPtr owsU ⋆
-                              (array64 (scrPtr + 530 * 8) kapU ⋆ R))))))) mU →
-                        Q (ok, ()) mU := fun ok owsU aU bU kapU mU howsU haU hbU hkapU hmU =>
-                      hRejoin ok owsU wb1 u1 cols1 aU bU kapU mU howsU hwb1 hu1 hcols1 haU hbU hkapU
-                        (by fperm hmU)
                     fsplit_wp (smooth_build_ab_wp hLn hLnLe hOutGe hnc hncLe hkapGe howsL
-                      hwb1 hu1 hcols1 haL0 hbL0 hkapL0 hmAB hQAB)
+                      hwb1 hu1 hcols1 haL0 hbL0 hkapL0 (fperm% hm1)
+                      fun ok owsU aU bU kapU mU howsU haU hbU hkapU hmU =>
+                        hRejoin ok owsU wb1 u1 cols1 aU bU kapU mU howsU hwb1 hu1 hcols1
+                          haU hbU hkapU (fperm% hmU))
 
 public theorem bwen_sc_ms_smooth_kernel_wp (Γ : Env) (hExp : Γ.Has "bwen_sc_exp" bwenScExpSpec)
     (hSinCos : Γ.Has "bwen_sc_sin_cos" bwenScSinCosSpec) :
     ∀ xs m Q X, bwenScMsSmoothKernelSpec xs m Q X →
       Func.wp Γ bwen_sc_ms_smooth_kernel_body xs m Q X := by
   rintro ⟨mW, deg, alpha, isMs1, outPtr, scrPtr, ⟨⟩⟩ m Q X hSpec
-  unfold Func.wp bwen_sc_ms_smooth_kernel_body
+  dsimp only [Func.wp, bwen_sc_ms_smooth_kernel_body]
   sym =>
     fsteps_nogrp
     · tactic => exact hSpec.1 (Or.inl (by assumption))
@@ -1384,15 +1350,9 @@ public theorem bwen_sc_ms_smooth_kernel_wp (Γ : Env) (hExp : Γ.Has "bwen_sc_ex
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
-                        have hQsm : ∀ (ok : Bool) (owsU : List (BitVec 64)) (mU : Mem 64),
-                            owsU.length = ows0.length →
-                            (array64 outPtr owsU ⋆ (array64 scrPtr sws0 ⋆ R)) mU →
-                            Q (ok, ()) mU := fun ok owsU mU howsU hmU =>
-                          hQ ok owsU sws0 mU howsU rfl (by fperm hmU)
-                        have hm0Sm : (array64 outPtr ows0 ⋆ (array64 scrPtr sws0 ⋆ R)) m := by
-                          fperm hm0
                         fsplit_wp (smooth_small_m_wp hExp hSinCos hLtoNat hLnLe howsLen
-                          rfl hm0Sm hQsm)
+                          rfl (fperm% hm0) fun ok owsU mU howsU hmU =>
+                            hQ ok owsU sws0 mU howsU rfl (fperm% hmU))
                     · ftactic =>
                         refine wp_join_same_uncond (fun _ _ => ?_) (fun _ hJc => ?_)
                         · refine wp_join_same_uncond (fun _ _ => ?_) (fun _ hJn => ?_)

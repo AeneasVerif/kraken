@@ -908,7 +908,7 @@ theorem envModel_addDefn {InBound : Nat → Prop} {H : SemHierarchy InBound}
     H.mem S (H.car (H.USetoid u hu)) →
     H.mem r (H.car (H.sPi S fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero)) →
     H.mem a (H.car S) →
-    H.rawApp (H.rawApp (H.rawApp (M.val vNameQuotMk [u]) S) r) a = a)
+    H.rawApp (H.rawApp (H.rawApp (M.val vNameQuotMk [u]) S) r) a = H.quotClass S r a)
 
 /-- Canonical semantics of `False`: `M.val vNameFalse [] = H.propFalse`. -/
 @[expose] def HasCanonicalFalse {InBound : Nat → Prop} (H : SemHierarchy InBound)
@@ -931,8 +931,8 @@ theorem envModel_addDefn {InBound : Nat → Prop} {H : SemHierarchy InBound}
     @dite _ (InBound u) (Classical.propDecidable _) (fun hu =>
       H.rawLam (H.car (H.USetoid u hu)) fun S =>
         let relTy := H.sPi S fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero
-        H.rawLam (H.car relTy) fun _ =>
-          H.rawLam (H.car S) fun a => a) (fun _ => H.empty)
+        H.rawLam (H.car relTy) fun r =>
+          H.rawLam (H.car S) fun a => H.quotClass S r a) (fun _ => H.empty)
   let liftFn : List Nat → H.Val := fun us =>
     let u := us.getD 0 0
     let w := us.getD 1 0
@@ -947,7 +947,8 @@ theorem envModel_addDefn {InBound : Nat → Prop} {H : SemHierarchy InBound}
                   H.rawApp (H.rawApp (H.rawApp (M.val vNameEq [w]) B)
                     (H.rawApp f a)) (H.rawApp f b)
               H.rawLam (H.car sanTy) fun _ =>
-                H.rawLam (H.car (H.sQuot S r)) fun q => H.rawApp f q) (fun _ => H.empty)
+                H.rawLam (H.car (H.sQuot S r)) fun q => H.rawApp f (H.chooseElem q))
+                (fun _ => H.empty)
   let indFn : List Nat → H.Val := fun us =>
     let u := us.getD 0 0
     @dite _ (InBound u) (Classical.propDecidable _) (fun hu =>
@@ -1116,17 +1117,14 @@ theorem envModel_addQuotSound {InBound : Nat → Prop} {H : SemHierarchy InBound
       have hrabT : H.rawApp (H.rawApp r a) b = H.propTrue :=
         (H.prop_proof_irrel hrabProp hp hp).2.2
       have hQmem : H.mem (H.sQuot S r) (H.car (H.USetoid (Nat.max 1 u) hmax)) :=
-        H.mem_USetoid_of_le (Nat.le_max_right 1 u) (hk2 := hmax) (H.sQuot_mem_USetoid hS)
+        H.sQuot_mem_USetoid_max_one hS
       rw [hCanQuot.1 u hu S r hS hr, hCanQuot.2 u hu S r a hS hr ha,
         hCanQuot.2 u hu S r b hS hr hb,
-        hCanEq (Nat.max 1 u) hmax (H.sQuot S r) a b hQmem
-          (by simpa [SemHierarchy.sQuot, H.car_mkSetoid] using ha)
-          (by simpa [SemHierarchy.sQuot, H.car_mkSetoid] using hb)]
-      have hsEqQ : H.sEq (H.sQuot S r) a b := by
-        rw [SemHierarchy.sQuot, H.sEq_mkSetoid, H.mem_sep]
-        refine ⟨H.pair_mem_prod.mpr ⟨ha, hb⟩, ?_⟩
-        rw [H.fst_pair, H.snd_pair]
-        exact .base (Or.inr hrabT)
+        hCanEq (Nat.max 1 u) hmax (H.sQuot S r) (H.quotClass S r a) (H.quotClass S r b) hQmem
+          (H.quotClass_mem_car_sQuot ha) (H.quotClass_mem_car_sQuot hb)]
+      have hsEqQ : H.sEq (H.sQuot S r) (H.quotClass S r a) (H.quotClass S r b) := by
+        rw [SemHierarchy.sQuot, H.sEq_sDisc]
+        exact ⟨H.mem_image.mpr ⟨a, ha, rfl⟩, H.quotClass_eq_of_eqvGen (.base (Or.inr hrabT))⟩
       exact dite_eq_left hsEqQ
     dsimp only
     rw [htyProp]
