@@ -5,15 +5,20 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Flat
 public import LeanQbe.T.InlinePlan
 public import LeanQbe.T.Examples.NumOpt.Src.Spectral.SpectralCond
 public import LeanQbe.T.Examples.NumOpt.Amd64.Convex.Flat
-meta import Lean
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.InlinePlan
-meta import LeanQbe.T.MainCertInline
+meta import LeanQbe.T.MainHints
+meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Examples.NumOpt.Src.Spectral.SpectralCond
+meta import Lean
+meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Examples.NumOpt.Amd64.Convex.Flat
+meta import LeanQbe.T.MainCertMeta
 
 /-!
 # Materialized Plan-Inlined `TFlatFn` Data Leaf for `SpectralCond` (`Amd64.SpectralCond.Flat`)
@@ -65,6 +70,8 @@ private theorem sc_inl_cons_eq (plan : InlPlan) (cands : List Fn) (fn fn' : Fn)
 meta section
 
 open Lean Elab Command
+open LeanQbe.T.Amd64
+
 
 private def peelListElems (listE : Lean.Expr) : Lean.MetaM (Array Lean.Expr) := do
   let mut cur := listE
@@ -113,7 +120,30 @@ run_cmd do
   let slices : Array (Nat × Nat) :=
     #[ (0, 3), (3, 5), (5, 6), (6, 7), (7, 10), (10, 11), (11, 12), (12, 13),
        (13, 14), (14, 16), (16, 17), (17, 18), (18, 20), (20, 21), (21, 22) ]
+  let hintsFn := spillHintsFn x64Isa
+  let tasks := tfs.toArray.map fun tf => Task.spawn fun () =>
+    let ef := earlyOptFlat tf
+    let mf := midStageFlat x64LegalTarget ef
+    let h := hintsFn mf.toFn
+    (mf.sig, h, TFlat.ext mf.body)
+  let stage1 := tasks.map Task.get
+  let baseExt : List (SigEntry × Nat) := LeanQbe.T.Examples.NumOpt.Amd64.Convex.ext2
+  let mut accExt : List (SigEntry × Nat) := baseExt
+  let mut allPairs : Array (SigEntry × Nat) := #[]
+  let mut bi := 0
+  for (sig, h, ext) in stage1 do
+    match checkAndBoundExt x64Isa x64Isa.frame.raBytes [] 0 accExt h ext with
+    | none => throwError "SpectralCond.Flat: bound check failed at {bi} ({sig.1})"
+    | some b =>
+      if b > 4096 then
+        throwError "SpectralCond.Flat: stack bound {b} > 4096 at {sig.1}"
+      accExt := (sig, b) :: accExt
+      allPairs := allPairs.push (sig, b)
+    bi := bi + 1
+  let extElemTy := Lean.toTypeExpr (SigEntry × Nat)
+  let tys := mkCertTypes
   liftCoreM do
+    let mut prevExtE := Lean.toExpr baseExt
     let nilFnE := mkApp (Lean.mkConst ``List.nil [1]) fnTy
     let mut fnParts : Array Lean.Expr :=
       #[Lean.mkConst `LeanQbe.T.Examples.NumOpt.Amd64.Convex.fnSlice0,
@@ -127,6 +157,13 @@ run_cmd do
       addCertDef fpNm listFlatTy (InlineMeta.mkListLit .zero flatTy fSub) false
       addCertDef fnNm listFnTy (InlineMeta.mkListLit 1 fnTy fnSub) false
       fnParts := fnParts.push (Lean.mkConst fnNm)
+      let psRev : List (SigEntry × Nat) := (allPairs.extract a b).toList.reverse
+      let cNm := ns ++ Name.mkSimple s!"extChunk{si}"
+      let eNm := ns ++ Name.mkSimple s!"ext{si}"
+      addCertDef cNm tys.listExtTy (Lean.toExpr psRev) true
+      addCertDef eNm tys.listExtTy prevExtE true
+      prevExtE := mkApp3 (Lean.mkConst ``List.append [.zero]) extElemTy
+        (Lean.mkConst cNm) (Lean.mkConst eNm)
     let mut candsArr : Array Lean.Expr := Array.mkEmpty 41
     let mut curCands := nilFnE
     for i in [:40] do
