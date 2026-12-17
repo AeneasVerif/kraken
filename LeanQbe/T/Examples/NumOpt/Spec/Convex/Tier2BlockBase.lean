@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.NumOpt.Spec.Wire
 public import LeanQbe.T.Examples.NumOpt.Spec.Convex.BwenConvergence
 public import LeanQbe.T.Examples.NumOpt.Spec.RateGuard
 public import LeanQbe.T.Examples.NumOpt.Interval.Float64Rat
-import Init.Grind
 
 /-!
 # `NumOpt.Spec.Tier2BlockConvergence`: Disjoint-Block Perturbed CD Contraction (`<= std3`)
@@ -46,6 +45,138 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.NumOpt.Spec
 
+/-! ## 0. Private Pure-Kernel `Rat` Micro-Kit -/
+
+private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
+private local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
+
+private theorem r_tr {a b c : Rat} (h1 : a ≤ b) (h2 : b ≤ c) : a ≤ c := Rat.le_trans h1 h2
+private theorem r_lt_le {a b c : Rat} (h1 : a < b) (h2 : b ≤ c) : a < c :=
+  Rat.not_le.mp fun h => Rat.not_le.mpr h1 (r_tr h2 h)
+private theorem r_le_lt {a b c : Rat} (h1 : a ≤ b) (h2 : b < c) : a < c :=
+  Rat.not_le.mp fun h => Rat.not_le.mpr h2 (r_tr h h1)
+private theorem r_ne_gt {a b : Rat} (h : b < a) : a ≠ b := Rat.ne_of_gt h
+private theorem r_le_of_not_le {a b : Rat} (h : ¬(a ≤ b)) : b ≤ a := Rat.le_of_lt (Rat.not_le.mp h)
+private theorem r_mn {a b : Rat} (ha : 0 ≤ a) (hb : 0 ≤ b) : 0 ≤ a * b := Rat.mul_nonneg ha hb
+private theorem r_an {a b : Rat} (ha : 0 ≤ a) (hb : 0 ≤ b) : 0 ≤ a + b := Rat.add_nonneg ha hb
+private theorem r_nn {n : Nat} : (0 : Rat) ≤ (n : Rat) := Rat.natCast_nonneg
+private theorem r_ml {a b c : Rat} (h : a ≤ b) (hc : 0 ≤ c) : c * a ≤ c * b :=
+  Rat.mul_le_mul_of_nonneg_left h hc
+private theorem r_mr {a b c : Rat} (h : a ≤ b) (hc : 0 ≤ c) : a * c ≤ b * c :=
+  Rat.mul_le_mul_of_nonneg_right h hc
+private theorem r_al {a b c : Rat} (h : a ≤ b) : c + a ≤ c + b := Rat.add_le_add_left.mpr h
+private theorem r_ar {a b c : Rat} (h : a ≤ b) : a + c ≤ b + c := Rat.add_le_add_right.mpr h
+private theorem r_add_le {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
+  r_tr (r_ar h1) (r_al h2)
+private theorem r_sub_le {a b c d : Rat} (h1 : a ≤ b) (h2 : d ≤ c) : a - c ≤ b - d := by
+  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; exact r_add_le h1 (Rat.neg_le_neg h2)
+private theorem r_le_add_r {a b : Rat} (hb : 0 ≤ b) : a ≤ a + b := by
+  have h := r_al (c := a) hb; rwa [Rat.add_zero] at h
+private theorem r_le_add_l {a b : Rat} (ha : 0 ≤ a) : b ≤ a + b := by
+  have h := r_ar (c := b) ha; rwa [Rat.zero_add] at h
+private theorem r_sub_zero (a : Rat) : a - 0 = a := by
+  rw [Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
+private theorem r_sub_le_self {a b : Rat} (hb : 0 ≤ b) : a - b ≤ a := by
+  have h := r_sub_le (Rat.le_refl (a := a)) hb
+  rwa [r_sub_zero] at h
+private theorem r_sub_nn {a b : Rat} (h : b ≤ a) : 0 ≤ a - b := by
+  have h1 := r_sub_le h (Rat.le_refl (a := b)); rwa [Rat.sub_self] at h1
+private theorem r_neg_nn {a : Rat} (h : a ≤ 0) : 0 ≤ -a := by
+  have h1 := Rat.neg_le_neg h; rwa [Rat.neg_zero] at h1
+private theorem r_neg_sub (a b : Rat) : -(a - b) = b - a := by
+  rw [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg, Rat.add_comm, ← Rat.sub_eq_add_neg]
+private theorem r_sub_add_cancel (a b : Rat) : a - b + b = a := by
+  rw [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero]
+private theorem r_sub_eq_sub_sub (a b c : Rat) : a - b = (a - c) - (b - c) := by
+  simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+  rw [show a + -c + (-b + c) = a + -b + (c + -c) by ac_rfl, Rat.add_neg_cancel, Rat.add_zero]
+private theorem r_add_sub_add (a b c d : Rat) : (a + b) - (c + d) = (a - c) + (b - d) := by
+  simp only [Rat.sub_eq_add_neg, Rat.neg_add]; ac_rfl
+private theorem r_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
+  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
+private theorem r_mul_sub (a b c : Rat) : a * (b - c) = a * b - a * c := by
+  rw [Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_neg, ← Rat.sub_eq_add_neg]
+private theorem r_neg_one_mul (a : Rat) : (-1 : Rat) * a = -a := by
+  rw [Rat.neg_mul, Rat.one_mul]
+private theorem r_two_mul (a : Rat) : 2 * a = a + a := by
+  have h2 : (2 : Rat) = 1 + 1 := by
+    change ((2 : Nat) : Rat) = ((1 : Nat) : Rat) + ((1 : Nat) : Rat); rw [← Rat.natCast_add]
+  rw [h2, Rat.add_mul, Rat.one_mul]
+private theorem r_div_mul_cancel {d : Rat} (hd : d ≠ 0) (x : Rat) : x / d * d = x := by
+  rw [Rat.div_def, Rat.mul_assoc, Rat.inv_mul_cancel d hd, Rat.mul_one]
+private theorem r_div_two_mul_two (x : Rat) : x / 2 * 2 = x :=
+  r_div_mul_cancel (by decide : (2 : Rat) ≠ 0) x
+private theorem r_one_div_mul_mul_cancel {d : Rat} (hd : d ≠ 0) (x : Rat) :
+    1 / d * (d * x) = x := by
+  rw [← Rat.mul_assoc, r_div_mul_cancel hd, Rat.one_mul]
+private theorem r_zero_div (d : Rat) : (0 : Rat) / d = 0 := by
+  rw [Rat.div_def, Rat.zero_mul]
+private theorem r_add_div (a b d : Rat) : (a + b) / d = a / d + b / d := by
+  rw [Rat.div_def, Rat.add_mul, ← Rat.div_def, ← Rat.div_def]
+private theorem r_sq_neg (a : Rat) : ratSq (-a) = ratSq a := by
+  unfold ratSq; rw [Rat.neg_mul, Rat.mul_neg, Rat.neg_neg]
+private theorem r_sq_sub (a b : Rat) : ratSq (a - b) = ratSq a - 2 * a * b + ratSq b := by
+  unfold ratSq
+  rw [r_sub_mul, r_mul_sub, r_mul_sub, Rat.mul_comm b a]
+  simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+  rw [show a * a + -(a * b) + (-(a * b) + b * b) = a * a + (-(a * b) + -(a * b)) + b * b by ac_rfl,
+    ← Rat.neg_add, ← r_two_mul (a * b), ← Rat.mul_assoc]
+private theorem r_sq_add (a b : Rat) : ratSq (a + b) = ratSq a + 2 * a * b + ratSq b := by
+  have h := r_sq_sub a (-b)
+  rw [Rat.sub_eq_add_neg, Rat.neg_neg, Rat.mul_neg, r_sq_neg, Rat.sub_eq_add_neg, Rat.neg_neg] at h
+  exact h
+private theorem r_sq_sub_expand (r d : Rat) :
+    (r - d) * (r - d) - r * r = d * d + (-2) * (d * r) := by
+  have h := r_sq_sub r d; unfold ratSq at h; rw [h]
+  simp only [Rat.sub_eq_add_neg, Rat.neg_mul]
+  rw [show r * r + -(2 * r * d) + d * d + -(r * r) =
+      (r * r + -(r * r)) + (d * d + -(2 * (d * r))) by ac_rfl,
+    Rat.add_neg_cancel, Rat.zero_add]
+private theorem r_half_sq_sub (w a b : Rat) :
+    (w / 2) * ratSq a - (w / 2) * ratSq b = (w / 2) * ratSq (a - b) + w * b * (a - b) := by
+  rw [r_sq_sub, Rat.mul_add, r_mul_sub, r_mul_sub,
+    show (w / 2) * (2 * a * b) = (w / 2 * 2) * (a * b) by ac_rfl, r_div_two_mul_two]
+  unfold ratSq
+  simp only [Rat.sub_eq_add_neg]
+  have h2 : (w / 2) * (b * b) + (w / 2) * (b * b) = w * (b * b) := by
+    rw [← r_two_mul, show 2 * ((w / 2) * (b * b)) = (w / 2 * 2) * (b * b) by ac_rfl,
+      r_div_two_mul_two]
+  rw [show (w / 2) * (a * a) + -(w * (a * b)) + (w / 2) * (b * b) + (w * b * a + -(w * b * b)) =
+      (w / 2) * (a * a) + (w / 2) * (b * b) + (-(w * (a * b)) + w * b * a) + -(w * (b * b)) by
+      ac_rfl,
+    show -(w * (a * b)) + w * b * a = -(w * (a * b)) + w * (a * b) by ac_rfl,
+    Rat.neg_add_cancel, Rat.add_zero, ← h2, Rat.neg_add,
+    show (w / 2) * (a * a) + (w / 2) * (b * b) + (-((w / 2) * (b * b)) + -((w / 2) * (b * b))) =
+      (w / 2) * (a * a) + ((w / 2) * (b * b) + -((w / 2) * (b * b))) + -((w / 2) * (b * b)) by
+      ac_rfl,
+    Rat.add_neg_cancel, Rat.add_zero]
+private theorem r_lt_add_one (a : Rat) : a < a + 1 := by
+  have h : (0 : Rat) < 1 := by decide
+  exact Rat.not_le.mp fun hle => Rat.not_le.mpr h (by
+    have h1 := r_ar (c := -a) hle
+    rwa [Rat.add_comm a 1, Rat.add_assoc, Rat.add_neg_cancel, Rat.add_zero] at h1)
+private theorem r_sub_one_lt (a : Rat) : a - 1 < a := by
+  have h := r_lt_add_one (a - 1); rwa [r_sub_add_cancel] at h
+private theorem r_abs_sub_le_of_between {a b c : Rat} (h1 : a ≤ b) (h2 : b ≤ c) :
+    (b - a).abs ≤ (c - a).abs := by
+  have hnn : 0 ≤ b - a := r_sub_nn h1
+  rw [rat_abs_eq (b - a), ite_eq_left hnn]
+  exact r_tr (r_sub_le h2 Rat.le_refl) (rat_le_abs (c - a))
+private theorem r_abs_sub_le_of_between_r {a b c : Rat} (h1 : a ≤ b) (h2 : b ≤ c) :
+    (c - b).abs ≤ (c - a).abs := by
+  have hnn : 0 ≤ c - b := r_sub_nn h2
+  rw [rat_abs_eq (c - b), ite_eq_left hnn]
+  exact r_tr (r_sub_le Rat.le_refl h1) (rat_le_abs (c - a))
+private theorem r_penCoord_sub_decomp (P : UnifiedProb) (j : Fin P.p) (z t : Rat) :
+    P.penCoord j z - P.penCoord j t =
+      ((P.lamPos j * ratPosPart z + P.lamNeg j * ratNegPart z) -
+       (P.lamPos j * ratPosPart t + P.lamNeg j * ratNegPart t)) +
+      (P.rho j / 2) * ratSq (z - t) + P.rho j * t * (z - t) := by
+  unfold UnifiedProb.penCoord
+  rw [r_add_sub_add, r_half_sq_sub, ← Rat.add_assoc]
+
 /-! ## 1. Extended `Option Rat` Clamping & 1D Optimality -/
 
 /-- Extended rational clamping onto `[lo, hi]` where `none` denotes `-∞` / `+∞`. -/
@@ -67,17 +198,29 @@ theorem optClamp_sat {lo hi : Option Rat} (hbox : optBoundLe lo hi = true) (x : 
     | none => exact ⟨trivial, trivial⟩
     | some h =>
       unfold optClamp loSat hiSat; dsimp only
-      split <;> exact ⟨trivial, by grind⟩
+      split
+      · exact ⟨trivial, Rat.le_refl⟩
+      · rename_i hnot; exact ⟨trivial, Rat.not_lt.mp hnot⟩
   | some l =>
     cases hi with
     | none =>
       unfold optClamp loSat hiSat; dsimp only
-      split <;> exact ⟨by grind, trivial⟩
+      split
+      · exact ⟨Rat.le_refl, trivial⟩
+      · rename_i hnot; exact ⟨Rat.not_lt.mp hnot, trivial⟩
     | some h =>
       unfold optBoundLe at hbox
       have hle : l ≤ h := of_decide_eq_true hbox
       unfold optClamp loSat hiSat; dsimp only
-      split <;> split <;> grind
+      let x1 := if x < l then l else x
+      have hl1 : l ≤ x1 := by
+        dsimp only [x1]; split
+        · exact Rat.le_refl
+        · rename_i hnot; exact Rat.not_lt.mp hnot
+      change l ≤ (if h < x1 then h else x1) ∧ (if h < x1 then h else x1) ≤ h
+      split
+      · exact ⟨hle, Rat.le_refl⟩
+      · rename_i hnot; exact ⟨hl1, Rat.not_lt.mp hnot⟩
 
 theorem optClamp_eq_self {lo hi : Option Rat} {x : Rat}
     (hlo : loSat lo x) (hhi : hiSat hi x) : optClamp lo hi x = x := by
@@ -85,13 +228,17 @@ theorem optClamp_eq_self {lo hi : Option Rat} {x : Rat}
   | none =>
     cases hi with
     | none => rfl
-    | some h => unfold optClamp; unfold hiSat at hhi; dsimp only; split <;> grind
+    | some h =>
+      unfold optClamp; unfold hiSat at hhi; dsimp only
+      rw [ite_eq_right (Rat.not_lt.mpr hhi)]
   | some l =>
     cases hi with
-    | none => unfold optClamp; unfold loSat at hlo; dsimp only; split <;> grind
+    | none =>
+      unfold optClamp; unfold loSat at hlo; dsimp only
+      rw [ite_eq_right (Rat.not_lt.mpr hlo)]
     | some h =>
       unfold optClamp; unfold loSat at hlo; unfold hiSat at hhi; dsimp only
-      split <;> split <;> grind
+      rw [ite_eq_right (Rat.not_lt.mpr hlo), ite_eq_right (Rat.not_lt.mpr hhi)]
 
 theorem optClamp_nonexpansive {lo hi : Option Rat} (hbox : optBoundLe lo hi = true) (x y : Rat) :
     (optClamp lo hi x - optClamp lo hi y).abs ≤ (x - y).abs := by
@@ -101,20 +248,28 @@ theorem optClamp_nonexpansive {lo hi : Option Rat} (hbox : optBoundLe lo hi = tr
     | none => unfold optClamp; exact Rat.le_refl
     | some h =>
       unfold optClamp; dsimp only
-      by_cases hx : h < x <;> by_cases hy : h < y <;>
-        simp only [hx, hy, ↓reduceIte, rat_abs_eq] <;> (split <;> try split) <;> grind
+      by_cases hx : h < x <;> by_cases hy : h < y <;> simp only [hx, hy, ↓reduceIte]
+      · rw [Rat.sub_self, show (0 : Rat).abs = 0 by decide]; exact rat_abs_nonneg _
+      · exact r_abs_sub_le_of_between (Rat.not_lt.mp hy) (Rat.le_of_lt hx)
+      · rw [← r_neg_sub h x, rat_abs_neg, ← r_neg_sub y x, rat_abs_neg]
+        exact r_abs_sub_le_of_between (Rat.not_lt.mp hx) (Rat.le_of_lt hy)
+      · exact Rat.le_refl
   | some l =>
     cases hi with
     | none =>
       unfold optClamp; dsimp only
-      by_cases hx : x < l <;> by_cases hy : y < l <;>
-        simp only [hx, hy, ↓reduceIte, rat_abs_eq] <;> (split <;> try split) <;> grind
+      by_cases hx : x < l <;> by_cases hy : y < l <;> simp only [hx, hy, ↓reduceIte]
+      · rw [Rat.sub_self, show (0 : Rat).abs = 0 by decide]; exact rat_abs_nonneg _
+      · rw [← r_neg_sub y l, rat_abs_neg, ← r_neg_sub y x, rat_abs_neg]
+        exact r_abs_sub_le_of_between_r (Rat.le_of_lt hx) (Rat.not_lt.mp hy)
+      · exact r_abs_sub_le_of_between_r (Rat.le_of_lt hy) (Rat.not_lt.mp hx)
+      · exact Rat.le_refl
     | some h =>
       have hle : l ≤ h := of_decide_eq_true hbox
       have hEq : ∀ z, optClamp (some l) (some h) z = ratClamp l h z := fun z => by
         unfold optClamp ratClamp; dsimp only
         by_cases h1 : z < l
-        · simp only [h1, ↓reduceIte]; split <;> grind
+        · simp only [h1, ↓reduceIte, Rat.not_lt.mpr hle]
         · simp only [h1, ↓reduceIte]
       rw [hEq x, hEq y]
       exact ratClamp_nonexpansive hle
@@ -129,10 +284,8 @@ theorem optClamp_abs_le_of_zero_in {lo hi : Option Rat}
     · rfl
     · exact decide_eq_true (Rat.le_trans hlo hhi)
   have hne := optClamp_nonexpansive hbox x 0
-  rw [optClamp_eq_self hlo hhi] at hne
-  have h1 : optClamp lo hi x - 0 = optClamp lo hi x := by grind
-  have h2 : x - 0 = x := by grind
-  rwa [h1, h2] at hne
+  rw [optClamp_eq_self hlo hhi, r_sub_zero, r_sub_zero] at hne
+  exact hne
 
 theorem optZeroClamp_boxFeas (P : UnifiedProb) : P.BoxFeas (optZeroClamp P) :=
   fun j => optClamp_sat (P.hbox j) 0
@@ -151,13 +304,33 @@ public theorem scalar_optClamped_soft_excess {d lp ln g z : Rat} {lo hi : Option
   let mHi : Rat := (if z ≤ u then u else z) + 1
   let lo' : Rat := match lo with | some l => l | none => mLo
   let hi' : Rat := match hi with | some h => h | none => mHi
+  have hminZ : (if z ≤ u then z else u) ≤ z := by
+    split
+    · exact Rat.le_refl
+    · rename_i h; exact r_le_of_not_le h
+  have hminU : (if z ≤ u then z else u) ≤ u := by
+    split
+    · assumption
+    · exact Rat.le_refl
+  have hmaxZ : z ≤ if z ≤ u then u else z := by
+    split
+    · assumption
+    · exact Rat.le_refl
+  have hmaxU : u ≤ if z ≤ u then u else z := by
+    split
+    · exact Rat.le_refl
+    · rename_i h; exact r_le_of_not_le h
+  have hmLoZ : mLo < z := r_lt_le (r_sub_one_lt _) hminZ
+  have hmLoU : mLo < u := r_lt_le (r_sub_one_lt _) hminU
+  have hzMHi : z < mHi := r_le_lt hmaxZ (r_lt_add_one _)
+  have huMHi : u < mHi := r_le_lt hmaxU (r_lt_add_one _)
   have hlo' : lo' ≤ z := by
     cases lo with
-    | none => dsimp only [lo', mLo]; split <;> grind
+    | none => exact Rat.le_of_lt hmLoZ
     | some l => exact hz.1
   have hhi' : z ≤ hi' := by
     cases hi with
-    | none => dsimp only [hi', mHi]; split <;> grind
+    | none => exact Rat.le_of_lt hzMHi
     | some h => exact hz.2
   have hbox' : lo' ≤ hi' := Rat.le_trans hlo' hhi'
   have htEq : t = ratClamp lo' hi' u := by
@@ -165,22 +338,29 @@ public theorem scalar_optClamped_soft_excess {d lp ln g z : Rat} {lo hi : Option
     | none =>
       cases hi with
       | none =>
-        dsimp only [t, lo', hi', mLo, mHi, optClamp, ratClamp]
-        split <;> split <;> grind
+        change optClamp none none u = ratClamp mLo mHi u
+        unfold optClamp ratClamp; dsimp only
+        rw [ite_eq_right (Rat.not_lt.mpr (Rat.le_of_lt hmLoU)),
+          ite_eq_right (Rat.not_lt.mpr (Rat.le_of_lt huMHi))]
       | some h =>
-        dsimp only [t, lo', hi', mLo, optClamp, ratClamp]
-        split <;> split <;> grind
+        change optClamp none (some h) u = ratClamp mLo h u
+        unfold optClamp ratClamp; dsimp only
+        rw [ite_eq_right (Rat.not_lt.mpr (Rat.le_of_lt hmLoU))]
     | some l =>
       cases hi with
       | none =>
-        dsimp only [t, lo', hi', mHi, optClamp, ratClamp]
-        by_cases h1 : u < l <;> by_cases h2 : z ≤ u <;> simp only [h1, h2, ↓reduceIte] <;>
-          (try split) <;> grind
+        change optClamp (some l) none u = ratClamp l mHi u
+        unfold optClamp ratClamp; dsimp only
+        by_cases h1 : u < l
+        · simp only [h1, ↓reduceIte]
+        · simp only [h1, ↓reduceIte, Rat.not_lt.mpr (Rat.le_of_lt huMHi)]
       | some h =>
         have hlh : l ≤ h := of_decide_eq_true hbox
-        dsimp only [t, lo', hi', optClamp, ratClamp]
-        by_cases h1 : u < l <;> by_cases h2 : h < u <;> simp only [h1, h2, ↓reduceIte] <;>
-          (try split) <;> grind
+        change optClamp (some l) (some h) u = ratClamp l h u
+        unfold optClamp ratClamp; dsimp only
+        by_cases h1 : u < l
+        · simp only [h1, ↓reduceIte, Rat.not_lt.mpr hlh]
+        · simp only [h1, ↓reduceIte]
   have hex := BwenProblem.scalar_clamped_soft_excess hd hlam hbox' ⟨hlo', hhi'⟩ (g := g)
   dsimp only [u] at htEq
   rwa [← htEq] at hex
@@ -230,9 +410,10 @@ theorem res_setCoord (P : UnifiedProb) (β : RVec P.p) (j : Fin P.p) (z : Rat) (
         unfold setCoord
         by_cases hkj : k = j
         · subst hkj; simp
-        · simp [hkj]; grind
+        · simp [hkj, Rat.sub_self]
     rw [hc, finSum_ite_eq]
-  grind
+  rw [r_sub_mul, Rat.mul_comm z, Rat.mul_comm (β j), ← hd]
+  exact r_sub_eq_sub_sub _ _ _
 
 theorem res_sub_of_block (P : UnifiedProb) {g : Fin P.effNg} {γ β : RVec P.p}
     (hOut : ∀ j : Fin P.p, ¬(P.g0 g ≤ j.val ∧ j.val < P.g1 g) → γ j = β j) (i : Fin P.n) :
@@ -243,9 +424,10 @@ theorem res_sub_of_block (P : UnifiedProb) {g : Fin P.effNg} {γ β : RVec P.p}
     rw [← finSum_sub]
     refine finSum_congr fun j => ?_
     by_cases hr : P.g0 g ≤ j.val ∧ j.val < P.g1 g
-    · simp only [hr]; grind
-    · simp only [hr, ↓reduceIte]; rw [hOut j hr]; grind
-  grind
+    · simp only [hr]; exact (r_mul_sub _ _ _).symm
+    · simp only [hr, ↓reduceIte]; rw [hOut j hr, Rat.sub_self]
+  rw [← hd]
+  exact r_sub_eq_sub_sub _ _ _
 
 theorem correlationLipschitz_of_entry_bound (P : UnifiedProb) {M_X : Rat}
     (hX : ∀ i j, (P.X i j).abs ≤ M_X) :
@@ -260,11 +442,17 @@ theorem correlationLipschitz_of_entry_bound (P : UnifiedProb) {M_X : Rat}
       refine finSum_congr fun i => ?_
       have hs : finSum (fun k => P.X i k * β k) - finSum (fun k => P.X i k * γ k) =
           finSum (fun k => P.X i k * (β k - γ k)) := by
-        rw [← finSum_sub]; exact finSum_congr fun k => by grind
-      grind
-    rw [h1, finSum_mul_left]; grind
-  rw [hdiff, show ratSq (-dot (P.col j) (P.matVec (vecSub β γ))) =
-    ratSq (dot (P.col j) (P.matVec (vecSub β γ))) by unfold ratSq; grind]
+        rw [← finSum_sub]; exact finSum_congr fun k => (r_mul_sub _ _ _).symm
+      rw [← r_mul_sub, r_neg_one_mul, ← Rat.mul_neg, ← hs]
+      congr 1
+      simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+      rw [show P.y i + -(finSum fun k => P.X i k * β k) +
+            (-P.y i + finSum fun k => P.X i k * γ k) =
+          (P.y i + -P.y i) + (-(finSum fun k => P.X i k * β k) +
+            finSum fun k => P.X i k * γ k) by ac_rfl,
+        Rat.add_neg_cancel, Rat.zero_add]
+    rw [h1, finSum_mul_left, r_neg_one_mul]
+  rw [hdiff, r_sq_neg]
   have hcs1 := cauchy_schwarz_sq (P.col j) (P.matVec (vecSub β γ))
   have hcol_le : normSq (P.col j) ≤ (P.n : Rat) * ratSq M_X := by
     unfold normSq col; rw [← finSum_const (n := P.n)]
@@ -274,7 +462,7 @@ theorem correlationLipschitz_of_entry_bound (P : UnifiedProb) {M_X : Rat}
   have hmv_le : normSq (P.matVec (vecSub β γ)) ≤
       ((P.n : Rat) * (P.p : Rat) * ratSq M_X) * normSq (vecSub β γ) := by
     have hconst : ((P.n : Rat) * (P.p : Rat) * ratSq M_X) * normSq (vecSub β γ) =
-        (P.n : Rat) * (((P.p : Rat) * ratSq M_X) * normSq (vecSub β γ)) := by grind
+        (P.n : Rat) * (((P.p : Rat) * ratSq M_X) * normSq (vecSub β γ)) := by ac_rfl
     rw [hconst, ← finSum_const (n := P.n)]
     change finSum (fun i => ratSq (finSum fun k => P.X i k * vecSub β γ k)) ≤ _
     refine finSum_le fun i => ?_
@@ -285,25 +473,33 @@ theorem correlationLipschitz_of_entry_bound (P : UnifiedProb) {M_X : Rat}
       have hMX_nn : 0 ≤ M_X := Rat.le_trans (rat_abs_nonneg (P.X i k)) (hX i k)
       rw [rat_abs_eq M_X]; simp [hMX_nn, hX i k]
     have hm := Rat.mul_le_mul_of_nonneg_right hrow (normSq_nonneg (vecSub β γ))
-    unfold dot at hcs2; grind
+    unfold dot at hcs2; exact r_tr hcs2 hm
   have hprod : normSq (P.col j) * normSq (P.matVec (vecSub β γ)) ≤
       ((P.n : Rat) * ratSq M_X) * (((P.n : Rat) * (P.p : Rat) * ratSq M_X) *
         normSq (vecSub β γ)) := by
     have h1 := Rat.mul_le_mul_of_nonneg_right hcol_le (normSq_nonneg (P.matVec (vecSub β γ)))
     have h2 := Rat.mul_le_mul_of_nonneg_left hmv_le
       (Rat.mul_nonneg (Rat.natCast_nonneg (a := P.n)) (ratSq_nonneg M_X))
-    grind
+    exact r_tr h1 h2
   have hp1 : (1 : Rat) ≤ (P.p : Rat) := Rat.natCast_le_natCast.mpr P.hp.1
   have hp_sq : (P.p : Rat) ≤ (P.p : Rat) * (P.p : Rat) := by
-    have hm := Rat.mul_le_mul_of_nonneg_left hp1 (Rat.natCast_nonneg (a := P.p)); grind
+    have hm := Rat.mul_le_mul_of_nonneg_left hp1 (Rat.natCast_nonneg (a := P.p))
+    rwa [Rat.mul_one] at hm
   have hcoef_le : ((P.n : Rat) * ratSq M_X) * ((P.n : Rat) * (P.p : Rat) * ratSq M_X) ≤
       ratSq ((P.n : Rat) * (P.p : Rat) * ratSq M_X) := by
     have hnn : 0 ≤ (P.n : Rat) * (P.n : Rat) * ratSq (ratSq M_X) :=
       Rat.mul_nonneg (Rat.mul_nonneg Rat.natCast_nonneg Rat.natCast_nonneg) (ratSq_nonneg _)
     have hm := Rat.mul_le_mul_of_nonneg_left hp_sq hnn
-    unfold ratSq at hm ⊢; grind
+    have hL : (P.n : Rat) * (P.n : Rat) * ratSq (ratSq M_X) * (P.p : Rat) =
+        ((P.n : Rat) * ratSq M_X) * ((P.n : Rat) * (P.p : Rat) * ratSq M_X) := by
+      unfold ratSq; ac_rfl
+    have hR : (P.n : Rat) * (P.n : Rat) * ratSq (ratSq M_X) * ((P.p : Rat) * (P.p : Rat)) =
+        ratSq ((P.n : Rat) * (P.p : Rat) * ratSq M_X) := by
+      unfold ratSq; ac_rfl
+    rwa [hL, hR] at hm
   have hfinal := Rat.mul_le_mul_of_nonneg_right hcoef_le (normSq_nonneg (vecSub β γ))
-  grind
+  rw [Rat.mul_assoc] at hfinal
+  exact r_tr hcs1 (r_tr hprod hfinal)
 
 /-- Exact global quadratic expansion of `P.unifiedObj γ sγ - P.unifiedObj w sw` around ANY `w`. -/
 public theorem unifiedObj_sub_expansion (P : UnifiedProb) (γ w : RVec P.p)
@@ -318,7 +514,7 @@ public theorem unifiedObj_sub_expansion (P : UnifiedProb) (γ w : RVec P.p)
       normSq (vecSub (P.matVec γ) (P.matVec w)) -
       2 * finSum (fun j => P.corr w j * (γ j - w j)) := by
     have hdiff : ∀ i : Fin P.n, P.res γ i = P.res w i - (P.matVec γ i - P.matVec w i) := by
-      intro i; unfold res vecSub; grind
+      intro i; unfold res vecSub; exact r_sub_eq_sub_sub _ _ _
     have hns : normSq (P.res γ) - normSq (P.res w) =
         normSq (vecSub (P.matVec γ) (P.matVec w)) -
         2 * dot (vecSub (P.matVec γ) (P.matVec w)) (P.res w) := by
@@ -326,21 +522,25 @@ public theorem unifiedObj_sub_expansion (P : UnifiedProb) (γ w : RVec P.p)
       have hc : finSum (fun i => P.res γ i * P.res γ i - P.res w i * P.res w i) =
           finSum (fun i => (P.matVec γ i - P.matVec w i) * (P.matVec γ i - P.matVec w i) +
             (-2) * ((P.matVec γ i - P.matVec w i) * P.res w i)) :=
-        finSum_congr fun i => by rw [hdiff i]; grind
-      rw [hc, finSum_add, finSum_mul_left]; grind
+        finSum_congr fun i => by rw [hdiff i]; exact r_sq_sub_expand _ _
+      rw [hc, finSum_add, finSum_mul_left, Rat.neg_mul, ← Rat.sub_eq_add_neg]
     have hdot : dot (vecSub (P.matVec γ) (P.matVec w)) (P.res w) =
         finSum (fun j => P.corr w j * (γ j - w j)) := by
       have hsub_mv : vecSub (P.matVec γ) (P.matVec w) = P.matVec (vecSub γ w) := by
         funext i; unfold vecSub matVec; rw [← finSum_sub]
-        exact finSum_congr fun j => by grind
+        exact finSum_congr fun j => (r_mul_sub _ _ _).symm
       rw [hsub_mv, P.dot_matVec]
-      exact finSum_congr fun j => by unfold vecSub corr xtVec; grind
+      exact finSum_congr fun j => by unfold vecSub corr xtVec; exact Rat.mul_comm _ _
     rw [hns, hdot]
   have hpart : finSum (fun j => P.corr w j * (γ j - w j)) =
       finSum (fun g : Fin P.effNg =>
         rangeSum (P.g0 g) (P.g1 g) (fun j => P.corr w j * (γ j - w j))) :=
     (finSum_rangeSum_partition P.gPtr P.hgPtr0 P.hgPtrLast P.hgPtrMono _).symm
-  rw [finSum_sub, finSum_sub, ← hpart]; grind
+  rw [finSum_sub, finSum_sub, ← hpart, r_add_sub_add, ← r_mul_sub, hres, r_mul_sub]
+  have hhalf : (1 / 2 : Rat) * (2 * finSum (fun j => P.corr w j * (γ j - w j))) =
+      finSum (fun j => P.corr w j * (γ j - w j)) := by
+    rw [← Rat.mul_assoc, r_div_two_mul_two, Rat.one_mul]
+  rw [hhalf]; simp only [Rat.sub_eq_add_neg]; ac_rfl
 
 /-- Strong-convexity coercivity: `(ρMin / 2) * ‖β‖₂² ≤ P.unifiedObj β s` for all `NormBounds`. -/
 public theorem unifiedObj_ge_half_rhoMin_normSq (P : UnifiedProb) {ρMin : Rat}
@@ -366,17 +566,17 @@ public theorem unifiedObj_ge_half_rhoMin_normSq (P : UnifiedProb) {ρMin : Rat}
         have h3 := Rat.mul_le_mul_of_nonneg_right
           (rat_div_le_div_of_nonneg_right (hρLe j) (by decide : (0 : Rat) < 2))
           (ratSq_nonneg (β j))
-        grind
-      · simp only [hr, ↓reduceIte]; grind
+        exact r_tr h3 (r_le_add_l (r_an h1 h2))
+      · simp only [hr, ↓reduceIte]; rw [Rat.mul_zero]; exact Rat.le_refl
     unfold blockPen; cases P.gKind g
     · exact hbase
     · have hex : 0 ≤ (P.gWeight g / 2) *
           ratSq (rangeSum (P.g0 g) (P.g1 g) (fun j => (β j).abs)) :=
         Rat.mul_nonneg (rat_div_nonneg (P.hgWeight g) (by decide)) (ratSq_nonneg _)
-      exact Rat.le_trans hbase (by grind)
+      exact r_tr hbase (r_le_add_r hex)
     · have hex : 0 ≤ P.gWeight g * s g := Rat.mul_nonneg (P.hgWeight g) (hs g).1
-      exact Rat.le_trans hbase (by grind)
-  grind
+      exact r_tr hbase (r_le_add_r hex)
+  exact r_tr hpen (r_le_add_l hfit)
 
 /-- Sublevel coordinate magnitude bound from strong convexity (`ρMin > 0`, works even without
 finite box constraints!). -/
@@ -395,10 +595,8 @@ public theorem abs_le_of_unifiedObj_le (P : UnifiedProb) {ρMin M_β : Rat}
         (Rat.le_trans hcoerc hObj)
     have hinv := rat_div_pos (by decide : (0 : Rat) < 1) hρ2
     have h2 := Rat.mul_le_mul_of_nonneg_left hmul (Rat.le_of_lt hinv)
-    have hne : ρMin / 2 ≠ 0 := by grind
-    have hL : 1 / (ρMin / 2) * (ρMin / 2 * ratSq (β j)) = ratSq (β j) := by grind
-    have hR : 1 / (ρMin / 2) * (ρMin / 2 * ratSq M_β) = ratSq M_β := by grind
-    rwa [hL, hR] at h2
+    have hne : ρMin / 2 ≠ 0 := r_ne_gt hρ2
+    rwa [r_one_div_mul_mul_cancel hne, r_one_div_mul_mul_cancel hne] at h2
   exact rat_abs_le_of_sq_le hMβ hsq
 
 /-- Pure-`Rat` `ℓ₂ ≤ ℓ₁` slice inequality: `blockNormSq g v ≤ ratSq (blockL1 g v)`. -/
@@ -429,7 +627,7 @@ public theorem normBounds_add_l1_single (P : UnifiedProb) (g : Fin P.effNg)
   have hg01 : P.g0 g ≤ P.g1 g := Nat.le_of_lt (P.hgPtrMono g)
   have hg1p : P.g1 g ≤ P.p := P.g1_le_p g
   have hd0 : 0 ≤ d := rangeSum_nonneg (fun j _ _ => rat_abs_nonneg _)
-  refine ⟨by grind, ?_⟩
+  refine ⟨r_an hsw0 hd0, ?_⟩
   let ws := sliceVec (P.g0 g) (P.g1 g) hg1p w
   let ds := sliceVec (P.g0 g) (P.g1 g) hg1p (vecSub γ w)
   have hnw : normSq ws ≤ ratSq sw := by
@@ -443,25 +641,27 @@ public theorem normBounds_add_l1_single (P : UnifiedProb) (g : Fin P.effNg)
   have hdotSq : ratSq (dot ws ds) ≤ ratSq (sw * d) := by
     have h1 := Rat.mul_le_mul_of_nonneg_right hnw (normSq_nonneg ds)
     have h2 := Rat.mul_le_mul_of_nonneg_left hnd (ratSq_nonneg sw)
-    have h3 : ratSq sw * ratSq d = ratSq (sw * d) := by unfold ratSq; grind
-    grind
-  have hdotLe : dot ws ds ≤ sw * d := by
-    have h1 := rat_abs_le_of_sq_le (Rat.mul_nonneg hsw0 hd0) hdotSq
-    have h2 := rat_le_abs (dot ws ds)
-    grind
+    have h3 : ratSq sw * ratSq d = ratSq (sw * d) := by unfold ratSq; ac_rfl
+    exact r_tr hcs (r_tr h1 (h3 ▸ h2))
+  have hdotLe : dot ws ds ≤ sw * d :=
+    r_tr (rat_le_abs (dot ws ds)) (rat_abs_le_of_sq_le (Rat.mul_nonneg hsw0 hd0) hdotSq)
   have hγEq : P.blockNormSq g γ = normSq ws + 2 * dot ws ds + normSq ds := by
     have h1 : P.blockNormSq g γ =
         finSum (fun t : Fin (P.g1 g - P.g0 g) => ratSq (ws t + ds t)) := by
       unfold blockNormSq
       have h2 := finSum_slice_eq_rangeSum hg01 hg1p (fun j => ratSq (γ j))
       rw [← h2]; refine finSum_congr fun t => ?_
-      dsimp only [ws, ds, sliceVec, vecSub]; congr 1; grind
-    rw [h1]; unfold normSq dot ratSq
-    have hc : finSum (fun t => (ws t + ds t) * (ws t + ds t)) =
-        finSum (fun t => ws t * ws t + (2 * (ws t * ds t) + ds t * ds t)) :=
-      finSum_congr fun t => by grind
-    rw [hc, finSum_add, finSum_add, finSum_mul_left]; grind
-  rw [hγEq]; unfold ratSq at hnw hnd ⊢; grind
+      dsimp only [ws, ds, sliceVec, vecSub]; congr 1
+      rw [Rat.add_comm, r_sub_add_cancel]
+    rw [h1]; unfold normSq dot
+    have hc : finSum (fun t => ratSq (ws t + ds t)) =
+        finSum (fun t => ratSq (ws t) + (2 * (ws t * ds t) + ratSq (ds t))) :=
+      finSum_congr fun t => by rw [r_sq_add, Rat.add_assoc, Rat.mul_assoc]
+    rw [hc, finSum_add, finSum_add, finSum_mul_left, ← Rat.add_assoc]
+  rw [hγEq, r_sq_add]
+  have h2dot : 2 * dot ws ds ≤ 2 * sw * d := by
+    rw [Rat.mul_assoc]; exact r_ml hdotLe (by decide : (0 : Rat) ≤ 2)
+  exact r_add_le (r_add_le hnw h2dot) hnd
 
 public theorem normBounds_add_l1 (P : UnifiedProb) {w : RVec P.p} {sw : Fin P.effNg → Rat}
     (hsw : P.NormBounds w sw) (γ : RVec P.p) :
@@ -481,8 +681,8 @@ theorem blockPen_congr (P : UnifiedProb) (g : Fin P.effNg) {γ β : RVec P.p} {s
   rw [h1, h2]
 
 theorem blockSize_le_p (P : UnifiedProb) (g : Fin P.effNg) :
-    (P.g1 g - P.g0 g : Nat) ≤ P.p := by
-  have := P.g1_le_p g; omega
+    (P.g1 g - P.g0 g : Nat) ≤ P.p :=
+  Nat.le_trans (Nat.sub_le (P.g1 g) (P.g0 g)) (P.g1_le_p g)
 
 theorem rangeSum_const_le_p (P : UnifiedProb) (g : Fin P.effNg) {c : Rat} (hc : 0 ≤ c) :
     rangeSum (p := P.p) (P.g0 g) (P.g1 g) (fun _ => c) ≤ (P.p : Rat) * c := by
@@ -503,8 +703,9 @@ theorem finSum_blockSize_eq_p (P : UnifiedProb) :
         rangeSum (P.gPtr g.castSucc) (P.gPtr g.succ) (fun _ : Fin P.p => (1 : Rat))) :=
     finSum_congr fun g => by
       change _ = rangeSum (P.g0 g) (P.g1 g) (fun _ : Fin P.p => (1 : Rat))
-      rw [P.rangeSum_const_eq_size g 1]; grind
-  rw [h1, finSum_rangeSum_partition P.gPtr P.hgPtr0 P.hgPtrLast P.hgPtrMono, finSum_const]; grind
+      rw [P.rangeSum_const_eq_size g 1, Rat.mul_one]
+  rw [h1, finSum_rangeSum_partition P.gPtr P.hgPtr0 P.hgPtrLast P.hgPtrMono, finSum_const,
+    Rat.mul_one]
 
 theorem l1_asym_sub_le' {lp ln M_lam z t : Rat}
     (hlp0 : 0 ≤ lp) (hlpM : lp ≤ M_lam) (hln0 : 0 ≤ ln) (hlnM : ln ≤ M_lam) :
@@ -514,31 +715,47 @@ theorem l1_asym_sub_le' {lp ln M_lam z t : Rat}
   have hp : ∀ x : Rat, 0 ≤ x → ratPosPart x = x ∧ ratNegPart x = 0 := fun x hx => by
     unfold ratPosPart ratNegPart
     by_cases h0 : x ≤ 0
-    · have hx0 : x = 0 := by grind
+    · have hx0 : x = 0 := Rat.le_antisymm h0 hx
       subst hx0; simp
     · simp [hx, h0]
   have hn : ∀ x : Rat, ¬(0 ≤ x) → ratPosPart x = 0 ∧ ratNegPart x = -x := fun x hx => by
-    unfold ratPosPart ratNegPart; have hx' : x ≤ 0 := by grind
+    unfold ratPosPart ratNegPart; have hx' : x ≤ 0 := r_le_of_not_le hx
     simp [hx, hx']
   by_cases hz : 0 ≤ z <;> by_cases ht : 0 ≤ t
-  · rw [(hp z hz).1, (hp z hz).2, (hp t ht).1, (hp t ht).2]
+  · rw [(hp z hz).1, (hp z hz).2, (hp t ht).1, (hp t ht).2,
+      Rat.mul_zero, Rat.add_zero, Rat.add_zero, ← r_mul_sub]
     have h1 := Rat.mul_le_mul_of_nonneg_left (rat_le_abs (z - t)) hlp0
-    have h2 := Rat.mul_le_mul_of_nonneg_right hlpM (rat_abs_nonneg (z - t)); grind
-  · rw [(hp z hz).1, (hp z hz).2, (hn t ht).1, (hn t ht).2]
-    have h1 := Rat.mul_nonneg hln0 (by grind : 0 ≤ -t)
+    have h2 := Rat.mul_le_mul_of_nonneg_right hlpM (rat_abs_nonneg (z - t))
+    exact r_tr h1 h2
+  · rw [(hp z hz).1, (hp z hz).2, (hn t ht).1, (hn t ht).2,
+      Rat.mul_zero, Rat.add_zero, Rat.mul_zero, Rat.zero_add]
+    have hnt : 0 ≤ -t := r_neg_nn (r_le_of_not_le ht)
+    have h1 := Rat.mul_nonneg hln0 hnt
     have h2 := Rat.mul_le_mul_of_nonneg_right hlpM hz
-    have h3 := Rat.mul_le_mul_of_nonneg_left
-      (show z ≤ (z - t).abs by rw [rat_abs_eq]; split <;> grind) hMnn
-    grind
-  · rw [(hn z hz).1, (hn z hz).2, (hp t ht).1, (hp t ht).2]
+    have hza : z ≤ (z - t).abs := by
+      have hzt : z ≤ z - t := by rw [Rat.sub_eq_add_neg]; exact r_le_add_r hnt
+      exact r_tr hzt (rat_le_abs (z - t))
+    have h3 := Rat.mul_le_mul_of_nonneg_left hza hMnn
+    exact r_tr (r_sub_le_self h1) (r_tr h2 h3)
+  · rw [(hn z hz).1, (hn z hz).2, (hp t ht).1, (hp t ht).2,
+      Rat.mul_zero, Rat.zero_add, Rat.mul_zero, Rat.add_zero]
+    have hnz : 0 ≤ -z := r_neg_nn (r_le_of_not_le hz)
     have h1 := Rat.mul_nonneg hlp0 ht
-    have h2 := Rat.mul_le_mul_of_nonneg_right hlnM (by grind : 0 ≤ -z)
-    have h3 := Rat.mul_le_mul_of_nonneg_left
-      (show -z ≤ (z - t).abs by rw [rat_abs_eq]; split <;> grind) hMnn
-    grind
-  · rw [(hn z hz).1, (hn z hz).2, (hn t ht).1, (hn t ht).2]
+    have h2 := Rat.mul_le_mul_of_nonneg_right hlnM hnz
+    have hza : -z ≤ (z - t).abs := by
+      have hzt : -z ≤ -(z - t) := by
+        rw [r_neg_sub, Rat.sub_eq_add_neg, Rat.add_comm]; exact r_le_add_r ht
+      exact r_tr hzt (rat_neg_le_abs (z - t))
+    have h3 := Rat.mul_le_mul_of_nonneg_left hza hMnn
+    exact r_tr (r_sub_le_self h1) (r_tr h2 h3)
+  · rw [(hn z hz).1, (hn z hz).2, (hn t ht).1, (hn t ht).2,
+      Rat.mul_zero, Rat.zero_add, Rat.zero_add, ← r_mul_sub]
+    have heq : -z - -t = -(z - t) := by
+      rw [r_neg_sub, Rat.sub_eq_add_neg, Rat.neg_neg, Rat.add_comm, ← Rat.sub_eq_add_neg]
+    rw [heq]
     have h1 := Rat.mul_le_mul_of_nonneg_left (rat_neg_le_abs (z - t)) hln0
-    have h2 := Rat.mul_le_mul_of_nonneg_right hlnM (rat_abs_nonneg (z - t)); grind
+    have h2 := Rat.mul_le_mul_of_nonneg_right hlnM (rat_abs_nonneg (z - t))
+    exact r_tr h1 h2
 
 theorem res_abs_le_of_bounds (P : UnifiedProb) {M_X M_y M_β : Rat}
     (hMX : 0 ≤ M_X) (_hMβ : 0 ≤ M_β)
@@ -547,22 +764,24 @@ theorem res_abs_le_of_bounds (P : UnifiedProb) {M_X M_y M_β : Rat}
     (P.res β i).abs ≤ M_y + (P.p : Rat) * M_X * M_β := by
   unfold res vecSub matVec
   have h1 := rat_abs_add_le (P.y i) (-(finSum fun j => P.X i j * β j))
-  rw [show P.y i + -(finSum fun j => P.X i j * β j) = P.y i - finSum (fun j => P.X i j * β j) by
-    grind, rat_abs_neg] at h1
+  rw [← Rat.sub_eq_add_neg, rat_abs_neg] at h1
   have h2 := finSum_abs_le_l1 (fun j => P.X i j * β j)
   have h3 : l1Norm (fun j => P.X i j * β j) ≤ (P.p : Rat) * (M_X * M_β) := by
     unfold l1Norm; rw [← finSum_const (n := P.p)]
     refine finSum_le fun j => ?_
     rw [rat_abs_mul]
     have ha := Rat.mul_le_mul_of_nonneg_right (hX i j) (rat_abs_nonneg (β j))
-    have hb := Rat.mul_le_mul_of_nonneg_left (hβ j) hMX; grind
-  have := hy i; grind
+    have hb := Rat.mul_le_mul_of_nonneg_left (hβ j) hMX
+    exact r_tr ha hb
+  rw [Rat.mul_assoc]
+  exact r_tr h1 (r_add_le (hy i) (r_tr h2 h3))
 
 theorem corr_abs_le_of_bounds (P : UnifiedProb) {M_X M_y M_β : Rat}
     (hMX : 0 ≤ M_X) (hMy : 0 ≤ M_y) (hMβ : 0 ≤ M_β)
     (hX : ∀ i j, (P.X i j).abs ≤ M_X) (hy : ∀ i, (P.y i).abs ≤ M_y)
     {β : RVec P.p} (hβ : ∀ j, (β j).abs ≤ M_β) (j : Fin P.p) :
     (P.corr β j).abs ≤ (P.n : Rat) * M_X * (M_y + (P.p : Rat) * M_X * M_β) := by
+  have _ := hMy
   unfold corr dot col
   have h1 := finSum_abs_le_l1 (fun i => P.X i j * P.res β i)
   have h2 : l1Norm (fun i => P.X i j * P.res β i) ≤
@@ -572,8 +791,9 @@ theorem corr_abs_le_of_bounds (P : UnifiedProb) {M_X M_y M_β : Rat}
     rw [rat_abs_mul]
     have hr := P.res_abs_le_of_bounds hMX hMβ hX hy hβ i
     have ha := Rat.mul_le_mul_of_nonneg_right (hX i j) (rat_abs_nonneg (P.res β i))
-    have hb := Rat.mul_le_mul_of_nonneg_left hr hMX; grind
-  have _ := hMy; grind
+    have hb := Rat.mul_le_mul_of_nonneg_left hr hMX
+    exact r_tr ha hb
+  rw [Rat.mul_assoc]; exact r_tr h1 h2
 
 /-- **Global Tier-2 Virtual-Target Objective Transfer Bound (`<= std3`):**
 Covers ALL three block kinds (`.bwen`, `.elitist`, `.groupSgl`) uniformly! -/
@@ -601,7 +821,7 @@ public theorem unifiedObj_sub_le_of_coord_err (P : UnifiedProb)
     refine finSum_le fun i => ?_
     have hdiff : finSum (fun j => P.X i j * γ j) - finSum (fun j => P.X i j * w j) =
         finSum (fun j => P.X i j * (γ j - w j)) := by
-      rw [← finSum_sub]; exact finSum_congr fun j => by grind
+      rw [← finSum_sub]; exact finSum_congr fun j => (r_mul_sub _ _ _).symm
     rw [hdiff]
     have habs1 := finSum_abs_le_l1 (fun j => P.X i j * (γ j - w j))
     have habs2 : l1Norm (fun j => P.X i j * (γ j - w j)) ≤ (P.p : Rat) * (M_X * eT) := by
@@ -609,14 +829,16 @@ public theorem unifiedObj_sub_le_of_coord_err (P : UnifiedProb)
       refine finSum_le fun j => ?_
       rw [rat_abs_mul]
       have ha := Rat.mul_le_mul_of_nonneg_right (hX i j) (rat_abs_nonneg (γ j - w j))
-      have hb := Rat.mul_le_mul_of_nonneg_left (herr j) hMX; grind
+      have hb := Rat.mul_le_mul_of_nonneg_left (herr j) hMX
+      exact r_tr ha hb
     have hle : (finSum (fun j => P.X i j * (γ j - w j))).abs ≤ ((P.p : Rat) * M_X * eT).abs := by
       have hnn : 0 ≤ (P.p : Rat) * M_X * eT :=
         Rat.mul_nonneg (Rat.mul_nonneg Rat.natCast_nonneg hMX) heT
-      rw [rat_abs_eq ((P.p : Rat) * M_X * eT)]; simp [hnn]; grind
+      rw [rat_abs_eq ((P.p : Rat) * M_X * eT), ite_eq_left hnn, Rat.mul_assoc]
+      exact r_tr habs1 habs2
     have hsq := rat_sq_le_sq_of_abs_le hle
     have heq : ratSq ((P.p : Rat) * M_X * eT) =
-        (P.p : Rat) * (P.p : Rat) * ratSq M_X * ratSq eT := by unfold ratSq; grind
+        (P.p : Rat) * (P.p : Rat) * ratSq M_X * ratSq eT := by unfold ratSq; ac_rfl
     rwa [heq] at hsq
   have hblocks : finSum (fun g : Fin P.effNg =>
         P.blockPen g γ (sγ g) - P.blockPen g w (sw g) -
@@ -631,17 +853,15 @@ public theorem unifiedObj_sub_le_of_coord_err (P : UnifiedProb)
         rw [rat_abs_neg, rat_abs_mul] at h1
         have hc := P.corr_abs_le_of_bounds hMX hMy hMβ hX hy hw j
         have hm1 := Rat.mul_le_mul_of_nonneg_right hc (rat_abs_nonneg (γ j - w j))
-        have hMrNN : 0 ≤ M_r := by
-          dsimp only [M_r]
-          have := Rat.mul_nonneg (Rat.mul_nonneg (Rat.natCast_nonneg (a := P.p)) hMX) hMβ; grind
+        have hMrNN : 0 ≤ M_r := r_an hMy (r_mn (r_mn r_nn hMX) hMβ)
         have hm2 := Rat.mul_le_mul_of_nonneg_left (herr j)
           (Rat.mul_nonneg (Rat.mul_nonneg (Rat.natCast_nonneg (a := P.n)) hMX) hMrNN)
-        dsimp only [M_r] at hm1 ⊢; grind
+        exact r_tr h1 (r_tr hm1 hm2)
       have hl1 : (P.lamPos j * ratPosPart (γ j) + P.lamNeg j * ratNegPart (γ j)) -
           (P.lamPos j * ratPosPart (w j) + P.lamNeg j * ratNegPart (w j)) ≤ M_lam * eT := by
         have h1 := l1_asym_sub_le' (P.hlamPos j) (hlam j).1 (P.hlamNeg j) (hlam j).2
           (z := γ j) (t := w j)
-        have h2 := Rat.mul_le_mul_of_nonneg_left (herr j) hMlam; grind
+        exact r_tr h1 (Rat.mul_le_mul_of_nonneg_left (herr j) hMlam)
       have hsq_le : ratSq (γ j - w j) ≤ ratSq eT := by
         refine rat_sq_le_sq_of_abs_le ?_
         rw [rat_abs_eq eT]; simp [heT, herr j]
@@ -651,7 +871,7 @@ public theorem unifiedObj_sub_le_of_coord_err (P : UnifiedProb)
           (ratSq_nonneg (γ j - w j))
         have h2 := Rat.mul_le_mul_of_nonneg_left hsq_le
           (rat_div_nonneg hMρ (by decide : (0 : Rat) < 2))
-        grind
+        exact r_tr h1 h2
       have hrho_l : P.rho j * w j * (γ j - w j) ≤ (M_ρ * M_β) * eT := by
         have h1 := rat_le_abs (P.rho j * w j * (γ j - w j))
         rw [rat_abs_mul, rat_abs_mul] at h1
@@ -661,13 +881,22 @@ public theorem unifiedObj_sub_le_of_coord_err (P : UnifiedProb)
         have hm2 := Rat.mul_le_mul_of_nonneg_left (hw j) hMρ
         have hm3 := Rat.mul_le_mul_of_nonneg_right (Rat.le_trans hm1 hm2)
           (rat_abs_nonneg (γ j - w j))
-        have hm4 := Rat.mul_le_mul_of_nonneg_left (herr j) (Rat.mul_nonneg hMρ hMβ); grind
-      have hpen_decomp : P.penCoord j (γ j) - P.penCoord j (w j) =
-          ((P.lamPos j * ratPosPart (γ j) + P.lamNeg j * ratNegPart (γ j)) -
-           (P.lamPos j * ratPosPart (w j) + P.lamNeg j * ratNegPart (w j))) +
-          (P.rho j / 2) * ratSq (γ j - w j) + P.rho j * w j * (γ j - w j) := by
-        unfold penCoord ratSq; grind
-      rw [hpen_decomp]; grind
+        have hm4 := Rat.mul_le_mul_of_nonneg_left (herr j) (Rat.mul_nonneg hMρ hMβ)
+        exact r_tr h1 (r_tr hm3 hm4)
+      rw [r_penCoord_sub_decomp P j (γ j) (w j), Rat.sub_eq_add_neg _ (P.corr w j * (γ j - w j))]
+      have hlin := r_add_le (r_add_le hcorr_le hl1) hrho_l
+      rw [← Rat.add_mul, ← Rat.add_mul] at hlin
+      have hsum := r_add_le hrho_q hlin
+      have hL : ((P.lamPos j * ratPosPart (γ j) + P.lamNeg j * ratNegPart (γ j)) -
+            (P.lamPos j * ratPosPart (w j) + P.lamNeg j * ratNegPart (w j))) +
+            (P.rho j / 2) * ratSq (γ j - w j) + P.rho j * w j * (γ j - w j) +
+            -(P.corr w j * (γ j - w j)) =
+          (P.rho j / 2) * ratSq (γ j - w j) +
+            (-(P.corr w j * (γ j - w j)) +
+              ((P.lamPos j * ratPosPart (γ j) + P.lamNeg j * ratNegPart (γ j)) -
+               (P.lamPos j * ratPosPart (w j) + P.lamNeg j * ratNegPart (w j))) +
+              P.rho j * w j * (γ j - w j)) := by ac_rfl
+      rwa [hL]
     have hblk : ∀ g : Fin P.effNg,
         P.blockPen g γ (sγ g) - P.blockPen g w (sw g) -
           rangeSum (P.g0 g) (P.g1 g) (fun j => P.corr w j * (γ j - w j)) ≤
@@ -685,24 +914,37 @@ public theorem unifiedObj_sub_le_of_coord_err (P : UnifiedProb)
         refine finSum_le fun j => ?_
         by_cases hr : P.g0 g ≤ j.val ∧ j.val < P.g1 g
         · simp only [hr]; exact hcoord j
-        · simp only [hr, ↓reduceIte]; grind
+        · simp only [hr, ↓reduceIte, Rat.sub_self]; exact Rat.le_refl
       have hMwP_nn : 0 ≤ sz * ((((P.p : Rat) * M_w) / 2) * ratSq eT) :=
         Rat.mul_nonneg hszNN (Rat.mul_nonneg (rat_div_nonneg
           (Rat.mul_nonneg Rat.natCast_nonneg hMw) (by decide)) (ratSq_nonneg eT))
       have hMwL_nn : 0 ≤ sz * ((M_w * ((P.p : Rat) * M_β + 1)) * eT) :=
         Rat.mul_nonneg hszNN (Rat.mul_nonneg (Rat.mul_nonneg hMw
-          (by have := Rat.mul_nonneg (Rat.natCast_nonneg (a := P.p)) hMβ; grind)) heT)
+          (r_an (r_mn r_nn hMβ) (by decide : (0 : Rat) ≤ 1))) heT)
       have hL1err : P.blockL1 g (vecSub γ w) ≤ sz * eT := by
         unfold blockL1 vecSub; rw [← P.rangeSum_const_eq_size g eT]
         exact rangeSum_le fun j _ _ => herr j
+      have hrhs_eq : sz * (((M_ρ + (P.p : Rat) * M_w) / 2) * ratSq eT + G_1 * eT) =
+          sz * ((M_ρ / 2) * ratSq eT + ((P.n : Rat) * M_X * M_r + M_lam + M_ρ * M_β) * eT) +
+          (sz * ((((P.p : Rat) * M_w) / 2) * ratSq eT) +
+            sz * ((M_w * ((P.p : Rat) * M_β + 1)) * eT)) := by
+        dsimp only [G_1]
+        simp only [r_add_div, Rat.add_mul, Rat.mul_add]; ac_rfl
+      change P.blockPen g γ (sγ g) - P.blockPen g w (sw g) -
+          rangeSum (P.g0 g) (P.g1 g) (fun j => P.corr w j * (γ j - w j)) ≤
+        sz * (((M_ρ + (P.p : Rat) * M_w) / 2) * ratSq eT + G_1 * eT)
+      rw [hrhs_eq]
       unfold blockPen; cases hk : P.gKind g
-      · dsimp only [G_1, sz] at hbase_le hMwP_nn hMwL_nn ⊢; grind
+      · exact r_tr hbase_le (r_le_add_r (r_an hMwP_nn hMwL_nn))
       · -- `.elitist`: `(gw/2)*(L1(γ)² - L1(w)²) ≤ (M_w/2)*(sz*eT)² + M_w*(sz*M_β)*(sz*eT)`
         have hdL1 : (P.blockL1 g γ - P.blockL1 g w).abs ≤ sz * eT := by
           have h1 : P.blockL1 g γ - P.blockL1 g w =
               rangeSum (P.g0 g) (P.g1 g) (fun j => (γ j).abs - (w j).abs) := by
             unfold blockL1 rangeSum; rw [← finSum_sub]
-            exact finSum_congr fun j => by split <;> grind
+            exact finSum_congr fun j => by
+              split
+              · rfl
+              · exact Rat.sub_self
           rw [h1]
           have h2 : (rangeSum (P.g0 g) (P.g1 g) (fun j => (γ j).abs - (w j).abs)).abs ≤
               P.blockL1 g (vecSub γ w) := by
@@ -726,13 +968,16 @@ public theorem unifiedObj_sub_le_of_coord_err (P : UnifiedProb)
             (ratSq_nonneg (P.blockL1 g γ - P.blockL1 g w))
           have h2 := Rat.mul_le_mul_of_nonneg_left hsq_d
             (rat_div_nonneg hMw (by decide : (0 : Rat) < 2))
-          have h3 : (M_w / 2) * ratSq (sz * eT) = (sz * (sz * M_w) / 2) * ratSq eT := by
-            unfold ratSq; grind
+          have h3 : (M_w / 2) * ratSq (sz * eT) = (sz * sz * M_w / 2) * ratSq eT := by
+            unfold ratSq; simp only [Rat.div_def]; ac_rfl
           have h4 := Rat.mul_le_mul_of_nonneg_right
             (Rat.mul_le_mul_of_nonneg_left hszLeP hszNN) hMw
           have h5 := Rat.mul_le_mul_of_nonneg_right
             (rat_div_le_div_of_nonneg_right h4 (by decide : (0 : Rat) < 2)) (ratSq_nonneg eT)
-          grind
+          have h6 : (sz * (P.p : Rat) * M_w / 2) * ratSq eT =
+              sz * ((((P.p : Rat) * M_w) / 2) * ratSq eT) := by
+            simp only [Rat.div_def]; ac_rfl
+          exact r_tr h1 (r_tr h2 (by rw [h3, ← h6]; exact h5))
         have hl_el : P.gWeight g * P.blockL1 g w * (P.blockL1 g γ - P.blockL1 g w) ≤
             sz * (M_w * ((P.p : Rat) * M_β + 1) * eT) := by
           have h1 := Rat.mul_le_mul_of_nonneg_left
@@ -740,23 +985,23 @@ public theorem unifiedObj_sub_le_of_coord_err (P : UnifiedProb)
           have h2 := Rat.mul_le_mul_of_nonneg_right (hgw g) hwL1_nn
           have h3 := Rat.mul_le_mul_of_nonneg_left hwL1 hMw
           have h4 := Rat.mul_le_mul_of_nonneg_right (Rat.le_trans h2 h3) (Rat.mul_nonneg hszNN heT)
-          have h5 : M_w * (sz * M_β) * (sz * eT) = sz * (M_w * (sz * M_β) * eT) := by grind
-          have h6 : M_w * (sz * M_β) ≤ M_w * ((P.p : Rat) * M_β + 1) := by
-            have := Rat.mul_le_mul_of_nonneg_right hszLeP hMβ
-            exact Rat.mul_le_mul_of_nonneg_left (by grind) hMw
+          have h5 : M_w * (sz * M_β) * (sz * eT) = sz * (M_w * (sz * M_β) * eT) := by ac_rfl
+          have h6 : M_w * (sz * M_β) ≤ M_w * ((P.p : Rat) * M_β + 1) :=
+            Rat.mul_le_mul_of_nonneg_left
+              (r_tr (Rat.mul_le_mul_of_nonneg_right hszLeP hMβ)
+                (r_le_add_r (by decide : (0 : Rat) ≤ 1)))
+              hMw
           have h7 := Rat.mul_le_mul_of_nonneg_left (Rat.mul_le_mul_of_nonneg_right h6 heT) hszNN
-          grind
-        have hexpand : (P.gWeight g / 2) * ratSq (P.blockL1 g γ) -
-            (P.gWeight g / 2) * ratSq (P.blockL1 g w) =
-            (P.gWeight g / 2) * ratSq (P.blockL1 g γ - P.blockL1 g w) +
-            P.gWeight g * P.blockL1 g w * (P.blockL1 g γ - P.blockL1 g w) := by
-          unfold ratSq; grind
+          exact r_tr h1 (r_tr h4 (h5 ▸ h7))
+        have hexpand := r_half_sq_sub (P.gWeight g) (P.blockL1 g γ) (P.blockL1 g w)
         change (rangeSum (P.g0 g) (P.g1 g) (fun j => P.penCoord j (γ j)) +
             (P.gWeight g / 2) * ratSq (P.blockL1 g γ)) -
           (rangeSum (P.g0 g) (P.g1 g) (fun j => P.penCoord j (w j)) +
             (P.gWeight g / 2) * ratSq (P.blockL1 g w)) -
           rangeSum (P.g0 g) (P.g1 g) (fun j => P.corr w j * (γ j - w j)) ≤ _
-        dsimp only [G_1, sz] at hbase_le hq_el hl_el ⊢; grind
+        rw [r_add_sub_add, show ∀ a b c : Rat, a + b - c = (a - c) + b by
+            intro a b c; simp only [Rat.sub_eq_add_neg]; ac_rfl, hexpand]
+        exact r_add_le hbase_le (r_add_le hq_el hl_el)
       · -- `.groupSgl`: `gw * (sγ g - sw g) ≤ M_w * sz * eT`
         have hs1 := Rat.mul_le_mul_of_nonneg_left (Rat.le_trans (hsDiff g hk) hL1err) (P.hgWeight g)
         have hs2 := Rat.mul_le_mul_of_nonneg_right (hgw g) (Rat.mul_nonneg hszNN heT)
@@ -764,8 +1009,13 @@ public theorem unifiedObj_sub_le_of_coord_err (P : UnifiedProb)
           have h1 : 0 ≤ M_w * ((P.p : Rat) * M_β) * eT :=
             Rat.mul_nonneg (Rat.mul_nonneg hMw (Rat.mul_nonneg Rat.natCast_nonneg hMβ)) heT
           have h2 := Rat.mul_nonneg hszNN h1
-          grind
-        dsimp only [G_1, sz] at hbase_le hMwP_nn hs1 hs2 hs3 ⊢; grind
+          have heq : sz * (M_w * ((P.p : Rat) * M_β + 1) * eT) =
+              sz * (M_w * ((P.p : Rat) * M_β) * eT) + M_w * (sz * eT) := by
+            rw [Rat.mul_add, Rat.mul_one, Rat.add_mul, Rat.mul_add]; ac_rfl
+          rw [heq]; exact r_le_add_l h2
+        rw [r_add_sub_add, show ∀ a b c : Rat, a + b - c = (a - c) + b by
+            intro a b c; simp only [Rat.sub_eq_add_neg]; ac_rfl, ← r_mul_sub]
+        exact r_add_le hbase_le (r_tr (r_tr hs1 (r_tr hs2 hs3)) (r_le_add_l hMwP_nn))
     have hsum := finSum_le hblk
     have hpull : finSum (fun g : Fin P.effNg =>
         ((P.g1 g - P.g0 g : Nat) : Rat) *
@@ -776,10 +1026,18 @@ public theorem unifiedObj_sub_le_of_coord_err (P : UnifiedProb)
             (((M_ρ + (P.p : Rat) * M_w) / 2) * ratSq eT + G_1 * eT)) =
           (((M_ρ + (P.p : Rat) * M_w) / 2) * ratSq eT + G_1 * eT) *
             finSum (fun g : Fin P.effNg => ((P.g1 g - P.g0 g : Nat) : Rat)) := by
-        rw [← finSum_mul_left]; exact finSum_congr fun g => by grind
-      rw [h1, P.finSum_blockSize_eq_p]; grind
+        rw [← finSum_mul_left]; exact finSum_congr fun g => Rat.mul_comm _ _
+      rw [h1, P.finSum_blockSize_eq_p, Rat.mul_comm]
     rwa [hpull] at hsum
-  grind
+  have hhalf := r_ml hmv (rat_div_nonneg (by decide : (0 : Rat) ≤ 1) (by decide : (0 : Rat) < 2))
+  have hcomb := r_add_le hhalf hblocks
+  have hcomb_eq : (1 / 2) * ((P.n : Rat) * ((P.p : Rat) * (P.p : Rat) * ratSq M_X * ratSq eT)) +
+      (P.p : Rat) * (((M_ρ + (P.p : Rat) * M_w) / 2) * ratSq eT + G_1 * eT) =
+      ((P.p : Rat) * ((P.n : Rat) * (P.p : Rat) * ratSq M_X + M_ρ + (P.p : Rat) * M_w) / 2) *
+        ratSq eT +
+      (P.p : Rat) * G_1 * eT := by
+    simp only [Rat.div_def, Rat.one_mul, Rat.mul_add, Rat.add_mul]; ac_rfl
+  rw [hexp]; exact r_tr hcomb (hcomb_eq ▸ Rat.le_refl)
 
 /-! ## 3. Exact Elitist / BWEN Coordinate-Step Theory -/
 
@@ -825,8 +1083,8 @@ theorem blockL1_eq_abs_add_other (P : UnifiedProb) (g : Fin P.effNg) (β : RVec 
         (if P.g0 g ≤ k.val ∧ k.val < P.g1 g then if k = j then 0 else (β k).abs else 0)) :=
     finSum_congr fun k => by
       by_cases hkj : k = j
-      · subst hkj; simp [hj0, hj1]; grind
-      · by_cases hr : P.g0 g ≤ k.val ∧ k.val < P.g1 g <;> simp [hkj, hr] <;> grind
+      · subst hkj; simp [hj0, hj1, Rat.add_zero]
+      · by_cases hr : P.g0 g ≤ k.val ∧ k.val < P.g1 g <;> simp [hkj, hr, Rat.zero_add]
   rw [hc, finSum_add, finSum_ite_eq]
 
 theorem elitistOtherL1_setCoord (P : UnifiedProb) (g : Fin P.effNg) (β : RVec P.p)
@@ -863,8 +1121,10 @@ public theorem elitist_obj_setCoord_sub (P : UnifiedProb) (g : Fin P.effNg)
           P.res β i * P.res β i) =
         finSum (fun i => ((z - β j) * (z - β j)) * (P.X i j * P.X i j) +
           (-2 * (z - β j)) * (P.X i j * P.res β i)) :=
-      finSum_congr fun i => by rw [P.res_setCoord]; grind
-    rw [hc, finSum_add, finSum_mul_left, finSum_mul_left]; unfold normSq ratSq; grind
+      finSum_congr fun i => by rw [P.res_setCoord, r_sq_sub_expand]; ac_rfl
+    rw [hc, finSum_add, finSum_mul_left, finSum_mul_left]
+    unfold normSq ratSq
+    rw [Rat.mul_comm ((z - β j) * (z - β j)), Rat.neg_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
   have hblk_diff : finSum (fun g' : Fin P.effNg => P.blockPen g' (setCoord β j z) (s g')) -
       finSum (fun g' : Fin P.effNg => P.blockPen g' β (s g')) =
       P.blockPen g (setCoord β j z) (s g) - P.blockPen g β (s g) := by
@@ -886,10 +1146,12 @@ public theorem elitist_obj_setCoord_sub (P : UnifiedProb) (g : Fin P.effNg)
               have hne : g'.val ≠ g.val := fun hv => hgg (Fin.ext hv)
               unfold g0 at hj0 hk0; unfold g1 at hj1 hk1
               rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
-              · have := hle g'.succ g.castSucc (by simp; omega); omega
-              · have := hle g.succ g'.castSucc (by simp; omega); omega
+              · have hptr := hle g'.succ g.castSucc (Nat.succ_le_of_lt hlt)
+                exact Nat.not_le_of_gt (Nat.lt_of_lt_of_le hk1 hptr) hj0
+              · have hptr := hle g.succ g'.castSucc (Nat.succ_le_of_lt hgt)
+                exact Nat.not_le_of_gt (Nat.lt_of_lt_of_le hj1 hptr) hk0
             unfold setCoord; simp [hkj]
-          rw [P.blockPen_congr g' hdisj]; grind
+          rw [P.blockPen_congr g' hdisj, Rat.sub_self]
     rw [hc, finSum_ite_eq]
   have hpenJ : rangeSum (P.g0 g) (P.g1 g) (fun k => P.penCoord k (setCoord β j z k)) -
       rangeSum (P.g0 g) (P.g1 g) (fun k => P.penCoord k (β k)) =
@@ -903,7 +1165,7 @@ public theorem elitist_obj_setCoord_sub (P : UnifiedProb) (g : Fin P.effNg)
         by_cases hkj : k = j
         · subst hkj; unfold setCoord; simp [hj0, hj1]
         · unfold setCoord
-          by_cases hr : P.g0 g ≤ k.val ∧ k.val < P.g1 g <;> simp [hkj, hr] <;> grind
+          by_cases hr : P.g0 g ≤ k.val ∧ k.val < P.g1 g <;> simp [hkj, hr, Rat.sub_self]
     rw [hc, finSum_ite_eq]
   have hL1z : P.blockL1 g (setCoord β j z) = z.abs + S := by
     rw [P.blockL1_eq_abs_add_other g (setCoord β j z) hj0 hj1, P.elitistOtherL1_setCoord]
@@ -914,11 +1176,19 @@ public theorem elitist_obj_setCoord_sub (P : UnifiedProb) (g : Fin P.effNg)
       ((1 / 2) * normSq (P.res β) + finSum (fun g' : Fin P.effNg => P.blockPen g' β (s g'))) =
       (1 / 2) * (normSq (P.res (setCoord β j z)) - normSq (P.res β)) +
       (P.blockPen g (setCoord β j z) (s g) - P.blockPen g β (s g)) := by
-    grind
-  rw [hobj_split, hres]
+    rw [r_add_sub_add, ← r_mul_sub, hblk_diff]
+  have hquad : (1 / 2) * (P.colSq j * ratSq (z - β j) - 2 * (z - β j) * P.corr β j) =
+      (P.colSq j / 2) * ratSq (z - β j) - P.corr β j * (z - β j) := by
+    rw [r_mul_sub,
+      show (1 / 2 : Rat) * (2 * (z - β j) * P.corr β j) =
+        ((1 / 2 : Rat) * 2) * (P.corr β j * (z - β j)) by ac_rfl,
+      r_div_two_mul_two, Rat.one_mul]
+    congr 1; simp only [Rat.div_def, Rat.one_mul]; ac_rfl
+  rw [hobj_split, hres, hquad]
   rcases hkind with hkb | hke | hgw0
   · have hgwz : gw = 0 := by dsimp only [gw]; unfold elitistEffWeight; simp [hkb]
-    unfold blockPen; rw [hkb, hgwz]; grind
+    unfold blockPen
+    rw [hkb, hgwz, hpenJ, r_zero_div, Rat.zero_mul, Rat.add_zero]
   · have hgwE : gw = P.gWeight g := by dsimp only [gw]; unfold elitistEffWeight; simp [hke]
     unfold blockPen; rw [hke, ← hgwE]
     have hpen1 : (rangeSum (P.g0 g) (P.g1 g) (fun k => P.penCoord k (setCoord β j z k)) +
@@ -927,14 +1197,18 @@ public theorem elitist_obj_setCoord_sub (P : UnifiedProb) (g : Fin P.effNg)
         (gw / 2) * ratSq (P.blockL1 g β)) =
       (P.penCoord j z - P.penCoord j (β j)) +
         (gw / 2) * (ratSq (z.abs + S) - ratSq ((β j).abs + S)) := by
-      rw [hL1z, hL1b]; grind
-    unfold blockL1 at hpen1; grind
+      rw [r_add_sub_add, hpenJ, ← r_mul_sub, hL1z, hL1b]
+    unfold blockL1 at hpen1; rw [hpen1, ← Rat.add_assoc]
   · have hgwz : gw = 0 := by
       dsimp only [gw]; unfold elitistEffWeight
       split
       · rfl
       · exact hgw0
-    unfold blockPen; rw [hgwz]; cases P.gKind g <;> simp only [hgw0] <;> grind
+    unfold blockPen; rw [hgwz, r_zero_div, Rat.zero_mul, Rat.add_zero]
+    cases P.gKind g <;> dsimp only
+    · rw [hpenJ]
+    · rw [hgw0, r_zero_div, Rat.zero_mul, Rat.add_zero, Rat.zero_mul, Rat.add_zero, hpenJ]
+    · rw [hgw0, Rat.zero_mul, Rat.add_zero, Rat.add_zero, hpenJ]
 
 /-- **Exact Elitist / BWEN 1D Quadratic Excess (`<= std3`):** -/
 public theorem elitist_coord_quadratic_excess (P : UnifiedProb) (g : Fin P.effNg)
@@ -952,9 +1226,8 @@ public theorem elitist_coord_quadratic_excess (P : UnifiedProb) (g : Fin P.effNg
   let S := P.elitistOtherL1 g β j
   let c := P.colSq j * β j + P.corr β j
   have hlam : 0 ≤ (P.lamPos j + gw * S) + (P.lamNeg j + gw * S) := by
-    have := P.hlamPos j; have := P.hlamNeg j
-    have := Rat.mul_nonneg (P.elitistEffWeight_nonneg g) (P.elitistOtherL1_nonneg g β j)
-    grind
+    have hgwS := Rat.mul_nonneg (P.elitistEffWeight_nonneg g) (P.elitistOtherL1_nonneg g β j)
+    exact r_an (r_an (P.hlamPos j) hgwS) (r_an (P.hlamNeg j) hgwS)
   have hex := scalar_optClamped_soft_excess hcurv hlam (P.hbox j) hz (g := c)
   have h1 := P.elitist_obj_setCoord_sub g hkind β s hj0 hj1 z
   have h2 := P.elitist_obj_setCoord_sub g hkind β s hj0 hj1 t
@@ -963,22 +1236,51 @@ public theorem elitist_coord_quadratic_excess (P : UnifiedProb) (g : Fin P.effNg
         (P.lamNeg j + gw * S) * ratNegPart z) -
       ((a / 2) * ratSq t - c * t + (P.lamPos j + gw * S) * ratPosPart t +
         (P.lamNeg j + gw * S) * ratNegPart t) := by
-    have habsZ := rat_posPart_add_negPart z
-    have habsT := rat_posPart_add_negPart t
-    have hsqZ := rat_abs_sq z
-    have hsqT := rat_abs_sq t
-    have hre1 : (gw / 2) * ratSq (z.abs + S) =
-        (gw / 2) * ratSq z + gw * S * ratPosPart z + gw * S * ratNegPart z +
-        (gw / 2) * ratSq S := by
-      rw [← hsqZ, ← habsZ]; unfold ratSq; grind
-    have hre2 : (gw / 2) * ratSq (t.abs + S) =
-        (gw / 2) * ratSq t + gw * S * ratPosPart t + gw * S * ratNegPart t +
-        (gw / 2) * ratSq S := by
-      rw [← hsqT, ← habsT]; unfold ratSq; grind
-    dsimp only [a, c, gw, S] at h1 h2 hre1 hre2 ⊢
-    unfold penCoord at h1 h2
-    unfold ratSq at h1 h2 hre1 hre2 ⊢
-    grind
+    have hre : ∀ x : Rat, (gw / 2) * ratSq (x.abs + S) =
+        (gw / 2) * ratSq x + gw * S * ratPosPart x + gw * S * ratNegPart x +
+        (gw / 2) * ratSq S := fun x => by
+      rw [r_sq_add, rat_abs_sq x, Rat.mul_add, Rat.mul_add,
+        show (gw / 2) * (2 * x.abs * S) = (gw / 2 * 2) * (S * x.abs) by ac_rfl,
+        r_div_two_mul_two, ← rat_posPart_add_negPart x, Rat.mul_add, Rat.mul_add]
+      have hm1 : gw * (S * ratPosPart x) = gw * S * ratPosPart x := by ac_rfl
+      have hm2 : gw * (S * ratNegPart x) = gw * S * ratNegPart x := by ac_rfl
+      rw [hm1, hm2]; ac_rfl
+    have hterm : ∀ x : Rat,
+        (P.colSq j / 2) * ratSq (x - β j) - P.corr β j * (x - β j) + P.penCoord j x +
+          (gw / 2) * ratSq (x.abs + S) =
+        ((a / 2) * ratSq x - c * x + (P.lamPos j + gw * S) * ratPosPart x +
+          (P.lamNeg j + gw * S) * ratNegPart x) +
+        ((P.colSq j / 2) * ratSq (β j) + P.corr β j * β j + (gw / 2) * ratSq S) := fun x => by
+      rw [r_sq_sub, Rat.mul_add, r_mul_sub, r_mul_sub, hre x]
+      unfold penCoord
+      dsimp only [a, c, gw]
+      rw [r_add_div, r_add_div, Rat.add_mul, Rat.add_mul, Rat.add_mul, Rat.add_mul, Rat.add_mul,
+        show (P.colSq j / 2) * (2 * x * β j) = (P.colSq j / 2 * 2) * (β j * x) by ac_rfl,
+        r_div_two_mul_two]
+      simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+      have hm1 : P.colSq j * (β j * x) = P.colSq j * β j * x := by ac_rfl
+      rw [hm1]; ac_rfl
+    have hshift : ∀ x : Rat,
+        (P.colSq j / 2) * ratSq (x - β j) - P.corr β j * (x - β j) +
+          (P.penCoord j x - P.penCoord j (β j)) +
+          (gw / 2) * (ratSq (x.abs + S) - ratSq ((β j).abs + S)) =
+        ((a / 2) * ratSq x - c * x + (P.lamPos j + gw * S) * ratPosPart x +
+          (P.lamNeg j + gw * S) * ratNegPart x) +
+        (((P.colSq j / 2) * ratSq (β j) + P.corr β j * β j + (gw / 2) * ratSq S) -
+          (P.penCoord j (β j) + (gw / 2) * ratSq ((β j).abs + S))) := fun x => by
+      rw [r_mul_sub (gw / 2),
+        show (P.colSq j / 2) * ratSq (x - β j) - P.corr β j * (x - β j) +
+            (P.penCoord j x - P.penCoord j (β j)) +
+            ((gw / 2) * ratSq (x.abs + S) - (gw / 2) * ratSq ((β j).abs + S)) =
+          ((P.colSq j / 2) * ratSq (x - β j) - P.corr β j * (x - β j) + P.penCoord j x +
+            (gw / 2) * ratSq (x.abs + S)) -
+          (P.penCoord j (β j) + (gw / 2) * ratSq ((β j).abs + S)) by
+            simp only [Rat.sub_eq_add_neg, Rat.neg_add]; ac_rfl,
+        hterm x]
+      simp only [Rat.sub_eq_add_neg]; ac_rfl
+    rw [r_sub_eq_sub_sub _ _ (P.unifiedObj β s), h1, h2]
+    dsimp only [gw, S] at hshift ⊢
+    rw [hshift z, hshift t, r_add_sub_add, Rat.sub_self, Rat.add_zero]
   rw [hsub]; exact hex
 
 /-- **Magic Elitist / BWEN Single-Coordinate Subgradient Lower Bound (`<= std3`):**
@@ -1010,22 +1312,75 @@ public theorem elitist_coord_subgrad_lower (P : UnifiedProb) (g : Fin P.effNg)
         ratSq (t.abs + P.elitistOtherL1 g hat j) - ratSq (z - t)) ≤
       gw * P.blockL1 g hat * (z.abs - t.abs) := by
     rw [hL1hat]
-    have halg : (gw / 2) * (ratSq (z.abs + P.elitistOtherL1 g hat j) -
-          ratSq (t.abs + P.elitistOtherL1 g hat j) - ratSq (z - t)) =
-        gw * (t * (z - t) + P.elitistOtherL1 g hat j * (z.abs - t.abs)) := by
-      have h1 := rat_abs_sq z; have h2 := rat_abs_sq t
-      unfold ratSq at h1 h2 ⊢; grind
+    let O := P.elitistOtherL1 g hat j
+    have halg : (gw / 2) * (ratSq (z.abs + O) - ratSq (t.abs + O) - ratSq (z - t)) =
+        gw * (t * (z - t) + O * (z.abs - t.abs)) := by
+      rw [r_sq_add, r_sq_add, r_sq_sub, rat_abs_sq z, rat_abs_sq t]
+      have hinner :
+          ratSq z + 2 * z.abs * O + ratSq O - (ratSq t + 2 * t.abs * O + ratSq O) -
+            (ratSq z - 2 * z * t + ratSq t) =
+          2 * (t * (z - t) + O * (z.abs - t.abs)) := by
+        unfold ratSq
+        rw [Rat.mul_add, r_mul_sub, r_mul_sub, r_mul_sub, r_mul_sub]
+        simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+        rw [show z * z + 2 * z.abs * O + O * O + (-(t * t) + -(2 * t.abs * O) + -(O * O)) +
+              (-(z * z) + 2 * z * t + -(t * t)) =
+            (z * z + -(z * z)) + (O * O + -(O * O)) +
+              (2 * z * t + (-(t * t) + -(t * t)) + (2 * z.abs * O + -(2 * t.abs * O))) by ac_rfl,
+          Rat.add_neg_cancel, Rat.add_neg_cancel, Rat.zero_add, Rat.zero_add,
+          ← Rat.neg_add, ← r_two_mul (t * t),
+          show 2 * (t * z) = 2 * z * t by ac_rfl,
+          show 2 * (O * z.abs) = 2 * z.abs * O by ac_rfl,
+          show 2 * (O * t.abs) = 2 * t.abs * O by ac_rfl]
+      rw [hinner,
+        show (gw / 2) * (2 * (t * (z - t) + O * (z.abs - t.abs))) =
+          (gw / 2 * 2) * (t * (z - t) + O * (z.abs - t.abs)) by ac_rfl,
+        r_div_two_mul_two]
     have htz : t * z ≤ t.abs * z.abs := by
       rw [← rat_abs_mul]; exact rat_le_abs (t * z)
     have htt : t * t = t.abs * t.abs := (rat_abs_sq t).symm
-    have hcmp : t * (z - t) ≤ t.abs * (z.abs - t.abs) := by grind
-    have hmul := Rat.mul_le_mul_of_nonneg_left
-      (show t * (z - t) + P.elitistOtherL1 g hat j * (z.abs - t.abs) ≤
-        (t.abs + P.elitistOtherL1 g hat j) * (z.abs - t.abs) by grind)
-      (P.elitistEffWeight_nonneg g)
-    grind
+    have hcmp : t * (z - t) ≤ t.abs * (z.abs - t.abs) := by
+      rw [r_mul_sub, r_mul_sub, htt]; exact r_sub_le htz Rat.le_refl
+    have hsum : t * (z - t) + O * (z.abs - t.abs) ≤ (t.abs + O) * (z.abs - t.abs) := by
+      rw [Rat.add_mul]; exact r_ar hcmp
+    have hmul := Rat.mul_le_mul_of_nonneg_left hsum (P.elitistEffWeight_nonneg g)
+    rw [halg, Rat.mul_assoc]; exact hmul
   dsimp only [t, hat, gw] at hex hsub hkey ⊢
-  grind
+  rw [hsub] at hex
+  have hshift := r_ar (c := -((P.colSq j / 2) * ratSq (z - t)) + P.corr hat j * (z - t) +
+      -((gw / 2) * ratSq (z - t))) hex
+  have hL : ((P.colSq j + P.rho j + gw) / 2) * ratSq (z - t) +
+        (-((P.colSq j / 2) * ratSq (z - t)) + P.corr hat j * (z - t) +
+          -((gw / 2) * ratSq (z - t))) =
+      P.corr hat j * (z - t) + (P.rho j / 2) * ratSq (z - t) := by
+    rw [r_add_div, r_add_div, Rat.add_mul, Rat.add_mul]
+    rw [show (P.colSq j / 2) * ratSq (z - t) + (P.rho j / 2) * ratSq (z - t) +
+          (gw / 2) * ratSq (z - t) +
+          (-((P.colSq j / 2) * ratSq (z - t)) + P.corr hat j * (z - t) +
+            -((gw / 2) * ratSq (z - t))) =
+        ((P.colSq j / 2) * ratSq (z - t) + -((P.colSq j / 2) * ratSq (z - t))) +
+        ((gw / 2) * ratSq (z - t) + -((gw / 2) * ratSq (z - t))) +
+        (P.corr hat j * (z - t) + (P.rho j / 2) * ratSq (z - t)) by ac_rfl,
+      Rat.add_neg_cancel, Rat.add_neg_cancel, Rat.zero_add, Rat.zero_add]
+  have hR : ((P.colSq j / 2) * ratSq (z - t) - P.corr hat j * (z - t) +
+          (P.penCoord j z - P.penCoord j t) +
+          (gw / 2) * (ratSq (z.abs + P.elitistOtherL1 g hat j) -
+            ratSq (t.abs + P.elitistOtherL1 g hat j))) +
+        (-((P.colSq j / 2) * ratSq (z - t)) + P.corr hat j * (z - t) +
+          -((gw / 2) * ratSq (z - t))) =
+      (P.penCoord j z - P.penCoord j t) +
+        (gw / 2) * (ratSq (z.abs + P.elitistOtherL1 g hat j) -
+          ratSq (t.abs + P.elitistOtherL1 g hat j) - ratSq (z - t)) := by
+    rw [r_mul_sub (gw / 2) _ (ratSq (z - t))]
+    have hcancel : ∀ a b c d e : Rat,
+        (a - b + c + d) + (-a + b + -e) = c + (d - e) := fun a b c d e => by
+      simp only [Rat.sub_eq_add_neg]
+      rw [show a + -b + c + d + (-a + b + -e) =
+          (a + -a) + (-b + b) + (c + (d + -e)) by ac_rfl,
+        Rat.add_neg_cancel, Rat.neg_add_cancel, Rat.zero_add, Rat.zero_add]
+    exact hcancel _ _ _ _ _
+  rw [hL, hR] at hshift
+  exact r_tr hshift (r_al hkey)
 
 /-- 1D Elitist/BWEN objective Lipschitz-plus-quadratic excess for a rounded coordinate step. -/
 public theorem elitist_coord_obj_lipschitz_excess (P : UnifiedProb) (g : Fin P.effNg)
@@ -1071,30 +1426,28 @@ public theorem elitist_coord_obj_lipschitz_excess (P : UnifiedProb) (g : Fin P.e
     exact Rat.le_trans (rat_abs_sub_abs_le z t) herr
   have hquad1 : ((P.colSq j + P.rho j) / 2) * ratSq (z - t) ≤
       (((P.n : Rat) * ratSq M_X + M_ρ) / 2) * ratSq eT := by
-    have hsumLe : P.colSq j + P.rho j ≤ (P.n : Rat) * ratSq M_X + M_ρ := by
-      have := hrho j; grind
+    have hsumLe : P.colSq j + P.rho j ≤ (P.n : Rat) * ratSq M_X + M_ρ :=
+      r_add_le hcol_le (hrho j)
     have h1 := Rat.mul_le_mul_of_nonneg_right
       (rat_div_le_div_of_nonneg_right hsumLe (by decide : (0 : Rat) < 2)) (ratSq_nonneg (z - t))
-    have hsumNN : 0 ≤ (P.n : Rat) * ratSq M_X + M_ρ := by
-      have := Rat.mul_nonneg (Rat.natCast_nonneg (a := P.n)) (ratSq_nonneg M_X); grind
+    have hsumNN : 0 ≤ (P.n : Rat) * ratSq M_X + M_ρ :=
+      r_an (r_mn r_nn (ratSq_nonneg M_X)) hMρ
     have h2 := Rat.mul_le_mul_of_nonneg_left hsq_le
       (rat_div_nonneg hsumNN (by decide : (0 : Rat) < 2))
-    grind
+    exact r_tr h1 h2
   have hcorr_le : -(P.corr βt j * (z - t)) ≤ ((P.n : Rat) * M_X * M_r) * eT := by
     have h1 := rat_le_abs (-(P.corr βt j * (z - t)))
     rw [rat_abs_neg, rat_abs_mul] at h1
     have hc := P.corr_abs_le_of_bounds hMX hMy hMβ hX hy hβt_bd j
     have hm1 := Rat.mul_le_mul_of_nonneg_right hc (rat_abs_nonneg (z - t))
-    have hMrNN : 0 ≤ M_r := by
-      dsimp only [M_r]
-      have := Rat.mul_nonneg (Rat.mul_nonneg (Rat.natCast_nonneg (a := P.p)) hMX) hMβ; grind
+    have hMrNN : 0 ≤ M_r := r_an hMy (r_mn (r_mn r_nn hMX) hMβ)
     have hm2 := Rat.mul_le_mul_of_nonneg_left herr
       (Rat.mul_nonneg (Rat.mul_nonneg (Rat.natCast_nonneg (a := P.n)) hMX) hMrNN)
-    dsimp only [M_r] at hm1 ⊢; grind
+    exact r_tr h1 (r_tr hm1 hm2)
   have hl1 : (P.lamPos j * ratPosPart z + P.lamNeg j * ratNegPart z) -
       (P.lamPos j * ratPosPart t + P.lamNeg j * ratNegPart t) ≤ M_lam * eT := by
     have h1 := l1_asym_sub_le' (P.hlamPos j) (hlam j).1 (P.hlamNeg j) (hlam j).2 (z := z) (t := t)
-    have h2 := Rat.mul_le_mul_of_nonneg_left herr hMlam; grind
+    exact r_tr h1 (Rat.mul_le_mul_of_nonneg_left herr hMlam)
   have hrho_l : P.rho j * t * (z - t) ≤ (M_ρ * M_β) * eT := by
     have h1 := rat_le_abs (P.rho j * t * (z - t))
     rw [rat_abs_mul, rat_abs_mul] at h1
@@ -1103,7 +1456,8 @@ public theorem elitist_coord_obj_lipschitz_excess (P : UnifiedProb) (g : Fin P.e
     have hm1 := Rat.mul_le_mul_of_nonneg_right (hrho j) (rat_abs_nonneg t)
     have hm2 := Rat.mul_le_mul_of_nonneg_left ht hMρ
     have hm3 := Rat.mul_le_mul_of_nonneg_right (Rat.le_trans hm1 hm2) (rat_abs_nonneg (z - t))
-    have hm4 := Rat.mul_le_mul_of_nonneg_left herr (Rat.mul_nonneg hMρ hMβ); grind
+    have hm4 := Rat.mul_le_mul_of_nonneg_left herr (Rat.mul_nonneg hMρ hMβ)
+    exact r_tr h1 (r_tr hm3 hm4)
   have hel_le : (P.elitistEffWeight g / 2) *
       (ratSq (z.abs + P.elitistOtherL1 g βt j) - ratSq (t.abs + P.elitistOtherL1 g βt j)) ≤
       (M_w / 2) * ratSq eT + (M_w * (P.p : Rat) * M_β) * eT := by
@@ -1120,7 +1474,10 @@ public theorem elitist_coord_obj_lipschitz_excess (P : UnifiedProb) (g : Fin P.e
         (ratSq (z.abs + P.elitistOtherL1 g βt j) - ratSq (t.abs + P.elitistOtherL1 g βt j)) =
         (P.elitistEffWeight g / 2) * ratSq (z.abs - t.abs) +
         P.elitistEffWeight g * L1t * (z.abs - t.abs) := by
-      dsimp only [L1t]; unfold ratSq; grind
+      have hsubO : (z.abs + P.elitistOtherL1 g βt j) - (t.abs + P.elitistOtherL1 g βt j) =
+          z.abs - t.abs := by
+        rw [r_add_sub_add, Rat.sub_self, Rat.add_zero]
+      rw [r_mul_sub, r_half_sq_sub, hsubO]
     rw [hexp2]
     have hq2 : (P.elitistEffWeight g / 2) * ratSq (z.abs - t.abs) ≤ (M_w / 2) * ratSq eT := by
       have h1 := Rat.mul_le_mul_of_nonneg_right
@@ -1128,7 +1485,7 @@ public theorem elitist_coord_obj_lipschitz_excess (P : UnifiedProb) (g : Fin P.e
         (ratSq_nonneg (z.abs - t.abs))
       have h2 := Rat.mul_le_mul_of_nonneg_left hsq_abs_le
         (rat_div_nonneg hMw (by decide : (0 : Rat) < 2))
-      grind
+      exact r_tr h1 h2
     have hl2 : P.elitistEffWeight g * L1t * (z.abs - t.abs) ≤ (M_w * (P.p : Rat) * M_β) * eT := by
       have hdiff_le : z.abs - t.abs ≤ eT :=
         Rat.le_trans (rat_le_abs _) (Rat.le_trans (rat_abs_sub_abs_le z t) herr)
@@ -1137,16 +1494,26 @@ public theorem elitist_coord_obj_lipschitz_excess (P : UnifiedProb) (g : Fin P.e
       have h2 := Rat.mul_le_mul_of_nonneg_right hgw_le hL1t_nn
       have h3 := Rat.mul_le_mul_of_nonneg_left hL1t_le hMw
       have h4 := Rat.mul_le_mul_of_nonneg_right (Rat.le_trans h2 h3) heT
-      grind
-    grind
-  have hpen_decomp : P.penCoord j z - P.penCoord j t =
+      rw [Rat.mul_assoc M_w]
+      exact r_tr h1 h4
+    exact r_add_le hq2 hl2
+  rw [r_penCoord_sub_decomp P j z t] at hsub
+  have hL : P.unifiedObj (setCoord β j z) s - P.unifiedObj (setCoord β j t) s =
+      ((P.colSq j + P.rho j) / 2) * ratSq (z - t) + -(P.corr βt j * (z - t)) +
       ((P.lamPos j * ratPosPart z + P.lamNeg j * ratNegPart z) -
        (P.lamPos j * ratPosPart t + P.lamNeg j * ratNegPart t)) +
-      (P.rho j / 2) * ratSq (z - t) + P.rho j * t * (z - t) := by
-    unfold penCoord ratSq; grind
-  rw [hpen_decomp] at hsub
-  dsimp only [c_max, G_1] at hquad1 hcorr_le hl1 hrho_l hel_le ⊢
-  grind
+      P.rho j * t * (z - t) +
+      (P.elitistEffWeight g / 2) *
+        (ratSq (z.abs + P.elitistOtherL1 g βt j) - ratSq (t.abs + P.elitistOtherL1 g βt j)) := by
+    rw [hsub, r_add_div, Rat.add_mul, Rat.sub_eq_add_neg _ (P.corr βt j * (z - t))]; ac_rfl
+  have hR : ((((P.n : Rat) * ratSq M_X + M_ρ) / 2) * ratSq eT + ((P.n : Rat) * M_X * M_r) * eT +
+      M_lam * eT + (M_ρ * M_β) * eT) +
+      ((M_w / 2) * ratSq eT + (M_w * (P.p : Rat) * M_β) * eT) =
+      (c_max / 2) * ratSq eT + G_1 * eT := by
+    dsimp only [c_max, G_1]
+    simp only [r_add_div, Rat.add_mul]; ac_rfl
+  rw [hL, ← hR]
+  exact r_add_le (r_add_le (r_add_le (r_add_le hquad1 hcorr_le) hl1) hrho_l) hel_le
 
 end UnifiedProb
 
