@@ -16,9 +16,9 @@ meta import LeanQbe.T.Examples.LratBytes.Build.Flat
 /-!
 # Stack Bounds for `lratBytesModule` (SysV x64)
 
-Computes reverse-accumulated `lratAllExt` stack bounds over materialized `lratBytesFlatMod`;
-register-allocation hints are synthesized live by `LratBytesS` via `(hints := live)` so zero
-`Hints` literals are serialized into `.olean.private`.
+Computes reverse-accumulated `lratAllExt` stack bounds over materialized `lratBytesFlatMod`
+using static precomputed register-allocation hints from `LratBytesOracle` (zero live `MainHints`
+dependency).
 -/
 
 set_option autoImplicit false

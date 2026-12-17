@@ -222,6 +222,7 @@ globs = [
   "LeanQbe.T.Arm64.IselShiftLemmas",
   "LeanQbe.T.Arm64.IselStepRules",
   "LeanQbe.T.Arm64.KernelsOracle",
+  "LeanQbe.T.Arm64.LcnfDemoOracle",
   "LeanQbe.T.Arm64.LinkRec",
   "LeanQbe.T.Arm64.Litmus",
   "LeanQbe.T.Arm64.LratBytes",

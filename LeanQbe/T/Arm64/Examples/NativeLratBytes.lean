@@ -5,9 +5,9 @@ public import LeanQbe.T.Arm64.AsmV2.ImageCheck
 public import LeanQbe.T.Arm64.LratBytes
 public import LeanQbe.T.Examples.Native.LratBytes
 public import LeanQbe.T.Native.ExecConfig
-import LeanQbe.T.Arm64.Native.RealizeElab
+import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 import LeanQbe.T.Examples.Native.NativeLratBytesCommon
-meta import LeanQbe.T.Arm64.Native.RealizeElab
+meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Arm64.LratBytes
 meta import LeanQbe.T.Examples.Native.LratBytes
 
@@ -21,8 +21,40 @@ open LeanQbe.T.Native LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Native.Lra
 open LeanQbe.T.Examples.Native.NativeLratBytesCommon
 open LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.Native
 
-qbe_realize lratUnit exports ["lrat_check_bytes"] (name := lrat)
-  (cert := LeanQbe.T.Arm64.LratBytes.lratCert) (imageShards := 1)
+private theorem lratCert_code_labelsUnique :
+    ∀ (i j : Nat) (l : LeanQbe.T.Sym),
+      LeanQbe.T.Arm64.LratBytes.lratCert.code[i]? = some (LeanQbe.T.Arm64.armTarget.frame.label l) →
+      LeanQbe.T.Arm64.LratBytes.lratCert.code[j]? = some (LeanQbe.T.Arm64.armTarget.frame.label l) →
+      i = j := by
+  have hpart := LeanQbe.T.checkLinkList_parts LeanQbe.T.Arm64.LratBytes.lratCert.linkCheck
+  intro i j l hi hj
+  have h := LeanQbe.T.compileModule_labelsUnique LeanQbe.T.Arm64.armLabelClean
+    LeanQbe.T.Arm64.LratBytes.lratCert.compiled.compileModule_eq hpart.2.2.2.1
+    (by simp only [List.all_append, Bool.and_eq_true]; exact ⟨hpart.2.1, hpart.2.2.1⟩) i j l
+  simp only [List.map_nil, List.append_nil] at h
+  exact h hi hj
+
+open scoped LeanQbe.T.Arm64.AsmV2.ImageCheck in
+arm64_image_check lratImg := LeanQbe.T.Arm64.LratBytes.lratCert.code exports ["lrat_check_bytes"]
+  unique lratCert_code_labelsUnique
+
+public theorem lrat_abiClean :
+    LeanQbe.T.Arm64.Native.abiClean LeanQbe.T.Arm64.LratBytes.lratCert.code = true := by
+  t_kernel_rfl
+
+public theorem lrat_noLitAddr :
+    ∀ base : Int64, base.toUInt64.toNat + lratImg.image.text.size < 2 ^ 64 →
+      LeanQbe.T.Arm64.Native.noLitAddrProg (imageHostOf lratImg.core base).prog = true := by
+  intro base _
+  rw [imageHostOf_prog]
+  t_kernel_rfl
+
+@[expose, native_realization] public noncomputable def lratReal :
+    Realization byteSem lratUnit :=
+  realizeLinked lratUnit LeanQbe.T.Arm64.LratBytes.lratCert (by decide)
+    lratImg.image ["lrat_check_bytes"]
+    (ImageOk.of_checkValidNat (checkImageCore_validNat lratImg.core))
+    (imageHostOf lratImg.core) lratImg.hosts lrat_abiClean lrat_noLitAddr
 
 private theorem lratReal_image : lratReal.image = lratImg.image := by
   unfold lratReal realizeLinked realize_byteSem realizeLinked_pinned NativeMachine.realizeLinked
