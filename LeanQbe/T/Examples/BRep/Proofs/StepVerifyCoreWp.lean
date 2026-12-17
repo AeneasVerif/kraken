@@ -21,7 +21,6 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
-import Init.Omega
 
 /-!
 # FrameCalc V2.10 WP Proofs — Tier B Parsing, Classification & Header (`StepVerifyCoreWp.lean`)
@@ -53,7 +52,8 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.StepVerify
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
-open LeanQbe.T.Examples.BRep.Proofs.StepVerifyKit (bv64_add1_c bv64_maxLen_lt_c wp_peel_fwd1_c)
+open LeanQbe.T.Examples.BRep.Proofs.StepVerifyKit
+  (bv64_add1_c bv64_maxLen_lt_c bv64_maxSlots_lt_f raw_getD_eq_of_load wp_peel_fwd1_c)
 
 private theorem byteSlice_chunk_str {raw : List UInt8} {pos pk n : Nat} (s : String)
     (h : stepvChunkMatches raw pos pk n)
@@ -68,25 +68,24 @@ private theorem byteSlice_single_byte {raw : List UInt8} {pos b : Nat}
     (hc : c.toNat = b) :
     byteSlice raw pos (pos + 1) = stepAsciiOfStr (String.ofList [c]) := by
   apply List.ext_getElem
-  · rw [byteSlice_length raw pos (pos + 1) (by omega) (by omega)]; simp [stepAsciiOfStr]
+  · rw [byteSlice_length raw pos (pos + 1) (Nat.le_succ pos) hlt]; simp [stepAsciiOfStr]
   · intro k hk1 hk2
-    have hk0 : k = 0 := by simp [stepAsciiOfStr] at hk2; omega
+    have hk0 : k = 0 := Nat.lt_one_iff.mp (by simpa [stepAsciiOfStr] using hk2)
     subst hk0
-    rw [byteSlice_getElem raw pos (pos + 1) 0 hk1 (by omega)]
+    rw [byteSlice_getElem raw pos (pos + 1) 0 hk1 hlt]
     simp only [Nat.add_zero, stepAsciiOfStr, String.toList_ofList, List.map_cons,
       List.getElem_cons_zero]
-    have hlt256 : c.toNat < 256 := by
-      have := UInt8.toNat_lt (raw[pos]'hlt); omega
+    have hlt256 : c.toNat < 256 := hc.symm ▸ heq ▸ UInt8.toNat_lt (raw[pos]'hlt)
     exact UInt8.toBitVec_inj.mp (BitVec.eq_of_toNat_eq (by
       rw [UInt8.toNat_toBitVec, UInt8.toNat_toBitVec]
       change (raw[pos]'hlt).toNat = (BitVec.ofNat 8 c.toNat).toNat
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt256]; omega))
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt256, heq, hc]))
 
 private theorem bv64_packn_shr_c {s : Nat} (hs : s < 64) (x b : BitVec 64)
     (hx : x.toNat < 2 ^ (64 - s)) (hb : b.toNat < 2 ^ s) :
     ((x <<< s ||| b) >>> BitVec.ofNat 64 s).toNat = x.toNat := by
   have hMod : (BitVec.ofNat 64 s).toNat = s := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hs (by decide))]
   have hL : x <<< s = x <<< BitVec.ofNat 64 s := by
     change x <<< s = x <<< (BitVec.ofNat 64 s).toNat; rw [hMod]
   rw [hL]
@@ -103,7 +102,7 @@ private theorem bv64_pack_lo_c {s : Nat} (_hs : s < 64) (p kd : BitVec 64)
     by_cases hlt : i < s
     · simp [hlt, hMask]
     · have hk0 : kd.getLsbD i = false := Nat.testBit_lt_two_pow
-        (Nat.lt_of_lt_of_le hk (Nat.pow_le_pow_right (by omega) (by omega)))
+        (Nat.lt_of_lt_of_le hk (Nat.pow_le_pow_right (by decide) (Nat.le_of_not_lt hlt)))
       simp [hlt, hMask, hk0]
   rw [hEq]
 
@@ -114,6 +113,85 @@ private theorem bv64_pack8_lo_c (p kd : BitVec 64) (hk : kd.toNat < 256) :
 private theorem bv64_pack32_lo_c (en idBv : BitVec 64) (hid : idBv.toNat < 2 ^ 32) :
     ((en <<< (32 : Nat) ||| idBv) &&& 0xFFFFFFFF#64).toNat = idBv.toNat :=
   bv64_pack_lo_c (s := 32) (by decide) en idBv hid
+
+private theorem sv_lt_le {a b c : Nat} (h1 : a < b) (h2 : b ≤ c) : a < c :=
+  Nat.lt_of_lt_of_le h1 h2
+
+private theorem sv_lt64 {a n : Nat} (ha : a ≤ n) (hMax : n ≤ stepVMaxLen) : a < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt (Nat.le_trans ha hMax)
+    (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) bv64_maxLen_lt_c)
+
+private theorem sv_add1_lt64 {a n : Nat} (ha : a ≤ n) (hMax : n ≤ stepVMaxLen) : a + 1 < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt (Nat.add_le_add_right (Nat.le_trans ha hMax) 1)
+    (Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide) _) bv64_maxLen_lt_c)
+
+private theorem sv_ne_err {p : BitVec 64} {n : Nat}
+    (hp : p.toNat ≤ n) (hMax : n ≤ stepVMaxLen) : p ≠ stepVErr := by
+  intro hE; subst hE; exact absurd (Nat.le_trans hp hMax) (by decide)
+
+private theorem sv_err_absurd {n : Nat}
+    (h : stepVErr.toNat ≤ n) (hMax : n ≤ stepVMaxLen) {P : Prop} : P :=
+  absurd (Nat.le_trans h hMax) (by decide)
+
+private theorem sv_lt_of_add2_le {a b : Nat} (h : a + 2 ≤ b) : a < b :=
+  Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (by decide)) h
+
+private theorem sv_le_of_add2_le {a b : Nat} (h : a + 2 ≤ b) : a ≤ b :=
+  Nat.le_of_lt (sv_lt_of_add2_le h)
+
+private theorem sv_add1_le_of_add2 {a b : Nat} (h : a + 2 ≤ b) : a + 1 ≤ b :=
+  Nat.le_trans (Nat.le_succ _) h
+
+private theorem sv_meas2_step {L a b : Nat} (hLt : a < L) (hGt : a < b) :
+    (L - b) * 2 + 1 < (L - a) * 2 + 1 :=
+  Nat.add_lt_add_right (Nat.mul_lt_mul_of_pos_right (Nat.sub_lt_sub_left hLt hGt) (by decide)) 1
+
+private theorem sv_meas2_done {L a b : Nat} (hLe : a ≤ b) :
+    (L - b) * 2 < (L - a) * 2 + 1 :=
+  Nat.lt_succ_of_le (Nat.mul_le_mul_right 2 (Nat.sub_le_sub_left hLe L))
+
+private theorem sv_byte_toNat_of_load {raw : List UInt8} {i j : Nat} (hi : i < raw.length)
+    (hij : i = j) {v : Nat} (hv : v < 256)
+    (h : BitVec.setWidth 64 (raw[i]'hi).toBitVec = BitVec.ofNat 64 v) :
+    (raw[j]'(hij ▸ hi)).toNat = v := by
+  subst hij
+  have hn := congrArg BitVec.toNat h
+  rw [bv8_zext64_toNat_sv, UInt8.toNat_toBitVec,
+    bv64_ofNat_toNat_sv (Nat.lt_trans hv (by decide))] at hn
+  exact hn
+
+private theorem sv_raw_getD_of_load_eq {raw : List UInt8} {i j : Nat} (hi : i < raw.length)
+    (hij : i = j) {v : Nat} (hv : v < 256)
+    (h : BitVec.setWidth 64 (raw[i]'hi).toBitVec = BitVec.ofNat 64 v) :
+    raw.getD j 0 = UInt8.ofNat v := by
+  subst hij; exact raw_getD_eq_of_load hi hv h
+
+private theorem sv_byteSlice_take (raw : List UInt8) {a b en : Nat} (hb : b ≤ en) :
+    byteSlice (raw.take en) a b = byteSlice raw a b := by
+  unfold byteSlice
+  rw [List.drop_take, List.take_take, Nat.min_eq_left (Nat.sub_le_sub_right hb a)]
+
+private theorem sv_byteSlice_split0 (raw : List UInt8) (st b c : Nat) (hbc : b ≤ c) :
+    byteSlice raw st (st + c) =
+      byteSlice raw st (st + b) ++ byteSlice raw (st + b) (st + c) :=
+  (byteSlice_append raw (Nat.le_add_right st b) (Nat.add_le_add_left hbc st)).symm
+
+private theorem sv_add_le_of_le {st k m en : Nat} (hm : st + m ≤ en) (hk : k ≤ m) :
+    st + k ≤ en := Nat.le_trans (Nat.add_le_add_left hk st) hm
+
+private theorem sv_add_lt_of_le {st k m en L : Nat} (hm : st + m ≤ en) (hEn : en ≤ L)
+    (hk : k < m) : st + k < L :=
+  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk st) (Nat.le_trans hm hEn)
+
+private theorem sv_chunk_take {raw : List UInt8} {st a b c m en pk : Nat} (s : String)
+    (hm : st + m ≤ en) (h : stepvChunkMatches (raw.take en) (st + a) pk b)
+    (hl : (stepAsciiOfStr s).length = b)
+    (hb : ∀ k (hk : k < b), ((stepAsciiOfStr s)[k]'(hl ▸ hk)).toNat = (pk >>> (8 * k)) % 256)
+    (hc : a + b = c) (hcm : c ≤ m) :
+    byteSlice raw (st + a) (st + c) = stepAsciiOfStr s := by
+  have h1 := byteSlice_chunk_str s h hl hb
+  rw [Nat.add_assoc, hc, sv_byteSlice_take raw (sv_add_le_of_le hm hcm)] at h1
+  exact h1
 
 /-! ## 1. Reusable Call Combinators for Tier B (`11`–`19`) -/
 
@@ -317,25 +395,25 @@ public theorem brep_stepv_skip_parens_wp (Γ : Env)
   rintro ⟨bufPtr, lenBv, posBv, ⟨⟩⟩ m Q X ⟨raw, R, hLen, hm, hQ⟩
   have hBuf := stepv_buf_in_frame hm
   have hMax := hBuf.1
-  have hLt64 := bv64_maxLen_lt_c
-  unfold Func.wp brep_stepv_skip_parens_body
+  dsimp only [Func.wp, brep_stepv_skip_parens_body]
   sym =>
     fsteps_nogrp
     · ftactic => exact Or.inl rfl
     · ftactic =>
-      have hPosLt : posBv.toNat < raw.length := by omega
+      have hPosLt : posBv.toNat < raw.length := hLen ▸ Nat.lt_of_not_le (by assumption)
       apply wp_load8_buf hBuf hPosLt
       sym =>
         fsteps_nogrp
         · ftactic => exact Or.inl rfl
         · ftactic =>
-          have hp1 := bv64_add1_c (x := posBv) (by omega)
+          have hp1 := bv64_add1_c (x := posBv) (sv_lt64 hPosLt hMax)
           floop_inv
             (inv := fun (p, dep, ()) ml =>
               ml = m ∧ posBv.toNat + 1 ≤ p.toNat ∧ p.toNat ≤ raw.length ∧
               (dep = 0 → posBv.toNat + 2 ≤ p.toNat))
             (μ := fun (p, _, ()) => raw.length - p.toNat)
-          · fjump; exact ⟨rfl, by omega, by omega, fun h => absurd h (by decide)⟩
+          · fjump
+            exact ⟨rfl, Nat.le_of_eq hp1.symm, hp1 ▸ hPosLt, fun h => absurd h (by decide)⟩
           · rename_i hM hGe hLe hDep0
             sym => fsteps_nogrp; ftactic =>
             apply wp_join_group (ts := []) (P := fun () mle => mle = m)
@@ -351,11 +429,11 @@ public theorem brep_stepv_skip_parens_wp (Γ : Env)
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                  have hpLt : p.toNat < raw.length := by omega
+                  have hpLt : p.toNat < raw.length := hLen ▸ (by assumption)
                   have hdepNz : dep ≠ 0 := by
                     intro h0
                     have hgt : (0 : BitVec 64).toNat < dep.toNat := by assumption
-                    rw [h0] at hgt; omega
+                    rw [h0] at hgt; exact Nat.lt_irrefl 0 hgt
                   apply wp_load8_buf hBuf hpLt
                   sym =>
                     fsteps_nogrp
@@ -366,8 +444,8 @@ public theorem brep_stepv_skip_parens_wp (Γ : Env)
                           (d' = 0 → posBv.toNat + 2 ≤ p'.toNat))
                       · rintro _ ⟨p', d', ⟨⟩⟩ ml' ⟨hml', hGt', hLe', hD'⟩
                         try dsimp only [Blocks.get]
-                        exact hM (p', d', ()) ml' (by dsimp only; omega)
-                          ⟨hml', by dsimp only; omega, hLe', hD'⟩
+                        exact hM (p', d', ()) ml' (Nat.sub_lt_sub_left hpLt hGt')
+                          ⟨hml', Nat.le_trans hGe (Nat.le_of_lt hGt'), hLe', hD'⟩
                       · intro Jp hJp
                         sym =>
                           fsteps_nogrp
@@ -381,7 +459,8 @@ public theorem brep_stepv_skip_parens_wp (Γ : Env)
                                 rcases hr with hE | ⟨hG, hL⟩
                                 · exact absurd hE (by assumption)
                                 · dsimp only [Arg.val] at hG
-                                  exact ⟨rfl, by omega, hL, fun h => absurd h hdepNz⟩
+                                  exact ⟨rfl, sv_lt_of_add2_le hG, hL,
+                                    fun h => absurd h hdepNz⟩
                           · ftactic =>
                             apply wp_join_group (ts := [i64, i64])
                               (P := fun (p', d', ()) ml' =>
@@ -393,23 +472,23 @@ public theorem brep_stepv_skip_parens_wp (Γ : Env)
                             · intro J2 hJ2
                               apply wp_join_group (ts := []) (P := fun () ml3 => ml3 = m)
                               · intro _ _ ml3 hml3; rw [hml3]; try dsimp only [Blocks.get]
+                                have h1 := bv64_add1_c (x := p) (sv_lt64 hpLt hMax)
                                 sym =>
                                   fsteps
                                   all_goals (ftactic =>
-                                    have h1 := bv64_add1_c (x := p) (by omega)
-                                    exact ⟨rfl, by omega, by omega, fun _ => by omega⟩)
+                                    exact ⟨rfl, h1 ▸ Nat.lt_succ_self _, h1 ▸ hpLt,
+                                      fun _ => h1 ▸ Nat.add_le_add_right hGe 1⟩)
                               · intro J3 hJ3
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
-                                    have h1 := bv64_add1_c (x := p) (by omega)
+                                    have h1 := bv64_add1_c (x := p) (sv_lt64 hpLt hMax)
                                     have h1Lt : (p + 1).toNat < raw.length := by c0_grind
                                     apply wp_load8_buf hBuf h1Lt
                                     sym =>
                                       fsteps_nogrp
                                       · ftactic =>
-                                        apply wp_call_stepv_skip_ws hSkipWs hLen
-                                          (Or.inr (by omega)) hm
+                                        apply wp_call_stepv_skip_ws hSkipWs hLen (Or.inr hLe) hm
                                         intro r hr
                                         sym =>
                                           fsteps_nogrp
@@ -417,56 +496,16 @@ public theorem brep_stepv_skip_parens_wp (Γ : Env)
                                           · ftactic =>
                                             rcases hr with hE | ⟨hGeW, hLeW, hStrict⟩
                                             · exact absurd hE (by assumption)
-                                            · have h47 : raw.getD p.toNat 0 = 47 := by
-                                                have hc : BitVec.setWidth 64
-                                                    (raw[p.toNat]'hpLt).toBitVec =
-                                                    47 := by assumption
-                                                have hgd : raw.getD p.toNat 0 =
-                                                    raw[p.toNat]'hpLt := by
-                                                  rw [List.getD_eq_getElem?_getD,
-                                                    List.getElem?_eq_getElem hpLt]
-                                                  rfl
-                                                rw [hgd]
-                                                have ht := congrArg BitVec.toNat hc
-                                                rw [BitVec.toNat_setWidth,
-                                                  Nat.mod_eq_of_lt (by
-                                                    have := (raw[p.toNat]'hpLt).toBitVec.isLt
-                                                    omega),
-                                                  UInt8.toNat_toBitVec] at ht
-                                                exact UInt8.toBitVec_inj.mp
-                                                  (BitVec.eq_of_toNat_eq (by
-                                                    rw [UInt8.toNat_toBitVec]
-                                                    exact ht))
-                                              have h42 : raw.getD (p.toNat + 1) 0 =
-                                                  42 := by
-                                                have hc : BitVec.setWidth 64
-                                                    (raw[(p.toNat +
-                                                      (1 : BitVec 64).toNat) % 2 ^ 64]'(by
-                                                      c0_grind)).toBitVec = 42 := by
-                                                  assumption
-                                                have hlt1 : p.toNat + 1 <
-                                                    raw.length := by omega
-                                                have hgd : raw.getD (p.toNat + 1) 0 =
-                                                    raw[p.toNat + 1]'hlt1 := by
-                                                  rw [List.getD_eq_getElem?_getD,
-                                                    List.getElem?_eq_getElem hlt1]
-                                                  rfl
-                                                rw [hgd]
-                                                have ht := congrArg BitVec.toNat hc
-                                                have hidx : (p.toNat +
-                                                    (1 : BitVec 64).toNat) % 2 ^ 64 =
-                                                    p.toNat + 1 := by c0_grind
-                                                simp only [hidx] at ht
-                                                rw [BitVec.toNat_setWidth,
-                                                  Nat.mod_eq_of_lt (by
-                                                    have := (raw[p.toNat + 1]'hlt1).toBitVec.isLt
-                                                    omega),
-                                                  UInt8.toNat_toBitVec] at ht
-                                                exact UInt8.toBitVec_inj.mp
-                                                  (BitVec.eq_of_toNat_eq (by
-                                                    rw [UInt8.toNat_toBitVec]
-                                                    exact ht))
-                                              have hGtW := hStrict (by omega) h47 h42
+                                            · have h47 : raw.getD p.toNat 0 = 47 :=
+                                                raw_getD_eq_of_load hpLt (v := 47) (by decide)
+                                                  (by assumption)
+                                              have hidx : (p.toNat +
+                                                  (1 : BitVec 64).toNat) % 2 ^ 64 =
+                                                  p.toNat + 1 := by c0_grind
+                                              have h42 : raw.getD (p.toNat + 1) 0 = 42 :=
+                                                sv_raw_getD_of_load_eq (by c0_grind) hidx
+                                                  (v := 42) (by decide) (by assumption)
+                                              have hGtW := hStrict (h1 ▸ h1Lt) h47 h42
                                               exact ⟨rfl, hGtW, hLeW,
                                                 fun h => absurd h hdepNz⟩
                                       · ftactic => exact rfl
@@ -554,18 +593,17 @@ public theorem brep_stepv_check_pos_reals_wp (Γ : Env)
   rintro ⟨bufPtr, lenBv, stBv, enBv, flBv, ⟨⟩⟩ m Q X ⟨raw, R, hLen, hLe, hEn, hm, hQ⟩
   have hBuf := stepv_buf_in_frame hm
   have hMax := hBuf.1
-  have hLt64 := bv64_maxLen_lt_c
-  unfold Func.wp brep_stepv_check_pos_reals_body
+  dsimp only [Func.wp, brep_stepv_check_pos_reals_body]
   sym => fsteps_nogrp; ftactic =>
   floop_inv
     (inv := fun (p, _cnt, ()) ml => ml = m ∧ p.toNat ≤ raw.length)
     (μ := fun (p, _, ()) => enBv.toNat - p.toNat)
-  · fjump; exact ⟨rfl, by omega⟩
+  · fjump; exact ⟨rfl, Nat.le_trans hLe hEn⟩
   · rename_i hM hpLe
     sym =>
       fsteps_nogrp
       · ftactic =>
-        have hpLt : p.toNat < enBv.toNat := by omega
+        have hpLt : p.toNat < enBv.toNat := by assumption
         apply wp_call_stepv_skip_ws hSkipWs hLen (Or.inr hpLe) hm
         intro p1 hp1
         sym =>
@@ -577,31 +615,21 @@ public theorem brep_stepv_check_pos_reals_wp (Γ : Env)
           · ftactic =>
             rcases hp1 with hE | ⟨hGe1, hLe1, _⟩
             · exact absurd hE (by assumption)
-            · have hp1Lt : p1.toNat < enBv.toNat := by omega
-              apply wp_load8_buf hBuf (by omega)
+            · have hp1Lt : p1.toNat < enBv.toNat := Nat.lt_of_not_le (by assumption)
+              have hp1LtRaw : p1.toNat < raw.length := Nat.lt_of_lt_of_le hp1Lt hEn
+              have h1 := bv64_add1_c (x := p1) (sv_lt64 hp1LtRaw hMax)
+              have hDec1 : enBv.toNat - (p1 + 1).toNat < enBv.toNat - p.toNat :=
+                h1 ▸ Nat.sub_lt_sub_left hpLt (Nat.lt_succ_of_le hGe1)
+              have hInv1 : m = m ∧ (p1 + 1).toNat ≤ raw.length := ⟨rfl, h1 ▸ hp1LtRaw⟩
+              apply wp_load8_buf hBuf hp1LtRaw
               sym =>
                 fsteps
-                · ftactic =>
-                  have h1 := bv64_add1_c (x := p1) (by omega)
-                  change enBv.toNat - (p1 + 1).toNat < enBv.toNat - p.toNat
-                  rw [h1]; omega
-                · ftactic =>
-                  have h1 := bv64_add1_c (x := p1) (by omega)
-                  exact ⟨rfl, by omega⟩
-                · ftactic =>
-                  have h1 := bv64_add1_c (x := p1) (by omega)
-                  change enBv.toNat - (p1 + 1).toNat < enBv.toNat - p.toNat
-                  rw [h1]; omega
-                · ftactic =>
-                  have h1 := bv64_add1_c (x := p1) (by omega)
-                  exact ⟨rfl, by omega⟩
-                · ftactic =>
-                  have h1 := bv64_add1_c (x := p1) (by omega)
-                  change enBv.toNat - (p1 + 1).toNat < enBv.toNat - p.toNat
-                  rw [h1]; omega
-                · ftactic =>
-                  have h1 := bv64_add1_c (x := p1) (by omega)
-                  exact ⟨rfl, by omega⟩
+                · ftactic => exact hDec1
+                · ftactic => exact hInv1
+                · ftactic => exact hDec1
+                · ftactic => exact hInv1
+                · ftactic => exact hDec1
+                · ftactic => exact hInv1
                 · ftactic =>
                   apply wp_call_stepv_real_info hReal hLen hm
                   intro ri hri
@@ -613,8 +641,7 @@ public theorem brep_stepv_check_pos_reals_wp (Γ : Env)
                       rcases hri with h0 | ⟨hGtR, hLeR⟩
                       · exact absurd h0 (by assumption)
                       · dsimp only [Arg.val] at hGtR
-                        change enBv.toNat - (ri >>> 32#64).toNat < enBv.toNat - p.toNat
-                        omega
+                        exact Nat.sub_lt_sub_left hpLt (Nat.lt_of_le_of_lt hGe1 hGtR)
                     · ftactic =>
                       rcases hri with h0 | ⟨_, hLeR⟩
                       · exact absurd h0 (by assumption)
@@ -644,6 +671,73 @@ private def ScanCxInv (raw : List UInt8) (posBv : BitVec 64)
     (∀ (_hnc : nc.toNat > 0) (hlt : nc.toNat - 1 < kws.length),
       kws[nc.toNat - 1]'hlt = (pst.toNat, pkl.toNat))
 
+private theorem scanCx_push_inv {raw : List UInt8}
+    {posBv p pst pkl nc dn p1 kwe ap ape kd' : BitVec 64}
+    (hMax : raw.length ≤ stepVMaxLen)
+    (hGtP : posBv.toNat < p.toNat) (hLeP : p.toNat ≤ raw.length) (hNcLe : nc.toNat ≤ p.toNat)
+    (hDn : dn = 0 ∨ dn = 1) (hdn0 : dn = 0)
+    {kws : List (Nat × Nat)} (hKLen : kws.length = nc.toNat)
+    (hKMem : ∀ x ∈ kws, posBv.toNat ≤ x.1 ∧ x.2 ≥ 1 ∧ x.1 + x.2 ≤ p.toNat)
+    (hKOrd : ∀ i (hi : i + 1 < kws.length),
+      let a := kws[i]'(Nat.lt_trans (Nat.lt_succ_self i) hi)
+      let b := kws[i + 1]'hi
+      stepAsciiBytesLt (byteSlice raw a.1 (a.1 + a.2)) (byteSlice raw b.1 (b.1 + b.2)) = true)
+    (hKLast : ∀ (_hnc : nc.toNat > 0) (hlt : nc.toNat - 1 < kws.length),
+      kws[nc.toNat - 1]'hlt = (pst.toNat, pkl.toNat))
+    (hGe1 : p.toNat ≤ p1.toNat) (hGtK : p1.toNat < kwe.toNat)
+    (hKl : (kwe - p1).toNat = kwe.toNat - p1.toNat)
+    (hGeA : kwe.toNat ≤ ap.toNat) (hGtAp : ap.toNat + 2 ≤ ape.toNat)
+    (hLeAp : ape.toNat ≤ raw.length)
+    (hCmpOk : nc.toNat > 0 →
+      stepAsciiBytesLt (byteSlice raw pst.toNat (pst.toNat + pkl.toNat))
+        (byteSlice raw p1.toNat (p1.toNat + (kwe - p1).toNat)) = true)
+    (hKd' : kd'.toNat = stepKOther ∨ kd'.toNat = stepKSurfOther ∨
+      kd'.toNat = stepKCrvOther ∨ kd'.toNat = stepKCtx3d) :
+    (raw.length - ape.toNat) * 2 + (if dn = 0 then 1 else 0) <
+      (raw.length - p.toNat) * 2 + (if dn = 0 then 1 else 0) ∧
+    ScanCxInv raw posBv ape p1 (kwe - p1) (nc + 1) kd' dn := by
+  have hPLtApe : p.toNat < ape.toNat :=
+    Nat.lt_of_le_of_lt hGe1 (Nat.lt_of_lt_of_le hGtK (Nat.le_trans hGeA (sv_le_of_add2_le hGtAp)))
+  have hPLt : p.toNat < raw.length := Nat.lt_of_lt_of_le hPLtApe hLeAp
+  have hDec : (raw.length - ape.toNat) * 2 + (if dn = 0 then 1 else 0) <
+      (raw.length - p.toNat) * 2 + (if dn = 0 then 1 else 0) := by
+    rw [hdn0]; simp only [↓reduceIte]; exact sv_meas2_step hPLt hPLtApe
+  have hnc1 : (nc + 1).toNat = nc.toNat + 1 :=
+    bv64_add1_c (x := nc) (sv_add1_lt64 (Nat.le_trans hNcLe hLeP) hMax)
+  refine ⟨hDec, Nat.lt_trans hGtP hPLtApe, hLeAp,
+    hnc1 ▸ Nat.succ_le_of_lt (Nat.lt_of_le_of_lt hNcLe hPLtApe), hKd', hDn,
+    ⟨kws ++ [(p1.toNat, (kwe - p1).toNat)],
+      by rw [List.length_append, List.length_singleton, hKLen, hnc1], ?_, ?_, ?_⟩⟩
+  · intro x hx
+    simp only [List.mem_append, List.mem_singleton] at hx
+    rcases hx with hm1 | rfl
+    · let h := hKMem x hm1; exact ⟨h.1, h.2.1, Nat.le_trans h.2.2 (Nat.le_of_lt hPLtApe)⟩
+    · refine ⟨Nat.le_of_lt (Nat.lt_of_lt_of_le hGtP hGe1), hKl ▸ Nat.sub_pos_of_lt hGtK, ?_⟩
+      rw [hKl, Nat.add_sub_of_le (Nat.le_of_lt hGtK)]
+      exact Nat.le_trans hGeA (sv_le_of_add2_le hGtAp)
+  · intro i hi
+    simp only [List.length_append, List.length_singleton] at hi
+    by_cases hlt : i + 1 < kws.length
+    · simp only [List.getElem_append_left (Nat.lt_trans (Nat.lt_succ_self i) hlt),
+        List.getElem_append_left hlt]
+      exact hKOrd i hlt
+    · have hiSucc : i + 1 = kws.length :=
+        Nat.le_antisymm (Nat.le_of_lt_succ hi) (Nat.le_of_not_lt hlt)
+      have hiEq : i = kws.length - 1 := by rw [← hiSucc]; exact (Nat.add_sub_cancel i 1).symm
+      have hPosNc : nc.toNat > 0 := hKLen ▸ hiSucc ▸ Nat.succ_pos i
+      have hGt0 : i < kws.length := hiSucc ▸ Nat.lt_succ_self i
+      have hLast := hKLast hPosNc (by rw [← hKLen, ← hiEq]; exact hGt0)
+      simp only [List.getElem_append_left hGt0,
+        List.getElem_append_right (Nat.le_of_not_lt hlt)]
+      have hIdx0 : i + 1 - kws.length = 0 := by rw [hiSucc, Nat.sub_self]
+      simp only [hIdx0, List.getElem_cons_zero]
+      have hPrevEq : kws[i]'hGt0 = (pst.toNat, pkl.toNat) := by simpa [hiEq, hKLen] using hLast
+      rw [hPrevEq]; exact hCmpOk hPosNc
+  · intro _ _
+    have hSubEq : (nc + 1).toNat - 1 = kws.length := by rw [hnc1, Nat.add_sub_cancel, hKLen]
+    rw [List.getElem_append_right (Nat.le_of_eq hSubEq.symm)]
+    simp only [hSubEq, Nat.sub_self, List.getElem_cons_zero]
+
 /-- 15. `brep_stepv_scan_complex_wp`: proves `StepVComplexSortedRange` (strict ASCII order!). -/
 public theorem brep_stepv_scan_complex_wp (Γ : Env)
     (hSkipWs : Γ.Has "brep_stepv_skip_ws" brepStepvSkipWsSpec)
@@ -658,29 +752,28 @@ public theorem brep_stepv_scan_complex_wp (Γ : Env)
   rintro ⟨bufPtr, lenBv, posBv, flBv, ⟨⟩⟩ m Q X ⟨raw, R, hLen, hm, hQ⟩
   have hBuf := stepv_buf_in_frame hm
   have hMax := hBuf.1
-  have hLt64 := bv64_maxLen_lt_c
-  unfold Func.wp brep_stepv_scan_complex_body
+  dsimp only [Func.wp, brep_stepv_scan_complex_body]
   sym =>
     fsteps_nogrp
     · ftactic => exact Or.inl rfl
     · ftactic =>
-      have hPosLt : posBv.toNat < raw.length := by omega
+      have hPosLt : posBv.toNat < raw.length := hLen ▸ Nat.lt_of_not_le (by assumption)
       apply wp_load8_buf hBuf hPosLt
       sym =>
         fsteps_nogrp
         · ftactic => exact Or.inl rfl
         · ftactic =>
-          have hp1 := bv64_add1_c (x := posBv) (by omega)
+          have hp1 := bv64_add1_c (x := posBv) (sv_lt64 hPosLt hMax)
           floop_inv
             (inv := fun (p, pst, pkl, nc, kd, dn, ()) ml =>
               ml = m ∧ ScanCxInv raw posBv p pst pkl nc kd dn)
             (μ := fun (p, _, _, _, _, dn, ()) =>
               (raw.length - p.toNat) * 2 + (if dn = 0 then 1 else 0))
           · fjump
-            exact ⟨rfl, by omega, by omega, by have : (0 : BitVec 64).toNat = 0 := rfl; omega,
+            exact ⟨rfl, hp1 ▸ Nat.lt_succ_self _, hp1 ▸ hPosLt, Nat.zero_le _,
               Or.inl rfl, Or.inl rfl,
               ⟨[], rfl, fun _ h => absurd h List.not_mem_nil, fun _ hi => by simp at hi,
-                fun h _ => by have : (0 : BitVec 64).toNat = 0 := rfl; omega⟩⟩
+                fun h _ => absurd h (Nat.lt_irrefl 0)⟩⟩
           · rename_i hM hInv
             rcases hInv with ⟨hGtP, hLeP, hNcLe, hKd, hDn, kws, hKLen, hKMem, hKOrd, hKLast⟩
             sym =>
@@ -696,7 +789,7 @@ public theorem brep_stepv_scan_complex_wp (Γ : Env)
                   · ftactic =>
                     rcases hp1 with hE | ⟨hGe1, hLe1, _⟩
                     · exact absurd hE (by assumption)
-                    · have hp1Lt : p1.toNat < raw.length := by omega
+                    · have hp1Lt : p1.toNat < raw.length := hLen ▸ Nat.lt_of_not_le (by assumption)
                       apply wp_join_group (ts := [i64, i64, i64, i64, i64, i64])
                         (P := fun (p', pst', pkl', nc', kd', dn', ()) ml' =>
                           (raw.length - p'.toNat) * 2 + (if dn' = 0 then 1 else 0) <
@@ -711,11 +804,19 @@ public theorem brep_stepv_scan_complex_wp (Γ : Env)
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
-                            have h1 := bv64_add1_c (x := p1) (by omega)
-                            refine ⟨by rw [h1, hdn0]; simp; omega,
-                              rfl, by omega, by omega, by omega, hKd, Or.inr rfl,
+                            have h1 := bv64_add1_c (x := p1) (sv_lt64 hp1Lt hMax)
+                            have hPLe1 : p.toNat ≤ (p1 + 1).toNat :=
+                              h1 ▸ Nat.le_succ_of_le hGe1
+                            refine ⟨by
+                                rw [h1, hdn0]
+                                simp only [↓reduceIte, show (1 : BitVec 64) ≠ 0 by decide,
+                                  Nat.add_zero]
+                                exact sv_meas2_done (Nat.le_succ_of_le hGe1),
+                              rfl, Nat.lt_of_lt_of_le hGtP hPLe1, h1 ▸ hp1Lt,
+                              Nat.le_trans hNcLe hPLe1, hKd, Or.inr rfl,
                               ⟨kws, hKLen,
-                                fun x hx => let h := hKMem x hx; ⟨h.1, h.2.1, by omega⟩,
+                                fun x hx => let h := hKMem x hx;
+                                  ⟨h.1, h.2.1, Nat.le_trans h.2.2 hPLe1⟩,
                                 hKOrd, hKLast⟩⟩
                           · ftactic =>
                             apply wp_call_stepv_kw_end hKwEnd hLen hm
@@ -749,7 +850,8 @@ public theorem brep_stepv_scan_complex_wp (Γ : Env)
                                       · ftactic =>
                                         rcases hap with hEa | ⟨hGeA, hLeA, _⟩
                                         · exact absurd hEa (by assumption)
-                                        · have hApLt : ap.toNat < raw.length := by omega
+                                        · have hApLt : ap.toNat < raw.length :=
+                                            hLen ▸ Nat.lt_of_not_le (by assumption)
                                           apply wp_load8_buf hBuf hApLt
                                           sym =>
                                             fsteps_nogrp
@@ -765,7 +867,10 @@ public theorem brep_stepv_scan_complex_wp (Γ : Env)
                                                   · exact absurd hEp (by assumption)
                                                   · dsimp only [Arg.val] at hGtAp
                                                     have hBndK : p1.toNat + (kwe - p1).toNat ≤
-                                                      raw.length := by omega
+                                                        raw.length := by
+                                                      rw [hKl, Nat.add_sub_of_le
+                                                        (Nat.le_of_lt hGtK)]
+                                                      exact hLeK
                                                     apply wp_call_stepv_pack_kw (wiBv :=
                                                       0) hPack hBndK (by decide) hm; intro w0
                                                     apply wp_call_stepv_pack_kw (wiBv :=
@@ -782,54 +887,12 @@ public theorem brep_stepv_scan_complex_wp (Γ : Env)
                                                             kd'.toNat = stepKCtx3d))
                                                     · rintro _ ⟨kd', ⟨⟩⟩ mlk ⟨hmlk, hKd'⟩; rw [hmlk]
                                                       try dsimp only [Blocks.get]
-                                                      have hDec : (raw.length - ape.toNat) * 2 +
-                                                          (if dn = 0 then 1 else 0) <
-                                                          (raw.length - p.toNat) * 2 +
-                                                          (if dn = 0 then 1 else 0) := by
-                                                        rw [hdn0]; simp; omega
-                                                      have hnc1 : (nc + 1).toNat = nc.toNat + 1 :=
-                                                        bv64_add1_c (x := nc) (by omega)
-                                                      refine hJback (ape, p1, kwe - p1, nc + 1,
-                                                        kd', dn, ()) m
-                                                        ⟨hDec, rfl, by omega, hLeAp, by omega,
-                                                          hKd', hDn,
-                                                          ⟨kws ++ [(p1.toNat, (kwe - p1).toNat)],
-                                                            (by simp [hKLen]; exact hnc1.symm),
-                                                            ?_, ?_, ?_⟩⟩
-                                                      · intro x hx
-                                                        simp only [List.mem_append,
-                                                          List.mem_singleton] at hx
-                                                        rcases hx with hm1 | rfl
-                                                        · let h := hKMem x hm1; exact ⟨h.1, h.2.1,
-                                                            by omega⟩
-                                                        · exact ⟨by omega, by omega, by omega⟩
-                                                      · intro i hi
-                                                        simp only [List.length_append,
-                                                          List.length_singleton] at hi
-                                                        by_cases hlt : i + 1 < kws.length
-                                                        · simp only [List.getElem_append_left
-                                                            (Nat.lt_trans (Nat.lt_succ_self i) hlt),
-                                                            List.getElem_append_left hlt]
-                                                          exact hKOrd i hlt
-                                                        · have hiEq : i = kws.length - 1 := by omega
-                                                          have hPosNc : nc.toNat > 0 := by omega
-                                                          have hLast := hKLast hPosNc (by omega)
-                                                          have hGt0 : i < kws.length := by omega
-                                                          simp only [List.getElem_append_left hGt0,
-                                                            List.getElem_append_right
-                                                              (Nat.le_of_not_lt hlt)]
-                                                          have hIdx0 : i + 1 - kws.length = 0 := by
-                                                            omega
-                                                          simp only [hIdx0, List.getElem_cons_zero]
-                                                          have hPrevEq : kws[i]'hGt0 = (pst.toNat,
-                                                            pkl.toNat) := by
-                                                            simpa [hiEq, hKLen] using hLast
-                                                          rw [hPrevEq]
-                                                          exact hCmpOk hPosNc
-                                                      · intro _ hlt
-                                                        rw [List.getElem_append_right (by
-                                                          omega : kws.length ≤ (nc + 1).toNat - 1)]
-                                                        simp [hKLen]
+                                                      have ⟨hDec, hInv'⟩ := scanCx_push_inv hMax
+                                                        hGtP hLeP hNcLe hDn hdn0 hKLen hKMem hKOrd
+                                                        hKLast hGe1 hGtK hKl hGeA hGtAp hLeAp
+                                                        hCmpOk hKd'
+                                                      exact hJback (ape, p1, kwe - p1, nc + 1,
+                                                        kd', dn, ()) m ⟨hDec, rfl, hInv'⟩
                                                     · intro Jk hJk
                                                       clear hM hJback hKMem hKOrd hKLast hCmpOk
                                                         hKLen hGtP hLeP hNcLe
@@ -894,14 +957,14 @@ public theorem brep_stepv_scan_complex_wp (Γ : Env)
                                                                       have hAp1 : (ap + 1#64).toNat
                                                                           = ap.toNat + 1 :=
                                                                         bv64_add1_c (x := ap)
-                                                                          (by omega)
+                                                                          (sv_lt64 hApLt hMax)
                                                                       let wsC :=
                                                                         @wp_call_stepv_skip_ws
                                                                       apply wp_hdr_add1
                                                                       apply wp_call_stepv_skip_ws
                                                                         (posBv := ap + 1#64)
                                                                         hSkipWs hLen
-                                                                        (Or.inr (by omega)) hm
+                                                                        (Or.inr (hAp1 ▸ hApLt)) hm
                                                                       intro gp hgp
                                                                       apply wp_peel_fwd1_c
                                                                       intro Jg1 hJg1
@@ -913,7 +976,9 @@ public theorem brep_stepv_scan_complex_wp (Γ : Env)
                                                                             hgp.resolve_left
                                                                               (by assumption)
                                                                           have hGpLt : gp.toNat <
-                                                                              raw.length := by omega
+                                                                              raw.length :=
+                                                                            Nat.lt_of_lt_of_le
+                                                                              (by assumption) hLeAp
                                                                           apply wp_load8_buf hBuf
                                                                             hGpLt
                                                                           sym =>
@@ -922,11 +987,13 @@ public theorem brep_stepv_scan_complex_wp (Γ : Env)
                                                                               have hGp1 :=
                                                                                 bv64_add1_c
                                                                                   (x := gp)
-                                                                                  (by omega)
+                                                                                  (sv_lt64 hGpLt
+                                                                                    hMax)
                                                                               apply wsC
                                                                                 (posBv := gp + 1)
                                                                                 hSkipWs hLen
-                                                                                (Or.inr (by omega))
+                                                                                (Or.inr
+                                                                                  (hGp1 ▸ hGpLt))
                                                                                 hm rfl rfl rfl
                                                                               intro gp2 hgp2
                                                                               apply wp_peel_fwd1_c
@@ -948,7 +1015,10 @@ public theorem brep_stepv_scan_complex_wp (Γ : Env)
                                                                                   have h2Lt :
                                                                                       gp2.toNat <
                                                                                       raw.length :=
-                                                                                    by omega
+                                                                                    sv_lt_le
+                                                                                      (by
+                                                                                        assumption)
+                                                                                      hLeAp
                                                                                   apply wp_load8_buf
                                                                                     hBuf h2Lt
                                                                                   sym =>
@@ -1035,7 +1105,8 @@ public theorem brep_stepv_scan_complex_wp (Γ : Env)
                                                               all_goals (ftactic =>
                                                                 apply wp_call_stepv_check_pos_reals
                                                                   (stBv := ap) (enBv := ape)
-                                                                  hPosR hLen (by omega) hLeAp hm
+                                                                  hPosR hLen
+                                                                  (sv_le_of_add2_le hGtAp) hLeAp hm
                                                                 intro rpr _
                                                                 sym =>
                                                                   fsteps_nogrp
@@ -1050,7 +1121,8 @@ public theorem brep_stepv_scan_complex_wp (Γ : Env)
                                                           all_goals (ftactic =>
                                                             apply wp_call_stepv_check_pos_reals
                                                               (stBv := ap) (enBv := ape)
-                                                              hPosR hLen (by omega) hLeAp hm
+                                                              hPosR hLen
+                                                              (sv_le_of_add2_le hGtAp) hLeAp hm
                                                             intro rpr _
                                                             sym =>
                                                               fsteps_nogrp
@@ -1064,26 +1136,28 @@ public theorem brep_stepv_scan_complex_wp (Γ : Env)
                                         have hPosNc : nc.toNat > 0 := by
                                           have h : (0 : BitVec 64).toNat < nc.toNat := by assumption
                                           exact h
-                                        have hPrevMem := hKMem _ (hKLast hPosNc (by
-                                          omega) ▸ List.getElem_mem (by omega))
+                                        have hM1Lt : nc.toNat - 1 < kws.length :=
+                                          hKLen.symm ▸ Nat.sub_lt hPosNc (by decide)
+                                        have hPrevMem :=
+                                          hKMem _ (hKLast hPosNc hM1Lt ▸ List.getElem_mem hM1Lt)
+                                        have hBnd2 : p1.toNat + (kwe - p1).toNat ≤ raw.length := by
+                                          rw [hKl, Nat.add_sub_of_le (Nat.le_of_lt hGtK)]
+                                          exact hLeK
                                         apply wp_call_stepv_cmp_lex (s1Bv := pst) (l1Bv := pkl)
-                                          (s2Bv := p1) (l2Bv := kwe - p1) hCmpLex (by omega) (by
-                                            omega) hm
+                                          (s2Bv := p1) (l2Bv := kwe - p1) hCmpLex
+                                          (Nat.le_trans hPrevMem.2.2 hLeP) hBnd2 hm
                                         intro rcmp _ hIff
                                         sym =>
                                           fsteps_nogrp
                                           · ftactic => exact Or.inl rfl
                                           · ftactic => exact ⟨rfl, fun _ => hIff.mp (by assumption)⟩
                                       · ftactic =>
-                                        have hnc0 : nc.toNat = 0 := by
-                                          have h : ¬ (0 : BitVec 64).toNat < nc.toNat := by
-                                            assumption
-                                          have h0 : (0 : BitVec 64).toNat = 0 := rfl; omega
-                                        exact ⟨rfl, fun h => by omega⟩
+                                        exact ⟨rfl, fun h => absurd h (by assumption)⟩
               · ftactic => exact Or.inl rfl
               · ftactic =>
                 have hNc2 : 2 ≤ nc.toNat := by c0_grind
-                have hPLt56 : p.toNat < 2 ^ 56 := by unfold stepVMaxLen at hMax; omega
+                have hPLt56 : p.toNat < 2 ^ 56 :=
+                  Nat.lt_of_le_of_lt (Nat.le_trans hLeP hMax) (by decide)
                 have hKLt8 : kd.toNat < 2 ^ 8 := by
                   rcases hKd with h | h | h | h <;> (rw [h]; decide)
                 have hShr := bv64_packn_shr_c (s := 8) (by decide) p kd hPLt56 hKLt8
@@ -1091,7 +1165,7 @@ public theorem brep_stepv_scan_complex_wp (Γ : Env)
                 refine Or.inr ⟨by rw [hShr]; exact hGtP, by rw [hShr]; exact hLeP,
                   by rw [hLo]; exact hKd, ?_⟩
                 rw [hShr]
-                exact ⟨hGtP, hLeP, kws, by omega, hKMem, hKOrd⟩
+                exact ⟨hGtP, hLeP, kws, hKLen.symm ▸ hNc2, hKMem, hKOrd⟩
 
 private theorem schema_ap242_prefix_eq {raw : List UInt8} {st en : Nat}
     (h47 : st + 47 ≤ en) (_hEn : en ≤ raw.length)
@@ -1103,21 +1177,17 @@ private theorem schema_ap242_prefix_eq {raw : List UInt8} {st en : Nat}
     (hM5 : stepvChunkMatches (raw.take en) (st + 40) 0x00464C5F4D494D5F 7) :
     byteSlice raw st (st + 47) =
       stepAsciiOfStr "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF" := by
-  have hTake : ∀ a b, b ≤ en → byteSlice (raw.take en) a b = byteSlice raw a b := by
-    intro a b hb; unfold byteSlice; rw [List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
   have s0 := byteSlice_chunk_str "AP242_MA" hM0 rfl (by decide)
-  have s1 := byteSlice_chunk_str "NAGED_MO" hM1 rfl (by decide)
-  have s2 := byteSlice_chunk_str "DEL_BASE" hM2 rfl (by decide)
-  have s3 := byteSlice_chunk_str "D_3D_ENG" hM3 rfl (by decide)
-  have s4 := byteSlice_chunk_str "INEERING" hM4 rfl (by decide)
-  have s5 := byteSlice_chunk_str "_MIM_LF" hM5 rfl (by decide)
-  rw [hTake _ _ (by omega)] at s0 s1 s2 s3 s4 s5
-  have hJoin : byteSlice raw st (st + 47) =
-      byteSlice raw st (st + 8) ++ byteSlice raw (st + 8) (st + 16) ++
-      byteSlice raw (st + 16) (st + 24) ++ byteSlice raw (st + 24) (st + 32) ++
-      byteSlice raw (st + 32) (st + 40) ++ byteSlice raw (st + 40) (st + 47) := by
-    repeat rw [byteSlice_append raw (by omega) (by omega)]
-  rw [hJoin, s0, s1, s2, s3, s4, s5]; decide
+  rw [sv_byteSlice_take raw (sv_add_le_of_le h47 (by decide))] at s0
+  have s1 := sv_chunk_take (c := 16) "NAGED_MO" h47 hM1 rfl (by decide) rfl (by decide)
+  have s2 := sv_chunk_take (c := 24) "DEL_BASE" h47 hM2 rfl (by decide) rfl (by decide)
+  have s3 := sv_chunk_take (c := 32) "D_3D_ENG" h47 hM3 rfl (by decide) rfl (by decide)
+  have s4 := sv_chunk_take (c := 40) "INEERING" h47 hM4 rfl (by decide) rfl (by decide)
+  have s5 := sv_chunk_take (c := 47) "_MIM_LF" h47 hM5 rfl (by decide) rfl (by decide)
+  rw [sv_byteSlice_split0 raw st 40 47 (by decide), sv_byteSlice_split0 raw st 32 40 (by decide),
+    sv_byteSlice_split0 raw st 24 32 (by decide), sv_byteSlice_split0 raw st 16 24 (by decide),
+    sv_byteSlice_split0 raw st 8 16 (by decide), s0, s1, s2, s3, s4, s5]
+  decide
 
 private theorem schema_ap242_oid_eq {raw : List UInt8} {st en : Nat}
     (h71 : st + 71 ≤ en) (_hEn : en ≤ raw.length)
@@ -1131,24 +1201,54 @@ private theorem schema_ap242_oid_eq {raw : List UInt8} {st en : Nat}
       stepAsciiOfStr "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }" ∨
     byteSlice raw st (st + 71) =
       stepAsciiOfStr "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 3 1 4 }" := by
-  have hTake : ∀ a b, b ≤ en → byteSlice (raw.take en) a b = byteSlice raw a b := by
-    intro a b hb; unfold byteSlice; rw [List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
-  have s6 := byteSlice_chunk_str " { 1 0 1" hM6 rfl (by decide)
-  have s7 := byteSlice_chunk_str "0303 442" hM7 rfl (by decide)
-  rw [hTake _ _ (by omega)] at s6 s7
+  have s6 := sv_chunk_take (c := 55) " { 1 0 1" h71 hM6 rfl (by decide) rfl (by decide)
+  have s7 := sv_chunk_take (c := 63) "0303 442" h71 hM7 rfl (by decide) rfl (by decide)
   have hJoin : byteSlice raw st (st + 71) =
       byteSlice raw st (st + 47) ++ byteSlice raw (st + 47) (st + 55) ++
       byteSlice raw (st + 55) (st + 63) ++ byteSlice raw (st + 63) (st + 71) := by
-    repeat rw [byteSlice_append raw (by omega) (by omega)]
+    rw [sv_byteSlice_split0 raw st 63 71 (by decide), sv_byteSlice_split0 raw st 55 63 (by decide),
+      sv_byteSlice_split0 raw st 47 55 (by decide)]
   rcases hM8 with hE1 | hE3
   · left
-    have s8 := byteSlice_chunk_str " 1 1 4 }" hE1 rfl (by decide)
-    rw [hTake _ _ (by omega)] at s8
+    have s8 := sv_chunk_take (c := 71) " 1 1 4 }" h71 hE1 rfl (by decide) rfl (by decide)
     rw [hJoin, h47, s6, s7, s8]; decide
   · right
-    have s8 := byteSlice_chunk_str " 3 1 4 }" hE3 rfl (by decide)
-    rw [hTake _ _ (by omega)] at s8
+    have s8 := sv_chunk_take (c := 71) " 3 1 4 }" h71 hE3 rfl (by decide) rfl (by decide)
     rw [hJoin, h47, s6, s7, s8]; decide
+
+private theorem schema_ap214_prefix_eq {raw : List UInt8} {st en : Nat}
+    (h17 : st + 17 ≤ en) (hEn : en ≤ raw.length)
+    (hMa : stepvChunkMatches (raw.take en) st 0x49544F4D4F545541 8)
+    (hMb : stepvChunkMatches (raw.take en) (st + 8) 0x47495345445F4556 8)
+    (hB16 : (raw[st + 16]'(sv_add_lt_of_le h17 hEn (by decide))).toNat = 78) :
+    byteSlice raw st (st + 17) = stepAsciiOfStr "AUTOMOTIVE_DESIGN" := by
+  have sa := byteSlice_chunk_str "AUTOMOTI" hMa rfl (by decide)
+  rw [sv_byteSlice_take raw (sv_add_le_of_le h17 (by decide))] at sa
+  have sb := sv_chunk_take (c := 16) "VE_DESIG" h17 hMb rfl (by decide) rfl (by decide)
+  have sc := byteSlice_single_byte (pos := st + 16) (sv_add_lt_of_le h17 hEn (by decide))
+    hB16 'N' (by decide)
+  rw [sv_byteSlice_split0 raw st 16 17 (by decide), sv_byteSlice_split0 raw st 8 16 (by decide),
+    sa, sb, sc]
+  decide
+
+private theorem schema_ap214_oid_eq {raw : List UInt8} {st en : Nat}
+    (h41 : st + 41 ≤ en) (hEn : en ≤ raw.length)
+    (h17Str : byteSlice raw st (st + 17) = stepAsciiOfStr "AUTOMOTIVE_DESIGN")
+    (hB17 : (raw[st + 17]'(sv_add_lt_of_le h41 hEn (by decide))).toNat = 32)
+    (hMc : stepvChunkMatches (raw.take en) (st + 18) 0x303120302031207B 8)
+    (hMd : stepvChunkMatches (raw.take en) (st + 26) 0x2034313220333033 8)
+    (hMe : stepvChunkMatches (raw.take en) (st + 34) 0x007D203120312033 7) :
+    byteSlice raw st (st + 41) =
+      stepAsciiOfStr "AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }" := by
+  have sSp := byteSlice_single_byte (pos := st + 17) (sv_add_lt_of_le h41 hEn (by decide))
+    hB17 ' ' (by decide)
+  have sc := sv_chunk_take (c := 26) "{ 1 0 10" h41 hMc rfl (by decide) rfl (by decide)
+  have sd := sv_chunk_take (c := 34) "303 214 " h41 hMd rfl (by decide) rfl (by decide)
+  have se := sv_chunk_take (c := 41) "3 1 1 }" h41 hMe rfl (by decide) rfl (by decide)
+  rw [sv_byteSlice_split0 raw st 34 41 (by decide), sv_byteSlice_split0 raw st 26 34 (by decide),
+    sv_byteSlice_split0 raw st 18 26 (by decide), sv_byteSlice_split0 raw st 17 18 (by decide),
+    h17Str, sSp, sc, sd, se]
+  decide
 
 /-- 16. `brep_stepv_check_schema_str_wp`: proves `StepVSchemaStrOk`. -/
 public theorem brep_stepv_check_schema_str_wp (Γ : Env)
@@ -1159,18 +1259,15 @@ public theorem brep_stepv_check_schema_str_wp (Γ : Env)
   rintro ⟨bufPtr, stBv, enBv, flBv, ⟨⟩⟩ m Q X ⟨raw, R, hLe, hEn, hm, hQ⟩
   have hBuf := stepv_buf_in_frame hm
   have hMax := hBuf.1
-  have hLt64 := bv64_maxLen_lt_c
   have hBufEn : (StepVBufAt bufPtr (raw.take enBv.toNat) ⋆ R) m := by
-    refine sep_mono (fun _ ⟨_, hAt⟩ => ⟨by simp; omega, fun i hi => ?_⟩) hm
-    have hi' : i < raw.length := by simp at hi; omega
+    refine sep_mono (fun _ ⟨_, hAt⟩ =>
+      ⟨by rw [List.length_take, Nat.min_eq_left hEn]; exact Nat.le_trans hEn hMax,
+        fun i hi => ?_⟩) hm
+    have hi' : i < raw.length :=
+      Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le hi (List.length_take_le _ _)) hEn
     simpa [List.getElem_take] using hAt i hi'
   have hLenTake : enBv.toNat = (raw.take enBv.toNat).length := by simp [hEn]
-  have hSliceTake : ∀ a b, b ≤ enBv.toNat →
-      byteSlice (raw.take enBv.toNat) a b = byteSlice raw a b := by
-    intro a b hb
-    unfold byteSlice
-    rw [List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
-  unfold Func.wp brep_stepv_check_schema_str_body
+  dsimp only [Func.wp, brep_stepv_check_schema_str_body]
   have hSub : (enBv - stBv).toNat = enBv.toNat - stBv.toNat := by c0_grind
   sym => fsteps_nogrp; ftactic =>
   -- Join `J1` between AP242 check and AP214 check
@@ -1205,7 +1302,8 @@ public theorem brep_stepv_check_schema_str_wp (Γ : Env)
                     · exact absurd hE (by assumption)
                     · have hAdd16 : (stBv + (16 : BitVec 64)).toNat = stBv.toNat + 16 := by
                         c0_grind
-                      have h16Lt : (stBv + (16 : BitVec 64)).toNat < raw.length := by omega
+                      have h16Lt : (stBv + (16 : BitVec 64)).toNat < raw.length :=
+                        hAdd16 ▸ sv_add_lt_of_le h17 hEn (by decide)
                       apply wp_load8_buf hBuf h16Lt
                       sym =>
                         fsteps_nogrp
@@ -1213,44 +1311,25 @@ public theorem brep_stepv_check_schema_str_wp (Γ : Env)
                         · ftactic =>
                           intro _
                           dsimp only [Arg.val] at hMa hMb
-                          have sa := byteSlice_chunk_str "AUTOMOTI" hMa rfl (by decide)
-                          have sb := byteSlice_chunk_str "VE_DESIG" hMb rfl (by decide)
                           have hEq8 : (stBv + (8 : BitVec 64)).toNat = stBv.toNat + 8 := by
                             c0_grind
                           have hN8 : (8 : BitVec 64).toNat = 8 := rfl
-                          rw [hN8] at sa sb; rw [hEq8] at sb
-                          rw [hSliceTake _ _ (by omega)] at sa sb
-                          have hB16 : (raw[stBv.toNat + 16]'(by omega)).toNat = 78 := by
-                            have hLoad : BitVec.setWidth 64
-                                (raw[(stBv + (16 : BitVec 64)).toNat]'h16Lt).toBitVec =
-                                (78 : BitVec 64) := by assumption
-                            have hToN := congrArg BitVec.toNat hLoad
-                            rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt
-                              (by have :=
-                                (raw[(stBv + (16 : BitVec 64)).toNat]'h16Lt).toBitVec.isLt; omega),
-                              UInt8.toNat_toBitVec] at hToN
-                            have hIdx : (stBv + (16 : BitVec 64)).toNat =
-                                stBv.toNat + 16 := hAdd16
-                            simp only [hIdx] at hToN; exact hToN
-                          have sc := byteSlice_single_byte (pos := stBv.toNat + 16)
-                            (by omega) hB16 'N' (by decide)
-                          have h17Str : byteSlice raw stBv.toNat (stBv.toNat + 17) =
-                              stepAsciiOfStr "AUTOMOTIVE_DESIGN" := by
-                            have hJ : byteSlice raw stBv.toNat (stBv.toNat + 17) =
-                                byteSlice raw stBv.toNat (stBv.toNat + 8) ++
-                                byteSlice raw (stBv.toNat + 8) (stBv.toNat + 16) ++
-                                byteSlice raw (stBv.toNat + 16) (stBv.toNat + 17) := by
-                              repeat rw [byteSlice_append raw (by omega) (by omega)]
-                            rw [hJ, sa, sb, sc]; decide
+                          rw [hN8] at hMa hMb; rw [hEq8] at hMb
+                          have hB16 : (raw[stBv.toNat + 16]'(
+                              sv_add_lt_of_le h17 hEn (by decide))).toNat = 78 :=
+                            sv_byte_toNat_of_load h16Lt hAdd16 (v := 78) (by decide) (by assumption)
+                          have h17Str := schema_ap214_prefix_eq h17 hEn hMa hMb hB16
                           have hEv : flBv.toNat % 2 = 0 := by
                             have hAnd : (flBv &&& (1 : BitVec 64)) = 0 := by assumption
                             c0_grind
                           exact ⟨hLe, hEn, Or.inr ⟨h17Str, h17, Or.inl hEv⟩⟩
                         · ftactic =>
                           have h41 : enBv.toNat = stBv.toNat + 41 := by c0_grind
+                          have h41Le : stBv.toNat + 41 ≤ enBv.toNat := Nat.le_of_eq h41.symm
                           have hAdd17 : (stBv + (17 : BitVec 64)).toNat = stBv.toNat + 17 := by
                             c0_grind
-                          have h17Lt : (stBv + (17 : BitVec 64)).toNat < raw.length := by omega
+                          have h17Lt : (stBv + (17 : BitVec 64)).toNat < raw.length :=
+                            hAdd17 ▸ sv_add_lt_of_le h41Le hEn (by decide)
                           apply wp_load8_buf hBuf h17Lt
                           sym =>
                             fsteps_nogrp
@@ -1279,96 +1358,34 @@ public theorem brep_stepv_check_schema_str_wp (Γ : Env)
                                               rcases hre with hE | ⟨_, _, hMe⟩
                                               · exact absurd hE (by assumption)
                                               · dsimp only [Arg.val] at hMa hMb hMc hMd hMe
-                                                have sa :=
-                                                  byteSlice_chunk_str "AUTOMOTI" hMa rfl (by decide)
-                                                have sb :=
-                                                  byteSlice_chunk_str "VE_DESIG" hMb rfl (by decide)
                                                 have hEq8 : (stBv + (8 : BitVec 64)).toNat =
                                                   stBv.toNat + 8 := by c0_grind
                                                 have hN8 : (8 : BitVec 64).toNat = 8 := rfl
                                                 have hN7 : (7 : BitVec 64).toNat = 7 := rfl
-                                                rw [hN8] at sa sb; rw [hEq8] at sb
-                                                rw [hSliceTake _ _ (by omega)] at sa sb
-                                                have hB16 : (raw[stBv.toNat + 16]'(by
-                                                  omega)).toNat = 78 := by
-                                                  have hLoad : BitVec.setWidth 64
-                                                      (raw[(stBv + (16 : BitVec
-                                                        64)).toNat]'h16Lt).toBitVec =
-                                                      (78 : BitVec 64) := by assumption
-                                                  have hToN := congrArg BitVec.toNat hLoad
-                                                  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt
-                                                    (by have :=
-                                                      (raw[(stBv + (16 : BitVec
-                                                      64)).toNat]'h16Lt).toBitVec.isLt; omega),
-                                                    UInt8.toNat_toBitVec] at hToN
-                                                  have hIdx : (stBv + (16 : BitVec 64)).toNat =
-                                                    stBv.toNat + 16 := hAdd16
-                                                  simp only [hIdx] at hToN; exact hToN
-                                                have sc16 := byteSlice_single_byte (pos :=
-                                                  stBv.toNat + 16)
-                                                  (by omega) hB16 'N' (by decide)
-                                                have h17Str : byteSlice raw stBv.toNat (stBv.toNat
-                                                  + 17) =
-                                                    stepAsciiOfStr "AUTOMOTIVE_DESIGN" := by
-                                                  have hJ : byteSlice raw stBv.toNat (stBv.toNat +
-                                                    17) =
-                                                      byteSlice raw stBv.toNat (stBv.toNat + 8) ++
-                                                      byteSlice raw (stBv.toNat + 8) (stBv.toNat +
-                                                        16) ++
-                                                      byteSlice raw (stBv.toNat + 16) (stBv.toNat +
-                                                        17) := by
-                                                    repeat rw [byteSlice_append raw (by omega) (by
-                                                      omega)]
-                                                  rw [hJ, sa, sb, sc16]; decide
-                                                refine ⟨hLe, hEn, Or.inr ⟨h17Str, h17,
-                                                  Or.inr ⟨h41, ?_⟩⟩⟩
-                                                have hB17 : (raw[stBv.toNat + 17]'(by
-                                                  omega)).toNat = 32 := by
-                                                  have hLoad : BitVec.setWidth 64
-                                                      (raw[(stBv + (17 : BitVec
-                                                        64)).toNat]'h17Lt).toBitVec =
-                                                      (32 : BitVec 64) := by assumption
-                                                  have hToN := congrArg BitVec.toNat hLoad
-                                                  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt
-                                                    (by have :=
-                                                      (raw[(stBv + (17 : BitVec
-                                                      64)).toNat]'h17Lt).toBitVec.isLt; omega),
-                                                    UInt8.toNat_toBitVec] at hToN
-                                                  have hIdx : (stBv + (17 : BitVec 64)).toNat =
-                                                    stBv.toNat + 17 := hAdd17
-                                                  simp only [hIdx] at hToN; exact hToN
-                                                have sSp := byteSlice_single_byte (pos :=
-                                                  stBv.toNat + 17)
-                                                  (by omega) hB17 ' ' (by decide)
-                                                have sc :=
-                                                  byteSlice_chunk_str "{ 1 0 10" hMc rfl (by decide)
-                                                have sd :=
-                                                  byteSlice_chunk_str "303 214 " hMd rfl (by decide)
-                                                have se :=
-                                                  byteSlice_chunk_str "3 1 1 }" hMe rfl (by decide)
-                                                have hEq18 : (stBv + (18 : BitVec 64)).toNat =
-                                                  stBv.toNat + 18 := by c0_grind
-                                                have hEq26 : (stBv + (26 : BitVec 64)).toNat =
-                                                  stBv.toNat + 26 := by c0_grind
-                                                have hEq34 : (stBv + (34 : BitVec 64)).toNat =
-                                                  stBv.toNat + 34 := by c0_grind
-                                                rw [hN8, hEq18] at sc; rw [hN8, hEq26] at sd;
-                                                rw [hN7, hEq34] at se
-                                                rw [hSliceTake _ _ (by omega)] at sc sd se
-                                                have hJ41 : byteSlice raw stBv.toNat (stBv.toNat +
-                                                  41) =
-                                                    byteSlice raw stBv.toNat (stBv.toNat + 17) ++
-                                                    byteSlice raw (stBv.toNat + 17) (stBv.toNat +
-                                                      18) ++
-                                                    byteSlice raw (stBv.toNat + 18) (stBv.toNat +
-                                                      26) ++
-                                                    byteSlice raw (stBv.toNat + 26) (stBv.toNat +
-                                                      34) ++
-                                                    byteSlice raw (stBv.toNat + 34) (stBv.toNat +
-                                                      41) := by
-                                                  repeat rw [byteSlice_append raw (by omega) (by
-                                                    omega)]
-                                                rw [hJ41, h17Str, sSp, sc, sd, se]; decide
+                                                rw [hN8] at hMa hMb hMc hMd
+                                                rw [hN7] at hMe
+                                                rw [hEq8] at hMb
+                                                rw [show (stBv + (18 : BitVec 64)).toNat =
+                                                  stBv.toNat + 18 by c0_grind] at hMc
+                                                rw [show (stBv + (26 : BitVec 64)).toNat =
+                                                  stBv.toNat + 26 by c0_grind] at hMd
+                                                rw [show (stBv + (34 : BitVec 64)).toNat =
+                                                  stBv.toNat + 34 by c0_grind] at hMe
+                                                have hB16 : (raw[stBv.toNat + 16]'(
+                                                    sv_add_lt_of_le h17 hEn (by decide))).toNat =
+                                                    78 :=
+                                                  sv_byte_toNat_of_load h16Lt hAdd16 (v := 78)
+                                                    (by decide) (by assumption)
+                                                have h17Str :=
+                                                  schema_ap214_prefix_eq h17 hEn hMa hMb hB16
+                                                have hB17 : (raw[stBv.toNat + 17]'(
+                                                    sv_add_lt_of_le h41Le hEn (by decide))).toNat =
+                                                    32 :=
+                                                  sv_byte_toNat_of_load h17Lt hAdd17 (v := 32)
+                                                    (by decide) (by assumption)
+                                                exact ⟨hLe, hEn, Or.inr ⟨h17Str, h17,
+                                                  Or.inr ⟨h41, schema_ap214_oid_eq h41Le hEn h17Str
+                                                    hB17 hMc hMd hMe⟩⟩⟩
                                             · ftactic => exact rfl
                                       · ftactic => exact rfl
                                 · ftactic => exact rfl
@@ -1495,7 +1512,8 @@ public theorem brep_stepv_check_schema_str_wp (Γ : Env)
                                                               by c0_grind] at hM8
                                                             exact ⟨hLe, hEn, Or.inl ⟨h47Str, h47,
                                                               Or.inr (Or.inr ⟨hEq71,
-                                                                schema_ap242_oid_eq (by omega) hEn
+                                                                schema_ap242_oid_eq
+                                                                  (Nat.le_of_eq hEq71.symm) hEn
                                                                   h47Str hM6 hM7 (Or.inl hM8)⟩)⟩⟩
                                                         · ftactic =>
                                                           apply wp_call_stepv_match_chunk hChunk
@@ -1519,7 +1537,8 @@ public theorem brep_stepv_check_schema_str_wp (Γ : Env)
                                                                   + 63 by c0_grind] at hM9
                                                                 exact ⟨hLe, hEn, Or.inl ⟨h47Str,
                                                                   h47, Or.inr (Or.inr ⟨hEq71,
-                                                                    schema_ap242_oid_eq (by omega)
+                                                                    schema_ap242_oid_eq
+                                                                      (Nat.le_of_eq hEq71.symm)
                                                                       hEn h47Str hM6 hM7
                                                                       (Or.inr hM9)⟩)⟩⟩
                                                             · ftactic => exact rfl
@@ -1549,8 +1568,7 @@ private theorem stepv_in_of_chunk {raw : List UInt8} {p n r : BitVec 64} {pk : N
   rcases h with rfl | ⟨_, rfl, hm⟩
   · exact Or.inl rfl
   · right
-    have hLt := bv64_maxLen_lt_c
-    rw [bv64_ofNat_toNat_sv (by have := hm.2.1; omega)]
+    rw [bv64_ofNat_toNat_sv (sv_lt64 hm.2.1 hMax)]
     exact hm.2.1
 
 private theorem stepv_ne_err_of_ws {raw : List UInt8} {p r : BitVec 64}
@@ -1562,11 +1580,7 @@ private theorem stepv_ne_err_of_ws {raw : List UInt8} {p r : BitVec 64}
     p ≠ stepVErr ∧ p.toNat ≤ r.toNat ∧ r.toNat ≤ raw.length := by
   rcases h with rfl | ⟨hGe, hLe, _⟩
   · exact absurd rfl hne
-  · refine ⟨fun hE => ?_, hGe, hLe⟩
-    subst hE
-    have : stepVErr.toNat = 2 ^ 64 - 1 := by decide
-    have := bv64_maxLen_lt_c
-    omega
+  · exact ⟨sv_ne_err (Nat.le_trans hGe hLe) hMax, hGe, hLe⟩
 
 private theorem stepv_ne_err_of_chunk {raw : List UInt8} {p n r : BitVec 64} {pk : Nat}
     (hMax : raw.length ≤ stepVMaxLen)
@@ -1576,8 +1590,7 @@ private theorem stepv_ne_err_of_chunk {raw : List UInt8} {p n r : BitVec 64} {pk
     p ≠ stepVErr ∧ r.toNat = p.toNat + n.toNat ∧ stepvChunkMatches raw p.toNat pk n.toNat := by
   rcases h with rfl | ⟨hp, rfl, hm⟩
   · exact absurd rfl hne
-  · have hLt := bv64_maxLen_lt_c
-    exact ⟨hp, bv64_ofNat_toNat_sv (by have := hm.2.1; omega), hm⟩
+  · exact ⟨hp, bv64_ofNat_toNat_sv (sv_lt64 hm.2.1 hMax), hm⟩
 
 private theorem stepv_ne_err_of_parens {raw : List UInt8} {p r : BitVec 64}
     (hMax : raw.length ≤ stepVMaxLen)
@@ -1586,11 +1599,7 @@ private theorem stepv_ne_err_of_parens {raw : List UInt8} {p r : BitVec 64}
     p ≠ stepVErr ∧ p.toNat + 2 ≤ r.toNat ∧ r.toNat ≤ raw.length := by
   rcases h with rfl | ⟨hGe, hLe⟩
   · exact absurd rfl hne
-  · refine ⟨fun hE => ?_, hGe, hLe⟩
-    subst hE
-    have : stepVErr.toNat = 2 ^ 64 - 1 := by decide
-    have := bv64_maxLen_lt_c
-    omega
+  · exact ⟨sv_ne_err (Nat.le_trans (sv_le_of_add2_le hGe) hLe) hMax, hGe, hLe⟩
 
 private theorem stepv_hdr_skip_entity_inv {raw : List UInt8} {p w0 k0 k1 k2 k3 k4 : BitVec 64}
     (hMax : raw.length ≤ stepVMaxLen) (_hP : p.toNat ≤ raw.length)
@@ -1608,21 +1617,21 @@ private theorem stepv_hdr_skip_entity_inv {raw : List UInt8} {p w0 k0 k1 k2 k3 k
     (hk4 : k4 = stepVErr ∨ (k3 ≠ stepVErr ∧ k4 = BitVec.ofNat 64 (k3.toNat + 1) ∧
       stepvChunkMatches raw k3.toNat 59 1)) :
     k4 = stepVErr ∨ (p.toNat < k4.toNat ∧ k4.toNat ≤ raw.length) := by
-  have hLt64 := bv64_maxLen_lt_c
   rcases hk4 with rfl | ⟨hk3Ne, rfl, hMk4⟩
   · exact Or.inl rfl
   · right
     have ⟨hk2Ne, hk3Ge, _⟩ := stepv_ne_err_of_ws hMax hk3 hk3Ne
     have ⟨hk1Ne, hk2Ge, _⟩ := stepv_ne_err_of_parens hMax hk2 hk2Ne
     have ⟨hk0Ne, hk1Ge, _⟩ := stepv_ne_err_of_ws hMax hk1 hk1Ne
-    rcases hk0 with hE0 | ⟨hk0Gt, _⟩
+    rcases hk0 with hE0 | ⟨hk0Gt, hk0Le⟩
     · exact absurd hE0 hk0Ne
     · rcases hw0 with hEw | ⟨hw0Ge, _, _⟩
-      · subst hEw
-        have hE : stepVErr.toNat = 2 ^ 64 - 1 := by decide
-        omega
-      · rw [bv64_ofNat_toNat_sv (by have := hMk4.2.1; omega)]
-        exact ⟨by omega, hMk4.2.1⟩
+      · exact sv_err_absurd (hEw ▸ Nat.le_trans (Nat.le_of_lt hk0Gt) hk0Le) hMax
+      · rw [bv64_ofNat_toNat_sv (sv_lt64 hMk4.2.1 hMax)]
+        have hLt3 : p.toNat < k3.toNat :=
+          Nat.lt_of_le_of_lt hw0Ge (Nat.lt_of_lt_of_le hk0Gt
+            (Nat.le_trans hk1Ge (Nat.le_trans (sv_le_of_add2_le hk2Ge) hk3Ge)))
+        exact ⟨Nat.lt_succ_of_lt hLt3, hMk4.2.1⟩
 
 private theorem wp_hdr_if_eq_err {Γ : Env} {Q : Cont [i64]} {X : XPost} {m : Mem 64}
     {h : Ty.bool = i64.mask} {a b : Arg Val i64} {rest : Expr Val Cont [i64]}
@@ -1656,7 +1665,62 @@ private theorem wp_hdr_if_uge_err {Γ : Env} {Q : Cont [i64]} {X : XPost} {m : M
       intro hle
       have ht : b.val.ule a.val = true := BitVec.ule_iff_le.mpr hle
       exact Bool.noConfusion (ht.symm.trans hF)
-    omega)⟩
+    exact Nat.lt_of_not_le hNl)⟩
+
+private theorem stepv_hdr_data_ok {raw : List UInt8} {fl : Nat}
+    {p0 p3 p5 p12 p19 fsOpen fsEnd sp strEnd p d0 d1 d2 d3 d4 : BitVec 64} {pEs : Nat}
+    (hMax : raw.length ≤ stepVMaxLen)
+    (hPOrd : p0.toNat + 13 ≤ p3.toNat ∧ p3.toNat + 7 ≤ p5.toNat ∧
+      p5.toNat + 16 ≤ p12.toNat ∧ p12.toNat + 9 ≤ p19.toNat ∧
+      p19.toNat + 11 ≤ fsOpen.toNat ∧ fsOpen.toNat + 2 ≤ fsEnd.toNat)
+    (hFsLeSp : fsOpen.toNat ≤ sp.toNat) (hStrGe : sp.toNat + 2 ≤ strEnd.toNat)
+    (hStrLeFs : strEnd.toNat ≤ fsEnd.toNat)
+    (hpEsGt : fsEnd.toNat < pEs) (hpEsEq : pEs + 7 = p.toNat)
+    (hIsoStr : byteSlice raw p0.toNat (p0.toNat + 13) = stepAsciiOfStr "ISO-10303-21;")
+    (hHdrStr : byteSlice raw p3.toNat (p3.toNat + 7) = stepAsciiOfStr "HEADER;")
+    (hFdStr : byteSlice raw p5.toNat (p5.toNat + 16) = stepAsciiOfStr "FILE_DESCRIPTION")
+    (hFnStr : byteSlice raw p12.toNat (p12.toNat + 9) = stepAsciiOfStr "FILE_NAME")
+    (hFsStr : byteSlice raw p19.toNat (p19.toNat + 11) = stepAsciiOfStr "FILE_SCHEMA")
+    (hSch : StepVSchemaStrOk raw (sp.toNat + 1) (strEnd.toNat - 1) fl)
+    (hEsStr : byteSlice raw pEs (pEs + 7) = stepAsciiOfStr "ENDSEC;")
+    (hd0 : d0 = stepVErr ∨ (p.toNat ≤ d0.toNat ∧ d0.toNat ≤ raw.length ∧
+      (p.toNat + 1 < raw.length → raw.getD p.toNat 0 = 47 →
+        raw.getD (p.toNat + 1) 0 = 42 → p.toNat < d0.toNat)))
+    (hd1 : d1 = stepVErr ∨ (d0 ≠ stepVErr ∧
+      d1 = BitVec.ofNat 64 (d0.toNat + (4 : BitVec 64).toNat) ∧
+      stepvChunkMatches raw d0.toNat 1096040772 (4 : BitVec 64).toNat))
+    (hd2 : d2 = stepVErr ∨ (d1.toNat ≤ d2.toNat ∧ d2.toNat ≤ raw.length ∧
+      (d1.toNat + 1 < raw.length → raw.getD d1.toNat 0 = 47 →
+        raw.getD (d1.toNat + 1) 0 = 42 → d1.toNat < d2.toNat)))
+    (hd3 : d3 = stepVErr ∨ (d2 ≠ stepVErr ∧ d2.toNat ≤ d3.toNat ∧ d3.toNat ≤ raw.length))
+    (hd4 : d4 = stepVErr ∨ (d3 ≠ stepVErr ∧
+      d4 = BitVec.ofNat 64 (d3.toNat + (1 : BitVec 64).toNat) ∧
+      stepvChunkMatches raw d3.toNat 59 (1 : BitVec 64).toNat)) :
+    d4 = stepVErr ∨ StepVHeaderOk raw fl d4.toNat := by
+  rcases hd4 with rfl | ⟨hd3Ne, rfl, hMd4⟩
+  · exact Or.inl rfl
+  · right
+    rcases hd3 with hE | ⟨hd2Ne, hd3Ge, _⟩
+    · exact absurd hE hd3Ne
+    · have ⟨hd1Ne, hd2Ge, _⟩ := stepv_ne_err_of_ws hMax hd2 hd2Ne
+      have ⟨hd0Ne, hd1Eq, hMd1⟩ := stepv_ne_err_of_chunk hMax hd1 hd1Ne
+      have ⟨_, hd0Ge, _⟩ := stepv_ne_err_of_ws hMax hd0 hd0Ne
+      have h1 : (1 : BitVec 64).toNat = 1 := rfl
+      have h4 : (4 : BitVec 64).toNat = 4 := rfl
+      have hD4ToN : (BitVec.ofNat 64 (d3.toNat + (1 : BitVec 64).toNat)).toNat = d3.toNat + 1 := by
+        rw [bv64_ofNat_toNat_sv (sv_lt64 hMd4.2.1 hMax), h1]
+      have hDataStr : byteSlice raw d0.toNat (d0.toNat + 4) = stepAsciiOfStr "DATA" := by
+        have s := byteSlice_chunk_str "DATA" hMd1 rfl (by decide); rwa [h4] at s
+      refine ⟨by rw [hD4ToN]; exact hMd4.2.1,
+        p0.toNat, p3.toNat, p5.toNat, p12.toNat, p19.toNat,
+        sp.toNat + 1, strEnd.toNat - 1, pEs, d0.toNat,
+        hPOrd.1, hPOrd.2.1, hPOrd.2.2.1, hPOrd.2.2.2.1,
+        Nat.le_trans hPOrd.2.2.2.2.1 (Nat.le_succ_of_le hFsLeSp),
+        Nat.le_sub_of_add_le hStrGe,
+        Nat.lt_of_le_of_lt (Nat.le_trans (Nat.sub_le _ _) hStrLeFs) hpEsGt,
+        hpEsEq.symm ▸ hd0Ge,
+        by rw [hD4ToN]; exact Nat.lt_succ_of_le (Nat.le_trans ((h4 ▸ hd1Eq) ▸ hd2Ge) hd3Ge),
+        hIsoStr, hHdrStr, hFdStr, hFnStr, hFsStr, hSch, hEsStr, hDataStr⟩
 
 /-- 17. `brep_stepv_check_header_wp`: proves `StepVHeaderOk`. -/
 public theorem brep_stepv_check_header_wp (Γ : Env)
@@ -1672,9 +1736,8 @@ public theorem brep_stepv_check_header_wp (Γ : Env)
   rintro ⟨bufPtr, lenBv, flBv, ⟨⟩⟩ m Q X ⟨raw, R, hLen, hm, hQ⟩
   have hBuf := stepv_buf_in_frame hm
   have hMax := hBuf.1
-  have hLt64 := bv64_maxLen_lt_c
   have hErrQ : Q (stepVErr, PUnit.unit) m := hQ stepVErr (Or.inl rfl)
-  unfold Func.wp brep_stepv_check_header_body
+  dsimp only [Func.wp, brep_stepv_check_header_body]
   apply wp_call_stepv_skip_ws hSkipWs hLen (Or.inr (Nat.zero_le _)) hm; intro p0 hp0
   apply wp_call_stepv_match_chunk hChunk hLen hm; intro p1 hp1
   apply wp_call_stepv_match_chunk hChunk hLen hm; intro p2 hp2
@@ -1703,21 +1766,24 @@ public theorem brep_stepv_check_header_wp (Γ : Env)
     have s1 := byteSlice_chunk_str "ISO-1030" hM1 rfl (by decide)
     have s2 := byteSlice_chunk_str "3-21;" hM2 rfl (by decide)
     rw [hN8] at s1; rw [h1Eq, hN8, hN5] at s2
-    rw [← byteSlice_append raw (b := p0.toNat + 8) (by omega) (by omega), s1, s2]; decide
+    rw [sv_byteSlice_split0 raw p0.toNat 8 13 (by decide), s1, s2]; decide
   have hHdrStr : byteSlice raw p3.toNat (p3.toNat + 7) = stepAsciiOfStr "HEADER;" := by
     have s := byteSlice_chunk_str "HEADER;" hM4 rfl (by decide); rwa [hN7] at s
   have hFdStr : byteSlice raw p5.toNat (p5.toNat + 16) = stepAsciiOfStr "FILE_DESCRIPTION" := by
     have s1 := byteSlice_chunk_str "FILE_DES" hM6 rfl (by decide)
     have s2 := byteSlice_chunk_str "CRIPTION" hM7 rfl (by decide)
     rw [hN8] at s1; rw [h6Eq, hN8] at s2
-    rw [← byteSlice_append raw (b := p5.toNat + 8) (by omega) (by omega), s1, s2]; decide
+    rw [sv_byteSlice_split0 raw p5.toNat 8 16 (by decide), s1, s2]; decide
+  rw [h1Eq, hN8, hN5] at h2Eq; rw [hN7] at h4Eq; rw [h6Eq, hN8] at h7Eq
   have hOrd1 : p0.toNat + 13 ≤ p3.toNat ∧ p3.toNat + 7 ≤ p5.toNat ∧
-      p5.toNat + 16 ≤ p9.toNat := by omega
+      p5.toNat + 16 ≤ p9.toNat :=
+    ⟨h2Eq ▸ h2Le, h4Eq ▸ h4Le, Nat.le_trans (h7Eq ▸ h7Le) (sv_le_of_add2_le h8Le)⟩
   clear h9Ne h8Ne h7Ne h7Le h6Ne h7Eq hM7 h5Ne h6Eq hM6 h4Ne h4Le h3Ne h4Eq hM4
     h2Ne h2Le h1Ne h2Eq hM2 h1Eq hM1 hp0 hp1 hp2 hp3 hp4 hp5 hp6 hp7 hp8 hp9
-  have h8Add1 : (p8 + 1#64).toNat = p8.toNat + 1 := bv64_add1_c (x := p8) (by omega)
+  have h81Le : p8.toNat + 1 ≤ raw.length := Nat.le_trans (sv_add1_le_of_add2 h8Le) h9Le
+  have h8Add1 : (p8 + 1#64).toNat = p8.toNat + 1 := bv64_add1_c (x := p8) (sv_lt64 h81Le hMax)
   apply wp_hdr_add1
-  apply wp_call_stepv_skip_ws (posBv := p8 + 1#64) hSkipWs hLen (Or.inr (by omega)) hm
+  apply wp_call_stepv_skip_ws (posBv := p8 + 1#64) hSkipWs hLen (Or.inr (h8Add1 ▸ h81Le)) hm
   intro fdp0 hfdp0
   apply wp_call_stepv_skip_parens hSkipPar hLen hm; intro fdp1 hfdp1
   apply wp_call_stepv_skip_ws hSkipWs hLen (hfdp1.elim Or.inl fun h => Or.inr h.2) hm
@@ -1730,7 +1796,7 @@ public theorem brep_stepv_check_header_wp (Γ : Env)
   apply wp_call_stepv_match_chunk hChunk hLen hm; intro fdp7 hfdp7
   apply wp_hdr_if_ne_err hErrQ; intro hFdpEq
   clear hFdpEq hfdp0 hfdp1 hfdp2 hfdp3 hfdp4 hfdp5 hfdp6 hfdp7 fdp0 fdp1 fdp2 fdp3 fdp4 fdp5 fdp6
-    fdp7 h8Add1 h8Le
+    fdp7 h8Add1 h81Le h8Le
   apply wp_call_stepv_skip_ws hSkipWs hLen (Or.inr h9Le) hm; intro p10 hp10
   apply wp_call_stepv_match_chunk hChunk hLen hm; intro p11 hp11
   apply wp_call_stepv_skip_ws hSkipWs hLen (stepv_in_of_chunk hMax hp11) hm; intro p12 hp12
@@ -1752,13 +1818,18 @@ public theorem brep_stepv_check_header_wp (Γ : Env)
     have s1 := byteSlice_chunk_str "FILE_NAM" hM13 rfl (by decide)
     have s2 := byteSlice_chunk_str "E" hM14 rfl (by decide)
     rw [hN8] at s1; rw [h13Eq, hN8, hN1] at s2
-    rw [← byteSlice_append raw (b := p12.toNat + 8) (by omega) (by omega), s1, s2]; decide
-  have hOrd2 : p5.toNat + 16 ≤ p12.toNat ∧ p12.toNat + 9 ≤ p16.toNat := by omega
+    rw [sv_byteSlice_split0 raw p12.toNat 8 9 (by decide), s1, s2]; decide
+  rw [h13Eq, hN8, hN1] at h14Eq
+  have hOrd2 : p5.toNat + 16 ≤ p12.toNat ∧ p12.toNat + 9 ≤ p16.toNat :=
+    ⟨Nat.le_trans hOrd1.2.2
+      (Nat.le_trans h9LeW (Nat.le_trans (Nat.le_add_right _ _) (h11Eq ▸ h11Le))),
+     Nat.le_trans (h14Eq ▸ h14Le) (sv_le_of_add2_le h15Le)⟩
   clear h16Ne h15Ne h14Ne h14Le h13Ne h14Eq hM14 h12Ne h13Eq hM13 h11Ne h11Le
     h10Ne h11Eq h9LeW hp10 hp11 hp12 hp13 hp14 hp15 hp16 h9Le
-  have h15Add1 : (p15 + 1#64).toNat = p15.toNat + 1 := bv64_add1_c (x := p15) (by omega)
+  have h151Le : p15.toNat + 1 ≤ raw.length := Nat.le_trans (sv_add1_le_of_add2 h15Le) h16Le
+  have h15Add1 : (p15 + 1#64).toNat = p15.toNat + 1 := bv64_add1_c (x := p15) (sv_lt64 h151Le hMax)
   apply wp_hdr_add1
-  apply wp_call_stepv_skip_ws (posBv := p15 + 1#64) hSkipWs hLen (Or.inr (by omega)) hm
+  apply wp_call_stepv_skip_ws (posBv := p15 + 1#64) hSkipWs hLen (Or.inr (h15Add1 ▸ h151Le)) hm
   intro fnp0 hfnp0
   apply wp_call_stepv_skip_str hSkipStr hLen hm; intro fnp1 hfnp1
   apply wp_call_stepv_skip_ws hSkipWs hLen (hfnp1.elim Or.inl fun h => Or.inr h.2) hm
@@ -1766,7 +1837,7 @@ public theorem brep_stepv_check_header_wp (Γ : Env)
   apply wp_call_stepv_match_chunk hChunk hLen hm; intro fnp3 hfnp3
   apply wp_hdr_if_eq_err hErrQ; intro hFnp1
   apply wp_hdr_if_uge_err hErrQ; intro hFnp2
-  clear hFnp1 hFnp2 hfnp0 hfnp1 hfnp2 hfnp3 fnp0 fnp1 fnp2 fnp3 h15Add1 h15Le
+  clear hFnp1 hFnp2 hfnp0 hfnp1 hfnp2 hfnp3 fnp0 fnp1 fnp2 fnp3 h15Add1 h151Le h15Le
   apply wp_call_stepv_skip_ws hSkipWs hLen (Or.inr h16Le) hm; intro p17 hp17
   apply wp_call_stepv_match_chunk hChunk hLen hm; intro p18 hp18
   apply wp_call_stepv_skip_ws hSkipWs hLen (stepv_in_of_chunk hMax hp18) hm; intro p19 hp19
@@ -1788,15 +1859,23 @@ public theorem brep_stepv_check_header_wp (Γ : Env)
     have s1 := byteSlice_chunk_str "FILE_SCH" hM20 rfl (by decide)
     have s2 := byteSlice_chunk_str "EMA" hM21 rfl (by decide)
     rw [hN8] at s1; rw [h20Eq, hN8, hN3] at s2
-    rw [← byteSlice_append raw (b := p19.toNat + 8) (by omega) (by omega), s1, s2]; decide
+    rw [sv_byteSlice_split0 raw p19.toNat 8 11 (by decide), s1, s2]; decide
+  rw [h20Eq, hN8, hN3] at h21Eq
   have hPOrd : p0.toNat + 13 ≤ p3.toNat ∧ p3.toNat + 7 ≤ p5.toNat ∧
       p5.toNat + 16 ≤ p12.toNat ∧ p12.toNat + 9 ≤ p19.toNat ∧
-      p19.toNat + 11 ≤ fsOpen.toNat ∧ fsOpen.toNat + 2 ≤ fsEnd.toNat := by omega
+      p19.toNat + 11 ≤ fsOpen.toNat ∧ fsOpen.toNat + 2 ≤ fsEnd.toNat :=
+    ⟨hOrd1.1, hOrd1.2.1, hOrd2.1,
+     Nat.le_trans hOrd2.2
+       (Nat.le_trans h16LeW (Nat.le_trans (Nat.le_add_right _ _) (h18Eq ▸ h18Le))),
+     h21Eq ▸ h21Le, hFsOpenLe⟩
   clear hFsEndNe hFsOpenNe h21Ne h21Le h20Ne h21Eq hM21 h19Ne h20Eq hM20 h18Ne h18Le
     h17Ne h18Eq h16LeW hOrd1 hOrd2 h16Le hp17 hp18 hp19 hp20 hp21 hfsOpen hfsEnd
-  have hFsO1 : (fsOpen + 1#64).toNat = fsOpen.toNat + 1 := bv64_add1_c (x := fsOpen) (by omega)
+  have hFsO1Le : fsOpen.toNat + 1 ≤ raw.length :=
+    Nat.le_trans (sv_add1_le_of_add2 hFsOpenLe) hFsEndLe
+  have hFsO1 : (fsOpen + 1#64).toNat = fsOpen.toNat + 1 :=
+    bv64_add1_c (x := fsOpen) (sv_lt64 hFsO1Le hMax)
   apply wp_hdr_add1
-  apply wp_call_stepv_skip_ws (posBv := fsOpen + 1#64) hSkipWs hLen (Or.inr (by omega)) hm
+  apply wp_call_stepv_skip_ws (posBv := fsOpen + 1#64) hSkipWs hLen (Or.inr (hFsO1 ▸ hFsO1Le)) hm
   intro sp0 hsp0
   apply wp_call_stepv_match_chunk hChunk hLen hm; intro sp1 hsp1
   apply wp_call_stepv_skip_ws hSkipWs hLen (stepv_in_of_chunk hMax hsp1) hm; intro sp hsp
@@ -1807,7 +1886,10 @@ public theorem brep_stepv_check_header_wp (Γ : Env)
   have ⟨_, hSp0Ge, _⟩ := stepv_ne_err_of_ws hMax hsp0 hSp0Ne
   dsimp only [Arg.val] at hSpLtFs hSpGe1 hSp1Eq hSp0Ge
   rw [hFsO1] at hSp0Ge
-  have hSpLt : sp.toNat < raw.length := by omega
+  have hFsLeSp : fsOpen.toNat ≤ sp.toNat :=
+    Nat.le_trans (Nat.le_succ _)
+      (Nat.le_trans hSp0Ge (Nat.le_trans (Nat.le_add_right _ _) (hSp1Eq ▸ hSpGe1)))
+  have hSpLt : sp.toNat < raw.length := Nat.lt_of_lt_of_le hSpLtFs hFsEndLe
   sym => fsteps_nogrp; ftactic =>
   apply wp_load8_buf hBuf hSpLt
   sym =>
@@ -1823,12 +1905,14 @@ public theorem brep_stepv_check_header_wp (Γ : Env)
         ftactic =>
           rcases hstrEnd with hE | ⟨hStrGe, hStrLe⟩
           · exact absurd hE (by assumption)
-          · have hSp1 : (sp + (1 : BitVec 64)).toNat = sp.toNat + 1 :=
-              bv64_add1_c (x := sp) (by omega)
+          · have hStrLeFs : strEnd.toNat ≤ fsEnd.toNat := Nat.le_of_not_lt (by assumption)
+            have hSp1 : (sp + (1 : BitVec 64)).toNat = sp.toNat + 1 :=
+              bv64_add1_c (x := sp) (sv_lt64 hSpLt hMax)
             have hSe1 : (strEnd - (1 : BitVec 64)).toNat = strEnd.toNat - 1 := by c0_grind
             dsimp only [Arg.val] at hStrGe ⊢
-            apply wp_call_stepv_check_schema_str (stBv := sp + 1)
-              (enBv := strEnd - 1) hSchema (by omega) (by omega) hm
+            apply wp_call_stepv_check_schema_str (stBv := sp + 1) (enBv := strEnd - 1) hSchema
+              (by rw [hSp1, hSe1]; exact Nat.le_sub_of_add_le hStrGe)
+              (by rw [hSe1]; exact Nat.le_trans (Nat.sub_le _ _) hStrLe) hm
             intro schRes _ hSchOk
             apply wp_hdr_if_eq_err hErrQ; intro hSchNe
             have hSch : StepVSchemaStrOk raw (sp.toNat + 1) (strEnd.toNat - 1) flBv.toNat := by
@@ -1837,7 +1921,7 @@ public theorem brep_stepv_check_header_wp (Γ : Env)
                 rcases (by assumption : schRes = 0 ∨ schRes = 1) with h0 | h1
                 · exact absurd h0 hSchNe
                 · exact h1)
-            clear hsp0 hsp1 hsp hSp1Ne hSp0Ne hSpNe hSchNe hSchOk hSp1 hSe1 hFsO1
+            clear hsp0 hsp1 hsp hSp1Ne hSp0Ne hSpNe hSchNe hSchOk hSp1 hSe1 hFsO1 hFsO1Le
             apply wp_call_stepv_skip_ws hSkipWs hLen (Or.inr hStrLe) hm; intro sp20 hsp20
             floop_inv
               (inv := fun (sp2, ()) ml =>
@@ -1865,10 +1949,9 @@ public theorem brep_stepv_check_header_wp (Γ : Env)
                       rcases hq1 with rfl | ⟨hq0Ne, rfl, hMq1⟩
                       · exact Or.inl rfl
                       · have ⟨_, hq0Ge, _⟩ := stepv_ne_err_of_ws hMax hq0 hq0Ne
-                        have h1 : (1 : BitVec 64).toNat = 1 := rfl
                         right
-                        rw [bv64_ofNat_toNat_sv (by have := hMq1.2.1; omega)]
-                        exact ⟨by omega, hMq1.2.1⟩
+                        rw [bv64_ofNat_toNat_sv (sv_lt64 hMq1.2.1 hMax)]
+                        exact ⟨Nat.lt_succ_of_le hq0Ge, hMq1.2.1⟩
                     sym => fsteps_nogrp; ftactic =>
                     floop_inv
                       (inv := fun (p, fe, ()) ml =>
@@ -1910,37 +1993,15 @@ public theorem brep_stepv_check_header_wp (Γ : Env)
                               intro d4 hd4
                               try dsimp only [Arg.val] at hd0 hd1 hd2 hd3 hd4 ⊢
                               apply hQ d4
-                              rcases hd4 with rfl | ⟨hd3Ne, rfl, hMd4⟩
-                              · exact Or.inl rfl
-                              · right
-                                rcases hd3 with hE | ⟨hd2Ne, hd3Ge, _⟩
-                                · exact absurd hE hd3Ne
-                                · have ⟨hd1Ne, hd2Ge, _⟩ := stepv_ne_err_of_ws hMax hd2 hd2Ne
-                                  have ⟨hd0Ne, hd1Eq, hMd1⟩ := stepv_ne_err_of_chunk hMax hd1 hd1Ne
-                                  have ⟨_, hd0Ge, _⟩ := stepv_ne_err_of_ws hMax hd0 hd0Ne
-                                  have h1 : (1 : BitVec 64).toNat = 1 := rfl
-                                  have h4 : (4 : BitVec 64).toNat = 4 := rfl
-                                  have hD4ToN : (BitVec.ofNat 64
-                                      (d3.toNat + (1 : BitVec 64).toNat)).toNat = d3.toNat + 1 := by
-                                    rw [bv64_ofNat_toNat_sv (by have := hMd4.2.1; omega), h1]
-                                  have hDataStr : byteSlice raw d0.toNat (d0.toNat + 4) =
-                                      stepAsciiOfStr "DATA" := by
-                                    have s := byteSlice_chunk_str "DATA" hMd1 rfl (by decide)
-                                    rwa [h4] at s
-                                  refine ⟨by rw [hD4ToN]; have := hMd4.2.1; omega,
-                                    p0.toNat, p3.toNat, p5.toNat, p12.toNat, p19.toNat,
-                                    sp.toNat + 1, strEnd.toNat - 1, pEs, d0.toNat,
-                                    hPOrd.1, hPOrd.2.1, hPOrd.2.2.1, hPOrd.2.2.2.1,
-                                    by omega, by omega, by omega, by omega,
-                                    by rw [hD4ToN]; omega,
-                                    hIsoStr, hHdrStr, hFdStr, hFnStr, hFsStr, hSch,
-                                    hEsStr, hDataStr⟩
+                              exact stepv_hdr_data_ok hMax hPOrd hFsLeSp hStrGe hStrLeFs hpEsGt
+                                hpEsEq hIsoStr hHdrStr hFdStr hFnStr hFsStr hSch hEsStr hd0 hd1
+                                hd2 hd3 hd4
                             · intro Jd hJd
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
                                   have hd2Ne : d2 ≠ stepVErr := by assumption
-                                  have hd2Lt : d2.toNat < raw.length := by omega
+                                  have hd2Lt : d2.toNat < raw.length := hLen ▸ (by assumption)
                                   apply wp_load8_buf hBuf hd2Lt
                                   sym =>
                                     fsteps_nogrp
@@ -1954,11 +2015,11 @@ public theorem brep_stepv_check_header_wp (Γ : Env)
                                       rcases hdpw with rfl | ⟨hGeW, hLeW, _⟩
                                       · exact Or.inl rfl
                                       · rcases hdp with rfl | ⟨hGeP, _⟩
-                                        · have : stepVErr.toNat = 2 ^ 64 - 1 := by decide
-                                          omega
-                                        · exact Or.inr ⟨hd2Ne, by omega, hLeW⟩
+                                        · exact sv_err_absurd (Nat.le_trans hGeW hLeW) hMax
+                                        · exact Or.inr ⟨hd2Ne,
+                                            Nat.le_trans (sv_le_of_add2_le hGeP) hGeW, hLeW⟩
                                     · ftactic =>
-                                      exact ⟨rfl, Or.inr ⟨hd2Ne, Nat.le_refl _, by omega⟩⟩
+                                      exact ⟨rfl, Or.inr ⟨hd2Ne, Nat.le_refl _, Nat.le_of_lt hd2Lt⟩⟩
                                 · ftactic =>
                                   exact ⟨rfl, (stepv_in_of_ws hd2).elim Or.inl fun hLe2 =>
                                     Or.inr ⟨by assumption, Nat.le_refl _, hLe2⟩⟩
@@ -2005,9 +2066,13 @@ public theorem brep_stepv_check_header_wp (Γ : Env)
                                           stepAsciiOfStr "ENDSEC;" := by
                                         have s := byteSlice_chunk_str "ENDSEC;" hMEs rfl (by decide)
                                         rwa [h7] at s
+                                      have hFsLtW0 : fsEnd.toNat < w0.toNat :=
+                                        Nat.lt_of_lt_of_le hpBnd.1 hw0Ge
                                       refine ⟨by simp [hpNe, hfe0], rfl,
-                                        Or.inr ⟨by omega, by have := hMEs.2.1; omega⟩,
-                                        Or.inr ⟨rfl, w0.toNat, by omega, by omega,
+                                        Or.inr ⟨hEsEq ▸ Nat.lt_of_lt_of_le hFsLtW0
+                                            (Nat.le_add_right _ _),
+                                          hEsEq ▸ hMEs.2.1⟩,
+                                        Or.inr ⟨rfl, w0.toNat, hFsLtW0, (h7 ▸ hEsEq).symm,
                                           by assumption, hEsStr⟩⟩
                                     · ftactic =>
                                       apply wp_call_stepv_kw_end (posBv := w0) hKwEnd hLen hm
@@ -2024,27 +2089,31 @@ public theorem brep_stepv_check_header_wp (Γ : Env)
                                       have hK4Inv := stepv_hdr_skip_entity_inv hMax hpBnd.2 hw0 hk0
                                         hk1 hk2 hk3 hk4
                                       refine hJlp (k4, fe, ()) m ⟨?_, rfl,
-                                        hK4Inv.elim Or.inl fun h => Or.inr ⟨by omega, h.2⟩,
+                                        hK4Inv.elim Or.inl fun h =>
+                                          Or.inr ⟨Nat.lt_trans hpBnd.1 h.1, h.2⟩,
                                         Or.inl hfe0⟩
-                                      rcases hK4Inv with rfl | ⟨hGt, _⟩
+                                      rcases hK4Inv with rfl | ⟨hGt, hK4Le⟩
                                       · simp [hpNe, hfe0]
                                       · by_cases hE4 : k4 = stepVErr
                                         · simp [hE4, hpNe, hfe0]
-                                        · simp [hE4, hpNe, hfe0]; omega
+                                        · simp [hE4, hpNe, hfe0]
+                                          exact Nat.sub_lt_sub_left
+                                            (Nat.lt_of_lt_of_le hGt hK4Le) hGt
                               all_goals (ftactic => exact rfl)
                   · intro _ _
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
                         have hSp2Ne : sp2 ≠ stepVErr := by assumption
-                        have hSp2Lt : sp2.toNat < raw.length := by omega
+                        have hSp2Lt : sp2.toNat < raw.length :=
+                          Nat.lt_of_lt_of_le (by assumption) hFsEndLe
                         apply wp_load8_buf hBuf hSp2Lt
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
-                            have hSp21 := bv64_add1_c (x := sp2) (by omega)
+                            have hSp21 := bv64_add1_c (x := sp2) (sv_lt64 hSp2Lt hMax)
                             apply wp_call_stepv_skip_ws (posBv := sp2 + 1) hSkipWs hLen
-                              (Or.inr (by omega)) hm; intro sp2n hsp2n
+                              (Or.inr (hSp21 ▸ hSp2Lt)) hm; intro sp2n hsp2n
                             apply wp_call_stepv_skip_str hSkipStr hLen hm; intro s2e hs2e
                             sym =>
                               fsteps_nogrp
@@ -2057,19 +2126,23 @@ public theorem brep_stepv_check_header_wp (Γ : Env)
                                 · rcases hsp2n with hEn | ⟨hGeN, _, _⟩
                                   · subst hEn
                                     dsimp only [Arg.val] at hS2Ge hS2Le
-                                    have : stepVErr.toNat = 2 ^ 64 - 1 := by decide
-                                    omega
+                                    exact sv_err_absurd
+                                      (Nat.le_trans (sv_le_of_add2_le hS2Ge) hS2Le) hMax
                                   · apply wp_call_stepv_skip_ws hSkipWs hLen (Or.inr hS2Le) hm
                                     intro sp2w hsp2w
                                     dsimp only [Arg.val] at hS2Ge hS2Le hGeN
                                     rcases hsp2w with rfl | ⟨hGeW, hLeW, _⟩
-                                    · exact hM2 (stepVErr, ()) m (by simp [hSp2Ne]; omega)
+                                    · exact hM2 (stepVErr, ()) m
+                                        (by simp [hSp2Ne]; exact Nat.sub_pos_of_lt hSp2Lt)
                                         ⟨rfl, Or.inl rfl⟩
-                                    · have hWNe : sp2w ≠ stepVErr := by
-                                        intro heq; subst heq
-                                        have : stepVErr.toNat = 2 ^ 64 - 1 := by decide
-                                        omega
-                                      exact hM2 (sp2w, ()) m (by simp [hWNe, hSp2Ne]; omega)
+                                    · have hWNe : sp2w ≠ stepVErr := sv_ne_err hLeW hMax
+                                      have hSp2LtW : sp2.toNat < sp2w.toNat :=
+                                        Nat.lt_of_lt_of_le (hSp21 ▸ Nat.lt_succ_self _)
+                                          (Nat.le_trans hGeN
+                                            (Nat.le_trans (sv_le_of_add2_le hS2Ge) hGeW))
+                                      exact hM2 (sp2w, ()) m
+                                        (by simp [hWNe, hSp2Ne]
+                                            exact Nat.sub_lt_sub_left hSp2Lt hSp2LtW)
                                         ⟨rfl, Or.inr hLeW⟩
                           · ftactic => exact rfl
                       · ftactic => exact rfl
@@ -2084,38 +2157,33 @@ public theorem brep_stepv_skip_name_comma_wp (Γ : Env)
   rintro ⟨bufPtr, lenBv, posBv, ⟨⟩⟩ m Q X ⟨raw, R, hLen, hIn, hm, hQ⟩
   have hBuf := stepv_buf_in_frame hm
   have hMax := hBuf.1
-  have hLt64 := bv64_maxLen_lt_c
-  unfold Func.wp brep_stepv_skip_name_comma_body
+  dsimp only [Func.wp, brep_stepv_skip_name_comma_body]
   apply wp_call_stepv_skip_ws hSkipWs hLen hIn hm; intro p1 hp1
   apply wp_call_stepv_skip_str hSkipStr hLen hm; intro p2 hp2
   have hp2In : p2 = stepVErr ∨ p2.toNat ≤ raw.length :=
     hp2.elim Or.inl fun h => Or.inr h.2
   apply wp_call_stepv_skip_ws hSkipWs hLen hp2In hm; intro p3 hp3
   apply wp_call_stepv_match_chunk hChunk hLen hm; intro p4 hp4
-  have hp4In : p4 = stepVErr ∨ p4.toNat ≤ raw.length :=
-    hp4.elim Or.inl fun ⟨_, hEq, _, hLe, _⟩ => Or.inr (by
-      rw [hEq, bv64_ofNat_toNat_sv (by
-        have : (1 : BitVec 64).toNat = 1 := rfl; omega)]; exact hLe)
+  have hp4In : p4 = stepVErr ∨ p4.toNat ≤ raw.length := stepv_in_of_chunk hMax hp4
   apply wp_call_stepv_skip_ws hSkipWs hLen hp4In hm; intro p5 hp5
   dsimp only [Arg.val] at hp1 hp2 hp3 hp4 hp5
   apply hQ p5
   rcases hp5 with rfl | ⟨hGe5, hLe5, _⟩
   · exact Or.inl rfl
   · rcases hp4 with rfl | ⟨hp3Ne, hp4Eq, _, hLe4, _⟩
-    · have hE : stepVErr.toNat = 2 ^ 64 - 1 := by decide
-      omega
+    · exact sv_err_absurd (Nat.le_trans hGe5 hLe5) hMax
     · rcases hp3 with hE3 | ⟨hGe3, hLe3, _⟩
       · exact absurd hE3 hp3Ne
       · rcases hp2 with rfl | ⟨hGe2, hLe2⟩
-        · have hE : stepVErr.toNat = 2 ^ 64 - 1 := by decide
-          omega
+        · exact sv_err_absurd (Nat.le_trans hGe3 hLe3) hMax
         · rcases hp1 with rfl | ⟨hGe1, hLe1, _⟩
-          · have hE : stepVErr.toNat = 2 ^ 64 - 1 := by decide
-            omega
+          · exact sv_err_absurd (Nat.le_trans (sv_le_of_add2_le hGe2) hLe2) hMax
           · have h1 : (1 : BitVec 64).toNat = 1 := rfl
             have h4n : p4.toNat = p3.toNat + 1 := by
-              rw [hp4Eq, bv64_ofNat_toNat_sv (by omega), h1]
-            exact Or.inr ⟨by omega, hLe5⟩
+              rw [hp4Eq, bv64_ofNat_toNat_sv (sv_lt64 hLe4 hMax), h1]
+            exact Or.inr ⟨Nat.lt_of_le_of_lt hGe1
+              (Nat.lt_of_lt_of_le (sv_lt_of_add2_le hGe2)
+                (Nat.le_trans hGe3 (Nat.le_trans (Nat.le_add_right _ 1) (h4n ▸ hGe5)))), hLe5⟩
 
 /-- 19. `brep_stepv_parse_ref_wp`. -/
 public theorem brep_stepv_parse_ref_wp (Γ : Env)
@@ -2128,8 +2196,7 @@ public theorem brep_stepv_parse_ref_wp (Γ : Env)
   rintro ⟨bufPtr, lenBv, posBv, msBv, ⟨⟩⟩ m Q X ⟨raw, R, hLen, hIn, hMs, hm, hQ⟩
   have hBuf := stepv_buf_in_frame hm
   have hMax := hBuf.1
-  have hLt64 := bv64_maxLen_lt_c
-  unfold Func.wp brep_stepv_parse_ref_body
+  dsimp only [Func.wp, brep_stepv_parse_ref_body]
   apply wp_call_stepv_skip_ws_det hSkipWs hLen hIn hm; intro p1 hDetWs hp1
   sym =>
     fsteps_nogrp
@@ -2142,13 +2209,13 @@ public theorem brep_stepv_parse_ref_wp (Γ : Env)
     · ftactic =>
       intro hNeP
       have hWs := hDetWs hNeP
-      have hGe : p1.toNat ≥ raw.length := by omega
+      have hGe : p1.toNat ≥ raw.length := hLen ▸ (by assumption)
       unfold stepVParseRefFn; simp only [← hWs, hGe, or_true, true_or, ↓reduceIte]; rfl
     · ftactic => exact Or.inl rfl
     · ftactic =>
       rcases hp1 with hE | ⟨hGe1, hLe1, _⟩
       · exact absurd hE (by assumption)
-      · have hp1Lt : p1.toNat < raw.length := by omega
+      · have hp1Lt : p1.toNat < raw.length := hLen ▸ Nat.lt_of_not_le (by assumption)
         have hp1Ne : p1 ≠ stepVErr := by assumption
         apply wp_load8_buf hBuf hp1Lt
         sym =>
@@ -2167,18 +2234,11 @@ public theorem brep_stepv_parse_ref_wp (Γ : Env)
             unfold stepVParseRefFn; simp only [← hWs, hBad35, ↓reduceIte]; rfl
           · ftactic => exact Or.inl rfl
           · ftactic =>
-            have hEq35 : raw.getD p1.toNat 0 = 35 := by
-              have h : BitVec.setWidth 64 (raw[p1.toNat]'hp1Lt).toBitVec = 35 := by assumption
-              have hgd : raw.getD p1.toNat 0 = raw[p1.toNat]'hp1Lt := by
-                rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hp1Lt]; rfl
-              rw [hgd]
-              have hTn := congrArg BitVec.toNat h
-              rw [bv8_zext64_toNat_sv, UInt8.toNat_toBitVec] at hTn
-              exact UInt8.toBitVec_inj.mp (BitVec.eq_of_toNat_eq
-                (by rw [UInt8.toNat_toBitVec, hTn]; rfl))
+            have hEq35 : raw.getD p1.toNat 0 = 35 :=
+              raw_getD_eq_of_load hp1Lt (v := 35) (by decide) (by assumption)
             have hNotBadP : ¬ (p1 = stepVErr ∨ p1.toNat ≥ raw.length ∨ raw.getD p1.toNat 0 ≠ 35) :=
-              by intro h; rcases h with h | h | h; exact hp1Ne h; omega; exact h hEq35
-            have hp11 := bv64_add1_c (x := p1) (by omega)
+              fun h => h.elim hp1Ne (fun h => h.elim (Nat.not_le_of_lt hp1Lt) (fun h => h hEq35))
+            have hp11 := bv64_add1_c (x := p1) (sv_lt64 hp1Lt hMax)
             apply wp_call_stepv_u64_end_det hEnd hLen hm; intro en hDetEn hen
             sym =>
               fsteps_nogrp
@@ -2197,7 +2257,8 @@ public theorem brep_stepv_parse_ref_wp (Γ : Env)
                 · dsimp only [Arg.val] at hDetEn hGtE h18E hDigsE ⊢
                   rw [hp11] at hDetEn hGtE h18E hDigsE
                   have hEnNe : en ≠ stepVErr := by assumption
-                  apply wp_call_stepv_u64_val_det (stBv := p1 + 1) hVal (by omega) hLeE hm
+                  apply wp_call_stepv_u64_val_det (stBv := p1 + 1) hVal
+                    (hp11 ▸ Nat.le_of_lt hGtE) hLeE hm
                   intro idBv hDetVal
                   have hIdVal : idBv.toNat = stepvU64ValPure raw (p1.toNat + 1) en.toNat := by
                     rw [hp11] at hDetVal; exact hDetVal h18E hDigsE
@@ -2215,7 +2276,7 @@ public theorem brep_stepv_parse_ref_wp (Γ : Env)
                     · ftactic =>
                       intro hNeP
                       have hWs := hDetWs hNeP
-                      have hIdGe : idBv.toNat ≥ msBv.toNat := by omega
+                      have hIdGe : idBv.toNat ≥ msBv.toNat := by assumption
                       unfold stepVParseRefFn
                       simp only [← hWs, hNotBadP, ↓reduceIte, ← hDetEn, hEnNe, ← hIdVal, hIdGe,
                         or_true]; rfl
@@ -2226,10 +2287,11 @@ public theorem brep_stepv_parse_ref_wp (Γ : Env)
                       have hidPos : 1 ≤ idBv.toNat := by
                         have hne : idBv ≠ 0 := by assumption
                         exact Nat.pos_of_ne_zero fun h0 => hne (BitVec.eq_of_toNat_eq h0)
-                      have hidLt : idBv.toNat < msBv.toNat := by omega
+                      have hidLt : idBv.toNat < msBv.toNat := Nat.lt_of_not_le (by assumption)
                       unfold stepVParseRefFn
                       simp only [← hWs, hNotBadP, ↓reduceIte, ← hDetEn, hEnNe, ← hIdVal,
-                        show ¬ (idBv.toNat = 0 ∨ idBv.toNat ≥ msBv.toNat) by omega]
+                        show ¬ (idBv.toNat = 0 ∨ idBv.toNat ≥ msBv.toNat) from
+                          fun h => h.elim (Nat.ne_of_gt hidPos) (Nat.not_le_of_lt hidLt)]
                       have hIdBv : BitVec.ofNat 64 idBv.toNat = idBv :=
                         BitVec.eq_of_toNat_eq
                           (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt idBv.isLt])
@@ -2238,12 +2300,17 @@ public theorem brep_stepv_parse_ref_wp (Γ : Env)
                       have hidPos : 1 ≤ idBv.toNat := by
                         have hne : idBv ≠ 0 := by assumption
                         exact Nat.pos_of_ne_zero fun h0 => hne (BitVec.eq_of_toNat_eq h0)
-                      have hidLt : idBv.toNat < msBv.toNat := by omega
-                      have hEnLt32 : en.toNat < 2 ^ 32 := by unfold stepVMaxLen at hMax; omega
-                      have hIdLt32 : idBv.toNat < 2 ^ 32 := by unfold stepVMaxSlots at hMs; omega
+                      have hidLt : idBv.toNat < msBv.toNat := Nat.lt_of_not_le (by assumption)
+                      have hEnLt32 : en.toNat < 2 ^ 32 :=
+                        Nat.lt_of_le_of_lt (Nat.le_trans hLeE hMax) (by decide)
+                      have hIdLt32 : idBv.toNat < 2 ^ 32 :=
+                        Nat.lt_of_lt_of_le hidLt (Nat.le_trans hMs (by decide))
                       have hShr := bv64_packn_shr_c (s := 32) (by decide) en idBv hEnLt32 hIdLt32
                       have hLo := bv64_pack32_lo_c en idBv hIdLt32
-                      exact Or.inr ⟨by rw [hShr]; omega, by rw [hShr]; exact hLeE,
+                      exact Or.inr ⟨by
+                          rw [hShr]
+                          exact Nat.lt_of_le_of_lt hGe1 (Nat.lt_trans (Nat.lt_succ_self _) hGtE),
+                        by rw [hShr]; exact hLeE,
                         by rw [hLo]; exact hidPos, by rw [hLo]; exact hidLt⟩
 
 #assert_std3 wp_call_stepv_skip_parens

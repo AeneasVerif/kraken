@@ -171,15 +171,15 @@ public section
 namespace LeanQbe.T.Examples.Cpc.Wire
 
 /-- Encode one `DtCtorWire` into `[ctorSym, nSels, sel_0, ..., sel_{k-1}]`. -/
-def encodeDtCtorWords (c : DtCtorWire) : List UInt32 :=
+@[expose] def encodeDtCtorWords (c : DtCtorWire) : List UInt32 :=
   c.ctorSym :: UInt32.ofNat c.selSyms.size :: c.selSyms.toList
 
 /-- Encode one `DtDeclWire` into `[sortId, nCtors, ctor_0..., ...]`. -/
-def encodeDtDeclWords (d : DtDeclWire) : List UInt32 :=
+@[expose] def encodeDtDeclWords (d : DtDeclWire) : List UInt32 :=
   d.sortId :: UInt32.ofNat d.ctors.size :: (d.ctors.toList.flatMap encodeDtCtorWords)
 
 /-- Encode an array of datatype descriptors into the flat `PROB.DT` `u32` word table. -/
-def encodeDtTable (dts : Array DtDeclWire) : Array UInt32 :=
+@[expose] def encodeDtTable (dts : Array DtDeclWire) : Array UInt32 :=
   (dts.toList.flatMap encodeDtDeclWords).toArray
 
 def DtCtorWire.beq (a b : DtCtorWire) : Bool := a.ctorSym == b.ctorSym && a.selSyms == b.selSyms

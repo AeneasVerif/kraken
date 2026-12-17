@@ -35,7 +35,6 @@ all 5 verified x86-64 JIT images (`imgs = 5`, `flat = 0`, ZERO open hypotheses, 
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 2048
 set_option leanqbe.exec.policy "auto"
 set_option leanqbe.exec.interpFuel 200000000
 
@@ -78,22 +77,18 @@ end
 
 public section
 
-set_option maxHeartbeats 700000 in
 run_meta do
   runFifoChan "oss_bio_chan_fifo0" ossBioChanFifo0SynthPin.fileName "oss_bio_chan_fifo0"
     0x129000 ``bioChanFifo0Cert ``pkgBioChanFifo0 bioChanFifo0Cert
 
-set_option maxHeartbeats 700000 in
 run_meta do
   runFifoChan "oss_bio_chan_fifo1" ossBioChanFifo1SynthPin.fileName "oss_bio_chan_fifo1"
     0x12A000 ``bioChanFifo1Cert ``pkgBioChanFifo1 bioChanFifo1Cert
 
-set_option maxHeartbeats 700000 in
 run_meta do
   runFifoChan "oss_bio_chan_fifo2" ossBioChanFifo2SynthPin.fileName "oss_bio_chan_fifo2"
     0x12B000 ``bioChanFifo2Cert ``pkgBioChanFifo2 bioChanFifo2Cert
 
-set_option maxHeartbeats 700000 in
 run_meta do
   runFifoChan "oss_bio_chan_fifo3" ossBioChanFifo3SynthPin.fileName "oss_bio_chan_fifo3"
     0x12C000 ``bioChanFifo3Cert ``pkgBioChanFifo3 bioChanFifo3Cert

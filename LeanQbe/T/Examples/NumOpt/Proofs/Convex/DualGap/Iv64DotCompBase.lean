@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.Iv64DotNormComp
 import LeanQbe.T.Examples.NumOpt.Interval.Iv64
 import LeanQbe.T.Examples.NumOpt.Interval.Iv64Norm
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+import Init.Data.Rat.Lemmas
 
 /-!
 # `NumOpt.Proofs.DualGap.Iv64DotCompBase`: Dot/Norm Pure Completeness Helpers (`<= std3`)

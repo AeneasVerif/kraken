@@ -35,7 +35,7 @@ Pure `[P-Spec]` specification module (`0` theorems, `0` `meta import`, `0` `Proo
 
 1. **Abstract `BIO` Byte-Stream & Mandatory CSPRNG Contracts:**
    `BioStream`, `BioBackingPred`, `BioObjMem`, `BioBreadSpec`, `BioBwriteSpec`, `RandFnSpec`
-   (retiring `BSSL-DEV-011`).
+   (closing `SSL_*` session entropy under `BSSL-DEV-011`).
 2. **Concrete Per-Function `: Spec` Contracts for All Core `BSSL_BIO` / CSPRNG / `BSSL_SSL`
    Primitives:**
    - `slU16Spec`, `bsslBioInitSpec`, `bioMemObj{Create,Destroy,CallbackCtrl,Ctrl}Spec`,

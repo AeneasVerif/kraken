@@ -18,7 +18,6 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.WPLemmas
 import Kraken.Separation
-import Init.Omega
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -152,12 +151,15 @@ theorem fb64ArrayAt_set {p : BitVec 64} {ws : List Fb64Word} {i : Nat} (hi : i <
   have htake : (ws.set i w').take i = ws.take i := by
     apply List.ext_getElem (by simp)
     intro j hj1 hj2
-    have hjLt : j < i := by simp only [List.length_take] at hj2; omega
-    rw [List.getElem_take, List.getElem_take, List.getElem_set_ne (by omega)]
+    have hjLt : j < i :=
+      Nat.lt_of_lt_of_le (by simpa only [List.length_take] using hj2) (Nat.min_le_left _ _)
+    rw [List.getElem_take, List.getElem_take, List.getElem_set_ne (Nat.ne_of_gt hjLt)]
   have hdrop : (ws.set i w').drop (i + 1) = ws.drop (i + 1) := by
     apply List.ext_getElem (by simp)
     intro j hj1 hj2
-    rw [List.getElem_drop, List.getElem_drop, List.getElem_set_ne (by omega)]
+    rw [List.getElem_drop, List.getElem_drop,
+      List.getElem_set_ne (Nat.ne_of_lt (Nat.lt_of_lt_of_le (Nat.lt_succ_self i) (Nat.le_add_right
+        _ _)))]
   rw [hsp, hget, htake, hdrop]
   exact hm
 
@@ -188,7 +190,7 @@ theorem fb64ArrayAt_focus_slot {p : BitVec 64} {ws : List Fb64Word} {i : Nat} (h
   exact fb64WordAt_to_slot hm'
 
 /-- Equivalence between one `Fb64WordAt` (16 bytes) and two 64-bit cells (`array64 p [w0, w1]`). -/
-theorem fb64WordAt_of_array64_two {p : BitVec 64} {w0 w1 : BitVec 64} {m : Mem 64}
+private theorem fb64WordAt_of_array64_two {p : BitVec 64} {w0 w1 : BitVec 64} {m : Mem 64}
     (hm : array64 p [w0, w1] m) :
     Fb64WordAt p ⟨w0, u64ToU32Lo w1, u64ToU32Hi w1⟩ m := by
   have h1 : (cell64 p w0 ⋆ cell64 (p + 8#64) w1) m := by
@@ -200,7 +202,7 @@ theorem fb64WordAt_of_array64_two {p : BitVec 64} {w0 w1 : BitVec 64} {m : Mem 6
   rw [hsplit] at h1
   unfold Fb64WordAt; fperm h1
 
-theorem fb64WordAt_to_bytes {p : BitVec 64} {w : Fb64Word} {m : Mem 64}
+private theorem fb64WordAt_to_bytes {p : BitVec 64} {w : Fb64Word} {m : Mem 64}
     (hm : Fb64WordAt p w m) :
     ∃ bs : List UInt8, bs.length = 16 ∧ bytes p bs m := by
   unfold Fb64WordAt at hm
@@ -223,25 +225,25 @@ theorem fb64ArrayAt_of_bytes :
       bs.length = 16 * n → n < 2 ^ 56 → bytes p bs m →
       ∃ ws : List Fb64Word, ws.length = n ∧ Fb64ArrayAt p ws m
   | 0, p, bs, m, hlen, _, hm => by
-      have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
+      have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by c0_grind)
       subst hnil
       exact ⟨[], rfl, by rwa [bytes_nil] at hm⟩
   | n + 1, p, bs, m, hlen, hnLt, hm => by
-      have h16 : (bs.take 16).length = 16 := List.length_take_of_le (by omega)
-      have hrest : (bs.drop 16).length = 16 * n := by simp [hlen]; omega
-      have hsp := eq_append_At p (bs.take 16) (bs.drop 16) (by omega)
+      have h16 : (bs.take 16).length = 16 := List.length_take_of_le (by c0_grind)
+      have hrest : (bs.drop 16).length = 16 * n := by simp [hlen]; c0_grind
+      have hsp := eq_append_At p (bs.take 16) (bs.drop 16) (by c0_grind)
       rw [List.take_append_drop, h16] at hsp
       dsimp only [bytes] at hm; rw [hsp] at hm
       obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp hm
-      obtain ⟨ws2, hws2L, hws2B⟩ := GrindCheckers.Common.exists_words64 2 (bs.take 16) (by omega)
-      have h16w : 8 * ws2.length ≤ 2 ^ 64 := by omega
+      obtain ⟨ws2, hws2L, hws2B⟩ := GrindCheckers.Common.exists_words64 2 (bs.take 16) (by c0_grind)
+      have h16w : 8 * ws2.length ≤ 2 ^ 64 := by c0_grind
       have hm1a : array64 p ws2 m1 := by
         rw [array64_eq_bytes p ws2 h16w, hws2B]; exact hm1
       rcases ws2 with _ | ⟨w0, _ | ⟨w1, _ | ⟨_, _⟩⟩⟩ <;> simp at hws2L
       have hw : Fb64WordAt p ⟨w0, u64ToU32Lo w1, u64ToU32Hi w1⟩ m1 :=
         fb64WordAt_of_array64_two hm1a
       obtain ⟨restWs, hrestL, hrestM⟩ :=
-        fb64ArrayAt_of_bytes n (p + 16#64) (bs.drop 16) m2 hrest (by omega) hm2
+        fb64ArrayAt_of_bytes n (p + 16#64) (bs.drop 16) m2 hrest (by c0_grind) hm2
       exact ⟨⟨w0, u64ToU32Lo w1, u64ToU32Hi w1⟩ :: restWs,
         by simp [hrestL], sep_iff.mpr ⟨m1, m2, hu, hd, hw, hrestM⟩⟩
 
@@ -255,10 +257,10 @@ theorem fb64ArrayAt_to_bytes :
       obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp hm
       obtain ⟨b1, hb1L, hb1M⟩ := fb64WordAt_to_bytes hm1
       obtain ⟨b2, hb2L, hb2M⟩ :=
-        fb64ArrayAt_to_bytes (p + 16#64) rest m2 (by simp at hlt; omega) hm2
-      have hsp := eq_append_At p b1 b2 (by simp at hlt; omega)
+        fb64ArrayAt_to_bytes (p + 16#64) rest m2 (by simp at hlt; c0_grind) hm2
+      have hsp := eq_append_At p b1 b2 (by simp at hlt; c0_grind)
       rw [hb1L] at hsp
-      refine ⟨b1 ++ b2, by simp [hb1L, hb2L]; omega, ?_⟩
+      refine ⟨b1 ++ b2, by simp [hb1L, hb2L]; c0_grind, ?_⟩
       dsimp only [bytes]; rw [hsp]
       exact sep_iff.mpr ⟨m1, m2, hu, hd, hb1M, hb2M⟩
 
@@ -280,23 +282,24 @@ theorem inBuf_load_u32 {inPtr : BitVec 64} {ws : List (BitVec 64)} {j : Nat}
       some (BitVec.ofNat 32 (slvs1GetU32 ws 0 j)) := by
   rw [array64_eq_array_i32_unpack inPtr ws] at hm
   have hlen : (unpackU64ToU32 ws).length = 2 * ws.length := unpackU64ToU32_length ws
-  have hld := loadVal_array (t := i32) (i := j) (by decide) (by omega) hm
+  have hld := loadVal_array (t := i32) (i := j) (by decide) (by c0_grind) hm
   simp only [Ty.bytes, Ty.size, i32] at hld
   rw [hld]; congr 1
   unfold slvs1GetU32; simp only [Nat.zero_add]
   let q := j / 2
-  have hq : q < ws.length := by omega
+  have hq : q < ws.length := by c0_grind
   have hwsQ : ws.getD q 0#64 = ws[q]'hq := by simp [List.getD, hq]
   rcases Nat.mod_two_eq_zero_or_one j with hev | hodd
-  · have hjeq : j = 2 * q := by omega
-    have hge : (unpackU64ToU32 ws)[j]'(by omega) = (unpackU64ToU32 ws)[2 * q]'(by omega) := by
+  · have hjeq : j = 2 * q := by c0_grind
+    have hge : (unpackU64ToU32 ws)[j]'(by c0_grind) = (unpackU64ToU32 ws)[2 * q]'(by c0_grind) := by
       congr 1
     rw [hge, unpackU64ToU32_getElem_even ws q hq, u64ToU32Lo, hwsQ]
     simp only [hev, beq_self_eq_true, ↓reduceIte]
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_mod]
-  · have hjeq : j = 2 * q + 1 := by omega
-    have hge : (unpackU64ToU32 ws)[j]'(by omega) = (unpackU64ToU32 ws)[2 * q + 1]'(by omega) := by
+  · have hjeq : j = 2 * q + 1 := by c0_grind
+    have hge : (unpackU64ToU32 ws)[j]'(by c0_grind) =
+      (unpackU64ToU32 ws)[2 * q + 1]'(by c0_grind) := by
       congr 1
     rw [hge, unpackU64ToU32_getElem_odd ws q hq, u64ToU32Hi, hwsQ]
     simp only [hodd, show (1 == 0) = false from rfl, Bool.false_eq_true, ↓reduceIte]
@@ -307,8 +310,11 @@ theorem inBuf_load_u32 {inPtr : BitVec 64} {ws : List (BitVec 64)} {j : Nat}
 theorem slvs1GetU32_add_word (ws : List (BitVec 64)) (w0 j : Nat) :
     slvs1GetU32 ws w0 j = slvs1GetU32 ws 0 (2 * w0 + j) := by
   unfold slvs1GetU32
-  have hdiv : (2 * w0 + j) / 2 = w0 + j / 2 := by omega
-  have hmod : (2 * w0 + j) % 2 = j % 2 := by omega
+  have hdiv : (2 * w0 + j) / 2 = w0 + j / 2 := by
+    rw [Nat.mul_comm 2 w0, Nat.add_comm (w0 * 2) j, Nat.add_mul_div_right _ _ (by decide),
+      Nat.add_comm]
+  have hmod : (2 * w0 + j) % 2 = j % 2 := by
+    rw [Nat.mul_comm 2 w0, Nat.add_comm (w0 * 2) j, Nat.add_mul_mod_self_right]
   rw [Nat.zero_add, hdiv, hmod]
 
 theorem inBuf_load_u32_at {inPtr : BitVec 64} {ws : List (BitVec 64)} {w0 j : Nat}
@@ -316,19 +322,20 @@ theorem inBuf_load_u32_at {inPtr : BitVec 64} {ws : List (BitVec 64)} {w0 j : Na
     (hm : (array64 inPtr ws ⋆ R) m) :
     loadVal m i32 (inPtr + BitVec.ofNat 64 (8 * w0 + 4 * j)) =
       some (BitVec.ofNat 32 (slvs1GetU32 ws w0 j)) := by
-  rw [slvs1GetU32_add_word, show 8 * w0 + 4 * j = 4 * (2 * w0 + j) by omega]
+  rw [slvs1GetU32_add_word, show 8 * w0 + 4 * j = 4 * (2 * w0 + j) by
+    rw [Nat.mul_add, ← Nat.mul_assoc 4 2 w0]]
   exact inBuf_load_u32 hj hm
 
 /-! ## 3. `Slvs1ValidInput` & Alignment / `Fb64Word` ↔ `KrawIv` Bridges -/
 
 theorem slvs1Align8_div8_mul8 (x : Nat) : (slvs1Align8 x / 8) * 8 = slvs1Align8 x := by
-  unfold slvs1Align8; omega
+  unfold slvs1Align8; c0_grind
 
 theorem slvs1Align8_bv_eq (x : BitVec 64) (hx : x.toNat + 7 < 2 ^ 64) :
     ((x + 7#64) &&& ~~~7#64) = BitVec.ofNat 64 (slvs1Align8 x.toNat) := by
   have hsum : (x + 7#64).toNat = x.toNat + 7 := by
     rw [BitVec.toNat_add, show (7#64 : BitVec 64).toNat = 7 from rfl, Nat.mod_eq_of_lt hx]
-  have hlt : slvs1Align8 x.toNat < 2 ^ 64 := by unfold slvs1Align8; omega
+  have hlt : slvs1Align8 x.toNat < 2 ^ 64 := by unfold slvs1Align8; c0_grind
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
   apply Nat.eq_of_testBit_eq; intro i
@@ -336,13 +343,13 @@ theorem slvs1Align8_bv_eq (x : BitVec 64) (hx : x.toNat + 7 < 2 ^ 64) :
     show (7#64 : BitVec 64).toNat = 7 from rfl]
   by_cases hi : i < 3
   · have h0 : (2 ^ 64 - 1 - 7).testBit i = false := by
-      have : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+      have : i = 0 ∨ i = 1 ∨ i = 2 := by c0_grind
       rcases this with rfl | rfl | rfl <;> decide
     have h1 : (slvs1Align8 x.toNat).testBit i = false := by
       unfold slvs1Align8
       have hdiv : 2 ^ 3 ∣ ((x.toNat + 7) / 8) * 8 := by
         change 8 ∣ ((x.toNat + 7) / 8) * 8; exact Nat.dvd_mul_left 8 _
-      have hpow : 2 ^ (i + 1) ∣ 2 ^ 3 := Nat.pow_dvd_pow 2 (by omega)
+      have hpow : 2 ^ (i + 1) ∣ 2 ^ 3 := Nat.pow_dvd_pow 2 (by c0_grind)
       have hd := Nat.dvd_trans hpow hdiv
       simp only [Nat.testBit, Nat.shiftRight_eq_div_pow]
       have h2 : 2 ^ (i + 1) = 2 * 2 ^ i := by rw [Nat.pow_succ, Nat.mul_comm]
@@ -359,21 +366,21 @@ theorem slvs1Align8_bv_eq (x : BitVec 64) (hx : x.toNat + 7 < 2 ^ 64) :
         have hsub : 2 ^ 64 - 1 - 7 = (2 ^ 61 - 1) * 2 ^ 3 := by decide
         rw [hsub]
         simp only [Nat.testBit, Nat.shiftRight_eq_div_pow]
-        have hp : 2 ^ i = 2 ^ 3 * 2 ^ (i - 3) := by rw [← Nat.pow_add]; congr 1; omega
+        have hp : 2 ^ i = 2 ^ 3 * 2 ^ (i - 3) := by rw [← Nat.pow_add]; congr 1; c0_grind
         rw [hp, ← Nat.div_div_eq_div_mul, Nat.mul_div_cancel _ (Nat.two_pow_pos 3)]
         have htb := Nat.testBit_two_pow_sub_one 61 (i - 3)
         simp only [Nat.testBit, Nat.shiftRight_eq_div_pow] at htb
-        rw [htb]; exact decide_eq_true (by omega)
+        rw [htb]; exact decide_eq_true (by c0_grind)
       rw [h1, Bool.and_true]
       unfold slvs1Align8
       simp only [Nat.testBit, Nat.shiftRight_eq_div_pow]
-      have hp : 2 ^ i = 2 ^ 3 * 2 ^ (i - 3) := by rw [← Nat.pow_add]; congr 1; omega
+      have hp : 2 ^ i = 2 ^ 3 * 2 ^ (i - 3) := by rw [← Nat.pow_add]; congr 1; c0_grind
       have h8 : (2 ^ 3 : Nat) = 8 := by decide
       rw [hp, ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul, h8,
         Nat.mul_div_cancel _ (by decide)]
-    · have hpow : 2 ^ 64 ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) (by omega)
-      rw [Nat.testBit_lt_two_pow (by omega), Nat.testBit_lt_two_pow (by omega),
-        Nat.testBit_lt_two_pow (by omega), Bool.false_and]
+    · have hpow : 2 ^ 64 ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) (by c0_grind)
+      rw [Nat.testBit_lt_two_pow (by c0_grind), Nat.testBit_lt_two_pow (by c0_grind),
+        Nat.testBit_lt_two_pow (by c0_grind), Bool.false_and]
 
 theorem fb64_encloses_iff_inIv {w : Fb64Word} (hfin : w.rad_m ≠ fb64IndetRad) (x : CReal) :
     w.Encloses x ↔ CReal.inIv x (fb64ToKrawIv w) := by
@@ -461,13 +468,13 @@ theorem validInput_extract {ws : List (BitVec 64)} {P : Slvs1Problem}
           have hngLe : slvs1GetU32 ws 0 7 ≤ 2048 := by
             by_cases hbg : (slvs1GetU32 ws 0 2 / 2 % 2 == 1) = true
             · exact h5.1 hbg
-            · have := h5.2 (Bool.eq_false_iff.mpr hbg); omega
+            · have := h5.2 (Bool.eq_false_iff.mpr hbg); c0_grind
           have hm8 : 8 * slvs1GetU32 ws 0 4 * slvs1GetU32 ws 0 4 ≤ 8 * 2048 * 2048 :=
-            Nat.mul_le_mul (by omega) h2.2.1
+            Nat.mul_le_mul (by c0_grind) h2.2.1
           split
-          · split <;> split <;> (try split) <;> omega
+          · split <;> split <;> (try split) <;> c0_grind
           · decide
-        omega
+        c0_grind
       have hpayParts := hpay
       unfold slvs1CheckPayload slvs1CheckPayloadCore slvs1CheckPayloadBaseVecs
         slvs1CheckPayloadGdtVecs at hpayParts
@@ -495,8 +502,8 @@ theorem validInput_extract {ws : List (BitVec 64)} {P : Slvs1Problem}
             have hcLt : c.val < slvs1GetU32 ws 0 4 := c.isLt
             have h1 : (r.val + 1) * slvs1GetU32 ws 0 4 ≤
                 slvs1GetU32 ws 0 4 * slvs1GetU32 ws 0 4 :=
-              Nat.mul_le_mul_right _ (by omega)
-            rw [Nat.add_mul, Nat.one_mul] at h1; omega
+              Nat.mul_le_mul_right _ (by c0_grind)
+            rw [Nat.add_mul, Nat.one_mul] at h1; c0_grind
           exact slvs1_allFin_sound _ hrm ⟨r.val * slvs1GetU32 ws 0 4 + c.val, hidx⟩,
         fun hbg k => by
           dsimp only; rw [ite_eq_left hbg]
@@ -526,11 +533,11 @@ theorem slvs1_f64_max_nonneg_sound {a b : BitVec 64}
       have hlt63 : u.toNat < 2 ^ 63 := by
         have hsh := congrArg BitVec.toNat huS
         rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at hsh
-        change u.toNat / 2 ^ 63 = 0 at hsh; have := u.isLt; omega
+        change u.toNat / 2 ^ 63 = 0 at hsh; have := u.isLt; c0_grind
       have hmod := congrArg BitVec.toNat hz
       rw [BitVec.toNat_and, show (0x7FFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 63 - 1 by decide,
         Nat.and_two_pow_sub_one_eq_mod, show (0#64 : BitVec 64).toNat = 0 from rfl] at hmod
-      exact (BitVec.eq_of_toNat_eq (by change u.toNat = 0; omega)).symm
+      exact (BitVec.eq_of_toNat_eq (by change u.toNat = 0; c0_grind)).symm
     · rw [ite_eq_right hz]
   dsimp only
   rw [hnorm a haF haS, hnorm b hbF hbS]
@@ -538,7 +545,7 @@ theorem slvs1_f64_max_nonneg_sound {a b : BitVec 64}
   · rw [ite_eq_left hle]
     exact ⟨haF, haS, Rat.le_refl, (slvs_f64_nonneg_le_iff hbF hbS haF haS).mp hle, Or.inl rfl⟩
   · rw [ite_eq_right hle]
-    have hab : a ≤ b := by rw [BitVec.le_def] at hle ⊢; omega
+    have hab : a ≤ b := by rw [BitVec.le_def] at hle ⊢; c0_grind
     exact ⟨hbF, hbS, (slvs_f64_nonneg_le_iff haF haS hbF hbS).mp hab, Rat.le_refl, Or.inr rfl⟩
 
 end
@@ -551,8 +558,6 @@ end
 #assert_std3 fb64ArrayAt_split
 #assert_std3 fb64ArrayAt_focus_slot
 #assert_std3 fb64ArrayAt_set
-#assert_std3 fb64WordAt_of_array64_two
-#assert_std3 fb64WordAt_to_bytes
 #assert_std3 fb64ArrayAt_of_bytes
 #assert_std3 fb64ArrayAt_to_bytes
 #assert_std3 inBuf_load_u64
@@ -577,26 +582,12 @@ open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC
 
 public theorem ad_node_a_off {idx : BitVec 64} (hidx : idx.toNat < slvs1MaxNodes) :
-    (64#64 + 16#64 * idx + 4#64).toNat = 8 * 8 + 4 * (4 * idx.toNat + 1) := by
-  unfold slvs1MaxNodes at hidx
-  have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
-  rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_mul,
-    show (64#64 : BitVec 64).toNat = 64 from rfl,
-    show (16#64 : BitVec 64).toNat = 16 from rfl,
-    show (4#64 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega)]; omega
+    (64#64 + 16#64 * idx + 4#64).toNat = 8 * 8 + 4 * (4 * idx.toNat + 1) :=
+  (bv64_node_offs idx hidx).2.1
 
 public theorem ad_node_b_word {idx : BitVec 64} (hidx : idx.toNat < slvs1MaxNodes) :
     (64#64 + 16#64 * idx + 8#64).toNat / 8 = 8 + (4 * idx.toNat + 2) / 2 := by
-  unfold slvs1MaxNodes at hidx
-  have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
-  rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_mul,
-    show (64#64 : BitVec 64).toNat = 64 from rfl,
-    show (16#64 : BitVec 64).toNat = 16 from rfl,
-    show (8#64 : BitVec 64).toNat = 8 from rfl,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega)]; omega
+  rw [(bv64_node_offs idx hidx).2.2.1]; c0_grind
 
 public theorem ad_node_op_le_8 {ws : List (BitVec 64)} {P : Slvs1Problem} {idx : Nat}
     (hV : Slvs1ValidInput ws P) (hidx : idx < P.nNodes) :
@@ -609,7 +600,8 @@ public theorem ad_node_op_le_8 {ws : List (BitVec 64)} {P : Slvs1Problem} {idx :
   by_cases hbad : (slvs1GetU32 ws 8 (4 * idx + 3) != 0 ||
       slvs1GetU32 ws 8 (4 * idx) > 8) = true
   · rw [hbad] at hchk; cases hchk
-  · simp only [Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq, not_or] at hbad; omega
+  · simp only [Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq, not_or] at hbad
+    exact Nat.le_of_not_lt hbad.2
 
 public theorem ad_node_op_of_eq {ws : List (BitVec 64)} {P : Slvs1Problem} {idx : Nat}
     (n : Nat) (hidx : idx < P.nNodes) (hNdEq : P.nodes ⟨idx, hidx⟩ = slvs1ExtractNode ws idx)
@@ -619,16 +611,13 @@ public theorem ad_node_op_of_eq {ws : List (BitVec 64)} {P : Slvs1Problem} {idx 
   have hEqN : slvs1GetU32 ws 8 (4 * idx) = n := by
     have h1 := congrArg BitVec.toNat heq
     rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h1; exact h1
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hOpLt (by decide)),
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hn (by decide))] at h1; exact h1
   rw [hNdEq]; unfold slvs1ExtractNode; rw [hEqN]
 
 public theorem ad_node_op_word {idx : BitVec 64} (hidx : idx.toNat < slvs1MaxNodes) :
     (64#64 + 16#64 * idx).toNat / 8 = 8 + 4 * idx.toNat / 2 := by
-  unfold slvs1MaxNodes at hidx
-  have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
-  rw [BitVec.toNat_add, BitVec.toNat_mul, show (64#64 : BitVec 64).toNat = 64 from rfl,
-    show (16#64 : BitVec 64).toNat = 16 from rfl,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+  rw [(bv64_node_offs idx hidx).1]; c0_grind
 
 public theorem brep_fb64_sgn_pos_lo {wa : Fb64Word}
     (hpos : ∀ x : CReal, wa.Encloses x → (0 : CReal) < x) :
@@ -642,13 +631,17 @@ public theorem brep_fb64_sgn_pos_lo {wa : Fb64Word}
 public theorem bv64_align8_4x (n : Nat) (hn : n ≤ 65536) :
     ((4 * (BitVec.ofNat 32 n).setWidth 64 + 7) &&& ~~~7) =
       BitVec.ofNat 64 (slvs1Align8 (4 * n)) := by
-  have h264 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
+  have hn64 : n < 2 ^ 64 := Nat.lt_of_le_of_lt hn (by decide)
+  have h4n64 : 4 * n < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 4 hn) (by decide)
+  have h4n7 : 4 * n + 7 < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_right (Nat.mul_le_mul_left 4 hn) 7) (by decide)
   have h4n : ((4 : BitVec 64) * (BitVec.ofNat 32 n).setWidth 64).toNat = 4 * n := by
-    rw [bv32_setWidth64_ofNat n (by omega), BitVec.toNat_mul,
+    rw [slvsKraw_zext32_64_of_le hn, BitVec.toNat_mul,
       show (4 : BitVec 64).toNat = 4 from rfl, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  have h := slvs1Align8_bv_eq ((4 : BitVec 64) * (BitVec.ofNat 32 n).setWidth 64) (by omega)
-  rw [h4n] at h; exact h
+      Nat.mod_eq_of_lt hn64, Nat.mod_eq_of_lt h4n64]
+  have h := slvs1Align8_bv_eq ((4 : BitVec 64) * (BitVec.ofNat 32 n).setWidth 64) (h4n ▸ h4n7)
+  rwa [h4n] at h
 
 public theorem f64_one_bits :
     f64BitsIsFinite 0x3FF0000000000000#64 = true ∧
@@ -668,19 +661,8 @@ public theorem f64_one_bits :
 
 public theorem f64_one_bits_rat :
     f64BitsIsFinite (4607182418800017408 : BitVec 64) = true ∧
-    f64BitsToRat (4607182418800017408 : BitVec 64) = 1 := by
-  have h := slvs_pack_normal_f64_rat (bexp := 1023) (sig := 2 ^ 52)
-    (by decide) (by decide) (by decide) (by decide)
-  have hu : BitVec.ofNat 64 (1023 * 2 ^ 52 + (2 ^ 52 - 2 ^ 52)) =
-      (4607182418800017408 : BitVec 64) := by decide
-  rw [hu] at h
-  refine ⟨h.1, ?_⟩
-  rw [h.2.2]
-  have hs := slvs_dyadicVal_shift_nat 1 52 (-52)
-  rw [show (1 : Int) * Int.ofNat (2 ^ 52) = Int.ofNat (2 ^ 52) by decide,
-    show (-52 : Int) + Int.ofNat 52 = 0 by decide] at hs
-  rw [show (Int.ofNat 1023 : Int) - 1075 = -52 by decide, hs, dyadicVal_eq_zpow,
-    show ((1 : Int) : Rat) = 1 from rfl, show (2 : Rat) ^ (0 : Int) = 1 from rfl, Rat.mul_one]
+    f64BitsToRat (4607182418800017408 : BitVec 64) = 1 :=
+  f64_one_bits
 
 public theorem fb64List_getD_set_ne {ws : List Fb64Word} {i j : Nat} {w : Fb64Word}
     (hne : j ≠ i) :
@@ -730,13 +712,14 @@ public theorem ofInt32_ofBytes_toBytes4 (x : Int) :
     BitVec.ofInt 32 (Int.ofBytes (Int.toBytes 4 x)) = BitVec.ofInt 32 x := by
   have hmod : Int.toBytes 4 x = Int.toBytes 4 (BitVec.ofInt 32 x).toInt := by
     have hbyte : ∀ (a b : Int), a % 256 = b % 256 → UInt8.ofInt a = UInt8.ofInt b := by
-      intro a b h; unfold UInt8.ofInt; congr 1; omega
+      intro a b h; unfold UInt8.ofInt; congr 1; c0_grind
     have hdiv : (BitVec.ofInt 32 x).toInt % (2 ^ 32 : Int) = x % (2 ^ 32 : Int) := by
       rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofInt]
-      have hlt : (x % ((2 ^ 32 : Nat) : Int)).toNat < 2 ^ 32 := by omega
-      split <;> omega
+      have hlt : (x % ((2 ^ 32 : Nat) : Int)).toNat < 2 ^ 32 := by c0_grind
+      split <;> c0_grind
     simp only [Int.toBytes, List.cons.injEq, and_true]
-    exact ⟨hbyte _ _ (by omega), hbyte _ _ (by omega), hbyte _ _ (by omega), hbyte _ _ (by omega)⟩
+    exact ⟨hbyte _ _ (by c0_grind), hbyte _ _ (by c0_grind), hbyte _ _ (by c0_grind),
+      hbyte _ _ (by c0_grind)⟩
   rw [hmod]
   simpa using BitVec.ofInt_ofBytes_toBytes 32 4 rfl (BitVec.ofInt 32 x)
 
@@ -820,12 +803,12 @@ public theorem slvs1_valid_word_bounds {ws : List (BitVec 64)} {P : Slvs1Problem
     have hh := hE.1; unfold slvs1CheckHeader at hh
     by_cases h8 : ws.length < 8
     · rw [ite_eq_left h8] at hh; cases hh
-    · omega
+    · c0_grind
   have hval : slvs1ValidDims P.flags P.nVars P.mEqs P.nNodes P.nConsts P.nGuards = true :=
     Classical.byContradiction fun hnf => by
       have h0 : slvs1ExpectedBytes P.flags P.nVars P.mEqs P.nNodes P.nConsts P.nGuards = 0 := by
         unfold slvs1ExpectedBytes; rw [ite_eq_right hnf]
-      omega
+      c0_grind
   unfold slvs1ExpectedBytes slvs1PayloadBytesRaw slvs1HdrBytes at hlen
   rw [ite_eq_left hval] at hlen
   have ha1 := slvs1Align8_div8_mul8 (4 * P.mEqs)
@@ -834,7 +817,7 @@ public theorem slvs1_valid_word_bounds {ws : List (BitVec 64)} {P : Slvs1Problem
   rcases Bool.eq_false_or_eq_true P.resOnly with hro | hro <;>
     rcases Bool.eq_false_or_eq_true P.boxGdt with hbg | hbg <;> by_cases hng0 : 0 < P.nGuards <;>
     simp only [hro, hbg, hng0, Bool.false_eq_true, and_self, and_false, false_and,
-      ↓reduceIte] at hlen ⊢ <;> omega
+      ↓reduceIte] at hlen ⊢ <;> c0_grind
 
 public theorem wp_join0_jump {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {α : Type _} {Inv : α → Mem 64 → Prop} {Jend : Cont []}
@@ -857,7 +840,7 @@ public theorem wp_join1_pure {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X
 public theorem ad_node_val_ptr_eq (scrPtr : BitVec 64) (nv : Nat) (hnv : nv ≤ 2048) :
     scrPtr + 160 + (4 * (BitVec.ofNat 32 nv).setWidth 64 + 7 &&& ~~~7) =
       scrPtr + BitVec.ofNat 64 (slvs1OffVal nv) := by
-  rw [bv64_align8_4x nv (by omega)]
+  rw [bv64_align8_4x nv (by c0_grind)]
   unfold slvs1OffVal slvs1TmpBytes
   rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
@@ -871,14 +854,14 @@ public theorem u32_hi_eq {ws : List (BitVec 64)} {k : Nat} (hw : k < ws.length) 
       Int.toBytes 4 ((ws[k]'hw).toInt / 256 / 256 / 256 / 256) := rfl
   rw [hdr, ofInt32_ofBytes_toBytes4]
   have hgetD : ws.getD (0 + (2 * k + 1) / 2) 0#64 = ws[k]'hw := by
-    have hk : 0 + (2 * k + 1) / 2 = k := by omega
+    have hk : 0 + (2 * k + 1) / 2 = k := by c0_grind
     rw [hk]; simp [List.getD, hw]
   unfold slvs1GetU32
-  simp only [show (2 * k + 1) % 2 = 1 by omega, show (1 == 0) = false from rfl,
+  simp only [show (2 * k + 1) % 2 = 1 by c0_grind, show (1 == 0) = false from rfl,
     Bool.false_eq_true, ↓reduceIte, hgetD]
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_ofInt, BitVec.toNat_ofNat, BitVec.toInt_eq_toNat_cond]
-  have hlt := (ws[k]'hw).isLt; split <;> omega
+  have hlt := (ws[k]'hw).isLt; split <;> c0_grind
 
 public theorem u32_hi_eq_at {ws : List (BitVec 64)} {k w0 j : Nat}
     (hk : k = w0 + j / 2) (hjod : j % 2 = 1) (hw : k < ws.length) :
@@ -892,7 +875,7 @@ public theorem u32_hi_eq_at {ws : List (BitVec 64)} {k w0 j : Nat}
   simp only [hjod, show (1 == 0) = false from rfl, Bool.false_eq_true, ↓reduceIte, hgetD]
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_ofInt, BitVec.toNat_ofNat, BitVec.toInt_eq_toNat_cond]
-  have hlt := (ws[k]'hw).isLt; split <;> omega
+  have hlt := (ws[k]'hw).isLt; split <;> c0_grind
 
 public theorem u32_lo_eq {ws : List (BitVec 64)} {k : Nat} (hw : k < ws.length) :
     BitVec.ofInt 32 (Int.ofBytes (List.take 4 (Int.toBytes 8 (ws[k]'hw).toInt))) =
@@ -900,13 +883,13 @@ public theorem u32_lo_eq {ws : List (BitVec 64)} {k : Nat} (hw : k < ws.length) 
   have htk : List.take 4 (Int.toBytes 8 (ws[k]'hw).toInt) = Int.toBytes 4 (ws[k]'hw).toInt := rfl
   rw [htk, ofInt32_ofBytes_toBytes4]
   have hgetD : ws.getD (0 + 2 * k / 2) 0#64 = ws[k]'hw := by
-    have hk : 0 + 2 * k / 2 = k := by omega
+    have hk : 0 + 2 * k / 2 = k := by c0_grind
     rw [hk]; simp [List.getD, hw]
   unfold slvs1GetU32
-  simp only [show 2 * k % 2 = 0 by omega, beq_self_eq_true, ↓reduceIte, hgetD]
+  simp only [show 2 * k % 2 = 0 by c0_grind, beq_self_eq_true, ↓reduceIte, hgetD]
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_ofInt, BitVec.toNat_ofNat, BitVec.toInt_eq_toNat_cond]
-  have hlt := (ws[k]'hw).isLt; split <;> omega
+  have hlt := (ws[k]'hw).isLt; split <;> c0_grind
 
 public theorem u32_lo_eq_at {ws : List (BitVec 64)} {k w0 j : Nat}
     (hk : k = w0 + j / 2) (hjev : j % 2 = 0) (hw : k < ws.length) :
@@ -918,7 +901,7 @@ public theorem u32_lo_eq_at {ws : List (BitVec 64)} {k w0 j : Nat}
   unfold slvs1GetU32; simp only [hjev, beq_self_eq_true, ↓reduceIte, hgetD]
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_ofInt, BitVec.toNat_ofNat, BitVec.toInt_eq_toNat_cond]
-  have hlt := (ws[k]'hw).isLt; split <;> omega
+  have hlt := (ws[k]'hw).isLt; split <;> c0_grind
 
 public theorem scr_read_tmp_set0_after1 {inPtr scrPtr : BitVec 64} {ws : List (BitVec 64)}
     {P : Slvs1Problem} {tmps valWs resWs dWs jWs : List Fb64Word} {v2fWs : List (BitVec 32)}
@@ -950,13 +933,13 @@ public theorem u32_load_at_eq {ws : List (BitVec 64)} {w0 j off : Nat}
       (Int.toBytes 8 (ws[8 * (off / 8) / 8]'hw).toInt)))) =
       BitVec.ofNat 32 (slvs1GetU32 ws w0 j) := by
   subst hoff
-  have hw' : w0 + j / 2 < ws.length := by omega
-  have hget : ws[8 * ((8 * w0 + 4 * j) / 8) / 8]'hw = ws[w0 + j / 2]'hw' := by congr 1; omega
+  have hw' : w0 + j / 2 < ws.length := by c0_grind
+  have hget : ws[8 * ((8 * w0 + 4 * j) / 8) / 8]'hw = ws[w0 + j / 2]'hw' := by congr 1; c0_grind
   rw [hget]
   rcases Nat.mod_two_eq_zero_or_one j with hev | hodd
-  · rw [show 8 * w0 + 4 * j - 8 * ((8 * w0 + 4 * j) / 8) = 0 by omega, List.drop_zero]
+  · rw [show 8 * w0 + 4 * j - 8 * ((8 * w0 + 4 * j) / 8) = 0 by c0_grind, List.drop_zero]
     exact u32_lo_eq_at rfl hev hw'
-  · rw [show 8 * w0 + 4 * j - 8 * ((8 * w0 + 4 * j) / 8) = 4 by omega]
+  · rw [show 8 * w0 + 4 * j - 8 * ((8 * w0 + 4 * j) / 8) = 4 by c0_grind]
     exact u32_hi_eq_at rfl hodd hw'
 
 end Kit

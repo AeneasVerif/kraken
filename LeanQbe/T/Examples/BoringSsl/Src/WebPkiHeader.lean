@@ -55,7 +55,7 @@ static constexpr u32 BSSL_EKU_OCSP_SIGN = 0x20u;
 static constexpr u32 BSSL_EKU_OTHER = 0x40u;
 
 // Caller-configurable X.509 verification flags (default 0 = strict fail-closed)
-static constexpr u32 BSSL_X509_V_FLAG_NO_CHECK_TIME = 0x01u;
+static constexpr u32 BSSL_X509_V_FLAG_NO_CHECK_TIME = 0x200000u;
 static constexpr u32 BSSL_X509_V_FLAG_NO_CHECK_HOSTNAME = 0x02u;
 static constexpr u32 BSSL_X509_V_FLAG_STRICT_EKU = 0x04u;
 static constexpr u32 BSSL_X509_V_FLAG_CLIENT_AUTH = 0x08u;

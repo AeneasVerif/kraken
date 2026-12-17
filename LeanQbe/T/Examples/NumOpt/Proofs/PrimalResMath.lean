@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerSpecs
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+import Init.Data.Rat.Lemmas
 
 /-!
 # `NumOpt.Proofs.PrimalResMath`: Shared Primal Residual & Pure Helpers (`<= std3`)

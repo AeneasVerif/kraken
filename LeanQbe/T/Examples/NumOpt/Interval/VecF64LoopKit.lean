@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Interval.Float64ModelBridge3
 public import LeanQbe.T.Logic.FrameCalc.HeadRules
+public import Init.Data.Rat.Lemmas
 import LeanQbe.T.Examples.NumOpt.Proofs.Common
 import Init.Grind
 meta import LeanQbe.T.Native.Std3Guard

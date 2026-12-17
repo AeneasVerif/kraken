@@ -1879,6 +1879,54 @@ class TestCompactSchemaDefaultsAndSync(unittest.TestCase):
             self.assertTrue(errs, bad_md)
             self.assertTrue(any("Arisca" in e and "720 B" in e for e in errs), errs)
 
+    def test_r215_table_header_stack_column_guard(self) -> None:
+        """R215-P2-1: Markdown table rows under a `Stack` column header are checked."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for arch, bound in (("X64", 328), ("Arm64", 272)):
+                _write(
+                    root / "LeanQbe" / "Claims" / arch / "LcnfRuntimeCore.lean",
+                    f"module\ntheorem rt_bound_le : cert.bound <= {bound} := by decide\n",
+                )
+            doc = root / "LeanQbe" / "T" / "LeanLCNF" / "README.md"
+            good_md = (
+                "| Layer | Level | Stack / Heap Bound | Entrypoints |\n"
+                "| :--- | :---: | :---: | :--- |\n"
+                "| **Runtime** | Assembly | `≤ 328 B` x86-64 / `≤ 272 B` Arm64 | "
+                "[`X64/LcnfRuntimeCore`](../../Claims/X64/LcnfRuntimeCore.lean) |\n"
+            )
+            _write(doc, good_md)
+            self.assertEqual(crc.check_readme_stack_bounds(root, doc, good_md), [])
+            bad_single = good_md.replace("`≤ 328 B` x86-64 / `≤ 272 B` Arm64", "`≤ 272 B` across all fns")
+            errs = crc.check_readme_stack_bounds(root, doc, bad_single)
+            self.assertTrue(errs, bad_single)
+            self.assertTrue(any("LcnfRuntimeCore" in e and "272 B" in e for e in errs), errs)
+            bad_ascii = good_md.replace("`≤ 328 B` x86-64 / `≤ 272 B` Arm64", "`<= 272 B` across all fns")
+            errs_ascii = crc.check_readme_stack_bounds(root, doc, bad_ascii)
+            self.assertTrue(errs_ascii, bad_ascii)
+            bad_ascii_dual = good_md.replace("`≤ 328 B` x86-64 / `≤ 272 B` Arm64", "`<= 300 B` / `<= 272 B`")
+            errs_ad = crc.check_readme_stack_bounds(root, doc, bad_ascii_dual)
+            self.assertTrue(errs_ad, bad_ascii_dual)
+            for arch, bound in (("X64", 784), ("Arm64", 688)):
+                _write(
+                    root / "LeanQbe" / "Claims" / arch / "Arisca.lean",
+                    f"module\ntheorem entry_bound : ariscaCert.bound \"arisca_check_bytes\" = {bound} := rfl\n",
+                )
+            bad_unequal = (
+                "| Checker | Stack Bound | Entrypoints |\n"
+                "| :--- | :---: | :--- |\n"
+                "| Arisca | `784 B` | [`X64/Arisca`](../../Claims/X64/Arisca.lean) |\n"
+            )
+            errs_uq = crc.check_readme_stack_bounds(root, doc, bad_unequal)
+            self.assertTrue(errs_uq, bad_unequal)
+            self.assertTrue(any("Arisca" in e and "784 B" in e for e in errs_uq), errs_uq)
+
+        lcnf_readme = REPO_ROOT / "LeanQbe" / "T" / "LeanLCNF" / "README.md"
+        self.assertEqual(
+            crc.check_readme_stack_bounds(REPO_ROOT, lcnf_readme, lcnf_readme.read_text(encoding="utf-8")),
+            [],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
