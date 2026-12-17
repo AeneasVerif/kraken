@@ -3,11 +3,13 @@ module
 public import LeanQbe.Claims.Core.WasmSfi
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.Arm64.WasmSfiOracle
 import LeanQbe.T.MainCertSegElab
+meta import Lean
 meta import LeanQbe.Claims.Core.WasmSfi
-meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.Arm64.Isa
+meta import LeanQbe.T.Arm64.WasmSfiOracle
 meta import Kraken.AArch64.Syntax
-meta import LeanQbe.T.MainHints
 
 /-!
 # AAPCS64 AArch64 Closed WebAssembly SFI Memory Safety (`LeanQbe/Claims/Arm64/WasmSfi.lean`)
@@ -69,7 +71,8 @@ end KeyDefinitions
 
 open scoped LeanQbe.T in
 linked_seg_cert! armWasmCert
-  armTarget armLayout armLegalTarget armLabelClean wasmQbeMod (hints := live) (chunkSize := 1)
+  armTarget armLayout armLegalTarget armLabelClean wasmQbeMod
+  (hints := LeanQbe.T.Arm64.WasmSfiOracle.hints) (chunkSize := 1)
 
 /-- Certificate links 3 chunks (one per guest function: `mix32`, `write_hash`, `sum_mix`). -/
 theorem armWasmCert_chunks : armWasmCert.numChunks = 3 := rfl

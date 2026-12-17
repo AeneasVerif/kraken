@@ -781,23 +781,28 @@ class TestPreflightGuards(unittest.TestCase):
                 self.assertEqual(c0_layout.check_changed_file(syn_gf, good_src, strip_lean_code(good_src).splitlines(), {2}, Path(td), fail_on_gf_r7=True), [])
 
     def test_r10_legacy_ratchet_and_new_legacy_wp_ban(self) -> None:
-        legacy_path = "LeanQbe/T/Examples/Arisca/Proof/SynthLegacy.lean"
+        legacy_path = "LeanQbe/T/Examples/Bitblast/Proof/SynthLegacy.lean"
         baseline_entry = "scripts/c0_legacy_baseline.d/" + c0_layout.sanitize_baseline_path(legacy_path)
         base_loc = 120
         base_lines = ["module"] + [f"-- line {i}" for i in range(base_loc - 1)]
         base_txt, synth_bl = "\n".join(base_lines) + "\n", f"{base_loc}\n"
         res_bad_all = self._run_guards(
-            {legacy_path: base_txt, baseline_entry: synth_bl, "LeanQbe/T/Examples/Bitblast/Src/Aig.lean": 'module\nbitblast_c0! aig "\nu32 bv_aig_not(u32 x) { return x ^ 1u; }\n"\n'},
+            {
+                legacy_path: base_txt,
+                baseline_entry: synth_bl,
+                "LeanQbe/T/Examples/Bitblast/Src/Aig.lean": 'module\nbitblast_c0! aig "\nu32 bv_aig_not(u32 x) { return x ^ 1u; }\n"\n',
+                "LeanQbe/T/LeanLCNF/c0/lcnf_c0_containers.c": "u64 lcnf_x(u64 x) { return x; }\n",
+            },
             {
                 legacy_path: "\n".join(base_lines + ["-- extra"]) + "\n",
-                "LeanQbe/T/Examples/Cec/Proof/Foo.lean": "module\npublic theorem cec_x_wp : True := trivial\n",
+                "LeanQbe/T/LeanLCNF/LcnfC0FooProof.lean": "module\npublic theorem lcnf_x_wp : True := trivial\n",
                 "LeanQbe/T/Examples/Bitblast/Proof/NewFoo.lean": "module\npublic theorem bv_aig_not_wp : True := trivial\n",
             },
             mode="tcb_c0",
         )
         self.assertNotEqual(res_bad_all.returncode, 0, res_bad_all.stdout + res_bad_all.stderr)
         self.assertIn(f"legacy file grew from {base_loc} to {base_loc + 1} LOC", res_bad_all.stderr)
-        self.assertIn("forbidden from defining public C-fn WP theorem `cec_x_wp`", res_bad_all.stderr)
+        self.assertIn("forbidden from defining public C-fn WP theorem `lcnf_x_wp`", res_bad_all.stderr)
         self.assertIn("forbidden from defining public C-fn WP theorem `bv_aig_not_wp`", res_bad_all.stderr)
         res_ok = self._run_guards(
             {legacy_path: base_txt, baseline_entry: synth_bl},
@@ -847,14 +852,14 @@ class TestPreflightGuards(unittest.TestCase):
         self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
 
     def test_r11_ported_function_lock(self) -> None:
-        parse_base = "LeanQbe/T/Examples/Arisca/Proof/ParseBase.lean"
-        full_wp = "module\npublic theorem ar_pnum_wp : True := by\n  have h1 : True := trivial\n  have h2 : True := trivial\n  have h3 : True := trivial\n  exact h3\n"
-        pnum_p = "LeanQbe/T/Examples/Arisca/Proofs/Parse/ar_pnum.lean"
-        pnum_src = "module\npublic theorem ar_pnum_wp : True := trivial\n"
+        parse_base = "LeanQbe/T/Examples/Bitblast/Proof/AigBase.lean"
+        full_wp = "module\npublic theorem bv_aig_not_wp : True := by\n  have h1 : True := trivial\n  have h2 : True := trivial\n  have h3 : True := trivial\n  exact h3\n"
+        pnum_p = "LeanQbe/T/Examples/Bitblast/Proofs/Aig/bv_aig_not.lean"
+        pnum_src = "module\npublic theorem bv_aig_not_wp : True := trivial\n"
         res_bad = self._run_guards({parse_base: full_wp}, {pnum_p: pnum_src}, mode="tcb_c0")
         self.assertNotEqual(res_bad.returncode, 0, res_bad.stdout + res_bad.stderr)
         self.assertIn("R11 ported-function lock", res_bad.stderr)
-        res_ok = self._run_guards({parse_base: full_wp}, {parse_base: "module\npublic theorem ar_pnum_wp : True :=\n  trivial\n", pnum_p: pnum_src})
+        res_ok = self._run_guards({parse_base: full_wp}, {parse_base: "module\npublic theorem bv_aig_not_wp : True :=\n  trivial\n", pnum_p: pnum_src})
         self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
 
     def test_large_file_git_history_guard(self) -> None:
@@ -881,16 +886,16 @@ class TestPreflightGuards(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "scripts").mkdir()
-            poly1 = root / "LeanQbe/T/Examples/Arisca/Proof/Poly1.lean"
+            poly1 = root / "LeanQbe/T/Examples/Bitblast/Proof/Poly1.lean"
             poly1.parent.mkdir(parents=True, exist_ok=True)
             poly1.write_text("module\ndef x : Nat := 1\n", encoding="utf-8")
             self.assertEqual(c0_layout.main(["baseline", "--root", str(root), "--write"]), 0)
             bpath = root / c0_layout.BASELINE_REL_PATH
-            self.assertEqual(c0_layout.load_legacy_baseline(bpath), {"LeanQbe/T/Examples/Arisca/Proof/Poly1.lean": 2})
+            self.assertEqual(c0_layout.load_legacy_baseline(bpath), {"LeanQbe/T/Examples/Bitblast/Proof/Poly1.lean": 2})
             poly1.write_text("module\ndef x : Nat := 1\ndef y : Nat := 2\n", encoding="utf-8")
             self.assertNotEqual(c0_layout.main(["baseline", "--root", str(root), "--write"]), 0)
             self.assertEqual(c0_layout.main(["baseline", "--root", str(root), "--write", "--allow-growth", "test reason"]), 0)
-            self.assertEqual(c0_layout.load_legacy_baseline(bpath)["LeanQbe/T/Examples/Arisca/Proof/Poly1.lean"], 3)
+            self.assertEqual(c0_layout.load_legacy_baseline(bpath)["LeanQbe/T/Examples/Bitblast/Proof/Poly1.lean"], 3)
             poly1.unlink()
             self.assertEqual(c0_layout.main(["baseline", "--root", str(root), "--prune"]), 0)
             self.assertEqual(c0_layout.load_legacy_baseline(bpath), {})
