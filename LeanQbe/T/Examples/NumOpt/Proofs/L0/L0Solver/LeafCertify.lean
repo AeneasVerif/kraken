@@ -55,13 +55,12 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafPrimalBound
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.RelaxedComplete
 open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Specs
 open LeanQbe.T.Examples.GrindCheckers.Common
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers.Kit (bv64_add1_of_lt bv64_addr_idx
   bv64_addr_zero bv64_mul8_eq l0StateMem_split_cert list_lt nat_lt_of_lt_succ_ne nat_sub_succ_lt
   p2_4e_le p2_4u_le p2_4u_le_one p2_8e_le p2_8u_le p2_m p2_nat_le p2_s r_abs_of_nonneg r_abs_sub
   r_add_le r_an r_ce_nn r_cu_nn r_eta_nn r_frac_le_nat r_frac_nn r_le_add_r r_mn r_mul_le_of_le_one
-  r_tr r_u64_nn wp_blocks_get_here wp_jnz_f wp_jnz_t wp_ld_f64 wp_ld_f64_eq wp_ld_i64_eq wp_st_f64
-  wp_st_f64_eq)
+  r_tr r_u64_nn wp_jnz_f wp_jnz_t wp_ld_f64 wp_ld_f64_eq wp_ld_i64_eq wp_st_f64 wp_st_f64_eq)
 
 /-! ## 0. Pure-Kernel `Rat` / `pow2Z` & Direct WP Combinator Micro-Kit -/
 
@@ -117,7 +116,7 @@ private theorem lc_flat_iff {probPtr lam0Ptr stPtr : BitVec 64}
     LcFlatMem probPtr lam0Ptr stPtr ps pb lam0Ws st sb R m0 := by
   unfold ProbMem BwenProbMem BwenProbStruct.toWords L0VsolvStateMem BwenL0VsolvStateMem
     BwenL0VsolvStateStruct.toWords BwenCertOutStruct.toWords LcFlatMem
-  constructor <;> exact fun h => sep_cast h (by ac_rfl)
+  constructor <;> exact fun h => fperm% h
 private theorem unifiedL0Obj_eq_primalL0Obj {P : UnifiedProb} {lam0 loVal hiVal : RVec P.p}
     (hl0 : L0ValidProb P lam0)
     (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
@@ -331,8 +330,7 @@ private theorem lc_leaf_primal_call {probPtr lam0Ptr stPtr : BitVec 64}
       array64 st0.pRCand sbC.rCandWs ⋆ array64 st0.pWork2n sbC.w2nWs ⋆
       array (t := i8) st0.pCurAssign sbC.curAssignBs ⋆
       array (t := i8) st0.pStackBuf sbC.stackBs ⋆ R)) m1 := by
-  unfold L0VsolvStateMem at hm1Full; rw [l0StateMem_split_cert] at hm1Full
-  exact sep_cast hm1Full (by ac_rfl)
+  unfold L0VsolvStateMem at hm1Full; rw [l0StateMem_split_cert] at hm1Full; exact fperm% hm1Full
 private theorem lc_primal_fallback_mem {probPtr lam0Ptr stPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {lam0Ws : List (BitVec 64)}
     {st0 : BwenL0VsolvStateStruct} {certP1 : BwenCertOutStruct} {sbC : L0VsolvBufs}
@@ -349,8 +347,7 @@ private theorem lc_primal_fallback_mem {probPtr lam0Ptr stPtr : BitVec 64}
       array64 st0.pRCand sbC.rCandWs ⋆
       array (t := i8) st0.pCurAssign sbC.curAssignBs ⋆
       array (t := i8) st0.pStackBuf sbC.stackBs ⋆ R)) m2 := by
-  unfold L0VsolvStateMem at hm2Full; rw [l0StateMem_split_cert] at hm2Full
-  exact sep_cast hm2Full (by ac_rfl)
+  unfold L0VsolvStateMem at hm2Full; rw [l0StateMem_split_cert] at hm2Full; exact fperm% hm2Full
 private theorem lc_dual_call_mem {probPtr lam0Ptr stPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {lam0Ws : List (BitVec 64)}
     {st1 : BwenL0VsolvStateStruct} {sb1 : L0VsolvBufs}
@@ -366,7 +363,7 @@ private theorem lc_dual_call_mem {probPtr lam0Ptr stPtr : BitVec 64}
       array64 st1.pBetaBest sb1.betaBestWs ⋆ array64 st1.pBetaCand sb1.betaCandWs ⋆
       array64 st1.pRCand sb1.rCandWs ⋆ array64 st1.pWork2n sb1.w2nWs ⋆
       array (t := i8) st1.pStackBuf sb1.stackBs ⋆ R)) mJ := by
-  unfold L0VsolvStateMem at hmJ; rw [l0StateMem_split_cert] at hmJ; exact sep_cast hmJ (by ac_rfl)
+  unfold L0VsolvStateMem at hmJ; rw [l0StateMem_split_cert] at hmJ; exact fperm% hmJ
 private theorem lc_gap_bd_of_primal_dual {P : UnifiedProb} {lam0 loVal hiVal : RVec P.p}
     {hlo : ∀ j, P.lo j = some (loVal j)} {hhi : ∀ j, P.hi j = some (hiVal j)}
     {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
@@ -725,7 +722,7 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
   rintro ⟨probPtr, lam0Ptr, stPtr, tol, leafIters, ⟨⟩⟩ mem Q X
     ⟨ps, pb, P, lam0, lam0Ws, st0, sb0, R, hm, hVal, hL0Val, hWf0, hlamLen, hlamVal,
       htolF, htolNN, hbestF0, hbbFin0, hbbBox0, hbbObj0, hQ⟩
-  unfold Func.wp bwen_l0_vsolv_leaf_certify_body; have hPp : ps.p.toNat = P.p := hVal.2.1
+  dsimp only [Func.wp, bwen_l0_vsolv_leaf_certify_body]; have hPp : ps.p.toNat = P.p := hVal.2.1
   have hPpMax : P.p ≤ l0VsolvMaxP := hL0Val.2.2.1
   have hbbLen0 : sb0.betaBestWs.length = P.p := hWf0.1
   have hbcLen0 : sb0.betaCandWs.length = P.p := hWf0.2.1
@@ -754,7 +751,7 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
       (array64 lam0Ptr lam0Ws ⋆ BwenL0VsolvStateMem stPtr st0 ⋆
         array64 st0.pBetaBest sb0.betaBestWs ⋆ array64 st0.pWork2n sb0.w2nWs ⋆
         array (t := i8) st0.pStackBuf sb0.stackBs ⋆ R)) mem := by
-    unfold L0VsolvStateMem at hm; exact sep_cast hm (by ac_rfl)
+    unfold L0VsolvStateMem at hm; exact fperm% hm
   refine head_wp_call
     (vs := (probPtr, st0.pCurAssign, st0.pBetaCand, st0.pThetaCand, st0.pRCand, leafIters, ())) rfl
     (hLeafCcd (probPtr, st0.pCurAssign, st0.pBetaCand, st0.pThetaCand, st0.pRCand, leafIters, ())
@@ -766,7 +763,7 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
     { sb0 with betaCandWs := betaCand1, thetaCandWs := thetaCand1, rCandWs := rCand1 }
   have hm1Full : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
       L0VsolvStateMem stPtr st0 sbC ⋆ R) m1 := by
-    unfold L0VsolvStateMem; exact sep_cast hm1 (by ac_rfl)
+    unfold L0VsolvStateMem; exact fperm% hm1
   have hm1Flat := (lc_flat_iff st0 sbC m1).mp hm1Full; unfold LcFlatMem at hm1Flat
   -- Step 2: `p_ok = leaf_primal_upper(...)`; if `!p_ok`, fallback to `primal_upper(...)`
   fsteps_straight
@@ -778,7 +775,7 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
         fun okP1 certP1 m2 hm2 hPS1 hPReg1 => ?_⟩)
   have hm2Full : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
       L0VsolvStateMem stPtr { st0 with cert := certP1 } sbC ⋆ R) m2 := by
-    unfold L0VsolvStateMem; rw [l0StateMem_split_cert]; exact sep_cast hm2 (by ac_rfl)
+    unfold L0VsolvStateMem; rw [l0StateMem_split_cert]; exact fperm% hm2
   refine wp_join_group (ts := [.bool]) (P := fun (pOk, ()) mP =>
     ∃ (cert1 : BwenCertOutStruct) (w2n1 : List (BitVec 64)), w2n1.length = 2 * P.n ∧
       (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
@@ -810,15 +807,7 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
         (∀ j : Fin P.p, f64IsFinite (betaBest1.getD j.val 0#64) = true) ∧
         (let β1 : RVec P.p := fun j => f64ValRat (betaBest1.getD j.val 0#64)
          P.BoxFeas β1 ∧ unifiedL0Obj P lam0 β1 ≤ f64ValRat bestPHi1) ∧
-        (∀ (loVal hiVal : RVec P.p)
-          (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
-          (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
-          (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-          L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
-          (∀ j : Fin P.p, f64IsFinite (betaCand1.getD j.val 0#64) = true) →
-          let βc : RVec P.p := fun j => f64ValRat (betaCand1.getD j.val 0#64)
-          P.BoxFeas βc →
-          f64ValRat bestPHi1 ≤ unifiedL0Obj P lam0 βc + l0LeafPrimalFpErr Rg M_lam0)) ?_ ?_
+        LcBestLeCand P lam0 betaCand1 bestPHi1) ?_ ?_
     · -- Body AFTER `J_inc`: `d_ok = leaf_dual_lower || node_dual_lower; if (d_ok) ...`
       rintro J_inc ⟨⟩ mJ ⟨bestPHi1, betaBest1, hbb1Len, hmJ, hbestF1, hbestLe0,
         hbbFin1, ⟨hbbBox1, hbbObj1⟩, hbestLeCand⟩
@@ -1120,7 +1109,7 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
       have hm2'Full : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
           L0VsolvStateMem stPtr { st0 with cert := certP2 }
             { sbC with w2nWs := w2n2 } ⋆ R) m2' := by
-        unfold L0VsolvStateMem; rw [l0StateMem_split_cert]; exact sep_cast hm2' (by ac_rfl)
+        unfold L0VsolvStateMem; rw [l0StateMem_split_cert]; exact fperm% hm2'
       fsteps_straight; exact hJ_p (okP2, ()) m2' ⟨certP2, w2n2, hw2n2, hm2'Full, hPS2,
         fun loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hFin hBox => False.elim (Bool.noConfusion
             (hPReg1 loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hFin hBox).1)⟩
