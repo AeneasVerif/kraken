@@ -103,22 +103,45 @@ u64 c0_ro_lut(const u8 *buf, u64 len) {
 
 private theorem u8_and15_u32_eq (b : UInt8) :
     (b.toBitVec.setWidth 32 &&& 15#32).setWidth 64 = BitVec.ofNat 64 (b.toNat % 16) := by
-  revert b; decide
+  apply BitVec.eq_of_toNat_eq
+  have hb : b.toNat < 256 := b.toFin.isLt
+  have h15 : (15#32).toNat = 2 ^ 4 - 1 := rfl
+  simp only [BitVec.toNat_setWidth, BitVec.toNat_and, h15, BitVec.toNat_ofNat,
+    UInt8.toNat_toBitVec, Nat.mod_eq_of_lt (show b.toNat < 2 ^ 32 by omega),
+    Nat.and_two_pow_sub_one_eq_mod]
 
 private theorem u8_and15_u64_eq (b : UInt8) :
     (b.toBitVec.setWidth 64 &&& 15#64) = BitVec.ofNat 64 (b.toNat % 16) := by
-  revert b; decide
+  apply BitVec.eq_of_toNat_eq
+  have hb : b.toNat < 256 := b.toFin.isLt
+  have h15 : (15#64).toNat = 2 ^ 4 - 1 := rfl
+  simp only [BitVec.toNat_setWidth, BitVec.toNat_and, h15, BitVec.toNat_ofNat,
+    UInt8.toNat_toBitVec, Nat.mod_eq_of_lt (show b.toNat < 2 ^ 64 by omega),
+    Nat.and_two_pow_sub_one_eq_mod]
+  omega
 
 private theorem u8_and1_lt2 (b : UInt8) :
     (b.toBitVec.setWidth 32 &&& 1#32).toNat < 2 := by
-  revert b; decide
+  have hb : b.toNat < 256 := b.toFin.isLt
+  have h1 : (1#32).toNat = 2 ^ 1 - 1 := rfl
+  simp only [BitVec.toNat_and, BitVec.toNat_setWidth, h1, UInt8.toNat_toBitVec,
+    Nat.mod_eq_of_lt (show b.toNat < 2 ^ 32 by omega), Nat.and_two_pow_sub_one_eq_mod]
+  omega
 
 private theorem u8_and1_eq0_iff (b : UInt8) :
     ((b.toBitVec.setWidth 32 &&& 1#32).toNat = 0) ↔ (b.toNat % 2 = 0) := by
-  revert b; decide
+  have hb : b.toNat < 256 := b.toFin.isLt
+  have h1 : (1#32).toNat = 2 ^ 1 - 1 := rfl
+  simp only [BitVec.toNat_and, BitVec.toNat_setWidth, h1, UInt8.toNat_toBitVec,
+    Nat.mod_eq_of_lt (show b.toNat < 2 ^ 32 by omega), Nat.and_two_pow_sub_one_eq_mod]
 
 private theorem toBytes1_u8 (b : UInt8) : Int.toBytes 1 b.toBitVec.toInt = [b] := by
-  revert b; decide
+  have hb : b.toBitVec.toNat < 256 := b.toBitVec.isLt
+  simp only [Int.toBytes, List.cons.injEq, and_true]
+  apply UInt8.toNat_inj.mp
+  simp only [Int.take, Nat.toUInt8, BitVec.toInt_eq_toNat_cond,
+    UInt8.toNat, UInt8.ofNat, BitVec.toNat_ofNat]
+  split <;> omega
 
 private theorem bytes_cons_toBytes1 {p : BitVec 64} {b : UInt8} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}

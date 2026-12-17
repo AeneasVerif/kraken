@@ -8,6 +8,7 @@ import LeanQbe.T.Examples.Flint.Src.CaCert
 import LeanQbe.T.Examples.Flint.Src.Mag
 import LeanQbe.T.Examples.Flint.Proofs.MagMath
 import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
+import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 

@@ -242,20 +242,22 @@ private theorem roSweep_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
 
 /-! ## `roSweep` `supportsSource` preservation -/
 
-private def HoistLoad.supports (target : LegalTarget) (h : HoistLoad) : Bool :=
+@[expose] public def HoistLoad.supports (target : LegalTarget) (h : HoistLoad) : Bool :=
   target.supportsTy h.ty && h.ty.bytes ≤ 2 ^ 64
 
 mutual
-private def RoPlan.supports (target : LegalTarget) : RoPlan → Bool
+@[expose] public def RoPlan.supports (target : LegalTarget) : RoPlan → Bool
   | .leaf => true
   | .node1 k | .fwdLoad _ k => k.supports target
   | .node2 t e => t.supports target && e.supports target
   | .groupNode hs bs k =>
     hs.all (HoistLoad.supports target) && bs.supports target && k.supports target
+termination_by structural p => p
 
-private def RoBlocks.supports (target : LegalTarget) : RoBlocks → Bool
+@[expose] public def RoBlocks.supports (target : LegalTarget) : RoBlocks → Bool
   | .nil => true
   | .cons h t => h.supports target && t.supports target
+termination_by structural bs => bs
 end
 
 private theorem RoBlocks.supports_get {target : LegalTarget} :
