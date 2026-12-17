@@ -11,7 +11,7 @@ meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
 meta import LeanQbe.T.LeanLCNF.LcnfC0Full
 meta import LeanQbe.T.LeanLCNF.LcnfC0TreeDemo
-meta import LeanQbe.T.MainHints
+meta import LeanQbe.T.Arm64.LcnfDemoOracle
 
 /-!
 # AAPCS64 AArch64 `compile_linked_budget_scc!` Certificate for `TreeDemo.{treeSum, treeSize}`
@@ -49,7 +49,7 @@ compile_linked_budget_scc! treeDemoArm64ProgCert armTarget armLayout armLegalTar
   treeDemoBudgetMod 1 (maxBound := treeDemoExportBound)
   (exportBounds := treeDemoExportBounds)
   (ext := rtC0CoreArm64AllExt) (extSigs := rtC0CoreMod.fns.map Fn.sig)
-  (exits := rtExitSyms) (nX := 64) (flat := true)
+  (exits := rtExitSyms) (nX := 64) (flat := true) (hints := LcnfDemoOracle.treeDemoHintsOf)
 
 /-- Full `82`-function AAPCS64 AArch64 `LinkedCertScc` combining `rtC0CoreArm64Cert` (`80` fns)
 and `treeDemoArm64ProgCert` (`2` `.recBudgetSCC` fns, `bound = 1144`, `maxBound = 2048`). -/

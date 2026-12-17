@@ -217,11 +217,7 @@ H1_SCOPE_RE = re.compile(
     r"|LeanQbe/T/MainCert[^/]*\.lean"
     r"|LeanQbe/Claims/.*\.lean)$"
 )
-H1_CLAIMS_GF: frozenset[str] = frozenset(
-    f"LeanQbe/Claims/{arch}/{mod}.lean"
-    for arch in ("Arm64", "X64")
-    for mod in ("AsmV2", "LcnfRuntime")
-)
+H1_CLAIMS_GF: frozenset[str] = frozenset({"LeanQbe/Claims/X64/LcnfRuntime.lean"})
 
 J1_TIER0_ROOTS: tuple[str, ...] = (
     "LeanQbe", "LeanQbeTest", "LeanQbeBootstrap0Test", "Kraken", "scripts", "test", "tools",

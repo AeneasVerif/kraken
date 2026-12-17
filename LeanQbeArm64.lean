@@ -239,6 +239,7 @@ public import LeanQbe.T.Arm64.LcnfC0LoopDemoCertArm64
 public import LeanQbe.T.Arm64.LcnfC0MutRecDemoCertArm64
 public import LeanQbe.T.Arm64.LcnfC0RecDemoCertArm64
 public import LeanQbe.T.Arm64.LcnfC0TreeDemoCertArm64
+public import LeanQbe.T.Arm64.LcnfDemoOracle
 public import LeanQbe.T.Arm64.LinkRec
 public import LeanQbe.T.Arm64.Litmus
 public import LeanQbe.T.Arm64.LratBytes
