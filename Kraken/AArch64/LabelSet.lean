@@ -6,7 +6,7 @@ public import Kraken.AArch64.Syntax
 
 def ConstExpr.usedLabels : ConstExpr → List Label
   | .label l => [l]
-  | .int64 _ | .before_current_instruction | .after_current_instruction => []
+  | .int64 _ | .after_current_instruction => []
   | .add a b | .sub a b => a.usedLabels ++ b.usedLabels
   | .pg_hi21 e | .lo12 e => e.usedLabels
 
@@ -64,6 +64,8 @@ def Instr.usedLabels (i : Instr) : List Label := i.operation.usedLabels
 def Directive.usedLabels : Directive → List Label
   | .instr i => i.usedLabels
   | .word _ e => e.usedLabels
-  | .label _ | .byteArray _ => []
+  | .label _ | .byteArray _ | .align _ _ | .nop _ | .nops _ => []
 
 def Program.usedLabels (p : Program) : List Label := p.flatMap Directive.usedLabels
+
+abbrev Program.LabelClosed (p : Program) : Prop := p.usedLabels ⊆ Kraken.Program.labels p
