@@ -14,6 +14,7 @@ import LeanQbe.T.FastInterp.EntryRo
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.C0TestKit
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
@@ -25,6 +26,7 @@ meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.EntryRo
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # Audit R88 C++0 `MonoTemplates` / `ConstEval` Soundness Regression Suite
@@ -61,24 +63,10 @@ namespace LeanQbeTest.T.SoundnessR88MonoTemplatesTest
 open _root_.Std
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
+open LeanQbeTest.T.Common.C0TestKit (strHas errHas topoSortFns zeroMemRegion assertEqIO
+  runCmdChecked assertNoArchImports)
 
-private def strHas (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def errHas {α : Type} (res : Except String α) (needle : String) : Bool :=
-  match res with
-  | .error msg => strHas msg needle
-  | .ok _ => false
-
--- Architecture-isolation guard: generic frontend soundness test imports 0 X64/Arm64 modules!
-#eval show Lean.CoreM Unit from do
-  let mods := (← Lean.getEnv).allImportedModuleNames
-  let arch := mods.filter fun m =>
-    let s := m.toString
-    s.startsWith "Kraken.X64" || s.startsWith "Kraken.AArch64" ||
-      s.startsWith "LeanQbe.T.Amd64" || s.startsWith "LeanQbe.T.Arm64"
-  if !arch.isEmpty then
-    throwError "SoundnessR88MonoTemplatesTest leaked arch imports: {arch.toList}"
+#eval assertNoArchImports "SoundnessR88MonoTemplatesTest"
 
 /-! ## 1. Direct Unit `#guard`s & `<= std3` Theorems -/
 
@@ -782,15 +770,6 @@ extern \"C\" u64 test_p0_6_and_p2_7_ivec(void) {
 
 /-! ## 3. 3-Way Runtime Verification (`FlatInterp`, `FastInterp` Unfused/Fused, `PrintC` ASan) -/
 
-private def topoSortFns : Nat → List Fn → List Fn → List Fn
-  | 0, done, rem => done ++ rem
-  | _, done, [] => done
-  | k + 1, done, rem =>
-    let sigs := done.map Fn.sig
-    let (ready, wait) := rem.partition fun f => f.checkCallsOk sigs ["c0_abort"]
-    if ready.isEmpty then done ++ rem
-    else topoSortFns k (done ++ ready) wait
-
 private def r88Mod : LeanQbe.T.Module :=
   { fns := topoSortFns r88_monotmpl_mod_fns.length [] r88_monotmpl_mod_fns
     externs := []
@@ -814,9 +793,6 @@ theorem r88_monotmpl_wf_std3 :
 
 #assert_std3 r88_monotmpl_wf_std3
 
-private def zeroMemRegion (base : BitVec 64) (len : Nat) : Mem 64 :=
-  (List.replicate len (0 : UInt8)).At base
-
 private def runFlatU64 (m : LeanQbe.T.Module) (fn : Sym) (hasScratch : Bool := false)
     (fuel : Nat := 400000) : IO (BitVec 64) :=
   let m0 := zeroMemRegion 4096#64 64
@@ -833,10 +809,6 @@ private def runFlatU64 (m : LeanQbe.T.Module) (fn : Sym) (hasScratch : Bool := f
     | .ub => throw (IO.userError s!"FlatInterpRo {fn}: ub")
     | .outOfFuel => throw (IO.userError s!"FlatInterpRo {fn}: outOfFuel")
     | .exit f _ _ => throw (IO.userError s!"FlatInterpRo {fn}: exit {f}")
-
-private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
-  if got != exp then
-    throw (IO.userError s!"{msg}: got {repr got}, expected {repr exp}")
 
 private def expectedResults : List (Sym × Bool × UInt64) := [
   ("test_p0_1_scoped_class_lookup", false, 169),
@@ -881,12 +853,6 @@ private def runFastSuiteOn (m : LeanQbe.T.Module) (expList : List (Sym × Bool �
 #eval runFastSuiteOn r88IvecMod expectedIvecResults true
 
 -- 3.3 `PrintC` C99 + `gcc -std=c99 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined`
-private def runCmdChecked (exe : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd := exe, args := args }
-  if out.exitCode != 0 then
-    throw (IO.userError s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
-  pure out.stdout
-
 private def c99AsanDriver : String :=
   "#include <stdio.h>\n" ++
   "#include <stdint.h>\n" ++

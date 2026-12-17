@@ -19,6 +19,7 @@ import LeanQbe.T.FastInterp.EntryRo
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.C0TestKit
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
@@ -35,6 +36,7 @@ meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.EntryRo
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # Audit R95 C++0 Soundness Regression & Adversarial Suite (`SoundnessR95Cpp0Test`)
@@ -56,55 +58,10 @@ open LeanQbe.T
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 open LeanQbe.T.Rep
 open LeanQbe.T.Std.Alloc.Src.Slab
+open LeanQbeTest.T.Common.C0TestKit (strHas topoSortFns zeroMemRegion runFlatRoOn assertEqIO
+  fnLastParamIs fnLastParamIsI64 fnLastParamIsI32 runCmdChecked assertNoArchImports)
 
-private def strHas (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
--- Architecture-isolation guard: generic frontend soundness test imports 0 X64/Arm64 modules!
-#eval show Lean.CoreM Unit from do
-  let mods := (← Lean.getEnv).allImportedModuleNames
-  let arch := mods.filter fun m =>
-    let s := m.toString
-    s.startsWith "Kraken.X64" || s.startsWith "Kraken.AArch64" ||
-      s.startsWith "LeanQbe.T.Amd64" || s.startsWith "LeanQbe.T.Arm64"
-  if !arch.isEmpty then
-    throwError "SoundnessR95Cpp0Test leaked arch imports: {arch.toList}"
-
-private def topoSortFns : Nat → List Fn → List Fn → List Fn
-  | 0, done, rem => done ++ rem
-  | _, done, [] => done
-  | k + 1, done, rem =>
-    let sigs := done.map Fn.sig
-    let (ready, wait) := rem.partition fun f => f.checkCallsOk sigs ["c0_abort"]
-    if ready.isEmpty then done ++ rem
-    else topoSortFns k (done ++ ready) wait
-
-private def zeroMemRegion (base : BitVec 64) (len : Nat) : Mem 64 :=
-  (List.replicate len (0 : UInt8)).At base
-
-private def runFlatOn (m : LeanQbe.T.Module) (fn : Sym) (argTys retTys : List Ty)
-    (args : Tup Val argTys) (m0 : Mem 64) (fuel : Nat := 1200000) :
-    IO (Tup Val retTys × Mem 64) :=
-  match interpModuleRoFullAuto m fuel fn argTys retTys args m0 (base := 0x1000_0000#64) with
-  | .ok res m' => pure (res, m')
-  | .ub => throw (IO.userError s!"FlatInterpRo {fn}: ub")
-  | .outOfFuel => throw (IO.userError s!"FlatInterpRo {fn}: outOfFuel")
-  | .exit f _ _ => throw (IO.userError s!"FlatInterpRo {fn}: exit {f}")
-
-private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
-  if got != exp then
-    throw (IO.userError s!"{msg}: got {repr got}, expected {repr exp}")
-
-private def fnLastParamIs (fns : List Fn) (nm : String) (ty : Ty) : Bool :=
-  match fns.find? (·.name == nm) with
-  | some f => f.as.getLast? == some ty
-  | none => false
-
-private def fnLastParamIsI64 (fns : List Fn) (nm : String) : Bool :=
-  fnLastParamIs fns nm i64
-
-private def fnLastParamIsI32 (fns : List Fn) (nm : String) : Bool :=
-  fnLastParamIs fns nm i32
+#eval assertNoArchImports "SoundnessR95Cpp0Test"
 
 /-! ## 1. Stackalloc-Free Alias Module (`FlatInterp`, `FastInterp.RB64`, `PrintC`, `PrintCpp`) -/
 
@@ -165,7 +122,7 @@ private def r95AliasMod : LeanQbe.T.Module :=
 -- 1.1 `FlatInterp` verification of `r95AliasMod`
 #eval show IO Unit from do
   let m0 := zeroMemRegion 0#64 256
-  let ((r24, ()), _) ← runFlatOn r95AliasMod "test_r95_p2_4_ptr_wraps"
+  let ((r24, ()), _) ← runFlatRoOn r95AliasMod "test_r95_p2_4_ptr_wraps"
     [i64] [i32] (80#64, ()) m0
   assertEqIO r24 813#32 "FlatInterp P2-4 ptr_wraps"
 
@@ -245,20 +202,20 @@ private def r95StackFullMod : LeanQbe.T.Module :=
 #eval show IO Unit from do
   let poolCap : Nat := 65536
   let m0 := zeroMemRegion 0#64 (poolCap + 1024)
-  let ((h, ()), mh0) ← runFlatOn r95StackFullMod "c0_heap_init" [i64, i64] [i64]
+  let ((h, ()), mh0) ← runFlatRoOn r95StackFullMod "c0_heap_init" [i64, i64] [i64]
     (0#64, BitVec.ofNat 64 poolCap, ()) m0
   assertEqIO (h != 0#64) true "r95Stack c0_heap_init"
   let free0 := loadVal mh0 i32 (h + 76#64)
 
-  let ((r24s, ()), m2) ← runFlatOn r95StackFullMod "test_r95_p2_4_local_mut_wrap"
+  let ((r24s, ()), m2) ← runFlatRoOn r95StackFullMod "test_r95_p2_4_local_mut_wrap"
     [] [i32] () mh0
   assertEqIO r24s 799#32 "FlatInterp P2-4 local_mut_wrap"
 
-  let ((r8, ()), m3) ← runFlatOn r95StackFullMod "test_r95_p0_8_ptr_move_revive"
+  let ((r8, ()), m3) ← runFlatRoOn r95StackFullMod "test_r95_p0_8_ptr_move_revive"
     [i64] [i32] (h, ()) m2
   assertEqIO r8 42#32 "FlatInterp P0-8 ptr_move_revive"
 
-  let ((r7, ()), m4) ← runFlatOn r95StackFullMod "test_r95_p0_7_ref_assign_sep_stmt"
+  let ((r7, ()), m4) ← runFlatRoOn r95StackFullMod "test_r95_p0_7_ref_assign_sep_stmt"
     [i64] [i32] (h, ()) m3
   assertEqIO r7 42#32 "FlatInterp P0-7 ref_assign_sep_stmt"
 
@@ -267,12 +224,6 @@ private def r95StackFullMod : LeanQbe.T.Module :=
   assertEqIO (loadVal m4 i32 (h + 76#64)) free0 "r95Stack free_pages restored"
 
 -- 2.2 `PrintC` C99 + `gcc -std=c99 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined`
-private def runCmdChecked (exe : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd := exe, args := args }
-  if out.exitCode != 0 then
-    throw (IO.userError s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
-  pure out.stdout
-
 private def r95AsanDriver : String :=
   "#include <stdio.h>\n" ++
   "#include <stdlib.h>\n" ++

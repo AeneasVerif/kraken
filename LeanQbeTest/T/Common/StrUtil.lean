@@ -28,6 +28,16 @@ namespace LeanQbeTest.T.Common.StrUtil
   | .ok _ => false
   | .error e => strContains (toString e) needle
 
+/-- True iff `res` is an `.error`. -/
+@[expose] def isErr {ε α : Type} : Except ε α → Bool
+  | .ok _ => false
+  | .error _ => true
+
+/-- Throw `IO.userError` unless `got == exp`. -/
+def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
+  if got != exp then
+    throw (IO.userError s!"{msg}: got {repr got}, expected {repr exp}")
+
 /-- Count newline-separated lines of `s` that contain `sub`. -/
 @[expose] def countLinesContaining (s sub : String) : Nat :=
   (s.splitOn "\n").foldl (fun acc ln => if strContains ln sub then acc + 1 else acc) 0

@@ -21,6 +21,7 @@ import LeanQbe.T.FastInterp.EntryRo
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.ProcessUtil
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Frontend.C0.Parser
 meta import LeanQbe.T.Frontend.C0.Lower
@@ -36,6 +37,7 @@ meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.Common.ProcessUtil
 
 /-!
 # Wave-2 P0 C0 & C++0 Soundness Regression Suite (`SoundnessW2CppC0Test`)
@@ -74,14 +76,7 @@ open _root_.Std
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.C0Grind
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 open scoped LeanQbe.T.FC
-
-private def strHas (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def errHas {α : Type} (res : Except String α) (needle : String) : Bool :=
-  match res with
-  | .error msg => strHas msg needle
-  | .ok _ => false
+open LeanQbeTest.T.Common.ProcessUtil (strHas errHas assertEqIO assertNoArchImports)
 
 private def errHasAny {α : Type} (res : Except String α) (needles : List String) : Bool :=
   match res with
@@ -92,15 +87,7 @@ private def compileC0Source (src : String) : Except String LModule := do
   let tu ← parseC0 src
   lowerTranslationUnit tu
 
--- Architecture-isolation guard: generic frontend soundness test imports 0 X64/Arm64 modules!
-#eval show Lean.CoreM Unit from do
-  let mods := (← Lean.getEnv).allImportedModuleNames
-  let arch := mods.filter fun m =>
-    let s := m.toString
-    s.startsWith "Kraken.X64" || s.startsWith "Kraken.AArch64" ||
-      s.startsWith "LeanQbe.T.Amd64" || s.startsWith "LeanQbe.T.Arm64"
-  if !arch.isEmpty then
-    throwError "SoundnessW2CppC0Test leaked arch imports: {arch.toList}"
+#eval assertNoArchImports "SoundnessW2CppC0Test"
 
 /-! ## 1. C0 Regression Module + Canary-Checked Bump Allocator (`c0_w2_mod`) -/
 
@@ -772,10 +759,6 @@ private def runFast1 (fused : Bool) (fn : Sym) (args : List UInt64) (m0 : Mem 64
   | .done _ _ => throw (IO.userError s!"FastInterp {fn}: unexpected return arity")
   | .outOfFuel => throw (IO.userError s!"FastInterp {fn}: outOfFuel")
   | .trap => throw (IO.userError s!"FastInterp {fn}: trap")
-
-private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
-  if got != exp then
-    throw (IO.userError s!"{msg}: got {repr got}, expected {repr exp}")
 
 private def assertZeroHeapLeaks (m : Mem 64) (heapHdr : BitVec 64) (expectedAllocs : BitVec 64)
     (msg : String) : IO Unit := do

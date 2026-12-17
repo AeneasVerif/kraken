@@ -26,6 +26,7 @@ import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.C0TestKit
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Logic.Rep.FrameCalcTactics
 meta import LeanQbe.T.Logic.Rep.RecordElab
@@ -42,6 +43,7 @@ meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # Representation-Polymorphic `fixed_buffer<T, N>` Multi-ABI Pilot (`RepPolyFixedBufPilotTest`)
@@ -71,6 +73,7 @@ open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind LeanQbe.T.Rep
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 open scoped LeanQbe.T.FC
+open LeanQbeTest.T.Common.C0TestKit (topoSortFns runCmdChecked)
 
 /-! ## 1. Architecture-Isolation & Zero-Meta `Rep.{Tup,Core,Array,Slice}` Closure Guard -/
 
@@ -421,15 +424,6 @@ theorem synthesized_rep_metadata_defeq :
 
 /-! ## 3. 3-Way Execution Parity (`FlatInterp`, `FastInterp` Unfused/Fused, `PrintC` C99 ASan) -/
 
-private def topoSortFns : Nat → List Fn → List Fn → List Fn
-  | 0, done, rem => done ++ rem
-  | _, done, [] => done
-  | k + 1, done, rem =>
-    let sigs := done.map Fn.sig
-    let (ready, wait) := rem.partition fun f => f.checkCallsOk sigs ["c0_abort"]
-    if ready.isEmpty then done ++ rem
-    else topoSortFns k (done ++ ready) wait
-
 private def pilotFullMod : LeanQbe.T.Module :=
   { fns := topoSortFns fixedbuf_pilot_mod_fns.length [] fixedbuf_pilot_mod_fns
     externs := []
@@ -494,12 +488,6 @@ private def expectOk {α : Type} (res : Except String α) : IO α :=
   match res with
   | .ok a => pure a
   | .error e => throw (IO.userError e)
-
-private def runCmdChecked (exe : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd := exe, args := args }
-  if out.exitCode != 0 then
-    throw (IO.userError s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
-  pure out.stdout
 
 private def c99PilotDriver (exp7 exp25 : Nat) : String :=
   "#include <stdint.h>\n" ++

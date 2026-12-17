@@ -22,6 +22,7 @@ import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.C0TestKit
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Frontend.C0.ProjectElab
@@ -36,6 +37,7 @@ meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # C++0 User-Defined Templates Core Suite (`Cpp0TemplatesCoreTest`)
@@ -72,24 +74,10 @@ open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 open LeanQbe.T.Std.Alloc.Src.Slab
 open scoped LeanQbe.T.FC
+open LeanQbeTest.T.Common.C0TestKit (strHas errHas topoSortFns zeroMemRegion runFlatCall
+  runCmdChecked assertNoArchImports)
 
-private def strHas (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def errHas {α : Type} (res : Except String α) (needle : String) : Bool :=
-  match res with
-  | .error msg => strHas msg needle
-  | .ok _ => false
-
--- Architecture-isolation guard: generic frontend tests import 0 X64/Arm64 modules!
-#eval show Lean.CoreM Unit from do
-  let mods := (← Lean.getEnv).allImportedModuleNames
-  let arch := mods.filter fun m =>
-    let s := m.toString
-    s.startsWith "Kraken.X64" || s.startsWith "Kraken.AArch64" ||
-      s.startsWith "LeanQbe.T.Amd64" || s.startsWith "LeanQbe.T.Arm64"
-  if !arch.isEmpty then
-    throwError "Cpp0TemplatesCoreTest leaked arch imports: {arch.toList}"
+#eval assertNoArchImports "Cpp0TemplatesCoreTest"
 
 /-! ## 1. Elaborated Core User-Defined Templates Module (`tmpl_core_mod`) -/
 
@@ -657,15 +645,6 @@ end NegativeTemplateTests
 
 /-! ## 3. 3-Way Execution Parity: `FlatInterp`, `FastInterp` (Unfused/Fused) & `PrintC` C99 ASan -/
 
-private def topoSortFns : Nat → List Fn → List Fn → List Fn
-  | 0, done, rem => done ++ rem
-  | _, done, [] => done
-  | k + 1, done, rem =>
-    let sigs := done.map Fn.sig
-    let (ready, wait) := rem.partition fun f => f.checkCallsOk sigs ["c0_abort"]
-    if ready.isEmpty then done ++ rem
-    else topoSortFns k (done ++ ready) wait
-
 private def allTmplFns : List Fn := c0AllocMod.fns ++ tmpl_core_mod_fns
 
 private def tmplFullMod : LeanQbe.T.Module :=
@@ -705,18 +684,6 @@ private def expectedRunCoreTemplates (seed : Nat) : BitVec 64 :=
   BitVec.ofNat 64 (aliasSum + memAcc + bufAcc + deducedN + smallCap + up8Sum + optSum +
     stSum + stCount + stMax + stLocalSum + fnAcc + xSwapped + tri + cl + ad + cmpScore +
     scratchOk + boxSz + ivSum + halfN)
-
-private def zeroMemRegion (base : BitVec 64) (len : Nat) : Mem 64 :=
-  (List.replicate len (0 : UInt8)).At base
-
-private def runFlatCall (mMod : LeanQbe.T.Module) (fn : Sym) (argTys retTys : List Ty)
-    (args : Tup Val argTys) (m0 : Mem 64) (fuel : Nat := 600000) :
-    IO (Tup Val retTys × Mem 64) :=
-  match interpModule mMod fuel fn argTys retTys args m0 with
-  | .ok res m' => pure (res, m')
-  | .ub => throw (IO.userError s!"{fn}: ub")
-  | .outOfFuel => throw (IO.userError s!"{fn}: outOfFuel")
-  | .exit f _ _ => throw (IO.userError s!"{fn}: exit {f}")
 
 private def assertEq {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
   if got != exp then
@@ -791,12 +758,6 @@ private def expectOk {α : Type} (res : Except String α) : IO α :=
   match res with
   | .ok a => pure a
   | .error e => throw (IO.userError e)
-
-private def runCmdChecked (exe : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd := exe, args := args }
-  if out.exitCode != 0 then
-    throw (IO.userError s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
-  pure out.stdout
 
 private def c99AsanDriver (exp10 exp42 : Nat) : String :=
   "#include <stdio.h>\n" ++

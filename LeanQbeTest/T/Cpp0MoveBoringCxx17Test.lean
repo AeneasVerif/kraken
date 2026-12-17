@@ -22,6 +22,7 @@ import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.C0TestKit
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Logic.FrameCalc.WnfSyntax
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
@@ -37,6 +38,7 @@ meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # C++0 Move Semantics, BoringSSL Containers & C++17 Ergonomics (`Cpp0MoveBoringCxx17Test`)
@@ -69,24 +71,10 @@ open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 open LeanQbe.T.Std.Alloc.Src.Slab
 open scoped LeanQbe.T.FC
+open LeanQbeTest.T.Common.C0TestKit (strHas errHas topoSortFns zeroMemRegion runFlatCall
+  runCmdChecked assertNoArchImports)
 
-private def strHas (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def errHas {α : Type} (res : Except String α) (needle : String) : Bool :=
-  match res with
-  | .error msg => strHas msg needle
-  | .ok _ => false
-
--- Architecture-isolation guard: generic frontend & container tests import 0 X64/Arm64 modules!
-#eval show Lean.CoreM Unit from do
-  let mods := (← Lean.getEnv).allImportedModuleNames
-  let arch := mods.filter fun m =>
-    let s := m.toString
-    s.startsWith "Kraken.X64" || s.startsWith "Kraken.AArch64" ||
-      s.startsWith "LeanQbe.T.Amd64" || s.startsWith "LeanQbe.T.Arm64"
-  if !arch.isEmpty then
-    throwError "Cpp0MoveBoringCxx17Test leaked arch imports: {arch.toList}"
+#eval assertNoArchImports "Cpp0MoveBoringCxx17Test"
 
 /-! ## 1. Elaborated Move Semantics + BoringSSL TLS 1.3 Mini-Pipeline (`tls13_mod`) -/
 
@@ -593,15 +581,6 @@ end NegativeCompileTimeTests
 
 /-! ## 4. Closed Module Linking `C0Alloc` + `tls13_mod`, `FlatInterp`, `FastInterp` & C99 ASan -/
 
-private def topoSortFns : Nat → List Fn → List Fn → List Fn
-  | 0, done, rem => done ++ rem
-  | _, done, [] => done
-  | k + 1, done, rem =>
-    let sigs := done.map Fn.sig
-    let (ready, wait) := rem.partition fun f => f.checkCallsOk sigs ["c0_abort"]
-    if ready.isEmpty then done ++ rem
-    else topoSortFns k (done ++ ready) wait
-
 private def allTls13Fns : List Fn := c0AllocMod.fns ++ tls13_mod_fns
 
 private def tls13FullMod : LeanQbe.T.Module :=
@@ -634,20 +613,8 @@ private def expectedMoveSemanticsOut (_s1 s2 : BitVec 64) (takeEarly : Bool) : B
   let bonus : BitVec 64 := 311#64
   if takeEarly then bonus + (s2 + 7#64) else bonus + s2
 
-private def zeroMemRegion (base : BitVec 64) (len : Nat) : Mem 64 :=
-  (List.replicate len (0 : UInt8)).At base
-
 private def writeBytesAt (m : Mem 64) (addr : BitVec 64) (bs : List UInt8) : Mem 64 :=
   bs.zipIdx.foldl (fun acc (b, i) => acc.insert (addr + BitVec.ofNat 64 i) b) m
-
-private def runFlatCall (mMod : LeanQbe.T.Module) (fn : Sym) (argTys retTys : List Ty)
-    (args : Tup Val argTys) (m0 : Mem 64) (fuel : Nat := 600000) :
-    IO (Tup Val retTys × Mem 64) :=
-  match interpModule mMod fuel fn argTys retTys args m0 with
-  | .ok res m' => pure (res, m')
-  | .ub => throw (IO.userError s!"{fn}: ub")
-  | .outOfFuel => throw (IO.userError s!"{fn}: outOfFuel")
-  | .exit f _ _ => throw (IO.userError s!"{fn}: exit {f}")
 
 private def assertEq {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
   if got != exp then
@@ -755,12 +722,6 @@ private def expectOk {α : Type} (res : Except String α) : IO α :=
   match res with
   | .ok a => pure a
   | .error e => throw (IO.userError e)
-
-private def runCmdChecked (exe : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd := exe, args := args }
-  if out.exitCode != 0 then
-    throw (IO.userError s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
-  pure out.stdout
 
 private def c99AsanDriver (expOk expAbort expMvNorm expMvEarly : Nat) : String :=
   "#include <stdio.h>\n" ++

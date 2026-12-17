@@ -23,6 +23,7 @@ import LeanQbe.T.FastInterp.EntryRo
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.C0TestKit
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0.Lexer
@@ -40,6 +41,7 @@ meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.EntryRo
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # Audit R85/R86/R87 C++0 Soundness Regression Suite (`SoundnessR87Cpp0Test`)
@@ -68,28 +70,10 @@ open LeanQbe.T
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 open LeanQbe.T.Rep
 open LeanQbe.T.Std.Alloc.Src.Slab
+open LeanQbeTest.T.Common.C0TestKit (strHas errHas isErr topoSortFns zeroMemRegion assertEqIO
+  runFlatRoOn runCmdChecked assertNoArchImports)
 
-private def strHas (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def errHas {α : Type} (res : Except String α) (needle : String) : Bool :=
-  match res with
-  | .error msg => strHas msg needle
-  | .ok _ => false
-
-private def isErr {α : Type} : Except String α → Bool
-  | .error _ => true
-  | .ok _ => false
-
--- Architecture-isolation guard: generic frontend soundness test imports 0 X64/Arm64 modules!
-#eval show Lean.CoreM Unit from do
-  let mods := (← Lean.getEnv).allImportedModuleNames
-  let arch := mods.filter fun m =>
-    let s := m.toString
-    s.startsWith "Kraken.X64" || s.startsWith "Kraken.AArch64" ||
-      s.startsWith "LeanQbe.T.Amd64" || s.startsWith "LeanQbe.T.Arm64"
-  if !arch.isEmpty then
-    throwError "SoundnessR87Cpp0Test leaked arch imports: {arch.toList}"
+#eval assertNoArchImports "SoundnessR87Cpp0Test"
 
 /-! ## 1. Non-StackAlloc FastInterp.RB64 + FlatInterp + ASan/UBSan Parity Module -/
 
@@ -371,15 +355,6 @@ extern \"C\" u64 test_r87_p0_19_mono_lambda_arg(void * heap, u32 x) {
 }
 "
 
-private def topoSortFns : Nat → List Fn → List Fn → List Fn
-  | 0, done, rem => done ++ rem
-  | _, done, [] => done
-  | k + 1, done, rem =>
-    let sigs := done.map Fn.sig
-    let (ready, wait) := rem.partition fun f => f.checkCallsOk sigs ["c0_abort"]
-    if ready.isEmpty then done ++ rem
-    else topoSortFns k (done ++ ready) wait
-
 private def r87FastFullMod : LeanQbe.T.Module :=
   let fns := c0AllocMod.fns ++ r87_fast_mod_fns
   { fns := topoSortFns fns.length [] fns
@@ -390,64 +365,47 @@ private def r87FastFullMod : LeanQbe.T.Module :=
 #guard (PrintC.ppTModule r87FastFullMod).isOk
 #guard (PrintC.ppTHeader r87FastFullMod).isOk
 
-private def zeroMemRegion (base : BitVec 64) (len : Nat) : Mem 64 :=
-  (List.replicate len (0 : UInt8)).At base
-
-private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : String) : IO Unit := do
-  if got != exp then
-    throw (IO.userError s!"{msg}: got {repr got}, expected {repr exp}")
-
-private def runFlatOn (M : LeanQbe.T.Module) (fn : Sym) (argTys retTys : List Ty)
-    (args : Tup Val argTys) (m0 : Mem 64) (fuel : Nat := 1200000) :
-    IO (Tup Val retTys × Mem 64) :=
-  match LeanQbe.T.interpModuleRoFullAuto M fuel fn argTys retTys args m0
-      (base := 0x1000_0000#64) with
-  | .ok res m' => pure (res, m')
-  | .ub => throw (IO.userError s!"FlatInterpRo {fn}: ub")
-  | .outOfFuel => throw (IO.userError s!"FlatInterpRo {fn}: outOfFuel")
-  | .exit f _ _ => throw (IO.userError s!"FlatInterpRo {fn}: exit {f}")
-
 -- 1.1 FlatInterp verification of `r87FastFullMod` + C0Heap 0-leak check
 #eval show IO Unit from do
   let poolCap : Nat := 65536
   let pool2Base : BitVec 64 := BitVec.ofNat 64 poolCap
   let scratch : BitVec 64 := BitVec.ofNat 64 (poolCap * 2)
   let m0 := zeroMemRegion 0#64 (poolCap * 2 + 512)
-  let ((h1, ()), m1) ← runFlatOn r87FastFullMod "c0_heap_init" [i64, i64] [i64]
+  let ((h1, ()), m1) ← runFlatRoOn r87FastFullMod "c0_heap_init" [i64, i64] [i64]
     (0#64, BitVec.ofNat 64 poolCap, ()) m0
-  let ((h2, ()), m2) ← runFlatOn r87FastFullMod "c0_heap_init" [i64, i64] [i64]
+  let ((h2, ()), m2) ← runFlatRoOn r87FastFullMod "c0_heap_init" [i64, i64] [i64]
     (pool2Base, BitVec.ofNat 64 poolCap, ()) m1
   assertEqIO (h1 != 0#64 && h2 != 0#64) true "c0_heap_init h1 & h2 ok"
 
-  let ((r13, ()), m3) ← runFlatOn r87FastFullMod "test_r85_p0_13_virt_and_makeunique"
+  let ((r13, ()), m3) ← runFlatRoOn r87FastFullMod "test_r85_p0_13_virt_and_makeunique"
     [i64, i64] [i32] (h1, scratch, ()) m2
   assertEqIO r13 253#32 "R85 P0-13 FlatInterp"
   assertEqIO (loadVal m3 i64 (h1 + 56#64)) (some 0#64) "R85 P0-13 h1 live_allocs == 0"
 
-  let ((r20, ()), m4) ← runFlatOn r87FastFullMod "test_r86_p0_20_array_copyfrom_alias"
+  let ((r20, ()), m4) ← runFlatRoOn r87FastFullMod "test_r86_p0_20_array_copyfrom_alias"
     [i64, i64] [i32] (h1, h2, ()) m3
   assertEqIO r20 36#32 "R86 P0-20 FlatInterp"
   assertEqIO (loadVal m4 i64 (h1 + 56#64)) (some 0#64) "R86 P0-20 h1 live_allocs == 0"
   assertEqIO (loadVal m4 i64 (h2 + 56#64)) (some 0#64) "R86 P0-20 h2 live_allocs == 0"
 
-  let ((r16, ()), m5) ← runFlatOn r87FastFullMod "test_r86_p1_16_uptr_reset"
+  let ((r16, ()), m5) ← runFlatRoOn r87FastFullMod "test_r86_p1_16_uptr_reset"
     [i64, i64] [i32] (h1, scratch + 16#64, ()) m4
   assertEqIO r16 89#32 "R86 P1-16 FlatInterp"
   assertEqIO (loadVal m5 i64 (h1 + 56#64)) (some 0#64) "R86 P1-16 h1 live_allocs == 0"
 
-  let ((r18, ()), m6) ← runFlatOn r87FastFullMod "test_r86_p1_18_single_eval"
+  let ((r18, ()), m6) ← runFlatRoOn r87FastFullMod "test_r86_p1_18_single_eval"
     [i64, i64, i64] [i32] (h1, scratch + 64#64, scratch + 128#64, ()) m5
   assertEqIO r18 145#32 "R86 P1-18 FlatInterp"
   assertEqIO (loadVal m6 i64 (h1 + 56#64)) (some 0#64) "R86 P1-18 h1 live_allocs == 0"
 
-  let ((r09, ()), m7) ← runFlatOn r87FastFullMod "test_r87_p0_9_sizeof_ok" [] [i64] () m6
+  let ((r09, ()), m7) ← runFlatRoOn r87FastFullMod "test_r87_p0_9_sizeof_ok" [] [i64] () m6
   assertEqIO r09 18#64 "R87 P0-9 FlatInterp"
 
-  let ((r818, ()), m8) ← runFlatOn r87FastFullMod "test_r87_p0_18_std_eq_sroa_clash"
+  let ((r818, ()), m8) ← runFlatRoOn r87FastFullMod "test_r87_p0_18_std_eq_sroa_clash"
     [i32] [i32] (5#32, ()) m7
   assertEqIO r818 36#32 "R87 P0-18 FlatInterp"
 
-  let ((r819, ()), m9) ← runFlatOn r87FastFullMod "test_r87_p0_19_mono_lambda_arg"
+  let ((r819, ()), m9) ← runFlatRoOn r87FastFullMod "test_r87_p0_19_mono_lambda_arg"
     [i64, i32] [i64] (h1, 5#32, ()) m8
   assertEqIO r819 73#64 "R87 P0-19 FlatInterp"
   assertEqIO (loadVal m9 i64 (h1 + 56#64)) (some 0#64) "R87 P0-19 h1 live_allocs == 0"
@@ -716,24 +674,18 @@ private def r87StackFullMod : LeanQbe.T.Module :=
   let poolCap : Nat := 65536
   let scratch : BitVec 64 := BitVec.ofNat 64 poolCap
   let m0 := zeroMemRegion 0#64 (poolCap + 512)
-  let ((h, ()), m1) ← runFlatOn r87StackFullMod "c0_heap_init" [i64, i64] [i64]
+  let ((h, ()), m1) ← runFlatRoOn r87StackFullMod "c0_heap_init" [i64, i64] [i64]
     (0#64, BitVec.ofNat 64 poolCap, ()) m0
-  let ((r19, ()), m2) ← runFlatOn r87StackFullMod "test_r86_p0_19_ivec_live_dtor"
+  let ((r19, ()), m2) ← runFlatRoOn r87StackFullMod "test_r86_p0_19_ivec_live_dtor"
     [i64, i64] [i32] (h, scratch, ()) m1
   assertEqIO r19 306#32 "R86 P0-19 FlatInterp"
   assertEqIO (loadVal m2 i64 (h + 56#64)) (some 0#64) "R86 P0-19 C0Heap live_allocs == 0"
-  let ((r12, ()), m3) ← runFlatOn r87StackFullMod "test_r87_p0_12_fnref_virtual" [] [i64] () m2
+  let ((r12, ()), m3) ← runFlatRoOn r87StackFullMod "test_r87_p0_12_fnref_virtual" [] [i64] () m2
   assertEqIO r12 149#64 "R87 P0-12 FlatInterp"
-  let ((r789, ()), _) ← runFlatOn r87StackFullMod "test_r87_p1_7_8_9_10" [i32] [i64] (0#32, ()) m3
+  let ((r789, ()), _) ← runFlatRoOn r87StackFullMod "test_r87_p1_7_8_9_10" [i32] [i64] (0#32, ()) m3
   assertEqIO r789 53#64 "R87 P1-7..10 FlatInterp"
 
 -- 2.2 PrintC C99 + `gcc -std=c99 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined`
-private def runCmdChecked (exe : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd := exe, args := args }
-  if out.exitCode != 0 then
-    throw (IO.userError s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
-  pure out.stdout
-
 private def r87AsanDriver : String :=
   "#include <stdio.h>\n" ++
   "#include <stdlib.h>\n" ++
