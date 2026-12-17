@@ -8,7 +8,7 @@ import LeanQbe.T.WfLemmas
 # Verification of Union-Find in `LeanQbe.T`
 
 Typed-IR proof of path-halving `find`, call-based `union`, and inlined `unionInline`
-using `LeanQbe.T.Logic` (`wp_loop_group`, `wp_unfold`, `wp_load_array64`, `wp_store_array64`,
+using `LeanQbe.T.Logic` (`wp_loop_group`, `wp_load_array64`, `wp_store_array64`,
 `wp_call_of_spec`) and `t_wf_tac`.
 -/
 
@@ -81,7 +81,10 @@ theorem findK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     ?_ (fun J hJ => ?_)
   · intro J r ⟨y, ⟨⟩⟩ m' hlt ⟨parent, rank, F, hm', hy, hry, hr⟩
     dsimp only [Blocks.get_here]
-    wp_unfold
+    simp only [wp_let_shl_eq, wp_let_add_eq, wp_let_cmp_eq, wp_load, wp_store, wp_jnz, wp_jump,
+      vals_cons, vals_nil, Arg.val_var, Arg.val_imm, lift2, liftCmp,
+      BitVec.reduceToNat, Nat.reduceMod, shl_three, evalBits_eq_beq, cast_eq,
+      beq_iff_eq, beq_eq_false_iff_ne]
     have hy' : y.toNat < parent.length := F.len ▸ hy
     refine load_array64_step p y.toNat hy' hm' (hk := ?_)
     rw [pa_eq_getElem hy']
@@ -101,7 +104,7 @@ theorem findK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       exact hlt (rank (pa parent (pa parent y))) (pa parent (pa parent y), ()) _ hdec
         ⟨parent.set y.toNat (pa parent (pa parent y)), rank,
           F.halve hy hne, hm'', F.closed _ hpy, by rw [F.rep_pa _ hpy, F.rep_pa y hy, hry], rfl⟩
-  · wp_unfold
+  · dsimp only [wp, vals, Arg.val]
     obtain ⟨parent, rank, F, hm'⟩ := uf_sep.mp hm
     exact hJ (rank x) (x, ()) m ⟨parent, rank, F, hm', hx, rfl, rfl⟩
 
@@ -111,7 +114,6 @@ theorem find_correct :
   rintro Γ ⟨p, x, ⟨⟩⟩ m Q X ⟨n, rep, R, hm, hx, hQ⟩
   dsimp only [Func.spec, Func.wp, find]
   refine findK_spec hm hx fun m' hm' => ?_
-  wp_unfold
   exact hQ m' hm'
 
 /-- Shared post-`find` link step used by both `union` and `unionInline`. -/
@@ -130,7 +132,10 @@ theorem link_spec {Γ : Env} {Q : Post []} {X : XPost} {p x y : BitVec 64} {n : 
         ret
       }
     }) m := by
-  wp_unfold
+  simp only [wp_let_cmp_eq, wp_let_shl_eq, wp_let_add_eq, wp_jnz, wp_store, wp_ret,
+    vals_nil, Arg.val_var, Arg.val_imm, lift2, liftCmp,
+    BitVec.reduceToNat, Nat.reduceMod, shl_three, evalBits_eq_beq, cast_eq,
+    beq_iff_eq, beq_eq_false_iff_ne]
   refine ⟨fun hsame => ?_, fun hne => ?_⟩
   · exact hQ m (by rwa [merge_self hsame])
   · obtain ⟨parent, rank, F, hm'⟩ := uf_sep.mp hm

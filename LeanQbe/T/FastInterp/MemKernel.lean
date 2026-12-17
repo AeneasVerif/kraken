@@ -293,8 +293,9 @@ private theorem usize_fit_head {off rem : USize} {k sz : Nat}
   Nat.le_trans (Nat.add_le_add_left (Nat.le_mul_of_pos_left k (usize_rem_pos hrem)) _) hfit
 private theorem usize_fit_head_lt {off rem : USize} {k sz : Nat}
     (hrem : ¬ (rem == 0) = true) (hk : 1 ≤ k) (hfit : off.toNat + rem.toNat * k ≤ sz) :
-    off.toNat + (k - 1) < sz := by
-  have h1 := usize_fit_head hrem hfit; omega
+    off.toNat + (k - 1) < sz :=
+  Nat.lt_of_lt_of_le (Nat.add_lt_add_left (Nat.sub_lt hk Nat.zero_lt_one) _)
+    (usize_fit_head hrem hfit)
 private theorem usize_fit_step_gen {off step rem : USize} {k sz : Nat}
     (hrem : ¬ (rem == 0) = true) (hsz : sz < USize.size) (hst : step.toNat = k)
     (hfit : off.toNat + rem.toNat * k ≤ sz) :
@@ -577,22 +578,40 @@ every element address `k < n` equals `startByteAddr + k * w.bytes` with zero wra
 @[expose, inline] public def checkCondCopy1S2NoWrap (i0 nU64 : UInt64) : Bool :=
   i0 ≤ 0x7fffffffffffffff && nU64 ≤ 0x7fffffffffffffff - i0
 
+private theorem add_le_of_le_sub {a b k : Nat} (ha : a ≤ k) (hb : b ≤ k - a) : a + b ≤ k := by
+  rw [Nat.add_comm]; exact Nat.add_le_of_le_sub ha hb
+private theorem add_lt_of_le_sub1 {a b m : Nat} (hm : 0 < m)
+    (ha : a ≤ m - 1) (hb : b ≤ m - 1 - a) : a + b < m :=
+  Nat.lt_of_le_of_lt (add_le_of_le_sub ha hb) (Nat.sub_lt hm Nat.zero_lt_one)
+private theorem memSize_toUInt64_toNat {n : Nat} (h : n < USize.size) : n.toUInt64.toNat = n := by
+  rw [Nat.toUInt64, UInt64.toNat_ofNat']
+  exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le h USize.size_le)
+private theorem u64_sub_max_toNat (a : UInt64) :
+    (0xffffffffffffffff - a).toNat = 2 ^ 64 - 1 - a.toNat := by
+  have hm : (0xffffffffffffffff : UInt64).toNat = 2 ^ 64 - 1 := by decide
+  rw [UInt64.toNat_sub_of_le _ _
+    (UInt64.le_iff_toNat_le.mpr (hm.symm ▸ Nat.le_sub_one_of_lt a.toNat_lt)), hm]
+
 public theorem condCopy1S2_shl1_toNat {i0 nU64 : UInt64}
     (hok : checkCondCopy1S2NoWrap i0 nU64 = true) :
     (i0 <<< 1).toNat = i0.toNat * 2 ∧ (nU64 <<< 1).toNat = nU64.toNat * 2 ∧
     i0.toNat + nU64.toNat < 2 ^ 63 := by
   unfold checkCondCopy1S2NoWrap at hok
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
-  have hi : i0.toNat ≤ 0x7fffffffffffffff := hok.1
-  have hsub : (0x7fffffffffffffff - i0).toNat = 0x7fffffffffffffff - i0.toNat := by
-    rw [UInt64.toNat_sub_of_le _ _ hok.1]; rfl
-  have hn : nU64.toNat ≤ (0x7fffffffffffffff - i0).toNat := hok.2
-  have hsum : i0.toNat + nU64.toNat < 2 ^ 63 := by omega
+  have hm : (0x7fffffffffffffff : UInt64).toNat = 2 ^ 63 - 1 := by decide
+  have hi : i0.toNat ≤ 2 ^ 63 - 1 := hm ▸ hok.1
+  have hn : nU64.toNat ≤ 2 ^ 63 - 1 - i0.toNat := by
+    rw [← hm, ← UInt64.toNat_sub_of_le _ _ hok.1]; exact hok.2
+  have hsum : i0.toNat + nU64.toNat < 2 ^ 63 := add_lt_of_le_sub1 (by decide) hi hn
   refine ⟨?_, ?_, hsum⟩
   · rw [UInt64.toNat_shiftLeft]; change (i0.toNat <<< 1) % 2 ^ 64 = i0.toNat * 2
-    rw [Nat.shiftLeft_eq, Nat.pow_one]; exact Nat.mod_eq_of_lt (by omega)
+    rw [Nat.shiftLeft_eq, Nat.pow_one]
+    exact Nat.mod_eq_of_lt
+      (Nat.mul_lt_mul_of_pos_right (Nat.lt_of_le_of_lt (Nat.le_add_right ..) hsum) (by decide))
   · rw [UInt64.toNat_shiftLeft]; change (nU64.toNat <<< 1) % 2 ^ 64 = nU64.toNat * 2
-    rw [Nat.shiftLeft_eq, Nat.pow_one]; exact Nat.mod_eq_of_lt (by omega)
+    rw [Nat.shiftLeft_eq, Nat.pow_one]
+    exact Nat.mod_eq_of_lt
+      (Nat.mul_lt_mul_of_pos_right (Nat.lt_of_le_of_lt (Nat.le_add_left ..) hsum) (by decide))
 
 private theorem u64_shr_width_toNat (x : UInt64) (w : MemWidth) :
     (x >>> w.shift.toUInt64).toNat = x.toNat / w.bytes := by
@@ -631,14 +650,9 @@ private theorem checkAddrRangeU64_core {memSize : Nat} {w : MemWidth}
     (base + disp).toNat = base.toNat + disp.toNat ∧
     (e0 + nU64).toNat * w.bytes ≤ memSize - (base.toNat + disp.toNat) ∧
     startAddr = (base + disp) + (e0 <<< w.shift.toUInt64) := by
-  have husz : USize.size ≤ 2 ^ 64 := USize.size_le
-  have hszNat : memSize.toUInt64.toNat = memSize := by
-    rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-  have hmaxNat : (0xffffffffffffffff : UInt64).toNat = 2 ^ 64 - 1 := by decide
+  have hmem64 : memSize < 2 ^ 64 := Nat.lt_of_lt_of_le hsz USize.size_le
+  have hszNat : memSize.toUInt64.toNat = memSize := memSize_toUInt64_toNat hsz
   have h232Nat : (0x100000000 : UInt64).toNat = 2 ^ 32 := by decide
-  have hsubMax : ∀ a : UInt64, (0xffffffffffffffff - a).toNat = 2 ^ 64 - 1 - a.toNat := fun a => by
-    have := a.toNat_lt
-    rw [UInt64.toNat_sub_of_le _ _ (by rw [UInt64.le_iff_toNat_le, hmaxNat]; omega), hmaxNat]
   have htail : ∀ (e0 : UInt64),
       nU64 ≤ 0xffffffffffffffff - e0 →
       (base ≤ memSize.toUInt64 && disp ≤ memSize.toUInt64 - base) = true →
@@ -649,25 +663,27 @@ private theorem checkAddrRangeU64_core {memSize : Nat} {w : MemWidth}
       (e0 + nU64).toNat * w.bytes ≤ memSize - (base.toNat + disp.toNat) ∧
       startAddr = (base + disp) + (e0 <<< w.shift.toUInt64) := fun e0 h2 h4 h5 h6 => by
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h4
-    have hle2 : nU64.toNat ≤ 2 ^ 64 - 1 - e0.toNat := by rw [← hsubMax]; exact h2
+    have hle2 : nU64.toNat ≤ 2 ^ 64 - 1 - e0.toNat := by rw [← u64_sub_max_toNat]; exact h2
     have heEnd : (e0 + nU64).toNat = e0.toNat + nU64.toNat := by
-      rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by have := e0.toNat_lt; omega)]
+      rw [UInt64.toNat_add,
+        Nat.mod_eq_of_lt (add_lt_of_le_sub1 (by decide) (Nat.le_sub_one_of_lt e0.toNat_lt) hle2)]
     have hbNat : base.toNat ≤ memSize := by rw [← hszNat]; exact h4.1
     have hsubB : (memSize.toUInt64 - base).toNat = memSize - base.toNat := by
       rw [UInt64.toNat_sub_of_le _ _ h4.1, hszNat]
     have hdNat : disp.toNat ≤ memSize - base.toNat := by rw [← hsubB]; exact h4.2
+    have hbdLe : base.toNat + disp.toNat ≤ memSize := add_le_of_le_sub hbNat hdNat
     have hbdNat : (base + disp).toNat = base.toNat + disp.toNat := by
-      rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
-    have hbdLe : base + disp ≤ memSize.toUInt64 := by
-      rw [UInt64.le_iff_toNat_le, hbdNat, hszNat]; omega
+      rw [UInt64.toNat_add, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hbdLe hmem64)]
+    have hbdLeU : base + disp ≤ memSize.toUInt64 := by
+      rw [UInt64.le_iff_toNat_le, hbdNat, hszNat]; exact hbdLe
     have hremNat : (memSize.toUInt64 - (base + disp)).toNat =
         memSize - (base.toNat + disp.toNat) := by
-      rw [UInt64.toNat_sub_of_le _ _ hbdLe, hszNat, hbdNat]
+      rw [UInt64.toNat_sub_of_le _ _ hbdLeU, hszNat, hbdNat]
     have heEndLe : (e0 + nU64).toNat ≤ (memSize - (base.toNat + disp.toNat)) / w.bytes := by
       have : (e0 + nU64).toNat ≤ ((memSize.toUInt64 - (base + disp)) >>> w.shift.toUInt64).toNat :=
         h5
       rwa [u64_shr_width_toNat, hremNat] at this
-    exact ⟨heEnd, by omega, hbdNat,
+    exact ⟨heEnd, hbdLe, hbdNat,
       Nat.le_trans (Nat.mul_le_mul_right w.bytes heEndLe) (Nat.div_mul_le_self _ w.bytes), h6.symm⟩
   have hite {P : Prop} [Decidable P] {α : Type} {t : Option α} {y : α}
       (h : (if P then t else none) = some y) : P ∧ t = some y := by
@@ -694,9 +710,10 @@ private theorem checkAddrRangeU64_core {memSize : Nat} {w : MemWidth}
         · rw [ite_eq_left h3] at hok; dsimp only at hok
           obtain ⟨h4, hok⟩ := hite hok
           obtain ⟨h5, hok⟩ := hite hok
-          have hle1 : off.toNat ≤ 2 ^ 64 - 1 - idx0.toNat := by rw [← hsubMax]; exact h1
+          have hle1 : off.toNat ≤ 2 ^ 64 - 1 - idx0.toNat := by rw [← u64_sub_max_toNat]; exact h1
           have he0 : (off + idx0).toNat = off.toNat + idx0.toNat := by
-            rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by have := idx0.toNat_lt; omega)]
+            have hlt := add_lt_of_le_sub1 (by decide) (Nat.le_sub_one_of_lt idx0.toNat_lt) hle1
+            rw [UInt64.toNat_add, Nat.mod_eq_of_lt (Nat.add_comm .. ▸ hlt)]
           exact ⟨fun _ => ⟨he0, fun ho32 => by
             rw [ho32] at h3; simp only [Bool.not_true, Bool.false_or, decide_eq_true_eq] at h3
             rw [← h232Nat]; exact h3⟩, htail (off + idx0) h2 h4 h5 (Option.some.inj hok)⟩
@@ -710,30 +727,29 @@ public theorem checkAddrRangeU64_fit {memSize : Nat} {w : MemWidth}
     (hok : checkAddrRangeU64 memSize.toUInt64 w idx0 nU64 base off disp hasOff off32 =
       some startAddr) :
     startAddr.toNat + nU64.toNat * w.bytes ≤ memSize := by
-  have husz : USize.size ≤ 2 ^ 64 := USize.size_le
+  have hmem64 : memSize < 2 ^ 64 := Nat.lt_of_lt_of_le hsz USize.size_le
   obtain ⟨_, heEnd, hbdLe, hbdNat, hmulE, rfl⟩ := checkAddrRangeU64_core hsz hok
   generalize (if hasOff then off + idx0 else idx0) = e0 at heEnd hmulE ⊢
   have he0Mul : e0.toNat * w.bytes ≤ memSize - (base.toNat + disp.toNat) :=
-    Nat.le_trans (Nat.mul_le_mul_right w.bytes (by omega)) hmulE
+    Nat.le_trans (Nat.mul_le_mul_right w.bytes (heEnd.symm ▸ Nat.le_add_right ..)) hmulE
   have hstartNat : ((base + disp) + (e0 <<< w.shift.toUInt64)).toNat =
       base.toNat + disp.toNat + e0.toNat * w.bytes := by
-    rw [UInt64.toNat_add, hbdNat, u64_shl_width_toNat e0 w (by omega), Nat.mod_eq_of_lt (by omega)]
-  rw [hstartNat]; have : (e0 + nU64).toNat * w.bytes = e0.toNat * w.bytes + nU64.toNat * w.bytes :=
-    by rw [heEnd, Nat.add_mul]
-  omega
+    rw [UInt64.toNat_add, hbdNat,
+      u64_shl_width_toNat e0 w (Nat.lt_of_le_of_lt (Nat.le_trans he0Mul (Nat.sub_le ..)) hmem64),
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (add_le_of_le_sub hbdLe he0Mul) hmem64)]
+  rw [hstartNat, Nat.add_assoc, ← Nat.add_mul, ← heEnd]
+  exact add_le_of_le_sub hbdLe hmulE
 
 public theorem memScatterDstOk_fit {memSize : Nat} {dstBase k : UInt64}
     (hsz : memSize < USize.size) (hok : memScatterDstOk memSize.toUInt64 dstBase k = true) :
     (memScatterDstAddr dstBase k).toNat + 4 ≤ memSize ∧
     (memScatterDstAddr dstBase k).toUSize.toNat = (memScatterDstAddr dstBase k).toNat := by
-  have husz : USize.size ≤ 2 ^ 64 := USize.size_le
-  have hszNat : memSize.toUInt64.toNat = memSize := by
-    rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  have hszNat : memSize.toUInt64.toNat = memSize := memSize_toUInt64_toNat hsz
   unfold memScatterDstOk at hok; simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
   have h1 : (memScatterDstAddr dstBase k).toNat ≤ memSize := by rw [← hszNat]; exact hok.1
   have h2 : 4 ≤ (memSize.toUInt64 - memScatterDstAddr dstBase k).toNat := hok.2
   rw [UInt64.toNat_sub_of_le _ _ hok.1, hszNat] at h2
-  exact ⟨by omega, u64_toUSize_toNat_of_lt hsz (by omega)⟩
+  exact ⟨add_le_of_le_sub h1 h2, u64_toUSize_toNat_of_lt hsz h1⟩
 
 /-- Zero-COW in-place mutating loop for indirect `u32` scatter (`m_rc == 1`, `usetUInt32LE`). -/
 @[expose] public def memIndScatter4Exec (sz dstBase val : UInt64) (srcOff rem : USize)
@@ -847,11 +863,11 @@ decreasing_by exact usize_rem_sub1_dec hrem
                   | some dstStart, some srcStart =>
                     have hfitD : dstStart.toNat + nU64.toNat ≤ mem.size := by
                       have h0 := checkAddrRangeU64_fit (w := .w1) hmem hdst
-                      dsimp only [MemWidth.bytes] at h0; omega
+                      dsimp only [MemWidth.bytes] at h0; rwa [Nat.mul_one] at h0
                     have hfitS : srcStart.toNat + nU64.toNat * 2 ≤ mem.size := by
                       have h0 := checkAddrRangeU64_fit (w := .w1) hmem hsrc
                       dsimp only [MemWidth.bytes] at h0
-                      rw [(condCopy1S2_shl1_toNat hnw).2.1] at h0; omega
+                      rwa [(condCopy1S2_shl1_toNat hnw).2.1, Nat.mul_one] at h0
                     some (runMemCondCopy1S2U dstStart srcStart nU64 mem hmem hfitD hfitS)
                   | _, _ => none
                 else none
@@ -1744,7 +1760,8 @@ private theorem copySlice_inBounds_spec (src dest : ByteArray) (srcOff destOff l
     ∀ j (hj : j < (src.copySlice srcOff dest destOff len false).size),
       (src.copySlice srcOff dest destOff len false)[j]'hj =
         if h : destOff ≤ j ∧ j < destOff + len then
-          src[srcOff + (j - destOff)]'(by omega)
+          src[srcOff + (j - destOff)]'(Nat.lt_of_lt_of_le
+            (Nat.add_lt_add_left (Nat.sub_lt_left_of_lt_add h.1 h.2) srcOff) hsrc)
         else
           dest[j]'(by
             rw [← copySlice_inBounds_size src dest srcOff destOff len hsrc hdst]; exact hj) := by
@@ -1854,7 +1871,9 @@ public theorem memZeroSlice_spec (mem : ByteArray) (off len : USize)
       rw [ba_getElem_congr heq j hj, hcs.2 j (heq ▸ hj)]
       by_cases hin : off.toNat ≤ j ∧ j < off.toNat + n
       · rw [dite_eq_left (hn.symm ▸ hin), ite_eq_left hin]
-        exact memZeros_spec.2 _ (by rw [memZeros_size]; omega)
+        exact memZeros_spec.2 _ (by
+          rw [memZeros_size, Nat.zero_add]
+          exact Nat.lt_of_lt_of_le (Nat.sub_lt_left_of_lt_add hin.1 hin.2) hle)
       · rw [dite_eq_right (hn.symm ▸ hin), ite_eq_right hin]
     · have hgtU : ¬ len ≤ (16384 : USize) := fun h => hle (by
         have := USize.le_iff_toNat_le.mp h; rw [usize_16384_toNat, hn] at this; exact this)
@@ -1890,7 +1909,8 @@ public theorem memZeroSlice_spec (mem : ByteArray) (off len : USize)
         by_cases hlo : off.toNat ≤ j ∧ j < off.toNat + 16384
         · rw [dite_eq_left hlo,
             ite_eq_left ⟨hlo.1, Nat.lt_trans hlo.2 (Nat.add_lt_add_left hgt _)⟩]
-          exact memZeros_spec.2 _ (by rw [memZeros_size]; omega)
+          exact memZeros_spec.2 _ (by
+            rw [memZeros_size, Nat.zero_add]; exact Nat.sub_lt_left_of_lt_add hlo.1 hlo.2)
         · rw [dite_eq_right hlo, ite_eq_right (fun hall => by
             by_cases hlt16 : j < off.toNat + 16384
             · exact hlo ⟨hall.1, hlt16⟩
@@ -1908,24 +1928,28 @@ private theorem u64_and_ffff_of_lt {x : UInt64} (hlt : x.toNat < 2 ^ 32) :
   rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hlt]
 public theorem u64_add_ofNat_toNat {a : UInt64} {k : Nat} (hfit : a.toNat + k < 2 ^ 64) :
     (a + UInt64.ofNat k).toNat = a.toNat + k := by
-  rw [UInt64.toNat_add, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega : k < 2 ^ 64),
-    Nat.mod_eq_of_lt hfit]
+  rw [UInt64.toNat_add, UInt64.toNat_ofNat',
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left ..) hfit), Nat.mod_eq_of_lt hfit]
 private theorem stepMemIdx_of_lt {idx32 : Bool} {a : UInt64} {k : Nat}
     (hfit : a.toNat + (k + 1) < if idx32 then 2 ^ 32 else 2 ^ 64) :
     stepMemIdx idx32 (a + UInt64.ofNat k) = a + UInt64.ofNat (k + 1) := by
-  have h64 : a.toNat + (k + 1) < 2 ^ 64 := by cases idx32 <;> simp at hfit <;> omega
+  have h64 : a.toNat + (k + 1) < 2 ^ 64 := by
+    cases idx32
+    · exact hfit
+    · exact Nat.lt_trans hfit (by decide)
+  have hk64 : a.toNat + k < 2 ^ 64 :=
+    Nat.lt_trans (Nat.add_lt_add_left (Nat.lt_succ_self k) _) h64
   have h1 : (a + UInt64.ofNat k) + 1 = a + UInt64.ofNat (k + 1) := by
     apply UInt64.toNat.inj
-    rw [u64_add_ofNat_toNat h64, UInt64.toNat_add, u64_add_ofNat_toNat (by omega),
-      show (1 : UInt64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
-    omega
+    rw [u64_add_ofNat_toNat h64, UInt64.toNat_add, u64_add_ofNat_toNat hk64,
+      show (1 : UInt64).toNat = 1 from rfl, Nat.add_assoc, Nat.mod_eq_of_lt h64]
   unfold stepMemIdx
   cases idx32 with
   | false => exact h1
   | true =>
     simp only [↓reduceIte, h1]
     apply u64_and_ffff_of_lt
-    rw [u64_add_ofNat_toNat h64]; simp at hfit; omega
+    rw [u64_add_ofNat_toNat h64]; exact hfit
 public theorem computeTripCount?_props {i0 limVal nU64 iEnd : UInt64}
     {inclusive idx32 isRotated : Bool}
     (ht : computeTripCount? i0 limVal inclusive idx32 isRotated = some (nU64, iEnd)) :
@@ -1965,11 +1989,12 @@ public theorem computeTripCount?_props {i0 limVal nU64 iEnd : UInt64}
       · simp only [hlt, ↓reduceIte] at ht
         have hltN : limVal.toNat < 2 ^ 64 - 1 := by rw [← hmax64]; exact hlt
         have hadd : (limVal + 1).toNat = limVal.toNat + 1 := by
-          rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
+          rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl,
+            Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hltN) (by decide))]
         refine ⟨limVal + 1, False.elim, fun x => ?_, ht⟩
         unfold loopCond
         simp only [↓reduceIte, UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, hadd]
-        exact decide_eq_decide.mpr (by omega)
+        exact decide_eq_decide.mpr Nat.lt_succ_iff.symm
       · simp [hlt] at ht
     · by_cases hle : limVal ≤ 0xffffffff
       · simp only [hle, ↓reduceIte] at ht
@@ -1980,11 +2005,12 @@ public theorem computeTripCount?_props {i0 limVal nU64 iEnd : UInt64}
       · simp only [hlt, ↓reduceIte] at ht
         have hltN : limVal.toNat < 2 ^ 32 - 1 := by rw [← hmax32]; exact hlt
         have hadd : (limVal + 1).toNat = limVal.toNat + 1 := by
-          rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
-        refine ⟨limVal + 1, fun _ => by omega, fun x => ?_, ht⟩
+          rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl,
+            Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hltN) (by decide))]
+        refine ⟨limVal + 1, fun _ => hadd.symm ▸ Nat.succ_le_of_lt hltN, fun x => ?_, ht⟩
         unfold loopCond
         simp only [↓reduceIte, UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, hadd]
-        exact decide_eq_decide.mpr (by omega)
+        exact decide_eq_decide.mpr Nat.lt_succ_iff.symm
       · simp [hlt] at ht
   obtain ⟨effLim, h32Lim, hcond, hrest⟩ := heff
   have hi0Lt := i0.toNat_lt; have heffLt := effLim.toNat_lt
@@ -1993,10 +2019,17 @@ public theorem computeTripCount?_props {i0 limVal nU64 iEnd : UInt64}
       (∀ k, k < (effLim - i0).toNat → (i0 + UInt64.ofNat k).toNat = i0.toNat + k ∧
         stepMemIdx idx32 (i0 + UInt64.ofNat k) = i0 + UInt64.ofNat (k + 1)) := fun hltN => by
     have hsub := UInt64.toNat_sub_of_le effLim i0 (Nat.le_of_lt hltN)
-    have hsum : i0.toNat + (effLim - i0).toNat = effLim.toNat := by omega
+    have hsum : i0.toNat + (effLim - i0).toNat = effLim.toNat := by
+      rw [hsub]; exact Nat.add_sub_of_le (Nat.le_of_lt hltN)
     refine ⟨hsum, UInt64.toNat.inj (by rw [UInt64.toNat_add, hsum, Nat.mod_eq_of_lt heffLt]),
-      fun k hk => ⟨u64_add_ofNat_toNat (by omega), stepMemIdx_of_lt (by
-        cases idx32 with | false => simp; omega | true => have := h32Lim rfl; simp; omega)⟩⟩
+      fun k hk => ?_⟩
+    have hkLe : i0.toNat + (k + 1) ≤ effLim.toNat :=
+      hsum ▸ Nat.add_le_add_left (Nat.succ_le_of_lt hk) _
+    refine ⟨u64_add_ofNat_toNat (Nat.lt_trans (Nat.add_lt_add_left hk _) (hsum.symm ▸ heffLt)),
+      stepMemIdx_of_lt ?_⟩
+    cases idx32
+    · exact Nat.lt_of_le_of_lt hkLe heffLt
+    · exact Nat.lt_of_le_of_lt (Nat.le_trans hkLe (h32Lim rfl)) (by decide)
   cases hrot : isRotated with
   | false =>
     simp only [hrot, Bool.false_eq_true, ↓reduceIte] at hrest
@@ -2004,14 +2037,16 @@ public theorem computeTripCount?_props {i0 limVal nU64 iEnd : UInt64}
     · simp only [hlt, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hrest
       obtain ⟨rfl, rfl⟩ := hrest; have hltN : i0.toNat < effLim.toNat := hlt
       obtain ⟨hsum, hEq, hstep⟩ := mkDiff hltN
-      refine ⟨by omega, hsum.symm, hEq, hstep, fun _ => ⟨fun hz => by
-        have : (effLim - i0).toNat = 0 := by rw [hz]; rfl
-        omega, fun _ => ⟨fun k hk => by
-          rw [hcond, decide_eq_true_eq, UInt64.lt_iff_toNat_lt, u64_add_ofNat_toNat (by omega)]
-          omega, by rw [hcond]; simp⟩⟩, fun h => by cases h⟩
+      refine ⟨hsum.symm ▸ heffLt, hsum.symm, hEq, hstep, fun _ => ⟨fun hz => by
+        have h0 : (effLim - i0).toNat = 0 := by rw [hz]; rfl
+        exact absurd (by rw [h0, Nat.add_zero] at hsum; exact hsum) (Nat.ne_of_lt hltN),
+        fun _ => ⟨fun k hk => by
+          rw [hcond, decide_eq_true_eq, UInt64.lt_iff_toNat_lt,
+            u64_add_ofNat_toNat (Nat.lt_trans (Nat.add_lt_add_left hk _) (hsum.symm ▸ heffLt))]
+          exact hsum ▸ Nat.add_lt_add_left hk _, by rw [hcond]; simp⟩⟩, fun h => by cases h⟩
     · simp only [hlt, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hrest
       obtain ⟨rfl, rfl⟩ := hrest
-      exact ⟨by simp; omega, by simp, by simp, fun k hk => by simp at hk,
+      exact ⟨by simpa using hi0Lt, by simp, by simp, fun k hk => by simp at hk,
         fun _ => ⟨fun _ => ⟨by rw [hcond]; simp [hlt], rfl⟩, fun hne => absurd rfl hne⟩,
         fun h => by cases h⟩
   | true =>
@@ -2021,27 +2056,36 @@ public theorem computeTripCount?_props {i0 limVal nU64 iEnd : UInt64}
     simp only [hcan, ↓reduceIte] at hrest
     have hi0Cap : i0.toNat + 1 < if idx32 then 2 ^ 32 else 2 ^ 64 := by
       cases h32 : idx32 <;> simp only [h32, Bool.false_eq_true, ↓reduceIte] at hcan ⊢
-      · have : i0.toNat < (0xffffffffffffffff : UInt64).toNat := hcan; omega
-      · have : i0.toNat < (0xffffffff : UInt64).toNat := hcan; omega
+      · have h : i0.toNat < 2 ^ 64 - 1 := hmax64 ▸ hcan
+        exact Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) (by decide)
+      · have h : i0.toNat < 2 ^ 32 - 1 := hmax32 ▸ hcan
+        exact Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) (by decide)
+    have hi0Cap64 : i0.toNat + 1 < 2 ^ 64 := by
+      cases idx32
+      · exact hi0Cap
+      · exact Nat.lt_trans hi0Cap (by decide)
     have hi1Nat : (i0 + 1).toNat = i0.toNat + 1 := by
-      rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl,
-        Nat.mod_eq_of_lt (by cases idx32 <;> simp at hi0Cap <;> omega)]
+      rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl, Nat.mod_eq_of_lt hi0Cap64]
     by_cases hlt1 : i0 + 1 < effLim
     · simp only [hlt1, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hrest
       obtain ⟨rfl, rfl⟩ := hrest
       have hlt1N : i0.toNat + 1 < effLim.toNat := by rw [← hi1Nat]; exact hlt1
-      obtain ⟨hsum, hEq, hstep⟩ := mkDiff (by omega)
-      refine ⟨by omega, hsum.symm, hEq, hstep, fun h => Bool.noConfusion h, fun _ =>
-        ⟨by omega, fun k hk => by
-          rw [hcond, decide_eq_true_eq, UInt64.lt_iff_toNat_lt, u64_add_ofNat_toNat (by omega)]
-          omega, by rw [hcond]; simp⟩⟩
+      have hlt0 : i0.toNat < effLim.toNat := Nat.lt_trans (Nat.lt_succ_self _) hlt1N
+      obtain ⟨hsum, hEq, hstep⟩ := mkDiff hlt0
+      refine ⟨hsum.symm ▸ heffLt, hsum.symm, hEq, hstep, fun h => Bool.noConfusion h, fun _ =>
+        ⟨by rw [UInt64.toNat_sub_of_le _ _ (Nat.le_of_lt hlt0)]; exact Nat.sub_pos_of_lt hlt0,
+          fun k hk => by
+          rw [hcond, decide_eq_true_eq, UInt64.lt_iff_toNat_lt,
+            u64_add_ofNat_toNat (Nat.lt_trans (Nat.add_lt_add_left hk _) (hsum.symm ▸ heffLt))]
+          exact hsum ▸ Nat.add_lt_add_left hk _, by rw [hcond]; simp⟩⟩
     · simp only [hlt1, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hrest
       obtain ⟨rfl, rfl⟩ := hrest
-      have h1N : (1 : UInt64).toNat = 1 := rfl
-      refine ⟨by cases idx32 <;> simp at hi0Cap <;> omega, hi1Nat, rfl,
-        fun k hk => by have hk0 : k = 0 := by omega
-                       subst hk0; exact ⟨by simp, stepMemIdx_of_lt hi0Cap⟩,
-        fun h => Bool.noConfusion h, fun _ => ⟨by omega, fun k hk => by omega, by
+      refine ⟨hi0Cap64, hi1Nat, rfl,
+        fun k hk => by
+          have hk0 : k = 0 := Nat.lt_one_iff.mp hk
+          subst hk0; exact ⟨by simp, stepMemIdx_of_lt hi0Cap⟩,
+        fun h => Bool.noConfusion h, fun _ => ⟨Nat.zero_lt_one,
+          fun k hk => False.elim (Nat.not_lt_zero k (Nat.lt_of_add_lt_add_right hk)), by
           rw [hcond]; simp [hlt1]⟩⟩
 public theorem checkAddrRangeU64_elem {memSize : Nat} {w : MemWidth} {spec : MemAddrSpec}
     {idx0 nU64 base off startAddr : UInt64} (hsz : memSize < USize.size)
@@ -2120,37 +2164,44 @@ public theorem checkDstIdxWrap_elem {o0 nU64 : UInt64} {idx32 : Bool}
       (o0 + UInt64.ofNat k).toNat = o0.toNat + k ∧
       stepMemIdx idx32 (o0 + UInt64.ofNat k) = o0 + UInt64.ofNat (k + 1) := by
   have hmax32 : (0xffffffff : UInt64).toNat = 2 ^ 32 - 1 := by decide
-  have hmax64 : (0xffffffffffffffff : UInt64).toNat = 2 ^ 64 - 1 := by decide
   have hoLt := o0.toNat_lt
   unfold checkDstIdxWrap at hok
   cases h32 : idx32 with
   | false =>
     simp only [h32, Bool.false_eq_true, ↓reduceIte, decide_eq_true_eq] at hok
-    have hsub : (0xffffffffffffffff - o0).toNat = 2 ^ 64 - 1 - o0.toNat := by
-      rw [UInt64.toNat_sub_of_le _ _ (by rw [UInt64.le_iff_toNat_le, hmax64]; omega), hmax64]
-    have hle : nU64.toNat ≤ 2 ^ 64 - 1 - o0.toNat := by rw [← hsub]; exact hok
-    exact ⟨by omega, by rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)],
-      fun k hk => ⟨u64_add_ofNat_toNat (by omega), stepMemIdx_of_lt (by simp; omega)⟩⟩
+    have hle : nU64.toNat ≤ 2 ^ 64 - 1 - o0.toNat := by rw [← u64_sub_max_toNat]; exact hok
+    have hsum : o0.toNat + nU64.toNat < 2 ^ 64 :=
+      add_lt_of_le_sub1 (by decide) (Nat.le_sub_one_of_lt hoLt) hle
+    exact ⟨hsum, by rw [UInt64.toNat_add, Nat.mod_eq_of_lt hsum],
+      fun k hk => ⟨u64_add_ofNat_toNat (Nat.lt_trans (Nat.add_lt_add_left hk _) hsum),
+        stepMemIdx_of_lt
+          (Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.succ_le_of_lt hk) _) hsum)⟩⟩
   | true =>
     simp only [h32, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at hok
     have hle0 : o0.toNat ≤ 2 ^ 32 - 1 := by rw [← hmax32]; exact hok.1
     have hsub : (0xffffffff - o0).toNat = 2 ^ 32 - 1 - o0.toNat := by
       rw [UInt64.toNat_sub_of_le _ _ hok.1, hmax32]
     have hle : nU64.toNat ≤ 2 ^ 32 - 1 - o0.toNat := by rw [← hsub]; exact hok.2
-    exact ⟨by omega, by rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)],
-      fun k hk => ⟨u64_add_ofNat_toNat (by omega), stepMemIdx_of_lt (by simp; omega)⟩⟩
+    have hsum32 : o0.toNat + nU64.toNat < 2 ^ 32 := add_lt_of_le_sub1 (by decide) hle0 hle
+    have hsum : o0.toNat + nU64.toNat < 2 ^ 64 := Nat.lt_trans hsum32 (by decide)
+    exact ⟨hsum, by rw [UInt64.toNat_add, Nat.mod_eq_of_lt hsum],
+      fun k hk => ⟨u64_add_ofNat_toNat (Nat.lt_trans (Nat.add_lt_add_left hk _) hsum),
+        stepMemIdx_of_lt
+          (Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.succ_le_of_lt hk) _) hsum32)⟩⟩
 /-- Uniform width-parameterized single-element store/load live above `memsetLoopCore`. -/
 private theorem u32_shr_toUInt8_eq_u64 (val : UInt64) (s : Nat) (hs : s ≤ 24) :
     (val.toUInt32 >>> UInt32.ofNat s).toUInt8 = (val >>> UInt64.ofNat s).toUInt8 := by
   apply UInt8.toNat.inj
   have h1 : (UInt32.ofNat s).toNat % 32 = s := by
-    rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hs (by decide)),
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hs (by decide))]
   have h2 : (UInt64.ofNat s).toNat % 64 = s := by
-    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hs (by decide)),
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hs (by decide))]
   rw [UInt32.toNat_toUInt8, UInt64.toNat_toUInt8, UInt32.toNat_shiftRight, UInt64.toNat_shiftRight,
     h1, h2, UInt64.toNat_toUInt32, Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow]
   have hpow : 2 ^ 32 = (2 ^ 8 * 2 ^ (24 - s)) * 2 ^ s := by
-    rw [← Nat.pow_add, ← Nat.pow_add]; congr 1; omega
+    rw [← Nat.pow_add, ← Nat.pow_add, Nat.add_assoc, Nat.sub_add_cancel hs]
   rw [hpow, Nat.mod_mul_left_div_self]
   change ((val.toNat / 2 ^ s) % (256 * 2 ^ (24 - s))) % 256 = (val.toNat / 2 ^ s) % 256
   rw [Nat.mod_mul_right_mod]
@@ -2165,20 +2216,23 @@ public theorem storeWidthBA_getElem (w : MemWidth) (mem : ByteArray) (off : USiz
   cases w with
   | w1 =>
     dsimp only [storeWidthBA, st1] at hj ⊢
-    have hoff : off.toNat < mem.data.size := by change off.toNat + 1 ≤ mem.data.size at h; omega
+    have hoff : off.toNat < mem.data.size := Nat.lt_of_succ_le h
     have hj' : j < (mem.data.set off.toNat val.toUInt8 hoff).size := hj
     change (mem.data.set off.toNat val.toUInt8 hoff)[j]'hj' = _; rw [Array.getElem_set]
     by_cases heq2 : off.toNat = j
     · subst heq2
       dsimp only [MemWidth.bytes]
-      simp [show off.toNat ≤ off.toNat ∧ off.toNat < off.toNat + 1 by omega]
+      simp [show off.toNat ≤ off.toNat ∧ off.toNat < off.toNat + 1 from
+        ⟨Nat.le_refl _, Nat.lt_succ_self _⟩]
     · dsimp only [MemWidth.bytes]
-      simp [heq2, show ¬ (off.toNat ≤ j ∧ j < off.toNat + 1) by omega]; rfl
+      simp [heq2, show ¬ (off.toNat ≤ j ∧ j < off.toNat + 1) from
+        fun hc => heq2 (Nat.le_antisymm hc.1 (Nat.le_of_lt_succ hc.2))]; rfl
   | w4 =>
     dsimp only [storeWidthBA, st4, MemWidth.bytes] at hj ⊢; rw [ByteArray.getElem_usetUInt32LE]
     by_cases hin : off.toNat ≤ j ∧ j < off.toNat + 4
     · simp only [hin, and_self, ↓reduceIte]
-      exact u32_shr_toUInt8_eq_u64 val ((j - off.toNat) * 8) (by omega)
+      exact u32_shr_toUInt8_eq_u64 val ((j - off.toNat) * 8)
+        (Nat.mul_le_mul_right 8 (Nat.le_of_lt_succ (Nat.sub_lt_left_of_lt_add hin.1 hin.2)))
     · simp only [hin, ↓reduceIte]
   | w8 => dsimp only [storeWidthBA, st8] at hj ⊢; rw [ByteArray.getElem_usetUInt64LE]; rfl
 private theorem seq_ofNat_head {start k w sz : Nat}
@@ -2245,24 +2299,38 @@ private theorem nat_byte_lane_testBit (b : UInt8) (wBits shVal j k idx : Nat)
       (decide (j = k) && b.toNat.testBit idx) := by
   rw [Nat.testBit_mod_two_pow, Nat.testBit_shiftLeft, hsh]
   by_cases heq : j = k
-  · subst heq; simp [show j * 8 + idx < wBits by omega, show j * 8 ≤ j * 8 + idx by omega]
+  · subst heq
+    have hlt : j * 8 + idx < wBits :=
+      Nat.lt_of_lt_of_le (Nat.add_lt_add_left hidx _) (Nat.succ_mul j 8 ▸ hj)
+    simp [hlt, Nat.le_add_right]
   · simp only [heq, decide_false, Bool.false_and]
     by_cases h1 : j * 8 ≤ k * 8 + idx
-    · have : b.toNat.testBit (k * 8 + idx - j * 8) = false :=
-        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le b.toNat_lt
-          (Nat.pow_le_pow_right (by omega) (by omega : 8 ≤ k * 8 + idx - j * 8)))
+    · have hjk : j + 1 ≤ k := by
+        rcases Nat.lt_or_gt_of_ne heq with hlt | hgt
+        · exact hlt
+        · exact absurd (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hidx _)
+            (Nat.succ_mul k 8 ▸ Nat.mul_le_mul_right 8 hgt)) (Nat.not_lt_of_ge h1)
+      have h8 : 8 ≤ k * 8 + idx - j * 8 :=
+        Nat.le_sub_of_add_le' (Nat.le_trans (Nat.succ_mul j 8 ▸ Nat.mul_le_mul_right 8 hjk)
+          (Nat.le_add_right ..))
+      have : b.toNat.testBit (k * 8 + idx - j * 8) = false :=
+        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le b.toNat_lt (Nat.pow_le_pow_right (by decide) h8))
       simp [h1, this]
     · simp [h1]
 private theorem u64_byte_lane_testBit (b : UInt8) (sh : UInt64) (j k idx : Nat)
     (hsh : sh.toNat = j * 8) (hj : j < 8) (hk : k < 8) (hidx : idx < 8) :
     (b.toUInt64 <<< sh).toNat.testBit (k * 8 + idx) = (decide (j = k) && b.toNat.testBit idx) := by
-  rw [UInt64.toNat_shiftLeft, UInt8.toNat_toUInt64, hsh, Nat.mod_eq_of_lt (by omega : j * 8 < 64)]
-  exact nat_byte_lane_testBit b 64 (j * 8) j k idx rfl (by omega) (by omega) hidx
+  rw [UInt64.toNat_shiftLeft, UInt8.toNat_toUInt64, hsh,
+    Nat.mod_eq_of_lt (Nat.mul_lt_mul_of_pos_right hj (by decide))]
+  exact nat_byte_lane_testBit b 64 (j * 8) j k idx rfl
+    (Nat.mul_le_mul_right 8 hj) (Nat.mul_le_mul_right 8 hk) hidx
 private theorem u32_byte_lane_testBit (b : UInt8) (sh : UInt32) (j k idx : Nat)
     (hsh : sh.toNat = j * 8) (hj : j < 4) (hk : k < 4) (hidx : idx < 8) :
     (b.toUInt32 <<< sh).toNat.testBit (k * 8 + idx) = (decide (j = k) && b.toNat.testBit idx) := by
-  rw [UInt32.toNat_shiftLeft, UInt8.toNat_toUInt32, hsh, Nat.mod_eq_of_lt (by omega : j * 8 < 32)]
-  exact nat_byte_lane_testBit b 32 (j * 8) j k idx rfl (by omega) (by omega) hidx
+  rw [UInt32.toNat_shiftLeft, UInt8.toNat_toUInt32, hsh,
+    Nat.mod_eq_of_lt (Nat.mul_lt_mul_of_pos_right hj (by decide))]
+  exact nat_byte_lane_testBit b 32 (j * 8) j k idx rfl
+    (Nat.mul_le_mul_right 8 hj) (Nat.mul_le_mul_right 8 hk) hidx
 private theorem lane4_or (b0 b1 b2 b3 : Bool) {k : Nat} (hk : k < 4) :
     ((decide (0 = k) && b0) || (decide (1 = k) && b1) || (decide (2 = k) && b2) ||
       (decide (3 = k) && b3)) =
