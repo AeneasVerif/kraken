@@ -2,10 +2,11 @@ module
 
 public import LeanQbe.T.Arm64.BenchAbi
 public import LeanQbe.T.Examples.BenchmarkCertKit
+public import LeanQbe.T.Arm64.KernelsOracle
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
-meta import LeanQbe.T.MainHints
+meta import LeanQbe.T.Arm64.KernelsOracle
 meta import LeanQbe.T.Examples.Bignum
 
 /-!
@@ -26,11 +27,11 @@ open Kraken (Labels)
 open scoped LeanQbe.T
 
 linked_seg_cert! mul4x4Cert armTarget armLayout armLegalTarget armLabelClean
-  mul4x4Module (hints := live) (compile := true)
+  mul4x4Module (hints := KernelsOracle.mul4x4Hints) (compile := true)
 linked_seg_cert! addMod25519Cert armTarget armLayout armLegalTarget armLabelClean
-  addMod25519Module (hints := live) (compile := true)
+  addMod25519Module (hints := KernelsOracle.addMod25519Hints) (compile := true)
 linked_seg_cert! subMod25519Cert armTarget armLayout armLegalTarget armLabelClean
-  subMod25519Module (hints := live) (compile := true)
+  subMod25519Module (hints := KernelsOracle.subMod25519Hints) (compile := true)
 
 @[expose] def mul4x4Hints : List armTarget.toIsa.Hints :=
   chunksHints mul4x4Cert.chunks

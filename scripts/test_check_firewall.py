@@ -966,15 +966,9 @@ class TestHintsFirewall(unittest.TestCase):
     def test_hints_firewall_gf_shrink_only_and_self_pruning(self) -> None:
         expected_gf = {
             "LeanQbe/Claims/Arm64/AsmV2.lean",
-            "LeanQbe/Claims/Arm64/Compiler.lean",
-            "LeanQbe/Claims/Arm64/Kernels.lean",
             "LeanQbe/Claims/Arm64/LcnfRuntime.lean",
-            "LeanQbe/Claims/Arm64/Lrat.lean",
             "LeanQbe/Claims/X64/AsmV2.lean",
-            "LeanQbe/Claims/X64/Compiler.lean",
-            "LeanQbe/Claims/X64/Kernels.lean",
             "LeanQbe/Claims/X64/LcnfRuntime.lean",
-            "LeanQbe/Claims/X64/Lrat.lean",
         }
         self.assertEqual(set(cf.H1_CLAIMS_GF), expected_gf)
         cache: dict[str, list[cf.ImportStmt]] = {}

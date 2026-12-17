@@ -3,11 +3,13 @@ module
 public import LeanQbe.T.Amd64.BenchAbi
 public import LeanQbe.T.LinkRecLemmas
 public import LeanQbe.T.Examples.BenchmarkCertKit
+public import LeanQbe.T.Amd64.CompilerOracle
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Mem
 import Kraken.Separation
 meta import Lean
-meta import LeanQbe.T.MainSplice
+meta import LeanQbe.T.MainCertMeta
+meta import LeanQbe.T.Amd64.CompilerOracle
 meta import LeanQbe.T.LinkRec
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.LinkRec
@@ -29,8 +31,8 @@ open Kraken (Labels)
 
 /-! ## 1. Hint Splicing and Kernel-Certified `CompiledRec` Bundles -/
 
-splice_module_hints evenOddHints x64Isa x64LegalTarget evenOddRecMod.fns
-splice_module_hints recSumHints  x64Isa x64LegalTarget recSumMod.fns
+@[expose] def evenOddHints : List x64Isa.Hints := CompilerOracle.evenOddRecHints
+@[expose] def recSumHints  : List x64Isa.Hints := CompilerOracle.recSumHints
 
 meta section
 private def spliceRecOut (codeNm baseNm stepNm : Lean.Name)
@@ -48,14 +50,12 @@ private def spliceRecOut (codeNm baseNm stepNm : Lean.Name)
       addCertDef (ns ++ stepNm) (Lean.mkConst ``Nat) (Lean.mkNatLit step) true
 
 run_cmd do
-  let eoHs := evenOddRecMod.fns.map (Fn.computeHints x64Isa x64LegalTarget)
   spliceRecOut `evenOddCode `evenOddBase `evenOddStep
     (compileModuleRec x64Isa x64LegalTarget x64Isa.frame.raBytes [] [] 0 32 2048
-      evenOddRecMod.fns eoHs)
-  let rsHs := recSumMod.fns.map (Fn.computeHints x64Isa x64LegalTarget)
+      evenOddRecMod.fns CompilerOracle.evenOddRecHints)
   spliceRecOut `recSumCode `recSumBase `recSumStep
     (compileModuleRec x64Isa x64LegalTarget x64Isa.frame.raBytes [] ["out_of_fuel"] 16 16 2048
-      recSumMod.fns rsHs)
+      recSumMod.fns CompilerOracle.recSumHints)
 end
 
 theorem evenOdd_cm :

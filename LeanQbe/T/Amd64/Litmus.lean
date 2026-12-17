@@ -2,13 +2,14 @@ module
 
 public import LeanQbe.T.Amd64.BenchAbi
 public import LeanQbe.T.Examples.BenchmarkCertKit
+public import LeanQbe.T.Amd64.CompilerOracle
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Mem
 import Kraken.Separation
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
-meta import LeanQbe.T.MainHints
+meta import LeanQbe.T.Amd64.CompilerOracle
 meta import LeanQbe.T.Examples.LitmusProgs
 
 /-!
@@ -29,25 +30,25 @@ open Kraken (Labels)
 open scoped LeanQbe.T
 
 linked_seg_cert! tracerCert  x64Target x64Layout x64LegalTarget x64LabelClean
-  tracerModule  (hints := live) (compile := true)
+  tracerModule (hints := CompilerOracle.tracerHints) (compile := true)
 linked_seg_cert! ifelseCert  x64Target x64Layout x64LegalTarget x64LabelClean
-  ifelseModule  (hints := live) (compile := true)
+  ifelseModule (hints := CompilerOracle.ifelseHints) (compile := true)
 linked_seg_cert! sumtoCert   x64Target x64Layout x64LegalTarget x64LabelClean
-  sumtoModule   (hints := live) (compile := true)
+  sumtoModule (hints := CompilerOracle.sumtoHints) (compile := true)
 linked_seg_cert! evenoddCert x64Target x64Layout x64LegalTarget x64LabelClean
-  evenoddModule (hints := live) (compile := true)
+  evenoddModule (hints := CompilerOracle.evenoddHints) (compile := true)
 linked_seg_cert! nestedCert  x64Target x64Layout x64LegalTarget x64LabelClean
-  nestedModule  (hints := live) (compile := true)
+  nestedModule (hints := CompilerOracle.nestedHints) (compile := true)
 linked_seg_cert! swapCert    x64Target x64Layout x64LegalTarget x64LabelClean
-  swapModule    (hints := live) (compile := true)
+  swapModule (hints := CompilerOracle.swapHints) (compile := true)
 linked_seg_cert! spill10Cert x64Target x64Layout x64LegalTarget x64LabelClean
-  spill10Module (hints := live) (compile := true)
+  spill10Module (hints := CompilerOracle.spill10Hints) (compile := true)
 linked_seg_cert! callincCert x64Target x64Layout x64LegalTarget x64LabelClean
-  callincModule (hints := live) (compile := true)
+  callincModule (hints := CompilerOracle.callincHints) (compile := true)
 linked_seg_cert! twiceCert   x64Target x64Layout x64LegalTarget x64LabelClean
-  twiceModule   (hints := live) (exits := ["fail"]) (compile := true)
+  twiceModule (hints := CompilerOracle.twiceHints) (exits := ["fail"]) (compile := true)
 linked_seg_cert! sumcallCert x64Target x64Layout x64LegalTarget x64LabelClean
-  sumcallModule (hints := live) (compile := true)
+  sumcallModule (hints := CompilerOracle.sumcallHints) (compile := true)
 
 @[expose] def tracerHints  : List x64Target.toIsa.Hints := chunksHints tracerCert.chunks
 @[expose] def ifelseHints  : List x64Target.toIsa.Hints := chunksHints ifelseCert.chunks

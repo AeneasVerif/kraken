@@ -2,13 +2,14 @@ module
 
 public import LeanQbe.T.Arm64.BenchAbi
 public import LeanQbe.T.Examples.BenchmarkCertKit
+public import LeanQbe.T.Arm64.CompilerOracle
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Mem
 import Kraken.Separation
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
-meta import LeanQbe.T.MainHints
+meta import LeanQbe.T.Arm64.CompilerOracle
 meta import LeanQbe.T.Examples.LitmusProgs
 
 /-!
@@ -29,25 +30,25 @@ open Kraken (Labels)
 open scoped LeanQbe.T
 
 linked_seg_cert! tracerCert  armTarget armLayout armLegalTarget armLabelClean
-  tracerModule  (hints := live) (compile := true)
+  tracerModule (hints := CompilerOracle.tracerHints) (compile := true)
 linked_seg_cert! ifelseCert  armTarget armLayout armLegalTarget armLabelClean
-  ifelseModule  (hints := live) (compile := true)
+  ifelseModule (hints := CompilerOracle.ifelseHints) (compile := true)
 linked_seg_cert! sumtoCert   armTarget armLayout armLegalTarget armLabelClean
-  sumtoModule   (hints := live) (compile := true)
+  sumtoModule (hints := CompilerOracle.sumtoHints) (compile := true)
 linked_seg_cert! evenoddCert armTarget armLayout armLegalTarget armLabelClean
-  evenoddModule (hints := live) (compile := true)
+  evenoddModule (hints := CompilerOracle.evenoddHints) (compile := true)
 linked_seg_cert! nestedCert  armTarget armLayout armLegalTarget armLabelClean
-  nestedModule  (hints := live) (compile := true)
+  nestedModule (hints := CompilerOracle.nestedHints) (compile := true)
 linked_seg_cert! swapCert    armTarget armLayout armLegalTarget armLabelClean
-  swapModule    (hints := live) (compile := true)
+  swapModule (hints := CompilerOracle.swapHints) (compile := true)
 linked_seg_cert! spill10Cert armTarget armLayout armLegalTarget armLabelClean
-  spill10Module (hints := live) (compile := true)
+  spill10Module (hints := CompilerOracle.spill10Hints) (compile := true)
 linked_seg_cert! callincCert armTarget armLayout armLegalTarget armLabelClean
-  callincModule (hints := live) (compile := true)
+  callincModule (hints := CompilerOracle.callincHints) (compile := true)
 linked_seg_cert! twiceCert   armTarget armLayout armLegalTarget armLabelClean
-  twiceModule   (hints := live) (exits := ["fail"]) (compile := true)
+  twiceModule (hints := CompilerOracle.twiceHints) (exits := ["fail"]) (compile := true)
 linked_seg_cert! sumcallCert armTarget armLayout armLegalTarget armLabelClean
-  sumcallModule (hints := live) (compile := true)
+  sumcallModule (hints := CompilerOracle.sumcallHints) (compile := true)
 
 @[expose] def tracerHints  : List armTarget.toIsa.Hints := chunksHints tracerCert.chunks
 @[expose] def ifelseHints  : List armTarget.toIsa.Hints := chunksHints ifelseCert.chunks
