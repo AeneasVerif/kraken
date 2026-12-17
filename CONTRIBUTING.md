@@ -3,6 +3,19 @@
 See [GUIDELINES.md](GUIDELINES.md) for coding, semantics design, proof, testing,
 and PR standards.
 
+## Submitting a pull request
+
+Submitting pull requests is only allowed for collaborators. If you would like to
+contribute, please reach out to us on the [Kraken
+channel](https://leanprover.zulipchat.com/#narrow/channel/666579-Kraken) over at the Lean
+Zulip, mentioning:
+- what feature you would like to contribute
+- a link to the issue(s) that your pull request fixes
+- why your contribution will bring more value than just prompting an agent to
+  fix the request -- what have you to bring that we can't do already with a
+  simple prompt?
+- your github username to be added.
+
 ## Pull request reviews
 
 - You can request a reviewer on your PR or ping someone in a PR comment to ask for a review
