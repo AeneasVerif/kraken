@@ -25,7 +25,6 @@ import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import Kraken.Separation
-import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -56,6 +55,19 @@ open LeanQbe.T.Examples.Flint.Src.Qqbar
 open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.QqbarDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
+
+private theorem qb_wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
+    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
+private theorem qb_wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Expr Val Cont rs}
+    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
+    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
+private theorem qb_ar_top_bv {ar : ArenaState} (hwf : ar.Wf) :
+    (BitVec.ofNat 64 ar.top).toNat = ar.top := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt
+    (Nat.le_trans hwf.1 (Nat.le_add_left _ _)) hwf.2.2.2.2)]
 
 public section
 
@@ -175,7 +187,7 @@ theorem q_composed_op_root {PA PB Rz : FmpzPoly} {zx zy : CComplex} {sx sy scRes
 theorem q_polyIntPow_dvd_of_dvd {a b : Int} (h : a ∣ b) (k : Nat) :
     polyIntPow a k ∣ polyIntPow b k := by
   induction k with
-  | zero => exact ⟨1, by unfold polyIntPow; omega⟩
+  | zero => exact ⟨1, rfl⟩
   | succ m ih =>
     obtain ⟨t1, ht1⟩ := h; obtain ⟨t2, ht2⟩ := ih
     exact ⟨t1 * t2, by simp only [polyIntPow]; rw [ht2, ht1]; grind⟩
@@ -186,7 +198,7 @@ private theorem q_natCast_dvd_of_dvd_natAbs {n : Nat} {a : Int} (h : n ∣ a.nat
   have hk' : (a.natAbs : Int) = (n : Int) * (k : Int) := by rw [hk, Int.natCast_mul]
   rcases Int.natAbs_eq a with hpos | hneg
   · exact ⟨(k : Int), by rw [← hk']; exact hpos⟩
-  · exact ⟨-(k : Int), by rw [Int.mul_neg, ← hk']; omega⟩
+  · exact ⟨-(k : Int), by rw [Int.mul_neg, ← hk']; exact hneg⟩
 
 theorem q_lcm_scale_div {cx cy : Int} (hcx : cx ≠ 0) (hcy : cy ≠ 0) :
     let g : Int := (Nat.gcd cx.natAbs cy.natAbs : Int)
@@ -195,7 +207,8 @@ theorem q_lcm_scale_div {cx cy : Int} (hcx : cx ≠ 0) (hcy : cy ≠ 0) :
   dsimp only
   have hgnat : 0 < Nat.gcd cx.natAbs cy.natAbs :=
     Nat.gcd_pos_of_pos_left _ (Int.natAbs_pos.mpr hcx)
-  have hgNe : (Nat.gcd cx.natAbs cy.natAbs : Int) ≠ 0 := by omega
+  have hgNe : (Nat.gcd cx.natAbs cy.natAbs : Int) ≠ 0 :=
+    Int.natCast_ne_zero.mpr (Nat.ne_of_gt hgnat)
   have hgx : (Nat.gcd cx.natAbs cy.natAbs : Int) ∣ cx :=
     q_natCast_dvd_of_dvd_natAbs (Nat.gcd_dvd_left cx.natAbs cy.natAbs)
   have hgy : (Nat.gcd cx.natAbs cy.natAbs : Int) ∣ cy :=
@@ -237,11 +250,13 @@ theorem q_binDom_load_lens {st : PoolState} {resPtr xPtr yPtr : BitVec 64} {Px P
   obtain ⟨alY, h1Y'⟩ := fmpzPolyAt_to_atCap h1Y
   have hY : (FmpzPolyAtCap st yPtr Py alY ⋆ (AcbAt st (yPtr + 24#64) encY ⋆ Ry)) m :=
     sep_iff.mpr ⟨m1Y, m2Y, huY0, hdY0, h1Y', h2Y⟩
-  obtain ⟨_, _, _, hnormX, _, _, hltX, _, huX⟩ := fmpzPolyAtCap_unpack hX
-  obtain ⟨_, _, _, hnormY, _, _, hltY, _, huY⟩ := fmpzPolyAtCap_unpack hY
+  obtain ⟨_, _, _, hnormX, hhsX, hleX, hltX, _, huX⟩ := fmpzPolyAtCap_unpack hX
+  obtain ⟨_, _, _, hnormY, hhsY, hleY, hltY, _, huY⟩ := fmpzPolyAtCap_unpack hY
   exact ⟨loadVal_cell64 (fperm% huX), loadVal_cell64 (fperm% huY),
-    q_qqbarIsoAt_len_ge2 hnormX hneX hevX, by omega,
-    q_qqbarIsoAt_len_ge2 hnormY hneY hevY, by omega⟩
+    q_qqbarIsoAt_len_ge2 hnormX hneX hevX,
+    Nat.lt_of_le_of_lt (hhsX ▸ hleX ▸ Nat.le_add_right _ _) hltX,
+    q_qqbarIsoAt_len_ge2 hnormY hneY hevY,
+    Nat.lt_of_le_of_lt (hhsY ▸ hleY ▸ Nat.le_add_right _ _) hltY⟩
 
 theorem q_region48_to_3rats {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (region p 48 ⋆ R) m) :
@@ -251,7 +266,7 @@ theorem q_region48_to_3rats {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
   have h2 : (region (p + 16#64) 16 ⋆ region ((p + 16#64) + 16#64) 16 ⋆
       region p 16 ⋆ R) m := by
     rw [show (32 : Nat) = 16 + 16 by decide, region_split (by decide)] at h1; fperm h1
-  rw [show (p + 16#64) + 16#64 = p + 32#64 by bv_omega] at h2
+  rw [BitVec.add_assoc p 16#64 16#64] at h2
   fsep_apply! [q_region16_to_bigRatSlot] at h2
   fperm h2
 
@@ -284,7 +299,7 @@ theorem q_3rats_to_region48 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (region p 48 ⋆ R) m := by
   fsep_apply! [q_bigRatSlot_to_region16] at hm
   have h12 : ((region (p + 16#64) 16 ⋆ region ((p + 16#64) + 16#64) 16) ⋆ region p 16 ⋆ R) m := by
-    rw [show (p + 16#64) + 16#64 = p + 32#64 by bv_omega]; fperm hm
+    rw [BitVec.add_assoc p 16#64 16#64]; fperm hm
   rw [← region_split (n1 := 16) (n2 := 16) (by decide)] at h12
   have h012 : ((region p 16 ⋆ region (p + 16#64) 32) ⋆ R) m := fperm% h12
   rw [← region_split (n1 := 16) (n2 := 32) (by decide)] at h012; fperm h012
@@ -459,7 +474,7 @@ theorem qqbar_binop_wp (Γ : Env)
   have hAc0 := qqbarCtxPtrs_to_arbCtx (fperm% hm :
     (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st ar s0 c0 ⋆ _) m)
   obtain ⟨_, _, _, hAcb0⟩ := arbCtxPtrs_to_acbCtx hAc0; unfold AcbCtxPtrs at hAcb0
-  wp_unfold; refine ⟨arbPtr, q_qqbarCtxPtrs_load_arb (fperm% hm), ?_⟩
+  fsteps_straight; refine qb_wp_ld (q_qqbarCtxPtrs_load_arb (fperm% hm)) ?_
   let PostB := BinopScrPost ctxPtr polyPtr arbPtr poolPtr arenaPtr s0 resPtr xPtr yPtr isMul
     c0 st ar Px Py zx zy dRes dX dY R
   refine wp_join0 (fun mA => m = mA) (fun _ mA hEq => ?_) (fun _ hAfter1 => ?_)
@@ -470,7 +485,7 @@ theorem qqbar_binop_wp (Γ : Env)
           ((BitVec.ofNat 64 Px.length = 2#64 ∧ rq = xPtr) ∨
            (BitVec.ofNat 64 Px.length ≠ 2#64 ∧ rq = yPtr)))
       rotate_left
-      · wp_unfold; refine ⟨BitVec.ofNat 64 Px.length, hldX, ?_⟩
+      · fsteps_straight; refine qb_wp_ld hldX ?_
         fbranch hx2 hxN2
         · exact hJ xPtr m ⟨rfl, Or.inl ⟨hx2, rfl⟩⟩
         · exact hJ yPtr m ⟨rfl, Or.inr ⟨hxN2, rfl⟩⟩
@@ -478,7 +493,7 @@ theorem qqbar_binop_wp (Γ : Env)
       fjoin_vars (inv := fun aq mR => m = mR ∧
           ((rq = xPtr ∧ aq = yPtr) ∨ (rq = yPtr ∧ aq = xPtr)))
       rotate_left
-      · wp_unfold; refine ⟨BitVec.ofNat 64 Px.length, hldX, ?_⟩
+      · fsteps_straight; refine qb_wp_ld hldX ?_
         fbranch hx2 hxN2
         · rcases hrq with ⟨_, rfl⟩ | ⟨hN, _⟩
           · exact hJ yPtr m ⟨rfl, Or.inl ⟨rfl, rfl⟩⟩
@@ -487,13 +502,17 @@ theorem qqbar_binop_wp (Γ : Env)
           · exact absurd hE hxN2
           · exact hJ xPtr m ⟨rfl, Or.inr ⟨rfl, rfl⟩⟩
       rintro ⟨rfl, hpair⟩
-      wp_unfold; refine ⟨s0, arbCtxPtrs_load_scr hAc0, BitVec.ofNat 64 c0,
-        arbCtxPtrs_load_cap hAc0, ?_⟩
+      fsteps_straight; refine qb_wp_ld (arbCtxPtrs_load_scr hAc0) ?_
+      fsteps_straight; refine qb_wp_ld (arbCtxPtrs_load_cap hAc0) ?_
+      fsteps_straight
       refine wp_call_spec hArbAlloc ?_; dsimp only [vals, Arg.val]
       refine ⟨poolPtr, s0, c0, _, hc0, hs0, hfit, fperm% hAcb0, fun rPtr m1 hres => ?_⟩
       dsimp only
       fjoin_vars (inv := fun okE mE => PostB okE mE)
-      · exact fun hE => by wp_unfold; exact q_binop_scr_restore hc0 hs0 hfit hE hQ
+      · exact fun hE => by
+          obtain ⟨hok1, hok2, hQr⟩ := q_binop_scr_restore hc0 hs0 hfit hE hQ
+          fsteps_straight; refine qb_wp_st hok1 ?_; fsteps_straight; refine qb_wp_st hok2 ?_
+          fsteps_straight; exact hQr
       have hOut := hJ
       rcases hres with ⟨hr0, hm1⟩ | ⟨hrEq, hrNz, hle16, hm1⟩
       · subst hr0; fbranch h0 h0'; · exact absurd rfl h0
@@ -559,24 +578,28 @@ theorem qqbar_binop_wp (Γ : Env)
           exact hOut 0#64 m2 ⟨st1, ar, dRes, 16, hle16, Or.inl rfl, hwf1, hExt01, hwfAr,
             ArenaState.Extends.refl _, ArenaState.Conserves.refl _ _,
             fun h => absurd h (by decide), fun _ => fperm% hmF⟩
-    · refine ⟨BitVec.ofNat 64 Px.length, hldX, ?_⟩
+    · fsteps_straight; refine qb_wp_ld hldX ?_
       fbranch hx2 hxN2; · exact hOneRat m rfl
-      refine ⟨BitVec.ofNat 64 Py.length, hldY, ?_⟩
+      fsteps_straight; refine qb_wp_ld hldY ?_
       fbranch hy2 hyN2; · exact hOneRat m rfl
       refine wp_call_spec hComposed ?_; dsimp only [vals, Arg.val]
       exact ⟨polyPtr, arbPtr, poolPtr, arenaPtr, s0, c0, st, ar, Px, Py, zx, zy, dRes, dX, dY, R,
         hwfSt, hwfAr, hm, hQ⟩
-  · refine ⟨BitVec.ofNat 64 Px.length, hldX, ?_⟩
+  · fsteps_straight; refine qb_wp_ld hldX ?_
     fbranch hx2 hxN2; rotate_left; · exact hAfter1 m rfl
-    refine ⟨BitVec.ofNat 64 Py.length, hldY, ?_⟩
+    fsteps_straight; refine qb_wp_ld hldY ?_
     fbranch hy2 hyN2; rotate_left; · exact hAfter1 m rfl
-    wp_unfold; refine ⟨s0, arbCtxPtrs_load_scr hAc0, BitVec.ofNat 64 c0,
-      arbCtxPtrs_load_cap hAc0, ?_⟩
+    fsteps_straight; refine qb_wp_ld (arbCtxPtrs_load_scr hAc0) ?_
+    fsteps_straight; refine qb_wp_ld (arbCtxPtrs_load_cap hAc0) ?_
+    fsteps_straight
     refine wp_call_spec hArbAlloc ?_; dsimp only [vals, Arg.val]
     refine ⟨poolPtr, s0, c0, _, hc0, hs0, hfit, fperm% hAcb0, fun rw m1 hres => ?_⟩
     dsimp only
     fjoin_vars (inv := fun okE mE => PostB okE mE)
-    · exact fun hE => by wp_unfold; exact q_binop_scr_restore hc0 hs0 hfit hE hQ
+    · exact fun hE => by
+        obtain ⟨hok1, hok2, hQr⟩ := q_binop_scr_restore hc0 hs0 hfit hE hQ
+        fsteps_straight; refine qb_wp_st hok1 ?_; fsteps_straight; refine qb_wp_st hok2 ?_
+        fsteps_straight; exact hQr
     have hOut := hJ
     rcases hres with ⟨hrw0, hm1⟩ | ⟨hrwEq, hrwNz, hle48, hm1⟩
     · subst hrw0; fbranch h0 h0'; · exact absurd rfl h0
@@ -601,12 +624,11 @@ theorem qqbar_binop_wp (Γ : Env)
     have h3R := q_region48_to_3rats (fperm% hm1A : (region s0 48 ⋆ _) m1)
     refine q_bin_get_fmpq_x hGetQ hwfSt hwfAr (fperm% h3R)
       (fun rc1 st1 m2 _ hwf1 hExt01 => ⟨fun h1 qx hzxQ hm2 => ?_, fun h0 hm2 => ?_⟩)
-    · subst h1; dsimp only; fbranch h1Nz h10; rotate_left; · exact absurd h10 (by decide)
-      wp_unfold
-      rw [show BitVec.signExtend 64 (1 : BitVec 32) * (16 : BitVec 64) = 16#64 from by decide]
+    · subst h1; fguard; fsteps_straight
+      rw [show (1#64 : BitVec 64) * 16 = 16#64 from by decide]
       refine q_bin_get_fmpq_y hGetQ hwf1 hwfAr (fperm% hm2)
         (fun rc2 st2 m3 _ hwf2 hExt12 => ⟨fun h2 qy hzyQ hm3 => ?_, fun h0 hm3 => ?_⟩)
-      · subst h2; dsimp only; fbranch h2Nz h20; rotate_left; · exact absurd h20 (by decide)
+      · subst h2; fguard
         have hExt02 := PoolState.Extends.trans hExt01 hExt12
         have hqx2 := sep_mono (P' := BigRat.AtRat st2 s0 qx)
           (fun _ h => q_bigRat_atRat_mono hExt12 h)
@@ -630,57 +652,41 @@ theorem qqbar_binop_wp (Γ : Env)
               _) m3)
           have hldP := q_qqbarCtxPtrs_load_poly (m := m3) (fperm% hqx2)
           have hldPool := q_qqbarCtxPtrs_load_pool (m := m3) (fperm% hqx2)
+          have hs32 : (2#64 : BitVec 64) * 16 = 32#64 := by decide
+          have hs16 : (1#64 : BitVec 64) * 16 = 16#64 := by decide
           fbranch hmulNz hmul0
-          · wp_unfold
-            rw [show BitVec.signExtend 64 (2 : BitVec 32) * (16 : BitVec 64) = 32#64 from by decide,
-              show BitVec.signExtend 64 (1 : BitVec 32) * (16 : BitVec 64) = 16#64 from by decide]
-            refine ⟨polyPtr, hldP, poolPtr, hldPool, ?_⟩
+          · refine qb_wp_ld hldP ?_; refine qb_wp_ld hldPool ?_
+            fsteps_straight; rw [hs32, hs16]
             refine wp_call_spec hBrMul ?_; dsimp only [vals, Arg.val]
             refine ⟨st2, qx, qy, _, hwf2, fperm% hu3,
-              fun rc3 st3 m4 h013 hwf3 hExt23 => ⟨fun h13 hm4 => ?_, fun h03 hm4 => ?_⟩⟩
+              fun rc3 st3 m4 _ hwf3 hExt23 => ⟨fun h13 hm4 => ?_, fun h03 hm4 => ?_⟩⟩
             · subst h13
               have hC4 := qqbarCtxPtrs_pack (m := m4) hc48' hs48' hfit48' (fperm% hm4)
-              have hB4 := sep_mono
-                (P' := QqbarBinDomPre st3 resPtr xPtr yPtr Px Py zx zy dRes dX dY)
-                (fun _ h => q_binDomPre_mono hExt23 h)
-                (fperm% hC4 : (QqbarBinDomPre st2 _ _ _ _ _ _ _ _ _ _ ⋆ _) m4)
+              fsep_apply [q_binDomPre_mono hExt23] at hC4
               exact hBopExit 1#64 m4 ⟨st3, Or.inr rfl, hwf3, hExt23,
-                fun _ => by
-                  simp only [show isMul ≠ 0#64 from hmulNz, ↓reduceIte]; fperm hB4,
+                fun _ => by simp only [show isMul ≠ 0#64 from hmulNz, ↓reduceIte]; fperm hC4,
                 fun h => absurd h (by decide)⟩
             · subst h03
               have hC4 := qqbarCtxPtrs_pack (m := m4) hc48' hs48' hfit48' (fperm% hm4)
-              have hB4 := sep_mono
-                (P' := QqbarBinDomPre st3 resPtr xPtr yPtr Px Py zx zy dRes dX dY)
-                (fun _ h => q_binDomPre_mono hExt23 h)
-                (fperm% hC4 : (QqbarBinDomPre st2 _ _ _ _ _ _ _ _ _ _ ⋆ _) m4)
+              fsep_apply [q_binDomPre_mono hExt23] at hC4
               exact hBopExit 0#64 m4 ⟨st3, Or.inl rfl, hwf3, hExt23,
-                fun h => absurd h (by decide), fun _ => fperm% hB4⟩
-          · wp_unfold
-            rw [show BitVec.signExtend 64 (2 : BitVec 32) * (16 : BitVec 64) = 32#64 from by decide,
-              show BitVec.signExtend 64 (1 : BitVec 32) * (16 : BitVec 64) = 16#64 from by decide]
-            refine ⟨polyPtr, hldP, poolPtr, hldPool, ?_⟩
+                fun h => absurd h (by decide), fun _ => fperm% hC4⟩
+          · refine qb_wp_ld hldP ?_; refine qb_wp_ld hldPool ?_
+            fsteps_straight; rw [hs32, hs16]
             refine wp_call_spec hBrAdd ?_; dsimp only [vals, Arg.val]
             refine ⟨st2, qx, qy, _, hwf2, fperm% hu3,
-              fun rc3 st3 m4 h013 hwf3 hExt23 => ⟨fun h13 hm4 => ?_, fun h03 hm4 => ?_⟩⟩
+              fun rc3 st3 m4 _ hwf3 hExt23 => ⟨fun h13 hm4 => ?_, fun h03 hm4 => ?_⟩⟩
             · subst h13
               have hC4 := qqbarCtxPtrs_pack (m := m4) hc48' hs48' hfit48' (fperm% hm4)
-              have hB4 := sep_mono
-                (P' := QqbarBinDomPre st3 resPtr xPtr yPtr Px Py zx zy dRes dX dY)
-                (fun _ h => q_binDomPre_mono hExt23 h)
-                (fperm% hC4 : (QqbarBinDomPre st2 _ _ _ _ _ _ _ _ _ _ ⋆ _) m4)
+              fsep_apply [q_binDomPre_mono hExt23] at hC4
               exact hBopExit 1#64 m4 ⟨st3, Or.inr rfl, hwf3, hExt23,
-                fun _ => by
-                  simp only [show isMul = 0#64 from hmul0, ↓reduceIte]; fperm hB4,
+                fun _ => by simp only [show isMul = 0#64 from hmul0, ↓reduceIte]; fperm hC4,
                 fun h => absurd h (by decide)⟩
             · subst h03
               have hC4 := qqbarCtxPtrs_pack (m := m4) hc48' hs48' hfit48' (fperm% hm4)
-              have hB4 := sep_mono
-                (P' := QqbarBinDomPre st3 resPtr xPtr yPtr Px Py zx zy dRes dX dY)
-                (fun _ h => q_binDomPre_mono hExt23 h)
-                (fperm% hC4 : (QqbarBinDomPre st2 _ _ _ _ _ _ _ _ _ _ ⋆ _) m4)
+              fsep_apply [q_binDomPre_mono hExt23] at hC4
               exact hBopExit 0#64 m4 ⟨st3, Or.inl rfl, hwf3, hExt23,
-                fun h => absurd h (by decide), fun _ => fperm% hB4⟩
+                fun h => absurd h (by decide), fun _ => fperm% hC4⟩
         rintro ⟨stB, hbop01, hwfB, hExt2B, hB1, hB0⟩
         have hExt0B := PoolState.Extends.trans hExt02 hExt2B
         fjoin_vars (inv := fun okI mI => PostB okI mI)
@@ -696,8 +702,8 @@ theorem qqbar_binop_wp (Γ : Env)
         have hFailB := q_binDom_pre_to_fail (fperm% hmB1 :
           (QqbarBinDomPre stB resPtr xPtr yPtr Px Py zx zy dRes dX dY ⋆ _) mB)
         unfold QqbarBinDomFail at hFailB
-        wp_unfold
-        rw [show BitVec.signExtend 64 (2 : BitVec 32) * (16 : BitVec 64) = 32#64 from by decide]
+        fsteps_straight
+        rw [show (2#64 : BitVec 64) * 16 = 32#64 from by decide]
         refine wp_call_spec hSetQ ?_; dsimp only [vals, Arg.val]
         refine ⟨polyPtr, arbPtr, poolPtr, arenaPtr, s0 + 48#64, c0 - 48, stB, ar,
           (if isMul = 0#64 then qx + qy else qx * qy), dRes, _, hwfB, hwfAr,
@@ -783,11 +789,15 @@ private theorem q_inRange208_iff {t : BitVec 64} (j : BitVec 64) :
     rw [hsub, BitVec.toNat_sub]; rfl
   rw [hsubNat]; have hd : (j - t).toNat < 2 ^ 64 := (j - t).isLt
   by_cases hlt : (j - t).toNat < 104
-  · exact ⟨fun _ => by omega, fun _ => Or.inl hlt⟩
-  · rw [show (2 ^ 64 - 104 + (j - t).toNat) % 2 ^ 64 = (j - t).toNat - 104 by
-      rw [show 2 ^ 64 - 104 + (j - t).toNat = 2 ^ 64 + ((j - t).toNat - 104) by omega,
-        Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]]
-    exact ⟨fun h => by rcases h with h | h <;> omega, fun h => Or.inr (by omega)⟩
+  · exact ⟨fun _ => Nat.lt_trans hlt (by decide), fun _ => Or.inl hlt⟩
+  · have hge : 104 ≤ (j - t).toNat := Nat.not_lt.mp hlt
+    rw [show (2 ^ 64 - 104 + (j - t).toNat) % 2 ^ 64 = (j - t).toNat - 104 by
+      rw [show 2 ^ 64 - 104 + (j - t).toNat = 2 ^ 64 + ((j - t).toNat - 104) by
+            rw [← Nat.add_sub_assoc hge, Nat.sub_add_comm (by decide)],
+        Nat.add_mod_left, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hd)]]
+    exact ⟨fun h => h.elim (fun h1 => Nat.lt_trans h1 (by decide))
+        (fun h2 => (Nat.sub_lt_iff_lt_add hge).mp h2),
+      fun h => Or.inr ((Nat.sub_lt_iff_lt_add hge).mpr h)⟩
 
 private def DerivedUokPost (ctxPtr polyPtr arbPtr poolPtr arenaPtr s0 resPtr xPtr yPtr t opTag :
     BitVec 64) (c0 : Nat) (st0 : PoolState) (ar0 : ArenaState) (Px Py : FmpzPoly)
@@ -983,8 +993,9 @@ theorem qqbar_derived_binop_wp (Γ : Env)
     (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st ar s0 c0 ⋆ _) m)
   have hldTop : loadVal m i64 (arenaPtr + 8#64) = some (BitVec.ofNat 64 ar.top) := by
     unfold FlintArenaAt at hu0; exact loadVal_cell64 (fperm% hu0)
-  wp_unfold; refine ⟨polyPtr, q_qqbarCtxPtrs_load_poly (fperm% hm),
-    arenaPtr, q_qqbarCtxPtrs_load_arena (fperm% hm), BitVec.ofNat 64 ar.top, hldTop, ?_⟩
+  fsteps_straight; refine qb_wp_ld (q_qqbarCtxPtrs_load_poly (fperm% hm)) ?_
+  fsteps_straight; refine qb_wp_ld (q_qqbarCtxPtrs_load_arena (fperm% hm)) ?_
+  fsteps_straight; refine qb_wp_ld hldTop ?_; fsteps_straight
   refine wp_call_spec hArenaAlloc ?_; dsimp only [vals, Arg.val]
   refine ⟨ar, _, hwfAr, fperm% hu0, fun tPtr m1 hres => ?_⟩
   dsimp only
@@ -1007,7 +1018,7 @@ theorem qqbar_derived_binop_wp (Γ : Env)
   refine ⟨_, fperm% h2H, fun m2 hm2 => ?_⟩
   dsimp only
   have hS0 := q_qqbarEmptySlot_withDom (fperm% hm2 : (QqbarEmptySlot tPtr ⋆ _) m2)
-  wp_unfold; rw [show BitVec.signExtend 64 (1 : BitVec 32) * (104 : BitVec 64) = 104#64 by decide]
+  fsteps_straight; rw [show (1#64 : BitVec 64) * 104 = 104#64 by decide]
   refine wp_call_spec hInit ?_; dsimp only [vals, Arg.val]
   refine ⟨_, fperm% hS0, fun m3 hm3 => ?_⟩
   dsimp only
@@ -1101,14 +1112,12 @@ theorem qqbar_derived_binop_wp (Γ : Env)
     · exact fun h => hBOut bok' mB' h
     have hBIn := hJ; fbranch hop0 hopN0
     · simp only [show opTag = 0#64 from hop0, ↓reduceIte] at hmU1
-      wp_unfold
-      rw [show BitVec.signExtend 64 (1 : BitVec 32) * (104 : BitVec 64) = 104#64 by decide]
+      fsteps_straight; rw [show (1#64 : BitVec 64) * 104 = 104#64 by decide]
       exact q_derived_bin_call hAdd
         (by simp only [show opTag = 0#64 from hop0, ↓reduceIte]; exact q_cAdd_neg_eq_cSub zx zy)
         hwf1 hExt01S hwfAr hwfAr1U hExt01U hcovU (fperm% hmU1) hBIn
     · simp only [show opTag ≠ 0#64 from hopN0, ↓reduceIte] at hmU1
-      wp_unfold
-      rw [show BitVec.signExtend 64 (1 : BitVec 32) * (104 : BitVec 64) = 104#64 by decide]
+      fsteps_straight; rw [show (1#64 : BitVec 64) * 104 = 104#64 by decide]
       exact q_derived_bin_call (zu := if opTag = 1#64 then caComplexInv zy else (zx.1, -zx.2)) hMul
         (by simp only [show opTag ≠ 0#64 from hopN0, ↓reduceIte]
             by_cases h1 : opTag = 1#64
@@ -1123,7 +1132,7 @@ theorem qqbar_derived_binop_wp (Γ : Env)
       hExt02A.2.1 hExt02A.2.2.1 (fun k => by simpa [or_assoc] using hcovB k)
       (fperm% hMD01 : (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st2 ar2
         s0 c0 ⋆ MemDom (fun k => dT0 k ∨ dT1 k) ⋆ MemDom ar.retired ⋆ _) mB)
-    wp_unfold; refine ⟨hokRel, ?_⟩
+    fsteps_straight; refine qb_wp_st hokRel ?_; fsteps_straight
     generalize hmR0 : storeMem mB i64 (arenaPtr + 8#64) (BitVec.ofNat 64 ar.top) = mR0 at hmRel ⊢
     have hmF := q_binDom_pre_to_fail (fperm% hmRel :
       (QqbarBinDomPre st2 resPtr xPtr yPtr Px Py zx zy dRes dX dY ⋆ _) mR0)
@@ -1150,7 +1159,7 @@ theorem qqbar_derived_binop_wp (Γ : Env)
       unfold QqbarBinDomFail at hmFailZ
       obtain ⟨allocR, dPR, dER, hdRes, hmRSp⟩ := qqbarSlot_withDom_unpack
         (fperm% hmFailZ : (WithDom (QqbarSlot resPtr) dRes ⋆ _) mZ)
-      wp_unfold; rw [show (1 : BitVec 64) * 104 = 104#64 by decide]
+      fsteps_straight; rw [show (1 : BitVec 64) * 104 = 104#64 by decide]
       refine q_unary_acb_set_res hAcbSet hwf2 (fperm% hmRSp) (fun m4 hm4 => ?_)
       have hMD_E := sep_mono (P' := MemDom dET1)
         (fun _ h => by
@@ -1162,29 +1171,18 @@ theorem qqbar_derived_binop_wp (Γ : Env)
         (fun _ h => fmpzPolyAtCap_to_at h)
         (fperm% hMD_Fr :
           (WithDom (FmpzPolyAtCap st2 (tPtr + 104#64) Pt1 allocT1) dPT1 ⋆ _) m4)
+      have htNat : (BitVec.ofNat 64 ar.top).toNat = ar.top := qb_ar_top_bv hwfAr
       have hcovC : ∀ k, (dPT1 k ∨ (dT0 k ∨ dET1 k) ∨ ar2.retired k) ↔
           inRange (ar2.bufPtr + BitVec.ofNat 64 (BitVec.ofNat 64 ar.top).toNat)
             (ar2.top - (BitVec.ofNat 64 ar.top).toNat) k := fun k => by
-        have htLt : ar.top < 2 ^ 64 := by have := hwfAr.1; have := hwfAr.2.1; omega
-        have htNat : (BitVec.ofNat 64 ar.top).toNat = ar.top := by
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htLt]
         rw [htNat, hExt02A.1]; dsimp only [ArenaState.clearRetired]
         rw [← hcovB k, hdT1 k]
-        constructor
-        · rintro (h | (h | h) | h)
-          · exact Or.inr (Or.inl (Or.inl h))
-          · exact Or.inl h
-          · exact Or.inr (Or.inl (Or.inr h))
-          · exact Or.inr (Or.inr h)
-        · rintro (h | (h | h) | h)
-          · exact Or.inr (Or.inl (Or.inl h))
-          · exact Or.inl h
-          · exact Or.inr (Or.inl (Or.inr h))
-          · exact Or.inr (Or.inr h)
-      wp_unfold; rw [show (1 : BitVec 64) * 104 = 104#64 by decide]
+        exact ⟨fun | .inl h => .inr (.inl (.inl h)) | .inr (.inl (.inl h)) => .inl h
+                   | .inr (.inl (.inr h)) => .inr (.inl (.inr h)) | .inr (.inr h) => .inr (.inr h),
+               fun | .inl h => .inr (.inl (.inl h)) | .inr (.inl (.inl h)) => .inl h
+                   | .inr (.inl (.inr h)) => .inr (.inl (.inr h)) | .inr (.inr h) => .inr (.inr h)⟩
+      fsteps_straight; rw [show (1 : BitVec 64) * 104 = 104#64 by decide]
       refine wp_call_spec hCommit ?_; dsimp only [vals, Arg.val]
-      have htNat : (BitVec.ofNat 64 ar.top).toNat = ar.top := by
-        have := hwfAr.1; have := hwfAr.2.1; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
       have hArS : ArenaState.mk ar2.bufPtr (BitVec.ofNat 64 ar.top).toNat ar2.cap
           (fun _ => False) = ar.clearRetired := by
         simp only [ArenaState.clearRetired, hExt02A.1, hExt02A.2.1, htNat]
@@ -1238,7 +1236,7 @@ theorem qqbar_derived_binop_wp (Γ : Env)
         (AcbAt st2 ((tPtr + 104#64) + 24#64) enc1 ⋆ _) mB)
       have hImS := q_arbAt_to_slot_sep (fperm% hUnp1 :
         (ArbAt st2 (((tPtr + 104#64) + 24#64) + 40#64) enc1.2 ⋆ _) mB)
-      wp_unfold; rw [show (1 : BitVec 64) * 104 = 104#64 by decide]
+      fsteps_straight; rw [show (1 : BitVec 64) * 104 = 104#64 by decide]
       refine wp_call_spec hArbZero ?_; dsimp only [vals, Arg.val]
       refine ⟨st2, _, hwf2, fperm!% hImS, fun mZ hmZ => ?_⟩
       have hPack2 := q_acbAt_pack (p := (tPtr + 104#64) + 24#64) (fperm!% hmZ :
@@ -1645,7 +1643,7 @@ theorem q_carve_acb5_arb1 {s0 zwPtr scPtr : BitVec 64} {u2 : Nat} {R : Mem 64 �
   have h1 : (region (s0 + 320#64) 80 ⋆ region ((s0 + 320#64) + 80#64) 40 ⋆
       AcbSlot s0 ⋆ AcbSlot (s0 + 80#64) ⋆ AcbSlot (s0 + 160#64) ⋆ AcbSlot (s0 + 240#64) ⋆ R) m := by
     rw [show (120 : Nat) = 80 + 40 by decide, region_split (by decide)] at h4; fperm h4
-  rw [show (s0 + 320#64) + 80#64 = s0 + 400#64 by bv_omega] at h1
+  rw [BitVec.add_assoc s0 320#64 80#64] at h1
   fsep_apply [q_region80_to_acbSlot, q_region40_to_arbSlot] at h1
   fperm h1
 
@@ -1659,7 +1657,7 @@ theorem q_rejoin_acb5_arb1 {s0 zwPtr scPtr : BitVec 64} {u2 : Nat} {R : Mem 64 �
   fsep_apply [q_acbSlot_to_region80, q_arbSlot_to_region40] at h4
   have h120 : (region (s0 + 320#64) 120 ⋆ region s0 320 ⋆ R) m := by
     rw [show (120 : Nat) = 80 + 40 by decide, region_split (by decide),
-      show (s0 + 320#64) + 80#64 = s0 + 400#64 by bv_omega]; fperm h4
+      BitVec.add_assoc s0 320#64 80#64]; fperm h4
   rw [show (440 : Nat) = 320 + 120 by decide, region_split (by decide)]; fperm h120
 
 theorem q_cov5 {ar0 ar1 ar2 ar3 ar4 ar5 : ArenaState}
@@ -2149,9 +2147,7 @@ theorem q_bin_commit_step {rs : List Ty} {Γ : Env}
     wp Γ Q X (Expr.call (as := [i64, i64, i64, i64]) (bs := [i64]) "qqbar_poly_commit"
       (Arg.var ctxPtr, Arg.var resPtr, Arg.var srcPtr,
        Arg.var (BitVec.ofNat 64 ar.top), ()) k) m := by
-  have htopNat : (BitVec.ofNat 64 ar.top).toNat = ar.top := by
-    have h1 := hwfAr.1; have h2 := hwfAr.2.1; have h3 := hwfAr.2.2.2.2
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have htopNat : (BitVec.ofNat 64 ar.top).toNat = ar.top := qb_ar_top_bv hwfAr
   have harSavedEq : ArenaState.mk arF.bufPtr (BitVec.ofNat 64 ar.top).toNat arF.cap
       (fun _ => False) = ar.clearRetired := by
     simp only [ArenaState.clearRetired, hExtF.1, hExtF.2.1, htopNat]

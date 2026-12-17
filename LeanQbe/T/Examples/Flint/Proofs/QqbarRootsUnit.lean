@@ -31,7 +31,6 @@ import LeanQbe.T.Examples.Flint.Proofs.FmpzPolyModule
 import LeanQbe.T.Examples.Flint.Proofs.FmpqPolyModule
 import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsModule
 import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
 
 /-!
 # Closed Whole-Module `ModuleOk` & `QbeUnit` for FLINT `qqbar_roots` (`326` Fns)
@@ -49,12 +48,10 @@ on `bi_from_i64`, and `flintFmpzPolyQqbarSpecs`), yielding:
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Flint.Proofs
 
 open LeanQbe.T
-open LeanQbe.T.FC
 open LeanQbe.T.Native
 open LeanQbe.T.Std.BigNum
 open LeanQbe.T.Std.BigNum.Src.BigInt
@@ -146,21 +143,19 @@ private theorem bi_from_i64_inline_oom_wp (Γ : Env)
       Func.wp Γ bi_from_i64.body xs m Q X := by
   rintro ⟨pool, x, ⟨⟩⟩ m Q X ⟨st, R, hwf, hm, hQ⟩
   by_cases hi : isInlineInt x.toInt
-  · unfold Func.wp bi_from_i64 bi_from_i64_body
-    wp_unfold; constructor
-    · intro _
-      have henc := bv64_ofNat_lt_2_62_encode hi
-      have hne0 : encodeInline x.toInt ≠ 0#64 := by
-        intro h0
+  · dsimp only [Func.wp, bi_from_i64, bi_from_i64_body]
+    refine (?_ : (_ → _) ∧ (_ → _))
+    refine ⟨fun _ => ?_, fun hge => ?_⟩
+    · have henc := bv64_ofNat_lt_2_62_encode hi
+      have hne0 : encodeInline x.toInt ≠ 0#64 := fun h0 => by
         have hlsb : ((x <<< 1#64) ||| 1#64).getLsbD 0 = true := by simp
-        rw [henc, h0] at hlsb
-        simp at hlsb
+        rw [henc, h0] at hlsb; simp at hlsb
       change Q ((x <<< 1#64) ||| 1#64, ()) m; rw [henc]
       exact hQ (encodeInline x.toInt) st m hwf (PoolState.Extends.refl st)
         (fun _ => ⟨hne0, Or.inl ⟨hi, rfl⟩⟩) (Or.inr (Or.inl ⟨hi, rfl⟩)) hm
-    · intro hge
-      have hlt : (x + 0x4000000000000000#64).toNat < (0x8000000000000000#64).toNat :=
+    · have hlt : (x + 0x4000000000000000#64).toNat < (0x8000000000000000#64).toNat :=
         (bv64_inline_check x).mpr hi
+      change (x + 0x4000000000000000#64).ult 0x8000000000000000#64 = false at hge
       simp only [BitVec.ult, decide_eq_false_iff_not] at hge
       exact absurd hlt hge
   · exact bi_from_i64_oom_wp Γ hMag1 hMag1Oom (pool, x, ()) m Q X
@@ -285,70 +280,20 @@ theorem flintQqbarRootsMod_ok_of (hLaws : RealTransLaws) (hTrig : QqbarTrigLaws)
   have hQrDeps : Γ.Sat qqbarRootsUpstreamSpecs :=
     ((((((((hBn.append hMag).append hArf).append hArb).append hAcb).append hZpFull).append
       hQp).append hQbFull).append (sat_extraDeps_of_qr hQrBn hZp))
-  have hS1 : (qqbarRootsBigNumSpecs ++ flintMagSpecs).map SpecEntry.sig =
-      (bigNumMod.fns ++ flintMag_fns).map Fn.sig := by
-    simp only [List.map_append, qqbarRootsBigNumSpecs_sigs, qrMod_mag_sigs]
-  have hS2 : (qqbarRootsBigNumSpecs ++ flintMagSpecs ++ flintArfOomSpecs).map SpecEntry.sig =
-      (bigNumMod.fns ++ flintMag_fns ++ flintArf_fns).map Fn.sig := by
-    simp only [List.map_append, qqbarRootsBigNumSpecs_sigs, qrMod_mag_sigs, qrMod_arf_sigs]
-  have hS3 : (qqbarRootsBigNumSpecs ++ flintMagSpecs ++ flintArfOomSpecs ++
-        flintArbFullSpecs).map SpecEntry.sig =
-      (bigNumMod.fns ++ flintMag_fns ++ flintArf_fns ++ flintArb_fns).map Fn.sig := by
-    simp only [List.map_append, qqbarRootsBigNumSpecs_sigs, qrMod_mag_sigs, qrMod_arf_sigs,
-      flintArbFullSpecs_sigs]
-  have hS4 : (qqbarRootsBigNumSpecs ++ flintMagSpecs ++ flintArfOomSpecs ++ flintArbFullSpecs ++
-        flintAcbFullSpecs).map SpecEntry.sig =
-      (bigNumMod.fns ++ flintMag_fns ++ flintArf_fns ++ flintArb_fns ++
-        flintAcb_fns).map Fn.sig := by
-    simp only [List.map_append, qqbarRootsBigNumSpecs_sigs, qrMod_mag_sigs, qrMod_arf_sigs,
-      flintArbFullSpecs_sigs, flintAcbFullSpecs_sigs]
-  have hS5 : (qqbarRootsBigNumSpecs ++ flintMagSpecs ++ flintArfOomSpecs ++ flintArbFullSpecs ++
-        flintAcbFullSpecs ++ flintFmpzPolyQqbarSpecs).map SpecEntry.sig =
-      (bigNumMod.fns ++ flintMag_fns ++ flintArf_fns ++ flintArb_fns ++ flintAcb_fns ++
-        flintFmpzPoly_fns).map Fn.sig := by
-    simp only [List.map_append, qqbarRootsBigNumSpecs_sigs, qrMod_mag_sigs, qrMod_arf_sigs,
-      flintArbFullSpecs_sigs, flintAcbFullSpecs_sigs, flintFmpzPolyQqbarSpecs_sigs]
-  have hS6 : (qqbarRootsBigNumSpecs ++ flintMagSpecs ++ flintArfOomSpecs ++ flintArbFullSpecs ++
-        flintAcbFullSpecs ++ flintFmpzPolyQqbarSpecs ++ flintQqbarModuleSpecs).map SpecEntry.sig =
-      (bigNumMod.fns ++ flintMag_fns ++ flintArf_fns ++ flintArb_fns ++ flintAcb_fns ++
-        flintFmpzPoly_fns ++ flintQqbar_fns).map Fn.sig := by
-    simp only [List.map_append, qqbarRootsBigNumSpecs_sigs, qrMod_mag_sigs, qrMod_arf_sigs,
-      flintArbFullSpecs_sigs, flintAcbFullSpecs_sigs, flintFmpzPolyQqbarSpecs_sigs,
-      flintQqbarModuleSpecs_sigs]
-  have hS7 : (qqbarRootsBigNumSpecs ++ flintMagSpecs ++ flintArfOomSpecs ++ flintArbFullSpecs ++
-        flintAcbFullSpecs ++ flintFmpzPolyQqbarSpecs ++ flintQqbarModuleSpecs ++
-        flintFmpqPolyFullSpecs).map SpecEntry.sig =
-      (bigNumMod.fns ++ flintMag_fns ++ flintArf_fns ++ flintArb_fns ++ flintAcb_fns ++
-        flintFmpzPoly_fns ++ flintQqbar_fns ++ flintFmpqPoly_fns).map Fn.sig := by
-    simp only [List.map_append, qqbarRootsBigNumSpecs_sigs, qrMod_mag_sigs, qrMod_arf_sigs,
-      flintArbFullSpecs_sigs, flintAcbFullSpecs_sigs, flintFmpzPolyQqbarSpecs_sigs,
-      flintQqbarModuleSpecs_sigs, flintFmpqPolyFullSpecs_sigs]
   have hMain :=
-    TableImpl.append_sigs
-      (TableImpl.append_sigs
-        (TableImpl.append_sigs
-          (TableImpl.append_sigs
-            (TableImpl.append_sigs
-              (TableImpl.append_sigs
-                (TableImpl.append_sigs
-                  (TableImpl.append_sigs
-                    (qqbarRootsBigNumSegCert Γ (Env.Sat.nil Γ) hQrBn)
-                    qqbarRootsBigNumSpecs_sigs
-                    (flintMagSegCert_pub Γ (Env.Sat.nil Γ) hMag))
-                  hS1
-                  (flintArfOomSegCert Γ hBmOrig hArf))
-                hS2
-                (flintArbSegCert Γ hBmaOrig hArb))
-              hS3
-              (flintAcbSegCert hLaws Γ hBmaaOrig hAcb))
-            hS4
-            (flintFmpzPolyQqbarSegCert Γ hBnMat hZp))
-          hS5
-          (flintQqbarSegCert hTrig Γ hQbDeps hQb))
-        hS6
-        (flintFmpqPolySegCert Γ hBn hQp))
-      hS7
-      (flintQqbarRootsSegCert Γ hQrDeps hQr)
+    TableImpl.append_sigs (qqbarRootsBigNumSegCert Γ (Env.Sat.nil Γ) hQrBn)
+      qqbarRootsBigNumSpecs_sigs
+      (TableImpl.append_sigs (flintMagSegCert_pub Γ (Env.Sat.nil Γ) hMag) qrMod_mag_sigs
+        (TableImpl.append_sigs (flintArfOomSegCert Γ hBmOrig hArf) qrMod_arf_sigs
+          (TableImpl.append_sigs (flintArbSegCert Γ hBmaOrig hArb) flintArbFullSpecs_sigs
+            (TableImpl.append_sigs (flintAcbSegCert hLaws Γ hBmaaOrig hAcb) flintAcbFullSpecs_sigs
+              (TableImpl.append_sigs (flintFmpzPolyQqbarSegCert Γ hBnMat hZp)
+                flintFmpzPolyQqbarSpecs_sigs
+                (TableImpl.append_sigs (flintQqbarSegCert hTrig Γ hQbDeps hQb)
+                  flintQqbarModuleSpecs_sigs
+                  (TableImpl.append_sigs (flintFmpqPolySegCert Γ hBn hQp)
+                    flintFmpqPolyFullSpecs_sigs
+                    (flintQqbarRootsSegCert Γ hQrDeps hQr))))))))
   simpa only [flintQqbarRootsMod, flintQqbarMod, flintAcbMod, flintQqbarRootsModSpecs,
     List.append_assoc] using hMain
 

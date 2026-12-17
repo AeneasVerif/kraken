@@ -17,7 +17,6 @@ import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import Kraken.Separation
-import Init.Omega
 meta import Lean
 meta import LeanQbe.T.Logic.FrameCalc.Repack
 meta import LeanQbe.T.Logic.C0Grind
@@ -52,6 +51,24 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Src.QqbarRoots
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
+
+private theorem ai_mul80_lt64 {d : Nat} (hd : d ≤ 64) : 80 * d < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 80 hd) (by decide)
+private theorem ai_mul80_le64 {d : Nat} (hd : d ≤ 64) : 80 * d ≤ 2 ^ 64 :=
+  Nat.le_of_lt (ai_mul80_lt64 hd)
+private theorem ai_bv64_mul80 {x : BitVec 64} {d : Nat} (hx : x.toNat < d) (hd : d ≤ 64) :
+    x * 80 = BitVec.ofNat 64 (80 * x.toNat) := by
+  apply BitVec.eq_of_toNat_eq
+  have hx64 : x.toNat < 64 := Nat.lt_of_lt_of_le hx hd
+  have hm : x.toNat * 80 < 2 ^ 64 := Nat.lt_trans (Nat.mul_lt_mul_of_pos_right hx64 (by decide))
+    (by decide)
+  rw [BitVec.toNat_mul, show (80 : BitVec 64).toNat = 80 from rfl, Nat.mod_eq_of_lt hm,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.mul_comm x.toNat 80 ▸ hm), Nat.mul_comm]
+private theorem ai_add1_le64 {x : BitVec 64} {d : Nat} (hx : x.toNat < d) (hd : d ≤ 64) :
+    (x + 1#64).toNat = x.toNat + 1 :=
+  q_bv64_add1_toNat (Nat.lt_trans (Nat.succ_lt_succ (Nat.lt_of_lt_of_le hx hd)) (by decide))
+private theorem ai_sub_succ_eq {d k : Nat} (hk : k < d) : d - k = (d - (k + 1)) + 1 := by
+  rw [Nat.sub_succ]; exact (Nat.succ_pred_eq_of_pos (Nat.sub_pos_of_lt hk)).symm
 
 public section
 
@@ -240,28 +257,31 @@ theorem ai_acbArrayAt_split_lt {st : PoolState} {p : BitVec 64} {vs : List AcbVa
     {i1 i2 : Nat} (hi1 : i1 < i2) (hi2 : i2 < vs.length) :
     AcbArrayAt st p vs =
       (AcbArrayAt st p (vs.take i1) ⋆
-       AcbAt st (p + BitVec.ofNat 64 (80 * i1)) (vs[i1]'(by omega)) ⋆
+       AcbAt st (p + BitVec.ofNat 64 (80 * i1)) (vs[i1]'(Nat.lt_trans hi1 hi2)) ⋆
        AcbArrayAt st (p + BitVec.ofNat 64 (80 * (i1 + 1)))
          ((vs.drop (i1 + 1)).take (i2 - i1 - 1)) ⋆
        AcbAt st (p + BitVec.ofNat 64 (80 * i2)) (vs[i2]'hi2) ⋆
        AcbArrayAt st (p + BitVec.ofNat 64 (80 * (i2 + 1))) (vs.drop (i2 + 1))) := by
-  have hlt2 : i2 - i1 - 1 < (vs.drop (i1 + 1)).length := by simp; omega
+  have hlt2 : i2 - i1 - 1 < (vs.drop (i1 + 1)).length := by
+    rw [List.length_drop, Nat.sub_sub]; exact Nat.sub_lt_sub_right hi1 hi2
   have ha1 : p + BitVec.ofNat 64 (80 * (i1 + 1)) + BitVec.ofNat 64 (80 * (i2 - i1 - 1)) =
       p + BitVec.ofNat 64 (80 * i2) := by
-    rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2
+    rw [← Nat.mul_add, Nat.sub_sub, Nat.add_sub_cancel' hi1]
   have ha2 : p + BitVec.ofNat 64 (80 * (i1 + 1)) + BitVec.ofNat 64 (80 * (i2 - i1 - 1 + 1)) =
       p + BitVec.ofNat 64 (80 * (i2 + 1)) := by
-    rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2
+    rw [← Nat.mul_add, Nat.sub_sub, ← Nat.add_assoc, Nat.add_sub_cancel' hi1]
   have hel : (vs.drop (i1 + 1))[i2 - i1 - 1]'hlt2 = vs[i2]'hi2 := by
-    rw [List.getElem_drop]; congr 1; omega
+    rw [List.getElem_drop]; congr 1; rw [Nat.sub_sub, Nat.add_sub_cancel' hi1]
   have hdp : (vs.drop (i1 + 1)).drop (i2 - i1 - 1 + 1) = vs.drop (i2 + 1) := by
-    rw [List.drop_drop]; congr 1; omega
+    rw [List.drop_drop]; congr 1; rw [Nat.sub_sub, ← Nat.add_assoc, Nat.add_sub_cancel' hi1]
   funext m; apply propext
-  have h1 := acbArrayAt_split_at (st := st) vs p i1 (by omega) (R := emp) (m := m)
+  have h1 := acbArrayAt_split_at (st := st) vs p i1 (Nat.lt_trans hi1 hi2) (R := emp) (m := m)
   have h2 := acbArrayAt_split_at (st := st) (vs.drop (i1 + 1))
     (p + BitVec.ofNat 64 (80 * (i1 + 1))) (i2 - i1 - 1) hlt2
     (R := AcbArrayAt st p (vs.take i1) ⋆
-      AcbAt st (p + BitVec.ofNat 64 (80 * i1)) (vs[i1]'(by omega)))
+      AcbAt st (p + BitVec.ofNat 64 (80 * i1)) (vs[i1]'(Nat.lt_trans hi1 hi2)))
     (m := m)
   rw [ha1, ha2, hel, hdp] at h2
   constructor
@@ -347,11 +367,12 @@ theorem ai_scr_sub_ne_zero {scrPtr : BitVec 64} {scrCap off : Nat}
     scrPtr + BitVec.ofNat 64 off ≠ 0#64 := by
   intro h0
   have h1 := congrArg BitVec.toNat h0
-  have hlt : scrPtr.toNat + off < 2 ^ 64 := by omega
-  have hlt2 : off < 2 ^ 64 := by omega
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt2, Nat.mod_eq_of_lt hlt] at h1
-  have h0n : (0#64 : BitVec 64).toNat = 0 := rfl
-  rw [h0n] at h1; omega
+  have hlt : scrPtr.toNat + off < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_left hoff _) hfit
+  have hlt2 : off < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hlt
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt2, Nat.mod_eq_of_lt hlt,
+    show (0#64 : BitVec 64).toNat = 0 from rfl] at h1
+  exact Nat.ne_of_gt (Nat.add_pos_left hpos off) h1
 
 /-- Bundled 8-slot `acb_t` workspace at `w`. -/
 @[expose] def AiWSlots8 (w : BitVec 64) : Mem 64 → Prop :=
@@ -368,7 +389,7 @@ theorem ai_scr_sub_ne_zero {scrPtr : BitVec 64} {scrCap off : Nat}
   ∃ (hbl : boxes.length = d) (hzl : zs.length = d),
     (∀ (i : Nat) (hi : i < boxes.length),
       let b := boxes[i]'hi
-      let z := zs[i]'(by omega)
+      let z := zs[i]'(hzl.symm ▸ hbl ▸ hi)
       b.contains z ∧ evalZPolyC P z = (0, 0) ∧
       (∀ w : CComplex, b.contains w → evalZPolyC P w = (0, 0) → w = z)) ∧
     (∀ (i j : Nat) (hi : i < boxes.length) (hj : j < boxes.length),
@@ -409,22 +430,19 @@ theorem ai_alloc_call {rs : List Ty} {Γ : Env}
     fperm% hAcb, fun ptr m' hres => ?_⟩
   dsimp only; rw [hal] at hres
   rcases hres with ⟨h0, hm'⟩ | ⟨hEq, _, hleAl, hm'⟩
-  · refine hK ptr 0 m' (by omega) (fun h => absurd h0 h) ?_
+  · refine hK ptr 0 m' (Nat.add_zero used ▸ hle) (fun h => absurd h0 h) ?_
     simp only [Nat.add_zero, region_zero]
-    have hA := acbCtxPtrs_to_arbCtx h1 h2 h3
-      (by
-        unfold AcbCtxPtrs; fperm hm' : (AcbCtxPtrs ctxPtr poolPtr st (s0 +
-        BitVec.ofNat 64 used) (c0 - used) ⋆ _) m')
+    have hA := acbCtxPtrs_to_arbCtx (ctx := ctxPtr) (pool := poolPtr) h1 h2 h3
+      (by unfold AcbCtxPtrs; fperm hm')
     fperm hA
-  · have hsub := arbCtxPtrs_sub_bounds hcap hpos hfit (by omega : used + al ≤ c0)
+  · have hual : used + al ≤ c0 := Nat.add_sub_of_le hle ▸ Nat.add_le_add_left hleAl used
+    have hsub := arbCtxPtrs_sub_bounds hcap hpos hfit hual
     have hadd : s0 + BitVec.ofNat 64 used + BitVec.ofNat 64 al =
         s0 + BitVec.ofNat 64 (used + al) := by rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-    rw [hadd, show c0 - used - al = c0 - (used + al) by omega] at hm'
-    have hA := acbCtxPtrs_to_arbCtx hsub.1 hsub.2.1 hsub.2.2
-      (by
-        unfold AcbCtxPtrs; fperm hm' : (AcbCtxPtrs ctxPtr poolPtr st (s0 +
-        BitVec.ofNat 64 (used + al)) (c0 - (used + al)) ⋆ _) m')
-    exact hK ptr al m' (by omega) (fun _ => ⟨rfl, hEq⟩) (fperm!% hA)
+    rw [hadd, Nat.sub_sub c0 used al] at hm'
+    have hA := acbCtxPtrs_to_arbCtx (ctx := ctxPtr) (pool := poolPtr) hsub.1 hsub.2.1 hsub.2.2
+      (by unfold AcbCtxPtrs; fperm hm')
+    exact hK ptr al m' hual (fun _ => ⟨rfl, hEq⟩) (fperm!% hA)
 
 theorem ai_arb_set_si_call {rs : List Ty} {Γ : Env}
     (hSetSi : Γ.Has "arb_set_si" arbSetSiFullSpec)
@@ -848,17 +866,16 @@ theorem ai_repack_slots3 {p : BitVec 64} {k d : Nat} {R : Mem 64 → Prop} {m : 
       AcbSlotsAt (p + BitVec.ofNat 64 (80 * (k + 1))) (d - (k + 1)) ⋆ R) m) :
     (AcbSlotsAt p d ⋆ R) m := by
   have ht : (AcbSlotsAt (p + BitVec.ofNat 64 (80 * k)) (d - k) ⋆ (AcbSlotsAt p k ⋆ R)) m := by
-    have hn : d - k = (d - (k + 1)) + 1 := by omega
-    rw [hn]
+    rw [ai_sub_succ_eq hk]
     change (AcbSlot (p + BitVec.ofNat 64 (80 * k)) ⋆
       AcbSlotsAt (p + BitVec.ofNat 64 (80 * k) + 80#64) (d - (k + 1)) ⋆ (AcbSlotsAt p k ⋆ R)) m
     have ha : p + BitVec.ofNat 64 (80 * k) + 80#64 = p + BitVec.ofNat 64 (80 * (k + 1)) := by
       rw [BitVec.add_assoc, show (80#64 : BitVec 64) = BitVec.ofNat 64 80 from rfl,
-        ← BitVec.ofNat_add, show 80 * k + 80 = 80 * (k + 1) by omega]
+        ← BitVec.ofNat_add, Nat.mul_succ]
     rw [ha]; fperm hm
   have ha := (acbSlotsAt_append (p := p) (n1 := k) (n2 := d - k) (R := R) (m := m)).mp
     (fperm% ht)
-  rw [show k + (d - k) = d by omega] at ha; exact ha
+  rw [Nat.add_sub_cancel' (Nat.le_of_lt hk)] at ha; exact ha
 
 theorem ai_repack_slot_split1 {p : BitVec 64} {k d : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     (hk : k < d)
@@ -866,13 +883,12 @@ theorem ai_repack_slot_split1 {p : BitVec 64} {k d : Nat} {R : Mem 64 → Prop} 
       ArbSlot (p + BitVec.ofNat 64 (80 * k) + 40#64) ⋆
       AcbSlotsAt (p + BitVec.ofNat 64 (80 * (k + 1))) (d - (k + 1)) ⋆ R) m) :
     (AcbSlotsAt (p + BitVec.ofNat 64 (80 * k)) (d - k) ⋆ R) m := by
-  have hn : d - k = (d - (k + 1)) + 1 := by omega
-  rw [hn]
+  rw [ai_sub_succ_eq hk]
   change (AcbSlot (p + BitVec.ofNat 64 (80 * k)) ⋆
     AcbSlotsAt (p + BitVec.ofNat 64 (80 * k) + 80#64) (d - (k + 1)) ⋆ R) m
   have ha : p + BitVec.ofNat 64 (80 * k) + 80#64 = p + BitVec.ofNat 64 (80 * (k + 1)) := by
     rw [BitVec.add_assoc, show (80#64 : BitVec 64) = BitVec.ofNat 64 80 from rfl,
-      ← BitVec.ofNat_add, show 80 * k + 80 = 80 * (k + 1) by omega]
+      ← BitVec.ofNat_add, Nat.mul_succ]
   rw [ha]
   change ((ArbSlot (p + BitVec.ofNat 64 (80 * k)) ⋆
     ArbSlot (p + BitVec.ofNat 64 (80 * k) + 40#64)) ⋆
@@ -897,7 +913,7 @@ theorem ai_repack_cands_lt {stO' : PoolState} {cands : BitVec 64}
     {cBoxes : List AcbVal} {i1 i2 : Nat} {R : Mem 64 → Prop} {mO' : Mem 64}
     (hi12 : i1 < i2) (hi2 : i2 < cBoxes.length)
     (hm : (AcbArrayAt stO' cands (cBoxes.take i1) ⋆
-      AcbAt stO' (cands + BitVec.ofNat 64 (80 * i1)) (cBoxes[i1]'(by omega)) ⋆
+      AcbAt stO' (cands + BitVec.ofNat 64 (80 * i1)) (cBoxes[i1]'(Nat.lt_trans hi12 hi2)) ⋆
       AcbArrayAt stO' (cands + BitVec.ofNat 64 (80 * (i1 + 1)))
         ((cBoxes.drop (i1 + 1)).take (i2 - i1 - 1)) ⋆
       AcbAt stO' (cands + BitVec.ofNat 64 (80 * i2)) (cBoxes[i2]'hi2) ⋆
@@ -941,12 +957,9 @@ theorem ai_split_init_regions {ctxPtr poolPtr scrPtr pts cands w aw mw boxesPtr 
   have hr5 : region (scrPtr + BitVec.ofNat 64 (0 + u1 + u2 + u3 + u4)) u5 = region mw 48 := by
     simp [p5, e1, e2, e3, e4, e5]
   rw [hr1, hr2, hr3, hr4, hr5] at hctx6
-  have hpSl :=
-    region_to_acbSlotsAt d pts (by omega) (fperm% hctx6 : (region pts (80 * d) ⋆ _) m6)
-  have hcSl :=
-    region_to_acbSlotsAt d cands (by omega) (fperm% hpSl : (region cands (80 * d) ⋆ _) m6)
-  have haSl := ai_region200_to_arbSlots5 (fperm% hcSl : (region aw 200 ⋆ _) m6)
-  fperm haSl
+  fsep_apply [region_to_acbSlotsAt d pts (ai_mul80_le64 hd64),
+    region_to_acbSlotsAt d cands (ai_mul80_le64 hd64), ai_region200_to_arbSlots5] at hctx6
+  fperm hctx6
 
 theorem ai_acbArrayAt_split_eq {st : PoolState} (vs : List AcbVal) (p : BitVec 64)
     (i : Nat) (hi : i < vs.length) :
@@ -1034,7 +1047,7 @@ theorem ai_acbArrayAt_split_eq {st : PoolState} (vs : List AcbVal) (p : BitVec 6
         2 ≤ P.length →
         (∀ (i : Nat) (hi : i < boxes.length),
           let b := boxes[i]'hi
-          let z := zs[i]'(by omega)
+          let z := zs[i]'(hZsLen.symm ▸ hBoxLen ▸ hi)
           b.contains z ∧ evalZPolyC P z = (0, 0) ∧
           (∀ w : CComplex, b.contains w → evalZPolyC P w = (0, 0) → w = z)) →
         (∀ (i j : Nat) (hi : i < boxes.length) (hj : j < boxes.length),
@@ -1054,18 +1067,23 @@ theorem ai_merge5 {scrPtr : BitVec 64} {scrCap u1 u2 u3 u4 u5 : Nat}
       region (scrPtr + BitVec.ofNat 64 (0 + u1 + u2 + u3)) u4 ⋆
       region (scrPtr + BitVec.ofNat 64 (0 + u1 + u2 + u3 + u4)) u5 ⋆ PX) mX) :
     (region scrPtr (0 + u1 + u2 + u3 + u4 + u5) ⋆ PX) mX := by
+  have hu64 : 0 + u1 + u2 + u3 + u4 + u5 ≤ 2 ^ 64 :=
+    Nat.le_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt hu5 hcap) (by decide))
+  have hle4 : 0 + u1 + u2 + u3 + u4 ≤ 2 ^ 64 := Nat.le_trans (Nat.le_add_right _ _) hu64
+  have hle3 : 0 + u1 + u2 + u3 ≤ 2 ^ 64 := Nat.le_trans (Nat.le_add_right _ _) hle4
+  have hle2 : 0 + u1 + u2 ≤ 2 ^ 64 := Nat.le_trans (Nat.le_add_right _ _) hle3
   rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at h
-  have h1 := region_merge_step (a := 0 + u1) (b := u2) (by omega)
+  have h1 := region_merge_step (a := 0 + u1) (b := u2) hle2
     (by simpa [Nat.zero_add] using (fperm% h :
       (region scrPtr u1 ⋆ region (scrPtr + BitVec.ofNat 64 (0 + u1)) u2 ⋆ _) mX))
-  have h2 := region_merge_step (a := 0 + u1 + u2) (b := u3) (by omega)
+  have h2 := region_merge_step (a := 0 + u1 + u2) (b := u3) hle3
     (fperm!% h1 :
       (region scrPtr (0 + u1 + u2) ⋆ region (scrPtr + BitVec.ofNat 64 (0 + u1 + u2)) u3 ⋆ _) mX)
-  have h3 := region_merge_step (a := 0 + u1 + u2 + u3) (b := u4) (by omega)
+  have h3 := region_merge_step (a := 0 + u1 + u2 + u3) (b := u4) hle4
     (fperm!% h2 :
       (region scrPtr (0 + u1 + u2 + u3) ⋆
        region (scrPtr + BitVec.ofNat 64 (0 + u1 + u2 + u3)) u4 ⋆ _) mX)
-  have h4 := region_merge_step (a := 0 + u1 + u2 + u3 + u4) (b := u5) (by omega)
+  have h4 := region_merge_step (a := 0 + u1 + u2 + u3 + u4) (b := u5) hu64
     (fperm!% h3 :
       (region scrPtr (0 + u1 + u2 + u3 + u4) ⋆
        region (scrPtr + BitVec.ofNat 64 (0 + u1 + u2 + u3 + u4)) u5 ⋆ _) mX)
@@ -1079,13 +1097,11 @@ theorem ai_collapse_all {scrPtr pts cands w aw mw : BitVec 64}
       region aw 200 ⋆ region mw 48 ⋆ PX) mX) :
     (region scrPtr (0 + u1 + u2 + u3 + u4 + u5) ⋆ PX) mX := by
   obtain ⟨e1, p1, e2, p2, e3, p3, e4, p4, e5, p5⟩ := hG
-  have hr1 :=
-    acbSlotsAt_to_region d pts (by omega) (fperm% h : (AcbSlotsAt pts d ⋆ _) mX)
-  have hr2 :=
-    acbSlotsAt_to_region d cands (by omega) (fperm% hr1 : (AcbSlotsAt cands d ⋆ _) mX)
-  rw [p1, p2, p3, p4, p5] at hr2
+  fsep_apply [acbSlotsAt_to_region d pts (ai_mul80_le64 hd64),
+    acbSlotsAt_to_region d cands (ai_mul80_le64 hd64)] at h
+  rw [p1, p2, p3, p4, p5] at h
   exact ai_merge5 hcap hu5 (by
-    rw [e1, e2, e3, e4, e5]; simp only [Nat.zero_add]; fperm! hr2)
+    rw [e1, e2, e3, e4, e5]; simp only [Nat.zero_add]; fperm! h)
 
 theorem ai_collapse_slots {scrPtr pts cands w aw mw : BitVec 64}
     {scrCap d u1 u2 u3 u4 u5 : Nat} {stX : PoolState} {ptsVs : List AcbVal}
@@ -1201,10 +1217,10 @@ private theorem ai_overlaps_loop_wp {rs : List Ty} {Γ : Env}
     (hao01 : allOk = 0#64 ∨ allOk = 1#64) (hwfO0 : stO0.Wf) (hExt0O0 : st.Extends stO0)
     (hO1_0 : allOk = 1#64 →
       ∃ (cBoxes : List AcbVal) (zBoxes : List CComplex)
-        (_ : cBoxes.length = d) (_ : zBoxes.length = d),
+        (hcl : cBoxes.length = d) (hzl : zBoxes.length = d),
         (∀ (i : Nat) (hi : i < cBoxes.length),
           let b := cBoxes[i]'hi
-          let z := zBoxes[i]'(by omega)
+          let z := zBoxes[i]'(hzl.symm ▸ hcl ▸ hi)
           b.contains z ∧ evalZPolyC P z = (0, 0) ∧
           ∀ w0, b.contains w0 → evalZPolyC P w0 = (0, 0) → w0 = z) ∧
         (ArbCtxPtrs ctxPtr poolPtr stO0 (scrPtr + BitVec.ofNat 64 (0 + u1 + u2 + u3 + u4 + u5))
@@ -1235,10 +1251,10 @@ private theorem ai_overlaps_loop_wp {rs : List Ty} {Γ : Env}
         stO1.Wf ∧ st.Extends stO1 ∧
         (allOk1 = 1#64 →
           ∃ (cBoxes : List AcbVal) (zBoxes : List CComplex)
-            (_ : cBoxes.length = d) (_ : zBoxes.length = d),
+            (hcl : cBoxes.length = d) (hzl : zBoxes.length = d),
             (∀ (i : Nat) (hi : i < cBoxes.length),
               let b := cBoxes[i]'hi
-              let z := zBoxes[i]'(by omega)
+              let z := zBoxes[i]'(hzl.symm ▸ hcl ▸ hi)
               b.contains z ∧ evalZPolyC P z = (0, 0) ∧
               ∀ w0, b.contains w0 → evalZPolyC P w0 = (0, 0) → w0 = z) ∧
             (∀ (a b : Nat) (ha : a < cBoxes.length) (hb : b < cBoxes.length),
@@ -1282,23 +1298,15 @@ private theorem ai_overlaps_loop_wp {rs : List Ty} {Γ : Env}
     · -- `J54(0)`: `if (all_ok != 0) { cert_all = 1; break; }`
       intro _ mFinO ⟨stF1, hwfF1, hExt0F1, hF1, hF0⟩
       fbranch haoFNz haoFZ
-      · have hao1 : allOk1 = 1#64 := by
-          rcases hao1_01 with h0 | h1; exact absurd h0 haoFNz; exact h1
+      · have hao1 : allOk1 = 1#64 := hao1_01.resolve_left haoFNz
         obtain ⟨cBoxes, zBoxes, hCertAll, hmF1⟩ := hF1 hao1
-        have hptsR := acbSlotsAt_to_region d pts (by omega)
+        have hptsR := acbSlotsAt_to_region d pts (ai_mul80_le64 hd64)
           (sep_mono (P := AcbArrayAt stF1 pts ptsVs) (P' := AcbSlotsAt pts d)
             (fun _ ha => hptsLen ▸ acbArrayAt_to_slots ha)
             (fperm% hmF1 : (AcbArrayAt stF1 pts ptsVs ⋆ _) mFinO))
-        have hwR := ai_acbSlots8_to_region640
-          (by unfold AiWSlots8 at hptsR
-              fperm hptsR :
-                (AcbSlot w ⋆ AcbSlot (w + 80#64) ⋆ AcbSlot (w + 160#64) ⋆
-                 AcbSlot (w + 240#64) ⋆ AcbSlot (w + 320#64) ⋆ AcbSlot (w + 400#64) ⋆
-                 AcbSlot (w + 480#64) ⋆ AcbSlot (w + 560#64) ⋆ _) mFinO)
-        have hmwR := ai_magSlots3_to_region48
-          (by unfold AiMwSlots3 at hwR
-              fperm hwR :
-                (MagSlot mw ⋆ MagSlot (mw + 16#64) ⋆ MagSlot (mw + 32#64) ⋆ _) mFinO)
+        have hwR := ai_acbSlots8_to_region640 (by unfold AiWSlots8 at hptsR; fperm hptsR)
+        have hmwR := ai_magSlots3_to_region48 (by unfold AiMwSlots3 at hwR; fperm hwR)
+        fsteps_straight
         exact hJsweepExit 1#64 okK kCr sw mFinO
           ⟨stF1, AcbArrayAt stF1 cands cBoxes ⋆ region pts (80 * d) ⋆
             region w 640 ⋆ region aw 200 ⋆ region mw 48,
@@ -1308,7 +1316,7 @@ private theorem ai_overlaps_loop_wp {rs : List Ty} {Γ : Env}
            fun h => absurd h (by decide),
            fperm% hmwR⟩
       · have hmF0 := hF0 haoFZ
-        wp_unfold; rw [hcaW0]
+        fsteps_straight; rw [hcaW0]
         exact hJnextSw 0#64 kCr mFinO
           ⟨stF1, AcbArrayAt stF1 pts ptsVs ⋆ AcbSlotsAt cands d ⋆
             AiWSlots8 w ⋆ region aw 200 ⋆ AiMwSlots3 mw,
@@ -1321,12 +1329,10 @@ private theorem ai_overlaps_loop_wp {rs : List Ty} {Γ : Env}
       fbranch hi1Lt hi1Ge
       · fbranch hao1Nz hao1Z
         · have hi1Nat : i1.toNat < d := by rw [hdBv] at hi1Lt; exact hi1Lt
-          have hao1Eq : allOk1 = 1#64 := by
-            rcases hao1_01 with h0 | h1; exact absurd h0 hao1Nz; exact h1
-          obtain ⟨cBoxes, zBoxes, hcl, hzl, hkr, hprevDisj, hmO1'⟩ :=
-            hO1_1 hao1Eq
-          have hi1p1 : (i1 + 1#64).toNat = i1.toNat + 1 :=
-            q_bv64_add1_toNat (by omega)
+          have hao1Eq : allOk1 = 1#64 := hao1_01.resolve_left hao1Nz
+          obtain ⟨cBoxes, zBoxes, hcl, hzl, hkr, hprevDisj, hmO1'⟩ := hO1_1 hao1Eq
+          have hi1C : i1.toNat < cBoxes.length := hcl.symm ▸ hi1Nat
+          have hi1p1 : (i1 + 1#64).toNat = i1.toNat + 1 := ai_add1_le64 hi1Nat hd64
           -- Break/exit join `J56(2)` of inner `i2` loop: `(all_ok, i2)`
           refine wp_join_vars2 (fun allOk2 _ mO2 =>
             ∃ stO2 : PoolState,
@@ -1335,7 +1341,7 @@ private theorem ai_overlaps_loop_wp {rs : List Ty} {Γ : Env}
               (allOk2 = 1#64 →
                 (∀ (b : Nat) (hb : b < cBoxes.length),
                   i1.toNat < b → ∀ w0,
-                    ¬ ((cBoxes[i1.toNat]'(by omega)).contains w0 ∧
+                    ¬ ((cBoxes[i1.toNat]'hi1C).contains w0 ∧
                        (cBoxes[b]'hb).contains w0)) ∧
                 (ArbCtxPtrs ctxPtr poolPtr stO2
                   (scrPtr + BitVec.ofNat 64 uTot) (scrCap - uTot) ⋆
@@ -1352,10 +1358,10 @@ private theorem ai_overlaps_loop_wp {rs : List Ty} {Γ : Env}
                  AcbSlotsAt boxesPtr d ⋆
                  WithDom (FmpzPolyAtCap stO2 pSfPtr P allocP) dP ⋆ R) mO2)) ?_ ?_
           · rintro _ allOk2 _ mO2 ⟨stO2, hao2_01, hwfO2, hExt0O2, h2_1, h2_0⟩
-            wp_unfold
+            fsteps_straight
             refine hBackO1 allOk2 (i1 + 1#64) mO2
-              (by rw [hi1p1]; omega)
-              ⟨stO2, by rw [hi1p1]; omega, hao2_01, hwfO2, hExt0O2,
+              (by rw [hi1p1]; exact Nat.sub_lt_sub_left hi1Nat (Nat.lt_succ_self _))
+              ⟨stO2, by rw [hi1p1]; exact hi1Nat, hao2_01, hwfO2, hExt0O2,
                 fun h1 => ?_, h2_0⟩
             obtain ⟨hRow, hmRow⟩ := h2_1 h1
             refine ⟨cBoxes, zBoxes, hcl, hzl, hkr, ?_, hmRow⟩
@@ -1363,7 +1369,8 @@ private theorem ai_overlaps_loop_wp {rs : List Ty} {Γ : Env}
             rw [hi1p1] at haLt
             by_cases haOld : a < i1.toNat
             · exact hprevDisj a b ha hb haOld hab
-            · have haEq : a = i1.toNat := by omega
+            · have haEq : a = i1.toNat :=
+                Nat.le_antisymm (Nat.le_of_lt_succ haLt) (Nat.not_lt.mp haOld)
               subst haEq; exact hRow b hb hab
           · intro _ hJ56
             -- Inner `i2` loop `J58(1)`: `i2` from `i1 + 1` to `d`
@@ -1374,7 +1381,7 @@ private theorem ai_overlaps_loop_wp {rs : List Ty} {Γ : Env}
                   stI2.Wf ∧ st.Extends stI2 ∧
                   (∀ (b : Nat) (hb : b < cBoxes.length),
                     i1.toNat < b → b < i2.toNat → ∀ w0,
-                      ¬ ((cBoxes[i1.toNat]'(by omega)).contains w0 ∧
+                      ¬ ((cBoxes[i1.toNat]'hi1C).contains w0 ∧
                          (cBoxes[b]'hb).contains w0)) ∧
                   (ArbCtxPtrs ctxPtr poolPtr stI2
                     (scrPtr + BitVec.ofNat 64 uTot) (scrCap - uTot) ⋆
@@ -1387,84 +1394,66 @@ private theorem ai_overlaps_loop_wp {rs : List Ty} {Γ : Env}
                 ⟨stI2, hi12, hi2Le, hwfI2, hExt0I2, hRowPre, hmI2⟩
               fbranch hi2Lt hi2Ge
               · have hi2Nat : i2.toNat < d := by rw [hdBv] at hi2Lt; exact hi2Lt
-                have hi1_80 : i1 * 80 = BitVec.ofNat 64 (80 * i1.toNat) := by
-                  apply BitVec.eq_of_toNat_eq
-                  rw [BitVec.toNat_mul, BitVec.toNat_ofNat,
-                    show (80 : BitVec 64).toNat = 80 from rfl,
-                    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-                have hi2_80 : i2 * 80 = BitVec.ofNat 64 (80 * i2.toNat) := by
-                  apply BitVec.eq_of_toNat_eq
-                  rw [BitVec.toNat_mul, BitVec.toNat_ofNat,
-                    show (80 : BitVec 64).toNat = 80 from rfl,
-                    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-                have hsp2 := ai_acbArrayAt_split_lt (st := stI2)
-                  (p := cands) hi12 (by omega : i2.toNat < cBoxes.length)
-                rw [hsp2] at hmI2
-                wp_unfold; rw [hi1_80, hi2_80]
+                have hi2C : i2.toNat < cBoxes.length := hcl.symm ▸ hi2Nat
+                have hi1_80 : i1 * 80 = BitVec.ofNat 64 (80 * i1.toNat) :=
+                  ai_bv64_mul80 hi1Nat hd64
+                have hi2_80 : i2 * 80 = BitVec.ofNat 64 (80 * i2.toNat) :=
+                  ai_bv64_mul80 hi2Nat hd64
+                rw [ai_acbArrayAt_split_lt (st := stI2) (p := cands) hi12 hi2C] at hmI2
+                fsteps_straight; rw [hi1_80, hi2_80]
                 refine ai_overlaps_call hOverlaps hwfI2
                   (fperm% hmI2)
                   (fun rcO stO' mO' hrcO01 hwfO' hExtO' hDisjO hmO' => ?_)
                 have hExt0O' := PoolState.Extends.trans hExt0I2 hExtO'
                 fsep_apply! [AcbArrayAt.mono hExtO', q_fmpzPolyAtCap_withDom_mono hExtO'] at hmO'
-                have hCandsRe := ai_repack_cands_lt hi12 (by omega)
-                  (fperm% hmO' :
-                    (AcbArrayAt stO' cands (cBoxes.take i1.toNat) ⋆
-                     AcbAt stO' (cands + BitVec.ofNat 64 (80 * i1.toNat)) (cBoxes[i1.toNat]'(by
-                       omega)) ⋆
-                     AcbArrayAt stO' (cands + BitVec.ofNat 64 (80 * (i1.toNat + 1)))
-                       ((cBoxes.drop (i1.toNat + 1)).take (i2.toNat - i1.toNat - 1)) ⋆
-                     AcbAt stO' (cands + BitVec.ofNat 64 (80 * i2.toNat)) (cBoxes[i2.toNat]'(by
-                       omega)) ⋆
-                     AcbArrayAt stO' (cands + BitVec.ofNat 64 (80 * (i2.toNat + 1)))
-                       (cBoxes.drop (i2.toNat + 1)) ⋆
-                     (ArbCtxPtrs ctxPtr poolPtr stO'
-                       (scrPtr + BitVec.ofNat 64 uTot) (scrCap - uTot) ⋆
-                      AcbArrayAt stO' pts ptsVs ⋆
-                      AiWSlots8 w ⋆ region aw 200 ⋆ AiMwSlots3 mw ⋆
-                      AcbSlotsAt boxesPtr d ⋆
-                      WithDom (FmpzPolyAtCap stO' pSfPtr P allocP) dP ⋆ R)) mO')
+                have hCandsRe := ai_repack_cands_lt hi12 hi2C (fperm% hmO')
                 fbranch hovlNz hovlZ
                 · have hcSl := sep_mono (P := AcbArrayAt stO' cands cBoxes)
                     (P' := AcbSlotsAt cands d)
                     (fun _ ha => hcl ▸ acbArrayAt_to_slots ha) hCandsRe
+                  fsteps_straight
                   exact hJ56 0#64 i2 mO' ⟨stO', Or.inl rfl, hwfO', hExt0O',
                     fun h => absurd h (by decide), fun _ => fperm% hcSl⟩
-                · have hi2p1 : (i2 + 1#64).toNat = i2.toNat + 1 :=
-                    q_bv64_add1_toNat (by omega)
-                  wp_unfold
-                  refine hBackI2 (i2 + 1#64) mO' (by rw [hi2p1]; omega)
-                    ⟨stO', by rw [hi2p1]; omega, by rw [hi2p1]; omega,
-                     hwfO', hExt0O', ?_, fperm% hCandsRe⟩
+                · have hi2p1 : (i2 + 1#64).toNat = i2.toNat + 1 := ai_add1_le64 hi2Nat hd64
+                  fsteps_straight
+                  refine hBackI2 (i2 + 1#64) mO'
+                    (by rw [hi2p1]; exact Nat.sub_lt_sub_left hi2Nat (Nat.lt_succ_self _))
+                    ⟨stO', by rw [hi2p1]; exact Nat.lt_succ_of_lt hi12,
+                     by rw [hi2p1]; exact hi2Nat, hwfO', hExt0O', ?_, fperm% hCandsRe⟩
                   intro b hb h1b hbLt
                   rw [hi2p1] at hbLt
                   by_cases hbOld : b < i2.toNat
                   · exact hRowPre b hb h1b hbOld
-                  · have hbEq : b = i2.toNat := by omega
+                  · have hbEq : b = i2.toNat :=
+                      Nat.le_antisymm (Nat.le_of_lt_succ hbLt) (Nat.not_lt.mp hbOld)
                     subst hbEq; exact hDisjO hovlZ
-              · have hi2Eq : i2.toNat = d := by rw [hdBv] at hi2Ge; omega
+              · have hi2Eq : i2.toNat = d := Nat.le_antisymm hi2Le (hdBv ▸ hi2Ge)
+                fsteps_straight
                 exact hJ56 allOk1 i2 mI2 ⟨stI2, hao1_01, hwfI2, hExt0I2,
-                  fun _ => ⟨fun b hb h1b => hRowPre b hb h1b (by omega), hmI2⟩,
+                  fun _ => ⟨fun b hb h1b => hRowPre b hb h1b (hi2Eq ▸ hcl ▸ hb), hmI2⟩,
                   fun h0 => absurd h0 hao1Nz⟩
-            · intro _ hJ; wp_unfold
-              exact hJ (i1 + 1#64) mO1 ⟨stO1, by rw [hi1p1]; omega,
-                by rw [hi1p1]; omega, hwfO1, hExt0O1,
-                fun b _ h1b h2b => absurd h2b (by rw [hi1p1]; omega), hmO1'⟩
-        · exact hJ54 mO1 ⟨stO1, hwfO1, hExt0O1,
+            · intro _ hJ; fsteps_straight
+              exact hJ (i1 + 1#64) mO1 ⟨stO1, by rw [hi1p1]; exact Nat.lt_succ_self _,
+                by rw [hi1p1]; exact hi1Nat, hwfO1, hExt0O1,
+                fun b _ h1b h2b => absurd h2b
+                  (Nat.not_lt.mpr (hi1p1 ▸ (h1b : i1.toNat + 1 ≤ b))), hmO1'⟩
+        · fsteps_straight
+          exact hJ54 mO1 ⟨stO1, hwfO1, hExt0O1,
             fun h1 => absurd (h1.symm.trans hao1Z) (by decide),
             fun _ => hO1_0' hao1Z⟩
-      · have hi1Eq : i1.toNat = d := by rw [hdBv] at hi1Ge; omega
+      · have hi1Eq : i1.toNat = d := Nat.le_antisymm hi1Le (hdBv ▸ hi1Ge)
+        fsteps_straight
         refine hJ54 mO1 ⟨stO1, hwfO1, hExt0O1, fun h1 => ?_, hO1_0'⟩
         obtain ⟨cBoxes, zBoxes, hcl, hzl, hkr, hpd, hm1⟩ := hO1_1 h1
         exact ⟨cBoxes, zBoxes,
           ⟨hcl, hzl, hkr, ai_pairwise_disj_of_lt fun a b ha hb hab =>
-            hpd a b ha hb (by omega) hab⟩, hm1⟩
-  · intro _ hJ; wp_unfold
+            hpd a b ha hb (hi1Eq ▸ hcl ▸ ha) hab⟩, hm1⟩
+  · intro _ hJ; fsteps_straight
     exact hJ allOk 0#64 mAft ⟨stO0, Nat.zero_le _, hao01, hwfO0, hExt0O0,
       fun h1 => by
         obtain ⟨cb, zb, hcl, hzl, hkr, hm1⟩ := hO1_0 h1
         exact ⟨cb, zb, hcl, hzl, hkr,
-          fun _ _ _ _ ha => absurd ha (by
-            rw [show (0#64 : BitVec 64).toNat = 0 from rfl]; omega), hm1⟩,
+          fun _ _ _ _ ha => absurd ha (Nat.not_lt_zero _), hm1⟩,
       hO0_0⟩
 
 @[expose] def aiKrawczykCertExpr {rs : List Ty}
@@ -1535,10 +1524,10 @@ theorem ai_krawczyk_cert_wp {rs : List Ty} {Γ : Env}
         stCr.Wf ∧ st.Extends stCr ∧
         (allOk = 1#64 →
           ∃ (cPre : List AcbVal) (zPre : List CComplex)
-            (_ : cPre.length = kCr.toNat) (_ : zPre.length = kCr.toNat),
+            (hcL : cPre.length = kCr.toNat) (hzL : zPre.length = kCr.toNat),
             (∀ (i : Nat) (hi : i < cPre.length),
               let b := cPre[i]'hi
-              let z := zPre[i]'(by omega)
+              let z := zPre[i]'(hzL.symm ▸ hcL ▸ hi)
               b.contains z ∧ evalZPolyC P z = (0, 0) ∧
               ∀ w0, b.contains w0 → evalZPolyC P w0 = (0, 0) → w0 = z) ∧
             (ArbCtxPtrs ctxPtr poolPtr stCr
@@ -1564,10 +1553,10 @@ theorem ai_krawczyk_cert_wp {rs : List Ty} {Γ : Env}
       ∃ stCr2 : PoolState, stCr2.Wf ∧ st.Extends stCr2 ∧
         (allOk = 1#64 →
           ∃ (cBoxes : List AcbVal) (zBoxes : List CComplex)
-            (_ : cBoxes.length = d) (_ : zBoxes.length = d),
+            (hcl : cBoxes.length = d) (hzl : zBoxes.length = d),
             (∀ (i : Nat) (hi : i < cBoxes.length),
               let b := cBoxes[i]'hi
-              let z := zBoxes[i]'(by omega)
+              let z := zBoxes[i]'(hzl.symm ▸ hcl ▸ hi)
               b.contains z ∧ evalZPolyC P z = (0, 0) ∧
               ∀ w0, b.contains w0 → evalZPolyC P w0 = (0, 0) → w0 = z) ∧
             (ArbCtxPtrs ctxPtr poolPtr stCr2
@@ -1593,29 +1582,22 @@ theorem ai_krawczyk_cert_wp {rs : List Ty} {Γ : Env}
       fbranch hkCrLt hkCrGe
       · fbranch haoCrNz haoCrZ
         · have hkCrNat : kCr.toNat < d := by rw [hdBv] at hkCrLt; exact hkCrLt
-          have haoEq1 : allOk = 1#64 := by
-            rcases hao01 with h0 | h1; exact absurd h0 haoCrNz; exact h1
+          have hkCrPts : kCr.toNat < ptsVs.length := hptsLen.symm ▸ hkCrNat
+          have haoEq1 : allOk = 1#64 := hao01.resolve_left haoCrNz
           obtain ⟨cPre, zPre, hcPreL, hzPreL, hkrPre, hmCr1⟩ := hAo1 haoEq1
-          have hkCr80 : kCr * 80 = BitVec.ofNat 64 (80 * kCr.toNat) := by
-            apply BitVec.eq_of_toNat_eq
-            rw [BitVec.toNat_mul, BitVec.toNat_ofNat,
-              show (80 : BitVec 64).toNat = 80 from rfl,
-              Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-          have hptsSp := ai_acbArrayAt_split_eq (st := stCr) ptsVs pts kCr.toNat (by omega)
-          rw [hptsSp] at hmCr1
+          have hkCr80 : kCr * 80 = BitVec.ofNat 64 (80 * kCr.toNat) := ai_bv64_mul80 hkCrNat hd64
+          rw [ai_acbArrayAt_split_eq (st := stCr) ptsVs pts kCr.toNat hkCrPts] at hmCr1
           have hcSlSp : AcbSlotsAt (cands + BitVec.ofNat 64 (80 * kCr.toNat))
               (d - kCr.toNat) =
               (AcbSlot (cands + BitVec.ofNat 64 (80 * kCr.toNat)) ⋆
                AcbSlotsAt (cands + BitVec.ofNat 64 (80 * (kCr.toNat + 1)))
                  (d - (kCr.toNat + 1))) := by
-            have hdk : d - kCr.toNat = (d - (kCr.toNat + 1)) + 1 := by omega
-            conv => lhs; rw [hdk]
+            conv => lhs; rw [ai_sub_succ_eq hkCrNat]
             change AcbSlot (cands + BitVec.ofNat 64 (80 * kCr.toNat)) ⋆
               AcbSlotsAt (cands + BitVec.ofNat 64 (80 * kCr.toNat) + 80#64)
                 (d - (kCr.toNat + 1)) = _
             rw [BitVec.add_assoc, show (80#64 : BitVec 64) = BitVec.ofNat 64 80 from rfl,
-              ← BitVec.ofNat_add,
-              show 80 * kCr.toNat + 80 = 80 * (kCr.toNat + 1) by omega]
+              ← BitVec.ofNat_add, Nat.mul_succ]
           rw [hcSlSp] at hmCr1
           -- Join `J48(1)` after `if (qqbar_krawczyk_cert == 0) all_ok = 0`
           refine wp_join_vars1 (fun aoN mN =>
@@ -1641,11 +1623,11 @@ theorem ai_krawczyk_cert_wp {rs : List Ty} {Γ : Env}
                  AcbSlotsAt boxesPtr d ⋆
                  WithDom (FmpzPolyAtCap stN pSfPtr P allocP) dP ⋆ R) mN)) ?_ ?_
           · rintro _ aoN mN ⟨stN, haoN01, hwfN, hExt0N, hN1, hN0⟩
-            have hk1 : (kCr + 1#64).toNat = kCr.toNat + 1 :=
-              q_bv64_add1_toNat (by omega)
-            wp_unfold
-            refine hBackCr (kCr + 1#64) aoN mN (by rw [hk1]; omega)
-              ⟨stN, by rw [hk1]; omega, haoN01, hwfN, hExt0N,
+            have hk1 : (kCr + 1#64).toNat = kCr.toNat + 1 := ai_add1_le64 hkCrNat hd64
+            fsteps_straight
+            refine hBackCr (kCr + 1#64) aoN mN
+              (by rw [hk1]; exact Nat.sub_lt_sub_left hkCrNat (Nat.lt_succ_self _))
+              ⟨stN, by rw [hk1]; exact hkCrNat, haoN01, hwfN, hExt0N,
                 fun h1 => ?_, hN0⟩
             obtain ⟨vB, z0, hc0, hr0, hu0, hmN1⟩ := hN1 h1
             refine ⟨cPre ++ [vB], zPre ++ [z0],
@@ -1653,42 +1635,39 @@ theorem ai_krawczyk_cert_wp {rs : List Ty} {Γ : Env}
               by rw [hk1]; exact hmN1⟩
             intro idx hidx
             simp only [List.length_append, List.length_singleton] at hidx
+            have hczEq : cPre.length = zPre.length := hcPreL.trans hzPreL.symm
             by_cases hiOld : idx < cPre.length
             · simp only [List.getElem_append_left hiOld,
-                List.getElem_append_left (by omega : idx < zPre.length)]
+                List.getElem_append_left (hczEq ▸ hiOld)]
               exact hkrPre idx hiOld
-            · have hiEq : idx = cPre.length := by omega
+            · have hiEq : idx = cPre.length :=
+                Nat.le_antisymm (Nat.le_of_lt_succ hidx) (Nat.not_lt.mp hiOld)
               subst hiEq
               simp only [List.getElem_append_right (Nat.le_refl _),
-                Nat.sub_self, List.getElem_cons_zero,
-                show cPre.length - zPre.length = 0 by omega,
-                List.getElem_append_right (by omega : zPre.length ≤ cPre.length)]
+                Nat.sub_self, List.getElem_cons_zero]
+              rw [List.getElem_append_right (Nat.le_of_eq hczEq.symm)]
+              simp only [hczEq, Nat.sub_self, List.getElem_cons_zero]
               exact ⟨hc0, hr0, hu0⟩
           · intro _ hJ48
-            wp_unfold; rw [hkCr80]
+            fsteps_straight; rw [hkCr80]
             refine wp_call_spec hKrawczyk ?_; dsimp only [vals, Arg.val]
             refine ⟨poolPtr, scrPtr + BitVec.ofNat 64 uTot, scrCap - uTot,
-              stCr, P, allocP, dP, ptsVs[kCr.toNat]'(by omega), _, hwfCr,
+              stCr, P, allocP, dP, ptsVs[kCr.toNat]'hkCrPts, _, hwfCr,
               by fperm hmCr1,
               fun rcK stK' vB mK' _ hwfK' hExtK' => ⟨?_, ?_⟩⟩
             · rintro rfl ⟨z0, hc0, hr0, hu0⟩ hmK'
               have hExt0K' := PoolState.Extends.trans hExt0Cr hExtK'
               fsep_apply! [AcbArrayAt.mono hExtK'] at hmK'
               have hPtsRe :=
-                ai_repack_split_at (st := stK') (p := pts) (vs := ptsVs) (i := kCr.toNat) (by omega)
-                (by fperm hmK' :
-                  (AcbArrayAt stK' pts (ptsVs.take kCr.toNat) ⋆
-                   AcbAt stK' (pts + BitVec.ofNat 64 (80 * kCr.toNat)) (ptsVs[kCr.toNat]'(by
-                     omega)) ⋆
-                   AcbArrayAt stK' (pts +
-                     BitVec.ofNat 64 (80 * (kCr.toNat + 1))) (ptsVs.drop (kCr.toNat + 1)) ⋆ _) mK')
+                ai_repack_split_at (st := stK') (p := pts) (vs := ptsVs) (i := kCr.toNat) hkCrPts
+                  (by fperm hmK')
               have hCandApp :=
-                (acbArrayAt_append_one (st := stK') (vs := cPre) (v := vB) (p := cands) (m :=
-                mK')).mp
-                (by rw [hcPreL]; fperm hPtsRe)
+                (acbArrayAt_append_one (st := stK') (vs := cPre) (v := vB) (p := cands)
+                  (m := mK')).mp (by rw [hcPreL]; fperm hPtsRe)
               fbranch hkFail hkOk
               · exact absurd hkFail (by decide)
-              · exact hJ48 allOk mK' ⟨stK', hao01, hwfK', hExt0K',
+              · fsteps_straight
+                exact hJ48 allOk mK' ⟨stK', hao01, hwfK', hExt0K',
                   fun _ => ⟨vB, z0, hc0, hr0, hu0, fperm% hCandApp⟩,
                   fun h0 => absurd h0 haoCrNz⟩
             · rintro rfl hmK'
@@ -1696,37 +1675,31 @@ theorem ai_krawczyk_cert_wp {rs : List Ty} {Γ : Env}
               fsep_apply [AcbArrayAt.mono hExtK' (p := pts),
                 AcbArrayAt.mono hExtK' (p := pts + BitVec.ofNat 64 (80 * (kCr.toNat + 1)))] at hmK'
               have hPtsRe :=
-                ai_repack_split_at (st := stK') (p := pts) (vs := ptsVs) (i := kCr.toNat) (by omega)
-                (by fperm hmK' :
-                  (AcbArrayAt stK' pts (ptsVs.take kCr.toNat) ⋆
-                   AcbAt stK' (pts + BitVec.ofNat 64 (80 * kCr.toNat)) (ptsVs[kCr.toNat]'(by
-                     omega)) ⋆
-                   AcbArrayAt stK' (pts +
-                     BitVec.ofNat 64 (80 * (kCr.toNat + 1))) (ptsVs.drop (kCr.toNat + 1)) ⋆ _) mK')
+                ai_repack_split_at (st := stK') (p := pts) (vs := ptsVs) (i := kCr.toNat) hkCrPts
+                  (by fperm hmK')
               have hcPreSl := sep_mono (P := AcbArrayAt stCr cands cPre)
                 (P' := AcbSlotsAt cands kCr.toNat)
                 (fun _ ha => hcPreL ▸ acbArrayAt_to_slots ha)
                 (fperm% hPtsRe : (AcbArrayAt stCr cands cPre ⋆ _) mK')
-              have hcAllSl := ai_repack_slots3 (p := cands) (k := kCr.toNat) (d := d) (by omega)
-                (fperm% hcPreSl :
-                  (AcbSlotsAt cands kCr.toNat ⋆
-                   AcbSlot (cands + BitVec.ofNat 64 (80 * kCr.toNat)) ⋆
-                   AcbSlotsAt (cands + BitVec.ofNat 64 (80 * (kCr.toNat + 1))) (d -
-                     (kCr.toNat + 1)) ⋆ _) mK')
+              have hcAllSl := ai_repack_slots3 (p := cands) (k := kCr.toNat) (d := d) hkCrNat
+                (fperm% hcPreSl)
               fbranch hkFail hkOk
-              · exact hJ48 0#64 mK' ⟨stK', Or.inl rfl, hwfK', hExt0K',
+              · fsteps_straight
+                exact hJ48 0#64 mK' ⟨stK', Or.inl rfl, hwfK', hExt0K',
                   fun h => absurd h (by decide), fun _ => fperm% hcAllSl⟩
               · exact absurd rfl hkOk
-        · exact hJ46 mCr ⟨fun h1 => absurd (h1.symm.trans haoCrZ) (by decide),
+        · fsteps_straight
+          exact hJ46 mCr ⟨fun h1 => absurd (h1.symm.trans haoCrZ) (by decide),
             stCr, hwfCr, hExt0Cr,
             fun h1 => absurd (h1.symm.trans haoCrZ) (by decide),
             fun _ => hAo0 haoCrZ⟩
-      · have hkCrEq : kCr.toNat = d := by rw [hdBv] at hkCrGe; omega
+      · have hkCrEq : kCr.toNat = d := Nat.le_antisymm hkCrLe (hdBv ▸ hkCrGe)
+        fsteps_straight
         refine hJ46 mCr ⟨fun _ => hkCrEq, stCr, hwfCr, hExt0Cr, fun h1 => ?_, hAo0⟩
         obtain ⟨cPre, zPre, hcL, hzL, hkr, hm1⟩ := hAo1 h1
         rw [hkCrEq, Nat.sub_self] at hm1; simp only [AcbSlotsAt] at hm1
-        exact ⟨cPre, zPre, by omega, by omega, hkr, fperm% hm1⟩
-  · intro _ hJ; wp_unfold
+        exact ⟨cPre, zPre, hcL.trans hkCrEq, hzL.trans hkCrEq, hkr, fperm% hm1⟩
+  · intro _ hJ; fsteps_straight
     exact hJ 0#64 1#64 mCert ⟨stK, Nat.zero_le _, Or.inr rfl, hwfK, hExt0K,
       fun _ => ⟨[], [], rfl, rfl, fun _ hi => absurd hi (by simp), by
         simp only [AcbArrayAt, show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mul_zero,
@@ -1956,14 +1929,15 @@ theorem ai_aberth_update_wp {rs : List Ty} {Γ : Env}
        AcbSlotsAt boxesPtr d ⋆ WithDom (FmpzPolyAtCap stX pSfPtr P allocP) dP ⋆ R) mX →
       kLoopInv 0#64 kI mX := fun {stX vmX ptsX mX} hwfX hExtX hplX hmX =>
     ai_fail_k (kI := kI) hcap hd64 hu5 hG hwfX hExtX hplX hmX
-  have h80_2 : BitVec.signExtend 64 (2 : BitVec 32) * 80 = 160#64 := by decide
-  have h80_3 : BitVec.signExtend 64 (3 : BitVec 32) * 80 = 240#64 := by decide
-  have h80_6 : BitVec.signExtend 64 (6 : BitVec 32) * 80 = 480#64 := by decide
-  have h80_7 : BitVec.signExtend 64 (7 : BitVec 32) * 80 = 560#64 := by decide
-  have h16_1 : BitVec.signExtend 64 (1 : BitVec 32) * 16 = 16#64 := by decide
-  have h16_2 : BitVec.signExtend 64 (2 : BitVec 32) * 16 = 32#64 := by decide
+  have h80_2 : (2#64 : BitVec 64) * 80 = 160#64 := by decide
+  have h80_3 : (3#64 : BitVec 64) * 80 = 240#64 := by decide
+  have h80_6 : (6#64 : BitVec 64) * 80 = 480#64 := by decide
+  have h80_7 : (7#64 : BitVec 64) * 80 = 560#64 := by decide
+  have h16_1 : (1#64 : BitVec 64) * 16 = 16#64 := by decide
+  have h16_2 : (2#64 : BitVec 64) * 16 = 32#64 := by decide
+  have hkIPts : kI.toNat < ptsVs.length := hptsLen.symm ▸ hkINat
   unfold aiAberthUpdateExpr
-  wp_unfold; rw [h80_6]
+  fsteps_straight; rw [h80_6]
   refine wp_call_spec hAcbOne ?_; dsimp only [vals, Arg.val]
   refine ⟨stJ', _, hwfJ', fperm% hmAftJ, fun mO6 hmO6 => ?_⟩
   -- `J48(1)` after `if (ok != 0 && (acb_mul || acb_sub)) ok = 0`
@@ -1990,7 +1964,7 @@ theorem ai_aberth_update_wp {rs : List Ty} {Γ : Env}
       · have hokM1 : okM = 1#64 := by
           rcases hokM01 with h0 | h1; exact absurd h0 hokMNz; exact h1
         simp only [hokM1, ↓reduceIte] at hmM
-        wp_unfold; rw [h80_6]
+        fsteps_straight; rw [h80_6]
         refine ai_contains_zero_call hAcbCZ hwfM
           (fperm% hmM) (fun cz6 _ => ?_)
         fbranch hcz6Z hcz6Nz
@@ -1998,7 +1972,7 @@ theorem ai_aberth_update_wp {rs : List Ty} {Γ : Env}
           refine wp_join_vars1 (fun okF mF => kLoopInv okF kI mF) ?_ ?_
           · rintro _ okF mF hInvF; exact hJ52 okF mF hInvF
           · intro _ hJ54k
-            wp_unfold; rw [h80_7, h80_2, h80_6]
+            fsteps_straight; rw [h80_7, h80_2, h80_6]
             refine ai_acb_bin_disj_call hAcbDiv hwfM (fperm% hmM)
               (fun rcQ stQ vw7 mQ _ hwfQ hExtMQ => ⟨?_, ?_⟩)
             · rintro rfl hmQ
@@ -2007,8 +1981,8 @@ theorem ai_aberth_update_wp {rs : List Ty} {Γ : Env}
                 q_acbAt_to_slot_sep (p := w + 160#64), q_acbAt_to_slot_sep (p := w + 480#64)] at hmQ
               fbranch hqZ hqNz
               · exact absurd hqZ (by decide)
-              · rw [ai_acbArrayAt_split_eq (st := stQ) ptsVs pts kI.toNat (by omega)] at hmQ
-                wp_unfold; rw [hkI80, h80_7]
+              · rw [ai_acbArrayAt_split_eq (st := stQ) ptsVs pts kI.toNat hkIPts] at hmQ
+                fsteps_straight; rw [hkI80, h80_7]
                 refine ai_acb_bin_inplaceL_call hAcbSub hwfQ (fperm% hmQ)
                   (fun rcS stS vNew mS' _ hwfS hExtQS => ⟨?_, ?_⟩)
                 · rintro rfl hmS'
@@ -2020,47 +1994,37 @@ theorem ai_aberth_update_wp {rs : List Ty} {Γ : Env}
                     obtain ⟨mvRe, mvIm, hmR2⟩ := ai_acbAt_split_rads
                       (fperm% hmS' :
                         (AcbAt stS (pts + BitVec.ofNat 64 (80 * kI.toNat)) vNew ⋆ _) mS')
-                    wp_unfold; rw [hkI80]
+                    fsteps_straight; rw [hkI80]
                     refine wp_call_spec hMagZero ?_; dsimp only [vals, Arg.val]
                     refine ⟨_, fperm% hmR2, fun mZ1 hmZ1 => ?_⟩
-                    wp_unfold; rw [hkI80]
+                    fsteps_straight; rw [hkI80]
                     refine wp_call_spec hMagZero ?_; dsimp only [vals, Arg.val]
                     refine ⟨_, fperm% hmZ1, fun mZ2 hmZ2 => ?_⟩
                     obtain ⟨vPt', hmPt'⟩ := ai_acb_zero_rad_repack
-                      (p := pts + BitVec.ofNat 64 (80 * kI.toNat))
-                      (fperm% hmZ2 :
-                        (ArfAt stS (pts + BitVec.ofNat 64 (80 * kI.toNat)) _ ⋆
-                         MagAt (pts + BitVec.ofNat 64 (80 * kI.toNat) + 24#64) (some 0) ⋆
-                         ArfAt stS (pts + BitVec.ofNat 64 (80 * kI.toNat) + 40#64) _ ⋆
-                         MagAt (pts + BitVec.ofNat 64 (80 * kI.toNat) + 64#64) (some 0) ⋆ _) mZ2)
+                      (p := pts + BitVec.ofNat 64 (80 * kI.toNat)) (fperm% hmZ2)
                     have hPtsNew :=
-                      ai_repack_set_at (st := stS) (p := pts) (vs := ptsVs) (i := kI.toNat) (v :=
-                      vPt') (by omega)
-                      (fperm% hmPt' :
-                        (AcbArrayAt stS pts (ptsVs.take kI.toNat) ⋆
-                         AcbAt stS (pts + BitVec.ofNat 64 (80 * kI.toNat)) vPt' ⋆
-                         AcbArrayAt stS (pts +
-                           BitVec.ofNat 64 (80 * (kI.toNat + 1))) (ptsVs.drop (kI.toNat + 1)) ⋆
-                           _) mZ2)
+                      ai_repack_set_at (st := stS) (p := pts) (vs := ptsVs) (i := kI.toNat)
+                        (v := vPt') hkIPts (fperm% hmPt')
                     obtain ⟨mv7R, mv7I, hRd7R, hRd7I⟩ := ai_acbAt_to_arfReads
                       (fperm% hPtsNew : (AcbAt stS (w + 560#64) vw7 ⋆ _) mZ2)
-                    wp_unfold; rw [h16_1, show (7 : BitVec 64) * 80 = 560#64 from by decide]
+                    fsteps_straight; rw [h16_1, show (7 : BitVec 64) * 80 = 560#64 from by decide]
                     refine ai_arf_get_mag_call hArfGetMag hwfS hRd7R
                       (fperm% hPtsNew) (fun vm1 mG1 hmG1 => ?_)
                     obtain ⟨_, mv7I', _, hRd7I'⟩ := ai_acbAt_to_arfReads
                       (fperm% hmG1 : (AcbAt stS (w + 560#64) vw7 ⋆ _) mG1)
-                    wp_unfold; rw [h16_2, show (7 : BitVec 64) * 80 = 560#64 from by decide]
+                    fsteps_straight; rw [h16_2, show (7 : BitVec 64) * 80 = 560#64 from by decide]
                     refine ai_arf_get_mag_call hArfGetMag hwfS hRd7I'
                       (fperm% hmG1) (fun vm2 mG2 hmG2 => ?_)
-                    wp_unfold; rw [h16_1, h16_2]
+                    fsteps_straight; rw [h16_1, h16_2]
                     refine ai_mag_max_inplace_call hMagMax (fperm% hmG2)
                       (fun vm12 mMx1 hmMx1 => ?_)
-                    wp_unfold; rw [h16_1]
+                    fsteps_straight; rw [h16_1]
                     refine ai_mag_max_inplace_call hMagMax (fperm% hmMx1)
                       (fun vm0' mMx2 hmMx2 => ?_)
                     fsep_apply [q_acbAt_to_slot_sep (p := w + 560#64),
                       ai_magAt_to_slot (p := mw + 16#64),
                       ai_magAt_to_slot (p := mw + 32#64)] at hmMx2
+                    fsteps_straight
                     exact hJ54k okM mMx2 ⟨stS, vm0', hokM01, hwfS, hExt0S,
                       fun _ => ⟨ptsVs.set kI.toNat vPt', by simp [hptsLen],
                         by unfold AiWSlots8; fperm hmMx2⟩,
@@ -2079,8 +2043,9 @@ theorem ai_aberth_update_wp {rs : List Ty} {Γ : Env}
                   have hpPre := sep_mono (P := AcbArrayAt stQ pts (ptsVs.take kI.toNat))
                     (P' := AcbSlotsAt pts kI.toNat)
                     (fun _ ha => by
-                      have := acbArrayAt_to_slots ha; rw [List.length_take, Nat.min_eq_left (by
-                      omega)] at this; exact this)
+                      have := acbArrayAt_to_slots ha
+                      rw [List.length_take, Nat.min_eq_left (Nat.le_of_lt hkIPts)] at this
+                      exact this)
                     (fperm% hmwS : (AcbArrayAt stQ pts (ptsVs.take kI.toNat) ⋆ _) mS')
                   have hpPost :=
                     sep_mono (P :=
@@ -2093,7 +2058,7 @@ theorem ai_aberth_update_wp {rs : List Ty} {Γ : Env}
                       hptsLen] at this; exact this)
                     (fperm% hpPre : (AcbArrayAt stQ (pts +
                       BitVec.ofNat 64 (80 * (kI.toNat + 1))) (ptsVs.drop (kI.toNat + 1)) ⋆ _) mS')
-                  have hpAll := ai_repack_slots3 (p := pts) (k := kI.toNat) (d := d) (by omega)
+                  have hpAll := ai_repack_slots3 (p := pts) (k := kI.toNat) (d := d) hkINat
                     (fperm% hpPost :
                       (AcbSlotsAt pts kI.toNat ⋆
                        AcbSlot (pts + BitVec.ofNat 64 (80 * kI.toNat)) ⋆
@@ -2109,7 +2074,8 @@ theorem ai_aberth_update_wp {rs : List Ty} {Γ : Env}
                     (AcbSlotsAt pts d ⋆ AcbSlotsAt cands d ⋆ region w 640 ⋆
                      region aw 200 ⋆ region mw 48 ⋆ _) mS')
                   fbranch hsZ hsNz
-                  · exact hJ54k 0#64 mS' ⟨stS, vmI, Or.inl rfl, hwfS, hExt0S,
+                  · fsteps_straight
+                    exact hJ54k 0#64 mS' ⟨stS, vmI, Or.inl rfl, hwfS, hExt0S,
                       fun h => absurd h (by decide), fun _ => fperm% hReg⟩
                   · exact absurd rfl hsNz
             · rintro rfl hmQ
@@ -2117,26 +2083,28 @@ theorem ai_aberth_update_wp {rs : List Ty} {Γ : Env}
               fsep_apply [AcbArrayAt.mono hExtMQ, q_fmpzPolyAtCap_withDom_mono hExtMQ,
                 q_acbAt_to_slot_sep (p := w + 160#64), q_acbAt_to_slot_sep (p := w + 480#64)] at hmQ
               fbranch hqZ hqNz
-              · exact hJ54k 0#64 mQ (hFailK hwfQ hExt0Q hptsLen (by
+              · fsteps_straight
+                exact hJ54k 0#64 mQ (hFailK hwfQ hExt0Q hptsLen (by
                   unfold AiWSlots8; fperm hmQ))
               · exact absurd rfl hqNz
         · fsep_apply [q_acbAt_to_slot_sep (p := w + 160#64),
             q_acbAt_to_slot_sep (p := w + 480#64)] at hmM
+          fsteps_straight
           exact hJ52 okM mM ⟨stM, vmI, hokM01, hwfM, hExt0M,
             fun _ => ⟨ptsVs, hptsLen, by unfold AiWSlots8; fperm hmM⟩,
             fun h0 => absurd h0 hokMNz⟩
       · rw [hokMZ] at hmM; simp only [show (0 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte] at hmM
         have hw2S :=
           q_acbAt_to_slot_sep (fperm% hmM : (AcbAt stM (w + 160#64) vw2 ⋆ _) mM)
+        fsteps_straight
         exact hJ52 okM mM (by
           rw [hokMZ]; exact hFailK hwfM hExt0M hptsLen (by unfold AiWSlots8; fperm hw2S))
   · -- Body of `if (ok != 0 && (acb_mul || acb_sub))`
     intro _ hJ48m
     fbranch hokJNz hokJZ
-    · have hokJ1 : okJ = 1#64 := by
-        rcases hokJ01 with h0 | h1; exact absurd h0 hokJNz; exact h1
+    · have hokJ1 : okJ = 1#64 := hokJ01.resolve_left hokJNz
       simp only [hokJ1, ↓reduceIte] at hmO6
-      wp_unfold; rw [h80_7, h80_2, h80_3]
+      fsteps_straight; rw [h80_7, h80_2, h80_3]
       refine ai_acb_bin_disj_call hAcbMul hwfJ' (fperm% hmO6)
         (fun rcM stM vw7 mM _ hwfM hExtJM => ⟨?_, ?_⟩)
       · rintro rfl hmM
@@ -2145,7 +2113,7 @@ theorem ai_aberth_update_wp {rs : List Ty} {Γ : Env}
           q_acbAt_mono hExtJM (p := w + 480#64), q_acbAt_to_slot_sep (p := w + 240#64)] at hmM
         fbranch hmZ hmNz
         · exact absurd hmZ (by decide)
-        · wp_unfold; rw [h80_6, h80_7]
+        · fsteps_straight; rw [h80_6, h80_7]
           refine ai_acb_bin_inplaceL_call hAcbSub hwfM (fperm% hmM)
             (fun rcS stS vw6 mS' _ hwfS hExtMS => ⟨?_, ?_⟩)
           · rintro rfl hmS'
@@ -2154,14 +2122,16 @@ theorem ai_aberth_update_wp {rs : List Ty} {Γ : Env}
               q_acbAt_mono hExtMS (p := w + 160#64), q_acbAt_to_slot_sep (p := w + 560#64)] at hmS'
             fbranch hsZ hsNz
             · exact absurd hsZ (by decide)
-            · exact hJ48m okJ mS' ⟨stS, vw6, hokJ01, hwfS, hExt0S,
+            · fsteps_straight
+              exact hJ48m okJ mS' ⟨stS, vw6, hokJ01, hwfS, hExt0S,
                 by simp only [hokJ1, ↓reduceIte]; fperm hmS'⟩
           · rintro rfl hmS'
             have hExt0S := PoolState.Extends.trans hExt0M hExtMS
             fsep_apply [AcbArrayAt.mono hExtMS, q_fmpzPolyAtCap_withDom_mono hExtMS,
               q_acbAt_mono hExtMS (p := w + 160#64), q_acbAt_to_slot_sep (p := w + 560#64)] at hmS'
             fbranch hsZ hsNz
-            · exact hJ48m 0#64 mS' ⟨stS, (.indet, .indet), Or.inl rfl, hwfS, hExt0S,
+            · fsteps_straight
+              exact hJ48m 0#64 mS' ⟨stS, (.indet, .indet), Or.inl rfl, hwfS, hExt0S,
                 by simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]
                    fperm hmS'⟩
             · exact absurd rfl hsNz
@@ -2170,7 +2140,8 @@ theorem ai_aberth_update_wp {rs : List Ty} {Γ : Env}
         fsep_apply [AcbArrayAt.mono hExtJM, q_fmpzPolyAtCap_withDom_mono hExtJM,
           q_acbAt_to_slot_sep (p := w + 480#64), q_acbAt_to_slot_sep (p := w + 240#64)] at hmM
         fbranch hmZ hmNz
-        · exact hJ48m 0#64 mM ⟨stM, (.indet, .indet), Or.inl rfl, hwfM, hExt0M,
+        · fsteps_straight
+          exact hJ48m 0#64 mM ⟨stM, (.indet, .indet), Or.inl rfl, hwfM, hExt0M,
             by simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]
                fperm hmM⟩
         · exact absurd rfl hmNz
@@ -2178,6 +2149,7 @@ theorem ai_aberth_update_wp {rs : List Ty} {Γ : Env}
       have hw6S :=
         q_acbAt_to_slot_sep (fperm% hmO6 : (AcbAt stJ' (w + 480#64) (.ball (RatBall.point 1),
         .ball (RatBall.point 0)) ⋆ _) mO6)
+      fsteps_straight
       exact hJ48m okJ mO6 ⟨stJ', (.indet, .indet), hokJ01, hwfJ', hExt0J',
         by rw [hokJZ]; simp only [show (0 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]
            fperm hw6S⟩
