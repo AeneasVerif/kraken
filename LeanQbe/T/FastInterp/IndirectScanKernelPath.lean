@@ -54,7 +54,7 @@ def indSlotsAllDistinct : List Slot → Bool
 @[inline] def indSetSz (sz : Nat) (hlim : sz < USize.size) (hi : ByteArray)
     (hsz : hi.size = sz) (s : Slot) (v : UInt64) (hs : s.toNat * 8 + 7 < sz) :
     { out : ByteArray // out.size = sz } :=
-  let hs' : Frame.SlotOk hi s := by unfold Frame.SlotOk; omega
+  let hs' : Frame.SlotOk hi s := by unfold Frame.SlotOk; rw [hsz]; exact hs
   let hhi : hi.size < USize.size := hsz ▸ hlim
   ⟨Frame.set hi s v hs' hhi, (Frame.set_size hi s v hs' hhi).trans hsz⟩
 
@@ -72,12 +72,11 @@ public theorem indAddr1Ok_lt {memSize : Nat} {addr : UInt64}
     (hsz : memSize < USize.size) (hok : indAddr1Ok memSize.toUInt64 addr = true) :
     addr.toUSize.toNat < memSize := by
   unfold indAddr1Ok at hok; simp only [decide_eq_true_eq] at hok
-  have husz : USize.size ≤ 2 ^ 64 := USize.size_le
   have hszNat : memSize.toUInt64.toNat = memSize := by
-    rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-  have hlt : addr.toNat < memSize := by
-    have : addr.toNat < memSize.toUInt64.toNat := hok; omega
-  have hltUsz : addr.toNat < USize.size := by omega
+    rw [Nat.toUInt64, UInt64.toNat_ofNat']
+    exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hsz USize.size_le)
+  have hlt : addr.toNat < memSize := hszNat ▸ UInt64.lt_iff_toNat_lt.mp hok
+  have hltUsz : addr.toNat < USize.size := Nat.lt_trans hlt hsz
   rw [UInt64.toNat_toUSize, Nat.mod_eq_of_lt hltUsz]; exact hlt
 
 public theorem indAddr4Ok_lt {memSize : Nat} {addr : UInt64}
@@ -85,16 +84,20 @@ public theorem indAddr4Ok_lt {memSize : Nat} {addr : UInt64}
     addr.toUSize.toNat + 3 < memSize := by
   unfold indAddr4Ok at hok
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
-  have husz : USize.size ≤ 2 ^ 64 := USize.size_le
   have hszNat : memSize.toUInt64.toNat = memSize := by
-    rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-  have hle : addr.toNat ≤ memSize := by
-    have : addr.toNat ≤ memSize.toUInt64.toNat := hok.1; omega
-  have hdiff : (memSize.toUInt64 - addr).toNat = memSize - addr.toNat := by
-    rw [UInt64.toNat_sub_of_le _ _ hok.1, hszNat]
-  have h4 : 4 ≤ (memSize.toUInt64 - addr).toNat := hok.2
-  have hltUsz : addr.toNat < USize.size := by omega
-  rw [UInt64.toNat_toUSize, Nat.mod_eq_of_lt hltUsz]; omega
+    rw [Nat.toUInt64, UInt64.toNat_ofNat']
+    exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hsz USize.size_le)
+  have hle : addr.toNat ≤ memSize := hszNat ▸ UInt64.le_iff_toNat_le.mp hok.1
+  have h4 : 4 ≤ memSize - addr.toNat := by
+    have h := UInt64.le_iff_toNat_le.mp hok.2
+    rw [UInt64.toNat_sub_of_le _ _ hok.1, hszNat] at h
+    exact h
+  have h4add : addr.toNat + 4 ≤ memSize := by
+    have h := Nat.add_le_add_left h4 addr.toNat
+    rwa [Nat.add_sub_cancel' hle] at h
+  have hltUsz : addr.toNat < USize.size := Nat.lt_of_le_of_lt hle hsz
+  rw [UInt64.toNat_toUSize, Nat.mod_eq_of_lt hltUsz]
+  exact h4add
 
 public theorem execInd_fallback_ite {α : Type} {P : Prop} [Decidable P]
     {hi mem hi' mem' : ByteArray} {t : P → KernelLinOut α}
@@ -110,12 +113,45 @@ public theorem ind_u64_add1_toNat {i lim : UInt64} (hlt : i < lim) :
   have h1 : i.toNat < lim.toNat := hlt
   have h2 := lim.toNat_lt
   rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt (by omega)
+  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt h1 h2)
 
 public theorem ind_memSize_toUInt64_toNat {memSize : Nat} (hsz : memSize < USize.size) :
     memSize.toUInt64.toNat = memSize := by
-  have husz : USize.size ≤ 2 ^ 64 := USize.size_le
-  rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  rw [Nat.toUInt64, UInt64.toNat_ofNat']
+  exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hsz USize.size_le)
+
+private theorem nat_add_le_of_lt_mod_eq {a b d : Nat} (hlt : a < b) (hmod : a % d = b % d) :
+    a + d ≤ b := by
+  have hq : a / d < b / d := by
+    cases Nat.lt_or_ge (a / d) (b / d) with
+    | inl h => exact h
+    | inr h =>
+      have hab : b ≤ a := by
+        rw [← Nat.div_add_mod b d, ← Nat.div_add_mod a d, hmod]
+        exact Nat.add_le_add_right (Nat.mul_le_mul_left d h) _
+      exact absurd hlt (Nat.not_lt.mpr hab)
+  have h1 : d * (a / d + 1) ≤ d * (b / d) := Nat.mul_le_mul_left d hq
+  rw [Nat.mul_add, Nat.mul_one] at h1
+  have h2 := Nat.add_le_add_right h1 (a % d)
+  rw [Nat.add_right_comm, Nat.div_add_mod, hmod, Nat.div_add_mod] at h2
+  exact h2
+
+private theorem nat_disj_of_mod_eq {a b d : Nat} (hne : a ≠ b) (hmod : a % d = b % d) :
+    a + d ≤ b ∨ b + d ≤ a :=
+  match Nat.lt_or_gt_of_ne hne with
+  | .inl h => .inl (nat_add_le_of_lt_mod_eq h hmod)
+  | .inr h => .inr (nat_add_le_of_lt_mod_eq h hmod.symm)
+
+private theorem nat_sub_eq_sub_succ_add_one {a b : Nat} (h : a + 1 ≤ b) :
+    b - a = b - (a + 1) + 1 := by
+  rw [Nat.sub_add_eq, Nat.sub_add_cancel (Nat.sub_pos_of_lt h)]
+
+private theorem nat_succ_lt_of_lt_sub_one {j rem : Nat} (h : j < rem - 1) : j + 1 < rem := by
+  have h1 : 1 ≤ rem := by
+    cases rem with
+    | zero => exact absurd h (Nat.not_lt_zero _)
+    | succ _ => exact Nat.succ_le_succ (Nat.zero_le _)
+  exact Nat.sub_add_cancel h1 ▸ Nat.add_lt_add_right h 1
 
 private theorem indIter_succ' (f : UInt64 → UInt64) (n : Nat) (x : UInt64) :
     indIter f (n + 1) x = f (indIter f n x) := by
@@ -128,22 +164,29 @@ private theorem indIter_add (f : UInt64 → UInt64) (m n : Nat) (x : UInt64) :
   induction m generalizing x with
   | zero => simp [indIter]
   | succ m ih =>
-    rw [show (m + 1) + n = (m + n) + 1 by omega, indIter_succ', ih, indIter_succ']
+    rw [Nat.add_right_comm m 1 n, indIter_succ', ih, indIter_succ']
 
 private theorem ind_u32Addr_mod4_eq (base a b : UInt64) :
     (indU32Addr base a).toNat % 4 = (indU32Addr base b).toNat % 4 := by
+  have h4 : 2 ^ 64 = 4 * 2 ^ 62 := by decide
   have hsh : ∀ x : UInt64, (x <<< 2).toNat % 4 = 0 := fun x => by
     rw [UInt64.toNat_shiftLeft]
     change (x.toNat <<< (2 % 64)) % 2 ^ 64 % 4 = 0
-    have h4 : 2 ^ 64 = 4 * 2 ^ 62 := by decide
-    rw [Nat.shiftLeft_eq, show 2 % 64 = 2 from rfl, h4, Nat.mod_mul_right_mod]; omega
+    rw [Nat.shiftLeft_eq, show 2 % 64 = 2 from rfl, h4, Nat.mod_mul_right_mod,
+      show 2 ^ 2 = 4 from rfl, Nat.mul_mod_left]
   unfold indU32Addr
   have hmod : ∀ x : UInt64, (base + (x <<< 2)).toNat % 4 = base.toNat % 4 := fun x => by
-    rw [UInt64.toNat_add]
-    have h4 : 2 ^ 64 = 4 * 2 ^ 62 := by decide
-    have h1 := hsh x
-    rw [h4, Nat.mod_mul_right_mod]; omega
+    rw [UInt64.toNat_add, h4, Nat.mod_mul_right_mod, Nat.add_mod, hsh x,
+      Nat.add_zero, Nat.mod_mod]
   rw [hmod a, hmod b]
+
+private theorem indAddr4Ok_toUSize_toNat {memSize : Nat} {addr : UInt64}
+    (hsz : memSize < USize.size) (hok : indAddr4Ok memSize.toUInt64 addr = true) :
+    addr.toUSize.toNat = addr.toNat := by
+  have hszN := ind_memSize_toUInt64_toNat hsz
+  unfold indAddr4Ok at hok; simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
+  have hle : addr.toNat ≤ memSize := hszN ▸ UInt64.le_iff_toNat_le.mp hok.1
+  rw [UInt64.toNat_toUSize, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hle hsz)]
 
 private theorem ind_u32Addr_disj {memSize : Nat} {base a b : UInt64}
     (hsz : memSize < USize.size)
@@ -152,23 +195,12 @@ private theorem ind_u32Addr_disj {memSize : Nat} {base a b : UInt64}
     (hne : indU32Addr base a ≠ indU32Addr base b) :
     (indU32Addr base a).toUSize.toNat + 4 ≤ (indU32Addr base b).toUSize.toNat ∨
     (indU32Addr base b).toUSize.toNat + 4 ≤ (indU32Addr base a).toUSize.toNat := by
-  have hszN := ind_memSize_toUInt64_toNat hsz
-  have haN : (indU32Addr base a).toUSize.toNat = (indU32Addr base a).toNat := by
-    unfold indAddr4Ok at ha; simp only [Bool.and_eq_true, decide_eq_true_eq] at ha
-    have hle : (indU32Addr base a).toNat ≤ memSize := by
-      have : (indU32Addr base a).toNat ≤ memSize.toUInt64.toNat := ha.1; omega
-    have hltU : (indU32Addr base a).toNat < USize.size := by omega
-    rw [UInt64.toNat_toUSize, Nat.mod_eq_of_lt hltU]
-  have hbN : (indU32Addr base b).toUSize.toNat = (indU32Addr base b).toNat := by
-    unfold indAddr4Ok at hb; simp only [Bool.and_eq_true, decide_eq_true_eq] at hb
-    have hle : (indU32Addr base b).toNat ≤ memSize := by
-      have : (indU32Addr base b).toNat ≤ memSize.toUInt64.toNat := hb.1; omega
-    have hltU : (indU32Addr base b).toNat < USize.size := by omega
-    rw [UInt64.toNat_toUSize, Nat.mod_eq_of_lt hltU]
+  have haN := indAddr4Ok_toUSize_toNat hsz ha
+  have hbN := indAddr4Ok_toUSize_toNat hsz hb
   have hneN : (indU32Addr base a).toNat ≠ (indU32Addr base b).toNat :=
     fun h => hne (UInt64.toNat.inj h)
-  have hmod := ind_u32Addr_mod4_eq base a b
-  rw [haN, hbN]; omega
+  rw [haN, hbN]
+  exact nat_disj_of_mod_eq hneN (ind_u32Addr_mod4_eq base a b)
 
 private theorem ld4_st4_disj {mem : ByteArray} {a w : USize} {v : UInt64}
     (ha : a.toNat + 3 < mem.size) (hw : w.toNat + 3 < mem.size) (hsz : mem.size < USize.size)
@@ -178,14 +210,35 @@ private theorem ld4_st4_disj {mem : ByteArray} {a w : USize} {v : UInt64}
     ld4 (st4 mem w v hw hsz) a ha' hsz' = ld4 mem a ha hsz := by
   unfold ld4 st4
   rw [ByteArray.ugetUInt32LE_eq_bytes, ByteArray.ugetUInt32LE_eq_bytes]
+  have hw4 : w.toNat + 4 ≤ mem.size := hw
   have hbyte : ∀ k (hk : k < 4)
-      (h' : a.toNat + k < (mem.usetUInt32LE w v.toUInt32 (by omega)).size),
-      (mem.usetUInt32LE w v.toUInt32 (by omega))[a.toNat + k]'h' = mem[a.toNat + k]'(by omega) := by
-    intro k hk h'; rw [ByteArray.getElem_usetUInt32LE]; split; omega; rfl
-  have h0 : ∀ (h' : a.toNat < (mem.usetUInt32LE w v.toUInt32 (by omega)).size),
-      (mem.usetUInt32LE w v.toUInt32 (by omega))[a.toNat]'h' = mem[a.toNat]'(by omega) := by
-    intro h'; rw [ByteArray.getElem_usetUInt32LE]; split; omega; rfl
-  rw [h0, hbyte 1 (by omega), hbyte 2 (by omega), hbyte 3 (by omega)]
+      (h' : a.toNat + k < (mem.usetUInt32LE w v.toUInt32 hw4).size),
+      (mem.usetUInt32LE w v.toUInt32 hw4)[a.toNat + k]'h' =
+      mem[a.toNat + k]'(Nat.lt_of_le_of_lt
+        (Nat.add_le_add_left (Nat.le_of_lt_succ hk) a.toNat) ha) := by
+    intro k hk h'
+    rw [ByteArray.getElem_usetUInt32LE]
+    split
+    · rename_i hmem
+      cases hdisj with
+      | inl hd => exact absurd hmem.2 (Nat.not_lt.mpr (Nat.le_trans hd (Nat.le_add_right _ _)))
+      | inr hd =>
+        exact absurd hmem.1 (Nat.not_le.mpr (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk _) hd))
+    · rfl
+  have h0 : ∀ (h' : a.toNat < (mem.usetUInt32LE w v.toUInt32 hw4).size),
+      (mem.usetUInt32LE w v.toUInt32 hw4)[a.toNat]'h' =
+      mem[a.toNat]'(Nat.lt_of_le_of_lt (Nat.le_add_right _ 3) ha) := by
+    intro h'
+    rw [ByteArray.getElem_usetUInt32LE]
+    split
+    · rename_i hmem
+      cases hdisj with
+      | inl hd => exact absurd hmem.2 (Nat.not_lt.mpr hd)
+      | inr hd =>
+        exact absurd hmem.1
+          (Nat.not_le.mpr (Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide : 0 < 4) _) hd))
+    · rfl
+  rw [h0, hbyte 1 (by decide), hbyte 2 (by decide), hbyte 3 (by decide)]
 
 /-! ## 2. Pointer-Chase & Union-Find Descriptors -/
 
@@ -240,8 +293,9 @@ termination_by fuel.toNat
 decreasing_by
   have hne : fuel ≠ 0 := fun h => h0 (by simp [h])
   have hpos : 0 < fuel.toNat := Nat.pos_of_ne_zero fun hz => hne (UInt32.toNat.inj hz)
-  have hle : (1 : UInt32) ≤ fuel := UInt32.le_iff_toNat_le.mpr (by change 1 ≤ fuel.toNat; omega)
-  rw [UInt32.toNat_sub_of_le _ _ hle]; change fuel.toNat - 1 < fuel.toNat; omega
+  have hle : (1 : UInt32) ≤ fuel := UInt32.le_iff_toNat_le.mpr hpos
+  rw [UInt32.toNat_sub_of_le _ _ hle]
+  exact Nat.sub_lt hpos Nat.one_pos
 
 /-- Execute `IndU32ChaseDesc` on flat frame `hi` and memory `mem`. -/
 @[inline] def execIndU32ChaseHi (d : @& IndU32ChaseDesc) (hi mem : ByteArray)
@@ -283,8 +337,9 @@ termination_by fuel.toNat
 decreasing_by
   have hne : fuel ≠ 0 := fun h => h0 (by simp [h])
   have hpos : 0 < fuel.toNat := Nat.pos_of_ne_zero fun hz => hne (UInt32.toNat.inj hz)
-  have hle : (1 : UInt32) ≤ fuel := UInt32.le_iff_toNat_le.mpr (by change 1 ≤ fuel.toNat; omega)
-  rw [UInt32.toNat_sub_of_le _ _ hle]; change fuel.toNat - 1 < fuel.toNat; omega
+  have hle : (1 : UInt32) ≤ fuel := UInt32.le_iff_toNat_le.mpr hpos
+  rw [UInt32.toNat_sub_of_le _ _ hle]
+  exact Nat.sub_lt hpos Nat.one_pos
 
 /-- Single `u32` orbit step on unmodified `mem0`. -/
 def indU32OrbitStep (base : UInt64) (mem0 : ByteArray) (hsz0 : mem0.size < USize.size)
@@ -333,11 +388,14 @@ public theorem indU32PathCompCheck_orbit {base root aX0 sz : UInt64} {mem0 : Byt
         have hroot' : ld4 mem0 (indU32Addr base p).toUSize (indAddr4Ok_lt hsz0 h4') hsz0 = root :=
           beq_iff_eq.mp hroot
         subst hchk
-        refine ⟨Nat.le_refl _, by omega, ?_, ?_, ?_⟩
+        refine ⟨Nat.le_refl _, Nat.zero_lt_succ _, ?_, ?_, ?_⟩
         · intro j hj
-          have hj0 : j = 0 := by omega
+          rw [Nat.sub_self] at hj
+          have hj0 : j = 0 := Nat.lt_one_iff.mp hj
           subst hj0; exact ⟨h4', hneX0'⟩
-        · intro j hj; omega
+        · intro j hj
+          rw [Nat.sub_self, Nat.add_sub_cancel] at hj
+          exact absurd hj (Nat.not_lt_zero j)
         · simp only [Nat.sub_self, indIter]; rw [hf0]; exact hroot'
       · rename_i hneRoot
         have hneRoot' : ld4 mem0 (indU32Addr base p).toUSize (indAddr4Ok_lt hsz0 h4') hsz0 ≠ root :=
@@ -347,34 +405,44 @@ public theorem indU32PathCompCheck_orbit {base root aX0 sz : UInt64} {mem0 : Byt
         · next hfuel0 =>
           have hne0 : fuel ≠ 0 := fun h => hfuel0 (by simp [h])
           have hpos : 0 < fuel.toNat := Nat.pos_of_ne_zero fun hz => hne0 (UInt32.toNat.inj hz)
-          have hle1 : (1 : UInt32) ≤ fuel :=
-            UInt32.le_iff_toNat_le.mpr (by change 1 ≤ fuel.toNat; omega)
+          have hle1 : (1 : UInt32) ≤ fuel := UInt32.le_iff_toNat_le.mpr hpos
           have hfm : (fuel - 1).toNat = fuel.toNat - 1 := by
             rw [UInt32.toNat_sub_of_le _ _ hle1]; rfl
           have hap : (acc + 1).toNat = acc.toNat + 1 := by
             rw [UInt32.toNat_add, show (1 : UInt32).toNat = 1 from rfl]
-            exact Nat.mod_eq_of_lt (by omega)
-          have hrec := indU32PathCompCheck_orbit (hacc := by omega) (haccPos := by omega) hchk hres
+            exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.add_le_add_left hpos acc.toNat) hacc)
+          have hacc' : (acc + 1).toNat + (fuel - 1).toNat < 2 ^ 32 := by
+            rw [hap, hfm, Nat.add_assoc, Nat.add_sub_cancel' hpos]; exact hacc
+          have haccPos' : 0 < (acc + 1).toNat := by
+            rw [hap]; exact Nat.lt_trans haccPos (Nat.lt_succ_self _)
+          have hrec := indU32PathCompCheck_orbit (hacc := hacc') (haccPos := haccPos') hchk hres
           rcases hrec with ⟨hleR, hposR, hallR, hneR, hendR⟩
-          refine ⟨by omega, by omega, ?_, ?_, ?_⟩
+          have hleS : acc.toNat + 1 ≤ res.toNat := hap ▸ hleR
+          have hsub1 : res.toNat - acc.toNat = res.toNat - (acc + 1).toNat + 1 := by
+            rw [hap]; exact nat_sub_eq_sub_succ_add_one hleS
+          refine ⟨Nat.le_of_succ_le hleS, Nat.zero_lt_succ _, ?_, ?_, ?_⟩
           · intro j hj
             cases j with
             | zero => exact ⟨h4', hneX0'⟩
             | succ j' =>
-              have hj' : j' < res.toNat - (acc + 1).toNat + 1 := by omega
+              have hj' : j' < res.toNat - (acc + 1).toNat + 1 :=
+                Nat.lt_of_succ_lt_succ (hsub1 ▸ hj)
               simpa [indIter, hf0] using hallR j' hj'
           · intro j hj
             cases j with
             | zero => simpa [indIter, hf0] using hneRoot'
             | succ j' =>
-              have hj' : j' < (res.toNat - (acc + 1).toNat + 1) - 1 := by omega
+              have hj' : j' < (res.toNat - (acc + 1).toNat + 1) - 1 := by
+                rw [Nat.add_sub_cancel] at hj ⊢
+                rw [hsub1] at hj; exact Nat.lt_of_succ_lt_succ hj
               simpa [indIter, hf0] using hneR j' hj'
           · have hsub : res.toNat - acc.toNat + 1 - 1 =
-                (res.toNat - (acc + 1).toNat + 1 - 1) + 1 := by omega
+                (res.toNat - (acc + 1).toNat + 1 - 1) + 1 := by
+              rw [Nat.add_sub_cancel, Nat.add_sub_cancel, hsub1]
             rw [hsub]; simpa [indIter, hf0] using hendR
   · exact absurd hchk.symm hres
 termination_by fuel.toNat
-decreasing_by omega
+decreasing_by rw [hfm]; exact Nat.sub_lt hpos Nat.one_pos
 
 private theorem indU32Orbit_step_of_addr_eq {base : UInt64} {mem0 : ByteArray}
     {hsz0 : mem0.size < USize.size} {a b : UInt64}
@@ -392,16 +460,24 @@ private theorem indU32Orbit_perMod {base : UInt64} {mem0 : ByteArray}
   intro t hit
   by_cases hlt : t - i < d
   · rw [Nat.mod_eq_of_lt hlt, Nat.add_sub_cancel' hit]
-  · have hstep := hper (t - i - d)
-    have h1 : i + d + (t - i - d) = t := by omega
-    have h2 : i + (t - i - d) = t - d := by omega
+  · have hge : d ≤ t - i := Nat.le_of_not_lt hlt
+    have hid : i + d ≤ t := by
+      have h := Nat.add_le_add_left hge i
+      rwa [Nat.add_sub_cancel' hit] at h
+    have hi_td : i ≤ t - d := Nat.le_sub_of_add_le hid
+    have hstep := hper (t - i - d)
+    have h1 : i + d + (t - i - d) = t := by
+      rw [Nat.add_assoc, Nat.add_sub_cancel' hge, Nat.add_sub_cancel' hit]
+    have h2 : i + (t - i - d) = t - d := by
+      rw [Nat.sub_right_comm, Nat.add_sub_cancel' hi_td]
     rw [h1, h2] at hstep
-    rw [hstep, indU32Orbit_perMod hd hper (t - d) (by omega)]
+    rw [hstep, indU32Orbit_perMod hd hper (t - d) hi_td]
     have hmod : (t - d - i) % d = (t - i) % d := by
-      rw [show t - i = (t - d - i) + d by omega, Nat.add_mod_right]
+      rw [← Nat.sub_right_comm, ← Nat.add_mod_right (t - i - d) d, Nat.sub_add_cancel hge]
     rw [hmod]
 termination_by t => t
-decreasing_by omega
+decreasing_by
+  exact Nat.sub_lt (Nat.lt_of_lt_of_le hd (Nat.le_trans (Nat.le_add_left d i) hid)) hd
 
 private theorem indU32Orbit_no_repeat_core {base root : UInt64} {mem0 : ByteArray}
     {hsz0 : mem0.size < USize.size} {p : UInt64} {steps : Nat}
@@ -414,7 +490,7 @@ private theorem indU32Orbit_no_repeat_core {base root : UInt64} {mem0 : ByteArra
     indU32Addr base (indIter (indU32OrbitStep base mem0 hsz0) i p) := by
   intro heq
   let d := j - i
-  have hd : 0 < d := by omega
+  have hd : 0 < d := Nat.sub_pos_of_lt hij
   have hperAddr : ∀ m, indU32Addr base (indIter (indU32OrbitStep base mem0 hsz0) (i + d + m) p) =
       indU32Addr base (indIter (indU32OrbitStep base mem0 hsz0) (i + m) p) := by
     intro m
@@ -424,15 +500,18 @@ private theorem indU32Orbit_no_repeat_core {base root : UInt64} {mem0 : ByteArra
       have h1 : indIter (indU32OrbitStep base mem0 hsz0) (i + d + (m + 1)) p =
           indU32OrbitStep base mem0 hsz0
             (indIter (indU32OrbitStep base mem0 hsz0) (i + d + m) p) := by
-        rw [show i + d + (m + 1) = (i + d + m) + 1 by omega, indIter_succ']
+        rw [← Nat.add_assoc, indIter_succ']
       have h2 : indIter (indU32OrbitStep base mem0 hsz0) (i + (m + 1)) p =
           indU32OrbitStep base mem0 hsz0 (indIter (indU32OrbitStep base mem0 hsz0) (i + m) p) := by
-        rw [show i + (m + 1) = (i + m) + 1 by omega, indIter_succ']
+        rw [← Nat.add_assoc, indIter_succ']
       rw [h1, h2, indU32Orbit_step_of_addr_eq ih]
-  have haddrN := indU32Orbit_perMod hd hperAddr (steps - 1) (by omega)
+  have haddrN := indU32Orbit_perMod hd hperAddr (steps - 1)
+    (Nat.le_sub_of_add_le (Nat.lt_trans hij hj))
   let r := i + (steps - 1 - i) % d
   have hrLt : r < steps - 1 := by
-    have hmlt : (steps - 1 - i) % d < d := Nat.mod_lt _ hd; omega
+    have h1 : r < i + d := Nat.add_lt_add_left (Nat.mod_lt _ hd) i
+    rw [Nat.add_sub_cancel' (Nat.le_of_lt hij)] at h1
+    exact Nat.lt_of_lt_of_le h1 (Nat.le_sub_of_add_le hj)
   exact hneR r hrLt ((indU32Orbit_step_of_addr_eq haddrN).symm.trans hendR)
 
 @[expose] public section
@@ -497,26 +576,26 @@ public theorem indU32PathCompSafe_step {base root x p : UInt64} {rem : Nat} {mem
     (indAddr4Ok_lt (hsz1 ▸ hsz) (hsz1 ▸ hpOk)) (hsz1 ▸ hsz)) (rem - 1) mem1
   rw [hldP1]
   refine ⟨mem0, hsz0, aX0, hsz1.trans hszEq, hpOk0, ?_, ?_, ?_⟩
-  · refine ⟨by omega, ?_, ?_, ?_⟩
-    · intro j hj; simpa [indIter] using horb.2.1 (j + 1) (by omega)
-    · intro j hj; simpa [indIter] using horb.2.2.1 (j + 1) (by omega)
-    · have hs : (rem - 1) - 1 + 1 = rem - 1 := by omega
+  · refine ⟨Nat.sub_pos_of_lt hrem, ?_, ?_, ?_⟩
+    · intro j hj; simpa [indIter] using horb.2.1 (j + 1) (nat_succ_lt_of_lt_sub_one hj)
+    · intro j hj; simpa [indIter] using horb.2.2.1 (j + 1) (nat_succ_lt_of_lt_sub_one hj)
+    · have hs : (rem - 1) - 1 + 1 = rem - 1 := Nat.sub_add_cancel (Nat.sub_pos_of_lt hrem)
       have h2 := horb.2.2.2; rw [← hs] at h2; exact h2
   · intro j hj
     exact indU32Orbit_no_repeat_core horb.2.2.1 horb.2.2.2 (i := 0) (j := j + 1)
-      (by omega) (by omega)
+      (Nat.zero_lt_succ j) (nat_succ_lt_of_lt_sub_one hj)
   · intro j hj h4 hsz' h40
     have hokJ0 : indAddr4Ok mem0.size.toUInt64
         (indU32Addr base (indIter (indU32OrbitStep base mem0 hsz0) (j + 1) p)) = true :=
-      (horb.2.1 (j + 1) (by omega)).1
+      (horb.2.1 (j + 1) (nat_succ_lt_of_lt_sub_one hj)).1
     have hokJ : indAddr4Ok mem.size.toUInt64
         (indU32Addr base (indIter (indU32OrbitStep base mem0 hsz0) (j + 1) p)) = true :=
       hszEq.symm ▸ hokJ0
     have hneJ : indU32Addr base (indIter (indU32OrbitStep base mem0 hsz0) (j + 1) p) ≠
-        indU32Addr base x := hneX (j + 1) (by omega)
+        indU32Addr base x := hneX (j + 1) (nat_succ_lt_of_lt_sub_one hj)
     have hdisjJ := ind_u32Addr_disj hsz hxOk hokJ hneJ.symm
     exact (ld4_st4_disj (indAddr4Ok_lt hsz hokJ) (indAddr4Ok_lt hsz hxOk) hsz hdisjJ h4 hsz').trans
-      (hldEq (j + 1) (by omega) (indAddr4Ok_lt hsz hokJ) hsz h40)
+      (hldEq (j + 1) (nat_succ_lt_of_lt_sub_one hj) (indAddr4Ok_lt hsz hokJ) hsz h40)
 
 @[expose] public section
 
@@ -536,7 +615,7 @@ def indU32PathCompExec (base root : UInt64) (x p : UInt64) (rem : Nat) (mem : By
       (indU32PathCompSafe_step hsz hgt hsafe hok.1 hok.2)
   else (x, p, mem1)
 termination_by rem
-decreasing_by omega
+decreasing_by exact Nat.sub_lt (Nat.lt_trans Nat.zero_lt_one hgt) Nat.one_pos
 
 /-- Execute `IndU32PathCompressDesc` on flat frame `hi` and memory `mem`. -/
 @[inline] def execIndU32PathCompressHi (d : @& IndU32PathCompressDesc) (hi mem : ByteArray)
@@ -601,8 +680,9 @@ termination_by fuel.toNat
 decreasing_by
   have hne : fuel ≠ 0 := fun h => h0 (by simp [h])
   have hpos : 0 < fuel.toNat := Nat.pos_of_ne_zero fun hz => hne (UInt32.toNat.inj hz)
-  have hle : (1 : UInt32) ≤ fuel := UInt32.le_iff_toNat_le.mpr (by change 1 ≤ fuel.toNat; omega)
-  rw [UInt32.toNat_sub_of_le _ _ hle]; change fuel.toNat - 1 < fuel.toNat; omega
+  have hle : (1 : UInt32) ≤ fuel := UInt32.le_iff_toNat_le.mpr hpos
+  rw [UInt32.toNat_sub_of_le _ _ hle]
+  exact Nat.sub_lt hpos Nat.one_pos
 
 /-- Orbit trace predicate for `u32PathCompress2` on unmodified `mem0`. -/
 def indU32PathComp2OrbitOk (base root : UInt64) (mem0 : ByteArray)
@@ -633,11 +713,14 @@ public theorem indU32PathComp2Check_orbit {base root sz : UInt64} {mem0 : ByteAr
     split at hchk
     · rename_i hroot
       subst hchk
-      refine ⟨Nat.le_refl _, by omega, ?_, ?_, ?_⟩
+      refine ⟨Nat.le_refl _, Nat.zero_lt_succ _, ?_, ?_, ?_⟩
       · intro j hj
-        have hj0 : j = 0 := by omega
+        rw [Nat.sub_self] at hj
+        have hj0 : j = 0 := Nat.lt_one_iff.mp hj
         subst hj0; exact h4'
-      · intro j hj; omega
+      · intro j hj
+        rw [Nat.sub_self, Nat.add_sub_cancel] at hj
+        exact absurd hj (Nat.not_lt_zero j)
       · simp only [Nat.sub_self, indIter]; rw [hf0]; exact beq_iff_eq.mp hroot
     · rename_i hneRoot
       have hneRoot' : ld4 mem0 (indU32Addr base x).toUSize (indAddr4Ok_lt hsz0 h4') hsz0 ≠ root :=
@@ -647,34 +730,44 @@ public theorem indU32PathComp2Check_orbit {base root sz : UInt64} {mem0 : ByteAr
       · next hfuel0 =>
         have hne0 : fuel ≠ 0 := fun h => hfuel0 (by simp [h])
         have hpos : 0 < fuel.toNat := Nat.pos_of_ne_zero fun hz => hne0 (UInt32.toNat.inj hz)
-        have hle1 : (1 : UInt32) ≤ fuel :=
-          UInt32.le_iff_toNat_le.mpr (by change 1 ≤ fuel.toNat; omega)
+        have hle1 : (1 : UInt32) ≤ fuel := UInt32.le_iff_toNat_le.mpr hpos
         have hfm : (fuel - 1).toNat = fuel.toNat - 1 := by
           rw [UInt32.toNat_sub_of_le _ _ hle1]; rfl
         have hap : (acc + 1).toNat = acc.toNat + 1 := by
           rw [UInt32.toNat_add, show (1 : UInt32).toNat = 1 from rfl]
-          exact Nat.mod_eq_of_lt (by omega)
-        have hrec := indU32PathComp2Check_orbit (hacc := by omega) (haccPos := by omega) hchk hres
+          exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.add_le_add_left hpos acc.toNat) hacc)
+        have hacc' : (acc + 1).toNat + (fuel - 1).toNat < 2 ^ 32 := by
+          rw [hap, hfm, Nat.add_assoc, Nat.add_sub_cancel' hpos]; exact hacc
+        have haccPos' : 0 < (acc + 1).toNat := by
+          rw [hap]; exact Nat.lt_trans haccPos (Nat.lt_succ_self _)
+        have hrec := indU32PathComp2Check_orbit (hacc := hacc') (haccPos := haccPos') hchk hres
         rcases hrec with ⟨hleR, hposR, hallR, hneR, hendR⟩
-        refine ⟨by omega, by omega, ?_, ?_, ?_⟩
+        have hleS : acc.toNat + 1 ≤ res.toNat := hap ▸ hleR
+        have hsub1 : res.toNat - acc.toNat = res.toNat - (acc + 1).toNat + 1 := by
+          rw [hap]; exact nat_sub_eq_sub_succ_add_one hleS
+        refine ⟨Nat.le_of_succ_le hleS, Nat.zero_lt_succ _, ?_, ?_, ?_⟩
         · intro j hj
           cases j with
           | zero => exact h4'
           | succ j' =>
-            have hj' : j' < res.toNat - (acc + 1).toNat + 1 := by omega
+            have hj' : j' < res.toNat - (acc + 1).toNat + 1 :=
+              Nat.lt_of_succ_lt_succ (hsub1 ▸ hj)
             simpa [indIter, hf0] using hallR j' hj'
         · intro j hj
           cases j with
           | zero => simpa [indIter, hf0] using hneRoot'
           | succ j' =>
-            have hj' : j' < (res.toNat - (acc + 1).toNat + 1) - 1 := by omega
+            have hj' : j' < (res.toNat - (acc + 1).toNat + 1) - 1 := by
+              rw [Nat.add_sub_cancel] at hj ⊢
+              rw [hsub1] at hj; exact Nat.lt_of_succ_lt_succ hj
             simpa [indIter, hf0] using hneR j' hj'
         · have hsub : res.toNat - acc.toNat + 1 - 1 =
-              (res.toNat - (acc + 1).toNat + 1 - 1) + 1 := by omega
+              (res.toNat - (acc + 1).toNat + 1 - 1) + 1 := by
+            rw [Nat.add_sub_cancel, Nat.add_sub_cancel, hsub1]
           rw [hsub]; simpa [indIter, hf0] using hendR
   · exact absurd hchk.symm hres
 termination_by fuel.toNat
-decreasing_by omega
+decreasing_by rw [hfm]; exact Nat.sub_lt hpos Nat.one_pos
 
 @[expose] public section
 
@@ -720,23 +813,23 @@ public theorem indU32PathComp2Safe_step {base root x : UInt64} {rem : Nat} {mem 
     (ld4 mem (indU32Addr base x).toUSize (indAddr4Ok_lt hsz hxOk) hsz) (rem - 1) mem1
   rw [hnxt]
   refine ⟨mem0, hsz0, hsz1.trans hszEq, ?_, ?_⟩
-  · refine ⟨by omega, ?_, ?_, ?_⟩
-    · intro j hj; simpa [indIter] using horb.2.1 (j + 1) (by omega)
-    · intro j hj; simpa [indIter] using horb.2.2.1 (j + 1) (by omega)
-    · have hs : (rem - 1) - 1 + 1 = rem - 1 := by omega
+  · refine ⟨Nat.sub_pos_of_lt hrem, ?_, ?_, ?_⟩
+    · intro j hj; simpa [indIter] using horb.2.1 (j + 1) (nat_succ_lt_of_lt_sub_one hj)
+    · intro j hj; simpa [indIter] using horb.2.2.1 (j + 1) (nat_succ_lt_of_lt_sub_one hj)
+    · have hs : (rem - 1) - 1 + 1 = rem - 1 := Nat.sub_add_cancel (Nat.sub_pos_of_lt hrem)
       have h2 := horb.2.2.2; rw [← hs] at h2; exact h2
   · intro j hj h4 hsz' h40
     have hokJ0 : indAddr4Ok mem0.size.toUInt64
         (indU32Addr base (indIter (indU32OrbitStep base mem0 hsz0) (j + 1) x)) = true :=
-      horb.2.1 (j + 1) (by omega)
+      horb.2.1 (j + 1) (nat_succ_lt_of_lt_sub_one hj)
     have hokJ : indAddr4Ok mem.size.toUInt64
         (indU32Addr base (indIter (indU32OrbitStep base mem0 hsz0) (j + 1) x)) = true :=
       hszEq.symm ▸ hokJ0
     have hneJ := indU32Orbit_no_repeat_core horb.2.2.1 horb.2.2.2 (i := 0) (j := j + 1)
-      (by omega) (by omega)
+      (Nat.zero_lt_succ j) (nat_succ_lt_of_lt_sub_one hj)
     have hdisjJ := ind_u32Addr_disj hsz hxOk hokJ hneJ.symm
     exact (ld4_st4_disj (indAddr4Ok_lt hsz hokJ) (indAddr4Ok_lt hsz hxOk) hsz hdisjJ h4 hsz').trans
-      (hldEq (j + 1) (by omega) (indAddr4Ok_lt hsz hokJ) hsz h40)
+      (hldEq (j + 1) (nat_succ_lt_of_lt_sub_one hj) (indAddr4Ok_lt hsz hokJ) hsz h40)
 
 @[expose] public section
 
@@ -754,7 +847,7 @@ def indU32PathComp2Exec (base root x : UInt64) (rem : Nat) (mem : ByteArray)
       (indU32PathComp2Safe_step hsz hgt hsafe hxOk)
   else (aX, mem)
 termination_by rem
-decreasing_by omega
+decreasing_by exact Nat.sub_lt (Nat.lt_trans Nat.zero_lt_one hgt) Nat.one_pos
 
 /-- Execute `IndU32PathCompress2Desc` on flat frame `hi` and memory `mem`. -/
 @[inline] def execIndU32PathCompress2Hi (d : @& IndU32PathCompress2Desc) (hi mem : ByteArray)

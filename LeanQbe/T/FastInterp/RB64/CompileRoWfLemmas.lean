@@ -32,8 +32,6 @@ for `QbeToRB64.compileModuleRo` (`<= std3`, A7-clean):
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.FastInterp.RB64
 
 open LeanQbe.T
@@ -43,14 +41,14 @@ open LeanQbe.T.FastInterp.QbeToRB64
 /-! ## 1. `RB64CodeAtRo`, Exact Emission Length, and Stack-Slab Bounds -/
 
 /-- Compiled unified `TFlat rs` term `tf` sits at `pc` under `ctx : RoCtx` in `R.code`. -/
-@[expose] def RB64CodeAtRo (R : RB64.Prog) (pc : Nat) (ctx : RoCtx) {rs : List Ty}
+@[expose] public def RB64CodeAtRo (R : RB64.Prog) (pc : Nat) (ctx : RoCtx) {rs : List Ty}
     (tf : TFlat rs) : Prop :=
   RB64.CodeSliceAt R.code pc (QbeToRB64.emitRo pc ctx tf)
 
-theorem roCtx_pushDepth_toDepth (ctx : RoCtx) (k : Nat) :
+public theorem roCtx_pushDepth_toDepth (ctx : RoCtx) (k : Nat) :
     (ctx.pushDepth k).toDepth = ctx.toDepth.pushDepth k := rfl
 
-theorem rb64_collectGroupLblsRo_append {rs : List Ty} (dctx' : DepthCtx) (savedDepth : Nat) :
+public theorem rb64_collectGroupLblsRo_append {rs : List Ty} (dctx' : DepthCtx) (savedDepth : Nat) :
     {sig : List (List Ty)} → (bodies : TBlocks rs sig) → (pc : Nat) → (acc : List LblInfo) →
     QbeToRB64.collectGroupLblsRo dctx' savedDepth bodies pc acc =
       QbeToRB64.collectGroupLblsRo dctx' savedDepth bodies pc [] ++ acc
@@ -65,7 +63,7 @@ theorem rb64_collectGroupLblsRo_append {rs : List Ty} (dctx' : DepthCtx) (savedD
         [⟨pc, savedDepth, ts.length⟩]]
     simp [List.append_assoc]
 
-theorem rb64_collectGroupLblsRo_map_savedDepth {rs : List Ty} (dctx' : DepthCtx)
+private theorem rb64_collectGroupLblsRo_map_savedDepth {rs : List Ty} (dctx' : DepthCtx)
     (savedDepth : Nat) :
     {sig : List (List Ty)} → (bodies : TBlocks rs sig) → (pc : Nat) → (acc : List LblInfo) →
     (QbeToRB64.collectGroupLblsRo dctx' savedDepth bodies pc acc).map (·.savedDepth) =
@@ -75,7 +73,7 @@ theorem rb64_collectGroupLblsRo_map_savedDepth {rs : List Ty} (dctx' : DepthCtx)
     dsimp only [QbeToRB64.collectGroupLblsRo, pushGroupDepths]
     exact rb64_collectGroupLblsRo_map_savedDepth dctx' savedDepth bs _ _
 
-theorem rb64_collectGroupLblsRo_length {rs : List Ty} (dctx' : DepthCtx) (savedDepth : Nat) :
+public theorem rb64_collectGroupLblsRo_length {rs : List Ty} (dctx' : DepthCtx) (savedDepth : Nat) :
     {sig : List (List Ty)} → (bodies : TBlocks rs sig) → (pc : Nat) → (acc : List LblInfo) →
     (QbeToRB64.collectGroupLblsRo dctx' savedDepth bodies pc acc).length = sig.length + acc.length
   | _, .nil, _, acc => (Nat.zero_add acc.length).symm
@@ -85,7 +83,7 @@ theorem rb64_collectGroupLblsRo_length {rs : List Ty} (dctx' : DepthCtx) (savedD
     simp; omega
 
 mutual
-theorem rb64_emitRo_length (base : Nat) (ctx : RoCtx) {rs : List Ty} :
+public theorem rb64_emitRo_length (base : Nat) (ctx : RoCtx) {rs : List Ty} :
     (tf : TFlat rs) →
     (QbeToRB64.emitRo base ctx tf).length = QbeToRB64.sizeRo ctx.toDepth tf
   | .let_ op k => by
@@ -157,7 +155,7 @@ theorem rb64_emitRo_length (base : Nat) (ctx : RoCtx) {rs : List Ty} :
     rw [List.length_append, rb64_emitRo_length _ ctx' k,
       rb64_emitBlocksRo_length _ ctx' bodies, hto]
 
-theorem rb64_emitBlocksRo_length (base : Nat) (ctx : RoCtx) {rs : List Ty} :
+private theorem rb64_emitBlocksRo_length (base : Nat) (ctx : RoCtx) {rs : List Ty} :
     {sig : List (List Ty)} → (bodies : TBlocks rs sig) →
     (QbeToRB64.emitBlocksRo base ctx bodies).length =
       QbeToRB64.sizeBlocksRo ctx.toDepth bodies
@@ -169,7 +167,7 @@ theorem rb64_emitBlocksRo_length (base : Nat) (ctx : RoCtx) {rs : List Ty} :
     rfl
 end
 
-theorem rb64_sizeRo_pos (dctx : DepthCtx) {rs : List Ty} :
+public theorem rb64_sizeRo_pos (dctx : DepthCtx) {rs : List Ty} :
     (tf : TFlat rs) → 0 < QbeToRB64.sizeRo dctx tf
   | .let_ (ts := ts) _ k => by
     dsimp only [QbeToRB64.sizeRo]; have := rb64_sizeRo_pos (dctx.pushDepth ts.length) k; omega
@@ -200,7 +198,7 @@ theorem rb64_sizeRo_pos (dctx : DepthCtx) {rs : List Ty} :
       { depth := dctx.depth, lbls := pushGroupDepths dctx.depth sig dctx.lbls } k
     omega
 
-theorem reqSlotsTFlatRo_ge_depth (dctx : DepthCtx) {rs : List Ty} :
+public theorem reqSlotsTFlatRo_ge_depth (dctx : DepthCtx) {rs : List Ty} :
     (tf : TFlat rs) → dctx.depth ≤ QbeToRB64.reqSlotsTFlatRo dctx tf
   | .let_ op _ =>
     Nat.le_trans (opReqSlots_ge_depth dctx.depth op) (Nat.le_max_left _ _)
@@ -222,7 +220,7 @@ theorem reqSlotsTFlatRo_ge_depth (dctx : DepthCtx) {rs : List Ty} :
       { depth := dctx.depth, lbls := pushGroupDepths dctx.depth sig dctx.lbls } k)
       (Nat.le_max_left _ _)
 
-theorem pushTBlocks_mem_reqSlotsRo (dctx : DepthCtx) {rs : List Ty} :
+public theorem pushTBlocks_mem_reqSlotsRo (dctx : DepthCtx) {rs : List Ty} :
     {sig : List (List Ty)} → (bodies : TBlocks rs sig) →
     (acc : List ((_ : List Ty) × TFlat rs)) → (bound : Nat) →
     QbeToRB64.reqSlotsTBlocksRo dctx bodies ≤ bound →
@@ -240,19 +238,20 @@ theorem pushTBlocks_mem_reqSlotsRo (dctx : DepthCtx) {rs : List Ty} :
     · exact Nat.le_trans (Nat.le_max_left _ _) hbd
     · exact hacc x hx
 
-theorem stackAlignUp_ge (off align : Nat) (hal : 0 < align) : off ≤ stackAlignUp off align := by
+public theorem stackAlignUp_ge (off align : Nat) (hal : 0 < align) :
+    off ≤ stackAlignUp off align := by
   dsimp only [stackAlignUp]
   have hdiv := Nat.div_add_mod (off + align - 1) align
   have hmod := Nat.mod_lt (off + align - 1) hal
   rw [Nat.mul_comm]
   omega
 
-theorem stackAlignUp_dvd (off align : Nat) : align ∣ stackAlignUp off align := by
+public theorem stackAlignUp_dvd (off align : Nat) : align ∣ stackAlignUp off align := by
   dsimp only [stackAlignUp]
   exact Nat.dvd_mul_left align _
 
 mutual
-theorem tflatMaxStackBytes_ge (spCur : Nat) {rs : List Ty} :
+public theorem tflatMaxStackBytes_ge (spCur : Nat) {rs : List Ty} :
     (tf : TFlat rs) → spCur ≤ tflatMaxStackBytes spCur tf
   | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k
   | .call _ _ _ k _ | .callTable _ _ _ _ k | .callInd _ _ _ k =>
@@ -263,21 +262,21 @@ theorem tflatMaxStackBytes_ge (spCur : Nat) {rs : List Ty} :
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => Nat.le_refl spCur
   | .group _ k => Nat.le_trans (tflatMaxStackBytes_ge spCur k) (Nat.le_max_right _ _)
 
-theorem tblocksMaxStackBytes_ge (spCur : Nat) {rs : List Ty} :
+private theorem tblocksMaxStackBytes_ge (spCur : Nat) {rs : List Ty} :
     {sig : List (List Ty)} → (bs : TBlocks rs sig) → spCur ≤ tblocksMaxStackBytes spCur bs
   | _, .nil => Nat.le_refl spCur
   | _, .cons _ bs => Nat.le_trans (tblocksMaxStackBytes_ge spCur bs) (Nat.le_max_right _ _)
 end
 
-theorem fnStackSlabBytes_ge {rs : List Ty} (tf : TFlat rs) :
+public theorem fnStackSlabBytes_ge {rs : List Ty} (tf : TFlat rs) :
     tflatMaxStackBytes 0 tf ≤ fnStackSlabBytes tf :=
   stackAlignUp_ge _ 16 (by decide)
 
-theorem fnStackSlabBytes_mod16 {rs : List Ty} (tf : TFlat rs) :
+public theorem fnStackSlabBytes_mod16 {rs : List Ty} (tf : TFlat rs) :
     fnStackSlabBytes tf % 16 = 0 :=
   Nat.mod_eq_zero_of_dvd (stackAlignUp_dvd _ 16)
 
-theorem prefixStackBytes_mono (slabs : Array UInt32) :
+public theorem prefixStackBytes_mono (slabs : Array UInt32) :
     ∀ {a b : Nat}, a ≤ b → prefixStackBytes slabs a ≤ prefixStackBytes slabs b := by
   intro a b hle
   induction b with
@@ -291,7 +290,7 @@ theorem prefixStackBytes_mono (slabs : Array UInt32) :
       have := ih (by omega)
       omega
 
-theorem pushTBlocks_mem_maxStackBytes (spCur : Nat) {rs : List Ty} :
+private theorem pushTBlocks_mem_maxStackBytes (spCur : Nat) {rs : List Ty} :
     {sig : List (List Ty)} → (bodies : TBlocks rs sig) →
     (acc : List ((_ : List Ty) × TFlat rs)) → (bound : Nat) →
     tblocksMaxStackBytes spCur bodies ≤ bound →
@@ -310,7 +309,7 @@ theorem pushTBlocks_mem_maxStackBytes (spCur : Nat) {rs : List Ty} :
 
 /-! ## 2. `RB64CodeAtRo` Decomposition Lemmas -/
 
-theorem rb64CodeAtRo_let {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs ts : List Ty}
+public theorem rb64CodeAtRo_let {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs ts : List Ty}
     {op : Op K ts} {k : TFlat rs} (h : RB64CodeAtRo R pc ctx (.let_ op k)) :
     RB64.CodeSliceAt R.code pc (QbeToRB64.emitOp ctx.depth op) ∧
       RB64CodeAtRo R (pc + (QbeToRB64.emitOp ctx.depth op).length)
@@ -318,7 +317,7 @@ theorem rb64CodeAtRo_let {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs ts : List 
   dsimp only [RB64CodeAtRo, QbeToRB64.emitRo] at h ⊢
   exact RB64.codeSliceAt_append.mp h
 
-theorem rb64CodeAtRo_roAddr {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
+public theorem rb64CodeAtRo_roAddr {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
     {sym : Sym} {k : TFlat rs} (h : RB64CodeAtRo R pc ctx (.roAddr sym k)) :
     let ins : RB64.Instr := match lookupRoOff ctx.roTable sym with
       | some off => .roAddr (UInt16.ofNat ctx.depth) (UInt32.ofNat off)
@@ -328,7 +327,7 @@ theorem rb64CodeAtRo_roAddr {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List 
   rcases RB64.codeSliceAt_append.mp h with ⟨h1, h2⟩
   exact ⟨rb64CodeSliceAt_singleton_get h1, h2⟩
 
-theorem rb64CodeAtRo_fnAddr {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
+public theorem rb64CodeAtRo_fnAddr {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
     {sym : Sym} {k : TFlat rs} (h : RB64CodeAtRo R pc ctx (.fnAddr sym k)) :
     let ins : RB64.Instr := match lookupFnNameIdx ctx.fnTable sym with
       | some idx => .movi (UInt16.ofNat ctx.depth) (fnHandle (UInt32.ofNat idx))
@@ -338,7 +337,7 @@ theorem rb64CodeAtRo_fnAddr {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List 
   rcases RB64.codeSliceAt_append.mp h with ⟨h1, h2⟩
   exact ⟨rb64CodeSliceAt_singleton_get h1, h2⟩
 
-theorem rb64CodeAtRo_load {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
+public theorem rb64CodeAtRo_load {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
     {t : Ty} {a : Arg K i64} {k : TFlat rs} (h : RB64CodeAtRo R pc ctx (.load t a k)) :
     RB64.CodeSliceAt R.code pc (QbeToRB64.emitLoad ctx.depth t a) ∧
       RB64CodeAtRo R (pc + (QbeToRB64.emitLoad ctx.depth t a).length)
@@ -346,7 +345,7 @@ theorem rb64CodeAtRo_load {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty
   dsimp only [RB64CodeAtRo, QbeToRB64.emitRo] at h ⊢
   exact RB64.codeSliceAt_append.mp h
 
-theorem rb64CodeAtRo_store {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
+public theorem rb64CodeAtRo_store {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
     {t : Ty} {v : Arg K t} {a : Arg K i64} {k : TFlat rs}
     (h : RB64CodeAtRo R pc ctx (.store v a k)) :
     RB64.CodeSliceAt R.code pc (QbeToRB64.emitStore ctx.depth v a) ∧
@@ -354,7 +353,7 @@ theorem rb64CodeAtRo_store {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List T
   dsimp only [RB64CodeAtRo, QbeToRB64.emitRo] at h ⊢
   exact RB64.codeSliceAt_append.mp h
 
-theorem rb64CodeAtRo_call {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
+public theorem rb64CodeAtRo_call {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
     {f : Sym} {as bs : List Ty} {args : Tup (Arg K) as} {k : TFlat rs}
     (h : RB64CodeAtRo R pc ctx (.call f bs args k)) :
     let pre := QbeToRB64.emitArgsTo ctx.depth ctx.depth args
@@ -372,7 +371,7 @@ theorem rb64CodeAtRo_call {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty
   simp only [List.length_append, List.length_singleton] at h3
   exact ⟨h1, rb64CodeSliceAt_singleton_get h2, h3⟩
 
-theorem rb64CodeAtRo_callTable {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
+public theorem rb64CodeAtRo_callTable {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
     {tbl : CallTable} {as bs : List Ty} {idx : Arg K i32} {args : Tup (Arg K) as} {k : TFlat rs}
     (h : RB64CodeAtRo R pc ctx (.callTable tbl bs idx args k)) :
     let preArgs := QbeToRB64.emitArgsTo ctx.depth ctx.depth args
@@ -399,7 +398,7 @@ theorem rb64CodeAtRo_callTable {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : Li
   rw [← Nat.add_assoc, ← Nat.add_assoc] at h4
   exact ⟨h1, h2, rb64CodeSliceAt_singleton_get h3, h4⟩
 
-theorem rb64CodeAtRo_callInd {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
+public theorem rb64CodeAtRo_callInd {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
     {fn : Arg K i64} {as bs : List Ty} {args : Tup (Arg K) as} {k : TFlat rs}
     (h : RB64CodeAtRo R pc ctx (.callInd fn bs args k)) :
     let preArgs := QbeToRB64.emitArgsTo ctx.depth ctx.depth args
@@ -423,7 +422,7 @@ theorem rb64CodeAtRo_callInd {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List
   rw [← Nat.add_assoc, ← Nat.add_assoc] at h4
   exact ⟨h1, h2, rb64CodeSliceAt_singleton_get h3, h4⟩
 
-theorem rb64CodeAtRo_stackalloc {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
+public theorem rb64CodeAtRo_stackalloc {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
     {size align : Nat} {ts : List Ty} {body k : TFlat rs}
     (h : RB64CodeAtRo R pc ctx (.stackalloc size align ts body k)) :
     let relOff := stackAlignUp ctx.stackOff align
@@ -448,15 +447,15 @@ theorem rb64CodeAtRo_stackalloc {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : L
   simp only [List.length_singleton] at h2
   exact ⟨rb64CodeSliceAt_singleton_get h1, h2, h3⟩
 
-theorem rb64CodeAtRo_jnz_imm_true {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
+public theorem rb64CodeAtRo_jnz_imm_true {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
     {t e : TFlat rs} (h : RB64CodeAtRo R pc ctx (.jnz (.imm true) t e)) :
     RB64CodeAtRo R pc ctx t := h
 
-theorem rb64CodeAtRo_jnz_imm_false {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
+public theorem rb64CodeAtRo_jnz_imm_false {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
     {t e : TFlat rs} (h : RB64CodeAtRo R pc ctx (.jnz (.imm false) t e)) :
     RB64CodeAtRo R pc ctx e := h
 
-theorem rb64CodeAtRo_jnz_var {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
+public theorem rb64CodeAtRo_jnz_var {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
     {i : Nat} {t e : TFlat rs} (h : RB64CodeAtRo R pc ctx (.jnz (.var i) t e)) :
     let szE := QbeToRB64.sizeRo ctx.toDepth e
     R.code[pc]? = some (.bnez (slotOf ctx.depth i) (UInt32.ofNat (pc + 1 + szE))) ∧
@@ -473,14 +472,16 @@ theorem rb64CodeAtRo_jnz_var {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List
   exact ⟨rb64CodeSliceAt_singleton_get h1, h2, h3⟩
 
 /-- Construct the inner `RoCtx` created by `QbeToRB64.emitRo` for `group bodies k` at `pc`. -/
-@[expose] def rb64GroupInnerCtxRo (pc : Nat) (ctx : RoCtx) {rs : List Ty} {sig : List (List Ty)}
+@[expose] public def rb64GroupInnerCtxRo (pc : Nat) (ctx : RoCtx) {rs : List Ty}
+    {sig : List (List Ty)}
     (bodies : TBlocks rs sig) (k : TFlat rs) : RoCtx :=
   let dctx' : DepthCtx :=
     { depth := ctx.depth, lbls := pushGroupDepths ctx.depth sig (ctx.lbls.map (·.savedDepth)) }
   let kSize := QbeToRB64.sizeRo dctx' k
   { ctx with lbls := QbeToRB64.collectGroupLblsRo dctx' ctx.depth bodies (pc + kSize) ctx.lbls }
 
-theorem rb64GroupInnerCtxRo_toDepth (pc : Nat) (ctx : RoCtx) {rs : List Ty} {sig : List (List Ty)}
+public theorem rb64GroupInnerCtxRo_toDepth (pc : Nat) (ctx : RoCtx) {rs : List Ty}
+    {sig : List (List Ty)}
     (bodies : TBlocks rs sig) (k : TFlat rs) :
     (rb64GroupInnerCtxRo pc ctx bodies k).toDepth =
       { depth := ctx.depth
@@ -488,7 +489,7 @@ theorem rb64GroupInnerCtxRo_toDepth (pc : Nat) (ctx : RoCtx) {rs : List Ty} {sig
   dsimp only [rb64GroupInnerCtxRo, RoCtx.toDepth]
   rw [rb64_collectGroupLblsRo_map_savedDepth]
 
-theorem rb64CodeAtRo_group {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
+public theorem rb64CodeAtRo_group {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List Ty}
     {sig : List (List Ty)} {bodies : TBlocks rs sig} {k : TFlat rs}
     (h : RB64CodeAtRo R pc ctx (.group bodies k)) :
     let ctx' := rb64GroupInnerCtxRo pc ctx bodies k
@@ -511,7 +512,7 @@ theorem rb64CodeAtRo_group {R : RB64.Prog} {pc : Nat} {ctx : RoCtx} {rs : List T
   rw [← hto, rb64_emitRo_length] at hb
   exact ⟨hk, hb⟩
 
-theorem rb64CodeSliceAt_blocksRo_lookup {R : RB64.Prog} {rs : List Ty} (ctx' : RoCtx)
+public theorem rb64CodeSliceAt_blocksRo_lookup {R : RB64.Prog} {rs : List Ty} (ctx' : RoCtx)
     (savedDepth : Nat) :
     {sig : List (List Ty)} → (bodies : TBlocks rs sig) → (curPc : Nat) →
     RB64.CodeSliceAt R.code curPc (QbeToRB64.emitBlocksRo curPc ctx' bodies) →
@@ -624,11 +625,11 @@ private theorem dvd_two_pow_of_and_pred_zero :
         cases htb
 
 /-- Any `RodataDef` passing `alignOk` has power-of-two alignment dividing `4096`. -/
-theorem alignOk_dvd_4096 {d : RodataDef} (h : d.alignOk = true) : d.align ∣ 4096 := by
+private theorem alignOk_dvd_4096 {d : RodataDef} (h : d.alignOk = true) : d.align ∣ 4096 := by
   simp only [RodataDef.alignOk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
   exact dvd_two_pow_of_and_pred_zero 12 d.align h.1.1 (by show d.align ≤ 4096; exact h.2) h.1.2
 
-theorem alignUp_add_of_dvd {base cur align : Nat} (hdvd : align ∣ base) :
+private theorem alignUp_add_of_dvd {base cur align : Nat} (hdvd : align ∣ base) :
     alignUp (base + cur) align = base + alignUp cur align := by
   unfold alignUp
   by_cases ha0 : align = 0
@@ -644,7 +645,7 @@ theorem alignUp_add_of_dvd {base cur align : Nat} (hdvd : align ∣ base) :
 private theorem bool_eq_true_of_not_eq_false {b : Bool} (h : ¬(!b) = true) : b = true := by
   cases b <;> simp_all
 
-theorem buildRoTableAux_spec :
+public theorem buildRoTableAux_spec :
     ∀ (cur : Nat) (ds : List RodataDef) (tbl : List RoEntry) (endCur : Nat),
       buildRoTableAux cur ds = .ok (tbl, endCur) →
       cur ≤ endCur ∧
@@ -712,7 +713,7 @@ theorem buildRoTableAux_spec :
             simp only [hne]
             exact hlu
 
-theorem buildRoTableAux_eq_packRodataAddrsAux (base : Nat) :
+private theorem buildRoTableAux_eq_packRodataAddrsAux (base : Nat) :
     ∀ (cur : Nat) (ds : List RodataDef) (tbl : List RoEntry) (endCur : Nat),
       buildRoTableAux cur ds = .ok (tbl, endCur) →
       (∀ d ∈ ds, d.align ∣ base) →
@@ -762,7 +763,7 @@ theorem buildRoTableAux_eq_packRodataAddrsAux (base : Nat) :
           simp only [hne1, hne2, Bool.false_eq_true, ↓reduceIte]
           exact hagreeRest sym
 
-theorem buildRoTable_spec {ds : List RodataDef} {tbl : List RoEntry} {roSize : Nat}
+public theorem buildRoTable_spec {ds : List RodataDef} {tbl : List RoEntry} {roSize : Nat}
     (h : buildRoTable ds = .ok (tbl, roSize)) :
     (ds.map RodataDef.name).Nodup ∧
     (∀ d ∈ ds, d.alignOk = true) ∧
@@ -780,7 +781,7 @@ theorem buildRoTable_spec {ds : List RodataDef} {tbl : List RoEntry} {roSize : N
       rcases hct s hs with ⟨o, ho, _, h1, h2⟩
       exact ⟨o, ho, h1, h2⟩⟩
 
-theorem buildRoTable_eq_packRodataAddrsAux {ds : List RodataDef} {tbl : List RoEntry}
+public theorem buildRoTable_eq_packRodataAddrsAux {ds : List RodataDef} {tbl : List RoEntry}
     {roSize : Nat} (h : buildRoTable ds = .ok (tbl, roSize))
     {base : Nat} (hdvd : ∀ d ∈ ds, d.align ∣ base) (h64 : base + roSize < 2 ^ 64) :
     ∃ roAddr,
@@ -792,7 +793,7 @@ theorem buildRoTable_eq_packRodataAddrsAux {ds : List RodataDef} {tbl : List RoE
 
 /-- `0x8000_0000_0000_0000 ||| (idx <<< 3)` equals `fnHandle (UInt32.ofNat idx)` (`idx < 2^32`).
 -/
-theorem fnHandle_eq_tag_or_shl {idx : Nat} (hlt : idx < 2 ^ 32) :
+private theorem fnHandle_eq_tag_or_shl {idx : Nat} (hlt : idx < 2 ^ 32) :
     ((0x8000000000000000 : UInt64) ||| (UInt64.ofNat idx <<< 3)) =
       fnHandle (UInt32.ofNat idx) := by
   unfold fnHandle fnHandleTag
@@ -826,7 +827,7 @@ private theorem find?_fnTableFrom_name (sym : Sym) :
           simp only [hne]
           exact hlu
 
-theorem lookupFnNameIdx_of_contains (M : Module) (sym : Sym)
+public theorem lookupFnNameIdx_of_contains (M : Module) (sym : Sym)
     (hcont : (M.fns.map Fn.name).contains sym = true) :
     ∃ idx fn, idx < M.fns.length ∧ M.fns[idx]? = some fn ∧ fn.name = sym ∧
       lookupFnNameIdx (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)) sym = some idx := by
@@ -834,7 +835,7 @@ theorem lookupFnNameIdx_of_contains (M : Module) (sym : Sym)
   rw [fnTable_eq]
   exact ⟨idx, fn, by omega, by simpa using hget, hnm, hlu⟩
 
-theorem lookupFnNameIdx_eq_of_getElem? {M : Module} (hnd : (M.fns.map Fn.name).Nodup)
+private theorem lookupFnNameIdx_eq_of_getElem? {M : Module} (hnd : (M.fns.map Fn.name).Nodup)
     {idx : Nat} {fn : Fn} (hget : M.fns[idx]? = some fn) :
     lookupFnNameIdx (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)) fn.name =
       some idx := by
@@ -902,13 +903,13 @@ private theorem zipIdx_map_symOfAddr (pc : BitVec 64) :
       exact ⟨i + 1, fn, Nat.succ_lt_succ hi, hget, hnm, by
         rwa [show k + 1 + i = k + (i + 1) by omega] at hpc⟩
 
-theorem roCodeMap_ofModule_addrOfSym {M : Module} (h32 : M.fns.length < 2 ^ 32)
+public theorem roCodeMap_ofModule_addrOfSym {M : Module} (h32 : M.fns.length < 2 ^ 32)
     (hnd : (M.fns.map Fn.name).Nodup) {idx : Nat} {fn : Fn} (hget : M.fns[idx]? = some fn) :
     (RoCodeMap.ofModule M).addrOfSym fn.name = some (fnHandle (UInt32.ofNat idx)).toBitVec := by
   dsimp only [RoCodeMap.ofModule]
   simpa using zipIdx_map_addrOfSym fn.name 0 M.fns (by omega) hnd idx fn hget rfl
 
-theorem roCodeMap_ofModule_symOfAddr {M : Module} (h32 : M.fns.length < 2 ^ 32)
+public theorem roCodeMap_ofModule_symOfAddr {M : Module} (h32 : M.fns.length < 2 ^ 32)
     {pc : BitVec 64} {f : Sym} (h : (RoCodeMap.ofModule M).symOfAddr pc = some f) :
     ∃ idx fn, idx < M.fns.length ∧ M.fns[idx]? = some fn ∧ fn.name = f ∧
       pc = (fnHandle (UInt32.ofNat idx)).toBitVec := by
@@ -1480,7 +1481,8 @@ end
 /-! ## 5. Loop Specification, `compileModuleRo_wf`, `compileModuleRo_fn_info`, & `withLayout` -/
 
 /-- Per-function compilation record produced by `QbeToRB64.compileModuleRo`. -/
-structure RB64CompiledRoFnSpec (R : RB64.Prog) (fnTable : List FnEntry) (roTable : List RoEntry)
+private structure RB64CompiledRoFnSpec (R : RB64.Prog) (fnTable : List FnEntry)
+    (roTable : List RoEntry)
     (ctTable : List CallTableKey) (idx : Nat) (fn : TFlatFn) (info : RB64.FnInfo) : Prop where
   getInfo : R.fns[idx]? = some info
   getName : R.fnNames[idx]? = some fn.name
@@ -2036,7 +2038,7 @@ private theorem findIdx?_loop_eq_ro : ∀ {arr : Array String} {x : String} {k i
 
 /-- Full structural well-formedness, closure, function names, and per-function slot bounds of
 `QbeToRB64.compileModuleRo`. -/
-theorem compileModuleRo_wf {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
+public theorem compileModuleRo_wf {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
     (hc : QbeToRB64.compileModuleRo M roBase spInit = .ok R) :
     R.wf = true ∧
     R.closed = true ∧
@@ -2133,7 +2135,7 @@ theorem compileModuleRo_wf {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
     exact ⟨idx, info, hfind, hs.getInfo, hs.arityEq, hs.retCountEq, hs.slotsLt65536⟩
 
 /-- Detailed per-function metadata extracted from `QbeToRB64.compileModuleRo`. -/
-theorem compileModuleRo_fn_info {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
+public theorem compileModuleRo_fn_info {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
     (hc : QbeToRB64.compileModuleRo M roBase spInit = .ok R) {fn : Fn} (hfn : fn ∈ M.fns) :
     ∃ roTable roSize idx info,
       buildRoTable M.rodata = .ok (roTable, roSize) ∧
@@ -2176,13 +2178,13 @@ theorem compileModuleRo_fn_info {M : Module} {roBase spInit : UInt64} {R : RB64.
     hs.codeBounds, hs.codeLt32, hs.arityEq, hs.retCountEq, hs.arityLeSlots,
     hs.slotsLt65536, hs.reqSlotsLeSlots, hs.codeAt⟩
 
-theorem compileModuleRo_roTable {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
+private theorem compileModuleRo_roTable {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
     (hc : QbeToRB64.compileModuleRo M roBase spInit = .ok R) :
     ∃ roTable roSize, buildRoTable M.rodata = .ok (roTable, roSize) := by
   rcases compileModuleRo_meta_aux hc with ⟨roTable, roSize, hro, _⟩
   exact ⟨roTable, roSize, hro⟩
 
-theorem compileModuleRo_callTables_eq {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
+public theorem compileModuleRo_callTables_eq {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
     (hc : QbeToRB64.compileModuleRo M roBase spInit = .ok R) :
     R.callTables =
       resolveCallTables (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs))
@@ -2191,20 +2193,20 @@ theorem compileModuleRo_callTables_eq {M : Module} {roBase spInit : UInt64} {R :
   rcases compileModuleRo_meta_aux hc with ⟨_, _, _, _, _, _, _, _, _, _, _, _, hctEq, hct32, _⟩
   exact ⟨hctEq, hct32⟩
 
-theorem compileModuleRo_namesNodup {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
+public theorem compileModuleRo_namesNodup {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
     (hc : QbeToRB64.compileModuleRo M roBase spInit = .ok R) : (M.fns.map Fn.name).Nodup := by
   rcases compileModuleRo_meta_aux hc with ⟨_, _, _, _, _, hnodup, hnamesArr, _⟩
   have hEq : R.fnNames.toList = M.fns.map Fn.name := by rw [hnamesArr]
   rwa [← hEq]
 
-theorem compileModuleRo_fns_size {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
+public theorem compileModuleRo_fns_size {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
     (hc : QbeToRB64.compileModuleRo M roBase spInit = .ok R) :
     R.fns.size = M.fns.length ∧ R.fnStackBytes.size = M.fns.length ∧ R.fns.size < 2 ^ 32 := by
   rcases compileModuleRo_meta_aux hc with
     ⟨_, _, _, _, _, _, _, _, _, _, _, hf32, _, _, hfLen, _, hsLen, _⟩
   exact ⟨hfLen, hsLen, hf32⟩
 
-theorem compileModuleRo_stackActive {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
+public theorem compileModuleRo_stackActive {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
     (hc : QbeToRB64.compileModuleRo M roBase spInit = .ok R) (hne : M.fns ≠ []) :
     R.stackActive = true ∧ R.fnStackBytes.size = R.fns.size ∧ checkFnContig R.fns = true := by
   rcases compileModuleRo_meta_aux hc with
@@ -2217,11 +2219,11 @@ theorem compileModuleRo_stackActive {M : Module} {roBase spInit : UInt64} {R : R
   unfold RB64.Prog.stackActive stackLayoutOk
   simp [hneEmpty, hcontig, hfLen, hsLen]
 
-theorem compileModuleRo_roBase {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
+public theorem compileModuleRo_roBase {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
     (hc : QbeToRB64.compileModuleRo M roBase spInit = .ok R) : R.roBase = roBase :=
   (compileModuleRo_wf hc).2.2.2.1
 
-theorem compileModuleRo_spInit {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
+public theorem compileModuleRo_spInit {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
     (hc : QbeToRB64.compileModuleRo M roBase spInit = .ok R) :
     R.spInit = spInit ∧ spInit.toNat % 16 = 0 :=
   ⟨(compileModuleRo_wf hc).2.2.2.2.1, (compileModuleRo_wf hc).2.2.2.2.2.1⟩
@@ -2253,7 +2255,7 @@ private theorem compileTFlatRoFnsLoop_withLayout (fnTable : List FnEntry) (roTab
 
 /-- Position independence of `compileModuleRo`: relocating `(roBase, spInit)` produces the exact
 same bytecode with updated layout metadata (`R.withLayout roBase2 spInit2`). -/
-theorem compileModuleRo_withLayout {M : Module} {roBase1 spInit1 roBase2 spInit2 : UInt64}
+private theorem compileModuleRo_withLayout {M : Module} {roBase1 spInit1 roBase2 spInit2 : UInt64}
     {R : RB64.Prog} (hc : QbeToRB64.compileModuleRo M roBase1 spInit1 = .ok R)
     (hsp2 : spInit2.toNat % 16 = 0) :
     QbeToRB64.compileModuleRo M roBase2 spInit2 = .ok (R.withLayout roBase2 spInit2) := by

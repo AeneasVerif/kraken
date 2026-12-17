@@ -32,8 +32,6 @@ simultaneously:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.FastInterp.RB64
 
 open Std Std.ExtHashMap
@@ -44,7 +42,7 @@ open LeanQbe.T.FastInterp.QbeToRB64
 /-! ## 1. Stack-Pointer Arithmetic & `FrameMemInvRo` Separation-Logic Helpers -/
 
 /-- Exact `Nat` sum of caller stack slab sizes along saved return PCs `stkPcs`. -/
-@[expose] def sumStackBytesNat (fns : Array RB64.FnInfo) (fnStackBytes : Array UInt32) :
+@[expose] public def sumStackBytesNat (fns : Array RB64.FnInfo) (fnStackBytes : Array UInt32) :
     List Nat → Nat
   | [] => 0
   | retPc :: rest =>
@@ -68,7 +66,7 @@ private theorem sumStackBytes_eq_ofNat_rb64 (fns : Array RB64.FnInfo)
     rw [UInt64.toNat_add, h1, h2, Nat.mod_eq_of_lt hlt,
       UInt64.toNat_ofNat', Nat.mod_eq_of_lt hlt]
 
-theorem evalSp_at_fn_rb64 {R : RB64.Prog} {idx : Nat} {info : RB64.FnInfo} {slab : Nat}
+private theorem evalSp_at_fn_rb64 {R : RB64.Prog} {idx : Nat} {info : RB64.FnInfo} {slab : Nat}
     {pc : Nat} {stk : List AVM.SavedFrame}
     (hact : R.stackActive = true) (hfns : R.fns[idx]? = some info)
     (hslab : R.fnStackBytes[idx]? = some (UInt32.ofNat slab)) (hslab32 : slab < 2 ^ 32)
@@ -143,7 +141,7 @@ private theorem envRel_of_append_right_ro :
     · subst hkr; rw [List.getElem?_set_self (by omega)]; exact hslotMid
     · rw [List.getElem?_set_ne (Ne.symm hkr)]
 
-theorem region_split_at_ro (base n1 n2 : Nat) (h : base + n1 + n2 ≤ 2 ^ 64) :
+private theorem region_split_at_ro (base n1 n2 : Nat) (h : base + n1 + n2 ≤ 2 ^ 64) :
     region (BitVec.ofNat 64 base) (n1 + n2) =
       (region (BitVec.ofNat 64 base) n1 ⋆ region (BitVec.ofNat 64 (base + n1)) n2) := by
   rw [region_split (by omega)]
@@ -155,12 +153,12 @@ theorem region_split_at_ro (base n1 n2 : Nat) (h : base + n1 + n2 ≤ 2 ^ 64) :
 /-- Unified separation-logic frame memory invariant combining immutable `.rodata`/`.data.rel.ro`
 `roMem`, mutable heap `m_cur`, remaining callee stack arena `[spLo, frameBase)`, unallocated local
 slab `[frameBase + spCur, frameBase + slab)`, and outer caller frame `R_frame`. -/
-@[expose] def FrameMemInvRo (roMem : Mem 64) (spLo frameBase slab spCur : Nat)
+private def FrameMemInvRo (roMem : Mem 64) (spLo frameBase slab spCur : Nat)
     (R_frame : Mem 64 → Prop) (m_cur m_full : Mem 64) : Prop :=
   (Eq roMem ⋆ Eq m_cur ⋆ region (BitVec.ofNat 64 spLo) (frameBase - spLo) ⋆
     region (BitVec.ofNat 64 (frameBase + spCur)) (slab - spCur) ⋆ R_frame) m_full
 
-theorem frameMemInvRo_loadVal {roMem : Mem 64} {spLo frameBase slab spCur : Nat}
+private theorem frameMemInvRo_loadVal {roMem : Mem 64} {spLo frameBase slab spCur : Nat}
     {R_frame : Mem 64 → Prop} {m_cur m_full : Mem 64} {t : Ty} {a : BitVec 64} {v : Val t}
     (hinv : FrameMemInvRo roMem spLo frameBase slab spCur R_frame m_cur m_full)
     (hload : loadVal (roLoadMem roMem m_cur) t a = some v) :
@@ -177,7 +175,7 @@ theorem frameMemInvRo_loadVal {roMem : Mem 64} {spLo frameBase slab spCur : Nat}
     sep_iff.mpr ⟨m_rm, m_rest, hu1, hdj1, rfl, trivial⟩
   exact loadVal_frame hfull hload
 
-theorem frameMemInvRo_store {roMem : Mem 64} {spLo frameBase slab spCur : Nat}
+private theorem frameMemInvRo_store {roMem : Mem 64} {spLo frameBase slab spCur : Nat}
     {R_frame : Mem 64 → Prop} {m_cur m_full : Mem 64} {t : Ty} {a : BitVec 64} (v : Val t)
     (hinv : FrameMemInvRo roMem spLo frameBase slab spCur R_frame m_cur m_full)
     (hok : storeOk m_cur t a) :
@@ -283,7 +281,7 @@ private theorem frameMemInvRo_stackalloc {roMem : Mem 64}
 /-! ## 2. Layout Agreement, Direct/Indirect Callee Invariants, & Label Relation -/
 
 /-- Exact agreement between `ro : RoState` and compiled `(roTable, roBase, M.fns)` handles. -/
-structure RoLayoutAgree (M : Module) (ro : RoState) (roTable : List RoEntry)
+public structure RoLayoutAgree (M : Module) (ro : RoState) (roTable : List RoEntry)
     (roBase : UInt64) : Prop where
   roAddr_agree : ∀ sym p, ro.addr sym = some p →
     ∃ off, lookupRoOff roTable sym = some off ∧ off < 2 ^ 32 ∧
@@ -303,7 +301,7 @@ private theorem u64_add_u32_eq_encVal_bv64 {roBase : UInt64} {off : Nat}
     Nat.mod_eq_of_lt h64, UInt64.toNat_ofNat', BitVec.toNat_ofNat, Nat.mod_eq_of_lt h64,
     Nat.mod_eq_of_lt h64]
 
-theorem encVal_i64_toBitVec (u : UInt64) : encVal (t := i64) u.toBitVec = u := by
+public theorem encVal_i64_toBitVec (u : UInt64) : encVal (t := i64) u.toBitVec = u := by
   dsimp only [encVal]
   apply UInt64.toNat.inj
   rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt u.toBitVec.isLt, UInt64.toNat_toBitVec]
@@ -320,7 +318,7 @@ private theorem mem_fst_of_mem_zipIdx.{u} {α : Type u} :
 /-- `packRodataAt roBase.toBitVec (RoCodeMap.ofModule M).addrOfSym M.rodata = .ok ro` satisfies
 `RoLayoutAgree` whenever `buildRoTable M.rodata = .ok (roTable, roSize)` and `roBase` is
 suitably aligned (in particular whenever `roBase.toNat % 4096 = 0`). -/
-theorem roLayoutAgree_of_packRodataAt {M : Module} {roBase : UInt64}
+public theorem roLayoutAgree_of_packRodataAt {M : Module} {roBase : UInt64}
     {roTable : List RoEntry} {roSize : Nat} {ro : RoState}
     (h32 : M.fns.length < 2 ^ 32) (hnd : (M.fns.map Fn.name).Nodup)
     (hbuild : buildRoTable M.rodata = .ok (roTable, roSize))
@@ -412,7 +410,7 @@ private theorem lookupL_eq_some_iff_ro {ls_d : List ((ts : List Ty) × Cont ts)}
     | isTrue heq => rw [hdec] at h; cases heq; cases h; rfl
 
 /-- Direct-call soundness invariant for `Γ_sub` under `compileModuleRo` up to `boundIdx`. -/
-@[expose] def DirectEnvSoundRo (R : RB64.Prog) (M : Module) (ro : RoState)
+@[expose] public def DirectEnvSoundRo (R : RB64.Prog) (M : Module) (ro : RoState)
     (spLo : Nat) (spInit : UInt64) (Γ_sub : Env) (boundIdx : Nat) : Prop :=
   ∀ (f : Sym) (as bs : List Ty) (vargs : Tup Val as) (m_cur : Mem 64)
     (PostC : Post bs) (ExC : XPost),
@@ -441,7 +439,7 @@ private theorem lookupL_eq_some_iff_ro {ls_d : List ((ts : List Ty) × Cont ts)}
           RB64SimCont R s_callee rets m_end
 
 /-- Indirect-call soundness invariant for `Ψ` under `compileModuleRo` up to `boundIdx`. -/
-@[expose] def IndEnvSoundRo (R : RB64.Prog) (M : Module) (ro : RoState)
+@[expose] public def IndEnvSoundRo (R : RB64.Prog) (M : Module) (ro : RoState)
     (spLo : Nat) (spInit : UInt64) (Ψ : CodeSpecEnv) (boundIdx : Nat) : Prop :=
   ∀ (fnPtr : BitVec 64) (as bs : List Ty) (vargs : Tup Val as) (m_cur : Mem 64)
     (PostC : Post bs) (ExC : XPost),
@@ -2070,7 +2068,7 @@ end
 
 /-- Per-function `wpRoInd` simulation lemma given sound direct (`Γ_sub`) and indirect (`Ψ`) callee
 environments below `fnIdx`. -/
-theorem fnRo_wpRoInd_sim_of_envs {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
+public theorem fnRo_wpRoInd_sim_of_envs {M : Module} {roBase spInit : UInt64} {R : RB64.Prog}
     (hc : QbeToRB64.compileModuleRo M roBase spInit = .ok R)
     {ro : RoState} {roTable : List RoEntry} {roSize : Nat} {Γ_sub : Env} {Ψ : CodeSpecEnv}
     {fnIdx spLo : Nat} {fn : Fn} {info : RB64.FnInfo}
