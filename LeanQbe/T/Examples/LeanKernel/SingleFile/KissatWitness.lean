@@ -987,17 +987,19 @@ term in `bs_kissat` passes the live Lean 4.38.0 `SingleFile/Kernel` with `rc = 0
   mkNativeBinDecls "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap
     "mk_bv_unsat" "kissat_unsat_ok" 20 20
 
-/-- Trusted `LKMV` pin list pinning all `12` prelude symbols of `bs_kissat`. -/
+/-- Trusted `LKMV` pin list pinning all `12` prelude symbols of `bs_kissat` (matching
+`SingleFile/Decode.lean`'s `lk_indtype_mk` flag ABI: `isRec = 1` for `Nat`, `0` for `String`,
+`ByteArray`, `NativeBinWp`). -/
 @[expose] def mvKissatPins : List SfPinEnc :=
-  [ .induct 2 [] 1 0 0 [2] [3, 4] 0 65
+  [ .induct 2 [] 1 0 0 [2] [3, 4] 0 1
   , .ctor 3 [] 2 2 0 0 0 0
   , .ctor 4 [] 3 2 1 0 1 0
-  , .induct 5 [] 1 0 0 [5] [6] 0 112
+  , .induct 5 [] 1 0 0 [5] [6] 0 0
   , .ctor 6 [] 5 5 0 0 1 0
   , .defn 7 [] 1 2 2 1 1
-  , .induct 8 [] 1 0 0 [8] [9] 0 112
+  , .induct 8 [] 1 0 0 [8] [9] 0 0
   , .ctor 9 [] 8 8 0 0 1 0
-  , .induct 12 [] 27 0 4 [12] [13] 0 68
+  , .induct 12 [] 27 0 4 [12] [13] 0 0
   , .ctor 13 [] 38 12 0 0 0 0
   , .defn 14 [] 47 53 2 2 1
   , .defn 15 [] 60 70 2 3 1 ]
@@ -1667,6 +1669,11 @@ end
 /-! ## 6. `#assert_std3` Axiom Hygiene Audit -/
 
 private theorem lkSfKissatWitness_std3_bundle : True := by
+  let _ := @kissatUnsatProgBytes_length
+  let _ := @kissatXorSelfProgBytes_length
+  let _ := @kissatSatProgBytes_length
+  let _ := @kissatFuelBytes_length
+  let _ := @kissatFuelBytes_decode
   let _ := @kissatUnsatProgBytes_parse
   let _ := @kissatUnsatExpr_unsat
   let _ := @kissatXorSelfProgBytes_parse
@@ -1676,6 +1683,9 @@ private theorem lkSfKissatWitness_std3_bundle : True := by
   let _ := @kissatUnsatProgNat_valid
   let _ := @kissatSatProgNat_valid
   let _ := @kissatFuelNat_valid
+  let _ := @cecMiterBytes_length
+  let _ := @ariscaAigBytes_length
+  let _ := @ariscaPolyBytes_length
   let _ := @decodeLksfStream_kwEncLksfStream
   let _ := @decodeU64LE_kwEncLkmvBlob
   let _ := @decodeLkmvBlob_kwEncLkmvBlob

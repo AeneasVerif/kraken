@@ -183,7 +183,7 @@ private def overlayArenaMem (baseSlab : Mem 64) (inBase : BitVec 64) (inBytes : 
   let m2 := match mv? with
     | some bs => m1.union (bs.At mvBase)
     | none => m1
-  m2.union ((List.replicate 128 (0 : UInt8)).At auxBase)
+  m2.union ((List.replicate 256 (0 : UInt8)).At auxBase)
 
 private def readU64Mem (m : Mem 64) (addr : BitVec 64) : Nat :=
   let bs := (List.range 8).map fun k => (m[addr + BitVec.ofNat 64 k]?).getD 0
@@ -251,6 +251,79 @@ private def checkSfDecodeMv (prog : FastInterp.Prog) (baseSlab : Mem 64) (mvBs :
     [UInt64.ofNat slabAddr, UInt64.ofNat auxAddr] m3
   let _ ← runAvmCall prog "lk_rt_destroy" [UInt64.ofNat slabAddr] m4
 
+/-- Live `FastInterp.RB64` verification of `lk_sf_verify_env_pinned` on `(bs_kissat_prelude,
+mv_kissat)`: confirms empty `LkEnv` returns `0` (fail-closed), adding all `9` prelude decls of
+`bs_kissat_prelude` builds a real `LkEnv` where ALL `12` pins of `mv_kissat` pass
+`lk_sf_verify_env_pinned == 1`, and teardown leaves `rt->live_objs == 0`. -/
+private def checkSfVerifyEnvPinned (prog : FastInterp.Prog) (baseSlab : Mem 64)
+    (preludeBs mvBs : List UInt8) (expectDecls expectPins : Nat) : IO Unit := do
+  let slabAddr : Nat := 0x10000
+  let slabLen : Nat := 262144
+  let inAddr : Nat := 0x80000
+  let mvAddr : Nat := 0xC0000
+  let auxAddr : Nat := 0x4000
+  -- aux layout (256 B): +0 out_decls (8B), +8 out_n (8B), +16 LkSfModeVSpec (72B), +128 LkEnv (64B)
+  let mvSpecAddr : Nat := auxAddr + 16
+  let envAddr : Nat := auxAddr + 128
+  let m0 := overlayArenaMem baseSlab (BitVec.ofNat 64 inAddr) preludeBs
+    (BitVec.ofNat 64 mvAddr) (some mvBs) (BitVec.ofNat 64 auxAddr)
+  let (_, m1) ← runAvmCall prog "lk_rt_init" [UInt64.ofNat slabAddr] m0
+  let ([regOk], m2) ← runAvmCall prog "lk_rt_add_region"
+    [UInt64.ofNat slabAddr, UInt64.ofNat (slabAddr + 1600), UInt64.ofNat (slabLen - 1600)] m1
+    | throw (IO.userError "verify_env_pinned: lk_rt_add_region arity mismatch")
+  if regOk.toNat == 0 then
+    throw (IO.userError "verify_env_pinned: lk_rt_add_region failed")
+  let ([drc], m3) ← runAvmCall prog "lk_sf_decode_file"
+    [ UInt64.ofNat slabAddr, UInt64.ofNat inAddr, UInt64.ofNat preludeBs.length
+    , UInt64.ofNat auxAddr, UInt64.ofNat (auxAddr + 8) ] m2
+    | throw (IO.userError "verify_env_pinned: lk_sf_decode_file arity mismatch")
+  let declsPtr := readU64Mem m3 (BitVec.ofNat 64 auxAddr)
+  let nDecls := readU64Mem m3 (BitVec.ofNat 64 (auxAddr + 8))
+  if drc.toNat != 0 || nDecls != expectDecls then
+    throw (IO.userError s!"verify_env_pinned: decode_file rc={drc.toNat} n={nDecls}")
+  let ([mrc], m4) ← runAvmCall prog "lk_sf_decode_mode_v_blob"
+    [UInt64.ofNat slabAddr, UInt64.ofNat mvAddr, UInt64.ofNat mvSpecAddr] m3
+    | throw (IO.userError "verify_env_pinned: lk_sf_decode_mode_v_blob arity mismatch")
+  let pinsPtr := readU64Mem m4 (BitVec.ofNat 64 (mvSpecAddr + 48))
+  let numPins := readU64Mem m4 (BitVec.ofNat 64 (mvSpecAddr + 56))
+  if mrc.toNat != 0 || pinsPtr == 0 || numPins != expectPins then
+    throw (IO.userError
+      s!"verify_env_pinned: decode_mv rc={mrc.toNat} pins={pinsPtr} n={numPins}")
+  let (_, m5) ← runAvmCall prog "lk_env_init" [UInt64.ofNat envAddr, 0] m4
+  -- Fail-closed check: empty `LkEnv` MUST fail `lk_sf_verify_env_pinned` (`== 0`)
+  let ([pinEmpty], m6) ← runAvmCall prog "lk_sf_verify_env_pinned"
+    [ UInt64.ofNat slabAddr, UInt64.ofNat envAddr
+    , UInt64.ofNat pinsPtr, UInt64.ofNat numPins ] m5
+    | throw (IO.userError "verify_env_pinned: empty-env arity mismatch")
+  if pinEmpty.toNat != 0 then
+    throw (IO.userError s!"verify_env_pinned: empty env unexpectedly passed ({pinEmpty.toNat})")
+  -- Populate `LkEnv` with all `9` prelude declarations of `bs_kissat_prelude`
+  let ([crc], m7) ← runAvmCall prog "lk_sf_check_decls"
+    [ UInt64.ofNat slabAddr, 0, UInt64.ofNat envAddr
+    , UInt64.ofNat declsPtr, UInt64.ofNat nDecls ] m6
+    | throw (IO.userError "verify_env_pinned: lk_sf_check_decls arity mismatch")
+  if crc.toNat != 0 then
+    throw (IO.userError s!"verify_env_pinned: lk_sf_check_decls failed rc={crc.toNat}")
+  -- Positive check: ALL `12` pins of `mv_kissat` MUST match `bs_kissat_prelude`'s `LkEnv` (`== 1`)
+  let ([pinOk], m8) ← runAvmCall prog "lk_sf_verify_env_pinned"
+    [ UInt64.ofNat slabAddr, UInt64.ofNat envAddr
+    , UInt64.ofNat pinsPtr, UInt64.ofNat numPins ] m7
+    | throw (IO.userError "verify_env_pinned: populated-env arity mismatch")
+  if pinOk.toNat != 1 then
+    throw (IO.userError
+      s!"verify_env_pinned: expected 1 on (bs_kissat_prelude, mv_kissat), got {pinOk.toNat}")
+  -- Clean teardown and strict `rt->live_objs == 0` (`offsetof(LkRuntime, live_objs) == 1576`) check
+  let (_, m9) ← runAvmCall prog "lk_env_destroy"
+    [UInt64.ofNat slabAddr, UInt64.ofNat envAddr] m8
+  let (_, m10) ← runAvmCall prog "lk_sf_free_mode_v_spec"
+    [UInt64.ofNat slabAddr, UInt64.ofNat mvSpecAddr] m9
+  let (_, m11) ← runAvmCall prog "lk_sf_free_obj_array"
+    [UInt64.ofNat slabAddr, UInt64.ofNat declsPtr, UInt64.ofNat nDecls] m10
+  let leaked := readU64Mem m11 (BitVec.ofNat 64 (slabAddr + 1576))
+  if leaked != 0 then
+    throw (IO.userError s!"verify_env_pinned: leaked {leaked} live_objs after teardown")
+  let _ ← runAvmCall prog "lk_rt_destroy" [UInt64.ofNat slabAddr] m11
+
 /-- Run full `lk_sf_check_arena_native` on `lkSfFullMod` (plain mode, checks `leaked == 0`). -/
 private def checkSfArenaPlain (prog : FastInterp.Prog) (baseSlab : Mem 64) (name : String)
     (bs : List UInt8) (expectOk : Bool) (expectRc? : Option Nat := none) : IO Unit := do
@@ -290,8 +363,9 @@ private def checkSfArenaPlain (prog : FastInterp.Prog) (baseSlab : Mem 64) (name
   checkSfDecodeFile prog baseSlab "bs_kissat_unpinned" bs_kissat_unpinned 0 11
   checkSfDecodeFile prog baseSlab "bs_cec" bs_cec 0 10
   checkSfDecodeFile prog baseSlab "bs_arisca" bs_arisca 0 10
-  -- 4b. Direct `SingleFile/Decode.lk_sf_decode_mode_v_blob` check
+  -- 4b. Direct `SingleFile/Decode.lk_sf_decode_mode_v_blob` & live `lk_sf_verify_env_pinned` checks
   checkSfDecodeMv prog baseSlab mv_kissat 12
+  checkSfVerifyEnvPinned prog baseSlab bs_kissat_prelude mv_kissat 9 12
   -- 4c. Full `SingleFile/Kernel.lk_sf_check_arena_native` checks (enforces `leaked == 0`)
   checkSfArenaPlain prog baseSlab "bs_kissat_prelude" bs_kissat_prelude true
   checkSfArenaPlain prog baseSlab "bs_kissat_cic" bs_kissat_cic true
@@ -455,6 +529,11 @@ private def mkAriscaX64SiliconHarnessC : String :=
 /-! ## 6. Formal `<= std3` Bundle & Axiom Audit (`#assert_std3` + `checkAllowedAxioms`) -/
 
 private theorem lkSfKissatWitnessTest_std3_bundle : True := by
+  let _ := @kissatUnsatProgBytes_length
+  let _ := @kissatXorSelfProgBytes_length
+  let _ := @kissatSatProgBytes_length
+  let _ := @kissatFuelBytes_length
+  let _ := @kissatFuelBytes_decode
   let _ := @kissatUnsatProgBytes_parse
   let _ := @kissatUnsatExpr_unsat
   let _ := @kissatXorSelfProgBytes_parse
@@ -464,6 +543,9 @@ private theorem lkSfKissatWitnessTest_std3_bundle : True := by
   let _ := @kissatUnsatProgNat_valid
   let _ := @kissatSatProgNat_valid
   let _ := @kissatFuelNat_valid
+  let _ := @cecMiterBytes_length
+  let _ := @ariscaAigBytes_length
+  let _ := @ariscaPolyBytes_length
   let _ := @decodeLksfStream_kwEncLksfStream
   let _ := @decodeU64LE_kwEncLkmvBlob
   let _ := @decodeLkmvBlob_kwEncLkmvBlob
@@ -483,7 +565,12 @@ private theorem lkSfKissatWitnessTest_std3_bundle : True := by
 #assert_std3 lkSfKissatWitnessTest_std3_bundle
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
-  [ ``kissatUnsatProgBytes_parse
+  [ ``kissatUnsatProgBytes_length
+  , ``kissatXorSelfProgBytes_length
+  , ``kissatSatProgBytes_length
+  , ``kissatFuelBytes_length
+  , ``kissatFuelBytes_decode
+  , ``kissatUnsatProgBytes_parse
   , ``kissatUnsatExpr_unsat
   , ``kissatXorSelfProgBytes_parse
   , ``kissatXorSelfExpr_unsat
@@ -492,6 +579,9 @@ private theorem lkSfKissatWitnessTest_std3_bundle : True := by
   , ``kissatUnsatProgNat_valid
   , ``kissatSatProgNat_valid
   , ``kissatFuelNat_valid
+  , ``cecMiterBytes_length
+  , ``ariscaAigBytes_length
+  , ``ariscaPolyBytes_length
   , ``decodeLksfStream_kwEncLksfStream
   , ``decodeU64LE_kwEncLkmvBlob
   , ``decodeLkmvBlob_kwEncLkmvBlob
