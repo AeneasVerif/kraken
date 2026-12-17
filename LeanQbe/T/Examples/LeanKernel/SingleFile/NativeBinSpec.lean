@@ -241,6 +241,39 @@ theorem nativeBin_exists_returns_buf2Work {b : VerifiedNativeBin} {P : NativePro
   let hwp := qbe3WpSingleton_of_nativeBin_proc hunit hfn habi sb0 sb1 hdom hfit
   ⟨hwp, nativeBin_returns_of_evalNativeBinRc hunit hfn habi hdom hfit hwp⟩
 
+/-- Derive `Qbe3WpSingleton` automatically for ANY `NativeProc` over `b : VerifiedNativeBin`
+with `(Qbe3Layout.in1Scr2 wmemCap workCap).abi` on raw `ByteArray` input `b0`. -/
+theorem qbe3WpSingleton_of_nativeBin_in1Scr2_ba {b : VerifiedNativeBin} {P : NativeProc}
+    {wmemCap workCap : Nat}
+    (hunit : P.unit = b.unit) (hfn : P.fn = b.entrySym)
+    (habi : P.abi = (Qbe3Layout.in1Scr2 wmemCap workCap).abi)
+    (b0 : ByteArray)
+    (hdom : P.dom #[b0.data.toList] = true)
+    (hfit : b0.size + wmemCap + workCap ≤ qbe3MaxBytes) :
+    Qbe3WpSingleton b.unit.mod b.entrySym b0 (zeroByteArray wmemCap) (zeroByteArray workCap) := by
+  rcases P with ⟨U, fn, abi, dom, post, spec⟩
+  dsimp only at hunit hfn habi hdom
+  subst hunit; subst hfn
+  exact qbe3WpSingleton_of_in1Scr2 (P := ⟨b.unit, b.entrySym, abi, dom, post, spec⟩)
+    b.externsNil b.opsDet habi b0 hdom hfit
+
+/-- Derive `Qbe3WpSingleton` automatically for ANY `NativeProc` over `b : VerifiedNativeBin`
+with `(Qbe3Layout.in1Scr2 wmemCap workCap).abi` on `SizedBytes` input `sb0`. -/
+theorem qbe3WpSingleton_of_nativeBin_in1Scr2 {b : VerifiedNativeBin} {P : NativeProc}
+    {wmemCap workCap : Nat}
+    (hunit : P.unit = b.unit) (hfn : P.fn = b.entrySym)
+    (habi : P.abi = (Qbe3Layout.in1Scr2 wmemCap workCap).abi)
+    (sb0 : SizedBytes)
+    (hdom : P.dom (sizedInputs #[sb0]) = true)
+    (hfit : sb0.len + wmemCap + workCap ≤ qbe3MaxBytes) :
+    Qbe3WpSingleton b.unit.mod b.entrySym
+      sb0.toByteArray (zeroByteArray wmemCap) (zeroByteArray workCap) := by
+  have hdom' : P.dom #[sb0.toByteArray.data.toList] = true := by
+    simpa [sizedInputs, SizedBytes.toByteArray_data_toList] using hdom
+  have hfit' : sb0.toByteArray.size + wmemCap + workCap ≤ qbe3MaxBytes := by
+    simpa [sizedBytes_toByteArray_size] using hfit
+  exact qbe3WpSingleton_of_nativeBin_in1Scr2_ba hunit hfn habi sb0.toByteArray hdom' hfit'
+
 /-- Matching `NativeProc.Returns` bridge for `in1Scr2` binaries (e.g., `shippedAriscaWasmUnit`
 with `wmemCap`, `workCap`) using `b1 = zeroByteArray wmemCap`. -/
 theorem nativeBin_in1Scr2_returns_of_evalNativeBinRc {b : VerifiedNativeBin} {P : NativeProc}
@@ -262,6 +295,34 @@ theorem nativeBin_in1Scr2_returns_of_evalNativeBinRc {b : VerifiedNativeBin} {P 
     (rc := evalNativeBinRc b sb0.toByteArray (zeroByteArray wmemCap) workCap hwp)
     b.externsNil habi hdom hfit hwp rfl
   simpa [sizedOutputs] using hret
+
+/-- Postcondition elimination corollary for `in1Scr2` binaries (`outs = #[]`, 0 fixed-VA hyps). -/
+theorem nativeBin_in1Scr2_post_of_evalNativeBinRc {b : VerifiedNativeBin} {P : NativeProc}
+    {wmemCap workCap : Nat} {sb0 : SizedBytes}
+    (hunit : P.unit = b.unit) (hfn : P.fn = b.entrySym)
+    (habi : P.abi = (Qbe3Layout.in1Scr2 wmemCap workCap).abi)
+    (hdom : P.dom (sizedInputs #[sb0]) = true)
+    (hfit : sb0.len + wmemCap + workCap ≤ qbe3MaxBytes)
+    (hwp : Qbe3WpSingleton b.unit.mod b.entrySym
+      sb0.toByteArray (zeroByteArray wmemCap) (zeroByteArray workCap)) :
+    P.post (sizedInputs #[sb0])
+      ⟨(evalNativeBinRc b sb0.toByteArray (zeroByteArray wmemCap) workCap hwp).toBitVec, #[]⟩ :=
+  NativeProc.post_of_returns
+    (nativeBin_in1Scr2_returns_of_evalNativeBinRc hunit hfn habi hdom hfit hwp)
+
+/-- Self-contained `in1Scr2` variant deriving `Qbe3WpSingleton` internally from `P`. -/
+theorem nativeBin_exists_returns_in1Scr2 {b : VerifiedNativeBin} {P : NativeProc}
+    {wmemCap workCap : Nat} {sb0 : SizedBytes}
+    (hunit : P.unit = b.unit) (hfn : P.fn = b.entrySym)
+    (habi : P.abi = (Qbe3Layout.in1Scr2 wmemCap workCap).abi)
+    (hdom : P.dom (sizedInputs #[sb0]) = true)
+    (hfit : sb0.len + wmemCap + workCap ≤ qbe3MaxBytes) :
+    ∃ hwp : Qbe3WpSingleton b.unit.mod b.entrySym
+        sb0.toByteArray (zeroByteArray wmemCap) (zeroByteArray workCap),
+      P.Returns (sizedInputs #[sb0])
+        ⟨(evalNativeBinRc b sb0.toByteArray (zeroByteArray wmemCap) workCap hwp).toBitVec, #[]⟩ :=
+  let hwp := qbe3WpSingleton_of_nativeBin_in1Scr2 hunit hfn habi sb0 hdom hfit
+  ⟨hwp, nativeBin_in1Scr2_returns_of_evalNativeBinRc hunit hfn habi hdom hfit hwp⟩
 
 /-! ## 4. Placement-Polymorphic (`slab_ptr`-Independent) Machine-Realization Agreement -/
 
@@ -458,6 +519,138 @@ theorem nativeBin_realization_rc_eq_of_slabIndep {sem : NativeSem} {b : Verified
       · simp [ins] at hinLen
   exact CodeImage.post_of_returns (R.lift hfn hspec) hdom hret
 
+/-- Placement-polymorphic return-code specification for `in1Scr2` binaries (e.g.,
+`shippedAriscaWasmUnit`): for EVERY non-wrapping disjoint placement `(p0, wmemPtr, slabPtr)`
+of `(b0, zeroByteArray wmemCap, zeroByteArray workCap)`, `b.entrySym` returns `rc`. -/
+@[expose] def NativeBinIn1Scr2SlabIndep (b : VerifiedNativeBin) (b0 : ByteArray)
+    (wmemCap workCap : Nat) (rc : UInt64) : Prop :=
+  b0.size + wmemCap + workCap ≤ qbe3MaxBytes ∧
+  ∃ body : Func qbe3Sig [i64],
+    (⟨b.entrySym, qbe3Sig, [i64], body⟩ : Fn) ∈ b.unit.mod.fns ∧
+    ∀ (p0 wmemPtr slabPtr : BitVec 64) (m : Mem 64),
+      ArenaNoWrap [(p0, b0.data.toList)] →
+      ArenaNoWrap [(wmemPtr, List.replicate wmemCap 0), (slabPtr, List.replicate workCap 0)] →
+      (arenaMem [(p0, b0.data.toList)] ⋆
+       arenaMem [(wmemPtr, List.replicate wmemCap 0), (slabPtr, List.replicate workCap 0)]) m →
+      Func.wp b.unit.env body
+        (p0, BitVec.ofNat 64 b0.size, wmemPtr, BitVec.ofNat 64 wmemCap,
+         slabPtr, BitVec.ofNat 64 workCap, ()) m
+        (fun rets _ => rets.1 = rc.toBitVec)
+        (fun _ _ _ _ => False)
+
+/-- `NativeBinIn1Scr2SlabIndep` implies `NativeBinSlabIndep` at `b1 = zeroByteArray wmemCap`. -/
+theorem NativeBinIn1Scr2SlabIndep.to_slabIndep {b : VerifiedNativeBin} {b0 : ByteArray}
+    {wmemCap workCap : Nat} {rc : UInt64}
+    (hsi : NativeBinIn1Scr2SlabIndep b b0 wmemCap workCap rc) :
+    NativeBinSlabIndep b b0 (zeroByteArray wmemCap) workCap rc := by
+  rcases hsi with ⟨hfit, body, hmem, hall⟩
+  refine ⟨by simpa [zeroByteArray_size] using hfit, body, hmem, ?_⟩
+  intro p0 p1 slabPtr m hnwi hnws hm
+  have hnwIn : ArenaNoWrap [(p0, b0.data.toList)] := fun x hx =>
+    hnwi x (by simp only [List.mem_singleton] at hx; subst hx; simp)
+  have hnwScr : ArenaNoWrap [(p1, List.replicate wmemCap 0),
+      (slabPtr, List.replicate workCap 0)] := by
+    intro x hx
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl
+    · rw [← zeroByteArray_data_toList wmemCap]; exact hnwi _ (by simp)
+    · exact hnws _ (by simp)
+  have hm' : (arenaMem [(p0, b0.data.toList)] ⋆
+      arenaMem [(p1, List.replicate wmemCap 0), (slabPtr, List.replicate workCap 0)]) m := by
+    rw [zeroByteArray_data_toList wmemCap] at hm
+    have hsplit1 : arenaMem [(p0, b0.data.toList), (p1, List.replicate wmemCap 0)] =
+        (arenaMem [(p0, b0.data.toList)] ⋆ arenaMem [(p1, List.replicate wmemCap 0)]) :=
+      arenaMem_append [(p0, b0.data.toList)] [(p1, List.replicate wmemCap 0)]
+    have hsplit2 : arenaMem [(p1, List.replicate wmemCap 0),
+        (slabPtr, List.replicate workCap 0)] =
+        (arenaMem [(p1, List.replicate wmemCap 0)] ⋆
+         arenaMem [(slabPtr, List.replicate workCap 0)]) :=
+      arenaMem_append [(p1, List.replicate wmemCap 0)] [(slabPtr, List.replicate workCap 0)]
+    rw [hsplit1, Std.ExtHashMap.sep_assoc, ← hsplit2] at hm
+    exact hm
+  simpa [zeroByteArray_size] using hall p0 p1 slabPtr m hnwIn hnwScr hm'
+
+/-- Any `NativeBinIn1Scr2SlabIndep` witness pins `evalNativeBinRc` at `zeroByteArray wmemCap`! -/
+theorem evalNativeBinRc_eq_of_in1Scr2_slabIndep {b : VerifiedNativeBin} {b0 : ByteArray}
+    {wmemCap workCap : Nat} {rc : UInt64}
+    (hsi : NativeBinIn1Scr2SlabIndep b b0 wmemCap workCap rc)
+    (hwp : Qbe3WpSingleton b.unit.mod b.entrySym
+      b0 (zeroByteArray wmemCap) (zeroByteArray workCap)) :
+    evalNativeBinRc b b0 (zeroByteArray wmemCap) workCap hwp = rc :=
+  evalNativeBinRc_eq_of_slabIndep hsi.to_slabIndep hwp
+
+/-- **Arbitrary-Placement Machine-Realization Agreement (`in1Scr2`, `0` ISA / `0` fixed-VA hyps):**
+For ANY `sem : NativeSem` and ANY `R : Realization sem b.unit` exporting `b.entrySym`, whenever
+`NativeBinIn1Scr2SlabIndep b b0 wmemCap workCap rc` holds, EVERY conforming native run
+`R.image.Returns sem b.entrySym (Qbe3Layout.in1Scr2 wmemCap workCap).abi #[b0.data.toList] obs`
+returns `obs.rc = (evalNativeBinRc ...).toBitVec`! -/
+theorem nativeBin_in1Scr2_realization_rc_eq_of_slabIndep {sem : NativeSem} {b : VerifiedNativeBin}
+    (R : Realization sem b.unit) (hfn : b.entrySym ∈ R.exports)
+    {b0 : ByteArray} {wmemCap workCap : Nat} {rc : UInt64}
+    (hsi : NativeBinIn1Scr2SlabIndep b b0 wmemCap workCap rc)
+    (hwp : Qbe3WpSingleton b.unit.mod b.entrySym
+      b0 (zeroByteArray wmemCap) (zeroByteArray workCap))
+    {obs : NativeObs}
+    (hret : R.image.Returns sem b.entrySym (Qbe3Layout.in1Scr2 wmemCap workCap).abi
+      #[b0.data.toList] obs) :
+    obs.rc = (evalNativeBinRc b b0 (zeroByteArray wmemCap) workCap hwp).toBitVec := by
+  have heqRc := evalNativeBinRc_eq_of_in1Scr2_slabIndep hsi hwp
+  rw [heqRc]
+  let ins : NativeInputs := #[b0.data.toList]
+  let abi : NativeAbi := (Qbe3Layout.in1Scr2 wmemCap workCap).abi
+  let dom : NativeDom := fun ins' =>
+    nativeArenaDom abi maxNativeArenaBytes ins' && decide (ins' = ins)
+  have hfit := hsi.1
+  have hdom : dom ins = true := by
+    have hwf : abi.wellFormed ins.size = true := rfl
+    have hsum : (ins.toList.map List.length).sum + abi.scratch.toList.sum ≤
+        maxNativeArenaBytes := by
+      have hl0 : b0.data.toList.length = b0.size := Array.length_toList
+      change b0.data.toList.length + 0 + (wmemCap + (workCap + 0)) ≤ maxNativeArenaBytes
+      dsimp only [maxNativeArenaBytes, qbe3MaxBytes] at hfit ⊢
+      omega
+    dsimp only [dom, nativeArenaDom, NativeAbi.guardDom]
+    rw [hwf, Bool.true_and, decide_eq_true hsum, Bool.true_and, decide_eq_true rfl]
+  have hspec : QbeCallSpec b.unit b.entrySym abi dom (fun _ o => o.rc = rc.toBitVec) := by
+    rcases hsi with ⟨_, body, hmem, hall⟩
+    refine ⟨body, hmem, rfl, fun ins' h => (Bool.and_eq_true_iff.mp h).1, ?_⟩
+    intro ins' hd' inBufs scrBufs hin hscr hnwi hnws m hm
+    have hins_eq : ins' = ins := of_decide_eq_true (Bool.and_eq_true_iff.mp hd').2
+    subst hins_eq
+    rcases hin with ⟨hinLen, hinGet⟩
+    rcases hscr with ⟨hscrLen, hscrGet⟩
+    rcases inBufs with _ | ⟨⟨p0, s0⟩, irest⟩
+    · simp [ins] at hinLen
+    · rcases irest with _ | ⟨_, _⟩
+      · rcases scrBufs with _ | ⟨⟨wp, ws⟩, _ | ⟨⟨sp, ss⟩, srest⟩⟩
+        · simp [abi, Qbe3Layout.abi, NativeAbi.ofArgs] at hscrLen
+        · simp [abi, Qbe3Layout.abi, NativeAbi.ofArgs] at hscrLen
+        · rcases srest with _ | ⟨_, _⟩
+          · have hs0 : s0 = b0.data.toList := hinGet 0 Nat.zero_lt_one
+            have hws : ws = List.replicate wmemCap 0 := hscrGet 0 (by show 0 < 2; decide)
+            have hss : ss = List.replicate workCap 0 := hscrGet 1 (by show 1 < 2; decide)
+            subst hs0; subst hws; subst hss
+            have hargs : nativeArgs [(p0, b0.data.toList)]
+                [(wp, List.replicate wmemCap 0), (sp, List.replicate workCap 0)]
+                abi.args.toList =
+                (p0, BitVec.ofNat 64 b0.size, wp, BitVec.ofNat 64 wmemCap,
+                 sp, BitVec.ofNat 64 workCap, ()) := by
+              have hl0 : b0.data.toList.length = b0.size := Array.length_toList
+              have hlw : (List.replicate wmemCap (0 : UInt8)).length = wmemCap :=
+                List.length_replicate
+              have hls : (List.replicate workCap (0 : UInt8)).length = workCap :=
+                List.length_replicate
+              change (p0, BitVec.ofNat 64 b0.data.toList.length,
+                      wp, BitVec.ofNat 64 (List.replicate wmemCap (0 : UInt8)).length,
+                      sp, BitVec.ofNat 64 (List.replicate workCap (0 : UInt8)).length, ()) = _
+              rw [hl0, hlw, hls]
+            rw [hargs]
+            refine wp_mono (fun rets _ hrcEq => ⟨#[], ArenaReadsOuts.empty, hrcEq⟩)
+              (fun _ _ _ _ hx => hx) _ _ (hall p0 wp sp m hnwi hnws hm)
+          · simp [abi, Qbe3Layout.abi, NativeAbi.ofArgs] at hscrLen
+      · simp [ins] at hinLen
+  exact CodeImage.post_of_returns (R.lift hfn hspec) hdom hret
+
 end
 
 /-! ## 5. `#assert_std3` Axiom Hygiene Guards -/
@@ -478,9 +671,17 @@ end
 #assert_std3 nativeBin_returns_of_evalNativeBinRc
 #assert_std3 nativeBin_post_of_evalNativeBinRc
 #assert_std3 nativeBin_exists_returns_buf2Work
+#assert_std3 qbe3WpSingleton_of_nativeBin_in1Scr2_ba
+#assert_std3 qbe3WpSingleton_of_nativeBin_in1Scr2
 #assert_std3 nativeBin_in1Scr2_returns_of_evalNativeBinRc
+#assert_std3 nativeBin_in1Scr2_post_of_evalNativeBinRc
+#assert_std3 nativeBin_exists_returns_in1Scr2
 #assert_std3 NativeBinSlabIndep
 #assert_std3 evalNativeBinRc_eq_of_slabIndep
 #assert_std3 nativeBin_realization_rc_eq_of_slabIndep
+#assert_std3 NativeBinIn1Scr2SlabIndep
+#assert_std3 NativeBinIn1Scr2SlabIndep.to_slabIndep
+#assert_std3 evalNativeBinRc_eq_of_in1Scr2_slabIndep
+#assert_std3 nativeBin_in1Scr2_realization_rc_eq_of_slabIndep
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinSpec
