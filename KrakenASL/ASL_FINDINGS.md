@@ -1,0 +1,241 @@
+# Findings from Arm's machine-readable A64 specification
+
+What KrakenASL has found while bundling, slicing, type-checking, translating and testing Arm's A-profile
+machine-readable release, so far (phases 0 and 1). Arm's text may not be reproduced, so this file
+names spec functions, types and values and does not quote the ASL.
+
+- Release: `ISA_A64_xml_A_profile-2026-12_na`, `SysReg_xml_A_profile-2026-12_na`,
+  `AARCHMRS_A_profile-2026-12_na` (SHA-256 in `translate/prepare.py`), documented by the Arm ARM
+  DDI 0487 N.a.
+- Tools: herdtools7 at commit `ec1267466` (`aslref` 1.0-EAC3, `bundler.py`).
+- "The slice" is what Kraken's 135 instruction classes reach (`translate/roots.txt`); "outside the
+  slice" findings come from type-checking the whole release and have not been investigated further.
+
+Status key: **spec** = a defect or omission in Arm's release; **tool** = in herdtools7 or GNU
+binutils; **note** = not a defect, but it shapes how KrakenASL models the spec.
+
+## Summary
+
+| # | Finding | Kind | Affects Kraken's instructions? | Our handling |
+|---|---|---|---|---|
+| 1 | The SCA-granule size the spec allows (16 to 4096 bytes) fails its own type conversion above 64 | spec | Yes: every general-purpose load and store on a processor with FEAT_LSE2 | Hypothesis: granule ≤ 64 |
+| 2 | Three functions used but declared nowhere | spec | Yes | `translate/asl/interface.asl` |
+| 3 | Eight register-family types undefined | spec | Yes (`SCTLRType` decides SP alignment checks) | EL1 layout, trusted |
+| 4 | Implementation parameters used but undeclared | spec | Yes (`NUM_PMU_COUNTERS`, `AMCG1IDR_COUNTER_MASK`) | `config` values |
+| 5 | Features tested but missing from `Features.json` | spec | No | Added at bundling |
+| 6 | A register type declared twice | spec | Yes (type only) | One copy dropped |
+| 7 | Register fields the bundled types lack | spec or tool | No | None needed (outside the slice) |
+| 8 | Allowed CONSTRAINED UNPREDICTABLE outcomes are machine-readable only as call-site assertions | note | Yes (46 calls in the slice) | Well-formedness of the implementation choices |
+| 9 | Mutual recursion among eight exception-level functions | note | Yes | Fuel; running out is a model failure |
+| 10 | Decode tables leave some UNDEFINED encodings to the instruction pseudocode | note | Yes | Decode = table, then decode pseudocode |
+| 11 | GNU objdump decodes 4 words the decode table leaves unallocated | tool | No | Recorded |
+| 12 | herdtools7 pipeline out of step with the 2026-12 release | tool | — | Worked around in `prepare.py` |
+| 13 | asllib's printer output does not parse back | tool | — | Slicer copies source text |
+| 14 | `aslref` resolves `ARBITRARY` deterministically | note | — | Limits the differential test, not the theorems |
+
+## 1. SCA-granule size fails a type conversion above 64 bytes (spec)
+
+`AllInSCAGranule` reads the implementation-defined value "Aligned quantity for atomic access" with
+`ImpDefInt` and asserts it lies between 16 and 4096. It then calls `AllInAlignedQuantity` with that
+value as the alignment. `AllInAlignedQuantity` converts its alignment to `AddressSize`, which is
+`integer{3..64}`. Everywhere else in the shared pseudocode `AddressSize` is a size in **bits**:
+input-address sizes, granule bits, table-index bit positions. The SCA-granule size is in **bytes**.
+
+**Consequence.** For any granule of 128 bytes or more, which the spec's own assertion allows, the
+conversion is a dynamic error. That is a failure of the specification, not an architectural outcome.
+
+**Reach.** The generic `Mem` accessor calls `AllInSCAGranule` on every access by a processor with
+FEAT_LSE2. FEAT_LSE2 is mandatory from Armv8.4, so this covers every general-purpose load and store
+on such processors. `AArch64_CheckAlignmentFault` also calls it, for exclusive and atomic accesses.
+
+**Evidence.**
+- `aslref` reports the type-conversion error on `ldr` with the granule at 1024 and FEAT_LSE2 on.
+- The Lean translation fails at the same point.
+- In the differential test, every load and store class failed this way at granules of 128 to 4096,
+  on both sides.
+
+**Likely fix in the spec:** the conversion should be to an integer type for byte sizes (or none),
+not `AddressSize`.
+
+**Our handling.** The theorems will assume a granule of at most 64 bytes, a named hypothesis on
+the implementation choices, until Arm fixes the spec. The differential test picks 16, 32 or 64.
+
+**To do:** confirm against the Arm ARM text for FEAT_LSE2 and report to Arm.
+
+## 2. Functions used but declared nowhere (spec)
+
+- `IsFeatureImplemented`: whether the processor has a feature.
+- `ReservedEncoding`.
+- `See`.
+
+These are not in the shared pseudocode, the instruction files or the register files. The rest of the
+implementation-defined interface is declared by the release itself as `impdef` functions:
+`ImpDefBool`, `ImpDefInt`, `ImpDefBits`, `ImpDefBit`, `ImpDef`, `ImpDefMemoryAttributes` and
+`Unimplemented`.
+
+**Handling.** `translate/asl/interface.asl` declares the three. `IsFeatureImplemented` is `impdef`,
+so it becomes an oracle that the theorems quantify over. The other two are model failures if reached.
+
+## 3. Register-family types undefined (spec)
+
+The shared pseudocode uses eight types for accessors that select a register by exception level, but
+the release defines none of them:
+
+| Type | Used for |
+|---|---|
+| `SCTLRType` | `SCTLR_EL` |
+| `ESRType` | `ESR_EL` |
+| `MAIRType` | memory attributes |
+| `PMBSRType` | `PMBSR_EL` |
+| `TRBSRType` | `TRBSR_EL` |
+| `S1PIRType` | stage 1 permission indirection |
+| `S2PIRType` | stage 2 permission indirection |
+| `S1PORType` | stage 1 permission overlays |
+
+**Handling (trusted).** Each is given the layout of its EL1 register (EL2 for the stage 2 type);
+`MAIRType` is a plain 64-bit value. Where the registers of a family differ in layout, a field read
+through the family type uses the EL1 positions. This matters to Kraken: `CheckSPAlignment` reads
+`SCTLR_ELx().SA0` and `.SA` through `SCTLRType`. The proofs must rely only on fields at the same
+position across the family; checking that is phase 2 work.
+
+## 4. Implementation parameters used but undeclared (spec)
+
+- **In the slice:**
+  - `NUM_PMU_COUNTERS`: number of performance-monitor event counters; we allow 0 to 31.
+  - `AMCG1IDR_COUNTER_MASK`: which group 1 activity-monitor counters exist; a 16-bit mask.
+- **Outside the slice:** `NUM_BREAKPOINTS`, `NUM_WATCHPOINTS`, `NUM_AMU_CG1_MONITORS`,
+  `NUM_TRC_CLAIM_TAGS`, `NUM_ERROR_RECORDS`, `NUM_CTX_CMPs`, `NUM_ABL_CMPs`, `INDEX_MAX_CTX_CMP`,
+  `AMCG1IDR_OFFSET_MASK`.
+- **Also outside the slice:** the register `TRBMPAM_EL1` is used, but herdtools7's bundler cannot
+  represent it and herdtools7 ignores it.
+
+**Handling.** The two in the slice are declared as ASL `config` values in
+`translate/asl/interface.asl`. They become implementation choices, constrained only by the ranges
+written there.
+
+## 5. Features tested but missing from `Features.json` (spec)
+
+The pseudocode tests `FEAT_GCIE`, `FEAT_GCIE_LEGACY` and `FEAT_RASSA_ACR`, but `Features.json`
+does not list them. herdtools7 adds `FEAT_RASSA_ACR` and `FEAT_RASSAv2` by hand; we add the GCIE
+pair (`EXTRA_FEATURES` in `prepare.py`). None is reached by Kraken's instructions.
+
+## 6. A register type declared twice (spec)
+
+`BRBINF_EL1_Type` (branch record buffer) is declared both in the shared pseudocode and in the
+register XML. Their fields agree. We drop the register file's copy.
+
+## 7. Register fields the bundled types lack (spec or tool; outside the slice)
+
+The whole release fails strict type-checking on fields that the bundled register types do not have:
+
+- `MPAMIDR_EL1.MPAMv2` and `.MPAMv0or1px`;
+- `TCR_EL2.E2H0` and `.E2H1`;
+- `EDPCSR.SC2_0` and `.SC2_1`;
+- `AMCNTENSET1_EL0.P`;
+- `RGSR_EL1.RRND0`;
+- `PAR.F0_32` and `.F0_64`.
+
+A handful of undefined locals follow from these. Several of these registers are on herdtools7's lists
+of registers with conditional, moving or included fields, so the cause may be how the bundler
+represents such fields rather than the XML. Not investigated, since none is reached from Kraken's
+instructions.
+
+## 8. Allowed CONSTRAINED UNPREDICTABLE outcomes are only call-site assertions (note)
+
+`ConstrainUnpredictable(which)` is `impdef`: an implementation chooses the constraint for each kind
+of unpredictable case. The set of constraints the architecture allows for a case is not part of its
+declaration. It appears only as an assertion after each call, that the result is in a given set.
+
+The slice has 46 such calls:
+- `Unpredictable_WBOVERLAPLD` (24): load with writeback where the base is also the destination;
+- `Unpredictable_WBOVERLAPST` (12): store with writeback where the base is also the source;
+- `Unpredictable_LDPOVERLAP` (6): load pair with equal destinations;
+- `Unpredictable_DEVPAGE2` (2).
+
+**Consequence.** An implementation choice outside the asserted set makes the spec fail. The
+differential test showed this: answering with the type's base value failed the assertion in the
+load-pair classes.
+
+**Handling.** The theorems' well-formedness hypothesis on the implementation choices will require
+each case's answer to lie in the set its call sites assert. We will collect those sets mechanically
+from the assertions. For Kraken this is also where a sound semantics must allow every listed
+outcome, or keep the shape out of scope (`RATCHET.md`, once written). Kraken's parser rejects the
+writeback-overlap and load-pair-overlap shapes, but its AST expresses them.
+
+## 9. Mutual recursion (note)
+
+Eight functions about exception levels call each other, with different arguments:
+- `EL2Enabled`, `IsSecureEL2Enabled`, `ELIsInHost`;
+- `ELUsingAArch32`, `ELStateUsingAArch32`, `ELStateUsingAArch32K`;
+- `EffectiveSCR_EL3_RW`, `EffectiveSCR_EL3_NS`.
+
+The recursion presumably terminates for every architecturally valid configuration, but nothing in the
+spec says so.
+
+**Handling.** Such a group is translated with fuel (`Asl.recFuel`, 16). Running out is a model
+failure, so the theorems must show the recursion ends.
+
+## 10. Decode tables and UNDEFINED encodings (note)
+
+A prototype decoder over `encodingindex.xml` decoded 20,000 random words. Each word reached exactly
+one leaf of the decode tree, and each allocated word matched exactly one encoding row. So the tables
+are unambiguous on that sample.
+
+GNU objdump rejected 717 words that the table allocates. Example: 32-bit forms of shifted-register
+data processing with a shift amount of 32 or more. The spec makes these UNDEFINED in each
+instruction's decode pseudocode, not in the table. So decoding in KrakenASL is the table followed by
+the class's decode pseudocode, and `decode_unique` must cover both.
+
+## 11. GNU objdump decodes words the table leaves unallocated (tool)
+
+| Word | objdump (binutils as installed) | Decode table |
+|---|---|---|
+| `0xd520bf34` | `mrs x20, s0_0_c11_c15_1` | unallocated (`control`) |
+| `0xd5247285` | `mrs x5, s0_4_c7_c2_4` | unallocated (`control`) |
+| `0x19461961` | `ldiapp w1, w6, [x11]` | unallocated row of `ldiappstilp` |
+| `0x195119b7` | `ldiapp w23, w17, [x13]` | unallocated row of `ldiappstilp` |
+
+The `mrs` words have `op0 = 0`, which the architecture does not allocate to system-register moves.
+None of these instructions is Kraken's. These are candidates for a binutils report, not confirmed.
+
+## 12. herdtools7 pipeline and the 2026-12 release (tool)
+
+- herdtools7's `download.manifest` pins the 2026-06 release.
+- Its Makefile expects `Features.json` in a subdirectory; the 2026-12 tarball has it at the top
+  level.
+- `bundler.py` treats a missing output path as a directory to create, so the output file must
+  exist first.
+- Its `type-checking-implementations.asl` declares `ImpDefMemoryAttributes`, which the 2026-12
+  release now declares itself, so herdtools7's own `make type-check` fails on this release.
+
+All are handled in `translate/prepare.py`. We do not use herdtools7's hand-written files.
+
+## 13. asllib's printer output does not parse back (tool)
+
+`PP.pp_t` prints a bitvector type with fields and a desugared accessor in a form `aslref`'s parser
+rejects. So the slicer copies each kept declaration's source text instead of printing the AST.
+
+## 14. `aslref` behaviour that shapes the tests (note)
+
+- **Fixed `ARBITRARY` choices:** `aslref` picks zero for a bitvector, the lowest value for a
+  constrained integer, the first label for an enumeration and FALSE for a boolean, the same on every
+  run. The differential test makes the Lean side take the same choices, so other values are not
+  exercised by the test. The theorems cover all of them.
+- **Strictness differs by version:** the installed `aslref` 7.58 accepts programs that the pinned
+  1.0-EAC3 rejects (`println` of several values).
+- **Syntax details:** identifiers starting with `__` are reserved; the qualifier order is `readonly
+  implementation func`; `+` and `-` must be parenthesised when mixed.
+
+## Kraken candidates (from reading; to confirm in phase 3)
+
+These are about Kraken's AArch64 semantics, not Arm's spec. None has been tested yet.
+
+| Candidate | Spec | Kraken |
+|---|---|---|
+| Load or store with writeback where base = transfer register | CONSTRAINED UNPREDICTABLE (finding 8) | Parser rejects; AST expresses it with one deterministic meaning |
+| `ldp` with equal destinations | CONSTRAINED UNPREDICTABLE | Same |
+| Branch to a register holding a tagged address | `AArch64_BranchAddr` rewrites the top bits when top-byte-ignore is on | PC := register |
+| Access through SP not 16-byte aligned | Faults only if `SCTLR_ELx.SA0` is set (EL0) | Always faults |
+| Unaligned data access | Faults if alignment is enforced (`SCTLR_ELx.A`) | To check |
+
+Top-byte-ignore is assumed off, untagged addresses being a gap, by decision (plan §11).
