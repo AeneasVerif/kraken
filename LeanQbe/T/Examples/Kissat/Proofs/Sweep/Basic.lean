@@ -10,7 +10,11 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Basic
 import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.Std.Bytes
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Pure Helpers & Invariants for `Proofs.Sweep` (`Proofs.Sweep.Basic`)
@@ -40,6 +44,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Clause
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
 open LeanQbe.T.Examples.Kissat.Spec.Sweep
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Forward
 
@@ -236,51 +241,13 @@ public theorem sweepDenseInvW_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
     arena_nodup := hal ▸ har ▸ hw.arena_nodup
     dense_nz := hdm ▸ hw.dense_nz }
 
-/-- `hft0`-free lift of `Level0WitnessInv` to `CoreWitnessInv` (the `L = 0` frame-trail
-entries are guarded by `if L = 0 then 0`, so no `frame_trail[0]` bound is needed). -/
-theorem level0WitnessInv_toCore {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hw : Level0WitnessInv F0 F_cur h vs) :
-    CoreWitnessInv F0 F_cur h vs := by
-  have hcl0 : h.cur_level.toNat = 0 := by rw [hw.cur_level_zero]; rfl
-  refine
-    { ext_sound := hw.ext_sound
-      inconsistent_sound := hw.inconsistent_sound
-      arena := hw.arena
-      watches := hw.watches
-      cur_level_le := by omega
-      trail_lits_lt := hw.trail_lits_lt
-      trail_vars_nodup := hw.trail_vars_nodup
-      vals_domain := hw.vals_domain
-      vals_neg_iff := hw.vals_neg_iff
-      trail_vals_true := hw.trail_vals_true
-      vals_pos_on_trail := fun l hl h1 hpos => by
-        have := hw.vals_lvl_zero l hl h1; omega
-      vals_lvl_le := fun l hl h1 => by rw [hw.vals_lvl_zero l hl h1]; omega
-      dec_earliest := fun _ j _ hj _ hpos => by
-        have := hw.lvl_zero j hj; omega
-      levels_inhabited := fun L h1 hle => by omega
-      vals_level0_sound := fun l hl h1 _ => hw.vals_level0_sound l hl h1
-      trail_pos_inv := hw.trail_pos_inv
-      vals_level0_rsn_none := fun l hl h1 _ => hw.vals_level0_rsn_none l hl h1
-      frame_trail_lt := fun L hL => by
-        have hLz : L = 0 := by omega
-        subst hLz; simp
-      frame_trail_mono := fun L1 L2 h12 hL2 => by
-        have h1 : L1 = 0 := by omega
-        have h2 : L2 = 0 := by omega
-        subst h1 h2; exact Nat.le_refl _
-      frame_trail_before_lt := fun L h1 hL => by omega
-      reason_inv := fun idx hidx hne => absurd (hw.level0_rsn_none idx hidx) hne
-      reason_lit_mem := fun idx hidx hne => absurd (hw.level0_rsn_none idx hidx) hne
-      srch_ok := hw.srch_ok }
-
 public theorem sweepDenseInvW_of_denseProp {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h' : FullHdr} {vs' : ArrVals}
     (hl0' : Level0WitnessInv F0 F_cur h' vs') (hnd' : ArenaVarsNodup h'.arena_len.toNat vs'.arena)
     (hlm' : ∀ l < 2 * h'.max_vars.toNat, vs'.lit_mark[l]?.getD 0#8 = 0#8)
     (hdm' : h'.dense_mode ≠ 0#64) :
     SweepDenseInvW F0 F_cur h' vs' :=
-  ⟨level0WitnessInv_toCore hl0', hl0'.cur_level_zero, hlm', hnd', hdm'⟩
+  ⟨hl0'.toCore0, hl0'.cur_level_zero, hlm', hnd', hdm'⟩
 
 public theorem sweepDenseInvW_unsat_of_inconsistent {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : SweepDenseInvW F0 F_cur h vs)
@@ -393,7 +360,275 @@ public theorem congReprInv_init_id (F_cur : List (List Nat)) (nlits : Nat)
   · rw [hid l hl, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hl hnl)]
     exact litEquiv_refl _ l
 
-/-! ## 4. `SweepTmkZero` & `SweepHwmOk` Helpers -/
+/-! ## 4. Shared Sweep Micro-Kit & `O(1)` Array/Header `wp` Combinators -/
+
+public theorem sweep_sub_lt_sub {a b c : Nat} (h1 : a < b) (h2 : b ≤ c) : c - b < c - a :=
+  Nat.sub_lt_sub_left (Nat.lt_of_lt_of_le h1 h2) h1
+
+public theorem sweep_lt_of_lt_succ_ne {a b : Nat} (h1 : a < b + 1) (h2 : a ≠ b) : a < b :=
+  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h1) h2
+
+public theorem sweep_div2_lt {l n : Nat} (hl : l < 2 * n) : l / 2 < n :=
+  Nat.div_lt_of_lt_mul (Nat.mul_comm 2 n ▸ hl)
+
+public theorem sweep_lt_2mul {x n : Nat} (hx : x < n) : x < 2 * n :=
+  Nat.lt_of_lt_of_le hx (Nat.le_mul_of_pos_left n Nat.zero_lt_two)
+
+public theorem sweep_add_lt_2mul {a b n : Nat} (ha : a ≤ n) (hb : b < n) : a + b < 2 * n := by
+  rw [Nat.two_mul]; exact Nat.add_lt_add_of_le_of_lt ha hb
+
+public theorem sweep_lt30_of_db {mv : Nat} (hmv : mv < 2 * dimacsBound) : mv < 2 ^ 30 :=
+  Nat.lt_trans hmv (by decide)
+
+public theorem sweep_lt31_of_db {x mv : Nat} (hx : x < mv) (hmv : mv < 2 * dimacsBound) :
+    x < 2 ^ 31 :=
+  Nat.lt_trans hx (Nat.lt_trans hmv (by decide))
+
+public theorem sweep_lt61_of_db {x mv : Nat} (hx : x < mv) (hmv : mv < 2 * dimacsBound) :
+    x < 2 ^ 61 :=
+  Nat.lt_trans hx (Nat.lt_trans hmv (by decide))
+
+public theorem sweep_4mv_lt61 {x mv : Nat} (hx : x < 4 * mv) (hmv : mv < 2 * dimacsBound) :
+    x < 2 ^ 61 :=
+  Nat.lt_trans hx (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hmv (by decide)) (by decide))
+
+public theorem sweep_2l1_lt {l cv mv : Nat} (hl : l < 2 * cv) (hcv : cv ≤ mv) :
+    2 * l + 1 < 4 * mv := by
+  have h1 : 2 * l + 2 = 2 * (l + 1) := (Nat.mul_add 2 l 1).symm
+  exact Nat.lt_of_lt_of_le (h1 ▸ Nat.add_lt_add_left (by decide : 1 < 2) (2 * l))
+    (by rw [show (4 : Nat) = 2 * 2 from rfl, Nat.mul_assoc]
+        exact Nat.mul_le_mul_left 2 (Nat.lt_of_lt_of_le hl (Nat.mul_le_mul_left 2 hcv)))
+
+public theorem sweep_2mul_lt_of_lt {a b : Nat} (h : a < b) (c : Nat) (hc : c < 2) :
+    2 * a + c < 2 * b :=
+  Nat.lt_of_lt_of_le ((Nat.mul_add 2 a 1).symm ▸ Nat.add_lt_add_left hc (2 * a))
+    (Nat.mul_le_mul_left 2 h)
+
+public theorem sweep_k6_sub_add_lt {maxV k len : Nat} (hk : k < maxV)
+    (hle : 1280 + 2 * maxV ≤ len) : 1280 + maxV + k < len :=
+  Nat.lt_of_lt_of_le (by rw [Nat.two_mul, ← Nat.add_assoc]; exact Nat.add_lt_add_left hk _) hle
+
+public theorem sweep_comm_1280 (m k : Nat) : 1280 + m + k = m + k + 1280 := by
+  rw [Nat.add_comm 1280 m, Nat.add_right_comm]
+
+public theorem sweep_bv64_shl1_32 (x : BitVec 32) :
+    (BitVec.setWidth 64 x <<< BitVec.signExtend 64 1#32).toNat = 2 * x.toNat := by
+  rw [show BitVec.setWidth 64 x <<< BitVec.signExtend 64 1#32 = BitVec.setWidth 64 x <<< (1 : Nat)
+      from rfl, BitVec.toNat_shiftLeft, bv32_setWidth64_toNat, Nat.shiftLeft_eq,
+    Nat.mul_comm, Nat.mod_eq_of_lt
+      (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left x.isLt Nat.zero_lt_two) (by decide))]
+
+public theorem sweep_bv64_shl1_32_add1 (x : BitVec 32) :
+    (BitVec.setWidth 64 x <<< BitVec.signExtend 64 1#32 + 1#64).toNat = 2 * x.toNat + 1 := by
+  rw [BitVec.toNat_add, sweep_bv64_shl1_32, show (1#64 : BitVec 64).toNat = 1 from rfl,
+    Nat.mod_eq_of_lt (Nat.lt_trans (Nat.add_lt_add_right
+      (Nat.mul_lt_mul_of_pos_left x.isLt Nat.zero_lt_two) 1) (by decide))]
+
+public theorem sweep_bv32_add1_of_lt {x y : BitVec 32} (h : x.toNat < y.toNat) :
+    (x + 1#32).toNat = x.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt h y.isLt)]
+
+public theorem sweep_bv64_add1_of_lt {x y : BitVec 64} (h : x.toNat < y.toNat) :
+    (x + 1#64).toNat = x.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt h y.isLt)]
+
+public theorem sweep_bv32_add1_db {x : BitVec 32} {n mv : Nat}
+    (hx : x.toNat < n) (hn : n ≤ 2 * mv) (hmv : mv < 2 ^ 30) :
+    (x + 1#32).toNat = x.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
+  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_trans hx hn)
+    (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hmv Nat.zero_lt_two) (by decide)))
+
+public theorem sweep_bv64_addk_cap {x : BitVec 64} {k n cap : Nat}
+    (h1 : x.toNat + k ≤ n) (h2 : n ≤ cap) (hcap : cap < 2 * dimacsBound) :
+    (x + BitVec.ofNat 64 k).toNat = x.toNat + k := by
+  have hlt : x.toNat + k < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.le_trans h1 h2) (Nat.lt_trans hcap (by decide))
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left k x.toNat) hlt), Nat.mod_eq_of_lt hlt]
+
+public theorem sweep_bv32_shl1_props {v : BitVec 32} {cv mv : Nat}
+    (hv : v.toNat < cv) (hcv : cv ≤ mv) (hmv : mv < 2 * dimacsBound) :
+    (BitVec.setWidth 64 (v <<< 1#32)).toNat = 2 * v.toNat ∧
+    (v <<< 1#32).toNat = 2 * v.toNat ∧
+    ((v <<< 1#32) ||| 1#32).toNat = 2 * v.toNat + 1 ∧
+    (BitVec.setWidth 64 v).toNat = v.toNat ∧ 2 * v.toNat + 1 < 2 * mv := by
+  have hv_mv : v.toNat < mv := Nat.lt_of_lt_of_le hv hcv
+  have hv30 : v.toNat < 2 ^ 30 := Nat.lt_trans hv_mv (sweep_lt30_of_db hmv)
+  have h2v32 : 2 * v.toNat < 2 ^ 32 :=
+    Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hv30 Nat.zero_lt_two) (by decide)
+  have hsh := Common.bv32_shl1_toNat h2v32
+  have hsw : v <<< 1#32 = ((v.setWidth 64) <<< 1#64).setWidth 32 := by
+    apply BitVec.eq_of_toNat_eq
+    rw [hsh, Common.bv32_lit_bv_even (by rwa [bv32_setWidth64_toNat]), bv32_setWidth64_toNat]
+  have hor : ((v <<< 1#32) ||| 1#32).toNat = 2 * v.toNat + 1 := by
+    rw [hsw, Common.bv32_lit_bv_odd (by rwa [bv32_setWidth64_toNat]), bv32_setWidth64_toNat]
+  exact ⟨(bv32_setWidth64_toNat _).trans hsh, hsh, hor, bv32_setWidth64_toNat v,
+    sweep_2mul_lt_of_lt hv_mv 1 (by decide)⟩
+
+public theorem sweep_addr_u64 (p i : BitVec 64) {idx : Nat} (hi : i.toNat = idx) :
+    p + i * 4#64 = p + BitVec.ofNat 64 (4 * idx) := by
+  rw [← hi, show (4#64 : BitVec 64) = BitVec.ofNat 64 4 from rfl, c0_mul_ofNat]
+
+public theorem sweep_addr_u32 (p : BitVec 64) (i : BitVec 32) {idx : Nat} (hi : i.toNat = idx) :
+    p + BitVec.setWidth 64 i * 4#64 = p + BitVec.ofNat 64 (4 * idx) := by
+  rw [← hi, show (4#64 : BitVec 64) = BitVec.ofNat 64 4 from rfl, c0_u32_mul_ofNat]
+
+public theorem sweep_arrVals_set_ne_eq {vs : ArrVals} {b : ArrayFieldTag}
+    {xs ys : List (Val b.elemTy)} {a : ArrayFieldTag} (h : a ≠ b) :
+    (vs.set b xs).get a = (vs.set b ys).get a := by
+  rw [ArrVals.get_set_ne vs h, ArrVals.get_set_ne vs h]
+
+public theorem sweep_arrVals_set_self (vs : ArrVals) (a : ArrayFieldTag) :
+    vs.set a (vs a) = vs :=
+  ArrVals.ext fun b => by
+    by_cases h : b = a
+    · subst h; exact @ArrVals.get_set_self vs b (vs b)
+    · exact @ArrVals.get_set_ne vs a b h (vs a)
+
+public theorem sweep_arrVals_set_set (vs : ArrVals) (a : ArrayFieldTag)
+    (x y : List (Val a.elemTy)) : (vs.set a x).set a y = vs.set a y :=
+  ArrVals.ext fun b => by
+    by_cases h : b = a
+    · subst h
+      exact (@ArrVals.get_set_self (vs.set b x) b y).trans (@ArrVals.get_set_self vs b y).symm
+    · exact (@ArrVals.get_set_ne (vs.set a x) a b h y).trans
+        ((@ArrVals.get_set_ne vs a b h x).trans (@ArrVals.get_set_ne vs a b h y).symm)
+
+public theorem sweep_denseWatchSliceOk_cast {F_cur : List (List Nat)} {cv al : Nat}
+    {ar wstk : List (BitVec 32)} {l off1 off2 sz1 sz2 : Nat} (hoff : off1 = off2) (hsz : sz1 = sz2)
+    (h : DenseWatchSliceOk F_cur cv al ar wstk l off1 sz1) :
+    DenseWatchSliceOk F_cur cv al ar wstk l off2 sz2 :=
+  hoff ▸ hsz ▸ h
+
+public theorem sweep_carve1 {arrs : List ArrayFieldTag} (hnd : arrs.Nodup)
+    (tag : ArrayFieldTag) (hmem : tag ∈ arrs) (h : FullHdr) (vs : ArrVals) :
+    ArrSet h arrs vs = (arrAtom h tag vs ⋆ ArrSet h (arrs.filter (· ≠ tag)) vs) := by
+  simpa only [ArrSet.cons, ArrSet.nil, sep_emp, List.mem_singleton] using
+    ArrSet.carve (h := h) (as := arrs) (vs := vs) [tag]
+      (fun _ hx => (List.mem_singleton.mp hx) ▸ hmem) hnd (by simp)
+
+public theorem sweep_wp_ld_hdr64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {arrs : List ArrayFieldTag} {h : FullHdr} {hp : BitVec 64} {vs : ArrVals} {R : Mem 64 → Prop}
+    {off : Nat} {val : BitVec 64} {k : Val i64 → Expr Val Cont rs}
+    (hoff : off + 8 ≤ 1152) (hslice : (h.toBytes.drop off).take 8 = Int.toBytes 8 val.toInt)
+    (hm : (Eq (h.At hp) ⋆ ArrSet h arrs vs ⋆ R) m) (hk : wp Γ Q X (k val) m) :
+    wp Γ Q X (.load i64 (.var (hp + BitVec.ofNat 64 off)) k) m := by
+  have hblen := FullHdr.toBytes_length h
+  have hsp := bytes_slice hp h.toBytes off 8 (hblen.symm ▸ hoff) (hblen.symm ▸ (by decide))
+  rw [hslice] at hsp
+  have hm1 : (bytes hp h.toBytes ⋆ (ArrSet h arrs vs ⋆ R)) m := by
+    fperm [FullHdr.At, bytes] hm
+  rw [hsp, sep_assoc] at hm1; exact wp_load_of (loadVal_cell64 hm1) hk
+
+public theorem sweep_wp_st_hdr64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {arrs : List ArrayFieldTag} {h h' : FullHdr} {hp : BitVec 64} {vs : ArrVals}
+    {R : Mem 64 → Prop} {off : Nat} {v : Arg Val i64} {k : Expr Val Cont rs}
+    (hoff : off + 8 ≤ 1152) (hcfg : h.CfgEq h')
+    (hupd : h.toBytes.take off ++ Int.toBytes 8 v.val.toInt ++ h.toBytes.drop (off + 8) =
+      h'.toBytes) (hm : (Eq (h.At hp) ⋆ ArrSet h arrs vs ⋆ R) m)
+    (hk : ∀ m', (Eq (h'.At hp) ⋆ ArrSet h' arrs vs ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (.store (t := i64) v (.var (hp + BitVec.ofNat 64 off)) k) m := by
+  have hblen := FullHdr.toBytes_length h
+  have hlen : off + 8 ≤ h.toBytes.length := hblen.symm ▸ hoff
+  have hm1 : (bytes hp h.toBytes ⋆ (ArrSet h arrs vs ⋆ R)) m := by
+    fperm [FullHdr.At, bytes] hm
+  rw [bytes_slice hp h.toBytes off 8 hlen (hblen.symm ▸ (by decide)), sep_assoc] at hm1
+  have hsliceLen : ((h.toBytes.drop off).take 8).length = 8 :=
+    List.length_take_of_le (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' hlen)
+  refine FC.C0Stepper.wp_store_bits_of Γ Q X 64 8 v (.var (hp + BitVec.ofNat 64 off)) k m rfl
+    (FC.C0Stepper.storeOk_of_sep hm1 hsliceLen (by decide)) (hk _ ?_)
+  have hpost : (bytes hp h'.toBytes ⋆ (ArrSet h arrs vs ⋆ R))
+      (m.storeInt (hp + BitVec.ofNat 64 off) 8 v.val.toInt) := by
+    rw [← hupd, bytes_slice_replace hp h.toBytes (Int.toBytes 8 v.val.toInt) off 8 hlen
+      (Int.toBytes_length _ _) (hblen.symm ▸ (by decide)), sep_assoc]
+    exact Mem.storeInt_sep (hp + BitVec.ofNat 64 off) 8 ((h.toBytes.drop off).take 8) _ m
+      ⟨hm1, hsliceLen⟩ v.val.toInt
+  rw [ArrSet.congr_hdr hcfg] at hpost
+  change (Eq (h'.At hp) ⋆ ArrSet h' arrs vs ⋆ R)
+    (m.storeInt (hp + BitVec.ofNat 64 off) 8 v.val.toInt)
+  fperm [FullHdr.At, bytes] hpost
+
+public theorem sweep_wp_ld8 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {arrs : List ArrayFieldTag} {h : FullHdr} {hp p i : BitVec 64} {vs : ArrVals}
+    {R : Mem 64 → Prop} {idx : Nat} {k : Val i8 → Expr Val Cont rs}
+    (hnd : arrs.Nodup) (hmem : .values ∈ arrs) (hp_eq : p = h.values)
+    (hm : (Eq (h.At hp) ⋆ ArrSet h arrs vs ⋆ R) m) (hidx : i.toNat = idx)
+    (hi : idx < vs.values.length) (hk : wp Γ Q X (k (vs.values[idx]'hi)) m) :
+    wp Γ Q X (.load i8 (.var (p + i)) k) m := by
+  rw [hp_eq]; rw [sweep_carve1 hnd .values hmem] at hm
+  have hm1 : (array (t := i8) h.values vs.values ⋆
+      (Eq (h.At hp) ⋆ ArrSet h (arrs.filter (· ≠ .values)) vs ⋆ R)) m := by
+    fperm [arrAtom] hm
+  have hi' : i.toNat < vs.values.length := hidx ▸ hi; have hld := c0_load_array8 hm1 hi'
+  have hget : vs.values[i.toNat]'hi' = vs.values[idx]'hi := by congr 1
+  rw [hget] at hld; exact wp_load_of hld hk
+
+public theorem sweep_wp_ld32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {arrs : List ArrayFieldTag} {h : FullHdr} {hp addr p : BitVec 64} {vs : ArrVals}
+    {xs : List (BitVec 32)} {R : Mem 64 → Prop} {idx : Nat} {k : Val i32 → Expr Val Cont rs}
+    (hnd : arrs.Nodup) (tag : ArrayFieldTag) (hmem : tag ∈ arrs)
+    (hatom : arrAtom h tag vs = array (t := i32) p xs)
+    (haddr : addr = p + BitVec.ofNat 64 (4 * idx))
+    (hm : (Eq (h.At hp) ⋆ ArrSet h arrs vs ⋆ R) m) (hi : idx < xs.length)
+    (hidx61 : idx < 2 ^ 61) (hk : wp Γ Q X (k (xs[idx]'hi)) m) :
+    wp Γ Q X (.load i32 (.var addr) k) m := by
+  rw [sweep_carve1 hnd tag hmem, hatom] at hm
+  have hm1 : (array (t := i32) p xs ⋆
+      (Eq (h.At hp) ⋆ ArrSet h (arrs.filter (· ≠ tag)) vs ⋆ R)) m := by fperm hm
+  have hidx_eq : (BitVec.ofNat 64 idx).toNat = idx := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hidx61 (by decide))]
+  have hi' : (BitVec.ofNat 64 idx).toNat < xs.length := by rw [hidx_eq]; exact hi
+  have hld := c0_load_array (t := i32) hm1 hi' rfl (by decide)
+  have hget : xs[(BitVec.ofNat 64 idx).toNat]'hi' = xs[idx]'hi := by congr 1
+  have hmul : BitVec.ofNat 64 idx * BitVec.ofNat 64 i32.bytes = BitVec.ofNat 64 (4 * idx) := by
+    rw [show i32.bytes = 4 from rfl, c0_mul_ofNat, hidx_eq]
+  rw [hget, hmul, ← haddr] at hld; exact wp_load_of hld hk
+
+public theorem sweep_wp_st32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {arrs : List ArrayFieldTag} {h : FullHdr} {hp addr p : BitVec 64} {v : Arg Val i32}
+    {vs vs' : ArrVals} {xs : List (BitVec 32)} {R : Mem 64 → Prop} {idx : Nat}
+    {k : Expr Val Cont rs} (hnd : arrs.Nodup) (tag : ArrayFieldTag) (hmem : tag ∈ arrs)
+    (hatom : arrAtom h tag vs = array (t := i32) p xs)
+    (hatom' : arrAtom h tag vs' = array (t := i32) p (xs.set idx v.val))
+    (hother : ∀ a, a ≠ tag → vs'.get a = vs.get a)
+    (haddr : addr = p + BitVec.ofNat 64 (4 * idx))
+    (hm : (Eq (h.At hp) ⋆ ArrSet h arrs vs ⋆ R) m) (hi : idx < xs.length)
+    (hidx61 : idx < 2 ^ 61)
+    (hk : ∀ m', (Eq (h.At hp) ⋆ ArrSet h arrs vs' ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (.store (t := i32) v (.var addr) k) m := by
+  rw [sweep_carve1 hnd tag hmem, hatom] at hm
+  have hm1 : (array (t := i32) p xs ⋆
+      (Eq (h.At hp) ⋆ ArrSet h (arrs.filter (· ≠ tag)) vs ⋆ R)) m := by fperm hm
+  have hidx_eq : (BitVec.ofNat 64 idx).toNat = idx := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hidx61 (by decide))]
+  have hi' : (BitVec.ofNat 64 idx).toNat < xs.length := by rw [hidx_eq]; exact hi
+  have ⟨hok, hm'⟩ := c0_store_array (t := i32) v.val hm1 hi' rfl (by decide)
+  have hmul : BitVec.ofNat 64 idx * BitVec.ofNat 64 i32.bytes = BitVec.ofNat 64 (4 * idx) := by
+    rw [show i32.bytes = 4 from rfl, c0_mul_ofNat, hidx_eq]
+  rw [hmul, ← haddr] at hok hm'; rw [hidx_eq] at hm'
+  refine ⟨hok, hk _ ?_⟩; rw [sweep_carve1 hnd tag hmem, hatom']
+  have hrest : ArrSet h (arrs.filter (· ≠ tag)) vs' = ArrSet h (arrs.filter (· ≠ tag)) vs :=
+    ArrSet.congr_vals fun a ha => hother a (of_decide_eq_true (List.mem_filter.mp ha).2)
+  rw [hrest]
+  change (Eq (h.At hp) ⋆ (array (t := i32) p (xs.set idx v.val) ⋆
+      ArrSet h (arrs.filter (· ≠ tag)) vs) ⋆ R) (storeMem m i32 addr v.val)
+  fperm hm'
+
+public theorem sweep_wp_st32_scr {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {arrs : List ArrayFieldTag} {h : FullHdr} {hp addr : BitVec 64} {v : Arg Val i32}
+    {vs : ArrVals} {xs : List (BitVec 32)} {R : Mem 64 → Prop} {idx : Nat}
+    {k : Expr Val Cont rs} (hnd : arrs.Nodup) (hmem : .scratch_buf ∈ arrs)
+    (haddr : addr = h.scratch_buf + BitVec.ofNat 64 (4 * idx))
+    (hm : (Eq (h.At hp) ⋆ ArrSet h arrs (vs.set .scratch_buf xs) ⋆ R) m)
+    (hi : idx < xs.length) (hidx61 : idx < 2 ^ 61)
+    (hk : ∀ m', (Eq (h.At hp) ⋆ ArrSet h arrs (vs.set .scratch_buf (xs.set idx v.val)) ⋆ R) m' →
+      wp Γ Q X k m') :
+    wp Γ Q X (.store (t := i32) v (.var addr) k) m :=
+  sweep_wp_st32 (vs' := vs.set .scratch_buf (xs.set idx v.val)) hnd .scratch_buf hmem rfl rfl
+    (fun _ hne => sweep_arrVals_set_ne_eq hne) haddr hm hi hidx61 hk
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep
 
