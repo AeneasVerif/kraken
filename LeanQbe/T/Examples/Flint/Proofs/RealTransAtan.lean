@@ -48,34 +48,6 @@ private local instance : Std.Commutative (α := CReal) (· + ·) := ⟨CReal.add
 private local instance : Std.Associative (α := CReal) (· * ·) := ⟨CReal.mul_assoc⟩
 private local instance : Std.Commutative (α := CReal) (· * ·) := ⟨CReal.mul_comm⟩
 
-private theorem r_nat_pos {n : Nat} (h : Nat.ble 1 n = true) : (0 : Rat) < (n : Rat) :=
-  Rat.natCast_pos.mpr (Nat.le_of_ble_eq_true h)
-private theorem r_nat_ne {n : Nat} (h : Nat.ble 1 n = true) : (n : Rat) ≠ 0 :=
-  Rat.ne_of_gt (r_nat_pos h)
-private theorem r_div_one (a : Rat) : a / 1 = a := by
-  have h1 : (1 : Rat)⁻¹ = 1 := by
-    have h := Rat.mul_inv_cancel (1 : Rat) (r_nat_ne rfl); rwa [Rat.one_mul] at h
-  rw [Rat.div_def, h1, Rat.mul_one]
-private theorem r_nadd (a b c : Nat) (h : (a + b == c) = true) :
-    OfNat.ofNat (α := Rat) a + OfNat.ofNat b = OfNat.ofNat c := by
-  change (a : Rat) + (b : Rat) = (c : Rat); rw [← Rat.natCast_add, beq_iff_eq.mp h]
-private theorem r_nmul (a b c : Nat) (h : (a * b == c) = true) :
-    OfNat.ofNat (α := Rat) a * OfNat.ofNat b = OfNat.ofNat c := by
-  change (a : Rat) * (b : Rat) = (c : Rat); rw [← Rat.natCast_mul, beq_iff_eq.mp h]
-private theorem r_nle (a b : Nat) (h : Nat.ble a b = true) :
-    OfNat.ofNat (α := Rat) a ≤ OfNat.ofNat b :=
-  Rat.natCast_le_natCast.mpr (Nat.le_of_ble_eq_true h)
-private theorem r_nlt (a b : Nat) (h : Nat.ble (a + 1) b = true) :
-    OfNat.ofNat (α := Rat) a < OfNat.ofNat b :=
-  Rat.natCast_lt_natCast.mpr (Nat.le_of_ble_eq_true h)
-private theorem r_qpos (a b : Nat) (ha : Nat.ble 1 a = true) (hb : Nat.ble 1 b = true) :
-    (0 : Rat) < OfNat.ofNat a / OfNat.ofNat b := by
-  change (0 : Rat) < (a : Rat) / (b : Rat); rw [Rat.div_def]
-  exact Rat.mul_pos (r_nat_pos ha) (Rat.inv_pos.mpr (r_nat_pos hb))
-private theorem r_qnn (a b : Nat) (hb : Nat.ble 1 b = true) :
-    (0 : Rat) ≤ OfNat.ofNat a / OfNat.ofNat b := by
-  change (0 : Rat) ≤ (a : Rat) / (b : Rat); rw [Rat.div_def]
-  exact Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt (Rat.inv_pos.mpr (r_nat_pos hb)))
 private theorem r_qcancel {a b c d : Nat} (hb : Nat.ble 1 b = true) (hd : Nat.ble 1 d = true) :
     (a : Rat) * (d : Rat) * ((b : Rat)⁻¹ * (d : Rat)⁻¹) = (a : Rat) / (b : Rat) ∧
     (c : Rat) * (b : Rat) * ((b : Rat)⁻¹ * (d : Rat)⁻¹) = (c : Rat) / (d : Rat) := by
@@ -86,51 +58,6 @@ private theorem r_qcancel {a b c d : Nat} (hb : Nat.ble 1 b = true) (hd : Nat.bl
          by rw [show (c : Rat) * (b : Rat) * ((b : Rat)⁻¹ * (d : Rat)⁻¹) =
                 (c : Rat) * (d : Rat)⁻¹ * ((b : Rat) * (b : Rat)⁻¹) by ac_rfl,
               Rat.mul_inv_cancel _ (r_nat_ne hb), Rat.mul_one]⟩
-private theorem r_qle (a b c d : Nat) (hb : Nat.ble 1 b = true) (hd : Nat.ble 1 d = true)
-    (h : Nat.ble (a * d) (c * b) = true) :
-    OfNat.ofNat (α := Rat) a / OfNat.ofNat b ≤ OfNat.ofNat c / OfNat.ofNat d := by
-  change (a : Rat) / (b : Rat) ≤ (c : Rat) / (d : Rat)
-  have h1 : (a : Rat) * (d : Rat) ≤ (c : Rat) * (b : Rat) := by
-    rw [← Rat.natCast_mul, ← Rat.natCast_mul]
-    exact Rat.natCast_le_natCast.mpr (Nat.le_of_ble_eq_true h)
-  have h2 := Rat.mul_le_mul_of_nonneg_right h1 (Rat.mul_nonneg
-    (Rat.le_of_lt (Rat.inv_pos.mpr (r_nat_pos hb))) (Rat.le_of_lt (Rat.inv_pos.mpr (r_nat_pos hd))))
-  have hc := r_qcancel (a := a) (c := c) hb hd; rwa [hc.1, hc.2] at h2
-private theorem r_qlt (a b c d : Nat) (hb : Nat.ble 1 b = true) (hd : Nat.ble 1 d = true)
-    (h : Nat.ble (a * d + 1) (c * b) = true) :
-    OfNat.ofNat (α := Rat) a / OfNat.ofNat b < OfNat.ofNat c / OfNat.ofNat d := by
-  change (a : Rat) / (b : Rat) < (c : Rat) / (d : Rat)
-  have h1 : (a : Rat) * (d : Rat) < (c : Rat) * (b : Rat) := by
-    rw [← Rat.natCast_mul, ← Rat.natCast_mul]
-    exact Rat.natCast_lt_natCast.mpr (Nat.le_of_ble_eq_true h)
-  have h2 := Rat.mul_lt_mul_of_pos_right h1
-    (Rat.mul_pos (Rat.inv_pos.mpr (r_nat_pos hb)) (Rat.inv_pos.mpr (r_nat_pos hd)))
-  have hc := r_qcancel (a := a) (c := c) hb hd; rwa [hc.1, hc.2] at h2
-private theorem r_qeq (a b c d : Nat) (hb : Nat.ble 1 b = true) (hd : Nat.ble 1 d = true)
-    (h : (a * d == c * b) = true) :
-    OfNat.ofNat (α := Rat) a / OfNat.ofNat b = OfNat.ofNat c / OfNat.ofNat d :=
-  Rat.le_antisymm
-    (r_qle a b c d hb hd (by rw [beq_iff_eq.mp h]; exact Nat.ble_eq.mpr (Nat.le_refl _)))
-    (r_qle c d a b hd hb (by rw [beq_iff_eq.mp h]; exact Nat.ble_eq.mpr (Nat.le_refl _)))
-private theorem r_qmul (a b c d e f : Nat)
-    (hb : Nat.ble 1 b = true) (hd : Nat.ble 1 d = true) (hf : Nat.ble 1 f = true)
-    (h : (a * c * f == e * (b * d)) = true) :
-    (OfNat.ofNat (α := Rat) a / OfNat.ofNat b) * (OfNat.ofNat c / OfNat.ofNat d) =
-      OfNat.ofNat e / OfNat.ofNat f := by
-  change (a : Rat) / (b : Rat) * ((c : Rat) / (d : Rat)) = (e : Rat) / (f : Rat)
-  rw [Rat.div_def, Rat.div_def, show (a : Rat) * (b : Rat)⁻¹ * ((c : Rat) * (d : Rat)⁻¹) =
-      ((a : Rat) * (c : Rat)) * ((d : Rat)⁻¹ * (b : Rat)⁻¹) by ac_rfl,
-    ← Rat.inv_mul_rev, ← Rat.div_def, ← Rat.natCast_mul, ← Rat.natCast_mul]
-  exact r_qeq (a * c) (b * d) e f (Nat.ble_eq.mpr (Nat.mul_pos (Nat.le_of_ble_eq_true hb)
-    (Nat.le_of_ble_eq_true hd))) hf h
-private theorem r_nmul_q (a c d e f : Nat)
-    (hd : Nat.ble 1 d = true) (hf : Nat.ble 1 f = true) (h : (a * c * f == e * d) = true) :
-    OfNat.ofNat (α := Rat) a * (OfNat.ofNat c / OfNat.ofNat d) = OfNat.ofNat e / OfNat.ofNat f := by
-  have h1 := r_qmul a 1 c d e f rfl hd hf (by simpa [Nat.one_mul] using h); rwa [r_div_one] at h1
-private theorem r_qmul_n (a b c d : Nat) (hb : Nat.ble 1 b = true) (h : (a * c == d * b) = true) :
-    (OfNat.ofNat (α := Rat) a / OfNat.ofNat b) * OfNat.ofNat c = OfNat.ofNat d := by
-  have h1 := r_qmul a b c 1 d 1 hb rfl rfl (by simpa [Nat.mul_one] using h)
-  rwa [r_div_one, r_div_one] at h1
 private theorem r_qdiv (a b c d e f : Nat)
     (hb : Nat.ble 1 b = true) (hc : Nat.ble 1 c = true) (hd : Nat.ble 1 d = true)
     (hf : Nat.ble 1 f = true) (h : (a * d * f == e * (b * c)) = true) :
@@ -143,20 +70,6 @@ private theorem r_qdiv (a b c d e f : Nat)
     rw [← Rat.mul_assoc, Rat.inv_mul_cancel _ (Rat.ne_of_gt (r_qpos c d hc hd)),
       Rat.one_mul, Rat.mul_one] at h2; exact h2.symm
   rw [Rat.div_def (OfNat.ofNat a / OfNat.ofNat b), hinv]; exact r_qmul a b d c e f hb hc hf h
-private theorem r_qadd (a b c d e f : Nat)
-    (hb : Nat.ble 1 b = true) (hd : Nat.ble 1 d = true) (hf : Nat.ble 1 f = true)
-    (h : ((a * d + c * b) * f == e * (b * d)) = true) :
-    OfNat.ofNat (α := Rat) a / OfNat.ofNat b + OfNat.ofNat c / OfNat.ofNat d =
-      OfNat.ofNat e / OfNat.ofNat f := by
-  change (a : Rat) / (b : Rat) + (c : Rat) / (d : Rat) = (e : Rat) / (f : Rat)
-  have hbd : Nat.ble 1 (b * d) = true :=
-    Nat.ble_eq.mpr (Nat.mul_pos (Nat.le_of_ble_eq_true hb) (Nat.le_of_ble_eq_true hd))
-  have ha : (a : Rat) / (b : Rat) = ((a * d : Nat) : Rat) / ((b * d : Nat) : Rat) :=
-    r_qeq a b (a * d) (b * d) hb hbd (beq_iff_eq.mpr (by rw [Nat.mul_comm b d, ← Nat.mul_assoc]))
-  have hc : (c : Rat) / (d : Rat) = ((c * b : Nat) : Rat) / ((b * d : Nat) : Rat) :=
-    r_qeq c d (c * b) (b * d) hd hbd (beq_iff_eq.mpr (by rw [← Nat.mul_assoc]))
-  rw [ha, hc, Rat.div_def, Rat.div_def, ← Rat.add_mul, ← Rat.natCast_add, ← Rat.div_def]
-  exact r_qeq (a * d + c * b) (b * d) e f hbd hf h
 private theorem r_qsub (a b c d e f : Nat)
     (hb : Nat.ble 1 b = true) (hd : Nat.ble 1 d = true) (hf : Nat.ble 1 f = true)
     (h : ((e * d + c * f) * b == a * (f * d)) = true) :
@@ -165,106 +78,19 @@ private theorem r_qsub (a b c d e f : Nat)
   rw [← r_qadd e f c d a b hf hd hb h, Rat.sub_eq_add_neg, Rat.add_assoc, Rat.add_neg_cancel,
     Rat.add_zero]
 
-private theorem r_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
-  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
-private theorem r_mul_sub (a b c : Rat) : a * (b - c) = a * b - a * c := by
-  rw [Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_neg, ← Rat.sub_eq_add_neg]
-private theorem r_sub_nn {a b : Rat} (h : a ≤ b) : 0 ≤ b - a := by
-  have h1 := Rat.add_le_add_right (c := -a).mpr h
-  rwa [Rat.add_neg_cancel, ← Rat.sub_eq_add_neg] at h1
-private theorem r_sq_nn (a : Rat) : 0 ≤ a * a := by
-  rcases @Rat.le_total 0 a with h | h
-  · exact Rat.mul_nonneg h h
-  · have h1 : 0 ≤ -a := by have := Rat.neg_le_neg h; rwa [Rat.neg_zero] at this
-    have h2 := Rat.mul_nonneg h1 h1; rwa [Rat.neg_mul, Rat.mul_neg, Rat.neg_neg] at h2
-private theorem r_sq_le_of_abs {a B : Rat} (hB : 0 ≤ B) (h : a.abs ≤ B) : a * a ≤ B * B := by
-  have h1 := Rat.mul_le_mul_of_nonneg_left h (Rat.abs_nonneg (x := a))
-  rw [← rt_rat_abs_mul, Rat.abs_of_nonneg (r_sq_nn a)] at h1
-  exact Rat.le_trans h1 (Rat.mul_le_mul_of_nonneg_right h hB)
-private theorem r_lt_of_lt_of_le {a b c : Rat} (h1 : a < b) (h2 : b ≤ c) : a < c :=
-  Rat.lt_of_le_of_ne (Rat.le_trans (Rat.le_of_lt h1) h2) fun heq => Rat.not_le.mpr h1 (heq ▸ h2)
-private theorem r_add_le {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  Rat.le_trans (Rat.add_le_add_right.mpr h1) (Rat.add_le_add_left.mpr h2)
-private theorem r_sub_le_sub {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a - d ≤ b - c := by
-  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; exact r_add_le h1 (Rat.neg_le_neg h2)
-private theorem r_sub_le_self {a b : Rat} (hb : 0 ≤ b) : a - b ≤ a := by
-  have h := r_sub_le_sub (Rat.le_refl (a := a)) hb
-  rwa [Rat.sub_eq_add_neg a 0, Rat.neg_zero, Rat.add_zero] at h
-private theorem r_self_le_add {a b : Rat} (hb : 0 ≤ b) : a ≤ a + b := by
-  have h := Rat.add_le_add_left (a := 0) (b := b) (c := a) |>.mpr hb; rwa [Rat.add_zero] at h
-private theorem r_mul_le_mul {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) (ha : 0 ≤ a) (hd : 0 ≤ d) :
-    a * c ≤ b * d :=
-  Rat.le_trans (Rat.mul_le_mul_of_nonneg_left h2 ha) (Rat.mul_le_mul_of_nonneg_right h1 hd)
-private theorem r_neg_le_of_nonneg {a b : Rat} (ha : 0 ≤ a) (hb : 0 ≤ b) : -b ≤ a := by
-  have h := Rat.neg_le_neg hb; rw [Rat.neg_zero] at h; exact Rat.le_trans h ha
-private theorem r_two_mul (x : Rat) : 2 * x = x + x := by
-  rw [← r_nadd 1 1 2 rfl, Rat.add_mul, Rat.one_mul]
-private theorem r_half_nn : (0 : Rat) ≤ 1 / 2 := r_qnn 1 2 rfl
-private theorem r_half_sq : (1 / 2 : Rat) * (1 / 2) = 1 / 4 := r_qmul 1 2 1 2 1 4 rfl rfl rfl rfl
 private theorem r_half_le1 : (1 / 2 : Rat) ≤ 1 := by
   have h := r_qle 1 2 1 1 rfl rfl rfl; rwa [r_div_one] at h
-private theorem r_quarter_le_half : (1 / 4 : Rat) ≤ 1 / 2 := r_qle 1 4 1 2 rfl rfl rfl
-private theorem r_half_mul_two : (1 / 2 : Rat) * 2 = 1 := r_qmul_n 1 2 2 1 rfl rfl
-private theorem r_two_mul_half : (2 : Rat) * (1 / 2) = 1 :=
-  Rat.mul_comm 2 (1 / 2) ▸ r_half_mul_two
-private theorem r_one_sub_half : (1 : Rat) - 1 / 2 = 1 / 2 := by
-  have h := r_qsub 1 1 1 2 1 2 rfl rfl rfl rfl; rwa [r_div_one] at h
-private theorem r_neg_half_le_zero : -(1 / 2 : Rat) ≤ 0 := r_neg_le_of_nonneg Rat.le_refl r_half_nn
 private theorem r_neg1_le_neg_half : (-1 : Rat) ≤ -(1 / 2) := Rat.neg_le_neg r_half_le1
 
-private theorem cr_neg_sub (a b : CReal) : -(a - b) = b - a := by
-  rw [CReal.sub_eq_add_neg, CReal.neg_add, CReal.neg_neg, CReal.add_comm, ← CReal.sub_eq_add_neg]
-private theorem cr_neg_nonneg {a : CReal} (h : a ≤ 0) : 0 ≤ -a := by
-  have h1 := CReal.neg_le_neg h; rwa [CReal.neg_zero] at h1
-private theorem cr_add_le {a b c d : CReal} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  CReal.le_trans (CReal.add_le_add_right c h1) (CReal.add_le_add_left b h2)
-private theorem cr_sub_le_sub {a b c d : CReal} (h1 : a ≤ b) (h2 : c ≤ d) : a - d ≤ b - c := by
-  rw [CReal.sub_eq_add_neg, CReal.sub_eq_add_neg]; exact cr_add_le h1 (CReal.neg_le_neg h2)
-private theorem cr_neg_le_of_nonneg {a b : CReal} (ha : 0 ≤ a) (hb : 0 ≤ b) : -b ≤ a := by
-  have h := CReal.neg_le_neg hb; rw [CReal.neg_zero] at h; exact CReal.le_trans h ha
-private theorem cr_le_add_of_sub_le {a b c : CReal} (h : a - b ≤ c) : a ≤ b + c := by
-  have h1 := CReal.add_le_add_left b h
-  rwa [CReal.sub_eq_add_neg, CReal.add_comm a (-b), ← CReal.add_assoc, CReal.add_neg_cancel,
-    CReal.zero_add] at h1
-private theorem cr_lt_of_le_of_lt {a b c : CReal} (h1 : a ≤ b) (h2 : b < c) : a < c :=
-  ⟨CReal.le_trans h1 h2.1, fun heq => h2.2 (CReal.le_antisymm h2.1 (heq ▸ h1))⟩
-private theorem cr_lt_of_lt_of_le {a b c : CReal} (h1 : a < b) (h2 : b ≤ c) : a < c :=
-  ⟨CReal.le_trans h1.1 h2, fun heq => h1.2 (CReal.le_antisymm h1.1 (heq ▸ h2))⟩
-private theorem cr_lt_trans {a b c : CReal} (h1 : a < b) (h2 : b < c) : a < c :=
-  cr_lt_of_lt_of_le h1 h2.1
 private theorem cr_mul_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
     (0 : CReal) < a * b := by
   have h := CReal.mul_lt_mul_of_pos_left hb ha; rwa [CReal.mul_zero] at h
-private theorem cr_sub_pos {a b : CReal} (h : a < b) : (0 : CReal) < b - a :=
-  ⟨CReal.sub_nonneg_iff.mpr h.1, fun h0 => h.2 (CReal.sub_eq_zero_iff.mp h0.symm).symm⟩
-private theorem cr_lt_of_sub_pos {a b : CReal} (h : (0 : CReal) < b - a) : a < b :=
-  ⟨CReal.sub_nonneg_iff.mp h.1, fun heq => h.2 (by rw [heq, CReal.sub_self])⟩
-private theorem cr_neg_lt_neg {a b : CReal} (h : a < b) : -b < -a :=
-  ⟨CReal.neg_le_neg h.1, fun heq => h.2 (Eq.symm (by
-    have h1 := congrArg Neg.neg heq; rwa [CReal.neg_neg, CReal.neg_neg] at h1))⟩
-private theorem cr_add_lt_add_right {a b : CReal} (c : CReal) (h : a < b) : a + c < b + c :=
-  ⟨CReal.add_le_add_right c h.1, fun heq => h.2 (by
-    have h1 := congrArg (· + -c) heq
-    rwa [CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero,
-      CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero] at h1)⟩
-private theorem cr_add_lt_add_left {a b : CReal} (c : CReal) (h : a < b) : c + a < c + b := by
-  rw [CReal.add_comm c a, CReal.add_comm c b]; exact cr_add_lt_add_right c h
 private theorem cr_add_lt_add {a b c d : CReal} (h1 : a < b) (h2 : c ≤ d) : a + c < b + d :=
   cr_lt_of_lt_of_le (cr_add_lt_add_right c h1) (CReal.add_le_add_left b h2)
-private theorem cr_self_le_add {a b : CReal} (hb : 0 ≤ b) : a ≤ a + b := by
-  have h := CReal.add_le_add_left a hb; rwa [CReal.add_zero] at h
 private theorem cr_one_add_sq_ge1 (x : CReal) : (1 : CReal) ≤ 1 + x * x :=
   cr_self_le_add (CReal.sq_nonneg x)
 private theorem cr_one_add_sq_pos (x : CReal) : (0 : CReal) < 1 + x * x :=
   cr_lt_of_lt_of_le CReal.zero_lt_one (cr_one_add_sq_ge1 x)
-private theorem cr_two_mul (x : CReal) : CReal.ofRat 2 * x = x + x := by
-  rw [← r_nadd 1 1 2 rfl, CReal.ofRat_add, CReal.ofRat_one, CReal.add_mul, CReal.one_mul]
-private theorem cr_half_add_half (x : CReal) :
-    CReal.ofRat (1 / 2) * x + CReal.ofRat (1 / 2) * x = x := by
-  rw [← CReal.add_mul, ← CReal.ofRat_add, ← r_two_mul, r_two_mul_half, CReal.ofRat_one,
-    CReal.one_mul]
-private theorem cr_sub_add_cancel (a b : CReal) : a - b + b = a := by
-  rw [CReal.sub_eq_add_neg, CReal.add_assoc, CReal.neg_add_cancel, CReal.add_zero]
 private theorem cr_add_sub_cancel (a b : CReal) : a + b - b = a := by
   rw [CReal.sub_eq_add_neg, CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero]
 private theorem cr_sq_diff (x y : CReal) : (x - y) * (x + y) = x * x - y * y := by
@@ -272,10 +98,6 @@ private theorem cr_sq_diff (x y : CReal) : (x - y) * (x + y) = x * x - y * y := 
     show x * x + x * y + (-(y * x) + -(y * y)) = x * x + -(y * y) + (x * y + -(x * y)) by
       rw [CReal.mul_comm y x]; ac_rfl,
     CReal.add_neg_cancel, CReal.add_zero, ← CReal.sub_eq_add_neg]
-private theorem cr_ofRat_half_pos : (0 : CReal) < CReal.ofRat (1 / 2) :=
-  (CReal.ofRat_lt_iff 0 (1 / 2)).mpr (r_qpos 1 2 rfl rfl)
-private theorem cr_ofRat_two_pos : (0 : CReal) < CReal.ofRat 2 :=
-  (CReal.ofRat_lt_iff 0 2).mpr (r_nlt 0 2 rfl)
 private theorem cr_mul_cancel_right {a b c : CReal} (hc : c ≠ 0) (h : a * c = b * c) : a = b := by
   have h1 := congrArg (· * c⁻¹) h
   rwa [CReal.mul_assoc, CReal.mul_assoc, CReal.mul_inv_cancel hc, CReal.mul_one,
@@ -306,8 +128,6 @@ private theorem cr_inv_le_one {x : CReal} (hx : 1 ≤ x) : (0 : CReal) ≤ x⁻�
   have hi := rt_creal_inv_pos hp
   have h1 := CReal.mul_le_mul_of_nonneg_right hx hi.1
   rw [CReal.one_mul, CReal.mul_inv_cancel hp.2.symm] at h1; exact ⟨hi.1, h1⟩
-private theorem cr_not_lt_of_le {x y : CReal} (h1 : x ≤ y) (h2 : y < x) : False :=
-  h2.2 (CReal.le_antisymm h2.1 h1)
 private theorem nat_two_mul_succ (r : Nat) : 2 * (r + 1) = (2 * r + 1) + 1 := by
   rw [Nat.mul_add, Nat.mul_one, Nat.add_assoc]
 private theorem nat_two_mul_add_one_pos (k : Nat) : 0 < 2 * k + 1 := Nat.succ_pos (2 * k)

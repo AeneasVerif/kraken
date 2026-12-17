@@ -161,34 +161,18 @@ abbrev CompPowHeapP (ctx pool arena paP psP accP pwrP curP : BitVec 64)
   FlintPolyCtxPtrs ctx pool arena st arF ⋆ (array64 paP paWs ⋆ array64 psP psWs ⋆
   array64 accP accWs ⋆ array64 pwrP pwrWs ⋆ array64 curP curWs ⋆ MemDom ar.retired ⋆
   PRzPre ⋆ PM st ⋆ R)
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {va : Arg Val i64} {k : Expr Val Cont rs}
-    (hok : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p va.val)) :
-    wp Γ Q X (.store (t := i64) va (Arg.var p) k) m := ⟨hok, hk⟩
-
 private theorem comp_lt58_of_56 {n : Nat} (h : n < 2 ^ 56) : n + 1 < 2 ^ 58 :=
   Nat.lt_trans (Nat.succ_lt_succ h) (by decide)
-private theorem comp_lt64_of_58 {n : Nat} (h : n < 2 ^ 58) : n < 2 ^ 64 :=
-  Nat.lt_trans h (by decide)
-private theorem comp_ofNat58 {n : Nat} (h : n < 2 ^ 58) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (comp_lt64_of_58 h)]
 private theorem comp_mul2_lt64_of_56 {n : Nat} (h : n < 2 ^ 56) : 2 * n < 2 ^ 64 :=
   Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide)
-private theorem comp_mul8_le64 {n : Nat} (h : n < 2 ^ 58) : 8 * n ≤ 2 ^ 64 :=
-  Nat.le_of_lt (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide))
 private theorem comp_step1 {j : BitVec 64} {n : Nat} (hj : j.toNat < n) (hn : n < 2 ^ 58) :
     (j + 1#64).toNat = j.toNat + 1 ∧ n - (j + 1#64).toNat < n - j.toNat ∧ (j + 1#64).toNat ≤ n := by
-  have h1 := comp_bv64_add1 (x := j) (Nat.lt_of_le_of_lt hj (comp_lt64_of_58 hn))
+  have h1 := comp_bv64_add1 (x := j) (Nat.lt_of_le_of_lt hj (fk_lt64_58 hn))
   exact ⟨h1, h1 ▸ Nat.sub_lt_sub_left hj (Nat.lt_succ_self _), h1 ▸ hj⟩
 private theorem comp_array64_memDom {p : BitVec 64} {xs : List (BitVec 64)} {n : Nat} {m : Mem 64}
     (h : n + 1 < 2 ^ 58) (hl : xs.length = n + 1) (ha : array64 p xs m) :
     MemDom (inRange p (8 * (n + 1))) m := by
-  have h8 : 8 * xs.length ≤ 2 ^ 64 := comp_mul8_le64 (hl.symm ▸ h)
+  have h8 : 8 * xs.length ≤ 2 ^ 64 := fk_mul8_le64 (hl.symm ▸ h)
   rw [← hl]; exact region_to_memDom h8 (array64_to_region h8 ha)
 
 private theorem comp_pow_release_ptrs {ctx pool arena paP psP accP pwrP curP : BitVec 64}
@@ -460,7 +444,7 @@ private theorem comp_pow_traces_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
   obtain ⟨hsPs0, hmPs0⟩ := array64_store_idx (i := 0#64) (v := paWs1[0]'hpa0)
     (hpsLen0.symm ▸ Nat.succ_pos d)
     (by unfold CompPowHeapP at hmL; fperm hmL : (array64 psP psWs0 ⋆ _) mL)
-  fsteps_straight; refine wp_ld hldPa0 ?_; fsteps_straight; refine wp_st hsPs0 ?_
+  fsteps_straight; refine wp_ld hldPa0 ?_; fsteps_straight; refine wp_st_arg hsPs0 ?_
   dsimp only [Arg.val]; fsteps_straight
   fwhile_vars (μ := fun i => d - i.toNat) (inv := fun i mC => ∃ curC : List (BitVec 64),
         i.toNat ≤ d ∧ curC.length = d ∧ curC.take i.toNat = accL.take i.toNat ∧
@@ -476,7 +460,7 @@ private theorem comp_pow_traces_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
       obtain ⟨hstOk, hmC1⟩ := array64_store_idx (i := i) (v := accL[i.toNat]'hiAcc)
         hiCur (by unfold CompPowHeapP at hmC; fperm hmC : (array64 curP curC ⋆ _) mC)
       obtain ⟨hi1, hiDec, hiLe1⟩ := comp_step1 hiltC (Nat.lt_of_succ_lt hd1_58)
-      fsteps_straight; refine wp_ld hldAc ?_; fsteps_straight; refine wp_st hstOk ?_
+      fsteps_straight; refine wp_ld hldAc ?_; fsteps_straight; refine wp_st_arg hstOk ?_
       dsimp only [Arg.val]; fsteps_straight
       refine hBack (i + 1#64) _ hiDec
         ⟨curC.set i.toNat (accL[i.toNat]'hiAcc), hiLe1, by simp [hcurCL], ?_,
@@ -568,7 +552,7 @@ private theorem comp_pow_traces_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
                 have hk1Nat := comp_bv64_add1 (x := k)
                   (Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.add_le_add_right hkLeD 1) hd1_58)
                     (by decide))
-                fsteps_straight; refine wp_st hsPsK ?_; dsimp only [Arg.val]; fsteps_straight
+                fsteps_straight; refine wp_st_arg hsPsK ?_; dsimp only [Arg.val]; fsteps_straight
                 fjoin_vars (inv := fun okN mN =>
                   ∃ (stN : PoolState) (curN : List (BitVec 64)) (psZN curZN : FmpzPoly),
                     stN.Wf ∧ st.Extends stN ∧ st1.Extends stN ∧ stL.Extends stN ∧
@@ -797,19 +781,19 @@ theorem fmpz_poly_composed_pow_monic_core_wp (Γ : Env)
   obtain ⟨cM0, hsM0, _, hnormM, hlenM0, hMle0, hltM0, hdenM0, hldCM0, hldLM0, _, hallM0⟩ :=
     hPMr (by fperm hctx : (PM st ⋆ _) m)
   have hMlt58 : M.length < 2 ^ 58 := Nat.lt_of_le_of_lt hMle0 hltM0
-  have hMNat := comp_ofNat58 hMlt58
+  have hMNat := fk_ofNat58 hMlt58
   have hMne : M ≠ [] := by cases M with | nil => simp at hM2 | cons _ _ => simp
   have hmonM : zPolyIsMonic M := ⟨hnormM, hMne, hMlead⟩; let d := M.length - 1
   have hd1Eq : d + 1 = M.length := Nat.sub_add_cancel (Nat.le_of_succ_le hM2)
   have hd1Lt58 : d + 1 < 2 ^ 58 := hd1Eq ▸ hMlt58
-  have hdLt58 : d < 2 ^ 58 := Nat.lt_of_succ_lt hd1Lt58; have hdNat := comp_ofNat58 hdLt58
+  have hdLt58 : d < 2 ^ 58 := Nat.lt_of_succ_lt hd1Lt58; have hdNat := fk_ofNat58 hdLt58
   have hdBv : BitVec.ofNat 64 M.length - 1 = BitVec.ofNat 64 d := by
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hMNat]; exact Nat.le_of_succ_le hM2),
       hMNat, show (1 : BitVec 64).toNat = 1 from rfl, hdNat]
   obtain ⟨cRz, nRz, wsRz, hnRzLe, hwsRzLen, hltRz, hflatRz⟩ :=
     fmpzPolySlotCap_unpack (hRzS (by fperm hctx : (PRzPre ⋆ _) m))
-  have hcapNat := comp_ofNat58 hltRz
+  have hcapNat := fk_ofNat58 hltRz
   have hldPool : loadVal m i64 ctx = some pool := loadVal_cell64 (by fperm hflatRz)
   have hldAr : loadVal m i64 (ctx + 8#64) = some arena := loadVal_cell64 (by fperm hflatRz)
   have hldCap : loadVal m i64 (rz + 16#64) = some (BitVec.ofNat 64 cap) :=
@@ -880,7 +864,8 @@ theorem fmpz_poly_composed_pow_monic_core_wp (Γ : Env)
         storeOk mE i64 (arena + 8#64) ∧
         Q (ok, ()) (storeMem mE i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)))
       · rintro ⟨hstTop, hQEnd⟩
-        fsteps_straight; refine wp_st hstTop ?_; dsimp only [Arg.val]; fsteps_straight; exact hQEnd
+        fsteps_straight; refine wp_st_arg hstTop ?_
+        dsimp only [Arg.val]; fsteps_straight; exact hQEnd
       · have hJExit := hJ
         fbranch hpaNe hpa0; rotate_left; · fsteps_straight; exact hJExit 0#64 ma5 hRelNull
         fbranch hpsNe hps0; rotate_left; · fsteps_straight; exact hJExit 0#64 ma5 hRelNull
@@ -909,7 +894,7 @@ theorem fmpz_poly_composed_pow_monic_core_wp (Γ : Env)
         have hm5Raw : (FlintArenaAt arena arF ⋆ region paP (8 * d) ⋆ region psP (8 * (d + 1)) ⋆
             region accP (8 * d) ⋆ region pwrP (8 * d) ⋆ region curP (8 * d) ⋆ BaseR) ma5 := by
           have hfit : arF.top - ar.top ≤ 2 ^ 64 := Nat.le_trans (Nat.sub_le _ _)
-            (Nat.le_of_lt (comp_lt64_of_58 (Nat.lt_of_le_of_lt hInvF.1.1 hInvF.1.2.1)))
+            (Nat.le_of_lt (fk_lt64_58 (Nat.lt_of_le_of_lt hInvF.1.1 hInvF.1.2.1)))
           rw [memDom_congr hI5.2.2.2.2.2, ← region_eq_memDom hfit] at hmA5
           have hsum : arF.top - ar.top = 8 * d + (8 * (d + 1) + (8 * d + (8 * d + 8 * d))) := by
             dsimp only [arF, ArenaState.bump, ArenaState.clearRetired]
@@ -934,7 +919,7 @@ theorem fmpz_poly_composed_pow_monic_core_wp (Γ : Env)
                   BitVec.add_assoc, BitVec.ofNat_add]⟩
           rw [← hptrs.1, ← hptrs.2.1, ← hptrs.2.2.1, ← hptrs.2.2.2.1, ← hptrs.2.2.2.2] at hmA5
           fperm hmA5
-        have h8dLe := comp_mul8_le64 hdLt58; have h8d1Le := comp_mul8_le64 hd1Lt58
+        have h8dLe := fk_mul8_le64 hdLt58; have h8d1Le := fk_mul8_le64 hd1Lt58
         obtain ⟨paWs0, hpaLen0, hm5a⟩ :=
           region_to_array64_sep (a := paP) (n := d) h8dLe (fperm% hm5Raw)
         obtain ⟨psWs0, hpsLen0, hm5b⟩ :=
@@ -999,8 +984,8 @@ theorem fmpz_poly_composed_pow_monic_core_wp (Γ : Env)
                 (i := i) (v := 1#64) (hpwrL.symm ▸ hilt)
                 (by fperm hm2 : (array64 pwrP pwrWs ⋆ _) _)
               obtain ⟨hi1, hiDec, hiLe1⟩ := comp_step1 hilt hdLt58
-              fsteps_straight; refine wp_st hs1 ?_; dsimp only [Arg.val]
-              fsteps_straight; refine wp_st hs2 ?_; dsimp only [Arg.val]; fsteps_straight
+              fsteps_straight; refine wp_st_arg hs1 ?_; dsimp only [Arg.val]
+              fsteps_straight; refine wp_st_arg hs2 ?_; dsimp only [Arg.val]; fsteps_straight
               refine hBack (i + 1#64) _ hiDec
                 ⟨accWs.set i.toNat 1#64, pwrWs.set i.toNat 1#64,
                  hiLe1, by simp [haccL], by simp [hpwrL], ?_, by unfold CompPowHeapP; fperm hm3⟩
@@ -1023,8 +1008,8 @@ theorem fmpz_poly_composed_pow_monic_core_wp (Γ : Env)
                 (by fperm hm2 : (array64 pwrP pwrWs ⋆ _) _)
               obtain ⟨haccDen0, hpwrDen0⟩ := comp_pow_init_denotes hdGe2N haccL hpwrL
                 (fun k hk => hallZ k (hiEq ▸ hk))
-              fsteps_straight; refine wp_st hsA ?_; dsimp only [Arg.val]
-              fsteps_straight; refine wp_st hsP ?_; dsimp only [Arg.val]; fsteps_straight
+              fsteps_straight; refine wp_st_arg hsA ?_; dsimp only [Arg.val]
+              fsteps_straight; refine wp_st_arg hsP ?_; dsimp only [Arg.val]; fsteps_straight
               refine hBinpow (paP := paP) (psP := psP) (curP := curP) (paWs1 := paWs1)
                 (psWs0 := psWs0) (curWs0 := curWs0) (accWs0 := accWs.set 0 3#64)
                 (pwrWs0 := pwrWs.set 1 3#64) (accZ0 := 1 :: List.replicate (d - 1) 0)
@@ -1176,7 +1161,7 @@ private theorem comp_op_unpack_4allocs {ctx pool arena psaP psbP pscP binP : Bit
       Extra st) m4 := by
     have hcov4 := hInv4.2.2.2.2.2
     have hfit : arF.top - ar.top ≤ 2 ^ 64 := Nat.le_trans (Nat.sub_le _ _)
-      (Nat.le_of_lt (comp_lt64_of_58 (Nat.lt_of_le_of_lt hInvF.1.1 hInvF.1.2.1)))
+      (Nat.le_of_lt (fk_lt64_58 (Nat.lt_of_le_of_lt hInvF.1.1 hInvF.1.2.1)))
     rw [memDom_congr hcov4, ← region_eq_memDom hfit] at hmA4
     have hsum : arF.top - ar.top =
         8 * (mnN + 1) + (8 * (mnN + 1) + (8 * (mnN + 1) + 8 * (mnN + 1))) := by
@@ -1200,7 +1185,7 @@ private theorem comp_op_unpack_4allocs {ctx pool arena psaP psbP pscP binP : Bit
        by rw [hbnEq, hpcEq]; simp [ArenaState.bump, ArenaState.clearRetired,
             BitVec.add_assoc, BitVec.ofNat_add]⟩
     rw [← hptrs.1, ← hptrs.2.1, ← hptrs.2.2.1, ← hptrs.2.2.2] at hmA4; fperm hmA4
-  have h8Le := comp_mul8_le64 hmn1_58
+  have h8Le := fk_mul8_le64 hmn1_58
   obtain ⟨psa0, hpsaL, hm4a⟩ := region_to_array64_sep (n := mnN + 1) h8Le
     (by fperm hm4Raw : (region psaP (8 * (mnN + 1)) ⋆ _) m4)
   obtain ⟨psb0, hpsbL, hm4b⟩ := region_to_array64_sep (n := mnN + 1) h8Le
@@ -1251,7 +1236,7 @@ private theorem comp_op_unpack_3allocs {ctx pool arena psaP psbP pscP : BitVec 6
       Extra st) m3 := by
     have hcov3 := hInv3.2.2.2.2.2
     have hfit : arF.top - ar.top ≤ 2 ^ 64 := Nat.le_trans (Nat.sub_le _ _)
-      (Nat.le_of_lt (comp_lt64_of_58 (Nat.lt_of_le_of_lt hInvF.1.1 hInvF.1.2.1)))
+      (Nat.le_of_lt (fk_lt64_58 (Nat.lt_of_le_of_lt hInvF.1.1 hInvF.1.2.1)))
     rw [memDom_congr hcov3, ← region_eq_memDom hfit] at hmA3
     have hsum : arF.top - ar.top = 8 * (mnN + 1) + (8 * (mnN + 1) + 8 * (mnN + 1)) := by
       dsimp only [arF, ArenaState.bump, ArenaState.clearRetired]
@@ -1269,7 +1254,7 @@ private theorem comp_op_unpack_3allocs {ctx pool arena psaP psbP pscP : BitVec 6
        by rw [hpcEq, hpbEq]; simp [ArenaState.bump, ArenaState.clearRetired,
             BitVec.add_assoc, BitVec.ofNat_add]⟩
     rw [← hptrs.1, ← hptrs.2.1, ← hptrs.2.2] at hmA3; fperm hmA3
-  have h8Le := comp_mul8_le64 hmn1_58
+  have h8Le := fk_mul8_le64 hmn1_58
   obtain ⟨psa0, hpsaL, hm3a⟩ := region_to_array64_sep (n := mnN + 1) h8Le
     (by fperm hm3Raw : (region psaP (8 * (mnN + 1)) ⋆ _) m3)
   obtain ⟨psb0, hpsbL, hm3b⟩ := region_to_array64_sep (n := mnN + 1) h8Le
@@ -1429,7 +1414,7 @@ private theorem comp_op_prod_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
               (by unfold CompOpHeap at hmP; fperm hmP : (array64 pscP pscK ⋆ _) mP)
             obtain ⟨hL', hD', hT'⟩ := comp_ps_append hkPsc hpscZKL
               (BigIntListDenotes.mono hExtKP hdPscK) (hpRes.resolve_left hpNz) hpscTr hprodTr
-            fsteps_straight; refine wp_st hsPsc ?_; dsimp only [Arg.val]; fsteps_straight
+            fsteps_straight; refine wp_st_arg hsPsc ?_; dsimp only [Arg.val]; fsteps_straight
             exact hBack (k + 1#64) _ hkDec
               ⟨stP, pscK.set k.toNat pH, pscZK ++ [psaZ.getD k.toNat 0 * psbZ.getD k.toNat 0],
                hwfP, hExt0P, hExt2P, hkLe1, by simp [hpscKL], by rw [hk1Nat]; exact hL',
@@ -1563,7 +1548,7 @@ private theorem comp_op_sum_pascal_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
           have h1 := hbnRes.resolve_left hbnNz; rwa [comp_choose_pascal hk1 hrPos] at h1
         obtain ⟨hsBr, hmR2⟩ := array64_store_idx (i := r) (v := bnH) hrLtB
           (by fperm hmR1B : (array64 binP binR ⋆ _) mR1)
-        fsteps_straight; refine wp_st hsBr ?_; dsimp only [Arg.val]; fsteps_straight
+        fsteps_straight; refine wp_st_arg hsBr ?_; dsimp only [Arg.val]; fsteps_straight
         refine hBack (r - 1#64) _ (hrm1 ▸ Nat.sub_lt hrPos Nat.one_pos)
           ⟨stR1, binR.set r.toNat bnH, hwfR1, hExt0R1, hExt2R1, hExtKR1,
            hrm1 ▸ Nat.le_trans (Nat.sub_le _ 1) hrLe, by simp [hbinRL],
@@ -1941,8 +1926,8 @@ private theorem comp_op_sum_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
       obtain ⟨hsB0, hm3b⟩ := array64_store_idx
         (m := storeMem m3 i64 (pscP + 0#64 * 8#64) p0H) (i := 0#64) (v := 3#64)
         (hbin0L.symm ▸ Nat.succ_pos mnN) (by fperm hm3p : (array64 binP bin0 ⋆ _) _)
-      fsteps_straight; refine wp_st hsP0 ?_; dsimp only [Arg.val]
-      fsteps_straight; refine wp_st hsB0 ?_; dsimp only [Arg.val]; fsteps_straight
+      fsteps_straight; refine wp_st_arg hsP0 ?_; dsimp only [Arg.val]
+      fsteps_straight; refine wp_st_arg hsB0 ?_; dsimp only [Arg.val]; fsteps_straight
       fwhile_vars (μ := fun _ k => mnN + 1 - k.toNat)
         (inv := fun okK k mK =>
           ∃ (stK : PoolState) (pscK binK : List (BitVec 64)) (pscZK : List Int),
@@ -1965,7 +1950,7 @@ private theorem comp_op_sum_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
             have hkLtMN1 : k.toNat < mnN + 1 := Nat.lt_succ_of_le hkLeMN
             obtain ⟨hsBk, hmBk⟩ := array64_store_idx (i := k) (v := 3#64) (hbinKL.symm ▸ hkLtMN1)
               (by unfold CompOpHeap at hmK; fperm hmK : (array64 binP binK ⋆ _) mK)
-            fsteps_straight; refine wp_st hsBk ?_; dsimp only [Arg.val]; fsteps_straight
+            fsteps_straight; refine wp_st_arg hsBk ?_; dsimp only [Arg.val]; fsteps_straight
             fjoin_vars (inv := fun okR rDummy mR =>
               ∃ (stR : PoolState) (binR : List (BitVec 64)),
                 stR.Wf ∧ st.Extends stR ∧ st2.Extends stR ∧ stK.Extends stR ∧
@@ -1991,7 +1976,7 @@ private theorem comp_op_sum_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
                   (hpscKL.symm ▸ hkLtMN1)
                   (by unfold CompOpHeap at hmC; fperm hmC : (array64 pscP pscK ⋆ _) mC)
                 obtain ⟨hk1Nat, hkDec, hkLe1⟩ := comp_step1 hkLtMN1 (comp_lt58_of_56 hmn56)
-                fsteps_straight; refine wp_st hsPsc ?_; dsimp only [Arg.val]; fsteps_straight
+                fsteps_straight; refine wp_st_arg hsPsc ?_; dsimp only [Arg.val]; fsteps_straight
                 refine hBackK okC (k + 1#64) _ hkDec
                   ⟨stC, pscK.set k.toNat accC, binR, pscZK ++ [skZ], hwfC, hExt0C,
                    hExt2C, by rw [hk1Nat]; exact Nat.le_add_left 1 _,
@@ -2105,7 +2090,7 @@ theorem fmpz_poly_composed_op_monic_core_wp (Γ : Env)
   obtain ⟨_, _, _, hnormB, _, hBle, hltB, _, _, hldLB, _, _⟩ := hPBr (by fperm hctx)
   have hALt58 : PA.length < 2 ^ 58 := Nat.lt_of_le_of_lt hAle hltA
   have hBLt58 : PB.length < 2 ^ 58 := Nat.lt_of_le_of_lt hBle hltB
-  have hANat := comp_ofNat58 hALt58; have hBNat := comp_ofNat58 hBLt58
+  have hANat := fk_ofNat58 hALt58; have hBNat := fk_ofNat58 hBLt58
   have hPAne : PA ≠ [] := by cases PA with | nil => simp at hPA2 | cons _ _ => simp
   have hPBne : PB ≠ [] := by cases PB with | nil => simp at hPB2 | cons _ _ => simp
   have hmonA : zPolyIsMonic PA := ⟨hnormA, hPAne, hPAlead⟩
@@ -2116,22 +2101,22 @@ theorem fmpz_poly_composed_op_monic_core_wp (Γ : Env)
   have hmBv : BitVec.ofNat 64 PA.length - 1 = BitVec.ofNat 64 mN := by
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hANat]; exact Nat.le_of_succ_le hPA2),
-      hANat, show (1 : BitVec 64).toNat = 1 from rfl, comp_ofNat58 hmLt58]
+      hANat, show (1 : BitVec 64).toNat = 1 from rfl, fk_ofNat58 hmLt58]
   have hnBv : BitVec.ofNat 64 PB.length - 1 = BitVec.ofNat 64 nN := by
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hBNat]; exact Nat.le_of_succ_le hPB2),
-      hBNat, show (1 : BitVec 64).toNat = 1 from rfl, comp_ofNat58 hnLt58]
+      hBNat, show (1 : BitVec 64).toNat = 1 from rfl, fk_ofNat58 hnLt58]
   have hmnLt58 : mnN < 2 ^ 58 := Nat.lt_trans hmnN56 (by decide)
-  have hmnNat := comp_ofNat58 hmnLt58
+  have hmnNat := fk_ofNat58 hmnLt58
   have hmnBv : BitVec.ofNat 64 mN * BitVec.ofNat 64 nN = BitVec.ofNat 64 mnN := by
     apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_mul, comp_ofNat58 hmLt58, comp_ofNat58 hnLt58, hmnNat,
-      Nat.mod_eq_of_lt (comp_lt64_of_58 hmnLt58)]
+    rw [BitVec.toNat_mul, fk_ofNat58 hmLt58, fk_ofNat58 hnLt58, hmnNat,
+      Nat.mod_eq_of_lt (fk_lt64_58 hmnLt58)]
   have hmnPos : 1 ≤ mnN := Nat.mul_pos (Nat.sub_pos_of_lt (Nat.lt_of_lt_of_le (by decide) hPA2))
     (Nat.sub_pos_of_lt (Nat.lt_of_lt_of_le (by decide) hPB2))
   obtain ⟨cRz, nRz, wsRz, hnRzLe, hwsRzLen, hltRz, hflatRz⟩ :=
     fmpzPolySlotCap_unpack (hRzS (by fperm hctx))
-  have hcapNat := comp_ofNat58 hltRz
+  have hcapNat := fk_ofNat58 hltRz
   have hldCap : loadVal m i64 (rz + 16#64) = some (BitVec.ofNat 64 cap) :=
     loadVal_cell64 (by fperm hflatRz)
   have hldAr : loadVal m i64 (ctx + 8#64) = some arena := loadVal_cell64 (by fperm hflatRz)
@@ -2208,7 +2193,8 @@ theorem fmpz_poly_composed_op_monic_core_wp (Γ : Env)
         storeOk mE i64 (arena + 8#64) ∧
         Q (ok, ()) (storeMem mE i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)))
       · rintro ⟨hstTop, hQEnd⟩
-        fsteps_straight; refine wp_st hstTop ?_; dsimp only [Arg.val]; fsteps_straight; exact hQEnd
+        fsteps_straight; refine wp_st_arg hstTop ?_
+        dsimp only [Arg.val]; fsteps_straight; exact hQEnd
       · have hJExit := hJ
         fbranch hpaNe hpa0; rotate_left; · fsteps_straight; exact hJExit 0#64 mB hRelNull
         fbranch hpbNe hpb0; rotate_left; · fsteps_straight; exact hJExit 0#64 mB hRelNull

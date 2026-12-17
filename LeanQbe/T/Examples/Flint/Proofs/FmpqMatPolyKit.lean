@@ -470,18 +470,6 @@ private theorem fm_fmpq_canonicalise_div {cs : FmpzPoly} {den : Nat}
 
 /-! ## 3. `fmpq_mat_arena_alloc_wp` & `fmpq_mat_poly_fit_length_wp` -/
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs} (h : loadVal m i64 p = some v)
-    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-private theorem wp_st {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs} (h : storeOk m t p)
-    (hk : wp Γ Q X k (storeMem m t p v)) :
-    wp Γ Q X (.store (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs} (h : storeOk m t p)
-    (hk : wp Γ Q X k (storeMem m t p v)) :
-    wp Γ Q X (.store (t := t) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
 theorem fmpq_mat_arena_alloc_wp (Γ : Env) :
     ∀ xs m Q X, fmpqMatArenaAllocSpec xs m Q X →
       Func.wp Γ fmpq_mat_arena_alloc.body xs m Q X := by

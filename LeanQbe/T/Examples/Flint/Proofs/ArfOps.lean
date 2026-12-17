@@ -35,7 +35,7 @@ open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.Std.BigNum
 open LeanQbe.T.Std.BigNum.Src.BigRat LeanQbe.T.Std.BigNum.Proofs LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Src.Mag LeanQbe.T.Examples.Flint.Src.Arf LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext
-open ArfOpsBase
+open ArfOpsBase hiding wp_ld
 public section
 private c0_subexpr_slice! divMidSlice from arf_div_err_body at [] cut [kDiv at [to_group, entry,
   to_jnz, jnzF, to_jnz, jnzF, after_call "arf_is_zero", to_jnz, jnzF, to_group, body 0, to_jnz,

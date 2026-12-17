@@ -60,46 +60,6 @@ private local instance : Std.Commutative (α := CComplex) (· + ·) := ⟨CCompl
 private local instance : Std.Associative (α := CComplex) (· * ·) := ⟨CComplex.cMul_assoc⟩
 private local instance : Std.Commutative (α := CComplex) (· * ·) := ⟨CComplex.cMul_comm⟩
 
-private theorem r_nadd (a b c : Nat) (h : (a + b == c) = true) :
-    OfNat.ofNat (α := Rat) a + OfNat.ofNat b = OfNat.ofNat c := by
-  change (a : Rat) + (b : Rat) = (c : Rat); rw [← Rat.natCast_add, beq_iff_eq.mp h]
-private theorem r_two_ne : (2 : Rat) ≠ 0 := by decide
-private theorem r_two_mul (x : Rat) : 2 * x = x + x := by
-  rw [← r_nadd 1 1 2 rfl, Rat.add_mul, Rat.one_mul]
-private theorem r_half_mul_two : (1 / 2 : Rat) * 2 = 1 := by
-  rw [Rat.div_def, Rat.one_mul, Rat.inv_mul_cancel 2 r_two_ne]
-private theorem r_two_mul_half : (2 : Rat) * (1 / 2) = 1 := Rat.mul_comm 2 (1 / 2) ▸ r_half_mul_two
-private theorem r_half_nn : (0 : Rat) ≤ 1 / 2 := by
-  rw [Rat.div_def, Rat.one_mul]; exact Rat.le_of_lt (Rat.inv_pos.mpr (by decide))
-private theorem r_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
-  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
-private theorem r_sub_zero (a : Rat) : a - 0 = a := by
-  rw [Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
-private theorem r_zero_sub (a : Rat) : 0 - a = -a := by rw [Rat.sub_eq_add_neg, Rat.zero_add]
-private theorem r_sub_pos {a b : Rat} (h : a < b) : 0 < b - a := by
-  have h1 := Rat.add_lt_add_right (c := -a).mpr h
-  rwa [Rat.add_neg_cancel, ← Rat.sub_eq_add_neg] at h1
-private theorem r_neg_le_of_nonneg {a b : Rat} (ha : 0 ≤ a) (hb : 0 ≤ b) : -b ≤ a :=
-  Rat.le_trans (Rat.neg_zero ▸ Rat.neg_le_neg hb) ha
-private theorem r_add_le {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  Rat.le_trans (Rat.add_le_add_right.mpr h1) (Rat.add_le_add_left.mpr h2)
-private theorem r_sub_le_sub {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a - d ≤ b - c := by
-  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; exact r_add_le h1 (Rat.neg_le_neg h2)
-private theorem r_self_le_add {a b : Rat} (hb : 0 ≤ b) : a ≤ a + b := by
-  have h := Rat.add_le_add_left (a := 0) (b := b) (c := a) |>.mpr hb; rwa [Rat.add_zero] at h
-private theorem r_sub_le_self {a b : Rat} (hb : 0 ≤ b) : a - b ≤ a := by
-  have h := r_sub_le_sub (Rat.le_refl (a := a)) hb; rwa [r_sub_zero] at h
-private theorem r_abs_sym (x : Rat) : -x.abs ≤ x ∧ x ≤ x.abs := by
-  unfold Rat.abs; split
-  · rename_i h; exact ⟨r_neg_le_of_nonneg h h, Rat.le_refl⟩
-  · rename_i h; have hx := Rat.le_of_lt (Rat.not_le.mp h)
-    exact ⟨by rw [Rat.neg_neg]; exact Rat.le_refl,
-      Rat.le_trans hx (Rat.neg_zero ▸ Rat.neg_le_neg hx)⟩
-private theorem r_le_max_left (a b : Rat) : a ≤ max a b := by
-  change a ≤ if a ≤ b then b else a; split; assumption; exact Rat.le_refl
-private theorem r_le_max_right (a b : Rat) : b ≤ max a b := by
-  change b ≤ if a ≤ b then b else a; split; exact Rat.le_refl
-  rename_i h; exact Rat.le_of_lt (Rat.not_le.mp h)
 private theorem r_arf_sym {x d e : Rat} (h : ArfRatErrCovers x (.finite d) (some e)) :
     -(d.abs + e) ≤ x ∧ x ≤ d.abs + e := by
   obtain ⟨_, hlo, hhi⟩ := h; have hs := r_abs_sym d
@@ -134,24 +94,6 @@ private theorem r_mul_half_both {s d eS eD x y : Rat}
     (by have h := Rat.neg_le_neg hdU; rwa [Rat.neg_sub] at h)
     (by have h := Rat.neg_le_neg hdL; rwa [Rat.neg_neg, Rat.neg_sub] at h)⟩
 
-private theorem cr_neg_sub (a b : CReal) : -(a - b) = b - a := by
-  rw [CReal.sub_eq_add_neg, CReal.neg_add, CReal.neg_neg, CReal.add_comm, ← CReal.sub_eq_add_neg]
-private theorem cr_neg_nonneg {a : CReal} (h : a ≤ 0) : 0 ≤ -a :=
-  CReal.neg_zero ▸ CReal.neg_le_neg h
-private theorem cr_neg_le_of_nonneg {a b : CReal} (ha : 0 ≤ a) (hb : 0 ≤ b) : -b ≤ a :=
-  CReal.le_trans (CReal.neg_zero ▸ CReal.neg_le_neg hb) ha
-private theorem cr_add_le {a b c d : CReal} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  CReal.le_trans (CReal.add_le_add_right c h1) (CReal.add_le_add_left b h2)
-private theorem cr_sub_le_sub {a b c d : CReal} (h1 : a ≤ b) (h2 : c ≤ d) : a - d ≤ b - c := by
-  rw [CReal.sub_eq_add_neg, CReal.sub_eq_add_neg]; exact cr_add_le h1 (CReal.neg_le_neg h2)
-private theorem cr_le_add_of_sub_le {a b c : CReal} (h : a - b ≤ c) : a ≤ b + c := by
-  have h1 := CReal.add_le_add_left b h
-  rwa [CReal.sub_eq_add_neg, CReal.add_comm a (-b), ← CReal.add_assoc, CReal.add_neg_cancel,
-    CReal.zero_add] at h1
-private theorem cr_sub_le_of_le_add {a b c : CReal} (h : a ≤ b + c) : a - b ≤ c := by
-  have h1 := CReal.add_le_add_right (-b) h
-  rwa [← CReal.sub_eq_add_neg, CReal.add_comm b c, CReal.add_assoc, CReal.add_neg_cancel,
-    CReal.add_zero] at h1
 private theorem cr_le_sub_of_add_le {a b c : CReal} (h : a + b ≤ c) : a ≤ c - b := by
   have h1 := CReal.add_le_add_right (-b) h
   rwa [CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero, ← CReal.sub_eq_add_neg] at h1
@@ -170,29 +112,14 @@ private theorem cr_neg_eq_of_zero_eq_add {x y : CReal} (h : 0 = y + x) : x = -y 
   have h1 := congrArg (· + -y) h
   rw [CReal.zero_add, CReal.add_comm y x, CReal.add_assoc, CReal.add_neg_cancel,
     CReal.add_zero] at h1; exact h1.symm
-private theorem cr_self_le_add {a b : CReal} (hb : 0 ≤ b) : a ≤ a + b := by
-  have h := CReal.add_le_add_left a hb; rwa [CReal.add_zero] at h
-private theorem cr_sub_le_self {a b : CReal} (hb : 0 ≤ b) : a - b ≤ a := by
-  have h := cr_sub_le_sub (CReal.le_refl a) hb; rwa [CReal.sub_zero] at h
 private theorem cr_mul_neg_one (x : CReal) : (-1 : CReal) * x = -x := by
   rw [CReal.neg_mul, CReal.one_mul]
-private theorem cr_two_mul (x : CReal) : CReal.ofRat 2 * x = x + x := by
-  rw [← r_nadd 1 1 2 rfl, CReal.ofRat_add, CReal.ofRat_one, CReal.add_mul, CReal.one_mul]
 private theorem cr_nonneg_of_sym {x B : CReal} (h1 : -B ≤ x) (h2 : x ≤ B) : 0 ≤ B := by
   have h := CReal.add_le_add_right B (CReal.le_trans h1 h2)
   rw [CReal.neg_add_cancel, ← cr_two_mul] at h
   have h3 := CReal.mul_le_mul_of_nonneg_left h ((CReal.ofRat_le_iff 0 _).mpr r_half_nn)
   rwa [CReal.mul_zero, ← CReal.mul_assoc, ← CReal.ofRat_mul, r_half_mul_two, CReal.ofRat_one,
     CReal.one_mul] at h3
-private theorem cr_inv_pos {x : CReal} (hx : (0 : CReal) < x) : (0 : CReal) < x⁻¹ := by
-  rcases CReal.le_total 0 x⁻¹ with hle | hle
-  · refine ⟨hle, fun h0 => ?_⟩
-    have h1 := CReal.mul_inv_cancel hx.2.symm; rw [← h0, CReal.mul_zero] at h1
-    exact CReal.one_ne_zero h1.symm
-  · exfalso
-    have h1 := CReal.mul_le_mul_of_nonneg_left hle hx.1
-    rw [CReal.mul_zero, CReal.mul_inv_cancel hx.2.symm] at h1
-    exact CReal.zero_lt_one.2 (CReal.le_antisymm CReal.zero_lt_one.1 h1)
 private theorem cr_sym_add2 {x1 x2 B1 B2 : CReal}
     (h1 : -B1 ≤ x1 ∧ x1 ≤ B1) (h2 : -B2 ≤ x2 ∧ x2 ≤ B2) :
     -(B1 + B2) ≤ x1 + x2 ∧ x1 + x2 ≤ B1 + B2 :=

@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.QqbarAuxMath
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarHeap
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarCore
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarFactor
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Examples.Flint.Proofs.QqbarEqualBody
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
@@ -52,11 +53,6 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Src.Qqbar
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
 
 public section
 
@@ -421,7 +417,6 @@ theorem qqbar_simplify_poly_wp (Γ : Env)
         exact hRet0 st1 ar1 alloc1 dP1 m1 hwf1 hExt1 hwfAr1 hExtAr1 hCons1
           (fperm% hctx1)
       · exact absurd rfl hpp1
-
 
 /-! ## 3. Fn 48: `qqbar_equal` -/
 

@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.CaMath
 public import LeanQbe.T.Examples.Flint.Proofs.CaHeap
 public import LeanQbe.T.Examples.Flint.Proofs.CaTailKit
 public import LeanQbe.T.Examples.Flint.Proofs.CaSqrtBody
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -54,18 +55,12 @@ open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.CaDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
 private theorem region144_to_caFullSlot {p : BitVec 64} {m : Mem 64} (hm : region p 144 m) :
     CaFullSlot p m := caHdrSlot_to_caFullSlot hm
 
 public section
 
 /-! ## 4. `ca_conj_wp` (Fn 31) -/
-
 
 private theorem caConj_nf_rdAt {L : CaCtxLayout} {ctx resPtr xPtr : BitVec 64}
     {st' : PoolState} {ar' : ArenaState} {cs' : CaCtxState} {fi : Nat} {poly : FmpqPoly}

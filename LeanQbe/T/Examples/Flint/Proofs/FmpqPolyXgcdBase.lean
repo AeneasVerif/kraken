@@ -343,14 +343,6 @@ public abbrev xgcdBaseB0Expr (ctx pool arena g s t a : Val i64) (la : Val i64) :
            (Arg.var pm.fst, Arg.imm 0, ())) fun pzm =>
        Expr.jnz (Arg.var pzm.fst) (Expr.ret (Arg.imm 0, ())) (Expr.jump Jg.fst ()))
       (Expr.jump Jg.fst ())
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs} (h : loadVal m i64 p = some v)
-    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-private theorem wp_st {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {a : Arg Val t} {k : Expr Val Cont rs} (h : storeOk m t p)
-    (hk : wp Γ Q X k (storeMem m t p a.val)) :
-    wp Γ Q X (.store (t := t) a (Arg.var p) k) m := ⟨h, hk⟩
-
 public theorem xgcd_base_b0_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hZero : Γ.Has "fmpq_poly_zero" fmpqPolyZeroSpec)
     (hMonic : Γ.Has "fmpq_poly_make_monic" fmpqPolyMakeMonicSpec)
@@ -504,9 +496,9 @@ public theorem xgcd_base_b0_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             (BigInt.Denotes.mono hExt01 hddA) (BigInt.Denotes.mono hExt01 hlcDen)
             (fperm% hslotS)
           fsteps_straight; refine wp_ld hldCS ?_; fsteps_straight
-          refine wp_st (by simpa using hst0) ?_; fsteps_straight
-          refine wp_st (by simpa using hstD) ?_; fsteps_straight
-          refine wp_st (by simpa using hstL) ?_; fsteps_straight
+          refine wp_st_arg (by simpa using hst0) ?_; fsteps_straight
+          refine wp_st_arg (by simpa using hstD) ?_; fsteps_straight
+          refine wp_st_arg (by simpa using hstL) ?_; fsteps_straight
           have hrawS' : (WithDom (FmpqPolyRawAtCap st1 s [(da : Int)]
                 (csA.getD (csA.length - 1) 0) wsS2.length) dS2 ⋆
               (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st1 ⋆
@@ -794,9 +786,9 @@ public theorem xgcd_base_a0_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             (BigInt.Denotes.mono hExt01 hddB) (BigInt.Denotes.mono hExt01 hlcDen)
             (fperm% hslotT)
           fsteps_straight; refine wp_ld hldCT ?_; fsteps_straight
-          refine wp_st (by simpa using hst0) ?_; fsteps_straight
-          refine wp_st (by simpa using hstD) ?_; fsteps_straight
-          refine wp_st (by simpa using hstL) ?_; fsteps_straight
+          refine wp_st_arg (by simpa using hst0) ?_; fsteps_straight
+          refine wp_st_arg (by simpa using hstD) ?_; fsteps_straight
+          refine wp_st_arg (by simpa using hstL) ?_; fsteps_straight
           have hrawT' : (WithDom (FmpqPolyRawAtCap st1 t [(db : Int)]
                 (csB.getD (csB.length - 1) 0) wsT3.length) dT3 ⋆
               (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st1 ⋆

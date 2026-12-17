@@ -57,7 +57,6 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
 public section
 
-
 /-! ## 1. Unified Core & Dual-Mode `fmpz_mpoly_divrem_ideal_monic` (`29`) WP Proofs -/
 
 private c0_subexpr! idealZeroFSub from fmpz_mpoly_divrem_ideal_monic_body at
@@ -80,8 +79,6 @@ private c0_subexpr! idealWbEndSub from idealWbRemSub at
 
 private theorem sep_emp_intro {P : Mem 64 → Prop} {m : Mem 64} (h : P m) : (emp ⋆ P) m := by
   rw [emp_sep]; exact h
-private theorem id_bv64_lt56 {n : Nat} (h : n < 2 ^ 56) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
 private theorem id_sub_succ {a b : Nat} (h : b < a) : a - b = 1 + (a - (b + 1)) := by
   rw [← Nat.sub_sub, Nat.add_comm, Nat.sub_add_cancel (Nat.sub_pos_of_lt h)]
 private theorem id_align8_mul40 {n : Nat} (hn : 0 < n) :
@@ -98,7 +95,7 @@ private theorem id_slot_read {p : BitVec 64} {nv al : Nat} {d : BitVec 64 → Pr
   rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, ⟨⟨nR, csR, esR, hlen, hb⟩, hdom⟩, hr⟩
   obtain ⟨_, _, _, hcsLt, hnvLt, _, _, _, hfl⟩ :=
     fmpzMpolyBufAt_withDom_unpack (sep_iff.mpr ⟨m1, m2, hu, hd, ⟨hb, hdom⟩, hr⟩)
-  refine ⟨by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnvLt], id_bv64_lt56 (hlen ▸ hcsLt),
+  refine ⟨by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnvLt], fk_ofNat56 (hlen ▸ hcsLt),
     loadVal_cell64 (by fperm hfl), by rw [hlen] at hfl; exact loadVal_cell64 (by fperm hfl)⟩
 private theorem id_merge4_memDom {d1 d2 d3 d4 : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (MemDom d1 ⋆ MemDom d2 ⋆ MemDom d3 ⋆ MemDom d4 ⋆ R) m) :
@@ -547,7 +544,7 @@ private theorem ideal_wb_rem_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     fmpzMpolyRawAtCap_withDom_unpack (withDom_mono_pred (fun _ ha => ha.2)
       (by fperm hml : (WithDom (FmpzMpolyAtCap stl remPtr Rem alRemL) dRemL ⋆ _) ml))
   have hRemLenNat : (BitVec.ofNat 64 Rem.terms.length).toNat = Rem.terms.length :=
-    id_bv64_lt56 (Nat.lt_of_le_of_lt (hlenRem ▸ halRem ▸ Nat.le_add_right _ _) hltRem)
+    fk_ofNat56 (Nat.lt_of_le_of_lt (hlenRem ▸ halRem ▸ Nat.le_add_right _ _) hltRem)
   have hldLenRem : loadVal ml i64 (remPtr + 16#64) =
       some (BitVec.ofNat 64 Rem.terms.length) :=
     loadVal_cell64 (by fperm hflRem)
@@ -772,7 +769,7 @@ private theorem ideal_main_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         fmpzMpolyRawAtCap_withDom_unpack (withDom_mono_pred (fun _ ha => ha.2)
           (by fperm hml : (WithDom (FmpzMpolyAtCap stl pPtr P alPL) dPL ⋆ _) ml))
       have hPLenNat : (BitVec.ofNat 64 P.terms.length).toNat = P.terms.length :=
-        id_bv64_lt56 (Nat.lt_of_le_of_lt (hlenP ▸ halP ▸ Nat.le_add_right _ _) hltP)
+        fk_ofNat56 (Nat.lt_of_le_of_lt (hlenP ▸ halP ▸ Nat.le_add_right _ _) hltP)
       have hldLenP : loadVal ml i64 (pPtr + 16#64) = some (BitVec.ofNat 64 P.terms.length) :=
         loadVal_cell64 (by fperm hflP)
       refine ⟨BitVec.ofNat 64 P.terms.length, hldLenP, ?_⟩

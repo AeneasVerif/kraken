@@ -16,6 +16,10 @@ public import LeanQbe.T.Examples.Flint.Spec.Ca
 public import LeanQbe.T.Examples.Flint.Spec.Qqbar
 public import LeanQbe.T.Examples.Flint.Spec.CaCert
 public import LeanQbe.T.Examples.Flint.Proofs.PolyHeap
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.WPLemmas
 meta import Lean
 meta import LeanQbe.T.Logic.FrameCalc.Repack
 meta import LeanQbe.T.Logic.C0Grind
@@ -48,6 +52,7 @@ open LeanQbe.T.Std.BigNum
 open LeanQbe.T.Std.BigNum.Proofs
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Spec
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext
 
 /-! ## 1. `MonoState` & Monotonicity Theorems (`<= std3`) -/
 
@@ -321,6 +326,213 @@ theorem magSlot_store_pair_kit {p : BitVec 64} (man exp : BitVec 64)
   rw [magSlot_eq_pair64Slot] at hm
   rw [magAt_eq_pair64At]
   exact Pair64Slot.store_pair ⟨hwf, rfl⟩ hm
+
+/-! ## 2b. Shared WP Load / Store Micro-Helpers (`<= std3`) -/
+
+theorem wp_ld {Γ : Env} {t : Ty} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs}
+    (h : loadVal m t p = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
+
+theorem wp_st {Γ : Env} {t : Ty} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs}
+    (h : storeOk m t p) (hk : wp Γ Q X k (storeMem m t p v)) :
+    wp Γ Q X (.store (t := t) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
+
+theorem wp_st_imm {Γ : Env} {t : Ty} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs}
+    (h : storeOk m t p) (hk : wp Γ Q X k (storeMem m t p v)) :
+    wp Γ Q X (.store (t := t) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
+
+theorem wp_ld32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p : BitVec 64} {v : BitVec 32} {k : Val i32 → Expr Val Cont rs}
+    (h : loadVal m i32 p = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.load i32 (Arg.var p) k) m := ⟨v, h, hk⟩
+
+theorem wp_st32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p : BitVec 64} {v : BitVec 32} {k : Expr Val Cont rs}
+    (h : storeOk m i32 p) (hk : wp Γ Q X k (storeMem m i32 p v)) :
+    wp Γ Q X (.store (t := i32) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
+
+theorem wp_st32_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p : BitVec 64} {v : BitVec 32} {k : Expr Val Cont rs}
+    (h : storeOk m i32 p) (hk : wp Γ Q X k (storeMem m i32 p v)) :
+    wp Γ Q X (.store (t := i32) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
+
+theorem wp_load64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {R : Mem 64 → Prop} {k : Val i64 → Expr Val Cont rs}
+    (hm : (cell64 p v ⋆ R) m) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.load i64 (Arg.var p) k) m :=
+  ⟨v, loadVal_cell64 hm, hk⟩
+
+theorem wp_ctx_loads {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {ctx scrPtr scrCap : BitVec 64} {R : Mem 64 → Prop}
+    {k : Val i64 → Val i64 → Expr Val Cont rs}
+    (hm : (cell64 (ctx + 8#64) scrPtr ⋆ cell64 (ctx + 16#64) scrCap ⋆ R) m)
+    (hk : wp Γ Q X (k scrPtr scrCap) m) :
+    wp Γ Q X (.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 8)) fun p1 =>
+      .load i64 (Arg.var p1.1) fun v1 =>
+      .let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 16)) fun p2 =>
+      .load i64 (Arg.var p2.1) fun v2 => k v1 v2) m := by
+  fsteps_straight; refine wp_load64 (fperm% hm) ?_
+  fsteps_straight; exact wp_load64 (fperm% hm) hk
+
+theorem wp_store2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {ctx v1 v2 : BitVec 64} {k : Expr Val Cont rs}
+    (h1 : storeOk m i64 (ctx + 8#64))
+    (h2 : storeOk (storeMem m i64 (ctx + 8#64) v1) i64 (ctx + 16#64))
+    (hk : wp Γ Q X k (storeMem (storeMem m i64 (ctx + 8#64) v1) i64 (ctx + 16#64) v2)) :
+    wp Γ Q X (.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 8)) fun p1 =>
+      .store (t := i64) (Arg.var v1) (Arg.var p1.1)
+        (.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 16)) fun p2 =>
+        .store (t := i64) (Arg.var v2) (Arg.var p2.1) k)) m := by
+  fsteps_straight; exact ⟨h1, by fsteps_straight; exact ⟨h2, hk⟩⟩
+
+theorem wp_store_off {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p off v : BitVec 64} {k : Expr Val Cont rs}
+    (h : storeOk m i64 (p + off)) (hk : wp Γ Q X k (storeMem m i64 (p + off) v)) :
+    wp Γ Q X (.let_ (op2 (OpCode.add i64) (Arg.var p) (Arg.imm off)) fun p1 =>
+      .store (t := i64) (Arg.var v) (Arg.var p1.1) k) m := by
+  fsteps_straight; exact ⟨h, hk⟩
+
+theorem wp_st_off_var {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p off v : BitVec 64} {k : Expr Val Cont rs}
+    (h : storeOk m i64 (p + off)) (hk : wp Γ Q X k (storeMem m i64 (p + off) v)) :
+    wp Γ Q X (.let_ { code := .add i64, args := (Arg.var p, Arg.imm off, ()) } fun p1 =>
+      .store (t := i64) (Arg.var v) (Arg.var p1.1) k) m :=
+  wp_store_off h hk
+
+theorem wp_ret_store_off {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {p off v : BitVec 64} {rv : Arg Val i64}
+    (h : storeOk m i64 (p + off)) (hk : Q (rv.val, ()) (storeMem m i64 (p + off) v)) :
+    wp Γ Q X (.let_ (op2 (OpCode.add i64) (Arg.var p) (Arg.imm off)) fun p1 =>
+      .store (t := i64) (Arg.var v) (Arg.var p1.1) (.ret (rv, ()))) m := by
+  fsteps_straight; exact ⟨h, by fsteps_straight; exact hk⟩
+
+theorem wp_st_arg {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p : BitVec 64} {va : Arg Val t} {k : Expr Val Cont rs}
+    (hok : storeOk m t p) (hk : wp Γ Q X k (storeMem m t p va.val)) :
+    wp Γ Q X (.store (t := t) va (Arg.var p) k) m := ⟨hok, hk⟩
+
+theorem wp_ret_store_off_and {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {p off v : BitVec 64} {rv : Arg Val i64}
+    (h : storeOk m i64 (p + off) ∧ Q (rv.val, ()) (storeMem m i64 (p + off) v)) :
+    wp Γ Q X (.let_ (op2 (OpCode.add i64) (Arg.var p) (Arg.imm off)) fun p1 =>
+      .store (t := i64) (Arg.var v) (Arg.var p1.1) (.ret (rv, ()))) m :=
+  wp_ret_store_off h.1 h.2
+
+/-! ## 2c. Shared `BitVec 64` / `Nat` / `List` Micro-Lemmas (`<= std3`) -/
+
+theorem fk_ofNat64 {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+
+theorem fk_lt64_56 {n : Nat} (h : n < 2 ^ 56) : n < 2 ^ 64 :=
+  Nat.lt_trans h (by decide)
+
+theorem fk_lt64_58 {n : Nat} (h : n < 2 ^ 58) : n < 2 ^ 64 :=
+  Nat.lt_trans h (by decide)
+
+theorem fk_ofNat56 {n : Nat} (h : n < 2 ^ 56) : (BitVec.ofNat 64 n).toNat = n :=
+  fk_ofNat64 (fk_lt64_56 h)
+
+theorem fk_ofNat58 {n : Nat} (h : n < 2 ^ 58) : (BitVec.ofNat 64 n).toNat = n :=
+  fk_ofNat64 (fk_lt64_58 h)
+
+theorem fk_ofNat_le58 {n cap : Nat} (h1 : n ≤ cap) (h2 : cap < 2 ^ 58) :
+    (BitVec.ofNat 64 n).toNat = n :=
+  fk_ofNat58 (Nat.lt_of_le_of_lt h1 h2)
+
+theorem fk_mul8_le64 {n : Nat} (h : n < 2 ^ 58) : 8 * n ≤ 2 ^ 64 := by
+  have h1 : 8 * n ≤ 8 * 2 ^ 58 := Nat.mul_le_mul_left 8 (Nat.le_of_lt h)
+  exact Nat.le_trans h1 (by decide)
+
+theorem fk_sub_dec {a b : Nat} (h : b < a) : a - (b + 1) < a - b :=
+  Nat.sub_lt_sub_left h (Nat.lt_succ_self b)
+
+theorem fk_sub_dec' {a b : Nat} (h : a < b) : b - (a + 1) < b - a :=
+  Nat.sub_lt_sub_left h (Nat.lt_succ_self a)
+
+theorem fk_add_tn {x y : BitVec 64} (h : x.toNat + y.toNat < 2 ^ 64) :
+    (x + y).toNat = x.toNat + y.toNat := by
+  rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
+
+theorem fk_add1_tn {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
+    (x + 1#64).toNat = x.toNat + 1 :=
+  fk_add_tn h
+
+theorem fk_add1_56 {x : BitVec 64} {n : Nat} (hx : x.toNat < n) (hn : n < 2 ^ 56) :
+    (x + 1#64).toNat = x.toNat + 1 :=
+  fk_add1_tn (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hx) (fk_lt64_56 hn))
+
+theorem fk_sub1_tn {x : BitVec 64} (h : 1 ≤ x.toNat) :
+    (x - 1#64).toNat = x.toNat - 1 := by
+  have hle : (1#64 : BitVec 64) ≤ x := BitVec.le_def.mpr h
+  rw [BitVec.toNat_sub_of_le hle]; rfl
+
+theorem fk_sub1_pos {x : BitVec 64} (h : 0 < x.toNat) :
+    (x - 1#64).toNat = x.toNat - 1 :=
+  fk_sub1_tn h
+
+theorem fk_row_le {i m nv : Nat} (h : i < m) : i * nv + nv ≤ m * nv := by
+  rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right nv h
+
+theorem fk_row_lt64 {i m nv : Nat} (hi : i < m) (hb : 4 * (m * nv) < 2 ^ 64) :
+    i * nv < 2 ^ 64 := by
+  have h1 : i * nv ≤ m * nv := Nat.mul_le_mul_right nv (Nat.le_of_lt hi)
+  have h2 : m * nv ≤ 4 * (m * nv) := Nat.le_mul_of_pos_left _ (by decide)
+  exact Nat.lt_of_le_of_lt (Nat.le_trans h1 h2) hb
+
+theorem fk_lt_succ_ne {a b : Nat} (h1 : a < b + 1) (h2 : a ≠ b) : a < b :=
+  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h1) h2
+
+theorem fk_mod2_one {n : Nat} (h : n % 2 ≠ 0) : n % 2 = 1 :=
+  Nat.le_antisymm (Nat.le_of_lt_succ (Nat.mod_lt n (by decide))) (Nat.pos_of_ne_zero h)
+
+theorem fk_sub1_lt_le {a b : Nat} (h1 : 0 < a) (h2 : a ≤ b) : a - 1 < b :=
+  Nat.lt_of_lt_of_le (Nat.sub_lt h1 (by decide)) h2
+
+theorem fk_ofNat_succ (n : Nat) : BitVec.ofNat 64 n + 1 = BitVec.ofNat 64 (n + 1) :=
+  (BitVec.ofNat_add n 1).symm
+
+theorem fk_mul8_ofNat (k : Nat) :
+    BitVec.ofNat 64 k * 8#64 = BitVec.ofNat 64 (8 * k) := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, show (8#64 : BitVec 64).toNat = 8 from rfl]
+  rw [Nat.mod_mul_mod, Nat.mul_comm]
+
+theorem fk_ptr_mul8 (p i : BitVec 64) :
+    p + i * 8 = p + BitVec.ofNat 64 (8 * i.toNat) := by
+  congr 1; apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, show (8 : BitVec 64).toNat = 8 from rfl]
+  rw [Nat.mul_comm]
+
+theorem fk_row_ptr {e idx : BitVec 64} {m nv : Nat}
+    (hnv : (BitVec.ofNat 64 nv).toNat = nv) (hi : idx.toNat < m) (hb : 4 * (m * nv) < 2 ^ 64) :
+    e + idx * BitVec.ofNat 64 nv * 4 = e + BitVec.ofNat 64 (4 * (idx.toNat * nv)) := by
+  congr 1; apply BitVec.eq_of_toNat_eq
+  have hlt : idx.toNat * nv < 2 ^ 64 := fk_row_lt64 hi hb
+  have h4 : 4 * (idx.toNat * nv) < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 4 (Nat.mul_le_mul_right nv (Nat.le_of_lt hi))) hb
+  simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hnv, show (4 : BitVec 64).toNat = 4 from rfl,
+    Nat.mod_eq_of_lt hlt, Nat.mod_eq_of_lt h4]
+  rw [Nat.mul_comm, Nat.mod_eq_of_lt h4]
+
+theorem fk_set_take {α : Type _} {xs ys : List α} {v : Nat}
+    (hv : v < ys.length) (hvX : v < xs.length) (hpref : xs.take v = ys.take v) :
+    (xs.set v (ys[v]'hv)).take (v + 1) = ys.take (v + 1) := by
+  have h1 : (xs.set v (ys[v]'hv)).take (v + 1) =
+      (xs.set v (ys[v]'hv)).take v ++ [ys[v]'hv] := by
+    rw [List.take_add_one, List.getElem?_eq_getElem (by rw [List.length_set]; exact hvX),
+      List.getElem_set_self, Option.toList_some]
+  have h2 : (xs.set v (ys[v]'hv)).take v = xs.take v := by
+    rw [List.take_set_of_le (Nat.le_refl v)]
+  have h3 : ys.take (v + 1) = ys.take v ++ [ys[v]'hv] := by
+    rw [List.take_add_one, List.getElem?_eq_getElem hv, Option.toList_some]
+  rw [h1, h2, hpref, h3]
+
+theorem fk_getD_eq {α : Type _} (xs : List α) (d : α) {i : Nat}
+    (hi : i < xs.length) : xs.getD i d = xs[i]'hi := by
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some]
 
 end
 
