@@ -22,7 +22,7 @@ public import Lean.Meta.Tactic.BVDecide.Reflect
    (`FFI.solveBVProgArrayWithStats`, routed through `BvDecideQbe.BvSolveRunExec`, with zero
    `libkissat_qbe.so` linking and zero `_leanqbe.bv_solve.ax` conclusion axioms).
 3. On `.unsat witness`: guards no `FVar`/`MVar`, adds `_expr_def : BVLogicalExpr` via `Lean.addDecl`
-   ONLY (no `compileDecl`), invokes `witness.buildUnsatProof?` (`<= std3` kernel `verifyBvpFraig`
+   ONLY (no `compileDecl`), invokes `witness.buildUnsatProof` (`<= std3` kernel `verifyBvpFraig`
    or `<= std3 + LeanQbeAttest` single pinned `_native_obs` / `_interp_obs`), and closes via
    `satExpr.proveFalse`.
 4. On `.sat model`: decodes via `Counterexample.lean` (`evalEfficient`-validated) and returns
@@ -185,7 +185,7 @@ def throwCounterExample {α : Type} (cex : CounterExample) : MetaM α :=
     let err ← explainCounterExampleQuality cex
     throwError (← addMessageContextFull err)
 
-/-- Add `_expr_def` (`Lean.addDecl` only, NO `compileDecl`), invoke `witness.buildUnsatProof?`
+/-- Add `_expr_def` (`Lean.addDecl` only, NO `compileDecl`), invoke `witness.buildUnsatProof`
 (producing a kernel-valid `<= std3` or `<= std3 + LeanQbeAttest` proof of `reflectedExpr.Unsat`),
 and close via `satExpr.proveFalse`. -/
 def mkUnsatProof (reflectionResult : ReflectionResult) (witness : UnsatWitness)
@@ -208,9 +208,7 @@ def mkUnsatProof (reflectionResult : ReflectionResult) (witness : UnsatWitness)
       safety := .safe
     }
   let reflectedExpr := mkConst exprDefName
-  let some buildFn := witness.buildUnsatProof?
-    | throwError "Tactic `bv_decide_qbe` internal error: UnsatWitness missing buildUnsatProof?"
-  let (auxAxiomName, unsatPrf) ← buildFn reflectedExpr axiomDeclRange?
+  let (auxAxiomName, unsatPrf) ← witness.buildUnsatProof reflectedExpr axiomDeclRange?
   let falsePrf ←
     withTraceNode `Meta.Tactic.sat (fun _ => return "Kernel-checking attested UNSAT proof") do
       reflectionResult.satExpr.proveFalse unsatPrf

@@ -1,5 +1,5 @@
 # One per line: <module to import> <fully qualified constant>.
-# Arch-free shipped Native procedures (`CecProc`, `CecFrontDoorProc`, `CecCircuit`, `AriscaWasmShipped`, `AriscaInterp`, `AriscaWasmInterp`, `BvWordsEncode`, `LratBytes`, `AriscaCheck`, `Collatz`, `Fe51Native`) (<= std3, 0 unsafe).
+# Arch-free shipped Native procedures (`CecProc`, `CecFrontDoorProc`, `CecCircuit`, `AriscaWasmShipped`, `AriscaInterp`, `AriscaWasmInterp`, `BvWordsEncode`, `LratBytes`, `AriscaCheck`, `Collatz`, `Fe51Native`, `NativeBvSolveProc`) (<= std3, 0 unsafe).
 LeanQbe.T.Examples.Native.CecProc LeanQbe.T.Examples.Native.CecProc.cecUnit
 LeanQbe.T.Examples.Native.CecProc LeanQbe.T.Examples.Native.CecProc.cecInterpRealization
 LeanQbe.T.Examples.Native.CecProc LeanQbe.T.Examples.Native.CecProc.cec_callSpec
@@ -192,3 +192,6 @@ LeanQbe.T.Examples.FiatCrypto.Curve25519.Fe51Native LeanQbe.T.Examples.FiatCrypt
 LeanQbe.T.Examples.FiatCrypto.Curve25519.Fe51Native LeanQbe.T.Examples.FiatCrypto.Curve25519.DualArchFe51Cert.carry_dual_spec
 LeanQbe.T.Examples.FiatCrypto.Curve25519.Fe51Native LeanQbe.T.Examples.FiatCrypto.Curve25519.fe51Dom_sized40
 LeanQbe.T.Examples.FiatCrypto.Curve25519.Fe51Native LeanQbe.T.Examples.FiatCrypto.Curve25519.fe51UnaryDom_sized40
+LeanQbe.T.Examples.Native.NativeBvSolveProc LeanQbe.T.Examples.Native.NativeBvSolveProc.bvSolveBufMod_ok
+LeanQbe.T.Examples.Native.NativeBvSolveProc LeanQbe.T.Examples.Native.NativeBvSolveProc.bvSolveBufUnit_opsDet
+LeanQbe.T.Examples.Native.NativeBvSolveProc LeanQbe.T.Examples.Native.NativeBvSolveProc.unsat_of_bv_solve_buf_sizedBytes

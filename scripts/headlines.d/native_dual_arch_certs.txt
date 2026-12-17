@@ -1,5 +1,5 @@
 # One per line: <module to import> <fully qualified constant>.
-# Dual-arch host-free `byteSem` native realizations (`NativeAriscaCheck`, `NativeLratBytes`, `FiatCrypto.NativeFe51`, `NativeCollatz`, `NativeGrindLinarith`) (<= std3, 0 unsafe).
+# Dual-arch host-free `byteSem` native realizations (`NativeAriscaCheck`, `NativeLratBytes`, `FiatCrypto.NativeFe51`, `NativeCollatz`, `NativeGrindLinarith`, `NativeBvSolve`) (<= std3, 0 unsafe).
 # `{Amd64,Arm64}.Examples.{NativeCec,NativeCecFd}` depend on `Kissat.Build.Inl.Internal` pre-build certs and are deferred to Kissat cert regeneration.
 LeanQbe.T.Amd64.Examples.NativeAriscaCheck LeanQbe.T.Amd64.Examples.NativeAriscaCheck.ariscaReal
 LeanQbe.T.Amd64.Examples.NativeAriscaCheck LeanQbe.T.Amd64.Examples.NativeAriscaCheck.arisca_abiClean
@@ -107,3 +107,7 @@ LeanQbe.T.Amd64.Examples.NativeGrindLinarith LeanQbe.T.Amd64.Examples.NativeGrin
 LeanQbe.T.Amd64.Examples.NativeGrindLinarith LeanQbe.T.Amd64.Examples.NativeGrindLinarith.lfk_abiClean
 LeanQbe.T.Amd64.Examples.NativeGrindLinarith LeanQbe.T.Amd64.Examples.NativeGrindLinarith.lfk_noBareRelLabel
 LeanQbe.T.Amd64.Examples.NativeGrindLinarith LeanQbe.T.Amd64.Examples.NativeGrindLinarith.lfkX64_spec
+LeanQbe.T.Amd64.Examples.NativeBvSolve LeanQbe.T.Amd64.Examples.NativeBvSolve.bvSolveRealX64
+LeanQbe.T.Amd64.Examples.NativeBvSolve LeanQbe.T.Amd64.Examples.NativeBvSolve.bvSolveX64_spec
+LeanQbe.T.Arm64.Examples.NativeBvSolve LeanQbe.T.Arm64.Examples.NativeBvSolve.bvSolveRealArm64
+LeanQbe.T.Arm64.Examples.NativeBvSolve LeanQbe.T.Arm64.Examples.NativeBvSolve.bvSolveArm64_spec
