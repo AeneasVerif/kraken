@@ -1452,6 +1452,8 @@ public import LeanQbe.T.Examples.LeanKernel.Spec.ModelSetoid
 public import LeanQbe.T.Examples.LeanKernel.Spec.ModelUniv
 public import LeanQbe.T.Examples.LeanKernel.Spec.Quot
 public import LeanQbe.T.Examples.LeanKernel.Spec.Std3CleanCache
+public import LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastCore
+public import LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastInv
 public import LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaSound
 public import LeanQbe.T.Examples.LeanKernel.Spec.TrEnv
 public import LeanQbe.T.Examples.LeanKernel.Spec.TrExpr
