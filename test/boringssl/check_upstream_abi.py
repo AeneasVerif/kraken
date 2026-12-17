@@ -110,6 +110,34 @@ int main() { return 0; }
 """
 
 
+def _pick_cxx_prefix() -> list[str]:
+    """Return a working C++20 compiler prefix, handling headerless GCC runtimes."""
+    probe = "#include <cstddef>\n"
+    candidates: list[list[str]] = [["clang++"]]
+    gcc_root = Path("/usr/lib/gcc/x86_64-linux-gnu")
+    if gcc_root.is_dir():
+        vers = sorted(
+            (p.name for p in gcc_root.iterdir() if p.name.isdigit()),
+            key=int,
+            reverse=True,
+        )
+        for v in vers:
+            if (Path("/usr/include/c++") / v / "cstddef").is_file():
+                candidates.append(["clang++", f"--gcc-install-dir={gcc_root / v}"])
+    candidates.append(["g++"])
+    for cand in candidates:
+        res = subprocess.run(
+            [*cand, "-std=c++20", "-x", "c++", "-fsyntax-only", "-"],
+            input=probe,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode == 0:
+            return cand
+    return ["clang++"]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=".")
@@ -138,10 +166,11 @@ def main() -> int:
     hdr_body = m.group(1)
 
     cc_src = PROBE_PREAMBLE + hdr_body + "\n" + PROBE_ASSERTIONS
+    cxx_prefix = _pick_cxx_prefix()
     with tempfile.TemporaryDirectory(prefix="bssl_abi_") as tmpdir:
         cc_path = Path(tmpdir) / "abi_probe.cc"
         cc_path.write_text(cc_src)
-        cmd = ["clang++", "-std=c++20", "-fsyntax-only", f"-I{inc_dir}", str(cc_path)]
+        cmd = [*cxx_prefix, "-std=c++20", "-fsyntax-only", f"-I{inc_dir}", str(cc_path)]
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
         if proc.returncode != 0:
             print(proc.stderr, file=sys.stderr)
