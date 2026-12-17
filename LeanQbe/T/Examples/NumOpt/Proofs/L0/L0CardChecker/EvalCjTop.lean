@@ -96,17 +96,51 @@ private theorem eval_bit64Test_eq_raw (mm : BitVec 64) (g : Nat) :
       have ht := (bit64Test_eq_true mm g).mpr (beq_iff_eq.mp h2)
       rw [h] at ht; cases ht
 
+private theorem r_tr {a b c : Rat} (h1 : a ≤ b) (h2 : b ≤ c) : a ≤ c := Rat.le_trans h1 h2
+private theorem r_al {a b c : Rat} (h : a ≤ b) : c + a ≤ c + b := Rat.add_le_add_left.mpr h
+private theorem r_ar {a b c : Rat} (h : a ≤ b) : a + c ≤ b + c := Rat.add_le_add_right.mpr h
+private theorem r_add_le {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
+  r_tr (r_ar h1) (r_al h2)
+private theorem r_sub_le {a b c d : Rat} (h1 : a ≤ b) (h2 : d ≤ c) : a - c ≤ b - d := by
+  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; exact r_add_le h1 (Rat.neg_le_neg h2)
+private theorem r_sub_nonpos {a b : Rat} (h : a ≤ b) : a - b ≤ 0 := by
+  have h1 := r_sub_le h (Rat.le_refl (a := b)); rwa [Rat.sub_self] at h1
+private theorem r_sub_add_le {cj l mu lm dh : Rat} (hlm : lm ≤ l + mu) (hdh : cj - lm ≤ dh) :
+    cj - l - mu ≤ dh := by
+  have h1 : cj - (l + mu) ≤ cj - lm := r_sub_le Rat.le_refl hlm
+  have heq : cj - (l + mu) = cj - l - mu := by
+    simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.add_assoc]
+  rw [heq] at h1; exact r_tr h1 hdh
+private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
+
+private theorem eval_dlo_combine {dLo lhs fb fl bn ch fit lam1 mpNeg muK cSum : Rat}
+    (hdLo : dLo ≤ lhs - ch) (hLhs : lhs ≤ fit + fb) (hFb : fb ≤ fl + bn)
+    (hfl : fl ≤ lam1) (hbn : bn ≤ mpNeg) (hch : muK + cSum ≤ ch) :
+    dLo ≤ fit - muK + lam1 + mpNeg - cSum := by
+  have h1 : lhs ≤ fit + (lam1 + mpNeg) := r_tr hLhs (r_al (r_tr hFb (r_add_le hfl hbn)))
+  have h2 := r_tr hdLo (r_sub_le h1 hch)
+  have heq : fit + (lam1 + mpNeg) - (muK + cSum) = fit - muK + lam1 + mpNeg - cSum := by
+    simp only [Rat.sub_eq_add_neg, Rat.neg_add]; ac_rfl
+  rwa [heq] at h2
+
 private theorem eval_add_max_le {ch cj l mu lm dh chN : Rat}
     (hlm : lm ≤ l + mu) (hdh : cj - lm ≤ dh) (hdh0 : 0 ≤ dh) (hadd : ch + dh ≤ chN) :
     ch + max 0 (cj - l - mu) ≤ chN := by
   change ch + (if (0 : Rat) ≤ cj - l - mu then cj - l - mu else 0) ≤ chN
-  by_cases h : (0 : Rat) ≤ cj - l - mu <;> simp only [h, ↓reduceIte] <;> grind
+  by_cases h : (0 : Rat) ≤ cj - l - mu
+  · rw [ite_eq_left h]; exact r_tr (r_al (r_sub_add_le hlm hdh)) hadd
+  · rw [ite_eq_right h]; exact r_tr (r_al hdh0) hadd
 
 private theorem eval_add_max_le_self {ch cj l mu lm dh : Rat}
     (hlm : lm ≤ l + mu) (hdh : cj - lm ≤ dh) (hdh0 : dh ≤ 0) :
     ch + max 0 (cj - l - mu) ≤ ch := by
   change ch + (if (0 : Rat) ≤ cj - l - mu then cj - l - mu else 0) ≤ ch
-  by_cases h : (0 : Rat) ≤ cj - l - mu <;> simp only [h, ↓reduceIte] <;> grind
+  by_cases h : (0 : Rat) ≤ cj - l - mu
+  · rw [ite_eq_left h]
+    have h1 := r_al (c := ch) (r_tr (r_sub_add_le hlm hdh) hdh0)
+    rwa [Rat.add_zero] at h1
+  · rw [ite_eq_right h, Rat.add_zero]; exact Rat.le_refl
 
 private theorem eval_wp_ro_lam0 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {e : Expr Val Cont rs} {m : Mem 64}
@@ -128,14 +162,14 @@ private theorem eval_wp_ro_comp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
 private theorem eval_gt0_false_le {x : BitVec 64}
     (hxF : f64IsFinite x = true) (hf : fcmpLeaf .gt .d x 0#64 = false) : f64ValRat x ≤ 0 := by
   refine Classical.byContradiction fun h => ?_
-  have hgt := (fcmpLeaf_gt_zero_iff hxF).mpr (by grind)
+  have hgt := (fcmpLeaf_gt_zero_iff hxF).mpr (Rat.not_le.mp h)
   rw [hgt] at hf; cases hf
 
 private theorem eval_lt_false_ge {a b : BitVec 64}
     (haF : f64IsFinite a = true) (hbF : f64IsFinite b = true)
     (hf : fcmpLeaf .lt .d a b = false) : f64ValRat b ≤ f64ValRat a := by
   refine Classical.byContradiction fun h => ?_
-  have hlt := (fcmpLeaf_eq_rat_lt haF hbF).mpr (by grind)
+  have hlt := (fcmpLeaf_eq_rat_lt haF hbF).mpr (Rat.not_le.mp h)
   rw [hlt] at hf; cases hf
 
 /-- Column-scan invariant for `l0c1_eval_cj_top` (`jLim ≤ P.p`), using backward-finiteness
@@ -320,13 +354,13 @@ private theorem evalScanInv_step_active {P : UnifiedProb} {lam0 : RVec P.p} {fla
     · have hkf : k = ⟨j, hj⟩ := Fin.ext hkj; subst hkf; exact htbCur h0
     · rw [htbKeep k (n_lt_succ_ne hk hkj)]; exact hD k (n_lt_succ_ne hk hkj) h0
   · intro hF; obtain ⟨hF0, hle⟩ := hflStep hF
-    rw [rangeSum_step (Nat.zero_le j) hj]; have hp := hfl hF0; grind
+    rw [rangeSum_step (Nat.zero_le j) hj]; exact r_tr hle (r_ar (hfl hF0))
   · by_cases hcd : l0c1HasCompDist flags = true
     · rw [ite_eq_left hcd] at hmode hmodeStep ⊢
       refine ⟨fun hF => ?_, fun c hc => ?_⟩
       · obtain ⟨hF0, hle⟩ := hmodeStep.1 hF
         rw [rangeSum_step (Nat.zero_le j) hj]
-        have hp := hmode.1 hF0; grind
+        exact r_tr (r_ar (hmode.1 hF0)) hle
       · obtain ⟨hcF1, hc01, hcLe1⟩ := hmode.2 c hc
         obtain ⟨hcF2, hcMono, hcCur⟩ := hmodeStep.2 c hc
         refine ⟨hcF2, Rat.le_trans hc01 hcMono, fun k hk hck h0 => ?_⟩
@@ -343,7 +377,7 @@ private theorem evalScanInv_step_active {P : UnifiedProb} {lam0 : RVec P.p} {fla
           else if nd.raw k = 0#8 then f64ValRat (tmpBeta.getD k.val 0#64)
           else max 0 (f64ValRat (cjWs.getD k.val 0#64) - lam0 k - mu))
         (fun k hk => by rw [htbKeep k hk])]
-      have hp := hmode hF0; grind
+      exact r_tr (r_ar (hmode hF0)) hle
   · intro hmm g
     obtain ⟨hcnt1, hmax1⟩ := hmp hmm g
     obtain ⟨hcnt2, heqG, hneG⟩ := hmpStep hmm g
@@ -375,7 +409,7 @@ private theorem evalScanInv_step_active {P : UnifiedProb} {lam0 : RVec P.p} {fla
                       (nd.raw k' == BitVec.ofNat 8 (3 + g.val))) = true
                   · rw [ite_eq_left hb]; exact d_true rfl
                   · rw [ite_eq_right hb]; exact Rat.le_refl
-          grind
+          rw [← hrat] at hge1; exact absurd hge1 (by decide)
         exact Rat.le_trans ((hmax1 hpos1).2 k hklt hkg) (hMono hpos1)
     · have hbeqF : (nd.raw ⟨j, hj⟩ == BitVec.ofNat 8 (3 + g.val)) = false :=
         beq_false_of_ne hmatch
@@ -762,7 +796,7 @@ private theorem eval_fin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       first | assumption | (change fcmpLeaf .gt .d gapHi 0 = false; assumption))
                     exact ⟨f64IsFinite_zero,
                       (by change 0 ≤ f64ValRat 0#64; rw [f64ValRat_zero]; exact Rat.le_refl),
-                      (by change _ ≤ f64ValRat 0#64; rw [f64ValRat_zero]; grind)⟩)
+                      (by change _ ≤ f64ValRat 0#64; rw [f64ValRat_zero]; exact r_tr hGapGe hle0)⟩)
             (fun _ (gap1, ()) ⟨hGap1F, hGap1NN, hGap1Ge⟩ => ?_)
           sym =>
             fsteps_nogrp; tactic =>
@@ -803,8 +837,11 @@ private theorem eval_fin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 fun _ => finSum_congr fun g => by rw [eval_bit64Test_eq_raw]
               rw [hbtFin] at hbnB hchB
               by_cases hcd : l0c1HasCompDist st0.flags = true
-              · simp only [hcd, ↓reduceIte] at hchB ⊢; grind
-              · simp only [hcd, Bool.false_eq_true, ↓reduceIte, Rat.add_zero] at hchB ⊢; grind
+              · simp only [hcd, ↓reduceIte] at hchB ⊢
+                rw [Rat.add_assoc] at hchB
+                exact eval_dlo_combine hdLoLe hLhsLe hFbLe hflB hbnB hchB
+              · simp only [hcd, Bool.false_eq_true, ↓reduceIte, Rat.add_zero] at hchB ⊢
+                exact eval_dlo_combine hdLoLe hLhsLe hFbLe hflB hbnB hchB
 
 private theorem eval_fin_mp_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hAddLo : Γ.Has "f64_add_lo" f64AddLoSpec)
@@ -837,7 +874,7 @@ private theorem eval_fin_mp_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             have hmgLt : f64ValRat mg < f64ValRat muB :=
               (fcmpLeaf_eq_rat_lt hmgF hmuF).mp (by assumption)
             have hmax0 : max (0 : Rat) (f64ValRat mg - f64ValRat muB) = 0 :=
-              rat_max0_eq_zero_of_le (by grind)
+              rat_max0_eq_zero_of_le (r_sub_nonpos (Rat.le_of_lt hmgLt))
             refine wp_join_same_eb (ts := [f64])
               (fun (bn', ()) =>
                 f64IsFinite bn' = true →
@@ -847,8 +884,13 @@ private theorem eval_fin_mp_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   fsteps_nogrp
                   · fcall hAddLo; rename_i bnN hBnN; fsteps_nogrp; tactic =>
                       intro hN; obtain ⟨hBF, hbgF, hAdd⟩ := hBnN hN
-                      have hbgLe := (hBg hbgF).2.2; have hp := hBnG hBF; grind
-                  · tactic => intro hBF; have hp := hBnG hBF; grind)
+                      exact r_tr hAdd (r_add_le (hBnG hBF)
+                        (r_tr (hBg hbgF).2.2 (L0BwenProb.rat_max_ge_right _ _)))
+                  · tactic =>
+                      intro hBF
+                      have h := r_al (c := bnBound)
+                        (L0BwenProb.rat_max_ge_left (0 : Rat) (f64ValRat muB - f64ValRat mg))
+                      rw [Rat.add_zero] at h; exact r_tr (hBnG hBF) h)
               (fun _ (bn', ()) hBn' => by
                 sym => fsteps_nogrp; tactic =>
                   exact ⟨hBn', fun hCF => by
@@ -858,7 +900,7 @@ private theorem eval_fin_mp_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           ftactic =>
             have hmgGe := eval_lt_false_ge hmgF hmuF (by assumption)
             have hmax0 : max (0 : Rat) (f64ValRat muB - f64ValRat mg) = 0 :=
-              rat_max0_eq_zero_of_le (by grind)
+              rat_max0_eq_zero_of_le (r_sub_nonpos hmgGe)
             refine wp_join_same_eb (ts := [f64])
               (fun (ch', ()) =>
                 f64IsFinite ch' = true →
@@ -884,14 +926,24 @@ private theorem eval_fin_mp_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             · fcall hAddHi; rename_i chN hChN; fsteps_nogrp; tactic =>
                                 intro hN; obtain ⟨hCF, hegF, hAdd⟩ := hChN hN
                                 have hegGe := (hEg1 hegF).2.2; have hp := hChG hCF
-                                rw [hcdT]; simp only [↓reduceIte]; grind)
+                                rw [hcdT]; simp only [↓reduceIte]
+                                have hmx : max (0 : Rat) (f64ValRat mg - f64ValRat muB) =
+                                    f64ValRat mg - f64ValRat muB := by
+                                  change (if (0 : Rat) ≤ f64ValRat mg - f64ValRat muB
+                                    then f64ValRat mg - f64ValRat muB else 0) = _
+                                  have hnn : 0 ≤ f64ValRat mg - f64ValRat muB := by
+                                    have h := r_sub_le (Rat.le_of_lt hmgGt)
+                                      (Rat.le_refl (a := f64ValRat muB))
+                                    rwa [Rat.sub_self] at h
+                                  rw [ite_eq_left hnn]
+                                rw [hmx]; exact r_tr (r_add_le hp hegGe) hAdd)
                         (fun _ (ch', ()) hCh' => by sym => fsteps_nogrp; tactic => exact hCh')
                   · -- `compDB = true && !(mg > mu)`
                     tactic =>
                       intro hCF; have hp := hChG hCF
                       have hmgLe := fcmp_gt_false_le hmgF hmuF (by assumption)
                       have hmaxE : max (0 : Rat) (f64ValRat mg - f64ValRat muB) = 0 :=
-                        rat_max0_eq_zero_of_le (by grind)
+                        rat_max0_eq_zero_of_le (r_sub_nonpos hmgLe)
                       rw [hmaxE]; cases compDB <;> simp [Rat.add_zero] <;> exact hp
                   · -- `compDB = false`
                     tactic =>
@@ -1197,9 +1249,11 @@ private theorem eval_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   rw [hflt.2] at hMul
                   by_cases hcd : l0c1HasCompDist st0.flags = true
                   · rw [ite_eq_left hcd] at hModeFull ⊢
-                    have hp := hModeFull.1 hCF; rw [rangeSum_full] at hp; grind
+                    have hp := hModeFull.1 hCF; rw [rangeSum_full] at hp
+                    rw [Rat.add_comm]; exact r_tr (r_add_le hp hMul) hAdd
                   · rw [ite_eq_right hcd] at hModeFull ⊢
-                    have hp := hModeFull hCF; rw [rangeSum_full] at hp; grind
+                    have hp := hModeFull hCF; rw [rangeSum_full] at hp
+                    rw [Rat.add_comm]; exact r_tr (r_add_le hp hMul) hAdd
               all_goals tactic =>
                 intro hCF
                 have hprod0 : ((st0.cardK.toNat - k1.toNat : Nat) : Rat) * f64ValRat muB = 0 := by
@@ -1214,7 +1268,8 @@ private theorem eval_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                      rw [h0]; simp [Rat.zero_mul])
                   | (have hmu0 : f64ValRat muB = 0 := by
                        refine Classical.byContradiction fun hnz => ?_
-                       have hgt := (fcmpLeaf_gt_zero_iff hmuF).mpr (by grind)
+                       have hgt := (fcmpLeaf_gt_zero_iff hmuF).mpr
+                         (Rat.not_le.mp fun hle => hnz (Rat.le_antisymm hle hmuNN))
                        have hf : fcmpLeaf .gt .d muB 0#64 = false := by
                          first | assumption | (change fcmpLeaf .gt .d muB 0 = false; assumption)
                        rw [hgt] at hf; cases hf
@@ -1264,7 +1319,8 @@ private theorem eval_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         intro hF; have h := hChC hF
                         have hcEq : cBV.toNat = st0.nComps.toNat := Nat.le_antisymm hcLe hcDone
                         rw [hcEq, finSum_lt_full_eq] at h
-                        dsimp only [baseConj]; rw [ite_eq_left hcdT]; grind
+                        dsimp only [baseConj, evalConjBase]; rw [ite_eq_left hcdT]
+                        rwa [← Rat.add_assoc]
                     · have hcLt : cBV.toNat < st0.nComps.toNat := Nat.lt_of_not_ge hcDone
                       have hcLtP : cBV.toNat < P.p := Nat.lt_of_lt_of_le hcLt hncLe
                       have hcLen : cBV.toNat < clgS.length := hclgSL ▸ n_lt_16mul hcLtP
@@ -1290,7 +1346,8 @@ private theorem eval_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                 · fcall hAddHi; rename_i chN hChN; fsteps_nogrp; tactic =>
                                     intro hN; obtain ⟨hCF, _, hAdd⟩ := hChN hN
                                     rw [hcgEq] at hAdd
-                                    have hp := hChC hCF; rw [eval_finSum_step hcLt]; grind
+                                    have hp := hChC hCF; rw [eval_finSum_step hcLt]
+                                    rw [← Rat.add_assoc]; exact r_tr (r_ar hp) hAdd
                                 · tactic =>
                                     intro hCF; have hp := hChC hCF
                                     have hcgLe0 := eval_gt0_false_le hcgF (by
@@ -1299,7 +1356,8 @@ private theorem eval_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                       | assumption
                                       | (change fcmpLeaf .gt .d (clgS[cBV.toNat]'hcLen) 0 = false;
                                          assumption))
-                                    rw [eval_finSum_step hcLt]; grind)
+                                    rw [eval_finSum_step hcLt, ← Rat.add_assoc]
+                                    have h1 := r_add_le hp hcgLe0; rwa [Rat.add_zero] at h1)
                             (fun _ (chN, ()) hChN => by
                               sym =>
                                 fsteps_nogrp
@@ -1479,7 +1537,7 @@ private theorem eval_col_ast_mp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 have hle := fcmp_gt_false_le hgjF hmF (by
                   rw [← hgBV, ← getElem_eq_getD mmaxS 0#64 hgLenM rfl]; assumption)
                 exact ⟨mmaxS, (by unfold evalAstCore; exact hmA), hmmaxSL, fun _ _ => rfl, hmF,
-                  by grind, fun _ => Rat.le_refl⟩)
+                  r_tr hgjGe hle, fun _ => Rat.le_refl⟩)
         (fun _ () _ ⟨rfl, hMono⟩ => by
           sym => fsteps_nogrp; tactic =>
             refine ⟨mmaxS.set gF.val gjHi, by unfold evalAstCore; rw [← hgBV]; fperm!,
@@ -1669,7 +1727,7 @@ private theorem eval_col_ast_undec_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               first | assumption | (change fcmpLeaf .gt .d dh 0 = false; assumption))
             exact ⟨f64IsFinite_zero,
               (by change 0 ≤ f64ValRat 0#64; rw [f64ValRat_zero]; exact Rat.le_refl),
-              (by change _ ≤ f64ValRat 0#64; rw [f64ValRat_zero]; grind)⟩)
+              (by change _ ≤ f64ValRat 0#64; rw [f64ValRat_zero]; exact r_tr hdhGe hle0)⟩)
     (fun _ (dhp, ()) ⟨hdhpF, hdhpNN, hdhpGe⟩ => ?_)
   let tmpBetaN := tmpBetaS.set jBV.toNat dhp
   have htbNL : tmpBetaN.length = P.p := by simp [tmpBetaN, htbSL]
@@ -1953,8 +2011,8 @@ private theorem eval_col_ast_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 rw [getElem_eq_getD lam0Ws 0#64 (hlam0L.symm ▸ hjLt) rfl] at hlmLe
                 rw [hcjEq] at hdhGe0
                 have hdhGe : f64ValRat (cjWs.getD jBV.toNat 0#64) -
-                    f64ValRat (lam0Ws.getD jBV.toNat 0#64) - f64ValRat muB ≤ f64ValRat dh := by
-                  grind
+                    f64ValRat (lam0Ws.getD jBV.toNat 0#64) - f64ValRat muB ≤ f64ValRat dh :=
+                  r_sub_add_le hlmLe hdhGe0
                 have hAst0 : ndTop.raw ⟨jBV.toNat, hjLt⟩ = 0#8 := by
                   have hne2 : ndTop.raw ⟨jBV.toNat, hjLt⟩ ≠ 2#8 := by
                     rw [← hAstEq]; exact bv8_ne_of_setWidth32_ne (b := 2#8) (by assumption)
@@ -2131,9 +2189,7 @@ private theorem eval_col_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
 
 /-! ## 5. Entry Point & `l0c1_eval_cj_top_wp` (`<= std3`) -/
 
-public section
-
-theorem l0c1_eval_cj_top_wp (Γ : Env)
+public theorem l0c1_eval_cj_top_wp (Γ : Env)
     (hAddLo : Γ.Has "f64_add_lo" f64AddLoSpec)
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)
     (hSubLo : Γ.Has "f64_sub_lo" f64SubLoSpec)
@@ -2381,8 +2437,6 @@ theorem l0c1_eval_cj_top_wp (Γ : Env)
           fsplit_wp (eval_col_loop_wp hAddLo hAddHi hSubLo hSubHiPos hMulHi hRo hPp hpM hlam0L
             hcompL hsbWf hKLe hM1 hmuF hmuNN hCompDEq hValid hwfTop htopL hclg3L hmmax4L
             hmcnt4L hcl3Ok hcl3Keep hmp4Ok hTopEq hm4 hErrWork hOkWork)
-
-end
 
 #assert_std3 l0c1_eval_cj_top_wp
 
