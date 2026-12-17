@@ -49,30 +49,49 @@ theorem rw_idx_arith {cap : Nat} (hcap : cap < 0x0FFFFFFF) {a : BitVec 32} (ha :
     ((BitVec.setWidth 64 a * 5#64 + 3#64) * 4#64).toNat % 4 = 0 ∧
     (BitVec.setWidth 64 a * 8#64).toNat / 8 = a.toNat ∧
     (BitVec.setWidth 64 a * 8#64).toNat % 8 = 0 := by
+  have ha_cap : a.toNat < 0x0FFFFFFF := Nat.lt_trans ha hcap
   have ha64 : (BitVec.setWidth 64 a).toNat = a.toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans ha_cap (by decide))]
+  have h5_lt : a.toNat * 5 < 2 ^ 64 :=
+    Nat.lt_trans (Nat.mul_lt_mul_of_pos_right ha_cap (by decide)) (by decide)
   have hm5 : (BitVec.setWidth 64 a * 5#64).toNat = 5 * a.toNat := by
-    rw [BitVec.toNat_mul, ha64]; have h5 : (5#64).toNat = 5 := rfl
-    rw [h5, Nat.mod_eq_of_lt (by omega)]; omega
+    rw [BitVec.toNat_mul, ha64, show (5#64).toNat = 5 from rfl, Nat.mod_eq_of_lt h5_lt,
+      Nat.mul_comm]
+  have h5ac : 5 * a.toNat < 5 * cap := Nat.mul_lt_mul_of_pos_left ha (by decide)
+  have h5a_cap : 5 * a.toNat < 5 * 0x0FFFFFFF := Nat.mul_lt_mul_of_pos_left ha_cap (by decide)
   have hadd : ∀ d < 4, (BitVec.setWidth 64 a * 5#64 + BitVec.ofNat 64 d).toNat =
       5 * a.toNat + d := by
-    intro d hd; rw [BitVec.toNat_add, hm5, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega : d < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
+    intro d hd
+    rw [BitVec.toNat_add, hm5, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (Nat.lt_trans hd (by decide) : d < 2 ^ 64),
+      Nat.mod_eq_of_lt (Nat.lt_trans (Nat.add_lt_add h5a_cap hd) (by decide))]
   have h4 : (4#64).toNat = 4 := rfl
   have h8 : (8#64).toNat = 8 := rfl
   have hmul4 : ∀ x : BitVec 64, x.toNat < 5 * cap + 5 →
       (x * 4#64).toNat / 4 = x.toNat ∧ (x * 4#64).toNat % 4 = 0 := by
-    intro x hx; rw [BitVec.toNat_mul, h4, Nat.mod_eq_of_lt (by omega)]; omega
-  have h0 := hmul4 (BitVec.setWidth 64 a * 5#64) (by rw [hm5]; omega)
-  have h1 := hmul4 (BitVec.setWidth 64 a * 5#64 + 1#64) (by rw [hadd 1 (by omega)]; omega)
-  have h2 := hmul4 (BitVec.setWidth 64 a * 5#64 + 2#64) (by rw [hadd 2 (by omega)]; omega)
-  have h3 := hmul4 (BitVec.setWidth 64 a * 5#64 + 3#64) (by rw [hadd 3 (by omega)]; omega)
+    intro x hx
+    have hx_lt : x.toNat < 5 * 0x0FFFFFFF + 5 :=
+      Nat.lt_trans hx (Nat.add_lt_add_right (Nat.mul_lt_mul_of_pos_left hcap (by decide)) 5)
+    have hx4 : x.toNat * 4 < 2 ^ 64 :=
+      Nat.lt_trans (Nat.mul_lt_mul_of_pos_right hx_lt (by decide)) (by decide)
+    rw [BitVec.toNat_mul, h4, Nat.mod_eq_of_lt hx4]
+    exact ⟨Nat.mul_div_cancel _ (by decide), Nat.mul_mod_left _ _⟩
+  have h0 := hmul4 (BitVec.setWidth 64 a * 5#64)
+    (by rw [hm5]; exact Nat.lt_of_lt_of_le h5ac (Nat.le_add_right _ _))
+  have h1 := hmul4 (BitVec.setWidth 64 a * 5#64 + 1#64)
+    (by rw [hadd 1 (by decide)]; exact Nat.add_lt_add h5ac (by decide))
+  have h2 := hmul4 (BitVec.setWidth 64 a * 5#64 + 2#64)
+    (by rw [hadd 2 (by decide)]; exact Nat.add_lt_add h5ac (by decide))
+  have h3 := hmul4 (BitVec.setWidth 64 a * 5#64 + 3#64)
+    (by rw [hadd 3 (by decide)]; exact Nat.add_lt_add h5ac (by decide))
+  have ha8 : a.toNat * 8 < 2 ^ 64 :=
+    Nat.lt_trans (Nat.mul_lt_mul_of_pos_right ha_cap (by decide)) (by decide)
   refine ⟨ha64, by rw [hm5] at h0; exact h0.1, h0.2,
-    by rw [hadd 1 (by omega)] at h1; exact h1.1, h1.2,
-    by rw [hadd 2 (by omega)] at h2; exact h2.1, h2.2,
-    by rw [hadd 3 (by omega)] at h3; exact h3.1, h3.2, ?_, ?_⟩
-  · rw [BitVec.toNat_mul, ha64, h8, Nat.mod_eq_of_lt (show a.toNat * 8 < 2 ^ 64 by omega)]; omega
-  · rw [BitVec.toNat_mul, ha64, h8, Nat.mod_eq_of_lt (show a.toNat * 8 < 2 ^ 64 by omega)]; omega
+    by rw [hadd 1 (by decide)] at h1; exact h1.1, h1.2,
+    by rw [hadd 2 (by decide)] at h2; exact h2.1, h2.2,
+    by rw [hadd 3 (by decide)] at h3; exact h3.1, h3.2, ?_, ?_⟩
+  · rw [BitVec.toNat_mul, ha64, h8, Nat.mod_eq_of_lt ha8]; exact Nat.mul_div_cancel _ (by decide)
+  · rw [BitVec.toNat_mul, ha64, h8, Nat.mod_eq_of_lt ha8]; exact Nat.mul_mod_left _ _
 
 theorem ndW_of_getElem {nd : List (BitVec 32)} {k : Nat} (hk : k < nd.length) :
     ndW nd k = (nd[k]'hk).toNat := by
@@ -87,15 +106,32 @@ theorem ofNat_mask64_eq_allOnes {w : Nat} (hw : w ≤ 64) :
     BitVec.ofNat w (mask64 w).toNat = BitVec.allOnes w := by
   let _ := hw; bv_bit_grind
 
+private theorem ndW_idx_lt {cap x d : Nat} (hx : x < cap) (hd : d < 5) : 5 * x + d < 5 * cap := by
+  have h5 : 5 * x + 5 ≤ 5 * cap := by rw [← Nat.mul_succ]; exact Nat.mul_le_mul_left 5 hx
+  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hd _) h5
+
+private theorem ndW_idx_arith {cap x d : Nat} (hCap : cap < 0x0FFFFFFF) (hx : x < cap)
+    (hd : d < 5) :
+    (x % 2 ^ 64 * (5 % 2 ^ 64) + d) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = 5 * x + d := by
+  have hxc : x < 0x0FFFFFFF := Nat.lt_trans hx hCap
+  have hx64 : x < 2 ^ 64 := Nat.lt_trans hxc (by decide)
+  have hx5 : x * 5 < 0x0FFFFFFF * 5 := Nat.mul_lt_mul_of_pos_right hxc (by decide)
+  have hx5d : x * 5 + d < 2 ^ 64 := Nat.lt_trans (Nat.add_lt_add hx5 hd) (by decide)
+  have hx5d4 : (x * 5 + d) * 4 < 2 ^ 64 :=
+    Nat.lt_trans (Nat.mul_lt_mul_of_pos_right (Nat.add_lt_add hx5 hd) (by decide)) (by decide)
+  rw [Nat.mod_eq_of_lt hx64, show 5 % 2 ^ 64 = 5 from rfl, show 4 % 2 ^ 64 = 4 from rfl,
+    Nat.mod_eq_of_lt hx5d, Nat.mod_eq_of_lt hx5d4, Nat.mul_div_cancel _ (by decide), Nat.mul_comm]
+
 theorem ndW_idx0_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
     {x : BitVec 32} (hx : x.toNat < cap) (hLen : s.outNd.length = 5 * cap) (c : BitVec 32)
     {hbi : x.toNat % 2 ^ 64 * (5 % 2 ^ 64) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 <
       s.outNd.length}
     (h : s.outNd[x.toNat % 2 ^ 64 * (5 % 2 ^ 64) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'hbi = c) :
     ndW s.outNd (5 * x.toNat) = c.toNat := by
-  have h0 : x.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * x.toNat := by omega
-  rw [ndW_of_getElem (by omega)]
-  exact congrArg BitVec.toNat (by simpa [h0] using h)
+  have h0 : x.toNat % 2 ^ 64 * (5 % 2 ^ 64) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = 5 * x.toNat :=
+    by simpa only [Nat.add_zero] using ndW_idx_arith hCap hx (d := 0) (by decide)
+  rw [ndW_of_getElem (hLen ▸ Nat.mul_lt_mul_of_pos_left hx (by decide))]
+  exact congrArg BitVec.toNat (by simpa only [h0] using h)
 
 private theorem ndW_idx1_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
     {x : BitVec 32} (hx : x.toNat < cap) (hLen : s.outNd.length = 5 * cap) (c : BitVec 32)
@@ -104,10 +140,9 @@ private theorem ndW_idx1_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
     (h : s.outNd[(x.toNat % 2 ^ 64 * (5 % 2 ^ 64) + 1) % 2 ^ 64 *
       (4 % 2 ^ 64) % 2 ^ 64 / 4]'hbi = c) :
     ndW s.outNd (5 * x.toNat + 1) = c.toNat := by
-  have h1 : (x.toNat % 18446744073709551616 * 5 + 1) * 4 %
-      18446744073709551616 / 4 = 5 * x.toNat + 1 := by omega
-  rw [ndW_of_getElem (by omega)]
-  exact congrArg BitVec.toNat (by simpa [h1] using h)
+  have h1 := ndW_idx_arith hCap hx (d := 1) (by decide)
+  rw [ndW_of_getElem (hLen ▸ ndW_idx_lt hx (by decide))]
+  exact congrArg BitVec.toNat (by simpa only [h1] using h)
 
 private theorem ndW_idx2_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
     {x : BitVec 32} (hx : x.toNat < cap) (hLen : s.outNd.length = 5 * cap) (c : BitVec 32)
@@ -116,10 +151,9 @@ private theorem ndW_idx2_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
     (h : s.outNd[(x.toNat % 2 ^ 64 * (5 % 2 ^ 64) + 2) % 2 ^ 64 *
       (4 % 2 ^ 64) % 2 ^ 64 / 4]'hbi = c) :
     ndW s.outNd (5 * x.toNat + 2) = c.toNat := by
-  have h2 : (x.toNat % 18446744073709551616 * 5 + 2) * 4 %
-      18446744073709551616 / 4 = 5 * x.toNat + 2 := by omega
-  rw [ndW_of_getElem (by omega)]
-  exact congrArg BitVec.toNat (by simpa [h2] using h)
+  have h2 := ndW_idx_arith hCap hx (d := 2) (by decide)
+  rw [ndW_of_getElem (hLen ▸ ndW_idx_lt hx (by decide))]
+  exact congrArg BitVec.toNat (by simpa only [h2] using h)
 
 private theorem ndW_idx3_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
     {x : BitVec 32} (hx : x.toNat < cap) (hLen : s.outNd.length = 5 * cap) (c : BitVec 32)
@@ -128,10 +162,9 @@ private theorem ndW_idx3_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
     (h : s.outNd[(x.toNat % 2 ^ 64 * (5 % 2 ^ 64) + 3) % 2 ^ 64 *
       (4 % 2 ^ 64) % 2 ^ 64 / 4]'hbi = c) :
     ndW s.outNd (5 * x.toNat + 3) = c.toNat := by
-  have h3 : (x.toNat % 18446744073709551616 * 5 + 3) * 4 %
-      18446744073709551616 / 4 = 5 * x.toNat + 3 := by omega
-  rw [ndW_of_getElem (by omega)]
-  exact congrArg BitVec.toNat (by simpa [h3] using h)
+  have h3 := ndW_idx_arith hCap hx (d := 3) (by decide)
+  rw [ndW_of_getElem (hLen ▸ ndW_idx_lt hx (by decide))]
+  exact congrArg BitVec.toNat (by simpa only [h3] using h)
 
 /-! ## 2. Uniform BV Rewriter Contracts -/
 
@@ -302,7 +335,7 @@ private theorem outDag_nd_bounds {cfg : RwCfg} {s : RwState} (hInv : OutDagInv c
     5 * x + 3 < s.outNd.length ∧ 5 * x + 2 < s.outNd.length := by
   have hle := Nat.lt_of_lt_of_le hx hInv.nnLe
   rw [hInv.outNdLen]
-  exact ⟨by omega, by omega⟩
+  exact ⟨ndW_idx_lt hle (by decide), ndW_idx_lt hle (by decide)⟩
 
 private structure OptNotCtx (cfg : RwCfg) (s : RwState) (w a : BitVec 32)
     (ea : BVExpr w.toNat) (R : Mem 64 → Prop) (Q : Post [i32]) where
@@ -692,7 +725,7 @@ public theorem rw_opt_not_wp (Γ : Env)
     (hFin : Γ.Has "rw_finish_bv" rwFinishBvSpec) :
     ∀ xs m Q X, rwOptNotSpec xs m Q X → Func.wp Γ rw_opt_not_body xs m Q X := by
   rintro ⟨stPtr, w, a, ⟨⟩⟩ mem Q X ⟨cfg, s, ea, R, rfl, hCfg, hInv, hm, ha, hga, hQ⟩
-  unfold Func.wp rw_opt_not_body
+  dsimp only [Func.wp, rw_opt_not_body]
   have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe
   have hndLen := hInv.outNdLen; have hok0Len := hInv.ok0Len; have hok1Len := hInv.ok1Len
   have ⟨_, hnd2⟩ := outDag_nd_bounds hInv ha
@@ -843,7 +876,7 @@ public theorem rw_opt_and_wp (Γ : Env)
     ∀ xs m Q X, rwOptAndSpec xs m Q X → Func.wp Γ rw_opt_and_body xs m Q X := by
   rintro ⟨stPtr, w, a0, b0, ⟨⟩⟩ mem Q X
     ⟨cfg, s, ea0, eb0, R, rfl, hCfg, hInv, hm, ha0, hb0, hga0, hgb0, hQ⟩
-  unfold Func.wp rw_opt_and_body
+  dsimp only [Func.wp, rw_opt_and_body]
   have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe
   have hndLen := hInv.outNdLen; have hok0Len := hInv.ok0Len; have hok1Len := hInv.ok1Len
   have hBox : OptBinCtx (· &&& ·) cfg s w ea0 eb0 R Q := ⟨hCfg, hInv, hQ⟩
@@ -1102,7 +1135,7 @@ public theorem rw_opt_or_wp (Γ : Env)
     ∀ xs m Q X, rwOptOrSpec xs m Q X → Func.wp Γ rw_opt_or_body xs m Q X := by
   rintro ⟨stPtr, w, a0, b0, ⟨⟩⟩ mem Q X
     ⟨cfg, s, ea0, eb0, R, rfl, hCfg, hInv, hm, ha0, hb0, hga0, hgb0, hQ⟩
-  unfold Func.wp rw_opt_or_body
+  dsimp only [Func.wp, rw_opt_or_body]
   have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe
   have hndLen := hInv.outNdLen; have hok0Len := hInv.ok0Len; have hok1Len := hInv.ok1Len
   have hBox : OptBinCtx (· ||| ·) cfg s w ea0 eb0 R Q := ⟨hCfg, hInv, hQ⟩
@@ -1349,7 +1382,7 @@ public theorem rw_opt_xor_wp (Γ : Env)
     ∀ xs m Q X, rwOptXorSpec xs m Q X → Func.wp Γ rw_opt_xor_body xs m Q X := by
   rintro ⟨stPtr, w, a0, b0, ⟨⟩⟩ mem Q X
     ⟨cfg, s, ea0, eb0, R, rfl, hCfg, hInv, hm, ha0, hb0, hga0, hgb0, hQ⟩
-  unfold Func.wp rw_opt_xor_body
+  dsimp only [Func.wp, rw_opt_xor_body]
   have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe
   have hndLen := hInv.outNdLen; have hok0Len := hInv.ok0Len; have hok1Len := hInv.ok1Len
   have hBox : OptBinCtx (· ^^^ ·) cfg s w ea0 eb0 R Q := ⟨hCfg, hInv, hQ⟩
