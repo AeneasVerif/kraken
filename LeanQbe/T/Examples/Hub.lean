@@ -1411,6 +1411,9 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpPlain
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.MutationTest
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinCb
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWpCore
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp2
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.WpDecode

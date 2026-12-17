@@ -424,6 +424,15 @@
 
 *PHOAS helper:* `lk_sf_popcnt64_swar` provides verified portable AArch64 `popcnt64` replacement via `sfReplacePopcnt64Fn`.
 
+
+#### `SingleFile/NativeBinCb.lean` (16 fns) — Parametric `.data.rel.ro` multi-binary native dispatch hook (`evalNativeBinRc`)
+
+| Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
+|---|---|---|---|---|
+| *(no upstream counterpart — parametric `.data.rel.ro` dispatch table matching)* | Read-only dotted-`Name` UTF-8 matcher, 40-byte `.data.rel.ro` table lookup, zero-init, argument & trigger recognizer | `lk_sf_nb_ro_str_eq_slice`, `lk_sf_nb_find_seg_start`, `lk_sf_nb_ro_name_eq_dotted`, `lk_sf_nb_table_find`, `lk_sf_nb_zero_bytes`, `lk_sf_nb_extract_args`, `lk_sf_nb_recognize_trigger` | `Deviation` | `[DIV-ACCEL]` |
+| *(no upstream counterpart — Mode-V proof-type builder & non-reentrant proof gate)* | `Qbe3WpSingleton` expected-type builder, `UInt64` literal constructor, empty-`lctx` `hooks = NULL` `<= std3` + `EnvPinned` proof gate | `lk_sf_nb_mk_app_borrowed_nat`, `lk_sf_nb_mk_u64_expr`, `lk_sf_nb_mk_expected_type`, `lk_sf_nb_check_proof` | `Deviation` | `[DIV-ACCEL]`, `[DIV-STD3-CACHE]`, `[DIV-ALLOC]` |
+| *(no upstream counterpart — zero-leak multi-binary runner & `AccelReduceCb` hook)* | Zero-leak `C0MultiHeap` input/work buffer allocators, verified `callInd` multi-binary runner, proof-gate orchestrator, and `lk_sf_native_bin_cb` entry hook (`0` edits to `SingleFile/Kernel.lean`, unlinked when `01_jit_hook.patch` is reverted) | `lk_sf_nb_alloc_copy_buf`, `lk_sf_nb_alloc_zero_work`, `lk_sf_nb_run_bin`, `lk_sf_nb_cb_gates`, `lk_sf_native_bin_cb` | `Deviation` | `[DIV-ACCEL]`, `[DIV-ALLOC]` |
+
 ---
 
 ## 3. Finite Explicit Intentional Divergence List
