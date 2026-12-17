@@ -1179,6 +1179,11 @@ vpunpckhdq (%rax), %xmm7, %xmm8
 vpunpckhqdq %ymm9, %ymm10, %ymm11
 vperm2i128 $0x20, %ymm1, %ymm2, %ymm3
 vperm2i128 $0x31, (%rax), %ymm4, %ymm5
+pclmulqdq $0x00, %xmm1, %xmm2
+pclmulqdq $0x11, 16(%rsp), %xmm3
+vpclmulqdq $0x01, %xmm1, %xmm2, %xmm3
+vpclmulqdq $0x10, (%rax), %ymm4, %ymm5
+vpclmulqdq $0x11, %zmm6, %zmm7, %zmm31
 ⸩
   ].allM agreesWithCombinatorParser
 
@@ -1444,6 +1449,40 @@ info: ⸨prog|
 ⸩
 
 end unpack
+
+section clmul
+
+#guard ⸨instr| pclmulqdq $0x10, (%rax), %xmm1 ⸩ =
+  Instr.avx .W64 .W128 (.pclmulqdq (.avx (.xmm .mm1))
+    (.mem { base := some (.reg .rax), idx := none, disp := .int64 0 }) (.int64 0x10))
+#guard ⸨instr| vpclmulqdq $0x01, %xmm1, %xmm2, %xmm3 ⸩ =
+  Instr.avx .W64 .W128 (.vpclmulqdq (.avx (.xmm .mm3)) (.avx (.xmm .mm2)) (.avx (.xmm .mm1)) (.int64 0x01))
+#guard ⸨instr| vpclmulqdq $0x11, (%rax), %zmm2, %zmm3 ⸩ =
+  Instr.avx .W64 .W512 (.vpclmulqdq (.avx (.zmm .mm3)) (.avx (.zmm .mm2))
+    (.mem { base := some (.reg .rax), idx := none, disp := .int64 0 }) (.int64 0x11))
+
+/-- error: type error: w128 != w256 -/
+#guard_msgs in
+#check ⸨prog| vpclmulqdq $0x00, %xmm1, %xmm2, %ymm3 ⸩
+
+/--
+info: ⸨prog|
+  pclmulqdq $0, %xmm1, %xmm2
+  pclmulqdq $17, 16(%rsp), %xmm3
+  vpclmulqdq $1, %xmm4, %xmm5, %xmm6
+  vpclmulqdq $16, (%rax), %ymm7, %ymm8
+  vpclmulqdq $17, %zmm9, %zmm10, %zmm31⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  pclmulqdq $0x00, %xmm1, %xmm2
+  pclmulqdq $0x11, 16(%rsp), %xmm3
+  vpclmulqdq $0x01, %xmm4, %xmm5, %xmm6
+  vpclmulqdq $0x10, (%rax), %ymm7, %ymm8
+  vpclmulqdq $0x11, %zmm9, %zmm10, %zmm31
+⸩
+
+end clmul
 
 section nop_and_align
 

@@ -225,3 +225,17 @@ def BitVec.permute2Halves (a b : BitVec 256) (imm : BitVec 8) : BitVec 256 :=
     else match (control.extractLsb' 0 2).toNat with
       | 0 => a0 | 1 => a1 | 2 => b0 | _ => b1
   .ofBitVec128x2 (pick (imm.extractLsb' 0 4), pick (imm.extractLsb' 4 4))
+
+/-- The carry-less product of `a` and `b`: their product as polynomials over GF(2), bit `i` being
+the coefficient of `x ^ i`. -/
+def BitVec.clmul {w : Nat} (a b : BitVec w) : BitVec (2 * w) :=
+  (List.range w).foldl (fun acc i =>
+    if b.getLsbD i then acc ^^^ (a.setWidth (2 * w) <<< i) else acc) 0#(2 * w)
+
+/-- Within each 16-byte block, the carry-less product of a quadword of `a` and a quadword of `b`.
+
+Bit 0 of `imm` picks the high quadword of `a` over its low one, and bit 4 does so for `b`. -/
+def BitVec.clmulQwords {w : Nat} (a b : BitVec w) (imm : BitVec 8) : BitVec w :=
+  BitVec.ofLanes w 128 fun block =>
+    let qword (v : BitVec w) (high : Bool) := v.lane 64 (2 * block + if high then 1 else 0)
+    BitVec.clmul (qword a (imm.getLsbD 0)) (qword b (imm.getLsbD 4))

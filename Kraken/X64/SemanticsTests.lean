@@ -268,6 +268,29 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
   | .require_read_access .. => true
   | _ => false
 
+/-! A carry-less product drops the carries: `(x + 1) ^ 2 = x ^ 2 + 1`, and `x ^ 63 * x ^ 63 = x ^ 126`. -/
+
+#guard BitVec.clmul 0b11#64 0b11#64 == 0b101#128 &&
+  BitVec.clmul (1#64 <<< 63) (1#64 <<< 63) == 1#128 <<< 126
+
+/-! In each 16-byte block, bit 0 of the immediate picks the quadword of the first factor, and bit 4 that of
+the second. -/
+
+#guard
+  let a := 0x0000000000000003_0000000000000002_0000000000000001_0000000000000008#256
+  let b := 0x0000000000000007_0000000000000006_0000000000000005_0000000000000004#256
+  a.clmulQwords b 0x01#8 == 0x0000000000000000000000000000000a_00000000000000000000000000000004#256 &&
+  a.clmulQwords b 0x10#8 == 0x0000000000000000000000000000000e_00000000000000000000000000000028#256
+
+/-! A legacy `pclmulqdq` faults on a memory operand that is not 16-byte aligned, and the VEX form does not. -/
+
+#guard match runAvx (w := .W128) (.pclmulqdq (.avx (.xmm .mm0)) at0x1008 (.int64 0)) with
+  | .gp_unaligned addr bytes => addr == 0x1008 && bytes == 16
+  | _ => false
+#guard match runAvx (w := .W128) (.vpclmulqdq (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008 (.int64 0)) with
+  | .require_read_access .. => true
+  | _ => false
+
 section nop_and_align
 
 private def nopAlignProg : Program := ⸨prog|
