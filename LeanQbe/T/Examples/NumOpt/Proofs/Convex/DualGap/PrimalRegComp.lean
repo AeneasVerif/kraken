@@ -41,25 +41,8 @@ open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.PrimalCompMath
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 open Float.Model
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs} (h : loadVal m t p = some v)
-    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem loadVal_f64_arr64_mul8 {a j : BitVec 64} {xs : List (BitVec 64)}
-    {R : Mem 64 → Prop} {m : Mem 64} (hi : j.toNat < xs.length) (h : (array64 a xs ⋆ R) m) :
-    loadVal m f64 (a + j * 8#64) = some xs[j.toNat] := by
-  rw [show a + j * 8#64 = a + BitVec.ofNat 64 (8 * j.toNat) from addr_mul8 a j j.toNat rfl]
-  rw [array64_focus a xs hi, sep_assoc] at h
-  exact loadVal_cell (t := f64) (by decide) h
-
-private theorem store_f64_arr64 {a : BitVec 64} {xs : List (BitVec 64)} {i : Nat} (v : BitVec 64)
-    {R : Mem 64 → Prop} {m : Mem 64} (hi : i < xs.length) (h : (array64 a xs ⋆ R) m) :
-    storeOk m f64 (a + BitVec.ofNat 64 (8 * i)) ∧
-      (array64 a (xs.set i v) ⋆ R) (storeMem m f64 (a + BitVec.ofNat 64 (8 * i)) v) := by
-  rw [array64_focus a xs hi, sep_assoc] at h
-  obtain ⟨h1, h2⟩ := store_cell (t := f64) v (by decide) h
-  exact ⟨h1, by rwa [array64_set a xs hi, sep_assoc]⟩
+open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Iv64ScalarComp.Kit (loadVal_f64_arr64_mul8
+  regime_res_abs_le store_array64_f64 wp_ld)
 
 private theorem fcmp_gt_zero_false_eq_zero {w : BitVec 64} {r : Rat}
     (hf : f64IsFinite w = true) (hv : f64ValRat w = r) (hnn : 0 ≤ r)
@@ -161,28 +144,6 @@ private c0_subexpr! puGrpInnerSub from puRegSub at
     array64 betaPtr betaWs ⋆ array64 work2nPtr rWs ⋆ array64 aPtr aWs ⋆
     array64 outPtr [out0.D_lo, out0.P_hi, out0.gap_hi, out0.rad_hi, out0.tmp_lo,
       out0.tmp_hi, out0.certified, out0.screenedCount, out0.errCode] ⋆ R) m
-
-private theorem regime_res_abs_le {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
-    {β : RVec p} (hBox : B.BoxFeas β) (i : Fin n) : (B.res β i).abs ≤ R.M_r := by
-  unfold BwenProblem.res BwenProblem.matVec vecSub BwenBoxRegime.M_r
-  have h1 := rat_abs_add_le (B.y i) (-(finSum fun j : Fin p => B.X i j * β j))
-  rw [rat_abs_neg, show B.y i + -(finSum fun j : Fin p => B.X i j * β j) =
-    B.y i - finSum fun j : Fin p => B.X i j * β j by grind] at h1
-  have h2 : (finSum fun j : Fin p => B.X i j * β j).abs ≤ (p : Rat) * R.M_X * R.M_β := by
-    have ha := finSum_abs_le_l1 (fun j : Fin p => B.X i j * β j)
-    unfold l1Norm at ha
-    have hb : finSum (fun j : Fin p => (B.X i j * β j).abs) ≤
-        finSum (fun _ : Fin p => R.M_X * R.M_β) := by
-      refine finSum_le fun j => ?_
-      rw [rat_abs_mul]
-      have hβj : (β j).abs ≤ R.M_β := by
-        have ⟨hl, hh⟩ := hBox j; have ⟨hlB, hhB⟩ := R.hbox j
-        rw [rat_abs_le_iff] at hlB hhB ⊢; grind
-      exact rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _) (R.hX i j) hβj
-    rw [finSum_const] at hb
-    have hmul : (p : Rat) * (R.M_X * R.M_β) = (p : Rat) * R.M_X * R.M_β := by grind
-    grind
-  have := R.hy i; grind
 
 private theorem regime_pen_coord_bd {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
     {β : RVec p} (hBox : B.BoxFeas β) (c : Fin p) :
@@ -637,14 +598,13 @@ public theorem pu_reg_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     · fsteps_straight
       have hmOut : (array64 outPtr [out0.D_lo, out0.P_hi, out0.gap_hi, out0.rad_hi, out0.tmp_lo,
           out0.tmp_hi, out0.certified, out0.screenedCount, out0.errCode] ⋆ _) m3 := fperm% hm4u
-      obtain ⟨hStOk, hStMem⟩ := store_f64_arr64 (i := 1) pHi
+      obtain ⟨hStOk, hStMem⟩ := store_array64_f64 (i := 1) pHi
         (by dsimp only [List.length]; decide) hmOut
       refine ⟨hStOk, ?_⟩; fsteps_straight
       dsimp only [Arg.val]
       exact hRetTrue rWs3 aWs3 pHi _ hrL3 haL3 (by dsimp only [PuMem]; fperm hStMem)
         ⟨hpF, hObjLo, hObjUb⟩
     · exact False.elim (not_iv_is_finite_false hpF hFinFalse)
-
 
 #assert_std3 pu_reg_comp_wp
 

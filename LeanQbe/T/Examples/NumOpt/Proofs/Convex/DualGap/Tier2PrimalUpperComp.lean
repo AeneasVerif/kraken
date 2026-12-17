@@ -52,6 +52,9 @@ open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Tier2PrimalComp
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 open Float.Model
+open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Iv64ScalarComp.Kit (bv64_add1_max bv64_addr_idx4
+  bv64_addr_idx8 list_lt nat_sub_succ_lt r_add_le rat_add_le_left rat_add_le_right store_array64_f64
+  wp_jnz_f wp_jnz_split wp_jnz_t)
 
 private c0_subexpr! puGrpInnerT2Sub from puRegSub at
   [to_group, body 0, to_group, body 0, to_jnz, jnzT,
@@ -84,49 +87,6 @@ private theorem wp_join0_same_eb {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     (hbody : ∀ (J : Cont []), P → wp Γ Q X ((bodies (J, ())).get Member.here ()) m) :
     wp Γ Q X (Expr.group bodies entry) m :=
   wp_join0_same P hbody hentry
-
-private theorem list_lt {α : Type} {xs : List α} (n : Nat) {i : Nat}
-    (hlen : xs.length = n) (hi : i < n) : i < xs.length := hlen ▸ hi
-
-private theorem bv64_addr_idx8 (base j : BitVec 64) :
-    base + j * 8#64 = base + BitVec.ofNat 64 (8 * j.toNat) :=
-  congrArg (base + ·) (by apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm])
-
-private theorem bv64_addr_idx4 (base j : BitVec 64) :
-    base + j * 4#64 = base + BitVec.ofNat 64 (4 * j.toNat) :=
-  congrArg (base + ·) (by apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm])
-
-private theorem nat_sub_succ_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self a)
-
-private theorem bv64_add1_max {j : BitVec 64} {n : Nat} (hj : j.toNat < n) (hn : n ≤ bwenMaxDim) :
-    (j + 1#64).toNat = j.toNat + 1 :=
-  bv64_add1_toNat j (Nat.lt_of_le_of_lt (Nat.le_trans hj hn) (by decide))
-
-private theorem rat_add_le_right {a b : Rat} (c : Rat) (h : a ≤ b) : a + c ≤ b + c :=
-  Rat.add_le_add_right.mpr h
-
-private theorem rat_add_le_left {a b : Rat} (c : Rat) (h : a ≤ b) : c + a ≤ c + b :=
-  Rat.add_le_add_left.mpr h
-
-private theorem rat_add_le_add {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  Rat.le_trans (rat_add_le_right c h1) (rat_add_le_left b h2)
-
-private theorem wp_jnz_t {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs} (hc : c.val = true)
-    (ht : wp Γ Q X t m) : wp Γ Q X (.jnz c t e) m :=
-  ⟨fun _ => ht, fun h => Bool.noConfusion (hc.symm.trans h)⟩
-
-private theorem wp_jnz_f {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs} (hc : c.val = false)
-    (he : wp Γ Q X e m) : wp Γ Q X (.jnz c t e) m :=
-  ⟨fun h => Bool.noConfusion (hc.symm.trans h), fun _ => he⟩
-
-private theorem wp_jnz_split {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs}
-    (ht : c.val = true → wp Γ Q X t m) (he : c.val = false → wp Γ Q X e m) :
-    wp Γ Q X (.jnz c t e) m :=
-  ⟨ht, he⟩
 
 private theorem wp_pu_ld_prob {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr betaPtr work2nPtr aPtr outPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
@@ -234,14 +194,6 @@ private theorem wp_pu_ld_gW {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} 
   ⟨pb.gWws[g.toNat]'hg, (ha.trans (bv64_addr_idx8 ps.pGroupW g)) ▸
     loadVal_array64 hg (fperm% (puMem_grp_pos hm hne)), hk⟩
 
-private theorem store_f64_arr64 {a : BitVec 64} {xs : List (BitVec 64)} {i : Nat} (v : BitVec 64)
-    {R : Mem 64 → Prop} {m : Mem 64} (hi : i < xs.length) (h : (array64 a xs ⋆ R) m) :
-    storeOk m f64 (a + BitVec.ofNat 64 (8 * i)) ∧
-      (array64 a (xs.set i v) ⋆ R) (storeMem m f64 (a + BitVec.ofNat 64 (8 * i)) v) := by
-  rw [array64_focus a xs hi, sep_assoc] at h
-  obtain ⟨h1, h2⟩ := store_cell (t := f64) v (by decide) h
-  exact ⟨h1, by rwa [array64_set a xs hi, sep_assoc]⟩
-
 private theorem wp_pu_st_out_phi {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {probPtr betaPtr work2nPtr aPtr outPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
     {betaWs rWs aWs : List (BitVec 64)} {out0 : BwenCertOutStruct} {R : Mem 64 → Prop}
@@ -254,7 +206,7 @@ private theorem wp_pu_st_out_phi {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XP
   unfold PuMem at hm
   have hmOut : (array64 outPtr [out0.D_lo, out0.P_hi, out0.gap_hi, out0.rad_hi, out0.tmp_lo,
       out0.tmp_hi, out0.certified, out0.screenedCount, out0.errCode] ⋆ _) m := fperm% hm
-  obtain ⟨hok, hst⟩ := store_f64_arr64 (i := 1) v.val (by dsimp only [List.length]; decide) hmOut
+  obtain ⟨hok, hst⟩ := store_array64_f64 (i := 1) v.val (by dsimp only [List.length]; decide) hmOut
   refine ⟨ha ▸ hok, hk _ ?_⟩
   unfold PuMem; exact fperm% (ha ▸ hst)
 
@@ -933,7 +885,7 @@ private theorem t2_reg1_max_step {M_reg M_ρ Ec Eb bp rj rj1 l1 rhoT rC r1 : Rat
       (Rat.mul_le_mul_of_nonneg_right (by decide : (12 : Rat) ≤ 32)
         (Rat.add_nonneg hMρ0 (by decide : (0 : Rat) ≤ 1)))
       (Rat.le_of_lt eta64_pos)
-    exact rat_add_le_add h1 h2
+    exact r_add_le h1 h2
   have hcast : ((j + 1 : Nat) : Rat) = (j : Rat) + 1 := Rat.natCast_add j 1
   have hd : ((j : Rat) + 1) * Ec = (j : Rat) * Ec + Ec := by rw [Rat.add_mul, Rat.one_mul]
   rw [hcast, hd] at hExtra
@@ -959,7 +911,7 @@ private theorem t2_reg1_max_step {M_reg M_ρ Ec Eb bp rj rj1 l1 rhoT rC r1 : Rat
       Rat.add_assoc ((j : Rat) * Ec) ((g : Rat) * Eb) Ec,
       Rat.add_comm ((g : Rat) * Eb) Ec, ← Rat.add_assoc ((j : Rat) * Ec) Ec]
   rw [hre] at hr2
-  have hsum : r1 ≤ M_reg + (1 / 2) * (M_reg + 1) := Rat.le_trans hr2 (rat_add_le_add hl1 hExtra)
+  have hsum : r1 ≤ M_reg + (1 / 2) * (M_reg + 1) := Rat.le_trans hr2 (r_add_le hl1 hExtra)
   have hM1 : M_reg ≤ M_reg + 1 := by
     have h := rat_add_le_left M_reg (by decide : (0 : Rat) ≤ 1); rwa [Rat.add_zero] at h
   have hhalf : (1 / 2 : Rat) * (M_reg + 1) ≤ M_reg + 1 := by
@@ -972,7 +924,7 @@ private theorem t2_reg1_max_step {M_reg M_ρ Ec Eb bp rj rj1 l1 rhoT rC r1 : Rat
   have h2m : (M_reg + 1) + (M_reg + 1) = 2 * (M_reg + 1) := by
     have h2 : (2 : Rat) = 1 + 1 := Rat.natCast_add 1 1
     rw [h2, Rat.add_mul, Rat.one_mul]
-  exact Rat.le_trans hsum (h2m ▸ rat_add_le_add hM1 hhalf)
+  exact Rat.le_trans hsum (h2m ▸ r_add_le hM1 hhalf)
 
 private theorem pu_grp_inner_t2_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {probPtr betaPtr work2nPtr aPtr outPtr reg_hi g g0 g1 gw : BitVec 64} {kd : BitVec 32}
@@ -1056,7 +1008,7 @@ private theorem pu_grp_inner_t2_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
       exact Rat.natCast_le_natCast.mpr h1
     have h1 := Rat.mul_le_mul_of_nonneg_right (Rat.natCast_le_natCast.mpr hk) hsmall.2.1
     have h2 := Rat.mul_le_mul_of_nonneg_right hgLeP hsmall.1
-    exact Rat.le_trans (rat_add_le_add h1 h2) hsmall.2.2
+    exact Rat.le_trans (r_add_le h1 h2) hsmall.2.2
   have hregHiNN : 0 ≤ f64ValRat reg_hi := by
     obtain ⟨sβ, hsβ, hsum⟩ := hregSnd0
     have h1 : 0 ≤ basePref sβ := finSum_nonneg fun k => by
@@ -1158,7 +1110,7 @@ private theorem pu_grp_inner_t2_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
       have h2 := hPrevSumBd j5a.toNat hjGe hjLe
       have h3 := hExtraUb j5a.toNat (Nat.le_of_lt hjP)
       rw [Rat.add_assoc (basePref sTight + rangeSum (P.g0 gF) j5a.toNat _)] at h1
-      have h4 := Rat.le_trans h1 (rat_add_le_add h2 h3)
+      have h4 := Rat.le_trans h1 (r_add_le h2 h3)
       have hM1 : T2.M_reg_t2 ≤ T2.M_reg_t2 + 1 := by
         have h := rat_add_le_left T2.M_reg_t2 (by decide : (0 : Rat) ≤ 1); rwa [Rat.add_zero] at h
       have h5 := Rat.le_trans h4 (rat_add_le_right _ hM1)
@@ -1324,7 +1276,7 @@ private theorem pu_grp_inner_t2_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
       have h2 := hPrevSumBd (P.g1 gF) (Nat.le_of_lt hg01) (Nat.le_refl _)
       have h3 := hExtraUb (P.g1 gF) hg1p
       rw [Rat.add_assoc (basePref sTight + rangeSum (P.g0 gF) (P.g1 gF) _)] at h1
-      have h4 := Rat.le_trans h1 (rat_add_le_add h2 h3)
+      have h4 := Rat.le_trans h1 (r_add_le h2 h3)
       have hM1 : T2.M_reg_t2 ≤ T2.M_reg_t2 + 1 := by
         have h := rat_add_le_left T2.M_reg_t2 (by decide : (0 : Rat) ≤ 1); rwa [Rat.add_zero] at h
       have h5 := Rat.le_trans h4 (rat_add_le_right _ hM1)
@@ -1394,7 +1346,7 @@ private theorem pu_reg_t2_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               (t2_pen_coord_bd T2 hBoxFeas j).1
         rw [finSum_const, ← Rat.mul_assoc] at hb
         exact Rat.le_trans ha hb
-      exact Rat.le_trans h1 (rat_add_le_add (T2.R.hy i) h2)
+      exact Rat.le_trans h1 (r_add_le (T2.R.hy i) h2)
     unfold normSq BwenBoxRegime.M_fit; rw [← finSum_const (n := P.n)]
     exact finSum_le fun i => rat_sq_le_sq_of_abs_le (by
       rw [rat_abs_of_nn T2.boxReg.M_r_nonneg]; exact hres i)
