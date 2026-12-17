@@ -26,6 +26,7 @@ Exercises:
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
 
 namespace LeanQbeTest.T.CecSeqFieldComposeTest
 
@@ -49,10 +50,7 @@ abbrev hsIfaces : Fin 3 → BlackboxIface
   | ⟨1, _⟩ => ⟨1 + busW + 1, 1 + 1 + busW⟩
   | ⟨2, _⟩ => ⟨1 + busW, 1 + busW⟩
 
-abbrev srcInLayout : PortLayout (hsIfaces 0).nIn :=
-  PortLayout.ofContiguous (1 + busW) #[⟨0, 1⟩, ⟨1, busW⟩] rfl
-
-abbrev srcOutLayout : PortLayout (hsIfaces 0).nOut :=
+abbrev ctrlDataLayout : PortLayout (1 + busW) :=
   PortLayout.ofContiguous (1 + busW) #[⟨0, 1⟩, ⟨1, busW⟩] rfl
 
 abbrev pipeInLayout : PortLayout (hsIfaces 1).nIn :=
@@ -61,21 +59,13 @@ abbrev pipeInLayout : PortLayout (hsIfaces 1).nIn :=
 abbrev pipeOutLayout : PortLayout (hsIfaces 1).nOut :=
   PortLayout.ofContiguous (1 + 1 + busW) #[⟨0, 1⟩, ⟨1, 1⟩, ⟨2, busW⟩] rfl
 
-abbrev sinkInLayout : PortLayout (hsIfaces 2).nIn :=
-  PortLayout.ofContiguous (1 + busW) #[⟨0, 1⟩, ⟨1, busW⟩] rfl
-
-abbrev sinkOutLayout : PortLayout (hsIfaces 2).nOut :=
-  PortLayout.ofContiguous (1 + busW) #[⟨0, 1⟩, ⟨1, busW⟩] rfl
-
 abbrev hsInLayouts : (s : Fin 3) → PortLayout (hsIfaces s).nIn
-  | ⟨0, _⟩ => srcInLayout
+  | ⟨0, _⟩ | ⟨2, _⟩ => ctrlDataLayout
   | ⟨1, _⟩ => pipeInLayout
-  | ⟨2, _⟩ => sinkInLayout
 
 abbrev hsOutLayouts : (s : Fin 3) → PortLayout (hsIfaces s).nOut
-  | ⟨0, _⟩ => srcOutLayout
+  | ⟨0, _⟩ | ⟨2, _⟩ => ctrlDataLayout
   | ⟨1, _⟩ => pipeOutLayout
-  | ⟨2, _⟩ => sinkOutLayout
 
 /-- Golden `src`: `st[0]` = `valid`, `st[1..1024]` = `data`.
 When `in_ready` (`inp 0`) is high (or `!valid`), captures `in_data` and sets `valid := true`. -/
@@ -371,71 +361,61 @@ private theorem hsSubsRespectsField (src pipe sink : SeqCircuit)
     exact congrFun (hSinkConst _ _ st) _
   | _ + 3 => omega
 
-private theorem pipeGold_respectsField :
-    RespectsFieldOutDeps pipeGold rfl rfl pipeInLayout pipeOutLayout
+private theorem pipe_respectsField (pipe : SeqCircuit)
+    (hIn : pipe.nIn = (hsIfaces 1).nIn) (hOut : pipe.nOut = (hsIfaces 1).nOut)
+    (h0 : ∀ inp1 inp2 st, inp1 pipeDnReadyIdx = inp2 pipeDnReadyIdx →
+      pipe.outFn (Bits.cast hIn.symm inp1) st ⟨0, by rw [hOut]; decide⟩ =
+        pipe.outFn (Bits.cast hIn.symm inp2) st ⟨0, by rw [hOut]; decide⟩)
+    (h1 : ∀ inp1 inp2 st, inp1 0 = inp2 0 →
+      pipe.outFn (Bits.cast hIn.symm inp1) st ⟨1, by rw [hOut]; decide⟩ =
+        pipe.outFn (Bits.cast hIn.symm inp2) st ⟨1, by rw [hOut]; decide⟩)
+    (h2 : ∀ inp1 inp2 st (j : Fin (hsIfaces 1).nOut) (hd : j.val - 1 < 1 + busW),
+      j.val ≠ 0 → j.val ≠ 1 →
+      inp1 ⟨j.val - 1, by show j.val - 1 < 1 + busW + 1; omega⟩ =
+        inp2 ⟨j.val - 1, by show j.val - 1 < 1 + busW + 1; omega⟩ →
+      pipe.outFn (Bits.cast hIn.symm inp1) st (j.cast hOut.symm) =
+        pipe.outFn (Bits.cast hIn.symm inp2) st (j.cast hOut.symm)) :
+    RespectsFieldOutDeps pipe hIn hOut pipeInLayout pipeOutLayout
       ((FieldDep.ofEdges hsInFields hsOutFields hsFieldEdges).subDep 1) := by
   intro g inp1 inp2 st hAgree j hjCont
   rw [FieldSpan.contains_iff] at hjCont
-  dsimp only [pipeGold, Bits.cast, Fin.cast]
   rcases g with ⟨_ | _ | _ | _, hg⟩
   · have hj0 : j.val = 0 := by change 0 ≤ j.val ∧ j.val < 0 + 1 at hjCont; omega
-    have hDnReady : AgreeOnField pipeInLayout.fields[2] inp1 inp2 :=
-      hAgree ⟨2, by decide⟩ rfl
-    have hBit := AgreeOnField.bit hDnReady (by decide : 1 + busW < (hsIfaces 1).nIn)
-    simp [hj0, hBit]
+    have hjFin : j = 0 := Fin.ext hj0; subst hjFin
+    exact h0 inp1 inp2 st (AgreeOnField.bit (hAgree ⟨2, by decide⟩ rfl)
+      (by decide : 1 + busW < (hsIfaces 1).nIn))
   · have hj1 : j.val = 1 := by change 1 ≤ j.val ∧ j.val < 1 + 1 at hjCont; omega
-    have hUpValid : AgreeOnField pipeInLayout.fields[0] inp1 inp2 :=
-      hAgree ⟨0, by decide⟩ rfl
-    have hBit : inp1 0 = inp2 0 :=
-      AgreeOnField.bit hUpValid (by decide : 0 < (hsIfaces 1).nIn)
-    simp [hj1, hBit]
-  · have hjRng : 2 ≤ j.val ∧ j.val < 2 + busW := by
-      change 2 ≤ j.val ∧ j.val < 2 + busW at hjCont; exact hjCont
-    have hUpData : AgreeOnField pipeInLayout.fields[1] inp1 inp2 :=
-      hAgree ⟨1, by decide⟩ rfl
-    have hj0 : j.val ≠ 0 := by omega
-    have hj1 : j.val ≠ 1 := by omega
-    have hd : j.val - 1 < 1 + busW := by omega
-    have hBit := AgreeOnField.get hUpData ⟨j.val - 1, by show j.val - 1 < 1 + busW + 1; omega⟩
-      (by change 1 ≤ j.val - 1; omega) (by change j.val - 1 < 1 + busW; omega)
-    simp only [hj0, hj1, ↓reduceIte, hd, ↓reduceDIte]
-    cases st 0
-    · exact hBit
-    · rfl
+    have hjFin : j = ⟨1, by decide⟩ := Fin.ext hj1; subst hjFin
+    exact h1 inp1 inp2 st (AgreeOnField.bit (hAgree ⟨0, by decide⟩ rfl)
+      (by decide : 0 < (hsIfaces 1).nIn))
+  · change 2 ≤ j.val ∧ j.val < 2 + busW at hjCont
+    exact h2 inp1 inp2 st j (by omega) (by omega) (by omega)
+      (AgreeOnField.get (hAgree ⟨1, by decide⟩ rfl)
+        ⟨j.val - 1, by show j.val - 1 < 1 + busW + 1; omega⟩
+        (by change 1 ≤ j.val - 1; omega) (by change j.val - 1 < 1 + busW; omega))
   · change _ < 3 at hg; omega
+
+private theorem pipeGold_respectsField :
+    RespectsFieldOutDeps pipeGold rfl rfl pipeInLayout pipeOutLayout
+      ((FieldDep.ofEdges hsInFields hsOutFields hsFieldEdges).subDep 1) :=
+  pipe_respectsField pipeGold rfl rfl
+    (fun _ _ _ h => by simp [Bits.cast, Fin.cast, h])
+    (fun _ _ _ h => by simp [Bits.cast, Fin.cast, h])
+    (fun _ _ st j hd hj0 hj1 h => by
+      dsimp only [pipeGold, Bits.cast, Fin.cast]
+      simp only [hj0, hj1, ↓reduceIte, hd, ↓reduceDIte]
+      cases st 0 <;> simp [h])
 
 private theorem pipeImpl_respectsField :
     RespectsFieldOutDeps pipeImpl rfl rfl pipeInLayout pipeOutLayout
-      ((FieldDep.ofEdges hsInFields hsOutFields hsFieldEdges).subDep 1) := by
-  intro g inp1 inp2 st hAgree j hjCont
-  rw [FieldSpan.contains_iff] at hjCont
-  dsimp only [pipeImpl, Bits.cast, Fin.cast]
-  rcases g with ⟨_ | _ | _ | _, hg⟩
-  · have hj0 : j.val = 0 := by change 0 ≤ j.val ∧ j.val < 0 + 1 at hjCont; omega
-    have hDnReady : AgreeOnField pipeInLayout.fields[2] inp1 inp2 :=
-      hAgree ⟨2, by decide⟩ rfl
-    have hBit := AgreeOnField.bit hDnReady (by decide : 1 + busW < (hsIfaces 1).nIn)
-    simp [hj0, hBit]
-  · have hj1 : j.val = 1 := by change 1 ≤ j.val ∧ j.val < 1 + 1 at hjCont; omega
-    have hUpValid : AgreeOnField pipeInLayout.fields[0] inp1 inp2 :=
-      hAgree ⟨0, by decide⟩ rfl
-    have hBit : inp1 0 = inp2 0 :=
-      AgreeOnField.bit hUpValid (by decide : 0 < (hsIfaces 1).nIn)
-    simp [hj1, hBit]
-  · have hjRng : 2 ≤ j.val ∧ j.val < 2 + busW := by
-      change 2 ≤ j.val ∧ j.val < 2 + busW at hjCont; exact hjCont
-    have hUpData : AgreeOnField pipeInLayout.fields[1] inp1 inp2 :=
-      hAgree ⟨1, by decide⟩ rfl
-    have hj0 : j.val ≠ 0 := by omega
-    have hj1 : j.val ≠ 1 := by omega
-    have hd : j.val - 1 < 1 + busW := by omega
-    have hBit := AgreeOnField.get hUpData ⟨j.val - 1, by show j.val - 1 < 1 + busW + 1; omega⟩
-      (by change 1 ≤ j.val - 1; omega) (by change j.val - 1 < 1 + busW; omega)
-    simp only [hj0, hj1, ↓reduceIte, hd, ↓reduceDIte]
-    cases st 0
-    · rfl
-    · exact hBit
-  · change _ < 3 at hg; omega
+      ((FieldDep.ofEdges hsInFields hsOutFields hsFieldEdges).subDep 1) :=
+  pipe_respectsField pipeImpl rfl rfl
+    (fun _ _ _ h => by simp [Bits.cast, Fin.cast, h])
+    (fun _ _ _ h => by simp [Bits.cast, Fin.cast, h])
+    (fun _ _ st j hd hj0 hj1 h => by
+      dsimp only [pipeImpl, Bits.cast, Fin.cast]
+      simp only [hj0, hj1, ↓reduceIte, hd, ↓reduceDIte]
+      cases st 0 <;> simp [h])
 
 private theorem hsGlue_respectsField :
     RespectsFieldGlueDeps hsGlue hsInLayouts hsOutLayouts
@@ -444,7 +424,7 @@ private theorem hsGlue_respectsField :
   rw [FieldSpan.contains_iff] at hiCont
   dsimp only [hsGlue]
   rcases s' with ⟨_ | _ | _ | _, hs'⟩
-  · dsimp only [hsInLayouts, srcInLayout] at hiCont
+  · dsimp only [hsInLayouts, ctrlDataLayout] at hiCont
     rcases f' with ⟨_ | _ | _, hf'⟩
     · have hi0 : i.val = 0 := by change 0 ≤ i.val ∧ i.val < 0 + 1 at hiCont; omega
       have hPipeReady : AgreeOnField pipeOutLayout.fields[0] (out1 1) (out2 1) :=
@@ -458,14 +438,14 @@ private theorem hsGlue_respectsField :
   · dsimp only [hsInLayouts, pipeInLayout] at hiCont
     rcases f' with ⟨_ | _ | _ | _, hf'⟩
     · have hi0 : i.val = 0 := by change 0 ≤ i.val ∧ i.val < 0 + 1 at hiCont; omega
-      have hSrcValid : AgreeOnField srcOutLayout.fields[0] (out1 0) (out2 0) :=
+      have hSrcValid : AgreeOnField ctrlDataLayout.fields[0] (out1 0) (out2 0) :=
         hAgree 0 ⟨0, by decide⟩ rfl
       have hBit := AgreeOnField.bit hSrcValid (by decide : 0 < (hsIfaces 0).nOut)
       simp only [hi0, ↓reduceDIte]
       exact hBit
     · have hiRng : 1 ≤ i.val ∧ i.val < 1 + busW := by
         change 1 ≤ i.val ∧ i.val < 1 + busW at hiCont; exact hiCont
-      have hSrcData : AgreeOnField srcOutLayout.fields[1] (out1 0) (out2 0) :=
+      have hSrcData : AgreeOnField ctrlDataLayout.fields[1] (out1 0) (out2 0) :=
         hAgree 0 ⟨1, by decide⟩ rfl
       have hi0 : i.val ≠ 0 := by omega
       have hiLt : i.val < 1 + busW := by omega
@@ -475,7 +455,7 @@ private theorem hsGlue_respectsField :
       exact hBit
     · have hiRng : 1 + busW ≤ i.val ∧ i.val < 1 + busW + 1 := by
         change 1 + busW ≤ i.val ∧ i.val < 1 + busW + 1 at hiCont; exact hiCont
-      have hSinkReady : AgreeOnField sinkOutLayout.fields[0] (out1 2) (out2 2) :=
+      have hSinkReady : AgreeOnField ctrlDataLayout.fields[0] (out1 2) (out2 2) :=
         hAgree 2 ⟨0, by decide⟩ rfl
       have hBit := AgreeOnField.bit hSinkReady (by decide : 0 < (hsIfaces 2).nOut)
       have hi0 : i.val ≠ 0 := by omega
@@ -483,7 +463,7 @@ private theorem hsGlue_respectsField :
       simp only [hi0, ↓reduceDIte, hiNotLt]
       exact hBit
     · change _ < 3 at hf'; omega
-  · dsimp only [hsInLayouts, sinkInLayout] at hiCont
+  · dsimp only [hsInLayouts, ctrlDataLayout] at hiCont
     rcases f' with ⟨_ | _ | _, hf'⟩
     · have hi0 : i.val = 0 := by change 0 ≤ i.val ∧ i.val < 0 + 1 at hiCont; omega
       have hPipeValid : AgreeOnField pipeOutLayout.fields[1] (out1 1) (out2 1) :=
@@ -726,11 +706,8 @@ abbrev batchShareMap : Fin 3 → Fin batchManifest.length
   | ⟨1, _⟩ => ⟨0, by decide⟩
   | ⟨2, _⟩ => ⟨1, by decide⟩
 
-abbrev laneInLayout : PortLayout laneIface.nIn :=
-  PortLayout.ofContiguous (1 + busW) #[⟨0, 1⟩, ⟨1, busW⟩] rfl
-
-abbrev laneOutLayout : PortLayout laneIface.nOut :=
-  PortLayout.ofContiguous (1 + busW) #[⟨0, 1⟩, ⟨1, busW⟩] rfl
+abbrev laneInLayout : PortLayout laneIface.nIn := ctrlDataLayout
+abbrev laneOutLayout : PortLayout laneIface.nOut := ctrlDataLayout
 
 abbrev aggInLayout : PortLayout aggIface.nIn :=
   PortLayout.ofContiguous (2 * (1 + busW))
@@ -789,51 +766,26 @@ abbrev batchRanks : Array Nat := #[
 theorem batchFieldAcyclic_rfl : checkFieldAcyclic batchFieldEdges batchRanks = true := rfl
 
 private theorem lane_respectsField (lane : SeqCircuit)
+    {dep : Fin laneOutLayout.fields.size → Fin laneInLayout.fields.size → Bool}
+    (hd0 : dep ⟨0, by decide⟩ ⟨0, by decide⟩ = true)
+    (hd1 : dep ⟨1, by decide⟩ ⟨1, by decide⟩ = true)
     (hIn : lane.nIn = laneIface.nIn) (hOut : lane.nOut = laneIface.nOut)
     (hOut0 : ∀ inp1 inp2 st, inp1 0 = inp2 0 →
       lane.outFn (Bits.cast hIn.symm inp1) st ⟨0, by rw [hOut]; decide⟩ =
         lane.outFn (Bits.cast hIn.symm inp2) st ⟨0, by rw [hOut]; decide⟩)
     (hOutData : ∀ inp st (j : Fin laneIface.nOut), j.val ≠ 0 →
       lane.outFn (Bits.cast hIn.symm inp) st (j.cast hOut.symm) = inp j) :
-    RespectsFieldOutDeps lane hIn hOut laneInLayout laneOutLayout
-      ((FieldDep.ofEdges bInF bOutF batchFieldEdges).subDep 0) := by
+    RespectsFieldOutDeps lane hIn hOut laneInLayout laneOutLayout dep := by
   intro g inp1 inp2 st hAgree j hjCont
   rw [FieldSpan.contains_iff] at hjCont
   rcases g with ⟨_ | _ | _, hg⟩
   · have hj0 : j.val = 0 := by change 0 ≤ j.val ∧ j.val < 0 + 1 at hjCont; omega
-    have hjFin : j = 0 := Fin.ext hj0
-    subst hjFin
-    have hBit := AgreeOnField.bit (hAgree ⟨0, by decide⟩ rfl) (by decide : 0 < laneIface.nIn)
-    exact hOut0 inp1 inp2 st hBit
-  · have hjRng : 1 ≤ j.val ∧ j.val < 1 + busW := by
-      change 1 ≤ j.val ∧ j.val < 1 + busW at hjCont; exact hjCont
+    have hjFin : j = 0 := Fin.ext hj0; subst hjFin
+    exact hOut0 inp1 inp2 st
+      (AgreeOnField.bit (hAgree ⟨0, by decide⟩ hd0) (by decide : 0 < laneIface.nIn))
+  · change 1 ≤ j.val ∧ j.val < 1 + busW at hjCont
     have hj0 : j.val ≠ 0 := by omega
-    have hBit := AgreeOnField.get (hAgree ⟨1, by decide⟩ rfl) j hjRng.1 hjRng.2
-    dsimp only
-    rw [hOutData inp1 st j hj0, hOutData inp2 st j hj0, hBit]
-  · change _ < 2 at hg; omega
-
-private theorem lane1_respectsField (lane : SeqCircuit)
-    (hIn : lane.nIn = laneIface.nIn) (hOut : lane.nOut = laneIface.nOut)
-    (hOut0 : ∀ inp1 inp2 st, inp1 0 = inp2 0 →
-      lane.outFn (Bits.cast hIn.symm inp1) st ⟨0, by rw [hOut]; decide⟩ =
-        lane.outFn (Bits.cast hIn.symm inp2) st ⟨0, by rw [hOut]; decide⟩)
-    (hOutData : ∀ inp st (j : Fin laneIface.nOut), j.val ≠ 0 →
-      lane.outFn (Bits.cast hIn.symm inp) st (j.cast hOut.symm) = inp j) :
-    RespectsFieldOutDeps lane hIn hOut laneInLayout laneOutLayout
-      ((FieldDep.ofEdges bInF bOutF batchFieldEdges).subDep 1) := by
-  intro g inp1 inp2 st hAgree j hjCont
-  rw [FieldSpan.contains_iff] at hjCont
-  rcases g with ⟨_ | _ | _, hg⟩
-  · have hj0 : j.val = 0 := by change 0 ≤ j.val ∧ j.val < 0 + 1 at hjCont; omega
-    have hjFin : j = 0 := Fin.ext hj0
-    subst hjFin
-    have hBit := AgreeOnField.bit (hAgree ⟨0, by decide⟩ rfl) (by decide : 0 < laneIface.nIn)
-    exact hOut0 inp1 inp2 st hBit
-  · have hjRng : 1 ≤ j.val ∧ j.val < 1 + busW := by
-      change 1 ≤ j.val ∧ j.val < 1 + busW at hjCont; exact hjCont
-    have hj0 : j.val ≠ 0 := by omega
-    have hBit := AgreeOnField.get (hAgree ⟨1, by decide⟩ rfl) j hjRng.1 hjRng.2
+    have hBit := AgreeOnField.get (hAgree ⟨1, by decide⟩ hd1) j hjCont.1 hjCont.2
     dsimp only
     rw [hOutData inp1 st j hj0, hOutData inp2 st j hj0, hBit]
   · change _ < 2 at hg; omega
@@ -928,10 +880,10 @@ abbrev batchSpecGold : FieldHierSpec 3 batchIfaces :=
     batchFieldEdges batchRanks
     (fun s => by
       rcases s with ⟨_ | _ | _ | _, hs⟩
-      · exact lane_respectsField laneGold rfl rfl
+      · exact lane_respectsField laneGold rfl rfl rfl rfl
           (fun inp1 inp2 st h => by simp [laneGold, h])
           (fun inp st j hj0 => by simp [laneGold, hj0])
-      · exact lane1_respectsField laneGold rfl rfl
+      · exact lane_respectsField laneGold rfl rfl rfl rfl
           (fun inp1 inp2 st h => by simp [laneGold, h])
           (fun inp st j hj0 => by simp [laneGold, hj0])
       · exact agg_respectsField aggGold rfl rfl
@@ -948,10 +900,10 @@ abbrev batchSpecImpl : FieldHierSpec 3 batchIfaces :=
     batchFieldEdges batchRanks
     (fun s => by
       rcases s with ⟨_ | _ | _ | _, hs⟩
-      · exact lane_respectsField laneImpl rfl rfl
+      · exact lane_respectsField laneImpl rfl rfl rfl rfl
           (fun inp1 inp2 st h => by simp [laneImpl, h])
           (fun inp st j hj0 => by simp [laneImpl, hj0])
-      · exact lane1_respectsField laneImpl rfl rfl
+      · exact lane_respectsField laneImpl rfl rfl rfl rfl
           (fun inp1 inp2 st h => by simp [laneImpl, h])
           (fun inp st j hj0 => by simp [laneImpl, hj0])
       · exact agg_respectsField aggImpl rfl rfl
