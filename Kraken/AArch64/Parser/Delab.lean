@@ -133,6 +133,22 @@ private def evalCondCode? (e : Expr) : Option CondCode :=
   | CondCode.AL => some .AL | CondCode.NV => some .NV
   | _           => none
 
+private def evalBarrierOp? (e : Expr) : Option BarrierOp :=
+  match_expr e with
+  | BarrierOp.sy => some .sy
+  | BarrierOp.st => some .st
+  | BarrierOp.ld => some .ld
+  | BarrierOp.ish => some .ish
+  | BarrierOp.ishst => some .ishst
+  | BarrierOp.ishld => some .ishld
+  | BarrierOp.nsh => some .nsh
+  | BarrierOp.nshst => some .nshst
+  | BarrierOp.nshld => some .nshld
+  | BarrierOp.osh => some .osh
+  | BarrierOp.oshst => some .oshst
+  | BarrierOp.oshld => some .oshld
+  | _ => none
+
 private def evalPrefetchOp? (e : Expr) : Option PrefetchOp :=
   match_expr e with
   | PrefetchOp.pldl1keep => some .pldl1keep | PrefetchOp.pldl1strm => some .pldl1strm
@@ -253,6 +269,13 @@ def delabCond : DelabM (TSyntax `aarch64_cond) := do
   else
     let t ← delab
     annotateStx (← `(aarch64_cond| ❰ $t ❱))
+
+def delabBarrierOp : DelabM (TSyntax `aarch64_barrier) := do
+  if let some op := evalBarrierOp? (← getExpr) then
+    annotateStx (mkSuffixed `aarch64_barrier "" (toString op))
+  else
+    let t ← delab
+    annotateStx (← `(aarch64_barrier| ❰ $t ❱))
 
 def delabPrefetchOp : DelabM (TSyntax `aarch64_prfop) := do
   if let some op := evalPrefetchOp? (← getExpr) then
@@ -897,6 +920,15 @@ private def delabCondBranchOp (w? : Option RegWidth) : DelabM (TSyntax `aarch64_
     let prf ← withNaryArg 0 delabPrefetchOp
     let m ← withNaryArg 1 (delabScaledAddr (some 8) (allowIndexed := false))
     `(aarch64_instr| prfm $prf:aarch64_prfop, $m:aarch64_mem)
+  | Operation.DMB _ =>
+    let op ← withNaryArg 0 delabBarrierOp
+    `(aarch64_instr| dmb $op:aarch64_barrier)
+  | Operation.DSB _ =>
+    let op ← withNaryArg 0 delabBarrierOp
+    `(aarch64_instr| dsb $op:aarch64_barrier)
+  | Operation.ISB =>
+    unless w? == some .W64 do failure
+    `(aarch64_instr| isb)
   | _ => failure
 
 /-- Delaborate an `Operation w` inside `Instr.mk w op` into an `aarch64_instr`. -/
