@@ -1457,13 +1457,53 @@ theorem VEnv.IsUnitLike.of_forall_eq {env : SpecVEnv} {U : Nat} {Γ : List VExpr
     exact .etaZero (fun a ha => h a c ha hc)
   · exact .etaZero (c := .sort .zero) (fun a ha => False.elim (hinh ⟨a, ha⟩))
 
+/-- Strip `n` leading syntactic `forallE` binders (used by `leanTcUnitParamLoop`). -/
+@[expose] def stripPiN : Nat → LkExpr → Option LkExpr
+  | 0, e => some e
+  | n + 1, .forallE _ _ b _ => stripPiN n b
+  | _ + 1, _ => none
+
+/-- Semantic `∀`-spine termination bound (holds in every normalizing, confluent CIC with
+`d = piDepth (nf T)`), discharging `leanTcUnitPiLoop` WITHOUT strengthening `lk_tc_whnf`! -/
+@[expose] def PiSpineBound (env : SpecVEnv) (U : Nat) : Nat → List VExpr → VExpr → Prop
+  | 0, Γ, T => ∀ A B w, ¬ env.IsDefEq U Γ T (.forallE A B) (.sort w)
+  | d + 1, Γ, T => ∀ A B w, env.IsDefEq U Γ T (.forallE A B) (.sort w) →
+      ∀ nxt w', env.IsDefEq U (A :: Γ) B nxt (.sort w') →
+      PiSpineBound env U d (A :: Γ) nxt
+
+/-- WHNF-Pi exposure predicate: whenever `e'` is definitionally equal to a `∀`-type, `eE` exposes
+a syntactic `.forallE` head (`lkExprCtorTag eE = 7#32`, never hidden behind `.mdata`/aliases). -/
+@[expose] def WhnfPiExposed (env : SpecVEnv) (U : Nat) (Γ : List VExpr)
+    (eE : LkExpr) (e' : VExpr) : Prop :=
+  (∃ A B w, env.IsDefEq U Γ e' (.forallE A B) (.sort w)) → lkExprCtorTag eE = 7#32
+
+/-- Exact fresh-`fvar` extension sequence `Δn = Δ.pushLam (some fid_0) dom_0 ...` matching
+`lk_lctx_mk_lambda`'s required top-of-context fvar bindings! -/
+inductive VLCtxPushFVars (Δ : VLCtx) : List LkName → List VExpr → VLCtx → Prop where
+  | nil : VLCtxPushFVars Δ [] [] Δ
+  | snoc {fids : List LkName} {doms : List VExpr} {Δ1 : VLCtx} {fid : LkName} {dom : VExpr} :
+      VLCtxPushFVars Δ fids doms Δ1 →
+      vLCtxFreshFVar Δ1 fid →
+      VLCtxPushFVars Δ (fids ++ [fid]) (doms ++ [dom]) (Δ1.pushLam (some fid) dom)
+
+/-- Companion heap-backed denotation for `Env` structures (`ConstantInfo`, `InductVal`, `CtorVal`,
+`RecVal`, `Level` lists) and live RC-valid object pointers (incl. tagged scalars such as `1#64`). -/
+structure TcStructDen where
+  cinfo : BitVec 64 → LkConstInfo → Prop
+  inductVal : BitVec 64 → LkInductiveVal → Prop
+  ctorVal : BitVec 64 → LkConstructorVal → Prop
+  recVal : BitVec 64 → LkRecursorVal → Prop
+  levelList : BitVec 64 → List LkLevel → Prop
+  liveObj : BitVec 64 → Prop
+
 /-- Field-telescope witness built step-by-step by `leanTcUnitFieldLoop` (`is_unit_like` Loop 3):
 each Pi field domain is `VEnv.IsUnitLike`, and its body reduces via `whnf` to the next telescope
-step until reaching the target inductive type `ind'`. -/
+step until reaching a type definitionally equal to the target inductive type `ind'`. -/
 inductive UnitFieldTele (env : SpecVEnv) (U : Nat) :
     List VExpr → VExpr → VExpr → Prop where
-  | nil {Γ : List VExpr} {ind' : VExpr} :
-      UnitFieldTele env U Γ ind' ind'
+  | nil {Γ : List VExpr} {cur ind' : VExpr} {w : VLevel} :
+      env.IsDefEq U Γ cur ind' (.sort w) →
+      UnitFieldTele env U Γ cur ind'
   | cons {Γ : List VExpr} {A B nxt ind' : VExpr} {u w : VLevel} :
       env.HasType U Γ A (.sort u) →
       env.IsUnitLike U Γ A →
@@ -1603,9 +1643,10 @@ structure TcDefEqMeta (env : SpecVEnv) (lkenv : LkEnv)
   const_inv : ∀ {U Γ c ls T}, env.CtxWF U Γ → env.HasType U Γ (.const c ls) T →
     ∃ ci, env.constants c = some ci ∧ ls.length = ci.uvars ∧ (∀ l ∈ ls, l.WF U)
   /-- Structure-$\eta$ soundness for `try_eta_struct_core`: whenever `indNm` has `hasEta = true`,
-  `ctorNm` is its constructor (`numParams`), `ownT' : sTy'`, `ownS' = C.mk (params ++ fields) :
-  sTy'`, and every field `j < fields.length` satisfies `.proj indNm j ownT ≡ fields[j]`, then
-  `ownT' ≡ ownS' : sTy'`. -/
+  `ctorNm` is its constructor (`numParams`, `numFields`), `ownT' : sTy'`,
+  `ownS' = C.mk (params ++ fields) : sTy'` with `params.length = cv.numParams` AND
+  `fields.length = cv.numFields`, and every field `j < fields.length` satisfies
+  `.proj indNm j ownT ≡ fields[j]`, then `ownT' ≡ ownS' : sTy'`. -/
   struct_eta_defeq : ∀ {lps Δ indNm ctorNm cv ls} {params fields : List LkExpr}
       {ownT ownS ownT' ownS' sTy'},
     env.CtxWF lps.length Δ.toVCtx →
@@ -1615,6 +1656,7 @@ structure TcDefEqMeta (env : SpecVEnv) (lkenv : LkEnv)
     TrExprS env lkenv lps Δ ownS ownS' →
     ownS = (params ++ fields).foldl .app (.const ctorNm ls) →
     params.length = cv.numParams →
+    fields.length = cv.numFields →
     env.HasType lps.length Δ.toVCtx ownT' sTy' →
     env.HasType lps.length Δ.toVCtx ownS' sTy' →
     (∀ (j : Nat) (hj : j < fields.length),
@@ -1632,24 +1674,67 @@ structure TcDefEqMeta (env : SpecVEnv) (lkenv : LkEnv)
     TrExprS env lkenv lps Δ ownS ownS' →
     ownS = (params ++ fields).foldl .app (.const ctorNm ls) →
     params.length = cv.numParams →
+    fields.length = cv.numFields →
     env.HasType lps.length Δ.toVCtx ownT' sTy' →
     env.HasType lps.length Δ.toVCtx ownS' sTy' →
     ∀ (j : Nat), j < fields.length →
       ∃ pr' Tj, TrExprS env lkenv lps Δ (.proj indNm j ownT) pr' ∧
         env.HasType lps.length Δ.toVCtx pr' Tj
+  /-- A well-typed `hasEta = true` structure constructor application never exceeds
+  `cv.numParams + cv.numFields` arguments (its codomain `I params` is an inductive, not a `∀`). -/
+  hasEta_ctor_arity_bound : ∀ {lps Δ ctorNm cv ls} {args : List LkExpr} {s' Ts},
+    env.CtxWF lps.length Δ.toVCtx →
+    lkenv.find? ctorNm = some (.ctorInfo cv) →
+    (∃ iv, lkenv.find? cv.induct = some (.inductInfo iv) ∧ iv.hasEta = true) →
+    TrExprS env lkenv lps Δ (args.foldl .app (.const ctorNm ls)) s' →
+    env.HasType lps.length Δ.toVCtx s' Ts →
+    args.length ≤ cv.numParams + cv.numFields ∧ cv.numParams + cv.numFields < 2 ^ 64
   /-- Unit-like structure soundness for `is_unit_like`: whenever `indNm` has `hasEta = true`,
-  `iv.ctors = ctorNm :: _`, `ind = I.{ls} params : Sort w`, and the parameter-instantiated
-  constructor type `cty'` satisfies `UnitFieldTele env lps.length Δ.toVCtx cty' ind'`, then
+  `iv.ctors = ctorNm :: _`, `ind = I.{ls} params : Sort w`, and `cty'` is the `lparams`-instantiated
+  and `params`-peeled constructor type of `ctorNm` satisfying `UnitFieldTele ... cty' ind'`, then
   `ind'` is `VEnv.IsUnitLike`! -/
-  unit_like_struct_sound : ∀ {lps Δ indNm iv ctorNm cv ls} {params : List LkExpr} {ind' w cty'},
+  unit_like_struct_sound : ∀ {lps Δ indNm iv ctorNm cv ls} {params : List LkExpr}
+      {bodyE : LkExpr} {ind' w cty'},
     env.CtxWF lps.length Δ.toVCtx →
     lkenv.find? indNm = some (.inductInfo iv) → iv.hasEta = true →
     iv.ctors = ctorNm :: iv.ctors.tail →
     lkenv.find? ctorNm = some (.ctorInfo cv) →
+    cv.induct = indNm →
+    params.length = cv.numParams →
+    stripPiN cv.numParams
+      (cv.toConstantVal.type.instantiateLParamsPure cv.toConstantVal.levelParams ls) = some bodyE →
     TrExprS env lkenv lps Δ (params.foldl .app (.const indNm ls)) ind' →
+    TrExprS env lkenv lps Δ (bodyE.instantiatePure 0 params true) cty' →
     env.HasType lps.length Δ.toVCtx ind' (.sort w) →
     UnitFieldTele env lps.length Δ.toVCtx cty' ind' →
     env.IsUnitLike lps.length Δ.toVCtx ind'
+  /-- Constructor field-telescope invariant for `is_unit_like` (purely semantic `IsDefEq` codomain
+  at non-Pi-defeq endpoints — zero syntactic `cur' = indF'` requirement!). -/
+  ctor_field_tele : ∀ {lps Δ indNm iv ctorNm} {cval : LkConstInfo} {ls}
+      {params : List LkExpr} {ind' w},
+    env.CtxWF lps.length Δ.toVCtx →
+    lkenv.find? indNm = some (.inductInfo iv) → iv.hasEta = true →
+    iv.ctors = ctorNm :: iv.ctors.tail →
+    lkenv.find? ctorNm = some cval →
+    TrExprS env lkenv lps Δ (params.foldl .app (.const indNm ls)) ind' →
+    env.HasType lps.length Δ.toVCtx ind' (.sort w) →
+    ∃ cv : LkConstructorVal, cval = .ctorInfo cv ∧ cv.induct = indNm ∧
+      params.length = cv.numParams ∧
+      ∀ (bodyE : LkExpr),
+        stripPiN params.length
+          (cv.toConstantVal.type.instantiateLParamsPure cv.toConstantVal.levelParams ls) =
+          some bodyE →
+        let cty1E := bodyE.instantiatePure 0 params true
+        ∃ (cty1' : VExpr) (wC : VLevel) (R : VLCtx → VExpr → VExpr → Prop),
+          lkExprLC cty1E ∧ TrExprS env lkenv lps Δ cty1E cty1' ∧
+          WhnfPiExposed env lps.length Δ.toVCtx cty1E cty1' ∧
+          env.HasType lps.length Δ.toVCtx cty1' (.sort wC) ∧ R Δ cty1' ind' ∧
+          (∀ Δf cur' indF', R Δf cur' indF' →
+            (∀ A B wP, ¬ env.IsDefEq lps.length Δf.toVCtx cur' (.forallE A B) (.sort wP)) →
+            ∃ wF, env.IsDefEq lps.length Δf.toVCtx cur' indF' (.sort wF)) ∧
+          (∀ Δf A B indF' fid nxt wN, R Δf (.forallE A B) indF' →
+            env.IsDefEq lps.length (A :: Δf.toVCtx) B nxt (.sort wN) →
+            R (Δf.pushLam (some fid) A) nxt (indF'.liftN 1 0))
   /-- Standard declarative CIC typing-uniqueness type-cast (`VEnv.IsDefEq` independent of heap
   pointers, matching `TcEnvMeta.of_type_uniq`). -/
   defeq_cast_v : ∀ {U Γ e1 e2 T1 T2}, env.CtxWF U Γ →
@@ -1660,15 +1745,20 @@ structure TcDefEqMeta (env : SpecVEnv) (lkenv : LkEnv)
     env.CtxWF lps.length Δ.toVCtx →
     TrExprS env lkenv lps Δ e e1 → TrExprS env lkenv lps Δ e e2 →
     env.HasType lps.length Δ.toVCtx e1 T → env.IsDefEq lps.length Δ.toVCtx e1 e2 T
-  /-- Standard CIC strengthening for unused binders (`dont_care` path in `is_def_eq_binding`). -/
+  /-- Standard CIC strengthening for unused binders (`dont_care` path in `is_def_eq_binding`),
+  using `IsDefEq` rather than syntactic equality so `.proj` motives with β-redexes are sound! -/
   strengthen_lc : ∀ {lps Δ A e e' T},
     env.CtxWF lps.length (A :: Δ.toVCtx) →
     lkExprLC e →
     TrExprS env lkenv lps (Δ.pushLam none A) e e' →
     env.HasType lps.length (A :: Δ.toVCtx) e' T →
-    ∃ e0' T0, TrExprS env lkenv lps Δ e e0' ∧ e' = e0'.liftN 1 0 ∧
+    ∃ e0' T0, TrExprS env lkenv lps Δ e e0' ∧
       env.HasType lps.length Δ.toVCtx e0' T0 ∧
-      (∀ v, T = .sort v → T0 = .sort v)
+      env.IsDefEq lps.length (A :: Δ.toVCtx) e' (e0'.liftN 1 0) T
+  /-- Standard CIC strong-normalization/confluence `∀`-spine depth bound (used by `is_unit_like`
+  Loop 1 without strengthening `lk_tc_whnf`'s postcondition). -/
+  pi_spine_bound : ∀ {U Γ T w}, env.CtxWF U Γ → env.HasType U Γ T (.sort w) →
+    ∃ d : Nat, PiSpineBound env U d Γ T
 
 /-- Well-typed `TrExprS` is invariant under `CtxConv` between contexts with matching lookups! -/
 theorem trExprS_ctxConv {env : SpecVEnv} {lkenv : LkEnv} {denE : BitVec 64 → LkExpr → Prop}
@@ -2015,12 +2105,6 @@ theorem lkExprSize_open_fvar (e : LkExpr) (fid : LkName) :
   | .forallE _ _ b _ => lkPiArity b + 1
   | _ => 0
 
-/-- Strip `n` leading syntactic `forallE` binders (used by `leanTcUnitParamLoop`). -/
-@[expose] def stripPiN : Nat → LkExpr → Option LkExpr
-  | 0, e => some e
-  | n + 1, .forallE _ _ b _ => stripPiN n b
-  | _ + 1, _ => none
-
 theorem lkPiArity_open_fvar (e : LkExpr) (fid : LkName) :
     ∀ off, lkPiArity (e.instantiatePure off [.fvar fid] false) = lkPiArity e := by
   induction e with
@@ -2047,19 +2131,21 @@ theorem lkPiArity_open_fvar (e : LkExpr) (fid : LkName) :
     intro off; unfold LkExpr.instantiatePure
     simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, lkPiArity]
 
-/-- Exact frame predicate for a `ScopedU64Vec` (`collectAppArgsSpec`) allocated in `TcFrame`. -/
+/-- Exact frame predicate for a `ScopedU64Vec` (`collectAppArgsSpec`) allocated in `TcFrame`,
+including freshness `frBase.allocs data = none` so `lkLiveHeapInvCoreFramed_free_vec` applies! -/
 @[expose] def u64VecFrame (frBase : TcFrame) (data : BitVec 64) (xs : List (BitVec 64))
     (fr : TcFrame) : Prop :=
   if data = 0#64 then xs = [] ∧ fr = frBase
-  else ∃ capB : Nat, 8 * xs.length ≤ capB ∧ capB < 2 ^ 64 ∧
+  else frBase.allocs data = none ∧ ∃ capB : Nat, 8 * xs.length ≤ capB ∧ capB < 2 ^ 64 ∧
     fr = frBase.pushAlloc data capB (u64VecMem data capB xs)
 
-/-- Exact frame predicate for a growable `ScopedObjVec` (`mObjVecPushExpr`) in `TcFrame`. -/
+/-- Exact frame predicate for a growable `ScopedObjVec` (`mObjVecPushExpr`) in `TcFrame`,
+including freshness `frBase.allocs data = none` so `realloc`/`free` framing applies cleanly! -/
 @[expose] def objVecFrame (frBase : TcFrame) (data cap : BitVec 64) (xs : List (BitVec 64))
     (fr : TcFrame) : Prop :=
   if data = 0#64 then xs = [] ∧ cap = 0#64 ∧ fr = frBase
-  else ∃ capB : Nat, 8 * cap.toNat ≤ capB ∧ capB < 2 ^ 64 ∧ xs.length ≤ cap.toNat ∧
-    fr = frBase.pushAlloc data capB (u64VecMem data capB xs)
+  else frBase.allocs data = none ∧ ∃ capB : Nat, 8 * cap.toNat ≤ capB ∧ capB < 2 ^ 64 ∧
+    xs.length ≤ cap.toNat ∧ fr = frBase.pushAlloc data capB (u64VecMem data capB xs)
 
 theorem nat_max_eq_zero {a b : Nat} (h : a.max b = 0) : a = 0 ∧ b = 0 := by
   dsimp only [Nat.max] at h; omega
@@ -2269,6 +2355,10 @@ end
 #assert_std3 lkExpr_instRev_snoc_fvar_under
 #assert_std3 lkExpr_eqv_instPure
 #assert_std3 VEnv.IsUnitLike.of_forall_eq
+#assert_std3 PiSpineBound
+#assert_std3 WhnfPiExposed
+#assert_std3 VLCtxPushFVars
+#assert_std3 TcStructDen
 #assert_std3 UnitFieldTele
 #assert_std3 vExpr_apps_bvars_step
 #assert_std3 vExpr_eta_step

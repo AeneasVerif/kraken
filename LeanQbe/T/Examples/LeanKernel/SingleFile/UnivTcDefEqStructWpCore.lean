@@ -133,28 +133,44 @@ theorem tcLowerDefEq_partition_complete :
     (tcLowerDefEqSf2cFields ++ tcLowerDefEqSf2dFields).Nodup := by
   decide
 
+/-- Valid field index for `lk_ctor_get` on `.app`/`.lam`/`.forallE`/`.const`. -/
+@[expose] def CtorGetValid : LkExpr → BitVec 32 → Prop
+  | .app _ _, idx => idx = 0#32 ∨ idx = 1#32
+  | .lam _ _ _ _, idx => idx = 0#32 ∨ idx = 1#32 ∨ idx = 2#32
+  | .forallE _ _ _ _, idx => idx = 0#32 ∨ idx = 1#32 ∨ idx = 2#32
+  | .const _ _, idx => idx = 0#32 ∨ idx = 1#32
+  | _, _ => False
+
+/-- Predicate selecting binder expressions (`.lam`/`.forallE`) valid for `lk_expr_binder_info`. -/
+@[expose] def IsBinderExpr : LkExpr → Prop
+  | .lam _ _ _ _ | .forallE _ _ _ _ => True
+  | _ => False
+
 /-- **First Half of `TcLowerDefEqInv` (`TcLowerDefEqStructPart`, `8/13` fields — `SF-2c`):**
 Holds ALL 8 structural/unit-like/binding/app/args/eta fields occurring BEFORE `lazy_delta*` in
-`EngineWpFullCic3.TcLowerDefEqInv`, with the three mathematically necessary sound fixes proved in
-`UnivTcDefEqStructWpBase` (`TcFrame` framing, `denVOfLc`, and same-binder-kind on `binding`). -/
-structure TcLowerDefEqStructPart (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 64)
+`EngineWpFullCic3.TcLowerDefEqInv`, with fixed live state pointers `(tc, rt, st, pool)` and
+obstruction-backed framing/locally-nameless/WHNF-Pi guards (ZERO `r = x ∨ k' < k1` fuel
+strengthening on `is_unit_like`'s `hWhnf`!). -/
+structure TcLowerDefEqStructPart (env : SpecVEnv) (lkenv : LkEnv)
+    (tc rt st pool : BitVec 64)
     (inv : TcFrame → VLCtx → List LkName → Nat → Mem 64 → Prop)
-    (den : TcDen) (Γext : Env) : Prop where
+    (den : TcDen) (sden : TcStructDen) (Γext : Env) : Prop where
   denE_func : ∀ p e1 e2, den.expr p e1 → den.expr p e2 → e1 = e2
   is_unit_like_loop_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
-    ∀ {fr k Δ lps rt st pool t sh sn ind0 ty' ind' w m} {Q : Post tExpB},
+    ∀ {fr k Δ lps t sh sn ind0 ty' ind' w m} {Q : Post tExpB},
     inv fr Δ lps k m → denVOfLc env lkenv lps den.expr Δ ind0 ind' →
     env.IsDefEq lps.length Δ.toVCtx ty' ind' (.sort w) →
     (∀ fr' Δ' k' m', inv fr' Δ' lps k' m' →
-      ∃ cur oldN R', (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
+      ∃ cur oldN R', sden.liveObj cur ∧
+        (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
         ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
           inv fr' Δ lps k' m'') →
     (∀ {fr' Δ' k1 x x' A m' Q'}, k1 ≤ k → inv fr' Δ' lps k1 m' →
       denVOfLc env lkenv lps den.expr Δ' x x' → env.HasType lps.length Δ'.toVCtx x' A →
       (∀ r m'', inv fr' Δ' lps k1 m'' →
-        (r ≠ 0#64 → (r = x ∨ ∃ k' < k1, inv fr' Δ' lps k' m'') ∧
-          ∃ r', denVOfLc env lkenv lps den.expr Δ' r r' ∧
-            env.IsDefEq lps.length Δ'.toVCtx x' r' A) → Q' (r, ()) m'') →
+        (r ≠ 0#64 → ∃ rE r', den.expr r rE ∧ lkExprLC rE ∧ TrExprS env lkenv lps Δ' rE r' ∧
+          WhnfPiExposed env lps.length Δ'.toVCtx rE r' ∧
+          env.IsDefEq lps.length Δ'.toVCtx x' r' A) → Q' (r, ()) m'') →
       Γc "lk_tc_whnf" t2 t1 (tc, x, ()) m' Q' (fun _ _ _ _ => False)) →
     (∀ {fr' Δ' k1 x xE m' Q'}, k1 ≤ k → inv fr' Δ' lps k1 m' → den.expr x xE → lkExprLC xE →
       TcInferPre env lkenv lps Δ' true xE →
@@ -175,7 +191,7 @@ structure TcLowerDefEqStructPart (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 6
       Q (ok, res, err, ()) m') →
     ∃ n1 : Nat, leanTcUnitPiLoop Γc rt tc st pool t sh sn Q n1 ind0 m
   is_def_eq_binding_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
-    ∀ {fr k Δ lps rt t s tE sE t' s' A m Q}, inv fr Δ lps k m →
+    ∀ {fr k Δ lps t s tE sE t' s' A m Q}, inv fr Δ lps k m →
     den.expr t tE → den.expr s sE → lkExprLC tE → lkExprLC sE →
     (((∃ nm d b bi, tE = .lam nm d b bi) ∧ (∃ nm d b bi, sE = .lam nm d b bi)) ∨
      ((∃ nm d b bi, tE = .forallE nm d b bi) ∧ (∃ nm d b bi, sE = .forallE nm d b bi))) →
@@ -193,7 +209,7 @@ structure TcLowerDefEqStructPart (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 6
       Q (ok, eq, err, ()) m') →
     leanTcIsDefEqBindingSpec Γc (rt, tc, t, s, ()) m Q (fun _ _ _ _ => False)
   is_def_eq_app_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
-    ∀ {fr k Δ lps rt t s t' s' A m Q}, inv fr Δ lps k m →
+    ∀ {fr k Δ lps t s t' s' A m Q}, inv fr Δ lps k m →
     denVOfLc env lkenv lps den.expr Δ t t' → denVOfLc env lkenv lps den.expr Δ s s' →
     env.HasType lps.length Δ.toVCtx t' A → (∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts) →
     (∀ {fr' a b a' b' T m' Q'}, inv fr' Δ lps k m' →
@@ -208,7 +224,7 @@ structure TcLowerDefEqStructPart (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 6
       Q (ok, eq, err, ()) m') →
     leanTcIsDefEqAppSpec Γc (rt, tc, t, s, ()) m Q (fun _ _ _ _ => False)
   is_def_eq_args_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
-    ∀ {fr k Δ lps rt t s t' s' A m Q}, inv fr Δ lps k m →
+    ∀ {fr k Δ lps t s t' s' A m Q}, inv fr Δ lps k m →
     SameAppHead lps den.expr t s →
     denVOfLc env lkenv lps den.expr Δ t t' → denVOfLc env lkenv lps den.expr Δ s s' →
     env.HasType lps.length Δ.toVCtx t' A → (∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts) →
@@ -224,7 +240,7 @@ structure TcLowerDefEqStructPart (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 6
       Q (ok, eq, err, ()) m') →
     leanTcIsDefEqArgsSpec Γc (rt, tc, t, s, ()) m Q (fun _ _ _ _ => False)
   eta_expand_iota_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
-    ∀ {fr k Δ lps rt e e' A m Q}, inv fr Δ lps k m →
+    ∀ {fr k Δ lps e e' A m Q}, inv fr Δ lps k m →
     denVOfLc env lkenv lps den.expr Δ e e' → env.HasType lps.length Δ.toVCtx e' A →
     (∀ {fr' Δ' x xE m' Q'}, inv fr' Δ' lps k m' → den.expr x xE → lkExprLC xE →
       TcInferPre env lkenv lps Δ' true xE →
@@ -249,7 +265,7 @@ structure TcLowerDefEqStructPart (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 6
         env.IsDefEq lps.length Δ.toVCtx e' r' A) → Q (ok, hv, r, err, ()) m') →
     leanTcEtaExpandIotaReduceRecSpec Γc (rt, tc, e, ()) m Q (fun _ _ _ _ => False)
   try_eta_exp_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
-    ∀ {fr k Δ lps rt t s t' s' A m Q}, inv fr Δ lps k m →
+    ∀ {fr k Δ lps t s t' s' A m Q}, inv fr Δ lps k m →
     denVOfLc env lkenv lps den.expr Δ t t' → denVOfLc env lkenv lps den.expr Δ s s' →
     env.HasType lps.length Δ.toVCtx t' A → (∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts) →
     (∀ {fr' x xE m' Q'}, inv fr' Δ lps k m' → den.expr x xE → lkExprLC xE →
@@ -283,7 +299,7 @@ structure TcLowerDefEqStructPart (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 6
       Q (ok, eq, err, ()) m') →
     leanTcTryEtaExpansionCoreSpec Γc (rt, tc, t, s, ()) m Q (fun _ _ _ _ => False)
   try_eta_struct_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
-    ∀ {fr k Δ lps rt t s t' s' A m Q}, inv fr Δ lps k m →
+    ∀ {fr k Δ lps t s t' s' A m Q}, inv fr Δ lps k m →
     denVOfLc env lkenv lps den.expr Δ t t' → denVOfLc env lkenv lps den.expr Δ s s' →
     env.HasType lps.length Δ.toVCtx t' A → (∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts) →
     (∀ {fr' Δ' x xE m' Q'}, inv fr' Δ' lps k m' → den.expr x xE → lkExprLC xE →
@@ -291,12 +307,15 @@ structure TcLowerDefEqStructPart (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 6
       (∀ r m'', inv fr' Δ' lps k m'' →
         (r ≠ 0#64 → TcInferPost env lkenv lps den.expr Δ' xE r ∧
           (∀ rE, den.expr r rE → lkExprLC rE) ∧
+          -- Obstruction-backed (`obstruct_tryEtaStruct_non_pi_infer`): only needed for
+          -- under-applied structure constructors; saturated case needs ZERO extra clause
+          -- (see `tryEtaStruct_saturated_realizes`).
           (∀ ctorNm cv ls (args : List LkExpr), xE = args.foldl .app (.const ctorNm ls) →
             lkenv.find? ctorNm = some (.ctorInfo cv) →
             (∃ iv, lkenv.find? cv.induct = some (.inductInfo iv) ∧ iv.hasEta = true) →
-            ∀ rE, den.expr r rE →
-              args.length + lkPiArity rE = cv.numParams + cv.numFields ∧
-              cv.numParams + cv.numFields < 2 ^ 64)) → Q' (r, ()) m'') →
+            args.length < cv.numParams + cv.numFields →
+            ∀ rE, den.expr r rE → args.length + lkPiArity rE = cv.numParams + cv.numFields)) →
+        Q' (r, ()) m'') →
       Γc "lk_tc_infer" t2 t1 (tc, x, ()) m' Q' (fun _ _ _ _ => False)) →
     (∀ {fr' Δ' a b a' b' T m' Q'}, inv fr' Δ' lps k m' →
       denVOfLc env lkenv lps den.expr Δ' a a' → denVOfLc env lkenv lps den.expr Δ' b b' →
@@ -311,37 +330,40 @@ structure TcLowerDefEqStructPart (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 6
     leanTcTryEtaStructCoreSpec Γc (rt, tc, t, s, ()) m Q (fun _ _ _ _ => False)
 
 /-- Concrete lower-layer framed `Core`/`Env`/`LocalCtx`/`State` extern contract backed by
-`UnivHeapDen.LkLiveHeapInvCoreFramed` + `TcLowerCicInv`: contains ZERO cyclic TypeChecker callees
-and ZERO `DefEq` conclusions! -/
-structure TcDefEqStructLower (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 64)
+`UnivHeapDen.LkLiveHeapInvCoreFramed` + `TcStructDen`: EVERY pointer argument is guarded by live
+heap/denotation membership (`den.*`, `sden.*`, `sden.liveObj`, fixed `(tc, rt, st, pool, envP)`),
+with ZERO cyclic TypeChecker callees and ZERO `DefEq` conclusions! -/
+structure TcDefEqStructLower (env : SpecVEnv) (lkenv : LkEnv)
+    (tc rt st pool envP : BitVec 64)
     (inv : TcFrame → VLCtx → List LkName → Nat → Mem 64 → Prop)
-    (den : TcDen) (Γext : Env) : Prop where
+    (den : TcDen) (sden : TcStructDen) (Γext : Env) : Prop where
   -- Heap / frame / representation structural facts (backed by `UnivHeapDen`)
   denE_func : ∀ p e1 e2, den.expr p e1 → den.expr p e2 → e1 = e2
   denE_ne_zero : ∀ p e, den.expr p e → p ≠ 0#64
   denE_app_inv : ∀ p f a, den.expr p (.app f a) → (∃ pf, den.expr pf f) ∧ (∃ pa, den.expr pa a)
-  denE_size_bound : ∃ M : Nat, ∀ p eE, den.expr p eE → lkExprSize eE ≤ M
+  liveObj_one : sden.liveObj 1#64
+  liveObj_of_expr : ∀ p e, den.expr p e → sden.liveObj p
+  liveObj_of_name : ∀ p nm, den.name p nm → sden.liveObj p
   inv_mono : ∀ {fr Δ lps k1 k2 m}, k1 ≤ k2 → inv fr Δ lps k1 m → inv fr Δ lps k2 m
   inv_ctx_wf : ∀ fr Δ lps k m, inv fr Δ lps k m → env.CtxWF lps.length Δ.toVCtx
   inv_frame_sep : ∀ {fr Δ lps k m}, inv fr Δ lps k m →
     ∃ Core, (Core ⋆ fr.mem) m ∧
       ∀ (F' : Mem 64 → Prop) m', (Core ⋆ F') m' → inv ⟨fr.allocs, F'⟩ Δ lps k m'
   inv_ptrs : ∀ fr Δ lps k m, inv fr Δ lps k m →
-    ∃ st R1, (cell64 tc st ⋆ R1) m ∧
-    ∃ rt R2, (cell64 st rt ⋆ R2) m ∧
-    ∃ pool R3, (cell64 (st + 8#64) pool ⋆ R3) m ∧
-    ∃ envP R4, (cell64 (st + 16#64) envP ⋆ R4) m ∧ True
+    (∃ R1, (cell64 tc st ⋆ R1) m) ∧ (∃ R2, (cell64 st rt ⋆ R2) m) ∧
+    (∃ R3, (cell64 (st + 8#64) pool ⋆ R3) m) ∧ (∃ R4, (cell64 (st + 16#64) envP ⋆ R4) m)
   inv_err : ∀ fr Δ lps k m, inv fr Δ lps k m → ∃ err R, (cell (t := i32) (tc + 72#64) err ⋆ R) m
   inv_lctx_save : ∀ fr Δ lps k m, inv fr Δ lps k m →
-    ∃ sh sn R, (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R) m ∧
+    ∃ sh sn R, sden.liveObj sh ∧ (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R) m ∧
       ∀ fr' Δ' k' m', inv fr' Δ' lps k' m' →
-        ∃ cur oldN R', (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
+        ∃ cur oldN R', sden.liveObj cur ∧
+          (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
           ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' →
             inv fr' Δ lps k' m''
-  -- Runtime & Core read-only/RC externs
-  inc_ok : ∀ fr Δ lps k o m (Q : Post []), inv fr Δ lps k m →
+  -- Runtime & Core read-only/RC externs (every pointer guarded by `sden.liveObj` / `den.*`)
+  inc_ok : ∀ fr Δ lps k o m (Q : Post []), inv fr Δ lps k m → sden.liveObj o →
     (∀ m', inv fr Δ lps k m' → Q () m') → Γext "lk_inc" t1 [] (o, ()) m Q (fun _ _ _ _ => False)
-  dec_ok : ∀ fr Δ lps k rt o m (Q : Post [i32]), inv fr Δ lps k m →
+  dec_ok : ∀ fr Δ lps k o m (Q : Post [i32]), inv fr Δ lps k m → sden.liveObj o →
     (∀ r m', inv fr Δ lps k m' → Q r m') →
     Γext "lk_dec" t2 [i32] (rt, o, ()) m Q (fun _ _ _ _ => False)
   setErr_ok : ∀ fr Δ lps k c e1 e2 nm m (Q : Post []), inv fr Δ lps k m →
@@ -351,54 +373,56 @@ structure TcDefEqStructLower (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 64)
   tag_expr_ok : ∀ fr Δ lps k e eE m (Q : Post [i32]), inv fr Δ lps k m → den.expr e eE →
     (∀ m', inv fr Δ lps k m' → Q (lkExprCtorTag eE, ()) m') →
     Γext "lk_obj_tag" t1 [i32] (e, ()) m Q (fun _ _ _ _ => False)
-  ctorGet_ok : ∀ fr Δ lps k o idx m (Q : Post t1), inv fr Δ lps k m →
+  ctorGet_ok : ∀ fr Δ lps k o eE idx m (Q : Post t1), inv fr Δ lps k m →
+    den.expr o eE → CtorGetValid eE idx →
     (∀ v m', inv fr Δ lps k m' →
-      (idx = 0#32 → ∀ f a, den.expr o (.app f a) → den.expr v f) →
-      (idx = 1#32 → ∀ f a, den.expr o (.app f a) → den.expr v a) →
-      (idx = 0#32 → ∀ nm d b bi, den.expr o (.lam nm d b bi) → den.name v nm) →
-      (idx = 1#32 → ∀ nm d b bi, den.expr o (.lam nm d b bi) → den.expr v d) →
-      (idx = 2#32 → ∀ nm d b bi, den.expr o (.lam nm d b bi) → den.expr v b) →
-      (idx = 0#32 → ∀ nm d b bi, den.expr o (.forallE nm d b bi) → den.name v nm) →
-      (idx = 1#32 → ∀ nm d b bi, den.expr o (.forallE nm d b bi) → den.expr v d) →
-      (idx = 2#32 → ∀ nm d b bi, den.expr o (.forallE nm d b bi) → den.expr v b) →
-      (idx = 0#32 → ∀ nm us, den.expr o (.const nm us) → den.name v nm) →
-      (idx = 1#32 → ∀ nm us, den.expr o (.const nm us) → True) →
+      (idx = 0#32 → ∀ f a, eE = .app f a → den.expr v f) →
+      (idx = 1#32 → ∀ f a, eE = .app f a → den.expr v a) →
+      (idx = 0#32 → ∀ nm d b bi, eE = .lam nm d b bi → den.name v nm) →
+      (idx = 1#32 → ∀ nm d b bi, eE = .lam nm d b bi → den.expr v d) →
+      (idx = 2#32 → ∀ nm d b bi, eE = .lam nm d b bi → den.expr v b) →
+      (idx = 0#32 → ∀ nm d b bi, eE = .forallE nm d b bi → den.name v nm) →
+      (idx = 1#32 → ∀ nm d b bi, eE = .forallE nm d b bi → den.expr v d) →
+      (idx = 2#32 → ∀ nm d b bi, eE = .forallE nm d b bi → den.expr v b) →
+      (idx = 0#32 → ∀ nm us, eE = .const nm us → den.name v nm) →
+      (idx = 1#32 → ∀ nm us, eE = .const nm us → sden.levelList v us) →
       Q (v, ()) m') →
     Γext "lk_ctor_get" [i64, i32] t1 (o, idx, ()) m Q (fun _ _ _ _ => False)
-  binderInfo_ok : ∀ fr Δ lps k e m (Q : Post [i32]), inv fr Δ lps k m →
+  binderInfo_ok : ∀ fr Δ lps k e eE m (Q : Post [i32]), inv fr Δ lps k m →
+    den.expr e eE → IsBinderExpr eE →
     (∀ bi m', inv fr Δ lps k m' →
-      (∀ nm d b biE, den.expr e (.forallE nm d b biE) → bi = biE.toU8.setWidth 32) →
-      (∀ nm d b biE, den.expr e (.lam nm d b biE) → bi = biE.toU8.setWidth 32) →
+      (∀ nm d b biE, eE = .forallE nm d b biE → bi = biE.toU8.setWidth 32) →
+      (∀ nm d b biE, eE = .lam nm d b biE → bi = biE.toU8.setWidth 32) →
       Q (bi, ()) m') →
     Γext "lk_expr_binder_info" t1 [i32] (e, ()) m Q (fun _ _ _ _ => False)
   hasLooseBvars_ok : ∀ fr Δ lps k e eE m (Q : Post [i32]), inv fr Δ lps k m → den.expr e eE →
     (∀ r m', inv fr Δ lps k m' → (r = 0#32 → lkExprLC eE) → Q (r, ()) m') →
     Γext "lk_expr_has_loose_bvars" t1 [i32] (e, ()) m Q (fun _ _ _ _ => False)
-  exprEqv_ok : ∀ fr Δ lps k rt pool a b aE bE m (Q : Post [i32]), inv fr Δ lps k m →
+  exprEqv_ok : ∀ fr Δ lps k a b aE bE m (Q : Post [i32]), inv fr Δ lps k m →
     den.expr a aE → den.expr b bE →
     (∀ r m', inv fr Δ lps k m' → (r ≠ 2#32 → r ≠ 0#32 → aE.eqv bE = true) → Q (r, ()) m') →
     Γext "lk_expr_eqv" t4 [i32] (rt, pool, a, b, ()) m Q (fun _ _ _ _ => False)
   -- Core expression constructors & boxed nat
-  box_ok : ∀ fr Δ lps k n m (Q : Post t1), inv fr Δ lps k m →
+  box_ok : ∀ fr Δ lps k n m (Q : Post t1), inv fr Δ lps k m → n.toNat < 2 ^ 63 →
     (∀ bx m', inv fr Δ lps k m' → den.nat bx n.toNat → Q (bx, ()) m') →
     Γext "lk_box" t1 t1 (n, ()) m Q (fun _ _ _ _ => False)
-  mkBvar_ok : ∀ fr Δ lps k rt bx n m (Q : Post t1), inv fr Δ lps k m → den.nat bx n →
+  mkBvar_ok : ∀ fr Δ lps k bx n m (Q : Post t1), inv fr Δ lps k m → den.nat bx n →
     (∀ r m', inv fr Δ lps k m' → (r ≠ 0#64 → den.expr r (.bvar n)) → Q (r, ()) m') →
     Γext "lk_expr_mk_bvar" t2 t1 (rt, bx, ()) m Q (fun _ _ _ _ => False)
-  mkApp_ok : ∀ fr Δ lps k rt f a fE aE m (Q : Post t1), inv fr Δ lps k m →
+  mkApp_ok : ∀ fr Δ lps k f a fE aE m (Q : Post t1), inv fr Δ lps k m →
     den.expr f fE → den.expr a aE →
     (∀ r m', inv fr Δ lps k m' → (r ≠ 0#64 → den.expr r (.app fE aE)) → Q (r, ()) m') →
     Γext "lk_expr_mk_app" t3 t1 (rt, f, a, ()) m Q (fun _ _ _ _ => False)
-  mkLam_ok : ∀ fr Δ lps k rt bn bd body bi nm dE bE biE m (Q : Post t1), inv fr Δ lps k m →
+  mkLam_ok : ∀ fr Δ lps k bn bd body bi nm dE bE biE m (Q : Post t1), inv fr Δ lps k m →
     den.name bn nm → den.expr bd dE → den.expr body bE → bi = biE.toU8.setWidth 32 →
     (∀ r m', inv fr Δ lps k m' → (r ≠ 0#64 → den.expr r (.lam nm dE bE biE)) → Q (r, ()) m') →
     Γext "lk_expr_mk_lam" [i64, i64, i64, i64, i32] t1 (rt, bn, bd, body, bi, ()) m Q
       (fun _ _ _ _ => False)
-  mkProj_ok : ∀ fr Δ lps k rt sn bx e snN idx eE m (Q : Post t1), inv fr Δ lps k m →
+  mkProj_ok : ∀ fr Δ lps k sn bx e snN idx eE m (Q : Post t1), inv fr Δ lps k m →
     den.name sn snN → den.nat bx idx → den.expr e eE →
     (∀ r m', inv fr Δ lps k m' → (r ≠ 0#64 → den.expr r (.proj snN idx eE)) → Q (r, ()) m') →
     Γext "lk_expr_mk_proj" t4 t1 (rt, sn, bx, e, ()) m Q (fun _ _ _ _ => False)
-  mkDontCare_ok : ∀ fr Δ lps k rt m (Q : Post t1), inv fr Δ lps k m →
+  mkDontCare_ok : ∀ fr Δ lps k m (Q : Post t1), inv fr Δ lps k m →
     (∀ r m', inv fr Δ lps k m' → (r ≠ 0#64 → ∃ dcE, den.expr r dcE ∧ lkExprLC dcE) →
       Q (r, ()) m') →
     Γext "lk_tc_mk_dont_care" t1 t1 (rt, ()) m Q (fun _ _ _ _ => False)
@@ -419,17 +443,18 @@ structure TcDefEqStructLower (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 64)
     (∀ ncap m', inv fr Δ lps k m' →
       (ncap ≠ 0#64 → want.toNat ≤ ncap.toNat ∧ 8 * ncap.toNat < 2 ^ 64) → Q (ncap, ()) m') →
     Γext "lk_tc_vec_next_cap" t2 t1 (cap, want, ()) m Q (fun _ _ _ _ => False)
-  u64VecAlloc_fresh_ok : ∀ fr Δ lps k rt n m (Q : Post t1), inv fr Δ lps k m →
+  u64VecAlloc_fresh_ok : ∀ fr Δ lps k n m (Q : Post t1), inv fr Δ lps k m →
     8 * n.toNat < 2 ^ 64 →
     (∀ raw m',
       ((raw = 0#64 ∧ inv fr Δ lps k m') ∨
-       (raw ≠ 0#64 ∧ ∃ capB old, 8 * n.toNat ≤ capB ∧ capB < 2 ^ 64 ∧ old.length = n.toNat ∧
+       (raw ≠ 0#64 ∧ fr.allocs raw = none ∧ ∃ capB old, 8 * n.toNat ≤ capB ∧ capB < 2 ^ 64 ∧
+         old.length = n.toNat ∧
          inv (fr.pushAlloc raw capB (u64VecMem raw capB old)) Δ lps k m')) →
       Q (raw, ()) m') →
     Γext "lk_tc_u64_vec_alloc" t3 t1 (rt, 0#64, n, ()) m Q (fun _ _ _ _ => False)
-  u64VecAlloc_grow_ok : ∀ frBase fr Δ lps k rt data cap ncap xs m (Q : Post t1),
+  u64VecAlloc_grow_ok : ∀ frBase fr Δ lps k data cap ncap xs m (Q : Post t1),
     objVecFrame frBase data cap xs fr → inv fr Δ lps k m →
-    xs.length ≤ ncap.toNat → 8 * ncap.toNat < 2 ^ 64 →
+    ncap ≠ 0#64 → xs.length ≤ ncap.toNat → 8 * ncap.toNat < 2 ^ 64 →
     (∀ raw m',
       ((raw = 0#64 ∧ inv fr Δ lps k m') ∨
        (raw ≠ 0#64 ∧ ∃ fr', objVecFrame frBase raw ncap xs fr' ∧ inv fr' Δ lps k m')) →
@@ -437,6 +462,7 @@ structure TcDefEqStructLower (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 64)
     Γext "lk_tc_u64_vec_alloc" t3 t1 (rt, data, ncap, ()) m Q (fun _ _ _ _ => False)
   u64VecFillFwd_ok : ∀ (frBase : TcFrame) Δ lps k e eE fnE (args : List LkExpr) raw capB
       (old : List (BitVec 64)) n m (Q : Post t1),
+    frBase.allocs raw = none →
     inv (frBase.pushAlloc raw capB (u64VecMem raw capB old)) Δ lps k m →
     den.expr e eE → eE = args.foldl .app fnE → (∀ f a, fnE ≠ .app f a) →
     n.toNat = args.length → old.length = n.toNat → 8 * n.toNat ≤ capB → capB < 2 ^ 64 →
@@ -447,17 +473,18 @@ structure TcDefEqStructLower (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 64)
       inv (frBase.pushAlloc raw capB (u64VecMem raw capB argPtrs)) Δ lps k m' →
       Q (hd, ()) m') →
     Γext "lk_tc_u64_vec_fill_fwd" t3 t1 (e, raw, n, ()) m Q (fun _ _ _ _ => False)
-  u64VecFree_ok : ∀ frBase fr Δ lps k rt data xs m (Q : Post []),
+  u64VecFree_ok : ∀ frBase fr Δ lps k data xs m (Q : Post []),
     u64VecFrame frBase data xs fr → inv fr Δ lps k m →
     (∀ m', inv frBase Δ lps k m' → Q () m') →
     Γext "lk_tc_u64_vec_free" t2 [] (rt, data, ()) m Q (fun _ _ _ _ => False)
-  objVecFree_ok : ∀ frBase fr Δ lps k rt data cap sz xs m (Q : Post []),
-    objVecFrame frBase data cap xs fr → sz.toNat = xs.length → inv fr Δ lps k m →
+  objVecFree_ok : ∀ frBase fr Δ lps k data cap sz xs m (Q : Post []),
+    objVecFrame frBase data cap xs fr → sz.toNat = xs.length → (∀ p ∈ xs, sden.liveObj p) →
+    inv fr Δ lps k m →
     (∀ m', inv frBase Δ lps k m' → Q () m') →
     Γext "lk_tc_obj_vec_free" t3 [] (rt, data, sz, ()) m Q (fun _ _ _ _ => False)
   -- LocalCtx, instantiation, & app-slice externs
-  mkCdeclFresh_ok : ∀ fr Δ lps k rt st bn bd bi dE d' u m (Q : Post t1), inv fr Δ lps k m →
-    den.expr bd dE → lkExprLC dE → TrExprS env lkenv lps Δ dE d' →
+  mkCdeclFresh_ok : ∀ fr Δ lps k bn nmN bd bi dE d' u m (Q : Post t1), inv fr Δ lps k m →
+    den.name bn nmN → den.expr bd dE → lkExprLC dE → TrExprS env lkenv lps Δ dE d' →
     env.HasType lps.length Δ.toVCtx d' (.sort u) →
     (∀ fv m',
       ((fv = 0#64 ∧ inv fr Δ lps k m') ∨
@@ -466,12 +493,12 @@ structure TcDefEqStructLower (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 64)
       Q (fv, ()) m') →
     Γext "lk_lctx_mk_cdecl_fresh" [i64, i64, i64, i64, i64, i32] t1
       (rt, tc + 8#64, st + 24#64, bn, bd, bi, ()) m Q (fun _ _ _ _ => False)
-  inst1_ok : ∀ fr Δ lps k rt e a eE aE m (Q : Post t1), inv fr Δ lps k m →
+  inst1_ok : ∀ fr Δ lps k e a eE aE m (Q : Post t1), inv fr Δ lps k m →
     den.expr e eE → den.expr a aE →
     (∀ r m', inv fr Δ lps k m' →
       (r ≠ 0#64 → den.expr r (eE.instantiatePure 0 [aE] false)) → Q (r, ()) m') →
     Γext "lk_expr_instantiate1" t3 t1 (rt, e, a, ()) m Q (fun _ _ _ _ => False)
-  instRev_objVec_ok : ∀ frBase fr Δ lps k rt e eE sz data cap (ptrs : List (BitVec 64))
+  instRev_objVec_ok : ∀ frBase fr Δ lps k e eE sz data cap (ptrs : List (BitVec 64))
       (substEs : List LkExpr) m (Q : Post t1),
     objVecFrame frBase data cap ptrs fr → inv fr Δ lps k m →
     den.expr e eE → sz.toNat = ptrs.length → ∀ (hlen : ptrs.length = substEs.length),
@@ -479,7 +506,7 @@ structure TcDefEqStructLower (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 64)
     (∀ r m', inv fr Δ lps k m' →
       (r ≠ 0#64 → den.expr r (eE.instantiatePure 0 substEs true)) → Q (r, ()) m') →
     Γext "lk_expr_instantiate_rev" t4 t1 (rt, e, sz, data, ()) m Q (fun _ _ _ _ => False)
-  instRev_u64Vec_ok : ∀ frBase fr Δ lps k rt e eE sz data (ptrs : List (BitVec 64))
+  instRev_u64Vec_ok : ∀ frBase fr Δ lps k e eE sz data (ptrs : List (BitVec 64))
       (substEs : List LkExpr) m (Q : Post t1),
     u64VecFrame frBase data ptrs fr → inv fr Δ lps k m →
     den.expr e eE → sz.toNat = ptrs.length → ∀ (hlen : ptrs.length = substEs.length),
@@ -487,7 +514,7 @@ structure TcDefEqStructLower (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 64)
     (∀ r m', inv fr Δ lps k m' →
       (r ≠ 0#64 → den.expr r (eE.instantiatePure 0 substEs true)) → Q (r, ()) m') →
     Γext "lk_expr_instantiate_rev" t4 t1 (rt, e, sz, data, ()) m Q (fun _ _ _ _ => False)
-  mkAppSlice_ok : ∀ frBase fr Δ lps k rt fn fnE data cap sz (ptrs : List (BitVec 64))
+  mkAppSlice_ok : ∀ frBase fr Δ lps k fn fnE data cap sz (ptrs : List (BitVec 64))
       (argEs : List LkExpr) m (Q : Post t1),
     objVecFrame frBase data cap ptrs fr → inv fr Δ lps k m →
     den.expr fn fnE → sz.toNat = ptrs.length → ∀ (hlen : ptrs.length = argEs.length),
@@ -495,119 +522,104 @@ structure TcDefEqStructLower (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 64)
     (∀ r m', inv fr Δ lps k m' →
       (r ≠ 0#64 → den.expr r (argEs.foldl .app fnE)) → Q (r, ()) m') →
     Γext "lk_tc_mk_app_slice" t5 t1 (rt, fn, data, 0#64, sz, ()) m Q (fun _ _ _ _ => False)
-  lctxMkLambda_ok : ∀ frBase fr Δ Δn lps k rt num fvars cap (ptrs : List (BitVec 64))
+  lctxMkLambda_ok : ∀ frBase fr Δ Δn lps k num fvars cap (ptrs : List (BitVec 64))
       (fids : List LkName) (doms : List VExpr) r rE r' m (Q : Post t1),
     objVecFrame frBase fvars cap ptrs fr → inv fr Δn lps k m →
-    num.toNat = ptrs.length → ∀ (hlen : ptrs.length = fids.length), doms.length = fids.length →
+    num.toNat = ptrs.length → ∀ (hlen : ptrs.length = fids.length),
     (∀ (i : Nat) (hi : i < ptrs.length), den.expr ptrs[i] (.fvar (fids[i]'(by omega)))) →
-    Δn.toVCtx = doms.reverse ++ Δ.toVCtx →
+    VLCtxPushFVars Δ fids doms Δn →
     den.expr r rE → lkExprLC rE → TrExprS env lkenv lps Δn rE r' →
     (∀ lam m', inv fr Δn lps k m' →
       (lam ≠ 0#64 → denVOfLc env lkenv lps den.expr Δ lam (VExpr.lams doms r')) →
       Q (lam, ()) m') →
     Γext "lk_lctx_mk_lambda" [i64, i64, i64, i64, i64, i32] t1
       (rt, tc + 8#64, num, fvars, r, 0#32, ()) m Q (fun _ _ _ _ => False)
-  lctxValidateFvars_ok : ∀ fr Δ lps k num fvars m (Q : Post [i32]), inv fr Δ lps k m →
+  lctxValidateFvars_ok : ∀ frBase fr Δ lps k num fvars cap (ptrs : List (BitVec 64)) m
+      (Q : Post [i32]),
+    objVecFrame frBase fvars cap ptrs fr → num.toNat = ptrs.length → inv fr Δ lps k m →
     (∀ ok m', inv fr Δ lps k m' → Q (ok, ()) m') →
     Γext "lk_lctx_validate_fvars" t3 [i32] (tc + 8#64, num, fvars, ()) m Q (fun _ _ _ _ => False)
-  -- Environment / ConstInfo / InductVal / CtorVal / RecVal externs
-  envFind_ok : ∀ fr Δ lps k rt pool envP nm nmN m (Q : Post t1), inv fr Δ lps k m →
+  -- Environment / ConstInfo / InductVal / CtorVal / RecVal externs (100% linked via `sden`!)
+  envFind_ok : ∀ fr Δ lps k nm nmN m (Q : Post t1), inv fr Δ lps k m →
     den.name nm nmN →
     (∀ ci m', inv fr Δ lps k m' →
-      (ci ≠ 0#64 → ∃ cval, lkenv.find? nmN = some cval) → Q (ci, ()) m') →
+      (ci ≠ 0#64 → ∃ cval, lkenv.find? nmN = some cval ∧ sden.cinfo ci cval) → Q (ci, ()) m') →
     Γext "lk_env_find_rt" t4 t1 (rt, pool, envP, nm, ()) m Q (fun _ _ _ _ => False)
-  cinfoIsInduct_ok : ∀ fr Δ lps k ci m (Q : Post [i32]), inv fr Δ lps k m →
-    (∀ r m', inv fr Δ lps k m' → Q (r, ()) m') →
+  cinfoIsInduct_ok : ∀ fr Δ lps k ci cval m (Q : Post [i32]), inv fr Δ lps k m →
+    sden.cinfo ci cval →
+    (∀ r m', inv fr Δ lps k m' → (r ≠ 0#32 ↔ ∃ iv, cval = .inductInfo iv) → Q (r, ()) m') →
     Γext "lk_cinfo_is_induct" t1 [i32] (ci, ()) m Q (fun _ _ _ _ => False)
-  cinfoIsCtor_ok : ∀ fr Δ lps k ci nmN m (Q : Post [i32]), inv fr Δ lps k m →
-    (∃ cval, lkenv.find? nmN = some cval) →
-    (∀ r m', inv fr Δ lps k m' →
-      (r ≠ 0#32 → ∃ cv, lkenv.find? nmN = some (.ctorInfo cv)) → Q (r, ()) m') →
+  cinfoIsCtor_ok : ∀ fr Δ lps k ci cval m (Q : Post [i32]), inv fr Δ lps k m →
+    sden.cinfo ci cval →
+    (∀ r m', inv fr Δ lps k m' → (r ≠ 0#32 ↔ ∃ cv, cval = .ctorInfo cv) → Q (r, ()) m') →
     Γext "lk_cinfo_is_ctor" t1 [i32] (ci, ()) m Q (fun _ _ _ _ => False)
-  cinfoIsRec_ok : ∀ fr Δ lps k ci m (Q : Post [i32]), inv fr Δ lps k m →
-    (∀ r m', inv fr Δ lps k m' → Q (r, ()) m') →
+  cinfoIsRec_ok : ∀ fr Δ lps k ci cval m (Q : Post [i32]), inv fr Δ lps k m →
+    sden.cinfo ci cval →
+    (∀ r m', inv fr Δ lps k m' → (r ≠ 0#32 ↔ ∃ rv, cval = .recInfo rv) → Q (r, ()) m') →
     Γext "lk_cinfo_is_rec" t1 [i32] (ci, ()) m Q (fun _ _ _ _ => False)
-  cinfoVal_ok : ∀ fr Δ lps k ci m (Q : Post t1), inv fr Δ lps k m →
-    (∀ v m', inv fr Δ lps k m' → Q (v, ()) m') →
+  cinfoVal_ok : ∀ fr Δ lps k ci cval m (Q : Post t1), inv fr Δ lps k m → sden.cinfo ci cval →
+    (∀ v m', inv fr Δ lps k m' →
+      (∀ iv, cval = .inductInfo iv → sden.inductVal v iv) →
+      (∀ cv, cval = .ctorInfo cv → sden.ctorVal v cv) →
+      (∀ rv, cval = .recInfo rv → sden.recVal v rv) → Q (v, ()) m') →
     Γext "lk_cinfo_val" t1 t1 (ci, ()) m Q (fun _ _ _ _ => False)
-  cinfoType_ok : ∀ fr Δ lps k ci m (Q : Post t1), inv fr Δ lps k m →
-    (∀ ty m', inv fr Δ lps k m' → Q (ty, ()) m') →
+  cinfoType_ok : ∀ fr Δ lps k ci cval m (Q : Post t1), inv fr Δ lps k m → sden.cinfo ci cval →
+    (∀ ty m', inv fr Δ lps k m' → den.expr ty cval.toConstantVal.type → Q (ty, ()) m') →
     Γext "lk_cinfo_type" t1 t1 (ci, ()) m Q (fun _ _ _ _ => False)
-  cinfoLparams_ok : ∀ fr Δ lps k ci m (Q : Post t1), inv fr Δ lps k m →
-    (∀ lp m', inv fr Δ lps k m' → Q (lp, ()) m') →
+  cinfoLparams_ok : ∀ fr Δ lps k ci cval m (Q : Post t1), inv fr Δ lps k m → sden.cinfo ci cval →
+    (∀ lp m', inv fr Δ lps k m' → den.lps lp cval.toConstantVal.levelParams → Q (lp, ()) m') →
     Γext "lk_cinfo_lparams" t1 t1 (ci, ()) m Q (fun _ _ _ _ => False)
-  inductHasEta_ok : ∀ fr Δ lps k iv indNm m (Q : Post [i32]), inv fr Δ lps k m →
-    (∃ cval, lkenv.find? indNm = some cval) →
-    (∀ r m', inv fr Δ lps k m' →
-      (r ≠ 0#32 → ∃ ivV, lkenv.find? indNm = some (.inductInfo ivV) ∧ ivV.hasEta = true) →
-      Q (r, ()) m') →
+  inductHasEta_ok : ∀ fr Δ lps k iv (ivV : LkInductiveVal) m (Q : Post [i32]), inv fr Δ lps k m →
+    sden.inductVal iv ivV →
+    (∀ r m', inv fr Δ lps k m' → (r ≠ 0#32 ↔ ivV.hasEta = true) → Q (r, ()) m') →
     Γext "lk_induct_val_has_eta" t1 [i32] (iv, ()) m Q (fun _ _ _ _ => False)
-  inductCtors_ok : ∀ fr Δ lps k iv indNm ivV m (Q : Post t1), inv fr Δ lps k m →
-    lkenv.find? indNm = some (.inductInfo ivV) →
-    (∀ ctors m', inv fr Δ lps k m' →
+  inductCtors_ok : ∀ fr Δ lps k iv (ivV : LkInductiveVal) m (Q : Post t1), inv fr Δ lps k m →
+    sden.inductVal iv ivV →
+    (∀ ctors m', inv fr Δ lps k m' → den.lps ctors ivV.ctors →
       (ctors ≠ 0#64 → (ctors &&& 1#64) = 0#64 → ivV.ctors ≠ []) → Q (ctors, ()) m') →
     Γext "lk_induct_val_ctors" t1 t1 (iv, ()) m Q (fun _ _ _ _ => False)
-  listHead_ctor_ok : ∀ fr Δ lps k ctors (ivV : LkInductiveVal) m (Q : Post t1), inv fr Δ lps k m →
-    ivV.ctors ≠ [] →
+  listHead_ctor_ok : ∀ fr Δ lps k ctors (nms : List LkName) m (Q : Post t1), inv fr Δ lps k m →
+    den.lps ctors nms → nms ≠ [] →
     (∀ nm m', inv fr Δ lps k m' →
-      (∃ c0, ivV.ctors = c0 :: ivV.ctors.tail ∧ den.name nm c0) → Q (nm, ()) m') →
+      (∃ c0, nms = c0 :: nms.tail ∧ den.name nm c0) → Q (nm, ()) m') →
     Γext "lk_list_head" t1 t1 (ctors, ()) m Q (fun _ _ _ _ => False)
-  ctorInduct_ok : ∀ fr Δ lps k cv ctorNm cvV m (Q : Post t1), inv fr Δ lps k m →
-    lkenv.find? ctorNm = some (.ctorInfo cvV) →
+  ctorInduct_ok : ∀ fr Δ lps k cv (cvV : LkConstructorVal) m (Q : Post t1), inv fr Δ lps k m →
+    sden.ctorVal cv cvV →
     (∀ indNm m', inv fr Δ lps k m' → den.name indNm cvV.induct → Q (indNm, ()) m') →
     Γext "lk_ctor_val_induct" t1 t1 (cv, ()) m Q (fun _ _ _ _ => False)
-  ctorNparams_ok : ∀ fr Δ lps k cv ctorNm cvV m (Q : Post t1), inv fr Δ lps k m →
-    lkenv.find? ctorNm = some (.ctorInfo cvV) →
+  ctorNparams_ok : ∀ fr Δ lps k cv (cvV : LkConstructorVal) m (Q : Post t1), inv fr Δ lps k m →
+    sden.ctorVal cv cvV →
     (∀ npRaw m', inv fr Δ lps k m' → den.nat npRaw cvV.numParams → Q (npRaw, ()) m') →
     Γext "lk_ctor_val_nparams" t1 t1 (cv, ()) m Q (fun _ _ _ _ => False)
-  ctorNfields_ok : ∀ fr Δ lps k cv ctorNm cvV m (Q : Post t1), inv fr Δ lps k m →
-    lkenv.find? ctorNm = some (.ctorInfo cvV) →
+  ctorNfields_ok : ∀ fr Δ lps k cv (cvV : LkConstructorVal) m (Q : Post t1), inv fr Δ lps k m →
+    sden.ctorVal cv cvV →
     (∀ nfRaw m', inv fr Δ lps k m' → den.nat nfRaw cvV.numFields → Q (nfRaw, ()) m') →
     Γext "lk_ctor_val_nfields" t1 t1 (cv, ()) m Q (fun _ _ _ _ => False)
   natToU64Sat_ok : ∀ fr Δ lps k nRaw n m (Q : Post t1), inv fr Δ lps k m → den.nat nRaw n →
     (∀ v m', inv fr Δ lps k m' → v.toNat = min n (2 ^ 64 - 1) → Q (v, ()) m') →
     Γext "lk_nat_to_u64_sat" t1 t1 (nRaw, ()) m Q (fun _ _ _ _ => False)
-  recMajIdx_ok : ∀ fr Δ lps k rv m (Q : Post t1), inv fr Δ lps k m →
-    (∀ v m', inv fr Δ lps k m' → Q (v, ()) m') →
+  recMajIdx_ok : ∀ fr Δ lps k rv (rvV : LkRecursorVal) m (Q : Post t1), inv fr Δ lps k m →
+    sden.recVal rv rvV → (∀ v m', inv fr Δ lps k m' → Q (v, ()) m') →
     Γext "lk_rec_val_get_major_idx" t1 t1 (rv, ()) m Q (fun _ _ _ _ => False)
-  recIsK_ok : ∀ fr Δ lps k rv m (Q : Post [i32]), inv fr Δ lps k m →
-    (∀ v m', inv fr Δ lps k m' → Q (v, ()) m') →
+  recIsK_ok : ∀ fr Δ lps k rv (rvV : LkRecursorVal) m (Q : Post [i32]), inv fr Δ lps k m →
+    sden.recVal rv rvV → (∀ v m', inv fr Δ lps k m' → Q (v, ()) m') →
     Γext "lk_rec_val_k" t1 [i32] (rv, ()) m Q (fun _ _ _ _ => False)
-  recMajInd_ok : ∀ fr Δ lps k rv m (Q : Post t1), inv fr Δ lps k m →
+  recMajInd_ok : ∀ fr Δ lps k rv (rvV : LkRecursorVal) m (Q : Post t1), inv fr Δ lps k m →
+    sden.recVal rv rvV →
     (∀ indNm m', inv fr Δ lps k m' → (∃ nmN, den.name indNm nmN) → Q (indNm, ()) m') →
     Γext "lk_rec_val_get_major_induct" t1 t1 (rv, ()) m Q (fun _ _ _ _ => False)
-  /-- Level-parameter instantiation of a constructor type in `is_unit_like`: produces an `LC`
-  expression `ctE` whose `params.length`-param stripping (`stripPiN`) + `instantiateRev` translates
-  to a well-typed constructor field telescope `∀ fields, ind'`. -/
-  instLparams_ctor_ok : ∀ fr Δ lps k rt pool cTy0 cLps hLvls indNm (ivV : LkInductiveVal) ctorNm
-      ls (params : List LkExpr) ind' w m (Q : Post t1),
-    inv fr Δ lps k m →
-    lkenv.find? indNm = some (.inductInfo ivV) → ivV.hasEta = true →
-    ivV.ctors = ctorNm :: ivV.ctors.tail →
-    (∃ cval, lkenv.find? ctorNm = some cval) →
-    TrExprS env lkenv lps Δ (params.foldl .app (.const indNm ls)) ind' →
-    env.HasType lps.length Δ.toVCtx ind' (.sort w) →
+  /-- Exact `lk_expr_instantiate_lparams` spec (zero ad-hoc `R`, 100% linked to `den`/`sden`!). -/
+  instLparams_ok : ∀ fr Δ lps k cTy0 cTyE cLps lpsN hLvls ls m (Q : Post t1), inv fr Δ lps k m →
+    den.expr cTy0 cTyE → den.lps cLps lpsN → sden.levelList hLvls ls →
     (∀ ct m', inv fr Δ lps k m' →
-      (ct ≠ 0#64 → ∃ (cvV : LkConstructorVal) (ctE : LkExpr),
-        lkenv.find? ctorNm = some (.ctorInfo cvV) ∧ den.expr ct ctE ∧ lkExprLC ctE ∧
-        (∀ (bodyE : LkExpr), stripPiN params.length ctE = some bodyE →
-          let cty1E := bodyE.instantiatePure 0 params true
-          ∃ (cty1' : VExpr) (wC : VLevel) (R : VLCtx → VExpr → VExpr → Prop),
-            lkExprLC cty1E ∧ TrExprS env lkenv lps Δ cty1E cty1' ∧
-            env.HasType lps.length Δ.toVCtx cty1' (.sort wC) ∧ R Δ cty1' ind' ∧
-            (∀ Δf curE cur' indF', R Δf cur' indF' → TrExprS env lkenv lps Δf curE cur' →
-              lkExprCtorTag curE ≠ 7#32 → cur' = indF') ∧
-            (∀ Δf A B indF' fid nxt wN, R Δf (.forallE A B) indF' →
-              env.IsDefEq lps.length (A :: Δf.toVCtx) B nxt (.sort wN) →
-              R (Δf.pushLam (some fid) A) nxt (indF'.liftN 1 0)))) →
-      Q (ct, ()) m') →
+      (ct ≠ 0#64 → den.expr ct (cTyE.instantiateLParamsPure lpsN ls)) → Q (ct, ()) m') →
     Γext "lk_expr_instantiate_lparams" t5 t1 (rt, pool, cTy0, cLps, hLvls, ()) m Q
       (fun _ _ _ _ => False)
 
 /-! ## 2. Reusable Framed CPS Combinators -/
 
-theorem fFail {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext)
+theorem fFail {env lkenv tc rt st pool envP inv den sden Γext Γc} (hext : ExtSub Γext Γc)
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext)
     {fr Δ lps k c e1 e2 nm m cont} (hm : inv fr Δ lps k m)
     (hcont : ∀ ec m', inv fr Δ lps k m' → cont ec m') :
     mTcFail Γc tc c e1 e2 nm cont m := by
@@ -616,8 +628,8 @@ theorem fFail {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
     let ⟨err, R, hme⟩ := hl.inv_err fr Δ lps k m1 hm1
     ⟨err, R, hme, hcont _ m1 hm1⟩
 
-theorem fErrCode {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext)
+theorem fErrCode {env lkenv tc rt st pool envP inv den sden Γext Γc} (hext : ExtSub Γext Γc)
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext)
     {fr Δ lps k fb m cont} (hm : inv fr Δ lps k m)
     (hcont : ∀ ec m', inv fr Δ lps k m' → cont ec m') :
     mTcErrCode Γc tc fb cont m := by
@@ -627,8 +639,8 @@ theorem fErrCode {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
   · rw [ite_eq_left he]; exact hcont err m hm
   · rw [ite_eq_right he]; exact fFail hext hl hm hcont
 
-theorem fAdoptExpr {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext)
+theorem fAdoptExpr {env lkenv tc rt st pool envP inv den sden Γext Γc} (hext : ExtSub Γext Γc)
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext)
     {fr Δ lps k raw m onErr onOk} (hm : inv fr Δ lps k m)
     (herr : ∀ ec m', inv fr Δ lps k m' → onErr ec m') (hok : raw ≠ 0#64 → onOk raw m) :
     mAdoptExpr Γc tc raw onErr onOk m := by
@@ -636,9 +648,10 @@ theorem fAdoptExpr {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
   · rw [ite_eq_left hr]; exact fFail hext hl hm herr
   · rw [ite_eq_right hr]; exact hok hr
 
-theorem fAdoptTcRes {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext)
-    {fr Δ lps k rt raw m onErr onOk} (hm : inv fr Δ lps k m)
+theorem fAdoptTcRes {env lkenv tc rt st pool envP inv den sden Γext Γc} (hext : ExtSub Γext Γc)
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext)
+    {fr Δ lps k raw m onErr onOk} (hm : inv fr Δ lps k m)
+    (hrawLive : raw ≠ 0#64 → sden.liveObj raw)
     (herr : ∀ ec m', inv fr Δ lps k m' → onErr ec m') (hok : raw ≠ 0#64 → onOk raw m) :
     mAdoptTcRes Γc rt tc raw onErr onOk m := by
   obtain ⟨e1, R1, hme1⟩ := hl.inv_err fr Δ lps k m hm
@@ -646,7 +659,7 @@ theorem fAdoptTcRes {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
   by_cases he : e1 ≠ 0#32
   · rw [ite_eq_left he]; by_cases hr : raw ≠ 0#64
     · rw [ite_eq_left hr]
-      ecallS hext hl.dec_ok fr Δ lps k rt raw m _ hm fun _ m2 hm2 =>
+      ecallS hext hl.dec_ok fr Δ lps k raw m _ hm (hrawLive hr) fun _ m2 hm2 =>
         let ⟨e2, R2, hme2⟩ := hl.inv_err fr Δ lps k m2 hm2
         ⟨e2, R2, hme2, herr e2 m2 hm2⟩
     · rw [ite_eq_right hr]; exact herr e1 m hm
@@ -654,9 +667,10 @@ theorem fAdoptTcRes {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
     · rw [ite_eq_left hr0]; exact fFail hext hl hm herr
     · rw [ite_eq_right hr0]; exact hok hr0
 
-theorem fAdoptTcOptRes {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext)
-    {fr Δ lps k rt raw m onErr onNone onSome} (hm : inv fr Δ lps k m)
+theorem fAdoptTcOptRes {env lkenv tc rt st pool envP inv den sden Γext Γc} (hext : ExtSub Γext Γc)
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext)
+    {fr Δ lps k raw m onErr onNone onSome} (hm : inv fr Δ lps k m)
+    (hrawLive : raw ≠ 0#64 → sden.liveObj raw)
     (herr : ∀ ec m', inv fr Δ lps k m' → onErr ec m')
     (hnone : onNone m) (hsome : raw ≠ 0#64 → onSome raw m) :
     mAdoptTcOptRes Γc rt tc raw onErr onNone onSome m := by
@@ -665,7 +679,7 @@ theorem fAdoptTcOptRes {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc
   by_cases he : e1 ≠ 0#32
   · rw [ite_eq_left he]; by_cases hr : raw ≠ 0#64
     · rw [ite_eq_left hr]
-      ecallS hext hl.dec_ok fr Δ lps k rt raw m _ hm fun _ m2 hm2 =>
+      ecallS hext hl.dec_ok fr Δ lps k raw m _ hm (hrawLive hr) fun _ m2 hm2 =>
         let ⟨e2, R2, hme2⟩ := hl.inv_err fr Δ lps k m2 hm2
         ⟨e2, R2, hme2, herr e2 m2 hm2⟩
     · rw [ite_eq_right hr]; exact herr e1 m hm
@@ -673,72 +687,78 @@ theorem fAdoptTcOptRes {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc
     · rw [ite_eq_left hr0]; exact hnone
     · rw [ite_eq_right hr0]; exact hsome hr0
 
-theorem fDec1N {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext) {fr Δ lps k rt cont} :
+theorem fDec1N {env lkenv tc rt st pool envP inv den sden Γext Γc} (hext : ExtSub Γext Γc)
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext) {fr Δ lps k cont} :
     ∀ (n : Nat) {m : Mem 64}, inv fr Δ lps k m → (∀ m', inv fr Δ lps k m' → cont m') →
       cDec1N Γc rt n cont m
   | 0, _, hm, hc => hc _ hm
   | n + 1, _, hm, hc => by
     dsimp only [cDec1N]
-    ecallS hext hl.dec_ok fr Δ lps k rt 1#64 _ _ hm fun _ m1 hm1 => fDec1N hext hl n hm1 hc
+    ecallS hext hl.dec_ok fr Δ lps k 1#64 _ _ hm hl.liveObj_one fun _ m1 hm1 =>
+      fDec1N hext hl n hm1 hc
 
-theorem fScopedLctxExit {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext)
-    {fr Δ Δ' lps k rt sh sn m cont}
+theorem fScopedLctxExit {env lkenv tc rt st pool envP inv den sden Γext Γc}
+    (hext : ExtSub Γext Γc)
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext)
+    {fr Δ Δ' lps k sh sn m cont}
     (hrest : ∀ fr' Δ0 k' m', inv fr' Δ0 lps k' m' →
-      ∃ cur oldN R', (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
+      ∃ cur oldN R', sden.liveObj cur ∧
+        (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
         ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' → inv fr' Δ lps k' m'')
     (hm : inv fr Δ' lps k m) (hcont : ∀ m', inv fr Δ lps k m' → cont m') :
     mScopedLctxExit Γc rt tc sh sn cont m := by
-  obtain ⟨cur, oldN, R', hmr, hmk⟩ := hrest fr Δ' k m hm
+  obtain ⟨cur, oldN, R', hcurLive, hmr, hmk⟩ := hrest fr Δ' k m hm
   refine ⟨cur, oldN, R', hmr, fun m1 hm1 => ?_⟩
-  ecallS hext hl.dec_ok fr Δ lps k rt cur m1 _ (hmk m1 hm1) fun _ m2 hm2 => hcont m2 hm2
+  ecallS hext hl.dec_ok fr Δ lps k cur m1 _ (hmk m1 hm1) hcurLive fun _ m2 hm2 => hcont m2 hm2
 
-theorem fTcFindCinfo {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext)
+theorem fTcFindCinfo {env lkenv tc rt st pool envP inv den sden Γext Γc} (hext : ExtSub Γext Γc)
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext)
     {fr Δ lps k nm nmN m cont} (hm : inv fr Δ lps k m) (hnm : den.name nm nmN)
     (hcont : ∀ ci m', inv fr Δ lps k m' →
-      (ci ≠ 0#64 → ∃ cval, lkenv.find? nmN = some cval) → cont ci m') :
+      (ci ≠ 0#64 → ∃ cval, lkenv.find? nmN = some cval ∧ sden.cinfo ci cval) → cont ci m') :
     mTcFindCinfo Γc tc nm cont m := by
-  obtain ⟨st, R1, h1, rt, R2, h2, pool, R3, h3, envP, R4, h4, _⟩ := hl.inv_ptrs fr Δ lps k m hm
+  obtain ⟨⟨R1, h1⟩, ⟨R2, h2⟩, ⟨R3, h3⟩, ⟨R4, h4⟩⟩ := hl.inv_ptrs fr Δ lps k m hm
   refine ⟨st, R1, h1, envP, R4, h4, ?_⟩; dsimp only
   by_cases he : envP = 0#64
   · rw [ite_eq_left he]; exact hcont 0#64 m hm fun h0 => (h0 rfl).elim
   · rw [ite_eq_right he]; refine ⟨rt, R2, h2, pool, R3, h3, ?_⟩
-    ecallS hext hl.envFind_ok fr Δ lps k rt pool envP nm nmN m _ hm hnm fun ci m1 hm1 hci =>
+    ecallS hext hl.envFind_ok fr Δ lps k nm nmN m _ hm hnm fun ci m1 hm1 hci =>
       hcont ci m1 hm1 hci
 
-theorem fTcGetCinfo {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext)
+theorem fTcGetCinfo {env lkenv tc rt st pool envP inv den sden Γext Γc} (hext : ExtSub Γext Γc)
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext)
     {fr Δ lps k nm nmN m onErr onOk} (hm : inv fr Δ lps k m) (hnm : den.name nm nmN)
     (herr : ∀ ec m', inv fr Δ lps k m' → onErr ec m')
-    (hok : ∀ ci m', inv fr Δ lps k m' →
-      (∃ cval, lkenv.find? nmN = some cval) → onOk ci m') :
+    (hok : ∀ ci cval m', inv fr Δ lps k m' →
+      lkenv.find? nmN = some cval → sden.cinfo ci cval → onOk ci m') :
     mTcGetCinfo Γc tc nm onErr onOk m := by
   refine fTcFindCinfo hext hl hm hnm fun ci m1 hm1 hci => ?_
   by_cases h0 : ci = 0#64
   · rw [ite_eq_left h0]; exact fFail hext hl hm1 herr
-  · rw [ite_eq_right h0]; exact hok ci m1 hm1 (hci h0)
+  · rw [ite_eq_right h0]; obtain ⟨cval, hfv, hsd⟩ := hci h0; exact hok ci cval m1 hm1 hfv hsd
 
-theorem fTcHasEta {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext)
+theorem fTcHasEta {env lkenv tc rt st pool envP inv den sden Γext Γc} (hext : ExtSub Γext Γc)
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext)
     {fr Δ lps k nm nmN m onErr onOk} (hm : inv fr Δ lps k m) (hnm : den.name nm nmN)
     (herr : ∀ ec m', inv fr Δ lps k m' → onErr ec m')
     (hok : ∀ b m', inv fr Δ lps k m' →
       (b = true → ∃ iv, lkenv.find? nmN = some (.inductInfo iv) ∧ iv.hasEta = true) → onOk b m') :
     mTcHasEta Γc tc nm onErr onOk m := by
-  refine fTcGetCinfo hext hl hm hnm herr fun ci m1 hm1 hci => ?_
-  ecallS hext hl.cinfoIsInduct_ok fr Δ lps k ci m1 _ hm1 fun isI m2 hm2 => ?_; dsimp only
-  by_cases hi : isI ≠ 0#32
+  refine fTcGetCinfo hext hl hm hnm herr fun ci cval m1 hm1 hfind hci => ?_
+  ecallS hext hl.cinfoIsInduct_ok fr Δ lps k ci cval m1 _ hm1 hci fun isI m2 hm2 hisI => ?_
+  dsimp only; by_cases hi : isI ≠ 0#32
   · rw [ite_eq_left hi]
-    ecallS hext hl.cinfoVal_ok fr Δ lps k ci m2 _ hm2 fun iv m3 hm3 => ?_
-    ecallS hext hl.inductHasEta_ok fr Δ lps k iv nmN m3 _ hm3 hci fun he m4 hm4 hhe => ?_
-    exact hok (decide (he ≠ 0#32)) m4 hm4 fun hb => hhe (of_decide_eq_true hb)
+    obtain ⟨ivV, rfl⟩ := hisI.mp hi
+    ecallS hext hl.cinfoVal_ok fr Δ lps k ci (.inductInfo ivV) m2 _ hm2 hci
+      fun iv m3 hm3 hiv _ _ => ?_
+    ecallS hext hl.inductHasEta_ok fr Δ lps k iv ivV m3 _ hm3 (hiv ivV rfl) fun he m4 hm4 hhe => ?_
+    exact hok (decide (he ≠ 0#32)) m4 hm4 fun hb => ⟨ivV, hfind, hhe.mp (of_decide_eq_true hb)⟩
   · rw [ite_eq_right hi]; exact hok false m2 hm2 fun hc => by cases hc
 
-theorem fCollectAppArgs {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext)
-    {frBase Δ lps k rt e eE m cont} (hm : inv frBase Δ lps k m) (he : den.expr e eE)
+theorem fCollectAppArgs {env lkenv tc rt st pool envP inv den sden Γext Γc}
+    (hext : ExtSub Γext Γc)
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext)
+    {frBase Δ lps k e eE m cont} (hm : inv frBase Δ lps k m) (he : den.expr e eE)
     (hOom : ∀ m', inv frBase Δ lps k m' → cont 0#64 0#64 0#64 m')
     (hOk : ∀ data sz hd fnE (argEs : List LkExpr) (argPtrs : List (BitVec 64)) fr' m',
       hd ≠ 0#64 → eE = argEs.foldl .app fnE → (∀ f a, fnE ≠ .app f a) →
@@ -759,23 +779,23 @@ theorem fCollectAppArgs {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γ
     exact hOk 0#64 0#64 e fnE [] [] frBase m1 hne heEq hnoApp (heEq ▸ he) rfl rfl (by decide)
       (fun _ hi => absurd hi (Nat.not_lt_zero _)) (by dsimp [u64VecFrame]; exact ⟨rfl, rfl⟩) hm1
   · rw [ite_eq_right hn0]
-    ecallS hext hl.u64VecAlloc_fresh_ok frBase Δ lps k rt n m1 _ hm1 (by omega) fun raw m2 h2 => ?_
+    ecallS hext hl.u64VecAlloc_fresh_ok frBase Δ lps k n m1 _ hm1 (by omega) fun raw m2 h2 => ?_
     dsimp only
-    rcases h2 with ⟨rfl, hm2⟩ | ⟨hraw0, capB, old, hcapLe, hcapLt, holdLen, hm2⟩
+    rcases h2 with ⟨rfl, hm2⟩ | ⟨hraw0, hfreshR, capB, old, hcapLe, hcapLt, holdLen, hm2⟩
     · rw [ite_eq_left rfl]; exact hOom m2 hm2
     · rw [ite_eq_right hraw0]
-      ecallS hext hl.u64VecFillFwd_ok frBase Δ lps k e eE fnE argEs raw capB old n m2 _ hm2
+      ecallS hext hl.u64VecFillFwd_ok frBase Δ lps k e eE fnE argEs raw capB old n m2 _ hfreshR hm2
         he heEq hnoApp hnLen holdLen hcapLe hcapLt hraw0
         fun hd argPtrs m3 hhd hfnE hptrsLen hptrsDen hm3 => ?_
       have huf : u64VecFrame frBase raw argPtrs
           (frBase.pushAlloc raw capB (u64VecMem raw capB argPtrs)) := by
         dsimp only [u64VecFrame]; rw [ite_eq_right hraw0]
-        exact ⟨capB, by omega, hcapLt, rfl⟩
+        exact ⟨hfreshR, capB, by omega, hcapLt, rfl⟩
       exact hOk raw n hd fnE argEs argPtrs _ m3 hhd heEq hnoApp hfnE hnLen hptrsLen hnFit
         hptrsDen huf hm3
 
-theorem fRd64FromU64Vec {env lkenv tc inv den Γext}
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext)
+theorem fRd64FromU64Vec {env lkenv tc rt st pool envP inv den sden Γext}
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext)
     {frBase fr Δ lps k data xs i m cont}
     (huf : u64VecFrame frBase data xs fr) (hm : inv fr Δ lps k m)
     (hi : i.toNat < xs.length) (hfit : 8 * xs.length < 2 ^ 64)
@@ -785,14 +805,14 @@ theorem fRd64FromU64Vec {env lkenv tc inv den Γext}
   by_cases hd0 : data = 0#64
   · rw [ite_eq_left hd0] at huf; rcases huf with ⟨rfl, _⟩; cases hi
   · rw [ite_eq_right hd0] at huf
-    rcases huf with ⟨capB, _, _, rfl⟩
+    rcases huf with ⟨_, capB, _, _, rfl⟩
     obtain ⟨Core, hCore, _⟩ := hl.inv_frame_sep hm
     have hsep : (u64VecMem data capB xs ⋆ (frBase.mem ⋆ Core)) m := by
       dsimp only [TcFrame.pushAlloc] at hCore; fperm hCore
     exact u64VecMem_mRd64 hi hfit hsep hcont
 
-theorem fRd64FromObjVec {env lkenv tc inv den Γext}
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext)
+theorem fRd64FromObjVec {env lkenv tc rt st pool envP inv den sden Γext}
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext)
     {frBase fr Δ lps k data cap xs i m cont}
     (hof : objVecFrame frBase data cap xs fr) (hm : inv fr Δ lps k m)
     (hi : i.toNat < xs.length) (hfit : 8 * xs.length < 2 ^ 64)
@@ -802,17 +822,17 @@ theorem fRd64FromObjVec {env lkenv tc inv den Γext}
   by_cases hd0 : data = 0#64
   · rw [ite_eq_left hd0] at hof; rcases hof with ⟨rfl, _, _⟩; cases hi
   · rw [ite_eq_right hd0] at hof
-    rcases hof with ⟨capB, _, _, _, rfl⟩
+    rcases hof with ⟨_, capB, _, _, _, rfl⟩
     obtain ⟨Core, hCore, _⟩ := hl.inv_frame_sep hm
     have hsep : (u64VecMem data capB xs ⋆ (frBase.mem ⋆ Core)) m := by
       dsimp only [TcFrame.pushAlloc] at hCore; fperm hCore
     exact u64VecMem_mRd64 hi hfit hsep hcont
 
-theorem fObjVecPush {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext)
-    {frBase fr Δ lps k rt data sz cap xs o m cont}
+theorem fObjVecPush {env lkenv tc rt st pool envP inv den sden Γext Γc} (hext : ExtSub Γext Γc)
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext)
+    {frBase fr Δ lps k data sz cap xs o m cont}
     (hof : objVecFrame frBase data cap xs fr) (hsz : sz.toNat = xs.length)
-    (hm : inv fr Δ lps k m)
+    (hoLive : sden.liveObj o) (hm : inv fr Δ lps k m)
     (hFail : ∀ d' s' c' fr' m', objVecFrame frBase d' c' xs fr' → s'.toNat = xs.length →
       inv fr' Δ lps k m' → cont d' s' c' 0#32 m')
     (hOk : ∀ d' s' c' fr' m', objVecFrame frBase d' c' (xs ++ [o]) fr' →
@@ -820,15 +840,15 @@ theorem fObjVecPush {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
     mObjVecPushExpr Γc rt data sz cap o cont m := by
   have hdoFail : ∀ d' c' fr' m', objVecFrame frBase d' c' xs fr' → inv fr' Δ lps k m' →
       cDec Γc rt o (cDec Γc rt 1#64 (cont d' sz c' 0#32)) m' := fun d' c' fr' m' hof' hm' => by
-    ecallS hext hl.dec_ok fr' Δ lps k rt o m' _ hm' fun _ m1 hm1 => ?_
-    ecallS hext hl.dec_ok fr' Δ lps k rt 1#64 m1 _ hm1 fun _ m2 hm2 =>
+    ecallS hext hl.dec_ok fr' Δ lps k o m' _ hm' hoLive fun _ m1 hm1 => ?_
+    ecallS hext hl.dec_ok fr' Δ lps k 1#64 m1 _ hm1 hl.liveObj_one fun _ m2 hm2 =>
       hFail d' sz c' fr' m2 hof' hsz hm2
   have hdoStore : ∀ d' c' fr' m', objVecFrame frBase d' c' xs fr' → d' ≠ 0#64 →
       xs.length + 1 ≤ c'.toNat → inv fr' Δ lps k m' →
       mWr64 (d' + sz * 8#64) o (cDec Γc rt 1#64 (cont d' (sz + 1#64) c' 1#32)) m' := by
     intro d' c' fr' m' hof' hd0 hltC hm'
     dsimp only [objVecFrame] at hof'; rw [ite_eq_right hd0] at hof'
-    rcases hof' with ⟨capB, hcapLe, hcapLt, _, rfl⟩
+    rcases hof' with ⟨hfreshD, capB, hcapLe, hcapLt, _, rfl⟩
     obtain ⟨Core, hCore, hRe⟩ := hl.inv_frame_sep hm'
     have hsep : (u64VecMem d' capB xs ⋆ (frBase.mem ⋆ Core)) m' := by
       dsimp only [TcFrame.pushAlloc] at hCore; fperm hCore
@@ -842,11 +862,11 @@ theorem fObjVecPush {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
     have hof2 : objVecFrame frBase d' c' (xs ++ [o])
         (frBase.pushAlloc d' capB (u64VecMem d' capB (xs ++ [o]))) := by
       dsimp only [objVecFrame]; rw [ite_eq_right hd0]
-      exact ⟨capB, hcapLe, hcapLt, by simp [hltC], rfl⟩
+      exact ⟨hfreshD, capB, hcapLe, hcapLt, by simp [hltC], rfl⟩
     have hsz1 : (sz + 1#64).toNat = xs.length + 1 := by
       rw [BitVec.toNat_add, hsz, show (1#64 : BitVec 64).toNat = 1 from rfl,
         Nat.mod_eq_of_lt (by omega)]
-    ecallS hext hl.dec_ok _ Δ lps k rt 1#64 m1 _ hm1' fun _ m2 hm2 => by
+    ecallS hext hl.dec_ok _ Δ lps k 1#64 m1 _ hm1' hl.liveObj_one fun _ m2 hm2 => by
       rw [← hszEq]; exact hOk d' (sz + 1#64) c' _ m2 hof2 hsz1 hm2
   dsimp only [mObjVecPushExpr]
   by_cases hsc : sz = cap
@@ -855,7 +875,7 @@ theorem fObjVecPush {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
       dsimp only [objVecFrame] at hof
       by_cases hd0 : data = 0#64
       · rw [ite_eq_left hd0] at hof; rcases hof with ⟨_, rfl, _⟩; decide
-      · rw [ite_eq_right hd0] at hof; rcases hof with ⟨capB, h1, h2, _, _⟩; omega
+      · rw [ite_eq_right hd0] at hof; rcases hof with ⟨_, capB, h1, h2, _, _⟩; omega
     have hwantNat : (sz + 1#64).toNat = cap.toNat + 1 := by
       rw [hsc, BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
         Nat.mod_eq_of_lt (by omega)]
@@ -870,8 +890,8 @@ theorem fObjVecPush {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
       obtain ⟨hncLe, hncFit⟩ := hnc hn0
       have hxsCap : xs.length = cap.toNat := by rw [← hsz, hsc]
       have hxsNcap : xs.length + 1 ≤ ncap.toNat := by omega
-      ecallS hext hl.u64VecAlloc_grow_ok frBase fr Δ lps k rt data cap ncap xs m1 _ hof hm1
-        (by omega) hncFit fun raw m2 h2 => ?_; dsimp only
+      ecallS hext hl.u64VecAlloc_grow_ok frBase fr Δ lps k data cap ncap xs m1 _ hof hm1
+        hn0 (by omega) hncFit fun raw m2 h2 => ?_; dsimp only
       rcases h2 with ⟨rfl, hm2⟩ | ⟨hraw0, fr2, hof2, hm2⟩
       · rw [ite_eq_left rfl]; exact hdoFail data cap fr m2 hof hm2
       · rw [ite_eq_right hraw0]; exact hdoStore raw ncap fr2 m2 hof2 hraw0 hxsNcap hm2
@@ -882,13 +902,13 @@ theorem fObjVecPush {env lkenv tc inv den Γext Γc} (hext : ExtSub Γext Γc)
       exact hsc (BitVec.eq_of_toNat_eq (by simpa using hsz))
     have hltC : xs.length + 1 ≤ cap.toNat := by
       dsimp only [objVecFrame] at hof; rw [ite_eq_right hd0] at hof
-      rcases hof with ⟨_, _, _, hle, _⟩
+      rcases hof with ⟨_, _, _, _, hle, _⟩
       have hne : sz.toNat ≠ cap.toNat := fun heq => hsc (BitVec.eq_of_toNat_eq heq)
       omega
     exact hdoStore data cap fr m hof hd0 hltC hm
 
-theorem fRd64FromU64Vec_inner {env lkenv tc inv den Γext}
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext)
+theorem fRd64FromU64Vec_inner {env lkenv tc rt st pool envP inv den sden Γext}
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext)
     {frBase fr1 fr2 Δ lps k d1 xs1 d2 xs2 i m cont}
     (huf1 : u64VecFrame frBase d1 xs1 fr1) (huf2 : u64VecFrame fr1 d2 xs2 fr2)
     (hm : inv fr2 Δ lps k m) (hi : i.toNat < xs1.length) (hfit : 8 * xs1.length < 2 ^ 64)
@@ -897,14 +917,14 @@ theorem fRd64FromU64Vec_inner {env lkenv tc inv den Γext}
   dsimp only [u64VecFrame] at huf1 huf2
   by_cases hd1 : d1 = 0#64
   · rw [ite_eq_left hd1] at huf1; rcases huf1 with ⟨rfl, _⟩; cases hi
-  · rw [ite_eq_right hd1] at huf1; rcases huf1 with ⟨cap1, _, _, rfl⟩
+  · rw [ite_eq_right hd1] at huf1; rcases huf1 with ⟨_, cap1, _, _, rfl⟩
     by_cases hd2 : d2 = 0#64
     · rw [ite_eq_left hd2] at huf2; rcases huf2 with ⟨_, rfl⟩
       obtain ⟨Core, hCore, _⟩ := hl.inv_frame_sep hm
       have hsep : (u64VecMem d1 cap1 xs1 ⋆ (frBase.mem ⋆ Core)) m := by
         dsimp only [TcFrame.pushAlloc] at hCore; fperm hCore
       exact u64VecMem_mRd64 hi hfit hsep hcont
-    · rw [ite_eq_right hd2] at huf2; rcases huf2 with ⟨cap2, _, _, rfl⟩
+    · rw [ite_eq_right hd2] at huf2; rcases huf2 with ⟨_, cap2, _, _, rfl⟩
       obtain ⟨Core, hCore, _⟩ := hl.inv_frame_sep hm
       have hsep : (u64VecMem d1 cap1 xs1 ⋆ (u64VecMem d2 cap2 xs2 ⋆ frBase.mem ⋆ Core)) m := by
         dsimp only [TcFrame.pushAlloc] at hCore; fperm hCore
@@ -916,11 +936,11 @@ theorem fRd64FromU64Vec_inner {env lkenv tc inv den Γext}
 
 /-- **Field 5 (`isDefEqArgs_framed_realizes`):** walks `leanTcIsDefEqArgsSpec` /
 `leanTcDefEqArgsLoop` (`EngineWpCore.lean:2173-2197`) by induction on the argument spines! -/
-theorem isDefEqArgs_framed_realizes {env lkenv tc inv den Γext Γc}
+theorem isDefEqArgs_framed_realizes {env lkenv tc rt st pool envP inv den sden Γext Γc}
     (hm : TcDefEqMeta env lkenv den.expr)
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext)
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext)
     (hext : ExtSub Γext Γc)
-    {fr k Δ lps rt t s t' s' A m Q} (hinv : inv fr Δ lps k m)
+    {fr k Δ lps t s t' s' A m Q} (hinv : inv fr Δ lps k m)
     (hsame : SameAppHead lps den.expr t s)
     (hdt : denVOfLc env lkenv lps den.expr Δ t t')
     (hds : denVOfLc env lkenv lps den.expr Δ s s')
@@ -1018,24 +1038,24 @@ theorem isDefEqArgs_framed_realizes {env lkenv tc inv den Γext Γc}
         dsimp only [lkExprCtorTag]; rw [ite_eq_left rfl]
         ecallS hext hl.tag_expr_ok fr Δ lps k sp _ m1 _ hm1 hds0 fun m2 hm2 => ?_
         dsimp only [lkExprCtorTag]; rw [ite_eq_left rfl]
-        ecallS hext hl.ctorGet_ok fr Δ lps k tp 1#32 m2 _ hm2
+        ecallS hext hl.ctorGet_ok fr Δ lps k tp _ 1#32 m2 _ hm2 hdt0 (Or.inr rfl)
           fun ta m3 hm3 _ hta _ _ _ _ _ _ _ _ => ?_
-        ecallS hext hl.ctorGet_ok fr Δ lps k sp 1#32 m3 _ hm3
+        ecallS hext hl.ctorGet_ok fr Δ lps k sp _ 1#32 m3 _ hm3 hds0 (Or.inr rfl)
           fun sa m4 hm4 _ hsa _ _ _ _ _ _ _ _ => ?_
-        refine cCall_intro (hDefEq hm4 ⟨x1, hta rfl _ _ hdt0, hlcX1, htrX1⟩
-          ⟨x2, hsa rfl _ _ hds0, hlcX2, htrX2⟩ hx1T ⟨_, hx2T⟩ fun ok eq err m5 hm5 heqX => ?_)
+        refine cCall_intro (hDefEq hm4 ⟨x1, hta rfl _ _ rfl, hlcX1, htrX1⟩
+          ⟨x2, hsa rfl _ _ rfl, hlcX2, htrX2⟩ hx1T ⟨_, hx2T⟩ fun ok eq err m5 hm5 heqX => ?_)
         dsimp only; cases ok
         · simp only [↓reduceIte]; exact hQ0 false false err m5 hm5 fun hc => by cases hc
         · simp only [Bool.true_eq_false, ↓reduceIte]; cases eq
           · simp only [↓reduceIte]; exact hQ0 true false 0#32 m5 hm5 fun _ hc => by cases hc
           · simp only [Bool.true_eq_false, ↓reduceIte]
             have hxEq : env.IsDefEq lps.length Δ.toVCtx x1' x2' A1 := heqX rfl rfl
-            ecallS hext hl.ctorGet_ok fr Δ lps k tp 0#32 m5 _ hm5
+            ecallS hext hl.ctorGet_ok fr Δ lps k tp _ 0#32 m5 _ hm5 hdt0 (Or.inl rfl)
               fun tf m6 hm6 htf _ _ _ _ _ _ _ _ _ => ?_
-            ecallS hext hl.ctorGet_ok fr Δ lps k sp 0#32 m6 _ hm6
+            ecallS hext hl.ctorGet_ok fr Δ lps k sp _ 0#32 m6 _ hm6 hds0 (Or.inl rfl)
               fun sf m7 hm7 hsf _ _ _ _ _ _ _ _ _ => ?_
             exact ih init1 init2 tf sf f1' f2' (.forallE A1 B1) m7 (by omega) hm7
-              (htf rfl _ _ hdt0) (hsf rfl _ _ hds0) hlcF1 hlcF2 htrF1 htrF2 hf1T ⟨_, hf2T⟩
+              (htf rfl _ _ rfl) (hsf rfl _ _ rfl) hlcF1 hlcF2 htrF1 htrF2 hf1T ⟨_, hf2T⟩
               fun ok2 eq2 err2 m8 hm8 hfEq =>
                 hQ0 ok2 eq2 err2 m8 hm8 fun hok2 heq2 =>
                   hm.defeq_cast_v hwf (.appDF (hfEq hok2 heq2) hxEq) hT1
@@ -1053,10 +1073,10 @@ theorem isDefEqArgs_verbatim_realizes {env : SpecVEnv} {lkenv : LkEnv} {tc : Bit
     (htag : ∀ Δ lps k e eE m (Q : Post [i32]), inv Δ lps k m → den.expr e eE →
       (∀ m', inv Δ lps k m' → Q (lkExprCtorTag eE, ()) m') →
       Γext "lk_obj_tag" t1 [i32] (e, ()) m Q (fun _ _ _ _ => False))
-    (hget : ∀ Δ lps k o idx m (Q : Post t1), inv Δ lps k m →
+    (hget : ∀ Δ lps k o f a idx m (Q : Post t1), inv Δ lps k m →
+      den.expr o (.app f a) → (idx = 0#32 ∨ idx = 1#32) →
       (∀ v m', inv Δ lps k m' →
-        (idx = 0#32 → ∀ f a, den.expr o (.app f a) → den.expr v f) →
-        (idx = 1#32 → ∀ f a, den.expr o (.app f a) → den.expr v a) → Q (v, ()) m') →
+        (idx = 0#32 → den.expr v f) → (idx = 1#32 → den.expr v a) → Q (v, ()) m') →
       Γext "lk_ctor_get" [i64, i32] t1 (o, idx, ()) m Q (fun _ _ _ _ => False))
     (hext : ExtSub Γext Γc)
     {k Δ lps rt t s t' s' A m Q} (hinv : inv Δ lps k m)
@@ -1142,19 +1162,21 @@ theorem isDefEqArgs_verbatim_realizes {env : SpecVEnv} {lkenv : LkEnv} {tc : Bit
         dsimp only [lkExprCtorTag]; rw [ite_eq_left rfl]
         ecallS hext htag Δ lps k sp _ m1 _ hm1 hds0 fun m2 hm2 => ?_
         dsimp only [lkExprCtorTag]; rw [ite_eq_left rfl]
-        ecallS hext hget Δ lps k tp 1#32 m2 _ hm2 fun ta m3 hm3 _ hta => ?_
-        ecallS hext hget Δ lps k sp 1#32 m3 _ hm3 fun sa m4 hm4 _ hsa => ?_
-        refine cCall_intro (hDefEq hm4 ⟨x1, hta rfl _ _ hdt0, htrX1⟩
-          ⟨x2, hsa rfl _ _ hds0, htrX2⟩ hx1T ⟨_, hx2T⟩ fun ok eq err m5 hm5 heqX => ?_)
+        ecallS hext hget Δ lps k tp _ x1 1#32 m2 _ hm2 hdt0 (Or.inr rfl) fun ta m3 hm3 _ hta => ?_
+        ecallS hext hget Δ lps k sp _ x2 1#32 m3 _ hm3 hds0 (Or.inr rfl) fun sa m4 hm4 _ hsa => ?_
+        refine cCall_intro (hDefEq hm4 ⟨x1, hta rfl, htrX1⟩
+          ⟨x2, hsa rfl, htrX2⟩ hx1T ⟨_, hx2T⟩ fun ok eq err m5 hm5 heqX => ?_)
         dsimp only; cases ok
         · simp only [↓reduceIte]; exact hQ0 false false err m5 hm5 fun hc => by cases hc
         · simp only [Bool.true_eq_false, ↓reduceIte]; cases eq
           · simp only [↓reduceIte]; exact hQ0 true false 0#32 m5 hm5 fun _ hc => by cases hc
           · simp only [Bool.true_eq_false, ↓reduceIte]
-            ecallS hext hget Δ lps k tp 0#32 m5 _ hm5 fun tf m6 hm6 htf _ => ?_
-            ecallS hext hget Δ lps k sp 0#32 m6 _ hm6 fun sf m7 hm7 hsf _ => ?_
+            ecallS hext hget Δ lps k tp _ x1 0#32 m5 _ hm5 hdt0 (Or.inl rfl)
+              fun tf m6 hm6 htf _ => ?_
+            ecallS hext hget Δ lps k sp _ x2 0#32 m6 _ hm6 hds0 (Or.inl rfl)
+              fun sf m7 hm7 hsf _ => ?_
             exact ih init1 init2 tf sf f1' f2' (.forallE A1 B1) m7 (by omega) hm7
-              (htf rfl _ _ hdt0) (hsf rfl _ _ hds0) htrF1 htrF2 hf1T ⟨_, hf2T⟩
+              (htf rfl) (hsf rfl) htrF1 htrF2 hf1T ⟨_, hf2T⟩
               fun ok2 eq2 err2 m8 hm8 hfEq =>
                 hQ0 ok2 eq2 err2 m8 hm8 fun hok2 heq2 =>
                   hm.defeq_cast_v hwf (.appDF (hfEq hok2 heq2) (heqX rfl rfl)) hT1
@@ -1166,11 +1188,11 @@ theorem isDefEqArgs_verbatim_realizes {env : SpecVEnv} {lkenv : LkEnv} {tc : Bit
 /-- **Field 4 (`isDefEqApp_framed_realizes`):** walks `leanTcIsDefEqAppSpec` + `collectAppArgsSpec`
 + `leanTcDefEqAppLoop` (`EngineWpDefEq.lean:733-768`) reading BOTH `tData` and `sData` directly
 from `u64VecMem` in `TcFrame`! -/
-theorem isDefEqApp_framed_realizes {env lkenv tc inv den Γext Γc}
+theorem isDefEqApp_framed_realizes {env lkenv tc rt st pool envP inv den sden Γext Γc}
     (hm : TcDefEqMeta env lkenv den.expr)
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext)
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext)
     (hext : ExtSub Γext Γc)
-    {fr k Δ lps rt t s t' s' A m Q} (hinv : inv fr Δ lps k m)
+    {fr k Δ lps t s t' s' A m Q} (hinv : inv fr Δ lps k m)
     (hdt : denVOfLc env lkenv lps den.expr Δ t t')
     (hds : denVOfLc env lkenv lps den.expr Δ s s')
     (htT : env.HasType lps.length Δ.toVCtx t' A)
@@ -1201,9 +1223,9 @@ theorem isDefEqApp_framed_realizes {env lkenv tc inv den Γext Γc}
     (fun m3 hm3 => by
       rw [ite_eq_left rfl]
       refine fFail hext hl hm3 fun ec m4 hm4 => ?_
-      ecallS hext hl.u64VecFree_ok fr fr Δ lps k rt 0#64 [] m4 _
+      ecallS hext hl.u64VecFree_ok fr fr Δ lps k 0#64 [] m4 _
         (by dsimp [u64VecFrame]; exact ⟨rfl, rfl⟩) hm4 fun m5 hm5 => ?_
-      ecallS hext hl.u64VecFree_ok fr fr Δ lps k rt 0#64 [] m5 _
+      ecallS hext hl.u64VecFree_ok fr fr Δ lps k 0#64 [] m5 _
         (by dsimp [u64VecFrame]; exact ⟨rfl, rfl⟩) hm5 fun m6 hm6 =>
           hQ false false ec m6 hm6 fun hc => by cases hc)
     fun tData tSz tFn tFnE tArgEs tPtrs fr1 m3 htFn0 htEq _ hdTFn htSzLen htPtrsLen htFit
@@ -1215,8 +1237,8 @@ theorem isDefEqApp_framed_realizes {env lkenv tc inv den Γext Γc}
       cCall0 Γc "lk_tc_u64_vec_free" t2 (rt, sData, ())
         (cCall0 Γc "lk_tc_u64_vec_free" t2 (rt, tData, ()) (fun m'' => Q res m'')) m' := by
     intro sData sPtrs fr2 ⟨ok, eq, err, ⟨⟩⟩ m' hufS hm' hres
-    ecallS hext hl.u64VecFree_ok fr1 fr2 Δ lps k rt sData sPtrs m' _ hufS hm' fun m1' hm1' => ?_
-    ecallS hext hl.u64VecFree_ok fr fr1 Δ lps k rt tData tPtrs m1' _ hufT hm1' fun m2' hm2' =>
+    ecallS hext hl.u64VecFree_ok fr1 fr2 Δ lps k sData sPtrs m' _ hufS hm' fun m1' hm1' => ?_
+    ecallS hext hl.u64VecFree_ok fr fr1 Δ lps k tData tPtrs m1' _ hufT hm1' fun m2' hm2' =>
       hQ ok eq err m2' hm2' hres
   refine fCollectAppArgs hext hl hm3 hdS
     (fun m4 hm4 => by
@@ -1322,11 +1344,11 @@ theorem isDefEqApp_framed_realizes {env lkenv tc inv den Γext Γc}
 /-- **Field 7 (`tryEtaExp_framed_realizes`):** walks `leanTcTryEtaExpansionCoreSpec` +
 `leanTcTryEtaExpFallback` (`EngineWpDefEq.lean:775-827`), proving $\eta$-expansion soundness via
 `trExprS_pushLam_of_lc` + `VEnv.IsDefEq.eta`! -/
-theorem tryEtaExp_framed_realizes {env lkenv tc inv den Γext Γc}
+theorem tryEtaExp_framed_realizes {env lkenv tc rt st pool envP inv den sden Γext Γc}
     (hm : TcDefEqMeta env lkenv den.expr)
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext)
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext)
     (hext : ExtSub Γext Γc)
-    {fr k Δ lps rt t s t' s' A m Q} (hinv : inv fr Δ lps k m)
+    {fr k Δ lps t s t' s' A m Q} (hinv : inv fr Δ lps k m)
     (hdt : denVOfLc env lkenv lps den.expr Δ t t')
     (hds : denVOfLc env lkenv lps den.expr Δ s s')
     (htT : env.HasType lps.length Δ.toVCtx t' A)
@@ -1373,9 +1395,10 @@ theorem tryEtaExp_framed_realizes {env lkenv tc inv den Γext Γc}
       exact hQ true false 0#32 m1 hm1 fun _ hc => by cases hc
     simp only [↓reduceIte]
     obtain ⟨r', hdr', hdeqR⟩ := hns rfl rfl
+    have hnsLive : sden.liveObj ns := let ⟨_, hd, _, _⟩ := hdr'; hl.liveObj_of_expr ns _ hd
     refine cCall_intro (hDefEq hm1 hdt hdr' htT ⟨Ts, hdeqR.refl_r⟩
       fun ok2 eq2 err2 m2 hm2 htr => ?_)
-    ecallS hext hl.dec_ok fr Δ lps k rt ns m2 _ hm2 fun _ m3 hm3 =>
+    ecallS hext hl.dec_ok fr Δ lps k ns m2 _ hm2 hnsLive fun _ m3 hm3 =>
       hQ ok2 eq2 err2 m3 hm3 fun hok2 heq2 =>
         let htr' := htr hok2 heq2
         .trans htr' (hm.defeq_cast_v hwf hdeqR.symm htr'.refl_r)
@@ -1391,27 +1414,32 @@ theorem tryEtaExp_framed_realizes {env lkenv tc inv den Γext Γc}
     rw [ite_eq_right hts]
     refine cCall_intro (hInfer hm2 hdS hlcS (fun _ => ⟨s', Ts, htrS, hsTs⟩)
       fun rawSt0 m3 hm3 hinf => ?_)
-    refine fAdoptTcRes hext hl hm3 (fun ec m4 hm4 => hQ false false ec m4 hm4 fun hc => by cases hc)
-      fun hst0 => ?_
+    have hst0Live : rawSt0 ≠ 0#64 → sden.liveObj rawSt0 := fun h0 =>
+      let ⟨⟨st0E, _, _, _, hd, _⟩, _⟩ := hinf h0; hl.liveObj_of_expr rawSt0 st0E hd
+    refine fAdoptTcRes hext hl hm3 hst0Live
+      (fun ec m4 hm4 => hQ false false ec m4 hm4 fun hc => by cases hc) fun hst0 => ?_
     obtain ⟨⟨st0E, s0', st0', u0, hdSt0, _, htrS0, htrSt0, hs0T, hst0Sort⟩, hlcSt0⟩ := hinf hst0
     have hsEq0 : env.IsDefEq lps.length Δ.toVCtx s0' s' st0' :=
       hm.tr_defeq hwf hdS htrS0 htrS hs0T
     have hsSt0 : env.HasType lps.length Δ.toVCtx s' st0' := hsEq0.refl_r
     refine cCall_intro (hWhnf hm3 ⟨st0E, hdSt0, hlcSt0 st0E hdSt0, htrSt0⟩ hst0Sort
       fun rawSty m4 hm4 hwh => ?_)
-    refine fAdoptTcRes hext hl hm4
+    have hstyLive : rawSty ≠ 0#64 → sden.liveObj rawSty := fun h0 =>
+      let ⟨_, ⟨e, hd, _, _⟩, _⟩ := hwh h0; hl.liveObj_of_expr rawSty e hd
+    refine fAdoptTcRes hext hl hm4 hstyLive
       (fun ec m5 hm5 => by
-        ecallS hext hl.dec_ok fr Δ lps k rt rawSt0 m5 _ hm5 fun _ m6 hm6 =>
-          hQ false false ec m6 hm6 fun hc => by cases hc)
+        ecallS hext hl.dec_ok fr Δ lps k rawSt0 m5 _ hm5 (hl.liveObj_of_expr rawSt0 st0E hdSt0)
+          fun _ m6 hm6 => hQ false false ec m6 hm6 fun hc => by cases hc)
       fun hsty0 => ?_
     obtain ⟨sTy', ⟨sTyE, hdSTy, hlcSTy, htrSTy⟩, hwhEq⟩ := hwh hsty0
     have hsSTy : env.HasType lps.length Δ.toVCtx s' sTy' := .defeq hwhEq hsSt0
     ecallS hext hl.tag_expr_ok fr Δ lps k rawSty sTyE m4 _ hm4 hdSTy fun m5 hm5 => ?_; dsimp only
     by_cases hpi : lkExprCtorTag sTyE ≠ 7#32
     · rw [ite_eq_left hpi]
-      ecallS hext hl.dec_ok fr Δ lps k rt rawSty m5 _ hm5 fun _ m6 hm6 => ?_
-      ecallS hext hl.dec_ok fr Δ lps k rt rawSt0 m6 _ hm6 fun _ m7 hm7 =>
-        hQ true false 0#32 m7 hm7 fun _ hc => by cases hc
+      ecallS hext hl.dec_ok fr Δ lps k rawSty m5 _ hm5 (hl.liveObj_of_expr rawSty sTyE hdSTy)
+        fun _ m6 hm6 => ?_
+      ecallS hext hl.dec_ok fr Δ lps k rawSt0 m6 _ hm6 (hl.liveObj_of_expr rawSt0 st0E hdSt0)
+        fun _ m7 hm7 => hQ true false 0#32 m7 hm7 fun _ hc => by cases hc
     rw [ite_eq_right hpi]
     have hsPiE : ∃ bnE bdE bbE biE, sTyE = .forallE bnE bdE bbE biE := by
       cases sTyE <;> simp [lkExprCtorTag] at hpi; exact ⟨_, _, _, _, rfl⟩
@@ -1421,39 +1449,45 @@ theorem tryEtaExp_framed_realizes {env lkenv tc inv den Γext Γc}
       dsimp [lkExprLC, LkExpr.structLooseBVarRange] at hlcSTy; exact hlcSTy)
     obtain ⟨uA, hAsSort⟩ := hm.pi_inv hwf ⟨.forallE bnE bdE bbE biE, hdSTy, .forallE htrBd htrBb⟩
       hwhEq.refl_r
-    ecallS hext hl.box_ok fr Δ lps k 0#64 m5 _ hm5 fun bx m6 hm6 hbx => ?_
-    ecallS hext hl.mkBvar_ok fr Δ lps k rt bx 0 m6 _ hm6 hbx fun b0Raw m7 hm7 hb0 => ?_
+    ecallS hext hl.box_ok fr Δ lps k 0#64 m5 _ hm5 (by decide) fun bx m6 hm6 hbx => ?_
+    ecallS hext hl.mkBvar_ok fr Δ lps k bx 0 m6 _ hm6 hbx fun b0Raw m7 hm7 hb0 => ?_
     refine fAdoptExpr hext hl hm7
       (fun ec m8 hm8 => by
-        ecallS hext hl.dec_ok fr Δ lps k rt rawSty m8 _ hm8 fun _ m9 hm9 => ?_
-        ecallS hext hl.dec_ok fr Δ lps k rt rawSt0 m9 _ hm9 fun _ m10 hm10 =>
-          hQ false false ec m10 hm10 fun hc => by cases hc)
+        ecallS hext hl.dec_ok fr Δ lps k rawSty m8 _ hm8 (hl.liveObj_of_expr rawSty _ hdSTy)
+          fun _ m9 hm9 => ?_
+        ecallS hext hl.dec_ok fr Δ lps k rawSt0 m9 _ hm9 (hl.liveObj_of_expr rawSt0 st0E hdSt0)
+          fun _ m10 hm10 => hQ false false ec m10 hm10 fun hc => by cases hc)
       fun hb00 => ?_
-    ecallS hext hl.inc_ok fr Δ lps k s m7 _ hm7 fun m8 hm8 => ?_
-    ecallS hext hl.mkApp_ok fr Δ lps k rt s b0Raw sE (.bvar 0) m8 _ hm8 hdS (hb0 hb00)
+    ecallS hext hl.inc_ok fr Δ lps k s m7 _ hm7 (hl.liveObj_of_expr s sE hdS) fun m8 hm8 => ?_
+    ecallS hext hl.mkApp_ok fr Δ lps k s b0Raw sE (.bvar 0) m8 _ hm8 hdS (hb0 hb00)
       fun appRaw m9 hm9 happ => ?_
     refine fAdoptExpr hext hl hm9
       (fun ec m10 hm10 => by
-        ecallS hext hl.dec_ok fr Δ lps k rt 1#64 m10 _ hm10 fun _ m11 hm11 => ?_
-        ecallS hext hl.dec_ok fr Δ lps k rt rawSty m11 _ hm11 fun _ m12 hm12 => ?_
-        ecallS hext hl.dec_ok fr Δ lps k rt rawSt0 m12 _ hm12 fun _ m13 hm13 =>
-          hQ false false ec m13 hm13 fun hc => by cases hc)
+        ecallS hext hl.dec_ok fr Δ lps k 1#64 m10 _ hm10 hl.liveObj_one fun _ m11 hm11 => ?_
+        ecallS hext hl.dec_ok fr Δ lps k rawSty m11 _ hm11 (hl.liveObj_of_expr rawSty _ hdSTy)
+          fun _ m12 hm12 => ?_
+        ecallS hext hl.dec_ok fr Δ lps k rawSt0 m12 _ hm12 (hl.liveObj_of_expr rawSt0 st0E hdSt0)
+          fun _ m13 hm13 => hQ false false ec m13 hm13 fun hc => by cases hc)
       fun happ0 => ?_
-    ecallS hext hl.ctorGet_ok fr Δ lps k rawSty 0#32 m9 _ hm9
+    ecallS hext hl.ctorGet_ok fr Δ lps k rawSty _ 0#32 m9 _ hm9 hdSTy (Or.inl rfl)
       fun bn m10 hm10 _ _ _ _ _ hbn _ _ _ _ => ?_
-    ecallS hext hl.inc_ok fr Δ lps k bn m10 _ hm10 fun m11 hm11 => ?_
-    ecallS hext hl.ctorGet_ok fr Δ lps k rawSty 1#32 m11 _ hm11
+    ecallS hext hl.inc_ok fr Δ lps k bn m10 _ hm10 (hl.liveObj_of_name bn bnE (hbn rfl _ _ _ _ rfl))
+      fun m11 hm11 => ?_
+    ecallS hext hl.ctorGet_ok fr Δ lps k rawSty _ 1#32 m11 _ hm11 hdSTy (Or.inr (Or.inl rfl))
       fun bd m12 hm12 _ _ _ _ _ _ hbd _ _ _ => ?_
-    ecallS hext hl.inc_ok fr Δ lps k bd m12 _ hm12 fun m13 hm13 => ?_
-    ecallS hext hl.binderInfo_ok fr Δ lps k rawSty m13 _ hm13 fun bi m14 hm14 hbi _ => ?_
-    ecallS hext hl.mkLam_ok fr Δ lps k rt bn bd appRaw bi bnE bdE (.app sE (.bvar 0)) biE m14 _ hm14
-      (hbn rfl _ _ _ _ hdSTy) (hbd rfl _ _ _ _ hdSTy) (happ happ0) (hbi _ _ _ _ hdSTy)
+    ecallS hext hl.inc_ok fr Δ lps k bd m12 _ hm12 (hl.liveObj_of_expr bd bdE (hbd rfl _ _ _ _ rfl))
+      fun m13 hm13 => ?_
+    ecallS hext hl.binderInfo_ok fr Δ lps k rawSty _ m13 _ hm13 hdSTy trivial
+      fun bi m14 hm14 hbi _ => ?_
+    ecallS hext hl.mkLam_ok fr Δ lps k bn bd appRaw bi bnE bdE (.app sE (.bvar 0)) biE m14 _ hm14
+      (hbn rfl _ _ _ _ rfl) (hbd rfl _ _ _ _ rfl) (happ happ0) (hbi _ _ _ _ rfl)
       fun lamRaw m15 hm15 hlam => ?_
     refine fAdoptExpr hext hl hm15
       (fun ec m16 hm16 => fDec1N hext hl 2 hm16 fun m17 hm17 => by
-        ecallS hext hl.dec_ok fr Δ lps k rt rawSty m17 _ hm17 fun _ m18 hm18 => ?_
-        ecallS hext hl.dec_ok fr Δ lps k rt rawSt0 m18 _ hm18 fun _ m19 hm19 =>
-          hQ false false ec m19 hm19 fun hc => by cases hc)
+        ecallS hext hl.dec_ok fr Δ lps k rawSty m17 _ hm17 (hl.liveObj_of_expr rawSty _ hdSTy)
+          fun _ m18 hm18 => ?_
+        ecallS hext hl.dec_ok fr Δ lps k rawSt0 m18 _ hm18 (hl.liveObj_of_expr rawSt0 st0E hdSt0)
+          fun _ m19 hm19 => hQ false false ec m19 hm19 fun hc => by cases hc)
       fun hlam0 => ?_
     have hlcNewS : lkExprLC (.lam bnE bdE (.app sE (.bvar 0)) biE) := by
       dsimp only [lkExprLC, LkExpr.structLooseBVarRange] at hlcBd hlcS ⊢
@@ -1466,13 +1500,16 @@ theorem tryEtaExp_framed_realizes {env lkenv tc inv den Γext Γc}
         (.forallE A_s B_s) := .eta hsSTy hAsSort
     refine cCall_intro (hDefEq hm15 ⟨tE, hdT, hlcT, htrT⟩
       ⟨_, hlam hlam0, hlcNewS, htrNewS⟩ htT ⟨_, hetaS.refl_l⟩ fun okE eqE errE m16 hm16 htNew => ?_)
-    ecallS hext hl.dec_ok fr Δ lps k rt lamRaw m16 _ hm16 fun _ m17 hm17 =>
-      fDec1N hext hl 2 hm17 fun m18 hm18 => by
-        ecallS hext hl.dec_ok fr Δ lps k rt rawSty m18 _ hm18 fun _ m19 hm19 => ?_
-        ecallS hext hl.dec_ok fr Δ lps k rt rawSt0 m19 _ hm19 fun _ m20 hm20 =>
-          hQ okE eqE errE m20 hm20 fun hokE heqE =>
-            let htN := htNew hokE heqE
-            .trans htN (hm.defeq_cast_v hwf hetaS htN.refl_r)
+    ecallS hext hl.dec_ok fr Δ lps k lamRaw m16 _ hm16 (hl.liveObj_of_expr lamRaw _ (hlam hlam0))
+      fun _ m17 hm17 =>
+        fDec1N hext hl 2 hm17 fun m18 hm18 => by
+          ecallS hext hl.dec_ok fr Δ lps k rawSty m18 _ hm18 (hl.liveObj_of_expr rawSty _ hdSTy)
+            fun _ m19 hm19 => ?_
+          ecallS hext hl.dec_ok fr Δ lps k rawSt0 m19 _ hm19 (hl.liveObj_of_expr rawSt0 st0E hdSt0)
+            fun _ m20 hm20 =>
+              hQ okE eqE errE m20 hm20 fun hokE heqE =>
+                let htN := htNew hokE heqE
+                .trans htN (hm.defeq_cast_v hwf hetaS htN.refl_r)
   · rw [ite_eq_right htt]; exact hFallback m1 hm1
 
 /-! ### Field 3 (`is_def_eq_binding_realizes`) -/
@@ -1524,13 +1561,15 @@ theorem den_snoc_helper {denE : BitVec 64 → LkExpr → Prop}
         Nat.sub_self, List.getElem_cons_zero]
     rw [h1, h2]; exact hp
 
-private theorem bindStep_framed {env lkenv tc inv den Γext Γc}
+private theorem bindStep_framed {env lkenv tc rt st pool envP inv den sden Γext Γc}
     (hm : TcDefEqMeta env lkenv den.expr)
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext) (hext : ExtSub Γext Γc)
-    {fr : TcFrame} {k : Nat} {Δ : VLCtx} {lps : List LkName} {rt st sh sn : BitVec 64}
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext)
+    (hext : ExtSub Γext Γc)
+    {fr : TcFrame} {k : Nat} {Δ : VLCtx} {lps : List LkName} {sh sn : BitVec 64}
     {t' s' A : VExpr} {Q : Post tExpB}
     (hClean : ∀ data sz cap (ptrs : List (BitVec 64)) frC ΔC (res : Tup Val tExpB) m',
-      objVecFrame fr data cap ptrs frC → sz.toNat = ptrs.length → inv frC ΔC lps k m' →
+      objVecFrame fr data cap ptrs frC → sz.toNat = ptrs.length →
+      (∀ p ∈ ptrs, sden.liveObj p) → inv frC ΔC lps k m' →
       (res.1 = true → res.2.1 = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       leanTcBindClean Γc rt tc sh sn data sz Q res m')
     (hDefEq : ∀ {fr' Δ' a b a' b' T m' Q'}, inv fr' Δ' lps k m' →
@@ -1580,6 +1619,9 @@ private theorem bindStep_framed {env lkenv tc inv den Γext Γc}
       kNext d' sz' c' tb sb m') :
     leanTcBindBody Γc rt tc st sh sn data sz cap tC sC kNext Q mB := by
   let substEs := pref ++ fids.map LkExpr.fvar
+  have hLivePtrs : ∀ p ∈ ptrs, sden.liveObj p := fun p hp => by
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hp
+    exact hl.liveObj_of_expr _ _ (hdenS i hi)
   have hwfC := hl.inv_ctx_wf frC ΔC lps k mB hmB
   obtain ⟨TsC, hSC⟩ := hSTC
   have hDecomp : ∃ (tnm snm : LkName) (tdE tbE sdE sbE : LkExpr) (tbi sbi : LkBinderInfo)
@@ -1643,19 +1685,30 @@ private theorem bindStep_framed {env lkenv tc inv den Γext Γc}
     simp only [substEs, List.length_append, List.length_map]; omega
   have hlcTdI : lkExprLC (tdE.instantiatePure 0 substEs true) := lkExpr_instRev_lc hlcS (by omega)
   have hlcSdI : lkExprLC (sdE.instantiatePure 0 substEs true) := lkExpr_instRev_lc hlcS (by omega)
+  have hvt1 : CtorGetValid tCE 1#32 := by
+    rcases hK with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> exact Or.inr (Or.inl rfl)
+  have hvs1 : CtorGetValid sCE 1#32 := by
+    rcases hK with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> exact Or.inr (Or.inl rfl)
+  have hvt2 : CtorGetValid tCE 2#32 := by
+    rcases hK with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> exact Or.inr (Or.inr rfl)
+  have hvs2 : CtorGetValid sCE 2#32 := by
+    rcases hK with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> exact Or.inr (Or.inr rfl)
+  have hvs0 : CtorGetValid sCE 0#32 := by
+    rcases hK with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> exact Or.inl rfl
+  have hbiS : IsBinderExpr sCE := by rcases hK with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> trivial
   dsimp only [leanTcBindBody]
-  ecallS hext hl.ctorGet_ok frC ΔC lps k tC 1#32 mB _ hmB
+  ecallS hext hl.ctorGet_ok frC ΔC lps k tC tCE 1#32 mB _ hmB hdtC hvt1
     fun td m2 hm2 _ _ _ htdL _ _ htdP _ _ _ => ?_
   have htdE : den.expr td tdE := by
     rcases hK with ⟨rfl, _⟩ | ⟨rfl, _⟩
-    · exact htdL rfl _ _ _ _ hdtC
-    · exact htdP rfl _ _ _ _ hdtC
-  ecallS hext hl.ctorGet_ok frC ΔC lps k sC 1#32 m2 _ hm2
+    · exact htdL rfl _ _ _ _ rfl
+    · exact htdP rfl _ _ _ _ rfl
+  ecallS hext hl.ctorGet_ok frC ΔC lps k sC sCE 1#32 m2 _ hm2 hdsC hvs1
     fun sd m3 hm3 _ _ _ hsdL _ _ hsdP _ _ _ => ?_
   have hsdE : den.expr sd sdE := by
     rcases hK with ⟨_, rfl⟩ | ⟨_, rfl⟩
-    · exact hsdL rfl _ _ _ _ hdsC
-    · exact hsdP rfl _ _ _ _ hdsC
+    · exact hsdL rfl _ _ _ _ rfl
+    · exact hsdP rfl _ _ _ _ rfl
   let mkFresh (tb sb vstF : BitVec 64) (m4' : Mem 64) : Prop :=
     cGet Γc sC 0#32 (fun sNm =>
     cCall1 Γc "lk_expr_binder_info" t1 i32 (sC, ()) (fun sBi =>
@@ -1694,60 +1747,65 @@ private theorem bindStep_framed {env lkenv tc inv den Γext Γc}
                     cDec Γc rt vst (leanTcBindClean Γc rt tc sh sn d' s' Q
                       (false, false, ec, ()))) m5'
                 else cDec Γc rt vst (kNext d' s' c' tb sb) m5'))) m4') m3'))) m4
-  have hAfterDom : ∀ vst hasVst m4, inv frC ΔC lps k m4 →
+  have hAfterDom : ∀ vst hasVst m4, inv frC ΔC lps k m4 → sden.liveObj vst →
       env.IsDefEq lps.length ΔC.toVCtx At As (.sort uAt) →
       (hasVst = true → den.expr vst (sdE.instantiatePure 0 substEs true)) →
       afterDom vst hasVst m4 := by
-    intro vst hasVst m4 hm4 hdomEq hvstDen
+    intro vst hasVst m4 hm4 hvstLive hdomEq hvstDen
     dsimp only [afterDom]
-    ecallS hext hl.ctorGet_ok frC ΔC lps k tC 2#32 m4 _ hm4
+    ecallS hext hl.ctorGet_ok frC ΔC lps k tC tCE 2#32 m4 _ hm4 hdtC hvt2
       fun tb m5 hm5 _ _ _ _ htbL _ _ htbP _ _ => ?_
     have htbE : den.expr tb tbE := by
       rcases hK with ⟨rfl, _⟩ | ⟨rfl, _⟩
-      · exact htbL rfl _ _ _ _ hdtC
-      · exact htbP rfl _ _ _ _ hdtC
-    ecallS hext hl.ctorGet_ok frC ΔC lps k sC 2#32 m5 _ hm5
+      · exact htbL rfl _ _ _ _ rfl
+      · exact htbP rfl _ _ _ _ rfl
+    ecallS hext hl.ctorGet_ok frC ΔC lps k sC sCE 2#32 m5 _ hm5 hdsC hvs2
       fun sb m6 hm6 _ _ _ _ hsbL _ _ hsbP _ _ => ?_
     have hsbE : den.expr sb sbE := by
       rcases hK with ⟨_, rfl⟩ | ⟨_, rfl⟩
-      · exact hsbL rfl _ _ _ _ hdsC
-      · exact hsbP rfl _ _ _ _ hdsC
+      · exact hsbL rfl _ _ _ _ rfl
+      · exact hsbP rfl _ _ _ _ rfl
     have hDoLoose : ∀ mL, inv frC ΔC lps k mL → doLoose vst hasVst tb sb mL := by
       intro mL hmL; dsimp only [doLoose]
       have hMkFresh : ∀ vstF mF, inv frC ΔC lps k mF →
           den.expr vstF (sdE.instantiatePure 0 substEs true) → mkFresh tb sb vstF mF := by
         intro vstF mF hmF hvstF; dsimp only [mkFresh]
-        ecallS hext hl.ctorGet_ok frC ΔC lps k sC 0#32 mF _ hmF
-          fun sNm mF1 hmF1 _ _ _ _ _ _ _ _ _ _ => ?_
-        ecallS hext hl.binderInfo_ok frC ΔC lps k sC mF1 _ hmF1
+        have hvstFLive := hl.liveObj_of_expr vstF _ hvstF
+        ecallS hext hl.ctorGet_ok frC ΔC lps k sC sCE 0#32 mF _ hmF hdsC hvs0
+          fun sNm mF1 hmF1 _ _ hsNmL _ _ hsNmP _ _ _ _ => ?_
+        have hsNmE : den.name sNm snm := by
+          rcases hK with ⟨_, rfl⟩ | ⟨_, rfl⟩
+          · exact hsNmL rfl _ _ _ _ rfl
+          · exact hsNmP rfl _ _ _ _ rfl
+        ecallS hext hl.binderInfo_ok frC ΔC lps k sC sCE mF1 _ hmF1 hdsC hbiS
           fun sBi mF2 hmF2 _ _ => ?_
-        ecallS hext hl.mkCdeclFresh_ok frC ΔC lps k rt st sNm vstF sBi
-          (sdE.instantiatePure 0 substEs true) As uAs mF2 _ hmF2 hvstF hlcSdI htrAs hAsT
+        ecallS hext hl.mkCdeclFresh_ok frC ΔC lps k sNm snm vstF sBi
+          (sdE.instantiatePure 0 substEs true) As uAs mF2 _ hmF2 hsNmE hvstF hlcSdI htrAs hAsT
           fun fvRaw mF3 hfv => ?_
         rcases hfv with ⟨rfl, hmF3⟩ | ⟨hfv0, fid, hfresh, hdenFv, hmF3⟩
         · refine fAdoptExpr hext hl hmF3
             (fun ec mE hmE => by
-              ecallS hext hl.dec_ok frC ΔC lps k rt vstF mE _ hmE fun _ mE1 hmE1 =>
-                hClean data sz cap ptrs frC ΔC _ mE1 hof hsz hmE1 fun hc => by cases hc)
+              ecallS hext hl.dec_ok frC ΔC lps k vstF mE _ hmE hvstFLive fun _ mE1 hmE1 =>
+                hClean data sz cap ptrs frC ΔC _ mE1 hof hsz hLivePtrs hmE1 fun hc => by cases hc)
             fun hc => absurd rfl hc
         · refine fAdoptExpr hext hl hmF3
             (fun ec mE hmE => by
-              ecallS hext hl.dec_ok frC (ΔC.pushLam (some fid) As) lps k rt vstF mE _ hmE
+              ecallS hext hl.dec_ok frC (ΔC.pushLam (some fid) As) lps k vstF mE _ hmE hvstFLive
                 fun _ mE1 hmE1 =>
-                  hClean data sz cap ptrs frC (ΔC.pushLam (some fid) As) _ mE1 hof hsz hmE1
-                    fun hc => by cases hc)
+                  hClean data sz cap ptrs frC (ΔC.pushLam (some fid) As) _ mE1 hof hsz hLivePtrs
+                    hmE1 fun hc => by cases hc)
             fun _ => ?_
-          refine fObjVecPush hext hl hof hsz hmF3
+          refine fObjVecPush hext hl hof hsz (hl.liveObj_of_expr fvRaw _ hdenFv) hmF3
             (fun d' s' c' fr' mP hof' hs' hmP => by
               rw [ite_eq_left rfl]
               refine fFail hext hl hmP fun ec mP1 hmP1 => ?_
-              ecallS hext hl.dec_ok fr' (ΔC.pushLam (some fid) As) lps k rt vstF mP1 _ hmP1
+              ecallS hext hl.dec_ok fr' (ΔC.pushLam (some fid) As) lps k vstF mP1 _ hmP1 hvstFLive
                 fun _ mP2 hmP2 =>
-                  hClean d' s' c' ptrs fr' (ΔC.pushLam (some fid) As) _ mP2 hof' hs' hmP2
+                  hClean d' s' c' ptrs fr' (ΔC.pushLam (some fid) As) _ mP2 hof' hs' hLivePtrs hmP2
                     fun hc => by cases hc)
             fun d' s' c' fr' mP hof' hs' hmP => ?_
           rw [ite_eq_right (by decide : ¬ (1#32 : BitVec 32) = 0#32)]
-          ecallS hext hl.dec_ok fr' (ΔC.pushLam (some fid) As) lps k rt vstF mP _ hmP
+          ecallS hext hl.dec_ok fr' (ΔC.pushLam (some fid) As) lps k vstF mP _ hmP hvstFLive
             fun _ mP1 hmP1 => ?_
           let subst' := pref ++ (fids ++ [fid]).map LkExpr.fvar
           have hSubEq : subst' = substEs ++ [.fvar fid] := by
@@ -1782,14 +1840,14 @@ private theorem bindStep_framed {env lkenv tc inv den Γext Γc}
                 (hbodyAs.ctxConv hm.closed (.cons (ctxConv_refl hwfC) hdomEq.symm)))
       cases hasVst
       · simp only [Bool.false_eq_true, ↓reduceIte]
-        ecallS hext hl.instRev_objVec_ok fr frC ΔC lps k rt sd sdE sz data cap ptrs substEs
+        ecallS hext hl.instRev_objVec_ok fr frC ΔC lps k sd sdE sz data cap ptrs substEs
           mL _ hof hmL hsdE hsz hlen hdenS fun rawV mL1 hmL1 hv => ?_
         refine fAdoptExpr hext hl hmL1
           (fun ec mL2 hmL2 => by
-            ecallS hext hl.dec_ok frC ΔC lps k rt vst mL2 _ hmL2 fun _ mL3 hmL3 =>
-              hClean data sz cap ptrs frC ΔC _ mL3 hof hsz hmL3 fun hc => by cases hc)
+            ecallS hext hl.dec_ok frC ΔC lps k vst mL2 _ hmL2 hvstLive fun _ mL3 hmL3 =>
+              hClean data sz cap ptrs frC ΔC _ mL3 hof hsz hLivePtrs hmL3 fun hc => by cases hc)
           fun hv0 => ?_
-        ecallS hext hl.dec_ok frC ΔC lps k rt vst mL1 _ hmL1 fun _ mL2 hmL2 =>
+        ecallS hext hl.dec_ok frC ΔC lps k vst mL1 _ hmL1 hvstLive fun _ mL2 hmL2 =>
           hMkFresh rawV mL2 hmL2 (hv hv0)
       · simp only [↓reduceIte]; exact hMkFresh vst mL hmL (hvstDen rfl)
     ecallS hext hl.hasLooseBvars_ok frC ΔC lps k tb tbE m6 _ hm6 htbE
@@ -1804,22 +1862,22 @@ private theorem bindStep_framed {env lkenv tc inv den Γext Γc}
     rw [ite_eq_right h2]
     have hlcTb : lkExprLC tbE := htbLc (Decidable.of_not_not h1)
     have hlcSb : lkExprLC sbE := hsbLc (Decidable.of_not_not h2)
-    ecallS hext hl.mkDontCare_ok frC ΔC lps k rt m8 _ hm8 fun dcRaw m9 hm9 hdc => ?_
+    ecallS hext hl.mkDontCare_ok frC ΔC lps k m8 _ hm8 fun dcRaw m9 hm9 hdc => ?_
     refine fAdoptExpr hext hl hm9
       (fun ec m10 hm10 => by
-        ecallS hext hl.dec_ok frC ΔC lps k rt vst m10 _ hm10 fun _ m11 hm11 =>
-          hClean data sz cap ptrs frC ΔC _ m11 hof hsz hm11 fun hc => by cases hc)
+        ecallS hext hl.dec_ok frC ΔC lps k vst m10 _ hm10 hvstLive fun _ m11 hm11 =>
+          hClean data sz cap ptrs frC ΔC _ m11 hof hsz hLivePtrs hm11 fun hc => by cases hc)
       fun hdc0 => ?_
     obtain ⟨dcE, hdenDc, hlcDc⟩ := hdc hdc0
-    refine fObjVecPush hext hl hof hsz hm9
+    refine fObjVecPush hext hl hof hsz (hl.liveObj_of_expr dcRaw dcE hdenDc) hm9
       (fun d' s' c' fr' mP hof' hs' hmP => by
         rw [ite_eq_left rfl]
         refine fFail hext hl hmP fun ec mP1 hmP1 => ?_
-        ecallS hext hl.dec_ok fr' ΔC lps k rt vst mP1 _ hmP1 fun _ mP2 hmP2 =>
-          hClean d' s' c' ptrs fr' ΔC _ mP2 hof' hs' hmP2 fun hc => by cases hc)
+        ecallS hext hl.dec_ok fr' ΔC lps k vst mP1 _ hmP1 hvstLive fun _ mP2 hmP2 =>
+          hClean d' s' c' ptrs fr' ΔC _ mP2 hof' hs' hLivePtrs hmP2 fun hc => by cases hc)
       fun d' s' c' fr' mP hof' hs' hmP => ?_
     rw [ite_eq_right (by decide : ¬ (1#32 : BitVec 32) = 0#32)]
-    ecallS hext hl.dec_ok fr' ΔC lps k rt vst mP _ hmP fun _ mP1 hmP1 => ?_
+    ecallS hext hl.dec_ok fr' ΔC lps k vst mP _ hmP hvstLive fun _ mP1 hmP1 => ?_
     let pref' := substEs ++ [dcE]
     have hSubEq : pref' ++ ([] : List LkName).map LkExpr.fvar = substEs ++ [dcE] := by simp [pref']
     obtain ⟨hlen', hdenS'⟩ := den_snoc_helper hlen hSubEq hdenS hdenDc
@@ -1832,9 +1890,9 @@ private theorem bindStep_framed {env lkenv tc inv den Γext Γc}
     have hsb1 : sbE.instantiatePure 1 substEs true = sbE :=
       lkExpr_instPure_of_lc (by dsimp [lkExprLC] at hlcSb; omega)
     rw [htb1] at htrBt; rw [hsb1] at htrBs
-    obtain ⟨bt0, Bt0, htrBt0, hbtLift, hbt0T, _⟩ :=
+    obtain ⟨bt0, Bt0, htrBt0, hbt0T, hbtEq⟩ :=
       hm.strengthen_lc (.cons hwfC hAtT) hlcTb htrBt hbtT
-    obtain ⟨bs0, Bs0, htrBs0, hbsLift, hbs0T, _⟩ :=
+    obtain ⟨bs0, Bs0, htrBs0, hbs0T, hbsEq⟩ :=
       hm.strengthen_lc (.cons hwfC hAsT) hlcSb htrBs hbsT
     exact hNext d' s' c' tb sb (ptrs ++ [dcRaw]) pref' [] fr' ΔC tbE sbE bt0 bs0 Bt0 mP1 hszTb
       hof' (by simp [hs']) hmP1 htbE hsbE hlen' hdenS' hlcS'
@@ -1842,71 +1900,80 @@ private theorem bindStep_framed {env lkenv tc inv den Γext Γc}
       (by rw [lkExpr_instPure_of_lc (by dsimp [lkExprLC] at hlcTb; omega)]; exact htrBt0)
       (by rw [lkExpr_instPure_of_lc (by dsimp [lkExprLC] at hlcSb; omega)]; exact htrBs0)
       hbt0T ⟨Bs0, hbs0T⟩ fun hbody0 => by
+        have hwfAt : env.CtxWF lps.length (At :: ΔC.toVCtx) := .cons hwfC hAtT
         have hw := VEnv.IsDefEq.weaken (B := At) hm.closed hbody0
-        rw [← hbtLift, ← hbsLift] at hw
-        exact kBack (hComb hdomEq (hm.defeq_cast_v (.cons hwfC hAtT) hw hbtT))
+        have hwCast := hm.defeq_cast_v hwfAt hw hbtEq.refl_r
+        have h1 : env.IsDefEq lps.length (At :: ΔC.toVCtx) bt (bs0.liftN 1 0) Bt :=
+          .trans hbtEq hwCast
+        have hbsAt := hbsEq.ctxConv hm.closed (.cons (ctxConv_refl hwfC) hdomEq.symm)
+        have h2 := hm.defeq_cast_v hwfAt hbsAt.symm h1.refl_r
+        exact kBack (hComb hdomEq (.trans h1 h2))
   have hSameD : tdE.eqv sdE = true → env.IsDefEq lps.length ΔC.toVCtx At As (.sort uAt) :=
     fun heqvD => hm.tr_defeq_v hwfC (trExprS_of_eqv (lkExpr_eqv_instPure heqvD) htrAt) htrAs hAtT
   dsimp only [mTcExprEqv]
   by_cases hptr : td = sd
   · rw [ite_eq_left hptr]; simp only [↓reduceIte]
     have heqD : tdE = sdE := hl.denE_func td tdE sdE htdE (hptr ▸ hsdE)
-    exact hAfterDom 1#64 false m3 hm3
+    exact hAfterDom 1#64 false m3 hm3 hl.liveObj_one
       (hSameD (heqD ▸ lkExpr_eqWith_refl false sdE)) (fun hc => by cases hc)
   · rw [ite_eq_right hptr]
-    obtain ⟨stP, R1, h1, _, _, _, poolP, R3, h3, _⟩ := hl.inv_ptrs frC ΔC lps k m3 hm3
-    refine ⟨stP, R1, h1, poolP, R3, h3, ?_⟩
-    ecallS hext hl.exprEqv_ok frC ΔC lps k rt poolP td sd tdE sdE m3 _ hm3 htdE hsdE
+    obtain ⟨⟨R1, h1⟩, _, ⟨R3, h3⟩, _⟩ := hl.inv_ptrs frC ΔC lps k m3 hm3
+    refine ⟨st, R1, h1, pool, R3, h3, ?_⟩
+    ecallS hext hl.exprEqv_ok frC ΔC lps k td sd tdE sdE m3 _ hm3 htdE hsdE
       fun eqv m4 hm4 heqv => ?_; dsimp only
     by_cases heqv2 : eqv = 2#32
     · rw [ite_eq_left heqv2]
       refine fFail hext hl hm4 fun ec m5 hm5 => ?_
-      ecallS hext hl.dec_ok frC ΔC lps k rt 1#64 m5 _ hm5 fun _ m6 hm6 =>
-        hClean data sz cap ptrs frC ΔC _ m6 hof hsz hm6 fun hc => by cases hc
+      ecallS hext hl.dec_ok frC ΔC lps k 1#64 m5 _ hm5 hl.liveObj_one fun _ m6 hm6 =>
+        hClean data sz cap ptrs frC ΔC _ m6 hof hsz hLivePtrs hm6 fun hc => by cases hc
     · rw [ite_eq_right heqv2]
       by_cases heqv0 : eqv ≠ 0#32
       · rw [decide_eq_true heqv0]; simp only [↓reduceIte]
-        exact hAfterDom 1#64 false m4 hm4 (hSameD (heqv heqv2 heqv0)) (fun hc => by cases hc)
+        exact hAfterDom 1#64 false m4 hm4 hl.liveObj_one (hSameD (heqv heqv2 heqv0))
+          (fun hc => by cases hc)
       · rw [decide_eq_false heqv0]; simp only [Bool.false_eq_true, ↓reduceIte]
-        ecallS hext hl.instRev_objVec_ok fr frC ΔC lps k rt sd sdE sz data cap ptrs substEs m4 _
+        ecallS hext hl.instRev_objVec_ok fr frC ΔC lps k sd sdE sz data cap ptrs substEs m4 _
           hof hm4 hsdE hsz hlen hdenS fun rawV m5 hm5 hvst => ?_
         refine fAdoptExpr hext hl hm5
           (fun ec m6 hm6 => by
-            ecallS hext hl.dec_ok frC ΔC lps k rt 1#64 m6 _ hm6 fun _ m7 hm7 =>
-              hClean data sz cap ptrs frC ΔC _ m7 hof hsz hm7 fun hc => by cases hc)
+            ecallS hext hl.dec_ok frC ΔC lps k 1#64 m6 _ hm6 hl.liveObj_one fun _ m7 hm7 =>
+              hClean data sz cap ptrs frC ΔC _ m7 hof hsz hLivePtrs hm7 fun hc => by cases hc)
           fun hvst0 => ?_
-        ecallS hext hl.dec_ok frC ΔC lps k rt 1#64 m5 _ hm5 fun _ m6 hm6 => ?_
-        ecallS hext hl.instRev_objVec_ok fr frC ΔC lps k rt td tdE sz data cap ptrs substEs m6 _
+        have hvstLive := hl.liveObj_of_expr rawV _ (hvst hvst0)
+        ecallS hext hl.dec_ok frC ΔC lps k 1#64 m5 _ hm5 hl.liveObj_one fun _ m6 hm6 => ?_
+        ecallS hext hl.instRev_objVec_ok fr frC ΔC lps k td tdE sz data cap ptrs substEs m6 _
           hof hm6 htdE hsz hlen hdenS fun rawT m7 hm7 hvtt => ?_
         refine fAdoptExpr hext hl hm7
           (fun ec m8 hm8 => by
-            ecallS hext hl.dec_ok frC ΔC lps k rt rawV m8 _ hm8 fun _ m9 hm9 =>
-              hClean data sz cap ptrs frC ΔC _ m9 hof hsz hm9 fun hc => by cases hc)
+            ecallS hext hl.dec_ok frC ΔC lps k rawV m8 _ hm8 hvstLive fun _ m9 hm9 =>
+              hClean data sz cap ptrs frC ΔC _ m9 hof hsz hLivePtrs hm9 fun hc => by cases hc)
           fun hvtt0 => ?_
+        have hvttLive := hl.liveObj_of_expr rawT _ (hvtt hvtt0)
         refine cCall_intro (hDefEq hm7 ⟨_, hvtt hvtt0, hlcTdI, htrAt⟩
           ⟨_, hvst hvst0, hlcSdI, htrAs⟩ hAtT ⟨.sort uAs, hAsT⟩ fun ok eq err m8 hm8 hdom => ?_)
         dsimp only; cases ok
         · simp only [↓reduceIte]
-          ecallS hext hl.dec_ok frC ΔC lps k rt rawT m8 _ hm8 fun _ m9 hm9 => ?_
-          ecallS hext hl.dec_ok frC ΔC lps k rt rawV m9 _ hm9 fun _ m10 hm10 =>
-            hClean data sz cap ptrs frC ΔC _ m10 hof hsz hm10 fun hc => by cases hc
+          ecallS hext hl.dec_ok frC ΔC lps k rawT m8 _ hm8 hvttLive fun _ m9 hm9 => ?_
+          ecallS hext hl.dec_ok frC ΔC lps k rawV m9 _ hm9 hvstLive fun _ m10 hm10 =>
+            hClean data sz cap ptrs frC ΔC _ m10 hof hsz hLivePtrs hm10 fun hc => by cases hc
         simp only [Bool.true_eq_false, ↓reduceIte]; cases eq
         · simp only [↓reduceIte]
-          ecallS hext hl.dec_ok frC ΔC lps k rt rawT m8 _ hm8 fun _ m9 hm9 => ?_
-          ecallS hext hl.dec_ok frC ΔC lps k rt rawV m9 _ hm9 fun _ m10 hm10 =>
-            hClean data sz cap ptrs frC ΔC _ m10 hof hsz hm10 fun _ hc => by cases hc
+          ecallS hext hl.dec_ok frC ΔC lps k rawT m8 _ hm8 hvttLive fun _ m9 hm9 => ?_
+          ecallS hext hl.dec_ok frC ΔC lps k rawV m9 _ hm9 hvstLive fun _ m10 hm10 =>
+            hClean data sz cap ptrs frC ΔC _ m10 hof hsz hLivePtrs hm10 fun _ hc => by cases hc
         simp only [Bool.true_eq_false, ↓reduceIte]
-        ecallS hext hl.dec_ok frC ΔC lps k rt rawT m8 _ hm8 fun _ m9 hm9 =>
-          hAfterDom rawV true m9 hm9 (hdom rfl rfl) (fun _ => hvst hvst0)
+        ecallS hext hl.dec_ok frC ΔC lps k rawT m8 _ hm8 hvttLive fun _ m9 hm9 =>
+          hAfterDom rawV true m9 hm9 hvstLive (hdom rfl rfl) (fun _ => hvst hvst0)
 
 /-- **Field 3 (`isDefEqBinding_framed_realizes`):** walks `leanTcIsDefEqBindingSpec` /
 `leanTcDefEqBindLoop` / `leanTcBindBody` / `leanTcBindFinish` / `leanTcBindClean`
 (`EngineWpDefEq.lean:984-1082`), handling BOTH `.lam` and `.forallE`, BOTH `sameD = true` and
 `sameD = false`, and BOTH fresh-`fvar` and `dont_care` binder-peeling paths! -/
-theorem isDefEqBinding_framed_realizes {env lkenv tc inv den Γext Γc}
+theorem isDefEqBinding_framed_realizes {env lkenv tc rt st pool envP inv den sden Γext Γc}
     (hm : TcDefEqMeta env lkenv den.expr)
-    (hl : TcDefEqStructLower env lkenv tc inv den Γext) (hext : ExtSub Γext Γc)
-    {fr k Δ lps rt t s tE sE t' s' A m Q} (hinv : inv fr Δ lps k m)
+    (hl : TcDefEqStructLower env lkenv tc rt st pool envP inv den sden Γext)
+    (hext : ExtSub Γext Γc)
+    {fr k Δ lps t s tE sE t' s' A m Q} (hinv : inv fr Δ lps k m)
     (hdT : den.expr t tE) (hdS : den.expr s sE) (hlcT : lkExprLC tE) (hlcS : lkExprLC sE)
     (hsameKind : ((∃ nm d b bi, tE = .lam nm d b bi) ∧ (∃ nm d b bi, sE = .lam nm d b bi)) ∨
       ((∃ nm d b bi, tE = .forallE nm d b bi) ∧ (∃ nm d b bi, sE = .forallE nm d b bi)))
@@ -1925,19 +1992,20 @@ theorem isDefEqBinding_framed_realizes {env lkenv tc inv den Γext Γc}
       Q (ok, eq, err, ()) m') :
     leanTcIsDefEqBindingSpec Γc (rt, tc, t, s, ()) m Q (fun _ _ _ _ => False) := by
   dsimp only [leanTcIsDefEqBindingSpec]
-  obtain ⟨st, Rst, hst, _⟩ := hl.inv_ptrs fr Δ lps k m hinv
-  obtain ⟨sh, sn, Rl, hml, hrest⟩ := hl.inv_lctx_save fr Δ lps k m hinv
+  obtain ⟨⟨Rst, hst⟩, _⟩ := hl.inv_ptrs fr Δ lps k m hinv
+  obtain ⟨sh, sn, Rl, hshLive, hml, hrest⟩ := hl.inv_lctx_save fr Δ lps k m hinv
   refine ⟨st, Rst, hst, sh, sn, Rl, hml, ?_⟩
-  ecallS hext hl.inc_ok fr Δ lps k sh m _ hinv fun m0 hm0 => ?_
+  ecallS hext hl.inc_ok fr Δ lps k sh m _ hinv hshLive fun m0 hm0 => ?_
   ecallS hext hl.tag_expr_ok fr Δ lps k t tE m0 _ hm0 hdT fun m1 hm1 => ?_
   let tagK : BitVec 32 := lkExprCtorTag tE
   have hClean : ∀ data sz cap ptrs frC ΔC res m',
-      objVecFrame fr data cap ptrs frC → sz.toNat = ptrs.length → inv frC ΔC lps k m' →
+      objVecFrame fr data cap ptrs frC → sz.toNat = ptrs.length →
+      (∀ p ∈ ptrs, sden.liveObj p) → inv frC ΔC lps k m' →
       (res.1 = true → res.2.1 = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       leanTcBindClean Γc rt tc sh sn data sz Q res m' := by
-    intro data sz cap ptrs frC ΔC ⟨ok, eq, err, ⟨⟩⟩ m' hof hsz hm' hres
+    intro data sz cap ptrs frC ΔC ⟨ok, eq, err, ⟨⟩⟩ m' hof hsz hlp hm' hres
     dsimp only [leanTcBindClean]
-    ecallS hext hl.objVecFree_ok fr frC ΔC lps k rt data cap sz ptrs m' _ hof hsz hm'
+    ecallS hext hl.objVecFree_ok fr frC ΔC lps k data cap sz ptrs m' _ hof hsz hlp hm'
       fun m1' hm1' => fScopedLctxExit hext hl hrest hm1' fun m2' hm2' => hQ ok eq err m2' hm2' hres
   have hFinish : ∀ data sz cap (ptrs : List (BitVec 64)) (pref : List LkExpr) (fids : List LkName)
       frC ΔC tC sC tCE sCE tC' sC' TC m',
@@ -1955,26 +2023,30 @@ theorem isDefEqBinding_framed_realizes {env lkenv tc inv den Γext Γc}
     intro data sz cap ptrs pref fids frC ΔC tC sC tCE sCE tC' sC' TC m' substEs hof hsz hm'
       hdtC hdsC hlen hdenS hlcS hbvT hbvS htrTC htrSC hTTC hSTC kBack
     dsimp only [leanTcBindFinish]
+    have hlp : ∀ p ∈ ptrs, sden.liveObj p := fun p hp => by
+      obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hp; exact hl.liveObj_of_expr _ _ (hdenS i hi)
     have hlenS : fids.length ≤ substEs.length := by
       simp only [substEs, List.length_append, List.length_map]; omega
-    ecallS hext hl.instRev_objVec_ok fr frC ΔC lps k rt tC tCE sz data cap ptrs substEs m' _
+    ecallS hext hl.instRev_objVec_ok fr frC ΔC lps k tC tCE sz data cap ptrs substEs m' _
       hof hm' hdtC hsz hlen hdenS fun tiRaw m2 hm2 hti => ?_
     refine fAdoptExpr hext hl hm2
-      (fun ec m3 hm3 => hClean data sz cap ptrs frC ΔC _ m3 hof hsz hm3 fun hc => by cases hc)
+      (fun ec m3 hm3 => hClean data sz cap ptrs frC ΔC _ m3 hof hsz hlp hm3 fun hc => by cases hc)
       fun hti0 => ?_
-    ecallS hext hl.instRev_objVec_ok fr frC ΔC lps k rt sC sCE sz data cap ptrs substEs m2 _
+    have htiLive := hl.liveObj_of_expr tiRaw _ (hti hti0)
+    ecallS hext hl.instRev_objVec_ok fr frC ΔC lps k sC sCE sz data cap ptrs substEs m2 _
       hof hm2 hdsC hsz hlen hdenS fun siRaw m3 hm3 hsi => ?_
     refine fAdoptExpr hext hl hm3
       (fun ec m4 hm4 => by
-        ecallS hext hl.dec_ok frC ΔC lps k rt tiRaw m4 _ hm4 fun _ m5 hm5 =>
-          hClean data sz cap ptrs frC ΔC _ m5 hof hsz hm5 fun hc => by cases hc)
+        ecallS hext hl.dec_ok frC ΔC lps k tiRaw m4 _ hm4 htiLive fun _ m5 hm5 =>
+          hClean data sz cap ptrs frC ΔC _ m5 hof hsz hlp hm5 fun hc => by cases hc)
       fun hsi0 => ?_
+    have hsiLive := hl.liveObj_of_expr siRaw _ (hsi hsi0)
     refine cCall_intro (hDefEq hm3 ⟨_, hti hti0, lkExpr_instRev_lc hlcS (by omega), htrTC⟩
       ⟨_, hsi hsi0, lkExpr_instRev_lc hlcS (by omega), htrSC⟩ hTTC hSTC
       fun ok eq err m4 hm4 heq => ?_)
-    ecallS hext hl.dec_ok frC ΔC lps k rt siRaw m4 _ hm4 fun _ m5 hm5 => ?_
-    ecallS hext hl.dec_ok frC ΔC lps k rt tiRaw m5 _ hm5 fun _ m6 hm6 =>
-      hClean data sz cap ptrs frC ΔC (ok, eq, err, ()) m6 hof hsz hm6 fun hok heq' =>
+    ecallS hext hl.dec_ok frC ΔC lps k siRaw m4 _ hm4 hsiLive fun _ m5 hm5 => ?_
+    ecallS hext hl.dec_ok frC ΔC lps k tiRaw m5 _ hm5 htiLive fun _ m6 hm6 =>
+      hClean data sz cap ptrs frC ΔC (ok, eq, err, ()) m6 hof hsz hlp hm6 fun hok heq' =>
         kBack (heq hok heq')
   have hKkind : tagK = 6#32 ∨ tagK = 7#32 := by
     rcases hsameKind with ⟨⟨_, _, _, _, rfl⟩, _⟩ | ⟨⟨_, _, _, _, rfl⟩, _⟩
@@ -2064,6 +2136,8 @@ end
 #assert_std3 tcLowerDefEqSf2cFields
 #assert_std3 tcLowerDefEqSf2dFields
 #assert_std3 tcLowerDefEq_partition_complete
+#assert_std3 CtorGetValid
+#assert_std3 IsBinderExpr
 #assert_std3 TcLowerDefEqStructPart
 #assert_std3 TcDefEqStructLower
 #assert_std3 fFail
