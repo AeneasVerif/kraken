@@ -28,9 +28,11 @@ Mode-V `ConstantInfo` pin decoding & cleanup in `SingleFile/Decode.lean`:
    `univPinArrayMem`, split/update, `region` round-trip).
 2. `lk_sf_free_mode_v_spec_univ_wp`: full cleanup of `LkSfModeVSpec` (null guards, all 6 optional
    heads, `pins[0..num_pins-1]` loop, `c0_mheap_free(pins)`, and zeroing all 9 fields).
-3. `lk_sf_dec_pin_one_univ_wp`: ALL 5 `ConstantInfo` pin kinds (`0` thmInfo, `1` defnInfo,
-   `2` inductInfo with Lean 4.38 7-flag layout, `3` ctorInfo, `5` quotInfo, plus invalid-kind &
-   all cursor/bounds/OOM rollback paths).
+3. `univDecPinOneSpec` + `PinOneCtx` + `dec_pin_one_{eof,bad_cval,0_5_inv,1}_wp`: pin kinds
+   `0` (thmInfo), `1` (defnInfo), `5` (quotInfo), invalid kinds, and cursor/bounds/OOM rollback
+   paths (`2` inductInfo, `3` ctorInfo, `lk_sf_dec_pin_one_univ_wp`, and
+   `lk_sf_dec_mode_v_spec_univ_wp` follow in `UnivDecodeHelpersWp8`; `lk_sf_decode_mode_v_blob`
+   in `UnivDecodeHelpersWp9`).
 -/
 
 set_option autoImplicit false

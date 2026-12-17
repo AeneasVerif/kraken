@@ -36,14 +36,9 @@ Architecture-free (`0` ISA imports, `XPost := False`, `set_option framecalc.chec
 2. **Abstract Heap/Denotation Interface (`Bag`, `LkDecVal`, `DecodeModel`, `DecodeBaseSpecs`,
    `DecodeModeVSpecs`)** with soundness-only OOM expediter (`extra : Bag` on error/OOM paths
    leaving `M.inv rt st' _` intact, and exact `M.den` invariants on every success path).
-3. **Universal `∀ bs : List UInt8` WPs (Part 1):**
+3. **Universal `∀ bs : List UInt8` Cursor WPs (Part 1):**
    - `univ_cur_u8_wp`, `univ_cur_u32_wp`, `univ_cur_u64_wp` (reusing `WpDecode.lk_sf_cur_*_wp`)
-   - `lk_sf_free_obj_array_univ_wp` & `lk_sf_alloc_zero_u64s_univ_wp`
-   - `lk_sf_opt_table_get_univ_wp`
-   - `lk_sf_dec_string_univ_wp`
-   - `lk_sf_dec_idx_list_univ_wp`
-   - `lk_sf_dec_names_univ_wp`
-   - `lk_sf_dec_levels_univ_wp`
+   - Remaining 19 binary decoder WPs live in `UnivDecodeHelpersWp2`–`UnivDecodeHelpersWp9`.
 -/
 
 set_option autoImplicit false
@@ -144,13 +139,15 @@ public section
     else if tag == 1 then
       let (u, bs2) ← univDecU32 bs1
       let lu ← acc[u]?
-      univDecLevelsAux names k (acc.push (.succ lu)) bs2
+      if lu.structDepth + 1 > lkLevelMaxDepth then none
+      else univDecLevelsAux names k (acc.push (.succ lu)) bs2
     else if tag == 2 || tag == 3 then
       let (u, bs2) ← univDecU32 bs1
       let (v, bs3) ← univDecU32 bs2
       let lu ← acc[u]?
       let lv ← acc[v]?
-      univDecLevelsAux names k (acc.push (if tag == 2 then .max lu lv else .imax lu lv)) bs3
+      if Nat.max lu.structDepth lv.structDepth + 1 > lkLevelMaxDepth then none
+      else univDecLevelsAux names k (acc.push (if tag == 2 then .max lu lv else .imax lu lv)) bs3
     else if tag == 4 then
       let (ni, bs2) ← univDecU32 bs1
       let nm ← names[ni]?
@@ -179,7 +176,7 @@ public section
   let (tag, bs1) ← univDecU8 bs
   if tag == 0 then
     let (bv, bs2) ← univDecU64 bs1
-    some (.bvar bv, bs2)
+    if bv < lkExprMaxBvr then some (.bvar bv, bs2) else none
   else if tag == 3 then
     let (li, bs2) ← univDecU32 bs1
     let lv ← levels[li]?
@@ -782,6 +779,8 @@ structure DecodeModel where
   rawSlack : BitVec 64 → Nat → RawTok → Mem 64 → Prop
   den : St → BitVec 64 → LkDecVal → Prop
   den_ne_zero : ∀ st p v, den st p v → p ≠ 0#64
+  den_bvar_lt : ∀ st p n, den st p (.expr (.bvar n)) → n < lkExprMaxBvr
+  den_level_depth : ∀ st p u, den st p (.level u) → u.DepthBounded
   scalar_intro : ∀ rt st roots p v R m,
     LkDecScalarVal p v → (inv rt st roots ⋆ R) m →
     ∃ st',

@@ -1264,7 +1264,10 @@ private theorem univDecLevelsAux_concat (names : Array LkName) :
             | none => rw [hg] at h1; cases h1
             | some lu =>
               rw [hg] at h1; dsimp only at h1 ⊢
-              exact univDecLevelsAux_concat names k1 k2 _ p2.2 bs1 bs2 a1 a2 h1 h2
+              by_cases hd : lu.structDepth + 1 > lkLevelMaxDepth
+              · rw [ite_eq_left hd] at h1; cases h1
+              · rw [ite_eq_right hd] at h1 ⊢
+                exact univDecLevelsAux_concat names k1 k2 _ p2.2 bs1 bs2 a1 a2 h1 h2
         · rw [ite_eq_right ht1] at h1 ⊢
           by_cases ht23 : ((tag == 2) || (tag == 3)) = true
           · rw [ite_eq_left ht23] at h1 ⊢
@@ -1284,7 +1287,10 @@ private theorem univDecLevelsAux_concat (names : Array LkName) :
                   | none => rw [hg2] at h1; cases h1
                   | some lv =>
                     rw [hg2] at h1; dsimp only at h1 ⊢
-                    exact univDecLevelsAux_concat names k1 k2 _ p3.2 bs1 bs2 a1 a2 h1 h2
+                    by_cases hd : Nat.max lu.structDepth lv.structDepth + 1 > lkLevelMaxDepth
+                    · rw [ite_eq_left hd] at h1; cases h1
+                    · rw [ite_eq_right hd] at h1 ⊢
+                      exact univDecLevelsAux_concat names k1 k2 _ p3.2 bs1 bs2 a1 a2 h1 h2
           · rw [ite_eq_right ht23] at h1 ⊢
             by_cases ht4 : (tag == 4) = true
             · rw [ite_eq_left ht4] at h1 ⊢
@@ -1383,18 +1389,22 @@ private theorem decLevels_dec1_tag0 (nvs : Array LkName) (valsL : Array LkLevel)
 
 private theorem decLevels_dec1_tag1 (nvs : Array LkName) (valsL : Array LkLevel)
     (bs : List UInt8) (posL pos1 pos2 : Nat) (u32 : BitVec 32) (huSz : u32.toNat < valsL.size)
+    (hd : (valsL[u32.toNat]'huSz).structDepth + 1 ≤ lkLevelMaxDepth)
     (hu8 : univDecU8 (bs.drop posL) = some (1, bs.drop pos1))
     (hu32 : univDecU32 (bs.drop pos1) = some (u32.toNat, bs.drop pos2)) :
     univDecLevelsAux nvs 1 valsL (bs.drop posL) =
       some (valsL.push (.succ (valsL[u32.toNat]'huSz)), bs.drop pos2) := by
   dsimp only [univDecLevelsAux, bind, Option.bind]
   rw [hu8]; dsimp only; rw [hu32]; dsimp only
-  rw [Array.getElem?_eq_getElem huSz]; rfl
+  rw [Array.getElem?_eq_getElem huSz]; dsimp only
+  rw [ite_eq_right (by omega : ¬ (valsL[u32.toNat]'huSz).structDepth + 1 > lkLevelMaxDepth)]; rfl
 
 private theorem decLevels_dec1_tag23 (nvs : Array LkName) (valsL : Array LkLevel)
     (bs : List UInt8) (posL pos1 pos2 pos3 : Nat) (tag u32 v32 : BitVec 32)
     (ht23 : tag = 2#32 ∨ tag = 3#32)
     (huSz : u32.toNat < valsL.size) (hvSz : v32.toNat < valsL.size)
+    (hd : Nat.max (valsL[u32.toNat]'huSz).structDepth
+      (valsL[v32.toNat]'hvSz).structDepth + 1 ≤ lkLevelMaxDepth)
     (hu8 : univDecU8 (bs.drop posL) = some (tag.toNat, bs.drop pos1))
     (hu32 : univDecU32 (bs.drop pos1) = some (u32.toNat, bs.drop pos2))
     (hv32 : univDecU32 (bs.drop pos2) = some (v32.toNat, bs.drop pos3)) :
@@ -1407,7 +1417,11 @@ private theorem decLevels_dec1_tag23 (nvs : Array LkName) (valsL : Array LkLevel
     rcases ht23 with rfl | rfl <;> decide
   rw [ite_eq_right hne01.1, ite_eq_right hne01.2, ite_eq_left h23, hu32]; dsimp only
   rw [hv32]; dsimp only; rw [Array.getElem?_eq_getElem huSz]; dsimp only
-  rw [Array.getElem?_eq_getElem hvSz]; dsimp only; rcases ht23 with rfl | rfl <;> rfl
+  rw [Array.getElem?_eq_getElem hvSz]; dsimp only
+  rw [ite_eq_right (by omega :
+    ¬ Nat.max (valsL[u32.toNat]'huSz).structDepth
+        (valsL[v32.toNat]'hvSz).structDepth + 1 > lkLevelMaxDepth)]
+  rcases ht23 with rfl | rfl <;> rfl
 
 private theorem decLevels_dec1_tag4 (nvs : Array LkName) (valsL : Array LkLevel)
     (bs : List UInt8) (posL pos1 pos2 : Nat) (ni32 : BitVec 32) (hniSz : ni32.toNat < nvs.size)
@@ -1582,7 +1596,9 @@ theorem lk_sf_dec_levels_univ_wp (M : DecodeModel) (Γ : Env)
                             clear hJoinOk hJoinFail hErrRet; sym => fsteps,
                           fun lv st4 m4 hlvNe hp4 hdenLv hm4 => by
                             have hdec1 := decLevels_dec1_tag1 nvs valsL bs posL pos1 pos2 u32
-                              (by omega) hu8Eq hu32Eq
+                              (by omega) (by have h := M.den_level_depth _ _ _ hdenLv
+                                             simpa [huNat, LkLevel.DepthBounded,
+                                               LkLevel.structDepth] using h) hu8Eq hu32Eq
                             have hgo := hJoinOk lv (.succ (valsL[u.toNat]'(by omega))) st4 pos2 m4
                               hlvNe hpos2 (hp3.trans hp4) hdenLv (by simpa [huNat] using hdec1) hm4
                             clear hJoinOk hJoinFail hErrRet; sym => fsteps⟩
@@ -1729,7 +1745,11 @@ theorem lk_sf_dec_levels_univ_wp (M : DecodeModel) (Γ : Env)
                                       sfCur pos3 0#32) m6 → _Jtr (lv, ()) m6 := by
                                   intro lv lvM st6 m6 hlvNe hp6 hdenLv hlvEq hm6
                                   have hdec1 := decLevels_dec1_tag23 nvs valsL bs posL pos1 pos2
-                                    pos3 tag u32 v32 ht23 (by omega) (by omega) hu8Eq hu32Eq hv32Eq
+                                    pos3 tag u32 v32 ht23 (by omega) (by omega)
+                                    (by have h := M.den_level_depth _ _ _ hdenLv; rw [hlvEq] at h
+                                        rcases ht23 with rfl | rfl <;> simpa [huNat, hvNat,
+                                          LkLevel.DepthBounded, LkLevel.structDepth] using h)
+                                    hu8Eq hu32Eq hv32Eq
                                   exact hTrOk lv lvM st6 pos3 m6 hlvNe hpos3 (hp45.trans hp6)
                                     hdenLv (by rw [hlvEq]; simpa [huNat, hvNat] using hdec1) hm6
                                 rcases ht23 with rfl | rfl

@@ -282,8 +282,9 @@ private theorem dec_expr_one_0_3_4_wp {M : DecodeModel} {Γ : Env}
                   clear hJoinEx; sym => fsteps
                 · have hdec : univDecExprOne E.nvs E.lvs E.evs (E.bs.drop E.pos) =
                       some (.bvar bv.toNat, E.bs.drop pos2) := by
+                    have hltB := M.den_bvar_lt _ _ _ hdenEx
                     dsimp only [univDecExprOne, bind, Option.bind]; rw [hu8Eq]; dsimp only
-                    rw [hu64Eq]; rfl
+                    rw [hu64Eq]; dsimp only; rw [ite_eq_left hltB]; rfl
                   have hgo := hJoinEx ex pos2 st4 (bagSingle ex) m4 hpos2 (hp3.trans hp4)
                     (by framecalc using hm4) fun _ => ⟨rfl, .bvar bv.toNat, hdec, hdenEx⟩
                   clear hJoinEx; sym => fsteps

@@ -24,9 +24,8 @@ import Kraken.Separation
 Architecture-free (`0` ISA imports, `XPost := False`, `set_option framecalc.check true`,
 `<= std3`, `#assert_std3`, `0` `sorry`, `0` `maxHeartbeats`) universal `∀ bs : List UInt8` WPs for:
 1. `lk_sf_dec_nat_limbs_expr_univ_wp` (arbitrary multi-limb `Nat` literals `nl ≤ 4096`)
-2. `lk_sf_dec_expr_one_univ_wp` (ALL 12 `Expr` tags `0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, else`)
-3. `lk_sf_dec_exprs_univ_wp` (full bottom-up expression table loop)
-4. `lk_sf_dec_hints_univ_wp`, `lk_sf_dec_cval_univ_wp`, `lk_sf_dec_indtype_univ_wp`
+2. `lk_sf_dec_hints_univ_wp`, `lk_sf_dec_cval_univ_wp`, `lk_sf_dec_indtype_univ_wp`
+   (`lk_sf_dec_expr_one` & `lk_sf_dec_exprs` follow in `UnivDecodeHelpersWp4`).
 -/
 
 set_option autoImplicit false

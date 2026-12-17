@@ -22,18 +22,11 @@ import Kraken.Separation
 (`SingleFile/UnivDecodeHelpersWp5`)
 
 Architecture-free (`0` ISA imports, `XPost := False`, `set_option framecalc.check true`,
-`<= std3`, `#assert_std3`, `0` `sorry`, `0` `maxHeartbeats`) universal `∀ bs : List UInt8` WPs for:
-1. `lk_sf_dec_decl_one_univ_wp`: ALL 5 `Declaration` tags (`4` quot, `0` axiom, `1` defn,
-   `2` thm, `6` induct — incl. mutual `InductiveType` loops & reverse `lk_list_cons` — plus
-   invalid-tag fail-closed) and ALL error/OOM rollback paths!
-2. **`lk_sf_decode_file_univ_wp` (MASTER `∀ bs : List UInt8` Soundness Theorem):**
-   For ANY input byte buffer `bs : List UInt8`, `lk_sf_decode_file(rt, in_ptr, bs.length,
-   out_decls, out_n)` either:
-   - returns `rc ≠ 0#32` (error or OOM) with `*out_decls = 0`, `*out_n = 0`, preserving
-     `M.inv rt st' _` and `bytes in_ptr bs` (soundness-only expediter!), OR
-   - returns `rc = 0#32` with `univDecodeFilePure bs = some declsM`, `*out_decls = declsPtr`,
-     `*out_n = declsM.length`, `optRawArray64 M st' declsPtr dPtrs tokD`, and
-     **`∀ i < declsM.length, M.denDecl st' dPtrs[i] declsM[i]`**!
+`<= std3`, `#assert_std3`, `0` `sorry`, `0` `maxHeartbeats`) universal `∀ bs : List UInt8` WP for:
+- `lk_sf_dec_decl_one_univ_wp`: ALL 5 `Declaration` tags (`4` quot, `0` axiom, `1` defn,
+  `2` thm, `6` induct — incl. mutual `InductiveType` loops & reverse `lk_list_cons` — plus
+  invalid-tag fail-closed) and ALL error/OOM rollback paths!
+  (`lk_sf_decode_file_null_wp` & `lk_sf_decode_file_univ_wp` follow in `UnivDecodeHelpersWp6`.)
 -/
 
 set_option autoImplicit false
