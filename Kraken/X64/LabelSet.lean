@@ -51,7 +51,7 @@ def Operation.usedLabels {w} : Operation w → List Label
   | .lea _ a | .prefetch _ a => a.usedLabels
   | .shl d c | .shr d c | .sar d c | .rol d c | .ror d c | .rcl d c | .rcr d c
   | .shld d _ c | .shrd d _ c => d.usedLabels ++ c.usedLabels
-  | .jcc _ l | .jrcxz l => [l]
+  | .jcc _ l | .jrcxz l | .loop _ l => [l]
   | .jmp t | .call t => t.usedLabels
   | .movs _ | .stos _ | .bswap _ | .cld | .std | .ret | .nop => []
 

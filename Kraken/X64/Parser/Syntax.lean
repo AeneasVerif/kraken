@@ -539,6 +539,19 @@ syntax_affixed (suffixes := string_widths) "movs" : x64_string_op
 /-- Store the accumulator to `(%rdi)`, stepping the pointer. -/
 syntax_affixed (suffixes := string_widths) "stos" : x64_string_op
 
+/-- Loop (`loop*`, `loope*`/`loopz*`, `loopne*`/`loopnz*`) mnemonics taking a target label. -/
+declare_syntax_cat x64_loop_op (behavior := both)
+/-- Decrement `rcx`/`ecx`/`cx` and jump to label if nonzero. -/
+syntax_affixed (suffixes := wlq) "loop" : x64_loop_op
+/-- Decrement `rcx`/`ecx`/`cx` and jump to label if nonzero and `ZF = 1`. -/
+syntax_affixed (suffixes := wlq) "loope" : x64_loop_op
+/-- Decrement `rcx`/`ecx`/`cx` and jump to label if nonzero and `ZF = 1` (alias of `loope`). -/
+syntax_affixed (suffixes := wlq) "loopz" : x64_loop_op
+/-- Decrement `rcx`/`ecx`/`cx` and jump to label if nonzero and `ZF = 0`. -/
+syntax_affixed (suffixes := wlq) "loopne" : x64_loop_op
+/-- Decrement `rcx`/`ecx`/`cx` and jump to label if nonzero and `ZF = 0` (alias of `loopne`). -/
+syntax_affixed (suffixes := wlq) "loopnz" : x64_loop_op
+
 /-- Conditional jump (`j<cc>`) mnemonics taking a target label. -/
 declare_syntax_cat x64_jcc_op (behavior := both)
 /-- Conditional relative jump to label if condition holds. -/
@@ -617,6 +630,8 @@ syntax withPosition(x64_prefetch_op ppSpace lineEq x64_mem) : x64_instr
 syntax withPosition(&"jrcxz" ppSpace lineEq x64_ident) : x64_instr
 syntax withPosition(&"jecxz" ppSpace lineEq x64_ident) : x64_instr
 syntax withPosition(&"jcxz"  ppSpace lineEq x64_ident) : x64_instr
+syntax withPosition(x64_loop_op ppSpace lineEq x64_ident) : x64_instr
+syntax withPosition(&"addr32" ppSpace lineEq x64_loop_op ppSpace lineEq x64_ident) : x64_instr
 syntax withPosition(x64_jcc_op ppSpace lineEq x64_ident) : x64_instr
 
 /-- X64 directive (label declaration, instruction, data word, alignment, nop directive, or Lean term antiquotation). -/
