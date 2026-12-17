@@ -228,7 +228,6 @@ public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.asym_is_nor
 public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.asym_is_valid_bitstring
 public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.asym_is_valid_der_integer
 public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.asym_next_canon_byte
-public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.asym_oid_eq3
 public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.asym_oid_eq_bytes
 public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.asym_parse_atv
 public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.asym_parse_der_uint64_sat
@@ -258,6 +257,7 @@ public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.bssl_x509_s
 public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.bssl_x509_trust_anchor_from_der
 public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.bssl_x509_verify_cert_sig
 public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.chp_check_legacy_version_tls13
+public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.WebPki.wpki_oid_eq3
 public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.X509
 public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.X509.Basic
 public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.X509.X509.CertHelpers

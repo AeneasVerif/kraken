@@ -35,7 +35,7 @@ WebPKI compositional WP proofs:
 - `WebPkiRo`: `.rodata` bundle for all 12 static constant byte tables in `Src.Crypto.X509.WebPki`.
 - `derGetTlv24_some_slice`, `wpRoInd_call_der24_get_tlv`, `wpRoInd_call_der24_u32_jnz`.
 - Compositional call wrappers for `bssl_memzero_u8`, `bssl_ct_memeq`, `asym_oid_eq_bytes`,
-  `asym_oid_eq3`, `asym_is_valid_bitstring`, `asym_is_valid_der_integer`, and
+  `wpki_oid_eq3`, `asym_is_valid_bitstring`, `asym_is_valid_der_integer`, and
   `asym_parse_der_uint64_sat`.
 - Oracle-parameterized external crypto specs (`p256Be32SwapRoSpec`, `ed25519VerifyOracleSpec`,
   `ecdsaP256VerifyRawOracleSpec`) and domain/region preservation lemmas.
@@ -519,13 +519,13 @@ public theorem wpRoInd_call_oid_eq_bytes {ro : RoState} {Γ : Env} {Ψ : CodeSpe
 public theorem wpRoInd_call_oid_eq3_ptr {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv} {rs : List Ty}
     {Q : Post rs} {X : XPost} {m : Mem 64} {oidPtr : BitVec 64} {b0 b1 b2 : BitVec 8}
     {cbs : CBS} {oidBs : List UInt8} {R : Mem 64 → Prop} {k : Tup Val [i32] → Expr Val Cont rs}
-    (hOid : Γ.Has "asym_oid_eq3" (asymOidEq3PtrSpec ro))
+    (hOid : Γ.Has "wpki_oid_eq3" (asymOidEq3PtrSpec ro))
     (hpNe : oidPtr ≠ 0#64) (hlen : oidBs.length = cbs.len.toNat)
     (hm : (Eq (cbs.At oidPtr) ⋆ R) m) (hbr : BytesReadable ro m cbs.data oidBs)
     (hk : wpRoInd ro Γ Ψ Q X
       (k (if oidBs = [UInt8.ofBitVec b0, UInt8.ofBitVec b1, UInt8.ofBitVec b2]
           then 1#32 else 0#32, ())) m) :
-    wpRoInd ro Γ Ψ Q X (.call (as := [i64, i8, i8, i8]) (bs := [i32]) "asym_oid_eq3"
+    wpRoInd ro Γ Ψ Q X (.call (as := [i64, i8, i8, i8]) (bs := [i32]) "wpki_oid_eq3"
       (Arg.var oidPtr, Arg.var b0, Arg.var b1, Arg.var b2, ()) k) m := by
   refine wpRoInd_call_has hOid
     (fun r m' => r.1 = (if oidBs = [UInt8.ofBitVec b0, UInt8.ofBitVec b1, UInt8.ofBitVec b2]
