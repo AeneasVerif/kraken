@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.MainCertGen
 public import LeanQbe.T.FlatLemmas
+public import LeanQbe.T.InlinePlan
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.LeanKernel.FullKernel
 public import LeanQbe.T.Examples.LeanKernel.FullKernelElf
@@ -53,9 +54,18 @@ public section
     return Lean.toExpr (mkExtBounds x64LegalTarget lkFkAccHookExterns 4096)
 
 run_cmd do
+  let ns ← Lean.getCurrNamespace
+  let plan := mkLkRtInlPlan lkFkRtLiveMod
+  let inlMod := lkFkRtLiveMod.inlinePlan plan
+  Lean.Elab.Command.liftCoreM do
+    addCertDef (ns ++ `lkFkRtX64InlPlan) (Lean.mkConst ``LeanQbe.T.InlPlan)
+      (Lean.toExpr plan) true
+    addCertDef (ns ++ `lkFkRtX64InlMod) (Lean.mkConst ``LeanQbe.T.Module)
+      (Lean.mkApp2 (Lean.mkConst ``LeanQbe.T.Module.inlinePlan)
+        (Lean.mkConst ``lkFkRtLiveMod) (Lean.mkConst (ns ++ `lkFkRtX64InlPlan))) false
   let nilExt := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Extern)
   emitDirectPlan "lkFkRtX64" ``lkFkRtX64Isa ``lkFkRtX64Ctx ``lkFkRtX64Ext0
-    nilExt lkFkRtX64Isa lkFkRtX64Ctx 8 lkFkRtX64Ext0 lkFkRtLive_fns 4096 28
+    nilExt lkFkRtX64Isa lkFkRtX64Ctx 8 lkFkRtX64Ext0 inlMod.fns 4096 28
   emitDirectPlan "lkFkAccX64" ``lkFkRtX64Isa ``lkFkAccX64Ctx ``lkFkAccX64Ext0
     (Lean.mkConst ``lkFkAccHookExterns) lkFkRtX64Isa lkFkAccX64Ctx 8
     lkFkAccX64Ext0 lkFkAccHook_fns 8192 13

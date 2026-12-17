@@ -307,10 +307,17 @@ theorem lkFkRtArm64_all_fnSpecGen
     {f : Fn} (hf : f ∈ lkFkRtLiveSwarMod.fns) :
     lkFkRtArm64Targ.Defined host f.name ∧
       lkFkRtArm64Targ.FnSpecGen host (some ro) (lkFkRtArm64Targ.mach.labelAddr host f.name)
-        (Γ ro f.name f.as f.rs) (lkFkRtArm64Cert.bound f.name) 0 :=
-  lkFkRtArm64Cert.fnSpecGen_of_moduleOkRoInd hmod hconf hcodeConf hc hu
+        (Γ ro f.name f.as f.rs) (lkFkRtArm64Cert.bound f.name) 0 := by
+  obtain ⟨f', hf', hnm, has, hrs⟩ :=
+    Lk3cFullKernelAssemble.mem_inlinePlan_of_mem lkFkRtArm64InlPlan hf
+  have hmod' : ModuleOkRoInd Γ Ψ lkFkRtArm64InlMod :=
+    Lk3cFullKernelAssemble.moduleOkRoInd_inlinePlan lkFkRtArm64InlPlan hmod
+  have hconf' : RoState.ConformsAt lkFkRtArm64InlMod ro :=
+    Lk3cFullKernelAssemble.conformsAt_inlinePlan lkFkRtArm64InlPlan hconf
+  have hres := lkFkRtArm64Cert.fnSpecGen_of_moduleOkRoInd hmod' hconf' hcodeConf hc hu
     (fun _ h => nomatch h) (Target.TablesOk_nil lkFkRtArm64Targ host) hro hca
-    (fun _ => hcs) (fun _ h => nomatch h) (fun _ h => nomatch h) (fun _ h => nomatch h) hf
+    (fun _ => hcs) (fun _ h => nomatch h) (fun _ h => nomatch h) (fun _ h => nomatch h) hf'
+  rwa [hnm, has, hrs] at hres
 
 theorem lkFkAccArm64_all_fnSpecGen
     {host : lkFkRtArm64Targ.mach.Host} {ro : RoState}

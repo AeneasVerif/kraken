@@ -45,9 +45,9 @@ public section
 run_cmd do
   let rtShard (i : Nat) : Lean.Name :=
     `LeanQbeTest.T ++ Lean.Name.mkSimple s!"Lk3cFullKernelArm64RtS{i % 4}"
-  emitDirectAssembleWithFlat `LeanQbeTest.T.Lk3cFullKernelArm64RtPlan "lkFkRtArm64" rtShard
+  emitDirectAssembleWithFnsEq `LeanQbeTest.T.Lk3cFullKernelArm64RtPlan "lkFkRtArm64" rtShard
     ``lkFkRtArm64Targ ``lkFkRtArm64Ctx ``lkFkRtArm64Isa ``lkFkRtArm64Ext0
-    ``lkFkRtLiveSwarMod ``lkFkRtLiveSwar_fns_wf ``lkFkRtArm64AllFlat_eq
+    ``lkFkRtArm64InlMod ``lkFkRtArm64MatMod_fns_inl_eq
     0 4096 lkFkRtArm64PlanGroups
   emitDirectAssemble `LeanQbeTest.T.Lk3cFullKernelArm64RtPlan "lkFkAccArm64"
     (fun _ => `LeanQbeTest.T.Lk3cFullKernelArm64RtS0)

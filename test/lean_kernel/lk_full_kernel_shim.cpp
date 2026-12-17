@@ -448,9 +448,21 @@ struct LkPtrSet {
 
 static pthread_mutex_t g_forced_mtx = PTHREAD_MUTEX_INITIALIZER;
 static LkPtrSet g_forced_iconsts;
+static LkPtrSet g_no_modev_iconsts;
+
+static lean_object* lk_phm_find(lean_object* root, lean_object* name);
+
+static bool lk_env_has_trig_in_env(lean_object* env, lean_object* nm) {
+  if (!nm) return false;
+  lean_inc(env);
+  lean_inc(nm);
+  LkObjRet opt(lean_environment_find(env, nm));
+  return opt.m_obj && !lean_is_scalar(opt.m_obj) && lean_obj_tag(opt.m_obj) == LK_H_OPT_SOME;
+}
 
 /* Thread-safe ImportedTree lazy-thunk pre-forcer (S2): ONLY calls thread-safe `lean_thunk_get`,
- * NEVER calls non-atomic `lean_mark_persistent` on MT-shared `Environment`/`map₂` objects! */
+ * NEVER calls non-atomic `lean_mark_persistent` on MT-shared `Environment`/`map₂` objects!
+ * Also caches whether `iconsts` contains zero Mode-V triggers so normal modules bypass hooks. */
 static void lk_force_itree_thunks(lean_object* tree) {
   if (!tree || lean_is_scalar(tree)) return;
   unsigned tag = lean_obj_tag(tree);
@@ -469,30 +481,65 @@ static void lk_force_itree_thunks(lean_object* tree) {
   }
 }
 
-static void lk_prepare_upstream_env(lean_object* env) {
+static bool lk_prepare_upstream_env(lean_object* env) {
   if (!env || lean_is_scalar(env) || lean_obj_tag(env) != 0u || lean_ctor_num_objs(env) < 4u) {
-    return;
+    return true;
   }
   lean_object* cmap = lean_ctor_get(env, LK_H_ENV_CONSTANTS_IDX);
-  if (!cmap || lean_is_scalar(cmap) || lean_ctor_num_objs(cmap) < 2u) return;
+  if (!cmap || lean_is_scalar(cmap) || lean_ctor_num_objs(cmap) < 2u) return true;
 
   lean_object* iconsts = lean_ctor_get(cmap, LK_H_CMAP_IMPORTED_IDX);
+  bool no_modev_in_iconsts = false;
   if (iconsts && !lean_is_scalar(iconsts) && lean_ctor_num_objs(iconsts) >= 2u) {
-    LkMutexLock lk(&g_forced_mtx);
-    if (!g_forced_iconsts.contains(iconsts)) {
-      lean_object* root_tree = lean_ctor_get(iconsts, 1u);
-      lk_force_itree_thunks(root_tree);
-      if (g_forced_iconsts.len < 4096u) {
-        lean_inc(iconsts);
-        g_forced_iconsts.insert(iconsts);
+    static thread_local const void* t_last_iconsts = nullptr;
+    static thread_local bool t_last_no_modev = false;
+    if (t_last_iconsts == iconsts) {
+      no_modev_in_iconsts = t_last_no_modev;
+    } else {
+      LkMutexLock lk(&g_forced_mtx);
+      if (!g_forced_iconsts.contains(iconsts)) {
+        lean_object* root_tree = lean_ctor_get(iconsts, 1u);
+        lk_force_itree_thunks(root_tree);
+        bool has_mv =
+            lk_env_has_trig_in_env(env, (lean_object*)(uintptr_t)g_cfg.run_safe_lqb0_name) ||
+            lk_env_has_trig_in_env(env, (lean_object*)(uintptr_t)g_wp_cfg.rsl_wp_name) ||
+            lk_env_has_trig_in_env(env, g_nm_evalQbe3Wp);
+        if (g_forced_iconsts.len < 4096u) {
+          lean_inc(iconsts);
+          g_forced_iconsts.insert(iconsts);
+          if (!has_mv) g_no_modev_iconsts.insert(iconsts);
+        }
+        no_modev_in_iconsts = !has_mv;
+      } else {
+        no_modev_in_iconsts = g_no_modev_iconsts.contains(iconsts);
       }
+      t_last_iconsts = iconsts;
+      t_last_no_modev = no_modev_in_iconsts;
     }
   }
+  if (!no_modev_in_iconsts) return true;
+  lean_object* local_root = lean_ctor_get(cmap, LK_H_CMAP_LOCAL_IDX);
+  if (!local_root || lean_is_scalar(local_root)) return false;
+  if (lk_phm_find(local_root, (lean_object*)(uintptr_t)g_cfg.run_safe_lqb0_name) != nullptr) {
+    return true;
+  }
+  if (lk_phm_find(local_root, (lean_object*)(uintptr_t)g_wp_cfg.rsl_wp_name) != nullptr) {
+    return true;
+  }
+  if (g_nm_evalQbe3Wp && lk_phm_find(local_root, g_nm_evalQbe3Wp) != nullptr) {
+    return true;
+  }
+  return false;
 }
 
 /* ---- Reusable Multi-Slab C0MultiHeap Runtime Pool ---- */
 
 static constexpr size_t LK_FK_MAX_SLABS = 32u;
+static constexpr size_t LK_FK_NUM_POOLS = 4u;
+static constexpr size_t LK_FK_PRIMARY_SLAB_BYTES = 64ULL * 1024ULL * 1024ULL;
+static constexpr size_t LK_FK_WORKER_SLAB_BYTES = 32ULL * 1024ULL * 1024ULL;
+static uint64_t g_fk_slab_grows = 0ULL;
+static uint64_t g_fk_oom_retries = 0ULL;
 
 struct LkFkRuntimePool {
   LkFkRuntimeBuf rt;
@@ -500,13 +547,52 @@ struct LkFkRuntimePool {
   size_t slab_lens[LK_FK_MAX_SLABS];
   size_t num_slabs = 0u;
   bool inited = false;
+  bool is_primary = false;
   uint64_t env_gen = 1ULL;
+  LkFkEnvBuf tc_env_cache;
+  bool tc_env_cache_valid = false;
+  lean_object* tc_env_iconsts = nullptr;
+  lean_object* tc_env_local_root = nullptr;
+  uint8_t tc_env_quot_init = 0u;
 
-  bool ensure_init() noexcept {
+  void reset_tc_env_cache() noexcept {
+    if (tc_env_cache_valid) {
+      lk_fk_env_destroy(&rt, &tc_env_cache);
+      tc_env_cache_valid = false;
+    }
+    if (tc_env_iconsts) { lean_dec(tc_env_iconsts); tc_env_iconsts = nullptr; }
+    if (tc_env_local_root) { lean_dec(tc_env_local_root); tc_env_local_root = nullptr; }
+    tc_env_quot_init = 0u;
+  }
+
+  /* Evict any non-persistent (bit-33 == 0) slots from `tc_env_cache` so `rt->live_objs == 0`
+   * after every `lk_kernel_tc_impl` call while keeping all persistent upstream hits warm! */
+  void evict_nonpersistent_tc_env_cache() noexcept {
+    if (!tc_env_cache_valid) return;
+    LkFkEnv* e = (LkFkEnv*)&tc_env_cache;
+    if (!e->entries || e->cap == 0ULL) return;
+    for (uint64_t i = 0; i < e->cap; i++) {
+      uint64_t st = e->entries[i].state;
+      if ((st & 3ULL) == 1ULL && (st & (1ULL << 33)) == 0ULL) {
+        lk_fk_dec(&rt, e->entries[i].name);
+        lk_fk_dec(&rt, e->entries[i].cinfo);
+        e->entries[i].name = 0ULL;
+        e->entries[i].hash = 0ULL;
+        e->entries[i].cinfo = 0ULL;
+        e->entries[i].state = 2ULL /* LK_SLOT_TOMB */;
+        if (e->len > 0ULL) e->len--;
+        e->tombstones++;
+      }
+    }
+  }
+
+  bool ensure_init(bool primary = false) noexcept {
     if (inited) return true;
+    is_primary = primary;
     memset(&rt, 0, sizeof(rt));
     lk_fk_rt_init(&rt);
-    if (!add_slab(128ULL * 1024ULL * 1024ULL)) {
+    size_t init_sz = primary ? LK_FK_PRIMARY_SLAB_BYTES : LK_FK_WORKER_SLAB_BYTES;
+    if (!add_slab(init_sz)) {
       lk_fk_rt_destroy(&rt);
       return false;
     }
@@ -519,6 +605,11 @@ struct LkFkRuntimePool {
     void* mem = mmap(nullptr, bytes, PROT_READ | PROT_WRITE,
                      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (mem == MAP_FAILED) return false;
+#ifdef MADV_HUGEPAGE
+    if (bytes >= 512ULL * 1024ULL * 1024ULL) {
+      (void)madvise(mem, bytes, MADV_HUGEPAGE);
+    }
+#endif
     if (lk_fk_rt_add_slab(&rt, (uint64_t)(uintptr_t)mem, (uint64_t)bytes) == 0ULL) {
       munmap(mem, bytes);
       return false;
@@ -529,21 +620,69 @@ struct LkFkRuntimePool {
     return true;
   }
 
-  /* Doubling slab growth (128 MiB -> 256 MiB -> 512 MiB -> 1 GiB -> 2 GiB -> 4 GiB -> 8 GiB cap,
-   * up to 32 slabs) so ord=18..20 (1..4 GiB) contiguous buddy allocations succeed cleanly. */
+  /* Fast-small, jump-large anonymous-mmap growth (64 MiB -> 8 GiB for primary,
+   * 32 MiB -> 512 MiB -> 8 GiB for worker pools): small Core-8 files touch < 1 MiB
+   * of page-meta (0.1 ms, minimal RSS), while heavy reductions fail fast at 64 MiB (<0.5s)
+   * and immediately jump to an 8 GiB demand-paged slab (eliminating the 4 GiB OOM retry
+   * on Rv32iMini while costing 0 RSS for untouched data pages!). */
   bool add_next_slab() noexcept {
-    size_t prev = (num_slabs > 0u) ? slab_lens[num_slabs - 1u] : (128ULL * 1024ULL * 1024ULL);
+    __atomic_fetch_add(&g_fk_slab_grows, 1ULL, __ATOMIC_RELAXED);
+    size_t prev = (num_slabs > 0u) ? slab_lens[num_slabs - 1u] : LK_FK_WORKER_SLAB_BYTES;
     size_t cap = 8192ULL * 1024ULL * 1024ULL;
-    size_t next = (prev <= cap / 2u) ? (prev * 2u) : cap;
+    size_t next;
+    if (is_primary) {
+      next = cap;
+    } else if (prev < 512ULL * 1024ULL * 1024ULL) {
+      next = 512ULL * 1024ULL * 1024ULL;
+    } else {
+      next = cap;
+    }
     return add_slab(next);
   }
 };
 
-static pthread_mutex_t g_fk_mtx = PTHREAD_MUTEX_INITIALIZER;
-static LkFkRuntimePool g_fk_pool;
+static pthread_mutex_t g_fk_mtxs[LK_FK_NUM_POOLS] = {
+  PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER,
+  PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER,
+};
+static LkFkRuntimePool g_fk_pools[LK_FK_NUM_POOLS];
 static pthread_mutex_t g_fk_nested_mtx = PTHREAD_MUTEX_INITIALIZER;
 static LkFkRuntimePool g_fk_nested_pool;
 static uint32_t g_qbe3wp_active = 0u;
+
+struct LkPoolLease {
+  pthread_mutex_t* mu = nullptr;
+  LkFkRuntimePool* pool = nullptr;
+  bool is_primary = false;
+
+  explicit LkPoolLease(bool use_nested) noexcept {
+    if (use_nested) {
+      mu = &g_fk_nested_mtx;
+      pool = &g_fk_nested_pool;
+      pthread_mutex_lock(mu);
+      return;
+    }
+    /* Always try primary slot 0 first so single-threaded workloads never spin up extra pools! */
+    for (size_t idx = 0; idx < LK_FK_NUM_POOLS; idx++) {
+      if (pthread_mutex_trylock(&g_fk_mtxs[idx]) == 0) {
+        mu = &g_fk_mtxs[idx];
+        pool = &g_fk_pools[idx];
+        is_primary = (idx == 0u);
+        return;
+      }
+    }
+    mu = &g_fk_mtxs[0];
+    pool = &g_fk_pools[0];
+    is_primary = true;
+    pthread_mutex_lock(mu);
+  }
+
+  ~LkPoolLease() noexcept {
+    if (mu) pthread_mutex_unlock(mu);
+  }
+  LkPoolLease(const LkPoolLease&) = delete;
+  LkPoolLease& operator=(const LkPoolLease&) = delete;
+};
 static lean_object* lk_c0_to_lean_temp(uint64_t root);
 
 /* ---- EnvPinned & W^X JIT Caches (shared with Mode-V callback) ---- */
@@ -1763,10 +1902,11 @@ static lean_object* lk_add_decl_impl(
   static thread_local LkTlsBuffers tls;
 
   bool use_nested = (__atomic_load_n(&g_qbe3wp_active, __ATOMIC_ACQUIRE) != 0u);
-  LkFkRuntimePool& pool = use_nested ? g_fk_nested_pool : g_fk_pool;
-  LkMutexLock pool_lk(use_nested ? &g_fk_nested_mtx : &g_fk_mtx);
-  lk_prepare_upstream_env(env);
-  if (!pool.ensure_init()) {
+  bool env_has_modev = lk_prepare_upstream_env(env);
+  bool need_hooks = (!use_nested) && env_has_modev;
+  LkPoolLease lease(use_nested);
+  LkFkRuntimePool& pool = *lease.pool;
+  if (!pool.ensure_init(lease.is_primary)) {
     fprintf(stderr, "LK_FK_ERROR: failed to initialize C0MultiHeap runtime\n");
     abort();
   }
@@ -1812,11 +1952,12 @@ static lean_object* lk_add_decl_impl(
       }
       LkFkAccelCtx actx = { env, &lk_env_buf, &tls };
       LkFkAccelHooks hooks;
-      lk_cpp0_accel_hooks_init(&hooks, lk_fk_mode_v_accel_cb, &actx, 1u);
+      if (need_hooks) lk_cpp0_accel_hooks_init(&hooks, lk_fk_mode_v_accel_cb, &actx, 1u);
       our_rc = lk_fk_add_decl_lim(
           &tc_st_buf, imp_decl, do_check, (uint64_t)max_rec_depth, fuel_lim,
-          use_nested ? nullptr : &hooks);
+          need_hooks ? &hooks : nullptr);
       if (our_rc == 15u /* OOM */ && pool.add_next_slab()) {
+        __atomic_fetch_add(&g_fk_oom_retries, 1ULL, __ATOMIC_RELAXED);
         lk_fk_tc_state_destroy(&tc_st_buf);
         lk_fk_env_destroy(rt, &lk_env_buf);
         lk_fk_dec(rt, imp_decl);
@@ -1846,9 +1987,10 @@ static lean_object* lk_add_decl_impl(
   LkHeapBuf<uint64_t> new_idxs;
   size_t num_new = 0u;
   size_t num_overwrites = 0u;
-  if (our_rc == 0u && env_inited && lk_env->entries && lk_env->cap > 0ULL) {
+  if (our_rc == 0u && env_inited && lk_env->entries && lk_env->cap > 0ULL && lk_env->len > 0ULL) {
     for (uint64_t i = 0; i < lk_env->cap; i++) {
-      if ((lk_env->entries[i].state & 3ULL) == 1ULL /* LK_SLOT_USED */) {
+      uint64_t st = lk_env->entries[i].state;
+      if ((st & 3ULL) == 1ULL /* LK_SLOT_USED */ && (st & (1ULL << 33)) == 0ULL) {
         LkObjRet nm_lean(lk_c0_to_lean_temp(lk_env->entries[i].name));
         lean_object* map2_ci = lk_phm_find(map2_before, nm_lean.m_obj);
         if (map2_ci != nullptr) {
@@ -1974,9 +2116,10 @@ static lean_object* lk_add_decl_impl(
     LkObjRet env_ref(env);
     LkHeapBuf<uint64_t> new_idxs;
     size_t num_new = 0u;
-    if (env_inited && lk_env->entries && lk_env->cap > 0ULL) {
+    if (env_inited && lk_env->entries && lk_env->cap > 0ULL && lk_env->len > 0ULL) {
       for (uint64_t i = 0; i < lk_env->cap; i++) {
-        if ((lk_env->entries[i].state & 3ULL) == 1ULL /* LK_SLOT_USED */) {
+        uint64_t st = lk_env->entries[i].state;
+        if ((st & 3ULL) == 1ULL /* LK_SLOT_USED */ && (st & (1ULL << 33)) == 0ULL) {
           LkObjRet nm_lean(lk_c0_to_lean_temp(lk_env->entries[i].name));
           lean_inc(env_ref.m_obj);
           lean_inc(nm_lean.m_obj);
@@ -2130,10 +2273,11 @@ static lean_object* lk_kernel_tc_impl(
 
   static thread_local LkTlsBuffers tls;
   bool use_nested = (__atomic_load_n(&g_qbe3wp_active, __ATOMIC_ACQUIRE) != 0u);
-  LkFkRuntimePool& pool = use_nested ? g_fk_nested_pool : g_fk_pool;
-  LkMutexLock pool_lk(use_nested ? &g_fk_nested_mtx : &g_fk_mtx);
-  lk_prepare_upstream_env(kenv_own.m_obj);
-  if (!pool.ensure_init()) {
+  bool env_has_modev = lk_prepare_upstream_env(kenv_own.m_obj);
+  bool need_hooks = (!use_nested) && env_has_modev;
+  LkPoolLease lease(use_nested);
+  LkFkRuntimePool& pool = *lease.pool;
+  if (!pool.ensure_init(lease.is_primary)) {
     fprintf(stderr, "LK_FK_ERROR: failed to initialize C0MultiHeap runtime\n");
     abort();
   }
@@ -2141,26 +2285,52 @@ static lean_object* lk_kernel_tc_impl(
 
   lean_object* ret = nullptr;
   uint32_t ad_err = 15u;
+  lean_object* kc_iconsts = nullptr;
+  lean_object* kc_local = nullptr;
+  uint8_t kc_qi = 0u;
+  if (kenv_own.m_obj && !lean_is_scalar(kenv_own.m_obj) && lean_ctor_num_objs(kenv_own.m_obj) >= 4u) {
+    lean_object* kc_cmap = lean_ctor_get(kenv_own.m_obj, LK_H_ENV_CONSTANTS_IDX);
+    if (kc_cmap && !lean_is_scalar(kc_cmap) && lean_ctor_num_objs(kc_cmap) >= 2u) {
+      kc_iconsts = lean_ctor_get(kc_cmap, LK_H_CMAP_IMPORTED_IDX);
+      kc_local = lean_ctor_get(kc_cmap, LK_H_CMAP_LOCAL_IDX);
+      kc_qi = lean_ctor_get_uint8(kenv_own.m_obj, lean_ctor_num_objs(kenv_own.m_obj) * sizeof(void*));
+    }
+  }
+  bool cache_match = pool.tc_env_cache_valid && kc_iconsts != nullptr &&
+      kc_iconsts == pool.tc_env_iconsts && kc_local == pool.tc_env_local_root &&
+      kc_qi == pool.tc_env_quot_init;
+  if (!cache_match) {
+    pool.reset_tc_env_cache();
+    memset(&pool.tc_env_cache, 0, sizeof(pool.tc_env_cache));
+    lk_fk_env_init(&pool.tc_env_cache, 0u);
+    lk_fk_env_attach_upstream(&pool.tc_env_cache, (uint64_t)(uintptr_t)kenv_own.m_obj, ++pool.env_gen);
+    pool.tc_env_cache_valid = true;
+    if (kc_iconsts) {
+      lean_inc(kc_iconsts);
+      pool.tc_env_iconsts = kc_iconsts;
+      if (kc_local) lean_inc(kc_local);
+      pool.tc_env_local_root = kc_local;
+      pool.tc_env_quot_init = kc_qi;
+    }
+  } else {
+    ((LkFkEnv*)&pool.tc_env_cache)->upstream_env = (uint64_t)(uintptr_t)kenv_own.m_obj;
+  }
+
   for (size_t attempt = 0; attempt < LK_FK_MAX_SLABS; attempt++) {
-    LkFkEnvBuf lk_env_buf;
     LkFkTcStateBuf tc_st_buf;
     LkFkTypeCheckerBuf tc_buf;
-    memset(&lk_env_buf, 0, sizeof(lk_env_buf));
     memset(&tc_st_buf, 0, sizeof(tc_st_buf));
     memset(&tc_buf, 0, sizeof(tc_buf));
-    lk_fk_env_init(&lk_env_buf, 0u);
-    lk_fk_env_attach_upstream(&lk_env_buf, (uint64_t)(uintptr_t)kenv_own.m_obj, ++pool.env_gen);
-    if (lk_fk_tc_state_init(&tc_st_buf, rt, &lk_env_buf) == 0u) {
-      lk_fk_env_destroy(rt, &lk_env_buf);
+    if (lk_fk_tc_state_init(&tc_st_buf, rt, &pool.tc_env_cache) == 0u) {
       if (pool.add_next_slab()) continue;
       ad_err = 15u;
       break;
     }
-    LkFkAccelCtx actx = { kenv_own.m_obj, &lk_env_buf, &tls };
+    LkFkAccelCtx actx = { kenv_own.m_obj, &pool.tc_env_cache, &tls };
     LkFkAccelHooks hooks;
-    lk_cpp0_accel_hooks_init(&hooks, lk_fk_mode_v_accel_cb, &actx, 1u);
+    if (need_hooks) lk_cpp0_accel_hooks_init(&hooks, lk_fk_mode_v_accel_cb, &actx, 1u);
     lk_tc_init(&tc_buf, &tc_st_buf, 1u /* LK_SAFETY_SAFE */, 16384ULL, 0ULL,
-               use_nested ? nullptr : &hooks);
+               need_hooks ? &hooks : nullptr);
 
     bool imp_ok = lk_import_lctx_into_tc(rt, (uint8_t*)&tc_buf + 8u, lctx_own.m_obj);
     uint64_t imp1 = imp_ok ? lk_fk_import_obj(rt, (uint64_t)(uintptr_t)e1_own.m_obj) : 0ULL;
@@ -2171,7 +2341,7 @@ static lean_object* lk_kernel_tc_impl(
       if (imp2 != 0ULL) lk_fk_dec(rt, imp2);
       lk_tc_destroy(&tc_buf);
       lk_fk_tc_state_destroy(&tc_st_buf);
-      lk_fk_env_destroy(rt, &lk_env_buf);
+      pool.evict_nonpersistent_tc_env_cache();
       if (pool.add_next_slab()) continue;
       ad_err = 15u;
       break;
@@ -2206,7 +2376,9 @@ static lean_object* lk_kernel_tc_impl(
     if (imp2 != 0ULL) lk_fk_dec(rt, imp2);
     lk_tc_destroy(&tc_buf);
     lk_fk_tc_state_destroy(&tc_st_buf);
-    lk_fk_env_destroy(rt, &lk_env_buf);
+    if (lk_fk_rt_live_objs(rt) != 0ULL) {
+      pool.evict_nonpersistent_tc_env_cache();
+    }
 
     if (failed && ad_err == 15u && pool.add_next_slab()) {
       continue;
@@ -2301,6 +2473,24 @@ lean_object* __wrap_lean_kernel_is_def_eq(
 __attribute__((destructor)) static void lk_full_kernel_report(void) {
   const char* rep = getenv("LK_SWAP_REPORT");
   if (rep != NULL && rep[0] != '\0' && rep[0] != '0') {
+    const char* sdbg = getenv("LK_SLAB_DEBUG");
+    if (sdbg != NULL && sdbg[0] != '\0' && sdbg[0] != '0') {
+      size_t p_inited = 0u, tot_slabs = 0u;
+      uint64_t tot_mib = 0ULL;
+      for (size_t i = 0; i < LK_FK_NUM_POOLS; i++) {
+        if (g_fk_pools[i].inited) {
+          p_inited++;
+          tot_slabs += g_fk_pools[i].num_slabs;
+          for (size_t s = 0; s < g_fk_pools[i].num_slabs; s++) {
+            tot_mib += g_fk_pools[i].slab_lens[s] >> 20u;
+          }
+        }
+      }
+      fprintf(stderr, "LK_SLAB_STATS pools=%zu slabs=%zu total_vmem_mib=%llu grows=%llu oom_retries=%llu\n",
+              p_inited, tot_slabs, (unsigned long long)tot_mib,
+              (unsigned long long)__atomic_load_n(&g_fk_slab_grows, __ATOMIC_RELAXED),
+              (unsigned long long)__atomic_load_n(&g_fk_oom_retries, __ATOMIC_RELAXED));
+    }
 #define LK_LD(x) ((unsigned long long)__atomic_load_n(&(x), __ATOMIC_RELAXED))
     fprintf(stderr,
       "LK_SWAP_STATS add_decl=%llu check=%llu whnf=%llu defeq=%llu whnf_core=%llu "

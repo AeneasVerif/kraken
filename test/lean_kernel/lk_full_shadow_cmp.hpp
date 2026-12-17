@@ -200,6 +200,7 @@ static int64_t lk_phm_count_delta(lean_object* after, lean_object* before) {
   }
   return (int64_t)lk_phm_count_node(after) - (int64_t)lk_phm_count_node(before);
 }
+#endif
 
 /* Exact read-only Lean 4.38.0 PersistentHashMap lookup (borrowed ConstantInfo* or nullptr). */
 static lean_object* lk_phm_find(lean_object* root, lean_object* name) {
@@ -239,4 +240,3 @@ static lean_object* lk_phm_find(lean_object* root, lean_object* name) {
   }
   return nullptr;
 }
-#endif
