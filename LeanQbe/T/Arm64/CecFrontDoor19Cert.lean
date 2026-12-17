@@ -47,7 +47,7 @@ theorem cecFd19_arm64_bound_le_2048 : cecFd19Cert.bound "cec_check_aiger19_pair"
   cecFd19_bound_le_2048
 
 /-- Concrete entry stack frame size emitted for AArch64 `"cec_check_aiger19_pair"`. -/
-theorem cecFd19_arm64_bound_eq : cecFd19Cert.bound "cec_check_aiger19_pair" = 1952 :=
+theorem cecFd19_arm64_bound_eq : cecFd19Cert.bound "cec_check_aiger19_pair" = 2016 :=
   cecFd19_bound_eq
 
 /-- Every function's frame size fits within `4096 B`. -/
