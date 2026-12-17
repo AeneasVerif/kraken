@@ -204,14 +204,13 @@ private theorem topLayout_out_n : topLayout.iface.nOut = 34 := rfl
 -- Flops: 71=q_v, 72..103=q_d[31..0] (33 flops)
 -- Drivers: 104=in_ready_drv? No, 37 is in_ready! 38 is out_valid! 39..70 are out_data!
 -- Temp nets: 104=en_w, 105=aoi_w, 106=oai_w, 107=n_or
-private def laneFlops : Array ElabFlop :=
-  #[⟨"u_ff_v", 0, 71, .net 3, [], {}, .net 0, .posedge⟩] ++
-  Array.ofFn (n := 32) fun k => ⟨s!"u_d{k.val}", 0, 72 + k.val, .net (4 + k.val),
-    [{ enSig := .net 104, enActive := true }], {}, .net 0, .posedge⟩
-private def routerFlops : Array ElabFlop :=
-  #[⟨"u_ff_full", 0, 69, .net 107, [], {}, .net 0, .posedge⟩] ++
-  Array.ofFn (n := 32) fun k => ⟨s!"u_buf{k.val}", 0, 70 + k.val, .net (2 + k.val),
-    [{ enSig := .net 105, enActive := true }], {}, .net 0, .posedge⟩
+private def mkBusFlops (ff0 : String) (q0 d0 : Nat) (pfx : String) (qBase dBase enId : Nat) :
+    Array ElabFlop :=
+  #[⟨ff0, 0, q0, .net d0, [], {}, .net 0, .posedge⟩] ++
+  Array.ofFn (n := 32) fun k => ⟨s!"{pfx}{k.val}", 0, qBase + k.val, .net (dBase + k.val),
+    [{ enSig := .net enId, enActive := true }], {}, .net 0, .posedge⟩
+private def laneFlops : Array ElabFlop := mkBusFlops "u_ff_v" 71 3 "u_d" 72 4 104
+private def routerFlops : Array ElabFlop := mkBusFlops "u_ff_full" 69 107 "u_buf" 70 2 105
 
 private def laneGoldElab : ElabNetlist where
   numNets := 108; piIds := Array.ofFn (n := 37) (·.val)
@@ -362,11 +361,12 @@ private def implHier : LoweredHier := buildHier implSlots
 #guard (lowerElabHierWithWf "top_hier" topLayout topGlueElab topGlue_wf
   implSlots (some hierFieldRanks)).isOk
 
+set_option compiler.extract_closed false
 private abbrev laneInL : PortLayout 37 :=
   ⟨#[⟨0, 1⟩, ⟨1, 1⟩, ⟨2, 1⟩, ⟨3, 1⟩, ⟨4, 32⟩, ⟨36, 1⟩], rfl⟩
 private abbrev laneOutL : PortLayout 34 := ⟨#[⟨0, 1⟩, ⟨1, 1⟩, ⟨2, 32⟩], rfl⟩
 private abbrev routerInL : PortLayout 35 := ⟨#[⟨0, 1⟩, ⟨1, 1⟩, ⟨2, 32⟩, ⟨34, 1⟩], rfl⟩
-private abbrev routerOutL : PortLayout 34 := ⟨#[⟨0, 1⟩, ⟨1, 1⟩, ⟨2, 32⟩], rfl⟩
+private abbrev routerOutL : PortLayout 34 := laneOutL
 #guard laneInL.fields == laneLayout.inLayout.fields &&
   laneOutL.fields == laneLayout.outLayout.fields &&
   routerInL.fields == routerLayout.inLayout.fields &&
@@ -473,18 +473,20 @@ private abbrev elabSeq (nl : ElabNetlist) (nIn nOut nReg : Nat)
 
 private theorem laneGold_nIn : laneGoldElab.piIds.size = 37 := by simp [laneGoldElab]
 private theorem laneGold_nOut : laneGoldElab.poSigs.size = 34 := by simp [laneGoldElab]
-private theorem laneGold_nReg : laneGoldElab.flops.size = 33 := by simp [laneGoldElab, laneFlops]
+private theorem laneGold_nReg : laneGoldElab.flops.size = 33 := by
+  simp [laneGoldElab, laneFlops, mkBusFlops]
 private theorem laneImpl_nIn : laneImplElab.piIds.size = 37 := by simp [laneImplElab]
 private theorem laneImpl_nOut : laneImplElab.poSigs.size = 34 := by simp [laneImplElab]
-private theorem laneImpl_nReg : laneImplElab.flops.size = 33 := by simp [laneImplElab, laneFlops]
+private theorem laneImpl_nReg : laneImplElab.flops.size = 33 := by
+  simp [laneImplElab, laneFlops, mkBusFlops]
 private theorem routerGold_nIn : routerGoldElab.piIds.size = 35 := by simp [routerGoldElab]
 private theorem routerGold_nOut : routerGoldElab.poSigs.size = 34 := by simp [routerGoldElab]
 private theorem routerGold_nReg : routerGoldElab.flops.size = 33 := by
-  simp [routerGoldElab, routerFlops]
+  simp [routerGoldElab, routerFlops, mkBusFlops]
 private theorem routerImpl_nIn : routerImplElab.piIds.size = 35 := by simp [routerImplElab]
 private theorem routerImpl_nOut : routerImplElab.poSigs.size = 34 := by simp [routerImplElab]
 private theorem routerImpl_nReg : routerImplElab.flops.size = 33 := by
-  simp [routerImplElab, routerFlops]
+  simp [routerImplElab, routerFlops, mkBusFlops]
 
 private abbrev laneGoldCirc : SeqCircuit :=
   elabSeq laneGoldElab 37 34 33 laneGold_nIn laneGold_nOut laneGold_nReg
@@ -615,17 +617,21 @@ private theorem eval_flop_en {nl : ElabNetlist} {nIn nOut nReg : Nat}
   cases evalDrivers (initEnv nl (Bits.cast hIn.symm inp) (Bits.cast hReg.symm st))
       nl.drivers enId <;> simp <;> try exact congrArg st (Fin.ext rfl)
 
-private theorem lane_flops_spec (nl : ElabNetlist) (hSz : nl.flops.size = 33)
-    (hFl : nl.flops = laneFlops) : (nl.flops[0]'(by omega)).qId = 71 ∧
-    (∀ (k : Nat) (hk : k < 32), (nl.flops[1 + k]'(by omega)).qId = 72 + k) ∧
+private theorem flops33_spec (nl : ElabNetlist) {ff0 pfx : String} {q0 d0 qBase dBase enId : Nat}
+    (hSz : nl.flops.size = 33) (hFl : nl.flops = mkBusFlops ff0 q0 d0 pfx qBase dBase enId) :
+    (nl.flops[0]'(by omega)).qId = q0 ∧
+    (∀ (k : Nat) (hk : k < 32), (nl.flops[1 + k]'(by omega)).qId = qBase + k) ∧
     (∀ (k : Nat) (hk : k < 32), nl.flops[1 + k]'(by omega) =
-      ⟨s!"u_d{k}", 0, 72 + k, .net (4 + k), [{ enSig := .net 104, enActive := true }], {},
+      ⟨s!"{pfx}{k}", 0, qBase + k, .net (dBase + k), [{ enSig := .net enId, enActive := true }], {},
         .net 0, .posedge⟩) := by
   have hAt : ∀ (k : Nat) (hk : k < 32), nl.flops[1 + k]'(by omega) =
-      ⟨s!"u_d{k}", 0, 72 + k, .net (4 + k), [{ enSig := .net 104, enActive := true }], {},
+      ⟨s!"{pfx}{k}", 0, qBase + k, .net (dBase + k), [{ enSig := .net enId, enActive := true }], {},
         .net 0, .posedge⟩ := fun k hk => by
-    simp only [hFl, laneFlops]; rw [Array.getElem_append_right (by simp), Array.getElem_ofFn]; simp
-  exact ⟨by simp [hFl, laneFlops], fun k hk => congrArg ElabFlop.qId (hAt k hk), hAt⟩
+    simp only [hFl, mkBusFlops]; rw [Array.getElem_append_right (by simp), Array.getElem_ofFn]; simp
+  exact ⟨by simp [hFl, mkBusFlops], fun k hk => congrArg ElabFlop.qId (hAt k hk), hAt⟩
+
+local macro "mem_drv" : tactic =>
+  `(tactic| repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
 
 private theorem laneGold_eval (inp : Bits 37) (st : Bits 33) :
     (laneGoldCirc.outFn inp st 0 = (!(st 0) || inp 36)) ∧
@@ -644,22 +650,22 @@ private theorem laneGold_eval (inp : Bits 37) (st : Bits 33) :
     fun id e hm => eval_drv htp inp' st' id e hm
   have hPi : ∀ id (hid : id < 37), env id = inp ⟨id, hid⟩ :=
     fun id hid => eval_pi_at hsrc laneGold_nIn rfl inp st' id hid
-  have hQ := lane_flops_spec laneGoldElab laneGold_nReg rfl
+  have hQ := flops33_spec laneGoldElab laneGold_nReg rfl
   have hQ0 : env 71 = st 0 := eval_flop_qId hsrc laneGold_nIn laneGold_nReg (by decide) hQ.1 inp st
   have hQk : ∀ (k : Nat) (hk : k < 32), env (72 + k) = st ⟨1 + k, by omega⟩ :=
     fun k hk => eval_flop_qId hsrc laneGold_nIn laneGold_nReg (by omega) (hQ.2.1 k hk) inp st
   have h37 : env 37 = (!(st 0) || inp 36) := by
     simpa [CombNetExpr.eval, hQ0, hPi 36 (by decide)] using
-      ed 37 (.or (.not (.net 71)) (.net 36)) (by decide)
+      ed 37 (.or (.not (.net 71)) (.net 36)) (by mem_drv)
   have h104 : env 104 = (inp 3 && (!(st 0) || inp 36)) := by
     simpa [CombNetExpr.eval, hPi 3 (by decide), h37] using
-      ed 104 (.and (.net 3) (.net 37)) (by decide)
+      ed 104 (.and (.net 3) (.net 37)) (by mem_drv)
   have h38 : env 38 = (if inp 1 then true else st 0) := by
     simpa [CombNetExpr.eval, hPi 1 (by decide), hQ0] using
-      ed 38 (.ite (.net 1) (.const true) (.net 71)) (by decide)
+      ed 38 (.ite (.net 1) (.const true) (.net 71)) (by mem_drv)
   have h70 : env 70 = (st 32 ^^ inp 2) := by
     simpa [CombNetExpr.eval, hQk 31 (by decide), hPi 2 (by decide)] using
-      ed 70 (.xor (.net 103) (.net 2)) (by decide)
+      ed 70 (.xor (.net 103) (.net 2)) (by mem_drv)
   refine ⟨(eval_po_net inp st 0 (by decide) rfl).trans h37,
     (eval_po_net inp st 1 (by decide) rfl).trans h38,
     (eval_po_net inp st 33 (by decide) rfl).trans h70, ?_,
@@ -699,28 +705,28 @@ private theorem laneImpl_eval (inp : Bits 37) (st : Bits 33) :
     fun id e hm => eval_drv htp inp' st' id e hm
   have hPi : ∀ id (hid : id < 37), env id = inp ⟨id, hid⟩ :=
     fun id hid => eval_pi_at hsrc laneImpl_nIn rfl inp st' id hid
-  have hQ := lane_flops_spec laneImplElab laneImpl_nReg rfl
+  have hQ := flops33_spec laneImplElab laneImpl_nReg rfl
   have hQ0 : env 71 = st 0 := eval_flop_qId hsrc laneImpl_nIn laneImpl_nReg (by decide) hQ.1 inp st
   have hQk : ∀ (k : Nat) (hk : k < 32), env (72 + k) = st ⟨1 + k, by omega⟩ :=
     fun k hk => eval_flop_qId hsrc laneImpl_nIn laneImpl_nReg (by omega) (hQ.2.1 k hk) inp st
   have h107 : env 107 = !(inp 36) := by
-    simpa [CombNetExpr.eval, hPi 36 (by decide)] using ed 107 (.not (.net 36)) (by decide)
+    simpa [CombNetExpr.eval, hPi 36 (by decide)] using ed 107 (.not (.net 36)) (by mem_drv)
   have h37 : env 37 = !((st 0) && !(inp 36)) := by
     simpa [CombNetExpr.eval, hQ0, h107] using
-      ed 37 (.not (.and (.net 71) (.net 107))) (by decide)
+      ed 37 (.not (.and (.net 71) (.net 107))) (by mem_drv)
   have h104 : env 104 = (inp 3 && !((st 0) && !(inp 36))) := by
     simpa [CombNetExpr.eval, hPi 3 (by decide), h37] using
-      ed 104 (.and (.net 3) (.net 37)) (by decide)
-  have h38 : env 38 = st 0 := by simpa [CombNetExpr.eval, hQ0] using ed 38 (.net 71) (by decide)
+      ed 104 (.and (.net 3) (.net 37)) (by mem_drv)
+  have h38 : env 38 = st 0 := by simpa [CombNetExpr.eval, hQ0] using ed 38 (.net 71) (by mem_drv)
   have h103 : env 103 = st 32 := hQk 31 (by decide)
   have h105 : env 105 = !((st 32 && inp 2) || false) := by
     simpa [CombNetExpr.eval, h103, hPi 2 (by decide)] using
-      ed 105 (.not (.or (.and (.net 103) (.net 2)) (.const false))) (by decide)
+      ed 105 (.not (.or (.and (.net 103) (.net 2)) (.const false))) (by mem_drv)
   have h106 : env 106 = !((st 32 || inp 2) && !((st 32 && inp 2) || false)) := by
     simpa [CombNetExpr.eval, h103, hPi 2 (by decide), h105] using
-      ed 106 (.not (.and (.or (.net 103) (.net 2)) (.net 105))) (by decide)
+      ed 106 (.not (.and (.or (.net 103) (.net 2)) (.net 105))) (by mem_drv)
   have h70 : env 70 = !(!((st 32 || inp 2) && !(st 32 && inp 2))) := by
-    simpa [CombNetExpr.eval, h106, Bool.or_false] using ed 70 (.not (.net 106)) (by decide)
+    simpa [CombNetExpr.eval, h106, Bool.or_false] using ed 70 (.not (.net 106)) (by mem_drv)
   refine ⟨(eval_po_net inp st 0 (by decide) rfl).trans h37,
     (eval_po_net inp st 1 (by decide) rfl).trans h38,
     (eval_po_net inp st 33 (by decide) rfl).trans h70, ?_,
@@ -738,19 +744,6 @@ private theorem laneImpl_eval (inp : Bits 37) (st : Bits 33) :
       eval_flop_en (assumeFn := fun _ _ => True) (hIn := laneImpl_nIn) (hOut := laneImpl_nOut)
         (hReg := laneImpl_nReg) s!"u_d{k}" (by omega) (hQ.2.2 k hk) inp st
     rw [hFl, h104, hPi (4 + k) h4k]
-
-private theorem router_flops_spec (nl : ElabNetlist) (hSz : nl.flops.size = 33)
-    (hFl : nl.flops = routerFlops) : (nl.flops[0]'(by omega)).qId = 69 ∧
-    (∀ (k : Nat) (hk : k < 32), (nl.flops[1 + k]'(by omega)).qId = 70 + k) ∧
-    (∀ (k : Nat) (hk : k < 32), nl.flops[1 + k]'(by omega) =
-      ⟨s!"u_buf{k}", 0, 70 + k, .net (2 + k), [{ enSig := .net 105, enActive := true }], {},
-        .net 0, .posedge⟩) := by
-  have hAt : ∀ (k : Nat) (hk : k < 32), nl.flops[1 + k]'(by omega) =
-      ⟨s!"u_buf{k}", 0, 70 + k, .net (2 + k), [{ enSig := .net 105, enActive := true }], {},
-        .net 0, .posedge⟩ := fun k hk => by
-    simp only [hFl, routerFlops]
-    rw [Array.getElem_append_right (by simp), Array.getElem_ofFn]; simp
-  exact ⟨by simp [hFl, routerFlops], fun k hk => congrArg ElabFlop.qId (hAt k hk), hAt⟩
 
 private theorem routerGold_eval (inp : Bits 35) (st : Bits 33) :
     (routerGoldCirc.outFn inp st 0 = (!(st 0) || inp 34)) ∧
@@ -771,34 +764,34 @@ private theorem routerGold_eval (inp : Bits 35) (st : Bits 33) :
     fun id e hm => eval_drv htp inp' st' id e hm
   have hPi : ∀ id (hid : id < 35), env id = inp ⟨id, hid⟩ :=
     fun id hid => eval_pi_at hsrc routerGold_nIn rfl inp st' id hid
-  have hQ := router_flops_spec routerGoldElab routerGold_nReg rfl
+  have hQ := flops33_spec routerGoldElab routerGold_nReg rfl
   have hQ0 : env 69 = st 0 :=
     eval_flop_qId hsrc routerGold_nIn routerGold_nReg (by decide) hQ.1 inp st
   have hQk : ∀ (k : Nat) (hk : k < 32), env (70 + k) = st ⟨1 + k, by omega⟩ :=
     fun k hk => eval_flop_qId hsrc routerGold_nIn routerGold_nReg (by omega) (hQ.2.1 k hk) inp st
   have h102 : env 102 = !(st 0) := by
-    simpa [CombNetExpr.eval, hQ0] using ed 102 (.not (.net 69)) (by decide)
+    simpa [CombNetExpr.eval, hQ0] using ed 102 (.not (.net 69)) (by mem_drv)
   have h35 : env 35 = (!(st 0) || inp 34) := by
     simpa [CombNetExpr.eval, h102, hPi 34 (by decide)] using
-      ed 35 (.or (.net 102) (.net 34)) (by decide)
+      ed 35 (.or (.net 102) (.net 34)) (by mem_drv)
   have h36 : env 36 = (st 0 || inp 1) := by
     simpa [CombNetExpr.eval, hQ0, hPi 1 (by decide)] using
-      ed 36 (.or (.net 69) (.net 1)) (by decide)
+      ed 36 (.or (.net 69) (.net 1)) (by mem_drv)
   have h104 : env 104 = (inp 1 && (!(st 0) || inp 34)) := by
     simpa [CombNetExpr.eval, hPi 1 (by decide), h35] using
-      ed 104 (.and (.net 1) (.net 35)) (by decide)
+      ed 104 (.and (.net 1) (.net 35)) (by mem_drv)
   have h103 : env 103 = !(inp 34) := by
-    simpa [CombNetExpr.eval, hPi 34 (by decide)] using ed 103 (.not (.net 34)) (by decide)
+    simpa [CombNetExpr.eval, hPi 34 (by decide)] using ed 103 (.not (.net 34)) (by mem_drv)
   have h105 : env 105 = (inp 1 && (!(st 0) || inp 34) && !(inp 34)) := by
     simpa [CombNetExpr.eval, h104, h103] using
-      ed 105 (.and (.net 104) (.net 103)) (by decide)
+      ed 105 (.and (.net 104) (.net 103)) (by mem_drv)
   have h106 : env 106 = (st 0 && !(inp 34)) := by
     simpa [CombNetExpr.eval, hQ0, h103] using
-      ed 106 (.and (.net 69) (.net 103)) (by decide)
+      ed 106 (.and (.net 69) (.net 103)) (by mem_drv)
   have h107 : env 107 =
       ((st 0 && !(inp 34)) || (inp 1 && (!(st 0) || inp 34) && !(inp 34))) := by
     simpa [CombNetExpr.eval, h106, h105] using
-      ed 107 (.or (.net 106) (.net 105)) (by decide)
+      ed 107 (.or (.net 106) (.net 105)) (by mem_drv)
   refine ⟨(eval_po_net inp st 0 (by decide) rfl).trans h35,
     (eval_po_net inp st 1 (by decide) rfl).trans h36, ?_,
     (eval_flop0_uncond (by decide) "u_ff_full" rfl inp st).trans h107, ?_⟩
@@ -839,34 +832,34 @@ private theorem routerImpl_eval (inp : Bits 35) (st : Bits 33) :
     fun id e hm => eval_drv htp inp' st' id e hm
   have hPi : ∀ id (hid : id < 35), env id = inp ⟨id, hid⟩ :=
     fun id hid => eval_pi_at hsrc routerImpl_nIn rfl inp st' id hid
-  have hQ := router_flops_spec routerImplElab routerImpl_nReg rfl
+  have hQ := flops33_spec routerImplElab routerImpl_nReg rfl
   have hQ0 : env 69 = st 0 :=
     eval_flop_qId hsrc routerImpl_nIn routerImpl_nReg (by decide) hQ.1 inp st
   have hQk : ∀ (k : Nat) (hk : k < 32), env (70 + k) = st ⟨1 + k, by omega⟩ :=
     fun k hk => eval_flop_qId hsrc routerImpl_nIn routerImpl_nReg (by omega) (hQ.2.1 k hk) inp st
   have h103 : env 103 = !(inp 34) := by
-    simpa [CombNetExpr.eval, hPi 34 (by decide)] using ed 103 (.not (.net 34)) (by decide)
+    simpa [CombNetExpr.eval, hPi 34 (by decide)] using ed 103 (.not (.net 34)) (by mem_drv)
   have h35 : env 35 = !((st 0) && !(inp 34)) := by
     simpa [CombNetExpr.eval, hQ0, h103] using
-      ed 35 (.not (.and (.net 69) (.net 103))) (by decide)
+      ed 35 (.not (.and (.net 69) (.net 103))) (by mem_drv)
   have h102 : env 102 = !(st 0) := by
-    simpa [CombNetExpr.eval, hQ0] using ed 102 (.not (.net 69)) (by decide)
+    simpa [CombNetExpr.eval, hQ0] using ed 102 (.not (.net 69)) (by mem_drv)
   have h36 : env 36 = !(!(st 0) && !(inp 1)) := by
     simpa [CombNetExpr.eval, h102, hPi 1 (by decide)] using
-      ed 36 (.not (.and (.net 102) (.not (.net 1)))) (by decide)
+      ed 36 (.not (.and (.net 102) (.not (.net 1)))) (by mem_drv)
   have h104 : env 104 = (inp 1 && !((st 0) && !(inp 34))) := by
     simpa [CombNetExpr.eval, hPi 1 (by decide), h35] using
-      ed 104 (.and (.net 1) (.net 35)) (by decide)
+      ed 104 (.and (.net 1) (.net 35)) (by mem_drv)
   have h105 : env 105 = (inp 1 && !((st 0) && !(inp 34)) && !(inp 34)) := by
     simpa [CombNetExpr.eval, h104, h103] using
-      ed 105 (.and (.net 104) (.net 103)) (by decide)
+      ed 105 (.and (.net 104) (.net 103)) (by mem_drv)
   have h106 : env 106 = (st 0 && !(inp 34)) := by
     simpa [CombNetExpr.eval, hQ0, h103] using
-      ed 106 (.and (.net 69) (.net 103)) (by decide)
+      ed 106 (.and (.net 69) (.net 103)) (by mem_drv)
   have h107 : env 107 =
       ((st 0 && !(inp 34)) || (inp 1 && !((st 0) && !(inp 34)) && !(inp 34))) := by
     simpa [CombNetExpr.eval, h106, h105] using
-      ed 107 (.or (.net 106) (.net 105)) (by decide)
+      ed 107 (.or (.net 106) (.net 105)) (by mem_drv)
   refine ⟨(eval_po_net inp st 0 (by decide) rfl).trans h35,
     (eval_po_net inp st 1 (by decide) rfl).trans h36, ?_,
     (eval_flop0_uncond (by decide) "u_ff_full" rfl inp st).trans h107, ?_⟩
@@ -1442,6 +1435,7 @@ theorem hier_compose_traceEquiv : TestHierTraceEquiv := by
     (fun s _ _ _ _ => by rcases fin3_cases s with rfl | rfl | rfl <;>
         dsimp [implSpec, mkTestHierSpec, hierSubs] <;> trivial)
 
+set_option compiler.extract_closed true
 /-! ## 4. Non-Vacuous Multi-Cycle Execution & Axiom Audit -/
 
 private def mkFrame (v : Bool) (w : UInt32) (rdy : Bool) : Bits 35 := fun i =>
