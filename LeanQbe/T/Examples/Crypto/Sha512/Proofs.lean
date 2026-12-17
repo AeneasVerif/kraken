@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Examples.Crypto.ArithKit
 
 /-!
 # Verified Constant-Time Proofs for FIPS 180-4 SHA-512 & RFC 2104 HMAC (`Sha512.Proofs`)
@@ -34,13 +35,9 @@ open Std.ExtHashMap
 section ConstantTime
 
 open Detail
+open LeanQbe.T.Examples.Crypto.ArithKit (n_mul8_add_le n_rem_dec)
 
 private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem n_mul8_add_le {i n m : Nat} (hi : i < n) (h : 8 * n ≤ m) : 8 * i + 8 ≤ m :=
-  Nat.le_trans (Nat.mul_succ 8 i ▸ Nat.mul_le_mul_left 8 (Nat.succ_le_of_lt hi)) h
-private theorem n_rem_dec {a n : Nat} (hn : n ≤ a) (hi : a - n < a) : a - (a - n + 1) < n := by
-  rw [Nat.sub_succ', Nat.sub_sub_self hn]
-  exact Nat.sub_lt (Nat.sub_sub_self hn ▸ Nat.sub_pos_of_lt hi) Nat.zero_lt_one
 
 private theorem wpGen_ct_initKRange {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {kptr : BitVec 64} {R : Mem 64 → Prop}

@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0Early
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0WordTree4
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Write-Protected & COMBOHASH-Logging Fast Reflective Executor (`FiveCoreBoot0FastProt`)
@@ -37,6 +38,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore
 open Kraken.RISCV
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 open LeanQbe.T.Examples.Crypto.Ed25519
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv32_ofNat_toNat)
 
 /-! ## 1. `MemHasExtPoint160` / `MemHasVerifyingKey` Transfer & Preservation -/
 
@@ -410,9 +412,6 @@ private theorem fp_bv32_add_nat {a b : Nat} (ha : a < FUnk) (hb : b < FUnk) :
   simp only [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]
   exact (Nat.mod_mod _ _).symm
 
-private theorem fp_bv32_ofNat_toNat (x : BitVec 32) : BitVec.ofNat 32 x.toNat = x := by
-  rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
-
 private theorem fp_step_sw_mmio_log {env : MmioEnv 32} {x : BitVec 32}
     {st st' : MmioState 32} {pc : BitVec 32} {sz : Nat} {rs2 b : Reg} {imm : Int64}
       {addr v : BitVec 32}
@@ -574,7 +573,7 @@ private theorem fStepProt_dmem_and_log (env : MmioEnv 32) {t0 pLo pHi : Nat} {tr
                     BitVec.ofNat 32 addr := by
                     rw [hM.2.2.2.1 b hb]
                     exact (congrArg (BitVec.ofNat 32 (r.get b.toFin.val) +
-                      ·) (fp_bv32_ofNat_toNat _)).symm.trans
+                      ·) (bv32_ofNat_toNat _)).symm.trans
                       (fp_bv32_add_nat hb (BitVec.isLt _))
                   split at hChk
                   · cases hChk
@@ -666,7 +665,7 @@ private theorem fStepProt_dmem_and_log (env : MmioEnv 32) {t0 pLo pHi : Nat} {tr
                     BitVec.ofNat 32 addr := by
                     rw [hM.2.2.2.1 b hb]
                     exact (congrArg (BitVec.ofNat 32 (r.get b.toFin.val) +
-                      ·) (fp_bv32_ofNat_toNat _)).symm.trans
+                      ·) (bv32_ofNat_toNat _)).symm.trans
                       (fp_bv32_add_nat hb (BitVec.isLt _))
                   split at hChk
                   · cases hChk
@@ -1384,7 +1383,7 @@ theorem f_erase_check_loop (env : MmioEnv 32) {t0 : Nat} {x : BitVec 32}
       hPc0Ev hExitEv hDec0 hDec1 hDec2 hDec3 hDec4 hAv0 hAv1 hAv2 hAv3 hAv4
       (fun i hi => by rw [hAddB i hi]; exact hUnm i hi)
       (fun i hi t => by rw [hAddB i hi]; exact hRead i hi t)
-      hInv hMRx (by dsimp only [sRx]; rw [hPc, fp_bv32_ofNat_toNat])
+      hInv hMRx (by dsimp only [sRx]; rw [hPc, bv32_ofNat_toNat])
       (by
         rw [hRxReg]; change vOpt (fs.regs.get 10) = _; rw [hA0]; dsimp only [vOpt,
         fpValToOpt]; rw [ite_eq_left (by omega)])
@@ -1395,7 +1394,7 @@ theorem f_erase_check_loop (env : MmioEnv 32) {t0 : Nat} {x : BitVec 32}
         rw [hRxReg]; change vOpt (fs.regs.get 18) = _; rw [hS2]; dsimp only [vOpt,
         fpValToOpt]; rw [ite_eq_left (by omega)])
   refine ⟨st', hB, hInv', hNs', hNb', hIrq', BitVec.isLt _,
-    by rw [fp_bv32_ofNat_toNat]; exact hMRx'.1, hMRx'.2.1, ?_, ?_, ?_⟩
+    by rw [bv32_ofNat_toNat]; exact hMRx'.1, hMRx'.2.1, ?_, ?_, ?_⟩
   · intro r hlt
     by_cases hn0 : n = 0
     · subst hn0; simp only [↓reduceIte] at hlt ⊢

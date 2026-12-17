@@ -4,6 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+import LeanQbe.T.Examples.Crypto.ArithKit
+
 /-!
 # Pure Mathematical Specification: FIPS 180-4 SHA-512, RFC 2104 HMAC-SHA512, & RFC 5869 HKDF
 
@@ -34,6 +36,8 @@ specifications and algebraic streaming equivalence theorems:
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Crypto.Sha512.Spec
+open LeanQbe.T.Examples.Crypto.ArithKit (n_div_mul_eq n_mul8_add_div n_mul8_add_lt n_mul8_add_mod
+  n_sub_mul_div)
 
 /-! ## 1. 64-Bit Words, State, Block, & Big-Endian Byte Conversions -/
 
@@ -314,17 +318,6 @@ public structure Block512 where
     sha512RoundsUnrolled n (t + 1) (sha512Round (k512 t) b.w0 s) b'
 
 private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem n_mul8_add_lt {k j m : Nat} (hk : k < m) (hj : j < 8) : 8 * k + j < 8 * m :=
-  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _)
-    (Nat.mul_succ 8 k ▸ Nat.mul_le_mul_left 8 (Nat.succ_le_of_lt hk))
-private theorem n_mul8_add_div {k j : Nat} (hj : j < 8) : (8 * k + j) / 8 = k := by
-  rw [Nat.mul_add_div (d_true rfl), Nat.div_eq_of_lt hj, Nat.add_zero]
-private theorem n_mul8_add_mod {k j : Nat} (hj : j < 8) : (8 * k + j) % 8 = j := by
-  rw [Nat.mul_add_mod, Nat.mod_eq_of_lt hj]
-private theorem n_div_mul_eq {a b : Nat} (h : a % b = 0) : a = b * (a / b) := by
-  have hd := Nat.div_add_mod a b; rw [h, Nat.add_zero] at hd; exact hd.symm
-private theorem n_sub_mul_div (a b : Nat) : a - b * (a / b) = a % b :=
-  Nat.sub_eq_of_eq_add' (Nat.div_add_mod a b).symm
 private theorem n_add_sub_eq {a b c : Nat} (h : decide (b ≤ a) = true) :
     c + a - b = c + (a - b) := Nat.add_sub_assoc (d_true h) c
 private theorem n_le_of_lt_not {a b : Nat} (h1 : ¬ a < b) (h2 : a ≠ b) : b + 1 ≤ a :=

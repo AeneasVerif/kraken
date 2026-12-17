@@ -15,6 +15,8 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
 import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Examples.Crypto.ArithKit
+import LeanQbe.T.Examples.Crypto.WpKit
 
 /-!
 # WP, `ModuleOk`, & DOIT Safety Proofs for 208B `SHA512_CTX` (`Sha512.CtxProofs`)
@@ -39,6 +41,8 @@ open LeanQbe.T.Examples.Crypto.CtKit
 open LeanQbe.T.Examples.Crypto.Sha512
 open LeanQbe.T.Examples.Crypto.Sha512.Spec
 open Std.ExtHashMap
+open LeanQbe.T.Examples.Crypto.ArithKit (bv64_add_nat bv64_sub_nat sha512Ctx_trunc_nhi)
+open LeanQbe.T.Examples.Crypto.WpKit (wp_jnz_var)
 
 private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {t : Ty} {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs}
@@ -54,10 +58,6 @@ private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
     {t : Ty} {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs} (h : storeOk m t p)
     (hk : wp Γ Q X k (storeMem m t p v)) :
     wp Γ Q X (.store (t := t) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_jnz_var {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Bool} {e1 e2 : Expr Val Cont rs} (ht : c = true → wp Γ Q X e1 m)
-    (hf : c = false → wp Γ Q X e2 m) : wp Γ Q X (.jnz (Arg.var c) e1 e2) m := ⟨ht, hf⟩
 
 /-! ## 1. Scalar Load/Store Helpers & `Sha512Ctx208Mem` -/
 
@@ -105,17 +105,6 @@ private theorem store_region1_u8_ctx {a : BitVec 64} {R : Mem 64 → Prop} {m : 
   obtain ⟨bs, hbs, hm'⟩ := sep_region_to_bytes (a := a) (n := 1) (R := R) hm
   rcases bs with _ | ⟨b0, _ | _⟩ <;> try (simp at hbs; done)
   simpa using store_bytes_u8 (base := a) (bs := [b0]) (i := 0) v (R := R) (by simp) (by simp) hm'
-
-private theorem bv64_add_nat_ctx (a b : Nat) (hab : a + b < 2 ^ 64) :
-    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) := by
-  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : a < 2 ^ 64), Nat.mod_eq_of_lt (by omega : b < 2 ^ 64),
-    Nat.mod_eq_of_lt hab]
-
-private theorem bv64_sub_nat_ctx (a b : Nat) (h : b ≤ a) (ha : a < 2 ^ 64) :
-    BitVec.ofNat 64 a - BitVec.ofNat 64 b = BitVec.ofNat 64 (a - b) := by
-  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_sub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha,
-    Nat.mod_eq_of_lt (by omega : b < 2 ^ 64), Nat.mod_eq_of_lt (by omega : a - b < 2 ^ 64)]; omega
 
 /-- Exact 208-byte LP64 `SHA512_CTX` spatial predicate matching `include/openssl/sha2.h:146-152`. -/
 @[expose] public def Sha512Ctx208Mem (c : Sha512CtxState) (sha : BitVec 64) : Mem 64 → Prop :=
@@ -373,27 +362,6 @@ private theorem sha512Ctx_ovf_iff (hi : BitVec 32) (lo len : BitVec 64) :
     by_cases hhi1 : 2 ^ 32 ≤ hi.toNat + 1
     · rw [decide_eq_true hhi1, decide_eq_true (by omega)]
     · rw [decide_eq_false hhi1, decide_eq_false (by omega)]
-
-private theorem sha512Ctx_trunc_nhi (hi : BitVec 32) (c : Bool) :
-    BitVec.setWidth 32 (BitVec.setWidth 64 hi +
-      if c = true then (1 : BitVec 64) else (0 : BitVec 64)) =
-      if c = true then hi + 1#32 else hi := by
-  cases c
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    change BitVec.setWidth 32 (BitVec.setWidth 64 hi + 0#64) = hi
-    rw [BitVec.add_zero]
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_setWidth, BitVec.toNat_setWidth,
-      Nat.mod_eq_of_lt (Nat.lt_trans hi.isLt (by decide)), Nat.mod_eq_of_lt hi.isLt]
-  · simp only [↓reduceIte]
-    change BitVec.setWidth 32 (BitVec.setWidth 64 hi + 1#64) = hi + 1#32
-    apply BitVec.eq_of_toNat_eq
-    have hhi : (BitVec.setWidth 64 hi).toNat = hi.toNat := by
-      rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans hi.isLt (by decide))]
-    have hhiLt : hi.toNat < 2 ^ 32 := hi.isLt
-    rw [BitVec.toNat_setWidth, BitVec.toNat_add, hhi, show (1#64 : BitVec 64).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega : hi.toNat + 1 < 2 ^ 64), BitVec.toNat_add,
-      show (1#32 : BitVec 32).toNat = 1 from rfl]
 
 @[expose] public def sha512CtxUpdate208Spec : Spec [i64, i64, i64, i64, i64] [i32] :=
   fun (cPtr, data, len, kptr, wptr, ()) m Q _ =>
@@ -658,7 +626,7 @@ public theorem sha512CtxUpdate208_wp {Γ : Env}
             fsteps_straight
             let need := 128 - c.p.length
             rw [show (128 : BitVec 64) - BitVec.ofNat 64 c.p.length = BitVec.ofNat 64 need from
-              bv64_sub_nat_ctx 128 c.p.length (by omega) (by decide)]
+              bv64_sub_nat 128 c.p.length (by omega) (by decide)]
             have huleEq : (BitVec.ofNat 64 need).ule len = decide (need ≤ bs.length) := by
               simp [BitVec.ule, BitVec.toNat_ofNat,
                 Nat.mod_eq_of_lt (by omega : need < 2 ^ 64), hbsLen]
@@ -1133,13 +1101,13 @@ public theorem sha512CtxFinal208_wp {Γ : Env}
         have hlen1 : (c.p ++ [0x80]).length = r + 1 := by simp [r]
         have haddr1 : sha + 80 + BitVec.ofNat 64 (r + 1) = sha + 80 + BitVec.ofNat 64 r + 1 := by
           rw [show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl, BitVec.add_assoc (sha + 80),
-            bv64_add_nat_ctx r 1 (by omega)]
+            bv64_add_nat r 1 (by omega)]
         rw [bytes_append_sep (sha + 80) (c.p ++ [0x80]) (List.replicate k 0) (by simp; omega),
           hlen1, haddr1, bytes_append_sep (sha + 80) c.p [0x80] (by simp; omega)]
       by_cases hr112 : r < 112
       · rw [decide_eq_true hr112]
         refine wp_jnz_var (fun _ => ?_) (fun hf => Bool.noConfusion hf); fsteps_straight
-        rw [show (111 : BitVec 64) = BitVec.ofNat 64 111 from rfl, bv64_sub_nat_ctx 111 r (by omega)
+        rw [show (111 : BitVec 64) = BitVec.ofNat 64 111 from rfl, bv64_sub_nat 111 r (by omega)
           (by decide)]
         have hz1Bv : (BitVec.ofNat 64 (111 - r)).toNat = 111 - r := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
@@ -1150,8 +1118,8 @@ public theorem sha512CtxFinal208_wp {Γ : Env}
           have hp112 : sha + 80 + BitVec.ofNat 64 r + 1 + BitVec.ofNat 64 (111 - r) =
               sha + 80 + 112 := by
             rw [show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl, BitVec.add_assoc (sha + 80),
-              bv64_add_nat_ctx r 1 (by omega), BitVec.add_assoc (sha + 80),
-              bv64_add_nat_ctx (r + 1) (111 - r) (by omega),
+              bv64_add_nat r 1 (by omega), BitVec.add_assoc (sha + 80),
+              bv64_add_nat (r + 1) (111 - r) (by omega),
               show r + 1 + (111 - r) = 112 by omega]; rfl
           rw [show (111 - r) + 16 = 127 - r by omega, hp112] at hs; exact hs
         rw [hreg111] at hm1
@@ -1185,7 +1153,7 @@ public theorem sha512CtxFinal208_wp {Γ : Env}
           (by rw [hEqBlk, hpad80 (111 - r) (by omega)]; exact fperm% hm2s) hQ
       · rw [decide_eq_false hr112]
         refine wp_jnz_var (fun ht => Bool.noConfusion ht) (fun _ => ?_); fsteps_straight
-        rw [show (127 : BitVec 64) = BitVec.ofNat 64 127 from rfl, bv64_sub_nat_ctx 127 r (by omega)
+        rw [show (127 : BitVec 64) = BitVec.ofNat 64 127 from rfl, bv64_sub_nat 127 r (by omega)
           (by decide)]
         have hz2Bv : (BitVec.ofNat 64 (127 - r)).toNat = 127 - r := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]

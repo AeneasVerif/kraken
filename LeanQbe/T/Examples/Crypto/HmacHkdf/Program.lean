@@ -567,23 +567,14 @@ public theorem hmacHkdfMod_fn_wf : ∀ fn ∈ hmacHkdfMod.fns, fn.Wf := fun _ h 
   · exact hmacHkdfFiExec_wf
 /-! ## 2. Static DOIT Safety & Full 20-Function `ObsSem.ct` Constant-Time Verification -/
 
-/-- Generalized `ModuleOk` over an arbitrary observable semantics `S : ObsSem W` and `WpEnvG W`. -/
-public structure ModuleOkG {W : Type} (S : ObsSem W) (Γ : WpEnvG W) (M : Module) : Prop where
-  nodup : M.namesNodup
-  fnsOk : ∀ pre fn post, M.fns = pre ++ fn :: post →
-    fn.Wf ∧ fn.callsOk (pre.map Fn.sig ++ M.externs.map Extern.sig) M.exits ∧
-      ∀ xs m w Q X, Γ.call fn.name fn.as fn.rs xs m w Q X → Func.wpGen S Γ fn.body xs m w Q X
+/-- Alias to `CtKit.ModuleOkG`. -/
+public abbrev ModuleOkG := @CtKit.ModuleOkG
 public theorem moduleOkG_of_checkAcyclic {W : Type} {S : ObsSem W} {Γ : WpEnvG W} {M : Module}
     (hcheck : M.checkAcyclic = true) (hwf : ∀ fn ∈ M.fns, fn.Wf)
     (hwp : ∀ fn ∈ M.fns, ∀ xs m w Q X,
       Γ.call fn.name fn.as fn.rs xs m w Q X → Func.wpGen S Γ fn.body xs m w Q X) :
-    ModuleOkG S Γ M := by
-  simp only [Module.checkAcyclic, Bool.and_eq_true] at hcheck
-  refine ⟨Module.namesNodup_of_checkNamesNodup hcheck.1, fun pre fn post hsplit => ?_⟩
-  have hmem : fn ∈ M.fns := hsplit ▸ by simp
-  refine ⟨hwf fn hmem, ?_, hwp fn hmem⟩
-  simpa using Module.checkFnsCallsOk_ok M.exits (M.externs.map Extern.sig)
-    [] M.fns pre fn post hcheck.2 hsplit
+    ModuleOkG S Γ M :=
+  CtKit.moduleOkG_of_checkAcyclic hcheck hwf hwp
 public theorem ctEq32_doitSafe : fnIsDoitSafe ctEq32Fn = true := by t_kernel_rfl
 public theorem sha256CompressW_doitSafe : fnIsDoitSafe sha256CompressWFn = true := by t_kernel_rfl
 public theorem sha256Hash_doitSafe : fnIsDoitSafe sha256HashFn = true := by t_kernel_rfl

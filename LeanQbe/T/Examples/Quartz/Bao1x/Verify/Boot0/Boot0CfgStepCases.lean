@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0VerifierCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CfgScan
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Decoder Classification & Single-Step `Boot0Step` Effect Closure (`<= std3`)
@@ -23,6 +24,8 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 
 open Kraken.RISCV
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (extract_append_ge extract_append_lt
+  ite_some_elim)
 
 public section
 theorem bv_extractLsb'_toNat {w : Nat} (x : BitVec w) (s len : Nat) :
@@ -166,22 +169,6 @@ private theorem immB32Nat_eq (w : BitVec 32) :
         ((w.toNat / 256) % 16) * 2 ≥ 2 ^ 12 := by omega
     simp only [hge12, ↓reduceIte]; omega
 
-private theorem bv_extractLsb'_append_hi {m n s len : Nat} (a : BitVec m) (b : BitVec n)
-    (hs : n ≤ s) :
-    (a ++ b).extractLsb' s len = a.extractLsb' (s - n) len := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and, BitVec.getLsbD_append]
-  have hge : ¬(s + i < n) := by omega
-  simp [hge, show s + i - n = s - n + i by omega]
-
-private theorem bv_extractLsb'_append_lo {m n s len : Nat} (a : BitVec m) (b : BitVec n)
-    (h : s + len ≤ n) :
-    (a ++ b).extractLsb' s len = b.extractLsb' s len := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and, BitVec.getLsbD_append]
-  have hlt : s + i < n := by omega
-  simp [hlt]
-
 private theorem bv_extractLsb'_self {n : Nat} (a : BitVec n) : a.extractLsb' 0 n = a := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
 
@@ -189,19 +176,19 @@ private theorem rvImmJ_encJ (imm : BitVec 21) (rd : BitVec 5) (hEven : imm.getLs
     rvImmJ (encJ imm rd) = Int64.ofBitVec (imm.signExtend 64) := by
   unfold rvImmJ
   have h31 : (encJ imm rd).extractLsb' 31 1 = imm.extractLsb' 20 1 := by
-    unfold encJ; rw [bv_extractLsb'_append_hi _ _ (by decide)]; exact bv_extractLsb'_self _
+    unfold encJ; rw [extract_append_ge _ _ (by decide)]; exact bv_extractLsb'_self _
   have h21 : (encJ imm rd).extractLsb' 21 10 = imm.extractLsb' 1 10 := by
     unfold encJ
-    rw [bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_hi _ _ (by decide)]
+    rw [extract_append_lt _ _ (by decide), extract_append_ge _ _ (by decide)]
     exact bv_extractLsb'_self _
   have h20 : (encJ imm rd).extractLsb' 20 1 = imm.extractLsb' 11 1 := by
     unfold encJ
-    rw [bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide),
-      bv_extractLsb'_append_hi _ _ (by decide)]; exact bv_extractLsb'_self _
+    rw [extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide),
+      extract_append_ge _ _ (by decide)]; exact bv_extractLsb'_self _
   have h12 : (encJ imm rd).extractLsb' 12 8 = imm.extractLsb' 12 8 := by
     unfold encJ
-    rw [bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide),
-      bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_hi _ _ (by decide)]
+    rw [extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide),
+      extract_append_lt _ _ (by decide), extract_append_ge _ _ (by decide)]
     exact bv_extractLsb'_self _
   dsimp only
   rw [h31, h12, h20, h21]
@@ -231,23 +218,23 @@ private theorem rvImmB_encB (imm : BitVec 13) (rs2 rs1 : BitVec 5) (f3 : BitVec 
     rvImmB (encB imm rs2 rs1 f3) = Int64.ofBitVec (imm.signExtend 64) := by
   unfold rvImmB
   have h31 : (encB imm rs2 rs1 f3).extractLsb' 31 1 = imm.extractLsb' 12 1 := by
-    unfold encB; rw [bv_extractLsb'_append_hi _ _ (by decide)]; exact bv_extractLsb'_self _
+    unfold encB; rw [extract_append_ge _ _ (by decide)]; exact bv_extractLsb'_self _
   have h25 : (encB imm rs2 rs1 f3).extractLsb' 25 6 = imm.extractLsb' 5 6 := by
     unfold encB
-    rw [bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_hi _ _ (by decide)]
+    rw [extract_append_lt _ _ (by decide), extract_append_ge _ _ (by decide)]
     exact bv_extractLsb'_self _
   have h8 : (encB imm rs2 rs1 f3).extractLsb' 8 4 = imm.extractLsb' 1 4 := by
     unfold encB
-    rw [bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide),
-      bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide),
-      bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_hi _ _ (by decide)]
+    rw [extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide),
+      extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide),
+      extract_append_lt _ _ (by decide), extract_append_ge _ _ (by decide)]
     exact bv_extractLsb'_self _
   have h7 : (encB imm rs2 rs1 f3).extractLsb' 7 1 = imm.extractLsb' 11 1 := by
     unfold encB
-    rw [bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide),
-      bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide),
-      bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide),
-      bv_extractLsb'_append_hi _ _ (by decide)]; exact bv_extractLsb'_self _
+    rw [extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide),
+      extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide),
+      extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide),
+      extract_append_ge _ _ (by decide)]; exact bv_extractLsb'_self _
   dsimp only
   rw [h31, h7, h25, h8]
   congr 1; congr 1
@@ -418,13 +405,6 @@ private theorem rvImmU_shl12 (w : BitVec 32) :
   rw [h64, Nat.mod_eq_of_lt (show w.toNat / 4096 < 2 ^ 32 by omega), Nat.shiftLeft_eq]
   have hmul : (w.toNat / 4096) * 2 ^ 12 = w.toNat - w.toNat % 4096 := by omega
   rw [hmul, Nat.mod_eq_of_lt (by omega)]
-
-private theorem ite_some_elim {α : Type} {c : Bool} {a b : Option α} {x : α}
-    (h : (if c = true then a else b) = some x) :
-    (c = true ∧ a = some x) ∨ (c = false ∧ b = some x) := by
-  cases c with
-  | true => exact Or.inl ⟨rfl, h⟩
-  | false => exact Or.inr ⟨rfl, h⟩
 
 theorem decodeBranch_classify {w : BitVec 32} {op : Operation}
     (h : decodeBranch w = some ⟨op⟩) :
@@ -769,49 +749,49 @@ private theorem rvOpcode_encR (f7 : BitVec 7) (rs2 rs1 : BitVec 5) (f3 : BitVec 
   (op : BitVec 7) :
     rvOpcode (encR f7 rs2 rs1 f3 rd op) = op := by
   unfold rvOpcode encR
-  rw [bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide),
-      bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide),
-      bv_extractLsb'_append_lo _ _ (by decide)]
+  rw [extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide),
+      extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide),
+      extract_append_lt _ _ (by decide)]
   exact bv_extractLsb'_self _
 
 private theorem rvOpcode_encI (imm : BitVec 12) (rs1 : BitVec 5) (f3 : BitVec 3) (rd : BitVec 5)
   (op : BitVec 7) :
     rvOpcode (encI imm rs1 f3 rd op) = op := by
   unfold rvOpcode encI
-  rw [bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide),
-      bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide)]
+  rw [extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide),
+      extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide)]
   exact bv_extractLsb'_self _
 
 private theorem rvOpcode_encS (imm : BitVec 12) (rs2 rs1 : BitVec 5) (f3 : BitVec 3)
   (op : BitVec 7) :
     rvOpcode (encS imm rs2 rs1 f3 op) = op := by
   unfold rvOpcode encS
-  rw [bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide),
-      bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide),
-      bv_extractLsb'_append_lo _ _ (by decide)]
+  rw [extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide),
+      extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide),
+      extract_append_lt _ _ (by decide)]
   exact bv_extractLsb'_self _
 
 private theorem rvOpcode_encU (imm : BitVec 20) (rd : BitVec 5) (op : BitVec 7) :
     rvOpcode (encU imm rd op) = op := by
   unfold rvOpcode encU
-  rw [bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide)]
+  rw [extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide)]
   exact bv_extractLsb'_self _
 
 theorem rvOpcode_encB (imm : BitVec 13) (rs2 rs1 : BitVec 5) (f3 : BitVec 3) :
     rvOpcode (encB imm rs2 rs1 f3) = opBranch := by
   unfold rvOpcode encB
-  rw [bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide),
-      bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide),
-      bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide),
-      bv_extractLsb'_append_lo _ _ (by decide)]
+  rw [extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide),
+      extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide),
+      extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide),
+      extract_append_lt _ _ (by decide)]
   exact bv_extractLsb'_self _
 
 theorem rvOpcode_encJ (imm : BitVec 21) (rd : BitVec 5) :
     rvOpcode (encJ imm rd) = opJal := by
   unfold rvOpcode encJ
-  rw [bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide),
-      bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide),
-      bv_extractLsb'_append_lo _ _ (by decide)]
+  rw [extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide),
+      extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide),
+      extract_append_lt _ _ (by decide)]
   exact bv_extractLsb'_self _
 
 theorem decode32_encI_jalr (rs1 rd : BitVec 5) :
@@ -821,22 +801,22 @@ theorem decode32_encI_jalr (rs1 rd : BitVec 5) :
   rw [rvOpcode_encI]
   have hf3 : rvFunct3 (encI 0#12 rs1 0#3 rd opJalr) = 0#3 := by
     unfold rvFunct3 encI
-    rw [bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide),
-        bv_extractLsb'_append_hi _ _ (by decide)]
+    rw [extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide),
+        extract_append_ge _ _ (by decide)]
     exact bv_extractLsb'_self _
   have hrd : rvRd (encI 0#12 rs1 0#3 rd opJalr) = rd := by
     unfold rvRd encI
-    rw [bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_lo _ _ (by decide),
-        bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_hi _ _ (by decide)]
+    rw [extract_append_lt _ _ (by decide), extract_append_lt _ _ (by decide),
+        extract_append_lt _ _ (by decide), extract_append_ge _ _ (by decide)]
     exact bv_extractLsb'_self _
   have hrs1 : rvRs1 (encI 0#12 rs1 0#3 rd opJalr) = rs1 := by
     unfold rvRs1 encI
-    rw [bv_extractLsb'_append_lo _ _ (by decide), bv_extractLsb'_append_hi _ _ (by decide)]
+    rw [extract_append_lt _ _ (by decide), extract_append_ge _ _ (by decide)]
     exact bv_extractLsb'_self _
   have himm : rvImmI (encI 0#12 rs1 0#3 rd opJalr) = 0 := by
     unfold rvImmI
     have h20 : (encI 0#12 rs1 0#3 rd opJalr).extractLsb' 20 12 = 0#12 := by
-      unfold encI; rw [bv_extractLsb'_append_hi _ _ (by decide)]; exact bv_extractLsb'_self _
+      unfold encI; rw [extract_append_ge _ _ (by decide)]; exact bv_extractLsb'_self _
     rw [h20]; rfl
   simp only [show (opJalr == opLui) = false from rfl, show (opJalr == opAuipc) = false from rfl,
     show (opJalr == opJal) = false from rfl, show (opJalr == opJalr) = true from rfl,

@@ -36,9 +36,6 @@ x64_native_image p256EccImg := p256EccCert.code exports ["p256_mul", "p256_sqr",
   "p256_sub", "p256_opp", "p256_selectznz", "p256_fe_sqr_n", "p256_fe_inv", "p256_point_neg",
   "p256_point_double", "p256_point_add", "p256_scalarmult", "p256_scalarmult_bytes"]
 
-private def isX64RetDir : x64Target.toIsa.Directive → Bool
-  | .instr (.regular _ _ .ret) => true | _ => false
-
 fiat_ecc_doit_audit! p256Ecc_x64_abiClean_raw p256Ecc_x64_ctOpClean_raw p256Ecc_x64_doit_raw
   p256Ecc_x64_field_branchless_raw p256EccX64AbiClean p256EccX64CtOpClean p256EccX64DoitSafe
   p256EccX64FieldBranchless p256Ecc_x64_abiClean p256Ecc_x64_ctOpClean

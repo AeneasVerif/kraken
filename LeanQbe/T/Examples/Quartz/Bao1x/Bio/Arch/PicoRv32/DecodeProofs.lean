@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoFastMul
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Types
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Decode
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Baochip-1x BIO PicoRV32 Instruction Decoder Proofs & `Kraken.RISCV` Bridge
@@ -51,6 +52,8 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoFastMul
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Decode
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_and_eq_ofBool bv1_and_ofBool_r
+  bv1_eq_zero_eq_not_ne bv1_or_eq_ofBool)
 
 public section
 
@@ -273,24 +276,9 @@ theorem decodeStage1Live_word32 (w : BitVec 32) (h32 : w.extractLsb' 0 2 = 3#2) 
     QType.structUpdAt, QType.default, QType.defaultStruct, DecodeStage1Out.ofQ]
   rw [bv1_ofBool_and]; rfl
 
-private theorem bv1_and_eq_ofBool (a b : BitVec 1) :
-    (a &&& b) = BitVec.ofBool ((a != 0#1) && (b != 0#1)) := by
-  rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> rfl
-
-private theorem bv1_or_eq_ofBool (a b : BitVec 1) :
-    (a ||| b) = BitVec.ofBool ((a != 0#1) || (b != 0#1)) := by
-  rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> rfl
-
-private theorem bv1_and_ofBool_r (a : BitVec 1) (b : Bool) :
-    (a &&& BitVec.ofBool b) = BitVec.ofBool ((a != 0#1) && b) := by
-  rcases bv1_cases a with rfl | rfl <;> cases b <;> rfl
-
 private theorem bv1_or_ofBool_r (a : BitVec 1) (b : Bool) :
     (a ||| BitVec.ofBool b) = BitVec.ofBool ((a != 0#1) || b) := by
   rcases bv1_cases a with rfl | rfl <;> cases b <;> rfl
-
-private theorem bv1_eq_zero_iff_not_ne (x : BitVec 1) : (x == 0#1) = !(x != 0#1) := by
-  rcases bv1_cases x with rfl | rfl <;> rfl
 
 private theorem bv1_not_ne_zero (x : BitVec 1) :
     (BitVec.ofBool (x == 0#1) != 0#1) = !(x != 0#1) := by
@@ -793,14 +781,14 @@ theorem stepDecodeLive_eq (inp : StepDecodeIn) :
         PicoInstrFlow.qtype, DecodeStage1Out.qtype, DecodeStage2Out.qtype, StepDecodeIn.qtype,
         PicoInstrFlow.ofQ, PicoInstrFlow.toQ, DecodeStage1Out.toQ, DecodeStage2Out.toQ,
         StepDecodeIn.toQ]
-      simp only [bv1_ofBool_ne_zero, bv1_eq_zero_iff_not_ne]; rfl
+      simp only [bv1_ofBool_ne_zero, bv1_eq_zero_eq_not_ne]; rfl
     · cases b2 <;> (rw [hmemNext]; rfl)
     · rw [haiNext]
       dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
         QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.interp,
         PicoInstrAluImm.qtype, PicoInstrAluImm.ofQ, PicoInstrAluImm.toQ,
         StepDecodeIn.qtype, StepDecodeIn.toQ]
-      simp only [bv1_ofBool_ne_zero, bv1_eq_zero_iff_not_ne]; rfl
+      simp only [bv1_ofBool_ne_zero, bv1_eq_zero_eq_not_ne]; rfl
     · rcases bv1_cases rstn with rfl | rfl <;> cases b2 <;> (rw [harNext]; rfl)
     · rw [hclsNext]
       dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
@@ -808,7 +796,7 @@ theorem stepDecodeLive_eq (inp : StepDecodeIn) :
         PicoClassFlags.qtype, DecodeStage1Out.qtype, DecodeStage2Out.qtype, StepDecodeIn.qtype,
         PicoClassFlags.ofQ, PicoClassFlags.toQ, DecodeStage1Out.toQ, DecodeStage2Out.toQ,
         StepDecodeIn.toQ]
-      simp only [bv1_ofBool_ne_zero, bv1_eq_zero_iff_not_ne]; rfl
+      simp only [bv1_ofBool_ne_zero, bv1_eq_zero_eq_not_ne]; rfl
   · cases b2 <;> (rw [hpcpiNext]; rfl)
 
 /-- Canonical stage-1 `PicoDecState` wrapper from `s1 : DecodeStage1Out`. -/

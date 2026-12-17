@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.PipeStepHelpers
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Baochip-1x Live 1-Step `PipeGhostInv` Preservation
@@ -31,6 +32,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs DecodeSpecs DatapathIsaSpecs C
   CacheSpecs DebugSpecs CsrMmuSpecs PipeArbFetchRegSpecs Rv32DatapathRef
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreBridge
   CoreInvConcrete CoreInvPreservation CoreRefinesStep
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (extract_append_eq)
 
 public section
 
@@ -964,16 +966,6 @@ theorem pipeGhost_presence_and_arch_preserve {img : ByteArray} {baseAddr : BitVe
 
 end
 
-private theorem stage_extract_append_eq {w s a b : Nat} (x : BitVec w) :
-    x.extractLsb' (s + b) a ++ x.extractLsb' s b = x.extractLsb' s (a + b) := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and]
-  by_cases h : i < b
-  · simp [h]
-  · have hle := Nat.le_of_not_lt h
-    have hlt : i - b < a := by rw [Nat.sub_lt_iff_lt_add hle]; exact hi
-    simp [h, hlt, Nat.add_assoc, Nat.add_sub_of_le hle]
-
 private theorem readWord32_writeMasked32_ne (mem : PhysMem) (a b d : BitVec 32) (m : BitVec 4)
     (hNe : wordAlign32 a ≠ wordAlign32 b) :
     (mem.writeMasked32 (wordAlign32 b) d m).readWord32 (wordAlign32 a) =
@@ -1353,7 +1345,7 @@ private theorem wbStageSpec_memStageBMatch_adv {img : ByteArray} {baseAddr : Bit
     dsimp only [DataCache.DCacheMmuRspRec.ofQ]
     have hRfEq : (cpuStages s.1).2.1.2.2.2.2.2.2.1 = w'.storeAddr := hSA.1.symm
     rw [hRfEq]
-    exact (stage_extract_append_eq (s := 0) (a := 20) (b := 12) w'.storeAddr).trans
+    exact (extract_append_eq (s := 0) (a := 20) (b := 12) w'.storeAddr).trans
       BitVec.extractLsb'_eq_self
   have hWbRf : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s'.1)).wb.rfData = w'.storeAddr := by
     rw [hWbNext.2.2.2.2.1,
@@ -1400,8 +1392,8 @@ private theorem wbStageSpec_memStageBMatch_adv {img : ByteArray} {baseAddr : Bit
             w'.storeAddr.extractLsb' 5 7) ++ w'.storeAddr.extractLsb' 2 3) ++ 0#2) =
           wordAlign32 w'.storeAddr := by
         rw [hH1.2]; apply BitVec.eq_of_toNat_eq
-        rw [stage_extract_append_eq (s := 5) (a := 20) (b := 7) w'.storeAddr,
-          stage_extract_append_eq (s := 2) (a := 27) (b := 3) w'.storeAddr, wordAlign32_toNat]
+        rw [extract_append_eq (s := 5) (a := 20) (b := 7) w'.storeAddr,
+          extract_append_eq (s := 2) (a := 27) (b := 3) w'.storeAddr, wordAlign32_toNat]
         have hlt : w'.storeAddr.toNat / 4 < 2 ^ 30 :=
           Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_eq w'.storeAddr.isLt (by decide))
         simp only [BitVec.toNat_cast, Rv32DatapathRef.bv_append_toNat, BitVec.extractLsb'_toNat,

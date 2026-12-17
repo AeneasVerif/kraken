@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0Ed25519Sig
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519OuterWrappers
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Real-Trace Ed25519 Acceptance & Rejection Certificates (`FiveCoreBoot0CryptoCerts`)
@@ -32,6 +33,8 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 open LeanQbe.T.Examples.Crypto.Ed25519
 open LeanQbe.T.Examples.Crypto.Sha512.Spec
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (mod_mul_pow_step pow2_chunk_exp
+  pow_sqr_sqr_mul_mod)
 
 /-! ## 1. Public Constants: Self-Check & Key-Slot Challenge Digests (`@[expose] public`) -/
 
@@ -106,22 +109,12 @@ private def fePowOnesStepC (z : Nat) : Nat → Nat → Nat
   | 0, acc => acc % p25519
   | n + 1, acc => fePowOnesStepC z n ((acc ^ 2 % p25519 * z) % p25519)
 
-private theorem mod_mul_pow_step_c (a b e p : Nat) :
-    ((a ^ 2 % p * b) % p) ^ e % p = (a ^ (2 * e) * b ^ e) % p := by
-  calc ((a ^ 2 % p * b) % p) ^ e % p
-      = (a ^ 2 % p * b) ^ e % p := by rw [← Nat.pow_mod]
-    _ = ((a ^ 2 % p) ^ e * b ^ e) % p := by rw [Nat.mul_pow]
-    _ = (((a ^ 2 % p) ^ e % p) * (b ^ e % p)) % p := Nat.mul_mod _ _ _
-    _ = (((a ^ 2) ^ e % p) * (b ^ e % p)) % p := by rw [← Nat.pow_mod]
-    _ = ((a ^ 2) ^ e * b ^ e) % p := (Nat.mul_mod _ _ _).symm
-    _ = (a ^ (2 * e) * b ^ e) % p := by rw [← Nat.pow_mul]
-
 private theorem fePowOnesStepC_eq (z : Nat) :
     ∀ (n acc : Nat), fePowOnesStepC z n acc = (acc ^ (2 ^ n) * z ^ (2 ^ n - 1)) % p25519
   | 0, acc => by simp [fePowOnesStepC]
   | n + 1, acc => by
     unfold fePowOnesStepC
-    rw [fePowOnesStepC_eq z n, Nat.mul_mod, mod_mul_pow_step_c, ← Nat.mul_mod, Nat.mul_assoc,
+    rw [fePowOnesStepC_eq z n, Nat.mul_mod, mod_mul_pow_step, ← Nat.mul_mod, Nat.mul_assoc,
         ← Nat.pow_add]
     have h1 : 1 ≤ 2 ^ n := Nat.one_le_two_pow
     have he1 : 2 * 2 ^ n = 2 ^ (n + 1) := by rw [Nat.pow_succ, Nat.mul_comm]
@@ -131,17 +124,6 @@ private theorem fePowOnesStepC_eq (z : Nat) :
 private def checkOnesC (k z : Nat) : Nat → List Nat → Bool
   | _, [] => true
   | acc, nxt :: rest => (fePowOnesStepC z k acc == nxt) && checkOnesC k z nxt rest
-
-private theorem pow2_chunk_exp_c (k m : Nat) :
-    (2 ^ (k * m) - 1) * 2 ^ k + (2 ^ k - 1) = 2 ^ (k * (m + 1)) - 1 := by
-  have h1 : 1 ≤ 2 ^ (k * m) := Nat.one_le_two_pow
-  have h2 : 1 ≤ 2 ^ k := Nat.one_le_two_pow
-  have h3 : 2 ^ (k * m) * 2 ^ k = 2 ^ (k * (m + 1)) := by
-    rw [← Nat.pow_add, Nat.mul_add, Nat.mul_one]
-  rw [Nat.sub_mul, Nat.one_mul, h3]
-  have h4 : 2 ^ k ≤ 2 ^ (k * (m + 1)) := by
-    rw [← h3]; exact Nat.le_mul_of_pos_left _ (by omega)
-  omega
 
 private theorem checkOnesC_sound (k z : Nat) :
     ∀ (m acc : Nat) (ws : List Nat),
@@ -153,7 +135,7 @@ private theorem checkOnesC_sound (k z : Nat) :
     rcases hchk with ⟨hstep, hrest⟩
     have hnxt : nxt = z ^ (2 ^ (k * (m + 1)) - 1) % p25519 := by
       rw [← hstep, fePowOnesStepC_eq, hacc, Nat.mul_mod, ← Nat.pow_mod, ← Nat.mul_mod,
-          ← Nat.pow_mul, ← Nat.pow_add, pow2_chunk_exp_c]
+          ← Nat.pow_mul, ← Nat.pow_add, pow2_chunk_exp]
     have ih := checkOnesC_sound k z (m + 1) nxt rest hnxt hrest
     have hlast : (nxt :: rest).getLastD acc = rest.getLastD nxt := by cases rest <;> rfl
     have hlen : m + 1 + rest.length = m + (nxt :: rest).length := by simp; omega
@@ -163,21 +145,11 @@ private def checkPow252m3C (z : Nat) (ws : List Nat) (res : Nat) : Bool :=
   (ws.length == 25) && checkOnesC 10 z 1 ws &&
   (((ws.getLastD 1 ^ 2 % p25519) ^ 2 % p25519 * z) % p25519 == res)
 
-private theorem pow_sqr_sqr_mul_mod_c (z k p : Nat) :
-    (((z ^ k % p) ^ 2 % p) ^ 2 % p * z) % p = z ^ (4 * k + 1) % p := by
-  calc (((z ^ k % p) ^ 2 % p) ^ 2 % p * z) % p
-      = (((z ^ k % p) ^ 2 % p) ^ 2 % p * (z % p)) % p := by rw [Nat.mul_mod, Nat.mod_mod]
-    _ = (((z ^ k % p) ^ 2) ^ 2 % p * (z % p)) % p := by rw [← Nat.pow_mod]
-    _ = (((z ^ k % p) ^ 4 % p) * (z % p)) % p := by rw [← Nat.pow_mul]
-    _ = (((z ^ k) ^ 4 % p) * (z % p)) % p := by rw [← Nat.pow_mod]
-    _ = ((z ^ k) ^ 4 * z) % p := (Nat.mul_mod _ _ _).symm
-    _ = z ^ (4 * k + 1) % p := by rw [← Nat.pow_mul, ← Nat.pow_succ, Nat.mul_comm k 4]
-
 private theorem checkPow252m3C_sound_aux {z k e res : Nat}
     (hk : e = 4 * k + 1) (he : e = (p25519 - 5) / 8)
     (hfin : (((z ^ k % p25519) ^ 2 % p25519) ^ 2 % p25519 * z) % p25519 = res) :
     fePow252m3 z = res := by
-  rw [fePow252m3_eq_pow, ← he, fePowMod_eq_pow, hk, ← pow_sqr_sqr_mul_mod_c]; exact hfin
+  rw [fePow252m3_eq_pow, ← he, fePowMod_eq_pow, hk, ← pow_sqr_sqr_mul_mod]; exact hfin
 
 private theorem checkPow252m3C_sound {z : Nat} {ws : List Nat} {res : Nat}
     (h : checkPow252m3C z ws res = true) : fePow252m3 z = res := by

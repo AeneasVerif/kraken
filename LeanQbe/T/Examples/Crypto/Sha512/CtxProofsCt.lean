@@ -10,6 +10,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Examples.Crypto.ArithKit
 
 /-!
 # Full Non-Vacuous `ObsSem.ct` `ModuleOkG`, `Func.IsCT`, & Witnesses (`Sha512.CtxProofsCt`)
@@ -35,6 +36,7 @@ open LeanQbe.T.Examples.Crypto.CtKit
 open LeanQbe.T.Examples.Crypto.Sha512
 open LeanQbe.T.Examples.Crypto.Sha512.Spec
 open Std.ExtHashMap
+open LeanQbe.T.Examples.Crypto.ArithKit (bv64_sub_nat sha512Ctx_trunc_nhi)
 
 /-! ## 1. Scalar Load/Store Helpers & `Sha512Ctx208CtMem` -/
 
@@ -71,13 +73,6 @@ private theorem bv64_shl3_eq (i : Nat) (hi : i < 2 ^ 61) :
   rw [show BitVec.toNat (3 : BitVec 64) % 64 = 3 from rfl, BitVec.toNat_shiftLeft,
     BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.shiftLeft_eq, show (2 ^ 3 : Nat) = 8 from rfl,
     Nat.mod_eq_of_lt (by omega : i < 2 ^ 64), Nat.mul_comm]
-
-private theorem bv64_sub_nat_ct (a b : Nat) (h : b ≤ a) (ha : a < 2 ^ 64) :
-    BitVec.ofNat 64 a - BitVec.ofNat 64 b = BitVec.ofNat 64 (a - b) := by
-  apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_sub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha,
-    Nat.mod_eq_of_lt (by omega : b < 2 ^ 64), Nat.mod_eq_of_lt (by omega : a - b < 2 ^ 64)]
-  omega
 
 /-- Constant-time spatial predicate for 208B `SHA512_CTX`: secret `h[8]` (`64`B) and `p[128]`
 (`128`B) are abstracted as opaque `region`s while public metadata `(num, md, hi, lo)` is exact. -/
@@ -144,27 +139,6 @@ private theorem sha512Ctx_ovf_ct_iff (hi : BitVec 32) (lo len : BitVec 64) :
     by_cases hhi1 : 2 ^ 32 ≤ hi.toNat + 1
     · rw [decide_eq_true hhi1, decide_eq_true (by omega)]
     · rw [decide_eq_false hhi1, decide_eq_false (by omega)]
-
-private theorem sha512Ctx_trunc_nhi_ct (hi : BitVec 32) (c : Bool) :
-    BitVec.setWidth 32 (BitVec.setWidth 64 hi +
-      if c = true then (1 : BitVec 64) else (0 : BitVec 64)) =
-      if c = true then hi + 1#32 else hi := by
-  cases c
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    change BitVec.setWidth 32 (BitVec.setWidth 64 hi + 0#64) = hi
-    rw [BitVec.add_zero]
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_setWidth, BitVec.toNat_setWidth,
-      Nat.mod_eq_of_lt (Nat.lt_trans hi.isLt (by decide)), Nat.mod_eq_of_lt hi.isLt]
-  · simp only [↓reduceIte]
-    change BitVec.setWidth 32 (BitVec.setWidth 64 hi + 1#64) = hi + 1#32
-    apply BitVec.eq_of_toNat_eq
-    have hhi : (BitVec.setWidth 64 hi).toNat = hi.toNat := by
-      rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans hi.isLt (by decide))]
-    have hhiLt : hi.toNat < 2 ^ 32 := hi.isLt
-    rw [BitVec.toNat_setWidth, BitVec.toNat_add, hhi, show (1#64 : BitVec 64).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega : hi.toNat + 1 < 2 ^ 64), BitVec.toNat_add,
-      show (1#32 : BitVec 32).toNat = 1 from rfl]
 
 /-! ## 2. Exact Public-Only `LeakTrace`s & `SpecG LeakTrace` Contracts -/
 
@@ -699,7 +673,7 @@ public theorem sha512CtxUpdate208_ct :
             region wptr 128 ⋆ R) (Int.toBytes_length 4 _) (by decide) (fperm% hstLo.2)
         have htruncHi : BitVec.setWidth 32 (BitVec.setWidth 64 hi +
             if (lo + len).ult len = true then (1 : BitVec 64) else (0 : BitVec 64)) = hi1 :=
-          sha512Ctx_trunc_nhi_ct hi carry
+          sha512Ctx_trunc_nhi hi carry
         refine ⟨num, hldNum, ?_⟩
         rw [hbadEq, decide_eq_false hbad]; refine ⟨fun ht => Bool.noConfusion ht, fun _ => ?_⟩
         rw [show decide (len = 0) = false from decide_eq_false hlen0]
@@ -744,7 +718,7 @@ public theorem sha512CtxUpdate208_ct :
           let needNat := 128 - num.toNat
           let need := BitVec.ofNat 64 needNat
           have hsub : (128 : BitVec 64) - BitVec.ofNat 64 num.toNat = need :=
-            bv64_sub_nat_ct 128 num.toNat (by omega) (by decide)
+            bv64_sub_nat 128 num.toNat (by omega) (by decide)
           have hneedNat : need.toNat = needNat := by
             dsimp [need]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
           rw [hsub, show need.ule len = decide (needNat ≤ len.toNat) by
@@ -1093,7 +1067,7 @@ public theorem sha512CtxFinal208_ct :
       by_cases hr112 : num.toNat < 112
       · rw [decide_eq_true hr112]; refine ⟨fun _ => ?_, fun hf => Bool.noConfusion hf⟩
         rw [show (111 : BitVec 64) - BitVec.ofNat 64 num.toNat =
-          BitVec.ofNat 64 (111 - num.toNat) from bv64_sub_nat_ct 111 num.toNat (by omega)
+          BitVec.ofNat 64 (111 - num.toNat) from bv64_sub_nat 111 num.toNat (by omega)
             (by decide)]
         have hsp1 := region_split (a := sha + 80) (n1 := num.toNat + 1) (n2 := 127 - num.toNat)
           (by omega)
@@ -1132,7 +1106,7 @@ public theorem sha512CtxFinal208_ct :
             simpa [trMid, List.append_assoc] using hQ m' hm'
       · rw [decide_eq_false hr112]; refine ⟨fun ht => Bool.noConfusion ht, fun _ => ?_⟩
         rw [show (127 : BitVec 64) - BitVec.ofNat 64 num.toNat =
-          BitVec.ofNat 64 (127 - num.toNat) from bv64_sub_nat_ct 127 num.toNat (by omega)
+          BitVec.ofNat 64 (127 - num.toNat) from bv64_sub_nat 127 num.toNat (by omega)
             (by decide)]
         have hsp1 := region_split (a := sha + 80) (n1 := num.toNat + 1) (n2 := 127 - num.toNat)
           (by omega)

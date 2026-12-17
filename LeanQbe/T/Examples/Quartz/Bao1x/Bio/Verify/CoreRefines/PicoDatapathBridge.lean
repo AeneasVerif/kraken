@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Step
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDecodeBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoCoreEval
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # M2: `qPicoRv32` Combinational Datapath, Memory, Multiplier & Register-File Bridge
@@ -41,6 +42,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.MemIf
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_ofBool_eq_zero_bool)
 
 public section
 
@@ -197,9 +199,6 @@ private theorem aluRegKind_beq_eq (a b : PicoAluRegKind) :
 private theorem reg_beq_eq (a b : Reg) : (a == b) = decide (a = b) := by
   cases a <;> cases b <;> rfl
 
-private theorem bv1_ofBool_eq_zero (b : Bool) : (BitVec.ofBool b == 0#1) = !b := by
-  cases b <;> rfl
-
 /-! ## 2. ALU, Shifter, Comparator, Jump & Multiply Datapath Bridges -/
 
 /-- `LUI` datapath equivalence: `picoAluEval dec 0#32 dec.decoded_imm` matches `execBioDatapathOp`.
@@ -304,7 +303,7 @@ theorem picoAluEval_branch_cond (dec : PicoDecState) (k : PicoBranchKind)
   rcases hfl with ⟨hbeq, hbne, _, hbge, _, hbgeu, hslt, hsltu, _, _⟩
   cases k <;>
     simp [picoAluEval, hbeq, hbne, hbge, hbgeu, hslt, hsltu,
-      branchKind_beq_eq, bv1_ofBool_eq_zero, bne]
+      branchKind_beq_eq, bv1_ofBool_eq_zero_bool, bne]
 
 /-- Branch comparator (`alu_out_0`) + next-PC equivalence for all 6 branch instructions
 (`BEQ`, `BNE`, `BLT`, `BGE`, `BLTU`, `BGEU`, plus compressed `C.BEQZ`/`C.BNEZ`). -/

@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoFastMul
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Types
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Decode
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Baochip-1x BIO PicoRV32 Compressed Instruction (RV32C) Expander Proofs
@@ -44,17 +45,12 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Decode
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs
 open Kraken.RISCV
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_and_eq_ofBool bv1_cases bv1_not_eq_ofBool
+  bv1_or_eq_ofBool)
 
 public section
 
 /-! ## 1. BitVec, Associativity & Compressed-Word Field Helpers -/
-
-private theorem bv1_cases' (b : BitVec 1) : b = 0#1 ∨ b = 1#1 := by
-  have hlt := b.isLt
-  match h : b.toNat with
-  | 0 => exact Or.inl (BitVec.eq_of_toNat_eq h)
-  | 1 => exact Or.inr (BitVec.eq_of_toNat_eq h)
-  | n + 2 => omega
 
 private theorem bv_append_assoc {a b c : Nat} (x : BitVec a) (y : BitVec b) (z : BitVec c) :
     ((x ++ y) ++ z : BitVec (a + b + c)) =
@@ -155,18 +151,6 @@ private theorem bv_split_12 (x : BitVec 12) :
   · simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb', h5, ↓reduceIte,
       show i - 5 < 7 by omega, decide_true, Bool.true_and, show 5 + (i - 5) = i by omega]
 
-private theorem bv1_and_eq (a b : BitVec 1) :
-    (a &&& b) = BitVec.ofBool ((a != 0#1) && (b != 0#1)) := by
-  rcases bv1_cases' a with rfl | rfl <;> rcases bv1_cases' b with rfl | rfl <;> rfl
-
-private theorem bv1_or_eq (a b : BitVec 1) :
-    (a ||| b) = BitVec.ofBool ((a != 0#1) || (b != 0#1)) := by
-  rcases bv1_cases' a with rfl | rfl <;> rcases bv1_cases' b with rfl | rfl <;> rfl
-
-private theorem bv1_not_eq (a : BitVec 1) :
-    BitVec.ofBool (a == 0#1) = BitVec.ofBool (!(a != 0#1)) := by
-  rcases bv1_cases' a with rfl | rfl <;> rfl
-
 -- Right-associated immediate bit-layout equivalence lemmas.
 private theorem bv_addi16_eq (c : BitVec 16) :
     (c.extractLsb' 12 1 ++ (c.extractLsb' 3 2 ++ (c.extractLsb' 5 1 ++
@@ -205,7 +189,7 @@ private theorem bv_b8_eq (c : BitVec 16) :
 
 private theorem c_b12_bne (c : BitVec 16) :
     (c.extractLsb' 12 1 != 0#1) = c.getLsbD 12 := by
-  rcases bv1_cases' (c.extractLsb' 12 1) with h | h
+  rcases bv1_cases (c.extractLsb' 12 1) with h | h
   · have hb : c.getLsbD 12 = false := by
       have := congrArg (fun x => x.getLsbD 0) h
       simp only [BitVec.getLsbD_extractLsb', show 0 < 1 by omega, decide_true,
@@ -223,7 +207,7 @@ private theorem c_immNz_eq (c : BitVec 16) :
     ((c.extractLsb' 12 1 ++ c.extractLsb' 2 5) != 0#6) =
     (c.getLsbD 12 || (c.extractLsb' 2 5 != 0#5)) := by
   rw [← c_b12_bne c]
-  rcases bv1_cases' (c.extractLsb' 12 1) with h | h
+  rcases bv1_cases (c.extractLsb' 12 1) with h | h
   · rw [h]
     by_cases h2 : c.extractLsb' 2 5 = 0#5
     · rw [h2]; rfl
@@ -532,7 +516,7 @@ private theorem expandRvc_q0 (curMq : BitVec 32) (hi c : BitVec 16)
     QPath.get, QType.structGetAt, ExpandRvcMemIn.toQ]
   simp only [hi_c_ext hi c 0 2, hi_c_ext hi c 13 3, hi_c_ext hi c 7 4, hi_c_ext hi c 11 2,
     hi_c_ext hi c 5 1, hi_c_ext hi c 6 1, hi_c_ext hi c 10 3, hq,
-    bv1_and_eq, bv1_or_eq, bv1_not_eq, bv1_ofBool_bne_zero]
+    bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_not_eq_ofBool, bv1_ofBool_bne_zero]
   rfl
 
 private theorem expandRvc_q1 (curMq : BitVec 32) (hi c : BitVec 16)
@@ -581,7 +565,7 @@ private theorem expandRvc_q1 (curMq : BitVec 32) (hi c : BitVec 16)
   simp only [hi_c_ext hi c 0 2, hi_c_ext hi c 13 3, hi_c_ext hi c 12 1, hi_c_ext hi c 2 5,
     hi_c_ext hi c 3 2, hi_c_ext hi c 5 1, hi_c_ext hi c 2 1, hi_c_ext hi c 6 1,
     hi_c_ext hi c 5 2, hi_c_ext hi c 10 2, hi_c_ext hi c 10 3, hi_c_ext hi c 7 5, hq,
-    bv1_and_eq, bv1_or_eq, bv1_not_eq, bv1_ofBool_bne_zero]
+    bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_not_eq_ofBool, bv1_ofBool_bne_zero]
   rfl
 
 private theorem expandRvc_q2 (curMq : BitVec 32) (hi c : BitVec 16)
@@ -615,7 +599,7 @@ private theorem expandRvc_q2 (curMq : BitVec 32) (hi c : BitVec 16)
   simp only [hi_c_ext hi c 0 2, hi_c_ext hi c 13 3, hi_c_ext hi c 12 1, hi_c_ext hi c 7 5,
     hi_c_ext hi c 2 5, hi_c_ext hi c 2 2, hi_c_ext hi c 4 3, hi_c_ext hi c 7 2,
     hi_c_ext hi c 9 4, hq,
-    bv1_and_eq, bv1_or_eq, bv1_not_eq, bv1_ofBool_bne_zero, Bool.and_assoc]
+    bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_not_eq_ofBool, bv1_ofBool_bne_zero, Bool.and_assoc]
   rfl
 
 private theorem stage1_q0 (hi c : BitVec 16) (hq : c.extractLsb' 0 2 = 0#2) :
@@ -652,7 +636,7 @@ private theorem stage1_q0 (hi c : BitVec 16) (hq : c.extractLsb' 0 2 = 0#2) :
     show (0#2 == 0#2) = true from rfl, show (0#2 == 1#2) = false from rfl,
     show (0#2 == 2#2) = false from rfl, show (0#2 == 3#2) = false from rfl,
     show (QExpr.bfalse : QExpr QType.interp QType.interpFn .bool).interp = 0#1 from rfl,
-    bv1_and_eq, bv1_or_eq, bv1_not_eq, bv1_ofBool_bne_zero,
+    bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_not_eq_ofBool, bv1_ofBool_bne_zero,
     Bool.not_false, Bool.false_eq_true, ↓reduceIte,
     Bool.false_and, Bool.true_and, Bool.or_false]
   rfl
@@ -707,7 +691,7 @@ private theorem stage1_q1 (hi c : BitVec 16) (hq : c.extractLsb' 0 2 = 1#2) :
     show (1#2 == 0#2) = false from rfl, show (1#2 == 1#2) = true from rfl,
     show (1#2 == 2#2) = false from rfl, show (1#2 == 3#2) = false from rfl,
     show (QExpr.bfalse : QExpr QType.interp QType.interpFn .bool).interp = 0#1 from rfl,
-    bv1_and_eq, bv1_or_eq, bv1_not_eq, bv1_ofBool_bne_zero,
+    bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_not_eq_ofBool, bv1_ofBool_bne_zero,
     Bool.not_false, Bool.false_eq_true, ↓reduceIte,
     Bool.false_and, Bool.true_and, Bool.false_or, Bool.or_false, Bool.and_assoc, Bool.or_assoc]
   rfl
@@ -756,7 +740,7 @@ private theorem stage1_q2 (hi c : BitVec 16) (hq : c.extractLsb' 0 2 = 2#2) :
     show (2#2 == 0#2) = false from rfl, show (2#2 == 1#2) = false from rfl,
     show (2#2 == 2#2) = true from rfl, show (2#2 == 3#2) = false from rfl,
     show (QExpr.bfalse : QExpr QType.interp QType.interpFn .bool).interp = 0#1 from rfl,
-    bv1_and_eq, bv1_or_eq, bv1_not_eq, bv1_ofBool_bne_zero,
+    bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_not_eq_ofBool, bv1_ofBool_bne_zero,
     Bool.not_false, Bool.false_eq_true, ↓reduceIte,
     Bool.false_and, Bool.true_and, Bool.false_or, Bool.or_false, Bool.and_assoc, Bool.or_assoc]
   rfl
@@ -1430,7 +1414,7 @@ private theorem rvc_agrees_q1_f34 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
   · have hb11 : c.extractLsb' 11 1 = 0#1 := by
       have := congrArg (BitVec.extractLsb' 1 1) hsub
       rw [bv_extract_extract c (by decide)] at this; exact this
-    rcases bv1_cases' (c.extractLsb' 12 1) with hb12 | hb12
+    rcases bv1_cases (c.extractLsb' 12 1) with hb12 | hb12
     · have hgb12 : c.getLsbD 12 = false := by rw [← c_b12_bne, hb12]; rfl
       simp only [hsub, hgb12, show (1#2 == 0#2) = false from rfl, show (1#2 == 1#2) = true from rfl,
         show (4#3 == 3#3) = false from rfl, show (4#3 == 4#3) = true from rfl,
@@ -1450,7 +1434,7 @@ private theorem rvc_agrees_q1_f34 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
   · have hb11 : c.extractLsb' 11 1 = 0#1 := by
       have := congrArg (BitVec.extractLsb' 1 1) hsub
       rw [bv_extract_extract c (by decide)] at this; exact this
-    rcases bv1_cases' (c.extractLsb' 12 1) with hb12 | hb12
+    rcases bv1_cases (c.extractLsb' 12 1) with hb12 | hb12
     · have hgb12 : c.getLsbD 12 = false := by rw [← c_b12_bne, hb12]; rfl
       simp only [hsub, hgb12, show (1#2 == 0#2) = false from rfl, show (1#2 == 1#2) = true from rfl,
         show (4#3 == 3#3) = false from rfl, show (4#3 == 4#3) = true from rfl,
@@ -1478,7 +1462,7 @@ private theorem rvc_agrees_q1_f34 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
       Bool.false_eq_true, Bool.true_or, Bool.not_true, ↓reduceIte, Option.some.injEq] at hExp
     subst hExp
     have h103ne : ((c.extractLsb' 12 1 ++ 2#2 : BitVec 3) == 3#3) = false := by
-      rcases bv1_cases' (c.extractLsb' 12 1) with h | h <;> (rw [h]; rfl)
+      rcases bv1_cases (c.extractLsb' 12 1) with h | h <;> (rw [h]; rfl)
     refine rvc_agrees_aluImm dec0 pcpi0 curMq (hi ++ c) _ _ 7#3 _ (Or.inr rfl) ?_ ?_
     · rw [stage1_q1 hi c hq]; dsimp only; rw [hf3, hsub, hb11, h103, hsub, h103ne]
       exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -1487,7 +1471,7 @@ private theorem rvc_agrees_q1_f34 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
   · have hb11 : c.extractLsb' 11 1 = 1#1 := by
       have := congrArg (BitVec.extractLsb' 1 1) hsub
       rw [bv_extract_extract c (by decide)] at this; exact this
-    rcases bv1_cases' (c.extractLsb' 12 1) with hb12 | hb12
+    rcases bv1_cases (c.extractLsb' 12 1) with hb12 | hb12
     · have hgb12 : c.getLsbD 12 = false := by rw [← c_b12_bne, hb12]; rfl
       simp only [hsub, hgb12, show (1#2 == 0#2) = false from rfl, show (1#2 == 1#2) = true from rfl,
         show (4#3 == 3#3) = false from rfl, show (4#3 == 4#3) = true from rfl,
@@ -1662,7 +1646,7 @@ private theorem rvc_agrees_q2_f34 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
   unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
   rw [hq, hf3] at hExp
   have hqNe3 : c.extractLsb' 0 2 ≠ 3#2 := by rw [hq]; decide
-  rcases bv1_cases' (c.extractLsb' 12 1) with hb12 | hb12
+  rcases bv1_cases (c.extractLsb' 12 1) with hb12 | hb12
   · have hgb12 : c.getLsbD 12 = false := by rw [← c_b12_bne, hb12]; rfl
     by_cases hrs2 : (c.extractLsb' 2 5 == 0#5) = true
     · have hrs2' : c.extractLsb' 2 5 = 0#5 := eq_of_beq hrs2
@@ -1817,7 +1801,7 @@ private theorem rvc_agrees_q2 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
   rcases bv3_cases (c.extractLsb' 13 3) with hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3
   · unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
     rw [hq, hf3] at hExp
-    rcases bv1_cases' (c.extractLsb' 12 1) with hb12 | hb12
+    rcases bv1_cases (c.extractLsb' 12 1) with hb12 | hb12
     · have hgb12 : c.getLsbD 12 = false := by rw [← c_b12_bne, hb12]; rfl
       simp only [hgb12, show (2#2 == 0#2) = false from rfl, show (2#2 == 1#2) = false from rfl,
         show (2#2 == 2#2) = true from rfl, show (0#3 == 0#3) = true from rfl,
@@ -2046,7 +2030,7 @@ private theorem rvc_illegal_q1 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
       cases h1 : (c.extractLsb' 10 2 == 2#2) <;> cases h2 : c.getLsbD 12 <;>
         simp only [h1, h2] at hIll <;> first | exact ⟨rfl, rfl⟩ | cases hIll
     have hb12 : c.extractLsb' 12 1 = 1#1 := by
-      rcases bv1_cases' (c.extractLsb' 12 1) with h | h
+      rcases bv1_cases (c.extractLsb' 12 1) with h | h
       · have : c.getLsbD 12 = false := by rw [← c_b12_bne, h]; rfl
         rw [this] at hb12T; cases hb12T
       · exact h
@@ -2077,7 +2061,7 @@ private theorem rvc_illegal_q2 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
       show (2#2 == 2#2) = true from rfl, show (0#3 == 0#3) = true from rfl,
       Bool.false_eq_true, ↓reduceIte] at hIll
     have hb12 : c.extractLsb' 12 1 = 1#1 := by
-      rcases bv1_cases' (c.extractLsb' 12 1) with h | h
+      rcases bv1_cases (c.extractLsb' 12 1) with h | h
       · have : c.getLsbD 12 = false := by rw [← c_b12_bne, h]; rfl
         rw [this] at hIll; cases hIll
       · exact h
@@ -2151,7 +2135,7 @@ private theorem rvc_illegal_q2 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
         cases h3 : (c.extractLsb' 7 5 != 0#5) <;> simp only [h1, h2, h3] at hIll <;>
         first | exact ⟨rfl, rfl, rfl⟩ | cases hIll
     have hb12 : c.extractLsb' 12 1 = 0#1 := by
-      rcases bv1_cases' (c.extractLsb' 12 1) with h | h
+      rcases bv1_cases (c.extractLsb' 12 1) with h | h
       · exact h
       · have : c.getLsbD 12 = true := by rw [← c_b12_bne, h]; rfl
         rw [this] at hgb12; cases hgb12

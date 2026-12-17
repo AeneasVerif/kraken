@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Baochip-1x BIO PicoRV32 Fast Multiplier (`picorv32_pcpi_fast_mul`)
@@ -47,6 +48,8 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoFastMul
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_and_eq_ofBool bv1_eq_zero_eq_not_ne
+  bv1_ofBool_ne_zero bv1_or_eq_ofBool)
 
 public section
 
@@ -236,22 +239,6 @@ theorem qPicoFastMul_wf : qPicoFastMul.Wf :=
   QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
 /-! ## 6. Denotational Step Equivalence Bridge (`qPicoFastMul.stepFn` ↔ Pure Eval) -/
-
-private theorem bv1_and_eq_ofBool (a b : BitVec 1) :
-    (a &&& b) = BitVec.ofBool ((a != 0#1) && (b != 0#1)) := by
-  revert a b; decide
-
-private theorem bv1_or_eq_ofBool (a b : BitVec 1) :
-    (a ||| b) = BitVec.ofBool ((a != 0#1) || (b != 0#1)) := by
-  revert a b; decide
-
-private theorem bv1_eq_zero_eq_not_ne (a : BitVec 1) :
-    (a == 0#1) = !(a != 0#1) := by
-  revert a; decide
-
-private theorem bv1_ofBool_ne_zero (b : Bool) :
-    (BitVec.ofBool b != 0#1) = b := by
-  cases b <;> decide
 
 private theorem bv_mul64_eq (a b : BitVec 64) :
     BitVec.ofNat 64 (a.toNat * b.toNat) = a * b := by

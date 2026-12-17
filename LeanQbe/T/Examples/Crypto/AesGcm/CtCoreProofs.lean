@@ -15,6 +15,7 @@ import LeanQbe.T.WPGenConjLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WfLemmas
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Examples.Crypto.ArithKit
 
 /-!
 # Core Constant-Time Proofs, `ModuleOkG`, & Leakage Traces (`AesGcm.CtCoreProofs`)
@@ -42,34 +43,15 @@ open LeanQbe.T.Examples.Crypto.CtKit
 open LeanQbe.T.Examples.Crypto.CtKit (ModuleOkG moduleOkG_of_checkAcyclic wp_and_ct_of
   ctEnvEntry ct_call_inv)
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Crypto.ArithKit (bv64_ne_zero_of_pos dec_sub1_lt lt_ceil_of_lt_sub
+  mul16_lt_of_lt_ceil mul16_succ_le_of_lt_div)
 
 /-! ## 1. `ObsSem.ct` Region & BitVec Helpers -/
 
-private theorem dec_sub1_lt {n k : Nat} (hk1 : k + 1 < n) : n - 1 - (k + 1) < n - 1 - k := by
-  rw [Nat.sub_sub, Nat.sub_sub, Nat.add_comm 1 (k + 1), Nat.add_comm 1 k]
-  exact Nat.sub_succ_lt_self n (k + 1) hk1
 private theorem sub_add2_add1 {m k : Nat} (h : k + 2 ≤ m) : m - (k + 2) + 1 = m - (k + 1) := by
   rw [show k + 2 = (k + 1) + 1 from rfl, Nat.sub_add_eq, Nat.sub_add_cancel (Nat.sub_pos_of_lt h)]
-private theorem bv64_ne_zero_of_pos {n : Nat} (hpos : 0 < n) (hlt : n < 2 ^ 64) :
-    BitVec.ofNat 64 n ≠ 0#64 := fun h => by
-  have h1 := congrArg BitVec.toNat h
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt] at h1
-  exact Nat.ne_of_gt hpos h1
 private theorem mid64_le_u64 {midN : Nat} (h : midN ≤ 32) : 64 * (midN + 2) ≤ 2 ^ 64 :=
   Nat.le_trans (Nat.mul_le_mul_left 64 (Nat.add_le_add_right h 2)) (by decide)
-private theorem mul16_succ_le_of_lt_div {k n : Nat} (h : k < n / 16) : 16 * k + 16 ≤ n :=
-  Nat.mul_succ 16 k ▸ Nat.le_trans (Nat.mul_le_mul_left 16 h) (Nat.mul_div_le n 16)
-private theorem mul16_lt_of_lt_ceil {k n : Nat} (h : k < (n + 15) / 16) : 16 * k < n := by
-  have h1 : 16 * k + 1 + 15 ≤ n + 15 := by
-    rw [Nat.add_assoc, ← Nat.mul_succ]
-    exact Nat.le_trans (Nat.mul_le_mul_left 16 h) (Nat.mul_div_le _ 16)
-  exact Nat.le_of_add_le_add_right h1
-private theorem lt_ceil_of_lt_sub {k n : Nat} (h : 16 < n - 16 * k) : k + 1 < (n + 15) / 16 := by
-  have h1 : 16 * (k + 1) < n := Nat.mul_succ 16 k ▸ Nat.add_lt_of_lt_sub' h
-  have h2 : (k + 2) * 16 ≤ n + 15 := by
-    rw [Nat.mul_comm, Nat.mul_succ, show (16 : Nat) = 1 + 15 from rfl, ← Nat.add_assoc]
-    exact Nat.add_le_add_right h1 15
-  exact (Nat.le_div_iff_mul_le (by decide)).mpr h2
 private theorem sub16_gt_of_lt_ceil {k n : Nat} (h : k + 1 < (n + 15) / 16) :
     16 < n - 16 * k :=
   Nat.lt_sub_of_add_lt (Nat.add_comm (16 * k) 16 ▸ Nat.mul_succ 16 k ▸ mul16_lt_of_lt_ceil h)

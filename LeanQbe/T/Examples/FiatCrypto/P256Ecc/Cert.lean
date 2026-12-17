@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Examples.FiatCrypto.P256Ecc.Proofs
+public import LeanQbe.T.Examples.Crypto.CtKit
 public import LeanQbe.T.SemExt.CT
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.InterpCodec
@@ -364,14 +365,8 @@ public theorem DualArchP256EccCert.cross_arch_eq {x64Sem arm64Sem : NativeSem}
 
 @[expose] public section
 
-/-- Generalized `ModuleOk` over an arbitrary observable semantics `S : ObsSem W` and
-specification environment `Γ : WpEnvG W`. -/
-structure ModuleOkG {W : Type} (S : ObsSem W) (Γ : WpEnvG W) (M : Module) : Prop where
-  nodup : M.namesNodup
-  fnsOk : ∀ pre fn post, M.fns = pre ++ fn :: post →
-    fn.Wf ∧ fn.callsOk (pre.map Fn.sig ++ M.externs.map Extern.sig) M.exits ∧
-      ∀ xs m w Q X, Γ.call fn.name fn.as fn.rs xs m w Q X →
-        Func.wpGen S Γ fn.body xs m w Q X
+/-- Alias to `CtKit.ModuleOkG`. -/
+abbrev ModuleOkG := @LeanQbe.T.Examples.Crypto.CtKit.ModuleOkG
 
 /-- Public pointer inputs `(out, pp)` for `p256_point_neg`. -/
 structure P256PointNegPub where
@@ -692,20 +687,14 @@ public theorem p256EccCtEnv_base4 :
 
 /-! ## 5. Static DOIT Audit, Closed `ModuleOkG ObsSem.ct`, & `Func.IsCT` Noninterference -/
 
-/-- Construct `ModuleOkG S Γ M` from `M.checkAcyclic = true` plus per-function `Wf` and
-`Func.wpGen S Γ` soundness. -/
+/-- Alias to `CtKit.moduleOkG_of_checkAcyclic`. -/
 public theorem moduleOkG_of_checkAcyclic {W : Type} {S : ObsSem W} {Γ : WpEnvG W} {M : Module}
     (hcheck : M.checkAcyclic = true)
     (hwf : ∀ fn ∈ M.fns, fn.Wf)
     (hwp : ∀ fn ∈ M.fns, ∀ xs m w Q X,
       Γ.call fn.name fn.as fn.rs xs m w Q X → Func.wpGen S Γ fn.body xs m w Q X) :
-    ModuleOkG S Γ M := by
-  simp only [Module.checkAcyclic, Bool.and_eq_true] at hcheck
-  refine ⟨Module.namesNodup_of_checkNamesNodup hcheck.1, fun pre fn post hsplit => ?_⟩
-  have hmem : fn ∈ M.fns := hsplit ▸ by simp
-  refine ⟨hwf fn hmem, ?_, hwp fn hmem⟩
-  simpa using Module.checkFnsCallsOk_ok M.exits (M.externs.map Extern.sig)
-    [] M.fns pre fn post hcheck.2 hsplit
+    ModuleOkG S Γ M :=
+  LeanQbe.T.Examples.Crypto.CtKit.moduleOkG_of_checkAcyclic hcheck hwf hwp
 
 /-- Lookup any verified function's `Func.wpGen S Γ` soundness from `ModuleOkG S Γ M`. -/
 public theorem ModuleOkG.wpGen_mem {W : Type} {S : ObsSem W} {Γ : WpEnvG W} {M : Module}

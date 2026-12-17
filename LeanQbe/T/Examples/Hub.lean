@@ -912,6 +912,7 @@ public import LeanQbe.T.Examples.Crypto.AesGcm.Functional
 public import LeanQbe.T.Examples.Crypto.AesGcm.Program
 public import LeanQbe.T.Examples.Crypto.AesGcm.Proofs
 public import LeanQbe.T.Examples.Crypto.AesGcm.Spec
+public import LeanQbe.T.Examples.Crypto.ArithKit
 public import LeanQbe.T.Examples.Crypto.Blake3.Cert
 public import LeanQbe.T.Examples.Crypto.Blake3.Program
 public import LeanQbe.T.Examples.Crypto.Blake3.Proofs
@@ -988,6 +989,7 @@ public import LeanQbe.T.Examples.Crypto.Tls13.ProofsAes
 public import LeanQbe.T.Examples.Crypto.Tls13.ProofsCore
 public import LeanQbe.T.Examples.Crypto.Tls13.ProofsCoreBase
 public import LeanQbe.T.Examples.Crypto.Tls13.Spec
+public import LeanQbe.T.Examples.Crypto.WpKit
 public import LeanQbe.T.Examples.Crypto.X25519.BoringSslProgram
 public import LeanQbe.T.Examples.Crypto.X25519.BoringSslProofs
 public import LeanQbe.T.Examples.Crypto.X25519.Cert

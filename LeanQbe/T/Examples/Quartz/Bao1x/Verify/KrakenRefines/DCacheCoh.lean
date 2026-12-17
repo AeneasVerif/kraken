@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.PipeInv
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreCpuStepView
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 public section
 
@@ -44,6 +45,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs DecodeSpecs DatapathIsaSpecs C
   CacheSpecs DebugSpecs CsrMmuSpecs PipeArbFetchRegSpecs Rv32DatapathRef
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreBridge
   CoreInvConcrete CoreInvPreservation CoreRefinesStep
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (extract_append_eq)
 
 /-! ## 0. Address, Word-Memory, One-Hot & RDW-Shielding Helpers -/
 
@@ -55,16 +57,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreB
 @[expose] def dcBeatAddr (pa : BitVec 32) (b : Nat) : BitVec 32 :=
   BitVec.cast (by decide : 27 + 3 + 2 = 32)
     ((pa.extractLsb' 5 27 ++ BitVec.ofNat 3 b) ++ 0#2)
-
-private theorem dc_extract_append_eq {w s a b : Nat} (x : BitVec w) :
-    x.extractLsb' (s + b) a ++ x.extractLsb' s b = x.extractLsb' s (a + b) := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and]
-  by_cases h : i < b
-  · simp [h]
-  · have hle := Nat.le_of_not_lt h
-    have hlt : i - b < a := by rw [Nat.sub_lt_iff_lt_add hle]; exact hi
-    simp [h, hlt, Nat.add_assoc, Nat.add_sub_of_le hle]
 
 private theorem dcLineBase_wordAlign32 (pa : BitVec 32) :
     wordAlign32 (dcLineBase pa) = dcLineBase pa := by
@@ -114,7 +106,7 @@ private theorem dcBeatAddr_eq_tag_set (pa : BitVec 32) (w : BitVec 3) :
       (((pa.extractLsb' 12 20 ++ pa.extractLsb' 5 7) ++ w) ++ 0#2) = dcBeatAddr pa w.toNat := by
   dsimp only [dcBeatAddr]
   have h1 : pa.extractLsb' 12 20 ++ pa.extractLsb' 5 7 = pa.extractLsb' 5 27 :=
-    dc_extract_append_eq (s := 5) (a := 20) (b := 7) pa
+    extract_append_eq (s := 5) (a := 20) (b := 7) pa
   have h2 : BitVec.ofNat 3 w.toNat = w :=
     BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt w.isLt])
   rw [h1, h2]
@@ -196,9 +188,9 @@ private theorem readWord32_writeMasked32_fullWord (mem : PhysMem) (a1 a2 val : B
       h0 1 (by decide) (by decide), h0 2 (by decide) (by decide), h0 3 (by decide) (by decide),
       hNe 1 2 (by decide) (by decide) (by decide), hNe 1 3 (by decide) (by decide) (by decide),
       hNe 2 3 (by decide) (by decide) (by decide)]
-    rw [dc_extract_append_eq (s := 16) (a := 8) (b := 8) val,
-      dc_extract_append_eq (s := 8) (a := 16) (b := 8) val,
-      dc_extract_append_eq (s := 0) (a := 24) (b := 8) val, BitVec.extractLsb'_eq_self]
+    rw [extract_append_eq (s := 16) (a := 8) (b := 8) val,
+      extract_append_eq (s := 8) (a := 16) (b := 8) val,
+      extract_append_eq (s := 0) (a := 24) (b := 8) val, BitVec.extractLsb'_eq_self]
   · simp only [heq, ↓reduceIte]; apply readWord32_congr; intro j hj
     apply PhysMem.writeMasked32_disjoint_byte; intro k hk _ hEq
     apply heq; apply BitVec.eq_of_toNat_eq

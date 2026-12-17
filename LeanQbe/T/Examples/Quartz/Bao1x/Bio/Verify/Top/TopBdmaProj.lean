@@ -30,6 +30,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # O(N) DAG-Preserving Structural Projections on `qBioBdma` (`11,849` FF)
@@ -81,6 +82,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaSfrProps
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_ofBool_eq0)
 
 public section
 
@@ -172,9 +174,6 @@ theorem bioSfrBank_moore_fields (st : BioSfrBankState.qtype.interp)
 
 /-! ## 2. BDMA Filter & `HclkGlue` Output Projection on `qBioBdmaOf` -/
 
-private theorem bv1_eq0_eq_not (x : BitVec 1) : BitVec.ofBool (x == 0#1) = ~~~x := by
-  revert x; decide
-
 theorem axilCdcMooreOut_eq_cdcOut (stE : QExpr QType.interp QType.interpFn AxilCdcState.qtype) :
     (axilCdcMooreOut (var := QType.interp) (fn := QType.interpFn) stE).interp =
       AxilCdcOut.toQ (cdcOut (AxilCdcState.ofQ stE.interp)) := by
@@ -199,7 +198,7 @@ theorem axilCdcMooreOut_eq_cdcOut (stE : QExpr QType.interp QType.interpFn AxilC
     AxilCdcOut.toQ (cdcOut _)
   dsimp only [cdcOut, cdcOutOf, CdcWr.wrOut, CdcRd.rdOut,
     AxilCdcOut.toQ, AxilRsp.toQ, AxilReq.toQ, AxilAddr.toQ, AxilW.toQ, AxilB.toQ, AxilR.toQ]
-  simp only [bv1_eq0_eq_not]
+  simp only [bv1_ofBool_eq0]
   rfl
 
 private theorem axilFilter_call_eq_evalFilter

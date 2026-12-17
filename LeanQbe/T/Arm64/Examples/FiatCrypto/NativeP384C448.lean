@@ -35,9 +35,6 @@ arm64_image_check p384C448Img := p384C448Cert.code exports ["p384_mul", "p384_ad
   "c448_mul", "c448_add", "c448_sub", "p384_mul_limbs", "p384_add_limbs", "p384_sub_limbs",
   "c448_mul_limbs", "c448_add_limbs", "c448_sub_limbs"]
 
-private def isArm64RetDir : armTarget.toIsa.Directive → Bool
-  | .instr ⟨_, .RET _⟩ => true | _ => false
-
 fiat_doit_audit! p384C448_arm64_abiClean_raw p384C448_arm64_doit_raw p384C448_arm64_core_fns_eq
   p384C448_arm64_core_branchless_raw p384C448Arm64AbiClean p384C448Arm64DoitSafe
   p384C448Arm64CoreBranchless p384C448_arm64_abiClean p384C448_arm64_doit_syntactic

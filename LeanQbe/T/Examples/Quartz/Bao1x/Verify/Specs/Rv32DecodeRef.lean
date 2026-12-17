@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Decode
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 public section
 
@@ -35,6 +36,7 @@ specifications and symbolic proofs for the Baochip-1x `VexRiscvAxi4` Fetch→Dec
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.Rv32DecodeRef
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (extract_append_ge extract_append_lt)
 
 /-! ## 1. Plain-Lean RV32 Encoders, Field Extractors & Legal Predicates -/
 
@@ -253,22 +255,6 @@ private theorem extract_append_hi {m n : Nat} (a : BitVec m) (b : BitVec n) :
   intro i hi
   have hge : ¬(n + i < n) := by omega
   simp [BitVec.getLsbD_append, hi, hge]
-
-private theorem extract_append_ge {m n s len : Nat} (a : BitVec m) (b : BitVec n) (hs : n ≤ s) :
-    (a ++ b).extractLsb' s len = a.extractLsb' (s - n) len := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  have hge : ¬(s + i < n) := by omega
-  have heq : s + i - n = s - n + i := by omega
-  simp [BitVec.getLsbD_append, hi, hge, heq]
-
-private theorem extract_append_lt {m n s len : Nat} (a : BitVec m) (b : BitVec n) (h : s +
-  len ≤ n) :
-    (a ++ b).extractLsb' s len = b.extractLsb' s len := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  have hlt : s + i < n := by omega
-  simp [BitVec.getLsbD_append, hi, hlt]
 
 private theorem legal_encI_opImm (imm12 : BitVec 12) (rs1 rd : BitVec 5) (f3 : BitVec 3)
     (hf3 : f3 = 0#3 ∨ f3 = 7#3 ∨ (f3 = 1#3 ∧ imm12.extractLsb' 5 7 = 0#7) ∨

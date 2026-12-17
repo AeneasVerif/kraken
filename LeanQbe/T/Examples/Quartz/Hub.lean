@@ -91,6 +91,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaQuirkProps
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaSfrProps
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaTypes
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue

@@ -10,6 +10,7 @@ import Kraken.RISCV.Regs
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.RtlBridgeSpecs
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 /-!
 # M-Mode Core Boot0 Non-CSR ISA Refinement Bridges (`<= std3`)
 Unit-level & M3-delegation bridges extending Milestone 3 (`KrakenRefines/*`) without forking M3
@@ -35,6 +36,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs DecodeSpecs DatapathIsaSpecs C
   CacheSpecs PipeArbFetchRegSpecs Rv32DatapathRef RtlBridgeSpecs
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreBridge
   CoreInvConcrete CoreInvPreservation
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (ite_some_elim)
 local macro "dsimp_qcore" : tactic =>
   `(tactic| dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get,
     QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
@@ -46,12 +48,6 @@ private theorem rv32im_sub_rv32imacM : Config.rv32im.SubConfig Config.rv32imacM 
    fun h => Bool.noConfusion h, fun h => PrivMode.noConfusion h, fun h => Bool.noConfusion h,
    fun h => Bool.noConfusion h, fun h => Bool.noConfusion h, fun h => Bool.noConfusion h,
    fun h => Bool.noConfusion h, fun h => Bool.noConfusion h, fun h => Bool.noConfusion h⟩
-private theorem ite_some_elim {α : Type} {c : Bool} {a b : Option α} {x : α}
-    (h : (if c = true then a else b) = some x) :
-    (c = true ∧ a = some x) ∨ (c = false ∧ b = some x) := by
-  cases c <;> simp only [Bool.false_eq_true, ↓reduceIte] at h
-  · exact Or.inr ⟨rfl, h⟩
-  · exact Or.inl ⟨rfl, h⟩
 private theorem opt_ite_elim_P {α : Type} {P : Prop} {c : Bool} {a b : Option α} {x : α}
     (h : (if c = true then a else b) = some x) (ha : a = some x → P) (hb : b = some x → P) : P :=
   match c, h with | false, h => hb (by simpa using h) | true, h => ha (by simpa using h)

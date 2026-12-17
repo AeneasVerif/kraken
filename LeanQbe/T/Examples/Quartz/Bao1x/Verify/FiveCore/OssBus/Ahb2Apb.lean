@@ -10,6 +10,7 @@ import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Open-Source Migen `AHB2APB` Bridge Quartz Model (`84` FF)
@@ -47,6 +48,9 @@ open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_and_eq1 bv1_and_ofBool_pair
+  bv1_eq0_eq_not_eq1 bv1_ne0_eq_eq1 bv1_not_eq1 bv1_not_ofBool bv1_ofBool_eq1 bv1_or_eq1
+  bv1_or_ofBool_pair bv2_ne0_eq_not)
 
 public section
 
@@ -298,38 +302,6 @@ theorem qAhb2Apb_wf (base : BitVec 24) : (qAhb2Apb base).Wf := by
         (inp.sel &&& BitVec.ofBool (inp.trans != 0#2)) ||| (BitVec.ofBool (!isAddr) ||| st.psel) }
   (stNext, out)
 
-private theorem bv1_ne0_eq1 (x : BitVec 1) : (x != 0#1) = (x == 1#1) := by
-  revert x; decide
-
-private theorem bv1_and_eq1 (a b : BitVec 1) : ((a &&& b) == 1#1) = ((a == 1#1) && (b == 1#1)) := by
-  revert a b; decide
-
-private theorem bv1_or_eq1 (a b : BitVec 1) : ((a ||| b) == 1#1) = ((a == 1#1) || (b == 1#1)) := by
-  revert a b; decide
-
-private theorem bv1_not_eq1 (x : BitVec 1) : ((~~~x) == 1#1) = (x == 0#1) := by
-  revert x; decide
-
-private theorem bv1_ofBool_eq1 (b : Bool) : (BitVec.ofBool b == 1#1) = b := by
-  cases b <;> rfl
-
-private theorem bv1_not_ofBool (b : Bool) : ~~~(BitVec.ofBool b) = BitVec.ofBool (!b) := by
-  cases b <;> rfl
-
-private theorem bv1_and_ofBool (a b : Bool) :
-    (BitVec.ofBool a &&& BitVec.ofBool b) = BitVec.ofBool (a && b) := by
-  cases a <;> cases b <;> rfl
-
-private theorem bv1_or_ofBool (a b : Bool) :
-    (BitVec.ofBool a ||| BitVec.ofBool b) = BitVec.ofBool (a || b) := by
-  cases a <;> cases b <;> rfl
-
-private theorem bv1_eq0_eq_not_eq1 (x : BitVec 1) : (x == 0#1) = !(x == 1#1) := by
-  revert x; decide
-
-private theorem bv2_ne0_eq_not (x : BitVec 2) : (x != 0#2) = !(x == 0#2) := by
-  revert x; decide
-
 /-- Exact bit-for-bit equality between Quartz `stepAhb2Apb` and `ahb2ApbSpecStep`. -/
 theorem stepAhb2Apb_eq_spec (base : BitVec 24) (st : Ahb2ApbState) (inp : Ahb2ApbIn) :
     stepAhb2Apb base st inp = ahb2ApbSpecStep base st inp := by
@@ -340,8 +312,8 @@ theorem stepAhb2Apb_eq_spec (base : BitVec 24) (st : Ahb2ApbState) (inp : Ahb2Ap
     Ahb2ApbState.qtype, Ahb2ApbIn.qtype, Ahb2ApbOut.qtype,
     Ahb2ApbState.toQ, Ahb2ApbIn.toQ, Ahb2ApbState.ofQ, Ahb2ApbOut.ofQ,
     ahb2ApbResetState, ahb2ApbInRange, ahb2ApbStrbLo, ahb2ApbExpandStrb]
-  simp only [bv1_ne0_eq1, bv1_and_eq1, bv1_or_eq1, bv1_ofBool_eq1,
-    bv1_and_ofBool, bv1_eq0_eq_not_eq1, bv2_ne0_eq_not, Bool.and_assoc]
+  simp only [bv1_ne0_eq_eq1, bv1_and_eq1, bv1_or_eq1, bv1_ofBool_eq1,
+    bv1_and_ofBool_pair, bv1_eq0_eq_not_eq1, bv2_ne0_eq_not, Bool.and_assoc]
   rename_i fsm paddr penable psel pstrbLo pwdata pwrite rdata
     rst addr burst mastlock prot size trans wdata write sel prdata pready pslverr
   cases (rst == 1#1) <;> simp only [Bool.false_eq_true, ↓reduceIte]

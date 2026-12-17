@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Baochip-1x BIO `regfifo` Quartz Model
@@ -44,6 +45,8 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_and_ofBool_pair bv1_and_ofBool_r bv1_cases
+  bv1_ofBool_eq_zero_bv bv1_ofBool_ne_zero bv1_or_ofBool_pair)
 
 /-! ## 1. RTL Port & State Schemas (`quartz_struct!`) -/
 
@@ -211,35 +214,13 @@ output stage `storage_dat1` (when `readable_1 = 1`) followed by the `level0` wor
   { storage := storage, storage_dat1 := dat1, level0 := 0#4, produce := 0#3,
     consume := 0#3, readable_1 := 0#1 }
 
-private theorem bv1_ofBool_ne_zero (b : Bool) : (BitVec.ofBool b != 0#1) = b := by
-  cases b <;> decide
-
-private theorem bv1_ofBool_eq_zero (b : Bool) :
-    BitVec.ofBool (BitVec.ofBool b == 0#1) = BitVec.ofBool (!b) := by
-  cases b <;> decide
-
-private theorem bv1_and_ofBool (a b : Bool) :
-    (BitVec.ofBool a &&& BitVec.ofBool b) = BitVec.ofBool (a && b) := by
-  cases a <;> cases b <;> decide
-
-private theorem bv1_or_ofBool (a b : Bool) :
-    (BitVec.ofBool a ||| BitVec.ofBool b) = BitVec.ofBool (a || b) := by
-  cases a <;> cases b <;> decide
-
 private theorem bv1_or_right_eq (a b : BitVec 1) :
     (BitVec.ofBool (a == 0#1) ||| b) = BitVec.ofBool ((a == 0#1) || (b != 0#1)) := by
   revert a b; decide
 
-private theorem bv1_and_left_eq (a : BitVec 1) (b : Bool) :
-    (a &&& BitVec.ofBool b) = BitVec.ofBool ((a != 0#1) && b) := by
-  revert a; cases b <;> decide
-
 private theorem bv4_not_eq_eq (a b : BitVec 4) :
     (!(a == b)) = (a != b) := by
   cases h : (a == b) <;> simp [bne, h]
-
-private theorem bv1_cases (b : BitVec 1) : b = 0#1 ∨ b = 1#1 := by
-  revert b; decide
 
 private theorem qvec_getD_set {α : Type} (d : α) :
     ∀ {n : Nat} (v : QVec α n) (i j : Nat) (x : α),
@@ -287,7 +268,7 @@ theorem qRegFifo_stepFn_eq (st : RegFifoState) (inp : RegFifoIn) :
   dsimp only [regFifoStepSpec, QVec.set]
   rw [h1]
   dsimp only [wrQ, rdQ, syncReQ, wrWeQ, doRdQ]
-  simp only [bv1_or_right_eq, bv1_and_left_eq, bv1_ofBool_eq_zero,
+  simp only [bv1_or_right_eq, bv1_and_ofBool_r, bv1_ofBool_eq_zero_bv,
     bv1_ofBool_ne_zero, bv4_not_eq_eq]
 
 /-- Concrete non-vacuity witness for `RegFifoInv` (empty, partial, and full states). -/

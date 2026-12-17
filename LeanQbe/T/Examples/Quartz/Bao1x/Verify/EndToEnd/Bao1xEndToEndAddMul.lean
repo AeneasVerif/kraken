@@ -17,6 +17,7 @@ import LeanQbe.T.Rv32.Assemble
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Baochip-1x Milestone 4 End-to-End Hardware & Silicon Bridge — `addMul32`
@@ -48,6 +49,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants
   Rv32IsaSpec CoreInv CoreBridge CoreInvConcrete Baochip1xRefinesRv32 Baochip1xChipRams18
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv32_add_toNat_no_wrap)
 
 @[expose] public section
 
@@ -111,11 +113,6 @@ private theorem decode_nop_props :
   decide +kernel
 
 /-! ## 2. Address, Word-Fetch, and Branch-Unit Helpers -/
-
-private theorem bv32_add_toNat_no_wrap {a : BitVec 32} {k : Nat} (h : a.toNat + k < 2 ^ 32) :
-    (a + BitVec.ofNat 32 k).toNat = a.toNat + k := by
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left k a.toNat) h), Nat.mod_eq_of_lt h]
 
 private theorem addrInRange_of_eq_offset {baseAddr : BitVec 32} {len off : Nat}
     (hM2 : InM2Aperture baseAddr len) (hoff : off < len) :

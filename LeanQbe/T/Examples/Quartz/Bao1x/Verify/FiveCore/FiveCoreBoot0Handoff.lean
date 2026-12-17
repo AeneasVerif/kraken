@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0Ed255
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Bao1xBoot0EndToEnd
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # End-to-End 5-Core `boot0 → Vex Stage-1 → AmbaBus → 4 BIO Cores → Vex Readback` Composition
@@ -63,6 +64,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore
 open Kraken.RISCV
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (shift_or_eq_add)
 
 /-! ## 1. Private Helpers for Wave 2A ↔ Wave 2B Closure & Unified M2 Memory -/
 
@@ -132,21 +134,9 @@ private theorem done_stage_extract {x : BitVec 32} {sys : BioSystem}
     | 7, _ =>
       exact ⟨hBase.1, hBase.2.1, htr, hp0, hp1, hp2, Or.inr hst.1, hst.2.2.2.1⟩
 
-private theorem shift_or_eq_add_local (a b m : Nat) (hb : b < 2 ^ m) :
-    (a <<< m) ||| b = a * 2 ^ m + b := by
-  apply Nat.eq_of_testBit_eq; intro i
-  rw [Nat.testBit_or, Nat.testBit_shiftLeft, Nat.mul_comm, Nat.testBit_two_pow_mul_add _ hb]
-  by_cases hi : i < m
-  · have hge : ¬(m ≤ i) := by omega
-    simp [hi, hge]
-  · have hge : m ≤ i := by omega
-    have hb0 : b.testBit i = false :=
-      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hb (Nat.pow_le_pow_right (by decide) hge))
-    simp [hi, hge, hb0]
-
 private theorem bv_append_toNat_add_local {n m : Nat} (x : BitVec n) (y : BitVec m) :
     (x ++ y).toNat = x.toNat * 2 ^ m + y.toNat := by
-  rw [BitVec.toNat_append]; exact shift_or_eq_add_local x.toNat y.toNat m y.isLt
+  rw [BitVec.toNat_append]; exact shift_or_eq_add x.toNat y.toNat m y.isLt
 
 private theorem ofBytes_u16_eq_local (b0 b1 : UInt8) :
     Int.ofBytes [b0, b1] = ((b1.toBitVec ++ b0.toBitVec).toNat : Int) := by

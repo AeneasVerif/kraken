@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Baochip-1x BIO `cdc_blinded` Quartz Model
@@ -53,6 +54,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_ofBool_eq0)
 
 /-! ## 1. RTL Port & State Schemas (`quartz_struct!`) -/
 
@@ -191,10 +193,6 @@ theorem qCdcBlinded_wf : qCdcBlinded.Wf :=
     ps_ack_toggle_i := 0#1, ps_toggle_o_r := 0#1,
     multiregimpl00 := 0#1, multiregimpl01 := 0#1 }
 
-private theorem bv1_ofBool_eq_zero (b : BitVec 1) :
-    BitVec.ofBool (b == 0#1) = ~~~b := by
-  revert b; decide
-
 /-- Exact denotational bridge between `qCdcBlinded.stepFn` and `cdcBlindedStepSpec`. -/
 theorem qCdcBlinded_stepFn_eq (st : CdcBlindedState) (inp : CdcBlindedIn) :
     let res := qCdcBlinded.stepFn st.toQ inp.toQ
@@ -227,7 +225,7 @@ theorem qCdcBlinded_stepFn_eq (st : CdcBlindedState) (inp : CdcBlindedIn) :
        { out_b := m01 ^^^ tor }) := rfl
   dsimp only [cdcBlindedStepSpec]
   rw [h1]
-  simp only [bv1_ofBool_eq_zero]
+  simp only [bv1_ofBool_eq0]
 
 /-- Clock-domain isolation: `tick_a = 0` holds all 5 `clk_a` flops; `tick_b = 0` holds all
 4 `clk_b` flops. -/

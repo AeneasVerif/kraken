@@ -10,6 +10,7 @@ import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.Lemmas
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Certified Real-Boot Crypto Wrappers (`DECOMP`, `VERIFY_ST`, `VERIFY_PH`)
@@ -31,6 +32,7 @@ open Kraken.RISCV
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 open LeanQbe.T.Examples.Crypto.Ed25519
 open LeanQbe.T.Examples.Crypto.Sha512.Spec
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (fin4_cases_mk)
 
 private theorem cw_map_range32_append_left {r s : List UInt8} (hr : r.length = 32) :
     (List.range 32).map (fun i => (r ++ s).getD i 0) = r := by
@@ -1484,15 +1486,6 @@ private theorem cw_ph_avoids_bridge (env' : MmioEnv 32) {x : BitVec 32} {n10 nT 
       rw [← hSBrEq, ← hEqNT]; exact hBAvToB
     exact vc_b_tr hBPreAv hBC
 
-private theorem cw_fin4_cases (k : Fin 4) :
-    k = ⟨0, by decide⟩ ∨ k = ⟨1, by decide⟩ ∨ k = ⟨2, by decide⟩ ∨ k = ⟨3, by decide⟩ := by
-  rcases k with ⟨kv, hkv⟩
-  match kv, hkv with
-  | 0, _ => exact Or.inl rfl
-  | 1, _ => exact Or.inr (Or.inl rfl)
-  | 2, _ => exact Or.inr (Or.inr (Or.inl rfl))
-  | 3, _ => exact Or.inr (Or.inr (Or.inr rfl))
-
 private theorem cw_hasherBytesWithPad_eq (m pad1 pad2 : List UInt8) :
     CombohashDriver.sha512HasherStateBytesWithPad m pad1 pad2 =
       sha512HasherStateBytesWithPad m pad1 pad2 := rfl
@@ -1688,7 +1681,7 @@ private theorem cw_ph_sem_decision (env' : MmioEnv 32) {x : BitVec 32} (k : Fin 
   have hSpecA : VerifyRawRCalcSpec true (bv256ToLEBytes (bao1xBoot0Pubkeys k).pk)
       vexRBytes vexSBytes vexStage1PhDigest A ((List.range 32).map rCalcB) :=
     cw_verifyRawRCalcSpec_of_equiv hPV (edPointDecode_valid hDecA).1 hPEqA hSpec
-  rcases cw_fin4_cases k with rfl | rfl | rfl | rfl
+  rcases fin4_cases_mk k with rfl | rfl | rfl | rfl
   · have hNe : (List.range 32).map rCalcB ≠ (List.range 32).map sigB :=
       hRL.symm ▸ vexStage1_slot0_reject hDecA hSpecA
     rcases hA0Bin with h0 | h1

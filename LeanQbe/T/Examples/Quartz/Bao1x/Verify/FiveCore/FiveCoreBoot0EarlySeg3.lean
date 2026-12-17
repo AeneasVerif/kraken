@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0EarlySnaps
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0Mtvec
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Early-Init Segment 3 (`stB5 → stMidH1 → stMidH2`, `13,276` steps)
@@ -19,9 +20,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore
 
 open Kraken.RISCV
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
-
-private theorem es_false {b : Bool} (h : ¬b = true) : b = false := by
-  cases b; rfl; exact absurd rfl h
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (es_false)
 
 private def earlyNoMt3 (p : BitVec 32) : Bool :=
   earlyAvoidAll p && (p != 0x6000_0450#32) && (p != 0x6000_3684#32)

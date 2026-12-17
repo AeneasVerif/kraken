@@ -16,6 +16,8 @@ import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
 import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Examples.Crypto.ArithKit
+import LeanQbe.T.Examples.Crypto.WpKit
 
 /-!
 # Extended WP & Closed `ModuleOkG ObsSem.ct` Proofs (`Sha512.ProofsExt`)
@@ -35,6 +37,8 @@ open LeanQbe.T LeanQbe.T.SemExt LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Crypto.CtKit
 open LeanQbe.T.Examples.Crypto.Sha512.Spec
 open Std.ExtHashMap
+open LeanQbe.T.Examples.Crypto.ArithKit (bv64_add_nat bv64_sub_nat)
+open LeanQbe.T.Examples.Crypto.WpKit (wp_jnz_var)
 
 private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {t : Ty} {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs}
@@ -51,23 +55,10 @@ private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
     (hk : wp Γ Q X k (storeMem m t p v)) :
     wp Γ Q X (.store (t := t) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
 
-private theorem wp_jnz_var {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Bool} {e1 e2 : Expr Val Cont rs} (ht : c = true → wp Γ Q X e1 m)
-    (hf : c = false → wp Γ Q X e2 m) : wp Γ Q X (.jnz (Arg.var c) e1 e2) m := ⟨ht, hf⟩
-
 /-! ## 1. Pure BitVec, Byte-Array, & Streaming Context Helpers -/
 private theorem bv64_ule_nat (a b : Nat) (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
     (BitVec.ofNat 64 a).ule (BitVec.ofNat 64 b) = decide (a ≤ b) := by
   simp [BitVec.ule, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]
-private theorem bv64_sub_nat (a b : Nat) (h : b ≤ a) (ha : a < 2 ^ 64) :
-    BitVec.ofNat 64 a - BitVec.ofNat 64 b = BitVec.ofNat 64 (a - b) := by
-  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_sub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha,
-    Nat.mod_eq_of_lt (by omega : b < 2 ^ 64), Nat.mod_eq_of_lt (by omega : a - b < 2 ^ 64)]; omega
-private theorem bv64_add_nat (a b : Nat) (hab : a + b < 2 ^ 64) :
-    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) := by
-  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : a < 2 ^ 64), Nat.mod_eq_of_lt (by omega : b < 2 ^ 64),
-    Nat.mod_eq_of_lt hab]
 private theorem bv64_lshr7_nat (n : Nat) (hn : n < 2 ^ 64) :
     (BitVec.ofNat 64 n >>> (7 : Nat)) = BitVec.ofNat 64 (n / 128) := by
   apply BitVec.eq_of_toNat_eq
@@ -1326,23 +1317,13 @@ public theorem hkdfExpandSha512_wp {Γ : Env}
 
 /-! ## 5. Closed `ModuleOkG ObsSem.ct`, `sha512CtEnvFull`, `IsCT`, & `wp_and_ct` -/
 /-- Generalized `ModuleOk` over an arbitrary observable semantics `S : ObsSem W`. -/
-public structure ModuleOkG {W : Type} (S : ObsSem W) (Γ : WpEnvG W) (M : Module) : Prop where
-  nodup : M.namesNodup
-  fnsOk : ∀ pre fn post, M.fns = pre ++ fn :: post →
-    fn.Wf ∧ fn.callsOk (pre.map Fn.sig ++ M.externs.map Extern.sig) M.exits ∧
-      ∀ xs m w Q X, Γ.call fn.name fn.as fn.rs xs m w Q X →
-        Func.wpGen S Γ fn.body xs m w Q X
+public abbrev ModuleOkG := @CtKit.ModuleOkG
 public theorem moduleOkG_of_checkAcyclic {W : Type} {S : ObsSem W} {Γ : WpEnvG W} {M : Module}
     (hcheck : M.checkAcyclic = true) (hwf : ∀ fn ∈ M.fns, fn.Wf)
     (hwp : ∀ fn ∈ M.fns, ∀ xs m w Q X,
       Γ.call fn.name fn.as fn.rs xs m w Q X → Func.wpGen S Γ fn.body xs m w Q X) :
-    ModuleOkG S Γ M := by
-  simp only [Module.checkAcyclic, Bool.and_eq_true] at hcheck
-  refine ⟨Module.namesNodup_of_checkNamesNodup hcheck.1, fun pre fn post hsplit => ?_⟩
-  have hmem : fn ∈ M.fns := hsplit ▸ by simp
-  refine ⟨hwf fn hmem, ?_, hwp fn hmem⟩
-  simpa using Module.checkFnsCallsOk_ok M.exits (M.externs.map Extern.sig)
-    [] M.fns pre fn post hcheck.2 hsplit
+    ModuleOkG S Γ M :=
+  CtKit.moduleOkG_of_checkAcyclic hcheck hwf hwp
 @[expose] public def sha512CopyBytesLeak (dst src len : BitVec 64) : LeakTrace :=
   if len = 0#64 then [.branch true]
   else [.branch false] ++ doWhileLeak 0 len.toNat fun i =>
