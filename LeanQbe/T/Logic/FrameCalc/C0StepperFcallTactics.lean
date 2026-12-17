@@ -41,11 +41,10 @@ open Lean.Elab.Tactic.Grind (GrindTacticM)
 /-! ## 0. Zero-Specialization Core/Meta/Monad Combinators -/
 
 open FC.MetaUtil (errMeta instExpr instPure mvarType assignMVar isAssignedMVar withMVarCtx
-  withLocalD withDepth argAt appArgs arrFold arrAny arrFoldMeta arrFindSomeMeta splitSepAtomsGo)
+  withLocalD withLocalDeclMeta withDepth argAt appArgs arrFold arrAny arrFoldMeta
+  arrFindSomeMeta splitSepAtomsGo filterUnassignedList)
 
-@[noinline, nospecialize] private def withLocalBind {α : Type} (n : Name) (bi : BinderInfo)
-    (ty : Expr) (k : Expr → MetaM α) : MetaM α :=
-  withLocalDecl n bi ty k
+private abbrev withLocalBind := @withLocalDeclMeta
 
 @[noinline] private def mkExpEq (pf lhs rhs : Expr) : MetaM Expr := do
   mkExpectedTypeHint pf (← mkEq lhs rhs)
@@ -83,15 +82,6 @@ private def arrFoldGrindGo {α β : Type} (xs : Array α) (f : β → α → Gri
 @[noinline, nospecialize] private def arrFoldGrind {α β : Type} (xs : Array α) (init : β)
     (f : β → α → GrindTacticM β) : GrindTacticM β :=
   arrFoldGrindGo xs f 0 init xs.size
-
-private def filterUnassignedListGo (acc : List MVarId) : List MVarId → MetaM (List MVarId)
-  | [] => return acc.reverse
-  | m :: ms => do
-    let acc' := if ← isAssignedMVar m then acc else m :: acc
-    filterUnassignedListGo acc' ms
-
-@[noinline] private def filterUnassignedList (ms : List MVarId) : MetaM (List MVarId) :=
-  filterUnassignedListGo [] ms
 
 @[noinline] private def collectUnassignedMVarExprs (mvars : Array Expr) : MetaM (List MVarId) := do
   let acc ← arrFoldMeta mvars ([] : List MVarId) fun a mv => do

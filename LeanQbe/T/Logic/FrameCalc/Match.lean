@@ -25,7 +25,8 @@ namespace FC
 
 open Lean Meta Elab Tactic
 open Lean.Elab.Tactic.Grind (GrindTacticM)
-open FC.MetaUtil (instPure instExpr instExprsPure assignMVar failMetaStr errMeta)
+open FC.MetaUtil (instPure instExpr instExprsPure assignMVar failMetaStr errMeta
+  isTracingCore finishTraceMeta arrHas hasMVarArr)
 
 meta section
 
@@ -35,11 +36,8 @@ meta section
 @[noinline] private def isDefEqDef (a b : Expr) : MetaM Bool :=
   withDefault (isDefEq a b)
 
-@[noinline] private def isSearchTracing : CoreM Bool :=
-  Lean.isTracingEnabledFor `framecalc.search
-
-@[noinline] private def isMatchTracing : CoreM Bool :=
-  Lean.isTracingEnabledFor `framecalc.match
+@[noinline] private def isSearchTracing : CoreM Bool := isTracingCore `framecalc.search
+@[noinline] private def isMatchTracing : CoreM Bool := isTracingCore `framecalc.match
 
 @[noinline] private def traceMatchMsg (mk : Unit → MessageData) : MetaM Unit := do
   if ← isMatchTracing then
@@ -51,21 +49,6 @@ meta section
     modifyThe Core.State fun s =>
       { s with traceState := { s.traceState with traces := s.traceState.traces.push node } }
 
-@[noinline] private def finishSearchTrace (oldTraces : PersistentArray TraceElem)
-    (msg : MessageData) : MetaM Unit := do
-  let newTraces := (← getThe Core.State).traceState.traces
-  let rec collect (i : Nat) (acc : Array MessageData) : Nat → Array MessageData
-    | 0 => acc
-    | rem + 1 => collect (i + 1) (acc.push newTraces[i]!.msg) rem
-  let children := collect 0 (Array.mkEmpty newTraces.size) newTraces.size
-  let msg ← addMessageContext msg
-  let node : TraceElem := {
-    ref := ← getRef
-    msg := .trace { cls := `framecalc.search, collapsed := true } msg children
-  }
-  modifyThe Core.State fun s =>
-    { s with traceState := { s.traceState with traces := oldTraces.push node } }
-
 @[noinline] private def traceSearchNode {α : Type}
     (header : Except Exception α → GrindContextM MessageData)
     (k : GrindContextM α) : GrindContextM α := do
@@ -74,28 +57,14 @@ meta section
   modifyThe Core.State fun s => { s with traceState := { s.traceState with traces := {} } }
   let res ← try pure (.ok (← k)) catch e => pure (.error e)
   let msg ← header res
-  finishSearchTrace oldTraces msg
+  finishTraceMeta `framecalc.search oldTraces msg
   match res with
   | .ok a => return a
   | .error e => throw e
 
-@[noinline] private def containsExpr (xs : Array Expr) (x : Expr) : Bool :=
-  let rec go : Nat → Bool
-    | 0 => false
-    | i + 1 => xs[i]! == x || go i
-  go xs.size
-
-@[noinline] private def containsNat (xs : Array Nat) (x : Nat) : Bool :=
-  let rec go : Nat → Bool
-    | 0 => false
-    | i + 1 => xs[i]! == x || go i
-  go xs.size
-
-@[noinline] private def containsMVar (xs : Array MVarId) (x : MVarId) : Bool :=
-  let rec go : Nat → Bool
-    | 0 => false
-    | i + 1 => xs[i]! == x || go i
-  go xs.size
+private abbrev containsExpr := @arrHas Expr _
+private abbrev containsNat := @arrHas Nat _
+private abbrev containsMVar := @hasMVarArr
 
 @[noinline] private def containsKey (xs : Array (Expr × Nat)) (k : Expr × Nat) : Bool :=
   let rec go : Nat → Bool

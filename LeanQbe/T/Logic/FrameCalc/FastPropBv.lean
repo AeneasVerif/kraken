@@ -2,6 +2,7 @@ module
 
 import LeanQbe.T.Logic.FrameCalc.FastPropLemmas
 public meta import Lean.Meta.Tactic.Grind.Main
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` affine `BitVec` normalizer, `BitVec.toNat` steps, and E-graph address helpers
@@ -754,35 +755,10 @@ private def affineNormIO
 
 /-! ### Pure `MetaM` affine `BitVec` equality solver (zero `Meta.Grind`) -/
 
-private structure MEnv where
-  mCtx   : Meta.Context
-  mSt    : IO.Ref Meta.State
-  cCtx   : Core.Context
-  cSt    : IO.Ref Core.State
-  errRef : IO.Ref (Option Exception)
-
-private abbrev MetaFastM := ReaderT MEnv BaseIO
-
-@[noinline] private def withMEnv {α : Type} (k : MetaFastM α) : MetaM α :=
-  fun mCtx mSt cCtx cSt => do
-    let errRef ← IO.mkRef (none : Option Exception)
-    let res ← k { mCtx, mSt, cCtx, cSt, errRef }
-    if let some ex ← errRef.get then throw ex
-    return res
-
-@[noinline] private def catchMetaF {α : Type} (d : α) (k : MetaM α) : MetaFastM α :=
-  fun e => do
-    if (← e.errRef.get).isSome then return d
-    match ← (k e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
-    | .ok v => return v
-    | .error ex => e.errRef.set (some ex); return d
-
-@[noinline] private def instExprF (e : Expr) : MetaFastM Expr := fun ev => do
-  if (← ev.errRef.get).isSome || !e.hasMVar then return e
-  let s ← ev.mSt.get
-  let (e', mctx') := Lean.instantiateMVarsCore s.mctx e
-  ev.mSt.set { s with mctx := mctx' }
-  return e'
+private abbrev MetaFastM := FC.MetaUtil.MFast
+private abbrev withMEnv := @FC.MetaUtil.runMFast
+private abbrev catchMetaF := @FC.MetaUtil.catchMFast
+private abbrev instExprF := @FC.MetaUtil.instMFast
 
 @[noinline] private def mkNatEqHintF (e0 : Expr) (n : Nat) :
     MetaFastM (Option (Nat × Option Expr)) := do

@@ -12,6 +12,7 @@ public meta import Lean.Meta.Tactic.Simp
 public meta import Lean.Meta.Tactic.Generalize
 public meta import Lean.Meta.Tactic.Refl
 public meta import Lean.Meta.Tactic.Assumption
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `LimbGrind V2` Auto-Wired Multi-Radix & Symbolic-Carry Tactic Engine (`Logic.LimbGrindTactics`)
@@ -45,23 +46,14 @@ namespace LeanQbe.T.LimbGrind
 meta section
 
 open Lean Meta Elab Tactic
+open FC.MetaUtil (errCore errMeta instExpr withMVarCtx mvarType isAssignedMVar assignMVar
+  arrFold arrFindSome arrAny pushUniqueName arrFoldCore arrFoldMeta)
 
 /-! ## 0. Compact Monomorphic Helpers & Structural Loops -/
 
-@[noinline] private def errCore {α : Type} (msg : MessageData) : CoreM α := do
-  throw (.error (← getRef) msg)
-
-@[noinline] private def errMeta {α : Type} (msg : MessageData) : MetaM α := do
-  throw (.error (← getRef) (← addMessageContext msg))
-
-@[noinline] private def instExpr (e : Lean.Expr) : MetaM Lean.Expr := do
-  if !e.hasMVar then return e
-  let (e', mctx') := Lean.instantiateMVarsCore (← getMCtx) e
-  modify fun s => { s with mctx := mctx' }
-  return e'
-
-@[noinline, nospecialize] private def withMVarCtx {α : Type} (m : MVarId) (x : MetaM α) :
-    MetaM α := m.withContext x
+private abbrev isAssignedMV := @isAssignedMVar
+private abbrev assignMV := @assignMVar
+private abbrev arrFind? := @arrFindSome
 
 @[noinline, nospecialize] private def withMetaRollback (k : MetaM Bool) : MetaM Bool := do
   let saved ← Meta.saveState
@@ -88,75 +80,12 @@ open Lean Meta Elab Tactic
     (simpTheorems := thms)
     (congrTheorems := ← getSimpCongrTheorems)
 
-@[noinline] private def mvarType (m : MVarId) : MetaM Lean.Expr :=
-  withMVarCtx m do instExpr (← m.getType)
-
 @[noinline] private def fvarType (m : MVarId) (fv : FVarId) : MetaM Lean.Expr :=
   withMVarCtx m do instExpr (← fv.getType)
 
-@[noinline] private def isAssignedMV (m : MVarId) : MetaM Bool := do
-  return ((← getMCtx).getExprAssignmentCore? m).isSome
-
-@[noinline] private def assignMV (m : MVarId) (e : Lean.Expr) : MetaM Unit :=
-  modify fun s => { s with mctx := Lean.assignExp s.mctx m e }
-
-private def arrFoldGo {α β : Type} (xs : Array α) (f : β → α → β) (i : Nat) (acc : β) : Nat → β
-  | 0 => acc
-  | r + 1 => if h : i < xs.size then arrFoldGo xs f (i + 1) (f acc xs[i]) r else acc
-
-@[noinline, nospecialize] private def arrFold {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → β) : β := arrFoldGo xs f 0 init xs.size
-
-private def arrFindGo {α β : Type} (xs : Array α) (f : α → Option β) (i : Nat) : Nat → Option β
-  | 0 => none
-  | r + 1 =>
-    if h : i < xs.size then
-      match f xs[i] with | some v => some v | none => arrFindGo xs f (i + 1) r
-    else none
-
-@[noinline, nospecialize] private def arrFind? {α β : Type} (xs : Array α)
-    (f : α → Option β) : Option β := arrFindGo xs f 0 xs.size
-
-@[noinline, nospecialize] private def arrAny {α : Type} (xs : Array α) (p : α → Bool) : Bool :=
-  (arrFind? xs fun x => if p x then some () else none).isSome
-
-@[noinline] private def pushUniqueName (arr : Array Name) (x : Name) : Array Name :=
-  if arrAny arr (· == x) then arr else arr.push x
-
-private def arrFoldCoreGo {α β : Type} (xs : Array α) (f : β → α → CoreM β) (i : Nat) (acc : β) :
-    Nat → CoreM β
-  | 0 => pure acc
-  | r + 1 => do
-    if h : i < xs.size then arrFoldCoreGo xs f (i + 1) (← f acc xs[i]) r else pure acc
-
-@[noinline, nospecialize] private def arrFoldCore {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → CoreM β) : CoreM β := arrFoldCoreGo xs f 0 init xs.size
-
-private def arrFoldMetaGo {α β : Type} (xs : Array α) (f : β → α → MetaM β) (i : Nat) (acc : β) :
-    Nat → MetaM β
-  | 0 => pure acc
-  | r + 1 => do
-    if h : i < xs.size then arrFoldMetaGo xs f (i + 1) (← f acc xs[i]) r else pure acc
-
-@[noinline, nospecialize] private def arrFoldMeta {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → MetaM β) : MetaM β := arrFoldMetaGo xs f 0 init xs.size
-
-private def foldLCtxNodeMeta {α : Type} (skipAux : Bool) (f : α → LocalDecl → MetaM α) :
-    Nat → PersistentArrayNode (Option LocalDecl) → α → MetaM α
-  | 0, _, acc => pure acc
-  | fuel + 1, .node cs, acc =>
-    arrFoldMeta cs acc fun a c => foldLCtxNodeMeta skipAux f fuel c a
-  | _, .leaf vs, acc =>
-    arrFoldMeta vs acc fun a opt =>
-      match opt with
-      | some d =>
-        if d.isImplementationDetail || (skipAux && d.isAuxDecl) then pure a else f a d
-      | none => pure a
-
 @[noinline, nospecialize] private def foldLCtxMeta {α : Type} (skipAux : Bool)
-    (lctx : LocalContext) (init : α) (f : α → LocalDecl → MetaM α) : MetaM α := do
-  let acc ← foldLCtxNodeMeta skipAux f 16 lctx.decls.root init
-  foldLCtxNodeMeta skipAux f 1 (.leaf lctx.decls.tail) acc
+    (lctx : LocalContext) (init : α) (f : α → LocalDecl → MetaM α) : MetaM α :=
+  FC.MetaUtil.foldLCtxMeta lctx init f true skipAux
 
 /-! ## 1. `@[fc_limb]` `SimpleScopedEnvExtension` -/
 

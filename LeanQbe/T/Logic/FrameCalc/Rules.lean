@@ -24,45 +24,15 @@ namespace FC
 
 open Lean Meta Elab Tactic
 open Lean.Elab.Tactic.Grind (GrindTacticM)
-open FC.MetaUtil (instPure instExpr instExprsPure hasName)
+open FC.MetaUtil (instPure instExpr instExprsPure hasName arrHas)
 
 meta section
 
-private structure CEnv where
-  fRef   : IO.Ref FrameState
-  gtCtx  : Lean.Elab.Tactic.Grind.Context
-  gtSt   : IO.Ref Lean.Elab.Tactic.Grind.State
-  tCtx   : Elab.Term.Context
-  tSt    : IO.Ref Elab.Term.State
-  mCtx   : Meta.Context
-  mSt    : IO.Ref Meta.State
-  cCtx   : Core.Context
-  cSt    : IO.Ref Core.State
-  errRef : IO.Ref (Option Exception)
-
-private abbrev RulesM := ReaderT CEnv BaseIO
-
-@[noinline] private def withCEnv {α : Type} (k : RulesM α) : GrindContextM α :=
-  fun fRef gtCtx gtSt tCtx tSt mCtx mSt cCtx cSt => do
-    let errRef ← IO.mkRef (none : Option Exception)
-    let res ← k { fRef, gtCtx, gtSt, tCtx, tSt, mCtx, mSt, cCtx, cSt, errRef }
-    if let some ex ← errRef.get then throw ex
-    return res
-
-@[noinline] private def catchGC {α : Type} (d : α) (k : GrindContextM α) : RulesM α :=
-  fun e => do
-    if (← e.errRef.get).isSome then return d
-    match ← (k e.fRef e.gtCtx e.gtSt e.tCtx e.tSt e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
-    | .ok v => return v
-    | .error ex => e.errRef.set (some ex); return d
-
-@[noinline] private def withCtxMetaD {α : Type} (d : α) (k : MetaM α) : RulesM α :=
-  fun e => do
-    if (← e.errRef.get).isSome then return d
-    let s ← e.fRef.get
-    match ← (withLCtx s.lctx s.insts k e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
-    | .ok v => return v
-    | .error ex => e.errRef.set (some ex); return d
+private abbrev RulesM := GCFast
+private abbrev withCEnv := @withGCEnv
+private abbrev withCtxMetaD := @catchCtxMetaGC
+private abbrev instExprR := @instGCFast
+private abbrev natContains := @arrHas Nat _
 
 @[noinline] private def withCtxMeta {α : Type} [Inhabited α] (k : MetaM α) : RulesM α :=
   withCtxMetaD default k
@@ -91,19 +61,6 @@ private abbrev RulesM := ReaderT CEnv BaseIO
 
 @[inline] private def hasErrR : RulesM Bool :=
   fun e => return (← e.errRef.get).isSome
-
-@[noinline] private def instExprR (e : Expr) : RulesM Expr :=
-  fun eEnv => do
-    if (← eEnv.errRef.get).isSome then return e
-    match ← (instExpr e eEnv.mCtx eEnv.mSt eEnv.cCtx eEnv.cSt).toBaseIO with
-    | .ok v => return v
-    | .error ex => eEnv.errRef.set (some ex); return e
-
-@[noinline] private def natContains (xs : Array Nat) (x : Nat) : Bool :=
-  let rec go : Nat → Bool
-    | 0 => false
-    | i + 1 => xs[i]! == x || go i
-  go xs.size
 
 @[noinline] private def nameContains (xs : Array Name) (x : Name) : Bool :=
   hasName xs x

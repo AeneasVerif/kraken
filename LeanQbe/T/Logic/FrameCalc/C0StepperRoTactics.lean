@@ -34,13 +34,10 @@ meta section
 namespace FC.C0Stepper
 
 open Lean Meta Elab Tactic
-open FC.MetaUtil (failMetaMsg instExpr assignMVar isAssignedMVar withMVarCtx)
+open FC.MetaUtil (failMetaMsg instExpr assignMVar isAssignedMVar withMVarCtx withMVarCtxSym)
 
 @[noinline, nospecialize] private def withMVarCtxTac {α : Type} (g : MVarId) (k : TacticM α) :
     TacticM α := g.withContext k
-
-@[noinline, nospecialize] private def withMVarCtxSym {α : Type} (g : MVarId) (k : Sym.SymM α) :
-    Sym.SymM α := g.withContext k
 
 private def wpRoHeadCommon (nm : Name) (arity exprIdx : Nat) (g : MVarId) :
     MetaM (Option (Array Expr × Expr)) := do

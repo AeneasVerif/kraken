@@ -13,6 +13,7 @@ public meta import Lean.Elab.Tactic.Grind.Basic
 public meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 public meta import LeanQbe.T.Logic.FrameCalc.Std.Join
 public meta import LeanQbe.T.Logic.FrameCalc.Std.Loop
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # In-Session Loop & Join Tactic Engine (`FrameCalcExt.LoopTacticTactics`)
@@ -37,29 +38,23 @@ meta section
 open Lean Elab Meta Tactic
 open Lean.Elab.Tactic.Grind (GrindTactic GrindTacticM)
 open LeanQbe.T
+open FC.MetaUtil (errMeta failMetaStr instExpr withMVarCtx withMVarCtxSym isAssignedMVar
+  assignMVar withLocalD withLocalDeclMeta arrFold arrFindSome arrAny arrMap arrFoldMeta
+  lctxDeclsOf)
 
 /-! ## 0. Compact Monomorphic Helpers & Structural Loops -/
 
-@[noinline] private def failMsg {α : Type} (msg : MessageData) : MetaM α := do
-  throw (.error (← getRef) (← addMessageContext msg))
-
-@[noinline] private def failStr {α : Type} (s : String) : MetaM α := do
-  throw (.error (← getRef) (MessageData.ofFormat s))
-
-@[noinline] private def instExpr (e : Lean.Expr) : MetaM Lean.Expr := do
-  if !e.hasMVar then return e
-  let (e', mctx') := Lean.instantiateMVarsCore (← getMCtx) e
-  modify fun s => { s with mctx := mctx' }
-  return e'
-
-@[noinline, nospecialize] private def withMVarCtx {α : Type} (m : MVarId) (x : MetaM α) :
-    MetaM α := m.withContext x
+private abbrev failMsg := @errMeta
+private abbrev failStr := @failMetaStr
+private abbrev isAssignedMV := @isAssignedMVar
+private abbrev assignMV := @assignMVar
+private abbrev withLDD := @withLocalD
+private abbrev withLD := @withLocalDeclMeta
+private abbrev arrFind? := @arrFindSome
+private abbrev foldArrMeta := @arrFoldMeta
 
 @[noinline, nospecialize] private def withMVarCtxTerm {α : Type} (m : MVarId) (x : TermElabM α) :
     TermElabM α := m.withContext x
-
-@[noinline, nospecialize] private def withMVarCtxSym {α : Type} (m : MVarId) (x : Sym.SymM α) :
-    Sym.SymM α := m.withContext x
 
 @[noinline, nospecialize] private def withMVarCtxGrind {α : Type} (m : MVarId)
     (x : GrindTacticM α) : GrindTacticM α := m.withContext x
@@ -74,18 +69,6 @@ open LeanQbe.T
   forallBoundedTelescope ty (some 1) fun xs body => do
     if xs.size == 1 then return some (← inferType xs[0]!, ← whnf body)
     return none
-
-@[noinline] private def isAssignedMV (m : MVarId) : MetaM Bool := do
-  return ((← getMCtx).getExprAssignmentCore? m).isSome
-
-@[noinline] private def assignMV (m : MVarId) (e : Lean.Expr) : MetaM Unit :=
-  modify fun s => { s with mctx := Lean.assignExp s.mctx m e }
-
-@[noinline, nospecialize] private def withLDD {α : Type} (n : Name) (ty : Lean.Expr)
-    (k : Lean.Expr → MetaM α) : MetaM α := withLocalDeclD n ty k
-
-@[noinline, nospecialize] private def withLD {α : Type} (n : Name) (bi : BinderInfo)
-    (ty : Lean.Expr) (k : Lean.Expr → MetaM α) : MetaM α := withLocalDecl n bi ty k
 
 @[noinline, nospecialize] private def withLamBounded {α : Type} (e : Lean.Expr) (max : Nat)
     (k : Array Lean.Expr → Lean.Expr → MetaM α) : MetaM α :=
@@ -113,38 +96,6 @@ private def matchSingleAltMatcher? (env : Environment) (e : Lean.Expr) :
   Term.synthesizeSyntheticMVarsNoPostponing
   instExpr e
 
-private def arrFoldGo {α β : Type} (xs : Array α) (f : β → α → β) (i : Nat) (acc : β) : Nat → β
-  | 0 => acc
-  | r + 1 => if h : i < xs.size then arrFoldGo xs f (i + 1) (f acc xs[i]) r else acc
-
-@[noinline, nospecialize] private def arrFold {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → β) : β := arrFoldGo xs f 0 init xs.size
-
-private def arrFindGo {α β : Type} (xs : Array α) (f : α → Option β) (i : Nat) : Nat → Option β
-  | 0 => none
-  | r + 1 =>
-    if h : i < xs.size then
-      match f xs[i] with | some v => some v | none => arrFindGo xs f (i + 1) r
-    else none
-
-@[noinline, nospecialize] private def arrFind? {α β : Type} (xs : Array α)
-    (f : α → Option β) : Option β := arrFindGo xs f 0 xs.size
-
-@[noinline, nospecialize] private def arrAny {α : Type} (xs : Array α) (p : α → Bool) : Bool :=
-  (arrFind? xs fun x => if p x then some () else none).isSome
-
-@[noinline, nospecialize] private def arrMap {α β : Type} (xs : Array α) (f : α → β) : Array β :=
-  arrFold xs #[] fun acc x => acc.push (f x)
-
-private def foldArrMetaGo {α β : Type} (a : Array α) (f : β → α → MetaM β) (i : Nat) (acc : β) :
-    Nat → MetaM β
-  | 0 => pure acc
-  | k + 1 => do
-    if h : i < a.size then foldArrMetaGo a f (i + 1) (← f acc a[i]) k else pure acc
-
-@[noinline, nospecialize] private def foldArrMeta {α β : Type} (a : Array α) (init : β)
-    (f : β → α → MetaM β) : MetaM β := foldArrMetaGo a f 0 init a.size
-
 private def eachArrMeta {α : Type} (a : Array α) (f : α → MetaM Unit) : MetaM Unit :=
   foldArrMeta a () fun () x => f x
 
@@ -155,19 +106,8 @@ private def findIdxMetaGo (f : Nat → MetaM Bool) (i : Nat) : Nat → MetaM (Op
 @[noinline, nospecialize] private def findIdxMeta (n : Nat) (f : Nat → MetaM Bool) :
     MetaM (Option Nat) := findIdxMetaGo f 0 n
 
-private def foldLCtxNodePure {α : Type} (f : α → LocalDecl → α) :
-    Nat → PersistentArrayNode (Option LocalDecl) → α → α
-  | 0, _, acc => acc
-  | fuel + 1, .node cs, acc => arrFold cs acc fun a c => foldLCtxNodePure f fuel c a
-  | _, .leaf vs, acc =>
-    arrFold vs acc fun a opt =>
-      match opt with
-      | some d => if d.isImplementationDetail then a else f a d
-      | none => a
-
 @[noinline] private def localDeclsOf (lctx : LocalContext) : Array LocalDecl :=
-  let a1 := foldLCtxNodePure (fun acc d => acc.push d) 16 lctx.decls.root #[]
-  foldLCtxNodePure (fun acc d => acc.push d) 1 (.leaf lctx.decls.tail) a1
+  lctxDeclsOf lctx false
 
 private def filterUnused {α : Type} (xs : Array α) (used : Array Bool) : Array α :=
   let rec go (i : Nat) (acc : Array α) : Nat → Array α
@@ -821,7 +761,7 @@ private def fjumpCloseEq (curTy lhs rhs mArg basePf : Lean.Expr) (cur : MVarId)
     let gsEq ← Term.TermElabM.run' <| Tactic.run eqMv.mvarId! <|
       FC.Head.evalTacticStr
         "first | rfl | decide | (dsimp only; simp only [Prod.mk.injEq, and_true]; \
-         repeat' apply And.intro; all_goals ((try apply BitVec.eq_of_toNat_eq); \
+         (repeat' apply And.intro); all_goals ((try apply BitVec.eq_of_toNat_eq); \
          bv_omega)) | grind"
     if gsEq.isEmpty then eqClosed := true else sEq.restore
   catch _ => sEq.restore

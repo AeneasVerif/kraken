@@ -4,6 +4,7 @@ public import LeanQbe.T.Logic.FrameCalc.FastPropLemmas
 public meta import Lean.Elab.Tactic.Grind.Basic
 public meta import Lean.Meta.Tactic.Grind.Main
 public meta import LeanQbe.T.Logic.FrameCalc.FastPropBv
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` fast E-graph `Nat` and affine `BitVec` decision procedures
@@ -573,18 +574,8 @@ private def pickTighterUpper (cur? cand? : Option (Nat × Expr)) : Option (Nat �
   | some (h1, p1), some (h2, p2) => if h2 < h1 then some (h2, p2) else some (h1, p1)
 
 private abbrev OffsetMap := Array (Expr × Nat × Nat × Expr)
-
-@[noinline] private def containsExpr (xs : Array Expr) (k : Expr) : Bool :=
-  let rec go : Nat → Bool
-    | 0 => false
-    | i + 1 => xs[i]! == k || go i
-  go xs.size
-
-@[noinline] private def containsNat (xs : Array Nat) (k : Nat) : Bool :=
-  let rec go : Nat → Bool
-    | 0 => false
-    | i + 1 => xs[i]! == k || go i
-  go xs.size
+private abbrev containsExpr := @FC.MetaUtil.arrHas Expr _
+private abbrev containsNat := @FC.MetaUtil.arrHas Nat _
 
 @[noinline] private def OffsetMap.find? (m : OffsetMap) (k : Expr) :
     Option (Nat × Nat × Expr) :=

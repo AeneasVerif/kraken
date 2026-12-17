@@ -65,37 +65,18 @@ private structure SEnv where
   errRef : IO.Ref (Option Exception)
 
 private abbrev StepM := ReaderT SEnv BaseIO
+private abbrev VecM := FC.GCFast
 
-private structure GCEnv where
-  fRef   : IO.Ref FC.FrameState
-  gtCtx  : Lean.Elab.Tactic.Grind.Context
-  gtSt   : IO.Ref Lean.Elab.Tactic.Grind.State
-  tCtx   : Elab.Term.Context
-  tSt    : IO.Ref Elab.Term.State
-  mCtx   : Meta.Context
-  mSt    : IO.Ref Meta.State
-  cCtx   : Core.Context
-  cSt    : IO.Ref Core.State
-  errRef : IO.Ref (Option Exception)
+open FC (withGCEnv catchGC)
+open FC.MetaUtil (withMVarCtx withMVarCtxSym instExpr assignMVar isTracingCore addTraceCore
+  finishTraceMeta)
 
-private abbrev VecM := ReaderT GCEnv BaseIO
-
-open FC.MetaUtil (withMVarCtx instExpr assignMVar isTracingCore finishTraceMeta)
-
-@[noinline, nospecialize] private def withMVarCtxSym {α : Type} (m : MVarId) (k : Sym.SymM α) :
-    Sym.SymM α := m.withContext k
+private abbrev catchCtxMetaV := @FC.catchCtxMetaGC
 
 @[noinline] private def withSEnv {α : Type} (k : StepM α) : GrindTacticM α :=
   fun gtCtx gtSt tCtx tSt mCtx mSt cCtx cSt => do
     let errRef ← IO.mkRef (none : Option Exception)
     let res ← k { gtCtx, gtSt, tCtx, tSt, mCtx, mSt, cCtx, cSt, errRef }
-    if let some ex ← errRef.get then throw ex
-    return res
-
-@[noinline] private def withGCEnv {α : Type} (k : VecM α) : FC.GrindContextM α :=
-  fun fRef gtCtx gtSt tCtx tSt mCtx mSt cCtx cSt => do
-    let errRef ← IO.mkRef (none : Option Exception)
-    let res ← k { fRef, gtCtx, gtSt, tCtx, tSt, mCtx, mSt, cCtx, cSt, errRef }
     if let some ex ← errRef.get then throw ex
     return res
 
@@ -116,21 +97,6 @@ open FC.MetaUtil (withMVarCtx instExpr assignMVar isTracingCore finishTraceMeta)
 @[noinline, nospecialize] private def catchGrindS {α : Type} (d : α) (k : Meta.Grind.GrindM α) :
     StepM α := catchGT d (Elab.Tactic.Grind.liftGrindM k)
 
-@[noinline, nospecialize] private def catchGC {α : Type} (d : α) (k : FC.GrindContextM α) :
-    VecM α := fun e => do
-  if (← e.errRef.get).isSome then return d
-  match ← (k e.fRef e.gtCtx e.gtSt e.tCtx e.tSt e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
-  | Except.ok v => return v
-  | Except.error ex => e.errRef.set (some ex); return d
-
-@[noinline, nospecialize] private def catchCtxMetaV {α : Type} (d : α) (k : MetaM α) :
-    VecM α := fun e => do
-  if (← e.errRef.get).isSome then return d
-  let s ← e.fRef.get
-  match ← (withLCtx s.lctx s.insts k e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
-  | Except.ok v => return v
-  | Except.error ex => e.errRef.set (some ex); return d
-
 @[noinline] private def isAssignedS (g : MVarId) : StepM Bool := fun e =>
   return ((← e.mSt.get).mctx.getExprAssignmentCore? g).isSome
 
@@ -144,9 +110,6 @@ open FC.MetaUtil (withMVarCtx instExpr assignMVar isTracingCore finishTraceMeta)
 
 @[noinline] private def failGT {α : Type} (md : MessageData) : GrindTacticM α := do
   throw (.error (← getRef) md)
-
-@[noinline] private def addTraceCore (cls : Name) (md : MessageData) : CoreM Unit :=
-  addTrace cls md
 
 @[noinline, nospecialize] private def traceNodeS {α : Type} (cls : Name)
     (header : Except Exception α → MessageData) (k : StepM α) : StepM α := fun ev => do

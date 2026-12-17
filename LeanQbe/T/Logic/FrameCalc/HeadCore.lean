@@ -28,7 +28,7 @@ set_option genCtorIdx false
 namespace FC.HeadCore
 
 open Lean Meta Elab Tactic
-open FC.MetaUtil (withMVarCtx instExpr assignMVar isTracingCore)
+open FC.MetaUtil (withMVarCtx instExpr assignMVar isTracingCore addTraceCore)
 
 public meta section
 
@@ -146,16 +146,13 @@ private structure HCSaved where
   e.tSt.set s.termS
   e.tacSt.set s.tacS
 
-@[noinline] private def addTraceCore (cls : Name) (msg : String) : CoreM Unit :=
-  addTrace cls (MessageData.ofFormat msg)
-
 @[noinline] private def traceH (msg : String) : HeadM Unit := fun e => do
   if (← e.errRef.get).isSome then return ()
   let enabled ← match ← (isTracingCore `c0_hstep e.cCtx e.cSt).toBaseIO with
     | Except.ok b => pure b
     | Except.error _ => pure false
   if enabled then
-    let _ ← (addTraceCore `c0_hstep msg e.cCtx e.cSt).toBaseIO
+    let _ ← (addTraceCore `c0_hstep (MessageData.ofFormat msg) e.cCtx e.cSt).toBaseIO
 
 private def jnzSimpConsts : List Name := [
   ``decide_eq_true_eq, ``decide_eq_false_iff_not, ``Bool.not_eq_true, ``Bool.not_eq_false,

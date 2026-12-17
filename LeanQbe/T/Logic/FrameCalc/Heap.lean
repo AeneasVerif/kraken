@@ -43,56 +43,11 @@ end
 
 meta section
 
-private structure HEnv where
-  fRef   : IO.Ref FrameState
-  gtCtx  : Lean.Elab.Tactic.Grind.Context
-  gtSt   : IO.Ref Lean.Elab.Tactic.Grind.State
-  tCtx   : Elab.Term.Context
-  tSt    : IO.Ref Elab.Term.State
-  mCtx   : Meta.Context
-  mSt    : IO.Ref Meta.State
-  cCtx   : Core.Context
-  cSt    : IO.Ref Core.State
-  errRef : IO.Ref (Option Exception)
-
-private abbrev HeapM := ReaderT HEnv BaseIO
-
-@[noinline] private def withHEnv {α : Type} (k : HeapM α) : GrindContextM α :=
-  fun fRef gtCtx gtSt tCtx tSt mCtx mSt cCtx cSt => do
-    let errRef ← IO.mkRef (none : Option Exception)
-    let res ← k { fRef, gtCtx, gtSt, tCtx, tSt, mCtx, mSt, cCtx, cSt, errRef }
-    if let some ex ← errRef.get then throw ex
-    return res
-
-@[noinline] private def catchGC {α : Type} (d : α) (k : GrindContextM α) : HeapM α :=
-  fun e => do
-    if (← e.errRef.get).isSome then return d
-    match ← (k e.fRef e.gtCtx e.gtSt e.tCtx e.tSt e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
-    | .ok v => return v
-    | .error ex => e.errRef.set (some ex); return d
-
-@[noinline] private def catchCtxMeta {α : Type} (d : α) (k : MetaM α) : HeapM α :=
-  fun e => do
-    if (← e.errRef.get).isSome then return d
-    let s ← e.fRef.get
-    match ← (withLCtx s.lctx s.insts k e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
-    | .ok v => return v
-    | .error ex => e.errRef.set (some ex); return d
-
-@[noinline] private def checkSysH : HeapM Unit :=
-  fun e => do
-    if (← e.errRef.get).isSome then return ()
-    match ← (Core.checkSystem "framecalc.heap" e.cCtx e.cSt).toBaseIO with
-    | .ok () => pure ()
-    | .error ex => e.errRef.set (some ex)
-
-@[noinline] private def instH (e : Expr) : HeapM Expr :=
-  fun ev => do
-    if (← ev.errRef.get).isSome || !e.hasMVar then return e
-    let s ← ev.mSt.get
-    let (e', mctx') := Lean.instantiateMVarsCore s.mctx e
-    ev.mSt.set { s with mctx := mctx' }
-    return e'
+private abbrev HeapM := GCFast
+private abbrev withHEnv := @withGCEnv
+private abbrev catchCtxMeta := @catchCtxMetaGC
+private abbrev instH := @instGCFast
+@[noinline] private def checkSysH : HeapM Unit := checkSysGC "framecalc.heap"
 
 @[noinline] private def spatialViewGo (ty : Expr) : MetaM (Option (Expr × Expr)) := do
   unless ty.isApp do return none
