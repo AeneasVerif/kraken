@@ -67,21 +67,73 @@ private theorem va_mem_s3s11 {r : Reg}
     (h : r ∈ [Reg.s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10, .s11]) : r ∈ rvCalleeSaved :=
   va_mem_s2s11 (List.mem_cons_of_mem _ h)
 
+private theorem oa_out_sub {a lo hi lo' hi' : Nat} (h : a < lo ∨ hi ≤ a)
+    (h1 : lo ≤ lo') (h2 : hi' ≤ hi) : a < lo' ∨ hi' ≤ a :=
+  h.imp (fun hlt => Nat.lt_of_lt_of_le hlt h1) (Nat.le_trans h2)
+
+private theorem oa_out_not_in {a lo hi : Nat} (h : ¬(lo ≤ a ∧ a ≤ hi)) : a < lo ∨ hi < a :=
+  match Nat.lt_or_ge a lo with
+  | Or.inl hlt => Or.inl hlt
+  | Or.inr hge => Or.inr (Nat.lt_of_not_ge fun hle => h ⟨hge, hle⟩)
+
+private theorem oa_ne_of_out {a b lo hi : Nat} (hOut : a < lo ∨ hi < a)
+    (h1 : lo ≤ b) (h2 : b ≤ hi) : b ≠ a := fun hEq => by
+  subst hEq
+  rcases hOut with h | h
+  · exact Nat.not_lt.mpr h1 h
+  · exact Nat.not_lt.mpr h2 h
+
+private theorem oa_enum3 {lo x : Nat} (h1 : lo ≤ x) (h2 : x ≤ lo + 2) :
+    x = lo + 2 ∨ x = lo + 1 ∨ x = lo := by
+  have hk : x - lo ≤ 2 := Nat.sub_le_of_le_add (Nat.add_comm _ _ ▸ h2)
+  have hx : x = lo + (x - lo) := (Nat.add_sub_of_le h1).symm
+  match h : x - lo, hk with
+  | 2, _ => exact Or.inl (hx.trans (congrArg (lo + ·) h))
+  | 1, _ => exact Or.inr (Or.inl (hx.trans (congrArg (lo + ·) h)))
+  | 0, _ => exact Or.inr (Or.inr (hx.trans (congrArg (lo + ·) h)))
+  | n + 3, hLe =>
+    exact absurd hLe (Nat.not_le.mpr
+      (Nat.lt_of_lt_of_le (by decide : 2 < 3) (Nat.le_add_left 3 n)))
+
+private theorem oa_enum4 {lo x : Nat} (h1 : lo ≤ x) (h2 : x ≤ lo + 3) :
+    x = lo + 3 ∨ x = lo + 2 ∨ x = lo + 1 ∨ x = lo := by
+  have hk : x - lo ≤ 3 := Nat.sub_le_of_le_add (Nat.add_comm _ _ ▸ h2)
+  have hx : x = lo + (x - lo) := (Nat.add_sub_of_le h1).symm
+  match h : x - lo, hk with
+  | 3, _ => exact Or.inl (hx.trans (congrArg (lo + ·) h))
+  | 2, _ => exact Or.inr (Or.inl (hx.trans (congrArg (lo + ·) h)))
+  | 1, _ => exact Or.inr (Or.inr (Or.inl (hx.trans (congrArg (lo + ·) h))))
+  | 0, _ => exact Or.inr (Or.inr (Or.inr (hx.trans (congrArg (lo + ·) h))))
+  | n + 4, hLe =>
+    exact absurd hLe (Nat.not_le.mpr
+      (Nat.lt_of_lt_of_le (by decide : 3 < 4) (Nat.le_add_left 4 n)))
+
+private theorem oa_idx_lt_4096 {idx n : Nat} (hIdx : 4 * idx + 4 ≤ n) (hn : n ≤ 4096) :
+    idx < 4096 :=
+  Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_left idx (by decide : 0 < 4))
+    (Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (by decide : 0 < 4)) (Nat.le_trans hIdx hn))
+
+private theorem oa_bv32_add2 {base : BitVec 32} {bVal o1 o2 : Nat}
+    (hB : base.toNat = bVal) (hNw : bVal + o1 + o2 < 2 ^ 32) :
+    (base + BitVec.ofNat 32 o1 + BitVec.ofNat 32 o2).toNat = bVal + o1 + o2 := by
+  have h1 : (base + BitVec.ofNat 32 o1).toNat = bVal + o1 := by
+    rw [vc_bv32_add_ofNat (hB ▸ Nat.lt_of_le_of_lt (Nat.le_add_right _ o2) hNw), hB]
+  rw [vc_bv32_add_ofNat (h1 ▸ hNw), h1]
+
 private theorem va_epiStk_out (isPh : Bool) {idx : Nat} (hLt : idx < 4096)
     (hOut : if isPh then idx < 77 ∨ 79 < idx else idx < 100 ∨ 103 < idx) :
     (vaEpiStk isPh).get 6 idx = .unk := by
   cases isPh <;> simp only [vaEpiStk, Bool.false_eq_true, ↓reduceIte] at hOut ⊢
-  · rw [Tree4.get_set_ne 6 _ 100 idx _ (by decide) hLt (by omega),
-        Tree4.get_set_ne 6 _ 101 idx _ (by decide) hLt (by omega),
-        Tree4.get_set_ne 6 _ 102 idx _ (by decide) hLt (by omega),
-        Tree4.get_set_ne 6 _ 103 idx _ (by decide) hLt (by omega)]
+  · rw [Tree4.get_set_ne 6 _ 100 idx _ (by decide) hLt (oa_ne_of_out hOut (by decide) (by decide)),
+        Tree4.get_set_ne 6 _ 101 idx _ (by decide) hLt (oa_ne_of_out hOut (by decide) (by decide)),
+        Tree4.get_set_ne 6 _ 102 idx _ (by decide) hLt (oa_ne_of_out hOut (by decide) (by decide)),
+        Tree4.get_set_ne 6 _ 103 idx _ (by decide) hLt (oa_ne_of_out hOut (by decide) (by decide))]
     exact vc_tree4_get_leaf AvVal.unk 6 idx
-  · rw [Tree4.get_set_ne 6 _ 77 idx _ (by decide) hLt (by omega),
-        Tree4.get_set_ne 6 _ 78 idx _ (by decide) hLt (by omega),
-        Tree4.get_set_ne 6 _ 79 idx _ (by decide) hLt (by omega)]
+  · rw [Tree4.get_set_ne 6 _ 77 idx _ (by decide) hLt (oa_ne_of_out hOut (by decide) (by decide)),
+        Tree4.get_set_ne 6 _ 78 idx _ (by decide) hLt (oa_ne_of_out hOut (by decide) (by decide)),
+        Tree4.get_set_ne 6 _ 79 idx _ (by decide) hLt (oa_ne_of_out hOut (by decide) (by decide))]
     exact vc_tree4_get_leaf AvVal.unk 6 idx
 
-set_option maxRecDepth 2048 in
 private theorem va_post_vr_memcmp_ret (env : MmioEnv 32) {x : BitVec 32} (isPh : Bool)
     (st : MmioState 32) (rfOuter : RegFile 32) (hInv : FiveCoreRealMemInv x st.mach.data.dmem)
     (hPc : st.mach.pc = pc64 (vaVrRa isPh))
@@ -126,7 +178,7 @@ private theorem va_post_vr_memcmp_ret (env : MmioEnv 32) {x : BitVec 32} (isPh :
     (s.regs.get .ra == .lit mcRet) && (s.regs.get .a0 == .lit (vaVrOut isPh)) &&
     (s.regs.get .a1 == .lit (vaVrSig isPh)) && (s.regs.get .a2 == .lit 32#32) &&
     (rvCalleeSaved.all fun r => s.regs.get r == .symCal r)) = some true := by
-    cases isPh <;> decide
+    cases isPh <;> decide +kernel
   cases h3 : avRun vaVrRoCfg [] isCryptoPcB 5 s3Init with
   | none => rw [h3] at h3Dec; cases h3Dec
   | some s3 =>
@@ -198,7 +250,7 @@ private theorem va_post_vr_memcmp_ret (env : MmioEnv 32) {x : BitVec 32} (isPh :
         | true =>
           simp only [↓reduceIte] at hIdx
           by_cases hIn : 77 ≤ idx ∧ idx ≤ 79
-          · have hDec : idx = 79 ∨ idx = 78 ∨ idx = 77 := by omega
+          · have hDec : idx = 79 ∨ idx = 78 ∨ idx = 77 := oa_enum3 hIn.1 hIn.2
             rcases hDec with rfl | rfl | rfl
             · have hG : (vaEpiInit true).stk.get 6 79 = .symRa := by decide
               rw [hG]; exact ⟨0x6000_b66a#32, (hLoadMc _).trans hOuterRa, rfl⟩
@@ -206,11 +258,12 @@ private theorem va_post_vr_memcmp_ret (env : MmioEnv 32) {x : BitVec 32} (isPh :
               rw [hG]; exact ⟨rfOuter.get .s0, (hLoadMc _).trans hOuterS0, rfl⟩
             · have hG : (vaEpiInit true).stk.get 6 77 = .symCal .s1 := by decide
               rw [hG]; exact ⟨rfOuter.get .s1, (hLoadMc _).trans hOuterS1, rfl⟩
-          · exact absurd (va_epiStk_out true (by omega) (by change idx < 77 ∨ 79 < idx; omega)) hNe
+          · exact absurd (va_epiStk_out true (oa_idx_lt_4096 hIdx (by decide))
+              (oa_out_not_in hIn)) hNe
         | false =>
           simp only [Bool.false_eq_true, ↓reduceIte] at hIdx
           by_cases hIn : 100 ≤ idx ∧ idx ≤ 103
-          · have hDec : idx = 103 ∨ idx = 102 ∨ idx = 101 ∨ idx = 100 := by omega
+          · have hDec : idx = 103 ∨ idx = 102 ∨ idx = 101 ∨ idx = 100 := oa_enum4 hIn.1 hIn.2
             rcases hDec with rfl | rfl | rfl | rfl
             · have hG : (vaEpiInit false).stk.get 6 103 = .symRa := by decide
               rw [hG]; exact ⟨0x6000_b5c4#32, (hLoadMc _).trans hOuterRa, rfl⟩
@@ -220,13 +273,12 @@ private theorem va_post_vr_memcmp_ret (env : MmioEnv 32) {x : BitVec 32} (isPh :
               rw [hG]; exact ⟨rfOuter.get .s1, (hLoadMc _).trans hOuterS1, rfl⟩
             · have hG : (vaEpiInit false).stk.get 6 100 = .symCal .s2 := by decide
               rw [hG]; exact ⟨rfOuter.get .s2, (hLoadMc _).trans (hOuterS2 rfl), rfl⟩
-          · exact absurd (va_epiStk_out false (by omega) (by
-              change idx < 100 ∨
-              103 < idx; omega)) hNe
+          · exact absurd (va_epiStk_out false (oa_idx_lt_4096 hIdx (by decide))
+              (oa_out_not_in hIn)) hNe
     have h4Dec : (avRun (vaEpiCfg isPh) [] isCryptoPcB (if isPh then 6 else 8) (vaEpiInit isPh)).map
         (fun s => s.done && (s.regs.get .sp == .spOff (if isPh then 320 else 416)) &&
           (rvCalleeSaved.all fun r => s.regs.get r == .symCal r)) = some true := by
-      cases isPh <;> decide
+      cases isPh <;> decide +kernel
     cases h4 : avRun (vaEpiCfg isPh) [] isCryptoPcB (if isPh then 6 else 8) (vaEpiInit isPh) with
     | none => rw [h4] at h4Dec; cases h4Dec
     | some s4 =>
@@ -245,9 +297,7 @@ private theorem va_post_vr_memcmp_ret (env : MmioEnv 32) {x : BitVec 32} (isPh :
       have hB1 : 0x611f_c000 ≤ spV.toNat := by cases isPh <;> decide
       have hB2 : spV.toNat + (if isPh then 320 else 416) = 0x611f_f42c := by cases isPh <;> decide
       have hP4 :=
-        hPres4 a (by
-        change a.toNat < spV.toNat ∨
-        spV.toNat + (if isPh then 320 else 416) ≤ a.toNat; omega)
+        hPres4 a (oa_out_sub hOut hB1 (hB2 ▸ Nat.le_refl _))
         (fun _ _ hw => by simp [e4] at hw)
       rw [hP4, hDMc, hD3]
 
@@ -262,12 +312,11 @@ private def vaPhC9aInit : AvState :=
 private theorem va_phC9aStk_out {idx : Nat} (hLt : idx < 4096) (hOut : idx < 245 ∨ 247 < idx) :
     vaPhC9aStk.get 6 idx = .unk := by
   unfold vaPhC9aStk
-  rw [Tree4.get_set_ne 6 _ 245 idx _ (by decide) hLt (by omega),
-      Tree4.get_set_ne 6 _ 246 idx _ (by decide) hLt (by omega),
-      Tree4.get_set_ne 6 _ 247 idx _ (by decide) hLt (by omega)]
+  rw [Tree4.get_set_ne 6 _ 245 idx _ (by decide) hLt (oa_ne_of_out hOut (by decide) (by decide)),
+      Tree4.get_set_ne 6 _ 246 idx _ (by decide) hLt (oa_ne_of_out hOut (by decide) (by decide)),
+      Tree4.get_set_ne 6 _ 247 idx _ (by decide) hLt (oa_ne_of_out hOut (by decide) (by decide))]
   exact vc_tree4_get_leaf AvVal.unk 6 idx
 
-set_option maxRecDepth 4096 in
 /-- Unconditional `VERIFY_PH` post-`try_from` avoidance (`0x6000_6c9a → 0x6000_b66a`): runs
 `memcpy_unaligned`, `memcpy_aligned(168)`, `sha512_finalize`, `verify_raw`, `memcmp`, and the
 epilogue, causally patching `env0` for `payload` and `hMsg` and proving unconditional
@@ -348,7 +397,7 @@ public theorem fiveCore_verify_ph_from_c9a_avoid (env0 : MmioEnv 32) {x : BitVec
       | _ => trivial
     · dsimp only [e] at hIdx
       by_cases hIn : 245 ≤ idx ∧ idx ≤ 247
-      · have hDec : idx = 247 ∨ idx = 246 ∨ idx = 245 := by omega
+      · have hDec : idx = 247 ∨ idx = 246 ∨ idx = 245 := oa_enum3 hIn.1 hIn.2
         rcases hDec with rfl | rfl | rfl
         · have hS : vaPhC9aInit.stk.get 6 247 = .symRa := by decide
           rw [hS]; exact ⟨0x6000_b66a#32, hOuterRa, rfl⟩
@@ -356,7 +405,7 @@ public theorem fiveCore_verify_ph_from_c9a_avoid (env0 : MmioEnv 32) {x : BitVec
           rw [hS]; exact ⟨rfOuter.get .s0, hOuterS0, rfl⟩
         · have hS : vaPhC9aInit.stk.get 6 245 = .symCal .s1 := by decide
           rw [hS]; exact ⟨rfOuter.get .s1, hOuterS1, rfl⟩
-      · exact absurd (va_phC9aStk_out (by omega) (by omega)) hNe
+      · exact absurd (va_phC9aStk_out (oa_idx_lt_4096 hIdx (by decide)) (oa_out_not_in hIn)) hNe
   have hAccDec : ((avRunUntil vaPhCfg [] isCryptoPcB 0x6000_6cb8#32 300 vaPhC9aInit).bind
       (avStep vaPhCfg [] isCryptoPcB)).map (fun sa =>
         !sa.done && (sa.pc == 0x6001_3df4#32) && (sa.regs.get .sp == .spOff 672) &&
@@ -365,7 +414,7 @@ public theorem fiveCore_verify_ph_from_c9a_avoid (env0 : MmioEnv 32) {x : BitVec
         (sa.regs.get .s0 == .argPtr 0 0) && (sa.stk.get 6 247 == .symRa) &&
         (sa.stk.get 6 246 == .symCal .s0) && (sa.stk.get 6 245 == .symCal .s1) &&
         ([Reg.s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10, .s11].all
-          fun r => sa.regs.get r == .symCal r)) = some true := by decide
+          fun r => sa.regs.get r == .symCal r)) = some true := by decide +kernel
   cases hAcc : avRunUntil vaPhCfg [] isCryptoPcB 0x6000_6cb8#32 300 vaPhC9aInit with
   | none => rw [hAcc] at hAccDec; cases hAccDec
   | some sa0 =>
@@ -384,8 +433,8 @@ public theorem fiveCore_verify_ph_from_c9a_avoid (env0 : MmioEnv 32) {x : BitVec
           (by change avRun vaPhCfg [] isCryptoPcB 1 sa0 = some sa; unfold avRun; rw [hStep]; rfl)
       have hMemA : ∀ a : BitVec 32, (a.toNat < 0x611f_c000 ∨ 0x611f_f42c ≤ a.toNat) →
           stA.mach.data.dmem.get? a = st.mach.data.dmem.get? a := fun a hOut => by
-        have hS : spBase.toNat = 0x611f_f04c := by decide
-        have hOut' : a.toNat < spBase.toNat ∨ spBase.toNat + 992 ≤ a.toNat := by omega
+        have hOut' : a.toNat < spBase.toNat ∨ spBase.toNat + 992 ≤ a.toNat :=
+          oa_out_sub hOut (by decide) (by decide)
         exact (hPresA a hOut' (fun _ _ hw => by cases hw)).trans
           (hPresA0 a hOut' (fun _ _ hw => by cases hw))
       have hOuterRaA : Mem.loadInt stA.mach.data.dmem 0x611f_f428#32 4 =
@@ -408,11 +457,16 @@ public theorem fiveCore_verify_ph_from_c9a_avoid (env0 : MmioEnv 32) {x : BitVec
           simp only [vaSha512Hdr924, List.mem_cons, List.not_mem_nil, or_false] at hp
           rcases hp with rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> decide
         have hB0 : (0x611f_f754#32 : BitVec 32).toNat = 0x611f_f754 := by decide
+        have hP4 : 4 * p.1 + j < 28 :=
+          Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _)
+            (Nat.add_le_add_right (Nat.mul_le_mul_left 4 (Nat.le_sub_one_of_lt hP)) 4)
         have hTo : (0x611f_f754#32 + BitVec.ofNat 32 (4 * p.1) + BitVec.ofNat 32 j).toNat =
-            0x611f_f754 + 4 * p.1 + j := by
-          rw [vc_bv32_add_ofNat (by rw [vc_bv32_add_ofNat (by omega), hB0]; omega),
-              vc_bv32_add_ofNat (by omega), hB0]
-        exact hMemA _ (Or.inr (by omega))
+            0x611f_f754 + 4 * p.1 + j :=
+          oa_bv32_add2 hB0 (by
+            rw [Nat.add_assoc]
+            exact Nat.lt_trans (Nat.add_lt_add_left hP4 _) (by decide))
+        exact hMemA _ (Or.inr (hTo ▸ Nat.le_trans (by decide)
+          (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))))
       have hPosA : stA.mach.data.dmem.get? (0x611f_f754#32 + 160#32) = some 28 := by
         rw [hMemA _ (Or.inr (by decide)), hPos]
       obtain ⟨nMc, stMc, hBMc, hLMc, hInvMc, hNsMc, hPcMc, hSpMc, hCalMc, hCpMc, hOutMc⟩ :=
@@ -429,10 +483,9 @@ public theorem fiveCore_verify_ph_from_c9a_avoid (env0 : MmioEnv 32) {x : BitVec
           (Or.inl (by decide)) (Or.inr (by decide))
           (by decide) (Or.inl ⟨by decide, by decide⟩)
       have hMemMc : ∀ a : BitVec 32, (a.toNat < 0x611f_c000 ∨ 0x611f_f41c ≤ a.toNat) →
-          stMc.mach.data.dmem.get? a = stA.mach.data.dmem.get? a := fun a hOut => by
-        have h1 : (0x611f_f2dc#32 : BitVec 32).toNat = 0x611f_f2dc := by decide
-        have h2 : (0x611f_f374#32 : BitVec 32).toNat = 0x611f_f374 := by decide
-        exact hOutMc a (by omega) (by omega)
+          stMc.mach.data.dmem.get? a = stA.mach.data.dmem.get? a := fun a hOut =>
+        hOutMc a (oa_out_sub hOut (by decide) (by decide))
+          (oa_out_sub hOut (by decide) (by decide))
       have hS0Mc : stMc.mach.data.regs.get .s0 = 0x611f_f5c4#32 := by
         rw [hCalMc .s0 (by simp [rvCalleeSaved])]
         have h := hMA.2.1 .s0; rw [hAS0] at h; simpa [e] using h.2.2
@@ -449,7 +502,9 @@ public theorem fiveCore_verify_ph_from_c9a_avoid (env0 : MmioEnv 32) {x : BitVec
         have h2 : 0x611f_f754#32 + BitVec.ofNat 32 (4 * p.1) + BitVec.ofNat 32 j =
             0x611f_f754#32 + BitVec.ofNat 32 (4 * p.1 + j) := by
               rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-        rw [h1, h2]; exact hCpMc (4 * p.1 + j) (by omega)
+        rw [h1, h2]
+        exact hCpMc (4 * p.1 + j) (Nat.lt_trans (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _)
+          (Nat.add_le_add_right (Nat.mul_le_mul_left 4 (Nat.le_sub_one_of_lt hP)) 4)) (by decide))
       have hPosMc : stMc.mach.data.dmem.get? (0x611f_f374#32 + 160#32) = some 28 := by
         rw [show (160#32 : BitVec 32) = BitVec.ofNat 32 160 from rfl, hCpMc 160 (by decide), hPosA]
       let mkPhRo (pc : BitVec 32) : AvState :=
@@ -476,7 +531,7 @@ public theorem fiveCore_verify_ph_from_c9a_avoid (env0 : MmioEnv 32) {x : BitVec
         (s.regs.get .ra == .lit 0x6000_6cc8#32) && (s.regs.get .a0 == .lit 0x611f_f334#32) &&
         (s.regs.get .a1 == .lit 0x611f_f374#32) && (s.regs.get .s0 == .lit 0x611f_f5c4#32) &&
         ([Reg.s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10, .s11].all
-          fun r => s.regs.get r == .symCal r)) = some true := by decide
+          fun r => s.regs.get r == .symCal r)) = some true := by decide +kernel
       cases hF1 : avRun vaVrRoCfg [] isCryptoPcB 4 (mkPhRo 0x6000_6cbc#32) with
       | none => rw [hF1] at hF1Dec; cases hF1Dec
       | some sF1 =>
@@ -489,7 +544,7 @@ public theorem fiveCore_verify_ph_from_c9a_avoid (env0 : MmioEnv 32) {x : BitVec
         have hBPre := vc_b_tr (vc_b_tr (vc_b_tr hBA0 hBA1) hBMc) hBF1
         have hTickF1 : stF1.tick = st.tick + _ := boot0Steps_tick_eq hBPre.1
         have hDigF1 : EnvDigestFrom stF1.tick env1 payload :=
-          fun t ht j hj => hDig1 t (by omega) j hj
+          fun t ht j hj => hDig1 t (Nat.le_trans (Nat.le_add_right _ _) (hTickF1 ▸ ht)) j hj
         obtain ⟨nFin, stFin, pfxPre, hBFin, hNbFin, hInvFin, hNsFin, hPcFin, hSpFin, hCalFin,
             hMemFin, hLogFin, hOptPre, hDigPre, hMatchPre, hSaw56Pre⟩ :=
           sha512_finalize_avoid env1 payload stF1 hCh1 hDigF1 hInvF1 (hF1Pc ▸ hPcF1)
@@ -508,7 +563,7 @@ public theorem fiveCore_verify_ph_from_c9a_avoid (env0 : MmioEnv 32) {x : BitVec
           (s.regs.get .a3 == .lit 1#32) && (s.regs.get .a4 == .lit 0x611f_f334#32) &&
           (s.regs.get .a5 == .lit 64#32) &&
           ([Reg.s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10, .s11].all
-            fun r => s.regs.get r == .symCal r)) = some true := by decide
+            fun r => s.regs.get r == .symCal r)) = some true := by decide +kernel
         cases hF2 : avRun vaVrRoCfg [] isCryptoPcB 8 (mkPhRo 0x6000_6cc8#32) with
         | none => rw [hF2] at hF2Dec; cases hF2Dec
         | some sF2 =>
@@ -549,8 +604,8 @@ public theorem fiveCore_verify_ph_from_c9a_avoid (env0 : MmioEnv 32) {x : BitVec
               Mem.loadInt stVr.mach.data.dmem addr 4 = Mem.loadInt stA.mach.data.dmem addr 4 := by
             intro addr hLo hNw; apply va_loadWord_of_bytes; intro j hj
             have hTo : (addr + BitVec.ofNat 32 j).toNat = addr.toNat + j :=
-              vc_bv32_add_ofNat (by omega)
-            exact hMemToVr _ (Or.inr (by omega))
+              vc_bv32_add_ofNat (Nat.lt_trans (Nat.add_lt_add_left hj _) hNw)
+            exact hMemToVr _ (Or.inr (hTo ▸ Nat.le_trans hLo (Nat.le_add_right _ _)))
           obtain ⟨nE, stE, hBE, hLE, hInvE, hNsE, hPcE, hSpE, hCalE, hMemE⟩ :=
             va_post_vr_memcmp_ret env2 true stVr rfOuter hInvVr hPcVr hSpVr
               ((hLoadToVr _ (by decide) (by decide)).trans hOuterRaA)
@@ -580,16 +635,17 @@ public theorem fiveCore_verify_ph_from_c9a_avoid (env0 : MmioEnv 32) {x : BitVec
             rw [hLE, hLogVr, hLF2, hLogFin, hLF1, hLMc, hLA1, hLA0, List.append_assoc]
           exact ⟨env2, _, stE,
             fun t ht addr w =>
-              (withDigestFrom_agrees_lt stF2.tick env1 hMsg t (by omega) addr w).trans
+              (withDigestFrom_agrees_lt stF2.tick env1 hMsg t
+                (hTickF2 ▸ Nat.lt_of_lt_of_le ht (Nat.le_add_right _ _)) addr w).trans
               (withDigestFrom_agrees_lt st.tick env0 payload t ht addr w),
             hNd20, vc_b_tr (vc_b_tr hBPreF2_2 hBVr) hBE, hNbAll, hInvE, hNsAll, hPcE, hSpE, hCalE,
-            fun a hOut => (hMemE a hOut).trans ((hMemToVr a (by omega)).trans (hMemA a hOut)),
+            fun a hOut => (hMemE a hOut).trans
+              ((hMemToVr a (oa_out_sub hOut (Nat.le_refl _) (by decide))).trans (hMemA a hOut)),
             ⟨pfxPre, pfxChal, hLogAll, hSaw56Pre, hMatchPre, hSaw0Chal, hSaw56Chal, hMatchChal⟩,
             pfxChal ++ pfxPre, by rw [hLogAll, List.append_assoc],
             by rw [countOpt2Ifstart_append, hOptChal, hOptPre],
             by rw [countDigestReads_append, hDigChal, hDigPre]⟩
 
-set_option maxRecDepth 4096 in
 public theorem fiveCore_verify_ph_avoid (env0 : MmioEnv 32) {x : BitVec 32}
     (payload hMsg : List UInt8) (st : MmioState 32)
     (hCh : VaChReady env0) (hInv : FiveCoreRealMemInv x st.mach.data.dmem)
@@ -666,7 +722,7 @@ public theorem fiveCore_verify_ph_avoid (env0 : MmioEnv 32) {x : BitVec 32}
         ((avRun vaPhCfg [] isCryptoPcB 7 ⟨0x6000_6c96#32, false, s.regs, s.stk⟩).map
           (fun sr => sr.done && (sr.regs.get .sp == .spOff 992) &&
             (rvCalleeSaved.all fun r => sr.regs.get r == .symCal r)) == some true)) =
-      some true := by decide
+      some true := by decide +kernel
   cases hP1 : avRunUntil vaPhCfg vaPhSumms isCryptoPcB 0x6000_6c94#32 20 vaPhInit with
   | none => rw [hP1] at hP1Dec; cases hP1Dec
   | some s1 =>
@@ -686,9 +742,9 @@ public theorem fiveCore_verify_ph_avoid (env0 : MmioEnv 32) {x : BitVec 32}
       hdBr (cond := c) (by cases c <;> decide) (Or.inl ⟨.a0, .x0, rfl, rfl⟩)
     have hMemBr : ∀ a : BitVec 32, (a.toNat < 0x611f_c000 ∨ 0x611f_f42c ≤ a.toNat) →
         stBr.mach.data.dmem.get? a = st.mach.data.dmem.get? a := fun a hOut => by
-      have hS : spBase.toNat = 0x611f_f04c := by decide
       rw [hDBr]
-      exact hPres1 a (by change a.toNat < spBase.toNat ∨ spBase.toNat + 992 ≤ a.toNat; omega)
+      exact hPres1 a (oa_out_sub hOut
+        (by dsimp only [e, spBase]; decide) (by dsimp only [e, spBase]; decide))
         (fun _ _ hw => by cases hw)
     cases hc : c with
     | false =>
@@ -714,8 +770,8 @@ public theorem fiveCore_verify_ph_avoid (env0 : MmioEnv 32) {x : BitVec 32}
           fun r hr => by have h := hMR.2.1 r; rw [hRejDec.2 r hr] at h; exact h,
           fun a hOut => ?_,
           Or.inl ⟨hLR.trans (hLBr.trans hL1), n1, st1, hB1.1, hPc1, hA0Ne⟩⟩
-        have hS : spBase.toNat = 0x611f_f04c := by decide
-        exact (hPresR a (by change a.toNat < spBase.toNat ∨ spBase.toNat + 992 ≤ a.toNat; omega)
+        exact (hPresR a (oa_out_sub hOut
+          (by dsimp only [e, spBase]; decide) (by dsimp only [e, spBase]; decide))
           (fun _ _ hw => by cases hw)).trans (hMemBr a hOut)
     | true =>
       have hBPre0 := vc_b_tr hB1 (vc_boot0_step_avoids hPc1 (by decide) hStBr)
@@ -743,11 +799,16 @@ public theorem fiveCore_verify_ph_avoid (env0 : MmioEnv 32) {x : BitVec 32}
           simp only [vaSha512Hdr924, List.mem_cons, List.not_mem_nil, or_false] at hp
           rcases hp with rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> decide
         have hB0 : (0x611f_f754#32 : BitVec 32).toNat = 0x611f_f754 := by decide
+        have hP4 : 4 * p.1 + j < 28 :=
+          Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _)
+            (Nat.add_le_add_right (Nat.mul_le_mul_left 4 (Nat.le_sub_one_of_lt hP)) 4)
         have hTo : (0x611f_f754#32 + BitVec.ofNat 32 (4 * p.1) + BitVec.ofNat 32 j).toNat =
-            0x611f_f754 + 4 * p.1 + j := by
-          rw [vc_bv32_add_ofNat (by rw [vc_bv32_add_ofNat (by omega), hB0]; omega),
-              vc_bv32_add_ofNat (by omega), hB0]
-        exact hMemBr _ (Or.inr (by omega))
+            0x611f_f754 + 4 * p.1 + j :=
+          oa_bv32_add2 hB0 (by
+            rw [Nat.add_assoc]
+            exact Nat.lt_trans (Nat.add_lt_add_left hP4 _) (by decide))
+        exact hMemBr _ (Or.inr (hTo ▸ Nat.le_trans (by decide)
+          (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))))
       have hPosB : stBr.mach.data.dmem.get? (0x611f_f754#32 + 160#32) = some 28 := by
         rw [hMemBr _ (Or.inr (by decide)), hPos]
       obtain ⟨env', nC, stE, hAgLt, hNdE, hBC, hNbC, hInvE, hNsC, hPcE, hSpE, hCalE, hMemC,
@@ -762,13 +823,16 @@ public theorem fiveCore_verify_ph_avoid (env0 : MmioEnv 32) {x : BitVec 32}
           hHdrB hPosB
       have hBPre' : Boot0StepsAvoids env' (fun p => isCryptoPcB p = true) (n1 + 1) st stBr := by
         refine ⟨boot0Steps_env_agree_lt hBPre0.1
-            (fun t _ ht => funext fun addr => funext fun w => hAgLt t (by omega) addr w)
+            (fun t _ ht => funext fun addr => funext fun w => hAgLt t (hTickBr ▸ ht) addr w)
             (fun t _ _ => congrFun hNdE.1 t),
           fun j hj sj hSj => hBPre0.2 j hj sj (boot0Steps_env_agree_lt hSj
-            (fun t _ ht => funext fun addr => funext fun w => (hAgLt t (by omega) addr w).symm)
+            (fun t _ ht => funext fun addr => funext fun w =>
+              (hAgLt t (hTickBr ▸ Nat.lt_trans ht (Nat.add_lt_add_left hj _)) addr w).symm)
             (fun t _ _ => (congrFun hNdE.1 t).symm))⟩
       have hLPre : stBr.mmioLog = st.mmioLog := hLBr.trans hL1
-      exact ⟨env', _, stE, fun t ht addr w => hAgLt t (by omega) addr w, hNdE,
+      exact ⟨env', _, stE,
+        fun t ht addr w => hAgLt t (hTickBr ▸ Nat.lt_of_lt_of_le ht (Nat.le_add_right _ _)) addr w,
+        hNdE,
         vc_b_tr hBPre' hBC,
         boot0NoBioMmio_trans_steps hBPre'.1 hBC.1 (boot0NoBioMmio_of_log_eq hLPre) hNbC,
         hInvE, nonSramEq_trans hNs1 (hDBr ▸ hNsC), hPcE, hSpE, hCalE,
@@ -793,7 +857,6 @@ private def vaStCheckRej (s : AvState) : Bool :=
     (fun sr => sr.done && (sr.regs.get .sp == .spOff 2864) &&
       (rvCalleeSaved.all fun r => sr.regs.get r == .symCal r)) == some true
 
-set_option maxRecDepth 4096 in
 public theorem fiveCore_verify_st_avoid (env0 : MmioEnv 32) {x : BitVec 32}
     (hMsg : List UInt8) (st : MmioState 32)
     (hCh : VaChReady env0) (hInv : FiveCoreRealMemInv x st.mach.data.dmem)
@@ -864,9 +927,8 @@ public theorem fiveCore_verify_st_avoid (env0 : MmioEnv 32) {x : BitVec 32}
     | x8 | x9 | x18 | x19 | x20 | x21 | x22 | x23 | x24 | x25 | x26 | x27 => rfl
     | _ => trivial
   have hOutOf : ∀ a : BitVec 32, (a.toNat < 0x611f_c000 ∨ 0x611f_f42c ≤ a.toNat) →
-      a.toNat < spBase.toNat ∨ spBase.toNat + 2864 ≤ a.toNat := fun a h => by
-    have hS : spBase.toNat = 0x611f_e8fc := by decide
-    omega
+      a.toNat < spBase.toNat ∨ spBase.toNat + 2864 ≤ a.toNat := fun a h =>
+    oa_out_sub h (by decide) (by decide)
   have hRejRun : ∀ (sA : AvState) (st0 : MmioState 32),
       FiveCoreRealMemInv x st0.mach.data.dmem →
       AvStateMatches e ⟨0x6001_388c#32, false, sA.regs, sA.stk⟩ st0 →
@@ -917,7 +979,7 @@ public theorem fiveCore_verify_st_avoid (env0 : MmioEnv 32) {x : BitVec 32}
                 else none)
             else none)
         else none)
-    else none) = some true := by decide
+    else none) = some true := by decide +kernel
   cases h1 : avRunUntil vaStCfg vaStSumms isCryptoPcB 0x6001_383e#32 25 vaStInit with
   | none => rw [h1] at hChainDec; cases hChainDec
   | some s1 =>
@@ -1101,7 +1163,8 @@ public theorem fiveCore_verify_st_avoid (env0 : MmioEnv 32) {x : BitVec 32}
                               (vc_b_tr hB14 (vc_boot0_step_avoids hPc4 (by decide) hStB4)) hB5
                             have hTick5 : st5.tick = st.tick + _ := boot0Steps_tick_eq hBPre.1
                             have hDig5 : EnvDigestFrom st5.tick env hMsg :=
-                              fun t ht j hj => hDig1 t (by omega) j hj
+                              fun t ht j hj =>
+                                hDig1 t (Nat.le_trans (Nat.le_add_right _ _) (hTick5 ▸ ht)) j hj
                             have hOuterRa5 : Mem.loadInt st5.mach.data.dmem 0x611f_f428#32 4 =
                                 some ((0x6000_b5c4#32 : BitVec 32).toNat : Int) := by
                               have h :=
@@ -1150,8 +1213,9 @@ public theorem fiveCore_verify_st_avoid (env0 : MmioEnv 32) {x : BitVec 32}
                                   Mem.loadInt st5.mach.data.dmem addr 4 := by
                               intro addr hLo hNw; apply va_loadWord_of_bytes; intro j hj
                               have hTo : (addr + BitVec.ofNat 32 j).toNat = addr.toNat + j :=
-                                vc_bv32_add_ofNat (by omega)
-                              exact hMemVr _ (Or.inr (by omega))
+                                vc_bv32_add_ofNat (Nat.lt_trans (Nat.add_lt_add_left hj _) hNw)
+                              exact hMemVr _
+                                (Or.inr (hTo ▸ Nat.le_trans hLo (Nat.le_add_right _ _)))
                             obtain ⟨nE, stE, hBE, hLE, hInvE, hNsE, hPcE, hSpE, hCalE, hMemE⟩ :=
                               va_post_vr_memcmp_ret env false stVr st.mach.data.regs hInvVr hPcVr
                                 hSpVr
@@ -1172,9 +1236,10 @@ public theorem fiveCore_verify_st_avoid (env0 : MmioEnv 32) {x : BitVec 32}
                               nonSramEq_trans hNs14
                                 (nonSramEq_trans hNs5 (nonSramEq_trans hNsVr hNsE)),
                               hPcE, hSpE, hCalE,
-                              fun a hO => (hMemE a hO).trans ((hMemVr a (by omega)).trans
-                                ((hP5 a (hOutOf a hO) (fun _ _ hw => by cases hw)).trans
-                                  (hMem4 a hO))),
+                              fun a hO => (hMemE a hO).trans
+                                ((hMemVr a (oa_out_sub hO (Nat.le_refl _) (by decide))).trans
+                                  ((hP5 a (hOutOf a hO) (fun _ _ hw => by cases hw)).trans
+                                    (hMem4 a hO))),
                               ⟨pfxChal, by rw [hLE, hLogVr, hL5, hL14], hMatchChal⟩⟩
                       · cases hChainDec
                 · cases hChainDec

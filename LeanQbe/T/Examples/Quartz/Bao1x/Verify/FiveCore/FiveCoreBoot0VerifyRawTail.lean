@@ -206,10 +206,9 @@ private theorem vrRoEnv_valid {spBase : BitVec 32} (hSpAl : spBase.toNat % 4 = 0
 private def vrValidNafBytes : List UInt8 :=
   ([0] ++ (List.range 15).map (· + 1) ++ (List.range 15).map (· + 241)).map UInt8.ofNat
 
-set_option maxRecDepth 2048 in
 private theorem mem_vrValidNafBytes {b : UInt8} (h : NafValidByte b) : b ∈ vrValidNafBytes := by
   have hDec : ∀ n : Fin 256, (n.val ≤ 15 ∨ 241 ≤ n.val) → UInt8.ofNat n.val ∈ vrValidNafBytes := by
-    decide
+    decide +kernel
   have hEq : UInt8.ofNat b.toNat = b := UInt8.ofNat_toNat
   rw [← hEq]; exact hDec ⟨b.toNat, b.toNat_lt⟩ h
 
@@ -264,8 +263,7 @@ private def vrCheckHalf (isA : Bool) (b : UInt8) : Bool :=
 private def vrCheckBothHalves : Bool :=
   vrValidNafBytes.all (fun b => vrCheckHalf true b && vrCheckHalf false b)
 
-set_option maxRecDepth 4096 in
-private theorem vrCheckBothHalves_true : vrCheckBothHalves = true := by decide
+private theorem vrCheckBothHalves_true : vrCheckBothHalves = true := by decide +kernel
 
 private theorem vr_straus_half_avoid (env : MmioEnv 32) {x : BitVec 32} (isA : Bool)
     (spBase : BitVec 32) (hSpAl : spBase.toNat % 4 = 0) (hSpSram : InSramSpan spBase 7584)
@@ -576,7 +574,6 @@ private theorem vr_straus_half_avoid (env : MmioEnv 32) {x : BitVec 32} (isA : B
 
 /-! ## 2. Full Straus Loop (`0x6001_34ea → 0x6001_3688`), Leading-Zero Scan & Init -/
 
-set_option maxRecDepth 4096 in
 private theorem vr_straus_iter (env : MmioEnv 32) {x : BitVec 32}
     (spBase : BitVec 32) (hSpAl : spBase.toNat % 4 = 0) (hSpSram : InSramSpan spBase 7584)
     (i : Nat) (st : MmioState 32) (hLt : i < 256)
@@ -626,7 +623,8 @@ private theorem vr_straus_iter (env : MmioEnv 32) {x : BitVec 32}
     (s.regs.get .s3 == .symCal .s3) && (s.regs.get .s4 == .symCal .s4) &&
     (s.regs.get .s5 == .symCal .s5) && (s.regs.get .s6 == .symCal .s6) &&
     (s.regs.get .s7 == .symCal .s7) && (s.regs.get .s8 == .symCal .s8) &&
-    (s.regs.get .s9 == .symCal .s9) && (s.regs.get .s10 == .symCal .s10)) = some true := by decide
+    (s.regs.get .s9 == .symCal .s9) && (s.regs.get .s10 == .symCal .s10)) = some true := by
+    decide +kernel
   have hL2Dec : (avRun vrRoCfg [] isCryptoPcB 6 sL2Init).map (fun s =>
     !s.done && (s.pc == 0x6001_0db8#32) && (s.regs.get .sp == .argPtr 0 0) &&
     (s.regs.get .ra == .lit 0x6001_3682#32) && (s.regs.get .a0 == .argPtr 0 3696) &&
@@ -635,7 +633,8 @@ private theorem vr_straus_iter (env : MmioEnv 32) {x : BitVec 32}
     (s.regs.get .s3 == .symCal .s3) && (s.regs.get .s4 == .symCal .s4) &&
     (s.regs.get .s5 == .symCal .s5) && (s.regs.get .s6 == .symCal .s6) &&
     (s.regs.get .s7 == .symCal .s7) && (s.regs.get .s8 == .symCal .s8) &&
-    (s.regs.get .s9 == .symCal .s9) && (s.regs.get .s10 == .symCal .s10)) = some true := by decide
+    (s.regs.get .s9 == .symCal .s9) && (s.regs.get .s10 == .symCal .s10)) = some true := by
+    decide +kernel
   have hLoadByte : ∀ (dmem : Mem 32) (a : BitVec 32) (b : UInt8),
       dmem.get? a = some b → Mem.loadInt dmem a 1 = some (b.toNat : Int) := fun dmem a b hg => by
     rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def]
@@ -1225,7 +1224,6 @@ private theorem vr_leading_zero_scan (env : MmioEnv 32) {x : BitVec 32}
     pcE, hS0E, fun r h1 h2 h3 =>
       (hRegR r h1 h2 h3).trans (by rw [r0, regFile_get_set_of_ne _ h2.symm])⟩
 
-set_option maxRecDepth 2048 in
 private theorem vr_init_avoid (env : MmioEnv 32) {x : BitVec 32}
     (spBase : BitVec 32) (hSpAl : spBase.toNat % 4 = 0) (hSpSram : InSramSpan spBase 7584)
     (st : MmioState 32) (hInv : FiveCoreRealMemInv x st.mach.data.dmem)
@@ -1275,7 +1273,8 @@ private theorem vr_init_avoid (env : MmioEnv 32) {x : BitVec 32}
     !s.done && (s.pc == 0x6001_19ba#32) && (s.regs.get .sp == .argPtr 0 0) &&
     (s.regs.get .ra == .lit 0x6001_3470#32) && (s.regs.get .a0 == .argPtr 0 1136) &&
     (s.regs.get .a1 == .argPtr 0 464) && (s.regs.get .s6 == .argPtr 0 1136) &&
-    (s.regs.get .s0 == .symCal .s0) && (s.regs.get .s2 == .symCal .s2)) = some true := by decide
+    (s.regs.get .s0 == .symCal .s0) && (s.regs.get .s2 == .symCal .s2)) = some true := by
+    decide +kernel
   cases hR1 : avRun vrRoCfg [] isCryptoPcB 5 (mkS 0x6001_345e#32) with
   | none => rw [hR1] at hD1; cases hD1
   | some s1 =>
@@ -1314,7 +1313,7 @@ private theorem vr_init_avoid (env : MmioEnv 32) {x : BitVec 32}
       (s.regs.get .ra == .lit 0x6001_3490#32) && (s.regs.get .a0 == .argPtr 0 2416) &&
       (s.regs.get .a1 == .lit 0x6001_6880#32) && (s.regs.get .s7 == .argPtr 0 2416) &&
       (s.regs.get .s0 == .symCal .s0) && (s.regs.get .s2 == .symCal .s2) &&
-      (s.regs.get .s6 == .symCal .s6)) = some true := by decide
+      (s.regs.get .s6 == .symCal .s6)) = some true := by decide +kernel
     cases hR2 : avRun vrRoCfg [] isCryptoPcB 8 (mkS 0x6001_3470#32) with
     | none => rw [hR2] at hD2; cases hD2
     | some s2 =>
@@ -1351,7 +1350,8 @@ private theorem vr_init_avoid (env : MmioEnv 32) {x : BitVec 32}
         (s.regs.get .ra == .lit 0x6001_34a6#32) && (s.regs.get .a0 == .argPtr 0 3696) &&
         (s.regs.get .a2 == .lit 40#32) &&
         (s.regs.get .s0 == .symCal .s0) && (s.regs.get .s2 == .symCal .s2) &&
-        (s.regs.get .s6 == .symCal .s6) && (s.regs.get .s7 == .symCal .s7)) = some true := by decide
+        (s.regs.get .s6 == .symCal .s6) && (s.regs.get .s7 == .symCal .s7)) = some true := by
+        decide +kernel
       cases hR3 : avRun vrRoCfg [] isCryptoPcB 6 (mkS 0x6001_3490#32) with
       | none => rw [hR3] at hD3; cases hD3
       | some s3 =>
@@ -1390,7 +1390,7 @@ private theorem vr_init_avoid (env : MmioEnv 32) {x : BitVec 32}
           (s.regs.get .s3 == .argPtr 0 3736) && (s.regs.get .s5 == .lit 0x6001_6830#32) &&
           (s.regs.get .s0 == .symCal .s0) && (s.regs.get .s2 == .symCal .s2) &&
           (s.regs.get .s6 == .symCal .s6) && (s.regs.get .s7 == .symCal .s7)) = some true := by
-            decide
+            decide +kernel
         cases hR4 : avRun vrRoCfg [] isCryptoPcB 9 (mkS 0x6001_34a6#32) with
         | none => rw [hR4] at hD4; cases hD4
         | some s4 =>
@@ -1449,7 +1449,7 @@ private theorem vr_init_avoid (env : MmioEnv 32) {x : BitVec 32}
             (s.regs.get .s4 == .argPtr 0 3776) &&
             (s.regs.get .s0 == .symCal .s0) && (s.regs.get .s2 == .symCal .s2) &&
             (s.regs.get .s3 == .symCal .s3) && (s.regs.get .s6 == .symCal .s6) &&
-            (s.regs.get .s7 == .symCal .s7)) = some true := by decide
+            (s.regs.get .s7 == .symCal .s7)) = some true := by decide +kernel
           cases hR5 : avRun vrRoCfg [] isCryptoPcB 7 sI5Init with
           | none => rw [hR5] at hD5; cases hD5
           | some s5 =>
@@ -1491,7 +1491,7 @@ private theorem vr_init_avoid (env : MmioEnv 32) {x : BitVec 32}
               (s.regs.get .s0 == .symCal .s0) && (s.regs.get .s2 == .symCal .s2) &&
               (s.regs.get .s3 == .symCal .s3) && (s.regs.get .s4 == .symCal .s4) &&
               (s.regs.get .s6 == .symCal .s6) && (s.regs.get .s7 == .symCal .s7)) = some true := by
-                decide
+                decide +kernel
             cases hR6 : avRun vrRoCfg [] isCryptoPcB 4 (mkS 0x6001_34de#32) with
             | none => rw [hR6] at hD6; cases hD6
             | some s6 =>
@@ -1706,34 +1706,30 @@ private def vrBcCheckFin (s : AvState) : Bool :=
   (s.regs.get .s1 == .spOff 4016) && (s.regs.get .s2 == .argPtr 0 0) &&
   (s.regs.get .s3 == .spOff 4272)
 
-set_option maxRecDepth 4096 in
 private theorem vrBc_ck1 :
     (avRun vrSegBCCfg vrSegBCSumms isCryptoPcB 340 vrSegBCInit).map
       (fun s => avStateCovers s vrBcCk1_pc false vrBcCk1_regs vrBcCk1_stk) =
-      some true := by decide
+      some true := by decide +kernel
 
-set_option maxRecDepth 4096 in
 private theorem vrBc_ck2 :
     (avRun vrSegBCCfg vrSegBCSumms isCryptoPcB 340 vrBcCk1_st).map
       (fun s => avStateCovers s vrBcCk2_pc false vrBcCk2_regs vrBcCk2_stk) =
-      some true := by decide
+      some true := by decide +kernel
 
-set_option maxRecDepth 4096 in
 private theorem vrBc_ck3 :
     (avRun vrSegBCCfg vrSegBCSumms isCryptoPcB 340 vrBcCk2_st).map
       (fun s => avStateCovers s vrBcCk3_pc false vrBcCk3_regs vrBcCk3_stk) =
-      some true := by decide
+      some true := by decide +kernel
 
-set_option maxRecDepth 4096 in
 private theorem vrBc_ck4 :
     (avRun vrSegBCCfg vrSegBCSumms isCryptoPcB 303 vrBcCk3_st).map vrBcCheckFin =
-      some true := by decide
+      some true := by decide +kernel
 
-set_option maxRecDepth 4096 in
 private theorem vrEpi_ok :
     (avRun vrEpiCfg avBaseSumms isCryptoPcB 308 vrEpiInit).map (fun s =>
       s.done && (s.regs.get .sp == .spOff 7584) &&
-      (vrSavedCalSlots.all fun p => s.regs.get p.2 == .symCal p.2)) = some true := by decide
+      (vrSavedCalSlots.all fun p => s.regs.get p.2 == .symCal p.2)) = some true := by
+  decide +kernel
 
 private theorem vrEpiInit_stk_out (idx : Nat) (hLt : idx < 4096) (hOut : idx < 1883 ∨ 1895 < idx) :
     vrEpiInit.stk.get 6 idx = .unk := by
@@ -1918,7 +1914,8 @@ public theorem verify_raw_tail_avoid (env : MmioEnv 32) {x : BitVec 32}
     !s.done && (s.pc == 0x6001_1882#32) && (s.regs.get .sp == .argPtr 0 0) &&
     (s.regs.get .ra == .lit 0x6001_3440#32) && (s.regs.get .a0 == .argPtr 0 880) &&
     (s.regs.get .a1 == .argPtr 0 400) && (s.regs.get .s1 == .symCal .s1) &&
-    (s.regs.get .s2 == .symCal .s2) && (s.regs.get .s3 == .symCal .s3)) = some true := by decide
+    (s.regs.get .s2 == .symCal .s2) && (s.regs.get .s3 == .symCal .s3)) = some true := by
+    decide +kernel
   cases hRN2 : avRun vrRoCfg [] isCryptoPcB 4 vrNaf2Init with
   | none => rw [hRN2] at hN2Dec; cases hN2Dec
   | some sN2 =>
