@@ -61,8 +61,6 @@ private theorem toFp_feSub (a b : Nat) : toFp (feSub a b) = toFp a - toFp b := b
   rw [Nat.mod_mod, Nat.add_sub_assoc (Nat.le_of_lt (Nat.mod_lt b p25519_pos)),
       Nat.add_comm a (p25519 - b % p25519), Nat.add_mod (p25519 - b % p25519) a,
       Nat.add_mod (p25519 - b % p25519) (a % p25519), Nat.mod_mod]
-private theorem toFp_feNeg (a : Nat) : toFp (feNeg a) = -toFp a := by
-  unfold feNeg; rw [toFp_feSub]; have h0 : toFp 0 = (0 : Fp) := Fin.ext rfl; rw [h0]; grind
 private theorem toFp_feMul (a b : Nat) : toFp (feMul a b) = toFp a * toFp b :=
   (Fin.ext (Nat.mod_mod _ _)).trans (toFp_mul a b)
 private theorem toFp_feSqr (a : Nat) : toFp (feSqr a) = toFp a * toFp a := toFp_feMul a a
@@ -72,6 +70,390 @@ private theorem toFp_ed2D : toFp ed2D = (2 : Fp) * toFp edD := by
 private theorem toFp_zero : toFp 0 = (0 : Fp) := Fin.ext rfl
 private theorem toFp_one : toFp 1 = (1 : Fp) := Fin.ext (by decide)
 
+/-! ### Private `Fp` Commutative Ring Micro-Kit & Zero-Inductive Polynomial Normalizer -/
+
+private theorem fp_add_comm (a b : Fp) : a + b = b + a :=
+  Fin.ext (by simp only [Fin.val_add, Nat.add_comm])
+private theorem fp_add_assoc (a b c : Fp) : a + b + c = a + (b + c) :=
+  Fin.ext (by simp only [Fin.val_add, Nat.mod_add_mod, Nat.add_mod_mod, Nat.add_assoc])
+private theorem fp_add_left_comm (a b c : Fp) : a + (b + c) = b + (a + c) := by
+  rw [← fp_add_assoc, fp_add_comm a b, fp_add_assoc]
+private theorem fp_add_lca (a b c : Fp) : b + (a + c) = a + b + c := by
+  rw [fp_add_left_comm, fp_add_assoc]
+private theorem fp_mul_left_comm (a b c : Fp) : a * (b * c) = b * (a * c) := by
+  rw [← Fin.mul_assoc, Fin.mul_comm a b, Fin.mul_assoc]
+private theorem fp_mul_right_comm (a b c : Fp) : a * b * c = a * c * b := by
+  rw [Fin.mul_assoc, Fin.mul_comm b c, ← Fin.mul_assoc]
+private theorem fp_mul_ac4 (a b c d : Fp) : a * b * (c * d) = a * c * (b * d) := by
+  rw [Fin.mul_assoc, fp_mul_left_comm b c d, ← Fin.mul_assoc]
+private theorem fp_mul_add (a b c : Fp) : a * (b + c) = a * b + a * c :=
+  Fin.ext (by
+    simp only [Fin.val_mul, Fin.val_add]
+    rw [Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod, Nat.mul_add, Nat.add_mod])
+private theorem fp_add_mul (a b c : Fp) : (a + b) * c = a * c + b * c := by
+  rw [Fin.mul_comm, fp_mul_add, Fin.mul_comm c a, Fin.mul_comm c b]
+private theorem fp_neg_zero : -(0 : Fp) = 0 :=
+  Fin.ext (by simp only [Fin.val_neg, ↓reduceIte]; rfl)
+private theorem fp_add_neg_cancel (a : Fp) : a + -a = 0 := by
+  apply Fin.ext; rw [Fin.val_add, Fin.val_neg]
+  by_cases h : a = 0
+  · subst h; simp
+  · simp only [h, ↓reduceIte, Nat.add_sub_of_le (Nat.le_of_lt a.isLt), Nat.mod_self]; rfl
+private theorem fp_neg_add_cancel (a : Fp) : -a + a = 0 := by
+  rw [fp_add_comm, fp_add_neg_cancel]
+private theorem fp_sub_self (a : Fp) : a - a = 0 := by
+  rw [Fin.sub_eq_add_neg, fp_add_neg_cancel]
+private theorem fp_zero_sub (a : Fp) : 0 - a = -a := by
+  rw [Fin.sub_eq_add_neg, Fin.zero_add]
+private theorem fp_sub_zero (a : Fp) : a - 0 = a := by
+  rw [Fin.sub_eq_add_neg, fp_neg_zero, Fin.add_zero]
+private theorem fp_eq_of_sub_eq_zero {a b : Fp} (h : a - b = 0) : a = b := by
+  have h1 := congrArg (· + b) h
+  rw [Fin.sub_eq_add_neg, fp_add_assoc, fp_neg_add_cancel, Fin.add_zero, Fin.zero_add] at h1
+  exact h1
+private theorem fp_neg_unique {a b : Fp} (h : a + b = 0) : -a = b := by
+  have h1 := congrArg (-a + ·) h
+  rw [← fp_add_assoc, fp_neg_add_cancel, Fin.zero_add, Fin.add_zero] at h1
+  exact h1.symm
+private theorem fp_neg_neg (a : Fp) : -(-a) = a := fp_neg_unique (fp_neg_add_cancel a)
+private theorem fp_neg_add (a b : Fp) : -(a + b) = -a + -b := by
+  apply fp_neg_unique
+  rw [fp_add_assoc, ← fp_add_assoc b (-a), fp_add_comm b (-a), fp_add_assoc (-a),
+      fp_add_neg_cancel, Fin.add_zero, fp_add_neg_cancel]
+private theorem fp_neg_mul (a b : Fp) : (-a) * b = -(a * b) := by
+  symm; apply fp_neg_unique; rw [← fp_add_mul, fp_add_neg_cancel, Fin.zero_mul]
+private theorem fp_mul_neg (a b : Fp) : a * (-b) = -(a * b) := by
+  rw [Fin.mul_comm, fp_neg_mul, Fin.mul_comm]
+private theorem fp_mul_sub (a b c : Fp) : a * (b - c) = a * b - a * c := by
+  rw [Fin.sub_eq_add_neg, fp_mul_add, fp_mul_neg, ← Fin.sub_eq_add_neg]
+private theorem fp_sub_mul (a b c : Fp) : (a - b) * c = a * c - b * c := by
+  rw [Fin.sub_eq_add_neg, fp_add_mul, fp_neg_mul, ← Fin.sub_eq_add_neg]
+private theorem fp_add_sub_cancel_right (a b : Fp) : a + b - b = a := by
+  rw [Fin.sub_eq_add_neg, fp_add_assoc, fp_add_neg_cancel, Fin.add_zero]
+private theorem fp_add_sub_cancel_left (a b : Fp) : a + b - a = b := by
+  rw [fp_add_comm, fp_add_sub_cancel_right]
+private theorem fp_eq_sub_of_add_eq {a b c : Fp} (h : a + b = c) : a = c - b := by
+  rw [← h, fp_add_sub_cancel_right]
+private theorem fp_diff_sq (a b : Fp) : (a - b) * (a + b) = a * a - b * b := by
+  rw [fp_sub_mul, fp_mul_add, fp_mul_add, Fin.mul_comm b a, Fin.sub_eq_add_neg, fp_neg_add,
+      fp_add_assoc, ← fp_add_assoc (a * b), fp_add_neg_cancel, Fin.zero_add, ← Fin.sub_eq_add_neg]
+private theorem fp_sub_add_swap (a b c d : Fp) : (a + b) - (c + d) = (a - d) - (c - b) := by
+  simp only [Fin.sub_eq_add_neg, fp_neg_add, fp_neg_neg]
+  rw [fp_add_assoc a b, fp_add_left_comm b (-c) (-d), fp_add_assoc a (-d),
+      fp_add_left_comm (-d) (-c) b, fp_add_comm b (-d)]
+
+private theorem toFp_feNeg (a : Nat) : toFp (feNeg a) = -toFp a := by
+  unfold feNeg; rw [toFp_feSub, toFp_zero, fp_zero_sub]
+
+private noncomputable def fpOfInt : Int → Fp
+  | Int.ofNat n => Fin.ofNat p25519 n
+  | Int.negSucc n => -(Fin.ofNat p25519 (n + 1))
+
+private theorem fpOfInt_zero : fpOfInt 0 = 0 := rfl
+private theorem fpOfInt_one : fpOfInt 1 = 1 := rfl
+private theorem fpOfInt_neg (a : Int) : fpOfInt (-a) = -fpOfInt a := by
+  cases a with
+  | ofNat n => cases n with | zero => exact fp_neg_zero.symm | succ _ => rfl
+  | negSucc _ => exact (fp_neg_neg _).symm
+
+private theorem fpOfInt_sub_nat (m n : Nat) :
+    fpOfInt ((m : Int) - (n : Int)) = toFp m - toFp n := by
+  by_cases h : n ≤ m
+  · rw [(Int.ofNat_sub h).symm]; change toFp (m - n) = toFp m - toFp n
+    exact fp_eq_sub_of_add_eq (by rw [← toFp_add, Nat.sub_add_cancel h])
+  · have hlt : m < n := Nat.lt_of_not_ge h
+    cases hk : n - m with
+    | zero => exact absurd hk (Nat.ne_of_gt (Nat.sub_pos_of_lt hlt))
+    | succ k =>
+      have hmn : m + (k + 1) = n := by rw [← hk, Nat.add_sub_of_le (Nat.le_of_lt hlt)]
+      have hEq : (m : Int) - (n : Int) = Int.negSucc k := by
+        rw [← hmn, Int.natCast_add, Int.sub_eq_add_neg, Int.neg_add, ← Int.add_assoc,
+            Int.add_right_neg, Int.zero_add]; rfl
+      rw [hEq]; change -toFp (k + 1) = toFp m - toFp n
+      exact fp_eq_sub_of_add_eq (by
+        rw [← hmn, toFp_add m (k + 1), fp_add_comm (toFp m), ← fp_add_assoc, fp_neg_add_cancel,
+            Fin.zero_add])
+
+private theorem fpOfInt_add (a b : Int) : fpOfInt (a + b) = fpOfInt a + fpOfInt b := by
+  cases a with
+  | ofNat m =>
+    cases b with
+    | ofNat n => exact toFp_add m n
+    | negSucc n =>
+      have hEq : Int.ofNat m + Int.negSucc n = (m : Int) - ((n + 1 : Nat) : Int) := by
+        rw [Int.ofNat_eq_natCast, Int.negSucc_eq, Int.sub_eq_add_neg]; rfl
+      rw [hEq, fpOfInt_sub_nat, Fin.sub_eq_add_neg]; rfl
+  | negSucc m =>
+    cases b with
+    | ofNat n =>
+      have hEq : Int.negSucc m + Int.ofNat n = (n : Int) - ((m + 1 : Nat) : Int) := by
+        rw [Int.add_comm, Int.ofNat_eq_natCast, Int.negSucc_eq, Int.sub_eq_add_neg]; rfl
+      rw [hEq, fpOfInt_sub_nat, Fin.sub_eq_add_neg, fp_add_comm]; rfl
+    | negSucc n =>
+      change -toFp (m + n + 1 + 1) = -toFp (m + 1) + -toFp (n + 1)
+      have hNat : m + n + 1 + 1 = (m + 1) + (n + 1) := by
+        rw [Nat.add_assoc m n 1, Nat.add_comm n 1, ← Nat.add_assoc m 1 n, Nat.add_assoc,
+            Nat.add_comm 1 n]
+      rw [hNat, toFp_add, fp_neg_add]
+
+private theorem fpOfInt_mul (a b : Int) : fpOfInt (a * b) = fpOfInt a * fpOfInt b := by
+  cases a with
+  | ofNat m =>
+    cases b with
+    | ofNat n => exact toFp_mul m n
+    | negSucc n =>
+      change fpOfInt ((m : Int) * -((n + 1 : Nat) : Int)) = toFp m * -toFp (n + 1)
+      rw [Int.mul_neg, fpOfInt_neg, fp_mul_neg]; exact congrArg (-·) (toFp_mul m (n + 1))
+  | negSucc m =>
+    cases b with
+    | ofNat n =>
+      change fpOfInt (-((m + 1 : Nat) : Int) * (n : Int)) = -toFp (m + 1) * toFp n
+      rw [Int.neg_mul, fpOfInt_neg, fp_neg_mul]; exact congrArg (-·) (toFp_mul (m + 1) n)
+    | negSucc n =>
+      change fpOfInt (-((m + 1 : Nat) : Int) * -((n + 1 : Nat) : Int)) =
+        -toFp (m + 1) * -toFp (n + 1)
+      rw [Int.neg_mul_neg, fp_neg_mul, fp_mul_neg, fp_neg_neg]; exact toFp_mul (m + 1) (n + 1)
+
+private abbrev FpPoly := List (Int × List Nat)
+
+private noncomputable def monEval (env : Nat → Fp) : List Nat → Fp
+  | [] => 1
+  | x :: xs => env x * monEval env xs
+
+private noncomputable def monInsert (x : Nat) : List Nat → List Nat
+  | [] => [x]
+  | y :: ys => if x ≤ y then x :: y :: ys else y :: monInsert x ys
+
+private theorem monEval_monInsert (env : Nat → Fp) (x : Nat) (ys : List Nat) :
+    monEval env (monInsert x ys) = env x * monEval env ys := by
+  induction ys with
+  | nil => rfl
+  | cons y ys ih =>
+    unfold monInsert; split
+    · rfl
+    · simp only [monEval, ih]; exact fp_mul_left_comm _ _ _
+
+private noncomputable def monMul : List Nat → List Nat → List Nat
+  | [], ys => ys
+  | x :: xs, ys => monInsert x (monMul xs ys)
+
+private theorem monEval_monMul (env : Nat → Fp) (a b : List Nat) :
+    monEval env (monMul a b) = monEval env a * monEval env b := by
+  induction a with
+  | nil => simp only [monMul, monEval, Fin.one_mul]
+  | cons x xs ih => simp only [monMul, monEval_monInsert, ih, monEval, Fin.mul_assoc]
+
+private noncomputable def monCmp : List Nat → List Nat → Ordering
+  | [], [] => .eq
+  | [], _ :: _ => .lt
+  | _ :: _, [] => .gt
+  | x :: xs, y :: ys => if x < y then .lt else if y < x then .gt else monCmp xs ys
+
+private theorem monCmp_eq (a b : List Nat) (h : monCmp a b = .eq) : a = b := by
+  induction a generalizing b with
+  | nil => cases b with | nil => rfl | cons _ _ => cases h
+  | cons x xs ih =>
+    cases b with
+    | nil => cases h
+    | cons y ys =>
+      unfold monCmp at h
+      split at h
+      · cases h
+      · split at h
+        · cases h
+        · rename_i h1 h2
+          rw [Nat.le_antisymm (Nat.le_of_not_lt h2) (Nat.le_of_not_lt h1), ih ys h]
+
+private noncomputable def polyEval (env : Nat → Fp) : FpPoly → Fp
+  | [] => 0
+  | (c, m) :: ps => fpOfInt c * monEval env m + polyEval env ps
+
+private noncomputable def polyInsert (c : Int) (m : List Nat) : FpPoly → FpPoly
+  | [] => if c == 0 then [] else [(c, m)]
+  | (c', m') :: ps =>
+    if c == 0 then (c', m') :: ps
+    else match monCmp m m' with
+      | .lt => (c, m) :: (c', m') :: ps
+      | .eq => let s := c + c'; if s == 0 then ps else (s, m') :: ps
+      | .gt => (c', m') :: polyInsert c m ps
+
+private theorem polyEval_insert (env : Nat → Fp) (c : Int) (m : List Nat) (p : FpPoly) :
+    polyEval env (polyInsert c m p) = fpOfInt c * monEval env m + polyEval env p := by
+  induction p with
+  | nil =>
+    unfold polyInsert
+    by_cases hc : c = 0
+    · subst hc; simp only [beq_self_eq_true, ↓reduceIte, polyEval, fpOfInt_zero, Fin.zero_mul,
+        Fin.add_zero]
+    · simp only [beq_iff_eq, hc, ↓reduceIte, polyEval]
+  | cons hd ps ih =>
+    rcases hd with ⟨c', m'⟩; unfold polyInsert
+    by_cases hc : c = 0
+    · subst hc; simp only [beq_self_eq_true, ↓reduceIte, fpOfInt_zero, Fin.zero_mul, Fin.zero_add]
+    · simp only [beq_iff_eq, hc, ↓reduceIte]
+      cases hcmp : monCmp m m' with
+      | lt => rfl
+      | eq =>
+        have hm := monCmp_eq m m' hcmp; subst hm; dsimp only
+        by_cases hs : c + c' = 0
+        · simp only [hs, ↓reduceIte]
+          rw [polyEval, ← fp_add_assoc, ← fp_add_mul, ← fpOfInt_add, hs, fpOfInt_zero,
+              Fin.zero_mul, Fin.zero_add]
+        · simp only [hs, ↓reduceIte, polyEval, fpOfInt_add, fp_add_mul, fp_add_assoc]
+      | gt => simp only [polyEval, ih]; exact fp_add_left_comm _ _ _
+
+private noncomputable def polyAdd (p q : FpPoly) : FpPoly :=
+  p.foldl (fun acc t => polyInsert t.1 t.2 acc) q
+
+private theorem polyEval_add (env : Nat → Fp) (p q : FpPoly) :
+    polyEval env (polyAdd p q) = polyEval env p + polyEval env q := by
+  unfold polyAdd
+  induction p generalizing q with
+  | nil => simp only [List.foldl, polyEval, Fin.zero_add]
+  | cons hd ps ih =>
+    rcases hd with ⟨c, m⟩
+    simp only [List.foldl, ih, polyEval_insert, polyEval]
+    exact fp_add_lca _ _ _
+
+private noncomputable def polyNeg (p : FpPoly) : FpPoly := p.map fun t => (-t.1, t.2)
+
+private theorem polyEval_neg (env : Nat → Fp) (p : FpPoly) :
+    polyEval env (polyNeg p) = -polyEval env p := by
+  unfold polyNeg
+  induction p with
+  | nil => simp only [List.map, polyEval, fp_neg_zero]
+  | cons hd ps ih =>
+    rcases hd with ⟨c, m⟩
+    simp only [List.map, polyEval, ih, fpOfInt_neg, fp_neg_mul, fp_neg_add]
+
+private noncomputable def polySub (p q : FpPoly) : FpPoly := polyAdd p (polyNeg q)
+
+private theorem polyEval_sub (env : Nat → Fp) (p q : FpPoly) :
+    polyEval env (polySub p q) = polyEval env p - polyEval env q := by
+  rw [polySub, polyEval_add, polyEval_neg, Fin.sub_eq_add_neg]
+
+private noncomputable def polyMulTerm (c : Int) (m : List Nat) (q acc : FpPoly) : FpPoly :=
+  q.foldl (fun a t => polyInsert (c * t.1) (monMul m t.2) a) acc
+
+private theorem polyEval_mulTerm (env : Nat → Fp) (c : Int) (m : List Nat) (q acc : FpPoly) :
+    polyEval env (polyMulTerm c m q acc) = fpOfInt c * monEval env m * polyEval env q +
+      polyEval env acc := by
+  unfold polyMulTerm
+  induction q generalizing acc with
+  | nil => simp only [List.foldl, polyEval, Fin.mul_zero, Fin.zero_add]
+  | cons hd qs ih =>
+    rcases hd with ⟨c', m'⟩
+    simp only [List.foldl, ih, polyEval_insert, polyEval, fpOfInt_mul, monEval_monMul, fp_mul_add]
+    rw [fp_mul_ac4 (fpOfInt c) (fpOfInt c') (monEval env m) (monEval env m')]
+    exact fp_add_lca _ _ _
+
+private noncomputable def polyMul (p q : FpPoly) : FpPoly :=
+  p.foldl (fun acc t => polyMulTerm t.1 t.2 q acc) []
+
+private theorem polyEval_mul (env : Nat → Fp) (p q : FpPoly) :
+    polyEval env (polyMul p q) = polyEval env p * polyEval env q := by
+  have hAux : ∀ acc, polyEval env (p.foldl (fun a t => polyMulTerm t.1 t.2 q a) acc) =
+      polyEval env p * polyEval env q + polyEval env acc := by
+    induction p with
+    | nil => intro acc; simp only [List.foldl, polyEval, Fin.zero_mul, Fin.zero_add]
+    | cons hd ps ih =>
+      intro acc; rcases hd with ⟨c, m⟩
+      simp only [List.foldl, ih, polyEval_mulTerm, polyEval, fp_add_mul]
+      exact fp_add_lca _ _ _
+  rw [polyMul, hAux, polyEval, Fin.add_zero]
+
+private noncomputable def monSplit : List Nat → List Nat → Option (List Nat)
+  | m, [] => some m
+  | [], _ :: _ => none
+  | x :: xs, y :: ys =>
+    if x == y then monSplit xs ys
+    else if x < y then (monSplit xs (y :: ys)).map (x :: ·)
+    else none
+
+private theorem monEval_monSplit (env : Nat → Fp) (m sub rem : List Nat)
+    (h : monSplit m sub = some rem) : monEval env m = monEval env sub * monEval env rem := by
+  induction m generalizing sub rem with
+  | nil =>
+    cases sub with
+    | nil => unfold monSplit at h; cases h; simp only [monEval, Fin.one_mul]
+    | cons _ _ => unfold monSplit at h; cases h
+  | cons x xs ih =>
+    cases sub with
+    | nil => unfold monSplit at h; cases h; simp only [monEval, Fin.one_mul]
+    | cons y ys =>
+      unfold monSplit at h
+      split at h
+      · rename_i hxy; rw [beq_iff_eq] at hxy; subst hxy
+        simp only [monEval, ih ys rem h, Fin.mul_assoc]
+      · split at h
+        · cases hsub : monSplit xs (y :: ys) with
+          | none => rw [hsub] at h; cases h
+          | some r =>
+            rw [hsub] at h; cases h
+            simp only [monEval, ih (y :: ys) r hsub]
+            exact fp_mul_left_comm _ _ _
+        · cases h
+
+private noncomputable def polyApplyRules :
+    List (List Nat × FpPoly) → Int → List Nat → FpPoly → FpPoly
+  | [], c, m, acc => polyInsert c m acc
+  | (lhs, rhs) :: rs, c, m, acc =>
+    match monSplit m lhs with
+    | some rem => polyMulTerm c rem rhs acc
+    | none => polyApplyRules rs c m acc
+
+private theorem polyEval_applyRules (env : Nat → Fp) (rules : List (List Nat × FpPoly))
+    (hR : ∀ r ∈ rules, monEval env r.1 = polyEval env r.2) (c : Int) (m : List Nat) (acc : FpPoly) :
+    polyEval env (polyApplyRules rules c m acc) = fpOfInt c * monEval env m + polyEval env acc := by
+  induction rules with
+  | nil => exact polyEval_insert env c m acc
+  | cons hd rs ih =>
+    rcases hd with ⟨lhs, rhs⟩; unfold polyApplyRules
+    cases hs : monSplit m lhs with
+    | none => exact ih (fun r hr => hR r (List.mem_cons_of_mem _ hr))
+    | some rem =>
+      rw [polyEval_mulTerm, ← hR (lhs, rhs) (List.mem_cons_self ..),
+          monEval_monSplit env m lhs rem hs, Fin.mul_assoc, Fin.mul_comm (monEval env rem)]
+
+private noncomputable def polyReduceN (rules : List (List Nat × FpPoly)) :
+    Nat → FpPoly → FpPoly
+  | 0, p => p
+  | n + 1, p => polyReduceN rules n (p.foldl (fun acc t => polyApplyRules rules t.1 t.2 acc) [])
+
+private theorem polyEval_reduceN (env : Nat → Fp) (rules : List (List Nat × FpPoly))
+    (hR : ∀ r ∈ rules, monEval env r.1 = polyEval env r.2) (n : Nat) (p : FpPoly) :
+    polyEval env (polyReduceN rules n p) = polyEval env p := by
+  have hOnce : ∀ (q acc : FpPoly),
+      polyEval env (q.foldl (fun a t => polyApplyRules rules t.1 t.2 a) acc) =
+        polyEval env q + polyEval env acc := by
+    intro q; induction q with
+    | nil => intro acc; simp only [List.foldl, polyEval, Fin.zero_add]
+    | cons hd qs ih =>
+      intro acc; rcases hd with ⟨c, m⟩
+      simp only [List.foldl, ih, polyEval_applyRules env rules hR, polyEval]
+      exact fp_add_lca _ _ _
+  induction n generalizing p with
+  | zero => rfl
+  | succ n ih => rw [polyReduceN, ih, hOnce, polyEval, Fin.add_zero]
+
+private noncomputable def polyMulMod (rules : List (List Nat × FpPoly)) (fuel : Nat)
+    (a b : FpPoly) : FpPoly :=
+  polyReduceN rules fuel (polyMul a b)
+
+private theorem polyEval_mulMod (env : Nat → Fp) (rules : List (List Nat × FpPoly))
+    (hR : ∀ r ∈ rules, monEval env r.1 = polyEval env r.2) (fuel : Nat) (a b : FpPoly) :
+    polyEval env (polyMulMod rules fuel a b) = polyEval env a * polyEval env b := by
+  rw [polyMulMod, polyEval_reduceN env rules hR, polyEval_mul]
+
+private theorem polyEval_eq_zero_of_isEmpty (env : Nat → Fp) (p : FpPoly)
+    (h : p.isEmpty = true) : polyEval env p = 0 := by
+  cases p with | nil => rfl | cons _ _ => cases h
+
+private noncomputable def fpEnv : List Fp → Nat → Fp
+  | [], _ => 0
+  | x :: _, 0 => x
+  | _ :: xs, n + 1 => fpEnv xs n
+
 private theorem fp_mul_zero_iff {a b : Fp} : a * b = 0 ↔ a = 0 ∨ b = 0 := by
   have h := feMul_eq_zero_iff (a := a.val) (b := b.val)
   constructor
@@ -79,12 +461,15 @@ private theorem fp_mul_zero_iff {a b : Fp} : a * b = 0 ↔ a = 0 ∨ b = 0 := by
     rcases h.mp (congrArg Fin.val hab) with ha | hb
     · left; exact Fin.ext (by rw [Nat.mod_eq_of_lt a.isLt] at ha; exact ha)
     · right; exact Fin.ext (by rw [Nat.mod_eq_of_lt b.isLt] at hb; exact hb)
-  · rintro (rfl | rfl) <;> grind
+  · rintro (rfl | rfl)
+    · exact Fin.zero_mul _
+    · exact Fin.mul_zero _
 
 private theorem fp_mul_cancel_left {a b c : Fp} (ha : a ≠ 0) (h : a * b = a * c) : b = c := by
-  rcases fp_mul_zero_iff.mp (by grind : a * (b - c) = 0) with h1 | h2
+  have hsub : a * (b - c) = 0 := by rw [fp_mul_sub, h, fp_sub_self]
+  rcases fp_mul_zero_iff.mp hsub with h1 | h2
   · exact absurd h1 ha
-  · grind
+  · exact fp_eq_of_sub_eq_zero h2
 
 private theorem fp_edD_nonsquare (s : Fp) : s * s ≠ toFp edD := fun h => by
   apply edD_nonsquare s.val
@@ -96,7 +481,7 @@ private theorem fp_sqrtM1_sq : toFp edSqrtM1 * toFp edSqrtM1 = -(1 : Fp) := by
   have h0 : toFp edSqrtM1 * toFp edSqrtM1 + 1 = 0 := Fin.ext (by
     change ((edSqrtM1 % p25519 * (edSqrtM1 % p25519)) % p25519 + 1 % p25519) % p25519 = 0
     rw [← Nat.mul_mod, ← Nat.add_mod]; exact edSqrtM1_sq)
-  grind
+  exact (fp_neg_unique (fp_add_comm _ _ ▸ h0)).symm
 
 private theorem fp_inv_mul {z : Fp} (hz : z ≠ 0) : z * fpInv z = 1 := by
   apply Fin.ext
@@ -107,13 +492,15 @@ private theorem fp_inv_mul {z : Fp} (hz : z ≠ 0) : z * fpInv z = 1 := by
 private theorem fp_div_sq_ne_edD {u v : Fp} (hv : v ≠ 0) :
     toFp edD * (v * v) ≠ u * u := fun hEq => by
   have hInv := fp_inv_mul hv
-  have h1 : (v * fpInv v) * (v * fpInv v) = 1 := by rw [hInv]; grind
-  exact fp_edD_nonsquare (u * fpInv v) (by grind)
+  exact fp_edD_nonsquare (u * fpInv v) (by
+    rw [fp_mul_ac4 u (fpInv v) u (fpInv v), ← hEq, Fin.mul_assoc (toFp edD),
+        fp_mul_ac4 v v (fpInv v) (fpInv v), hInv, Fin.mul_one, Fin.mul_one])
 
 private theorem fp_div_neg_sq_ne_edD {u v : Fp} (hv : v ≠ 0) :
     toFp edD * (v * v) ≠ -(u * u) := fun hEq => by
-  have hM1 := fp_sqrtM1_sq
-  exact fp_div_sq_ne_edD (u := u * toFp edSqrtM1) hv (by grind)
+  exact fp_div_sq_ne_edD (u := u * toFp edSqrtM1) hv (by
+    rw [fp_mul_ac4 u (toFp edSqrtM1) u (toFp edSqrtM1), fp_sqrtM1_sq, fp_mul_neg, Fin.mul_one]
+    exact hEq)
 
 private def OnAff (p : Fp × Fp) : Prop :=
   p.2 * p.2 = p.1 * p.1 + 1 + toFp edD * ((p.1 * p.2) * (p.1 * p.2))
@@ -150,24 +537,69 @@ private theorem aff_onCurve {P : ExtPoint} (h : P.Valid) :
     unfold fpInv at h1; rw [show (toFp P.Z).val = P.Z from Nat.mod_eq_of_lt h.1.2.2.1] at h1
     exact h1
   obtain ⟨hc, ht⟩ := toFp_onCurve h.1
-  have hT : toFp P.T * toFp (feInv P.Z) = (aff P).1 * (aff P).2 :=
-    fp_mul_cancel_left hZ0 (by unfold aff; dsimp only; grind)
+  have hT : toFp P.T * toFp (feInv P.Z) = (aff P).1 * (aff P).2 := by
+    apply fp_mul_cancel_left hZ0; unfold aff; dsimp only
+    rw [← Fin.mul_assoc, ← ht, fp_mul_ac4 (toFp P.X) (toFp (feInv P.Z)),
+        fp_mul_left_comm (toFp P.Z), ← Fin.mul_assoc (toFp P.Z), hZi, Fin.one_mul]
   refine ⟨?_, hT, hZi⟩
   unfold OnAff aff; dsimp only at hT ⊢
-  have hZi2 : (toFp P.Z * toFp (feInv P.Z)) * (toFp P.Z * toFp (feInv P.Z)) = 1 := by
-    rw [hZi]; grind
-  have hC2 : (toFp P.Y * toFp (feInv P.Z)) * (toFp P.Y * toFp (feInv P.Z)) =
-      (toFp P.X * toFp (feInv P.Z)) * (toFp P.X * toFp (feInv P.Z)) +
-      (toFp P.Z * toFp (feInv P.Z)) * (toFp P.Z * toFp (feInv P.Z)) +
-      toFp edD * ((toFp P.T * toFp (feInv P.Z)) * (toFp P.T * toFp (feInv P.Z))) := by grind
-  rw [hZi2, hT] at hC2; exact hC2
+  have hM := congrArg (· * (toFp (feInv P.Z) * toFp (feInv P.Z))) hc
+  simp only [fp_add_mul] at hM
+  rw [fp_mul_ac4 (toFp P.Y), fp_mul_ac4 (toFp P.X), fp_mul_ac4 (toFp P.Z),
+      Fin.mul_assoc (toFp edD), fp_mul_ac4 (toFp P.T), hZi, Fin.mul_one, hT] at hM
+  exact hM
 
-private theorem edwards_complete_ring {R : Type} [Lean.Grind.CommRing R] (d x1 y1 x2 y2 : R)
+private theorem edwards_complete_ring (d x1 y1 x2 y2 : Fp)
     (c1 : y1 * y1 = x1 * x1 + 1 + d * ((x1 * y1) * (x1 * y1)))
     (c2 : y2 * y2 = x2 * x2 + 1 + d * ((x2 * y2) * (x2 * y2))) :
     (d * (x1 * y1 * x2 * y2) = 1 → (x2 * y1 - x1 * y2) * (y1 * y2 + x1 * x2) = 0) ∧
     (d * (x1 * y1 * x2 * y2) = -1 → (x1 * x2 - y1 * y2) * (x2 * y1 + x1 * y2) = 0) := by
-  constructor <;> intro h <;> grind
+  have h1 : y1 * y1 - x1 * x1 = 1 + d * ((x1 * y1) * (x1 * y1)) := by
+    rw [c1, fp_add_assoc, fp_add_sub_cancel_left]
+  have h2 : y2 * y2 - x2 * x2 = 1 + d * ((x2 * y2) * (x2 * y2)) := by
+    rw [c2, fp_add_assoc, fp_add_sub_cancel_left]
+  have hM1 : x2 * y2 * (d * ((x1 * y1) * (x1 * y1))) = x1 * y1 * (d * (x1 * y1 * x2 * y2)) := by
+    rw [fp_mul_left_comm (x2 * y2) d, Fin.mul_comm (x2 * y2), Fin.mul_assoc (x1 * y1),
+        fp_mul_left_comm d (x1 * y1), ← Fin.mul_assoc (x1 * y1) x2 y2]
+  have hM2 : x1 * y1 * (d * ((x2 * y2) * (x2 * y2))) = x2 * y2 * (d * (x1 * y1 * x2 * y2)) := by
+    rw [fp_mul_left_comm (x1 * y1) d, ← Fin.mul_assoc (x1 * y1),
+        Fin.mul_comm ((x1 * y1) * (x2 * y2)), fp_mul_left_comm d (x2 * y2),
+        ← Fin.mul_assoc (x1 * y1) x2 y2]
+  have t1 : x2 * y1 * (y1 * y2) = x2 * y2 * (y1 * y1) := by
+    rw [Fin.mul_comm y1 y2, fp_mul_ac4]
+  have t2 : x2 * y1 * (x1 * x2) = x1 * y1 * (x2 * x2) := by
+    rw [Fin.mul_comm x1 x2, fp_mul_ac4, Fin.mul_comm y1 x1, Fin.mul_comm (x2 * x2)]
+  have t3 : x1 * y2 * (y1 * y2) = x1 * y1 * (y2 * y2) := by rw [fp_mul_ac4]
+  have t4 : x1 * y2 * (x1 * x2) = x2 * y2 * (x1 * x1) := by
+    rw [fp_mul_ac4, Fin.mul_comm y2 x2, Fin.mul_comm (x1 * x1)]
+  constructor
+  · intro h
+    rw [fp_sub_mul, fp_mul_add, fp_mul_add, t1, t2, t3, t4,
+        fp_sub_add_swap, ← fp_mul_sub, ← fp_mul_sub, h1, h2,
+        fp_mul_add, fp_mul_add, Fin.mul_one, Fin.mul_one, hM1, hM2, h,
+        Fin.mul_one, Fin.mul_one, fp_add_comm (x2 * y2), fp_sub_self]
+  · intro h
+    have s1 : x1 * x2 * (x2 * y1) = x1 * y1 * (x2 * x2) := by
+      rw [Fin.mul_comm x2 y1, fp_mul_ac4]
+    have s2 : x1 * x2 * (x1 * y2) = x2 * y2 * (x1 * x1) := by
+      rw [fp_mul_ac4, Fin.mul_comm (x1 * x1)]
+    have s3 : y1 * y2 * (x2 * y1) = x2 * y2 * (y1 * y1) := by
+      rw [Fin.mul_comm y1 y2, fp_mul_ac4, Fin.mul_comm y2 x2]
+    have s4 : y1 * y2 * (x1 * y2) = x1 * y1 * (y2 * y2) := by
+      rw [fp_mul_ac4, Fin.mul_comm y1 x1]
+    have hId : (x1 * x2 - y1 * y2) * (x2 * y1 + x1 * y2) =
+        -(x1 * y1 * (y2 * y2 - x2 * x2) + x2 * y2 * (y1 * y1 - x1 * x1)) := by
+      rw [fp_sub_mul, fp_mul_add, fp_mul_add, s1, s2, s3, s4,
+          fp_mul_sub, fp_mul_sub, Fin.sub_eq_add_neg, Fin.sub_eq_add_neg, Fin.sub_eq_add_neg,
+          fp_neg_add, fp_neg_add, fp_neg_add, fp_neg_add, fp_neg_neg, fp_neg_neg]
+      have h4 : ∀ a b c d : Fp, a + b + (-c + -d) = -d + a + (-c + b) := fun a b c d => by
+        rw [fp_add_comm (-c) (-d), fp_add_assoc a b, fp_add_left_comm b (-d),
+            ← fp_add_assoc a (-d), fp_add_comm a (-d), fp_add_comm b (-c)]
+      exact h4 _ _ _ _
+    rw [hId, h1, h2, fp_mul_add, fp_mul_add, Fin.mul_one, Fin.mul_one, hM2, hM1, h,
+        fp_mul_neg, fp_mul_neg, Fin.mul_one, Fin.mul_one,
+        fp_add_assoc (x1 * y1), fp_add_left_comm (-(x2 * y2)),
+        ← fp_add_assoc (x2 * y2), fp_add_neg_cancel, Fin.zero_add, fp_add_neg_cancel, fp_neg_zero]
 
 private theorem aff_denom_ne_zero {p q : Fp × Fp} (hp : OnAff p) (hq : OnAff q) :
     (1 + toFp edD * (p.1 * p.2 * q.1 * q.2) ≠ 0) ∧
@@ -177,9 +609,9 @@ private theorem aff_denom_ne_zero {p q : Fp × Fp} (hp : OnAff p) (hq : OnAff q)
     intro eps heps hEq
     have hNe0 : p.1 * p.2 * q.1 * q.2 ≠ 0 := fun h0 => by
       rw [h0] at hEq; rcases heps with rfl | rfl <;> exact absurd hEq (by decide)
-    have hx1 : p.1 ≠ 0 := fun h0 => hNe0 (by rw [h0]; grind)
-    have hx2 : q.1 ≠ 0 := fun h0 => hNe0 (by rw [h0]; grind)
-    have hy2 : q.2 ≠ 0 := fun h0 => hNe0 (by rw [h0]; grind)
+    have hx1 : p.1 ≠ 0 := fun h0 => hNe0 (by rw [h0, Fin.zero_mul, Fin.zero_mul, Fin.zero_mul])
+    have hx2 : q.1 ≠ 0 := fun h0 => hNe0 (by rw [h0, Fin.mul_zero, Fin.zero_mul])
+    have hy2 : q.2 ≠ 0 := fun h0 => hNe0 (by rw [h0, Fin.mul_zero])
     have hx1y2 : p.1 * q.2 ≠ 0 := fun h0 => by
       rcases fp_mul_zero_iff.mp h0 with h | h
       · exact hx1 h
@@ -188,22 +620,30 @@ private theorem aff_denom_ne_zero {p q : Fp × Fp} (hp : OnAff p) (hq : OnAff q)
       rcases fp_mul_zero_iff.mp h0 with h | h
       · exact hx1 h
       · exact hx2 h
+    have hSwap1 : p.1 * p.2 * q.1 * q.2 = (p.1 * q.2) * (q.1 * p.2) := by
+      rw [Fin.mul_assoc (p.1 * p.2), Fin.mul_comm q.1 q.2, fp_mul_ac4, Fin.mul_comm p.2 q.1]
+    have hSwap2 : p.1 * p.2 * q.1 * q.2 = (p.1 * q.1) * (p.2 * q.2) := by
+      rw [Fin.mul_assoc (p.1 * p.2), fp_mul_ac4]
     rcases heps with rfl | rfl
     · rcases fp_mul_zero_iff.mp (hPos hEq) with hA | hB
       · exact fp_div_sq_ne_edD (u := 1) hx1y2 (by
-          have : p.1 * p.2 * q.1 * q.2 = (p.1 * q.2) * (p.1 * q.2) := by grind
-          rw [this] at hEq; grind)
+          rw [hSwap1, fp_eq_of_sub_eq_zero hA] at hEq; exact hEq.trans (Fin.mul_one 1).symm)
       · exact fp_div_neg_sq_ne_edD (u := 1) hx1x2 (by
-          have : p.1 * p.2 * q.1 * q.2 = -((p.1 * q.1) * (p.1 * q.1)) := by grind
-          grind)
+          have hB' : p.2 * q.2 = -(p.1 * q.1) := (fp_neg_unique (fp_add_comm _ _ ▸ hB)).symm
+          rw [hSwap2, hB', fp_mul_neg, fp_mul_neg] at hEq
+          have hNeg' := congrArg (-·) hEq; rw [fp_neg_neg] at hNeg'
+          exact hNeg'.trans (congrArg (-·) (Fin.mul_one 1).symm))
     · rcases fp_mul_zero_iff.mp (hNeg hEq) with hA | hB
       · exact fp_div_neg_sq_ne_edD (u := 1) hx1x2 (by
-          have : p.1 * p.2 * q.1 * q.2 = (p.1 * q.1) * (p.1 * q.1) := by grind
-          rw [this] at hEq; grind)
+          rw [hSwap2, ← fp_eq_of_sub_eq_zero hA] at hEq
+          exact hEq.trans (congrArg (-·) (Fin.mul_one 1).symm))
       · exact fp_div_sq_ne_edD (u := 1) hx1y2 (by
-          have : p.1 * p.2 * q.1 * q.2 = -((p.1 * q.2) * (p.1 * q.2)) := by grind
-          grind)
-  exact ⟨fun h => hCases (-1) (Or.inr rfl) (by grind), fun h => hCases 1 (Or.inl rfl) (by grind)⟩
+          have hB' : q.1 * p.2 = -(p.1 * q.2) := (fp_neg_unique (fp_add_comm _ _ ▸ hB)).symm
+          rw [hSwap1, hB', fp_mul_neg, fp_mul_neg] at hEq
+          have hNeg' := congrArg (-·) hEq; rw [fp_neg_neg, fp_neg_neg] at hNeg'
+          exact hNeg'.trans (Fin.mul_one 1).symm)
+  exact ⟨fun h => hCases (-1) (Or.inr rfl) (fp_neg_unique h).symm,
+         fun h => hCases 1 (Or.inl rfl) (fp_eq_of_sub_eq_zero h).symm⟩
 
 /-- **Bernstein-Lange Completeness:** For any two `Valid` points on Curve25519, unified extended
 addition `edPointAdd P Q` never hits a zero denominator (`(edPointAdd P Q).Valid`). -/
@@ -217,41 +657,60 @@ theorem edPointAdd_valid {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) :
   have hZAdd : toFp (edPointAdd P Q).Z =
       4 * ((toFp P.Z * toFp Q.Z - toFp edD * toFp P.T * toFp Q.T) *
            (toFp P.Z * toFp Q.Z + toFp edD * toFp P.T * toFp Q.T)) := by
-    have hR : ∀ {R : Type} [Lean.Grind.CommRing R] (d z1 z2 t1 t2 : R),
-        (z1 * z2 + z1 * z2 - 2 * d * t1 * t2) * (z1 * z2 + z1 * z2 + 2 * d * t1 * t2) =
-        4 * ((z1 * z2 - d * t1 * t2) * (z1 * z2 + d * t1 * t2)) := fun _ _ _ _ _ => by grind
+    have h2 : (2 : Fp) = 1 + 1 := by decide
+    have h22 : (2 : Fp) * 2 = 4 := by decide
+    have hR : ∀ (a b : Fp), (a + a - 2 * b) * (a + a + 2 * b) = 4 * ((a - b) * (a + b)) :=
+      fun a b => by
+        rw [show a + a = 2 * a from by rw [h2, fp_add_mul, Fin.one_mul],
+            ← fp_mul_sub, ← fp_mul_add, fp_mul_ac4, h22]
     dsimp only [edPointAdd]
     simp only [toFp_feMul, toFp_feSub, toFp_feAdd, toFp_ed2D]
-    exact hR (toFp edD) (toFp P.Z) (toFp Q.Z) (toFp P.T) (toFp Q.T)
+    rw [Fin.mul_assoc (2 : Fp), Fin.mul_assoc (2 : Fp)]
+    exact hR (toFp P.Z * toFp Q.Z) (toFp edD * toFp P.T * toFp Q.T)
   have hF0 : toFp (edPointAdd P Q).Z = 0 := by rw [hZ0]; exact toFp_zero
   rw [hZAdd] at hF0
   rcases fp_mul_zero_iff.mp hF0 with h4 | hProd
   · exact h4Ne h4
   · rcases fp_mul_zero_iff.mp hProd with hSub | hAdd
     · apply hV
-      have : (toFp P.Z * toFp Q.Z - toFp edD * toFp P.T * toFp Q.T) *
-          (toFp (feInv P.Z) * toFp (feInv Q.Z)) = 0 := by rw [hSub]; grind
-      unfold aff at hTP hTQ ⊢; dsimp only at hTP hTQ ⊢; grind
+      have hM : (toFp P.Z * toFp Q.Z - toFp edD * toFp P.T * toFp Q.T) *
+          (toFp (feInv P.Z) * toFp (feInv Q.Z)) = 0 := by rw [hSub, Fin.zero_mul]
+      rw [fp_sub_mul, fp_mul_ac4 (toFp P.Z), Fin.mul_assoc (toFp edD) (toFp P.T),
+          Fin.mul_assoc (toFp edD), fp_mul_ac4 (toFp P.T), hZP, hZQ, Fin.mul_one, hTP, hTQ] at hM
+      rw [Fin.mul_assoc ((aff P).1 * (aff P).2)]; exact hM
     · apply hU
-      have : (toFp P.Z * toFp Q.Z + toFp edD * toFp P.T * toFp Q.T) *
-          (toFp (feInv P.Z) * toFp (feInv Q.Z)) = 0 := by rw [hAdd]; grind
-      unfold aff at hTP hTQ ⊢; dsimp only at hTP hTQ ⊢; grind
+      have hM : (toFp P.Z * toFp Q.Z + toFp edD * toFp P.T * toFp Q.T) *
+          (toFp (feInv P.Z) * toFp (feInv Q.Z)) = 0 := by rw [hAdd, Fin.zero_mul]
+      rw [fp_add_mul, fp_mul_ac4 (toFp P.Z), Fin.mul_assoc (toFp edD) (toFp P.T),
+          Fin.mul_assoc (toFp edD), fp_mul_ac4 (toFp P.T), hZP, hZQ, Fin.mul_one, hTP, hTQ] at hM
+      rw [Fin.mul_assoc ((aff P).1 * (aff P).2)]; exact hM
 
 theorem edPointDouble_valid {P : ExtPoint} (hP : P.Valid) : (edPointDouble P).Valid := by
   refine ⟨edPointDouble_onCurve hP.1, fun hZ0 => ?_⟩
   have hAddV := edPointAdd_valid hP hP
   obtain ⟨hc, _⟩ := toFp_onCurve hP.1
   have hRel : toFp (edPointAdd P P).Z = -4 * toFp (edPointDouble P).Z := by
-    have hR : ∀ {R : Type} [Lean.Grind.CommRing R] (d x y z t : R),
-        y * y = x * x + z * z + d * (t * t) →
-        (z * z + z * z - 2 * d * t * t) * (z * z + z * z + 2 * d * t * t) =
-        -4 * ((y * y - x * x - (z * z + z * z)) * (y * y - x * x)) := fun _ _ _ _ _ _ => by grind
+    have h2 : (2 : Fp) = 1 + 1 := by decide
+    have h22 : (2 : Fp) * 2 = 4 := by decide
+    have hR : ∀ (a b : Fp),
+        (a + a - 2 * b) * (a + a + 2 * b) = -4 * ((a + b - (a + a)) * (a + b)) := fun a b => by
+      have h1 : a + b - (a + a) = -(a - b) := by
+        rw [Fin.sub_eq_add_neg, Fin.sub_eq_add_neg, fp_neg_add, fp_neg_add, fp_neg_neg,
+            ← fp_add_assoc, fp_add_assoc a b (-a), fp_add_comm b (-a), ← fp_add_assoc a (-a),
+            fp_add_neg_cancel, Fin.zero_add, fp_add_comm]
+      rw [h1]; simp only [fp_neg_mul, fp_mul_neg, fp_neg_neg]
+      rw [show a + a = 2 * a from by rw [h2, fp_add_mul, Fin.one_mul],
+          ← fp_mul_sub, ← fp_mul_add, fp_mul_ac4, h22]
+    have hSub : toFp P.Y * toFp P.Y - toFp P.X * toFp P.X =
+        toFp P.Z * toFp P.Z + toFp edD * (toFp P.T * toFp P.T) := by
+      rw [hc, fp_add_assoc, fp_add_sub_cancel_left]
     dsimp only [edPointAdd, edPointDouble]
     simp only [toFp_feMul, toFp_feSub, toFp_feAdd, toFp_feSqr, toFp_ed2D]
-    exact hR (toFp edD) (toFp P.X) (toFp P.Y) (toFp P.Z) (toFp P.T) hc
+    rw [hSub, Fin.mul_assoc (2 : Fp), Fin.mul_assoc (2 : Fp), Fin.mul_assoc (toFp edD)]
+    exact hR (toFp P.Z * toFp P.Z) (toFp edD * (toFp P.T * toFp P.T))
   have hAZ0 : (edPointAdd P P).Z % p25519 = 0 := by
     have hF0 : toFp (edPointDouble P).Z = 0 := by rw [hZ0]; exact toFp_zero
-    rw [hF0, show (-4 : Fp) * 0 = 0 by grind] at hRel
+    rw [hF0, Fin.mul_zero] at hRel
     exact congrArg Fin.val hRel
   rw [Nat.mod_eq_of_lt hAddV.1.2.2.1] at hAZ0; exact hAddV.2 hAZ0
 
@@ -262,9 +721,12 @@ theorem edPointNeg_valid {P : ExtPoint} (hP : P.Valid) : (edPointNeg P).Valid :=
   refine ⟨⟨feNeg_lt _, Nat.mod_lt _ p25519_pos, Nat.mod_lt _ p25519_pos, feNeg_lt _, ?_, ?_⟩, ?_⟩
   · apply toFp_eq_iff.mp; dsimp only [edPointNeg]
     rw [toFp_mul, toFp_add, toFp_add, toFp_mul, toFp_mul, toFp_mul, toFp_mul,
-        toFp_feNeg, toFp_feNeg, hY, hZ]; grind
+        toFp_feNeg, toFp_feNeg, hY, hZ]
+    simp only [fp_neg_mul, fp_mul_neg, fp_neg_neg]
+    exact hc
   · apply toFp_eq_iff.mp; dsimp only [edPointNeg]
-    rw [toFp_mul, toFp_mul, toFp_feNeg, toFp_feNeg, hY, hZ]; grind
+    rw [toFp_mul, toFp_mul, toFp_feNeg, toFp_feNeg, hY, hZ, fp_neg_mul, fp_mul_neg]
+    exact congrArg (-·) ht
   · dsimp only [edPointNeg]; rw [Nat.mod_eq_of_lt hP.1.2.2.1]; exact hP.2
 
 theorem edPointSub_valid {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) :
@@ -298,26 +760,33 @@ theorem extPointEquiv_iff_aff {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) :
     P.Equiv Q ↔ aff P = aff Q := by
   obtain ⟨_, _, hZP⟩ := aff_onCurve hP; obtain ⟨_, _, hZQ⟩ := aff_onCurve hQ
   rw [extPointEquiv_iff_fp, Prod.ext_iff]; unfold aff; dsimp only
-  constructor
-  · rintro ⟨hx, hy⟩; exact ⟨by grind, by grind⟩
-  · rintro ⟨hx, hy⟩
-    have h1 := congrArg (· * (toFp P.Z * toFp Q.Z)) hx
-    have h2 := congrArg (· * (toFp P.Z * toFp Q.Z)) hy
-    exact ⟨by grind, by grind⟩
+  have hFwd : ∀ a b : Fp, a * toFp Q.Z = b * toFp P.Z →
+      a * toFp (feInv P.Z) = b * toFp (feInv Q.Z) := fun a b h => by
+    have hM := congrArg (· * (toFp (feInv P.Z) * toFp (feInv Q.Z))) h
+    rw [fp_mul_ac4 a (toFp Q.Z), Fin.mul_comm (toFp (feInv P.Z)) (toFp (feInv Q.Z)),
+        fp_mul_ac4 b (toFp P.Z), hZP, hZQ, Fin.mul_one, Fin.mul_one] at hM; exact hM
+  have hBwd : ∀ a b : Fp, a * toFp (feInv P.Z) = b * toFp (feInv Q.Z) →
+      a * toFp Q.Z = b * toFp P.Z := fun a b h => by
+    have hM := congrArg (· * (toFp P.Z * toFp Q.Z)) h
+    rw [fp_mul_ac4 b (toFp (feInv Q.Z)), Fin.mul_comm (toFp (feInv Q.Z)) (toFp Q.Z),
+        Fin.mul_comm (toFp P.Z) (toFp Q.Z), fp_mul_ac4 a (toFp (feInv P.Z)),
+        Fin.mul_comm (toFp (feInv P.Z)) (toFp P.Z), hZP, hZQ, Fin.mul_one, Fin.mul_one] at hM
+    exact hM
+  exact ⟨fun ⟨hx, hy⟩ => ⟨hFwd _ _ hx, hFwd _ _ hy⟩, fun ⟨hx, hy⟩ => ⟨hBwd _ _ hx, hBwd _ _ hy⟩⟩
 
 private theorem aff_edPointNeutral : aff edPointNeutral = affZero := by
   unfold aff affZero edPointNeutral; rw [feInv_one, toFp_zero, toFp_one]
-  exact Prod.ext (by grind) (by grind)
+  exact Prod.ext (Fin.zero_mul _) (Fin.mul_one _)
 
 private theorem aff_edPointNeg {P : ExtPoint} (hP : P.Valid) :
     aff (edPointNeg P) = affNeg (aff P) := by
   unfold aff affNeg edPointNeg; dsimp only
   rw [toFp_feNeg, show toFp (P.Y % p25519) = toFp P.Y from Fin.ext (Nat.mod_mod _ _),
       Nat.mod_eq_of_lt hP.1.2.2.1]
-  exact Prod.ext (by grind) rfl
+  exact Prod.ext (fp_neg_mul _ _) rfl
 
-private theorem ring_aff_add_proj_x {R : Type} [Lean.Grind.CommRing R]
-    (d x1 y1 z1 t1 iz1 x2 y2 z2 t2 iz2 xr zr izr iu : R)
+private theorem ring_aff_add_proj_x
+    (d x1 y1 z1 t1 iz1 x2 y2 z2 t2 iz2 xr zr izr iu : Fp)
     (hTP : t1 * iz1 = (x1 * iz1) * (y1 * iz1)) (hZP : z1 * iz1 = 1)
     (hTQ : t2 * iz2 = (x2 * iz2) * (y2 * iz2)) (hZQ : z2 * iz2 = 1) (hZR : zr * izr = 1)
     (hX : xr * (z1 * z2 + d * t1 * t2) = zr * (x1 * y2 + y1 * x2))
@@ -325,27 +794,24 @@ private theorem ring_aff_add_proj_x {R : Type} [Lean.Grind.CommRing R]
     (1 + d * ((x1 * iz1) * (y1 * iz1) * (x2 * iz2) * (y2 * iz2))) * (xr * izr) =
     (1 + d * ((x1 * iz1) * (y1 * iz1) * (x2 * iz2) * (y2 * iz2))) *
       (((x1 * iz1) * (y2 * iz2) + (y1 * iz1) * (x2 * iz2)) * iu) := by
-  have h1 : (xr * izr) * (1 + d * ((x1 * iz1) * (y1 * iz1) * (x2 * iz2) * (y2 * iz2))) =
-      (x1 * iz1) * (y2 * iz2) + (y1 * iz1) * (x2 * iz2) := by
+  let a := 1 + d * ((x1 * iz1) * (y1 * iz1) * (x2 * iz2) * (y2 * iz2))
+  let b := (x1 * iz1) * (y2 * iz2) + (y1 * iz1) * (x2 * iz2)
+  have h1 : (xr * izr) * a = b := by
     have hM := congrArg (· * (iz1 * iz2 * izr)) hX
-    have hL : xr * (z1 * z2 + d * t1 * t2) * (iz1 * iz2 * izr) =
-        (xr * izr) * ((z1 * iz1) * (z2 * iz2) + d * (t1 * iz1) * (t2 * iz2)) := by
-      clear hTP hZP hTQ hZQ hZR hX hIU hM; grind
-    have hR : zr * (x1 * y2 + y1 * x2) * (iz1 * iz2 * izr) =
-        (zr * izr) * ((x1 * iz1) * (y2 * iz2) + (y1 * iz1) * (x2 * iz2)) := by
-      clear hTP hZP hTQ hZQ hZR hX hIU hM hL; grind
-    rw [hL, hR, hZP, hZQ, hZR, hTP, hTQ] at hM
-    clear hTP hZP hTQ hZQ hZR hX hIU hL hR; grind
-  have h2 : (1 + d * ((x1 * iz1) * (y1 * iz1) * (x2 * iz2) * (y2 * iz2))) *
-      (((x1 * iz1) * (y2 * iz2) + (y1 * iz1) * (x2 * iz2)) * iu) =
-      ((x1 * iz1) * (y2 * iz2) + (y1 * iz1) * (x2 * iz2)) *
-        ((1 + d * ((x1 * iz1) * (y1 * iz1) * (x2 * iz2) * (y2 * iz2))) * iu) := by
-    clear hTP hZP hTQ hZQ hZR hX hIU h1; grind
-  rw [h2, hIU]
-  clear hTP hZP hTQ hZQ hZR hX hIU h2; grind
+    have hB : (x1 * y2 + y1 * x2) * (iz1 * iz2) = b := by
+      rw [fp_add_mul, fp_mul_ac4 x1 y2 iz1 iz2, fp_mul_ac4 y1 x2 iz1 iz2, Fin.mul_comm y1 iz1,
+          Fin.mul_comm iz1 y1]
+    rw [Fin.mul_comm (iz1 * iz2) izr, fp_mul_ac4 xr _ izr (iz1 * iz2),
+        fp_mul_ac4 zr _ izr (iz1 * iz2), hZR, Fin.one_mul, hB, fp_add_mul,
+        fp_mul_ac4 z1 z2 iz1 iz2, hZP, hZQ, Fin.mul_one,
+        Fin.mul_assoc d t1 t2, Fin.mul_assoc d (t1 * t2), fp_mul_ac4 t1 t2 iz1 iz2, hTP, hTQ,
+        ← Fin.mul_assoc ((x1 * iz1) * (y1 * iz1))] at hM
+    exact hM
+  change a * (xr * izr) = a * (b * iu)
+  rw [fp_mul_left_comm a b iu, hIU, Fin.mul_one, Fin.mul_comm, h1]
 
-private theorem ring_aff_add_proj_y {R : Type} [Lean.Grind.CommRing R]
-    (d x1 y1 z1 t1 iz1 x2 y2 z2 t2 iz2 yr zr izr iv : R)
+private theorem ring_aff_add_proj_y
+    (d x1 y1 z1 t1 iz1 x2 y2 z2 t2 iz2 yr zr izr iv : Fp)
     (hTP : t1 * iz1 = (x1 * iz1) * (y1 * iz1)) (hZP : z1 * iz1 = 1)
     (hTQ : t2 * iz2 = (x2 * iz2) * (y2 * iz2)) (hZQ : z2 * iz2 = 1) (hZR : zr * izr = 1)
     (hY : yr * z1 * z2 = zr * (y1 * y2 + x1 * x2) + d * t1 * t2 * yr)
@@ -353,24 +819,20 @@ private theorem ring_aff_add_proj_y {R : Type} [Lean.Grind.CommRing R]
     (1 - d * ((x1 * iz1) * (y1 * iz1) * (x2 * iz2) * (y2 * iz2))) * (yr * izr) =
     (1 - d * ((x1 * iz1) * (y1 * iz1) * (x2 * iz2) * (y2 * iz2))) *
       (((y1 * iz1) * (y2 * iz2) + (x1 * iz1) * (x2 * iz2)) * iv) := by
-  have h1 : (yr * izr) * (1 - d * ((x1 * iz1) * (y1 * iz1) * (x2 * iz2) * (y2 * iz2))) =
-      (y1 * iz1) * (y2 * iz2) + (x1 * iz1) * (x2 * iz2) := by
+  let a := 1 - d * ((x1 * iz1) * (y1 * iz1) * (x2 * iz2) * (y2 * iz2))
+  let b := (y1 * iz1) * (y2 * iz2) + (x1 * iz1) * (x2 * iz2)
+  have h1 : (yr * izr) * a = b := by
     have hM := congrArg (· * (iz1 * iz2 * izr)) hY
-    have hL : yr * z1 * z2 * (iz1 * iz2 * izr) = (yr * izr) * ((z1 * iz1) * (z2 * iz2)) := by
-      clear hTP hZP hTQ hZQ hZR hY hIV hM; grind
-    have hR : (zr * (y1 * y2 + x1 * x2) + d * t1 * t2 * yr) * (iz1 * iz2 * izr) =
-        (zr * izr) * ((y1 * iz1) * (y2 * iz2) + (x1 * iz1) * (x2 * iz2)) +
-        (yr * izr) * (d * (t1 * iz1) * (t2 * iz2)) := by
-      clear hTP hZP hTQ hZQ hZR hY hIV hM hL; grind
-    rw [hL, hR, hZP, hZQ, hZR, hTP, hTQ] at hM
-    clear hTP hZP hTQ hZQ hZR hY hIV hL hR; grind
-  have h2 : (1 - d * ((x1 * iz1) * (y1 * iz1) * (x2 * iz2) * (y2 * iz2))) *
-      (((y1 * iz1) * (y2 * iz2) + (x1 * iz1) * (x2 * iz2)) * iv) =
-      ((y1 * iz1) * (y2 * iz2) + (x1 * iz1) * (x2 * iz2)) *
-        ((1 - d * ((x1 * iz1) * (y1 * iz1) * (x2 * iz2) * (y2 * iz2))) * iv) := by
-    clear hTP hZP hTQ hZQ hZR hY hIV h1; grind
-  rw [h2, hIV]
-  clear hTP hZP hTQ hZQ hZR hY hIV h2; grind
+    rw [Fin.mul_comm (iz1 * iz2) izr, Fin.mul_assoc yr z1 z2,
+        fp_mul_ac4 yr (z1 * z2) izr (iz1 * iz2), fp_mul_ac4 z1 z2 iz1 iz2, hZP, hZQ, Fin.mul_one,
+        fp_add_mul, fp_mul_ac4 zr _ izr (iz1 * iz2), hZR, Fin.one_mul,
+        fp_add_mul, fp_mul_ac4 y1 y2 iz1 iz2, fp_mul_ac4 x1 x2 iz1 iz2,
+        Fin.mul_comm (d * t1 * t2) yr, fp_mul_ac4 yr (d * t1 * t2) izr (iz1 * iz2),
+        Fin.mul_assoc d t1 t2, Fin.mul_assoc d (t1 * t2), fp_mul_ac4 t1 t2 iz1 iz2, hTP, hTQ,
+        ← Fin.mul_assoc ((x1 * iz1) * (y1 * iz1))] at hM
+    rw [fp_mul_sub, hM, fp_add_sub_cancel_right]
+  change a * (yr * izr) = a * (b * iv)
+  rw [fp_mul_left_comm a b iv, hIV, Fin.mul_one, Fin.mul_comm, h1]
 
 theorem aff_edPointAdd {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) :
     aff (edPointAdd P Q) = affAdd (aff P) (aff Q) := by
@@ -405,13 +867,20 @@ private theorem aff_edPointSub {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid) :
   rw [edPointSub, aff_edPointAdd hP (edPointNeg_valid hQ), aff_edPointNeg hQ]
 private theorem affAdd_comm (p q : Fp × Fp) : affAdd p q = affAdd q p := by
   unfold affAdd
-  have ht : toFp edD * (p.1 * p.2 * q.1 * q.2) = toFp edD * (q.1 * q.2 * p.1 * p.2) := by grind
-  rw [ht]; exact Prod.ext (by grind) (by grind)
-private theorem ring_zero_left_id {R} [Lean.Grind.CommRing R] (d x y i1 : R) (hi : 1 * i1 = 1) :
-    d * (0 * 1 * x * y) = 0 ∧ (1 : R) + 0 = 1 ∧ (1 : R) - 0 = 1 ∧ i1 = 1 ∧
+  have ht : toFp edD * (p.1 * p.2 * q.1 * q.2) = toFp edD * (q.1 * q.2 * p.1 * p.2) := by
+    rw [Fin.mul_assoc (p.1 * p.2), Fin.mul_comm (p.1 * p.2), ← Fin.mul_assoc (q.1 * q.2)]
+  have hx : p.1 * q.2 + p.2 * q.1 = q.1 * p.2 + q.2 * p.1 := by
+    rw [fp_add_comm, Fin.mul_comm p.2 q.1, Fin.mul_comm p.1 q.2]
+  have hy : p.2 * q.2 + p.1 * q.1 = q.2 * p.2 + q.1 * p.1 := by
+    rw [Fin.mul_comm p.2 q.2, Fin.mul_comm p.1 q.1]
+  rw [ht, hx, hy]
+private theorem ring_zero_left_id (d x y i1 : Fp) (hi : 1 * i1 = 1) :
+    d * (0 * 1 * x * y) = 0 ∧ (1 : Fp) + 0 = 1 ∧ (1 : Fp) - 0 = 1 ∧ i1 = 1 ∧
     (0 * y + 1 * x) * 1 = x ∧ (1 * y + 0 * x) * 1 = y :=
-  ⟨by clear hi; grind, by clear hi; grind, by clear hi; grind, by grind,
-   by clear hi; grind, by clear hi; grind⟩
+  ⟨by rw [Fin.zero_mul, Fin.zero_mul, Fin.zero_mul, Fin.mul_zero],
+   Fin.add_zero 1, fp_sub_zero 1, by rwa [Fin.one_mul] at hi,
+   by rw [Fin.zero_mul, Fin.one_mul, Fin.zero_add, Fin.mul_one],
+   by rw [Fin.one_mul, Fin.zero_mul, Fin.add_zero, Fin.mul_one]⟩
 private theorem affAdd_zero_left (p : Fp × Fp) : affAdd affZero p = p := by
   unfold affAdd affZero; dsimp only
   obtain ⟨ht, h10, h1m0, h1, hx, hy⟩ :=
@@ -422,42 +891,99 @@ private theorem affAdd_zero_right (p : Fp × Fp) : affAdd p affZero = p := by
 
 private theorem onAff_neg {p : Fp × Fp} (hp : OnAff p) : OnAff (affNeg p) := by
   unfold OnAff at hp ⊢; unfold affNeg; dsimp only
-  have hR : ∀ {R : Type} [Lean.Grind.CommRing R] (d x y : R),
-      y * y = x * x + 1 + d * ((x * y) * (x * y)) →
-      y * y = (-x) * (-x) + 1 + d * (((-x) * y) * ((-x) * y)) := fun _ _ _ _ => by grind
-  exact hR (toFp edD) p.1 p.2 hp
+  simp only [fp_neg_mul, fp_mul_neg, fp_neg_neg]
+  exact hp
 
 private theorem affAdd_neg_right {p : Fp × Fp} (hp : OnAff p) : affAdd p (affNeg p) = affZero := by
   obtain ⟨hU, hV⟩ := aff_denom_ne_zero hp (onAff_neg hp)
   have hInvU := fp_inv_mul hU; have hInvV := fp_inv_mul hV
   unfold OnAff at hp; unfold affNeg at hU hV hInvU hInvV ⊢; unfold affAdd affZero
   dsimp only at hU hV hInvU hInvV ⊢
-  have hR : ∀ {R : Type} [Lean.Grind.CommRing R] (d x y iu iv : R),
-      y * y = x * x + 1 + d * ((x * y) * (x * y)) →
-      (1 + d * (x * y * (-x) * y)) * iu = 1 → (1 - d * (x * y * (-x) * y)) * iv = 1 →
-      (1 + d * (x * y * (-x) * y)) * ((x * y + y * (-x)) * iu) =
-        (1 + d * (x * y * (-x) * y)) * 0 ∧
-      (1 - d * (x * y * (-x) * y)) * ((y * y + x * (-x)) * iv) =
-        (1 - d * (x * y * (-x) * y)) * 1 := by
-    intro R _ d x y iu iv hc hiu hiv
-    have h1 : (1 + d * (x * y * (-x) * y)) * ((x * y + y * (-x)) * iu) = 0 := by
-      clear hc hiu hiv; grind
-    have h2 : (1 - d * (x * y * (-x) * y)) * ((y * y + x * (-x)) * iv) =
-        (y * y - x * x) * ((1 - d * (x * y * (-x) * y)) * iv) := by
-      clear hc hiu hiv h1; grind
-    rw [hiv] at h2
-    have h3 : (y * y - x * x) * 1 = (1 - d * (x * y * (-x) * y)) * 1 := by
-      clear hiu hiv h1 h2; grind
-    exact ⟨by rw [h1]; clear hc hiu hiv h1 h2 h3; grind, h2.trans h3⟩
-  obtain ⟨h1, h2⟩ := hR (toFp edD) p.1 p.2 _ _ hp hInvU hInvV
+  have h1 : (1 + toFp edD * (p.1 * p.2 * -p.1 * p.2)) *
+      ((p.1 * p.2 + p.2 * -p.1) * fpInv (1 + toFp edD * (p.1 * p.2 * -p.1 * p.2))) =
+      (1 + toFp edD * (p.1 * p.2 * -p.1 * p.2)) * 0 := by
+    rw [fp_mul_neg p.2 p.1, Fin.mul_comm p.2 p.1, fp_add_neg_cancel, Fin.zero_mul, Fin.mul_zero]
+  have h2 : (1 - toFp edD * (p.1 * p.2 * -p.1 * p.2)) *
+      ((p.2 * p.2 + p.1 * -p.1) * fpInv (1 - toFp edD * (p.1 * p.2 * -p.1 * p.2))) =
+      (1 - toFp edD * (p.1 * p.2 * -p.1 * p.2)) * 1 := by
+    rw [fp_mul_left_comm (1 - _), hInvV, Fin.mul_one, Fin.mul_one,
+        fp_mul_neg, ← Fin.sub_eq_add_neg, hp, fp_add_assoc, fp_add_sub_cancel_left,
+        fp_mul_neg (p.1 * p.2) p.1, fp_neg_mul, fp_mul_neg, Fin.sub_eq_add_neg, fp_neg_neg,
+        Fin.mul_assoc (p.1 * p.2)]
   exact Prod.ext (fp_mul_cancel_left hU h1) (fp_mul_cancel_left hV h2)
 
 private theorem affNeg_neg (p : Fp × Fp) : affNeg (affNeg p) = p := by
-  unfold affNeg; exact Prod.ext (by grind) rfl
+  unfold affNeg; exact Prod.ext (fp_neg_neg _) rfl
+
+private theorem ring_curve_rew (d x y : Fp)
+    (h : y * y = x * x + 1 + d * ((x * y) * (x * y))) :
+    d * (x * y) * (x * y) = y * y - x * x - 1 := by
+  rw [h, Fin.mul_assoc d, fp_add_assoc, fp_add_sub_cancel_left, fp_add_sub_cancel_left]
+
+private theorem curve_rule_eval (d x y : Fp)
+    (hc : d * (x * y) * (x * y) = y * y - x * x - 1) :
+    d * (x * (x * (y * (y * 1)))) =
+      fpOfInt 1 * (y * (y * 1)) + (fpOfInt (-1) * (x * (x * 1)) + (fpOfInt (-1) * 1 + 0)) := by
+  change d * (x * (x * (y * (y * 1)))) =
+    1 * (y * (y * 1)) + (-1 * (x * (x * 1)) + (-1 * 1 + 0))
+  simp only [Fin.mul_one, Fin.one_mul, Fin.add_zero, fp_neg_mul]
+  rw [← Fin.mul_assoc x y y, fp_mul_left_comm x (x * y) y, ← Fin.mul_assoc d, hc,
+      Fin.sub_eq_add_neg, Fin.sub_eq_add_neg, fp_add_assoc]
+
+private noncomputable def edRules2 : List (List Nat × FpPoly) :=
+  [([0, 1, 1, 2, 2], [(1, [2, 2]), (-1, [1, 1]), (-1, [])]),
+   ([0, 3, 3, 4, 4], [(1, [4, 4]), (-1, [3, 3]), (-1, [])])]
+
+private noncomputable def edRulesOnAff : List (List Nat × FpPoly) :=
+  ([2, 2, 3, 3, 4, 4],
+   [(1, [1, 1, 2, 2, 4, 4]), (-1, [1, 1, 2, 2, 3, 3]), (-1, [1, 1, 2, 2]),
+    (1, [1, 1, 3, 3, 4, 4]), (1, [3, 3, 4, 4])]) :: edRules2
+
+private noncomputable def edRulesAssoc : List (List Nat × FpPoly) :=
+  [([0, 1, 1, 2, 2], [(1, [2, 2]), (-1, [1, 1]), (-1, [])]),
+   ([0, 3, 3, 4, 4], [(1, [4, 4]), (-1, [3, 3]), (-1, [])]),
+   ([0, 5, 5, 6, 6], [(1, [6, 6]), (-1, [5, 5]), (-1, [])])]
+
+private noncomputable def edOnAffDiff : FpPoly :=
+  let pM := polyMulMod edRules2 2
+  let d : FpPoly := [(1, [0])]; let x1 : FpPoly := [(1, [1])]; let y1 : FpPoly := [(1, [2])]
+  let x2 : FpPoly := [(1, [3])]; let y2 : FpPoly := [(1, [4])]; let one : FpPoly := [(1, [])]
+  let A := polyAdd (pM x1 y2) (pM y1 x2); let B := polyAdd (pM y1 y2) (pM x1 x2)
+  let t := pM d (pM (pM (pM x1 y1) x2) y2); let U := polyAdd one t; let V := polySub one t
+  let lhs := pM (pM B U) (pM B U)
+  let rhs := polyAdd (polyAdd (pM (pM A V) (pM A V)) (pM (pM U V) (pM U V)))
+    (pM d (pM (pM A B) (pM A B)))
+  polyReduceN edRulesOnAff 2 (polySub lhs rhs)
+
+private noncomputable def edAssocDiff (isY : Bool) : FpPoly :=
+  let pM := polyMulMod edRulesAssoc 2
+  let d : FpPoly := [(1, [0])]; let x1 : FpPoly := [(1, [1])]; let y1 : FpPoly := [(1, [2])]
+  let x2 : FpPoly := [(1, [3])]; let y2 : FpPoly := [(1, [4])]; let x3 : FpPoly := [(1, [5])]
+  let y3 : FpPoly := [(1, [6])]; let one : FpPoly := [(1, [])]
+  let A12 := polyAdd (pM x1 y2) (pM y1 x2); let B12 := polyAdd (pM y1 y2) (pM x1 x2)
+  let t12 := pM (pM (pM (pM d x1) y1) x2) y2; let U12 := polyAdd one t12; let V12 := polySub one t12
+  let A23 := polyAdd (pM x2 y3) (pM y2 x3); let B23 := polyAdd (pM y2 y3) (pM x2 x3)
+  let t23 := pM (pM (pM (pM d x2) y2) x3) y3; let U23 := polyAdd one t23; let V23 := polySub one t23
+  if isY then
+    let Y12 := polyAdd (pM (pM B12 U12) y3) (pM (pM A12 V12) x3)
+    let ZY12 := polySub (pM U12 V12) (pM (pM (pM (pM d A12) B12) x3) y3)
+    let Y23 := polyAdd (pM (pM B23 U23) y1) (pM (pM A23 V23) x1)
+    let ZY23 := polySub (pM U23 V23) (pM (pM (pM (pM d A23) B23) x1) y1)
+    polySub (pM Y12 ZY23) (pM Y23 ZY12)
+  else
+    let X12 := polyAdd (pM (pM A12 V12) y3) (pM (pM B12 U12) x3)
+    let ZX12 := polyAdd (pM U12 V12) (pM (pM (pM (pM d A12) B12) x3) y3)
+    let X23 := polyAdd (pM (pM A23 V23) y1) (pM (pM B23 U23) x1)
+    let ZX23 := polyAdd (pM U23 V23) (pM (pM (pM (pM d A23) B23) x1) y1)
+    polySub (pM X12 ZX23) (pM X23 ZX12)
+
+private theorem edOnAffDiff_empty : edOnAffDiff.isEmpty = true := by decide +kernel
+private theorem edAssocDiffX_empty : (edAssocDiff false).isEmpty = true := by decide +kernel
+private theorem edAssocDiffY_empty : (edAssocDiff true).isEmpty = true := by decide +kernel
 
 private theorem affAdd_onAff {p q : Fp × Fp} (hp : OnAff p) (hq : OnAff q) :
     OnAff (affAdd p q) := by
-  have hRing : ∀ {R : Type} [Lean.Grind.CommRing R] (d x1 y1 x2 y2 iu iv : R),
+  have hRing : ∀ (d x1 y1 x2 y2 iu iv : Fp),
       y1 * y1 = x1 * x1 + 1 + d * ((x1 * y1) * (x1 * y1)) →
       y2 * y2 = x2 * x2 + 1 + d * ((x2 * y2) * (x2 * y2)) →
       let A := x1 * y2 + y1 * x2; let B := y1 * y2 + x1 * x2
@@ -466,37 +992,83 @@ private theorem affAdd_onAff {p q : Fp × Fp} (hp : OnAff p) (hq : OnAff q) :
       ((U * V) * (U * V)) * ((B * iv) * (B * iv)) =
       ((U * V) * (U * V)) * ((A * iu) * (A * iu) + 1 +
         d * (((A * iu) * (B * iv)) * ((A * iu) * (B * iv)))) := by
-    intro R _ d x1 y1 x2 y2 iu iv c1 c2 A B U V hiu hiv
+    intro d x1 y1 x2 y2 iu iv c1 c2 A B U V hiu hiv
     have hPoly : (B * U) * (B * U) =
         (A * V) * (A * V) + (U * V) * (U * V) + d * ((A * B) * (A * B)) := by
-      clear hiu hiv; dsimp only [A, B, U, V]; grind
-    have hClr : ∀ a b u v iu' iv' : R, u * iu' = 1 → v * iv' = 1 →
+      let env := fpEnv [d, x1, y1, x2, y2]
+      have rc1 := ring_curve_rew d x1 y1 c1
+      have rc2 := ring_curve_rew d x2 y2 c2
+      have hRules2 : ∀ r ∈ edRules2, monEval env r.1 = polyEval env r.2 := by
+        intro r hr
+        rcases List.mem_cons.mp hr with rfl | hr
+        · exact curve_rule_eval d x1 y1 rc1
+        · rcases List.mem_cons.mp hr with rfl | hr
+          · exact curve_rule_eval d x2 y2 rc2
+          · cases hr
+      have hS12 : monEval env [2, 2, 3, 3, 4, 4] =
+          polyEval env [(1, [1, 1, 2, 2, 4, 4]), (-1, [1, 1, 2, 2, 3, 3]), (-1, [1, 1, 2, 2]),
+            (1, [1, 1, 3, 3, 4, 4]), (1, [3, 3, 4, 4])] := by
+        have hEq : (x2 * y2) * (x2 * y2) * (y1 * y1 - x1 * x1 - 1) =
+            (x1 * y1) * (x1 * y1) * (y2 * y2 - x2 * x2 - 1) := by
+          rw [← rc1, ← rc2, Fin.mul_assoc d, Fin.mul_assoc d,
+              fp_mul_left_comm ((x2 * y2) * (x2 * y2)) d,
+              fp_mul_left_comm ((x1 * y1) * (x1 * y1)) d,
+              Fin.mul_comm ((x2 * y2) * (x2 * y2))]
+        have hP : ∀ a b : Fp, a * (a * (b * b)) = (a * b) * (a * b) := fun a b => by
+          rw [← Fin.mul_assoc a b b, fp_mul_left_comm a (a * b) b]
+        have hP3 : ∀ a b c : Fp, a * (a * (b * (b * c))) = (a * b) * (a * b) * c := fun a b c => by
+          rw [← Fin.mul_assoc b b c, ← Fin.mul_assoc a (b * b) c, ← Fin.mul_assoc a (a * (b * b)) c,
+              hP a b]
+        simp only [monEval, polyEval, env, fpEnv, Fin.mul_one, Fin.add_zero]
+        change y1 * (y1 * (x2 * (x2 * (y2 * y2)))) =
+          1 * (x1 * (x1 * (y1 * (y1 * (y2 * y2))))) +
+          (-1 * (x1 * (x1 * (y1 * (y1 * (x2 * x2))))) +
+          (-1 * (x1 * (x1 * (y1 * y1))) +
+          (1 * (x1 * (x1 * (x2 * (x2 * (y2 * y2))))) +
+          1 * (x2 * (x2 * (y2 * y2))))))
+        simp only [Fin.one_mul, fp_neg_mul]
+        have hL : y1 * (y1 * (x2 * (x2 * (y2 * y2)))) = (x2 * y2) * (x2 * y2) * (y1 * y1) := by
+          rw [hP x2 y2, ← Fin.mul_assoc y1 y1, Fin.mul_comm (y1 * y1)]
+        have h4 : x1 * (x1 * (x2 * (x2 * (y2 * y2)))) = (x2 * y2) * (x2 * y2) * (x1 * x1) := by
+          rw [hP x2 y2, ← Fin.mul_assoc x1 x1, Fin.mul_comm (x1 * x1)]
+        rw [hL, hP3 x1 y1 (y2 * y2), hP3 x1 y1 (x2 * x2), hP x1 y1, h4, hP x2 y2]
+        rw [fp_mul_sub, fp_mul_sub, fp_mul_sub, fp_mul_sub, Fin.mul_one, Fin.mul_one] at hEq
+        simp only [Fin.sub_eq_add_neg] at hEq
+        have hM := congrArg (· + ((x2 * y2) * (x2 * y2) * (x1 * x1) + (x2 * y2) * (x2 * y2))) hEq
+        rw [fp_add_assoc (_ + _), fp_add_left_comm (-((x2 * y2) * (x2 * y2))),
+            fp_add_comm (-((x2 * y2) * (x2 * y2))), fp_add_neg_cancel, Fin.add_zero,
+            fp_add_assoc, fp_neg_add_cancel, Fin.add_zero] at hM
+        rw [hM, fp_add_assoc, fp_add_assoc]
+      have hRulesOnAff : ∀ r ∈ edRulesOnAff, monEval env r.1 = polyEval env r.2 := by
+        intro r hr
+        rcases List.mem_cons.mp hr with rfl | hr
+        · exact hS12
+        · exact hRules2 r hr
+      have hZero := polyEval_eq_zero_of_isEmpty env edOnAffDiff edOnAffDiff_empty
+      unfold edOnAffDiff at hZero
+      rw [polyEval_reduceN env edRulesOnAff hRulesOnAff, polyEval_sub] at hZero
+      simp only [polyEval_add, polyEval_sub, polyEval_mulMod env edRules2 hRules2, polyEval,
+        monEval, env, fpEnv, fpOfInt_one, Fin.one_mul, Fin.mul_one, Fin.add_zero] at hZero
+      exact fp_eq_of_sub_eq_zero hZero
+    have hClr : ∀ a b u v iu' iv' : Fp, u * iu' = 1 → v * iv' = 1 →
         ((u * v) * (u * v)) * ((b * iv') * (b * iv')) = (b * u) * (b * u) ∧
         ((u * v) * (u * v)) * ((a * iu') * (a * iu') + 1 +
           d * (((a * iu') * (b * iv')) * ((a * iu') * (b * iv')))) =
         (a * v) * (a * v) + (u * v) * (u * v) + d * ((a * b) * (a * b)) := by
       intro a b u v iu' iv' hu hv
-      clear c1 c2 hiu hiv hPoly
       have hu' : (u * v) * (a * iu') = a * v := by
-        have h := (by clear hu hv; grind : (u * v) * (a * iu') = a * v * (u * iu'))
-        rw [h, hu]; clear hu hv h; grind
+        rw [fp_mul_ac4 u v a iu', Fin.mul_comm v iu', fp_mul_ac4 u a iu' v, hu, Fin.one_mul,
+            Fin.mul_comm]
       have hv' : (u * v) * (b * iv') = b * u := by
-        have h := (by clear hu hv hu'; grind : (u * v) * (b * iv') = b * u * (v * iv'))
-        rw [h, hv]; clear hu hv hu' h; grind
+        rw [fp_mul_ac4 u v b iv', hv, Fin.mul_one, Fin.mul_comm]
       have huv' : (u * v) * ((a * iu') * (b * iv')) = a * b := by
-        have h : (u * v) * ((a * iu') * (b * iv')) = a * b * (u * iu') * (v * iv') := by
-          clear hu hv hu' hv'; grind
-        rw [h, hu, hv]; clear hu hv hu' hv' h; grind
+        rw [fp_mul_ac4 a iu' b iv', fp_mul_ac4 u v (a * b) (iu' * iv'),
+            Fin.mul_comm u (a * b), Fin.mul_assoc (a * b), ← Fin.mul_assoc u v,
+            fp_mul_ac4 u v iu' iv', hu, hv, Fin.mul_one, Fin.mul_one]
       constructor
-      · have h2 : ((u * v) * (u * v)) * ((b * iv') * (b * iv')) =
-            ((u * v) * (b * iv')) * ((u * v) * (b * iv')) := by clear hu hv hu' hv' huv'; grind
-        rw [h2, hv']
-      · have h3 : ((u * v) * (u * v)) * ((a * iu') * (a * iu') + 1 +
-            d * (((a * iu') * (b * iv')) * ((a * iu') * (b * iv')))) =
-            ((u * v) * (a * iu')) * ((u * v) * (a * iu')) + (u * v) * (u * v) +
-            d * (((u * v) * ((a * iu') * (b * iv'))) * ((u * v) * ((a * iu') * (b * iv')))) := by
-          clear hu hv hu' hv' huv'; grind
-        rw [h3, hu', huv']
+      · rw [fp_mul_ac4 (u * v), hv']
+      · rw [fp_mul_add, fp_mul_add, Fin.mul_one, fp_mul_ac4 (u * v), hu',
+            fp_mul_left_comm ((u * v) * (u * v)) d, fp_mul_ac4 (u * v), huv']
     obtain ⟨hL, hR⟩ := hClr A B U V iu iv hiu hiv
     rw [hL, hR]; exact hPoly
   obtain ⟨hU, hV⟩ := aff_denom_ne_zero hp hq
@@ -512,7 +1084,7 @@ private theorem affAdd_onAff {p q : Fp × Fp} (hp : OnAff p) (hq : OnAff q) :
   unfold OnAff affAdd; dsimp only
   exact fp_mul_cancel_left hUV4 (hRing (toFp edD) p.1 p.2 q.1 q.2 _ _ hp hq hInvU hInvV)
 
-private theorem edwards_assoc_ring {R : Type} [Lean.Grind.CommRing R] (d x1 y1 x2 y2 x3 y3 : R)
+private theorem edwards_assoc_ring (d x1 y1 x2 y2 x3 y3 : Fp)
     (c1 : d * (x1 * y1) * (x1 * y1) = y1 * y1 - x1 * x1 - 1)
     (c2 : d * (x2 * y2) * (x2 * y2) = y2 * y2 - x2 * x2 - 1)
     (c3 : d * (x3 * y3) * (x3 * y3) = y3 * y3 - x3 * x3 - 1) :
@@ -529,44 +1101,62 @@ private theorem edwards_assoc_ring {R : Type} [Lean.Grind.CommRing R] (d x1 y1 x
     let Y23 := B23 * U23 * y1 + A23 * V23 * x1
     let ZY23 := U23 * V23 - d * A23 * B23 * x1 * y1
     X12 * ZX23 = X23 * ZX12 ∧ Y12 * ZY23 = Y23 * ZY12 := by
-  dsimp only; constructor <;> grind
+  let env := fpEnv [d, x1, y1, x2, y2, x3, y3]
+  have hRules : ∀ r ∈ edRulesAssoc, monEval env r.1 = polyEval env r.2 := by
+    intro r hr
+    rcases List.mem_cons.mp hr with rfl | hr
+    · exact curve_rule_eval d x1 y1 c1
+    · rcases List.mem_cons.mp hr with rfl | hr
+      · exact curve_rule_eval d x2 y2 c2
+      · rcases List.mem_cons.mp hr with rfl | hr
+        · exact curve_rule_eval d x3 y3 c3
+        · cases hr
+  have hX := polyEval_eq_zero_of_isEmpty env (edAssocDiff false) edAssocDiffX_empty
+  have hY := polyEval_eq_zero_of_isEmpty env (edAssocDiff true) edAssocDiffY_empty
+  unfold edAssocDiff at hX hY
+  simp only [Bool.false_eq_true, ↓reduceIte, polyEval_sub, polyEval_add,
+    polyEval_mulMod env edRulesAssoc hRules, polyEval, monEval, env, fpEnv, fpOfInt_one,
+    Fin.one_mul, Fin.mul_one, Fin.add_zero] at hX hY
+  exact ⟨fp_eq_of_sub_eq_zero hX, fp_eq_of_sub_eq_zero hY⟩
 
-private theorem ring_clr_prod {R : Type} [Lean.Grind.CommRing R]
-    (u v iu iv a b d x y : R) (hu : u * iu = 1) (hv : v * iv = 1) :
+private theorem ring_clr_prod
+    (u v iu iv a b d x y : Fp) (hu : u * iu = 1) (hv : v * iv = 1) :
     (u * v) * (1 + d * ((a * iu) * (b * iv) * x * y)) = u * v + d * a * b * x * y ∧
     (u * v) * (1 - d * ((a * iu) * (b * iv) * x * y)) = u * v - d * a * b * x * y ∧
     (u * v) * (1 + d * (x * y * (a * iu) * (b * iv))) = u * v + d * a * b * x * y ∧
     (u * v) * (1 - d * (x * y * (a * iu) * (b * iv))) = u * v - d * a * b * x * y := by
-  have e1 : (u * v) * (1 + d * ((a * iu) * (b * iv) * x * y)) =
-      u * v + d * a * b * x * y * (u * iu) * (v * iv) := by clear hu hv; grind
-  have e2 : (u * v) * (1 - d * ((a * iu) * (b * iv) * x * y)) =
-      u * v - d * a * b * x * y * (u * iu) * (v * iv) := by clear hu hv e1; grind
-  have e3 : (u * v) * (1 + d * (x * y * (a * iu) * (b * iv))) =
-      u * v + d * a * b * x * y * (u * iu) * (v * iv) := by clear hu hv e1 e2; grind
-  have e4 : (u * v) * (1 - d * (x * y * (a * iu) * (b * iv))) =
-      u * v - d * a * b * x * y * (u * iu) * (v * iv) := by clear hu hv e1 e2 e3; grind
-  rw [e1, e2, e3, e4, hu, hv]; clear hu hv e1 e2 e3 e4
-  exact ⟨by grind, by grind, by grind, by grind⟩
+  have h1 : (u * v) * (d * ((a * iu) * (b * iv) * x * y)) = d * a * b * x * y := by
+    rw [fp_mul_left_comm (u * v) d, Fin.mul_assoc ((a * iu) * (b * iv)),
+        ← Fin.mul_assoc (u * v), fp_mul_ac4 a iu b iv, fp_mul_ac4 u v (a * b) (iu * iv),
+        Fin.mul_comm u (a * b), Fin.mul_assoc (a * b), ← Fin.mul_assoc u v,
+        fp_mul_ac4 u v iu iv, hu, hv, Fin.mul_one, Fin.mul_one, ← Fin.mul_assoc (a * b),
+        ← Fin.mul_assoc d (a * b * x) y, ← Fin.mul_assoc d (a * b) x, ← Fin.mul_assoc d a b]
+  have h2 : x * y * (a * iu) * (b * iv) = (a * iu) * (b * iv) * x * y := by
+    rw [Fin.mul_assoc (x * y), Fin.mul_comm (x * y), ← Fin.mul_assoc ((a * iu) * (b * iv))]
+  rw [h2, fp_mul_add, fp_mul_sub, Fin.mul_one, h1]
+  exact ⟨rfl, rfl, rfl, rfl⟩
 
-private theorem ring_clr_lin {R : Type} [Lean.Grind.CommRing R]
-    (u v iu iv a b x y : R) (hu : u * iu = 1) (hv : v * iv = 1) :
+private theorem ring_clr_lin
+    (u v iu iv a b x y : Fp) (hu : u * iu = 1) (hv : v * iv = 1) :
     (u * v) * ((a * iu) * y + (b * iv) * x) = a * v * y + b * u * x ∧
     (u * v) * ((b * iv) * y + (a * iu) * x) = b * u * y + a * v * x ∧
     (u * v) * (x * (b * iv) + y * (a * iu)) = a * v * y + b * u * x ∧
     (u * v) * (y * (b * iv) + x * (a * iu)) = b * u * y + a * v * x := by
-  have e1 : (u * v) * ((a * iu) * y + (b * iv) * x) =
-      a * v * y * (u * iu) + b * u * x * (v * iv) := by clear hu hv; grind
-  have e2 : (u * v) * ((b * iv) * y + (a * iu) * x) =
-      b * u * y * (v * iv) + a * v * x * (u * iu) := by clear hu hv e1; grind
-  have e3 : (u * v) * (x * (b * iv) + y * (a * iu)) =
-      a * v * y * (u * iu) + b * u * x * (v * iv) := by clear hu hv e1 e2; grind
-  have e4 : (u * v) * (y * (b * iv) + x * (a * iu)) =
-      b * u * y * (v * iv) + a * v * x * (u * iu) := by clear hu hv e1 e2 e3; grind
-  rw [e1, e2, e3, e4, hu, hv]; clear hu hv e1 e2 e3 e4
-  exact ⟨by grind, by grind, by grind, by grind⟩
+  have hU : ∀ w : Fp, (u * v) * ((a * iu) * w) = a * v * w := fun w => by
+    rw [← Fin.mul_assoc (u * v), fp_mul_ac4 u v a iu, Fin.mul_comm v iu,
+        fp_mul_ac4 u a iu v, hu, Fin.one_mul]
+  have hV : ∀ w : Fp, (u * v) * ((b * iv) * w) = b * u * w := fun w => by
+    rw [← Fin.mul_assoc (u * v), fp_mul_ac4 u v b iv, hv, Fin.mul_one, Fin.mul_comm u b]
+  have h1 : (u * v) * ((a * iu) * y + (b * iv) * x) = a * v * y + b * u * x := by
+    rw [fp_mul_add, hU, hV]
+  have h2 : (u * v) * ((b * iv) * y + (a * iu) * x) = b * u * y + a * v * x := by
+    rw [fp_mul_add, hV, hU]
+  exact ⟨h1, h2,
+         by rw [Fin.mul_comm x, Fin.mul_comm y, fp_add_comm]; exact h1,
+         by rw [Fin.mul_comm y, Fin.mul_comm x]; exact h2⟩
 
-private theorem ring_assoc_clear_step {R : Type} [Lean.Grind.CommRing R]
-    (d A12 B12 u12 v12 iu12 iv12 A23 B23 u23 v23 iu23 iv23 x1 y1 x3 y3 iuL ivL iuR ivR : R)
+private theorem ring_assoc_clear_step
+    (d A12 B12 u12 v12 iu12 iv12 A23 B23 u23 v23 iu23 iv23 x1 y1 x3 y3 iuL ivL iuR ivR : Fp)
     (hu12 : u12 * iu12 = 1) (hv12 : v12 * iv12 = 1)
     (hu23 : u23 * iu23 = 1) (hv23 : v23 * iv23 = 1)
     (huL : (1 + d * ((A12 * iu12) * (B12 * iv12) * x3 * y3)) * iuL = 1)
@@ -589,26 +1179,26 @@ private theorem ring_assoc_clear_step {R : Type} [Lean.Grind.CommRing R]
   obtain ⟨_, _, hB1, hB2⟩ := ring_clr_prod u23 v23 iu23 iv23 A23 B23 d x1 y1 hu23 hv23
   obtain ⟨hC1, hC2, _, _⟩ := ring_clr_lin u12 v12 iu12 iv12 A12 B12 x3 y3 hu12 hv12
   obtain ⟨_, _, hD1, hD2⟩ := ring_clr_lin u23 v23 iu23 iv23 A23 B23 x1 y1 hu23 hv23
-  have hStep : ∀ (P1 P2 Q1 Q2 uL' iuL' uR' iuR' N1 N2 D1 D2 : R),
+  have hStep : ∀ (P1 P2 Q1 Q2 uL' iuL' uR' iuR' N1 N2 D1 D2 : Fp),
       uL' * iuL' = 1 → uR' * iuR' = 1 → P1 * uL' = D1 → P2 * uR' = D2 →
       P1 * Q1 = N1 → P2 * Q2 = N2 → N1 * D2 = N2 * D1 →
       ((P1 * uL') * (P2 * uR')) * (Q1 * iuL') = ((P1 * uL') * (P2 * uR')) * (Q2 * iuR') := by
     intro P1 P2 Q1 Q2 uL' iuL' uR' iuR' N1 N2 D1 D2 hL hR h1 h2 h3 h4 h5
-    clear hu12 hv12 hu23 hv23 huL hvL huR hvR hPolyX hPolyY hA1 hA2 hB1 hB2 hC1 hC2 hD1 hD2
     have hLHS : ((P1 * uL') * (P2 * uR')) * (Q1 * iuL') =
-        (P1 * Q1) * (P2 * uR') * (uL' * iuL') := by clear hL hR h1 h2 h3 h4 h5; grind
+        (P1 * Q1) * (P2 * uR') * (uL' * iuL') := by
+      rw [fp_mul_right_comm (P1 * uL') (P2 * uR'), fp_mul_ac4 P1 uL' Q1 iuL',
+          fp_mul_right_comm (P1 * Q1) (uL' * iuL')]
     have hRHS : ((P1 * uL') * (P2 * uR')) * (Q2 * iuR') =
-        (P2 * Q2) * (P1 * uL') * (uR' * iuR') := by clear hL hR h1 h2 h3 h4 h5 hLHS; grind
+        (P2 * Q2) * (P1 * uL') * (uR' * iuR') := by
+      rw [Fin.mul_comm (P1 * uL') (P2 * uR'), fp_mul_right_comm (P2 * uR') (P1 * uL'),
+          fp_mul_ac4 P2 uR' Q2 iuR', fp_mul_right_comm (P2 * Q2) (uR' * iuR')]
     rw [hLHS, hRHS, hL, hR, h1, h2, h3, h4, h5]
   exact ⟨hStep (u12 * v12) (u23 * v23) _ _ _ iuL _ iuR _ _ _ _ huL huR hA1 hB1 hC1 hD1 hPolyX,
          hStep (u12 * v12) (u23 * v23) _ _ _ ivL _ ivR _ _ _ _ hvL hvR hA2 hB2 hC2 hD2 hPolyY⟩
 
-private theorem ring_curve_rew {R : Type} [Lean.Grind.CommRing R] (d x y : R)
-    (h : y * y = x * x + 1 + d * ((x * y) * (x * y))) :
-    d * (x * y) * (x * y) = y * y - x * x - 1 := by grind
-
-private theorem ring_mul_assoc5 {R : Type} [Lean.Grind.CommRing R] (d a b c e : R) :
-    d * (a * b * c * e) = d * a * b * c * e := by grind
+private theorem ring_mul_assoc5 (d a b c e : Fp) :
+    d * (a * b * c * e) = d * a * b * c * e := by
+  rw [← Fin.mul_assoc d, ← Fin.mul_assoc d, ← Fin.mul_assoc d]
 
 private theorem affAdd_assoc {p q r : Fp × Fp} (hp : OnAff p) (hq : OnAff q) (hr : OnAff r) :
     affAdd (affAdd p q) r = affAdd p (affAdd q r) := by
@@ -677,8 +1267,13 @@ theorem extPointEquiv_symm {P Q : ExtPoint} (h : P.Equiv Q) : Q.Equiv P := ⟨h.
 theorem extPointEquiv_trans {P Q R : ExtPoint} (hQ : Q.Valid)
     (h1 : P.Equiv Q) (h2 : Q.Equiv R) : P.Equiv R := by
   rw [extPointEquiv_iff_fp] at h1 h2 ⊢
-  exact ⟨fp_mul_cancel_left (toFp_Z_ne_zero hQ) (by grind),
-         fp_mul_cancel_left (toFp_Z_ne_zero hQ) (by grind)⟩
+  have hStep : ∀ a b c : Fp,
+      a * toFp Q.Z = b * toFp P.Z → b * toFp R.Z = c * toFp Q.Z →
+      a * toFp R.Z = c * toFp P.Z := fun a b c hab hbc =>
+    fp_mul_cancel_left (toFp_Z_ne_zero hQ) (by
+      rw [← Fin.mul_assoc, Fin.mul_comm (toFp Q.Z) a, hab, fp_mul_right_comm, hbc,
+          Fin.mul_comm c (toFp Q.Z), Fin.mul_assoc])
+  exact ⟨hStep _ _ _ h1.1 h2.1, hStep _ _ _ h1.2 h2.2⟩
 
 theorem edPointAdd_congr {P1 P2 Q1 Q2 : ExtPoint}
     (hP1 : P1.Valid) (hP2 : P2.Valid) (hQ1 : Q1.Valid) (hQ2 : Q2.Valid)
@@ -828,7 +1423,7 @@ private theorem edNMul_add {P : ExtPoint} (hP : P.Valid) (m n : Nat) :
 private theorem edNMul_two_mul {P : ExtPoint} (hP : P.Valid) (n : Nat) :
     (edNMul (2 * n) P).Equiv (edPointDouble (edNMul n P)) := by
   rw [extPointEquiv_iff_aff (edNMul_valid hP (2 * n)) (edPointDouble_valid (edNMul_valid hP n)),
-      show 2 * n = n + n by omega, aff_edNMul_add hP n n, aff_edPointDouble (edNMul_valid hP n)]
+      Nat.two_mul, aff_edNMul_add hP n n, aff_edPointDouble (edNMul_valid hP n)]
 
 private theorem edNMul_mul {P : ExtPoint} (hP : P.Valid) (m n : Nat) :
     (edNMul (m * n) P).Equiv (edNMul m (edNMul n P)) := by
@@ -846,7 +1441,7 @@ private theorem edNMul_neg {P : ExtPoint} (hP : P.Valid) (n : Nat) :
   induction n with
   | zero =>
     rw [edNMul, edNMul, aff_edPointNeg edPointNeutral_valid, aff_edPointNeutral]
-    unfold affNeg affZero; exact Prod.ext (by grind) rfl
+    unfold affNeg affZero; exact Prod.ext fp_neg_zero rfl
   | succ n ih =>
     rw [edNMul, edNMul, aff_edPointAdd (edNMul_valid (edPointNeg_valid hP) n) (edPointNeg_valid hP),
         aff_edPointNeg (edPointAdd_valid (edNMul_valid hP n) hP),
@@ -899,7 +1494,7 @@ private theorem edScalarmultAux_equiv {P : ExtPoint} (hP : P.Valid) :
         Nat.mod_mod_of_dvd k ⟨2, by rw [Nat.pow_succ]⟩
       have h3 : (k % 2 ^ (r + 1)) / 2 ^ r = (k / 2 ^ r) % 2 := by
         rw [Nat.pow_succ, Nat.mul_comm, Nat.mod_mul_left_div_self]
-      rw [h2, h3, Nat.mul_comm (2 ^ r)] at h1; omega
+      rw [h2, h3, Nat.mul_comm (2 ^ r), Nat.add_comm] at h1; exact h1.symm
     have hDbl : aff (edNMul (2 ^ r) (edPointDouble Q)) = aff (edNMul (2 ^ (r + 1)) Q) := by
       have h2Eq : (edPointDouble Q).Equiv (edNMul 2 Q) := by
         rw [extPointEquiv_iff_aff h2Q (edNMul_valid hQ 2), aff_edPointDouble hQ, aff_edNMul_two hQ]
@@ -969,7 +1564,9 @@ theorem edOddMul_equiv_edNMul {P : ExtPoint} (hP : P.Valid) :
         aff_edPointDouble hP,
         (extPointEquiv_iff_aff (edOddMul_valid hP j) (edNMul_valid hP (2 * j + 1))).mp
           (edOddMul_equiv_edNMul hP j),
-        show 2 * (j + 1) + 1 = 2 + (2 * j + 1) by omega, aff_edNMul_add hP 2 (2 * j + 1),
+        show 2 * (j + 1) + 1 = 2 + (2 * j + 1) from by
+          rw [Nat.mul_add, Nat.mul_one, Nat.add_comm (2 * j) 2, Nat.add_assoc],
+        aff_edNMul_add hP 2 (2 * j + 1),
         aff_edNMul_two hP]
 
 private theorem edZMul_neg {P : ExtPoint} (hP : P.Valid) (a : Int) :
@@ -981,7 +1578,7 @@ private theorem edZMul_neg {P : ExtPoint} (hP : P.Valid) (a : Int) :
       change edPointNeutral.Equiv (edPointNeg edPointNeutral)
       rw [extPointEquiv_iff_aff edPointNeutral_valid (edPointNeg_valid edPointNeutral_valid),
           aff_edPointNeg edPointNeutral_valid, aff_edPointNeutral]
-      unfold affNeg affZero; exact Prod.ext (by grind) rfl
+      unfold affNeg affZero; exact Prod.ext fp_neg_zero.symm rfl
     | succ n => exact extPointEquiv_refl _
   | negSucc n => exact extPointEquiv_symm (edPointNeg_neg (edNMul_valid hP (n + 1)))
 
@@ -992,16 +1589,24 @@ private theorem aff_edZMul_add {P : ExtPoint} (hP : P.Valid) (a b : Int) :
         affAdd (aff (edNMul m P)) (affNeg (aff (edNMul n P))) := by
     intro m n
     by_cases hle : n ≤ m
-    · rw [show (m : Int) - (n : Int) = ((m - n : Nat) : Int) by omega]
+    · rw [(Int.ofNat_sub hle).symm]
       change aff (edNMul (m - n) P) = _
       have hm := aff_edNMul_add hP (m - n) n; rw [Nat.sub_add_cancel hle] at hm
       rw [hm, affAdd_assoc (aff_onCurve (edNMul_valid hP (m - n))).1
             (aff_onCurve (edNMul_valid hP n)).1 (onAff_neg (aff_onCurve (edNMul_valid hP n)).1),
           affAdd_neg_right (aff_onCurve (edNMul_valid hP n)).1, affAdd_zero_right]
-    · rw [show (m : Int) - (n : Int) = Int.negSucc (n - m - 1) by omega]
-      change aff (edPointNeg (edNMul (n - m - 1 + 1) P)) = _
-      rw [show n - m - 1 + 1 = n - m by omega, aff_edPointNeg (edNMul_valid hP (n - m))]
-      have hn := aff_edNMul_add hP (n - m) m; rw [Nat.sub_add_cancel (by omega)] at hn
+    · have hlt : m < n := Nat.lt_of_not_ge hle
+      have hPos : 0 < n - m := Nat.sub_pos_of_lt hlt
+      let k := n - m - 1
+      have hSub1 : k + 1 = n - m := Nat.sub_add_cancel hPos
+      have hmn : m + (k + 1) = n := by rw [hSub1, Nat.add_sub_of_le (Nat.le_of_lt hlt)]
+      have hInt : (m : Int) - (n : Int) = Int.negSucc k := by
+        rw [← hmn, Int.natCast_add, Int.sub_eq_add_neg, Int.neg_add, ← Int.add_assoc,
+            Int.add_right_neg, Int.zero_add]; rfl
+      rw [hInt]
+      change aff (edPointNeg (edNMul (k + 1) P)) = _
+      rw [hSub1, aff_edPointNeg (edNMul_valid hP (n - m))]
+      have hn := aff_edNMul_add hP (n - m) m; rw [Nat.sub_add_cancel (Nat.le_of_lt hlt)] at hn
       rw [hn, affAdd_neg_add (aff_onCurve (edNMul_valid hP (n - m))).1
             (aff_onCurve (edNMul_valid hP m)).1,
           affAdd_comm (affNeg (aff (edNMul (n - m) P))),
@@ -1014,20 +1619,22 @@ private theorem aff_edZMul_add {P : ExtPoint} (hP : P.Valid) (a b : Int) :
     cases b with
     | ofNat n => exact aff_edNMul_add hP m n
     | negSucc n =>
-      rw [show Int.ofNat m + Int.negSucc n = (m : Int) - ((n + 1 : Nat) : Int) by
-            simp only [Int.ofNat_eq_natCast, Int.negSucc_eq]; omega,
+      rw [show Int.ofNat m + Int.negSucc n = (m : Int) - ((n + 1 : Nat) : Int) from by
+            rw [Int.ofNat_eq_natCast, Int.negSucc_eq, Int.sub_eq_add_neg]; rfl,
           hSubNat m (n + 1)]; dsimp only [edZMul]; rw [aff_edPointNeg (edNMul_valid hP (n + 1))]
   | negSucc m =>
     cases b with
     | ofNat n =>
-      rw [show Int.negSucc m + Int.ofNat n = (n : Int) - ((m + 1 : Nat) : Int) by
-            simp only [Int.ofNat_eq_natCast, Int.negSucc_eq]; omega,
+      rw [show Int.negSucc m + Int.ofNat n = (n : Int) - ((m + 1 : Nat) : Int) from by
+            rw [Int.add_comm, Int.ofNat_eq_natCast, Int.negSucc_eq, Int.sub_eq_add_neg]; rfl,
           hSubNat n (m + 1), affAdd_comm]; dsimp only [edZMul]
       rw [aff_edPointNeg (edNMul_valid hP (m + 1))]
     | negSucc n =>
-      rw [show Int.negSucc m + Int.negSucc n = Int.negSucc (m + n + 1) by omega]
+      rw [show Int.negSucc m + Int.negSucc n = Int.negSucc (m + n + 1) from rfl]
       dsimp only [edZMul]
-      rw [show m + n + 1 + 1 = (m + 1) + (n + 1) by omega,
+      rw [show m + n + 1 + 1 = (m + 1) + (n + 1) from by
+            rw [Nat.add_assoc m n 1, Nat.add_comm n 1, ← Nat.add_assoc m 1 n, Nat.add_assoc,
+                Nat.add_comm 1 n],
           aff_edPointNeg (edNMul_valid hP ((m + 1) + (n + 1))), aff_edNMul_add hP (m + 1) (n + 1),
           affAdd_neg_add (aff_onCurve (edNMul_valid hP (m + 1))).1
             (aff_onCurve (edNMul_valid hP (n + 1))).1,
@@ -1042,7 +1649,7 @@ private theorem edZMul_add {P : ExtPoint} (hP : P.Valid) (a b : Int) :
 private theorem edZMul_two_mul {P : ExtPoint} (hP : P.Valid) (a : Int) :
     (edZMul (2 * a) P).Equiv (edPointDouble (edZMul a P)) := by
   rw [extPointEquiv_iff_aff (edZMul_valid hP (2 * a)) (edPointDouble_valid (edZMul_valid hP a)),
-      show 2 * a = a + a by omega, aff_edZMul_add hP a a, aff_edPointDouble (edZMul_valid hP a)]
+      Int.two_mul, aff_edZMul_add hP a a, aff_edPointDouble (edZMul_valid hP a)]
 
 /-- **Straus Double-Scalar-Multiplication Loop-Step Invariant (`<= std3`):**
 For any `A.Valid`, `B.Valid`, accumulator `Q ≡ [u]A + [v]B`, and signed NAF digits `dA, dB : Int`,
@@ -1063,8 +1670,8 @@ theorem edZMul_straus_step {A B Q : ExtPoint} (hA : A.Valid) (hB : B.Valid) (hQ 
       aff_edPointAdd (edPointDouble_valid hQ) hdA, aff_edPointDouble hQ, hQEq,
       aff_edPointAdd (edZMul_valid hA (2 * u + dA)) (edZMul_valid hB (2 * v + dB)),
       aff_edZMul_add hA (2 * u) dA, aff_edZMul_add hB (2 * v) dB,
-      show 2 * u = u + u by omega, aff_edZMul_add hA u u,
-      show 2 * v = v + v by omega, aff_edZMul_add hB v v]
+      Int.two_mul u, aff_edZMul_add hA u u,
+      Int.two_mul v, aff_edZMul_add hB v v]
   have au := (aff_onCurve hu).1; have av := (aff_onCurve hv).1
   have adA := (aff_onCurve hdA).1; have adB := (aff_onCurve hdB).1
   have a2u := affAdd_onAff au au; have a2v := affAdd_onAff av av
@@ -1084,7 +1691,8 @@ private theorem nafSumPrefix_shift (naf : Nat → UInt8) :
   | 0 => by simp [nafSumPrefix]
   | n + 1 => by
     rw [nafSumPrefix, nafSumPrefix_shift naf n, nafSumPrefix, Int.mul_add, Int.add_assoc]
-    congr 1; congr 1; rw [Int.pow_succ]; grind
+    congr 1; congr 1
+    rw [Int.pow_succ, ← Int.mul_assoc, Int.mul_comm (2 : Int), Int.mul_assoc]
 
 private theorem nafHorner_eq_nafSumPrefix (naf : Nat → UInt8) :
     ∀ n, nafHorner naf n = nafSumPrefix naf n
@@ -1122,16 +1730,26 @@ theorem edPointEncode_inj {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid)
   have hVal : yP + xP % 2 * 2 ^ 255 = yQ + xQ % 2 * 2 ^ 255 := by
     have hL := congrArg leBytesToNat hEnc; dsimp only [edPointEncode] at hL
     rw [leBytesToNat_natToLEBytes, leBytesToNat_natToLEBytes] at hL
-    have hxP2 : xP % 2 < 2 := Nat.mod_lt _ (by decide)
-    have hxQ2 : xQ % 2 < 2 := Nat.mod_lt _ (by decide)
+    have hxP2 : xP % 2 ≤ 1 := Nat.le_of_lt_succ (Nat.mod_lt _ (by decide))
+    have hxQ2 : xQ % 2 ≤ 1 := Nat.le_of_lt_succ (Nat.mod_lt _ (by decide))
     have h256 : 2 ^ (8 * 32) = 2 * 2 ^ 255 := by decide +kernel
-    have hLtP : yP + xP % 2 * 2 ^ 255 < 2 ^ (8 * 32) := by rw [h256]; omega
-    have hLtQ : yQ + xQ % 2 * 2 ^ 255 < 2 ^ (8 * 32) := by rw [h256]; omega
+    have hLtP : yP + xP % 2 * 2 ^ 255 < 2 ^ (8 * 32) := by
+      rw [h256, Nat.two_mul]
+      exact Nat.add_lt_add_of_lt_of_le hyP
+        (Nat.le_trans (Nat.mul_le_mul_right _ hxP2) (Nat.le_of_eq (Nat.one_mul _)))
+    have hLtQ : yQ + xQ % 2 * 2 ^ 255 < 2 ^ (8 * 32) := by
+      rw [h256, Nat.two_mul]
+      exact Nat.add_lt_add_of_lt_of_le hyQ
+        (Nat.le_trans (Nat.mul_le_mul_right _ hxQ2) (Nat.le_of_eq (Nat.one_mul _)))
     change (yP + xP % 2 * 2 ^ 255) % 2 ^ (8 * 32) = (yQ + xQ % 2 * 2 ^ 255) % 2 ^ (8 * 32) at hL
     rwa [Nat.mod_eq_of_lt hLtP, Nat.mod_eq_of_lt hLtQ] at hL
-  have hyEq : yP = yQ := by omega
-  have hPar : xP % 2 = xQ % 2 :=
-    Nat.eq_of_mul_eq_mul_right (Nat.two_pow_pos 255) (by omega)
+  have hyEq : yP = yQ := by
+    have hM := congrArg (· % 2 ^ 255) hVal
+    rwa [Nat.add_mul_mod_self_right, Nat.add_mul_mod_self_right,
+         Nat.mod_eq_of_lt hyP, Nat.mod_eq_of_lt hyQ] at hM
+  have hPar : xP % 2 = xQ % 2 := by
+    rw [hyEq] at hVal
+    exact Nat.eq_of_mul_eq_mul_right (Nat.two_pow_pos 255) (Nat.add_left_cancel hVal)
   have hFpXP : toFp xP = (aff P).1 := toFp_feMul _ _
   have hFpYP : toFp yP = (aff P).2 := toFp_feMul _ _
   have hFpXQ : toFp xQ = (aff Q).1 := toFp_feMul _ _
@@ -1142,62 +1760,91 @@ theorem edPointEncode_inj {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid)
   have hDenNe : 1 + toFp edD * (toFp yP * toFp yP) ≠ 0 := fun h0 => by
     by_cases hy0 : toFp yP = 0
     · rw [hy0] at h0; exact absurd h0 (by decide)
-    · exact fp_div_neg_sq_ne_edD (u := 1) hy0 (by grind)
-  have hSqEq : toFp xP * toFp xP = toFp xQ * toFp xQ :=
-    fp_mul_cancel_left hDenNe (by rw [hYfp] at cP; grind)
+    · exact fp_div_neg_sq_ne_edD (u := 1) hy0
+        ((fp_neg_unique h0).symm.trans (congrArg (-·) (Fin.mul_one 1).symm))
+  have hSqEq : toFp xP * toFp xP = toFp xQ * toFp xQ := by
+    apply fp_mul_cancel_left hDenNe
+    rw [hYfp] at cP ⊢
+    have hSub : ∀ x y : Fp, y * y = x * x + 1 + toFp edD * ((x * y) * (x * y)) →
+        (1 + toFp edD * (y * y)) * (x * x) = y * y - 1 := fun x y hc => by
+      rw [fp_add_mul, Fin.one_mul, Fin.mul_assoc (toFp edD), Fin.mul_comm (y * y),
+          fp_mul_ac4 x x y y]
+      exact (fp_add_sub_cancel_right _ 1).symm.trans (by
+        rw [fp_add_assoc (x * x), fp_add_comm (toFp edD * _), ← fp_add_assoc (x * x), ← hc])
+    exact (hSub _ _ cP).trans (hSub _ _ cQ).symm
   have hXfp : toFp xP = toFp xQ := by
-    rcases fp_mul_zero_iff.mp
-        (by grind : (toFp xP - toFp xQ) * (toFp xP + toFp xQ) = 0) with hS | hN
-    · grind
+    have hDiff : (toFp xP - toFp xQ) * (toFp xP + toFp xQ) = 0 := by
+      rw [fp_diff_sq, hSqEq, fp_sub_self]
+    rcases fp_mul_zero_iff.mp hDiff with hS | hN
+    · exact fp_eq_of_sub_eq_zero hS
     · have hSum : (xP + xQ) % p25519 = 0 := by
         have hv := congrArg Fin.val hN
         change (xP % p25519 + xQ % p25519) % p25519 = 0 at hv; rwa [← Nat.add_mod] at hv
       have hLtP : xP < p25519 := feMul_lt P.X (feInv P.Z)
       have hLtQ : xQ < p25519 := feMul_lt Q.X (feInv Q.Z)
       by_cases h0 : xP + xQ = 0
-      · rw [show xP = 0 by omega, show xQ = 0 by omega]
+      · rw [Nat.eq_zero_of_add_eq_zero_right h0, Nat.eq_zero_of_add_eq_zero_left h0]
       · rcases Nat.dvd_of_mod_eq_zero hSum with ⟨k, hk⟩
         have hEqP : xP + xQ = p25519 := by
-          have hSumLt : xP + xQ < 2 * p25519 := by omega
+          have hSumLt : xP + xQ < 2 * p25519 := by
+            rw [Nat.two_mul]; exact Nat.add_lt_add hLtP hLtQ
           cases k with
-          | zero => simp at hk; omega
+          | zero => rw [Nat.mul_zero] at hk; exact absurd hk h0
           | succ k =>
             cases k with
             | zero => simpa using hk
             | succ k =>
-              have hk' : xP + xQ = p25519 * (k + 2) := hk
               have hGe : 2 * p25519 ≤ p25519 * (k + 2) := by
-                rw [Nat.mul_comm 2 p25519]; exact Nat.mul_le_mul_left p25519 (by omega)
-              omega
+                rw [Nat.mul_comm 2 p25519]
+                exact Nat.mul_le_mul_left p25519 (Nat.le_add_left 2 k)
+              rw [hk] at hSumLt
+              exact absurd hSumLt (Nat.not_lt_of_ge hGe)
         have hpOdd : p25519 % 2 = 1 := by decide +kernel
-        omega
+        have hEven : (xP + xQ) % 2 = 0 := by
+          rw [Nat.add_mod, hPar, ← Nat.two_mul, Nat.mul_mod_right]
+        rw [hEqP, hpOdd] at hEven; exact absurd hEven (by decide)
   exact Prod.ext (by rw [← hFpXP, ← hFpXQ, hXfp]) (by rw [← hFpYP, ← hFpYQ, hYfp])
 
-private theorem ring_sq_factor {R} [Lean.Grind.CommRing R] (z : R) (h : z * z = 1) :
-    (z - 1) * (z + 1) = 0 := by grind
-private theorem ring_unit_mul {R} [Lean.Grind.CommRing R] (a z : R) :
+private theorem ring_sq_factor (z : Fp) (h : z * z = 1) :
+    (z - 1) * (z + 1) = 0 := by
+  rw [fp_diff_sq, h, Fin.mul_one, fp_sub_self]
+private theorem ring_unit_mul (a z : Fp) :
     (z - 1 = 0 → a * z = a) ∧ (z + 1 = 0 → a * z = -a) :=
-  ⟨fun h => by grind, fun h => by grind⟩
-private theorem ring_zero_facts {R} [Lean.Grind.CommRing R] (v a : R) :
+  ⟨fun h => by rw [fp_eq_of_sub_eq_zero h, Fin.mul_one],
+   fun h => by rw [fp_add_comm z 1] at h; rw [(fp_neg_unique h).symm, fp_mul_neg, Fin.mul_one]⟩
+private theorem ring_zero_facts (v a : Fp) :
     v * (0 * 0) = 0 ∧ (-a = 0 → a = 0) ∧ (a + 1 = 0 → a = -(1 * 1)) :=
-  ⟨by grind, fun h => by grind, fun h => by grind⟩
-private theorem ring_mul4_assoc {R} [Lean.Grind.CommRing R] (a b : R) :
-    a * (b * b * b * b) = a * ((b * b) * (b * b)) := by grind
-private theorem nat_mul_sq_swap (a b : Nat) : a * b * (a * b) = (a * a) * (b * b) := by grind
+  ⟨by rw [Fin.mul_zero, Fin.mul_zero],
+   fun h => by have h1 := congrArg (-·) h; rwa [fp_neg_neg, fp_neg_zero] at h1,
+   fun h => (fp_neg_unique (fp_add_comm a 1 ▸ h)).symm.trans (congrArg (-·) (Fin.mul_one 1).symm)⟩
+private theorem ring_mul4_assoc (a b : Fp) :
+    a * (b * b * b * b) = a * ((b * b) * (b * b)) := by
+  rw [Fin.mul_assoc (b * b)]
+private theorem nat_mul_sq_swap (a b : Nat) : a * b * (a * b) = (a * a) * (b * b) := by
+  rw [Nat.mul_assoc a b (a * b), ← Nat.mul_assoc b a b, Nat.mul_comm b a,
+      Nat.mul_assoc a b b, ← Nat.mul_assoc a a (b * b)]
 
-private theorem ring_decode_identities {R : Type} [Lean.Grind.CommRing R] (d x y u v : R)
+private theorem ring_decode_identities (d x y u v : Fp)
     (hc : y * y = x * x + 1 + d * ((x * y) * (x * y)))
     (hu : u = y * y - 1) (hv : v = d * (y * y) + 1) :
     v * (x * x) = u ∧
     u * (((v * v) * v) * ((v * v) * (v * v))) = (x * (v * v * v * v)) * (x * (v * v * v * v)) ∧
     v * ((u * ((v * v) * v)) * (u * ((v * v) * v))) =
       u * (u * (((v * v) * v) * ((v * v) * (v * v)))) := by
-  have h1 : v * (x * x) = u := by grind
+  have h1 : v * (x * x) = u := by
+    rw [hu, hv, fp_add_mul, Fin.one_mul, Fin.mul_assoc d, Fin.mul_comm (y * y), fp_mul_ac4 x x y y,
+        fp_add_comm]
+    exact (fp_add_sub_cancel_right _ 1).symm.trans (by
+      rw [fp_add_assoc (x * x), fp_add_comm (d * _), ← fp_add_assoc (x * x), ← hc])
   refine ⟨h1, ?_, ?_⟩
-  · have h2 : u * (((v * v) * v) * ((v * v) * (v * v))) =
-        (v * (x * x)) * (((v * v) * v) * ((v * v) * (v * v))) := by rw [h1]
-    rw [h2]; clear hc hu hv h1 h2; grind
-  · clear hc hu hv h1; grind
+  · rw [← h1, fp_mul_ac4 x (v * v * v * v) x (v * v * v * v),
+        Fin.mul_comm (v * (x * x)), Fin.mul_comm (x * x), ← Fin.mul_assoc]
+    congr 1
+    simp only [Fin.mul_assoc]
+  · rw [fp_mul_ac4 u ((v * v) * v) u ((v * v) * v), fp_mul_left_comm v (u * u),
+        Fin.mul_assoc u u]
+    congr 2
+    simp only [Fin.mul_assoc]
 
 private theorem edPointDecodeX_some {y signBit u v cand : Nat}
     (hVC : feMul v (feSqr cand) = u ∨ feMul v (feSqr cand) = feNeg u)
@@ -1231,8 +1878,11 @@ theorem edPointDecode_edPointEncode {P : ExtPoint} (hP : P.Valid) :
   have hRaw : leBytesToNat (edPointEncode P) = y + x % 2 * 2 ^ 255 := by
     dsimp only [edPointEncode]; rw [leBytesToNat_natToLEBytes]
     have h256 : 2 ^ (8 * 32) = 2 * 2 ^ 255 := by decide +kernel
-    have hx2 : x % 2 < 2 := Nat.mod_lt _ (by decide)
-    exact Nat.mod_eq_of_lt (by rw [h256]; omega)
+    have hx2 : x % 2 ≤ 1 := Nat.le_of_lt_succ (Nat.mod_lt _ (by decide))
+    exact Nat.mod_eq_of_lt (by
+      rw [h256, Nat.two_mul]
+      exact Nat.add_lt_add_of_lt_of_le hy255
+        (Nat.le_trans (Nat.mul_le_mul_right _ hx2) (Nat.le_of_eq (Nat.one_mul _))))
   have hYDec : leBytesToNat (edPointEncode P) % 2 ^ 255 = y := by
     rw [hRaw, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hy255]
   have hSbDec : leBytesToNat (edPointEncode P) / 2 ^ 255 = x % 2 := by
@@ -1293,7 +1943,7 @@ theorem edPointDecode_edPointEncode {P : ExtPoint} (hP : P.Valid) :
           dsimp only [cand, feSqr, feMul]
           rw [hPow, Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod, nat_mul_sq_swap,
               Nat.mul_mod (uv3 * uv3), ← Nat.mul_mod (uv7 ^ _), ← Nat.pow_add,
-              show (p25519 - 5) / 8 + (p25519 - 5) / 8 = 2 * ((p25519 - 5) / 8) by omega]
+              (Nat.two_mul _).symm]
         have hVuv3 : (v * (uv3 * uv3)) % p25519 = (u * uv7) % p25519 := by
           apply toFp_eq_iff.mp; simp only [toFp_mul]
           dsimp only [uv7, uv3, v7, v4, v3, v2]; simp only [toFp_feMul, toFp_feSqr]; exact hVuv3Id
@@ -1305,8 +1955,7 @@ theorem edPointDecode_edPointEncode {P : ExtPoint} (hP : P.Valid) :
               rw [← Nat.mul_assoc, Nat.mul_mod (v * (uv3 * uv3 % p25519)),
                   Nat.mul_mod v (uv3 * uv3 % p25519), Nat.mod_mod, ← Nat.mul_mod v, hVuv3,
                   Nat.mod_mod, ← Nat.mul_mod (u * uv7), Nat.mul_assoc,
-                  ← Nat.pow_succ', Nat.succ_eq_add_one,
-                  show 2 * ((p25519 - 5) / 8) + 1 = 1 + 2 * ((p25519 - 5) / 8) by omega]
+                  ← Nat.pow_succ', Nat.succ_eq_add_one, Nat.add_comm _ 1]
           _ = (u * w ^ ((p25519 - 1) / 2)) % p25519 := by
               rw [Nat.mul_mod u, Nat.pow_mod uv7, huv7Eq, ← Nat.pow_mod, ← Nat.pow_two,
                   ← Nat.pow_mul,
@@ -1338,7 +1987,7 @@ theorem edPointDecode_edPointEncode {P : ExtPoint} (hP : P.Valid) :
   have hDecSome : ∃ R, edPointDecode (edPointEncode P) = some R := by
     unfold edPointDecode
     simp only [hBsLen, ne_eq, not_true_eq_false, ↓reduceIte, hYDec, hSbDec,
-      show ¬ (y ≥ p25519) by omega]
+      Nat.not_le_of_gt hyLt]
     refine edPointDecodeX_some (u := u) (v := v) (cand := cand) hVCand
       (fun h1 hc0 hOdd => hNoZeroOdd ?_ hOdd)
       (fun h2 hcm0 hOdd => hNoZeroOdd ?_ hOdd)

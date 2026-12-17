@@ -117,7 +117,7 @@ theorem c0_map_hash_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_map_hash.as) (m : Mem 64) (Q : Post c0_map_hash.rs) (X : XPost),
     c0MapHashSpec xs m Q X → Func.wp Γ c0_map_hash.body xs m Q X := by
   dsimp [c0_map_hash]; rintro ⟨k, ⟨⟩⟩ m Q X hQ; dsimp only [c0MapHashSpec, mapHashVal] at hQ
-  unfold Func.wp c0_map_hash_body; sym => fsteps
+  sym => fsteps
 
 /-- WP soundness proof for `c0_map_insert_fresh`. -/
 theorem c0_map_insert_fresh_wp (Γ : Env) (hHash : Γ.Has "c0_map_hash" c0MapHashSpec) :
@@ -130,7 +130,6 @@ theorem c0_map_insert_fresh_wp (Γ : Env) (hHash : Γ.Has "c0_map_hash" c0MapHas
   have hcap_264 : cap < 2 ^ 64 := by unfold mapMaxCap at hmax; omega
   have hcap_bv : (BitVec.ofNat 64 cap).toNat = cap := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcap_264]
-  unfold Func.wp c0_map_insert_fresh_body
   sym => fsteps; ftactic =>
     apply wp_call_of_spec; apply hHash; dsimp only [vals, Arg.val, c0MapHashSpec]
     sym => fsteps_nogrp; ftactic =>
@@ -279,7 +278,6 @@ theorem c0_map_rehash_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
     c0MapRehashSpec xs m Q X → Func.wp Γ c0_map_rehash.body xs m Q X := by
   dsimp [c0_map_rehash]; rintro ⟨h, mPtr, newCap, ⟨⟩⟩ m Q X
     ⟨poolBase, poolCap, live, tbl, len, used, cap, bufCap, slots, mdl, R, hwf, hm, hQ⟩
-  unfold Func.wp c0_map_rehash_body
   have hmem := hwf.1; have ⟨hlen_le_max, _, _⟩ := HashMap.MemWf_len_cap_le hmem
   have hlen1_264 : len + 1 < 2 ^ 64 := by unfold mapMaxCap at hlen_le_max; omega
   have hhdr_m : (bytes mPtr (mapHdr tbl len used cap).toBytes ⋆
@@ -675,7 +673,6 @@ theorem c0_map_init_wp (Γ : Env) (hRehash : Γ.Has "c0_map_rehash" c0MapRehashS
   have hm_reg2 : (region mPtr 32 ⋆ (AllocHeapInv h poolBase poolCap live ⋆ R)) m := by
     rw [← show region mPtr mapHdrBytes = region mPtr 32 from rfl]; fperm hm_reg
   obtain ⟨m0, hm_m0⟩ := C0Map.of_region_frame hm_reg2; clear hm_reg hm_reg2
-  unfold Func.wp c0_map_init_body
   by_cases h0 : initCap = 0#64
   · subst h0
     sym =>
@@ -723,7 +720,6 @@ theorem c0_map_free_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
     c0MapFreeSpec xs m Q X → Func.wp Γ c0_map_free.body xs m Q X := by
   dsimp [c0_map_free]; rintro ⟨h, mPtr, ⟨⟩⟩ m Q X
     ⟨poolBase, poolCap, live, tbl, len, used, cap, bufCap, slots, mdl, R, hwf, hm, hQ⟩
-  unfold Func.wp c0_map_free_body
   by_cases hb : tbl = 0#64
   · subst hb; have hmem0 := hwf.1; unfold HashMap.MemWf at hmem0; simp only [↓reduceIte] at hmem0
     rcases hmem0 with ⟨rfl, rfl, rfl, rfl, rfl, _⟩; unfold HashMap.At at hm
@@ -816,7 +812,7 @@ private theorem wp_map_lookup_body {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
         region (tbl + BitVec.ofNat 64 (24 * cap)) (bufCap - 24 * cap) ⋆ R) m →
       wp Γ Q X (@onHit Val Cont mPtr tbl (BitVec.ofNat 64 idx)) m) :
     Func.wp Γ fnBody (mPtr, key, ()) m Q X := by
-  subst hBody; unfold Func.wp; dsimp only [mapLookupBody]
+  subst hBody; change wp Γ Q X _ m; dsimp only [mapLookupBody]
   by_cases htbl0 : tbl = 0#64
   · have htb := htbl0
     subst htbl0; rcases memWf_zero rfl hwf with ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -999,7 +995,6 @@ theorem c0_map_put_wp (Γ : Env) (hHash : Γ.Has "c0_map_hash" c0MapHashSpec)
   dsimp [c0_map_put]
   rintro ⟨h, mPtr, key, val, ⟨⟩⟩ m Q X
     ⟨poolBase, poolCap, live, tbl, len, used, cap, bufCap, slots, mdl, R, hwf, hm, hQ⟩
-  unfold Func.wp c0_map_put_body
   have hmem := hwf.1
   have ⟨hlen_le_max, hcap_le_max, hlu⟩ := HashMap.MemWf_len_cap_le hmem
   have hcap_264 : cap < 2 ^ 64 := by unfold mapMaxCap at hcap_le_max; omega
