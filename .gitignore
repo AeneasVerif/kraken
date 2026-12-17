@@ -7,3 +7,6 @@
 asm-tests/test
 __pycache__/
 *.orig
+
+# KrakenASL: Arm spec downloads and everything derived from them (not redistributable)
+/KrakenASL/.cache/

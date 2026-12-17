@@ -1,0 +1,60 @@
+// KrakenASL: the declarations that Arm's A-profile ASL (release 2026-12)
+// uses but does not provide. The implementation-defined interface
+// (`ImpDef*`, `Unimplemented`) is declared by the spec itself as `impdef`
+// functions; these three are not declared anywhere.
+//
+// - `IsFeatureImplemented`: which architecture features the processor has.
+//   In the Lean translation every call reads the universally quantified
+//   parameter `F : Features`; the body here is only for type-checking and
+//   `aslref` runs, which supply their own feature set.
+// - `ReservedEncoding`, `See`: decode markers in instruction pseudocode
+//   (a reserved encoding; "see another instruction"). Reaching either is a
+//   model failure in the Lean translation.
+//
+// This file is our own text, not Arm's.
+
+readonly func IsFeatureImplemented(f : Feature) => boolean
+begin
+    return FALSE;
+end;
+
+noreturn func ReservedEncoding()
+begin
+    unreachable;
+end;
+
+func See(s : string)
+begin
+    return;
+end;
+
+// Register-family types. The shared pseudocode uses these as the type of
+// an accessor that selects a register by exception level (`SCTLR_EL`,
+// `ESR_EL`, ...), but the machine-readable release defines none of them.
+// Each is given the layout of its EL1 (or, for stage 2, EL2) register.
+// TRUSTED: where the registers of a family differ in layout, a field read
+// through the family type uses the EL1 layout. Recorded in TRUST.md; for
+// Kraken's user-mode scope only fields whose position is the same across
+// the family may be relied on, which the proofs must check.
+type SCTLRType of SCTLR_EL1_Type;
+type ESRType of ESR_EL1_Type;
+type MAIRType of bits(64);
+type PMBSRType of PMBSR_EL1_Type;
+type TRBSRType of TRBSR_EL1_Type;
+type S1PIRType of PIR_EL1_Type;
+type S2PIRType of PIR_EL2_Type;
+type S1PORType of POR_EL1_Type;
+
+// Implementation parameters the release uses but does not declare. ASL's
+// `config` storage is the language's mechanism for values fixed by the
+// implementation; in the Lean translation each becomes a field of the
+// universally quantified parameter `C`, constrained only by the range
+// written here. The defaults are placeholders for type-checking.
+//
+// Number of performance-monitor event counters (the PMU allows 0 to 31).
+config NUM_PMU_COUNTERS : integer{0..31} = 31;
+
+
+// Activity-monitor auxiliary counters implemented, as a bit mask (bit i set
+// when counter i of group 1 exists; at most 16 counters).
+config AMCG1IDR_COUNTER_MASK : integer{0..65535} = 0;

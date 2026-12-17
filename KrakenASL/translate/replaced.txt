@@ -1,0 +1,5 @@
+# Spec functions we replace with our own definitions (asl/replacements.asl).
+# Trusted: each is justified in KrakenASL/TRUST.md.
+AArch64_MemSingle    # Kraken's flat data memory: no translation or checks
+AArch64_TakeException  # exception delivery is outside Kraken: end in a fault
+GenMPAMAtEL          # memory-partitioning label: read only by AArch64_MemSingle

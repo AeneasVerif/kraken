@@ -1,0 +1,10 @@
+# Spec functions cut from the slice: the slicer keeps their signature with an
+# `unreachable` body, so every theorem must prove they are not reached.
+# Not trusted: a wrong cut makes a proof fail, never a theorem false.
+BRBEBranch                         # branch record buffer
+SPEBranch                          # statistical profiling
+Halt                               # external debug
+AArch64_TakeExceptionInDebugState  # external debug
+AArch32_Abort                      # AArch32 state
+AArch32_Undefined                  # AArch32 state
+AArch32_TakeUndefInstrException    # AArch32 state
