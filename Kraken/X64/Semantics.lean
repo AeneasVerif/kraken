@@ -784,10 +784,8 @@ set_option maxHeartbeats 1000000
       af := (v.take 4).unsigned != (a.take 4).unsigned + (b.take 4).unsigned,
       of := v.signed != a.signed + b.signed }
     let s := { s with status }
-    match dst with
-    -- `src` is written first, so `xadd %eax, %eax` leaves the sum.
-    | .reg r => next ((s.setReg src a).setReg r v)
-    | .mem _ => s.set dst v p (fun s => next (s.setReg src a)))
+    -- When `dst` is `src` itself (`xadd %eax, %eax`), it ends with the sum.
+    s.set dst v p (fun s => next (if dst == .reg src then s else s.setReg src a)))
   -- Without `lock`: a load, then a store; not atomic. A memory destination is
   -- written even when the comparison fails, with its old value.
   | .cmpxchg dst src =>
