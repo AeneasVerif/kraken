@@ -73,14 +73,15 @@ public def isTrustedOpaque (initMods : Std.HashSet Name) (env : Environment) (al
     (c : Name) (ci : ConstantInfo) : Bool := !ci.isUnsafe &&
   (Lean.Compiler.getImplementedBy? env c).isNone && isTrustedOpaqueName initMods.contains
     (getModuleName? env) alsoWF (env.contains (c ++ `_unsafe_rec)) (Lean.isExtern env c) c
-public def isAllowedNonCtorImpl (initMods : Std.HashSet Name) (env : Environment)
+public def isAllowedNonCtorImpl (trustedStd initMods : Std.HashSet Name) (env : Environment)
     (isPriv : Bool) (c imp : Name) (ci : ConstantInfo) : Bool :=
   !ci.isUnsafe && !isOpaqueDecl env c ci && !Lean.isExtern env c && !Lean.isExtern env imp &&
     (Lean.Compiler.getImplementedBy? env imp).isNone &&
     match classifySpecialImpl initMods.contains (getModuleName? env) c imp with
     | 1 => true | 2 => (env.find? imp).elim (!isPriv) (isTrustedOpaque initMods env true imp)
-    | 3 => (env.find? imp).any fun
-        | .defnInfo v => v.levelParams == ci.levelParams && v.type == ci.type | _ => false
+    | 3 => trustedStd.contains `Std.Tactic.BVDecide.Bitblast.BVExpr.Basic &&
+        (env.find? imp).any fun
+          | .defnInfo v => v.levelParams == ci.levelParams && v.type == ci.type | _ => false
     | _ => false
 private def isTrustedInitImplLoop (iM : Std.HashSet Name) (env : Environment) :
     Nat → Std.HashSet Name → Name → Bool
@@ -1292,7 +1293,7 @@ private partial def scanIRFastGo (env : Environment) (trustedStd initMods : Std.
               (isTrustedInitImplementedBy initMods env b imp ci && (imp == cal || (sameSub &&
                 isInitModule initMods env cal && !isImpureInitDecl cal))) || (imp == cal &&
                 (isGenuineCtorIdxImpl env b imp ci ||
-                  isAllowedNonCtorImpl initMods env isPriv b imp ci)))
+                  isAllowedNonCtorImpl trustedStd initMods env isPriv b imp ci)))
       let ownAt n := irOwnerOf env ((nameAfterLastAt n).getD n)
       let extMsg x := s!"@[csimp] baked IR extern {origC} -> {x} (from {root})"
       let (stk, errs) := match IR.findEnvDecl env f with
