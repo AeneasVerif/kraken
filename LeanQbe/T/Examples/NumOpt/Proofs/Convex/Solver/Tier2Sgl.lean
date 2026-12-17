@@ -54,13 +54,27 @@ private theorem bv64_step_le {j g1 : BitVec 64} {p : Nat}
     (j + 1).toNat = j.toNat + 1 ∧
     g1.toNat - (j + 1).toNat < g1.toNat - j.toNat ∧
     (j + 1).toNat ≤ g1.toNat := by
-  have h1 := bv64_add1_toNat j (by unfold bwenMaxDim at hpM; omega)
-  refine ⟨h1, ?_, ?_⟩ <;> (rw [h1]; omega)
+  have h1 := bv64_add1_toNat j
+    (Nat.lt_of_le_of_lt (Nat.le_trans hj (Nat.le_trans hg1 hpM)) (by decide))
+  exact ⟨h1, h1 ▸ Nat.sub_lt_sub_left hj (Nat.lt_succ_self _), h1.symm ▸ hj⟩
 
 private theorem take_append_pk_len {xs pk : List (BitVec 64)} {g0 p : Nat}
     (hxs : xs.length = p) (hg0 : g0 ≤ p) (hpk : pk.length = (xs.drop g0).length) :
     (xs.take g0 ++ pk).length = p := by
-  rw [List.length_append, List.length_take_of_le (by omega), hpk, List.length_drop, hxs]; omega
+  rw [List.length_append, List.length_take_of_le (hxs.symm ▸ hg0), hpk, List.length_drop, hxs]
+  exact Nat.add_sub_of_le hg0
+
+private theorem take_drop_len {α : Type} (xs : List α) {o n : Nat} (h : o + n ≤ xs.length) :
+    ((xs.drop o).take n).length = n := by
+  rw [List.length_take_of_le]
+  rw [List.length_drop]; exact Nat.le_sub_of_add_le' h
+
+private theorem step32_52 {bi : BitVec 32} (hlt : bi.toNat < 52) :
+    52 - (bi + 1).toNat < 52 - bi.toNat ∧ (bi + 1).toNat ≤ 52 := by
+  have h1 : (bi + 1).toNat = bi.toNat + 1 := by
+    rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hlt (by decide))]
+  exact ⟨h1 ▸ Nat.sub_lt_sub_left hlt (Nat.lt_succ_self _), h1.symm ▸ hlt⟩
 
 /-! ## 2. Canonical Heap Invariant, Opaque Views & Call Framing Wrappers -/
 
@@ -144,25 +158,7 @@ private theorem sgl_view_hdr {probPtr stPtr : BitVec 64} {ps : BwenProbStruct} {
         VsolvStateMem stPtr st
           { sb with betaWs := betaWs, rWs := rWs, betaTmpWs := betaTmpWs } ⋆ R)) m := by
   unfold SglMem ProbMem BwenProbMem BwenProbStruct.toWords at hm
-  unfold OpaqueFrame; exact sep_cast hm (by fperm)
-
-private theorem sgl_view_grp_pos {probPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
-    {st : BwenVsolvStateStruct} {sb : VsolvBufs} {betaWs rWs betaTmpWs : List (BitVec 64)}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : SglMem probPtr stPtr ps pb st sb betaWs rWs betaTmpWs R m) (hne : ps.nGroups ≠ 0#64) :
-    (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-        ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
-      array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
-      array (t := i32) ps.pGroupKind pb.gKindWs ⋆
-      array64 ps.pGroupW pb.gWws ⋆
-      OpaqueFrame (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆
-        array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
-        array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆
-        VsolvStateMem stPtr st
-          { sb with betaWs := betaWs, rWs := rWs, betaTmpWs := betaTmpWs } ⋆ R)) m := by
-  unfold SglMem ProbMem BwenProbMem BwenProbStruct.toWords at hm
-  simp only [hne, ↓reduceIte] at hm
-  unfold OpaqueFrame; exact sep_cast hm (by fperm)
+  unfold OpaqueFrame; exact fperm% hm
 
 private theorem sgl_view_grad (g0 : BitVec 64) {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
@@ -182,9 +178,9 @@ private theorem sgl_view_grad (g0 : BitVec 64) {probPtr stPtr : BitVec 64} {ps :
       OpaqueFrame (SglGradTail stPtr ps pb st sb rWs (betaTmpWs.take g0.toNat) R)) m := by
   unfold SglMem ProbMem BwenProbMem BwenProbStruct.toWords VsolvStateMem at hm
   rw [bwenVsolvStateMem_split_sgl] at hm
-  rw [array64_split_at st.pBetaTmp betaTmpWs g0.toNat (by omega)] at hm
+  rw [array64_split_at st.pBetaTmp betaTmpWs g0.toNat (hbtL.symm ▸ hg0)] at hm
   rw [betaTmp_addr_eq st.pBetaTmp g0 hg0 hpM]
-  unfold OpaqueFrame SglGradTail; exact sep_cast hm (by fperm)
+  unfold OpaqueFrame SglGradTail; exact fperm% hm
 
 private theorem sgl_of_grad (g0 : BitVec 64) {probPtr stPtr : BitVec 64} {ps : BwenProbStruct}
     {pb : ProbBufs} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
@@ -206,7 +202,7 @@ private theorem sgl_of_grad (g0 : BitVec 64) {probPtr stPtr : BitVec 64} {ps : B
   unfold OpaqueFrame SglGradTail at hm
   unfold SglMem ProbMem BwenProbMem BwenProbStruct.toWords VsolvStateMem
   rw [bwenVsolvStateMem_split_sgl, array64_append, hpreL, ← betaTmp_addr_eq st.pBetaTmp g0 hg0 hpM]
-  exact sep_cast hm (by fperm)
+  exact fperm% hm
 
 private theorem dot_sgl_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hDot : Γ.Has "bwen_vsolv_dot" bwenVsolvDotSpec)
@@ -228,18 +224,17 @@ private theorem dot_sgl_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   · intro mR hmR
     refine ⟨probMem_col_slice
         (R := VsolvStateMem stPtr st { sb with betaWs, rWs, betaTmpWs } ⋆ R)
-        (by unfold SglMem at hmR; exact sep_cast hmR (by fperm)) hVal hj, ?_⟩
+        (by unfold SglMem at hmR; exact fperm% hmR) hVal hj, ?_⟩
     unfold SglMem VsolvStateMem at hmR
     exact ⟨ProbMem probPtr ps pb ⋆ BwenVsolvStateMem stPtr st ⋆
       array64 st.pBeta betaWs ⋆ array64 st.pTheta sb.thetaWs ⋆
       array (t := i8) st.pScreen sb.scrBs ⋆ array64 st.pColNorm2 sb.cn2Ws ⋆
       array64 st.pColNormHi sb.cnhWs ⋆ array64 st.pGrpFrob sb.gfrobWs ⋆
       array64 st.pWork2n sb.w2nWs ⋆ array64 st.pBetaPrev sb.betaPrevWs ⋆
-      array64 st.pBetaTmp betaTmpWs ⋆ array64 st.pRTmp sb.rTmpWs ⋆ R,
-      sep_cast hmR (by fperm)⟩
-  · simp [List.length_take, List.length_drop, hPn]; omega
-  · omega
-  · unfold bwenMaxDim at hnM; omega
+      array64 st.pBetaTmp betaTmpWs ⋆ array64 st.pRTmp sb.rTmpWs ⋆ R, fperm% hmR⟩
+  · exact (take_drop_len pb.xWs hfit).trans hPn.symm
+  · exact hrL.trans hPn.symm
+  · exact hPn.symm ▸ Nat.lt_of_le_of_lt hnM (by decide)
 
 private theorem axpy_sgl_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hAxpy : Γ.Has "bwen_vsolv_axpy" bwenVsolvAxpySpec)
@@ -279,17 +274,17 @@ private theorem axpy_sgl_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     rw [col_addr_eq hVal hj]
     unfold SglMem ProbMem VsolvStateMem at hm
     rw [array64_slice_out ps.pX pb.xWs (j.toNat * P.n) P.n hfit] at hm
-    dsimp only [Rrest]; exact sep_cast hm (by fperm)
+    dsimp only [Rrest]; exact fperm% hm
   refine head_wp_call hargs ?_
   refine hAxpy _ m _ X ⟨rWs, (pb.xWs.drop (j.toNat * P.n)).take P.n, Rrest, hmAx,
-    by omega, by simp [List.length_take, List.length_drop, hPn]; omega,
-    by unfold bwenMaxDim at hnM; omega, fun rWs' m' hrL' hm' _ => ?_⟩
+    hrL.trans hPn.symm, (take_drop_len pb.xWs hfit).trans hPn.symm,
+    hPn.symm ▸ Nat.lt_of_le_of_lt hnM (by decide), fun rWs' m' hrL' hm' _ => ?_⟩
   have hmRe : SglMem probPtr stPtr ps pb st sb betaWs rWs' betaTmpWs R m' := by
     rw [col_addr_eq hVal hj] at hm'
     unfold SglMem ProbMem VsolvStateMem
     rw [array64_slice_out ps.pX pb.xWs (j.toNat * P.n) P.n hfit]
-    dsimp only [Rrest] at hm'; exact sep_cast hm' (by fperm)
-  exact hk rWs' m' (by omega) hmRe
+    dsimp only [Rrest] at hm'; exact fperm% hm'
+  exact hk rWs' m' (hrL'.trans hPn) hmRe
 
 private theorem bisect_sgl_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hBisect : Γ.Has "bwen_vsolv_sgl_bisect_t" bwenVsolvSglBisectTSpec)
@@ -308,111 +303,16 @@ private theorem bisect_sgl_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
   exact hBisect _ m _ X ⟨ps, pb, P, st, { sb with betaWs, rWs, betaTmpWs }, R,
     hm, hVal, hWf, hg, fun tStar => hk tStar⟩
 
-/-! ## 3. Inline Group-Accessor Join Lemmas -/
-
-private theorem wp_bwen_grp_start {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {probPtr stPtr g : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+private theorem sglMem_probFrame {probPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
     {st : BwenVsolvStateStruct} {sb : VsolvBufs} {betaWs rWs betaTmpWs : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64}
-    {k : Tup Cont [[i64]] → Tup Val [i64] → Expr Val Cont rs}
-    (hm : SglMem probPtr stPtr ps pb st sb betaWs rWs betaTmpWs R m)
-    (hVal : ValidatedProb ps pb P) (hg : g.toNat < P.effNg)
-    (hk : ∀ (J : Cont [i64]) (g0 : BitVec 64), g0.toNat = P.g0 ⟨g.toNat, hg⟩ →
-      wp Γ Q X (k (J, ()) (g0, ())) m) :
-    wp Γ Q X
-      (Expr.group (sig := [[i64]]) (fun Js => Blocks.cons (k Js) Blocks.nil) (fun Js =>
-        .let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 16, ())) fun p =>
-        .load i64 (Arg.var p.fst) fun ld =>
-        .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var ld, Arg.imm 0, ())) fun p =>
-        .jnz (Arg.var p.fst)
-          (.jump Js.fst (Arg.imm 0, ()))
-          (.let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 80, ())) fun p =>
-           .load i64 (Arg.var p.fst) fun ld =>
-           .let_ (Op.mk (.mul i64) (Arg.var g, Arg.imm 4, ())) fun p =>
-           .let_ (Op.mk (.add i64) (Arg.var ld, Arg.var p.fst, ())) fun p =>
-           .load i32 (Arg.var p.fst) fun ld =>
-           .let_ (Op.mk (.zext 32 64) (Arg.var ld, ())) fun p =>
-           .jump Js.fst (Arg.var p.fst, ())))) m := by
-  refine wp_join_same (fun (g0, ()) => g0.toNat = P.g0 ⟨g.toNat, hg⟩)
-    (fun J (g0, ()) h => hk J g0 h) (fun J hJ => ?_)
-  by_cases hng0 : ps.nGroups = 0#64
-  · have hH := sgl_view_hdr hm
-    sym => fsteps; tactic => exact (valid_grp_g0 hVal hg).1 hng0
-  · obtain ⟨_, h1, _, _, _, _, hEq, _⟩ := valid_grp_lens hVal hg hng0
-    have hmP := sgl_view_grp_pos hm hng0
-    sym =>
-      fsteps
-      tactic =>
-        rw [setWidth64_toNat_32, getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl]
-        exact hEq
+    (hm : SglMem probPtr stPtr ps pb st sb betaWs rWs betaTmpWs R m) :
+    (ProbMem probPtr ps pb ⋆
+      (VsolvStateMem stPtr st { sb with betaWs := betaWs, rWs := rWs, betaTmpWs := betaTmpWs } ⋆
+        R)) m := by
+  unfold SglMem at hm; exact fperm% hm
 
-private theorem wp_bwen_grp_end {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {probPtr stPtr g : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
-    {st : BwenVsolvStateStruct} {sb : VsolvBufs} {betaWs rWs betaTmpWs : List (BitVec 64)}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    {k : Tup Cont [[i64]] → Tup Val [i64] → Expr Val Cont rs}
-    (hm : SglMem probPtr stPtr ps pb st sb betaWs rWs betaTmpWs R m)
-    (hVal : ValidatedProb ps pb P) (hg : g.toNat < P.effNg)
-    (hk : ∀ (J : Cont [i64]) (g1 : BitVec 64), g1.toNat = P.g1 ⟨g.toNat, hg⟩ →
-      wp Γ Q X (k (J, ()) (g1, ())) m) :
-    wp Γ Q X
-      (Expr.group (sig := [[i64]]) (fun Js => Blocks.cons (k Js) Blocks.nil) (fun Js =>
-        .let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 16, ())) fun p =>
-        .load i64 (Arg.var p.fst) fun ld =>
-        .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var ld, Arg.imm 0, ())) fun p =>
-        .jnz (Arg.var p.fst)
-          (.let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 8, ())) fun p =>
-           .load i64 (Arg.var p.fst) fun ld =>
-           .jump Js.fst (Arg.var ld, ()))
-          (.let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 80, ())) fun p =>
-           .load i64 (Arg.var p.fst) fun ld =>
-           .let_ (Op.mk (.add i64) (Arg.var g, Arg.imm 1, ())) fun p =>
-           .let_ (Op.mk (.mul i64) (Arg.var p.fst, Arg.imm 4, ())) fun p =>
-           .let_ (Op.mk (.add i64) (Arg.var ld, Arg.var p.fst, ())) fun p =>
-           .load i32 (Arg.var p.fst) fun ld =>
-           .let_ (Op.mk (.zext 32 64) (Arg.var ld, ())) fun p =>
-           .jump Js.fst (Arg.var p.fst, ())))) m := by
-  refine wp_join_same (fun (g1, ()) => g1.toNat = P.g1 ⟨g.toNat, hg⟩)
-    (fun J (g1, ()) h => hk J g1 h) (fun J hJ => ?_)
-  by_cases hng0 : ps.nGroups = 0#64
-  · have hH := sgl_view_hdr hm
-    sym => fsteps; tactic => exact (valid_grp_g1 hVal hg).1 hng0
-  · obtain ⟨_, _, h2, _, _, hadd, _, hEq⟩ := valid_grp_lens hVal hg hng0
-    have hmP := sgl_view_grp_pos hm hng0
-    sym =>
-      fsteps
-      tactic =>
-        rw [setWidth64_toNat_32, getElem_eq_getD pb.gPtrWs 0#32 (by omega) rfl]
-        exact hEq
-
-private theorem wp_bwen_grp_weight {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {probPtr stPtr g : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
-    {st : BwenVsolvStateStruct} {sb : VsolvBufs} {betaWs rWs betaTmpWs : List (BitVec 64)}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    {k : Tup Cont [[f64]] → Tup Val [f64] → Expr Val Cont rs}
-    (hm : SglMem probPtr stPtr ps pb st sb betaWs rWs betaTmpWs R m)
-    (hVal : ValidatedProb ps pb P) (hg : g.toNat < P.effNg)
-    (hk : ∀ (J : Cont [f64]) (gw : BitVec 64), wp Γ Q X (k (J, ()) (gw, ())) m) :
-    wp Γ Q X
-      (Expr.group (sig := [[f64]]) (fun Js => Blocks.cons (k Js) Blocks.nil) (fun Js =>
-        .let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 16, ())) fun p =>
-        .load i64 (Arg.var p.fst) fun ld =>
-        .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var ld, Arg.imm 0, ())) fun p =>
-        .jnz (Arg.var p.fst)
-          (.jump Js.fst (Arg.imm 0, ()))
-          (.let_ (Op.mk (.add i64) (Arg.var probPtr, Arg.imm 96, ())) fun p =>
-           .load i64 (Arg.var p.fst) fun ld =>
-           .let_ (Op.mk (.mul i64) (Arg.var g, Arg.imm 8, ())) fun p =>
-           .let_ (Op.mk (.add i64) (Arg.var ld, Arg.var p.fst, ())) fun p =>
-           .load f64 (Arg.var p.fst) fun ld =>
-           .jump Js.fst (Arg.var ld, ())))) m := by
-  refine wp_join_same_uncond (fun J (gw, ()) => hk J gw) (fun J hJ => ?_)
-  by_cases hng0 : ps.nGroups = 0#64
-  · have hH := sgl_view_hdr hm; sym => fsteps
-  · obtain ⟨_, _, _, _, h4, _, _, _⟩ := valid_grp_lens hVal hg hng0
-    have hmP := sgl_view_grp_pos hm hng0; sym => fsteps
-
-/-! ## 4. FrameCalc WP Proof for `bwen_vsolv_sgl_bisect_t` -/
+/-! ## 3. FrameCalc WP Proof for `bwen_vsolv_sgl_bisect_t` -/
 
 /-- `bwen_vsolv_sgl_bisect_t` satisfies `bwenVsolvSglBisectTSpec` (read-only & terminating). -/
 public theorem bwen_vsolv_sgl_bisect_t_wp (Γ : Env) :
@@ -420,8 +320,7 @@ public theorem bwen_vsolv_sgl_bisect_t_wp (Γ : Env) :
       Func.wp Γ bwen_vsolv_sgl_bisect_t_body xs m Q X := by
   rintro ⟨probPtr, stPtr, g, lg, tHi, ⟨⟩⟩ mem Q X
     ⟨ps, pb, P, st, sb, R, hm, hVal, hWf, hg, hQ⟩
-  unfold Func.wp bwen_vsolv_sgl_bisect_t_body
-  dsimp only
+  dsimp only [Func.wp, bwen_vsolv_sgl_bisect_t_body]
   have hPp : ps.p.toNat = P.p := hVal.2.1
   have hpM : P.p ≤ bwenMaxDim := P.hp.2
   have hlpL : pb.lpWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.1
@@ -432,16 +331,18 @@ public theorem bwen_vsolv_sgl_bisect_t_wp (Γ : Env) :
   rcases hWf with ⟨hbL, _, _, _, _, _, _, _, _, hbtL, _⟩
   have hgBd := gPtr_bounds P g.toNat hg
   have hm0 : SglMem probPtr stPtr ps pb st sb sb.betaWs sb.rWs sb.betaTmpWs R mem := hm
+  have hmF0 := sglMem_probFrame hm0
   clear hm
   sym =>
     fsteps_nogrp
     ftactic =>
-      refine wp_bwen_grp_start hm0 hVal hg fun _ g0 hg0 => ?_
-      refine wp_bwen_grp_end hm0 hVal hg fun _ g1 hg1 => ?_
-      refine wp_bwen_grp_weight hm0 hVal hg fun _ gw => ?_
-      have hg01 : g0.toNat < g1.toNat := by omega
-      have hg1p : g1.toNat ≤ P.p := by omega
-      have hG0 := sgl_view_grad g0 hm0 hbtL (by omega) hpM
+      refine wp_bwen_grp_start hmF0 hVal hg fun _ g0 hg0 => ?_
+      refine wp_bwen_grp_end hmF0 hVal hg fun _ g1 hg1 => ?_
+      refine wp_bwen_grp_weight hmF0 hVal hg fun _ gw => ?_
+      clear hmF0
+      have hg01 : g0.toNat < g1.toNat := hg0.symm ▸ hg1.symm ▸ hgBd.1
+      have hg1p : g1.toNat ≤ P.p := hg1.symm ▸ hgBd.2
+      have hG0 := sgl_view_grad g0 hm0 hbtL (Nat.le_of_lt (Nat.lt_of_lt_of_le hg01 hg1p)) hpM
       have hdropL : (sb.betaTmpWs.drop g0.toNat).length = P.p - g0.toNat := by
         simp [List.length_drop, hbtL]
       sym =>
@@ -455,43 +356,31 @@ public theorem bwen_vsolv_sgl_bisect_t_wp (Γ : Env) :
             (fun B bst mlB hB => ?_)
             (fun B L (loT, hiT, bi, ()) mlL hB ihL hinvL => ?_)
             (fun B L hB hL => ?_)
-          · -- Break block: `return 0.5 * (lo_t + hi_t)`
-            subst hB
+          · subst hB
             sym => fsteps
-          · -- Outer loop body: `while (bi < 52u)`
-            rcases hinvL with ⟨rfl, hbiLe⟩
+          · rcases hinvL with ⟨rfl, hbiLe⟩
             sym =>
               fsteps_nogrp
-              · -- `tm <= lo_t` -> break
-                tactic => exact rfl
-              · -- `tm >= hi_t` -> break
-                tactic => exact rfl
-              · -- Inner loop `while (j < g1)` (read-only!)
-                ftactic =>
+              · tactic => exact rfl
+              · tactic => exact rfl
+              · ftactic =>
                   have hbiLt : bi.toNat < 52 := by assumption
                   refine wp_loop_inv_same (ts := [f64, i64])
                     (fun (_, j, ()) => g0.toNat ≤ j.toNat ∧ j.toNat ≤ g1.toNat)
                     (fun (_, j, ()) => g1.toNat - j.toNat)
                     (fun J2 hJ2 => ?_) (fun J2 (x2, j, ()) hinv2 ih2 => ?_)
-                  · sym => fsteps; tactic => exact ⟨Nat.le_refl _, by omega⟩
+                  · sym => fsteps; tactic => exact ⟨Nat.le_refl _, Nat.le_of_lt hg01⟩
                   · rcases hinv2 with ⟨hg0j, hjg1⟩
-                    have hsub : (j - g0).toNat = j.toNat - g0.toNat := by wnf_omega
+                    have hsub : (j - g0).toNat = j.toNat - g0.toNat := BitVec.toNat_sub_of_le hg0j
                     sym =>
                       fsteps_nogrp
-                      · -- Inner loop body (`j < g1`)
-                        fjoin_same
-                        · -- After `bwen_vsolv_scalar_prox_step`
-                          fsteps
+                      · fjoin_same
+                        · fsteps
+                          · tactic => exact (bv64_step_le (by assumption) hg1p hpM).2.1
                           · tactic =>
-                              have h1 := bv64_add1_toNat j
-                                (by unfold bwenMaxDim at hpM; omega)
-                              rw [h1]; omega
-                          · tactic =>
-                              have h1 := bv64_add1_toNat j
-                                (by unfold bwenMaxDim at hpM; omega)
-                              exact ⟨by rw [h1]; omega, by rw [h1]; omega⟩
-                        · -- Inside `bwen_vsolv_scalar_prox_step` (100% pure!)
-                          ftactic =>
+                              have hst := bv64_step_le (by assumption) hg1p hpM
+                              exact ⟨hst.1 ▸ Nat.le_trans hg0j (Nat.le_succ _), hst.2.2⟩
+                        · ftactic =>
                             clear hG0 hm0
                             sym =>
                               fsteps_nogrp
@@ -505,19 +394,15 @@ public theorem bwen_vsolv_sgl_bisect_t_wp (Γ : Env) :
                                   fjoin_same
                                   · fsteps
                                   · fsteps_nogrp
-                      · -- Inner loop exit (`!(j < g1)`): update `lo_t`/`hi_t`, `bi++`
-                        fsteps_nogrp
+                      · fsteps_nogrp
                         fjoin_same
                         · fsteps
-                          · tactic => wnf_omega
-                          · tactic => exact ⟨rfl, by wnf_omega⟩
+                          · tactic => exact (step32_52 hbiLt).1
+                          · tactic => exact ⟨rfl, (step32_52 hbiLt).2⟩
                         · fsteps
-              · -- `!(tm > 0.0)` -> break
-                tactic => exact rfl
-              · -- `!(bi < 52u)` -> break
-                tactic => exact rfl
-          · -- Outer loop entry
-            sym => fsteps; tactic => exact ⟨rfl, by decide⟩
+              · tactic => exact rfl
+              · tactic => exact rfl
+          · sym => fsteps; tactic => exact ⟨rfl, by decide⟩
 
 /-! ## 5. FrameCalc WP Proof for `bwen_vsolv_update_group_sgl` -/
 
@@ -543,7 +428,7 @@ private theorem sgl_loop2_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
       SglMem probPtr stPtr ps pb st sb betaWs' rWs' betaTmpWs' R m' → Q (md, ()) m') :
     wp Γ Q X (sglLoop2Sub probPtr stPtr ps.n g0 g1 gw lg
       (st.pBetaTmp + g0 * 8#64) unif scale tStar) ml := by
-  unfold sglLoop2Sub
+  dsimp only [sglLoop2Sub]
   have hPp : ps.p.toNat = P.p := hVal.2.1
   have hpM : P.p ≤ bwenMaxDim := P.hp.2
   have hg0Le : g0.toNat ≤ P.p := Nat.le_of_lt (Nat.lt_of_lt_of_le hg01 hg1p)
@@ -606,7 +491,7 @@ private theorem sgl_loop2_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                       List.length_take_of_le (hbtLL.symm ▸ hg0Le)
                     have hm3S : SglMem probPtr stPtr ps pb st sb pk r2
                         (btL.take g0.toNat ++ btL.drop g0.toNat) R m3 :=
-                      sgl_of_grad g0 (sep_cast hm3 (by fperm)) hpreL hg0Le hpM
+                      sgl_of_grad g0 (fperm% hm3) hpreL hg0Le hpM
                     rw [List.take_append_drop] at hm3S
                     refine axpy_sgl_wp hAxpy rfl hm3S hVal hj2p hr2L
                       fun r3 m4 hr3L hm4 => ?_
@@ -672,7 +557,7 @@ private theorem sgl_main_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
       betaWs'.length = P.p → rWs'.length = P.n → betaTmpWs'.length = P.p →
       SglMem probPtr stPtr ps pb st sb betaWs' rWs' betaTmpWs' R m' → Q (md, ()) m') :
     wp Γ Q X (sglMainSub probPtr stPtr g ps.n g0 g1 gw) mem := by
-  unfold sglMainSub
+  dsimp only [sglMainSub]
   have hPp : ps.p.toNat = P.p := hVal.2.1
   have hpM : P.p ≤ bwenMaxDim := P.hp.2
   have hg0Le : g0.toNat ≤ P.p := Nat.le_of_lt (Nat.lt_of_lt_of_le hg01 hg1p)
@@ -746,7 +631,7 @@ private theorem sgl_main_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                                 List.length_take_of_le (hbtLL.symm ▸ hg0Le)
                               have hm1S : SglMem probPtr stPtr ps pb st sb sb.betaWs
                                   sb.rWs (btL.take g0.toNat ++ pk) R m1 :=
-                                sgl_of_grad g0 (sep_cast hm1 (by fperm)) hpreL hg0Le hpM
+                                sgl_of_grad g0 (fperm% hm1) hpreL hg0Le hpM
                               exact ⟨hst.1 ▸ Nat.le_trans hg0j (Nat.le_succ _),
                                 hst.2.2, btL.take g0.toNat ++ pk,
                                 take_append_pk_len hbtLL hg0Le hpk, hm1S⟩
@@ -816,8 +701,7 @@ public theorem bwen_vsolv_update_group_sgl_wp (Γ : Env)
       Func.wp Γ bwen_vsolv_update_group_sgl_body xs m Q X := by
   rintro ⟨probPtr, stPtr, g, ⟨⟩⟩ mem Q X
     ⟨ps, pb, P, st, sb, R, hm, hVal, hWf, hg, hQ⟩
-  unfold Func.wp bwen_vsolv_update_group_sgl_body
-  dsimp only
+  dsimp only [Func.wp, bwen_vsolv_update_group_sgl_body]
   have hPn : ps.n.toNat = P.n := hVal.1
   have hPp : ps.p.toNat = P.p := hVal.2.1
   have hnM : P.n ≤ bwenMaxDim := P.hn.2
@@ -843,14 +727,16 @@ public theorem bwen_vsolv_update_group_sgl_wp (Γ : Env)
       rfl rfl rfl rfl rfl rfl rfl rfl (hWfMk _ _ _ hbL' hrL' hbtL') hml
   clear hthL hscL hcnhL hw2nL hbpL hrtL
   have hm0 : SglMem probPtr stPtr ps pb st sb sb.betaWs sb.rWs sb.betaTmpWs R mem := hm
+  have hmF0 := sglMem_probFrame hm0
   have hHdr0 := sgl_view_hdr hm0
   clear hm
   sym =>
     fsteps_nogrp
     ftactic =>
-      refine wp_bwen_grp_start hm0 hVal hg fun _ g0 hg0 => ?_
-      refine wp_bwen_grp_end hm0 hVal hg fun _ g1 hg1 => ?_
-      refine wp_bwen_grp_weight hm0 hVal hg fun _ gw => ?_
+      refine wp_bwen_grp_start hmF0 hVal hg fun _ g0 hg0 => ?_
+      refine wp_bwen_grp_end hmF0 hVal hg fun _ g1 hg1 => ?_
+      refine wp_bwen_grp_weight hmF0 hVal hg fun _ gw => ?_
+      clear hmF0
       have hg01 : g0.toNat < g1.toNat := hg0.symm ▸ hg1.symm ▸ hgBd.1
       have hg1p : g1.toNat ≤ P.p := hg1.symm ▸ hgBd.2
       have hg0p : g0.toNat < P.p := Nat.lt_of_lt_of_le hg01 hg1p
@@ -896,7 +782,7 @@ public theorem bwen_vsolv_update_group_sgl_wp (Γ : Env)
                             List.length_take_of_le (hbtL.symm ▸ hg0Le)
                           have hm1S : SglMem probPtr stPtr ps pb st sb pk sb.rWs
                               (sb.betaTmpWs.take g0.toNat ++ sb.betaTmpWs.drop g0.toNat) R m1 :=
-                            sgl_of_grad g0 (sep_cast hm1 (by fperm)) hpreL hg0Le hpM
+                            sgl_of_grad g0 (fperm% hm1) hpreL hg0Le hpM
                           rw [List.take_append_drop] at hm1S
                           refine axpy_sgl_wp hAxpy rfl hm1S hVal hg0p hrL fun rWs' m2 hrL' hm2 => ?_
                           sym =>
