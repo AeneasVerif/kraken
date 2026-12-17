@@ -1142,69 +1142,121 @@ inductive SemHierarchy.EqvGen (R0 : H.Val → H.Val → Prop) : H.Val → H.Val 
   | trans {x y z : H.Val} :
       SemHierarchy.EqvGen R0 x y → SemHierarchy.EqvGen R0 y z → SemHierarchy.EqvGen R0 x z
 
-/-- Quotient setoid `Quot S r`: same carrier `car S`, quotiented by `≈_S ∨ r`. -/
+/-- Discreteness of a setoid `S`: setoid equivalence coincides with literal equality `=`. -/
+@[expose] def SemHierarchy.IsDiscrete (S : H.Val) : Prop :=
+  ∀ x y, H.sEq S x y → x = y
+
+theorem SemHierarchy.isDiscrete_sDisc (A : H.Val) : H.IsDiscrete (H.sDisc A) :=
+  fun _ _ h => (H.sEq_sDisc.mp h).2
+
+theorem SemHierarchy.isDiscrete_propFalse : H.IsDiscrete H.propFalse :=
+  H.isDiscrete_sDisc H.empty
+
+theorem SemHierarchy.isDiscrete_propTrue : H.IsDiscrete H.propTrue :=
+  H.isDiscrete_sDisc (H.singleton H.empty)
+
+theorem SemHierarchy.isDiscrete_USetoid (k : Nat) (hk : InBound k) :
+    H.IsDiscrete (H.USetoid k hk) :=
+  fun _ _ h => (H.sEq_USetoid.mp h).2
+
+theorem SemHierarchy.isDiscrete_sPi {S : H.Val} {B : H.Val → H.Val}
+    (hR : H.IsRespFam S B) (hB : ∀ x, H.mem x (H.car S) → H.IsDiscrete (B x)) :
+    H.IsDiscrete (H.sPi S B) := by
+  intro g1 g2 h12
+  obtain ⟨hg1, hg2, hpt⟩ := (H.sEq_sPi hR).mp h12
+  have hr1 := ((H.mem_car_sPi hR).mp hg1).1
+  have hr2 := ((H.mem_car_sPi hR).mp hg2).1
+  rw [← H.rawLam_rawApp hr1, ← H.rawLam_rawApp hr2]
+  exact H.rawLam_congr fun x hx => hB x hx _ _ (hpt x hx)
+
+/-- Equivalence class `{ y ∈ car S | EqvGen (≈_S ∨ r) a y }` for discrete quotient `Quot S r`. -/
+@[expose] noncomputable def SemHierarchy.quotClass (S r a : H.Val) : H.Val :=
+  H.sep (fun y => H.EqvGen (fun u v => H.sEq S u v ∨
+    H.rawApp (H.rawApp r u) v = H.propTrue) a y) (H.car S)
+
+theorem SemHierarchy.mem_quotClass {S r a y : H.Val} :
+    H.mem y (H.quotClass S r a) ↔
+      H.mem y (H.car S) ∧
+      H.EqvGen (fun u v => H.sEq S u v ∨ H.rawApp (H.rawApp r u) v = H.propTrue) a y :=
+  H.mem_sep
+
+theorem SemHierarchy.mem_quotClass_self {S r a : H.Val} (ha : H.mem a (H.car S)) :
+    H.mem a (H.quotClass S r a) :=
+  H.mem_quotClass.mpr ⟨ha, .refl a⟩
+
+theorem SemHierarchy.quotClass_eq_of_eqvGen {S r a b : H.Val}
+    (hab : H.EqvGen (fun u v => H.sEq S u v ∨ H.rawApp (H.rawApp r u) v = H.propTrue) a b) :
+    H.quotClass S r a = H.quotClass S r b := by
+  apply H.ext; intro y
+  simp only [H.mem_quotClass]
+  exact ⟨fun ⟨hy, hay⟩ => ⟨hy, .trans (.symm hab) hay⟩,
+         fun ⟨hy, hby⟩ => ⟨hy, .trans hab hby⟩⟩
+
+/-- Choose an arbitrary element from a nonempty set `q` (returning `H.empty` if empty). -/
+@[expose] noncomputable def SemHierarchy.chooseElem (q : H.Val) : H.Val :=
+  @dite _ (∃ x, H.mem x q) (Classical.propDecidable _)
+    (fun h => Classical.choose h) (fun _ => H.empty)
+
+theorem SemHierarchy.chooseElem_mem {q : H.Val} (h : ∃ x, H.mem x q) :
+    H.mem (H.chooseElem q) q := by
+  unfold SemHierarchy.chooseElem
+  rw [dite_eq_left h]
+  exact Classical.choose_spec h
+
+theorem SemHierarchy.chooseElem_quotClass {S r a : H.Val} (ha : H.mem a (H.car S)) :
+    H.mem (H.chooseElem (H.quotClass S r a)) (H.car S) ∧
+    H.EqvGen (fun u v => H.sEq S u v ∨ H.rawApp (H.rawApp r u) v = H.propTrue)
+      a (H.chooseElem (H.quotClass S r a)) :=
+  H.mem_quotClass.mp (H.chooseElem_mem ⟨a, H.mem_quotClass_self ha⟩)
+
+/-- Discrete quotient setoid `Quot S r`: equivalence classes `{ [a]_r | a ∈ car S }` with
+discrete equality (`sDisc`), so every quotient type satisfies `H.IsDiscrete (H.sQuot S r)`. -/
 @[expose] noncomputable def SemHierarchy.sQuot (S r : H.Val) : H.Val :=
-  let A := H.car S
-  let R := H.sep (fun p => H.EqvGen (fun x y => H.sEq S x y ∨
-    H.rawApp (H.rawApp r x) y = H.propTrue) (H.fst p) (H.snd p)) (H.prod A A)
-  H.mkSetoid A R
+  H.sDisc (H.image (H.quotClass S r) (H.car S))
+
+theorem SemHierarchy.mem_car_sQuot {S r q : H.Val} :
+    H.mem q (H.car (H.sQuot S r)) ↔ ∃ a, H.mem a (H.car S) ∧ H.quotClass S r a = q := by
+  simp only [SemHierarchy.sQuot, SemHierarchy.sDisc, H.car_mkSetoid, H.mem_image]
+
+theorem SemHierarchy.quotClass_mem_car_sQuot {S r a : H.Val} (ha : H.mem a (H.car S)) :
+    H.mem (H.quotClass S r a) (H.car (H.sQuot S r)) :=
+  H.mem_car_sQuot.mpr ⟨a, ha, rfl⟩
+
+theorem SemHierarchy.isDiscrete_sQuot (S r : H.Val) : H.IsDiscrete (H.sQuot S r) :=
+  H.isDiscrete_sDisc _
 
 theorem SemHierarchy.isSetoid_sQuot {S : H.Val} (hS : H.IsSetoid S) (r : H.Val) :
-    H.IsSetoid (H.sQuot S r) := by
-  have hC := hS.car_mem_UTop
-  refine ⟨H.car S, _, rfl, ⟨fun _ h => (H.mem_sep.mp h).1, ?_, ?_, ?_⟩,
-    H.groth_UTop.pair_mem hC (H.groth_UTop.2.2.2.2.2.1 _ _ (H.groth_UTop.prod_mem hC hC))⟩
-  · intro x hx
-    rw [H.mem_sep]
-    exact ⟨H.pair_mem_prod.mpr ⟨hx, hx⟩, by rw [H.fst_pair, H.snd_pair]; exact .refl x⟩
-  · intro x y h
-    rw [H.mem_sep] at h ⊢
-    obtain ⟨hx, hy⟩ := H.pair_mem_prod.mp h.1
-    refine ⟨H.pair_mem_prod.mpr ⟨hy, hx⟩, ?_⟩
-    rw [H.fst_pair, H.snd_pair] at h ⊢
-    exact .symm h.2
-  · intro x y z h1 h2
-    rw [H.mem_sep] at h1 h2 ⊢
-    refine ⟨H.pair_mem_prod.mpr ⟨(H.pair_mem_prod.mp h1.1).1, (H.pair_mem_prod.mp h2.1).2⟩, ?_⟩
-    rw [H.fst_pair, H.snd_pair] at h1 h2 ⊢
-    exact .trans h1.2 h2.2
+    H.IsSetoid (H.sQuot S r) :=
+  H.isSetoid_sDisc
+    (H.groth_UTop.2.2.2.2.2.2 _ _ hS.car_mem_UTop fun _ _ =>
+      H.groth_UTop.2.2.2.2.2.1 _ _ hS.car_mem_UTop)
 
-theorem SemHierarchy.sQuot_mem_USetoid {k : Nat} {hk : InBound k} {S r : H.Val}
+theorem SemHierarchy.sQuot_mem_USetoid_max_one {k : Nat} {hk : InBound k}
+    {hmax : InBound (Nat.max 1 k)} {S r : H.Val}
     (hS : H.mem S (H.car (H.USetoid k hk))) :
-    H.mem (H.sQuot S r) (H.car (H.USetoid k hk)) := by
+    H.mem (H.sQuot S r) (H.car (H.USetoid (Nat.max 1 k) hmax)) := by
   have hSs := H.isSetoid_of_mem_USetoid hS
-  cases k with
-  | zero =>
-    rw [H.mem_USetoid_zero] at hS ⊢
-    rcases H.mem_propSet.mp hS with rfl | rfl
-    · have heq : H.sQuot H.propFalse r = H.propFalse := by
-        apply (H.isSetoid_sQuot H.isSetoid_propFalse _).ext H.isSetoid_propFalse
-        · simp [SemHierarchy.sQuot, SemHierarchy.propFalse, SemHierarchy.sDisc, H.car_mkSetoid]
-        · intro x y
-          simp [SemHierarchy.sQuot, SemHierarchy.propFalse, SemHierarchy.sDisc, H.sEq_mkSetoid,
-            H.mem_sep, H.pair_mem_prod, H.car_mkSetoid, H.not_mem_empty, H.pair_mem_diag]
-      exact H.mem_propSet.mpr (Or.inl heq)
-    · have heq : H.sQuot H.propTrue r = H.propTrue := by
-        apply (H.isSetoid_sQuot H.isSetoid_propTrue _).ext H.isSetoid_propTrue
-        · simp [SemHierarchy.sQuot, SemHierarchy.propTrue, SemHierarchy.sDisc, H.car_mkSetoid]
-        · intro x y
-          simp only [SemHierarchy.sQuot, SemHierarchy.propTrue, SemHierarchy.sDisc, H.sEq_mkSetoid,
-            H.mem_sep, H.pair_mem_prod, H.car_mkSetoid, H.mem_singleton, H.pair_mem_diag]
-          constructor
-          · rintro ⟨⟨rfl, rfl⟩, _⟩; exact ⟨rfl, rfl⟩
-          · rintro ⟨rfl, rfl⟩; exact ⟨⟨rfl, rfl⟩, by rw [H.fst_pair, H.snd_pair]; exact .refl _⟩
-      exact H.mem_propSet.mpr (Or.inr heq)
-  | succ n =>
-    rw [H.mem_USetoid_succ] at hS ⊢
-    have hG := H.groth_U (n + 1) (Nat.succ_pos n) hk
-    have hcar : H.mem (H.car S) (H.U (n + 1) (Nat.succ_pos n) hk) := by
-      obtain ⟨A, R, hEq, _, _⟩ := hS.2
-      rw [hEq, H.car_mkSetoid]
-      rw [hEq] at hS
-      have h1 := hG.1 _ _ (H.mem_insert.mpr (Or.inl rfl)) hS.1
-      exact hG.1 A _ (H.mem_singleton.mpr rfl) h1
-    refine ⟨?_, H.isSetoid_sQuot hSs r⟩
-    exact hG.pair_mem hcar (hG.2.2.2.2.2.1 _ _ (hG.prod_mem hcar hcar))
+  have hpos : 0 < Nat.max 1 k := Nat.lt_of_lt_of_le Nat.zero_lt_one (Nat.le_max_left 1 k)
+  obtain ⟨m, hm⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hpos)
+  change Nat.max 1 k = m + 1 at hm
+  have hmB : InBound (m + 1) := by simpa [hm] using hmax
+  have hS' : H.mem S (H.car (H.USetoid (m + 1) hmB)) :=
+    H.mem_USetoid_of_le (by rw [← hm]; exact Nat.le_max_right 1 k) (hk2 := hmB) hS
+  have hSU : H.mem S (H.U (m + 1) (Nat.succ_pos m) hmB) := (H.mem_USetoid_succ.mp hS').1
+  have hG := H.groth_U (m + 1) (Nat.succ_pos m) hmB
+  have hcar : H.mem (H.car S) (H.U (m + 1) (Nat.succ_pos m) hmB) := by
+    obtain ⟨A, R, hEq, _, _⟩ := hSs
+    rw [hEq, H.car_mkSetoid]
+    rw [hEq] at hSU
+    have h1 := hG.1 _ _ (H.mem_insert.mpr (Or.inl rfl)) hSU
+    exact hG.1 A _ (H.mem_singleton.mpr rfl) h1
+  have hImg : H.mem (H.image (H.quotClass S r) (H.car S)) (H.U (m + 1) (Nat.succ_pos m) hmB) :=
+    hG.2.2.2.2.2.2 _ _ hcar fun _ _ => hG.2.2.2.2.2.1 _ _ hcar
+  have hMem : H.mem (H.sQuot S r) (H.car (H.USetoid (m + 1) hmB)) := by
+    rw [H.mem_USetoid_succ]
+    exact ⟨hG.pair_mem hImg (hG.diag_mem hImg), H.isSetoid_sQuot hSs r⟩
+  have hUeq : H.USetoid (Nat.max 1 k) hmax = H.USetoid (m + 1) hmB := by congr 1
+  rwa [hUeq]
 
 end DerivedZFC
 

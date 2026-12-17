@@ -290,7 +290,7 @@ def asymOidEqBytesSpec (ro : RoState) : Spec [i64, i64, i64] [i32] :=
             BytesReadable ro m cbs.data oidBs ∧ BytesReadable ro m wantPtr wantBs ∧
             Q (if oidBs = wantBs then 1#32 else 0#32, ()) m
 
-/-- Spec 6: `asym_oid_eq3(oid, b0, b1, b2)` (pointer-based `const CBS *oid`). -/
+/-- Spec 6: `wpki_oid_eq3(oid, b0, b1, b2)` (pointer-based `const CBS *oid`). -/
 def asymOidEq3PtrSpec (ro : RoState) : Spec [i64, i8, i8, i8] [i32] :=
   fun (oidPtr, b0, b1, b2, ()) m Q _ =>
     if oidPtr = 0#64 then Q (0#32, ()) m
@@ -891,7 +891,7 @@ def specs (ro : RoState) (oracle : SigOracle) : List SpecEntry :=
   , ⟨"asym_is_valid_der_integer", [i64, i32], [i32], asymIsValidDerIntegerSpec ro, true⟩
   , ⟨"asym_parse_der_uint64_sat", [i64, i64], [i32], asymParseDerUint64SatSpec ro, true⟩
   , ⟨"asym_oid_eq_bytes", [i64, i64, i64], [i32], asymOidEqBytesSpec ro, true⟩
-  , ⟨"asym_oid_eq3", [i64, i8, i8, i8], [i32], asymOidEq3PtrSpec ro, true⟩
+  , ⟨"wpki_oid_eq3", [i64, i8, i8, i8], [i32], asymOidEq3PtrSpec ro, true⟩
   , ⟨"asym_parse_sig_alg_seq", [i64], [i8], asymParseSigAlgSeqSpec ro, true⟩
   , ⟨"asym_be32_lt", [i64, i64], [i32], asymBe32LtSpec ro, true⟩
   , ⟨"asym_check_p256_sec1_point", [i64], [i32], asymCheckP256Sec1PointSpec ro, true⟩

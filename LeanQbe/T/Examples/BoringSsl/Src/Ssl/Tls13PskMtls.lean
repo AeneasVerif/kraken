@@ -220,7 +220,7 @@ extern \"C\" void bssl_session_init(BSSL_SSL_SESSION *sess) {
 }
 
 // UPSTREAM: third_party/openssl/boringssl/src/ssl/extensions.cc
-//   :ssl_parse_extensions (L118-L200)
+//   :tls1_check_duplicate_extensions (L60-L108)
 extern \"C\" i32 pm_has_prior_ext(const u8 *exts, size_t cur_off, u16 ext_type) {
   size_t p = 0ULL;
   while (p < cur_off) {

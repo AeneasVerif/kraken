@@ -133,7 +133,7 @@ extern \"C\" i32 bssl_rsa_limbs_ge(const u64 *a, const u64 *b, size_t k) {
 }
 
 // UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/bn/add.cc.inc
-//   :bn_sub_words (L1-L80)
+//   :bn_sub_words (L190-L230)
 extern \"C\" u64 bssl_rsa_limbs_sub_raw(u64 *out, const u64 *a, const u64 *b, size_t k) {
   u64 borrow = 0ULL;
   for (size_t i = 0ULL; i < k; i++) {
@@ -372,7 +372,7 @@ extern \"C\" void bssl_md_sha512_init(u8 *raw_ctx) {
 }
 
 // UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/sha/sha512.cc.inc
-//   :SHA512_Update (L145-L185)
+//   :BCM_sha512_update (L125-L170)
 extern \"C\" void bssl_md_sha512_update(u8 *raw_ctx, const u8 *data, size_t len) {
   if (len == 0ULL) return;
   u64 kbuf[80];
@@ -384,7 +384,7 @@ extern \"C\" void bssl_md_sha512_update(u8 *raw_ctx, const u8 *data, size_t len)
 }
 
 // UPSTREAM: third_party/openssl/boringssl/src/crypto/fipsmodule/sha/sha512.cc.inc
-//   :SHA512_Final (L145-L220)
+//   :BCM_sha512_final (L171-L220)
 extern \"C\" void bssl_md_sha512_final(u8 *out64, u8 *raw_ctx) {
   u64 kbuf[80];
   u64 wbuf[16];
@@ -404,7 +404,7 @@ extern \"C\" size_t bssl_rsa_hash_len(u32 hash_id) {
 }
 
 // UPSTREAM: third_party/openssl/boringssl/src/ssl/ssl_privkey.cc
-//   :ssl_signature_algorithm_digest (L84-L115)
+//   :kSignatureAlgorithms (L60-L120)
 extern \"C\" i32 bssl_rsa_tls13_scheme_to_hash(u16 sig_alg, u32 *out_hash_id) {
   if (out_hash_id == nullptr) return 0;
   if (sig_alg == BSSL_SIGN_RSA_PSS_RSAE_SHA256_ID) {

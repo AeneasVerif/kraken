@@ -1415,6 +1415,8 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.MutationTest
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinSpec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCanonAxiomsWp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCanonAxiomsWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeSpec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp
@@ -1431,6 +1433,9 @@ public import LeanQbe.T.Examples.LeanKernel.Spec.FaithfulLqb0ProgA
 public import LeanQbe.T.Examples.LeanKernel.Spec.FaithfulLqb0Recs
 public import LeanQbe.T.Examples.LeanKernel.Spec.FaithfulLqb0Witness
 public import LeanQbe.T.Examples.LeanKernel.Spec.Inductive
+public import LeanQbe.T.Examples.LeanKernel.Spec.ModelCast
+public import LeanQbe.T.Examples.LeanKernel.Spec.ModelCastBase
+public import LeanQbe.T.Examples.LeanKernel.Spec.ModelCastInd
 public import LeanQbe.T.Examples.LeanKernel.Spec.ModelEnv
 public import LeanQbe.T.Examples.LeanKernel.Spec.ModelExpr
 public import LeanQbe.T.Examples.LeanKernel.Spec.ModelIndAdd
@@ -1455,6 +1460,9 @@ public import LeanQbe.T.Examples.LeanKernel.Spec.ModelSetoid
 public import LeanQbe.T.Examples.LeanKernel.Spec.ModelUniv
 public import LeanQbe.T.Examples.LeanKernel.Spec.Quot
 public import LeanQbe.T.Examples.LeanKernel.Spec.Std3CleanCache
+public import LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastCore
+public import LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastInv
+public import LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaSound
 public import LeanQbe.T.Examples.LeanKernel.Spec.TrEnv
 public import LeanQbe.T.Examples.LeanKernel.Spec.TrExpr
 public import LeanQbe.T.Examples.LeanKernel.Spec.Typing

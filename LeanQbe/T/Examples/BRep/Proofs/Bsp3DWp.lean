@@ -25,7 +25,6 @@ import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
-import Init.Omega
 
 /-!
 # FrameCalc V2.10 Face-Filter WP Proofs, `ModuleOk`, & Closed `QbeUnit` (`BRep/Proofs/Bsp3DWp.lean`)
@@ -58,6 +57,52 @@ open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 /-! ## 1. Polygon-Buffer & Classification Helpers -/
+
+private theorem bsp3d_mul64_succ_w (k : Nat) :
+    64#64 + BitVec.ofNat 64 (64 * k) = BitVec.ofNat 64 (64 * (k + 1)) := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+  rw [Nat.add_mod_mod, Nat.mod_add_mod, Nat.mul_succ, Nat.add_comm]
+
+private theorem bsp3d_mul64_succ_r_w (k : Nat) :
+    BitVec.ofNat 64 (64 * k) + 64#64 = BitVec.ofNat 64 (64 * (k + 1)) := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+  rw [Nat.mod_add_mod, Nat.add_mod_mod, Nat.mul_succ]
+
+private theorem bsp3d_depth_step_w {n idx c d : Nat}
+    (hi : idx < n) (hgt : idx < c) (hd : n - idx ≤ d + 1) : n - c ≤ d :=
+  Nat.le_of_lt_succ (Nat.lt_of_lt_of_le (Nat.sub_lt_sub_left hi hgt) hd)
+
+private theorem bsp3d_sub_le_pred_len_w {n k idx c : Nat}
+    (hk : n = k + 1) (hgt : idx < c) : n - c ≤ k := by
+  have hpos : 0 < n := hk ▸ Nat.zero_lt_succ k
+  have hlt : n - c < k + 1 := hk ▸ Nat.sub_lt hpos (Nat.lt_of_le_of_lt (Nat.zero_le idx) hgt)
+  exact Nat.le_of_lt_succ hlt
+
+private theorem bsp3d_eq_one_of_le1_ne0 {n : Nat} (hle : n ≤ 1) (h0 : n ≠ 0) : n = 1 := by
+  match n with
+  | 0 => exact absurd rfl h0
+  | 1 => rfl
+  | _ + 2 => exact absurd (Nat.le_of_succ_le_succ hle) (Nat.not_succ_le_zero _)
+
+private theorem bsp3d_eq_two_of_le2_ne {n : Nat} (hle : n ≤ 2) (h0 : n ≠ 0) (h1 : n ≠ 1) :
+    n = 2 := by
+  match n with
+  | 0 => exact absurd rfl h0
+  | 1 => exact absurd rfl h1
+  | 2 => rfl
+  | _ + 3 =>
+    exact absurd (Nat.le_of_succ_le_succ (Nat.le_of_succ_le_succ hle)) (Nat.not_succ_le_zero _)
+
+private theorem bsp3d_lt_of_le_succ_ne_w {j i : Nat} (hj : j < i + 1) (hne : j ≠ i) : j < i :=
+  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hj) hne
+
+private theorem bsp3d_neg_in_i64_of_le {x B : Int} (hlo : -B ≤ x) (hhi : x ≤ B)
+    (hB1 : -(2 ^ 63 : Int) ≤ -B) (hB2 : B < (2 ^ 63 : Int)) :
+    bsp3dInI64Range (-x) :=
+  ⟨Int.le_trans hB1 (Int.neg_le_neg hhi),
+   Int.lt_of_le_of_lt (Int.neg_neg B ▸ Int.neg_le_neg hlo) hB2⟩
 
 private theorem bsp3dPolySlot_store {p : BitVec 64} (poly : Bsp3DPolyModel)
     (ha : bsp3dInI64Range poly.a) (hb : bsp3dInI64Range poly.b)
@@ -136,11 +181,11 @@ private theorem bsp3dPolyArrayAt_slots_join :
       fperm hm
   | p, x :: xs, rem, R, m, hm => by
       simp only [Bsp3DPolyArrayAt, List.length_cons] at hm ⊢
-      rw [show xs.length + 1 + rem = (xs.length + rem) + 1 by omega]
+      rw [Nat.succ_add xs.length rem]
       simp only [Bsp3DPolySlots]
       have hPtr : p + BitVec.ofNat 64 (64 * (xs.length + 1)) =
           p + 64#64 + BitVec.ofNat 64 (64 * xs.length) := by
-        rw [BitVec.add_assoc]; congr 1; wnf_omega
+        rw [BitVec.add_assoc, bsp3d_mul64_succ_w]
       rw [hPtr] at hm
       obtain ⟨m1, m2, hu, hdj, hx, hrest⟩ := sep_iff.mp
         (fperm% hm : (Bsp3DPolyAt p x ⋆
@@ -161,7 +206,7 @@ private theorem bsp3dPolyArrayAt_append {p : BitVec 64} (xs ys : List Bsp3DPolyM
     funext m
     have hptr : p + 64#64 + BitVec.ofNat 64 (64 * xs.length) =
         p + BitVec.ofNat 64 (64 * (xs.length + 1)) := by
-      rw [BitVec.add_assoc]; congr 1; wnf_omega
+      rw [BitVec.add_assoc, bsp3d_mul64_succ_w]
     simp only [List.cons_append, Bsp3DPolyArrayAt, List.length_cons]
     rw [ih (p := p + 64#64), hptr]
     exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
@@ -190,7 +235,7 @@ private theorem bsp3dPolySlots_append_one {base : BitVec 64} {xs : List Bsp3DPol
     (Bsp3DPolyArrayAt base (xs ++ [poly]) ⋆
       Bsp3DPolySlots (base + BitVec.ofNat 64 (64 * (xs.length + 1))) (rem - 1) ⋆ R) m8 := by
   dsimp only
-  obtain ⟨k, hk⟩ : ∃ k, rem = k + 1 := ⟨rem - 1, by omega⟩
+  obtain ⟨k, hk⟩ : ∃ k, rem = k + 1 := ⟨rem - 1, (Nat.sub_add_cancel hrem).symm⟩
   rw [hk] at hm; simp only [Bsp3DPolySlots] at hm
   have hSl : (Bsp3DPolySlot (base + BitVec.ofNat 64 (64 * xs.length)) ⋆
       (Bsp3DPolyArrayAt base xs ⋆
@@ -202,8 +247,8 @@ private theorem bsp3dPolySlots_append_one {base : BitVec 64} {xs : List Bsp3DPol
   rw [bsp3dPolyArrayAt_append]; simp only [Bsp3DPolyArrayAt]
   have hPtr : base + BitVec.ofNat 64 (64 * xs.length) + 64#64 =
       base + BitVec.ofNat 64 (64 * (xs.length + 1)) := by
-    rw [BitVec.add_assoc]; congr 1; wnf_omega
-  have hkEq : rem - 1 = k := by omega
+    rw [BitVec.add_assoc, bsp3d_mul64_succ_r_w]
+  have hkEq : rem - 1 = k := by rw [hk, Nat.add_sub_cancel]
   rw [← hPtr, hkEq]; fperm hm8
 
 private theorem bsp3dPolyBufAt_loads {p dstPtr : BitVec 64} {cap count splits : Nat}
@@ -285,10 +330,15 @@ private theorem classifyPolySidedAux_fuel_indep (poly : Bsp3DPolyModel)
       idx < tree.length → tree.length - idx ≤ d → d ≤ f1 → d ≤ f2 →
       classifyPolySidedAux poly verts tree probeSign f1 idx =
         classifyPolySidedAux poly verts tree probeSign f2 idx
-  | 0, _, _, _, hi, hd, _, _ => by omega
+  | 0, _, _, _, hi, hd, _, _ =>
+      absurd (Nat.lt_of_lt_of_le (Nat.sub_pos_of_lt hi) hd) (Nat.lt_irrefl 0)
   | d + 1, idx, f1, f2, hi, hd, hf1, hf2 => by
-      obtain ⟨k1, rfl⟩ : ∃ k, f1 = k + 1 := ⟨f1 - 1, by omega⟩
-      obtain ⟨k2, rfl⟩ : ∃ k, f2 = k + 1 := ⟨f2 - 1, by omega⟩
+      obtain ⟨k1, rfl⟩ : ∃ k, f1 = k + 1 :=
+        ⟨f1 - 1, (Nat.sub_add_cancel (Nat.lt_of_lt_of_le (Nat.zero_lt_succ d) hf1)).symm⟩
+      obtain ⟨k2, rfl⟩ : ∃ k, f2 = k + 1 :=
+        ⟨f2 - 1, (Nat.sub_add_cancel (Nat.lt_of_lt_of_le (Nat.zero_lt_succ d) hf2)).symm⟩
+      have hk1 := Nat.le_of_succ_le_succ hf1
+      have hk2 := Nat.le_of_succ_le_succ hf2
       have hGet : tree.getD idx default = tree[idx]'hi := by
         rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]; rfl
       simp only [classifyPolySidedAux, hGet]
@@ -297,19 +347,19 @@ private theorem classifyPolySidedAux_fuel_indep (poly : Bsp3DPolyModel)
       · simp only [hL, show ((0 : Nat) == 1) = false by decide, Bool.false_eq_true, ↓reduceIte]
         cases classifyPoly poly verts (tree[idx]'hi).plane
         · exact classifyPolySidedAux_fuel_indep poly verts hwf probeSign d _ k1 k2 hcnLt
-            (by omega) (by omega) (by omega)
+            (bsp3d_depth_step_w hi hcnGt hd) hk1 hk2
         · exact classifyPolySidedAux_fuel_indep poly verts hwf probeSign d _ k1 k2 hcpLt
-            (by omega) (by omega) (by omega)
+            (bsp3d_depth_step_w hi hcpGt hd) hk1 hk2
         · by_cases hp : (probeSign == 0) = true <;> simp only [hp, ↓reduceIte, Bool.false_eq_true]
           · exact classifyPolySidedAux_fuel_indep poly verts hwf probeSign d _ k1 k2 hcnLt
-              (by omega) (by omega) (by omega)
+              (bsp3d_depth_step_w hi hcnGt hd) hk1 hk2
           · exact classifyPolySidedAux_fuel_indep poly verts hwf probeSign d _ k1 k2 hcpLt
-              (by omega) (by omega) (by omega)
+              (bsp3d_depth_step_w hi hcpGt hd) hk1 hk2
         · by_cases hp : (probeSign == 0) = true <;> simp only [hp, ↓reduceIte, Bool.false_eq_true]
           · exact classifyPolySidedAux_fuel_indep poly verts hwf probeSign d _ k1 k2 hcpLt
-              (by omega) (by omega) (by omega)
+              (bsp3d_depth_step_w hi hcpGt hd) hk1 hk2
           · exact classifyPolySidedAux_fuel_indep poly verts hwf probeSign d _ k1 k2 hcnLt
-              (by omega) (by omega) (by omega)
+              (bsp3d_depth_step_w hi hcnGt hd) hk1 hk2
         · rfl
         · rfl
 
@@ -333,7 +383,7 @@ private theorem classifyPolySided_unfold (poly : Bsp3DPolyModel) (verts : List B
         | .invalid => 6 := by
   dsimp only
   have hpos := hwf.1
-  obtain ⟨k, hk⟩ : ∃ k, tree.length = k + 1 := ⟨tree.length - 1, by omega⟩
+  obtain ⟨k, hk⟩ : ∃ k, tree.length = k + 1 := ⟨tree.length - 1, (Nat.sub_add_cancel hpos).symm⟩
   have hUnf : classifyPolySidedAux poly verts tree probeSign tree.length idx =
       classifyPolySidedAux poly verts tree probeSign (k + 1) idx := by rw [hk]
   rw [hUnf]
@@ -346,24 +396,24 @@ private theorem classifyPolySided_unfold (poly : Bsp3DPolyModel) (verts : List B
     cases classifyPoly poly verts (tree[idx]'hi).plane
     · exact classifyPolySidedAux_fuel_indep poly verts hwf probeSign
         (tree.length - (tree[idx]'hi).childNeg) _ k tree.length hcnLt (Nat.le_refl _)
-        (by omega) (by omega)
+        (bsp3d_sub_le_pred_len_w hk hcnGt) (Nat.sub_le _ _)
     · exact classifyPolySidedAux_fuel_indep poly verts hwf probeSign
         (tree.length - (tree[idx]'hi).childPos) _ k tree.length hcpLt (Nat.le_refl _)
-        (by omega) (by omega)
+        (bsp3d_sub_le_pred_len_w hk hcpGt) (Nat.sub_le _ _)
     · by_cases hp : (probeSign == 0) = true <;> simp only [hp, ↓reduceIte, Bool.false_eq_true]
       · exact classifyPolySidedAux_fuel_indep poly verts hwf probeSign
           (tree.length - (tree[idx]'hi).childNeg) _ k tree.length hcnLt (Nat.le_refl _)
-          (by omega) (by omega)
+          (bsp3d_sub_le_pred_len_w hk hcnGt) (Nat.sub_le _ _)
       · exact classifyPolySidedAux_fuel_indep poly verts hwf probeSign
           (tree.length - (tree[idx]'hi).childPos) _ k tree.length hcpLt (Nat.le_refl _)
-          (by omega) (by omega)
+          (bsp3d_sub_le_pred_len_w hk hcpGt) (Nat.sub_le _ _)
     · by_cases hp : (probeSign == 0) = true <;> simp only [hp, ↓reduceIte, Bool.false_eq_true]
       · exact classifyPolySidedAux_fuel_indep poly verts hwf probeSign
           (tree.length - (tree[idx]'hi).childPos) _ k tree.length hcpLt (Nat.le_refl _)
-          (by omega) (by omega)
+          (bsp3d_sub_le_pred_len_w hk hcpGt) (Nat.sub_le _ _)
       · exact classifyPolySidedAux_fuel_indep poly verts hwf probeSign
           (tree.length - (tree[idx]'hi).childNeg) _ k tree.length hcnLt (Nat.le_refl _)
-          (by omega) (by omega)
+          (bsp3d_sub_le_pred_len_w hk hcnGt) (Nat.sub_le _ _)
     · rfl
     · rfl
 
@@ -372,51 +422,70 @@ private theorem classifyPolySided_vals (poly : Bsp3DPolyModel) (verts : List Bsp
     ∀ (d idx : Nat), idx < tree.length → tree.length - idx ≤ d →
       let r := classifyPolySidedAux poly verts tree probeSign tree.length idx
       r = 0 ∨ r = 1 ∨ r = 2 ∨ r = 6
-  | 0, _, hi, hd => by omega
+  | 0, _, hi, hd =>
+      absurd (Nat.lt_of_lt_of_le (Nat.sub_pos_of_lt hi) hd) (Nat.lt_irrefl 0)
   | d + 1, idx, hi, hd => by
       dsimp only
       rw [classifyPolySided_unfold poly verts hwf probeSign hi]
       rcases hwf.2.2 idx hi with ⟨hL, hS, _, _⟩ | ⟨hL, _, hcnGt, hcnLt, hcpGt, hcpLt, _⟩
-      · simp only [hL, beq_self_eq_true, ↓reduceIte]; omega
+      · simp only [hL, beq_self_eq_true, ↓reduceIte]
+        cases h : (tree[idx]'hi).solid with
+        | zero => exact Or.inl rfl
+        | succ m =>
+          cases m with
+          | zero => exact Or.inr (Or.inl rfl)
+          | succ _ =>
+            rw [h] at hS
+            exact absurd (Nat.le_of_succ_le_succ hS) (Nat.not_succ_le_zero _)
       · simp only [hL, show ((0 : Nat) == 1) = false by decide, Bool.false_eq_true, ↓reduceIte]
         cases classifyPoly poly verts (tree[idx]'hi).plane
-        · exact classifyPolySided_vals poly verts hwf probeSign d _ hcnLt (by omega)
-        · exact classifyPolySided_vals poly verts hwf probeSign d _ hcpLt (by omega)
+        · exact classifyPolySided_vals poly verts hwf probeSign d _ hcnLt
+            (bsp3d_depth_step_w hi hcnGt hd)
+        · exact classifyPolySided_vals poly verts hwf probeSign d _ hcpLt
+            (bsp3d_depth_step_w hi hcpGt hd)
         · by_cases hp : (probeSign == 0) = true <;> simp only [hp, ↓reduceIte, Bool.false_eq_true]
-          · exact classifyPolySided_vals poly verts hwf probeSign d _ hcnLt (by omega)
-          · exact classifyPolySided_vals poly verts hwf probeSign d _ hcpLt (by omega)
+          · exact classifyPolySided_vals poly verts hwf probeSign d _ hcnLt
+              (bsp3d_depth_step_w hi hcnGt hd)
+          · exact classifyPolySided_vals poly verts hwf probeSign d _ hcpLt
+              (bsp3d_depth_step_w hi hcpGt hd)
         · by_cases hp : (probeSign == 0) = true <;> simp only [hp, ↓reduceIte, Bool.false_eq_true]
-          · exact classifyPolySided_vals poly verts hwf probeSign d _ hcpLt (by omega)
-          · exact classifyPolySided_vals poly verts hwf probeSign d _ hcnLt (by omega)
+          · exact classifyPolySided_vals poly verts hwf probeSign d _ hcpLt
+              (bsp3d_depth_step_w hi hcpGt hd)
+          · exact classifyPolySided_vals poly verts hwf probeSign d _ hcnLt
+              (bsp3d_depth_step_w hi hcnGt hd)
         · exact Or.inr (Or.inr (Or.inl rfl))
         · exact Or.inr (Or.inr (Or.inr rfl))
 
 private theorem classifyPolyInTree_lt8 (poly : Bsp3DPolyModel) (verts : List Bsp3DVertModel)
     {tree : List Bsp3DNodeModel} (hwf : Bsp3DFlatWf tree) (op : Nat) :
     classifyPolyInTree poly verts tree op < 8 := by
-  have h0 := classifyPolySided_vals poly verts hwf 0 tree.length 0 hwf.1 (by omega)
-  have h1 := classifyPolySided_vals poly verts hwf 1 tree.length 0 hwf.1 (by omega)
-  unfold classifyPolyInTree classifyPolySided at *
-  dsimp only at h0 h1 ⊢
+  have h0 := classifyPolySided_vals poly verts hwf 0 tree.length 0 hwf.1 (Nat.sub_le _ _)
+  have h1 := classifyPolySided_vals poly verts hwf 1 tree.length 0 hwf.1 (Nat.sub_le _ _)
+  have h0Lt : classifyPolySidedAux poly verts tree 0 tree.length 0 < 8 := by
+    dsimp only at h0; rcases h0 with h | h | h | h <;> rw [h] <;> decide
+  have h1Lt : classifyPolySidedAux poly verts tree 1 tree.length 0 < 8 := by
+    dsimp only at h1; rcases h1 with h | h | h | h <;> rw [h] <;> decide
+  unfold classifyPolyInTree classifyPolySided
+  dsimp only
   split
   · split
     · split
-      · omega
-      · split <;> omega
+      · decide
+      · split <;> first | decide | exact h1Lt
     · split
       · split
-        · omega
-        · split <;> omega
+        · decide
+        · split <;> first | decide | exact h0Lt
       · split
-        · omega
-        · split <;> omega
+        · decide
+        · split <;> first | decide | exact h0Lt
   · split
-    · omega
+    · exact h0Lt
     · split
-      · omega
+      · exact h1Lt
       · split
-        · split <;> omega
-        · split <;> omega
+        · split <;> decide
+        · split <;> decide
 
 private theorem bsp3dFilterKeptPolys_take_succ (polys : List Bsp3DPolyModel)
     (verts : List Bsp3DVertModel) (tree : List Bsp3DNodeModel) (op i : Nat)
@@ -455,7 +524,7 @@ private theorem bsp3dFilterKeptPolys_take_le (polys : List Bsp3DPolyModel)
       if (classifyPolyInTree p verts tree op == 1) = true then
         some (if (op == 2 && p.srcSolid == 1) = true then p.flipPlane else p)
       else none).length := by rw [← hApp]
-  rw [hLen, List.filterMap_append, List.length_append]; omega
+  rw [hLen, List.filterMap_append, List.length_append]; exact Nat.le_add_right _ _
 
 /-! ## 2. `brep_bsp3d_classify_poly_sided_wp` (`8`) -/
 
@@ -468,10 +537,10 @@ public theorem brep_bsp3d_classify_poly_sided_wp (Γ : Env)
   rintro ⟨polyPtr, vertsPtr, nVertsBv, treePtr, nNodesBv, probeBv, ⟨⟩⟩ m Q X
     ⟨poly, verts, tree, rfl, rfl, hTreeWf, hPoly, hVerts, hTree, hQ⟩
   have hTLen := hTree.1
-  have hTLen64 := bv64_ofNat_toNat_b3 (n := tree.length) (by omega)
+  have hTLen64 := bv64_ofNat_toNat_b3 (n := tree.length) (Nat.lt_trans hTLen (by decide))
   have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
   have h1N : BitVec.toNat (1 : BitVec 64) = 1 := rfl
-  unfold Func.wp brep_bsp3d_classify_poly_sided_body
+  dsimp only [Func.wp, brep_bsp3d_classify_poly_sided_body]
   apply wp_call_of_spec
   apply hPolyWf; dsimp only [vals, Arg.val, brepBsp3DCheckPolyWfSpec]
   refine ⟨poly, verts, rfl, hPoly, hVerts, fun rcP _ hPIff => ?_⟩
@@ -557,7 +626,10 @@ public theorem brep_bsp3d_classify_poly_sided_wp (Γ : Env)
                           sym =>
                             ftactic => apply wp_load64_b3 lCn
                             fsteps_nogrp
-                            · ftactic => dsimp only [nd] at hIntWf; omega
+                            · ftactic =>
+                                change tree.length - (BitVec.ofNat 64 nd.childNeg).toNat <
+                                  tree.length - idx.toNat
+                                rw [hCntoN]; exact Nat.sub_lt_sub_left hIdxLt hIntWf.2.2.1
                             · ftactic =>
                                 dsimp only [nd] at hIntWf
                                 refine ⟨rfl, by rw [hCntoN]; exact hIntWf.2.2.2.1, ?_⟩
@@ -570,7 +642,10 @@ public theorem brep_bsp3d_classify_poly_sided_wp (Γ : Env)
                           sym =>
                             ftactic => apply wp_load64_b3 lCp
                             fsteps_nogrp
-                            · ftactic => dsimp only [nd] at hIntWf; omega
+                            · ftactic =>
+                                change tree.length - (BitVec.ofNat 64 nd.childPos).toNat <
+                                  tree.length - idx.toNat
+                                rw [hCptoN]; exact Nat.sub_lt_sub_left hIdxLt hIntWf.2.2.2.2.1
                             · ftactic =>
                                 dsimp only [nd] at hIntWf
                                 refine ⟨rfl, by rw [hCptoN]; exact hIntWf.2.2.2.2.2.1, ?_⟩
@@ -586,7 +661,10 @@ public theorem brep_bsp3d_classify_poly_sided_wp (Γ : Env)
                           sym =>
                             ftactic => apply wp_load64_b3 lCn
                             fsteps_nogrp
-                            · ftactic => dsimp only [nd] at hIntWf; omega
+                            · ftactic =>
+                                change tree.length - (BitVec.ofNat 64 nd.childNeg).toNat <
+                                  tree.length - idx.toNat
+                                rw [hCntoN]; exact Nat.sub_lt_sub_left hIdxLt hIntWf.2.2.1
                             · ftactic =>
                                 dsimp only [nd] at hIntWf
                                 refine ⟨rfl, by rw [hCntoN]; exact hIntWf.2.2.2.1, ?_⟩
@@ -601,7 +679,10 @@ public theorem brep_bsp3d_classify_poly_sided_wp (Γ : Env)
                           sym =>
                             ftactic => apply wp_load64_b3 lCp
                             fsteps_nogrp
-                            · ftactic => dsimp only [nd] at hIntWf; omega
+                            · ftactic =>
+                                change tree.length - (BitVec.ofNat 64 nd.childPos).toNat <
+                                  tree.length - idx.toNat
+                                rw [hCptoN]; exact Nat.sub_lt_sub_left hIdxLt hIntWf.2.2.2.2.1
                             · ftactic =>
                                 dsimp only [nd] at hIntWf
                                 refine ⟨rfl, by rw [hCptoN]; exact hIntWf.2.2.2.2.2.1, ?_⟩
@@ -617,7 +698,10 @@ public theorem brep_bsp3d_classify_poly_sided_wp (Γ : Env)
                           sym =>
                             ftactic => apply wp_load64_b3 lCp
                             fsteps_nogrp
-                            · ftactic => dsimp only [nd] at hIntWf; omega
+                            · ftactic =>
+                                change tree.length - (BitVec.ofNat 64 nd.childPos).toNat <
+                                  tree.length - idx.toNat
+                                rw [hCptoN]; exact Nat.sub_lt_sub_left hIdxLt hIntWf.2.2.2.2.1
                             · ftactic =>
                                 dsimp only [nd] at hIntWf
                                 refine ⟨rfl, by rw [hCptoN]; exact hIntWf.2.2.2.2.2.1, ?_⟩
@@ -632,7 +716,10 @@ public theorem brep_bsp3d_classify_poly_sided_wp (Γ : Env)
                           sym =>
                             ftactic => apply wp_load64_b3 lCn
                             fsteps_nogrp
-                            · ftactic => dsimp only [nd] at hIntWf; omega
+                            · ftactic =>
+                                change tree.length - (BitVec.ofNat 64 nd.childNeg).toNat <
+                                  tree.length - idx.toNat
+                                rw [hCntoN]; exact Nat.sub_lt_sub_left hIdxLt hIntWf.2.2.1
                             · ftactic =>
                                 dsimp only [nd] at hIntWf
                                 refine ⟨rfl, by rw [hCntoN]; exact hIntWf.2.2.2.1, ?_⟩
@@ -670,7 +757,7 @@ private theorem sided_bv_vals {poly : Bsp3DPolyModel} {verts : List Bsp3DVertMod
     s = 0#64 ∨ s = 1#64 ∨ s = 2#64 ∨ s = 6#64 := by
   by_cases hPWf : Bsp3DPolyWf verts poly
   · have hS := hGood hPWf
-    have hv := classifyPolySided_vals poly verts hwf pr tree.length 0 hwf.1 (by omega)
+    have hv := classifyPolySided_vals poly verts hwf pr tree.length 0 hwf.1 (Nat.sub_le _ _)
     dsimp only at hv; unfold classifyPolySided at hS
     rcases hv with h | h | h | h <;> rw [h] at hS
     · exact Or.inl hS
@@ -688,10 +775,12 @@ private theorem sided_eq_of_bv {poly : Bsp3DPolyModel} {verts : List Bsp3DVertMo
     {tree : List Bsp3DNodeModel} (hwf : Bsp3DFlatWf tree) (pr : Nat) {k : Nat} (hk : k < 8)
     (hEq : BitVec.ofNat 64 k = BitVec.ofNat 64 (classifyPolySided poly verts tree pr)) :
     classifyPolySided poly verts tree pr = k := by
-  have hv := classifyPolySided_vals poly verts hwf pr tree.length 0 hwf.1 (by omega)
+  have hv := classifyPolySided_vals poly verts hwf pr tree.length 0 hwf.1 (Nat.sub_le _ _)
   dsimp only at hv; unfold classifyPolySided at hEq ⊢
+  have hv64 : classifyPolySidedAux poly verts tree pr tree.length 0 < 2 ^ 64 := by
+    rcases hv with h | h | h | h <;> rw [h] <;> decide
   have hN := congrArg BitVec.toNat hEq
-  rw [bv64_ofNat_toNat_b3 (by omega), bv64_ofNat_toNat_b3 (by omega)] at hN
+  rw [bv64_ofNat_toNat_b3 (Nat.lt_trans hk (by decide)), bv64_ofNat_toNat_b3 hv64] at hN
   exact hN.symm
 
 public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
@@ -708,22 +797,24 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
   have hSrc64 := hPoly.2.2.2.2.2.2.1
   have hSrcN := bv64_ofNat_toNat_b3 hSrc64
   have lSrc := hPoly.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  unfold Func.wp brep_bsp3d_classify_poly_in_tree_body
+  dsimp only [Func.wp, brep_bsp3d_classify_poly_in_tree_body]
   sym =>
     fsteps_nogrp
-    · ftactic => rintro ⟨hOp, _⟩; omega
+    · ftactic => rintro ⟨hOp, _⟩; exact False.elim (Nat.not_le_of_gt (by assumption) hOp)
     · ftactic => intro _; rfl
     · ftactic => exact Or.inr (Or.inr (Or.inr rfl))
     ftactic =>
-      have hOpLe : opBv.toNat ≤ 2 := by omega
+      have hOpLe : opBv.toNat ≤ 2 := Nat.le_of_not_lt (by assumption)
       sym =>
         ftactic => apply wp_load64_b3 lSrc
         fsteps_nogrp
-        · ftactic => rintro ⟨_, hS, _⟩; omega
+        · ftactic =>
+            rintro ⟨_, hS, _⟩
+            exact False.elim (Nat.not_le_of_gt (by rw [← hSrcN]; assumption) hS)
         · ftactic => intro _; rfl
         · ftactic => exact Or.inr (Or.inr (Or.inr rfl))
         ftactic =>
-          have hSrcLe : poly.srcSolid ≤ 1 := by omega
+          have hSrcLe : poly.srcSolid ≤ 1 := Nat.le_of_not_lt (by rw [← hSrcN]; assumption)
           apply wp_call_of_spec
           apply hWf; dsimp only [vals, Arg.val, brepBsp3DCheckTreeWfSpec]
           refine ⟨tree, rfl, hTree, fun rcWf _ hWfIff => ?_⟩
@@ -738,7 +829,8 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
                 have hTreeWf : Bsp3DFlatWf tree := hWfIff.mp (by assumption)
                 have hSidV : ∀ pr, let r := classifyPolySided poly verts tree pr
                     r = 0 ∨ r = 1 ∨ r = 2 ∨ r = 6 := fun pr =>
-                  classifyPolySided_vals poly verts hTreeWf pr tree.length 0 hTreeWf.1 (by omega)
+                  classifyPolySided_vals poly verts hTreeWf pr tree.length 0 hTreeWf.1
+                    (Nat.sub_le _ _)
                 have hSrc0 : poly.srcSolid = 0 := by
                   have h := congrArg BitVec.toNat
                     (by assumption : BitVec.ofNat 64 poly.srcSolid = 0)
@@ -756,7 +848,7 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
                   fsteps_nogrp
                   · ftactic =>
                       rintro ⟨_, _, _, hPWf⟩
-                      have hEq0 := sided_eq_of_bv hTreeWf 1 (k := 0) (by omega)
+                      have hEq0 := sided_eq_of_bv hTreeWf 1 (k := 0) (by decide)
                         ((by assumption : sp = 0) ▸ hSpGood hPWf)
                       unfold classifyPolyInTree; simp [hSrc0, hOp0, hEq0]
                   · ftactic =>
@@ -765,7 +857,7 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
                   · ftactic => exact Or.inr (Or.inl rfl)
                   · ftactic =>
                       rintro ⟨_, _, _, hPWf⟩
-                      have hEq1 := sided_eq_of_bv hTreeWf 1 (k := 1) (by omega)
+                      have hEq1 := sided_eq_of_bv hTreeWf 1 (k := 1) (by decide)
                         ((by assumption : sp = 1) ▸ hSpGood hPWf)
                       unfold classifyPolyInTree; simp [hSrc0, hOp0, hEq1]
                   · ftactic =>
@@ -791,7 +883,8 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
                 have hTreeWf : Bsp3DFlatWf tree := hWfIff.mp (by assumption)
                 have hSidV : ∀ pr, let r := classifyPolySided poly verts tree pr
                     r = 0 ∨ r = 1 ∨ r = 2 ∨ r = 6 := fun pr =>
-                  classifyPolySided_vals poly verts hTreeWf pr tree.length 0 hTreeWf.1 (by omega)
+                  classifyPolySided_vals poly verts hTreeWf pr tree.length 0 hTreeWf.1
+                    (Nat.sub_le _ _)
                 have hSrc0 : poly.srcSolid = 0 := by
                   have h := congrArg BitVec.toNat
                     (by assumption : BitVec.ofNat 64 poly.srcSolid = 0)
@@ -811,7 +904,7 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
                       have hOp1 : opBv.toNat = 1 := by
                         have h := congrArg BitVec.toNat (by assumption : opBv = 1)
                         rwa [h1N] at h
-                      have hEq1 := sided_eq_of_bv hTreeWf 0 (k := 1) (by omega)
+                      have hEq1 := sided_eq_of_bv hTreeWf 0 (k := 1) (by decide)
                         ((by assumption : sn = 1) ▸ hSnGood hPWf)
                       unfold classifyPolyInTree; simp [hSrc0, hOp1, hEq1]
                   · ftactic =>
@@ -823,7 +916,7 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
                       have hOp1 : opBv.toNat = 1 := by
                         have h := congrArg BitVec.toNat (by assumption : opBv = 1)
                         rwa [h1N] at h
-                      have hEq0 := sided_eq_of_bv hTreeWf 0 (k := 0) (by omega)
+                      have hEq0 := sided_eq_of_bv hTreeWf 0 (k := 0) (by decide)
                         ((by assumption : sn = 0) ▸ hSnGood hPWf)
                       unfold classifyPolyInTree; simp [hSrc0, hOp1, hEq0]
                   · ftactic =>
@@ -851,11 +944,10 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
                   · ftactic => exact hSnVals
                   · ftactic =>
                       rintro ⟨_, _, _, hPWf⟩
-                      have hOp2 : opBv.toNat = 2 := by
-                        have hNe1 : opBv.toNat ≠ 1 := fun h =>
+                      have hOp2 : opBv.toNat = 2 :=
+                        bsp3d_eq_two_of_le2_ne hOpLe hOpNe0 fun h =>
                           (by assumption : opBv ≠ 1) (BitVec.eq_of_toNat_eq (by rw [h, h1N]))
-                        omega
-                      have hEq0 := sided_eq_of_bv hTreeWf 0 (k := 0) (by omega)
+                      have hEq0 := sided_eq_of_bv hTreeWf 0 (k := 0) (by decide)
                         ((by assumption : sn = 0) ▸ hSnGood hPWf)
                       unfold classifyPolyInTree; simp [hSrc0, hOp2, hEq0]
                   · ftactic =>
@@ -864,11 +956,10 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
                   · ftactic => exact Or.inr (Or.inl rfl)
                   · ftactic =>
                       rintro ⟨_, _, _, hPWf⟩
-                      have hOp2 : opBv.toNat = 2 := by
-                        have hNe1 : opBv.toNat ≠ 1 := fun h =>
+                      have hOp2 : opBv.toNat = 2 :=
+                        bsp3d_eq_two_of_le2_ne hOpLe hOpNe0 fun h =>
                           (by assumption : opBv ≠ 1) (BitVec.eq_of_toNat_eq (by rw [h, h1N]))
-                        omega
-                      have hEq1 := sided_eq_of_bv hTreeWf 0 (k := 1) (by omega)
+                      have hEq1 := sided_eq_of_bv hTreeWf 0 (k := 1) (by decide)
                         ((by assumption : sn = 1) ▸ hSnGood hPWf)
                       unfold classifyPolyInTree; simp [hSrc0, hOp2, hEq1]
                   · ftactic =>
@@ -877,10 +968,9 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
                   · ftactic => exact Or.inl rfl
                   · ftactic =>
                       rintro ⟨_, _, _, hPWf⟩
-                      have hOp2 : opBv.toNat = 2 := by
-                        have hNe1 : opBv.toNat ≠ 1 := fun h =>
+                      have hOp2 : opBv.toNat = 2 :=
+                        bsp3d_eq_two_of_le2_ne hOpLe hOpNe0 fun h =>
                           (by assumption : opBv ≠ 1) (BitVec.eq_of_toNat_eq (by rw [h, h1N]))
-                        omega
                       have hS := hSnGood hPWf
                       have hNe0 : sn ≠ 0 := by assumption
                       have hNe1 : sn ≠ 1 := by assumption
@@ -900,11 +990,11 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
                 have hTreeWf : Bsp3DFlatWf tree := hWfIff.mp (by assumption)
                 have hSidV : ∀ pr, let r := classifyPolySided poly verts tree pr
                     r = 0 ∨ r = 1 ∨ r = 2 ∨ r = 6 := fun pr =>
-                  classifyPolySided_vals poly verts hTreeWf pr tree.length 0 hTreeWf.1 (by omega)
-                have hSrc1 : poly.srcSolid = 1 := by
-                  have hNe0 : poly.srcSolid ≠ 0 := fun h =>
+                  classifyPolySided_vals poly verts hTreeWf pr tree.length 0 hTreeWf.1
+                    (Nat.sub_le _ _)
+                have hSrc1 : poly.srcSolid = 1 :=
+                  bsp3d_eq_one_of_le1_ne0 hSrcLe fun h =>
                     (by assumption : BitVec.ofNat 64 poly.srcSolid ≠ 0) (by simp [h])
-                  omega
                 apply wp_call_of_spec
                 apply hSid; dsimp only [vals, Arg.val, brepBsp3DClassifyPolySidedSpec]
                 refine ⟨poly, verts, tree, rfl, rfl, hTreeWf, hPoly, hVerts, hTree,
@@ -915,7 +1005,7 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
                   fsteps_nogrp
                   · ftactic =>
                       rintro ⟨_, _, _, hPWf⟩
-                      have hS := hSnGood hPWf; have hGe2 : 2 ≤ sn.toNat := by omega
+                      have hS := hSnGood hPWf; have hGe2 : 2 ≤ sn.toNat := by assumption
                       unfold classifyPolyInTree; simp only [hSrc1,
                         show ((1 : Nat) == 0) = false by decide, Bool.false_eq_true, ↓reduceIte]
                       have hv := hSidV 0; dsimp only at hv
@@ -927,7 +1017,7 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
                   · ftactic => intro hn; exact hSnBad fun hp => hn ⟨hOpLe, hSrcLe, hTreeWf, hp⟩
                   · ftactic => exact hSnVals
                   ftactic =>
-                    have hSnLt2 : sn.toNat < 2 := by omega
+                    have hSnLt2 : sn.toNat < 2 := Nat.lt_of_not_le (by assumption)
                     have hPWf : Bsp3DPolyWf verts poly := polyWf_of_sided_ne6 hSnBad fun h => by
                       rw [h] at hSnLt2; exact absurd hSnLt2 (by decide)
                     apply wp_call_of_spec
@@ -937,16 +1027,16 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
                     rw [h1N] at hSpGood
                     have hSpVals := sided_bv_vals hTreeWf 1 hSpGood hSpBad
                     have hSnEq : classifyPolySided poly verts tree 0 = sn.toNat :=
-                      sided_eq_of_bv hTreeWf 0 (by omega)
+                      sided_eq_of_bv hTreeWf 0 (Nat.lt_trans hSnLt2 (by decide))
                         (by rw [BitVec.ofNat_toNat]; exact hSnGood hPWf)
                     sym =>
                       fsteps
                       · ftactic =>
                           intro _
-                          have hS := hSpGood hPWf; have hGe2 : 2 ≤ sp.toNat := by omega
+                          have hS := hSpGood hPWf; have hGe2 : 2 ≤ sp.toNat := by assumption
                           unfold classifyPolyInTree; simp only [hSrc1,
                             show ((1 : Nat) == 0) = false by decide, Bool.false_eq_true,
-                            ↓reduceIte, hSnEq, show ¬ 2 ≤ sn.toNat by omega]
+                            ↓reduceIte, hSnEq, Nat.not_le_of_gt hSnLt2]
                           have hv := hSidV 1; dsimp only at hv
                           rcases hv with h | h | h | h <;> rw [h] at hS ⊢
                           · rw [hS] at hGe2; exact absurd hGe2 (by decide)
@@ -967,7 +1057,7 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
                             have h := congrArg BitVec.toNat (by assumption : sp = 0)
                             rwa [h0N] at h
                           have hSpEq : classifyPolySided poly verts tree 1 = sp.toNat :=
-                            sided_eq_of_bv hTreeWf 1 (by omega)
+                            sided_eq_of_bv hTreeWf 1 (hSp0 ▸ (by decide))
                               (by rw [BitVec.ofNat_toNat]; exact hSpGood hPWf)
                           unfold classifyPolyInTree
                           simp [hSrc1, hOp0, hSnEq, hSpEq, hSn0, hSp0]
@@ -978,14 +1068,15 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
                           have hOp0 : opBv.toNat = 0 := by
                             have h := congrArg BitVec.toNat (by assumption : opBv = 0)
                             rwa [h0N] at h
+                          have hSpLt2 : sp.toNat < 2 := Nat.lt_of_not_le (by assumption)
                           have hSpNe0 : sp.toNat ≠ 0 := fun h =>
                             (by assumption : sp ≠ 0) (BitVec.eq_of_toNat_eq (by rw [h, h0N]))
                           have hSpEq : classifyPolySided poly verts tree 1 = sp.toNat :=
-                            sided_eq_of_bv hTreeWf 1 (by omega)
+                            sided_eq_of_bv hTreeWf 1 (Nat.lt_trans hSpLt2 (by decide))
                               (by rw [BitVec.ofNat_toNat]; exact hSpGood hPWf)
                           unfold classifyPolyInTree
-                          simp [hSrc1, hOp0, hSnEq, hSpEq, show ¬ 2 ≤ sn.toNat by omega,
-                                show ¬ 2 ≤ sp.toNat by omega, beq_false_of_ne hSpNe0]
+                          simp [hSrc1, hOp0, hSnEq, hSpEq, Nat.not_le_of_gt hSnLt2,
+                                Nat.not_le_of_gt hSpLt2, beq_false_of_ne hSpNe0]
                       · ftactic => intro hn; exact False.elim (hn ⟨hOpLe, hSrcLe, hTreeWf, hPWf⟩)
                       · ftactic => exact Or.inl rfl
                       · ftactic =>
@@ -993,14 +1084,15 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
                           have hOp0 : opBv.toNat = 0 := by
                             have h := congrArg BitVec.toNat (by assumption : opBv = 0)
                             rwa [h0N] at h
+                          have hSpLt2 : sp.toNat < 2 := Nat.lt_of_not_le (by assumption)
                           have hSnNe0 : sn.toNat ≠ 0 := fun h =>
                             (by assumption : sn ≠ 0) (BitVec.eq_of_toNat_eq (by rw [h, h0N]))
                           have hSpEq : classifyPolySided poly verts tree 1 = sp.toNat :=
-                            sided_eq_of_bv hTreeWf 1 (by omega)
+                            sided_eq_of_bv hTreeWf 1 (Nat.lt_trans hSpLt2 (by decide))
                               (by rw [BitVec.ofNat_toNat]; exact hSpGood hPWf)
                           unfold classifyPolyInTree
-                          simp [hSrc1, hOp0, hSnEq, hSpEq, show ¬ 2 ≤ sn.toNat by omega,
-                                show ¬ 2 ≤ sp.toNat by omega, beq_false_of_ne hSnNe0]
+                          simp [hSrc1, hOp0, hSnEq, hSpEq, Nat.not_le_of_gt hSnLt2,
+                                Nat.not_le_of_gt hSpLt2, beq_false_of_ne hSnNe0]
                       · ftactic => intro hn; exact False.elim (hn ⟨hOpLe, hSrcLe, hTreeWf, hPWf⟩)
                       · ftactic => exact Or.inl rfl
                       · ftactic =>
@@ -1014,7 +1106,7 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
                             have h := congrArg BitVec.toNat (by assumption : sp = 1)
                             rwa [h1N] at h
                           have hSpEq : classifyPolySided poly verts tree 1 = sp.toNat :=
-                            sided_eq_of_bv hTreeWf 1 (by omega)
+                            sided_eq_of_bv hTreeWf 1 (hSp1 ▸ (by decide))
                               (by rw [BitVec.ofNat_toNat]; exact hSpGood hPWf)
                           unfold classifyPolyInTree
                           simp [hSrc1, beq_false_of_ne hOpNe0, hSnEq, hSpEq, hSn1, hSp1]
@@ -1024,14 +1116,15 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
                           intro _
                           have hOpNe0 : opBv.toNat ≠ 0 := fun h =>
                             (by assumption : opBv ≠ 0) (BitVec.eq_of_toNat_eq (by rw [h, h0N]))
+                          have hSpLt2 : sp.toNat < 2 := Nat.lt_of_not_le (by assumption)
                           have hSpNe1 : sp.toNat ≠ 1 := fun h =>
                             (by assumption : sp ≠ 1) (BitVec.eq_of_toNat_eq (by rw [h, h1N]))
                           have hSpEq : classifyPolySided poly verts tree 1 = sp.toNat :=
-                            sided_eq_of_bv hTreeWf 1 (by omega)
+                            sided_eq_of_bv hTreeWf 1 (Nat.lt_trans hSpLt2 (by decide))
                               (by rw [BitVec.ofNat_toNat]; exact hSpGood hPWf)
                           unfold classifyPolyInTree
                           simp [hSrc1, beq_false_of_ne hOpNe0, hSnEq, hSpEq,
-                                show ¬ 2 ≤ sn.toNat by omega, show ¬ 2 ≤ sp.toNat by omega,
+                                Nat.not_le_of_gt hSnLt2, Nat.not_le_of_gt hSpLt2,
                                 beq_false_of_ne hSpNe1]
                       · ftactic => intro hn; exact False.elim (hn ⟨hOpLe, hSrcLe, hTreeWf, hPWf⟩)
                       · ftactic => exact Or.inl rfl
@@ -1039,14 +1132,15 @@ public theorem brep_bsp3d_classify_poly_in_tree_wp (Γ : Env)
                           intro _
                           have hOpNe0 : opBv.toNat ≠ 0 := fun h =>
                             (by assumption : opBv ≠ 0) (BitVec.eq_of_toNat_eq (by rw [h, h0N]))
+                          have hSpLt2 : sp.toNat < 2 := Nat.lt_of_not_le (by assumption)
                           have hSnNe1 : sn.toNat ≠ 1 := fun h =>
                             (by assumption : sn ≠ 1) (BitVec.eq_of_toNat_eq (by rw [h, h1N]))
                           have hSpEq : classifyPolySided poly verts tree 1 = sp.toNat :=
-                            sided_eq_of_bv hTreeWf 1 (by omega)
+                            sided_eq_of_bv hTreeWf 1 (Nat.lt_trans hSpLt2 (by decide))
                               (by rw [BitVec.ofNat_toNat]; exact hSpGood hPWf)
                           unfold classifyPolyInTree
                           simp [hSrc1, beq_false_of_ne hOpNe0, hSnEq, hSpEq,
-                                show ¬ 2 ≤ sn.toNat by omega, show ¬ 2 ≤ sp.toNat by omega,
+                                Nat.not_le_of_gt hSnLt2, Nat.not_le_of_gt hSpLt2,
                                 beq_false_of_ne hSnNe1]
                       · ftactic => intro hn; exact False.elim (hn ⟨hOpLe, hSrcLe, hTreeWf, hPWf⟩)
                       · ftactic => exact Or.inl rfl
@@ -1072,15 +1166,12 @@ private theorem outPoly_roundtrip_eq {curP : Bsp3DPolyModel} {op : Nat}
       outP.vStart = curP.vStart ∧ outP.vCount = curP.vCount ∧
       outP.srcSolid = curP.srcSolid ∧ outP.faceId = curP.faceId := by
     intro outP hEq; subst hEq; split
-    · unfold Bsp3DPolyModel.flipPlane bsp3dInI64Range
-      have ha1 := hPB.1; have ha2 := hPB.2.1
-      have hb1 := hPB.2.2.1; have hb2 := hPB.2.2.2.1
-      have hc1 := hPB.2.2.2.2.1; have hc2 := hPB.2.2.2.2.2.1
-      have hd1 := hPB.2.2.2.2.2.2.1; have hd2 := hPB.2.2.2.2.2.2.2.1
-      unfold Bsp3DPolyModel.plane bsp3dCoordBound bsp3dPlaneDBound at *
-      dsimp only at *
-      exact ⟨⟨by omega, by omega⟩, ⟨by omega, by omega⟩,
-             ⟨by omega, by omega⟩, ⟨by omega, by omega⟩, rfl, rfl, rfl, rfl⟩
+    · unfold Bsp3DPolyModel.flipPlane
+      exact ⟨bsp3d_neg_in_i64_of_le hPB.1 hPB.2.1 (by decide) (by decide),
+             bsp3d_neg_in_i64_of_le hPB.2.2.1 hPB.2.2.2.1 (by decide) (by decide),
+             bsp3d_neg_in_i64_of_le hPB.2.2.2.2.1 hPB.2.2.2.2.2.1 (by decide) (by decide),
+             bsp3d_neg_in_i64_of_le hPB.2.2.2.2.2.2.1 hPB.2.2.2.2.2.2.2.1 (by decide) (by decide),
+             rfl, rfl, rfl, rfl⟩
     · exact ⟨hpaR, hpbR, hpcR, hpdR, rfl, rfl, rfl, rfl⟩
   generalize hO : (if op == 2 && curP.srcSolid == 1 then curP.flipPlane else curP) = outP
   obtain ⟨ra, rb, rc, rd, r1, r2, r3, r4⟩ := hR outP hO.symm
@@ -1088,6 +1179,29 @@ private theorem outPoly_roundtrip_eq {curP : Bsp3DPolyModel} {op : Nat}
   rw [bv64_ofInt_toInt_b3 ra, bv64_ofInt_toInt_b3 rb,
       bv64_ofInt_toInt_b3 rc, bv64_ofInt_toInt_b3 rd]
   simp only at r1 r2 r3 r4; rw [r1, r2, r3, r4]
+
+private theorem filter_errOwn {outPtr dstPtr : BitVec 64} {cap count0 splits0 k : Nat}
+    {acc : List Bsp3DPolyModel} {R : Mem 64 → Prop} {mR ml : Mem 64}
+    (hRm : R mR) (hAccLen : acc.length = k) (hKLeCap : k ≤ cap)
+    (hInvM : (Bsp3DPolyBufAt outPtr dstPtr cap count0 splits0 ⋆ Bsp3DPolyArrayAt dstPtr acc ⋆
+      Bsp3DPolySlots (dstPtr + BitVec.ofNat 64 (64 * k)) (cap - k) ⋆ Eq mR) ml) :
+    (Bsp3DPolyBufAt outPtr dstPtr cap count0 splits0 ⋆ Bsp3DPolySlots dstPtr cap ⋆ R) ml := by
+  have hJoin := bsp3dPolyArrayAt_slots_join acc (cap - k)
+    (by rw [hAccLen]; fperm hInvM : (Bsp3DPolyArrayAt dstPtr acc ⋆
+      Bsp3DPolySlots (dstPtr + BitVec.ofNat 64 (64 * acc.length)) (cap - k) ⋆
+      (Bsp3DPolyBufAt outPtr dstPtr cap count0 splits0 ⋆ Eq mR)) ml)
+  rw [hAccLen, Nat.add_sub_cancel' hKLeCap] at hJoin
+  have hJoinR := sep_eq_to_pred hRm (fperm% hJoin :
+    ((Bsp3DPolyBufAt outPtr dstPtr cap count0 splits0 ⋆ Bsp3DPolySlots dstPtr cap) ⋆ Eq mR) ml)
+  fperm hJoinR
+
+private theorem classify_eq_of_bv_w {cls : BitVec 64} {c k : Nat}
+    (hc : c < 8) (hk : k < 8) (h1 : cls = BitVec.ofNat 64 k) (h2 : cls = BitVec.ofNat 64 c) :
+    c = k := by
+  have hN := congrArg BitVec.toNat (h1.symm.trans h2)
+  rw [bv64_ofNat_toNat_b3 (Nat.lt_trans hk (by decide)),
+    bv64_ofNat_toNat_b3 (Nat.lt_trans hc (by decide))] at hN
+  exact hN.symm
 
 public theorem brep_bsp3d_filter_faces_wp (Γ : Env)
     (hWf : Γ.Has "brep_bsp3d_check_tree_wf" brepBsp3DCheckTreeWfSpec)
@@ -1118,21 +1232,21 @@ public theorem brep_bsp3d_filter_faces_wp (Γ : Env)
   have lnv := loadVal_frame hEqFrame0 lnvR
   have hTreeRo0 := lift_nodeArr_eq hmEq0 hTreeR
   have hPLenLt := hPAR.1; have hVLenLt := hVAR.1
-  have hPLen64 := bv64_ofNat_toNat_b3 (n := polys.length) (by omega)
-  have hVLen64 := bv64_ofNat_toNat_b3 (n := verts.length) (by omega)
+  have hPLen64 := bv64_ofNat_toNat_b3 (n := polys.length) (Nat.lt_trans hPLenLt (by decide))
+  have hVLen64 := bv64_ofNat_toNat_b3 (n := verts.length) (Nat.lt_trans hVLenLt (by decide))
   obtain ⟨hCap64, _, _, lDst, lCap⟩ :=
     bsp3dPolyBufAt_loads (fperm% hm0 : (Bsp3DPolyBufAt outPtr dstPtr cap count0 splits0 ⋆ _) m)
   have hCap64N := bv64_ofNat_toNat_b3 hCap64
-  unfold Func.wp brep_bsp3d_filter_faces_body
+  dsimp only [Func.wp, brep_bsp3d_filter_faces_body]
   sym =>
     fsteps_nogrp
     · ftactic => exact Or.inr (Or.inr rfl)
-    · ftactic => exact fail6_iff_b3 fun h => by have := h.1; omega
+    · ftactic => exact fail6_iff_b3 fun h => Nat.not_le_of_gt (by assumption) h.1
     · ftactic => intro h; exact absurd h (by decide)
     · ftactic => intro _; exact hm0
     · ftactic => intro _; exact ⟨rfl, rfl⟩
     ftactic =>
-      have hOpLe : opBv.toNat ≤ 2 := by omega
+      have hOpLe : opBv.toNat ≤ 2 := Nat.le_of_not_lt (by assumption)
       apply wp_call_of_spec
       apply hWf; dsimp only [vals, Arg.val, brepBsp3DCheckTreeWfSpec]
       refine ⟨tree, rfl, hTreeRo0, fun rcWf _ hWfIff => ?_⟩
@@ -1156,18 +1270,28 @@ public theorem brep_bsp3d_filter_faces_wp (Γ : Env)
             ftactic => apply wp_load64_b3 lnv
             fsteps_nogrp
             · ftactic => exact Or.inr (Or.inr rfl)
-            · ftactic => exact fail6_iff_b3 fun h => by have := h.2.2.1; omega
+            · ftactic =>
+                refine fail6_iff_b3 fun h => ?_
+                have hGt : bsp3dMaxCount < polys.length := by
+                  rw [← hMaxN, ← hPLen64]; assumption
+                exact Nat.not_le_of_gt hGt h.2.2.1
             · ftactic => intro h; exact absurd h (by decide)
             · ftactic => intro _; exact hm0
             · ftactic => intro _; exact ⟨rfl, rfl⟩
             · ftactic => exact Or.inr (Or.inr rfl)
-            · ftactic => exact fail6_iff_b3 fun h => by have := h.2.2.2.1; omega
+            · ftactic =>
+                refine fail6_iff_b3 fun h => ?_
+                have hGt : bsp3dMaxCount < verts.length := by
+                  rw [← hMaxN, ← hVLen64]; assumption
+                exact Nat.not_le_of_gt hGt h.2.2.2.1
             · ftactic => intro h; exact absurd h (by decide)
             · ftactic => intro _; exact hm0
             · ftactic => intro _; exact ⟨rfl, rfl⟩
             ftactic =>
-              have hPLeMax : polys.length ≤ bsp3dMaxCount := by omega
-              have hVLeMax : verts.length ≤ bsp3dMaxCount := by omega
+              have hPLeMax : polys.length ≤ bsp3dMaxCount :=
+                Nat.le_of_not_lt (by rw [← hMaxN, ← hPLen64]; assumption)
+              have hVLeMax : verts.length ≤ bsp3dMaxCount :=
+                Nat.le_of_not_lt (by rw [← hMaxN, ← hVLen64]; assumption)
               sym =>
                 ftactic => apply wp_load64_b3 lDst
                 fsteps_nogrp
@@ -1193,7 +1317,8 @@ public theorem brep_bsp3d_filter_faces_wp (Γ : Env)
                            (cap - kept.toNat) ⋆ Eq mR) ml)
                     (μ := fun (_, _, i, ()) => polys.length - i.toNat)
                   · fjump
-                    refine ⟨by omega, by omega, by omega, by omega, fun j hj _ => by omega,
+                    refine ⟨Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _,
+                      fun _ hj _ => absurd hj (Nat.not_lt_zero _),
                       [], by simp, by rw [h0N]; simp [bsp3dFilterKeptPolys],
                       by rw [h0N]; simp [bsp3dFilterSplitCount], ?_⟩
                     rw [h0N]
@@ -1203,25 +1328,16 @@ public theorem brep_bsp3d_filter_faces_wp (Γ : Env)
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have hiLt : i.toNat < polys.length := by omega
-                          have hi1Nat := bv64_add1_toNat_b3 (x := i) (by omega)
+                          have hiLt : i.toNat < polys.length := by rw [← hPLen64]; assumption
+                          have hi1Lt64 : i.toNat + 1 < 2 ^ 64 :=
+                            Nat.lt_of_le_of_lt (Nat.le_trans (Nat.succ_le_of_lt hiLt) hPLeMax)
+                              (by decide)
+                          have hi1Nat := bv64_add1_toNat_b3 (x := i) hi1Lt64
                           have hInvSp : ((Bsp3DPolyBufAt outPtr dstPtr cap count0 splits0 ⋆
                               Bsp3DPolyArrayAt dstPtr acc ⋆
                               Bsp3DPolySlots (dstPtr + BitVec.ofNat 64 (64 * kept.toNat))
                                 (cap - kept.toNat)) ⋆ Eq mR) ml := by fperm hInvM
-                          have hErrOwn : (Bsp3DPolyBufAt outPtr dstPtr cap count0 splits0 ⋆
-                              Bsp3DPolySlots dstPtr cap ⋆ R) ml := by
-                            have hJoin := bsp3dPolyArrayAt_slots_join acc (cap - kept.toNat)
-                              (by rw [hAccLen]; fperm hInvM :
-                                (Bsp3DPolyArrayAt dstPtr acc ⋆
-                                 Bsp3DPolySlots (dstPtr + BitVec.ofNat 64 (64 * acc.length))
-                                   (cap - kept.toNat) ⋆
-                                 (Bsp3DPolyBufAt outPtr dstPtr cap count0 splits0 ⋆ Eq mR)) ml)
-                            rw [hAccLen, Nat.add_sub_cancel' hKLeCap] at hJoin
-                            have hJoinR := sep_eq_to_pred hRm
-                              (fperm% hJoin : ((Bsp3DPolyBufAt outPtr dstPtr cap count0 splits0 ⋆
-                                Bsp3DPolySlots dstPtr cap) ⋆ Eq mR) ml)
-                            fperm hJoinR
+                          have hErrOwn := filter_errOwn hRm hAccLen hKLeCap hInvM
                           have hPA := lift_polyArr_eq hInvSp hPAR
                           have hVA := lift_vertArr_eq hInvSp hVAR
                           have hTreeRo := lift_nodeArr_eq hInvSp hTreeR
@@ -1244,7 +1360,7 @@ public theorem brep_bsp3d_filter_faces_wp (Γ : Env)
                                   rw [(by assumption : cls = (6 : BitVec 64))] at hC
                                   have hN := congrArg BitVec.toNat hC
                                   rw [show BitVec.toNat (6 : BitVec 64) = 6 from rfl,
-                                      bv64_ofNat_toNat_b3 (by omega)] at hN
+                                      bv64_ofNat_toNat_b3 (Nat.lt_trans hCLt8 (by decide))] at hN
                                   exact hNe6 hN.symm
                             · ftactic => intro h; exact absurd h (by decide)
                             · ftactic => intro _; exact hErrOwn
@@ -1269,7 +1385,7 @@ public theorem brep_bsp3d_filter_faces_wp (Γ : Env)
                                 intro j hj hjl
                                 by_cases hji : j = i.toNat
                                 · subst hji; exact ⟨hCurOk.1, hCurOk.2, hCurNe6⟩
-                                · exact hPreValid j (by omega) hjl
+                                · exact hPreValid j (bsp3d_lt_of_le_succ_ne_w hj hji) hjl
                               sym =>
                                 fsteps
                                 · ftactic => exact Or.inr (Or.inl rfl)
@@ -1281,18 +1397,18 @@ public theorem brep_bsp3d_filter_faces_wp (Γ : Env)
                                             opBv.toNat).length ≤ cap :=
                                         Nat.le_trans (bsp3dFilterKeptPolys_take_le polys verts
                                           tree opBv.toNat (i.toNat + 1)) h.2.2.2.2.2
-                                      have hC1 : classifyPolyInTree curP verts tree
-                                          opBv.toNat = 1 := by
-                                        have hN := congrArg BitVec.toNat (hCls1.symm.trans hClsEq)
-                                        rw [h1N, bv64_ofNat_toNat_b3 (by omega)] at hN
-                                        exact hN.symm
+                                      have hC1 := classify_eq_of_bv_w hCLt8 (k := 1) (by decide)
+                                        hCls1 hClsEq
                                       rw [bsp3dFilterKeptPolys_take_succ polys verts tree
                                           opBv.toNat i.toNat hiLt] at hLenLe
                                       simp only [curP] at hC1
                                       simp only [hC1, beq_self_eq_true, ↓reduceIte,
                                         List.length_append, List.length_singleton, ← hAccEq,
                                         hAccLen] at hLenLe
-                                      omega⟩
+                                      have hCapLeK : cap ≤ kept.toNat := by
+                                        rw [← hCap64N]; assumption
+                                      exact absurd (Nat.lt_of_lt_of_le (Nat.lt_succ_self _)
+                                        (Nat.le_trans hLenLe hCapLeK)) (Nat.lt_irrefl _)⟩
                                 · ftactic => intro h; exact absurd h (by decide)
                                 · ftactic => intro _; exact hErrOwn
                                 · ftactic =>
@@ -1300,8 +1416,10 @@ public theorem brep_bsp3d_filter_faces_wp (Γ : Env)
                                     exact False.elim (hNot ⟨hOpLe, hTreeWf, hPLeMax, hVLeMax⟩)
                                 · ftactic =>
                                     have hCls1 : cls = (1 : BitVec 64) := by assumption
-                                    have hKLtCap : kept.toNat < cap := by omega
-                                    have hK1Nat := bv64_add1_toNat_b3 (x := kept) (by omega)
+                                    have hKLtCap : kept.toNat < cap :=
+                                      Nat.lt_of_not_le (by rw [← hCap64N]; assumption)
+                                    have hK1Nat := bv64_add1_toNat_b3 (x := kept)
+                                      (Nat.lt_of_le_of_lt (Nat.add_le_add_right hKLeI 1) hi1Lt64)
                                     rcases hPRo with ⟨hpaR, hpbR, hpcR, hpdR, hvs64, hvc64,
                                       hss64, hfi64, lpa, lpb, lpc, lpd, lvs, lvc, lss, lfi⟩
                                     have hssN := bv64_ofNat_toNat_b3 hss64
@@ -1350,7 +1468,8 @@ public theorem brep_bsp3d_filter_faces_wp (Γ : Env)
                                               hCurOk.2.2.2.2.2.1
                                           have hStepP := bsp3dPolySlots_append_one
                                             (base := dstPtr) (xs := acc)
-                                            (rem := cap - kept.toNat) (by omega) outP'
+                                            (rem := cap - kept.toNat) (Nat.sub_pos_of_lt hKLtCap)
+                                            outP'
                                             (bv64_toInt_inRange_b3 _) (bv64_toInt_inRange_b3 _)
                                             (bv64_toInt_inRange_b3 _) (bv64_toInt_inRange_b3 _)
                                             hvs64 hvc64 hss64 hfi64
@@ -1386,17 +1505,23 @@ public theorem brep_bsp3d_filter_faces_wp (Γ : Env)
                                                   kept.toNat + 1 := hK1Nat
                                               sym =>
                                                 fsteps
-                                                · ftactic => omega
                                                 · ftactic =>
-                                                    have hC1 : classifyPolyInTree curP verts tree
-                                                        opBv.toNat = 1 := by
-                                                      have hN := congrArg BitVec.toNat
-                                                        (hCls1.symm.trans hClsEq)
-                                                      rw [h1N, bv64_ofNat_toNat_b3 (by omega)] at hN
-                                                      exact hN.symm
-                                                    refine ⟨by omega, by omega, by omega, by omega,
+                                                    change polys.length - (i + 1).toNat <
+                                                      polys.length - i.toNat
+                                                    rw [hI1]
+                                                    exact Nat.sub_lt_sub_left hiLt
+                                                      (Nat.lt_succ_self _)
+                                                · ftactic =>
+                                                    have hC1 := classify_eq_of_bv_w hCLt8 (k := 1)
+                                                      (by decide) hCls1 hClsEq
+                                                    refine ⟨hI1 ▸ Nat.succ_le_of_lt hiLt,
+                                                      hK1 ▸ Nat.succ_le_of_lt hKLtCap,
+                                                      hK1 ▸ hI1 ▸ Nat.add_le_add_right hKLeI 1,
+                                                      hI1 ▸ Nat.le_trans hSLeI (Nat.le_succ _),
                                                       by rw [hI1]; exact hNextValid, acc ++ [outP'],
-                                                      by simp [hAccLen]; omega, ?_, ?_, ?_⟩
+                                                      by rw [List.length_append,
+                                                        List.length_singleton, hAccLen, hK1],
+                                                      ?_, ?_, ?_⟩
                                                     · rw [hI1, hOutEq,
                                                         bsp3dFilterKeptPolys_take_succ polys
                                                           verts tree opBv.toNat i.toNat hiLt]
@@ -1405,17 +1530,14 @@ public theorem brep_bsp3d_filter_faces_wp (Γ : Env)
                                                     · rw [hI1, bsp3dFilterSplitCount_take_succ polys
                                                         verts tree opBv.toNat i.toNat hiLt]
                                                       simp only [curP] at hC1; simp [hC1, hSpEq]
-                                                    · rw [hK1, show cap - (kept.toNat + 1) =
-                                                        cap - kept.toNat - 1 by omega]
+                                                    · rw [hK1, ← Nat.sub_sub]
                                                       fperm hNextP
                                         · intro Jfl hJfl
                                           sym =>
                                             fsteps
                                             · ftactic =>
                                                 have hOp2 : opBv.toNat = 2 := by
-                                                  have h := congrArg BitVec.toNat
-                                                    (by assumption : opBv = 2)
-                                                  rwa [h2N] at h
+                                                  rw [(by assumption : opBv = 2)]; rfl
                                                 have hS1 : curP.srcSolid = 1 := by
                                                   have h := congrArg BitVec.toNat
                                                     (by assumption :
@@ -1427,33 +1549,31 @@ public theorem brep_bsp3d_filter_faces_wp (Γ : Env)
                                             · ftactic =>
                                                 have hSNe1 : curP.srcSolid ≠ 1 := fun h =>
                                                   (by assumption :
-                                                    BitVec.ofNat 64 curP.srcSolid ≠ 1)
-                                                    (by simp [h])
+                                                    BitVec.ofNat 64 curP.srcSolid ≠ 1) (by simp [h])
                                                 refine ⟨rfl, ?_, ?_, ?_, ?_⟩ <;>
-                                                  (dsimp only [outP];
-                                                   simp [beq_false_of_ne hSNe1])
+                                                  (dsimp only [outP]; simp [beq_false_of_ne hSNe1])
                                             · ftactic =>
                                                 have hOpNe2 : opBv.toNat ≠ 2 := fun h =>
                                                   (by assumption : opBv ≠ 2)
                                                     (BitVec.eq_of_toNat_eq (by rw [h, h2N]))
                                                 refine ⟨rfl, ?_, ?_, ?_, ?_⟩ <;>
-                                                  (dsimp only [outP];
-                                                   simp [beq_false_of_ne hOpNe2])
+                                                  (dsimp only [outP]; simp [beq_false_of_ne hOpNe2])
                                 · ftactic =>
                                     have hI1 : (i + (1 : BitVec 64)).toNat = i.toNat + 1 := hi1Nat
-                                    omega
+                                    change polys.length - (i + 1).toNat < polys.length - i.toNat
+                                    rw [hI1]
+                                    exact Nat.sub_lt_sub_left hiLt (Nat.lt_succ_self _)
                                 · ftactic =>
                                     have hCls2 : cls = (2 : BitVec 64) := by assumption
                                     have hI1 : (i + (1 : BitVec 64)).toNat = i.toNat + 1 := hi1Nat
                                     have hS1 : (splits + (1 : BitVec 64)).toNat =
                                         splits.toNat + 1 := bv64_add1_toNat_b3 (x := splits)
-                                      (by omega)
-                                    have hC2 : classifyPolyInTree curP verts tree opBv.toNat
-                                        = 2 := by
-                                      have hN := congrArg BitVec.toNat (hCls2.symm.trans hClsEq)
-                                      rw [h2N, bv64_ofNat_toNat_b3 (by omega)] at hN
-                                      exact hN.symm
-                                    refine ⟨by omega, hKLeCap, by omega, by omega,
+                                      (Nat.lt_of_le_of_lt (Nat.add_le_add_right hSLeI 1) hi1Lt64)
+                                    have hC2 := classify_eq_of_bv_w hCLt8 (k := 2) (by decide)
+                                      hCls2 hClsEq
+                                    refine ⟨hI1 ▸ Nat.succ_le_of_lt hiLt, hKLeCap,
+                                      hI1 ▸ Nat.le_trans hKLeI (Nat.le_succ _),
+                                      hS1 ▸ hI1 ▸ Nat.add_le_add_right hSLeI 1,
                                       by rw [hI1]; exact hNextValid, acc, hAccLen, ?_, ?_, hInvM⟩
                                     · rw [hI1, bsp3dFilterKeptPolys_take_succ polys verts tree
                                         opBv.toNat i.toNat hiLt]
@@ -1463,7 +1583,9 @@ public theorem brep_bsp3d_filter_faces_wp (Γ : Env)
                                       simp only [curP] at hC2; simp [hC2, hSpEq]
                                 · ftactic =>
                                     have hI1 : (i + (1 : BitVec 64)).toNat = i.toNat + 1 := hi1Nat
-                                    omega
+                                    change polys.length - (i + 1).toNat < polys.length - i.toNat
+                                    rw [hI1]
+                                    exact Nat.sub_lt_sub_left hiLt (Nat.lt_succ_self _)
                                 · ftactic =>
                                     have hClsNe1 : cls ≠ (1 : BitVec 64) := by assumption
                                     have hClsNe2 : cls ≠ (2 : BitVec 64) := by assumption
@@ -1474,7 +1596,9 @@ public theorem brep_bsp3d_filter_faces_wp (Γ : Env)
                                     have hCNe2 : classifyPolyInTree curP verts tree
                                         opBv.toNat ≠ 2 := fun h => hClsNe2 (hClsEq.trans (by
                                           rw [h]; rfl))
-                                    refine ⟨by omega, hKLeCap, by omega, by omega,
+                                    refine ⟨hI1 ▸ Nat.succ_le_of_lt hiLt, hKLeCap,
+                                      hI1 ▸ Nat.le_trans hKLeI (Nat.le_succ _),
+                                      hI1 ▸ Nat.le_trans hSLeI (Nat.le_succ _),
                                       by rw [hI1]; exact hNextValid, acc, hAccLen, ?_, ?_, hInvM⟩
                                     · rw [hI1, bsp3dFilterKeptPolys_take_succ polys verts tree
                                         opBv.toNat i.toNat hiLt]
@@ -1485,10 +1609,12 @@ public theorem brep_bsp3d_filter_faces_wp (Γ : Env)
                                       simp only [curP] at hCNe2
                                       simp [beq_false_of_ne hCNe2, hSpEq]
                       · ftactic =>
-                          have hiEnd : i.toNat = polys.length := by omega
+                          have hiEnd : i.toNat = polys.length :=
+                            Nat.le_antisymm hiLe
+                              (Nat.le_of_not_lt (by rw [← hPLen64]; assumption))
                           rw [hiEnd, List.take_length] at hAccEq hSpEq
                           obtain ⟨okC, okS, hmFin⟩ := bsp3dPolyBufAt_store_counts kept.toNat
-                            splits.toNat (by omega) (by omega)
+                            splits.toNat kept.isLt splits.isLt
                             (fperm% hInvM :
                               (Bsp3DPolyBufAt outPtr dstPtr cap count0 splits0 ⋆ _) ml)
                           simp only [BitVec.ofNat_toNat, BitVec.setWidth_eq] at okC okS hmFin
@@ -1503,7 +1629,7 @@ public theorem brep_bsp3d_filter_faces_wp (Γ : Env)
                                   fun _ => rfl⟩
                                 · intro p hp
                                   obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hp
-                                  exact hPreValid j (by omega) hj
+                                  exact hPreValid j (hiEnd ▸ hj) hj
                                 · rw [← hAccEq, hAccLen]; exact hKLeCap
                             · ftactic =>
                                 intro _

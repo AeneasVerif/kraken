@@ -81,6 +81,11 @@ public theorem natToLEBytes_length (len n : Nat) : (natToLEBytes len n).length =
   | zero => rfl
   | succ k ih => simp [natToLEBytes, ih]
 
+private local instance : Std.Associative (α := Nat) (· + ·) := ⟨Nat.add_assoc⟩
+private local instance : Std.Commutative (α := Nat) (· + ·) := ⟨Nat.add_comm⟩
+private local instance : Std.Associative (α := Nat) (· * ·) := ⟨Nat.mul_assoc⟩
+private local instance : Std.Commutative (α := Nat) (· * ·) := ⟨Nat.mul_comm⟩
+
 public theorem leBytesToNat_lt (bs : List UInt8) : leBytesToNat bs < 2 ^ (8 * bs.length) := by
   induction bs with
   | nil => simp [leBytesToNat]
@@ -89,7 +94,8 @@ public theorem leBytesToNat_lt (bs : List UInt8) : leBytesToNat bs < 2 ^ (8 * bs
     have hpow : 2 ^ (8 * (rest.length + 1)) = 256 * 2 ^ (8 * rest.length) := by
       rw [Nat.mul_add, Nat.pow_add, Nat.mul_comm]
     simp only [leBytesToNat, List.length_cons, hpow]
-    omega
+    exact Nat.lt_of_lt_of_le (Nat.add_lt_add_right hb _)
+      (by rw [Nat.add_comm 256, ← Nat.mul_succ]; exact Nat.mul_le_mul_left 256 ih)
 
 public theorem leBytesToNat_append (xs ys : List UInt8) :
     leBytesToNat (xs ++ ys) = leBytesToNat xs + 2 ^ (8 * xs.length) * leBytesToNat ys := by
@@ -126,9 +132,9 @@ public theorem leBytesToNat_natToLEBytes (len n : Nat) :
     change n % 256 + 256 * ((n / 256) % M) = n % (256 * M)
     have hlt2 : (n / 256) % M < M := Nat.mod_lt _ hMpos
     have hbound : n % 256 + 256 * ((n / 256) % M) < 256 * M := by
-      have hle : (n / 256) % M + 1 ≤ M := hlt2
-      have hm : 256 * ((n / 256) % M + 1) ≤ 256 * M := Nat.mul_le_mul_left 256 hle
-      omega
+      have hm : 256 * ((n / 256) % M + 1) ≤ 256 * M := Nat.mul_le_mul_left 256 hlt2
+      exact Nat.lt_of_lt_of_le (Nat.add_lt_add_right hlt1 _)
+        (by rw [Nat.add_comm 256, ← Nat.mul_succ]; exact hm)
     have hsplit : n = (n % 256 + 256 * ((n / 256) % M)) + (256 * M) * ((n / 256) / M) := by
       have hd1 := (Nat.mod_add_div n 256).symm
       have hd2 := (Nat.mod_add_div (n / 256) M).symm
@@ -146,8 +152,10 @@ public theorem natToLEBytes_leBytesToNat (bs : List UInt8) :
   | cons b rest ih =>
     have hb : b.toNat < 256 := b.toNat_lt
     simp only [List.length_cons, natToLEBytes, leBytesToNat]
-    have hmod : (b.toNat + 256 * leBytesToNat rest) % 256 = b.toNat := by omega
-    have hdiv : (b.toNat + 256 * leBytesToNat rest) / 256 = leBytesToNat rest := by omega
+    have hmod : (b.toNat + 256 * leBytesToNat rest) % 256 = b.toNat := by
+      rw [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hb]
+    have hdiv : (b.toNat + 256 * leBytesToNat rest) / 256 = leBytesToNat rest := by
+      rw [Nat.add_mul_div_left _ _ (by decide), Nat.div_eq_of_lt hb, Nat.zero_add]
     rw [hmod, hdiv, UInt8.ofNat_toNat, ih]
 
 public theorem xorBytes_length_left :
@@ -156,7 +164,7 @@ public theorem xorBytes_length_left :
   | _ :: _, [], h => by simp at h
   | _ :: xs, _ :: ys, h => by
     simp only [xorBytes, List.length_cons] at h ⊢
-    rw [xorBytes_length_left xs ys (by omega)]
+    rw [xorBytes_length_left xs ys (Nat.le_of_succ_le_succ h)]
 
 public theorem xorBytes_cancel_right :
     ∀ (xs ks : List UInt8), xs.length ≤ ks.length → xorBytes (xorBytes xs ks) ks = xs
@@ -164,7 +172,8 @@ public theorem xorBytes_cancel_right :
   | _ :: _, [], h => by simp at h
   | x :: xs, k :: ks, h => by
     simp only [List.length_cons] at h
-    simp only [xorBytes, xorBytes_cancel_right xs ks (by omega), List.cons.injEq, and_true]
+    simp only [xorBytes, xorBytes_cancel_right xs ks (Nat.le_of_succ_le_succ h), List.cons.injEq,
+      and_true]
     apply UInt8.eq_of_toBitVec_eq
     change (x.toBitVec ^^^ k.toBitVec) ^^^ k.toBitVec = x.toBitVec
     rw [BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero]
@@ -231,8 +240,10 @@ private theorem poly1305BlocksAux_stable (r : Nat) :
   | f₁ + 1, f₂ + 1, b :: rest, acc, h1, h2 => by
     simp only [poly1305BlocksAux]
     apply poly1305BlocksAux_stable
-    · simp only [List.length_drop, List.length_cons] at h1 ⊢; omega
-    · simp only [List.length_drop, List.length_cons] at h2 ⊢; omega
+    · simp only [List.length_drop, List.length_cons] at h1 ⊢
+      exact Nat.le_trans (Nat.sub_le_sub_left (by decide : 1 ≤ 16) _) (Nat.le_of_succ_le_succ h1)
+    · simp only [List.length_drop, List.length_cons] at h2 ⊢
+      exact Nat.le_trans (Nat.sub_le_sub_left (by decide : 1 ≤ 16) _) (Nat.le_of_succ_le_succ h2)
 
 public theorem poly1305Blocks_nil (r acc : Nat) :
     poly1305Blocks r acc [] = acc := rfl
@@ -245,7 +256,8 @@ public theorem poly1305Blocks_chunk (r acc : Nat) (msg : List UInt8) (hne : msg 
   | cons b rest =>
     simp only [poly1305Blocks, List.length_cons, poly1305BlocksAux]
     apply poly1305BlocksAux_stable
-    · simp only [List.length_drop, List.length_cons]; omega
+    · simp only [List.length_drop, List.length_cons]
+      exact Nat.sub_le_sub_left (by decide : 1 ≤ 16) _
     · exact Nat.le_refl _
 
 public theorem poly1305Blocks_append (r : Nat) :
@@ -257,17 +269,19 @@ public theorem poly1305Blocks_append (r : Nat) :
     have hne : b :: rest ≠ [] := List.cons_ne_nil b rest
     have hneApp : (b :: rest) ++ ys ≠ [] := by simp
     have h16 : 16 ≤ (b :: rest).length := by
-      have hpos : 0 < (b :: rest).length := by simp
-      omega
+      have hpos : 0 < (b :: rest).length := Nat.succ_pos _
+      by_cases hlt : (b :: rest).length < 16
+      · rw [Nat.mod_eq_of_lt hlt] at hmod; exact absurd hmod (Nat.ne_of_gt hpos)
+      · exact Nat.le_of_not_lt hlt
     have htake : ((b :: rest) ++ ys).take 16 = (b :: rest).take 16 :=
       List.take_append_of_le_length h16
     have hdrop : ((b :: rest) ++ ys).drop 16 = (b :: rest).drop 16 ++ ys :=
       List.drop_append_of_le_length h16
     have hmod' : ((b :: rest).drop 16).length % 16 = 0 := by
-      rw [List.length_drop]
-      omega
+      rw [List.length_drop, ← Nat.mod_eq_sub_mod h16, hmod]
     have hlt : ((b :: rest).drop 16).length < (b :: rest).length := by
-      simp only [List.length_drop, List.length_cons]; omega
+      simp only [List.length_drop, List.length_cons]
+      exact Nat.sub_lt (Nat.succ_pos _) (by decide)
     rw [poly1305Blocks_chunk r acc ((b :: rest) ++ ys) hneApp,
       poly1305Blocks_chunk r acc (b :: rest) hne, htake, hdrop]
     exact poly1305Blocks_append r ((b :: rest).drop 16) ys _ hmod'
@@ -412,8 +426,10 @@ private theorem chacha20XorAux_stable (key32 nonce12 : List UInt8) :
     simp only [chacha20XorAux]
     congr 1
     apply chacha20XorAux_stable
-    · simp only [List.length_drop, List.length_cons] at h1 ⊢; omega
-    · simp only [List.length_drop, List.length_cons] at h2 ⊢; omega
+    · simp only [List.length_drop, List.length_cons] at h1 ⊢
+      exact Nat.le_trans (Nat.sub_le_sub_left (by decide : 1 ≤ 64) _) (Nat.le_of_succ_le_succ h1)
+    · simp only [List.length_drop, List.length_cons] at h2 ⊢
+      exact Nat.le_trans (Nat.sub_le_sub_left (by decide : 1 ≤ 64) _) (Nat.le_of_succ_le_succ h2)
 
 public theorem chacha20_xor_nil (key32 : List UInt8) (counter : BitVec 32)
     (nonce12 : List UInt8) : chacha20_xor key32 counter nonce12 [] = [] := rfl
@@ -429,7 +445,8 @@ public theorem chacha20_xor_chunk (key32 : List UInt8) (counter : BitVec 32)
     simp only [chacha20_xor, List.length_cons, chacha20XorAux]
     congr 1
     apply chacha20XorAux_stable
-    · simp only [List.length_drop, List.length_cons]; omega
+    · simp only [List.length_drop, List.length_cons]
+      exact Nat.sub_le_sub_left (by decide : 1 ≤ 64) _
     · exact Nat.le_refl _
 
 public theorem chacha20_xor_length (key32 : List UInt8) (nonce12 : List UInt8) :
@@ -443,12 +460,16 @@ public theorem chacha20_xor_length (key32 : List UInt8) (nonce12 : List UInt8) :
       rw [chacha20BlockBytes_length]
       exact List.length_take_le 64 (b :: rest)
     have hlt : ((b :: rest).drop 64).length < (b :: rest).length := by
-      simp only [List.length_drop, List.length_cons]; omega
+      simp only [List.length_drop, List.length_cons]
+      exact Nat.sub_lt (Nat.succ_pos _) (by decide)
     rw [chacha20_xor_chunk key32 counter nonce12 (b :: rest) hne,
       List.length_append, xorBytes_length_left _ _ hle,
       chacha20_xor_length key32 nonce12 ((b :: rest).drop 64) (counter + 1#32),
       List.length_take, List.length_drop]
-    omega
+    by_cases h64 : 64 ≤ (b :: rest).length
+    · rw [Nat.min_eq_left h64, Nat.add_sub_of_le h64]
+    · rw [Nat.min_eq_right (Nat.le_of_not_lt (fun h => h64 (Nat.le_of_lt h))),
+        Nat.sub_eq_zero_of_le (Nat.le_of_not_le h64), Nat.add_zero]
 termination_by msg => msg.length
 
 public theorem chacha20_xor_involutive (key32 nonce12 : List UInt8) :
@@ -471,7 +492,8 @@ public theorem chacha20_xor_involutive (key32 nonce12 : List UInt8) :
       rw [List.length_append, hc0Len] at h0
       simp [msg] at h0
     have hlt : (msg.drop 64).length < msg.length := by
-      simp only [msg, List.length_drop, List.length_cons]; omega
+      simp only [msg, List.length_drop, List.length_cons]
+      exact Nat.sub_lt (Nat.succ_pos _) (by decide)
     rw [show b :: rest = msg from rfl, chacha20_xor_chunk key32 counter nonce12 msg hne]
     change chacha20_xor key32 counter nonce12 (c0 ++ cRest) = msg
     rw [chacha20_xor_chunk key32 counter nonce12 (c0 ++ cRest) hneOut]
@@ -549,7 +571,7 @@ public theorem ctDiffBytes_eq_zero_iff :
   | x :: xs, y :: ys, h => by
     simp only [List.length_cons] at h
     simp only [ctDiffBytes, uint8_or_eq_zero_iff, uint8_xor_eq_zero_iff,
-      ctDiffBytes_eq_zero_iff xs ys (by omega), List.cons.injEq]
+      ctDiffBytes_eq_zero_iff xs ys (Nat.succ.inj h), List.cons.injEq]
 
 public theorem ctEq16_iff_eq {a b : List UInt8} (ha : a.length = 16) (hb : b.length = 16) :
     ctEq16 a b = true ↔ a = b := by
@@ -562,7 +584,13 @@ public theorem ctEq16_iff_eq {a b : List UInt8} (ha : a.length = 16) (hb : b.len
 
 public theorem append_pad16_mod16 (bs : List UInt8) : (bs ++ pad16 bs).length % 16 = 0 := by
   simp only [pad16, List.length_append, List.length_replicate]
-  omega
+  by_cases h0 : bs.length % 16 = 0
+  · rw [h0]; simp [h0]
+  · have hpos : 0 < bs.length % 16 := Nat.pos_of_ne_zero h0
+    have hlt : bs.length % 16 < 16 := Nat.mod_lt _ (by decide)
+    have hsub : 16 - bs.length % 16 < 16 := Nat.sub_lt (by decide) hpos
+    rw [Nat.mod_eq_of_lt hsub, Nat.add_mod, Nat.mod_eq_of_lt hsub,
+      Nat.add_sub_of_le (Nat.le_of_lt hlt), Nat.mod_self]
 
 /-- RFC 8439 §2.8 AEAD Poly1305 input construction:
 `aad || pad16(aad) || ct || pad16(ct) || le64(aad.length) || le64(ct.length)`. -/
@@ -585,12 +613,14 @@ public theorem no_counter_wrap (blockIdx : Nat) (hlt : blockIdx < 2 ^ 32 - 1) :
   intro h
   have hnat := congrArg BitVec.toNat h
   rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat] at hnat
-  have hmod : blockIdx % 2 ^ 32 = blockIdx := Nat.mod_eq_of_lt (by omega)
-  have hsum : (1 + blockIdx) % 2 ^ 32 = 1 + blockIdx := Nat.mod_eq_of_lt (by omega)
+  have hmod : blockIdx % 2 ^ 32 = blockIdx :=
+    Nat.mod_eq_of_lt (Nat.lt_trans hlt (by decide))
+  have hsum : (1 + blockIdx) % 2 ^ 32 = 1 + blockIdx :=
+    Nat.mod_eq_of_lt (by rw [Nat.add_comm]; exact Nat.add_lt_of_lt_sub hlt)
   rw [hmod] at hnat
   change (1 + blockIdx) % 2 ^ 32 = 0 at hnat
-  rw [hsum] at hnat
-  omega
+  rw [hsum, Nat.add_comm] at hnat
+  exact Nat.succ_ne_zero blockIdx hnat
 
 /-- Byte-offset corollary of `no_counter_wrap`: under `ptLen ≤ aeadMaxPtLen`, every byte position
 `pos < ptLen` uses block counter `1 + pos / 64 ≠ 0#32`. -/
@@ -599,7 +629,7 @@ public theorem aead_pos_counter_no_wrap (ptLen pos : Nat)
     1#32 + BitVec.ofNat 32 (pos / 64) ≠ 0#32 := by
   apply no_counter_wrap
   dsimp [aeadMaxPtLen] at hle
-  omega
+  exact Nat.div_lt_of_lt_mul (by rw [Nat.mul_comm]; exact Nat.lt_of_lt_of_le hpos hle)
 
 /-- **RFC 8439 §2.8 `aead_chacha20_poly1305_seal(key32, nonce12, aad, pt)`**:
 enforces `pt.length ≤ aeadMaxPtLen` to prevent 32-bit block counter wraparound onto Poly1305 OTK
@@ -656,14 +686,14 @@ enforces `ct.length ≤ aeadMaxPtLen`, verifies `tag16` with constant-time `ctEq
 public theorem aead_seal_reject_overflow (key32 nonce12 aad pt : List UInt8)
     (hovf : pt.length > aeadMaxPtLen) :
     aead_chacha20_poly1305_seal key32 nonce12 aad pt = none := by
-  have hgt : ¬ pt.length ≤ aeadMaxPtLen := by omega
+  have hgt : ¬ pt.length ≤ aeadMaxPtLen := Nat.not_le_of_gt hovf
   simp [aead_chacha20_poly1305_seal, hgt]
 
 public theorem aead_open_reject_overflow (key32 nonce12 aad ct tag16 : List UInt8)
     (hovf : ct.length > aeadMaxPtLen) :
     aead_chacha20_poly1305_open key32 nonce12 aad ct tag16 = none ∧
     aeadOpenCT key32 nonce12 aad ct tag16 = (false, List.replicate ct.length 0) := by
-  have hgt : ¬ ct.length ≤ aeadMaxPtLen := by omega
+  have hgt : ¬ ct.length ≤ aeadMaxPtLen := Nat.not_le_of_gt hovf
   simp [aead_chacha20_poly1305_open, aeadOpenCT, hgt]
 
 public theorem aeadSealCombined_eq_of_seal {key32 nonce12 aad pt ct tag : List UInt8}
@@ -935,6 +965,27 @@ public theorem poly1305Clamp_bounds (r0_raw r1_raw : BitVec 64) :
   show X = Y
   rw [hXd, hYd, hX_mod, hX_div, hY_mod, hY_div]
 
+private theorem carry2_sum {B c0 c1 lo hi x0 x1 : Nat}
+    (h0 : c0 * B + lo = x0) (h1 : c1 * B + hi = x1 + c0) :
+    c1 * (B * B) + (hi * B + lo) = x1 * B + x0 := by
+  have h1' := congrArg (· * B) h1
+  rw [Nat.add_mul, Nat.add_mul, Nat.mul_assoc c1 B B] at h1'
+  have h2 := congrArg (· + lo) h1'
+  rw [Nat.add_assoc (c1 * (B * B)), Nat.add_assoc (x1 * B), h0] at h2
+  exact h2
+
+private theorem carry3_sum {B c0 c1 a0 a1 a2 x0 x1 x2 : Nat}
+    (h0 : c0 * B + a0 = x0) (h1 : c1 * B + a1 = x1 + c0) (h2 : a2 = x2 + c1) :
+    a0 + B * a1 + B * B * a2 = x0 + B * x1 + B * B * x2 := by
+  have hc := carry2_sum h0 h1
+  have h2' := congrArg (B * B * ·) h2
+  rw [Nat.mul_add] at h2'
+  have h3 : (c1 * (B * B) + (a1 * B + a0)) + B * B * x2 = (x1 * B + x0) + B * B * x2 :=
+    congrArg (· + B * B * x2) hc
+  have h4 : a0 + B * a1 + B * B * a2 = c1 * (B * B) + (a1 * B + a0) + B * B * x2 := by
+    rw [h2']; ac_rfl
+  rw [h4, h3]; ac_rfl
+
 private theorem poly1305_ring_id
     (B P a0 a1 a2 r0 r1 s1 k1 d0_lo d0_hi d1_lo d1_hi d2 q rem nh0 nh1 nh2 : Nat)
     (hr1 : r1 = 4 * k1) (hs1 : s1 = 5 * k1)
@@ -949,27 +1000,29 @@ private theorem poly1305_ring_id
   have step1 : (a0 + B * a1 + (B * B) * a2) * (r0 + B * r1) =
       (a0 * r0) + B * (a0 * r1 + a1 * r0) + (B * B) * (a2 * r0) +
         (4 * (B * B)) * (k1 * (a1 + B * a2)) := by
-    subst hr1; grind
+    subst hr1
+    simp only [Nat.add_mul, Nat.mul_add]; ac_rfl
   rw [step1, hP]
   have step2 : (a0 * r0) + B * (a0 * r1 + a1 * r0) + (B * B) * (a2 * r0) +
       (P + 5) * (k1 * (a1 + B * a2)) =
       (a0 * r0 + a1 * s1) + B * (a0 * r1 + a1 * r0 + a2 * s1) + (B * B) * (a2 * r0) +
         P * (k1 * (a1 + B * a2)) := by
-    subst hs1; grind
+    subst hs1
+    simp only [Nat.add_mul, Nat.mul_add]; ac_rfl
   rw [step2, ← hD0]
   have step3 : (d0_lo + B * d0_hi) + B * (a0 * r1 + a1 * r0 + a2 * s1) + (B * B) * (a2 * r0) =
       d0_lo + B * (a0 * r1 + a1 * r0 + a2 * s1 + d0_hi) + (B * B) * (a2 * r0) := by
-    grind
+    simp only [Nat.mul_add]; ac_rfl
   rw [step3, ← hD1]
   have step4 : d0_lo + B * (d1_lo + B * d1_hi) + (B * B) * (a2 * r0) =
       d0_lo + B * d1_lo + (B * B) * (a2 * r0 + d1_hi) := by
-    grind
+    simp only [Nat.mul_add]; ac_rfl
   rw [step4, ← hd2, hsplit]
   have step5 : d0_lo + B * d1_lo + (B * B) * (4 * q + rem) =
       d0_lo + B * d1_lo + (4 * (B * B)) * q + (B * B) * rem := by
-    grind
+    simp only [Nat.mul_add]; ac_rfl
   rw [step5, hP, hnh]
-  grind
+  simp only [Nat.add_mul, Nat.mul_add]; ac_rfl
 
 public theorem poly1305Step_arith
     {r0 r1 s1 h0 h1 h2 m0 m1 m2 a0 a1 a2 d0_lo d0_hi v_lo v_hi w_lo w_hi d1_lo d1_hi
@@ -1024,10 +1077,8 @@ public theorem poly1305Step_arith
       (h0.toNat + B * h1.toNat + B * B * h2.toNat) +
       (m0.toNat + B * m1.toNat + B * B * m2.toNat) := by
     rw [hc2_0] at ha2
-    have ha0' : c0.toNat * B + a0.toNat = h0.toNat + m0.toNat := ha0
-    have ha1' : c1.toNat * B + a1.toNat = h1.toNat + m1.toNat + c0.toNat := ha1
-    have ha2' : a2.toNat = h2.toNat + m2.toNat + c1.toNat := by simpa using ha2
-    grind
+    have h := carry3_sum (B := B) ha0 ha1 (by simpa using ha2)
+    rw [h]; simp only [Nat.mul_add]; ac_rfl
   have hs1_lt : s1.toNat < 5 * 2 ^ 58 := by
     have hq : r1.toNat / 4 < 2 ^ 58 := by
       apply Nat.div_lt_of_lt_mul
@@ -1052,11 +1103,7 @@ public theorem poly1305Step_arith
     Nat.mul_lt_mul_of_lt_of_lt ha1_lt hs1_lt
   have hd0_sum : cd0_hi.toNat * (B * B) + (d0_hi.toNat * B + d0_lo.toNat) =
       a0.toNat * r0.toNat + a1.toNat * s1.toNat := by
-    have h1 : cd0.toNat * B + d0_lo.toNat = t0_lo + t1_lo := hd0_lo
-    have h2 : cd0_hi.toNat * B + d0_hi.toNat = t0_hi + t1_hi + cd0.toNat := hd0_hi
-    have h3 : t0_hi * B + t0_lo = a0.toNat * r0.toNat := ht0
-    have h4 : t1_hi * B + t1_lo = a1.toNat * s1.toNat := ht1
-    grind
+    rw [carry2_sum (B := B) hd0_lo hd0_hi, ← ht0, ← ht1, Nat.add_mul]; ac_rfl
   have hBB_pos : 0 < B := Nat.two_pow_pos 64
   have hrhs_lt_BB : ∀ x : Nat, x < B * B → ∀ (b : Bool) (y : Nat),
       b.toNat * (B * B) + y = x → b.toNat = 0 := by
@@ -1085,7 +1132,8 @@ public theorem poly1305Step_arith
       show 2 ^ 64 = 8 * 2 ^ 61
       rw [show (64 : Nat) = 3 + 61 from rfl, Nat.pow_add]
     have hpos := Nat.two_pow_pos 61
-    rw [hb]; generalize (2 : Nat) ^ 61 = K at hpos ⊢; omega
+    rw [hb, show (8 : Nat) = 1 + 7 from rfl, Nat.add_mul, Nat.one_mul]
+    exact Nat.add_le_add_left (Nat.le_trans hpos (Nat.le_mul_of_pos_left _ (by decide))) _
   have hd0_bound : a0.toNat * r0.toNat + a1.toNat * s1.toNat < B * B :=
     Nat.lt_of_lt_of_le hd0_lt2 (Nat.mul_le_mul_left B h62_le_B)
   have hcd0_hi_0 : cd0_hi.toNat = 0 := hrhs_lt_BB _ hd0_bound cd0_hi _ hd0_sum
@@ -1102,11 +1150,7 @@ public theorem poly1305Step_arith
     Nat.mul_lt_mul_of_lt_of_lt ha1_lt hr0
   have hv_sum : cv1.toNat * (B * B) + (v_hi.toNat * B + v_lo.toNat) =
       a0.toNat * r1.toNat + a1.toNat * r0.toNat := by
-    have h1 : cv0.toNat * B + v_lo.toNat = u0_lo + u1_lo := hv_lo
-    have h2 : cv1.toNat * B + v_hi.toNat = u0_hi + u1_hi + cv0.toNat := hv_hi
-    have h3 : u0_hi * B + u0_lo = a0.toNat * r1.toNat := hu0
-    have h4 : u1_hi * B + u1_lo = a1.toNat * r0.toNat := hu1
-    grind
+    rw [carry2_sum (B := B) hv_lo hv_hi, ← hu0, ← hu1, Nat.add_mul]; ac_rfl
   have hv_lt2 : a0.toNat * r1.toNat + a1.toNat * r0.toNat < B * 2 ^ 61 := by
     have h1 := Nat.add_lt_add hu0_lt hu1_lt
     have hp : B * 2 ^ 60 + B * 2 ^ 60 = B * 2 ^ 61 := by
@@ -1120,7 +1164,7 @@ public theorem poly1305Step_arith
   rw [ha2_s1_val] at hw_lo
   have hw_sum : cw1.toNat * (B * B) + (w_hi.toNat * B + w_lo.toNat) =
       a0.toNat * r1.toNat + a1.toNat * r0.toNat + a2.toNat * s1.toNat := by
-    grind
+    rw [carry2_sum (B := B) hw_lo hw_hi, ← hv_eq]; ac_rfl
   have hw_lt2 : a0.toNat * r1.toNat + a1.toNat * r0.toNat + a2.toNat * s1.toNat <
       B * (2 ^ 61 + 1) := by
     rw [Nat.mul_add, Nat.mul_one]
@@ -1133,7 +1177,7 @@ public theorem poly1305Step_arith
     rw [hcw1_0] at hw_sum; simpa using hw_sum
   have hd1_sum : cd1_hi.toNat * (B * B) + (d1_hi.toNat * B + d1_lo.toNat) =
       a0.toNat * r1.toNat + a1.toNat * r0.toNat + a2.toNat * s1.toNat + d0_hi.toNat := by
-    grind
+    rw [carry2_sum (B := B) hd1_lo hd1_hi, ← hw_eq]; ac_rfl
   have hd1_lt2 :
       a0.toNat * r1.toNat + a1.toNat * r0.toNat + a2.toNat * s1.toNat + d0_hi.toNat <
         B * 2 ^ 62 := by
@@ -1147,7 +1191,7 @@ public theorem poly1305Step_arith
         Nat.le_trans (by decide : 2 ≤ 2 ^ 1)
           (Nat.pow_le_pow_right (by decide : 0 < 2) (by decide : 1 ≤ 61))
       rw [hp, Nat.mul_add, Nat.mul_one, Nat.add_assoc]
-      have hmul : B * (2 * 2 ^ 61) = B * 2 ^ 61 + B * 2 ^ 61 := by grind
+      have hmul : B * (2 * 2 ^ 61) = B * 2 ^ 61 + B * 2 ^ 61 := by rw [Nat.two_mul, Nat.mul_add]
       rw [hmul]
       refine Nat.add_le_add_left ?_ _
       rw [show B + B = B * 2 from (Nat.mul_two B).symm]
@@ -1202,7 +1246,7 @@ public theorem poly1305Step_arith
     have h1 : 4 * q < 4 * (10 * 2 ^ 58) := Nat.mul_lt_mul_of_pos_left hq_lt (by decide)
     have h2 : 40 * 2 ^ 58 < 64 * 2 ^ 58 :=
       Nat.mul_lt_mul_of_pos_right (by decide : 40 < 64) (Nat.two_pow_pos 58)
-    rw [show 4 * (10 * 2 ^ 58) = 40 * 2 ^ 58 by grind] at h1
+    rw [show 4 * (10 * 2 ^ 58) = 40 * 2 ^ 58 by rw [← Nat.mul_assoc]] at h1
     rw [show 64 * 2 ^ 58 = 2 ^ 64 by
       rw [show (64 : Nat) = 6 + 58 from rfl, Nat.pow_add]] at h2
     exact Nat.lt_trans h1 h2
@@ -1211,7 +1255,8 @@ public theorem poly1305Step_arith
       Nat.add_lt_add hq_lt (Nat.mul_lt_mul_of_pos_left hq_lt (by decide))
     have h2 : 50 * 2 ^ 58 < 64 * 2 ^ 58 :=
       Nat.mul_lt_mul_of_pos_right (by decide : 50 < 64) (Nat.two_pow_pos 58)
-    rw [show 10 * 2 ^ 58 + 4 * (10 * 2 ^ 58) = 50 * 2 ^ 58 by grind] at h1
+    rw [show 10 * 2 ^ 58 + 4 * (10 * 2 ^ 58) = 50 * 2 ^ 58 by
+      rw [← Nat.mul_assoc, ← Nat.add_mul]] at h1
     rw [show 64 * 2 ^ 58 = 2 ^ 64 by
       rw [show (64 : Nat) = 6 + 58 from rfl, Nat.pow_add]] at h2
     exact Nat.lt_trans h1 h2
@@ -1221,8 +1266,8 @@ public theorem poly1305Step_arith
     rw [BitVec.toNat_shiftLeft, hq_val, Nat.shiftLeft_eq, Nat.mul_comm, Nat.mod_eq_of_lt h4q_lt64]
   have hfold_val : ((d2 >>> 2) + ((d2 >>> 2) <<< 2)).toNat = 5 * q := by
     change ((d2 >>> 2).toNat + ((d2 >>> 2) <<< 2).toNat) % 2 ^ 64 = 5 * q
-    rw [hq_val, hq4_val, Nat.mod_eq_of_lt h5q_lt64]
-    omega
+    rw [hq_val, hq4_val, Nat.mod_eq_of_lt h5q_lt64, show (5 : Nat) = 1 + 4 from rfl,
+      Nat.add_mul, Nat.one_mul]
   have hrem_val : (d2 &&& 3#64).toNat = rem := by
     change d2.toNat &&& (2 ^ 2 - 1) = d2.toNat % 4
     exact Nat.and_two_pow_sub_one_eq_mod d2.toNat 2
@@ -1236,7 +1281,7 @@ public theorem poly1305Step_arith
   have hcf2_0 : cf2.toNat = 0 := by
     cases cf2
     · rfl
-    · have hle4 : rem + cf1.toNat ≤ 4 := by omega
+    · have hle4 : rem + cf1.toNat ≤ 4 := Nat.add_le_add hrem_le hcf1_le
       have hge : 2 ^ 64 ≤ true.toNat * 2 ^ 64 + nh2.toNat := by
         simp only [Bool.toNat_true, Nat.one_mul]; exact Nat.le_add_right _ _
       exact False.elim (Nat.not_le_of_lt (Nat.lt_of_le_of_lt hle4 (hlt_small64 4 (by decide)))
@@ -1251,7 +1296,7 @@ public theorem poly1305Step_arith
     rw [hr1_4, Nat.zero_add] at hd; exact hd
   have hs1_eq : s1.toNat = 5 * k1 := by
     have hk : r1.toNat / 4 = k1 := rfl
-    rw [hs1, hk, hr1_eq]; omega
+    rw [hs1, hk, hr1_eq, show (5 : Nat) = 4 + 1 from rfl, Nat.add_mul, Nat.one_mul]
   have hd2_split : d2.toNat = 4 * q + rem := by
     have hd := (Nat.mod_add_div d2.toNat 4).symm
     dsimp [q, rem]; rw [Nat.add_comm] at hd; exact hd
@@ -1265,10 +1310,7 @@ public theorem poly1305Step_arith
   have hnh_sum : nh0.toNat + B * nh1.toNat + (B * B) * nh2.toNat =
       d0_lo.toNat + 5 * q + B * d1_lo.toNat + (B * B) * rem := by
     rw [hcf2_0] at hnh2
-    have hd0' : cf0.toNat * B + nh0.toNat = d0_lo.toNat + 5 * q := hnh0
-    have hd1' : cf1.toNat * B + nh1.toNat = d1_lo.toNat + cf0.toNat := hnh1
-    have hd2' : nh2.toNat = rem + cf1.toNat := by simpa using hnh2
-    grind
+    exact carry3_sum (B := B) hnh0 hnh1 (by simpa using hnh2)
   have hAr_eq := poly1305_ring_id B p1305 a0.toNat a1.toNat a2.toNat r0.toNat r1.toNat s1.toNat
     k1 d0_lo.toNat d0_hi.toNat d1_lo.toNat d1_hi.toNat d2.toNat q rem
     nh0.toNat nh1.toNat nh2.toNat hr1_eq hs1_eq hD0_eq hD1_eq hd2_val hd2_split hP hnh_sum
@@ -1318,11 +1360,7 @@ public theorem poly1305Finish_arith
     rw [hgc2_0] at hg2
     show g0.toNat + B * g1.toNat + 2 ^ 128 * g2.toNat =
       h0.toNat + B * h1.toNat + 2 ^ 128 * h2.toNat + 5
-    rw [← hBB]
-    have hg0' : gc0.toNat * B + g0.toNat = h0.toNat + 5 := hg0
-    have hg1' : gc1.toNat * B + g1.toNat = h1.toNat + gc0.toNat := hg1
-    have hg2' : g2.toNat = h2.toNat + gc1.toNat := by simpa using hg2
-    grind
+    rw [← hBB, carry3_sum (B := B) hg0 hg1 (by simpa using hg2)]; ac_rfl
   have hg01_lt : g0.toNat + B * g1.toNat < 2 ^ 128 := by
     rw [← hBB]
     have ha : g0.toNat + B * g1.toNat < B + B * g1.toNat :=
@@ -1349,42 +1387,54 @@ public theorem poly1305Finish_arith
   have hH_lt_2p : H < 2 * p1305 := by
     have hH5 : H < 2 ^ 128 + 2 ^ 128 * h2.toNat := Nat.add_lt_add_right hh01_lt _
     have hle4 : 2 ^ 128 * h2.toNat ≤ 2 ^ 128 * 4 := Nat.mul_le_mul_left _ hh2
-    generalize (2 : Nat) ^ 128 = M at hp_def h10_128 hH5 hle4
-    omega
+    have h5M : H < 5 * 2 ^ 128 := by
+      have h := Nat.lt_of_lt_of_le hH5 (Nat.add_le_add_left hle4 _)
+      rwa [show 2 ^ 128 + 2 ^ 128 * 4 = 5 * 2 ^ 128 by
+        rw [Nat.mul_comm (2 ^ 128) 4, show (5 : Nat) = 1 + 4 from rfl, Nat.add_mul,
+          Nat.one_mul]] at h
+    have h2p : 5 * 2 ^ 128 + 10 ≤ 2 * p1305 + 10 := by
+      have h8 : 2 * p1305 + 10 = 8 * 2 ^ 128 := by
+        have := congrArg (2 * ·) hp_def
+        rw [Nat.mul_add] at this
+        rwa [← Nat.mul_assoc] at this
+      rw [h8, show (8 : Nat) = 5 + 3 from rfl, Nat.add_mul]
+      exact Nat.add_le_add_left (Nat.le_trans h10_128 (Nat.le_mul_of_pos_left _ (by decide))) _
+    exact Nat.lt_of_lt_of_le h5M (Nat.le_of_add_le_add_right h2p)
   have hf_mod :
       (if 4 ≤ g2.toNat then g0.toNat + B * g1.toNat else h0.toNat + B * h1.toNat) =
         (H % p1305) % 2 ^ 128 := by
     by_cases hge : 4 ≤ g2.toNat
     · simp only [hge, ↓reduceIte]
       have hH_ge : p1305 ≤ H := by
-        have hG4 : 2 ^ 128 * 4 ≤ G := by
-          have hm := Nat.mul_le_mul_left (2 ^ 128) hge
-          exact Nat.le_trans hm (Nat.le_add_left _ _)
-        generalize (2 : Nat) ^ 128 = M at hp_def hG4
-        omega
+        have hG4 : 4 * 2 ^ 128 ≤ G := by
+          rw [Nat.mul_comm 4]
+          exact Nat.le_trans (Nat.mul_le_mul_left (2 ^ 128) hge) (Nat.le_add_left _ _)
+        rw [← hp_def, hG_eq] at hG4
+        exact Nat.le_of_add_le_add_right hG4
       have hmodP : H % p1305 = H - p1305 := by
-        rw [Nat.mod_eq_sub_mod hH_ge, Nat.mod_eq_of_lt (by omega)]
+        rw [Nat.mod_eq_sub_mod hH_ge,
+          Nat.mod_eq_of_lt (Nat.sub_lt_left_of_lt_add hH_ge (by rwa [← Nat.two_mul]))]
       have hsub : H - p1305 = (g0.toNat + B * g1.toNat) + 2 ^ 128 * (g2.toNat - 4) := by
         have hG_def : G = (g0.toNat + B * g1.toNat) + 2 ^ 128 * g2.toNat := rfl
         have hmul_sub : 2 ^ 128 * g2.toNat = 4 * 2 ^ 128 + 2 ^ 128 * (g2.toNat - 4) := by
-          rw [Nat.mul_sub_left_distrib, Nat.mul_comm (2 ^ 128) 4]
-          have hle4 : 4 * 2 ^ 128 ≤ 2 ^ 128 * g2.toNat := by
-            rw [Nat.mul_comm 4]; exact Nat.mul_le_mul_left _ hge
-          generalize (2 : Nat) ^ 128 = M at hle4 ⊢
-          omega
-        generalize (2 : Nat) ^ 128 = M at hp_def hG_def hmul_sub ⊢
-        omega
+          rw [Nat.mul_comm 4, ← Nat.mul_add, Nat.add_sub_of_le hge]
+        have h5 : H + 5 = p1305 + 5 + ((g0.toNat + B * g1.toNat) + 2 ^ 128 * (g2.toNat - 4)) := by
+          rw [← hG_eq, hG_def, hmul_sub, hp_def]; ac_rfl
+        have h5' : H = p1305 + ((g0.toNat + B * g1.toNat) + 2 ^ 128 * (g2.toNat - 4)) :=
+          Nat.add_right_cancel (by rw [h5]; ac_rfl)
+        exact Nat.sub_eq_of_eq_add' h5'
       rw [hmodP, hsub, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hg01_lt]
     · simp only [hge, ↓reduceIte]
-      have hg2_lt4 : g2.toNat ≤ 3 := by omega
+      have hg2_lt4 : g2.toNat ≤ 3 := Nat.le_of_lt_succ (Nat.lt_of_not_le hge)
       have hG_lt : G < 4 * 2 ^ 128 := by
         have ha : G < 2 ^ 128 + 2 ^ 128 * g2.toNat := Nat.add_lt_add_right hg01_lt _
         have hb : 2 ^ 128 * g2.toNat ≤ 2 ^ 128 * 3 := Nat.mul_le_mul_left (2 ^ 128) hg2_lt4
-        generalize (2 : Nat) ^ 128 = M at ha hb ⊢
-        omega
+        have h4 : 2 ^ 128 + 2 ^ 128 * 3 = 4 * 2 ^ 128 := by
+          rw [Nat.mul_comm (2 ^ 128) 3, show (4 : Nat) = 1 + 3 from rfl, Nat.add_mul, Nat.one_mul]
+        exact h4 ▸ Nat.lt_of_lt_of_le ha (Nat.add_le_add_left hb _)
       have hH_lt : H < p1305 := by
-        generalize (2 : Nat) ^ 128 = M at hp_def hG_lt
-        omega
+        rw [hG_eq, ← hp_def] at hG_lt
+        exact Nat.lt_of_add_lt_add_right hG_lt
       rw [Nat.mod_eq_of_lt hH_lt]
       dsimp [H]
       rw [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hh01_lt]
@@ -1406,11 +1456,10 @@ public theorem poly1305Finish_arith
       tc1.toNat * 2 ^ 128 + (t0.toNat + B * t1.toNat) =
         (H % p1305) % 2 ^ 128 + (s0.toNat + B * s1_pad.toNat) := by
     rw [← hf_mod, ← hf_split, ← hBB]
-    have ht0' : tc0.toNat * B + t0.toNat =
-        (if 4 ≤ g2.toNat then g0.toNat else h0.toNat) + s0.toNat := ht0
-    have ht1' : tc1.toNat * B + t1.toNat =
-        (if 4 ≤ g2.toNat then g1.toNat else h1.toNat) + s1_pad.toNat + tc0.toNat := ht1
-    grind
+    have hc := carry2_sum (B := B) ht0 ht1
+    have hL : tc1.toNat * (B * B) + (t0.toNat + B * t1.toNat) =
+        tc1.toNat * (B * B) + (t1.toNat * B + t0.toNat) := by ac_rfl
+    rw [hL, hc, Nat.add_mul]; ac_rfl
   have hmod128 :
       (t0.toNat + B * t1.toNat) =
         ((H % p1305) + (s0.toNat + B * s1_pad.toNat)) % 2 ^ 128 := by
@@ -1453,7 +1502,7 @@ public theorem horner_step_arith {acc0 acc1 : BitVec 64} {b8 : BitVec 8}
       BitVec.getElem_zero]
     by_cases h8 : i < 8
     · simp [h8]
-    · simp [h8, BitVec.getLsbD_of_ge acc0 (56 + i) (by omega)]
+    · simp [h8, BitVec.getLsbD_of_ge acc0 (56 + i) (Nat.add_le_add_left (Nat.le_of_not_lt h8) 56)]
   have hsh0 : (acc0 <<< 8).toNat = 256 * (acc0.toNat % 2 ^ 56) := by
     rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
     have hsplit := (Nat.mod_add_div acc0.toNat (2 ^ 56)).symm
@@ -1505,7 +1554,8 @@ public theorem horner_step_arith {acc0 acc1 : BitVec 64} {b8 : BitVec 8}
   have h264 : (2 : Nat) ^ 64 = 256 * 2 ^ 56 := rfl
   rw [h264]
   generalize (2 : Nat) ^ 56 = M at hacc0_split ⊢
-  grind
+  conv => rhs; rw [hacc0_split]
+  simp only [Nat.mul_add]; ac_rfl
 
 
 end LeanQbe.T.Examples.Crypto.ChaChaPoly

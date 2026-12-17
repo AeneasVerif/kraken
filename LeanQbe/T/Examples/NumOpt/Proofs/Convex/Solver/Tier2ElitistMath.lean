@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.Tier2RateHelpers
 import LeanQbe.T.FlatLemmas
+import Init.Data.Rat.Lemmas
 
 /-!
 # `NumOpt.Proofs.Solver.Tier2ElitistMath`: Pure IEEE-754 Discharge Kit for Elitist / BWEN Blocks

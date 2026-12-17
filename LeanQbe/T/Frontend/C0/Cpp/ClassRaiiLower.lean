@@ -12,7 +12,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.Abi16B
 public import LeanQbe.T.Frontend.C0.Cpp.MultiTuMerge
 public import LeanQbe.T.Frontend.C0.Cpp.ConstRef
 public import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLowerHelpers
-import Std.Data.HashMap
+import Std.Data.HashMap.Basic
 import Std.Data.HashSet.Basic
 
 /-!

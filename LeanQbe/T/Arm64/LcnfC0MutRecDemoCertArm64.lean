@@ -24,7 +24,7 @@ a **single 2-function `.recBudgetSCC` chunk** (`maxFrame = 48`, `minEntry = 376`
 1. `mutRecDemoArm64ProgCert`: `1`-chunk 2-function `.recBudgetSCC` user certificate (`roseSum`,
    `forestSum`) with `ext := rtC0CoreArm64AllExt`.
 2. `mutRecDemoArm64Cert`: closed `82`-function `LinkedCertScc` (`maxBound = 2048`,
-   `bound mutRecDemoRoseName = 1040`, `bound mutRecDemoForestName = 1040`).
+   `bound mutRecDemoRoseName = 1144`, `bound mutRecDemoForestName = 1144`).
 3. `mutRecDemoArm64_roseSum_fnSpec` & `mutRecDemoArm64_forestSum_fnSpec`: source-level `FnSpec`.
 4. `mutRecDemoArm64_roseSum_sample_run`, `mutRecDemoArm64_forestSum_sample_run`, &
    `mutRecDemoArm64_forestSum_nil_run`: closed concrete AArch64 `Eventually` runs (`90`, `80`, `0`).
