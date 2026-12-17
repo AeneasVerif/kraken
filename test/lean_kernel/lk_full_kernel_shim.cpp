@@ -871,7 +871,7 @@ static bool lk_verify_pins_cached(
       return true;
     }
   }
-  lean_inc(cmap);
+  lk_pin_for_shared_cache(cmap);
   size_t slot = (g_env_cache_len < LK_ENV_CACHE_CAP) ? g_env_cache_len++ : g_env_cache_next;
   if (slot < g_env_cache_len && g_env_cache[slot].cmap != nullptr) {
     lean_dec(g_env_cache[slot].cmap);
