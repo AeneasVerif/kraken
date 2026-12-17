@@ -46,9 +46,9 @@ Consequently, Assembly-level certificates that import `BitblastAriscaCert` or `A
 | Target / Pipeline | Arch-Free QBE-IR / `.interp` | SysV x86-64 Assembly | AAPCS64 Arm64 Assembly |
 | :--- | :--- | :--- | :--- |
 | **Universal Wasm SFI** | **Closed universal** (`Claims/Core/WasmSfi.lean`, `auxBytes = 0` & arbitrary `auxBytes`, normalizing decoder + topological-order acyclicity) | **Closed** `3`-fn (`WasmSfi`) + `4`-fn bulk-memory (`WasmSfiBulk`) | **Closed** `3`-fn (`WasmSfi`) + `4`-fn bulk-memory (`WasmSfiBulk`) |
-| **ARiSCA + `310`-fn C++20 `WasmGuest`** | **Closed** (`AriscaWasmShipped`: `425`-fn `shippedAriscaWasmUnit`, `0` guest hyps) | **Closed** (`Claims/X64/AriscaWasm.lean`, `6,352 B` guest stack; awaits post-wave oracle regen) | **Closed** (`Claims/Arm64/AriscaWasm.lean`, `5,440 B` guest stack; awaits post-wave oracle regen) |
+| **ARiSCA + `310`-fn C++20 `WasmGuest`** | **Closed** (`AriscaWasmShipped`: `425`-fn `shippedAriscaWasmUnit`, `0` guest hyps) | **Closed** (`Claims/X64/AriscaWasm.lean`, `6,352 B` guest stack) | **Closed** (`Claims/Arm64/AriscaWasm.lean`, `6,656 B` guest stack) |
 | **Bitblast + ARiSCA (`baCert`)** | **Closed** (`AriscaWasmShipped`: `bv_solve_bytes_arisca_native`, `0` guest hyps) | **Parametric** (`Claims/X64/BitblastArisca.lean`; target-generic `ba_linked_certScc_fnSpec_of_validate_renorm` landed for post-regen closure) | **Parametric** (`Claims/Arm64/BitblastArisca.lean`; target-generic `ba_linked_certScc_fnSpec_of_validate_renorm` landed for post-regen closure) |
-| **Hybrid CEC (`CecHybridGuest`)** | **Parametric** in `Claims/Core/CecHybrid.lean` (`0` externs closed once composed with `guestTopoOrigMod`) | **Closed** (`Claims/X64/CecHybridGuest.lean`, `6,352 B` guest stack; awaits post-wave oracle regen) | **Closed** (`Claims/Arm64/CecHybridGuest.lean`, `5,440 B` guest stack; awaits post-wave oracle regen) |
+| **Hybrid CEC (`CecHybridGuest`)** | **Parametric** in `Claims/Core/CecHybrid.lean` (`0` externs closed once composed with `guestTopoOrigMod`) | **Closed** (`Claims/X64/CecHybridGuest.lean`, `6,352 B` guest stack) | **Closed** (`Claims/Arm64/CecHybridGuest.lean`, `6,656 B` guest stack) |
 
 ---
 
