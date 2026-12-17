@@ -5,6 +5,7 @@ public meta import LeanQbe.T.Logic.FrameCalc.Frame
 public import LeanQbe.T.Logic.FrameCalc.Repack
 public meta import LeanQbe.T.Logic.FrameCalc.Repack
 public meta import Lean.Elab.Tactic.Location
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` session runners, public API and tactic syntax
@@ -82,25 +83,8 @@ meta section
 
 open Lean Meta Elab Tactic
 open Lean.Elab.Tactic.Grind (GrindTacticM GrindTactic)
-
-@[noinline] private def instMeta (e : Expr) : MetaM Expr := do
-  if !e.hasMVar then return e
-  let mctx ← getMCtx
-  let (e', mctx') := Lean.instantiateMVarsCore mctx e
-  setMCtx mctx'
-  return e'
-
-@[noinline] private def assignMVar (g : MVarId) (val : Expr) : MetaM Unit :=
-  modifyMCtx fun m => Lean.assignExp m g val
-
-@[noinline] private def isMVarAssigned (g : MVarId) : MetaM Bool :=
-  return ((← getMCtx).getExprAssignmentCore? g).isSome
-
-@[noinline] private def mvarTypeInst (g : MVarId) : MetaM Expr := do
-  instMeta (← g.getType)
-
-@[noinline] private def withCtxMeta {α : Type} (g : MVarId) (k : MetaM α) : MetaM α :=
-  g.withContext k
+open FC.MetaUtil (instExpr assignMVar isAssignedMVar mvarType withMVarCtx failMetaStr failMetaMsg
+  hasMVarArr hasMVarList)
 
 @[noinline] private def withCtxTerm {α : Type} (g : MVarId) (k : TermElabM α) : TermElabM α :=
   g.withContext k
@@ -109,15 +93,9 @@ open Lean.Elab.Tactic.Grind (GrindTacticM GrindTactic)
     Meta.Grind.GrindM α :=
   g.withContext k
 
-@[noinline] private def failMeta {α : Type} (msg : String) : MetaM α := do
-  throw (.error (← getRef) (MessageData.ofFormat msg))
-
-@[noinline] private def failMetaMd {α : Type} (md : MessageData) : MetaM α := do
-  throw (.error (← getRef) md)
-
 @[noinline] private def failMetaExpr {α : Type} (pre : String) (e : Expr)
     (post : MessageData := .nil) : MetaM α :=
-  failMetaMd (MessageData.ofFormat pre ++ indentExpr e ++ post)
+  failMetaMsg (MessageData.ofFormat pre ++ indentExpr e ++ post)
 
 @[noinline] private def failGrind {α : Type} (msg : String) : GrindTacticM α := do
   throw (.error (← getRef) (MessageData.ofFormat msg))
@@ -147,16 +125,6 @@ private def gatherExprs (arr : Array Expr) (idxs : Array Nat) : Array Expr :=
       else acc
   go idxs.size 0 (Array.emptyWithCapacity idxs.size)
 
-private def hasMVarArr (xs : Array MVarId) (m : MVarId) : Bool :=
-  let rec go (rem i : Nat) : Bool :=
-    match rem with
-    | 0 => false
-    | r + 1 =>
-      if h : i < xs.size then
-        if xs[i] == m then true else go r (i + 1)
-      else false
-  go xs.size 0
-
 private def anyMVarIn (xs ys : Array MVarId) : Bool :=
   let rec go (rem i : Nat) : Bool :=
     match rem with
@@ -166,11 +134,6 @@ private def anyMVarIn (xs ys : Array MVarId) : Bool :=
         if hasMVarArr ys xs[i] then true else go r (i + 1)
       else false
   go xs.size 0
-
-private def hasMVarList (xs : List MVarId) (m : MVarId) : Bool :=
-  match xs with
-  | [] => false
-  | x :: rest => if x == m then true else hasMVarList rest m
 
 private def filterNotIn (roots : List MVarId) : List MVarId → List MVarId → List MVarId
   | [], accRev => accRev.reverse
@@ -304,7 +267,7 @@ public def runSession (root : MVarId) (cfg : Config) (k : GrindContextM Expr) :
 /-- Elaborate a `using` term completely, running pending tactic blocks such as `‹…›`. -/
 public def elabUsing (t : Term) : TermElabM Expr := do
   let e ← Term.withSynthesize (Term.elabTerm t none)
-  instMeta e
+  instExpr e
 
 /-- Resolve an `fcRule` identifier in the local context first (latest non-implementation-detail
 local declaration matching `id.getId`), falling back to a global declaration. -/
@@ -354,14 +317,14 @@ private def rootsForLoop (mvs : Array MVarId) :
     List MVarId → List MVarId → MetaM (List MVarId)
   | [], accRev => return accRev.reverse
   | h :: rest, accRev => do
-    let hm ← getMVarsNoDelayed (← mvarTypeInst h)
+    let hm ← getMVarsNoDelayed (← mvarType h)
     let accRev' := if anyMVarIn hm mvs then h :: accRev else accRev
     rootsForLoop mvs rest accRev'
 
 /-- Roots: the main goal plus every other goal sharing a metavariable with it. -/
 public def rootsFor (gs : List MVarId) : MetaM (List MVarId) := do
   let some g := gs.head? | return []
-  let mvs ← getMVarsNoDelayed (← mvarTypeInst g)
+  let mvs ← getMVarsNoDelayed (← mvarType g)
   rootsForLoop mvs gs.tail [g]
 
 private def parseFramecalcArgs (stx : Syntax) : Option Term × Array Syntax :=
@@ -453,7 +416,7 @@ private def canonListSetIndicesGo (canonIdx : FoldPkIdxCanon) (mvarId : MVarId) 
       let (idx', hidx?) ← canonIdx mvarId idx
       if hxs?.isNone && hidx?.isNone then
         return (e, none)
-      let (rhs, pf) ← withCtxMeta mvarId do
+      let (rhs, pf) ← withMVarCtx mvarId do
         let fnα := mkApp fn α
         let pf ← match hxs?, hidx? with
           | some hxs, none =>
@@ -471,7 +434,7 @@ private def canonListSetIndicesGo (canonIdx : FoldPkIdxCanon) (mvarId : MVarId) 
       let xs := e0.getArg! 2
       let (xs', hxs?) ← canonListSetIndicesGo canonIdx mvarId fuel xs
       let some hxs := hxs? | return (e, none)
-      let (rhs, pf) ← withCtxMeta mvarId do
+      let (rhs, pf) ← withMVarCtx mvarId do
         let rhs := mkApp e0.appFn! xs'
         let pf ← mkCongrArg e0.appFn! hxs
         pure (rhs, ← wrapMData rhs pf)
@@ -482,7 +445,7 @@ private def canonListSetIndicesGo (canonIdx : FoldPkIdxCanon) (mvarId : MVarId) 
       let (lhs', hl?) ← canonListSetIndicesGo canonIdx mvarId fuel lhs
       let (rhs', hr?) ← canonListSetIndicesGo canonIdx mvarId fuel rhs0
       if hl?.isNone && hr?.isNone then return (e, none)
-      let (res, pf) ← withCtxMeta mvarId do
+      let (res, pf) ← withMVarCtx mvarId do
         let pre := e0.appFn!.appFn!
         let pf ← match hl?, hr? with
           | some hl, none => mkCongrFun (← mkCongrArg pre hl) rhs0
@@ -542,7 +505,7 @@ private def mkFoldPkSimpCtx (hpk : Expr) (originName : Name) : MetaM Simp.Contex
     (congrTheorems := congr)
 
 @[noinline] private def rewriteExprWithHpk (mvarId : MVarId) (e hpk : Expr) (originName : Name) :
-    MetaM (Option (Expr × Expr)) := withCtxMeta mvarId do
+    MetaM (Option (Expr × Expr)) := withMVarCtx mvarId do
   let saved ← saveState
   let rwRes? ← try
       let rr ← mvarId.rewrite e hpk
@@ -561,16 +524,16 @@ private def checkPkEqDecl (mvarId : MVarId) (lctx : LocalContext)
     (d : LocalDecl) : Meta.Grind.GrindM (Option (FVarId × FVarId × Expr)) := do
   if d.isImplementationDetail || d.isLet then return none
   if entryFVars?.any (·.contains d.fvarId) then return none
-  let ty ← withCtxMeta mvarId (instMeta d.type)
+  let ty ← withMVarCtx mvarId (instExpr d.type)
   let some (α, lhs, rhs) := ty.eq? | return none
   let .fvar pkId := lhs.consumeMData | return none
   let some pkDecl := lctx.find? pkId | return none
   if pkDecl.isLet then return none
   if let some entry := entryFVars? then
     if entry.contains pkId || pkDecl.userName.eraseMacroScopes != `pk then return none
-  let isL ← withCtxMeta mvarId do return (← whnfR α).isAppOfArity ``List 1
+  let isL ← withMVarCtx mvarId do return (← whnfR α).isAppOfArity ``List 1
   if !isL then return none
-  let rhs ← withCtxMeta mvarId (instMeta rhs)
+  let rhs ← withMVarCtx mvarId (instExpr rhs)
   if !isReplacedShape rhs || rhs.containsFVar pkId then return none
   if let some eg := egoal? then
     if ← withCtxGrind mvarId (hasEGraphSelfLoop eg pkId) then return none
@@ -590,7 +553,7 @@ private def collectPkEqsLoop (mvarId : MVarId) (lctx : LocalContext)
 private def collectPkEqs (mvarId : MVarId) (egoal? : Option Meta.Grind.Goal)
     (entryFVars? : Option (Std.HashSet FVarId)) :
     Meta.Grind.GrindM (Array (FVarId × FVarId × Expr)) := do
-  let lctx ← withCtxMeta mvarId getLCtx
+  let lctx ← withMVarCtx mvarId getLCtx
   let raw ← collectPkEqsLoop mvarId lctx egoal? entryFVars? lctx.decls.toList.reverse #[]
   return topoSortPkEqs raw
 
@@ -599,7 +562,7 @@ private def resolveTargetHyps (lctx : LocalContext) :
   | [], acc => return acc
   | hStx :: rest, acc => do
     let some d := lctx.findFromUserName? hStx.getId
-      | failMeta s!"fold_pk: unknown hypothesis `{hStx.getId}`"
+      | failMetaStr s!"fold_pk: unknown hypothesis `{hStx.getId}`"
     resolveTargetHyps lctx rest (acc.push d.fvarId)
 
 private def collectWildcardHyps (entryFVars? : Option (Std.HashSet FVarId))
@@ -611,7 +574,7 @@ private def collectWildcardHyps (entryFVars? : Option (Std.HashSet FVarId))
         entryFVars?.any (·.contains d.fvarId) || hasFVarArr pkEqIds d.fvarId then
       collectWildcardHyps entryFVars? pkEqIds rest acc
     else
-      let ty ← instMeta d.type
+      let ty ← instExpr d.type
       if !(← isProp ty) || isPkLenHyp ty || (← isSpatialHyp ty) then
         collectWildcardHyps entryFVars? pkEqIds rest acc
       else
@@ -624,7 +587,7 @@ private def anyHypUsesFVar (lc : LocalContext) (hypIds : Array FVarId) (pkId : F
     if h : i < hypIds.size then
       match lc.find? hypIds[i] with
       | some d =>
-        if (← instMeta d.type).containsFVar pkId then return true
+        if (← instExpr d.type).containsFVar pkId then return true
         anyHypUsesFVar lc hypIds pkId r (i + 1)
       | none => anyHypUsesFVar lc hypIds pkId r (i + 1)
     else return false
@@ -658,9 +621,9 @@ private def rewriteHypsLoop (pkId : FVarId) (hpkCanon : Expr) (hpkName : Name) (
   | r + 1, j, cur, lctxChanged, hypIds, eqs => do
     if h : j < hypIds.size then
       let fid := hypIds[j]
-      let ty? ← withCtxMeta cur do
+      let ty? ← withMVarCtx cur do
         let some d := (← getLCtx).find? fid | return none
-        let ty ← instMeta d.type
+        let ty ← instExpr d.type
         return if ty.containsFVar pkId then some ty else none
       match ty? with
       | none => rewriteHypsLoop pkId hpkCanon hpkName eqIdx r (j + 1) cur lctxChanged hypIds eqs
@@ -683,17 +646,17 @@ private def foldPkLoop (simplifyTarget : Bool) (egoal? : Option Meta.Grind.Goal)
     if h : i < eqs.size then
       let (pkId, hpkId, _) := eqs[i]
       let usedInTgt ← if simplifyTarget then
-          withCtxMeta cur do return (← mvarTypeInst cur).containsFVar pkId
+          withMVarCtx cur do return (← mvarType cur).containsFVar pkId
         else pure false
       let usedInHyps ← if usedInTgt then pure true else
-        withCtxMeta cur do anyHypUsesFVar (← getLCtx) hypIds pkId hypIds.size 0
+        withMVarCtx cur do anyHypUsesFVar (← getLCtx) hypIds pkId hypIds.size 0
       if !usedInTgt && !usedInHyps then
         foldPkLoop simplifyTarget egoal? r (i + 1) cur lctxChanged canonIdx? hypIds eqs
       else
-        let hpkInfo? ← withCtxMeta cur do
+        let hpkInfo? ← withMVarCtx cur do
           let some d := (← getLCtx).find? hpkId | return none
-          let some (_, _, rhs) := (← instMeta d.type).eq? | return none
-          return some (d.toExpr, d.userName, ← instMeta rhs)
+          let some (_, _, rhs) := (← instExpr d.type).eq? | return none
+          return some (d.toExpr, d.userName, ← instExpr rhs)
         match hpkInfo? with
         | none => foldPkLoop simplifyTarget egoal? r (i + 1) cur lctxChanged canonIdx? hypIds eqs
         | some (hpkPf, hpkName, rhs) =>
@@ -704,17 +667,17 @@ private def foldPkLoop (simplifyTarget : Bool) (egoal? : Option Meta.Grind.Goal)
               pure (f, some f)
           let canonMVar := if !lctxChanged then (egoal?.map (·.mvarId)).getD cur else cur
           let (_, hL?) ← canonListSetIndicesGo canonIdx canonMVar 4096 rhs
-          let hpkCanon ← withCtxMeta cur do
+          let hpkCanon ← withMVarCtx cur do
             match hL? with
             | some hL => mkEqTrans hpkPf hL
             | none => pure hpkPf
           let curAfterTgt? ← if simplifyTarget then
-              let tgt ← withCtxMeta cur (mvarTypeInst cur)
+              let tgt ← withMVarCtx cur (mvarType cur)
               if tgt.containsFVar pkId then
                 match ← rewriteExprWithHpk cur tgt hpkCanon hpkName with
                 | some (eNew, eqPf) =>
                   if eNew.isTrue then
-                    let u ← withCtxMeta cur (getLevel tgt)
+                    let u ← withMVarCtx cur (getLevel tgt)
                     assignMVar cur
                       (mkApp4 (mkConst ``Eq.mpr [u]) tgt eNew eqPf (mkConst ``True.intro))
                     pure none
@@ -742,7 +705,7 @@ public def foldPkOnGoal (mvarId : MVarId) (loc : Location := .targets #[] true)
   if eqs.isEmpty then
     return (some mvarId, false)
   let pkEqIds0 : Array FVarId := eqs.map (·.2.1)
-  let (simplifyTarget, hypIds0) ← withCtxMeta mvarId do
+  let (simplifyTarget, hypIds0) ← withMVarCtx mvarId do
     match loc with
     | .targets hyps st =>
       let ids ← resolveTargetHyps (← getLCtx) hyps.toList #[]
@@ -797,8 +760,8 @@ public def foldPkOnGoal (mvarId : MVarId) (loc : Location := .targets #[] true)
 When `allowAssignTarget := true` and `mem` is an assignable metavariable (e.g. `{m}` in
 `probe_step_facts ... (by fperm hm)`), assigns `mem := hMem` safely. -/
 public def sameMemSafe? (m1 m2 : Expr) (allowAssignTarget : Bool := false) : MetaM Bool := do
-  let m1 ← instMeta m1
-  let m2 ← instMeta m2
+  let m1 ← instExpr m1
+  let m2 ← instExpr m2
   if m1 == m2 then return true
   if allowAssignTarget then
     if let .mvar id := m2.cleanupAnnotations then
@@ -810,8 +773,8 @@ public def sameMemSafe? (m1 m2 : Expr) (allowAssignTarget : Bool := false) : Met
 /-- Wrap `pf` in `mkExpectedTypeHint` only when its inferred type is not already syntactically
 equal to `tgt`, avoiding duplicate copies of large goal expressions in `.olean.private`. -/
 public def ensureExpectedType (pf tgt : Expr) : MetaM Expr := do
-  let tgt ← instMeta tgt
-  if (← instMeta (← inferType pf)) == tgt then return pf
+  let tgt ← instExpr tgt
+  if (← instExpr (← inferType pf)) == tgt then return pf
   mkExpectedTypeHint pf tgt
 
 /-- Transport `hPf : pPred hMem` to `pPred mem` when `hMem` and `mem` are safely defeq. -/
@@ -843,7 +806,7 @@ public def elabUnfoldTargets (ids : Array Ident) : TermElabM (Array Name × Arra
     (unfoldConsts : Array Name) (unfoldLets : Array FVarId) (allowFrameMVar : Bool)
     (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf))) :
     MetaM (Except (Option PermDiag) Expr) := do
-  let tgt := (← instMeta tgt0).cleanupAnnotations
+  let tgt := (← instExpr tgt0).cleanupAnnotations
   if let some (eqTy, lhs, rhs) := tgt.eq? then
     let eqTyW ← whnfR eqTy
     if let .forallE _ memTy body _ := eqTyW then
@@ -852,7 +815,7 @@ public def elabUnfoldTargets (ids : Array Ident) : TermElabM (Array Name × Arra
         match ← sc.provePermEqWithDiag? lhs rhs (allowReducible := true)
             unfoldConsts unfoldLets allowFrameMVar (extraAtomMatch? := extraAtomMatch?) with
         | .ok pf? =>
-          let pf ← pGet pf? (← instMeta lhs)
+          let pf ← pGet pf? (← instExpr lhs)
           return .ok (← ensureExpectedType pf tgt0)
         | .error diag => return .error (some diag)
     if let (some (pL, mL), some (pR, mR)) := (← spatialView? lhs, ← spatialView? rhs) then
@@ -861,7 +824,7 @@ public def elabUnfoldTargets (ids : Array Ident) : TermElabM (Array Name × Arra
         match ← sc.provePermEqWithDiag? pL pR (allowReducible := true)
             unfoldConsts unfoldLets allowFrameMVar (extraAtomMatch? := extraAtomMatch?) with
         | .ok pf? =>
-          let hPQ ← pGet pf? (← instMeta pL)
+          let hPQ ← pGet pf? (← instExpr pL)
           let hApp ←
             if mL == mR then mkCongrFun hPQ mL
             else mkCongr hPQ (← mkExpectedTypeHint (← mkEqRefl mR) (← mkEq mL mR))
@@ -876,7 +839,7 @@ public def proveSepPermExprWithDiag? (tgt0 : Expr)
     (allowFrameMVar : Bool := true)
     (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none) :
     MetaM (Except (Option PermDiag) Expr) := do
-  let tgt := (← instMeta tgt0).cleanupAnnotations
+  let tgt := (← instExpr tgt0).cleanupAnnotations
   if tgt.isAppOfArity ``Iff 2 then
     let propEq ← mkEq (tgt.getArg! 0) (tgt.getArg! 1)
     match ← proveSepPermEqOnly? propEq unfoldConsts unfoldLets allowFrameMVar extraAtomMatch? with
@@ -913,8 +876,8 @@ private def instLCtxList (mctx : MetavarContext) :
 
 public def checkKernelPfIfEnabled (label : String) (pf tgt : Expr) : MetaM Unit := do
   unless framecalc.check.get (← getOptions) do return
-  let pf ← instMeta pf
-  let tgt ← instMeta tgt
+  let pf ← instExpr pf
+  let tgt ← instExpr tgt
   if !pf.hasMVar && !tgt.hasMVar then
     let env ← getEnv
     let mctx ← getMCtx
@@ -922,26 +885,26 @@ public def checkKernelPfIfEnabled (label : String) (pf tgt : Expr) : MetaM Unit 
     let lctx := instLCtxList mctx lctx0.decls.toList lctx0
     match Lean.Kernel.check env lctx pf with
     | .error e =>
-      failMetaMd (mdStr s!"{label} G1: kernel rejected proof\n" ++
+      failMetaMsg (mdStr s!"{label} G1: kernel rejected proof\n" ++
         e.toMessageData (← getOptions))
     | .ok ty =>
       unless Lean.Kernel.isDefEqGuarded env lctx ty tgt do
-        failMetaMd (mdStr s!"{label} G1: proof of" ++ indentExpr ty ++
+        failMetaMsg (mdStr s!"{label} G1: proof of" ++ indentExpr ty ++
           mdStr "\nclaimed as" ++ indentExpr tgt)
 
 public def checkSepPermKernelIfEnabled (label : String) (g : MVarId) (pf tgt : Expr) :
     MetaM Unit :=
-  withCtxMeta g (checkKernelPfIfEnabled label pf tgt)
+  withMVarCtx g (checkKernelPfIfEnabled label pf tgt)
 
 public def runSepPermGoalCore (g : MVarId) (unfoldConsts : Array Name := #[])
     (unfoldLets : Array FVarId := #[])
     (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none)
-    (label : String := "sep_perm") : MetaM Unit := withCtxMeta g do
-  let tgt0 ← mvarTypeInst g
+    (label : String := "sep_perm") : MetaM Unit := withMVarCtx g do
+  let tgt0 ← mvarType g
   match ← proveSepPermExprWithDiag? tgt0 unfoldConsts unfoldLets (allowFrameMVar := true)
       extraAtomMatch? with
   | .ok pf =>
-    let tgtInst ← instMeta tgt0
+    let tgtInst ← instExpr tgt0
     checkSepPermKernelIfEnabled label g pf tgtInst
     assignMVar g pf
   | .error (some diag) =>
@@ -972,7 +935,7 @@ private def searchFpermHyps (sc : SepCtx) (tgt0 qPred mem : Expr)
     if d.isImplementationDetail then
       searchFpermHyps sc tgt0 qPred mem unfoldConsts unfoldLets extraAtomMatch? rest firstSameMem?
     else
-      let dTy := (← instMeta d.type).cleanupAnnotations
+      let dTy := (← instExpr d.type).cleanupAnnotations
       match ← spatialView? dTy with
       | none =>
         searchFpermHyps sc tgt0 qPred mem unfoldConsts unfoldLets extraAtomMatch? rest firstSameMem?
@@ -1000,20 +963,20 @@ public def solveFpermSpatialExpr (label : String) (tgt0 qPred mem : Expr)
     (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none) : MetaM Expr := do
   let sc ← mkSepCtx (← inferType mem)
   if let some (hPf, hDesc) := hPf? then
-    let hTy := (← instMeta (← inferType hPf)).cleanupAnnotations
+    let hTy := (← instExpr (← inferType hPf)).cleanupAnnotations
     let some (pPred, hMem) ← spatialView? hTy
       | failMetaExpr s!"{label}: `{hDesc}` is not a spatial fact:" hTy
     unless ← sameMemSafe? hMem mem (allowAssignTarget := true) do
-      failMetaMd (mdStr s!"{label}: memory `" ++ mdExpr hMem ++
+      failMetaMsg (mdStr s!"{label}: memory `" ++ mdExpr hMem ++
         mdStr s!"` of `{hDesc}` does not match goal memory `" ++ mdExpr mem ++ mdStr "`")
-    let mem ← instMeta mem
+    let mem ← instExpr mem
     match ← sc.provePermEqWithDiag? pPred qPred (allowReducible := true)
         unfoldConsts unfoldLets (allowFrameMVar := true) (extraAtomMatch? := extraAtomMatch?) with
     | .ok eq? =>
       let hPfM ← castHeapMem hPf pPred hMem mem
       ensureExpectedType (← castHeap hPfM eq? mem) tgt0
     | .error diag =>
-      failMetaMd (MessageData.ofFormat s!"{label}: `{hDesc}` is not a `⋆`-permutation of goal:" ++
+      failMetaMsg (MessageData.ofFormat s!"{label}: `{hDesc}` is not a `⋆`-permutation of goal:" ++
         formatPermDiag diag label hDesc)
   else
     match ← searchFpermHyps sc tgt0 qPred mem unfoldConsts unfoldLets extraAtomMatch?
@@ -1034,7 +997,7 @@ public def solveFpermSpatialExpr (label : String) (tgt0 qPred mem : Expr)
 public def solveFpermTargetExpr (label : String) (tgt0 : Expr) (hPf? : Option (Expr × String))
     (unfoldConsts : Array Name) (unfoldLets : Array FVarId)
     (extraAtomMatch? : Option (Expr → Expr → MetaM (Option Pf)) := none) : MetaM Expr := do
-  let tgt0 ← instMeta tgt0
+  let tgt0 ← instExpr tgt0
   let tgt := tgt0.cleanupAnnotations
   if hPf?.isNone then
     match ← proveSepPermExprWithDiag? tgt0 unfoldConsts unfoldLets (allowFrameMVar := true)
@@ -1065,7 +1028,7 @@ public def solveFpermTargetExpr (label : String) (tgt0 : Expr) (hPf? : Option (E
           unfoldConsts unfoldLets extraAtomMatch?
         let u ← getLevel α
         return ← ensureExpectedType
-          (mkApp4 (mkConst ``Exists.intro [u]) α p (← instMeta fMV) pfBody) tgt0
+          (mkApp4 (mkConst ``Exists.intro [u]) α p (← instExpr fMV) pfBody) tgt0
   let some (qPred, mem) ← spatialView? tgt
     | failMetaExpr s!"{label}: expected spatial goal `Q m`, got" tgt0
   solveFpermSpatialExpr label tgt0 qPred mem hPf? unfoldConsts unfoldLets extraAtomMatch?
@@ -1077,11 +1040,11 @@ public def runFpermGoal (g : MVarId) (hStx? : Option Term) (unfoldIds : Array Id
   let hPf? ← match hStx? with
     | some hStx =>
       let pf ← elabUsing hStx
-      pure (some (← instMeta pf, (toString hStx.raw.prettyPrint).trimAscii.toString))
+      pure (some (← instExpr pf, (toString hStx.raw.prettyPrint).trimAscii.toString))
     | none => pure none
-  let tgt0 ← mvarTypeInst g
+  let tgt0 ← mvarType g
   let pf ← solveFpermTargetExpr label tgt0 hPf? unfoldConsts unfoldLets extraAtomMatch?
-  checkSepPermKernelIfEnabled label g pf (← instMeta tgt0)
+  checkSepPermKernelIfEnabled label g pf (← instExpr tgt0)
   assignMVar g pf
 
 /-! ### Framing & `sep_mono` generalization (`sep_frame`) -/
@@ -1110,13 +1073,13 @@ private def mkImpMVarsLoop (xs : Array Expr) (mIdx lastIdx : Nat) :
 binder position before `h : P m`) into fresh metavariables, `(srcP, tgtP)`, and normalized
 `impFn : ∀ m, srcP m → tgtP m`. -/
 private def analyzeImpLemma (fExpr memTy : Expr) : MetaM (Option AnalyzedImp) := do
-  let fTy ← instMeta (← inferType fExpr)
+  let fTy ← instExpr (← inferType fExpr)
   forallTelescopeReducing fTy fun xs body => do
     if xs.size < 2 then return none
     let lastIdx := xs.size - 1
     let hVar := xs.back!
-    let hTy := (← instMeta (← inferType hVar)).cleanupAnnotations
-    let bodyClean := (← instMeta body).cleanupAnnotations
+    let hTy := (← instExpr (← inferType hVar)).cleanupAnnotations
+    let bodyClean := (← instExpr body).cleanupAnnotations
     unless hTy.isApp && bodyClean.isApp do return none
     let mVar := bodyClean.appArg!
     unless mVar.isFVar && hTy.appArg! == mVar do return none
@@ -1159,7 +1122,7 @@ private def findDefEqPatAtom (pool : Array Expr) (availIdxs : Array Nat) (used :
         let sProbe ← saveState
         let ok ← withReducibleZeta (isDefEq p cand)
         if ok then
-          let p' ← instMeta p
+          let p' ← instExpr p
           let eqPf ← if p' == cand then pure none
             else pure (some (← mkExpectedTypeHint (← mkEqRefl cand) (← mkEq p' cand)))
           return some (ai, eqPf)
@@ -1173,7 +1136,7 @@ private def matchPatLoop (pool : Array Expr) (availIdxs : Array Nat) (pat : Arra
   | 0, _, _, chosen, eqs => return some (chosen, eqs)
   | r + 1, pi, used, chosen, eqs => do
     if h : pi < pat.size then
-      let p ← instMeta pat[pi]
+      let p ← instExpr pat[pi]
       let found? ← match findExactPatAtom pool availIdxs used p availIdxs.size 0 with
         | some ai => pure (some (ai, none))
         | none => findDefEqPatAtom pool availIdxs used p availIdxs.size 0
@@ -1270,7 +1233,7 @@ private def selectBestFrameHypLoop (sc : SepCtx) (mem : Expr) (R : Array Expr)
     if d.isImplementationDetail then
       selectBestFrameHypLoop sc mem R unfoldConsts unfoldLets rest best?
     else
-      let dTy := (← instMeta d.type).cleanupAnnotations
+      let dTy := (← instExpr d.type).cleanupAnnotations
       match ← spatialView? dTy with
       | none => selectBestFrameHypLoop sc mem R unfoldConsts unfoldLets rest best?
       | some (pPred, dMem) =>
@@ -1305,7 +1268,7 @@ private def instExprArr (xs : Array Expr) : MetaM (Array Expr) :=
     | 0 => return acc
     | r + 1 =>
       if h : i < xs.size then
-        go r (i + 1) (acc.push (← instMeta xs[i]))
+        go r (i + 1) (acc.push (← instExpr xs[i]))
       else return acc
   go xs.size 0 (Array.emptyWithCapacity xs.size)
 
@@ -1345,12 +1308,12 @@ private def collectImpExtraGoals (fTerm : Syntax) (mvars : Array Expr) :
     if h : i < mvars.size then
       let mv := mvars[i]
       let mid := mv.mvarId!
-      if ← isMVarAssigned mid then
+      if ← isAssignedMVar mid then
         collectImpExtraGoals fTerm mvars r (i + 1) extra
       else
-        let mty ← mvarTypeInst mid
+        let mty ← mvarType mid
         unless ← isProp mty do
-          failMetaMd (mdStr "sep_frame: `using` `" ++ mdStx fTerm ++
+          failMetaMsg (mdStr "sep_frame: `using` `" ++ mdStx fTerm ++
             mdStr "` has undetermined non-Prop arg `" ++ mdExpr mv ++
             mdStr "`:" ++ indentExpr mty)
         collectImpExtraGoals fTerm mvars r (i + 1) (extra.push mid)
@@ -1370,28 +1333,28 @@ private def processUsingExprs (sc : SepCtx) (memTy : Expr) (L R : Array Expr)
   | [], remL, remR, monoSteps, extraGoals => return (remL, remR, monoSteps, extraGoals)
   | (fTerm, fExpr) :: rest, remL, remR, monoSteps, extraGoals => do
     let some ai ← analyzeImpLemma fExpr memTy
-      | failMetaMd (mdStr "sep_frame: `using` lemma `" ++ mdStx fTerm ++
+      | failMetaMsg (mdStr "sep_frame: `using` lemma `" ++ mdStx fTerm ++
           mdStr "` must have type `∀ m, P m → Q m`")
     let aiSrcU ← unfoldExplicitTargets ai.srcP unfoldConsts unfoldLets
     let aiTgtU ← unfoldExplicitTargets ai.tgtP unfoldConsts unfoldLets
     let patL ← sc.flattenAtomsReducible aiSrcU
     let patR ← sc.flattenAtomsReducible aiTgtU
     let some (chosenL, _) ← matchPatternSubset? L remL patL
-      | failMetaMd (mdStr "sep_frame: `using` lemma `" ++ mdStx fTerm ++
+      | failMetaMsg (mdStr "sep_frame: `using` lemma `" ++ mdStx fTerm ++
           mdStr "` premise `" ++ mdExpr ai.srcP ++ mdStr "` does not match source")
     let some (chosenR, _) ← matchPatternSubset? R remR patR
-      | failMetaMd (mdStr "sep_frame: `using` lemma `" ++ mdStx fTerm ++
+      | failMetaMsg (mdStr "sep_frame: `using` lemma `" ++ mdStx fTerm ++
           mdStr "` conclusion `" ++ mdExpr ai.tgtP ++ mdStr "` does not match goal")
-    let srcPredInst ← instMeta ai.srcP
-    let tgtPredInst ← instMeta ai.tgtP
-    let impFnInst ← instMeta ai.impFn
+    let srcPredInst ← instExpr ai.srcP
+    let tgtPredInst ← instExpr ai.tgtP
+    let impFnInst ← instExpr ai.impFn
     let stepSrc := sc.canon (gatherExprs L chosenL)
     let stepTgt := sc.canon (gatherExprs R chosenR)
     let some eqSrc ← sc.provePermEq? stepSrc srcPredInst (allowReducible := true)
-      | failMetaMd (mdStr "sep_frame: internal error aligning `using` premise `" ++
+      | failMetaMsg (mdStr "sep_frame: internal error aligning `using` premise `" ++
           mdStx fTerm ++ mdStr "`")
     let some eqTgt ← sc.provePermEq? tgtPredInst stepTgt (allowReducible := true)
-      | failMetaMd (mdStr "sep_frame: internal error aligning `using` conclusion `" ++
+      | failMetaMsg (mdStr "sep_frame: internal error aligning `using` conclusion `" ++
           mdStx fTerm ++ mdStr "`")
     let normImp ← if eqSrc.isNone && eqTgt.isNone then pure impFnInst else
       withLocalDeclD `m' memTy fun m' =>
@@ -1463,14 +1426,14 @@ private def joinExprLines (xs : Array Expr) : MessageData :=
 @[noinline] private def runSepFrameMeta (g : MVarId) (hInfo? : Option (Syntax × Expr × String))
     (unfoldConsts : Array Name) (unfoldLets : Array FVarId)
     (usingExprs : Array (Syntax × Expr)) : MetaM (List MVarId) := do
-  let tgt0 ← mvarTypeInst g
+  let tgt0 ← mvarType g
   let tgt := tgt0.cleanupAnnotations
   if usingExprs.isEmpty then
     let saved ← saveState
     let hPf? := hInfo?.map fun (_, pf, desc) => (pf, desc)
     let ok ← try
         let pf ← solveFpermTargetExpr "fperm" tgt0 hPf? unfoldConsts unfoldLets none
-        checkSepPermKernelIfEnabled "fperm" g pf (← instMeta tgt0)
+        checkSepPermKernelIfEnabled "fperm" g pf (← instExpr tgt0)
         assignMVar g pf
         pure true
       catch _ => restoreState saved; pure false
@@ -1483,7 +1446,7 @@ private def joinExprLines (xs : Array Expr) : MessageData :=
       let sc ← mkSepCtx (← inferType mem)
       let fMV ← mkFreshExprMVar sc.predTy (userName := `F)
       let wrap : Expr → MetaM Expr := fun pf => do
-        mkExpectedTypeHint (← mkAppM ``LeanQbe.T.FC.contains_of_sep #[pf]) (← instMeta tgt0)
+        mkExpectedTypeHint (← mkAppM ``LeanQbe.T.FC.contains_of_sep #[pf]) (← instExpr tgt0)
       pure (mkApp (sc.mkSep pPred fMV) mem, wrap)
     else if tgt.isAppOfArity ``Exists 2 then
       let α := tgt.getArg! 0
@@ -1495,7 +1458,7 @@ private def joinExprLines (xs : Array Expr) : MessageData :=
           let wrap : Expr → MetaM Expr := fun pf => do
             let u ← getLevel α
             mkExpectedTypeHint
-              (mkApp4 (mkConst ``Exists.intro [u]) α p (← instMeta fMV) pf) (← instMeta tgt0)
+              (mkApp4 (mkConst ``Exists.intro [u]) α p (← instExpr fMV) pf) (← instExpr tgt0)
           pure (body, wrap)
         else pure (tgt0, (pure : Expr → MetaM Expr))
       else pure (tgt0, (pure : Expr → MetaM Expr))
@@ -1507,20 +1470,20 @@ private def joinExprLines (xs : Array Expr) : MessageData :=
   let qUnf ← unfoldExplicitTargets qPred unfoldConsts unfoldLets
   let (hPfRaw, pPred, hMem) ←
     if let some (hStx, hPf, _) := hInfo? then
-      let hTy := (← instMeta (← inferType hPf)).cleanupAnnotations
+      let hTy := (← instExpr (← inferType hPf)).cleanupAnnotations
       let some (pPred, hMem) ← spatialView? hTy
-        | failMetaMd (mdStr "sep_frame: `" ++ mdStx hStx ++
+        | failMetaMsg (mdStr "sep_frame: `" ++ mdStx hStx ++
             mdStr "` is not a spatial fact:" ++ indentExpr hTy)
       unless ← sameMemSafe? hMem mem (allowAssignTarget := true) do
-        failMetaMd (mdStr "sep_frame: memory `" ++ mdExpr hMem ++ mdStr "` of `" ++
+        failMetaMsg (mdStr "sep_frame: memory `" ++ mdExpr hMem ++ mdStr "` of `" ++
           mdStx hStx ++ mdStr "` does not match goal memory `" ++ mdExpr mem ++ mdStr "`")
       pure (hPf, pPred, hMem)
     else
       let some (d, pPred, dMem) ← selectBestFrameHyp sc mem qUnf unfoldConsts unfoldLets
-        | failMetaMd (mdStr "sep_frame: no spatial hypothesis about `" ++ mdExpr mem ++
+        | failMetaMsg (mdStr "sep_frame: no spatial hypothesis about `" ++ mdExpr mem ++
             mdStr "` found in context")
       pure (d.toExpr, pPred, dMem)
-  let mem ← instMeta mem
+  let mem ← instExpr mem
   let hPfMem ← castHeapMem hPfRaw pPred hMem mem
   let pUnf ← unfoldExplicitTargets pPred unfoldConsts unfoldLets
   let hPfUnf ← if pUnf == pPred then pure hPfMem
@@ -1532,7 +1495,7 @@ private def joinExprLines (xs : Array Expr) : MessageData :=
     | none => pure none
   let res ← matchAtomsCore L R frameIdx? (allowTargetMVars := true)
   let R ← instExprArr R
-  let qUnf ← instMeta qUnf
+  let qUnf ← instExpr qUnf
   let (matchedPairs0, remRIdxs0) := partitionMatchedR frameIdx? res.matched R.size 0 #[] #[]
   let remLIdxs0 := collectUnusedL res.usedL L.size 0 #[]
   let (remLIdxs1, remRIdxs, monoSteps, extraGoals) ←
@@ -1542,21 +1505,21 @@ private def joinExprLines (xs : Array Expr) : MessageData :=
     if let some fIdx := frameIdx? then
       unless remRIdxs.isEmpty do
         let msg := joinExprLines (gatherExprs R remRIdxs)
-        failMetaMd (mdStr "sep_frame: cannot solve frame `" ++ mdExpr R[fIdx]! ++
+        failMetaMsg (mdStr "sep_frame: cannot solve frame `" ++ mdExpr R[fIdx]! ++
           mdStr "` while unmatched goal atoms remain:" ++ indentD msg)
       let fVal := sc.canon (gatherExprs L remLIdxs1)
-      let fMV ← instMeta R[fIdx]!
+      let fMV ← instExpr R[fIdx]!
       unless ← isDefEq fMV fVal do
-        failMetaMd (mdStr "sep_frame: failed to assign frame `" ++ mdExpr fMV ++
+        failMetaMsg (mdStr "sep_frame: failed to assign frame `" ++ mdExpr fMV ++
           mdStr "` to `" ++ mdExpr fVal ++ mdStr "`")
-      let qUnfInst ← instMeta qUnf
-      let workTgtInst ← instMeta workTgt0
+      let qUnfInst ← instExpr qUnf
+      let workTgtInst ← instExpr workTgt0
       if monoSteps.isEmpty then
         let some eq? ← sc.provePermEq? pUnf qUnfInst (allowReducible := true)
-          | failMeta "sep_frame: internal error closing frame permutation"
+          | failMetaStr "sep_frame: internal error closing frame permutation"
         let pf0 ← ensureExpectedType (← castHeap hPfUnf eq? mem) workTgtInst
         let pf ← wrapProof pf0
-        checkSepPermKernelIfEnabled "sep_frame" g pf (← instMeta tgt0)
+        checkSepPermKernelIfEnabled "sep_frame" g pf (← instExpr tgt0)
         assignMVar g pf
         pure (matchedPairs0, #[], true, some extraGoals.toList)
       else
@@ -1589,30 +1552,30 @@ private def joinExprLines (xs : Array Expr) : MessageData :=
           withLocalDeclD `h' (mkApp shL m') fun h' => do
             mkLambdaFVars #[m', h'] (← castHeap h' hCongr m')
         pure (some (shL, shR, some shImp))
-  let qUnfFinal ← instMeta qUnf
-  let workTgtFinal ← instMeta workTgt0
+  let qUnfFinal ← instExpr qUnf
+  let workTgtFinal ← instExpr workTgt0
   if allSteps.isEmpty then
     let some eq? ← sc.provePermEq? pUnf qUnfFinal (allowReducible := true)
-      | failMeta "sep_frame: internal error proving final permutation"
+      | failMetaStr "sep_frame: internal error proving final permutation"
     let pf0 ← ensureExpectedType (← castHeap hPfUnf eq? mem) workTgtFinal
     let pf ← wrapProof pf0
-    checkSepPermKernelIfEnabled "sep_frame" g pf (← instMeta tgt0)
+    checkSepPermKernelIfEnabled "sep_frame" g pf (← instExpr tgt0)
     assignMVar g pf
     return extraGoals.toList
   let (stepLs, stepRs) := splitStepPreds allSteps
   let groupedL := foldGroupedPreds sc stepLs (shared?.map (·.1))
   let groupedR := foldGroupedPreds sc stepRs (shared?.map (·.2.1))
   let some eq1 ← sc.provePermEq? pUnf groupedL (allowReducible := true)
-    | failMetaMd (mdStr "sep_frame: internal error aligning source atoms `" ++ mdExpr pUnf ++
+    | failMetaMsg (mdStr "sep_frame: internal error aligning source atoms `" ++ mdExpr pUnf ++
         mdStr "` with `" ++ mdExpr groupedL ++ mdStr "`")
   let h1 ← castHeap hPfUnf eq1 mem
   let h2 ← applySepMonoChain sc allSteps shared? allSteps.size 0 mem h1
   let some eq2 ← sc.provePermEq? groupedR qUnfFinal (allowReducible := true)
-    | failMetaMd (mdStr "sep_frame: internal error aligning framed result `" ++ mdExpr groupedR ++
+    | failMetaMsg (mdStr "sep_frame: internal error aligning framed result `" ++ mdExpr groupedR ++
         mdStr "` with `" ++ mdExpr qUnfFinal ++ mdStr "`")
   let h3 ← ensureExpectedType (← castHeap h2 eq2 mem) workTgtFinal
   let pf ← wrapProof h3
-  checkSepPermKernelIfEnabled "sep_frame" g pf (← instMeta tgt0)
+  checkSepPermKernelIfEnabled "sep_frame" g pf (← instExpr tgt0)
   assignMVar g pf
   return (residualGoals ++ extraGoals).toList
 
@@ -1626,7 +1589,7 @@ public def runSepFrameGoal (g : MVarId) (hStx? : Option Term) (unfoldIds : Array
   let hInfo? ← match hStx? with
     | some hStx =>
       let hPf ← elabUsing hStx
-      pure (some (hStx.raw, ← instMeta hPf, (toString hStx.raw.prettyPrint).trimAscii.toString))
+      pure (some (hStx.raw, ← instExpr hPf, (toString hStx.raw.prettyPrint).trimAscii.toString))
     | none => pure none
   let usingExprs ← elabUsingTermsLoop usingTerms.toList #[]
   runSepFrameMeta g hInfo? unfoldConsts unfoldLets usingExprs

@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Logic.FrameCalc.AC
 public meta import LeanQbe.T.Logic.FrameCalc.AC
 public meta import Lean.Meta.Sym.SymM
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` step records and pure replay
@@ -26,6 +27,8 @@ namespace FC
 open Lean Meta
 
 public meta section
+
+open FC.MetaUtil (failMetaStr instExpr isTracingCore)
 
 /-! ## Steps, trace and replay -/
 
@@ -62,6 +65,8 @@ end
 
 meta section
 
+open FC.MetaUtil (failMetaStr instExpr isTracingCore)
+
 private structure SEnv where
   sCtx   : Meta.Sym.Context
   sSt    : IO.Ref Meta.Sym.State
@@ -94,15 +99,6 @@ private abbrev StepS := ReaderT SEnv BaseIO
   | .ok v => return v
   | .error ex => e.errRef.set (some ex); return d
 
-@[noinline] private def failMeta {α : Type} (msg : String) : MetaM α := do
-  throw (.error (← getRef) (MessageData.ofFormat msg))
-
-@[noinline] private def instMeta (e : Expr) : MetaM Expr := do
-  if !e.hasMVar then return e
-  let (e', mctx') := Lean.instantiateMVarsCore (← getMCtx) e
-  modify fun s => { s with mctx := mctx' }
-  return e'
-
 @[noinline] private def instS (e : Expr) : StepS Expr := fun ev => do
   if (← ev.errRef.get).isSome || !e.hasMVar then return e
   let s ← ev.mSt.get
@@ -112,9 +108,6 @@ private abbrev StepS := ReaderT SEnv BaseIO
 
 @[noinline] private def isAssignedS (id : MVarId) : StepS Bool := fun ev =>
   return ((← ev.mSt.get).mctx.getExprAssignmentCore? id).isSome
-
-@[noinline] private def isTracingCore (cls : Name) : CoreM Bool :=
-  isTracingEnabledFor cls
 
 @[noinline] private def addTraceCore (cls : Name) (msg : String) : CoreM Unit :=
   addTrace cls (MessageData.ofFormat msg)
@@ -159,7 +152,7 @@ private def exposeForallsR : Nat → Expr → MetaM Expr
 
 private def instRuleTelescope (fn ty : Expr) (drop : Nat) :
     MetaM (Expr × Array Expr × Expr) := do
-  let ty ← instMeta ty
+  let ty ← instExpr ty
   let (xs, _, body) ←
     if drop == 0 then forallMetaTelescopeReducing ty
     else
@@ -175,7 +168,7 @@ private def instRuleTelescope (fn ty : Expr) (drop : Nat) :
 
 private def instRuleMetaGo (declName : Name) (drop : Nat) : MetaM (Expr × Array Expr × Expr) := do
   let some info := (← getEnv).find? declName
-    | failMeta ("FC.instRuleMeta: unknown constant " ++ toString declName)
+    | failMetaStr ("FC.instRuleMeta: unknown constant " ++ toString declName)
   let us ← mkFreshLevelMVarsFor info
   instRuleTelescope (mkConst declName us) (info.type.instantiateLevelParams info.levelParams us)
     drop
@@ -200,7 +193,7 @@ private def collectOpenPropHypsLoop (xs : Array Expr) :
       collectOpenPropHypsLoop xs rem (i + 1) hyps
     else
       let ok ← catchMeta false do
-        let xty ← instMeta (← id.getType)
+        let xty ← instExpr (← id.getType)
         -- keep type annotations (`autoParam`, `FC.Later`) so `dischargeRuleHyps` handles them
         isProp xty.consumeTypeAnnotations
       if !ok then return none
@@ -350,6 +343,8 @@ private def finalReplayS (sc : SepCtx) (order : Array Nat)
 end
 
 public meta section
+
+open FC.MetaUtil (failMetaStr instExpr isTracingCore)
 
 /-- Instantiate a rule constant with fresh metavariables up to (excluding) the last `drop`
 binders. -/

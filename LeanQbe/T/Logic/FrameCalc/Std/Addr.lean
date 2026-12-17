@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Logic.FrameCalc.Tactic
 public meta import LeanQbe.T.Logic.FrameCalc.Tactic
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` standard module: `Addr`
@@ -81,8 +82,7 @@ instance instInhabitedAffine : Inhabited Affine := ⟨{ base := default }⟩
   | some v => v == n
   | none => false
 
-@[noinline] private def argAt (e : Expr) (i : Nat) : Expr :=
-  e.getArg! i
+open FC.MetaUtil (argAt)
 
 @[noinline] private def binOp6? (e : Expr) (op : Name) : Option (Expr × Expr) :=
   if e.isAppOfArity op 6 then some (e.appFn!.appArg!, e.appArg!) else none

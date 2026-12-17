@@ -7,6 +7,7 @@ meta import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepRules
 public meta import LeanQbe.T.Logic.FrameCalc.HeadExpr
 public meta import LeanQbe.T.Logic.FrameCalc.HeadLet
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `FrameCalc.HeadCore`: `O(1)` Head Stepper & Call Primitives
@@ -27,6 +28,7 @@ set_option genCtorIdx false
 namespace FC.HeadCore
 
 open Lean Meta Elab Tactic
+open FC.MetaUtil (withMVarCtx instExpr assignMVar isTracingCore)
 
 public meta section
 
@@ -83,9 +85,6 @@ private abbrev HeadM := ReaderT HCEnv BaseIO
     if let some ex ← errRef.get then throw ex
     return res
 
-@[noinline, nospecialize] private def withMVarCtx {α : Type} (g : MVarId) (k : MetaM α) :
-    MetaM α := g.withContext k
-
 @[noinline, nospecialize] private def catchTac {α : Type} (d : α) (k : TacticM α) :
     HeadM α := fun e => do
   if (← e.errRef.get).isSome then return d
@@ -117,15 +116,6 @@ private abbrev HeadM := ReaderT HCEnv BaseIO
   | .ok () => pure ()
   | .error ex => e.errRef.set (some ex)
 
-@[noinline] private def instMeta (e : Lean.Expr) : MetaM Lean.Expr := do
-  if !e.hasMVar then return e
-  let (e', mctx') := Lean.instantiateMVarsCore (← getMCtx) e
-  modify fun s => { s with mctx := mctx' }
-  return e'
-
-@[noinline] private def assignMV (g : MVarId) (v : Lean.Expr) : MetaM Unit :=
-  modify fun s => { s with mctx := Lean.assignExp s.mctx g v }
-
 @[noinline] private def isAssignedH (g : MVarId) : HeadM Bool := fun e =>
   return ((← e.mSt.get).mctx.getExprAssignmentCore? g).isSome
 
@@ -156,9 +146,6 @@ private structure HCSaved where
   e.tSt.set s.termS
   e.tacSt.set s.tacS
 
-@[noinline] private def isTracingCore (cls : Name) : CoreM Bool :=
-  isTracingEnabledFor cls
-
 @[noinline] private def addTraceCore (cls : Name) (msg : String) : CoreM Unit :=
   addTrace cls (MessageData.ofFormat msg)
 
@@ -176,7 +163,7 @@ private def jnzSimpConsts : List Name := [
 
 private def closeDecideOne (gi : MVarId) : MetaM Bool := do
   let some pf ← withMVarCtx gi (FC.Head.proveClosedDecide? (← gi.getType)) | return false
-  assignMV gi pf
+  assignMVar gi pf
   return true
 
 private def proveDecideAnd3Go (g : MVarId) : MetaM Bool := do
@@ -209,17 +196,17 @@ private def simpFVarOnly (g : MVarId) (fv : FVarId) (consts : List Name)
   try return (← simpLocalDecl g fv ctx sps).1 catch _ => return some (fv, g)
 
 private def tryCloseFVarContraGo (g : MVarId) (fv : FVarId) : MetaM Bool := withMVarCtx g do
-  let ty := (← instMeta (← fv.getType)).consumeMData
-  let tgt ← instMeta (← g.getType)
+  let ty := (← instExpr (← fv.getType)).consumeMData
+  let tgt ← instExpr (← g.getType)
   let hc := Expr.fvar fv
   let close (pf : Lean.Expr) : MetaM Bool := do
-    assignMV g (mkApp2 (mkConst ``False.elim [Level.zero]) tgt pf); pure true
+    assignMVar g (mkApp2 (mkConst ``False.elim [Level.zero]) tgt pf); pure true
   if ty.isConstOf ``False then close hc
   else if ty.isAppOfArity ``Eq 3 && (ty.getArg! 0).consumeMData.isConstOf ``Bool then
     let la := (ty.getArg! 1).consumeMData; let ra := (ty.getArg! 2).consumeMData
     if (la.isConstOf ``Bool.true && ra.isConstOf ``Bool.false) ||
        (la.isConstOf ``Bool.false && ra.isConstOf ``Bool.true) then
-      assignMV g (mkApp4 (mkConst ``Bool.noConfusion [Level.zero]) tgt la ra hc); pure true
+      assignMVar g (mkApp4 (mkConst ``Bool.noConfusion [Level.zero]) tgt la ra hc); pure true
     else pure false
   else if ty.not?.map (·.consumeMData) == some (mkConst ``True) then
     close (mkApp hc (mkConst ``True.intro))
@@ -273,7 +260,7 @@ private def clearStaleMemLoop (m0 : Lean.Expr) (decls : Array (Option LocalDecl)
     | none => clearStaleMemLoop m0 decls i g
     | some d =>
       let isStale ← withMVarCtx g do
-        let t ← instMeta d.type
+        let t ← instExpr d.type
         return t.isAppOf ``Std.ExtHashMap.sep && t.appArg! == m0
       let g' ← if isStale then g.tryClear d.fvarId else pure g
       clearStaleMemLoop m0 decls i g'
@@ -325,7 +312,7 @@ private def findLenHypLoop (lenProp : Lean.Expr) (decls : Array (Option LocalDec
     | none => findLenHypLoop lenProp decls i
     | some dl =>
       if dl.isImplementationDetail then findLenHypLoop lenProp decls i
-      else if ← withNewMCtxDepth (withDefault (isDefEq (← instMeta dl.type) lenProp)) then
+      else if ← withNewMCtxDepth (withDefault (isDefEq (← instExpr dl.type) lenProp)) then
         return some dl.toExpr
       else findLenHypLoop lenProp decls i
 
@@ -338,7 +325,7 @@ private def tryReclaimLoop (g : MVarId) (mOut p size : Lean.Expr)
     | some d =>
       if d.isImplementationDetail then tryReclaimLoop g mOut p size decls i
       else
-        let dTy ← instMeta d.type
+        let dTy ← instExpr d.type
         if !(dTy.getAppFn.isConstOf ``Std.ExtHashMap.sep && dTy.getAppNumArgs ≥ 3) then
           tryReclaimLoop g mOut p size decls i
         else
@@ -395,7 +382,7 @@ private def stepPreWpMeta (g : MVarId) (ty : Lean.Expr) : MetaM (Option MVarId) 
       if let some hlePf ← FC.Head.proveClosedDecide? lhs then
         let rhs := ty.getArg! 1
         let hp ← mkFreshExprSyntheticOpaqueMVar rhs
-        assignMV g (Lean.mkAppN (Lean.mkConst ``FC.Head.head_strip_le)
+        assignMVar g (Lean.mkAppN (Lean.mkConst ``FC.Head.head_strip_le)
           #[lhs.getArg! 2, lhs.getArg! 3, rhs, hlePf, hp])
         return some hp.mvarId!
     return none
@@ -422,7 +409,7 @@ private def finishStoreMeta (hk : MVarId) (m : Lean.Expr) : MetaM (List MVarId) 
   let (_, hk') ← hk.intro `m
   let (hMemId, hk'') ← hk'.intro `hm
   let hasEmp ← withMVarCtx hk'' do
-    let hmTy ← instMeta (← hMemId.getType)
+    let hmTy ← instExpr (← hMemId.getType)
     return hmTy.isAppOf ``Std.ExtHashMap.sep &&
       (FC.Head.sepClauses hmTy.appFn!).any (·.consumeMData.isConstOf ``Std.ExtHashMap.emp)
   if hasEmp then
@@ -572,7 +559,7 @@ private def stepNonWpMeta (g : MVarId) (ty : Lean.Expr) : MetaM (Option (List MV
 private def headStepOnceResH (cfg : HeadStepConfig) : HeadM HeadStepRes := do
   let g :: _ ← getGoalsH | return .stuck
   let ty ← withGoalMetaH g default do
-    return (← instMeta (← g.getType)).consumeMData.headBeta.consumeMData
+    return (← instExpr (← g.getType)).consumeMData.headBeta.consumeMData
   if let some g' ← catchMeta none (stepPreWpMeta g ty) then
     setGoalsH [g']; return .progressed
   if ty.isAppOfArity ``LeanQbe.T.wp 6 then
@@ -648,7 +635,7 @@ private def headStepsLoopH (cfg : HeadStepConfig) (fuel : Nat) :
   headStepsWorklist cfg (fuel + 65536) fuel gs #[] false none
 
 private def stepCallHeadMeta (g : MVarId) : MetaM (Option MVarId) := withMVarCtx g do
-  let ty := (← instMeta (← g.getType)).consumeMData.headBeta.consumeMData
+  let ty := (← instExpr (← g.getType)).consumeMData.headBeta.consumeMData
   let some v := FC.Head.wpView? ty | return none
   let Γ := v.Γ; let rs := v.rs; let Q := v.Q; let X := v.X; let m := v.m
   let e ← FC.Head.whnfHeadExpr v.e

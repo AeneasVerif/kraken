@@ -9,6 +9,7 @@ public meta import LeanQbe.T.Logic.FrameCalc.Std.Addr
 public meta import LeanQbe.T.Logic.FrameCalc.Std.List
 public meta import LeanQbe.T.Logic.FrameCalc.Std.BytesAttr
 public meta import Lean.Meta.Sym.Simp
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` Standard Module: `Bytes` Meta Engine (`FrameCalc.Std.BytesTactics`)
@@ -31,17 +32,17 @@ meta section
 namespace FC.Bytes
 
 open Lean Meta Elab Tactic
+open FC.MetaUtil (argAt instExpr mkHNatBin mkHNatAdd mkHNatSub mkHNatDiv mkHNatMod mkHNatRel
+  mkHNatLe mkHNatLt mkHNatEq mkListU8Eq mkPropHint)
 
 public def bytesView? (e : Expr) : Option (Expr × Expr) :=
   if e.isAppOfArity ``LeanQbe.T.bytes 2 then some (e.appFn!.appArg!, e.appArg!) else none
 
 -- Compact pure `Expr` / `MessageData` builders (no `mkAppM` or `m!"..."` specializations)
-@[noinline] private def argAt (e : Expr) (i : Nat) : Expr := e.getArg! i
-
 @[noinline] private def fcNm (s : String) : Name :=
   Name.str (Name.str (Name.str `LeanQbe "T") "FC") s
 
-@[noinline] private def bwNm (s : String) : Name :=
+@[noinline] public def bwNm (s : String) : Name :=
   Name.str (Name.str (Name.str `LeanQbe "T") "BytesWord") s
 
 @[noinline] private def mkBytes (a xs : Expr) : Expr :=
@@ -62,39 +63,6 @@ public def bytesView? (e : Expr) : Option (Expr × Expr) :=
   let inst := mkApp2 (mkConst ``instHAppendOfAppend [.zero]) lTy
     (mkApp (mkConst ``List.instAppend [.zero]) u8)
   mkApp6 (mkConst ``HAppend.hAppend [.zero, .zero, .zero]) lTy lTy lTy inst a b
-
-@[noinline] private def mkNatBin (op hInst inst : Name) (a b : Expr) : Expr :=
-  let n := mkConst ``Nat
-  mkApp6 (mkConst op [.zero, .zero, .zero]) n n n
-    (mkApp2 (mkConst hInst [.zero]) n (mkConst inst)) a b
-
-@[noinline] private def mkNatAdd (a b : Expr) : Expr :=
-  mkNatBin ``HAdd.hAdd ``instHAdd ``instAddNat a b
-
-@[noinline] private def mkNatSub (a b : Expr) : Expr :=
-  mkNatBin ``HSub.hSub ``instHSub ``instSubNat a b
-
-@[noinline] private def mkNatDiv (a b : Expr) : Expr :=
-  mkNatBin ``HDiv.hDiv ``instHDiv ``Nat.instDiv a b
-
-@[noinline] private def mkNatMod (a b : Expr) : Expr :=
-  mkNatBin ``HMod.hMod ``instHMod ``Nat.instMod a b
-
-@[noinline] private def mkNatRel (op inst : Name) (a b : Expr) : Expr :=
-  mkApp4 (mkConst op [.zero]) (mkConst ``Nat) (mkConst inst) a b
-
-@[noinline] private def mkNatLe (a b : Expr) : Expr := mkNatRel ``LE.le ``instLENat a b
-
-@[noinline] private def mkNatLt (a b : Expr) : Expr := mkNatRel ``LT.lt ``instLTNat a b
-
-@[noinline] private def mkNatEq (a b : Expr) : Expr :=
-  mkApp3 (mkConst ``Eq [.succ .zero]) (mkConst ``Nat) a b
-
-@[noinline] private def mkListU8Eq (a b : Expr) : Expr :=
-  mkApp3 (mkConst ``Eq [.succ .zero]) (mkApp (mkConst ``List [.zero]) (mkConst ``UInt8)) a b
-
-@[noinline] private def mkPropHint (pf ty : Expr) : Expr :=
-  mkApp2 (mkConst ``id [.zero]) ty pf
 
 @[noinline] private def mkPow2_64 : Expr :=
   let n := mkConst ``Nat
@@ -127,12 +95,6 @@ public def bytesView? (e : Expr) : Option (Expr × Expr) :=
     (c : String) (e3 : Expr) : MessageData :=
   MessageData.ofFormat a ++ MessageData.ofExpr e1 ++ MessageData.ofFormat b ++
     MessageData.ofExpr e2 ++ MessageData.ofFormat c ++ MessageData.ofExpr e3
-
-@[noinline] private def instM (e : Expr) : MetaM Expr := do
-  if !e.hasMVar then return e
-  modifyGet fun s =>
-    let (r, mctx) := Lean.instantiateMVarsCore s.mctx e
-    (r, { s with mctx })
 
 @[noinline] private def isDefEqNewDepth (a b : Expr) : MetaM Bool :=
   withNewMCtxDepth (isDefEq a b)
@@ -207,7 +169,7 @@ private def foldNatArgGo : Nat → Expr → MetaM (Option (Nat × Option Expr))
             let sz := b * n
             let rawPf := mkApp4 (mkConst ``LeanQbe.T.FC.c0ArrToBytes_bits_length)
               bE wE nE (argAt bs 3)
-            return some (sz, some (mkPropHint rawPf (mkNatEq e (mkNatLit sz))))
+            return some (sz, some (mkPropHint rawPf (mkHNatEq e (mkNatLit sz))))
       if bs.isApp && bs.appFn!.isConst then
         let fnName := bs.appFn!.constName!
         let lenThm := fnName.appendAfter "_length"
@@ -221,7 +183,7 @@ private def foldNatArgGo : Nat → Expr → MetaM (Option (Nat × Option Expr))
                   if let some sz := FC.natLit? rhs then
                     if ← isDefEqNewDepth (← inferType bs.appArg!) dom then
                       let pf := mkApp (mkConst lenThm) bs.appArg!
-                      if ← isDefEqNewDepth (← inferType pf) (mkNatEq e (mkNatLit sz)) then
+                      if ← isDefEqNewDepth (← inferType pf) (mkHNatEq e (mkNatLit sz)) then
                         return some (sz, some pf)
     return none
 
@@ -438,7 +400,7 @@ private def findPendingLenGo (ys : Expr) (tys : Array Expr) : Nat → Nat → Op
 
 /-- The length a target slice asks for: its own length, or a coupled pending goal. -/
 public def targetLen? (ys : Expr) : FC.GrindContextM (Option Expr) := do
-  let ys ← instM ys
+  let ys ← instExpr ys
   unless ys.hasExprMVar do return some (mkListLen ys)
   if ys.isMVar then
     let tys ← FC.pendingMentioning ys
@@ -448,28 +410,28 @@ public def targetLen? (ys : Expr) : FC.GrindContextM (Option Expr) := do
   return none
 
 -- 1-arg `BaseIO` monad compression: packs 9 `GrindContextM` args + `errRef` into a tuple alias.
-private abbrev GEnv :=
+public abbrev GEnv :=
   IO.Ref FC.FrameState × Elab.Tactic.Grind.Context × IO.Ref Elab.Tactic.Grind.State ×
   Elab.Term.Context × IO.Ref Elab.Term.State × Meta.Context × IO.Ref Meta.State ×
   Core.Context × IO.Ref Core.State × IO.Ref (Option Exception)
 
-private abbrev GFast := ReaderT GEnv BaseIO
+public abbrev GFast := ReaderT GEnv BaseIO
 
-@[inline] private def gFsRef (e : GEnv) := e.1
-@[inline] private def gMCtx (e : GEnv) := e.2.2.2.2.2.1
-@[inline] private def gMSt (e : GEnv) := e.2.2.2.2.2.2.1
-@[inline] private def gCCtx (e : GEnv) := e.2.2.2.2.2.2.2.1
-@[inline] private def gCSt (e : GEnv) := e.2.2.2.2.2.2.2.2.1
-@[inline] private def gErrRef (e : GEnv) := e.2.2.2.2.2.2.2.2.2
+@[inline] public def gFsRef (e : GEnv) := e.1
+@[inline] public def gMCtx (e : GEnv) := e.2.2.2.2.2.1
+@[inline] public def gMSt (e : GEnv) := e.2.2.2.2.2.2.1
+@[inline] public def gCCtx (e : GEnv) := e.2.2.2.2.2.2.2.1
+@[inline] public def gCSt (e : GEnv) := e.2.2.2.2.2.2.2.2.1
+@[inline] public def gErrRef (e : GEnv) := e.2.2.2.2.2.2.2.2.2
 
-@[noinline, nospecialize] private def runGFast {α : Type} (k : GFast α) : FC.GrindContextM α :=
+@[noinline, nospecialize] public def runGFast {α : Type} (k : GFast α) : FC.GrindContextM α :=
   fun fsRef gCtx gSt tCtx tSt mCtx mSt cCtx cSt => do
     let errRef ← IO.mkRef (none : Option Exception)
     let r ← k (fsRef, gCtx, gSt, tCtx, tSt, mCtx, mSt, cCtx, cSt, errRef)
     if let some ex ← errRef.get then throw ex
     return r
 
-@[noinline, nospecialize] private def liftG {α : Type} [Inhabited α]
+@[noinline, nospecialize] public def liftG {α : Type} [Inhabited α]
     (act : FC.GrindContextM α) : GFast α := fun e => do
   if (← (gErrRef e).get).isSome then return default
   match ← (act e.1 e.2.1 e.2.2.1 e.2.2.2.1 e.2.2.2.2.1 e.2.2.2.2.2.1
@@ -538,7 +500,7 @@ private def collectAppendCandsGo (decls : PersistentArray (Option LocalDecl)) (x
 
 private def lenMatchesG (sPart tPart : Expr) : GFast Bool := do
   let some tLen ← liftG (targetLen? tPart) | return true
-  return (← dischargeG (mkNatEq (mkListLen sPart) tLen)).isSome
+  return (← dischargeG (mkHNatEq (mkListLen sPart) tLen)).isSome
 
 private def findAppendCandGo (b tLhs tRhs : Expr)
     (cands : Array (Expr × Expr × Expr × Bool)) : Nat → Nat → GFast (Option Expr)
@@ -611,8 +573,8 @@ private def tryRewriteWordsToBytesSlice? (xs off len p1 : Expr) (isZero : Bool) 
     let elem := mkApp4 (mkConst ``List.getD [.zero]) bvTy ws (mkNatLit 0) zeroBv
     return some (mkApp (mkConst encFn) elem, mkApp2 (mkConst (bwNm (pfx ++ "_prefix_eq"))) ws p1,
       none)
-  let some pMod ← dischargeG (mkNatEq (mkNatMod off (mkNatLit k)) (mkNatLit 0)) | return none
-  let elem := mkApp4 (mkConst ``List.getD [.zero]) bvTy ws (mkNatDiv off (mkNatLit k)) zeroBv
+  let some pMod ← dischargeG (mkHNatEq (mkHNatMod off (mkNatLit k)) (mkNatLit 0)) | return none
+  let elem := mkApp4 (mkConst ``List.getD [.zero]) bvTy ws (mkHNatDiv off (mkNatLit k)) zeroBv
   let hmid := mkApp4 (mkConst (bwNm (pfx ++ "_slice_eq"))) ws off pMod p1
   return some (mkApp (mkConst encFn) elem, hmid, some pMod)
 
@@ -650,7 +612,7 @@ private def tryRewriteBytesWordReplace? (env : Environment) (xs ys' off len p1 :
                 else match pMod? with
                   | none => none
                   | some pMod =>
-                    let idx := mkNatDiv off (mkNatLit k)
+                    let idx := mkHNatDiv off (mkNatLit k)
                     let res := mkApp xs0.appFn!
                       (mkApp4 (mkConst ``List.set [.zero]) bvTy ws idx vStored)
                     some (res, mkApp5 (mkConst (bwNm (pfx ++ "_replace_eq"))) ws off v pMod p1)
@@ -723,7 +685,7 @@ private def resolveAddrOffset? (b a : Expr) (rejectBvToNat : Bool) :
       let some (_, zs) := bytesView? (outs[0]'(h ▸ Nat.zero_lt_succ 1)) | return none
       let some (_, sufBs) := bytesView? (outs[1]'(h ▸ Nat.lt_succ_self 1)) | return none
       unless sufBs == sRhs do return none
-      let hz ← mkFreshExprMVar (mkNatEq (mkListLen zs) len)
+      let hz ← mkFreshExprMVar (mkHNatEq (mkListLen zs) len)
       let eq := mkAppN (mkConst ``LeanQbe.T.FC.bytes_append_replace)
         #[b, sLhs, sRhs, zs, len, hl, hz, p2]
       let some (lhs, rhs) ← inferEqLhsRhs? eq | return none
@@ -749,11 +711,11 @@ private def resolveAddrOffset? (b a : Expr) (rejectBvToNat : Bool) :
             bytesView? (outs[1]'(h ▸ Nat.succ_lt_succ (Nat.zero_lt_succ 1))) | return none
           let some (_, sufBs) := bytesView? (outs[2]'(h ▸ Nat.lt_succ_self 2)) | return none
           let takeE := mkListTake off xs
-          let dropE := mkListDrop (mkNatAdd off len) xs
+          let dropE := mkListDrop (mkHNatAdd off len) xs
           unless preBs == takeE && sufBs == dropE do return none
           pure (ys', mkListAppend (mkListAppend takeE ys') dropE)
         else return none
-    let hy ← mkFreshExprMVar (mkNatEq (mkListLen ys') len)
+    let hy ← mkFreshExprMVar (mkHNatEq (mkListLen ys') len)
     let env ← getEnv
     let rwRes? ← match tryRewriteBytesWordReplace? env xs ys' off len p1 isZero useBytesWord
         pModSaved with
@@ -792,10 +754,10 @@ private def bytesSliceOffset (src b xs a ys len : Expr) : GFast FC.ProcResult :=
     else pure (none, none)
     if let (some (n1, _), some (n2, _)) := fastEq then
       if n1 == n2 then return .noProgress
-    else if (← dischargeG (mkNatEq len xsLen)).isSome then
+    else if (← dischargeG (mkHNatEq len xsLen)).isSome then
       return .noProgress
-  let c1 := if isZero then mkNatLe len xsLen else mkNatLe (mkNatAdd off len) xsLen
-  let c2 := mkNatLe xsLen mkPow2_64
+  let c1 := if isZero then mkHNatLe len xsLen else mkHNatLe (mkHNatAdd off len) xsLen
+  let c2 := mkHNatLe xsLen mkPow2_64
   let some p1 ← dischargeG c1 | do
     if isZero && !ys.hasExprMVar && (FC.listAppendView? xs).isNone then
       if let some eq ← expandSrcAppendPrefixFromLCtx? b xs ys then
@@ -816,7 +778,7 @@ private def bytesSliceOffset (src b xs a ys len : Expr) : GFast FC.ProcResult :=
       let hl? ←
         if sLhsLen == len then
           pure (some (mkApp2 (mkConst ``Eq.refl [.succ .zero]) (mkConst ``Nat) sLhsLen))
-        else dischargeG (mkNatEq sLhsLen len)
+        else dischargeG (mkHNatEq sLhsLen len)
       if let some hl := hl? then
         let eq := mkApp6 (mkConst ``LeanQbe.T.FC.bytes_append_split) b sLhs sRhs len hl p2
         let some rhs ← inferEqRhsG eq | return .noProgress
@@ -894,30 +856,30 @@ private def tryBytesMergeSrc (a ys listTy len : Expr) (fastProp : Bool)
   if blk?.isSome then return none
   unless isZero do
     if off == xl then return none
-    let some _ ← dischargeG (mkNatLt off xl) | return none
-  let endOff := if isZero then len else mkNatAdd off len
-  let some _ ← dischargeG (mkNatLe xl endOff) | return none
+    let some _ ← dischargeG (mkHNatLt off xl) | return none
+  let endOff := if isZero then len else mkHNatAdd off len
+  let some _ ← dischargeG (mkHNatLe xl endOff) | return none
   if isZero then
     if xl == len then return none
     let xlNat? ← if fastProp then evalNatG xl else pure none
     match xlNat? with
     | some (0, _) => return none
     | some _ => pure ()
-    | none => if (← dischargeG (mkNatEq xl (mkNatLit 0))).isSome then return none
+    | none => if (← dischargeG (mkHNatEq xl (mkNatLit 0))).isSome then return none
     match xlNat?, lenNat? with
     | some (n1, _), some (n2, _) => if n1 == n2 then return none
-    | _, _ => if (← dischargeG (mkNatEq xl len)).isSome then return none
+    | _, _ => if (← dischargeG (mkHNatEq xl len)).isSome then return none
   else
-    if (← dischargeG (mkNatLe endOff xl)).isSome then return none
-  let takeLen := if isZero then xl else mkNatSub xl off
+    if (← dischargeG (mkHNatLe endOff xl)).isSome then return none
+  let takeLen := if isZero then xl else mkHNatSub xl off
   let x1 ← liftG (FC.newUnknown listTy `pre)
   let x2 ← liftG (FC.newUnknown listTy `suf)
   assignG ys.mvarId! (mkListAppend x1 x2)
   let x1Len := mkListLen x1
   let x2Len := mkListLen x2
-  discard <| newPureG (mkNatEq x1Len takeLen)
-  discard <| newPureG (mkNatEq x2Len (mkNatSub len takeLen))
-  let hfit ← newPureG (mkNatLe (mkNatAdd x1Len x2Len) mkPow2_64)
+  discard <| newPureG (mkHNatEq x1Len takeLen)
+  discard <| newPureG (mkHNatEq x2Len (mkHNatSub len takeLen))
+  let hfit ← newPureG (mkHNatLe (mkHNatAdd x1Len x2Len) mkPow2_64)
   let a2 := mkBv64Add a (mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) x1Len)
   let sc ← liftG FC.getSC
   let P := sc.mkSep (mkBytes a x1) (mkBytes a2 x2)
@@ -987,9 +949,9 @@ public def bytesMergeImpl : FC.TargetProc := fun inp =>
       let yl := mkListLen ys
       let p0? ← match (← if fastProp then evalNatG yl else pure none) with
         | some (0, some pf) => pure (some pf)
-        | some (0, none) => dischargeG (mkNatEq yl (mkNatLit 0))
+        | some (0, none) => dischargeG (mkHNatEq yl (mkNatLit 0))
         | some _ => pure none
-        | none => dischargeG (mkNatEq yl (mkNatLit 0))
+        | none => dischargeG (mkHNatEq yl (mkNatLit 0))
       if let some p0 := p0? then
         let sc ← liftG FC.getSC
         return .split sc.empE (mkApp3 (mkConst ``LeanQbe.T.FC.bytes_len0_imp) a ys p0)
@@ -997,7 +959,7 @@ public def bytesMergeImpl : FC.TargetProc := fun inp =>
     if let some (lhs, rhs) := FC.listAppendView? ys then
       let lhsLen := mkListLen lhs
       let rhsLen := mkListLen rhs
-      let hfit ← newPureG (mkNatLe (mkNatAdd lhsLen rhsLen) mkPow2_64)
+      let hfit ← newPureG (mkHNatLe (mkHNatAdd lhsLen rhsLen) mkPow2_64)
       let lhsNat? ← if !lhs.hasExprMVar && fastProp then evalNatG lhsLen else pure none
       let (a2, imp) := match lhsNat? with
         | some (n, some hn) =>
@@ -1016,7 +978,7 @@ public def bytesMergeImpl : FC.TargetProc := fun inp =>
   let isLenZero ← match lenNat? with
     | some (0, _) => pure true
     | some _ => pure false
-    | none => pure (← dischargeG (mkNatEq len (mkNatLit 0))).isSome
+    | none => pure (← dischargeG (mkHNatEq len (mkNatLit 0))).isSome
   if isLenZero then
     assignG ys.mvarId! (mkApp (mkConst ``List.nil [.zero]) (mkConst ``UInt8))
     let sc ← liftG FC.getSC

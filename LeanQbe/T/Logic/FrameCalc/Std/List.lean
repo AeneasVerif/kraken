@@ -4,6 +4,7 @@ public import LeanQbe.T.Logic.FrameCalc.Tactic
 public meta import LeanQbe.T.Logic.FrameCalc.Tactic
 public import LeanQbe.T.Logic.FrameCalc.WnfTactics
 meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` standard module: `List`
@@ -143,11 +144,7 @@ private abbrev ListM := ReaderT LEnv BaseIO
     | .ok v => return v
     | .error ex => e.errRef.set (some ex); return d
 
-@[noinline] private def instMeta (e : Expr) : MetaM Expr := do
-  if !e.hasMVar then return e
-  let (e', mctx') := Lean.instantiateMVarsCore (← getMCtx) e
-  modify fun s => { s with mctx := mctx' }
-  return e'
+open FC.MetaUtil (instExpr)
 
 @[noinline] private def dischargeL (prop : Expr) : ListM (Option Expr) :=
   catchGC none (FC.discharge? prop)
@@ -292,7 +289,7 @@ private def atomizeExprGo (cacheRef : IO.Ref AtomizeCache) (sc? : Option SepCtx)
     return (lhs, pf)
 
 private def atomizeHypCore (h : Expr) : ListM Expr := fun ev => do
-  let ty ← catchCtxMeta default (do return (← instMeta (← inferType h)).headBeta) ev
+  let ty ← catchCtxMeta default (do return (← instExpr (← inferType h)).headBeta) ev
   let (pred, mem?) ← catchCtxMeta (ty, none) (do
     if let some (p, m) ← FC.spatialView? ty then return (p, some m)
     return (ty, none)) ev
@@ -350,7 +347,7 @@ private def collectListChainLoop (aTy : Expr) (decls : Array (Option LocalDecl))
       if d.isImplementationDetail then
         collectListChainLoop aTy decls rem (i + 1) pos' eqMap orderMap
       else
-        let ty ← instMeta d.type
+        let ty ← instExpr d.type
         if ty.hasExprMVar then
           collectListChainLoop aTy decls rem (i + 1) pos' eqMap orderMap
         else if d.isLet then
@@ -360,7 +357,7 @@ private def collectListChainLoop (aTy : Expr) (decls : Array (Option LocalDecl))
             if !(← sameListTy aTy ty) then
               collectListChainLoop aTy decls rem (i + 1) pos' eqMap orderMap
             else
-              let val ← instMeta val
+              let val ← instExpr val
               let eqMap ←
                 if !val.hasExprMVar && isListChainNode val then
                   let pf ← mkExpectedTypeHint (← mkEqRefl d.toExpr) (← mkEq d.toExpr val)
@@ -678,7 +675,7 @@ private def wnfCanonLoop (env : FC.Wnf.IntervalEnv)
 private def runWnfCanonIdx (mvarId : MVarId) (idx : Expr) (env : FC.Wnf.IntervalEnv)
     (tier2 : Expr → Sym.SymM (Option Expr)) : Sym.SymM (Expr × Option Expr) :=
   mvarId.withContext do
-    let origIdx ← FC.instMeta idx
+    let origIdx ← FC.MetaUtil.instExpr idx
     let (cur, pfAcc?, lastWraps) ← wnfCanonLoop env tier2 2 origIdx none #[]
     let some pfAcc := pfAcc? | return (origIdx, none)
     if cur == origIdx then return (origIdx, none)
@@ -693,7 +690,7 @@ private def mkCanonListSetIdxFactory (egoal? : Option Meta.Grind.Goal) :
   let envCacheRef ← IO.mkRef (none : Option (MVarId × FC.Wnf.IntervalEnv))
   let tier2For ← FC.Wnf.mkGrindTier2Factory egoal?
   return fun mvarId idx => do
-    let idx ← FC.instMeta idx
+    let idx ← FC.MetaUtil.instExpr idx
     if idx.isRawNatLit || idx.nat?.isSome then
       return (idx, none)
     let env ← match ← envCacheRef.get with

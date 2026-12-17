@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 public meta import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 public import Kraken.SeparationMem
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` standard module: `Store`
@@ -91,8 +92,7 @@ private abbrev StoreM := ReaderT StEnv BaseIO
   ev.mSt.set { s with mctx := mctx' }
   return e'
 
-@[noinline] private def isTracingCore (cls : Name) : CoreM Bool :=
-  isTracingEnabledFor cls
+open FC.MetaUtil (isTracingCore)
 
 @[noinline] private def addTraceCore (cls : Name) (msg : MessageData) : MetaM Unit :=
   addTrace cls msg

@@ -8,6 +8,7 @@ public meta import Lean.Elab.Tactic.Grind.Basic
 public meta import Lean.Meta.Sym.Simp
 public meta import LeanQbe.T.Logic.FrameCalc.Std
 public meta import LeanQbe.T.Logic.FrameCalc.HeadCore
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` `Ty.vec k f64` C0 Stepper Extension (`C0StepperCore`)
@@ -79,8 +80,7 @@ private structure GCEnv where
 
 private abbrev VecM := ReaderT GCEnv BaseIO
 
-@[noinline, nospecialize] private def withMVarCtx {α : Type} (m : MVarId) (k : MetaM α) :
-    MetaM α := m.withContext k
+open FC.MetaUtil (withMVarCtx instExpr assignMVar isTracingCore finishTraceMeta)
 
 @[noinline, nospecialize] private def withMVarCtxSym {α : Type} (m : MVarId) (k : Sym.SymM α) :
     Sym.SymM α := m.withContext k
@@ -131,15 +131,6 @@ private abbrev VecM := ReaderT GCEnv BaseIO
   | Except.ok v => return v
   | Except.error ex => e.errRef.set (some ex); return d
 
-@[noinline] private def instMeta (e : Expr) : MetaM Expr := do
-  if !e.hasMVar then return e
-  let (e', mctx') := Lean.instantiateMVarsCore (← getMCtx) e
-  modify fun s => { s with mctx := mctx' }
-  return e'
-
-@[noinline] private def assignMV (g : MVarId) (v : Expr) : MetaM Unit :=
-  modify fun s => { s with mctx := Lean.assignExp s.mctx g v }
-
 @[noinline] private def isAssignedS (g : MVarId) : StepM Bool := fun e =>
   return ((← e.mSt.get).mctx.getExprAssignmentCore? g).isSome
 
@@ -154,28 +145,8 @@ private abbrev VecM := ReaderT GCEnv BaseIO
 @[noinline] private def failGT {α : Type} (md : MessageData) : GrindTacticM α := do
   throw (.error (← getRef) md)
 
-@[noinline] private def isTracingCore (cls : Name) : CoreM Bool :=
-  isTracingEnabledFor cls
-
 @[noinline] private def addTraceCore (cls : Name) (md : MessageData) : CoreM Unit :=
   addTrace cls md
-
-private def collectTraceChildren (traces : PersistentArray TraceElem) :
-    Nat → Nat → Array MessageData → Array MessageData
-  | 0, _, acc => acc
-  | rem + 1, i, acc => collectTraceChildren traces rem (i + 1) (acc.push traces[i]!.msg)
-
-@[noinline] private def finishTraceCore (cls : Name) (oldTraces : PersistentArray TraceElem)
-    (msg : MessageData) : MetaM Unit := do
-  let newTraces := (← getThe Core.State).traceState.traces
-  let children := collectTraceChildren newTraces newTraces.size 0 (Array.mkEmpty newTraces.size)
-  let msg ← addMessageContext msg
-  let node : TraceElem := {
-    ref := ← getRef
-    msg := .trace { cls, collapsed := true } msg children
-  }
-  modifyThe Core.State fun s =>
-    { s with traceState := { s.traceState with traces := oldTraces.push node } }
 
 @[noinline, nospecialize] private def traceNodeS {α : Type} (cls : Name)
     (header : Except Exception α → MessageData) (k : StepM α) : StepM α := fun ev => do
@@ -191,7 +162,7 @@ private def collectTraceChildren (traces : PersistentArray TraceElem) :
   let res : Except Exception α := match errSaved with
     | some ex => .error ex
     | none => .ok val
-  let _ ← (finishTraceCore cls oldTraces (header res) ev.mCtx ev.mSt ev.cCtx ev.cSt).toBaseIO
+  let _ ← (finishTraceMeta cls oldTraces (header res) ev.mCtx ev.mSt ev.cCtx ev.cSt).toBaseIO
   return val
 
 @[noinline] private def traceFstepS (md : MessageData) : StepM Unit := fun e => do
@@ -249,7 +220,7 @@ private def stepLoadVecF64 (wpArgs : Array Expr) (t : Expr) (d : Nat) (a k : Exp
   let addr ← catchGC default (FC.withCtx (Elab.Tactic.Grind.liftGrindM (argVal a)))
   let (ys, R, g, hlen) ← array64Footprint m addr (mkNatLit (2 ^ d))
   let (hyp, steps) ← catchGC (default, #[]) (FC.frameTaskGoalWithHyp g.mvarId! using?)
-  let (ys, R) ← catchCtxMetaV (ys, R) do return (← instMeta ys, ← instMeta R)
+  let (ys, R) ← catchCtxMetaV (ys, R) do return (← instExpr ys, ← instExpr R)
   catchGC () (FC.Store.keepOpening { bs := ys, R, hmem := g, hlen, steps, hyp := some hyp })
   let (hl, v) ← catchCtxMetaV (default, default) do
     let (hw, hlen') ← mkVecF64LenProof d ys hlen
@@ -280,7 +251,7 @@ private def tryFrameHypLoop (m addr lanes : Expr) (using? : Option Expr)
         let res ← catchGC errD <| FC.choice do
           let (ys, R, g, hlen) ← withGCEnv (array64Footprint m addr lanes)
           let steps ← FC.frameTaskGoal g.mvarId! (some fvar)
-          let (ys, R) ← FC.withCtx do return (← instMeta ys, ← instMeta R)
+          let (ys, R) ← FC.withCtx do return (← instExpr ys, ← instExpr R)
           return ({ bs := ys, R, hmem := g, hlen, steps, hyp := some fvar } : FC.Store.Framed)
         let acc' := match res with
           | .ok x => acc.push x
@@ -299,10 +270,10 @@ private def repackFramedLoop (d : Nat) (val m' : Expr) (framed : Array FC.Store.
         mkAppM ``FC.Head.storeMem_vecF64_array64 #[f.hmem, hlen', hw, val]
       let hrep ← catchGC default (FC.repackIn f.steps hst)
       let hrep ← catchCtxMetaV hrep do
-        let ty ← instMeta (← inferType hrep)
+        let ty ← instExpr (← inferType hrep)
         if ty.appArg! == m' then pure hrep else mkExpectedTypeHint hrep (mkApp ty.appFn! m')
       let h ← catchGC hrep (FC.atomizeHyp hrep)
-      let hTy ← catchCtxMetaV default do return (← instMeta (← inferType h)).headBeta
+      let hTy ← catchCtxMetaV default do return (← instExpr (← inferType h)).headBeta
       let _ ← catchGC default (FC.addHave `hm hTy h)
       repackFramedLoop d val m' framed rem (i + 1)
 
@@ -541,7 +512,7 @@ private def fstepsLoop (cfg : FstepsCfg) :
           match ← wpHead? g.mvarId with
           | some (_, e) => addMessageContext (MessageData.ofExpr e.getAppFn)
           | none =>
-            addMessageContext (MessageData.ofExpr (← instMeta (← g.mvarId.getType)).getAppFn)) ev
+            addMessageContext (MessageData.ofExpr (← instExpr (← g.mvarId.getType)).getAppFn)) ev
         let (r, nextOpenedWs) ← runOneTracedStep cfg g openedWs kind ev
         if (← ev.errRef.get).isSome then return (done, rest)
         match r with
@@ -642,18 +613,18 @@ private def normJnzCondSym (ty : Expr) : Sym.SymM (Expr × Option Expr) := do
     pre := Sym.Simp.simpControl
     post := thms.rewrite
   }
-  let e0 ← instMeta ty
+  let e0 ← instExpr ty
   let ePre ← Sym.preprocessExpr e0
   match ← Sym.simp ePre methods (config := { maxSteps := 32 }) with
   | .rfl _ _ => return (e0, none)
   | .step e' h _ _ =>
-    let e' ← instMeta e'
-    let h ← instMeta h
+    let e' ← instExpr e'
+    let h ← instExpr h
     if e'.hasExprMVar || h.hasExprMVar then return (e0, none)
     return (e', some h)
 
 private def normWpExprHeadMeta (m : MVarId) : MetaM MVarId := withMVarCtx m do
-  let ty0 ← instMeta (← m.getType)
+  let ty0 ← instExpr (← m.getType)
   let ty := ty0.consumeMData.headBeta.consumeMData
   if let some v := FC.Head.wpView? ty then
     let e' ← FC.Head.whnfHeadExpr v.e
@@ -681,12 +652,12 @@ private def tryRefuteJnzArmInGrind (cg : Meta.Grind.Goal) :
     unless solved do
       restoreState saved
       return false
-    let falsePf ← instMeta mFalse
+    let falsePf ← instExpr mFalse
     if falsePf.hasSyntheticSorry || falsePf.hasExprMVar then
       restoreState saved
       return false
-    let tgt ← withMVarCtx cg.mvarId (instMeta (← cg.mvarId.getType))
-    assignMV cg.mvarId (mkApp2 (mkConst ``False.elim [Level.zero]) tgt falsePf)
+    let tgt ← withMVarCtx cg.mvarId (instExpr (← cg.mvarId.getType))
+    assignMVar cg.mvarId (mkApp2 (mkConst ``False.elim [Level.zero]) tgt falsePf)
     return true
   catch _ =>
     restoreState saved
@@ -701,12 +672,12 @@ private def tryRefuteJnzArmHeadBound (arm1 : MVarId) : MetaM Bool := do
     unless gs.isEmpty do
       restoreState saved
       return false
-    let falsePf ← instMeta mFalse
+    let falsePf ← instExpr mFalse
     if falsePf.hasSyntheticSorry || falsePf.hasExprMVar then
       restoreState saved
       return false
-    let tgt ← withMVarCtx arm1 (instMeta (← arm1.getType))
-    assignMV arm1 (mkApp2 (mkConst ``False.elim [Level.zero]) tgt falsePf)
+    let tgt ← withMVarCtx arm1 (instExpr (← arm1.getType))
+    assignMVar arm1 (mkApp2 (mkConst ``False.elim [Level.zero]) tgt falsePf)
     return true
   catch _ =>
     restoreState saved
@@ -715,19 +686,19 @@ private def tryRefuteJnzArmHeadBound (arm1 : MVarId) : MetaM Bool := do
 private def closeBoolNoConfusion (arm : MVarId) : MetaM Unit := do
   let (hcId, arm1) ← arm.intro `hc
   withMVarCtx arm1 do
-    let tgt ← instMeta (← arm1.getType)
-    assignMV arm1 (← mkAppOptM ``Bool.noConfusion #[some tgt, none, none, some (.fvar hcId)])
+    let tgt ← instExpr (← arm1.getType)
+    assignMVar arm1 (← mkAppOptM ``Bool.noConfusion #[some tgt, none, none, some (.fvar hcId)])
 
 private def stepJnzArmCondGrind (arm0 : MVarId) (hcId0 : FVarId) :
     Meta.Grind.GrindM (Option (Expr × Option Expr × Expr)) := withMVarCtxSym arm0 do
-  let hcTy0 ← instMeta (← hcId0.getType)
+  let hcTy0 ← instExpr (← hcId0.getType)
   let (hcTy1, hEq?) ← normJnzCondSym hcTy0
   let pfHc1 : Expr := match hEq? with
     | some hEq => mkApp4 (mkConst ``Eq.mp [Level.zero]) hcTy0 hcTy1 hEq (.fvar hcId0)
     | none => .fvar hcId0
   if hcTy1.isConstOf ``False then
-    let tgt ← instMeta (← arm0.getType)
-    assignMV arm0 (mkApp2 (mkConst ``False.elim [Level.zero]) tgt pfHc1)
+    let tgt ← instExpr (← arm0.getType)
+    assignMVar arm0 (mkApp2 (mkConst ``False.elim [Level.zero]) tgt pfHc1)
     return none
   if let some inner := hcTy1.not? then
     if let some (_, la, ra) := inner.eq? then
@@ -737,8 +708,8 @@ private def stepJnzArmCondGrind (arm0 : MVarId) (hcId0 : FVarId) :
         else pure false
       if isSame then
         let pfFalse := mkApp pfHc1 (← mkEqRefl la)
-        let tgt ← instMeta (← arm0.getType)
-        assignMV arm0 (mkApp2 (mkConst ``False.elim [Level.zero]) tgt pfFalse)
+        let tgt ← instExpr (← arm0.getType)
+        assignMVar arm0 (mkApp2 (mkConst ``False.elim [Level.zero]) tgt pfFalse)
         return none
   return some (hcTy1, hEq?, pfHc1)
 
@@ -753,8 +724,8 @@ private def processJnzArmS (g : Meta.Grind.Goal) (parent : LocalContext) (vc : E
   let fp? ← catchGT none (arm0.withContext (FC.FastProp.fastProp? g hcTy)) ev
   if let some (false, npf) := fp? then
     catchMetaS () (withMVarCtx arm0 do
-      let tgt ← instMeta (← arm0.getType)
-      assignMV arm0 (mkApp2 (mkConst ``False.elim [Level.zero]) tgt (mkApp npf pfHc1))) ev
+      let tgt ← instExpr (← arm0.getType)
+      assignMVar arm0 (mkApp2 (mkConst ``False.elim [Level.zero]) tgt (mkApp npf pfHc1))) ev
     return none
   let arm1 ← match hEq? with
     | some _ => catchMetaS arm0 (do

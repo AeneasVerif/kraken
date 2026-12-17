@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Logic.FrameCalc.Match
 public meta import LeanQbe.T.Logic.FrameCalc.Match
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` rule and procedure application and search loop
@@ -23,6 +24,7 @@ namespace FC
 
 open Lean Meta Elab Tactic
 open Lean.Elab.Tactic.Grind (GrindTacticM)
+open FC.MetaUtil (instPure instExpr instExprsPure hasName)
 
 meta section
 
@@ -90,24 +92,12 @@ private abbrev RulesM := ReaderT CEnv BaseIO
 @[inline] private def hasErrR : RulesM Bool :=
   fun e => return (← e.errRef.get).isSome
 
-@[inline] private def instPure (mctx : MetavarContext) (e : Expr) : Expr :=
-  if !e.hasMVar then e else (instantiateMVarsCore mctx e).1
-
-@[noinline] private def instExpr (e : Expr) : MetaM Expr :=
-  instantiateMVars e
-
 @[noinline] private def instExprR (e : Expr) : RulesM Expr :=
   fun eEnv => do
     if (← eEnv.errRef.get).isSome then return e
     match ← (instExpr e eEnv.mCtx eEnv.mSt eEnv.cCtx eEnv.cSt).toBaseIO with
     | .ok v => return v
     | .error ex => eEnv.errRef.set (some ex); return e
-
-@[noinline] private def instExprsPure (mctx : MetavarContext) (xs : Array Expr) : Array Expr :=
-  let rec go (i : Nat) (acc : Array Expr) : Nat → Array Expr
-    | 0 => acc
-    | rem + 1 => go (i + 1) (acc.push (instPure mctx xs[i]!)) rem
-  go 0 (Array.mkEmpty xs.size) xs.size
 
 @[noinline] private def natContains (xs : Array Nat) (x : Nat) : Bool :=
   let rec go : Nat → Bool
@@ -116,10 +106,7 @@ private abbrev RulesM := ReaderT CEnv BaseIO
   go xs.size
 
 @[noinline] private def nameContains (xs : Array Name) (x : Name) : Bool :=
-  let rec go : Nat → Bool
-    | 0 => false
-    | i + 1 => xs[i]! == x || go i
-  go xs.size
+  hasName xs x
 
 @[noinline] private def allMatched (ms : Array (Option (Nat × AtomMatch))) : Bool :=
   let rec go : Nat → Bool
@@ -641,7 +628,7 @@ public def normOneAtom (rules : Array RuleEntry) (e : Expr) :
     GrindContextM (Option (RuleEntry × Expr × Expr)) :=
   withCtxMetaGC (normOneAtomMeta rules e)
 
-private def filterNormRules (rules : Array RuleEntry) : Array RuleEntry :=
+public def filterNormRules (rules : Array RuleEntry) : Array RuleEntry :=
   let rec go (i : Nat) (acc : Array RuleEntry) : Nat → Array RuleEntry
     | 0 => acc
     | rem + 1 =>

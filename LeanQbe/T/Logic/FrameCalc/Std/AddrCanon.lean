@@ -4,6 +4,7 @@ meta import LeanQbe.T.Logic.FrameCalc.Tactic
 meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 meta import LeanQbe.T.Logic.FrameCalc.Std.Addr
 meta import Lean.Meta.Sym.Simp
+meta import LeanQbe.T.Logic.FrameCalc.MetaUtil
 import LeanQbe.T.Logic.Mem
 import Kraken.SeparationMem
 
@@ -103,11 +104,9 @@ open Lean Meta
 open LeanQbe.T.FC
 open LeanQbe.T.FC.AddrCanon
 open FC.Addr (FocusIndexResult)
+open FC.MetaUtil (argAt instExpr arrFold arrAny arrFindSome natBinArgs? natSubArgs?)
 
 /-! ## Compact Zero-Specialization Helpers -/
-
-@[noinline] private def argAt (e : Expr) (i : Nat) : Expr :=
-  e.getArg! i
 
 @[noinline] private def natLitEq (e : Expr) (n : Nat) : Bool :=
   match FC.natLit? e with | some v => v == n | none => false
@@ -117,12 +116,6 @@ open FC.Addr (FocusIndexResult)
 
 @[noinline] private def twoPowEq (e : Expr) (n : Nat) : Bool :=
   match FC.Wnf.twoPowExp? e with | some v => v == n | none => false
-
-@[noinline] private def instExpr (e : Expr) : MetaM Expr := do
-  if !e.hasMVar then return e
-  let (e', mctx') := Lean.instantiateMVarsCore (← getMCtx) e
-  modify fun s => { s with mctx := mctx' }
-  return e'
 
 @[noinline] private def mkAcConst (s : String) : Expr :=
   mkConst (Name.mkStr5 "LeanQbe" "T" "FC" "AddrCanon" s)
@@ -179,50 +172,6 @@ open FC.Addr (FocusIndexResult)
 
 @[noinline] private def mkExpEq (pf lhs rhs : Expr) : MetaM Expr := do
   mkExpectedTypeHint pf (← mkEq lhs rhs)
-
-private def arrFoldGo {α β : Type} (xs : Array α) (f : β → α → β) (i : Nat) (acc : β) :
-    Nat → β
-  | 0 => acc
-  | rem + 1 =>
-    if h : i < xs.size then arrFoldGo xs f (i + 1) (f acc xs[i]) rem else acc
-
-@[noinline, nospecialize] private def arrFold {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → β) : β :=
-  arrFoldGo xs f 0 init xs.size
-
-private def arrAnyGo {α : Type} (xs : Array α) (p : α → Bool) (i : Nat) : Nat → Bool
-  | 0 => false
-  | rem + 1 =>
-    if h : i < xs.size then
-      if p xs[i] then true else arrAnyGo xs p (i + 1) rem
-    else false
-
-@[noinline, nospecialize] private def arrAny {α : Type} (xs : Array α) (p : α → Bool) : Bool :=
-  arrAnyGo xs p 0 xs.size
-
-private def arrFindSomeGo {α β : Type} (xs : Array α) (f : α → Option β) (i : Nat) :
-    Nat → Option β
-  | 0 => none
-  | rem + 1 =>
-    if h : i < xs.size then
-      match f xs[i] with
-      | some v => some v
-      | none => arrFindSomeGo xs f (i + 1) rem
-    else none
-
-@[noinline, nospecialize] private def arrFindSome {α β : Type} (xs : Array α)
-    (f : α → Option β) : Option β :=
-  arrFindSomeGo xs f 0 xs.size
-
-private def arrFoldGCGo {α β : Type} (xs : Array α) (f : β → α → FC.GrindContextM β)
-    (i : Nat) (acc : β) : Nat → FC.GrindContextM β
-  | 0 => return acc
-  | rem + 1 =>
-    if h : i < xs.size then do arrFoldGCGo xs f (i + 1) (← f acc xs[i]) rem else return acc
-
-@[noinline, nospecialize] private def arrFoldGC {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → FC.GrindContextM β) : FC.GrindContextM β :=
-  arrFoldGCGo xs f 0 init xs.size
 
 private def insertSortedGo {α : Type} (lt : α → α → Bool) (x : α) (src : Array α) (i : Nat)
     (acc : Array α) (inserted : Bool) : Nat → Array α
@@ -352,13 +301,6 @@ mod `2^64` and `const % 2^64 ≠ 0`). -/
   { const := p.const
     terms := arrFold p.terms (Array.mkEmpty p.terms.size) fun a (m, c) =>
       a.push (arrFold m (Array.mkEmpty m.size) (fun b e => b.push (mkOfNat64 e)), c) }
-
-@[noinline] private def natBinArgs? (hNm rawNm : Name) (e : Expr) : Option (Expr × Expr) :=
-  if e.isAppOfArity hNm 6 && (argAt e 0).isConstOf ``Nat then
-    some (argAt e 4, argAt e 5)
-  else if e.isAppOfArity rawNm 2 then
-    some (argAt e 0, argAt e 1)
-  else none
 
 private def reifyNatPolyGo : Nat → Expr → Poly
   | 0, e0 => Poly.atom e0.consumeMData
@@ -899,9 +841,6 @@ never pruned. -/
 @[noinline] private def mkBv64EqRefl (e : Expr) : Expr :=
   mkApp2 (mkConst ``Eq.refl [Level.one]) mkBv64Ty e
 
-private def natSubArgs? (e : Expr) : Option (Expr × Expr) :=
-  natBinArgs? ``HSub.hSub ``Nat.sub e
-
 private def collectNatSubWorkGo :
     Nat → Array (Bool × Expr) → Array (Option (Bool × Expr)) → Array (Expr × Expr) →
     Array (Expr × Expr)
@@ -956,7 +895,7 @@ private abbrev SubProofList := Array (Expr × Expr × Expr)
 
 @[noinline] private def dischargeNatSubPairs (pairs : Array (Expr × Expr)) (useSolver : Bool) :
     FC.GrindContextM SubProofList :=
-  arrFoldGC pairs #[] fun out (a, b) => do
+  FC.foldArrGC pairs #[] fun out (a, b) => do
     let leProp := mkNatLeE b a
     let pf? ←
       if useSolver then FC.discharge? leProp
@@ -1275,7 +1214,7 @@ by `Sym.Simp.simpArith` over `CommRing (BitVec 64)`. Zero `Grind.solve` calls. -
     FC.GrindContextM (Option Expr) := withFCCtx do
   if lhs == rhs then return some (← mkEqRefl lhs)
   let eqTy ← mkEq lhs rhs
-  let rawSubsts ← arrFoldGC baseSubsts #[] fun acc (base, sib) => do
+  let rawSubsts ← FC.foldArrGC baseSubsts #[] fun acc (base, sib) => do
     let b := base.consumeMData; let s := sib.consumeMData
     if b != s && (s.find? (· == b)).isNone then
       if let some hBase ← FC.egraphEq? b s then

@@ -862,6 +862,12 @@ globs = [
 ]
 
 [[lean_lib]]
+name = "LeanQbeFrameCalcMetaUtil"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalc.MetaUtil"]
+precompileLibrary = true
+
+[[lean_lib]]
 name = "LeanQbeFrameCalcEngine"
 roots = []
 globs = [

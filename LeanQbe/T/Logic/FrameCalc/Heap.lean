@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Logic.FrameCalc.Session
 public meta import LeanQbe.T.Logic.FrameCalc.Session
 public meta import Lean.Meta.Sym.DSimp
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `framecalc` heap terms, hypotheses and heap procedures
@@ -26,6 +27,7 @@ namespace FC
 
 open Lean Meta Elab Tactic
 open Lean.Elab.Tactic.Grind (GrindTacticM)
+open FC.MetaUtil (instExpr isTracingCore collectTraceChildren finishTraceMeta)
 
 public meta section
 
@@ -84,12 +86,6 @@ private abbrev HeapM := ReaderT HEnv BaseIO
     | .ok () => pure ()
     | .error ex => e.errRef.set (some ex)
 
-@[noinline] private def instMeta (e : Expr) : MetaM Expr := do
-  if !e.hasMVar then return e
-  let (e', mctx') := Lean.instantiateMVarsCore (← getMCtx) e
-  modify fun s => { s with mctx := mctx' }
-  return e'
-
 @[noinline] private def instH (e : Expr) : HeapM Expr :=
   fun ev => do
     if (← ev.errRef.get).isSome || !e.hasMVar then return e
@@ -110,7 +106,7 @@ private def unwrapProjTarget : Nat → Expr → MetaM Expr
     let .fvar id := st | return st
     let some v ← id.getValue? | return st
     if v.isFVar || (← isConstructorApp v) then
-      unwrapProjTarget fuel (← instMeta v)
+      unwrapProjTarget fuel (← instExpr v)
     else return st
 
 /-- Look through local definitions bound to fvars or constructor apps before projecting a field,
@@ -136,7 +132,7 @@ private def normMemFVar : Sym.DSimp.DSimproc := fun e => do
   let .fvar id := e | return .rfl
   let some v ← id.getValue? | return .rfl
   if v.isFVar || (← isConstructorApp v) then
-    let v ← Sym.shareCommonWithoutChecks (← Sym.foldProjs (← instMeta v))
+    let v ← Sym.shareCommonWithoutChecks (← Sym.foldProjs (← instExpr v))
     return .step v
   return .rfl
 
@@ -163,7 +159,7 @@ private def normOfNat : Sym.DSimp.DSimproc := fun e => do
   return .step e' (done := true)
 
 private def normMemSymGo (e : Expr) : Sym.SymM Expr := do
-  let e ← instMeta e
+  let e ← instExpr e
   let e ← Sym.shareCommonWithoutChecks (← Sym.foldProjs e)
   Sym.dsimp e (methods := {
     pre := normMemProj >> Sym.DSimp.zeta >> Sym.DSimp.beta
@@ -306,26 +302,6 @@ private def spatialHypsCore (mem : Expr) : HeapM (Array SpatialHyp) := fun ev =>
   if !raw.isEmpty then return raw
   let memN ← normMemH mem0 ev
   scanNormSpatialHyps memN (heapSpineGo 65536 memN) memN.getAppNumArgs decls decls.size 0 #[] ev
-
-@[noinline] private def isTracingCore (cls : Name) : CoreM Bool :=
-  isTracingEnabledFor cls
-
-private def collectTraceChildren (traces : PersistentArray TraceElem) :
-    Nat → Nat → Array MessageData → Array MessageData
-  | 0, _, acc => acc
-  | rem + 1, i, acc => collectTraceChildren traces rem (i + 1) (acc.push traces[i]!.msg)
-
-@[noinline] private def finishTraceMeta (cls : Name) (oldTraces : PersistentArray TraceElem)
-    (msg : MessageData) : MetaM Unit := do
-  let newTraces := (← getThe Core.State).traceState.traces
-  let children := collectTraceChildren newTraces newTraces.size 0 (Array.mkEmpty newTraces.size)
-  let msg ← addMessageContext msg
-  let node : TraceElem := {
-    ref := ← getRef
-    msg := .trace { cls, collapsed := true } msg children
-  }
-  modifyThe Core.State fun s =>
-    { s with traceState := { s.traceState with traces := oldTraces.push node } }
 
 @[noinline, nospecialize] private def traceNodeH {α : Type} (cls : Name)
     (header : Except Exception α → MessageData) (k : HeapM α) : HeapM α := fun ev => do
