@@ -44,85 +44,22 @@ private local instance : Std.Commutative (α := CReal) (· + ·) := ⟨CReal.add
 private local instance : Std.Associative (α := CReal) (· * ·) := ⟨CReal.mul_assoc⟩
 private local instance : Std.Commutative (α := CReal) (· * ·) := ⟨CReal.mul_comm⟩
 
-private theorem r_inv_one : (1 : Rat)⁻¹ = 1 := by
-  have h := Rat.mul_inv_cancel (1 : Rat) (by decide); rwa [Rat.one_mul] at h
-private theorem r_div_one (a : Rat) : a / 1 = a := by rw [Rat.div_def, r_inv_one, Rat.mul_one]
-private theorem r_nadd (a b c : Nat) (h : (a + b == c) = true) :
-    OfNat.ofNat (α := Rat) a + OfNat.ofNat b = OfNat.ofNat c := by
-  change (a : Rat) + (b : Rat) = (c : Rat); rw [← Rat.natCast_add, beq_iff_eq.mp h]
-private theorem r_nmul (a b c : Nat) (h : (a * b == c) = true) :
-    OfNat.ofNat (α := Rat) a * OfNat.ofNat b = OfNat.ofNat c := by
-  change (a : Rat) * (b : Rat) = (c : Rat); rw [← Rat.natCast_mul, beq_iff_eq.mp h]
-private theorem r_two_mul (x : Rat) : 2 * x = x + x := by
-  rw [← r_nadd 1 1 2 rfl, Rat.add_mul, Rat.one_mul]
-private theorem r_sub_zero (a : Rat) : a - 0 = a := by
-  rw [Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
-private theorem r_zero_sub (a : Rat) : 0 - a = -a := by rw [Rat.sub_eq_add_neg, Rat.zero_add]
-private theorem r_add_le {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  Rat.le_trans (Rat.add_le_add_right.mpr h1) (Rat.add_le_add_left.mpr h2)
-private theorem r_sub_le_sub {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a - d ≤ b - c := by
-  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; exact r_add_le h1 (Rat.neg_le_neg h2)
-private theorem r_self_le_add {a b : Rat} (hb : 0 ≤ b) : a ≤ a + b := by
-  have h := Rat.add_le_add_left (a := 0) (b := b) (c := a) |>.mpr hb; rwa [Rat.add_zero] at h
-private theorem r_neg_nonneg {a : Rat} (h : a ≤ 0) : 0 ≤ -a := Rat.neg_zero ▸ Rat.neg_le_neg h
-private theorem r_add_sub_add (a b c d : Rat) : (a + b) - (c + d) = (a - c) + (b - d) := by
-  rw [Rat.sub_eq_add_neg, Rat.neg_add, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; ac_rfl
 private theorem r_sub_sub_sub (a b c d : Rat) : (a - b) - (c - d) = (a - c) + -(b - d) := by
   simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]; ac_rfl
-private theorem r_half_pos : (0 : Rat) < 1 / 2 := by
-  rw [Rat.div_def, Rat.one_mul]; exact Rat.inv_pos.mpr (by decide)
-private theorem r_half_nn : (0 : Rat) ≤ 1 / 2 := Rat.le_of_lt r_half_pos
 private theorem r_half_lt_one : (1 / 2 : Rat) < 1 := by
   have h := Rat.mul_lt_mul_of_pos_right (by decide : (1 : Rat) < 2)
     (Rat.inv_pos.mpr (by decide : (0 : Rat) < 2))
   rwa [← Rat.div_def, Rat.mul_inv_cancel (2 : Rat) (by decide)] at h
-private theorem r_half_add_half : (1 / 2 : Rat) + (1 / 2 : Rat) = 1 := by
-  rw [← r_two_mul, Rat.div_def, Rat.one_mul, Rat.mul_inv_cancel (2 : Rat) (by decide)]
-private theorem r_half_mul_half : (1 / 2 : Rat) * (1 / 2 : Rat) = 1 / 4 := by
-  simp only [Rat.div_def, Rat.one_mul]; rw [← Rat.inv_mul_rev, r_nmul 2 2 4 rfl]
 private theorem r_two_mul_quarter : (2 : Rat) * (1 / 4 : Rat) = 1 / 2 := by
   rw [← r_half_mul_half, ← Rat.mul_assoc, Rat.div_def, Rat.one_mul,
     Rat.mul_inv_cancel (2 : Rat) (by decide), Rat.one_mul]
-private theorem r_one_sub_half : (1 : Rat) - 1 / 2 = 1 / 2 := by
-  conv => lhs; arg 1; rw [← r_half_add_half]
-  rw [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.add_neg_cancel, Rat.add_zero]
 private theorem r_56_pos : (0 : Rat) < 5 / 6 := by
   rw [Rat.div_def]; exact Rat.mul_pos (by decide) (Rat.inv_pos.mpr (by decide))
 private theorem r_56_add_16 : (5 / 6 : Rat) + 1 / 6 = 1 := by
   rw [Rat.div_def, Rat.div_def, ← Rat.add_mul, r_nadd 5 1 6 rfl,
     Rat.mul_inv_cancel (6 : Rat) (by decide)]
-private theorem cr_add_le {a b c d : CReal} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  CReal.le_trans (CReal.add_le_add_right c h1) (CReal.add_le_add_left b h2)
-private theorem cr_sub_le_sub {a b c d : CReal} (h1 : a ≤ b) (h2 : c ≤ d) : a - d ≤ b - c := by
-  rw [CReal.sub_eq_add_neg, CReal.sub_eq_add_neg]; exact cr_add_le h1 (CReal.neg_le_neg h2)
-private theorem cr_neg_sub (a b : CReal) : -(a - b) = b - a := by
-  rw [CReal.sub_eq_add_neg, CReal.neg_add, CReal.neg_neg, CReal.add_comm, ← CReal.sub_eq_add_neg]
-private theorem cr_neg_nonneg {a : CReal} (h : a ≤ 0) : 0 ≤ -a :=
-  CReal.neg_zero ▸ CReal.neg_le_neg h
-private theorem cr_neg_le_of_nonneg {a b : CReal} (ha : 0 ≤ a) (hb : 0 ≤ b) : -b ≤ a :=
-  CReal.le_trans (CReal.neg_zero ▸ CReal.neg_le_neg hb) ha
-private theorem cr_le_add_of_sub_le {a b c : CReal} (h : a - b ≤ c) : a ≤ b + c := by
-  have h1 := CReal.add_le_add_left b h
-  rwa [CReal.sub_eq_add_neg, show b + (a + -b) = a + (b + -b) by ac_rfl,
-    CReal.add_neg_cancel, CReal.add_zero] at h1
-private theorem cr_le_add_of_neg_le_sub {a b c : CReal} (h : -c ≤ a - b) : b ≤ a + c := by
-  have h1 := CReal.neg_le_neg h; rw [CReal.neg_neg, cr_neg_sub] at h1
-  exact cr_le_add_of_sub_le h1
-private theorem cr_sub_le_of_le_add {a b c : CReal} (h : a ≤ b + c) : a - b ≤ c := by
-  have h1 := CReal.add_le_add_right (-b) h
-  rwa [← CReal.sub_eq_add_neg, show b + c + -b = c + (b + -b) by ac_rfl,
-    CReal.add_neg_cancel, CReal.add_zero] at h1
 private theorem cr_le_of_add_nonneg {a b c : CReal} (h : a + b = c) (hb : 0 ≤ b) : a ≤ c := by
   have h1 := CReal.add_le_add_left a hb; rwa [CReal.add_zero, h] at h1
-private theorem cr_lt_of_lt_of_le {a b c : CReal} (h1 : a < b) (h2 : b ≤ c) : a < c :=
-  ⟨CReal.le_trans h1.1 h2, fun heq => h1.2 (CReal.le_antisymm h1.1 (heq ▸ h2))⟩
-private theorem cr_lt_trans {a b c : CReal} (h1 : a < b) (h2 : b < c) : a < c :=
-  cr_lt_of_lt_of_le h1 h2.1
-private theorem cr_two_mul (x : CReal) : CReal.ofRat 2 * x = x + x := by
-  rw [← r_nadd 1 1 2 rfl, CReal.ofRat_add, CReal.ofRat_one, CReal.add_mul, CReal.one_mul]
-private theorem cr_half_add_half (x : CReal) :
-    CReal.ofRat (1 / 2) * x + CReal.ofRat (1 / 2) * x = x := by
-  rw [← CReal.add_mul, ← CReal.ofRat_add, r_half_add_half, CReal.ofRat_one, CReal.one_mul]
 private theorem cr_ofRat_ball_sub {x : CReal} {m r : Rat}
     (h1 : CReal.ofRat (m - r) ≤ x) (h2 : x ≤ CReal.ofRat (m + r)) :
     -(CReal.ofRat r) ≤ CReal.ofRat m - x ∧ CReal.ofRat m - x ≤ CReal.ofRat r := by

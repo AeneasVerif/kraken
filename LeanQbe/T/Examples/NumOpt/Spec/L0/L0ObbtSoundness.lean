@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanLifts
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0TopMPool
-import Init.Grind
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -43,82 +42,111 @@ namespace LeanQbe.T.Examples.NumOpt.Spec
 
 open ArchimedeanField
 
-/-! ## 0. Local `[ArchimedeanField R]` `grind` Instances & Algebraic Helpers -/
+/-! ## 0. Pure-Kernel `Rat` & `[ArchimedeanField R]` Algebraic Micro-Kits -/
 
-private def powRObbt {R : Type u} [ArchimedeanField R] (a : R) : Nat → R
-  | 0 => ofRat 1
-  | n + 1 => powRObbt a n * a
+private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
+private local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
 
-private theorem archOfNatObbt_eq {R : Type u} [ArchimedeanField R] (n : Nat) :
-    @OfNat.ofNat R n
-        (match n with | 0 => inferInstance | k + 1 => ⟨ofRat ((k + 1 : Nat) : Rat)⟩) =
-      ofRat (n : Rat) := by
-  cases n with
-  | zero => exact ofRat_zero.symm
-  | succ _ => rfl
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Associative (α := R) (· + ·) := ⟨add_assoc⟩
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Commutative (α := R) (· + ·) := ⟨add_comm⟩
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Associative (α := R) (· * ·) := ⟨mul_assoc⟩
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Commutative (α := R) (· * ·) := ⟨mul_comm⟩
 
-private instance (priority := low) instGrindCommRingObbt {R : Type u} [ArchimedeanField R] :
-    Lean.Grind.CommRing R where
-  ofNat := fun | 0 => inferInstance | n + 1 => ⟨ofRat ((n + 1 : Nat) : Rat)⟩
-  natCast := ⟨fun n => ofRat (n : Rat)⟩
-  intCast := ⟨fun z => ofRat (z : Rat)⟩
-  npow := ⟨powRObbt⟩
-  nsmul := ⟨fun n a => ofRat (n : Rat) * a⟩
-  zsmul := ⟨fun z a => ofRat (z : Rat) * a⟩
-  add_assoc := add_assoc; add_comm := add_comm; add_zero := add_zero
-  neg_add_cancel := neg_add_cancel; sub_eq_add_neg := sub_eq_add_neg
-  mul_assoc := mul_assoc; mul_comm := mul_comm; mul_one := mul_one; one_mul := one_mul
-  left_distrib := left_distrib; right_distrib := right_distrib
-  zero_mul := zero_mul; mul_zero := mul_zero; pow_zero _ := rfl; pow_succ _ _ := rfl
-  ofNat_succ n := by
-    change ofRat ((n + 1 : Nat) : Rat) =
-      @OfNat.ofNat R n
-          (match n with | 0 => inferInstance | k + 1 => ⟨ofRat ((k + 1 : Nat) : Rat)⟩)
-        + ofRat ((1 : Nat) : Rat)
-    rw [archOfNatObbt_eq n, Rat.natCast_add, ofRat_add]
-  ofNat_eq_natCast n := archOfNatObbt_eq n
-  intCast_neg i := by
-    change ofRat ((-i : Int) : Rat) = -ofRat (i : Rat); rw [Rat.intCast_neg, ofRat_neg]
-  neg_zsmul i a := by
-    change ofRat ((-i : Int) : Rat) * a = -(ofRat (i : Rat) * a)
-    rw [Rat.intCast_neg, ofRat_neg, neg_mul]
-  intCast_ofNat n := by
-    rw [archOfNatObbt_eq n]
-    change ofRat ((n : Int) : Rat) = ofRat (n : Rat); rw [Rat.intCast_natCast]
+private theorem r_le_of_lt {a b : Rat} (h : a < b) : a ≤ b :=
+  (Rat.le_total (a := a) (b := b)).resolve_right (Rat.not_le.mpr h)
 
-private instance (priority := low) instStdLinearOrderObbt {R : Type u} [ArchimedeanField R] :
-    Std.IsLinearOrder R where
-  le_refl := le_refl; le_trans _ _ _ := le_trans; le_antisymm _ _ := le_antisymm
-  le_total := le_total
+private theorem r_add_le {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
+  Rat.le_trans (Rat.add_le_add_right.mpr h1) (Rat.add_le_add_left.mpr h2)
 
-private instance (priority := low) instStdLawfulLTObbt {R : Type u} [ArchimedeanField R] :
-    Std.LawfulOrderLT R where
-  lt_iff _ _ := lt_iff_le_not_le
+private theorem r_sub_le {a b c d : Rat} (h1 : a ≤ b) (h2 : d ≤ c) : a - c ≤ b - d := by
+  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; exact r_add_le h1 (Rat.neg_le_neg h2)
 
-private instance (priority := low) instGrindOrderedAddObbt {R : Type u} [ArchimedeanField R] :
-    Lean.Grind.OrderedAdd R where
-  add_le_left_iff c := ⟨fun h => add_le_add_right h c, le_of_add_le_add_right⟩
+private theorem r_le_add_r {a b : Rat} (hb : 0 ≤ b) : a ≤ a + b := by
+  have h := Rat.add_le_add_left (c := a).mpr hb; rwa [Rat.add_zero] at h
 
-private instance (priority := low) instGrindOrderedRingObbt {R : Type u} [ArchimedeanField R] :
-    Lean.Grind.OrderedRing R where
-  add_le_left_iff c := ⟨fun h => add_le_add_right h c, le_of_add_le_add_right⟩
-  zero_lt_one := zero_lt_one
-  mul_lt_mul_of_pos_left h hc := mul_lt_mul_of_pos_left h hc
-  mul_lt_mul_of_pos_right h hc := mul_lt_mul_of_pos_right h hc
+private theorem r_neg_nonneg {a : Rat} (h : a ≤ 0) : 0 ≤ -a := by
+  have h1 := Rat.neg_le_neg h; rwa [Rat.neg_zero] at h1
 
-@[local grind =] private theorem ofRat_zero_ob {R : Type u} [ArchimedeanField R] :
-    ofRat (R := R) 0 = (0 : R) := ofRat_zero
-@[local grind =] private theorem ofRat_one_mul_ob {R : Type u} [ArchimedeanField R] (x : R) :
-    ofRat (R := R) 1 * x = x := one_mul x
-@[local grind =] private theorem mul_ofRat_one_ob {R : Type u} [ArchimedeanField R] (x : R) :
-    x * ofRat (R := R) 1 = x := mul_one x
-@[local grind =] private theorem ofRat_two_mul_ob {R : Type u} [ArchimedeanField R] (x : R) :
-    ofRat (R := R) 2 * x = x + x := by
-  have h2 : ofRat (R := R) 2 = ofRat 1 + ofRat 1 := by
-    rw [← ofRat_add]; exact congrArg ofRat (by grind)
-  rw [h2, right_distrib, one_mul]
-@[local grind =] private theorem mul_ofRat_two_ob {R : Type u} [ArchimedeanField R] (x : R) :
-    x * ofRat (R := R) 2 = x + x := by rw [mul_comm, ofRat_two_mul_ob]
+private theorem r_sub_nonpos {a b : Rat} (h : a ≤ b) : a - b ≤ 0 := by
+  have h1 := r_sub_le h (Rat.le_refl (a := b)); rwa [Rat.sub_self] at h1
+
+private theorem r_sub_pos {a b : Rat} (h : b < a) : 0 < a - b :=
+  Rat.not_le.mp fun hle => Rat.not_le.mpr h (by
+    have h1 := Rat.add_le_add_right (c := b).mpr hle
+    rwa [Rat.zero_add, Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero] at h1)
+
+private theorem r_lt_of_sub_pos {a b : Rat} (h : 0 < b - a) : a < b :=
+  Rat.not_le.mp fun hle => Rat.not_le.mpr h (r_sub_nonpos hle)
+
+private theorem r_sub_zero (a : Rat) : a - 0 = a := by
+  rw [Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
+
+private theorem r_mul_sub (a b c : Rat) : a * (b - c) = a * b - a * c := by
+  rw [Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_neg, ← Rat.sub_eq_add_neg]
+
+private theorem r_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
+  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
+
+private theorem r_neg_sub (a b : Rat) : -(a - b) = b - a := by
+  rw [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg, Rat.add_comm, ← Rat.sub_eq_add_neg]
+
+private theorem r_sq_neg (a : Rat) : (-a) * (-a) = a * a := by
+  rw [Rat.neg_mul, Rat.mul_neg, Rat.neg_neg]
+
+private theorem r_sub_sq_symm (a b : Rat) : (a - b) * (a - b) = (b - a) * (b - a) := by
+  rw [← r_neg_sub b a, r_sq_neg]
+
+private theorem r_sub_sub_sq (x y t : Rat) :
+    (x - (y - t)) * (x - (y - t)) = (y - x - t) * (y - x - t) := by
+  have h : x - (y - t) = -(y - x - t) := by
+    simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]; ac_rfl
+  rw [h, r_sq_neg]
+
+private theorem r_two_mul (a : Rat) : (2 : Rat) * a = a + a := by
+  have h2 : (2 : Rat) = 1 + 1 := by
+    change ((2 : Nat) : Rat) = ((1 : Nat) : Rat) + ((1 : Nat) : Rat); rw [← Rat.natCast_add]
+  rw [h2, Rat.add_mul, Rat.one_mul]
+
+private theorem rat_half_two_ob : (1 / 2 : Rat) * 2 = 1 := by
+  rw [Rat.div_def, Rat.one_mul, Rat.inv_mul_cancel 2 (by decide)]
+
+private theorem rat_two_half_ob : (2 : Rat) * (1 / 2) = 1 := by
+  rw [Rat.mul_comm]; exact rat_half_two_ob
+
+private theorem r_sq_sub_expand (a b : Rat) :
+    (a - b) * (a - b) = a * a + ((-2) * (a * b) + b * b) := by
+  rw [r_sub_mul, r_mul_sub, r_mul_sub, Rat.mul_comm b a]
+  simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+  rw [show a * a + -(a * b) + (-(a * b) + b * b) =
+      a * a + ((-(a * b) + -(a * b)) + b * b) by ac_rfl,
+    ← Rat.neg_add, ← r_two_mul (a * b), ← Rat.neg_mul]
+
+private theorem r_dual_sq_id_ob (A Y M T : Rat) :
+    (1 / 2) * A - (Y - (1 / 2) * T) =
+    (1 / 2) * (A - 2 * (Y - M) + T) - M := by
+  rw [Rat.mul_add, r_mul_sub, ← Rat.mul_assoc, rat_half_two_ob, Rat.one_mul]
+  simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+  rw [show (1 / 2) * A + (-Y + M) + (1 / 2) * T + -M =
+      (1 / 2) * A + (-Y + (1 / 2) * T) + (M + -M) by ac_rfl,
+    Rat.add_neg_cancel, Rat.add_zero]
+
+private theorem rat_max_ge_left_ob (a b : Rat) : a ≤ max a b := by
+  change a ≤ if a ≤ b then b else a
+  split
+  · assumption
+  · exact Rat.le_refl
+
+private theorem rat_max_ge_right_ob (a b : Rat) : b ≤ max a b := by
+  change b ≤ if a ≤ b then b else a
+  split
+  · exact Rat.le_refl
+  · rename_i h; exact r_le_of_lt (Rat.not_le.mp h)
 
 private theorem finSum_ge_term_ob {p : Nat} (f : Fin p → Rat) (hnn : ∀ k, 0 ≤ f k) (j : Fin p) :
     f j ≤ finSum f := by
@@ -133,11 +161,80 @@ private theorem cauchy_schwarz_sq_rat_ob {m : Nat} (u v : RVec m) :
     ratSq (dot u v) ≤ normSq u * normSq v :=
   cauchy_schwarz_sqR (R := Rat) u v
 
-private theorem posPartR_nonneg_ob {R : Type u} [ArchimedeanField R] (x : R) :
-    (0 : R) ≤ posPartR x := by unfold posPartR; split <;> grind
+private theorem ar_add_le_add {R : Type u} [ArchimedeanField R] {a b c d : R}
+    (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
+  le_trans (add_le_add_right h1 c) (add_le_add_left h2 b)
 
-private theorem negPartR_nonneg_ob {R : Type u} [ArchimedeanField R] (x : R) :
-    (0 : R) ≤ negPartR x := by unfold negPartR; split <;> grind
+private theorem ar_add_nonneg {R : Type u} [ArchimedeanField R] {a b : R}
+    (ha : 0 ≤ a) (hb : 0 ≤ b) : 0 ≤ a + b := by
+  have h := ar_add_le_add ha hb; rwa [zero_add] at h
+
+private theorem ar_le_add_r {R : Type u} [ArchimedeanField R] {a b : R} (hb : 0 ≤ b) :
+    a ≤ a + b := by
+  have h := add_le_add_left hb a; rwa [add_zero] at h
+
+private theorem ar_neg_zero {R : Type u} [ArchimedeanField R] : -(0 : R) = 0 :=
+  add_left_cancel (c := (0 : R)) (by rw [add_neg_cancel, add_zero])
+
+private theorem ar_sub_self {R : Type u} [ArchimedeanField R] (a : R) : a - a = 0 := by
+  rw [sub_eq_add_neg, add_neg_cancel]
+
+private theorem ar_sub_zero {R : Type u} [ArchimedeanField R] (a : R) : a - 0 = a := by
+  rw [sub_eq_add_neg, ar_neg_zero, add_zero]
+
+private theorem ar_neg_neg {R : Type u} [ArchimedeanField R] (a : R) : -(-a) = a :=
+  add_left_cancel (c := -a) (by rw [add_neg_cancel, neg_add_cancel])
+
+private theorem ar_neg_add {R : Type u} [ArchimedeanField R] (a b : R) : -(a + b) = -a + -b :=
+  add_left_cancel (c := a + b) (by
+    rw [add_neg_cancel, show a + b + (-a + -b) = (a + -a) + (b + -b) by ac_rfl,
+      add_neg_cancel, add_neg_cancel, zero_add])
+
+private theorem ar_neg_sub {R : Type u} [ArchimedeanField R] (a b : R) : -(a - b) = b - a := by
+  rw [sub_eq_add_neg, ar_neg_add, ar_neg_neg, add_comm, ← sub_eq_add_neg]
+
+private theorem ar_sub_add_cancel {R : Type u} [ArchimedeanField R] (a b : R) : a - b + b = a := by
+  rw [sub_eq_add_neg, add_assoc, neg_add_cancel, add_zero]
+
+private theorem ar_add_sub_cancel {R : Type u} [ArchimedeanField R] (a b : R) : a + b - b = a := by
+  rw [sub_eq_add_neg, add_assoc, add_neg_cancel, add_zero]
+
+private theorem ar_mul_sub {R : Type u} [ArchimedeanField R] (a b c : R) :
+    a * (b - c) = a * b - a * c := by
+  rw [sub_eq_add_neg, left_distrib, mul_neg, ← sub_eq_add_neg]
+
+private theorem ar_sub_mul {R : Type u} [ArchimedeanField R] (a b c : R) :
+    (a - b) * c = a * c - b * c := by
+  rw [mul_comm, ar_mul_sub, mul_comm c a, mul_comm c b]
+
+private theorem ar_neg_le_neg {R : Type u} [ArchimedeanField R] {a b : R} (h : a ≤ b) :
+    -b ≤ -a := by
+  have h1 := add_le_add_right (add_le_add_left h (-a)) (-b)
+  rwa [neg_add_cancel, zero_add, show -a + b + -b = -a + (b + -b) by ac_rfl,
+    add_neg_cancel, add_zero] at h1
+
+private theorem ar_neg_nonneg {R : Type u} [ArchimedeanField R] {a : R} (h : a ≤ 0) : 0 ≤ -a := by
+  have h1 := ar_neg_le_neg h; rwa [ar_neg_zero] at h1
+
+private theorem ar_sub_nonneg {R : Type u} [ArchimedeanField R] {a b : R} (h : b ≤ a) :
+    0 ≤ a - b := by
+  have h1 := add_le_add_right h (-b); rwa [add_neg_cancel, ← sub_eq_add_neg] at h1
+
+private theorem ar_sub_le_sub {R : Type u} [ArchimedeanField R] {a b c d : R}
+    (h1 : a ≤ b) (h2 : d ≤ c) : a - c ≤ b - d := by
+  rw [sub_eq_add_neg, sub_eq_add_neg]; exact ar_add_le_add h1 (ar_neg_le_neg h2)
+
+private theorem ar_sub_le_iff {R : Type u} [ArchimedeanField R] {a b c : R} :
+    a - b ≤ c ↔ a ≤ c + b :=
+  ⟨fun h => by have h1 := add_le_add_right h b; rwa [ar_sub_add_cancel] at h1,
+   fun h => by have h1 := add_le_add_right h (-b); rwa [← sub_eq_add_neg, ← sub_eq_add_neg,
+     ar_add_sub_cancel] at h1⟩
+
+private theorem ar_le_sub_iff {R : Type u} [ArchimedeanField R] {a b c : R} :
+    a ≤ b - c ↔ a + c ≤ b :=
+  ⟨fun h => by have h1 := add_le_add_right h c; rwa [ar_sub_add_cancel] at h1,
+   fun h => by have h1 := add_le_add_right h (-c); rwa [← sub_eq_add_neg, ← sub_eq_add_neg,
+     ar_add_sub_cancel] at h1⟩
 
 private theorem arch_lt_of_le_lt_ob {R : Type u} [ArchimedeanField R] {a b c : R}
     (h1 : a ≤ b) (h2 : b < c) : a < c := by
@@ -156,8 +253,18 @@ private theorem arch_add_lt_add_left_ob {R : Type u} [ArchimedeanField R] {a b :
   rw [add_comm c b, add_comm c a] at hle
   exact le_of_add_le_add_right hle
 
-private theorem rat_two_half_ob : (2 : Rat) * (1 / 2) = 1 := by grind
-private theorem rat_half_two_ob : (1 / 2 : Rat) * 2 = 1 := by grind
+private theorem ar_add_pos_of_nonneg_of_pos {R : Type u} [ArchimedeanField R] {a b : R}
+    (ha : 0 ≤ a) (hb : 0 < b) : 0 < a + b := by
+  have h := arch_lt_of_le_lt_ob (add_le_add_right ha (0 : R)) (arch_add_lt_add_left_ob hb a)
+  rwa [zero_add] at h
+
+private theorem ofRat_two_mul_ob {R : Type u} [ArchimedeanField R] (x : R) :
+    ofRat (R := R) 2 * x = x + x := by
+  have h2 : ofRat (R := R) 2 = ofRat 1 + ofRat 1 := by
+    rw [← ofRat_add]
+    exact congrArg ofRat (by
+      change ((2 : Nat) : Rat) = ((1 : Nat) : Rat) + ((1 : Nat) : Rat); rw [← Rat.natCast_add])
+  rw [h2, right_distrib, one_mul]
 
 private theorem ofRat_two_half_ob {R : Type u} [ArchimedeanField R] :
     ofRat (R := R) 2 * ofRat (1 / 2) = ofRat 1 := by
@@ -167,11 +274,62 @@ private theorem ofRat_half_two_ob {R : Type u} [ArchimedeanField R] :
     ofRat (R := R) (1 / 2) * ofRat 2 = ofRat 1 := by
   rw [← ofRat_mul]; exact congrArg ofRat rat_half_two_ob
 
-private theorem rat_max_ge_left_ob (a b : Rat) : a ≤ max a b := by
-  change a ≤ if a ≤ b then b else a; split <;> grind
+private theorem posPartR_nonneg_ob {R : Type u} [ArchimedeanField R] (x : R) :
+    (0 : R) ≤ posPartR x := by
+  unfold posPartR; split
+  · assumption
+  · exact le_refl 0
 
-private theorem rat_max_ge_right_ob (a b : Rat) : b ≤ max a b := by
-  change b ≤ if a ≤ b then b else a; split <;> grind
+private theorem ar_negPart_nonneg {R : Type u} [ArchimedeanField R] {x : R} (hx : 0 ≤ x) :
+    negPartR x = 0 := by
+  unfold negPartR; by_cases h : x ≤ 0
+  · simp [le_antisymm h hx, ar_neg_zero]
+  · simp [h]
+
+private theorem ar_sq_neg {R : Type u} [ArchimedeanField R] (a : R) : (-a) * (-a) = a * a := by
+  rw [neg_mul, mul_neg, ar_neg_neg]
+
+private theorem ar_sub_sq_symm {R : Type u} [ArchimedeanField R] (a b : R) :
+    (a - b) * (a - b) = (b - a) * (b - a) := by
+  rw [← ar_neg_sub b a, ar_sq_neg]
+
+private theorem ar_sub_sub_sq {R : Type u} [ArchimedeanField R] (x y t : R) :
+    (x - (y - t)) * (x - (y - t)) = (y - x - t) * (y - x - t) := by
+  have h : x - (y - t) = -(y - x - t) := by
+    simp only [sub_eq_add_neg, ar_neg_add, ar_neg_neg]; ac_rfl
+  rw [h, ar_sq_neg]
+
+private theorem ar_sq_sub_expand {R : Type u} [ArchimedeanField R] (a b : R) :
+    (a - b) * (a - b) = a * a + ((-ofRat 2) * (a * b) + b * b) := by
+  rw [ar_sub_mul, ar_mul_sub, ar_mul_sub, mul_comm b a]
+  simp only [sub_eq_add_neg, ar_neg_add, ar_neg_neg]
+  rw [show a * a + -(a * b) + (-(a * b) + b * b) =
+      a * a + ((-(a * b) + -(a * b)) + b * b) by ac_rfl,
+    ← ar_neg_add, ← ofRat_two_mul_ob (a * b), ← neg_mul]
+
+private theorem ar_dual_sq_id_ob {R : Type u} [ArchimedeanField R] (A Y M T : R) :
+    ofRat (1 / 2) * A - (Y - ofRat (1 / 2) * T) =
+    ofRat (1 / 2) * (A - ofRat 2 * (Y - M) + T) - M := by
+  rw [left_distrib, ar_mul_sub, ← mul_assoc, ofRat_half_two_ob, one_mul]
+  simp only [sub_eq_add_neg, ar_neg_add, ar_neg_neg]
+  rw [show ofRat (1 / 2) * A + (-Y + M) + ofRat (1 / 2) * T + -M =
+      ofRat (1 / 2) * A + (-Y + ofRat (1 / 2) * T) + (M + -M) by ac_rfl,
+    add_neg_cancel, add_zero]
+
+private theorem ar_card_decomp_ob {R : Type u} [ArchimedeanField R]
+    {a d s b p c k u : R} (h : a - d = s - b) :
+    (a + p) - (d - k - c) = s + (k - u) + (p + c + u - b) := by
+  have h1 : (a + p) - (d - k - c) = (a - d) + (p + c + k) := by
+    simp only [sub_eq_add_neg, ar_neg_add, ar_neg_neg]; ac_rfl
+  rw [h1, h]
+  simp only [sub_eq_add_neg]
+  rw [show s + (k + -u) + (p + c + u + -b) =
+      (s + -b) + (p + c + k) + (u + -u) by ac_rfl,
+    add_neg_cancel, add_zero]
+
+private theorem ar_sub_three {R : Type u} [ArchimedeanField R] (a1 a2 a3 b1 b2 b3 : R) :
+    (a1 + a2 + a3) - (b1 + b2 + b3) = (a1 - b1) + (a2 - b2) + (a3 - b3) := by
+  simp only [sub_eq_add_neg, ar_neg_add]; ac_rfl
 
 /-! ## 1. Core Nonnegative Witness & Sphere Upper Bound (`ℚ` & `[ArchimedeanField R]`) -/
 
@@ -208,13 +366,13 @@ public theorem nonneg_witness_dot_matVec_ge {m p : Nat}
         finSum (fun i => finSum (fun k => u i * X i k * β k)) := by
       refine finSum_congr fun i => ?_
       rw [← finSum_mul_left]
-      exact finSum_congr fun k => by grind
+      exact finSum_congr fun k => (Rat.mul_assoc _ _ _).symm
     rw [h1, finSum_swap]
     refine finSum_congr fun k => ?_
     have h2 : finSum (fun i => u i * X i k * β k) =
         β k * finSum (fun i => u i * X i k) := by
-      rw [← finSum_mul_left]; exact finSum_congr fun i => by grind
-    rw [h2]; grind
+      rw [← finSum_mul_left]; exact finSum_congr fun i => Rat.mul_comm _ _
+    rw [h2]; exact Rat.mul_comm _ _
   rw [hadj]
   refine finSum_ge_term_ob (fun k => dot u (fun i => X i k) * β k) (fun k => ?_) j
   exact Rat.mul_nonneg (finSum_nonneg fun i => Rat.mul_nonneg (hu i) (hX i k)) (hβ k)
@@ -231,13 +389,13 @@ public theorem nonneg_witness_dot_matVec_ge_R {R : Type u} [ArchimedeanField R] 
         finSumR (fun i => finSumR (fun k => u i * X i k * β k)) := by
       refine finSumR_congr fun i => ?_
       rw [← finSumR_mul_left]
-      exact finSumR_congr fun k => by grind
+      exact finSumR_congr fun k => (mul_assoc _ _ _).symm
     rw [h1, finSumR_swap]
     refine finSumR_congr fun k => ?_
     have h2 : finSumR (fun i => u i * X i k * β k) =
         β k * finSumR (fun i => u i * X i k) := by
-      rw [← finSumR_mul_left]; exact finSumR_congr fun i => by grind
-    rw [h2]; grind
+      rw [← finSumR_mul_left]; exact finSumR_congr fun i => mul_comm _ _
+    rw [h2]; exact mul_comm _ _
   rw [hadj]
   refine finSumR_le_of_nonneg_single (f := fun k => dotR u (fun i => X i k) * β k) (fun k => ?_) j
   exact mul_nonneg (finSumR_nonneg fun i => mul_nonneg (hu i) (hX i k)) (hβ k)
@@ -264,16 +422,21 @@ public theorem nonneg_sphere_witness_bound {m p : Nat}
     Rat.mul_le_mul_of_nonneg_left hsph (by unfold ratSq; exact Rat.mul_nonneg hcu hcu)
   have hsq : sqR (R := Rat) (dot u (vecSub xβ yHat)) ≤ sqR (R := Rat) (cu * r) := by
     have hle := Rat.le_trans hcs (Rat.le_trans h1 h2)
-    unfold ratSq at hle; unfold sqR; grind
+    unfold ratSq at hle; unfold sqR
+    rwa [show cu * cu * (r * r) = cu * r * (cu * r) by ac_rfl] at hle
   have hdot_le : dot u (vecSub xβ yHat) ≤ cu * r :=
     le_of_sqR_le (R := Rat) (Rat.mul_nonneg hcu hr) hsq
   have hlin : dot u (vecSub xβ yHat) = dot u xβ - dot u yHat := by
-    unfold dot vecSub; rw [← finSum_sub]; exact finSum_congr fun i => by grind
-  have huxβ : dot u xβ ≤ bHi + cu * r := by rw [hlin] at hdot_le; grind
+    unfold dot vecSub; rw [← finSum_sub]; exact finSum_congr fun i => r_mul_sub _ _ _
+  have huxβ : dot u xβ ≤ bHi + cu * r := by
+    rw [hlin] at hdot_le
+    have h3 := Rat.sub_right_le_iff_le_add.mp hdot_le
+    rw [Rat.add_comm] at h3
+    exact Rat.le_trans h3 (Rat.add_le_add_right.mpr hbHi)
   have hge := nonneg_witness_dot_matVec_ge X β u hX hβ hu j
   have hmul : dLo * β j ≤ bHi + cu * r :=
     Rat.le_trans (Rat.mul_le_mul_of_nonneg_right hdLo (hβ j)) (Rat.le_trans hge huxβ)
-  have hdiv : β j * dLo ≤ bHi + cu * r := by grind
+  have hdiv : β j * dLo ≤ bHi + cu * r := by rwa [Rat.mul_comm] at hmul
   exact (le_div_iff (R := Rat) hdPos).mpr hdiv
 
 /-- **Core Nonnegative Sphere-to-Coordinate Witness Bound (`[ArchimedeanField R]`, `<= std3`):** -/
@@ -296,13 +459,17 @@ public theorem nonneg_sphere_witness_bound_R {R : Type u} [ArchimedeanField R] {
     mul_le_mul_of_nonneg_left hsph (sq_nonneg cu)
   have hsq : sqR (dotR u (fun i => xβ i - yHat i)) ≤ sqR (cu * r) := by
     have hle := le_trans hcs (le_trans h1 h2)
-    have hmul_sq : sqR cu * sqR r = sqR (cu * r) := by unfold sqR; grind
+    have hmul_sq : sqR cu * sqR r = sqR (cu * r) := by unfold sqR; ac_rfl
     rwa [hmul_sq] at hle
   have hdot_le : dotR u (fun i => xβ i - yHat i) ≤ cu * r :=
     le_of_sqR_le (mul_nonneg hcu hr) hsq
   have hlin : dotR u (fun i => xβ i - yHat i) = dotR u xβ - dotR u yHat := by
-    unfold dotR; rw [← finSumR_sub]; exact finSumR_congr fun i => by grind
-  have huxβ : dotR u xβ ≤ bHi + cu * r := by rw [hlin] at hdot_le; grind
+    unfold dotR; rw [← finSumR_sub]; exact finSumR_congr fun i => ar_mul_sub _ _ _
+  have huxβ : dotR u xβ ≤ bHi + cu * r := by
+    rw [hlin] at hdot_le
+    have h3 := ar_sub_le_iff.mp hdot_le
+    rw [add_comm] at h3
+    exact le_trans h3 (add_le_add_right hbHi _)
   have hge := nonneg_witness_dot_matVec_ge_R X β u hX hβ hu j
   have hmul : β j * dLo ≤ bHi + cu * r := by
     have hm := le_trans (mul_le_mul_of_nonneg_right hdLo (hβ j)) (le_trans hge huxβ)
@@ -320,14 +487,15 @@ private theorem bwen_penCoordR_fenchel_ineq_ob {R : Type u} [ArchimedeanField R]
     ofRat (P.rho j / 2) * (ofRat 2 * absR z + ofRat 1) + ofRat 1
   have hρ2 : (0 : R) ≤ ofRat (P.rho j / 2) :=
     ofRat_nonneg (rat_div_nonneg (P.hrho j) (by decide))
-  have h2z : (0 : R) ≤ ofRat 2 * absR z + ofRat 1 := by
-    have := mul_nonneg (le_of_lt (ofRat_two_pos (R := R))) (absR_nonneg z)
-    have := le_of_lt (zero_lt_one (R := R)); grind
-  have hL_pos : 0 < L := by
-    have := absR_nonneg (ofRat (R := R) v)
-    have := absR_nonneg (ofRat (R := R) (P.lamPos j))
-    have := absR_nonneg (ofRat (R := R) (P.lamNeg j))
-    have := mul_nonneg hρ2 h2z; have := zero_lt_one (R := R); dsimp only [L]; grind
+  have h2z : (0 : R) ≤ ofRat 2 * absR z + ofRat 1 :=
+    ar_add_nonneg (mul_nonneg (le_of_lt (ofRat_two_pos (R := R))) (absR_nonneg z))
+      (le_of_lt zero_lt_one)
+  have hL_pos : 0 < L :=
+    ar_add_pos_of_nonneg_of_pos
+      (ar_add_nonneg
+        (ar_add_nonneg (ar_add_nonneg (absR_nonneg _) (absR_nonneg _)) (absR_nonneg _))
+        (mul_nonneg hρ2 h2z))
+      zero_lt_one
   let δ : R := minR (ofRat 1) (ε / L)
   have hδ_pos : 0 < δ := lt_minR zero_lt_one (div_pos hε hL_pos)
   have hδ1 : δ ≤ ofRat 1 := minR_le_left _ _
@@ -337,7 +505,8 @@ private theorem bwen_penCoordR_fenchel_ineq_ob {R : Type u} [ArchimedeanField R]
   have hfq := ofRat_le (R := R) (P.penCoord_fenchel_ineq j v ⟨hql, hqh⟩)
   rw [ofRat_mul, ofRat_add, ← P.penCoordR_ofRat] at hfq
   have hv_diff : ofRat v * z - ofRat v * ofRat q ≤ absR (ofRat v) * δ := by
-    have h1 : ofRat v * z - ofRat v * ofRat q = -(ofRat v * (ofRat q - z)) := by grind
+    have h1 : ofRat v * z - ofRat v * ofRat q = -(ofRat v * (ofRat q - z)) := by
+      rw [ar_mul_sub, ar_neg_sub]
     have h2 : absR (ofRat v * z - ofRat v * ofRat q) =
         absR (ofRat v) * absR (ofRat q - z) := by
       rw [h1, absR_neg, absR_mul]
@@ -354,8 +523,8 @@ private theorem bwen_penCoordR_fenchel_ineq_ob {R : Type u} [ArchimedeanField R]
       le_trans (negPartR_sub_absR_le z (ofRat q)) hqd_le
     have hsq_lip : absR (sqR (ofRat (R := R) q) - sqR z) ≤ (ofRat 2 * absR z + ofRat 1) * δ := by
       have h1 := sqR_sub_absR_le z (ofRat (R := R) q)
-      have h2 : ofRat 2 * absR z + absR (ofRat (R := R) q - z) ≤ ofRat 2 * absR z + ofRat 1 := by
-        grind
+      have h2 : ofRat 2 * absR z + absR (ofRat (R := R) q - z) ≤ ofRat 2 * absR z + ofRat 1 :=
+        add_le_add_left (le_trans hqd_le hδ1) _
       have h3 : (ofRat 2 * absR z + absR (ofRat (R := R) q - z)) * absR (ofRat (R := R) q - z) ≤
           (ofRat 2 * absR z + ofRat 1) * δ :=
         le_trans (mul_le_mul_of_nonneg_right h2 (absR_nonneg _))
@@ -375,7 +544,9 @@ private theorem bwen_penCoordR_fenchel_ineq_ob {R : Type u} [ArchimedeanField R]
         ofRat (P.rho j / 2) * ((ofRat 2 * absR z + ofRat 1) * δ) :=
       le_trans (mul_le_mul_of_nonneg_left (le_absR _) hρ2)
         (mul_le_mul_of_nonneg_left hsq_lip hρ2)
-    grind
+    rw [ar_sub_three, ← ar_mul_sub, ← ar_mul_sub, ← ar_mul_sub,
+      right_distrib, right_distrib, mul_assoc]
+    exact ar_add_le_add (ar_add_le_add ht1 ht2) ht3
   have hLδ_lt : (absR (ofRat v) + absR (ofRat (P.lamPos j)) + absR (ofRat (P.lamNeg j)) +
       ofRat (P.rho j / 2) * (ofRat 2 * absR z + ofRat 1)) * δ < ε := by
     have hδ_le : δ ≤ ε / L := minR_le_right _ _
@@ -387,7 +558,7 @@ private theorem bwen_penCoordR_fenchel_ineq_ob {R : Type u} [ArchimedeanField R]
       rwa [hmul] at h1
     have hstep : (absR (ofRat v) + absR (ofRat (P.lamPos j)) + absR (ofRat (P.lamNeg j)) +
         ofRat (P.rho j / 2) * (ofRat 2 * absR z + ofRat 1)) * δ + δ = L * δ := by
-      dsimp only [L]; grind
+      dsimp only [L]; rw [right_distrib _ (ofRat 1) δ, one_mul]
     have hlt : (absR (ofRat v) + absR (ofRat (P.lamPos j)) + absR (ofRat (P.lamNeg j)) +
         ofRat (P.rho j / 2) * (ofRat 2 * absR z + ofRat 1)) * δ < L * δ := by
       have := arch_add_lt_add_left_ob hδ_pos
@@ -397,7 +568,27 @@ private theorem bwen_penCoordR_fenchel_ineq_ob {R : Type u} [ArchimedeanField R]
     exact arch_lt_of_lt_le_ob hlt hLδ_le
   have htot : ofRat v * z ≤ P.penCoordR j z + ofRat (P.conjCoord j v) +
       (absR (ofRat v) + absR (ofRat (P.lamPos j)) + absR (ofRat (P.lamNeg j)) +
-        ofRat (P.rho j / 2) * (ofRat 2 * absR z + ofRat 1)) * δ := by grind
+        ofRat (P.rho j / 2) * (ofRat 2 * absR z + ofRat 1)) * δ := by
+    have hv1 : ofRat v * z ≤ absR (ofRat v) * δ + ofRat v * ofRat q := ar_sub_le_iff.mp hv_diff
+    have hp1 : P.penCoordR j (ofRat q) ≤
+        (absR (ofRat (P.lamPos j)) + absR (ofRat (P.lamNeg j)) +
+          ofRat (P.rho j / 2) * (ofRat 2 * absR z + ofRat 1)) * δ + P.penCoordR j z :=
+      ar_sub_le_iff.mp hp_diff
+    have h1 : ofRat v * ofRat q ≤
+        (absR (ofRat (P.lamPos j)) + absR (ofRat (P.lamNeg j)) +
+          ofRat (P.rho j / 2) * (ofRat 2 * absR z + ofRat 1)) * δ +
+          P.penCoordR j z + ofRat (P.conjCoord j v) :=
+      le_trans hfq (add_le_add_right hp1 _)
+    have h2 := le_trans hv1 (add_le_add_left h1 _)
+    have heq : absR (ofRat v) * δ +
+        ((absR (ofRat (P.lamPos j)) + absR (ofRat (P.lamNeg j)) +
+          ofRat (P.rho j / 2) * (ofRat 2 * absR z + ofRat 1)) * δ +
+          P.penCoordR j z + ofRat (P.conjCoord j v)) =
+        P.penCoordR j z + ofRat (P.conjCoord j v) +
+          (absR (ofRat v) + absR (ofRat (P.lamPos j)) + absR (ofRat (P.lamNeg j)) +
+            ofRat (P.rho j / 2) * (ofRat 2 * absR z + ofRat 1)) * δ := by
+      simp only [right_distrib]; ac_rfl
+    rwa [heq] at h2
   have hlt2 := arch_add_lt_add_left_ob hLδ_lt (P.penCoordR j z + ofRat (P.conjCoord j v))
   exact arch_lt_of_le_lt_ob htot hlt2
 
@@ -408,7 +599,7 @@ public theorem l0_primal_sphere {m p : Nat} (P : L0BwenProb m p) {β : RVec p}
     normSq (vecSub (P.matVec β) P.y) ≤ 2 * P.primalL0Obj β := by
   have hsym : normSq (vecSub (P.matVec β) P.y) = normSq (P.res β) := by
     unfold normSq BwenProblem.res vecSub ratSq
-    exact finSum_congr fun i => by grind
+    exact finSum_congr fun i => r_sub_sq_symm _ _
   rw [hsym]
   have hpen : 0 ≤ finSum (fun j => P.primalL0Coord j (β j)) := by
     refine finSum_nonneg fun j => ?_
@@ -421,13 +612,19 @@ public theorem l0_primal_sphere {m p : Nat} (P : L0BwenProb m p) {β : RVec p}
       unfold BwenProblem.penCoord ratPosPart ratNegPart ratSq
       have h0 := hβnn j
       have hp1 : (if 0 ≤ β j then β j else 0) = β j := by simp [h0]
-      have hp2 : (if β j ≤ 0 then -β j else 0) = 0 := by split <;> grind
+      have hp2 : (if β j ≤ 0 then -β j else 0) = 0 := by
+        split
+        · rename_i h; rw [Rat.le_antisymm h h0]; rfl
+        · rfl
       have hsq : 0 ≤ β j * β j := Rat.mul_nonneg h0 h0
       have hm1 := Rat.mul_nonneg (hlamP j) h0
-      have hm3 := Rat.mul_nonneg (rat_div_nonneg (P.hrho j) (by grind : (0 : Rat) < 2)) hsq
-      rw [hp1, hp2]; grind
-    grind
-  unfold L0BwenProb.primalL0Obj; grind
+      have hm3 := Rat.mul_nonneg (rat_div_nonneg (P.hrho j) (by decide : (0 : Rat) < 2)) hsq
+      rw [hp1, hp2, Rat.mul_zero, Rat.add_zero]
+      exact Rat.add_nonneg hm1 hm3
+    exact Rat.add_nonneg h1 h2
+  unfold L0BwenProb.primalL0Obj
+  rw [Rat.mul_add, ← Rat.mul_assoc, rat_two_half_ob, Rat.one_mul]
+  exact r_le_add_r (Rat.mul_nonneg (by decide) hpen)
 
 /-- Primal sphere on `L0BwenProb` (`[ArchimedeanField R]`, `β ≥ 0`, `λ⁺ ≥ 0`):
 `‖X β - y‖₂² ≤ 2 · P.objR(β)`. -/
@@ -438,7 +635,7 @@ public theorem l0_primal_sphere_R {R : Type u} [ArchimedeanField R] {m p : Nat}
   have hsym : normSqR (fun i => P.toBwenProblem.matVecR β i - ofRat (P.y i)) =
       normSqR (P.toBwenProblem.resR β) := by
     unfold normSqR BwenProblem.resR sqR
-    exact finSumR_congr fun i => by grind
+    exact finSumR_congr fun i => ar_sub_sq_symm _ _
   rw [hsym]
   have hpen : (0 : R) ≤ finSumR (fun j => P.primalL0CoordR j (β j)) := by
     refine finSumR_nonneg fun j => ?_
@@ -447,19 +644,17 @@ public theorem l0_primal_sphere_R {R : Type u} [ArchimedeanField R] {m p : Nat}
       classical split
       · exact le_refl 0
       · exact ofRat_nonneg (P.hlam0 j)
-    have hneg0 : negPartR (β j) = 0 := by
-      unfold negPartR
-      have hle := hβnn j
-      split <;> grind
+    have hneg0 : negPartR (β j) = 0 := ar_negPart_nonneg (hβnn j)
     have hm1 := mul_nonneg (ofRat_nonneg (hlamP j)) (posPartR_nonneg_ob (β j))
     have hm3 := mul_nonneg
-      (ofRat_nonneg (rat_div_nonneg (P.hrho j) (by grind : (0 : Rat) < 2))) (sq_nonneg (β j))
-    rw [hneg0, mul_zero]; grind
+      (ofRat_nonneg (rat_div_nonneg (P.hrho j) (by decide : (0 : Rat) < 2))) (sq_nonneg (β j))
+    rw [hneg0, mul_zero, add_zero]
+    exact ar_add_nonneg h1 (ar_add_nonneg hm1 hm3)
   unfold L0BwenProb.objR
   have h2pen : (0 : R) ≤ ofRat 2 * finSumR (fun j => P.primalL0CoordR j (β j)) :=
     mul_nonneg (le_of_lt ofRat_two_pos) hpen
   rw [left_distrib, ← mul_assoc, ofRat_two_half_ob, one_mul]
-  grind
+  exact ar_le_add_r h2pen
 
 /-- **Cardinality `1`-Strong-Concavity Dual Sphere (`[ArchimedeanField R]`, `<= std3`):**
 For ANY `[ArchimedeanField R]`, box-feasible `β : Fin p → R` consistent with `ν` and
@@ -476,7 +671,7 @@ public theorem l0_card_dual_sphere_R {R : Type u} [ArchimedeanField R] {m p : Na
   have hsym : normSqR (fun i => P.toBwenProblem.matVecR β i - ofRat (P.y i - θ i)) =
       normSqR (fun i => P.toBwenProblem.resR β i - ofRat (θ i)) := by
     unfold normSqR BwenProblem.resR sqR
-    exact finSumR_congr fun i => by dsimp only; rw [ofRat_sub]; grind
+    exact finSumR_congr fun i => by dsimp only; rw [ofRat_sub]; exact ar_sub_sub_sq _ _ _
   rw [hsym]
   have hdot_adj : dotR (P.toBwenProblem.matVecR β) (fun i => ofRat (θ i)) =
       finSumR (fun j => β j * ofRat (P.xtVec θ j)) := by
@@ -485,12 +680,12 @@ public theorem l0_card_dual_sphere_R {R : Type u} [ArchimedeanField R] {m p : Na
         finSumR (fun i => finSumR (fun j => ofRat (P.X i j) * ofRat (θ i) * β j)) := by
       refine finSumR_congr fun i => ?_
       rw [mul_comm _ (ofRat (θ i)), ← finSumR_mul_left]
-      exact finSumR_congr fun j => by grind
+      exact finSumR_congr fun j => by ac_rfl
     rw [h1, finSumR_swap]
     refine finSumR_congr fun j => ?_
     unfold BwenProblem.xtVec BwenProblem.col dot
     rw [ofRat_finSum, ← finSumR_mul_left]
-    exact finSumR_congr fun i => by rw [ofRat_mul]; grind
+    exact finSumR_congr fun i => by rw [ofRat_mul]; ac_rfl
   have hsq_id : ofRat (1 / 2) * normSqR (P.toBwenProblem.resR β) -
       ofRat (dot P.y θ - (1 / 2) * normSq θ) =
       ofRat (1 / 2) * normSqR (fun i => P.toBwenProblem.resR β i - ofRat (θ i)) -
@@ -511,22 +706,16 @@ public theorem l0_card_dual_sphere_R {R : Type u} [ArchimedeanField R] {m p : Na
           finSumR (fun i => P.toBwenProblem.resR β i * P.toBwenProblem.resR β i +
             ((-ofRat 2) * (P.toBwenProblem.resR β i * ofRat (θ i)) +
               ofRat (θ i) * ofRat (θ i))) :=
-        finSumR_congr fun i => by grind
-      rw [h1, finSumR_add, finSumR_add, finSumR_mul_left]; grind
+        finSumR_congr fun i => ar_sq_sub_expand _ _
+      rw [h1, finSumR_add, finSumR_add, finSumR_mul_left, sub_eq_add_neg, neg_mul]
+      dsimp only; rw [← add_assoc]
     have hres_dot : dotR (P.toBwenProblem.resR β) (fun i => ofRat (θ i)) =
         dotR (fun i => ofRat (P.y i)) (fun i => ofRat (θ i)) -
           dotR (P.toBwenProblem.matVecR β) (fun i => ofRat (θ i)) := by
       unfold dotR BwenProblem.resR; rw [← finSumR_sub]
-      exact finSumR_congr fun i => by grind
-    rw [hns, hres_dot, left_distrib]
-    have hm : ofRat (R := R) (1 / 2) * (ofRat 2 *
-        (dotR (fun i => ofRat (P.y i)) (fun i => ofRat (θ i)) -
-          dotR (P.toBwenProblem.matVecR β) (fun i => ofRat (θ i)))) =
-        dotR (fun i => ofRat (P.y i)) (fun i => ofRat (θ i)) -
-          dotR (P.toBwenProblem.matVecR β) (fun i => ofRat (θ i)) := by
-      rw [← mul_assoc, ofRat_half_two_ob, one_mul]
-    rw [sub_eq_add_neg (normSqR (P.toBwenProblem.resR β)), left_distrib, mul_neg]
-    grind
+      exact finSumR_congr fun i => ar_sub_mul _ _ _
+    rw [hns, hres_dot]
+    exact ar_dual_sq_id_ob _ _ _ _
   let uAct : Nat := open Classical in finCount (fun j => (ν j == .undec) && !(β j == 0))
   have hcnt : supportSizeR β = nodeFixed1Count ν + uAct := by
     classical
@@ -543,12 +732,13 @@ public theorem l0_card_dual_sphere_R {R : Type u} [ArchimedeanField R] {m p : Na
     · by_cases h0 : β j = 0 <;> simp [h0]
     · have hz := (hcons j).1 hs; simp [hz]
     · have hnz := (hcons j).2 hs; simp [hnz]
-  have hle_nat : uAct ≤ K - nodeFixed1Count ν := by omega
+  have hle_nat : uAct ≤ K - nodeFixed1Count ν :=
+    Nat.le_sub_of_add_le (by rw [Nat.add_comm, ← hcnt]; exact hcard)
   have hmu_term : (0 : R) ≤
       ofRat ((K - nodeFixed1Count ν : Nat) : Rat) * ofRat μ - ofRat (uAct : Rat) * ofRat μ := by
     have hle : ofRat (R := R) (uAct : Rat) ≤ ofRat ((K - nodeFixed1Count ν : Nat) : Rat) :=
       ofRat_le (Rat.natCast_le_natCast.mpr hle_nat)
-    have hm := mul_le_mul_of_nonneg_right hle (ofRat_nonneg hμ); grind
+    exact ar_sub_nonneg (mul_le_mul_of_nonneg_right hle (ofRat_nonneg hμ))
   have hmu_sum : ofRat (R := R) (uAct : Rat) * ofRat μ =
       finSumR (fun j => open Classical in
         if ν j = .undec ∧ β j ≠ 0 then ofRat μ else 0) := by
@@ -571,23 +761,49 @@ public theorem l0_card_dual_sphere_R {R : Type u} [ArchimedeanField R] {m p : Na
     cases hs : ν j with
     | fixed0 =>
       have hz := (hcons j).1 hs
-      simp only [hz, ↓reduceIte, reduceCtorEq, false_and, hpen0 j, ofRat_zero]; grind
+      simp only [hz, ↓reduceIte, reduceCtorEq, false_and, hpen0 j, ofRat_zero]
+      rw [add_zero, add_zero, add_zero, zero_mul, ar_sub_self]
+      exact le_refl 0
     | fixed1 =>
       have hnz := (hcons j).2 hs
       have hf := bwen_penCoordR_fenchel_ineq_ob P.toBwenProblem j (P.xtVec θ j) (hβ j)
       simp only [hnz, ↓reduceIte, reduceCtorEq, false_and]
-      rw [ofRat_sub]; grind
+      rw [ofRat_sub, add_zero, mul_comm (β j)]
+      have heq : ofRat (P.lam0 j) + P.toBwenProblem.penCoordR j (β j) +
+          (ofRat (P.conjCoord j (P.xtVec θ j)) - ofRat (P.lam0 j)) =
+          P.toBwenProblem.penCoordR j (β j) + ofRat (P.conjCoord j (P.xtVec θ j)) := by
+        rw [sub_eq_add_neg,
+          show ofRat (P.lam0 j) + P.toBwenProblem.penCoordR j (β j) +
+              (ofRat (P.conjCoord j (P.xtVec θ j)) + -ofRat (P.lam0 j)) =
+            P.toBwenProblem.penCoordR j (β j) + ofRat (P.conjCoord j (P.xtVec θ j)) +
+              (ofRat (P.lam0 j) + -ofRat (P.lam0 j)) by ac_rfl,
+          add_neg_cancel, add_zero]
+      rw [heq]; exact ar_sub_nonneg hf
     | undec =>
       by_cases h0 : β j = 0
       · have hge : (0 : R) ≤ ofRat (max 0 (P.conjCoord j (P.xtVec θ j) - P.lam0 j - μ)) :=
           ofRat_nonneg (rat_max_ge_left_ob 0 _)
-        simp only [h0, ↓reduceIte, hpen0 j]; grind
+        simp only [h0, ne_eq, not_true_eq_false, and_false, ↓reduceIte, hpen0 j]
+        rwa [add_zero, add_zero, zero_add, zero_mul, ar_sub_zero]
       · have hf := bwen_penCoordR_fenchel_ineq_ob P.toBwenProblem j (P.xtVec θ j) (hβ j)
         have hge : ofRat (R := R) (P.conjCoord j (P.xtVec θ j) - P.lam0 j - μ) ≤
             ofRat (max 0 (P.conjCoord j (P.xtVec θ j) - P.lam0 j - μ)) :=
           ofRat_le (rat_max_ge_right_ob 0 _)
         rw [ofRat_sub, ofRat_sub] at hge
-        simp only [h0, ↓reduceIte]; grind
+        simp only [h0, ne_eq, not_false_eq_true, and_self, ↓reduceIte]
+        rw [mul_comm (β j)]
+        have heq : P.toBwenProblem.penCoordR j (β j) + ofRat (P.conjCoord j (P.xtVec θ j)) =
+            ofRat (P.lam0 j) + P.toBwenProblem.penCoordR j (β j) +
+              (ofRat (P.conjCoord j (P.xtVec θ j)) - ofRat (P.lam0 j) - ofRat μ) + ofRat μ := by
+          simp only [sub_eq_add_neg]
+          rw [show ofRat (P.lam0 j) + P.toBwenProblem.penCoordR j (β j) +
+                (ofRat (P.conjCoord j (P.xtVec θ j)) + -ofRat (P.lam0 j) + -ofRat μ) + ofRat μ =
+              P.toBwenProblem.penCoordR j (β j) + ofRat (P.conjCoord j (P.xtVec θ j)) +
+                (ofRat (P.lam0 j) + -ofRat (P.lam0 j)) + (-ofRat μ + ofRat μ) by ac_rfl,
+            add_neg_cancel, neg_add_cancel, add_zero, add_zero]
+        have hle := le_trans hf (by
+          rw [heq]; exact add_le_add_right (add_le_add_left hge _) _)
+        exact ar_sub_nonneg hle
   have hdecomp : P.objR β - ofRat (P.cardNodeDualObj ν K θ μ) =
       ofRat (1 / 2) * normSqR (fun i => P.toBwenProblem.resR β i - ofRat (θ i)) +
       (ofRat ((K - nodeFixed1Count ν : Nat) : Rat) * ofRat μ - ofRat (uAct : Rat) * ofRat μ) +
@@ -598,9 +814,11 @@ public theorem l0_card_dual_sphere_R {R : Type u} [ArchimedeanField R] {m p : Na
     unfold L0BwenProb.objR L0BwenProb.cardNodeDualObj
     rw [ofRat_sub, ofRat_sub, ofRat_mul, ofRat_finSum, hmu_sum]
     rw [finSumR_sub, finSumR_add, finSumR_add]
-    grind
+    exact ar_card_decomp_ob hsq_id
   have hhalf_le : ofRat (1 / 2) * normSqR (fun i => P.toBwenProblem.resR β i - ofRat (θ i)) ≤
-      P.objR β - ofRat (P.cardNodeDualObj ν K θ μ) := by rw [hdecomp]; grind
+      P.objR β - ofRat (P.cardNodeDualObj ν K θ μ) := by
+    rw [hdecomp, add_assoc]
+    exact ar_le_add_r (ar_add_nonneg hmu_term hslack)
   have hmul2 := mul_le_mul_of_nonneg_left hhalf_le (le_of_lt (ofRat_two_pos (R := R)))
   rw [← mul_assoc, ofRat_two_half_ob, one_mul] at hmul2
   exact hmul2
@@ -616,7 +834,8 @@ public theorem l0_obbt_primal_witness_bound {m p : Nat} (P : L0BwenProb m p)
     β j ≤ (bHi + cu * r) / dLo := by
   have hβnn : ∀ k, 0 ≤ β k := fun k => Rat.le_trans (hLo k) (hβ k).1
   have hsph : normSq (vecSub (P.matVec β) P.y) ≤ ratSq r :=
-    Rat.le_trans (l0_primal_sphere P hlamP hβnn) (Rat.le_trans (by grind) hrSq)
+    Rat.le_trans (l0_primal_sphere P hlamP hβnn)
+      (Rat.le_trans (Rat.mul_le_mul_of_nonneg_left hObj (by decide)) hrSq)
   exact nonneg_sphere_witness_bound P.X β u P.y j hX hβnn hu hr hcu hdPos hsph hnormU hdLo hbHi
 
 /-- **Nonnegative Primal-Sphere Witness `OBBT` Soundness (`[ArchimedeanField R]`, `<= std3`):** -/
@@ -653,11 +872,13 @@ public theorem l0_obbt_dual_witness_bound {m p : Nat} (P : L0BwenProb m p)
   have hds := P.l0_card_dual_sphere hβ hcons hcard θ hμ
   have hsym : normSq (vecSub (P.matVec β) (vecSub P.y θ)) = normSq (vecSub (P.res β) θ) := by
     unfold normSq BwenProblem.res vecSub ratSq
-    exact finSum_congr fun i => by grind
+    exact finSum_congr fun i => r_sub_sub_sq _ _ _
   have hsph : normSq (vecSub (P.matVec β) (vecSub P.y θ)) ≤ ratSq r := by
     rw [hsym]
     unfold L0BwenProb.cardNodeDualGap at hds
-    exact Rat.le_trans hds (Rat.le_trans (by grind) hrSq)
+    exact Rat.le_trans hds
+      (Rat.le_trans (Rat.mul_le_mul_of_nonneg_left
+        (Rat.le_trans (r_sub_le hObj hDual) hΔ) (by decide)) hrSq)
   exact nonneg_sphere_witness_bound P.X β u (vecSub P.y θ) j hX hβnn hu hr hcu hdPos
     hsph hnormU hdLo hbHi
 
@@ -679,7 +900,8 @@ public theorem l0_obbt_dual_witness_bound_R {R : Type u} [ArchimedeanField R] {m
   have hX' : ∀ i k, (0 : R) ≤ ofRat (P.X i k) := fun i k => ofRat_nonneg (hX i k)
   have hβnn : ∀ k, (0 : R) ≤ β k := fun k => le_trans (ofRat_nonneg (hLo k)) (hβ k).1
   have hds := l0_card_dual_sphere_R P hβ hcons hcard θ hμ
-  have hgap : P.objR β - ofRat (P.cardNodeDualObj ν K θ μ) ≤ Δ := by grind
+  have hgap : P.objR β - ofRat (P.cardNodeDualObj ν K θ μ) ≤ Δ :=
+    le_trans (ar_sub_le_sub hObj hDual) hΔ
   have hsph : normSqR (fun i => P.toBwenProblem.matVecR β i - ofRat (P.y i - θ i)) ≤ sqR r :=
     le_trans hds (le_trans (mul_le_mul_of_nonneg_left hgap (le_of_lt ofRat_two_pos)) hrSq)
   exact nonneg_sphere_witness_bound_R (fun i k => ofRat (P.X i k)) β u
@@ -708,6 +930,24 @@ public theorem l0_obbt_dual_thresholded_bound_R {R : Type u} [ArchimedeanField R
   l0_obbt_dual_witness_bound_R P j hX hLo hβ hcons hcard hμ hObj hDual hΔ
     (thresholdedWitnessR_nonneg _ _ τ) hr hcu hdPos hrSq hnormU hdLo hbHi
 
+private theorem bwen_conjCoord_pure_nonneg_ob {m p : Nat} (B : BwenProblem m p) (j : Fin p)
+    (hρ0 : B.rho j = 0) (hlo0 : B.lo j = 0) (hhiGe : 0 ≤ B.hi j) {v : Rat}
+    (hv : B.lamPos j < v) : B.conjCoord j v = (v - B.lamPos j) * B.hi j := by
+  unfold BwenProblem.conjCoord BwenProblem.penCoord ratPosPart ratNegPart ratSq
+  dsimp only
+  have hnotPos : ¬((0 : Rat) < 0) := by decide
+  have hdiv0 : (0 : Rat) / 2 = 0 := by rw [Rat.div_def, Rat.zero_mul]
+  have hneg_hi : (if B.hi j ≤ 0 then -B.hi j else 0) = 0 := by
+    split
+    · rename_i h; rw [Rat.le_antisymm h hhiGe]; rfl
+    · rfl
+  have hpos : 0 ≤ (v - B.lamPos j) * B.hi j := Rat.mul_nonneg (r_le_of_lt (r_sub_pos hv)) hhiGe
+  simp only [hρ0, hnotPos, hlo0, hhiGe, hneg_hi, hdiv0, Rat.le_refl, Rat.neg_zero,
+    Rat.mul_zero, Rat.zero_mul, Rat.add_zero, r_sub_zero, ← r_sub_mul, hpos, and_self, ↓reduceIte]
+  split
+  · rename_i hle; exact (Rat.le_antisymm hle hpos).symm
+  · rfl
+
 /-- **Strict Box-Conjugate Tightening on Pure-BSS (`ρ_j = 0`) Coordinates (`<= std3`):** -/
 public theorem l0_obbt_strict_conj_tightening {m p : Nat} (P : L0BwenProb m p)
     (hi' : RVec p) (hnn : ∀ k, 0 ≤ hi' k)
@@ -719,22 +959,15 @@ public theorem l0_obbt_strict_conj_tightening {m p : Nat} (P : L0BwenProb m p)
         hbox := fun k => Rat.le_trans (P.hzero k).1 (hnn k), hcurv := P.hcurv }
     P'.conjCoord j v < P.conjCoord j v := by
   intro P'
-  have h1 : P'.conjCoord j v = (v - P.lamPos j) * hi' j := by
-    unfold BwenProblem.conjCoord BwenProblem.penCoord ratPosPart ratNegPart ratSq
-    dsimp only [P']
-    have hhiGe : 0 ≤ hi' j := hnn j
-    have hpos : 0 ≤ (v - P.lamPos j) * hi' j := Rat.mul_nonneg (by grind) hhiGe
-    simp only [hlo0, hρ0, hhiGe]
-    split <;> split <;> grind
-  have h2 : P.conjCoord j v = (v - P.lamPos j) * P.hi j := by
-    unfold BwenProblem.conjCoord BwenProblem.penCoord ratPosPart ratNegPart ratSq
-    have hhiGe : 0 ≤ P.hi j := (P.hzero j).2
-    have hpos : 0 ≤ (v - P.lamPos j) * P.hi j := Rat.mul_nonneg (by grind) hhiGe
-    simp only [hlo0, hρ0, hhiGe]
-    split <;> split <;> grind
+  have h1 : P'.conjCoord j v = (v - P.lamPos j) * hi' j :=
+    bwen_conjCoord_pure_nonneg_ob P' j hρ0 hlo0 (hnn j) hv
+  have h2 : P.conjCoord j v = (v - P.lamPos j) * P.hi j :=
+    bwen_conjCoord_pure_nonneg_ob P.toBwenProblem j hρ0 hlo0 (P.hzero j).2 hv
   rw [h1, h2]
-  have hd : 0 < (v - P.lamPos j) * (P.hi j - hi' j) := Rat.mul_pos (by grind) (by grind)
-  grind
+  have hd : 0 < (v - P.lamPos j) * (P.hi j - hi' j) :=
+    Rat.mul_pos (r_sub_pos hv) (r_sub_pos hlt)
+  rw [r_mul_sub] at hd
+  exact r_lt_of_sub_pos hd
 
 /-! ## 3. `UnifiedProb` Root Primal/Dual-Sphere `OBBT` Bridge (`ℚ` & `[ArchimedeanField R]`) -/
 
@@ -757,14 +990,20 @@ private theorem unified_penCoord_nonneg (P : UnifiedProb) (j : Fin P.p) (z : Rat
   have hsq : 0 ≤ z * z := by
     by_cases h0 : 0 ≤ z
     · exact Rat.mul_nonneg h0 h0
-    · have hn : 0 ≤ -z := by grind
-      have := Rat.mul_nonneg hn hn; grind
-  have hp1 : 0 ≤ if 0 ≤ z then z else 0 := by split <;> grind
-  have hp2 : 0 ≤ if z ≤ 0 then -z else 0 := by split <;> grind
+    · have hn : 0 ≤ -z := r_neg_nonneg (r_le_of_lt (Rat.not_le.mp h0))
+      have h := Rat.mul_nonneg hn hn; rwa [r_sq_neg] at h
+  have hp1 : 0 ≤ if 0 ≤ z then z else 0 := by
+    split
+    · assumption
+    · exact Rat.le_refl
+  have hp2 : 0 ≤ if z ≤ 0 then -z else 0 := by
+    split
+    · rename_i h; exact r_neg_nonneg h
+    · exact Rat.le_refl
   have hm1 := Rat.mul_nonneg hlp hp1
   have hm2 := Rat.mul_nonneg hln hp2
-  have hm3 := Rat.mul_nonneg (rat_div_nonneg hρ (by grind : (0 : Rat) < 2)) hsq
-  grind
+  have hm3 := Rat.mul_nonneg (rat_div_nonneg hρ (by decide : (0 : Rat) < 2)) hsq
+  exact Rat.add_nonneg (Rat.add_nonneg hm1 hm2) hm3
 
 private theorem unified_dot_matVec (P : UnifiedProb) (β : RVec P.p) (θ : RVec P.n) :
     dot (P.matVec β) θ = finSum (fun j : Fin P.p => β j * P.xtVec θ j) := by
@@ -773,12 +1012,12 @@ private theorem unified_dot_matVec (P : UnifiedProb) (β : RVec P.p) (θ : RVec 
       finSum (fun i => finSum (fun j => P.X i j * β j * θ i)) := by
     refine finSum_congr fun i => ?_
     rw [Rat.mul_comm _ (θ i), ← finSum_mul_left]
-    exact finSum_congr fun j => by grind
+    exact finSum_congr fun j => by ac_rfl
   rw [h1, finSum_swap]
   refine finSum_congr fun j => ?_
   unfold dot
   rw [← finSum_mul_left]
-  exact finSum_congr fun i => by grind
+  exact finSum_congr fun i => by ac_rfl
 
 /-- **Core Nonnegative Dual-Sphere `OBBT` on `UnifiedProb` (`[ArchimedeanField R]`, `<= std3`):**
 For `X ≥ 0`, `β ≥ 0` with `unifiedL0ObjR P lam0 β ≤ P_cut` and valid dual sphere
@@ -801,7 +1040,8 @@ public theorem l0_nonneg_dual_sphere_obbt_R {R : Type u} [ArchimedeanField R]
   have hu : ∀ i, (0 : R) ≤ ofRat (P.X i j) := fun i => hX' i j
   have hhalf_le : ofRat (1 / 2) * normSqR (fun i => P.resR β i - ofRat (θ i)) ≤ ofRat Δ := by
     have h1 : ofRat (1 / 2) * normSqR (fun i => P.resR β i - ofRat (θ i)) ≤
-        ofRat P_cut - ofRat D_lo := by grind
+        ofRat P_cut - ofRat D_lo :=
+      ar_le_sub_iff.mpr (by rw [add_comm]; exact le_trans hSphere hObj)
     rw [← ofRat_sub] at h1
     exact le_trans h1 (ofRat_le hΔ)
   have hsph_res : normSqR (fun i => P.resR β i - ofRat (θ i)) ≤ sqR (ofRat Rad) := by
@@ -811,7 +1051,7 @@ public theorem l0_nonneg_dual_sphere_obbt_R {R : Type u} [ArchimedeanField R]
   have hsym : normSqR (fun i => (finSumR fun k => ofRat (P.X i k) * β k) -
       ofRat (P.y i - θ i)) = normSqR (fun i => P.resR β i - ofRat (θ i)) := by
     unfold normSqR UnifiedProb.resR UnifiedProb.matVecR sqR
-    exact finSumR_congr fun i => by dsimp only; rw [ofRat_sub]; grind
+    exact finSumR_congr fun i => by dsimp only; rw [ofRat_sub]; exact ar_sub_sub_sq _ _ _
   have hnormU : normSqR (fun i => ofRat (R := R) (P.X i j)) ≤ sqR (ofRat cn) := by
     rw [← ofRat_sq, ← ofRat_normSq]
     exact ofRat_le hcnSq
@@ -828,15 +1068,16 @@ public theorem l0_nonneg_dual_sphere_obbt_R {R : Type u} [ArchimedeanField R]
         ofRat (dot (P.col j) P.y - dot (P.col j) θ) := by
       unfold dotR dot UnifiedProb.col
       rw [ofRat_sub, ofRat_finSum, ofRat_finSum, ← finSumR_sub]
-      exact finSumR_congr fun i => by dsimp only; rw [ofRat_sub, ofRat_mul, ofRat_mul]; grind
-    rw [heq]; exact ofRat_le (by grind)
+      exact finSumR_congr fun i => by
+        dsimp only; rw [ofRat_sub, ofRat_mul, ofRat_mul]; exact ar_mul_sub _ _ _
+    rw [heq]; exact ofRat_le (r_sub_le hxty hdot)
   have hres := nonneg_sphere_witness_bound_R (fun i k => ofRat (P.X i k)) β
     (fun i => ofRat (P.X i j)) (fun i => ofRat (P.y i - θ i)) j
     hX' hβnn hu (ofRat_nonneg hRad0) (ofRat_nonneg hcn0) (ofRat_pos hcn2Pos)
     (by rw [hsym]; exact hsph_res) hnormU hdLo hbHi
   have hrhs : (ofRat (R := R) (xty_hi - dot_lo) + ofRat cn * ofRat Rad) / ofRat cn2_lo =
       ofRat ((xty_hi - dot_lo + cn * Rad) / cn2_lo) := by
-    rw [← ofRat_mul, ← ofRat_add, ← ofRat_div _ _ (by grind)]
+    rw [← ofRat_mul, ← ofRat_add, ← ofRat_div _ _ (Rat.ne_of_gt hcn2Pos)]
   rwa [hrhs] at hres
 
 /-- **Unified Primal Sphere (`UnifiedProb`, `<= std3`):** `‖X β - y‖₂² ≤ 2 · unifiedL0ObjSpec`. -/
@@ -845,7 +1086,7 @@ public theorem unified_l0_primal_sphere (P : UnifiedProb) (lam0 : RVec P.p)
     normSq (vecSub (P.matVec β) P.y) ≤ 2 * unifiedL0ObjSpec P lam0 β := by
   have hsym : normSq (vecSub (P.matVec β) P.y) = normSq (P.res β) := by
     unfold normSq UnifiedProb.res vecSub ratSq
-    exact finSum_congr fun i => by grind
+    exact finSum_congr fun i => r_sub_sq_symm _ _
   rw [hsym]
   have hpen : 0 ≤ finSum (fun j => P.penCoord j (β j) + if β j = 0 then 0 else lam0 j) := by
     refine finSum_nonneg fun j => ?_
@@ -854,8 +1095,10 @@ public theorem unified_l0_primal_sphere (P : UnifiedProb) (lam0 : RVec P.p)
       split
       · exact Rat.le_refl
       · exact hlam0 j
-    grind
-  unfold unifiedL0ObjSpec; grind
+    exact Rat.add_nonneg h1 h2
+  unfold unifiedL0ObjSpec
+  rw [Rat.mul_add, ← Rat.mul_assoc, rat_two_half_ob, Rat.one_mul]
+  exact r_le_add_r (Rat.mul_nonneg (by decide) hpen)
 
 /-- **Unified Root Dual-Gap Sphere (`UnifiedProb`, `<= std3`):** -/
 public theorem unified_l0_dual_sphere (P : UnifiedProb) (lam0 : RVec P.p) (θ : RVec P.n)
@@ -868,21 +1111,22 @@ public theorem unified_l0_dual_sphere (P : UnifiedProb) (lam0 : RVec P.p) (θ : 
     normSq (vecSub (P.matVec β) (vecSub P.y θ)) ≤ 2 * (unifiedL0ObjSpec P lam0 β - dLo) := by
   have hsym : normSq (vecSub (P.matVec β) (vecSub P.y θ)) = normSq (vecSub (P.res β) θ) := by
     unfold normSq UnifiedProb.res vecSub ratSq
-    exact finSum_congr fun i => by grind
+    exact finSum_congr fun i => r_sub_sub_sq _ _ _
   rw [hsym]
   have hsq : (1 / 2) * normSq (P.res β) - (dot P.y θ - (1 / 2) * normSq θ) =
       (1 / 2) * normSq (vecSub (P.res β) θ) - dot (P.matVec β) θ := by
     have hdot : dot (P.res β) θ = dot P.y θ - dot (P.matVec β) θ := by
       unfold dot UnifiedProb.res vecSub
-      rw [← finSum_sub]; exact finSum_congr fun i => by grind
+      rw [← finSum_sub]; exact finSum_congr fun i => r_sub_mul _ _ _
     have hns : normSq (vecSub (P.res β) θ) =
         normSq (P.res β) - 2 * dot (P.res β) θ + normSq θ := by
       unfold normSq dot vecSub ratSq
       have h1 : finSum (fun i => (P.res β i - θ i) * (P.res β i - θ i)) =
           finSum (fun i => P.res β i * P.res β i + ((-2) * (P.res β i * θ i) + θ i * θ i)) :=
-        finSum_congr fun i => by grind
-      rw [h1, finSum_add, finSum_add, finSum_mul_left]; grind
-    rw [hns, hdot]; grind
+        finSum_congr fun i => r_sq_sub_expand _ _
+      rw [h1, finSum_add, finSum_add, finSum_mul_left, Rat.sub_eq_add_neg, Rat.neg_mul]; ac_rfl
+    rw [hns, hdot]
+    exact r_dual_sq_id_ob _ _ _ _
   rw [unified_dot_matVec] at hsq
   have hcoord : finSum (fun j : Fin P.p => β j * P.xtVec θ j) ≤
       finSum (fun j : Fin P.p => P.penCoord j (β j) + if β j = 0 then 0 else lam0 j) +
@@ -891,11 +1135,40 @@ public theorem unified_l0_dual_sphere (P : UnifiedProb) (lam0 : RVec P.p) (θ : 
     refine finSum_le fun j => ?_
     by_cases h0 : β j = 0
     · have hp0 : P.penCoord j 0 = 0 := by
-        unfold UnifiedProb.penCoord ratPosPart ratNegPart ratSq; simp; grind
-      simp only [h0, ↓reduceIte, hp0]; grind
+        unfold UnifiedProb.penCoord ratPosPart ratNegPart ratSq
+        simp only [Rat.le_refl, ↓reduceIte, Rat.neg_zero, Rat.mul_zero, Rat.add_zero]
+      simp only [h0, ↓reduceIte, ne_eq, not_true_eq_false, hp0, Rat.zero_mul, Rat.add_zero]
+      exact Rat.le_refl
     · have hf := hC j (β j) (hβ j).1 (hβ j).2
-      simp only [h0, ↓reduceIte]; grind
-  unfold unifiedL0ObjSpec; grind
+      simp only [h0, ↓reduceIte, ne_eq, not_false_eq_true]
+      rw [Rat.mul_comm]
+      have heq : P.penCoord j (β j) + lam0 j + (C j - lam0 j) = P.penCoord j (β j) + C j := by
+        rw [Rat.sub_eq_add_neg,
+          show P.penCoord j (β j) + lam0 j + (C j + -lam0 j) =
+            P.penCoord j (β j) + C j + (lam0 j + -lam0 j) by ac_rfl,
+          Rat.add_neg_cancel, Rat.add_zero]
+      rwa [heq]
+  unfold unifiedL0ObjSpec
+  have hhalf : (1 / 2) * normSq (vecSub (P.res β) θ) ≤
+      (1 / 2) * normSq (P.res β) +
+        finSum (fun j : Fin P.p => P.penCoord j (β j) + if β j = 0 then 0 else lam0 j) - dLo := by
+    have h1 : (1 / 2) * normSq (vecSub (P.res β) θ) =
+        (1 / 2) * normSq (P.res β) - (dot P.y θ - (1 / 2) * normSq θ) +
+          finSum (fun j : Fin P.p => β j * P.xtVec θ j) := by
+      rw [hsq, Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero]
+    have h2 := r_add_le (r_sub_le (Rat.le_refl (a := (1 / 2) * normSq (P.res β))) hfit) hcoord
+    rw [← h1] at h2
+    have h3 : (1 / 2) * normSq (P.res β) - fitVal +
+        (finSum (fun j : Fin P.p => P.penCoord j (β j) + if β j = 0 then 0 else lam0 j) +
+          finSum (fun j : Fin P.p => if β j ≠ 0 then C j - lam0 j else 0)) =
+        (1 / 2) * normSq (P.res β) +
+          finSum (fun j : Fin P.p => P.penCoord j (β j) + if β j = 0 then 0 else lam0 j) -
+          (fitVal - finSum (fun j : Fin P.p => if β j ≠ 0 then C j - lam0 j else 0)) := by
+      simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]; ac_rfl
+    rw [h3] at h2
+    exact Rat.le_trans h2 (r_sub_le Rat.le_refl hdLo)
+  have hm := Rat.mul_le_mul_of_nonneg_left hhalf (by decide : (0 : Rat) ≤ 2)
+  rwa [← Rat.mul_assoc, rat_two_half_ob, Rat.one_mul] at hm
 
 /-- **Unified Nonnegative Witness `OBBT` Bound (`UnifiedProb`, `<= std3`):** -/
 public theorem unified_l0_obbt_witness_bound (P : UnifiedProb) {β : RVec P.p} {u yHat : RVec P.n}
@@ -953,7 +1226,9 @@ public theorem l0_topm_obbt_tighten_sound {m p : Nat} {P : L0BwenProb m p} {mode
   refine ⟨⟨hinv.1.1, fun a ha => ?_, hinv.1.2.2.1, hinv.1.2.2.2⟩,
     fun β _ _ => Or.inr (Or.inl ⟨fun _ => .undec, by simp, consistent_all_undec β⟩)⟩
   have ⟨hBox, hCard, hObj⟩ := hinv.1.2.1 a ha
-  have hLeLast : pool.pHi a ≤ pool.pHi (M - 1) := hinv.1.2.2.2 a (M - 1) (by omega) (by omega)
+  have hLeLast : pool.pHi a ≤ pool.pHi (M - 1) :=
+    hinv.1.2.2.2 a (M - 1) (Nat.le_sub_one_of_lt (hfull ▸ ha))
+      (hfull.symm ▸ Nat.sub_lt hMpos Nat.zero_lt_one)
   have hObjRef : P.primalL0Obj (pool.beta a) ≤ pRef :=
     Rat.le_trans hObj (Rat.le_trans hLeLast hRef)
   have hBox' : (obbtTightenProb P hi' hnn).BoxFeas (pool.beta a) :=
@@ -977,7 +1252,8 @@ public theorem l0_topm_obbt_transfer_back {m p : Nat} {P : L0BwenProb m p} {mode
     · have hβ' : (obbtTightenProb P hi' hnn).BoxFeas β :=
         fun j => ⟨(hβ j).1, hobbt β hβ hCard hleRef j⟩
       exact hinv'.2 β hβ' hCard
-    · exact Or.inr (Or.inr ⟨hfull', hMpos, by grind⟩)
+    · exact Or.inr (Or.inr ⟨hfull', hMpos,
+        Rat.le_trans (r_sub_nonpos (Rat.le_trans hRef' (r_le_of_lt (Rat.not_le.mp hleRef)))) htol⟩)
 
 /-- **`L0TopMMinEffectPoolInv` Preservation Under Root `OBBT` Tightening (`<= std3`):** -/
 public theorem l0_topm_min_effect_obbt_tighten_sound {m p : Nat} {P : L0BwenProb m p}
@@ -1014,7 +1290,8 @@ public theorem l0_topm_min_effect_obbt_transfer_back {m p : Nat} {P : L0BwenProb
     · have hβ' : (obbtTightenProb P hi' hnn).BoxFeas β :=
         fun j => ⟨(hβ j).1, hobbt β hβ hCard hleRef j⟩
       exact hinv'.2 β hβ' hCard hme
-    · exact Or.inr (Or.inr ⟨hfull', hMpos, by grind⟩)
+    · exact Or.inr (Or.inr ⟨hfull', hMpos,
+        Rat.le_trans (r_sub_nonpos (Rat.le_trans hRef' (r_le_of_lt (Rat.not_le.mp hleRef)))) htol⟩)
 
 end
 

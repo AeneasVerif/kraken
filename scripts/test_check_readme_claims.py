@@ -1812,6 +1812,73 @@ class TestCompactSchemaDefaultsAndSync(unittest.TestCase):
         # Live repo `*Nv.lean` docstrings are in sync.
         self.assertEqual(crc.check_claims_nv_docstrings(REPO_ROOT), [])
 
+    def test_r212_secondary_wasm_doc_stack_bounds(self) -> None:
+        """R212-P2-1: Secondary Wasm README and status report stack bounds are guarded."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for arch, bound in (("X64", 6352), ("Arm64", 6656)):
+                for stem in ("AriscaWasm", "CecHybridGuest"):
+                    _write(
+                        root / "LeanQbe" / "Claims" / arch / f"{stem}.lean",
+                        f"module\ntheorem guest_bound_eq : guestCert.bound = {bound} := rfl\n",
+                    )
+            wasm_readme = root / "LeanQbe" / "T" / "Wasm" / "README.md"
+            good_wasm = (
+                "| ARiSCA guest + host | Assembly | "
+                "[`X64/AriscaWasm`](../../Claims/X64/AriscaWasm.lean), "
+                "[`Arm64/AriscaWasm`](../../Claims/Arm64/AriscaWasm.lean) | "
+                "guest stack `6352` B (x64) / `6656` B (arm64) |\n"
+            )
+            _write(wasm_readme, good_wasm)
+            self.assertEqual(crc.check_readme_stack_bounds(root, wasm_readme, good_wasm), [])
+            bad_wasm = good_wasm.replace("`6656`", "`5440`")
+            errs_wasm = crc.check_readme_stack_bounds(root, wasm_readme, bad_wasm)
+            self.assertTrue(errs_wasm, bad_wasm)
+            self.assertTrue(any("AriscaWasm" in e and "5440 B" in e for e in errs_wasm), errs_wasm)
+
+            report = root / "docs" / "reports" / "wasm_sfi_arisca_status.md"
+            good_rep = (
+                "| **ARiSCA** | Closed | (`Claims/X64/AriscaWasm.lean`, `6,352 B` guest stack) | "
+                "(`Claims/Arm64/AriscaWasm.lean`, `6,656 B` guest stack) |\n"
+            )
+            _write(report, good_rep)
+            self.assertEqual(crc.check_readme_stack_bounds(root, report, good_rep), [])
+            bad_rep = good_rep.replace("6,656 B", "5,440 B")
+            errs_rep = crc.check_readme_stack_bounds(root, report, bad_rep)
+            self.assertTrue(errs_rep, bad_rep)
+            self.assertTrue(any("Arm64/AriscaWasm" in e and "5440 B" in e for e in errs_rep), errs_rep)
+
+        # Live secondary docs pass check_readme_stack_bounds.
+        for rel in (
+            "LeanQbe/T/Wasm/README.md",
+            "docs/reports/wasm_sfi_arisca_status.md",
+            "LeanQbe/T/Examples/Arisca/README.md",
+        ):
+            p = REPO_ROOT / rel
+            self.assertEqual(crc.check_readme_stack_bounds(REPO_ROOT, p, p.read_text(encoding="utf-8")), [], rel)
+
+    def test_r213_full_repo_markdown_stack_bounds(self) -> None:
+        """R213-P2-1: All repo markdown files (incl. Arisca/README.md) are stack-bound guarded."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for arch, bound in (("X64", 784), ("Arm64", 688)):
+                _write(
+                    root / "LeanQbe" / "Claims" / arch / "Arisca.lean",
+                    f"module\ntheorem entry_bound : ariscaCert.bound \"arisca_check_bytes\" = {bound} := rfl\n",
+                )
+            arisca_readme = root / "LeanQbe" / "T" / "Examples" / "Arisca" / "README.md"
+            good_md = (
+                "| C0 checker | Assembly | [`X64/Arisca`](../../../Claims/X64/Arisca.lean), "
+                "[`Arm64/Arisca`](../../../Claims/Arm64/Arisca.lean) | "
+                "entry stack `784` B (x64) / `688` B (arm64) |\n"
+            )
+            _write(arisca_readme, good_md)
+            self.assertEqual(crc.check_readme_stack_bounds(root, arisca_readme, good_md), [])
+            bad_md = good_md.replace("`688`", "`720`")
+            errs = crc.check_readme_stack_bounds(root, arisca_readme, bad_md)
+            self.assertTrue(errs, bad_md)
+            self.assertTrue(any("Arisca" in e and "720 B" in e for e in errs), errs)
+
 
 if __name__ == "__main__":
     unittest.main()

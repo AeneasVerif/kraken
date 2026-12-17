@@ -12,17 +12,12 @@ public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.WP
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Codecs.ProofKit
-import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.BvBits
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
-import LeanQbe.T.Logic.C0Grind
-meta import LeanQbe.T.Logic.C0Grind
 
 /-!
 # Verified RFC 8259 Strict UTF-8 JSON Scanner Proofs — Part 1 (`Codecs.JsonProofs1`)
@@ -265,11 +260,16 @@ theorem bv64_load_setWidth_lt (b : UInt8) : (BitVec.setWidth 64 b.toBitVec).toNa
 
 theorem optPos_ne_err {p : Nat} (hp : p < 2 ^ 64 - 1) :
     jsonOptPosVal (some p) ≠ 0xffffffffffffffff#64 := by
-  intro h; have := congrArg BitVec.toNat h; simp only [jsonOptPosVal, BitVec.toNat_ofNat] at this
-  rw [Nat.mod_eq_of_lt (by omega)] at this; omega
+  intro h
+  have htn := congrArg BitVec.toNat h
+  simp only [jsonOptPosVal, BitVec.toNat_ofNat] at htn
+  rw [Nat.mod_eq_of_lt (Nat.lt_trans hp (by decide : 2 ^ 64 - 1 < 2 ^ 64)),
+    show (18446744073709551615 : Nat) % 2 ^ 64 = 2 ^ 64 - 1 from by decide] at htn
+  exact Nat.ne_of_lt hp htn
 
 theorem optPos_toNat {p : Nat} (hp : p < 2 ^ 64 - 1) : (jsonOptPosVal (some p)).toNat = p := by
-  simp [jsonOptPosVal, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : p < 2 ^ 64)]
+  simp [jsonOptPosVal, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (Nat.lt_trans hp (by decide : 2 ^ 64 - 1 < 2 ^ 64))]
 
 theorem bv64_eq_ofNat {n : Nat} (hn : n < 2 ^ 64) {x : BitVec 64} (hx : x.toNat = n) :
     x = BitVec.ofNat 64 n := ProofKit.bv64_eq_ofNat_of_lt hn hx
@@ -311,20 +311,24 @@ private theorem bv64_add_one_toNat {n : Nat} (hn : n + 1 < 2 ^ 64) :
     (BitVec.ofNat 64 n + 1#64).toNat = n + 1 := by
   simp [BitVec.toNat_add, Nat.mod_eq_of_lt (Nat.lt_of_succ_lt hn), Nat.mod_eq_of_lt hn]
 
-private theorem bv64_add_const_toNat {p : BitVec 64} {k : Nat} (hk : p.toNat + k < 2 ^ 64)
-    (hkLt : k < 2 ^ 64) : (p + BitVec.ofNat 64 k).toNat = p.toNat + k := by
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hkLt, Nat.mod_eq_of_lt hk]
-
-private theorem bv64_add_const_eq {p : BitVec 64} {k : Nat} (hk : p.toNat + k < 2 ^ 64)
-    (hkLt : k < 2 ^ 64) : p + BitVec.ofNat 64 k = BitVec.ofNat 64 (p.toNat + k) :=
-  bv64_eq_ofNat hk (bv64_add_const_toNat hk hkLt)
-
 private theorem bv64_add1_eq {p : BitVec 64} (hp : p.toNat + 1 < 2 ^ 64) :
-    p + 1#64 = BitVec.ofNat 64 (p.toNat + 1) := bv64_add_const_eq hp (by decide)
+    p + 1#64 = BitVec.ofNat 64 (p.toNat + 1) :=
+  (ProofKit.bv64_add_const_of_le (k := 1) (Nat.le_refl _) hp).2
+
+private theorem n_not_le_of_lt {a b c : Nat} (h : a < b) (hbc : b ≤ c) : ¬ c ≤ a :=
+  Nat.not_le.mpr (Nat.lt_of_lt_of_le h hbc)
+
+private theorem n_add2_lt64 {a b : Nat} (ha : a < b) (hb : b < 2 ^ 64 - 1) : a + 2 < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt (Nat.add_le_add_right ha 1)
+    (Nat.lt_of_lt_of_le (Nat.add_lt_add_right hb 1) (by decide))
+
+private theorem n_sub_eq_succ_pred {a b : Nat} (h : a < b) : b - a = (b - a - 1) + 1 :=
+  (Nat.sub_add_cancel (Nat.sub_pos_of_lt h)).symm
 
 private theorem jsonExpDigitPos_le (bs : List UInt8) (p : Nat) :
     jsonExpDigitPos bs p ≤ p + 2 := by
-  unfold jsonExpDigitPos; split <;> (try split) <;> omega
+  unfold jsonExpDigitPos; split <;> (try split) <;>
+    first | exact Nat.le_refl _ | exact Nat.le_succ _
 
 private theorem bv64_u8_beq_iff {b : BitVec 64} (hb : b.toNat < 256) (k : UInt8) :
     (UInt8.ofNat b.toNat == k) = (b == BitVec.ofNat 64 k.toNat) := by
@@ -366,88 +370,61 @@ theorem eq_true_of_ite_bv {b : Bool} (h : (if b then (1#64 : BitVec 64) else 0#6
 
 theorem jsonIsWs_wp (Γ : Env) :
     ∀ xs m Q X, jsonIsWsSpec xs m Q X → Func.wp Γ json_is_ws_body xs m Q X := by
-  rintro ⟨b, ⟨⟩⟩ mem Q X ⟨hb, hQ⟩; unfold Func.wp json_is_ws_body
+  rintro ⟨b, ⟨⟩⟩ mem Q X ⟨hb, hQ⟩
   rw [show isJsonWs (UInt8.ofNat b.toNat) =
       (b == 32#64 || b == 9#64 || b == 10#64 || b == 13#64) by
     simp only [isJsonWs, bv64_u8_beq_iff hb]; rfl] at hQ
-  sym =>
-    fsteps
-    · tactic => simpa [hc] using hQ
-    · tactic => simpa [hc] using hQ
-    · tactic => simpa [hc] using hQ
-    · tactic => simpa [hc] using hQ
-    · tactic =>
-        simpa [show b ≠ 32#64 by wnf_omega, show b ≠ 9#64 by wnf_omega,
-          show b ≠ 10#64 by wnf_omega, hc] using hQ
+  sym => fsteps; all_goals tactic => simpa [*] using hQ
 
 theorem jsonIsDigit_wp (Γ : Env) :
     ∀ xs m Q X, jsonIsDigitSpec xs m Q X → Func.wp Γ json_is_digit_body xs m Q X := by
-  rintro ⟨b, ⟨⟩⟩ mem Q X ⟨hb, hQ⟩; unfold Func.wp json_is_digit_body
+  rintro ⟨b, ⟨⟩⟩ mem Q X ⟨hb, hQ⟩
   rw [show isAsciiDigit (UInt8.ofNat b.toNat) = decide (48 ≤ b.toNat ∧ b.toNat ≤ 57) by
     simp [isAsciiDigit, UInt8.le_iff_toNat_le, bv64_u8_ofNat_id hb]] at hQ
   sym =>
     fsteps
-    · tactic => simpa [show ¬ 48 ≤ b.toNat by wnf_omega] using hQ
-    · tactic => simpa [show 48 ≤ b.toNat ∧ b.toNat ≤ 57 by wnf_omega] using hQ
-    · tactic => simpa [show ¬ b.toNat ≤ 57 by wnf_omega] using hQ
+    · tactic => simpa [Nat.not_le.mpr hc] using hQ
+    · tactic => simpa [Nat.le_of_not_lt (by assumption), hc] using hQ
+    · tactic => simpa [hc] using hQ
 
 theorem jsonIsHex_wp (Γ : Env) :
     ∀ xs m Q X, jsonIsHexSpec xs m Q X → Func.wp Γ json_is_hex_body xs m Q X := by
-  rintro ⟨b, ⟨⟩⟩ mem Q X ⟨hb, hQ⟩; unfold Func.wp json_is_hex_body
+  rintro ⟨b, ⟨⟩⟩ mem Q X ⟨hb, hQ⟩
   rw [show isAsciiHex (UInt8.ofNat b.toNat) = (decide (48 ≤ b.toNat ∧ b.toNat ≤ 57) ||
       decide (65 ≤ b.toNat ∧ b.toNat ≤ 70) || decide (97 ≤ b.toNat ∧ b.toNat ≤ 102)) by
     simp [isAsciiHex, isAsciiDigit, UInt8.le_iff_toNat_le, bv64_u8_ofNat_id hb]] at hQ
   sym =>
     fsteps
     · tactic =>
-        simpa [show ¬ 48 ≤ b.toNat by wnf_omega, show ¬ 65 ≤ b.toNat by wnf_omega,
-          show ¬ 97 ≤ b.toNat by wnf_omega] using hQ
-    · tactic => simpa [show 48 ≤ b.toNat ∧ b.toNat ≤ 57 by wnf_omega] using hQ
+        simpa [n_not_le_of_lt hc (by decide : 48 ≤ 48), n_not_le_of_lt hc (by decide : 48 ≤ 65),
+          n_not_le_of_lt hc (by decide : 48 ≤ 97)] using hQ
+    · tactic => simpa [Nat.le_of_not_lt (by assumption), hc] using hQ
     · tactic =>
-        simpa [show ¬ b.toNat ≤ 57 by wnf_omega, show ¬ 65 ≤ b.toNat by wnf_omega,
-          show ¬ 97 ≤ b.toNat by wnf_omega] using hQ
-    · tactic => simpa [show 65 ≤ b.toNat ∧ b.toNat ≤ 70 by wnf_omega] using hQ
+        simpa [show ¬ b.toNat ≤ 57 by assumption, n_not_le_of_lt hc (by decide : 65 ≤ 65),
+          n_not_le_of_lt hc (by decide : 65 ≤ 97)] using hQ
+    · tactic => simpa [Nat.le_of_not_lt (by assumption), hc] using hQ
     · tactic =>
-        simpa [show ¬ b.toNat ≤ 57 by wnf_omega, show ¬ b.toNat ≤ 70 by wnf_omega,
-          show ¬ 97 ≤ b.toNat by wnf_omega] using hQ
-    · tactic => simpa [show 97 ≤ b.toNat ∧ b.toNat ≤ 102 by wnf_omega] using hQ
+        simpa [show ¬ b.toNat ≤ 57 by assumption, show ¬ b.toNat ≤ 70 by assumption,
+          Nat.not_le.mpr hc] using hQ
+    · tactic => simpa [Nat.le_of_not_lt (by assumption), hc] using hQ
     · tactic =>
-        simpa [show ¬ b.toNat ≤ 57 by wnf_omega, show ¬ b.toNat ≤ 70 by wnf_omega,
-          show ¬ b.toNat ≤ 102 by wnf_omega] using hQ
+        simpa [show ¬ b.toNat ≤ 57 by assumption, show ¬ b.toNat ≤ 70 by assumption, hc] using hQ
 
 theorem jsonIsSimpleEsc_wp (Γ : Env) :
     ∀ xs m Q X, jsonIsSimpleEscSpec xs m Q X →
       Func.wp Γ json_is_simple_esc_body xs m Q X := by
-  rintro ⟨b, ⟨⟩⟩ mem Q X ⟨hb, hQ⟩; unfold Func.wp json_is_simple_esc_body
+  rintro ⟨b, ⟨⟩⟩ mem Q X ⟨hb, hQ⟩
   rw [show isJsonSimpleEsc (UInt8.ofNat b.toNat) = (b == 34#64 || b == 92#64 || b == 47#64 ||
       b == 98#64 || b == 102#64 || b == 110#64 || b == 114#64 || b == 116#64) by
     simp only [isJsonSimpleEsc, bv64_u8_beq_iff hb]; rfl] at hQ
-  sym =>
-    fsteps
-    · tactic => simpa [hc] using hQ
-    · tactic => simpa [hc] using hQ
-    · tactic => simpa [hc] using hQ
-    · tactic => simpa [hc] using hQ
-    · tactic => simpa [hc] using hQ
-    · tactic => simpa [hc] using hQ
-    · tactic => simpa [hc] using hQ
-    · tactic => simpa [hc] using hQ
-    · tactic =>
-        simpa [show b ≠ 34#64 by wnf_omega, show b ≠ 92#64 by wnf_omega,
-          show b ≠ 47#64 by wnf_omega, show b ≠ 98#64 by wnf_omega,
-          show b ≠ 102#64 by wnf_omega, show b ≠ 110#64 by wnf_omega,
-          show b ≠ 114#64 by wnf_omega, hc] using hQ
+  sym => fsteps; all_goals tactic => simpa [*] using hQ
 
 theorem jsonIsExpCh_wp (Γ : Env) :
     ∀ xs m Q X, jsonIsExpChSpec xs m Q X → Func.wp Γ json_is_exp_ch_body xs m Q X := by
-  rintro ⟨b, ⟨⟩⟩ mem Q X ⟨hb, hQ⟩; unfold Func.wp json_is_exp_ch_body
+  rintro ⟨b, ⟨⟩⟩ mem Q X ⟨hb, hQ⟩
   rw [show (UInt8.ofNat b.toNat == 0x65 || UInt8.ofNat b.toNat == 0x45) =
       (b == 101#64 || b == 69#64) by simp only [bv64_u8_beq_iff hb]; rfl] at hQ
-  sym =>
-    fsteps
-    · tactic => simpa [hc] using hQ
-    · tactic => simpa [hc] using hQ
-    · tactic => simpa [show b ≠ 101#64 by wnf_omega, hc] using hQ
+  sym => fsteps; all_goals tactic => simpa [*] using hQ
 
 theorem jsonUtf8Step_wp (Γ : Env) :
     ∀ xs m Q X, jsonUtf8StepSpec xs m Q X → Func.wp Γ json_utf8_step_body xs m Q X :=
@@ -455,31 +432,19 @@ theorem jsonUtf8Step_wp (Γ : Env) :
 
 theorem jsonAtomKind_wp (Γ : Env) :
     ∀ xs m Q X, jsonAtomKindSpec xs m Q X → Func.wp Γ json_atom_kind_body xs m Q X := by
-  rintro ⟨b, ⟨⟩⟩ mem Q X hQ; dsimp only [jsonAtomKindSpec] at hQ; unfold Func.wp json_atom_kind_body
+  rintro ⟨b, ⟨⟩⟩ mem Q X hQ; dsimp only [jsonAtomKindSpec] at hQ
   sym =>
     fsteps
-    · tactic => simpa [hc, jsonKindStr] using hQ
-    · tactic => simpa [show b ≠ 34#64 by wnf_omega, hc, jsonKindBool] using hQ
-    · tactic => simpa [show b ≠ 34#64 by wnf_omega, hc, jsonKindBool] using hQ
-    · tactic =>
-        simpa [show b ≠ 34#64 by wnf_omega, show b ≠ 116#64 by wnf_omega,
-          show b ≠ 102#64 by wnf_omega, hc, jsonKindNull] using hQ
-    · tactic =>
-        simpa [show b ≠ 34#64 by wnf_omega, show b ≠ 116#64 by wnf_omega,
-          show b ≠ 102#64 by wnf_omega, hc, jsonKindNum] using hQ
+    all_goals tactic => simpa [*, jsonKindStr, jsonKindBool, jsonKindNull, jsonKindNum] using hQ
 
 theorem jsonNextRk_wp (Γ : Env) :
     ∀ xs m Q X, jsonNextRkSpec xs m Q X → Func.wp Γ json_next_rk_body xs m Q X := by
   rintro ⟨rk, kind, ⟨⟩⟩ mem Q X hQ; dsimp only [jsonNextRkSpec] at hQ
-  unfold Func.wp json_next_rk_body
-  sym =>
-    fsteps
-    · tactic => simpa [hc] using hQ
-    · tactic => simpa [hc] using hQ
+  sym => fsteps; all_goals tactic => simpa [hc] using hQ
 
 theorem jsonMaxU64_wp (Γ : Env) :
     ∀ xs m Q X, jsonMaxU64Spec xs m Q X → Func.wp Γ json_max_u64_body xs m Q X := by
-  rintro ⟨a, b, ⟨⟩⟩ mem Q X hQ; dsimp only [jsonMaxU64Spec] at hQ; unfold Func.wp json_max_u64_body
+  rintro ⟨a, b, ⟨⟩⟩ mem Q X hQ; dsimp only [jsonMaxU64Spec] at hQ
   sym =>
     fsteps
     · tactic => simpa [BitVec.lt_def.mpr hc] using hQ
@@ -542,17 +507,21 @@ private theorem jsonSkipWhile_eof {pred : UInt8 → Bool} {src : List UInt8}
   rw [hloopEq, List.length_take_of_le hlen, hpEq, Nat.sub_self]
   simp [jsonSkipWhileLoop, ← hpEq]
 
+private abbrev jsonSkipInv (pred : UInt8 → Bool) (src : List UInt8) (len pos : BitVec 64)
+    (mem : Mem 64) : Tup Val [i64] → Mem 64 → Prop :=
+  fun (pCur, ()) m => m = mem ∧ pCur.toNat ≤ len.toNat ∧
+    jsonSkipWhileLoop pred (src.take len.toNat)
+        ((src.take len.toNat).length - pos.toNat) pos.toNat =
+      jsonSkipWhileLoop pred (src.take len.toNat)
+        ((src.take len.toNat).length - pCur.toNat) pCur.toNat
+
 theorem jsonSkipWs_wp (Γ : Env) (hWs : Γ.Has "json_is_ws" jsonIsWsSpec) :
     ∀ xs m Q X, jsonSkipWsSpec xs m Q X → Func.wp Γ json_skip_ws_body xs m Q X := by
   rintro ⟨bufPtr, len, pos, ⟨⟩⟩ mem Q X ⟨src, R, hlen, hfit, hpos, hm, hQ⟩
-  unfold jsonSkipWsAt at hQ; unfold Func.wp json_skip_ws_body
+  unfold jsonSkipWsAt at hQ
   sym =>
     fsteps_nogrp; tactic =>
-      refine wp_loop_inv (ts := [i64]) (fun (pCur, ()) m => m = mem ∧ pCur.toNat ≤ len.toNat ∧
-          jsonSkipWhileLoop isJsonWs (src.take len.toNat)
-            ((src.take len.toNat).length - pos.toNat) pos.toNat =
-          jsonSkipWhileLoop isJsonWs (src.take len.toNat)
-            ((src.take len.toNat).length - pCur.toNat) pCur.toNat)
+      refine wp_loop_inv (ts := [i64]) (jsonSkipInv isJsonWs src len pos mem)
         (fun (pCur, ()) _ => len.toNat - pCur.toNat)
         (fun _ _ => by sym => fsteps; tactic => exact ⟨rfl, hpos, rfl⟩)
         (fun _ ⟨pCur, ⟨⟩⟩ m ⟨rfl, hpLe, hloopEq⟩ _ => by
@@ -572,14 +541,10 @@ theorem jsonSkipWs_wp (Γ : Env) (hWs : Γ.Has "json_is_ws" jsonIsWsSpec) :
 theorem jsonSkipDigits_wp (Γ : Env) (hDig : Γ.Has "json_is_digit" jsonIsDigitSpec) :
     ∀ xs m Q X, jsonSkipDigitsSpec xs m Q X → Func.wp Γ json_skip_digits_body xs m Q X := by
   rintro ⟨bufPtr, len, pos, ⟨⟩⟩ mem Q X ⟨src, R, hlen, hfit, hpos, hm, hQ⟩
-  unfold jsonSkipDigitsAt at hQ; unfold Func.wp json_skip_digits_body
+  unfold jsonSkipDigitsAt at hQ
   sym =>
     fsteps_nogrp; tactic =>
-      refine wp_loop_inv (ts := [i64]) (fun (pCur, ()) m => m = mem ∧ pCur.toNat ≤ len.toNat ∧
-          jsonSkipWhileLoop isAsciiDigit (src.take len.toNat)
-            ((src.take len.toNat).length - pos.toNat) pos.toNat =
-          jsonSkipWhileLoop isAsciiDigit (src.take len.toNat)
-            ((src.take len.toNat).length - pCur.toNat) pCur.toNat)
+      refine wp_loop_inv (ts := [i64]) (jsonSkipInv isAsciiDigit src len pos mem)
         (fun (pCur, ()) _ => len.toNat - pCur.toNat)
         (fun _ _ => by sym => fsteps; tactic => exact ⟨rfl, hpos, rfl⟩)
         (fun _ ⟨pCur, ⟨⟩⟩ m ⟨rfl, hpLe, hloopEq⟩ _ => by
@@ -603,7 +568,6 @@ theorem jsonScanFrac_wp (Γ : Env) (hDig : Γ.Has "json_is_digit" jsonIsDigitSpe
   obtain ⟨bs, hbs⟩ : ∃ bs : List UInt8, bs = src.take len.toNat := ⟨_, rfl⟩
   rw [← hbs] at hQ
   have hbsLen : bs.length = len.toNat := by rw [hbs]; exact List.length_take_of_le hlen
-  unfold Func.wp json_scan_frac_body
   sym =>
     fsteps_nogrp
     · tactic =>
@@ -657,7 +621,7 @@ theorem jsonExpDigitPos_wp (Γ : Env) :
   obtain ⟨hp31, _, _, hp31Eq⟩ := ProofKit.bv64_step1_bv hp3
   have hiff1 := ProofKit.bv64_sub_le_const_iff (len := len) (p := p3) (k := 1)
     (Nat.le_of_lt hp3) (by decide)
-  unfold Func.wp json_exp_digit_pos_body; unfold jsonExpDigitPos at hQ
+  unfold jsonExpDigitPos at hQ
   sym =>
     fsteps
     · tactic =>
@@ -686,7 +650,6 @@ theorem jsonScanExp_wp (Γ : Env) (hExp : Γ.Has "json_is_exp_ch" jsonIsExpChSpe
   obtain ⟨bs, hbs⟩ : ∃ bs : List UInt8, bs = src.take len.toNat := ⟨_, rfl⟩
   rw [← hbs] at hQ
   have hbsLen : bs.length = len.toNat := by rw [hbs]; exact List.length_take_of_le hlen
-  unfold Func.wp json_scan_exp_body
   sym =>
     fsteps_nogrp
     · tactic =>
@@ -707,8 +670,7 @@ theorem jsonScanExp_wp (Γ : Env) (hExp : Γ.Has "json_is_exp_ch" jsonIsExpChSpe
                 have hExpT := (u8_bs_pred_of_load
                   (pred := fun c => c == 0x65 || c == 0x45) hbs hlen hp3Lt rfl).2 hc
                 have hp5lt64 : jsonExpDigitPos bs p3.toNat < 2 ^ 64 :=
-                  Nat.lt_of_le_of_lt (jsonExpDigitPos_le bs p3.toNat)
-                    (by have := len.isLt; omega)
+                  Nat.lt_of_le_of_lt (jsonExpDigitPos_le bs p3.toNat) (n_add2_lt64 hp3Lt hltMax)
                 have hp5Nat : (BitVec.ofNat 64 (jsonExpDigitPos bs p3.toNat)).toNat =
                     jsonExpDigitPos bs p3.toNat := Nat.mod_eq_of_lt hp5lt64
                 sym =>
@@ -765,8 +727,8 @@ theorem jsonScanNumTail_wp (Γ : Env) (hFrac : Γ.Has "json_scan_frac" jsonScanF
     ∀ xs m Q X, jsonScanNumTailSpec xs m Q X → Func.wp Γ json_scan_num_tail_body xs m Q X := by
   rintro ⟨bufPtr, len, p2, ⟨⟩⟩ mem Q X ⟨src, R, hlen, hltMax, hfit, hp2, hm, hQ⟩
   have hp2' : p2.toNat ≤ (src.take len.toNat).length := (List.length_take_of_le hlen).symm ▸ hp2
-  unfold Func.wp json_scan_num_tail_body
   sym =>
+    fsteps_nogrp
     fcall hFrac
     · fsteps_nogrp
       · tactic =>
@@ -777,33 +739,24 @@ theorem jsonScanNumTail_wp (Γ : Env) (hFrac : Γ.Has "json_scan_frac" jsonScanF
                 List.length_take_of_le hlen ▸ (jsonScanFracAt_ge hp2' hf).2
               rw [hf] at hc
               exact absurd hc (optPos_ne_err (Nat.lt_of_le_of_lt hp3Le hltMax))
-      · fcall hExp
-        · fsteps
-          · tactic =>
-              cases hf : jsonScanFracAt (src.take len.toNat) p2.toNat with
-              | none => simp [hf, jsonOptPosVal] at hc
-              | some p3 =>
-                  have hp3Le : p3 ≤ len.toNat :=
-                    List.length_take_of_le hlen ▸ (jsonScanFracAt_ge hp2' hf).2
-                  unfold jsonScanNumberTail at hQ
-                  simpa [hf, optPos_toNat (Nat.lt_of_le_of_lt hp3Le hltMax)] using hQ
-        all_goals tactic =>
+      · tactic =>
           cases hf : jsonScanFracAt (src.take len.toNat) p2.toNat with
           | none => simp [hf, jsonOptPosVal] at hc
           | some p3 =>
               have hp3Le : p3 ≤ len.toNat :=
                 List.length_take_of_le hlen ▸ (jsonScanFracAt_ge hp2' hf).2
-              first
-              | exact hlen
-              | exact hltMax
-              | exact hfit
-              | (rw [optPos_toNat (Nat.lt_of_le_of_lt hp3Le hltMax)]; exact hp3Le)
+              have hp3Nat := optPos_toNat (Nat.lt_of_le_of_lt hp3Le hltMax)
+              unfold jsonScanNumberTail at hQ; rw [hf] at hQ
+              sym =>
+                fcall hExp
+                · fsteps; tactic => simpa [hf, hp3Nat] using hQ
+                all_goals tactic =>
+                  first | exact hlen | exact hltMax | exact hfit | (rw [hf, hp3Nat]; exact hp3Le)
     all_goals tactic => first | exact hlen | exact hltMax | exact hfit | exact hp2
 
 theorem jsonNumIntStart_wp (Γ : Env) :
     ∀ xs m Q X, jsonNumIntStartSpec xs m Q X → Func.wp Γ json_num_int_start_body xs m Q X := by
   rintro ⟨bufPtr, pos, ⟨⟩⟩ mem Q X ⟨src, R, hlt64, hpos, hfit, hm, hQ⟩
-  unfold Func.wp json_num_int_start_body
   sym =>
     fsteps_nogrp
     · tactic =>
@@ -820,7 +773,6 @@ theorem jsonNumIntStart_wp (Γ : Env) :
 theorem jsonLeadZeroBad_wp (Γ : Env) (hDig : Γ.Has "json_is_digit" jsonIsDigitSpec) :
     ∀ xs m Q X, jsonLeadZeroBadSpec xs m Q X → Func.wp Γ json_lead_zero_bad_body xs m Q X := by
   rintro ⟨bufPtr, len, p2, ⟨⟩⟩ mem Q X ⟨src, R, hlen, hfit, hm, hQ⟩
-  unfold Func.wp json_lead_zero_bad_body
   sym =>
     fsteps_nogrp
     · tactic =>
@@ -838,7 +790,7 @@ theorem jsonLeadZeroBad_wp (Γ : Env) (hDig : Γ.Has "json_is_digit" jsonIsDigit
 
 private theorem jsonScanNumber_zero_branch {bs src : List UInt8} {len pos : BitVec 64} {p1 : Nat}
     (hbs : bs = src.take len.toNat)
-    (hlen : len.toNat ≤ src.length) (hltMax : len.toNat < 2 ^ 64 - 1)
+    (hlen : len.toNat ≤ src.length) (_hltMax : len.toNat < 2 ^ 64 - 1)
     (hposLt : pos.toNat < len.toNat) (hp1Eq : p1 = jsonNumIntStart bs pos.toNat)
     (hp1Lt : p1 < len.toNat)
     (h48bv : BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes ((src.drop p1).take 1))) = 48#64) :
@@ -851,8 +803,9 @@ private theorem jsonScanNumber_zero_branch {bs src : List UInt8} {len pos : BitV
       jsonScanNumberAt bs pos.toNat = jsonScanNumberTail bs (p1 + 1)) := by
   have hbsLen : bs.length = len.toNat := by rw [hbs]; exact List.length_take_of_le hlen
   have h48 := (u8_bs_beq_of_load hbs hlen hp1Lt rfl 0x30).1 h48bv
-  have hp11 : (BitVec.ofNat 64 p1 + 1#64).toNat = p1 + 1 := bv64_add_one_toNat (by omega)
-  refine ⟨hp11, hp1Lt, Nat.mod_eq_of_lt (by omega), fun hne => ?_, fun heq => ?_⟩
+  have hp11Lt64 : p1 + 1 < 2 ^ 64 := Nat.lt_of_le_of_lt hp1Lt len.isLt
+  have hp11 : (BitVec.ofNat 64 p1 + 1#64).toNat = p1 + 1 := bv64_add_one_toNat hp11Lt64
+  refine ⟨hp11, hp1Lt, Nat.mod_eq_of_lt hp11Lt64, fun hne => ?_, fun heq => ?_⟩
   · by_cases hb2 : p1 + 1 < len.toNat
     · have h2i : p1 + 1 < src.length := Nat.lt_of_lt_of_le hb2 hlen
       simp only [hb2, h2i, and_self, ↓reduceDIte] at hne
@@ -873,7 +826,7 @@ private theorem jsonScanNumber_zero_branch {bs src : List UInt8} {len pos : BitV
 
 private theorem jsonScanNumber_nonzero_branch {bs src : List UInt8} {len pos : BitVec 64}
     {p1 : Nat} (hbs : bs = src.take len.toNat)
-    (hlen : len.toNat ≤ src.length) (hltMax : len.toNat < 2 ^ 64 - 1)
+    (hlen : len.toNat ≤ src.length) (_hltMax : len.toNat < 2 ^ 64 - 1)
     (hposLt : pos.toNat < len.toNat) (hp1Eq : p1 = jsonNumIntStart bs pos.toNat)
     (hp1Lt : p1 < len.toNat)
     (hne48bv : BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes ((src.drop p1).take 1))) ≠ 48#64) :
@@ -895,18 +848,19 @@ private theorem jsonScanNumber_nonzero_branch {bs src : List UInt8} {len pos : B
   refine ⟨fun hlt => ?_, fun hgt => ?_, fun hn1 hn9 => ?_⟩
   · rw [hraw] at hlt
     have hnd : (0x31 ≤ bs[p1]'h1b && bs[p1]'h1b ≤ 0x39) = false := by
-      simp [UInt8.le_iff_toNat_le]; omega
+      simp [UInt8.le_iff_toNat_le, Nat.not_le.mpr hlt]
     unfold jsonScanNumberAt; simp [hbsLen.symm ▸ hposLt, ← hp1Eq, h1b, hne48, hnd]
   · rw [hraw] at hgt
     have hnd : (0x31 ≤ bs[p1]'h1b && bs[p1]'h1b ≤ 0x39) = false := by
-      simp [UInt8.le_iff_toNat_le]; omega
+      simp [UInt8.le_iff_toNat_le, Nat.not_le.mpr hgt]
     unfold jsonScanNumberAt; simp [hbsLen.symm ▸ hposLt, ← hp1Eq, h1b, hne48, hnd]
   · rw [hraw] at hn1 hn9
     have hdigR : (0x31 ≤ bs[p1]'h1b && bs[p1]'h1b ≤ 0x39) = true := by
-      simp [UInt8.le_iff_toNat_le]; omega
+      simp [UInt8.le_iff_toNat_le, Nat.le_of_not_lt hn1, Nat.le_of_not_lt hn9]
     have hleSkip : jsonSkipDigitsAt bs (p1 + 1) ≤ len.toNat :=
       hbsLen ▸ jsonSkipDigitsAt_le bs (p1 + 1) h1b
-    refine ⟨bv64_add_one_toNat (by omega), hleSkip, by omega, ?_⟩
+    refine ⟨bv64_add_one_toNat (Nat.lt_of_le_of_lt hp1Lt len.isLt), hleSkip,
+      Nat.lt_of_le_of_lt hleSkip len.isLt, ?_⟩
     unfold jsonScanNumberAt; simp [hbsLen.symm ▸ hposLt, ← hp1Eq, h1b, hne48, hdigR]
 
 theorem jsonScanNumber_wp (Γ : Env) (hInt : Γ.Has "json_num_int_start" jsonNumIntStartSpec)
@@ -918,7 +872,6 @@ theorem jsonScanNumber_wp (Γ : Env) (hInt : Γ.Has "json_num_int_start" jsonNum
   obtain ⟨bs, hbs⟩ : ∃ bs : List UInt8, bs = src.take len.toNat := ⟨_, rfl⟩
   rw [← hbs] at hQ
   have hbsLen : bs.length = len.toNat := by rw [hbs]; exact List.length_take_of_le hlen
-  unfold Func.wp json_scan_number_body
   sym =>
     fsteps_nogrp
     · tactic =>
@@ -933,8 +886,12 @@ theorem jsonScanNumber_wp (Γ : Env) (hInt : Γ.Has "json_num_int_start" jsonNum
           else pos.toNat) = p1 := by
           rw [hp1Eq]; unfold jsonNumIntStart
           simp [hbsLen.symm ▸ hposLt, hidx, u8_load_eq_of hbs hlen hposLt]
-        have hp1Le : p1 ≤ len.toNat := by rw [← hp1RetBeq]; split <;> (try split) <;> omega
+        have hp1Le : p1 ≤ len.toNat := by
+          rw [← hp1RetBeq]; split <;> (try split) <;>
+            first | exact hposLt | exact Nat.le_of_lt hposLt
         have hp164 : p1 < 2 ^ 64 := Nat.lt_of_le_of_lt hp1Le len.isLt
+        have mkLt (hn : ¬ len.toNat ≤ p1 % 2 ^ 64) : p1 < len.toNat :=
+          Nat.lt_of_not_le (Nat.mod_eq_of_lt hp164 ▸ hn)
         sym =>
           fcall hInt
           · tactic =>
@@ -947,11 +904,8 @@ theorem jsonScanNumber_wp (Γ : Env) (hInt : Γ.Has "json_num_int_start" jsonNum
                     unfold jsonScanNumberAt at hQ
                     simpa [hbsLen.symm ▸ hposLt, ← hp1Eq, hnot1, jsonOptPosVal] using hQ
                 · tactic =>
-                    have hn : ¬ len.toNat ≤ p1 % 2 ^ 64 := by assumption
-                    rw [Nat.mod_eq_of_lt hp164] at hn
-                    have hp1Lt := Nat.lt_of_not_le hn
-                    obtain ⟨hp11, hp11Le, hp11m, hBad, hGood⟩ :=
-                      jsonScanNumber_zero_branch hbs hlen hltMax hposLt hp1Eq hp1Lt (by assumption)
+                    obtain ⟨hp11, hp11Le, hp11m, hBad, hGood⟩ := jsonScanNumber_zero_branch
+                      hbs hlen hltMax hposLt hp1Eq (mkLt (by assumption)) (by assumption)
                     sym =>
                       fcall hLzb
                       · fsteps_nogrp
@@ -973,23 +927,18 @@ theorem jsonScanNumber_wp (Γ : Env) (hInt : Γ.Has "json_num_int_start" jsonNum
                             | (rw [hp11]; exact hp11Le)
                       all_goals tactic => first | exact hlen | exact hfit
                 · tactic =>
-                    have hn : ¬ len.toNat ≤ p1 % 2 ^ 64 := by assumption
-                    rw [Nat.mod_eq_of_lt hp164] at hn
                     rw [(jsonScanNumber_nonzero_branch hbs hlen hltMax hposLt hp1Eq
-                      (Nat.lt_of_not_le hn) (by assumption)).1 hc, jsonOptPosVal] at hQ
+                      (mkLt (by assumption)) (by assumption)).1 hc, jsonOptPosVal] at hQ
                     exact hQ
                 · tactic =>
-                    have hn : ¬ len.toNat ≤ p1 % 2 ^ 64 := by assumption
-                    rw [Nat.mod_eq_of_lt hp164] at hn
                     rw [(jsonScanNumber_nonzero_branch hbs hlen hltMax hposLt hp1Eq
-                      (Nat.lt_of_not_le hn) (by assumption)).2.1 hc, jsonOptPosVal] at hQ
+                      (mkLt (by assumption)) (by assumption)).2.1 hc, jsonOptPosVal] at hQ
                     exact hQ
                 · tactic =>
-                    have hn : ¬ len.toNat ≤ p1 % 2 ^ 64 := by assumption
-                    rw [Nat.mod_eq_of_lt hp164] at hn
+                    have hp1Lt := mkLt (by assumption)
                     obtain ⟨hp11, hleSkip, hltSkip64, hTailEq⟩ :=
                       (jsonScanNumber_nonzero_branch hbs hlen hltMax hposLt hp1Eq
-                        (Nat.lt_of_not_le hn) (by assumption)).2.2 (by assumption) hc
+                        hp1Lt (by assumption)).2.2 (by assumption) hc
                     sym =>
                       fcall hSkipDig
                       · fcall hTail
@@ -1005,7 +954,7 @@ theorem jsonScanNumber_wp (Γ : Env) (hInt : Γ.Has "json_num_int_start" jsonNum
                           | (rw [hp11, BitVec.toNat_ofNat, ← hbs, Nat.mod_eq_of_lt hltSkip64]
                              exact hleSkip)
                       all_goals tactic =>
-                        first | exact hlen | exact hfit | (rw [hp11]; exact Nat.lt_of_not_le hn)
+                        first | exact hlen | exact hfit | (rw [hp11]; exact hp1Lt)
           all_goals tactic =>
             first
             | exact hidx
@@ -1021,7 +970,6 @@ theorem jsonScanEscape_wp (Γ : Env) (hSimp : Γ.Has "json_is_simple_esc" jsonIs
   rw [← hbs] at hQ
   have hbsLen : bs.length = len.toNat := by rw [hbs]; exact List.length_take_of_le hlen
   have hpLe : p.toNat ≤ len.toNat := Nat.le_of_lt hp
-  unfold Func.wp json_scan_escape_body
   sym =>
     fsteps_nogrp
     · tactic =>
@@ -1071,39 +1019,37 @@ theorem jsonScanEscape_wp (Γ : Env) (hSimp : Γ.Has "json_is_simple_esc" jsonIs
                   fcall hHex
                   · fsteps_nogrp
                     · tactic =>
-                        rw [(u8_bs_pred_of_load hbs hlen hp2Lt hp2).1 hc] at hQ
-                        simpa [jsonOptPosVal] using hQ
+                        simpa [(u8_bs_pred_of_load hbs hlen hp2Lt hp2).1 hc, jsonOptPosVal] using hQ
                     · tactic =>
                         rw [(u8_bs_pred_of_load hbs hlen hp2Lt hp2).2 hc, Bool.true_and] at hQ
+                        clear hc
                         sym =>
                           fcall hHex
                           · fsteps_nogrp
                             · tactic =>
-                                rw [(u8_bs_pred_of_load hbs hlen hp3Lt hp3).1 hc] at hQ
-                                simpa [jsonOptPosVal] using hQ
+                                simpa [(u8_bs_pred_of_load hbs hlen hp3Lt hp3).1 hc,
+                                  jsonOptPosVal] using hQ
                             · tactic =>
                                 rw [(u8_bs_pred_of_load hbs hlen hp3Lt hp3).2 hc,
-                                  Bool.true_and] at hQ
+                                  Bool.true_and] at hQ; clear hc
                                 sym =>
                                   fcall hHex
                                   · fsteps_nogrp
                                     · tactic =>
-                                        rw [(u8_bs_pred_of_load hbs hlen hp4Lt hp4).1 hc] at hQ
-                                        simpa [jsonOptPosVal] using hQ
+                                        simpa [(u8_bs_pred_of_load hbs hlen hp4Lt hp4).1 hc,
+                                          jsonOptPosVal] using hQ
                                     · tactic =>
                                         rw [(u8_bs_pred_of_load hbs hlen hp4Lt hp4).2 hc,
-                                          Bool.true_and] at hQ
+                                          Bool.true_and] at hQ; clear hc
                                         sym =>
                                           fcall hHex
                                           · fsteps_nogrp
                                             · tactic =>
-                                                rw [(u8_bs_pred_of_load hbs hlen hp5Lt hp5).1 hc]
-                                                  at hQ
-                                                simpa [jsonOptPosVal] using hQ
+                                                simpa [(u8_bs_pred_of_load hbs hlen hp5Lt hp5).1 hc,
+                                                  jsonOptPosVal] using hQ
                                             · tactic =>
-                                                rw [(u8_bs_pred_of_load hbs hlen hp5Lt hp5).2 hc]
-                                                  at hQ
-                                                simpa [jsonOptPosVal, hp6] using hQ
+                                                simpa [(u8_bs_pred_of_load hbs hlen hp5Lt hp5).2 hc,
+                                                  jsonOptPosVal, hp6] using hQ
                                           all_goals try tactic => exact bv64_load_setWidth_lt _
                                   all_goals try tactic => exact bv64_load_setWidth_lt _
                           all_goals try tactic => exact bv64_load_setWidth_lt _
@@ -1139,14 +1085,17 @@ theorem jsonScanStrEscape_bounds {bs : List UInt8} {p np : Nat}
   by_cases h1 : p + 1 < bs.length
   · simp only [h1, ↓reduceDIte] at h
     by_cases hs : isJsonSimpleEsc bs[p + 1]
-    · simp only [hs, ↓reduceIte, Option.some.injEq] at h; omega
+    · simp only [hs, ↓reduceIte, Option.some.injEq] at h; exact ⟨h ▸ Nat.le_refl _, h ▸ h1⟩
     · simp only [hs, Bool.false_eq_true, ↓reduceIte] at h
       by_cases hu : bs[p + 1] == 0x75
       · simp only [hu, ↓reduceIte] at h
         by_cases h5 : p + 5 < bs.length
         · simp only [h5, ↓reduceDIte] at h
           by_cases hh : isAsciiHex bs[p + 2] && isAsciiHex bs[p + 3] &&
-              isAsciiHex bs[p + 4] && isAsciiHex bs[p + 5] <;> simp [hh] at h; omega
+              isAsciiHex bs[p + 4] && isAsciiHex bs[p + 5]
+          · simp only [hh, ↓reduceIte, Option.some.injEq] at h
+            exact ⟨h ▸ Nat.add_le_add_left (by decide : 2 ≤ 6) p, h ▸ h5⟩
+          · simp [hh] at h
         · simp [h5] at h
       · simp [hu] at h
   · simp [h1] at h
@@ -1173,7 +1122,7 @@ theorem jsonScanStr_esc_eq {bs : List UInt8} {p : Nat}
       | none => none
       | some np => jsonScanStrAtPos bs np 0 := by
   have hLhs : jsonScanStrAtPos bs p 0 = jsonScanStrLoop bs ((bs.length - p - 1) + 1) p 0 := by
-    unfold jsonScanStrAtPos; congr 1; omega
+    unfold jsonScanStrAtPos; congr 1; exact n_sub_eq_succ_pred hp
   rw [hLhs, jsonScanStrLoop_succ]
   simp only [hp, ↓reduceDIte, beq_self_eq_true, ↓reduceIte, hb92,
     show (0x5c == (0x22 : UInt8)) = false by decide, Bool.false_eq_true]
@@ -1184,7 +1133,8 @@ theorem jsonScanStr_esc_eq {bs : List UInt8} {p : Nat}
       have ⟨hge, _⟩ := jsonScanStrEscape_bounds he
       dsimp only; unfold jsonScanStrAtPos
       exact jsonScanStrLoop_fuel_indep bs (bs.length - p - 1) (bs.length - np) np 0
-        (by omega) (le_refl _)
+        (by rw [Nat.sub_sub]; exact Nat.sub_le_sub_left (Nat.le_of_succ_le hge) bs.length)
+        (le_refl _)
 
 theorem jsonScanStr_step_utf8 {bs : List UInt8} {p st : Nat} (hp : p < bs.length)
     (hst : st ≠ 0 ∨ (st = 0 ∧ bs[p] ≠ 0x22 ∧ bs[p] ≠ 0x5c ∧ ¬ bs[p] < 0x20)) :
@@ -1192,7 +1142,7 @@ theorem jsonScanStr_step_utf8 {bs : List UInt8} {p st : Nat} (hp : p < bs.length
     jsonScanStrAtPos bs p st =
       if st' == 1 then none else jsonScanStrAtPos bs (p + 1) st' := by
   have hLhs : jsonScanStrAtPos bs p st = jsonScanStrLoop bs ((bs.length - (p + 1)) + 1) p st := by
-    unfold jsonScanStrAtPos; congr 1; omega
+    unfold jsonScanStrAtPos; congr 1; rw [Nat.sub_add_eq]; exact n_sub_eq_succ_pred hp
   rw [hLhs, jsonScanStrLoop_succ]; unfold jsonScanStrAtPos
   simp only [hp, ↓reduceDIte]
   rcases hst with hnz | ⟨rfl, h34, h92, h20⟩

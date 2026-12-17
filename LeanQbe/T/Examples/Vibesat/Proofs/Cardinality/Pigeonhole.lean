@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import Std.Internal.Sat.CNF
+public import Std.Internal.Sat.CNF.Entails
 public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas

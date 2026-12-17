@@ -58,6 +58,11 @@ namespace LeanQbe.T.Examples.BRep.Proofs
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (at_div_mul_cancel at_exists_min_pos
+  at_mul_lt_of_pos_left at_mul_lt_of_pos_right bsp_inv_inv bsp_inv_one bsp_ofRat_lt_iff
+  creal_div_pos creal_mul_pos int_mul_abs_bound mp_ofRat_int_add mp_ofRat_int_mul mp_ofRat_int_neg
+  mp_ofRat_int_sub mp_ofRat_one mp_sq_le_implies_abs_le)
+open LeanQbe.T.Examples.BRep.Proofs (creal_ball_self creal_distSq_nonneg)
 
 /-! ## 0. Local `noncomputable` `Lean.Grind` Ordered-Field Setup (`0` `CReal.pow`) -/
 
@@ -72,25 +77,11 @@ private noncomputable def mpCRealZPowNC (x : CReal) : Int → CReal
 private noncomputable local instance : Pow CReal Nat := ⟨mpCRealPowNC⟩
 private noncomputable local instance : Pow CReal Int := ⟨mpCRealZPowNC⟩
 
-private theorem mp_inv_one : (1 : CReal)⁻¹ = 1 := by
-  have h := CReal.mul_inv_cancel CReal.one_ne_zero
-  rwa [CReal.one_mul] at h
-
-private theorem mp_inv_inv (a : CReal) : a⁻¹⁻¹ = a := by
-  by_cases ha : a = 0
-  · subst ha; rw [CReal.inv_zero, CReal.inv_zero]
-  · have hne : a⁻¹ ≠ 0 := fun h0 => by
-      have h := CReal.mul_inv_cancel ha
-      rw [h0, CReal.mul_zero] at h
-      exact CReal.one_ne_zero h.symm
-    have h2 := congrArg (a * ·) (CReal.mul_inv_cancel hne)
-    rwa [← CReal.mul_assoc, CReal.mul_inv_cancel ha, CReal.one_mul, CReal.mul_one] at h2
-
 private theorem mp_zpow_neg (a : CReal) (n : Int) :
     mpCRealZPowNC a (-n) = (mpCRealZPowNC a n)⁻¹ := by
   cases n with
-  | ofNat k => cases k with | zero => exact mp_inv_one.symm | succ _ => rfl
-  | negSucc j => exact (mp_inv_inv (mpCRealPowNC a (j + 1))).symm
+  | ofNat k => cases k with | zero => exact bsp_inv_one.symm | succ _ => rfl
+  | negSucc j => exact (bsp_inv_inv (mpCRealPowNC a (j + 1))).symm
 
 private noncomputable local instance : Lean.Grind.Field CReal where
   nsmul := ⟨fun (n : Nat) (a : CReal) => (n : CReal) * a⟩
@@ -153,99 +144,13 @@ private local instance : Lean.Grind.OrderedAdd CReal where
     rwa [CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero,
       CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero] at h'⟩
 
-private theorem mp_mul_lt_of_pos_left {a b c : CReal} (h : a < b) (hc : (0 : CReal) < c) :
-    c * a < c * b := by
-  refine ⟨CReal.mul_le_mul_of_nonneg_left h.1 hc.1, fun heq => ?_⟩
-  have h0 : c * (b - a) = 0 := by rw [CReal.mul_sub, heq, CReal.sub_self]
-  rcases CReal.mul_eq_zero_iff.mp h0 with hc0 | hba0
-  · exact hc.2 hc0.symm
-  · exact h.2 (CReal.sub_eq_zero_iff.mp hba0).symm
-
-private theorem mp_mul_lt_of_pos_right {a b c : CReal} (h : a < b) (hc : (0 : CReal) < c) :
-    a * c < b * c := by
-  rw [CReal.mul_comm a c, CReal.mul_comm b c]
-  exact mp_mul_lt_of_pos_left h hc
-
 private local instance : Lean.Grind.OrderedRing CReal where
   zero_lt_one := cReal_zero_lt_one
-  mul_lt_mul_of_pos_left := mp_mul_lt_of_pos_left
-  mul_lt_mul_of_pos_right := mp_mul_lt_of_pos_right
+  mul_lt_mul_of_pos_left := at_mul_lt_of_pos_left
+  mul_lt_mul_of_pos_right := at_mul_lt_of_pos_right
 
 attribute [local grind =] CReal.ofRat_add CReal.ofRat_sub CReal.ofRat_neg CReal.ofRat_mul
   CReal.ofRat_le_iff
-
-private theorem mp_ofRat_lt_iff (p q : Rat) : CReal.ofRat p < CReal.ofRat q ↔ p < q :=
-  cReal_ofRat_lt_iff
-
-private theorem mp_ofRat_int_add (a b : Int) :
-    CReal.ofRat ((a + b : Int) : Rat) = CReal.ofRat (a : Rat) + CReal.ofRat (b : Rat) := by
-  rw [Rat.intCast_add, CReal.ofRat_add]
-
-private theorem mp_ofRat_int_sub (a b : Int) :
-    CReal.ofRat ((a - b : Int) : Rat) = CReal.ofRat (a : Rat) - CReal.ofRat (b : Rat) := by
-  rw [Rat.intCast_sub, CReal.ofRat_sub]
-
-private theorem mp_ofRat_int_mul (a b : Int) :
-    CReal.ofRat ((a * b : Int) : Rat) = CReal.ofRat (a : Rat) * CReal.ofRat (b : Rat) := by
-  rw [Rat.intCast_mul, CReal.ofRat_mul]
-
-private theorem mp_ofRat_int_neg (a : Int) :
-    CReal.ofRat ((-a : Int) : Rat) = -CReal.ofRat (a : Rat) := by
-  rw [Rat.intCast_neg, CReal.ofRat_neg]
-
-private theorem mp_mul_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    (0 : CReal) < a * b := by
-  have := mp_mul_lt_of_pos_right ha hb; grind
-
-private theorem mp_div_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    (0 : CReal) < a / b := by
-  have hinv : (0 : CReal) < b⁻¹ := (Lean.Grind.Field.IsOrdered.inv_pos_iff (a := b)).mpr hb
-  rw [CReal.div_eq_mul_inv]; exact mp_mul_pos ha hinv
-
-private theorem mp_div_mul_cancel {a b : CReal} (hb : b ≠ 0) : a / b * b = a := by
-  rw [CReal.div_eq_mul_inv, CReal.mul_assoc, CReal.mul_comm b⁻¹ b,
-    CReal.mul_inv_cancel hb, CReal.mul_one]
-
-private theorem mp_distSq_nonneg (p q : Pt3Real) : (0 : CReal) ≤ distSq p q := by
-  unfold distSq
-  have := CReal.sq_nonneg (p.1 - q.1)
-  have := CReal.sq_nonneg (p.2.1 - q.2.1)
-  have := CReal.sq_nonneg (p.2.2 - q.2.2); grind
-
-private theorem mp_ball_self {p : Pt3Real} {r : CReal} (hr : (0 : CReal) < r) : Ball p r p := by
-  unfold Ball distSq
-  have := mp_mul_pos hr hr; grind
-
-private theorem mp_sq_le_implies_abs_le {x r : CReal} (hr : (0 : CReal) ≤ r)
-    (hsq : x * x ≤ r * r) : -r ≤ x ∧ x ≤ r := by
-  constructor
-  · apply Classical.byContradiction; intro hnot
-    have hlt : r < -x := by grind
-    have hnxPos : (0 : CReal) < -x := by grind
-    have h1 := CReal.mul_le_mul_of_nonneg_left hlt.1 hr
-    have h2 := mp_mul_lt_of_pos_right hlt hnxPos
-    have hsq2 : (-x) * (-x) = x * x := by grind
-    rw [hsq2] at h2; grind
-  · apply Classical.byContradiction; intro hnot
-    have hlt : r < x := by grind
-    have hxPos : (0 : CReal) < x := by grind
-    have h1 := CReal.mul_le_mul_of_nonneg_left hlt.1 hr
-    have h2 := mp_mul_lt_of_pos_right hlt hxPos
-    grind
-
-private theorem mp_min_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    ∃ r : CReal, (0 : CReal) < r ∧ r ≤ a ∧ r ≤ b :=
-  (CReal.le_total a b).elim (fun h => ⟨a, ha, CReal.le_refl a, h⟩)
-    (fun h => ⟨b, hb, h, CReal.le_refl b⟩)
-
-private theorem mp_int_mul_abs_bound {a x B : Int}
-    (ha : -B ≤ a ∧ a ≤ B) (hx : -B ≤ x ∧ x ≤ B) :
-    -(B * B) ≤ a * x ∧ a * x ≤ B * B := by
-  have h1 : 0 ≤ (B - a) * (B - x) := Int.mul_nonneg (by omega) (by omega)
-  have h2 : 0 ≤ (B + a) * (B + x) := Int.mul_nonneg (by omega) (by omega)
-  have h3 : 0 ≤ (B - a) * (B + x) := Int.mul_nonneg (by omega) (by omega)
-  have h4 : 0 ≤ (B + a) * (B - x) := Int.mul_nonneg (by omega) (by omega)
-  constructor <;> grind
 
 /-! ## 1. Exact `i64` Overflow Safety Bounds -/
 
@@ -321,12 +226,12 @@ public theorem minkpEdgeChamfer_in_i64 {p1 p2 : Plane3D} {s1 s2 setback : Int}
   rcases hs2 with ⟨s2l, s2u⟩
   rcases hsb with ⟨sbl, sbu⟩
   unfold minkpCoordBound minkpPlaneDBound bsp3dCoordBound bsp3dPlaneDBound at *
-  have ha1 := mp_int_mul_abs_bound (B := 262144) ⟨by omega, s1u⟩ ⟨a1l, a1u⟩
-  have ha2 := mp_int_mul_abs_bound (B := 262144) ⟨by omega, s2u⟩ ⟨a2l, a2u⟩
-  have hb1 := mp_int_mul_abs_bound (B := 262144) ⟨by omega, s1u⟩ ⟨b1l, b1u⟩
-  have hb2 := mp_int_mul_abs_bound (B := 262144) ⟨by omega, s2u⟩ ⟨b2l, b2u⟩
-  have hc1 := mp_int_mul_abs_bound (B := 262144) ⟨by omega, s1u⟩ ⟨c1l, c1u⟩
-  have hc2 := mp_int_mul_abs_bound (B := 262144) ⟨by omega, s2u⟩ ⟨c2l, c2u⟩
+  have ha1 := int_mul_abs_bound (B := 262144) ⟨by omega, s1u⟩ ⟨a1l, a1u⟩
+  have ha2 := int_mul_abs_bound (B := 262144) ⟨by omega, s2u⟩ ⟨a2l, a2u⟩
+  have hb1 := int_mul_abs_bound (B := 262144) ⟨by omega, s1u⟩ ⟨b1l, b1u⟩
+  have hb2 := int_mul_abs_bound (B := 262144) ⟨by omega, s2u⟩ ⟨b2l, b2u⟩
+  have hc1 := int_mul_abs_bound (B := 262144) ⟨by omega, s1u⟩ ⟨c1l, c1u⟩
+  have hc2 := int_mul_abs_bound (B := 262144) ⟨by omega, s2u⟩ ⟨c2l, c2u⟩
   have hd1 : -(262144 * 274877906944) ≤ s1 * p1.d ∧ s1 * p1.d ≤ 262144 * 274877906944 := by
     have t1 : 0 ≤ s1 * (p1.d + 274877906944) := Int.mul_nonneg (by omega) (by omega)
     have t2 : 0 ≤ s1 * (274877906944 - p1.d) := Int.mul_nonneg (by omega) (by omega)
@@ -502,7 +407,7 @@ public theorem minkpHspaceTree_toSet3_sub_closed (planes : List Plane3D) {p : Pt
   obtain ⟨r, hr, hball⟩ := planePosOpen_open pl hgt
   obtain ⟨q, hq, hint⟩ := hp r hr
   obtain ⟨rq, hrq, hqball⟩ := hint
-  have hIn : (minkpHspaceTree planes).InOpenSet q := hqball q (mp_ball_self hrq)
+  have hIn : (minkpHspaceTree planes).InOpenSet q := hqball q (creal_ball_self hrq)
   have hlt : evalPlaneReal q pl < (0 : CReal) :=
     (minkpHspaceTree_inOpenSet_iff planes q).mp hIn pl hpl
   have hqgt : (0 : CReal) < evalPlaneReal q pl := hball q hq
@@ -525,14 +430,15 @@ public theorem minkpHspaceTree_toSet3_exact (planes : List Plane3D)
   refine ⟨minkpHspaceTree_toSet3_sub_closed planes, fun hp => ?_⟩
   intro r hr
   let D := distSq p w
-  have hDnn : (0 : CReal) ≤ D := mp_distSq_nonneg p w
+  have hDnn : (0 : CReal) ≤ D := creal_distSq_nonneg p w
   have hDenPos : (0 : CReal) < (2 : CReal) * (1 + D) := by
     have h1 : (0 : CReal) < 1 + D := by grind
-    exact mp_mul_pos (by grind) h1
+    exact creal_mul_pos (by grind) h1
   let t1 := r / ((2 : CReal) * (1 + D))
-  have ht1Pos : (0 : CReal) < t1 := mp_div_pos hr hDenPos
-  obtain ⟨t, htPos, htLeHalf, htLeT1⟩ := mp_min_pos (a := (1 : CReal) / (2 : CReal)) (b := t1)
-    (mp_div_pos cReal_zero_lt_one (by grind)) ht1Pos
+  have ht1Pos : (0 : CReal) < t1 := creal_div_pos hr hDenPos
+  obtain ⟨t, htPos, htLeHalf, htLeT1⟩ := at_exists_min_pos (a := (1 : CReal) / (2 : CReal))
+    (b := t1)
+    (creal_div_pos cReal_zero_lt_one (by grind)) ht1Pos
   let q : Pt3Real :=
     (p.1 + t * (w.1 - p.1), p.2.1 + t * (w.2.1 - p.2.1), p.2.2 + t * (w.2.2 - p.2.2))
   have hBall : Ball p r q := by
@@ -543,7 +449,7 @@ public theorem minkpHspaceTree_toSet3_exact (planes : List Plane3D)
     rw [hdist]
     have ht1Bound : t * ((2 : CReal) * (1 + D)) ≤ r := by
       have hm := CReal.mul_le_mul_of_nonneg_right htLeT1 hDenPos.1
-      rwa [show t1 * ((2 : CReal) * (1 + D)) = r from mp_div_mul_cancel hDenPos.2.symm] at hm
+      rwa [show t1 * ((2 : CReal) * (1 + D)) = r from at_div_mul_cancel hDenPos.2.symm] at hm
     have htr : t < r := by
       have : t * (2 : CReal) ≤ t * ((2 : CReal) * (1 + D)) := by
         have := CReal.mul_le_mul_of_nonneg_left (show (2 : CReal) ≤ (2 : CReal) * (1 + D) by grind)
@@ -560,9 +466,9 @@ public theorem minkpHspaceTree_toSet3_exact (planes : List Plane3D)
     have hstep1 : t * (t * D) ≤ t * (r / (2 : CReal)) :=
       CReal.mul_le_mul_of_nonneg_left htD htPos.1
     have hstep2 : t * (r / (2 : CReal)) < r * (r / (2 : CReal)) :=
-      mp_mul_lt_of_pos_right htr (mp_div_pos hr (by grind))
+      at_mul_lt_of_pos_right htr (creal_div_pos hr (by grind))
     have hstep3 : r * (r / (2 : CReal)) < r * r := by
-      have := mp_mul_lt_of_pos_left (show r / (2 : CReal) < r by grind) hr
+      have := at_mul_lt_of_pos_left (show r / (2 : CReal) < r by grind) hr
       exact this
     grind
   have hqOpen : (minkpHspaceTree planes).InOpenSet q := by
@@ -575,7 +481,7 @@ public theorem minkpHspaceTree_toSet3_exact (planes : List Plane3D)
     have hTerm1 : ((1 : CReal) - t) * evalPlaneReal p pl ≤ (0 : CReal) := by
       have := CReal.mul_le_mul_of_nonneg_left hpLe h1mt.1; grind
     have hTerm2 : t * evalPlaneReal w pl < (0 : CReal) := by
-      have := mp_mul_lt_of_pos_left hwLt htPos; grind
+      have := at_mul_lt_of_pos_left hwLt htPos; grind
     grind
   exact ⟨q, hBall, bspInOpenSet_open (minkpHspaceTree planes) hqOpen⟩
 
@@ -586,7 +492,7 @@ public theorem minkpHspaceBoundsOk_slater {planes : List Plane3D} {wit : Pt3Int}
   intro pl hpl
   obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hpl
   rw [evalPlaneReal_pt3OfInt]
-  exact (mp_ofRat_lt_iff _ 0).mpr (Rat.intCast_lt_intCast.mpr (h.2.2.2 i hi).2)
+  exact (bsp_ofRat_lt_iff _ 0).mpr (Rat.intCast_lt_intCast.mpr (h.2.2.2 i hi).2)
 
 /-- **End-to-End Flat Half-Space Builder `Set3` Theorem (`minkp_hspace_bsp_toSet3`):**
 For any bounded half-space list with a Slater witness `w` (e.g., from `MinkpHspaceBoundsOk`),
@@ -679,7 +585,6 @@ private theorem minkp_single_plane_erode_linf_iff (pl : Plane3D) {r : Int} (hr :
     have hz := creal_mul_abs_bound (a := pl.c) hv.2.2
     grind
 
-private theorem mp_ofRat_one : CReal.ofRat ((1 : Int) : Rat) = (1 : CReal) := rfl
 private theorem mp_ofRat_neg_one : CReal.ofRat ((-1 : Int) : Rat) = -(1 : CReal) := by
   rw [mp_ofRat_int_neg]; rfl
 
@@ -959,11 +864,11 @@ public theorem minkpBox_slater_midpoint {b : MinkBoxModel} (hb : b.Wf) :
   let my : CReal := (CReal.ofRat (b.y0 : Rat) + CReal.ofRat (b.y1 : Rat)) / (2 : CReal)
   let mz : CReal := (CReal.ofRat (b.z0 : Rat) + CReal.ofRat (b.z1 : Rat)) / (2 : CReal)
   have hx : CReal.ofRat (b.x0 : Rat) < CReal.ofRat (b.x1 : Rat) :=
-    (mp_ofRat_lt_iff _ _).mpr (Rat.intCast_lt_intCast.mpr hb.2.2.2.2.2.2.2.2.2.2.2.2.1)
+    (bsp_ofRat_lt_iff _ _).mpr (Rat.intCast_lt_intCast.mpr hb.2.2.2.2.2.2.2.2.2.2.2.2.1)
   have hy : CReal.ofRat (b.y0 : Rat) < CReal.ofRat (b.y1 : Rat) :=
-    (mp_ofRat_lt_iff _ _).mpr (Rat.intCast_lt_intCast.mpr hb.2.2.2.2.2.2.2.2.2.2.2.2.2.1)
+    (bsp_ofRat_lt_iff _ _).mpr (Rat.intCast_lt_intCast.mpr hb.2.2.2.2.2.2.2.2.2.2.2.2.2.1)
   have hz : CReal.ofRat (b.z0 : Rat) < CReal.ofRat (b.z1 : Rat) :=
-    (mp_ofRat_lt_iff _ _).mpr (Rat.intCast_lt_intCast.mpr hb.2.2.2.2.2.2.2.2.2.2.2.2.2.2)
+    (bsp_ofRat_lt_iff _ _).mpr (Rat.intCast_lt_intCast.mpr hb.2.2.2.2.2.2.2.2.2.2.2.2.2.2)
   refine ⟨(mx, my, mz), ?_⟩
   unfold HspaceOpenSet3 MinkBoxModel.planes
   simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, evalPlaneReal,
@@ -1123,7 +1028,7 @@ public theorem minkp_edge_chamfer_removes_edge (p1 p2 : Plane3D) (s1 s2 setback 
     (0 : CReal) < evalPlaneReal p (minkpEdgeChamferPlane p1 p2 s1 s2 setback) := by
   rw [minkp_edge_chamfer_eval, hp1, hp2]
   have hpos : (0 : CReal) < CReal.ofRat (setback : Rat) :=
-    (mp_ofRat_lt_iff 0 _).mpr (Rat.intCast_pos.mpr hsb)
+    (bsp_ofRat_lt_iff 0 _).mpr (Rat.intCast_pos.mpr hsb)
   grind
 
 /-- Exact corner-chamfer evaluation identity: `ch(p) = p1(p) + p2(p) + p3(p) + setback`. -/
@@ -1144,7 +1049,7 @@ public theorem minkp_corner_chamfer_removes_corner (p1 p2 p3 : Plane3D) (setback
     (0 : CReal) < evalPlaneReal p (minkpCornerChamferPlane p1 p2 p3 setback) := by
   rw [minkp_corner_chamfer_eval, hp1, hp2, hp3]
   have hpos : (0 : CReal) < CReal.ofRat (setback : Rat) :=
-    (mp_ofRat_lt_iff 0 _).mpr (Rat.intCast_pos.mpr hsb)
+    (bsp_ofRat_lt_iff 0 _).mpr (Rat.intCast_pos.mpr hsb)
   grind
 
 /-- **End-to-End Polyhedral Chamfer `Set3` Theorem (`minkp_chamfer_set3_exact`):**
@@ -1351,7 +1256,7 @@ public theorem minkp_eroded_slater_implies_base {planes : List Plane3D} {r : Int
     have hPosR :
         (0 : CReal) <
           CReal.ofRat (r : Rat) * CReal.ofRat (minkpSupportNorm (planes[i]'hi) mk : Rat) := by
-      rw [← mp_ofRat_int_mul]; exact (mp_ofRat_lt_iff 0 _).mpr (Rat.intCast_pos.mpr hPos)
+      rw [← mp_ofRat_int_mul]; exact (bsp_ofRat_lt_iff 0 _).mpr (Rat.intCast_pos.mpr hPos)
     grind
 
 /-- **End-to-End Polyhedral Shelling `Set3` Theorem (`minkp_shell_set3_exact`):**
@@ -1479,7 +1384,7 @@ public theorem minkp_shell_wall_thickness_linf {planes : List Plane3D} {r : Int}
   have hPosProd : (0 : CReal) < rr * hNorm := by
     have hP := (minkpSupportNorm_bounds (mk := 0) (hOk.2.2.2.2.2 i hi).1 (by omega) hOk.2.2.1).2.2.1
     dsimp only [rr, hNorm]; rw [← mp_ofRat_int_mul]
-    exact (mp_ofRat_lt_iff 0 _).mpr (Rat.intCast_pos.mpr hP)
+    exact (bsp_ofRat_lt_iff 0 _).mpr (Rat.intCast_pos.mpr hP)
   have hGapSq : (rr * hNorm) * (rr * hNorm) ≤ pt3Dot n (pt3Sub q p) * pt3Dot n (pt3Sub q p) :=
     CReal.le_trans (CReal.mul_le_mul_of_nonneg_left hGap hPosProd.1)
       (CReal.mul_le_mul_of_nonneg_right hGap (CReal.le_trans hPosProd.1 hGap))
@@ -1514,7 +1419,7 @@ public theorem minkp_shell_wall_thickness_linf {planes : List Plane3D} {r : Int}
         pt3NormSq n = CReal.ofRat ((pl.a * pl.a + pl.b * pl.b + pl.c * pl.c : Int) : Rat) := by
       dsimp only [n]; unfold pt3NormSq pt3Dot
       simp only [mp_ofRat_int_add, mp_ofRat_int_mul]
-    rw [hLift]; exact (mp_ofRat_lt_iff 0 _).mpr (Rat.intCast_pos.mpr hSqPos)
+    rw [hLift]; exact (bsp_ofRat_lt_iff 0 _).mpr (Rat.intCast_pos.mpr hSqPos)
   have hNormLe := linf_norm_sq_ge_euclid_sq pl
   have hRrSqNn : (0 : CReal) ≤ rr * rr := CReal.sq_nonneg rr
   have hStep : (rr * rr) * pt3NormSq n ≤ pt3NormSq n * distSq p q := by
@@ -1525,7 +1430,7 @@ public theorem minkp_shell_wall_thickness_linf {planes : List Plane3D} {r : Int}
   apply Classical.byContradiction
   intro hnot
   have hlt : distSq p q < rr * rr := by grind
-  have hmul := mp_mul_lt_of_pos_left hlt hNsqPos
+  have hmul := at_mul_lt_of_pos_left hlt hNsqPos
   grind
 
 /-- **Batch Cavity Separation & Witness Soundness (`minkp_shell_cavity_sep_sound`):**
@@ -1587,7 +1492,7 @@ public theorem minkp_shell_cavity_sep_sound {planes : List Plane3D} {verts : Lis
     rw [minkpMaskedPlanes_getElem planes sp.radius 0 0 sp.openMask i hi', evalPlaneReal_pt3OfInt]
     have hI := (hSep.2.2.2.2 0 hSep.1).2.2.2 i hi'
     simp only [hLinf, hStr, ↓reduceIte] at hI
-    exact (mp_ofRat_lt_iff _ 0).mpr (Rat.intCast_lt_intCast.mpr hI)
+    exact (bsp_ofRat_lt_iff _ 0).mpr (Rat.intCast_lt_intCast.mpr hI)
 
 /-! ## 7. `#assert_std3` Guards (`100%` of Public Theorems) -/
 

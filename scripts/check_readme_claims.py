@@ -182,6 +182,13 @@ _DUAL_STACK_RE = re.compile(
     r"`?(?:≤\s*)?([0-9][0-9,]*)\s*B`?(?:\s+x86-64)?\s*/\s*"
     r"`?(?:≤\s*)?([0-9][0-9,]*)\s*B`?(?:\s+Arm64)?(?:\s+(?:host|guest))?\s+stack"
 )
+_PREFIX_DUAL_STACK_RE = re.compile(
+    r"(?:(?:host|guest)\s+)?stack\s+`?(?:≤\s*)?([0-9][0-9,]*)`?\s*B`?"
+    r"(?:\s*\(x(?:86-)?64\)|\s+x(?:86-)?64)?\s*/\s*"
+    r"`?(?:≤\s*)?([0-9][0-9,]*)`?\s*B`?"
+    r"(?:\s*\(arm64\)|\s+arm64)?",
+    re.IGNORECASE,
+)
 _SINGLE_STACK_RE = re.compile(r"`?(?:≤\s*)?([0-9][0-9,]*)\s*B`?(?:\s+(?:host|guest))?\s+stack")
 _EXACT_SINGLE_STACK_RE = re.compile(
     r"(`?[≤<≥>]?\s*`?)([0-9][0-9,]*)\s*B`?(?:\s+host)?\s+stack"
@@ -1795,6 +1802,10 @@ def _scope_stack_line(mod_stem: str, line: str) -> str | None:
         )
         if m_guest:
             return line[m_guest.start() : m_guest.end()]
+        if re.search(r"Claims/(?:X64|Arm64)/AriscaWasm\.lean", line) and re.search(
+            r"\bguest\s+stack\b", line
+        ):
+            return line
         return None
     if mod_stem == "CecHybrid":
         out = line
@@ -2078,7 +2089,7 @@ def check_readme_stack_bounds(
             scan_base = block_text.find(scan_line)
             if scan_base < 0:
                 scan_base = 0
-            m_dual = _DUAL_STACK_RE.search(scan_line)
+            m_dual = _DUAL_STACK_RE.search(scan_line) or _PREFIX_DUAL_STACK_RE.search(scan_line)
             if m_dual:
                 got_x64 = int(m_dual.group(1).replace(",", ""))
                 got_arm = int(m_dual.group(2).replace(",", ""))
@@ -2090,11 +2101,13 @@ def check_readme_stack_bounds(
                     )
                 continue
             m_x64 = re.search(
-                rf"Claims/X64/{re.escape(mod_stem)}\.lean[^\n]{{0,40}}?\(\s*{_SINGLE_STACK_RE.pattern}\s*\)",
+                rf"Claims/X64/{re.escape(mod_stem)}\.lean"
+                rf"(?:[^\n]{{0,40}}?\(\s*{_SINGLE_STACK_RE.pattern}\s*\)"
+                rf"|`?\s*,\s*{_SINGLE_STACK_RE.pattern})",
                 scan_line,
             )
             if m_x64:
-                got_x64 = int(m_x64.group(1).replace(",", ""))
+                got_x64 = int((m_x64.group(1) or m_x64.group(2)).replace(",", ""))
                 if got_x64 != x64_exp:
                     lineno = _offset_to_lineno(offsets, scan_base + m_x64.start())
                     errors.append(
@@ -2102,11 +2115,13 @@ def check_readme_stack_bounds(
                         f"{got_x64} B, Claims/ has {x64_exp} B"
                     )
             m_arm = re.search(
-                rf"Claims/Arm64/{re.escape(mod_stem)}\.lean[^\n]{{0,40}}?\(\s*{_SINGLE_STACK_RE.pattern}\s*\)",
+                rf"Claims/Arm64/{re.escape(mod_stem)}\.lean"
+                rf"(?:[^\n]{{0,40}}?\(\s*{_SINGLE_STACK_RE.pattern}\s*\)"
+                rf"|`?\s*,\s*{_SINGLE_STACK_RE.pattern})",
                 scan_line,
             )
             if m_arm:
-                got_arm = int(m_arm.group(1).replace(",", ""))
+                got_arm = int((m_arm.group(1) or m_arm.group(2)).replace(",", ""))
                 if got_arm != arm_exp:
                     lineno = _offset_to_lineno(offsets, scan_base + m_arm.start())
                     errors.append(
@@ -2287,16 +2302,6 @@ def run_checks(
                     root, readme_path, readme_text, _stripped_cache=stripped_cache
                 )
             )
-            details_path = root / "docs" / "details_and_claims.md"
-            if details_path.is_file():
-                errors.extend(
-                    check_readme_stack_bounds(
-                        root,
-                        details_path,
-                        details_path.read_text(encoding="utf-8"),
-                        _stripped_cache=stripped_cache,
-                    )
-                )
         readme_real = (
             resolve_cache.resolve_in_root(os.fspath(readme_path))[0]
             if readme_path.exists()
@@ -2309,12 +2314,21 @@ def run_checks(
                 and resolve_cache.resolve_in_root(os.fspath(md_path))[0] == readme_real
             ):
                 continue
+            md_text = md_path.read_text(encoding="utf-8")
             errors.extend(
                 check_readme_links(
                     root,
                     md_path,
-                    md_path.read_text(encoding="utf-8"),
+                    md_text,
                     _resolve_cache=resolve_cache,
+                )
+            )
+            errors.extend(
+                check_readme_stack_bounds(
+                    root,
+                    md_path,
+                    md_text,
+                    _stripped_cache=stripped_cache,
                 )
             )
         claims_dir = root / "LeanQbe" / "Claims"

@@ -14,14 +14,13 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
-import Init.Omega
 
 /-!
 # Arch-Free `QbeCallSpec` & `NativeProc` Contracts for the 43-Function Pure-GPR B-Rep Kernel
@@ -47,15 +46,12 @@ Provides clean, non-vacuous, arch-free `QbeCallSpec brepPureGprFullUnit ...` the
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.BRep.Proofs
 
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open LeanQbe.T.C0Grind
 open LeanQbe.T.Native
 open LeanQbe.T.Exec
 open LeanQbe.T.Examples.Flint.Ref
@@ -69,7 +65,7 @@ open LeanQbe.T.Examples.BRep.Src.TopoName
 open LeanQbe.T.Examples.BRep.Src.CertStage1
 open LeanQbe.T.Examples.BRep.Src.PureGprFull
 open LeanQbe.T.Examples.BRep.Spec
-open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Pure Little-Endian Byte-Slice Codecs & Decidable Guards -/
 
@@ -522,7 +518,75 @@ end
 
 private theorem brepPureGprFullSpecs_nodup :
     (brepPureGprFullSpecs.map SpecEntry.name).Nodup := by
-  decide
+  have h1 : brepPureGprFullSpecs.map SpecEntry.name = brepPureGprFullMod.fns.map Fn.name := by
+    have hs := congrArg (List.map Prod.fst) brepPureGprFullSpecs_sigs
+    simpa [List.map_map, Function.comp_def, SpecEntry.sig, Fn.sig] using hs
+  rw [h1]
+  exact (List.nodup_append.mp brepPureGprFullMod_ok.nodup).1
+
+private theorem maxArena_lt_pow64 : maxNativeArenaBytes < 2 ^ 64 := by decide
+private theorem maxArena_le_pow64 : maxNativeArenaBytes ≤ 2 ^ 64 := by decide
+private theorem maxArena_lt_pow58 : maxNativeArenaBytes < 2 ^ 58 := by decide
+private theorem maxArena_lt_pow56 : maxNativeArenaBytes < 2 ^ 56 := by decide
+
+private theorem le_pow64_of_arena {n : Nat} (h : n ≤ maxNativeArenaBytes) : n ≤ 2 ^ 64 :=
+  Nat.le_trans h maxArena_le_pow64
+
+private theorem lt_pow64_of_arena {n : Nat} (h : n ≤ maxNativeArenaBytes) : n < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt h maxArena_lt_pow64
+
+private theorem le_of_mul_le {k n b : Nat} (hk : 0 < k) (h : k * n ≤ b) : n ≤ b :=
+  Nat.le_trans (Nat.le_mul_of_pos_left n hk) h
+
+private theorem lt_pow58_of_mul_arena {k n : Nat} (hk : 0 < k)
+    (h : k * n ≤ maxNativeArenaBytes) : n < 2 ^ 58 :=
+  Nat.lt_of_le_of_lt (le_of_mul_le hk h) maxArena_lt_pow58
+
+private theorem lt_pow56_of_mul_arena {k n : Nat} (hk : 0 < k)
+    (h : k * n ≤ maxNativeArenaBytes) : n < 2 ^ 56 :=
+  Nat.lt_of_le_of_lt (le_of_mul_le hk h) maxArena_lt_pow56
+
+private theorem take_len_of_mul_succ {α : Type} {bs : List α} {s n : Nat}
+    (hl : bs.length = s * (n + 1)) : (bs.take s).length = s := by
+  rw [List.length_take, hl, Nat.mul_succ]
+  exact Nat.min_eq_left (Nat.le_add_left s (s * n))
+
+private theorem drop_len_of_mul_succ {α : Type} {bs : List α} {s n : Nat}
+    (hl : bs.length = s * (n + 1)) : (bs.drop s).length = s * n := by
+  rw [List.length_drop, hl, Nat.mul_succ, Nat.add_sub_cancel]
+
+private theorem add_mul_eq_mul_succ (s n : Nat) : s + s * n = s * (n + 1) := by
+  rw [Nat.mul_succ, Nat.add_comm]
+
+private theorem mul_le_of_mul_succ_le {s n b : Nat} (h : s * (n + 1) ≤ b) : s * n ≤ b :=
+  Nat.le_trans (by rw [Nat.mul_succ]; exact Nat.le_add_right _ _) h
+
+private theorem mul_step_add_le {s n k off w : Nat}
+    (hk : k < n) (hoff : off + w ≤ s) : s * k + off + w ≤ s * n := by
+  have h1 : s * k + (off + w) ≤ s * k + s := Nat.add_le_add_left hoff (s * k)
+  rw [Nat.add_assoc]
+  exact Nat.le_trans h1 (by rw [← Nat.mul_succ]; exact Nat.mul_le_mul_left s hk)
+
+private theorem bv64_add1_toNat_cs {k : BitVec 64} {n : Nat}
+    (hk : k.toNat < n) (hn : n < 2 ^ 64) : (k + 1#64).toNat = k.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hk hn)]
+
+private theorem nat_sub_step_cs {k : BitVec 64} {n : Nat}
+    (hk : k.toNat < n) (hn : n < 2 ^ 64) : n - (k + 1#64).toNat < n - k.toNat := by
+  rw [bv64_add1_toNat_cs hk hn]
+  exact Nat.sub_lt_sub_left hk (Nat.lt_succ_self _)
+
+private theorem nat_le_succ_of_lt_cs {k : BitVec 64} {n : Nat}
+    (hk : k.toNat < n) (hn : n < 2 ^ 64) : (k + 1#64).toNat ≤ n := by
+  rw [bv64_add1_toNat_cs hk hn]; exact hk
+
+private theorem nat_lt_of_lt_succ_ne {j k : Nat} (h : j < k + 1) (hne : j ≠ k) : j < k :=
+  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h) hne
+
+private theorem nat_not_ge_3 {x k : Nat} (hle : x ≤ 2) (h : x = k + 3) : False := by
+  subst h
+  exact Nat.not_le_of_gt (Nat.lt_of_lt_of_le (by decide : 2 < 3) (Nat.le_add_left 3 k)) hle
 
 private theorem brepPureGprFullEnv_has {e : SpecEntry}
     (hmem : e ∈ brepPureGprFullSpecs) (hnoex : e.noExit = false) :
@@ -574,19 +638,28 @@ private theorem loadVal_i32_of_eq_At_off {p : BitVec 64} {bs : List UInt8} {R : 
   let b1 := bs.take off
   let b2 := (bs.drop off).take 4
   let b3 := bs.drop (off + 4)
-  have hl1 : b1.length = off := by simp [b1]; omega
-  have hl2 : b2.length = 4 := by simp [b2]; omega
-  have hl3 : b3.length = bs.length - (off + 4) := by simp [b3]
+  have hoffLe : off ≤ bs.length := Nat.le_trans (Nat.le_add_right off 4) hoff
+  have hl1 : b1.length = off := by rw [List.length_take]; exact Nat.min_eq_left hoffLe
+  have hl2 : b2.length = 4 := by
+    rw [List.length_take, List.length_drop]
+    exact Nat.min_eq_left (Nat.le_sub_of_add_le' hoff)
+  have hl3 : b3.length = bs.length - (off + 4) := List.length_drop
+  have h23 : b2.length + b3.length = bs.length - off := by
+    rw [hl2, hl3, Nat.sub_add_eq, Nat.add_sub_of_le (Nat.le_sub_of_add_le' hoff)]
+  have h123 : b1.length + (b2 ++ b3).length = bs.length := by
+    rw [List.length_append, h23, hl1, Nat.add_sub_of_le hoffLe]
   have hdrop : bs.drop off = b2 ++ b3 := by
     have h := (List.take_append_drop 4 (bs.drop off)).symm
     simpa [b2, b3, List.drop_drop, Nat.add_comm] using h
   have hcat : bs = b1 ++ (b2 ++ b3) := by
     rw [← hdrop]; exact (List.take_append_drop off bs).symm
-  have hsep1 := Mem.At_append_sep b1 (b2 ++ b3) p (by simp [hl1, hl2, hl3]; omega)
-  have hsep2 := Mem.At_append_sep b2 b3 (p + BitVec.ofNat 64 off) (by simp [hl2, hl3]; omega)
+  have hsep1 := Mem.At_append_sep b1 (b2 ++ b3) p (h123.symm ▸ hfit)
+  have hsep2 := Mem.At_append_sep b2 b3 (p + BitVec.ofNat 64 off)
+    (h23.symm ▸ Nat.le_trans (Nat.sub_le _ _) hfit)
   rw [← hcat, hl1, hsep2, eq_At_4_eq_cell32 (p + BitVec.ofNat 64 off) hl2] at hsep1
   rw [hsep1] at hm
-  exact loadVal_cell (t := i32) (by decide) (by framecalc using hm)
+  exact loadVal_cell (t := i32) (by decide)
+    (fperm% hm : (cell (t := i32) (p + BitVec.ofNat 64 off) (decodeWord32LE b2) ⋆ _) m)
 
 private theorem loadVal_i64_of_eq_At_off {p : BitVec 64} {bs : List UInt8} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (Eq (bs.At p) ⋆ R) m) (hfit : bs.length ≤ 2 ^ 64)
@@ -596,19 +669,28 @@ private theorem loadVal_i64_of_eq_At_off {p : BitVec 64} {bs : List UInt8} {R : 
   let b1 := bs.take off
   let b2 := (bs.drop off).take 8
   let b3 := bs.drop (off + 8)
-  have hl1 : b1.length = off := by simp [b1]; omega
-  have hl2 : b2.length = 8 := by simp [b2]; omega
-  have hl3 : b3.length = bs.length - (off + 8) := by simp [b3]
+  have hoffLe : off ≤ bs.length := Nat.le_trans (Nat.le_add_right off 8) hoff
+  have hl1 : b1.length = off := by rw [List.length_take]; exact Nat.min_eq_left hoffLe
+  have hl2 : b2.length = 8 := by
+    rw [List.length_take, List.length_drop]
+    exact Nat.min_eq_left (Nat.le_sub_of_add_le' hoff)
+  have hl3 : b3.length = bs.length - (off + 8) := List.length_drop
+  have h23 : b2.length + b3.length = bs.length - off := by
+    rw [hl2, hl3, Nat.sub_add_eq, Nat.add_sub_of_le (Nat.le_sub_of_add_le' hoff)]
+  have h123 : b1.length + (b2 ++ b3).length = bs.length := by
+    rw [List.length_append, h23, hl1, Nat.add_sub_of_le hoffLe]
   have hdrop : bs.drop off = b2 ++ b3 := by
     have h := (List.take_append_drop 8 (bs.drop off)).symm
     simpa [b2, b3, List.drop_drop, Nat.add_comm] using h
   have hcat : bs = b1 ++ (b2 ++ b3) := by
     rw [← hdrop]; exact (List.take_append_drop off bs).symm
-  have hsep1 := Mem.At_append_sep b1 (b2 ++ b3) p (by simp [hl1, hl2, hl3]; omega)
-  have hsep2 := Mem.At_append_sep b2 b3 (p + BitVec.ofNat 64 off) (by simp [hl2, hl3]; omega)
+  have hsep1 := Mem.At_append_sep b1 (b2 ++ b3) p (h123.symm ▸ hfit)
+  have hsep2 := Mem.At_append_sep b2 b3 (p + BitVec.ofNat 64 off)
+    (h23.symm ▸ Nat.le_trans (Nat.sub_le _ _) hfit)
   rw [← hcat, hl1, hsep2, eq_At_8_eq_cell64 (p + BitVec.ofNat 64 off) hl2] at hsep1
   rw [hsep1] at hm
-  exact loadVal_cell (t := i64) (by decide) (by framecalc using hm)
+  exact loadVal_cell (t := i64) (by decide)
+    (fperm% hm : (cell64 (p + BitVec.ofNat 64 off) (decodeWord64LE b2) ⋆ _) m)
 
 private theorem decodeRecords_length {α : Type} (stride : Nat) (dec : List UInt8 → α) :
     ∀ (n : Nat) (bs : List UInt8), (decodeRecords stride dec n bs).length = n
@@ -640,20 +722,17 @@ private theorem eq_At_recordArray {α : Type} (stride : Nat) (dec : List UInt8 �
     subst hnilBs
     rw [decodeRecords, hnil, emp_iff, ← hm, list_At_nil_eq_empty]
   | n + 1, p, bs, hl, hfit, m, hm => by
-    have hge : stride ≤ stride * (n + 1) := by rw [Nat.mul_succ]; omega
-    have hlTake : (bs.take stride).length = stride := by rw [List.length_take, hl]; omega
-    have hlDrop : (bs.drop stride).length = stride * n := by
-      rw [List.length_drop, hl, Nat.mul_succ]; omega
+    have hlTake : (bs.take stride).length = stride := take_len_of_mul_succ hl
+    have hlDrop : (bs.drop stride).length = stride * n := drop_len_of_mul_succ hl
     have hcat : bs = bs.take stride ++ bs.drop stride := (List.take_append_drop stride bs).symm
-    have hsep := Mem.At_append_sep (bs.take stride) (bs.drop stride) p (by
-      rw [hlTake, hlDrop]; rw [Nat.mul_succ] at hfit; omega)
+    have hsep := Mem.At_append_sep (bs.take stride) (bs.drop stride) p
+      (by rw [hlTake, hlDrop, add_mul_eq_mul_succ]; exact hfit)
     rw [← hcat, hlTake] at hsep
     rw [hsep] at hm
     rw [decodeRecords, hcons]
     exact sep_mono (helem p (bs.take stride) hlTake)
       (sep_mono_r (eq_At_recordArray stride dec ElemAt ArrAt hnil hcons helem n
-        (p + BitVec.ofNat 64 stride) (bs.drop stride) hlDrop (by
-          rw [Nat.mul_succ] at hfit; omega)) hm)
+        (p + BitVec.ofNat 64 stride) (bs.drop stride) hlDrop (mul_le_of_mul_succ_le hfit)) hm)
 
 private theorem eq_At_u32_array :
     ∀ (k : Nat) (p : BitVec 64) (xs : List UInt8),
@@ -665,13 +744,13 @@ private theorem eq_At_u32_array :
     subst this; funext m; apply propext
     simp [array, emp_iff, list_At_nil_eq_empty, eq_comm]
   | k + 1, p, xs, hxs, hle => by
-    have hlt : (xs.take 4).length = 4 := by rw [List.length_take, hxs, Nat.mul_succ]; omega
-    have hld : (xs.drop 4).length = 4 * k := by rw [List.length_drop, hxs, Nat.mul_succ]; omega
+    have hlt : (xs.take 4).length = 4 := take_len_of_mul_succ hxs
+    have hld : (xs.drop 4).length = 4 * k := drop_len_of_mul_succ hxs
     have hcat : xs = xs.take 4 ++ xs.drop 4 := (List.take_append_drop 4 xs).symm
-    have hsep := Mem.At_append_sep (xs.take 4) (xs.drop 4) p (by
-      rw [hlt, hld]; rw [Nat.mul_succ] at hle; omega)
+    have hsep := Mem.At_append_sep (xs.take 4) (xs.drop 4) p
+      (by rw [hlt, hld, add_mul_eq_mul_succ]; exact hle)
     rw [← hcat, hlt, eq_At_4_eq_cell32 p hlt,
-      eq_At_u32_array k (p + 4#64) (xs.drop 4) hld (by omega)] at hsep
+      eq_At_u32_array k (p + 4#64) (xs.drop 4) hld (mul_le_of_mul_succ_le hle)] at hsep
     rw [hsep, List.ofFn_succ]
     simp only [array, Ty.bytes, Ty.size, i32, Fin.val_zero, Fin.val_succ, Nat.mul_zero,
       List.drop_zero]
@@ -688,13 +767,13 @@ private theorem eq_At_u64_array :
     subst this; funext m; apply propext
     simp [emp_iff, list_At_nil_eq_empty, eq_comm]
   | k + 1, p, xs, hxs, hle => by
-    have hlt : (xs.take 8).length = 8 := by rw [List.length_take, hxs, Nat.mul_succ]; omega
-    have hld : (xs.drop 8).length = 8 * k := by rw [List.length_drop, hxs, Nat.mul_succ]; omega
+    have hlt : (xs.take 8).length = 8 := take_len_of_mul_succ hxs
+    have hld : (xs.drop 8).length = 8 * k := drop_len_of_mul_succ hxs
     have hcat : xs = xs.take 8 ++ xs.drop 8 := (List.take_append_drop 8 xs).symm
-    have hsep := Mem.At_append_sep (xs.take 8) (xs.drop 8) p (by
-      rw [hlt, hld]; rw [Nat.mul_succ] at hle; omega)
+    have hsep := Mem.At_append_sep (xs.take 8) (xs.drop 8) p
+      (by rw [hlt, hld, add_mul_eq_mul_succ]; exact hle)
     rw [← hcat, hlt, eq_At_8_eq_cell64 p hlt,
-      eq_At_u64_array k (p + 8#64) (xs.drop 8) hld (by omega)] at hsep
+      eq_At_u64_array k (p + 8#64) (xs.drop 8) hld (mul_le_of_mul_succ_le hle)] at hsep
     rw [hsep, List.ofFn_succ]
     simp only [array64, Fin.val_zero, Fin.val_succ, Nat.mul_zero, List.drop_zero, decodeU64At]
     congr 2; congr 1; funext i
@@ -773,16 +852,17 @@ private theorem eq_At_halfEdgeArrayAt :
     rw [decodeRecords, HalfEdgeArrayAt, emp_iff, ← hm, list_At_nil_eq_empty]
   | n + 1, p, bs, hl, hfit, hpole, m, hm => by
     simp only [halfEdgesPoleBool, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hpole
-    have hlTake : (bs.take 48).length = 48 := by rw [List.length_take, hl, Nat.mul_succ]; omega
-    have hlDrop : (bs.drop 48).length = 48 * n := by rw [List.length_drop, hl, Nat.mul_succ]; omega
+    have hlTake : (bs.take 48).length = 48 := take_len_of_mul_succ hl
+    have hlDrop : (bs.drop 48).length = 48 * n := drop_len_of_mul_succ hl
     have hcat : bs = bs.take 48 ++ bs.drop 48 := (List.take_append_drop 48 bs).symm
-    have hsep := Mem.At_append_sep (bs.take 48) (bs.drop 48) p (by
-      rw [hlTake, hlDrop]; rw [Nat.mul_succ] at hfit; omega)
+    have hsep := Mem.At_append_sep (bs.take 48) (bs.drop 48) p
+      (by rw [hlTake, hlDrop, add_mul_eq_mul_succ]; exact hfit)
     rw [← hcat, hlTake] at hsep
     rw [hsep] at hm
     rw [decodeRecords, HalfEdgeArrayAt]
     refine sep_mono (fun m1 hm1 => ?_)
-      (sep_mono_r (eq_At_halfEdgeArrayAt n (p + 48#64) (bs.drop 48) hlDrop (by omega) hpole.2) hm)
+      (sep_mono_r (eq_At_halfEdgeArrayAt n (p + 48#64) (bs.drop 48) hlDrop
+        (mul_le_of_mul_succ_le hfit) hpole.2) hm)
     let c := bs.take 48
     have hArr := eq_At_u32_array 12 p c hlTake (by decide)
     rw [hArr] at hm1
@@ -814,12 +894,12 @@ private theorem sheetRef_isWatertight_transfer {s1 s2 : SheetRef}
 
 private theorem arena_sum_le_of_dom {abi : NativeAbi} {ins : NativeInputs}
     (hdom : nativeArenaDom abi maxNativeArenaBytes ins = true) :
-    (ins.toList.map List.length).sum + abi.scratch.toList.sum ≤ maxNativeArenaBytes :=
-  of_decide_eq_true (NativeAbi.extra_of_guardDom hdom)
+    (ins.toList.map List.length).sum ≤ maxNativeArenaBytes :=
+  Nat.le_trans (Nat.le_add_right _ _) (of_decide_eq_true (NativeAbi.extra_of_guardDom hdom))
 
 private theorem bv64_toNat_of_nat_le_arena {n : Nat} (h : n ≤ maxNativeArenaBytes) :
     n.toUInt64.toBitVec = BitVec.ofNat 64 n ∧ n.toUInt64.toBitVec.toNat = n := by
-  have hlt : n < 2 ^ 64 := by unfold maxNativeArenaBytes at h; omega
+  have hlt : n < 2 ^ 64 := lt_pow64_of_arena h
   exact ⟨by apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt],
     by simp [Nat.mod_eq_of_lt hlt]⟩
 
@@ -836,11 +916,12 @@ private theorem arena_len_at_le {ins : NativeInputs} {bound i : Nat}
       cases k with
       | zero => simp
       | succ k' =>
-        have := ih k' (Nat.lt_of_succ_lt_succ hk)
-        simp only [List.getElem_cons_succ, List.map_cons, List.sum_cons]; omega
+        simp only [List.getElem_cons_succ, List.map_cons, List.sum_cons]
+        exact Nat.le_trans (ih k' (Nat.lt_of_succ_lt_succ hk)) (Nat.le_add_left _ _)
   have h1 := go ins.toList i (by simpa using hi)
   have h2 : ins.toList[i]'(by simpa using hi) = ins[i] := by simp
-  rw [h2] at h1; omega
+  rw [h2] at h1
+  exact Nat.le_trans h1 hsum
 
 private theorem arenaUnpack_1_0 {ins : NativeInputs}
     {inBufs scrBufs : List (BitVec 64 × List UInt8)}
@@ -851,7 +932,7 @@ private theorem arenaUnpack_1_0 {ins : NativeInputs}
   obtain ⟨hinLen, hinGet⟩ := hin
   obtain ⟨hscrLen, _⟩ := hscr
   cases inBufs with
-  | nil => simp at hinLen; omega
+  | nil => simp at hinLen; exact absurd h0lt (by rw [← hinLen]; exact Nat.not_lt_zero 0)
   | cons b0 restIn =>
     cases scrBufs with
     | cons _ _ => simp at hscrLen
@@ -869,15 +950,15 @@ private theorem arenaUnpack_2_0 {ins : NativeInputs}
   obtain ⟨hinLen, hinGet⟩ := hin
   obtain ⟨hscrLen, _⟩ := hscr
   cases inBufs with
-  | nil => simp at hinLen; omega
+  | nil => simp at hinLen; exact absurd h1lt (by rw [← hinLen]; decide)
   | cons b0 r1 =>
     cases r1 with
-    | nil => simp at hinLen; omega
+    | nil => simp at hinLen; exact absurd h1lt (by rw [← hinLen]; decide)
     | cons b1 restIn =>
       cases scrBufs with
       | cons _ _ => simp at hscrLen
       | nil =>
-        have hb0 : b0.2 = ins[0] := hinGet 0 (by omega)
+        have hb0 : b0.2 = ins[0] := hinGet 0 (Nat.zero_lt_of_lt h1lt)
         have hb1 : b1.2 = ins[1] := hinGet 1 h1lt
         refine ⟨b0.1, b1.1, restIn, by rw [← hb0, ← hb1], rfl, ?_⟩
         rw [← hb0, ← hb1]; simpa [arenaMem, sep_assoc] using hm
@@ -892,19 +973,19 @@ private theorem arenaUnpack_3_0 {ins : NativeInputs}
   obtain ⟨hinLen, hinGet⟩ := hin
   obtain ⟨hscrLen, _⟩ := hscr
   cases inBufs with
-  | nil => simp at hinLen; omega
+  | nil => simp at hinLen; exact absurd h2lt (by rw [← hinLen]; decide)
   | cons b0 r1 =>
     cases r1 with
-    | nil => simp at hinLen; omega
+    | nil => simp at hinLen; exact absurd h2lt (by rw [← hinLen]; decide)
     | cons b1 r2 =>
       cases r2 with
-      | nil => simp at hinLen; omega
+      | nil => simp at hinLen; exact absurd h2lt (by rw [← hinLen]; decide)
       | cons b2 restIn =>
         cases scrBufs with
         | cons _ _ => simp at hscrLen
         | nil =>
-          have hb0 : b0.2 = ins[0] := hinGet 0 (by omega)
-          have hb1 : b1.2 = ins[1] := hinGet 1 (by omega)
+          have hb0 : b0.2 = ins[0] := hinGet 0 (Nat.zero_lt_of_lt h2lt)
+          have hb1 : b1.2 = ins[1] := hinGet 1 (Nat.lt_trans (by decide : 1 < 2) h2lt)
           have hb2 : b2.2 = ins[2] := hinGet 2 h2lt
           refine ⟨b0.1, b1.1, b2.1, restIn, by rw [← hb0, ← hb1, ← hb2], rfl, ?_⟩
           rw [← hb0, ← hb1, ← hb2]; simpa [arenaMem, sep_assoc] using hm
@@ -925,7 +1006,7 @@ private theorem bv32_zext64_toNat_cs (n : Nat) (hn : n < 2 ^ 32) :
     (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = n := by
   have : (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = (n % 2 ^ 32) % 2 ^ 64 := by
     simp [BitVec.zeroExtend, BitVec.toNat_setWidth]
-  rw [this, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (by omega)]
+  rw [this, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (Nat.lt_trans hn (by decide))]
 
 private theorem bv64_ofNat_add_cs (a b : Nat) :
     BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) := by
@@ -938,10 +1019,8 @@ private theorem bv64_stride_add (p k : BitVec 64) (s off : Nat) :
   rw [BitVec.add_assoc]; congr 1
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    BitVec.toNat_ofNat, Nat.mul_comm]
-  have h1 := Nat.mod_mul_mod s k.toNat (2 ^ 64)
-  have h2 := Nat.mul_mod_mod s k.toNat (2 ^ 64)
-  omega
+    BitVec.toNat_ofNat, Nat.mul_comm, Nat.mod_mul_mod, Nat.add_mod, Nat.mod_mod,
+    ← Nat.add_mod, Nat.add_mod_mod]
 
 private theorem loadVal_i32_record {p : BitVec 64} {bs : List UInt8} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (Eq (bs.At p) ⋆ R) m) {stride n : Nat}
@@ -950,14 +1029,32 @@ private theorem loadVal_i32_record {p : BitVec 64} {bs : List UInt8} {R : Mem 64
     loadVal m i32 (p + k * BitVec.ofNat 64 stride + BitVec.ofNat 64 off) =
       some (decodeWord32LE ((((bs.drop (stride * k.toNat)).take stride).drop off).take 4)) := by
   have hbound : stride * k.toNat + off + 4 ≤ bs.length := by
-    have : stride * (k.toNat + 1) ≤ stride * n := Nat.mul_le_mul_left stride (by omega)
-    rw [Nat.mul_succ] at this; omega
-  have hld := loadVal_i32_of_eq_At_off hm (by omega) hbound
+    rw [hl]; exact mul_step_add_le hk hoff
+  have hld := loadVal_i32_of_eq_At_off hm (hl.symm ▸ hfit) hbound
   rw [bv64_stride_add]
   have hslice : (((bs.drop (stride * k.toNat)).take stride).drop off).take 4 =
       (bs.drop (stride * k.toNat + off)).take 4 := by
-    rw [List.drop_take, List.take_take, List.drop_drop, Nat.min_eq_left (by omega)]
+    rw [List.drop_take, List.take_take, List.drop_drop,
+      Nat.min_eq_left (Nat.le_sub_of_add_le' hoff)]
   rwa [hslice]
+
+private theorem loadVal_i32_record_off {p : BitVec 64} {bs : List UInt8} {R : Mem 64 → Prop}
+    {m : Mem 64} (hm : (Eq (bs.At p) ⋆ R) m) {stride n : Nat}
+    (hl : bs.length = stride * n) (hfit : stride * n ≤ 2 ^ 64)
+    {i : Nat} (hi : i < n) (off : Nat) (hoff : off + 4 ≤ stride) :
+    loadVal m i32 (p + BitVec.ofNat 64 (stride * i) + BitVec.ofNat 64 off) =
+      some (BitVec.ofNat 32 (decodeU32At ((bs.drop (stride * i)).take stride) off)) := by
+  have hbound : stride * i + off + 4 ≤ bs.length := by
+    rw [hl]; exact mul_step_add_le hi hoff
+  have h1 := loadVal_i32_of_eq_At_off hm (hl.symm ▸ hfit) hbound
+  have ha : p + BitVec.ofNat 64 (stride * i) + BitVec.ofNat 64 off =
+      p + BitVec.ofNat 64 (stride * i + off) := by
+    rw [BitVec.add_assoc, bv64_ofNat_add_cs]
+  have hs : (((bs.drop (stride * i)).take stride).drop off).take 4 =
+      (bs.drop (stride * i + off)).take 4 := by
+    rw [List.drop_take, List.take_take, List.drop_drop,
+      Nat.min_eq_left (Nat.le_sub_of_add_le' hoff)]
+  rw [ha, decodeU32At_ofNat32, hs]; exact h1
 
 /-! ## 4. Direct Flat-Arena WP Lemmas for Pointer-View Entrypoints (`2`, `11`) -/
 
@@ -992,291 +1089,210 @@ private theorem brep_check_bvh_cover_tree_leaf_wp (Γ : Env)
   let nNodesB := (decodeU64At bView 40).toNat
   let items := decodeRecords 40 decodeDisjointItem nItems bItems
   let steps := decodeRecords 32 decodeBvhCoverStep nSteps bSteps
-  have hMax64 : maxNativeArenaBytes ≤ 2 ^ 64 := by decide
+  have hViewFit : bView.length ≤ 2 ^ 64 := by rw [hViewLen]; decide
   have hmView : (Eq (bView.At viewPtr) ⋆ (Eq (bItems.At itemsPtr) ⋆
-      Eq (bSteps.At stepsPtr) ⋆ R)) m := by framecalc using hm
+      Eq (bSteps.At stepsPtr) ⋆ R)) m := fperm% hm
   have hmItems : (Eq (bItems.At itemsPtr) ⋆ (Eq (bView.At viewPtr) ⋆
-      Eq (bSteps.At stepsPtr) ⋆ R)) m := by framecalc using hm
+      Eq (bSteps.At stepsPtr) ⋆ R)) m := fperm% hm
   have hmSteps : (Eq (bSteps.At stepsPtr) ⋆ (Eq (bView.At viewPtr) ⋆
-      Eq (bItems.At itemsPtr) ⋆ R)) m := by framecalc using hm
+      Eq (bItems.At itemsPtr) ⋆ R)) m := fperm% hm
   have hLdV0 : loadVal m i64 viewPtr = some (decodeU64At bView 0) := by
-    simpa [decodeU64At] using loadVal_i64_of_eq_At_off hmView (by omega) (off := 0) (by omega)
+    simpa [decodeU64At] using
+      loadVal_i64_of_eq_At_off hmView hViewFit (off := 0) (by rw [hViewLen]; decide)
   have hLdV8 : loadVal m i64 (viewPtr + 8#64) = some (decodeU64At bView 8) :=
-    loadVal_i64_of_eq_At_off hmView (by omega) (off := 8) (by omega)
+    loadVal_i64_of_eq_At_off hmView hViewFit (off := 8) (by rw [hViewLen]; decide)
   have hLdV32 : loadVal m i64 (viewPtr + 32#64) = some (decodeU64At bView 32) :=
-    loadVal_i64_of_eq_At_off hmView (by omega) (off := 32) (by omega)
+    loadVal_i64_of_eq_At_off hmView hViewFit (off := 32) (by rw [hViewLen]; decide)
   have hLdV40 : loadVal m i64 (viewPtr + 40#64) = some (decodeU64At bView 40) :=
-    loadVal_i64_of_eq_At_off hmView (by omega) (off := 40) (by omega)
+    loadVal_i64_of_eq_At_off hmView hViewFit (off := 40) (by rw [hViewLen]; decide)
+  have hItFit64 : 40 * nItems ≤ 2 ^ 64 := le_pow64_of_arena hItemsFit
+  have hStFit64 : 32 * nSteps ≤ 2 ^ 64 := le_pow64_of_arena hStepsFit
+  have hItLt64 : nItems < 2 ^ 64 := lt_pow64_of_arena (le_of_mul_le (by decide) hItemsFit)
+  have hStLt64 : nSteps < 2 ^ 64 := lt_pow64_of_arena (le_of_mul_le (by decide) hStepsFit)
   have hItLen64 : (BitVec.ofNat 64 nItems).toNat = nItems := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hItLt64]
   have hStLen64 : (BitVec.ofNat 64 nSteps).toNat = nSteps := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  unfold Func.wp brep_check_bvh_cover_tree_body
-  sym =>
-    fsteps_nogrp
-    · ftactic => exact ⟨Or.inr rfl, fun h => absurd h (by decide)⟩
-    · ftactic =>
-        apply wp_load64_cs hLdV32
-        sym =>
-          fsteps_nogrp
-          · ftactic => exact ⟨Or.inr rfl, fun h => absurd h (by decide)⟩
-          · ftactic =>
-              apply wp_load64_cs hLdV40
-              sym =>
-                fsteps_nogrp
-                · ftactic => exact ⟨Or.inr rfl, fun h => absurd h (by decide)⟩
-                · ftactic =>
-                    apply wp_load64_cs hLdV0; sym => fsteps_nogrp; ftactic =>
-                    apply wp_load64_cs hLdV8; sym => fsteps_nogrp; ftactic =>
-                    apply wp_load64_cs hLdV32; sym => fsteps_nogrp; ftactic =>
-                    apply wp_load64_cs hLdV40
-                    have hStPos : 0 < nSteps := Classical.byContradiction fun h0 => by
-                      have hne : BitVec.ofNat 64 nSteps ≠ 0#64 := by assumption
-                      have hz : nSteps = 0 := by omega
-                      exact hne (by simp [hz])
-                    have hAPos : 0 < nNodesA := Classical.byContradiction fun h0 => by
-                      have hne : decodeU64At bView 32 ≠ 0#64 := by assumption
-                      apply hne; apply BitVec.eq_of_toNat_eq; change nNodesA = 0; omega
-                    have hBPos : 0 < nNodesB := Classical.byContradiction fun h0 => by
-                      have hne : decodeU64At bView 40 ≠ 0#64 := by assumption
-                      apply hne; apply BitVec.eq_of_toNat_eq; change nNodesB = 0; omega
-                    sym =>
-                      fsteps_nogrp; ftactic =>
-                      floop_inv
-                        (inv := fun (k, ()) ml =>
-                          ml = m ∧ k.toNat ≤ nSteps ∧
-                          ∀ (j : Nat) (hj : j < k.toNat) (hjL : j < steps.length),
-                            let s := steps[j]'hjL
-                            ∃ (idx : Nat) (hIdx : idx < items.length),
-                              (items[idx]'hIdx).nodeA = s.nodeA ∧
-                              (items[idx]'hIdx).nodeB = s.nodeB)
-                        (μ := fun (k, ()) => nSteps - k.toNat)
-                      · fjump
-                        exact ⟨rfl, Nat.zero_le _, fun j hj _ => by change j < 0 at hj; omega⟩
-                      · rename_i ih hkLe hOkCur
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                              have hkLt : k.toNat < nSteps := by
-                                have hlt : k.toNat < (BitVec.ofNat 64 nSteps).toNat := by assumption
-                                omega
-                              have hkLtSt : k.toNat < steps.length := by
-                                simp only [steps, decodeRecords_length]; exact hkLt
-                              have hStEq := decodeRecords_getElem 32 decodeBvhCoverStep nSteps
-                                bSteps k.toNat hkLt
-                              let st := steps[k.toNat]'hkLtSt
-                              have hLdKind : loadVal m i32 (stepsPtr + k * (32 : BitVec 64)) =
-                                  some st.kind := by
-                                have h0 := loadVal_i32_record hmSteps hStepsLen (by omega) k hkLt
-                                  (off := 0) (by decide)
-                                simpa [st, steps, hStEq, decodeBvhCoverStep] using h0
-                              have hLdNa : loadVal m i32
-                                  (stepsPtr + k * (32 : BitVec 64) + 4#64) =
-                                  some (BitVec.ofNat 32 st.nodeA) := by
-                                have h0 := loadVal_i32_record hmSteps hStepsLen (by omega) k hkLt
-                                  (off := 4) (by decide)
-                                simpa [st, steps, hStEq, decodeBvhCoverStep, decodeU32At_ofNat32]
-                                  using h0
-                              have hLdNb : loadVal m i32
-                                  (stepsPtr + k * (32 : BitVec 64) + 8#64) =
-                                  some (BitVec.ofNat 32 st.nodeB) := by
-                                have h0 := loadVal_i32_record hmSteps hStepsLen (by omega) k hkLt
-                                  (off := 8) (by decide)
-                                simpa [st, steps, hStEq, decodeBvhCoverStep, decodeU32At_ofNat32]
-                                  using h0
-                              have hLdC0 : loadVal m i32
-                                  (stepsPtr + k * (32 : BitVec 64) + 12#64) =
-                                  some (BitVec.ofNat 32 st.child0) := by
-                                have h0 := loadVal_i32_record hmSteps hStepsLen (by omega) k hkLt
-                                  (off := 12) (by decide)
-                                simpa [st, steps, hStEq, decodeBvhCoverStep, decodeU32At_ofNat32]
-                                  using h0
-                              have hLdC1 : loadVal m i32
-                                  (stepsPtr + k * (32 : BitVec 64) + 16#64) =
-                                  some (BitVec.ofNat 32 st.child1) := by
-                                have h0 := loadVal_i32_record hmSteps hStepsLen (by omega) k hkLt
-                                  (off := 16) (by decide)
-                                simpa [st, steps, hStEq, decodeBvhCoverStep, decodeU32At_ofNat32]
-                                  using h0
-                              have hNa32 : st.nodeA < 2 ^ 32 := by
-                                simp only [st, steps, hStEq, decodeBvhCoverStep]
-                                exact decodeU32At_lt _ 4
-                              have hNb32 : st.nodeB < 2 ^ 32 := by
-                                simp only [st, steps, hStEq, decodeBvhCoverStep]
-                                exact decodeU32At_lt _ 8
-                              have hC032 : st.child0 < 2 ^ 32 := by
-                                simp only [st, steps, hStEq, decodeBvhCoverStep]
-                                exact decodeU32At_lt _ 12
-                              have hk1 : (k + 1#64).toNat = k.toNat + 1 := by
-                                rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                                  Nat.mod_eq_of_lt (by omega)]
-                              apply wp_load32_cs hLdKind; sym => fsteps_nogrp; ftactic =>
-                              apply wp_load32_cs hLdNa; sym => fsteps_nogrp; ftactic =>
-                              apply wp_load32_cs hLdNb
-                              sym =>
-                                fsteps_nogrp
-                                all_goals try (ftactic => apply ret6_ok)
-                                ftactic =>
-                              sym =>
-                                fsteps
-                                · ftactic =>
-                                    apply wp_load32_cs hLdC0
-                                    sym =>
-                                      fsteps_nogrp
-                                      all_goals try (ftactic => apply ret6_ok)
-                                      ftactic =>
-                                    let idxBv : BitVec 64 :=
-                                      BitVec.zeroExtend 64 (BitVec.ofNat 32 st.child0)
-                                    have hIdxToNat : idxBv.toNat = st.child0 :=
-                                      bv32_zext64_toNat_cs _ hC032
-                                    have hIdxLt : st.child0 < nItems := by
-                                      have hge : ¬ nItems % 2 ^ 64 ≤
-                                          st.child0 % 2 ^ 32 % 2 ^ 64 := by assumption
-                                      rw [Nat.mod_eq_of_lt hC032, Nat.mod_eq_of_lt (by omega),
-                                        Nat.mod_eq_of_lt (by omega)] at hge
-                                      omega
-                                    have hIdxLtIt : st.child0 < items.length := by
-                                      simp only [items, decodeRecords_length]; exact hIdxLt
-                                    have hItEq := decodeRecords_getElem 40 decodeDisjointItem
-                                      nItems bItems st.child0 hIdxLt
-                                    let it := items[st.child0]'hIdxLtIt
-                                    have hLdItA : loadVal m i32
-                                        (itemsPtr + idxBv * (40 : BitVec 64)) =
-                                        some (BitVec.ofNat 32 it.nodeA) := by
-                                      have h0 := loadVal_i32_record hmItems hItemsLen (by omega)
-                                        idxBv (by rw [hIdxToNat]; exact hIdxLt) (off := 0)
-                                        (by decide)
-                                      simpa [it, items, hIdxToNat, hItEq, decodeDisjointItem,
-                                        decodeU32At_ofNat32] using h0
-                                    have hLdItB : loadVal m i32
-                                        (itemsPtr + idxBv * (40 : BitVec 64) + 4#64) =
-                                        some (BitVec.ofNat 32 it.nodeB) := by
-                                      have h0 := loadVal_i32_record hmItems hItemsLen (by omega)
-                                        idxBv (by rw [hIdxToNat]; exact hIdxLt) (off := 4)
-                                        (by decide)
-                                      simpa [it, items, hIdxToNat, hItEq, decodeDisjointItem,
-                                        decodeU32At_ofNat32] using h0
-                                    have hItA32 : it.nodeA < 2 ^ 32 := by
-                                      simp only [it, items, hItEq, decodeDisjointItem]
-                                      exact decodeU32At_lt _ 0
-                                    have hItB32 : it.nodeB < 2 ^ 32 := by
-                                      simp only [it, items, hItEq, decodeDisjointItem]
-                                      exact decodeU32At_lt _ 4
-                                    apply wp_load32_cs hLdItA
-                                    sym =>
-                                      fsteps_nogrp
-                                      all_goals try (ftactic => apply ret6_ok)
-                                      ftactic =>
-                                    apply wp_load32_cs hLdItB
-                                    sym =>
-                                      fsteps_nogrp
-                                      all_goals try (ftactic => apply ret6_ok)
-                                      · ftactic =>
-                                          change nSteps - (k + 1#64).toNat < nSteps - k.toNat; omega
-                                      · ftactic =>
-                                          have hEqA : it.nodeA = st.nodeA := by
-                                            have h0 :
-                                                BitVec.zeroExtend 64 (BitVec.ofNat 32 it.nodeA) =
-                                                BitVec.zeroExtend 64 (BitVec.ofNat 32 st.nodeA) :=
-                                              by assumption
-                                            have h1 := congrArg BitVec.toNat h0
-                                            rw [bv32_zext64_toNat_cs _ hItA32,
-                                              bv32_zext64_toNat_cs _ hNa32] at h1
-                                            exact h1
-                                          have hEqB : it.nodeB = st.nodeB := by
-                                            have h0 :
-                                                BitVec.zeroExtend 64 (BitVec.ofNat 32 it.nodeB) =
-                                                BitVec.zeroExtend 64 (BitVec.ofNat 32 st.nodeB) :=
-                                              by assumption
-                                            have h1 := congrArg BitVec.toNat h0
-                                            rw [bv32_zext64_toNat_cs _ hItB32,
-                                              bv32_zext64_toNat_cs _ hNb32] at h1
-                                            exact h1
-                                          refine ⟨rfl, by change (k + 1#64).toNat ≤ _; omega,
-                                            fun j hj hjL => ?_⟩
-                                          change j < (k + 1#64).toNat at hj
-                                          by_cases hjEq : j = k.toNat
-                                          · subst hjEq; exact ⟨st.child0, hIdxLtIt, hEqA, hEqB⟩
-                                          · exact hOkCur j (by omega) hjL
-                                · ftactic =>
-                                    apply wp_load32_cs hLdC0; sym => fsteps_nogrp; ftactic =>
-                                    apply wp_load32_cs hLdC1
-                                    sym =>
-                                      fsteps_nogrp
-                                      all_goals try (ftactic => apply ret6_ok)
-                                      ftactic =>
-                                    sym =>
-                                      fsteps
-                                      all_goals try (ftactic => apply ret6_ok)
-                                      · ftactic =>
-                                          have hNotSplit := hLeafOnly st (List.getElem_mem hkLtSt)
-                                          exact absurd (by assumption : st.kind = 1#32) hNotSplit.1
-                                      · ftactic =>
-                                          have hNotSplit := hLeafOnly st (List.getElem_mem hkLtSt)
-                                          exact absurd (by assumption : st.kind = 2#32) hNotSplit.2
-                          · ftactic =>
-                              have hkEq : k.toNat = nSteps := by
-                                have hge : ¬ k.toNat < (BitVec.ofNat 64 nSteps).toNat := by
-                                  assumption
-                                omega
-                              have hLastToNat :
-                                  (BitVec.ofNat 64 nSteps - 1#64).toNat = nSteps - 1 := by
-                                rw [BitVec.toNat_sub_of_le
-                                    (by rw [BitVec.le_def, hStLen64]; change 1 ≤ nSteps; omega),
-                                  hStLen64]; rfl
-                              have hLastLt : nSteps - 1 < steps.length := by
-                                simp only [steps, decodeRecords_length]; omega
-                              have hLastEq := decodeRecords_getElem 32 decodeBvhCoverStep nSteps
-                                bSteps (nSteps - 1) (by omega)
-                              let sLast := steps[nSteps - 1]'hLastLt
-                              have hLastA32 : sLast.nodeA < 2 ^ 32 := by
-                                simp only [sLast, steps, hLastEq, decodeBvhCoverStep]
-                                exact decodeU32At_lt _ 4
-                              have hLastB32 : sLast.nodeB < 2 ^ 32 := by
-                                simp only [sLast, steps, hLastEq, decodeBvhCoverStep]
-                                exact decodeU32At_lt _ 8
-                              have hLdLastA : loadVal m i32
-                                  (stepsPtr + (BitVec.ofNat 64 nSteps - 1#64) * (32 : BitVec 64) +
-                                    4#64) = some (BitVec.ofNat 32 sLast.nodeA) := by
-                                have h0 := loadVal_i32_record hmSteps hStepsLen (by omega)
-                                  (BitVec.ofNat 64 nSteps - 1#64) (by rw [hLastToNat]; omega)
-                                  (off := 4) (by decide)
-                                simpa [sLast, steps, hLastToNat, hLastEq, decodeBvhCoverStep,
-                                  decodeU32At_ofNat32] using h0
-                              have hLdLastB : loadVal m i32
-                                  (stepsPtr + (BitVec.ofNat 64 nSteps - 1#64) * (32 : BitVec 64) +
-                                    8#64) = some (BitVec.ofNat 32 sLast.nodeB) := by
-                                have h0 := loadVal_i32_record hmSteps hStepsLen (by omega)
-                                  (BitVec.ofNat 64 nSteps - 1#64) (by rw [hLastToNat]; omega)
-                                  (off := 8) (by decide)
-                                simpa [sLast, steps, hLastToNat, hLastEq, decodeBvhCoverStep,
-                                  decodeU32At_ofNat32] using h0
-                              apply wp_load32_cs hLdLastA
-                              sym =>
-                                fsteps_nogrp
-                                all_goals try (ftactic => apply ret6_ok)
-                                ftactic =>
-                              apply wp_load32_cs hLdLastB
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic => apply ret6_ok
-                                · ftactic =>
-                                    refine ⟨Or.inl rfl, fun _ => ?_⟩
-                                    have hA0 : sLast.nodeA = 0 := by
-                                      have h0 : BitVec.ofNat 32 sLast.nodeA = 0#32 := by assumption
-                                      have h1 := congrArg BitVec.toNat h0
-                                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hLastA32] at h1
-                                      exact h1
-                                    have hB0 : sLast.nodeB = 0 := by
-                                      have h0 : BitVec.ofNat 32 sLast.nodeB = 0#32 := by assumption
-                                      have h1 := congrArg BitVec.toNat h0
-                                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hLastB32] at h1
-                                      exact h1
-                                    obtain ⟨idx, hIdx, hIA, hIB⟩ :=
-                                      hOkCur (nSteps - 1) (by omega) hLastLt
-                                    exact ⟨hAPos, hBPos,
-                                      by simp only [decodeRecords_length]; exact hStPos,
-                                      idx, hIdx, hIA.trans hA0, hIB.trans hB0⟩
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hStLt64]
+  unfold Func.wp brep_check_bvh_cover_tree_body; dsimp only
+  fsteps_straight
+  fguard_split _, hStNe0 => exact ret6_ok
+  fsteps_straight; refine wp_load64_cs hLdV32 ?_
+  fsteps_straight
+  fguard_split _, hANe0 => exact ret6_ok
+  fsteps_straight; refine wp_load64_cs hLdV40 ?_
+  fsteps_straight
+  fguard_split _, hBNe0 => exact ret6_ok
+  fsteps_straight; refine wp_load64_cs hLdV0 ?_
+  fsteps_straight; refine wp_load64_cs hLdV8 ?_
+  fsteps_straight; refine wp_load64_cs hLdV32 ?_
+  fsteps_straight; refine wp_load64_cs hLdV40 ?_
+  have hStPos : 0 < nSteps := Nat.pos_of_ne_zero fun hz => hStNe0 (by simp [hz])
+  have hAPos : 0 < nNodesA := Nat.pos_of_ne_zero fun hz =>
+    hANe0 (BitVec.eq_of_toNat_eq hz)
+  have hBPos : 0 < nNodesB := Nat.pos_of_ne_zero fun hz =>
+    hBNe0 (BitVec.eq_of_toNat_eq hz)
+  fsteps_straight
+  floop_inv
+    (inv := fun (k, ()) ml =>
+      ml = m ∧ k.toNat ≤ nSteps ∧
+      ∀ (j : Nat) (hj : j < k.toNat) (hjL : j < steps.length),
+        let s := steps[j]'hjL
+        ∃ (idx : Nat) (hIdx : idx < items.length),
+          (items[idx]'hIdx).nodeA = s.nodeA ∧ (items[idx]'hIdx).nodeB = s.nodeB)
+    (μ := fun (k, ()) => nSteps - k.toNat)
+  · fjump
+    exact ⟨rfl, Nat.zero_le _, fun _ hj _ => absurd hj (Nat.not_lt_zero _)⟩
+  · rename_i ih hkLe hOkCur
+    fguard => hkLtBv hkGeBv
+    · have hkLt : k.toNat < nSteps := by rwa [hStLen64] at hkLtBv
+      have hkLtSt : k.toNat < steps.length := by
+        simp only [steps, decodeRecords_length]; exact hkLt
+      have hStEq := decodeRecords_getElem 32 decodeBvhCoverStep nSteps bSteps k.toNat hkLt
+      let st := steps[k.toNat]'hkLtSt
+      have hLdKind : loadVal m i32 (stepsPtr + k * (32 : BitVec 64)) = some st.kind := by
+        have h0 := loadVal_i32_record hmSteps hStepsLen hStFit64 k hkLt (off := 0) (by decide)
+        simpa [st, steps, hStEq, decodeBvhCoverStep] using h0
+      have hLdNa : loadVal m i32 (stepsPtr + k * (32 : BitVec 64) + 4#64) =
+          some (BitVec.ofNat 32 st.nodeA) := by
+        have h0 := loadVal_i32_record hmSteps hStepsLen hStFit64 k hkLt (off := 4) (by decide)
+        simpa [st, steps, hStEq, decodeBvhCoverStep, decodeU32At_ofNat32] using h0
+      have hLdNb : loadVal m i32 (stepsPtr + k * (32 : BitVec 64) + 8#64) =
+          some (BitVec.ofNat 32 st.nodeB) := by
+        have h0 := loadVal_i32_record hmSteps hStepsLen hStFit64 k hkLt (off := 8) (by decide)
+        simpa [st, steps, hStEq, decodeBvhCoverStep, decodeU32At_ofNat32] using h0
+      have hLdC0 : loadVal m i32 (stepsPtr + k * (32 : BitVec 64) + 12#64) =
+          some (BitVec.ofNat 32 st.child0) := by
+        have h0 := loadVal_i32_record hmSteps hStepsLen hStFit64 k hkLt (off := 12) (by decide)
+        simpa [st, steps, hStEq, decodeBvhCoverStep, decodeU32At_ofNat32] using h0
+      have hLdC1 : loadVal m i32 (stepsPtr + k * (32 : BitVec 64) + 16#64) =
+          some (BitVec.ofNat 32 st.child1) := by
+        have h0 := loadVal_i32_record hmSteps hStepsLen hStFit64 k hkLt (off := 16) (by decide)
+        simpa [st, steps, hStEq, decodeBvhCoverStep, decodeU32At_ofNat32] using h0
+      have hNa32 : st.nodeA < 2 ^ 32 := by
+        simp only [st, steps, hStEq, decodeBvhCoverStep]; exact decodeU32At_lt _ 4
+      have hNb32 : st.nodeB < 2 ^ 32 := by
+        simp only [st, steps, hStEq, decodeBvhCoverStep]; exact decodeU32At_lt _ 8
+      have hC032 : st.child0 < 2 ^ 32 := by
+        simp only [st, steps, hStEq, decodeBvhCoverStep]; exact decodeU32At_lt _ 12
+      fsteps_straight; refine wp_load32_cs hLdKind ?_
+      fsteps_straight; refine wp_load32_cs hLdNa ?_
+      fsteps_straight; refine wp_load32_cs hLdNb ?_
+      fsteps_straight
+      fguard_split _, _ => exact ret6_ok
+      fguard_split _, _ => exact ret6_ok
+      fsteps_straight
+      apply wp_join_group (ts := []) (P := fun _ ml =>
+        m = ml ∧ ∃ (idx : Nat) (hIdx : idx < items.length),
+          (items[idx]'hIdx).nodeA = st.nodeA ∧ (items[idx]'hIdx).nodeB = st.nodeB)
+      · rintro _J0 ⟨⟩ ml ⟨rfl, hCurOk⟩
+        dsimp only [Blocks.get]; fsteps_straight
+        refine ih (k + 1#64, ()) m (nat_sub_step_cs hkLt hStLt64)
+          ⟨rfl, nat_le_succ_of_lt_cs hkLt hStLt64, fun j hj hjL => ?_⟩
+        change j < (k + 1#64).toNat at hj
+        rw [bv64_add1_toNat_cs hkLt hStLt64] at hj
+        by_cases hjEq : j = k.toNat
+        · subst hjEq; exact hCurOk
+        · exact hOkCur j (nat_lt_of_lt_succ_ne hj hjEq) hjL
+      · intro J0 hJ0
+        fguard => hk0 _
+        · fsteps_straight; refine wp_load32_cs hLdC0 ?_
+          fsteps_straight
+          fguard_split _, hIdxLtBv => exact ret6_ok
+          let idxBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.child0)
+          have hIdxToNat : idxBv.toNat = st.child0 := bv32_zext64_toNat_cs _ hC032
+          have hIdxLt : st.child0 < nItems := by
+            change idxBv.toNat < (BitVec.ofNat 64 nItems).toNat at hIdxLtBv
+            rwa [hIdxToNat, hItLen64] at hIdxLtBv
+          have hIdxLtIt : st.child0 < items.length := by
+            simp only [items, decodeRecords_length]; exact hIdxLt
+          have hItEq := decodeRecords_getElem 40 decodeDisjointItem nItems bItems st.child0 hIdxLt
+          let it := items[st.child0]'hIdxLtIt
+          have hLdItA : loadVal m i32 (itemsPtr + idxBv * (40 : BitVec 64)) =
+              some (BitVec.ofNat 32 it.nodeA) := by
+            have h0 := loadVal_i32_record hmItems hItemsLen hItFit64
+              idxBv (hIdxToNat.symm ▸ hIdxLt) (off := 0) (by decide)
+            simpa [it, items, hIdxToNat, hItEq, decodeDisjointItem, decodeU32At_ofNat32] using h0
+          have hLdItB : loadVal m i32 (itemsPtr + idxBv * (40 : BitVec 64) + 4#64) =
+              some (BitVec.ofNat 32 it.nodeB) := by
+            have h0 := loadVal_i32_record hmItems hItemsLen hItFit64
+              idxBv (hIdxToNat.symm ▸ hIdxLt) (off := 4) (by decide)
+            simpa [it, items, hIdxToNat, hItEq, decodeDisjointItem, decodeU32At_ofNat32] using h0
+          have hItA32 : it.nodeA < 2 ^ 32 := by
+            simp only [it, items, hItEq, decodeDisjointItem]; exact decodeU32At_lt _ 0
+          have hItB32 : it.nodeB < 2 ^ 32 := by
+            simp only [it, items, hItEq, decodeDisjointItem]; exact decodeU32At_lt _ 4
+          fsteps_straight; refine wp_load32_cs hLdItA ?_
+          fsteps_straight
+          fguard_split _, hEqABv => exact ret6_ok
+          fsteps_straight; refine wp_load32_cs hLdItB ?_
+          fsteps_straight
+          fguard_split _, hEqBBv => exact ret6_ok
+          have hEqA : it.nodeA = st.nodeA := by
+            have h1 := congrArg BitVec.toNat hEqABv
+            rwa [bv32_zext64_toNat_cs _ hItA32, bv32_zext64_toNat_cs _ hNa32] at h1
+          have hEqB : it.nodeB = st.nodeB := by
+            have h1 := congrArg BitVec.toNat hEqBBv
+            rwa [bv32_zext64_toNat_cs _ hItB32, bv32_zext64_toNat_cs _ hNb32] at h1
+          fsteps_straight
+          exact hJ0 () m ⟨rfl, st.child0, hIdxLtIt, hEqA, hEqB⟩
+        · fsteps_straight; refine wp_load32_cs hLdC0 ?_
+          fsteps_straight; refine wp_load32_cs hLdC1 ?_
+          fsteps_straight
+          fguard_split _, _ => exact ret6_ok
+          fguard_split _, _ => exact ret6_ok
+          fsteps_straight
+          apply wp_join_group (ts := []) (P := fun _ _ => False)
+          · rintro _J1 ⟨⟩ _ hFalse; exact False.elim hFalse
+          · intro _J1 _hJ1
+            have hNotSplit := hLeafOnly st (List.getElem_mem hkLtSt)
+            fguard => hEq1 _
+            · exact False.elim (hNotSplit.1 hEq1)
+            · fsteps_straight
+              fguard => hEq2 _
+              · exact False.elim (hNotSplit.2 hEq2)
+              · fsteps_straight; exact ret6_ok
+    · have hkEq : k.toNat = nSteps := Nat.le_antisymm hkLe (by rwa [hStLen64] at hkGeBv)
+      have hLastToNat : (BitVec.ofNat 64 nSteps - 1#64).toNat = nSteps - 1 := by
+        rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hStLen64]; exact hStPos)),
+          hStLen64]; rfl
+      have hSubLt : nSteps - 1 < nSteps := Nat.sub_lt hStPos Nat.zero_lt_one
+      have hLastLt : nSteps - 1 < steps.length := by
+        simp only [steps, decodeRecords_length]; exact hSubLt
+      have hLastEq := decodeRecords_getElem 32 decodeBvhCoverStep nSteps bSteps (nSteps - 1) hSubLt
+      let sLast := steps[nSteps - 1]'hLastLt
+      have hLastA32 : sLast.nodeA < 2 ^ 32 := by
+        simp only [sLast, steps, hLastEq, decodeBvhCoverStep]; exact decodeU32At_lt _ 4
+      have hLastB32 : sLast.nodeB < 2 ^ 32 := by
+        simp only [sLast, steps, hLastEq, decodeBvhCoverStep]; exact decodeU32At_lt _ 8
+      have hLdLastA : loadVal m i32
+          (stepsPtr + (BitVec.ofNat 64 nSteps - 1#64) * (32 : BitVec 64) + 4#64) =
+          some (BitVec.ofNat 32 sLast.nodeA) := by
+        have h0 := loadVal_i32_record hmSteps hStepsLen hStFit64
+          (BitVec.ofNat 64 nSteps - 1#64) (hLastToNat.symm ▸ hSubLt) (off := 4) (by decide)
+        simpa [sLast, steps, hLastToNat, hLastEq, decodeBvhCoverStep, decodeU32At_ofNat32] using h0
+      have hLdLastB : loadVal m i32
+          (stepsPtr + (BitVec.ofNat 64 nSteps - 1#64) * (32 : BitVec 64) + 8#64) =
+          some (BitVec.ofNat 32 sLast.nodeB) := by
+        have h0 := loadVal_i32_record hmSteps hStepsLen hStFit64
+          (BitVec.ofNat 64 nSteps - 1#64) (hLastToNat.symm ▸ hSubLt) (off := 8) (by decide)
+        simpa [sLast, steps, hLastToNat, hLastEq, decodeBvhCoverStep, decodeU32At_ofNat32] using h0
+      fsteps_straight; refine wp_load32_cs hLdLastA ?_
+      fsteps_straight
+      fguard_split _, hA0Bv => exact ret6_ok
+      fsteps_straight; refine wp_load32_cs hLdLastB ?_
+      fsteps_straight
+      fguard_split _, hB0Bv => exact ret6_ok
+      fsteps_straight
+      refine ⟨Or.inl rfl, fun _ => ?_⟩
+      have hA0 : sLast.nodeA = 0 := by
+        have h1 := congrArg BitVec.toNat hA0Bv
+        rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hLastA32] at h1
+      have hB0 : sLast.nodeB = 0 := by
+        have h1 := congrArg BitVec.toNat hB0Bv
+        rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hLastB32] at h1
+      obtain ⟨idx, hIdx, hIA, hIB⟩ := hOkCur (nSteps - 1) (hkEq.symm ▸ hSubLt) hLastLt
+      exact ⟨hAPos, hBPos, by simp only [decodeRecords_length]; exact hStPos,
+        idx, hIdx, hIA.trans hA0, hIB.trans hB0⟩
 
 private theorem brep_toponame_check_lineage_emptyC_wp (Γ : Env)
     {viewPtr fmapPtr : BitVec 64} {bView bFmap : List UInt8}
@@ -1296,160 +1312,150 @@ private theorem brep_toponame_check_lineage_emptyC_wp (Γ : Env)
       (fun _ _ _ _ => False) := by
   dsimp only [brep_toponame_check_lineage]
   let fmap := decodeRecords 32 decodeFaceMapEntry nFmap bFmap
-  have hMax64 : maxNativeArenaBytes ≤ 2 ^ 64 := by decide
-  have hmView : (Eq (bView.At viewPtr) ⋆ (Eq (bFmap.At fmapPtr) ⋆ R)) m := by framecalc using hm
-  have hmFmap : (Eq (bFmap.At fmapPtr) ⋆ (Eq (bView.At viewPtr) ⋆ R)) m := by framecalc using hm
+  have hViewFit : bView.length ≤ 2 ^ 64 := by rw [hViewLen]; decide
+  have hFmapFit64 : 32 * nFmap ≤ 2 ^ 64 := le_pow64_of_arena hFmapFit
+  have hFmapLt64 : nFmap < 2 ^ 64 := lt_pow64_of_arena (le_of_mul_le (by decide) hFmapFit)
+  have hmView : (Eq (bView.At viewPtr) ⋆ (Eq (bFmap.At fmapPtr) ⋆ R)) m := fperm% hm
+  have hmFmap : (Eq (bFmap.At fmapPtr) ⋆ (Eq (bView.At viewPtr) ⋆ R)) m := fperm% hm
   have hLdV0 : loadVal m i64 viewPtr = some (decodeU64At bView 0) := by
-    simpa [decodeU64At] using loadVal_i64_of_eq_At_off hmView (by omega) (off := 0) (by omega)
+    simpa [decodeU64At] using
+      loadVal_i64_of_eq_At_off hmView hViewFit (off := 0) (by rw [hViewLen]; decide)
   have hLdV8 : loadVal m i64 (viewPtr + 8#64) = some (decodeU64At bView 8) :=
-    loadVal_i64_of_eq_At_off hmView (by omega) (off := 8) (by omega)
+    loadVal_i64_of_eq_At_off hmView hViewFit (off := 8) (by rw [hViewLen]; decide)
   have hLdV16 : loadVal m i64 (viewPtr + 16#64) = some (decodeU64At bView 16) :=
-    loadVal_i64_of_eq_At_off hmView (by omega) (off := 16) (by omega)
+    loadVal_i64_of_eq_At_off hmView hViewFit (off := 16) (by rw [hViewLen]; decide)
   have hLdV24 : loadVal m i64 (viewPtr + 24#64) = some (decodeU64At bView 24) :=
-    loadVal_i64_of_eq_At_off hmView (by omega) (off := 24) (by omega)
+    loadVal_i64_of_eq_At_off hmView hViewFit (off := 24) (by rw [hViewLen]; decide)
   have hLdV32 : loadVal m i64 (viewPtr + 32#64) = some (decodeU64At bView 32) :=
-    loadVal_i64_of_eq_At_off hmView (by omega) (off := 32) (by omega)
+    loadVal_i64_of_eq_At_off hmView hViewFit (off := 32) (by rw [hViewLen]; decide)
   have hLdV40 : loadVal m i64 (viewPtr + 40#64) = some 0#64 := by
-    rw [← hNc0]; exact loadVal_i64_of_eq_At_off hmView (by omega) (off := 40) (by omega)
+    rw [← hNc0]
+    exact loadVal_i64_of_eq_At_off hmView hViewFit (off := 40) (by rw [hViewLen]; decide)
   have hFmap64 : (BitVec.ofNat 64 nFmap).toNat = nFmap := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  unfold Func.wp brep_toponame_check_lineage_body
-  sym =>
-    fsteps_nogrp
-    all_goals try (ftactic => apply ret6_ok)
-    ftactic =>
-      have hFmapPos : 0 < nFmap := Classical.byContradiction fun h0 => by
-        have hne : BitVec.ofNat 64 nFmap ≠ 0#64 := by assumption
-        have hz : nFmap = 0 := by omega
-        exact hne (by simp [hz])
-      have hFeat32 : featId.toNat < 2 ^ 32 := by
-        have hge : ¬ (4294967296 : BitVec 64).toNat ≤ featId.toNat := by assumption
-        have hc : (4294967296 : BitVec 64).toNat = 2 ^ 32 := rfl; omega
-      apply wp_load64_cs hLdV0; sym => fsteps_nogrp; ftactic =>
-      apply wp_load64_cs hLdV8; sym => fsteps_nogrp; ftactic =>
-      apply wp_load64_cs hLdV16; sym => fsteps_nogrp; ftactic =>
-      apply wp_load64_cs hLdV24; sym => fsteps_nogrp; ftactic =>
-      apply wp_load64_cs hLdV32; sym => fsteps_nogrp; ftactic =>
-      apply wp_load64_cs hLdV40
-      sym =>
-        fsteps_nogrp; ftactic =>
-        floop_inv
-          (inv := fun (outCnt, i, ()) ml =>
-            ml = m ∧ outCnt = 0#64 ∧ i.toNat ≤ nFmap ∧
-            ∀ (k : Nat) (hk : k < i.toNat) (hkL : k < fmap.length),
-              (fmap[k]'hkL).kept = 0 ∧ (fmap[k]'hkL).originShell ≤ 1)
-          (μ := fun (_, i, ()) => nFmap - i.toNat)
-        · fjump
-          exact ⟨rfl, rfl, Nat.zero_le _, fun k hk _ => by change k < 0 at hk; omega⟩
-        · rename_i ih hOut0 hiLe hPrev
-          subst hOut0
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                have hiLt : i.toNat < nFmap := by
-                  have hlt : i.toNat < (BitVec.ofNat 64 nFmap).toNat := by assumption
-                  omega
-                have hiLtF : i.toNat < fmap.length := by
-                  simp only [fmap, decodeRecords_length]; exact hiLt
-                have hFEq := decodeRecords_getElem 32 decodeFaceMapEntry nFmap bFmap i.toNat hiLt
-                let e := fmap[i.toNat]'hiLtF
-                have hSh32 : e.originShell < 2 ^ 32 := by
-                  simp only [e, fmap, hFEq, decodeFaceMapEntry]; exact decodeU32At_lt _ 0
-                have hKp32 : e.kept < 2 ^ 32 := by
-                  simp only [e, fmap, hFEq, decodeFaceMapEntry]; exact decodeU32At_lt _ 12
-                have hLdSh : loadVal m i32 (fmapPtr + i * (32 : BitVec 64)) =
-                    some (BitVec.ofNat 32 e.originShell) := by
-                  have h0 := loadVal_i32_record hmFmap hFmapLen (by omega) i hiLt
-                    (off := 0) (by decide)
-                  simpa [e, fmap, hFEq, decodeFaceMapEntry, decodeU32At_ofNat32] using h0
-                have hLdOf : loadVal m i32 (fmapPtr + i * (32 : BitVec 64) + 4#64) =
-                    some (BitVec.ofNat 32 e.originFace) := by
-                  have h0 := loadVal_i32_record hmFmap hFmapLen (by omega) i hiLt
-                    (off := 4) (by decide)
-                  simpa [e, fmap, hFEq, decodeFaceMapEntry, decodeU32At_ofNat32] using h0
-                have hLdKp : loadVal m i32 (fmapPtr + i * (32 : BitVec 64) + 12#64) =
-                    some (BitVec.ofNat 32 e.kept) := by
-                  have h0 := loadVal_i32_record hmFmap hFmapLen (by omega) i hiLt
-                    (off := 12) (by decide)
-                  simpa [e, fmap, hFEq, decodeFaceMapEntry, decodeU32At_ofNat32] using h0
-                have hLdOut : loadVal m i32 (fmapPtr + i * (32 : BitVec 64) + 16#64) =
-                    some (BitVec.ofNat 32 e.outFace) := by
-                  have h0 := loadVal_i32_record hmFmap hFmapLen (by omega) i hiLt
-                    (off := 16) (by decide)
-                  simpa [e, fmap, hFEq, decodeFaceMapEntry, decodeU32At_ofNat32] using h0
-                have hLdFl : loadVal m i32 (fmapPtr + i * (32 : BitVec 64) + 20#64) =
-                    some (BitVec.ofNat 32 e.flipOrient) := by
-                  have h0 := loadVal_i32_record hmFmap hFmapLen (by omega) i hiLt
-                    (off := 20) (by decide)
-                  simpa [e, fmap, hFEq, decodeFaceMapEntry, decodeU32At_ofNat32] using h0
-                have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
-                  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                    Nat.mod_eq_of_lt (by omega)]
-                apply wp_load32_cs hLdKp; sym => fsteps_nogrp; ftactic =>
-                apply wp_load32_cs hLdSh
-                sym =>
-                  fsteps_nogrp
-                  all_goals try (ftactic => apply ret6_ok)
-                  ftactic =>
-                have hKpLe1 : e.kept ≤ 1 := by
-                  have hc : ¬ (1 : BitVec 64).toNat < e.kept % 2 ^ 32 % 2 ^ 64 := by assumption
-                  rw [Nat.mod_eq_of_lt hKp32, Nat.mod_eq_of_lt (by omega)] at hc
-                  have h1 : (1 : BitVec 64).toNat = 1 := rfl; omega
-                have hShLe1 : e.originShell ≤ 1 := by
-                  have hc : ¬ (1 : BitVec 64).toNat < e.originShell % 2 ^ 32 % 2 ^ 64 := by
-                    assumption
-                  rw [Nat.mod_eq_of_lt hSh32, Nat.mod_eq_of_lt (by omega)] at hc
-                  have h1 : (1 : BitVec 64).toNat = 1 := rfl; omega
-                sym =>
-                  fsteps
-                  · ftactic =>
-                      apply wp_load32_cs hLdOf; sym => fsteps_nogrp; ftactic =>
-                      apply wp_load32_cs hLdOut; sym => fsteps_nogrp; ftactic =>
-                      apply wp_load32_cs hLdFl
-                      sym =>
-                        fsteps_nogrp
-                        all_goals try (ftactic => apply ret6_ok)
-                  · ftactic =>
-                      change nFmap - (i + 1#64).toNat < nFmap - i.toNat; omega
-                  · ftactic =>
-                      have hKp0 : e.kept = 0 := by
-                        have hne : BitVec.zeroExtend 64 (BitVec.ofNat 32 e.kept) ≠ 1#64 := by
-                          assumption
-                        by_cases h1 : e.kept = 1
-                        · exfalso; apply hne; apply BitVec.eq_of_toNat_eq
-                          rw [bv32_zext64_toNat_cs _ hKp32]; simpa using h1
-                        · omega
-                      refine ⟨rfl, rfl, by change (i + 1#64).toNat ≤ _; omega, fun k hk hkL => ?_⟩
-                      change k < (i + 1#64).toNat at hk
-                      by_cases hki : k = i.toNat
-                      · subst hki; exact ⟨hKp0, hShLe1⟩
-                      · exact hPrev k (by omega) hkL
-            · ftactic =>
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    refine ⟨Or.inl rfl, fun _ => ?_⟩
-                    have hiEq : i.toNat = nFmap := by
-                      have hge : ¬ i.toNat < (BitVec.ofNat 64 nFmap).toNat := by assumption
-                      omega
-                    exact ⟨by simp only [decodeRecords_length]; exact hFmapPos, hFeat32,
-                      fun k hk =>
-                        hPrev k (by simp only [decodeRecords_length] at hk; omega) hk⟩
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hFmapLt64]
+  unfold Func.wp brep_toponame_check_lineage_body; dsimp only
+  fsteps_straight
+  fguard_split _, hFmapNe0 => exact ret6_ok
+  fguard_split _, hFeatLt => exact ret6_ok
+  have hFmapPos : 0 < nFmap := Nat.pos_of_ne_zero fun hz => hFmapNe0 (by simp [hz])
+  have hFeat32 : featId.toNat < 2 ^ 32 := by
+    have hc : (4294967296 : BitVec 64).toNat = 2 ^ 32 := rfl
+    rwa [← hc]
+  fsteps_straight; refine wp_load64_cs hLdV0 ?_
+  fsteps_straight; refine wp_load64_cs hLdV8 ?_
+  fsteps_straight; refine wp_load64_cs hLdV16 ?_
+  fsteps_straight; refine wp_load64_cs hLdV24 ?_
+  fsteps_straight; refine wp_load64_cs hLdV32 ?_
+  fsteps_straight; refine wp_load64_cs hLdV40 ?_
+  fsteps_straight
+  floop_inv
+    (inv := fun (outCnt, i, ()) ml =>
+      ml = m ∧ outCnt = 0#64 ∧ i.toNat ≤ nFmap ∧
+      ∀ (k : Nat) (hk : k < i.toNat) (hkL : k < fmap.length),
+        (fmap[k]'hkL).kept = 0 ∧ (fmap[k]'hkL).originShell ≤ 1)
+    (μ := fun (_, i, ()) => nFmap - i.toNat)
+  · fjump
+    exact ⟨rfl, rfl, Nat.zero_le _, fun _ hk _ => absurd hk (Nat.not_lt_zero _)⟩
+  · rename_i ih hOut0 hiLe hPrev
+    subst hOut0
+    fguard => hiLtBv hiGeBv
+    · have hiLt : i.toNat < nFmap := by rwa [hFmap64] at hiLtBv
+      have hiLtF : i.toNat < fmap.length := by
+        simp only [fmap, decodeRecords_length]; exact hiLt
+      have hFEq := decodeRecords_getElem 32 decodeFaceMapEntry nFmap bFmap i.toNat hiLt
+      let e := fmap[i.toNat]'hiLtF
+      have hSh32 : e.originShell < 2 ^ 32 := by
+        simp only [e, fmap, hFEq, decodeFaceMapEntry]; exact decodeU32At_lt _ 0
+      have hKp32 : e.kept < 2 ^ 32 := by
+        simp only [e, fmap, hFEq, decodeFaceMapEntry]; exact decodeU32At_lt _ 12
+      have hLdSh : loadVal m i32 (fmapPtr + i * (32 : BitVec 64)) =
+          some (BitVec.ofNat 32 e.originShell) := by
+        have h0 := loadVal_i32_record hmFmap hFmapLen hFmapFit64 i hiLt (off := 0) (by decide)
+        simpa [e, fmap, hFEq, decodeFaceMapEntry, decodeU32At_ofNat32] using h0
+      have hLdOf : loadVal m i32 (fmapPtr + i * (32 : BitVec 64) + 4#64) =
+          some (BitVec.ofNat 32 e.originFace) := by
+        have h0 := loadVal_i32_record hmFmap hFmapLen hFmapFit64 i hiLt (off := 4) (by decide)
+        simpa [e, fmap, hFEq, decodeFaceMapEntry, decodeU32At_ofNat32] using h0
+      have hLdKp : loadVal m i32 (fmapPtr + i * (32 : BitVec 64) + 12#64) =
+          some (BitVec.ofNat 32 e.kept) := by
+        have h0 := loadVal_i32_record hmFmap hFmapLen hFmapFit64 i hiLt (off := 12) (by decide)
+        simpa [e, fmap, hFEq, decodeFaceMapEntry, decodeU32At_ofNat32] using h0
+      have hLdOut : loadVal m i32 (fmapPtr + i * (32 : BitVec 64) + 16#64) =
+          some (BitVec.ofNat 32 e.outFace) := by
+        have h0 := loadVal_i32_record hmFmap hFmapLen hFmapFit64 i hiLt (off := 16) (by decide)
+        simpa [e, fmap, hFEq, decodeFaceMapEntry, decodeU32At_ofNat32] using h0
+      have hLdFl : loadVal m i32 (fmapPtr + i * (32 : BitVec 64) + 20#64) =
+          some (BitVec.ofNat 32 e.flipOrient) := by
+        have h0 := loadVal_i32_record hmFmap hFmapLen hFmapFit64 i hiLt (off := 20) (by decide)
+        simpa [e, fmap, hFEq, decodeFaceMapEntry, decodeU32At_ofNat32] using h0
+      fsteps_straight; refine wp_load32_cs hLdKp ?_
+      fsteps_straight; refine wp_load32_cs hLdSh ?_
+      fsteps_straight
+      fguard_split _, hKpLe1Bv => exact ret6_ok
+      fguard_split _, hShLe1Bv => exact ret6_ok
+      have hKpLe1 : e.kept ≤ 1 := by
+        have h1 : (BitVec.zeroExtend 64 (BitVec.ofNat 32 e.kept)).toNat ≤ (1 : BitVec 64).toNat :=
+          hKpLe1Bv
+        rwa [bv32_zext64_toNat_cs _ hKp32] at h1
+      have hShLe1 : e.originShell ≤ 1 := by
+        have h1 : (BitVec.zeroExtend 64 (BitVec.ofNat 32 e.originShell)).toNat ≤
+            (1 : BitVec 64).toNat := hShLe1Bv
+        rwa [bv32_zext64_toNat_cs _ hSh32] at h1
+      fsteps_straight
+      apply wp_join_group (ts := [i64]) (P := fun (outNxt, ()) ml =>
+        m = ml ∧ outNxt = 0#64 ∧ e.kept = 0)
+      · rintro _J0 ⟨outNxt, ⟨⟩⟩ ml ⟨rfl, rfl, hKp0⟩
+        dsimp only [Blocks.get]; fsteps_straight
+        refine ih (0#64, i + 1#64, ()) m (nat_sub_step_cs hiLt hFmapLt64)
+          ⟨rfl, rfl, nat_le_succ_of_lt_cs hiLt hFmapLt64, fun k hk hkL => ?_⟩
+        change k < (i + 1#64).toNat at hk
+        rw [bv64_add1_toNat_cs hiLt hFmapLt64] at hk
+        by_cases hki : k = i.toNat
+        · subst hki; exact ⟨hKp0, hShLe1⟩
+        · exact hPrev k (nat_lt_of_lt_succ_ne hk hki) hkL
+      · intro J0 hJ0
+        fguard => _ hKpNe1
+        · fsteps_straight; refine wp_load32_cs hLdOf ?_
+          fsteps_straight; refine wp_load32_cs hLdOut ?_
+          fsteps_straight; refine wp_load32_cs hLdFl ?_
+          fsteps_straight
+          fguard_split _, _ => exact ret6_ok
+          fguard_split _, _ => exact ret6_ok
+          fguard_split _, _ => exact ret6_ok
+        · have hKp0 : e.kept = 0 := by
+            cases hkv : e.kept with
+            | zero => rfl
+            | succ k' =>
+              cases k' with
+              | zero =>
+                exfalso; apply hKpNe1; apply BitVec.eq_of_toNat_eq
+                rw [bv32_zext64_toNat_cs _ hKp32, hkv]; rfl
+              | succ k'' =>
+                rw [hkv] at hKpLe1
+                exact absurd (Nat.le_of_succ_le_succ hKpLe1) (Nat.not_succ_le_zero k'')
+          fsteps_straight; exact hJ0 (0#64, ()) m ⟨rfl, rfl, hKp0⟩
+    · fsteps_straight
+      fguard_split _, _ => exact ret6_ok
+      fsteps_straight
+      refine ⟨Or.inl rfl, fun _ => ?_⟩
+      have hiEq : i.toNat = nFmap := Nat.le_antisymm hiLe (by rwa [hFmap64] at hiGeBv)
+      exact ⟨by simp only [decodeRecords_length]; exact hFmapPos, hFeat32,
+        fun k hk => hPrev k (by simp only [decodeRecords_length] at hk; rwa [hiEq]) hk⟩
 
 /-! ## 5. Closed `QbeCallSpec` Theorems Over `brepPureGprFullUnit` (`14` Entrypoints) -/
 
 private theorem topoNameAt_of_eq_At {p : BitVec 64} {bs : List UInt8} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (Eq (bs.At p) ⋆ R) m) (hl : bs.length = 32) :
     TopoNameAt p (decodeTopoName bs) m := by
-  have hfit : bs.length ≤ 2 ^ 64 := by omega
-  have h0 := loadVal_i32_of_eq_At_off hm hfit (off := 0) (by omega)
-  have h4 := loadVal_i32_of_eq_At_off hm hfit (off := 4) (by omega)
-  have h8 := loadVal_i32_of_eq_At_off hm hfit (off := 8) (by omega)
-  have h12 := loadVal_i32_of_eq_At_off hm hfit (off := 12) (by omega)
-  have h16 := loadVal_i32_of_eq_At_off hm hfit (off := 16) (by omega)
-  have h20 := loadVal_i32_of_eq_At_off hm hfit (off := 20) (by omega)
-  have h24 := loadVal_i32_of_eq_At_off hm hfit (off := 24) (by omega)
-  have h28 := loadVal_i32_of_eq_At_off hm hfit (off := 28) (by omega)
+  have hfit : bs.length ≤ 2 ^ 64 := by rw [hl]; decide
+  have h0 := loadVal_i32_of_eq_At_off hm hfit (off := 0) (by rw [hl]; decide)
+  have h4 := loadVal_i32_of_eq_At_off hm hfit (off := 4) (by rw [hl]; decide)
+  have h8 := loadVal_i32_of_eq_At_off hm hfit (off := 8) (by rw [hl]; decide)
+  have h12 := loadVal_i32_of_eq_At_off hm hfit (off := 12) (by rw [hl]; decide)
+  have h16 := loadVal_i32_of_eq_At_off hm hfit (off := 16) (by rw [hl]; decide)
+  have h20 := loadVal_i32_of_eq_At_off hm hfit (off := 20) (by rw [hl]; decide)
+  have h24 := loadVal_i32_of_eq_At_off hm hfit (off := 24) (by rw [hl]; decide)
+  have h28 := loadVal_i32_of_eq_At_off hm hfit (off := 28) (by rw [hl]; decide)
   refine ⟨decodeU32At_lt bs 0, decodeU32At_lt bs 4, decodeU32At_lt bs 8, decodeU32At_lt bs 12,
     decodeU32At_lt bs 16, decodeU32At_lt bs 20, decodeU32At_lt bs 24, decodeU32At_lt bs 28,
     ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -1466,22 +1472,12 @@ private theorem topoNameArrayAt_of_eq_At {p : BitVec 64} {bs : List UInt8} {R : 
     {m : Mem 64} (hm : (Eq (bs.At p) ⋆ R) m) {n : Nat}
     (hl : bs.length = 32 * n) (hFit : 32 * n ≤ maxNativeArenaBytes) :
     TopoNameArrayAt p (decodeRecords 32 decodeTopoName n bs) m := by
-  have hMax64 : maxNativeArenaBytes ≤ 2 ^ 64 := by decide
-  refine ⟨by rw [decodeRecords_length]; unfold maxNativeArenaBytes at hFit; omega, fun i hi => ?_⟩
+  have hFit64 : 32 * n ≤ 2 ^ 64 := le_pow64_of_arena hFit
+  refine ⟨by rw [decodeRecords_length]; exact lt_pow58_of_mul_arena (by decide) hFit,
+    fun i hi => ?_⟩
   have hiN : i < n := by simpa [decodeRecords_length] using hi
   have hEq := decodeRecords_getElem 32 decodeTopoName n bs i hiN
-  have hld : ∀ off : Nat, off + 4 ≤ 32 →
-      loadVal m i32 (p + BitVec.ofNat 64 (32 * i) + BitVec.ofNat 64 off) =
-        some (BitVec.ofNat 32 (decodeU32At ((bs.drop (32 * i)).take 32) off)) := by
-    intro off hoff
-    have h1 := loadVal_i32_of_eq_At_off hm (by omega) (off := 32 * i + off) (by omega)
-    have ha : p + BitVec.ofNat 64 (32 * i) + BitVec.ofNat 64 off =
-        p + BitVec.ofNat 64 (32 * i + off) := by
-      rw [BitVec.add_assoc, bv64_ofNat_add_cs]
-    have hs : (((bs.drop (32 * i)).take 32).drop off).take 4 =
-        (bs.drop (32 * i + off)).take 4 := by
-      rw [List.drop_take, List.take_take, List.drop_drop, Nat.min_eq_left (by omega)]
-    rw [ha, decodeU32At_ofNat32, hs]; exact h1
+  have hld := loadVal_i32_record_off hm hl hFit64 hiN
   refine ⟨by simp only [hEq, decodeTopoName]; exact decodeU32At_lt _ 0,
     by simp only [hEq, decodeTopoName]; exact decodeU32At_lt _ 4,
     by simp only [hEq, decodeTopoName]; exact decodeU32At_lt _ 8,
@@ -1539,10 +1535,12 @@ theorem brepCheckBvhCoverTree_callSpec (nItems nSteps : Nat) :
     have hwf := NativeAbi.wellFormed_of_guardDom hdom
     have h2lt : 2 < ins.size := by
       simp [brepCheckBvhCoverTreeAbi, NativeAbi.ofBufArgs, ofBufArgsList, NativeAbi.ofArgs,
-        NativeAbi.wellFormed] at hwf; omega
+        NativeAbi.wellFormed] at hwf
+      exact hwf.1.2.2
     obtain ⟨p0, p1, p2, restIn, rfl, rfl, hm'⟩ := arenaUnpack_3_0 h2lt hin hscr hm
-    have hg0 : ins[0]? = some ins[0] := Array.getElem?_eq_getElem (by omega)
-    have hg1 : ins[1]? = some ins[1] := Array.getElem?_eq_getElem (by omega)
+    have hg0 : ins[0]? = some ins[0] := Array.getElem?_eq_getElem (Nat.zero_lt_of_lt h2lt)
+    have hg1 : ins[1]? = some ins[1] :=
+      Array.getElem?_eq_getElem (Nat.lt_trans (by decide : 1 < 2) h2lt)
     have hg2 : ins[2]? = some ins[2] := Array.getElem?_eq_getElem h2lt
     have hcond := hex.2; rw [hg0, hg1, hg2] at hcond
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, bne_iff_ne] at hcond
@@ -1550,11 +1548,11 @@ theorem brepCheckBvhCoverTree_callSpec (nItems nSteps : Nat) :
     have hL1 : ins[1].length = 40 * nItems := hcond.1.1.2
     have hL2 : ins[2].length = 32 * nSteps := hcond.1.2
     have hFit1 : 40 * nItems ≤ maxNativeArenaBytes := by
-      rw [← hL1]; exact arena_len_at_le (by omega) (by omega)
+      rw [← hL1]; exact arena_len_at_le hsum (Nat.lt_trans (by decide : 1 < 2) h2lt)
     have hFit2 : 32 * nSteps ≤ maxNativeArenaBytes := by
-      rw [← hL2]; exact arena_len_at_le (by omega) h2lt
-    have hItBv := bv64_toNat_of_nat_le_arena (n := nItems) (by omega)
-    have hStBv := bv64_toNat_of_nat_le_arena (n := nSteps) (by omega)
+      rw [← hL2]; exact arena_len_at_le hsum h2lt
+    have hItBv := bv64_toNat_of_nat_le_arena (le_of_mul_le (by decide) hFit1)
+    have hStBv := bv64_toNat_of_nat_le_arena (le_of_mul_le (by decide) hFit2)
     have hwp := brep_check_bvh_cover_tree_leaf_wp brepPureGprFullEnv
       hL0 hL1 hFit1 hL2 hFit2 hcond.2 hm'
     simp only [nativeArgs, brepCheckBvhCoverTreeAbi, NativeAbi.ofBufArgs, ofBufArgsList,
@@ -1597,9 +1595,8 @@ theorem brepCheckDisjointSheetMap_callSpec (op : UInt64) (nMap : Nat)
   have hg0 : ins[0]? = some ins[0] := Array.getElem?_eq_getElem h0lt
   have hL0 : ins[0].length = 32 * nMap := by have h := hex.2; rw [hg0] at h; simpa using h
   have hFit : 32 * nMap ≤ maxNativeArenaBytes := by
-    rw [← hL0]; exact arena_len_at_le (by omega) h0lt
-  have hMax64 : maxNativeArenaBytes ≤ 2 ^ 64 := by decide
-  have hMapBv := bv64_toNat_of_nat_le_arena (n := nMap) (by omega)
+    rw [← hL0]; exact arena_len_at_le hsum h0lt
+  have hMapBv := bv64_toNat_of_nat_le_arena (le_of_mul_le (by decide) hFit)
   have hArr : (SheetMapArrayAt p0 (decodeRecords 32 decodeSheetMapEntry nMap ins[0]) ⋆
       (arenaMem restIn ⋆ emp)) m :=
     sep_mono (eq_At_recordArray 32 decodeSheetMapEntry SheetMapEntryAt SheetMapArrayAt
@@ -1608,7 +1605,7 @@ theorem brepCheckDisjointSheetMap_callSpec (op : UInt64) (nMap : Nat)
         rw [eq_At_8xu32_array q hc] at hm1
         exact ⟨decodeU32At_lt c 0, decodeU32At_lt c 4, decodeU32At_lt c 8, decodeU32At_lt c 12,
           decodeU32At_lt c 16, decodeU32At_lt c 20, decodeU32At_lt c 24, decodeU32At_lt c 28, hm1⟩)
-      nMap p0 ins[0] hL0 (by omega)) hm1
+      nMap p0 ins[0] hL0 (le_pow64_of_arena hFit)) hm1
   have hHas : brepPureGprFullEnv.Has "brep_check_disjoint_sheet_map"
       brepCheckDisjointSheetMapSpec :=
     brepPureGprFullEnv_has
@@ -1619,7 +1616,7 @@ theorem brepCheckDisjointSheetMap_callSpec (op : UInt64) (nMap : Nat)
     nSheetsA.toBitVec, nSheetsB.toBitVec, nSheetsC.toBitVec, ()) m _ _ ?_
   refine ⟨decodeRecords 32 decodeSheetMapEntry nMap ins[0], arenaMem restIn ⋆ emp,
     by rw [decodeRecords_length, hMapBv.2],
-    by rw [decodeRecords_length]; unfold maxNativeArenaBytes at hFit; omega,
+    by rw [decodeRecords_length]; exact lt_pow56_of_mul_arena (by decide) hFit,
     hArr, fun rc hrc hok =>
       ⟨#[], ArenaReadsOuts.empty, decodeRecords 32 decodeSheetMapEntry nMap ins[0],
         by simp [hg0, decodeRecordsExact?, hL0], decodeRecords_length 32 _ nMap _, hrc,
@@ -1637,12 +1634,12 @@ theorem brepCheckDisjointSheetMap_callSpec (op : UInt64) (nMap : Nat)
     | 0 => simpa [boolOpOfNat, hOpVal] using h11'
     | 1 => simpa [boolOpOfNat, hOpVal] using h11'
     | 2 => simpa [boolOpOfNat, hOpVal] using h11'
-    | _ + 3 => omega
+    | _ + 3 => exact absurd hOpVal (fun h => nat_not_ge_3 hopLe h)
   · match hOpVal : op.toNat with
     | 0 => simpa [boolOpOfNat, hOpVal] using h12'
     | 1 => simpa [boolOpOfNat, hOpVal] using h12'
     | 2 => simpa [boolOpOfNat, hOpVal] using h12'
-    | _ + 3 => omega
+    | _ + 3 => exact absurd hOpVal (fun h => nat_not_ge_3 hopLe h)
 
 /-- 4. Closed `QbeCallSpec` for `brep_check_ray_samples_all`. -/
 theorem brepCheckRaySamplesAll_callSpec (op : UInt64) (nSamples : Nat) :
@@ -1669,9 +1666,8 @@ theorem brepCheckRaySamplesAll_callSpec (op : UInt64) (nSamples : Nat) :
   have hg0 : ins[0]? = some ins[0] := Array.getElem?_eq_getElem h0lt
   have hL0 : ins[0].length = 32 * nSamples := by have h := hex.2; rw [hg0] at h; simpa using h
   have hFit : 32 * nSamples ≤ maxNativeArenaBytes := by
-    rw [← hL0]; exact arena_len_at_le (by omega) h0lt
-  have hMax64 : maxNativeArenaBytes ≤ 2 ^ 64 := by decide
-  have hNBv := bv64_toNat_of_nat_le_arena (n := nSamples) (by omega)
+    rw [← hL0]; exact arena_len_at_le hsum h0lt
+  have hNBv := bv64_toNat_of_nat_le_arena (le_of_mul_le (by decide) hFit)
   have hArr : (RaySampleArrayAt p0 (decodeRecords 32 decodeRaySample nSamples ins[0]) ⋆
       (arenaMem restIn ⋆ emp)) m :=
     sep_mono (eq_At_recordArray 32 decodeRaySample RaySampleAt RaySampleArrayAt
@@ -1680,7 +1676,7 @@ theorem brepCheckRaySamplesAll_callSpec (op : UInt64) (nSamples : Nat) :
         rw [eq_At_8xu32_array q hc] at hm1
         exact ⟨decodeU32At_lt c 0, decodeU32At_lt c 4, decodeU32At_lt c 8, decodeU32At_lt c 12,
           decodeU32At_lt c 16, decodeU32At_lt c 20, decodeU32At_lt c 24, decodeU32At_lt c 28, hm1⟩)
-      nSamples p0 ins[0] hL0 (by omega)) hm1
+      nSamples p0 ins[0] hL0 (le_pow64_of_arena hFit)) hm1
   have hHas : brepPureGprFullEnv.Has "brep_check_ray_samples_all" brepCheckRaySamplesAllSpec :=
     brepPureGprFullEnv_has
       (e := ⟨"brep_check_ray_samples_all", [i64, i64, i64], [i64],
@@ -1689,7 +1685,7 @@ theorem brepCheckRaySamplesAll_callSpec (op : UInt64) (nSamples : Nat) :
   refine hHas (op.toBitVec, p0, nSamples.toUInt64.toBitVec, ()) m _ _ ?_
   refine ⟨decodeRecords 32 decodeRaySample nSamples ins[0], arenaMem restIn ⋆ emp,
     by rw [decodeRecords_length, hNBv.2],
-    by rw [decodeRecords_length]; unfold maxNativeArenaBytes at hFit; omega,
+    by rw [decodeRecords_length]; exact lt_pow56_of_mul_arena (by decide) hFit,
     hArr, fun rc hrc hok =>
       ⟨#[], ArenaReadsOuts.empty, decodeRecords 32 decodeRaySample nSamples ins[0],
         by simp [hg0, decodeRecordsExact?, hL0], decodeRecords_length 32 _ nSamples _, hrc,
@@ -1726,9 +1722,8 @@ theorem brepCheckUvFaceCover_callSpec (op : UInt64) (nFmap : Nat) (nFacesC : UIn
   have hg0 : ins[0]? = some ins[0] := Array.getElem?_eq_getElem h0lt
   have hL0 : ins[0].length = 32 * nFmap := by have h := hex.2; rw [hg0] at h; simpa using h
   have hFit : 32 * nFmap ≤ maxNativeArenaBytes := by
-    rw [← hL0]; exact arena_len_at_le (by omega) h0lt
-  have hMax64 : maxNativeArenaBytes ≤ 2 ^ 64 := by decide
-  have hNBv := bv64_toNat_of_nat_le_arena (n := nFmap) (by omega)
+    rw [← hL0]; exact arena_len_at_le hsum h0lt
+  have hNBv := bv64_toNat_of_nat_le_arena (le_of_mul_le (by decide) hFit)
   have hArr : (FaceMapArrayAt p0 (decodeRecords 32 decodeFaceMapEntry nFmap ins[0]) ⋆
       (arenaMem restIn ⋆ emp)) m :=
     sep_mono (eq_At_recordArray 32 decodeFaceMapEntry FaceMapEntryAt FaceMapArrayAt
@@ -1737,7 +1732,7 @@ theorem brepCheckUvFaceCover_callSpec (op : UInt64) (nFmap : Nat) (nFacesC : UIn
         rw [eq_At_8xu32_array q hc] at hm1
         exact ⟨decodeU32At_lt c 0, decodeU32At_lt c 4, decodeU32At_lt c 8, decodeU32At_lt c 12,
           decodeU32At_lt c 16, decodeU32At_lt c 20, decodeU32At_lt c 24, decodeU32At_lt c 28, hm1⟩)
-      nFmap p0 ins[0] hL0 (by omega)) hm1
+      nFmap p0 ins[0] hL0 (le_pow64_of_arena hFit)) hm1
   have hHas : brepPureGprFullEnv.Has "brep_check_uv_face_cover" brepCheckUvFaceCoverSpec :=
     brepPureGprFullEnv_has
       (e := ⟨"brep_check_uv_face_cover", [i64, i64, i64, i64], [i64],
@@ -1746,7 +1741,7 @@ theorem brepCheckUvFaceCover_callSpec (op : UInt64) (nFmap : Nat) (nFacesC : UIn
   refine hHas (op.toBitVec, p0, nFmap.toUInt64.toBitVec, nFacesC.toBitVec, ()) m _ _ ?_
   refine ⟨decodeRecords 32 decodeFaceMapEntry nFmap ins[0], arenaMem restIn ⋆ emp,
     by rw [decodeRecords_length, hNBv.2],
-    by rw [decodeRecords_length]; unfold maxNativeArenaBytes at hFit; omega,
+    by rw [decodeRecords_length]; exact lt_pow56_of_mul_arena (by decide) hFit,
     hArr, fun rc hrc hok =>
       ⟨#[], ArenaReadsOuts.empty, decodeRecords 32 decodeFaceMapEntry nFmap ins[0],
         by simp [hg0, decodeRecordsExact?, hL0], decodeRecords_length 32 _ nFmap _, hrc,
@@ -1763,12 +1758,12 @@ theorem brepCheckUvFaceCover_callSpec (op : UInt64) (nFmap : Nat) (nFacesC : UIn
     | 0 => simpa [boolOpOfNat, hOpVal] using h8'
     | 1 => simpa [boolOpOfNat, hOpVal] using h8'
     | 2 => simpa [boolOpOfNat, hOpVal] using h8'
-    | _ + 3 => omega
+    | _ + 3 => exact absurd hOpVal (fun h => nat_not_ge_3 hopLe h)
   · match hOpVal : op.toNat with
     | 0 => simpa [boolOpOfNat, hOpVal] using h9'
     | 1 => simpa [boolOpOfNat, hOpVal] using h9'
     | 2 => simpa [boolOpOfNat, hOpVal] using h9'
-    | _ + 3 => omega
+    | _ + 3 => exact absurd hOpVal (fun h => nat_not_ge_3 hopLe h)
 
 /-- 6. Closed `QbeCallSpec` for `brep_check_sheet_topo`. -/
 theorem brepCheckSheetTopo_callSpec (nHe : Nat) (nTv nTe nFaces nRings : UInt64) :
@@ -1801,16 +1796,15 @@ theorem brepCheckSheetTopo_callSpec (nHe : Nat) (nTv nTe nFaces nRings : UInt64)
     have hL0 : ins[0].length = 48 * nHe := hCond.1
     have hPole : halfEdgesPoleBool nHe ins[0] = true := hCond.2
     have hFit : 48 * nHe ≤ maxNativeArenaBytes := by
-      rw [← hL0]; exact arena_len_at_le (by omega) h0lt
-    have hMax64 : maxNativeArenaBytes ≤ 2 ^ 64 := by decide
-    have hNBv := bv64_toNat_of_nat_le_arena (n := nHe) (by omega)
+      rw [← hL0]; exact arena_len_at_le hsum h0lt
+    have hNBv := bv64_toNat_of_nat_le_arena (le_of_mul_le (by decide) hFit)
     let hes := decodeRecords 48 decodeHalfEdge nHe ins[0]
     let s0 : SheetRef :=
       { numTopoVerts := nTv.toNat, numTopoEdges := nTe.toNat
       , numInnerRings := nRings.toNat, halfEdges := hes
       , faces := List.replicate nFaces.toNat dummyFace_cs }
     have hArr : (HalfEdgeArrayAt p0 s0.halfEdges ⋆ (arenaMem restIn ⋆ emp)) m :=
-      sep_mono (eq_At_halfEdgeArrayAt nHe p0 ins[0] hL0 (by omega) hPole) hm1
+      sep_mono (eq_At_halfEdgeArrayAt nHe p0 ins[0] hL0 (le_pow64_of_arena hFit) hPole) hm1
     have hHas : brepPureGprFullEnv.Has "brep_check_sheet_topo" brepCheckSheetTopoSpec :=
       brepPureGprFullEnv_has
         (e := ⟨"brep_check_sheet_topo", [i64, i64, i64, i64, i64, i64], [i64],
@@ -1820,7 +1814,7 @@ theorem brepCheckSheetTopo_callSpec (nHe : Nat) (nTv nTe nFaces nRings : UInt64)
       nFaces.toBitVec, nRings.toBitVec, ()) m _ _ ?_
     refine ⟨s0, arenaMem restIn ⋆ emp,
       by simp [s0, hes, decodeRecords_length, hNBv.2],
-      by simp only [s0, hes, decodeRecords_length]; unfold maxNativeArenaBytes at hFit; omega,
+      by simp only [s0, hes, decodeRecords_length]; exact lt_pow56_of_mul_arena (by decide) hFit,
       rfl, rfl, by simp [s0], rfl, hArr, fun rc hrc hok => ?_⟩
     refine ⟨#[], ArenaReadsOuts.empty, hes,
       by simp [hg0, decodeHalfEdges?, hL0, hPole, hes],
@@ -1848,40 +1842,32 @@ theorem brepCheckMeshWatertight_callSpec (nTris : Nat) (nVerts : UInt64) :
   have hwf := NativeAbi.wellFormed_of_guardDom hdom
   have h1lt : 1 < ins.size := by
     simp [brepCheckMeshWatertightAbi, NativeAbi.ofBufArgs, ofBufArgsList, NativeAbi.ofArgs,
-      NativeAbi.wellFormed] at hwf; omega
+      NativeAbi.wellFormed] at hwf
+    exact hwf.1.2
   obtain ⟨p0, p1, restIn, rfl, rfl, hm0⟩ := arenaUnpack_2_0 h1lt hin hscr hm
-  have hg0 : ins[0]? = some ins[0] := Array.getElem?_eq_getElem (by omega)
+  have hg0 : ins[0]? = some ins[0] := Array.getElem?_eq_getElem (Nat.zero_lt_of_lt h1lt)
   have hg1 : ins[1]? = some ins[1] := Array.getElem?_eq_getElem h1lt
   have hcond := hex.2; rw [hg0, hg1] at hcond
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
   have hL0 : ins[0].length = 16 * nTris := hcond.1
   have hL1 : ins[1].length = 4 * (3 * nTris) := hcond.2
   have hFit0 : 16 * nTris ≤ maxNativeArenaBytes := by
-    rw [← hL0]; exact arena_len_at_le (by omega) (by omega)
+    rw [← hL0]; exact arena_len_at_le hsum (Nat.zero_lt_of_lt h1lt)
   have hFit1 : 4 * (3 * nTris) ≤ maxNativeArenaBytes := by
-    rw [← hL1]; exact arena_len_at_le (by omega) h1lt
-  have hMax64 : maxNativeArenaBytes ≤ 2 ^ 64 := by decide
-  have hNTBv := bv64_toNat_of_nat_le_arena (n := nTris) (by omega)
-  have hm1 : (Eq (ins[1].At p1) ⋆ (Eq (ins[0].At p0) ⋆ (arenaMem restIn ⋆ emp))) m := by
-    framecalc using hm0
+    rw [← hL1]; exact arena_len_at_le hsum h1lt
+  have hFit064 : 16 * nTris ≤ 2 ^ 64 := le_pow64_of_arena hFit0
+  have hFit164 : 4 * (3 * nTris) ≤ 2 ^ 64 := le_pow64_of_arena hFit1
+  have hNTBv := bv64_toNat_of_nat_le_arena (le_of_mul_le (by decide) hFit0)
+  have hm1 : (Eq (ins[1].At p1) ⋆ (Eq (ins[0].At p0) ⋆ (arenaMem restIn ⋆ emp))) m := fperm% hm0
   let tris := decodeRecords 16 decodeTriIdx nTris ins[0]
   let twins := decodeRecords 4 decodeU32Elem (3 * nTris) ins[1]
   have hTrisAt : TriIdxArrayAt p0 tris m := by
-    refine ⟨by simp only [tris, decodeRecords_length]; unfold maxNativeArenaBytes at hFit0; omega,
+    refine ⟨by simp only [tris, decodeRecords_length]
+               exact lt_pow56_of_mul_arena (by decide) hFit0,
       fun i hi => ?_⟩
     have hiN : i < nTris := by simpa [tris, decodeRecords_length] using hi
     have hEq := decodeRecords_getElem 16 decodeTriIdx nTris ins[0] i hiN
-    have hld : ∀ off : Nat, off + 4 ≤ 16 →
-        loadVal m i32 (p0 + BitVec.ofNat 64 (16 * i) + BitVec.ofNat 64 off) =
-          some (BitVec.ofNat 32 (decodeU32At ((ins[0].drop (16 * i)).take 16) off)) := by
-      intro off hoff
-      have h1 := loadVal_i32_of_eq_At_off hm0 (by omega) (off := 16 * i + off) (by omega)
-      have ha : p0 + BitVec.ofNat 64 (16 * i) + BitVec.ofNat 64 off =
-          p0 + BitVec.ofNat 64 (16 * i + off) := by rw [BitVec.add_assoc, bv64_ofNat_add_cs]
-      have hs : (((ins[0].drop (16 * i)).take 16).drop off).take 4 =
-          (ins[0].drop (16 * i + off)).take 4 := by
-        rw [List.drop_take, List.take_take, List.drop_drop, Nat.min_eq_left (by omega)]
-      rw [ha, decodeU32At_ofNat32, hs]; exact h1
+    have hld := loadVal_i32_record_off hm0 hL0 hFit064 hiN
     refine ⟨by simp only [tris, hEq, decodeTriIdx]; exact decodeU32At_lt _ 0,
       by simp only [tris, hEq, decodeTriIdx]; exact decodeU32At_lt _ 4,
       by simp only [tris, hEq, decodeTriIdx]; exact decodeU32At_lt _ 8,
@@ -1889,11 +1875,13 @@ theorem brepCheckMeshWatertight_callSpec (nTris : Nat) (nVerts : UInt64) :
       by simpa [tris, hEq, decodeTriIdx] using hld 4 (by decide),
       by simpa [tris, hEq, decodeTriIdx] using hld 8 (by decide)⟩
   have hTwinsAt : TwinU32ArrayAt p1 twins m := by
-    refine ⟨by simp only [twins, decodeRecords_length]; unfold maxNativeArenaBytes at hFit1; omega,
+    refine ⟨by simp only [twins, decodeRecords_length]
+               exact Nat.lt_of_le_of_lt (le_of_mul_le (by decide) hFit1) (by decide),
       fun i hi => ?_⟩
     have hiN : i < 3 * nTris := by simpa [twins, decodeRecords_length] using hi
     have hEq := decodeRecords_getElem 4 decodeU32Elem (3 * nTris) ins[1] i hiN
-    have hld := loadVal_i32_of_eq_At_off hm1 (by omega) (off := 4 * i) (by omega)
+    have hld := loadVal_i32_of_eq_At_off hm1 (hL1.symm ▸ hFit164) (off := 4 * i)
+      (by rw [hL1]; exact mul_step_add_le (off := 0) hiN (by decide))
     exact ⟨by simp only [twins, hEq, decodeU32Elem]; exact decodeU32At_lt _ 0,
       by simpa [twins, hEq, decodeU32Elem, decodeU32At_ofNat32, List.take_take] using hld⟩
   have hHas : brepPureGprFullEnv.Has "brep_check_mesh_watertight" brepCheckMeshWatertightSpec :=
@@ -1934,26 +1922,17 @@ theorem brepCheckExportLoops_callSpec (nLoops : Nat) :
   have hg0 : ins[0]? = some ins[0] := Array.getElem?_eq_getElem h0lt
   have hL0 : ins[0].length = 16 * nLoops := by have h := hex.2; rw [hg0] at h; simpa using h
   have hFit : 16 * nLoops ≤ maxNativeArenaBytes := by
-    rw [← hL0]; exact arena_len_at_le (by omega) h0lt
-  have hMax64 : maxNativeArenaBytes ≤ 2 ^ 64 := by decide
-  have hNLBv := bv64_toNat_of_nat_le_arena (n := nLoops) (by omega)
+    rw [← hL0]; exact arena_len_at_le hsum h0lt
+  have hFit64 : 16 * nLoops ≤ 2 ^ 64 := le_pow64_of_arena hFit
+  have hNLBv := bv64_toNat_of_nat_le_arena (le_of_mul_le (by decide) hFit)
   let loops := decodeRecords 16 decodeExportLoop nLoops ins[0]
   have hLoopsAt : ExportLoopArrayAt p0 loops m := by
-    refine ⟨by simp only [loops, decodeRecords_length]; unfold maxNativeArenaBytes at hFit; omega,
+    refine ⟨by simp only [loops, decodeRecords_length]
+               exact lt_pow58_of_mul_arena (by decide) hFit,
       fun i hi => ?_⟩
     have hiN : i < nLoops := by simpa [loops, decodeRecords_length] using hi
     have hEq := decodeRecords_getElem 16 decodeExportLoop nLoops ins[0] i hiN
-    have hld : ∀ off : Nat, off + 4 ≤ 16 →
-        loadVal m i32 (p0 + BitVec.ofNat 64 (16 * i) + BitVec.ofNat 64 off) =
-          some (BitVec.ofNat 32 (decodeU32At ((ins[0].drop (16 * i)).take 16) off)) := by
-      intro off hoff
-      have h1 := loadVal_i32_of_eq_At_off hm0 (by omega) (off := 16 * i + off) (by omega)
-      have ha : p0 + BitVec.ofNat 64 (16 * i) + BitVec.ofNat 64 off =
-          p0 + BitVec.ofNat 64 (16 * i + off) := by rw [BitVec.add_assoc, bv64_ofNat_add_cs]
-      have hs : (((ins[0].drop (16 * i)).take 16).drop off).take 4 =
-          (ins[0].drop (16 * i + off)).take 4 := by
-        rw [List.drop_take, List.take_take, List.drop_drop, Nat.min_eq_left (by omega)]
-      rw [ha, decodeU32At_ofNat32, hs]; exact h1
+    have hld := loadVal_i32_record_off hm0 hL0 hFit64 hiN
     refine ⟨by simp only [loops, hEq, decodeExportLoop]; exact decodeU32At_lt _ 0,
       by simp only [loops, hEq, decodeExportLoop]; exact decodeU32At_lt _ 4,
       by simp only [loops, hEq, decodeExportLoop]; exact decodeU32At_lt _ 8,
@@ -1995,8 +1974,8 @@ theorem brepTopoNameMapCheckSorted_callSpec (n : Nat) :
   obtain ⟨p0, restIn, rfl, rfl, hm0⟩ := arenaUnpack_1_0 h0lt hin hscr hm
   have hg0 : ins[0]? = some ins[0] := Array.getElem?_eq_getElem h0lt
   have hL0 : ins[0].length = 32 * n := by have h := hex.2; rw [hg0] at h; simpa using h
-  have hFit : 32 * n ≤ maxNativeArenaBytes := by rw [← hL0]; exact arena_len_at_le (by omega) h0lt
-  have hNBv := bv64_toNat_of_nat_le_arena (n := n) (by omega)
+  have hFit : 32 * n ≤ maxNativeArenaBytes := by rw [← hL0]; exact arena_len_at_le hsum h0lt
+  have hNBv := bv64_toNat_of_nat_le_arena (le_of_mul_le (by decide) hFit)
   have hHas : brepPureGprFullEnv.Has "brep_toponame_map_check_sorted"
       brepTopoNameMapCheckSortedSpec :=
     brepPureGprFullEnv_has
@@ -2029,9 +2008,10 @@ theorem brepTopoNameBsearch_callSpec (n : Nat) :
   have hwf := NativeAbi.wellFormed_of_guardDom hdom
   have h1lt : 1 < ins.size := by
     simp [brepTopoNameBsearchAbi, NativeAbi.ofBufArgs, ofBufArgsList, NativeAbi.ofArgs,
-      NativeAbi.wellFormed] at hwf; omega
+      NativeAbi.wellFormed] at hwf
+    exact hwf.1.2
   obtain ⟨p0, p1, restIn, rfl, rfl, hm0⟩ := arenaUnpack_2_0 h1lt hin hscr hm
-  have hg0 : ins[0]? = some ins[0] := Array.getElem?_eq_getElem (by omega)
+  have hg0 : ins[0]? = some ins[0] := Array.getElem?_eq_getElem (Nat.zero_lt_of_lt h1lt)
   have hg1 : ins[1]? = some ins[1] := Array.getElem?_eq_getElem h1lt
   have hcond := hex.2; rw [hg0, hg1] at hcond
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
@@ -2040,10 +2020,9 @@ theorem brepTopoNameBsearch_callSpec (n : Nat) :
   have hSorted : TopoMapSorted (decodeRecords 32 decodeTopoName n ins[0]) :=
     topoMapSorted_of_bool _ hcond.2
   have hFit : 32 * n ≤ maxNativeArenaBytes := by
-    rw [← hL0]; exact arena_len_at_le (by omega) (by omega)
-  have hNBv := bv64_toNat_of_nat_le_arena (n := n) (by omega)
-  have hm1 : (Eq (ins[1].At p1) ⋆ (Eq (ins[0].At p0) ⋆ (arenaMem restIn ⋆ emp))) m := by
-    framecalc using hm0
+    rw [← hL0]; exact arena_len_at_le hsum (Nat.zero_lt_of_lt h1lt)
+  have hNBv := bv64_toNat_of_nat_le_arena (le_of_mul_le (by decide) hFit)
+  have hm1 : (Eq (ins[1].At p1) ⋆ (Eq (ins[0].At p0) ⋆ (arenaMem restIn ⋆ emp))) m := fperm% hm0
   have hHas : brepPureGprFullEnv.Has "brep_toponame_bsearch" brepTopoNameBsearchSpec :=
     brepPureGprFullEnv_has
       (e := ⟨"brep_toponame_bsearch", [i64, i64, i64], [i64], brepTopoNameBsearchSpec, false⟩)
@@ -2054,7 +2033,8 @@ theorem brepTopoNameBsearch_callSpec (n : Nat) :
     topoNameArrayAt_of_eq_At hm0 hL0 hFit, topoNameAt_of_eq_At hm1 hL1, hSorted,
     fun idx hIdxLe hHit hMiss => ?_⟩
   have hIdxLt64 : idx < 2 ^ 64 := by
-    rw [decodeRecords_length] at hIdxLe; unfold maxNativeArenaBytes at hFit; omega
+    rw [decodeRecords_length] at hIdxLe
+    exact lt_pow64_of_arena (Nat.le_trans hIdxLe (le_of_mul_le (by decide) hFit))
   have hIdxToNat : (BitVec.ofNat 64 idx).toNat = idx := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hIdxLt64]
   exact ⟨#[], ArenaReadsOuts.empty, decodeRecords 32 decodeTopoName n ins[0],
@@ -2083,9 +2063,10 @@ theorem brepTopoNameCheckLineage_callSpec (nFmap : Nat) (featId : UInt64) :
     have hwf := NativeAbi.wellFormed_of_guardDom hdom
     have h1lt : 1 < ins.size := by
       simp [brepTopoNameCheckLineageAbi, NativeAbi.ofArgs,
-        NativeAbi.wellFormed] at hwf; omega
+        NativeAbi.wellFormed] at hwf
+      exact hwf.1.2
     obtain ⟨p0, p1, restIn, rfl, rfl, hm0⟩ := arenaUnpack_2_0 h1lt hin hscr hm
-    have hg0 : ins[0]? = some ins[0] := Array.getElem?_eq_getElem (by omega)
+    have hg0 : ins[0]? = some ins[0] := Array.getElem?_eq_getElem (Nat.zero_lt_of_lt h1lt)
     have hg1 : ins[1]? = some ins[1] := Array.getElem?_eq_getElem h1lt
     have hcond := hex.2; rw [hg0, hg1] at hcond
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
@@ -2093,10 +2074,9 @@ theorem brepTopoNameCheckLineage_callSpec (nFmap : Nat) (featId : UInt64) :
     have hNc0 : decodeU64At ins[0] 40 = 0#64 := hcond.1.2
     have hL1 : ins[1].length = 32 * nFmap := hcond.2
     have hFit : 32 * nFmap ≤ maxNativeArenaBytes := by
-      rw [← hL1]; exact arena_len_at_le (by omega) h1lt
-    have hNFBv := bv64_toNat_of_nat_le_arena (n := nFmap) (by omega)
-    have hm' : (Eq (ins[0].At p0) ⋆ Eq (ins[1].At p1) ⋆ (arenaMem restIn ⋆ emp)) m := by
-      framecalc using hm0
+      rw [← hL1]; exact arena_len_at_le hsum h1lt
+    have hNFBv := bv64_toNat_of_nat_le_arena (le_of_mul_le (by decide) hFit)
+    have hm' : (Eq (ins[0].At p0) ⋆ Eq (ins[1].At p1) ⋆ (arenaMem restIn ⋆ emp)) m := fperm% hm0
     have hwp := brep_toponame_check_lineage_emptyC_wp brepPureGprFullEnv
       (featId := featId.toBitVec) hL0 hNc0 hL1 hFit hm'
     simp only [nativeArgs, brepTopoNameCheckLineageAbi,
@@ -2115,9 +2095,9 @@ theorem brepTopoNameCheckLineage_callSpec (nFmap : Nat) (featId : UInt64) :
       intro e he; obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem he
       have hk0 := (hAll0 i hi).1; simp [hk0]
     refine ⟨hPos, hFeat32, by simpa using hFilt0, fun i hi => ?_,
-      fun j _ hj _ _ hkj => absurd hkj (by have := (hAll0 j hj).1; omega)⟩
+      fun j _ hj _ _ hkj => absurd ((hAll0 j hj).1.symm.trans hkj) (by decide)⟩
     have ⟨hk0, hsh1⟩ := hAll0 i hi
-    exact ⟨by omega, hsh1, fun h => absurd h (by omega)⟩
+    exact ⟨hk0.symm ▸ Nat.zero_le 1, hsh1, fun h => absurd (hk0.symm.trans h) (by decide)⟩
 
 /-- 12. Closed `QbeCallSpec` for `brep_f64_ulp_within_2(aBits, bBits)`. -/
 theorem brepF64UlpWithin2_callSpec (aBits bBits : UInt64) :
@@ -2154,9 +2134,10 @@ theorem brepIvbox3Overlaps_callSpec :
   have hwf := NativeAbi.wellFormed_of_guardDom hdom
   have h1lt : 1 < ins.size := by
     simp [brepIvbox3OverlapsAbi, NativeAbi.ofBufArgs, ofBufArgsList, NativeAbi.ofArgs,
-      NativeAbi.wellFormed] at hwf; omega
+      NativeAbi.wellFormed] at hwf
+    exact hwf.1.2
   obtain ⟨p0, p1, restIn, rfl, rfl, hm0⟩ := arenaUnpack_2_0 h1lt hin hscr hm
-  have hg0 : ins[0]? = some ins[0] := Array.getElem?_eq_getElem (by omega)
+  have hg0 : ins[0]? = some ins[0] := Array.getElem?_eq_getElem (Nat.zero_lt_of_lt h1lt)
   have hg1 : ins[1]? = some ins[1] := Array.getElem?_eq_getElem h1lt
   have hcond := hex.2; rw [hg0, hg1] at hcond
   cases hda : decodeIvBox3? ins[0] with
@@ -2168,8 +2149,7 @@ theorem brepIvbox3Overlaps_callSpec :
       have hBoxes1 : (IvBox3At p0 bA ⋆ (IvBox3At p1 bB ⋆ (arenaMem restIn ⋆ emp))) m :=
         sep_mono (fun _ h => decodeIvBox3_sound hda p0 h)
           (sep_mono_r (fun _ => sep_mono (fun _ h => decodeIvBox3_sound hdb p1 h)) hm0)
-      have hBoxes : (IvBox3At p0 bA ⋆ IvBox3At p1 bB ⋆ (arenaMem restIn ⋆ emp)) m := by
-        framecalc using hBoxes1
+      have hBoxes : (IvBox3At p0 bA ⋆ IvBox3At p1 bB ⋆ (arenaMem restIn ⋆ emp)) m := fperm% hBoxes1
       have hHas : brepPureGprFullEnv.Has "brep_ivbox3_overlaps" brepIvBox3OverlapsSpec :=
         brepPureGprFullEnv_has
           (e := ⟨"brep_ivbox3_overlaps", [i64, i64], [i64], brepIvBox3OverlapsSpec, false⟩)

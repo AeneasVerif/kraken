@@ -24,6 +24,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.8 WP Proofs & Closed `QbeUnit` for Phase-2 `ProfilesCert`
@@ -57,46 +58,12 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.ProfilesCert
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv32_zext64_toNat_m bv64_mul16_eq_prof
+  bv64_mul32_bz bv64_mul8_eq_prof bv64_ofInt_add_bz bv64_ofInt_mul_bz bv64_ofInt_sub_bz
+  bv64_or_eq_zero_iff_b3 bv_add1_toNat bv_ofNat_toNat_lt fail6_iff_prof filter_take_succ_len
+  wp_load32_m wp_load64_bz zext32_eq_iff_prof)
 
 /-! ## 1. Private Load, BitVec & Range-Check Bridge Lemmas -/
-
-private theorem wp_load32_prof {Γ : Env} {rs : List Ty} {Q : Cont rs}
-    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {v : BitVec 32} {k : BitVec 32 → Expr Val Cont rs}
-    (h : loadVal m i32 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i32 (Arg.var a) k) m := ⟨v, h, hk⟩
-
-private theorem wp_load64_prof {Γ : Env} {rs : List Ty} {Q : Cont rs}
-    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {v : BitVec 64} {k : BitVec 64 → Expr Val Cont rs}
-    (h : loadVal m i64 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i64 (Arg.var a) k) m := ⟨v, h, hk⟩
-
-private theorem bv32_zext64_toNat_prof (n : Nat) (hn : n < 2 ^ 32) :
-    (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = n := by
-  have : (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = (n % 2 ^ 32) % 2 ^ 64 := by
-    simp [BitVec.zeroExtend, BitVec.toNat_setWidth]
-  rw [this, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (by omega)]
-
-private theorem bv64_ofNat_toNat_prof {n : Nat} (hn : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
-
-private theorem bv64_add1_toNat_prof {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
-
-private theorem bv64_mul8_eq_prof (base i : BitVec 64) :
-    base + i * (8 : BitVec 64) = base + BitVec.ofNat 64 (8 * i.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-
-private theorem bv64_mul16_eq_prof (base i : BitVec 64) :
-    base + i * (16 : BitVec 64) = base + BitVec.ofNat 64 (16 * i.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-
-private theorem bv64_mul32_eq_prof (base i : BitVec 64) :
-    base + i * (32 : BitVec 64) = base + BitVec.ofNat 64 (32 * i.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
 
 private theorem bv64_ofInt_toInt_prof {v : Int} (hv : profInI64Range v) :
     (BitVec.ofInt 64 v).toInt = v := by
@@ -114,21 +81,6 @@ private theorem bv64_ofInt_eq_iff_prof {a b : Int}
     rw [bv64_ofInt_toInt_prof ha, bv64_ofInt_toInt_prof hb] at hi
     exact hi
   · intro h; subst h; rfl
-
-private theorem bv64_ofInt_add_prof (a b : Int) :
-    BitVec.ofInt 64 a + BitVec.ofInt 64 b = BitVec.ofInt 64 (a + b) :=
-  (BitVec.ofInt_add (n := 64) (x := a) (y := b)).symm
-
-private theorem bv64_ofInt_sub_prof (a b : Int) :
-    BitVec.ofInt 64 a - BitVec.ofInt 64 b = BitVec.ofInt 64 (a - b) := by
-  apply BitVec.eq_of_toInt_eq
-  rw [BitVec.toInt_sub, BitVec.toInt_ofInt, BitVec.toInt_ofInt, BitVec.toInt_ofInt]
-  simp only [Int.bmod_def]
-  omega
-
-private theorem bv64_ofInt_mul_prof (a b : Int) :
-    BitVec.ofInt 64 a * BitVec.ofInt 64 b = BitVec.ofInt 64 (a * b) :=
-  (BitVec.ofInt_mul (n := 64) (x := a) (y := b)).symm
 
 private theorem bv64_sle0_true_prof {v : Int} (hv : profInI64Range v)
     (h : (BitVec.ofInt 64 v).sle 0#64 = true) : v ≤ 0 := by
@@ -220,21 +172,6 @@ private theorem bv64_shift_gt_1m {v : Int} (hv : profInI64Range v)
   have hle := (bv64_shift_le_iff_prof hv (B := 1048576) (by omega)).mpr hb
   omega
 
-private theorem bv64_or_eq_zero_iff_prof (x y : BitVec 64) :
-    (x ||| y) = 0#64 ↔ x = 0#64 ∧ y = 0#64 := by
-  constructor
-  · intro h
-    constructor
-    · apply BitVec.eq_of_getElem_eq; intro k hk
-      have h1 := congrArg (fun b : BitVec 64 => b[k]'hk) h
-      simp only [BitVec.getElem_or, BitVec.getElem_zero, Bool.or_eq_false_iff] at h1 ⊢
-      exact h1.1
-    · apply BitVec.eq_of_getElem_eq; intro k hk
-      have h1 := congrArg (fun b : BitVec 64 => b[k]'hk) h
-      simp only [BitVec.getElem_or, BitVec.getElem_zero, Bool.or_eq_false_iff] at h1 ⊢
-      exact h1.2
-  · rintro ⟨rfl, rfl⟩; rfl
-
 private theorem bv64_sub_eq_zero_iff_prof (a b : BitVec 64) :
     a - b = 0#64 ↔ a = b := by
   constructor
@@ -254,7 +191,7 @@ private theorem bv64_ofInt_sub_or_zero_iff_prof {r0 r1 z0 z1 : Int}
     (hz0 : profInI64Range z0) (hz1 : profInI64Range z1) :
     ((BitVec.ofInt 64 r0 - BitVec.ofInt 64 r1) |||
       (BitVec.ofInt 64 z0 - BitVec.ofInt 64 z1)) = 0#64 ↔ (r0 = r1 ∧ z0 = z1) := by
-  rw [bv64_or_eq_zero_iff_prof, bv64_sub_eq_zero_iff_prof, bv64_sub_eq_zero_iff_prof,
+  rw [bv64_or_eq_zero_iff_b3, bv64_sub_eq_zero_iff_prof, bv64_sub_eq_zero_iff_prof,
     bv64_ofInt_eq_iff_prof hr0 hr1, bv64_ofInt_eq_iff_prof hz0 hz1]
 
 private theorem profBasis3Bounded_iff_coords (b : ProfBasis3) :
@@ -284,17 +221,6 @@ private theorem profBasis3Bounded_iff_coords (b : ProfBasis3) :
       ⟨h3.1, h3.2, h4.1, h4.2, h5.1, h5.2⟩,
       ⟨h6.1, h6.2, h7.1, h7.2, h8.1, h8.2⟩⟩
 
-private theorem filter_take_succ_len_prof {α : Type} (p : α → Bool) (xs : List α)
-    (i : Nat) (hi : i < xs.length) :
-    ((xs.take (i + 1)).filter p).length =
-      ((xs.take i).filter p).length + (if p (xs[i]'hi) then 1 else 0) := by
-  rw [List.take_succ_eq_append_getElem hi, List.filter_append, List.length_append]
-  cases hp : p (xs[i]'hi) <;> simp [hp]
-
-private theorem fail6_iff_prof {P : Prop} (hNot : ¬ P) :
-    (6#64 : BitVec 64) = 1#64 ↔ P :=
-  ⟨fun h => absurd h (by decide), fun hp => False.elim (hNot hp)⟩
-
 /-! ## 2. Helper WPs: `brep_prof_basis3_bounded_wp` & `brep_prof_basis3_det_wp` -/
 
 public theorem brep_prof_basis3_bounded_wp (Γ : Env) :
@@ -323,12 +249,12 @@ public theorem brep_prof_basis3_bounded_wp (Γ : Env) :
               have hiLt : i.toNat < 9 := by
                 have hlt : i.toNat < (9 : BitVec 64).toNat := by assumption
                 have h9 : (9 : BitVec 64).toNat = 9 := rfl; omega
-              have hi1Nat := bv64_add1_toNat_prof (x := i) (by omega)
+              have hi1Nat := bv_add1_toNat (x := i) (by omega)
               have ⟨hRng, hLd⟩ := hB i.toNat hiLt
               have hLd' : loadVal m i64 (bPtr + i * (8 : BitVec 64)) =
                   some (BitVec.ofInt 64 (profBasis3Coord b i.toNat)) := by
                 rw [bv64_mul8_eq_prof]; exact hLd
-              apply wp_load64_prof hLd'
+              apply wp_load64_bz hLd'
               sym =>
                 fsteps_nogrp
                 · ftactic => exact Or.inl rfl
@@ -360,7 +286,7 @@ private theorem profBasis3_load_at {p : BitVec 64} {b : ProfBasis3} {m : Mem 64}
     (hB : ProfBasis3At p b m) (k : Nat) (hk : k < 9) :
     loadVal m i64 (p + BitVec.ofNat 64 k * (8 : BitVec 64)) =
       some (BitVec.ofInt 64 (profBasis3Coord b k)) := by
-  have hk64 := bv64_ofNat_toNat_prof (n := k) (by omega)
+  have hk64 := bv_ofNat_toNat_lt (n := k) (by omega)
   rw [bv64_mul8_eq_prof, hk64]
   exact (hB k hk).2
 
@@ -381,15 +307,15 @@ public theorem brep_prof_basis3_det_wp (Γ : Env) :
   dsimp only [profBasis3Coord] at l0 l1 l2 l3 l4 l5 l6 l7 l8
   unfold Func.wp brep_prof_basis3_det_body
   sym => fsteps_nogrp; ftactic =>
-  apply wp_load64_prof l0; sym => fsteps_nogrp; ftactic =>
-  apply wp_load64_prof l1; sym => fsteps_nogrp; ftactic =>
-  apply wp_load64_prof l2; sym => fsteps_nogrp; ftactic =>
-  apply wp_load64_prof l3; sym => fsteps_nogrp; ftactic =>
-  apply wp_load64_prof l4; sym => fsteps_nogrp; ftactic =>
-  apply wp_load64_prof l5; sym => fsteps_nogrp; ftactic =>
-  apply wp_load64_prof l6; sym => fsteps_nogrp; ftactic =>
-  apply wp_load64_prof l7; sym => fsteps_nogrp; ftactic =>
-  apply wp_load64_prof l8; sym => fsteps_nogrp; ftactic =>
+  apply wp_load64_bz l0; sym => fsteps_nogrp; ftactic =>
+  apply wp_load64_bz l1; sym => fsteps_nogrp; ftactic =>
+  apply wp_load64_bz l2; sym => fsteps_nogrp; ftactic =>
+  apply wp_load64_bz l3; sym => fsteps_nogrp; ftactic =>
+  apply wp_load64_bz l4; sym => fsteps_nogrp; ftactic =>
+  apply wp_load64_bz l5; sym => fsteps_nogrp; ftactic =>
+  apply wp_load64_bz l6; sym => fsteps_nogrp; ftactic =>
+  apply wp_load64_bz l7; sym => fsteps_nogrp; ftactic =>
+  apply wp_load64_bz l8; sym => fsteps_nogrp; ftactic =>
   have hDet :
       BitVec.ofInt 64 b.u.x *
           (BitVec.ofInt 64 b.v.y * BitVec.ofInt 64 b.w.z -
@@ -402,7 +328,7 @@ public theorem brep_prof_basis3_det_wp (Γ : Env) :
             BitVec.ofInt 64 b.v.y * BitVec.ofInt 64 b.w.x) =
       BitVec.ofInt 64 (profBasis3Det b) := by
     unfold profBasis3Det
-    simp only [bv64_ofInt_mul_prof, bv64_ofInt_sub_prof, bv64_ofInt_add_prof]
+    simp only [bv64_ofInt_mul_bz, bv64_ofInt_sub_bz, bv64_ofInt_add_bz]
   simpa [hDet] using hQ
 
 #assert_std3 brep_prof_basis3_det_wp
@@ -465,8 +391,8 @@ private theorem bv64_householder_eq_iff (n2 nv ni vi ri : Int)
         (2#64 * BitVec.ofInt 64 nv) * BitVec.ofInt 64 ni) ↔
       n2 * ri = n2 * vi - 2 * nv * ni := by
   have h2 : (2#64 : BitVec 64) = BitVec.ofInt 64 2 := rfl
-  rw [h2, bv64_ofInt_mul_prof, bv64_ofInt_mul_prof, bv64_ofInt_mul_prof, bv64_ofInt_mul_prof,
-    bv64_ofInt_sub_prof, bv64_ofInt_eq_iff_prof hlhs hrhs]
+  rw [h2, bv64_ofInt_mul_bz, bv64_ofInt_mul_bz, bv64_ofInt_mul_bz, bv64_ofInt_mul_bz,
+    bv64_ofInt_sub_bz, bv64_ofInt_eq_iff_prof hlhs hrhs]
 
 private theorem profBasis3HouseholderEq_iff_vecs (n : ProfVec3) (inB rawB : ProfBasis3) :
     profBasis3HouseholderEq n inB rawB ↔
@@ -489,9 +415,9 @@ public theorem brep_prof_basis3_householder_ok_wp (Γ : Env) :
   rintro ⟨mPtr, ⟨⟩⟩ m Q X ⟨mc, hM, hnBnd, hInOk, hRawOk, hQ⟩
   rcases hM with ⟨_, _, _, _, _, lnx, lny, lnz, _, hInB, hRawB, _, _⟩
   unfold Func.wp brep_prof_basis3_householder_ok_body
-  apply wp_load64_prof lnx; sym => fsteps_nogrp; ftactic =>
-  apply wp_load64_prof lny; sym => fsteps_nogrp; ftactic =>
-  apply wp_load64_prof lnz
+  apply wp_load64_bz lnx; sym => fsteps_nogrp; ftactic =>
+  apply wp_load64_bz lny; sym => fsteps_nogrp; ftactic =>
+  apply wp_load64_bz lnz
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -512,7 +438,7 @@ public theorem brep_prof_basis3_householder_ok_wp (Γ : Env) :
               have hkLt : k.toNat < 3 := by
                 have hlt : k.toNat < (3 : BitVec 64).toNat := by assumption
                 have h3 : (3 : BitVec 64).toNat = 3 := rfl; omega
-              have hk1Nat := bv64_add1_toNat_prof (x := k) (by omega)
+              have hk1Nat := bv_add1_toNat (x := k) (by omega)
               have ⟨lvx, lvy, lvz⟩ := profBasis3_vec_loads hInB k hkLt
               have ⟨lrx, lry, lrz⟩ := profBasis3_vec_loads hRawB k hkLt
               let v := profBasis3Vec mc.inBasis k.toNat
@@ -530,20 +456,20 @@ public theorem brep_prof_basis3_householder_ok_wp (Γ : Env) :
                     BitVec.ofInt 64 mc.normal.z * BitVec.ofInt 64 mc.normal.z =
                     BitVec.ofInt 64 (profVec3NormSq mc.normal) := by
                 unfold profVec3NormSq profVec3Dot
-                simp only [bv64_ofInt_mul_prof, bv64_ofInt_add_prof]
+                simp only [bv64_ofInt_mul_bz, bv64_ofInt_add_bz]
               have hnvEq :
                   BitVec.ofInt 64 mc.normal.x * BitVec.ofInt 64 v.x +
                     BitVec.ofInt 64 mc.normal.y * BitVec.ofInt 64 v.y +
                     BitVec.ofInt 64 mc.normal.z * BitVec.ofInt 64 v.z =
                     BitVec.ofInt 64 (profVec3Dot mc.normal v) := by
                 unfold profVec3Dot
-                simp only [bv64_ofInt_mul_prof, bv64_ofInt_add_prof]
-              apply wp_load64_prof lvx; sym => fsteps_nogrp; ftactic =>
-              apply wp_load64_prof lvy; sym => fsteps_nogrp; ftactic =>
-              apply wp_load64_prof lvz; sym => fsteps_nogrp; ftactic =>
-              apply wp_load64_prof lrx; sym => fsteps_nogrp; ftactic =>
-              apply wp_load64_prof lry; sym => fsteps_nogrp; ftactic =>
-              apply wp_load64_prof lrz
+                simp only [bv64_ofInt_mul_bz, bv64_ofInt_add_bz]
+              apply wp_load64_bz lvx; sym => fsteps_nogrp; ftactic =>
+              apply wp_load64_bz lvy; sym => fsteps_nogrp; ftactic =>
+              apply wp_load64_bz lvz; sym => fsteps_nogrp; ftactic =>
+              apply wp_load64_bz lrx; sym => fsteps_nogrp; ftactic =>
+              apply wp_load64_bz lry; sym => fsteps_nogrp; ftactic =>
+              apply wp_load64_bz lrz
               sym =>
                 fsteps_nogrp
                 · ftactic => exact Or.inl rfl
@@ -700,12 +626,12 @@ private theorem profBasis3_restore_loads {p : BitVec 64} {b : ProfBasis3} {m : M
 
 private theorem bv64_or4_eq_zero_iff (d a b c : BitVec 64) :
     (((d ||| a) ||| b) ||| c) = 0#64 ↔ d = 0#64 ∧ a = 0#64 ∧ b = 0#64 ∧ c = 0#64 := by
-  simp only [bv64_or_eq_zero_iff_prof, and_assoc]
+  simp only [bv64_or_eq_zero_iff_b3, and_assoc]
 
 private theorem bv64_ofInt_add_zero_iff {a b : Int}
     (ha : -4096 ≤ a ∧ a ≤ 4096) (hb : -4096 ≤ b ∧ b ≤ 4096) :
     BitVec.ofInt 64 a + BitVec.ofInt 64 b = 0#64 ↔ a = -b := by
-  rw [bv64_ofInt_add_prof, bv64_ofInt_eq_zero_iff_prof (by unfold profInI64Range; omega)]
+  rw [bv64_ofInt_add_bz, bv64_ofInt_eq_zero_iff_prof (by unfold profInI64Range; omega)]
   omega
 
 private theorem bv64_ofInt_sub_zero_iff {a b : Int}
@@ -827,7 +753,7 @@ public theorem brep_prof_basis3_restore_ok_wp (Γ : Env) :
               have hiLt : i.toNat < 3 := by
                 have hlt : i.toNat < (3 : BitVec 64).toNat := by assumption
                 have h3 : (3 : BitVec 64).toNat = 3 := rfl; omega
-              have hi1Nat := bv64_add1_toNat_prof (x := i) (by omega)
+              have hi1Nat := bv_add1_toNat (x := i) (by omega)
               have ⟨lru, lrv, lrw⟩ := profBasis3_restore_loads hRaw i hiLt
               have ⟨lou, lov, low⟩ := profBasis3_restore_loads hOut i hiLt
               have hruB := profVec3_coord_bounded hRawOk.1 i.toNat hiLt
@@ -836,12 +762,12 @@ public theorem brep_prof_basis3_restore_ok_wp (Γ : Env) :
               have houB := profVec3_coord_bounded hOutOk.1 i.toNat hiLt
               have hovB := profVec3_coord_bounded hOutOk.2.1 i.toNat hiLt
               have howB := profVec3_coord_bounded hOutOk.2.2 i.toNat hiLt
-              apply wp_load64_prof lru; sym => fsteps_nogrp; ftactic =>
-              apply wp_load64_prof lrv; sym => fsteps_nogrp; ftactic =>
-              apply wp_load64_prof lrw; sym => fsteps_nogrp; ftactic =>
-              apply wp_load64_prof lou; sym => fsteps_nogrp; ftactic =>
-              apply wp_load64_prof lov; sym => fsteps_nogrp; ftactic =>
-              apply wp_load64_prof low
+              apply wp_load64_bz lru; sym => fsteps_nogrp; ftactic =>
+              apply wp_load64_bz lrv; sym => fsteps_nogrp; ftactic =>
+              apply wp_load64_bz lrw; sym => fsteps_nogrp; ftactic =>
+              apply wp_load64_bz lou; sym => fsteps_nogrp; ftactic =>
+              apply wp_load64_bz lov; sym => fsteps_nogrp; ftactic =>
+              apply wp_load64_bz low
               sym =>
                 fsteps_nogrp
                 · ftactic =>
@@ -941,7 +867,7 @@ private theorem arc2d_sqDist_bv_eq (px py cx cy : Int) :
       (BitVec.ofInt 64 py - BitVec.ofInt 64 cy) * (BitVec.ofInt 64 py - BitVec.ofInt 64 cy) =
       BitVec.ofInt 64 (arcSqDist px py cx cy) := by
   unfold arcSqDist
-  simp only [bv64_ofInt_sub_prof, bv64_ofInt_mul_prof, bv64_ofInt_add_prof]
+  simp only [bv64_ofInt_sub_bz, bv64_ofInt_mul_bz, bv64_ofInt_add_bz]
 
 public theorem brep_prof_check_arc2d_exact_wp (Γ : Env) :
     ∀ xs m Q X, brepProfCheckArc2dExactSpec xs m Q X →
@@ -951,13 +877,13 @@ public theorem brep_prof_check_arc2d_exact_wp (Γ : Env) :
   rcases hA with ⟨hrcx, hrcy, hrsx, hrsy, hrex, hrey, hrccw, _,
     lcx, lcy, lsx, lsy, lex, ley, lccw, _⟩
   unfold Func.wp brep_prof_check_arc2d_exact_body
-  apply wp_load64_prof lcx; sym => fsteps_nogrp; ftactic =>
-  apply wp_load64_prof lcy; sym => fsteps_nogrp; ftactic =>
-  apply wp_load64_prof lsx; sym => fsteps_nogrp; ftactic =>
-  apply wp_load64_prof lsy; sym => fsteps_nogrp; ftactic =>
-  apply wp_load64_prof lex; sym => fsteps_nogrp; ftactic =>
-  apply wp_load64_prof ley; sym => fsteps_nogrp; ftactic =>
-  apply wp_load64_prof lccw
+  apply wp_load64_bz lcx; sym => fsteps_nogrp; ftactic =>
+  apply wp_load64_bz lcy; sym => fsteps_nogrp; ftactic =>
+  apply wp_load64_bz lsx; sym => fsteps_nogrp; ftactic =>
+  apply wp_load64_bz lsy; sym => fsteps_nogrp; ftactic =>
+  apply wp_load64_bz lex; sym => fsteps_nogrp; ftactic =>
+  apply wp_load64_bz ley; sym => fsteps_nogrp; ftactic =>
+  apply wp_load64_bz lccw
   sym =>
     fsteps_nogrp
     · ftactic => exact Or.inr rfl
@@ -1035,7 +961,7 @@ public theorem brep_prof_check_arc2d_exact_wp (Γ : Env) :
 private theorem bv64_sub1_toNat_prof {n : Nat} (hn : 1 ≤ n) (hhi : n < 2 ^ 64) :
     (BitVec.ofNat 64 n - 1#64).toNat = n - 1 := by
   have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
-  have hn' := bv64_ofNat_toNat_prof hhi
+  have hn' := bv_ofNat_toNat_lt hhi
   rw [BitVec.toNat_sub]; omega
 
 public theorem brep_prof_check_revolve_bounds_wp (Γ : Env) :
@@ -1043,7 +969,7 @@ public theorem brep_prof_check_revolve_bounds_wp (Γ : Env) :
       Func.wp Γ brep_prof_check_revolve_bounds.body xs m Q X := by
   dsimp [brep_prof_check_revolve_bounds]
   rintro ⟨ptsPtr, nBv, sweepBv, ⟨⟩⟩ m Q X ⟨pts, sweepFlag, rfl, hSwRng, rfl, ⟨hLen, hArr⟩, hQ⟩
-  have hLen64 := bv64_ofNat_toNat_prof (n := pts.length) (by omega)
+  have hLen64 := bv_ofNat_toNat_lt (n := pts.length) (by omega)
   unfold Func.wp brep_prof_check_revolve_bounds_body
   sym =>
     fsteps_nogrp
@@ -1088,7 +1014,7 @@ public theorem brep_prof_check_revolve_bounds_wp (Γ : Env) :
                 have hiLt : i.toNat < pts.length := by
                   have : i.toNat < (BitVec.ofNat 64 pts.length).toNat := by assumption
                   omega
-                have hi1Nat := bv64_add1_toNat_prof (x := i) (by omega)
+                have hi1Nat := bv_add1_toNat (x := i) (by omega)
                 have ⟨hrRng, hzRng, lR, lZ⟩ := hArr i.toNat hiLt
                 have lR' : loadVal m i64 (ptsPtr + i * (16 : BitVec 64)) =
                     some (BitVec.ofInt 64 (pts[i.toNat]'hiLt).r) := by
@@ -1096,8 +1022,8 @@ public theorem brep_prof_check_revolve_bounds_wp (Γ : Env) :
                 have lZ' : loadVal m i64 (ptsPtr + i * (16 : BitVec 64) + 8#64) =
                     some (BitVec.ofInt 64 (pts[i.toNat]'hiLt).z) := by
                   rw [bv64_mul16_eq_prof]; exact lZ
-                apply wp_load64_prof lR'; sym => fsteps_nogrp; ftactic =>
-                apply wp_load64_prof lZ'
+                apply wp_load64_bz lR'; sym => fsteps_nogrp; ftactic =>
+                apply wp_load64_bz lZ'
                 sym =>
                   fsteps_nogrp
                   · ftactic => exact Or.inr rfl
@@ -1133,7 +1059,7 @@ public theorem brep_prof_check_revolve_bounds_wp (Γ : Env) :
                         by_cases hkeq : k = i.toNat
                         · subst hkeq; exact ⟨hrOk.1, hrOk.2, hzOk.1, hzOk.2⟩
                         · exact hBndPrev k (by omega) hkL
-                      · rw [bv64_or_eq_zero_iff_prof, hOrPrev, bv64_ofInt_eq_zero_iff_prof hrRng]
+                      · rw [bv64_or_eq_zero_iff_b3, hOrPrev, bv64_ofInt_eq_zero_iff_prof hrRng]
                         constructor
                         · rintro ⟨hprev0, hcur0⟩ k hk hkL
                           change k < (i + 1#64).toNat at hk
@@ -1181,7 +1107,7 @@ public theorem brep_prof_check_revolve_bounds_wp (Γ : Env) :
                   have h0 : (0 : BitVec 64).toNat = 0 := rfl
                   exact ⟨rfl, by omega, fun k hk => by omega⟩
                 · rename_i ihJ hjLe hAdjPrev
-                  have hj1Nat := bv64_add1_toNat_prof (x := j) (by omega)
+                  have hj1Nat := bv_add1_toNat (x := j) (by omega)
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
@@ -1203,10 +1129,10 @@ public theorem brep_prof_check_revolve_bounds_wp (Γ : Env) :
                         have lZ1' : loadVal m i64 (ptsPtr + (j + 1#64) * (16 : BitVec 64) + 8#64) =
                             some (BitVec.ofInt 64 (pts[j.toNat + 1]'hjLt).z) := by
                           rw [bv64_mul16_eq_prof, hj1Nat]; exact lZ1
-                        apply wp_load64_prof lR0'; sym => fsteps_nogrp; ftactic =>
-                        apply wp_load64_prof lZ0'; sym => fsteps_nogrp; ftactic =>
-                        apply wp_load64_prof lR1'; sym => fsteps_nogrp; ftactic =>
-                        apply wp_load64_prof lZ1'
+                        apply wp_load64_bz lR0'; sym => fsteps_nogrp; ftactic =>
+                        apply wp_load64_bz lZ0'; sym => fsteps_nogrp; ftactic =>
+                        apply wp_load64_bz lR1'; sym => fsteps_nogrp; ftactic =>
+                        apply wp_load64_bz lZ1'
                         sym =>
                           fsteps_nogrp
                           · ftactic => exact Or.inr rfl
@@ -1268,10 +1194,10 @@ public theorem brep_prof_check_revolve_bounds_wp (Γ : Env) :
                         have lZF' : loadVal m i64 (ptsPtr + 0#64 * (16 : BitVec 64) + 8#64) =
                             some (BitVec.ofInt 64 (pts[0]'(by omega)).z) := by
                           rw [bv64_mul16_eq_prof]; exact lZF
-                        apply wp_load64_prof lRL'; sym => fsteps_nogrp; ftactic =>
-                        apply wp_load64_prof lZL'; sym => fsteps_nogrp; ftactic =>
-                        apply wp_load64_prof lRF'; sym => fsteps_nogrp; ftactic =>
-                        apply wp_load64_prof lZF'
+                        apply wp_load64_bz lRL'; sym => fsteps_nogrp; ftactic =>
+                        apply wp_load64_bz lZL'; sym => fsteps_nogrp; ftactic =>
+                        apply wp_load64_bz lRF'; sym => fsteps_nogrp; ftactic =>
+                        apply wp_load64_bz lZF'
                         sym =>
                           fsteps_nogrp
                           · ftactic => exact Or.inr rfl
@@ -1332,7 +1258,7 @@ private theorem profVec3NormSq_bv_eq (v : ProfVec3) :
       BitVec.ofInt 64 v.z * BitVec.ofInt 64 v.z =
       BitVec.ofInt 64 (profVec3NormSq v) := by
   unfold profVec3NormSq profVec3Dot
-  simp only [bv64_ofInt_mul_prof, bv64_ofInt_add_prof]
+  simp only [bv64_ofInt_mul_bz, bv64_ofInt_add_bz]
 
 public theorem brep_prof_check_mirror_det_flip_wp (Γ : Env)
     (hBnd : Γ.Has "brep_prof_basis3_bounded" brepProfBasis3BoundedSpec)
@@ -1346,9 +1272,9 @@ public theorem brep_prof_check_mirror_det_flip_wp (Γ : Env)
   have hMorig : MirrorFrameCertAt mPtr mc m := hM
   rcases hM with ⟨hrnx, hrny, hrnz, hrloop, _, lnx, lny, lnz, lloop, hInB, hRawB, hOutB, _⟩
   unfold Func.wp brep_prof_check_mirror_det_flip_body
-  apply wp_load64_prof lnx; sym => fsteps_nogrp; ftactic =>
-  apply wp_load64_prof lny; sym => fsteps_nogrp; ftactic =>
-  apply wp_load64_prof lnz
+  apply wp_load64_bz lnx; sym => fsteps_nogrp; ftactic =>
+  apply wp_load64_bz lny; sym => fsteps_nogrp; ftactic =>
+  apply wp_load64_bz lnz
   sym =>
     fsteps_nogrp
     · ftactic => exact Or.inr rfl
@@ -1383,7 +1309,7 @@ public theorem brep_prof_check_mirror_det_flip_wp (Γ : Env)
         have hsf : (BitVec.ofInt 64 (profVec3NormSq mc.normal)).sle 0#64 = false := by
           rw [← profVec3NormSq_bv_eq]; assumption
         have hnPos := bv64_sle0_false_prof (profVec3NormSq_range hnBnd) hsf
-        apply wp_load64_prof lloop
+        apply wp_load64_bz lloop
         sym =>
           fsteps_nogrp
           · ftactic => exact Or.inr rfl
@@ -1516,8 +1442,8 @@ public theorem brep_toponame_edge_key_cmp_wp (Γ : Env) :
   rcases hB with ⟨hb0, hb1, hb2, hb3, _, hb5, _, _, lb0, lb1, lb2, lb3, _, lb5, _, _⟩
   unfold Func.wp brep_toponame_edge_key_cmp_body
   sym => fsteps_nogrp; ftactic =>
-  apply wp_load32_prof la5; sym => fsteps_nogrp; ftactic =>
-  apply wp_load32_prof lb5
+  apply wp_load32_m la5; sym => fsteps_nogrp; ftactic =>
+  apply wp_load32_m lb5
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -1533,8 +1459,8 @@ public theorem brep_toponame_edge_key_cmp_wp (Γ : Env) :
         simpa [hcmp] using hQ
     · ftactic =>
         have heqK : a.key.entityKind = b.key.entityKind := by omega
-        apply wp_load32_prof la0; sym => fsteps_nogrp; ftactic =>
-        apply wp_load32_prof lb0
+        apply wp_load32_m la0; sym => fsteps_nogrp; ftactic =>
+        apply wp_load32_m lb0
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -1551,8 +1477,8 @@ public theorem brep_toponame_edge_key_cmp_wp (Γ : Env) :
               simpa [hcmp] using hQ
           · ftactic =>
               have heqC : a.key.creatorFeature = b.key.creatorFeature := by omega
-              apply wp_load32_prof la1; sym => fsteps_nogrp; ftactic =>
-              apply wp_load32_prof la2
+              apply wp_load32_m la1; sym => fsteps_nogrp; ftactic =>
+              apply wp_load32_m la2
               sym =>
                 fsteps_nogrp
                 ftactic =>
@@ -1562,8 +1488,8 @@ public theorem brep_toponame_edge_key_cmp_wp (Γ : Env) :
                   · rintro _J0 ⟨aLo, aHi, ⟨⟩⟩ ml ⟨rfl, haLo, haHi⟩
                     dsimp only [Blocks.get]
                     sym => fsteps_nogrp; ftactic =>
-                    apply wp_load32_prof lb1; sym => fsteps_nogrp; ftactic =>
-                    apply wp_load32_prof lb2
+                    apply wp_load32_m lb1; sym => fsteps_nogrp; ftactic =>
+                    apply wp_load32_m lb2
                     sym =>
                       fsteps_nogrp
                       ftactic =>
@@ -1603,8 +1529,8 @@ public theorem brep_toponame_edge_key_cmp_wp (Γ : Env) :
                             · ftactic =>
                                 have heqLo : edgeFaceLo a.key = edgeFaceLo b.key := by omega
                                 have heqHi : edgeFaceHi a.key = edgeFaceHi b.key := by omega
-                                apply wp_load32_prof la3; sym => fsteps_nogrp; ftactic =>
-                                apply wp_load32_prof lb3
+                                apply wp_load32_m la3; sym => fsteps_nogrp; ftactic =>
+                                apply wp_load32_m lb3
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
@@ -1632,50 +1558,40 @@ public theorem brep_toponame_edge_key_cmp_wp (Γ : Env) :
                             · ftactic =>
                                 have hgt : b.key.faceB < b.key.faceA := by omega
                                 refine ⟨rfl, ?_, ?_⟩
-                                · rw [bv32_zext64_toNat_prof _ hb2]; unfold edgeFaceLo; omega
-                                · rw [bv32_zext64_toNat_prof _ hb1]; unfold edgeFaceHi; omega
+                                · rw [bv32_zext64_toNat_m _ hb2]; unfold edgeFaceLo; omega
+                                · rw [bv32_zext64_toNat_m _ hb1]; unfold edgeFaceHi; omega
                             · ftactic =>
                                 have hle : b.key.faceA ≤ b.key.faceB := by omega
                                 refine ⟨rfl, ?_, ?_⟩
-                                · rw [bv32_zext64_toNat_prof _ hb1]; unfold edgeFaceLo; omega
-                                · rw [bv32_zext64_toNat_prof _ hb2]; unfold edgeFaceHi; omega
+                                · rw [bv32_zext64_toNat_m _ hb1]; unfold edgeFaceLo; omega
+                                · rw [bv32_zext64_toNat_m _ hb2]; unfold edgeFaceHi; omega
                   · intro J0 hJ0
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
                           have hgt : a.key.faceB < a.key.faceA := by omega
                           refine ⟨rfl, ?_, ?_⟩
-                          · rw [bv32_zext64_toNat_prof _ ha2]; unfold edgeFaceLo; omega
-                          · rw [bv32_zext64_toNat_prof _ ha1]; unfold edgeFaceHi; omega
+                          · rw [bv32_zext64_toNat_m _ ha2]; unfold edgeFaceLo; omega
+                          · rw [bv32_zext64_toNat_m _ ha1]; unfold edgeFaceHi; omega
                       · ftactic =>
                           have hle : a.key.faceA ≤ a.key.faceB := by omega
                           refine ⟨rfl, ?_, ?_⟩
-                          · rw [bv32_zext64_toNat_prof _ ha1]; unfold edgeFaceLo; omega
-                          · rw [bv32_zext64_toNat_prof _ ha2]; unfold edgeFaceHi; omega
+                          · rw [bv32_zext64_toNat_m _ ha1]; unfold edgeFaceLo; omega
+                          · rw [bv32_zext64_toNat_m _ ha2]; unfold edgeFaceHi; omega
 
 #assert_std3 brep_toponame_edge_key_cmp_wp
 
 /-! ## 7. `brep_toponame_check_edge_lineage_wp` (`5`) -/
-
-private theorem zext32_eq_iff_prof {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32) :
-    BitVec.zeroExtend 64 (BitVec.ofNat 32 a) = BitVec.zeroExtend 64 (BitVec.ofNat 32 b) ↔
-      a = b := by
-  constructor
-  · intro h
-    have hn := congrArg BitVec.toNat h
-    rw [bv32_zext64_toNat_prof a ha, bv32_zext64_toNat_prof b hb] at hn
-    exact hn
-  · intro h; subst h; rfl
 
 private theorem zext32_eq_bv_iff_prof {a : Nat} {b : BitVec 64} (ha : a < 2 ^ 32) :
     BitVec.zeroExtend 64 (BitVec.ofNat 32 a) = b ↔ a = b.toNat := by
   constructor
   · intro h
     have hn := congrArg BitVec.toNat h
-    rw [bv32_zext64_toNat_prof a ha] at hn; exact hn
+    rw [bv32_zext64_toNat_m a ha] at hn; exact hn
   · intro h
     apply BitVec.eq_of_toNat_eq
-    rw [bv32_zext64_toNat_prof a ha]; exact h
+    rw [bv32_zext64_toNat_m a ha]; exact h
 
 private def EdgeEntryOk (entries : List EdgeLineageEntryModel) (feat : Nat)
     (k : Nat) (hk : k < entries.length) : Prop :=
@@ -1693,7 +1609,7 @@ public theorem brep_toponame_check_edge_lineage_wp (Γ : Env)
       Func.wp Γ brep_toponame_check_edge_lineage.body xs m Q X := by
   dsimp [brep_toponame_check_edge_lineage]
   rintro ⟨edgesPtr, nBv, featBv, ⟨⟩⟩ m Q X ⟨entries, rfl, ⟨hLen, hArr⟩, hQ⟩
-  have hLen64 := bv64_ofNat_toNat_prof (n := entries.length) (by omega)
+  have hLen64 := bv_ofNat_toNat_lt (n := entries.length) (by omega)
   unfold Func.wp brep_toponame_check_edge_lineage_body
   sym =>
     fsteps_nogrp
@@ -1740,19 +1656,19 @@ public theorem brep_toponame_check_edge_lineage_wp (Γ : Env)
                   rw [hKeptEq]
                   exact Nat.le_trans (List.length_filter_le _ _)
                     (by rw [List.length_take]; omega)
-                have hi1Nat := bv64_add1_toNat_prof (x := i) (by omega)
+                have hi1Nat := bv_add1_toNat (x := i) (by omega)
                 have hE := hArr i.toNat hiLt
-                rw [← bv64_mul32_eq_prof] at hE
+                rw [← bv64_mul32_bz] at hE
                 rcases hE with ⟨hcf32, hfa32, hfb32, _, hori32, hkind32, hidx32, hkept32,
                   lcf, lfa, lfb, _, lori, lkind, lidx, lkept⟩
                 let e := entries[i.toNat]'hiLt
-                apply wp_load32_prof lcf; sym => fsteps_nogrp; ftactic =>
-                apply wp_load32_prof lfa; sym => fsteps_nogrp; ftactic =>
-                apply wp_load32_prof lfb; sym => fsteps_nogrp; ftactic =>
-                apply wp_load32_prof lori; sym => fsteps_nogrp; ftactic =>
-                apply wp_load32_prof lkind; sym => fsteps_nogrp; ftactic =>
-                apply wp_load32_prof lidx; sym => fsteps_nogrp; ftactic =>
-                apply wp_load32_prof lkept
+                apply wp_load32_m lcf; sym => fsteps_nogrp; ftactic =>
+                apply wp_load32_m lfa; sym => fsteps_nogrp; ftactic =>
+                apply wp_load32_m lfb; sym => fsteps_nogrp; ftactic =>
+                apply wp_load32_m lori; sym => fsteps_nogrp; ftactic =>
+                apply wp_load32_m lkind; sym => fsteps_nogrp; ftactic =>
+                apply wp_load32_m lidx; sym => fsteps_nogrp; ftactic =>
+                apply wp_load32_m lkept
                 sym =>
                   fsteps_nogrp
                   · ftactic => exact Or.inr rfl
@@ -1813,7 +1729,7 @@ public theorem brep_toponame_check_edge_lineage_wp (Γ : Env)
                                   (keptCnt + BitVec.zeroExtend 64
                                     (BitVec.ofNat 32 e.kept)).toNat =
                                   keptCnt.toNat + e.kept := by
-                                rw [BitVec.toNat_add, bv32_zext64_toNat_prof _ hkept32,
+                                rw [BitVec.toNat_add, bv32_zext64_toNat_m _ hkept32,
                                   Nat.mod_eq_of_lt (by omega)]
                               refine ⟨rfl, by change (i + 1#64).toNat ≤ entries.length; omega,
                                 ?_, fun k hk hkL => ?_⟩
@@ -1822,7 +1738,7 @@ public theorem brep_toponame_check_edge_lineage_wp (Γ : Env)
                                   ((entries.take (i + 1#64).toNat).filter
                                     fun x => x.kept == 1).length
                                 rw [hKeptAdd, hi1Nat,
-                                  filter_take_succ_len_prof _ entries i.toNat hiLt, ← hKeptEq]
+                                  filter_take_succ_len _ entries i.toNat hiLt, ← hKeptEq]
                                 dsimp only [e]
                                 rcases (by omega : (entries[i.toNat]'hiLt).kept = 0 ∨
                                     (entries[i.toNat]'hiLt).kept = 1) with hk0 | hk1
@@ -1876,7 +1792,7 @@ public theorem brep_toponame_check_edge_lineage_wp (Γ : Env)
                   have h0 : (0 : BitVec 64).toNat = 0 := rfl
                   exact ⟨rfl, by omega, fun k hk => by omega⟩
                 · rename_i ihJ hjLe hAdjPrev
-                  have hj1Nat := bv64_add1_toNat_prof (x := j) (by omega)
+                  have hj1Nat := bv_add1_toNat (x := j) (by omega)
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
@@ -1886,10 +1802,10 @@ public theorem brep_toponame_check_edge_lineage_wp (Γ : Env)
                           change (j + 1#64).toNat < _ at this; omega
                         have hEj : EdgeLineageEntryAt (edgesPtr + j * (32 : BitVec 64))
                             (entries[j.toNat]'(by omega)) m := by
-                          rw [bv64_mul32_eq_prof]; exact hArr j.toNat (by omega)
+                          rw [bv64_mul32_bz]; exact hArr j.toNat (by omega)
                         have hEj1 : EdgeLineageEntryAt (edgesPtr + (j + 1#64) * (32 : BitVec 64))
                             (entries[j.toNat + 1]'hjLt) m := by
-                          rw [bv64_mul32_eq_prof, hj1Nat]; exact hArr (j.toNat + 1) hjLt
+                          rw [bv64_mul32_bz, hj1Nat]; exact hArr (j.toNat + 1) hjLt
                         apply wp_call_of_spec; apply hCmp; dsimp only [vals, Arg.val]
                         refine ⟨entries[j.toNat]'(by omega), entries[j.toNat + 1]'hjLt,
                           hEj, hEj1, ?_⟩

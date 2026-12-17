@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.CaHeap
 public import LeanQbe.T.Examples.Flint.Proofs.CaFieldCore
 public import LeanQbe.T.Examples.Flint.Proofs.CaFieldIdeal
 public import LeanQbe.T.Examples.Flint.Proofs.CaFieldIdealBuild
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Examples.Flint.Proofs.CaFieldMpolyHelpers
 import LeanQbe.T.Std.BigNum.Proofs.BigIntMath
 import LeanQbe.T.Examples.Flint.Proofs.PolyHeap
@@ -60,33 +61,6 @@ open LeanQbe.T.Examples.Flint.Src.CaField
 open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.CaDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_ld32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : BitVec 32} {k : Val i32 → Expr Val Cont rs}
-    (h : loadVal m i32 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i32 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : BitVec 32} {k : Expr Val Cont rs}
-    (h : storeOk m i32 p) (hk : wp Γ Q X k (storeMem m i32 p v)) :
-    wp Γ Q X (.store (t := i32) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st32_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : BitVec 32} {k : Expr Val Cont rs}
-    (h : storeOk m i32 p) (hk : wp Γ Q X k (storeMem m i32 p v)) :
-    wp Γ Q X (.store (t := i32) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-/-! ## Pure Algebra, Exponent Encoding, & List Helpers -/
 
 private theorem bigInt_denotes_one_mp (st : PoolState) : BigInt.Denotes st 3#64 1 :=
   Or.inl ⟨by unfold isInlineInt; omega, by unfold encodeInline; decide⟩

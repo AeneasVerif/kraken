@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.QqbarAuxMath
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarHeap
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarScale
 public import LeanQbe.T.Examples.Flint.Proofs.FmpzPolyMath
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -51,22 +52,6 @@ open LeanQbe.T.Examples.Flint.Src.Qqbar
 open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.QqbarDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_store2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {ctx v1 v2 : BitVec 64} {k : Expr Val Cont rs}
-    (h1 : storeOk m i64 (ctx + 8#64))
-    (h2 : storeOk (storeMem m i64 (ctx + 8#64) v1) i64 (ctx + 16#64))
-    (hk : wp Γ Q X k (storeMem (storeMem m i64 (ctx + 8#64) v1) i64 (ctx + 16#64) v2)) :
-    wp Γ Q X (.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 8)) fun p1 =>
-      .store (t := i64) (Arg.var v1) (Arg.var p1.1)
-        (.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 16)) fun p2 =>
-        .store (t := i64) (Arg.var v2) (Arg.var p2.1) k)) m := by
-  fsteps_straight; exact ⟨h1, by fsteps_straight; exact ⟨h2, hk⟩⟩
 
 public section
 

@@ -19,6 +19,7 @@ import Init.Grind.Ordered.Rat
 import Init.Grind
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Proofs.CRealBridge
 
 /-!
 # Formal `CReal` Uniqueness, Soundness, & Fail-Closed Proofs for v0.2 CAD Demos
@@ -45,127 +46,23 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Query.Ref
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (cSqrt_pos_dcel creal_lt_of_mul_pos
+  creal_mul_pos)
+open LeanQbe.T.Examples.BRep.Query.Proofs.DecomposeKit (cRealPow_add monomialEval_insertExp
+  monomialEval_mulExps polyExpr_eval_append polyExpr_eval_polyMul polyExpr_eval_polyNeg
+  polyExpr_eval_polyRat polyExpr_eval_polyScale polyExpr_eval_polySub polyExpr_eval_polyVar)
 
 /-! ## 1. Private Polynomial-Evaluation, `WellDefined`, & `cSqrt` Helpers -/
-
-private theorem cRealPow_add_v02 (x : CReal) (m n : Nat) :
-    cRealPow x (m + n) = cRealPow x m * cRealPow x n := by
-  induction m with
-  | zero => simp [cRealPow, CReal.one_mul]
-  | succ m ih =>
-    simp only [Nat.succ_add, cRealPow, ih, CReal.mul_assoc]
-
-private theorem monomialEval_insertExp_v02 {k : Nat} (i : Fin k) (e : Nat)
-    (exps : List (Fin k × Nat)) (xs : (gVecR k).denote) :
-    monomialEval (insertExp i e exps) xs =
-      cRealPow (vecRGet xs i) e * monomialEval exps xs := by
-  induction exps with
-  | nil =>
-    unfold insertExp
-    by_cases he : e = 0
-    · subst he
-      simp [monomialEval, cRealPow, CReal.one_mul]
-    · have hbe : (e == 0) = false := beq_false_of_ne he
-      simp [hbe, monomialEval, CReal.mul_one]
-  | cons head rest ih =>
-    rcases head with ⟨j, e'⟩
-    unfold insertExp
-    by_cases hij : i = j
-    · subst hij
-      simp only [beq_self_eq_true, ite_true]
-      by_cases hs : e + e' = 0
-      · have he0 : e = 0 := Nat.eq_zero_of_add_eq_zero_right hs
-        have he'0 : e' = 0 := Nat.eq_zero_of_add_eq_zero_left hs
-        subst he0; subst he'0
-        simp [monomialEval, cRealPow, CReal.one_mul]
-      · have hbs : (e + e' == 0) = false := beq_false_of_ne hs
-        simp only [hbs, Bool.false_eq_true, ite_false, monomialEval]
-        rw [cRealPow_add_v02, CReal.mul_assoc]
-    · have hbij : (i == j) = false := beq_false_of_ne hij
-      simp only [hbij, Bool.false_eq_true, ite_false, monomialEval, ih]
-      grind
-
-private theorem monomialEval_mulExps_v02 {k : Nat} (e1 e2 : List (Fin k × Nat))
-    (xs : (gVecR k).denote) :
-    monomialEval (mulExps e1 e2) xs = monomialEval e1 xs * monomialEval e2 xs := by
-  unfold mulExps
-  induction e2 generalizing e1 with
-  | nil => simp [monomialEval, CReal.mul_one]
-  | cons pair rest ih =>
-    rcases pair with ⟨i, e⟩
-    simp only [List.foldl_cons, monomialEval, ih, monomialEval_insertExp_v02]
-    grind
-
-private theorem polyExpr_eval_append_v02 {k : Nat} (p q : PolyExpr GTy.denote k)
-    (xs : (gVecR k).denote) :
-    PolyExpr.eval (p ++ q) xs = PolyExpr.eval p xs + PolyExpr.eval q xs := by
-  induction p with
-  | nil => simp [PolyExpr.eval, CReal.zero_add]
-  | cons t ts ih => simp only [List.cons_append, PolyExpr.eval, ih]; grind
-
-private theorem polyExpr_eval_polyRat_v02 {k : Nat} (q : Rat) (xs : (gVecR k).denote) :
-    PolyExpr.eval (polyRat (V := GTy.denote) (k := k) q) xs = CReal.ofRat q := by
-  simp [polyRat, polyConst, PolyExpr.eval, PolyTerm.eval, RealExpr.eval, monomialEval,
-    CReal.mul_one, CReal.add_zero]
-
-private theorem polyExpr_eval_polyVar_v02 {k : Nat} (i : Fin k) (xs : (gVecR k).denote) :
-    PolyExpr.eval (polyVar (V := GTy.denote) i) xs = vecRGet xs i := by
-  simp only [polyVar, PolyExpr.eval, PolyTerm.eval, RealExpr.eval, monomialEval, cRealPow]
-  have h1 : CReal.ofRat (1 : Rat) = (1 : CReal) := rfl
-  rw [h1]; grind
-
-private theorem polyExpr_eval_polyNeg_v02 {k : Nat} (p : PolyExpr GTy.denote k)
-    (xs : (gVecR k).denote) :
-    PolyExpr.eval (polyNeg p) xs = -PolyExpr.eval p xs := by
-  induction p with
-  | nil => simp [polyNeg, PolyExpr.eval, CReal.neg_zero]
-  | cons t ts ih =>
-    simp only [polyNeg, List.map_cons, PolyExpr.eval, PolyTerm.eval, RealExpr.eval] at ih ⊢
-    rw [ih]; grind
-
-private theorem polyExpr_eval_polyScale_v02 {k : Nat} (c : RealExpr GTy.denote)
-    (p : PolyExpr GTy.denote k) (xs : (gVecR k).denote) :
-    PolyExpr.eval (polyScale c p) xs = c.eval * PolyExpr.eval p xs := by
-  induction p with
-  | nil => simp [polyScale, PolyExpr.eval, CReal.mul_zero]
-  | cons t ts ih =>
-    simp only [polyScale, List.map_cons, PolyExpr.eval, PolyTerm.eval, RealExpr.eval] at ih ⊢
-    rw [ih]; grind
 
 private theorem polyExpr_eval_polyAdd_v02 {k : Nat} (p q : PolyExpr GTy.denote k)
     (xs : (gVecR k).denote) :
     PolyExpr.eval (polyAdd p q) xs = PolyExpr.eval p xs + PolyExpr.eval q xs :=
-  polyExpr_eval_append_v02 p q xs
-
-private theorem polyExpr_eval_polySub_v02 {k : Nat} (p q : PolyExpr GTy.denote k)
-    (xs : (gVecR k).denote) :
-    PolyExpr.eval (polySub p q) xs = PolyExpr.eval p xs - PolyExpr.eval q xs := by
-  rw [polySub, polyExpr_eval_append_v02, polyExpr_eval_polyNeg_v02, CReal.sub_eq_add_neg]
-
-private theorem polyExpr_eval_polyMul_v02 {k : Nat} (p q : PolyExpr GTy.denote k)
-    (xs : (gVecR k).denote) :
-    PolyExpr.eval (polyMul p q) xs = PolyExpr.eval p xs * PolyExpr.eval q xs := by
-  unfold polyMul
-  induction p with
-  | nil => simp [PolyExpr.eval, CReal.zero_mul]
-  | cons t1 ts1 ih =>
-    simp only [List.flatMap_cons, polyExpr_eval_append_v02, PolyExpr.eval, ih]
-    have hrow : PolyExpr.eval
-        (q.map fun t2 => ⟨.mul t1.coeff t2.coeff, mulExps t1.exps t2.exps⟩) xs =
-        t1.eval xs * PolyExpr.eval q xs := by
-      clear ih
-      induction q with
-      | nil => simp [PolyExpr.eval, CReal.mul_zero]
-      | cons t2 ts2 ihq =>
-        simp only [List.map_cons, PolyExpr.eval, PolyTerm.eval, RealExpr.eval,
-          monomialEval_mulExps_v02] at ihq ⊢
-        rw [ihq]; grind
-    rw [hrow]; grind
+  polyExpr_eval_append p q xs
 
 private theorem polyExpr_eval_polySq_v02 {k : Nat} (p : PolyExpr GTy.denote k)
     (xs : (gVecR k).denote) :
     PolyExpr.eval (polySq p) xs = PolyExpr.eval p xs * PolyExpr.eval p xs :=
-  polyExpr_eval_polyMul_v02 p p xs
+  polyExpr_eval_polyMul p p xs
 
 private theorem polyExpr_eval_distSq2D_v02 {k : Nat}
     (px py qx qy : PolyExpr GTy.denote k) (xs : (gVecR k).denote) :
@@ -175,7 +72,7 @@ private theorem polyExpr_eval_distSq2D_v02 {k : Nat}
       (PolyExpr.eval py xs - PolyExpr.eval qy xs) *
         (PolyExpr.eval py xs - PolyExpr.eval qy xs) := by
   simp only [distSq2D, polyExpr_eval_polyAdd_v02, polyExpr_eval_polySq_v02,
-    polyExpr_eval_polySub_v02]
+    polyExpr_eval_polySub]
 
 private theorem polyExpr_eval_distSq3D_v02 {k : Nat}
     (px py pz qx qy qz : PolyExpr GTy.denote k) (xs : (gVecR k).denote) :
@@ -187,7 +84,7 @@ private theorem polyExpr_eval_distSq3D_v02 {k : Nat}
       (PolyExpr.eval pz xs - PolyExpr.eval qz xs) *
         (PolyExpr.eval pz xs - PolyExpr.eval qz xs) := by
   simp only [distSq3D, polyExpr_eval_polyAdd_v02, polyExpr_eval_polySq_v02,
-    polyExpr_eval_polySub_v02]
+    polyExpr_eval_polySub]
 
 private theorem polyExpr_eval_tangentCC_v02 {k : Nat}
     (x1 y1 r1 x2 y2 r2 : PolyExpr GTy.denote k) (xs : (gVecR k).denote) :
@@ -198,7 +95,7 @@ private theorem polyExpr_eval_tangentCC_v02 {k : Nat}
         (PolyExpr.eval y1 xs - PolyExpr.eval y2 xs) -
       (PolyExpr.eval r1 xs + PolyExpr.eval r2 xs) *
         (PolyExpr.eval r1 xs + PolyExpr.eval r2 xs) := by
-  simp only [tangentCircleCircleEq, Bool.false_eq_true, ite_false, polyExpr_eval_polySub_v02,
+  simp only [tangentCircleCircleEq, Bool.false_eq_true, ite_false, polyExpr_eval_polySub,
     polyExpr_eval_distSq2D_v02, polyExpr_eval_polySq_v02, polyExpr_eval_polyAdd_v02]
 
 private theorem polyExpr_wd_polyRat_v02 {k : Nat} (q : Rat) :
@@ -282,13 +179,6 @@ private theorem polyExpr_wd_tangentCC_v02 {k : Nat}
     (polyExpr_wd_distSq2D_v02 hx1 hy1 hx2 hy2)
     (polyExpr_wd_polySq_v02 (polyExpr_wd_polyAdd_v02 hr1 hr2))
 
-private theorem cSqrt_pos_v02 {x : CReal} (hx : (0 : CReal) < x) :
-    (0 : CReal) < cSqrt x := by
-  refine ⟨cSqrt_nonneg x, fun h0 => ?_⟩
-  have hsq : cSqrt x * cSqrt x = x := cSqrt_mul_self hx.1
-  rw [← h0, CReal.zero_mul] at hsq
-  exact hx.2 hsq
-
 private theorem eq_cSqrt_of_sq_eq_pos {a x : CReal} (ha : (0 : CReal) < a)
     (hx : (0 : CReal) < x) (hsq : x * x = a) : x = cSqrt a :=
   CReal.eq_of_sq_eq hx.1 (cSqrt_nonneg a) (hsq.trans (cSqrt_mul_self ha.1).symm)
@@ -307,26 +197,6 @@ private theorem cReal_lt_of_sq_lt {a b : CReal} (hb : (0 : CReal) ≤ b)
   have hmul2 : b * a ≤ a * a := CReal.mul_le_mul_of_nonneg_right hba (CReal.le_trans hb hba)
   have hle : b * b ≤ a * a := CReal.le_trans hmul1 hmul2
   grind
-
-private theorem cReal_pos_of_mul_pos {c x : CReal} (hc : (0 : CReal) < c)
-    (hcx : (0 : CReal) < c * x) : (0 : CReal) < x := by
-  apply Classical.byContradiction
-  intro hnot
-  have hle : x ≤ (0 : CReal) := by
-    rcases CReal.le_total (0 : CReal) x with h0x | hx0
-    · by_cases heq : (0 : CReal) = x
-      · rw [← heq]; exact CReal.le_refl _
-      · exact absurd ⟨h0x, heq⟩ hnot
-    · exact hx0
-  have hmul : c * x ≤ c * (0 : CReal) := CReal.mul_le_mul_of_nonneg_left hle hc.1
-  grind
-
-private theorem cReal_mul_pos_v02 {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    (0 : CReal) < a * b := by
-  refine ⟨CReal.mul_nonneg ha.1 hb.1, fun h0 => ?_⟩
-  rcases CReal.mul_eq_zero_iff.mp h0.symm with ha0 | hb0
-  · exact ha.2 ha0.symm
-  · exact hb.2 hb0.symm
 
 private theorem cReal_mul_left_cancel {c a b : CReal} (hc : c ≠ (0 : CReal))
     (h : c * a = c * b) : a = b := by
@@ -377,9 +247,9 @@ public theorem truss3Radical_sys_unique (xs : (gVecR 3).denote) :
     have hapos := (hiqs ⟨polyVar ia, .gt⟩ (by simp [truss3RadicalSys, ia])).2
     have hbpos := (hiqs ⟨polyVar ib, .gt⟩ (by simp [truss3RadicalSys, ib])).2
     have hcpos := (hiqs ⟨polyVar ic, .gt⟩ (by simp [truss3RadicalSys, ic])).2
-    simp only [polyExpr_eval_polySub_v02, polyExpr_eval_polySq_v02,
-      polyExpr_eval_polyVar_v02, polyExpr_eval_polyRat_v02] at ha2 hb2 hc2
-    simp only [IneqKind.holds, polyExpr_eval_polyVar_v02] at hapos hbpos hcpos
+    simp only [polyExpr_eval_polySub, polyExpr_eval_polySq_v02,
+      polyExpr_eval_polyVar, polyExpr_eval_polyRat] at ha2 hb2 hc2
+    simp only [IneqKind.holds, polyExpr_eval_polyVar] at hapos hbpos hcpos
     rcases xs with ⟨a, b, c, u⟩
     dsimp only [ia, ib, ic, vecRGet] at ha2 hb2 hc2 hapos hbpos hcpos
     have ha : a = cSqrt (CReal.ofRat 2) := eq_cSqrt_of_sq_eq_pos h2pos hapos (by grind)
@@ -400,30 +270,30 @@ public theorem truss3Radical_sys_unique (xs : (gVecR 3).denote) :
     · intro eq heq'
       simp only [truss3RadicalSys, List.mem_cons, List.not_mem_nil, or_false] at heq'
       rcases heq' with rfl | rfl | rfl
-      · simp only [polyExpr_eval_polySub_v02, polyExpr_eval_polySq_v02,
-          polyExpr_eval_polyVar_v02, polyExpr_eval_polyRat_v02]
+      · simp only [polyExpr_eval_polySub, polyExpr_eval_polySq_v02,
+          polyExpr_eval_polyVar, polyExpr_eval_polyRat]
         dsimp only [truss3RadicalSol, vecRGet]
         rw [cSqrt_mul_self h2pos.1]; grind
-      · simp only [polyExpr_eval_polySub_v02, polyExpr_eval_polySq_v02,
-          polyExpr_eval_polyVar_v02, polyExpr_eval_polyRat_v02]
+      · simp only [polyExpr_eval_polySub, polyExpr_eval_polySq_v02,
+          polyExpr_eval_polyVar, polyExpr_eval_polyRat]
         dsimp only [truss3RadicalSol, vecRGet]
         rw [cSqrt_mul_self h3pos.1]; grind
-      · simp only [polyExpr_eval_polySub_v02, polyExpr_eval_polySq_v02,
-          polyExpr_eval_polyVar_v02, polyExpr_eval_polyRat_v02]
+      · simp only [polyExpr_eval_polySub, polyExpr_eval_polySq_v02,
+          polyExpr_eval_polyVar, polyExpr_eval_polyRat]
         dsimp only [truss3RadicalSol, vecRGet]
         rw [cSqrt_mul_self h5pos.1]; grind
     · intro iq hiq
       simp only [truss3RadicalSys, List.mem_cons, List.not_mem_nil, or_false] at hiq
       rcases hiq with rfl | rfl | rfl
       · refine ⟨polyExpr_wd_polyVar_v02 _, ?_⟩
-        simp only [IneqKind.holds, polyExpr_eval_polyVar_v02]
-        exact cSqrt_pos_v02 h2pos
+        simp only [IneqKind.holds, polyExpr_eval_polyVar]
+        exact cSqrt_pos_dcel h2pos
       · refine ⟨polyExpr_wd_polyVar_v02 _, ?_⟩
-        simp only [IneqKind.holds, polyExpr_eval_polyVar_v02]
-        exact cSqrt_pos_v02 h3pos
+        simp only [IneqKind.holds, polyExpr_eval_polyVar]
+        exact cSqrt_pos_dcel h3pos
       · refine ⟨polyExpr_wd_polyVar_v02 _, ?_⟩
-        simp only [IneqKind.holds, polyExpr_eval_polyVar_v02]
-        exact cSqrt_pos_v02 h5pos
+        simp only [IneqKind.holds, polyExpr_eval_polyVar]
+        exact cSqrt_pos_dcel h5pos
 
 /-- Exact `theSolve` soundness for `truss3RadicalSys`. -/
 public theorem truss3Radical_theSolve_sound {b : GTy}
@@ -533,8 +403,8 @@ private theorem apollonius_branch_holds (sgn : CReal) (hsgn : sgn * sgn = (1 : C
   intro eq heq
   simp only [apolloniusSysNoPos, List.mem_cons, List.not_mem_nil, or_false] at heq
   rcases heq with rfl | rfl | rfl <;>
-    · simp only [polyExpr_eval_tangentCC_v02, polyExpr_eval_polyVar_v02,
-        polyExpr_eval_polyRat_v02]
+    · simp only [polyExpr_eval_tangentCC_v02, polyExpr_eval_polyVar,
+        polyExpr_eval_polyRat]
       dsimp only [xs0, vecRGet]
       have h0 : CReal.ofRat 0 = (0 : CReal) := rfl
       have h2 : CReal.ofRat 2 = (2 : CReal) := rfl
@@ -579,7 +449,7 @@ public theorem apollonius_sys_unique (xs : (gVecR 3).denote) :
             rw [h1, h2]; grind
         _ = (17 : CReal) * (CReal.ofRat (-33 / 17) +
               CReal.ofRat (105 / 17) * cSqrt (CReal.ofRat 2)) := by grind
-    exact cReal_pos_of_mul_pos (by grind) h17r
+    exact creal_lt_of_mul_pos (by grind) h17r
   let ix : Fin 3 := ⟨0, Nat.zero_lt_succ 2⟩
   let iy : Fin 3 := ⟨1, Nat.succ_lt_succ (Nat.zero_lt_succ 1)⟩
   let ir : Fin 3 := ⟨2, Nat.lt_succ_self 2⟩
@@ -598,9 +468,9 @@ public theorem apollonius_sys_unique (xs : (gVecR 3).denote) :
         (polyRat 0) (polyRat 12) (polyRat 2))
       (by simp [apolloniusSys, apolloniusSysNoPos, ix, iy, ir])
     have hrgt := (hiqs ⟨polyVar ir, .gt⟩ (by simp [apolloniusSys, ir])).2
-    simp only [polyExpr_eval_tangentCC_v02, polyExpr_eval_polyVar_v02,
-      polyExpr_eval_polyRat_v02] at he1 he2 he3
-    simp only [IneqKind.holds, polyExpr_eval_polyVar_v02] at hrgt
+    simp only [polyExpr_eval_tangentCC_v02, polyExpr_eval_polyVar,
+      polyExpr_eval_polyRat] at he1 he2 he3
+    simp only [IneqKind.holds, polyExpr_eval_polyVar] at hrgt
     rcases xs with ⟨cx, cy, r, u⟩
     dsimp only [ix, iy, ir, vecRGet] at he1 he2 he3 hrgt
     have h0 : CReal.ofRat 0 = (0 : CReal) := rfl
@@ -702,7 +572,7 @@ public theorem apollonius_sys_unique (xs : (gVecR 3).denote) :
       simp only [apolloniusSys, List.mem_singleton] at hiq
       subst hiq
       refine ⟨polyExpr_wd_polyVar_v02 _, ?_⟩
-      simp only [IneqKind.holds, polyExpr_eval_polyVar_v02]
+      simp only [IneqKind.holds, polyExpr_eval_polyVar]
       exact hrpos
 
 /-- Exact `theSolve` soundness for `apolloniusSys`. -/
@@ -743,7 +613,7 @@ public theorem apollonius_without_rpos_ambiguous_unsat {b : GTy}
         vecRGet apolloniusSolNeg ⟨2, Nat.lt_succ_self 2⟩ :=
       congrArg (fun v => vecRGet v ⟨2, Nat.lt_succ_self 2⟩) h
     dsimp only [apolloniusSol, apolloniusSolNeg, apolloniusR, vecRGet] at hr
-    have hs2p : (0 : CReal) < cSqrt (CReal.ofRat 2) := cSqrt_pos_v02 (by grind)
+    have hs2p : (0 : CReal) < cSqrt (CReal.ofRat 2) := cSqrt_pos_dcel (by grind)
     have h105 : CReal.ofRat (105 / 17) ≠ (0 : CReal) := by
       intro h0
       have hrat : ((105 / 17 : Rat) = (0 : Rat)) := CReal.ofRat_inj.mp h0
@@ -772,7 +642,7 @@ public theorem apollonius_without_rpos_ambiguous_unsat {b : GTy}
 private theorem pentagon_radicand_pos :
     (0 : CReal) < CReal.ofRat (5 / 8) + CReal.ofRat (1 / 8) * cSqrt (CReal.ofRat 5) := by
   have h5p : (0 : CReal) < CReal.ofRat 5 := by grind
-  have hs5 : (0 : CReal) < cSqrt (CReal.ofRat 5) := cSqrt_pos_v02 h5p
+  have hs5 : (0 : CReal) < cSqrt (CReal.ofRat 5) := cSqrt_pos_dcel h5p
   have h18 : (0 : CReal) < CReal.ofRat (1 / 8) := (CReal.ofRat_lt_iff 0 (1 / 8)).mpr (by grind)
   have h58 : (0 : CReal) < CReal.ofRat (5 / 8) := (CReal.ofRat_lt_iff 0 (5 / 8)).mpr (by grind)
   have hm : (0 : CReal) ≤ CReal.ofRat (1 / 8) * cSqrt (CReal.ofRat 5) :=
@@ -863,7 +733,7 @@ public theorem pentagon_sys_unique (xs : (gVecR 2).denote) :
       rw [hs5]; grind
     have h4pos : (0 : CReal) < (4 : CReal) * pentagonC := by
       have := pentagon_4c_plus_1; grind
-    exact cReal_pos_of_mul_pos (by grind) h4pos
+    exact creal_lt_of_mul_pos (by grind) h4pos
   let ic : Fin 2 := ⟨0, Nat.zero_lt_succ 1⟩
   let is_ : Fin 2 := ⟨1, Nat.lt_succ_self 1⟩
   let eqCos : PolyExpr GTy.denote 2 :=
@@ -880,10 +750,10 @@ public theorem pentagon_sys_unique (xs : (gVecR 2).denote) :
     have hcgt := (hiqs ⟨polyVar ic, .gt⟩ (by simp [pentagonSys, ic])).2
     have hsgt := (hiqs ⟨polyVar is_, .gt⟩ (by simp [pentagonSys, is_])).2
     dsimp only [eqCos, eqUnit] at he1 he2
-    simp only [polyExpr_eval_polySub_v02, polyExpr_eval_polyAdd_v02,
-      polyExpr_eval_polyScale_v02, polyExpr_eval_polySq_v02, polyExpr_eval_polyVar_v02,
-      polyExpr_eval_polyRat_v02, RealExpr.eval] at he1 he2
-    simp only [IneqKind.holds, polyExpr_eval_polyVar_v02] at hcgt hsgt
+    simp only [polyExpr_eval_polySub, polyExpr_eval_polyAdd_v02,
+      polyExpr_eval_polyScale, polyExpr_eval_polySq_v02, polyExpr_eval_polyVar,
+      polyExpr_eval_polyRat, RealExpr.eval] at he1 he2
+    simp only [IneqKind.holds, polyExpr_eval_polyVar] at hcgt hsgt
     rcases xs with ⟨c, s, u⟩
     dsimp only [ic, is_, vecRGet] at he1 he2 hcgt hsgt
     have h4 : CReal.ofRat 4 = (4 : CReal) := rfl
@@ -926,13 +796,13 @@ public theorem pentagon_sys_unique (xs : (gVecR 2).denote) :
     · intro eq heq'
       simp only [pentagonSys, List.mem_cons, List.not_mem_nil, or_false] at heq'
       rcases heq' with rfl | rfl
-      · simp only [polyExpr_eval_polySub_v02, polyExpr_eval_polyAdd_v02,
-          polyExpr_eval_polyScale_v02, polyExpr_eval_polySq_v02, polyExpr_eval_polyVar_v02,
-          polyExpr_eval_polyRat_v02, RealExpr.eval]
+      · simp only [polyExpr_eval_polySub, polyExpr_eval_polyAdd_v02,
+          polyExpr_eval_polyScale, polyExpr_eval_polySq_v02, polyExpr_eval_polyVar,
+          polyExpr_eval_polyRat, RealExpr.eval]
         dsimp only [pentagonSol, vecRGet]
         exact pentagonC_eq_poly
-      · simp only [polyExpr_eval_polySub_v02, polyExpr_eval_polyAdd_v02,
-          polyExpr_eval_polySq_v02, polyExpr_eval_polyVar_v02, polyExpr_eval_polyRat_v02]
+      · simp only [polyExpr_eval_polySub, polyExpr_eval_polyAdd_v02,
+          polyExpr_eval_polySq_v02, polyExpr_eval_polyVar, polyExpr_eval_polyRat]
         dsimp only [pentagonSol, vecRGet]
         have hu := pentagon_unit_circle
         grind
@@ -940,11 +810,11 @@ public theorem pentagon_sys_unique (xs : (gVecR 2).denote) :
       simp only [pentagonSys, List.mem_cons, List.not_mem_nil, or_false] at hiq
       rcases hiq with rfl | rfl
       · refine ⟨polyExpr_wd_polyVar_v02 _, ?_⟩
-        simp only [IneqKind.holds, polyExpr_eval_polyVar_v02]
+        simp only [IneqKind.holds, polyExpr_eval_polyVar]
         exact hcpos
       · refine ⟨polyExpr_wd_polyVar_v02 _, ?_⟩
-        simp only [IneqKind.holds, polyExpr_eval_polyVar_v02]
-        exact cSqrt_pos_v02 pentagon_radicand_pos
+        simp only [IneqKind.holds, polyExpr_eval_polyVar]
+        exact cSqrt_pos_dcel pentagon_radicand_pos
 
 /-- Exact `theSolve` soundness for `pentagonSys`. -/
 public theorem pentagon_theSolve_sound {b : GTy}
@@ -994,7 +864,7 @@ public theorem tripod_sys_unique (xs : (gVecR 3).denote) :
     (tripodSys (V := GTy.denote)).holds xs ↔ xs = tripodSol := by
   have h2pos : (0 : CReal) < CReal.ofRat 2 := by grind
   have hzpos : (0 : CReal) < CReal.ofRat 8 * cSqrt (CReal.ofRat 2) :=
-    cReal_mul_pos_v02 (by grind) (cSqrt_pos_v02 h2pos)
+    creal_mul_pos (by grind) (cSqrt_pos_dcel h2pos)
   let ix : Fin 3 := ⟨0, Nat.zero_lt_succ 2⟩
   let iy : Fin 3 := ⟨1, Nat.succ_lt_succ (Nat.zero_lt_succ 1)⟩
   let iz : Fin 3 := ⟨2, Nat.lt_succ_self 2⟩
@@ -1014,9 +884,9 @@ public theorem tripod_sys_unique (xs : (gVecR 3).denote) :
       (by simp [tripodSys, tripodSysNoZPos, x, y, z, ix, iy, iz])
     have hzgt := (hiqs ⟨polyVar iz, .gt⟩ (by simp [tripodSys, iz])).2
     dsimp only [x, y, z] at he1 he2 he3
-    simp only [polyExpr_eval_polySub_v02, polyExpr_eval_distSq3D_v02,
-      polyExpr_eval_polyVar_v02, polyExpr_eval_polyRat_v02] at he1 he2 he3
-    simp only [IneqKind.holds, polyExpr_eval_polyVar_v02] at hzgt
+    simp only [polyExpr_eval_polySub, polyExpr_eval_distSq3D_v02,
+      polyExpr_eval_polyVar, polyExpr_eval_polyRat] at he1 he2 he3
+    simp only [IneqKind.holds, polyExpr_eval_polyVar] at hzgt
     rcases xs with ⟨vx, vy, vz, u⟩
     dsimp only [ix, iy, iz, vecRGet] at he1 he2 he3 hzgt
     have hx : vx = CReal.ofRat 12 := by grind
@@ -1037,8 +907,8 @@ public theorem tripod_sys_unique (xs : (gVecR 3).denote) :
     · intro eq heq'
       simp only [tripodSys, tripodSysNoZPos, List.mem_cons, List.not_mem_nil, or_false] at heq'
       rcases heq' with rfl | rfl | rfl <;>
-        · simp only [polyExpr_eval_polySub_v02, polyExpr_eval_distSq3D_v02,
-            polyExpr_eval_polyVar_v02, polyExpr_eval_polyRat_v02]
+        · simp only [polyExpr_eval_polySub, polyExpr_eval_distSq3D_v02,
+            polyExpr_eval_polyVar, polyExpr_eval_polyRat]
           dsimp only [tripodSol, vecRGet]
           have h128 := tripod_8sqrt2_sq
           grind
@@ -1046,7 +916,7 @@ public theorem tripod_sys_unique (xs : (gVecR 3).denote) :
       simp only [tripodSys, List.mem_singleton] at hiq
       subst hiq
       refine ⟨polyExpr_wd_polyVar_v02 _, ?_⟩
-      simp only [IneqKind.holds, polyExpr_eval_polyVar_v02]
+      simp only [IneqKind.holds, polyExpr_eval_polyVar]
       exact hzpos
 
 /-- Exact `theSolve` soundness for `tripodSys`. -/
@@ -1071,8 +941,8 @@ public theorem tripod_without_zpos_ambiguous_unsat {b : GTy}
     intro eq heq
     simp only [tripodSysNoZPos, List.mem_cons, List.not_mem_nil, or_false] at heq
     rcases heq with rfl | rfl | rfl <;>
-      · simp only [polyExpr_eval_polySub_v02, polyExpr_eval_distSq3D_v02,
-          polyExpr_eval_polyVar_v02, polyExpr_eval_polyRat_v02]
+      · simp only [polyExpr_eval_polySub, polyExpr_eval_distSq3D_v02,
+          polyExpr_eval_polyVar, polyExpr_eval_polyRat]
         dsimp only [tripodSolNeg, vecRGet]
         grind
   have hne : tripodSol ≠ tripodSolNeg := by
@@ -1082,7 +952,7 @@ public theorem tripod_without_zpos_ambiguous_unsat {b : GTy}
       congrArg (fun v => vecRGet v ⟨2, Nat.lt_succ_self 2⟩) h
     dsimp only [tripodSol, tripodSolNeg, vecRGet] at hz
     have hzpos : (0 : CReal) < CReal.ofRat 8 * cSqrt (CReal.ofRat 2) :=
-      cReal_mul_pos_v02 (by grind) (cSqrt_pos_v02 h2pos)
+      creal_mul_pos (by grind) (cSqrt_pos_dcel h2pos)
     have hzero : CReal.ofRat 8 * cSqrt (CReal.ofRat 2) = (0 : CReal) := by grind
     exact hzpos.2 hzero.symm
   exact theSolve_ambiguous_unsat tripodSysNoZPos tripodSol tripodSolNeg

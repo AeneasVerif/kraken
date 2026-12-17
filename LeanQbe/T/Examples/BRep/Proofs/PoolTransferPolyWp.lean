@@ -27,6 +27,8 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.BivPolyWallWp
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2 WP Proofs — Cross-Pool Poly & `qqbar_t` Deep Transfer
@@ -57,63 +59,18 @@ open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Src.PoolTransfer
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.BivPolyWallKit (flintArena_retire_array64_m)
+open LeanQbe.T.Examples.BRep.Proofs.PoolTransferKit (arenaExt_refl_m arenaExt_trans_m biDen_mono_m
+  poolExt_trans_m poolState_extends_refl_bi sep_apply_m)
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (nfp_sep_lift_l)
 
 /-! ## Private Monotonicity, List-Denotes, & Arena-Retire Helpers -/
-
-private theorem sep_apply_p {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m → Q m) (hp : P m) : Q m :=
-  h hp
-
-private theorem sep_lift_l {P P' R : Mem 64 → Prop} {m : Mem 64}
-    (h : ∀ m0, P m0 → P' m0) (hm : (P ⋆ R) m) : (P' ⋆ R) m :=
-  sep_mono h hm
-
-private theorem poolExt_refl (st : PoolState) : st.Extends st :=
-  ⟨rfl, rfl, rfl, rfl, Nat.le_refl _, rfl⟩
-
-private theorem poolExt_trans {s1 s2 s3 : PoolState}
-    (h12 : s1.Extends s2) (h23 : s2.Extends s3) : s1.Extends s3 := by
-  refine ⟨h23.1.trans h12.1, h23.2.1.trans h12.2.1, h23.2.2.1.trans h12.2.2.1,
-    h23.2.2.2.1.trans h12.2.2.2.1, Nat.le_trans h12.2.2.2.2.1 h23.2.2.2.2.1, ?_⟩
-  have h1 := congrArg (List.take s1.len) h23.2.2.2.2.2
-  rw [List.take_take, Nat.min_eq_left h12.2.2.2.2.1, List.take_take,
-    Nat.min_eq_left h12.2.2.2.2.1] at h1
-  exact h1.trans h12.2.2.2.2.2
-
-private theorem arenaExt_refl (ar : ArenaState) : ar.Extends ar :=
-  ⟨rfl, rfl, Nat.le_refl _, fun _ h => h⟩
-
-private theorem arenaExt_trans {a1 a2 a3 : ArenaState}
-    (h12 : a1.Extends a2) (h23 : a2.Extends a3) : a1.Extends a3 :=
-  ⟨h23.1.trans h12.1, h23.2.1.trans h12.2.1, Nat.le_trans h12.2.2.1 h23.2.2.1,
-    fun k hk => h23.2.2.2 k (h12.2.2.2 k hk)⟩
-
-private theorem biDen_mono {s1 s2 : PoolState} {h : BitVec 64} {z : Int}
-    (hext : s1.Extends s2) (hd : BigInt.Denotes s1 h z) : BigInt.Denotes s2 h z := by
-  rcases hd with hinl | ⟨hni, hne, hand, hbound, h1n, hnmax, hheq, hhdr, hval, htop⟩
-  · exact Or.inl hinl
-  · refine Or.inr ⟨hni, hne, hand, Nat.le_trans hbound hext.2.2.2.2.1, h1n, hnmax, hheq, ?_, ?_, ?_⟩
-    · have hlt : (h >>> 1).toNat - 1 < s1.len := by omega
-      have htake := congrArg (fun l => l.getD ((h >>> 1).toNat - 1) 0#64) hext.2.2.2.2.2
-      simp only [List.getD_eq_getElem?_getD, List.getElem?_take, ite_eq_left hlt] at htake
-      rw [List.getD_eq_getElem?_getD, htake, ← List.getD_eq_getElem?_getD]; exact hhdr
-    · have hEq : (s2.limbs.drop ((h >>> 1).toNat - 1 + 1)).take (biLimbs z) =
-          (s1.limbs.drop ((h >>> 1).toNat - 1 + 1)).take (biLimbs z) := by
-        have htake := congrArg (fun l => (l.drop ((h >>> 1).toNat - 1 + 1)).take (biLimbs z))
-          hext.2.2.2.2.2
-        rw [List.drop_take, List.take_take, Nat.min_eq_left (by omega)] at htake
-        rw [List.drop_take, List.take_take, Nat.min_eq_left (by omega)] at htake
-        exact htake
-      rwa [hEq]
-    · have hlt : (h >>> 1).toNat - 1 + biLimbs z < s1.len := by omega
-      have htake := congrArg (fun l => l.getD ((h >>> 1).toNat - 1 + biLimbs z) 0#64) hext.2.2.2.2.2
-      simp only [List.getD_eq_getElem?_getD, List.getElem?_take, ite_eq_left hlt] at htake
-      rw [List.getD_eq_getElem?_getD, htake, ← List.getD_eq_getElem?_getD]; exact htop
 
 private theorem biListDen_mono {s1 s2 : PoolState} (hext : s1.Extends s2) :
     ∀ {hs : List (BitVec 64)} {zs : List Int},
       BigIntListDenotes s1 hs zs → BigIntListDenotes s2 hs zs
   | [], [], _ => trivial
-  | _ :: _, _ :: _, ⟨h, t⟩ => ⟨biDen_mono hext h, biListDen_mono hext t⟩
+  | _ :: _, _ :: _, ⟨h, t⟩ => ⟨biDen_mono_m hext h, biListDen_mono hext t⟩
 
 private theorem biListDen_getElem {st : PoolState} :
     ∀ {hs : List (BitVec 64)} {zs : List Int} {i : Nat}
@@ -134,29 +91,6 @@ private theorem biListDen_of_getElem {st : PoolState} :
       ⟨hall 0 (Nat.zero_lt_succ _) (Nat.zero_lt_succ _),
        biListDen_of_getElem (Nat.succ.inj hlen) fun i hh hz =>
          hall (i + 1) (Nat.succ_lt_succ hh) (Nat.succ_lt_succ hz)⟩
-
-private theorem flintArena_retire_array64 {arPtr a : BitVec 64} {ar : ArenaState}
-    {ws : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hfit : 8 * ws.length ≤ 2 ^ 64)
-    (hm : (FlintArenaAt arPtr ar ⋆ array64 a ws ⋆ R) m) :
-    (FlintArenaAt arPtr (ar.retire (inRange a (8 * ws.length))) ⋆ R) m := by
-  have h1 : (array64 a ws ⋆ (FlintArenaAt arPtr ar ⋆ R)) m := by fperm hm
-  have h2 : (MemDom (inRange a (8 * ws.length)) ⋆ (FlintArenaAt arPtr ar ⋆ R)) m :=
-    sep_mono (fun _ ha => region_to_memDom hfit (array64_to_region hfit ha)) h1
-  unfold FlintArenaAt at h2 ⊢
-  unfold ArenaState.retire
-  have h3 : ((MemDom ar.retired ⋆ MemDom (inRange a (8 * ws.length))) ⋆
-      (cell64 arPtr ar.bufPtr ⋆ cell64 (arPtr + 8#64) (BitVec.ofNat 64 ar.top) ⋆
-       cell64 (arPtr + 16#64) (BitVec.ofNat 64 ar.cap) ⋆
-       region (ar.bufPtr + BitVec.ofNat 64 ar.top) (ar.cap - ar.top) ⋆ R)) m := by fperm h2
-  have h4 : (MemDom (fun k => ar.retired k ∨ inRange a (8 * ws.length) k) ⋆
-      (cell64 arPtr ar.bufPtr ⋆ cell64 (arPtr + 8#64) (BitVec.ofNat 64 ar.top) ⋆
-       cell64 (arPtr + 16#64) (BitVec.ofNat 64 ar.cap) ⋆
-       region (ar.bufPtr + BitVec.ofNat 64 ar.top) (ar.cap - ar.top) ⋆ R)) m :=
-    sep_mono (fun _ hu => by
-      rcases sep_iff.mp hu with ⟨m1, m2, rfl, _, hm1, hm2⟩
-      intro k; rw [union_eq, mem_union_iff, hm1 k, hm2 k]) h3
-  fperm h4
 
 private theorem fmpzPolyAt_of_extends {s1 s2 : PoolState} {p : BitVec 64} {P : FmpzPoly}
     {m : Mem 64} (hext : s1.Extends s2) (hm : FmpzPolyAt s1 p P m) :
@@ -245,8 +179,8 @@ public theorem brep_zpoly_transfer_wp (Γ : Env)
         have hPnil : P = [] := List.eq_nil_of_length_eq_zero (by
           have := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 P.length = 0#64)
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at this; exact this)
-        apply (hQ 1#64 stDst arDst _ (Or.inr rfl) hDstWf (poolExt_refl stDst)
-          hArWf (arenaExt_refl arDst)).1 rfl
+        apply (hQ 1#64 stDst arDst _ (Or.inr rfl) hDstWf (poolState_extends_refl_bi stDst)
+          hArWf (arenaExt_refl_m arDst)).1 rfl
         apply hPackCtxSrc (Pdst := FmpzPolyAt stDst dstP P)
         subst hPnil
         have hnil : ∀ m0, (cell64 dstP 0#64 ⋆ cell64 (dstP + 8#64) 0#64 ⋆
@@ -254,13 +188,13 @@ public theorem brep_zpoly_transfer_wp (Γ : Env)
           intro m0 hm0
           exact ⟨hPnorm, 0#64, [], [], rfl, by decide, trivial,
             by simp only [List.append_nil, array64]; fperm hm0⟩
-        apply sep_apply_p (P := FmpzPolyAt stDst dstP [] ⋆
+        apply sep_apply_m (P := FmpzPolyAt stDst dstP [] ⋆
           (cell64 srcP scPtr ⋆ cell64 (srcP + 8#64) (BitVec.ofNat 64 ([] : FmpzPoly).length) ⋆
            cell64 (srcP + 16#64) (BitVec.ofNat 64 (shs.length + stail.length)) ⋆
            array64 scPtr (shs ++ stail) ⋆ cell64 dstCtx poolPtr ⋆ cell64 (dstCtx + 8#64) arenaPtr ⋆
            BiPool.At poolPtr stDst ⋆ FlintArenaAt arenaPtr arDst ⋆ BiPool.At srcPool stSrc ⋆ R))
           (fun h => by fperm h)
-        apply sep_lift_l hnil; fperm
+        apply nfp_sep_lift_l hnil; fperm
     · ftactic =>
         have hPpos : 0 < P.length := Classical.byContradiction fun h0 => by
           have hne : BitVec.ofNat 64 P.length ≠ 0#64 := by assumption
@@ -300,20 +234,20 @@ public theorem brep_zpoly_transfer_wp (Γ : Env)
         · sym =>
             fsteps_nogrp
             ftactic =>
-              apply (hQ 0#64 stDst arDst m1 (Or.inl rfl) hDstWf (poolExt_refl stDst)
-                hArWf (arenaExt_refl arDst)).2 rfl
+              apply (hQ 0#64 stDst arDst m1 (Or.inl rfl) hDstWf (poolState_extends_refl_bi stDst)
+                hArWf (arenaExt_refl_m arDst)).2 rfl
               apply hPackCtxSrc
               have hEm : ∀ m0, (cell64 dstP dstC0 ⋆ cell64 (dstP + 8#64) 0#64 ⋆
                   cell64 (dstP + 16#64) 0#64) m0 → FmpzPolyEmptySlot dstP m0 :=
                 fun _ hm0 => ⟨dstC0, hm0⟩
-              apply sep_apply_p (P := FmpzPolyEmptySlot dstP ⋆
+              apply sep_apply_m (P := FmpzPolyEmptySlot dstP ⋆
                 (cell64 srcP scPtr ⋆ cell64 (srcP + 8#64) (BitVec.ofNat 64 P.length) ⋆
                  cell64 (srcP + 16#64) (BitVec.ofNat 64 (shs.length + stail.length)) ⋆
                  array64 scPtr (shs ++ stail) ⋆ cell64 dstCtx poolPtr ⋆
                  cell64 (dstCtx + 8#64) arenaPtr ⋆ BiPool.At poolPtr stDst ⋆
                  FlintArenaAt arenaPtr arDst ⋆ BiPool.At srcPool stSrc ⋆ R))
                 (fun h => by fperm h)
-              apply sep_lift_l hEm; fperm hm1
+              apply nfp_sep_lift_l hEm; fperm hm1
         · let ar1 := arDst.bump (8 * P.length)
           have hm1' : (region nbuf (8 * P.length) ⋆
               (FlintArenaAt arenaPtr ar1 ⋆
@@ -361,7 +295,7 @@ public theorem brep_zpoly_transfer_wp (Γ : Env)
                      BiPool.At poolPtr stCur ⋆ BiPool.At srcPool stSrc ⋆ R) ml)
                 (μ := fun (i, ()) => P.length - i.toNat)
               · fjump
-                exact ⟨Nat.zero_le _, stDst, ws0, hDstWf, poolExt_refl stDst, hws0Len,
+                exact ⟨Nat.zero_le _, stDst, ws0, hDstWf, poolState_extends_refl_bi stDst, hws0Len,
                   fun j hj _ _ => by change j < 0 at hj; omega, by fperm hmWs0⟩
               · rename_i J ih hiLe stCur ws hstCurWf hextCur hwsLen hDenCur hmL
                 sym =>
@@ -393,7 +327,7 @@ public theorem brep_zpoly_transfer_wp (Γ : Env)
                         cell64 dstCtx poolPtr ⋆ cell64 (dstCtx + 8#64) arenaPtr ⋆ R,
                         hstCurWf, hSrcWf, hBiDenI, by fperm hmL, ?_⟩
                       intro ch stNxt m2 hstNxtWf hextStep hChDen hm2
-                      have hextTot := poolExt_trans hextCur hextStep
+                      have hextTot := poolExt_trans_m hextCur hextStep
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
@@ -401,7 +335,7 @@ public theorem brep_zpoly_transfer_wp (Γ : Env)
                             let arRet := ar1.retire (inRange nbuf (8 * ws.length))
                             have harRetWf : arRet.Wf := ArenaState.Wf.retire har1Wf
                             have harRetExt : arDst.Extends arRet :=
-                              arenaExt_trans har1Ext (ArenaState.Extends.retire ar1 _)
+                              arenaExt_trans_m har1Ext (ArenaState.Extends.retire ar1 _)
                             have hm2Rearr : (FlintArenaAt arenaPtr ar1 ⋆ array64 nbuf ws ⋆
                                 (cell64 dstP dstC0 ⋆ cell64 (dstP + 8#64) 0#64 ⋆
                                  cell64 (dstP + 16#64) 0#64 ⋆ cell64 srcP scPtr ⋆
@@ -411,21 +345,21 @@ public theorem brep_zpoly_transfer_wp (Γ : Env)
                                  array64 scPtr (shs ++ stail) ⋆ cell64 dstCtx poolPtr ⋆
                                  cell64 (dstCtx + 8#64) arenaPtr ⋆ BiPool.At poolPtr stNxt ⋆
                                  BiPool.At srcPool stSrc ⋆ R)) m2 := by fperm hm2
-                            have hmRet := flintArena_retire_array64 (by omega) hm2Rearr
+                            have hmRet := flintArena_retire_array64_m (by omega) hm2Rearr
                             apply (hQ 0#64 stNxt arRet m2 (Or.inl rfl) hstNxtWf hextTot
                               harRetWf harRetExt).2 rfl
                             apply hPackCtxSrc
                             have hEm : ∀ m0, (cell64 dstP dstC0 ⋆ cell64 (dstP + 8#64) 0#64 ⋆
                                 cell64 (dstP + 16#64) 0#64) m0 → FmpzPolyEmptySlot dstP m0 :=
                               fun _ hm0 => ⟨dstC0, hm0⟩
-                            apply sep_apply_p (P := FmpzPolyEmptySlot dstP ⋆
+                            apply sep_apply_m (P := FmpzPolyEmptySlot dstP ⋆
                               (cell64 srcP scPtr ⋆ cell64 (srcP + 8#64) (BitVec.ofNat 64 P.length) ⋆
                                cell64 (srcP + 16#64) (BitVec.ofNat 64 (shs.length + stail.length)) ⋆
                                array64 scPtr (shs ++ stail) ⋆ cell64 dstCtx poolPtr ⋆
                                cell64 (dstCtx + 8#64) arenaPtr ⋆ BiPool.At poolPtr stNxt ⋆
                                FlintArenaAt arenaPtr arRet ⋆ BiPool.At srcPool stSrc ⋆ R))
                               (fun h => by fperm h)
-                            apply sep_lift_l hEm; fperm hmRet
+                            apply nfp_sep_lift_l hEm; fperm hmRet
                         · ftactic =>
                             have hi1 : (i + 1).toNat = i.toNat + 1 := by
                               change (i + 1#64).toNat = i.toNat + 1
@@ -452,7 +386,7 @@ public theorem brep_zpoly_transfer_wp (Γ : Env)
                               simp only [List.getElem_set_self]
                               exact hChDen'
                             · simp only [List.getElem_set_ne (Ne.symm hjEq)]
-                              exact biDen_mono hextStep (hDenCur j (by omega) (by omega) hp)
+                              exact biDen_mono_m hextStep (hDenCur j (by omega) (by omega) hp)
                   · ftactic =>
                       have hiEq : i.toNat = P.length := by
                         have hge := hc
@@ -475,14 +409,14 @@ public theorem brep_zpoly_transfer_wp (Γ : Env)
                             refine ⟨hPnorm, nbuf, ws, [], hwsLen, by simp [hwsLen]; omega,
                               hDenAll, ?_⟩
                             simpa [hwsLen] using hm0
-                          apply sep_apply_p (P := FmpzPolyAt stCur dstP P ⋆
+                          apply sep_apply_m (P := FmpzPolyAt stCur dstP P ⋆
                             (cell64 srcP scPtr ⋆ cell64 (srcP + 8#64) (BitVec.ofNat 64 P.length) ⋆
                              cell64 (srcP + 16#64) (BitVec.ofNat 64 (shs.length + stail.length)) ⋆
                              array64 scPtr (shs ++ stail) ⋆ cell64 dstCtx poolPtr ⋆
                              cell64 (dstCtx + 8#64) arenaPtr ⋆ BiPool.At poolPtr stCur ⋆
                              FlintArenaAt arenaPtr ar1 ⋆ BiPool.At srcPool stSrc ⋆ R))
                             (fun h => by fperm h)
-                          apply sep_lift_l hPack; fperm
+                          apply nfp_sep_lift_l hPack; fperm
 
 /-! ## 2. `brep_qqbar_transfer_wp` (`9`) -/
 
@@ -535,7 +469,7 @@ public theorem brep_qqbar_transfer_wp (Γ : Env)
                   FlintArenaAt arenaPtr ar1 ⋆ FmpzPolyAt st1 dstQ P ⋆ FmpzPolyAt stSrc srcQ P ⋆ R,
                   hst1Wf, hSrcWf, by fperm hm1u, ?_⟩
                 intro rc2 st2 m2 _ hst2Wf hext2
-                have hext12 := poolExt_trans hext1 hext2
+                have hext12 := poolExt_trans_m hext1 hext2
                 constructor
                 · intro hok2 hm2
                   subst hok2

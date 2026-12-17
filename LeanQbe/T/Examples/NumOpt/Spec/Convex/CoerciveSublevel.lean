@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Spec.Convex.BwenConvergence
 public import LeanQbe.T.Examples.NumOpt.Spec.Wire
-import Init.Grind
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -42,6 +41,41 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.NumOpt.Spec
 
+private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
+private local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
+
+private theorem r_lt_of_le_of_lt {a b c : Rat} (h1 : a ≤ b) (h2 : b < c) : a < c :=
+  Rat.not_le.mp fun h => Rat.not_le.mpr h2 (Rat.le_trans h h1)
+
+private theorem r_lt_of_lt_of_le {a b c : Rat} (h1 : a < b) (h2 : b ≤ c) : a < c :=
+  Rat.not_le.mp fun h => Rat.not_le.mpr h1 (Rat.le_trans h2 h)
+
+private theorem r_add_le {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
+  Rat.le_trans (Rat.add_le_add_right.mpr h1) (Rat.add_le_add_left.mpr h2)
+
+private theorem r_add_nn {a b : Rat} (ha : 0 ≤ a) (hb : 0 ≤ b) : 0 ≤ a + b := by
+  have h := r_add_le ha hb; rwa [Rat.zero_add] at h
+
+private theorem r_le_add_of_nn_left {a b : Rat} (ha : 0 ≤ a) : b ≤ a + b := by
+  have h := Rat.add_le_add_right (c := b).mpr ha; rwa [Rat.zero_add] at h
+
+private theorem r_le_add_of_nn_right {a b : Rat} (hb : 0 ≤ b) : a ≤ a + b := by
+  have h := Rat.add_le_add_left (c := a).mpr hb; rwa [Rat.add_zero] at h
+
+private theorem r_sub_le {a b c d : Rat} (h1 : a ≤ b) (h2 : d ≤ c) : a - c ≤ b - d := by
+  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; exact r_add_le h1 (Rat.neg_le_neg h2)
+
+private theorem r_neg_nonneg {a : Rat} (h : a ≤ 0) : 0 ≤ -a := by
+  have h1 := Rat.neg_le_neg h; rwa [Rat.neg_zero] at h1
+
+private theorem r_two_eq : (2 : Rat) = 1 + 1 := by
+  change ((2 : Nat) : Rat) = ((1 : Nat) : Rat) + ((1 : Nat) : Rat); rw [← Rat.natCast_add]
+
+private theorem r_div_zero_num (b : Rat) : (0 : Rat) / b = 0 := by
+  rw [Rat.div_def, Rat.zero_mul]
+
 /-! ## 1. Unconstrained Tier-1 Objective & Exact Bridges -/
 
 /-- Unconstrained Tier-1 (`BWEN`) objective
@@ -68,7 +102,7 @@ theorem coerciveL2SqrtCeil_nonneg (q : Rat) : 0 ≤ coerciveL2SqrtCeil q := by
 theorem le_ratSq_coerciveL2SqrtCeil (q : Rat) : q ≤ ratSq (coerciveL2SqrtCeil q) := by
   unfold coerciveL2SqrtCeil
   by_cases hq : q ≤ 0
-  · simp only [hq, ↓reduceIte]; unfold ratSq; grind
+  · simp only [hq, ↓reduceIte]; unfold ratSq; rwa [Rat.mul_zero]
   · simp only [hq, ↓reduceIte]
     have hceil : q ≤ (ratCeilNat q : Rat) := rat_le_ratCeilNat q
     have hsqrt : ratCeilNat q < (Nat.sqrt (ratCeilNat q) + 1) * (Nat.sqrt (ratCeilNat q) + 1) :=
@@ -78,7 +112,7 @@ theorem le_ratSq_coerciveL2SqrtCeil (q : Rat) : q ≤ ratSq (coerciveL2SqrtCeil 
           ((Nat.sqrt (ratCeilNat q) + 1 : Nat) : Rat)) := by
       have hc := Rat.natCast_lt_natCast.mpr hsqrt
       rwa [Rat.natCast_mul] at hc
-    unfold ratSq; grind
+    unfold ratSq; exact Rat.le_trans hceil (Rat.le_of_lt hcast)
 
 theorem bwenProblem_obj_eq_unconstrained {m n : Nat} (B : BwenProblem m n) (β : RVec n) :
     B.obj β = bwenUnconstrainedObj B.X B.y B.lamPos B.lamNeg B.rho β := rfl
@@ -99,10 +133,9 @@ theorem unifiedObj_eq_unconstrained_of_hbwen (P : UnifiedProb)
     · cases P.gKind g
       · rfl
       · dsimp only [UnifiedProb.g0, UnifiedProb.g1]
-        rw [hw]
-        have h0 : (0 : Rat) / 2 = 0 := by grind
-        rw [h0]; grind
-      · dsimp only [UnifiedProb.g0, UnifiedProb.g1]; rw [hw]; grind
+        rw [hw, r_div_zero_num, Rat.zero_mul, Rat.add_zero]
+      · dsimp only [UnifiedProb.g0, UnifiedProb.g1]
+        rw [hw, Rat.zero_mul, Rat.add_zero]
   rw [hpen]; rfl
 
 theorem decodeProbWords_ng0_bwen {pws : List (BitVec 64)} {P : UnifiedProb}
@@ -134,16 +167,17 @@ theorem bwenUnconstrainedObj_zero {m n : Nat} (X : Fin m → Fin n → Rat) (y :
   have hres : (fun i : Fin m => y i - finSum fun j : Fin n => X i j * 0) = y := by
     funext i
     have hz : finSum (fun j : Fin n => X i j * (0 : Rat)) = 0 := by
-      rw [finSum_congr (g := fun _ => (0 : Rat)) (fun j => by grind), finSum_zero]
-    rw [hz]; grind
+      rw [finSum_congr (g := fun _ => (0 : Rat)) (fun j => Rat.mul_zero _), finSum_zero]
+    rw [hz, Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
   have hpen : finSum (fun j : Fin n =>
       lamPos j * ratPosPart 0 + lamNeg j * ratNegPart 0 + (rho j / 2) * ratSq 0) = 0 := by
     have hp0 : ratPosPart 0 = 0 := by unfold ratPosPart; simp
     have hn0 : ratNegPart 0 = 0 := by unfold ratNegPart; simp
-    have hsq0 : ratSq 0 = 0 := by unfold ratSq; grind
-    rw [finSum_congr (g := fun _ => (0 : Rat)) (fun j => by rw [hp0, hn0, hsq0]; grind),
+    have hsq0 : ratSq 0 = 0 := by unfold ratSq; exact Rat.mul_zero 0
+    rw [finSum_congr (g := fun _ => (0 : Rat)) (fun j => by
+      rw [hp0, hn0, hsq0, Rat.mul_zero, Rat.mul_zero, Rat.mul_zero, Rat.add_zero, Rat.add_zero]),
       finSum_zero]
-  rw [hres, hpen]; grind
+  rw [hres, hpen, Rat.add_zero]
 
 theorem bwenUnconstrainedObj_nonneg {m n : Nat} (X : Fin m → Fin n → Rat) (y : RVec m)
     (lamPos lamNeg rho : RVec n)
@@ -160,8 +194,8 @@ theorem bwenUnconstrainedObj_nonneg {m n : Nat} (X : Fin m → Fin n → Rat) (y
     have h2 := Rat.mul_nonneg (hlam j).2 (rat_negPart_nonneg (β j))
     have h3 := Rat.mul_nonneg (rat_div_nonneg (hrho j) (by decide : (0 : Rat) < 2))
       (ratSq_nonneg (β j))
-    grind
-  grind
+    exact r_add_nn (r_add_nn h1 h2) h3
+  exact r_add_nn hfit hpen
 
 /-! ## 2. Automatic Coercive Sublevel-Box Invariants (`L1` & `L2`) -/
 
@@ -187,12 +221,11 @@ public theorem l1_coercive_sublevel_l1Norm_le {m n : Nat}
     have h2 := Rat.mul_le_mul_of_nonneg_right (hlam j).2 (rat_negPart_nonneg (β j))
     have h3 := Rat.mul_nonneg (rat_div_nonneg (hrho j) (by decide : (0 : Rat) < 2))
       (ratSq_nonneg (β j))
-    have habs := rat_posPart_add_negPart (β j)
-    rw [← habs]; grind
+    rw [← rat_posPart_add_negPart (β j), Rat.mul_add]
+    exact Rat.le_trans (r_add_le h1 h2) (r_le_add_of_nn_right h3)
   unfold bwenUnconstrainedObj at hsub
-  rw [rat_le_div_iff hlamPos]
-  have hmul : l1Norm β * lamMin = lamMin * l1Norm β := by grind
-  rw [hmul]; grind
+  rw [rat_le_div_iff hlamPos, Rat.mul_comm]
+  exact Rat.le_trans hl1 (Rat.le_trans (r_le_add_of_nn_left hfit) hsub)
 
 /-- **L1-Coercive Sublevel-Box `ℓ_∞` Bound (`<= std3`):**
 Under `λ_min > 0`, `F(β) ≤ ½‖y‖₂² + δ` implies `∀ j, |β_j| ≤ (½‖y‖₂² + δ) / λ_min`. -/
@@ -207,7 +240,7 @@ public theorem l1_coercive_sublevel_linf_le {m n : Nat}
   intro j
   have hsingle : (β j).abs ≤ l1Norm β :=
     finSum_le_of_nonneg_single (fun k => rat_abs_nonneg (β k)) j
-  grind
+  exact Rat.le_trans hsingle hl1
 
 /-- Exact `δ = 0` L1-coercive box bound: `F(β) ≤ F(0) → ∀ j, |β_j| ≤ ‖y‖₂² / (2 λ_min)`. -/
 public theorem l1_coercive_sublevel_zero_linf_le {m n : Nat}
@@ -217,11 +250,12 @@ public theorem l1_coercive_sublevel_zero_linf_le {m n : Nat}
     {β : RVec n}
     (hsub : bwenUnconstrainedObj X y lamPos lamNeg rho β ≤ (1 / 2) * normSq y) :
     ∀ j : Fin n, (β j).abs ≤ normSq y / (2 * lamMin) := by
-  have hsub' : bwenUnconstrainedObj X y lamPos lamNeg rho β ≤ (1 / 2) * normSq y + 0 := by grind
+  have hsub' : bwenUnconstrainedObj X y lamPos lamNeg rho β ≤ (1 / 2) * normSq y + 0 := by
+    rwa [Rat.add_zero]
   have hlinf := l1_coercive_sublevel_linf_le X y lamPos lamNeg rho hlamPos hlam hrho hsub'
   have heq : ((1 / 2) * normSq y + 0) / lamMin = normSq y / (2 * lamMin) := by
-    have hne : lamMin ≠ 0 := by grind
-    grind
+    rw [Rat.add_zero, Rat.div_def, Rat.div_def, Rat.div_def, Rat.one_mul, Rat.inv_mul_rev]
+    ac_rfl
   intro j; have hj := hlinf j; rwa [heq] at hj
 
 /-- **L2-Coercive Sublevel-Set `ℓ₂²` Bound (`<= std3`):**
@@ -246,11 +280,20 @@ public theorem l2_coercive_sublevel_normSq_le {m n : Nat}
     have h2 := Rat.mul_nonneg (hlam j).2 (rat_negPart_nonneg (β j))
     have h3 := Rat.mul_le_mul_of_nonneg_right
       (rat_div_le_div_of_nonneg_right (hrho j) (by decide : (0 : Rat) < 2)) (ratSq_nonneg (β j))
-    grind
+    exact Rat.le_trans h3 (r_le_add_of_nn_left (r_add_nn h1 h2))
   unfold bwenUnconstrainedObj at hsub
   rw [rat_le_div_iff hrhoPos]
-  have hle : (rhoMin / 2) * normSq β ≤ (1 / 2) * normSq y + delta := by grind
-  grind
+  have hle : (rhoMin / 2) * normSq β ≤ (1 / 2) * normSq y + delta :=
+    Rat.le_trans hl2 (Rat.le_trans (r_le_add_of_nn_left hfit) hsub)
+  have h2 := Rat.mul_le_mul_of_nonneg_left hle (by decide : (0 : Rat) ≤ 2)
+  have hlhs : 2 * ((rhoMin / 2) * normSq β) = normSq β * rhoMin := by
+    rw [Rat.div_def]
+    calc 2 * (rhoMin * 2⁻¹ * normSq β) = (2 * 2⁻¹) * (normSq β * rhoMin) := by ac_rfl
+      _ = normSq β * rhoMin := by rw [Rat.mul_inv_cancel 2 (by decide), Rat.one_mul]
+  have hrhs : 2 * ((1 / 2) * normSq y + delta) = normSq y + 2 * delta := by
+    rw [Rat.mul_add, Rat.div_def, Rat.one_mul, ← Rat.mul_assoc,
+      Rat.mul_inv_cancel 2 (by decide), Rat.one_mul]
+  rwa [hlhs, hrhs] at h2
 
 /-- **L2-Coercive Sublevel-Box `ℓ_∞` Bound (`<= std3`):**
 For ANY rational `M ≥ 0` with `(‖y‖₂² + 2δ) / ρ_min ≤ M²`, `F(β) ≤ ½‖y‖₂² + δ` implies
@@ -267,7 +310,7 @@ public theorem l2_coercive_sublevel_linf_le {m n : Nat}
   intro j
   have hsingle : ratSq (β j) ≤ normSq β :=
     finSum_le_of_nonneg_single (fun k => ratSq_nonneg (β k)) j
-  exact rat_abs_le_of_sq_le hM0 (by grind)
+  exact rat_abs_le_of_sq_le hM0 (Rat.le_trans hsingle (Rat.le_trans hns hMsq))
 
 /-- Exact `δ = 0` L2-coercive box bound via `coerciveL2SqrtCeil`. -/
 public theorem l2_coercive_sublevel_zero_linf_le {m n : Nat}
@@ -279,9 +322,10 @@ public theorem l2_coercive_sublevel_zero_linf_le {m n : Nat}
     (hsub : bwenUnconstrainedObj X y lamPos lamNeg rho β ≤ (1 / 2) * normSq y) :
     ∀ j : Fin n, (β j).abs ≤ M := by
   have hdiv : (normSq y + 2 * 0) / rhoMin ≤ ratSq M := by
-    rw [rat_div_le_iff hrhoPos]; grind
+    rw [rat_div_le_iff hrhoPos, Rat.mul_zero, Rat.add_zero, Rat.mul_comm]
+    exact hMsq
   exact l2_coercive_sublevel_linf_le X y lamPos lamNeg rho hrhoPos hlam hrho hM0 hdiv
-    (by grind)
+    (by rwa [Rat.add_zero])
 
 /-- Any unconstrained global minimizer `β*` lies in the `δ = 0` L1-coercive sublevel box. -/
 public theorem l1_coercive_opt_in_box {m n : Nat}
@@ -339,8 +383,7 @@ public theorem coercive_box_opt_implies_unconstrained {m n : Nat} (B : BwenProbl
         bwenUnconstrainedObj B.X B.y B.lamPos B.lamNeg B.rho γ ≤ tol := by
   intro γ
   rw [bwenProblem_obj_eq_unconstrained, bwenProblem_obj_eq_unconstrained] at hgap
-  have hg := hmin γ
-  grind
+  exact Rat.le_trans (r_sub_le Rat.le_refl (hmin γ)) hgap
 
 /-- **Stage-2 Monotone Orbit Coercivity (L1 Case, `<= std3`):**
 If safeguarded start establishes `F(β 0) ≤ F(0)` and every monotone CCD step maintains
@@ -359,10 +402,10 @@ public theorem monotone_orbit_in_coercive_box_l1 {m n : Nat}
   cases k with
   | zero =>
     exact l1_coercive_sublevel_linf_le X y lamPos lamNeg rho hlamPos hlam hrho
-      (by grind) j
+      (Rat.le_trans hstart (r_le_add_of_nn_right hd0)) j
   | succ k =>
     exact l1_coercive_sublevel_linf_le X y lamPos lamNeg rho hlamPos hlam hrho
-      (by have := hdelta k; grind) j
+      (Rat.le_trans (hdelta k) (Rat.add_le_add_right.mpr hstart)) j
 
 /-- **Stage-2 Monotone Orbit Coercivity (L2 Case, `<= std3`):**
 Same automatic trajectory invariant for `ρ_min > 0`. -/
@@ -380,10 +423,10 @@ public theorem monotone_orbit_in_coercive_box_l2 {m n : Nat}
   cases k with
   | zero =>
     exact l2_coercive_sublevel_linf_le X y lamPos lamNeg rho hrhoPos hlam hrho hM0 hMsq
-      (by grind) j
+      (Rat.le_trans hstart (r_le_add_of_nn_right hd0)) j
   | succ k =>
     exact l2_coercive_sublevel_linf_le X y lamPos lamNeg rho hrhoPos hlam hrho hM0 hMsq
-      (by have := hdelta k; grind) j
+      (Rat.le_trans (hdelta k) (Rat.add_le_add_right.mpr hstart)) j
 
 /-- **Wide-Box vs Coercive-Box `coordTarget` Equivalence (`<= std3`):**
 Whenever the unconstrained coordinate target `u = soft(g) / curv` lies in `[-M_sub, M_sub]`
@@ -424,14 +467,13 @@ public theorem hcurv_of_rhoMin (P : UnifiedProb) {rhoMin : Rat}
     ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j := by
   intro j
   have hnn := finSum_nonneg (n := P.n) (fun i => ratSq_nonneg (P.X i j))
-  have hr := hrhoLo j
-  grind
+  exact r_lt_of_lt_of_le hrhoPos (Rat.le_trans (hrhoLo j) (r_le_add_of_nn_left hnn))
 
 public theorem hcurv_of_cMin (P : UnifiedProb) {cMin : Rat}
     (hcMinPos : 0 < cMin)
     (hcurvLo : ∀ j : Fin P.p, cMin ≤ finSum (fun i => ratSq (P.X i j)) + P.rho j) :
     ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j := by
-  intro j; have := hcurvLo j; grind
+  intro j; exact r_lt_of_lt_of_le hcMinPos (hcurvLo j)
 
 public theorem mX_pos_of_cMin_rho0 (P : UnifiedProb) {M_X cMin : Rat}
     (hMX : 0 ≤ M_X) (hcMinPos : 0 < cMin)
@@ -447,12 +489,14 @@ public theorem mX_pos_of_cMin_rho0 (P : UnifiedProb) {M_X cMin : Rat}
     have hsum0 : finSum (fun i : Fin P.n => ratSq (P.X i j0)) = 0 := by
       rw [finSum_congr (g := fun _ => (0 : Rat)) (fun i => ?_), finSum_zero]
       have hx0 : (P.X i j0).abs ≤ 0 := by have := hX i j0; rwa [h0] at this
-      have hxnn := rat_abs_nonneg (P.X i j0)
       have hxEq : P.X i j0 = 0 := by
-        rw [rat_abs_eq] at hx0; split at hx0 <;> grind
-      rw [hxEq]; unfold ratSq; grind
-    rw [hsum0] at hc; grind
-  · grind
+        have ⟨hl, hr⟩ := rat_abs_le_iff.mp hx0
+        rw [Rat.neg_zero] at hl
+        exact Rat.le_antisymm hr hl
+      rw [hxEq]; unfold ratSq; exact Rat.mul_zero 0
+    rw [hsum0, Rat.add_zero] at hc
+    exact Rat.not_le.mpr hcMinPos hc
+  · exact Rat.not_le.mp fun hle => h0 (Rat.le_antisymm hle hMX)
 
 public theorem lipschitz_pos_of_mX_pos (P : UnifiedProb) {M_X : Rat} (hMXpos : 0 < M_X) :
     0 < (P.n : Rat) * (P.p : Rat) * ratSq M_X := by
@@ -506,8 +550,8 @@ Discharges `hLip`, `hDims`, `hcurvLo`, `hrhoLo`, and `hNoOverflow` directly from
     unfold BwenProblem.curv BwenProblem.colSq BwenProblem.col UnifiedProb.toBwenProblem
     dsimp only
     have hnn := finSum_nonneg (n := P.n) (fun i => ratSq_nonneg (P.X i j))
-    have hr := hrhoLo j
-    unfold normSq; grind
+    unfold normSq
+    exact Rat.le_trans (hrhoLo j) (r_le_add_of_nn_left hnn)
   hLip := (P.toBwenProblem loVal hiVal hlo hhi _).correlationLipschitz_of_entry_bound hX
   hDims := ⟨P.hn.1, P.hn.2, P.hp.1, P.hp.2⟩
   hNoOverflow := hEnv
@@ -571,13 +615,17 @@ public theorem dbox_pos_of_sublevel_box (P : UnifiedProb)
       finSum (fun j : Fin P.p => ratSq (hiVal j - loVal j)) :=
     finSum_le_of_nonneg_single (fun j => ratSq_nonneg _) j0
   have hdiff : 2 * M_sub ≤ hiVal j0 - loVal j0 := by
-    have h1 := hlo j0; have h2 := hhi j0; grind
-  have hpos : 0 < ratSq (2 * M_sub) := rat_mul_pos (by grind) (by grind)
+    have h1 := Rat.neg_le_neg (hlo j0); rw [Rat.neg_neg] at h1
+    rw [r_two_eq, Rat.add_mul, Rat.one_mul, Rat.sub_eq_add_neg]
+    exact r_add_le (hhi j0) h1
+  have h2pos : 0 < 2 * M_sub := rat_mul_pos (by decide) hMpos
+  have hpos : 0 < ratSq (2 * M_sub) := rat_mul_pos h2pos h2pos
   have hsq : ratSq (2 * M_sub) ≤ ratSq (hiVal j0 - loVal j0) := by
     refine rat_sq_le_sq_of_abs_le ?_
-    rw [rat_abs_eq, rat_abs_eq]
-    split <;> split <;> grind
-  grind
+    rw [rat_abs_eq, rat_abs_eq, ite_eq_left (Rat.le_of_lt h2pos),
+      ite_eq_left (Rat.le_trans (Rat.le_of_lt h2pos) hdiff)]
+    exact hdiff
+  exact r_lt_of_lt_of_le hpos (Rat.le_trans hsq hsingle)
 
 theorem pow2Z_200_eq_natCast : pow2Z 200 = ((2 ^ 200 : Nat) : Rat) := by
   have haux : ∀ k : Nat, pow2Nat k = ((2 ^ k : Nat) : Rat) := by
@@ -586,8 +634,7 @@ theorem pow2Z_200_eq_natCast : pow2Z 200 = ((2 ^ 200 : Nat) : Rat) := by
     | zero => rfl
     | succ k ih =>
       unfold pow2Nat
-      rw [ih, Nat.pow_succ, Rat.natCast_mul]
-      grind
+      rw [ih, Nat.pow_succ, Rat.natCast_mul, Rat.mul_comm]; rfl
   unfold pow2Z
   simp only [show (0 : Int) ≤ 200 by decide, ↓reduceIte, Int.toNat]
   exact haux 200
@@ -611,17 +658,18 @@ public theorem coerciveL2SqrtCeil_le_nat_of_sq_le {q : Rat} {N : Nat} (hN : 1 �
       unfold ratCeilNat
       have hEq : q = (q.num : Rat) / (q.den : Rat) := by
         conv => lhs; rw [← Rat.num_divInt_den q, Rat.divInt_eq_div, Rat.intCast_natCast]
-      have hqPos : 0 < q := by grind
+      have hqPos : 0 < q := Rat.not_le.mp hq0
       have hdenPos : 0 < q.den := q.den_pos
       have hdenR : (0 : Rat) < (q.den : Rat) := Rat.natCast_pos.mpr hdenPos
       have hnumPos : 0 < q.num := by
         by_cases hn : q.num ≤ 0
         · exfalso
           have hnr : (q.num : Rat) ≤ 0 := by exact_mod_cast hn
-          have : q ≤ 0 := by rw [hEq, rat_div_le_iff hdenR]; grind
-          grind
-        · omega
-      have hnot : ¬(q.num ≤ 0) := by omega
+          have hqle : q ≤ 0 := by
+            rw [hEq, rat_div_le_iff hdenR, Rat.zero_mul]; exact hnr
+          exact hq0 hqle
+        · exact Int.not_le.mp hn
+      have hnot : ¬(q.num ≤ 0) := Int.not_le.mpr hnumPos
       simp only [hnot, ↓reduceIte]
       have hleMul : (q.num : Rat) ≤ (((N - 1) * (N - 1) : Nat) : Rat) * (q.den : Rat) := by
         have h1 : q ≤ (((N - 1) * (N - 1) : Nat) : Rat) := by
@@ -630,31 +678,36 @@ public theorem coerciveL2SqrtCeil_le_nat_of_sq_le {q : Rat} {N : Nat} (hN : 1 �
         exact h1
       have hnatMul : q.num.toNat ≤ ((N - 1) * (N - 1)) * q.den := by
         have h2 : ((q.num.toNat : Nat) : Rat) ≤ ((((N - 1) * (N - 1)) * q.den : Nat) : Rat) := by
-          rw [← Rat.intCast_natCast, Int.toNat_of_nonneg (by omega), Rat.natCast_mul]
+          rw [← Rat.intCast_natCast, Int.toNat_of_nonneg (Int.le_of_lt hnumPos), Rat.natCast_mul]
           exact hleMul
         exact Rat.natCast_le_natCast.mp h2
       have hlt : (q.num.toNat + q.den - 1) / q.den < (N - 1) * (N - 1) + 1 :=
         (Nat.div_lt_iff_lt_mul hdenPos).mpr (by
-          rw [Nat.add_mul, Nat.one_mul]; omega)
-      omega
+          rw [Nat.add_mul, Nat.one_mul]
+          exact Nat.lt_of_le_of_lt (Nat.sub_le_sub_right (Nat.add_le_add_right hnatMul q.den) 1)
+            (Nat.sub_lt (Nat.add_pos_right _ hdenPos) (by decide)))
+      exact Nat.le_of_lt_succ hlt
     have hsqrt : Nat.sqrt (ratCeilNat q) ≤ N - 1 := by
       by_cases hle : Nat.sqrt (ratCeilNat q) ≤ N - 1
       · exact hle
       · exfalso
-        have hge : N ≤ Nat.sqrt (ratCeilNat q) := by omega
+        have hge : N ≤ Nat.sqrt (ratCeilNat q) := by
+          have h1 : N - 1 + 1 ≤ Nat.sqrt (ratCeilNat q) := Nat.succ_le_of_lt (Nat.lt_of_not_ge hle)
+          rwa [Nat.sub_add_cancel hN] at h1
         have hsq := Nat.sqrt_le (ratCeilNat q)
         have hmul : N * N ≤ Nat.sqrt (ratCeilNat q) * Nat.sqrt (ratCeilNat q) :=
           Nat.mul_le_mul hge hge
         have hlt' : (N - 1) * (N - 1) < N * N :=
-          Nat.mul_lt_mul_of_lt_of_lt (by omega) (by omega)
-        omega
-    exact Rat.natCast_le_natCast.mpr (by omega)
+          Nat.mul_lt_mul_of_lt_of_lt (Nat.sub_lt hN (by decide)) (Nat.sub_lt hN (by decide))
+        exact Nat.not_lt.mpr (Nat.le_trans hmul (Nat.le_trans hsq hceil)) hlt'
+    exact Rat.natCast_le_natCast.mpr (by
+      have := Nat.add_le_add_right hsqrt 1; rwa [Nat.sub_add_cancel hN] at this)
 
 public theorem l1_sublevel_le_pow2_200 {m : Nat} {y : RVec m} {lamMin : Rat}
     (hlamPos : 0 < lamMin) (hy : normSq y ≤ 2 * lamMin * pow2Z 200) :
     normSq y / (2 * lamMin) ≤ pow2Z 200 := by
-  rw [rat_div_le_iff (by grind : 0 < 2 * lamMin)]
-  grind
+  rw [rat_div_le_iff (rat_mul_pos (by decide) hlamPos), Rat.mul_comm]
+  exact hy
 
 public theorem l2_sublevel_ceil_le_pow2_200 {m : Nat} {y : RVec m} {rhoMin : Rat}
     (hrhoPos : 0 < rhoMin)
@@ -666,10 +719,12 @@ public theorem l2_sublevel_ceil_le_pow2_200 {m : Nat} {y : RVec m} {rhoMin : Rat
   have hcast : ((2 ^ 200 - 1 : Nat) : Rat) = pow2Z 200 - 1 := by
     have hadd : ((2 ^ 200 - 1 : Nat) : Rat) + ((1 : Nat) : Rat) = ((2 ^ 200 : Nat) : Rat) := by
       rw [← Rat.natCast_add, Nat.sub_add_cancel (Nat.one_le_pow _ _ (by decide))]
-    rw [pow2Z_200_eq_natCast]; grind
-  rw [hcast]
-  unfold ratSq at hy
-  grind
+    rw [pow2Z_200_eq_natCast]
+    have hsub := congrArg (· - (1 : Rat)) hadd
+    change ((2 ^ 200 - 1 : Nat) : Rat) + 1 - 1 = ((2 ^ 200 : Nat) : Rat) - 1 at hsub
+    rwa [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.add_neg_cancel, Rat.add_zero] at hsub
+  rw [hcast, Rat.mul_comm]
+  exact hy
 
 end
 

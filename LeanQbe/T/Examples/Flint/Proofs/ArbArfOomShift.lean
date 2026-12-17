@@ -51,23 +51,6 @@ open LeanQbe.T.Examples.Flint.Src.Arf
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-/-! ## Private `Nat`/`Int`/`BitVec 64` Micro-Kit & `BiPool` Shift Helpers -/
-
 private theorem oom_lt_pow64_le {n : Nat} (h : n ≤ biMaxLimbs) : n < 2 ^ 64 :=
   Nat.lt_of_le_of_lt h (by decide)
 private theorem oom_lt_pow64_lt {n : Nat} (h : n < biMaxLimbs) : n < 2 ^ 64 :=
@@ -76,19 +59,8 @@ private theorem oom_lt_pow64_2mul1 {n : Nat} (h : n < biMaxLimbs) : 2 * n + 1 < 
   Nat.lt_of_le_of_lt (Nat.succ_le_succ (Nat.mul_le_mul_left 2 (Nat.le_of_lt h))) (by decide)
 private theorem oom_lt_pow64_add {a b : Nat} (ha : a < biMaxLimbs) (hb : b ≤ biMaxLimbs) :
     a + b < 2 ^ 64 := Nat.lt_trans (Nat.add_lt_add_of_lt_of_le ha hb) (by decide)
-private theorem oom_sub_dec {a b : Nat} (h : a < b) : b - (a + 1) < b - a :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self a)
 private theorem oom_add_lt_of_lt_sub {a b c : Nat} (hc : c ≤ b) (h : a < b - c) : c + a < b := by
   have h1 := Nat.add_lt_add_left h c; rwa [Nat.add_sub_of_le hc] at h1
-private theorem oom_mod2_one {n : Nat} (h : n % 2 ≠ 0) : n % 2 = 1 := by
-  have hlt := Nat.mod_lt n (by decide : 0 < 2)
-  cases h0 : n % 2 with
-  | zero => exact absurd h0 h
-  | succ k => cases k with
-    | zero => rfl
-    | succ k' =>
-      rw [h0] at hlt
-      exact absurd hlt (Nat.not_lt.mpr (Nat.succ_le_succ (Nat.succ_le_succ (Nat.zero_le _))))
 private theorem oom_64_div_of_mod0 {n : Nat} (h : n % 64 = 0) : 64 * (n / 64) = n := by
   have hd := Nat.div_add_mod n 64; rwa [h, Nat.add_zero] at hd
 private theorem oom_int_neg_natAbs {z : Int} (h : z < 0) : -(z.natAbs : Int) = z := by
@@ -99,11 +71,9 @@ private theorem oom_int_nonneg_natAbs {z : Int} (h : ¬ z < 0) : (z.natAbs : Int
   cases z with
   | ofNat _ => rfl
   | negSucc n => exact absurd (Int.negSucc_lt_zero n) h
-private theorem oom_bv64_add_toNat {x y : BitVec 64} (h : x.toNat + y.toNat < 2 ^ 64) :
-    (x + y).toNat = x.toNat + y.toNat := by rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
 private theorem oom_bv64_add1_le {x : BitVec 64} {n : Nat} (hx : x.toNat < n)
     (hn : n ≤ biMaxLimbs) : (x + 1#64).toNat = x.toNat + 1 :=
-  oom_bv64_add_toNat (Nat.lt_of_le_of_lt hx (oom_lt_pow64_le hn))
+  fk_add_tn (Nat.lt_of_le_of_lt hx (oom_lt_pow64_le hn))
 private theorem oom_bv64_sub_toNat {x y : BitVec 64} (h : y.toNat ≤ x.toNat) :
     (x - y).toNat = x.toNat - y.toNat :=
   BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
@@ -129,8 +99,6 @@ private theorem oom_two_mul_add1_eq (na : Nat) : na + (na + 1) = 2 * na + 1 := b
   rw [← Nat.add_assoc, Nat.two_mul]
 private theorem oom_add_lt_sub_cancel {a b : Nat} (h : a ≤ b) : ¬ a + (b - a) < b := by
   rw [Nat.add_sub_of_le h]; exact Nat.lt_irrefl b
-private theorem oom_lt_of_le_pred {a b : Nat} (h1 : a < b + 1) (h2 : a ≠ b) : a < b :=
-  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h1) h2
 private theorem oom_lt_pow64_sub1 {n : Nat} (h : n < 2 ^ 64) (hne : n ≠ 2 ^ 64 - 1) :
     n + 1 < 2 ^ 64 :=
   Nat.lt_of_le_of_ne h (fun h1 => hne (by rw [← h1, Nat.add_sub_cancel]))
@@ -154,9 +122,6 @@ private theorem oom_bipool_load_scratch_cap {pool : BitVec 64} {st : PoolState}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (BiPool.At pool st ⋆ R) m) :
     loadVal m i64 (pool + 32#64) = some (BitVec.ofNat 64 st.scratch.length) := by
   unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (fperm% hm)
-
-private theorem oom_bv64_mul8 (k : Nat) : BitVec.ofNat 64 k * 8#64 = BitVec.ofNat 64 (8 * k) := by
-  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm]
 
 private theorem oom_bipool_rejoin3 {pool : BitVec 64} {st st' : PoolState}
     {srcXs dstF : List (BitVec 64)} {na n2 : Nat} {R : Mem 64 → Prop} {m : Mem 64}
@@ -190,7 +155,7 @@ private theorem oom_bipool_rejoin3 {pool : BitVec 64} {st st' : PoolState}
       (st.scratch.drop (na + n2)) na n2 hsrcL hdstL
     have hsptr : stFin.scratchPtr = st.scratchPtr := hExt'.2.1
     rw [hsptr]; change (BiPool.LimbsAt pool st' ⋆ array64 st.scratchPtr scrNew ⋆ R) m
-    rw [← hjoin, ← oom_bv64_mul8]; fperm hm
+    rw [← hjoin, ← fk_mul8_ofNat]; fperm hm
   exact ⟨hwfFin, hExtFin, fun _ _ hd => hd, hmFull⟩
 
 private theorem oom_wp_let_sub64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -198,10 +163,6 @@ private theorem oom_wp_let_sub64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     wp Γ Q X (.let_ { sig := [i64, i64], code := OpCode.sub i64, args := (a, b, ()) } k) m ↔
       wp Γ Q X (k (a.val - b.val, ())) m := by
   rw [wp_let_sub_eq]; rfl
-
-private theorem oom_ptr_mul8_imm (p i : BitVec 64) :
-    p + i * 8 = p + BitVec.ofNat 64 (8 * i.toNat) :=
-  Ext.bv64_ptr_add_mul8 p i
 
 private abbrev ShrOomFrame (pool : BitVec 64) (st : PoolState) (srcXs dstXs : List (BitVec 64))
     (na : Nat) (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -231,7 +192,7 @@ private theorem oom_and1_zero_or_one (x : BitVec 64) :
     rw [BitVec.toNat_and, show (1 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod]
   by_cases h0 : x.toNat % 2 = 0
   · exact Or.inl (BitVec.eq_of_toNat_eq (hm.trans h0))
-  · exact Or.inr (BitVec.eq_of_toNat_eq (hm.trans (oom_mod2_one h0)))
+  · exact Or.inr (BitVec.eq_of_toNat_eq (hm.trans (fk_mod2_one h0)))
 
 private theorem oom_shr_add1_toNat {x : BitVec 64} {n : Nat}
     (hx : x.toNat < n) (hn : n < biMaxLimbs) : (x + 1#64).toNat = x.toNat + 1 :=
@@ -244,7 +205,7 @@ private theorem oom_shr_below_zero {srcXs : List (BitVec 64)} {i : Nat}
   · rintro ⟨j, hj, hne⟩
     by_cases hjeq : j = i
     · subst hjeq; rw [getElem!_pos srcXs j hi] at hne; exact absurd hz hne
-    · exact ⟨j, oom_lt_of_le_pred hj hjeq, hne⟩
+    · exact ⟨j, fk_lt_succ_ne hj hjeq, hne⟩
   · rintro ⟨j, hj, hne⟩; exact ⟨j, Nat.lt_succ_of_lt hj, hne⟩
 
 private theorem oom_shr_bs0_step {srcXs dXs : List (BitVec 64)} {ws na j : Nat}
@@ -346,7 +307,7 @@ private theorem oom_shr_qodd_iff {dstXs : List (BitVec 64)} {nq qv : Nat}
   · intro hne
     have h1 : (dstXs[0]'h0lt &&& 1#64).toNat ≠ 0 := fun h0 =>
       hne (BitVec.eq_of_toNat_eq (by simpa using h0))
-    rw [hbit0] at h1; exact oom_mod2_one h1
+    rw [hbit0] at h1; exact fk_mod2_one h1
   · intro h1 h0; have := congrArg BitVec.toNat h0
     rw [hbit0, h1] at this; exact absurd this (by decide)
 
@@ -371,7 +332,7 @@ private theorem oom_shr_inc_step_inv {dXs dstXs : List (BitVec 64)} {i nq : Nat}
         rw [BitVec.toNat_add, hmax, show (1#64 : BitVec 64).toNat = 1 from rfl]; decide
       simp [hw0, hmax]
     · have hadd : w.toNat = (dXs[i]'hid).toNat + 1 :=
-        oom_bv64_add_toNat (oom_lt_pow64_sub1 hlt hmax)
+        fk_add_tn (oom_lt_pow64_sub1 hlt hmax)
       have hwNe : w ≠ 0#64 := fun h => by
         have := congrArg BitVec.toNat h; rw [hadd] at this; simp at this
       simp [hwNe, hadd]
@@ -620,8 +581,8 @@ private theorem oom_shr_incB_false {incB : Bool} {inc : BitVec 64}
 private theorem oom_shr_inc_measure {i nq : Nat} {w : BitVec 64} (hiLt : i < nq) :
     nq - (i + 1) + (if w = 0#64 then 1#64 else 0#64).toNat < nq - i + 1 := by
   split
-  · exact Nat.add_lt_add_right (oom_sub_dec hiLt) 1
-  · exact Nat.lt_of_lt_of_le (oom_sub_dec hiLt) (Nat.le_succ _)
+  · exact Nat.add_lt_add_right (fk_sub_dec' hiLt) 1
+  · exact Nat.lt_of_lt_of_le (fk_sub_dec' hiLt) (Nat.le_succ _)
 
 public section
 
@@ -714,7 +675,7 @@ theorem arf_bi_shl_oom_wp (Γ : Env)
     rw [hsrcLen, List.length_take_of_le (oom_le_of_add_le_left hscrFits)]
   let dstPtr := st.scratchPtr + BitVec.ofNat 64 na * 8#64
   have hdstPtrEq : dstPtr = st.scratchPtr + BitVec.ofNat 64 (8 * na) := by
-    dsimp only [dstPtr]; rw [oom_bv64_mul8]
+    dsimp only [dstPtr]; rw [fk_mul8_ofNat]
   let negBv : BitVec 64 := BitVec.ofNat 64 (2 * na + if z < 0 then 1 else 0) &&& 1
   have hnegEq : negBv = if z < 0 then 1#64 else 0#64 := oom_shr_negBv_eq hnaMax
   fsteps_straight
@@ -740,10 +701,10 @@ theorem arf_bi_shl_oom_wp (Γ : Env)
     have hiNout : i.toNat < dstXs.length := hdstL.symm ▸ Nat.lt_of_lt_of_le hiLt hwsLeNout
     obtain ⟨hok, hml'⟩ := store_array64 (a := dstPtr) (xs := dstXs) (i := i.toNat) (v := 0#64)
       hiNout (fperm% hml : (array64 dstPtr dstXs ⋆ _) ml)
-    fsteps_straight; rw [oom_ptr_mul8_imm]; refine wp_st_imm hok ?_; fsteps_straight
+    fsteps_straight; rw [fk_ptr_mul8]; refine wp_st_imm hok ?_; fsteps_straight
     have hi1N : (i + 1#64).toNat = i.toNat + 1 :=
       oom_bv64_add1_le hiLt (Nat.le_trans hwsLeNout hnoutLeMax)
-    refine hBack (i + 1#64) _ (by rw [hi1N]; exact oom_sub_dec hiLt)
+    refine hBack (i + 1#64) _ (by rw [hi1N]; exact fk_sub_dec' hiLt)
       ⟨dstXs.set i.toNat 0#64, by simp [hdstL], by rw [hi1N]; exact hiLt, ?_, fperm% hml'⟩
     rw [hi1N]
     have hrep := zeroPrefix_set (dst := dstXs) (i := i.toNat) hiNout
@@ -814,7 +775,7 @@ theorem arf_bi_shl_oom_wp (Γ : Env)
           rw [hnoutEq, Nat.add_comm]; exact Nat.add_lt_add_right hjLt _
         have hkjD : shift.toNat / 64 + j.toNat < dXs.length := hdL.symm ▸ hkjLt
         have hldS : loadVal ml i64 (st.scratchPtr + j * 8) = some (srcXs[j.toNat]'hjSrc) := by
-          rw [oom_ptr_mul8_imm]; exact loadVal_array64 hjSrc (fperm% hml)
+          rw [fk_ptr_mul8]; exact loadVal_array64 hjSrc (fperm% hml)
         fsteps_straight; refine wp_ld hldS ?_; fsteps_straight
         have hwsj : ((shift >>> (6 : Nat)) + j).toNat = shift.toNat / 64 + j.toNat := by
           rw [BitVec.toNat_add, hwsN,
@@ -822,9 +783,9 @@ theorem arf_bi_shl_oom_wp (Γ : Env)
         obtain ⟨hok, hml'⟩ := store_array64 (a := dstPtr) (xs := dXs)
           (i := shift.toNat / 64 + j.toNat) (v := srcXs[j.toNat]'hjSrc) hkjD
           (fperm% hml : (array64 dstPtr dXs ⋆ _) ml)
-        rw [oom_ptr_mul8_imm, hwsj]; refine wp_st hok ?_; fsteps_straight
+        rw [fk_ptr_mul8, hwsj]; refine wp_st hok ?_; fsteps_straight
         have hj1N := oom_shr_add1_toNat hjLt hnaMax
-        refine hBack (j + 1#64) _ (by rw [hj1N]; exact oom_sub_dec hjLt)
+        refine hBack (j + 1#64) _ (by rw [hj1N]; exact fk_sub_dec' hjLt)
           ⟨dXs.set (shift.toNat / 64 + j.toNat) (srcXs[j.toNat]'hjSrc),
             by simp [hdL], by rw [hj1N]; exact hjLt, ?_, fperm% hml'⟩
         rw [hj1N]
@@ -892,7 +853,7 @@ theorem arf_bi_shl_oom_wp (Γ : Env)
           exact Nat.lt_succ_of_lt (Nat.add_comm (shift.toNat / 64) na ▸ Nat.add_lt_add_left hjLt _)
         have hkjD : shift.toNat / 64 + j.toNat < dXs.length := hdL.symm ▸ hkjLt
         have hldS : loadVal ml i64 (st.scratchPtr + j * 8) = some (srcXs[j.toNat]'hjSrc) := by
-          rw [oom_ptr_mul8_imm]; exact loadVal_array64 hjSrc (fperm% hml)
+          rw [fk_ptr_mul8]; exact loadVal_array64 hjSrc (fperm% hml)
         fsteps_straight; refine wp_ld hldS ?_; fsteps_straight
         let w := srcXs[j.toNat]'hjSrc
         let wOut := (w <<< ((shift &&& 63).toNat % 64)) ||| carry
@@ -903,12 +864,12 @@ theorem arf_bi_shl_oom_wp (Γ : Env)
         obtain ⟨hok, hml'⟩ := store_array64 (a := dstPtr) (xs := dXs)
           (i := shift.toNat / 64 + j.toNat) (v := wOut) hkjD
           (fperm% hml : (array64 dstPtr dXs ⋆ _) ml)
-        rw [oom_ptr_mul8_imm, hwsj]; refine wp_st hok ?_; fsteps_straight
+        rw [fk_ptr_mul8, hwsj]; refine wp_st hok ?_; fsteps_straight
         obtain ⟨hstepEq, hc'Lt⟩ := bv64_shl_or_carry (w := w) hbsPos hbsLt hcLt
         have hbsN' : (shift &&& 63).toNat = shift.toNat % 64 := hbsN
         rw [← hrshN] at hc'Lt; rw [← hrshN, ← hbsN'] at hstepEq
         have hj1N := oom_shr_add1_toNat hjLt hnaMax
-        refine hBack (j + 1#64) carry' _ (by rw [hj1N]; exact oom_sub_dec hjLt)
+        refine hBack (j + 1#64) carry' _ (by rw [hj1N]; exact fk_sub_dec' hjLt)
           ⟨dXs.set (shift.toNat / 64 + j.toNat) wOut, by simp [hdL],
             by rw [hj1N]; exact hjLt, hc'Lt, ?_, fperm% hml'⟩
         rw [hj1N]
@@ -943,7 +904,7 @@ theorem arf_bi_shl_oom_wp (Γ : Env)
       obtain ⟨hok, hml'⟩ := store_array64 (a := dstPtr) (xs := dXs)
         (i := shift.toNat / 64 + na) (v := carry) hwsnaD
         (fperm% hml : (array64 dstPtr dXs ⋆ _) ml)
-      fsteps_straight; rw [oom_ptr_mul8_imm, hwsna]; refine wp_st hok ?_; fsteps_straight
+      fsteps_straight; rw [fk_ptr_mul8, hwsna]; refine wp_st hok ?_; fsteps_straight
       refine hJd j _ ⟨dXs.set (shift.toNat / 64 + na) carry, by simp [hdL], ?_, fperm% hml'⟩
       let k := shift.toNat / 64 + na
       have hlenEq : (dXs.set k carry).length = k + 1 := by
@@ -1006,7 +967,7 @@ theorem arf_bi_shr_rnd_oom_wp (Γ : Env)
       (Nat.le_of_eq hsrcL.symm) hshPos
   rw [hsrcVal] at hhalfSpec hbelowSpec
   have hm1Shr : ShrOomFrame pool st srcXs ((st.scratch.drop na).take (na + 1)) na R m1 := by
-    unfold ShrOomFrame BiPool.LimbsAt; rw [oom_bv64_mul8]; fperm hm1
+    unfold ShrOomFrame BiPool.LimbsAt; rw [fk_mul8_ofNat]; fperm hm1
   fsteps_straight
   fjoin_vars (inv := fun halfBit ml => m1 = ml ∧ (halfBit = 0#64 ∨ halfBit = 1#64) ∧
     (halfBit ≠ 0#64 ↔ 2 ^ (shift.toNat - 1) ≤ z.natAbs % 2 ^ shift.toNat)); rotate_left
@@ -1014,7 +975,7 @@ theorem arf_bi_shr_rnd_oom_wp (Γ : Env)
     · have hhwLtN : hw < na := by rw [hhwN, hnaN] at hhwLt; exact hhwLt
       have hhwSrc : hw < srcXs.length := hsrcL.symm ▸ hhwLtN
       fsteps_straight; refine wp_ld (by
-        rw [oom_ptr_mul8_imm, hhwN]; exact loadVal_array64 hhwSrc (fperm% hm1)) ?_
+        rw [fk_ptr_mul8, hhwN]; exact loadVal_array64 hhwSrc (fperm% hm1)) ?_
       fsteps_straight
       have hbitEq : ((srcXs[hw]'hhwSrc >>> (((shift - 1) &&& 63).toNat % 64)) &&& 1) =
           ((srcXs[hw]! >>> hb) &&& 1#64) := by
@@ -1046,14 +1007,14 @@ theorem arf_bi_shr_rnd_oom_wp (Γ : Env)
     fjoin_vars (inv := fun bh' ml' => m1 = ml' ∧ (bh' = 0#64 ∨ bh' = 1#64) ∧
       (bh' ≠ 0#64 ↔ ∃ j < i.toNat + 1, srcXs[j]! ≠ 0#64)); rotate_left
     · fsteps_straight; refine wp_ld (by
-        rw [oom_ptr_mul8_imm]; exact loadVal_array64 hiSrc (fperm% hm1)) ?_; fsteps_straight
+        rw [fk_ptr_mul8]; exact loadVal_array64 hiSrc (fperm% hm1)) ?_; fsteps_straight
       fbranch hnz hz
       · exact hJ 1#64 m1 ⟨rfl, Or.inr rfl,
           ⟨fun _ => ⟨i.toNat, Nat.lt_succ_self _, by rwa [getElem!_pos srcXs i.toNat hiSrc]⟩,
            fun _ => by decide⟩⟩
       · exact hJ bh m1 ⟨rfl, hbh01, by rw [hbhIff, oom_shr_below_zero hiSrc hz]⟩
     rintro ⟨rfl, hbh'01, hbh'Iff⟩; fsteps_straight
-    exact hBack bh' (i + 1#64) m1 (by rw [hi1N]; exact oom_sub_dec hiLt)
+    exact hBack bh' (i + 1#64) m1 (by rw [hi1N]; exact fk_sub_dec' hiLt)
       ⟨rfl, by rw [hi1N]; exact hiLt, hbh'01, by rw [hi1N]; exact hbh'Iff⟩
   have hiEq : i.toNat = min hw na := Nat.le_antisymm hiLe (by rw [hlimEq] at hge; exact hge)
   rw [hiEq] at hbhIff
@@ -1068,7 +1029,7 @@ theorem arf_bi_shr_rnd_oom_wp (Γ : Env)
         fjoin_vars (inv := fun bh' ml => m1 = ml ∧ (bh' = 0#64 ∨ bh' = 1#64) ∧
           (bh' ≠ 0#64 ↔ z.natAbs % 2 ^ (shift.toNat - 1) ≠ 0)); rotate_left
         · fsteps_straight; refine wp_ld (by
-            rw [oom_ptr_mul8_imm, hhwN]; exact loadVal_array64 hhwSrc (fperm% hm1)) ?_
+            rw [fk_ptr_mul8, hhwN]; exact loadVal_array64 hhwSrc (fperm% hm1)) ?_
           fsteps_straight
           fbranch hmaskNz hmask0
           · refine hJ 1#64 m1 ⟨rfl, Or.inr rfl, ?_⟩
@@ -1137,13 +1098,13 @@ theorem arf_bi_shr_rnd_oom_wp (Γ : Env)
             have hwsj := oom_shr_wsj_toNat hwsN hnaMax hwsjLt
             have hj1N := oom_shr_add1_toNat hjNa hnaMax
             fsteps_straight; refine wp_ld (by
-              rw [oom_ptr_mul8_imm, hwsj]; unfold ShrOomFrame at hml
+              rw [fk_ptr_mul8, hwsj]; unfold ShrOomFrame at hml
               exact loadVal_array64 hwsjSrc (fperm% hml)) ?_; fsteps_straight
             obtain ⟨hok, hml'⟩ := store_array64 (a := dstPtr) (xs := dXs) (i := j.toNat)
               (v := srcXs[ws + j.toNat]'hwsjSrc) hjD
               (by unfold ShrOomFrame at hml; fperm hml : (array64 dstPtr dXs ⋆ _) ml)
-            rw [oom_ptr_mul8_imm]; refine wp_st hok ?_; fsteps_straight
-            exact hBack (j + 1#64) _ (by rw [hj1N]; exact oom_sub_dec hjLt)
+            rw [fk_ptr_mul8]; refine wp_st hok ?_; fsteps_straight
+            exact hBack (j + 1#64) _ (by rw [hj1N]; exact fk_sub_dec' hjLt)
               ⟨dXs.set j.toNat (srcXs[ws + j.toNat]'hwsjSrc), by simp [hdL],
                 by rw [hj1N]; exact hjLt,
                 by rw [hj1N]; exact oom_shr_bs0_step hsrcL (Nat.le_of_eq hdL.symm) hwsLtN hjLt hdEq,
@@ -1184,7 +1145,7 @@ theorem arf_bi_shr_rnd_oom_wp (Γ : Env)
           have hwsj := oom_shr_wsj_toNat hwsN hnaMax hwsjLt
           have hwsj1 := oom_shr_wsj1_toNat hwsN hnaMax hwsjLt
           fsteps_straight; refine wp_ld (by
-            rw [oom_ptr_mul8_imm, hwsj]; unfold ShrOomFrame at hml
+            rw [fk_ptr_mul8, hwsj]; unfold ShrOomFrame at hml
             exact loadVal_array64 hwsjSrc (fperm% hml)) ?_; fsteps_straight
           let hiWord : BitVec 64 :=
             if h : ws + j.toNat + 1 < na then srcXs[ws + j.toNat + 1]'(hsrcL ▸ h) else 0#64
@@ -1193,7 +1154,7 @@ theorem arf_bi_shr_rnd_oom_wp (Γ : Env)
           · fbranch hltN hgeN
             · have hlt1 : ws + j.toNat + 1 < na := by rw [hwsj1, hnaN] at hltN; exact hltN
               fsteps_straight; refine wp_ld (by
-                rw [oom_ptr_mul8_imm, hwsj1]; unfold ShrOomFrame at hml
+                rw [fk_ptr_mul8, hwsj1]; unfold ShrOomFrame at hml
                 exact loadVal_array64 (hsrcL.symm ▸ hlt1) (fperm% hml)) ?_; fsteps_straight
               exact hJ _ ml ⟨rfl, by simp only [hiWord, hlt1, ↓reduceDIte]; rw [hlshN]⟩
             · fsteps_straight; exact hJ 0#64 ml ⟨rfl, by
@@ -1205,9 +1166,9 @@ theorem arf_bi_shr_rnd_oom_wp (Γ : Env)
             (hiWord <<< ((64 - bs) % 64))
           obtain ⟨hok, hml'⟩ := store_array64 (a := dstPtr) (xs := dXs) (i := j.toNat) (v := wOut)
             hjD (by unfold ShrOomFrame at hml; fperm hml : (array64 dstPtr dXs ⋆ _) ml)
-          fsteps_straight; rw [oom_ptr_mul8_imm]; refine wp_st hok ?_; fsteps_straight
+          fsteps_straight; rw [fk_ptr_mul8]; refine wp_st hok ?_; fsteps_straight
           have hj1N := oom_shr_add1_toNat hjNa hnaMax
-          refine hBack (j + 1#64) _ (by rw [hj1N]; exact oom_sub_dec hjLt)
+          refine hBack (j + 1#64) _ (by rw [hj1N]; exact fk_sub_dec' hjLt)
             ⟨dXs.set j.toNat wOut, by simp [hdL], by rw [hj1N]; exact hjLt, ?_,
               by unfold ShrOomFrame; fperm hml'⟩
           have hstep :=
@@ -1342,7 +1303,7 @@ theorem arf_bi_shr_rnd_oom_wp (Γ : Env)
             have hnqD : nq.toNat < dXs.length := hdL.symm ▸ Nat.lt_succ_of_le hnqLe
             obtain ⟨hok, hml'⟩ := store_array64 (a := dstPtr) (xs := dXs) (i := nq.toNat) (v :=
               1#64) hnqD (by unfold ShrOomFrame at hml; fperm hml : (array64 dstPtr dXs ⋆ _) ml)
-            fsteps_straight; rw [oom_ptr_mul8_imm]; refine wp_st_imm hok ?_; fsteps_straight
+            fsteps_straight; rw [fk_ptr_mul8]; refine wp_st_imm hok ?_; fsteps_straight
             have hnq1 : (nq + 1#64).toNat = nq.toNat + 1 :=
               oom_bv64_add1_le (Nat.lt_succ_of_le hnqLe) hnaMax
             refine hJ (nq + 1#64) _ ⟨dXs.set nq.toNat 1#64, by simp [hdL],
@@ -1366,12 +1327,12 @@ theorem arf_bi_shr_rnd_oom_wp (Γ : Env)
       have hiD : i.toNat < dXs.length := hdL.symm ▸ Nat.lt_succ_of_lt hiNa
       have hc1 : c = 1#64 := hc01.resolve_left hcNz
       fsteps_straight; refine wp_ld (by
-        rw [oom_ptr_mul8_imm]; unfold ShrOomFrame at hml
+        rw [fk_ptr_mul8]; unfold ShrOomFrame at hml
         exact loadVal_array64 hiD (fperm% hml)) ?_; fsteps_straight
       let w : BitVec 64 := dXs[i.toNat]'hiD + 1
       obtain ⟨hok, hml'⟩ := store_array64 (a := dstPtr) (xs := dXs) (i := i.toNat) (v := w)
         hiD (by unfold ShrOomFrame at hml; fperm hml : (array64 dstPtr dXs ⋆ _) ml)
-      rw [oom_ptr_mul8_imm]; refine wp_st hok ?_; fsteps_straight
+      rw [fk_ptr_mul8]; refine wp_st hok ?_; fsteps_straight
       fjoin_vars (inv := fun c' ml' => storeMem ml i64
         (dstPtr + BitVec.ofNat 64 (8 * i.toNat)) w = ml' ∧
         c' = if w = 0#64 then 1#64 else 0#64); rotate_left

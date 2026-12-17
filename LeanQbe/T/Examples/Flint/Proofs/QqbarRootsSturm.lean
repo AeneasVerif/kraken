@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Flint.Spec.QqbarRootsFull
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsMath
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsHeap
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsSturmCore
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsSturmBody
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
@@ -64,10 +65,8 @@ private theorem rs_wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m 
     {p v : BitVec 64} {k : Expr Val Cont rs}
     (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
     wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-private theorem rs_bv64_lt56 {n : Nat} (h : n < 2 ^ 56) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
 private theorem rs_bv64_lt54 {n : Nat} (h : n < 2 ^ 54) : (BitVec.ofNat 64 n).toNat = n :=
-  rs_bv64_lt56 (Nat.lt_trans h (by decide))
+  fk_ofNat56 (Nat.lt_trans h (by decide))
 private theorem rs_lt56_add2 {n : Nat} (h : n < 2 ^ 54) : n + 2 < 2 ^ 56 :=
   Nat.lt_trans (Nat.add_lt_add_right h 2) (by decide)
 private theorem rs_mul_lt64 {c n : Nat} (hc : c < 2 ^ 8) (hn : n < 2 ^ 56) : c * n < 2 ^ 64 :=
@@ -94,7 +93,7 @@ private theorem rs_arena_align8 {k m : Nat} (hk : 0 < k) (hm : 0 < m) (hm7 : m <
   have hmulLt : k * (8 * m) < 2 ^ 64 :=
     Nat.lt_of_lt_of_eq (Nat.mul_lt_mul'' hk56 hcLt) (by decide)
   have hto : (BitVec.ofNat 64 k * BitVec.ofNat 64 (8 * m)).toNat = (8 * m) * k := by
-    rw [BitVec.toNat_mul, rs_bv64_lt56 hk56, BitVec.toNat_ofNat,
+    rw [BitVec.toNat_mul, fk_ofNat56 hk56, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (Nat.lt_trans hcLt (by decide)), Nat.mod_eq_of_lt hmulLt, Nat.mul_comm]
   have hpos : 0 < (8 * m) * k := Nat.mul_pos (Nat.mul_pos (by decide) hm) hk
   simp only [hto, Nat.ne_of_gt hpos, ↓reduceIte]
@@ -180,8 +179,6 @@ local fc_recipe! rc_rat_slot (hm out) :=
 
 local fc_recipe! rc_pack_ctx (hc1 hc2 hc3 hm out) :=
   "have $out := qqbarCtxPtrs_pack $hc1 $hc2 $hc3 (by fperm $hm)"
-
-
 
 private def rcLinearOptOutExpr {rs : List Ty}
     (ctxPtr rootsPtr ivalsPtr rw : BitVec 64)
@@ -1069,7 +1066,7 @@ private theorem rc_deg2_branch_wp {Γ : Env}
   have hdegP2 : BitVec.ofNat 64 deg + 2 = BitVec.ofNat 64 (deg + 2) := by
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_add, hdegBv, show (2 : BitVec 64).toNat = 2 from rfl,
-      rs_bv64_lt56 hdegP2_56, Nat.mod_eq_of_lt (Nat.lt_trans hdegP2_56 (by decide))]
+      fk_ofNat56 hdegP2_56, Nat.mod_eq_of_lt (Nat.lt_trans hdegP2_56 (by decide))]
   have halSt : (((if (BitVec.ofNat 64 (deg + 2) * 24).toNat = 0 then 8
       else (BitVec.ofNat 64 (deg + 2) * 24).toNat) + 7) / 8) * 8 = 24 * (deg + 2) :=
     rs_arena_align8 (m := 3) (Nat.succ_pos _) (by decide) (by decide) hdegP2_56

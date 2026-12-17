@@ -6,8 +6,6 @@ module
 
 public import LeanQbe.T.FastInterp.CallBank
 public import LeanQbe.T.FastInterp.ProgClosed
-import LeanQbe.T.Logic.FrameCalc.WnfLemmas
-meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Structural Soundness Lemmas for `CallBank`
@@ -28,19 +26,133 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.FastInterp
 
+/-! ## 0. Compact Pure-`Nat` / `BitVec` Helpers -/
+
+private theorem zero_lt_usize_size : 0 < USize.size :=
+  Nat.lt_of_lt_of_le (Nat.two_pow_pos 32) USize.le_size
+
+private theorem zero_lt_maxDepth : 0 < callBankMaxDepth.toNat :=
+  callBankMaxDepth_toNat ▸ Nat.zero_lt_succ 16383
+
+private theorem initCtl_le_max : 256 ≤ callBankMaxDepth.toNat * 16 := by
+  rw [callBankMaxDepth_toNat]; decide
+
+private theorem ne_maxDepth_add1_of_le {n : Nat} (h : n ≤ callBankMaxDepth.toNat) :
+    n ≠ (callBankMaxDepth + 1).toNat :=
+  Nat.ne_of_lt (Nat.lt_of_le_of_lt h
+    (by rw [callBankMaxDepth_toNat, callBankMaxDepth_add1_toNat]; exact Nat.lt_succ_self _))
+
+private theorem not_maxDepth_add1_lt :
+    ¬ (callBankMaxDepth + 1).toNat < callBankMaxDepth.toNat := by
+  rw [callBankMaxDepth_toNat, callBankMaxDepth_add1_toNat]
+  exact Nat.not_lt.mpr (Nat.le_succ 16384)
+
+private theorem two_mul_add_one_lt_two_mul {a b : Nat} (h : a < b) : 2 * a + 1 < 2 * b := by
+  have hle : 2 * (a + 1) ≤ 2 * b := Nat.mul_le_mul_left 2 h
+  rw [Nat.mul_add, Nat.mul_one] at hle
+  exact Nat.lt_of_lt_of_le (Nat.lt_succ_self (2 * a + 1)) hle
+
+private theorem slot1_lt_65536 {d : Nat} (hd : d < callBankMaxDepth.toNat) :
+    2 * d + 1 < 65536 := by
+  rw [callBankMaxDepth_toNat] at hd
+  exact Nat.lt_trans (two_mul_add_one_lt_two_mul hd) (by decide : 2 * 16384 < 65536)
+
+private theorem slot0_lt_65536 {d : Nat} (hd : d < callBankMaxDepth.toNat) :
+    2 * d < 65536 :=
+  Nat.lt_trans (Nat.lt_succ_self (2 * d)) (slot1_lt_65536 hd)
+
+private theorem slot_lt_65536_of_lt {s d : Nat} (hs : s < 2 * d)
+    (hd : d < callBankMaxDepth.toNat) : s < 65536 :=
+  Nat.lt_trans hs (slot0_lt_65536 hd)
+
+private theorem slot_bytes_le_of_lt {s d sz : Nat} (hs : s < 2 * d) (hctl : d * 16 ≤ sz) :
+    (s + 1) * 8 ≤ sz := by
+  have h1 : (s + 1) * 8 ≤ (2 * d) * 8 := Nat.mul_le_mul_right 8 hs
+  rw [Nat.mul_comm 2 d, Nat.mul_assoc] at h1
+  exact Nat.le_trans h1 hctl
+
+private theorem slot1_bytes_le {d sz : Nat} (hctl : (d + 1) * 16 ≤ sz) :
+    (2 * d + 1 + 1) * 8 ≤ sz :=
+  slot_bytes_le_of_lt (two_mul_add_one_lt_two_mul (Nat.lt_succ_self d)) hctl
+
+private theorem slot0_bytes_le {d sz : Nat} (hctl : (d + 1) * 16 ≤ sz) :
+    (2 * d + 1) * 8 ≤ sz :=
+  Nat.le_trans (Nat.mul_le_mul_right 8 (Nat.le_succ _)) (slot1_bytes_le hctl)
+
+private theorem sub1_lt_of_le {a b : Nat} (ha : 0 < a) (hle : a ≤ b) : a - 1 < b :=
+  Nat.lt_of_lt_of_le (Nat.sub_lt ha Nat.zero_lt_one) hle
+
+private theorem usize_shl3_toNat {x : USize} (hx : x.toNat < 2 ^ 61) :
+    (x.toUInt64 <<< 3).toNat = x.toNat * 8 := by
+  have h64 : x.toNat * 8 < 2 ^ 64 :=
+    Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_right hx (by decide : 0 < 8))
+      (by decide : 2 ^ 61 * 8 ≤ 2 ^ 64)
+  rw [UInt64.toNat_shiftLeft, USize.toNat_toUInt64]
+  change (x.toNat <<< (3 % 64)) % 2 ^ 64 = x.toNat * 8
+  rw [show 3 % 64 = 3 from rfl, Nat.shiftLeft_eq, show (2 : Nat) ^ 3 = 8 from rfl]
+  exact Nat.mod_eq_of_lt h64
+
 /-! ## 1. Control-Word Round-Trips & `flatStack` Structural Lemmas -/
 
 public theorem unpackRetBase_packRetMeta (rb rc : UInt16) (spDelta : UInt32 := 0) :
     unpackRetBase (packRetMeta rb rc spDelta) = rb := by
-  unfold unpackRetBase packRetMeta; wnf_bv
+  apply UInt16.eq_of_toBitVec_eq; apply BitVec.eq_of_getLsbD_eq; intro i hi
+  unfold unpackRetBase packRetMeta
+  have hi32 : i < 32 := Nat.lt_trans hi (by decide : 16 < 32)
+  have hi64 : i < 64 := Nat.lt_trans hi (by decide : 16 < 64)
+  simp only [UInt64.toBitVec_toUInt16, UInt64.toBitVec_or, UInt64.toBitVec_shiftLeft,
+    UInt16.toBitVec_toUInt64, UInt32.toBitVec_toUInt64, BitVec.shiftLeft_eq',
+    show (UInt64.toBitVec 16 % 64).toNat = 16 from rfl,
+    show (UInt64.toBitVec 32 % 64).toNat = 32 from rfl,
+    BitVec.getLsbD_setWidth, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
+    hi, hi32, hi64, decide_true, Bool.not_true, Bool.true_and, Bool.false_and, Bool.or_false]
 
 public theorem unpackRetCount_packRetMeta (rb rc : UInt16) (spDelta : UInt32 := 0) :
     unpackRetCount (packRetMeta rb rc spDelta) = rc := by
-  unfold unpackRetCount packRetMeta; wnf_bv
+  apply UInt16.eq_of_toBitVec_eq; apply BitVec.eq_of_getLsbD_eq; intro i hi
+  unfold unpackRetCount packRetMeta
+  have hi64 : i < 64 := Nat.lt_trans hi (by decide : 16 < 64)
+  have h16 : ¬(16 + i < 16) := Nat.not_lt.mpr (Nat.le_add_right 16 i)
+  have h32 : 16 + i < 32 := Nat.add_lt_add_left hi 16
+  have h64 : 16 + i < 64 := Nat.lt_trans h32 (by decide : 32 < 64)
+  have hsub : 16 + i - 16 = i := Nat.add_sub_cancel_left 16 i
+  have hrb0 : rb.toBitVec.getLsbD (16 + i) = false :=
+    BitVec.getLsbD_of_ge rb.toBitVec (16 + i) (Nat.le_add_right 16 i)
+  simp only [UInt64.toBitVec_toUInt16, UInt64.toBitVec_shiftRight, UInt64.toBitVec_or,
+    UInt64.toBitVec_shiftLeft, UInt16.toBitVec_toUInt64, UInt32.toBitVec_toUInt64,
+    BitVec.shiftLeft_eq', BitVec.ushiftRight_eq',
+    show (UInt64.toBitVec 16 % 64).toNat = 16 from rfl,
+    show (UInt64.toBitVec 32 % 64).toNat = 32 from rfl,
+    BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or,
+    BitVec.getLsbD_shiftLeft, hi, hi64, h16, h32, h64, hsub, hrb0,
+    decide_true, decide_false, Bool.not_true, Bool.not_false,
+    Bool.true_and, Bool.false_and, Bool.false_or, Bool.or_false]
 
 public theorem unpackSpDelta_packRetMeta (rb rc : UInt16) (spDelta : UInt32 := 0) :
     unpackSpDelta (packRetMeta rb rc spDelta) = spDelta := by
-  unfold unpackSpDelta packRetMeta; wnf_bv
+  apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_getLsbD_eq; intro i hi
+  unfold unpackSpDelta packRetMeta
+  have hi64 : i < 64 := Nat.lt_trans hi (by decide : 32 < 64)
+  have h32 : ¬(32 + i < 32) := Nat.not_lt.mpr (Nat.le_add_right 32 i)
+  have h64 : 32 + i < 64 := Nat.add_lt_add_left hi 32
+  have hsub32 : 32 + i - 32 = i := Nat.add_sub_cancel_left 32 i
+  have hrb0 : rb.toBitVec.getLsbD (32 + i) = false :=
+    BitVec.getLsbD_of_ge rb.toBitVec (32 + i)
+      (Nat.le_trans (by decide : 16 ≤ 32) (Nat.le_add_right 32 i))
+  have hrc0 : rc.toBitVec.getLsbD (32 + i - 16) = false := by
+    refine BitVec.getLsbD_of_ge rc.toBitVec (32 + i - 16) ?_
+    rw [show 32 + i - 16 = 16 + i from by
+      rw [show (32 : Nat) = 16 + 16 from rfl, Nat.add_assoc, Nat.add_sub_cancel_left]]
+    exact Nat.le_add_right 16 i
+  simp only [UInt64.toBitVec_toUInt32, UInt64.toBitVec_shiftRight, UInt64.toBitVec_or,
+    UInt64.toBitVec_shiftLeft, UInt16.toBitVec_toUInt64, UInt32.toBitVec_toUInt64,
+    BitVec.shiftLeft_eq', BitVec.ushiftRight_eq',
+    show (UInt64.toBitVec 16 % 64).toNat = 16 from rfl,
+    show (UInt64.toBitVec 32 % 64).toNat = 32 from rfl,
+    BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or,
+    BitVec.getLsbD_shiftLeft, hi, hi64, h32, h64, hsub32, hrb0, hrc0,
+    decide_true, decide_false, Bool.not_false,
+    Bool.true_and, Bool.and_false, Bool.false_or]
 
 public theorem usize_toUInt64_toUSize (x : USize) : x.toUInt64.toUSize = x := by
   apply USize.toNat.inj
@@ -52,30 +164,29 @@ public theorem usize_shl3_shr3 {x : USize} (hx : x.toNat < 2 ^ 61) :
   apply USize.toNat.inj
   have hlt : x.toNat < 2 ^ System.Platform.numBits := x.toFin.isLt
   have hval : ((x.toUInt64 <<< 3) >>> 3).toNat = x.toNat := by
-    have hx64 : x.toUInt64.toNat = x.toNat := USize.toNat_toUInt64 x
-    wnf_omega
+    rw [UInt64.toNat_shiftRight, usize_shl3_toNat hx]
+    change (x.toNat * 8) >>> (3 % 64) = x.toNat
+    rw [show 3 % 64 = 3 from rfl, Nat.shiftRight_eq_div_pow, show (2 : Nat) ^ 3 = 8 from rfl]
+    exact Nat.mul_div_cancel x.toNat (by decide : 0 < 8)
   rw [UInt64.toNat_toUSize, hval, Nat.mod_eq_of_lt hlt]
 
 private theorem callBank_slot0_u16 {d : USize} (hd : d.toNat < callBankMaxDepth.toNat) :
     (d * 2).toUInt16 = UInt16.ofNat (2 * d.toNat) := by
-  have hmd := callBankMaxDepth_toNat
   apply UInt16.toNat.inj
-  rw [callBank_slot0_toNat hd, UInt16.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  rw [callBank_slot0_toNat hd, UInt16.toNat_ofNat', Nat.mod_eq_of_lt (slot0_lt_65536 hd)]
 
 private theorem callBank_slot1_u16 {d : USize} (hd : d.toNat < callBankMaxDepth.toNat) :
     (d * 2 + 1).toUInt16 = UInt16.ofNat (2 * d.toNat + 1) := by
-  have hmd := callBankMaxDepth_toNat
   apply UInt16.toNat.inj
-  rw [callBank_slot1_toNat hd, UInt16.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  rw [callBank_slot1_toNat hd, UInt16.toNat_ofNat', Nat.mod_eq_of_lt (slot1_lt_65536 hd)]
 
 public theorem readCtlPcD_eq {ctl : ByteArray} {d : USize}
     (hd : d.toNat < callBankMaxDepth.toNat)
     (hctl : (d.toNat + 1) * 16 ≤ ctl.size)
     (hmax : ctl.size ≤ callBankMaxDepth.toNat * 16) :
     readCtlPcD ctl d.toNat = readCtlPc ctl d hd hctl hmax := by
-  have hmd := callBankMaxDepth_toNat
   unfold readCtlPcD readCtlPc
-  rw [readCtlSlotD_eq_slotGet (by omega) (by omega) (ctl_size_lt_usize hmax)]
+  rw [readCtlSlotD_eq_slotGet (slot0_lt_65536 hd) (slot0_bytes_le hctl) (ctl_size_lt_usize hmax)]
   congr 2; simp only [callBank_slot0_u16 hd]
 
 public theorem readCtlRetCountD_eq {ctl : ByteArray} {d : USize}
@@ -83,9 +194,8 @@ public theorem readCtlRetCountD_eq {ctl : ByteArray} {d : USize}
     (hctl : (d.toNat + 1) * 16 ≤ ctl.size)
     (hmax : ctl.size ≤ callBankMaxDepth.toNat * 16) :
     readCtlRetCountD ctl d.toNat = readCtlRetCount ctl d hd hctl hmax := by
-  have hmd := callBankMaxDepth_toNat
   unfold readCtlRetCountD readCtlRetCount readCtlRetMeta
-  rw [readCtlSlotD_eq_slotGet (by omega) (by omega) (ctl_size_lt_usize hmax)]
+  rw [readCtlSlotD_eq_slotGet (slot1_lt_65536 hd) (slot1_bytes_le hctl) (ctl_size_lt_usize hmax)]
   congr 1; simp only [callBank_slot1_u16 hd]
 
 public theorem readCtlSpDeltaD_eq {ctl : ByteArray} {d : USize}
@@ -93,9 +203,8 @@ public theorem readCtlSpDeltaD_eq {ctl : ByteArray} {d : USize}
     (hctl : (d.toNat + 1) * 16 ≤ ctl.size)
     (hmax : ctl.size ≤ callBankMaxDepth.toNat * 16) :
     readCtlSpDeltaD ctl d.toNat = readCtlSpDelta ctl d hd hctl hmax := by
-  have hmd := callBankMaxDepth_toNat
   unfold readCtlSpDeltaD readCtlSpDelta readCtlRetMeta
-  rw [readCtlSlotD_eq_slotGet (by omega) (by omega) (ctl_size_lt_usize hmax)]
+  rw [readCtlSlotD_eq_slotGet (slot1_lt_65536 hd) (slot1_bytes_le hctl) (ctl_size_lt_usize hmax)]
   congr 1; simp only [callBank_slot1_u16 hd]
 
 public theorem growCtl_bytePrefix {ctl : ByteArray} {d : USize}
@@ -111,7 +220,7 @@ public theorem growCtl_bytePrefix {ctl : ByteArray} {d : USize}
           then (d + 1) * 16 + 256 else callBankMaxDepth * 16).toNat - ctl.size) := by
       unfold growCtl growCtlSlow; simp only [hle, ↓reduceIte]
     rw [hgrow] at hsz' ⊢
-    refine ⟨by rw [ByteArray.size_append]; omega, hsz', fun i hi1 hi2 => ?_⟩
+    refine ⟨by rw [ByteArray.size_append]; exact Nat.le_add_right _ _, hsz', fun i hi1 hi2 => ?_⟩
     rw [ByteArray.getElem_append_left hi1]
 
 public theorem growCtl_readSlot_old {ctl : ByteArray} {d : USize} {s : Nat}
@@ -149,15 +258,15 @@ public theorem writeCtl_readSlot0_eq (ctl : ByteArray) (d : USize)
     (spDelta : UInt32 := 0) :
     readCtlSlotD (writeCtl ctl d pcByte retBase retCount hd hctl hmax spDelta) (2 * d.toNat) =
       pcByte := by
-  have hmd := callBankMaxDepth_toNat
   have hsz := ctl_size_lt_usize hmax
   have hwsz := writeCtl_size ctl d pcByte retBase retCount hd hctl hmax spDelta
-  rw [readCtlSlotD_eq_slotGet (by omega) (by rw [hwsz]; omega) (hwsz ▸ hsz)]
+  rw [readCtlSlotD_eq_slotGet (slot0_lt_65536 hd)
+    (by rw [hwsz]; exact slot0_bytes_le hctl) (hwsz ▸ hsz)]
   have hs0 := callBank_slot0_u16 hd
   have hne : (d * 2 + 1).toUInt16 ≠ UInt16.ofNat (2 * d.toNat) := fun heq => by
     have := congrArg UInt16.toNat heq
-    rw [callBank_slot1_toNat hd, UInt16.toNat_ofNat', Nat.mod_eq_of_lt (by omega)] at this
-    omega
+    rw [callBank_slot1_toNat hd, UInt16.toNat_ofNat', Nat.mod_eq_of_lt (slot0_lt_65536 hd)] at this
+    exact Nat.succ_ne_self _ this
   unfold writeCtl; dsimp only
   have hok0 : Frame.SlotOk (Frame.set ctl (d * 2).toUInt16 pcByte (ctl_slot0_ok hd hctl) hsz)
       (UInt16.ofNat (2 * d.toNat)) := by
@@ -181,10 +290,10 @@ private theorem writeCtl_readSlot1_eq (ctl : ByteArray) (d : USize)
     (spDelta : UInt32 := 0) :
     readCtlSlotD (writeCtl ctl d pcByte retBase retCount hd hctl hmax spDelta) (2 * d.toNat + 1) =
       packRetMeta retBase retCount spDelta := by
-  have hmd := callBankMaxDepth_toNat
   have hsz := ctl_size_lt_usize hmax
   have hwsz := writeCtl_size ctl d pcByte retBase retCount hd hctl hmax spDelta
-  rw [readCtlSlotD_eq_slotGet (by omega) (by rw [hwsz]; omega) (hwsz ▸ hsz)]
+  rw [readCtlSlotD_eq_slotGet (slot1_lt_65536 hd)
+    (by rw [hwsz]; exact slot1_bytes_le hctl) (hwsz ▸ hsz)]
   have hs1 := callBank_slot1_u16 hd
   unfold writeCtl; dsimp only
   have hok1 : Frame.SlotOk (Frame.set ctl (d * 2).toUInt16 pcByte (ctl_slot0_ok hd hctl) hsz)
@@ -252,24 +361,28 @@ public theorem writeCtl_readSlot_old (ctl : ByteArray) (d : USize)
     {s : Nat} (hs : s < 2 * d.toNat) :
     readCtlSlotD (writeCtl ctl d pcByte retBase retCount hd hctl hmax spDelta) s =
       readCtlSlotD ctl s := by
-  have hmd := callBankMaxDepth_toNat
   have hsz := ctl_size_lt_usize hmax
   have hwsz := writeCtl_size ctl d pcByte retBase retCount hd hctl hmax spDelta
-  have hbo : (s + 1) * 8 ≤ ctl.size := by omega
-  rw [readCtlSlotD_eq_slotGet (by omega) (by rw [hwsz]; exact hbo) (hwsz ▸ hsz),
-    readCtlSlotD_eq_slotGet (by omega) hbo hsz]
+  have hs16 : s < 65536 := slot_lt_65536_of_lt hs hd
+  have hbo : (s + 1) * 8 ≤ ctl.size :=
+    slot_bytes_le_of_lt hs (Nat.le_trans (Nat.mul_le_mul_right 16 (Nat.le_succ _)) hctl)
+  rw [readCtlSlotD_eq_slotGet hs16 (by rw [hwsz]; exact hbo) (hwsz ▸ hsz),
+    readCtlSlotD_eq_slotGet hs16 hbo hsz]
   have hne1 : (d * 2 + 1).toUInt16 ≠ UInt16.ofNat s := by
     intro heq
     have := congrArg UInt16.toNat heq
-    rw [callBank_slot1_toNat hd, UInt16.toNat_ofNat', Nat.mod_eq_of_lt (by omega)] at this
-    omega
+    rw [callBank_slot1_toNat hd, UInt16.toNat_ofNat', Nat.mod_eq_of_lt hs16] at this
+    exact Nat.ne_of_gt (Nat.lt_trans hs (Nat.lt_succ_self _)) this
   have hne0 : (d * 2).toUInt16 ≠ UInt16.ofNat s := by
     intro heq
     have := congrArg UInt16.toNat heq
-    rw [callBank_slot0_toNat hd, UInt16.toNat_ofNat', Nat.mod_eq_of_lt (by omega)] at this
-    omega
+    rw [callBank_slot0_toNat hd, UInt16.toNat_ofNat', Nat.mod_eq_of_lt hs16] at this
+    exact Nat.ne_of_gt hs this
   have hoks : Frame.SlotOk ctl (UInt16.ofNat s) := by
-    unfold Frame.SlotOk; rw [UInt16.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]; omega
+    unfold Frame.SlotOk
+    rw [UInt16.toNat_ofNat', Nat.mod_eq_of_lt hs16]
+    rw [Nat.succ_mul] at hbo
+    exact Nat.lt_of_succ_le hbo
   have hoks1 : Frame.SlotOk
       (Frame.set ctl (d * 2).toUInt16 pcByte (ctl_slot0_ok hd hctl) hsz)
       (UInt16.ofNat s) := by
@@ -301,19 +414,22 @@ public theorem flatStack_congr {f1 f2 : Array ByteArray} {c1 c2 : ByteArray} :
   | zero => intro _ _; rfl
   | succ d ih =>
     intro hf hc
+    have h2lt : 2 * d < 2 * (d + 1) :=
+      Nat.mul_lt_mul_of_pos_left (Nat.lt_succ_self d) Nat.zero_lt_two
+    have h21lt : 2 * d + 1 < 2 * (d + 1) := two_mul_add_one_lt_two_mul (Nat.lt_succ_self d)
     simp only [flatStack]
     congr 1
     · congr 1
-      · unfold readCtlPcD; rw [hc (2 * d) (by omega)]
-      · exact hf d (by omega)
-      · unfold readCtlRetBaseD; rw [hc (2 * d + 1) (by omega)]
-      · unfold readCtlRetCountD; rw [hc (2 * d + 1) (by omega)]
-    · exact ih (fun k hk => hf k (by omega)) (fun s hs => hc s (by omega))
+      · unfold readCtlPcD; rw [hc (2 * d) h2lt]
+      · exact hf d (Nat.lt_succ_self d)
+      · unfold readCtlRetBaseD; rw [hc (2 * d + 1) h21lt]
+      · unfold readCtlRetCountD; rw [hc (2 * d + 1) h21lt]
+    · exact ih (fun k hk => hf k (Nat.lt_succ_of_lt hk))
+        (fun s hs => hc s (Nat.lt_trans hs h2lt))
 
 public theorem CallBank.ofSavedFrames_ok (stk : List VM.SavedFrame) (retCount : UInt16)
     (hstk : ∀ sf ∈ stk, sf.hi.size < USize.size) (sp : UInt64 := 0) :
     CallBankOk (CallBank.ofSavedFrames stk retCount sp) := by
-  have h32 : 2 ^ 32 ≤ USize.size := USize.le_size
   have hmd := callBankMaxDepth_toNat
   have hmdP1 := callBankMaxDepth_add1_toNat
   have hctl_sz : (Frame.initRegs 32).size = 256 := Frame.initRegs_size 32
@@ -322,16 +438,15 @@ public theorem CallBank.ofSavedFrames_ok (stk : List VM.SavedFrame) (retCount : 
     intro i hi
     have heq : (Array.replicate 16 ByteArray.empty)[i]'hi = ByteArray.empty :=
       Array.getElem_replicate ..
-    rw [heq]; change 0 < USize.size; omega
+    rw [heq]; exact zero_lt_usize_size
   cases stk with
   | nil =>
-    refine ⟨Or.inl (by change 0 ≤ callBankMaxDepth.toNat; omega),
+    refine ⟨Or.inl (Nat.zero_le _),
       by simp [CallBank.ofSavedFrames, flatDepth],
       by simp [CallBank.ofSavedFrames, flatDepth],
-      by change (Frame.initRegs 32).size ≤ _; rw [hctl_sz]; omega,
-      hrep, hstk, fun _ => rfl, (fun h => by
-        have := congrArg USize.toNat h
-        change 0 = (callBankMaxDepth + 1).toNat at this; omega),
+      by change (Frame.initRegs 32).size ≤ _; rw [hctl_sz]; exact initCtl_le_max,
+      hrep, hstk, fun _ => rfl, (fun h =>
+        False.elim (ne_maxDepth_add1_of_le (Nat.zero_le _) (congrArg USize.toNat h))),
       fun d hd => by simp [CallBank.ofSavedFrames, flatDepth] at hd⟩
   | cons s rest =>
     have hfd : flatDepth (callBankMaxDepth + 1) = 0 := by
@@ -339,9 +454,8 @@ public theorem CallBank.ofSavedFrames_ok (stk : List VM.SavedFrame) (retCount : 
     refine ⟨Or.inr rfl,
       by simp [CallBank.ofSavedFrames, hfd],
       by simp [CallBank.ofSavedFrames, hfd],
-      by change (Frame.initRegs 32).size ≤ _; rw [hctl_sz]; omega,
-      hrep, hstk,
-      fun hlt => by change (callBankMaxDepth + 1).toNat < callBankMaxDepth.toNat at hlt; omega,
+      by change (Frame.initRegs 32).size ≤ _; rw [hctl_sz]; exact initCtl_le_max,
+      hrep, hstk, fun hlt => False.elim (not_maxDepth_add1_lt hlt),
       (fun _ h => by cases h),
       fun d hd => by simp [CallBank.ofSavedFrames, hfd] at hd⟩
 
@@ -443,7 +557,7 @@ private theorem growFrames_elem_lt (frames : Array ByteArray) (need : USize)
     rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp (by simpa [Array.size_push] using hi)) with
       h1 | h2
     · rw [Array.getElem_push_lt h1]; exact hok i h1
-    · subst h2; rw [Array.getElem_push_eq]; have := USize.le_size; change 0 < USize.size; omega
+    · subst h2; rw [Array.getElem_push_eq]; exact zero_lt_usize_size
 
 private theorem execCallOverflowFields_spec (fns : Array FnInfo) (pc : USize)
     (hi : ByteArray) (frames : Array ByteArray) (ctl : ByteArray)
@@ -548,9 +662,6 @@ public theorem CallBank.execCallSp_spec (fns : Array FnInfo) (fnStackBytes : Arr
   let calleeSb : UInt32 := fnStackBytes.getD fnIdx.toNat 0
   have hbank_cmax : ctl.size ≤ callBankMaxDepth.toNat * 16 := hbank.2.2.2.1
   have hbank_fsz : ∀ i (hi : i < frames.size), frames[i].size < USize.size := hbank.2.2.2.2.1
-  have h32 : 2 ^ 32 ≤ USize.size := USize.le_size
-  have hmd := callBankMaxDepth_toNat
-  have hmdP1 := callBankMaxDepth_add1_toNat
   have hcal_eq : fns.uget fnIdx.toUSize (by rw [UInt32.toNat_toUSize]; exact hfn) =
       fns[fnIdx.toNat]'hfn := by
     simp only [Array.uget, UInt32.toNat_toUSize]
@@ -566,9 +677,9 @@ public theorem CallBank.execCallSp_spec (fns : Array FnInfo) (fnStackBytes : Arr
     have hbank_f : depth.toNat < frames.size := hfd ▸ hbank.2.1
     have hbank_c : depth.toNat * 16 ≤ ctl.size := hfd ▸ hbank.2.2.1
     have hd1_nat : (depth + 1).toNat = depth.toNat + 1 := callBank_usize_add1 hd_lt
+    have hd1_le : (depth + 1).toNat ≤ callBankMaxDepth.toNat := by rw [hd1_nat]; exact hd_lt
     have hfd1 : flatDepth (depth + 1) = (depth + 1).toNat := by
-      unfold flatDepth; simp only [show (depth + 1).toNat ≤ callBankMaxDepth.toNat by omega,
-        ↓reduceIte]
+      unfold flatDepth; simp only [hd1_le, ↓reduceIte]
     let frames0 := growFrames frames (depth + 1)
     have hd1_lt : (depth + 1).toNat < frames0.size := by
       unfold frames0 growFrames growFramesSlow
@@ -577,8 +688,9 @@ public theorem CallBank.execCallSp_spec (fns : Array FnInfo) (fnStackBytes : Arr
         have hmod : frames.usize.toNat = frames.size % USize.size := by simp [Array.usize]
         have h' : (depth + 1).toNat < frames.usize.toNat := USize.lt_iff_toNat_lt.mp h
         exact Nat.lt_of_lt_of_le (hmod ▸ h') (Nat.mod_le _ _)
-      · rw [Array.size_push]; omega
-    have hd0_lt : depth.toNat < frames0.size := by omega
+      · rw [Array.size_push, hd1_nat]; exact Nat.succ_lt_succ hbank_f
+    have hd0_lt : depth.toNat < frames0.size := by
+      rw [hd1_nat] at hd1_lt; exact Nat.lt_trans (Nat.lt_succ_self _) hd1_lt
     have hf0_sz : ∀ i (hi' : i < frames0.size), frames0[i].size < USize.size :=
       growFrames_elem_lt frames (depth + 1) hbank_fsz
     let cand := frames0.uget (depth + 1) hd1_lt
@@ -598,10 +710,9 @@ public theorem CallBank.execCallSp_spec (fns : Array FnInfo) (fnStackBytes : Arr
       array_uset_elem_lt frames0 (depth + 1) hi hd1_lt hhi hf0_sz
     have hok' : CallBankOk ⟨frames2, ctl1, [], depth + 1,
         (fns.uget fnIdx.toUSize hfn_u).retCount, sp - calleeSb.toUInt64⟩ := by
-      refine ⟨Or.inl (by change (depth + 1).toNat ≤ callBankMaxDepth.toNat; omega), ?_, ?_, ?_, ?_,
-        (fun _ hx => by cases hx), (fun _ => rfl), (fun heq => by
-          have := congrArg USize.toNat heq
-          change (depth + 1).toNat = (callBankMaxDepth + 1).toNat at this; omega), ?_⟩
+      refine ⟨Or.inl hd1_le, ?_, ?_, ?_, ?_,
+        (fun _ hx => by cases hx), (fun _ => rfl), (fun heq =>
+          False.elim (ne_maxDepth_add1_of_le hd1_le (congrArg USize.toNat heq))), ?_⟩
       · change flatDepth (depth + 1) < frames2.size
         dsimp only [frames2]; rw [hfd1, Array.size_swap, hf1_sz]; exact hd1_lt
       · change flatDepth (depth + 1) * 16 ≤ ctl1.size
@@ -614,14 +725,15 @@ public theorem CallBank.execCallSp_spec (fns : Array FnInfo) (fnStackBytes : Arr
         rw [hfd1, hd1_nat] at hd_d
         change (readCtlSlotD ctl1 (2 * d)).toNat % 8 = 0
         rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp hd_d) with hlt_d | heq_d
-        · rw [writeCtl_readSlot_old ctl0 depth ((pc + 1).toUInt64 <<< 3) retBase retCount
-            hd_lt hctl_ge hctl_le calleeSb (by omega)]
-          rw [growCtl_readSlot_old hd_lt hbank_cmax (by omega) (by omega)]
+        · have h2d : 2 * d < 2 * depth.toNat := Nat.mul_lt_mul_of_pos_left hlt_d Nat.zero_lt_two
+          rw [writeCtl_readSlot_old ctl0 depth ((pc + 1).toUInt64 <<< 3) retBase retCount
+            hd_lt hctl_ge hctl_le calleeSb h2d]
+          rw [growCtl_readSlot_old hd_lt hbank_cmax (slot_lt_65536_of_lt h2d hd_lt)
+            (slot_bytes_le_of_lt h2d hbank_c)]
           exact hbank.2.2.2.2.2.2.2.2 d (by rw [hfd]; exact hlt_d)
         · subst heq_d
-          rw [writeCtl_readSlot0_eq (spDelta := calleeSb)]
-          have hpc64 : (pc + 1).toUInt64.toNat = (pc + 1).toNat := USize.toNat_toUInt64 (pc + 1)
-          wnf_omega
+          rw [writeCtl_readSlot0_eq (spDelta := calleeSb), usize_shl3_toNat hpc]
+          exact Nat.mul_mod_left _ 8
     have hpc_eq : readCtlPcD ctl1 depth.toNat = pc + 1 := by
       rw [writeCtl_readPcD_eq ctl0 depth ((pc + 1).toUInt64 <<< 3) retBase retCount
         hd_lt hctl_ge hctl_le calleeSb]
@@ -633,7 +745,8 @@ public theorem CallBank.execCallSp_spec (fns : Array FnInfo) (fnStackBytes : Arr
       intro s hs
       rw [writeCtl_readSlot_old ctl0 depth ((pc + 1).toUInt64 <<< 3) retBase retCount
         hd_lt hctl_ge hctl_le calleeSb hs]
-      exact growCtl_readSlot_old hd_lt hbank_cmax (by omega) (by omega)
+      exact growCtl_readSlot_old hd_lt hbank_cmax (slot_lt_65536_of_lt hs hd_lt)
+        (slot_bytes_le_of_lt hs hbank_c)
     have hts : (CallBank.toStack ⟨frames2, ctl1, [], depth + 1,
         (fns.uget fnIdx.toUSize hfn_u).retCount, sp - calleeSb.toUInt64⟩) =
         ⟨pc + 1, hi, retBase, retCount⟩ ::
@@ -654,11 +767,13 @@ public theorem CallBank.execCallSp_spec (fns : Array FnInfo) (fnStackBytes : Arr
       congr 1
       apply flatStack_congr depth.toNat
       · intro k hk
+        have hkne1 : k ≠ (depth + 1).toNat :=
+          Nat.ne_of_lt (hd1_nat.symm ▸ Nat.lt_succ_of_lt hk)
         dsimp only [frames2]
         rw [array_swap_getD_ne frames1 depth.toNat (depth + 1).toNat ByteArray.empty
-          hd0_lt1 hd1_lt1 (by omega) (by omega)]
-        rw [array_uset_getD_ne frames0 (depth + 1) hi ByteArray.empty hd1_lt (by omega)]
-        exact growFrames_getD_old frames (depth + 1) (by omega)
+          hd0_lt1 hd1_lt1 (Nat.ne_of_lt hk) hkne1]
+        rw [array_uset_getD_ne frames0 (depth + 1) hi ByteArray.empty hd1_lt hkne1]
+        exact growFrames_getD_old frames (depth + 1) (Nat.lt_trans hk hbank_f)
       · exact hold_ctl
     refine ⟨by rw [hcal_eq], hok', by rw [hcal_eq], hts, rfl,
       Or.inl ⟨rfl, rfl, by rw [hfd, hfd1, hd1_nat], by rw [hfd]; exact hpc_eq,
@@ -771,9 +886,12 @@ private theorem execRetSp_flat_bank_spec (hi : ByteArray) (frames : Array ByteAr
     have hbank_f : depth.toNat < frames.size := hfd ▸ hbank.2.1
     have hbank_c : depth.toNat * 16 ≤ ctl.size := hfd ▸ hbank.2.2.1
     have hbank_cmax : ctl.size ≤ callBankMaxDepth.toNat * 16 := hbank.2.2.2.1
-    have hd1_lt_max : (depth - 1).toNat < callBankMaxDepth.toNat := by omega
-    have hd1_lt : (depth - 1).toNat < frames.size := by omega
-    have hctl_ge : ((depth - 1).toNat + 1) * 16 ≤ ctl.size := by omega
+    have hd1_lt_max : (depth - 1).toNat < callBankMaxDepth.toNat :=
+      hd1_nat.symm ▸ sub1_lt_of_le hd_pos hd_le
+    have hd1_lt : (depth - 1).toNat < frames.size :=
+      Nat.lt_trans (hd1_nat.symm ▸ Nat.sub_lt hd_pos Nat.zero_lt_one) hbank_f
+    have hctl_ge : ((depth - 1).toNat + 1) * 16 ≤ ctl.size := by
+      rw [hd1_nat, Nat.sub_add_cancel hd_pos]; exact hbank_c
     let parked := if hi.usize ≤ callBankMaxCachedBytes then hi else ByteArray.empty
     let frames1 := frames.uset (depth - 1) parked hd1_lt
     have hf1_sz : frames1.size = frames.size := Array.size_uset ..
@@ -791,20 +909,21 @@ private theorem execRetSp_flat_bank_spec (hi : ByteArray) (frames : Array ByteAr
     flatDepth bank'.depth + 1 = flatDepth depth ∧
     readCtlPcD ctl (flatDepth bank'.depth) = s.pc ∧
     bank'.sp = sp + (readCtlSpDeltaD ctl (flatDepth bank'.depth)).toUInt64 := by
-  have h32 : 2 ^ 32 ≤ USize.size := USize.le_size
-  have hmd := callBankMaxDepth_toNat
-  have hmdP1 := callBankMaxDepth_add1_toNat
   have hfd : flatDepth depth = depth.toNat := by unfold flatDepth; simp only [hd_le, ↓reduceIte]
+  have hd_eq : depth.toNat = (depth - 1).toNat + 1 := by
+    rw [hd1_nat, Nat.sub_add_cancel hd_pos]
+  have hd1_lt_max : (depth - 1).toNat < callBankMaxDepth.toNat :=
+    hd1_nat.symm ▸ sub1_lt_of_le hd_pos hd_le
   have hfd1 : flatDepth (depth - 1) = (depth - 1).toNat := by
     unfold flatDepth
-    simp only [show (depth - 1).toNat ≤ callBankMaxDepth.toNat by omega, ↓reduceIte]
+    simp only [Nat.le_of_lt hd1_lt_max, ↓reduceIte]
   have hbank_f : depth.toNat < frames.size := hfd ▸ hbank.2.1
   have hbank_c : depth.toNat * 16 ≤ ctl.size := hfd ▸ hbank.2.2.1
   have hbank_cmax : ctl.size ≤ callBankMaxDepth.toNat * 16 := hbank.2.2.2.1
-  have hd_eq : depth.toNat = (depth - 1).toNat + 1 := by omega
-  have hd1_lt_max : (depth - 1).toNat < callBankMaxDepth.toNat := by omega
-  have hd1_lt : (depth - 1).toNat < frames.size := by omega
-  have hctl_ge : ((depth - 1).toNat + 1) * 16 ≤ ctl.size := by omega
+  have hd1_lt : (depth - 1).toNat < frames.size :=
+    Nat.lt_trans (hd1_nat.symm ▸ Nat.sub_lt hd_pos Nat.zero_lt_one) hbank_f
+  have hctl_ge : ((depth - 1).toNat + 1) * 16 ≤ ctl.size := by
+    rw [hd1_nat, Nat.sub_add_cancel hd_pos]; exact hbank_c
   simp only [CallBank.toStack, List.nil_append, hfd, hd_eq, flatStack, List.cons.injEq] at hcons
   rcases hcons with ⟨hs_eq, hr_eq⟩
   let parked := if hi.usize ≤ callBankMaxCachedBytes then hi else ByteArray.empty
@@ -819,33 +938,36 @@ private theorem execRetSp_flat_bank_spec (hi : ByteArray) (frames : Array ByteAr
     dsimp only [parked]
     split
     · exact hhi
-    · change 0 < USize.size; omega
+    · exact zero_lt_usize_size
   have hf1_elem := array_uset_elem_lt frames (depth - 1) parked hd1_lt hpark_lt hbank.2.2.2.2.1
   refine ⟨by rw [← hs_eq]; exact (readCtlPcD_eq hd1_lt_max hctl_ge hbank_cmax).symm,
     by rw [← hs_eq]; exact hhi_eq.symm,
     by rw [← hs_eq]; exact (readCtlRetBaseD_eq hd1_lt_max hctl_ge hbank_cmax).symm,
     ?_, by rw [← hs_eq]; exact (readCtlRetCountD_eq hd1_lt_max hctl_ge hbank_cmax).symm,
-    ?_, by change flatDepth (depth - 1) + 1 = flatDepth depth; rw [hfd, hfd1]; omega,
+    ?_, by change flatDepth (depth - 1) + 1 = flatDepth depth; rw [hfd, hfd1, hd_eq],
     by change readCtlPcD ctl (flatDepth (depth - 1)) = s.pc; rw [hfd1, ← hs_eq],
     by change sp + (readCtlSpDelta ctl (depth - 1) hd1_lt_max hctl_ge hbank_cmax).toUInt64 = _;
        rw [hfd1, readCtlSpDeltaD_eq hd1_lt_max hctl_ge hbank_cmax]⟩
-  · refine ⟨Or.inl (by change (depth - 1).toNat ≤ callBankMaxDepth.toNat; omega), ?_,
-      by change flatDepth (depth - 1) * 16 ≤ ctl.size; rw [hfd1]; omega, hbank_cmax,
+  · refine ⟨Or.inl (Nat.le_of_lt hd1_lt_max), ?_,
+      by change flatDepth (depth - 1) * 16 ≤ ctl.size
+         rw [hfd1]; exact Nat.le_trans (Nat.mul_le_mul_right 16 (Nat.le_succ _)) hctl_ge,
+      hbank_cmax,
       array_swap_elem_lt frames1 depth.toNat (depth - 1).toNat hd0_lt1 hd1_lt1 hf1_elem,
-      (fun _ hx => by cases hx), (fun _ => rfl), (fun heq => by
-        have := congrArg USize.toNat heq
-        change (depth - 1).toNat = (callBankMaxDepth + 1).toNat at this; omega),
+      (fun _ hx => by cases hx), (fun _ => rfl), (fun heq =>
+        False.elim (ne_maxDepth_add1_of_le (Nat.le_of_lt hd1_lt_max) (congrArg USize.toNat heq))),
       fun d hd_d => hbank.2.2.2.2.2.2.2.2 d (by
-        change d < flatDepth (depth - 1) at hd_d; rw [hfd1] at hd_d; rw [hfd]; omega)⟩
+        change d < flatDepth (depth - 1) at hd_d; rw [hfd1] at hd_d
+        rw [hfd, hd_eq]; exact Nat.lt_succ_of_lt hd_d)⟩
     · change flatDepth (depth - 1) < frames2.size
       dsimp only [frames2]; rw [hfd1, Array.size_swap, hf1_sz]; exact hd1_lt
   · rw [← hr_eq]
     simp only [CallBank.toStack, List.nil_append, hfd1]
     apply flatStack_congr (depth - 1).toNat
     · intro k hk
+      have hkd : k ≠ depth.toNat := Nat.ne_of_lt (hd_eq.symm ▸ Nat.lt_succ_of_lt hk)
       rw [array_swap_getD_ne frames1 depth.toNat (depth - 1).toNat ByteArray.empty
-        hd0_lt1 hd1_lt1 (by omega) (by omega)]
-      exact array_uset_getD_ne frames (depth - 1) parked ByteArray.empty hd1_lt (by omega)
+        hd0_lt1 hd1_lt1 hkd (Nat.ne_of_lt hk)]
+      exact array_uset_getD_ne frames (depth - 1) parked ByteArray.empty hd1_lt (Nat.ne_of_lt hk)
     · intro _ _; rfl
 
 /-- Specification of `CallBank.execRetSp` when `bank.toStack = s :: rest`. -/
@@ -903,8 +1025,7 @@ public theorem CallBank.execRetSp_cons (fns : Array FnInfo) (fnStackBytes : Arra
       | true =>
         have hd0 : depth = 0 := beq_iff_eq.mp hz
         subst hd0
-        have hov_nil : overflow = [] :=
-          hbank.2.2.2.2.2.2.1 (by change 0 < callBankMaxDepth.toNat; omega)
+        have hov_nil : overflow = [] := hbank.2.2.2.2.2.2.1 zero_lt_maxDepth
         simp [CallBank.toStack, hov_nil, flatDepth, flatStack] at hcons
     have hmaxD : depth = callBankMaxDepth ∨ depth = callBankMaxDepth + 1 :=
       callBank_depth_eq_max_or_ov hbank.1 hd1 hneq0
@@ -940,28 +1061,29 @@ public theorem CallBank.execRetSp_cons (fns : Array FnInfo) (fnStackBytes : Arra
           | cons _ _ => exact hbank.1
           | nil =>
             dsimp only [depth']; split
-            · exact Or.inl (by change 0 ≤ callBankMaxDepth.toNat; omega)
+            · exact Or.inl (Nat.zero_le _)
             · exact hbank.1
         · intro hlt
           cases restOv with
           | nil => rfl
           | cons _ _ =>
             change depth.toNat < callBankMaxDepth.toNat at hlt
-            rcases hmaxD with heq | heq <;> (subst heq; omega)
+            rcases hmaxD with heq | heq
+            · subst heq; exact absurd hlt (Nat.lt_irrefl _)
+            · subst heq; exact absurd hlt not_maxDepth_add1_lt
         · intro heq'
           cases restOv with
           | cons _ _ => intro h; cases h
           | nil =>
             dsimp only [depth'] at heq'; split at heq'
-            · have := congrArg USize.toNat heq'
-              change 0 = (callBankMaxDepth + 1).toNat at this; omega
+            · exact False.elim (ne_maxDepth_add1_of_le (Nat.zero_le _) (congrArg USize.toNat heq'))
             · next hnc =>
               have heq_max : depth = callBankMaxDepth := by
                 cases h : (depth == callBankMaxDepth) with
                 | true => exact beq_iff_eq.mp h
                 | false => exact False.elim (hnc (by simp [bne, h]))
               rw [heq_max] at heq'
-              have := congrArg USize.toNat heq'; omega
+              exact False.elim (ne_maxDepth_add1_of_le (Nat.le_refl _) (congrArg USize.toNat heq'))
       · simp only [CallBank.toStack, hfd_eq]
     | nil =>
       have hd_eq_max : depth = callBankMaxDepth := by
@@ -969,10 +1091,11 @@ public theorem CallBank.execRetSp_cons (fns : Array FnInfo) (fnStackBytes : Arra
         · exact heq
         · exact False.elim (hbank.2.2.2.2.2.2.2.1 heq rfl)
       have hd_nat : depth.toNat = callBankMaxDepth.toNat := by rw [hd_eq_max]
-      have hpos : (0 : USize) < depth := USize.lt_iff_toNat_lt.mpr (by rw [USize.toNat_zero]; omega)
+      have hpos : (0 : USize) < depth :=
+        USize.lt_iff_toNat_lt.mpr (by rw [USize.toNat_zero, hd_nat]; exact zero_lt_maxDepth)
       have ⟨hs_pc, hs_hi, hs_rb, hok', hrc', hts', hfd', hpc', hsp'⟩ :=
         execRetSp_flat_bank_spec hi frames ctl depth retCount sp hhi hbank
-          (by omega) (by omega) (callBank_usize_sub1 hpos) hcons
+          (hd_nat.symm ▸ zero_lt_maxDepth) (Nat.le_of_eq hd_nat) (callBank_usize_sub1 hpos) hcons
       refine ⟨_, ?_, hok', hrc', hts', Or.inl ⟨rfl, rfl, hfd', rfl, hpc', hsp'⟩⟩
       unfold CallBank.execRetSp
       simp only [hd1, hneq0, Bool.false_eq_true, ↓reduceDIte]
@@ -1121,14 +1244,19 @@ public theorem BankSpRel.sp_eq {P : Prog} {c : BankCfg} (h : BankSpRel P c) :
 private theorem u64_sub_call_sp (spInit callerSb sumRest calleeSb : UInt64) :
     (spInit - callerSb - sumRest) - calleeSb = spInit - calleeSb - (callerSb + sumRest) := by
   apply UInt64.eq_of_toBitVec_eq
-  simp only [UInt64.toBitVec_sub, UInt64.toBitVec_add]
-  wnf_omega
+  simp only [UInt64.toBitVec_sub, UInt64.toBitVec_add, BitVec.sub_eq_add_neg, BitVec.neg_add,
+    BitVec.add_assoc]
+  congr 1
+  rw [BitVec.add_comm (-calleeSb.toBitVec), BitVec.add_assoc]
 
 private theorem u64_add_ret_sp (spInit curSb retSb sumRest : UInt64) :
     (spInit - curSb - (retSb + sumRest)) + curSb = spInit - retSb - sumRest := by
   apply UInt64.eq_of_toBitVec_eq
-  simp only [UInt64.toBitVec_sub, UInt64.toBitVec_add]
-  wnf_omega
+  simp only [UInt64.toBitVec_sub, UInt64.toBitVec_add, BitVec.sub_eq_add_neg, BitVec.neg_add,
+    BitVec.add_assoc]
+  congr 1
+  rw [BitVec.add_comm (-curSb.toBitVec), BitVec.add_assoc, BitVec.add_assoc,
+    ← BitVec.sub_eq_add_neg, BitVec.sub_self, BitVec.add_zero]
 
 private theorem loopOut_next_pc_eq {p1 p2 : USize} {h1 h2 m1 m2 : ByteArray}
     {c1 c2 : VM.CallStk} (h : VM.LoopOut.next p1 h1 m1 c1 = .next p2 h2 m2 c2) : p1 = p2 := by
@@ -1156,7 +1284,8 @@ private theorem stepBankNonCall_next_in_fn {P : Prog} {idx : Nat}
   have hfall : ins.isTerminator = false →
       P.fns[idx].entry.toNat ≤ (pc + 1).toNat ∧
       (pc + 1).toNat < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat := fun hnt =>
-    ⟨by omega, by rw [hpc1]; exact closed_next_in_range hfn_cl hlen hge hlt hget hnt⟩
+    ⟨by rw [hpc1]; exact Nat.le_succ_of_le hge,
+      by rw [hpc1]; exact closed_next_in_range hfn_cl hlen hge hlt hget hnt⟩
   have htgtOk : ∀ tgt : UInt32, tgtInRange P.fns[idx] tgt = true →
       P.fns[idx].entry.toNat ≤ tgt.toUSize.toNat ∧
       tgt.toUSize.toNat < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat := by
@@ -1227,9 +1356,10 @@ private theorem bankSpRel_of_execRetSp_cons {P : Prog} {c : BankCfg}
   rcases hspRel with ⟨hsa, hfsb0, hsp0, hctl0⟩ | ⟨hwf, hcl, hsa, hcov, hsp, hctl⟩
   · rcases hpath with ⟨_, _, hd', hctl', _, hsp'⟩ | ⟨_, _, _, hd', hctl', hsp'⟩
     · have hsd0 : readCtlSpDeltaD c.bank.ctl (flatDepth bank'.depth) = 0 :=
-        hctl0 (flatDepth bank'.depth) (by omega)
+        hctl0 (flatDepth bank'.depth) (hd' ▸ Nat.lt_succ_self _)
       refine Or.inl ⟨hsa, hfsb0, by rw [hsp', hsp0, hsd0]; rfl, ?_⟩
-      intro k hk; dsimp only at hk ⊢; rw [hctl']; exact hctl0 k (by omega)
+      intro k hk; dsimp only at hk ⊢; rw [hctl']
+      exact hctl0 k (Nat.lt_trans hk (hd' ▸ Nat.lt_succ_self _))
     · have hpc0 : pcStackBytes P.fns P.fnStackBytes c.pc.toNat = 0 := by
         simp [pcStackBytes, hfsb0]
       refine Or.inl ⟨hsa, hfsb0, by rw [hsp', hsp0, hpc0]; rfl, ?_⟩
@@ -1239,9 +1369,10 @@ private theorem bankSpRel_of_execRetSp_cons {P : Prog} {c : BankCfg}
       ⟨restOv, hov0, hov', hd', hctl', hsp'⟩
     · have htop : readCtlSpDeltaD c.bank.ctl (flatDepth bank'.depth) =
           pcStackBytes P.fns P.fnStackBytes c.pc.toNat := by
-        rw [hctl (flatDepth bank'.depth) (by omega)]
+        rw [hctl (flatDepth bank'.depth) (hd' ▸ Nat.lt_succ_self _)]
         unfold ctlExpectedSpDelta
-        have hnot_lt : ¬(flatDepth bank'.depth + 1 < flatDepth c.bank.depth) := by omega
+        have hnot_lt : ¬(flatDepth bank'.depth + 1 < flatDepth c.bank.depth) :=
+          hd' ▸ Nat.lt_irrefl _
         simp [hnot_lt, hov0]
       refine Or.inr ⟨hwf, hcl, hsa, hcov, ?_, ?_⟩
       · dsimp only
@@ -1251,13 +1382,13 @@ private theorem bankSpRel_of_execRetSp_cons {P : Prog} {c : BankCfg}
         exact u64_add_ret_sp P.spInit _ _ _
       · intro k hk
         dsimp only at hk ⊢
-        rw [hctl', hctl k (by omega)]
+        rw [hctl', hctl k (Nat.lt_trans hk (hd' ▸ Nat.lt_succ_self _))]
         unfold ctlExpectedSpDelta; dsimp only
-        have hlt_old : k + 1 < flatDepth c.bank.depth := by omega
+        have hlt_old : k + 1 < flatDepth c.bank.depth := hd' ▸ Nat.succ_lt_succ hk
         simp only [hlt_old, ↓reduceIte, hctl', hov', List.getLast?_nil]
         by_cases hk1 : k + 1 < flatDepth bank'.depth
         · simp [hk1]
-        · have hkeq : k + 1 = flatDepth bank'.depth := by omega
+        · have hkeq : k + 1 = flatDepth bank'.depth := Nat.le_antisymm hk (Nat.le_of_not_lt hk1)
           simp [hkeq, hpcd']
     · refine Or.inr ⟨hwf, hcl, hsa, hcov, ?_, ?_⟩
       · dsimp only
@@ -1334,18 +1465,20 @@ public theorem stepBank_preserves_bankSpRel {P : Prog} {c : BankCfg}
           have hd1_nat : (depth + 1).toNat = depth.toNat + 1 := callBank_usize_add1 hd_lt
           have hfd1 : flatDepth (depth + 1) = depth.toNat + 1 := by
             unfold flatDepth
-            simp only [hd1_nat, show depth.toNat + 1 ≤ callBankMaxDepth.toNat by omega, ↓reduceIte]
+            simp only [hd1_nat, show depth.toNat + 1 ≤ callBankMaxDepth.toNat from hd_lt,
+              ↓reduceIte]
           have hbank_c : depth.toNat * 16 ≤ ctl.size := hfd ▸ hc.hbank.2.2.1
           have hbank_cmax : ctl.size ≤ callBankMaxDepth.toNat * 16 := hc.hbank.2.2.2.1
-          have hmd := callBankMaxDepth_toNat
           refine Or.inl ⟨hsa, hfsb0, by dsimp only; rw [hsp0, hsb0]; rfl, ?_⟩
           intro k hk; dsimp only at hk ⊢; rw [hfd1] at hk
           rcases Nat.lt_succ_iff_lt_or_eq.mp hk with hlt | rfl
-          · unfold readCtlSpDeltaD
+          · have h2k : 2 * k + 1 < 2 * depth.toNat := two_mul_add_one_lt_two_mul hlt
+            unfold readCtlSpDeltaD
             rw [writeCtl_readSlot_old (growCtl ctl depth) depth ((pcC + 1).toUInt64 <<< 3)
               rb retCount hd_lt (growCtl_size_ge hd_lt hbank_cmax)
-              (growCtl_size_le hd_lt hbank_cmax) (P.fnStackBytes.getD fnIdx.toNat 0) (by omega),
-              growCtl_readSlot_old hd_lt hbank_cmax (by omega) (by omega)]
+              (growCtl_size_le hd_lt hbank_cmax) (P.fnStackBytes.getD fnIdx.toNat 0) h2k,
+              growCtl_readSlot_old hd_lt hbank_cmax (slot_lt_65536_of_lt h2k hd_lt)
+                (slot_bytes_le_of_lt h2k hbank_c)]
             exact hctl0 k (hfd ▸ hlt)
           · rw [writeCtl_readSpDeltaD_eq (growCtl ctl depth) depth ((pcC + 1).toUInt64 <<< 3)
               rb retCount hd_lt (growCtl_size_ge hd_lt hbank_cmax)
@@ -1361,21 +1494,27 @@ public theorem stepBank_preserves_bankSpRel {P : Prog} {c : BankCfg}
         have hcur_sb : pcStackBytes P.fns P.fnStackBytes c.pc.toNat = P.fnStackBytes.getD idx 0 :=
           pcStackBytes_eq_of_stackLayoutOk hok hidx hge hlt
         have hpc1_nat : (c.pc + 1).toNat = c.pc.toNat + 1 := pc_add_one_toNat hc.hpc hcsz
+        have hpc1_61 : (c.pc + 1).toNat < 2 ^ 61 := by
+          rw [hpc1_nat]
+          exact Nat.lt_trans (Nat.lt_of_le_of_lt hc.hpc hcsz)
+            (Nat.pow_lt_pow_right (Nat.lt_succ_self 1) (by decide : 32 < 61))
         have hspec := CallBank.execCallSp_spec P.fns P.fnStackBytes c.pc c.hi c.bank
-          fnIdx ab rb hc.hhi hc.hbank (by omega) hfn harg har
+          fnIdx ab rb hc.hhi hc.hbank hpc1_61 hfn harg har
         dsimp only at hspec ⊢
         rcases hspec with ⟨hpc', _, _, hts', hsp', hpath, _⟩
         have hpc1_lt : (c.pc + 1).toNat < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat := by
           rw [hpc1_nat]; exact closed_next_in_range hfn_cl hlen hge hlt hget_ins hnt
         have hret_sb : pcStackBytes P.fns P.fnStackBytes (c.pc + 1).toNat =
             pcStackBytes P.fns P.fnStackBytes c.pc.toNat :=
-          (pcStackBytes_eq_of_stackLayoutOk hok hidx (by omega) hpc1_lt).trans hcur_sb.symm
+          (pcStackBytes_eq_of_stackLayoutOk hok hidx
+            (by rw [hpc1_nat]; exact Nat.le_succ_of_le hge) hpc1_lt).trans hcur_sb.symm
         have hcal_len := (prog_wf_fn_props hwf (Array.getElem_mem_toList hfn)).2.1
         have hcal_sb : pcStackBytes P.fns P.fnStackBytes
             (P.fns[fnIdx.toNat]'hfn).entry.toUSize.toNat =
             P.fnStackBytes.getD fnIdx.toNat 0 := by
           rw [VM.u32_toUSize_toNat]
-          exact pcStackBytes_eq_of_stackLayoutOk hok hfn (Nat.le_refl _) (by omega)
+          exact pcStackBytes_eq_of_stackLayoutOk hok hfn (Nat.le_refl _)
+            (Nat.lt_add_of_pos_right hcal_len)
         refine Or.inr ⟨hwf, hcl, hsa, hcov, ?_, ?_⟩
         · dsimp only; rw [hsp', hsp, hpc', hts']
           unfold Prog.evalSp evalSpAt
@@ -1385,22 +1524,26 @@ public theorem stepBank_preserves_bankSpRel {P : Prog} {c : BankCfg}
           · intro k hk; dsimp only at hk ⊢; rw [hd'] at hk
             rcases Nat.lt_succ_iff_lt_or_eq.mp hk with hlt_k | rfl
             · change unpackSpDelta (readCtlSlotD _ (2 * k + 1)) = _
-              rw [hold (2 * k + 1) (by omega)]
+              rw [hold (2 * k + 1) (two_mul_add_one_lt_two_mul hlt_k)]
               change readCtlSpDeltaD c.bank.ctl k = _
               rw [hctl k hlt_k]; unfold ctlExpectedSpDelta; dsimp only
               have hlt1 : k + 1 < flatDepth (CallBank.execCallSp P.fns P.fnStackBytes c.pc c.hi
-                  c.bank fnIdx ab rb hc.hhi hc.hbank hfn harg har).2.2.depth := by omega
+                  c.bank fnIdx ab rb hc.hhi hc.hbank hfn harg har).2.2.depth := by
+                rw [hd']; exact Nat.succ_lt_succ hlt_k
               simp only [hlt1, ↓reduceIte]
               by_cases hk1 : k + 1 < flatDepth c.bank.depth
-              · simp only [hk1, ↓reduceIte]; unfold readCtlPcD; rw [hold (2 * (k + 1)) (by omega)]
-              · have hkeq : k + 1 = flatDepth c.bank.depth := by omega
+              · simp only [hk1, ↓reduceIte]; unfold readCtlPcD
+                rw [hold (2 * (k + 1)) (Nat.mul_lt_mul_of_pos_left hk1 Nat.zero_lt_two)]
+              · have hkeq : k + 1 = flatDepth c.bank.depth :=
+                  Nat.le_antisymm hlt_k (Nat.le_of_not_lt hk1)
                 split
                 · next hlt' => exact absurd hlt' hk1
                 · simp only [hov0, List.getLast?_nil, hkeq, hpcd', hret_sb]
             · rw [hsd']; unfold ctlExpectedSpDelta; dsimp only
               have hnot_lt : ¬(flatDepth c.bank.depth + 1 <
                   flatDepth (CallBank.execCallSp P.fns P.fnStackBytes c.pc c.hi c.bank
-                    fnIdx ab rb hc.hhi hc.hbank hfn harg har).2.2.depth) := by omega
+                    fnIdx ab rb hc.hhi hc.hbank hfn harg har).2.2.depth) := by
+                rw [hd']; exact Nat.lt_irrefl _
               simp only [hnot_lt, ↓reduceIte, hov', List.getLast?_nil, hpc', hcal_sb]
           · intro k hk; dsimp only at hk ⊢
             rw [hctl']; rw [hd'] at hk; rw [hctl k hk]
@@ -1423,7 +1566,7 @@ public theorem stepBank_preserves_bankSpRel {P : Prog} {c : BankCfg}
           rw [hpc1_nat]
           exact closed_next_in_range (prog_closed_fn hcl hfn_mem) hlen hge hlt hget_ins hnt
         exact BankSpRel.of_same_fn (Or.inr ⟨hwf, hcl, hsa, hcov, hsp, hctl⟩)
-          hidx hge hlt (by omega) hpc1_lt
+          hidx hge hlt (by rw [hpc1_nat]; exact Nat.le_succ_of_le hge) hpc1_lt
     cases ins with
     | call fnIdx argBase retBase =>
       unfold stepBankAux; simp only [isCallOrRet, Bool.true_eq_false, ↓reduceDIte]

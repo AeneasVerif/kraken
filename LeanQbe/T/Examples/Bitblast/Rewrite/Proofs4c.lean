@@ -78,13 +78,29 @@ private theorem arr32_to_region_len {a : BitVec 64} {xs : List (BitVec 32)} {k :
     (hl : xs.length = k) (hk : 4 * k ≤ 2 ^ 64) {m : Mem 64}
     (hx : array (t := i32) a xs m) : region a (4 * k) m := by
   have hb4 : i32.bytes = 4 := rfl
-  simpa [hb4, hl] using array_to_region (t := i32) (by change 4 * xs.length ≤ 2 ^ 64; omega) hx
+  simpa [hb4, hl] using array_to_region (t := i32) (hl.symm ▸ hk) hx
 
 private theorem arr64_to_region_len' {a : BitVec 64} {xs : List (BitVec 64)} {k : Nat}
     (hl : xs.length = k) (hk : 8 * k ≤ 2 ^ 64) {m : Mem 64}
     (hx : array (t := i64) a xs m) : region a (8 * k) m := by
   have hb8 : i64.bytes = 8 := rfl
-  simpa [hb8, hl] using array_to_region (t := i64) (by change 8 * xs.length ≤ 2 ^ 64; omega) hx
+  simpa [hb8, hl] using array_to_region (t := i64) (hl.symm ▸ hk) hx
+
+private theorem le64_of_le_lt60 {a b : Nat} (h1 : a ≤ b) (h2 : b < 2 ^ 60) : a ≤ 2 ^ 64 :=
+  Nat.le_of_lt (Nat.lt_of_le_of_lt h1 (Nat.lt_trans h2 (by decide)))
+
+private theorem lt64_of_lt32 {a : Nat} (h : a < 2 ^ 32) : a < 2 ^ 64 :=
+  Nat.lt_trans h (by decide)
+
+private theorem lt64_of_lt_cap {a : Nat} (h : a < 0x0FFFFFFF) : a < 2 ^ 64 :=
+  Nat.lt_trans h (by decide)
+
+private theorem align8_add_le_lt64 {a : Nat} (h : a < 0x0FFFFFFF) (k : Nat) (hk : k ≤ 20) :
+    align8 (k * a) + 7 < 2 ^ 64 := by
+  have h1 := align8_le (k * a)
+  have h2 : k * a ≤ 20 * 0x0FFFFFFF := Nat.mul_le_mul hk (Nat.le_of_lt h)
+  exact Nat.lt_of_le_of_lt (Nat.add_le_add_right (Nat.le_trans h1 (Nat.add_le_add_right h2 7)) 7)
+    (by decide)
 
 /-- Partition a raw `workBs` region into the 7 workspace arrays plus a repack closure. -/
 private theorem work_partition {workPtr : BitVec 64} {workBs : List UInt8}
@@ -129,46 +145,70 @@ private theorem work_partition {workPtr : BitVec 64} {workBs : List UInt8}
     region (pNd + BitVec.ofNat 64 (4 * (5 * ndCap))) nPad ⋆
     region (pMp + BitVec.ofNat 64 (4 * nNodes)) mPad ⋆
     region (pMp + BitVec.ofNat 64 (align8 (4 * nNodes))) tail
+  have hWorkEq : workBs.length = pad + (128 + (align8 (4 * cwCap) + (align8 (20 * ndCap) +
+      (8 * ndCap + (8 * ndCap + (4 * 4096 + (align8 (4 * nNodes) + tail))))))) := by
+    dsimp only [tail]
+    rw [← Nat.add_assoc, ← Nat.add_assoc, ← Nat.add_assoc, ← Nat.add_assoc,
+      ← Nat.add_assoc, ← Nat.add_assoc, ← Nat.add_assoc, Nat.add_sub_of_le hNeed]
+  have hS1 : pad + (128 + (align8 (4 * cwCap) + (align8 (20 * ndCap) +
+      (8 * ndCap + (8 * ndCap + (4 * 4096 + (align8 (4 * nNodes) + tail))))))) ≤ 2 ^ 64 :=
+    le64_of_le_lt60 (hWorkEq ▸ Nat.le_refl _) hFit
+  have hS2 := Nat.le_trans (Nat.le_add_left _ pad) hS1
+  have hS3 := Nat.le_trans (Nat.le_add_left _ 128) hS2
+  have hS4 := Nat.le_trans (Nat.le_add_left _ (align8 (4 * cwCap))) hS3
+  have hS5 := Nat.le_trans (Nat.le_add_left _ (align8 (20 * ndCap))) hS4
+  have hS6 := Nat.le_trans (Nat.le_add_left _ (8 * ndCap)) hS5
+  have hS7 := Nat.le_trans (Nat.le_add_left _ (8 * ndCap)) hS6
+  have hS8 := Nat.le_trans (Nat.le_add_left _ (4 * 4096)) hS7
+  have hCw64 := Nat.le_trans (Nat.le_add_right (align8 (4 * cwCap)) _) hS3
+  have hNd64 := Nat.le_trans (Nat.le_add_right (align8 (20 * ndCap)) _) hS4
+  have hOk64 := Nat.le_trans (Nat.le_add_right (8 * ndCap) _) hS5
+  have hMp64 := Nat.le_trans (Nat.le_add_right (align8 (4 * nNodes)) _) hS8
+  have h4cw : 4 * cwCap ≤ 2 ^ 64 := Nat.le_trans hcwg hCw64
+  have h20nd_eq : 4 * (5 * ndCap) = 20 * ndCap := (Nat.mul_assoc 4 5 ndCap).symm
+  have h20nd : 4 * (5 * ndCap) ≤ 2 ^ 64 := h20nd_eq ▸ Nat.le_trans hndg hNd64
+  have h4mp : 4 * nNodes ≤ 2 ^ 64 := Nat.le_trans hmpg hMp64
   have hRegEq : region workPtr workBs.length =
       region wb (8 * 16) ⋆ region pCw (4 * cwCap) ⋆ region pNd (4 * (5 * ndCap)) ⋆
       region pOk0 (8 * ndCap) ⋆ region pOk1 (8 * ndCap) ⋆
       region pHt (4 * 4096) ⋆ region pMp (4 * nNodes) ⋆ WPad := by
     have hCwSp : region pCw (align8 (4 * cwCap)) =
         region pCw (4 * cwCap) ⋆ region (pCw + BitVec.ofNat 64 (4 * cwCap)) cPad := by
-      rw [← region_split (by omega), show 4 * cwCap + cPad = align8 (4 * cwCap) by omega]
+      have hadd : 4 * cwCap + cPad = align8 (4 * cwCap) := Nat.add_sub_of_le hcwg
+      rw [← region_split (hadd.symm ▸ hCw64), hadd]
     have hNdSp : region pNd (align8 (20 * ndCap)) =
         region pNd (4 * (5 * ndCap)) ⋆ region (pNd + BitVec.ofNat 64 (4 * (5 * ndCap))) nPad := by
-      rw [← region_split (by omega), show 4 * (5 * ndCap) + nPad = align8 (20 * ndCap) by omega]
+      have hadd : 4 * (5 * ndCap) + nPad = align8 (20 * ndCap) := by
+        rw [h20nd_eq]; exact Nat.add_sub_of_le hndg
+      rw [← region_split (hadd.symm ▸ hNd64), hadd]
     have hMpSp : region pMp (align8 (4 * nNodes)) =
         region pMp (4 * nNodes) ⋆ region (pMp + BitVec.ofNat 64 (4 * nNodes)) mPad := by
-      rw [← region_split (by omega), show 4 * nNodes + mPad = align8 (4 * nNodes) by omega]
-    rw [show workBs.length = pad + (128 + (align8 (4 * cwCap) + (align8 (20 * ndCap) +
-          (8 * ndCap + (8 * ndCap + (4 * 4096 + (align8 (4 * nNodes) + tail))))))) by omega,
-      region_split (by omega), show workPtr + BitVec.ofNat 64 pad = wb from rfl,
-      region_split (by omega), show wb + BitVec.ofNat 64 128 = pCw from rfl,
-      region_split (by omega), show pCw + BitVec.ofNat 64 (align8 (4 * cwCap)) = pNd from rfl,
-      region_split (by omega), show pNd + BitVec.ofNat 64 (align8 (20 * ndCap)) = pOk0 from rfl,
-      region_split (by omega), show pOk0 + BitVec.ofNat 64 (8 * ndCap) = pOk1 from rfl,
-      region_split (by omega), show pOk1 + BitVec.ofNat 64 (8 * ndCap) = pHt from rfl,
-      region_split (by omega), show pHt + BitVec.ofNat 64 (4 * 4096) = pMp from rfl,
-      region_split (by omega), hCwSp, hNdSp, hMpSp, show (128 : Nat) = 8 * 16 from rfl]
+      have hadd : 4 * nNodes + mPad = align8 (4 * nNodes) := Nat.add_sub_of_le hmpg
+      rw [← region_split (hadd.symm ▸ hMp64), hadd]
+    rw [hWorkEq,
+      region_split hS1, show workPtr + BitVec.ofNat 64 pad = wb from rfl,
+      region_split hS2, show wb + BitVec.ofNat 64 128 = pCw from rfl,
+      region_split hS3, show pCw + BitVec.ofNat 64 (align8 (4 * cwCap)) = pNd from rfl,
+      region_split hS4, show pNd + BitVec.ofNat 64 (align8 (20 * ndCap)) = pOk0 from rfl,
+      region_split hS5, show pOk0 + BitVec.ofNat 64 (8 * ndCap) = pOk1 from rfl,
+      region_split hS6, show pOk1 + BitVec.ofNat 64 (8 * ndCap) = pHt from rfl,
+      region_split hS7, show pHt + BitVec.ofNat 64 (4 * 4096) = pMp from rfl,
+      region_split hS8, hCwSp, hNdSp, hMpSp, show (128 : Nat) = 8 * 16 from rfl]
     fperm [WPad]
   have hR0 : (region workPtr workBs.length ⋆ F) m := by
     sep_frame hm; exact fun _ h => bytes_to_region h
   rw [hRegEq] at hR0
-  obtain ⟨st0, hstL, hmA1⟩ := region_sep_to_arr64 (m := m) (a := wb) 16 (by omega) (by fperm hR0)
-  obtain ⟨cw0, hcwL, hmA2⟩ := region_sep_to_arr32 (m := m) (a := pCw) cwCap (by omega)
-    (by fperm hmA1)
-  obtain ⟨nd0, hndL, hmA3⟩ := region_sep_to_arr32 (m := m) (a := pNd) (5 * ndCap) (by omega)
+  obtain ⟨st0, hstL, hmA1⟩ := region_sep_to_arr64 (m := m) (a := wb) 16 (by decide) (by fperm hR0)
+  obtain ⟨cw0, hcwL, hmA2⟩ := region_sep_to_arr32 (m := m) (a := pCw) cwCap h4cw (by fperm hmA1)
+  obtain ⟨nd0, hndL, hmA3⟩ := region_sep_to_arr32 (m := m) (a := pNd) (5 * ndCap) h20nd
     (by fperm hmA2)
-  obtain ⟨ok0_0, hok0L, hmA4⟩ := region_sep_to_arr64 (m := m) (a := pOk0) ndCap (by omega)
+  obtain ⟨ok0_0, hok0L, hmA4⟩ := region_sep_to_arr64 (m := m) (a := pOk0) ndCap hOk64
     (by fperm hmA3)
-  obtain ⟨ok1_0, hok1L, hmA5⟩ := region_sep_to_arr64 (m := m) (a := pOk1) ndCap (by omega)
+  obtain ⟨ok1_0, hok1L, hmA5⟩ := region_sep_to_arr64 (m := m) (a := pOk1) ndCap hOk64
     (by fperm hmA4)
-  obtain ⟨ht0, hhtL, hmA6⟩ := region_sep_to_arr32 (m := m) (a := pHt) 4096 (by omega)
+  obtain ⟨ht0, hhtL, hmA6⟩ := region_sep_to_arr32 (m := m) (a := pHt) 4096 (by decide)
     (by fperm hmA5)
-  obtain ⟨mp0, hmpL, hmA7⟩ := region_sep_to_arr32 (m := m) (a := pMp) nNodes (by omega)
-    (by fperm hmA6)
+  obtain ⟨mp0, hmpL, hmA7⟩ := region_sep_to_arr32 (m := m) (a := pMp) nNodes h4mp (by fperm hmA6)
   refine ⟨st0, cw0, nd0, ht0, mp0, ok0_0, ok1_0, WPad,
     hstL, hcwL, hndL, hok0L, hok1L, hhtL, hmpL, by fperm hmA7, ?_⟩
   intro st' ok0' ok1' cw' nd' ht' mp' F' m' h1' h2' h3' h4' h5' h6' h7' hm'
@@ -176,13 +216,13 @@ private theorem work_partition {workPtr : BitVec 64} {workBs : List UInt8}
       region pOk0 (8 * ndCap) ⋆ region pOk1 (8 * ndCap) ⋆
       region pHt (4 * 4096) ⋆ region pMp (4 * nNodes) ⋆ WPad) ⋆ F') m' := by
     sep_frame hm' using [
-      fun (m'' : Mem 64) => arr64_to_region_len' (a := wb) (m := m'') h1' (by omega),
-      fun (m'' : Mem 64) => arr32_to_region_len (a := pCw) (m := m'') h2' (by omega),
-      fun (m'' : Mem 64) => arr32_to_region_len (a := pNd) (m := m'') h3' (by omega),
-      fun (m'' : Mem 64) => arr64_to_region_len' (a := pOk0) (m := m'') h4' (by omega),
-      fun (m'' : Mem 64) => arr64_to_region_len' (a := pOk1) (m := m'') h5' (by omega),
-      fun (m'' : Mem 64) => arr32_to_region_len (a := pHt) (m := m'') h6' (by omega),
-      fun (m'' : Mem 64) => arr32_to_region_len (a := pMp) (m := m'') h7' (by omega)]
+      fun (m'' : Mem 64) => arr64_to_region_len' (a := wb) (m := m'') h1' (by decide),
+      fun (m'' : Mem 64) => arr32_to_region_len (a := pCw) (m := m'') h2' h4cw,
+      fun (m'' : Mem 64) => arr32_to_region_len (a := pNd) (m := m'') h3' h20nd,
+      fun (m'' : Mem 64) => arr64_to_region_len' (a := pOk0) (m := m'') h4' hOk64,
+      fun (m'' : Mem 64) => arr64_to_region_len' (a := pOk1) (m := m'') h5' hOk64,
+      fun (m'' : Mem 64) => arr32_to_region_len (a := pHt) (m := m'') h6' (by decide),
+      fun (m'' : Mem 64) => arr32_to_region_len (a := pMp) (m := m'') h7' h4mp]
   rw [← hRegEq] at hMerged
   exact region_sep_elim hMerged
 
@@ -230,64 +270,94 @@ private theorem rw_cap_byte_eqs (inBs : List UInt8)
   have hnc_n := bv32_u32At_nat inBs 4
   have hnn_lt : nn < 2 ^ 32 := by simpa [u32Bound] using u32At_lt inBs 3
   have hnc_lt : nc < 2 ^ 32 := by simpa [u32Bound] using u32At_lt inBs 4
+  have hnn_cap : nn < 0x0FFFFFFF :=
+    Nat.lt_of_le_of_lt
+      (Nat.le_trans (Nat.le_mul_of_pos_left nn (by decide : 0 < 4)) (Nat.le_add_right _ 32))
+      hNdCapLt
+  have hnn4_lt : nn * 4 < 2 ^ 64 := by
+    rw [Nat.mul_comm]
+    exact lt64_of_lt_cap (Nat.lt_of_le_of_lt (Nat.le_add_right _ 32) hNdCapLt)
   have hNdCapBv : (BitVec.setWidth 64 (BitVec.ofNat 32 nn) * 4#64 + 32#64).toNat = ndCap := by
     rw [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_setWidth, hnn_n,
-      Nat.mod_eq_of_lt (by omega : nn < 2 ^ 64), show (4#64).toNat = 4 from rfl,
-      show (32#64).toNat = 32 from rfl, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]; omega
+      Nat.mod_eq_of_lt (lt64_of_lt32 hnn_lt), show (4#64).toNat = 4 from rfl,
+      show (32#64).toNat = 32 from rfl, Nat.mod_eq_of_lt hnn4_lt, Nat.mul_comm nn 4,
+      Nat.mod_eq_of_lt (lt64_of_lt_cap hNdCapLt)]
   have hCwCapBv : (BitVec.setWidth 64 (BitVec.ofNat 32 nc) +
       BitVec.setWidth 64 (BitVec.ofNat 32 nn) * 4#64 + 32#64).toNat = cwCap := by
+    have hnc4 : nc + 4 * nn < 2 ^ 64 :=
+      lt64_of_lt_cap (Nat.lt_of_le_of_lt (Nat.le_add_right _ 32) hCwCapLt)
     rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_mul,
       BitVec.toNat_setWidth, BitVec.toNat_setWidth, hnc_n, hnn_n,
-      Nat.mod_eq_of_lt (by omega : nc < 2 ^ 64), Nat.mod_eq_of_lt (by omega : nn < 2 ^ 64),
+      Nat.mod_eq_of_lt (lt64_of_lt32 hnc_lt), Nat.mod_eq_of_lt (lt64_of_lt32 hnn_lt),
       show (4#64).toNat = 4 from rfl, show (32#64).toNat = 32 from rfl,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+      Nat.mod_eq_of_lt hnn4_lt, Nat.mul_comm nn 4, Nat.mod_eq_of_lt hnc4,
+      Nat.mod_eq_of_lt (lt64_of_lt_cap hCwCapLt)]
   have hCwBytes : (((BitVec.setWidth 64 (BitVec.ofNat 32 nc) +
       BitVec.setWidth 64 (BitVec.ofNat 32 nn) * 4 + 32) <<< (2 : Nat)) +
       7 &&& ~~~7).toNat = align8 (4 * cwCap) := by
+    have h4cw : 4 * cwCap < 2 ^ 64 :=
+      Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hCwCapLt (by decide)) (by decide)
     have hsh : ((BitVec.setWidth 64 (BitVec.ofNat 32 nc) +
         BitVec.setWidth 64 (BitVec.ofNat 32 nn) * 4 + 32) <<< (2 : Nat)).toNat = 4 * cwCap := by
       rw [BitVec.toNat_shiftLeft,
         show (BitVec.setWidth 64 (BitVec.ofNat 32 nc) +
           BitVec.setWidth 64 (BitVec.ofNat 32 nn) * 4 + 32).toNat = cwCap from hCwCapBv,
-        Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
+        Nat.shiftLeft_eq, show (2 : Nat) ^ 2 = 4 from rfl, Nat.mul_comm cwCap 4,
+        Nat.mod_eq_of_lt h4cw]
     have hal := bv64_align8_toNat
       ((BitVec.setWidth 64 (BitVec.ofNat 32 nc) +
         BitVec.setWidth 64 (BitVec.ofNat 32 nn) * 4 + 32) <<< (2 : Nat))
-      (by rw [hsh]; unfold align8; omega)
+      (by
+        rw [hsh]
+        exact Nat.lt_of_le_of_lt (Nat.le_add_right _ 7) (align8_add_le_lt64 hCwCapLt 4 (by decide)))
     rw [hsh] at hal; exact hal
   have hNdBytes : (((BitVec.setWidth 64 (BitVec.ofNat 32 nn) * 4 + 32) * 20) +
       7 &&& ~~~7).toNat = align8 (20 * ndCap) := by
+    have h20nd : 20 * ndCap < 2 ^ 64 :=
+      Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hNdCapLt (by decide)) (by decide)
     have hm20 : ((BitVec.setWidth 64 (BitVec.ofNat 32 nn) * 4 + 32) * 20).toNat = 20 * ndCap := by
       rw [BitVec.toNat_mul,
         show (BitVec.setWidth 64 (BitVec.ofNat 32 nn) * 4 + 32).toNat = ndCap from hNdCapBv,
-        show (20 : BitVec 64).toNat = 20 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
+        show (20 : BitVec 64).toNat = 20 from rfl, Nat.mul_comm ndCap 20, Nat.mod_eq_of_lt h20nd]
     have hal := bv64_align8_toNat
       ((BitVec.setWidth 64 (BitVec.ofNat 32 nn) * 4 + 32) * 20)
-      (by rw [hm20]; unfold align8; omega)
+      (by
+        rw [hm20]
+        exact Nat.lt_of_le_of_lt (Nat.le_add_right _ 7)
+          (align8_add_le_lt64 hNdCapLt 20 (by decide)))
     rw [hm20] at hal; exact hal
   have hKbBytes : ((BitVec.setWidth 64 (BitVec.ofNat 32 nn) * 4 + 32) <<< (3 : Nat)).toNat =
       8 * ndCap := by
+    have h8nd : 8 * ndCap < 2 ^ 64 :=
+      Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hNdCapLt (by decide)) (by decide)
     rw [BitVec.toNat_shiftLeft,
       show (BitVec.setWidth 64 (BitVec.ofNat 32 nn) * 4 + 32).toNat = ndCap from hNdCapBv,
-      Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
+      Nat.shiftLeft_eq, show (2 : Nat) ^ 3 = 8 from rfl, Nat.mul_comm ndCap 8,
+      Nat.mod_eq_of_lt h8nd]
   have hMpBytes : ((BitVec.setWidth 64 (BitVec.ofNat 32 nn) <<< (2 : Nat)) +
       7 &&& ~~~7).toNat = align8 (4 * nn) := by
+    have h4nn : 4 * nn < 2 ^ 64 :=
+      Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hnn_cap (by decide)) (by decide)
     have hsh : (BitVec.setWidth 64 (BitVec.ofNat 32 nn) <<< (2 : Nat)).toNat = 4 * nn := by
       rw [BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, hnn_n,
-        Nat.mod_eq_of_lt (by omega : nn < 2 ^ 64),
-        Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
+        Nat.mod_eq_of_lt (lt64_of_lt32 hnn_lt), Nat.shiftLeft_eq,
+        show (2 : Nat) ^ 2 = 4 from rfl, Nat.mul_comm nn 4, Nat.mod_eq_of_lt h4nn]
     have hal := bv64_align8_toNat
       (BitVec.setWidth 64 (BitVec.ofNat 32 nn) <<< (2 : Nat))
-      (by rw [hsh]; unfold align8; omega)
+      (by
+        rw [hsh]
+        exact Nat.lt_of_le_of_lt (Nat.le_add_right _ 7) (align8_add_le_lt64 hnn_cap 4 (by decide)))
     rw [hsh] at hal; exact hal
   refine ⟨hNdCapBv, hCwCapBv, hCwBytes, hNdBytes, hKbBytes, hMpBytes, ?_, ?_, ?_⟩
   · apply BitVec.eq_of_toNat_eq
-    rw [hCwBytes, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := align8_le (4 * cwCap); omega)]
+    rw [hCwBytes, BitVec.toNat_ofNat, Nat.mod_eq_of_lt
+      (Nat.lt_of_le_of_lt (Nat.le_add_right _ 7) (align8_add_le_lt64 hCwCapLt 4 (by decide)))]
   · apply BitVec.eq_of_toNat_eq
-    rw [hNdBytes, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := align8_le (20 * ndCap); omega)]
+    rw [hNdBytes, BitVec.toNat_ofNat, Nat.mod_eq_of_lt
+      (Nat.lt_of_le_of_lt (Nat.le_add_right _ 7) (align8_add_le_lt64 hNdCapLt 20 (by decide)))]
   · apply BitVec.eq_of_toNat_eq
-    rw [hKbBytes, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    rw [hKbBytes, BitVec.toNat_ofNat, Nat.mod_eq_of_lt
+      (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hNdCapLt (by decide)) (by decide))]
 
 private theorem wp_rw_rd32_hdr4 {Γ : Env} {Q : Post [i64]} {X : XPost} {mem : Mem 64}
     {inPtr : BitVec 64} {inBs : List UInt8} {F : Mem 64 → Prop}
@@ -310,16 +380,16 @@ private theorem wp_rw_rd32_hdr4 {Γ : Env} {Q : Post [i64]} {X : XPost} {mem : M
          (Arg.var inPtr, Arg.imm 5, ()) fun p5 =>
        afterHdr p2 p3 p4 p5) mem := by
   refine wp_call_of_spec _ _ (hRd (inPtr, 2#64, ()) mem _ X
-    ⟨inBs, F, hm, by change 4 * 2 + 4 ≤ _; omega, hInFit, ?_⟩)
+    ⟨inBs, F, hm, Nat.le_trans (by decide : 4 * 2 + 4 ≤ 32) hGe32, hInFit, ?_⟩)
   sym => fsteps_nogrp; ftactic =>
   refine wp_call_of_spec _ _ (hRd (inPtr, 3#64, ()) mem _ X
-    ⟨inBs, F, hm, by change 4 * 3 + 4 ≤ _; omega, hInFit, ?_⟩)
+    ⟨inBs, F, hm, Nat.le_trans (by decide : 4 * 3 + 4 ≤ 32) hGe32, hInFit, ?_⟩)
   sym => fsteps_nogrp; ftactic =>
   refine wp_call_of_spec _ _ (hRd (inPtr, 4#64, ()) mem _ X
-    ⟨inBs, F, hm, by change 4 * 4 + 4 ≤ _; omega, hInFit, ?_⟩)
+    ⟨inBs, F, hm, Nat.le_trans (by decide : 4 * 4 + 4 ≤ 32) hGe32, hInFit, ?_⟩)
   sym => fsteps_nogrp; ftactic =>
   refine wp_call_of_spec _ _ (hRd (inPtr, 5#64, ()) mem _ X
-    ⟨inBs, F, hm, by change 4 * 5 + 4 ≤ _; omega, hInFit, ?_⟩)
+    ⟨inBs, F, hm, Nat.le_trans (by decide : 4 * 5 + 4 ≤ 32) hGe32, hInFit, ?_⟩)
   exact hNext
 
 private abbrev stStoreZextExpr (wb0 : BitVec 64) (idx : Arg Val i64) (v32 : BitVec 32)
@@ -497,17 +567,20 @@ private theorem bvp1_rewrite_loops_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · ftactic =>
         have hhi_lt : hi.toNat < 4096 := hc
         have hhi4 : (hi * 4#64).toNat / 4 = hi.toNat ∧ (hi * 4#64).toNat % 4 = 0 := by
-          rw [BitVec.toNat_mul, show (4#64).toNat = 4 from rfl,
-            Nat.mod_eq_of_lt (by omega)]; omega
+          have hmul : hi.toNat * 4 < 2 ^ 64 :=
+            Nat.lt_trans (Nat.mul_lt_mul_of_pos_right hhi_lt (by decide)) (by decide)
+          rw [BitVec.toNat_mul, show (4#64).toNat = 4 from rfl, Nat.mod_eq_of_lt hmul]
+          exact ⟨Nat.mul_div_cancel _ (by decide), Nat.mul_mod_left ..⟩
         have h1 := hhi4.1; have h2 := hhi4.2
         sym =>
           fsteps_nogrp
           ftactic =>
             have hhi1 : (hi + 1).toNat = hi.toNat + 1 := by
               rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                Nat.mod_eq_of_lt (by omega)]
+                Nat.mod_eq_of_lt (Nat.lt_trans (Nat.add_lt_add_right hhi_lt 1) (by decide))]
             let ht' := ht.set hi.toNat 0#32
-            refine ⟨by rw [hhi1]; omega, by rw [hhi1]; omega, ht', by simp [ht', hhtLen], ?_⟩
+            refine ⟨by rw [hhi1]; exact Nat.sub_lt_sub_left hhi_lt (Nat.lt_succ_self _),
+              by rw [hhi1]; exact Nat.succ_le_of_lt hhi_lt, ht', by simp [ht', hhtLen], ?_⟩
             rename_i m' pk hpk _ hm'
             unfold RwMem rwStWords; dsimp only [cfg, ht']; rw [hpk] at hm'; fperm hm'
     · ftactic =>
@@ -534,7 +607,7 @@ private theorem bvp1_rewrite_loops_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hi_lt : i.toNat < nn := by omega
+              have hi_lt : i.toNat < nn := by rwa [Nat.mod_eq_of_lt hnn_lt] at hc
               refine wp_call_of_spec _ _ (hStep (wb, i, ()) mS _ X ?_)
               refine ⟨cfg, inCw, inNodes, inProg, s, mp,
                 WPad ⋆ bytes outPtr outBs ⋆ R, rfl, hCfgWf, hInvS, hParsed,
@@ -555,16 +628,19 @@ private theorem bvp1_rewrite_loops_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     have hi4 : (BitVec.setWidth 64 i * 4#64).toNat / 4 = i.toNat ∧
                         (BitVec.setWidth 64 i * 4#64).toNat % 4 = 0 := by
                       have hi64 : (BitVec.setWidth 64 i).toNat = i.toNat := by
-                        rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+                        rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (lt64_of_lt32 i.isLt)]
+                      have hmul : i.toNat * 4 < 2 ^ 64 :=
+                        Nat.lt_trans (Nat.mul_lt_mul_of_pos_right i.isLt (by decide)) (by decide)
                       rw [BitVec.toNat_mul, hi64, show (4#64).toNat = 4 from rfl,
-                        Nat.mod_eq_of_lt (by omega)]; omega
+                        Nat.mod_eq_of_lt hmul]
+                      exact ⟨Nat.mul_div_cancel _ (by decide), Nat.mul_mod_left ..⟩
                     have h1 := hi4.1; have h2 := hi4.2
                     sym =>
                       fsteps_nogrp
                       ftactic =>
                         have hi1 : (i + 1).toNat = i.toNat + 1 := by
                           rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl,
-                            Nat.mod_eq_of_lt (by omega)]
+                            Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hi_lt) hnn_lt)]
                         let mp' := mp.set i.toNat res
                         have hMap1 : MapInv cfg inNodes s1 mp' (i + 1).toNat := by
                           refine ⟨(List.length_set ..).trans hMapS.mpLen, fun j hj => ?_⟩
@@ -573,38 +649,48 @@ private theorem bvp1_rewrite_loops_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                           · subst hji
                             have hget : mp'.getD i.toNat 0#32 = res := by
                               simp [mp', List.getD_eq_getElem?_getD,
-                                List.getElem?_set_self (by omega : i.toNat < mp.length)]
+                                List.getElem?_set_self (hMpLen.symm ▸ hi_lt)]
                             rw [hget]; exact ⟨hres_lt, ndIn, ndOut, hndIn, hndOut, heq⟩
                           · have hget : mp'.getD j 0#32 = mp.getD j 0#32 := by
                               dsimp only [mp']
                               rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hji),
                                 ← List.getD_eq_getElem?_getD]
-                            rw [hget]; exact (hMapS.mono hExt1).mapped j (by omega)
-                        refine ⟨by rw [hi1]; omega, by rw [hi1]; omega, s1, mp', hInv1, hMap1, ?_⟩
+                            rw [hget]
+                            exact (hMapS.mono hExt1).mapped j
+                              (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hj) hji)
+                        refine ⟨by rw [hi1]; exact Nat.sub_lt_sub_left hi_lt (Nat.lt_succ_self _),
+                          by rw [hi1]; exact Nat.succ_le_of_lt hi_lt, s1, mp', hInv1, hMap1, ?_⟩
                         rename_i m' pk hpk _ hm'
                         dsimp only [cfg, mp'] at hm' ⊢; rw [hpk] at hm'; try rw [h1] at hm'
                         fperm hm'
           · ftactic =>
-              have hi_eq : i.toNat = nn := by omega
+              have hi_eq : i.toNat = nn := by
+                rw [Nat.mod_eq_of_lt hnn_lt] at hc
+                exact Nat.le_antisymm hi_le (Nat.le_of_not_lt hc)
               rw [hi_eq] at hMapS
               obtain ⟨hrt_lt_s, ndIn, ndOut, hndIn, hndOut, heq⟩ := hMapS.mapped rt hrt_lt
               rw [hParsed.root_get] at hndIn; cases hndIn
               cases heq with
               | bool eRoot _ hEvRoot =>
+                have hrt32 : rt < 2 ^ 32 := Nat.lt_trans hrt_lt hnn_lt
                 have hrt4 : (BitVec.setWidth 64 (BitVec.ofNat 32 rt) * 4#64).toNat / 4 = rt ∧
                     (BitVec.setWidth 64 (BitVec.ofNat 32 rt) * 4#64).toNat % 4 = 0 := by
                   have h64 : (BitVec.setWidth 64 (BitVec.ofNat 32 rt)).toNat = rt := by
-                    rw [BitVec.toNat_setWidth, hrt_n, Nat.mod_eq_of_lt (by omega)]
+                    rw [BitVec.toNat_setWidth, hrt_n, Nat.mod_eq_of_lt (lt64_of_lt32 hrt32)]
+                  have hmul : rt * 4 < 2 ^ 64 :=
+                    Nat.lt_trans (Nat.mul_lt_mul_of_pos_right hrt32 (by decide)) (by decide)
                   rw [BitVec.toNat_mul, h64, show (4#64).toNat = 4 from rfl,
-                    Nat.mod_eq_of_lt (by omega)]; omega
+                    Nat.mod_eq_of_lt hmul]
+                  exact ⟨Nat.mul_div_cancel _ (by decide), Nat.mul_mod_left ..⟩
                 have h1 := hrt4.1; have h2 := hrt4.2
-                have hmp_rt : mp[rt]'(by omega) = mp.getD rt 0#32 := by
-                  simp [List.getD_eq_getElem?_getD, show rt < mp.length by omega]
+                have hrt_mp : rt < mp.length := hMpLen.symm ▸ hrt_lt
+                have hmp_rt : mp[rt]'hrt_mp = mp.getD rt 0#32 := by
+                  simp [List.getD_eq_getElem?_getD, hrt_mp]
                 sym =>
                   fsteps_nogrp
                   ftactic =>
                     refine wp_call_of_spec _ _
-                      (hPack (wb, outPtr, outCap, mp[rt]'(by omega), ()) mS _ X ?_)
+                      (hPack (wb, outPtr, outCap, mp[rt]'hrt_mp, ()) mS _ X ?_)
                     rw [hmp_rt]
                     refine ⟨cfg, s, eRoot, outBs, array (t := i32) pMp mp ⋆ WPad ⋆ R,
                       rfl, hCfgWf, hInvS, hrt_lt_s, hndOut, hOutCap, hOutFit,
@@ -731,7 +817,14 @@ private theorem bvp1_rewrite_st_init_wp {Γ : Env} {Q : Post [i64]} {X : XPost} 
       dsimp only [cfg]
       have h2 := u32At_lt inBs 2; have h3 := u32At_lt inBs 3
       have h4 := u32At_lt inBs 4; have htl := hValid.total_len
-      unfold u32Bound at h2 h3 h4; omega,
+      unfold u32Bound at h2 h3 h4
+      have h2m : 2 * u32At inBs 2 < 2 * 2 ^ 32 := Nat.mul_lt_mul_of_pos_left h2 (by decide)
+      have h3m : 5 * u32At inBs 3 < 5 * 2 ^ 32 := Nat.mul_lt_mul_of_pos_left h3 (by decide)
+      rw [← htl]
+      exact Nat.lt_trans
+        (Nat.mul_lt_mul_of_pos_left
+          (Nat.add_lt_add (Nat.add_lt_add (Nat.add_lt_add_left h2m 8) h4) h3m) (by decide))
+        (by decide),
       hCwCapLt, hNdCapLt, hParsed.vars_get⟩
   have hmSt0 : (array (t := i64) wb st0 ⋆
       (array (t := i32) pCw cw0 ⋆ array (t := i32) pNd nd0 ⋆
@@ -764,31 +857,31 @@ private theorem bvp1_rewrite_st_init_wp {Γ : Env} {Q : Post [i64]} {X : XPost} 
           BitVec.ofNat 64 (u32At inBs 2) := by
         apply BitVec.eq_of_toNat_eq
         rw [BitVec.toNat_setWidth, hnv_n, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega : nv < 2 ^ 64)]
+          Nat.mod_eq_of_lt (lt64_of_lt32 hnv_lt)]
       have hnn64 : BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 3)) =
           BitVec.ofNat 64 (u32At inBs 3) := by
         apply BitVec.eq_of_toNat_eq
         rw [BitVec.toNat_setWidth, hnn_n, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega : nn < 2 ^ 64)]
+          Nat.mod_eq_of_lt (lt64_of_lt32 hnn_lt)]
       have hnc64 : BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 4)) =
           BitVec.ofNat 64 (u32At inBs 4) := by
         apply BitVec.eq_of_toNat_eq
         rw [BitVec.toNat_setWidth, hnc_n, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega : nc < 2 ^ 64)]
+          Nat.mod_eq_of_lt (lt64_of_lt32 hnc_lt)]
       have hrt64 : BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 5)) =
           BitVec.ofNat 64 (u32At inBs 5) := by
         apply BitVec.eq_of_toNat_eq
         rw [BitVec.toNat_setWidth, hrt_n, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega : rt < 2 ^ 64)]
+          Nat.mod_eq_of_lt (lt64_of_lt32 (Nat.lt_trans hrt_lt hnn_lt))]
       have hcw64 : (BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 4)) +
           BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 3)) * 4#64 + 32#64) =
           BitVec.ofNat 64 cwCap := by
         apply BitVec.eq_of_toNat_eq
-        rw [hCwCapBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+        rw [hCwCapBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (lt64_of_lt_cap hCwCapLt)]
       have hnd64 : (BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 3)) * 4#64 +
           32#64) = BitVec.ofNat 64 ndCap := by
         apply BitVec.eq_of_toNat_eq
-        rw [hNdCapBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+        rw [hNdCapBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (lt64_of_lt_cap hNdCapLt)]
       have hCwB64 : ((BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 4)) +
           BitVec.setWidth 64 (BitVec.ofNat 32 (u32At inBs 3)) * 4#64 + 32#64) <<<
             2 + 7#64 &&& 18446744073709551608#64) =
@@ -827,7 +920,7 @@ private theorem bvp1_rewrite_bytes_wp (Γ : Env)
     ∀ xs m Q X, bvp1RewriteBytesSpec xs m Q X → Func.wp Γ bvp1_rewrite_bytes_body xs m Q X := by
   rintro ⟨inPtr, inLen, outPtr, outCap, workPtr, workCap, ⟨⟩⟩ mem Q X
     ⟨inBs, outBs, workBs, R, hm, hInLen, hOutCap, hWorkCap, hInFit, hOutFit, hWorkFit, hQ⟩
-  unfold Func.wp bvp1_rewrite_bytes_body
+  dsimp only [Func.wp, bvp1_rewrite_bytes_body]
   have hRet0 : ∀ ob wb m', ob.length = outBs.length → wb.length = workBs.length →
       (bytes inPtr inBs ⋆ bytes outPtr ob ⋆ bytes workPtr wb ⋆ R) m' →
       Q (0#64, ()) m' := fun ob wb m' ho hw hm' =>
@@ -854,7 +947,9 @@ private theorem bvp1_rewrite_bytes_wp (Γ : Env)
             have hPadCap : padBv.toNat + 128 ≤ workBs.length := by
               have h : ¬ workCap.toNat < (padBv + 128#64).toNat := by assumption
               rw [BitVec.toNat_add, show (128#64).toNat = 128 from rfl,
-                Nat.mod_eq_of_lt (by omega), hWorkCap] at h; omega
+                Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.add_le_add_right hPadLe 128) (by decide)),
+                hWorkCap] at h
+              exact Nat.le_of_not_lt h
             refine wp_rw_rd32_hdr4 hRd hGe32 hInFit (by fperm hm) ?_
             let nv := u32At inBs 2; let nn := u32At inBs 3
             let nc := u32At inBs 4; let rt := u32At inBs 5
@@ -880,30 +975,80 @@ private theorem bvp1_rewrite_bytes_wp (Γ : Env)
                     have h4 : (4 : BitVec 64).toNat = 4 := rfl
                     have h32 : (32 : BitVec 64).toNat = 32 := rfl
                     have hcap : (268435455 : BitVec 64).toNat = 268435455 := rfl
+                    have hnn4_32 : u32At inBs 3 * 4 + 32 < 2 ^ 64 :=
+                      Nat.lt_trans (Nat.add_lt_add_right
+                        (Nat.mul_lt_mul_of_pos_right hnn_lt (by decide)) 32) (by decide)
                     rw [hcap, h4, h32, Nat.mod_eq_of_lt hnn_lt,
-                      Nat.mod_eq_of_lt (by omega : u32At inBs 3 < 2 ^ 64)] at hNdOk
-                    omega
+                      Nat.mod_eq_of_lt (lt64_of_lt32 hnn_lt), Nat.mod_eq_of_lt hnn4_32] at hNdOk
+                    rw [Nat.mul_comm 4]
+                    exact Nat.lt_of_not_ge hNdOk
                   have hCwCapLt : cwCap < 0x0FFFFFFF := by
                     dsimp only [cwCap, nc, nn] at *
                     have h4 : (4 : BitVec 64).toNat = 4 := rfl
                     have h32 : (32 : BitVec 64).toNat = 32 := rfl
                     have hcap : (268435455 : BitVec 64).toNat = 268435455 := rfl
+                    have hnc4_32 : u32At inBs 4 + u32At inBs 3 * 4 + 32 < 2 ^ 64 :=
+                      Nat.lt_trans (Nat.add_lt_add_right (Nat.add_lt_add hnc_lt
+                        (Nat.mul_lt_mul_of_pos_right hnn_lt (by decide))) 32) (by decide)
                     rw [hcap, h4, h32, Nat.mod_eq_of_lt hnc_lt, Nat.mod_eq_of_lt hnn_lt,
-                      Nat.mod_eq_of_lt (by omega : u32At inBs 3 < 2 ^ 64)] at hCwOk
-                    omega
+                      Nat.mod_eq_of_lt (lt64_of_lt32 hnn_lt), Nat.mod_eq_of_lt hnc4_32] at hCwOk
+                    rw [Nat.mul_comm 4]
+                    exact Nat.lt_of_not_ge hCwOk
                   obtain ⟨_, _, hCwBytes, hNdBytes, hKbBytes, hMpBytes, _, _, _⟩ :=
                     rw_cap_byte_eqs inBs hNdCapLt hCwCapLt
                   have hNeedLe : padBv.toNat + 128 + align8 (4 * cwCap) + align8 (20 * ndCap) +
                       8 * ndCap + 8 * ndCap + 4 * 4096 + align8 (4 * nn) ≤ workBs.length := by
-                    have hcwa := align8_le (4 * cwCap); have hnda := align8_le (20 * ndCap)
-                    have hmpa := align8_le (4 * nn)
+                    have hnn_cap : nn < 0x0FFFFFFF :=
+                      Nat.lt_of_le_of_lt
+                        (Nat.le_trans (Nat.le_mul_of_pos_left nn (by decide : 0 < 4))
+                          (Nat.le_add_right _ 32)) hNdCapLt
+                    have hCwB_lt : align8 (4 * cwCap) < 4 * 0x0FFFFFFF + 7 :=
+                      Nat.lt_of_le_of_lt (align8_le (4 * cwCap))
+                        (Nat.add_lt_add_right
+                          (Nat.mul_lt_mul_of_pos_left hCwCapLt (by decide : 0 < 4)) 7)
+                    have hNdB_lt : align8 (20 * ndCap) < 20 * 0x0FFFFFFF + 7 :=
+                      Nat.lt_of_le_of_lt (align8_le (20 * ndCap))
+                        (Nat.add_lt_add_right
+                          (Nat.mul_lt_mul_of_pos_left hNdCapLt (by decide : 0 < 20)) 7)
+                    have hKbB_lt : 8 * ndCap < 8 * 0x0FFFFFFF :=
+                      Nat.mul_lt_mul_of_pos_left hNdCapLt (by decide : 0 < 8)
+                    have hMpB_lt : align8 (4 * nn) < 4 * 0x0FFFFFFF + 7 :=
+                      Nat.lt_of_le_of_lt (align8_le (4 * nn))
+                        (Nat.add_lt_add_right
+                          (Nat.mul_lt_mul_of_pos_left hnn_cap (by decide : 0 < 4)) 7)
+                    have hRhsLt : 128 + align8 (4 * cwCap) + align8 (20 * ndCap) +
+                        8 * ndCap + 8 * ndCap + 4 * 4096 + align8 (4 * nn) < 2 ^ 64 :=
+                      Nat.lt_trans (Nat.add_lt_add (Nat.add_lt_add_right (Nat.add_lt_add
+                        (Nat.add_lt_add (Nat.add_lt_add (Nat.add_lt_add_left hCwB_lt 128) hNdB_lt)
+                          hKbB_lt) hKbB_lt) (4 * 4096)) hMpB_lt) (by decide)
+                    have hPadLeW : padBv.toNat ≤ workBs.length :=
+                      Nat.le_trans (Nat.le_add_right _ 128) hPadCap
+                    have hLhsEq : (2 ^ 64 - padBv.toNat + workBs.length) % 2 ^ 64 =
+                        workBs.length - padBv.toNat := by
+                      have hwEq : workBs.length = padBv.toNat + (workBs.length - padBv.toNat) :=
+                        (Nat.add_sub_of_le hPadLeW).symm
+                      have hsum : 2 ^ 64 - padBv.toNat + workBs.length =
+                          2 ^ 64 + (workBs.length - padBv.toNat) := by
+                        calc 2 ^ 64 - padBv.toNat + workBs.length
+                            = 2 ^ 64 - padBv.toNat + (padBv.toNat + (workBs.length - padBv.toNat))
+                              := by conv => lhs; rw [hwEq]
+                          _ = (2 ^ 64 - padBv.toNat + padBv.toNat) + (workBs.length - padBv.toNat)
+                              := (Nat.add_assoc ..).symm
+                          _ = 2 ^ 64 + (workBs.length - padBv.toNat) := by
+                              rw [Nat.sub_add_cancel
+                                (Nat.le_trans hPadLe (by decide : 7 ≤ 2 ^ 64))]
+                      rw [hsum, Nat.add_mod_left, Nat.mod_eq_of_lt
+                        (Nat.lt_of_le_of_lt (Nat.sub_le _ _) (Nat.lt_trans hWorkFit (by decide)))]
                     have hht : ((4096 : BitVec 64) <<< (2 : Nat)).toNat = 4 * 4096 := by decide
                     have h128 : (128 : BitVec 64).toNat = 128 := rfl
                     have hle := hc
                     rw [hCwBytes, hNdBytes, hKbBytes, hMpBytes, hht, h128] at hle
                     have hpadEq : (8 - (workPtr &&& 7) &&& 7 : BitVec 64).toNat = padBv.toNat := rfl
-                    rw [hpadEq, hWorkCap] at hle
-                    dsimp only [cwCap, ndCap, nc, nn] at hcwa hnda hmpa hNdCapLt hCwCapLt ⊢; omega
+                    rw [hpadEq, hWorkCap, hLhsEq, Nat.mod_eq_of_lt hRhsLt] at hle
+                    have h1 := Nat.add_le_add_left (Nat.le_of_not_lt hle) padBv.toNat
+                    rw [Nat.add_sub_of_le hPadLeW] at h1
+                    simp only [Nat.add_assoc] at h1 ⊢
+                    exact h1
                   exact bvp1_rewrite_st_init_wp
                     (afterInit := fun wb pHt => rwLoopsExpr wb pHt outPtr outCap
                       (BitVec.ofNat 32 (u32At inBs 3)) (BitVec.ofNat 32 (u32At inBs 5)))

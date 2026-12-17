@@ -354,7 +354,7 @@ private theorem runCoreSliceClosedLoop_add' (cid : CoreId) (s : CoreSliceLocalSt
   | zero => simp [runCoreSliceClosedLoop]
   | succ m ih =>
     simp only [Nat.succ_add, runCoreSliceClosedLoop]
-    rw [ih _ _ (t0 + 1), show t0 + 1 + m = t0 + (m + 1) by omega]
+    rw [ih _ _ (t0 + 1), Nat.add_assoc, Nat.add_comm 1 m]
 
 /-- Generalized multi-cycle `CoreSlice` ↔ `runPicoCoreStream` simulation under
 `CoreSliceLocalOrIdleOk` and `sliceEffectiveReadysStream`. -/
@@ -376,7 +376,7 @@ theorem coreSlice_imem_refines_stepPicoCore_orIdle (cid : CoreId) (s0 : CoreSlic
     induction K with
     | zero => exact ⟨Or.inl rfl, rfl⟩
     | succ m ih =>
-      have hPrev := ih (fun j hj => hLocal j (by omega))
+      have hPrev := ih (fun j hj => hLocal j (Nat.lt_succ_of_lt hj))
       dsimp only at hPrev ⊢
       rw [runPicoCoreStream_add, runCoreSliceClosedLoop_add']
       dsimp only; rw [runPicoCoreStream_one]
@@ -385,7 +385,7 @@ theorem coreSlice_imem_refines_stepPicoCore_orIdle (cid : CoreId) (s0 : CoreSlic
         (sliceEnvsStream cid s0 sh0 pins t0) (sliceEffectiveReadysStream cid s0 sh0 pins t0) t0 m
         with ⟨qm, shPm⟩
       rw [hm, hp] at hPrev; rcases hPrev with ⟨hrelM, rfl⟩
-      have hLocM := hLocal m (by omega); rw [hm] at hLocM
+      have hLocM := hLocal m (Nat.lt_succ_self m); rw [hm] at hLocM
       have hEnvM : sliceEnvsStream cid s0 sh0 pins t0 (t0 + m) = sliceEnvOf sm.pcSt := by
         unfold sliceEnvsStream; rw [Nat.add_sub_cancel_left, hm]
       have hRdyM : sliceEffectiveReadysStream cid s0 sh0 pins t0 (t0 + m) =
@@ -421,15 +421,15 @@ private theorem runPicoCoreStream_wait_sh_const (cid : CoreId) (shared : BioShar
     | false =>
       obtain ⟨q1, hstep, hP1⟩ := hstut q0 t0 hP0 hr
       obtain ⟨d, qR, hrun, hsh, hPR, hrR⟩ :=
-        ih q1 (t0 + 1) hP1 (by rw [show t0 + 1 + m = t0 + (m + 1) by omega]; exact hn)
-      refine ⟨d + 1, qR, ?_, ?_, hPR, by rw [show t0 + (d + 1) = t0 + 1 + d by omega]; exact hrR⟩
+        ih q1 (t0 + 1) hP1 (by rwa [Nat.add_assoc, Nat.add_comm 1 m])
+      refine ⟨d + 1, qR, ?_, ?_, hPR, by rwa [Nat.add_assoc, Nat.add_comm 1 d] at hrR⟩
       · rw [Nat.add_comm d 1, runPicoCoreStream_add, runPicoCoreStream_one, hr, hstep]; exact hrun
       · intro j hj
         cases j with
         | zero => rfl
         | succ j' =>
           rw [Nat.add_comm j' 1, runPicoCoreStream_add, runPicoCoreStream_one, hr, hstep]
-          exact hsh j' (by omega)
+          exact hsh j' (Nat.le_of_succ_le_succ hj)
 
 /-- `fetchWait_to_ready_stream` strengthened with intermediate shared-state constancy
 (`∀ j ≤ k, sh_j = shared`) so first-event-assertion cycles are uniquely determined. -/
@@ -490,12 +490,13 @@ theorem fetchWait_to_ready_sh_const (cid : CoreId) (q : PicoRv32State)
       (by rw [hstep1.2]; exact hrm.1) (by rw [hstep1.2]; exact hrm.2.1)
       (by rw [hstep1.2]; exact hrm.2.2.1) hnqr hnqrPc hfmi hadv
     rcases hpost with ⟨_, _, hlt, _⟩ | ⟨_, hcb, hst'⟩
-    · omega
+    · exact absurd (Nat.lt_of_lt_of_le hlt hle) (Nat.not_lt_zero _)
     · refine ⟨1, _, by decide, hstep1.1, fun j hj => ?_, hcb, hst'⟩
-      have hc : j = 0 ∨ j = 1 := by omega
-      rcases hc with rfl | rfl
-      · rfl
-      · rw [runPicoCoreStream_one, hstep1.1]
+      cases j with
+      | zero => rfl
+      | succ j' =>
+        have h0 : j' = 0 := Nat.le_zero.mp (Nat.le_of_succ_le_succ hj)
+        subst h0; rw [runPicoCoreStream_one, hstep1.1]
   | succ m ih =>
     intro q t hle hrm hcs hst hbr hnpc hfmi hnqr
     have hready : ∃ (d : Nat) (qR : PicoRv32State),
@@ -559,17 +560,20 @@ theorem fetchWait_to_ready_sh_const (cid : CoreId) (q : PicoRv32State)
       rw [runPicoCoreStream_add, hrunD]; dsimp only; rw [runPicoCoreStream_one]; exact hstep1.1
     rcases hpost with ⟨_, _, hlt, hcs1, hst1, hbr1, hnpc1, hfmi1, hnqr1, hrm1⟩ | ⟨_, hcb1, hst1⟩
     · obtain ⟨k2, q2, hk2, hrun2, hsh2, hcb2, hst2⟩ :=
-        ih q1 (t + (d + 1)) (by omega) hrm1 hcs1 hst1 hbr1 hnpc1 hfmi1 hnqr1
-      refine ⟨d + 1 + k2, q2, by omega, by rw [runPicoCoreStream_add, hrunD1]; exact hrun2,
-        fun j hj => ?_, hcb2, hst2⟩
+        ih q1 (t + (d + 1)) (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le hlt hleR))
+          hrm1 hcs1 hst1 hbr1 hnpc1 hfmi1 hnqr1
+      refine ⟨d + 1 + k2, q2, Nat.lt_of_lt_of_le (Nat.succ_pos d) (Nat.le_add_right _ _),
+        by rw [runPicoCoreStream_add, hrunD1]; exact hrun2, fun j hj => ?_, hcb2, hst2⟩
       by_cases hjd : j ≤ d
       · exact hshD j hjd
-      · have hj1 : j = d + 1 + (j - (d + 1)) := by omega
-        rw [hj1, runPicoCoreStream_add, hrunD1]; exact hsh2 (j - (d + 1)) (by omega)
-    · refine ⟨d + 1, q1, by omega, hrunD1, fun j hj => ?_, hcb1, hst1⟩
+      · have hjge : d + 1 ≤ j := Nat.lt_of_not_ge hjd
+        have hj1 : j = d + 1 + (j - (d + 1)) := (Nat.add_sub_of_le hjge).symm
+        rw [hj1, runPicoCoreStream_add, hrunD1]
+        exact hsh2 (j - (d + 1)) (Nat.sub_le_of_le_add (by rwa [Nat.add_comm]))
+    · refine ⟨d + 1, q1, Nat.succ_pos d, hrunD1, fun j hj => ?_, hcb1, hst1⟩
       by_cases hjd : j ≤ d
       · exact hshD j hjd
-      · have hjeq : j = d + 1 := by omega
+      · have hjeq : j = d + 1 := Nat.le_antisymm hj (Nat.lt_of_not_ge hjd)
         subst hjeq; rw [hrunD1]
 
 /-! ## 4. Full-Memory `st100.rams` Characterization & Fast Periodic-Orbit Witness (`<= std3`) -/
@@ -603,7 +607,15 @@ theorem fiveCore_st100_rams_mem_eq (initRams : BioRams4) (c : CoreId) :
   have hDrives : DrivesImemWordList fiveCoreImemLoadList fiveCoreImemLoadTrace := by
     intro idx hIdx
     have hLen : fiveCoreImemLoadList.length = 25 := rfl
-    have hIdxLt : idx < 25 := by omega
+    have hIdxLt : idx < 25 := hLen ▸ hIdx
+    have h4Lt : ∀ d < 4, 4 * idx + d < 100 := fun d hd =>
+      Nat.lt_of_lt_of_le (Nat.add_lt_add_left hd _)
+        (Nat.le_trans (Nat.add_le_add_right (Nat.mul_le_mul_left 4 (Nat.le_sub_one_of_lt hIdxLt)) 4)
+          (by decide))
+    have h4Div : ∀ d < 4, (4 * idx + d) / 4 = idx := fun d hd => by
+      rw [Nat.mul_add_div (by decide), Nat.div_eq_of_lt hd, Nat.add_zero]
+    have h4Mod : ∀ d < 4, (4 * idx + d) % 4 = d := fun d hd => by
+      rw [Nat.mul_add_mod, Nat.mod_eq_of_lt hd]
     have hGetD : fiveCoreImemLoadList.getD idx (⟨0, by decide⟩, 0#10, 0#32) =
         fiveCoreImemLoadList[idx] := by
       rw [List.getD_eq_getElem?_getD, getElem?_pos fiveCoreImemLoadList idx hIdx]; rfl
@@ -613,28 +625,23 @@ theorem fiveCore_st100_rams_mem_eq (initRams : BioRams4) (c : CoreId) :
     · have hp := fiveCoreImemLoadTrace_pins (4 * idx + d)
       exact ⟨hp.2.1, hp.2.2.1, hp.2.2.2.1, hp.2.2.2.2.1, hp.2.2.2.2.2⟩
     · unfold fiveCoreImemLoadTrace
-      simp only [show 4 * idx + 0 < 100 by omega, ↓reduceIte,
-        show (4 * idx + 0) / 4 = idx by omega, show (4 * idx + 0) % 4 = 0 by omega, hGetD,
+      simp only [h4Lt 0 (by decide), ↓reduceIte, h4Div 0 (by decide), h4Mod 0 (by decide), hGetD,
         show (0 : Nat) < 2 by decide]
       exact bioClosedInApbImem_mk_self' j _
     · unfold fiveCoreImemLoadTrace
-      simp only [show 4 * idx + 1 < 100 by omega, ↓reduceIte,
-        show (4 * idx + 1) / 4 = idx by omega, show (4 * idx + 1) % 4 = 1 by omega, hGetD,
+      simp only [h4Lt 1 (by decide), ↓reduceIte, h4Div 1 (by decide), h4Mod 1 (by decide), hGetD,
         show (1 : Nat) < 2 by decide]
       exact bioClosedInApbImem_mk_self' j _
     · unfold fiveCoreImemLoadTrace
-      simp only [show 4 * idx + 2 < 100 by omega, ↓reduceIte,
-        show (4 * idx + 2) / 4 = idx by omega, show (4 * idx + 2) % 4 = 2 by omega, hGetD,
+      simp only [h4Lt 2 (by decide), ↓reduceIte, h4Div 2 (by decide), h4Mod 2 (by decide), hGetD,
         show ¬((2 : Nat) < 2) by decide]
       exact congrArg (·.psel) (bioClosedInApbImem_mk_self' j _)
     · unfold fiveCoreImemLoadTrace
-      simp only [show 4 * idx + 3 < 100 by omega, ↓reduceIte,
-        show (4 * idx + 3) / 4 = idx by omega, show (4 * idx + 3) % 4 = 3 by omega, hGetD,
+      simp only [h4Lt 3 (by decide), ↓reduceIte, h4Div 3 (by decide), h4Mod 3 (by decide), hGetD,
         show ¬((3 : Nat) < 2) by decide]
       exact congrArg (·.psel) (bioClosedInApbImem_mk_self' j _)
     · unfold fiveCoreImemLoadTrace
-      simp only [show 4 * idx + d < 100 by omega, ↓reduceIte,
-        show (4 * idx + d) / 4 = idx by omega, hGetD]
+      simp only [h4Lt d hd, ↓reduceIte, h4Div d hd, hGetD]
       by_cases hp : (4 * idx + d) % 4 < 2
       · simp only [hp, ↓reduceIte, bioClosedInApbImem_mk_ne' j k _ hne]; rfl
       · simp only [hp, ↓reduceIte, bioClosedInApbImem_mk_ne' j k _ hne]; rfl
@@ -1191,7 +1198,7 @@ private theorem checkPreGo_sound (cid : CoreId) (s0 : CoreSliceLocalState)
       CoreSliceLocalOrIdleOk cid p.1 p.2 ∧
       (p.1.coreSt.core.mem.mem_wstrb = 0#4 ∨ p.1.coreSt.core.mem.mem_valid = 0#1) := by
   induction n generalizing s0 sh0 with
-  | zero => exact ⟨rfl, fun _ hj => by omega⟩
+  | zero => exact ⟨rfl, fun _ hj => absurd hj (Nat.not_lt_zero _)⟩
   | succ m ih =>
     dsimp only [checkPreGo] at h ⊢
     cases hok : (sliceLocalOrIdleOkB cid s0 sh0 &&
@@ -1204,7 +1211,7 @@ private theorem checkPreGo_sound (cid : CoreId) (s0 : CoreSliceLocalState)
       refine ⟨hEnd, fun j hj => ?_⟩
       cases j with
       | zero => exact ⟨sliceLocalOrIdleOk_of_bool hok.1, hok.2⟩
-      | succ j' => exact hAll j' (by omega)
+      | succ j' => exact hAll j' (Nat.lt_of_succ_lt_succ hj)
 
 private theorem checkTailGo_sound (cid : CoreId) (s0 : CoreSliceLocalState)
     (sh0 : BioSharedState) (anyR : Bool) (n : Nat)
@@ -1223,7 +1230,8 @@ private theorem checkTailGo_sound (cid : CoreId) (s0 : CoreSliceLocalState)
     ((checkTailGo cid s0 sh0 anyR n).2.1 = true →
       anyR = true ∨ ∃ r < n, sliceEffectiveReady (runSliceFast cid s0 sh0 r).1 = true) := by
   induction n generalizing s0 sh0 anyR with
-  | zero => exact ⟨rfl, fun _ hj => by omega, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, Or.inl⟩
+  | zero =>
+    exact ⟨rfl, fun _ hj => absurd hj (Nat.not_lt_zero _), ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, Or.inl⟩
   | succ m ih =>
     dsimp only [checkTailGo] at h ⊢
     cases hok : sliceTailStepOkB cid s0 sh0 with
@@ -1239,7 +1247,7 @@ private theorem checkTailGo_sound (cid : CoreId) (s0 : CoreSliceLocalState)
       refine ⟨hEnd, fun j hj => ?_, ?_, fun hR => ?_⟩
       · cases j with
         | zero => exact ⟨sliceLocalOrIdleOk_of_bool hlocB, hEn, hr1, hr2, hNoSt⟩
-        | succ j' => exact hAll j' (by omega)
+        | succ j' => exact hAll j' (Nat.lt_of_succ_lt_succ hj)
       · exact ⟨hMem.1.trans hPres.1, hMem.2.1.trans hPres.2.1, hMem.2.2.1.trans hPres.2.2.1,
           hMem.2.2.2.1.trans hPres.2.2.2.1, hMem.2.2.2.2.1.trans hPres.2.2.2.2.1,
           hMem.2.2.2.2.2.trans hPres.2.2.2.2.2⟩
@@ -1247,8 +1255,8 @@ private theorem checkTailGo_sound (cid : CoreId) (s0 : CoreSliceLocalState)
         · simp only [Bool.or_eq_true] at hOr
           rcases hOr with hA | hNow
           · exact Or.inl hA
-          · exact Or.inr ⟨0, by omega, hNow⟩
-        · exact Or.inr ⟨r + 1, by omega, hsr⟩
+          · exact Or.inr ⟨0, Nat.succ_pos m, hNow⟩
+        · exact Or.inr ⟨r + 1, Nat.succ_lt_succ hr, hsr⟩
 
 private theorem slicePeriodMatch_sound {sA sB : CoreSliceLocalState} {shA shB : BioSharedState}
     (hm : slicePeriodMatchB sA shA sB shB = true)
@@ -1292,15 +1300,15 @@ private theorem runSliceFast_clk_irrel (cid : CoreId) (s : CoreSliceLocalState)
   induction k generalizing s sh c with
   | zero => simp [runSliceFast, withClk]
   | succ m ih =>
-    have h0 := hTail 0 (by omega)
+    have h0 := hTail 0 (Nat.succ_pos m)
     dsimp only [runSliceFast] at h0 ⊢
     rw [stepSliceFast_clk_irrel cid s sh c h0.1 h0.2.1 h0.2.2]
     dsimp only
-    rw [ih _ _ (c + 1#30) (fun j hj => hTail (j + 1) (by omega))]
+    rw [ih _ _ (c + 1#30) (fun j hj => hTail (j + 1) (Nat.succ_lt_succ hj))]
     dsimp only; congr 1; unfold withClk; congr 1
     simp only [PerCoreGlueState.mk.injEq, true_and]
     rw [BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    rw [show (1#30 : BitVec 30) = BitVec.ofNat 30 1 from rfl, ← BitVec.ofNat_add, Nat.add_comm]
 
 private theorem coreSliceStreamOk_of_periodic (cid : CoreId) (s0 : CoreSliceLocalState)
     (sh0 : BioSharedState) (t0 tStart per : Nat) (hPer : 0 < per)
@@ -1353,8 +1361,7 @@ private theorem coreSliceStreamOk_of_periodic (cid : CoreId) (s0 : CoreSliceLoca
         runSliceFast cid s0 sh0 j = (withClk p.1 c, p.2) := by
       intro j hj
       have hdiv : j = tStart + ((j - tStart) / per * per + (j - tStart) % per) := by
-        have hdm := Nat.div_add_mod (j - tStart) per
-        rw [Nat.mul_comm] at hdm; omega
+        rw [Nat.mul_comm, Nat.div_add_mod, Nat.add_sub_of_le hj]
       have hdiv' : runSliceFast cid s0 sh0 j =
           runSliceFast cid s0 sh0 (tStart + ((j - tStart) / per * per + (j - tStart) % per)) :=
         congrArg (runSliceFast cid s0 sh0) hdiv
@@ -1367,31 +1374,40 @@ private theorem coreSliceStreamOk_of_periodic (cid : CoreId) (s0 : CoreSliceLoca
     refine ⟨⟨?_, ?_⟩, ?_⟩
     · intro t
       let q := (t - t0) + tStart
-      have hge : tStart + q * per + rRdy ≥ t - t0 := by
-        have hmul : q ≤ q * per := Nat.le_mul_of_pos_right q hPer
-        omega
+      have hge : t - t0 ≤ tStart + q * per + rRdy :=
+        Nat.le_trans (Nat.le_add_right _ tStart)
+          (Nat.le_trans (Nat.le_mul_of_pos_right q hPer)
+            (Nat.le_trans (Nat.le_add_left _ tStart) (Nat.le_add_right _ rRdy)))
+      have hgeT : t ≤ t0 + (tStart + q * per + rRdy) := by
+        by_cases ht : t ≤ t0
+        · exact Nat.le_trans ht (Nat.le_add_right _ _)
+        · have hlt := Nat.lt_of_not_ge ht
+          calc t = t0 + (t - t0) := (Nat.add_sub_of_le (Nat.le_of_lt hlt)).symm
+            _ ≤ t0 + (tStart + q * per + rRdy) := Nat.add_le_add_left hge t0
       refine ⟨t0 + tStart + q * per + rRdy - t, ?_⟩
       unfold sliceEffectiveReadysStream
       rw [runSliceFast_eq]
-      have hsub : t + (t0 + tStart + q * per + rRdy - t) - t0 = tStart + q * per + rRdy := by omega
+      have hsub : t + (t0 + tStart + q * per + rRdy - t) - t0 = tStart + q * per + rRdy := by
+        rw [Nat.add_assoc t0, Nat.add_assoc t0, Nat.add_sub_of_le hgeT, Nat.add_sub_cancel_left]
       rw [hsub]
-      obtain ⟨c, hc⟩ := hOrbit (tStart + q * per + rRdy) (by omega)
+      obtain ⟨c, hc⟩ := hOrbit (tStart + q * per + rRdy)
+        (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))
       rw [hc]
       have hmod : (tStart + q * per + rRdy - tStart) % per = rRdy := by
-        rw [show tStart + q * per + rRdy - tStart = rRdy + per * q by rw [Nat.mul_comm]; omega,
+        rw [Nat.add_assoc, Nat.add_sub_cancel_left, Nat.add_comm, Nat.mul_comm,
             Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hrLt]
       rw [hmod]; exact hRdyAt
     · intro j
       rw [runSliceFast_eq]
       by_cases hlt : j < tStart
       · exact (hPreOk j hlt).1
-      · obtain ⟨c, hc⟩ := hOrbit j (by omega)
+      · obtain ⟨c, hc⟩ := hOrbit j (Nat.le_of_not_lt hlt)
         rw [hc]
         exact (hTailOk ((j - tStart) % per) (Nat.mod_lt _ hPer)).1
     · intro j
       by_cases hlt : j < tStart
       · exact (hPreOk j hlt).2
-      · obtain ⟨c, hc⟩ := hOrbit j (by omega)
+      · obtain ⟨c, hc⟩ := hOrbit j (Nat.le_of_not_lt hlt)
         rw [hc]
         exact (hTailOk ((j - tStart) % per) (Nat.mod_lt _ hPer)).2.2.2.2
 
@@ -1406,9 +1422,9 @@ private theorem runSliceFast_imems_frame (cid : CoreId) (s0 : CoreSliceLocalStat
   | zero => rfl
   | succ m ih =>
     dsimp only [runSliceFast]
-    rw [stepSliceFast_imems_frame cid s0 sh0 im2 (hNoSt 0 (by omega))]
+    rw [stepSliceFast_imems_frame cid s0 sh0 im2 (hNoSt 0 (Nat.succ_pos m))]
     dsimp only
-    exact ih _ _ (fun j hj => hNoSt (j + 1) (by omega))
+    exact ih _ _ (fun j hj => hNoSt (j + 1) (Nat.succ_lt_succ hj))
 
 private theorem lift_streamOk_imems (cid : CoreId) (s0 : CoreSliceLocalState)
     (sh0 : BioSharedState) (im2 : Vec4 Imem) (t0 : Nat)
@@ -1467,18 +1483,23 @@ private theorem lookup_localImemRange (r : Bioram1kx32State) (start n : Nat) (a 
     (hLo : start ≤ a.toNat) (hHi : a.toNat < start + n) (hBnd : start + n ≤ 1024) :
     List.lookup a (localImemRange r start n) = some (r.mem a) := by
   induction n generalizing start with
-  | zero => omega
+  | zero => exact absurd hHi (Nat.not_lt.mpr (by rwa [Nat.add_zero]))
   | succ m ih =>
     dsimp only [localImemRange, List.lookup]
+    have hStLt : start < 2 ^ 10 :=
+      Nat.lt_of_lt_of_le (Nat.lt_of_le_of_lt (Nat.le_add_right _ m) (Nat.lt_succ_self _)) hBnd
     by_cases hEq : a.toNat = start
     · have hbv : a = BitVec.ofNat 10 start := BitVec.eq_of_toNat_eq (by
-        simp [BitVec.toNat_ofNat, hEq, Nat.mod_eq_of_lt (by omega : start < 2 ^ 10)])
+        simp [BitVec.toNat_ofNat, hEq, Nat.mod_eq_of_lt hStLt])
       rw [hbv]; simp
     · have hne : (a == BitVec.ofNat 10 start) = false := beq_false_of_ne fun h => by
         have hn := congrArg BitVec.toNat h
-        simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : start < 2 ^ 10)] at hn
+        simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hStLt] at hn
         exact hEq hn
-      rw [hne]; exact ih (start + 1) (by omega) (by omega) (by omega)
+      rw [hne]
+      exact ih (start + 1) (Nat.lt_of_le_of_ne hLo (Ne.symm hEq))
+        (by rwa [Nat.add_assoc, Nat.add_comm 1 m])
+        (by rwa [Nat.add_assoc, Nat.add_comm 1 m])
 
 private def mkDeadBeefImem (c : CoreId) : Imem :=
   ⟨localImemRange (mkDeadBeefRam c) 0 1024⟩
@@ -1587,7 +1608,7 @@ private theorem runSliceFast_ramQ_irrel_4 (cid : CoreId) (sh : BioSharedState) (
     stepSliceFast_modCap_eq cid sQ3 s3 shQ3 hMod3 hq3
   have hEqGe4 : ∀ j ≥ 4, runSliceFast cid sQ sh j = runSliceFast cid s0 sh j := by
     intro j hj
-    have hj4 : j = 4 + (j - 4) := by omega
+    have hj4 : j = 4 + (j - 4) := (Nat.add_sub_of_le hj).symm
     rw [hj4, runSliceFast_add, runSliceFast_add]
     have h4 : runSliceFast cid sQ sh 4 = runSliceFast cid s0 sh 4 := by
       dsimp only [runSliceFast]; rw [hQ1, h01, hQ2, h02, hQ3, h03, hSt3]
@@ -1636,10 +1657,9 @@ private theorem runSliceFast_ramQ_irrel_4 (cid : CoreId) (sh : BioSharedState) (
     · exact Or.inr ⟨by rw [hp] at hen; exact hen, by rw [hc]; exact hv0,
         by rw [hc]; exact hnl, by rw [hc]; exact hphw⟩
   | n + 4 =>
-    have hEq := hEqGe4 (n + 4) (by omega)
+    have hEq := hEqGe4 (n + 4) (Nat.le_add_left 4 n)
     rw [hEq]; exact ⟨rfl, rfl, rfl, id⟩
 
-set_option maxRecDepth 4000 in
 private theorem deadBeef_all5_checkPeriodic :
     checkPeriodic 0 (mkDeadBeefSlice 0) deadBeefSh0 9 1 = true ∧
     checkPeriodic 0 (runSliceFast 0 (mkDeadBeefSlice 0) deadBeefSh0 8).1 deadBeefShSeed 29 7 =
@@ -1647,7 +1667,7 @@ private theorem deadBeef_all5_checkPeriodic :
     checkPeriodic 1 (mkDeadBeefSlice 1) deadBeefSh1 23 7 = true ∧
     checkPeriodic 2 (mkDeadBeefSlice 2) deadBeefSh2 33 7 = true ∧
     checkPeriodic 3 (mkDeadBeefSlice 3) deadBeefSh3 39 7 = true :=
-  ⟨rfl, rfl, rfl, rfl, rfl⟩
+  ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 private noncomputable def checkInit012B (cid : CoreId) (sh : BioSharedState) : Bool :=
   let s0 := mkDeadBeefSlice cid
@@ -1690,13 +1710,13 @@ private theorem deadBeef_init012_props {cid : CoreId} {sh : BioSharedState}
     ⟨b1, b2, b3, fun h => by rcases b4 with hn | he; exact absurd h hn; exact he, b5⟩,
     ⟨c1, c2, c3, fun h => by rcases c4 with hn | he; exact absurd h hn; exact he, c5, c6⟩⟩
 
-set_option maxRecDepth 2000 in
 private theorem deadBeef_core0a_firstEv1 :
     (∀ j < 8, (runSliceFast 0 (mkDeadBeefSlice 0) deadBeefSh0 j).2.eventBits.getLsbD 1 = false) ∧
     (runSliceFast 0 (mkDeadBeefSlice 0) deadBeefSh0 8).2.eventBits.getLsbD 1 = true := by
-  refine ⟨fun j hj => ?_, rfl⟩
-  have hc : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 := by omega
-  rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+  have h8 : ∀ j : Fin 8,
+      (runSliceFast 0 (mkDeadBeefSlice 0) deadBeefSh0 j.val).2.eventBits.getLsbD 1 = false := by
+    decide +kernel
+  exact ⟨fun j hj => h8 ⟨j, hj⟩, by decide +kernel⟩
 
 private theorem qRst_witness_eq :
     PicoRv32State.ofQ (qPicoRv32.stepFn witnessQ0.toQ witnessRstInp.toQ).1 =
@@ -1854,7 +1874,7 @@ theorem fiveCore_deadbeef_all5_coreSliceStreamOk :
     · by_cases hgt : 8 < k0a
       · have h8 := hBefore 8 hgt
         rw [hEvEq 8, deadBeef_core0a_firstEv1.2] at h8; cases h8
-      · omega
+      · exact Nat.le_antisymm (Nat.le_of_not_lt hgt) (Nat.le_of_not_lt hlt)
   subst hk8
   change CoreSliceStreamOk 0
     (runCoreSliceClosedLoop 0 s0Q { ({} : BioSharedState) with imems := imReal }

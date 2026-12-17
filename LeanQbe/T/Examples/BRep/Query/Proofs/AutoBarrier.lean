@@ -77,6 +77,8 @@ open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Proofs
 open LeanQbe.T.Examples.BRep.Query.Ref
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (ball_coord_diff_ab creal_mul_pos
+  sq_lt_sq_bounds_loc)
 
 /-! ## 1. Exact `CReal` Semantics for Compositional Guard Combinators -/
 
@@ -1357,11 +1359,6 @@ public theorem autoBarrier1D_sound_set3
   exact (autoBarrier_nonzero_implies_topologically_invariant g prog hWf hChar
     huv hno hup hpv hupS hpSv).mpr hSamp
 
-private theorem creal_mul_pos_ab {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    (0 : CReal) < a * b := by
-  have h := CReal.mul_lt_mul_of_pos_left hb ha
-  rwa [CReal.mul_zero] at h
-
 private theorem sq_lt_sq_of_pos_lt_ab {a b : CReal} (ha : (0 : CReal) < a) (hab : a < b) :
     a * a < b * b := by
   have hb : (0 : CReal) < b := by grind
@@ -1373,38 +1370,9 @@ private theorem sq_lt_sq_of_nonneg_lt_ab {a b : CReal} (ha : (0 : CReal) ≤ a) 
     a * a < b * b := by
   by_cases ha0 : a = (0 : CReal)
   · subst ha0
-    have hmul : (0 : CReal) < b * b := creal_mul_pos_ab hab hab
+    have hmul : (0 : CReal) < b * b := creal_mul_pos hab hab
     rw [CReal.zero_mul]; exact hmul
   · exact sq_lt_sq_of_pos_lt_ab ⟨ha, Ne.symm ha0⟩ hab
-
-private theorem sq_lt_sq_bounds_ab {x r : CReal} (hr : (0 : CReal) < r) (h : x * x < r * r) :
-    -r < x ∧ x < r := by
-  constructor
-  · apply Classical.byContradiction; intro hle
-    have hge : r ≤ -x := by grind
-    have hsq : r * r ≤ (-x) * (-x) :=
-      CReal.le_trans (CReal.mul_le_mul_of_nonneg_left hge hr.1)
-        (CReal.mul_le_mul_of_nonneg_right hge (CReal.le_trans hr.1 hge))
-    grind
-  · apply Classical.byContradiction; intro hle
-    have hge : r ≤ x := by grind
-    have hsq : r * r ≤ x * x :=
-      CReal.le_trans (CReal.mul_le_mul_of_nonneg_left hge hr.1)
-        (CReal.mul_le_mul_of_nonneg_right hge (CReal.le_trans hr.1 hge))
-    grind
-
-private theorem ball_coord_diff_ab {p q : Pt3} {r : CReal}
-    (hr : (0 : CReal) < r) (hq : Ball p r q) :
-    (-r < p.1 - q.1 ∧ p.1 - q.1 < r) ∧
-    (-r < p.2.1 - q.2.1 ∧ p.2.1 - q.2.1 < r) ∧
-    (-r < p.2.2 - q.2.2 ∧ p.2.2 - q.2.2 < r) := by
-  unfold Ball distSq at hq
-  have hx := CReal.sq_nonneg (p.1 - q.1)
-  have hy := CReal.sq_nonneg (p.2.1 - q.2.1)
-  have hz := CReal.sq_nonneg (p.2.2 - q.2.2)
-  exact ⟨sq_lt_sq_bounds_ab hr (by grind),
-         sq_lt_sq_bounds_ab hr (by grind),
-         sq_lt_sq_bounds_ab hr (by grind)⟩
 
 private theorem box_union_has_interior_ab {x0 x1 : CReal} (hx : x0 < x1) :
     ∀ {T : Set3}, ∃ pt : Pt3, Interior (RegUnion (BoxSet3Real x0 0 0 x1 (CReal.ofRat 10)
@@ -1659,7 +1627,7 @@ public theorem flange2D_circle_pos_root_exists_unique {u : CReal}
     dsimp only [p]; rw [slicePolyU_flangeCircle_neg_eval_ab, CReal.zero_mul]; grind
   have hp25 : (0 : CReal) < evalSlicePoly p (CReal.ofRat 25) := by
     dsimp only [p]; rw [slicePolyU_flangeCircle_neg_eval_ab, h25sq]
-    have hu2pos : (0 : CReal) < u * u := creal_mul_pos_ab hu0 hu0
+    have hu2pos : (0 : CReal) < u * u := creal_mul_pos hu0 hu0
     grind
   obtain ⟨r, hr_lo, hr_hi, hroot⟩ := evalSlicePoly_ivt p h025 hp0 hp25
   dsimp only [p] at hroot
@@ -1672,7 +1640,7 @@ public theorem flange2D_circle_pos_root_exists_unique {u : CReal}
   have hr_lt25 : r < CReal.ofRat 25 := by
     refine ⟨hr_hi, ?_⟩
     intro heq; rw [heq, h25sq] at hroot
-    have hu2pos : (0 : CReal) < u * u := creal_mul_pos_ab hu0 hu0
+    have hu2pos : (0 : CReal) < u * u := creal_mul_pos hu0 hu0
     grind
   refine ⟨r, hr_pos, hr_lt25, hzero, fun r' hr'_pos hzero' => ?_⟩
   rw [(flange_barrier_evals_ab u r').1] at hzero'

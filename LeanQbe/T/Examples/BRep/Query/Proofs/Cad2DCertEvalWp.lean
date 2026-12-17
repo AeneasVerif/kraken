@@ -23,6 +23,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.10 Evaluator & Box-Barrier WP Proofs (`BRep/Query/Proofs/Cad2DCertEvalWp.lean`)
@@ -50,91 +51,18 @@ open LeanQbe.T.Examples.BRep.Query.Ref
 open LeanQbe.T.Examples.BRep.Query.Src.Cad2DCert
 open LeanQbe.T.Examples.BRep.Query.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv64_mul32_bz bv_ofNat_toNat_lt fail6_iff_prof
+  ite_false_c2 ite_true_c2 slt_false_toInt wp_load64_bz)
+open LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertKit (barArr_at_bv_ce bv64_add1_toNat_c2
+  bv64_mul_ofInt_c2 bv64_ofInt_eq_iff_ce bv64_ofInt_toInt_c2 bv64_sle_false_c2 bv64_sle_true_c2
+  cad2dInI64Range_of_bounds termArr_slice_ce)
 
 /-! ## 1. Private Load, BitVec, Slice, & Step Helpers -/
-
-private theorem wp_load64_ce {Γ : Env} {rs : List Ty} {Q : Cont rs}
-    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {v : BitVec 64} {k : BitVec 64 → Expr Val Cont rs}
-    (h : loadVal m i64 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i64 (Arg.var a) k) m := ⟨v, h, hk⟩
-
-private theorem ite_true_ce {c : Prop} [Decidable c] {α : Type} {a b : α} (h : c) :
-    (if c then a else b) = a := by
-  split
-  · rfl
-  · contradiction
-
-private theorem ite_false_ce {c : Prop} [Decidable c] {α : Type} {a b : α} (h : ¬ c) :
-    (if c then a else b) = b := by
-  split
-  · contradiction
-  · rfl
-
-private theorem cad2dInI64Range_of_bounds_ce {v : Int}
-    (hlo : -9223372036854775808 ≤ v) (hhi : v < 9223372036854775808) :
-    cad2dInI64Range v := by
-  unfold cad2dInI64Range
-  have h63 : (2 ^ 63 : Int) = 9223372036854775808 := by decide
-  rw [h63]; exact ⟨hlo, hhi⟩
-
-private theorem bv64_ofNat_toNat_ce {n : Nat} (hn : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
-
-private theorem bv64_add1_toNat_ce {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + (1 : BitVec 64)).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
-
-private theorem bv64_mul32_ce (base i : BitVec 64) :
-    base + i * (32 : BitVec 64) = base + BitVec.ofNat 64 (32 * i.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-
-private theorem bv64_ofInt_toInt_ce {v : Int} (hv : cad2dInI64Range v) :
-    (BitVec.ofInt 64 v).toInt = v := by
-  rw [BitVec.toInt_ofInt, Int.bmod_def]
-  unfold cad2dInI64Range at hv; omega
-
-private theorem bv64_slt_false_ce {a b : BitVec 64} (h : a.slt b = false) :
-    b.toInt ≤ a.toInt := by
-  have hlt := BitVec.slt_iff_toInt_lt (x := a) (y := b)
-  rw [h] at hlt
-  have hnot : ¬ (a.toInt < b.toInt) := fun hc => by cases hlt.mpr hc
-  omega
-
-private theorem bv64_sle_true_ce {a b : BitVec 64} (h : a.sle b = true) :
-    a.toInt ≤ b.toInt :=
-  BitVec.sle_iff_toInt_le.mp h
-
-private theorem bv64_sle_false_ce {a b : BitVec 64} (h : a.sle b = false) :
-    b.toInt < a.toInt := by
-  have hle := BitVec.sle_iff_toInt_le (x := a) (y := b)
-  rw [h] at hle
-  have hnot : ¬ (a.toInt ≤ b.toInt) := fun hc => by cases hle.mpr hc
-  omega
-
-private theorem bv64_mul_ofInt_ce (a b : BitVec 64) :
-    a * b = BitVec.ofInt 64 (a.toInt * b.toInt) := by
-  conv => lhs; rw [← BitVec.ofInt_toInt (x := a), ← BitVec.ofInt_toInt (x := b)]
-  exact (BitVec.ofInt_mul (n := 64) (x := a.toInt) (y := b.toInt)).symm
 
 private theorem bv64_add_ofInt_ce (a b : BitVec 64) :
     a + b = BitVec.ofInt 64 (a.toInt + b.toInt) := by
   conv => lhs; rw [← BitVec.ofInt_toInt (x := a), ← BitVec.ofInt_toInt (x := b)]
   exact (BitVec.ofInt_add (n := 64) (x := a.toInt) (y := b.toInt)).symm
-
-private theorem bv64_ofInt_eq_iff_ce {a b : Int}
-    (ha : cad2dInI64Range a) (hb : cad2dInI64Range b) :
-    BitVec.ofInt 64 a = BitVec.ofInt 64 b ↔ a = b := by
-  constructor
-  · intro h
-    have hi := congrArg BitVec.toInt h
-    rwa [bv64_ofInt_toInt_ce ha, bv64_ofInt_toInt_ce hb] at hi
-  · intro h; subst h; rfl
-
-private theorem fail6_iff_ce {P : Prop} (hNot : ¬ P) :
-    (6#64 : BitVec 64) = 1#64 ↔ P :=
-  ⟨fun h => absurd h (by decide), fun hp => False.elim (hNot hp)⟩
 
 private theorem bv64_pack_lo_ce (n s : Nat) (hn : n < 2 ^ 32) (_hs : s < 2 ^ 32) :
     (((BitVec.ofNat 64 s <<< 32) ||| BitVec.ofNat 64 n) &&&
@@ -156,7 +84,7 @@ private theorem bv64_pack_lo_ce (n s : Nat) (hn : n < 2 ^ 32) (_hs : s < 2 ^ 32)
         Nat.testBit_lt_two_pow
           (Nat.lt_of_lt_of_le hn (Nat.pow_le_pow_right (by decide) (by omega)))
       simp [hk, hnt]
-  rw [h1, bv64_ofNat_toNat_ce (by omega)]
+  rw [h1, bv_ofNat_toNat_lt (by omega)]
 
 private theorem bv64_pack_hi_ce (n s : Nat) (hn : n < 2 ^ 32) (hs : s < 2 ^ 32) :
     (((BitVec.ofNat 64 s <<< 32) ||| BitVec.ofNat 64 n) >>> 32).toNat = s := by
@@ -182,49 +110,19 @@ private theorem bv64_pack_hi_ce (n s : Nat) (hn : n < 2 ^ 32) (hs : s < 2 ^ 32) 
             (Nat.lt_of_lt_of_le hn (Nat.pow_le_pow_right (by decide) (by omega)))
         simp [hk64, hsub, hst, hnt]
       · simp [hk64, hst]
-  rw [h1, bv64_ofNat_toNat_ce (by omega)]
+  rw [h1, bv_ofNat_toNat_lt (by omega)]
 
 private theorem termArr_at_bv_ce {p : BitVec 64} {ts : List Cad2DTermModel} {m : Mem 64}
     (hArr : Cad2DTermArrayAt p ts m) (k : BitVec 64) (hk : k.toNat < ts.length) :
     Cad2DTermAt (p + k * (32 : BitVec 64)) (ts[k.toNat]'hk) m := by
-  rw [bv64_mul32_ce]; exact hArr.2 k.toNat hk
-
-private theorem barArr_at_bv_ce {p : BitVec 64} {bs : List Cad2DBarrierModel} {m : Mem 64}
-    (hArr : Cad2DBarrierArrayAt p bs m) (k : BitVec 64) (hk : k.toNat < bs.length) :
-    Cad2DBarrierAt (p + k * (32 : BitVec 64)) (bs[k.toNat]'hk) m := by
-  rw [bv64_mul32_ce]; exact hArr.2 k.toNat hk
-
-private theorem termArr_slice_ce {p : BitVec 64} {pool : List Cad2DTermModel} {m : Mem 64}
-    (hArr : Cad2DTermArrayAt p pool m) {off len : Nat}
-    (hOff : off ≤ pool.length) (hLen : len ≤ pool.length - off) :
-    Cad2DTermArrayAt (p + BitVec.ofNat 64 off * (32 : BitVec 64))
-      (cad2dSliceTerms pool off len) m ∧
-    (cad2dSliceTerms pool off len).length = len := by
-  have hSlen : (cad2dSliceTerms pool off len).length = len := by
-    unfold cad2dSliceTerms; rw [List.length_take, List.length_drop]; omega
-  refine ⟨⟨by have := hArr.1; omega, fun i hi => ?_⟩, hSlen⟩
-  have hIdx : off + i < pool.length := by omega
-  have hGet : (cad2dSliceTerms pool off len)[i]'hi = pool[off + i]'hIdx := by
-    simp only [cad2dSliceTerms, List.getElem_take, List.getElem_drop]
-  rw [hGet]
-  have hAddr : p + BitVec.ofNat 64 off * (32 : BitVec 64) + BitVec.ofNat 64 (32 * i) =
-      p + BitVec.ofNat 64 (32 * (off + i)) := by
-    rw [BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq
-    have hP := hArr.1
-    rw [BitVec.toNat_add, BitVec.toNat_mul,
-      bv64_ofNat_toNat_ce (by omega), show (32 : BitVec 64).toNat = 32 from rfl,
-      bv64_ofNat_toNat_ce (by omega), bv64_ofNat_toNat_ce (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-    omega
-  rw [hAddr]; exact hArr.2 (off + i) hIdx
+  rw [bv64_mul32_bz]; exact hArr.2 k.toNat hk
 
 private theorem cad2dIvErr_in_i64_ce : cad2dInI64Range cad2dIvErr :=
-  cad2dInI64Range_of_bounds_ce (by decide) (by decide)
+  cad2dInI64Range_of_bounds (by decide) (by decide)
 
 private theorem cad2dIvBound_in_i64_ce {v : Int}
     (h0 : -cad2dMaxIv ≤ v) (h1 : v ≤ cad2dMaxIv) : cad2dInI64Range v :=
-  cad2dInI64Range_of_bounds_ce (by unfold cad2dMaxIv at h0; omega)
+  cad2dInI64Range_of_bounds (by unfold cad2dMaxIv at h0; omega)
     (by unfold cad2dMaxIv at h1; omega)
 
 private theorem cad2dPowLo_in_i64_ce (lo hi : Int) (e s : Nat) :
@@ -232,27 +130,27 @@ private theorem cad2dPowLo_in_i64_ce (lo hi : Int) (e s : Nat) :
   unfold cad2dPowLo
   by_cases hG : (lo > hi || lo < -cad2dMaxIv || hi > cad2dMaxIv ||
       e > cad2dMaxDeg || s > cad2dMaxShift) = true
-  · rw [ite_true_ce hG]; exact cad2dIvErr_in_i64_ce
-  · rw [ite_false_ce hG]
+  · rw [ite_true_c2 hG]; exact cad2dIvErr_in_i64_ce
+  · rw [ite_false_c2 hG]
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hG
     have hs : s ≤ cad2dMaxShift := by omega
     unfold cad2dMaxShift at hs
     split
     · have h2 : 2 ^ s ≤ 2 ^ 16 := Nat.pow_le_pow_right (by decide) hs
       have h16 : (2 ^ 16 : Nat) = 65536 := by decide
-      exact cad2dInI64Range_of_bounds_ce
+      exact cad2dInI64Range_of_bounds
         (Int.le_trans (by decide) (Int.natCast_nonneg (2 ^ s)))
         (Int.ofNat_lt.mpr (Nat.lt_of_le_of_lt h2 (by decide)))
     · have hNn : ∀ a, cad2dInI64Range (cad2dPowNonnegLo a e s) := by
         intro a; unfold cad2dPowNonnegLo
         by_cases hA : (a < 0 || a > cad2dMaxIv || e > cad2dMaxDeg || s > cad2dMaxShift) = true
-        · rw [ite_true_ce hA]; exact cad2dIvErr_in_i64_ce
-        · rw [ite_false_ce hA]
+        · rw [ite_true_c2 hA]; exact cad2dIvErr_in_i64_ce
+        · rw [ite_false_c2 hA]
           suffices hL : ∀ k acc, cad2dInI64Range acc →
               cad2dInI64Range (cad2dPowNonnegLoLoop a s k acc) by
             apply hL; have h2 : 2 ^ s ≤ 2 ^ 16 := Nat.pow_le_pow_right (by decide) hs
             have h16 : (2 ^ 16 : Nat) = 65536 := by decide
-            exact cad2dInI64Range_of_bounds_ce
+            exact cad2dInI64Range_of_bounds
               (Int.le_trans (by decide) (Int.natCast_nonneg (2 ^ s)))
               (Int.ofNat_lt.mpr (Nat.lt_of_le_of_lt h2 (by decide)))
           intro k; induction k with
@@ -267,7 +165,7 @@ private theorem cad2dPowLo_in_i64_ce (lo hi : Int) (e s : Nat) :
         · exact hNn _
         · split
           · exact hNn _
-          · exact cad2dInI64Range_of_bounds_ce (by omega) (by omega)
+          · exact cad2dInI64Range_of_bounds (by omega) (by omega)
       · split
         · exact hNn _
         · dsimp only; split
@@ -280,27 +178,27 @@ private theorem cad2dPowHi_in_i64_ce (lo hi : Int) (e s : Nat) :
   unfold cad2dPowHi
   by_cases hG : (lo > hi || lo < -cad2dMaxIv || hi > cad2dMaxIv ||
       e > cad2dMaxDeg || s > cad2dMaxShift) = true
-  · rw [ite_true_ce hG]; exact cad2dIvErr_in_i64_ce
-  · rw [ite_false_ce hG]
+  · rw [ite_true_c2 hG]; exact cad2dIvErr_in_i64_ce
+  · rw [ite_false_c2 hG]
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hG
     have hs : s ≤ cad2dMaxShift := by omega
     unfold cad2dMaxShift at hs
     split
     · have h2 : 2 ^ s ≤ 2 ^ 16 := Nat.pow_le_pow_right (by decide) hs
       have h16 : (2 ^ 16 : Nat) = 65536 := by decide
-      exact cad2dInI64Range_of_bounds_ce
+      exact cad2dInI64Range_of_bounds
         (Int.le_trans (by decide) (Int.natCast_nonneg (2 ^ s)))
         (Int.ofNat_lt.mpr (Nat.lt_of_le_of_lt h2 (by decide)))
     · have hNn : ∀ a, cad2dInI64Range (cad2dPowNonnegHi a e s) := by
         intro a; unfold cad2dPowNonnegHi
         by_cases hA : (a < 0 || a > cad2dMaxIv || e > cad2dMaxDeg || s > cad2dMaxShift) = true
-        · rw [ite_true_ce hA]; exact cad2dIvErr_in_i64_ce
-        · rw [ite_false_ce hA]
+        · rw [ite_true_c2 hA]; exact cad2dIvErr_in_i64_ce
+        · rw [ite_false_c2 hA]
           suffices hL : ∀ k acc, cad2dInI64Range acc →
               cad2dInI64Range (cad2dPowNonnegHiLoop a s k acc) by
             apply hL; have h2 : 2 ^ s ≤ 2 ^ 16 := Nat.pow_le_pow_right (by decide) hs
             have h16 : (2 ^ 16 : Nat) = 65536 := by decide
-            exact cad2dInI64Range_of_bounds_ce
+            exact cad2dInI64Range_of_bounds
               (Int.le_trans (by decide) (Int.natCast_nonneg (2 ^ s)))
               (Int.ofNat_lt.mpr (Nat.lt_of_le_of_lt h2 (by decide)))
           intro k; induction k with
@@ -328,12 +226,12 @@ private theorem cad2dIvMulLo_in_i64_ce (alo ahi blo bhi : Int) (s : Nat) :
   unfold cad2dIvMulLo
   by_cases hG : (alo > ahi || blo > bhi || s > cad2dMaxShift ||
       alo < -cad2dMaxIv || ahi > cad2dMaxIv || blo < -cad2dMaxIv || bhi > cad2dMaxIv) = true
-  · rw [ite_true_ce hG]; exact cad2dIvErr_in_i64_ce
-  · rw [ite_false_ce hG]; dsimp only
+  · rw [ite_true_c2 hG]; exact cad2dIvErr_in_i64_ce
+  · rw [ite_false_c2 hG]; dsimp only
     generalize hrV : cad2dDivFloor2s _ s = r
     by_cases hr : (r < -cad2dMaxIv || r > cad2dMaxIv) = true
-    · rw [ite_true_ce hr]; exact cad2dIvErr_in_i64_ce
-    · rw [ite_false_ce hr]; simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hr
+    · rw [ite_true_c2 hr]; exact cad2dIvErr_in_i64_ce
+    · rw [ite_false_c2 hr]; simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hr
       exact cad2dIvBound_in_i64_ce (by omega) (by omega)
 
 private theorem cad2dIvMulHi_in_i64_ce (alo ahi blo bhi : Int) (s : Nat) :
@@ -341,12 +239,12 @@ private theorem cad2dIvMulHi_in_i64_ce (alo ahi blo bhi : Int) (s : Nat) :
   unfold cad2dIvMulHi
   by_cases hG : (alo > ahi || blo > bhi || s > cad2dMaxShift ||
       alo < -cad2dMaxIv || ahi > cad2dMaxIv || blo < -cad2dMaxIv || bhi > cad2dMaxIv) = true
-  · rw [ite_true_ce hG]; exact cad2dIvErr_in_i64_ce
-  · rw [ite_false_ce hG]; dsimp only
+  · rw [ite_true_c2 hG]; exact cad2dIvErr_in_i64_ce
+  · rw [ite_false_c2 hG]; dsimp only
     generalize hrV : cad2dDivCeil2s _ s = r
     by_cases hr : (r < -cad2dMaxIv || r > cad2dMaxIv) = true
-    · rw [ite_true_ce hr]; exact cad2dIvErr_in_i64_ce
-    · rw [ite_false_ce hr]; simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hr
+    · rw [ite_true_c2 hr]; exact cad2dIvErr_in_i64_ce
+    · rw [ite_false_c2 hr]; simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hr
       exact cad2dIvBound_in_i64_ce (by omega) (by omega)
 
 private theorem coeff_mul_iv_bound_ce {c v : Int}
@@ -371,7 +269,7 @@ private theorem evalRaw_indet_of_guard_ce {terms : List Cad2DTermModel} {s : Nat
       xLo > xHi || yLo > yHi || xLo < -cad2dMaxIv || xHi > cad2dMaxIv ||
       yLo < -cad2dMaxIv || yHi > cad2dMaxIv) = true := by
     simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq]; omega
-  rw [ite_true_ce hG]
+  rw [ite_true_c2 hG]
 
 private theorem evalStep_none_of_term_ce {xLo xHi yLo yHi accLo accHi : Int} {s : Nat}
     {t : Cad2DTermModel}
@@ -381,7 +279,7 @@ private theorem evalStep_none_of_term_ce {xLo xHi yLo yHi accLo accHi : Int} {s 
   have hB : (t.ex + t.ey > cad2dMaxDeg || t.coeff < -cad2dMaxCoeff ||
       t.coeff > cad2dMaxCoeff) = true := by
     simp only [Bool.or_eq_true, decide_eq_true_eq]; omega
-  rw [ite_true_ce hB]
+  rw [ite_true_c2 hB]
 
 private theorem evalStep_none_of_x_ce {xLo xHi yLo yHi accLo accHi : Int} {s : Nat}
     {t : Cad2DTermModel}
@@ -394,7 +292,7 @@ private theorem evalStep_none_of_x_ce {xLo xHi yLo yHi accLo accHi : Int} {s : N
         !cad2dInIvRange (cad2dPowHi xLo xHi t.ex s)) = true := by
       unfold cad2dInIvRange; simp only [Bool.or_eq_true, Bool.not_eq_true',
         decide_eq_false_iff_not]; exact h
-    rw [ite_true_ce hB]
+    rw [ite_true_c2 hB]
 
 private theorem evalStep_none_of_y_ce {xLo xHi yLo yHi accLo accHi : Int} {s : Nat}
     {t : Cad2DTermModel}
@@ -404,17 +302,17 @@ private theorem evalStep_none_of_y_ce {xLo xHi yLo yHi accLo accHi : Int} {s : N
   unfold cad2dEvalTermStep
   by_cases h1 : (t.ex + t.ey > cad2dMaxDeg || t.coeff < -cad2dMaxCoeff ||
       t.coeff > cad2dMaxCoeff) = true
-  · rw [ite_true_ce h1]
-  · rw [ite_false_ce h1]; dsimp only
+  · rw [ite_true_c2 h1]
+  · rw [ite_false_c2 h1]; dsimp only
     by_cases h2 : (!cad2dInIvRange (cad2dPowLo xLo xHi t.ex s) ||
         !cad2dInIvRange (cad2dPowHi xLo xHi t.ex s)) = true
-    · rw [ite_true_ce h2]
-    · rw [ite_false_ce h2]
+    · rw [ite_true_c2 h2]
+    · rw [ite_false_c2 h2]
       have hB : (!cad2dInIvRange (cad2dPowLo yLo yHi t.ey s) ||
           !cad2dInIvRange (cad2dPowHi yLo yHi t.ey s)) = true := by
         unfold cad2dInIvRange; simp only [Bool.or_eq_true, Bool.not_eq_true',
           decide_eq_false_iff_not]; exact h
-      rw [ite_true_ce hB]
+      rw [ite_true_c2 hB]
 
 private theorem evalStep_none_of_m_ce {xLo xHi yLo yHi accLo accHi : Int} {s : Nat}
     {t : Cad2DTermModel}
@@ -428,16 +326,16 @@ private theorem evalStep_none_of_m_ce {xLo xHi yLo yHi accLo accHi : Int} {s : N
   unfold cad2dEvalTermStep
   by_cases h1 : (t.ex + t.ey > cad2dMaxDeg || t.coeff < -cad2dMaxCoeff ||
       t.coeff > cad2dMaxCoeff) = true
-  · rw [ite_true_ce h1]
-  · rw [ite_false_ce h1]; dsimp only
+  · rw [ite_true_c2 h1]
+  · rw [ite_false_c2 h1]; dsimp only
     by_cases h2 : (!cad2dInIvRange (cad2dPowLo xLo xHi t.ex s) ||
         !cad2dInIvRange (cad2dPowHi xLo xHi t.ex s)) = true
-    · rw [ite_true_ce h2]
-    · rw [ite_false_ce h2]
+    · rw [ite_true_c2 h2]
+    · rw [ite_false_c2 h2]
       by_cases h3 : (!cad2dInIvRange (cad2dPowLo yLo yHi t.ey s) ||
           !cad2dInIvRange (cad2dPowHi yLo yHi t.ey s)) = true
-      · rw [ite_true_ce h3]
-      · rw [ite_false_ce h3]
+      · rw [ite_true_c2 h3]
+      · rw [ite_false_c2 h3]
         have hB : (!cad2dInIvRange (cad2dIvMulLo (cad2dPowLo xLo xHi t.ex s)
               (cad2dPowHi xLo xHi t.ex s) (cad2dPowLo yLo yHi t.ey s)
               (cad2dPowHi yLo yHi t.ey s) s) ||
@@ -446,7 +344,7 @@ private theorem evalStep_none_of_m_ce {xLo xHi yLo yHi accLo accHi : Int} {s : N
               (cad2dPowHi yLo yHi t.ey s) s)) = true := by
           unfold cad2dInIvRange; simp only [Bool.or_eq_true, Bool.not_eq_true',
             decide_eq_false_iff_not]; exact h
-        rw [ite_true_ce hB]
+        rw [ite_true_c2 hB]
 
 private theorem ivMulLo_in_range_imp_args_ce {alo ahi blo bhi : Int} {s : Nat}
     (_h0 : -cad2dMaxIv ≤ cad2dIvMulLo alo ahi blo bhi s)
@@ -456,7 +354,7 @@ private theorem ivMulLo_in_range_imp_args_ce {alo ahi blo bhi : Int} {s : Nat}
   unfold cad2dIvMulLo at h1
   by_cases hG : (alo > ahi || blo > bhi || s > cad2dMaxShift ||
       alo < -cad2dMaxIv || ahi > cad2dMaxIv || blo < -cad2dMaxIv || bhi > cad2dMaxIv) = true
-  · rw [ite_true_ce hG] at h1; unfold cad2dIvErr cad2dMaxIv at h1; omega
+  · rw [ite_true_c2 hG] at h1; unfold cad2dIvErr cad2dMaxIv at h1; omega
   · simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hG; omega
 
 private theorem evalStep_eq_of_ok_ce {xLo xHi yLo yHi accLo accHi : Int} {s : Nat}
@@ -504,7 +402,7 @@ private theorem evalStep_eq_of_ok_ce {xLo xHi yLo yHi accLo accHi : Int} {s : Na
         (cad2dPowHi yLo yHi t.ey s) s)) = true := by
     unfold cad2dInIvRange; simp only [Bool.or_eq_true, Bool.not_eq_true',
       decide_eq_false_iff_not, not_or]; omega
-  rw [ite_false_ce hT, ite_false_ce hX, ite_false_ce hY, ite_false_ce hM]
+  rw [ite_false_c2 hT, ite_false_c2 hX, ite_false_c2 hY, ite_false_c2 hM]
 
 /-! ## 2. `bq_cad2d_eval_biv_iv_core_wp` (`9`) & `bq_cad2d_eval_biv_iv_wp` (`10`) -/
 
@@ -516,22 +414,22 @@ private theorem add_acc_toInt_ce {acc tv : BitVec 64} {tvI : Int}
     (hB1 : tvI ≤ 288230376151711744) :
     (acc + tv).toInt = acc.toInt + tvI := by
   rw [bv64_add_ofInt_ce, hTv]
-  exact bv64_ofInt_toInt_ce (cad2dInI64Range_of_bounds_ce
+  exact bv64_ofInt_toInt_c2 (cad2dInI64Range_of_bounds
     (by unfold cad2dMaxAcc at hA0; omega) (by unfold cad2dMaxAcc at hA1; omega))
 
 private theorem mul_coeff_toInt_ce {c v : BitVec 64} {cI vI : Int}
     (hC : c.toInt = cI) (hV : v.toInt = vI)
     (hB : -288230376151711744 ≤ cI * vI ∧ cI * vI ≤ 288230376151711744) :
     (c * v).toInt = cI * vI := by
-  rw [bv64_mul_ofInt_ce, hC, hV]
-  exact bv64_ofInt_toInt_ce (cad2dInI64Range_of_bounds_ce (by omega) (by omega))
+  rw [bv64_mul_ofInt_c2, hC, hV]
+  exact bv64_ofInt_toInt_c2 (cad2dInI64Range_of_bounds (by omega) (by omega))
 
 private theorem iv_bounds_of_slt_false_ce {v : Int}
     (hI : (BitVec.ofInt 64 v).toInt = v)
     (h1 : (BitVec.ofInt 64 v).slt (-(1073741824 : BitVec 64)) = false)
     (h2 : (1073741824 : BitVec 64).slt (BitVec.ofInt 64 v) = false) :
     -cad2dMaxIv ≤ v ∧ v ≤ cad2dMaxIv := by
-  have hlo := bv64_slt_false_ce h1; have hhi := bv64_slt_false_ce h2
+  have hlo := slt_false_toInt h1; have hhi := slt_false_toInt h2
   have hN : (-(1073741824 : BitVec 64)).toInt = -cad2dMaxIv := by decide
   have hP : (1073741824 : BitVec 64).toInt = cad2dMaxIv := by decide
   rw [hI, hN] at hlo; rw [hI, hP] at hhi; omega
@@ -627,12 +525,12 @@ public theorem bq_cad2d_eval_biv_iv_core_wp (Γ : Env)
       have hBoxOk : xLoBv.toInt ≤ xHiBv.toInt ∧ yLoBv.toInt ≤ yHiBv.toInt ∧
           -cad2dMaxIv ≤ xLoBv.toInt ∧ xHiBv.toInt ≤ cad2dMaxIv ∧
           -cad2dMaxIv ≤ yLoBv.toInt ∧ yHiBv.toInt ≤ cad2dMaxIv := by
-        have h1 := bv64_slt_false_ce (a := xHiBv) (b := xLoBv) (by assumption)
-        have h2 := bv64_slt_false_ce (a := yHiBv) (b := yLoBv) (by assumption)
-        have h3 := bv64_slt_false_ce (a := xLoBv) (b := -(1073741824 : BitVec 64)) (by assumption)
-        have h4 := bv64_slt_false_ce (a := (1073741824 : BitVec 64)) (b := xHiBv) (by assumption)
-        have h5 := bv64_slt_false_ce (a := yLoBv) (b := -(1073741824 : BitVec 64)) (by assumption)
-        have h6 := bv64_slt_false_ce (a := (1073741824 : BitVec 64)) (b := yHiBv) (by assumption)
+        have h1 := slt_false_toInt (a := xHiBv) (b := xLoBv) (by assumption)
+        have h2 := slt_false_toInt (a := yHiBv) (b := yLoBv) (by assumption)
+        have h3 := slt_false_toInt (a := xLoBv) (b := -(1073741824 : BitVec 64)) (by assumption)
+        have h4 := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := xHiBv) (by assumption)
+        have h5 := slt_false_toInt (a := yLoBv) (b := -(1073741824 : BitVec 64)) (by assumption)
+        have h6 := slt_false_toInt (a := (1073741824 : BitVec 64)) (b := yHiBv) (by assumption)
         rw [hNegIv] at h3 h5; rw [hPosIv] at h4 h6; omega
       have hNotG : ¬ (terms.length == 0 || terms.length > cad2dMaxTerms || shift > cad2dMaxShift ||
           xLoBv.toInt > xHiBv.toInt || yLoBv.toInt > yHiBv.toInt ||
@@ -644,7 +542,7 @@ public theorem bq_cad2d_eval_biv_iv_core_wp (Γ : Env)
         intro hNone
         have hEq : cad2dEvalBivIvRaw terms shift xLoBv.toInt xHiBv.toInt yLoBv.toInt yHiBv.toInt =
             cad2dSignIndet := by
-          unfold cad2dEvalBivIvRaw; rw [ite_false_ce hNotG, hNone]
+          unfold cad2dEvalBivIvRaw; rw [ite_false_c2 hNotG, hNone]
         rw [hEq, ← hIndet] at hQ; exact hQ
       floop_inv
         (inv := fun (accLo, accHi, k, ()) ml =>
@@ -669,15 +567,15 @@ public theorem bq_cad2d_eval_biv_iv_core_wp (Γ : Env)
               have hT : Cad2DTermAt (termsPtr + k * (32 : BitVec 64)) t m :=
                 termArr_at_bv_ce hArrT k hkLt
               have hStepRel := eval_core_acc_step_ce hkLt (t := t) rfl hAccEq
-              have hCt := bv64_ofInt_toInt_ce hT.1
-              have hExN := bv64_ofNat_toNat_ce hT.2.1
-              have hEyN := bv64_ofNat_toNat_ce hT.2.2.1
+              have hCt := bv64_ofInt_toInt_c2 hT.1
+              have hExN := bv_ofNat_toNat_lt hT.2.1
+              have hEyN := bv_ofNat_toNat_lt hT.2.2.1
               sym =>
-                ftactic => apply wp_load64_ce hT.2.2.2.2.1
+                ftactic => apply wp_load64_bz hT.2.2.2.2.1
                 fsteps_nogrp
-                ftactic => apply wp_load64_ce hT.2.2.2.2.2.1
+                ftactic => apply wp_load64_bz hT.2.2.2.2.2.1
                 fsteps_nogrp
-                ftactic => apply wp_load64_ce hT.2.2.2.2.2.2.1
+                ftactic => apply wp_load64_bz hT.2.2.2.2.2.2.1
                 fsteps_nogrp
                 · ftactic =>
                     apply hFailNone
@@ -712,45 +610,45 @@ public theorem bq_cad2d_eval_biv_iv_core_wp (Γ : Env)
                       unfold cad2dMaxDeg at *; omega
                     omega
                   have hCLo : -cad2dMaxCoeff ≤ t.coeff := by
-                    have h := bv64_slt_false_ce (a := BitVec.ofInt 64 t.coeff)
+                    have h := slt_false_toInt (a := BitVec.ofInt 64 t.coeff)
                       (b := -(268435456 : BitVec 64)) (by assumption)
                     rw [hCt, hNegC] at h; omega
                   have hCHi : t.coeff ≤ cad2dMaxCoeff := by
-                    have h := bv64_slt_false_ce (a := (268435456 : BitVec 64))
+                    have h := slt_false_toInt (a := (268435456 : BitVec 64))
                       (b := BitVec.ofInt 64 t.coeff) (by assumption)
                     rw [hCt, hPosC] at h; omega
                   apply wp_call_of_spec; apply hPLo
                   dsimp only [vals, Arg.val, bqCad2dPowLoSpec]; rw [hExN, hShEq]
                   let xlp := cad2dPowLo xLoBv.toInt xHiBv.toInt t.ex shift
                   have hXlpI : (BitVec.ofInt 64 xlp).toInt = xlp :=
-                    bv64_ofInt_toInt_ce (cad2dPowLo_in_i64_ce _ _ _ _)
+                    bv64_ofInt_toInt_c2 (cad2dPowLo_in_i64_ce _ _ _ _)
                   apply wp_call_of_spec; apply hPHi
                   dsimp only [vals, Arg.val, bqCad2dPowHiSpec]; rw [hExN, hShEq]
                   let xhp := cad2dPowHi xLoBv.toInt xHiBv.toInt t.ex shift
                   have hXhpI : (BitVec.ofInt 64 xhp).toInt = xhp :=
-                    bv64_ofInt_toInt_ce (cad2dPowHi_in_i64_ce _ _ _ _)
+                    bv64_ofInt_toInt_c2 (cad2dPowHi_in_i64_ce _ _ _ _)
                   apply wp_call_of_spec; apply hPLo
                   dsimp only [vals, Arg.val, bqCad2dPowLoSpec]; rw [hEyN, hShEq]
                   let ylp := cad2dPowLo yLoBv.toInt yHiBv.toInt t.ey shift
                   have hYlpI : (BitVec.ofInt 64 ylp).toInt = ylp :=
-                    bv64_ofInt_toInt_ce (cad2dPowLo_in_i64_ce _ _ _ _)
+                    bv64_ofInt_toInt_c2 (cad2dPowLo_in_i64_ce _ _ _ _)
                   apply wp_call_of_spec; apply hPHi
                   dsimp only [vals, Arg.val, bqCad2dPowHiSpec]; rw [hEyN, hShEq]
                   let yhp := cad2dPowHi yLoBv.toInt yHiBv.toInt t.ey shift
                   have hYhpI : (BitVec.ofInt 64 yhp).toInt = yhp :=
-                    bv64_ofInt_toInt_ce (cad2dPowHi_in_i64_ce _ _ _ _)
+                    bv64_ofInt_toInt_c2 (cad2dPowHi_in_i64_ce _ _ _ _)
                   apply wp_call_of_spec; apply hMLo
                   dsimp only [vals, Arg.val, bqCad2dIvMulLoSpec]
                   rw [hXlpI, hXhpI, hYlpI, hYhpI, hShEq]
                   let mlo := cad2dIvMulLo xlp xhp ylp yhp shift
                   have hMloI : (BitVec.ofInt 64 mlo).toInt = mlo :=
-                    bv64_ofInt_toInt_ce (cad2dIvMulLo_in_i64_ce _ _ _ _ _)
+                    bv64_ofInt_toInt_c2 (cad2dIvMulLo_in_i64_ce _ _ _ _ _)
                   apply wp_call_of_spec; apply hMHi
                   dsimp only [vals, Arg.val, bqCad2dIvMulHiSpec]
                   rw [hXlpI, hXhpI, hYlpI, hYhpI, hShEq]
                   let mhi := cad2dIvMulHi xlp xhp ylp yhp shift
                   have hMhiI : (BitVec.ofInt 64 mhi).toInt = mhi :=
-                    bv64_ofInt_toInt_ce (cad2dIvMulHi_in_i64_ce _ _ _ _ _)
+                    bv64_ofInt_toInt_c2 (cad2dIvMulHi_in_i64_ce _ _ _ _ _)
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
@@ -806,17 +704,17 @@ public theorem bq_cad2d_eval_biv_iv_core_wp (Γ : Env)
                       let nhi := accHi.toInt +
                         if 0 ≤ t.coeff then t.coeff * mhi else t.coeff * mlo
                       have hNloI : (BitVec.ofInt 64 nlo).toInt = nlo := by
-                        apply bv64_ofInt_toInt_ce
+                        apply bv64_ofInt_toInt_c2
                         dsimp [nlo]; unfold cad2dMaxAcc at hAlo0 hAlo1
                         split
-                        · exact cad2dInI64Range_of_bounds_ce (by omega) (by omega)
-                        · exact cad2dInI64Range_of_bounds_ce (by omega) (by omega)
+                        · exact cad2dInI64Range_of_bounds (by omega) (by omega)
+                        · exact cad2dInI64Range_of_bounds (by omega) (by omega)
                       have hNhiI : (BitVec.ofInt 64 nhi).toInt = nhi := by
-                        apply bv64_ofInt_toInt_ce
+                        apply bv64_ofInt_toInt_c2
                         dsimp [nhi]; unfold cad2dMaxAcc at hAhi0 hAhi1
                         split
-                        · exact cad2dInI64Range_of_bounds_ce (by omega) (by omega)
-                        · exact cad2dInI64Range_of_bounds_ce (by omega) (by omega)
+                        · exact cad2dInI64Range_of_bounds (by omega) (by omega)
+                        · exact cad2dInI64Range_of_bounds (by omega) (by omega)
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
@@ -825,21 +723,21 @@ public theorem bq_cad2d_eval_biv_iv_core_wp (Γ : Env)
                                 (-(2305843009213693952 : BitVec 64)) = true)
                             rw [hNloI, hNegA] at h
                             apply hFailNone; rw [hStepRel]
-                            rw [ite_true_ce (acc_guard_true_ce (Or.inl h))]
+                            rw [ite_true_c2 (acc_guard_true_ce (Or.inl h))]
                         · ftactic =>
                             have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
                               (2305843009213693952 : BitVec 64).slt
                                 (BitVec.ofInt 64 nlo) = true)
                             rw [hNloI, hPosA] at h
                             apply hFailNone; rw [hStepRel]
-                            rw [ite_true_ce (acc_guard_true_ce (Or.inr (Or.inl h)))]
+                            rw [ite_true_c2 (acc_guard_true_ce (Or.inr (Or.inl h)))]
                         · ftactic =>
                             have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
                               (BitVec.ofInt 64 nhi).slt
                                 (-(2305843009213693952 : BitVec 64)) = true)
                             rw [hNhiI, hNegA] at h
                             apply hFailNone; rw [hStepRel]
-                            rw [ite_true_ce (acc_guard_true_ce
+                            rw [ite_true_c2 (acc_guard_true_ce
                               (Or.inr (Or.inr (Or.inl h))))]
                         · ftactic =>
                             have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
@@ -847,21 +745,21 @@ public theorem bq_cad2d_eval_biv_iv_core_wp (Γ : Env)
                                 (BitVec.ofInt 64 nhi) = true)
                             rw [hNhiI, hPosA] at h
                             apply hFailNone; rw [hStepRel]
-                            rw [ite_true_ce (acc_guard_true_ce
+                            rw [ite_true_c2 (acc_guard_true_ce
                               (Or.inr (Or.inr (Or.inr h))))]
                         · ftactic =>
-                            have hk1 := bv64_add1_toNat_ce (x := k)
+                            have hk1 := bv64_add1_toNat_c2 (x := k)
                               (by unfold cad2dMaxTerms at hLenLe; omega)
                             rw [hk1]; omega
                         · ftactic =>
-                            have h1 := bv64_slt_false_ce (a := BitVec.ofInt 64 nlo)
+                            have h1 := slt_false_toInt (a := BitVec.ofInt 64 nlo)
                               (b := -(2305843009213693952 : BitVec 64)) (by assumption)
-                            have h2 := bv64_slt_false_ce
+                            have h2 := slt_false_toInt
                               (a := (2305843009213693952 : BitVec 64))
                               (b := BitVec.ofInt 64 nlo) (by assumption)
-                            have h3 := bv64_slt_false_ce (a := BitVec.ofInt 64 nhi)
+                            have h3 := slt_false_toInt (a := BitVec.ofInt 64 nhi)
                               (b := -(2305843009213693952 : BitVec 64)) (by assumption)
-                            have h4 := bv64_slt_false_ce
+                            have h4 := slt_false_toInt
                               (a := (2305843009213693952 : BitVec 64))
                               (b := BitVec.ofInt 64 nhi) (by assumption)
                             rw [hNloI, hNegA] at h1; rw [hNloI, hPosA] at h2
@@ -874,8 +772,8 @@ public theorem bq_cad2d_eval_biv_iv_core_wp (Γ : Env)
                                 (terms.drop (k.toNat + 1)) nlo nhi =
                                 cad2dEvalTermsAcc xLoBv.toInt xHiBv.toInt
                                 yLoBv.toInt yHiBv.toInt shift terms 0 0 := by
-                              rw [hStepRel, ite_false_ce hNotA]
-                            have hk1 := bv64_add1_toNat_ce (x := k)
+                              rw [hStepRel, ite_false_c2 hNotA]
+                            have hk1 := bv64_add1_toNat_c2 (x := k)
                               (by unfold cad2dMaxTerms at hLenLe; omega)
                             exact ⟨rfl, by rw [hk1]; omega,
                               by rw [hNloI]; omega, by rw [hNloI]; omega,
@@ -891,38 +789,38 @@ public theorem bq_cad2d_eval_biv_iv_core_wp (Γ : Env)
                 rwa [h0I] at h
               have hEq : cad2dEvalBivIvRaw terms shift xLoBv.toInt xHiBv.toInt
                   yLoBv.toInt yHiBv.toInt = cad2dSignPos := by
-                unfold cad2dEvalBivIvRaw; rw [ite_false_ce hNotG, ← hAccEq]
-                dsimp only; rw [ite_true_ce hpos]
+                unfold cad2dEvalBivIvRaw; rw [ite_false_c2 hNotG, ← hAccEq]
+                dsimp only; rw [ite_true_c2 hpos]
               rw [hEq, ← hPos1] at hQ; exact hQ
           · ftactic =>
               have hkEq : k.toNat = terms.length := by omega
               have hDropNil : terms.drop k.toNat = [] := by rw [hkEq, List.drop_length]
               rw [hDropNil] at hAccEq; simp only [cad2dEvalTermsAcc] at hAccEq
               have hnpos : ¬ (0 < accLo.toInt) := by
-                have h := bv64_slt_false_ce (a := 0) (b := accLo) (by assumption)
+                have h := slt_false_toInt (a := 0) (b := accLo) (by assumption)
                 rw [h0I] at h; omega
               have hneg : accHi.toInt < 0 := by
                 have h := BitVec.slt_iff_toInt_lt.mp (by assumption : accHi.slt 0 = true)
                 rwa [h0I] at h
               have hEq : cad2dEvalBivIvRaw terms shift xLoBv.toInt xHiBv.toInt
                   yLoBv.toInt yHiBv.toInt = cad2dSignNeg := by
-                unfold cad2dEvalBivIvRaw; rw [ite_false_ce hNotG, ← hAccEq]
-                dsimp only; rw [ite_false_ce hnpos, ite_true_ce hneg]
+                unfold cad2dEvalBivIvRaw; rw [ite_false_c2 hNotG, ← hAccEq]
+                dsimp only; rw [ite_false_c2 hnpos, ite_true_c2 hneg]
               rw [hEq, ← hNeg1] at hQ; exact hQ
           · ftactic =>
               have hkEq : k.toNat = terms.length := by omega
               have hDropNil : terms.drop k.toNat = [] := by rw [hkEq, List.drop_length]
               rw [hDropNil] at hAccEq; simp only [cad2dEvalTermsAcc] at hAccEq
               have hnpos : ¬ (0 < accLo.toInt) := by
-                have h := bv64_slt_false_ce (a := 0) (b := accLo) (by assumption)
+                have h := slt_false_toInt (a := 0) (b := accLo) (by assumption)
                 rw [h0I] at h; omega
               have hnneg : ¬ (accHi.toInt < 0) := by
-                have h := bv64_slt_false_ce (a := accHi) (b := 0) (by assumption)
+                have h := slt_false_toInt (a := accHi) (b := 0) (by assumption)
                 rw [h0I] at h; omega
               have hEq : cad2dEvalBivIvRaw terms shift xLoBv.toInt xHiBv.toInt
                   yLoBv.toInt yHiBv.toInt = cad2dSignIndet := by
-                unfold cad2dEvalBivIvRaw; rw [ite_false_ce hNotG, ← hAccEq]
-                dsimp only; rw [ite_false_ce hnpos, ite_false_ce hnneg]
+                unfold cad2dEvalBivIvRaw; rw [ite_false_c2 hNotG, ← hAccEq]
+                dsimp only; rw [ite_false_c2 hnpos, ite_false_c2 hnneg]
               rw [hEq, ← hIndet] at hQ; exact hQ
 
 public theorem bq_cad2d_eval_biv_iv_wp (Γ : Env)
@@ -932,7 +830,7 @@ public theorem bq_cad2d_eval_biv_iv_wp (Γ : Env)
   dsimp [bq_cad2d_eval_biv_iv]
   rintro ⟨termsPtr, nTermsBv, boxPtr, shiftBv, ⟨⟩⟩ m Q X
     ⟨terms, box, rfl, hArrT, hBox, hQ⟩
-  have hLen64 := bv64_ofNat_toNat_ce (n := terms.length) (by have := hArrT.1; omega)
+  have hLen64 := bv_ofNat_toNat_lt (n := terms.length) (by have := hArrT.1; omega)
   have hMaxT : (64 : BitVec 64).toNat = cad2dMaxTerms := rfl
   have hMaxS : (16 : BitVec 64).toNat = cad2dMaxShift := rfl
   have hIndet : (0 : BitVec 64) = BitVec.ofInt 64 cad2dSignIndet := rfl
@@ -956,19 +854,19 @@ public theorem bq_cad2d_eval_biv_iv_wp (Γ : Env)
       have hLenLe : terms.length ≤ cad2dMaxTerms := by omega
       have hShiftLe : shiftBv.toNat ≤ cad2dMaxShift := by omega
       sym =>
-        ftactic => apply wp_load64_ce hBox.2.2.2.2.1
+        ftactic => apply wp_load64_bz hBox.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_ce hBox.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hBox.2.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_ce hBox.2.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hBox.2.2.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_ce hBox.2.2.2.2.2.2.2
+        ftactic => apply wp_load64_bz hBox.2.2.2.2.2.2.2
         fsteps_nogrp
         ftactic =>
           apply wp_call_of_spec; apply hCore
           dsimp only [vals, Arg.val, bqCad2dEvalBivIvCoreSpec]
           have hShiftEq : shiftBv = BitVec.ofNat 64 shiftBv.toNat :=
-            BitVec.eq_of_toNat_eq (by rw [bv64_ofNat_toNat_ce
+            BitVec.eq_of_toNat_eq (by rw [bv_ofNat_toNat_lt
               (by unfold cad2dMaxShift at hShiftLe; omega)])
           have hPackLo : (((shiftBv <<< (32 % 64)) ||| BitVec.ofNat 64 terms.length) &&&
               0xFFFFFFFF#64).toNat = terms.length := by
@@ -983,8 +881,8 @@ public theorem bq_cad2d_eval_biv_iv_wp (Γ : Env)
               (by unfold cad2dMaxTerms at hLenLe; omega)
               (by unfold cad2dMaxShift at hShiftLe; omega)
           refine ⟨terms, hPackLo, hArrT, ?_⟩
-          rw [hPackHi, bv64_ofInt_toInt_ce hBox.1, bv64_ofInt_toInt_ce hBox.2.1,
-            bv64_ofInt_toInt_ce hBox.2.2.1, bv64_ofInt_toInt_ce hBox.2.2.2.1]
+          rw [hPackHi, bv64_ofInt_toInt_c2 hBox.1, bv64_ofInt_toInt_c2 hBox.2.1,
+            bv64_ofInt_toInt_c2 hBox.2.2.1, bv64_ofInt_toInt_c2 hBox.2.2.2.1]
           exact hQ
 
 #assert_std3 bq_cad2d_eval_biv_iv_core_wp
@@ -998,8 +896,8 @@ public theorem bq_cad2d_check_barriers_wp (Γ : Env) :
   dsimp [bq_cad2d_check_barriers]
   rintro ⟨poolPtr, nPoolBv, barPtr, nBarBv, ⟨⟩⟩ m Q X
     ⟨pool, barriers, rfl, rfl, hArrP, hArrB, hQ⟩
-  have hLenP := bv64_ofNat_toNat_ce (n := pool.length) (by have := hArrP.1; omega)
-  have hLenB := bv64_ofNat_toNat_ce (n := barriers.length) (by have := hArrB.1; omega)
+  have hLenP := bv_ofNat_toNat_lt (n := pool.length) (by have := hArrP.1; omega)
+  have hLenB := bv_ofNat_toNat_lt (n := barriers.length) (by have := hArrB.1; omega)
   have hMaxP : (4096 : BitVec 64).toNat = cad2dMaxPool := rfl
   have hMaxB : (256 : BitVec 64).toNat = cad2dMaxBarriers := rfl
   have hMaxT : (64 : BitVec 64).toNat = cad2dMaxTerms := rfl
@@ -1016,17 +914,17 @@ public theorem bq_cad2d_check_barriers_wp (Γ : Env) :
         have h0 : pool.length = 0 := by
           have hn := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 pool.length = 0)
           rwa [hLenP] at hn
-        exact fail6_iff_ce fun hOk => by have := hOk.1; omega
+        exact fail6_iff_prof fun hOk => by have := hOk.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_ce fun hOk => by have := hOk.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.1; omega
     · ftactic => exact Or.inr rfl
     · ftactic =>
         have h0 : barriers.length = 0 := by
           have hn := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 barriers.length = 0)
           rwa [hLenB] at hn
-        exact fail6_iff_ce fun hOk => by have := hOk.2.2.1; omega
+        exact fail6_iff_prof fun hOk => by have := hOk.2.2.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_ce fun hOk => by have := hOk.2.2.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.1; omega
     ftactic =>
       have hPpos : 1 ≤ pool.length := Classical.byContradiction fun h0 =>
         (by assumption : BitVec.ofNat 64 pool.length ≠ 0)
@@ -1053,15 +951,15 @@ public theorem bq_cad2d_check_barriers_wp (Γ : Env) :
               let bar := barriers[b.toNat]'hbLt
               have hB : Cad2DBarrierAt (barPtr + b * (32 : BitVec 64)) bar m :=
                 barArr_at_bv_ce hArrB b hbLt
-              have hOffN := bv64_ofNat_toNat_ce hB.1
-              have hLenN := bv64_ofNat_toNat_ce hB.2.1
-              have hReqI := bv64_ofInt_toInt_ce hB.2.2.1
+              have hOffN := bv_ofNat_toNat_lt hB.1
+              have hLenN := bv_ofNat_toNat_lt hB.2.1
+              have hReqI := bv64_ofInt_toInt_c2 hB.2.2.1
               sym =>
-                ftactic => apply wp_load64_ce hB.2.2.2.2.1
+                ftactic => apply wp_load64_bz hB.2.2.2.2.1
                 fsteps_nogrp
-                ftactic => apply wp_load64_ce hB.2.2.2.2.2.1
+                ftactic => apply wp_load64_bz hB.2.2.2.2.2.1
                 fsteps_nogrp
-                ftactic => apply wp_load64_ce hB.2.2.2.2.2.2.1
+                ftactic => apply wp_load64_bz hB.2.2.2.2.2.2.1
                 fsteps_nogrp
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
@@ -1069,15 +967,15 @@ public theorem bq_cad2d_check_barriers_wp (Γ : Env) :
                       have hn := congrArg BitVec.toNat
                         (by assumption : BitVec.ofNat 64 bar.termLen = 0)
                       rwa [hLenN] at hn
-                    exact fail6_iff_ce fun hOk => by
+                    exact fail6_iff_prof fun hOk => by
                       have h1 : 1 ≤ bar.termLen := (hOk.2.2.2.2 b.toNat hbLt).1; omega
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    exact fail6_iff_ce fun hOk => by
+                    exact fail6_iff_prof fun hOk => by
                       have h1 : bar.termLen ≤ cad2dMaxTerms := (hOk.2.2.2.2 b.toNat hbLt).2.1; omega
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
-                    exact fail6_iff_ce fun hOk => by
+                    exact fail6_iff_prof fun hOk => by
                       have h1 : bar.termOff ≤ pool.length := (hOk.2.2.2.2 b.toNat hbLt).2.2.1; omega
                 · ftactic => exact Or.inr rfl
                 · ftactic =>
@@ -1086,7 +984,7 @@ public theorem bq_cad2d_check_barriers_wp (Γ : Env) :
                         BitVec.ofNat 64 bar.termOff).toNat = pool.length - bar.termOff := by
                       rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr
                           (by rw [hLenP, hOffN]; exact hOffLe)), hLenP, hOffN]
-                    exact fail6_iff_ce fun hOk => by
+                    exact fail6_iff_prof fun hOk => by
                       have h1 : bar.termLen ≤ pool.length - bar.termOff :=
                         (hOk.2.2.2.2 b.toNat hbLt).2.2.2.1; omega
                 · ftactic => exact Or.inr rfl
@@ -1094,7 +992,7 @@ public theorem bq_cad2d_check_barriers_wp (Γ : Env) :
                     have hlt := BitVec.slt_iff_toInt_lt.mp (by assumption :
                       (BitVec.ofInt 64 bar.reqSign).slt (-(1 : BitVec 64)) = true)
                     rw [hReqI, hNeg1I] at hlt
-                    exact fail6_iff_ce fun hOk => by
+                    exact fail6_iff_prof fun hOk => by
                       have h1 : bar.reqSign = -1 ∨ bar.reqSign = 0 ∨ bar.reqSign = 1 :=
                         (hOk.2.2.2.2 b.toNat hbLt).2.2.2.2.1; omega
                 · ftactic => exact Or.inr rfl
@@ -1102,7 +1000,7 @@ public theorem bq_cad2d_check_barriers_wp (Γ : Env) :
                     have hgt := BitVec.slt_iff_toInt_lt.mp (by assumption :
                       (1 : BitVec 64).slt (BitVec.ofInt 64 bar.reqSign) = true)
                     rw [hReqI, hPos1I] at hgt
-                    exact fail6_iff_ce fun hOk => by
+                    exact fail6_iff_prof fun hOk => by
                       have h1 : bar.reqSign = -1 ∨ bar.reqSign = 0 ∨ bar.reqSign = 1 :=
                         (hOk.2.2.2.2 b.toNat hbLt).2.2.2.2.1; omega
                 ftactic =>
@@ -1117,9 +1015,9 @@ public theorem bq_cad2d_check_barriers_wp (Γ : Env) :
                         (by rw [hLenP, hOffN]; exact hOffLe)), hLenP, hOffN]
                   have hLenRem : bar.termLen ≤ pool.length - bar.termOff := by omega
                   have hReqOk : bar.reqSign = -1 ∨ bar.reqSign = 0 ∨ bar.reqSign = 1 := by
-                    have h1 := bv64_slt_false_ce (a := BitVec.ofInt 64 bar.reqSign)
+                    have h1 := slt_false_toInt (a := BitVec.ofInt 64 bar.reqSign)
                       (b := -(1 : BitVec 64)) (by assumption)
-                    have h2 := bv64_slt_false_ce (a := (1 : BitVec 64))
+                    have h2 := slt_false_toInt (a := (1 : BitVec 64))
                       (b := BitVec.ofInt 64 bar.reqSign) (by assumption)
                     rw [hReqI, hNeg1I] at h1; rw [hReqI, hPos1I] at h2; omega
                   floop_inv
@@ -1145,26 +1043,26 @@ public theorem bq_cad2d_check_barriers_wp (Γ : Env) :
                           have hT : Cad2DTermAt
                               (poolPtr + (BitVec.ofNat 64 bar.termOff + k) * (32 : BitVec 64))
                               tm m := by
-                            rw [bv64_mul32_ce, hIdxN]; exact hArrP.2 (bar.termOff + k.toNat) hPidx
-                          have hCt := bv64_ofInt_toInt_ce hT.1
-                          have hExN := bv64_ofNat_toNat_ce hT.2.1
-                          have hEyN := bv64_ofNat_toNat_ce hT.2.2.1
+                            rw [bv64_mul32_bz, hIdxN]; exact hArrP.2 (bar.termOff + k.toNat) hPidx
+                          have hCt := bv64_ofInt_toInt_c2 hT.1
+                          have hExN := bv_ofNat_toNat_lt hT.2.1
+                          have hEyN := bv_ofNat_toNat_lt hT.2.2.1
                           sym =>
-                            ftactic => apply wp_load64_ce hT.2.2.2.2.1
+                            ftactic => apply wp_load64_bz hT.2.2.2.2.1
                             fsteps_nogrp
-                            ftactic => apply wp_load64_ce hT.2.2.2.2.2.1
+                            ftactic => apply wp_load64_bz hT.2.2.2.2.2.1
                             fsteps_nogrp
-                            ftactic => apply wp_load64_ce hT.2.2.2.2.2.2.1
+                            ftactic => apply wp_load64_bz hT.2.2.2.2.2.2.1
                             fsteps_nogrp
                             · ftactic => exact Or.inr rfl
                             · ftactic =>
-                                exact fail6_iff_ce fun hOk => by
+                                exact fail6_iff_prof fun hOk => by
                                   have h1 : Cad2DTermOk tm :=
                                     (hOk.2.2.2.2 b.toNat hbLt).2.2.2.2.2 k.toNat hkLt hPidx
                                   have := h1.1; omega
                             · ftactic => exact Or.inr rfl
                             · ftactic =>
-                                exact fail6_iff_ce fun hOk => by
+                                exact fail6_iff_prof fun hOk => by
                                   have h1 : Cad2DTermOk tm :=
                                     (hOk.2.2.2.2 b.toNat hbLt).2.2.2.2.2 k.toNat hkLt hPidx
                                   have := h1.1; omega
@@ -1174,7 +1072,7 @@ public theorem bq_cad2d_check_barriers_wp (Γ : Env) :
                                     tm.ex + tm.ey := by
                                   rw [BitVec.toNat_add, hExN, hEyN, Nat.mod_eq_of_lt]
                                   unfold cad2dMaxDeg at *; omega
-                                exact fail6_iff_ce fun hOk => by
+                                exact fail6_iff_prof fun hOk => by
                                   have h1 : Cad2DTermOk tm :=
                                     (hOk.2.2.2.2 b.toNat hbLt).2.2.2.2.2 k.toNat hkLt hPidx
                                   have := h1.1; omega
@@ -1183,7 +1081,7 @@ public theorem bq_cad2d_check_barriers_wp (Γ : Env) :
                                 have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
                                   (BitVec.ofInt 64 tm.coeff).slt (-(268435456 : BitVec 64)) = true)
                                 rw [hCt, hNegC] at h
-                                exact fail6_iff_ce fun hOk => by
+                                exact fail6_iff_prof fun hOk => by
                                   have h1 : Cad2DTermOk tm :=
                                     (hOk.2.2.2.2 b.toNat hbLt).2.2.2.2.2 k.toNat hkLt hPidx
                                   have := h1.2.1; omega
@@ -1192,12 +1090,12 @@ public theorem bq_cad2d_check_barriers_wp (Γ : Env) :
                                 have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
                                   (268435456 : BitVec 64).slt (BitVec.ofInt 64 tm.coeff) = true)
                                 rw [hCt, hPosC] at h
-                                exact fail6_iff_ce fun hOk => by
+                                exact fail6_iff_prof fun hOk => by
                                   have h1 : Cad2DTermOk tm :=
                                     (hOk.2.2.2.2 b.toNat hbLt).2.2.2.2.2 k.toNat hkLt hPidx
                                   have := h1.2.2; omega
                             · ftactic =>
-                                have hk1 := bv64_add1_toNat_ce (x := k)
+                                have hk1 := bv64_add1_toNat_c2 (x := k)
                                   (by unfold cad2dMaxTerms at hTLle; omega)
                                 rw [hk1]; omega
                             · ftactic =>
@@ -1205,13 +1103,13 @@ public theorem bq_cad2d_check_barriers_wp (Γ : Env) :
                                     tm.ex + tm.ey := by
                                   rw [BitVec.toNat_add, hExN, hEyN, Nat.mod_eq_of_lt]
                                   unfold cad2dMaxDeg at *; omega
-                                have h1 := bv64_slt_false_ce (a := BitVec.ofInt 64 tm.coeff)
+                                have h1 := slt_false_toInt (a := BitVec.ofInt 64 tm.coeff)
                                   (b := -(268435456 : BitVec 64)) (by assumption)
-                                have h2 := bv64_slt_false_ce (a := (268435456 : BitVec 64))
+                                have h2 := slt_false_toInt (a := (268435456 : BitVec 64))
                                   (b := BitVec.ofInt 64 tm.coeff) (by assumption)
                                 rw [hCt, hNegC] at h1; rw [hCt, hPosC] at h2
                                 have hTmOk : Cad2DTermOk tm := ⟨by omega, by omega, by omega⟩
-                                have hk1 := bv64_add1_toNat_ce (x := k)
+                                have hk1 := bv64_add1_toNat_c2 (x := k)
                                   (by unfold cad2dMaxTerms at hTLle; omega)
                                 refine ⟨rfl, by rw [hk1]; omega, fun j hj hpj => ?_⟩
                                 rw [hk1] at hj
@@ -1219,7 +1117,7 @@ public theorem bq_cad2d_check_barriers_wp (Γ : Env) :
                                 · subst hjk; exact hTmOk
                                 · exact hPrevK j (by omega) hpj
                       · ftactic =>
-                          have hb1 := bv64_add1_toNat_ce (x := b)
+                          have hb1 := bv64_add1_toNat_c2 (x := b)
                             (by unfold cad2dMaxBarriers at hBle; omega)
                           rw [hb1]; omega
                       · ftactic =>
@@ -1227,7 +1125,7 @@ public theorem bq_cad2d_check_barriers_wp (Γ : Env) :
                           have hBarOk : Cad2DBarrierOk pool bar :=
                             ⟨hTLpos, hTLle, hOffLe, hLenRem, hReqOk,
                               fun j hj hpj => hPrevK j (by omega) hpj⟩
-                          have hb1 := bv64_add1_toNat_ce (x := b)
+                          have hb1 := bv64_add1_toNat_c2 (x := b)
                             (by unfold cad2dMaxBarriers at hBle; omega)
                           refine ⟨rfl, by rw [hb1]; omega, fun i hi hib => ?_⟩
                           rw [hb1] at hib
@@ -1247,8 +1145,8 @@ public theorem bq_cad2d_check_box_sign_inv_wp (Γ : Env)
   dsimp [bq_cad2d_check_box_sign_inv]
   rintro ⟨poolPtr, nPoolBv, barPtr, nBarBv, boxPtr, shiftBv, ⟨⟩⟩ m Q X
     ⟨pool, barriers, box, rfl, rfl, hArrP, hArrB, hBox, hQ⟩
-  have hLenP := bv64_ofNat_toNat_ce (n := pool.length) (by have := hArrP.1; omega)
-  have hLenB := bv64_ofNat_toNat_ce (n := barriers.length) (by have := hArrB.1; omega)
+  have hLenP := bv_ofNat_toNat_lt (n := pool.length) (by have := hArrP.1; omega)
+  have hLenB := bv_ofNat_toNat_lt (n := barriers.length) (by have := hArrB.1; omega)
   have hMaxP : (4096 : BitVec 64).toNat = cad2dMaxPool := rfl
   have hMaxB : (256 : BitVec 64).toNat = cad2dMaxBarriers := rfl
   have hMaxS : (16 : BitVec 64).toNat = cad2dMaxShift := rfl
@@ -1257,10 +1155,10 @@ public theorem bq_cad2d_check_box_sign_inv_wp (Γ : Env)
   have hPosIv : (1073741824 : BitVec 64).toInt = cad2dMaxIv := by decide
   have hNeg1I : (-(1 : BitVec 64)).toInt = -1 := by decide
   have hPos1I : (1 : BitVec 64).toInt = 1 := rfl
-  have hx0I := bv64_ofInt_toInt_ce hBox.1
-  have hx1I := bv64_ofInt_toInt_ce hBox.2.1
-  have hy0I := bv64_ofInt_toInt_ce hBox.2.2.1
-  have hy1I := bv64_ofInt_toInt_ce hBox.2.2.2.1
+  have hx0I := bv64_ofInt_toInt_c2 hBox.1
+  have hx1I := bv64_ofInt_toInt_c2 hBox.2.1
+  have hy0I := bv64_ofInt_toInt_c2 hBox.2.2.1
+  have hy1I := bv64_ofInt_toInt_c2 hBox.2.2.2.1
   unfold Func.wp bq_cad2d_check_box_sign_inv_body
   sym =>
     fsteps_nogrp
@@ -1269,19 +1167,19 @@ public theorem bq_cad2d_check_box_sign_inv_wp (Γ : Env)
         have h0 : pool.length = 0 := by
           have hn := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 pool.length = 0)
           rwa [hLenP] at hn
-        exact fail6_iff_ce fun hOk => by have := hOk.1; omega
+        exact fail6_iff_prof fun hOk => by have := hOk.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_ce fun hOk => by have := hOk.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.1; omega
     · ftactic => exact Or.inr rfl
     · ftactic =>
         have h0 : barriers.length = 0 := by
           have hn := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 barriers.length = 0)
           rwa [hLenB] at hn
-        exact fail6_iff_ce fun hOk => by have := hOk.2.2.1; omega
+        exact fail6_iff_prof fun hOk => by have := hOk.2.2.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_ce fun hOk => by have := hOk.2.2.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_ce fun hOk => by have := hOk.2.2.2.2.1; omega
+    · ftactic => exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.1; omega
     ftactic =>
       have hPpos : 1 ≤ pool.length := Classical.byContradiction fun h0 =>
         (by assumption : BitVec.ofNat 64 pool.length ≠ 0)
@@ -1293,65 +1191,65 @@ public theorem bq_cad2d_check_box_sign_inv_wp (Γ : Env)
       have hBle : barriers.length ≤ cad2dMaxBarriers := by omega
       have hSle : shiftBv.toNat ≤ cad2dMaxShift := by omega
       sym =>
-        ftactic => apply wp_load64_ce hBox.2.2.2.2.1
+        ftactic => apply wp_load64_bz hBox.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_ce hBox.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hBox.2.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_ce hBox.2.2.2.2.2.2.1
+        ftactic => apply wp_load64_bz hBox.2.2.2.2.2.2.1
         fsteps_nogrp
-        ftactic => apply wp_load64_ce hBox.2.2.2.2.2.2.2
+        ftactic => apply wp_load64_bz hBox.2.2.2.2.2.2.2
         fsteps_nogrp
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp
               (by assumption : (BitVec.ofInt 64 box.xHi).slt (BitVec.ofInt 64 box.xLo) = true)
             rw [hx0I, hx1I] at h
-            exact fail6_iff_ce fun hOk => by have := hOk.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp
               (by assumption : (BitVec.ofInt 64 box.yHi).slt (BitVec.ofInt 64 box.yLo) = true)
             rw [hy0I, hy1I] at h
-            exact fail6_iff_ce fun hOk => by have := hOk.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp
               (by assumption : (BitVec.ofInt 64 box.xLo).slt (-(1073741824 : BitVec 64)) = true)
             rw [hx0I, hNegIv] at h
-            exact fail6_iff_ce fun hOk => by have := hOk.2.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp
               (by assumption : (1073741824 : BitVec 64).slt (BitVec.ofInt 64 box.xHi) = true)
             rw [hx1I, hPosIv] at h
-            exact fail6_iff_ce fun hOk => by have := hOk.2.2.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp
               (by assumption : (BitVec.ofInt 64 box.yLo).slt (-(1073741824 : BitVec 64)) = true)
             rw [hy0I, hNegIv] at h
-            exact fail6_iff_ce fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have h := BitVec.slt_iff_toInt_lt.mp
               (by assumption : (1073741824 : BitVec 64).slt (BitVec.ofInt 64 box.yHi) = true)
             rw [hy1I, hPosIv] at h
-            exact fail6_iff_ce fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.1; omega
+            exact fail6_iff_prof fun hOk => by have := hOk.2.2.2.2.2.2.2.2.2.2.1; omega
         ftactic =>
           have hBoxOk : box.xLo ≤ box.xHi ∧ box.yLo ≤ box.yHi ∧
               -cad2dMaxIv ≤ box.xLo ∧ box.xHi ≤ cad2dMaxIv ∧
               -cad2dMaxIv ≤ box.yLo ∧ box.yHi ≤ cad2dMaxIv := by
-            have h1 := bv64_slt_false_ce (a := BitVec.ofInt 64 box.xHi)
+            have h1 := slt_false_toInt (a := BitVec.ofInt 64 box.xHi)
               (b := BitVec.ofInt 64 box.xLo) (by assumption)
-            have h2 := bv64_slt_false_ce (a := BitVec.ofInt 64 box.yHi)
+            have h2 := slt_false_toInt (a := BitVec.ofInt 64 box.yHi)
               (b := BitVec.ofInt 64 box.yLo) (by assumption)
-            have h3 := bv64_slt_false_ce (a := BitVec.ofInt 64 box.xLo)
+            have h3 := slt_false_toInt (a := BitVec.ofInt 64 box.xLo)
               (b := -(1073741824 : BitVec 64)) (by assumption)
-            have h4 := bv64_slt_false_ce (a := (1073741824 : BitVec 64))
+            have h4 := slt_false_toInt (a := (1073741824 : BitVec 64))
               (b := BitVec.ofInt 64 box.xHi) (by assumption)
-            have h5 := bv64_slt_false_ce (a := BitVec.ofInt 64 box.yLo)
+            have h5 := slt_false_toInt (a := BitVec.ofInt 64 box.yLo)
               (b := -(1073741824 : BitVec 64)) (by assumption)
-            have h6 := bv64_slt_false_ce (a := (1073741824 : BitVec 64))
+            have h6 := slt_false_toInt (a := (1073741824 : BitVec 64))
               (b := BitVec.ofInt 64 box.yHi) (by assumption)
             rw [hx0I, hx1I] at h1; rw [hy0I, hy1I] at h2
             rw [hx0I, hNegIv] at h3; rw [hx1I, hPosIv] at h4
@@ -1378,15 +1276,15 @@ public theorem bq_cad2d_check_box_sign_inv_wp (Γ : Env)
                   let bar := barriers[k.toNat]'hkLt
                   have hB : Cad2DBarrierAt (barPtr + k * (32 : BitVec 64)) bar m :=
                     barArr_at_bv_ce hArrB k hkLt
-                  have hOffN := bv64_ofNat_toNat_ce hB.1
-                  have hLenN := bv64_ofNat_toNat_ce hB.2.1
-                  have hReqI := bv64_ofInt_toInt_ce hB.2.2.1
+                  have hOffN := bv_ofNat_toNat_lt hB.1
+                  have hLenN := bv_ofNat_toNat_lt hB.2.1
+                  have hReqI := bv64_ofInt_toInt_c2 hB.2.2.1
                   sym =>
-                    ftactic => apply wp_load64_ce hB.2.2.2.2.1
+                    ftactic => apply wp_load64_bz hB.2.2.2.2.1
                     fsteps_nogrp
-                    ftactic => apply wp_load64_ce hB.2.2.2.2.2.1
+                    ftactic => apply wp_load64_bz hB.2.2.2.2.2.1
                     fsteps_nogrp
-                    ftactic => apply wp_load64_ce hB.2.2.2.2.2.2.1
+                    ftactic => apply wp_load64_bz hB.2.2.2.2.2.2.1
                     fsteps_nogrp
                     · ftactic => exact Or.inr rfl
                     · ftactic =>
@@ -1394,17 +1292,17 @@ public theorem bq_cad2d_check_box_sign_inv_wp (Γ : Env)
                           have hn := congrArg BitVec.toNat
                             (by assumption : BitVec.ofNat 64 bar.termLen = 0)
                           rwa [hLenN] at hn
-                        exact fail6_iff_ce fun hOk => by
+                        exact fail6_iff_prof fun hOk => by
                           have h1 : 1 ≤ bar.termLen :=
                             (hOk.2.2.2.2.2.2.2.2.2.2.2 k.toNat hkLt).1; omega
                     · ftactic => exact Or.inr rfl
                     · ftactic =>
-                        exact fail6_iff_ce fun hOk => by
+                        exact fail6_iff_prof fun hOk => by
                           have h1 : bar.termLen ≤ cad2dMaxTerms :=
                             (hOk.2.2.2.2.2.2.2.2.2.2.2 k.toNat hkLt).2.1; omega
                     · ftactic => exact Or.inr rfl
                     · ftactic =>
-                        exact fail6_iff_ce fun hOk => by
+                        exact fail6_iff_prof fun hOk => by
                           have h1 : bar.termOff ≤ pool.length :=
                             (hOk.2.2.2.2.2.2.2.2.2.2.2 k.toNat hkLt).2.2.1; omega
                     · ftactic => exact Or.inr rfl
@@ -1414,7 +1312,7 @@ public theorem bq_cad2d_check_box_sign_inv_wp (Γ : Env)
                             BitVec.ofNat 64 bar.termOff).toNat = pool.length - bar.termOff := by
                           rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr
                               (by rw [hLenP, hOffN]; exact hOffLe)), hLenP, hOffN]
-                        exact fail6_iff_ce fun hOk => by
+                        exact fail6_iff_prof fun hOk => by
                           have h1 : bar.termLen ≤ pool.length - bar.termOff :=
                             (hOk.2.2.2.2.2.2.2.2.2.2.2 k.toNat hkLt).2.2.2.1; omega
                     · ftactic => exact Or.inr rfl
@@ -1422,7 +1320,7 @@ public theorem bq_cad2d_check_box_sign_inv_wp (Γ : Env)
                         have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
                           (BitVec.ofInt 64 bar.reqSign).slt (-(1 : BitVec 64)) = true)
                         rw [hReqI, hNeg1I] at h
-                        exact fail6_iff_ce fun hOk => by
+                        exact fail6_iff_prof fun hOk => by
                           have hM : (bar.reqSign = 1 ∧ _) ∨
                               (bar.reqSign = -1 ∧ _) ∨ bar.reqSign = 0 :=
 
@@ -1433,7 +1331,7 @@ public theorem bq_cad2d_check_box_sign_inv_wp (Γ : Env)
                         have h := BitVec.slt_iff_toInt_lt.mp (by assumption :
                           (1 : BitVec 64).slt (BitVec.ofInt 64 bar.reqSign) = true)
                         rw [hReqI, hPos1I] at h
-                        exact fail6_iff_ce fun hOk => by
+                        exact fail6_iff_prof fun hOk => by
                           have hM : (bar.reqSign = 1 ∧ _) ∨
                               (bar.reqSign = -1 ∧ _) ∨ bar.reqSign = 0 :=
 
@@ -1451,9 +1349,9 @@ public theorem bq_cad2d_check_box_sign_inv_wp (Γ : Env)
                             (by rw [hLenP, hOffN]; exact hOffLe)), hLenP, hOffN]
                       have hLenRem : bar.termLen ≤ pool.length - bar.termOff := by omega
                       have hReqOk : bar.reqSign = -1 ∨ bar.reqSign = 0 ∨ bar.reqSign = 1 := by
-                        have h1 := bv64_slt_false_ce (a := BitVec.ofInt 64 bar.reqSign)
+                        have h1 := slt_false_toInt (a := BitVec.ofInt 64 bar.reqSign)
                           (b := -(1 : BitVec 64)) (by assumption)
-                        have h2 := bv64_slt_false_ce (a := (1 : BitVec 64))
+                        have h2 := slt_false_toInt (a := (1 : BitVec 64))
                           (b := BitVec.ofInt 64 bar.reqSign) (by assumption)
                         rw [hReqI, hNeg1I] at h1; rw [hReqI, hPos1I] at h2; omega
                       have hSl := termArr_slice_ce hArrP hOffLe hLenRem
@@ -1467,7 +1365,7 @@ public theorem bq_cad2d_check_box_sign_inv_wp (Γ : Env)
                         (cad2dSliceTerms pool bar.termOff bar.termLen) shiftBv.toNat
                         box.xLo box.xHi box.yLo box.yHi
                       have hSgnR : cad2dInI64Range sgn :=
-                        cad2dInI64Range_of_bounds_ce
+                        cad2dInI64Range_of_bounds
 
                             (by dsimp [sgn, cad2dEvalBivIv]
                                 rcases hSgnCases with h | h | h <;> omega)
@@ -1475,14 +1373,14 @@ public theorem bq_cad2d_check_box_sign_inv_wp (Γ : Env)
                             (by dsimp [sgn, cad2dEvalBivIv]
                                 rcases hSgnCases with h | h | h <;> omega)
                       have h0R : cad2dInI64Range 0 :=
-                        cad2dInI64Range_of_bounds_ce (by omega) (by omega)
+                        cad2dInI64Range_of_bounds (by omega) (by omega)
                       sym =>
                         fsteps_nogrp
                         · ftactic => exact Or.inr rfl
                         · ftactic =>
                             have hZ : sgn = 0 :=
                               (bv64_ofInt_eq_iff_ce hSgnR h0R).mp (by assumption)
-                            exact fail6_iff_ce fun hOk => by
+                            exact fail6_iff_prof fun hOk => by
                               have hM : sgn = 1 ∨ sgn = -1 :=
                                 (hOk.2.2.2.2.2.2.2.2.2.2.2 k.toNat hkLt).2.2.2.2.1
                               rcases hM with h1 | h1 <;> omega
@@ -1499,11 +1397,11 @@ public theorem bq_cad2d_check_box_sign_inv_wp (Γ : Env)
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  have hk1 := bv64_add1_toNat_ce (x := k)
+                                  have hk1 := bv64_add1_toNat_c2 (x := k)
                                     (by unfold cad2dMaxBarriers at hBle; omega)
                                   rw [hk1]; omega
                               · ftactic =>
-                                  have hk1 := bv64_add1_toNat_ce (x := k)
+                                  have hk1 := bv64_add1_toNat_c2 (x := k)
                                     (by unfold cad2dMaxBarriers at hBle; omega)
                                   refine ⟨rfl, by rw [hk1]; omega, fun j hj hjk => ?_⟩
                                   rw [hk1] at hjk
@@ -1523,7 +1421,7 @@ public theorem bq_cad2d_check_box_sign_inv_wp (Γ : Env)
                                     (by assumption :
                                         BitVec.ofInt 64 sgn ≠ BitVec.ofInt 64 bar.reqSign)
                                       ((bv64_ofInt_eq_iff_ce hSgnR hB.2.2.1).mpr hEq)
-                                  exact fail6_iff_ce fun hOk => by
+                                  exact fail6_iff_prof fun hOk => by
                                     have hM : (bar.reqSign = 1 ∧ sgn = 1) ∨
                                         (bar.reqSign = -1 ∧ sgn = -1) ∨ bar.reqSign = 0 :=
                                       (hOk.2.2.2.2.2.2.2.2.2.2.2 k.toNat hkLt).2.2.2.2.2

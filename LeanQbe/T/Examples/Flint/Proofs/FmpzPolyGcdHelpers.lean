@@ -52,19 +52,6 @@ open LeanQbe.T.Examples.Flint.Src.FmpzPoly
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {va : Arg Val i64} {k : Expr Val Cont rs}
-    (hok : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p va.val)) :
-    wp Γ Q X (.store (t := i64) va (Arg.var p) k) m := ⟨hok, hk⟩
-
-private theorem gh_8le64 {n : Nat} (h : n < 2 ^ 58) : 8 * n ≤ 2 ^ 64 :=
-  Nat.le_of_lt (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide))
-
 private theorem gh_step1 {i n : BitVec 64} (h : i.toNat < n.toNat) :
     (i + 1#64).toNat = i.toNat + 1 ∧
     n.toNat - (i + 1#64).toNat < n.toNat - i.toNat ∧ (i + 1#64).toNat ≤ n.toNat := by
@@ -325,7 +312,7 @@ theorem gcd_mod_unpack8_m {up vp crt remSlot cand qchk cbuf qbuf : BitVec 64} {l
        cell64 cand c0 ⋆ cell64 (cand + 8#64) c1 ⋆ cell64 (cand + 16#64) c2 ⋆
        cell64 qchk q0 ⋆ cell64 (qchk + 8#64) q1 ⋆ cell64 (qchk + 16#64) q2 ⋆
        array64 cbuf cWs ⋆ array64 qbuf qWs ⋆ R) m := by
-  have hlu8 := gh_8le64 hlu; have hlv8 := gh_8le64 hlv
+  have hlu8 := fk_mul8_le64 hlu; have hlv8 := fk_mul8_le64 hlv
   obtain ⟨upWs, h1, hm1⟩ := region_to_array64_sep (n := lu) hlu8
     (fperm% hm : (region up (8 * lu) ⋆ _) m)
   obtain ⟨vpWs, h2, hm2⟩ := region_to_array64_sep (n := lv) hlv8
@@ -796,7 +783,7 @@ theorem gcd_mod_scale_up_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       fsteps_straight; refine wp_ld hld ?_; fsteps_straight
       obtain ⟨hst, hm2⟩ := array64_store_idx (i := i) (v := (ws[i.toNat]'hiW * glcP) % p) hiW hml
       obtain ⟨_, hiDec, hiLe1⟩ := gh_step1 hilt
-      fsteps_straight; refine wp_st hst ?_; dsimp only [Arg.val]; fsteps_straight
+      fsteps_straight; refine wp_st_arg hst ?_; dsimp only [Arg.val]; fsteps_straight
       exact hBack (i + 1#64) _ hiDec ⟨ws.set i.toNat _, hiLe1, by simp [hlen], hm2⟩
     · exact hCont i ws ml hlen hml
   · intro J hJ; fsteps_straight; exact hJ 0#64 m ⟨upWs, Nat.zero_le _, rfl, hm⟩
@@ -858,7 +845,7 @@ theorem gcd_mod_crt_init_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               (fperm% hmN' :
                 (array64 crt cWs ⋆ (BiPool.At pool stN ⋆ array64 up upWs ⋆ P stN)) mN)
             obtain ⟨hi1, hiDec, hiLe1⟩ := gh_step1 hilt
-            fsteps_straight; refine wp_st hst ?_; dsimp only [Arg.val]; fsteps_straight
+            fsteps_straight; refine wp_st_arg hst ?_; dsimp only [Arg.val]; fsteps_straight
             refine hBack (i + 1#64) _ hiDec ⟨stN, cWs.set i.toNat h, cZs ++ [sv.toInt],
               hwfN, hExt0N, hiLe1, by simp [hlen], by simp [hzLen, hi1], ?_, by fperm hm2⟩
             rw [hi1, list_take_set_prefix hiC]
@@ -1009,7 +996,7 @@ theorem gcd_mod_verify_cand_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         (fperm% hml : (array64 cCand wsC ⋆ _) ml)
       obtain ⟨hi1, hiDec, hiLe1⟩ := gh_step1 hilt
       fsteps_straight; refine wp_ld hldC ?_; fsteps_straight; refine wp_ld hldV ?_
-      fsteps_straight; refine wp_st hst ?_; dsimp only [Arg.val]; fsteps_straight
+      fsteps_straight; refine wp_st_arg hst ?_; dsimp only [Arg.val]; fsteps_straight
       refine hBack1 (i + 1#64) _ hiDec ⟨wsC.set i.toNat _, hiLe1, by simp [hlenC], ?_,
         by fperm hm2⟩
       rw [hi1, list_take_set_prefix hiC, htkC, List.take_succ_eq_append_getElem hiCrt]
@@ -1031,7 +1018,7 @@ theorem gcd_mod_verify_cand_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           ((List.length_take_of_le (hlenC.symm ▸ hclLeV)).trans hzLen.symm)
           (by rw [← List.length_append, ← hsplit, hlenC]) hltCand
           (by rw [htkC]; exact hdenCrt) hdCand (by rw [← hsplit, ← hclBv]; fperm hm1)
-      fsteps_straight; refine wp_st hstL ?_; dsimp only [Arg.val]; fsteps_straight
+      fsteps_straight; refine wp_st_arg hstL ?_; dsimp only [Arg.val]; fsteps_straight
       refine wp_call_spec hNorm ?_; dsimp only [vals, Arg.val]
       refine ⟨st0, crtZs, V.length, dCand, _, hwf0, hraw, ?_⟩
       intro m2 hm2
@@ -1180,7 +1167,7 @@ theorem gcd_mod_verify_cand_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     obtain ⟨hj1, hjDec, hjLe1⟩ := gh_step1 hjlt
                     fsteps_straight; refine wp_ld hldO ?_; fsteps_straight
                     refine wp_ld hldC2 ?_; fsteps_straight; refine wp_ld hldV2 ?_
-                    fsteps_straight; refine wp_st hst ?_; dsimp only [Arg.val]; fsteps_straight
+                    fsteps_straight; refine wp_st_arg hst ?_; dsimp only [Arg.val]; fsteps_straight
                     refine hBack2 (j + 1#64) _ hjDec ⟨wsC2.set j.toNat _, hjLe1,
                       by simp [hlen2], ?_, fperm% hm6⟩
                     rw [hj1, list_take_set_prefix hjC2, htk2, List.take_succ_eq_append_getElem hjH]
@@ -1205,7 +1192,8 @@ theorem gcd_mod_verify_cand_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       (n := H.length) (ws := hsH ++ tH) (alloc := V.length) (D := dCand)
                       (m := storeMem ml2 i64 (out + 8#64) crtLen) hHle
                       (by rw [List.length_append]; exact hsumH) hltH hdH (fperm% hpOut)
-                    fsteps_straight; refine wp_st hstOL ?_; dsimp only [Arg.val]; fsteps_straight
+                    fsteps_straight; refine wp_st_arg hstOL ?_
+                    dsimp only [Arg.val]; fsteps_straight
                     exact hExitDone st3 H _ hwf3 hExt03 hGcd hHle (fperm% hpCand)
                 · intro j2 hj2; fsteps_straight
                   exact hj2 0#64 m5 ⟨wsO, Nat.zero_le _, hwsOLen, by simp, fperm% hflH⟩
@@ -1386,7 +1374,7 @@ theorem gcd_mod_crt_update_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                               (fperm% hmB : (array64 crt cWs ⋆
                                 (BiPool.At pool stB ⋆ cell64 remSlot rem2 ⋆ array64 up upWs ⋆
                                  P stB)) mB)
-                            fsteps_straight; refine wp_st hst ?_; dsimp only [Arg.val]
+                            fsteps_straight; refine wp_st_arg hst ?_; dsimp only [Arg.val]
                             fsteps_straight
                             refine hjStep 1#64 _ ⟨stB, cWs.set i.toNat nxtC, cZs.set i.toNat nxtZ,
                               hwfB, hExt0B, by simp [hlen], by simp [hzL], ?_, by fperm hmS⟩

@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.CaCertMath
 public import LeanQbe.T.Std.BigNum.Proofs.BigIntMath
 public import LeanQbe.T.Std.BigNum.Proofs.BigIntBase
 public import LeanQbe.T.Std.BigNum.Proofs.BigRatMath
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -53,13 +54,6 @@ open LeanQbe.T.Std.BigNum.Proofs
 open LeanQbe.T.Examples.Flint.Src.CaCert
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-/-! ## Private BitVec, Heap, & Algebraic Powering Helpers -/
 
 private theorem bipool_load_len {pool : BitVec 64} {st : PoolState} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (BiPool.At pool st ⋆ R) m) :

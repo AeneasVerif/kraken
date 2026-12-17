@@ -163,34 +163,11 @@ private local instance : Std.Commutative (α := CReal) (· + ·) := ⟨CReal.add
 private local instance : Std.Associative (α := CReal) (· * ·) := ⟨CReal.mul_assoc⟩
 private local instance : Std.Commutative (α := CReal) (· * ·) := ⟨CReal.mul_comm⟩
 
-private theorem r_lt_of_lt_of_le {a b c : Rat} (h1 : a < b) (h2 : b ≤ c) : a < c :=
-  Rat.lt_of_le_of_ne (Rat.le_trans (Rat.le_of_lt h1) h2) fun heq => Rat.not_le.mpr h1 (heq ▸ h2)
-private theorem r_add_le {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  Rat.le_trans (Rat.add_le_add_right.mpr h1) (Rat.add_le_add_left.mpr h2)
-private theorem r_neg_nonneg {a : Rat} (h : a ≤ 0) : 0 ≤ -a := Rat.neg_zero ▸ Rat.neg_le_neg h
-private theorem r_neg_le_of_nonneg {a b : Rat} (ha : 0 ≤ a) (hb : 0 ≤ b) : -b ≤ a :=
-  Rat.le_trans (Rat.neg_zero ▸ Rat.neg_le_neg hb) ha
-private theorem r_sub_zero (a : Rat) : a - 0 = a := by
-  rw [Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
-private theorem r_zero_sub (a : Rat) : 0 - a = -a := by rw [Rat.sub_eq_add_neg, Rat.zero_add]
 private theorem r_neg_sub (a b : Rat) : -(a - b) = b - a := by
   rw [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg, Rat.add_comm, ← Rat.sub_eq_add_neg]
-private theorem r_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
-  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
-private theorem r_mul_sub (a b c : Rat) : a * (b - c) = a * b - a * c := by
-  rw [Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_neg, ← Rat.sub_eq_add_neg]
-private theorem r_sub_nonneg {a b : Rat} (h : a ≤ b) : 0 ≤ b - a := by
-  have h1 := Rat.add_le_add_right (c := -a).mpr h
-  rwa [Rat.add_neg_cancel, ← Rat.sub_eq_add_neg] at h1
 private theorem r_le_of_sub_nonneg {a b : Rat} (h : 0 ≤ b - a) : a ≤ b := by
   have h1 := Rat.add_le_add_right (c := a).mpr h
   rwa [Rat.zero_add, Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero] at h1
-private theorem r_sub_le_sub {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a - d ≤ b - c := by
-  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; exact r_add_le h1 (Rat.neg_le_neg h2)
-private theorem r_self_le_add {a b : Rat} (hb : 0 ≤ b) : a ≤ a + b := by
-  have h := Rat.add_le_add_left (a := 0) (b := b) (c := a) |>.mpr hb; rwa [Rat.add_zero] at h
-private theorem r_sub_le_self {a b : Rat} (hb : 0 ≤ b) : a - b ≤ a := by
-  have h := r_sub_le_sub (Rat.le_refl (a := a)) hb; rwa [r_sub_zero] at h
 private theorem r_le_add_of_sub_le {a b c : Rat} (h : a - b ≤ c) : a ≤ b + c := by
   have h1 := Rat.add_le_add_left (c := b).mpr h
   rwa [Rat.sub_eq_add_neg, show b + (a + -b) = a + (b + -b) by ac_rfl,
@@ -202,51 +179,16 @@ private theorem r_add_sub_cancel (a b : Rat) : a + (b - a) = b := by
 private theorem r_sub_add_sub (a b c : Rat) : (a - b) + (b - c) = a - c := by
   rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg,
     show a + -b + (b + -c) = a + (-b + b) + -c by ac_rfl, Rat.neg_add_cancel, Rat.add_zero]
-private theorem r_add_sub_add (a b c d : Rat) : (a + b) - (c + d) = (a - c) + (b - d) := by
-  rw [Rat.sub_eq_add_neg, Rat.neg_add, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; ac_rfl
 private theorem r_sub_add_eq (a b c : Rat) : (a + b) - c = (a - c) + b := by
   rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; ac_rfl
-private theorem r_inv_one : (1 : Rat)⁻¹ = 1 := by
-  have h := Rat.mul_inv_cancel (1 : Rat) (by decide); rwa [Rat.one_mul] at h
-private theorem r_div_one (a : Rat) : a / 1 = a := by rw [Rat.div_def, r_inv_one, Rat.mul_one]
-private theorem r_nadd (a b c : Nat) (h : (a + b == c) = true) :
-    OfNat.ofNat (α := Rat) a + OfNat.ofNat b = OfNat.ofNat c := by
-  change (a : Rat) + (b : Rat) = (c : Rat); rw [← Rat.natCast_add, beq_iff_eq.mp h]
-private theorem r_two_mul (x : Rat) : 2 * x = x + x := by
-  rw [← r_nadd 1 1 2 rfl, Rat.add_mul, Rat.one_mul]
-private theorem r_le_max_left (a b : Rat) : a ≤ max a b := by
-  change a ≤ if a ≤ b then b else a; split; assumption; exact Rat.le_refl
 private theorem r_max_le {a b c : Rat} (ha : a ≤ c) (hb : b ≤ c) : max a b ≤ c := by
   change (if a ≤ b then b else a) ≤ c; split <;> assumption
 private theorem r_min_le_left (a b : Rat) : min a b ≤ a := by
   change (if a ≤ b then a else b) ≤ a; split; exact Rat.le_refl
   rename_i h; exact Rat.le_of_lt (Rat.not_le.mp h)
-private theorem cr_add_le {a b c d : CReal} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  CReal.le_trans (CReal.add_le_add_right c h1) (CReal.add_le_add_left b h2)
-private theorem cr_sub_le_sub {a b c d : CReal} (h1 : a ≤ b) (h2 : c ≤ d) : a - d ≤ b - c := by
-  rw [CReal.sub_eq_add_neg, CReal.sub_eq_add_neg]; exact cr_add_le h1 (CReal.neg_le_neg h2)
-private theorem cr_self_le_add {a b : CReal} (hb : 0 ≤ b) : a ≤ a + b := by
-  have h := CReal.add_le_add_left a hb; rwa [CReal.add_zero] at h
-private theorem cr_sub_le_self {a b : CReal} (hb : 0 ≤ b) : a - b ≤ a := by
-  have h := cr_sub_le_sub (CReal.le_refl a) hb; rwa [CReal.sub_zero] at h
-private theorem cr_le_add_of_sub_le {a b c : CReal} (h : a - b ≤ c) : a ≤ b + c := by
-  have h1 := CReal.add_le_add_left b h
-  rwa [CReal.sub_eq_add_neg, show b + (a + -b) = a + (b + -b) by ac_rfl,
-    CReal.add_neg_cancel, CReal.add_zero] at h1
-private theorem cr_le_add_of_neg_le_sub {a b c : CReal} (h : -c ≤ a - b) : b ≤ a + c := by
-  have h1 := CReal.neg_le_neg h
-  rw [CReal.neg_neg, CReal.sub_eq_add_neg, CReal.neg_add, CReal.neg_neg, CReal.add_comm,
-    ← CReal.sub_eq_add_neg] at h1
-  exact cr_le_add_of_sub_le h1
-private theorem cr_sub_le_of_le_add {a b c : CReal} (h : a ≤ b + c) : a - b ≤ c := by
-  have h1 := CReal.add_le_add_right (-b) h
-  rwa [← CReal.sub_eq_add_neg, show b + c + -b = c + (b + -b) by ac_rfl,
-    CReal.add_neg_cancel, CReal.add_zero] at h1
 private theorem cr_sub_add_sub (a b c : CReal) : (a - b) + (b - c) = a - c := by
   rw [CReal.sub_eq_add_neg, CReal.sub_eq_add_neg, CReal.sub_eq_add_neg,
     show a + -b + (b + -c) = a + (-b + b) + -c by ac_rfl, CReal.neg_add_cancel, CReal.add_zero]
-private theorem cr_neg_le_of_nonneg {a b : CReal} (ha : 0 ≤ a) (hb : 0 ≤ b) : -b ≤ a :=
-  CReal.le_trans (CReal.neg_zero ▸ CReal.neg_le_neg hb) ha
 private theorem nat_mod2_cases (n : Nat) : n % 2 = 0 ∨ n % 2 = 1 := by
   have hlt := Nat.mod_lt n (by decide : 0 < 2)
   cases hm : n % 2 with

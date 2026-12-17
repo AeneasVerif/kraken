@@ -52,7 +52,70 @@ open LeanQbe.T.Examples.NumOpt.Proofs.Solver.VerifiedSolveCore.Kit (bv64_addr_id
   wp_full_ld_st_f64 wp_full_ld_st_i64 wp_full_st_beta wp_full_st_betaPrev wp_full_st_errCode
   wp_full_st_iters wp_full_st_screen wp_jnz_f wp_jnz_split wp_jnz_t)
 
-/-! ## 1. `bwen_vsolv_safeguarded_start_tier2_wp` (`<= std3`) -/
+/-! ## 1. Shared Tier-2 Micro-Helpers & `bwen_vsolv_safeguarded_start_tier2_wp` (`<= std3`) -/
+
+private theorem fullMem_noCfg {probPtr cfgPtr stPtr : BitVec 64} {ps : BwenProbStruct}
+    {pb : ProbBufs} {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m) :
+    (ProbMem probPtr ps pb ⋆ VsolvStateMem stPtr st sb ⋆ (BwenVsolvCfgMem cfgPtr cfg ⋆ R)) m := by
+  unfold FullMem at hm; exact fperm% hm
+
+private theorem fullMem_of_noCfg {probPtr cfgPtr stPtr : BitVec 64} {ps : BwenProbStruct}
+    {pb : ProbBufs} {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (ProbMem probPtr ps pb ⋆ VsolvStateMem stPtr st sb ⋆
+      (BwenVsolvCfgMem cfgPtr cfg ⋆ R)) m) :
+    FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m := by
+  unfold FullMem; exact fperm% hm
+
+private theorem lo_hi_elem_info {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
+    {j : Nat} (hVal : ValidatedProb ps pb P) (hjLt : j < P.p) :
+    ∃ (hjLo : j < pb.loWs.length) (hjHi : j < pb.hiWs.length),
+      pb.loWs[j]'hjLo = pb.loWs.getD j 0#64 ∧
+      pb.hiWs[j]'hjHi = pb.hiWs.getD j 0#64 ∧
+      decide ((9218868437227405312#64 : BitVec 64).toNat <
+        (pb.loWs[j]'hjLo &&& 9223372036854775807#64).toNat) = false ∧
+      decide ((9218868437227405312#64 : BitVec 64).toNat <
+        (pb.hiWs[j]'hjHi &&& 9223372036854775807#64).toNat) = false := by
+  have hjLo : j < pb.loWs.length := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm ▸ hjLt
+  have hjHi : j < pb.hiWs.length := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm ▸ hjLt
+  have hC := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ⟨j, hjLt⟩
+  have hloG := getElem_eq_getD pb.loWs 0#64 hjLo rfl
+  have hhiG := getElem_eq_getD pb.hiWs 0#64 hjHi rfl
+  exact ⟨hjLo, hjHi, hloG, hhiG,
+    decide_eq_false_iff_not.mpr (hloG ▸ decodeLoBound_not_nan hC.2.2.2.2.2.2.1),
+    decide_eq_false_iff_not.mpr (hhiG ▸ decodeHiBound_not_nan hC.2.2.2.2.2.2.2)⟩
+
+private theorem ivClamp0_eq_lo {loE loD hiD : BitVec 64} (hloG : loE = loD)
+    (hltT : fcmpLeaf .lt .d 0#64 loE = true) : loE = ivClamp0 loD hiD := by
+  have hltT' : fcmpLeaf .lt .d 0#64 loD = true := hloG ▸ hltT
+  dsimp only [ivClamp0]; rw [hltT']; simp only [↓reduceIte]; exact hloG
+
+private theorem ivClamp0_eq_hi {loE loD hiE hiD : BitVec 64} (hloG : loE = loD) (hhiG : hiE = hiD)
+    (hltF : fcmpLeaf .lt .d 0#64 loE = false) (hgtT : fcmpLeaf .gt .d 0#64 hiE = true) :
+    hiE = ivClamp0 loD hiD := by
+  have hltF' : fcmpLeaf .lt .d 0#64 loD = false := hloG ▸ hltF
+  have hgtT' : fcmpLeaf .gt .d 0#64 hiD = true := hhiG ▸ hgtT
+  dsimp only [ivClamp0]; rw [hltF', hgtT']; simp only [Bool.false_eq_true, ↓reduceIte]; exact hhiG
+
+private theorem ivClamp0_eq_zero {loE loD hiE hiD : BitVec 64} (hloG : loE = loD) (hhiG : hiE = hiD)
+    (hltF : fcmpLeaf .lt .d 0#64 loE = false) (hgtF : fcmpLeaf .gt .d 0#64 hiE = false) :
+    0#64 = ivClamp0 loD hiD := by
+  have hltF' : fcmpLeaf .lt .d 0#64 loD = false := hloG ▸ hltF
+  have hgtF' : fcmpLeaf .gt .d 0#64 hiD = false := hhiG ▸ hgtF
+  dsimp only [ivClamp0]; rw [hltF', hgtF']; rfl
+
+private theorem list_set_prefix_eq {p j : Nat} {ws : List (BitVec 64)} {v w : BitVec 64}
+    {f : Fin p → BitVec 64} (hj : j < ws.length) (hvw : v = w)
+    (hprev : ∀ k : Fin p, k.val < j → ws.getD k.val 0#64 = f k)
+    (hjw : ∀ (k : Fin p), k.val = j → w = f k) :
+    ∀ k : Fin p, k.val < j + 1 → (ws.set j v).getD k.val 0#64 = f k := by
+  intro k hk
+  by_cases hkj : k.val = j
+  · rw [hkj, getD_set_self ws j v 0#64 hj, hvw, hjw k hkj]
+  · rw [getD_set_ne ws j k.val v 0#64 hkj]
+    exact hprev k (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hk) hkj)
 
 /-- `bwen_vsolv_safeguarded_start` satisfies `bwenVsolvSafeguardedStartTier2Spec` (`<= std3`),
 delivering `Tier1StartOk ∧ Tier2StartOk` on `return false`. -/
@@ -66,11 +129,9 @@ public theorem bwen_vsolv_safeguarded_start_tier2_wp (Γ : Env)
       Func.wp Γ bwen_vsolv_safeguarded_start_body xs m Q X := by
   rintro ⟨probPtr, cfgPtr, stPtr, ⟨⟩⟩ mem Q X
     ⟨ps, pb, P, cfg, st, sb, R, hm, hVal, hWf, hQ⟩
-  unfold Func.wp bwen_vsolv_safeguarded_start_body
+  dsimp only [Func.wp, bwen_vsolv_safeguarded_start_body]
   have hPp : ps.p.toNat = P.p := hVal.2.1
   have hPpMax : P.p ≤ bwenMaxDim := P.hp.2
-  have hloL : pb.loWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hhiL : pb.hiWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   let SafeKeep : BwenVsolvStateStruct → VsolvBufs → Prop := fun st' sb' =>
     VsolvPtrsEq st' st ∧ st'.iters = st.iters ∧
     sb'.scrBs = sb.scrBs ∧ sb'.cn2Ws = sb.cn2Ws ∧ sb'.cnhWs = sb.cnhWs ∧
@@ -112,21 +173,7 @@ public theorem bwen_vsolv_safeguarded_start_tier2_wp (Γ : Env)
       fsteps_straight
       refine wp_jnz_split (fun hLtB => ?_) (fun hGeB => ?_)
       · have hjLt : j.toNat < P.p := hPp ▸ (decide_eq_true_iff.mp hLtB)
-        have hC := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ⟨j.toNat, hjLt⟩
-        have hloN := decodeLoBound_not_nan hC.2.2.2.2.2.2.1
-        have hhiN := decodeHiBound_not_nan hC.2.2.2.2.2.2.2
-        have hjLo : j.toNat < pb.loWs.length := hloL.symm ▸ hjLt
-        have hjHi : j.toNat < pb.hiWs.length := hhiL.symm ▸ hjLt
-        have hloG : pb.loWs[j.toNat]'hjLo = pb.loWs.getD j.toNat 0#64 :=
-          getElem_eq_getD pb.loWs 0#64 hjLo rfl
-        have hhiG : pb.hiWs[j.toNat]'hjHi = pb.hiWs.getD j.toNat 0#64 :=
-          getElem_eq_getD pb.hiWs 0#64 hjHi rfl
-        have hloN' :
-            ¬((9218868437227405312#64 : BitVec 64).toNat <
-              (pb.loWs[j.toNat]'hjLo &&& 9223372036854775807#64).toNat) := hloG ▸ hloN
-        have hhiN' :
-            ¬((9218868437227405312#64 : BitVec 64).toNat <
-              (pb.hiWs[j.toNat]'hjHi &&& 9223372036854775807#64).toNat) := hhiG ▸ hhiN
+        obtain ⟨hjLo, hjHi, hloG, hhiG, hloNF, hhiNF⟩ := lo_hi_elem_info hVal hjLt
         fsteps_straight
         refine wp_full_ld_st_i64 17 st1.pBetaPrev hml rfl (by decide) rfl ?_
         fsteps_straight
@@ -148,37 +195,21 @@ public theorem bwen_vsolv_safeguarded_start_tier2_wp (Γ : Env)
           fsteps_straight
           have hj1 : (j + 1#64).toNat = j.toNat + 1 :=
             bv64_add1_toNat j (lt_pow64_sub1_of_lt_dim hjLt hPpMax)
-          refine ih1 (j + 1#64, ()) ml' (by dsimp only; rw [hj1]; exact nat_sub_succ_lt hjLt)
-            ⟨by rw [hj1]; exact hjLt,
-            prevWs.set j.toNat v, (List.length_set).trans hprevL, fun k hk => ?_, hml'⟩
-          rw [hj1] at hk
-          by_cases hkj : k.val = j.toNat
-          · rw [hkj, getD_set_self prevWs j.toNat v 0#64 hjPrev, hv]
-          · rw [getD_set_ne prevWs j.toNat k.val v 0#64 hkj]
-            exact hprevEq k (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hk) hkj)
-        · refine wp_join0_same False (fun _ hFalse => False.elim hFalse) (fun Jnan hJnan => ?_)
-          fsteps_straight
-          refine wp_jnz_f (by decide) ?_
-          fsteps_straight
-          refine wp_jnz_f (decide_eq_false_iff_not.mpr hloN') ?_
-          fsteps_straight
-          refine wp_jnz_f (decide_eq_false_iff_not.mpr hhiN') ?_
+          exact ih1 (j + 1#64, ()) ml' (by dsimp only; rw [hj1]; exact nat_sub_succ_lt hjLt)
+            ⟨hj1 ▸ hjLt, prevWs.set j.toNat v, (List.length_set).trans hprevL,
+              fun k hk => list_set_prefix_eq hjPrev hv hprevEq (fun _ hkj => hkj ▸ rfl) k
+                (hj1 ▸ hk), hml'⟩
+        · refine wp_join0_same False (fun _ hFalse => False.elim hFalse) (fun _ _ => ?_)
+          fsteps_straight; refine wp_jnz_f (by decide) ?_
+          fsteps_straight; refine wp_jnz_f hloNF ?_
+          fsteps_straight; refine wp_jnz_f hhiNF ?_
           fsteps_straight
           refine wp_jnz_split (fun hltT => ?_) (fun hltF => ?_)
-          · fsteps_straight; apply hJcl
-            have hltT' : fcmpLeaf .lt .d 0#64 (pb.loWs.getD j.toNat 0#64) = true := hloG ▸ hltT
-            dsimp only [ivClamp0]; rw [hltT']; simp only [↓reduceIte]; exact hloG
+          · fsteps_straight; exact hJcl _ (ivClamp0_eq_lo hloG hltT)
           · fsteps_straight
             refine wp_jnz_split (fun hgtT => ?_) (fun hgtF => ?_)
-            · fsteps_straight; apply hJcl
-              have hltF' : fcmpLeaf .lt .d 0#64 (pb.loWs.getD j.toNat 0#64) = false := hloG ▸ hltF
-              have hgtT' : fcmpLeaf .gt .d 0#64 (pb.hiWs.getD j.toNat 0#64) = true := hhiG ▸ hgtT
-              dsimp only [ivClamp0]; rw [hltF', hgtT']
-              simp only [Bool.false_eq_true, ↓reduceIte]; exact hhiG
-            · fsteps_straight; apply hJcl
-              have hltF' : fcmpLeaf .lt .d 0#64 (pb.loWs.getD j.toNat 0#64) = false := hloG ▸ hltF
-              have hgtF' : fcmpLeaf .gt .d 0#64 (pb.hiWs.getD j.toNat 0#64) = false := hhiG ▸ hgtF
-              dsimp only [ivClamp0]; rw [hltF', hgtF']; rfl
+            · fsteps_straight; exact hJcl _ (ivClamp0_eq_hi hloG hhiG hltF hgtT)
+            · fsteps_straight; exact hJcl _ (ivClamp0_eq_zero hloG hhiG hltF hgtF)
       · have hjEq : j.toNat = P.p := eq_of_le_of_not_ult hPp hjLe hGeB
         have hprevAll : ∀ k : Fin P.p,
             prevWs.getD k.val 0#64 =
@@ -259,16 +290,12 @@ public theorem bwen_vsolv_safeguarded_start_tier2_wp (Γ : Env)
                   bv64_add1_toNat j2 (lt_pow64_sub1_of_lt_dim hlt2 hPpMax)
                 have hget : prevWs[j2.toNat]'hjPrev2 = prevWs.getD j2.toNat 0#64 :=
                   getElem_eq_getD prevWs 0#64 hjPrev2 rfl
-                refine ih2 (j2 + 1#64, ()) ml2'
+                exact ih2 (j2 + 1#64, ()) ml2'
                   (by dsimp only; rw [hj1]; exact nat_sub_succ_lt hlt2)
-                  ⟨by rw [hj1]; exact hlt2,
+                  ⟨hj1 ▸ hlt2,
                   betaWs'.set j2.toNat (prevWs[j2.toNat]'hjPrev2), (List.length_set).trans hbL',
-                  fun k hk => ?_, hml2'⟩
-                rw [hj1] at hk
-                by_cases hkj : k.val = j2.toNat
-                · rw [hkj, getD_set_self betaWs' j2.toNat _ 0#64 hjBeta2, hget]
-                · rw [getD_set_ne betaWs' j2.toNat k.val _ 0#64 hkj]
-                  exact hbEq k (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hk) hkj)
+                  fun k hk => list_set_prefix_eq hjBeta2 hget hbEq (fun _ hkj => hkj ▸ rfl) k
+                    (hj1 ▸ hk), hml2'⟩
               · have hj2Eq : j2.toNat = P.p := eq_of_le_of_not_ult hPp hj2Le hGe2B
                 have hbAll : ∀ k : Fin P.p,
                     betaWs'.getD k.val 0#64 =
@@ -562,10 +589,9 @@ private theorem mk_monoBlk_tier2_spec {probPtr cfgPtr stPtr : BitVec 64}
       (P.ng > 0 → Tier2CycleProgress P sb.cn2Ws sb.gfrobWs sb.betaWs sb'.betaWs) →
       Q (md, ()) m') :
     bwenVsolvMonotoneBlockCycleTier2Spec (probPtr, stPtr, ()) m Q X :=
-  ⟨ps, pb, P, st, sb, BwenVsolvCfgMem cfgPtr cfg ⋆ R,
-    sep_cast hm (by unfold FullMem; fperm), hVal, hWf,
+  ⟨ps, pb, P, st, sb, BwenVsolvCfgMem cfgPtr cfg ⋆ R, fullMem_noCfg hm, hVal, hWf,
     fun md sb' m' _ _ hCn2 hCnh hGf _ _ _ hWf' hm' hT1 hT2 =>
-      hCont md sb' m' hCn2 hCnh hGf hWf' (sep_cast hm' (by unfold FullMem; fperm)) hT1 hT2⟩
+      hCont md sb' m' hCn2 hCnh hGf hWf' (fullMem_of_noCfg hm') hT1 hT2⟩
 
 private theorem mk_preNorm_tier2_spec {probPtr cfgPtr stPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
@@ -582,13 +608,44 @@ private theorem mk_preNorm_tier2_spec {probPtr cfgPtr stPtr : BitVec 64}
         ColNormHiOk P sb'.cnhWs ∧ ColNorm2AllOkT2 P sb'.cn2Ws ∧ GrpFrobAllOkT2 P sb'.gfrobWs) →
       Q (ok, ()) m') :
     bwenVsolvPrecomputeNormsTier2Spec (probPtr, stPtr, ()) m Q X :=
-  ⟨ps, pb, P, st, sb, BwenVsolvCfgMem cfgPtr cfg ⋆ R,
-    sep_cast hm (by unfold FullMem; fperm), hVal, hWf,
+  ⟨ps, pb, P, st, sb, BwenVsolvCfgMem cfgPtr cfg ⋆ R, fullMem_noCfg hm, hVal, hWf,
     fun ok st' sb' m' p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 hit _ _ _ _ hB _ _ _ _ _ _ _
         hWf' hm' hComp hSound =>
       hCont ok st' sb' m' ⟨p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11⟩ hit hB hWf'
-        (sep_cast hm' (by unfold FullMem; fperm)) hComp
+        (fullMem_of_noCfg hm') hComp
         (fun hT => let ⟨h1, h2, h3, h4⟩ := hSound hT; ⟨h1, ⟨h2, h3⟩, h4⟩)⟩
+
+private theorem finish_cert_exit_t2 {Q : Post [.bool]}
+    {probPtr cfgPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {P : UnifiedProb} {cfg : BwenVsolvCfgStruct} {st st' : BwenVsolvStateStruct}
+    {sb' : VsolvBufs} {R : Mem 64 → Prop} {m' : Mem 64}
+    (hVal : ValidatedProb ps pb P)
+    (hQP : ∀ (ok : Bool) (st' : BwenVsolvStateStruct) (sb' : VsolvBufs) (m' : Mem 64),
+      VsolvPtrsEq st' st → VsolvBufsWf P.n P.p P.ng st' sb' →
+      FullMem probPtr ps pb cfgPtr cfg stPtr st' sb' R m' →
+      (ok = true → CertifiedExitOkT2 P cfg st' sb') →
+      (cfgPtr ≠ 0#64 →
+        Tier1SolveConverges P cfg.tol (bwenVsolvMaxItersEff cfg) sb'.betaWs ∧
+        Tier2SolveConverges P cfg.tol (bwenVsolvMaxItersEff cfg) sb'.betaWs) →
+      Q (ok, ()) m')
+    (hm' : FullMem probPtr ps pb cfgPtr cfg stPtr st' sb' R m')
+    (hPtrs : VsolvPtrsEq st' st) (hWf : VsolvBufsWf P.n P.p P.ng st' sb')
+    (hCnh : (cfg.warmStart ≠ 2#32 ∨ st'.iters ≠ 0#64) → ColNormHiOk P sb'.cnhWs)
+    (hokC : st'.cert.certified = 1#64 ∧ st'.cert.errCode = bwenErrOk ∧
+      (f64IsFinite st'.cert.rad_hi = true →
+        0 ≤ f64ValRat st'.cert.rad_hi ∧
+        2 * f64ValRat st'.cert.gap_hi ≤ ratSq (f64ValRat st'.cert.rad_hi)) ∧
+      (∀ i : Fin P.n, f64IsFinite (sb'.thetaWs.getD i.val 0#64) = true) ∧
+      (let θ : RVec P.n := fun i => f64ValRat (sb'.thetaWs.getD i.val 0#64)
+       ∃ C : Fin P.effNg → Rat,
+         f64ValRat st'.cert.D_lo ≤ dot P.y θ - (1 / 2) * normSq θ - finSum C ∧
+         ∀ g : Fin P.effNg, P.BlockConjBound g (P.xtVec θ) (C g)) ∧
+      UnifiedCertWitness P sb'.betaWs cfg.tol st'.cert.D_lo st'.cert.P_hi st'.cert.gap_hi) :
+    Q (true, ()) m' := by
+  obtain ⟨h1, h2, h3, h4, h5, hw⟩ := hokC
+  exact hQP true st' sb' m' hPtrs hWf hm'
+    (fun _ => ⟨h1, h2, hCnh, h3, h4, h5, hw⟩)
+    (fun _ => ⟨tier1SolveConverges_of_cert_t2 hVal hw, tier2SolveConverges_of_cert hw⟩)
 
 private c0_subexpr! solveCorePostPreNormSubT2 from bwen_vsolv_solve_core_body at
   [to_group 1, entry,
@@ -631,7 +688,7 @@ private theorem solve_core_post_prenorm_tier2_wp {Γ : Env} {Q : Post [.bool]} {
         Tier2SolveConverges P cfg.tol (bwenVsolvMaxItersEff cfg) sb'.betaWs) →
       Q (ok, ()) m') :
     wp Γ Q X (solveCorePostPreNormSubT2 probPtr cfgPtr stPtr maxIters checkEveryW) m1 := by
-  unfold solveCorePostPreNormSubT2
+  dsimp only [solveCorePostPreNormSubT2]
   fsteps_straight
   refine wp_join0
     (fun mS =>
@@ -665,10 +722,7 @@ private theorem solve_core_post_prenorm_tier2_wp {Γ : Env} {Q : Post [.bool]} {
         exact hJmain mS ⟨stS, sbS, hPtrsS, hItS.trans hIt1Z, hCn2S, hCnhS, hGfS, hWfS, hmS,
           ⟨hWfS.1, hS1, hS2, fun h0 => absurd h0 hwsNe⟩⟩
       · refine wp_jnz_t rfl ?_; fsteps_straight
-        obtain ⟨h1, h2, h3, h4, h5, hw⟩ := hT rfl
-        exact hQP true stS sbS mS hPtrsS hWfS hmS
-          (fun _ => ⟨h1, h2, fun _ => hCnhS ▸ hCnh1, h3, h4, h5, hw⟩)
-          (fun _ => ⟨tier1SolveConverges_of_cert_t2 hVal hw, tier2SolveConverges_of_cert hw⟩)
+        exact finish_cert_exit_t2 hVal hQP hmS hPtrsS hWfS (fun _ => hCnhS ▸ hCnh1) (hT rfl)
     · have hwsEq : cfg.warmStart = 0#32 := bne_eq_false_iff_eq.mp hwsF
       have hbAll : ∀ k : Fin P.p, sb1.betaWs.getD k.val 0#64 =
           ivClamp0 (pb.loWs.getD k.val 0#64) (pb.hiWs.getD k.val 0#64) :=
@@ -724,10 +778,7 @@ private theorem solve_core_post_prenorm_tier2_wp {Γ : Env} {Q : Post [.bool]} {
         · refine wp_jnz_f rfl ?_; fsteps_straight
           exact hJmain m5 ⟨st5, sb5, hPtrs1, hIt1Z, rfl, rfl, rfl, hWf5, hm5, hStartCold⟩
         · refine wp_jnz_t rfl ?_; fsteps_straight
-          obtain ⟨h1, h2, h3, h4, h5, hw⟩ := hokC rfl
-          exact hQP true st5 sb5 m5 hPtrs1 hWf5 hm5
-            (fun _ => ⟨h1, h2, fun _ => hCnh1, h3, h4, h5, hw⟩)
-            (fun _ => ⟨tier1SolveConverges_of_cert_t2 hVal hw, tier2SolveConverges_of_cert hw⟩)
+          exact finish_cert_exit_t2 hVal hQP hm5 hPtrs1 hWf5 (fun _ => hCnh1) (hokC rfl)
   -- Main `while (st->iters < max_iters)` loop + post-loop!
   clear hm1
   let K := bwenVsolvMaxItersEff cfg
@@ -855,10 +906,8 @@ private theorem solve_core_post_prenorm_tier2_wp {Γ : Env} {Q : Post [.bool]} {
         exact hJnx (0#64, ()) mC3 ⟨stC3, sbC3, hPtrsL, rfl, rfl,
           hCn2_1.trans hCn2L, hCnh_1.trans hCnhL, hGf_1.trans hGfL, hWfC3, hmC3⟩
       · refine wp_jnz_t rfl ?_; fsteps_straight
-        obtain ⟨h1, h2, h3, h4, h5, hw⟩ := hokC rfl
-        exact hQP true stC3 sbC3 mC3 hPtrsL hWfC3 hmC3
-          (fun _ => ⟨h1, h2, fun _ => (hCnh_1.trans hCnhL) ▸ hCnh1, h3, h4, h5, hw⟩)
-          (fun _ => ⟨tier1SolveConverges_of_cert_t2 hVal hw, tier2SolveConverges_of_cert hw⟩)
+        exact finish_cert_exit_t2 hVal hQP hmC3 hPtrsL hWfC3
+          (fun _ => (hCnh_1.trans hCnhL) ▸ hCnh1) (hokC rfl)
   · have hItEq : stL.iters.toNat = K := eq_of_le_of_not_ult hmaxEffEq hItLe hGeB
     have hGoal : Tier1SolveConverges P cfg.tol K sbL.betaWs ∧
         Tier2SolveConverges P cfg.tol K sbL.betaWs :=
@@ -925,7 +974,7 @@ public theorem bwen_vsolv_solve_core_tier2_wp (Γ : Env)
       Func.wp Γ bwen_vsolv_solve_core_body xs m Q X := by
   rintro ⟨probPtr, cfgPtr, stPtr, ⟨⟩⟩ mem Q X
     ⟨ps, pb, cfg, st, sb, R, hm, hpNe, hsNe, hLens, hWf, hQ⟩
-  unfold Func.wp bwen_vsolv_solve_core_body
+  dsimp only [Func.wp, bwen_vsolv_solve_core_body]
   refine wp_join0_same (cfgPtr = 0#64 ∨ ∀ P : UnifiedProb, ¬ValidatedProb ps pb P)
     (fun _ hbad1 => ?_) (fun Jbad1 hJbad1 => ?_)
   · let stErr : BwenVsolvStateStruct :=
@@ -949,7 +998,7 @@ public theorem bwen_vsolv_solve_core_tier2_wp (Γ : Env)
   refine head_wp_call (vs := (probPtr, ())) rfl
     (hValidate (probPtr, ()) _ _ X ⟨fun h0 => absurd h0 hpNe, fun _ =>
       ⟨ps, pb, BwenVsolvCfgMem cfgPtr cfg ⋆ VsolvStateMem stPtr st sb ⋆ R,
-        sep_cast hm (by fperm), hLens, fun okV hokV => ?_⟩⟩)
+        fperm% hm, hLens, fun okV hokV => ?_⟩⟩)
   fsteps_straight
   cases okV
   · refine wp_jnz_f rfl ?_; fsteps_straight
@@ -960,8 +1009,6 @@ public theorem bwen_vsolv_solve_core_tier2_wp (Γ : Env)
   have hPp : ps.p.toNat = P.p := hVal.2.1
   have hPng : ps.nGroups.toNat = P.ng := hVal.2.2.1
   have hPpMax : P.p ≤ bwenMaxDim := P.hp.2
-  have hloL : pb.loWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hhiL : pb.hiWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hWfP : VsolvBufsWf P.n P.p P.ng st sb := hPn ▸ hPp ▸ hPng ▸ hWf
   have hQP : ∀ (ok : Bool) (st' : BwenVsolvStateStruct) (sb' : VsolvBufs) (m' : Mem 64),
       VsolvPtrsEq st' st → VsolvBufsWf P.n P.p P.ng st' sb' →
@@ -979,8 +1026,7 @@ public theorem bwen_vsolv_solve_core_tier2_wp (Γ : Env)
   fsteps_straight
   refine wp_jnz_split (fun hcfgEq => ?_) (fun hcfgNeB => ?_)
   · fsteps_straight; exact hJbad1 (Or.inl (beq_iff_eq.mp hcfgEq))
-  · have hcfgNe : cfgPtr ≠ 0#64 := beq_eq_false_iff_ne.mp hcfgNeB
-    fsteps_straight
+  · fsteps_straight
     refine wp_jnz_f (beq_eq_false_iff_ne.mpr hsNe) ?_
     refine wp_join0_same (f64IsFinite cfg.tol = false ∨ ¬(0 ≤ f64ValRat cfg.tol))
       (fun _ hbad => ?_) (fun Jbad2 hJbad2 => ?_)
@@ -990,13 +1036,9 @@ public theorem bwen_vsolv_solve_core_tier2_wp (Γ : Env)
       refine wp_full_st_errCode hm rfl fun mErr hmErr => ?_
       fsteps_straight
       refine hQP false stErr sb mErr (vsolvPtrsEq_refl st) hWfP hmErr
-        (fun h => nomatch h) (fun _ => ⟨?_, ?_⟩)
-      · intro _ hf hnn; rcases hbad with h1 | h2
-        · rw [h1] at hf; cases hf
-        · exact absurd hnn h2
-      · intro _ hf hnn; rcases hbad with h1 | h2
-        · rw [h1] at hf; cases hf
-        · exact absurd hnn h2
+        (fun h => nomatch h) (fun _ => ⟨?_, ?_⟩) <;>
+        exact fun _ hf hnn =>
+          hbad.elim (fun h1 => Bool.noConfusion (h1.symm.trans hf)) (fun h2 => absurd hnn h2)
     fsteps_straight
     refine wp_full_ld_cfg_tol hm rfl ?_
     fsteps_straight
@@ -1092,23 +1134,9 @@ public theorem bwen_vsolv_solve_core_tier2_wp (Γ : Env)
           fsteps_straight
           refine wp_full_ld_cfg_warmStart hmls rfl ?_
           fsteps_straight
-          refine wp_jnz_split (fun hwsT => ?_) (fun hwsF => ?_)
-          · have hC := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ⟨j.toNat, hjLt⟩
-            have hloN := decodeLoBound_not_nan hC.2.2.2.2.2.2.1
-            have hhiN := decodeHiBound_not_nan hC.2.2.2.2.2.2.2
-            have hjLo : j.toNat < pb.loWs.length := hloL.symm ▸ hjLt
-            have hjHi : j.toNat < pb.hiWs.length := hhiL.symm ▸ hjLt
+          refine wp_jnz_split (fun _ => ?_) (fun hwsF => ?_)
+          · obtain ⟨hjLo, hjHi, hloG, hhiG, hloNF, hhiNF⟩ := lo_hi_elem_info hVal hjLt
             have hjBeta : j.toNat < betaWs'.length := hbetaL.symm ▸ hjLt
-            have hloG : pb.loWs[j.toNat]'hjLo = pb.loWs.getD j.toNat 0#64 :=
-              getElem_eq_getD pb.loWs 0#64 hjLo rfl
-            have hhiG : pb.hiWs[j.toNat]'hjHi = pb.hiWs.getD j.toNat 0#64 :=
-              getElem_eq_getD pb.hiWs 0#64 hjHi rfl
-            have hloN' :
-                ¬((9218868437227405312#64 : BitVec 64).toNat <
-                  (pb.loWs[j.toNat]'hjLo &&& 9223372036854775807#64).toNat) := hloG ▸ hloN
-            have hhiN' :
-                ¬((9218868437227405312#64 : BitVec 64).toNat <
-                  (pb.hiWs[j.toNat]'hjHi &&& 9223372036854775807#64).toNat) := hhiG ▸ hhiN
             fsteps_straight
             refine wp_full_ld_st_i64 9 st0.pBeta hmls rfl (by decide) rfl ?_
             fsteps_straight
@@ -1126,39 +1154,20 @@ public theorem bwen_vsolv_solve_core_tier2_wp (Γ : Env)
             · fsteps_straight
               refine wp_full_st_beta j hmls rfl hjBeta fun mls' hmls' => ?_
               fsteps_straight
-              refine hJws mls' ⟨betaWs'.set j.toNat v, (List.length_set).trans hbetaL,
-                fun h0 k hk => ?_, hmls'⟩
-              by_cases hkj : k.val = j.toNat
-              · rw [hkj, getD_set_self betaWs' j.toNat v 0#64 hjBeta, hv]
-              · rw [getD_set_ne betaWs' j.toNat k.val v 0#64 hkj]
-                exact hbetaEq h0 k (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hk) hkj)
-            · refine wp_join0_same False (fun _ hF => False.elim hF) (fun Jnan hJnan => ?_)
-              fsteps_straight
-              refine wp_jnz_f (by decide) ?_
-              fsteps_straight
-              refine wp_jnz_f (decide_eq_false_iff_not.mpr hloN') ?_
-              fsteps_straight
-              refine wp_jnz_f (decide_eq_false_iff_not.mpr hhiN') ?_
+              exact hJws mls' ⟨betaWs'.set j.toNat v, (List.length_set).trans hbetaL,
+                fun h0 => list_set_prefix_eq hjBeta hv (hbetaEq h0) (fun _ hkj => hkj ▸ rfl),
+                hmls'⟩
+            · refine wp_join0_same False (fun _ hF => False.elim hF) (fun _ _ => ?_)
+              fsteps_straight; refine wp_jnz_f (by decide) ?_
+              fsteps_straight; refine wp_jnz_f hloNF ?_
+              fsteps_straight; refine wp_jnz_f hhiNF ?_
               fsteps_straight
               refine wp_jnz_split (fun hltT => ?_) (fun hltF => ?_)
-              · fsteps_straight; apply hJcl
-                have hltT' : fcmpLeaf .lt .d 0#64 (pb.loWs.getD j.toNat 0#64) = true := hloG ▸ hltT
-                dsimp only [ivClamp0]; rw [hltT']; simp only [↓reduceIte]; exact hloG
+              · fsteps_straight; exact hJcl _ (ivClamp0_eq_lo hloG hltT)
               · fsteps_straight
                 refine wp_jnz_split (fun hgtT => ?_) (fun hgtF => ?_)
-                · fsteps_straight; apply hJcl
-                  have hltF' : fcmpLeaf .lt .d 0#64 (pb.loWs.getD j.toNat 0#64) = false :=
-                    hloG ▸ hltF
-                  have hgtT' : fcmpLeaf .gt .d 0#64 (pb.hiWs.getD j.toNat 0#64) = true :=
-                    hhiG ▸ hgtT
-                  dsimp only [ivClamp0]; rw [hltF', hgtT']
-                  simp only [Bool.false_eq_true, ↓reduceIte]; exact hhiG
-                · fsteps_straight; apply hJcl
-                  have hltF' : fcmpLeaf .lt .d 0#64 (pb.loWs.getD j.toNat 0#64) = false :=
-                    hloG ▸ hltF
-                  have hgtF' : fcmpLeaf .gt .d 0#64 (pb.hiWs.getD j.toNat 0#64) = false :=
-                    hhiG ▸ hgtF
-                  dsimp only [ivClamp0]; rw [hltF', hgtF']; rfl
+                · fsteps_straight; exact hJcl _ (ivClamp0_eq_hi hloG hhiG hltF hgtT)
+                · fsteps_straight; exact hJcl _ (ivClamp0_eq_zero hloG hhiG hltF hgtF)
           · fsteps_straight
             exact hJws mls
               ⟨betaWs', hbetaL, fun h0 => absurd h0 (beq_eq_false_iff_ne.mp hwsF), hmls⟩
@@ -1203,14 +1212,8 @@ public theorem bwen_vsolv_solve_core_tier2_wp (Γ : Env)
               · refine wp_jnz_f rfl ?_; fsteps_straight
                 exact hJpre mC ⟨stC, sbC, vsolvPtrsEq_refl st, rfl, rfl, rfl, hWfC, hmC⟩
               · refine wp_jnz_t rfl ?_; fsteps_straight
-                obtain ⟨h1, h2, h3, h4, h5, hw⟩ := hOkC rfl
-                exact hQP true stC sbC mC (vsolvPtrsEq_refl st) hWfC hmC
-                  (fun _ => ⟨h1, h2, fun hne => by
-                    rcases hne with hne | hne
-                    · exact absurd hws2 hne
-                    · exact absurd rfl hne, h3, h4, h5, hw⟩)
-                  (fun _ => ⟨tier1SolveConverges_of_cert_t2 hVal hw,
-                    tier2SolveConverges_of_cert hw⟩)
+                exact finish_cert_exit_t2 hVal hQP hmC (vsolvPtrsEq_refl st) hWfC
+                  (fun hne => hne.elim (absurd hws2) (absurd rfl)) (hOkC rfl)
             · fsteps_straight
               exact hJpre ml ⟨st0, sbInit, vsolvPtrsEq_refl st, rfl, rfl, rfl, hWfInit, hml⟩
           clear hml
@@ -1226,19 +1229,17 @@ public theorem bwen_vsolv_solve_core_tier2_wp (Γ : Env)
             let stErr : BwenVsolvStateStruct :=
               { st1 with cert := { st1.cert with errCode := bwenErrPrimalNonfin } }
             have hNotX : ¬∀ (i : Fin P.n) (j : Fin P.p), (P.X i j).abs ≤ pow2Z 200 :=
-              fun hX => by have hT := hCompPre hX; cases hT
+              fun hX => Bool.noConfusion (hCompPre hX)
             refine wp_full_st_errCode hm1 rfl fun mErr hmErr => ?_
             fsteps_straight
             refine hQP false stErr sb1 mErr hPtrs1 hWf1 hmErr (fun h => nomatch h)
               (fun _ => ⟨?_, ?_⟩)
-            · intro _ _ _ _ loV hiV hlo hhi hcurv Reg
-              exfalso; apply hNotX; intro i j
-              exact Rat.le_trans (Reg.hX i j)
-                (Rat.le_trans Reg.hNoOverflow.1 (pow2Z_le_of_le (by decide)))
+            · intro _ _ _ _ _ _ _ _ _ Reg
+              exact absurd (fun i j => Rat.le_trans (Reg.hX i j)
+                (Rat.le_trans Reg.hNoOverflow.1 (pow2Z_le_of_le (by decide)))) hNotX
             · intro _ _ _ _ Reg
-              exfalso; apply hNotX; intro i j
-              exact Rat.le_trans (Reg.hX i j)
-                (Rat.le_trans Reg.hNoOverflow.1 (pow2Z_le_of_le (by decide)))
+              exact absurd (fun i j => Rat.le_trans (Reg.hX i j)
+                (Rat.le_trans Reg.hNoOverflow.1 (pow2Z_le_of_le (by decide)))) hNotX
           obtain ⟨hCnh1, hCn21, hGf1⟩ := hSoundPre rfl
           have hIt1Z : st1.iters = 0#64 := hIt1.trans hItPZ
           have hCold1 : cfg.warmStart = 0#32 → ∀ k : Fin P.p,

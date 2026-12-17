@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.Lib.Contracts
 public import LeanQbe.T.Logic.Bytes
-public import Std.Internal.Sat.CNF.Basic
+public import Std.Internal.Sat.CNF.Sat
 public import Kraken.Mem
 public import Kraken.Separation
 

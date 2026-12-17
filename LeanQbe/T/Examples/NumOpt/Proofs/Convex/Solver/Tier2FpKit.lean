@@ -61,9 +61,18 @@ private theorem f64ValRat_abs_eq_mag (b : BitVec 64) :
   · simp only [↓reduceIte]; rw [rat_abs_neg]; exact rat_abs_of_nonneg hnn
 
 private theorem pow2Z_lt_of_lt' {a b : Int} (h : a < b) : pow2Z a < pow2Z b := by
-  have hle : pow2Z (a + 1) ≤ pow2Z b := pow2Z_le_of_le (by omega)
+  have hle : pow2Z (a + 1) ≤ pow2Z b := pow2Z_le_of_le (Int.add_one_le_of_lt h)
   rw [pow2Z_add_one] at hle
   have hp := pow2Z_pos a; grind
+
+private theorem exp_lt_2047_of_le {e1 m1 e2 m2 : Nat}
+    (he2 : e2 < 2047) (hm2 : m2 < 2 ^ 52) (hle : e1 * 2 ^ 52 + m1 ≤ e2 * 2 ^ 52 + m2) :
+    e1 < 2047 := by
+  have h1 : e1 * 2 ^ 52 < (e2 + 1) * 2 ^ 52 := by
+    rw [Nat.succ_mul]
+    exact Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ _) hle)
+      (Nat.add_lt_add_left hm2 _)
+  exact Nat.lt_of_lt_of_le (Nat.lt_of_mul_lt_mul_right h1) he2
 
 public theorem f64UlpRat_le_two_u64_mag (b : BitVec 64) :
     f64UlpRat b ≤ 2 * u64 * f64MagRat b + 2 * eta64 := by
@@ -98,24 +107,26 @@ public theorem f64Exp_lt_of_mag_lt_pow2Z {b : BitVec 64} {e : Int}
   by_cases hge : e + 1024 ≤ (f64Exp b : Int)
   · exfalso
     have hne : (f64Exp b == 0) = false := by
-      simp only [beq_eq_false_iff_ne]; omega
+      simp only [beq_eq_false_iff_ne]; intro h0; rw [h0] at hge
+      exact absurd (Int.le_trans (Int.add_le_add_right he 1024) hge) (by decide)
     unfold f64MagRat at hmag; simp only [hne, Bool.false_eq_true, ↓reduceIte] at hmag
     have h52 : pow2Z 52 ≤ ((2 ^ 52 + f64Mant b : Nat) : Rat) := by
       rw [show (52 : Int) = ((52 : Nat) : Int) from rfl, pow2Z_ofNat, pow2Nat_eq_natCast]
       exact Rat.natCast_le_natCast.mpr (Nat.le_add_right _ _)
-    have hp : pow2Z (e - 52) ≤ pow2Z ((f64Exp b : Int) - 1075) := pow2Z_le_of_le (by omega)
+    have hp : pow2Z (e - 52) ≤ pow2Z ((f64Exp b : Int) - 1075) :=
+      pow2Z_le_of_le (by grind)
     have hmul := Rat.mul_le_mul_of_nonneg_right h52 (Rat.le_of_lt (pow2Z_pos (e - 52)))
     have hmul2 := Rat.mul_le_mul_of_nonneg_left hp (Rat.natCast_nonneg (a := 2 ^ 52 + f64Mant b))
-    rw [← pow2Z_add, show (52 : Int) + (e - 52) = e by omega] at hmul
+    rw [← pow2Z_add, show (52 : Int) + (e - 52) = e by grind] at hmul
     grind
-  · omega
+  · exact Int.lt_of_not_ge hge
 
 public theorem f64IsFinite_nextUp_of_lt_pow2Z {b : BitVec 64}
     (hb : f64IsFinite b = true) (hmag : (f64ValRat b).abs < pow2Z 950) :
     f64IsFinite (f64NextUp b) = true := by
   rw [f64ValRat_abs_eq_mag] at hmag
-  have hexp : f64Exp b < 1974 := by
-    have := f64Exp_lt_of_mag_lt_pow2Z (e := 950) (by omega) hmag; omega
+  have hexp : f64Exp b < 1974 :=
+    Int.ofNat_lt.mp (f64Exp_lt_of_mag_lt_pow2Z (e := 950) (by decide) hmag)
   have hnotNan : ¬(0x7FF0000000000000#64 < (b &&& 0x7FFFFFFFFFFFFFFF#64)) := by
     have hnan := isFloatNaN_of_f64IsFinite_true hb
     intro h; rw [(f64IsNaN_iff b).mpr h] at hnan; cases hnan
@@ -127,38 +138,50 @@ public theorem f64IsFinite_nextUp_of_lt_pow2Z {b : BitVec 64}
   · simp only [hz, Bool.false_eq_true, ↓reduceIte]
     have hdecomp := f64_toNat_decomp b
     have hmlt := f64Mant_lt b
-    have hlt64 := b.isLt
-    have h2047 : 2047 * 2 ^ 52 < 2 ^ 63 := by
-      have : 2 ^ 63 = 2048 * 2 ^ 52 := by decide
-      omega
     by_cases hs : f64Sign b = true
     · simp only [hs, ↓reduceIte]
-      simp only [hs, ↓reduceIte] at hdecomp
-      have habsPos : 0 < f64Exp b * 2 ^ 52 + f64Mant b := by
+      simp only [hs, ↓reduceIte] at hdecomp; rw [Nat.add_assoc] at hdecomp
+      have habsPos : 1 ≤ f64Exp b * 2 ^ 52 + f64Mant b := by
         cases h0 : f64Exp b * 2 ^ 52 + f64Mant b with
         | succ _ => exact Nat.succ_pos _
         | zero =>
           exfalso
           have hzero : (b &&& 0x7FFFFFFFFFFFFFFF#64) = 0#64 := by
             apply BitVec.eq_of_toNat_eq
-            rw [f64AbsBits_toNat]; change (b.toNat % 2 ^ 63) = 0; omega
+            rw [f64AbsBits_toNat]
+            change b.toNat % 2 ^ 63 = 0
+            rw [hdecomp, h0, Nat.add_zero, Nat.mod_self]
           exact absurd (beq_iff_eq.mpr hzero) hz
-      have hpred : (b - 1#64).toNat = b.toNat - 1 := by
-        rw [BitVec.toNat_sub]; simp; omega
+      have hbPos : 1 ≤ b.toNat := by
+        rw [hdecomp]; exact Nat.le_trans habsPos (Nat.le_add_left _ _)
+      have hpred : (b - 1#64).toNat = b.toNat - 1 := BitVec.toNat_sub_of_le hbPos
       have hde' := f64_toNat_decomp (b - 1#64)
-      have hs' : f64Sign (b - 1#64) = true := by rw [f64Sign_iff_ge, hpred]; omega
-      simp only [hs', ↓reduceIte, hpred] at hde'
-      rw [f64IsFinite_iff_exp_lt]; have := f64Mant_lt (b - 1#64); omega
+      have hs' : f64Sign (b - 1#64) = true := by
+        rw [f64Sign_iff_ge, hpred, hdecomp]
+        exact Nat.le_sub_of_add_le (Nat.add_le_add_left habsPos (2 ^ 63))
+      simp only [hs', ↓reduceIte, hpred] at hde'; rw [Nat.add_assoc] at hde'
+      rw [f64IsFinite_iff_exp_lt]
+      exact exp_lt_2047_of_le (Nat.lt_trans hexp (by decide)) hmlt
+        (Nat.le_of_add_le_add_left (a := 2 ^ 63)
+          (by rw [← hde', ← hdecomp]; exact Nat.sub_le b.toNat 1))
     · have hsf : f64Sign b = false := Bool.eq_false_iff.mpr hs
       simp only [hsf, Bool.false_eq_true, ↓reduceIte]
       simp only [hsf, Bool.false_eq_true, ↓reduceIte, Nat.zero_add] at hdecomp
-      have hsucc : (b + 1#64).toNat = b.toNat + 1 := by
-        rw [BitVec.toNat_add]; simp; omega
+      have hbLt1974 : b.toNat < 1974 * 2 ^ 52 := by
+        rw [hdecomp]
+        have h1 : (f64Exp b + 1) * 2 ^ 52 ≤ 1974 * 2 ^ 52 := Nat.mul_le_mul_right _ hexp
+        rw [Nat.succ_mul] at h1
+        exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hmlt _) h1
+      have hsucc : (b + 1#64).toNat = b.toNat + 1 :=
+        bv64_add1_toNat b (Nat.lt_of_le_of_lt hbLt1974 (by decide))
       have hde' := f64_toNat_decomp (b + 1#64)
       have hs' : f64Sign (b + 1#64) = false := Bool.eq_false_iff.mpr fun h => by
-        rw [f64Sign_iff_ge, hsucc] at h; omega
+        rw [f64Sign_iff_ge, hsucc] at h
+        exact Nat.not_le_of_gt (Nat.lt_of_le_of_lt hbLt1974 (by decide)) h
       simp only [hs', Bool.false_eq_true, ↓reduceIte, Nat.zero_add, hsucc] at hde'
-      rw [f64IsFinite_iff_exp_lt]; have := f64Mant_lt (b + 1#64); omega
+      rw [f64IsFinite_iff_exp_lt]
+      exact exp_lt_2047_of_le (e2 := 1974) (m2 := 0) (by decide) (by decide)
+        (by rw [← hde', Nat.add_zero]; exact hbLt1974)
 
 public theorem f64IsFinite_nextDn_of_lt_pow2Z {b : BitVec 64}
     (hb : f64IsFinite b = true) (hmag : (f64ValRat b).abs < pow2Z 950) :
@@ -262,11 +285,18 @@ private theorem f64NextDn_pos_finite_nonneg {y : BitVec 64}
     cases h : y.toNat with
     | succ _ => exact Nat.succ_pos _
     | zero => exact absurd (BitVec.eq_of_toNat_eq (h.trans h0n.symm)) hyNe0
+  have hyLt63 : y.toNat < 2 ^ 63 := by
+    rw [hde]
+    have h1 : (f64Exp y + 1) * 2 ^ 52 ≤ 2047 * 2 ^ 52 := Nat.mul_le_mul_right _ hexp
+    rw [Nat.succ_mul] at h1
+    exact Nat.lt_trans (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hmlt _) h1) h2047
   have hnotZ : ((y &&& 0x7FFFFFFFFFFFFFFF#64) == 0#64) = false := by
     simp only [beq_eq_false_iff_ne]; intro heq
     have h1 : (y &&& 0x7FFFFFFFFFFFFFFF#64).toNat = 0 := by rw [heq]; rfl
     rw [f64AbsBits_toNat] at h1
-    exact hyNe0 (BitVec.eq_of_toNat_eq (by omega))
+    change y.toNat % 2 ^ 63 = 0 at h1
+    rw [Nat.mod_eq_of_lt hyLt63] at h1
+    exact hyNe0 (BitVec.eq_of_toNat_eq h1)
   have hs0 : ((y &&& 0x8000000000000000#64) == 0#64) = true := beq_iff_eq.mpr (by
     by_cases hne : (y &&& 0x8000000000000000#64) ≠ 0#64
     · have := (f64Sign_iff_mask y).mpr hne; rw [this] at hsFalse; cases hsFalse
@@ -275,14 +305,15 @@ private theorem f64NextDn_pos_finite_nonneg {y : BitVec 64}
     have h1 := ivNextDn_eq_f64NextDn y hnn
     rw [← h1]; unfold ivNextDn; dsimp only
     simp only [hnotNan, hnotNinf, hnotZ, hs0, Bool.false_eq_true, ↓reduceIte]
-  have hsub : (y - 1#64).toNat = y.toNat - 1 := by
-    have := y.isLt; rw [BitVec.toNat_sub]; simp; omega
+  have hsub : (y - 1#64).toNat = y.toNat - 1 := BitVec.toNat_sub_of_le hposN
   have hde' := f64_toNat_decomp (y - 1#64)
   have hs' : f64Sign (y - 1#64) = false := Bool.eq_false_iff.mpr fun h => by
-    rw [f64Sign_iff_ge, hsub] at h; omega
+    rw [f64Sign_iff_ge, hsub] at h
+    exact Nat.not_le_of_gt (Nat.lt_of_le_of_lt (Nat.sub_le y.toNat 1) hyLt63) h
   simp only [hs', Bool.false_eq_true, ↓reduceIte, Nat.zero_add, hsub] at hde'
   rw [hdnEq]
-  refine ⟨(f64IsFinite_iff_exp_lt _).mpr (by have := f64Mant_lt (y - 1#64); omega), ?_⟩
+  refine ⟨(f64IsFinite_iff_exp_lt _).mpr
+    (exp_lt_2047_of_le hexp hmlt (by rw [← hde', ← hde]; exact Nat.sub_le y.toNat 1)), ?_⟩
   unfold f64ValRat; simp [hs', f64MagRat_nonneg]
 
 /-- Pure-`Rat` upper bound on `f64Sqrt x` when `f64ValRat x ≤ ratSq s` (`s ≥ 0`). -/
@@ -315,11 +346,11 @@ public theorem f64Sqrt_le_of_le_ratSq {x : BitVec 64} {s : Rat}
         have hmagEq : f64MagRat (f64Sqrt x) = f64ValRat (f64Sqrt x) := by
           unfold f64ValRat; simp [hsFalse]
         have hu14 : 2 * u64 ≤ 1 / 4 := by
-          unfold u64; have h1 := pow2Z_le_of_le (show (-53 : Int) ≤ -3 by omega)
-          have h2 : pow2Z (-3) = 1 / 8 := pow2Z_neg_nat 3 (by omega)
+          unfold u64; have h1 := pow2Z_le_of_le (show (-53 : Int) ≤ -3 by decide)
+          have h2 : pow2Z (-3) = 1 / 8 := pow2Z_neg_nat 3 (by decide)
           rw [h2] at h1; grind
         have heta1 : 2 * eta64 ≤ 1 := by
-          unfold eta64; have h1 := pow2Z_le_of_le (show (-1075 : Int) ≤ -1 by omega)
+          unfold eta64; have h1 := pow2Z_le_of_le (show (-1075 : Int) ≤ -1 by decide)
           rw [pow2Z_neg_one] at h1; grind
         have hdnGe : pow2Z 949 ≤ f64ValRat (f64NextDn (f64Sqrt x)) := by
           have h950 : pow2Z 950 = 2 * pow2Z 949 := by rw [← pow2Z_add_one]; rfl
@@ -327,8 +358,8 @@ public theorem f64Sqrt_le_of_le_ratSq {x : BitVec 64} {s : Rat}
             Rat.mul_le_mul_of_nonneg_right hu14 hrNN
           have h949ge : (2 : Rat) ≤ pow2Z 949 := by
             have h21 : (2 : Rat) = pow2Z 1 := by
-              rw [show (1 : Int) = 0 + 1 by omega, pow2Z_add_one, pow2Z_zero]; grind
-            rw [h21]; exact pow2Z_le_of_le (by omega)
+              rw [show (1 : Int) = 0 + 1 from rfl, pow2Z_add_one, pow2Z_zero]; grind
+            rw [h21]; exact pow2Z_le_of_le (by decide)
           have hulpNN : 0 ≤ f64UlpRat (f64Sqrt x) := by
             unfold f64UlpRat; dsimp only; split <;> exact Rat.le_of_lt (pow2Z_pos _)
           rw [hmagEq] at hulp; rw [hdnEq]; split <;> grind
@@ -341,7 +372,7 @@ public theorem f64Sqrt_le_of_le_ratSq {x : BitVec 64} {s : Rat}
             unfold ratSq; rw [← pow2Z_add]; rfl
           rwa [h2] at h1
         have hsqLe := hdnSq hdnFin0 hdnNN0
-        have h900lt := pow2Z_lt_of_lt' (show (900 : Int) < 1898 by omega)
+        have h900lt := pow2Z_lt_of_lt' (show (900 : Int) < 1898 by decide)
         grind
       · grind
     have ⟨hdnFin, hdnGe⟩ := f64ValRat_nextDn_ge hrFin hrLt950
@@ -350,8 +381,8 @@ public theorem f64Sqrt_le_of_le_ratSq {x : BitVec 64} {s : Rat}
       rat_le_of_sq_le hdnNN0 hsNN (Rat.le_trans (hdnSq hdnFin hdnNN0) hle)
     have h1m2u : (1 - 2 * u64) * f64ValRat (f64Sqrt x) ≤ s + 2 * eta64 := by grind
     have huHalf : 2 * u64 ≤ 1 / 2 := by
-      unfold u64; have h1 := pow2Z_le_of_le (show (-53 : Int) ≤ -2 by omega)
-      have h2 : pow2Z (-2) = 1 / 4 := pow2Z_neg_nat 2 (by omega)
+      unfold u64; have h1 := pow2Z_le_of_le (show (-53 : Int) ≤ -2 by decide)
+      have h2 : pow2Z (-2) = 1 / 4 := pow2Z_neg_nat 2 (by decide)
       rw [h2] at h1; grind
     have hinv : 1 / (1 - 2 * u64) ≤ 1 + 4 * u64 := by
       have hden : 0 < 1 - 2 * u64 := by grind
@@ -375,33 +406,39 @@ public theorem f64Sqrt_le_of_le_ratSq {x : BitVec 64} {s : Rat}
       grind
     grind
 
+private theorem f64Sqrt_lt_pow2Z950 {x : BitVec 64}
+    (hxF : f64IsFinite x = true) (hxNN : 0 ≤ f64ValRat x) (hx900 : f64ValRat x ≤ pow2Z 900) :
+    f64IsFinite (f64Sqrt x) = true ∧ 0 ≤ f64ValRat (f64Sqrt x) ∧
+    (f64ValRat (f64Sqrt x)).abs < pow2Z 950 := by
+  have ⟨hrFin, hrNN, hrBd⟩ := f64Sqrt_le_of_le_ratSq hxF hxNN hx900 (s := pow2Z 450)
+    (Rat.le_of_lt (pow2Z_pos 450))
+    (by have hsq : ratSq (pow2Z 450) = pow2Z 900 := by unfold ratSq; rw [← pow2Z_add]; rfl
+        rwa [hsq])
+  refine ⟨hrFin, hrNN, ?_⟩
+  rw [rat_abs_of_nonneg hrNN]
+  have hu : 4 * u64 ≤ 1 := by
+    unfold u64; have h1 := pow2Z_le_of_le (show (-53 : Int) ≤ -2 by decide)
+    have h2 : pow2Z (-2) = 1 / 4 := pow2Z_neg_nat 2 (by decide)
+    rw [h2] at h1; grind
+  have h1 := Rat.mul_le_mul_of_nonneg_right (show 1 + 4 * u64 ≤ 2 by grind)
+    (Rat.le_of_lt (pow2Z_pos 450))
+  have h2 : 4 * eta64 ≤ pow2Z 450 := by
+    unfold eta64; have := pow2Z_le_of_le (show (-1075 : Int) ≤ 448 by decide)
+    have : 4 * pow2Z 448 = pow2Z 450 := by
+      rw [show (450 : Int) = 448 + 1 + 1 from rfl, pow2Z_add_one, pow2Z_add_one]; grind
+    grind
+  have hlt := pow2Z_lt_of_lt' (show (452 : Int) < 950 by decide)
+  have h452 : 4 * pow2Z 450 = pow2Z 452 := by
+    rw [show (452 : Int) = 450 + 1 + 1 from rfl, pow2Z_add_one, pow2Z_add_one]; grind
+  have := pow2Z_pos 450; grind
+
 /-- Pure-`Rat` lower bound on `f64Sqrt x` when `ratSq s ≤ f64ValRat x` (`s ≥ 0`). -/
 public theorem le_f64Sqrt_of_ratSq_le {x : BitVec 64} {s : Rat}
     (hxF : f64IsFinite x = true) (hxNN : 0 ≤ f64ValRat x)
     (hxLe : f64ValRat x ≤ pow2Z 900) (hsNN : 0 ≤ s) (hle : ratSq s ≤ f64ValRat x) :
     f64IsFinite (f64Sqrt x) = true ∧ 0 ≤ f64ValRat (f64Sqrt x) ∧
     s ≤ (1 + 2 * u64) * f64ValRat (f64Sqrt x) + 2 * eta64 := by
-  have ⟨hrFin, hrNN, hrBd⟩ := f64Sqrt_le_of_le_ratSq hxF hxNN hxLe (s := pow2Z 450)
-    (Rat.le_of_lt (pow2Z_pos 450))
-    (by have hsq : ratSq (pow2Z 450) = pow2Z 900 := by unfold ratSq; rw [← pow2Z_add]; rfl
-        rwa [hsq])
-  have hrLt950 : (f64ValRat (f64Sqrt x)).abs < pow2Z 950 := by
-    rw [rat_abs_of_nonneg hrNN]
-    have h1 : (1 + 4 * u64) * pow2Z 450 ≤ 2 * pow2Z 450 := by
-      have hu : 4 * u64 ≤ 1 := by
-        unfold u64; have h1 := pow2Z_le_of_le (show (-53 : Int) ≤ -2 by omega)
-        have h2 : pow2Z (-2) = 1 / 4 := pow2Z_neg_nat 2 (by omega)
-        rw [h2] at h1; grind
-      exact Rat.mul_le_mul_of_nonneg_right (by grind) (Rat.le_of_lt (pow2Z_pos 450))
-    have h2 : 4 * eta64 ≤ pow2Z 450 := by
-      unfold eta64; have := pow2Z_le_of_le (show (-1075 : Int) ≤ 448 by omega)
-      have : 4 * pow2Z 448 = pow2Z 450 := by
-        rw [show (450 : Int) = 448 + 1 + 1 by omega, pow2Z_add_one, pow2Z_add_one]; grind
-      grind
-    have hlt := pow2Z_lt_of_lt' (show (452 : Int) < 950 by omega)
-    have h452 : 4 * pow2Z 450 = pow2Z 452 := by
-      rw [show (452 : Int) = 450 + 1 + 1 by omega, pow2Z_add_one, pow2Z_add_one]; grind
-    have := pow2Z_pos 450; grind
+  have ⟨hrFin, hrNN, hrLt950⟩ := f64Sqrt_lt_pow2Z950 hxF hxNN hxLe
   have ⟨hupFin, hupLe⟩ := f64ValRat_nextUp_le hrFin hrLt950
   have ⟨_, _, hupSq⟩ := sqrt_bracket_rat hxF hxNN hrFin
   have hupNN : 0 ≤ f64ValRat (f64NextUp (f64Sqrt x)) :=
@@ -420,29 +457,8 @@ public theorem f64SqrtHi_ratSq_le {x : BitVec 64}
     f64ValRat x ≤ ratSq (f64ValRat r) ∧
     ratSq (f64ValRat r) ≤ 3 * f64ValRat x + 1 := by
   intro r
-  have hx900 : f64ValRat x ≤ pow2Z 900 :=
-    Rat.le_trans hxLe (pow2Z_le_of_le (by omega))
-  have ⟨hrFin, hrNN, hrBd⟩ := f64Sqrt_le_of_le_ratSq hxF hxNN hx900 (s := pow2Z 450)
-    (Rat.le_of_lt (pow2Z_pos 450))
-    (by have hsq : ratSq (pow2Z 450) = pow2Z 900 := by unfold ratSq; rw [← pow2Z_add]; rfl
-        rwa [hsq])
-  have hrLt950 : (f64ValRat (f64Sqrt x)).abs < pow2Z 950 := by
-    rw [rat_abs_of_nonneg hrNN]
-    have hu : 4 * u64 ≤ 1 := by
-      unfold u64; have h1 := pow2Z_le_of_le (show (-53 : Int) ≤ -2 by omega)
-      have h2 : pow2Z (-2) = 1 / 4 := pow2Z_neg_nat 2 (by omega)
-      rw [h2] at h1; grind
-    have h1 := Rat.mul_le_mul_of_nonneg_right (show 1 + 4 * u64 ≤ 2 by grind)
-      (Rat.le_of_lt (pow2Z_pos 450))
-    have h2 : 4 * eta64 ≤ pow2Z 450 := by
-      unfold eta64; have := pow2Z_le_of_le (show (-1075 : Int) ≤ 448 by omega)
-      have : 4 * pow2Z 448 = pow2Z 450 := by
-        rw [show (450 : Int) = 448 + 1 + 1 by omega, pow2Z_add_one, pow2Z_add_one]; grind
-      grind
-    have hlt := pow2Z_lt_of_lt' (show (452 : Int) < 950 by omega)
-    have h452 : 4 * pow2Z 450 = pow2Z 452 := by
-      rw [show (452 : Int) = 450 + 1 + 1 by omega, pow2Z_add_one, pow2Z_add_one]; grind
-    have := pow2Z_pos 450; grind
+  have ⟨hrFin, hrNN, hrLt950⟩ :=
+    f64Sqrt_lt_pow2Z950 hxF hxNN (Rat.le_trans hxLe (pow2Z_le_of_le (by decide)))
   have hnn := isFloatNaN_of_f64IsFinite_true hrFin
   have ⟨hupFin, hupLe⟩ := f64ValRat_ivNextUp_le hrFin hrLt950
   have ⟨_, hdnSq, hupSq⟩ := sqrt_bracket_rat hxF hxNN hrFin
@@ -460,7 +476,7 @@ public theorem f64SqrtHi_ratSq_le {x : BitVec 64}
     have hsq := rat_sq_le_sq_of_abs_le (a := f64ValRat r) (b := 1)
       (by rw [rat_abs_of_nonneg hrNN2, rat_abs_of_nonneg (by decide)]
           have h1 : 2 * eta64 ≤ 1 := by
-            unfold eta64; have := pow2Z_le_of_le (show (-1075 : Int) ≤ -1 by omega)
+            unfold eta64; have := pow2Z_le_of_le (show (-1075 : Int) ≤ -1 by decide)
             rw [pow2Z_neg_one] at this; grind
           grind)
     have : ratSq (1 : Rat) = 1 := by unfold ratSq; grind
@@ -470,26 +486,20 @@ public theorem f64SqrtHi_ratSq_le {x : BitVec 64}
     rw [rat_abs_of_nonneg hrNN] at hdnGe
     have ⟨_, hdnNN⟩ := f64NextDn_pos_finite_nonneg hrFin hrPos
     have hdSq : ratSq (f64ValRat (f64NextDn (f64Sqrt x))) ≤ f64ValRat x := hdnSq hdnFin hdnNN
-    have hu18 : 2 * u64 ≤ 1 / 8 := by
-      unfold u64; have h1 := pow2Z_le_of_le (show (-53 : Int) ≤ -4 by omega)
-      have h2 : pow2Z (-4) = 1 / 16 := pow2Z_neg_nat 4 (by omega)
-      rw [h2] at h1; grind
+    have hu1024 : pow2Z (-53) ≤ 1 / 1024 := by
+      have h1 := pow2Z_le_of_le (show (-53 : Int) ≤ -10 by decide)
+      have h2 : pow2Z (-10) = 1 / 1024 := pow2Z_neg_nat 10 (by decide)
+      rwa [h2] at h1
     have hrLeD : f64ValRat r ≤ (11 / 10) * f64ValRat (f64NextDn (f64Sqrt x)) + 6 * eta64 := by
       have h1 : (1 - 2 * u64) * f64ValRat (f64Sqrt x) ≤
           f64ValRat (f64NextDn (f64Sqrt x)) + 2 * eta64 := by grind
       have h2 : f64ValRat (f64Sqrt x) ≤
           (105 / 100) * (f64ValRat (f64NextDn (f64Sqrt x)) + 2 * eta64) := by
-        have h3 : (100 / 105 : Rat) ≤ 1 - 2 * u64 := by
-          unfold u64; have h1' := pow2Z_le_of_le (show (-53 : Int) ≤ -10 by omega)
-          have h2' : pow2Z (-10) = 1 / 1024 := pow2Z_neg_nat 10 (by omega)
-          rw [h2'] at h1'; grind
+        have h3 : (100 / 105 : Rat) ≤ 1 - 2 * u64 := by unfold u64; grind
         have hm := Rat.mul_le_mul_of_nonneg_right h3 hrNN
         grind
       have h3 : f64ValRat r ≤ (101 / 100) * f64ValRat (f64Sqrt x) + 2 * eta64 := by
-        have h4 : 1 + 2 * u64 ≤ 101 / 100 := by
-          unfold u64; have h1' := pow2Z_le_of_le (show (-53 : Int) ≤ -10 by omega)
-          have h2' : pow2Z (-10) = 1 / 1024 := pow2Z_neg_nat 10 (by omega)
-          rw [h2'] at h1'; grind
+        have h4 : 1 + 2 * u64 ≤ 101 / 100 := by unfold u64; grind
         have hm := Rat.mul_le_mul_of_nonneg_right h4 hrNN; dsimp only [r]; grind
       have h4 := Rat.mul_le_mul_of_nonneg_left h2 (by grind : (0 : Rat) ≤ 101 / 100)
       have := eta64_pos; grind
@@ -510,8 +520,8 @@ public theorem f64SqrtHi_ratSq_le {x : BitVec 64}
       grind
     have h6e : 2 * ratSq (6 * eta64) ≤ 1 := by
       have h1 : 6 * eta64 ≤ 1 / 2 := by
-        unfold eta64; have h1' := pow2Z_le_of_le (show (-1075 : Int) ≤ -4 by omega)
-        have h2' : pow2Z (-4) = 1 / 16 := pow2Z_neg_nat 4 (by omega)
+        unfold eta64; have h1' := pow2Z_le_of_le (show (-1075 : Int) ≤ -4 by decide)
+        have h2' : pow2Z (-4) = 1 / 16 := pow2Z_neg_nat 4 (by decide)
         rw [h2'] at h1'; grind
       have h2 := rat_sq_le_sq_of_abs_le (a := 6 * eta64) (b := 1 / 2)
         (by rw [rat_abs_of_nonneg (by have := eta64_pos; grind),
@@ -807,77 +817,61 @@ public theorem scalar_prox_step_opt_ieee754_err
           f64ValRat x ≤ ratSq (f64ValRat r) ∧ ratSq (f64ValRat r) ≤ 3 * f64ValRat x + 1)) →
       Q (r, ()) m
 
+private theorem mixedRnErr_aux_bounds {y : Rat} {z : BitVec 64}
+    (hmix : MixedRnErr u64 eta64 y (f64ValRat z)) (hy : y.abs ≤ pow2Z 800) :
+    (f64ValRat z).abs < pow2Z 950 ∧ 2 * u64 * (f64ValRat z).abs ≤ 3 * u64 * y.abs + eta64 := by
+  unfold MixedRnErr at hmix
+  have hzAbs : (f64ValRat z).abs ≤ (1 + u64) * y.abs + eta64 := by
+    have h1 := rat_abs_add_le (f64ValRat z - y) y
+    rw [show f64ValRat z - y + y = f64ValRat z by grind] at h1; grind
+  have huHalf : u64 ≤ 1 / 2 := by
+    unfold u64; rw [← pow2Z_neg_one]; exact pow2Z_le_of_le (by decide)
+  refine ⟨?_, ?_⟩
+  · have h1 := Rat.mul_le_mul_of_nonneg_right (show 1 + u64 ≤ 2 by grind) (rat_abs_nonneg y)
+    have h2 : 2 * y.abs ≤ pow2Z 801 := by
+      rw [show (801 : Int) = 800 + 1 from rfl, pow2Z_add_one]; grind
+    have h3 : eta64 ≤ pow2Z 801 := pow2Z_le_of_le (by decide)
+    have h4 : pow2Z 802 < pow2Z 950 := pow2Z_lt_of_lt' (by decide)
+    have h5 : 2 * pow2Z 801 = pow2Z 802 := by rw [← pow2Z_add_one]; rfl
+    grind
+  · have h1 := Rat.mul_le_mul_of_nonneg_left hzAbs (by have := u64_pos; grind : 0 ≤ 2 * u64)
+    have ha := Rat.mul_le_mul_of_nonneg_right (show 2 * (1 + u64) ≤ 3 by grind)
+      (Rat.mul_nonneg (Rat.le_of_lt u64_pos) (rat_abs_nonneg y))
+    have hb := Rat.mul_le_mul_of_nonneg_right (show 2 * u64 ≤ 1 by grind) (Rat.le_of_lt eta64_pos)
+    grind
+
 private theorem mixedRnErr_nextUp_le {y : Rat} {z : BitVec 64}
     (hzF : f64IsFinite z = true) (hmix : MixedRnErr u64 eta64 y (f64ValRat z))
     (hy : y.abs ≤ pow2Z 800) :
     f64IsFinite (ivNextUp z) = true ∧
     f64ValRat (ivNextUp z) ≤ y + 4 * u64 * y.abs + 4 * eta64 := by
-  unfold MixedRnErr at hmix
-  have hzAbs : (f64ValRat z).abs ≤ (1 + u64) * y.abs + eta64 := by
-    have h1 := rat_abs_add_le (f64ValRat z - y) y
-    rw [show f64ValRat z - y + y = f64ValRat z by grind] at h1; grind
-  have hzLt950 : (f64ValRat z).abs < pow2Z 950 := by
-    have hu : u64 ≤ 1 := by unfold u64; rw [← pow2Z_zero]; exact pow2Z_le_of_le (by omega)
-    have h1 := Rat.mul_le_mul_of_nonneg_right (show 1 + u64 ≤ 2 by grind) (rat_abs_nonneg y)
-    have h2 : 2 * y.abs ≤ pow2Z 801 := by
-      rw [show (801 : Int) = 800 + 1 by omega, pow2Z_add_one]; grind
-    have h3 : eta64 ≤ pow2Z 801 := pow2Z_le_of_le (by omega)
-    have h4 : pow2Z 802 < pow2Z 950 := pow2Z_lt_of_lt' (by omega)
-    have h5 : 2 * pow2Z 801 = pow2Z 802 := by rw [← pow2Z_add_one]; rfl
-    grind
+  have ⟨hzLt950, h2u⟩ := mixedRnErr_aux_bounds hmix hy
   have ⟨hf, hle⟩ := f64ValRat_ivNextUp_le hzF hzLt950
-  refine ⟨hf, ?_⟩
-  have huHalf : u64 ≤ 1 / 2 := by
-    unfold u64; rw [← pow2Z_neg_one]; exact pow2Z_le_of_le (by omega)
-  have h1 := Rat.mul_le_mul_of_nonneg_left hzAbs (by have := u64_pos; grind : 0 ≤ 2 * u64)
-  have h2 : 2 * u64 * ((1 + u64) * y.abs + eta64) ≤ 3 * u64 * y.abs + eta64 := by
-    have ha := Rat.mul_le_mul_of_nonneg_right (show 2 * (1 + u64) ≤ 3 by grind)
-      (Rat.mul_nonneg (Rat.le_of_lt u64_pos) (rat_abs_nonneg y))
-    have hb := Rat.mul_le_mul_of_nonneg_right (show 2 * u64 ≤ 1 by grind) (Rat.le_of_lt eta64_pos)
-    grind
-  rw [rat_abs_le_iff] at hmix; grind
+  unfold MixedRnErr at hmix; rw [rat_abs_le_iff] at hmix
+  exact ⟨hf, by grind⟩
 
 private theorem mixedRnErr_nextDn_ge {y : Rat} {z : BitVec 64}
     (hzF : f64IsFinite z = true) (hmix : MixedRnErr u64 eta64 y (f64ValRat z))
     (hy : y.abs ≤ pow2Z 800) :
     f64IsFinite (ivNextDn z) = true ∧
     y - (4 * u64 * y.abs + 4 * eta64) ≤ f64ValRat (ivNextDn z) := by
-  unfold MixedRnErr at hmix
-  have hzAbs : (f64ValRat z).abs ≤ (1 + u64) * y.abs + eta64 := by
-    have h1 := rat_abs_add_le (f64ValRat z - y) y
-    rw [show f64ValRat z - y + y = f64ValRat z by grind] at h1; grind
-  have hzLt950 : (f64ValRat z).abs < pow2Z 950 := by
-    have hu : u64 ≤ 1 := by unfold u64; rw [← pow2Z_zero]; exact pow2Z_le_of_le (by omega)
-    have h1 := Rat.mul_le_mul_of_nonneg_right (show 1 + u64 ≤ 2 by grind) (rat_abs_nonneg y)
-    have h2 : 2 * y.abs ≤ pow2Z 801 := by
-      rw [show (801 : Int) = 800 + 1 by omega, pow2Z_add_one]; grind
-    have h3 : eta64 ≤ pow2Z 801 := pow2Z_le_of_le (by omega)
-    have h4 : pow2Z 802 < pow2Z 950 := pow2Z_lt_of_lt' (by omega)
-    have h5 : 2 * pow2Z 801 = pow2Z 802 := by rw [← pow2Z_add_one]; rfl
-    grind
+  have ⟨hzLt950, h2u⟩ := mixedRnErr_aux_bounds hmix hy
   have ⟨hf, hge⟩ := f64ValRat_ivNextDn_ge hzF hzLt950
-  refine ⟨hf, ?_⟩
-  have huHalf : u64 ≤ 1 / 2 := by
-    unfold u64; rw [← pow2Z_neg_one]; exact pow2Z_le_of_le (by omega)
-  have h1 := Rat.mul_le_mul_of_nonneg_left hzAbs (by have := u64_pos; grind : 0 ≤ 2 * u64)
-  have h2 : 2 * u64 * ((1 + u64) * y.abs + eta64) ≤ 3 * u64 * y.abs + eta64 := by
-    have ha := Rat.mul_le_mul_of_nonneg_right (show 2 * (1 + u64) ≤ 3 by grind)
-      (Rat.mul_nonneg (Rat.le_of_lt u64_pos) (rat_abs_nonneg y))
-    have hb := Rat.mul_le_mul_of_nonneg_right (show 2 * u64 ≤ 1 by grind) (Rat.le_of_lt eta64_pos)
-    grind
-  rw [rat_abs_le_iff] at hmix; grind
+  unfold MixedRnErr at hmix; rw [rat_abs_le_iff] at hmix
+  exact ⟨hf, by grind⟩
 
 private theorem pow2Z800_lt_maxFinP : pow2Z 800 < f64ValRat ivMaxFinP :=
-  lt_trans (pow2Z_lt_of_lt' (by omega : (800 : Int) < 900)) pow2Z_900_lt_maxFinP
+  lt_trans (pow2Z_lt_of_lt' (by decide : (800 : Int) < 900)) pow2Z_900_lt_maxFinP
+
+private theorem four_u64_eta_nonneg (y : Rat) : 0 ≤ 4 * u64 * y.abs + 4 * eta64 := by
+  have := Rat.mul_nonneg (Rat.mul_nonneg (by decide : (0 : Rat) ≤ 4) (Rat.le_of_lt u64_pos))
+    (rat_abs_nonneg y)
+  have := eta64_pos; grind
 
 public theorem f64_add_hi_tier2_wp (Γ : Env) (hUp : Γ.Has "f64_next_up" f64NextUpSpec) :
     ∀ xs m Q X, f64AddHiTier2Spec xs m Q X → Func.wp Γ f64_add_hi_body xs m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ mem Q X hQ
-  unfold Func.wp f64_add_hi_body
-  have h4nn : ∀ y : Rat, 0 ≤ 4 * u64 * y.abs + 4 * eta64 := fun y => by
-    have := Rat.mul_nonneg (Rat.mul_nonneg (by decide : (0 : Rat) ≤ 4) (Rat.le_of_lt u64_pos))
-      (rat_abs_nonneg y)
-    have := eta64_pos; grind
+  dsimp only [Func.wp, f64_add_hi_body]
   sym =>
     fsteps
     · tactic =>
@@ -885,13 +879,15 @@ public theorem f64_add_hi_tier2_wp (Γ : Env) (hUp : Γ.Has "f64_next_up" f64Nex
         have hb : f64IsFinite b = true := (f64IsFinite_iff_expMask b).mpr (by assumption)
         have hb0 : f64ValRat b = 0 := (fcmpLeaf_eq_zero_iff hb).mp (by assumption)
         exact ⟨fun _ => ⟨ha, hb, by rw [hb0]; grind⟩,
-          fun _ _ _ => ⟨ha, by have := h4nn (f64ValRat a + f64ValRat b); rw [hb0] at *; grind⟩⟩
+          fun _ _ _ => ⟨ha, by
+            have := four_u64_eta_nonneg (f64ValRat a + f64ValRat b); rw [hb0] at *; grind⟩⟩
     · tactic =>
         have ha : f64IsFinite a = true := (f64IsFinite_iff_expMask a).mpr (by assumption)
         have hb : f64IsFinite b = true := (f64IsFinite_iff_expMask b).mpr (by assumption)
         have ha0 : f64ValRat a = 0 := (fcmpLeaf_eq_zero_iff ha).mp (by assumption)
         exact ⟨fun _ => ⟨ha, hb, by rw [ha0]; grind⟩,
-          fun _ _ _ => ⟨hb, by have := h4nn (f64ValRat a + f64ValRat b); rw [ha0] at *; grind⟩⟩
+          fun _ _ _ => ⟨hb, by
+            have := four_u64_eta_nonneg (f64ValRat a + f64ValRat b); rw [ha0] at *; grind⟩⟩
     · fcall hUp
       fsteps
       tactic =>
@@ -919,11 +915,7 @@ public theorem f64_add_hi_tier2_wp (Γ : Env) (hUp : Γ.Has "f64_next_up" f64Nex
 public theorem f64_sub_lo_tier2_wp (Γ : Env) (hDn : Γ.Has "f64_next_dn" f64NextDnSpec) :
     ∀ xs m Q X, f64SubLoTier2Spec xs m Q X → Func.wp Γ f64_sub_lo_body xs m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ mem Q X hQ
-  unfold Func.wp f64_sub_lo_body
-  have h4nn : ∀ y : Rat, 0 ≤ 4 * u64 * y.abs + 4 * eta64 := fun y => by
-    have := Rat.mul_nonneg (Rat.mul_nonneg (by decide : (0 : Rat) ≤ 4) (Rat.le_of_lt u64_pos))
-      (rat_abs_nonneg y)
-    have := eta64_pos; grind
+  dsimp only [Func.wp, f64_sub_lo_body]
   sym =>
     fsteps
     · tactic =>
@@ -931,7 +923,8 @@ public theorem f64_sub_lo_tier2_wp (Γ : Env) (hDn : Γ.Has "f64_next_dn" f64Nex
         have hb : f64IsFinite b = true := (f64IsFinite_iff_expMask b).mpr (by assumption)
         have hb0 : f64ValRat b = 0 := (fcmpLeaf_eq_zero_iff hb).mp (by assumption)
         exact ⟨fun _ => ⟨ha, hb, by rw [hb0]; grind⟩,
-          fun _ _ _ => ⟨ha, by have := h4nn (f64ValRat a - f64ValRat b); rw [hb0] at *; grind⟩⟩
+          fun _ _ _ => ⟨ha, by
+            have := four_u64_eta_nonneg (f64ValRat a - f64ValRat b); rw [hb0] at *; grind⟩⟩
     · tactic =>
         have ha : f64IsFinite a = true := (f64IsFinite_iff_expMask a).mpr (by assumption)
         have hb : f64IsFinite b = true := (f64IsFinite_iff_expMask b).mpr (by assumption)
@@ -940,7 +933,7 @@ public theorem f64_sub_lo_tier2_wp (Γ : Env) (hDn : Γ.Has "f64_next_dn" f64Nex
           rw [f64IsFinite_fneg]; exact hb
         exact ⟨fun _ => ⟨ha, hb, by rw [f64ValRat_neg, ha0]; grind⟩,
           fun _ _ _ => ⟨hnegF, by
-            have := h4nn (f64ValRat a - f64ValRat b)
+            have := four_u64_eta_nonneg (f64ValRat a - f64ValRat b)
             rw [f64ValRat_neg, ha0] at *; grind⟩⟩
     · fcall hDn
       fsteps
@@ -969,11 +962,7 @@ public theorem f64_sub_lo_tier2_wp (Γ : Env) (hDn : Γ.Has "f64_next_dn" f64Nex
 public theorem f64_mul_hi_tier2_wp (Γ : Env) (hUp : Γ.Has "f64_next_up" f64NextUpSpec) :
     ∀ xs m Q X, f64MulHiTier2Spec xs m Q X → Func.wp Γ f64_mul_hi_body xs m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ mem Q X hQ
-  unfold Func.wp f64_mul_hi_body
-  have h4nn : ∀ y : Rat, 0 ≤ 4 * u64 * y.abs + 4 * eta64 := fun y => by
-    have := Rat.mul_nonneg (Rat.mul_nonneg (by decide : (0 : Rat) ≤ 4) (Rat.le_of_lt u64_pos))
-      (rat_abs_nonneg y)
-    have := eta64_pos; grind
+  dsimp only [Func.wp, f64_mul_hi_body]
   sym =>
     fsteps
     · tactic =>
@@ -982,14 +971,16 @@ public theorem f64_mul_hi_tier2_wp (Γ : Env) (hUp : Γ.Has "f64_next_up" f64Nex
         have ha0 : f64ValRat a = 0 := (fcmpLeaf_eq_zero_iff ha).mp (by assumption)
         exact ⟨fun _ => ⟨ha, hb, by rw [f64ValRat_zero0, ha0]; grind⟩,
           fun _ _ _ => ⟨f64IsFinite_zero, by
-            have := h4nn (f64ValRat a * f64ValRat b); rw [f64ValRat_zero0, ha0] at *; grind⟩⟩
+            have := four_u64_eta_nonneg (f64ValRat a * f64ValRat b)
+            rw [f64ValRat_zero0, ha0] at *; grind⟩⟩
     · tactic =>
         have ha : f64IsFinite a = true := (f64IsFinite_iff_expMask a).mpr (by assumption)
         have hb : f64IsFinite b = true := (f64IsFinite_iff_expMask b).mpr (by assumption)
         have hb0 : f64ValRat b = 0 := (fcmpLeaf_eq_zero_iff hb).mp (by assumption)
         exact ⟨fun _ => ⟨ha, hb, by rw [f64ValRat_zero0, hb0]; grind⟩,
           fun _ _ _ => ⟨f64IsFinite_zero, by
-            have := h4nn (f64ValRat a * f64ValRat b); rw [f64ValRat_zero0, hb0] at *; grind⟩⟩
+            have := four_u64_eta_nonneg (f64ValRat a * f64ValRat b)
+            rw [f64ValRat_zero0, hb0] at *; grind⟩⟩
     · fcall hUp
       fsteps
       tactic =>
@@ -1017,11 +1008,7 @@ public theorem f64_mul_hi_tier2_wp (Γ : Env) (hUp : Γ.Has "f64_next_up" f64Nex
 public theorem f64_div_hi_tier2_wp (Γ : Env) (hUp : Γ.Has "f64_next_up" f64NextUpSpec) :
     ∀ xs m Q X, f64DivHiTier2Spec xs m Q X → Func.wp Γ f64_div_hi_body xs m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ mem Q X hQ
-  unfold Func.wp f64_div_hi_body
-  have h4nn : ∀ y : Rat, 0 ≤ 4 * u64 * y.abs + 4 * eta64 := fun y => by
-    have := Rat.mul_nonneg (Rat.mul_nonneg (by decide : (0 : Rat) ≤ 4) (Rat.le_of_lt u64_pos))
-      (rat_abs_nonneg y)
-    have := eta64_pos; grind
+  dsimp only [Func.wp, f64_div_hi_body]
   sym =>
     fsteps
     · tactic =>
@@ -1035,7 +1022,8 @@ public theorem f64_div_hi_tier2_wp (Γ : Env) (hUp : Γ.Has "f64_next_up" f64Nex
         have ha0 : f64ValRat a = 0 := (fcmpLeaf_eq_zero_iff ha).mp (by assumption)
         exact ⟨fun _ => ⟨ha, hb, hb0, by rw [f64ValRat_zero0, ha0]; grind⟩,
           fun _ _ _ _ => ⟨f64IsFinite_zero, by
-            have := h4nn (f64ValRat a / f64ValRat b); rw [f64ValRat_zero0, ha0] at *; grind⟩⟩
+            have := four_u64_eta_nonneg (f64ValRat a / f64ValRat b)
+            rw [f64ValRat_zero0, ha0] at *; grind⟩⟩
     · fcall hUp
       fsteps
       tactic =>
@@ -1065,7 +1053,7 @@ public theorem f64_div_hi_tier2_wp (Γ : Env) (hUp : Γ.Has "f64_next_up" f64Nex
 public theorem f64_sqrt_hi_tier2_wp (Γ : Env) (hUp : Γ.Has "f64_next_up" f64NextUpSpec) :
     ∀ xs m Q X, f64SqrtHiTier2Spec xs m Q X → Func.wp Γ f64_sqrt_hi_body xs m Q X := by
   rintro ⟨x, ⟨⟩⟩ mem Q X hQ
-  unfold Func.wp f64_sqrt_hi_body
+  dsimp only [Func.wp, f64_sqrt_hi_body]
   sym =>
     fsteps
     · tactic =>

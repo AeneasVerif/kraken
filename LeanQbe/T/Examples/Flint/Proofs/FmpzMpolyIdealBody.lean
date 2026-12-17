@@ -214,26 +214,13 @@ noncomputable abbrev idealWbQLoopExpr (qPtr ngens nv arena kMain savedTop qtmp k
      WithDom (FmpzMpolySlotCapNv rPtr nvR alR) dR ⋆
      optFmpzMpolyRest stl rPtr fPtr F ⋆ FmpzMpolyArrayAt stl gensPtr Gs ⋆ R) ml
 
-private theorem ib_bv64_lt56 {n : Nat} (h : n < 2 ^ 56) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
 private theorem ib_bv64_add1_of_lt {x : BitVec 64} {n : Nat} (hx : x.toNat < n) (hn : n < 2 ^ 64) :
     (x + 1#64).toNat = x.toNat + 1 := by
   rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
     Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hx hn)]
-private theorem ib_bv64_sub1 {x : BitVec 64} (hx : 1 ≤ x.toNat) :
-    (x - 1#64).toNat = x.toNat - 1 := by
-  rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hx)]; rfl
-private theorem ib_sub_dec {n i : Nat} (h : i < n) : n - (i + 1) < n - i :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self i)
-private theorem ib_row_le {i m nv : Nat} (h : i < m) : i * nv + nv ≤ m * nv := by
-  rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right nv h
 private theorem ib_len_td {α} {xs : List α} {i m nv : Nat}
     (hl : xs.length = m * nv) (h : i < m) : ((xs.drop (i * nv)).take nv).length = nv :=
-  List.length_take_of_le (by rw [List.length_drop, hl]; exact Nat.le_sub_of_add_le' (ib_row_le h))
-private theorem ib_row_lt64 {i m nv : Nat} (hi : i < m) (hb : 4 * (m * nv) < 2 ^ 64) :
-    i * nv < 2 ^ 64 :=
-  Nat.lt_of_le_of_lt (Nat.le_trans (Nat.mul_le_mul_right nv (Nat.le_of_lt hi))
-    (Nat.le_mul_of_pos_left _ (by decide : 0 < 4))) hb
+  List.length_take_of_le (by rw [List.length_drop, hl]; exact Nat.le_sub_of_add_le' (fk_row_le h))
 private theorem ib_len_step {α β} {xs : List α} {x : α} {y : β} {ys : List β} {n : Nat}
     (h : xs.length + (y :: ys).length = n) : (xs ++ [x]).length + ys.length = n := by
   rw [List.length_cons, Nat.add_succ] at h
@@ -246,7 +233,7 @@ private theorem ib_slot_read {p : BitVec 64} {nv al : Nat} {d : BitVec 64 → Pr
   rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, ⟨⟨nK, csK, esK, hlen, hb⟩, hdom⟩, hr⟩
   obtain ⟨_, _, _, hcsLt, hnvLt, _, _, _, hfl⟩ :=
     fmpzMpolyBufAt_withDom_unpack (sep_iff.mpr ⟨m1, m2, hu, hd, ⟨hb, hdom⟩, hr⟩)
-  refine ⟨by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnvLt], ib_bv64_lt56 (hlen ▸ hcsLt),
+  refine ⟨by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnvLt], fk_ofNat56 (hlen ▸ hcsLt),
     loadVal_cell64 (fperm% hfl), by rw [hlen] at hfl; exact loadVal_cell64 (fperm% hfl)⟩
 
 set_option maxRecDepth 2048 in
@@ -447,7 +434,7 @@ theorem ideal_zero_f_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   fmpzMpolyArrAtCap_append_singleton (by
                     rw [hdoneLen, hptrK]; fperm hmlQ')
                 refine ⟨hstKL, ?_⟩; dsimp only [Arg.val]; fsteps_straight
-                exact hBack (k + 1#64) _ (by rw [hk1]; exact ib_sub_dec hkLtN) ⟨arL',
+                exact hBack (k + 1#64) _ (by rw [hk1]; exact fk_sub_dec hkLtN) ⟨arL',
                   qDone ++ [(mpolyZero F.nvars, alK', dK')], todoRest, hwfL',
                   ArenaState.Extends.trans hExtL hExtLL', hk1.symm ▸ hkLtN,
                   by simp [hdoneLen, hk1],
@@ -1319,7 +1306,7 @@ theorem ideal_miss_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       fsteps_straight; refine ⟨BitVec.ofNat 64 P.terms.length, hldLenSh, ?_⟩
       fbranch hiLt hiGeEnd
       · rw [hPLenNat] at hiLt
-        have him1 : (i - 1#64).toNat = i.toNat - 1 := ib_bv64_sub1 hiGe
+        have him1 : (i - 1#64).toNat = i.toNat - 1 := fk_sub1_tn hiGe
         have hi1 : (i + 1#64).toNat = i.toNat + 1 := ib_bv64_add1_of_lt hiLt hPLenLt64
         have hiHsP : i.toNat < hsP.length := hlenP.symm ▸ hiLt
         have hiAl : i.toNat < alPL := Nat.lt_of_lt_of_le hiLt hPLenLeAl
@@ -1392,7 +1379,7 @@ theorem ideal_miss_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                FmpzMpolyArrayAt stl gensPtr Gs ⋆ R) mSh2)
           (fun _ mSh2 ⟨eArr', heLen', hePref', heDrop', hmSh2⟩ => by
             fsteps_straight
-            exact hBack (i + 1#64) mSh2 (by rw [hi1]; exact ib_sub_dec hiLt)
+            exact hBack (i + 1#64) mSh2 (by rw [hi1]; exact fk_sub_dec hiLt)
               ⟨cArr', eArr', hi1.symm ▸ Nat.le_trans hiGe (Nat.le_succ _), hi1.symm ▸ hiLt,
                by simp [cArr', hcLen], heLen',
                by rw [hi1]; simpa using hcPref', by rw [hi1]; exact hcDrop',
@@ -1410,16 +1397,16 @@ theorem ideal_miss_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             rw [BitVec.toNat_mul, BitVec.toNat_mul,
               show (i - 1).toNat = i.toNat - 1 from him1, hFNvNat, ← hPNv,
               show (4 : BitVec 64).toNat = 4 from rfl, BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt (ib_row_lt64 him1Al hbytesP), Nat.mul_comm]
+              Nat.mod_eq_of_lt (fk_row_lt64 him1Al hbytesP), Nat.mul_comm]
           have hptr2 : eP + i * BitVec.ofNat 64 F.nvars * 4 =
               eP + BitVec.ofNat 64 (4 * (i.toNat * P.nvars)) := by
             congr 1; apply BitVec.eq_of_toNat_eq
             rw [BitVec.toNat_mul, BitVec.toNat_mul, hFNvNat, ← hPNv,
               show (4 : BitVec 64).toNat = 4 from rfl, BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt (ib_row_lt64 hiAl hbytesP), Nat.mul_comm]
+              Nat.mod_eq_of_lt (fk_row_lt64 hiAl hbytesP), Nat.mul_comm]
           have hFoc2 := array32_slice_focus2 (a := eP) (xs := eArr)
             (off1 := (i.toNat - 1) * P.nvars) (off2 := i.toNat * P.nvars)
-            (len := P.nvars) (Nat.le_of_eq hsum1) (heLen.symm ▸ ib_row_le hiAl)
+            (len := P.nvars) (Nat.le_of_eq hsum1) (heLen.symm ▸ fk_row_le hiAl)
           have hmF := hmSh1; rw [hFoc2] at hmF
           fsteps_straight; refine ⟨eP, hldEPs, ?_⟩; fsteps_straight; refine ⟨eP, hldEPs, ?_⟩
           fsteps_straight; refine wp_call_spec hExpCopyDisj ?_; dsimp only [vals, Arg.val, lift2]
@@ -1457,7 +1444,7 @@ theorem ideal_miss_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have h1Le : 1 ≤ P.terms.length := by rw [hPHead]; exact Nat.succ_le_succ (Nat.zero_le _)
           rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hPLenNat]; exact h1Le),
             hPLenNat, show (1 : BitVec 64).toNat = 1 from rfl, hpRestLen,
-            ib_bv64_lt56 (Nat.lt_of_le_of_lt (Nat.sub_le _ 1) hPLenLt56)]
+            fk_ofNat56 (Nat.lt_of_le_of_lt (Nat.sub_le _ 1) hPLenLt56)]
         obtain ⟨hstL, hmShEnd⟩ := store_cell64 (m := mSh) (BitVec.ofNat 64 pRest.length)
           (fperm% hmSh : (cell64 (pPtr + 16#64) (BitVec.ofNat 64 P.terms.length) ⋆ _) mSh)
         fsteps_straight; refine ⟨BitVec.ofNat 64 P.terms.length, hldLenSh, ?_⟩
@@ -1681,7 +1668,7 @@ theorem ideal_wb_q_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           IdealWbState arena ctx pool pPtr remPtr prodPtr qexp qPtr qtmp rPtr fPtr gensPtr
             st stl ar F Rem Qs dQ dR R Gs dQexp keptNext (k.toNat + 1) mNext)
         · intro hWbNext; fsteps_straight
-          exact hBack (k + 1#64) keptNext mNext (by rw [hk1]; exact ib_sub_dec hkLtN)
+          exact hBack (k + 1#64) keptNext mNext (by rw [hk1]; exact fk_sub_dec hkLtN)
             ⟨hk1.symm ▸ hkLtN, by rw [hk1]; exact hWbNext⟩
         · have hJStep := hJ
           rcases hWbK with ⟨arCur, alR', dR', qDone, qTodo, hwfCur, hdoneLen,
@@ -1719,7 +1706,7 @@ theorem ideal_wb_q_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     (qTmpAll[k.toNat]'hkQT).2.2 ⋆ _) mK))
             have hQTLenNat : (BitVec.ofNat 64 (qTmpAll[k.toNat]'hkQT).1.terms.length).toNat =
                 (qTmpAll[k.toNat]'hkQT).1.terms.length :=
-              ib_bv64_lt56 (Nat.lt_of_le_of_lt (hlenQT ▸ halQT ▸ Nat.le_add_right _ _) hltQT)
+              fk_ofNat56 (Nat.lt_of_le_of_lt (hlenQT ▸ halQT ▸ Nat.le_add_right _ _) hltQT)
             have hldLenQT : loadVal mK i64 (qtmp + k * 40#64 + 16#64) =
                 some (BitVec.ofNat 64 (qTmpAll[k.toNat]'hkQT).1.terms.length) :=
               loadVal_cell64 (fperm% hflQT)
@@ -1930,7 +1917,7 @@ theorem ideal_wb_q_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 (fperm% hmCur : (WithDom (FmpzMpolyAtCap stl (qtmp +
                   k * 40#64) QK alQT) dQT ⋆ _) mK))
             have hQTLenNat : (BitVec.ofNat 64 QK.terms.length).toNat = QK.terms.length :=
-              ib_bv64_lt56 (Nat.lt_of_le_of_lt (hlenQT ▸ halQT ▸ Nat.le_add_right _ _) hltQT)
+              fk_ofNat56 (Nat.lt_of_le_of_lt (hlenQT ▸ halQT ▸ Nat.le_add_right _ _) hltQT)
             have hldLenQT : loadVal mK i64 (qtmp + k * 40#64 + 16#64) =
                 some (BitVec.ofNat 64 QK.terms.length) := loadVal_cell64 (fperm% hflQT)
             fsteps_straight

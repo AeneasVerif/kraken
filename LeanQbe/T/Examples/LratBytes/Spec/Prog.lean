@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import Std.Internal.Sat.CNF.Unit
 public import LeanQbe.T.Examples.LratBytes.Ref.Format
 public import LeanQbe.T.Logic.ZeroTerm
 public import LeanQbe.T.Logic.Rules

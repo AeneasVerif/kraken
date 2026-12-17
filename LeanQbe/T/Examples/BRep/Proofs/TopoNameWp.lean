@@ -23,6 +23,8 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.CertCheckV2MapsWp
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2 WP Proofs, TNP-Immunity Theorems, & Closed `QbeUnit` for Stage 3 `TopoName`
@@ -55,6 +57,12 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.TopoName
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs (faceMapArrayAt_loads)
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv32_ofNat_eq_iff_tn bv32_zext64_toNat_m
+  bv64_add_mul32 bv64_mul32_bz bv_add1_toNat bv_ofNat_toNat_lt eq0_of_le1 eq1_of_le1
+  filter_take_len_le filter_take_succ_len n_lt64_of_58 nat_lt_of_lt_succ_ne_v2 nat_pos_of_bv64_ne_v2
+  nat_sub_succ_lt_v2 ofNat64_toNat_eq wp_load32_m wp_load64_bz zext32_eq_toNat zext32_le
+  zext32_ne_nat_se)
 
 /-! ## 1. Pure Strict Total-Order & TNP-Immunity Theorems (`<= std3`) -/
 
@@ -288,65 +296,15 @@ private theorem lexStep_gt {a b t : Nat} (h : b < a) : lexStep a b t = 2 := by
 private theorem lexStep_eq {a b t : Nat} (h : a = b) : lexStep a b t = t := by
   subst h; unfold lexStep natCmp3; simp
 
-private theorem bv32_zext64_toNat_tn (n : Nat) (hn : n < 2 ^ 32) :
-    (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = n := by
-  have : (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = (n % 2 ^ 32) % 2 ^ 64 := by
-    simp [BitVec.zeroExtend, BitVec.toNat_setWidth]
-  rw [this, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (by omega)]
-
-private theorem bv64_ofNat_toNat_tn {n : Nat} (hn : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
-
-private theorem bv64_ofNat_toNat_eq (x : BitVec 64) :
-    BitVec.ofNat 64 x.toNat = x := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt x.isLt]
-
-private theorem bv64_add1_toNat_tn {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
-
-private theorem bv64_ofNat_ne0_pos {n : Nat} (hne : BitVec.ofNat 64 n ≠ 0#64) : 0 < n := by
-  rcases Nat.eq_zero_or_pos n with rfl | hpos
-  · exact absurd rfl hne
-  · exact hpos
-
-private theorem wp_load32_tn {Γ : Env} {rs : List Ty} {Q : Cont rs}
-    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {v : BitVec 32} {k : BitVec 32 → Expr Val Cont rs}
-    (h : loadVal m i32 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i32 (Arg.var a) k) m := ⟨v, h, hk⟩
-
-private theorem wp_load64_tn {Γ : Env} {rs : List Ty} {Q : Cont rs}
-    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {v : BitVec 64} {k : BitVec 64 → Expr Val Cont rs}
-    (h : loadVal m i64 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i64 (Arg.var a) k) m := ⟨v, h, hk⟩
-
-private theorem bv64_mul32_eq (base : BitVec 64) (i : BitVec 64) :
-    base + i * (32 : BitVec 64) = base + BitVec.ofNat 64 (32 * i.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, BitVec.toNat_ofNat]
-  change (i.toNat * 32) % 2 ^ 64 = (32 * i.toNat) % 2 ^ 64
-  rw [Nat.mul_comm]
-
-private theorem bv64_add32_mul (p : BitVec 64) (i : Nat) :
-    p + 32#64 + BitVec.ofNat 64 (32 * i) = p + BitVec.ofNat 64 (32 * (i + 1)) := by
-  rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-  change (32 + 32 * i % 2 ^ 64) % 2 ^ 64 = (32 * (i + 1)) % 2 ^ 64
-  rw [Nat.add_mod_mod, Nat.mul_succ, Nat.add_comm]
-
 private theorem zext32_lt_of_toNat {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32)
     (h : (BitVec.zeroExtend 64 (BitVec.ofNat 32 a)).toNat <
          (BitVec.zeroExtend 64 (BitVec.ofNat 32 b)).toNat) : a < b := by
-  rwa [bv32_zext64_toNat_tn a ha, bv32_zext64_toNat_tn b hb] at h
+  rwa [bv32_zext64_toNat_m a ha, bv32_zext64_toNat_m b hb] at h
 
 private theorem zext32_le_of_toNat {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32)
     (h : (BitVec.zeroExtend 64 (BitVec.ofNat 32 a)).toNat ≤
          (BitVec.zeroExtend 64 (BitVec.ofNat 32 b)).toNat) : a ≤ b := by
-  rwa [bv32_zext64_toNat_tn a ha, bv32_zext64_toNat_tn b hb] at h
+  rwa [bv32_zext64_toNat_m a ha, bv32_zext64_toNat_m b hb] at h
 
 private theorem zext32_eq_of_le {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32)
     (hle : (BitVec.zeroExtend 64 (BitVec.ofNat 32 a)).toNat ≤
@@ -355,14 +313,10 @@ private theorem zext32_eq_of_le {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32)
            (BitVec.zeroExtend 64 (BitVec.ofNat 32 a)).toNat) : a = b :=
   Nat.le_antisymm (zext32_le_of_toNat ha hb hle) (zext32_le_of_toNat hb ha hge)
 
-private theorem zext32_le_const {a c : Nat} (ha : a < 2 ^ 32)
-    (h : (BitVec.zeroExtend 64 (BitVec.ofNat 32 a)).toNat ≤ c) : a ≤ c := by
-  rwa [bv32_zext64_toNat_tn a ha] at h
-
 private theorem zext32_lt_of_bv64 {a n : Nat} (ha : a < 2 ^ 32) (hn : n < 2 ^ 64)
     (h : (BitVec.zeroExtend 64 (BitVec.ofNat 32 a)).toNat < (BitVec.ofNat 64 n).toNat) :
     a < n := by
-  rwa [bv32_zext64_toNat_tn a ha, bv64_ofNat_toNat_tn hn] at h
+  rwa [bv32_zext64_toNat_m a ha, bv_ofNat_toNat_lt hn] at h
 
 private theorem topoKeyCmp_eq_of_bv {a b : TopoKey} {c : Nat} (hc : c < 2 ^ 64)
     (h : BitVec.ofNat 64 (topoKeyCmp a b) = BitVec.ofNat 64 c) :
@@ -373,7 +327,7 @@ private theorem topoKeyCmp_eq_of_bv {a b : TopoKey} {c : Nat} (hc : c < 2 ^ 64)
     · rw [h1]; decide
     · rw [h2]; decide
   have hnat := congrArg BitVec.toNat h
-  rwa [bv64_ofNat_toNat_tn hlt, bv64_ofNat_toNat_tn hc] at hnat
+  rwa [bv_ofNat_toNat_lt hlt, bv_ofNat_toNat_lt hc] at hnat
 
 private theorem topoKeyCmp_eq2_of_ne {a b : TopoKey}
     (hne0 : BitVec.ofNat 64 (topoKeyCmp a b) ≠ 0#64)
@@ -384,29 +338,14 @@ private theorem topoKeyCmp_eq2_of_ne {a b : TopoKey}
   · exact absurd (by rw [h]) hne1
   · exact h
 
-private theorem nat_eq_one_of_le1_ne0 {n : Nat} (hle : n ≤ 1) (hne : n ≠ 0) : n = 1 := by omega
-
-private theorem nat_eq_zero_of_le1_ne1 {n : Nat} (hle : n ≤ 1) (hne : n ≠ 1) : n = 0 := by omega
-
-private theorem lt_2_64_of_lt_2_58 {n : Nat} (h : n < 2 ^ 58) : n < 2 ^ 64 :=
-  Nat.lt_trans h (by decide)
-
 private theorem add1_lt_2_64_of_lt {a b : Nat} (hab : a < b) (hb : b < 2 ^ 58) :
     a + 1 < 2 ^ 64 := by omega
 
 private theorem add1_lt_2_64_of_le {a b : Nat} (hab : a ≤ b) (hb : b < 2 ^ 58) :
     a + 1 < 2 ^ 64 := by omega
 
-private theorem sub_succ_lt_tn {a b : Nat} (h : a < b) : b - (a + 1) < b - a := by omega
-
 private theorem sub_succ2_lt_tn {a b : Nat} (h : a + 1 < b) :
     b - (a + 1 + 1) < b - (a + 1) := by omega
-
-private theorem filter_take_len_le {α : Type} (p : α → Bool) (xs : List α) (i : Nat) :
-    ((xs.take i).filter p).length ≤ i :=
-  Nat.le_trans (List.length_filter_le _ _) (by rw [List.length_take]; exact Nat.min_le_left _ _)
-
-private theorem nat_lt_of_lt_succ_ne {k i : Nat} (h : k < i + 1) (hne : k ≠ i) : k < i := by omega
 
 private theorem nat_sub_lt_of_le_lt {lo mid hi : Nat} (h1 : lo ≤ mid) (h2 : mid < hi) :
     hi - (mid + 1) < hi - lo := by omega
@@ -417,16 +356,9 @@ private theorem bv64_zext32_eq_iff {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 3
   constructor
   · intro h
     have := congrArg BitVec.toNat h
-    rw [bv32_zext64_toNat_tn a ha, bv32_zext64_toNat_tn b hb] at this
+    rw [bv32_zext64_toNat_m a ha, bv32_zext64_toNat_m b hb] at this
     exact this
   · intro h; subst h; rfl
-
-private theorem filter_take_succ_len_tn {α : Type} (p : α → Bool) (xs : List α)
-    (i : Nat) (hi : i < xs.length) :
-    ((xs.take (i + 1)).filter p).length =
-      ((xs.take i).filter p).length + (if p (xs[i]'hi) then 1 else 0) := by
-  rw [List.take_succ_eq_append_getElem hi, List.filter_append, List.length_append]
-  cases hp : p (xs[i]'hi) <;> simp [hp]
 
 private theorem faceMapArrayAt_split_tn {p : BitVec 64} :
     ∀ (es : List FaceMapEntryModel) (i : Nat) (hi : i < es.length),
@@ -450,52 +382,8 @@ private theorem faceMapArrayAt_split_tn {p : BitVec 64} :
           (rest[i]'(Nat.lt_of_succ_lt_succ hi)) ⋆
          ((FaceMapEntryAt p e ⋆ FaceMapArrayAt (p + 32#64) (rest.take i)) ⋆
           FaceMapArrayAt (p + BitVec.ofNat 64 (32 * (i + 1 + 1))) (rest.drop (i + 1)))) m
-      rw [ih, bv64_add32_mul p i, bv64_add32_mul p (i + 1)]
+      rw [ih, bv64_add_mul32 p i, bv64_add_mul32 p (i + 1)]
       exact propext ⟨fun hx => by fperm hx, fun hx => by fperm hx⟩
-
-private theorem faceMapArrayAt_loads_tn {p : BitVec 64} {es : List FaceMapEntryModel}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (FaceMapArrayAt p es ⋆ R) m) (k : BitVec 64) (hk : k.toNat < es.length) :
-    let e := es[k.toNat]'hk
-    let q := p + k * (32 : BitVec 64)
-    e.originShell < 2 ^ 32 ∧ e.originFace < 2 ^ 32 ∧ e.kept < 2 ^ 32 ∧
-    e.outFace < 2 ^ 32 ∧ e.flipOrient < 2 ^ 32 ∧
-    loadVal m i32 q = some (BitVec.ofNat 32 e.originShell) ∧
-    loadVal m i32 (q + 4#64) = some (BitVec.ofNat 32 e.originFace) ∧
-    loadVal m i32 (q + 12#64) = some (BitVec.ofNat 32 e.kept) ∧
-    loadVal m i32 (q + 16#64) = some (BitVec.ofNat 32 e.outFace) ∧
-    loadVal m i32 (q + 20#64) = some (BitVec.ofNat 32 e.flipOrient) := by
-  dsimp only
-  rw [bv64_mul32_eq]
-  let q := p + BitVec.ofNat 64 (32 * k.toNat)
-  have hsp := faceMapArrayAt_split_tn (p := p) es k.toNat hk
-  have hm1 : (FaceMapEntryAt q (es[k.toNat]'hk) ⋆
-      (FaceMapArrayAt p (es.take k.toNat) ⋆
-       FaceMapArrayAt (p + BitVec.ofNat 64 (32 * (k.toNat + 1)))
-         (es.drop (k.toNat + 1)) ⋆ R)) m := by
-    rw [hsp] at hm; fperm hm
-  rcases sep_iff.mp hm1 with ⟨mE, mR, hd, hu, hE, hmR⟩
-  rcases hE with ⟨hSh, hOf, _, hKp, hOut, hFl, _, _, hArr⟩
-  have harr : (array (t := i32) q
-      [ BitVec.ofNat 32 (es[k.toNat]'hk).originShell, BitVec.ofNat 32 (es[k.toNat]'hk).originFace
-      , BitVec.ofNat 32 (es[k.toNat]'hk).inOther, BitVec.ofNat 32 (es[k.toNat]'hk).kept
-      , BitVec.ofNat 32 (es[k.toNat]'hk).outFace, BitVec.ofNat 32 (es[k.toNat]'hk).flipOrient
-      , BitVec.ofNat 32 (es[k.toNat]'hk).uvLoopsOk, BitVec.ofNat 32 (es[k.toNat]'hk).noCrossOk ] ⋆
-      (FaceMapArrayAt p (es.take k.toNat) ⋆
-       FaceMapArrayAt (p + BitVec.ofNat 64 (32 * (k.toNat + 1)))
-         (es.drop (k.toNat + 1)) ⋆ R)) m :=
-    sep_iff.mpr ⟨mE, mR, hd, hu, hArr, hmR⟩
-  refine ⟨hSh, hOf, hKp, hOut, hFl, ?_, ?_, ?_, ?_, ?_⟩
-  · simpa [Ty.bytes, Ty.size, i32] using
-      loadVal_array (t := i32) (i := 0) (by decide) (by simp) harr
-  · simpa [Ty.bytes, Ty.size, i32] using
-      loadVal_array (t := i32) (i := 1) (by decide) (by simp) harr
-  · simpa [Ty.bytes, Ty.size, i32] using
-      loadVal_array (t := i32) (i := 3) (by decide) (by simp) harr
-  · simpa [Ty.bytes, Ty.size, i32] using
-      loadVal_array (t := i32) (i := 4) (by decide) (by simp) harr
-  · simpa [Ty.bytes, Ty.size, i32] using
-      loadVal_array (t := i32) (i := 5) (by decide) (by simp) harr
 
 private noncomputable abbrev eLd64Off {rs : List Ty} (p off : BitVec 64)
     (k : BitVec 64 → Expr Val Cont rs) : Expr Val Cont rs :=
@@ -532,7 +420,7 @@ private theorem wp_lex_step_off {Γ : Env} {Q : Cont [i64]} {X : XPost} {m : Mem
       eJnzRet CmpOp.ult (Arg.var va.1) (Arg.var vb.1) 0#64
         (eJnzRet CmpOp.ugt (Arg.var va.1) (Arg.var vb.1) 2#64 k)) m := by
   dsimp only [eLd32Z, eJnzRet]
-  fsteps_straight; apply wp_load32_tn la; fsteps_straight; apply wp_load32_tn lb
+  fsteps_straight; apply wp_load32_m la; fsteps_straight; apply wp_load32_m lb
   fguard_split hlt, hge => rw [lexStep_lt (zext32_lt_of_toNat ha hb hlt)] at hQ; exact hQ
   fguard_split hgt, hle => rw [lexStep_gt (zext32_lt_of_toNat hb ha hgt)] at hQ; exact hQ
   rw [lexStep_eq (zext32_eq_of_le ha hb hle hge)] at hQ; exact hk hQ
@@ -552,7 +440,7 @@ private theorem wp_lex_step_zero {Γ : Env} {Q : Cont [i64]} {X : XPost} {m : Me
        eJnzRet CmpOp.ult (Arg.var va.1) (Arg.var vb.1) 0#64
          (eJnzRet CmpOp.ugt (Arg.var va.1) (Arg.var vb.1) 2#64 k)) m := by
   dsimp only [eJnzRet]
-  apply wp_load32_tn la; fsteps_straight; apply wp_load32_tn lb
+  apply wp_load32_m la; fsteps_straight; apply wp_load32_m lb
   fguard_split hlt, hge => rw [lexStep_lt (zext32_lt_of_toNat ha hb hlt)] at hQ; exact hQ
   fguard_split hgt, hle => rw [lexStep_gt (zext32_lt_of_toNat hb ha hgt)] at hQ; exact hQ
   rw [lexStep_eq (zext32_eq_of_le ha hb hle hge)] at hQ; exact hk hQ
@@ -585,7 +473,7 @@ public theorem brep_toponame_map_check_sorted_wp (Γ : Env)
       Func.wp Γ brep_toponame_map_check_sorted.body xs m Q X := by
   dsimp [brep_toponame_map_check_sorted]
   rintro ⟨entriesPtr, nBv, ⟨⟩⟩ m Q X ⟨entries, rfl, ⟨hLen, hArr⟩, hQ⟩
-  have hLen64 := bv64_ofNat_toNat_tn (lt_2_64_of_lt_2_58 hLen)
+  have hLen64 := bv_ofNat_toNat_lt (n_lt64_of_58 hLen)
   have hFail : Q (6#64, ()) m := hQ 6#64 (Or.inr rfl) fun h => absurd h (by decide)
   unfold Func.wp brep_toponame_map_check_sorted_body
   fguard_split hLe1, hGt1 =>
@@ -604,15 +492,15 @@ public theorem brep_toponame_map_check_sorted_wp (Γ : Env)
   · fjump
     exact ⟨rfl, Nat.le_of_lt hGt1, fun _ hk _ => absurd hk (Nat.not_lt_zero _)⟩
   · rename_i ih hiLe hPrev
-    have hi1Nat := bv64_add1_toNat_tn (add1_lt_2_64_of_le (Nat.le_of_succ_le hiLe) hLen)
+    have hi1Nat := bv_add1_toNat (add1_lt_2_64_of_le (Nat.le_of_succ_le hiLe) hLen)
     fguard => hiLtBv hiGeBv
     · have hiLt : i.toNat + 1 < entries.length := by rwa [hi1Nat, hLen64] at hiLtBv
       have hiLt0 : i.toNat < entries.length := Nat.lt_of_succ_lt hiLt
       have hAi : TopoNameAt (entriesPtr + i * (32 : BitVec 64)) (entries[i.toNat]'hiLt0) m := by
-        rw [bv64_mul32_eq]; exact hArr i.toNat hiLt0
+        rw [bv64_mul32_bz]; exact hArr i.toNat hiLt0
       have hAi1 : TopoNameAt (entriesPtr + (i + 1#64) * (32 : BitVec 64))
           (entries[i.toNat + 1]'hiLt) m := by
-        rw [bv64_mul32_eq, hi1Nat]; exact hArr (i.toNat + 1) hiLt
+        rw [bv64_mul32_bz, hi1Nat]; exact hArr (i.toNat + 1) hiLt
       fsteps_straight
       apply wp_call_of_spec; apply hCmp; dsimp only [vals, Arg.val]
       refine ⟨entries[i.toNat]'hiLt0, entries[i.toNat + 1]'hiLt, hAi, hAi1, ?_⟩
@@ -629,7 +517,7 @@ public theorem brep_toponame_map_check_sorted_wp (Γ : Env)
       rw [hi1Nat] at hk
       by_cases hkeq : k = i.toNat
       · subst hkeq; exact hZero
-      · exact hPrev k (nat_lt_of_lt_succ_ne hk hkeq) hkL
+      · exact hPrev k (nat_lt_of_lt_succ_ne_v2 hk hkeq) hkL
     · rw [hi1Nat, hLen64] at hiGeBv
       have hEnd : i.toNat + 1 = entries.length := Nat.le_antisymm hiLe hiGeBv
       fsteps_straight
@@ -666,7 +554,7 @@ public theorem brep_toponame_bsearch_wp (Γ : Env)
       Func.wp Γ brep_toponame_bsearch.body xs m Q X := by
   dsimp [brep_toponame_bsearch]
   rintro ⟨entriesPtr, nBv, keyPtr, ⟨⟩⟩ m Q X ⟨entries, key, rfl, ⟨hLen, hArr⟩, hKey, hSorted, hQ⟩
-  have hLen64 := bv64_ofNat_toNat_tn (lt_2_64_of_lt_2_58 hLen)
+  have hLen64 := bv_ofNat_toNat_lt (n_lt64_of_58 hLen)
   unfold Func.wp brep_toponame_bsearch_body
   fsteps_straight
   floop_inv
@@ -690,7 +578,7 @@ public theorem brep_toponame_bsearch_wp (Γ : Env)
       have hMidLtLen : mid.toNat < entries.length := Nat.lt_of_lt_of_le hMidLtHi hHiLen
       have hAmid : TopoNameAt (entriesPtr + mid * (32 : BitVec 64))
           (entries[mid.toNat]'hMidLtLen) m := by
-        rw [bv64_mul32_eq]; exact hArr mid.toNat hMidLtLen
+        rw [bv64_mul32_bz]; exact hArr mid.toNat hMidLtLen
       fsteps_straight
       apply wp_call_of_spec; apply hCmp; dsimp only [vals, Arg.val]
       refine ⟨entries[mid.toNat]'hMidLtLen, key, hAmid, hKey, ?_⟩
@@ -698,13 +586,13 @@ public theorem brep_toponame_bsearch_wp (Γ : Env)
         have hKeyEq : (entries[mid.toNat]'hMidLtLen).key = key.key :=
           (topoKeyCmp_eq_one_iff _ _).mp (topoKeyCmp_eq_of_bv (c := 1) (by decide) hEq1)
         change Q (mid, ()) m
-        rw [← bv64_ofNat_toNat_eq mid]
+        rw [← ofNat64_toNat_eq mid]
         exact hQ mid.toNat (Nat.le_of_lt hMidLtLen) (fun _ => hKeyEq)
           (fun h => absurd h (Nat.ne_of_lt hMidLtLen))
       fguard => hEq0 hNe0
       · have hLt0 : topoKeyLt (entries[mid.toNat]'hMidLtLen).key key.key :=
           topoKeyCmp_eq_of_bv (c := 0) (by decide) hEq0
-        have hMid1Nat := bv64_add1_toNat_tn (x := mid)
+        have hMid1Nat := bv_add1_toNat (x := mid)
           (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hMidLtHi) hi.isLt)
         fsteps_straight
         refine ih (mid + 1#64, hi, ()) m
@@ -718,7 +606,7 @@ public theorem brep_toponame_bsearch_wp (Γ : Env)
         by_cases hEqMid : i = mid.toNat
         · subst hEqMid; exact hLt0
         · exact topoKeyLt_trans
-            (hSorted i mid.toNat hi' hMidLtLen (nat_lt_of_lt_succ_ne hiLt hEqMid)) hLt0
+            (hSorted i mid.toNat hi' hMidLtLen (nat_lt_of_lt_succ_ne_v2 hiLt hEqMid)) hLt0
       · have hKeyLtMid : topoKeyLt key.key (entries[mid.toNat]'hMidLtLen).key :=
           (topoKeyCmp_gt_iff_lt _ _).mp (topoKeyCmp_eq2_of_ne hNe0 hNe1)
         fsteps_straight
@@ -748,31 +636,12 @@ private theorem bv64_xor_bit (p f : Nat) (hp : p ≤ 1) (hf : f ≤ 1) :
       BitVec.zeroExtend 64 (BitVec.ofNat 32 f)).toNat =
       if f = 0 then p else 1 - p := by
   have hpv : BitVec.zeroExtend 64 (BitVec.ofNat 32 p) = BitVec.ofNat 64 p := by
-    apply BitVec.eq_of_toNat_eq; rw [bv32_zext64_toNat_tn p (by omega), BitVec.toNat_ofNat]; omega
+    apply BitVec.eq_of_toNat_eq; rw [bv32_zext64_toNat_m p (by omega), BitVec.toNat_ofNat]; omega
   have hfv : BitVec.zeroExtend 64 (BitVec.ofNat 32 f) = BitVec.ofNat 64 f := by
-    apply BitVec.eq_of_toNat_eq; rw [bv32_zext64_toNat_tn f (by omega), BitVec.toNat_ofNat]; omega
+    apply BitVec.eq_of_toNat_eq; rw [bv32_zext64_toNat_m f (by omega), BitVec.toNat_ofNat]; omega
   rw [hpv, hfv]
   rcases (by omega : p = 0 ∨ p = 1) with rfl | rfl <;>
     rcases (by omega : f = 0 ∨ f = 1) with rfl | rfl <;> decide
-
-private theorem bv32_ofNat_eq_iff_tn {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32) :
-    BitVec.ofNat 32 a = BitVec.ofNat 32 b ↔ a = b := by
-  constructor
-  · intro h
-    have h1 := congrArg BitVec.toNat h
-    rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at h1
-    exact h1
-  · intro h; subst h; rfl
-
-private theorem zext32_toNat_eq_tn {a : Nat} {b : BitVec 64} (ha : a < 2 ^ 32)
-    (heq : BitVec.zeroExtend 64 (BitVec.ofNat 32 a) = b) : a = b.toNat := by
-  have h1 := congrArg BitVec.toNat heq
-  rw [bv32_zext64_toNat_tn _ ha] at h1; exact h1
-
-private theorem zext32_ne_const_tn {a c : Nat} (ha : a < 2 ^ 32) (hc : c < 2 ^ 64)
-    (hne : BitVec.zeroExtend 64 (BitVec.ofNat 32 a) ≠ BitVec.ofNat 64 c) : a ≠ c := by
-  intro h; apply hne; apply BitVec.eq_of_toNat_eq
-  rw [bv32_zext64_toNat_tn _ ha, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc]; exact h
 
 private theorem rank_uniq_step_tn {namesC : List TopoNameModel} {fmap : List FaceMapEntryModel}
     {e : FaceMapEntryModel} {hOutLt : e.outFace < namesC.length} {j : Nat}
@@ -861,7 +730,7 @@ private theorem bv64_xor_eq_ori_tn {c p f : Nat} (hc : c < 2 ^ 32) (hp : p ≤ 1
       BitVec.zeroExtend 64 (BitVec.ofNat 32 p) ^^^ BitVec.zeroExtend 64 (BitVec.ofNat 32 f)) :
     c = (if f = 0 then p else 1 - p) := by
   have hnat := congrArg BitVec.toNat heq
-  rw [bv32_zext64_toNat_tn _ hc, bv64_xor_bit _ _ hp hf] at hnat; exact hnat
+  rw [bv32_zext64_toNat_m _ hc, bv64_xor_bit _ _ hp hf] at hnat; exact hnat
 
 private theorem lineage_outer_step_tn {namesA namesB namesC : List TopoNameModel}
     {fmap : List FaceMapEntryModel} {featId : Nat} {i outCnt outNxt : BitVec 64}
@@ -876,7 +745,7 @@ private theorem lineage_outer_step_tn {namesA namesB namesC : List TopoNameModel
     ∀ (k : Nat), k < (i + 1#64).toNat → ∀ (hk : k < fmap.length),
       LineageEntryOk namesA namesB namesC fmap featId k hk := by
   refine ⟨by omega, ?_, fun k hk hkL => ?_⟩
-  · rw [hi1, filter_take_succ_len_tn _ fmap i.toNat hiLt, ← hOutEq]; exact hOutN
+  · rw [hi1, filter_take_succ_len _ fmap i.toNat hiLt, ← hOutEq]; exact hOutN
   · by_cases hkeq : k = i.toNat
     · subst hkeq; exact hCur
     · exact hPrev k (by omega) hkL
@@ -893,9 +762,9 @@ private theorem wp_load6_view_tn {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XP
       eLd64Off vp 16#64 fun v2 => eLd64Off vp 24#64 fun v3 =>
       eLd64Off vp 32#64 fun v4 => eLd64Off vp 40#64 fun v5 => k v0 v1 v2 v3 v4 v5) m := by
   dsimp only [eLd64Off]
-  apply wp_load64_tn lv0; fsteps_straight; apply wp_load64_tn lv1; fsteps_straight
-  apply wp_load64_tn lv2; fsteps_straight; apply wp_load64_tn lv3; fsteps_straight
-  apply wp_load64_tn lv4; fsteps_straight; apply wp_load64_tn lv5; exact hk
+  apply wp_load64_bz lv0; fsteps_straight; apply wp_load64_bz lv1; fsteps_straight
+  apply wp_load64_bz lv2; fsteps_straight; apply wp_load64_bz lv3; fsteps_straight
+  apply wp_load64_bz lv4; fsteps_straight; apply wp_load64_bz lv5; exact hk
 
 private theorem wp_check_u32_eq_off_tn {Γ : Env} {Q : Cont [i64]} {X : XPost} {m : Mem 64}
     {pc pp off : BitVec 64} {vc vp : Nat} {k : Expr Val Cont [i64]}
@@ -906,7 +775,7 @@ private theorem wp_check_u32_eq_off_tn {Γ : Env} {Q : Cont [i64]} {X : XPost} {
     wp Γ Q X (eLd32Z pc off fun zc => eLd32Z pp off fun zp =>
       eJnzRet CmpOp.ne (Arg.var zc.1) (Arg.var zp.1) 6#64 k) m := by
   dsimp only [eLd32Z, eJnzRet]
-  fsteps_straight; apply wp_load32_tn lc; fsteps_straight; apply wp_load32_tn lp
+  fsteps_straight; apply wp_load32_m lc; fsteps_straight; apply wp_load32_m lp
   fguard_ok hFail => hEq; exact hk ((bv64_zext32_eq_iff hc hp).mp hEq)
 
 private theorem wp_check_u32_eq_zero_tn {Γ : Env} {Q : Cont [i64]} {X : XPost} {m : Mem 64}
@@ -922,7 +791,7 @@ private theorem wp_check_u32_eq_zero_tn {Γ : Env} {Q : Cont [i64]} {X : XPost} 
        Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var rp, ())) fun zp =>
        eJnzRet CmpOp.ne (Arg.var zc.1) (Arg.var zp.1) 6#64 k) m := by
   dsimp only [eJnzRet]
-  apply wp_load32_tn lc; fsteps_straight; apply wp_load32_tn lp
+  apply wp_load32_m lc; fsteps_straight; apply wp_load32_m lp
   fguard_ok hFail => hEq; exact hk ((bv64_zext32_eq_iff hc hp).mp hEq)
 
 private theorem wp_check_u32_val_off_tn {Γ : Env} {Q : Cont [i64]} {X : XPost} {m : Mem 64}
@@ -933,7 +802,7 @@ private theorem wp_check_u32_val_off_tn {Γ : Env} {Q : Cont [i64]} {X : XPost} 
     wp Γ Q X (eLd32Z pc off fun zc =>
       eJnzRet CmpOp.ne (Arg.var zc.1) (Arg.var expVal) 6#64 k) m := by
   dsimp only [eLd32Z, eJnzRet]
-  fsteps_straight; apply wp_load32_tn lc; fguard_ok hFail => hEq; exact hk hEq
+  fsteps_straight; apply wp_load32_m lc; fguard_ok hFail => hEq; exact hk hEq
 
 private theorem wp_fmap_kp_sh_tn {Γ : Env} {Q : Cont [i64]} {X : XPost} {m : Mem 64}
     {fp idx : BitVec 64} {kp sh : Nat}
@@ -953,9 +822,9 @@ private theorem wp_fmap_kp_sh_tn {Γ : Env} {Q : Cont [i64]} {X : XPost} {m : Me
       eJnzRet CmpOp.ugt (Arg.var zKp.1) (Arg.imm 1#64) 6#64
         (eJnzRet CmpOp.ugt (Arg.var zSh.1) (Arg.imm 1#64) 6#64 (k zKp zSh))) m := by
   dsimp only [eIdx32Z, eLd32Z, eJnzRet]
-  fsteps_straight; apply wp_load32_tn lKp; fsteps_straight; apply wp_load32_tn lSh
+  fsteps_straight; apply wp_load32_m lKp; fsteps_straight; apply wp_load32_m lSh
   fguard_ok hFail => hKpLe1Bv; fguard_ok hFail => hShLe1Bv
-  exact hk (zext32_le_const hKp32 hKpLe1Bv) (zext32_le_const hSh32 hShLe1Bv)
+  exact hk (zext32_le hKp32 hKpLe1Bv) (zext32_le hSh32 hShLe1Bv)
 
 private theorem wp_fmap_kept_hdr_tn {Γ : Env} {Q : Cont [i64]} {X : XPost} {m : Mem 64}
     {fp idx outCnt : BitVec 64} {of_ out_ fl_ nC : Nat}
@@ -976,11 +845,11 @@ private theorem wp_fmap_kept_hdr_tn {Γ : Env} {Q : Cont [i64]} {X : XPost} {m :
           (eJnzRet CmpOp.uge (Arg.var zOut.1) (Arg.var (BitVec.ofNat 64 nC)) 6#64
             (k zOf zOut zFl)))) m := by
   dsimp only [eIdx32Z, eLd32Z, eJnzRet]
-  fsteps_straight; apply wp_load32_tn lOf; fsteps_straight; apply wp_load32_tn lOut
-  fsteps_straight; apply wp_load32_tn lFl
+  fsteps_straight; apply wp_load32_m lOf; fsteps_straight; apply wp_load32_m lOut
+  fsteps_straight; apply wp_load32_m lFl
   fguard_ok hFail => hFlLe1Bv; fguard_ok hFail => hOutEqCBv; fguard_ok hFail => hOutLtBv
-  exact hk (zext32_le_const hFl32 hFlLe1Bv) (zext32_toNat_eq_tn hOut32 hOutEqCBv)
-    (zext32_lt_of_bv64 hOut32 (lt_2_64_of_lt_2_58 hLenC) hOutLtBv)
+  exact hk (zext32_le hFl32 hFlLe1Bv) (zext32_eq_toNat hOut32 hOutEqCBv)
+    (zext32_lt_of_bv64 hOut32 (n_lt64_of_58 hLenC) hOutLtBv)
 
 private theorem wp_check_ori_kind_tn {Γ : Env} {Q : Cont [i64]} {X : XPost} {m : Mem 64}
     {pc outBv parPtr flipBv : BitVec 64} {pOri cKind pKind : Nat}
@@ -1004,11 +873,11 @@ private theorem wp_check_ori_kind_tn {Γ : Env} {Q : Cont [i64]} {X : XPost} {m 
             (eLd32Z parPtr 24#64 fun zp6 =>
              eJnzRet CmpOp.ne (Arg.var zc6.1) (Arg.var zp6.1) 6#64 (k chP xo)))) m := by
   dsimp only [eLd32Z, eJnzRet]
-  fsteps_straight; apply wp_load32_tn lp5; fguard_ok hFail => hpOriLe1Bv
-  fsteps_straight; apply wp_load32_tn lc6; fguard_ok hFail => hKind0Bv
-  fsteps_straight; apply wp_load32_tn lp6; fguard_ok hFail => hEqKindBv
-  exact hk (zext32_le_const hp5 hpOriLe1Bv)
-    (by simpa using zext32_toNat_eq_tn hc6 hKind0Bv)
+  fsteps_straight; apply wp_load32_m lp5; fguard_ok hFail => hpOriLe1Bv
+  fsteps_straight; apply wp_load32_m lc6; fguard_ok hFail => hKind0Bv
+  fsteps_straight; apply wp_load32_m lp6; fguard_ok hFail => hEqKindBv
+  exact hk (zext32_le hp5 hpOriLe1Bv)
+    (by simpa using zext32_eq_toNat hc6 hKind0Bv)
     ((bv64_zext32_eq_iff hc6 hp6).mp hEqKindBv)
 
 public theorem brep_toponame_check_lineage_wp (Γ : Env) :
@@ -1019,15 +888,15 @@ public theorem brep_toponame_check_lineage_wp (Γ : Env) :
     ⟨namesA, namesB, namesC, fmap, R, hLenF, rfl, hView, hFmap, hQ⟩
   rcases hView with ⟨pa, pb, pc, lv0, lv1, lv2, lv3, lv4, lv5,
     ⟨hLenA, hArrA⟩, ⟨hLenB, hArrB⟩, ⟨hLenC, hArrC⟩⟩
-  have hLenF64 := bv64_ofNat_toNat_tn (lt_2_64_of_lt_2_58 hLenF)
-  have hLenA64 := bv64_ofNat_toNat_tn (lt_2_64_of_lt_2_58 hLenA)
-  have hLenB64 := bv64_ofNat_toNat_tn (lt_2_64_of_lt_2_58 hLenB)
-  have hLenC64 := bv64_ofNat_toNat_tn (lt_2_64_of_lt_2_58 hLenC)
+  have hLenF64 := bv_ofNat_toNat_lt (n_lt64_of_58 hLenF)
+  have hLenA64 := bv_ofNat_toNat_lt (n_lt64_of_58 hLenA)
+  have hLenB64 := bv_ofNat_toNat_lt (n_lt64_of_58 hLenB)
+  have hLenC64 := bv_ofNat_toNat_lt (n_lt64_of_58 hLenC)
   have hFail : Q (6#64, ()) m := hQ 6#64 (Or.inr rfl) fun h => absurd h (by decide)
   unfold Func.wp brep_toponame_check_lineage_body
   fguard_ok hFail => hFmapNe0
   fguard_ok hFail => hFeat32
-  have hFmapPos : 0 < fmap.length := bv64_ofNat_ne0_pos hFmapNe0
+  have hFmapPos : 0 < fmap.length := nat_pos_of_bv64_ne_v2 hFmapNe0
   apply wp_load6_view_tn lv0 lv1 lv2 lv3 lv4 lv5
   fsteps_straight
   floop_inv
@@ -1043,12 +912,12 @@ public theorem brep_toponame_check_lineage_wp (Γ : Env) :
     fguard => hiLtBv hiGeBv
     · have hiLt : i.toNat < fmap.length := by rwa [hLenF64] at hiLtBv
       have hOutLeI : outCnt.toNat ≤ i.toNat := hOutEq ▸ filter_take_len_le _ fmap i.toNat
-      have hi1Nat := bv64_add1_toNat_tn (add1_lt_2_64_of_lt hiLt hLenF)
-      have hOut1Nat := bv64_add1_toNat_tn
+      have hi1Nat := bv_add1_toNat (add1_lt_2_64_of_lt hiLt hLenF)
+      have hOut1Nat := bv_add1_toNat
         (add1_lt_2_64_of_lt (Nat.lt_of_le_of_lt hOutLeI hiLt) hLenF)
       let e := fmap[i.toNat]'hiLt
-      rcases faceMapArrayAt_loads_tn hFmap i hiLt with
-        ⟨hSh32, hOf32, hKp32, hOut32, hFl32, lSh, lOf, lKp, lOut, lFl⟩
+      rcases faceMapArrayAt_loads hFmap i hiLt with
+        ⟨hSh32, hOf32, _, hKp32, hOut32, hFl32, _, _, lSh, lOf, _, lKp, lOut, lFl, _, _⟩
       apply wp_fmap_kp_sh_tn hKp32 hSh32 lKp lSh hFail
       intro hKpLe1 hShLe1
       fsteps_straight
@@ -1061,12 +930,12 @@ public theorem brep_toponame_check_lineage_wp (Γ : Env) :
         dsimp only [Blocks.get]; fsteps_straight
         exact ih (outNxt, i + 1#64, ()) m
           (by change fmap.length - (i + 1#64).toNat < fmap.length - i.toNat
-              rw [hi1Nat]; exact sub_succ_lt_tn hiLt)
+              rw [hi1Nat]; exact nat_sub_succ_lt_v2 hiLt)
           ⟨rfl, lineage_outer_step_tn hiLt hi1Nat hOutEq hOutN hCur hPrev⟩
       · intro J0 hJ0
         fguard => hKp1Bv hKpNe1Bv
         · have hKp1 : e.kept = 1 := by
-            simpa using zext32_toNat_eq_tn hKp32 hKp1Bv
+            simpa using zext32_eq_toNat hKp32 hKp1Bv
           apply wp_fmap_kept_hdr_tn hOut32 hFl32 hLenC lOf lOut lFl hFail
           intro hFlLe1 hOutEqC hOutLt
           fsteps_straight
@@ -1084,7 +953,7 @@ public theorem brep_toponame_check_lineage_wp (Γ : Env) :
             have hCh : TopoNameAt
                 (pc + BitVec.zeroExtend 64 (BitVec.ofNat 32 e.outFace) * (32 : BitVec 64))
                 (namesC[e.outFace]'hOutLt) m := by
-              rw [bv64_mul32_eq, bv32_zext64_toNat_tn _ hOut32]
+              rw [bv64_mul32_bz, bv32_zext64_toNat_m _ hOut32]
               exact hArrC e.outFace hOutLt
             rcases hPar with ⟨hp0, hp1, hp2, hp3, _hp4, hp5, hp6, _hp7,
               lp0, lp1, lp2, lp3, _lp4, lp5, lp6, _lp7⟩
@@ -1093,7 +962,7 @@ public theorem brep_toponame_check_lineage_wp (Γ : Env) :
             apply wp_check_ori_kind_tn hp5 hc6 hp6 lp5 lc6 lp6 hFail
             intro hpOriLe1 hKind0 hEqKind
             apply wp_check_u32_eq_zero_tn hc0 hp0 lc0 lp0 hFail; intro hEqCreator
-            fsteps_straight; apply wp_load32_tn lc1
+            fsteps_straight; apply wp_load32_m lc1
             fsteps_straight
             apply wp_join_group (ts := [])
               (P := fun _ ml => m = ml ∧
@@ -1114,7 +983,7 @@ public theorem brep_toponame_check_lineage_wp (Γ : Env) :
                   e.flipOrient featIdBv.toNat e.outFace :=
                 ⟨hpOriLe1, hFlLe1, hKind0, hEqKind, hEqCreator,
                  hToolOk, hEqSurf, hEqOrig, hEqOri, hEqIdx⟩
-              fsteps_straight; apply wp_load32_tn lc4
+              fsteps_straight; apply wp_load32_m lc4
               fsteps_straight
               clear hp0 hp1 hp2 hp3 _hp4 hp5 hp6 _hp7 lp0 lp1 lp2 lp3 _lp4 lp5 lp6 _lp7
                 hc0 hc1 hc2 hc3 hc5 hc6 hc7 lc0 lc1 lc2 lc3 lc4 lc5 lc6 lc7
@@ -1136,9 +1005,9 @@ public theorem brep_toponame_check_lineage_wp (Γ : Env) :
               · rename_i ihJ hjLe hUniqCur
                 fguard => hjLt hjGe
                 · have hjLtF : j.toNat < fmap.length := Nat.lt_trans hjLt hiLt
-                  have hj1 := bv64_add1_toNat_tn (add1_lt_2_64_of_lt hjLtF hLenF)
+                  have hj1 := bv_add1_toNat (add1_lt_2_64_of_lt hjLtF hLenF)
                   have hDecJ : i.toNat - (j + 1#64).toNat < i.toNat - j.toNat := by
-                    rw [hj1]; exact sub_succ_lt_tn hjLt
+                    rw [hj1]; exact nat_sub_succ_lt_v2 hjLt
                   have hNextJ (hCur : (fmap[j.toNat]'hjLtF).kept = 1 →
                       (fmap[j.toNat]'hjLtF).originShell = e.originShell →
                       (fmap[j.toNat]'hjLtF).originFace = e.originFace →
@@ -1149,8 +1018,9 @@ public theorem brep_toponame_check_lineage_wp (Γ : Env) :
                       ⟨rfl, by rw [hj1]; exact hjLt, fun k hk => by
                         rw [hj1] at hk
                         exact rank_uniq_step_tn (hOutLt := hOutLt) hjLtF hUniqCur hCur k hk⟩
-                  rcases faceMapArrayAt_loads_tn hFmap j hjLtF with
-                    ⟨hjSh32, hjOf32, hjKp32, hjOut32, _, ljSh, ljOf, ljKp, ljOut, _⟩
+                  rcases faceMapArrayAt_loads hFmap j hjLtF with
+                    ⟨hjSh32, hjOf32, _, hjKp32, hjOut32, _, _, _, ljSh, ljOf, _, ljKp, ljOut, _,
+                      _, _⟩
                   let ej := fmap[j.toNat]'hjLtF
                   fsteps_straight
                   apply wp_join_group (ts := [])
@@ -1164,25 +1034,25 @@ public theorem brep_toponame_check_lineage_wp (Γ : Env) :
                     dsimp only [Blocks.get]; fsteps_straight
                     exact hNextJ hCur
                   · intro J3 hJ3
-                    fsteps_straight; apply wp_load32_tn ljKp
+                    fsteps_straight; apply wp_load32_m ljKp
                     fguard => hjKp1Bv hjKpNe
                     · have hjKp1 : ej.kept = 1 :=
                         (bv32_ofNat_eq_iff_tn hjKp32 (by decide)).mp hjKp1Bv
-                      fsteps_straight; apply wp_load32_tn ljSh
+                      fsteps_straight; apply wp_load32_m ljSh
                       fguard => hjShEq hjShNe
-                      · fsteps_straight; apply wp_load32_tn ljOf
+                      · fsteps_straight; apply wp_load32_m ljOf
                         fguard => hjOfEq hjOfNe
                         · rcases (hPrev j.toNat hjLt hjLtF).2.2 hjKp1 with ⟨_, hOutJ, _⟩
-                          fsteps_straight; apply wp_load32_tn ljOut
+                          fsteps_straight; apply wp_load32_m ljOut
                           have hChJ : TopoNameAt
                               (pc + BitVec.zeroExtend 64 (BitVec.ofNat 32 ej.outFace) *
                                 (32 : BitVec 64))
                               (namesC[ej.outFace]'hOutJ) m := by
-                            rw [bv64_mul32_eq, bv32_zext64_toNat_tn _ hjOut32]
+                            rw [bv64_mul32_bz, bv32_zext64_toNat_m _ hjOut32]
                             exact hArrC ej.outFace hOutJ
                           rcases hChJ with ⟨_, _, _, _, hjRk32, _, _, _,
                             _, _, _, _, ljRk, _, _, _⟩
-                          fsteps_straight; apply wp_load32_tn ljRk
+                          fsteps_straight; apply wp_load32_m ljRk
                           fguard_ok hFail => hjRkNe
                           fsteps_straight
                           exact hJ3 () m ⟨rfl, fun _ _ _ _ heq =>
@@ -1206,36 +1076,36 @@ public theorem brep_toponame_check_lineage_wp (Γ : Env) :
                   · exact Or.inl ⟨hSh0, hA, hLin⟩
                   · exact Or.inr ⟨hSh1, hB, hLin⟩
             · intro J2 hJ2
-              fsteps_straight; apply wp_load32_tn lp1
+              fsteps_straight; apply wp_load32_m lp1
               fguard => hToolNePar hToolEqPar
               · fguard_ok hFail => hToolEqFeat
                 fsteps_straight
-                exact hJ2 () m ⟨rfl, Or.inr (zext32_toNat_eq_tn hc1 hToolEqFeat)⟩
+                exact hJ2 () m ⟨rfl, Or.inr (zext32_eq_toNat hc1 hToolEqFeat)⟩
               · fsteps_straight
                 exact hJ2 () m ⟨rfl, Or.inl ((bv64_zext32_eq_iff hc1 hp1).mp hToolEqPar)⟩
           · intro J1 hJ1
             fguard => hSh0Bv hShNe0Bv
-            · have hSh0 : e.originShell = 0 := by simpa using zext32_toNat_eq_tn hSh32 hSh0Bv
+            · have hSh0 : e.originShell = 0 := by simpa using zext32_eq_toNat hSh32 hSh0Bv
               fguard_ok hFail => hOfLtABv
               have hOfLtA : e.originFace < namesA.length :=
-                zext32_lt_of_bv64 hOf32 (lt_2_64_of_lt_2_58 hLenA) hOfLtABv
+                zext32_lt_of_bv64 hOf32 (n_lt64_of_58 hLenA) hOfLtABv
               fsteps_straight
               refine hJ1 _ m ⟨rfl, namesA[e.originFace]'hOfLtA, ?_, Or.inl ⟨hSh0, hOfLtA, rfl⟩⟩
-              rw [bv64_mul32_eq, bv32_zext64_toNat_tn _ hOf32]
+              rw [bv64_mul32_bz, bv32_zext64_toNat_m _ hOf32]
               exact hArrA e.originFace hOfLtA
             · have hSh1 : e.originShell = 1 :=
-                nat_eq_one_of_le1_ne0 hShLe1
-                  (zext32_ne_const_tn hSh32 (c := 0) (by decide) hShNe0Bv)
+                eq1_of_le1 hShLe1
+                  (zext32_ne_nat_se hSh32 (c := 0) (by decide) hShNe0Bv)
               fguard_ok hFail => hOfLtBBv
               have hOfLtB : e.originFace < namesB.length :=
-                zext32_lt_of_bv64 hOf32 (lt_2_64_of_lt_2_58 hLenB) hOfLtBBv
+                zext32_lt_of_bv64 hOf32 (n_lt64_of_58 hLenB) hOfLtBBv
               fsteps_straight
               refine hJ1 _ m ⟨rfl, namesB[e.originFace]'hOfLtB, ?_, Or.inr ⟨hSh1, hOfLtB, rfl⟩⟩
-              rw [bv64_mul32_eq, bv32_zext64_toNat_tn _ hOf32]
+              rw [bv64_mul32_bz, bv32_zext64_toNat_m _ hOf32]
               exact hArrB e.originFace hOfLtB
         · have hKp0 : e.kept = 0 :=
-            nat_eq_zero_of_le1_ne1 hKpLe1
-              (zext32_ne_const_tn hKp32 (c := 1) (by decide) hKpNe1Bv)
+            eq0_of_le1 hKpLe1
+              (zext32_ne_nat_se hKp32 (c := 1) (by decide) hKpNe1Bv)
           fsteps_straight
           exact hJ0 (outCnt, ()) m ⟨rfl, by simp [hKp0],
             ⟨hKpLe1, hShLe1, fun h1 => absurd h1 (by rw [hKp0]; decide)⟩⟩

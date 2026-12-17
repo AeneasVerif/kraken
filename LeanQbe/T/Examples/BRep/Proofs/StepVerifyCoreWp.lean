@@ -53,12 +53,7 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.StepVerify
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
-
-private theorem bv64_add1_c {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
-    (x + 1).toNat = x.toNat + 1 := by c0_grind
-
-private theorem bv64_maxLen_lt_c : stepVMaxLen + 1024 < 2 ^ 64 := by
-  unfold stepVMaxLen; omega
+open LeanQbe.T.Examples.BRep.Proofs.StepVerifyKit (bv64_add1_c bv64_maxLen_lt_c wp_peel_fwd1_c)
 
 private theorem byteSlice_chunk_str {raw : List UInt8} {pos pk n : Nat} (s : String)
     (h : stepvChunkMatches raw pos pk n)
@@ -632,16 +627,6 @@ private theorem wp_hdr_add1 {Γ : Env} {Q : Cont [i64]} {X : XPost} {m : Mem 64}
     (hk : wp Γ Q X (k (a.val + 1#64, PUnit.unit)) m) :
     wp Γ Q X (Expr.let_ (Op.mk (sig := [i64, i64]) (OpCode.add i64)
       (a, Arg.imm 1#64, PUnit.unit)) k) m := hk
-
-private theorem wp_peel_fwd1_c {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost} {m : Mem 64}
-    {J : Cont [i64]} {body : Tup Cont [[i64]] → Expr Val Cont rs}
-    (hBody : ∀ (Js : Tup Cont [[i64]]),
-      (∀ (v : BitVec 64) (m' : Mem 64), J (v, PUnit.unit) m' → Js.1 (v, PUnit.unit) m') →
-      wp Γ Q X (body Js) m) :
-    wp Γ Q X (Expr.group (sig := [[i64]])
-      (fun _ => Blocks.cons (fun (p : Tup Val [i64]) => Expr.jump J (Arg.var p.1, PUnit.unit))
-        Blocks.nil) body) m :=
-  fun Js ⟨hJs, _⟩ => hBody Js (fun v m' h => hJs (v, PUnit.unit) m' h)
 
 private def ScanCxInv (raw : List UInt8) (posBv : BitVec 64)
     (p pst pkl nc kd dn : BitVec 64) : Prop :=

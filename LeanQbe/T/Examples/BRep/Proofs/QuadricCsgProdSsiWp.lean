@@ -25,6 +25,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # Track `T2a` (`P6-5`) Curved SSI Pair Classifier & Sector Jet Comparator WP
@@ -51,6 +52,7 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.QuadricCsgProd
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv64_shr1_toNat bv_add1_toNat)
 
 private theorem qcsg_ssi_rw_ab {outPtr a1 a2 b1 b2 w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w12 w13 w14 w15 :
     BitVec 64} {R : Mem 64 → Prop} {m : Mem 64} (ha : a1 = a2) (hb : b1 = b2)
@@ -177,9 +179,6 @@ public theorem qcsg_fail5_cap_post {P1 P5 : Prop} {OkM : Mem 64 → Prop} {Q : C
   hQ.val 5#64 m (Or.inr (Or.inl rfl)) (fail5_iff_w hN1) ⟨fun _ => h5, fun _ => rfl⟩
     (fun h => absurd h (by decide)) (fun _ => rfl)
 
-private theorem bv64_add1_toNat_w {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := bv64_add1_toNat_qc hx
-
 public theorem qcsg_bv64_ofNat_toNat_eq_w (x : BitVec 64) : BitVec.ofNat 64 x.toNat = x :=
   BitVec.eq_of_toNat_eq (bv64_ofNat_toNat_qc x.isLt)
 
@@ -196,10 +195,6 @@ public theorem qcsg_bv64_and1_eq0_iff_w (x : BitVec 64) :
   · intro h; apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_and, show (1 : BitVec 64).toNat = 1 from rfl,
       show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.and_one_is_mod]; exact h
-
-private theorem bv64_shr1_toNat_w (x : BitVec 64) :
-    (x >>> (1 : BitVec 64)).toNat = x.toNat / 2 := by
-  simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
 public theorem qcsg_bv64_bool_or_w {a b : Nat} (ha : a ≤ 1) (hb : b ≤ 1) :
     (BitVec.ofNat 64 a ||| BitVec.ofNat 64 b) = BitVec.ofNat 64 (qssiBoolOpBit 0 a b) := by
@@ -2348,7 +2343,6 @@ public theorem qcsg_bv64_slice_sub1_idx64 {secPtr sf j : BitVec 64} (hj : 0 < j.
       show (1 : BitVec 64).toNat = 1 from rfl]
     omega
   rw [hsub, BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-
 
 #assert_std3 qcsg_wp_add_vv_w
 #assert_std3 qcsg_wp_eq_vc_jnz

@@ -29,6 +29,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.10b WP Proofs — D5 Dynamic-Splitting Primitive Field Sign (`Fns 4–6`)
@@ -61,25 +62,9 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Query.Src.RurCheck
 open LeanQbe.T.Examples.BRep.Query.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (wp_call_spec wp_ld wp_st_2)
 
 /-! ## 1. Function 4: `brep_rur_d5_decide_wp` -/
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
-
-private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
-    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_call_spec {Γ : Env} {fn : Sym} {as bs rs : List Ty}
-    {S : Spec as bs} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs}
-    (h : Γ.Has fn S) (hs : S (vals args) m (fun r m' => wp Γ Q X (k r) m') X) :
-    wp Γ Q X (.call fn args k) m :=
-  wp_call_of_spec args k (h _ _ _ _ hs)
 
 private theorem rur_decide_early_oom_retire
     {st : PoolState} {ar ar4 : ArenaState}
@@ -287,12 +272,12 @@ public theorem brep_rur_d5_decide_wp (Γ : Env)
   obtain ⟨allocPz, dPz, hmPzDom⟩ := rur_fmpzPolyAt_to_withDom_atCap
     (by dsimp only [m6, dVG, dVQ]; fperm hm6 : (FmpzPolyAt st (nfPtr + 32#64) Pz ⋆ _) m6)
   fsep_apply! [rur_region80_to_acbSlot] at hmPzDom
-  fsteps_straight; refine wp_ld hLdCptrG ?_; fsteps_straight; refine wp_st hstG0 ?_
-  fsteps_straight; refine wp_ld hLdLenG ?_; fsteps_straight; refine wp_st hstG1 ?_
-  fsteps_straight; refine wp_ld hLdAlG ?_; fsteps_straight; refine wp_st hstG2 ?_
-  fsteps_straight; refine wp_ld hLdCptrQ ?_; fsteps_straight; refine wp_st hstQ0 ?_
-  fsteps_straight; refine wp_ld hLdLenQ ?_; fsteps_straight; refine wp_st hstQ1 ?_
-  fsteps_straight; refine wp_ld hLdAlQ ?_; fsteps_straight; refine wp_st hstQ2 ?_
+  fsteps_straight; refine wp_ld hLdCptrG ?_; fsteps_straight; refine wp_st_2 hstG0 ?_
+  fsteps_straight; refine wp_ld hLdLenG ?_; fsteps_straight; refine wp_st_2 hstG1 ?_
+  fsteps_straight; refine wp_ld hLdAlG ?_; fsteps_straight; refine wp_st_2 hstG2 ?_
+  fsteps_straight; refine wp_ld hLdCptrQ ?_; fsteps_straight; refine wp_st_2 hstQ0 ?_
+  fsteps_straight; refine wp_ld hLdLenQ ?_; fsteps_straight; refine wp_st_2 hstQ1 ?_
+  fsteps_straight; refine wp_ld hLdAlQ ?_; fsteps_straight; refine wp_st_2 hstQ2 ?_
   fsteps_straight; refine wp_call_spec hAcbSet ?_; dsimp only [vals, Arg.val]
   have h56n : nfPtr + 56 = nfPtr + 56#64 := rfl
   refine ⟨st, enc0,
@@ -629,7 +614,7 @@ public theorem brep_rur_eval_sgn_wp (Γ : Env)
     have hAnil : A = [] := List.eq_nil_of_length_eq_zero (by
       have := congrArg BitVec.toNat hLen0; rwa [hALenNat] at this)
     obtain ⟨hst, hm'⟩ := store_cell64 0#64 (fperm% hm : (cell64 sgnPtr oldSgn ⋆ _) m)
-    refine wp_st hst ?_; fsteps_straight
+    refine wp_st_2 hst ?_; fsteps_straight
     exact hQ 1#64 0#64 st ar _ (Or.inr (Or.inl rfl)) hStWf (PoolState.Extends.refl st) hArWf
       (ArenaState.Extends.refl ar) (fun _ => rur_sgn_tri_zero (by rw [hAnil]; rfl)) (fperm% hm')
   · obtain ⟨polyPtr, arbPtr, poolPtr, arenaPtr, hScrCapLt, hFlatQ⟩ := rur_qqbarCtx_unpack_ptrs
@@ -680,7 +665,7 @@ public theorem brep_rur_eval_sgn_wp (Γ : Env)
           · simp only [hneg, ↓reduceIte] at hv; subst hv
             obtain ⟨hst, hm'⟩ := store_cell64 (BitVec.ofInt 64 (-1))
               (fperm% hm : (cell64 sgnPtr oldSgn ⋆ _) m)
-            fsteps_straight; refine wp_st hst ?_; fsteps_straight
+            fsteps_straight; refine wp_st_2 hst ?_; fsteps_straight
             exact hQ 1#64 (BitVec.ofInt 64 (-1)) st ar _ (Or.inr (Or.inl rfl)) hStWf
               (PoolState.Extends.refl st) hArWf (ArenaState.Extends.refl ar)
               (fun _ => rur_sgn_tri_neg (hConst.1 hneg))
@@ -688,7 +673,7 @@ public theorem brep_rur_eval_sgn_wp (Γ : Env)
                 BitVec.ofInt 64 (-1) by decide]; fperm hm')
           · simp only [hneg, ↓reduceIte] at hv; subst hv
             obtain ⟨hst, hm'⟩ := store_cell64 1#64 (fperm% hm : (cell64 sgnPtr oldSgn ⋆ _) m)
-            fsteps_straight; refine wp_st hst ?_; fsteps_straight
+            fsteps_straight; refine wp_st_2 hst ?_; fsteps_straight
             exact hQ 1#64 1#64 st ar _ (Or.inr (Or.inl rfl)) hStWf
               (PoolState.Extends.refl st) hArWf (ArenaState.Extends.refl ar)
               (fun _ => rur_sgn_tri_pos (hConst.2 hneg)) (fperm% hm')
@@ -766,9 +751,9 @@ public theorem brep_rur_eval_sgn_wp (Γ : Env)
         (by dsimp only [m4, dV]; fperm hm4 : (FmpzPolyAt st (nfPtr + 32#64) Pz ⋆ _) m4)
       fsep_apply! [rur_region80_to_acbSlot] at hmPzDom
       have h56n : nfPtr + 56 = nfPtr + 56#64 := rfl
-      fsteps_straight; refine wp_ld hLdCptr ?_; fsteps_straight; refine wp_st hst0 ?_
-      fsteps_straight; rw [hCsLenEq]; refine wp_st hst1 ?_
-      fsteps_straight; refine wp_ld hLdAl ?_; fsteps_straight; refine wp_st hst2 ?_
+      fsteps_straight; refine wp_ld hLdCptr ?_; fsteps_straight; refine wp_st_2 hst0 ?_
+      fsteps_straight; rw [hCsLenEq]; refine wp_st_2 hst1 ?_
+      fsteps_straight; refine wp_ld hLdAl ?_; fsteps_straight; refine wp_st_2 hst2 ?_
       fsteps_straight; refine wp_call_spec hAcbSet ?_; dsimp only [vals, Arg.val]
       refine ⟨st, enc0,
         AcbSlot ev ⋆ WithDom (FmpzPolyAtCap st (nfPtr + 32#64) Pz allocPz) dPz ⋆
@@ -875,7 +860,7 @@ public theorem brep_rur_eval_sgn_wp (Γ : Env)
                 obtain ⟨arRet, hArRetWf, hArRetExt, hmRet⟩ :=
                   hExitPack (sgnV := 1#64) (mCur := storeMem mEv i64 sgnPtr 1#64) hStExt01
                     (fperm% hmS)
-                refine wp_st hst ?_; fsteps_straight
+                refine wp_st_2 hst ?_; fsteps_straight
                 exact hQ 1#64 1#64 st1 arRet _ (Or.inr (Or.inl rfl)) hSt1Wf hStExt01
                   hArRetWf hArRetExt (fun _ => rur_sgn_tri_pos hPosA) hmRet
               · fsteps_straight
@@ -894,7 +879,7 @@ public theorem brep_rur_eval_sgn_wp (Γ : Env)
                     hExitPack (sgnV := BitVec.ofInt 64 (-1))
                       (mCur := storeMem mEv i64 sgnPtr (BitVec.ofInt 64 (-1))) hStExt01
                       (fperm% hmS)
-                  refine wp_st hst ?_; fsteps_straight
+                  refine wp_st_2 hst ?_; fsteps_straight
                   exact hQ 1#64 (BitVec.ofInt 64 (-1)) st1 arRet _ (Or.inr (Or.inl rfl))
                     hSt1Wf hStExt01 hArRetWf hArRetExt (fun _ => rur_sgn_tri_neg hNegA) hmRet
                 · fsep_apply [rur_acbAt_to_slot (p := ev)] at hmEv
@@ -1096,7 +1081,7 @@ public theorem brep_nf_prim_sgn_wp (Γ : Env)
         have hPack := hRepackCtx (Extra := emp) (ar1 := ar2.retire dR2) (sgn1 := oldSgn) (m1 := m2)
           hStExt2 (by dsimp only [ctxTail]; fperm hm2)
         obtain ⟨hst, hmS⟩ := store_cell64 0#64 (fperm% hPack : (cell64 sgnPtr oldSgn ⋆ _) m2)
-        refine wp_st hst ?_; fsteps_straight
+        refine wp_st_2 hst ?_; fsteps_straight
         exact hQ 1#64 0#64 st2 (ar2.retire dR2) _ (Or.inr (Or.inl rfl)) hSt2Wf hStExt2
           (ArenaState.Wf.retire hAr2Wf)
           (ArenaState.Extends.trans hArExt02 (ArenaState.Extends.retire ar2 dR2))
@@ -1182,7 +1167,7 @@ public theorem brep_nf_prim_sgn_wp (Γ : Env)
                     (by dsimp only [ctxTail]; fperm hm4)
                   obtain ⟨hst, hmS⟩ := store_cell64 0#64
                     (fperm% hPack : (cell64 sgnPtr oldSgn ⋆ _) m4)
-                  refine wp_st hst ?_; fsteps_straight
+                  refine wp_st_2 hst ?_; fsteps_straight
                   exact hQ 1#64 0#64 st4 ((ar4.retire dD4).retire dR2) _
                     (Or.inr (Or.inl rfl)) hSt4Wf hStExt04
                     (ArenaState.Wf.retire (ArenaState.Wf.retire hAr4Wf))
@@ -1299,7 +1284,7 @@ public theorem brep_nf_prim_sgn_wp (Γ : Env)
                               rwa [← hRevEq]
                             obtain ⟨hst, hmS⟩ := store_cell64 0#64
                               (fperm% hRetAll : (cell64 sgnPtr oldSgn ⋆ _) m7)
-                            refine wp_st hst ?_; fsteps_straight
+                            refine wp_st_2 hst ?_; fsteps_straight
                             exact hQ 1#64 0#64 st7 (arRetDQ.retire dR2) _
                               (Or.inr (Or.inl rfl)) hSt7Wf hStExt07
                               (ArenaState.Wf.retire hArRetDQWf)

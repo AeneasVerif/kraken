@@ -31,6 +31,13 @@ open LeanQbe.T.Examples.Kissat.Spec.Extend
 open LeanQbe.T.Examples.Kissat.Src.Extend
 open LeanQbe.T.Examples.Kissat.Proofs.Common
 
+private theorem bv64_mul4_div4 {x : BitVec 64} (hx : x.toNat < 2 ^ 30) :
+    (x * 4#64).toNat / 4 = x.toNat := by
+  have hlt : x.toNat * 4 < 2 ^ 64 :=
+    Nat.lt_trans (Nat.mul_lt_mul_of_pos_right hx (by decide)) (by decide)
+  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt hlt,
+    Nat.mul_div_cancel _ (by decide)]
+
 public theorem kissat_weaken_binary_wp (Γ : Env) :
     ∀ xs m Q X, weakenBinarySpec xs m Q X →
       Func.wp Γ kissat_weaken_binary_body xs m Q X := by
@@ -43,8 +50,8 @@ public theorem kissat_weaken_binary_wp (Γ : Env) :
   have hll := hok.lvl_len
   have hex := hok.ext_len
   have hnlits : (h.cur_vars <<< (1 : Nat)).toNat = 2 * h.cur_vars.toNat :=
-    bv64_shl1_lt63_toNat (by omega)
-  unfold Func.wp kissat_weaken_binary_body
+    bv64_shl1_lt63_toNat (Nat.lt_trans (Nat.lt_of_le_of_lt hcv hmv) (by decide))
+  dsimp only [Func.wp, kissat_weaken_binary_body]
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -59,13 +66,28 @@ public theorem kissat_weaken_binary_wp (Γ : Env) :
             · intro _ need hneed
               have hneed_nat : need.toNat = if skip_ot then 1 else 2 := by
                 rw [hneed]; cases skip_ot <;> rfl
+              have hneed_pos : 0 < need.toNat := by
+                rw [hneed_nat]; cases skip_ot <;> decide
               sym =>
                 fsteps_nogrp
                 · ftactic =>
                     exact hQ false h.extend_len ext m rfl hel (fun _ _ => rfl) (by framecalc)
                 · ftactic =>
-                    have hfit : h.extend_len.toNat + need.toNat ≤ h.extend_cap.toNat := by grind
-                    have hi0 : h.extend_len.toNat < ext.length := by grind
+                    have hfit : h.extend_len.toNat + need.toNat ≤ h.extend_cap.toNat := by
+                      have hle : need.toNat ≤ (h.extend_cap - h.extend_len).toNat := by
+                        apply Nat.le_of_not_lt; assumption
+                      rw [bv64_sub_toNat hel] at hle
+                      have hsum := Nat.add_le_add_left hle h.extend_len.toNat
+                      rwa [Nat.add_sub_of_le hel] at hsum
+                    have hi0 : h.extend_len.toNat < ext.length :=
+                      hex ▸ Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right hneed_pos) hfit
+                    have hel30 : h.extend_len.toNat < 2 ^ 30 := Nat.lt_of_le_of_lt hel hec
+                    have hel1_toNat : (h.extend_len + 1#64).toNat = h.extend_len.toNat + 1 :=
+                      bv64_add1_toNat (Nat.lt_trans (Nat.add_lt_add_right hel30 1) (by decide))
+                    have hel1_30 : (h.extend_len + 1#64).toNat < 2 ^ 30 := by
+                      rw [hel1_toNat]
+                      exact Nat.lt_of_le_of_lt
+                        (Nat.le_trans (Nat.add_le_add_left hneed_pos _) hfit) hec
                     sym =>
                       fsteps_nogrp
                       ftactic =>
@@ -81,8 +103,11 @@ public theorem kissat_weaken_binary_wp (Γ : Env) :
                           sym =>
                             fsteps
                             ftactic =>
-                              refine hQ true (h.extend_len + need) ext1 _ hext1
-                                (by grind) hpres ?_
+                              have hadd : (h.extend_len + need).toNat ≤ h.extend_cap.toNat := by
+                                rw [bv64_add_toNat
+                                  (Nat.lt_trans (Nat.lt_of_le_of_lt hfit hec) (by decide))]
+                                exact hfit
+                              refine hQ true (h.extend_len + need) ext1 _ hext1 hadd hpres ?_
                               framecalc
                         · intro Jw hJw
                           sym =>
@@ -92,7 +117,9 @@ public theorem kissat_weaken_binary_wp (Γ : Env) :
                                   (ext.set ((h.extend_len * 4#64).toNat / 4)
                                     ((blkLit &&& 0x7FFFFFFF#32) ||| 0x80000000#32))
                                   _ ⟨by simp [hex], ?_, ?_⟩
-                                · intro i hi; rw [List.getElem?_set_ne (by grind)]
+                                · intro i hi
+                                  rw [List.getElem?_set_ne (by
+                                    rw [bv64_mul4_div4 hel30]; exact Nat.ne_of_gt hi)]
                                 · framecalc
                             · ftactic =>
                                 refine hJw
@@ -102,8 +129,11 @@ public theorem kissat_weaken_binary_wp (Γ : Env) :
                                     (other &&& 0x7FFFFFFF#32))
                                   _ ⟨by simp [hex], ?_, ?_⟩
                                 · intro i hi
-                                  rw [List.getElem?_set_ne (by grind),
-                                    List.getElem?_set_ne (by grind)]
+                                  rw [List.getElem?_set_ne (by
+                                      rw [bv64_mul4_div4 hel1_30, hel1_toNat]
+                                      exact Nat.ne_of_gt (Nat.lt_succ_of_lt hi)),
+                                    List.getElem?_set_ne (by
+                                      rw [bv64_mul4_div4 hel30]; exact Nat.ne_of_gt hi)]
                                 · framecalc
             · intro Jn hJn
               sym =>

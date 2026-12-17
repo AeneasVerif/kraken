@@ -657,10 +657,6 @@ private theorem mulmod_bv_facts {n : Nat} (hn2 : 2 ≤ n) (hn58 : n < 2 ^ 58) :
     rfl
   · rw [hbytes]; split <;> omega
 
-private theorem bv64_add1_c {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
-
 private theorem mulmod_d_bounds {mLen : Nat} (hM2 : 2 ≤ mLen) (hMlt : mLen < 2 ^ 58) :
     let d := mLen - 1
     1 ≤ d ∧ d + 1 = mLen ∧ 2 * d < 2 ^ 60 ∧ 2 * d < 2 ^ 61 ∧ 8 * (2 * d) ≤ 2 ^ 64 ∧
@@ -804,7 +800,7 @@ private theorem fmpz_poly_mulmod_monic_core_wp (Γ : Env)
             hRdA (i := i) hiAh (fperm% hm2 : (Args ⋆ _) m2)
           have hdAi : BigInt.Denotes st2 (aHs[i.toNat]'hiAh) (A[i.toNat]'hiA) :=
             BigInt.Denotes.mono hExt2 (BigIntListDenotes.getElem hdA i.toNat hiAh hiA)
-          have hi1 := bv64_add1_c (x := i) hi1Lt64
+          have hi1 := fk_add1_tn (x := i) hi1Lt64
           fsteps_straight; refine wp_load_of hldAi ?_
           refine wp_join_state0 (α := Unit) (Inv := fun _ mN => SbSt (i.toNat + 1) mN) ?_ ?_
           · rintro _ _ mN hN
@@ -835,7 +831,7 @@ private theorem fmpz_poly_mulmod_monic_core_wp (Γ : Env)
                     hRdB (i := j) hjBh (fperm% hm3 : (Args ⋆ _) m3)
                   have hdBj : BigInt.Denotes st3 (bHs[j.toNat]'hjBh) (B[j.toNat]'hjB) :=
                     BigInt.Denotes.mono hExt3 (BigIntListDenotes.getElem hdB j.toNat hjBh hjB)
-                  have hj1 := bv64_add1_c (x := j) hj1Lt64
+                  have hj1 := fk_add1_tn (x := j) hj1Lt64
                   have hijNat : (i + j).toNat = i.toNat + j.toNat := by
                     rw [BitVec.toNat_add, Nat.mod_eq_of_lt hijLt64]
                   fsteps_straight; refine wp_load_of hldBj ?_
@@ -983,7 +979,7 @@ private theorem fmpz_poly_mulmod_monic_core_wp (Γ : Env)
                         rw [Ext.bv64_ptr_add_mul8]; exact hallM4 j.toNat hjHs
                       have hdMj : BigInt.Denotes st4 (hsM4[j.toNat]'hjHs) (M[j.toNat]'hjM) :=
                         BigIntListDenotes.getElem hdenM4 j.toNat hjHs hjM
-                      have hj1 := bv64_add1_c (x := j) hj1Lt64
+                      have hj1 := fk_add1_tn (x := j) hj1Lt64
                       have hidxNat : (k - 1#64 - BitVec.ofNat 64 d + j).toNat =
                           k.toNat - 1 - d + j.toNat := by
                         have hs : (k - 1#64 - BitVec.ofNat 64 d).toNat = k.toNat - 1 - d := by
@@ -1278,7 +1274,6 @@ theorem comp_arena_release_of_inv {arenaPtr : BitVec 64} {ar0 arF : ArenaState}
       (storeMem m i64 (arenaPtr + 8#64) (BitVec.ofNat 64 ar0.top)) := by
   obtain ⟨hwfF, hbuf, hcap, htop, hret, hcov⟩ := hInv
   exact arena_release_frame hwfF hbuf hcap htop (fun k => by rw [hret]; simpa using hcov k) hm
-
 
 /-! ## 4. Newton–Girard Trace Uniqueness & Composed Helpers -/
 
@@ -2264,7 +2259,6 @@ theorem comp_pow_binpow_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
     exact hJ 1#64 e m0 ⟨st1, accWs0, pwrWs0, accZ0, pwrZ0, 0, 1, hwf1, hExt1,
       PoolState.Extends.refl st1, Or.inr rfl, haccL0, hpwrL0,
       fun _ => ⟨haccZL0, hpwrZL0, haccDen0, hpwrDen0, by simp, hEvAcc0, fun _ => hEvPwr0⟩, hm0⟩
-
 
 end
 

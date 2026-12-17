@@ -1,6 +1,6 @@
 module
 
-public import Std.Internal.Sat.CNF
+public import Std.Internal.Sat.CNF.Basic
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.LratBytes
 public import LeanQbe.T.Examples.Dimacs.RoundTrip

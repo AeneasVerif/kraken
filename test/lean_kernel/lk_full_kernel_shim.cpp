@@ -16,6 +16,9 @@
 #error "lk_full_kernel_shim.cpp requires x86-64 SysV or AArch64 AAPCS64 ABI"
 #endif
 
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -2004,8 +2007,9 @@ static lean_object* lk_add_decl_impl(
       LkFkAccelCtx actx = { env, &lk_env_buf, &tls, lease.worker_idx() };
       LkFkAccelHooks hooks;
       if (need_hooks) lk_cpp0_accel_hooks_init(&hooks, lk_fk_mode_v_accel_cb, &actx, 1u);
+      uint32_t check_arg = (do_check != 0u ? 1u : 0u) | (lk_thread_nat_depth_cap_k10() << 20u);
       our_rc = lk_fk_add_decl_lim(
-          &tc_st_buf, imp_decl, do_check, (uint64_t)max_rec_depth, fuel_lim,
+          &tc_st_buf, imp_decl, check_arg, (uint64_t)max_rec_depth, fuel_lim,
           need_hooks ? &hooks : nullptr);
       if (our_rc == 15u /* OOM */ && pool.add_next_slab()) {
         __atomic_fetch_add(&g_fk_oom_retries, 1ULL, __ATOMIC_RELAXED);
@@ -2382,6 +2386,7 @@ static lean_object* lk_kernel_tc_impl(
     if (need_hooks) lk_cpp0_accel_hooks_init(&hooks, lk_fk_mode_v_accel_cb, &actx, 1u);
     lk_tc_init(&tc_buf, &tc_st_buf, 1u /* LK_SAFETY_SAFE */, 16384ULL, 0ULL,
                need_hooks ? &hooks : nullptr);
+    *(uint32_t*)((uint8_t*)&tc_buf + 76u) = lk_thread_nat_depth_cap_k10() << 20u;
 
     bool imp_ok = lk_import_lctx_into_tc(rt, (uint8_t*)&tc_buf + 8u, lctx_own.m_obj);
     uint64_t imp1 = imp_ok ? lk_fk_import_obj(rt, (uint64_t)(uintptr_t)e1_own.m_obj) : 0ULL;

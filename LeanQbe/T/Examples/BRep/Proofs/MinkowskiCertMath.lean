@@ -11,6 +11,8 @@ import Init.Grind.Ordered.Rat
 import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Proofs.CRealBridge
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # Pure Geometric Soundness & Signed-`BitVec 64` Overflow-Free Bridges (`MinkowskiCertMath`)
@@ -37,34 +39,17 @@ namespace LeanQbe.T.Examples.BRep.Proofs
 
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (int_mul_le_mul_abs rat_div_eq_of_cross
+  rat_intCast_pos)
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (int_sq_nonneg)
 
 /-! ## 1. Exact 3D Integer Vector Algebra (`ℤ³`) -/
-
-private theorem int_sq_nonneg (a : Int) : 0 ≤ a * a := by
-  by_cases h : 0 ≤ a
-  · exact Int.mul_nonneg h h
-  · have h' : 0 ≤ -a := by omega
-    have heq : a * a = (-a) * (-a) := by rw [Int.neg_mul_neg]
-    rw [heq]; exact Int.mul_nonneg h' h'
 
 private theorem int_sq_eq_zero_iff (a : Int) : a * a = 0 ↔ a = 0 := by
   constructor
   · intro h
     rcases Int.mul_eq_zero.mp h with h0 | h0 <;> exact h0
   · intro h; subst h; rfl
-
-private theorem int_mul_le_mul_abs {a b A B : Int}
-    (ha : -A ≤ a ∧ a ≤ A) (hb : -B ≤ b ∧ b ≤ B) :
-    -(A * B) ≤ a * b ∧ a * b ≤ A * B := by
-  have hA : 0 ≤ A := by omega
-  have hB : 0 ≤ B := by omega
-  have h1 : 0 ≤ (A - a) * (B - b) := Int.mul_nonneg (by omega) (by omega)
-  have h2 : 0 ≤ (A + a) * (B + b) := Int.mul_nonneg (by omega) (by omega)
-  have h3 : 0 ≤ (A - a) * (B + b) := Int.mul_nonneg (by omega) (by omega)
-  have h4 : 0 ≤ (A + a) * (B - b) := Int.mul_nonneg (by omega) (by omega)
-  have e1 : (A - a) * (B - b) + (A + a) * (B + b) = 2 * (A * B + a * b) := by grind
-  have e2 : (A - a) * (B + b) + (A + a) * (B - b) = 2 * (A * B - a * b) := by grind
-  omega
 
 public theorem vec3NormSq_nonneg (v : Vec3Z) : 0 ≤ vec3NormSq v := by
   unfold vec3NormSq vec3Dot
@@ -183,9 +168,6 @@ public theorem vec3_parallel_orth_transfer {u n d : Vec3Z}
 
 /-! ## 2. Exact `ℤ` and `ℚ` Soundness Theorems for All 5 Certificates -/
 
-private theorem rat_intCast_pos {a : Int} (h : 0 < a) : (0 : Rat) < (a : Rat) := by
-  exact Rat.intCast_lt_intCast.mpr h
-
 private theorem rat_intCast_ne_zero {a : Int} (h : 0 < a) : (a : Rat) ≠ 0 := by
   intro heq
   have hlt := rat_intCast_pos h
@@ -213,14 +195,6 @@ private theorem rat_div_pos_of_pos {a b : Int} (ha : 0 < a) (hb : 0 < b) :
   rw [Rat.div_def]
   exact Rat.mul_pos ha' hinv
 
-private theorem rat_div_sq_eq {a b c d : Int} (hb : 0 < b) (hd : 0 < d)
-    (heq : a * d = c * b) : (a : Rat) / (b : Rat) = (c : Rat) / (d : Rat) := by
-  have hb0 : (b : Rat) ≠ 0 := rat_intCast_ne_zero hb
-  have hd0 : (d : Rat) ≠ 0 := rat_intCast_ne_zero hd
-  have hcast : (a : Rat) * (d : Rat) = (c : Rat) * (b : Rat) := by
-    rw [← Rat.intCast_mul, ← Rat.intCast_mul, heq]
-  grind
-
 public theorem offsetPlaneCertOk_sound {c : MinkOffsetCertModel} (h : OffsetPlaneCertOk c) :
     OffsetPlaneGeom c := h.2.2.2.2.2
 
@@ -232,7 +206,7 @@ public theorem offsetPlaneGeom_rat_distance {c : MinkOffsetCertModel} (h : Offse
   rcases h with ⟨hrn, hrd, hn2, _, heq⟩
   dsimp only
   refine ⟨rat_div_pos_of_pos hrn hrd, ?_⟩
-  have hdiv := rat_div_sq_eq hn2 (Int.mul_pos hrd hrd) heq
+  have hdiv := rat_div_eq_of_cross hn2 (Int.mul_pos hrd hrd) heq
   have h1 : (((c.d1 - c.d0) * (c.d1 - c.d0) : Int) : Rat) =
       ((c.d1 - c.d0 : Int) : Rat) * ((c.d1 - c.d0 : Int) : Rat) := Rat.intCast_mul _ _
   have h2 : ((c.rNum * c.rNum : Int) : Rat) = (c.rNum : Rat) * (c.rNum : Rat) :=

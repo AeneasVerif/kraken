@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanLifts
 public import LeanQbe.T.Examples.NumOpt.Interval.Float64Rat
-import Init.Grind
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -46,75 +45,109 @@ open LeanQbe.T
 open LeanQbe.T.Examples.NumOpt.Spec
 open LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanField
 
-/-! ### Private `Lean.Grind` Ordered-Ring Instances for `[ArchimedeanField R]` -/
+/-! ### Private Algebraic & Order Helpers for `Nat`, `Rat`, and `[ArchimedeanField R]` -/
 
-private def powRRec {R : Type u} [ArchimedeanField R] (a : R) : Nat → R
-  | 0 => ofRat 1
-  | n + 1 => powRRec a n * a
+private local instance : Std.Associative (α := Nat) (· + ·) := ⟨Nat.add_assoc⟩
+private local instance : Std.Commutative (α := Nat) (· + ·) := ⟨Nat.add_comm⟩
+private local instance : Std.Associative (α := Nat) (· * ·) := ⟨Nat.mul_assoc⟩
+private local instance : Std.Commutative (α := Nat) (· * ·) := ⟨Nat.mul_comm⟩
+private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
+private local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Associative (α := R) (· + ·) := ⟨add_assoc⟩
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Commutative (α := R) (· + ·) := ⟨add_comm⟩
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Associative (α := R) (· * ·) := ⟨mul_assoc⟩
+private local instance {R : Type u} [ArchimedeanField R] :
+    Std.Commutative (α := R) (· * ·) := ⟨mul_comm⟩
 
-private theorem archOfNatU_eq {R : Type u} [ArchimedeanField R] (n : Nat) :
-    @OfNat.ofNat R n
-      (match n with | 0 => inferInstance | k + 1 => ⟨ofRat ((k + 1 : Nat) : Rat)⟩) =
-      ofRat (n : Rat) := by
-  cases n with
-  | zero => exact ofRat_zero.symm
-  | succ _ => rfl
+private theorem nat_sub_eq_succ {n k : Nat} (h : k + 1 ≤ n) : n - k = (n - (k + 1)) + 1 := by
+  apply Nat.add_right_cancel (m := k)
+  rw [Nat.sub_add_cancel (Nat.le_trans (Nat.le_succ k) h), Nat.add_assoc, Nat.add_comm 1 k,
+    Nat.sub_add_cancel h]
 
-private instance (priority := low) instGrindCommRingU {R : Type u} [ArchimedeanField R] :
-    Lean.Grind.CommRing R where
-  ofNat := fun | 0 => inferInstance | n + 1 => ⟨ofRat ((n + 1 : Nat) : Rat)⟩
-  natCast := ⟨fun n => ofRat (n : Rat)⟩
-  intCast := ⟨fun z => ofRat (z : Rat)⟩
-  npow := ⟨powRRec⟩
-  nsmul := ⟨fun n a => ofRat (n : Rat) * a⟩
-  zsmul := ⟨fun z a => ofRat (z : Rat) * a⟩
-  add_assoc := add_assoc; add_comm := add_comm; add_zero := add_zero
-  neg_add_cancel := neg_add_cancel; sub_eq_add_neg := sub_eq_add_neg
-  mul_assoc := mul_assoc; mul_comm := mul_comm; mul_one := mul_one; one_mul := one_mul
-  left_distrib := left_distrib; right_distrib := right_distrib
-  zero_mul := zero_mul; mul_zero := mul_zero; pow_zero _ := rfl; pow_succ _ _ := rfl
-  ofNat_succ n := by
-    change ofRat ((n + 1 : Nat) : Rat) =
-      @OfNat.ofNat R n
-        (match n with | 0 => inferInstance | k + 1 => ⟨ofRat ((k + 1 : Nat) : Rat)⟩)
-        + ofRat ((1 : Nat) : Rat)
-    rw [archOfNatU_eq n, Rat.natCast_add, ofRat_add]
-  ofNat_eq_natCast n := archOfNatU_eq n
-  intCast_neg i := by
-    change ofRat ((-i : Int) : Rat) = -ofRat (i : Rat); rw [Rat.intCast_neg, ofRat_neg]
-  neg_zsmul i a := by
-    change ofRat ((-i : Int) : Rat) * a = -(ofRat (i : Rat) * a)
-    rw [Rat.intCast_neg, ofRat_neg, neg_mul]
-  intCast_ofNat n := by
-    rw [archOfNatU_eq n]; change ofRat ((n : Int) : Rat) = ofRat (n : Rat)
-    rw [Rat.intCast_natCast]
+private theorem r_not_le_of_lt {a b : Rat} (h : a < b) : ¬(b ≤ a) := Rat.not_le.mpr h
 
-private instance (priority := low) instStdLinearOrderU {R : Type u} [ArchimedeanField R] :
-    Std.IsLinearOrder R where
-  le_refl := le_refl; le_trans _ _ _ := le_trans; le_antisymm _ _ := le_antisymm
-  le_total := le_total
+private theorem r_sub_le_swap {a b c : Rat} (h : a - b ≤ c) : a - c ≤ b := by
+  have h1 : a - b + b ≤ c + b := Rat.add_le_add_right.mpr h
+  rw [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero] at h1
+  have h2 : a + -c ≤ c + b + -c := Rat.add_le_add_right.mpr h1
+  rwa [Rat.add_comm c b, Rat.add_assoc, Rat.add_neg_cancel, Rat.add_zero,
+    ← Rat.sub_eq_add_neg] at h2
 
-private instance (priority := low) instStdLawfulLTU {R : Type u} [ArchimedeanField R] :
-    Std.LawfulOrderLT R where
-  lt_iff _ _ := lt_iff_le_not_le
+private theorem r_two_mul_half : (2 : Rat) * (1 / 2) = 1 := by
+  rw [Rat.div_def, Rat.one_mul, Rat.mul_inv_cancel 2 (by decide)]
 
-private instance (priority := low) instGrindOrderedAddU {R : Type u} [ArchimedeanField R] :
-    Lean.Grind.OrderedAdd R where
-  add_le_left_iff c := ⟨fun h => add_le_add_right h c, le_of_add_le_add_right⟩
+private theorem r_div_le_div_nat {a b c d : Nat} (hb : 0 < b) (hd : 0 < d)
+    (h : a * d ≤ c * b) : (a : Rat) / (b : Rat) ≤ (c : Rat) / (d : Rat) := by
+  have hbR : (0 : Rat) < (b : Rat) := Rat.natCast_pos.mpr hb
+  have hdR : (0 : Rat) < (d : Rat) := Rat.natCast_pos.mpr hd
+  rw [rat_div_le_iff hbR]
+  have h1 : (c : Rat) / (d : Rat) * (b : Rat) = ((c : Rat) * (b : Rat)) / (d : Rat) := by
+    rw [Rat.div_def, Rat.div_def]; ac_rfl
+  rw [h1, rat_le_div_iff hdR, ← Rat.natCast_mul, ← Rat.natCast_mul]
+  exact Rat.natCast_le_natCast.mpr h
 
-private instance (priority := low) instGrindOrderedRingU {R : Type u} [ArchimedeanField R] :
-    Lean.Grind.OrderedRing R where
-  add_le_left_iff c := ⟨fun h => add_le_add_right h c, le_of_add_le_add_right⟩
-  zero_lt_one := zero_lt_one
-  mul_lt_mul_of_pos_left h hc := mul_lt_mul_of_pos_left h hc
-  mul_lt_mul_of_pos_right h hc := mul_lt_mul_of_pos_right h hc
+section ArchHelpers
+variable {R : Type u} [ArchimedeanField R]
 
-@[local grind =] private theorem ofRat_zero_u {R : Type u} [ArchimedeanField R] :
-    ofRat (R := R) 0 = (0 : R) := ofRat_zero
-@[local grind =] private theorem ofRat_one_mul_u {R : Type u} [ArchimedeanField R] (x : R) :
-    ofRat (R := R) 1 * x = x := one_mul x
-@[local grind =] private theorem mul_ofRat_one_u {R : Type u} [ArchimedeanField R] (x : R) :
-    x * ofRat (R := R) 1 = x := mul_one x
+private theorem arch_neg_zero : -(0 : R) = 0 := by
+  have h := neg_add_cancel (0 : R)
+  rwa [add_zero] at h
+
+private theorem arch_sub_zero (a : R) : a - 0 = a := by
+  rw [sub_eq_add_neg, arch_neg_zero, add_zero]
+
+private theorem arch_neg_neg (a : R) : -(-a) = a := by
+  have h : -(-a) + -a = a + -a := by rw [neg_add_cancel, add_comm, neg_add_cancel]
+  have h2 := congrArg (· + a) h
+  rwa [add_assoc, neg_add_cancel, add_zero, add_assoc, neg_add_cancel, add_zero] at h2
+
+private theorem arch_neg_add (a b : R) : -(a + b) = -a + -b := by
+  have h : -(a + b) + (a + b) = (-a + -b) + (a + b) := by
+    rw [neg_add_cancel, show (-a + -b) + (a + b) = (-a + a) + (-b + b) by ac_rfl,
+      neg_add_cancel, neg_add_cancel, add_zero]
+  have h2 := congrArg (· + -(a + b)) h
+  rwa [add_assoc, add_neg_cancel, add_zero, add_assoc, add_neg_cancel, add_zero] at h2
+
+private theorem arch_neg_mul_neg (a b : R) : (-a) * (-b) = a * b := by
+  rw [neg_mul, mul_neg, arch_neg_neg]
+
+private theorem arch_mul_sub (a b c : R) : a * (b - c) = a * b - a * c := by
+  rw [sub_eq_add_neg, left_distrib, mul_neg, ← sub_eq_add_neg]
+
+private theorem arch_ne_of_pos {a : R} (ha : 0 < a) : a ≠ 0 :=
+  fun h => (lt_iff_le_not_le.mp ha).2 (h ▸ le_refl (0 : R))
+
+private theorem arch_not_le_of_lt {a b : R} (h : a < b) : ¬(b ≤ a) :=
+  (lt_iff_le_not_le.mp h).2
+
+private theorem arch_lt_of_not_le {a b : R} (h : ¬(b ≤ a)) : a < b :=
+  lt_iff_le_not_le.mpr ⟨(le_total a b).resolve_right h, h⟩
+
+private theorem arch_add_le {a b c d : R} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
+  le_trans (add_le_add_right h1 c) (add_le_add_left h2 b)
+
+private theorem arch_sub_nonneg {a b : R} (h : a ≤ b) : 0 ≤ b - a := by
+  have h1 := add_le_add_right h (-a)
+  rwa [add_neg_cancel, ← sub_eq_add_neg] at h1
+
+private theorem arch_neg_le_neg {a b : R} (h : a ≤ b) : -b ≤ -a := by
+  have h1 := add_le_add_right (add_le_add_left h (-b)) (-a)
+  rwa [add_assoc (-b) a (-a), add_neg_cancel, add_zero, neg_add_cancel, zero_add] at h1
+
+private theorem arch_pos_of_pos_nn {a b : R} (ha : 0 < a) (hb : 0 ≤ b) : 0 < a + b := by
+  have hle : a ≤ a + b := by have := add_le_add_left hb a; rwa [add_zero] at this
+  exact lt_iff_le_not_le.mpr ⟨le_trans (le_of_lt ha) hle,
+    fun h => (lt_iff_le_not_le.mp ha).2 (le_trans hle h)⟩
+
+private theorem arch_sub_le_sub_right {a b : R} (h : a ≤ b) (c : R) : a - c ≤ b - c := by
+  rw [sub_eq_add_neg, sub_eq_add_neg]; exact add_le_add_right h (-c)
+
+end ArchHelpers
 
 /-! ## 1. Natural Powers, Factorials, Taylor Polynomials, & `OrderedExpLogField` -/
 
@@ -207,10 +240,10 @@ theorem powR_neg_odd {R : Type u} [ArchimedeanField R] (a : R) :
     ∀ j : Nat, powR (-a) (2 * j + 1) = -powR a (2 * j + 1)
   | 0 => by rw [powR_one, powR_one]
   | j + 1 => by
-    have h1 : 2 * (j + 1) + 1 = (2 * j + 1) + 1 + 1 := by omega
+    have h1 : 2 * (j + 1) + 1 = (2 * j + 1) + 1 + 1 := by rw [Nat.mul_add, Nat.mul_one]
     rw [h1, powR_succ (-a) ((2 * j + 1) + 1), powR_succ (-a) (2 * j + 1),
-      powR_succ a ((2 * j + 1) + 1), powR_succ a (2 * j + 1), powR_neg_odd a j]
-    grind
+      powR_succ a ((2 * j + 1) + 1), powR_succ a (2 * j + 1), powR_neg_odd a j,
+      arch_neg_mul_neg, mul_neg]
 
 theorem ofRat_pow2Nat {R : Type u} [ArchimedeanField R] :
     ∀ k : Nat, ofRat (R := R) (pow2Nat k) = powR (ofRat 2) k
@@ -233,13 +266,24 @@ private def chooseRec : Nat → Nat → Nat
   | 0, _ + 1 => 0
   | n + 1, k + 1 => chooseRec n k + chooseRec n (k + 1)
 
+private theorem chooseRec_eq_zero_of_lt : ∀ a b : Nat, a < b → chooseRec a b = 0 := by
+  intro a; induction a with
+  | zero => intro b hb; cases b with | zero => exact absurd hb (Nat.not_lt_zero _) | succ _ => rfl
+  | succ a iha =>
+    intro b hb; cases b with
+    | zero => exact absurd hb (Nat.not_lt_zero _)
+    | succ b =>
+      change chooseRec a b + chooseRec a (b + 1) = 0
+      rw [iha b (Nat.lt_of_succ_lt_succ hb),
+        iha (b + 1) (Nat.lt_succ_of_lt (Nat.lt_of_succ_lt_succ hb))]
+
 private theorem chooseRec_mul_fact : ∀ n k : Nat, k ≤ n →
     chooseRec n k * (natFact k * natFact (n - k)) = natFact n := by
   intro n
   induction n with
   | zero =>
     intro k hk
-    have : k = 0 := by omega
+    have : k = 0 := Nat.le_zero.mp hk
     subst this; rfl
   | succ n ih =>
     intro k hk
@@ -247,53 +291,45 @@ private theorem chooseRec_mul_fact : ∀ n k : Nat, k ≤ n →
     | zero =>
       simp only [Nat.sub_zero, natFact_zero, Nat.one_mul]
       change 1 * natFact (n + 1) = natFact (n + 1)
-      omega
+      exact Nat.one_mul _
     | succ k =>
       by_cases hkn : k + 1 ≤ n
       · change (chooseRec n k + chooseRec n (k + 1)) *
           (natFact (k + 1) * natFact (n + 1 - (k + 1))) = natFact (n + 1)
-        have h1 := ih k (by omega)
+        have hkn' : k ≤ n := Nat.le_trans (Nat.le_succ k) hkn
+        have h1 := ih k hkn'
         have h2 := ih (k + 1) hkn
-        have hsub1 : n - k = (n - (k + 1)) + 1 := by omega
-        have hsub2 : n + 1 - (k + 1) = n - k := by omega
+        have hsub1 : n - k = (n - (k + 1)) + 1 := nat_sub_eq_succ hkn
+        have hsub2 : n + 1 - (k + 1) = n - k := Nat.succ_sub_succ n k
         rw [hsub2, Nat.add_mul, natFact_succ k, natFact_succ n]
         have ht1 : chooseRec n k * (natFact k * (k + 1) * natFact (n - k)) =
             natFact n * (k + 1) := by
           have : chooseRec n k * (natFact k * (k + 1) * natFact (n - k)) =
-              chooseRec n k * (natFact k * natFact (n - k)) * (k + 1) := by grind
+              chooseRec n k * (natFact k * natFact (n - k)) * (k + 1) := by ac_rfl
           rw [this, h1]
         have ht2 : chooseRec n (k + 1) * (natFact k * (k + 1) * natFact (n - k)) =
             natFact n * (n - k) := by
           rw [hsub1, natFact_succ (n - (k + 1)), ← hsub1, ← natFact_succ k]
           have : chooseRec n (k + 1) * (natFact (k + 1) * (natFact (n - (k + 1)) * (n - k))) =
-              chooseRec n (k + 1) * (natFact (k + 1) * natFact (n - (k + 1))) * (n - k) := by grind
+              chooseRec n (k + 1) * (natFact (k + 1) * natFact (n - (k + 1))) * (n - k) := by
+            ac_rfl
           rw [this, h2]
         rw [ht1, ht2, ← Nat.mul_add]
-        congr 1; omega
-      · have heq : k = n := by omega
+        congr 1
+        rw [Nat.add_comm (k + 1), ← Nat.add_assoc, Nat.sub_add_cancel hkn', Nat.add_comm]
+      · have heq : k = n :=
+          Nat.le_antisymm (Nat.le_of_succ_le_succ hk) (Nat.le_of_lt_succ (Nat.lt_of_not_ge hkn))
         rw [heq]
-        have hzero : ∀ m, chooseRec m (m + 1) = 0 := by
-          intro m; induction m with
-          | zero => rfl
-          | succ m ihm =>
-            change chooseRec m (m + 1) + chooseRec m (m + 2) = 0
-            have hz : ∀ a b, a < b → chooseRec a b = 0 := by
-              intro a; induction a with
-              | zero => intro b hb; cases b with | zero => omega | succ _ => rfl
-              | succ a iha =>
-                intro b hb; cases b with
-                | zero => omega
-                | succ b =>
-                  change chooseRec a b + chooseRec a (b + 1) = 0
-                  rw [iha b (by omega), iha (b + 1) (by omega)]
-            rw [ihm, hz m (m + 2) (by omega)]
         have hdiag : ∀ m, chooseRec m m = 1 := by
           intro m; induction m with
           | zero => rfl
-          | succ m ihm => change chooseRec m m + chooseRec m (m + 1) = 1; rw [ihm, hzero m]
+          | succ m ihm =>
+            change chooseRec m m + chooseRec m (m + 1) = 1
+            rw [ihm, chooseRec_eq_zero_of_lt m (m + 1) (Nat.lt_succ_self m)]
         change (chooseRec n n + chooseRec n (n + 1)) *
           (natFact (n + 1) * natFact (n + 1 - (n + 1))) = natFact (n + 1)
-        rw [hdiag n, hzero n, Nat.sub_self, natFact_zero]; omega
+        rw [hdiag n, chooseRec_eq_zero_of_lt n (n + 1) (Nat.lt_succ_self n), Nat.sub_self,
+          natFact_zero, Nat.add_zero, Nat.mul_one, Nat.one_mul]
 
 private theorem natChoose_eq_chooseRec (n k : Nat) : natChoose n k = chooseRec n k := by
   unfold natChoose
@@ -302,16 +338,7 @@ private theorem natChoose_eq_chooseRec (n k : Nat) : natChoose n k = chooseRec n
     have hpos : 0 < natFact k * natFact (n - k) := Nat.mul_pos (natFact_pos k) (natFact_pos (n - k))
     rw [← chooseRec_mul_fact n k hk, Nat.mul_div_cancel _ hpos]
   · simp only [hk, ↓reduceIte]
-    have hz : ∀ a b, a < b → chooseRec a b = 0 := by
-      intro a; induction a with
-      | zero => intro b hb; cases b with | zero => omega | succ _ => rfl
-      | succ a iha =>
-        intro b hb; cases b with
-        | zero => omega
-        | succ b =>
-          change chooseRec a b + chooseRec a (b + 1) = 0
-          rw [iha b (by omega), iha (b + 1) (by omega)]
-    exact (hz n k (by omega)).symm
+    exact (chooseRec_eq_zero_of_lt n k (Nat.lt_of_not_ge hk)).symm
 
 private theorem chooseRec_zero (n : Nat) : chooseRec n 0 = 1 := by cases n <;> rfl
 
@@ -323,15 +350,14 @@ theorem natChoose_pos : ∀ n k : Nat, k ≤ n → 0 < natChoose n k := by
   rw [natChoose_eq_chooseRec]
   induction n generalizing k with
   | zero =>
-    have : k = 0 := by omega
+    have : k = 0 := Nat.le_zero.mp hk
     subst this; exact Nat.zero_lt_one
   | succ n ih =>
     cases k with
     | zero => exact Nat.zero_lt_one
     | succ k =>
       change 0 < chooseRec n k + chooseRec n (k + 1)
-      have := ih k (by omega)
-      omega
+      exact Nat.lt_of_lt_of_le (ih k (Nat.le_of_succ_le_succ hk)) (Nat.le_add_right _ _)
 
 theorem natChoose_mul_succ (n k : Nat) :
     natChoose n (k + 1) * (k + 1) = natChoose n k * (n - k) := by
@@ -351,30 +377,23 @@ theorem natChoose_mul_succ (n k : Nat) :
       have h1 : chooseRec n 1 * 1 = chooseRec n 0 * (n - 0) := ih 0
       have h0 : chooseRec n 0 = 1 := chooseRec_zero n
       have h0' : chooseRec (n + 1) 0 = 1 := chooseRec_zero (n + 1)
-      rw [h0] at h1; rw [h0, h0']; omega
+      rw [h0, Nat.mul_one, Nat.one_mul, Nat.sub_zero] at h1
+      rw [h0, h0', h1, Nat.mul_one, Nat.one_mul, Nat.sub_zero, Nat.add_comm]
     | succ k =>
       change (chooseRec n (k + 1) + chooseRec n (k + 2)) * (k + 2) =
         (chooseRec n k + chooseRec n (k + 1)) * (n + 1 - (k + 1))
       have h1 := ih k
       have h2 := ih (k + 1)
       by_cases hkn : k + 1 ≤ n
-      · have heq : n + 1 - (k + 1) = n - k := by omega
-        have heq2 : n - (k + 1) + 1 = n - k := by omega
+      · have heq : n + 1 - (k + 1) = n - k := Nat.succ_sub_succ n k
+        have heq2 : n - (k + 1) + 1 = n - k := (nat_sub_eq_succ hkn).symm
         rw [heq, Nat.add_mul, h2, Nat.mul_succ, h1, Nat.add_mul, ← heq2]
-        grind
-      · have hgt : n < k + 1 := by omega
-        have hzero : ∀ m j, m < j → chooseRec m j = 0 := by
-          intro m; induction m with
-          | zero => intro j hj; cases j with | zero => omega | succ _ => rfl
-          | succ m ihm =>
-            intro j hj; cases j with
-            | zero => omega
-            | succ j =>
-              change chooseRec m j + chooseRec m (j + 1) = 0
-              rw [ihm j (by omega), ihm (j + 1) (by omega)]
-        rw [hzero n (k + 1) hgt, hzero n (k + 2) (by omega)]
-        have : n + 1 - (k + 1) = 0 := by omega
-        rw [this]; simp
+        simp only [Nat.mul_add, Nat.mul_one]; ac_rfl
+      · have hgt : n < k + 1 := Nat.lt_of_not_ge hkn
+        rw [chooseRec_eq_zero_of_lt n (k + 1) hgt,
+          chooseRec_eq_zero_of_lt n (k + 2) (Nat.lt_succ_of_lt hgt),
+          Nat.sub_eq_zero_of_le (Nat.succ_le_of_lt hgt)]
+        simp
 
 theorem atanhPolyR_neg {R : Type u} [ArchimedeanField R] (deg : Nat) (u : R) :
     atanhPolyR deg (-u) = -atanhPolyR deg u := by
@@ -387,20 +406,18 @@ theorem atanhPolyR_neg {R : Type u} [ArchimedeanField R] (deg : Nat) (u : R) :
     rw [h, mul_neg]
   intro m
   induction m with
-  | zero => simp; grind
+  | zero => simp only [List.range_zero, List.foldl_nil]; exact arch_neg_zero.symm
   | succ m ih =>
     rw [List.range_succ, List.foldl_append, List.foldl_append]
     simp only [List.foldl_cons, List.foldl_nil]
     rw [ih, powR_neg_odd]
-    have hden : ofRat (R := R) ((2 * m + 1 : Nat) : Rat) ≠ 0 := by
-      have hp : (0 : R) < ofRat ((2 * m + 1 : Nat) : Rat) :=
-        ofRat_pos (Rat.natCast_pos.mpr (by omega))
-      grind
+    have hden : ofRat (R := R) ((2 * m + 1 : Nat) : Rat) ≠ 0 :=
+      arch_ne_of_pos (ofRat_pos (Rat.natCast_pos.mpr (Nat.succ_pos _)))
     have hnegDiv : (-powR u (2 * m + 1)) / ofRat ((2 * m + 1 : Nat) : Rat) =
         -(powR u (2 * m + 1) / ofRat ((2 * m + 1 : Nat) : Rat)) := by
       apply mul_right_cancel hden
       rw [div_mul_cancel hden, neg_mul, div_mul_cancel hden]
-    rw [hnegDiv]; grind
+    rw [hnegDiv]; exact (arch_neg_add _ _).symm
 
 /-! ## 2. Derived Exponential & Logarithm Laws Over `[OrderedExpLogField R]` -/
 
@@ -409,22 +426,25 @@ variable {R : Type u} [OrderedExpLogField R]
 theorem lnR_one : lnR (ofRat (R := R) 1) = 0 := by
   have h := OrderedExpLogField.lnR_mul (R := R) zero_lt_one zero_lt_one
   rw [one_mul] at h
-  grind
+  have h2 := congrArg (· + -lnR (ofRat (R := R) 1)) h
+  rw [add_neg_cancel, add_assoc, add_neg_cancel, add_zero] at h2
+  exact h2.symm
 
 theorem lnR_div {a b : R} (ha : 0 < a) (hb : 0 < b) :
     lnR (a / b) = lnR a - lnR b := by
-  have hne : b ≠ 0 := by grind
+  have hne : b ≠ 0 := arch_ne_of_pos hb
   have hpos : 0 < a / b := div_pos ha hb
   have h := OrderedExpLogField.lnR_mul hpos hb
   rw [div_mul_cancel hne] at h
-  grind
+  have h2 := congrArg (· + -lnR b) h
+  rw [add_assoc, add_neg_cancel, add_zero, ← sub_eq_add_neg] at h2
+  exact h2.symm
 
 theorem lnR_pow {a : R} (ha : 0 < a) : ∀ k : Nat, lnR (powR a k) = ofRat (k : Rat) * lnR a
-  | 0 => by rw [powR_zero, lnR_one]; change (0 : R) = ofRat 0 * _; grind
+  | 0 => by rw [powR_zero, lnR_one, show ((0 : Nat) : Rat) = 0 from rfl, ofRat_zero, zero_mul]
   | k + 1 => by
     rw [powR_succ, OrderedExpLogField.lnR_mul (powR_pos ha k) ha, lnR_pow ha k,
-      Rat.natCast_add, ofRat_add]
-    grind
+      Rat.natCast_add, ofRat_add, right_distrib, show ((1 : Nat) : Rat) = 1 from rfl, one_mul]
 
 theorem lnR_pow2Z (e : Int) : lnR (ofRat (R := R) (pow2Z e)) = ofRat (e : Rat) * lnR (ofRat 2) := by
   unfold pow2Z
@@ -432,16 +452,18 @@ theorem lnR_pow2Z (e : Int) : lnR (ofRat (R := R) (pow2Z e)) = ofRat (e : Rat) *
   · simp only [he, ↓reduceIte]
     rw [ofRat_pow2Nat, lnR_pow (ofRat_two_pos (R := R))]
     have hcast : ((e.toNat : Nat) : Rat) = (e : Rat) := by
-      rw [← Rat.intCast_natCast]; congr 1; omega
+      rw [← Rat.intCast_natCast, Int.toNat_of_nonneg he]
     rw [hcast]
   · simp only [he, ↓reduceIte]
     have hpos : (0 : Rat) < pow2Nat (-e).toNat := pow2Nat_pos _
-    rw [ofRat_div 1 (pow2Nat (-e).toNat) (by grind),
+    have hne : pow2Nat (-e).toNat ≠ 0 := fun hz => r_not_le_of_lt hpos (hz ▸ Rat.le_refl)
+    rw [ofRat_div 1 (pow2Nat (-e).toNat) hne,
       lnR_div (zero_lt_one (R := R)) (ofRat_pos hpos), lnR_one,
       ofRat_pow2Nat, lnR_pow (ofRat_two_pos (R := R))]
+    have hneg_nn : 0 ≤ -e := Int.neg_nonneg_of_nonpos (Int.le_of_lt (Int.not_le.mp he))
     have hcast : (((-e).toNat : Nat) : Rat) = -(e : Rat) := by
-      rw [← Rat.intCast_natCast, ← Rat.intCast_neg]; congr 1; omega
-    rw [hcast, ofRat_neg]; grind
+      rw [← Rat.intCast_natCast, ← Rat.intCast_neg, Int.toNat_of_nonneg hneg_nn]
+    rw [hcast, ofRat_neg, sub_eq_add_neg, zero_add, neg_mul, arch_neg_neg]
 
 /-- Exact factorial-free log-binomial identity:
 `ln(C(n, k)) = ∑_{t=0}^{k-1} (ln(n - t) - ln(t + 1))` for all `k ≤ n` (`<= std3`). -/
@@ -455,33 +477,36 @@ theorem lnR_choose_eq_sum (n : Nat) :
     simp only [List.range_zero, List.foldl_nil, natChoose_zero]
     rw [show ((1 : Nat) : Rat) = 1 from rfl, lnR_one]
   | k + 1, hk => by
+    have hk' : k ≤ n := Nat.le_trans (Nat.le_succ k) hk
     rw [List.range_succ, List.foldl_append]
     simp only [List.foldl_cons, List.foldl_nil]
-    rw [← lnR_choose_eq_sum n k (by omega)]
+    rw [← lnR_choose_eq_sum n k hk']
     have hrec : natChoose n (k + 1) * (k + 1) = natChoose n k * (n - k) :=
       natChoose_mul_succ n k
     have hc1 : 0 < natChoose n (k + 1) := natChoose_pos n (k + 1) hk
-    have hc0 : 0 < natChoose n k := natChoose_pos n k (by omega)
+    have hc0 : 0 < natChoose n k := natChoose_pos n k hk'
     have hp1 : (0 : R) < ofRat (natChoose n (k + 1) : Rat) :=
       ofRat_pos (Rat.natCast_pos.mpr hc1)
     have hp0 : (0 : R) < ofRat (natChoose n k : Rat) :=
       ofRat_pos (Rat.natCast_pos.mpr hc0)
     have hpk : (0 : R) < ofRat ((k + 1 : Nat) : Rat) :=
-      ofRat_pos (Rat.natCast_pos.mpr (by omega))
+      ofRat_pos (Rat.natCast_pos.mpr (Nat.succ_pos k))
     have hpnk : (0 : R) < ofRat ((n - k : Nat) : Rat) :=
-      ofRat_pos (Rat.natCast_pos.mpr (by omega))
+      ofRat_pos (Rat.natCast_pos.mpr (Nat.sub_pos_of_lt hk))
     have hmulR : ofRat (R := R) (natChoose n (k + 1) : Rat) * ofRat ((k + 1 : Nat) : Rat) =
         ofRat (natChoose n k : Rat) * ofRat ((n - k : Nat) : Rat) := by
       rw [← ofRat_mul, ← ofRat_mul, ← Rat.natCast_mul, ← Rat.natCast_mul, hrec]
     have hln := congrArg (lnR (R := R)) hmulR
     rw [OrderedExpLogField.lnR_mul hp1 hpk, OrderedExpLogField.lnR_mul hp0 hpnk] at hln
-    grind
+    have h2 := congrArg (· + -lnR (ofRat (R := R) ((k + 1 : Nat) : Rat))) hln
+    rw [add_assoc, add_neg_cancel, add_zero] at h2
+    rw [sub_eq_add_neg, ← add_assoc]
+    exact h2
 
 theorem expR_zero : expR (0 : R) = ofRat 1 := by
   have h := OrderedExpLogField.expR_add (0 : R) 0
   rw [zero_add] at h
-  have hpos := OrderedExpLogField.expR_pos (0 : R)
-  have hne : expR (0 : R) ≠ 0 := by grind
+  have hne : expR (0 : R) ≠ 0 := arch_ne_of_pos (OrderedExpLogField.expR_pos (0 : R))
   exact mul_right_cancel hne (by rw [one_mul]; exact h.symm)
 
 theorem expR_neg (x : R) : expR (-x) * expR x = ofRat 1 := by
@@ -491,24 +516,21 @@ theorem expR_neg_ln2 : expR (-lnR (ofRat (R := R) 2)) = ofRat (1 / 2) := by
   have h2 := OrderedExpLogField.expR_lnR (ofRat_two_pos (R := R))
   have hmul := expR_neg (lnR (ofRat (R := R) 2))
   rw [h2] at hmul
-  have h2ne : ofRat (R := R) 2 ≠ 0 := by have := ofRat_two_pos (R := R); grind
+  have h2ne : ofRat (R := R) 2 ≠ 0 := arch_ne_of_pos (ofRat_two_pos (R := R))
   apply mul_right_cancel h2ne
-  rw [hmul, ← ofRat_mul]; exact congrArg ofRat (by grind)
+  rw [hmul, ← ofRat_mul, Rat.mul_comm (1 / 2) 2, r_two_mul_half]
 
 theorem expR_neg_nat_mul_ln2 :
     ∀ k : Nat, expR (-(ofRat (k : Rat) * lnR (ofRat (R := R) 2))) = ofRat (pow2Z (-(k : Int)))
   | 0 => by
-    rw [show ((0 : Nat) : Rat) = 0 from rfl, ofRat_zero, zero_mul]
-    have h0 : -(0 : R) = 0 := by grind
-    rw [h0, expR_zero]; rfl
+    rw [show ((0 : Nat) : Rat) = 0 from rfl, ofRat_zero, zero_mul, arch_neg_zero, expR_zero]; rfl
   | k + 1 => by
     rw [Rat.natCast_add, ofRat_add, right_distrib,
-      show ((1 : Nat) : Rat) = 1 from rfl, one_mul,
-      show -(ofRat (k : Rat) * lnR (ofRat (R := R) 2) + lnR (ofRat 2)) =
-        -(ofRat (k : Rat) * lnR (ofRat 2)) + -lnR (ofRat 2) by grind,
+      show ((1 : Nat) : Rat) = 1 from rfl, one_mul, arch_neg_add,
       OrderedExpLogField.expR_add, expR_neg_nat_mul_ln2 k, expR_neg_ln2, ← ofRat_mul]
     congr 1
-    rw [show -((k + 1 : Nat) : Int) = -(k : Int) + (-1) by omega, pow2Z_add, pow2Z_neg_one]
+    rw [Int.natCast_add, Int.neg_add, pow2Z_add, show -((1 : Nat) : Int) = -1 from rfl,
+      pow2Z_neg_one]
 
 private theorem altExpPolyR_14_le_one {r : R} (hr0 : 0 ≤ r) (hr1 : r ≤ ofRat (7 / 10)) :
     altExpPolyR 14 r ≤ ofRat 1 := by
@@ -521,7 +543,7 @@ private theorem altExpPolyR_14_le_one {r : R} (hr0 : 0 ≤ r) (hr1 : r ≤ ofRat
       ofRat_pos (Rat.natCast_pos.mpr (natFact_pos _))
     rw [div_le_iff hf2]
     have hfac : natFact (2 * k + 2) = natFact (2 * k + 1) * (2 * k + 2) := natFact_succ _
-    have hden : ofRat (R := R) (natFact (2 * k + 1) : Rat) ≠ 0 := by grind
+    have hden : ofRat (R := R) (natFact (2 * k + 1) : Rat) ≠ 0 := arch_ne_of_pos hf1
     have hmulEq :
         powR r (2 * k + 1) / ofRat (natFact (2 * k + 1) : Rat) *
           ofRat (natFact (2 * k + 2) : Rat) =
@@ -531,9 +553,14 @@ private theorem altExpPolyR_14_le_one {r : R} (hr0 : 0 ≤ r) (hr1 : r ≤ ofRat
     have hrle : r ≤ ofRat ((2 * k + 2 : Nat) : Rat) :=
       le_trans hr1 (ofRat_le (by
         have h2 : ((2 : Nat) : Rat) ≤ ((2 * k + 2 : Nat) : Rat) :=
-          Rat.natCast_le_natCast.mpr (by omega)
-        have h2' : ((2 : Nat) : Rat) = 2 := rfl
-        rw [h2'] at h2; grind))
+          Rat.natCast_le_natCast.mpr (Nat.le_add_left 2 (2 * k))
+        have h7 : (7 : Rat) / 10 ≤ 2 := by
+          rw [rat_div_le_iff (by decide : (0 : Rat) < 10),
+            show (7 : Rat) = ((7 : Nat) : Rat) from rfl,
+            show (2 : Rat) = ((2 : Nat) : Rat) from rfl,
+            show (10 : Rat) = ((10 : Nat) : Rat) from rfl, ← Rat.natCast_mul]
+          exact Rat.natCast_le_natCast.mpr (by decide)
+        exact Rat.le_trans h7 h2))
     exact mul_le_mul_of_nonneg_left hrle (powR_nonneg hr0 (2 * k + 1))
   have hstep : ∀ m : Nat,
       (List.range (2 * m + 1)).foldl
@@ -546,20 +573,39 @@ private theorem altExpPolyR_14_le_one {r : R} (hr0 : 0 ≤ r) (hr1 : r ≤ ofRat
       simp only [Nat.mul_zero, Nat.zero_add, List.range_succ, List.range_zero, List.nil_append,
         List.foldl_cons, List.foldl_nil, Nat.zero_mod, ↓reduceIte, powR_zero, natFact_zero]
       have h1 : ofRat (R := R) 1 / ofRat ((1 : Nat) : Rat) = ofRat 1 := by
-        rw [show ((1 : Nat) : Rat) = 1 from rfl, ← ofRat_div 1 1 (by grind)]
-        exact congrArg ofRat (by grind)
+        rw [show ((1 : Nat) : Rat) = 1 from rfl, ← ofRat_div 1 1 (by decide),
+          Rat.div_def, Rat.mul_inv_cancel 1 (by decide)]
       rw [h1, zero_add]; exact le_refl _
     | succ m ih =>
-      have heq : 2 * (m + 1) + 1 = (2 * m + 1) + 1 + 1 := by omega
+      have heq : 2 * (m + 1) + 1 = (2 * m + 1) + 1 + 1 := by rw [Nat.mul_add, Nat.mul_one]
       rw [heq, List.range_succ, List.foldl_append, List.range_succ, List.foldl_append]
       simp only [List.foldl_cons, List.foldl_nil]
-      have hodd : (2 * m + 1) % 2 ≠ 0 := by omega
-      have hev : (2 * m + 1 + 1) % 2 = 0 := by omega
+      have hodd : (2 * m + 1) % 2 ≠ 0 := by rw [Nat.mul_add_mod]; decide
+      have hev : (2 * m + 1 + 1) % 2 = 0 := by
+        rw [show 2 * m + 1 + 1 = 2 * (m + 1) by rw [Nat.mul_add, Nat.mul_one], Nat.mul_mod_right]
       simp only [hodd, hev, ↓reduceIte]
       have hp := hpair m
-      have h2m2 : 2 * m + 1 + 1 = 2 * m + 2 := by omega
+      have h2m2 : 2 * m + 1 + 1 = 2 * m + 2 := Nat.add_assoc (2 * m) 1 1
       rw [h2m2]
-      grind
+      have hdiff : powR r (2 * m + 2) / ofRat (natFact (2 * m + 2) : Rat) -
+          powR r (2 * m + 1) / ofRat (natFact (2 * m + 1) : Rat) ≤ 0 := by
+        have h1 := add_le_add_right hp (-(powR r (2 * m + 1) / ofRat (natFact (2 * m + 1) : Rat)))
+        rwa [add_neg_cancel, ← sub_eq_add_neg] at h1
+      have hsum := arch_add_le ih hdiff
+      rw [add_zero] at hsum
+      rw [sub_eq_add_neg] at hsum ⊢
+      rwa [show (List.range (2 * m + 1)).foldl
+            (fun acc i =>
+              let term := powR r i / ofRat (natFact i : Rat)
+              if i % 2 = 0 then acc + term else acc - term) 0 +
+            -(powR r (2 * m + 1) / ofRat (natFact (2 * m + 1) : Rat)) +
+            powR r (2 * m + 2) / ofRat (natFact (2 * m + 2) : Rat) =
+          (List.range (2 * m + 1)).foldl
+            (fun acc i =>
+              let term := powR r i / ofRat (natFact i : Rat)
+              if i % 2 = 0 then acc + term else acc - term) 0 +
+            (powR r (2 * m + 2) / ofRat (natFact (2 * m + 2) : Rat) +
+              -(powR r (2 * m + 1) / ofRat (natFact (2 * m + 1) : Rat))) by ac_rfl]
   exact hstep 7
 
 theorem expR_le_one_of_nonneg {x : R} (hx : 0 ≤ x) : expR (-x) ≤ ofRat 1 := by
@@ -576,31 +622,39 @@ theorem expR_le_one_of_nonneg {x : R} (hx : 0 ≤ x) : expR (-x) ≤ ofRat 1 := 
         by_cases hne : y = 0
         · exact hne
         · exfalso
-          have hpos : (0 : R) < y := by grind
-          have := mul_pos h2 hpos; grind
-      rw [hy, show -(0 : R) = 0 by grind, expR_zero]; exact le_refl _
+          have hpos : (0 : R) < y :=
+            lt_iff_le_not_le.mpr ⟨hy0, fun h => hne (le_antisymm h hy0)⟩
+          exact arch_not_le_of_lt (mul_pos h2 hpos) hle0
+      rw [hy, arch_neg_zero, expR_zero]; exact le_refl _
     | succ k ih =>
       intro y hy0 hyk
+      have hhalf_le7 : (1 : Rat) / 2 ≤ 7 / 10 :=
+        r_div_le_div_nat (a := 1) (b := 2) (c := 7) (d := 10) (by decide) (by decide) (by decide)
+      have hhalf_nn : (0 : Rat) ≤ 1 / 2 :=
+        rat_div_nonneg (by decide) (by decide : (0 : Rat) < 2)
       by_cases hsm : y ≤ ofRat (1 / 2)
       · exact le_trans
           (OrderedExpLogField.expR_neg_taylor_bracket hy0
-            (le_trans hsm (ofRat_le (by grind)))).2
-          (altExpPolyR_14_le_one hy0 (le_trans hsm (ofRat_le (by grind))))
-      · have hy' : 0 ≤ y - ofRat (1 / 2) := by grind
+            (le_trans hsm (ofRat_le hhalf_le7))).2
+          (altExpPolyR_14_le_one hy0 (le_trans hsm (ofRat_le hhalf_le7)))
+      · have hy' : 0 ≤ y - ofRat (1 / 2) := arch_sub_nonneg (le_of_lt (arch_lt_of_not_le hsm))
         have hyk' : ofRat 2 * (y - ofRat (1 / 2)) ≤ ofRat (k : Rat) := by
           rw [Rat.natCast_add, ofRat_add, show ((1 : Nat) : Rat) = 1 from rfl] at hyk
           have h2h : ofRat (R := R) 2 * ofRat (1 / 2) = ofRat 1 := by
-            rw [← ofRat_mul]; exact congrArg ofRat (by grind)
+            rw [← ofRat_mul, r_two_mul_half]
           have hsub : ofRat (R := R) 2 * (y - ofRat (1 / 2)) = ofRat 2 * y - ofRat 1 := by
             rw [sub_eq_add_neg, left_distrib, mul_neg, h2h, ← sub_eq_add_neg]
-          rw [hsub]; grind
+          rw [hsub, sub_eq_add_neg]
+          have hsub' := add_le_add_right hyk (-ofRat (R := R) 1)
+          rwa [add_assoc, add_neg_cancel, add_zero] at hsub'
         have hih := ih (y - ofRat (1 / 2)) hy' hyk'
         have hhalf : expR (-ofRat (R := R) (1 / 2)) ≤ ofRat 1 :=
           le_trans
-            (OrderedExpLogField.expR_neg_taylor_bracket (ofRat_nonneg (by grind))
-              (ofRat_le (by grind))).2
-            (altExpPolyR_14_le_one (ofRat_nonneg (by grind)) (ofRat_le (by grind)))
-        have hsplit : -y = -(y - ofRat (1 / 2)) + -ofRat (1 / 2) := by grind
+            (OrderedExpLogField.expR_neg_taylor_bracket (ofRat_nonneg hhalf_nn)
+              (ofRat_le hhalf_le7)).2
+            (altExpPolyR_14_le_one (ofRat_nonneg hhalf_nn) (ofRat_le hhalf_le7))
+        have hsplit : -y = -(y - ofRat (1 / 2)) + -ofRat (1 / 2) := by
+          rw [sub_eq_add_neg, arch_neg_add, arch_neg_neg, add_assoc, add_neg_cancel, add_zero]
         rw [hsplit, OrderedExpLogField.expR_add]
         have hpos := le_of_lt (OrderedExpLogField.expR_pos (-ofRat (R := R) (1 / 2)))
         have hm := mul_le_mul_of_nonneg_right hih hpos
@@ -609,13 +663,15 @@ theorem expR_le_one_of_nonneg {x : R} (hx : 0 ≤ x) : expR (-x) ≤ ofRat 1 := 
   exact h1 N x hx (le_of_lt hN)
 
 theorem expR_mono {a b : R} (hab : a ≤ b) : expR a ≤ expR b := by
-  have hle := expR_le_one_of_nonneg (by grind : (0 : R) ≤ b - a)
+  have hle := expR_le_one_of_nonneg (arch_sub_nonneg hab)
   have hmul := mul_le_mul_of_nonneg_left hle (le_of_lt (OrderedExpLogField.expR_pos b))
-  rw [mul_one, ← OrderedExpLogField.expR_add, show b + -(b - a) = a by grind] at hmul
+  have hba : b + -(b - a) = a := by
+    rw [sub_eq_add_neg, arch_neg_add, arch_neg_neg, ← add_assoc, add_neg_cancel, zero_add]
+  rw [mul_one, ← OrderedExpLogField.expR_add, hba] at hmul
   exact hmul
 
 theorem expR_neg_anti {a b : R} (hab : a ≤ b) : expR (-b) ≤ expR (-a) :=
-  expR_mono (by grind)
+  expR_mono (arch_neg_le_neg hab)
 
 /-! ## 3. Canonical Compound Sets, Strict Shortlex Order, & `RUQ1` Specs -/
 
@@ -632,36 +688,42 @@ theorem expR_neg_anti {a b : R} (hab : a ≤ b) : expR (-b) ≤ expR (-a) :=
       a.getD t 0 < b.getD t 0)
 
 theorem shortlexLt_irrefl (a : List Nat) : ¬ ShortlexLt a a := by
-  rintro (hlt | ⟨_, t, _, _, hlt⟩) <;> omega
+  rintro (hlt | ⟨_, t, _, _, hlt⟩)
+  · exact Nat.lt_irrefl _ hlt
+  · exact Nat.lt_irrefl _ hlt
 
 theorem shortlexLt_trans {a b c : List Nat} (hab : ShortlexLt a b) (hbc : ShortlexLt b c) :
     ShortlexLt a c := by
   rcases hab with hlab | ⟨hlab, t1, ht1, heq1, hlt1⟩
-  · rcases hbc with hlbc | ⟨hlbc, _⟩ <;> exact Or.inl (by omega)
+  · rcases hbc with hlbc | ⟨hlbc, _⟩
+    · exact Or.inl (Nat.lt_trans hlab hlbc)
+    · exact Or.inl (hlbc ▸ hlab)
   · rcases hbc with hlbc | ⟨hlbc, t2, ht2, heq2, hlt2⟩
-    · exact Or.inl (by omega)
-    · refine Or.inr ⟨by omega, ?_⟩
+    · exact Or.inl (hlab ▸ hlbc)
+    · refine Or.inr ⟨hlab.trans hlbc, ?_⟩
       by_cases h12 : t1 < t2
-      · refine ⟨t1, ht1, fun i hi => (heq1 i hi).trans (heq2 i (by omega)), ?_⟩
+      · refine ⟨t1, ht1, fun i hi => (heq1 i hi).trans (heq2 i (Nat.lt_trans hi h12)), ?_⟩
         rw [← heq2 t1 h12]; exact hlt1
       · by_cases h21 : t2 < t1
-        · refine ⟨t2, by omega, fun i hi => (heq1 i (by omega)).trans (heq2 i hi), ?_⟩
+        · refine ⟨t2, hlab.symm ▸ ht2,
+            fun i hi => (heq1 i (Nat.lt_trans hi h21)).trans (heq2 i hi), ?_⟩
           rw [heq1 t2 h21]; exact hlt2
-        · have heqt : t1 = t2 := by omega
+        · have heqt : t1 = t2 := Nat.le_antisymm (Nat.le_of_not_lt h21) (Nat.le_of_not_lt h12)
           subst heqt
-          exact ⟨t1, ht1, fun i hi => (heq1 i hi).trans (heq2 i hi), by omega⟩
+          exact ⟨t1, ht1, fun i hi => (heq1 i hi).trans (heq2 i hi), Nat.lt_trans hlt1 hlt2⟩
 
 /-- Adjacent strict shortlex order implies pairwise distinctness across the entire table! -/
 theorem shortlex_adj_pairwise_ne {M : Nat} (f : Nat → List Nat)
     (hadj : ∀ m : Nat, m + 1 < M → ShortlexLt (f m) (f (m + 1))) :
     ∀ a b : Nat, a < b → b < M → ShortlexLt (f a) (f b) := by
   intro a b hab hb
-  obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le (show a + 1 ≤ b by omega)
+  obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le (Nat.succ_le_of_lt hab)
   induction d with
-  | zero => exact hadj a (by omega)
+  | zero => exact hadj a (by simpa using hb)
   | succ d ih =>
-    have h1 := ih (by omega) (by omega)
-    have h2 := hadj (a + 1 + d) (by omega)
+    have h1 := ih (Nat.lt_of_lt_of_le (Nat.lt_succ_self a) (Nat.le_add_right _ _))
+      (Nat.lt_of_succ_lt hb)
+    have h2 := hadj (a + 1 + d) hb
     exact shortlexLt_trans h1 h2
 
 /-- Canonical strictly-sorted deduplicated compound set for feature support `supp`. -/
@@ -709,7 +771,7 @@ theorem strictlySorted_eq_of_mem_iff :
       · rfl
       · rcases h2 with rfl | h2
         · rfl
-        · have := hy.1 x h1; have := hx.1 y h2; omega
+        · exact absurd (Nat.lt_trans (hy.1 x h1) (hx.1 y h2)) (Nat.lt_irrefl _)
     subst hxy
     congr 1
     refine strictlySorted_eq_of_mem_iff hx.2 hy.2 fun z => ?_
@@ -717,11 +779,9 @@ theorem strictlySorted_eq_of_mem_iff :
     simp only [List.mem_cons] at hz
     constructor
     · intro hzx
-      have hne : z ≠ x := by have := hx.1 z hzx; omega
-      exact (hz.mp (Or.inr hzx)).resolve_left hne
+      exact (hz.mp (Or.inr hzx)).resolve_left (Nat.ne_of_gt (hx.1 z hzx))
     · intro hzy
-      have hne : z ≠ x := by have := hy.1 z hzy; omega
-      exact (hz.mpr (Or.inr hzy)).resolve_left hne
+      exact (hz.mpr (Or.inr hzy)).resolve_left (Nat.ne_of_gt (hy.1 z hzy))
 
 /-- **Exact `csetOf` Characterization (`<= std3`):** Any strictly-sorted `< nComps` list `cs`
 containing the exact same compound IDs as `supp` equals `csetOf nComps compId supp`! -/
@@ -847,7 +907,8 @@ theorem boltzmannWeightsR_shift_eq (P : RuqPoolSpec) (C : RuqCertSpec P) (eRef :
     fun j => by
       unfold boltzmannUnnormR
       rw [← OrderedExpLogField.expR_add]
-      congr 1; grind
+      congr 1
+      rw [arch_sub_zero, arch_mul_sub, sub_eq_add_neg, arch_neg_add, arch_neg_neg, add_comm]
   have hZ : boltzmannZR (R := R) P C eRef = sc * boltzmannZR (R := R) P C (0 : R) := by
     unfold boltzmannZR
     rw [finSumR_congr hu, finSumR_mul_left]
@@ -937,8 +998,8 @@ theorem compoundPipR_sum_eq_expected_k (P : RuqPoolSpec) (C : RuqCertSpec P)
           simp only [hca, List.mem_cons, hne, false_or, ↓reduceIte, zero_add]
       rw [finSumR_congr hsplit, finSumR_add, finSumR_ite_eq,
         ih hc.2 (fun c hct => hlt c (List.mem_cons_of_mem a hct)),
-        List.length_cons, Rat.natCast_add, ofRat_add, show ((1 : Nat) : Rat) = 1 from rfl]
-      grind
+        List.length_cons, Rat.natCast_add, ofRat_add, show ((1 : Nat) : Rat) = 1 from rfl,
+        left_distrib, mul_one, add_comm]
   exact hcount (C.cset m) hnodup hsub
 
 /-- Every marginal Compound PIP lies in `[0, 1]` (`<= std3`). -/
@@ -967,7 +1028,7 @@ theorem compoundPipR_bounds (P : RuqPoolSpec) (C : RuqCertSpec P) (c : Fin P.nCo
     0 < C.rss m ∧ (C.cset m).length ≤ P.kCap ∧
     StrictlySorted (C.cset m) ∧ (∀ c ∈ C.cset m, c < P.nComps)) ∧
   (∀ m : Nat, (hm : m + 1 < C.mDedup) →
-    ShortlexLt (C.cset ⟨m, by omega⟩) (C.cset ⟨m + 1, hm⟩)) ∧
+    ShortlexLt (C.cset ⟨m, Nat.lt_of_succ_lt hm⟩) (C.cset ⟨m + 1, hm⟩)) ∧
   (∀ a : Fin P.nPool,
     csetOf P.nComps P.compId (P.supp a) = C.cset (C.mapIdx a) ∧
     C.rss (C.mapIdx a) ≤ P.rss a) ∧
@@ -1053,26 +1114,28 @@ public theorem bwen_ruq_certified_R {R : Type u} [OrderedExpLogField R]
     have hlt := shortlex_adj_pairwise_ne (M := C.mDedup)
       (fun i => if hi : i < C.mDedup then C.cset ⟨i, hi⟩ else [])
       (fun i hi => by
-        simp only [hi, show i < C.mDedup by omega, ↓reduceDIte]
+        simp only [hi, Nat.lt_of_succ_lt hi, ↓reduceDIte]
         exact hShort i hi)
     by_cases h12 : m1.val < m2.val
     · have h := hlt m1.val m2.val h12 m2.isLt
       simp only [m1.isLt, m2.isLt, ↓reduceDIte] at h
       rw [heq] at h; exact shortlexLt_irrefl _ h
-    · have h21 : m2.val < m1.val := by
-        have : m1.val ≠ m2.val := fun hv => hne (Fin.ext hv)
-        omega
+    · have h21 : m2.val < m1.val :=
+        Nat.lt_of_le_of_ne (Nat.le_of_not_lt h12) (fun hv => hne (Fin.ext hv.symm))
       have h := hlt m2.val m1.val h21 m1.isLt
       simp only [m1.isLt, m2.isLt, ↓reduceDIte] at h
       rw [heq] at h; exact shortlexLt_irrefl _ h
   · by_cases hmb : m = C.bestIdx
-    · subst hmb; have h0 : (0 : R) ≤ ofRat C.tieTol := ofRat_nonneg htol0; grind
+    · subst hmb
+      have h1 := add_le_add_left (ofRat_nonneg (R := R) htol0)
+        (ebicR (R := R) P.nRaw P.nEff P.nComps P.gamma (C.rss C.bestIdx) (C.cset C.bestIdx).length)
+      rwa [add_zero] at h1
     · have h1 := (hEbicR C.bestIdx).2
       have h2 := (hEbicR m).1
       have h3 : ofRat (R := R) (O.ebicHi C.bestIdx) ≤
           ofRat (O.ebicLo m) + ofRat C.tieTol := by
         rw [← ofRat_add]; exact ofRat_le ((hMOut m).2.2.1 hmb)
-      grind
+      exact le_trans h1 (le_trans h3 (add_le_add_right h2 _))
   · exact ⟨le_of_lt (boltzmannWeightsR_bounds P C m).1, (hWR m).1, (hWR m).2,
       (boltzmannWeightsR_bounds P C m).2⟩
   · exact ⟨(compoundPipR_bounds P C c).1, (hPipR c).1, (hPipR c).2,
@@ -1080,23 +1143,21 @@ public theorem bwen_ruq_certified_R {R : Type u} [OrderedExpLogField R]
 
 private theorem ratio_mono_of_le {a A Z : R} (ha0 : 0 ≤ a) (haA : a ≤ A) (hZ : 0 < Z) :
     a / (Z + a) ≤ A / (Z + A) := by
-  have hZa : 0 < Z + a := by grind
-  have hZA : 0 < Z + A := by grind
+  have hZa : 0 < Z + a := arch_pos_of_pos_nn hZ ha0
+  have hZA : 0 < Z + A := arch_pos_of_pos_nn hZ (le_trans ha0 haA)
   rw [div_le_iff hZa]
   have hmul : A / (Z + A) * (Z + a) * (Z + A) = A * (Z + a) := by
-    have hne : Z + A ≠ 0 := by grind
-    rw [show A / (Z + A) * (Z + a) * (Z + A) = (A / (Z + A) * (Z + A)) * (Z + a) by grind,
+    have hne : Z + A ≠ 0 := arch_ne_of_pos hZA
+    rw [show A / (Z + A) * (Z + a) * (Z + A) = (A / (Z + A) * (Z + A)) * (Z + a) by ac_rfl,
       div_mul_cancel hne]
   have hle : a * (Z + A) ≤ A * (Z + a) := by
-    have := mul_le_mul_of_nonneg_right haA (le_of_lt hZ)
-    grind
+    rw [left_distrib, left_distrib, mul_comm a A]
+    exact add_le_add_right (mul_le_mul_of_nonneg_right haA (le_of_lt hZ)) (A * a)
   rw [← hmul] at hle
-  have hZA' : (0 : R) ≤ Z + A := le_of_lt hZA
   by_cases hres : a ≤ A / (Z + A) * (Z + a)
   · exact hres
   · exfalso
-    have := mul_lt_mul_of_pos_right (by grind : A / (Z + A) * (Z + a) < a) hZA
-    grind
+    exact arch_not_le_of_lt (mul_lt_mul_of_pos_right (arch_lt_of_not_le hres) hZA) hle
 
 private theorem foldl_range_leR (n : Nat) (f g : Nat → R) (h : ∀ k < n, f k ≤ g k) :
     (List.range n).foldl (fun acc k => acc + f k) 0 ≤
@@ -1106,9 +1167,7 @@ private theorem foldl_range_leR (n : Nat) (f g : Nat → R) (h : ∀ k < n, f k 
   | succ n ih =>
     rw [List.range_succ, List.foldl_append, List.foldl_append]
     simp only [List.foldl_cons, List.foldl_nil]
-    have h1 := ih (fun k hk => h k (by omega))
-    have h2 := h n (Nat.lt_succ_self n)
-    grind
+    exact arch_add_le (ih (fun k hk => h k (Nat.lt_succ_of_lt hk))) (h n (Nat.lt_succ_self n))
 
 /-- **Headline Tier-0 Theorem 2 (`rashomon_global_tail_mass_bound_R`, `<= std3`):**
 For EVERY `[OrderedExpLogField R]` and ANY finite family of unseen candidate models `0 .. nU - 1`
@@ -1149,13 +1208,15 @@ public theorem rashomon_global_tail_mass_bound_R {R : Type u} [OrderedExpLogFiel
     rw [← finSumR_mul_left]
     refine finSumR_congr fun m => ?_
     dsimp only [boltzmannUnnormR, sc]
-    rw [← OrderedExpLogField.expR_add]; congr 1; grind
+    rw [← OrderedExpLogField.expR_add]; congr 1
+    rw [arch_sub_zero, arch_mul_sub, sub_eq_add_neg, arch_neg_add, arch_neg_neg, add_comm]
   have hZuEq : zUnE = sc * zUn0 := by
     dsimp only [zUnE, zUn0]
     rw [← finSumR_mul_left]
     refine finSumR_congr fun u => ?_
     dsimp only [sc]
-    rw [← OrderedExpLogField.expR_add]; congr 1; grind
+    rw [← OrderedExpLogField.expR_add]; congr 1
+    rw [arch_mul_sub, sub_eq_add_neg, arch_neg_add, arch_neg_neg, add_comm]
   have hZp0Pos : 0 < zPool0 := by
     let m0 : Fin C.mDedup := ⟨0, C.hmPos⟩
     have h1 := finSumR_le_of_nonneg_single (f := boltzmannUnnormR (R := R) P C (0 : R))
@@ -1192,18 +1253,21 @@ public theorem rashomon_global_tail_mass_bound_R {R : Type u} [OrderedExpLogFiel
         (ebicR (R := R) P.nRaw P.nEff P.nComps P.gamma (uRss u) (uCard u) - ofRat O.eRef))) ≤
         floorW (uCard u) := fun u => by
     apply expR_neg_anti
-    have hhalf : (0 : R) ≤ ofRat (1 / 2) := ofRat_nonneg (by grind)
+    have hhalf : (0 : R) ≤ ofRat (1 / 2) :=
+      ofRat_nonneg (rat_div_nonneg (by decide) (by decide : (0 : Rat) < 2))
     apply mul_le_mul_of_nonneg_left _ hhalf
     have hnrPos : (0 : R) < ofRat (P.nRaw : Rat) := ofRat_pos (Rat.natCast_pos.mpr hnRaw)
     have hurPos : (0 : R) < ofRat P.unseenRssLo := ofRat_pos hUnPos
     have hdivLe : ofRat (R := R) P.unseenRssLo / ofRat (P.nRaw : Rat) ≤
         ofRat (uRss u) / ofRat (P.nRaw : Rat) := by
-      have hne : ofRat (R := R) (P.nRaw : Rat) ≠ 0 := by grind
+      have hne : ofRat (R := R) (P.nRaw : Rat) ≠ 0 := arch_ne_of_pos hnrPos
       rw [div_le_iff hnrPos, div_mul_cancel hne]
       exact ofRat_le (hRssFloor u)
     have hln := OrderedExpLogField.lnR_mono (div_pos hurPos hnrPos) hdivLe
-    have hmul := mul_le_mul_of_nonneg_left hln (ofRat_nonneg (by grind : (0 : Rat) ≤ P.nEff))
-    unfold ebicR; grind
+    have hmul := mul_le_mul_of_nonneg_left hln
+      (ofRat_nonneg (Rat.le_trans (by decide : (0 : Rat) ≤ 2) hnEff))
+    unfold ebicR
+    exact arch_sub_le_sub_right (add_le_add_right (add_le_add_right hmul _) _) _
   -- Group `zUnE` by cardinality `k ∈ [0, kCap]`
   have hGroup : zUnE ≤
       (List.range (P.kCap + 1)).foldl
@@ -1229,7 +1293,7 @@ public theorem rashomon_global_tail_mass_bound_R {R : Type u} [OrderedExpLogFiel
           rw [List.foldl_append]; rfl
       rw [aux]
       refine finSumR_congr fun u => ?_
-      have huLe : uCard u < P.kCap + 1 := by have := (hRange u).2; omega
+      have huLe : uCard u < P.kCap + 1 := Nat.lt_succ_of_le (hRange u).2
       have hit : ∀ (m : Nat) (k0 : Nat) (v : R),
           (List.range m).foldl (fun acc k => acc + if k0 = k then v else 0) 0 =
             if k0 < m then v else 0 := by
@@ -1240,14 +1304,15 @@ public theorem rashomon_global_tail_mass_bound_R {R : Type u} [OrderedExpLogFiel
           rw [List.range_succ, List.foldl_append]
           simp only [List.foldl_cons, List.foldl_nil, ih]
           by_cases hlt : k0 < m
-          · have hne : k0 ≠ m := by omega
-            have hlt1 : k0 < m + 1 := by omega
+          · have hne : k0 ≠ m := Nat.ne_of_lt hlt
+            have hlt1 : k0 < m + 1 := Nat.lt_succ_of_lt hlt
             simp only [hlt, hne, hlt1, ↓reduceIte, add_zero]
           · by_cases heq : k0 = m
             · subst heq
               have hlt1 : k0 < k0 + 1 := Nat.lt_succ_self k0
               simp only [hlt, hlt1, ↓reduceIte, zero_add]
-            · have hlt1 : ¬(k0 < m + 1) := by omega
+            · have hlt1 : ¬(k0 < m + 1) :=
+                fun h => heq (Nat.le_antisymm (Nat.le_of_lt_succ h) (Nat.le_of_not_lt hlt))
               simp only [hlt, heq, hlt1, ↓reduceIte, add_zero]
       have hcongr : ∀ m : Nat,
           (List.range m).foldl (fun acc k => acc + if uCard u = k then floorW k else 0) 0 =
@@ -1299,12 +1364,11 @@ public theorem rashomon_global_tail_mass_bound_R {R : Type u} [OrderedExpLogFiel
         unfold finSumR
         rw [hcnt (List.finRange nU) (floorW k)]
         exact mul_le_mul_of_nonneg_right
-          (ofRat_le (Rat.natCast_le_natCast.mpr (hCount k hkm (by omega))))
+          (ofRat_le (Rat.natCast_le_natCast.mpr (hCount k hkm (Nat.le_of_lt_succ hk))))
           (le_of_lt (OrderedExpLogField.expR_pos _))
       · simp only [hkm, ↓reduceIte]
         have hz : ∀ u : Fin nU, (if uCard u = k then floorW k else 0) = 0 := fun u => by
-          have := (hRange u).1
-          have hne : uCard u ≠ k := by omega
+          have hne : uCard u ≠ k := fun heq => hkm (heq ▸ (hRange u).1)
           simp [hne]
         rw [finSumR_congr hz, finSumR_zero]; exact le_refl 0
     have hfoldEq :
@@ -1368,7 +1432,9 @@ public theorem rashomon_l0c1_pool_tail_mass_bound_R {R : Type u} [OrderedExpLogF
     zUnseen / (zPool + zUnseen) ≤ ofRat O.tailHi ∧
     ofRat (R := R) O.tailHi ≤ ofRat 1 :=
   rashomon_global_tail_mass_bound_R P C O hOk hTailFlag
-    (fun u => 2 * uObj u) uCard hRange (fun u => by have := hDom u; grind) hCount
+    (fun u => 2 * uObj u) uCard hRange
+    (fun u => Rat.le_trans hFloor
+      (Rat.mul_le_mul_of_nonneg_left (r_sub_le_swap (hDom u)) (by decide : (0 : Rat) ≤ 2))) hCount
 
 /-! ## 5. Exact `RUP1` / `RUQ1` / `RUQ1_OUT` Wire Constants & Decoders -/
 
@@ -1496,7 +1562,7 @@ public theorem rashomon_l0c1_pool_tail_mass_bound_R {R : Type u} [OrderedExpLogF
             (cws.getD (dkOff + m.val) 0#64).toNat ≤ P.kCap) then
         some
           { mDedup := mDedup
-            hmPos := by omega
+            hmPos := Nat.lt_of_lt_of_le Nat.zero_lt_one hOk.2.2.1
             bestIdx := ⟨bestIdx, hOk.2.2.2.2.1⟩
             tieTol := f64ValRat tolBit
             mapIdx := fun a => ⟨(cws.getD (mapOff + a.val) 0#64).toNat, hPay.1 a⟩
@@ -1563,7 +1629,7 @@ theorem f64ValRat_ruqLn2Lo :
   rw [show (-53 : Int) = -((53 : Nat) : Int) from rfl, pow2Z_neg, pow2Z_ofNat, pow2Nat_eq_natCast]
   have h1 : (2 ^ 52 + 1739715140794862 : Nat) = 6243314768165358 := by decide
   have h2 : (2 ^ 53 : Nat) = 9007199254740992 := by decide
-  rw [h1, h2]; grind
+  rw [h1, h2, Rat.div_def, Rat.div_def, Rat.one_mul]
 
 theorem f64ValRat_ruqLn2Hi :
     f64ValRat ruqLn2HiBits =
@@ -1578,17 +1644,23 @@ theorem f64ValRat_ruqLn2Hi :
   rw [show (-53 : Int) = -((53 : Nat) : Int) from rfl, pow2Z_neg, pow2Z_ofNat, pow2Nat_eq_natCast]
   have h1 : (2 ^ 52 + 1739715140794865 : Nat) = 6243314768165361 := by decide
   have h2 : (2 ^ 53 : Nat) = 9007199254740992 := by decide
-  rw [h1, h2]; grind
+  rw [h1, h2, Rat.div_def, Rat.div_def, Rat.one_mul]
 
 theorem ruqLn2Lo_le_lnR_two :
     ofRat (R := R) (f64ValRat ruqLn2LoBits) ≤ lnR (ofRat 2) :=
-  le_trans (ofRat_le (by rw [f64ValRat_ruqLn2Lo]; grind))
+  le_trans (ofRat_le (by
+      rw [f64ValRat_ruqLn2Lo]
+      exact r_div_le_div_nat (a := 6243314768165358) (b := 9007199254740992)
+        (c := 6931471805599452) (d := 10000000000000000) (by decide) (by decide) (by decide)))
     (OrderedExpLogField.lnR_two_bounds (R := R)).1
 
 theorem lnR_two_le_ruqLn2Hi :
     lnR (ofRat (R := R) 2) ≤ ofRat (f64ValRat ruqLn2HiBits) :=
   le_trans (OrderedExpLogField.lnR_two_bounds (R := R)).2
-    (ofRat_le (by rw [f64ValRat_ruqLn2Hi]; grind))
+    (ofRat_le (by
+      rw [f64ValRat_ruqLn2Hi]
+      exact r_div_le_div_nat (a := 6931471805599454) (b := 10000000000000000)
+        (c := 6243314768165361) (d := 9007199254740992) (by decide) (by decide) (by decide)))
 
 theorem f64ValRat_ruqMinNorm : f64ValRat ruqMinNormBits = pow2Z (-1022) := by
   have hs : f64Sign ruqMinNormBits = false := by decide
@@ -1615,10 +1687,14 @@ theorem expR_neg_709_le_minNorm {x : R} (hx : ofRat (709 : Rat) ≤ x) :
   rw [f64ValRat_ruqMinNorm]
   have h1022 : ofRat (R := R) ((1022 : Nat) : Rat) * lnR (ofRat 2) ≤ ofRat (709 : Rat) := by
     have hmul := mul_le_mul_of_nonneg_left (lnR_two_le_ruqLn2Hi (R := R))
-      (ofRat_nonneg (by grind : (0 : Rat) ≤ ((1022 : Nat) : Rat)))
+      (ofRat_nonneg (by decide : (0 : Rat) ≤ ((1022 : Nat) : Rat)))
     refine le_trans hmul ?_
     rw [← ofRat_mul]
-    exact ofRat_le (by rw [f64ValRat_ruqLn2Hi]; grind)
+    exact ofRat_le (by
+      rw [f64ValRat_ruqLn2Hi, Rat.div_def, ← Rat.mul_assoc, ← Rat.div_def,
+        rat_div_le_iff (by decide : (0 : Rat) < ((9007199254740992 : Nat) : Rat)),
+        ← Rat.natCast_mul, show (709 : Rat) = ((709 : Nat) : Rat) from rfl, ← Rat.natCast_mul]
+      exact Rat.natCast_le_natCast.mpr (by decide))
   have hle : ofRat (R := R) ((1022 : Nat) : Rat) * lnR (ofRat 2) ≤ x := le_trans h1022 hx
   have hexp := expR_neg_anti hle
   rwa [expR_neg_nat_mul_ln2 (R := R) 1022] at hexp

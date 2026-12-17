@@ -64,34 +64,13 @@ producer assumptions.
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.BRep.Proofs
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (cReal_sq_eq_iff_dcel cSqrt_pos_dcel)
 
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 
 /-! ## 1. Exact Line-Line, Line-Conic, & Conic-Conic Intersections over `CReal` -/
-
-private theorem cReal_sq_eq_iff_dcel {u v : CReal} :
-    u * u = v * v ↔ u = v ∨ u = -v := by
-  constructor
-  · intro h
-    have h0 : (u - v) * (u + v) = (0 : CReal) := by grind
-    rcases CReal.mul_eq_zero_iff.mp h0 with h1 | h2
-    · exact Or.inl (by grind)
-    · exact Or.inr (by grind)
-  · rintro (rfl | rfl)
-    · rfl
-    · grind
-
-private theorem cSqrt_pos_dcel {x : CReal} (hx : (0 : CReal) < x) :
-    (0 : CReal) < cSqrt x := by
-  have hnn : (0 : CReal) ≤ cSqrt x := cSqrt_nonneg x
-  have hne : cSqrt x ≠ (0 : CReal) := by
-    intro h0
-    have hsq := cSqrt_mul_self hx.1
-    rw [h0, CReal.zero_mul] at hsq
-    grind
-  exact ⟨hnn, fun h => hne h.symm⟩
 
 /-- **Exact Line-Line Unique Intersection over `CReal`:**
 two non-parallel lines `a1*x + b1*y + c1 = 0` and `a2*x + b2*y + c2 = 0`

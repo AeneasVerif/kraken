@@ -18,36 +18,24 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.StepInv
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lfk2
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Crp
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-import LeanQbe.T.Examples.GrindCheckers.Cutsat.Spec
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-import LeanQbe.T.Logic.FrameCalcExt.StateLens
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
-
 /-!
 # Shared `LIA1` (`Cutsat`) Sub-Checker & Core Entry WP Proofs (`Cpc.CheckCore.Proofs.Sub.Cutsat`)
-
-FrameCalc WP soundness proofs (`<= std3`, `set_option framecalc.check true`, `0` `maxHeartbeats`
-overrides) for the final 4 C0 functions of `Cpc.CheckCore.Src.SubAcCrpLia`:
+FrameCalc WP soundness proofs (`<= std3`, `set_option framecalc.check true`) for the final 4 C0
+functions of `Cpc.CheckCore.Src.SubAcCrpLia`:
 1. `cpc_match_lia_cutsat_atom_wp` (`cpcMatchLiaCutsatAtomSpec`)
 2. `cpc_check_sub_lia_cutsat_wp` (`cpcCheckSubLiaCutsatSpec`)
 3. `cpc_check_phase1_core_bytes_wp` (`cpcCheckPhase1CoreBytesSpec`)
 4. `cpc_check_sundance_core_bytes_wp` (`cpcCheckSundanceCoreBytesSpec`)
 -/
-
 set_option autoImplicit false
 set_option framecalc.check true
-
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
-
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open LeanQbe.T.FC.RegionBytes LeanQbe.T.FC.Index64 LeanQbe.T.FC.BytesU32 LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Cpc.SmtLib2 LeanQbe.T.Examples.Cpc.Wire LeanQbe.T.Examples.Cpc.Dag
@@ -1074,19 +1062,27 @@ private theorem cs_neg_bit01 (x : BitVec 64) : (x &&& 1#64) = 0#64 ∨ (x &&& 1#
       change (x &&& 1#64).toNat = 1; rw [hm1]
       exact cs_eq_of_lt_succ hlt2 (fun h => h0 (Nat.lt_one_iff.mp h))))
 
+private theorem wp_let_tail {α : Type} {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {f : α → Expr Val Cont [i64]} {a : α} (h : ∀ k, a = k → wp Γ Q X (f k) m) :
+    wp Γ Q X (f a) m := h a rfl
+private c0_subexpr_slice! csMatchAtomSlice from cpc_match_lia_cutsat_atom_body at []
+  cut [kCsPostZero at [after_call "cpc_unwrap_not", to_group, body 0, after_call "cpc_node_addr",
+         to_jnz, jnzF, to_jnz, jnzF, after_call "cpc_node_spack", to_jnz, jnzF,
+         after_call "cpc_aux_rd64", after_call "cpc_aux_rd64", after_call "cpc_aux_rd64",
+         to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
+         to_group, body 0, to_group, body 0, to_loop, body 0, to_jnz, jnzF]]
 public theorem cpc_match_lia_cutsat_atom_wp (Γ : Env)
     (hUnwrap : Γ.Has "cpc_unwrap_not" cpcUnwrapNotSpec)
     (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec)
     (hSpack : Γ.Has "cpc_node_spack" cpcNodeSpackSpec)
     (hAux64 : Γ.Has "cpc_aux_rd64" cpcAuxRd64Spec)
-    (hAcc : Γ.Has "cpc_lin_accum_expr" cpcLinAccumExprSpec) :
-    ∀ xs m Q X, cpcMatchLiaCutsatAtomSpec xs m Q X →
-      Func.wp Γ cpc_match_lia_cutsat_atom_body xs m Q X := by
+    (hAcc : Γ.Has "cpc_lin_accum_expr" cpcLinAccumExprSpec) : ∀ xs m Q X,
+    cpcMatchLiaCutsatAtomSpec xs m Q X → Func.wp Γ cpc_match_lia_cutsat_atom_body xs m Q X := by
   rintro ⟨workPtr, atomTid, negAndNv, vmapPtr, hypPtr, scratchPtr, ⟨⟩⟩ m Q X
-    ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
-     allSorts, allSyms, allNodes, st, vmapOff, hypOff, hypWs, h, scrLen, F,
-     hctx, hwFit, hstEq, hnvGe1, hnvLe, hatomLt, hauxLeVmap, hvmPtr, hvmBnd,
-     hhypPtr, hhypLen3, hhypBnd, hhypBo, hparseH, hscrGe, hscrMin, hscrEnd, hm, hQ⟩
+    ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c, allSorts, allSyms,
+     allNodes, st, vmapOff, hypOff, hypWs, h, scrLen, F, hctx, hwFit, hstEq, hnvGe1, hnvLe,
+     hatomLt, hauxLeVmap, hvmPtr, hvmBnd, hhypPtr, hhypLen3, hhypBnd, hhypBo, hparseH, hscrGe,
+     hscrMin, hscrEnd, hm, hQ⟩
   let d : DagView := ⟨p, c⟩; let auxOff := c.header.layout.auxOff
   let neg := (negAndNv &&& 1#64) != 0#64; let nVars := (negAndNv >>> 32).toNat; let nv1 := nVars + 1
   have hnVarsLe : nVars ≤ 65536 := hnvLe
@@ -1126,7 +1122,9 @@ public theorem cpc_match_lia_cutsat_atom_wp (Γ : Env)
     unfold cpcBufs; simpa [sep_assoc] using hmIn0Cert
   have hmCert : (bytes certPtr cert ⋆
       (bytes in0Ptr in0 ⋆ bytes workPtr st.toBytes ⋆ region scratchPtr scrLen ⋆ F)) m := by fperm hm
-  unfold Func.wp cpc_match_lia_cutsat_atom_body
+  fsplit_wp csMatchAtomSlice_eq
+  refine wp_let_tail fun kCsPostZero hkCsPostZero => ?_
+  unfold csMatchAtomSlice
   refine wp_load_state_0 hmSt rfl ?_; fsteps_straight
   refine wp_load_state_u64 16 hmSt (congrArg (_ + ·) rfl) (by decide) st.slice_cert_ptr ?_
   fsteps_straight; rw [hstIn0, hstCert]; c0_hcall hUnwrap
@@ -1248,23 +1246,24 @@ public theorem cpc_match_lia_cutsat_atom_wp (Γ : Env)
     · subst hie; exact cpc_list_getD_set_self _ _ _ (haZL.symm ▸ hvLt)
     · rw [cpc_list_getD_set_ne _ _ _ (Ne.symm hie)]
       exact hzZ i (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hi) hie)
-  · have hvEq : v.toNat = nv1 := by
+  · rw [← hkCsPostZero]; have hvEq : v.toNat = nv1 := by
       dsimp only [Arg.val] at hvGeB; rw [BitVec.ult, decide_eq_false_iff_not, hnv1Bv] at hvGeB
       exact Nat.le_antisymm hvLe (Nat.le_of_not_lt hvGeB)
     rw [hvEq] at hzZ; have h0LtNv1 : 0 < nv1 := Nat.succ_pos _
     let acc1 := if tightBv = 1#32 then accZ.set 0 1#64 else accZ
-    have ha1L : acc1.length = nv1 := by dsimp [acc1]; split <;> simp [haZL]
+    have ha1L : acc1.length = nv1 := by
+      by_cases ht1 : tightBv = 1#32 <;> simp [acc1, ht1, haZL]
     have hacc1B : ∀ w ∈ acc1, -0x10000000000000 < w.toInt ∧ w.toInt < 0x10000000000000 := by
       intro w hw; rcases List.mem_iff_getElem.mp hw with ⟨i, hi, rfl⟩
       have hiN : i < nv1 := by rwa [ha1L] at hi
       have hget : acc1[i]'hi = acc1.getD i 0#64 := by
         rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some]
       rw [hget]; dsimp only [acc1]
-      split
-      · by_cases hi0 : i = 0
+      by_cases ht1 : tightBv = 1#32
+      · simp only [ht1, ↓reduceIte]; by_cases hi0 : i = 0
         · subst hi0; rw [cpc_list_getD_set_self _ _ _ (haZL.symm ▸ h0LtNv1)]; decide
         · rw [cpc_list_getD_set_ne _ _ _ (Ne.symm hi0), hzZ i hiN]; decide
-      · rw [hzZ i hiN]; decide
+      · simp only [ht1, ↓reduceIte]; rw [hzZ i hiN]; decide
     have hacc1Ev : ∀ ival : Nat → Int,
         linAccEvalInt (fun v => ival (vmapTids.getD (v - 1) 0).toNat) (acc1.map BitVec.toInt) =
           if tightBv.toNat = 1 then 1 else 0 := by
@@ -1434,10 +1433,9 @@ public theorem cpc_match_lia_cutsat_atom_wp (Γ : Env)
 /-! ## 3. `cpc_check_sub_lia_cutsat_wp` -/
 private theorem cs_sub_active_ctx_info {P : Prop} {wfMode : WfMode}
     {in0Ptr in0Len certPtr certLen workPtr workLen stepPtr : BitVec 64}
-    {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert}
-    {allSorts : Array SmtSort} {allSyms : Array (SymKind × FunSig)}
-    {allNodes : Array ValidNodeInfo} {stepIdx pos : Nat} {ws : CpcWork} {s : StepRec}
-    {premTerms : List TermId}
+    {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert} {allSorts : Array SmtSort}
+    {allSyms : Array (SymKind × FunSig)} {allNodes : Array ValidNodeInfo} {stepIdx pos : Nat}
+    {ws : CpcWork} {s : StepRec} {premTerms : List TermId}
     (hstepPtr : stepPtr = certPtr + BitVec.ofNat 64 (c.header.layout.stepOff + 4 * pos))
     (hact : RawStepRuleActiveCtx wfMode in0Ptr in0Len certPtr certLen workPtr workLen
       in0 cert p rom c allSorts allSyms allNodes stepIdx pos ws s premTerms)
@@ -1445,8 +1443,7 @@ private theorem cs_sub_active_ctx_info {P : Prop} {wfMode : WfMode}
       RawDagCtx wfMode in0Ptr certPtr in0 cert p rom c allSorts allSyms allNodes →
       workPtr.toNat + workLen.toNat < 2 ^ 64 →
       ws.state = mkExpectedCpcState in0Ptr in0Len certPtr certLen workPtr workLen p c
-        ws.state.cur_depth →
-      RawCertFramed cert → certPtr.toNat + cert.length < 2 ^ 64 →
+        ws.state.cur_depth → RawCertFramed cert → certPtr.toNat + cert.length < 2 ^ 64 →
       (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff ≤ workLen.toNat →
       c.header.layout.auxOff + c.header.auxBytes.toNat ≤ cert.length →
       c.header = (certHdrAt cert).toWire → c.header.layout.stepOff + 4 * pos + 16 ≤ cert.length →
@@ -1483,16 +1480,22 @@ private theorem cs_sub_active_ctx_info {P : Prop} {wfMode : WfMode}
     hu.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hu.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hstepSub
     hshF.2.1 hflagsNat (by rw [hshF.2.2.2.2.1]; rfl) hshF.2.2.2.2.2 hu.2.2.2.2.2.2.1
 
-public theorem cpc_check_sub_lia_cutsat_wp (Γ : Env)
-    (hAgree : AgreesSharedSubs Γ)
+private c0_subexpr_slice! csCheckSubSlice from cpc_check_sub_lia_cutsat_body at []
+  cut [kCsPostVmap at [after_call "cpc_cert_aux_off", to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
+         after_call "cpc_rd_u32", after_call "cpc_rd_u32", after_call "cpc_rd_u32",
+         after_call "cpc_rd_u32", to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
+         to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF,
+         to_group, body 0, after_call "cpc_aux_rd64", after_call "cpc_aux_rd64", to_jnz, jnzF,
+         to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF,
+         to_jnz, jnzF, after_call "cpc_aux_rd32", to_jnz, jnzF, after_call "cpc_validate_vmap",
+         to_jnz, jnzF]]
+public theorem cpc_check_sub_lia_cutsat_wp (Γ : Env) (hAgree : AgreesSharedSubs Γ)
     (hAuxOff : Γ.Has "cpc_cert_aux_off" cpcCertAuxOffSpec)
-    (hRd32 : Γ.Has "cpc_rd_u32" cpcRdU32Spec)
-    (hAux32 : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
+    (hRd32 : Γ.Has "cpc_rd_u32" cpcRdU32Spec) (hAux32 : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
     (hAux64 : Γ.Has "cpc_aux_rd64" cpcAuxRd64Spec)
     (hValVmap : Γ.Has "cpc_validate_vmap" cpcValidateVmapSpec)
-    (hJust : Γ.Has "cpc_justify_lia_cutsat_hyp" cpcJustifyLiaCutsatHypSpec) :
-    ∀ xs m Q X, cpcCheckSubLiaCutsatSpec xs m Q X →
-      Func.wp Γ cpc_check_sub_lia_cutsat_body xs m Q X := by
+    (hJust : Γ.Has "cpc_justify_lia_cutsat_hyp" cpcJustifyLiaCutsatHypSpec) : ∀ xs m Q X,
+    cpcCheckSubLiaCutsatSpec xs m Q X → Func.wp Γ cpc_check_sub_lia_cutsat_body xs m Q X := by
   rintro ⟨workPtr, stepPtr, ⟨⟩⟩ m Q X
     ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
      allSorts, allSyms, allNodes, stepIdx, pos, ws, s, premTerms, F, hstepPtr, hact, hm, hQ⟩
@@ -1519,7 +1522,9 @@ public theorem cpc_check_sub_lia_cutsat_wp (Γ : Env)
   have hstCert : ws.state.cert_ptr = certPtr := by rw [hstEq]; rfl
   have hstWLen : ws.state.work_len = workLen := by rw [hstEq]; rfl
   have hstScr : ws.state.scratch_off = BitVec.ofNat 64 wl.scratchOff := by rw [hstEq]; rfl
-  unfold Func.wp cpc_check_sub_lia_cutsat_body
+  fsplit_wp csCheckSubSlice_eq
+  refine wp_let_tail fun kCsPostVmap hkCsPostVmap => ?_
+  unfold csCheckSubSlice
   refine wp_load_state_u64 16 hmSt0 (congrArg (_ + ·) rfl) (by decide) ws.state.slice_cert_ptr ?_
   fsteps_straight; rw [hstCert]; c0_hcall hAuxOff
   refine ⟨cert, _, hcf, hcertFit, hmCert0, ?_⟩; rw [← hcHdr]; fsteps_straight
@@ -1703,7 +1708,7 @@ public theorem cpc_check_sub_lia_cutsat_wp (Γ : Env)
     hvmapPtrEq, by rw [hnv1N, show 1 + (nVarsBv.toNat + 1) = 2 + nVarsBv.toNat from by
       rw [Nat.add_comm nVarsBv.toNat 1, ← Nat.add_assoc]]; exact hvmapBnd,
     hmValVm, fun rvm hrvm01 hrvmOk => ?_⟩
-  fguard_ok herr0M => hrvmNz
+  fguard_ok herr0M => hrvmNz; rw [← hkCsPostVmap]
   have hvmapOk : ∀ vt ∈ auxVmapTids (cert.drop (auxOff + vmapOffBv.toNat)) 1 nVarsBv.toNat,
       vt.toNat < d.nNodes ∧ d.nodeSortExt vt.toNat = .int := by
     have h1 := hrvmOk (hrvm01.resolve_left hrvmNz)
@@ -1800,15 +1805,14 @@ public theorem cpc_check_sub_lia_cutsat_wp (Γ : Env)
 
 /-! ## 4. Top-Level Entrypoints `cpc_check_phase1_core_bytes_wp` &
   `cpc_check_sundance_core_bytes_wp` -/
-
 public theorem cpc_check_phase1_core_bytes_wp (Γ : Env) (R0 : RawStepRulePred)
     (hValDag : Γ.Has "cpc_validate_dag" cpcValidateDagSpec)
-    (hReplay : Γ.Has "cpc_replay_loop" (cpcReplayLoopSpec R0)) :
-    ∀ xs m Q X, cpcCheckPhase1CoreBytesSpec R0 xs m Q X →
+    (hReplay : Γ.Has "cpc_replay_loop" (cpcReplayLoopSpec R0)) : ∀ xs m Q X,
+    cpcCheckPhase1CoreBytesSpec R0 xs m Q X →
       Func.wp Γ Entry.cpc_check_phase1_core_bytes_body xs m Q X := by
   rintro ⟨in0Ptr, in0Len, certPtr, certLen, workPtr, workLen, ⟨⟩⟩ m Q X
     ⟨in0, cert, F, hin0Len, hcertLen, hm, hQ⟩
-  unfold Func.wp Entry.cpc_check_phase1_core_bytes_body
+  dsimp only [Func.wp, Entry.cpc_check_phase1_core_bytes_body]
   fsteps_straight; c0_hcall hValDag
   refine ⟨in0, cert, F, hin0Len, hcertLen, hm, fun rD m1 hrD01 hrD0 hrD1 => ?_⟩
   fguard_split hz, hnz =>
@@ -1817,26 +1821,25 @@ public theorem cpc_check_phase1_core_bytes_wp (Γ : Env) (R0 : RawStepRulePred)
   rcases hrD1 h1 with ⟨p, rom, c, hsp, hdc, hpwf, hdwf, _, _, ⟨hdagT, hvCert⟩, hmReady⟩
   rcases (DagView.wf_iff_validateTables (d := ⟨p, c⟩)).mp hdwf with ⟨aS, aSy, aN, hvt, _⟩
   fsteps_straight; c0_hcall hReplay
-  refine ⟨in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
-    aS, aSy, aN, F, hdagT, hvCert, hsp, hdc, hvt, hmReady, fun rR m2 hrR01 hm2 hok => ?_⟩
+  refine ⟨in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c, aS, aSy, aN, F, hdagT,
+    hvCert, hsp, hdc, hvt, hmReady, fun rR m2 hrR01 hm2 hok => ?_⟩
   fsteps_straight; exact hQ rR m2 hrR01 hm2 (fun h1R => ⟨p, rom, c, hsp, hdc, hpwf, hok h1R⟩)
-
 public theorem cpc_check_sundance_core_bytes_wp (Γ : Env) (R : BitVec 64 → RawStepRulePred)
     (hValCert : Γ.Has "cpc_validate_cert_mode" cpcValidateCertModeSpec)
     (hCarve : Γ.Has "cpc_carve_work" cpcCarveWorkSpec)
-    (hReplayExt : Γ.Has "cpc_replay_loop_ext" (cpcReplayLoopExtSpec R)) :
-    ∀ xs m Q X, cpcCheckSundanceCoreBytesSpec (R 7#64) xs m Q X →
+    (hReplayExt : Γ.Has "cpc_replay_loop_ext" (cpcReplayLoopExtSpec R)) : ∀ xs m Q X,
+    cpcCheckSundanceCoreBytesSpec (R 7#64) xs m Q X →
       Func.wp Γ Entry.cpc_check_sundance_core_bytes_body xs m Q X := by
   rintro ⟨in0Ptr, in0Len, certPtr, certLen, workPtr, workLen, ⟨⟩⟩ m Q X
     ⟨in0, cert, F, hin0Len, hcertLen, hm, hQ⟩
-  unfold Func.wp Entry.cpc_check_sundance_core_bytes_body
+  dsimp only [Func.wp, Entry.cpc_check_sundance_core_bytes_body]
   have hmVal : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ (region workPtr workLen.toNat ⋆ F)) m :=
-    (by fperm hm)
+    by fperm hm
   fsteps_straight; c0_hcall hValCert
   refine ⟨in0, cert, region workPtr workLen.toNat ⋆ F, hin0Len, hcertLen, hmVal,
     fun rC m1 hrC01 hm1 hrC1 => ?_⟩
   have hm1' : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ region workPtr workLen.toNat ⋆ F) m1 :=
-    (by fperm hm1)
+    by fperm hm1
   fguard_ok (hQ 0#64 m1 (Or.inl rfl) hm1' (fun h => absurd h (by decide))) => hnzC
   have h1C : rC = 1#64 := hrC01.resolve_left hnzC
   rcases hrC1 h1C with ⟨hin0Fit, hcertFit, hvCertM, p, rom, c, hsp, hdc, _, hdtWf, _⟩

@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Flint.Spec.CaFull
 public import LeanQbe.T.Examples.Flint.Proofs.CaMath
 public import LeanQbe.T.Examples.Flint.Proofs.CaHeap
 public import LeanQbe.T.Examples.Flint.Proofs.CaTailKit
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -57,27 +58,10 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
 public section
 
-private theorem wp_ld {Γ : Env} {t : Ty} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs}
-    (h : loadVal m t p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
-
 private theorem wp_st_var {Γ : Env} {t : Ty} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs}
     (h : storeOk m t p) (hk : wp Γ Q X k (storeMem m t p v)) :
     wp Γ Q X (.store (t := t) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_imm {Γ : Env} {t : Ty} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs}
-    (h : storeOk m t p) (hk : wp Γ Q X k (storeMem m t p v)) :
-    wp Γ Q X (.store (t := t) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_st_off_var {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p off v : BitVec 64} {k : Expr Val Cont rs}
-    (h : storeOk m i64 (p + off)) (hk : wp Γ Q X k (storeMem m i64 (p + off) v)) :
-    wp Γ Q X (.let_ { code := .add i64, args := (Arg.var p, Arg.imm off, ()) } fun p1 =>
-      .store (t := i64) (Arg.var v) (Arg.var p1.1) k) m := by
-  fsteps_straight; exact ⟨h, hk⟩
 
 private theorem wp_st_off_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {p off v : BitVec 64} {k : Expr Val Cont rs}
@@ -1984,7 +1968,6 @@ theorem ca_sqrt_pos_int_wp (Γ : Env)
         ihP (p', sqH', curH', sqZ', curZ', radZ', st', ar', cs', accE', wRem') m' (by omega)
           ⟨by omega, hpLe', hsq', hcur', hrad', hProd', hDSq', hDCur', hSt', hwf', hsc', hDen'⟩
           (by dsimp only [MemP]; fperm hm'))
-
 
 #assert_std3 ca_bi_isqrt_exact_wp
 #assert_std3 ca_br_sqrt_exact_wp

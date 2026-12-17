@@ -20,6 +20,8 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # Track `T2a` (`P6-5`) Quadric/Torus CSG Producer Cellular-Shell, Graph-Verify, & Closed Unit
@@ -46,6 +48,8 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.QuadricCsgProd
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs (qcsgFindFirstEnter_spec)
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv64_mul32_bz)
 
 local macro "ql " h:term : grind => `(grind| (fsteps_nogrp; ftactic => apply wp_load64_qc $h))
 local macro "qs " h:term : grind => `(grind| (fsteps_nogrp; ftactic => apply wp_store64_qc $h))
@@ -53,10 +57,6 @@ local macro "qse " e:term:max h:term:max : grind =>
   `(grind| (fsteps_nogrp; ftactic => apply wp_store64_qc_eq $e $h))
 
 /-! ## 5. Cellular Shell Decomposer (`11`), Branch Ring (`12`), & Produced Graph (`13`) -/
-
-private theorem bv64_mul32_w (p x : BitVec 64) :
-  p + x * (32 : BitVec 64) = p + BitVec.ofNat 64 (32 * x.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
 
 private theorem qcsgFacePatchRoArrayAt_ofNat_bv {base : BitVec 64} {fs : List QcsgFacePatchModel}
   {m : Mem 64} (hArr : QcsgFacePatchRoArrayAt base fs m) {idx : Nat} (h64 : idx < 2 ^ 64)
@@ -824,29 +824,6 @@ public theorem brep_qcsg_decomp_check_ring_wp (Γ : Env)
 
 #assert_std3 brep_qcsg_decomp_check_ring_wp
 
-private theorem qcsgFindFirstEnter_spec_w (slice : List QcsgSectorModel)
-  (cells : List QcsgCellModel) (m : Nat) (hm : m ≤ slice.length) :
-  let st := qcsgFindFirstEnter slice cells m
-  (st < m ∧ ∃ hst : st < slice.length, qcsgCellKept cells (slice[st]'hst).cellCw = 0 ∧
-    qcsgCellKept cells (slice[st]'hst).cellCcw = 1) ∨
-  (st = slice.length ∧ ∀ (k : Nat) (hk : k < m),
-    ¬ (qcsgCellKept cells (slice[k]'(by omega)).cellCw = 0 ∧
-      qcsgCellKept cells (slice[k]'(by omega)).cellCcw = 1)) := by
-  induction m with
-  | zero => exact Or.inr ⟨rfl, fun _ hk => by omega⟩
-  | succ m' ih =>
-    dsimp only [qcsgFindFirstEnter]; rcases ih (by omega) with ⟨hLt, hst, h0, h1⟩ | ⟨hEq, hNone⟩
-    · have hLt' : qcsgFindFirstEnter slice cells m' < slice.length := by omega
-      rw [ite_eq_left hLt']; exact Or.inl ⟨by omega, hst, h0, h1⟩
-    · have hm' : m' < slice.length := by omega
-      have hNotLt : ¬ qcsgFindFirstEnter slice cells m' < slice.length := by omega
-      rw [ite_eq_right hNotLt, List.getElem?_eq_getElem hm']
-      by_cases hE : qcsgCellKept cells (slice[m']'hm').cellCw = 0 ∧
-        qcsgCellKept cells (slice[m']'hm').cellCcw = 1
-      · dsimp only; rw [ite_eq_left hE]; exact Or.inl ⟨by omega, hm', hE.1, hE.2⟩
-      · dsimp only; rw [ite_eq_right hE]
-        exact Or.inr ⟨rfl, fun k hk => if hkm : k = m' then hkm ▸ hE else hNone k (by omega)⟩
-
 /-- 11. FrameCalc V2.10 WP proof for `brep_qcsg_decompose_cellular_shells`. -/
 public theorem brep_qcsg_decompose_cellular_shells_wp (Γ : Env)
   (hRingChk : Γ.Has "brep_qcsg_decomp_check_ring" brepQcsgDecompCheckRingSpec) :
@@ -937,7 +914,7 @@ public theorem brep_qcsg_decompose_cellular_shells_wp (Γ : Env)
         simp only [hStLt, ↓reduceIte]
       have hSt0 : ∀ hc : st.toNat < slice.length,
         qcsgCellKept cells (slice[st.toNat]'hc).cellCw = 0 := fun _ => by
-        rcases qcsgFindFirstEnter_spec_w slice cells slice.length (Nat.le_refl _) with
+        rcases qcsgFindFirstEnter_spec slice cells slice.length (Nat.le_refl _) with
           ⟨_, _, h0, _⟩ | ⟨hEq, _⟩
         · simpa only [← hStEq] using h0
         · omega
@@ -1088,7 +1065,7 @@ public theorem brep_qcsg_decompose_cellular_shells_wp (Γ : Env)
                           have hRemS2 : cap - pref.length = remS + 1 := by omega
                           have hAddrW : pairsPtr + w * (32 : BitVec 64) =
                            pairsPtr + BitVec.ofNat 64 (32 * pref.length) := by
-                           rw [← hwEq]; exact bv64_mul32_w pairsPtr w
+                           rw [← hwEq]; exact bv64_mul32_bz pairsPtr w
                           have hmSl : (QcsgTwinPairSlots (pairsPtr + w * (32 : BitVec 64))
                            (remS + 1) ⋆ (QcsgTwinPairArrayAt pairsPtr pref ⋆
                             QcsgTwinBufAt outPtr pairsPtr cap initCnt brId nCells

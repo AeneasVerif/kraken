@@ -104,7 +104,8 @@ theorem wp_call_nz_1 {Γ : Env} {fn : String} {as rs : List Ty}
                 args := (Arg.var p.1, Arg.imm 0#64, ()) } fun p1 =>
           .jnz (Arg.var p1.1) (.ret failArgs) (k p.1)) m := by
   refine ⟨_, X, hHas _ m _ X hPre, fun ⟨r, ⟨⟩⟩ m' hr => ?_, fun _ _ _ _ h => h⟩
-  wp_unfold
+  simp only [wp_let_cmp_eq, wp_jnz, wp_ret, Arg.val_var, Arg.val_imm, liftCmp,
+    evalBits_eq_beq, cast_eq, beq_iff_eq, beq_eq_false_iff_ne]
   exact hr
 
 /-- Pure CPS combinator for 2-result fallible C0 call
@@ -122,7 +123,8 @@ theorem wp_call_nz_2 {Γ : Env} {fn : String} {as rs : List Ty} {t2 : Ty}
                 args := (Arg.var p.1, Arg.imm 0#64, ()) } fun p1 =>
           .jnz (Arg.var p1.1) (.ret failArgs) (k p.1 p.2.1)) m := by
   refine ⟨_, X, hHas _ m _ X hPre, fun ⟨r, v, ⟨⟩⟩ m' hr => ?_, fun _ _ _ _ h => h⟩
-  wp_unfold
+  simp only [wp_let_cmp_eq, wp_jnz, wp_ret, Arg.val_var, Arg.val_imm, liftCmp,
+    evalBits_eq_beq, cast_eq, beq_iff_eq, beq_eq_false_iff_ne]
   exact hr
 
 syntax (name := tacPoolMono) "pool_mono" : tactic

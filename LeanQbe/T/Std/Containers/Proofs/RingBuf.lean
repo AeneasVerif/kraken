@@ -165,7 +165,6 @@ theorem c0_ring_init_wp (Γ : Env) :
   obtain ⟨s0, hm_s0⟩ := C0RingBuf.of_region_frame hm_reg
   clear hm0 hm_reg
   have hcap_eq : BitVec.ofNat 64 cap.toNat = cap := by simp
-  unfold Func.wp c0_ring_init_body
   sym =>
     fsteps
     ftactic =>
@@ -180,7 +179,6 @@ theorem c0_ring_clear_wp (Γ : Env) :
   dsimp only [c0_ring_clear]
   rintro ⟨pR, ⟨⟩⟩ m Q X ⟨pData, q, cap, R, hm_at, hQ⟩
   obtain ⟨head, slots, hwf, hq, hm⟩ := ringBuf_at_elim hm_at
-  unfold Func.wp c0_ring_clear_body
   sym =>
     fsteps
     ftactic =>
@@ -195,7 +193,6 @@ theorem c0_ring_len_wp (Γ : Env) :
   dsimp only [c0_ring_len]
   rintro ⟨pR, ⟨⟩⟩ m Q X ⟨pData, q, cap, R, hm_at, hQ⟩
   obtain ⟨head, slots, hwf, hq, hm⟩ := ringBuf_at_elim hm_at
-  unfold Func.wp c0_ring_len_body
   sym =>
     fsteps
     ftactic => exact hm_at
@@ -207,7 +204,6 @@ theorem c0_ring_cap_wp (Γ : Env) :
   dsimp only [c0_ring_cap]
   rintro ⟨pR, ⟨⟩⟩ m Q X ⟨pData, q, cap, R, hm_at, hQ⟩
   obtain ⟨head, slots, hwf, hq, hm⟩ := ringBuf_at_elim hm_at
-  unfold Func.wp c0_ring_cap_body
   sym =>
     fsteps
     ftactic => exact hm_at
@@ -220,7 +216,6 @@ theorem c0_ring_empty_wp (Γ : Env) :
   rintro ⟨pR, ⟨⟩⟩ m Q X ⟨pData, q, cap, R, hm_at, hQ⟩
   obtain ⟨head, slots, hwf, hq, hm⟩ := ringBuf_at_elim hm_at
   have hlen61 : q.length < 2 ^ 61 := by have := hwf.1; have := hwf.2.2.1; omega
-  unfold Func.wp c0_ring_empty_body
   by_cases hemp : q.length = 0
   · simp only [hemp, beq_self_eq_true, ↓reduceIte] at hQ ⊢
     sym =>
@@ -250,7 +245,6 @@ theorem c0_ring_full_wp (Γ : Env) :
   obtain ⟨head, slots, hwf, hq, hm⟩ := ringBuf_at_elim hm_at
   have hcap61 : cap < 2 ^ 61 := hwf.1
   have hlen61 : q.length < 2 ^ 61 := by have := hwf.2.2.1; omega
-  unfold Func.wp c0_ring_full_body
   by_cases hfull : cap ≤ q.length
   · simp only [hfull, ↓reduceIte] at hQ ⊢
     sym =>
@@ -276,7 +270,6 @@ theorem c0_ring_push_back_wp (Γ : Env) :
   obtain ⟨head, slots, hwf, hq, hm⟩ := ringBuf_at_elim hm_at
   have hcap61 : cap < 2 ^ 61 := hwf.1
   have hlen61 : q.length < 2 ^ 61 := by have := hwf.2.2.1; omega
-  unfold Func.wp c0_ring_push_back_body
   by_cases hok : q.length < cap
   · dsimp only at hQ
     simp only [hok, ↓reduceIte] at hQ ⊢
@@ -329,7 +322,6 @@ theorem c0_ring_pop_front_wp (Γ : Env) :
   obtain ⟨head, slots, hwf, hq, hm⟩ := ringBuf_at_cell_elim hm_at
   have hcap61 : cap < 2 ^ 61 := hwf.1
   have hlen61 : q.length < 2 ^ 61 := by have := hwf.2.2.1; omega
-  unfold Func.wp c0_ring_pop_front_body
   cases q with
   | nil =>
     sym =>
@@ -391,7 +383,6 @@ theorem c0_ring_peek_front_wp (Γ : Env) :
   obtain ⟨head, slots, hwf, hq, hm⟩ := ringBuf_at_cell_elim hm_at
   have hcap61 : cap < 2 ^ 61 := hwf.1
   have hlen61 : q.length < 2 ^ 61 := by have := hwf.2.2.1; omega
-  unfold Func.wp c0_ring_peek_front_body
   cases q with
   | nil =>
     sym =>
@@ -434,7 +425,6 @@ theorem c0_ring_peek_at_wp (Γ : Env) :
   obtain ⟨head, slots, hwf, hq, hm⟩ := ringBuf_at_cell_elim hm_at
   have hcap61 : cap < 2 ^ 61 := hwf.1
   have hlen61 : q.length < 2 ^ 61 := by have := hwf.2.2.1; omega
-  unfold Func.wp c0_ring_peek_at_body
   by_cases hidx : idx.toNat < q.length
   · simp only [hidx, ↓reduceDIte] at hQ ⊢
     have hpos_cap : 0 < cap := by have := hwf.2.2.1; omega
@@ -491,7 +481,6 @@ theorem c0_ring_push_front_wp (Γ : Env) :
   obtain ⟨head, slots, hwf, hq, hm⟩ := ringBuf_at_elim hm_at
   have hcap61 : cap < 2 ^ 61 := hwf.1
   have hlen61 : q.length < 2 ^ 61 := by have := hwf.2.2.1; omega
-  unfold Func.wp c0_ring_push_front_body
   by_cases hok : q.length < cap
   · dsimp only at hQ
     simp only [hok, ↓reduceIte] at hQ ⊢
@@ -557,7 +546,6 @@ theorem c0_ring_pop_back_wp (Γ : Env) :
   obtain ⟨head, slots, hwf, hq, hm⟩ := ringBuf_at_cell_elim hm_at
   have hcap61 : cap < 2 ^ 61 := hwf.1
   have hlen61 : q.length < 2 ^ 61 := by have := hwf.2.2.1; omega
-  unfold Func.wp c0_ring_pop_back_body
   by_cases hpos : 0 < q.length
   · simp only [hpos, ↓reduceDIte] at hQ ⊢
     have hpos_cap : 0 < cap := by have := hwf.2.2.1; omega

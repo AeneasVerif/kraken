@@ -23,6 +23,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.10 Merge & Polygon-Classification WP Proofs (`BRep/Proofs/Bsp3DMergeWp.lean`)
@@ -48,6 +49,7 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.Bsp3D
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv64_add_ofNat)
 
 /-! ## 1. Buffer, Slot-Append, & Arithmetic Helpers -/
 
@@ -160,12 +162,6 @@ private theorem bsp3dShiftNodeB_fields (nA op : Nat) (nd : Bsp3DNodeModel) :
     let s := bsp3dShiftNodeB nA op nd
     s.a = nd.a ∧ s.b = nd.b ∧ s.c = nd.c ∧ s.d = nd.d ∧ s.isLeaf = nd.isLeaf := by
   unfold bsp3dShiftNodeB; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-
-private theorem bv64_add_ofNat_b3 {a b : Nat} (h : a + b < 2 ^ 64) :
-    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_add, bv64_ofNat_toNat_b3 (by omega), bv64_ofNat_toNat_b3 (by omega),
-      bv64_ofNat_toNat_b3 h, Nat.mod_eq_of_lt h]
 
 private theorem bv64_sub1_ofNat_b3 {s : Nat} (hs : s ≤ 1) :
     (1 : BitVec 64) - BitVec.ofNat 64 s = BitVec.ofNat 64 (1 - s) := by
@@ -520,7 +516,7 @@ public theorem brep_bsp3d_boolean_merge_wp (Γ : Env)
             ftactic =>
               have hWfB : Bsp3DFlatWf b := hWfBIff.mp (by assumption)
               have hSumLeMax : a.length + b.length ≤ bsp3dMaxCount := by omega
-              have hSumBv := bv64_add_ofNat_b3 (a := a.length) (b := b.length) (by omega)
+              have hSumBv := bv64_add_ofNat (a := a.length) (b := b.length) (by omega)
               have hSumToN : (BitVec.ofNat 64 a.length + BitVec.ofNat 64 b.length).toNat =
                   a.length + b.length := by rw [hSumBv, bv64_ofNat_toNat_b3 (by omega)]
               sym =>
@@ -904,9 +900,9 @@ public theorem brep_bsp3d_boolean_merge_wp (Γ : Env)
                                     by unfold b0S bsp3dShiftNodeB
                                        simp [beq_false_of_ne hLNe1]; rfl,
                                     by unfold b0S bsp3dShiftNodeB; simp [beq_false_of_ne hLNe1]
-                                       exact bv64_add_ofNat_b3 hCnB,
+                                       exact bv64_add_ofNat hCnB,
                                     by unfold b0S bsp3dShiftNodeB; simp [beq_false_of_ne hLNe1]
-                                       exact bv64_add_ofNat_b3 hCpB⟩
+                                       exact bv64_add_ofNat hCpB⟩
 
 #assert_std3 brep_bsp3d_boolean_merge_wp
 

@@ -22,6 +22,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.10 Core WP Proofs for Track `T2b` `AnalyticTotal`
@@ -53,6 +54,7 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.AnalyticTotal
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv32_zext64_toNat)
 
 /-! ## 1. Shared Load/Store, BitVec, & Separation-Logic Helpers -/
 
@@ -1311,10 +1313,6 @@ private def OneStackCellOk (cells : List AtotalCadCell3Model) (sf sl baseId j : 
     (cl.sigmaB = -1 ∨ cl.sigmaB = 0 ∨ cl.sigmaB = 1) ∧
     cl.inA ≤ 1 ∧ cl.inB ≤ 1)
 
-private theorem bv32_zext64_flags_toNat (f : BitVec 32) :
-    (BitVec.setWidth 64 f).toNat = f.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans f.isLt (by decide))]
-
 private theorem signs_ok_of_cell_ok {cells : List AtotalCadCell3Model} {sf sl baseId k : Nat}
     (hslMod : sl % 2 = 1) (hkLt : k < sl) (hidx : sf + k < cells.length)
     (hok : OneStackCellOk cells sf sl baseId k hidx) {mode : Nat}
@@ -1626,7 +1624,7 @@ public theorem brep_atotal_check_one_stack_wp (Γ : Env)
                             dsimp only [vals, Arg.val, brepAtotalCheckCellSignsSpec]
                             refine ⟨cl.sigmaA, cl.sigmaB, hsaR, hsbR, hsaExt, hsbExt, hMOr,
                               fun rc hrc hiff => ?_⟩
-                            have hFlN := bv32_zext64_flags_toNat cl.flags
+                            have hFlN := bv32_zext64_toNat cl.flags
                             have hIaN := bv32_zext64_toNat_at cl.inA hia32
                             have hIbN := bv32_zext64_toNat_at cl.inB hib32
                             sym =>

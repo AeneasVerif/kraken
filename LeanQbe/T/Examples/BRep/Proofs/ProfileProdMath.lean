@@ -11,6 +11,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Init.Grind
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # Mathematical Soundness Proofs for Verified 2D-to-3D Extrude & Lathe/Revolve Producer
@@ -27,6 +28,9 @@ namespace LeanQbe.T.Examples.BRep.Proofs
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (at_mul_lt_of_pos_left bsp_inv_inv bsp_inv_one
+  int_mul_le_mul_abs list_getD_eq ofRat_pos_ne0)
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (int_sq_nonneg)
 /-! ## 0. Local `noncomputable` `Lean.Grind.Field CReal` Setup (`0` `CReal.pow`) -/
 private noncomputable def profCRealPowNC (x : CReal) : Nat → CReal
   | 0 => (1 : CReal)
@@ -36,21 +40,11 @@ private noncomputable def profCRealZPowNC (x : CReal) : Int → CReal
   | .negSucc n => (profCRealPowNC x (n + 1))⁻¹
 private noncomputable local instance : Pow CReal Nat := ⟨profCRealPowNC⟩
 private noncomputable local instance : Pow CReal Int := ⟨profCRealZPowNC⟩
-private theorem prof_inv_one : (1 : CReal)⁻¹ = 1 := by
-  have h := CReal.mul_inv_cancel CReal.one_ne_zero; rwa [CReal.one_mul] at h
-private theorem prof_inv_inv (a : CReal) : a⁻¹⁻¹ = a := by
-  by_cases ha : a = 0
-  · subst ha; rw [CReal.inv_zero, CReal.inv_zero]
-  · have hne : a⁻¹ ≠ 0 := fun h0 => by
-      have h := CReal.mul_inv_cancel ha; rw [h0, CReal.mul_zero] at h
-      exact CReal.one_ne_zero h.symm
-    have h2 := congrArg (a * ·) (CReal.mul_inv_cancel hne)
-    rwa [← CReal.mul_assoc, CReal.mul_inv_cancel ha, CReal.one_mul, CReal.mul_one] at h2
 private theorem prof_zpow_neg (a : CReal) (n : Int) :
     profCRealZPowNC a (-n) = (profCRealZPowNC a n)⁻¹ := by
   cases n with
-  | ofNat k => cases k with | zero => exact prof_inv_one.symm | succ _ => rfl
-  | negSucc j => exact (prof_inv_inv (profCRealPowNC a (j + 1))).symm
+  | ofNat k => cases k with | zero => exact bsp_inv_one.symm | succ _ => rfl
+  | negSucc j => exact (bsp_inv_inv (profCRealPowNC a (j + 1))).symm
 private noncomputable local instance : Lean.Grind.Field CReal where
   nsmul := ⟨fun (n : Nat) (a : CReal) => (n : CReal) * a⟩
   zsmul := ⟨fun (i : Int) (a : CReal) => (i : CReal) * a⟩
@@ -83,18 +77,11 @@ private local instance : Lean.Grind.OrderedAdd CReal where
     have h' := CReal.add_le_add_right (-c) h
     rwa [CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero,
       CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero] at h'⟩
-private theorem prof_mul_lt_pos_l {a b c : CReal} (h : a < b) (hc : (0 : CReal) < c) :
-    c * a < c * b := by
-  refine ⟨CReal.mul_le_mul_of_nonneg_left h.1 hc.1, fun heq => ?_⟩
-  have h0 : c * (b - a) = 0 := by rw [CReal.mul_sub, heq, CReal.sub_self]
-  rcases CReal.mul_eq_zero_iff.mp h0 with hc0 | hba0
-  · exact hc.2 hc0.symm
-  · exact h.2 (CReal.sub_eq_zero_iff.mp hba0).symm
 private local instance : Lean.Grind.OrderedRing CReal where
   zero_lt_one := cReal_zero_lt_one
-  mul_lt_mul_of_pos_left := prof_mul_lt_pos_l
+  mul_lt_mul_of_pos_left := at_mul_lt_of_pos_left
   mul_lt_mul_of_pos_right {a b c} h hc := by
-    rw [CReal.mul_comm a c, CReal.mul_comm b c]; exact prof_mul_lt_pos_l h hc
+    rw [CReal.mul_comm a c, CReal.mul_comm b c]; exact at_mul_lt_of_pos_left h hc
 attribute [local grind =] CReal.ofRat_add CReal.ofRat_sub CReal.ofRat_neg CReal.ofRat_mul
   CReal.ofRat_le_iff
 private theorem ofRat_iAdd (a b : Int) :
@@ -111,14 +98,8 @@ private theorem ofRat_iMul (a b : Int) :
   rw [Rat.intCast_mul, CReal.ofRat_mul]
 private theorem ofRat_iZero : CReal.ofRat (((0 : Int) : Rat)) = (0 : CReal) := rfl
 private theorem ofRat_iOne : CReal.ofRat (((1 : Int) : Rat)) = (1 : CReal) := rfl
-private theorem ofRat_pos_ne0 {d : Int} (hd : 0 < d) : CReal.ofRat (d : Rat) ≠ (0 : CReal) := by
-  intro h; have hq : (d : Rat) = 0 := CReal.ofRat_inj.mp h
-  have hp : (0 : Rat) < (d : Rat) := Rat.intCast_pos.mpr hd
-  rw [hq] at hp; exact absurd hp (by decide)
 private theorem div_ofRat_one (x : CReal) : x / CReal.ofRat ((1 : Int) : Rat) = x := by
-  change x / (1 : CReal) = x; rw [CReal.div_eq_mul_inv, prof_inv_one, CReal.mul_one]
-private theorem list_getD_eq {α : Type} (xs : List α) (d : α) {i : Nat} (hi : i < xs.length) :
-    xs.getD i d = xs[i]'hi := by simp [List.getD, hi]
+  change x / (1 : CReal) = x; rw [CReal.div_eq_mul_inv, bsp_inv_one, CReal.mul_one]
 private theorem list_getD_app_l {α : Type} (xs ys : List α) (d : α) {i : Nat}
     (hi : i < xs.length) : (xs ++ ys).getD i d = xs.getD i d := by
   rw [list_getD_eq _ _ (by rw [List.length_append]; omega), List.getElem_append_left hi,
@@ -128,29 +109,18 @@ private theorem list_getD_app_r {α : Type} (xs ys : List α) (d : α) {i : Nat}
     (xs ++ ys).getD i d = ys.getD (i - xs.length) d := by
   rw [list_getD_eq _ _ (by rw [List.length_append]; omega),
       List.getElem_append_right hlo, ← list_getD_eq _ _ (by omega)]
-private theorem int_sq_nn (a : Int) : 0 ≤ a * a := by
-  by_cases h : 0 ≤ a
-  · exact Int.mul_nonneg h h
-  · have := Int.mul_nonneg (a := -a) (b := -a) (by omega) (by omega); grind
 /-! ## 1. Exact `i64` Overflow-Safety & Cayley Trigonometric Identities -/
-private theorem int_mul_bnd {a b ba bb : Int} (ha : -ba ≤ a ∧ a ≤ ba) (hb : -bb ≤ b ∧ b ≤ bb) :
-    -(ba * bb) ≤ a * b ∧ a * b ≤ ba * bb := by
-  have := Int.mul_nonneg (a := ba - a) (b := bb - b) (by omega) (by omega)
-  have := Int.mul_nonneg (a := ba + a) (b := bb + b) (by omega) (by omega)
-  have := Int.mul_nonneg (a := ba - a) (b := bb + b) (by omega) (by omega)
-  have := Int.mul_nonneg (a := ba + a) (b := bb - b) (by omega) (by omega)
-  grind
 /-- Exact squared distance `(x - cx)^2 + (y - cy)^2` stays strictly within `[0, 2^39] << 2^63`. -/
 public theorem profSqDist2D_bounds {x y cx cy : Int}
     (hx : profCoordOk x) (hy : profCoordOk y) (hcx : profCoordOk cx) (hcy : profCoordOk cy) :
     0 ≤ profSqDist2D x y cx cy ∧
     profSqDist2D x y cx cy ≤ 2 * (2 * profCoordBound) * (2 * profCoordBound) := by
   unfold profCoordOk profCoordBound profSqDist2D at *
-  have h1 := int_mul_bnd (a := x - cx) (b := x - cx) (ba := 524288) (bb := 524288)
+  have h1 := int_mul_le_mul_abs (a := x - cx) (b := x - cx) (ba := 524288) (bb := 524288)
     ⟨by omega, by omega⟩ ⟨by omega, by omega⟩
-  have h2 := int_mul_bnd (a := y - cy) (b := y - cy) (ba := 524288) (bb := 524288)
+  have h2 := int_mul_le_mul_abs (a := y - cy) (b := y - cy) (ba := 524288) (bb := 524288)
     ⟨by omega, by omega⟩ ⟨by omega, by omega⟩
-  have := int_sq_nn (x - cx); have := int_sq_nn (y - cy); omega
+  have := int_sq_nonneg (x - cx); have := int_sq_nonneg (y - cy); omega
 /-- Exact shoelace term `x0*y1 - x1*y0` stays strictly within `[-2^37, 2^37]`. -/
 public theorem profShoelaceTerm_bounds {x0 y0 x1 y1 : Int}
     (hx0 : profCoordOk x0) (hy0 : profCoordOk y0)
@@ -158,7 +128,7 @@ public theorem profShoelaceTerm_bounds {x0 y0 x1 y1 : Int}
     -(2 * profCoordBound * profCoordBound) ≤ x0 * y1 - x1 * y0 ∧
     x0 * y1 - x1 * y0 ≤ 2 * profCoordBound * profCoordBound := by
   unfold profCoordOk profCoordBound at *
-  have h1 := int_mul_bnd hx0 hy1; have h2 := int_mul_bnd hx1 hy0; omega
+  have h1 := int_mul_le_mul_abs hx0 hy1; have h2 := int_mul_le_mul_abs hx1 hy0; omega
 /-- Prefix shoelace accumulator stays strictly within `[-k * 2^37, k * 2^37] << 2^63`. -/
 public theorem profLoopArea2Prefix_bounds (segs : List ProfSegModel) (start : Nat) :
     ∀ k, (∀ j, j < k →
@@ -182,12 +152,12 @@ public theorem profRevEndTrig_exact {rev : ProfRevolveParamsModel}
   rcases hrev.2 hpart with ⟨hqq, htd1, htdB, htn0, htnLt, _⟩
   dsimp only; unfold profRevEndTrig profCayleyDenBound at *
   have htd2 : 1 ≤ rev.tDen * rev.tDen := Int.mul_le_mul htd1 htd1 (by omega) (by omega)
-  have htn2 := int_sq_nn rev.tNum
+  have htn2 := int_sq_nonneg rev.tNum
   have htdB2 : rev.tDen * rev.tDen ≤ 16384 * 16384 :=
     Int.mul_le_mul htdB htdB (by omega) (by omega)
   have htnB2 : rev.tNum * rev.tNum ≤ 16384 * 16384 :=
     Int.mul_le_mul (by omega) (by omega) (by omega) (by omega)
-  have := int_sq_nn (rev.tDen - rev.tNum); have := int_sq_nn (rev.tDen + rev.tNum)
+  have := int_sq_nonneg (rev.tDen - rev.tNum); have := int_sq_nonneg (rev.tDen + rev.tNum)
   match rev.qQuads with
   | 0 | 1 | 2 | _ + 3 => exact ⟨by grind, by grind, by grind, by grind, by grind, by grind, by
     grind⟩
@@ -212,11 +182,11 @@ public theorem profRevStationVert_bounds {rev : ProfRevolveParamsModel} {k : Nat
       dsimp only at htr; unfold profCayleyDenBound at htr
       rcases hteq : profRevEndTrig rev with ⟨rc, rs, dn⟩
       rw [hteq] at htr; dsimp only at htr; rcases htr with ⟨hd1, hd2, hrc1, hrc2, hrs1, hrs2, _⟩
-      have hx := int_mul_bnd (a := r) (b := rc) (ba := 262144) (bb := 536870912)
+      have hx := int_mul_le_mul_abs (a := r) (b := rc) (ba := 262144) (bb := 536870912)
         ⟨by omega, hrB⟩ ⟨by omega, by omega⟩
-      have hy := int_mul_bnd (a := r) (b := rs) (ba := 262144) (bb := 536870912)
+      have hy := int_mul_le_mul_abs (a := r) (b := rs) (ba := 262144) (bb := 536870912)
         ⟨by omega, hrB⟩ ⟨by omega, by omega⟩
-      have hz' := int_mul_bnd (a := z) (b := dn) (ba := 262144) (bb := 536870912)
+      have hz' := int_mul_le_mul_abs (a := z) (b := dn) (ba := 262144) (bb := 536870912)
         hz ⟨by omega, by omega⟩
       simp only; omega
 /-! ## 2. Partition & FlatMap Indexing Helpers -/

@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Flint.Src.Mag
 public import LeanQbe.T.Examples.Flint.Spec.Mag
 public import LeanQbe.T.Examples.Flint.Proofs.MagMath
+import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -123,11 +124,6 @@ private theorem magExpBound_eq : magExpBound = 0x0400000000000000 := rfl
 private theorem magLimbMin_eq : magLimbMin = 0x20000000 := rfl
 private theorem magLimbTop_eq : magLimbTop = 0x40000000 := rfl
 private theorem magInfMan_toNat_eq : magInfMan.toNat = 0xFFFFFFFF := rfl
-
-private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
-    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
 
 private theorem wp_mag_store_imm_imm_ret {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
     {p man exp : BitVec 64}
