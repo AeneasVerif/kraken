@@ -34,6 +34,12 @@ def bit (b : Bool) : Asl.Bits := ⟨1, if b then 1 else 0⟩
 /-- A 64-bit ASL value. -/
 def bits64 (v : BitVec 64) : Asl.Bits := ⟨64, v⟩
 
+/-- `TCR_EL1.TBI0`, top-byte-ignore for the lower half of the address space (bit 37). -/
+def tbi0 (tcr : Asl.Bits) : Bool := tcr.v.getLsbD 37
+
+/-- `TCR_EL1.TBI1`, top-byte-ignore for the upper half of the address space (bit 38). -/
+def tbi1 (tcr : Asl.Bits) : Bool := tcr.v.getLsbD 38
+
 /-! ## The environment a Kraken program runs in
 
 `Inv σ` is what holds of the processor throughout: a user process (EL0) in AArch64 state. Each
@@ -57,12 +63,19 @@ structure Inv (σ : St) : Prop where
   /-- Addresses are untagged: top-byte-ignore is off for both halves of the address space
   (`TCR_EL1.TBI0`, `TCR_EL1.TBI1`), so an address's top byte is part of it, as in Kraken
   (`GAPS.md`). -/
-  untagged : σ._TCR_EL1.w = 64 ∧ ¬σ._TCR_EL1.v.getLsbD 37 ∧ ¬σ._TCR_EL1.v.getLsbD 38
+  untagged : σ._TCR_EL1.w = 64 ∧ tbi0 σ._TCR_EL1 = false ∧ tbi1 σ._TCR_EL1 = false
+  /-- The processor is not in an illegal state (`PSTATE.IL`). The step glue does not make the
+  illegal-state check the architecture makes before each instruction, so it is assumed away
+  (`GAPS.md`, GAP-6). -/
+  legal : σ.PSTATE.IL = ⟨1, 0⟩
+  /-- Software step is not active (`PSTATE.SS`). The step glue does not model the software-step
+  state machine, so it is assumed away (`GAPS.md`, GAP-6). -/
+  noStep : σ.PSTATE.SS = ⟨1, 0⟩
 
 /-- What no instruction in scope changes: the state the clauses of `Inv` read, so that a step
 keeps them. -/
 def _root_.KrakenASL.Spec.St.fixed (σ : St) :=
-  (σ.PSTATE.EL, σ.PSTATE.nRW, σ.oracle_IsFeatureImplemented, σ._TCR_EL1)
+  (σ.PSTATE.EL, σ.PSTATE.nRW, σ.PSTATE.IL, σ.PSTATE.SS, σ.oracle_IsFeatureImplemented, σ._TCR_EL1)
 
 /-! ## Related states
 

@@ -15,5 +15,18 @@ clause of `Inv` or a limit of `step`.
 - **GAP-5 Interrupts and asynchronous exceptions.** One instruction runs to completion; asynchronous
   events between instructions are outside the model.
 
+- **GAP-6 Per-instruction checks of the top-level loop.** Arm's spec does not publish the loop that
+  runs before each instruction, and `step` does not make its checks. Two are assumed away by
+  `Inv`: the illegal-state check (`Inv.legal`, `PSTATE.IL = 0`) and software step (`Inv.noStep`,
+  `PSTATE.SS = 0`). A debugger single-stepping the program, or an exception return that sets
+  `PSTATE.IL`, is outside the model.
+- **GAP-7 Branch target identification (BTI).** Not assumed away, and not modelled. On a processor
+  with BTI, after an indirect branch into a guarded page (the guarded-page flag is set by fetch,
+  GAP-1) the next instruction must be a landing pad or it raises a Branch Target exception. The
+  spec reaches this check only through fetch and the top-level loop, which `step` does not run, so
+  the model executes an instruction that hardware would fault on. Kraken does not model BTI either.
+  Programs whose correctness depends on BTI faults are not covered; this matters for branches and
+  will be revisited when they are proved.
+
 Every other feature and implementation-defined choice is unconstrained: the theorems quantify over
 the spec state's `oracle_*` fields.
