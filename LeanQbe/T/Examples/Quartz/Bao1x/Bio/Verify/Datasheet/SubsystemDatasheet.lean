@@ -17,6 +17,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HostSyncGlue
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Baochip-1x BIO Layer L4: Host SFR / FIFO / Event / IRQ / Quantum / GPIO Datasheet
@@ -57,17 +58,11 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HostSyncGlue
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (fin4_cases_mk)
 
 public section
 
 /-! ## 1. Host SFR / Alias Pages / FIFO Across Clock Domains (`<= std3`) -/
-
-private theorem fin4_cases_ds (i : Fin 4) :
-    i = ⟨0, by decide⟩ ∨ i = ⟨1, by decide⟩ ∨ i = ⟨2, by decide⟩ ∨ i = ⟨3, by decide⟩ := by
-  rcases i with ⟨n, hn⟩
-  match n with
-  | 0 => left; rfl | 1 => right; left; rfl
-  | 2 => right; right; left; rfl | 3 => right; right; right; rfl | n + 4 => omega
 
 /-- **Alias-Page Exact Equivalence (`pages_p` TXF/RXF/EVENT_SET/EVENT_CLR/FLEVEL/EVENT_STATUS):**
 Composes `qBioSfrBank_alias_exact_match`, `qBioAliasSfrBank_txf_rxf_effects`, and
@@ -224,7 +219,7 @@ theorem fifoHub_host_push_wins (k : Fin 4) (inp : FifoHubIn)
       (.cons (qFifoHubChannel 2 (QExpr.var inp.toQ)).interp.1
       (.cons (qFifoHubChannel 3 (QExpr.var inp.toQ)).interp.1 .nil))) := rfl
   dsimp only
-  rcases fin4_cases_ds k with rfl | rfl | rfl | rfl
+  rcases fin4_cases_mk k with rfl | rfl | rfl | rfl
   · have hc := hCh 0 (by decide) hPush hNoAlias
     rw [hwe, hwd]; exact ⟨by rw [(bv4_pack_bits_cast _ _ _ _).1, hc.2]; rfl, hc.1⟩
   · have hc := hCh 1 (by decide) hPush hNoAlias
@@ -267,7 +262,7 @@ theorem fifoHub_host_pull_wins (k : Fin 4) (inp : FifoHubIn)
          (qFifoHubChannel 0 (QExpr.var inp.toQ)).interp.2.2).cast
           (Nat.add_comm 1 1)).cast (Nat.add_comm 1 2)).cast (Nat.add_comm 1 3) := rfl
   rw [hre]
-  rcases fin4_cases_ds k with rfl | rfl | rfl | rfl
+  rcases fin4_cases_mk k with rfl | rfl | rfl | rfl
   · rw [(bv4_pack_bits_cast _ _ _ _).1, hCh 0 hPull]; rfl
   · rw [(bv4_pack_bits_cast _ _ _ _).2.1, hCh 1 hPull]; rfl
   · rw [(bv4_pack_bits_cast _ _ _ _).2.2.1, hCh 2 hPull]; rfl
@@ -351,7 +346,7 @@ theorem bio_host_txf_write_pushes_fifo
   have hFdin : sfrOut2.fdin.getD 0#32 k.1 = wdata := hApb.2.1
   have hPushBit : sfrOut2.push.extractLsb' k.1 1 = 1#1 := by
     rw [hApb.2.2.1]
-    rcases fin4_cases_ds k with rfl | rfl | rfl | rfl <;> decide
+    rcases fin4_cases_mk k with rfl | rfl | rfl | rfl <;> decide
   have hCdcEq :
       cdcL2pRun4Outs rst0 rst1 rst2 rst3 (sfrOut2.push.extractLsb' k.1 1) = (1#1, 0#1) := by
     rw [hPushBit]; exact cdcL2pRun4Outs_one rst0 rst1 rst2 rst3
@@ -364,7 +359,7 @@ theorem bio_host_txf_write_pushes_fifo
   let hubInEff : FifoHubIn :=
     { hubIn with push_sync := 1#4 <<< k.1, fdin_sync := sfrOut2.fdin }
   have hPushLsb : (1#4 <<< k.1 : BitVec 4).getLsbD k.1 = true := by
-    rcases fin4_cases_ds k with rfl | rfl | rfl | rfl <;> decide
+    rcases fin4_cases_mk k with rfl | rfl | rfl | rfl <;> decide
   have hHub := fifoHub_host_push_wins k hubInEff (by dsimp only [hubInEff]; exact hPushLsb) hNoAlias
   have hWe1 :
       (FifoHubOut.ofQ (evalQFns qFifoHub.body hubInEff.toQ)).regfifo_we.extractLsb' k.1 1 =
@@ -466,7 +461,7 @@ theorem bio_fifo_to_host_rxf_read_pulls_fifo
     rw [hApb.2.1, hFdoutLink, hRbEq, hRbData]
   have hPullBit : sfrOut2.pull.extractLsb' k.1 1 = 1#1 := by
     rw [hApb.2.2.1]
-    rcases fin4_cases_ds k with rfl | rfl | rfl | rfl <;> decide
+    rcases fin4_cases_mk k with rfl | rfl | rfl | rfl <;> decide
   have hCdcEq :
       cdcL2pRun4Outs rst0 rst1 rst2 rst3 (sfrOut2.pull.extractLsb' k.1 1) = (1#1, 0#1) := by
     rw [hPullBit]; exact cdcL2pRun4Outs_one rst0 rst1 rst2 rst3
@@ -474,7 +469,7 @@ theorem bio_fifo_to_host_rxf_read_pulls_fifo
   have hPulse3 := congrArg Prod.snd hCdcEq
   let hubInEff : FifoHubIn := { hubIn with pull_sync := (1#4 <<< k.1) }
   have hPullLsb : (1#4 <<< k.1 : BitVec 4).getLsbD k.1 = true := by
-    rcases fin4_cases_ds k with rfl | rfl | rfl | rfl <;> decide
+    rcases fin4_cases_mk k with rfl | rfl | rfl | rfl <;> decide
   have hHubRe := fifoHub_host_pull_wins k hubInEff (by dsimp only [hubInEff]; exact hPullLsb)
   have hRe1 :
       (FifoHubOut.ofQ (evalQFns qFifoHub.body hubInEff.toQ)).regfifo_re.extractLsb' k.1 1 =
@@ -525,10 +520,10 @@ theorem bio_disabled_cores_cannot_op_fifo
   dsimp only at hHub ⊢
   have hWe0 :
       (FifoHubOut.ofQ (evalQFns qFifoHub.body hubIn.toQ)).regfifo_we.extractLsb' k.1 1 = 0#1 := by
-    rw [hHub.1]; rcases fin4_cases_ds k with rfl | rfl | rfl | rfl <;> decide
+    rw [hHub.1]; rcases fin4_cases_mk k with rfl | rfl | rfl | rfl <;> decide
   have hRe0 :
       (FifoHubOut.ofQ (evalQFns qFifoHub.body hubIn.toQ)).regfifo_re.extractLsb' k.1 1 = 0#1 := by
-    rw [hHub.2]; rcases fin4_cases_ds k with rfl | rfl | rfl | rfl <;> decide
+    rw [hHub.2]; rcases fin4_cases_mk k with rfl | rfl | rfl | rfl <;> decide
   let idleIn : RegFifoIn :=
     { reset := 0#1
     , wdata := (FifoHubOut.ofQ (evalQFns qFifoHub.body hubIn.toQ)).regfifo_wdata.getD 0#32 k.1

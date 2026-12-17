@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Baochip-1x BIO Instruction Memory Wrapper (`Ram_1rw_s` + `rbspmux`) & `bioram1kx32` Model
@@ -57,6 +58,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_ofBool_eq0)
 
 /-! ## 1. RTL Wrapper & External `bioram1kx32` Port / State Schemas (`quartz_struct!`) -/
 
@@ -202,10 +204,6 @@ theorem qImemRam_wf : qImemRam.Wf :=
   }
   (st', out)
 
-private theorem bv1_ofBool_eq_zero (b : BitVec 1) :
-    BitVec.ofBool (b == 0#1) = ~~~b := by
-  revert b; decide
-
 private theorem qByteExpand4_val_eq (m : BitVec 4) :
     QBinop.app.interp
       (QBinop.app.interp
@@ -247,7 +245,7 @@ theorem qImemRam_stepFn_eq (st : ImemRamState) (inp : ImemRamIn) :
   dsimp only [imemRamStepSpec]
   rw [h1]
   dsimp only [wenb]
-  rw [qByteExpand4_val_eq, bv1_ofBool_eq_zero]
+  rw [qByteExpand4_val_eq, bv1_ofBool_eq0]
 
 /-- Wrapper transparency: with BIST/ATPG inactive, `qImemRam` forwards `rb_q` to `q` and
 `(ce_n, wr_n, expandByteMask4 wr_mask_n, addr, d)` to `bioram1kx32`. -/

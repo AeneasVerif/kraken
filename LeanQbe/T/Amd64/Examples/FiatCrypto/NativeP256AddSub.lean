@@ -34,9 +34,6 @@ open LeanQbe.T.Amd64.AsmV2.ImageCheck in
 x64_native_image p256ASImg := p256ASCert.code exports ["p256_add", "p256_sub", "p256_opp",
   "p256_selectznz", "p256_add_limbs", "p256_sub_limbs", "p256_opp_limbs", "p256_selectznz_limbs"]
 
-private def isX64RetDir : x64Target.toIsa.Directive → Bool
-  | .instr (.regular _ _ .ret) => true | _ => false
-
 fiat_doit_audit! p256AS_x64_abiClean_raw p256AS_x64_doit_raw p256AS_x64_core_fns_eq
   p256AS_x64_core_branchless_raw p256ASX64AbiClean p256ASX64DoitSafe p256ASX64CoreBranchless
   p256AS_x64_abiClean p256AS_x64_doit_syntactic p256AS_x64_core_branchless

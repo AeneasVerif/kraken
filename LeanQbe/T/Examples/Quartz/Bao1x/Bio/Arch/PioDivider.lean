@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Baochip-1x BIO `pio_divider` Quartz Model
@@ -53,6 +54,8 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_and_ofBool_pair bv1_ofBool_eq_zero_bv
+  bv1_ofBool_ne_zero bv1_or_ofBool_pair)
 
 /-! ## 1. RTL Port & State Schemas (`quartz_struct!`) -/
 
@@ -163,21 +166,6 @@ theorem qPioDivider_wf : qPioDivider.Wf :=
     else st
   (st', { penable := penable })
 
-private theorem bv1_ofBool_ne_zero (b : Bool) : (BitVec.ofBool b != 0#1) = b := by
-  cases b <;> decide
-
-private theorem bv1_ofBool_eq_zero (b : Bool) :
-    BitVec.ofBool (BitVec.ofBool b == 0#1) = BitVec.ofBool (!b) := by
-  cases b <;> decide
-
-private theorem bv1_and_ofBool (a b : Bool) :
-    (BitVec.ofBool a &&& BitVec.ofBool b) = BitVec.ofBool (a && b) := by
-  cases a <;> cases b <;> decide
-
-private theorem bv1_or_ofBool (a b : Bool) :
-    (BitVec.ofBool a ||| BitVec.ofBool b) = BitVec.ofBool (a || b) := by
-  cases a <;> cases b <;> decide
-
 private theorem bv1_xor_ofBool (a b : Bool) :
     (BitVec.ofBool a ^^^ BitVec.ofBool b) = BitVec.ofBool (a != b) := by
   cases a <;> cases b <;> decide
@@ -242,7 +230,8 @@ theorem qPioDivider_stepFn_eq (st : PioDividerState) (inp : PioDividerIn) :
   dsimp only [pioDividerStepSpec, pioDividerResetState]
   rw [h1]
   dsimp only [useDivQ, divint1Q, divQ, divSubQ, wrapQ, divHalfQ, penRunQ, penableQ]
-  simp only [div_cast_eq, bv1_and_eq_ofBool, bv1_and_ofBool, bv1_ofBool_eq_zero, bv1_or_ofBool,
+  simp only [div_cast_eq, bv1_and_eq_ofBool, bv1_and_ofBool_pair, bv1_ofBool_eq_zero_bv,
+    bv1_or_ofBool_pair,
     bv1_xor_ofBool, bv1_ofBool_ne_zero, bv24_ule_eq, bv24_ult_eq, divHalf_toNat]
   have hne : (!(di == 0#16)) = (di != 0#16) := by
     cases h : (di == 0#16) <;> simp [bne, h]

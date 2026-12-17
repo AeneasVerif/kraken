@@ -23,6 +23,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.Loop
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.Crypto.ArithKit
 
 /-!
 # Core Callee Functional Specifications & `wp` Proofs (`CoreProofs.lean`)
@@ -44,6 +45,7 @@ namespace LeanQbe.T.Examples.Crypto.ChaChaPoly
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil LeanQbe.T.SemExt
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Crypto.ArithKit (bv64_or_xor_eq_zero_iff)
 
 /-! ## 1. Byte-Slice, `array32`, and `array64` Marshaling Lemmas -/
 
@@ -680,16 +682,6 @@ public theorem list2_eq {α : Type} {xs : List α} (h : xs.length = 2) :
     ∃ x0 x1, xs = [x0, x1] := by
   rcases xs with _ | ⟨x0, _ | ⟨x1, _ | _⟩⟩ <;> simp at h
   exact ⟨x0, x1, rfl⟩
-
-private theorem bv64_or_xor_eq_zero_iff (a0 a1 b0 b1 : BitVec 64) :
-    ((a0 ^^^ b0) ||| (a1 ^^^ b1)) = 0#64 ↔ a0 = b0 ∧ a1 = b1 := by
-  constructor
-  · intro h
-    have hb : ∀ i (hi : i < 64), a0[i] = b0[i] ∧ a1[i] = b1[i] := fun i _ => by
-      simpa using congrArg (fun v => v[i]) h
-    exact ⟨BitVec.eq_of_getElem_eq fun i hi => (hb i hi).1,
-      BitVec.eq_of_getElem_eq fun i hi => (hb i hi).2⟩
-  · rintro ⟨rfl, rfl⟩; simp
 
 public theorem ctEq16_wp (Γ : Env) :
     ∀ args m Q X, ctEq16Spec args m Q X → Func.wp Γ ctEq16Body args m Q X := by

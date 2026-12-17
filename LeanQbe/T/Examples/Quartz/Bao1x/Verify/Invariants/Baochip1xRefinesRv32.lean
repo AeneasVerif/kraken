@@ -9,7 +9,9 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreRefinesDispatch
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_not_not)
 @[expose] public section
 
 /-!
@@ -134,9 +136,6 @@ def projCmdsFromBaochip1xOut (out : Baochip1xOut.interp) : CacheRams16Cmd :=
   projCmdsFromVexCacheSramsOut (baochip1xOutCacheSrams out)
 
 /-! ## 2. 16-Macro Cache SRAM Wrapper Transparency (`qStepVexCacheSrams_projCmds_transparent`) -/
-
-private theorem bv1_not_not (b : BitVec 1) : ~~~(~~~b) = b := by
-  revert b; decide
 
 private theorem projRamCmdUnmasked_qRam1w1rs (g : SramGeom) (hMask : g.maskW = 0)
     (obs : (RamObsState g.dataW).interp) (inp : (RamIn g).interp)

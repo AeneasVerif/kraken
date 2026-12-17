@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0Early
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0Mtvec
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Early-Init Segment 2 (`stMidB2 → stB2 → stIrq1 → stB3 → stIrq2 → stB4 → stTim → stB5`)
@@ -22,9 +23,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore
 
 open Kraken.RISCV
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
-
-private theorem es_false {b : Bool} (h : ¬b = true) : b = false := by
-  cases b; rfl; exact absurd rfl h
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (es_false)
 
 private theorem es2_chunk_step (x : BitVec 32) {c : FCache} (hC : FCacheValid earlyAvoidAll c)
     {n pc1 dt1 : Nat} {s0 : FState} {regs1 lo1 hi1 : FChunks (Nat × Nat)} {st0 : MmioState 32}

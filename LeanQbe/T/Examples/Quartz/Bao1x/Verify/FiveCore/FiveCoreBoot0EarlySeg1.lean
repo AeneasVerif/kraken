@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0EarlySnaps
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Early-Init Segment 1 (`0x6000_0000 → stCu → stB1 → stClk → stMidB2`)
@@ -21,6 +22,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore
 
 open Kraken.RISCV
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (es_false)
 
 private def es1IsLeaf0 : FSram → Bool
   | .leaf 0 => true
@@ -30,9 +32,6 @@ private theorem es1IsLeaf0_eq {t : FSram} (h : es1IsLeaf0 t = true) : t = .leaf 
   cases t with
   | leaf v => cases v with | zero => rfl | succ _ => cases h
   | node _ _ _ _ => cases h
-
-private theorem es1_false {b : Bool} (h : ¬b = true) : b = false := by
-  cases b; rfl; exact absurd rfl h
 
 private theorem es1_chunk_step (x : BitVec 32) {c : FCache} (hC : FCacheValid earlyAvoidAll c)
     {n pc1 dt1 : Nat} {s0 : FState} {regs1 lo1 hi1 : FChunks (Nat × Nat)} {st0 : MmioState 32}
@@ -586,8 +585,8 @@ private theorem seg1_peel_A1 (x : BitVec 32) {stZ : MmioState 32}
             hCuM.2.1, hInvCu, nonSramEq_trans hNs1 (nonSramEq_trans hNs2 hNsCu),
             boot0NoBioMmio_trans_steps hB1.1 (boot0Steps_trans hB2.1 hBCu.1) hNb1
               (boot0NoBioMmio_trans_steps hB2.1 hBCu.1 hNb2 hNbCu), hCuM⟩
-        · rw [es1_false cCu] at hSome; simp at hSome
-    · rw [es1_false c1] at hSome; simp at hSome
+        · rw [es_false cCu] at hSome; simp at hSome
+    · rw [es_false c1] at hSome; simp at hSome
 
 private theorem seg1_peel_A2 (x : BitVec 32) {stCu : MmioState 32}
     (hInvCu : FiveCoreRealMemInv x stCu.mach.data.dmem)
@@ -790,13 +789,13 @@ private theorem seg1_peel_A2 (x : BitVec 32) {stCu : MmioState 32}
                                     hInvB1,
                                   hSnapClk.2.1, hInvClk, nonSramEq_trans hNs1 hNs2,
                                   boot0NoBioMmio_trans_steps hCuToB1 hB1ToClk.1 hNbA hNbB, hSnapClk⟩
-                              · rw [es1_false cClk] at hSome; simp at hSome
-                          · rw [es1_false cD4] at hSome; simp at hSome
-                      · rw [es1_false cD3] at hSome; simp at hSome
-                  · rw [es1_false cC0] at hSome; simp at hSome
-              · rw [es1_false cB1] at hSome; simp at hSome
-          · rw [es1_false cD2] at hSome; simp at hSome
-      · rw [es1_false cD1] at hSome; simp at hSome
+                              · rw [es_false cClk] at hSome; simp at hSome
+                          · rw [es_false cD4] at hSome; simp at hSome
+                      · rw [es_false cD3] at hSome; simp at hSome
+                  · rw [es_false cC0] at hSome; simp at hSome
+              · rw [es_false cB1] at hSome; simp at hSome
+          · rw [es_false cD2] at hSome; simp at hSome
+      · rw [es_false cD1] at hSome; simp at hSome
 
 public theorem early_seg1_trace (x : BitVec 32) :
     ∃ (stCu stB1 stClk stMidB2 : MmioState 32),

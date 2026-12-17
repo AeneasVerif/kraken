@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Baochip-1x BIO PicoRV32 Register File (`picorv32_regs_bio`)
@@ -49,6 +50,8 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRegsBio
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_and_eq_ofBool bv1_eq_zero_eq_not_ne
+  bv1_ofBool_ne_zero bv1_or_eq_ofBool)
 
 public section
 
@@ -357,22 +360,6 @@ private theorem qvec_modify_oob {α : Type} :
   | _ + 1, .cons _ _, 0, hi, _ => absurd hi (Nat.not_le_of_lt (Nat.zero_lt_succ _))
   | _ + 1, .cons hd tl, i + 1, hi, f => by
       simp only [QVec.modify, qvec_modify_oob tl i (Nat.le_of_succ_le_succ hi) f]
-
-private theorem bv1_and_eq_ofBool (a b : BitVec 1) :
-    (a &&& b) = BitVec.ofBool ((a != 0#1) && (b != 0#1)) := by
-  revert a b; decide
-
-private theorem bv1_or_eq_ofBool (a b : BitVec 1) :
-    (a ||| b) = BitVec.ofBool ((a != 0#1) || (b != 0#1)) := by
-  revert a b; decide
-
-private theorem bv1_eq_zero_eq_not_ne (a : BitVec 1) :
-    (a == 0#1) = !(a != 0#1) := by
-  revert a; decide
-
-private theorem bv1_ofBool_ne_zero (b : Bool) :
-    (BitVec.ofBool b != 0#1) = b := by
-  cases b <;> decide
 
 private theorem bv_app4_r2l (b3 b2 b1 b0 : BitVec 1) :
     b3 ++ (b2 ++ (b1 ++ b0)) = b3 ++ b2 ++ b1 ++ b0 := by

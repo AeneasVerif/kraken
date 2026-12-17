@@ -350,6 +350,10 @@ def x64DirNoCtl : Directive → Bool
 def x64ProgNoCtl (prog : List Directive) : Bool :=
   prog.all x64DirNoCtl
 
+/-- True iff directive `d` is an x86-64 `ret` instruction. -/
+def isX64RetDir : Directive → Bool
+  | .instr (.regular _ _ .ret) => true | _ => false
+
 /-- True iff `op` satisfies the Intel DOIT / AMD constant-time instruction set contract
 (rejecting variable-latency hardware division `.div` and `.idiv`, and string `rep`). -/
 def x64OpIsDoit {w : Width} (op : Operation w) : Bool :=

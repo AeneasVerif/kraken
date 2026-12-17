@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Baochip-1x OSS BIO Channel (`axil_cdc` → `axi2ahb` → `AHB2APB`)
@@ -66,6 +67,8 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Artifacts
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_and_spec bv1_eq0_eq_not_eq1 bv1_ne0_eq_eq1
+  bv1_ofBool_eq0 bv1_ofBool_eq1 bv1_or_eq1)
 
 public section
 
@@ -447,15 +450,6 @@ theorem qBioChannel_wf (base : BitVec 24) : (qBioChannel base).Wf := by
   , prot := 0#4, size := a2aO0.hsize.zeroExtend 3, trans := a2aO0.htrans
   , wdata := a2aO0.hwdata, write := a2aO0.hwrite, sel := 0#1
   , prdata := inp.prdata, pready := inp.pready, pslverr := inp.pslverr }
-private theorem bv1_ne0_eq1 (x : BitVec 1) : (x != 0#1) = (x == 1#1) := by revert x; decide
-private theorem bv1_or_eq1 (a b : BitVec 1) :
-    ((a ||| b) == 1#1) = ((a == 1#1) || (b == 1#1)) := by revert a b; decide
-private theorem bv1_and_ofBool (a b : BitVec 1) :
-    (a &&& b) = BitVec.ofBool ((a == 1#1) && (b == 1#1)) := by revert a b; decide
-private theorem bv1_eq0_not (x : BitVec 1) : (x == 0#1) = !(x == 1#1) := by revert x; decide
-private theorem bv1_ofBool_eq1 (b : Bool) : (BitVec.ofBool b == 1#1) = b := by cases b <;> rfl
-private theorem bv1_not_to_ofBool (x : BitVec 1) : BitVec.ofBool (x == 0#1) = ~~~x := by
-  revert x; decide
 private theorem bv1_not_eq1 (x : BitVec 1) : ((~~~x) == 1#1) = !(x == 1#1) := by revert x; decide
 private theorem bv1_ofBool_not_eq1 (x : BitVec 1) : BitVec.ofBool (!(x == 1#1)) = ~~~x := by
   revert x; decide
@@ -476,7 +470,7 @@ private theorem qAxilCdcOut_eq (st : AxilCdcState) :
     AxilCdcState.toQ, AxilCdcWrState.toQ, AxilCdcRdState.toQ,
     AxilCdcWrSDomState.toQ, AxilCdcWrMDomState.toQ, AxilCdcRdSDomState.toQ, AxilCdcRdMDomState.toQ,
     AxilCdcOut.ofQ, AxilReq.ofQ, AxilRsp.ofQ, AxilAddr.ofQ, AxilW.ofQ, AxilB.ofQ, AxilR.ofQ]
-  simp only [bv1_not_to_ofBool]
+  simp only [bv1_ofBool_eq0]
 private theorem qAxi2AhbOut_eq (st : Axi2AhbState) :
     Axi2AhbOut.ofQ (qAxi2AhbOut.eval st.toQ) = axi2AhbOutSpec st := by
   cases st with | mk cmd ctrl wr rd =>
@@ -494,7 +488,7 @@ private theorem qAxi2AhbOut_eq (st : Axi2AhbState) :
     Axi2AhbState.toQ, Axi2AhbCmdState.toQ, Axi2AhbCtrlState.toQ,
     Axi2AhbWrFifoState.toQ, Axi2AhbRdFifoState.toQ, PrgenFifo32State.toQ, PrgenFifo38State.toQ,
     Axi2AhbOut.ofQ]
-  simp only [bv1_eq0_not, bv1_ofBool_eq1, bv1_and_ofBool, bv1_not_eq1, bv1_ofBool_not_eq1]
+  simp only [bv1_eq0_eq_not_eq1, bv1_ofBool_eq1, bv1_and_spec, bv1_not_eq1, bv1_ofBool_not_eq1]
 
 /-- **Exact 3-module decomposition of `stepBioChannel`:** decomposes one step of `qBioChannel base`
 identically into `stepCdc`, `stepAxi2Ahb`, and `stepAhb2Apb base` without unfolding any sub-FSM. -/
@@ -544,7 +538,7 @@ theorem stepBioChannel_split (base : BitVec 24) (st : BioChanState) (inp : BioCh
     Axi2AhbIn.toQ, Axi2AhbOut.toQ, Ahb2ApbIn.toQ, Ahb2ApbState.toQ,
     AxilCdcOut.ofQ, AxilRsp.ofQ, AxilB.ofQ, AxilR.ofQ, Ahb2ApbOut.ofQ,
     Ahb2ApbState.ofQ, BitVec.zeroExtend]
-  simp only [bv1_ne0_eq1, bv1_or_eq1, bv1_ofBool_eq1]
+  simp only [bv1_ne0_eq_eq1, bv1_or_eq1, bv1_ofBool_eq1]
   cases h1 : (tkP == 1#1) <;> cases h2 : (pRst == 1#1) <;>
     simp only [Bool.true_or, Bool.false_or, Bool.false_eq_true, ↓reduceIte,
       Axi2AhbState.ofQ_toQ]

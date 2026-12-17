@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 public section
 
@@ -42,6 +43,7 @@ open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_ofBool_eq0)
 
 /-! ## 1. Named `Ram1w1rsCmd`, `RamIn`, and `RamOut` Field Projections (`qget`) -/
 
@@ -188,9 +190,6 @@ theorem SyncRamStep.deterministic_no_rdw {addrW dataW maskW : Nat}
         0#g.dataW
     raw.setWidth (w + 1)
 
-private theorem isZero_eq_not (b : BitVec 1) : BitVec.ofBool (b == 0#1) = ~~~b := by
-  revert b; decide
-
 private theorem qByteExpand4_val_eq (m : BitVec 4) :
     QBinop.app.interp
       (QBinop.app.interp
@@ -229,7 +228,7 @@ theorem qRam1w1rs_functional_transparent (g : SramGeom) (modName : String)
       ramMacBCenb, ramMacBAb, ramMacBDb, ramMacBWenb,
       ramInCmBist, ramInCmAtpg, ramInBbOutQa, ramInRd, ramInWr, ramInCmd, ramCmdRd, ramCmdWr,
       ramRdEn, ramRdAddr, ramWrEn, ramWrMask, ramWrAddr, ramWrData] at *
-    simp [hAtpg, hBist, isZero_eq_not]
+    simp [hAtpg, hBist, bv1_ofBool_eq0]
     try dsimp only [QExpr.interp, QUnop.interp, QPath.get, QType.structGetAt]
     try simp
     try rw [qByteExpand4_val_eq]

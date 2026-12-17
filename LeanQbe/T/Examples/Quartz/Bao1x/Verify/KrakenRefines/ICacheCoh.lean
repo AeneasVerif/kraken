@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.PipeInv
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreCpuStepView
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 public section
 
@@ -34,18 +35,9 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify QuartzSimp SramModel
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs CacheSpecs CsrMmuSpecs
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreBridge
   CoreInvConcrete CoreInvPreservation
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (extract_append_eq)
 
 /-! ## 1. BitVec, Byte-Extraction & Unmasked SRAM Helpers -/
-
-private theorem bv_extract_append_eq {w s a b : Nat} (x : BitVec w) :
-    x.extractLsb' (s + b) a ++ x.extractLsb' s b = x.extractLsb' s (a + b) := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and]
-  by_cases h : i < b
-  · simp [h]
-  · have hle := Nat.le_of_not_lt h
-    have hlt : i - b < a := by rw [Nat.sub_lt_iff_lt_add hle]; exact hi
-    simp [h, hlt, Nat.add_assoc, Nat.add_sub_of_le hle]
 
 private theorem bv2_lt3_of_ne3 : ∀ x : BitVec 2, x ≠ 3#2 → x.toNat < 3 := by decide
 private theorem bv2_add1_toNat : ∀ x : BitVec 2, x ≠ 3#2 → (x + 1#2).toNat = x.toNat + 1 := by
@@ -120,7 +112,7 @@ private theorem bv_lineAddr_split (lineAddr : BitVec 27) (beat : BitVec 2) :
       (((lineAddr.extractLsb' 7 20 ++ lineAddr.extractLsb' 0 7) ++ beat) ++ 0#3) =
     BitVec.cast (by decide : 27 + 2 + 3 = 32) ((lineAddr ++ beat) ++ 0#3) := by
   have h : lineAddr.extractLsb' 7 20 ++ lineAddr.extractLsb' 0 7 = lineAddr :=
-    (bv_extract_append_eq (s := 0) (a := 20) (b := 7) lineAddr).trans BitVec.extractLsb'_eq_self
+    (extract_append_eq (s := 0) (a := 20) (b := 7) lineAddr).trans BitVec.extractLsb'_eq_self
   rw [h]
 
 private theorem bv_wordAlign32_from_bank64 (ppn : BitVec 20) (pageOff : BitVec 12) (j : Fin 4) :
@@ -202,7 +194,7 @@ private theorem bv_pcReg_extracts (pc : BitVec 32) :
   ⟨BitVec.extractLsb'_extractLsb'_of_le (by decide),
    BitVec.extractLsb'_extractLsb'_of_le (by decide),
    BitVec.extractLsb'_extractLsb'_of_le (by decide),
-   bv_extract_append_eq (s := 3) (a := 7) (b := 2) pc⟩
+   extract_append_eq (s := 3) (a := 7) (b := 2) pc⟩
 
 private theorem bv_fillLineAddr_split (ppn : BitVec 20) (set : BitVec 7) :
     (BitVec.cast (by decide : 20 + 7 = 27) (ppn ++ set)).extractLsb' 0 7 = set ∧
@@ -818,7 +810,7 @@ private theorem s1TagNoErr_of_inImg {img : ByteArray} {baseAddr : BitVec 32}
   let pc := (Fetch.FetchStateRec.ofQ (cpuFetch s.1)).pcReg
   have hPcSplit : BitVec.cast (by decide : 20 + 12 = 32)
       (pc.extractLsb' 12 20 ++ pc.extractLsb' 0 12) = pc := by
-    exact (bv_extract_append_eq (s := 0) (a := 20) (b := 12) pc).trans BitVec.extractLsb'_eq_self
+    exact (extract_append_eq (s := 0) (a := 20) (b := 12) pc).trans BitVec.extractLsb'_eq_self
   have hWA := bv_wordAlign32_from_bank64 (pc.extractLsb' 12 20) (pc.extractLsb' 0 12) ⟨0, by decide⟩
   dsimp only at hWA
   simp only [hPcSplit, (bv_pcReg_extracts pc).1, (bv_pcReg_extracts pc).2.1,

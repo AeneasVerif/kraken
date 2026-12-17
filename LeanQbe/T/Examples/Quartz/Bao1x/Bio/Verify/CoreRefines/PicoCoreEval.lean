@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Core
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.PicoDecodeEval
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Pure Lean Single-Cycle Evaluators & `evalQFns` Bridges for `qPicoRv32`
@@ -36,6 +37,8 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Decode
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.MemIf
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Fsm
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Core
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_and_eq_ofBool bv1_eq_zero_eq_not_ne
+  bv1_ofBool_ne_zero bv1_or_eq_ofBool bv_not_beq_bne)
 
 public section
 
@@ -573,21 +576,6 @@ public section
 
 /-! ## 2. Exact `evalQFns` & `qPicoRv32.stepFn` Equivalence Bridges (`<= std3`) -/
 
-private theorem bv1_and_ofBool (a b : BitVec 1) :
-    (a &&& b) = BitVec.ofBool ((a != 0#1) && (b != 0#1)) := by revert a b; decide
-
-private theorem bv1_or_ofBool (a b : BitVec 1) :
-    (a ||| b) = BitVec.ofBool ((a != 0#1) || (b != 0#1)) := by revert a b; decide
-
-private theorem bv1_not_ne0 (a : BitVec 1) :
-    (a == 0#1) = !(a != 0#1) := by revert a; decide
-
-private theorem bv1_ofBool_ne0 (b : Bool) :
-    (BitVec.ofBool b != 0#1) = b := by cases b <;> decide
-
-private theorem bv_not_beq_bne {w : Nat} (a b : BitVec w) :
-    (!(a == b)) = (a != b) := rfl
-
 private theorem bv_setWidth_32_extract5_toNat (x : BitVec 32) :
     ((x.extractLsb' 0 5).setWidth 32).toNat = (x.extractLsb' 0 5).toNat := by
   simp [BitVec.toNat_setWidth]; omega
@@ -627,7 +615,8 @@ theorem evalQFns_picoAluFn (inp : PicoAluIn) :
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue]
-  simp only [bv1_or_ofBool, bv1_ofBool_ne0, bv1_not_ne0, bv_setWidth_32_extract5_toNat,
+  simp only [bv1_or_eq_ofBool, bv1_ofBool_ne_zero, bv1_eq_zero_eq_not_ne,
+    bv_setWidth_32_extract5_toNat,
     Bool.or_assoc]
   erw [bv1_aluOut0_eq]
   rfl
@@ -643,7 +632,8 @@ theorem evalQFns_memCombFn (inp : MemCombIn) :
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue]
-  simp only [bv1_and_ofBool, bv1_or_ofBool, bv1_ofBool_ne0, bv1_not_ne0, bv_not_beq_bne,
+  simp only [bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_ofBool_ne_zero,
+    bv1_eq_zero_eq_not_ne, bv_not_beq_bne,
     BitVec.cast_eq, Bool.and_assoc, Bool.or_assoc]
   rfl
 
@@ -666,7 +656,8 @@ theorem evalQFns_stepMemIfFn (inp : StepMemIfIn) :
     QUnop.interp, QBinop.interp, QPath.get, QPath.upd, QPath.plug,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     QType.interp, QExpr.bfalse, QExpr.btrue]
-  simp only [QExpr.interp, bv1_and_ofBool, bv1_or_ofBool, bv1_ofBool_ne0, bv1_not_ne0,
+  simp only [QExpr.interp, bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_ofBool_ne_zero,
+    bv1_eq_zero_eq_not_ne,
     bv_not_beq_bne, Bool.and_assoc, Bool.or_assoc]
   have h1 := hexp (ExpandRvcMemIn.mk mrq c11 c4 c5 (BitVec.ofBool (mdp != 0#1 || mdr != 0#1)))
   dsimp only [ExpandRvcMemIn.toQ] at h1
@@ -686,7 +677,8 @@ theorem evalQFns_wbCombFn (inp : WbCombIn) :
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue]
-  simp only [bv1_and_ofBool, bv1_or_ofBool, bv1_ofBool_ne0, bv1_not_ne0, bv_not_beq_bne,
+  simp only [bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_ofBool_ne_zero,
+    bv1_eq_zero_eq_not_ne, bv_not_beq_bne,
     BitVec.cast_eq, Bool.and_assoc]
   rfl
 
@@ -707,7 +699,7 @@ theorem evalQFns_fsmFetchFn (inp : StepFsmIn) :
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue]
-  simp only [bv1_and_ofBool, bv1_ofBool_ne0, bv1_not_ne0, BitVec.cast_eq]
+  simp only [bv1_and_eq_ofBool, bv1_ofBool_ne_zero, bv1_eq_zero_eq_not_ne, BitVec.cast_eq]
   rfl
 
 /-- Exact bridge between `evalQFns Fsm.fsmLdRs1Fn` and `fsmLdRs1Eval`. -/
@@ -728,7 +720,8 @@ theorem evalQFns_fsmLdRs1Fn (inp : StepFsmIn) :
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue]
-  simp only [bv1_and_ofBool, bv1_or_ofBool, bv1_ofBool_ne0, bv1_not_ne0, bv_not_beq_bne,
+  simp only [bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_ofBool_ne_zero,
+    bv1_eq_zero_eq_not_ne, bv_not_beq_bne,
     BitVec.cast_eq, Bool.and_assoc, Bool.or_assoc]
   rfl
 
@@ -751,7 +744,7 @@ theorem evalQFns_fsmExecMemFn (inp : StepFsmIn) :
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue]
-  simp only [bv1_and_ofBool, bv1_or_ofBool, bv1_ofBool_ne0, bv1_not_ne0,
+  simp only [bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_ofBool_ne_zero, bv1_eq_zero_eq_not_ne,
     BitVec.cast_eq, Bool.and_assoc]
   rfl
 
@@ -801,7 +794,8 @@ theorem evalQFns_stepCpuFsmFn (inp : StepFsmIn) :
       QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd, QPath.plug,
       QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
       QType.interp, QExpr.bfalse, QExpr.btrue]
-    simp only [bv1_and_ofBool, bv1_or_ofBool, bv1_ofBool_ne0, bv1_not_ne0, bv_not_beq_bne,
+    simp only [bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_ofBool_ne_zero,
+    bv1_eq_zero_eq_not_ne, bv_not_beq_bne,
       Bool.and_assoc]
 
 /-- **Master Single-Cycle Step Bridge:** `qPicoRv32.stepFn` agrees identically with the pure
@@ -974,7 +968,7 @@ theorem qPicoRv32_stepFn_eq (st : PicoRv32State) (inp : PicoRv32In) :
     rcases m with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
     rcases mc with ⟨_, _, _, _, _, _, _, _, _, _, _, _⟩
     rcases fsmOut with ⟨_, _, _, _, _, _, _, _⟩
-    simp only [bv1_and_ofBool]
+    simp only [bv1_and_eq_ofBool]
     exact hdcF decIn
   apply QuartzSimp.qBind; intro memNextQ hmemNextQ
   let memIn : StepMemIfIn :=

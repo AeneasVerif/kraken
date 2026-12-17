@@ -18,6 +18,8 @@ import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
 import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 import LeanQbe.T.Examples.Crypto.Sha512.ProofsWp
+import LeanQbe.T.Examples.Crypto.ArithKit
+import LeanQbe.T.Examples.Crypto.WpKit
 
 /-!
 # Core WP Proofs, Memory Lemmas, & Wf/DOIT Checks (`Sha384.CoreProofs`)
@@ -35,21 +37,11 @@ open LeanQbe.T LeanQbe.T.SemExt LeanQbe.T.ProofUtil LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.FastInterp
 open LeanQbe.T.Examples.Crypto.Sha512.Spec LeanQbe.T.Examples.Crypto.Sha384.Spec
 open Std.ExtHashMap
+open LeanQbe.T.Examples.Crypto.ArithKit (n_add_lt n_mul8_add_div n_mul8_add_le n_mul8_add_lt
+  n_mul8_add_mod n_sub_lt)
+open LeanQbe.T.Examples.Crypto.WpKit (wp_jnz_var)
 
 private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem n_sub_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a := by
-  rw [Nat.sub_succ']; exact Nat.sub_lt (Nat.sub_pos_of_lt h) Nat.zero_lt_one
-private theorem n_mul8_add_le {i n m : Nat} (hi : i < n) (h : 8 * n ≤ m) : 8 * i + 8 ≤ m :=
-  Nat.le_trans (Nat.mul_succ 8 i ▸ Nat.mul_le_mul_left 8 (Nat.succ_le_of_lt hi)) h
-private theorem n_mul8_add_lt {k j m : Nat} (hk : k < m) (hj : j < 8) : 8 * k + j < 8 * m :=
-  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _)
-    (Nat.mul_succ 8 k ▸ Nat.mul_le_mul_left 8 (Nat.succ_le_of_lt hk))
-private theorem n_mul8_add_div {k j : Nat} (hj : j < 8) : (8 * k + j) / 8 = k := by
-  rw [Nat.mul_add_div (d_true rfl), Nat.div_eq_of_lt hj, Nat.add_zero]
-private theorem n_mul8_add_mod {k j : Nat} (hj : j < 8) : (8 * k + j) % 8 = j := by
-  rw [Nat.mul_add_mod, Nat.mod_eq_of_lt hj]
-private theorem n_add_lt {a b c d : Nat} (h : a + b ≤ c) (hd : decide (d < b) = true) : a + d < c :=
-  Nat.lt_of_lt_of_le (Nat.add_lt_add_left (d_true hd) a) h
 
 private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {t : Ty} {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs}
@@ -65,10 +57,6 @@ private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
     {t : Ty} {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs} (h : storeOk m t p)
     (hk : wp Γ Q X k (storeMem m t p v)) :
     wp Γ Q X (.store (t := t) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
-
-private theorem wp_jnz_var {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Bool} {e1 e2 : Expr Val Cont rs} (ht : c = true → wp Γ Q X e1 m)
-    (hf : c = false → wp Γ Q X e2 m) : wp Γ Q X (.jnz (Arg.var c) e1 e2) m := ⟨ht, hf⟩
 
 /-! ## 1. Pure BitVec, Endianness, Memory Helpers, & Streaming SHA-384 Chain -/
 public theorem k512Imm_eq {t : Nat} (ht : t < 80) : Sha512.k512Imm t = k512 t :=

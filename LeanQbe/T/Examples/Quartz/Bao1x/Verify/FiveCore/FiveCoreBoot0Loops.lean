@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0Exec
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # O(1) Loop-Induction, CSR, & Frame-Forget Combinators Over `FiveCoreBoot0Exec`
@@ -39,6 +40,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore
 open LeanQbe.T
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 open Kraken.RISCV
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv32_add_toNat_no_wrap)
 
 /-! ## 1. Pure LSB-First `Tree4` Range Setter & Register Forget (`@[expose] public`) -/
 
@@ -82,11 +84,6 @@ def rxRegsForgetCallerSaved (r : RxRegs) (a0Val : Option (BitVec 32)) : RxRegs :
 end -- @[expose] public section
 
 /-! ## 2. Private Arithmetic, `RxRegs`, & Single-Step Helpers -/
-
-private theorem bv32_add_ofNat_toNat_l {a : BitVec 32} {n : Nat} (h : a.toNat + n < 2 ^ 32) :
-    (a + BitVec.ofNat 32 n).toNat = a.toNat + n := by
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
 
 private theorem boot0StepsAvoids_single {env : MmioEnv 32} (P : BitVec 32 → Prop)
     {st st' : MmioState 32} (hSt : Boot0Step env st st') (hP : P (pc32 st)) :
@@ -419,7 +416,7 @@ theorem rx_sram_zero_loop_sound (env : MmioEnv 32) {x : BitVec 32}
       intro a ha1 ha2; rw [hD1, LeanQbe.T.mem_storeInt_def, hZ4]
       by_cases hIn : addr.toNat ≤ a.toNat ∧ a.toNat < addr.toNat + 4
       · have hEqA : addr + BitVec.ofNat 32 (a.toNat - addr.toNat) = a := by
-          apply BitVec.eq_of_toNat_eq; rw [bv32_add_ofNat_toNat_l (by omega)]; omega
+          apply BitVec.eq_of_toNat_eq; rw [bv32_add_toNat_no_wrap (by omega)]; omega
         have hStIn := storeBytes_get?_inside (m := st.mach.data.dmem) (a := addr)
           (bs := [0, 0, 0, 0]) (by simp) (i := a.toNat - addr.toNat) (by simp; omega)
         rw [hEqA] at hStIn; rw [hStIn]
@@ -429,7 +426,7 @@ theorem rx_sram_zero_loop_sound (env : MmioEnv 32) {x : BitVec 32}
       · rw [storeBytes_get?_outside (by simp) (fun j hj heq => by
           have hj4 : j < 4 := by simpa using hj
           have hN :=
-            congrArg BitVec.toNat heq; rw [bv32_add_ofNat_toNat_l (by omega)] at hN; omega)]
+            congrArg BitVec.toNat heq; rw [bv32_add_toNat_no_wrap (by omega)] at hN; omega)]
         exact hZero a ha1 ha2
     have hB01 := boot0StepsAvoids_trans
       (boot0StepsAvoids_single avoidP hS0 (by unfold pc32; rw [hPc, pc32_pc64]; exact hAv0))
@@ -568,7 +565,7 @@ theorem rx_clk_2fa0_loop_sound (env : MmioEnv 32) {t0 : Nat} {x : BitVec 32}
         intro a ha; rw [hD1, LeanQbe.T.mem_storeInt_def]
         exact storeBytes_get?_outside (by rw [Int.toBytes_length]; decide) (fun j hj heq => by
           rw [Int.toBytes_length] at hj
-          have hN := congrArg BitVec.toNat heq; rw [bv32_add_ofNat_toNat_l (by omega)] at hN; omega)
+          have hN := congrArg BitVec.toNat heq; rw [bv32_add_toNat_no_wrap (by omega)] at hN; omega)
       have hB01 := boot0StepsAvoids_trans
         (boot0StepsAvoids_single avoidP hS0 (by unfold pc32; rw [hPc, pc32_pc64]; exact hAv0))
         (boot0StepsAvoids_single avoidP hS1 (by
@@ -637,7 +634,7 @@ theorem rx_clk_2fa0_loop_sound (env : MmioEnv 32) {t0 : Nat} {x : BitVec 32}
             have hAE : RX_SRAM_LO_BASE + BitVec.ofNat 32 (4 * (5120 - (m' + 2))) = addr := by
               apply BitVec.eq_of_toNat_eq
               have hLB : RX_SRAM_LO_BASE.toNat = 0x6100_0000 := rfl
-              rw [bv32_add_ofNat_toNat_l (by omega), hAddrN]; omega
+              rw [bv32_add_toNat_no_wrap (by omega), hAddrN]; omega
             rw [hAE]
             have hSame : Mem.loadInt stEnd.mach.data.dmem addr 4 =
               Mem.loadInt s1.mach.data.dmem addr 4 := by
@@ -646,7 +643,7 @@ theorem rx_clk_2fa0_loop_sound (env : MmioEnv 32) {t0 : Nat} {x : BitVec 32}
               apply List.map_congr_left; intro i hi
               have hi4 : i < 4 := List.mem_range.mp hi
               have hEq3 := hOutE (addr + BitVec.ofNat 32 i)
-                (Or.inl (by rw [bv32_add_ofNat_toNat_l (by omega)]; omega))
+                (Or.inl (by rw [bv32_add_toNat_no_wrap (by omega)]; omega))
               rw [hEq3, hD3, hD2]
             rw [hSame]; exact hLoadSelf
           · exact hZEnd wIdx (by omega) h2
@@ -674,7 +671,7 @@ theorem rx_clk_2fa0_loop_sound (env : MmioEnv 32) {t0 : Nat} {x : BitVec 32}
         have hi4 : i < 4 := List.mem_range.mp hi
         have hLB : RX_SRAM_LO_BASE.toNat = 0x6100_0000 := rfl
         rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-        exact hOut' _ (Or.inr (by rw [bv32_add_ofNat_toNat_l (by omega)]; omega))
+        exact hOut' _ (Or.inr (by rw [bv32_add_toNat_no_wrap (by omega)]; omega))
       rw [hSame]; exact hM.2.2.2.1 wIdx w hw hGet
   · intro wIdx w hw hGet
     have hSame : Mem.loadInt st'.mach.data.dmem (RX_SRAM_HI_BASE + BitVec.ofNat 32 (4 * wIdx)) 4 =
@@ -685,7 +682,7 @@ theorem rx_clk_2fa0_loop_sound (env : MmioEnv 32) {t0 : Nat} {x : BitVec 32}
       have hi4 : i < 4 := List.mem_range.mp hi
       have hHB : RX_SRAM_HI_BASE.toNat = 0x611f_c000 := rfl
       rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-      exact hOut' _ (Or.inr (by rw [bv32_add_ofNat_toNat_l (by omega)]; omega))
+      exact hOut' _ (Or.inr (by rw [bv32_add_toNat_no_wrap (by omega)]; omega))
     rw [hSame]; exact hM.2.2.2.2 wIdx w hw hGet
 
 /-! ## 6. Generic O(1) 3-Instruction Register Countdown Loops (`delay36`, `delay2`, `clk_30d2/314c`)
@@ -997,7 +994,7 @@ theorem rx_erase_check_loop_sound (env : MmioEnv 32) {t0 : Nat} {x : BitVec 32}
     · rename_i hc; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
       rcases hc with ⟨rfl, hLo, hHi⟩; injection hv with hEq; subst hEq
       have hAE : base + BitVec.ofNat 32 (a.toNat - base.toNat) = a := by
-        apply BitVec.eq_of_toNat_eq; rw [bv32_add_ofNat_toNat_l (by omega)]; omega
+        apply BitVec.eq_of_toNat_eq; rw [bv32_add_toNat_no_wrap (by omega)]; omega
       have hr := hRead (a.toNat - base.toNat) (by omega) (t0 + dt)
       rwa [hAE] at hr
     · cases hv
@@ -1059,7 +1056,7 @@ theorem rx_erase_check_loop_sound (env : MmioEnv 32) {t0 : Nat} {x : BitVec 32}
       let s1 : RxState := { sc with pc := pc0 + 2#32, dt := sc.dt + 1 }
       let idx := n - (m + 1)
       let curAddr := base + BitVec.ofNat 32 idx
-      have hCurN : curAddr.toNat = base.toNat + idx := bv32_add_ofNat_toNat_l (by omega)
+      have hCurN : curAddr.toNat = base.toNat + idx := bv32_add_toNat_no_wrap (by omega)
       have hUnmI := hUnm idx (by omega)
       have hPc6 : (pc0 + 2#32) + BitVec.ofNat 32 4 = pc0 + 6#32 := by rw [BitVec.add_assoc]; rfl
       have hEx1 : rxExecOp x mmioExp 4 (.LBU .a2 { base := .a0, offset := .int64 0 }) s1 =
@@ -1323,8 +1320,8 @@ theorem rx_memcpy_rom_to_mmio_sound (env : MmioEnv 32) {t0 : Nat} {x : BitVec 32
       let idx := n - (m + 1)
       let curS := src + BitVec.ofNat 32 (4 * idx)
       let curD := dst + BitVec.ofNat 32 (4 * idx)
-      have hCurSN : curS.toNat = src.toNat + 4 * idx := bv32_add_ofNat_toNat_l (by omega)
-      have hCurDN : curD.toNat = dst.toNat + 4 * idx := bv32_add_ofNat_toNat_l (by omega)
+      have hCurSN : curS.toNat = src.toNat + 4 * idx := bv32_add_toNat_no_wrap (by omega)
+      have hCurDN : curD.toNat = dst.toNat + 4 * idx := bv32_add_toNat_no_wrap (by omega)
       have hAlS : isAligned .W32 curS = true := by
         unfold isAligned; rw [beq_iff_eq]; apply BitVec.eq_of_toNat_eq
         rw [BitVec.extractLsb'_toNat, hCurSN]; change (src.toNat + 4 * idx) % 4 = 0; omega
@@ -1341,7 +1338,7 @@ theorem rx_memcpy_rom_to_mmio_sound (env : MmioEnv 32) {t0 : Nat} {x : BitVec 32
           some (boot0ByteAt (curS.toNat + j - 0x6000_0000)) := by
         intro j hj; unfold rxReadRoByte rxReadRoByteGen; dsimp only
         have hN : (curS + BitVec.ofNat 32 j).toNat = curS.toNat + j :=
-          bv32_add_ofNat_toNat_l (by omega)
+          bv32_add_toNat_no_wrap (by omega)
         rw [hN]
         have hc : (0x6000_0000 ≤ curS.toNat + j && curS.toNat + j < 0x6000_0000 + 93296) = true :=
           by
@@ -1514,7 +1511,7 @@ theorem rx_memcpy_rom_to_mmio_sound (env : MmioEnv 32) {t0 : Nat} {x : BitVec 32
         have hUltT : ((dst + BitVec.ofNat 32 (4 * (n - (m' + 1)))).ult
             (dst + BitVec.ofNat 32 (4 * n))) = true := by
           unfold BitVec.ult
-          rw [bv32_add_ofNat_toNat_l (by omega), bv32_add_ofNat_toNat_l (by omega)]
+          rw [bv32_add_toNat_no_wrap (by omega), bv32_add_toNat_no_wrap (by omega)]
           exact decide_eq_true (by omega)
         have hEx4 : rxExecOp x mmioNone 4 (.BLTU .t6 .a3 (.int64 (-10))) s4 =
             some { s4 with pc := 0x6001_3eb4#32, dt := sc.dt + 5 } := by

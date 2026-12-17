@@ -11,7 +11,9 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_not_not)
 @[expose] public section
 
 /-!
@@ -163,9 +165,6 @@ private theorem bv1_ne_11 (a b : BitVec 11) :
 private theorem bv1_and_assoc (a b c : BitVec 1) :
     a &&& (b &&& c) = (a &&& b) &&& c := by
   revert a b c; decide
-
-private theorem bv1_not_not (b : BitVec 1) : ~~~(~~~b) = b := by
-  revert b; decide
 
 /-- `projRamCmdUnmasked` on `RamOut geom1024x32` agrees identically with
 `SocBridge.mboxCmdFromRamOut`. -/

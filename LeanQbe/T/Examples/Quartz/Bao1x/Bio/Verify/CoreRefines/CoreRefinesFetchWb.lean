@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesRel
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # M3 Core Machinery: Fetch DAG, Writeback Commit/Stall, Read Phase & Wait-State Stuttering
@@ -39,6 +40,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.MemIf
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Fsm
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Core
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv32_bit1_extract bv32_getElem1_eq)
 
 public section
 
@@ -81,10 +83,6 @@ private theorem bv32_word_inc_lit {pc : BitVec 32}
     (h0 : pc.getLsbD 0 = false) (h1 : pc.getLsbD 1 = true) :
     (pc.extractLsb' 1 31).extractLsb' 1 30 + 1#30 ++ 0#2 = pc + 2#32 &&& 4294967292#32 := by
   simpa using bv32_word_inc_eq_add2_align4 h0 h1
-
-private theorem bv32_getElem1_eq {pc : BitVec 32} {b : Bool} (h : pc.getLsbD 1 = b) :
-    pc[1] = b := by
-  rw [← BitVec.getLsbD_eq_getElem]; exact h
 
 theorem applyHwOutToShared_no_bus_write (cid : CoreId) (shared : BioSharedState)
     (out : PicoRv32Out) (memReady : Bool)
@@ -377,11 +375,6 @@ from a `FetchMemInv` state at `pc32`. -/
     q'.core.mem.mem_la_secondword = 0#1 ∧ q'.core.mem.last_mem_valid = 0#1 ∧
     q'.core.dec.decoder_trigger = 0#1 ∧
     PhwInvNext cid shared pc32 q'.core.mem)
-
-private theorem bv32_bit1_extract (pc32 : BitVec 32) :
-    ((pc32.extractLsb' 1 31).extractLsb' 0 1 != 0#1) = pc32.getLsbD 1 := by
-  rw [QuartzSimp.bv1_extract_eq_ofBool, QuartzSimp.bv1_ofBool_ne_zero]
-  simp
 
 private theorem lo2_of_app_zero16 (h : BitVec 16) :
     (0#16 ++ h : BitVec 32).extractLsb' 0 2 = h.extractLsb' 0 2 := by

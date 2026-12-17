@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CfgStepCases
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0WordTree4
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Fast Reflective `Boot0Steps` Concrete/Symbolic Engine (`FiveCoreBoot0Exec`)
@@ -25,6 +26,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore
 
 open Kraken.RISCV
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (shift_or_eq_add)
 
 /-! ## 1. Word-Addressed Dual-SRAM Reflective State & Decode Cache -/
 
@@ -959,20 +961,10 @@ private theorem rx_bv_ofInt_natCast (w n : Nat) :
   rw [BitVec.toNat_ofInt, BitVec.toNat_ofNat]
   exact congrArg Int.toNat (Int.natCast_emod n (2 ^ w))
 
-private theorem rx_shift_or_add (x y m : Nat) (hy : y < 2 ^ m) :
-    (x <<< m) ||| y = x * 2 ^ m + y := by
-  apply Nat.eq_of_testBit_eq; intro i
-  rw [Nat.testBit_or, Nat.testBit_shiftLeft, Nat.mul_comm, Nat.testBit_two_pow_mul_add _ hy]
-  by_cases hi : i < m
-  · simp [hi, show ¬(m ≤ i) by omega]
-  · have hy0 : y.testBit i = false :=
-      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hy (Nat.pow_le_pow_right (by decide) (by omega)))
-    simp [hi, show m ≤ i by omega, hy0]
-
 private theorem rxPackU16_toNat (b0 b1 : UInt8) :
     (rxPackU16 b0 b1).toNat = b0.toNat + 256 * b1.toNat := by
   unfold rxPackU16
-  rw [BitVec.toNat_append, rx_shift_or_add _ _ 8 (BitVec.isLt _)]
+  rw [BitVec.toNat_append, shift_or_eq_add _ _ 8 (BitVec.isLt _)]
   have h0 : b0.toBitVec.toNat = b0.toNat := rfl
   have h1 : b1.toBitVec.toNat = b1.toNat := rfl
   rw [h0, h1]; omega
@@ -981,9 +973,9 @@ private theorem rxPackU32_toNat (b0 b1 b2 b3 : UInt8) :
     (rxPackU32 b0 b1 b2 b3).toNat =
       b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)) := by
   unfold rxPackU32
-  rw [BitVec.toNat_append, rx_shift_or_add _ _ 24 (BitVec.isLt _),
-      BitVec.toNat_append, rx_shift_or_add _ _ 16 (BitVec.isLt _),
-      BitVec.toNat_append, rx_shift_or_add _ _ 8 (BitVec.isLt _)]
+  rw [BitVec.toNat_append, shift_or_eq_add _ _ 24 (BitVec.isLt _),
+      BitVec.toNat_append, shift_or_eq_add _ _ 16 (BitVec.isLt _),
+      BitVec.toNat_append, shift_or_eq_add _ _ 8 (BitVec.isLt _)]
   have h0 : b0.toBitVec.toNat = b0.toNat := rfl
   have h1 : b1.toBitVec.toNat = b1.toNat := rfl
   have h2 : b2.toBitVec.toNat = b2.toNat := rfl

@@ -354,6 +354,10 @@ def armDirNoCtl : Directive → Bool
 def armProgNoCtl (prog : List Directive) : Bool :=
   prog.all armDirNoCtl
 
+/-- True iff directive `d` is an AArch64 `RET` instruction. -/
+def isArm64RetDir : Directive → Bool
+  | .instr ⟨_, .RET _⟩ => true | _ => false
+
 /-- True iff `op` satisfies the Armv8.4-A `FEAT_DIT` / DOIT constant-time contract
 (rejecting variable-latency hardware integer division `.UDIV` and `.SDIV`). -/
 def armOpIsDoit {w : RegWidth} (op : Operation w) : Bool :=

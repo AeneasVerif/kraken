@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Crypto.Ed25519.Spec
 public import LeanQbe.T.Examples.Crypto.Sha512.Spec
 public import LeanQbe.T.Examples.Crypto.Sha256.Spec
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # RFC 8032 Ed25519 / Ed25519ph Spec, Burned-in Root Keys, `.rodata` Constants & Vectors
@@ -48,6 +49,8 @@ open Kraken.RISCV
 open LeanQbe.T.Examples.Crypto.Ed25519
 open LeanQbe.T.Examples.Crypto.Sha512.Spec
 open LeanQbe.T.Examples.Crypto.Sha256
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (mod_mul_pow_step pow2_chunk_exp
+  pow_sqr_sqr_mul_mod)
 
 @[expose] public section
 
@@ -233,16 +236,6 @@ private def fePowOnesStep (z : Nat) : Nat → Nat → Nat
   | 0, acc => acc % p25519
   | n + 1, acc => fePowOnesStep z n ((acc ^ 2 % p25519 * z) % p25519)
 
-private theorem mod_mul_pow_step (a b e p : Nat) :
-    ((a ^ 2 % p * b) % p) ^ e % p = (a ^ (2 * e) * b ^ e) % p := by
-  calc ((a ^ 2 % p * b) % p) ^ e % p
-      = (a ^ 2 % p * b) ^ e % p := by rw [← Nat.pow_mod]
-    _ = ((a ^ 2 % p) ^ e * b ^ e) % p := by rw [Nat.mul_pow]
-    _ = (((a ^ 2 % p) ^ e % p) * (b ^ e % p)) % p := Nat.mul_mod _ _ _
-    _ = (((a ^ 2) ^ e % p) * (b ^ e % p)) % p := by rw [← Nat.pow_mod]
-    _ = ((a ^ 2) ^ e * b ^ e) % p := (Nat.mul_mod _ _ _).symm
-    _ = (a ^ (2 * e) * b ^ e) % p := by rw [← Nat.pow_mul]
-
 private theorem fePowOnesStep_eq (z : Nat) :
     ∀ (n acc : Nat),
       fePowOnesStep z n acc = (acc ^ (2 ^ n) * z ^ (2 ^ n - 1)) % p25519
@@ -263,17 +256,6 @@ private def checkOnes (k z : Nat) : Nat → List Nat → Bool
 private theorem pow_chunk_step (a b c p : Nat) :
     ((a % p) ^ b * c) % p = (a ^ b * c) % p := by
   rw [Nat.mul_mod, ← Nat.pow_mod, ← Nat.mul_mod]
-
-private theorem pow2_chunk_exp (k m : Nat) :
-    (2 ^ (k * m) - 1) * 2 ^ k + (2 ^ k - 1) = 2 ^ (k * (m + 1)) - 1 := by
-  have h1 : 1 ≤ 2 ^ (k * m) := Nat.one_le_two_pow
-  have h2 : 1 ≤ 2 ^ k := Nat.one_le_two_pow
-  have h3 : 2 ^ (k * m) * 2 ^ k = 2 ^ (k * (m + 1)) := by
-    rw [← Nat.pow_add, Nat.mul_add, Nat.mul_one]
-  rw [Nat.sub_mul, Nat.one_mul, h3]
-  have h4 : 2 ^ k ≤ 2 ^ (k * (m + 1)) := by
-    rw [← h3]; exact Nat.le_mul_of_pos_left _ (by omega)
-  omega
 
 private theorem checkOnes_sound (k z : Nat) :
     ∀ (m : Nat) (acc : Nat) (ws : List Nat),
@@ -299,18 +281,6 @@ private def checkPow252m3 (z : Nat) (ws : List Nat) (res : Nat) : Bool :=
   (ws.length == 25) &&
   checkOnes 10 z 1 ws &&
   (((ws.getLastD 1 ^ 2 % p25519) ^ 2 % p25519 * z) % p25519 == res)
-
-private theorem pow_sqr_sqr_mul_mod (z k p : Nat) :
-    (((z ^ k % p) ^ 2 % p) ^ 2 % p * z) % p = z ^ (4 * k + 1) % p := by
-  calc (((z ^ k % p) ^ 2 % p) ^ 2 % p * z) % p
-      = ((((z ^ k % p) ^ 2 % p) ^ 2 % p % p) * (z % p)) % p := Nat.mul_mod _ _ _
-    _ = ((((z ^ k % p) ^ 2 % p) ^ 2 % p) * (z % p)) % p := by rw [Nat.mod_mod]
-    _ = ((((z ^ k % p) ^ 2) ^ 2 % p) * (z % p)) % p := by rw [← Nat.pow_mod]
-    _ = (((z ^ k % p) ^ 4 % p) * (z % p)) % p := by rw [← Nat.pow_mul]
-    _ = (((z ^ k) ^ 4 % p) * (z % p)) % p := by rw [← Nat.pow_mod]
-    _ = ((z ^ k) ^ 4 * z) % p := (Nat.mul_mod _ _ _).symm
-    _ = z ^ (4 * k + 1) % p := by
-          rw [← Nat.pow_mul, ← Nat.pow_succ, Nat.mul_comm k 4]
 
 private theorem exp252m3_eq :
     4 * (2 ^ (10 * (0 + 25)) - 1) + 1 = (p25519 - 5) / 8 := by

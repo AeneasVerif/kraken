@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Step
 import Kraken.RISCV.Regs
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Layer-B Clean BIO ISA View & Layer-A Equivalence (`BioIsa.Clean`)
@@ -33,6 +34,7 @@ public section
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
 
 open Kraken.RISCV
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (extract_append_ge extract_append_lt)
 
 /-! ## 1. Layer-B Clean Single-Instruction Semantics (`stepCoreCleanOp`) -/
 
@@ -123,19 +125,6 @@ private theorem extract_append_hi {m n : Nat} (a : BitVec m) (b : BitVec n) :
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   have hge : ¬(n + i < n) := by omega
   simp [BitVec.getLsbD_append, hi, hge]
-
-private theorem extract_append_ge {m n s len : Nat} (a : BitVec m) (b : BitVec n)
-    (hs : n ≤ s) : (a ++ b).extractLsb' s len = a.extractLsb' (s - n) len := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  have hge : ¬(s + i < n) := by omega
-  have heq : s + i - n = s - n + i := by omega
-  simp [BitVec.getLsbD_append, hi, hge, heq]
-
-private theorem extract_append_lt {m n s len : Nat} (a : BitVec m) (b : BitVec n)
-    (h : s + len ≤ n) : (a ++ b).extractLsb' s len = b.extractLsb' s len := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  have hlt : s + i < n := by omega
-  simp [BitVec.getLsbD_append, hi, hlt]
 
 private theorem rvOpcode_encR (f7 : BitVec 7) (rs2 rs1 : BitVec 5) (f3 : BitVec 3)
     (rd : BitVec 5) (op : BitVec 7) : rvOpcode (encR f7 rs2 rs1 f3 rd op) = op := by

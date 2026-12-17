@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Decode
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Pure Lean Evaluators & `evalQFns` Bridges for `PicoRv32.Decode`
@@ -26,6 +27,8 @@ open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Decode
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv1_and_eq_ofBool bv1_eq_zero_eq_not_ne
+  bv1_ofBool_ne_zero bv1_or_eq_ofBool bv_not_beq_bne)
 
 public section
 
@@ -427,18 +430,6 @@ theorem expandRvcMemEval_eq_picoExpandRvc (inp : ExpandRvcMemIn)
 
 /-! ## 2. Exact `evalQFns` Equivalence Bridges (`<= std3`) -/
 
-private theorem bv1_and_eq_ofBool (a b : BitVec 1) :
-    (a &&& b) = BitVec.ofBool ((a != 0#1) && (b != 0#1)) := by
-  revert a b; decide
-
-private theorem bv1_or_eq_ofBool (a b : BitVec 1) :
-    (a ||| b) = BitVec.ofBool ((a != 0#1) || (b != 0#1)) := by
-  revert a b; decide
-
-private theorem bv1_ofBool_ne_zero (b : Bool) :
-    (BitVec.ofBool b != 0#1) = b := by
-  cases b <;> decide
-
 private theorem bv1_ite_ofBool (c : Bool) (a b : Bool) :
     (if c = true then BitVec.ofBool a else BitVec.ofBool b) =
       BitVec.ofBool (if c = true then a else b) := by
@@ -449,13 +440,6 @@ private theorem bv1_ite_zero_ofBool (c : Bool) (b : Bool) :
       BitVec.ofBool (if c = true then false else b) := by
   cases c <;> rfl
 
-private theorem bv_not_beq_eq_bne {w : Nat} (a b : BitVec w) :
-    (!(a == b)) = (a != b) := rfl
-
-private theorem bv1_not_ne_zero (a : BitVec 1) :
-    (a == 0#1) = !(a != 0#1) := by
-  revert a; decide
-
 /-- Exact bridge between `evalQFns Decode.expandRvcMemFn` and `expandRvcMemEval`. -/
 theorem evalQFns_expandRvcMemFn (inp : ExpandRvcMemIn) :
     evalQFns Decode.expandRvcMemFn inp.toQ = expandRvcMemEval inp := by
@@ -465,8 +449,8 @@ theorem evalQFns_expandRvcMemFn (inp : ExpandRvcMemIn) :
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue]
-  simp only [bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_ofBool_ne_zero, bv1_not_ne_zero,
-    BitVec.cast_eq, Bool.and_assoc, bv_not_beq_eq_bne]
+  simp only [bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_ofBool_ne_zero, bv1_eq_zero_eq_not_ne,
+    BitVec.cast_eq, Bool.and_assoc, bv_not_beq_bne]
   rfl
 
 /-- Exact bridge between `evalQFns Decode.decodeStage1Fn` and `decodeStage1Eval`. -/
@@ -477,9 +461,9 @@ theorem evalQFns_decodeStage1Fn (m : BitVec 32) :
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue]
-  simp only [bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_ofBool_ne_zero, bv1_not_ne_zero,
+  simp only [bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_ofBool_ne_zero, bv1_eq_zero_eq_not_ne,
     bv1_ite_ofBool, bv1_ite_zero_ofBool, BitVec.cast_eq, Bool.and_assoc, Bool.or_assoc,
-    bv_not_beq_eq_bne]
+    bv_not_beq_bne]
 
 /-- Exact bridge between `evalQFns Decode.decodeStage2Fn` and `decodeStage2Eval`. -/
 theorem evalQFns_decodeStage2Fn (inp : DecodeStage2In) :
@@ -521,7 +505,7 @@ theorem evalQFns_instrTrapFn (d : PicoDecState) :
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue]
-  simp only [bv1_or_eq_ofBool, bv1_ofBool_ne_zero, bv1_not_ne_zero, Bool.or_assoc]
+  simp only [bv1_or_eq_ofBool, bv1_ofBool_ne_zero, bv1_eq_zero_eq_not_ne, Bool.or_assoc]
 
 /-- Exact bridge between `evalQFns Decode.stepDecodeFn` and `stepDecodeEval`. -/
 theorem evalQFns_stepDecodeFn (inp : StepDecodeIn) :
@@ -565,7 +549,7 @@ theorem evalQFns_stepDecodeFn (inp : StepDecodeIn) :
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     QType.interp, QExpr.bfalse, QExpr.btrue]
   simp only [QExpr.interp, bv1_and_eq_ofBool, bv1_or_eq_ofBool, bv1_ofBool_ne_zero,
-    bv1_not_ne_zero, Bool.or_assoc]
+    bv1_eq_zero_eq_not_ne, Bool.or_assoc]
   cases _ : (rstn != 0#1) <;> cases _ : (dt != 0#1 && !dpt != 0#1) <;>
     (simp only [Bool.not_true, Bool.not_false, Bool.false_eq_true, ite_true, ite_false]; rfl)
 

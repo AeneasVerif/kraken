@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0AvEngine
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit
 
 /-!
 # Certified Pure-Crypto Avoidance Summaries for `DECOMP` & All Leaf Field Ops
@@ -28,6 +29,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore
 
 open Kraken.RISCV
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Bv1Kit (bv32_add_toNat_no_wrap)
 
 /-! ## 1. Public Summary Descriptors (`@[expose] public`) -/
 
@@ -71,12 +73,6 @@ end -- @[expose] public section
 
 private theorem cl_sram_top_lt : SRAM_TOP.toNat < 2 ^ 32 := by decide
 
-private theorem cl_bv32_add_ofNat {a : BitVec 32} {n : Nat} (h : a.toNat + n < 2 ^ 32) :
-    (a + BitVec.ofNat 32 n).toNat = a.toNat + n := by
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-  have h1 : n % 2 ^ 32 = n := Nat.mod_eq_of_lt (by omega)
-  rw [h1, Nat.mod_eq_of_lt h]
-
 private theorem cl_boot0_step_avoids {env : MmioEnv 32} {s0 s1 : MmioState 32} {pc : BitVec 32}
     (hPc : s0.mach.pc = pc64 pc) (hAv : isCryptoPcB pc = true) (hStep : Boot0Step env s0 s1) :
     Boot0StepsAvoids env (fun p => isCryptoPcB p = true) 1 s0 s1 := by
@@ -91,7 +87,7 @@ private theorem cl_loadInt_sram {dmem : Mem 32} {addr : BitVec 32} {n : Nat}
     ∃ raw : Int, Mem.loadInt dmem addr n = some raw := by
   have hNw : addr.toNat + n < 2 ^ 32 := Nat.lt_of_le_of_lt hSpan.2 cl_sram_top_lt
   have hAt : ∀ i < n, ∃ b : UInt8, dmem.get? (addr + BitVec.ofNat 32 i) = some b := fun i hi => by
-    have hT := cl_bv32_add_ofNat (a := addr) (n := i) (by omega)
+    have hT := bv32_add_toNat_no_wrap (a := addr) (k := i) (by omega)
     exact hSram _ (by have := hSpan.1; omega) (by have := hSpan.2; omega)
   have hBytes : ∃ bs : List UInt8, Mem.loadBytes dmem addr n = some bs := by
     rw [LeanQbe.T.mem_loadBytes_def]
@@ -115,12 +111,13 @@ private theorem cl_loadInt_rom {x : BitVec 32} {dmem : Mem 32} {addr : BitVec 32
     ∃ raw : Int, Mem.loadInt dmem addr n = some raw := by
   have hB0 : BOOT0_START.toNat = 0x6000_0000 := by decide
   have hAt : ∀ i < n, ∃ b : UInt8, dmem.get? (addr + BitVec.ofNat 32 i) = some b := fun i hi => by
-    have hT := cl_bv32_add_ofNat (a := addr) (n := i) (by have := hSpan.2; omega)
+    have hT := bv32_add_toNat_no_wrap (a := addr) (k := i) (by have := hSpan.2; omega)
     let off := addr.toNat + i - 0x6000_0000
     have hOff : off < bao1xBoot0Size := by
       have := hSpan.1; have := hSpan.2; dsimp [bao1xBoot0Size]; omega
     have hEqA : BOOT0_START + BitVec.ofNat 32 off = addr + BitVec.ofNat 32 i := by
-      apply BitVec.eq_of_toNat_eq; rw [cl_bv32_add_ofNat (by omega), hT]; have := hSpan.1; omega
+      apply BitVec.eq_of_toNat_eq
+      rw [bv32_add_toNat_no_wrap (by omega), hT]; have := hSpan.1; omega
     have hLd := hInv.1.2.1 off hOff
     rw [hEqA, LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def] at hLd
     simp only [List.range_one, List.map_cons, List.map_nil, BitVec.add_zero,
@@ -152,7 +149,7 @@ private theorem cl_storeInt_get?_out {dmem : Mem 32} {addr a : BitVec 32} {n : N
   rw [LeanQbe.T.mem_storeInt_def]
   exact storeBytes_get?_outside (by rw [Int.toBytes_length]; omega) (fun j hj hEq => by
     rw [Int.toBytes_length] at hj
-    have hN := congrArg BitVec.toNat hEq; rw [cl_bv32_add_ofNat (by omega)] at hN; omega)
+    have hN := congrArg BitVec.toNat hEq; rw [bv32_add_toNat_no_wrap (by omega)] at hN; omega)
 
 private theorem cl_storeInt_inv {x : BitVec 32} {dmem : Mem 32} {addr : BitVec 32} {n : Nat}
     {v : Int} (hInv : FiveCoreRealMemInv x dmem) (hSpan : InSramSpan addr n)
@@ -167,13 +164,13 @@ private theorem cl_storeInt_inv {x : BitVec 32} {dmem : Mem 32} {addr : BitVec 3
     rw [LeanQbe.T.mem_storeInt_def]
     by_cases hIn : addr.toNat ≤ a.toNat ∧ a.toNat < addr.toNat + n
     · have hEq : a = addr + BitVec.ofNat 32 (a.toNat - addr.toNat) := by
-        apply BitVec.eq_of_toNat_eq; rw [cl_bv32_add_ofNat (by omega)]; omega
+        apply BitVec.eq_of_toNat_eq; rw [bv32_add_toNat_no_wrap (by omega)]; omega
       rw [hEq, storeBytes_get?_inside (by rw [Int.toBytes_length]; omega)
         (by rw [Int.toBytes_length]; omega)]
       exact ⟨_, rfl⟩
     · rw [storeBytes_get?_outside (by rw [Int.toBytes_length]; omega) (fun j hj hEq => by
         rw [Int.toBytes_length] at hj
-        have hN := congrArg BitVec.toNat hEq; rw [cl_bv32_add_ofNat (by omega)] at hN; omega)]
+        have hN := congrArg BitVec.toNat hEq; rw [bv32_add_toNat_no_wrap (by omega)] at hN; omega)]
       exact hInv.2.1 a h1 h2
   exact ⟨nonSramEq_preserves_realMemInv hNs hLay hSr hInv, hNs⟩
 
@@ -598,9 +595,9 @@ private theorem cl_memcpy_word_loop (env : MmioEnv 32) {x : BitVec 32}
   | succ m ih =>
     intro st _ hLe hInv hPc hT6 hA2 hA3
     have hSrcCurTo : (src + BitVec.ofNat 32 (4 * (nWords - (m + 1)))).toNat =
-        src.toNat + 4 * (nWords - (m + 1)) := cl_bv32_add_ofNat (by omega)
+        src.toNat + 4 * (nWords - (m + 1)) := bv32_add_toNat_no_wrap (by omega)
     have hDstCurTo : (dst + BitVec.ofNat 32 (4 * (nWords - (m + 1)))).toNat =
-        dst.toNat + 4 * (nWords - (m + 1)) := cl_bv32_add_ofNat (by omega)
+        dst.toNat + 4 * (nWords - (m + 1)) := bv32_add_toNat_no_wrap (by omega)
     have hRawSrc : ∃ raw, Mem.loadInt st.mach.data.dmem
         (st.mach.data.regs.get .a2 + (0 : Int64).toBitVec.setWidth 32) 4 = some raw := by
       rw [hA2, show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero]
@@ -648,7 +645,8 @@ private theorem cl_memcpy_word_loop (env : MmioEnv 32) {x : BitVec 32}
       rw [hR4, regFile_get_set_of_ne _ (by decide), hR3, regFile_get_set_of_ne _ (by decide),
           hR2, hR1, regFile_get_set_of_ne _ (by decide), hA3]
     have hUlt4 : (s4.mach.data.regs.get .t6).ult (s4.mach.data.regs.get .a3) = decide (0 < m) := by
-      rw [hT6_4, hA3_4, BitVec.ult, cl_bv32_add_ofNat (by omega), cl_bv32_add_ofNat (by omega)]
+      rw [hT6_4, hA3_4, BitVec.ult,
+        bv32_add_toNat_no_wrap (by omega), bv32_add_toNat_no_wrap (by omega)]
       simp only [decide_eq_decide]; omega
     obtain ⟨s5, hSt5, hL5, hPc5, hD5, hR5⟩ := cl_step_br env hPc4 hd4
       (cond := decide (0 < m))
@@ -719,7 +717,7 @@ private theorem cl_memset_word_loop (env : MmioEnv 32) {x : BitVec 32}
   | succ m ih =>
     intro st _ hLe hInv hPc hA4 hA3
     have hCurTo : (dst + BitVec.ofNat 32 (4 * (nWords - (m + 1)))).toNat =
-        dst.toNat + 4 * (nWords - (m + 1)) := cl_bv32_add_ofNat (by omega)
+        dst.toNat + 4 * (nWords - (m + 1)) := bv32_add_toNat_no_wrap (by omega)
     have hSpan1 : InSramSpan (dst + BitVec.ofNat 32 (4 * (nWords - (m + 1)))) 4 :=
       ⟨by have := hDstSram.1; omega, by have := hDstSram.2; omega⟩
     obtain ⟨rawD, hRawD⟩ := cl_loadInt_sram hInv.2.1 hSpan1
@@ -745,7 +743,8 @@ private theorem cl_memset_word_loop (env : MmioEnv 32) {x : BitVec 32}
     have hA3_2 : s2.mach.data.regs.get .a3 = dst + BitVec.ofNat 32 (4 * nWords) := by
       rw [hR2, regFile_get_set_of_ne _ (by decide), hR1, hA3]
     have hUlt2 : (s2.mach.data.regs.get .a4).ult (s2.mach.data.regs.get .a3) = decide (0 < m) := by
-      rw [hA4_2, hA3_2, BitVec.ult, cl_bv32_add_ofNat (by omega), cl_bv32_add_ofNat (by omega)]
+      rw [hA4_2, hA3_2, BitVec.ult,
+        bv32_add_toNat_no_wrap (by omega), bv32_add_toNat_no_wrap (by omega)]
       simp only [decide_eq_decide]; omega
     obtain ⟨s3, hSt3, hL3, hPc3, hD3, hR3⟩ := cl_step_br env hPc2 hd2
       (cond := decide (0 < m))
@@ -815,7 +814,7 @@ private theorem cl_memset_byte_loop (env : MmioEnv 32) {x : BitVec 32}
   | succ m ih =>
     intro st _ hLe hInv hPc hA3 hA2
     have hCurTo : (dst + BitVec.ofNat 32 (len - (m + 1))).toNat = dst.toNat + (len - (m + 1)) :=
-      cl_bv32_add_ofNat (by omega)
+      bv32_add_toNat_no_wrap (by omega)
     have hSpan1 : InSramSpan (dst + BitVec.ofNat 32 (len - (m + 1))) 1 :=
       ⟨by have := hDstSram.1; omega, by have := hDstSram.2; omega⟩
     obtain ⟨rawD, hRawD⟩ := cl_loadInt_sram hInv.2.1 hSpan1
@@ -975,13 +974,13 @@ public theorem av_memcpy_aligned_sound (env : MmioEnv 32) {x : BitVec 32} :
     change spBase + 16#32 + 0xFFFF_FFF0#32 = spBase
     rw [BitVec.add_assoc]; simp
   have hSlotSpan : InSramSpan (spBase + 12#32) 4 :=
-    ⟨by rw [cl_bv32_add_ofNat (by omega)]; have := hSpSram.1; omega,
-     by rw [cl_bv32_add_ofNat (by omega)]; have := hSpSram.2; omega⟩
+    ⟨by rw [bv32_add_toNat_no_wrap (by omega)]; have := hSpSram.1; omega,
+     by rw [bv32_add_toNat_no_wrap (by omega)]; have := hSpSram.2; omega⟩
   obtain ⟨rawSp, hRawSp⟩ := cl_loadInt_sram (d3.symm ▸ d2.symm ▸ d1.symm ▸ hInv.2.1) hSlotSpan
   have hAlSp : isAligned .W32 (s3.mach.data.regs.get .sp + (12 : Int64).toBitVec.setWidth 32) =
     true := by
     rw [hSp3]; change isAligned .W32 (spBase + 12#32) = true
-    exact cl_isAligned32 (by rw [cl_bv32_add_ofNat (by omega)]; omega)
+    exact cl_isAligned32 (by rw [bv32_add_toNat_no_wrap (by omega)]; omega)
   obtain ⟨s4, st4, l4, pc4, r4, d4⟩ := cl_step_sw env pc3 h04 hAlSp (by rw [hSp3]; exact hRawSp)
   have hS0_3 : s3.mach.data.regs.get .s0 = st.mach.data.regs.get .s0 := by
     rw [r3, regFile_get_set_of_ne _ (by decide), r2, r1, regFile_get_set_of_ne _ (by decide)]
@@ -1057,7 +1056,7 @@ public theorem av_memcpy_aligned_sound (env : MmioEnv 32) {x : BitVec 32} :
     (Or.inr (Or.inl ⟨.a2, .x0, rfl, by
       rw [r15, regFile_get_set_of_ne _ (by decide), hA2_14, regFile_get_x0]; rfl⟩))
   have hGe16 : (!(s16.mach.data.regs.get .t6).ult (s16.mach.data.regs.get .a3)) = false := by
-    rw [r16, hT6_15, hA3_15, BitVec.ult, cl_bv32_add_ofNat hDstNw]
+    rw [r16, hT6_15, hA3_15, BitVec.ult, bv32_add_toNat_no_wrap hDstNw]
     simp only [Bool.not_eq_false', decide_eq_true_eq]; omega
   obtain ⟨s17, st17, l17, pc17, d17, r17⟩ := cl_step_br env pc16 h17 (cond := false) (by decide)
     (Or.inr (Or.inr (Or.inr ⟨.t6, .a3, rfl, hGe16⟩)))
@@ -1116,15 +1115,15 @@ public theorem av_memcpy_aligned_sound (env : MmioEnv 32) {x : BitVec 32} :
     have hAg : ∀ i < 4, s23.mach.data.dmem.get? ((spBase + 12#32) + BitVec.ofNat 32 i) =
         s4.mach.data.dmem.get? ((spBase + 12#32) + BitVec.ofNat 32 i) := fun i hi => by
       rw [d23, d22, d21, d20, d19, hPresL _ (by
-        rw [cl_bv32_add_ofNat (by rw [cl_bv32_add_ofNat (by omega)]; omega),
-            cl_bv32_add_ofNat (by omega)]
+        rw [bv32_add_toNat_no_wrap (by rw [bv32_add_toNat_no_wrap (by omega)]; omega),
+            bv32_add_toNat_no_wrap (by omega)]
         rcases hDisj with hD | hD <;> (dsimp only [dst] at hD ⊢; omega)), hD18Eq]
     rw [cl_loadInt_of_agree hAg, hD4', cl_storeInt_loadInt_same]
   obtain ⟨s24, st24, l24, pc24, d24, r24⟩ := cl_step_lw env pc23 h24
     (by
       rw [hSp23]; exact cl_isAligned32 (by
       change (spBase + 12#32).toNat % 4 =
-      0; rw [cl_bv32_add_ofNat (by omega)]; omega))
+      0; rw [bv32_add_toNat_no_wrap (by omega)]; omega))
     (by rw [hSp23]; exact hLoadS0)
   obtain ⟨s25, st25, l25, pc25, d25, r25⟩ := cl_step_addi env pc24 h25
   have hRa25 : s25.mach.data.regs.get .ra = ra := by
@@ -1214,8 +1213,8 @@ public theorem av_memcpy_aligned_sound (env : MmioEnv 32) {x : BitVec 32} :
           regFile_get_set_of_ne _ hNot.2.2.2.2.2.2.2.2.1.symm]
   · intro a hOutSp hOutDst
     rw [hDFin, hPresL a (by dsimp only [dst] at hNW hOutDst ⊢; omega), hD18Eq, hD4']
-    exact cl_storeInt_get?_out (by rw [cl_bv32_add_ofNat (by omega)]; omega)
-      (by rw [cl_bv32_add_ofNat (by omega)]; omega)
+    exact cl_storeInt_get?_out (by rw [bv32_add_toNat_no_wrap (by omega)]; omega)
+      (by rw [bv32_add_toNat_no_wrap (by omega)]; omega)
 
 public theorem av_memset_aligned_sound (env : MmioEnv 32) {x : BitVec 32} :
     AvSummarySound env x (fun p => isCryptoPcB p = true) avMemsetAlSummary := by
@@ -1253,7 +1252,7 @@ public theorem av_memset_aligned_sound (env : MmioEnv 32) {x : BitVec 32} :
       rw [r4, regFile_get_set_of_ne _ (by decide), regFile_get_set_same _ (by decide),
           r3, regFile_get_set_of_ne _ (by decide), regFile_get_set_of_ne _ (by decide),
           r2, r1, regFile_get_set_of_ne _ (by decide), regFile_get_set_of_ne _ (by decide),
-          hA2Eq, BitVec.ult, cl_bv32_add_ofNat hDstNw, decide_eq_true_eq]
+          hA2Eq, BitVec.ult, bv32_add_toNat_no_wrap hDstNw, decide_eq_true_eq]
       dsimp only [dst] at hDstNw ⊢; omega
     obtain ⟨s5, st5, l5, pc5, d5, r5⟩ := cl_step_br env pc4 hS3 (cond := true) (by decide)
       (Or.inr (Or.inr (Or.inl ⟨.a0, .a4, rfl, hUlt4⟩)))
@@ -1366,7 +1365,7 @@ public theorem av_memset_aligned_sound (env : MmioEnv 32) {x : BitVec 32} :
           r8, regFile_get_set_of_ne _ (by decide), r7, regFile_get_set_of_ne _ (by decide),
           r6, hA4_5, BitVec.add_comm]
     have hGe9 : (!(s9.mach.data.regs.get .a4).ult (s9.mach.data.regs.get .a3)) = false := by
-      rw [hA4_9, hA3_9, BitVec.ult, cl_bv32_add_ofNat hDstNw]
+      rw [hA4_9, hA3_9, BitVec.ult, bv32_add_toNat_no_wrap hDstNw]
       simp only [Bool.not_eq_false', decide_eq_true_eq]; omega
     obtain ⟨s10, st10, l10, pc10, d10, r10⟩ := cl_step_br env pc9 h10 (cond := false) (by decide)
       (Or.inr (Or.inr (Or.inr ⟨.a4, .a3, rfl, hGe9⟩)))
@@ -1820,10 +1819,10 @@ public theorem av_fe_pow2k_sound (env : MmioEnv 32) {x : BitVec 32} :
           apply cl_loadInt_of_agree; intro i hi
           apply hPresL _
             (Or.inr (by
-            rw [cl_bv32_add_ofNat (by rw [cl_bv32_add_ofNat (by omega)]; omega),
-            cl_bv32_add_ofNat (by omega)]; omega))
-          · rw [cl_bv32_add_ofNat (by rw [cl_bv32_add_ofNat (by omega)]; omega),
-                cl_bv32_add_ofNat (by omega)]
+            rw [bv32_add_toNat_no_wrap (by rw [bv32_add_toNat_no_wrap (by omega)]; omega),
+            bv32_add_toNat_no_wrap (by omega)]; omega))
+          · rw [bv32_add_toNat_no_wrap (by rw [bv32_add_toNat_no_wrap (by omega)]; omega),
+                bv32_add_toNat_no_wrap (by omega)]
             rcases hA0Disj with hD | hD <;> omega
         have hIdxLt : idx < 4 ^ 6 := by change 4 * idx + 4 ≤ 416 at hIdx; omega
         by_cases h103 : idx = 103

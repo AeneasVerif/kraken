@@ -15,6 +15,7 @@ import LeanQbe.T.WPGenConjLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WfLemmas
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Examples.Crypto.ArithKit
 
 /-!
 # BoringSSL-Fidelity In-Place-Safe AES-GCM Functional Proofs (`AesGcm.BoringSslProofs`)
@@ -39,6 +40,8 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.SemExt LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Crypto.AesBitsliced
 open LeanQbe.T.Examples.Crypto.CtKit
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Crypto.ArithKit (bv64_ne_zero_of_pos dec_sub1_lt lt_ceil_of_lt_sub
+  mul16_lt_of_lt_ceil take_drop_len)
 
 local fc_simp_set! wpU := [
   op1_eq_mk, op2_eq_mk, op3_eq_mk, wp_let_copy_eq, wp_let_add_eq, wp_let_sub_eq, wp_let_mul_eq,
@@ -53,30 +56,6 @@ local fc_simp_set! wpU := [
   BitVec.reduceToNat, Nat.reduceMod, Nat.reduceLeDiff]
 
 /-! ## 1. Marshaling, Config Buffer, & Stack Workspace Helpers -/
-
-private theorem dec_sub1_lt {n k : Nat} (hk1 : k + 1 < n) : n - 1 - (k + 1) < n - 1 - k := by
-  rw [Nat.sub_sub, Nat.sub_sub, Nat.add_comm 1 (k + 1), Nat.add_comm 1 k]
-  exact Nat.sub_succ_lt_self n (k + 1) hk1
-private theorem bv64_ne_zero_of_pos {n : Nat} (hpos : 0 < n) (hlt : n < 2 ^ 64) :
-    BitVec.ofNat 64 n ≠ 0#64 := fun h => by
-  have h1 := congrArg BitVec.toNat h
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt] at h1
-  exact Nat.ne_of_gt hpos h1
-private theorem mul16_lt_of_lt_ceil {k n : Nat} (h : k < (n + 15) / 16) : 16 * k < n := by
-  have h1 : 16 * k + 1 + 15 ≤ n + 15 := by
-    rw [Nat.add_assoc, ← Nat.mul_succ]
-    exact Nat.le_trans (Nat.mul_le_mul_left 16 h) (Nat.mul_div_le _ 16)
-  exact Nat.le_of_add_le_add_right h1
-private theorem lt_ceil_of_lt_sub {k n : Nat} (h : 16 < n - 16 * k) : k + 1 < (n + 15) / 16 := by
-  have h1 : 16 * (k + 1) < n := Nat.mul_succ 16 k ▸ Nat.add_lt_of_lt_sub' h
-  have h2 : (k + 2) * 16 ≤ n + 15 := by
-    rw [Nat.mul_comm, Nat.mul_succ, show (16 : Nat) = 1 + 15 from rfl, ← Nat.add_assoc]
-    exact Nat.add_le_add_right h1 15
-  exact (Nat.le_div_iff_mul_le (by decide)).mpr h2
-private theorem take_drop_len {α : Type} {a b : List α} {k : Nat}
-    (hab : a.length = b.length) (hk : k ≤ b.length) :
-    (a.take k ++ b.drop k).length = b.length := by
-  rw [List.length_append, List.length_take_of_le (hab ▸ hk), List.length_drop, Nat.add_sub_of_le hk]
 
 private theorem u64ToLEBytes_eq_toBytes (n : Nat) (hn : n < 2 ^ 64) :
     u64ToLEBytes n = Int.toBytes 8 (BitVec.ofNat 64 n).toNat := by
