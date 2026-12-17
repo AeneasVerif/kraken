@@ -23,14 +23,15 @@ translated from Arm's files. Everything else is either generated from Arm's file
 | `translate/asl/replacements.asl` | ASL replacing what the slice leaves out (memory, fetch) | reviewed; differential test |
 | `translate/cuts.txt` | functions cut from the slice (a model failure if reached) | a proof cannot rely on a cut function |
 | `Step.lean` | one instruction: check the word against its class, run, advance the PC | short; reviewed |
-| `Encode.lean` | the encoder | `decode_unique` checks it against the XML |
-| `Statement.lean` | `Inv`, `Rel`, `SoundFor`, `CompleteFor`, `MatchesASL` | the statement; reviewed |
+| `Encode.lean` | the encoder; `Instr.inScope`, `Instr.isEncodable` | `decode_unique` checks it against the XML; `encode_ne_nil_iff` ties it to the scope |
+| `Statement.lean` | `Inv`, `Rel`, `SoundFor`, `CompleteFor`, `MatchesASL`, `imprecise`, `Instr.excluded`, `Satisfiable` | the statement; reviewed |
 
 **Step glue.** Arm's published ASL does not implement `ExecuteA64`. `step` is that loop for one
 instruction: the class is the encoder's; the word is checked against the class's encodings (a
 mismatch is a model failure, so the theorems prove the encoder's word belongs to its class); the PC
 advances by 4 unless the instruction wrote it (`krakenBranched`, set by the translator on every
-write of `_PC`). `decode_unique` (`Proofs/Decode.lean`) proves that no other encoding in the XML
+write of `_PC`); the differential test checks it against `aslref` with an independent PC rule
+(`difftest.py --step`). `decode_unique` (`Proofs/Decode.lean`) proves that no other encoding in the XML
 matches a word the encoder produces, so the class is the one Arm's decode tables give.
 
 **Statement.** Changes to `Statement.lean` change what is proved, and need review by a person.

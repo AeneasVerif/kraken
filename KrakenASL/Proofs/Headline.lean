@@ -1,0 +1,89 @@
+module
+
+public import KrakenASL.Proofs.AddImm
+public import KrakenASL.Proofs.Decode
+
+/-!
+# The headline
+
+`kraken_matches_asl`: every instruction not in `Instr.excluded` has `MatchesASL`. The proof splits
+on whether the instruction is in the encoder's scope: if not, the encoder has no encoding of it and
+`MatchesASL` holds vacuously (`matches_of_not_inScope`); if so, its shape is one proved in
+`Proofs/`. `encode_ne_nil_iff` ties `encode` to the reviewer-facing `Instr.inScope` and
+`Instr.isEncodable`, and `witness_ok` shows the hypotheses of the theorems can be met.
+-/
+
+@[expose] public section
+
+namespace KrakenASL
+
+open Spec
+
+/-- The encoder produces an encoding exactly when the instruction is in scope and its constants fit. -/
+theorem encode_ne_nil_iff (i : Instr) (val : ConstExpr → Int64) :
+    encode i val ≠ [] ↔ (i.inScope && i.isEncodable val) = true := by
+  unfold encode Instr.inScope Instr.isEncodable
+  split
+  · simp only
+    split <;> simp_all
+  · split <;> simp_all
+
+theorem encode_eq_nil_of_not_inScope (i : Instr) (h : i.inScope = false) (val : ConstExpr → Int64) :
+    encode i val = [] := by
+  cases hl : encode i val with
+  | nil => rfl
+  | cons e es =>
+    have := (encode_ne_nil_iff i val).mp (by simp [hl])
+    simp [h] at this
+
+/-- Outside the encoder's scope the theorems are vacuous. -/
+theorem matches_of_not_inScope (i : Instr) (h : i.inScope = false) : MatchesASL i := by
+  refine ⟨fun _ p e he => ?_, fun _ _ p e he => ?_⟩ <;>
+    simp [encode_eq_nil_of_not_inScope i h] at he
+
+/-- Every instruction not excluded agrees with Arm's spec. -/
+theorem kraken_matches_asl (i : Instr) (_h : i.excluded = false) : MatchesASL i := by
+  cases hs : i.inScope
+  · exact matches_of_not_inScope i hs
+  · obtain ⟨w, op⟩ := i
+    unfold Instr.inScope at hs
+    split at hs
+    · rename_i dst src1 ie heq
+      rw [heq]
+      exact Proofs.AddImm.add_imm_matches _ dst src1 ie.imm ie.shift
+    · exact absurd hs (by simp)
+
+/-! ## The hypotheses can be met -/
+
+/-- A spec state related to Kraken's `s` at `pc`, with every feature off except AArch64 at EL0 and
+EL1, and every other state at `aslref`'s initial value. -/
+def witness (s : MachineData) (pc : Int64) : St :=
+  { St.init with
+    «_R» := fun i => if h : 0 ≤ i ∧ i < 31 then
+        bits64 (s.regs.getXReg (xregOfNat i.toNat (by omega))).toBitVec else St.init.«_R» i,
+    «_SP_EL0» := bits64 s.regs.SP.toBitVec,
+    «_PC» := bits64 pc.toBitVec,
+    PSTATE := { St.init.PSTATE with
+      N := bit s.status.n, Z := bit s.status.z, C := bit s.status.c, V := bit s.status.v },
+    oracle_IsFeatureImplemented := fun f => match f with
+      | .FEAT_AA64 | .FEAT_AA64EL0 | .FEAT_AA64EL1 => true
+      | _ => false,
+    mem := s.dmem }
+where
+  xregOfNat (n : Nat) (_ : n < 31) : XReg :=
+    match n with
+    | 0 => .X0 | 1 => .X1 | 2 => .X2 | 3 => .X3 | 4 => .X4 | 5 => .X5 | 6 => .X6 | 7 => .X7
+    | 8 => .X8 | 9 => .X9 | 10 => .X10 | 11 => .X11 | 12 => .X12 | 13 => .X13 | 14 => .X14
+    | 15 => .X15 | 16 => .X16 | 17 => .X17 | 18 => .X18 | 19 => .X19 | 20 => .X20 | 21 => .X21
+    | 22 => .X22 | 23 => .X23 | 24 => .X24 | 25 => .X25 | 26 => .X26 | 27 => .X27 | 28 => .X28
+    | 29 => .X29 | _ => .X30
+
+theorem witness_ok : Satisfiable := by
+  intro s p hp
+  refine ⟨witness s p.lower, ⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, rfl, rfl, ⟨rfl, ?_, ?_⟩, rfl, rfl⟩,
+    ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hp⟩
+  · show tbi0 (Asl.Bits.lit 64 0) = false; decide
+  · show tbi1 (Asl.Bits.lit 64 0) = false; decide
+  · intro r; cases r <;> rfl
+
+end KrakenASL

@@ -6,7 +6,16 @@ public import Kraken.AArch64.OmniSemantics
 /-!
 # What `KrakenASL` proves
 
-This file is the whole statement. Everything it mentions is defined here, in terms of Kraken's
+This file is the whole statement. The headline, proved in `Proofs/Headline.lean`, is
+
+    theorem kraken_matches_asl (i : Instr) (h : i.excluded = false) : MatchesASL i
+    theorem decode_unique : DecodeUnique
+    theorem witness_ok : Satisfiable
+
+`MatchesASL i` holds vacuously outside the encoder's scope, so read `Instr.inScope` (`Encode.lean`)
+and the short list `Instr.excluded` below to know what is claimed.
+
+Everything it mentions is defined here, in terms of Kraken's
 semantics (`Instr.interp`, `Kraken.Effects.All`), the generated model of Arm's spec (`Arm.run`, over
 `Cls.run`, translated from Arm's ASL), Arm's encodings (`Cls.encodings`, `Encoding.all`, from Arm's
 XML) and the encoder (`encode`). It is meant to be read by a person; proofs live elsewhere.
@@ -157,9 +166,31 @@ def imprecise : Instr → Bool
 
 def Imprecise (i : Instr) : Prop := imprecise i = true
 
+/-! ## Excluded instructions
+
+The headline `kraken_matches_asl` (`Proofs/Headline.lean`) holds for every instruction not listed
+here. -/
+
+/-- Instructions the encoder accepts for which no theorem is claimed, because Kraken is unsound for
+them. Each entry needs a comment naming its `GAPS.md` entry and the Kraken issue that would remove
+it, and review by a person. Removing an entry makes the headline stronger, and the build then fails
+until that instruction's proof exists. -/
+def _root_.Instr.excluded : Instr → Bool
+  | _ => false
+
 /-- The per-instruction headline: Kraken's semantics of `i` agree with Arm's spec, up to `Rel` and
-the listed imprecision. -/
+the listed imprecision.
+
+This quantifies over the encodings of `i`, so for an instruction the encoder does not encode
+(outside `Instr.inScope`, or with a constant that does not fit, `Instr.isEncodable`) it holds
+vacuously. To know what is claimed, read `Instr.inScope` (`Encode.lean`). -/
 def MatchesASL (i : Instr) : Prop :=
   SoundWrtASL i ∧ (¬ Imprecise i → CompleteWrtASL i)
+
+/-- The theorems about `i` are not vacuous where `i` is encodable: for every Kraken state and every
+4-byte placement there is a spec state meeting every hypothesis of `SoundFor` and `CompleteFor`.
+Proved in `Proofs/Headline.lean` (`witness_ok`). -/
+def Satisfiable : Prop :=
+  ∀ (s : MachineData) (p : Std.Rco Int64), p.upper = p.lower + 4 → ∃ σ, Setting s p σ
 
 end KrakenASL

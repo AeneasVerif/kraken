@@ -57,6 +57,21 @@ def ImmShift.bit : ImmShift → BitVec 1
   | .S0 => 0
   | .S12 => 1
 
+/-- The instructions in the encoder's scope: the shapes it has an encoder for, whatever the values of
+their constants. Read this to know what the headline covers; everything else holds vacuously
+(`Statement.lean`). `Proofs/Headline.lean` proves that `encode` produces an encoding exactly when
+`i.inScope` holds and every constant fits its field (`encode_ne_nil_iff`). -/
+def _root_.Instr.inScope (i : Instr) : Bool :=
+  match i with
+  | ⟨_, .ADD_e _ _ (.imm _)⟩ => true
+  | _ => false
+
+/-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
+def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
+  match i with
+  | ⟨_, .ADD_e _ _ (.imm ⟨c, _⟩)⟩ => decide (0 ≤ (val c).toInt ∧ (val c).toInt < 4096)
+  | _ => false
+
 /-- The encodings of `i`, with each constant `c` valued `val c`. -/
 def encode (i : Instr) (val : ConstExpr → Int64) : List Enc :=
   match i with

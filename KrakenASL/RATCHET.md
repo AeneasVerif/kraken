@@ -1,0 +1,49 @@
+# The ratchet: completeness, exclusions, and disagreement with hardware
+
+`KrakenASL` proves two things about each covered Kraken instruction `i` (definitions in
+`Statement.lean`):
+
+- `SoundWrtASL i`: whatever Kraken proves about `i` holds of every behaviour Arm's spec allows.
+- `CompleteWrtASL i`: Kraken has no behaviour the spec lacks, and does not get stuck where the spec
+  runs. With soundness, Kraken's semantics of `i` and the spec's are the same up to `Rel`.
+
+The headline is
+
+```lean
+theorem kraken_matches_asl (i : Instr) (h : i.excluded = false) : MatchesASL i
+def MatchesASL (i : Instr) : Prop := SoundWrtASL i ∧ (¬ Imprecise i → CompleteWrtASL i)
+```
+
+It says something only for instructions the encoder accepts (`Instr.inScope`, `Instr.isEncodable`
+in `Encode.lean`; `encode_ne_nil_iff` proves they describe the encoder exactly), and holds vacuously
+for the others. `witness_ok` proves its hypotheses can always be met.
+
+## Three lists, each meant to shrink
+
+| List | Meaning | Entry needs | Removing an entry |
+| --- | --- | --- | --- |
+| `Instr.inScope` (grows) | the encoder covers this shape | an encoder case and a proof | n/a: adding a shape makes the build fail until it is proved |
+| `imprecise` | Kraken leaves undefined, or does not implement, something the spec defines; soundness only | a comment naming what, and the Kraken change that closes it | the build fails until the completeness proof exists |
+| `Instr.excluded` | Kraken is unsound for it; no theorem | a `GAPS.md` entry, a Kraken issue, review by a person | the build fails until the proof exists |
+
+Because `kraken_matches_asl` is proved by cases on `Instr.inScope`, widening the scope without a
+proof breaks the build. A shape can only leave the headline by being listed in `excluded`, which is
+visible in review.
+
+## CONSTRAINED UNPREDICTABLE
+
+Arm's spec leaves some behaviours to a set of allowed outcomes (`ConstrainUnpredictable`, an oracle
+the theorems quantify over). Soundness must hold for every allowed outcome. Where Kraken picks one
+outcome, it is unsound and the instruction goes in `excluded`; where Kraken rejects the encoding (its
+parser refuses the writeback shapes), it is outside `inScope`.
+
+## Disagreement with hardware
+
+Divergence between real processors and the spec is never a reason for an `imprecise` entry. It is
+handled by an errata override in the spec model, recorded in `TRUST.md` with evidence from real
+processors. QEMU evidence alone never justifies an override (plan decision 11.4); a disagreement
+seen only under QEMU is recorded in `ASL_FINDINGS.md` and nothing else changes.
+
+## Current state
+
+`inScope`: `ADD_e` with an immediate operand. `imprecise`: empty. `excluded`: empty.
