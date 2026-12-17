@@ -16,6 +16,7 @@ meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
 
 /-!
 # `NumOpt.Proofs.L0CardChecker.CheckBytes`: WP Proof for `bwen_l0_card_check_bytes` (`<= std3`)
@@ -48,17 +49,13 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.CheckBytesHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.MathHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (nat_le_pow64_of_pow60
+  nat_lt_pow64_of_pow60)
 
 /-! ## 1. Pure Arithmetic Helpers & 10-Slice AST Decomposition -/
 
 private theorem nat_bwenAlign8_ub {p B : Nat} (hp : p ≤ B) : bwenAlign8 p ≤ B + 7 :=
   Nat.le_trans (Nat.div_mul_le_self (p + 7) 8) (Nat.add_le_add_right hp 7)
-
-private theorem nat_lt_pow64_of_pow60 {a : Nat} (h : a < 2 ^ 60) : a < 2 ^ 64 :=
-  Nat.lt_trans h (by decide)
-
-private theorem nat_le_pow64_of_pow60 {a : Nat} (h : a < 2 ^ 60) : a ≤ 2 ^ 64 :=
-  Nat.le_of_lt (nat_lt_pow64_of_pow60 h)
 
 private theorem l0c1_work_bytes_eq_o18 {n p M maxD : Nat}
     (hn1 : 1 ≤ n) (hnM : n ≤ bwenMaxDim) (hp1 : 1 ≤ p) (hpM : p ≤ l0c1MaxP)

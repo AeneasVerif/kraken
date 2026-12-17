@@ -44,48 +44,10 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.PathEntryHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (list_cons_of_len list_len24_elim
+  list_len8_elim nat_le_pow64_of_pow60 nat_lt_pow64_of_pow60)
 
 /-! ## 1. Pure Arithmetic Helpers & 12-Slice AST Decomposition -/
-
-private theorem nat_lt_pow64_of_pow60 {a : Nat} (h : a < 2 ^ 60) : a < 2 ^ 64 :=
-  Nat.lt_trans h (by decide)
-
-private theorem nat_le_pow64_of_pow60 {a : Nat} (h : a < 2 ^ 60) : a ≤ 2 ^ 64 :=
-  Nat.le_of_lt (nat_lt_pow64_of_pow60 h)
-
-private theorem list_cons_of_len {α : Type} {xs : List α} {n : Nat} (h : xs.length = n + 1) :
-    ∃ x tl, xs = x :: tl ∧ tl.length = n := by
-  cases xs with
-  | nil => cases h
-  | cons x tl => exact ⟨x, tl, rfl, Nat.succ.inj h⟩
-
-private theorem list_len8_elim {α : Type} (xs : List α) (h : xs.length = 8) :
-    ∃ x0 x1 x2 x3 x4 x5 x6 x7, xs = [x0, x1, x2, x3, x4, x5, x6, x7] := by
-  obtain ⟨x0, t1, rfl, h1⟩ := list_cons_of_len h; obtain ⟨x1, t2, rfl, h2⟩ := list_cons_of_len h1
-  obtain ⟨x2, t3, rfl, h3⟩ := list_cons_of_len h2; obtain ⟨x3, t4, rfl, h4⟩ := list_cons_of_len h3
-  obtain ⟨x4, t5, rfl, h5⟩ := list_cons_of_len h4; obtain ⟨x5, t6, rfl, h6⟩ := list_cons_of_len h5
-  obtain ⟨x6, t7, rfl, h7⟩ := list_cons_of_len h6; obtain ⟨x7, t8, rfl, h8⟩ := list_cons_of_len h7
-  rw [List.eq_nil_of_length_eq_zero h8]
-  exact ⟨x0, x1, x2, x3, x4, x5, x6, x7, rfl⟩
-
-private theorem list_len24_elim {α : Type} (xs : List α) (h : xs.length = 24) :
-    ∃ x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x19 x20 x21 x22 x23,
-      xs = [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17,
-            x18, x19, x20, x21, x22, x23] := by
-  have h8 : 8 ≤ xs.length := h ▸ (by decide : 8 ≤ 24)
-  have h16 : 8 ≤ (xs.drop 8).length := by rw [List.length_drop, h]; decide
-  obtain ⟨x0, x1, x2, x3, x4, x5, x6, x7, ha⟩ :=
-    list_len8_elim (xs.take 8) (List.length_take_of_le h8)
-  obtain ⟨x8, x9, x10, x11, x12, x13, x14, x15, hb⟩ :=
-    list_len8_elim ((xs.drop 8).take 8) (List.length_take_of_le h16)
-  obtain ⟨x16, x17, x18, x19, x20, x21, x22, x23, hc⟩ :=
-    list_len8_elim (xs.drop 16) (by rw [List.length_drop, h])
-  have heq : xs = xs.take 8 ++ (xs.drop 8).take 8 ++ xs.drop 16 := by
-    rw [List.append_assoc, show xs.drop 16 = (xs.drop 8).drop 8 by rw [List.drop_drop],
-      List.take_append_drop, List.take_append_drop]
-  rw [ha, hb, hc] at heq
-  exact ⟨x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17,
-    x18, x19, x20, x21, x22, x23, heq⟩
 
 private theorem list_take1_drop_eq {α : Type} (xs : List α) (d : α) {k : Nat} (hk : k < xs.length) :
     (xs.drop k).take 1 = [xs.getD k d] := by

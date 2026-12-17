@@ -46,29 +46,20 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.MathHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.El0psMathHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (array64_row_rejoin_mc
+  array64_row_split_mc csConsts_nCoeff_nonneg d_true lift_ro_from_R list_row_take_len n_add_lt
+  n_lt_succ_ne n_sub_succ_lt sep_swap_left)
 
 /-! ## 1. Pure Math, Nat Micro-Kit, Dyadic Weight, & Loop-Invariant Helpers -/
 
-private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem n_add_lt {a b c d : Nat} (hb : b < c) (h : decide (a + c ≤ d) = true) : a + b < d :=
-  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hb a) (d_true h)
 private theorem n_ne_add {a b c d x : Nat} (hb : b < c) (h : decide (a + c ≤ d) = true) :
     a + b ≠ d + x := Nat.ne_of_lt (Nat.lt_of_lt_of_le (n_add_lt hb h) (Nat.le_add_right d x))
 private theorem n_add_ne_left {a x y : Nat} (h : x ≠ y) : a + x ≠ a + y :=
   fun heq => h (Nat.add_left_cancel heq)
-private theorem n_lt_of_lt_succ_ne {a b : Nat} (h1 : a < b + 1) (h2 : a ≠ b) : a < b :=
-  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h1) h2
-private theorem n_sub_succ_lt {a b : Nat} (h : b < a) : a - (b + 1) < a - b :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self b)
 private theorem n_add_pos_ne {a k : Nat} (h : decide (0 < a) = true) : a + k ≠ 0 :=
   Nat.ne_of_gt (Nat.lt_of_lt_of_le (d_true h) (Nat.le_add_right a k))
 private theorem n_mul8_lt64 {x : Nat} (h : x < 2 ^ 40) : 8 * x < 2 ^ 64 :=
   Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left h (d_true rfl)) (d_true rfl)
-private theorem list_row_take_len {α : Type} {xs : List α} {rows cols r : Nat}
-    (hlen : xs.length = rows * cols) (hr : r < rows) :
-    ((xs.drop (r * cols)).take cols).length = cols := by
-  rw [List.length_take, List.length_drop, hlen]
-  exact Nat.min_eq_left (Nat.le_sub_of_add_le' (Nat.succ_mul r cols ▸ Nat.mul_le_mul_right cols hr))
 
 private def prefixSum (f : Nat → Rat) : Nat → Rat
   | 0 => 0
@@ -88,15 +79,6 @@ private theorem prefixSum_eq_finSum (f : Nat → Rat) :
     unfold prefixSum finSum
     rw [List.finRange_succ_last, List.foldl_append, List.foldl_map]
     exact congrArg (· + f k) (prefixSum_eq_finSum f k)
-
-private theorem csConsts_nCoeff_nonneg {n : Nat} {nCoeffHi etaN : BitVec 64}
-    (h : CsConstsOk n nCoeffHi etaN) : 0 ≤ f64ValRat nCoeffHi := by
-  rcases h with ⟨_, _, nuHi, denLo, _, _, hnu, _, hdenPos, hcoeff, _⟩
-  have hnuNN : 0 ≤ f64ValRat nuHi := by
-    have h1 : (0 : Rat) ≤ (n : Rat) * u64 :=
-      Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos)
-    grind
-  exact Rat.le_trans (rat_div_nonneg hnuNN hdenPos) hcoeff
 
 private theorem pow2_48_mul_pow2Z_neg48 :
     ((2 ^ 48 : Nat) : Rat) * pow2Z (-48) = 1 := by
@@ -257,7 +239,7 @@ private theorem mcPrepLoopInv_step {P : UnifiedProb} {T : Nat} {nCoeffHi etaN : 
         tauHi, htauF, htauNN, ?_, hCtLe⟩
       · rw [hth'Get k hk16 i.val i.isLt, ite_eq_left rfl]; exact hdthFin i
       · rw [hθtEq]; exact Rat.le_trans httGe htauSq
-    · have hkOld : k < t := n_lt_of_lt_succ_ne hk hkt
+    · have hkOld : k < t := n_lt_succ_ne hk hkt
       have hOld := hPrev k hkOld
       have hθkEq : (fun i : Fin P.n => f64ValRat (th'.getD (k * P.n + i.val) 0#64)) =
           (fun i : Fin P.n => f64ValRat (th.getD (k * P.n + i.val) 0#64)) := by
@@ -344,117 +326,6 @@ private theorem mcPrepLoopInv_to_post {P : UnifiedProb} {T : Nat} {nCoeffHi barF
     exact hFitSum
 
 /-! ## 2. Sep-Logic Framing & Row-Split Helpers -/
-
-private theorem sep_swap_left (P Q R : Mem 64 → Prop) :
-    (P ⋆ (Q ⋆ R)) = (Q ⋆ (P ⋆ R)) := by
-  rw [← sep_assoc, sep_comm P Q, sep_assoc]
-
-private theorem lift_ro_from_R {P R Q : Mem 64 → Prop} {m : Mem 64}
-    (hm : (P ⋆ R) m) (hro : ∀ mR, R mR → ∃ Rx, (Q ⋆ Rx) mR) :
-    ∃ Rx, (Q ⋆ Rx) m := by
-  rcases sep_iff.mp hm with ⟨m1, m2, rfl, hdisj, h1, h2⟩
-  obtain ⟨Rx, hRx⟩ := hro m2 h2
-  refine ⟨P ⋆ Rx, ?_⟩
-  have h12 : (P ⋆ (Q ⋆ Rx)) (m1 ∪ m2) := sep_iff.mpr ⟨m1, m2, rfl, hdisj, h1, hRx⟩
-  rwa [sep_swap_left] at h12
-
-private theorem array64_row_split_mc {base : BitVec 64} {ws : List (BitVec 64)}
-    {rows cols : Nat} {rBV cBV : BitVec 64}
-    (hlen : ws.length = rows * cols) (hr : rBV.toNat < rows) (hcEq : cBV.toNat = cols)
-    (hprod : rows * cols < 2 ^ 40) :
-    array64 base ws =
-      (array64 (base + rBV * cBV * 8#64) ((ws.drop (rBV.toNat * cols)).take cols) ⋆
-        (array64 base (ws.take (rBV.toNat * cols)) ⋆
-         array64 (base + BitVec.ofNat 64 (8 * (rBV.toNat * cols + cols)))
-           (ws.drop (rBV.toNat * cols + cols)))) := by
-  have h1 : rBV.toNat * cols ≤ ws.length := hlen ▸ Nat.mul_le_mul_right cols (Nat.le_of_lt hr)
-  have h2 : rBV.toNat * cols + cols ≤ ws.length :=
-    hlen ▸ (Nat.succ_mul rBV.toNat cols).symm ▸ Nat.mul_le_mul_right cols hr
-  have hlt : rBV.toNat * cols < 2 ^ 40 := Nat.lt_of_le_of_lt (hlen ▸ h1) hprod
-  have h2lt : rBV.toNat * cols + cols < 2 ^ 40 := Nat.lt_of_le_of_lt (hlen ▸ h2) hprod
-  have hclt : cols < 2 ^ 40 := Nat.lt_of_le_of_lt (Nat.le_add_left cols _) h2lt
-  have haddr : base + BitVec.ofNat 64 (8 * (rBV.toNat * cols)) = base + rBV * cBV * 8#64 := by
-    congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hcEq]
-    rw [Nat.mod_eq_of_lt (n_mul8_lt64 hlt), Nat.mod_eq_of_lt (Nat.lt_trans hlt (d_true rfl)),
-      show 8 % 2 ^ 64 = 8 from rfl,
-      Nat.mod_eq_of_lt (Nat.mul_comm _ 8 ▸ n_mul8_lt64 hlt), Nat.mul_comm]
-  have haddr2 :
-      base + BitVec.ofNat 64 (8 * (rBV.toNat * cols)) + BitVec.ofNat 64 (8 * cols) =
-        base + BitVec.ofNat 64 (8 * (rBV.toNat * cols + cols)) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (n_mul8_lt64 hlt), Nat.mod_eq_of_lt (n_mul8_lt64 hclt),
-      Nat.mod_eq_of_lt (n_mul8_lt64 h2lt), ← Nat.mul_add, Nat.mod_eq_of_lt (n_mul8_lt64 h2lt)]
-  rw [array64_split_at base ws (rBV.toNat * cols) h1,
-    array64_split_at (base + BitVec.ofNat 64 (8 * (rBV.toNat * cols)))
-      (ws.drop (rBV.toNat * cols)) cols (List.length_drop ▸ Nat.le_sub_of_add_le' h2),
-    List.drop_drop, haddr2, haddr, sep_swap_left]
-
-private theorem array64_row_rejoin_mc {base : BitVec 64} {ws rowNew : List (BitVec 64)}
-    {rows cols : Nat} {rBV cBV : BitVec 64}
-    (hlen : ws.length = rows * cols) (hrow : rowNew.length = cols)
-    (hr : rBV.toNat < rows) (hcEq : cBV.toNat = cols) (hprod : rows * cols < 2 ^ 40) :
-    let ws' := ws.take (rBV.toNat * cols) ++ rowNew ++ ws.drop (rBV.toNat * cols + cols)
-    ws'.length = rows * cols ∧
-    (∀ k : Nat, k < rows → ∀ j : Nat, j < cols →
-      ws'.getD (k * cols + j) 0#64 =
-        if k = rBV.toNat then rowNew.getD j 0#64 else ws.getD (k * cols + j) 0#64) ∧
-    (array64 (base + rBV * cBV * 8#64) rowNew ⋆
-      (array64 base (ws.take (rBV.toNat * cols)) ⋆
-       array64 (base + BitVec.ofNat 64 (8 * (rBV.toNat * cols + cols)))
-         (ws.drop (rBV.toNat * cols + cols)))) = array64 base ws' := by
-  have h1 : rBV.toNat * cols ≤ ws.length := hlen ▸ Nat.mul_le_mul_right cols (Nat.le_of_lt hr)
-  have h2 : rBV.toNat * cols + cols ≤ ws.length :=
-    hlen ▸ (Nat.succ_mul rBV.toNat cols).symm ▸ Nat.mul_le_mul_right cols hr
-  have hlt1 : (ws.take (rBV.toNat * cols)).length = rBV.toNat * cols := List.length_take_of_le h1
-  have hlen12 : (ws.take (rBV.toNat * cols) ++ rowNew).length = rBV.toNat * cols + cols := by
-    rw [List.length_append, hlt1, hrow]
-  have hlen' :
-      (ws.take (rBV.toNat * cols) ++ rowNew ++ ws.drop (rBV.toNat * cols + cols)).length =
-        rows * cols := by
-    rw [List.length_append, hlen12, List.length_drop, Nat.add_sub_of_le h2, hlen]
-  refine ⟨hlen', ?_, ?_⟩
-  · intro k _ j hj
-    by_cases hlt : k < rBV.toNat
-    · have hidx : k * cols + j < rBV.toNat * cols :=
-        Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _)
-          (Nat.succ_mul k cols ▸ Nat.mul_le_mul_right cols hlt)
-      have hne : k ≠ rBV.toNat := Nat.ne_of_lt hlt
-      simp only [hne, ↓reduceIte, List.getD_eq_getElem?_getD,
-        List.getElem?_append_left (hlen12 ▸ Nat.lt_of_lt_of_le hidx (Nat.le_add_right _ _)),
-        List.getElem?_append_left (hlt1 ▸ hidx), List.getElem?_take, hidx, ↓reduceIte]
-    · by_cases heq : k = rBV.toNat
-      · subst heq
-        simp only [↓reduceIte, List.getD_eq_getElem?_getD,
-          List.getElem?_append_left (hlen12 ▸ Nat.add_lt_add_left hj _),
-          List.getElem?_append_right (Nat.le_trans (Nat.le_of_eq hlt1) (Nat.le_add_right _ _)),
-          hlt1, Nat.add_sub_cancel_left]
-      · have hgt : rBV.toNat < k := Nat.lt_of_le_of_ne (Nat.le_of_not_lt hlt) (Ne.symm heq)
-        have hge : rBV.toNat * cols + cols ≤ k * cols + j :=
-          Nat.le_trans (Nat.succ_mul _ _ ▸ Nat.mul_le_mul_right cols hgt) (Nat.le_add_right _ _)
-        simp only [heq, ↓reduceIte, List.getD_eq_getElem?_getD,
-          List.getElem?_append_right (hlen12 ▸ hge), hlen12, List.getElem?_drop,
-          Nat.add_sub_of_le hge]
-  · symm
-    have hsp := array64_row_split_mc (base := base)
-      (ws := ws.take (rBV.toNat * cols) ++ rowNew ++ ws.drop (rBV.toNat * cols + cols))
-      hlen' hr hcEq hprod
-    have htake : (ws.take (rBV.toNat * cols) ++ rowNew ++ ws.drop (rBV.toNat * cols + cols)).take
-        (rBV.toNat * cols) = ws.take (rBV.toNat * cols) := by
-      rw [List.append_assoc, List.take_append_of_le_length (Nat.le_of_eq hlt1.symm),
-        List.take_of_length_le (Nat.le_of_eq hlt1)]
-    have hmid : ((ws.take (rBV.toNat * cols) ++ rowNew ++ ws.drop (rBV.toNat * cols + cols)).drop
-        (rBV.toNat * cols)).take cols = rowNew := by
-      rw [List.append_assoc, List.drop_append_of_le_length (Nat.le_of_eq hlt1.symm),
-        List.drop_of_length_le (Nat.le_of_eq hlt1), List.nil_append,
-        List.take_append_of_le_length (Nat.le_of_eq hrow.symm),
-        List.take_of_length_le (Nat.le_of_eq hrow)]
-    have hdrop : (ws.take (rBV.toNat * cols) ++ rowNew ++ ws.drop (rBV.toNat * cols + cols)).drop
-        (rBV.toNat * cols + cols) = ws.drop (rBV.toNat * cols + cols) := by
-      rw [List.drop_append_of_le_length (Nat.le_of_eq hlen12.symm),
-        List.drop_of_length_le (Nat.le_of_eq hlen12), List.nil_append]
-    rw [htake, hmid, hdrop] at hsp; exact hsp
 
 private def mcStShield (stPtr : BitVec 64) (st : BwenL0C1StateStruct) : Mem 64 → Prop :=
   Shield (array64 stPtr [st.cert.certified, st.cert.D_lo, st.cert.P_hi, st.cert.gap_hi] ⋆

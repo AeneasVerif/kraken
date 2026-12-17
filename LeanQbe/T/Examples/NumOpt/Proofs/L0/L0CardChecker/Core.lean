@@ -17,6 +17,7 @@ meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
 
 /-!
 # `NumOpt.Proofs.L0CardChecker.Core`: WP Proofs for Functions 1–6 (`<= std3`)
@@ -50,14 +51,12 @@ open LeanQbe.T.Examples.NumOpt.Proofs.Iv64
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 open Float.Model
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (bv64_toNat_maxDim bv64_toNat_maxM
+  bv64_toNat_maxP)
 
 /-! ## 1. Pure Helpers -/
 
 private theorem bv64_toNat_zero : ((0 : BitVec 64)).toNat = 0 := rfl
-private theorem bv64_toNat_64 : ((64 : BitVec 64)).toNat = 64 := rfl
-private theorem bv64_toNat_maxDim : ((1048576 : BitVec 64)).toNat = 1048576 := rfl
-private theorem bv64_toNat_maxP : ((16384 : BitVec 64)).toNat = 16384 := rfl
-private theorem bv64_toNat_maxM : ((64 : BitVec 64)).toNat = 64 := rfl
 private theorem f64ValRat_zero' : f64ValRat (0 : BitVec 64) = 0 := f64ValRat_zero
 private theorem fcmpLeaf_ge_zero_pinf : fcmpLeaf .ge .d ivPInfBits 0#64 = true := by decide
 private theorem fcmpLeaf_le_zero_ninf : fcmpLeaf .le .d ivNInfBits 0#64 = true := by decide
@@ -398,7 +397,7 @@ theorem l0c1_parse_prob_bytes_wp (Γ : Env)
   rintro ⟨bufPtr, blen, probOutPtr, ⟨⟩⟩ mem Q X ⟨pBs, ps0, R, hm, hblen, hpBs60, hQ⟩
   unfold Func.wp l0c1_parse_prob_bytes_body
   have hFalse : Q (false, ()) mem := hQ false ps0 mem hm (fun h => nomatch h)
-  have h64 := bv64_toNat_64
+  have h64 := bv64_toNat_maxM
   by_cases hBuf0 : bufPtr = 0#64
   · subst hBuf0; sym => fsteps; tactic => exact hFalse
   by_cases hProb0 : probOutPtr = 0#64

@@ -57,31 +57,10 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafMath
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafCcdMath
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.LeafProposeTailComp (partial_abs_le_Mr
+  propC_deltaR0K_le_deltaR0)
 
 /-! ## 1. Per-Sweep Sparse Column-Major Leaf Residual Refresh (`propC_leaf_ref_wp`) -/
-
-private theorem partial_abs_le_Mr_ref {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
-    {β : RVec p} (hβ : B.BoxFeas β) (i : Fin n) (k : Nat) :
-    (B.y i).abs + rangeSum 0 k (fun q => (B.X i q * β q).abs) ≤ R.M_r := by
-  have hle : rangeSum 0 k (fun q => (B.X i q * β q).abs) ≤
-      finSum (fun q => (B.X i q * β q).abs) := by
-    unfold rangeSum; refine finSum_le fun q => by split; exact Rat.le_refl; exact rat_abs_nonneg _
-  have htot := (regime_res_abs_le_Mr R hβ i).1; grind
-
-private theorem deltaR0K_le_deltaR0 {n p K : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
-    (hKp : K ≤ p) : l0LeafDeltaR0K K R.M_y R.M_X R.M_β ≤ l0LeafDeltaR0 R := by
-  unfold l0LeafDeltaR0K l0LeafDeltaR0 l0LeafMrK BwenBoxRegime.M_r
-  have hKpR : (K : Rat) ≤ (p : Rat) := Rat.natCast_le_natCast.mpr hKp
-  have hMrK_le : R.M_y + (K : Rat) * R.M_X * R.M_β ≤ R.M_y + (p : Rat) * R.M_X * R.M_β := by
-    have := Rat.mul_le_mul_of_nonneg_right hKpR (Rat.mul_nonneg R.hMX R.hMβ); grind
-  have hMrK_nn : 0 ≤ R.M_y + (K : Rat) * R.M_X * R.M_β := by
-    have := Rat.mul_nonneg (Rat.mul_nonneg (Rat.natCast_nonneg (a := K)) R.hMX) R.hMβ
-    have := R.hMy; grind
-  have h1 := rat_mul_le_mul (Rat.mul_nonneg (by have := u64_pos; grind : 0 ≤ 4 * u64)
-      (Rat.natCast_nonneg (a := K))) hMrK_nn
-    (Rat.mul_le_mul_of_nonneg_left hKpR (by have := u64_pos; grind : 0 ≤ 4 * u64)) hMrK_le
-  have h2 := Rat.mul_le_mul_of_nonneg_right hKpR (by have := eta64_pos; grind : 0 ≤ 4 * eta64)
-  grind
 
 /-- **Per-Sweep Sparse Column-Major Leaf Residual Refresh WP (`<= std3`):**
 Works for ALL `0 ≤ K ≤ P.p`, `supportCount β ≤ K`, and ALL `Rg.ρMin ≥ 0` (including `ρ = 0` Pure
@@ -290,7 +269,7 @@ public theorem propC_leaf_ref_wp {Γ : Env} {Q : Post []} {X : XPost}
                             (bW := bS[jR.toNat]'(by omega))
                             hjLt (hnzLeJ jR.toNat hjLe) hPpMax
                             Rg.M_r_nonneg (Rat.le_trans hMr415 (pow2Z_le_of_le (by omega)))
-                            (partial_abs_le_Mr_ref R_a hbSBox iF (jR.toNat + 1))
+                            (partial_abs_le_Mr R_a hbSBox iF (jR.toNat + 1))
                             (hrkE ▸ hRi.1) (hrkE ▸ hRi.2)
                             (by rw [hxE]; exact (hxVal iF jF).1)
                             (by rw [hxE]; exact (hxVal iF jF).2)
@@ -350,7 +329,7 @@ public theorem propC_leaf_ref_wp {Γ : Env} {Q : Post []} {X : XPost}
                   unfold l0LeafDeltaR0K; grind
                 · exact card_refresh_finish_K R_a hPpMax (by omega) (hnzLeK P.p) hKp hbSBox hCard
                     k hk.2.2
-              exact ⟨hk.1, hKbd, Rat.le_trans hKbd (deltaR0K_le_deltaR0 Rg hKp)⟩
+              exact ⟨hk.1, hKbd, Rat.le_trans hKbd (propC_deltaR0K_le_deltaR0 Rg hKp)⟩
 
 /-! ## 2. Single-Phase Complete-Leaf Sweep Loop (`propC_phase_wp`) & Main Entry -/
 

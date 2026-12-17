@@ -34,12 +34,10 @@ open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext FC.Head LeanQbe.
 open Spec Src.L0CardChecker Proofs CheckerHelpers L0CardSpecs Specs FrameHelpers MathHelpers
 open StepHelpers Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (bv_pos_of_ne0)
 
 private theorem n_sub_succ {a b : Nat} (h : a < b) : b - a = (b - (a + 1)) + 1 := by
   rw [Nat.sub_succ']; exact (Nat.sub_add_cancel (Nat.sub_pos_of_lt h)).symm
-
-private theorem bv_pos_of_ne0 {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat :=
-  Nat.pos_of_ne_zero fun hz => h (BitVec.eq_of_toNat_eq hz)
 
 public section
 

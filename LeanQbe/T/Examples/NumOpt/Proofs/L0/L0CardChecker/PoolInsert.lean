@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.Specs
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.FrameHelpers
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.PoolHelpers
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
@@ -41,212 +42,12 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Specs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (bool_eq_of_bv32_toNat_eq
+  fcmpLeaf_eq_zero_iff row_take_getD row_take_len)
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.PoolHelpers (array64_adj_rows_split_eq
+  array64_row_rejoin array64_row_split_eq pool_shift_step_post pool_write_post_decode)
 
 /-! ## 1. Pure Row-Slice & `f64` Comparison Helpers -/
-
-private theorem bool_eq_of_bv32_toNat_eq (b1 b2 : Bool) :
-    BitVec.ofNat 32 b1.toNat = BitVec.ofNat 32 b2.toNat ↔ b1 = b2 := by
-  cases b1 <;> cases b2 <;> decide
-
-private theorem fcmpLeaf_eq_zero_iff {a : BitVec 64} (ha : f64IsFinite a = true) :
-    fcmpLeaf .eq .d a 0#64 = true ↔ f64ValRat a = 0 := by
-  rw [fcmpLeaf_eq_rat_eq ha f64IsFinite_zero, f64ValRat_zero]
-
-private theorem array64_row_split_eq {base : BitVec 64} {ws : List (BitVec 64)}
-    {M p : Nat} {aBV pBV : BitVec 64}
-    (hlen : ws.length = M * p) (ha : aBV.toNat < M) (hpEq : pBV.toNat = p)
-    (hM : M ≤ l0c1MaxM) (hp : p ≤ l0c1MaxP) :
-    array64 base ws =
-      (array64 (base + aBV * pBV * 8#64) ((ws.drop (aBV.toNat * p)).take p) ⋆
-        (array64 base (ws.take (aBV.toNat * p)) ⋆
-         array64 (base + BitVec.ofNat 64 (8 * (aBV.toNat * p + p)))
-           (ws.drop (aBV.toNat * p + p)))) := by
-  have h1 : aBV.toNat * p ≤ ws.length := by
-    rw [hlen]; exact Nat.mul_le_mul_right p (Nat.le_of_lt ha)
-  have h2 : aBV.toNat * p + p ≤ ws.length := by
-    rw [hlen, show aBV.toNat * p + p = (aBV.toNat + 1) * p from (Nat.succ_mul _ _).symm]
-    exact Nat.mul_le_mul_right p ha
-  have haddr : base + BitVec.ofNat 64 (8 * (aBV.toNat * p)) = base + aBV * pBV * 8#64 := by
-    congr 1; apply BitVec.eq_of_toNat_eq
-    unfold l0c1MaxM at hM; unfold l0c1MaxP at hp
-    have hlt : aBV.toNat * p < 2 ^ 22 := by
-      have := Nat.mul_le_mul (by omega : aBV.toNat ≤ 64) hp; omega
-    simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hpEq]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-    omega
-  have haddr2 :
-      base + BitVec.ofNat 64 (8 * (aBV.toNat * p)) + BitVec.ofNat 64 (8 * p) =
-        base + BitVec.ofNat 64 (8 * (aBV.toNat * p + p)) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    unfold l0c1MaxM at hM; unfold l0c1MaxP at hp
-    have hlt : aBV.toNat * p < 2 ^ 22 := by
-      have := Nat.mul_le_mul (by omega : aBV.toNat ≤ 64) hp; omega
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-    omega
-  rw [array64_split_at base ws (aBV.toNat * p) h1,
-    array64_split_at (base + BitVec.ofNat 64 (8 * (aBV.toNat * p)))
-      (ws.drop (aBV.toNat * p)) p (by simp; omega),
-    List.drop_drop, haddr2, haddr]
-  ac_rfl
-
-private theorem array64_adj_rows_split_eq {base : BitVec 64} {ws : List (BitVec 64)}
-    {M p : Nat} {posBV pBV : BitVec 64}
-    (hlen : ws.length = M * p) (hpos0 : 0 < posBV.toNat) (hposM : posBV.toNat < M)
-    (hpEq : pBV.toNat = p) (hM : M ≤ l0c1MaxM) (hp : p ≤ l0c1MaxP) :
-    array64 base ws =
-      (array64 (base + (posBV - 1#64) * pBV * 8#64)
-          ((ws.drop ((posBV.toNat - 1) * p)).take p) ⋆
-        array64 (base + posBV * pBV * 8#64)
-          ((ws.drop (posBV.toNat * p)).take p) ⋆
-        (array64 base (ws.take ((posBV.toNat - 1) * p)) ⋆
-         array64 (base + BitVec.ofNat 64 (8 * (posBV.toNat * p + p)))
-           (ws.drop (posBV.toNat * p + p)))) := by
-  have hpm1 : (posBV - 1#64).toNat = posBV.toNat - 1 := by
-    rw [BitVec.toNat_sub]; have : (1#64 : BitVec 64).toNat = 1 := rfl; omega
-  have h1 : (posBV.toNat - 1) * p ≤ ws.length := by
-    rw [hlen]; exact Nat.mul_le_mul_right p (by omega)
-  have h2 : (posBV.toNat - 1) * p + p = posBV.toNat * p := by
-    rw [← Nat.succ_mul, Nat.succ_eq_add_one, show posBV.toNat - 1 + 1 = posBV.toNat by omega]
-  have h3 : posBV.toNat * p + p ≤ ws.length := by
-    rw [hlen, show posBV.toNat * p + p = (posBV.toNat + 1) * p from (Nat.succ_mul _ _).symm]
-    exact Nat.mul_le_mul_right p hposM
-  have haddr_lo :
-      base + BitVec.ofNat 64 (8 * ((posBV.toNat - 1) * p)) =
-        base + (posBV - 1#64) * pBV * 8#64 := by
-    congr 1; apply BitVec.eq_of_toNat_eq
-    unfold l0c1MaxM at hM; unfold l0c1MaxP at hp
-    have hlt : (posBV.toNat - 1) * p < 2 ^ 22 := by
-      have := Nat.mul_le_mul (by omega : posBV.toNat - 1 ≤ 64) hp; omega
-    simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hpEq, hpm1]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-    omega
-  have haddr_hi :
-      base + BitVec.ofNat 64 (8 * ((posBV.toNat - 1) * p)) + BitVec.ofNat 64 (8 * p) =
-        base + posBV * pBV * 8#64 := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    unfold l0c1MaxM at hM; unfold l0c1MaxP at hp
-    have hlt1 : (posBV.toNat - 1) * p < 2 ^ 22 := by
-      have := Nat.mul_le_mul (by omega : posBV.toNat - 1 ≤ 64) hp; omega
-    have hlt2 : posBV.toNat * p < 2 ^ 22 := by
-      have := Nat.mul_le_mul (by omega : posBV.toNat ≤ 64) hp; omega
-    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, hpEq]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-    omega
-  have haddr_tail :
-      base + posBV * pBV * 8#64 + BitVec.ofNat 64 (8 * p) =
-        base + BitVec.ofNat 64 (8 * (posBV.toNat * p + p)) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    unfold l0c1MaxM at hM; unfold l0c1MaxP at hp
-    have hlt : posBV.toNat * p < 2 ^ 22 := by
-      have := Nat.mul_le_mul (by omega : posBV.toNat ≤ 64) hp; omega
-    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, hpEq]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-    omega
-  rw [array64_split_at base ws ((posBV.toNat - 1) * p) h1,
-    array64_split_at (base + BitVec.ofNat 64 (8 * ((posBV.toNat - 1) * p)))
-      (ws.drop ((posBV.toNat - 1) * p)) p (by simp; omega),
-    List.drop_drop, h2, haddr_hi,
-    array64_split_at (base + posBV * pBV * 8#64) (ws.drop (posBV.toNat * p)) p (by simp; omega),
-    List.drop_drop, haddr_tail, haddr_lo]
-  ac_rfl
-
-private theorem row_take_len {ws : List (BitVec 64)} {M p a : Nat}
-    (hlen : ws.length = M * p) (ha : a < M) :
-    ((ws.drop (a * p)).take p).length = p := by
-  simp only [List.length_take, List.length_drop, hlen]
-  have h1 : a * p + p = (a + 1) * p := (Nat.succ_mul a p).symm
-  have h2 : (a + 1) * p ≤ M * p := Nat.mul_le_mul_right p ha
-  omega
-
-private theorem row_take_getD {ws : List (BitVec 64)} {a p j : Nat} (hj : j < p) :
-    ((ws.drop (a * p)).take p).getD j 0#64 = ws.getD (a * p + j) 0#64 := by
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_take, List.getElem?_drop, hj, ↓reduceIte]
-
-private theorem array64_row_rejoin {base : BitVec 64} {ws rowNew : List (BitVec 64)}
-    {M p : Nat} {aBV pBV : BitVec 64}
-    (hlen : ws.length = M * p) (hrow : rowNew.length = p)
-    (ha : aBV.toNat < M) (hpEq : pBV.toNat = p)
-    (hM : M ≤ l0c1MaxM) (hp : p ≤ l0c1MaxP) :
-    let ws' := ws.take (aBV.toNat * p) ++ rowNew ++ ws.drop (aBV.toNat * p + p)
-    ws'.length = M * p ∧
-    (∀ r : Nat, r < M → ∀ j : Nat, j < p →
-      ws'.getD (r * p + j) 0#64 =
-        if r = aBV.toNat then rowNew.getD j 0#64 else ws.getD (r * p + j) 0#64) ∧
-    (array64 (base + aBV * pBV * 8#64) rowNew ⋆
-      (array64 base (ws.take (aBV.toNat * p)) ⋆
-       array64 (base + BitVec.ofNat 64 (8 * (aBV.toNat * p + p)))
-         (ws.drop (aBV.toNat * p + p)))) = array64 base ws' := by
-  have h1 : aBV.toNat * p ≤ ws.length := by
-    rw [hlen]; exact Nat.mul_le_mul_right p (Nat.le_of_lt ha)
-  have h2 : aBV.toNat * p + p ≤ ws.length := by
-    rw [hlen, show aBV.toNat * p + p = (aBV.toNat + 1) * p from (Nat.succ_mul _ _).symm]
-    exact Nat.mul_le_mul_right p ha
-  have hlen' : (ws.take (aBV.toNat * p) ++ rowNew ++ ws.drop (aBV.toNat * p + p)).length = M * p :=
-    by
-    simp only [List.length_append, List.length_take, List.length_drop, hrow, hlen]; omega
-  refine ⟨hlen', ?_, ?_⟩
-  · intro r hr j hj
-    have hlt1 : (ws.take (aBV.toNat * p)).length = aBV.toNat * p := by simp; omega
-    by_cases hlt : r < aBV.toNat
-    · have hidx : r * p + j < aBV.toNat * p := by
-        have : (r + 1) * p ≤ aBV.toNat * p := Nat.mul_le_mul_right p hlt
-        rw [Nat.succ_mul] at this; omega
-      have hne : r ≠ aBV.toNat := by omega
-      simp only [hne, ↓reduceIte, List.getD_eq_getElem?_getD, List.getElem?_append_left
-        (by simp; omega : r * p + j < (ws.take (aBV.toNat * p) ++ rowNew).length),
-        List.getElem?_append_left (by omega : r * p + j < (ws.take (aBV.toNat * p)).length),
-        List.getElem?_take, hidx, ↓reduceIte]
-    · by_cases heq : r = aBV.toNat
-      · subst heq
-        simp only [↓reduceIte, List.getD_eq_getElem?_getD,
-          List.getElem?_append_left (by simp; omega :
-            aBV.toNat * p + j < (ws.take (aBV.toNat * p) ++ rowNew).length),
-          List.getElem?_append_right (by omega :
-            (ws.take (aBV.toNat * p)).length ≤ aBV.toNat * p + j),
-          hlt1, show aBV.toNat * p + j - aBV.toNat * p = j by omega]
-      · have hgt : aBV.toNat < r := by omega
-        have hge : aBV.toNat * p + p ≤ r * p + j := by
-          have : (aBV.toNat + 1) * p ≤ r * p := Nat.mul_le_mul_right p hgt
-          rw [Nat.succ_mul] at this; omega
-        simp only [heq, ↓reduceIte, List.getD_eq_getElem?_getD,
-          List.getElem?_append_right (by simp; omega :
-            (ws.take (aBV.toNat * p) ++ rowNew).length ≤ r * p + j),
-          List.length_append, hlt1, hrow, List.getElem?_drop,
-          show aBV.toNat * p + p + (r * p + j - (aBV.toNat * p + p)) = r * p + j by omega]
-  · symm
-    have hsp := array64_row_split_eq (base := base)
-      (ws := ws.take (aBV.toNat * p) ++ rowNew ++ ws.drop (aBV.toNat * p + p))
-      hlen' ha hpEq hM hp
-    have hlt1 : (ws.take (aBV.toNat * p)).length = aBV.toNat * p := by simp; omega
-    have htake : (ws.take (aBV.toNat * p) ++ rowNew ++ ws.drop (aBV.toNat * p + p)).take
-        (aBV.toNat * p) = ws.take (aBV.toNat * p) := by
-      rw [List.append_assoc, List.take_append_of_le_length (by omega),
-        List.take_of_length_le (by omega)]
-    have hmid : ((ws.take (aBV.toNat * p) ++ rowNew ++ ws.drop (aBV.toNat * p + p)).drop
-        (aBV.toNat * p)).take p = rowNew := by
-      rw [List.append_assoc, List.drop_append_of_le_length (by omega),
-        List.drop_of_length_le (by omega), List.nil_append,
-        List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
-    have hdrop : (ws.take (aBV.toNat * p) ++ rowNew ++ ws.drop (aBV.toNat * p + p)).drop
-        (aBV.toNat * p + p) = ws.drop (aBV.toNat * p + p) := by
-      rw [List.drop_append_of_le_length (by simp; omega),
-        List.drop_of_length_le (by simp; omega), List.nil_append]
-    rw [htake, hmid, hdrop] at hsp
-    exact hsp
-
-private theorem list_set_getD_eq {α : Type} (l : List α) (d : α) (i k : Nat) (v : α)
-    (hi : i < l.length) :
-    (l.set i v).getD k d = if k = i then v else l.getD k d := by
-  by_cases hk : k = i
-  · subst hk
-    simp only [↓reduceIte, List.getD_eq_getElem?_getD,
-      List.getElem?_eq_getElem (by simp; exact hi : k < (l.set k v).length),
-      List.getElem_set_self, Option.getD_some]
-  · simp only [hk, ↓reduceIte, List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hk)]
 
 /-! ## 2. `c0_subexpr!` Slices & Shift / Write Helpers -/
 
@@ -391,100 +192,9 @@ private theorem pool_write_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 array64_row_rejoin (base := st0.pPoolBeta) hBetaL hrcL hposM rfl hMM hpM
               let pBetaFinal := pBetaCur.take (posBV.toNat * p) ++
                 rowCur ++ pBetaCur.drop (posBV.toNat * p + p)
-              have hHiGet : ∀ a : Nat, a < newLenBV.toNat →
-                  pHiFinList.getD a 0#64 =
-                    if a < posBV.toNat then pHiWs.getD a 0#64
-                    else if a = posBV.toNat then pHiBit
-                    else if a ≤ posInitBV.toNat then pHiWs.getD (a - 1) 0#64
-                    else pHiWs.getD a 0#64 := by
-                intro a ha; dsimp only [pHiFinList]
-                rw [list_set_getD_eq _ _ _ _ _ (by omega)]
-                by_cases h1 : a < posBV.toNat
-                · have hne : a ≠ posBV.toNat := by omega
-                  simp only [h1, hne, ↓reduceIte]; exact (hLeft a h1).1
-                · by_cases h2 : a = posBV.toNat
-                  · subst h2; simp only [Nat.lt_irrefl, ↓reduceIte]
-                  · simp only [h1, h2, ↓reduceIte]
-                    by_cases h3 : a ≤ posInitBV.toNat
-                    · simp only [h3, ↓reduceIte]; exact (hMid a (by omega) h3).1
-                    · simp only [h3, ↓reduceIte]; exact (hRight a (by omega) ha).1
-              have hBetaGet : ∀ a : Nat, a < newLenBV.toNat → ∀ j : Fin p,
-                  pBetaFinal.getD (a * p + j.val) 0#64 =
-                    if a < posBV.toNat then pBetaWs.getD (a * p + j.val) 0#64
-                    else if a = posBV.toNat then candWs.getD j.val 0#64
-                    else if a ≤ posInitBV.toNat then pBetaWs.getD ((a - 1) * p + j.val) 0#64
-                    else pBetaWs.getD (a * p + j.val) 0#64 := by
-                intro a ha j
-                rw [hFinalBGet a (by omega) j.val j.isLt]
-                by_cases h1 : a < posBV.toNat
-                · have hne : a ≠ posBV.toNat := by omega
-                  simp only [h1, hne, ↓reduceIte]; exact (hLeft a h1).2 j
-                · by_cases h2 : a = posBV.toNat
-                  · subst h2; simp only [Nat.lt_irrefl, ↓reduceIte]; exact hrcEq j.val (by omega)
-                  · simp only [h1, h2, ↓reduceIte]
-                    by_cases h3 : a ≤ posInitBV.toNat
-                    · simp only [h3, ↓reduceIte]; exact (hMid a (by omega) h3).2.2 j
-                    · simp only [h3, ↓reduceIte]; exact (hRight a (by omega) ha).2 j
-              have hFinNew : PoolWordsFinite p newLenBV.toNat pHiFinList pBetaFinal := by
-                intro a ha; rw [hHiGet a ha]
-                by_cases h1 : a < posBV.toNat
-                · simp only [h1, ↓reduceIte]
-                  refine ⟨(hPoolFin a (by omega)).1, fun j => ?_⟩
-                  rw [hBetaGet a ha j]; simp only [h1, ↓reduceIte]
-                  exact (hPoolFin a (by omega)).2 j
-                · by_cases h2 : a = posBV.toNat
-                  · subst h2; simp only [Nat.lt_irrefl, ↓reduceIte]
-                    refine ⟨hpHiFin, fun j => ?_⟩
-                    rw [hBetaGet posBV.toNat ha j]; simp only [Nat.lt_irrefl, ↓reduceIte]
-                    exact hcandFin j
-                  · simp only [h1, h2, ↓reduceIte]
-                    by_cases h3 : a ≤ posInitBV.toNat
-                    · simp only [h3, ↓reduceIte]
-                      refine ⟨(hPoolFin (a - 1) (by omega)).1, fun j => ?_⟩
-                      rw [hBetaGet a ha j]; simp [h1, h2, h3]
-                      exact (hPoolFin (a - 1) (by omega)).2 j
-                    · simp only [h3, ↓reduceIte]
-                      have haOld := hTailOld a (by omega) ha
-                      refine ⟨(hPoolFin a haOld).1, fun j => ?_⟩
-                      rw [hBetaGet a ha j]; simp [h1, h2, h3]
-                      exact (hPoolFin a haOld).2 j
-              have hEntries : ∀ i : Nat, i < newLenBV.toNat →
-                  (decodePool p pHiFinList pBetaFinal newLenBV.toNat).entries.getD i
-                    (defaultTopMEntry p) =
-                    if i < posBV.toNat then pool0.entries.getD i (defaultTopMEntry p)
-                    else if i = posBV.toNat then cand
-                    else if i ≤ posInitBV.toNat then
-                      pool0.entries.getD (i - 1) (defaultTopMEntry p)
-                    else pool0.entries.getD i (defaultTopMEntry p) := by
-                intro i hi; rw [decodePool_getD hi]
-                by_cases h1 : i < posBV.toNat
-                · simp only [h1, ↓reduceIte]
-                  rw [decodePool_getD (by omega : i < len0)]
-                  apply topMEntry_ext
-                  · intro j; dsimp only [decodePoolEntry]; rw [hBetaGet i hi j]; simp [h1]
-                  · dsimp only [decodePoolEntry]; rw [hHiGet i hi]; simp [h1]
-                · by_cases h2 : i = posBV.toNat
-                  · subst h2; simp only [Nat.lt_irrefl, ↓reduceIte]
-                    apply topMEntry_ext
-                    · intro j; dsimp only [decodePoolEntry, cand]
-                      rw [hBetaGet posBV.toNat hi j]; simp only [Nat.lt_irrefl, ↓reduceIte]
-                    · dsimp only [decodePoolEntry, cand]
-                      rw [hHiGet posBV.toNat hi]; simp only [Nat.lt_irrefl, ↓reduceIte]
-                  · simp only [h1, h2, ↓reduceIte]
-                    by_cases h3 : i ≤ posInitBV.toNat
-                    · simp only [h3, ↓reduceIte]
-                      rw [decodePool_getD (by omega : i - 1 < len0)]
-                      apply topMEntry_ext
-                      · intro j; dsimp only [decodePoolEntry]; rw [hBetaGet i hi j];
-                        simp [h1, h2, h3]
-                      · dsimp only [decodePoolEntry]; rw [hHiGet i hi]; simp [h1, h2, h3]
-                    · simp only [h3, ↓reduceIte]
-                      have hiOld := hTailOld i (by omega) hi
-                      rw [decodePool_getD hiOld]
-                      apply topMEntry_ext
-                      · intro j; dsimp only [decodePoolEntry]; rw [hBetaGet i hi j];
-                        simp [h1, h2, h3]
-                      · dsimp only [decodePoolEntry]; rw [hHiGet i hi]; simp [h1, h2, h3]
+              obtain ⟨hFinNew, hEntries⟩ := pool_write_post_decode hHiL hPoolFin hpHiFin
+                hcandFin hnlLe hpiLt hpiLeOld hposLe hTailOld hLeft hMid hRight
+                (fun k hk => hrcEq k (by omega)) hFinalBGet
               refine hCont posBV.toNat pHiFinList pBetaFinal _
                 hHiFinLen hFinalBLen hposLe hFinNew hPrevLt
                 (fun k hk1 hk2 => (hMid (k + 1) (by omega) (by omega)).2.1)
@@ -676,97 +386,15 @@ private theorem pool_shift_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       · tactic => rw [hpm1]; omega
                       · tactic =>
                           have hjEq : jBV.toNat = p := by omega
-                          have hDstEqSrc : dstCur = srcRow := by
-                            apply List.ext_getElem (by omega)
-                            intro i hi1 hi2
-                            have h := hdcEq i (by omega)
-                            simp only [List.getD_eq_getElem?_getD,
-                              List.getElem?_eq_getElem hi1, List.getElem?_eq_getElem hi2,
-                              Option.getD_some] at h
-                            exact h
-                          obtain ⟨hNextBLen, hNextBGet, hRejoin⟩ :=
-                            array64_row_rejoin (base := st0.pPoolBeta) hBetaL hdcL hposM rfl hMM hpM
-                          let pBetaNext := pBetaCur.take (posBV.toNat * p) ++
-                            dstCur ++ pBetaCur.drop (posBV.toNat * p + p)
-                          have hTakeSplit :
-                              array64 st0.pPoolBeta (pBetaCur.take (posBV.toNat * p)) =
-                                (array64 st0.pPoolBeta (pBetaCur.take ((posBV.toNat - 1) * p)) ⋆
-                                  array64 (st0.pPoolBeta + (posBV - 1#64) * pBV * 8#64) srcRow) :=
-                                    by
-                            have h1 : (posBV.toNat - 1) * p ≤ (pBetaCur.take (posBV.toNat *
-                              p)).length := by
-                              rw [List.length_take, hBetaL]
-                              have := Nat.mul_le_mul_right p (by omega : posBV.toNat - 1 ≤
-                                posBV.toNat)
-                              have := Nat.mul_le_mul_right p (Nat.le_of_lt hposM)
-                              omega
-                            rw [array64_split_at st0.pPoolBeta _ ((posBV.toNat - 1) * p) h1]
-                            have ht1 : (pBetaCur.take (posBV.toNat * p)).take ((posBV.toNat - 1) *
-                              p) =
-                                pBetaCur.take ((posBV.toNat - 1) * p) := by
-                              rw [List.take_take,
-                                Nat.min_eq_left (Nat.mul_le_mul_right p (by omega))]
-                            have ht2 : (pBetaCur.take (posBV.toNat * p)).drop ((posBV.toNat - 1) *
-                              p) = srcRow := by
-                              rw [List.drop_take,
-                                show posBV.toNat * p - (posBV.toNat - 1) * p = p by
-                                  rw [← Nat.sub_mul,
-                                    show posBV.toNat - (posBV.toNat - 1) = 1 by omega, Nat.one_mul]]
-                            have haddr : st0.pPoolBeta + BitVec.ofNat 64 (8 * ((posBV.toNat - 1) *
-                              p)) =
-                                st0.pPoolBeta + (posBV - 1#64) * pBV * 8#64 := by
-                              congr 1; apply BitVec.eq_of_toNat_eq
-                              unfold l0c1MaxM at hMM; unfold l0c1MaxP at hpM
-                              have hlt : (posBV.toNat - 1) * p < 2 ^ 22 := by
-                                have := Nat.mul_le_mul (by omega : posBV.toNat - 1 ≤ 64) hpM
-                                dsimp only [p]; omega
-                              have hpm1' : (posBV - 1#64).toNat = posBV.toNat - 1 := hpm1
-                              simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hpm1']
-                              change (8 * ((posBV.toNat - 1) * p)) % 2 ^ 64 =
-                                (((posBV.toNat - 1) * p % 2 ^ 64) * 8) % 2 ^ 64
-                              rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-                                Nat.mod_eq_of_lt (by omega)]
-                              omega
-                            rw [ht1, ht2, haddr]
-                          refine ⟨pHiNext, pBetaNext, ?_, hHiNextL, hNextBLen, by rw [hpm1]; omega,
-                            ?_, ?_, ?_⟩
-                          · dsimp only [pBetaNext]; rw [← hRejoin, hTakeSplit]
-                            exact sep_cast hmS (by ac_rfl)
-                          · intro k hk; rw [hpm1] at hk
-                            refine ⟨?_, fun j => ?_⟩
-                            · dsimp only [pHiNext]
-                              rw [list_set_getD_eq _ _ _ _ _ (by omega)]
-                              have hne : k ≠ posBV.toNat := by omega
-                              simp only [hne, ↓reduceIte]; exact (hLeft k (by omega)).1
-                            · rw [hNextBGet k (by omega) j.val j.isLt]
-                              have hne : k ≠ posBV.toNat := by omega
-                              simp only [hne, ↓reduceIte]; exact (hLeft k (by omega)).2 j
-                          · intro k hk1 hk2; rw [hpm1] at hk1
-                            by_cases hkeq : k = posBV.toNat
-                            · subst hkeq
-                              refine ⟨?_, hLeRat, fun j => ?_⟩
-                              · dsimp only [pHiNext]
-                                rw [list_set_getD_eq _ _ _ _ _ (by omega)]
-                                simp only [↓reduceIte]; exact hPrevEq
-                              · rw [hNextBGet posBV.toNat hposM j.val j.isLt]
-                                simp only [↓reduceIte, hDstEqSrc]
-                                dsimp only [srcRow]; rw [row_take_getD j.isLt]
-                                exact (hLeft (posBV.toNat - 1) (by omega)).2 j
-                            · refine ⟨?_, (hMid k (by omega) hk2).2.1, fun j => ?_⟩
-                              · dsimp only [pHiNext]
-                                rw [list_set_getD_eq _ _ _ _ _ (by omega)]
-                                simp only [hkeq, ↓reduceIte]; exact (hMid k (by omega) hk2).1
-                              · rw [hNextBGet k (by omega) j.val j.isLt]
-                                simp only [hkeq, ↓reduceIte]; exact (hMid k (by omega) hk2).2.2 j
-                          · intro k hk1 hk2
-                            refine ⟨?_, fun j => ?_⟩
-                            · dsimp only [pHiNext]
-                              rw [list_set_getD_eq _ _ _ _ _ (by omega)]
-                              have hne : k ≠ posBV.toNat := by omega
-                              simp only [hne, ↓reduceIte]; exact (hRight k hk1 hk2).1
-                            · rw [hNextBGet k (by omega) j.val j.isLt]
-                              have hne : k ≠ posBV.toNat := by omega
-                              simp only [hne, ↓reduceIte]; exact (hRight k hk1 hk2).2 j
+                          obtain ⟨hNextBLen, hArrEq, hLeft', hMid', hRight'⟩ :=
+                            pool_shift_step_post (base := st0.pPoolBeta) (pBV := pBV)
+                              rfl hMM hpM hHiL hBetaL hdcL hnlLe hpiLt hpos0 hposM hposLe hpm1
+                              hPrevEq hLeRat hLeft hMid hRight (fun k hk => hdcEq k (by omega))
+                          refine ⟨pHiNext, pBetaCur.take (posBV.toNat * p) ++ dstCur ++
+                            pBetaCur.drop (posBV.toNat * p + p), ?_, hHiNextL, hNextBLen,
+                            by rw [hpm1]; omega, hLeft', hMid', hRight'⟩
+                          dsimp only [p, srcRow] at hmS ⊢
+                          rw [← hArrEq]; exact sep_cast hmS (by ac_rfl)
               · tactic =>
                   intro hpos0
                   have hposM : posBV.toNat < M := by omega

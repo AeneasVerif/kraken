@@ -16,6 +16,7 @@ import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
 
 /-!
 # `NumOpt.Proofs.L0CardChecker.CheckBytesHelpersBase`: Work-Buffer & State Slice Helpers
@@ -50,14 +51,13 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 namespace CheckBytesHelpersBase
 end CheckBytesHelpersBase
 open CheckBytesHelpersBase
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (list_cons_of_len
+  nat_le_pow64_of_pow60)
 /-! ## 1. Pure Helpers: Work-Buffer Carving/Rejoining & Cert Slicing -/
 
 public theorem CheckBytesHelpersBase.nat_lt_pow64_of_pow60
     {a : Nat} (h : a < 2 ^ 60) : a < 2 ^ 64 :=
   Nat.lt_trans h (by decide)
-
-private theorem nat_le_pow64_of_pow60 {a : Nat} (h : a < 2 ^ 60) : a ≤ 2 ^ 64 :=
-  Nat.le_of_lt (nat_lt_pow64_of_pow60 h)
 
 private theorem nat_le_of_add_eq {a b c d : Nat} (h : a + b = c) (hc : c ≤ d) : a ≤ d :=
   Nat.le_trans (h ▸ Nat.le_add_right a b) hc
@@ -596,12 +596,6 @@ public theorem l0c1StMem_join4 (stPtr : BitVec 64) (st : BwenL0C1StateStruct) :
   unfold BwenL0C1StateMem; rw [l0c1StList_eq]
   have h := l0c1StMem_split4 stPtr (l0c1StList st) rfl
   rw [h]; rfl
-
-private theorem list_cons_of_len {α : Type} {xs : List α} {n : Nat} (h : xs.length = n + 1) :
-    ∃ x tl, xs = x :: tl ∧ tl.length = n := by
-  cases xs with
-  | nil => cases h
-  | cons x tl => exact ⟨x, tl, rfl, Nat.succ.inj h⟩
 
 public theorem bwenL0C1Prob_of_words (a : BitVec 64) (ws : List (BitVec 64)) (hlen : ws.length =
   10) :
@@ -1240,6 +1234,5 @@ public theorem l0c1StMem_split_err (stPtr : BitVec 64) (st : BwenL0C1StateStruct
       show BitVec.ofNat 64 (32 + 8) = 40#64 from rfl]
   have he4 : ((l0c1StList st).drop 4).take 1 = [st.cert.err_code] := rfl
   rw [he4, array64_one]; ac_rfl
-
 
 end LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.CheckBytesHelpers

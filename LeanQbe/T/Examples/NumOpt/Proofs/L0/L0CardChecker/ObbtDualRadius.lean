@@ -49,25 +49,10 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.El0psMathHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ObbtHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (d_true n_add_lt_16mul
+  n_le_align8 n_lt_succ_ne n_mul8_lt64 n_sub_succ_lt)
 
 /-! ## 1. Pure Helpers: Nat Micro-Kit, Arithmetic, Ro-Slicing, Root Decoding, & OBBT Soundness -/
-
-private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem n_lt_succ_ne {a b : Nat} (h1 : a < b + 1) (h2 : a ≠ b) : a < b :=
-  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h1) h2
-private theorem n_sub_succ_lt {a b : Nat} (h : b < a) : a - (b + 1) < a - b :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self b)
-private theorem n_mul8_lt64 {x : Nat} (h : x < 2 ^ 58) : 8 * x < 2 ^ 64 :=
-  Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left h (d_true rfl)) (d_true rfl)
-private theorem n_add_lt_16mul {j p : Nat} (hj : j < p) : p + j < 16 * p :=
-  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj p)
-    (Nat.two_mul p ▸ Nat.mul_le_mul_right p (d_true rfl))
-private theorem n_le_align8 (p : Nat) : p ≤ bwenAlign8 p := by
-  unfold bwenAlign8
-  have h1 : p + (p + 7) % 8 ≤ 8 * ((p + 7) / 8) + (p + 7) % 8 := by
-    rw [Nat.div_add_mod]
-    exact Nat.add_le_add_left (Nat.le_of_lt_succ (Nat.mod_lt _ (d_true rfl))) p
-  rw [Nat.mul_comm] at h1; exact Nat.le_of_add_le_add_right h1
 
 public theorem bv8_ne_of_setWidth32_ne {a b : BitVec 8}
     (h : BitVec.setWidth 32 a ≠ BitVec.setWidth 32 b) : a ≠ b :=

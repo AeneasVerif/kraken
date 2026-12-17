@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
 
 /-!
 # `NumOpt.Proofs.L0CardChecker.CheckDualTile`: WP Proof for `l0c1_check_dual_tile` (`<= std3`)
@@ -46,6 +47,9 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.MathHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.TileColStepHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (r_add r_le_add_r)
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (bv8_eq_of_setWidth32_eq
+  bv8_ne_of_setWidth32_ne finSum_lt_full_eq finSum_lt_zero_eq wp_join_same_eb)
 
 /-! ## 1. Pure `FIXED0`-Skip & Dual-Tile Finalization Helpers -/
 
@@ -62,12 +66,6 @@ private theorem rat_sub_pos {a b : Rat} (h : b < a) : (0 : Rat) < a - b :=
     have := Rat.add_le_add_right (c := b).mpr hle
     rwa [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero,
       Rat.zero_add] at this) h
-
-private theorem rat_add_le_add {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  Rat.le_trans (Rat.add_le_add_right.mpr h1) (Rat.add_le_add_left.mpr h2)
-
-private theorem rat_le_add_of_nonneg_right {a b : Rat} (hb : 0 ≤ b) : a ≤ a + b := by
-  have := Rat.add_le_add_left (c := a).mpr hb; rwa [Rat.add_zero] at this
 
 private theorem rat_max_eq_left {a b : Rat} (h : b ≤ a) : max a b = a := by
   show (if a ≤ b then b else a) = a
@@ -218,16 +216,6 @@ private theorem finSum_fin64_step {g : Nat} (hg : g < 64) (f : Fin 64 → Rat) :
     have hiff : (k.val < g + 1) ↔ (k.val < g) := by omega
     simp [hne, hiff]; exact (Rat.add_zero _).symm
 
-private theorem finSum_lt_zero_eq {n : Nat} (f : Fin n → Rat) :
-    finSum (fun k : Fin n => if k.val < 0 then f k else 0) = 0 := by
-  have hz : (fun k : Fin n => if k.val < 0 then f k else 0) = fun _ => 0 :=
-    funext fun k => by simp
-  rw [hz]; exact finSum_zero
-
-private theorem finSum_lt_full_eq {n : Nat} (f : Fin n → Rat) :
-    finSum (fun k : Fin n => if k.val < n then f k else 0) = finSum f :=
-  finSum_congr fun k => by simp [k.isLt]
-
 private theorem finCount_pos_exists {p : Nat} {q : Fin p → Bool}
     (h : 0 < finCount q) : ∃ j : Fin p, q j = true := by
   refine Classical.byContradiction fun hno => ?_
@@ -324,26 +312,6 @@ private abbrev cdtStCells (stPtr : BitVec 64) (st : BwenL0C1StateStruct)
   cell64 (stPtr + 304#64) md' ⋆ cdtStShield stPtr st
 
 fc_unfold cdtStCells
-
-private theorem wp_join_same_eb {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
-    {entry : Tup Cont [ts] → Expr Val Cont rs} (P : Tup Val ts → Prop)
-    (hentry : ∀ (J : Cont ts), (∀ xs, P xs → J xs m) → wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : Cont ts) xs, P xs → wp Γ Q X ((bodies (J, ())).get Member.here xs) m) :
-    wp Γ Q X (Expr.group bodies entry) m :=
-  wp_join_same P hbody hentry
-
-private theorem bv8_eq_of_setWidth32_eq' {a b : BitVec 8}
-    (h : BitVec.setWidth 32 a = BitVec.setWidth 32 b) : a = b := by
-  have h' := congrArg BitVec.toNat h
-  simp only [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans a.isLt (by decide : 2 ^ 8 <
-    2 ^ 32)),
-    Nat.mod_eq_of_lt (Nat.lt_trans b.isLt (by decide : 2 ^ 8 < 2 ^ 32))] at h'
-  exact BitVec.eq_of_toNat_eq h'
-
-private theorem bv8_ne_of_setWidth32_ne' {a b : BitVec 8}
-    (h : BitVec.setWidth 32 a ≠ BitVec.setWidth 32 b) : a ≠ b :=
-  fun heq => h (congrArg (BitVec.setWidth 32) heq)
 
 private theorem l0c1StMem_split_cdt (stPtr : BitVec 64) (st : BwenL0C1StateStruct) :
     BwenL0C1StateMem stPtr st =
@@ -713,8 +681,6 @@ private theorem cdt_fin_dlo_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   fsteps_nogrp
                   tactic => exact hJnext md mT hmT
 
-
-
 private theorem cdt_mm_step_bn_lt {gN : Nat} {mm : BitVec 64} {mu : Rat}
     {mpMaxFn : Fin 64 → Rat} {bnG bg bnN : BitVec 64}
     (hgLt : gN < 64) (hbtT : bit64Test mm gN = true)
@@ -731,7 +697,7 @@ private theorem cdt_mm_step_bn_lt {gN : Nat} {mm : BitVec 64} {mu : Rat}
     rat_max_eq_right (rat_sub_nonneg (Rat.le_of_lt hmgLt))
   obtain ⟨hBF, _, hAdd⟩ := hBnN hN
   rw [finSum_fin64_step hgLt]; simp only [hbtT, ↓reduceIte, hmaxLt]
-  exact Rat.le_trans hAdd (rat_add_le_add (hBnG hBF) hbgLe)
+  exact Rat.le_trans hAdd (r_add (hBnG hBF) hbgLe)
 
 private theorem cdt_mm_step_bn_zero {gN : Nat} {mm : BitVec 64} {mu : Rat}
     {mpMaxFn : Fin 64 → Rat} {bnG : BitVec 64}
@@ -791,10 +757,10 @@ private theorem cdt_mm_step_ch_gt {gN : Nat} {mm flags : BitVec 64} {bc mu : Rat
   by_cases hcd : l0c1HasCompDist flags = true
   · simp only [hcd, ↓reduceIte] at hp ⊢
     rw [finSum_fin64_step hgLt]; simp only [hbtT, ↓reduceIte, hmaxGt]
-    rw [← Rat.add_assoc]; exact Rat.le_trans (rat_add_le_add hp hegGe) hAdd
+    rw [← Rat.add_assoc]; exact Rat.le_trans (r_add hp hegGe) hAdd
   · simp only [Bool.eq_false_iff.mpr hcd, Bool.false_eq_true, ↓reduceIte, Rat.add_zero] at hp ⊢
     have hegPos : 0 ≤ f64ValRat eg := Rat.le_trans (rat_sub_nonneg (Rat.le_of_lt hmgGt)) hegGe
-    exact Rat.le_trans hp (Rat.le_trans (rat_le_add_of_nonneg_right hegPos) hAdd)
+    exact Rat.le_trans hp (Rat.le_trans (r_le_add_r hegPos) hAdd)
 
 private theorem cdt_mm_zero_inv {p : Nat} {nd : L0C1Node p} {flags : BitVec 64}
     {C lam0 : RVec p} {bc mu : Rat} {mpMaxFn : Fin 64 → Rat} {bn0 conj1 : BitVec 64}
@@ -1093,7 +1059,7 @@ private theorem cdt_fin_mm_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         intro hBF
                         rw [finSum_fin64_step hgLt]; simp only [gF, hbtT, ↓reduceIte]
                         exact Rat.le_trans (hBnG hBF)
-                          (rat_le_add_of_nonneg_right (rat_le_max_left 0 _))
+                          (r_le_add_r (rat_le_max_left 0 _))
                     · tactic =>
                         exact cdt_mm_step_ch_zero (mpMaxFn := mpMaxFn) hgLt hbtT
                           (fun _ => Rat.le_of_lt (cdt_mm_lt_of_cmp hmgF hmuF hmuEq
@@ -2066,7 +2032,7 @@ theorem l0c1_check_dual_tile_wp (Γ : Env)
                           · tactic => intro k hk hlt64; exact hHi0 k (by omega) hlt64
                       · have h32Ne : BitVec.setWidth 32 (sbJ.tileAssignBs[jBV.toNat + tBV.toNat *
                           st1.stride.toNat]'hIdxLt') ≠ 1#32 := by
-                          rw [hEqTa]; intro h; exact hF0 (bv8_eq_of_setWidth32_eq' h)
+                          rw [hEqTa]; intro h; exact hF0 (bv8_eq_of_setWidth32_eq h)
                         sym =>
                           fsteps_nogrp
                           · tactic =>

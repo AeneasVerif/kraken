@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0RscAndCoercive
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.LeafCcdCardMath
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafMath
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
 
 /-!
 # `NumOpt.Proofs.L0Card.LeafPrimalKMath`: Support-`K` Outward Primal Interval Math (`<= std3`)
@@ -28,6 +29,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.CompleteSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.LeafCcdCardMath
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafMath
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers.Kit (r_inv_mul r_neg_sub r_qeq_q r_sub_sub)
 
 @[expose] public section
 
@@ -116,10 +118,6 @@ theorem LeafPrimalKMathBase.r_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * 
   rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
 theorem LeafPrimalKMathBase.r_mul_sub (a b c : Rat) : a * (b - c) = a * b - a * c := by
   rw [Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_neg, ← Rat.sub_eq_add_neg]
-private theorem r_sub_sub (a b c : Rat) : a - b - c = a - (b + c) := by
-  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.neg_add, Rat.add_assoc]
-private theorem r_neg_sub (a b : Rat) : -(a - b) = b - a := by
-  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg, Rat.add_comm]
 private theorem r_sub_swap {a b c : Rat} (h : a - b ≤ c) : a - c ≤ b := by
   have h1 := r_sub_le (Rat.le_refl (a := a)) h
   rwa [show a - (a - b) = b by
@@ -174,26 +172,6 @@ theorem LeafPrimalKMathBase.r_nmul_q (c a b d
     : Nat) (h : (Nat.ble 1 b && (a * c == d * b)) = true) :
     OfNat.ofNat (α := Rat) c * (OfNat.ofNat a / OfNat.ofNat b) = OfNat.ofNat d := by
   rw [Rat.mul_comm]; exact r_qmul_n a b c d h
-private theorem r_inv_mul {a b : Rat} (ha : a ≠ 0) (hb : b ≠ 0) : (a * b)⁻¹ = a⁻¹ * b⁻¹ := by
-  have hab : a * b ≠ 0 := fun h => by
-    have h1 := congrArg (a⁻¹ * ·) h
-    rw [← Rat.mul_assoc, Rat.inv_mul_cancel a ha, Rat.one_mul, Rat.mul_zero] at h1; exact hb h1
-  have hm : (a * b) * (a⁻¹ * b⁻¹) = 1 := by
-    rw [show a * b * (a⁻¹ * b⁻¹) = (a * a⁻¹) * (b * b⁻¹) by ac_rfl,
-      Rat.mul_inv_cancel a ha, Rat.mul_inv_cancel b hb, Rat.mul_one]
-  have h2 := congrArg ((a * b)⁻¹ * ·) hm
-  rw [← Rat.mul_assoc, Rat.inv_mul_cancel (a * b) hab, Rat.one_mul, Rat.mul_one] at h2
-  exact h2.symm
-private theorem r_qeq_q (a b c d : Nat)
-    (h : (Nat.ble 1 b && Nat.ble 1 d && (a * d == c * b)) = true) :
-    OfNat.ofNat (α := Rat) a / OfNat.ofNat b = OfNat.ofNat c / OfNat.ofNat d := by
-  have ⟨h1, heq⟩ := Bool.and_eq_true_iff.mp h; have ⟨hb, hd⟩ := Bool.and_eq_true_iff.mp h1
-  have h12 := beq_iff_eq.mp heq
-  exact Rat.le_antisymm
-    (r_qle a b c d (Bool.and_eq_true_iff.mpr
-      ⟨Bool.and_eq_true_iff.mpr ⟨hb, hd⟩, Nat.ble_eq.mpr (h12 ▸ Nat.le_refl _)⟩))
-    (r_qle c d a b (Bool.and_eq_true_iff.mpr
-      ⟨Bool.and_eq_true_iff.mpr ⟨hd, hb⟩, Nat.ble_eq.mpr (h12 ▸ Nat.le_refl _)⟩))
 theorem LeafPrimalKMathBase.r_qmul_q (a b c d e f : Nat)
     (h : (Nat.ble 1 b && Nat.ble 1 d && Nat.ble 1 f && (a * c * f == e * (b * d))) = true) :
     (OfNat.ofNat (α := Rat) a / OfNat.ofNat b) * (OfNat.ofNat c / OfNat.ofNat d) =

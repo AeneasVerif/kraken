@@ -23,6 +23,7 @@ meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.RelaxedRscMath
 
 /-!
 # `NumOpt.Proofs.L0Card.RelaxedProposeComp`: Support-`K` & `ρ = 0` Leaf-CCD Propose WP (`<= std3`)
@@ -71,6 +72,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafMath
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafCcdMath
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.RelaxedRscMath (rsc_ecyc_nonneg)
 
 /-! ## 1. Pure Helpers: Drift, Support Count, & Generic Geometric Step (`<= std3`) -/
 
@@ -170,58 +172,6 @@ private theorem l0LeafECycK_nonneg (n K : Nat) {M_X M_y M_β M_lam M_ρ ρMin : 
       (Rat.mul_nonneg (Rat.mul_nonneg Rat.natCast_nonneg hG1) hεc))
     (Rat.mul_nonneg
       (rat_div_nonneg (Rat.mul_nonneg Rat.natCast_nonneg (ratSq_nonneg (l0LeafLipK n K M_X))) hρPos)
-      (Rat.add_nonneg hePath
-        (Rat.mul_nonneg (Rat.mul_nonneg (by decide : (0 : Rat) ≤ 4) Rat.natCast_nonneg) hεc2)))
-
-private theorem l0CardRscECyc_nonneg (n K : Nat) {M_X M_y M_β M_lam M_ρ μK : Rat}
-    (hMX : 0 ≤ M_X) (hMy : 0 ≤ M_y) (hMβ : 0 ≤ M_β) (hMlam : 0 ≤ M_lam) (hMρ : 0 ≤ M_ρ)
-    (hμPos : 0 < μK) :
-    0 ≤ l0CardRscECyc n K M_X M_y M_β M_lam M_ρ μK := by
-  unfold l0CardRscECyc
-  have hεc := l0CardEpsCoordK_nonneg (n := n) (K := K) (M_lam := M_lam) hMX hMy hMβ hMρ hμPos
-  have hεc2 := ratSq_nonneg (l0CardEpsCoordK n K M_X M_y M_β M_lam M_ρ μK)
-  have hmr := l0LeafMrK_nonneg K hMy hMX hMβ
-  have hcMax : 0 ≤ l0LeafCMax n M_X M_ρ := by
-    unfold l0LeafCMax
-    exact Rat.add_nonneg (Rat.mul_nonneg Rat.natCast_nonneg (ratSq_nonneg M_X)) hMρ
-  have hG1 : 0 ≤ (n : Rat) * M_X * l0LeafMrK K M_y M_X M_β + M_lam + M_ρ * M_β :=
-    Rat.add_nonneg (Rat.add_nonneg
-      (Rat.mul_nonneg (Rat.mul_nonneg Rat.natCast_nonneg hMX) hmr) hMlam)
-      (Rat.mul_nonneg hMρ hMβ)
-  have heStep : 0 ≤ (l0LeafCMax n M_X M_ρ / 2) *
-      ratSq (l0CardEpsCoordK n K M_X M_y M_β M_lam M_ρ μK) +
-      ((n : Rat) * M_X * l0LeafMrK K M_y M_X M_β + M_lam + M_ρ * M_β) *
-        l0CardEpsCoordK n K M_X M_y M_β M_lam M_ρ μK :=
-    Rat.add_nonneg
-      (Rat.mul_nonneg (rat_div_nonneg hcMax (by decide : (0 : Rat) < 2)) hεc2)
-      (Rat.mul_nonneg hG1 hεc)
-  have hePath : 0 ≤ (K : Rat) * ((4 / μK) *
-      ((l0LeafCMax n M_X M_ρ / 2) * ratSq (l0CardEpsCoordK n K M_X M_y M_β M_lam M_ρ μK) +
-        ((n : Rat) * M_X * l0LeafMrK K M_y M_X M_β + M_lam + M_ρ * M_β) *
-          l0CardEpsCoordK n K M_X M_y M_β M_lam M_ρ μK) +
-      2 * ratSq (l0CardEpsCoordK n K M_X M_y M_β M_lam M_ρ μK)) :=
-    Rat.mul_nonneg Rat.natCast_nonneg (Rat.add_nonneg
-      (Rat.mul_nonneg (rat_div_nonneg (by decide : (0 : Rat) ≤ 4) hμPos) heStep)
-      (Rat.mul_nonneg (by decide : (0 : Rat) ≤ 2) hεc2))
-  have hkn : 0 ≤ (K : Rat) * ((n : Rat) * (K : Rat) * ratSq M_X + M_ρ) / 2 :=
-    rat_div_nonneg (Rat.mul_nonneg Rat.natCast_nonneg (Rat.add_nonneg
-      (Rat.mul_nonneg (Rat.mul_nonneg Rat.natCast_nonneg Rat.natCast_nonneg) (ratSq_nonneg M_X))
-      hMρ)) (by decide : (0 : Rat) < 2)
-  have h1c : 0 < 1 + rscCycleRatioC K μK (l0CardRscLMax n M_X) := by
-    have hsq := ratSq_nonneg (l0CardRscLMax n M_X)
-    have hden : 0 < ratSq μK := by unfold ratSq; exact rat_mul_pos hμPos hμPos
-    unfold rscCycleRatioC
-    have := rat_div_nonneg (Rat.mul_nonneg (Rat.mul_nonneg
-      (Rat.mul_nonneg (by decide : (0 : Rat) ≤ 4) (Rat.natCast_nonneg (a := K)))
-      (Rat.natCast_nonneg (a := K))) hsq) hden
-    grind
-  refine rat_div_nonneg ?_ h1c
-  exact Rat.add_nonneg
-    (Rat.add_nonneg (Rat.mul_nonneg hkn hεc2)
-      (Rat.mul_nonneg (Rat.mul_nonneg Rat.natCast_nonneg hG1) hεc))
-    (Rat.mul_nonneg
-      (rat_div_nonneg (Rat.mul_nonneg (Rat.mul_nonneg Rat.natCast_nonneg Rat.natCast_nonneg)
-        (ratSq_nonneg (l0CardRscLMax n M_X))) hμPos)
       (Rat.add_nonneg hePath
         (Rat.mul_nonneg (Rat.mul_nonneg (by decide : (0 : Rat) ≤ 4) Rat.natCast_nonneg) hεc2)))
 
@@ -901,7 +851,7 @@ private theorem propC_phase_k_dispatch_wp {Γ : Env} {Q : Post []} {X : XPost}
           1 / (1 + rscCycleRatioC K μK L_m) := by grind
       have := rat_div_pos (by decide : (0 : Rat) < 1) h1cPos; grind
     have heCycNN : 0 ≤ eCycR / (1 - qR) :=
-      rat_div_nonneg (l0CardRscECyc_nonneg P.n K Rg.hMX Rg.hMy Rg.hMβ Rg.hMlam Rg.hMρ hμPos)
+      rat_div_nonneg (rsc_ecyc_nonneg P.n K Rg.hMX Rg.hMy Rg.hMβ Rg.hMlam Rg.hMρ hμPos)
         (by grind)
     exact propC_phase_k_wp (hl0 := hl0) (hlo := hlo) (hhi := hhi) (hcurv := hcurv) (Rg := Rg)
       K (cMin := μK) Inv hnBV hpBV rfl hM1 rfl hSwMax htolF htolMin hVal hKp hμPos hμ200

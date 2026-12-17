@@ -40,6 +40,8 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.MathHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (array64_row_rejoin_mc
+  array64_row_split_mc csConsts_nCoeff_nonneg)
 
 /-! ## 1. Pure Tile-Prep Helpers -/
 
@@ -57,118 +59,6 @@ private theorem finCount_lt_zero {p : Nat} (q : Fin p → Bool) :
         fun _ => 0 := funext fun _ => by simp
     rw [hz]; exact finSum_zero
   exact Rat.natCast_inj.mp h
-
-private theorem csConsts_nCoeff_nonneg {n : Nat} {nCoeffHi etaN : BitVec 64}
-    (h : CsConstsOk n nCoeffHi etaN) : 0 ≤ f64ValRat nCoeffHi := by
-  rcases h with ⟨_, _, nuHi, denLo, _, _, hnu, _, hdenPos, hcoeff, _⟩
-  have hnuNN : 0 ≤ f64ValRat nuHi := by
-    have h1 : (0 : Rat) ≤ (n : Rat) * u64 :=
-      Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos)
-    grind
-  exact Rat.le_trans (rat_div_nonneg hnuNN hdenPos) hcoeff
-
-private theorem array64_row_split_gen {base : BitVec 64} {ws : List (BitVec 64)}
-    {rows cols : Nat} {rBV cBV : BitVec 64}
-    (hlen : ws.length = rows * cols) (hr : rBV.toNat < rows) (hcEq : cBV.toNat = cols)
-    (hprod : rows * cols < 2 ^ 40) :
-    array64 base ws =
-      (array64 (base + rBV * cBV * 8#64) ((ws.drop (rBV.toNat * cols)).take cols) ⋆
-        (array64 base (ws.take (rBV.toNat * cols)) ⋆
-         array64 (base + BitVec.ofNat 64 (8 * (rBV.toNat * cols + cols)))
-           (ws.drop (rBV.toNat * cols + cols)))) := by
-  have h1 : rBV.toNat * cols ≤ ws.length := by
-    rw [hlen]; exact Nat.mul_le_mul_right cols (Nat.le_of_lt hr)
-  have h2 : rBV.toNat * cols + cols ≤ ws.length := by
-    rw [hlen, show rBV.toNat * cols + cols = (rBV.toNat + 1) * cols from (Nat.succ_mul _ _).symm]
-    exact Nat.mul_le_mul_right cols hr
-  have hlt : rBV.toNat * cols < 2 ^ 40 := by omega
-  have haddr : base + BitVec.ofNat 64 (8 * (rBV.toNat * cols)) = base + rBV * cBV * 8#64 := by
-    congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hcEq]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)];
-    omega
-  have haddr2 :
-      base + BitVec.ofNat 64 (8 * (rBV.toNat * cols)) + BitVec.ofNat 64 (8 * cols) =
-        base + BitVec.ofNat 64 (8 * (rBV.toNat * cols + cols)) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-  rw [array64_split_at base ws (rBV.toNat * cols) h1,
-    array64_split_at (base + BitVec.ofNat 64 (8 * (rBV.toNat * cols)))
-      (ws.drop (rBV.toNat * cols)) cols (by simp; omega),
-    List.drop_drop, haddr2, haddr]
-  ac_rfl
-
-private theorem array64_row_rejoin_gen {base : BitVec 64} {ws rowNew : List (BitVec 64)}
-    {rows cols : Nat} {rBV cBV : BitVec 64}
-    (hlen : ws.length = rows * cols) (hrow : rowNew.length = cols)
-    (hr : rBV.toNat < rows) (hcEq : cBV.toNat = cols) (hprod : rows * cols < 2 ^ 40) :
-    let ws' := ws.take (rBV.toNat * cols) ++ rowNew ++ ws.drop (rBV.toNat * cols + cols)
-    ws'.length = rows * cols ∧
-    (∀ k : Nat, k < rows → ∀ j : Nat, j < cols →
-      ws'.getD (k * cols + j) 0#64 =
-        if k = rBV.toNat then rowNew.getD j 0#64 else ws.getD (k * cols + j) 0#64) ∧
-    (array64 (base + rBV * cBV * 8#64) rowNew ⋆
-      (array64 base (ws.take (rBV.toNat * cols)) ⋆
-       array64 (base + BitVec.ofNat 64 (8 * (rBV.toNat * cols + cols)))
-         (ws.drop (rBV.toNat * cols + cols)))) = array64 base ws' := by
-  have h1 : rBV.toNat * cols ≤ ws.length := by
-    rw [hlen]; exact Nat.mul_le_mul_right cols (Nat.le_of_lt hr)
-  have h2 : rBV.toNat * cols + cols ≤ ws.length := by
-    rw [hlen, show rBV.toNat * cols + cols = (rBV.toNat + 1) * cols from (Nat.succ_mul _ _).symm]
-    exact Nat.mul_le_mul_right cols hr
-  have hlen' : (ws.take (rBV.toNat * cols) ++ rowNew ++ ws.drop (rBV.toNat * cols + cols)).length =
-      rows * cols := by
-    simp only [List.length_append, List.length_take, List.length_drop, hrow, hlen]; omega
-  refine ⟨hlen', ?_, ?_⟩
-  · intro k hk j hj
-    have hlt1 : (ws.take (rBV.toNat * cols)).length = rBV.toNat * cols := by simp; omega
-    by_cases hlt : k < rBV.toNat
-    · have hidx : k * cols + j < rBV.toNat * cols := by
-        have := Nat.mul_le_mul_right cols hlt; rw [Nat.succ_mul] at this; omega
-      have hne : k ≠ rBV.toNat := by omega
-      simp only [hne, ↓reduceIte, List.getD_eq_getElem?_getD, List.getElem?_append_left
-        (by simp; omega : k * cols + j < (ws.take (rBV.toNat * cols) ++ rowNew).length),
-        List.getElem?_append_left (by omega : k * cols + j < (ws.take (rBV.toNat * cols)).length),
-        List.getElem?_take, hidx, ↓reduceIte]
-    · by_cases heq : k = rBV.toNat
-      · subst heq
-        simp only [↓reduceIte, List.getD_eq_getElem?_getD,
-          List.getElem?_append_left (by simp; omega :
-            rBV.toNat * cols + j < (ws.take (rBV.toNat * cols) ++ rowNew).length),
-          List.getElem?_append_right (by omega :
-            (ws.take (rBV.toNat * cols)).length ≤ rBV.toNat * cols + j),
-          hlt1, show rBV.toNat * cols + j - rBV.toNat * cols = j by omega]
-      · have hgt : rBV.toNat < k := by omega
-        have hge : rBV.toNat * cols + cols ≤ k * cols + j := by
-          have := Nat.mul_le_mul_right cols hgt; rw [Nat.succ_mul] at this; omega
-        simp only [heq, ↓reduceIte, List.getD_eq_getElem?_getD,
-          List.getElem?_append_right (by simp; omega :
-            (ws.take (rBV.toNat * cols) ++ rowNew).length ≤ k * cols + j),
-          List.length_append, hlt1, hrow, List.getElem?_drop,
-          show rBV.toNat * cols + cols + (k * cols + j - (rBV.toNat * cols + cols)) = k * cols +
-            j by omega]
-  · symm
-    have hsp := array64_row_split_gen (base := base)
-      (ws := ws.take (rBV.toNat * cols) ++ rowNew ++ ws.drop (rBV.toNat * cols + cols))
-      hlen' hr hcEq hprod
-    have hlt1 : (ws.take (rBV.toNat * cols)).length = rBV.toNat * cols := by simp; omega
-    have htake : (ws.take (rBV.toNat * cols) ++ rowNew ++ ws.drop (rBV.toNat * cols + cols)).take
-        (rBV.toNat * cols) = ws.take (rBV.toNat * cols) := by
-      rw [List.append_assoc, List.take_append_of_le_length (by omega),
-        List.take_of_length_le (by omega)]
-    have hmid : ((ws.take (rBV.toNat * cols) ++ rowNew ++ ws.drop (rBV.toNat * cols + cols)).drop
-        (rBV.toNat * cols)).take cols = rowNew := by
-      rw [List.append_assoc, List.drop_append_of_le_length (by omega),
-        List.drop_of_length_le (by omega),
-        List.nil_append, List.take_append_of_le_length (by omega),
-          List.take_of_length_le (by omega)]
-    have hdrop : (ws.take (rBV.toNat * cols) ++ rowNew ++ ws.drop (rBV.toNat * cols + cols)).drop
-        (rBV.toNat * cols + cols) = ws.drop (rBV.toNat * cols + cols) := by
-      rw [List.drop_append_of_le_length (by simp; omega), List.drop_of_length_le (by simp; omega),
-        List.nil_append]
-    rw [htake, hmid, hdrop] at hsp; exact hsp
 
 /-- Compact per-leaf invariant up to `tLim ≤ b_cnt` for `l0c1_tile_prep`. -/
 private def TilePrepLoopInv (P : UnifiedProb) (flags : BitVec 64) (nComps K tLim : Nat)
@@ -475,9 +365,9 @@ private theorem tile_prep_post_tf_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               fsteps_nogrp
               · -- `tu[16 + t] != 0`: zero `mmax[t*64..]` / `mcnt[t*64..]`!
                 ftactic =>
-                  have hSplitMax := array64_row_split_gen (base := st0.pTileMpMax)
+                  have hSplitMax := array64_row_split_mc (base := st0.pTileMpMax)
                     hmmaxL ht16 (cBV := 64#64) rfl (by unfold l0c1TileB; omega)
-                  have hSplitCnt := array64_row_split_gen (base := st0.pTileMpCnt)
+                  have hSplitCnt := array64_row_split_mc (base := st0.pTileMpCnt)
                     hmcntL ht16 (cBV := 64#64) rfl (by unfold l0c1TileB; omega)
                   let maxRow0 := (mmax.drop (tBV.toNat * 64)).take 64
                   let cntRow0 := (mcnt.drop (tBV.toNat * 64)).take 64
@@ -535,9 +425,9 @@ private theorem tile_prep_post_tf_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have h64BV : ((64 : BitVec 64)).toNat = 64 := rfl
                   by_cases hgDone : 64 ≤ gBV.toNat
                   · sym => fsteps_nogrp; tactic =>
-                      obtain ⟨hmL', _, hRejMax⟩ := array64_row_rejoin_gen (base := st0.pTileMpMax)
+                      obtain ⟨hmL', _, hRejMax⟩ := array64_row_rejoin_mc (base := st0.pTileMpMax)
                         hmmaxL hmrL ht16 (cBV := 64#64) rfl (by unfold l0c1TileB; omega)
-                      obtain ⟨hcL', hcGet', hRejCnt⟩ := array64_row_rejoin_gen (base :=
+                      obtain ⟨hcL', hcGet', hRejCnt⟩ := array64_row_rejoin_mc (base :=
                         st0.pTileMpCnt)
                         hmcntL hcrL ht16 (cBV := 64#64) rfl (by unfold l0c1TileB; omega)
                       refine hJmp _ _ mG hmL' hcL'
@@ -581,7 +471,7 @@ private theorem tile_prep_post_tf_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               rw [← hCompD]; assumption
             have hncLeP : st0.nComps.toNat ≤ P.p := by
               have h := hValid.2.2.2.2; rw [ite_eq_left hcdT] at h; exact h.2.1
-            have hSplitCl := array64_row_split_gen (base := st0.pTileClG)
+            have hSplitCl := array64_row_split_mc (base := st0.pTileClG)
               hclgL ht16 hPp (by unfold l0c1TileB l0c1MaxP at *; omega)
             let clRow0 := (clg.drop (tBV.toNat * P.p)).take P.p
             have hclR0L : clRow0.length = P.p := by
@@ -627,7 +517,7 @@ private theorem tile_prep_post_tf_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               (fun Jc (cBV, ()) mC ⟨clR, hmC, hclRL, hcLe, hclInv⟩ ihc => ?_)
             by_cases hcDone : st0.nComps.toNat ≤ cBV.toNat
             · sym => fsteps_nogrp; tactic =>
-                obtain ⟨hclL', hclGet', hRejCl⟩ := array64_row_rejoin_gen (base := st0.pTileClG)
+                obtain ⟨hclL', hclGet', hRejCl⟩ := array64_row_rejoin_mc (base := st0.pTileClG)
                   hclgL hclRL ht16 hPp (by unfold l0c1TileB l0c1MaxP at *; omega)
                 refine hJcl _ mC hclL'
                   (fun t' ht' _ c hc => by
@@ -656,7 +546,6 @@ private theorem tile_prep_post_tf_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               rw [← hCompD]; assumption
             refine hJcl clg _ hclgL (fun _ _ h => by rw [hcdF] at h; cases h)
               (fun h => by rw [hcdF] at h; cases h) hmPost
-
 
 private theorem tile_prep_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hMulHi : Γ.Has "f64_mul_hi" f64MulHiSpec)
@@ -942,7 +831,6 @@ private theorem tile_prep_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             have h0R : f64ValRat (0 : BitVec 64) = 0 := f64ValRat_zero
             rw [hkEq, h0R]; grind
 
-
 public section
 
 theorem l0c1_tile_prep_wp (Γ : Env)
@@ -1100,7 +988,7 @@ theorem l0c1_tile_prep_wp (Γ : Env)
         have ht16 : tBV.toNat < l0c1TileB := by omega
         have ht16' : tBV.toNat < 16 := ht16
         have ht1 := bv64_add1_toNat tBV (by unfold l0c1TileB at *; omega)
-        have hthRowSplit := array64_row_split_gen (base := st0.pTileTheta)
+        have hthRowSplit := array64_row_split_mc (base := st0.pTileTheta)
           hsbWf.2.2.2.2.2.2.2.2.1 ht16 hPn (by unfold l0c1TileB bwenMaxDim at *; omega)
         let thRow := (sb0.tileThetaWs.drop (tBV.toNat * P.n)).take P.n
         have hthRowL : thRow.length = P.n := by

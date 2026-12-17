@@ -384,7 +384,8 @@ private c0_subexpr! cardNdlCompLoopSub from bwen_l0_card_node_dual_lower_body at
 private c0_subexpr! cardNdlCompExitSub from cardNdlCompLoopSub at
   [to_group 1, body 0, to_jnz 1, jnzF, to_jnz 1, jnzF]
 
-private theorem card_ndl_leaf_exit_wp (Γ : Env)
+
+private theorem card_ndl_exit_gen_wp (Γ : Env)
     (hAddLo : Γ.Has "f64_add_lo" f64AddLoCompSpec)
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiCompSpec)
     (hSubLo : Γ.Has "f64_sub_lo" f64SubLoCompSpec)
@@ -394,45 +395,50 @@ private theorem card_ndl_leaf_exit_wp (Γ : Env)
     {hl0 : L0CardValidProb P lam0} {loVal hiVal : RVec P.p}
     {hlo : ∀ j, P.lo j = some (loVal j)} {hhi : ∀ j, P.hi j = some (hiVal j)}
     {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
-    {Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)} {M_lam0 : Rat}
     {lam0Ws thetaWs cjWs : List (BitVec 64)} {curBs : List (BitVec 8)}
     {st0 : BwenL0CardStateStruct} {cert2 : BwenCertOutStruct}
     {R : Mem 64 → Prop} {m2 : Mem 64} {Q : Post [.bool]} {X : XPost}
-    (hReg : L0CardCompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0)
+    {errFinal : Rat}
     (hkLe : kBV.toNat ≤ P.p) (hk1LeK : k1BV.toNat ≤ kBV.toNat)
     (hk1Eq : k1BV.toNat = nodeFixed1Count (decodeAssign P.p curBs))
     (hLeaf : ∀ j : Fin P.p, decodeAssign P.p curBs j ≠ .undec)
-    (hThetaBd : ∀ i : Fin P.n, f64IsFinite (thetaWs.getD i.val 0#64) = true ∧
-      (f64ValRat (thetaWs.getD i.val 0#64)).abs ≤ Rg.M_rHat)
     (hConj : ConjBounds P (decodeAssign P.p curBs)
       (fun i => f64ValRat (thetaWs.getD i.val 0#64)) cjWs)
-    (hdfF : f64IsFinite dualFitLo = true) (hFlF : f64IsFinite flLo = true)
-    (hCjF : f64IsFinite cjHi = true)
+    (hdfF : f64IsFinite dualFitLo = true)
     (hdfUb : f64ValRat dualFitLo ≤
       dot P.y (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)) -
-        (1 / 2) * normSq (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)))
-    (hdfLo : dot P.y (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)) -
-      (1 / 2) * normSq (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)) -
-      80 * ((P.n : Rat) + 1) * u64 * Rg.M_dfit - 80 * ((P.n : Rat) + 1) * eta64 ≤
-        f64ValRat dualFitLo)
-    (hdfAbs : (f64ValRat dualFitLo).abs ≤ 4 * Rg.M_dfit + 80 * ((P.n : Rat) + 1) * eta64)
+      (1 / 2) * normSq (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)))
+    (hFlF : f64IsFinite flLo = true)
+    (hCjF : f64IsFinite cjHi = true)
     (hFlHi : f64ValRat flLo ≤ finSum (fun k : Fin P.p =>
       if decodeAssign P.p curBs k = .fixed1 then lam0 k else 0))
-    (hFlLo : finSum (fun k : Fin P.p => if decodeAssign P.p curBs k = .fixed1 then lam0 k else 0) -
-      (P.p : Rat) * (8 * u64 * ((P.p : Rat) * M_lam0) + 8 * eta64) ≤ f64ValRat flLo)
     (hCjCLo : finSum (fun k : Fin P.p =>
       if decodeAssign P.p curBs k = .fixed1 then f64ValRat (cjWs.getD k.val 0#64) else 0) ≤
-        f64ValRat cjHi)
-    (hCjLo : finSum (fun c : Fin P.p =>
-      (leafBwenProb (cardToL0Prob P lam0 hl0 loVal hiVal hlo hhi hcurv)
-        (decodeAssign P.p curBs)).conjCoord c
-        (P.xtVec (fun i => f64ValRat (thetaWs.getD i.val 0#64)) c)) ≤ f64ValRat cjHi)
-    (hCjHi : f64ValRat cjHi ≤
-      finSum (fun c : Fin P.p =>
-        (leafBwenProb (cardToL0Prob P lam0 hl0 loVal hiVal hlo hhi hcurv)
-          (decodeAssign P.p curBs)).conjCoord c
-          (P.xtVec (fun i => f64ValRat (thetaWs.getD i.val 0#64)) c)) +
-      (P.p : Rat) * ((3 / 2) * Rg.δ_conj + 16 * u64 * Rg.M_conj + 16 * eta64))
+      f64ValRat cjHi)
+    (hExGen : ∀ rMuHi : BitVec 64,
+      0 ≤ f64ValRat rMuHi → f64ValRat rMuHi ≤ 4 * eta64 →
+      let a := decodeAssign P.p curBs
+      let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+      let Pl0 := cardToL0Prob P lam0 hl0 loVal hiVal hlo hhi hcurv
+      let B_a := leafBwenProb Pl0 a
+      let fFl : Fin P.p → Rat := fun k => if a k = .fixed1 then lam0 k else 0
+      (f64ValRat cjHi + f64ValRat rMuHi).abs ≤ pow2Z 950 ∧
+      (f64ValRat dualFitLo + f64ValRat flLo).abs ≤ pow2Z 950 ∧
+      ∀ subHi baseLo : BitVec 64,
+        f64ValRat cjHi + f64ValRat rMuHi ≤ f64ValRat subHi →
+        f64ValRat subHi ≤ f64ValRat cjHi + f64ValRat rMuHi +
+          4 * u64 * (f64ValRat cjHi + f64ValRat rMuHi).abs + 4 * eta64 →
+        f64ValRat dualFitLo + f64ValRat flLo -
+          4 * u64 * (f64ValRat dualFitLo + f64ValRat flLo).abs - 4 * eta64 ≤ f64ValRat baseLo →
+        f64ValRat baseLo ≤ f64ValRat dualFitLo + f64ValRat flLo →
+        (f64ValRat baseLo - f64ValRat subHi).abs ≤ pow2Z 950 ∧
+        ∀ dLoBit : BitVec 64,
+          f64ValRat baseLo - f64ValRat subHi -
+            4 * u64 * (f64ValRat baseLo - f64ValRat subHi).abs - 4 * eta64 ≤ f64ValRat dLoBit →
+          f64ValRat dLoBit ≤ f64ValRat baseLo - f64ValRat subHi →
+          (f64ValRat dLoBit).abs ≤ pow2Z 900 ∧
+          dot P.y θ - (1 / 2) * normSq θ + finSum fFl -
+            finSum (fun k => B_a.conjCoord k (B_a.xtVec θ k)) - errFinal ≤ f64ValRat dLoBit)
     (hm2Exp :
       (array64 stPtr [cert2.D_lo, cert2.P_hi, cert2.gap_hi, cert2.rad_hi, cert2.tmp_lo,
           cert2.tmp_hi, cert2.certified, cert2.screenedCount, cert2.errCode,
@@ -454,14 +460,14 @@ private theorem card_ndl_leaf_exit_wp (Γ : Env)
       f64IsFinite cert'.D_lo = true →
       L0CardNodeDualCert P lam0 a kBV.toNat θ 0 (f64ValRat cert'.D_lo) C →
       (f64ValRat cert'.D_lo).abs ≤ pow2Z 900 →
-      Pl0.nodeDualObj a θ - l0CardDualFpErr Rg M_lam0 ≤ f64ValRat cert'.D_lo →
+      Pl0.nodeDualObj a θ - errFinal ≤ f64ValRat cert'.D_lo →
       Q (true, ()) m') :
     wp Γ Q X (cardNdlCompExitSub stPtr kBV 0#64 dualFitLo flLo cjHi k1BV) m2 := by
   let a := decodeAssign P.p curBs
   let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
   let C : Fin P.p → Rat := fun j => f64ValRat (cjWs.getD j.val 0#64)
   let Pl0 := cardToL0Prob P lam0 hl0 loVal hiVal hlo hhi hcurv
-  let B_a := leafBwenProb Pl0 a; let R_a := leafRegimeOf Pl0 Rg a
+  let B_a := leafBwenProb Pl0 a
   let fFl : Fin P.p → Rat := fun k => if a k = .fixed1 then lam0 k else 0
   have hPpMax : P.p ≤ l0CardMaxP := hl0.2.2.1
   have hrLt53 : (kBV - k1BV).toNat < 2 ^ 53 := by
@@ -477,91 +483,13 @@ private theorem card_ndl_leaf_exit_wp (Γ : Env)
           0#64, ())) rfl
         (hMulHi (_, 0#64, ()) m2 _ X
           ⟨hrExact.1, f64IsFinite_zero,
-            by rw [f64ValRat_zero, show f64ValRat _ * 0 = 0 by grind,
-              show (0 : Rat).abs = 0 by decide]; exact Rat.le_of_lt (pow2Z_pos 950),
+            by rw [f64ValRat_zero, Rat.mul_zero, show (0 : Rat).abs = 0 by decide]
+               exact Rat.le_of_lt (pow2Z_pos 950),
             fun rMuHi hrMuF hrmuGe hrmuLe => ?_⟩)
-      rw [f64ValRat_zero, show f64ValRat _ * 0 = 0 by grind] at hrmuGe hrmuLe
-      rw [show (0 : Rat).abs = 0 by decide] at hrmuLe
+      rw [f64ValRat_zero, Rat.mul_zero] at hrmuGe hrmuLe
+      rw [show (0 : Rat).abs = 0 by decide, Rat.mul_zero, Rat.zero_add, Rat.zero_add] at hrmuLe
       have hrMuNotBad := (f64IsFinite_iff_expMask rMuHi).mp hrMuF
-      have hFlNN : 0 ≤ finSum fFl := finSum_nonneg fun k => by
-        dsimp only [fFl]; split; exact (hl0.2.2.2 k).2.2; exact Rat.le_refl
-      have hFlUb : finSum fFl ≤ (P.p : Rat) * M_lam0 := by
-        rw [← finSum_const (n := P.p)]; refine finSum_le fun k => by
-          dsimp only [fFl]; split; exact hReg.2.2.2.2 k; exact hReg.2.2.1
-      have hCjAbs : (finSum (fun c => B_a.conjCoord c (B_a.xtVec θ c))).abs ≤ Rg.M_conj := by
-        have h1 := finSum_abs_le_l1 (fun c : Fin P.p => B_a.conjCoord c (B_a.xtVec θ c))
-        unfold l1Norm at h1
-        have h2 : finSum (fun c => (B_a.conjCoord c (B_a.xtVec θ c)).abs) ≤
-            finSum (fun _ : Fin P.p => Rg.M_β * (Rg.M_dual_v + Rg.M_lam) +
-              Rg.M_ρ * ratSq Rg.M_β) := by
-          refine finSum_le fun c => ?_
-          obtain ⟨z, hzBox, hzEq⟩ := B_a.conjCoord_attained c (B_a.xtVec θ c)
-          have hzAbs : z.abs ≤ R_a.M_β := by
-            have ⟨hl, hh⟩ := R_a.hbox c; rw [rat_abs_le_iff] at hl hh ⊢
-            have h1 : B_a.lo c ≤ z := hzBox.1; have h2 : z ≤ B_a.hi c := hzBox.2; grind
-          have hvAbs : (B_a.xtVec θ c).abs ≤ R_a.M_dual_v := by
-            have h1 := finSum_abs_le_l1 (fun i : Fin P.n => B_a.X i c * θ i)
-            unfold l1Norm at h1
-            have h2' : finSum (fun i : Fin P.n => (B_a.X i c * θ i).abs) ≤
-                finSum (fun _ : Fin P.n => R_a.M_X * R_a.M_rHat) :=
-              finSum_le fun i => by
-                rw [rat_abs_mul]
-                exact rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _)
-                  (R_a.hX i c) (hThetaBd i).2
-            rw [finSum_const] at h2'
-            unfold BwenProblem.xtVec BwenProblem.col dot BwenBoxRegime.M_dual_v; grind
-          have hpenNN : 0 ≤ B_a.penCoord c z := by
-            unfold BwenProblem.penCoord
-            have h1 := Rat.mul_nonneg (R_a.hlamNN c).1 (rat_posPart_nonneg z)
-            have h2' := Rat.mul_nonneg (R_a.hlamNN c).2 (rat_negPart_nonneg z)
-            have h2p : (0 : Rat) < 2 := by grind
-            have h3 := Rat.mul_nonneg
-              (rat_div_nonneg (Rat.le_trans R_a.hρMinNN (R_a.hrhoLo c)) h2p)
-              (ratSq_nonneg z)
-            grind
-          have hpenUb : B_a.penCoord c z ≤ R_a.M_lam * R_a.M_β + R_a.M_ρ * ratSq R_a.M_β := by
-            unfold BwenProblem.penCoord ratPosPart ratNegPart
-            have hl1 : B_a.lamPos c * (if 0 ≤ z then z else 0) +
-                B_a.lamNeg c * (if z ≤ 0 then -z else 0) ≤ R_a.M_lam * R_a.M_β := by
-              rw [rat_abs_le_iff] at hzAbs
-              by_cases h0 : 0 ≤ z
-              · have hm := rat_mul_le_mul (R_a.hlamNN c).1 h0 (R_a.hlam c).1 hzAbs.2
-                by_cases hle0 : z ≤ 0
-                · have hz0 : z = 0 := by grind
-                  have hnn := Rat.mul_nonneg R_a.hMlam R_a.hMβ
-                  rw [hz0]; grind
-                · simp [h0, hle0]; grind
-              · have hle0 : z ≤ 0 := by grind
-                have hm := rat_mul_le_mul (R_a.hlamNN c).2 (by grind : 0 ≤ -z)
-                  (R_a.hlam c).2 (by grind : -z ≤ R_a.M_β)
-                rw [ite_eq_right h0, ite_eq_left hle0]; grind
-            have hr1 : (B_a.rho c / 2) * ratSq z ≤ R_a.M_ρ * ratSq R_a.M_β := by
-              have hsq : ratSq z ≤ ratSq R_a.M_β :=
-                rat_sq_le_sq_of_abs_le
-                  (by rw [rat_abs_eq R_a.M_β, ite_eq_left R_a.hMβ]; exact hzAbs)
-              have hrho0 := Rat.le_trans R_a.hρMinNN (R_a.hrhoLo c)
-              have hm := rat_mul_le_mul hrho0 (ratSq_nonneg _) (R_a.hrhoHi c) hsq
-              have hnn := Rat.mul_nonneg hrho0 (ratSq_nonneg z)
-              grind
-            grind
-          have hlinUb : (B_a.xtVec θ c * z).abs ≤ R_a.M_β * R_a.M_dual_v := by
-            rw [rat_abs_mul]
-            have hm := rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _) hvAbs hzAbs
-            grind
-          have htri := rat_abs_add_le (B_a.xtVec θ c * z) (-B_a.penCoord c z)
-          rw [rat_abs_neg, rat_abs_eq (B_a.penCoord c z), ite_eq_left hpenNN] at htri
-          rw [hzEq]
-          change (B_a.xtVec θ c * z - B_a.penCoord c z).abs ≤
-            Rg.M_β * (Rg.M_dual_v + Rg.M_lam) + Rg.M_ρ * ratSq Rg.M_β
-          have hsub : B_a.xtVec θ c * z + -B_a.penCoord c z =
-              B_a.xtVec θ c * z - B_a.penCoord c z := by grind
-          rw [hsub] at htri
-          change (B_a.xtVec θ c * z).abs ≤ Rg.M_β * Rg.M_dual_v at hlinUb
-          change B_a.penCoord c z ≤ Rg.M_lam * Rg.M_β + Rg.M_ρ * ratSq Rg.M_β at hpenUb
-          grind
-        rw [finSum_const] at h2; unfold BwenBoxRegime.M_conj; grind
-      have hEx := leaf_dual_exit_bound Rg hReg.1 hReg.2.2.1 hReg.2.2.2.1 (θ := θ) hdfUb hdfLo
-        hdfAbs hFlNN hFlUb hFlHi hFlLo hCjAbs hCjLo hCjHi hrmuGe (by grind)
+      have hEx := hExGen rMuHi hrmuGe hrmuLe
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -623,11 +551,10 @@ private theorem card_ndl_leaf_exit_wp (Γ : Env)
               · have h0mul : ((kBV.toNat - nodeFixed1Count a : Nat) : Rat) * 0 = 0 := by grind
                 have hflE : f64ValRat flLo ≤ finSum (fun k : Fin P.p =>
                     if a k = .fixed1 then lam0 k else 0) := hFlHi
-                clear hConj hEx hEx2 hCjLo hCjHi hdfLo hFlLo hdfAbs hFlNN hFlUb hCjAbs
-                  hsubLe hbaseGe hdGe hd900 hdLb hNodeEq
+                clear hConj hEx hEx2 hExGen hsubLe hbaseGe hdGe hd900 hdLb hNodeEq
                 grind
 
-private theorem card_ndl_leaf_loop_wp (Γ : Env)
+private theorem card_ndl_loop_gen_wp (Γ : Env)
     (hAddLo : Γ.Has "f64_add_lo" f64AddLoCompSpec)
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiCompSpec)
     (hSubLo : Γ.Has "f64_sub_lo" f64SubLoCompSpec)
@@ -637,35 +564,90 @@ private theorem card_ndl_leaf_loop_wp (Γ : Env)
     {hl0 : L0CardValidProb P lam0} {loVal hiVal : RVec P.p}
     {hlo : ∀ j, P.lo j = some (loVal j)} {hhi : ∀ j, P.hi j = some (hiVal j)}
     {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
-    {Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)} {M_lam0 : Rat}
     {lam0Ws thetaWs cjWs : List (BitVec 64)} {curBs : List (BitVec 8)}
     {st0 : BwenL0CardStateStruct} {cert2 : BwenCertOutStruct}
     {R : Mem 64 → Prop} {m2 : Mem 64} {Q : Post [.bool]} {X : XPost}
+    {errFinal : Rat} (flErr cjErr : Nat → Nat → Rat)
     (hpBV : pBV = ps.p) (hVal : ValidatedProb ps pb P)
-    (hReg : L0CardCompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0)
     (hlamLen : lam0Ws.length = P.p) (hcjLen : cjWs.length = P.p) (hcurLen : P.p ≤ curBs.length)
-    (hkLe : kBV.toNat ≤ P.p) (hk1LeK : nodeFixed1Count (decodeAssign P.p curBs) ≤ kBV.toNat)
+    (hkLe : kBV.toNat ≤ P.p)
+    (hk1LeK : nodeFixed1Count (decodeAssign P.p curBs) ≤ kBV.toNat)
     (hLeaf : ∀ j : Fin P.p, decodeAssign P.p curBs j ≠ .undec)
     (hlamVal : ∀ j : Fin P.p, f64IsFinite (lam0Ws.getD j.val 0#64) = true ∧
       f64ValRat (lam0Ws.getD j.val 0#64) = lam0 j)
-    (hThetaBd : ∀ i : Fin P.n, f64IsFinite (thetaWs.getD i.val 0#64) = true ∧
-      (f64ValRat (thetaWs.getD i.val 0#64)).abs ≤ Rg.M_rHat)
     (hConj : ConjBounds P (decodeAssign P.p curBs)
       (fun i => f64ValRat (thetaWs.getD i.val 0#64)) cjWs)
-    (hConjTight : ∀ j : Fin P.p, decodeAssign P.p curBs j = .fixed1 →
-      let Pl0 := cardToL0Prob P lam0 hl0 loVal hiVal hlo hhi hcurv
-      let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
-      Pl0.conjCoord j (Pl0.xtVec θ j) ≤ f64ValRat (cjWs.getD j.val 0#64) ∧
-      f64ValRat (cjWs.getD j.val 0#64) ≤ Pl0.conjCoord j (Pl0.xtVec θ j) + Rg.δ_conj)
     (hdfF : f64IsFinite dualFitLo = true)
     (hdfUb : f64ValRat dualFitLo ≤
       dot P.y (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)) -
-        (1 / 2) * normSq (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)))
-    (hdfLo : dot P.y (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)) -
-      (1 / 2) * normSq (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)) -
-      80 * ((P.n : Rat) + 1) * u64 * Rg.M_dfit - 80 * ((P.n : Rat) + 1) * eta64 ≤
-        f64ValRat dualFitLo)
-    (hdfAbs : (f64ValRat dualFitLo).abs ≤ 4 * Rg.M_dfit + 80 * ((P.n : Rat) + 1) * eta64)
+      (1 / 2) * normSq (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)))
+    (hFl0 : flErr 0 0 = 0) (hCj0 : cjErr 0 0 = 0)
+    (hFlMono : ∀ j k1, flErr j k1 ≤ flErr (j + 1) k1)
+    (hCjMono : ∀ j k1, cjErr j k1 ≤ cjErr (j + 1) k1)
+    (hFlStep : ∀ (j : Fin P.p) (k1 : Nat) (flLo : BitVec 64),
+      let a := decodeAssign P.p curBs
+      let fFl : Fin P.p → Rat := fun k => if a k = .fixed1 then lam0 k else 0
+      a j = .fixed1 →
+      k1 = finCount (fun k : Fin P.p => decide (k.val < j.val) && (a k == .fixed1)) →
+      k1 < kBV.toNat →
+      f64ValRat flLo ≤ rangeSum 0 j.val fFl →
+      rangeSum 0 j.val fFl - flErr j.val k1 ≤ f64ValRat flLo →
+      (f64ValRat flLo + f64ValRat (lam0Ws.getD j.val 0#64)).abs ≤ pow2Z 950 ∧
+      ∀ flN : BitVec 64,
+        f64ValRat flLo + f64ValRat (lam0Ws.getD j.val 0#64) -
+          4 * u64 * (f64ValRat flLo + f64ValRat (lam0Ws.getD j.val 0#64)).abs - 4 * eta64 ≤
+          f64ValRat flN →
+        f64ValRat flN ≤ f64ValRat flLo + f64ValRat (lam0Ws.getD j.val 0#64) →
+        f64ValRat flN ≤ rangeSum 0 (j.val + 1) fFl ∧
+        rangeSum 0 (j.val + 1) fFl - flErr (j.val + 1) (k1 + 1) ≤ f64ValRat flN)
+    (hCjStep : ∀ (j : Fin P.p) (k1 : Nat) (cjHi : BitVec 64),
+      let a := decodeAssign P.p curBs
+      let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+      let Pl0 := cardToL0Prob P lam0 hl0 loVal hiVal hlo hhi hcurv
+      let B_a := leafBwenProb Pl0 a
+      a j = .fixed1 →
+      k1 = finCount (fun k : Fin P.p => decide (k.val < j.val) && (a k == .fixed1)) →
+      k1 < kBV.toNat →
+      rangeSum 0 j.val (fun c => B_a.conjCoord c (B_a.xtVec θ c)) ≤ f64ValRat cjHi →
+      f64ValRat cjHi ≤ rangeSum 0 j.val (fun c => B_a.conjCoord c (B_a.xtVec θ c)) +
+        cjErr j.val k1 →
+      (f64ValRat cjHi + f64ValRat (cjWs.getD j.val 0#64)).abs ≤ pow2Z 950 ∧
+      ∀ cjN : BitVec 64,
+        f64ValRat cjHi + f64ValRat (cjWs.getD j.val 0#64) ≤ f64ValRat cjN →
+        f64ValRat cjN ≤ f64ValRat cjHi + f64ValRat (cjWs.getD j.val 0#64) +
+          4 * u64 * (f64ValRat cjHi + f64ValRat (cjWs.getD j.val 0#64)).abs + 4 * eta64 →
+        rangeSum 0 (j.val + 1) (fun c => B_a.conjCoord c (B_a.xtVec θ c)) ≤ f64ValRat cjN ∧
+        f64ValRat cjN ≤ rangeSum 0 (j.val + 1) (fun c => B_a.conjCoord c (B_a.xtVec θ c)) +
+          cjErr (j.val + 1) (k1 + 1))
+    (hExitGen : ∀ (flLo cjHi rMuHi : BitVec 64),
+      let a := decodeAssign P.p curBs
+      let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+      let Pl0 := cardToL0Prob P lam0 hl0 loVal hiVal hlo hhi hcurv
+      let B_a := leafBwenProb Pl0 a
+      let fFl : Fin P.p → Rat := fun k => if a k = .fixed1 then lam0 k else 0
+      f64ValRat flLo ≤ finSum fFl →
+      finSum fFl - flErr P.p (nodeFixed1Count a) ≤ f64ValRat flLo →
+      finSum (fun c => B_a.conjCoord c (B_a.xtVec θ c)) ≤ f64ValRat cjHi →
+      f64ValRat cjHi ≤ finSum (fun c => B_a.conjCoord c (B_a.xtVec θ c)) +
+        cjErr P.p (nodeFixed1Count a) →
+      0 ≤ f64ValRat rMuHi → f64ValRat rMuHi ≤ 4 * eta64 →
+      (f64ValRat cjHi + f64ValRat rMuHi).abs ≤ pow2Z 950 ∧
+      (f64ValRat dualFitLo + f64ValRat flLo).abs ≤ pow2Z 950 ∧
+      ∀ subHi baseLo : BitVec 64,
+        f64ValRat cjHi + f64ValRat rMuHi ≤ f64ValRat subHi →
+        f64ValRat subHi ≤ f64ValRat cjHi + f64ValRat rMuHi +
+          4 * u64 * (f64ValRat cjHi + f64ValRat rMuHi).abs + 4 * eta64 →
+        f64ValRat dualFitLo + f64ValRat flLo -
+          4 * u64 * (f64ValRat dualFitLo + f64ValRat flLo).abs - 4 * eta64 ≤ f64ValRat baseLo →
+        f64ValRat baseLo ≤ f64ValRat dualFitLo + f64ValRat flLo →
+        (f64ValRat baseLo - f64ValRat subHi).abs ≤ pow2Z 950 ∧
+        ∀ dLoBit : BitVec 64,
+          f64ValRat baseLo - f64ValRat subHi -
+            4 * u64 * (f64ValRat baseLo - f64ValRat subHi).abs - 4 * eta64 ≤ f64ValRat dLoBit →
+          f64ValRat dLoBit ≤ f64ValRat baseLo - f64ValRat subHi →
+          (f64ValRat dLoBit).abs ≤ pow2Z 900 ∧
+          dot P.y θ - (1 / 2) * normSq θ + finSum fFl -
+            finSum (fun k => B_a.conjCoord k (B_a.xtVec θ k)) - errFinal ≤ f64ValRat dLoBit)
     (hm2Exp :
       (array64 stPtr [cert2.D_lo, cert2.P_hi, cert2.gap_hi, cert2.rad_hi, cert2.tmp_lo,
           cert2.tmp_hi, cert2.certified, cert2.screenedCount, cert2.errCode,
@@ -687,7 +669,7 @@ private theorem card_ndl_leaf_loop_wp (Γ : Env)
       f64IsFinite cert'.D_lo = true →
       L0CardNodeDualCert P lam0 a kBV.toNat θ 0 (f64ValRat cert'.D_lo) C →
       (f64ValRat cert'.D_lo).abs ≤ pow2Z 900 →
-      Pl0.nodeDualObj a θ - l0CardDualFpErr Rg M_lam0 ≤ f64ValRat cert'.D_lo →
+      Pl0.nodeDualObj a θ - errFinal ≤ f64ValRat cert'.D_lo →
       Q (true, ()) m') :
     wp Γ Q X (cardNdlCompLoopSub lam0Ptr stPtr kBV 0#64 pBV dualFitLo) m2 := by
   subst hpBV
@@ -695,15 +677,13 @@ private theorem card_ndl_leaf_loop_wp (Γ : Env)
   let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
   let C : Fin P.p → Rat := fun j => f64ValRat (cjWs.getD j.val 0#64)
   let Pl0 := cardToL0Prob P lam0 hl0 loVal hiVal hlo hhi hcurv
-  let B_a := leafBwenProb Pl0 a; let R_a := leafRegimeOf Pl0 Rg a
+  let B_a := leafBwenProb Pl0 a
   let fFl : Fin P.p → Rat := fun k => if a k = .fixed1 then lam0 k else 0
   let fCjC : Fin P.p → Rat := fun k => if a k = .fixed1 then C k else 0
   have hPp : ps.p.toNat = P.p := hVal.2.1; have hPpMax : P.p ≤ l0CardMaxP := hl0.2.2.1
-  have ⟨h8pu, hMl0120, _, _, _, _⟩ := regime_primal_pow2 Rg hReg.2.2.1 hReg.2.2.2.1
-  have hfFlNN : ∀ k : Fin P.p, 0 ≤ fFl k ∧ fFl k ≤ M_lam0 := fun k => by
-    dsimp only [fFl]; split
-    · exact ⟨(hl0.2.2.2 k).2.2, hReg.2.2.2.2 k⟩
-    · exact ⟨Rat.le_refl, hReg.2.2.1⟩
+  have hcntLeK : ∀ jN, finCount (fun k : Fin P.p => decide (k.val < jN) && (a k == .fixed1)) ≤
+      kBV.toNat := fun jN =>
+    Nat.le_trans (finCount_le fun k hk => by simp only [Bool.and_eq_true] at hk; exact hk.2) hk1LeK
   unfold cardNdlCompLoopSub
   refine wp_loop_inv_same (ts := [f64, f64, i64, i64])
     (fun (flLo, cjHi, k1BV, j, ()) =>
@@ -711,28 +691,25 @@ private theorem card_ndl_leaf_loop_wp (Γ : Env)
       k1BV.toNat = finCount (fun k : Fin P.p => (decide (k.val < j.toNat)) && (a k == .fixed1)) ∧
       k1BV.toNat ≤ j.toNat ∧
       f64ValRat flLo ≤ rangeSum 0 j.toNat fFl ∧
-      rangeSum 0 j.toNat fFl - (j.toNat : Rat) * (8 * u64 * ((P.p : Rat) * M_lam0) + 8 * eta64) ≤
-        f64ValRat flLo ∧
+      rangeSum 0 j.toNat fFl - flErr j.toNat k1BV.toNat ≤ f64ValRat flLo ∧
       rangeSum 0 j.toNat fCjC ≤ f64ValRat cjHi ∧
       rangeSum 0 j.toNat (fun c => B_a.conjCoord c (B_a.xtVec θ c)) ≤ f64ValRat cjHi ∧
       f64ValRat cjHi ≤ rangeSum 0 j.toNat (fun c => B_a.conjCoord c (B_a.xtVec θ c)) +
-        (j.toNat : Rat) * ((3 / 2) * Rg.δ_conj + 16 * u64 * Rg.M_conj + 16 * eta64))
+        cjErr j.toNat k1BV.toNat)
     (fun (_, _, _, j, ()) => P.p - j.toNat)
     (fun Jt hJt => by
       sym =>
         fsteps
         tactic =>
           have hz0 : f64ValRat (0 : BitVec 64) = 0 := f64ValRat_zero
+          have hz0n : ((0 : BitVec 64)).toNat = 0 := rfl
           refine ⟨Nat.zero_le _, f64IsFinite_zero, f64IsFinite_zero, (finCount_range_zero _).symm,
             Nat.le_refl _,
-            by rw [hz0, show ((0 : BitVec 64)).toNat = 0 from rfl, rangeSum_zero_eq]
-               exact Rat.le_refl,
-            by rw [hz0, show ((0 : BitVec 64)).toNat = 0 from rfl, rangeSum_zero_eq]; simp; grind,
-            by rw [hz0, show ((0 : BitVec 64)).toNat = 0 from rfl, rangeSum_zero_eq]
-               exact Rat.le_refl,
-            by rw [hz0, show ((0 : BitVec 64)).toNat = 0 from rfl, rangeSum_zero_eq]
-               exact Rat.le_refl,
-            by rw [hz0, show ((0 : BitVec 64)).toNat = 0 from rfl, rangeSum_zero_eq]; simp; grind⟩)
+            by rw [hz0, hz0n, rangeSum_zero_eq]; exact Rat.le_refl,
+            by rw [hz0, hz0n, rangeSum_zero_eq, hFl0]; rw [Rat.sub_self]; exact Rat.le_refl,
+            by rw [hz0, hz0n, rangeSum_zero_eq]; exact Rat.le_refl,
+            by rw [hz0, hz0n, rangeSum_zero_eq]; exact Rat.le_refl,
+            by rw [hz0, hz0n, rangeSum_zero_eq, hCj0, Rat.add_zero]; exact Rat.le_refl⟩)
     (fun Jt (flLo, cjHi, k1BV, j, ()) ⟨hjLe, hFlF, hCjF, hk1Eq, hk1Le,
         hFlHi, hFlLo, hCjCLo, hCjLo, hCjHi⟩ ihL => ?_)
   sym =>
@@ -752,13 +729,11 @@ private theorem card_ndl_leaf_loop_wp (Γ : Env)
               (decide (k.val < j.toNat + 1)) && (a k == .fixed1)) →
             k1N.toNat ≤ j.toNat + 1 →
             f64ValRat flN ≤ rangeSum 0 (j.toNat + 1) fFl →
-            rangeSum 0 (j.toNat + 1) fFl - ((j.toNat + 1 : Nat) : Rat) *
-              (8 * u64 * ((P.p : Rat) * M_lam0) + 8 * eta64) ≤ f64ValRat flN →
+            rangeSum 0 (j.toNat + 1) fFl - flErr (j.toNat + 1) k1N.toNat ≤ f64ValRat flN →
             rangeSum 0 (j.toNat + 1) fCjC ≤ f64ValRat cjN →
             rangeSum 0 (j.toNat + 1) (fun c => B_a.conjCoord c (B_a.xtVec θ c)) ≤ f64ValRat cjN →
             f64ValRat cjN ≤ rangeSum 0 (j.toNat + 1) (fun c => B_a.conjCoord c (B_a.xtVec θ c)) +
-              ((j.toNat + 1 : Nat) : Rat) * ((3 / 2) * Rg.δ_conj + 16 * u64 * Rg.M_conj +
-                16 * eta64) →
+              cjErr (j.toNat + 1) k1N.toNat →
             True ∧ J (flN, cjN, k1N, ()) m2 := by
           intro flN cjN k1N hfn hcn hk1N hk1Nle h1 h2 h2c h3 h4
           refine ⟨trivial, hJ (flN, cjN, k1N, ()) m2 ?_⟩; clear hJ
@@ -790,18 +765,15 @@ private theorem card_ndl_leaf_loop_wp (Γ : Env)
               have hcjWFin : f64IsFinite (cjWs[j.toNat]'(by omega)) = true :=
                 hCjJ ▸ (hConj jF hne0).1
               have hcjNotBad := (f64IsFinite_iff_expMask _).mp hcjWFin
-              have hflSt := lam0_sum_lo_step (lW := lam0Ws[j.toNat]'(by omega))
-                hjLt h8pu hReg.2.2.1 hMl0120 hfFlNN
-                (by dsimp only [fFl]; rw [ite_eq_left hassF1, hLamJ]; exact (hlamVal jF).2)
-                hFlHi hFlLo
-              have hcjEq :
-                  B_a.conjCoord jF (B_a.xtVec θ jF) = Pl0.conjCoord jF (Pl0.xtVec θ jF) := by
-                have h1 := leaf_conjCoord_eq Pl0 a jF (Pl0.xtVec θ jF)
-                rw [ite_eq_right hne0] at h1; exact h1
-              have hcjSt := grpComp_sum_step (cj := cjWs[j.toNat]'(by omega))
-                R_a hjLt (fun i => (hThetaBd i).2) hCjLo hCjHi
-                (by rw [hcjEq, hCjJ]; exact (hConjTight jF hassF1).1)
-                (by rw [hcjEq, hCjJ]; exact (hConjTight jF hassF1).2)
+              have hk1Inc : (k1BV + 1).toNat =
+                  finCount (fun k : Fin P.p => decide (k.val < j.toNat + 1) && (a k == .fixed1)) :=
+                by rw [hk1_1, hk1Eq, finCount_range_step _ hjLt, hassF1]; rfl
+              have hk1LtK : k1BV.toNat < kBV.toNat := by
+                have := hcntLeK (j.toNat + 1); rw [← hk1Inc, hk1_1] at this; omega
+              have hflSt := hFlStep jF k1BV.toNat flLo hassF1 hk1Eq hk1LtK hFlHi hFlLo
+              have hcjSt := hCjStep jF k1BV.toNat cjHi hassF1 hk1Eq hk1LtK hCjLo hCjHi
+              rw [← hLamJ] at hflSt
+              rw [← hCjJ] at hcjSt
               sym =>
                 fsteps_nogrp
                 ftactic =>
@@ -819,10 +791,11 @@ private theorem card_ndl_leaf_loop_wp (Γ : Env)
                   sym =>
                     fsteps_nogrp
                     tactic =>
-                      exact (hJstep flN cjN (k1BV + 1) hflNF hcjNF
-                        (by rw [hk1_1, hk1Eq, finCount_range_step _ hjLt, hassF1]; rfl)
-                        (by rw [hk1_1]; omega) hFlNHi hFlNLo (by rw [hStepCjC, hCjCV]; grind)
-                        hCjNLo hCjNHi).2
+                      exact (hJstep flN cjN (k1BV + 1) hflNF hcjNF hk1Inc
+                        (by rw [hk1_1]; omega) hFlNHi (by rw [hk1_1]; exact hFlNLo)
+                        (by rw [hStepCjC, hCjCV]
+                            exact Rat.le_trans (Rat.add_le_add_right.mpr hCjCLo) hcjGe)
+                        hCjNLo (by rw [hk1_1]; exact hCjNHi)).2
           · tactic =>
               have hf1 : curBs[j.toNat]'(by omega) = 2#8 :=
                 (bv8_zext32_eq_iff _ 2 (by decide)).mp (by assumption)
@@ -854,24 +827,23 @@ private theorem card_ndl_leaf_loop_wp (Γ : Env)
                     have hStepCjC := rangeSum_step (p := P.p) (f := fCjC) (Nat.zero_le j.toNat) hjLt
                     have hStepCj := rangeSum_step (p := P.p)
                       (f := fun c => B_a.conjCoord c (B_a.xtVec θ c)) (Nat.zero_le j.toNat) hjLt
-                    have hFl0 : fFl jF = 0 := by dsimp only [fFl]; simp [hneF1]
-                    have hCjC0 : fCjC jF = 0 := by dsimp only [fCjC]; simp [hneF1]
-                    have hCj0 : B_a.conjCoord jF (B_a.xtVec θ jF) = 0 := by
+                    have hFl0' : fFl jF = 0 := by dsimp only [fFl]; simp [hneF1]
+                    have hCjC0' : fCjC jF = 0 := by dsimp only [fCjC]; simp [hneF1]
+                    have hCj0' : B_a.conjCoord jF (B_a.xtVec θ jF) = 0 := by
                       rw [leaf_conjCoord_eq Pl0 a jF]; simp [hassF0]
-                    have hErr1NN : 0 ≤ 8 * u64 * ((P.p : Rat) * M_lam0) + 8 * eta64 := by
-                      have ha := Rat.mul_nonneg (Rat.le_of_lt u64_pos)
-                        (Rat.mul_nonneg (Rat.natCast_nonneg (a := P.p)) hReg.2.2.1)
-                      have he := eta64_pos; grind
-                    have hErr2NN : 0 ≤ (3 / 2) * Rg.δ_conj + 16 * u64 * Rg.M_conj + 16 * eta64 := by
-                      have h1 := Rat.mul_nonneg (Rat.le_of_lt u64_pos) Rg.M_conj_nonneg
-                      have h2 := regime_δ_conj_nonneg Rg; have he := eta64_pos; grind
-                    have hJ1R := Rat.natCast_add j.toNat 1
+                    have hFlM := hFlMono j.toNat k1BV.toNat
+                    have hCjM := hCjMono j.toNat k1BV.toNat
                     exact (hJstep flLo cjHi k1BV hFlF hCjF
                       (by rw [hk1Eq, finCount_range_step _ hjLt, hassF0]; rfl) (by omega)
-                      (by rw [hStepFl, hFl0]; grind)
-                      (by rw [hStepFl, hFl0]; grind)
-                      (by rw [hStepCjC, hCjC0]; grind) (by rw [hStepCj, hCj0]; grind)
-                      (by rw [hStepCj, hCj0]; grind)).2
+                      (by rw [hStepFl, hFl0', Rat.add_zero]; exact hFlHi)
+                      (by rw [hStepFl, hFl0', Rat.add_zero]
+                          exact Rat.le_trans (by
+                            rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]
+                            exact Rat.add_le_add_left.mpr (Rat.neg_le_neg hFlM)) hFlLo)
+                      (by rw [hStepCjC, hCjC0', Rat.add_zero]; exact hCjCLo)
+                      (by rw [hStepCj, hCj0', Rat.add_zero]; exact hCjLo)
+                      (by rw [hStepCj, hCj0', Rat.add_zero]
+                          exact Rat.le_trans hCjHi (Rat.add_le_add_left.mpr hCjM))).2
               clear hJ
               sym =>
                 fsteps_nogrp
@@ -888,45 +860,157 @@ private theorem card_ndl_leaf_loop_wp (Γ : Env)
           rw [hk1Eq, hjEq, finCount_range_full]; rfl
         rw [hjEq] at hFlHi hFlLo hCjCLo hCjLo hCjHi
         simp only [rangeSum_full_eq] at hFlHi hFlLo hCjCLo hCjLo hCjHi
-        exact card_ndl_leaf_exit_wp Γ hAddLo hAddHi hSubLo hMulHi hReg hkLe (by omega)
-          hk1EqFull hLeaf hThetaBd hConj hdfF hFlF hCjF hdfUb hdfLo hdfAbs hFlHi hFlLo
-          hCjCLo hCjLo hCjHi hm2Exp hQ
+        rw [hk1EqFull] at hFlLo hCjHi
+        exact card_ndl_exit_gen_wp Γ hAddLo hAddHi hSubLo hMulHi hkLe (by omega)
+          hk1EqFull hLeaf hConj hdfF hdfUb hFlF hCjF hFlHi hCjCLo
+          (hExitGen flLo cjHi · hFlHi hFlLo hCjLo hCjHi) hm2Exp hQ
 
-public theorem bwen_l0_card_node_dual_lower_leaf_comp_wp (Γ : Env)
+public theorem bwen_l0_card_node_dual_lower_gen_wp (Γ : Env)
     (hAddLo : Γ.Has "f64_add_lo" f64AddLoCompSpec)
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiCompSpec)
     (hSubLo : Γ.Has "f64_sub_lo" f64SubLoCompSpec)
     (hMulHi : Γ.Has "f64_mul_hi" f64MulHiCompSpec)
     (hDot : Γ.Has "iv_dot_f64" ivDotF64CompSpec)
-    (hNorm : Γ.Has "iv_norm2_sq_f64" ivNorm2SqF64CompSpec) :
-    ∀ xs m Q X, bwenL0CardNodeDualLowerLeafCompSpec xs m Q X →
-      Func.wp Γ bwen_l0_card_node_dual_lower_body xs m Q X := by
-  rintro ⟨probPtr, lam0Ptr, stPtr, kBV, muBit, ⟨⟩⟩ mem Q X
-    ⟨ps, pb, P, lam0, hl0, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0,
-      lam0Ws, thetaWs, cjWs, curBs, st0, R, hm, hVal, hReg, hmu0,
-      hlamLen, hthetaLen, hcjLen, hcurLen, _hcurLt, hkLe, hlamVal, hThetaBd,
-      hLeaf, hk1LeK, hConj, hConjTight, hQ⟩
-  subst hmu0; unfold Func.wp bwen_l0_card_node_dual_lower_body
+    (hNorm : Γ.Has "iv_norm2_sq_f64" ivNorm2SqF64CompSpec)
+    {probPtr lam0Ptr stPtr kBV : BitVec 64}
+    {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb} {lam0 : RVec P.p}
+    {hl0 : L0CardValidProb P lam0} {loVal hiVal : RVec P.p}
+    {hlo : ∀ j, P.lo j = some (loVal j)} {hhi : ∀ j, P.hi j = some (hiVal j)}
+    {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
+    {Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)}
+    {lam0Ws thetaWs cjWs : List (BitVec 64)} {curBs : List (BitVec 8)}
+    {st0 : BwenL0CardStateStruct} {R : Mem 64 → Prop} {mem : Mem 64}
+    {Q : Post [.bool]} {X : XPost}
+    (M_rh errFinal : Rat) (FitPost : BitVec 64 → Prop) (flErr cjErr : Nat → Nat → Rat)
+    (hm : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆ BwenL0CardStateMem stPtr st0 ⋆
+      array64 st0.pThetaCand thetaWs ⋆ array64 st0.pCjBuf cjWs ⋆
+      array (t := i8) st0.pCurAssign curBs ⋆ R) mem)
+    (hVal : ValidatedProb ps pb P)
+    (hlamLen : lam0Ws.length = P.p) (hthetaLen : thetaWs.length = P.n)
+    (hcjLen : cjWs.length = P.p) (hcurLen : P.p ≤ curBs.length)
+    (hkLe : kBV.toNat ≤ P.p)
+    (hlamVal : ∀ j : Fin P.p, f64IsFinite (lam0Ws.getD j.val 0#64) = true ∧
+      f64ValRat (lam0Ws.getD j.val 0#64) = lam0 j)
+    (hThetaBd : ∀ i : Fin P.n, f64IsFinite (thetaWs.getD i.val 0#64) = true ∧
+      (f64ValRat (thetaWs.getD i.val 0#64)).abs ≤ M_rh)
+    (hLeaf : ∀ j : Fin P.p, decodeAssign P.p curBs j ≠ .undec)
+    (hk1LeK : nodeFixed1Count (decodeAssign P.p curBs) ≤ kBV.toNat)
+    (hConj : ConjBounds P (decodeAssign P.p curBs)
+      (fun i => f64ValRat (thetaWs.getD i.val 0#64)) cjWs)
+    (hMrNN : 0 ≤ M_rh)
+    (hDotYBd : (P.n : Rat) * Rg.M_y * M_rh ≤ pow2Z 870)
+    (hNormBd : (P.n : Rat) * ratSq M_rh ≤ pow2Z 870)
+    (hFitGen : ∀ lo1 hi2 : BitVec 64,
+      let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+      dot P.y θ - (32 * (P.n : Rat) * u64 * ((P.n : Rat) * Rg.M_y * M_rh) +
+        32 * (P.n : Rat) * eta64) ≤ f64ValRat lo1 →
+      f64ValRat lo1 ≤ dot P.y θ →
+      normSq θ ≤ f64ValRat hi2 →
+      f64ValRat hi2 ≤ normSq θ + (32 * (P.n : Rat) * u64 * ((P.n : Rat) * ratSq M_rh) +
+        32 * (P.n : Rat) * eta64) →
+      (1 / 2 * f64ValRat hi2).abs ≤ pow2Z 950 ∧
+      ∀ halfTt : BitVec 64,
+        1 / 2 * f64ValRat hi2 ≤ f64ValRat halfTt →
+        f64ValRat halfTt ≤ 1 / 2 * f64ValRat hi2 +
+          4 * u64 * (1 / 2 * f64ValRat hi2).abs + 4 * eta64 →
+        (f64ValRat lo1 - f64ValRat halfTt).abs ≤ pow2Z 950 ∧
+        ∀ dualFitLo : BitVec 64,
+          f64ValRat lo1 - f64ValRat halfTt -
+            4 * u64 * (f64ValRat lo1 - f64ValRat halfTt).abs - 4 * eta64 ≤
+            f64ValRat dualFitLo →
+          f64ValRat dualFitLo ≤ f64ValRat lo1 - f64ValRat halfTt →
+          FitPost dualFitLo)
+    (hFitUb : ∀ d, FitPost d →
+      f64ValRat d ≤ dot P.y (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)) -
+        (1 / 2) * normSq (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)))
+    (hFl0 : flErr 0 0 = 0) (hCj0 : cjErr 0 0 = 0)
+    (hFlMono : ∀ j k1, flErr j k1 ≤ flErr (j + 1) k1)
+    (hCjMono : ∀ j k1, cjErr j k1 ≤ cjErr (j + 1) k1)
+    (hFlStep : ∀ (j : Fin P.p) (k1 : Nat) (flLo : BitVec 64),
+      let a := decodeAssign P.p curBs
+      let fFl : Fin P.p → Rat := fun k => if a k = .fixed1 then lam0 k else 0
+      a j = .fixed1 →
+      k1 = finCount (fun k : Fin P.p => decide (k.val < j.val) && (a k == .fixed1)) →
+      k1 < kBV.toNat →
+      f64ValRat flLo ≤ rangeSum 0 j.val fFl →
+      rangeSum 0 j.val fFl - flErr j.val k1 ≤ f64ValRat flLo →
+      (f64ValRat flLo + f64ValRat (lam0Ws.getD j.val 0#64)).abs ≤ pow2Z 950 ∧
+      ∀ flN : BitVec 64,
+        f64ValRat flLo + f64ValRat (lam0Ws.getD j.val 0#64) -
+          4 * u64 * (f64ValRat flLo + f64ValRat (lam0Ws.getD j.val 0#64)).abs - 4 * eta64 ≤
+          f64ValRat flN →
+        f64ValRat flN ≤ f64ValRat flLo + f64ValRat (lam0Ws.getD j.val 0#64) →
+        f64ValRat flN ≤ rangeSum 0 (j.val + 1) fFl ∧
+        rangeSum 0 (j.val + 1) fFl - flErr (j.val + 1) (k1 + 1) ≤ f64ValRat flN)
+    (hCjStep : ∀ (j : Fin P.p) (k1 : Nat) (cjHi : BitVec 64),
+      let a := decodeAssign P.p curBs
+      let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+      let Pl0 := cardToL0Prob P lam0 hl0 loVal hiVal hlo hhi hcurv
+      let B_a := leafBwenProb Pl0 a
+      a j = .fixed1 →
+      k1 = finCount (fun k : Fin P.p => decide (k.val < j.val) && (a k == .fixed1)) →
+      k1 < kBV.toNat →
+      rangeSum 0 j.val (fun c => B_a.conjCoord c (B_a.xtVec θ c)) ≤ f64ValRat cjHi →
+      f64ValRat cjHi ≤ rangeSum 0 j.val (fun c => B_a.conjCoord c (B_a.xtVec θ c)) +
+        cjErr j.val k1 →
+      (f64ValRat cjHi + f64ValRat (cjWs.getD j.val 0#64)).abs ≤ pow2Z 950 ∧
+      ∀ cjN : BitVec 64,
+        f64ValRat cjHi + f64ValRat (cjWs.getD j.val 0#64) ≤ f64ValRat cjN →
+        f64ValRat cjN ≤ f64ValRat cjHi + f64ValRat (cjWs.getD j.val 0#64) +
+          4 * u64 * (f64ValRat cjHi + f64ValRat (cjWs.getD j.val 0#64)).abs + 4 * eta64 →
+        rangeSum 0 (j.val + 1) (fun c => B_a.conjCoord c (B_a.xtVec θ c)) ≤ f64ValRat cjN ∧
+        f64ValRat cjN ≤ rangeSum 0 (j.val + 1) (fun c => B_a.conjCoord c (B_a.xtVec θ c)) +
+          cjErr (j.val + 1) (k1 + 1))
+    (hExitGen : ∀ (dualFitLo flLo cjHi rMuHi : BitVec 64),
+      FitPost dualFitLo →
+      let a := decodeAssign P.p curBs
+      let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+      let Pl0 := cardToL0Prob P lam0 hl0 loVal hiVal hlo hhi hcurv
+      let B_a := leafBwenProb Pl0 a
+      let fFl : Fin P.p → Rat := fun k => if a k = .fixed1 then lam0 k else 0
+      f64ValRat flLo ≤ finSum fFl →
+      finSum fFl - flErr P.p (nodeFixed1Count a) ≤ f64ValRat flLo →
+      finSum (fun c => B_a.conjCoord c (B_a.xtVec θ c)) ≤ f64ValRat cjHi →
+      f64ValRat cjHi ≤ finSum (fun c => B_a.conjCoord c (B_a.xtVec θ c)) +
+        cjErr P.p (nodeFixed1Count a) →
+      0 ≤ f64ValRat rMuHi → f64ValRat rMuHi ≤ 4 * eta64 →
+      (f64ValRat cjHi + f64ValRat rMuHi).abs ≤ pow2Z 950 ∧
+      (f64ValRat dualFitLo + f64ValRat flLo).abs ≤ pow2Z 950 ∧
+      ∀ subHi baseLo : BitVec 64,
+        f64ValRat cjHi + f64ValRat rMuHi ≤ f64ValRat subHi →
+        f64ValRat subHi ≤ f64ValRat cjHi + f64ValRat rMuHi +
+          4 * u64 * (f64ValRat cjHi + f64ValRat rMuHi).abs + 4 * eta64 →
+        f64ValRat dualFitLo + f64ValRat flLo -
+          4 * u64 * (f64ValRat dualFitLo + f64ValRat flLo).abs - 4 * eta64 ≤ f64ValRat baseLo →
+        f64ValRat baseLo ≤ f64ValRat dualFitLo + f64ValRat flLo →
+        (f64ValRat baseLo - f64ValRat subHi).abs ≤ pow2Z 950 ∧
+        ∀ dLoBit : BitVec 64,
+          f64ValRat baseLo - f64ValRat subHi -
+            4 * u64 * (f64ValRat baseLo - f64ValRat subHi).abs - 4 * eta64 ≤ f64ValRat dLoBit →
+          f64ValRat dLoBit ≤ f64ValRat baseLo - f64ValRat subHi →
+          (f64ValRat dLoBit).abs ≤ pow2Z 900 ∧
+          dot P.y θ - (1 / 2) * normSq θ + finSum fFl -
+            finSum (fun k => B_a.conjCoord k (B_a.xtVec θ k)) - errFinal ≤ f64ValRat dLoBit)
+    (hQ : ∀ (cert' : BwenCertOutStruct) (m' : Mem 64),
+      let a := decodeAssign P.p curBs
+      let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+      let C : Fin P.p → Rat := fun j => f64ValRat (cjWs.getD j.val 0#64)
+      let Pl0 := cardToL0Prob P lam0 hl0 loVal hiVal hlo hhi hcurv
+      (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+        BwenL0CardStateMem stPtr { st0 with cert := cert' } ⋆
+        array64 st0.pThetaCand thetaWs ⋆ array64 st0.pCjBuf cjWs ⋆
+        array (t := i8) st0.pCurAssign curBs ⋆ R) m' →
+      f64IsFinite cert'.D_lo = true →
+      L0CardNodeDualCert P lam0 a kBV.toNat θ 0 (f64ValRat cert'.D_lo) C →
+      (f64ValRat cert'.D_lo).abs ≤ pow2Z 900 →
+      Pl0.nodeDualObj a θ - errFinal ≤ f64ValRat cert'.D_lo →
+      Q (true, ()) m') :
+    Func.wp Γ bwen_l0_card_node_dual_lower_body (probPtr, lam0Ptr, stPtr, kBV, 0#64, ()) mem Q X :=
+  by
+  unfold Func.wp bwen_l0_card_node_dual_lower_body
   have hPn : ps.n.toNat = P.n := hVal.1
   have hYLen : pb.yWs.length = P.n := hVal.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hYVal := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hMrH422 := regime_M_rHat_le_422 Rg
-  have hDotYBd : (P.n : Rat) * Rg.M_y * Rg.M_rHat ≤ pow2Z 870 := by
-    have hn20 : (P.n : Rat) ≤ pow2Z ((20 : Nat) : Int) := by
-      rw [pow2Z_ofNat_eq 20]; exact Rat.natCast_le_natCast.mpr Rg.hDims.2.1
-    have h1 := rat_mul_le_mul (Rat.natCast_nonneg (a := P.n)) Rg.hMy hn20 Rg.hNoOverflow.2.1
-    rw [← pow2Z_add] at h1
-    have h2 := rat_mul_le_mul (Rat.mul_nonneg (Rat.natCast_nonneg (a := P.n)) Rg.hMy)
-      Rg.M_rHat_nonneg h1 hMrH422
-    rw [← pow2Z_add] at h2; exact Rat.le_trans h2 (pow2Z_le_of_le (by omega))
-  have hNormBd : (P.n : Rat) * ratSq Rg.M_rHat ≤ pow2Z 870 := by
-    have hn20 : (P.n : Rat) ≤ pow2Z ((20 : Nat) : Int) := by
-      rw [pow2Z_ofNat_eq 20]; exact Rat.natCast_le_natCast.mpr Rg.hDims.2.1
-    have hsq : ratSq Rg.M_rHat ≤ pow2Z 844 := by
-      have hm' := rat_mul_le_mul Rg.M_rHat_nonneg Rg.M_rHat_nonneg hMrH422 hMrH422
-      rwa [← pow2Z_add] at hm'
-    have h2 := rat_mul_le_mul (Rat.natCast_nonneg (a := P.n)) (ratSq_nonneg _) hn20 hsq
-    rw [← pow2Z_add] at h2; exact Rat.le_trans h2 (pow2Z_le_of_le (by omega))
   have hmExp :
       (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg, ps.pRho,
           ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
@@ -990,9 +1074,9 @@ public theorem bwen_l0_card_node_dual_lower_leaf_comp_wp (Γ : Env)
           refine head_wp_call
             (vs := (ps.pY, st0.pThetaCand, ps.n, stPtr + 32#64, stPtr + 40#64, ())) rfl
             (hDot (ps.pY, st0.pThetaCand, ps.n, stPtr + 32#64, stPtr + 40#64, ()) mem _ X
-              ⟨pb.yWs, thetaWs, st0.cert.tmp_lo, st0.cert.tmp_hi, _, Rg.M_y, Rg.M_rHat,
+              ⟨pb.yWs, thetaWs, st0.cert.tmp_lo, st0.cert.tmp_hi, _, Rg.M_y, M_rh,
                 hmDot, hDotRead, by rw [hPn]; exact hYLen, by rw [hPn]; exact hthetaLen,
-                by rw [hPn]; exact P.hn.1, by rw [hPn]; exact P.hn.2, Rg.hMy, Rg.M_rHat_nonneg,
+                by rw [hPn]; exact P.hn.1, by rw [hPn]; exact P.hn.2, Rg.hMy, hMrNN,
                 by rw [hPn]; exact hDotYBd, fun i => ⟨(hYVal ⟨i.val, by omega⟩).1,
                   by rw [(hYVal ⟨i.val, by omega⟩).2]; exact Rg.hy ⟨i.val, by omega⟩,
                   (hThetaBd ⟨i.val, by omega⟩).1, (hThetaBd ⟨i.val, by omega⟩).2⟩,
@@ -1049,9 +1133,9 @@ public theorem bwen_l0_card_node_dual_lower_leaf_comp_wp (Γ : Env)
               refine head_wp_call
                 (vs := (st0.pThetaCand, ps.n, stPtr + 32#64, stPtr + 40#64, ())) rfl
                 (hNorm (st0.pThetaCand, ps.n, stPtr + 32#64, stPtr + 40#64, ()) m1 _ X
-                  ⟨thetaWs, lo1, hi1, _, Rg.M_rHat, hm1Norm,
+                  ⟨thetaWs, lo1, hi1, _, M_rh, hm1Norm,
                     by rw [hPn]; exact hthetaLen, by rw [hPn]; exact P.hn.1,
-                    by rw [hPn]; exact P.hn.2, Rg.M_rHat_nonneg, by rw [hPn]; exact hNormBd,
+                    by rw [hPn]; exact P.hn.2, hMrNN, by rw [hPn]; exact hNormBd,
                     fun i => hThetaBd ⟨i.val, by omega⟩,
                     fun lo2 hi2 m2 hm2 _ hhi2F _ _ hhi2Lo hhi2Hi => ?_⟩)
               rw [normSq_congr_dim hPn thetaWs] at hhi2Lo hhi2Hi
@@ -1078,13 +1162,7 @@ public theorem bwen_l0_card_node_dual_lower_leaf_comp_wp (Γ : Env)
                   at hm2Pack
                 simp only [List.cons_append, List.nil_append] at hm2Pack
                 exact sep_cast hm2Pack (by sep_perm)
-              have hFit := dualLowerComp_fit_ub (B := P.toBwenProblem loVal hiVal hlo hhi hcurv) Rg
-                (tauHi := 0#64) (fun i => (hThetaBd i).2) hlo1Lo hlo1Hi hhi2Lo hhi2Hi
-                (by rw [f64ValRat_zero]; exact Rat.le_refl)
-                (fun Bb hBb _ => by
-                  rw [f64ValRat_zero]
-                  have ha := Rat.mul_nonneg (by have hu := u64_pos; grind : 0 ≤ 1 + 8 * u64) hBb
-                  have he := eta64_pos; grind)
+              have hFit := hFitGen lo1 hi2 hlo1Lo hlo1Hi hhi2Lo hhi2Hi
               have hHalfF : f64IsFinite 0x3FE0000000000000#64 = true := by decide
               have hHalfV : f64ValRat 0x3FE0000000000000#64 = 1 / 2 := f64ValRat_half
               clear hm2 hm2Pack
@@ -1093,21 +1171,181 @@ public theorem bwen_l0_card_node_dual_lower_leaf_comp_wp (Γ : Env)
                 ftactic =>
                   refine head_wp_call (vs := (0x3FE0000000000000#64, hi2, ())) rfl
                     (hMulHi (0x3FE0000000000000#64, hi2, ()) m2 _ X
-                      ⟨hHalfF, hhi2F, by rw [hHalfV]; exact hFit.2.1,
+                      ⟨hHalfF, hhi2F, by rw [hHalfV]; exact hFit.1,
                         fun halfTt hhalfF hhalfGe hhalfLe => ?_⟩)
                   rw [hHalfV] at hhalfGe hhalfLe
-                  have hFit2 := hFit.2.2 halfTt hhalfGe hhalfLe
+                  have hFit2 := hFit.2 halfTt hhalfGe hhalfLe
                   refine head_wp_call (vs := (lo1, halfTt, ())) rfl
                     (hSubLo (lo1, halfTt, ()) m2 _ X
                       ⟨hlo1F, hhalfF, hFit2.1, fun dualFitLo hdfF hdfGe hdfLe => ?_⟩)
-                  have ⟨hdfUb, hdfLo, hdfAbs⟩ := hFit2.2 dualFitLo hdfGe hdfLe
+                  have hfp := hFit2.2 dualFitLo hdfGe hdfLe
                   have hdfNotBad := (f64IsFinite_iff_expMask dualFitLo).mp hdfF
                   sym =>
                     fsteps_nogrp
                     tactic =>
-                      exact card_ndl_leaf_loop_wp Γ hAddLo hAddHi hSubLo hMulHi rfl hVal hReg
-                        hlamLen hcjLen hcurLen hkLe hk1LeK hLeaf hlamVal hThetaBd hConj hConjTight
-                        hdfF hdfUb hdfLo hdfAbs hm2Exp hQ
+                      exact card_ndl_loop_gen_wp Γ hAddLo hAddHi hSubLo hMulHi flErr cjErr
+                        rfl hVal hlamLen hcjLen hcurLen hkLe hk1LeK hLeaf hlamVal hConj hdfF
+                        (hFitUb dualFitLo hfp)
+                        hFl0 hCj0 hFlMono hCjMono hFlStep hCjStep (hExitGen dualFitLo · · · hfp)
+                        hm2Exp hQ
+
+public theorem bwen_l0_card_node_dual_lower_leaf_comp_wp (Γ : Env)
+    (hAddLo : Γ.Has "f64_add_lo" f64AddLoCompSpec)
+    (hAddHi : Γ.Has "f64_add_hi" f64AddHiCompSpec)
+    (hSubLo : Γ.Has "f64_sub_lo" f64SubLoCompSpec)
+    (hMulHi : Γ.Has "f64_mul_hi" f64MulHiCompSpec)
+    (hDot : Γ.Has "iv_dot_f64" ivDotF64CompSpec)
+    (hNorm : Γ.Has "iv_norm2_sq_f64" ivNorm2SqF64CompSpec) :
+    ∀ xs m Q X, bwenL0CardNodeDualLowerLeafCompSpec xs m Q X →
+      Func.wp Γ bwen_l0_card_node_dual_lower_body xs m Q X := by
+  rintro ⟨probPtr, lam0Ptr, stPtr, kBV, muBit, ⟨⟩⟩ mem Q X
+    ⟨ps, pb, P, lam0, hl0, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0,
+      lam0Ws, thetaWs, cjWs, curBs, st0, R, hm, hVal, hReg, hmu0,
+      hlamLen, hthetaLen, hcjLen, hcurLen, _hcurLt, hkLe, hlamVal, hThetaBd,
+      hLeaf, hk1LeK, hConj, hConjTight, hQ⟩
+  subst hmu0
+  let a := decodeAssign P.p curBs
+  let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+  let Pl0 := cardToL0Prob P lam0 hl0 loVal hiVal hlo hhi hcurv
+  let B_a := leafBwenProb Pl0 a; let R_a := leafRegimeOf Pl0 Rg a
+  let fFl : Fin P.p → Rat := fun k => if a k = .fixed1 then lam0 k else 0
+  have hMrH422 := regime_M_rHat_le_422 Rg
+  have hDotYBd : (P.n : Rat) * Rg.M_y * Rg.M_rHat ≤ pow2Z 870 := by
+    have hn20 : (P.n : Rat) ≤ pow2Z ((20 : Nat) : Int) := by
+      rw [pow2Z_ofNat_eq 20]; exact Rat.natCast_le_natCast.mpr Rg.hDims.2.1
+    have h1 := rat_mul_le_mul (Rat.natCast_nonneg (a := P.n)) Rg.hMy hn20 Rg.hNoOverflow.2.1
+    rw [← pow2Z_add] at h1
+    have h2 := rat_mul_le_mul (Rat.mul_nonneg (Rat.natCast_nonneg (a := P.n)) Rg.hMy)
+      Rg.M_rHat_nonneg h1 hMrH422
+    rw [← pow2Z_add] at h2; exact Rat.le_trans h2 (pow2Z_le_of_le (by omega))
+  have hNormBd : (P.n : Rat) * ratSq Rg.M_rHat ≤ pow2Z 870 := by
+    have hn20 : (P.n : Rat) ≤ pow2Z ((20 : Nat) : Int) := by
+      rw [pow2Z_ofNat_eq 20]; exact Rat.natCast_le_natCast.mpr Rg.hDims.2.1
+    have hsq : ratSq Rg.M_rHat ≤ pow2Z 844 := by
+      have hm' := rat_mul_le_mul Rg.M_rHat_nonneg Rg.M_rHat_nonneg hMrH422 hMrH422
+      rwa [← pow2Z_add] at hm'
+    have h2 := rat_mul_le_mul (Rat.natCast_nonneg (a := P.n)) (ratSq_nonneg _) hn20 hsq
+    rw [← pow2Z_add] at h2; exact Rat.le_trans h2 (pow2Z_le_of_le (by omega))
+  have ⟨h8pu, hMl0120, _, _, _, _⟩ := regime_primal_pow2 Rg hReg.2.2.1 hReg.2.2.2.1
+  have hfFlNN : ∀ k : Fin P.p, 0 ≤ fFl k ∧ fFl k ≤ M_lam0 := fun k => by
+    dsimp only [fFl]; split
+    · exact ⟨(hl0.2.2.2 k).2.2, hReg.2.2.2.2 k⟩
+    · exact ⟨Rat.le_refl, hReg.2.2.1⟩
+  have hFlNN : 0 ≤ finSum fFl := finSum_nonneg fun k => (hfFlNN k).1
+  have hFlUb : finSum fFl ≤ (P.p : Rat) * M_lam0 := by
+    rw [← finSum_const (n := P.p)]; exact finSum_le fun k => (hfFlNN k).2
+  have hCjAbs : (finSum (fun c => B_a.conjCoord c (B_a.xtVec θ c))).abs ≤ Rg.M_conj := by
+    have h1 := finSum_abs_le_l1 (fun c : Fin P.p => B_a.conjCoord c (B_a.xtVec θ c))
+    unfold l1Norm at h1
+    have h2 : finSum (fun c => (B_a.conjCoord c (B_a.xtVec θ c)).abs) ≤
+        finSum (fun _ : Fin P.p => Rg.M_β * (Rg.M_dual_v + Rg.M_lam) + Rg.M_ρ * ratSq Rg.M_β) := by
+      refine finSum_le fun c => ?_
+      obtain ⟨z, hzBox, hzEq⟩ := B_a.conjCoord_attained c (B_a.xtVec θ c)
+      have hzAbs : z.abs ≤ R_a.M_β := by
+        have ⟨hl, hh⟩ := R_a.hbox c; rw [rat_abs_le_iff] at hl hh ⊢
+        have h1' : B_a.lo c ≤ z := hzBox.1; have h2' : z ≤ B_a.hi c := hzBox.2; grind
+      have hvAbs : (B_a.xtVec θ c).abs ≤ R_a.M_dual_v := by
+        have h1' := finSum_abs_le_l1 (fun i : Fin P.n => B_a.X i c * θ i); unfold l1Norm at h1'
+        have h2' : finSum (fun i : Fin P.n => (B_a.X i c * θ i).abs) ≤
+            finSum (fun _ : Fin P.n => R_a.M_X * R_a.M_rHat) :=
+          finSum_le fun i => by
+            rw [rat_abs_mul]
+            exact rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _)
+              (R_a.hX i c) (hThetaBd i).2
+        rw [finSum_const] at h2'
+        unfold BwenProblem.xtVec BwenProblem.col dot BwenBoxRegime.M_dual_v; grind
+      have hpenNN : 0 ≤ B_a.penCoord c z := by
+        unfold BwenProblem.penCoord
+        have h1' := Rat.mul_nonneg (R_a.hlamNN c).1 (rat_posPart_nonneg z)
+        have h2' := Rat.mul_nonneg (R_a.hlamNN c).2 (rat_negPart_nonneg z)
+        have h2p : (0 : Rat) < 2 := by decide
+        have h3' := Rat.mul_nonneg
+          (rat_div_nonneg (Rat.le_trans R_a.hρMinNN (R_a.hrhoLo c)) h2p) (ratSq_nonneg z)
+        grind
+      have hpenUb : B_a.penCoord c z ≤ R_a.M_lam * R_a.M_β + R_a.M_ρ * ratSq R_a.M_β := by
+        unfold BwenProblem.penCoord ratPosPart ratNegPart
+        have hl1 : B_a.lamPos c * (if 0 ≤ z then z else 0) +
+            B_a.lamNeg c * (if z ≤ 0 then -z else 0) ≤ R_a.M_lam * R_a.M_β := by
+          rw [rat_abs_le_iff] at hzAbs
+          by_cases h0 : 0 ≤ z
+          · have hm' := rat_mul_le_mul (R_a.hlamNN c).1 h0 (R_a.hlam c).1 hzAbs.2
+            by_cases hle0 : z ≤ 0
+            · have hz0 : z = 0 := Rat.le_antisymm hle0 h0
+              have hnn := Rat.mul_nonneg R_a.hMlam R_a.hMβ; rw [hz0]; grind
+            · simp [h0, hle0]; grind
+          · have hle0 : z ≤ 0 := by grind
+            have hm' := rat_mul_le_mul (R_a.hlamNN c).2 (by grind : 0 ≤ -z)
+              (R_a.hlam c).2 (by grind : -z ≤ R_a.M_β)
+            rw [ite_eq_right h0, ite_eq_left hle0]; grind
+        have hsq' : ratSq z ≤ ratSq R_a.M_β :=
+          rat_sq_le_sq_of_abs_le (a := z) (b := R_a.M_β)
+            (by rw [rat_abs_eq R_a.M_β, ite_eq_left R_a.hMβ]; exact hzAbs)
+        have h2p : (0 : Rat) < 2 := by decide
+        have hq1 : B_a.rho c / 2 ≤ R_a.M_ρ := by
+          have := R_a.hMρ; have := rat_div_le_div_of_nonneg_right (R_a.hrhoHi c) h2p; grind
+        have hq := rat_mul_le_mul (rat_div_nonneg (Rat.le_trans R_a.hρMinNN (R_a.hrhoLo c)) h2p)
+          (ratSq_nonneg z) hq1 hsq'
+        grind
+      have hlinUb : (B_a.xtVec θ c * z).abs ≤ R_a.M_β * R_a.M_dual_v := by
+        rw [rat_abs_mul]
+        have hm' := rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _) hvAbs hzAbs; grind
+      have htri := rat_abs_add_le (B_a.xtVec θ c * z) (-B_a.penCoord c z)
+      rw [rat_abs_neg, rat_abs_eq (B_a.penCoord c z), ite_eq_left hpenNN] at htri
+      rw [hzEq]
+      have hsub : B_a.xtVec θ c * z + -B_a.penCoord c z = B_a.xtVec θ c * z - B_a.penCoord c z :=
+        by rw [Rat.sub_eq_add_neg]
+      rw [hsub] at htri
+      change (B_a.xtVec θ c * z).abs ≤ Rg.M_β * Rg.M_dual_v at hlinUb
+      change B_a.penCoord c z ≤ Rg.M_lam * Rg.M_β + Rg.M_ρ * ratSq Rg.M_β at hpenUb
+      grind
+    rw [finSum_const] at h2; unfold BwenBoxRegime.M_conj; grind
+  have hErr1NN : 0 ≤ 8 * u64 * ((P.p : Rat) * M_lam0) + 8 * eta64 :=
+    Rat.add_nonneg (Rat.mul_nonneg (Rat.mul_nonneg (by decide) (Rat.le_of_lt u64_pos))
+      (Rat.mul_nonneg (Rat.natCast_nonneg (a := P.p)) hReg.2.2.1))
+      (Rat.mul_nonneg (by decide) (Rat.le_of_lt eta64_pos))
+  have hErr2NN : 0 ≤ (3 / 2) * Rg.δ_conj + 16 * u64 * Rg.M_conj + 16 * eta64 :=
+    Rat.add_nonneg (Rat.add_nonneg
+      (Rat.mul_nonneg (rat_div_nonneg (by decide) (by decide)) (regime_δ_conj_nonneg Rg))
+      (Rat.mul_nonneg (Rat.mul_nonneg (by decide) (Rat.le_of_lt u64_pos)) Rg.M_conj_nonneg))
+      (Rat.mul_nonneg (by decide) (Rat.le_of_lt eta64_pos))
+  refine bwen_l0_card_node_dual_lower_gen_wp Γ hAddLo hAddHi hSubLo hMulHi hDot hNorm
+    Rg.M_rHat (l0CardDualFpErr Rg M_lam0)
+    (fun d => f64ValRat d ≤ dot P.y θ - (1 / 2) * normSq θ ∧
+      dot P.y θ - (1 / 2) * normSq θ - 80 * ((P.n : Rat) + 1) * u64 * Rg.M_dfit -
+        80 * ((P.n : Rat) + 1) * eta64 ≤ f64ValRat d ∧
+      (f64ValRat d).abs ≤ 4 * Rg.M_dfit + 80 * ((P.n : Rat) + 1) * eta64)
+    (fun j _ => (j : Rat) * (8 * u64 * ((P.p : Rat) * M_lam0) + 8 * eta64))
+    (fun j _ => (j : Rat) * ((3 / 2) * Rg.δ_conj + 16 * u64 * Rg.M_conj + 16 * eta64))
+    hm hVal hlamLen hthetaLen hcjLen hcurLen hkLe hlamVal hThetaBd hLeaf hk1LeK hConj
+    Rg.M_rHat_nonneg hDotYBd hNormBd
+    (fun lo1 hi2 hlo1Lo hlo1Hi hhi2Lo hhi2Hi =>
+      (dualLowerComp_fit_ub (B := P.toBwenProblem loVal hiVal hlo hhi hcurv) Rg (tauHi := 0#64)
+        (fun i => (hThetaBd i).2) hlo1Lo hlo1Hi hhi2Lo hhi2Hi
+        (by rw [f64ValRat_zero]; exact Rat.le_refl)
+        (fun Bb hBb _ => by
+          rw [f64ValRat_zero]
+          have ha := Rat.mul_nonneg (by have hu := u64_pos; grind : 0 ≤ 1 + 8 * u64) hBb
+          have he := eta64_pos; grind)).2)
+    (fun _ h => h.1)
+    (by simp) (by simp)
+    (fun j _ => Rat.mul_le_mul_of_nonneg_right (Rat.natCast_le_natCast.mpr (Nat.le_succ j)) hErr1NN)
+    (fun j _ => Rat.mul_le_mul_of_nonneg_right (Rat.natCast_le_natCast.mpr (Nat.le_succ j)) hErr2NN)
+    (fun jF _ flLo hassF1 _ _ hFlHi hFlLo =>
+      lam0_sum_lo_step (lW := lam0Ws.getD jF.val 0#64) jF.isLt h8pu hReg.2.2.1 hMl0120 hfFlNN
+        (by rw [ite_eq_left hassF1]; exact (hlamVal jF).2) hFlHi hFlLo)
+    (fun jF _ cjHi hassF1 _ _ hCjLo hCjHi => by
+      have hne0 : a jF ≠ .fixed0 := by dsimp only [a]; rw [hassF1]; decide
+      have hcjEq : B_a.conjCoord jF (B_a.xtVec θ jF) = Pl0.conjCoord jF (Pl0.xtVec θ jF) := by
+        have h1 := leaf_conjCoord_eq Pl0 a jF (Pl0.xtVec θ jF); rw [ite_eq_right hne0] at h1
+        exact h1
+      exact grpComp_sum_step (cj := cjWs.getD jF.val 0#64) R_a jF.isLt
+        (fun i => (hThetaBd i).2) hCjLo hCjHi
+        (by rw [hcjEq]; exact (hConjTight jF hassF1).1)
+        (by rw [hcjEq]; exact (hConjTight jF hassF1).2))
+    (fun dualFitLo flLo cjHi rMuHi ⟨hdfUb, hdfLo, hdfAbs⟩ hFlHi hFlLo hCjLo hCjHi hrmuGe hrmuLe =>
+      leaf_dual_exit_bound Rg hReg.1 hReg.2.2.1 hReg.2.2.2.1 (θ := θ) hdfUb hdfLo hdfAbs
+        hFlNN hFlUb hFlHi hFlLo hCjAbs hCjLo hCjHi hrmuGe hrmuLe)
+    hQ
 
 #assert_std3 bwen_l0_card_compute_conj_comp_wp
 #assert_std3 bwen_l0_card_node_dual_lower_leaf_comp_wp

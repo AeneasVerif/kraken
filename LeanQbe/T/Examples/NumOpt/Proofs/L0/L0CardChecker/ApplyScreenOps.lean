@@ -48,37 +48,15 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.MathHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.El0psMathHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers.Kit (array64_chunk_off
+  array64_cons_off bv64_sub1_toNat bv8_eq_of_setWidth32_eq bv8_w32_toNat d_true fcmp_gt_false_le
+  i8_row_take_getD i8_row_take_len n_align8_le_16392 n_le_align8 n_lt_16mul n_lt_succ_ne
+  n_sub_succ_lt)
 
 /-! ## 1. Pure Nat/BitVec Micro-Kit, Float, List & `ScreenRefine` Soundness Helpers -/
 
-private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem n_lt_succ_ne {a b : Nat} (h1 : a < b + 1) (h2 : a ≠ b) : a < b :=
-  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h1) h2
 private theorem n_lt_succ_iff_of_ne {a b : Nat} (h : a ≠ b) : (a < b) ↔ (a < b + 1) :=
   ⟨Nat.lt_succ_of_lt, fun hlt => n_lt_succ_ne hlt h⟩
-private theorem n_sub_succ_lt {a b : Nat} (h : b < a) : a - (b + 1) < a - b :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self b)
-private theorem n_le_align8 (p : Nat) : p ≤ bwenAlign8 p := by
-  unfold bwenAlign8
-  have h1 : p + (p + 7) % 8 ≤ 8 * ((p + 7) / 8) + (p + 7) % 8 := by
-    rw [Nat.div_add_mod]
-    exact Nat.add_le_add_left (Nat.le_of_lt_succ (Nat.mod_lt _ (d_true rfl))) p
-  rw [Nat.mul_comm] at h1; exact Nat.le_of_add_le_add_right h1
-private theorem n_align8_le_16392 {p : Nat} (hp : p ≤ 16384) : bwenAlign8 p ≤ 16392 :=
-  Nat.le_trans (Nat.mul_le_mul_right 8 (Nat.div_le_div_right (c := 8) (Nat.add_le_add_right hp 7)))
-    (d_true rfl)
-private theorem n_lt_16mul {a p : Nat} (ha : a < p) : a < l0c1TileB * p :=
-  Nat.lt_of_lt_of_le ha (Nat.le_mul_of_pos_left p (d_true rfl : 0 < 16))
-private theorem bv64_sub1_toNat {x : BitVec 64} (h : 1 ≤ x.toNat) :
-    (x - 1#64).toNat = x.toNat - 1 := by
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (show (1#64 : BitVec 64).toNat ≤ _ from h))]; rfl
-private theorem bv8_w32_toNat (a : BitVec 8) : (BitVec.setWidth 32 a).toNat = a.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans a.isLt (d_true rfl : 2 ^ 8 < 2 ^ 32))]
-
-private theorem bv8_eq_of_setWidth32_eq {a b : BitVec 8}
-    (h : BitVec.setWidth 32 a = BitVec.setWidth 32 b) : a = b :=
-  BitVec.eq_of_toNat_eq (by
-    have h1 := congrArg BitVec.toNat h; rwa [bv8_w32_toNat, bv8_w32_toNat] at h1)
 
 private theorem bv8_eq_0_or_1_of_lt3_ne2 {a : BitVec 8}
     (hne2 : BitVec.setWidth 32 a ≠ 2#32) (hlt3 : a.toNat < 3) :
@@ -162,15 +140,6 @@ private theorem bv64_add1_32k (x : BitVec 64) (h : x.toNat ≤ 32768) :
     (x + 1).toNat = x.toNat + 1 :=
   bv64_add1_toNat x (Nat.lt_of_le_of_lt (Nat.add_le_add_right h 1) (d_true rfl : 32769 < 2 ^ 64))
 
-private theorem fcmp_gt_false_le {a b : BitVec 64}
-    (ha : f64IsFinite a = true) (hb : f64IsFinite b = true)
-    (hng : fcmpLeaf .gt .d a b = false) :
-    f64ValRat a ≤ f64ValRat b := by
-  have hnot : ¬(f64ValRat b < f64ValRat a) := fun hlt => by
-    have ht := (fcmpLeaf_eq_rat_gt ha hb).mpr hlt
-    rw [hng] at ht; cases ht
-  grind
-
 private theorem decodeL0C1Stack_congr {p stride : Nat}
     {a1 a2 : List (BitVec 8)} {m1 m2 : List (BitVec 64)} :
     ∀ k : Nat,
@@ -186,17 +155,6 @@ private theorem decodeL0C1Stack_congr {p stride : Nat}
       · exact hm k (Nat.lt_succ_self k)
     · exact decodeL0C1Stack_congr k (fun r hr => ha r (Nat.lt_succ_of_lt hr))
         (fun r hr => hm r (Nat.lt_succ_of_lt hr))
-
-private theorem i8_row_take_len {bs : List (BitVec 8)} {rows stride r : Nat}
-    (hlen : bs.length = rows * stride) (hr : r < rows) :
-    ((bs.drop (r * stride)).take stride).length = stride := by
-  rw [List.length_take, List.length_drop, hlen]
-  exact Nat.min_eq_left
-    (Nat.le_sub_of_add_le' (Nat.succ_mul r stride ▸ Nat.mul_le_mul_right stride hr))
-
-private theorem i8_row_take_getD {bs : List (BitVec 8)} {r stride j : Nat} (hj : j < stride) :
-    ((bs.drop (r * stride)).take stride).getD j 0#8 = bs.getD (r * stride + j) 0#8 := by
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_take, List.getElem?_drop, hj, ↓reduceIte]
 
 private theorem decodePool_len_eq {p : Nat} (pHiWs betaWs : List (BitVec 64)) (M : Nat) :
     (decodePool p pHiWs betaWs M).len = M := by
@@ -703,16 +661,6 @@ private theorem array64_split_chunk (a : BitVec 64) (xs ys : List (BitVec 64))
     array64 a (xs ++ ys) = (array64 a xs ⋆ array64 (a + k) ys) := by
   rw [array64_append, hk]
 
-private theorem array64_split_chunk_off (p off off' : BitVec 64) (xs ys : List (BitVec 64))
-    (h : off + BitVec.ofNat 64 (8 * xs.length) = off') :
-    array64 (p + off) (xs ++ ys) = (array64 (p + off) xs ⋆ array64 (p + off') ys) := by
-  rw [array64_append, BitVec.add_assoc, h]
-
-private theorem array64_cons_off (p off off' x : BitVec 64) (xs : List (BitVec 64))
-    (h : off + 8 = off') :
-    array64 (p + off) (x :: xs) = (cell64 (p + off) x ⋆ array64 (p + off') xs) := by
-  rw [array64_cons, BitVec.add_assoc, h]
-
 private theorem l0c1StMem_split_apply (stPtr : BitVec 64) (st : BwenL0C1StateStruct) :
     BwenL0C1StateMem stPtr st = applyStCells stPtr st st.cert.err_code := by
   unfold BwenL0C1StateMem applyStCells applyStShield Shield
@@ -732,18 +680,18 @@ private theorem l0c1StMem_split_apply (stPtr : BitVec 64) (st : BwenL0C1StateStr
   rw [array64_split_chunk stPtr a0 s1 32#64 rfl]
   dsimp only [s1]
   rw [array64_cons_off stPtr 32#64 40#64 _ _ rfl,
-    array64_split_chunk_off stPtr 40#64 96#64 a2 _ rfl,
+    array64_chunk_off stPtr 40#64 96#64 a2 _ rfl,
     array64_cons_off stPtr 96#64 104#64 _ _ rfl,
     array64_cons_off stPtr 104#64 112#64 _ _ rfl,
-    array64_split_chunk_off stPtr 112#64 128#64 a5 _ rfl,
+    array64_chunk_off stPtr 112#64 128#64 a5 _ rfl,
     array64_cons_off stPtr 128#64 136#64 _ _ rfl,
-    array64_split_chunk_off stPtr 136#64 152#64 a7 _ rfl,
+    array64_chunk_off stPtr 136#64 152#64 a7 _ rfl,
     array64_cons_off stPtr 152#64 160#64 _ _ rfl,
     array64_cons_off stPtr 160#64 168#64 _ _ rfl,
     array64_cons_off stPtr 168#64 176#64 _ _ rfl,
     array64_cons_off stPtr 176#64 184#64 _ _ rfl,
     array64_cons_off stPtr 184#64 192#64 _ _ rfl,
-    array64_split_chunk_off stPtr 192#64 216#64 a13 _ rfl,
+    array64_chunk_off stPtr 192#64 216#64 a13 _ rfl,
     array64_cons_off stPtr 216#64 224#64 _ _ rfl,
     array64_cons_off stPtr 224#64 232#64 _ _ rfl,
     array64_cons_off stPtr 232#64 240#64 _ _ rfl,
@@ -1961,7 +1909,8 @@ theorem l0c1_apply_screen_ops_wp (Γ : Env)
   have hProdStack : st0.maxDepth.toNat * bwenAlign8 P.p < 2 ^ 40 :=
     Nat.lt_of_le_of_lt (Nat.mul_le_mul (Nat.le_trans hmdLe (Nat.add_le_add_right hp16k 2))
       (n_align8_le_16392 hp16k)) (d_true rfl)
-  have hspm1 : (st0.sp - 1#64).toNat = st0.sp.toNat - 1 := bv64_sub1_toNat hspPos
+  have hspm1 : (st0.sp - 1#64).toNat = st0.sp.toNat - 1 :=
+    FrameHelpers.Kit.bv64_sub1_toNat hspPos
   have hspLtMd : st0.sp.toNat - 1 < st0.maxDepth.toNat :=
     Nat.lt_of_lt_of_le (Nat.sub_lt hspPos (d_true rfl)) hspLe
   let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
