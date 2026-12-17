@@ -17430,8 +17430,16 @@ u64 brep_boolean_exec(BrepCtx *ctx, BrepShell *out_shell, BrepBoolWitness *wit_o
         pB = &liftB;
     }
 
-    /* 2a. Track T2a live verified x86-64 analytic SSI classification & witness sign checks */
-    qcsg_live_classify_and_verify_curved_pair(ctx, pA, pB, cand_pairs, n_cand_pairs);
+    /* 2a. Track T2a live verified x86-64 analytic SSI pruning & witness verification */
+    u64 qcsg_rc = qcsg_live_classify_and_verify_curved_pair(
+        ctx, pA, pB, cand_pairs, &n_cand_pairs);
+    if (qcsg_rc != BREP_OK) {
+        free(cand_pairs);
+        if (lifted_a) brep_shell_free(&liftA);
+        if (lifted_b) brep_shell_free(&liftB);
+        nf_clear_field(&joined_nf);
+        return qcsg_rc;
+    }
 
     boolean_process_side(ctx, out_shell, wit_out, pA, pB, 0, op_flags, cand_pairs, n_cand_pairs);
     boolean_process_side(ctx, out_shell, wit_out, pB, pA, 1, op_flags, cand_pairs, n_cand_pairs);

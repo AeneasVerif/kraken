@@ -24,13 +24,19 @@
 #endif
 
 static u64 g_live_qcsg_prod_x64_calls = 0ULL;
+static u64 g_live_qcsg_prod_pruned_pairs = 0ULL;
 
 u64 brep_qcsg_prod_live_calls(void) {
     return __atomic_load_n(&g_live_qcsg_prod_x64_calls, __ATOMIC_RELAXED);
 }
 
+u64 brep_qcsg_prod_live_pruned_pairs(void) {
+    return __atomic_load_n(&g_live_qcsg_prod_pruned_pairs, __ATOMIC_RELAXED);
+}
+
 void brep_qcsg_prod_reset_x64_stats(void) {
     __atomic_store_n(&g_live_qcsg_prod_x64_calls, 0ULL, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_live_qcsg_prod_pruned_pairs, 0ULL, __ATOMIC_RELAXED);
 }
 
 static inline bool qcsg_x64_available(void) {
@@ -1864,7 +1870,7 @@ u64 brep_qcsg_live_classify_ssi_pair(BrepCtx *ctx, const BrepQcsgSurf *sa,
 
 i64 brep_qcsg_live_sector_jet_cmp(BrepCtx *ctx, const BrepQcsgSector *a,
                                   const BrepQcsgSector *b) {
-    if (!a || !b) return 0LL;
+    if (!a || !b) return BREP_QCSG_EVAL_ERR;
 #if defined(BREP_LINK_VERIFIED_X64_QUADRIC_CSG_PROD) || \
     (defined(BREP_LINK_VERIFIED_X64) && (defined(__GNUC__) || defined(__clang__)))
     if (qcsg_x64_available()) {
@@ -1910,7 +1916,7 @@ u64 brep_qcsg_live_produce_bool_3cells(BrepCtx *ctx, BrepQcsgCell *cells,
 u64 brep_qcsg_live_extract_bool_faces(BrepCtx *ctx, const BrepQcsgCell *cells, u64 n_cells,
                                       BrepQcsgFacePatch *patches, u64 n_faces, u64 n_surfs,
                                       BrepQcsgFaceOutBuf *out) {
-    if (!cells || !patches || !out || !out->faces) return BREP_ERR_CERT_FAIL;
+    if (!cells || !patches || !out || (!out->faces && out->cap > 0ULL)) return BREP_ERR_CERT_FAIL;
 #if defined(BREP_LINK_VERIFIED_X64_QUADRIC_CSG_PROD) || \
     (defined(BREP_LINK_VERIFIED_X64) && (defined(__GNUC__) || defined(__clang__)))
     if (qcsg_x64_available()) {
@@ -1928,7 +1934,9 @@ u64 brep_qcsg_live_decompose_cellular_shells(BrepCtx *ctx, const BrepQcsgSector 
                                              const BrepQcsgCell *cells,
                                              const BrepQcsgFacePatch *patches,
                                              BrepQcsgTwinBuf *out) {
-    if (!sectors || !cells || !patches || !out || !out->pairs) return BREP_ERR_CERT_FAIL;
+    if (!sectors || !cells || !patches || !out || (!out->pairs && out->cap > 0ULL)) {
+        return BREP_ERR_CERT_FAIL;
+    }
 #if defined(BREP_LINK_VERIFIED_X64_QUADRIC_CSG_PROD) || \
     (defined(BREP_LINK_VERIFIED_X64) && (defined(__GNUC__) || defined(__clang__)))
     if (qcsg_x64_available()) {
@@ -2232,80 +2240,123 @@ static bool qcsg_shell_has_curved(const BrepShell *sh) {
     return false;
 }
 
-static void qcsg_live_classify_and_verify_curved_pair(
+static u64 qcsg_live_classify_and_verify_curved_pair(
     BrepCtx *ctx, const BrepShell *pA, const BrepShell *pB,
-    const FacePair *cand_pairs, u32 n_cand_pairs) {
-    if (!qcsg_x64_available() || !pA || !pB || n_cand_pairs == 0u) return;
-    if (pA->nf.deg != 1u || pB->nf.deg != 1u) return;
-    if (!qcsg_shell_has_curved(pA) && !qcsg_shell_has_curved(pB)) return;
+    FacePair *cand_pairs, u32 *n_cand_pairs_io) {
+    if (!pA || !pB || !cand_pairs || !n_cand_pairs_io || *n_cand_pairs_io == 0u) {
+        return BREP_OK;
+    }
+    if (pA->nf.deg != 1u || pB->nf.deg != 1u) return BREP_OK;
+    if (!qcsg_shell_has_curved(pA) && !qcsg_shell_has_curved(pB)) return BREP_OK;
 
-    u32 max_pairs = (n_cand_pairs < 64u) ? n_cand_pairs : 64u;
-    for (u32 i = 0; i < max_pairs; i++) {
+    u32 n_in = *n_cand_pairs_io;
+    u32 w = 0u;
+    u32 n_checked = 0u;
+    u32 n_pruned = 0u;
+    for (u32 i = 0u; i < n_in; i++) {
+        bool prune = false;
         u32 fa = cand_pairs[i].fa;
         u32 fb = cand_pairs[i].fb;
-        if (fa >= pA->n_faces || fb >= pB->n_faces) continue;
-        u32 sa_id = pA->faces[fa].surf_id;
-        u32 sb_id = pB->faces[fb].surf_id;
-        if (sa_id >= pA->n_surfs || sb_id >= pB->n_surfs) continue;
-        const BrepSurf *bsa = &pA->surfs[sa_id];
-        const BrepSurf *bsb = &pB->surfs[sb_id];
-        if (bsa->kind == BREP_SURF_PLANE && bsb->kind == BREP_SURF_PLANE) continue;
+        if (n_checked < 256u && fa < pA->n_faces && fb < pB->n_faces) {
+            u32 sa_id = pA->faces[fa].surf_id;
+            u32 sb_id = pB->faces[fb].surf_id;
+            if (sa_id < pA->n_surfs && sb_id < pB->n_surfs) {
+                const BrepSurf *bsa = &pA->surfs[sa_id];
+                const BrepSurf *bsb = &pB->surfs[sb_id];
+                if (bsa->kind != BREP_SURF_PLANE || bsb->kind != BREP_SURF_PLANE) {
+                    u64 D = 1ULL;
+                    const BrepSurf *pair_s[2] = { bsa, bsb };
+                    const BrepNumField *pair_nf[2] = { &pA->nf, &pB->nf };
+                    bool den_ok = true;
+                    for (int k = 0; k < 2 && den_ok; k++) {
+                        BrepBigRat r0, r1, r2, rr;
+                        br_init(&r0);
+                        br_init(&r1);
+                        br_init(&r2);
+                        br_init(&rr);
+                        den_ok = qcsg_nfe_to_rat(pair_nf[k], &pair_s[k]->origin.x, &r0) &&
+                                 qcsg_nfe_to_rat(pair_nf[k], &pair_s[k]->origin.y, &r1) &&
+                                 qcsg_nfe_to_rat(pair_nf[k], &pair_s[k]->origin.z, &r2) &&
+                                 qcsg_rat_lcm_accum(&D, &r0, 64ULL) &&
+                                 qcsg_rat_lcm_accum(&D, &r1, 64ULL) &&
+                                 qcsg_rat_lcm_accum(&D, &r2, 64ULL);
+                        if (den_ok && pair_s[k]->kind != BREP_SURF_PLANE &&
+                            pair_s[k]->kind != BREP_SURF_CONE) {
+                            den_ok = qcsg_nfe_to_rat(pair_nf[k], &pair_s[k]->r_major, &rr) &&
+                                     qcsg_rat_lcm_accum(&D, &rr, 64ULL);
+                        }
+                        if (den_ok && pair_s[k]->kind == BREP_SURF_TORUS) {
+                            den_ok = qcsg_nfe_to_rat(pair_nf[k], &pair_s[k]->r_minor, &rr) &&
+                                     qcsg_rat_lcm_accum(&D, &rr, 64ULL);
+                        }
+                        br_clear(&r0);
+                        br_clear(&r1);
+                        br_clear(&r2);
+                        br_clear(&rr);
+                    }
+                    BrepQcsgSurf qa, qb;
+                    if (den_ok &&
+                        qcsg_extract_surf(&pA->nf, bsa, (u64)sa_id, 0ULL, D, &qa) &&
+                        qcsg_extract_surf(&pB->nf, bsb, (u64)sb_id, 1ULL, D, &qb) &&
+                        brep_qcsg_live_check_surf(ctx, &qa) == BREP_OK &&
+                        brep_qcsg_live_check_surf(ctx, &qb) == BREP_OK) {
+                        n_checked++;
+                        BrepQcsgSsiResult ssi_pq, ssi;
+                        memset(&ssi_pq, 0, sizeof(ssi_pq));
+                        memset(&ssi, 0, sizeof(ssi));
+                        bool has_pq = false;
+                        if (qa.kind == BREP_QCSG_SURF_PLANE && qb.kind != BREP_QCSG_SURF_PLANE) {
+                            u64 rc_pq = brep_qcsg_live_classify_plane_quadric(
+                                ctx, &qa, &qb, &ssi_pq);
+                            if (rc_pq != BREP_OK) return rc_pq;
+                            has_pq = true;
+                        } else if (qb.kind == BREP_QCSG_SURF_PLANE &&
+                                   qa.kind != BREP_QCSG_SURF_PLANE) {
+                            u64 rc_pq = brep_qcsg_live_classify_plane_quadric(
+                                ctx, &qb, &qa, &ssi_pq);
+                            if (rc_pq != BREP_OK) return rc_pq;
+                            has_pq = true;
+                        }
+                        u64 rc_ssi = brep_qcsg_live_classify_ssi_pair(ctx, &qa, &qb, &ssi);
+                        if (rc_ssi != BREP_OK) return rc_ssi;
+                        if (has_pq && ssi_pq.ssi_kind != ssi.ssi_kind) {
+                            return BREP_ERR_CERT_FAIL;
+                        }
 
-        /* Determine shared rational grid denominator D for this analytic pair */
-        u64 D = 1ULL;
-        const BrepSurf *pair_s[2] = { bsa, bsb };
-        const BrepNumField *pair_nf[2] = { &pA->nf, &pB->nf };
-        bool den_ok = true;
-        for (int k = 0; k < 2 && den_ok; k++) {
-            BrepBigRat r0, r1, r2, rr;
-            br_init(&r0);
-            br_init(&r1);
-            br_init(&r2);
-            br_init(&rr);
-            den_ok = qcsg_nfe_to_rat(pair_nf[k], &pair_s[k]->origin.x, &r0) &&
-                     qcsg_nfe_to_rat(pair_nf[k], &pair_s[k]->origin.y, &r1) &&
-                     qcsg_nfe_to_rat(pair_nf[k], &pair_s[k]->origin.z, &r2) &&
-                     qcsg_rat_lcm_accum(&D, &r0, 64ULL) &&
-                     qcsg_rat_lcm_accum(&D, &r1, 64ULL) &&
-                     qcsg_rat_lcm_accum(&D, &r2, 64ULL);
-            if (den_ok && pair_s[k]->kind != BREP_SURF_PLANE && pair_s[k]->kind != BREP_SURF_CONE) {
-                den_ok = qcsg_nfe_to_rat(pair_nf[k], &pair_s[k]->r_major, &rr) &&
-                         qcsg_rat_lcm_accum(&D, &rr, 64ULL);
+                        /* Fail-closed verification that exact rational witness pts lie ON surf */
+                        i64 wx = 0, wy = 0, wz = 0;
+                        if (qcsg_extract_vec3_scaled(
+                                &pA->nf, &pA->faces[fa].wit_pt3, D, 8192LL, &wx, &wy, &wz)) {
+                            i64 sgn_a = brep_qcsg_live_eval_surf_sign(ctx, &qa, wx, wy, wz);
+                            if (sgn_a != 0LL) return BREP_ERR_CERT_FAIL;
+                            BrepQcsgGradOut go;
+                            u64 rc_g = brep_qcsg_live_eval_surf_grad(ctx, &qb, wx, wy, wz, &go);
+                            if (rc_g != BREP_OK) return rc_g;
+                        }
+                        if (qcsg_extract_vec3_scaled(
+                                &pB->nf, &pB->faces[fb].wit_pt3, D, 8192LL, &wx, &wy, &wz)) {
+                            i64 sgn_b = brep_qcsg_live_eval_surf_sign(ctx, &qb, wx, wy, wz);
+                            if (sgn_b != 0LL) return BREP_ERR_CERT_FAIL;
+                        }
+
+                        /* Load-bearing pruning backed by qcsg_classify_ssi_empty_disjoint! */
+                        if (ssi.ssi_kind == BREP_QCSG_SSI_EMPTY) {
+                            prune = true;
+                            n_pruned++;
+                        }
+                    }
+                }
             }
-            if (den_ok && pair_s[k]->kind == BREP_SURF_TORUS) {
-                den_ok = qcsg_nfe_to_rat(pair_nf[k], &pair_s[k]->r_minor, &rr) &&
-                         qcsg_rat_lcm_accum(&D, &rr, 64ULL);
-            }
-            br_clear(&r0);
-            br_clear(&r1);
-            br_clear(&r2);
-            br_clear(&rr);
         }
-        if (!den_ok) continue;
-
-        BrepQcsgSurf qa, qb;
-        if (!qcsg_extract_surf(&pA->nf, bsa, (u64)sa_id, 0ULL, D, &qa)) continue;
-        if (!qcsg_extract_surf(&pB->nf, bsb, (u64)sb_id, 1ULL, D, &qb)) continue;
-        if (brep_qcsg_live_check_surf(ctx, &qa) != BREP_OK) continue;
-        if (brep_qcsg_live_check_surf(ctx, &qb) != BREP_OK) continue;
-
-        BrepQcsgSsiResult ssi;
-        memset(&ssi, 0, sizeof(ssi));
-        if (qa.kind == BREP_QCSG_SURF_PLANE && qb.kind != BREP_QCSG_SURF_PLANE) {
-            (void)brep_qcsg_live_classify_plane_quadric(ctx, &qa, &qb, &ssi);
-        } else if (qb.kind == BREP_QCSG_SURF_PLANE && qa.kind != BREP_QCSG_SURF_PLANE) {
-            (void)brep_qcsg_live_classify_plane_quadric(ctx, &qb, &qa, &ssi);
-        }
-        (void)brep_qcsg_live_classify_ssi_pair(ctx, &qa, &qb, &ssi);
-
-        /* Cross-check face witness point sign & gradient on verified x86-64 silicon */
-        i64 wx = 0, wy = 0, wz = 0;
-        if (qcsg_extract_vec3_scaled(&pA->nf, &pA->faces[fa].wit_pt3, D, 8192LL, &wx, &wy, &wz)) {
-            BrepQcsgGradOut go;
-            (void)brep_qcsg_live_eval_surf_sign(ctx, &qa, wx, wy, wz);
-            (void)brep_qcsg_live_eval_surf_grad(ctx, &qb, wx, wy, wz, &go);
+        if (!prune) {
+            cand_pairs[w++] = cand_pairs[i];
         }
     }
+    *n_cand_pairs_io = w;
+    if (n_pruned > 0u) {
+        __atomic_fetch_add(&g_live_qcsg_prod_pruned_pairs, (u64)n_pruned, __ATOMIC_RELAXED);
+    }
+    return BREP_OK;
 }
 
 #endif /* BREP_QUADRIC_CSG_PROD_LIVE_INC */

@@ -286,13 +286,18 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_EXPECT_WEAK_UNLINKED -DBREP_LINK_V
   -o "$BUILD_DIR/verified_analytic_total_weaklink_test" -lm
 "$BUILD_DIR/verified_analytic_total_weaklink_test"
 
-echo "=== 4b5. Running Track T2a NativeBRepQuadricCsgProd live silicon E2E suite (strong + weak link) ==="
+echo "=== 4b5. Running Track T2a NativeBRepQuadricCsgProd live silicon E2E suite (strong + weak link + FreeCAD STEP) ==="
+mkdir -p "$BUILD_DIR/t2a_step"
 gcc -std=c11 -O3 -Wall -Wextra -Werror \
   -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_QUADRIC_CSG_PROD -I"$BREP_ROOT/runtime" \
   "$SCRIPT_DIR/verified_quadric_csg_prod_e2e_test.c" "$BUILD_DIR/brep_exact_core.o" \
   "$PURE_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" "$QCSG_O" \
   -o "$BUILD_DIR/verified_quadric_csg_prod_e2e_test" -lm
-"$BUILD_DIR/verified_quadric_csg_prod_e2e_test"
+"$BUILD_DIR/verified_quadric_csg_prod_e2e_test" --step-dir "$BUILD_DIR/t2a_step"
+if command -v freecadcmd >/dev/null 2>&1; then
+  PYTHONDONTWRITEBYTECODE=1 freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" \
+    "$BUILD_DIR/t2a_step/manifest.json"
+fi
 gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_EXPECT_WEAK_UNLINKED -DBREP_LINK_VERIFIED_X64 \
   -I"$BREP_ROOT/runtime" \
   "$SCRIPT_DIR/verified_quadric_csg_prod_e2e_test.c" "$BUILD_DIR/brep_exact_core.o" \

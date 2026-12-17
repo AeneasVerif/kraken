@@ -665,7 +665,7 @@ typedef struct {
     u64 shell_export;
     u64 toponame;
     u64 fn_mask;               /* bitmask of distinct verified x86-64 symbols invoked directly live */
-    u32 distinct_fns;          /* popcount(fn_mask) */
+    u32 distinct_fns;          /* popcount(fn_mask) + popcount(fn_mask_hi) */
     u32 pad;
     u64 bsp3d_calls;           /* Live verified NativeBRepBsp3D x86-64 calls */
     u64 step_export_v2_calls;  /* Live verified NativeBRepStepExport v2 x86-64 calls */
@@ -1199,6 +1199,7 @@ u64  brep_atotal_check_triple_vertex_star_live(BrepCtx *ctx, const BrepAtotalPip
 u64  brep_atotal_run_boolean_pipeline_live(BrepCtx *ctx, BrepAtotalPipelineCtx *ctx_at);
 bool brep_qcsg_x64_available(void);
 u64  brep_qcsg_prod_live_calls(void);
+u64  brep_qcsg_prod_live_pruned_pairs(void);
 void brep_qcsg_prod_reset_x64_stats(void);
 u64  brep_qcsg_live_check_surf(BrepCtx *ctx, const BrepQcsgSurf *s);
 i64  brep_qcsg_live_eval_surf_sign(BrepCtx *ctx, const BrepQcsgSurf *s, i64 x, i64 y, i64 z);

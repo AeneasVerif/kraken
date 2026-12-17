@@ -26,6 +26,7 @@
 
 #include "brep_exact_core.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -551,6 +552,111 @@ static void test_sector_sort_cells_faces_cellular_graph(BrepCtx *ctx) {
                "graph rejects unsorted branch ring");
 }
 
+static void test_null_and_zero_cap_guards(BrepCtx *ctx) {
+    /* [P1-1] NULL-pointer fail-closed guards across ALL 13 brep_qcsg_live_* wrappers */
+    BrepQcsgSurf sp = mk_sphere(0, 0, 0, 0, 0, 0, 10);
+    BrepQcsgGradOut g;
+    BrepQcsgSsiResult r;
+    BrepQcsgSector sec = { 0, 0, 0, 1, 0, 1, 0, 0 };
+    BrepQcsgBranch br = { 0, 0, 1, 0, 2, 0, 0, 0 };
+    BrepQcsgCell cells[2] = {
+        { 0, 0, 0, 0, 1, 0, 1, 0 },
+        { 1, 1, 0, 1, 0, 1, 1, 0 },
+    };
+    BrepQcsgFacePatch patches[2] = {
+        { 0, 0, 1, 0, 0, 10, 1, -1 },
+        { 1, 1, 1, 0, 1, 11, 1, -1 },
+    };
+    BrepQcsgSector secs[2] = {
+        { 0, 0, 0, 1, 0,  1, 0, 0 },
+        { 0, 1, 1, 0, 1, -1, 0, 0 },
+    };
+
+    QCSG_CHECK(brep_qcsg_live_check_surf(ctx, NULL) == BREP_ERR_CERT_FAIL, "check_surf(NULL)");
+    QCSG_CHECK(brep_qcsg_live_eval_surf_sign(ctx, NULL, 0, 0, 0) == BREP_QCSG_EVAL_ERR,
+               "eval_surf_sign(NULL)");
+    QCSG_CHECK(brep_qcsg_live_eval_surf_grad(ctx, NULL, 0, 0, 0, &g) == BREP_ERR_CERT_FAIL,
+               "eval_surf_grad(NULL, out)");
+    QCSG_CHECK(brep_qcsg_live_eval_surf_grad(ctx, &sp, 0, 0, 0, NULL) == BREP_ERR_CERT_FAIL,
+               "eval_surf_grad(s, NULL)");
+    QCSG_CHECK(brep_qcsg_live_point_in_analytic_solid(ctx, NULL, 1, 0, 0, 0) == BREP_QCSG_EVAL_ERR,
+               "point_in_analytic_solid(NULL)");
+    QCSG_CHECK(brep_qcsg_live_classify_plane_quadric(ctx, NULL, &sp, &r) == BREP_ERR_CERT_FAIL,
+               "classify_plane_quadric(NULL, q, r)");
+    QCSG_CHECK(brep_qcsg_live_classify_plane_quadric(ctx, &sp, NULL, &r) == BREP_ERR_CERT_FAIL,
+               "classify_plane_quadric(pl, NULL, r)");
+    QCSG_CHECK(brep_qcsg_live_classify_plane_quadric(ctx, &sp, &sp, NULL) == BREP_ERR_CERT_FAIL,
+               "classify_plane_quadric(pl, q, NULL)");
+    QCSG_CHECK(brep_qcsg_live_classify_ssi_pair(ctx, NULL, &sp, &r) == BREP_ERR_CERT_FAIL,
+               "classify_ssi_pair(NULL, sb, r)");
+    QCSG_CHECK(brep_qcsg_live_classify_ssi_pair(ctx, &sp, NULL, &r) == BREP_ERR_CERT_FAIL,
+               "classify_ssi_pair(sa, NULL, r)");
+    QCSG_CHECK(brep_qcsg_live_classify_ssi_pair(ctx, &sp, &sp, NULL) == BREP_ERR_CERT_FAIL,
+               "classify_ssi_pair(sa, sb, NULL)");
+    QCSG_CHECK(brep_qcsg_live_sector_jet_cmp(ctx, NULL, &sec) == BREP_QCSG_EVAL_ERR,
+               "sector_jet_cmp(NULL, b) == EVAL_ERR");
+    QCSG_CHECK(brep_qcsg_live_sector_jet_cmp(ctx, &sec, NULL) == BREP_QCSG_EVAL_ERR,
+               "sector_jet_cmp(a, NULL) == EVAL_ERR");
+    QCSG_CHECK(brep_qcsg_live_sector_jet_cmp(ctx, NULL, NULL) == BREP_QCSG_EVAL_ERR,
+               "sector_jet_cmp(NULL, NULL) == EVAL_ERR");
+    QCSG_CHECK(brep_qcsg_live_sort_branch_sectors(ctx, NULL, 0, 2, 0) == BREP_ERR_CERT_FAIL,
+               "sort_branch_sectors(NULL)");
+    QCSG_CHECK(brep_qcsg_live_produce_bool_3cells(ctx, NULL, 2, 0) == BREP_ERR_CERT_FAIL,
+               "produce_bool_3cells(NULL)");
+    QCSG_CHECK(brep_qcsg_live_extract_bool_faces(ctx, NULL, 2, patches, 2, 2, NULL) ==
+               BREP_ERR_CERT_FAIL, "extract_bool_faces(NULL)");
+    QCSG_CHECK(brep_qcsg_live_decompose_cellular_shells(ctx, NULL, 0, 2, cells, patches, NULL) ==
+               BREP_ERR_CERT_FAIL, "decompose_cellular_shells(NULL)");
+    QCSG_CHECK(brep_qcsg_live_verify_branch_ring(ctx, NULL, secs, 2, patches, 2, 2) ==
+               BREP_ERR_CERT_FAIL, "verify_branch_ring(NULL br)");
+    QCSG_CHECK(brep_qcsg_live_verify_branch_ring(ctx, &br, NULL, 2, patches, 2, 2) ==
+               BREP_ERR_CERT_FAIL, "verify_branch_ring(NULL secs)");
+    QCSG_CHECK(brep_qcsg_live_verify_branch_ring(ctx, &br, secs, 2, NULL, 2, 2) ==
+               BREP_ERR_CERT_FAIL, "verify_branch_ring(NULL patches)");
+    QCSG_CHECK(brep_qcsg_live_verify_produced_graph(ctx, NULL) == BREP_ERR_CERT_FAIL,
+               "verify_produced_graph(NULL)");
+
+    /* [P2-1] {NULL, cap=0} zero-capacity probes vs {NULL, cap>0} fail-closed */
+    BrepQcsgFaceOutBuf zfbuf = { NULL, 0ULL, 0ULL, 0ULL };
+    QCSG_CHECK(brep_qcsg_live_extract_bool_faces(ctx, cells, 2, patches, 2, 2, &zfbuf) ==
+               BREP_ERR_CAPACITY, "extract_bool_faces {NULL, cap=0} returns CAPACITY");
+    BrepQcsgFaceOutBuf nfbuf = { NULL, 4ULL, 0ULL, 0ULL };
+    QCSG_CHECK(brep_qcsg_live_extract_bool_faces(ctx, cells, 2, patches, 2, 2, &nfbuf) ==
+               BREP_ERR_CERT_FAIL, "extract_bool_faces {NULL, cap>0} fails closed");
+
+    BrepQcsgTwinBuf ztbuf = { NULL, 0ULL, 0ULL, 0ULL, 2ULL, 2ULL, 0ULL, 0ULL };
+    QCSG_CHECK(brep_qcsg_live_decompose_cellular_shells(ctx, secs, 0, 2, cells, patches, &ztbuf) ==
+               BREP_ERR_CAPACITY, "decompose {NULL, cap=0} k=1 returns CAPACITY");
+    BrepQcsgCell k0_cells[2] = {
+        { 0, 0, 0, 0, 1, 0, 1, 0 },
+        { 1, 0, 0, 0, 0, 1, 1, 0 },
+    };
+    BrepQcsgFacePatch k0_patches[2] = {
+        { 0, 0, 1, 0, 0, 10, 0, 0 },
+        { 1, 1, 1, 0, 1, 11, 0, 0 },
+    };
+    BrepQcsgTwinBuf zt0 = { NULL, 0ULL, 99ULL, 0ULL, 2ULL, 2ULL, 99ULL, 0ULL };
+    QCSG_CHECK(brep_qcsg_live_decompose_cellular_shells(ctx, secs, 0, 2, k0_cells, k0_patches,
+                                                        &zt0) == BREP_OK &&
+               zt0.count == 0ULL && zt0.n_bnd_sectors == 0ULL,
+               "decompose {NULL, cap=0} k=0 returns OK with count=0");
+    BrepQcsgTwinBuf ntbuf = { NULL, 4ULL, 0ULL, 0ULL, 2ULL, 2ULL, 0ULL, 0ULL };
+    QCSG_CHECK(brep_qcsg_live_decompose_cellular_shells(ctx, secs, 0, 2, cells, patches, &ntbuf) ==
+               BREP_ERR_CERT_FAIL, "decompose {NULL, cap>0} fails closed");
+}
+
+typedef struct {
+    char   name[64];
+    char   path[512];
+    double expected_vol;
+    int    expected_solids;
+    double rel_tol;
+    bool   bop_check;
+} QcsgStepCase;
+
+static QcsgStepCase g_qcsg_steps[8];
+static int g_n_qcsg_steps = 0;
+
 static BrepNfElem mk_q_nfe(i64 num, i64 den) {
     BrepNfElem e;
     nfe_init(&e, 1u);
@@ -558,56 +664,181 @@ static BrepNfElem mk_q_nfe(i64 num, i64 den) {
     return e;
 }
 
-static void test_live_boolean_exec_curved(BrepCtx *ctx) {
-    /* 14. Live curved analytic Booleans through brep_boolean_exec (box - cyl & box + sphere) */
-    BrepShell box, cyl, sph, out_bc, out_bs;
-    BrepBoolWitness wit1, wit2;
-    BrepCertReport rep1, rep2;
-    brep_shell_init(&box, BREP_NF_Q);
-    brep_shell_init(&cyl, BREP_NF_Q);
-    brep_shell_init(&sph, BREP_NF_Q);
-    brep_shell_init(&out_bc, BREP_NF_Q);
-    brep_shell_init(&out_bs, BREP_NF_Q);
-    brep_witness_init(&wit1);
-    brep_witness_init(&wit2);
-    memset(&rep1, 0, sizeof(rep1));
-    memset(&rep2, 0, sizeof(rep2));
-
-    QCSG_CHECK(brep_make_box_i64(&box, -10, -10, -10, 10, 10, 10) == BREP_OK, "make box");
-    BrepNfElem e0 = mk_q_nfe(0, 1), e1 = mk_q_nfe(1, 1);
-    BrepNfElem ez0 = mk_q_nfe(-15, 1), ez1 = mk_q_nfe(15, 1), er5 = mk_q_nfe(5, 1);
-    QCSG_CHECK(brep_make_cyl_z_nf(&cyl, BREP_NF_Q, e0, e0, ez0, ez1, er5, e1, e0) == BREP_OK,
-               "make cyl");
-    BrepNfElem ex8 = mk_q_nfe(8, 1), er6 = mk_q_nfe(6, 1);
-    QCSG_CHECK(brep_make_sphere_nf(&sph, BREP_NF_Q, ex8, e0, e0, er6) == BREP_OK, "make sphere");
+static void run_curved_step_case(BrepCtx *ctx, const char *step_dir, const char *name,
+                                 const BrepShell *a, const BrepShell *b, u64 op,
+                                 double exp_vol, double rel_tol) {
+    BrepShell out;
+    BrepBoolWitness wit;
+    BrepCertReport rep;
+    brep_shell_init(&out, BREP_NF_Q);
+    brep_witness_init(&wit);
+    memset(&rep, 0, sizeof(rep));
 
     u64 before = ctx->x64_stats.qcsg_prod_calls;
-    QCSG_CHECK(brep_boolean_exec(ctx, &out_bc, &wit1, &box, &cyl, BREP_OP_DIFFERENCE) == BREP_OK,
-               "box - cyl boolean_exec");
-    QCSG_CHECK(brep_cert_check(ctx, &rep1, &wit1, &out_bc, &box, &cyl) == BREP_OK,
-               "box - cyl cert_check");
-    QCSG_CHECK(brep_boolean_exec(ctx, &out_bs, &wit2, &box, &sph, BREP_OP_UNION) == BREP_OK,
-               "box + sphere boolean_exec");
-    QCSG_CHECK(brep_cert_check(ctx, &rep2, &wit2, &out_bs, &box, &sph) == BREP_OK,
-               "box + sphere cert_check");
+    u64 rc = brep_boolean_exec(ctx, &out, &wit, a, b, op);
+    QCSG_CHECK(rc == BREP_OK, name);
+    QCSG_CHECK(brep_cert_check(ctx, &rep, &wit, &out, a, b) == BREP_OK, name);
     u64 delta = ctx->x64_stats.qcsg_prod_calls - before;
 #ifdef BREP_EXPECT_WEAK_UNLINKED
-    QCSG_CHECK(delta == 0ULL, "weak-unlinked curved booleans record 0 qcsg_prod_calls");
+    QCSG_CHECK(delta == 0ULL, "weak-unlinked curved boolean records 0 qcsg_prod_calls");
 #else
-    QCSG_CHECK(delta > 0ULL, "live curved booleans record >0 qcsg_prod_calls on silicon");
+    QCSG_CHECK(delta > 0ULL, "live curved boolean records >0 qcsg_prod_calls on silicon");
 #endif
-    nfe_clear(&e0); nfe_clear(&e1); nfe_clear(&ez0); nfe_clear(&ez1);
-    nfe_clear(&er5); nfe_clear(&ex8); nfe_clear(&er6);
-    brep_witness_free(&wit1);
-    brep_witness_free(&wit2);
-    brep_shell_free(&out_bc);
-    brep_shell_free(&out_bs);
-    brep_shell_free(&sph);
-    brep_shell_free(&cyl);
-    brep_shell_free(&box);
+    if (rc == BREP_OK) {
+        double vol = brep_shell_exact_volume(&out);
+        double rel = fabs(vol - exp_vol) / (exp_vol > 0.0 ? exp_vol : 1.0);
+        printf("  qcsg_step %-26s sheets=%u faces=%u vol=%.6f exp=%.6f rel=%.3e qcsgp=+%llu\n",
+               name, out.n_sheets, out.n_faces, vol, exp_vol, rel, (unsigned long long)delta);
+        QCSG_CHECK(rel <= rel_tol, name);
+        if (step_dir && step_dir[0] != '\0') {
+            char spath[512];
+            snprintf(spath, sizeof(spath), "%s/%s.step", step_dir, name);
+            QCSG_CHECK(brep_export_step_ap214(&out, spath, name) == BREP_OK, name);
+            BrepStepVerifyReport srep;
+            memset(&srep, 0, sizeof(srep));
+            QCSG_CHECK(brep_verify_step_watertight(spath, &out, &srep) == BREP_OK && srep.ok, name);
+            if (g_n_qcsg_steps < 8) {
+                QcsgStepCase *sc = &g_qcsg_steps[g_n_qcsg_steps++];
+                snprintf(sc->name, sizeof(sc->name), "%s", name);
+                snprintf(sc->path, sizeof(sc->path), "%s", spath);
+                sc->expected_vol = exp_vol;
+                sc->expected_solids = 1;
+                sc->rel_tol = rel_tol;
+                sc->bop_check = true;
+            }
+        }
+    }
+    brep_witness_free(&wit);
+    brep_shell_free(&out);
 }
 
-int main(void) {
+static void test_live_boolean_exec_curved(BrepCtx *ctx, const char *step_dir) {
+    const double pi = 3.14159265358979323846;
+    BrepNfElem e0 = mk_q_nfe(0, 1), e1 = mk_q_nfe(1, 1);
+    BrepNfElem r5 = mk_q_nfe(5, 1), r6 = mk_q_nfe(6, 1), r8 = mk_q_nfe(8, 1), r10 = mk_q_nfe(10, 1);
+    BrepNfElem z12 = mk_q_nfe(12, 1);
+    BrepNfElem zm10 = mk_q_nfe(-10, 1), zp10 = mk_q_nfe(10, 1);
+    BrepNfElem zm12 = mk_q_nfe(-12, 1), zp12 = mk_q_nfe(12, 1);
+    BrepNfElem zm15 = mk_q_nfe(-15, 1), zp15 = mk_q_nfe(15, 1);
+
+    /* Case 1: Box[-10,10]^3 \ CylZ((0,0), R=5, z=[-15,15]) */
+    {
+        BrepShell box, cyl;
+        brep_shell_init(&box, BREP_NF_Q);
+        brep_shell_init(&cyl, BREP_NF_Q);
+        QCSG_CHECK(brep_make_box_i64(&box, -10, -10, -10, 10, 10, 10) == BREP_OK, "make box");
+        QCSG_CHECK(brep_make_cyl_z_nf(&cyl, BREP_NF_Q, e0, e0, zm15, zp15, r5, e1, e0) == BREP_OK,
+                   "make cyl5");
+        run_curved_step_case(ctx, step_dir, "t2a_box_minus_cyl",
+                             &box, &cyl, BREP_OP_DIFFERENCE, 8000.0 - 500.0 * pi, 1e-5);
+
+        /* [P1-2] Tampered witness point off-surface MUST fail closed with BREP_ERR_CERT_FAIL */
+        BrepShell bad_out;
+        BrepBoolWitness bad_wit;
+        brep_shell_init(&bad_out, BREP_NF_Q);
+        brep_witness_init(&bad_wit);
+        for (u32 fi = 0u; fi < cyl.n_faces; fi++) {
+            if (cyl.surfs[cyl.faces[fi].surf_id].kind == BREP_SURF_CYLINDER) {
+                nfe_set_i64(&cyl.faces[fi].wit_pt3.x, 1u, 100, 1);
+                nfe_set_i64(&cyl.faces[fi].wit_pt3.y, 1u, 0, 1);
+                nfe_set_i64(&cyl.faces[fi].wit_pt3.z, 1u, 0, 1);
+                break;
+            }
+        }
+        QCSG_CHECK(brep_boolean_exec(ctx, &bad_out, &bad_wit, &box, &cyl, BREP_OP_DIFFERENCE) ==
+                   BREP_ERR_CERT_FAIL,
+                   "load-bearing witness check rejects off-surface tampered wit_pt3 fail-closed");
+        brep_witness_free(&bad_wit);
+        brep_shell_free(&bad_out);
+        brep_shell_free(&cyl);
+        brep_shell_free(&box);
+    }
+
+    /* Case 2: Coaxial hollow pipe CylZ(R=10,z=[-10,10]) \ CylZ(R=8,z=[-12,12])
+     * Note 8*sqrt(2) = 11.31 > 10 so Tier-0 AABB/IA cannot prune the 4 concentric cyl-cyl
+     * pairs; verified x86-64 NativeBRepQuadricCsgProd certifies SSI_EMPTY & prunes all 4! */
+    {
+        BrepShell c_out, c_in;
+        brep_shell_init(&c_out, BREP_NF_Q);
+        brep_shell_init(&c_in, BREP_NF_Q);
+        QCSG_CHECK(brep_make_cyl_z_nf(&c_out, BREP_NF_Q, e0, e0, zm10, zp10, r10, e1, e0) ==
+                   BREP_OK, "make outer cyl10");
+        QCSG_CHECK(brep_make_cyl_z_nf(&c_in, BREP_NF_Q, e0, e0, zm12, zp12, r8, e1, e0) ==
+                   BREP_OK, "make inner cyl8");
+        u64 pruned_before = brep_qcsg_prod_live_pruned_pairs();
+        run_curved_step_case(ctx, step_dir, "t2a_cyl_minus_cyl_coax",
+                             &c_out, &c_in, BREP_OP_DIFFERENCE, 720.0 * pi, 1e-5);
+        u64 pruned_delta = brep_qcsg_prod_live_pruned_pairs() - pruned_before;
+        QCSG_CHECK(pruned_delta >= 4ULL,
+                   "load-bearing SSI_EMPTY prunes >= 4 concentric cyl-cyl candidate pairs");
+        brep_shell_free(&c_in);
+        brep_shell_free(&c_out);
+    }
+
+    /* Case 3: Pythagorean napkin ring Sphere(R=10) \ CylZ(R=6,z=[-12,12]) -> 4/3*pi*8^3 */
+    {
+        BrepShell sph, cyl;
+        brep_shell_init(&sph, BREP_NF_Q);
+        brep_shell_init(&cyl, BREP_NF_Q);
+        QCSG_CHECK(brep_make_sphere_nf(&sph, BREP_NF_Q, e0, e0, e0, r10) == BREP_OK, "make sph10");
+        QCSG_CHECK(brep_make_cyl_z_nf(&cyl, BREP_NF_Q, e0, e0, zm12, zp12, r6, e1, e0) == BREP_OK,
+                   "make napkin cyl6");
+        run_curved_step_case(ctx, step_dir, "t2a_sph_minus_cyl_coax",
+                             &sph, &cyl, BREP_OP_DIFFERENCE, (4.0 / 3.0) * pi * 512.0, 1e-5);
+        brep_shell_free(&cyl);
+        brep_shell_free(&sph);
+    }
+
+    /* Case 4: Pythagorean intersecting spheres S((0,0,0),10) U S((0,0,12),10) -> 7168*pi/3
+     * Exact latitude intersection circle at z=6, r=8 (exact AP214 CIRCLE edge!) */
+    {
+        BrepShell s1, s2;
+        brep_shell_init(&s1, BREP_NF_Q);
+        brep_shell_init(&s2, BREP_NF_Q);
+        QCSG_CHECK(brep_make_sphere_nf(&s1, BREP_NF_Q, e0, e0, e0, r10) == BREP_OK, "make sph A");
+        QCSG_CHECK(brep_make_sphere_nf(&s2, BREP_NF_Q, e0, e0, z12, r10) == BREP_OK, "make sph B");
+        run_curved_step_case(ctx, step_dir, "t2a_sph_union_sph",
+                             &s1, &s2, BREP_OP_UNION, (7168.0 / 3.0) * pi, 1e-5);
+        brep_shell_free(&s2);
+        brep_shell_free(&s1);
+    }
+
+    if (step_dir && step_dir[0] != '\0' && g_n_qcsg_steps > 0) {
+        char mpath[512];
+        snprintf(mpath, sizeof(mpath), "%s/manifest.json", step_dir);
+        FILE *fp = fopen(mpath, "w");
+        QCSG_CHECK(fp != NULL, "open t2a STEP manifest");
+        if (fp) {
+            fprintf(fp, "{\n  \"cases\": [\n");
+            for (int i = 0; i < g_n_qcsg_steps; i++) {
+                fprintf(fp,
+                        "    {\"name\": \"%s\", \"path\": \"%s\", \"expected_volume\": %.12g, "
+                        "\"expected_solids\": %d, \"rel_tol\": %.3g, \"bop_check\": %s}%s\n",
+                        g_qcsg_steps[i].name, g_qcsg_steps[i].path,
+                        g_qcsg_steps[i].expected_vol, g_qcsg_steps[i].expected_solids,
+                        g_qcsg_steps[i].rel_tol,
+                        g_qcsg_steps[i].bop_check ? "true" : "false",
+                        (i + 1 < g_n_qcsg_steps) ? "," : "");
+            }
+            fprintf(fp, "  ]\n}\n");
+            fclose(fp);
+        }
+    }
+
+    nfe_clear(&e0); nfe_clear(&e1); nfe_clear(&r5); nfe_clear(&r6); nfe_clear(&r8); nfe_clear(&r10);
+    nfe_clear(&z12); nfe_clear(&zm10); nfe_clear(&zp10);
+    nfe_clear(&zm12); nfe_clear(&zp12); nfe_clear(&zm15); nfe_clear(&zp15);
+}
+
+int main(int argc, char **argv) {
+    const char *step_dir = NULL;
+    for (int i = 1; i + 1 < argc; i++) {
+        if (strcmp(argv[i], "--step-dir") == 0) {
+            step_dir = argv[i + 1];
+            break;
+        }
+    }
+
     BrepCtx ctx;
     brep_ctx_init(&ctx, 0ULL);
     brep_qcsg_prod_reset_x64_stats();
@@ -621,7 +852,8 @@ int main(void) {
     test_surfaces_and_eval(&ctx);
     test_ssi_classification(&ctx);
     test_sector_sort_cells_faces_cellular_graph(&ctx);
-    test_live_boolean_exec_curved(&ctx);
+    test_null_and_zero_cap_guards(&ctx);
+    test_live_boolean_exec_curved(&ctx, step_dir);
 
 #ifdef BREP_EXPECT_WEAK_UNLINKED
     QCSG_CHECK(ctx.x64_stats.qcsg_prod_calls == 0ULL, "weak-unlinked qcsg_prod_calls == 0");
@@ -636,12 +868,12 @@ int main(void) {
 
     char sbuf[512];
     brep_x64_stats_snprint(&ctx.x64_stats, sbuf, sizeof(sbuf));
-    printf("T2a NativeBRepQuadricCsgProd E2E (%s): pass=%d fail=%d | %s\n",
+    printf("T2a NativeBRepQuadricCsgProd E2E (%s): pass=%d fail=%d pruned=%llu | %s\n",
 #ifdef BREP_EXPECT_WEAK_UNLINKED
            "C11-parity/unlinked",
 #else
            "verified-x64-silicon",
 #endif
-           g_pass, g_fail, sbuf);
+           g_pass, g_fail, (unsigned long long)brep_qcsg_prod_live_pruned_pairs(), sbuf);
     return (g_fail == 0) ? 0 : 1;
 }
