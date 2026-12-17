@@ -87,7 +87,7 @@ theorem sep_assoc (p q r : ExtHashMap key value → Prop) : p ⋆ q ⋆ r = p �
 theorem sep_comm_l (p q r : ExtHashMap key value → Prop) : p ⋆ (q ⋆ r) = q ⋆ (p ⋆ r) := by
   rw [← sep_assoc, sep_comm p q, sep_assoc]
 
-theorem emp_sep (p : ExtHashMap key value → Prop) : emp ⋆ p = p := by
+@[grind =] theorem emp_sep (p : ExtHashMap key value → Prop) : emp ⋆ p = p := by
   funext m
   apply propext
   constructor
@@ -108,7 +108,7 @@ theorem emp_sep (p : ExtHashMap key value → Prop) : emp ⋆ p = p := by
       intro k hk
       exact not_mem_empty (mem_inter_iff.mp hk).1
 
-theorem sep_emp (p : ExtHashMap key value → Prop) : p ⋆ emp = p := by
+@[grind =] theorem sep_emp (p : ExtHashMap key value → Prop) : p ⋆ emp = p := by
   rw [sep_comm, emp_sep]
 
 omit [LawfulBEq key] in

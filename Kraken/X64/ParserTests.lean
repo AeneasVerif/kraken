@@ -596,6 +596,21 @@ info: ⸨prog|
 #guard_msgs in
 #check include_x64 "Kraken/X64/Test/asm/test_nop.S"
 
+local elab "elabX64% " s:str : term => elabX64 s.getString
+
+-- Tabs, as in compiler output, are whitespace: before a mnemonic, after it, and after a label.
+theorem test_x64_tabs :
+    elabX64% "\tmovq\t%rax,\t%rbx\nfoo:\tnop\t# comment" = ⸨prog|
+      movq %rax, %rbx
+    foo:
+      nop
+    ⸩ := rfl
+
+-- Tabs in the literals of antiquotations are kept.
+theorem test_x64_tabs_antiquot :
+    elabX64% "❰Kraken.Directive.label \"a\tb\"❱\n\tnop" =
+      [Kraken.Directive.label "a\tb", ⸨dir| nop ⸩] := rfl
+
 /--
 info: ⸨prog|
   aa.1.aa.1:
@@ -1373,5 +1388,109 @@ info: ⸨prog|
 ⸩
 
 end unpack
+
+section nop_and_align
+
+#guard ⸨prog|
+    nop
+    nop 5
+    nop (%rax)
+    nopl (%rax)
+    nopw 0(%rax, %rax, 1)
+    nop %eax
+    nopq %rax
+    .align 16
+    .align 16, 0x90
+    .nop
+    .nop 4
+    .nops 5
+    .nops 0
+  ⸩ = [
+    .instr (.regular .W64 .W64 .nop),
+    .instr (.regular .W64 .W64 .nop),
+    .instr (.regular .W64 .W64 .nop),
+    .instr (.regular .W64 .W64 .nop),
+    .instr (.regular .W64 .W64 .nop),
+    .instr (.regular .W64 .W64 .nop),
+    .instr (.regular .W64 .W64 .nop),
+    .align 16 none,
+    .align 16 (some 0x90),
+    .nop none,
+    .nop (some 4),
+    .nops 5,
+    .nops 0
+  ]
+
+#guard ⸨instr| nop ⸩ = Instr.regular .W64 .W64 .nop
+#guard ⸨instr| nopl (%rax) ⸩ = Instr.regular .W64 .W64 .nop
+#guard ⸨dir| .align 16 ⸩ = .align 16 none
+#guard ⸨dir| .align 16, 0x90 ⸩ = .align 16 (some 0x90)
+#guard ⸨dir| .nop ⸩ = .nop none
+#guard ⸨dir| .nop 4 ⸩ = .nop (some 4)
+#guard ⸨dir| .nops 5 ⸩ = .nops 5
+
+/--
+info: ⸨prog|
+  nop
+  nop
+  .align 16
+  .align 16, 144
+  .nop
+  .nop 4
+  .nops 5
+  .align_lbl:
+  .nop_lbl:
+  .nops_lbl:
+  ret⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  nop
+  nopl 0(%rax, %rax, 1)
+  .align 16
+  .align 16, 0x90
+  .nop
+  .nop 4
+  .nops 5
+.align_lbl:
+.nop_lbl:
+.nops_lbl:
+  ret
+⸩
+
+run_meta do
+  assert! ← [⸨prog|
+    nop
+    .align 16
+    .align 16, 0x90
+    .nop
+    .nop 4
+    .nops 5
+    .nops 0
+  ⸩].allM agreesWithCombinatorParser
+
+local elab "elabX64Nop% " s:str : term => elabX64 s.getString
+
+/-- error: <input>:1:5: unexpected element; expected ';' or numeral -/
+#guard_msgs in
+#check elabX64Nop% ".nop foo"
+
+/-- error: <input>:1:5: unexpected end of input; expected numeral -/
+#guard_msgs in
+#check elabX64Nop% ".nops"
+
+/-- error: <input>:1:6: unexpected end of input; expected numeral -/
+#guard_msgs in
+#check elabX64Nop% ".align"
+
+/-- error: <input>:1:4: unexpected end of input -/
+#guard_msgs in
+#check elabX64Nop% "nopw"
+
+/-- error: <input>:1:4: unexpected element; expected ';' -/
+#guard_msgs in
+#check elabX64Nop% "nop $1"
+
+end nop_and_align
 
 end Tests

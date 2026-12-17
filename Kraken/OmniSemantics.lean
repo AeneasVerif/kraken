@@ -97,40 +97,77 @@ namespace Kraken
   dsimp only [require_access]
   split <;> rfl
 
-end Kraken
+@[ksimp] theorem Effects.All_ite_require_exec_access {Data : Type} (c : Prop) [Decidable c]
+    (p : Std.Rco Int64) (e : Effects Data) (post : MachineState Data → Prop) :
+    (if c then e else .require_exec_access p (fun _ => e)).All post = e.All post := by
+  split <;> rfl
 
-@[expose] def Kraken.FragmentSpec {Instr Const Data : Type}
-    (step : Kraken.Executable Instr Const → Kraken.MachineState Data →
-      @Post (Kraken.MachineState Data) → Prop)
-    (p : Kraken.Program Instr Const) [layout : Kraken.WellFormedLayout p]
-    (Pre : Data → Prop) (Post : Data → Data → Prop) : Prop :=
-  ∀ s : Data, Pre s →
-    Eventually (step p.toExecutable)
-      (fun st => st.pc = p.toExecutable.addrOf p.length ∧ Post s st.data)
-      ⟨s, layout.start⟩
+namespace CallSpec
 
-@[expose] def Kraken.CallSpec {Instr Const Data : Type}
-    (step : Kraken.Executable Instr Const → Kraken.MachineState Data →
-      @Post (Kraken.MachineState Data) → Prop)
-    (p : Kraken.Program Instr Const) [Kraken.WellFormedLayout p]
-    (entry : Kraken.Label) (ra : Int64)
+scoped macro "solve_side" : tactic =>
+  `(tactic| first | with_reducible assumption | decide +kernel | exact of_decide_eq_true rfl)
+
+scoped macro "solve_entry" : tactic =>
+  `(tactic| first | exact True.intro | solve_side | simp +zetaDelta [Kraken.Program.labels])
+
+end CallSpec
+
+section
+open scoped Kraken.CallSpec
+
+variable {Instr Const Data : Type}
+  (step : Executable Instr Const → MachineState Data → @Post (MachineState Data) → Prop)
+
+local notation "Prog" => Program Instr Const
+
+@[expose] def CallSpec
+    (p : Prog) [layout : WellFormedLayout p]
+    (entry : Option Label) (ra : Int64)
     (Pre : Data → Prop) (Post : Data → Data → Prop)
-    (h : entry ∈ p.labels := by decide) : Prop :=
+    (h : match entry with | none => True | some e => e ∈ p.labels := by solve_entry) : Prop :=
   ∀ s : Data, Pre s →
     Eventually (step p.toExecutable)
       (fun st => st.pc = ra ∧ Post s st.data)
-      ⟨s, (p.toExecutable.labels.label? entry).get (Kraken.label?_isSome_of_mem h)⟩
+      ⟨s, match entry, h with
+        | none, _ => layout.start
+        | some e, h => (p.toExecutable.labels.label? e).get (label?_isSome_of_mem h)⟩
 
-theorem Kraken.CallSpec.eq_of_findIdx? {Instr Const Data : Type}
-    {step : Kraken.Executable Instr Const → Kraken.MachineState Data →
-      @Post (Kraken.MachineState Data) → Prop}
-    {p : Kraken.Program Instr Const} [Kraken.WellFormedLayout p] {entry : Kraken.Label} {k : Nat}
+abbrev FragmentSpec
+    (p : Prog) [WellFormedLayout p]
+    (Pre : Data → Prop) (Post : Data → Data → Prop) : Prop :=
+  CallSpec step p none (p.toExecutable.addrOf p.length) Pre Post
+
+theorem CallSpec.eq_of_findIdx?
+    {step : Executable Instr Const → MachineState Data → @Post (MachineState Data) → Prop}
+    {p : Prog} [WellFormedLayout p] {entry : Label} {k : Nat}
     (hk : p.findIdx? (·.isLabel entry) = some k) {ra : Int64}
     {Pre : Data → Prop} {Post : Data → Data → Prop}
     {h : entry ∈ p.labels} :
-    Kraken.CallSpec step p entry ra Pre Post h =
+    CallSpec step p (some entry) ra Pre Post h =
       ∀ s : Data, Pre s →
         Eventually (step p.toExecutable)
           (fun st => st.pc = ra ∧ Post s st.data)
           ⟨s, p.toExecutable.addrOf k⟩ := by
-  simp [Kraken.CallSpec, Kraken.label?_eq_some_addrOf hk]
+  simp [CallSpec, label?_eq_some_addrOf hk]
+
+theorem CallSpec.with_entry
+    {step : Executable Instr Const → MachineState Data → @Post (MachineState Data) → Prop}
+    {p : Prog} [layout : WellFormedLayout p] {entry : Label} {ra : Int64}
+    {Pre : Data → Prop} {Post : Data → Data → Prop}
+    (hs : CallSpec step p none ra Pre Post)
+    {h : entry ∈ p.labels}
+    (hsz : p.toExecutable.sizeBefore (p.findIdx (·.isLabel entry)) = 0 := by
+      rw [Kraken.Program.sizeBefore_toExecutable]
+      first
+      | rfl
+      | simp +zetaDelta [Kraken.Layout.size, List.findIdx_cons, Kraken.Directive.isLabel]) :
+    CallSpec step p (some entry) ra Pre Post h := by
+  rw [CallSpec.eq_of_findIdx? (k := p.findIdx (·.isLabel entry))
+        (by grind [Program.labels, List.findIdx?_eq_guard_findIdx_lt, List.findIdx_lt_length,
+          Directive.isLabel]),
+      Executable.addrOf, hsz]
+  simpa [CallSpec, Layout.apply] using hs
+
+end
+
+end Kraken

@@ -476,12 +476,19 @@ syntax withPosition(aarch64_bcond_op ppSpace lineEq aarch64_const) : aarch64_ins
 syntax &"nop" : aarch64_instr
 syntax withPosition(&"prfm" ppSpace lineEq aarch64_prfop ", " lineEq aarch64_mem) : aarch64_instr
 
-/-- AArch64 directive (label declaration, instruction, or Lean term antiquotation). -/
+/-- AArch64 directive (label declaration, instruction, alignment, nop directive, or Lean term antiquotation). -/
 declare_syntax_cat aarch64_directive (behavior := both)
 /-- Label declaration (`main:`, `❰lbl❱:`). -/
 syntax atomic(aarch64_label ":") : aarch64_directive
 /-- Instruction, alone on its line. -/
 syntax withPosition(aarch64_instr notFollowedBy(lineEq (aarch64_ident <|> "," <|> aarch64_imm))) : aarch64_directive
+/-- Alignment directive (`.align alignment` or `.align alignment, pad`). -/
+syntax withPosition("." noWs &"align" ppSpace lineEq num (", " lineEq num)?) : aarch64_directive
+/-- Single-instruction or minimum-size nop directive (`.nop` or `.nop size`). -/
+syntax withPosition("." noWs &"nop" notFollowedBy(lineEq (aarch64_ident <|> "," <|> aarch64_imm))) : aarch64_directive
+syntax withPosition("." noWs &"nop" ppSpace lineEq num) : aarch64_directive
+/-- Multi-byte nop directive (`.nops bytes`). -/
+syntax withPosition("." noWs &"nops" ppSpace lineEq num) : aarch64_directive
 /-- Antiquotation of a directive (`Directive`). -/
 syntax "❰" term "❱" : aarch64_directive
 
