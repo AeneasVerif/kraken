@@ -113,6 +113,11 @@ theorem Operation.interp_mono [address_size : AddressSize] {w} (i : Operation w)
           first | exact hl | exact .inl hl | exact .inr hl)) only
         [Operation.interp, Operand.interp_mono hL, RegOrMem.interp_mono hL,
          MachineData.set_mono hL, AddrExpr.interp_mono hL]
+  case xchg dst src =>
+    cases dst <;>
+      simp (disch := exact fun (l : Label) hl => hb l (by
+        simpa [Operation.usedLabels, RegOrMem.usedLabels] using hl)) only
+        [Operation.interp, AddrExpr.interp_mono hL]
   all_goals
     simp (disch := first
         | exact fun (l : Label) hl => hb l (by simp [Operation.usedLabels, hl])
