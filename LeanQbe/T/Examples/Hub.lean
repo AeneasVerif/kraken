@@ -1417,6 +1417,15 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclIndWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCanonAxiomsWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivCanonAxiomsWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp2
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp3
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp4
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp5
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp6
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp7
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp8
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeHelpersWp9
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeSpec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicRuntimeWp
