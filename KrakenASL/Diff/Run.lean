@@ -1,6 +1,6 @@
 module
 
-public import KrakenASL.Generated.Spec
+public import KrakenASL.Step
 
 /-!
 # Running the translated spec on test cases
@@ -11,6 +11,10 @@ outcome in the format the `aslref` harness of `translate/difftest.py` prints, so
 be compared line by line. A test line is
 
   `<id> <function> <word> <pc> <sp_el0> <nzcv> <membase> <memhex> <features> <impdefs> <x0> ... <x30>`
+
+A function written `step:<class>` runs the word through `KrakenASL.step` (the trusted step glue:
+the word checked against the class's encodings, the class run, the PC advanced unless the
+instruction branched) instead of calling the class function directly.
 
 with hexadecimal numbers (no prefix); `memhex` gives the memory window's bytes in address order;
 `features` is a comma-separated list of the features `IsFeatureImplemented` reports; `impdefs` is a
@@ -44,7 +48,11 @@ def pickInt : Int := -(2 ^ 100)
 def runTest (line : String) : String := Id.run do
   let ws := (line.splitOn " ").filter (· ≠ "")
   let get (i : Nat) := hexNat (ws.getD i "0")
-  let some f := instrTable.lookup (ws.getD 1 "") | return s!"{ws.getD 0 "?"} unknown function"
+  let fn := ws.getD 1 ""
+  let some f := (if fn.startsWith "step:" then
+      (Cls.all.find? (·.name == (fn.drop 5).toString)).map fun c =>
+        fun (w : Asl.Bits) => KrakenASL.step ⟨c, w.v.setWidth 32⟩
+    else instrTable.lookup fn) | return s!"{ws.getD 0 "?"} unknown function"
   let base := get 6
   let memhex := ws.getD 7 ""
   let nmem := memhex.length / 2

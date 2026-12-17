@@ -1129,7 +1129,10 @@ let emit ?(classes = []) env (ast : t) =
     out "\n";
     out "/-- The class's function name. -/\ndef Cls.name : Cls → String\n";
     List.iter (fun n -> out "  | .%s => %s\n" (id n) (lean_string n)) classes;
-    out "\n");
+    out "\n";
+    out "/-- Every class. -/\ndef Cls.all : List Cls := [";
+    out "%s" (String.concat ", " (List.map (fun n -> "." ^ id n) classes));
+    out "]\n\n");
   (* The instruction functions by name, for the differential test. *)
   out "/-- Each instruction class's function (`instr_<page>[_<class>]`), by name. -/\n";
   out "def instrTable : List (String × (Asl.Bits → M Unit)) := [\n";

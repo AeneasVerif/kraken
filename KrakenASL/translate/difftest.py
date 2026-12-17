@@ -142,7 +142,8 @@ def make_test(rng, tid, fname, encs):
 
 
 def test_line(t):
-    return " ".join([t["id"], t["fname"], f"{t['word']:x}", f"{t['pc']:x}", f"{t['sp']:x}",
+    fn = ("step:" + t["fname"]) if t.get("step") else t["fname"]
+    return " ".join([t["id"], fn, f"{t['word']:x}", f"{t['pc']:x}", f"{t['sp']:x}",
                      f"{t['nzcv']:x}", f"{t['base']:x}", t["mem"].hex(), ",".join(t["feats"]),
                      ";".join(f"{k}={key.replace(' ', '_')}={v}" for k, key, v in t["impdefs"])]
                     + [f"{r:x}" for r in t["regs"]])
@@ -214,9 +215,18 @@ begin"""]
     lines.append(f"    _SP_EL0 = {t['sp']}[63:0];")
     lines.append(f"    PSTATE.N = '{n >> 3 & 1}'; PSTATE.Z = '{n >> 2 & 1}'; "
                  f"PSTATE.C = '{n >> 1 & 1}'; PSTATE.V = '{n & 1}';")
+    # With --step, the reference for the step glue: Arm's top-level loop advances the PC by 4
+    # after an instruction that did not branch. A branch is detected here by a change of `_PC`,
+    # independently of the translator's `krakenBranched` flag. A branch to its own address looks
+    # like a fall-through here, so it would be reported as a disagreement (never hidden); with
+    # random immediates it is vanishingly rare.
     lines.append(f"""    var status : string = "ok";
+    let pc0 : bits(64) = _PC;
+    var branched : boolean = FALSE;
     try
         {t['fname']}({t['word']}[31:0]);
+        branched = _PC != pc0;
+        if {'TRUE' if t.get('step') else 'FALSE'} && !branched then _PC = _PC + 4; end;
     catch
         when e : KrakenException => status = "exception " ++ e.exc.exceptype;
         otherwise => status = "other exception";
@@ -264,6 +274,9 @@ def main():
     ap.add_argument("--jobs", type=int, default=16)
     ap.add_argument("--only", default="", help="regex on function names")
     ap.add_argument("--show", type=int, default=10, help="disagreements to print")
+    ap.add_argument("--step", action="store_true",
+                    help="run the Lean side through KrakenASL.step (the trusted step glue); the "
+                         "aslref side adds the PC advance of a non-branching instruction")
     args = ap.parse_args()
     rng = random.Random(args.seed)
     fnames = [f for f in read_names(HERE / "roots.txt") if re.search(args.only, f)]
@@ -272,6 +285,8 @@ def main():
         encs = encodings(f)
         for k in range(args.per_class):
             tests.append(make_test(rng, f"t{len(tests)}", f, encs))
+    for t in tests:
+        t["step"] = args.step
     impls = oracle_impls(SLICE.read_text())
     with tempfile.TemporaryDirectory() as tmp:
         with concurrent.futures.ThreadPoolExecutor(args.jobs) as ex:

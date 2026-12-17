@@ -49,6 +49,10 @@ The release is the one the Arm ARM DDI 0487 N.a (14 Dec 2026) documents.
 
 ## Checking the lowering against `aslref`
 
+`--step` runs the Lean side through `KrakenASL.step`, the trusted step glue (encoding check, PC
+advance unless the instruction branched); the `aslref` side advances the PC itself when `_PC` is
+unchanged, so the glue is checked against an independent reference.
+
 ```sh
 lake build kraken_asl_run
 python3 KrakenASL/translate/difftest.py --seed 2 --per-class 20
