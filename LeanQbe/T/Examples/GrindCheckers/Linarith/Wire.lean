@@ -641,9 +641,11 @@ theorem walk_cycle_nonneg {α : Type} [LE α] [LT α] [Std.LawfulOrderLT α] [St
   · omega
 
 /-- List of vertices visited by a walk (length `len + 1`). -/
-def walkVerts : ∀ {edges u t len w}, Walk edges u t len w → List Nat
-  | _, u, _, _, _, .nil _ => [u]
-  | _, u, _, _, _, .cons _ rest => u :: walkVerts rest
+def walkVerts {edges : List OrdEdge} {u t len : Nat} {w : Int}
+    (p : Walk edges u t len w) : List Nat :=
+  match p with
+  | .nil u => [u]
+  | .cons (u := u) _ rest => u :: walkVerts rest
 
 theorem walkVerts_length {edges u t len w} (p : Walk edges u t len w) :
     (walkVerts p).length = len + 1 := by
