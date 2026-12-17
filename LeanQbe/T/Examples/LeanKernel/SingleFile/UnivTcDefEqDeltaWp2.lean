@@ -175,9 +175,9 @@ structure TcLowerCicDeltaOpsH (env : SpecVEnv) (lkenv : LkEnv) (rt pool st tc : 
     ∃ fl R, (cell64 (tc + 64#64) fl ⋆ R) m ∧ fl.toNat ≤ k ∧
       (fl ≠ 0#64 → ∀ m', (cell64 (tc + 64#64) (fl - 1#64) ⋆ R) m' →
         invH H Δ lps (fl.toNat - 1) m')
-  setErr_ok : ∀ H Δ lps k c e1 e2 nm m (Q : Post []), invH H Δ lps k m →
+  setErr_ok : ∀ H Δ lps k c m (Q : Post []), invH H Δ lps k m →
     (∀ m', invH H Δ lps k m' → Q () m') →
-    Γext "lk_tc_set_err" [i64, i32, i64, i64, i64] [] (tc, c, e1, e2, nm, ()) m Q
+    Γext "lk_tc_set_err" [i64, i32, i64, i64, i64] [] (tc, c, 0#64, 0#64, 0#64, ()) m Q
       (fun _ _ _ _ => False)
   inc_ok : ∀ H Δ lps k o m (Q : Post []), invH H Δ lps k m → LkLiveObjAtH H o →
     (∀ H' m', LkHeapExt H H' →
@@ -422,12 +422,12 @@ end
 
 private theorem extFailH {env lkenv rt pool st tc invH Γext Γc}
     (hs : TcLowerCicDeltaOpsH env lkenv rt pool st tc invH Γext) (hext : ExtSub Γext Γc)
-    {H fl Δ lps c e1 e2 nm m} {cont : BitVec 32 → Mem 64 → Prop}
+    {H fl Δ lps c m} {cont : BitVec 32 → Mem 64 → Prop}
     (hm : invH H Δ lps fl m)
     (hcont : ∀ ec m', invH H Δ lps fl m' → cont ec m') :
-    mTcFail Γc tc c e1 e2 nm cont m := by
+    mTcFail Γc tc c 0#64 0#64 0#64 cont m := by
   dsimp only [mTcFail]
-  ecallH hext hs.setErr_ok H Δ lps fl c e1 e2 nm m _ hm fun m1 hm1 =>
+  ecallH hext hs.setErr_ok H Δ lps fl c m _ hm fun m1 hm1 =>
     let ⟨err, R, hme⟩ := hs.inv_err H Δ lps fl m1 hm1
     ⟨err, R, hme, hcont _ m1 hm1⟩
 
