@@ -1,0 +1,203 @@
+diff --git a/LeanQbe/T/Examples/LeanKernel/Env/Environment.lean b/LeanQbe/T/Examples/LeanKernel/Env/Environment.lean
+index 87a3af469..acfc22819 100644
+--- a/LeanQbe/T/Examples/LeanKernel/Env/Environment.lean
++++ b/LeanQbe/T/Examples/LeanKernel/Env/Environment.lean
+@@ -93,11 +93,13 @@ c0_header! "lk_env.h" "
+ #define LK_LEVEL_STRUCT_BAD  6ULL
+
+ /* [STD3-CLEAN-CACHE] Zero-overhead cache bits (`sizeof(LkEnv)==64`, `sizeof(LkEnvEntry)==32`):
+- * - `LkEnvEntry.state`: low 2 bits = slot state (`0/1/2`), bit 32 = `LK_ENTRY_STD3_CLEAN`.
++ * - `LkEnvEntry.state`: low 2 bits = slot state (`0/1/2`), bit 32 = `LK_ENTRY_STD3_CLEAN`,
++ *   bit 33 = `LK_ENTRY_UPSTREAM_CACHED` (persistent read-only memoized upstream lookup).
+  * - `LkEnv.quot_init`: bit 0 = `quot_init`, bit 8 = `clean_valid`, bit 9 = `pins_verified`,
+  *   bits 16..31 = cached `num_pins` (paired with `upstream_gen == (u64)pins` when local). */
+ #define LK_SLOT_STATE_MASK          3ULL
+ #define LK_ENTRY_STD3_CLEAN         0x0000000100000000ULL
++#define LK_ENTRY_UPSTREAM_CACHED    0x0000000200000000ULL
+ #define LK_ENV_FLAG_QUOT_INIT       0x00000001u
+ #define LK_ENV_FLAG_CLEAN_VALID     0x00000100u
+ #define LK_ENV_FLAG_PINS_VERIFIED   0x00000200u
+@@ -177,6 +179,28 @@ void lk_env_init(LkEnv *env, u32 trust_level) {
+ }
+
+ void lk_env_attach_upstream(LkEnv *env, u64 kenv, u64 gen) {
++  LkEnvEntry *es = env->entries;
++  u64 cap = env->cap;
++  if ((u64)es != 0ULL) {
++    u64 len = env->len;
++    u64 tombs = env->tombstones;
++    u64 i = 0ULL;
++    while (i < cap) {
++      if ((es[i].state & LK_ENTRY_UPSTREAM_CACHED) != 0ULL) {
++        es[i].name = 0ULL;
++        es[i].hash = 0ULL;
++        es[i].cinfo = 0ULL;
++        es[i].state = LK_SLOT_TOMB;
++        if (len != 0ULL) {
++          len = len - 1ULL;
++        }
++        tombs = tombs + 1ULL;
++      }
++      i = i + 1ULL;
++    }
++    env->len = len;
++    env->tombstones = tombs;
++  }
+   env->quot_init = env->quot_init & LK_ENV_FLAG_QUOT_INIT;
+   env->upstream_env = kenv;
+   env->upstream_gen = gen;
+@@ -184,6 +208,28 @@ void lk_env_attach_upstream(LkEnv *env, u64 kenv, u64 gen) {
+ }
+
+ void lk_env_detach_upstream(LkEnv *env) {
++  LkEnvEntry *es = env->entries;
++  u64 cap = env->cap;
++  if ((u64)es != 0ULL) {
++    u64 len = env->len;
++    u64 tombs = env->tombstones;
++    u64 i = 0ULL;
++    while (i < cap) {
++      if ((es[i].state & LK_ENTRY_UPSTREAM_CACHED) != 0ULL) {
++        es[i].name = 0ULL;
++        es[i].hash = 0ULL;
++        es[i].cinfo = 0ULL;
++        es[i].state = LK_SLOT_TOMB;
++        if (len != 0ULL) {
++          len = len - 1ULL;
++        }
++        tombs = tombs + 1ULL;
++      }
++      i = i + 1ULL;
++    }
++    env->len = len;
++    env->tombstones = tombs;
++  }
+   env->quot_init = env->quot_init & LK_ENV_FLAG_QUOT_INIT;
+   env->upstream_env = 0ULL;
+   env->upstream_gen = 0ULL;
+@@ -546,9 +592,11 @@ extern u64 c0_mheap_malloc(C0MultiHeap *mh, u64 sz);
+ extern void c0_mheap_free(C0MultiHeap *mh, u64 p);
+ extern u64 c0_mheap_realloc(C0MultiHeap *mh, u64 p, u64 new_sz);
+ extern u32 lk_obj_tag(u64 o);
++extern u32 lk_is_persistent(u64 o);
+ extern u32 lk_ctor_num_objs(u64 o);
+ extern u64 lk_ctor_get(u64 o, u32 i);
+ extern u64 lk_expr_data(u64 o);
++extern void lk_inc(u64 o);
+ extern u32 lk_dec(LkRuntime *rt, u64 o);
+ extern void lk_hmap_init(LkHashMap *m);
+ extern void lk_hmap_destroy(C0MultiHeap *mh, LkHashMap *m);
+@@ -560,21 +608,28 @@ extern u64 lk_list_head(u64 l);
+ extern u64 lk_list_tail(u64 l);
+ extern u32 lk_expr_has_mvar(u64 e);
+ extern u32 lk_expr_has_fvar(u64 e);
++extern u32 lk_cinfo_kind(u64 ci);
++extern u64 lk_cinfo_name(u64 ci);
+ extern u64 lk_up_import_obj(LkRuntime *rt, u64 foreign_o);
+ extern u64 lk_up_env_find_map2_raw(BiPool *pool, u64 kenv, u64 name);
+ extern u64 lk_up_env_find_rt(LkRuntime *rt, BiPool *pool, u64 kenv, u64 name);
++extern u64 lk_env_rehash(C0MultiHeap *mh, LkEnv *env, u64 new_cap);
+ extern u32 lk_env_set_const(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo);
+
+-/* P1-11: `LkRuntime *` + `BiPool *` threaded lookup with O(d) upstream trie traversal
+- * and on-demand `lk_up_import_obj` + `LkEnv` caching for non-persistent `upstream_env.map₂`. */
++/* P1-11 + [UPSTREAM-ENV-CACHE]: `LkRuntime *` + `BiPool *` threaded lookup with O(1)
++ * persistent upstream memoization (`LK_ENTRY_UPSTREAM_CACHED`, version-preserving) and
++ * on-demand `lk_up_import_obj` + `LkEnv` caching for non-persistent `upstream_env.map₂`. */
+ u64 lk_env_find_rt(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name) {
+   if ((u64)env == 0ULL || name == 0ULL) {
+     return 0ULL;
+   }
+   u64 cap = env->cap;
+   LkEnvEntry *es = env->entries;
++  u64 h = 0ULL;
++  u32 has_h = 0u;
+   if (cap != 0ULL && (u64)es != 0ULL) {
+-    u64 h = lk_name_hash(name);
++    h = lk_name_hash(name);
++    has_h = 1u;
+     u64 mask = cap - 1ULL;
+     u64 idx = h & mask;
+     u64 step = 0ULL;
+@@ -607,14 +662,80 @@ u64 lk_env_find_rt(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name) {
+       if (imp == 0ULL) {
+         return 0ULL;
+       }
++      u64 saved_ver = env->version;
++      u32 saved_qi = env->quot_init;
+       u32 rc = lk_env_set_const(rt, pool, env, imp);
++      env->version = saved_ver;
++      env->quot_init = saved_qi;
+       (void)lk_dec(rt, imp);
+       if (rc != LK_ENV_OK) {
+         return 0ULL;
+       }
+       return imp;
+     }
+-    return (r == LK_UP_FIND_UNFORCED) ? 0ULL : r;
++    if (r == 0ULL || r == LK_UP_FIND_UNFORCED) {
++      return 0ULL;
++    }
++    if ((u64)rt != 0ULL && lk_is_persistent(r) != 0u) {
++      u64 cname = (lk_is_persistent(name) != 0u)
++        ? name
++        : ((lk_cinfo_kind(r) <= LK_CINFO_REC) ? lk_cinfo_name(r) : 0ULL);
++      if (cname != 0ULL && lk_is_persistent(cname) != 0u &&
++          (cname == name || lk_name_eq(pool, cname, name) != 0u)) {
++        u64 saved_ver = env->version;
++        u64 cur_cap = env->cap;
++        u32 can_ins = 1u;
++        if (cur_cap == 0ULL) {
++          if (lk_env_rehash(&rt->mh, env, 64ULL) == 0ULL) {
++            can_ins = 0u;
++          }
++        } else if ((env->len + env->tombstones + 1ULL) * 4ULL > cur_cap * 3ULL) {
++          u64 target = (env->len * 2ULL >= cur_cap) ? (cur_cap << 1ULL) : cur_cap;
++          if (lk_env_rehash(&rt->mh, env, target) == 0ULL) {
++            can_ins = 0u;
++          }
++        }
++        env->version = saved_ver;
++        if (can_ins != 0u) {
++          u64 ncap = env->cap;
++          u64 nmask = ncap - 1ULL;
++          LkEnvEntry *nes = env->entries;
++          u64 nh = (has_h != 0u) ? h : lk_name_hash(cname);
++          u64 nidx = nh & nmask;
++          u64 first_tomb = ncap;
++          u64 nstep = 0ULL;
++          u64 dst = ncap;
++          while (nstep < ncap && dst == ncap) {
++            u64 nst = nes[nidx].state & LK_SLOT_STATE_MASK;
++            if (nst == LK_SLOT_EMPTY) {
++              dst = (first_tomb < ncap) ? first_tomb : nidx;
++            } else {
++              if (nst == LK_SLOT_TOMB && first_tomb == ncap) {
++                first_tomb = nidx;
++              }
++              nidx = (nidx + 1ULL) & nmask;
++              nstep = nstep + 1ULL;
++            }
++          }
++          if (dst == ncap && first_tomb < ncap) {
++            dst = first_tomb;
++          }
++          if (dst < ncap) {
++            if (dst == first_tomb) {
++              env->tombstones = env->tombstones - 1ULL;
++            }
++            lk_inc(cname);
++            lk_inc(r);
++            nes[dst].name = cname;
++            nes[dst].hash = nh;
++            nes[dst].cinfo = r;
++            nes[dst].state = LK_SLOT_USED | LK_ENTRY_UPSTREAM_CACHED;
++            env->len = env->len + 1ULL;
++          }
++        }
++      }
++    }
++    return r;
+   }
+   return 0ULL;
+ }

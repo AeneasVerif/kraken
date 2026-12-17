@@ -1490,21 +1490,256 @@ theorem lk_env_init_wp (Γ : Env) :
   unfold Func.wp lk_env_init_body
   sym => fsteps; tactic => rename_i hm1; unfold lkEnvStructMem; framecalc using hm1
 
+private theorem lkEnvEntriesMem_cons (base : BitVec 64) (e : LkEnvEntryVal)
+    (es : List LkEnvEntryVal) :
+    lkEnvEntriesMem base (e :: es) = (e.atPtr base ⋆ lkEnvEntriesMem (base + 32#64) es) := rfl
+
+private theorem lkEnvEntriesMem_append (base : BitVec 64) (xs ys : List LkEnvEntryVal) :
+    lkEnvEntriesMem base (xs ++ ys) =
+      (lkEnvEntriesMem base xs ⋆
+        lkEnvEntriesMem (base + BitVec.ofNat 64 (xs.length * 32)) ys) := by
+  induction xs generalizing base with
+  | nil => simp [lkEnvEntriesMem, emp_sep]
+  | cons x xs ih =>
+    simp only [List.cons_append, lkEnvEntriesMem, List.length_cons]
+    rw [ih (base + 32#64), BitVec.add_assoc]
+    have h32 : (32#64 : BitVec 64) + BitVec.ofNat 64 (xs.length * 32) =
+        BitVec.ofNat 64 ((xs.length + 1) * 32) := by
+      rw [show (32#64 : BitVec 64) = BitVec.ofNat 64 32 from rfl, ← BitVec.ofNat_add]
+      congr 1; omega
+    rw [h32]; ac_rfl
+
+private theorem bv64_mul32_decl (i : BitVec 64) (hi : i.toNat * 32 < 2 ^ 64) :
+    i * 32#64 = BitVec.ofNat 64 (i.toNat * 32) := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_mul, show (32#64 : BitVec 64).toNat = 32 from rfl, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt hi]
+
+private theorem bv64_add_32_eq (es : BitVec 64) (k : Nat) :
+    es + BitVec.ofNat 64 (k * 32) + 32#64 = es + BitVec.ofNat 64 ((k + 1) * 32) := by
+  rw [BitVec.add_assoc, show (32#64 : BitVec 64) = BitVec.ofNat 64 32 from rfl,
+    ← BitVec.ofNat_add, show k * 32 + 32 = (k + 1) * 32 by omega]
+
+private theorem lkEnvEntriesMem_take_step (es : BitVec 64) (slots : List LkEnvEntryVal)
+    (k : Nat) (hk : k < slots.length) :
+    lkEnvEntriesMem es ((slots.take (k + 1)).map evictUpstreamEntry) =
+      (lkEnvEntriesMem es ((slots.take k).map evictUpstreamEntry) ⋆
+        (evictUpstreamEntry (slots[k]'hk)).atPtr (es + BitVec.ofNat 64 (k * 32))) := by
+  rw [List.take_succ_eq_append_getElem hk, List.map_append, List.map_cons, List.map_nil,
+    lkEnvEntriesMem_append, List.length_map, List.length_take, Nat.min_eq_left (by omega)]
+  simp only [lkEnvEntriesMem, sep_emp]
+
 theorem lk_env_attach_upstream_wp (Γ : Env) :
     ∀ xs m Q X, lkEnvAttachUpstreamSpec xs m Q X →
       Func.wp Γ lk_env_attach_upstream.body xs m Q X := by
-  dsimp [lk_env_attach_upstream]
-  rintro ⟨env, kenv, gen, ⟨⟩⟩ m Q X ⟨oldQi, ver, oldUp, oldGen, R, hm, hQ⟩
+  dsimp [lk_env_attach_upstream, lkEnvAttachUpstreamSpec, lkEnvSetUpstreamSpec]
+  rintro ⟨env, kenv, gen, ⟨⟩⟩ m Q X ⟨es, cap, len, tombs, oldQi, tl, ver, oldUp, oldGen, R, hbr⟩
   unfold Func.wp lk_env_attach_upstream_body
-  sym => fsteps; tactic => rename_i hm1; framecalc using hm1
+  by_cases hes : es = 0#64
+  · rw [ite_eq_left hes] at hbr; rcases hbr with ⟨hm, hQ⟩
+    subst hes; unfold lkEnvStructMem at hm hQ
+    sym => fsteps; tactic => rename_i hm1; framecalc using hm1
+  · rw [ite_eq_right hes] at hbr
+    rcases hbr with ⟨slots, hslen, hfit, hm, hQ⟩
+    unfold lkEnvStructMem at hm hQ
+    sym => fsteps_nogrp; ftactic =>
+      rintro ⟨_J, ⟨⟩⟩ ⟨hJ, _⟩; dsimp only [Blocks.get] at hJ
+      sym => fsteps_nogrp; ftactic =>
+        refine wp_while_record (ts := [i64, i64, i64]) (α := BitVec 64 × BitVec 64 × BitVec 64)
+          (fun st => (st.1, st.2.1, st.2.2, ())) (fun st => cap.toNat - st.2.2.toNat)
+          (fun st => st.2.2.toNat ≤ cap.toNat ∧
+            evictUpstreamCounts st.1 st.2.1 (slots.drop st.2.2.toNat) =
+              evictUpstreamCounts len tombs slots)
+          (fun st m1 =>
+            (lkEnvEntriesMem es ((slots.take st.2.2.toNat).map evictUpstreamEntry) ⋆
+              lkEnvEntriesMem (es + BitVec.ofNat 64 (st.2.2.toNat * 32))
+                (slots.drop st.2.2.toNat) ⋆
+              cell64 env es ⋆ cell64 (env + 8#64) cap ⋆ cell64 (env + 16#64) len ⋆
+              cell64 (env + 24#64) tombs ⋆ cell (t := i32) (env + 32#64) oldQi ⋆
+              cell (t := i32) (env + 36#64) tl ⋆ cell64 (env + 40#64) ver ⋆
+              cell64 (env + 48#64) oldUp ⋆ cell64 (env + 56#64) oldGen ⋆ R) m1)
+          emp
+          (fun _L hL => hL (len, tombs, 0#64) m ⟨Nat.zero_le _, rfl⟩ (by
+            simp only [BitVec.toNat_zero, List.take_zero, List.map_nil, lkEnvEntriesMem,
+              Nat.zero_mul, BitVec.add_zero, List.drop_zero, emp_sep, sep_emp]
+            framecalc using hm))
+          fun _L ⟨curLen, curTombs, i⟩ m1 ⟨hile, hcnt⟩ hInv ih => ?_
+        rw [sep_emp] at hInv
+        dsimp only [Blocks.get] at hile hcnt hInv ⊢
+        by_cases hilt : i.toNat < cap.toNat
+        · have hult : i.ult cap = true := by simp [BitVec.ult, hilt]
+          have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
+            rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+              Nat.mod_eq_of_lt (by omega)]
+          have hdrop : slots.drop i.toNat =
+              (slots[i.toNat]'(by omega)) :: slots.drop (i.toNat + 1) :=
+            List.drop_eq_getElem_cons (by omega)
+          have hm32 : i * 32#64 = BitVec.ofNat 64 (i.toNat * 32) := bv64_mul32_decl i (by omega)
+          let curS := slots[i.toNat]'(by omega)
+          rw [hdrop] at hcnt hInv
+          rw [lkEnvEntriesMem_cons, bv64_add_32_eq] at hInv
+          have hmSlot : (curS.atPtr (es + i * 32#64) ⋆
+              (lkEnvEntriesMem es ((slots.take i.toNat).map evictUpstreamEntry) ⋆
+                lkEnvEntriesMem (es + BitVec.ofNat 64 ((i.toNat + 1) * 32))
+                  (slots.drop (i.toNat + 1)) ⋆
+                cell64 env es ⋆ cell64 (env + 8#64) cap ⋆ cell64 (env + 16#64) len ⋆
+                cell64 (env + 24#64) tombs ⋆ cell (t := i32) (env + 32#64) oldQi ⋆
+                cell (t := i32) (env + 36#64) tl ⋆ cell64 (env + 40#64) ver ⋆
+                cell64 (env + 48#64) oldUp ⋆ cell64 (env + 56#64) oldGen ⋆ R)) m1 := by
+            rw [hm32]; framecalc using hInv
+          unfold LkEnvEntryVal.atPtr at hmSlot
+          by_cases hbit : (curS.state &&& 0x0000000200000000#64) = 0#64
+          · sym => fsteps; ftactic =>
+              apply ih (curLen, curTombs, i + 1#64) _ (by dsimp only; rw [hi1]; omega)
+              · refine ⟨by rw [hi1]; omega, ?_⟩
+                rw [hi1]; conv at hcnt => lhs; unfold evictUpstreamCounts
+                simpa [curS, hbit] using hcnt
+              · rw [sep_emp, hi1, lkEnvEntriesMem_take_step es slots i.toNat (by omega)]
+                have hev : evictUpstreamEntry curS = curS := by
+                  unfold evictUpstreamEntry; simp [hbit]
+                rw [hev, ← hm32]; unfold LkEnvEntryVal.atPtr
+                framecalc using hmSlot
+          · by_cases hlen0 : curLen = 0#64
+            · sym => fsteps; ftactic =>
+                rename_i hm2
+                apply ih (curLen, curTombs + 1#64, i + 1#64) _ (by dsimp only; rw [hi1]; omega)
+                · refine ⟨by rw [hi1]; omega, ?_⟩
+                  rw [hi1]; conv at hcnt => lhs; unfold evictUpstreamCounts
+                  simpa [curS, hbit, hlen0] using hcnt
+                · rw [sep_emp, hi1, lkEnvEntriesMem_take_step es slots i.toNat (by omega)]
+                  have hev : evictUpstreamEntry curS = ⟨0#64, 0#64, 0#64, 2#64⟩ := by
+                    unfold evictUpstreamEntry; simp [hbit]
+                  rw [hev, ← hm32]; unfold LkEnvEntryVal.atPtr
+                  framecalc using hm2
+            · sym => fsteps; ftactic =>
+                rename_i hm2
+                apply ih (curLen - 1#64, curTombs + 1#64, i + 1#64) _
+                  (by dsimp only; rw [hi1]; omega)
+                · refine ⟨by rw [hi1]; omega, ?_⟩
+                  rw [hi1]; conv at hcnt => lhs; unfold evictUpstreamCounts
+                  simpa [curS, hbit, hlen0] using hcnt
+                · rw [sep_emp, hi1, lkEnvEntriesMem_take_step es slots i.toNat (by omega)]
+                  have hev : evictUpstreamEntry curS = ⟨0#64, 0#64, 0#64, 2#64⟩ := by
+                    unfold evictUpstreamEntry; simp [hbit]
+                  rw [hev, ← hm32]; unfold LkEnvEntryVal.atPtr
+                  framecalc using hm2
+        · have hult : i.ult cap = false := by simp [BitVec.ult, hilt]
+          have hieq : i.toNat = cap.toNat := by omega
+          rw [hieq, ← hslen, List.take_length, List.drop_length] at hInv
+          simp only [lkEnvEntriesMem, sep_emp] at hInv
+          rw [hieq, ← hslen, List.drop_length] at hcnt
+          dsimp only [evictUpstreamCounts] at hcnt
+          sym => fsteps; tactic =>
+            rename_i hm3
+            rw [← hcnt]
+            dsimp only
+            framecalc using hm3
 
 theorem lk_env_detach_upstream_wp (Γ : Env) :
     ∀ xs m Q X, lkEnvDetachUpstreamSpec xs m Q X →
       Func.wp Γ lk_env_detach_upstream.body xs m Q X := by
-  dsimp [lk_env_detach_upstream]
-  rintro ⟨env, ⟨⟩⟩ m Q X ⟨oldQi, ver, oldUp, oldGen, R, hm, hQ⟩
+  dsimp [lk_env_detach_upstream, lkEnvDetachUpstreamSpec, lkEnvSetUpstreamSpec]
+  rintro ⟨env, ⟨⟩⟩ m Q X ⟨es, cap, len, tombs, oldQi, tl, ver, oldUp, oldGen, R, hbr⟩
   unfold Func.wp lk_env_detach_upstream_body
-  sym => fsteps; tactic => rename_i hm1; framecalc using hm1
+  by_cases hes : es = 0#64
+  · rw [ite_eq_left hes] at hbr; rcases hbr with ⟨hm, hQ⟩
+    subst hes; unfold lkEnvStructMem at hm hQ
+    sym => fsteps; tactic => rename_i hm1; framecalc using hm1
+  · rw [ite_eq_right hes] at hbr
+    rcases hbr with ⟨slots, hslen, hfit, hm, hQ⟩
+    unfold lkEnvStructMem at hm hQ
+    sym => fsteps_nogrp; ftactic =>
+      rintro ⟨_J, ⟨⟩⟩ ⟨hJ, _⟩; dsimp only [Blocks.get] at hJ
+      sym => fsteps_nogrp; ftactic =>
+        refine wp_while_record (ts := [i64, i64, i64]) (α := BitVec 64 × BitVec 64 × BitVec 64)
+          (fun st => (st.1, st.2.1, st.2.2, ())) (fun st => cap.toNat - st.2.2.toNat)
+          (fun st => st.2.2.toNat ≤ cap.toNat ∧
+            evictUpstreamCounts st.1 st.2.1 (slots.drop st.2.2.toNat) =
+              evictUpstreamCounts len tombs slots)
+          (fun st m1 =>
+            (lkEnvEntriesMem es ((slots.take st.2.2.toNat).map evictUpstreamEntry) ⋆
+              lkEnvEntriesMem (es + BitVec.ofNat 64 (st.2.2.toNat * 32))
+                (slots.drop st.2.2.toNat) ⋆
+              cell64 env es ⋆ cell64 (env + 8#64) cap ⋆ cell64 (env + 16#64) len ⋆
+              cell64 (env + 24#64) tombs ⋆ cell (t := i32) (env + 32#64) oldQi ⋆
+              cell (t := i32) (env + 36#64) tl ⋆ cell64 (env + 40#64) ver ⋆
+              cell64 (env + 48#64) oldUp ⋆ cell64 (env + 56#64) oldGen ⋆ R) m1)
+          emp
+          (fun _L hL => hL (len, tombs, 0#64) m ⟨Nat.zero_le _, rfl⟩ (by
+            simp only [BitVec.toNat_zero, List.take_zero, List.map_nil, lkEnvEntriesMem,
+              Nat.zero_mul, BitVec.add_zero, List.drop_zero, emp_sep, sep_emp]
+            framecalc using hm))
+          fun _L ⟨curLen, curTombs, i⟩ m1 ⟨hile, hcnt⟩ hInv ih => ?_
+        rw [sep_emp] at hInv
+        dsimp only [Blocks.get] at hile hcnt hInv ⊢
+        by_cases hilt : i.toNat < cap.toNat
+        · have hult : i.ult cap = true := by simp [BitVec.ult, hilt]
+          have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
+            rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+              Nat.mod_eq_of_lt (by omega)]
+          have hdrop : slots.drop i.toNat =
+              (slots[i.toNat]'(by omega)) :: slots.drop (i.toNat + 1) :=
+            List.drop_eq_getElem_cons (by omega)
+          have hm32 : i * 32#64 = BitVec.ofNat 64 (i.toNat * 32) := bv64_mul32_decl i (by omega)
+          let curS := slots[i.toNat]'(by omega)
+          rw [hdrop] at hcnt hInv
+          rw [lkEnvEntriesMem_cons, bv64_add_32_eq] at hInv
+          have hmSlot : (curS.atPtr (es + i * 32#64) ⋆
+              (lkEnvEntriesMem es ((slots.take i.toNat).map evictUpstreamEntry) ⋆
+                lkEnvEntriesMem (es + BitVec.ofNat 64 ((i.toNat + 1) * 32))
+                  (slots.drop (i.toNat + 1)) ⋆
+                cell64 env es ⋆ cell64 (env + 8#64) cap ⋆ cell64 (env + 16#64) len ⋆
+                cell64 (env + 24#64) tombs ⋆ cell (t := i32) (env + 32#64) oldQi ⋆
+                cell (t := i32) (env + 36#64) tl ⋆ cell64 (env + 40#64) ver ⋆
+                cell64 (env + 48#64) oldUp ⋆ cell64 (env + 56#64) oldGen ⋆ R)) m1 := by
+            rw [hm32]; framecalc using hInv
+          unfold LkEnvEntryVal.atPtr at hmSlot
+          by_cases hbit : (curS.state &&& 0x0000000200000000#64) = 0#64
+          · sym => fsteps; ftactic =>
+              apply ih (curLen, curTombs, i + 1#64) _ (by dsimp only; rw [hi1]; omega)
+              · refine ⟨by rw [hi1]; omega, ?_⟩
+                rw [hi1]; conv at hcnt => lhs; unfold evictUpstreamCounts
+                simpa [curS, hbit] using hcnt
+              · rw [sep_emp, hi1, lkEnvEntriesMem_take_step es slots i.toNat (by omega)]
+                have hev : evictUpstreamEntry curS = curS := by
+                  unfold evictUpstreamEntry; simp [hbit]
+                rw [hev, ← hm32]; unfold LkEnvEntryVal.atPtr
+                framecalc using hmSlot
+          · by_cases hlen0 : curLen = 0#64
+            · sym => fsteps; ftactic =>
+                rename_i hm2
+                apply ih (curLen, curTombs + 1#64, i + 1#64) _ (by dsimp only; rw [hi1]; omega)
+                · refine ⟨by rw [hi1]; omega, ?_⟩
+                  rw [hi1]; conv at hcnt => lhs; unfold evictUpstreamCounts
+                  simpa [curS, hbit, hlen0] using hcnt
+                · rw [sep_emp, hi1, lkEnvEntriesMem_take_step es slots i.toNat (by omega)]
+                  have hev : evictUpstreamEntry curS = ⟨0#64, 0#64, 0#64, 2#64⟩ := by
+                    unfold evictUpstreamEntry; simp [hbit]
+                  rw [hev, ← hm32]; unfold LkEnvEntryVal.atPtr
+                  framecalc using hm2
+            · sym => fsteps; ftactic =>
+                rename_i hm2
+                apply ih (curLen - 1#64, curTombs + 1#64, i + 1#64) _
+                  (by dsimp only; rw [hi1]; omega)
+                · refine ⟨by rw [hi1]; omega, ?_⟩
+                  rw [hi1]; conv at hcnt => lhs; unfold evictUpstreamCounts
+                  simpa [curS, hbit, hlen0] using hcnt
+                · rw [sep_emp, hi1, lkEnvEntriesMem_take_step es slots i.toNat (by omega)]
+                  have hev : evictUpstreamEntry curS = ⟨0#64, 0#64, 0#64, 2#64⟩ := by
+                    unfold evictUpstreamEntry; simp [hbit]
+                  rw [hev, ← hm32]; unfold LkEnvEntryVal.atPtr
+                  framecalc using hm2
+        · have hult : i.ult cap = false := by simp [BitVec.ult, hilt]
+          have hieq : i.toNat = cap.toNat := by omega
+          rw [hieq, ← hslen, List.take_length, List.drop_length] at hInv
+          simp only [lkEnvEntriesMem, sep_emp] at hInv
+          rw [hieq, ← hslen, List.drop_length] at hcnt
+          dsimp only [evictUpstreamCounts] at hcnt
+          sym => fsteps; tactic =>
+            rename_i hm3
+            rw [← hcnt]
+            dsimp only
+            framecalc using hm3
 
 theorem lk_env_len_wp (Γ : Env) :
     ∀ xs m Q X, lkEnvLenSpec xs m Q X → Func.wp Γ lk_env_len.body xs m Q X := by

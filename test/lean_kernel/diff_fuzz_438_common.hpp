@@ -873,7 +873,8 @@ static inline LObj diff_add_decl(
     uint64_t ours_added = 0;
     if (lk_env->entries && lk_env->cap > 0) {
       for (uint64_t i = 0; i < lk_env->cap; i++) {
-        if ((lk_env->entries[i].state & 3ULL) == 1ULL) {
+        uint64_t st_i = lk_env->entries[i].state;
+        if ((st_i & 3ULL) == 1ULL && (st_i & (1ULL << 33)) == 0ULL) {
           ours_added++;
           LObj nm_lean = c0_name_to_lean(lk_env->entries[i].name);
           LObj opt(lean_environment_find(new_kenv.inc(), nm_lean.inc()));

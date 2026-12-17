@@ -22,7 +22,7 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 # Arm64 Layer 1 (`Rt`) + Layer 1b (`Acc`) Assembled Certificates (`Lk3cFullKernelArm64RtCert`)
 
 Strictly Arm64-isolated (`checkEnvNoX64`), `<= std3`, `0` `maxHeartbeats`: assembles
-`lkFkRtArm64Cert` on `lkFkRtLiveSwarMod` and `lkFkAccArm64Cert` on `lkFkAccHookMod` in an
+`lkFkRtArm64Cert` on `lkFkRtArm64InlMod` and `lkFkAccArm64Cert` on `lkFkAccHookMod` in an
 isolated kernel session so `Emit` stays well below 18 GB peak RSS.
 -/
 
@@ -45,9 +45,9 @@ public section
 run_cmd do
   let rtShard (i : Nat) : Lean.Name :=
     `LeanQbeTest.T ++ Lean.Name.mkSimple s!"Lk3cFullKernelArm64RtS{i % 4}"
-  emitDirectAssembleWithFlat `LeanQbeTest.T.Lk3cFullKernelArm64RtPlan "lkFkRtArm64" rtShard
+  emitDirectAssembleWithFnsEq `LeanQbeTest.T.Lk3cFullKernelArm64RtPlan "lkFkRtArm64" rtShard
     ``lkFkRtArm64Targ ``lkFkRtArm64Ctx ``lkFkRtArm64Isa ``lkFkRtArm64Ext0
-    ``lkFkRtLiveSwarMod ``lkFkRtLiveSwar_fns_wf ``lkFkRtArm64AllFlat_eq
+    ``lkFkRtArm64InlMod ``lkFkRtArm64MatMod_fns_inl_eq
     0 4096 lkFkRtArm64PlanGroups
   emitDirectAssemble `LeanQbeTest.T.Lk3cFullKernelArm64RtPlan "lkFkAccArm64"
     (fun _ => `LeanQbeTest.T.Lk3cFullKernelArm64RtS0)
