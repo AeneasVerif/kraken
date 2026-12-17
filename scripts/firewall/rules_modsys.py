@@ -533,16 +533,16 @@ def check_m6_hub_and_leaf_tests(
 _M7_IDENT_SEG = r'(?:«[^»]+»|[^\s.:({\[⦃⦄,=<>@"`]+)'
 _M7_IDENT = rf"(?:{_M7_IDENT_SEG}(?:\.{_M7_IDENT_SEG})*)"
 _M7_UNIV_OPT = r"(?:\.\{[^}]*\})?"
-_M7_MODS = (
-    r"(?:(?:public|private|protected|noncomputable|unsafe|partial|local|scoped|meta|nonrec)\s+)*"
-)
-_M7_PRIO_OPT = r"(?:\(\s*priority\s*:=(?:[^()]|\([^()]*\))*\)\s+)?"
+_M7_MOD_WORD = r"(?:public|private|protected|noncomputable|unsafe|partial|local|scoped|meta|nonrec)"
+_M7_MODS = rf"(?:{_M7_MOD_WORD}\s+)*"
+_M7_MODS_ONLY_RE = re.compile(rf"^{_M7_MOD_WORD}(?:\s+{_M7_MOD_WORD})*$")
 _M7_DECL_RE = re.compile(
     rf"^(?P<mods>{_M7_MODS})"
-    rf"(?:(?P<kw_inst>instance)\s+{_M7_PRIO_OPT}|"
-    r"(?P<kw>def|abbrev|theorem|lemma|structure|inductive|class|opaque|axiom)\s+)"
+    r"(?P<kw>class\s+inductive|def|abbrev|theorem|lemma|structure|inductive|class|opaque|axiom|initialize)\s+"
     rf"(?P<name>{_M7_IDENT}){_M7_UNIV_OPT}"
 )
+_M7_INST_HEAD_RE = re.compile(rf"^(?P<mods>{_M7_MODS})instance(?=\s|\(|$)")
+_M7_IDENT_HEAD_RE = re.compile(rf"^(?P<name>{_M7_IDENT}){_M7_UNIV_OPT}")
 _M7_NON_DECL_NAMES: frozenset[str] = frozenset({"where", ":=", "by", "|"})
 _M7_NS_RE = re.compile(rf"^namespace\s+({_M7_IDENT})\s*$")
 _M7_SEC_RE = re.compile(
@@ -554,37 +554,75 @@ _M7_MUT_RE = re.compile(
 )
 _M7_END_RE = re.compile(rf"^end(?:\s+({_M7_IDENT}))?\s*$")
 _M7_MOD_RE = re.compile(r"^module\s*$")
-_M7_SCOPED_IN_PFX_RE = re.compile(r"^(?:open|set_option|attribute|universe|variable)\s+")
+_M7_SCOPED_IN_PFX_RE = re.compile(
+    r"^(?:(?:open|set_option|attribute|universe|variable|include|omit)\s+"
+    r"|(?:local|scoped)\s+(?:attribute|notation|infix[lr]?|prefix|postfix|syntax|macro|elab|open|set_option)\b\s*)"
+)
 _M7_FIRST_CHARS = frozenset("@acdilmnopstuv")
 
 
-def _strip_cmd_prefixes(s: str) -> str:
-    """Strip leading balanced `@[...]` attrs and `open`/`set_option`/... `in` prefixes."""
+def _split_m7_ident(raw: str) -> list[str]:
+    """Split a Lean dotted identifier outside `«...»` and unquote guillemets per segment."""
+    if "«" not in raw:
+        return raw.split(".")
+    segs: list[str] = []
+    cur: list[str] = []
+    i = 0
+    n = len(raw)
+    while i < n:
+        ch = raw[i]
+        if ch == "«":
+            eg = raw.find("»", i + 1)
+            if eg != -1:
+                cur.append(raw[i + 1 : eg])
+                i = eg + 1
+                continue
+        if ch == ".":
+            segs.append("".join(cur))
+            cur = []
+            i += 1
+            continue
+        cur.append(ch)
+        i += 1
+    segs.append("".join(cur))
+    return segs
+
+
+def _normalize_m7_ident(raw: str) -> str:
+    """Normalize a Lean identifier by unquoting guillemets per segment."""
+    return ".".join(_split_m7_ident(raw)) if "«" in raw else raw
+
+
+def _consume_attr_brackets(s: str, start: int, depth: int) -> tuple[int, int]:
+    """Scan `[` / `]` in `s[start:]` skipping `«...»`; return `(new_depth, next_idx)`."""
+    i = start
+    n = len(s)
+    while i < n:
+        ch = s[i]
+        if ch == "«":
+            eg = s.find("»", i + 1)
+            if eg == -1:
+                return depth, n
+            i = eg + 1
+            continue
+        if ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+            if depth == 0:
+                return 0, i + 1
+        i += 1
+    return depth, n
+
+
+def _strip_cmd_prefixes(s: str) -> tuple[str, int]:
+    """Strip balanced `@[...]` attrs and `... in` prefixes; return `(rest, unclosed_attr_depth)`."""
     while s:
         if s.startswith("@["):
-            depth = 0
-            i = 1
-            n = len(s)
-            closed = -1
-            while i < n:
-                ch = s[i]
-                if ch == "«":
-                    eg = s.find("»", i + 1)
-                    if eg == -1:
-                        break
-                    i = eg + 1
-                    continue
-                if ch == "[":
-                    depth += 1
-                elif ch == "]":
-                    depth -= 1
-                    if depth == 0:
-                        closed = i + 1
-                        break
-                i += 1
-            if closed == -1:
-                break
-            s = s[closed:].lstrip()
+            depth, nxt = _consume_attr_brackets(s, 1, 0)
+            if depth > 0:
+                return "", depth
+            s = s[nxt:].lstrip()
             continue
         m_in = _M7_SCOPED_IN_PFX_RE.match(s)
         if m_in:
@@ -592,6 +630,7 @@ def _strip_cmd_prefixes(s: str) -> str:
             n = len(s)
             depth = 0
             found_after = -1
+            is_local_syntax = s.startswith(("local ", "scoped "))
             while i < n:
                 ch = s[i]
                 if ch == "«":
@@ -605,6 +644,8 @@ def _strip_cmd_prefixes(s: str) -> str:
                 elif ch in ")]}⦄":
                     if depth > 0:
                         depth -= 1
+                elif depth == 0 and not is_local_syntax and ch == ":" and i + 1 < n and s[i + 1] == "=":
+                    break
                 elif (
                     depth == 0
                     and ch == "i"
@@ -620,7 +661,64 @@ def _strip_cmd_prefixes(s: str) -> str:
                 s = s[found_after:].lstrip()
                 continue
         break
+    return s, 0
+
+
+def _strip_instance_priority(rest: str) -> str:
+    """Strip an optional leading `(priority := ...)` clause with arbitrary nested parens."""
+    s = rest.lstrip()
+    if not s.startswith("("):
+        return s
+    m_head = re.match(r"^\(\s*priority\s*:=", s)
+    if not m_head:
+        return s
+    depth = 0
+    i = 0
+    n = len(s)
+    while i < n:
+        ch = s[i]
+        if ch == "«":
+            eg = s.find("»", i + 1)
+            if eg == -1:
+                return s
+            i = eg + 1
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return s[i + 1 :].lstrip()
+        i += 1
     return s
+
+
+def _update_syntax_quote_depth(ln: str, q_depth: int) -> int:
+    """Track unclosed Lean syntax quotations `` `( ... ) `` across lines (outside `«...»`)."""
+    if q_depth == 0 and "`(" not in ln:
+        return 0
+    i = 0
+    n = len(ln)
+    while i < n:
+        ch = ln[i]
+        if ch == "«":
+            eg = ln.find("»", i + 1)
+            if eg == -1:
+                break
+            i = eg + 1
+            continue
+        if q_depth == 0:
+            if ch == "`" and i + 1 < n and ln[i + 1] == "(":
+                q_depth = 1
+                i += 2
+                continue
+        else:
+            if ch == "(":
+                q_depth += 1
+            elif ch == ")":
+                q_depth -= 1
+        i += 1
+    return q_depth
 
 
 def extract_public_fqns(src: str) -> list[tuple[str, int]]:
@@ -629,7 +727,9 @@ def extract_public_fqns(src: str) -> list[tuple[str, int]]:
         clean = src
         states: list[tuple[int, bool]] | None = None
     else:
-        clean, states, _, _ = scan_lean(src, keep_strings=False, track_states=True)
+        clean, states, _, _ = scan_lean(
+            src, keep_strings=False, track_states=True, preserve_guillemets=True
+        )
     raw_lines = src.splitlines()
     lines = clean.splitlines()
     is_module = False
@@ -639,125 +739,23 @@ def extract_public_fqns(src: str) -> list[tuple[str, int]]:
             continue
         is_module = bool(_M7_MOD_RE.match(s))
         break
-    # Scope stack entries: (kind, ns_parts, scope_name, prev_in_pub_sec)
-    stack: list[tuple[str, list[str], str | None, bool]] = []
+    # Scope stack entries: (kind, seg_parts, prev_in_pub_sec)
+    stack: list[tuple[str, list[str], bool]] = []
     ns: list[str] = []
     in_pub_sec = not is_module
     in_mutual = 0
+    in_attr_depth = 0
+    pending_mods: list[str] = []
+    pending_inst: set[str] | None = None
+    q_depth = 0
     out: list[tuple[str, int]] = []
     n_raw = len(raw_lines)
     n_states = len(states) if states is not None else 0
-    for idx, clean_ln in enumerate(lines):
-        if not clean_ln:
-            continue
-        s = clean_ln.strip()
-        if not s:
-            continue
-        lno = idx + 1
-        # `end` (including indented `end` or `/- doc -/ end`) closes scopes unconditionally.
-        if s == "end" or s.startswith("end "):
-            m_end = _M7_END_RE.match(s)
-            if m_end:
-                ename = m_end.group(1)
-                if stack:
-                    if ename is None:
-                        kind, parts, _, prev_pub = stack.pop()
-                        if kind == "ns":
-                            del ns[-len(parts) :]
-                        elif kind == "mut":
-                            in_mutual = max(0, in_mutual - 1)
-                        in_pub_sec = prev_pub
-                    else:
-                        eparts = ename.split(".")
-                        while stack:
-                            kind, parts, sname, prev_pub = stack.pop()
-                            if kind == "mut":
-                                in_mutual = max(0, in_mutual - 1)
-                                in_pub_sec = prev_pub
-                                continue
-                            if kind == "sec":
-                                in_pub_sec = prev_pub
-                                if sname == ename:
-                                    break
-                                continue
-                            del ns[-len(parts) :]
-                            in_pub_sec = prev_pub
-                            if parts == eparts:
-                                break
-                            if len(parts) > len(eparts) and parts[-len(eparts) :] == eparts:
-                                rem = parts[: -len(eparts)]
-                                stack.append(("ns", rem, ".".join(rem), prev_pub))
-                                ns.extend(rem)
-                                break
-                            if len(eparts) > len(parts) and eparts[-len(parts) :] == parts:
-                                eparts = eparts[: -len(parts)]
-                                continue
-                            break
-                continue
-        if s[0] not in _M7_FIRST_CHARS:
-            continue
-        is_col0 = clean_ln[0] not in " \t"
-        if not is_col0:
-            raw_orig = raw_lines[idx] if idx < n_raw else ""
-            if (raw_orig and raw_orig[0] not in " \t") or (
-                states is not None and idx < n_states and states[idx][0] > 0
-            ):
-                is_col0 = True
-        if not is_col0 and in_mutual == 0:
-            continue
-        cmd = _strip_cmd_prefixes(s) if s[0] in "@aosuv" else s
-        if not cmd:
-            continue
-        if is_col0:
-            if cmd.startswith("namespace "):
-                m_ns = _M7_NS_RE.match(cmd)
-                if m_ns:
-                    parts = m_ns.group(1).split(".")
-                    stack.append(("ns", parts, m_ns.group(1), in_pub_sec))
-                    ns.extend(parts)
-                    continue
-            if "section" in cmd:
-                m_sec = _M7_SEC_RE.match(cmd)
-                if m_sec:
-                    mods = m_sec.group("mods").split()
-                    if "private" in mods:
-                        new_pub = False
-                    elif "public" in mods:
-                        new_pub = True
-                    else:
-                        new_pub = in_pub_sec
-                    stack.append(("sec", [], m_sec.group("name"), in_pub_sec))
-                    in_pub_sec = new_pub
-                    continue
-            if "mutual" in cmd:
-                m_mut = _M7_MUT_RE.match(cmd)
-                if m_mut:
-                    mods = m_mut.group("mods").split()
-                    if "private" in mods:
-                        new_pub = False
-                    elif "public" in mods:
-                        new_pub = True
-                    else:
-                        new_pub = in_pub_sec
-                    stack.append(("mut", [], None, in_pub_sec))
-                    in_pub_sec = new_pub
-                    in_mutual += 1
-                    continue
-        m_d = _M7_DECL_RE.match(cmd)
-        if not m_d:
-            continue
-        mods = set(m_d.group("mods").split())
-        if "private" in mods:
-            continue
-        if is_module and not in_pub_sec and "public" not in mods:
-            continue
-        name = m_d.group("name")
-        if m_d.group("kw_inst") is not None:
-            rest = cmd[m_d.end() :].lstrip()
-            if name in _M7_NON_DECL_NAMES or (
-                rest and not name.startswith("«") and not rest.startswith((":", "(", "{", "[", "⦃"))
-            ):
-                continue
+
+    def _emit_fqn(raw_name: str, lno: int) -> None:
+        name = _normalize_m7_ident(raw_name)
+        if name.startswith("$"):
+            return
         if name.startswith("_root_."):
             fqn = name[len("_root_.") :]
         elif ns:
@@ -765,6 +763,201 @@ def extract_public_fqns(src: str) -> list[tuple[str, int]]:
         else:
             fqn = name
         out.append((fqn, lno))
+
+    for idx, clean_ln in enumerate(lines):
+        line_q_depth = q_depth
+        q_depth = _update_syntax_quote_depth(clean_ln, q_depth)
+        if not clean_ln:
+            continue
+        s = clean_ln.strip()
+        if not s:
+            continue
+        lno = idx + 1
+        if in_attr_depth > 0:
+            in_attr_depth, nxt = _consume_attr_brackets(s, 0, in_attr_depth)
+            if in_attr_depth > 0:
+                continue
+            s = s[nxt:].lstrip()
+            if not s:
+                continue
+            # Remainder of line after closing multiline `@[...]` is treated as top-level.
+            is_col0 = True
+        else:
+            is_col0 = clean_ln[0] not in " \t"
+            if not is_col0:
+                raw_orig = raw_lines[idx] if idx < n_raw else ""
+                if (raw_orig and raw_orig[0] not in " \t") or (
+                    states is not None and idx < n_states and states[idx][0] > 0
+                ):
+                    is_col0 = True
+
+        if pending_inst is not None:
+            saved_mods = pending_inst
+            pending_inst = None
+            inst_rest = _strip_instance_priority(s)
+            m_ih = _M7_IDENT_HEAD_RE.match(inst_rest)
+            if m_ih:
+                raw_name = m_ih.group("name")
+                tail = inst_rest[m_ih.end() :].lstrip()
+                if raw_name not in _M7_NON_DECL_NAMES and (
+                    not tail
+                    or raw_name.startswith("«")
+                    or tail.startswith((":", "(", "{", "[", "⦃"))
+                ):
+                    if "private" not in saved_mods and (
+                        not is_module or in_pub_sec or "public" in saved_mods
+                    ):
+                        _emit_fqn(raw_name, lno)
+                    continue
+            if not is_col0:
+                continue
+
+        # `end` (including indented `end` or `/- doc -/ end`) closes scopes unconditionally.
+        if line_q_depth == 0 and (s == "end" or s.startswith("end ")):
+            m_end = _M7_END_RE.match(s)
+            if m_end:
+                pending_mods.clear()
+                raw_ename = m_end.group(1)
+                if stack:
+                    if raw_ename is None:
+                        kind, parts, prev_pub = stack.pop()
+                        if kind == "ns":
+                            del ns[-len(parts) :]
+                        elif kind == "mut":
+                            in_mutual = max(0, in_mutual - 1)
+                        in_pub_sec = prev_pub
+                    else:
+                        eparts = _split_m7_ident(raw_ename)
+                        while stack:
+                            kind, parts, prev_pub = stack.pop()
+                            if kind == "mut":
+                                in_mutual = max(0, in_mutual - 1)
+                                in_pub_sec = prev_pub
+                                continue
+                            if kind == "sec":
+                                if not parts:
+                                    in_pub_sec = prev_pub
+                                    continue
+                                if parts == eparts:
+                                    in_pub_sec = prev_pub
+                                    break
+                                if len(parts) > len(eparts) and parts[-len(eparts) :] == eparts:
+                                    rem = parts[: -len(eparts)]
+                                    stack.append(("sec", rem, prev_pub))
+                                    break
+                                if len(eparts) > len(parts) and eparts[-len(parts) :] == parts:
+                                    eparts = eparts[: -len(parts)]
+                                    in_pub_sec = prev_pub
+                                    continue
+                                in_pub_sec = prev_pub
+                                continue
+                            del ns[-len(parts) :]
+                            in_pub_sec = prev_pub
+                            if parts == eparts:
+                                break
+                            if len(parts) > len(eparts) and parts[-len(eparts) :] == eparts:
+                                rem = parts[: -len(eparts)]
+                                stack.append(("ns", rem, prev_pub))
+                                ns.extend(rem)
+                                break
+                            if len(eparts) > len(parts) and eparts[-len(parts) :] == parts:
+                                eparts = eparts[: -len(parts)]
+                                continue
+                            break
+                continue
+        if line_q_depth > 0:
+            continue
+        if not is_col0 and in_mutual == 0 and not stack:
+            pending_mods.clear()
+            continue
+        if s[0] not in _M7_FIRST_CHARS:
+            pending_mods.clear()
+            continue
+        cmd, unclosed_attr = _strip_cmd_prefixes(s) if s[0] in "@ailosuv" else (s, 0)
+        if unclosed_attr > 0:
+            in_attr_depth = unclosed_attr
+            continue
+        if not cmd:
+            # Pure `@[...]` attribute line preserves any preceding standalone modifier(s).
+            continue
+        if _M7_MODS_ONLY_RE.match(cmd):
+            pending_mods.extend(cmd.split())
+            continue
+        carry_mods = pending_mods
+        pending_mods = []
+        if is_col0 or stack:
+            if cmd.startswith("namespace "):
+                m_ns = _M7_NS_RE.match(cmd)
+                if m_ns:
+                    parts = _split_m7_ident(m_ns.group(1))
+                    stack.append(("ns", parts, in_pub_sec))
+                    ns.extend(parts)
+                    continue
+            if "section" in cmd:
+                m_sec = _M7_SEC_RE.match(cmd)
+                if m_sec:
+                    mods = set(carry_mods) | set(m_sec.group("mods").split())
+                    if "private" in mods:
+                        new_pub = False
+                    elif "public" in mods:
+                        new_pub = True
+                    else:
+                        new_pub = in_pub_sec
+                    raw_sname = m_sec.group("name")
+                    sparts = _split_m7_ident(raw_sname) if raw_sname else []
+                    stack.append(("sec", sparts, in_pub_sec))
+                    in_pub_sec = new_pub
+                    continue
+            if "mutual" in cmd:
+                m_mut = _M7_MUT_RE.match(cmd)
+                if m_mut:
+                    mods = set(carry_mods) | set(m_mut.group("mods").split())
+                    if "private" in mods:
+                        new_pub = False
+                    elif "public" in mods:
+                        new_pub = True
+                    else:
+                        new_pub = in_pub_sec
+                    stack.append(("mut", [], in_pub_sec))
+                    in_pub_sec = new_pub
+                    in_mutual += 1
+                    continue
+        m_inst = _M7_INST_HEAD_RE.match(cmd)
+        if m_inst:
+            mods = set(carry_mods) | set(m_inst.group("mods").split())
+            rest_inst = _strip_instance_priority(cmd[m_inst.end() :])
+            if not rest_inst:
+                pending_inst = mods
+                continue
+            if "private" in mods:
+                continue
+            if is_module and not in_pub_sec and "public" not in mods:
+                continue
+            m_ih = _M7_IDENT_HEAD_RE.match(rest_inst)
+            if not m_ih:
+                continue
+            raw_name = m_ih.group("name")
+            tail = rest_inst[m_ih.end() :].lstrip()
+            if raw_name in _M7_NON_DECL_NAMES or (
+                tail and not raw_name.startswith("«") and not tail.startswith((":", "(", "{", "[", "⦃"))
+            ):
+                continue
+            _emit_fqn(raw_name, lno)
+            continue
+        m_d = _M7_DECL_RE.match(cmd)
+        if not m_d:
+            continue
+        mods = set(carry_mods) | set(m_d.group("mods").split())
+        if "private" in mods:
+            continue
+        if is_module and not in_pub_sec and "public" not in mods:
+            continue
+        raw_name = m_d.group("name")
+        if m_d.group("kw") == "initialize":
+            tail = cmd[m_d.end() :].lstrip()
+            if raw_name == "do" or not tail.startswith((":", "←")):
+                continue
+        _emit_fqn(raw_name, lno)
     return out
 
 

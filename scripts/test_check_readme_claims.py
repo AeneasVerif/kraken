@@ -1595,6 +1595,177 @@ class TestCompactSchemaDefaultsAndSync(unittest.TestCase):
                 self.assertEqual(len(errs), 1, (label, errs))
                 self.assertIn(label, errs[0])
 
+    def test_r208_remaining_claims_bounds_wrapped_docs_and_manifest_notes(self) -> None:
+        """R208-P1-2 & R208-P2-1: 5 remaining Claims bound modules, WasmGuest dead-branch fix,
+        wrapped dual bounds, BitblastArisca/Bitblast `≤` single bounds, and ByteSem note checks."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pairs = {
+                "Arisca": (
+                    'theorem ariscaX64_entry_bound : c.bound "f" = 784 := rfl\n',
+                    'theorem ariscaArm64_entry_bound : c.bound "f" = 688 := rfl\n',
+                ),
+                "AriscaWasm": (
+                    'theorem ariscaX64WasmFull_bytes_bound_le :\n'
+                    '    c.bound "f" ≤ 32768 := rfl\n'
+                    'theorem ariscaX64WasmGuest_stack_bound :\n'
+                    '    g.bound "g" = 6352 := rfl\n',
+                    'theorem ariscaArm64WasmFull_bytes_bound_le :\n'
+                    '    c.bound "f" ≤ 32768 := rfl\n'
+                    'theorem ariscaArm64WasmGuest_stack_bound :\n'
+                    '    g.bound "g" = 5440 := rfl\n',
+                ),
+                "Bitblast": (
+                    'theorem kb_x64_bound_le : c.bound "f" ≤ 2048 := rfl\n',
+                    'theorem kb_arm64_bound_le : c.bound "f" ≤ 2048 := rfl\n',
+                ),
+                "BitblastArisca": (
+                    "theorem ba_x64_bounds_le : c.bounds.all (fun p => Nat.ble p.2 32768) = true := rfl\n",
+                    "theorem ba_arm64_bounds_le : c.bounds.all (fun p => Nat.ble p.2 32768) = true := rfl\n",
+                ),
+                "WasmSfi": (
+                    'theorem x64WasmCert_bound_le : c.bound "f" ≤ 2048 := rfl\n',
+                    'theorem armWasmCert_bound_le : c.bound "f" ≤ 2048 := rfl\n',
+                ),
+                "WasmSfiBulk": (
+                    'theorem x64BulkCert_bound_le : c.bound "f" ≤ 2048 := rfl\n',
+                    'theorem armBulkCert_bound_le : c.bound "f" ≤ 2048 := rfl\n',
+                ),
+                "VibesatClosed": (
+                    "public theorem vibesatX64GuestBound_def : vibesatX64GuestBound = 1048 := rfl\n",
+                    "public theorem vibesatArm64GuestBound_def : vibesatArm64GuestBound = 864 := rfl\n",
+                ),
+                "CecFrontDoor": (
+                    'theorem cecFd_x64_bound_eq : c.bound "f" = 2120 := rfl\n',
+                    'theorem cecFd_arm64_bound_eq : c.bound "f" = 2016 := rfl\n',
+                ),
+                "CecFrontDoor19": (
+                    'theorem cecFd19_x64_bound_eq : c.bound "f" = 2120 := rfl\n',
+                    'theorem cecFd19_arm64_bound_eq : c.bound "f" = 1952 := rfl\n',
+                ),
+                "CecHybridGuest": (
+                    'theorem cecHyb_x64_guest_bound_eq : c.bound "f" = 6352 := rfl\n',
+                    'theorem cecHyb_arm64_guest_bound_eq : c.bound "f" = 5440 := rfl\n',
+                ),
+                "AigerWitness": (
+                    'theorem wit_x64_bound_eq : c.bound "f" = 192 := rfl\n',
+                    'theorem wit_arm64_bound_eq : c.bound "f" = 192 := rfl\n',
+                ),
+                "AigerBmc": (
+                    'theorem bmc_x64_bound_eq : c.bound "f" = 2104 := rfl\n',
+                    'theorem bmc_arm64_bound_eq : c.bound "f" = 1936 := rfl\n',
+                ),
+                "LcnfRuntimeCore": (
+                    "theorem rtC0CoreCert_bounds_le : c.bounds.all (fun p => Nat.ble p.2 328) = true := rfl\n",
+                    "theorem rtC0CoreArm64Cert_bounds_le : c.bounds.all (fun p => Nat.ble p.2 272) = true := rfl\n",
+                ),
+            }
+            for stem, (x64_src, arm_src) in pairs.items():
+                _write(root / "LeanQbe" / "Claims" / "X64" / f"{stem}.lean", f"module\n{x64_src}")
+                _write(root / "LeanQbe" / "Claims" / "Arm64" / f"{stem}.lean", f"module\n{arm_src}")
+
+            bounds, le_only, le_bounds = crc._extract_claims_stack_bounds_detailed(root)
+            self.assertEqual(bounds[("X64", "AriscaWasm")], 6352)
+            self.assertEqual(bounds[("Arm64", "AriscaWasm")], 5440)
+            self.assertEqual(le_bounds[("X64", "AriscaWasm")], 32768)
+            self.assertEqual(bounds[("X64", "Bitblast")], 2048)
+            self.assertEqual(bounds[("Arm64", "Bitblast")], 2048)
+            self.assertEqual(bounds[("X64", "WasmSfi")], 2048)
+            self.assertEqual(bounds[("X64", "WasmSfiBulk")], 2048)
+            self.assertEqual(bounds[("X64", "VibesatClosed")], 1048)
+            self.assertEqual(bounds[("Arm64", "VibesatClosed")], 864)
+            self.assertIn(("X64", "Bitblast"), le_only)
+            self.assertIn(("X64", "BitblastArisca"), le_only)
+
+            # Manifest notes check catches ByteSem/Arisca under-claims (`704 B`, `672 B`).
+            ok_manifest = [
+                {
+                    "id": "arisca_x64v2_native",
+                    "file": "LeanQbe/Claims/X64/ByteSem.lean",
+                    "notes": "Closed ARiSCA Realization (abiClean checked, 784 B stack).",
+                    "verdicts": ["20_accept_circuit"],
+                },
+                {
+                    "id": "arisca_arm64v2_native",
+                    "file": "LeanQbe/Claims/Arm64/ByteSem.lean",
+                    "notes": "Closed ARiSCA Realization (abiClean checked, 688 B stack).",
+                    "verdicts": ["20_accept_circuit"],
+                },
+            ]
+            self.assertEqual(crc.check_manifest_stack_bounds(root, ok_manifest), [])
+
+            bad_manifest = [
+                {
+                    "id": "arisca_x64v2_native",
+                    "file": "LeanQbe/Claims/X64/ByteSem.lean",
+                    "notes": "Closed ARiSCA Realization (abiClean checked, 704 B stack).",
+                    "verdicts": ["20_accept_circuit"],
+                },
+                {
+                    "id": "arisca_arm64v2_native",
+                    "file": "LeanQbe/Claims/Arm64/ByteSem.lean",
+                    "notes": "Closed ARiSCA Realization (abiClean checked, 672 B stack).",
+                    "verdicts": ["20_accept_circuit"],
+                },
+            ]
+            errs_m = crc.check_manifest_stack_bounds(root, bad_manifest)
+            self.assertEqual(len(errs_m), 2, errs_m)
+            self.assertIn("704 B stack", errs_m[0])
+            self.assertIn("672 B stack", errs_m[1])
+
+            # Wrapped bullets, WasmGuest-only line, and `≤` BitblastArisca/Bitblast single bounds.
+            doc = root / "docs" / "details_and_claims.md"
+            good_md = (
+                "- **`baCert` (`Bitblast + ARiSCA`):**\n"
+                "  [Claims/X64/BitblastArisca.lean](../LeanQbe/Claims/X64/BitblastArisca.lean) and\n"
+                "  [Claims/Arm64/BitblastArisca.lean](../LeanQbe/Claims/Arm64/BitblastArisca.lean) link\n"
+                "  host (`≤ 32,768 B` host stack) over any guest (`≤ 30,720 B` stack).\n"
+                "- **Bitblast (`kbCert`):**\n"
+                "  [Claims/X64/Bitblast.lean](../LeanQbe/Claims/X64/Bitblast.lean) proves\n"
+                "  UNSAT soundness (`≤ 2,048 B` stack).\n"
+                "- **Wasm-sandboxed ARiSCA host & materialized `WasmGuest`:**\n"
+                "  [Claims/X64/AriscaWasm.lean](../LeanQbe/Claims/X64/AriscaWasm.lean) provides the\n"
+                "  host wrapper (`≤ 32,768 B` stack) and `WasmGuest` certificate\n"
+                "  (`6,352 B` x86-64 / `5,440 B` Arm64 guest stack).\n"
+                "- `CecFrontDoor` (`2,120 B` / `2,016 B` stack) & `CecFrontDoor19` (`2,120 B` /\n"
+                "  `1,952 B` stack): AIGER 1.9 front door.\n"
+                "- C++20 `WasmGuest` (`6,352 B` / `5,440 B` guest stack) in standalone note.\n"
+                "- `AigerWitness` (`192 B` / `192 B` stack) & `AigerBmc` (`2,104 B` /\n"
+                "  `1,936 B` stack): HWMCC BMC.\n"
+                "- **LCNF:**\n"
+                "  [Claims/X64/LcnfRuntimeCore.lean](../LeanQbe/Claims/X64/LcnfRuntimeCore.lean)\n"
+                "  pure-C0 runtime (`≤ 328 B` / `≤ 272 B` stack).\n"
+            )
+            _write(doc, good_md)
+            self.assertEqual(crc.check_readme_stack_bounds(root, doc, good_md), [])
+
+            for label, old, new in (
+                ("BitblastArisca", "`≤ 32,768 B` host stack", "`≤ 32,000 B` host stack"),
+                ("Bitblast", "`≤ 2,048 B` stack", "`≤ 2,000 B` stack"),
+                ("AriscaWasm", "host wrapper (`≤ 32,768 B` stack)", "host wrapper (`≤ 32,000 B` stack)"),
+                ("CecFrontDoor19", "`2,120 B` /\n  `1,952 B` stack", "`2,120 B` /\n  `1,960 B` stack"),
+                ("CecHybridGuest", "C++20 `WasmGuest` (`6,352 B` / `5,440 B` guest stack)", "C++20 `WasmGuest` (`6,352 B` / `5,400 B` guest stack)"),
+                ("AigerBmc", "`2,104 B` /\n  `1,936 B` stack", "`2,104 B` /\n  `1,900 B` stack"),
+                ("LcnfRuntimeCore", "`≤ 328 B` / `≤ 272 B` stack", "`≤ 312 B` / `≤ 272 B` stack"),
+            ):
+                bad_md = good_md.replace(old, new, 1)
+                errs = crc.check_readme_stack_bounds(root, doc, bad_md)
+                self.assertTrue(errs, (label, old))
+                self.assertTrue(any(label in e for e in errs), (label, errs))
+
+        # Live repo extraction check for all 5 newly covered Claims modules.
+        live = crc._extract_claims_stack_bounds(REPO_ROOT)
+        self.assertEqual(live.get(("X64", "AriscaWasm")), 6352)
+        self.assertEqual(live.get(("Arm64", "AriscaWasm")), 5440)
+        self.assertEqual(live.get(("X64", "Bitblast")), 2048)
+        self.assertEqual(live.get(("Arm64", "Bitblast")), 2048)
+        self.assertEqual(live.get(("X64", "WasmSfi")), 2048)
+        self.assertEqual(live.get(("Arm64", "WasmSfi")), 2048)
+        self.assertEqual(live.get(("X64", "WasmSfiBulk")), 2048)
+        self.assertEqual(live.get(("Arm64", "WasmSfiBulk")), 2048)
+        self.assertEqual(live.get(("X64", "VibesatClosed")), 1048)
+        self.assertEqual(live.get(("Arm64", "VibesatClosed")), 864)
+
 
 if __name__ == "__main__":
     unittest.main()
