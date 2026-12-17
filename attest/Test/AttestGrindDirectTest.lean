@@ -37,6 +37,12 @@ open LeanQbe.T.Examples.GrindCheckers.Linarith
 open LeanQbe.T.Examples.GrindCheckers.WasmHost
 open LeanQbe.T.Examples.GrindCheckers.LinarithDirect
 
+set_option maxRecDepth 8192 in
+/-- Pre-proved first-order `TFlat` `opsDet` certificate for `lfkDirectFlatUnit` (`O(1)` lookup). -/
+@[qbe_ops_det lfkDirectFlatUnit] public theorem lfkDirectFlatUnit_opsDet :
+    lfkDirectFlatUnit.mod.opsDet = true :=
+  qbeUnit_opsDet_of_flatFns lfkDirectFlatUnit lfkDirectFlat.flatFns rfl rfl
+
 private abbrev cycle3Words : List (BitVec 64) :=
   [BitVec.ofNat 64 (lfkMagic + 3 * 2 ^ 32), BitVec.ofNat 64 (3 + 9 * 2 ^ 32),
    BitVec.ofNat 64 (0 + 3 * 256), 0#64, 3#64, 1#64, 18446744073709551614#64,
@@ -113,37 +119,43 @@ run_meta do
   unless found == some ``LeanQbeTest.T.GrindDirectLinarith.Real.lfkDirectReal do
     throwError "expected findNativeRealization? = lfkDirectReal, got {found}"
 
+  let vk ← isVerifiedKernelMode
   let axs ← collectAxioms ``test_lfk_direct_open_term_attested
-  let isNatObs (n : Name) : Bool :=
-    (n.toString.splitOn "_native_obs").length > 1 &&
-    (n.toString.splitOn "_native_obs_unpinned").length == 1
-  let isIntObs (n : Name) : Bool :=
-    (n.toString.splitOn "_interp_obs").length > 1
-  let obsAxs := axs.filter fun n => isNatObs n || isIntObs n
-  unless obsAxs.size == 1 do
-    throwError "expected exactly 1 narrow observation axiom, got {obsAxs} (all: {axs})"
-  for ax in axs do
-    unless allowedStd3Axioms.contains ax || obsAxs.contains ax do
-      throwError "unexpected axiom outside std3 + obs: {ax}"
-  let some ax := obsAxs[0]? | throwError "missing observation axiom"
-  let some ci := env.find? ax | throwError "{ax}: missing axiom"
-  unless ci.isAxiom do throwError "{ax}: expected axiom"
-  if onHost && !wxMode then
-    unless isNatObs ax do
-      throwError "expected _native_obs on x86-64 host, got {axs}"
-    unless ci.type.getAppFn.isConstOf ``CodeImage.Returns do
-      throwError "{ax}: expected CodeImage.Returns, got {ci.type}"
-    unless (← loadedImages) == 1 do
-      throwError "expected loadedImages=1 on native x86-64 run, got {← loadedImages}"
-  else
-    unless isIntObs ax do
-      throwError "expected _interp_obs fallback (wx={wxMode} host={onHost}), got {axs}"
-    let (``Eq, #[_, lhs, _]) := ci.type.getAppFnArgs
-      | throwError "{ax}: expected Eq, got {ci.type}"
-    unless lhs.getAppFn.isConstOf ``interpFlatNatResult do
-      throwError "{ax}: expected interpFlatNatResult LHS, got {lhs}"
+  if vk then
+    for ax in axs do
+      unless allowedStd3Axioms.contains ax do
+        throwError "unexpected axiom outside std3: {ax} (all: {axs})"
     unless (← loadedImages) == 0 do
-      throwError "expected loadedImages=0 under fallback, got {← loadedImages}"
+      throwError "expected loadedImages=0 under in-kernel Qbe3Wp JIT, got {← loadedImages}"
+  else
+    let isNatObs (n : Name) : Bool :=
+      (n.toString.splitOn "_native_obs").length > 1 &&
+      (n.toString.splitOn "_native_obs_unpinned").length == 1
+    let isIntObs (n : Name) : Bool :=
+      (n.toString.splitOn "_interp_obs").length > 1
+    let obsAxs := axs.filter fun n => isNatObs n || isIntObs n
+    unless obsAxs.size == 1 do
+      throwError "expected exactly 1 narrow observation axiom, got {obsAxs} (all: {axs})"
+    for ax in axs do
+      unless allowedStd3Axioms.contains ax || obsAxs.contains ax do
+        throwError "unexpected axiom outside std3 + obs: {ax}"
+    let some ax := obsAxs[0]? | throwError "missing observation axiom"
+    let some ci := env.find? ax | throwError "{ax}: missing axiom"
+    unless ci.isAxiom do throwError "{ax}: expected axiom"
+    if onHost && !wxMode then
+      unless isNatObs ax do throwError "expected _native_obs on x86-64 host, got {axs}"
+      unless ci.type.getAppFn.isConstOf ``CodeImage.Returns do
+        throwError "{ax}: expected CodeImage.Returns, got {ci.type}"
+      unless (← loadedImages) == 1 do
+        throwError "expected loadedImages=1 on native x86-64 run, got {← loadedImages}"
+    else
+      unless isIntObs ax do throwError "expected _interp_obs fallback, got {axs}"
+      let (``Eq, #[_, lhs, _]) := ci.type.getAppFnArgs
+        | throwError "{ax}: expected Eq interp observation axiom, got {ci.type}"
+      unless lhs.getAppFn.isConstOf ``interpFlatNatResult do
+        throwError "{ax}: expected interpFlatNatResult LHS, got {lhs}"
+      unless (← loadedImages) == 0 do
+        throwError "expected loadedImages=0 on interp fallback, got {← loadedImages}"
 
   -- Negative SAT probe (0 axioms minted): replacing `<` with `≤` must reject (`rc = 0`).
   let wl := lfkDirectWorkBytes 3 1
@@ -152,8 +164,8 @@ run_meta do
   unless satRes.rc == 0 do
     throwError "SAT cycle3 must be rejected (rc=0), got rc={satRes.rc}"
 
-  logInfo m!"AttestGrindDirectTest: PASS (onHost={onHost}, wxMode={wxMode}, \
-    loadedImages={← loadedImages}, obs={ax})"
+  logInfo m!"AttestGrindDirectTest: PASS (vk={vk}, onHost={onHost}, wxMode={wxMode}, \
+    loadedImages={← loadedImages})"
 
 end
 

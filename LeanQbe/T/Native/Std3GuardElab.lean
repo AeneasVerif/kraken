@@ -572,13 +572,12 @@ private def kEqM (a b : Expr) : MetaM Bool := (fun e l => (Kernel.isDefEq e l a 
 private partial def hbAll e0 := let e := cM e0; if e.isHeadBetaTarget then hbAll e.headBeta else e
 private def chkPrfK (baseE curE : Env) (prf ty : Expr) := match Kernel.check curE {} prf with
  | .ok kt => if (Kernel.isDefEq curE {} kt ty).toOption !=some true then none else Id.run do { let
-  (bC,cC) := (cK baseE,cK curE); let mut (v,q,out) : NS × Array Name × Array Name := ({},
-  prf.getUsedConstants,#[]); while !q.isEmpty do { let d := q.back!; q := q.pop; if nsHas v d then
-  { continue }; v := nsIns v d; if (bC.find? d).isSome then { out := out.push d } else if let some
-  ci := cC.find? d then { if ci.isAxiom&&!(mirror% allowedStd3Axioms).contains d then { return none
-  }; let p x (r : Array Name) := if nsHas v x then r else r.push x; let t := ci.type.foldConsts q p;
-  q := (ci.value? true).elim t (·.foldConsts t p) } else { return none } }; return some out }
- | _ => none
+  (bC,cC) := (cK baseE,cK curE); let mut (v,q,out) := (({} : NS),prf.getUsedConstants,#[]); while
+  !q.isEmpty do { let d := q.back!; q := q.pop; if nsHas v d then { continue }; v := nsIns v d; if
+  (bC.find? d).isSome then { out := out.push d } else if let some ci := cC.find? d then { if
+  ci.isAxiom&&!(mirror% allowedStd3Axioms).contains d then { return none }; let p x (r : Array Name)
+  := if nsHas v x then r else r.push x; let t := ci.type.foldConsts q p; q := (ci.value? true).elim
+  t (·.foldConsts t p) } else { return none } }; return some out } | _ => none
 private partial def chkStructDec (env : Env) (rP : HashMap Name Nat) (oS sS : FV) (sC : Array (Bool
  × Expr × Name × Array Expr)) (fl : Nat) (e0 : Expr) : MetaM Bool := do { if fl==0 then
  { return false }; let (f',e,go,eF) := (fl-1,hbAll e0,chkStructDec env rP,env.find?); let isO a :=
@@ -954,7 +953,8 @@ private def updImp (k? : Option ImportStamp) (c : Std3Config) (a : Array (Nat ×
  get).elim (1,{},true) fun (g,k0,c0,v) => if k0==k&&c0==c then (g,v,false) else (g+1,{},true); let
  v1 := a.foldl (·.insert ·) v0; if chg||!a.isEmpty then { set (some (g1,k,c,v1)) }; pure (g1,v1) }
 structure Std3Session where private mk ::
- private st : Std3Config × Option ImportStamp × Nat × VS := ({}, none, 0, {}) deriving Inhabited
+ private st : Std3Config × Option ImportStamp × Nat × HashSet (Nat × Name) := ({}, none, 0, {})
+ deriving Inhabited
 def ensureStd3ClosedOfTypeIn (s : Std3Session) (h e : Expr) (c : Std3Config := {}) : MetaM
  Std3Session := do { let k? ← importStamp? (← getEnv); let (g0,i0) ← updImp k? c; let (sc,st,sg,sv)
  := s.st; let s0 := if !k?.isSome||sc !=c||st !=k?||sv.isEmpty||sg==g0 then i0 else if i0.isEmpty

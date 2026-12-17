@@ -16,7 +16,6 @@ Pure `<= std3` (`0` host images, `0` `MetaM`) `pxbar2x15Cert`
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace Bao1xOssBusNetlist.OssBusWordPkgs
 
@@ -44,14 +43,11 @@ public section
   ⟨#[fnPxSFifo, fnPxAddr15Rd, fnPxAddr15Wr, fnPxSRegRd, fnPxSRegWr,
      fnPxMRdS2, fnPxMWrS2, fnPx2x15Wr, fnPx2x15Rd, fnPx2x15Top]⟩
 
-set_option maxHeartbeats 700000 in
-private theorem fnPx2x15Wr_u32 : modWordFnWordsU32 fnPx2x15Wr = true := rfl
+private theorem fnPx2x15Wr_u32 : modWordFnWordsU32 fnPx2x15Wr = true := by decide +kernel
 
-set_option maxHeartbeats 700000 in
-private theorem fnPx2x15Rd_u32 : modWordFnWordsU32 fnPx2x15Rd = true := rfl
+private theorem fnPx2x15Rd_u32 : modWordFnWordsU32 fnPx2x15Rd = true := by decide +kernel
 
-set_option maxHeartbeats 700000 in
-private theorem fnPx2x15Top_u32 : modWordFnWordsU32 fnPx2x15Top = true := rfl
+private theorem fnPx2x15Top_u32 : modWordFnWordsU32 fnPx2x15Top = true := by decide +kernel
 
 private theorem px2x15_calleesOk :
     CalleesOk pkgPxbar2x15 9 px2x15TopCallees
@@ -106,21 +102,17 @@ def pxbar2x15Cert : OssModWordCert pkgPxbar2x15 qOssPxbar2x15Full where
   callees := px2x15TopCallees
   hRoot := rfl
   hCallees := px2x15_calleesOk
-  hPkgParse := parseModWordPkg_encodeModWordPkgSized pkgPxbar2x15 (by decide) fun f hf => by
-    change f ∈ [fnPxSFifo, fnPxAddr15Rd, fnPxAddr15Wr, fnPxSRegRd, fnPxSRegWr,
-      fnPxMRdS2, fnPxMWrS2, fnPx2x15Wr, fnPx2x15Rd, fnPx2x15Top] at hf
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact fnPxSFifo_u32
-    · exact fnPxAddr15Rd_u32
-    · exact fnPxAddr15Wr_u32
-    · exact fnPxSRegRd_u32
-    · exact fnPxSRegWr_u32
-    · exact fnPxMRdS2_u32
-    · exact fnPxMWrS2_u32
-    · exact fnPx2x15Wr_u32
-    · exact fnPx2x15Rd_u32
-    · exact fnPx2x15Top_u32
+  hPkgParse := parseModWordPkg_encodeModWordPkgSized pkgPxbar2x15 (by decide)
+    (List.forall_mem_cons.mpr ⟨fnPxSFifo_u32,
+     List.forall_mem_cons.mpr ⟨fnPxAddr15Rd_u32,
+     List.forall_mem_cons.mpr ⟨fnPxAddr15Wr_u32,
+     List.forall_mem_cons.mpr ⟨fnPxSRegRd_u32,
+     List.forall_mem_cons.mpr ⟨fnPxSRegWr_u32,
+     List.forall_mem_cons.mpr ⟨fnPxMRdS2_u32,
+     List.forall_mem_cons.mpr ⟨fnPxMWrS2_u32,
+     List.forall_mem_cons.mpr ⟨fnPx2x15Wr_u32,
+     List.forall_mem_cons.mpr ⟨fnPx2x15Rd_u32,
+     List.forall_mem_cons.mpr ⟨fnPx2x15Top_u32, List.forall_mem_nil _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩)
 
 #assert_std3 pxbar2x15Cert
 

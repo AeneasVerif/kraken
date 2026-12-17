@@ -38,6 +38,7 @@ BORINGSSL_C0_FILES: tuple[str, ...] = (
     "Src/Ssl/BioSsl.lean",
     "Src/Ssl/SslLib.lean",
     "Src/Ssl/Tls13PskMtls.lean",
+    "Src/Ssl/Tls13M7Adapters.lean",
 )
 
 BORINGSSL_ALL_CODE_FILES: tuple[str, ...] = (

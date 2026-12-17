@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0Completeness
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0CardDuality
 public import LeanQbe.T.Examples.NumOpt.Spec.Convex.DualGapTermination
+import Init.Data.Rat.Lemmas
 
 /-!
 # `NumOpt.Spec.L0.L0CardCompleteness`: Pure Tier-0 Completeness Theory for `L0Card` BnB (`<= std3`)

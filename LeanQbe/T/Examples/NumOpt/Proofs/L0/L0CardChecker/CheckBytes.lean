@@ -1903,9 +1903,7 @@ private theorem cb_top_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               (fun _ mMid hmMid => hk h4 h5 h6 h7 mMid hwGe64 hmMid) (fun J hJ => ?_)
             sym => fsteps; tactic => dsimp only [ivNInfBits, ivPInfBits]; assumption
 
-public section
-
-theorem bwen_l0_card_check_bytes_wp (Γ : Env)
+public theorem bwen_l0_card_check_bytes_wp (Γ : Env)
     (hSubLo : Γ.Has "f64_sub_lo" f64SubLoSpec)
     (hSubHi : Γ.Has "f64_sub_hi" f64SubHiSpec)
     (hMulHi : Γ.Has "f64_mul_hi" f64MulHiSpec)
@@ -1975,8 +1973,6 @@ theorem bwen_l0_card_check_bytes_wp (Γ : Env)
     hFlagsEq hKEq hDminEq hNcEq hNeEq hCompPtrEq
     hLayout hpwsB hcwsB hCertSp hValP hValEff hObbtHyp hValidP hLam0Fin
     hsb0Wf hStFields (hNcEq' ▸ hEtaEq' ▸ hCsOk) hPackCb hmCsPre hQ
-
-end
 
 #assert_std3 bwen_l0_card_check_bytes_wp
 

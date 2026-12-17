@@ -546,6 +546,29 @@ public theorem detFloatFn_noStackAlloc {fn : Fn} (hwf : fn.Wf) :
       (hwf K (fun _ => Unit) KL (fun _ => Unit) (Tup.levels fn.as 0) (Tup.units fn.as))]
   exact detFloatExpr_noStackAlloc _
 
+/-- Direct `Module` check for absence of `.stackalloc` avoiding `reifyFunc`/`toTFlat`. -/
+@[expose] public def moduleExprNoStackAlloc (M : Module) : Bool :=
+  M.fns.all fun fn => exprNoStackAlloc (fn.body (fun _ => Unit) (fun _ => Unit) (Tup.units fn.as))
+
+/-- Prove `M.noStackAlloc = true` directly from `moduleExprNoStackAlloc M = true` (zero
+`toTFlat`!). -/
+public theorem module_noStackAlloc_of_exprNoStackAlloc {M : Module}
+    (hwf : ∀ fn ∈ M.fns, fn.Wf) (h : moduleExprNoStackAlloc M = true) :
+    M.noStackAlloc = true := by
+  rw [Module.noStackAlloc, List.all_eq_true]
+  intro fn hfn
+  dsimp only [Fn.noStackAlloc, reifyFunc]
+  rw [toTFlat_noStackAlloc_eq_of_wf
+    ((hwf fn hfn) K (fun _ => Unit) KL (fun _ => Unit) (Tup.levels fn.as 0) (Tup.units fn.as))]
+  exact List.all_eq_true.mp h fn hfn
+
+/-- Prove `U.mod.noStackAlloc = true` directly from `moduleExprNoStackAlloc U.mod = true`. -/
+public theorem qbeUnit_noStackAlloc_of_exprNoStackAlloc (U : QbeUnit)
+    (h : moduleExprNoStackAlloc U.mod = true) : U.mod.noStackAlloc = true :=
+  module_noStackAlloc_of_exprNoStackAlloc (fun fn hfn => by
+    obtain ⟨pre, post, hsplit⟩ := List.mem_iff_append.mp hfn
+    exact (U.bodyEnv_ok.fnsOk pre fn post hsplit).1) h
+
 /-- `detFloatMod` preserves `noStackAlloc = true` for any well-formed module. -/
 public theorem detFloatMod_noStackAlloc {M : Module} (hwf : ∀ fn ∈ M.fns, fn.Wf)
     (hno : M.noStackAlloc = true) : (detFloatMod M).noStackAlloc = true := by
@@ -2127,6 +2150,26 @@ public theorem detFloatMod_qbe3WrapMod (M : Module) (wrapNm fn : Sym) (numIns : 
   dsimp only [detFloatMod, qbe3WrapMod]
   rw [List.map_append, List.map_singleton]; rfl
 
+/-- Direct `O(1)` `Qbe3WpSingleton` constructor for ANY `noStackAlloc`, `≤ 3`-buffer `NativeProc`
+wrapped via `qbe3WrapMod (detFloatMod P.unit.mod)` — ZERO `opsDet`, ZERO float proofs! -/
+public theorem qbe3WpSingleton_detFloatMod_wrapped {P : NativeProc} {wrapNm : Sym}
+    {bs : Array SizedBytes}
+    (hext : P.unit.mod.externs = []) (hno : P.unit.mod.noStackAlloc = true)
+    (hfresh : wrapNm ∉ P.unit.mod.fns.map Fn.name)
+    (h3 : bs.size + P.abi.scratch.size ≤ 3)
+    (hdom : P.dom (sizedInputs bs) = true)
+    (hfit : let p := qbe3PackBufs bs P.abi.scratch
+            p.1.size + p.2.1.size + p.2.2.size ≤ qbe3MaxBytes) :
+    let p := qbe3PackBufs bs P.abi.scratch
+    Qbe3WpSingleton (qbe3WrapMod (detFloatMod P.unit.mod) wrapNm P.fn bs.size P.abi.args.toList)
+      wrapNm p.1 p.2.1 p.2.2 := by
+  dsimp only
+  obtain ⟨wProc, hmod, hfn, habi, hwDom⟩ := qbe3Wrap_in3Scr0_exists hext hfresh h3 hdom hfit
+  have h := qbe3WpSingleton_detFloatMod_in3Scr0 (P := wProc)
+    (hmod ▸ hext) (hmod ▸ qbe3WrapMod_noStackAlloc hno) habi _ _ _ hwDom hfit
+  rw [hmod, hfn, detFloatMod_qbe3WrapMod] at h
+  exact h
+
 /-- Zero-axiom `NativeProc.Returns` bridge for ANY wrapped `≤ 3`-buffer `NativeProc` (`outs = #[]`)
 executed via `qbe3WrapMod (detFloatMod P.unit.mod)`. -/
 public theorem nativeProc_returns_of_detFloatMod_wrapped_noOut {P : NativeProc} {wrapNm : Sym}
@@ -2256,6 +2299,9 @@ public theorem nativeProc_returns_of_detFloatMod_wrapped_out1_zero {P : NativePr
 #assert_std3 detFloatMod_namesNodup
 #assert_std3 exprNoStackAlloc
 #assert_std3 blocksNoStackAlloc
+#assert_std3 moduleExprNoStackAlloc
+#assert_std3 module_noStackAlloc_of_exprNoStackAlloc
+#assert_std3 qbeUnit_noStackAlloc_of_exprNoStackAlloc
 #assert_std3 detFloatFn_noStackAlloc
 #assert_std3 detFloatMod_noStackAlloc
 #assert_std3 detFloatMod_noStackAlloc_of_ok
@@ -2281,6 +2327,7 @@ public theorem nativeProc_returns_of_detFloatMod_wrapped_out1_zero {P : NativePr
 #assert_std3 nativeProc_returns_of_detFloatMod_in1Scr2
 #assert_std3 nativeProc_returns_of_detFloatMod_in3Scr0
 #assert_std3 detFloatMod_qbe3WrapMod
+#assert_std3 qbe3WpSingleton_detFloatMod_wrapped
 #assert_std3 nativeProc_returns_of_detFloatMod_wrapped_noOut
 #assert_std3 nativeProc_returns_of_detFloatMod_wrapped_out1
 #assert_std3 nativeProc_returns_of_detFloatMod_wrapped_out1_zero

@@ -24,7 +24,7 @@ rtC0CoreArm64Cert` (`80` pure-C0 runtime functions, `exits = ["lcnf_panic"]`, `n
 1. `recDemoArm64ProgCert`: `1`-chunk `.recBudgetSCC` user certificate with
    `ext := rtC0CoreArm64AllExt`.
 2. `recDemoArm64Cert`: closed `81`-function `LinkedCertScc` (`maxBound = 2048`,
-   `bound recDemoListSumName = 768`).
+   `bound recDemoListSumName = 872`).
 3. `recDemoArm64_listSum_fnSpec`: source-level `armTarget.Defined` + `armTarget.FnSpec` via
    `LinkedCertScc.fnSpec_host_src_of_le`.
 4. `recDemoArm64_listSum_10_20_30_run` & `recDemoArm64_listSum_nil_run`: closed concrete AArch64

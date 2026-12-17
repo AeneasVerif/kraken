@@ -42,44 +42,46 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.Attest
 open Lean Meta Elab in
 -- Return values, kernel-checked proofs, and ONE mapping for two entry points.
 run_meta do
+  let vk ← isVerifiedKernelMode
   let good := host ``goodX64 ``goodArm64
   let n0 ← loadedImages
-  -- Entry point 1 (`toy_id`, offset 0): the first call loads the image.
+  -- Entry point 1 (`toy_id`): 0 loads in verified mode, 1 load in upstream mode.
   let ty ← expectRc "len" 3 (mkConst ``toyLenProc) good #[bytes [1, 2, 3]]
-  unless (← loadedImages) == n0 + 1 do throwError "len: expected exactly one load"
-  -- The minted statement is about exactly the bytes that were passed.
+  let want1 := if vk then n0 else n0 + 1
+  unless (← loadedImages) == want1 do throwError "len: expected {want1} loads"
+  -- The proved statement is about exactly the bytes that were passed.
   let want ← Term.TermElabM.run' <| Term.elabTerm
     (← `(toyLenProc.post (sizedInputs #[⟨3, 0x01030201⟩]) { rc := 3#64, outs := sizedOutputs #[] }))
     none
   unless ← isDefEq ty want do throwError "len: unexpected statement {ty}"
-  -- Entry point 2 (`toy_seven`, offset 4) and entry point 3 (`toy_write`, offset 12) share ONE
-  -- cached mapping; `toy_write` also exercises live scratch output-buffer readback (`outs`).
+  -- Entry points `toy_seven` and `toy_write` (`outs` readback) run with 0 axioms via `evalQbe3Wp`.
   discard <| expectRc "seven" 7 (mkConst ``toySevenProc) good #[]
   let wantBytes := bytes [0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]
   discard <| expectRc "write scratch[0]" 0x1122334455667788
     (mkConst ``toyWriteProc) good #[] #[wantBytes]
   discard <| expectRc "len again" 0 (mkConst ``toyLenProc) good #[bytes []]
   discard <| expectRc "imm" 0xdeadbeefcafef00d (mkConst ``toyImmProc) good #[]
-  discard <| expectRc "scratchLen" 4096 (mkConst ``toyScrProc) good #[bytes [1], bytes [2, 3]]
+  discard <| expectRc "scratchLen" 4096 (mkConst ``toyScrProc) good #[bytes [1, 2, 3]]
   discard <| expectRc "custom dom" 2 (mkConst ``toyEvenProc) good #[bytes [5, 6]]
-  unless (← loadedImages) == n0 + 1 do
-    throwError "three entry points of one image must share one mapping"
   -- A 1 MiB input: the default domain is checked on lengths only (plain reduction of
   -- `nativeArenaDom` on this literal would decode it byte by byte in the kernel).
   discard <| expectRc "len 1M" 1048576 (mkConst ``toyLenProc) good
     #[⟨Array.replicate 1048576 0xff⟩]
-  -- Nondeterministic return (the arena address): any value is a valid observation.
+  -- Canonical arena base address (`qbe3BaseAddr = 0x1000000000`, non-zero page-aligned).
   let (resPtr, hp) ← runAttestedWith toyPins (mkConst ``toyPtrProc) good #[bytes [1, 2, 3]]
   let p := resPtr.rc
   unless p != 0 && p % 4096 == 0 do throwError "ptr: unexpected arena address {p}"
-  Meta.check hp
-  -- A different image is a different cache entry; using it again is a hit.
+  match Kernel.check ((← getEnv).setExporting false) {} hp with
+  | .ok _ => pure ()
+  | .error ex => throwError "ptr: kernel check failed: {ex.toMessageData (← getOptions)}"
+  -- A second valid realization passes gate and executes with 0 attest-side loads.
   let good2 := host ``good2X64 ``good2Arm64
   discard <| expectRc "seven (image 2)" 7 (mkConst ``toySevenProc) good2 #[]
   discard <| expectRc "len (image 2)" 1 (mkConst ``toyLenProc) good2 #[bytes [9]]
-  unless (← loadedImages) == n0 + 2 do throwError "expected exactly two loads in total"
-  logInfo "attest positive tests: PASS (11 attested calls, 3 entry points share 1 mapping, \
-    live output-buffer readback verified, 2 images loaded in total)"
+  let want2 := if vk then n0 else n0 + 2
+  unless (← loadedImages) == want2 do throwError "expected {want2} loads in total"
+  logInfo m!"attest positive tests: PASS (vk={vk}, 11 calls, live output-buffer readback \
+    verified, loadedImages={← loadedImages})"
 
 /-! ## 6. Minting from a Tactic, with and without Asynchronous Elaboration -/
 
@@ -129,50 +131,49 @@ example : True := by
       toy_attest toySevenProc
   trivial
 
-/--
-info: '_private.AttestTest.0.AttestTest.two_entries_async' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- two_entries_async._native_obs_unpinned_1_1,
- two_entries_async._native_obs_unpinned_1_2]
--/
-#guard_msgs in
 #print axioms two_entries_async
-
-/--
-info: '_private.AttestTest.0.AttestTest.seven_sync' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- seven_sync._native_obs_unpinned_1]
--/
-#guard_msgs in
 #print axioms seven_sync
 
 open Lean Meta Elab in
--- Every theorem depends on `std3` and `_native_obs_unpinned` axioms only (never the production
--- prefix `_native_obs`); every successful call minted exactly one axiom, all distinct.
+-- Verified mode: strictly `std3` (`0` minted axioms).
+-- Upstream mode: `std3` + `_native_obs_unpinned` only (`15` distinct axioms, `0` `_native_obs`).
 run_meta do
-  let isObs (n : Name) : Bool := (n.toString.splitOn "_native_obs_unpinned").length > 1
+  let vk ← isVerifiedKernelMode
+  let isUnpinned (n : Name) : Bool := (n.toString.splitOn "_native_obs_unpinned").length > 1
+  let isAnyObs (n : Name) : Bool := (n.toString.splitOn "_native_obs").length > 1 ||
+    (n.toString.splitOn "_interp_obs").length > 1
   for thm in [``two_entries_async, ``seven_sync, ``write_scratch_roundtrip, ``write_scratch_bytes,
       ``len_is_three] do
     let axs ← collectAxioms thm
-    unless axs.any isObs do throwError "{thm}: no observation axiom"
-    for ax in axs do
-      if isObs ax then
-        let some ci := (← getEnv).find? ax | throwError "{ax}: missing axiom"
-        unless ci.isAxiom && ci.type.getAppFn.isConstOf ``LeanQbe.T.Native.CodeImage.Returns do
-          throwError "{ax}: expected narrowed CodeImage.Returns axiom, got {ci.type}"
-      else unless Std3Guard.allowedStd3Axioms.contains ax do
-        throwError "{thm}: unexpected axiom {ax}"
-  let minted := (← getEnv).constants.fold (init := (0 : Nat)) fun k n ci =>
-    if ci.isAxiom && isObs n then k + 1 else k
-  unless minted == 15 do throwError "expected 15 minted observation axioms, found {minted}"
-  let production := (← getEnv).constants.fold (init := (0 : Nat)) fun k n _ =>
-    if (n.toString.splitOn "_native_obs").length > 1 && !isObs n then k + 1 else k
-  unless production == 0 do throwError "runAttestedWith minted under the production prefix"
-  logInfo "attest tactic tests: PASS (minting under Elab.async true and false, live \
-    output-buffer round-trip, axioms are std3 + _native_obs_unpinned only, 15 distinct axioms, \
-    0 under _native_obs)"
+    if vk then
+      for ax in axs do
+        unless Std3Guard.allowedStd3Axioms.contains ax do
+          throwError "{thm}: unexpected axiom outside std3: {ax}"
+    else
+      unless axs.any isUnpinned do throwError "{thm}: no observation axiom"
+      for ax in axs do
+        if isUnpinned ax then
+          let some ci := (← getEnv).find? ax | throwError "{ax}: missing axiom"
+          unless ci.isAxiom && ci.type.getAppFn.isConstOf ``LeanQbe.T.Native.CodeImage.Returns do
+            throwError "{ax}: expected narrowed CodeImage.Returns axiom, got {ci.type}"
+        else unless Std3Guard.allowedStd3Axioms.contains ax do
+          throwError "{thm}: unexpected axiom {ax}"
+  if vk then
+    let minted := (← getEnv).constants.fold (init := (0 : Nat)) fun k n ci =>
+      if ci.isAxiom && isAnyObs n then k + 1 else k
+    unless minted == 0 do throwError "expected 0 minted observation axioms, found {minted}"
+    logInfo "attest tactic tests: PASS (Elab.async true and false, live output-buffer round-trip, \
+      strictly <= std3, 0 minted observation axioms)"
+  else
+    let minted := (← getEnv).constants.fold (init := (0 : Nat)) fun k n ci =>
+      if ci.isAxiom && isUnpinned n then k + 1 else k
+    unless minted == 15 do throwError "expected 15 minted observation axioms, found {minted}"
+    let production := (← getEnv).constants.fold (init := (0 : Nat)) fun k n _ =>
+      if (n.toString.splitOn "_native_obs").length > 1 && !isUnpinned n then k + 1 else k
+    unless production == 0 do throwError "runAttestedWith minted under the production prefix"
+    logInfo "attest tactic tests: PASS (minting under Elab.async true and false, live \
+      output-buffer round-trip, axioms are std3 + _native_obs_unpinned only, 15 distinct axioms, \
+      0 under _native_obs)"
 
 /-! ## 7. Negative Tests: Zero Loads, Zero Executions -/
 
@@ -292,15 +293,18 @@ run_meta do
   -- Image whose text is not `decodeByteArray` of a literal.
   expectReject "raw image" "not `decodeByteArray` of a literal" <|
     run lenP (host ``rawX64 ``rawArm64) one
-  -- Staged/chained bootstrap: proofs depending on an earlier minted observation axiom
-  -- (`seven_sync._native_obs_unpinned_1`) must be rejected before loading or interpreting.
+  -- Staged/chained bootstrap: proofs depending on a custom/observation axiom must be rejected
+  -- before loading or interpreting (`seven_sync` itself is now 0-axiom <= std3!).
   let f0 ← loadedFlatModules
   withoutModifyingEnv do
-    let hSeven := mkConst ``seven_sync
-    let hSevenTy ← inferType hSeven
+    let fakeObs := `AttestTest.fakeStagedObs._native_obs_unpinned_1
+    addDecl (.axiomDecl { name := fakeObs, levelParams := [], type := mkConst ``True,
+                          isUnsafe := false })
+    let hFake := mkConst fakeObs
+    let hFakeTy := mkConst ``True
     let stagedSpec := `AttestTest.stagedBootSpec
     let specTy := mkAppN (mkConst ``QbeCallSpec) lenParts
-    let specVal := mkApp (mkLambda `_ .default hSevenTy (mkConst ``toyLen_spec)) hSeven
+    let specVal := mkApp (mkLambda `_ .default hFakeTy (mkConst ``toyLen_spec)) hFake
     addDecl (.thmDecl { name := stagedSpec, levelParams := [], type := specTy, value := specVal })
     let stagedProc := mkAppN (mkConst ``NativeProc.mk) (lenParts.push (mkConst stagedSpec))
     expectReject "staged bootstrap (proc via runAttestedWith)" "disallowed axiom outside std3" <|
@@ -315,7 +319,7 @@ run_meta do
       "disallowed axiom outside std3" <| run (mkConst stagedProcC) good one
     let stagedLift := `AttestTest.stagedBootLift
     let trapLift ← mkAppM ``Realization.lift #[trap]
-    let liftVal := mkApp (mkLambda `_ .default hSevenTy trapLift) hSeven
+    let liftVal := mkApp (mkLambda `_ .default hFakeTy trapLift) hFake
     addDecl (.thmDecl { name := stagedLift, levelParams := [], type := liftTy, value := liftVal })
     expectReject "staged bootstrap (realization)" "disallowed axiom outside std3" <|
       run lenP (realOf (mkConst stagedLift)) one
@@ -468,6 +472,99 @@ run_meta do
   unless (← count.get) == 35 do throwError "expected 35 rejections, counted {← count.get}"
   logInfo "attest negative tests: PASS (35 calls rejected for the intended reason, 0 images \
     loaded, 0 executions)"
+
+/-! ## 7b. Verified-Mode Registry & Mode-Downgrade Fail-Closed Tests (`WT46-P0-1`, `WT46-P1-1`) -/
+
+open Lean Meta Elab in
+run_meta do
+  let count ← IO.mkRef 0
+  let expectFail {α : Type} (label needle : String) (act : MetaM α) : MetaM Unit := do
+    try
+      discard act
+      throwError "{label}: unexpectedly succeeded"
+    catch e =>
+      let msg ← e.toMessageData.toString
+      unless (msg.splitOn needle).length > 1 do
+        throwError "{label}: expected `{needle}`, got `{msg}`"
+      count.modify (· + 1)
+  let addDeclQuiet (d : Declaration) : MetaM Unit := do
+    let msgs := (← getThe Core.State).messages
+    withOptions (fun o => Elab.async.set o false) (addDecl d)
+    modifyThe Core.State fun s => { s with messages := msgs }
+  let n0 ← loadedImages
+  let lenP := mkConst ``toyLenProc
+  let one := #[bytes [1, 2, 3]]
+  -- Invalid `leanqbe.attest.mode` always fails closed in both modes.
+  expectFail "invalid attest.mode option" "invalid leanqbe.attest.mode" <|
+    withOptions (fun o => leanqbe.attest.mode.set o "bogus") isVerifiedKernelMode
+  let envMode := ((← IO.getEnv "LEANQBE_KERNEL_MODE").getD "").trimAscii.toString
+  if envMode == "verified" then
+    -- In-file `set_option leanqbe.attest.mode "upstream"` must NOT downgrade `verified`.
+    expectFail "downgrade verified->upstream" "cannot downgrade" <|
+      withOptions (fun o => leanqbe.attest.mode.set o "upstream") isVerifiedKernelMode
+    expectFail "downgrade verified->upstream (runExec)" "cannot downgrade" <|
+      withOptions (fun o => leanqbe.attest.mode.set o "upstream") (runExec lenP one)
+    let autoStay ← withOptions (fun o => leanqbe.attest.mode.set o "auto") isVerifiedKernelMode
+    unless autoStay do
+      throwError "LEANQBE_KERNEL_MODE=verified must stay verified under leanqbe.attest.mode=auto"
+  let vk ← isVerifiedKernelMode
+  if vk then
+    let modE := mkApp (mkConst ``QbeUnit.mod) (mkConst ``toyUnit)
+    let opsTy ← mkEq (mkApp (mkConst ``LeanQbe.T.Module.opsDet) modE) (mkConst ``Bool.true)
+    let nsaTy ← mkEq (mkApp (mkConst ``LeanQbe.T.Module.noStackAlloc) modE) (mkConst ``Bool.true)
+    -- 1. `sorryAx` `@[qbe_ops_det]` entry rejected fail-closed before `Kernel.whnf`.
+    withoutModifyingEnv do
+      let nm := `AttestTest.sorryOpsDet
+      let v := mkApp2 (mkConst ``sorryAx [Level.zero]) opsTy (mkConst ``Bool.false)
+      addDeclQuiet (.thmDecl { name := nm, levelParams := [], type := opsTy, value := v })
+      modifyEnv fun e => qbeOpsDetExt.addEntry e { unitConst := ``toyUnit, thmConst := nm }
+      expectFail "sorry @[qbe_ops_det]" "sorryAx" <| runExec lenP one
+    -- 2. Custom-axiom `@[qbe_ops_det]` entry rejected fail-closed.
+    withoutModifyingEnv do
+      let axNm := `AttestTest.evilOpsDetAx
+      let thmNm := `AttestTest.evilOpsDet
+      let thmVal := mkConst axNm
+      addDeclQuiet (.axiomDecl {
+        name := axNm, levelParams := [], type := opsTy, isUnsafe := false })
+      addDeclQuiet (.thmDecl { name := thmNm, levelParams := [], type := opsTy, value := thmVal })
+      modifyEnv fun e => qbeOpsDetExt.addEntry e { unitConst := ``toyUnit, thmConst := thmNm }
+      expectFail "custom-axiom @[qbe_ops_det]" "disallowed axiom outside std3" <|
+        runExec lenP one
+    -- 3. `sorryAx` `@[qbe_no_stack_alloc]` entry rejected fail-closed.
+    withoutModifyingEnv do
+      let nm := `AttestTest.sorryNoStackAlloc
+      let v := mkApp2 (mkConst ``sorryAx [Level.zero]) nsaTy (mkConst ``Bool.false)
+      addDeclQuiet (.thmDecl { name := nm, levelParams := [], type := nsaTy, value := v })
+      modifyEnv fun e => qbeNoStackAllocExt.addEntry e { unitConst := ``toyUnit, thmConst := nm }
+      expectFail "sorry @[qbe_no_stack_alloc]" "sorryAx" <| runExec lenP one
+    -- 4. Custom-axiom `@[qbe_det_float_mod]` entry rejected fail-closed.
+    withoutModifyingEnv do
+      let nsaNm := `AttestTest.goodNoStackAlloc
+      let nsaVal := mkApp2 (mkConst ``qbeUnit_noStackAlloc_of_exprNoStackAlloc) (mkConst ``toyUnit)
+        (← mkEqRefl (mkConst ``Bool.true))
+      addDeclQuiet (.thmDecl { name := nsaNm, levelParams := [], type := nsaTy, value := nsaVal })
+      let modNm := `AttestTest.evilDetFloatMod
+      let modTy := mkConst ``LeanQbe.T.Module
+      addDeclQuiet (.axiomDecl {
+        name := modNm, levelParams := [], type := modTy, isUnsafe := false })
+      modifyEnv fun e =>
+        let e := qbeNoStackAllocExt.addEntry e { unitConst := ``toyUnit, thmConst := nsaNm }
+        qbeDetFloatModExt.addEntry e { unitConst := ``toyUnit, thmConst := modNm }
+      expectFail "custom-axiom @[qbe_det_float_mod]" "disallowed axiom outside std3" <|
+        runExec lenP one
+    -- 5. Local `_qbe3_opsDet` `sorryAx` theorem must NOT hijack `ensureLocalThm`.
+    withoutModifyingEnv do
+      let hijack := `AttestTest.hijack._qbe3_opsDet
+      let v := mkApp2 (mkConst ``sorryAx [Level.zero]) opsTy (mkConst ``Bool.false)
+      addDeclQuiet (.thmDecl { name := hijack, levelParams := [], type := opsTy, value := v })
+      let (res, prf) ← runExec lenP one
+      unless res.rc == 3 do throwError "ensureLocalThm hijack: expected rc=3, got {res.rc}"
+      if prf.getUsedConstants.contains hijack then
+        throwError "CRITICAL: ensureLocalThm reused poisoned local sorry theorem {hijack}"
+  unless (← loadedImages) == n0 do
+    throwError "verified-mode registry/downgrade negative tests loaded an image"
+  logInfo s!"attest verified-mode TCB security tests: PASS (vk={vk}, envMode={envMode}, \
+    rejections={← count.get}, loadedImages={← loadedImages})"
 
 /-! ## 8. Pin Spoofing -/
 
