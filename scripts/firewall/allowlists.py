@@ -220,7 +220,7 @@ H1_SCOPE_RE = re.compile(
 H1_CLAIMS_GF: frozenset[str] = frozenset(
     f"LeanQbe/Claims/{arch}/{mod}.lean"
     for arch in ("Arm64", "X64")
-    for mod in ("AsmV2", "Compiler", "Kernels", "LcnfRuntime", "Lrat")
+    for mod in ("AsmV2", "LcnfRuntime")
 )
 
 J1_TIER0_ROOTS: tuple[str, ...] = (

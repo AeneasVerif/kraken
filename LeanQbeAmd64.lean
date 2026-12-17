@@ -122,6 +122,7 @@ public import LeanQbe.T.Amd64.CecHybCert
 public import LeanQbe.T.Amd64.CecHybGuestCert
 public import LeanQbe.T.Amd64.CecNvTier2
 public import LeanQbe.T.Amd64.ChaCha
+public import LeanQbe.T.Amd64.CompilerOracle
 public import LeanQbe.T.Amd64.DebugAsm
 public import LeanQbe.T.Amd64.Determinism
 public import LeanQbe.T.Amd64.Examples.BenchWindow
@@ -237,6 +238,7 @@ public import LeanQbe.T.Amd64.IselVecLemmas2
 public import LeanQbe.T.Amd64.IselVecLemmas3
 public import LeanQbe.T.Amd64.IselZero
 public import LeanQbe.T.Amd64.IselZeroLemmas
+public import LeanQbe.T.Amd64.KernelsOracle
 public import LeanQbe.T.Amd64.KissatAbi
 public import LeanQbe.T.Amd64.KissatFidelity
 public import LeanQbe.T.Amd64.KissatFidelityNvCdcl
@@ -280,6 +282,7 @@ public import LeanQbe.T.Amd64.LinkRec
 public import LeanQbe.T.Amd64.Litmus
 public import LeanQbe.T.Amd64.LratBytes
 public import LeanQbe.T.Amd64.LratBytesBounds
+public import LeanQbe.T.Amd64.LratBytesOracle
 public import LeanQbe.T.Amd64.LratBytesS
 public import LeanQbe.T.Amd64.Native.AbiClean
 public import LeanQbe.T.Amd64.Native.ByteSem

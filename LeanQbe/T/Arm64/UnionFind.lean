@@ -2,10 +2,11 @@ module
 
 public import LeanQbe.T.Arm64.BenchAbi
 public import LeanQbe.T.Examples.BenchmarkCertKit
+public import LeanQbe.T.Arm64.KernelsOracle
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
-meta import LeanQbe.T.MainHints
+meta import LeanQbe.T.Arm64.KernelsOracle
 meta import LeanQbe.T.Examples.UnionFind
 
 /-!
@@ -26,7 +27,7 @@ open Kraken (Labels)
 open scoped LeanQbe.T
 
 linked_seg_cert! ufCert armTarget armLayout armLegalTarget armLabelClean
-  ufModule (hints := live) (compile := true)
+  ufModule (hints := KernelsOracle.ufHints) (compile := true)
 
 @[expose] def ufHints : List armTarget.toIsa.Hints :=
   chunksHints ufCert.chunks

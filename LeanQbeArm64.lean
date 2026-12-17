@@ -92,6 +92,7 @@ public import LeanQbe.T.Arm64.CecHybCert
 public import LeanQbe.T.Arm64.CecHybGuestCert
 public import LeanQbe.T.Arm64.CecNvTier2
 public import LeanQbe.T.Arm64.ChaCha
+public import LeanQbe.T.Arm64.CompilerOracle
 public import LeanQbe.T.Arm64.DebugAsm
 public import LeanQbe.T.Arm64.Determinism
 public import LeanQbe.T.Arm64.Examples.BenchWindow
@@ -198,6 +199,7 @@ public import LeanQbe.T.Arm64.IselPure
 public import LeanQbe.T.Arm64.IselShift
 public import LeanQbe.T.Arm64.IselShiftLemmas
 public import LeanQbe.T.Arm64.IselStepRules
+public import LeanQbe.T.Arm64.KernelsOracle
 public import LeanQbe.T.Arm64.KissatAbi
 public import LeanQbe.T.Arm64.KissatFidelity
 public import LeanQbe.T.Arm64.KissatFidelityNvCdcl
@@ -241,6 +243,7 @@ public import LeanQbe.T.Arm64.LinkRec
 public import LeanQbe.T.Arm64.Litmus
 public import LeanQbe.T.Arm64.LratBytes
 public import LeanQbe.T.Arm64.LratBytesBounds
+public import LeanQbe.T.Arm64.LratBytesOracle
 public import LeanQbe.T.Arm64.LratBytesS
 public import LeanQbe.T.Arm64.Native.AbiClean
 public import LeanQbe.T.Arm64.Native.ByteSem
