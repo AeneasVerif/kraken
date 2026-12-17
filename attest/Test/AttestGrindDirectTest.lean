@@ -150,6 +150,10 @@ run_meta do
         throwError "expected loadedImages=1 on native x86-64 run, got {← loadedImages}"
     else
       unless isIntObs ax do throwError "expected _interp_obs fallback, got {axs}"
+      let (``Eq, #[_, lhs, _]) := ci.type.getAppFnArgs
+        | throwError "{ax}: expected Eq interp observation axiom, got {ci.type}"
+      unless lhs.getAppFn.isConstOf ``interpFlatNatResult do
+        throwError "{ax}: expected interpFlatNatResult LHS, got {lhs}"
       unless (← loadedImages) == 0 do
         throwError "expected loadedImages=0 on interp fallback, got {← loadedImages}"
 

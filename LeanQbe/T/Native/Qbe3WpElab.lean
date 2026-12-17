@@ -1022,7 +1022,9 @@ private def findLocalModConst? (env : Environment) (modVal : Lean.Expr) : Option
     | some _ => acc
     | none =>
       match ci with
-      | .defnInfo v => if v.value == modVal then some nm else none
+      | .defnInfo v =>
+        if v.levelParams.isEmpty && v.safety == .safe && v.hints != .opaque &&
+            v.value == modVal then some nm else none
       | _ => none
 
 /-- Recover a monomorphic `Module` constant from a registered `@[qbe_ops_det]` or
@@ -1062,10 +1064,17 @@ private def ensureModConst (modVal : Lean.Expr) : MetaM Lean.Expr := do
 
 private def ensureLocalThm (ty val : Lean.Expr) (pfx : Name) : MetaM Lean.Expr := do
   let env := (← getEnv).setExporting false
+  let pfxStr := pfx.toString
   let existing? := env.constants.map₂.foldl (init := none) fun acc nm ci =>
     match acc with
     | some _ => acc
-    | none => match ci with | .thmInfo v => if v.type == ty then some nm else none | _ => none
+    | none =>
+      match ci with
+      | .thmInfo v =>
+        if v.levelParams.isEmpty && (nm.toString.splitOn pfxStr).length > 1 && v.type == ty then
+          some nm
+        else none
+      | _ => none
   if let some nm := existing? then return mkConst nm
   let nm ← mkAuxDeclName pfx
   addDecl (.thmDecl { name := nm, levelParams := [], type := ty, value := val })

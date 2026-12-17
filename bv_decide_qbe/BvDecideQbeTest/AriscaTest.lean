@@ -147,10 +147,6 @@ private def runMetaGoal (prop : Expr) (qbeCtx : QbeContext) :
     withAriscaRunExecHook ariscaRunExecProverHook <|
       runPlainGrindM <| bvDecideQbe' (.mvarIdTarget mvar.mvarId!) tacticCtx qbeCtx
 
-private def assertUsesAttestNotBvSolve (thmName : Name) : CoreM Unit := do
-  assertOnlyAttestOrStd3Axioms thmName
-  assertZeroSolverAxioms thmName
-
 private def runAllCore : CoreM Unit := do
   let hasNat ← MetaM.run' hostHasNativeAriscaRealization
   -- 1. Axiom audit across all universal ARiSCA theorems

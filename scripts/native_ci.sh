@@ -154,11 +154,12 @@ check_demo_log() {
   local label="$1" log="$2" expect_mode="$3" imgs_key="$4"
   if [ "$KERNEL_MODE" = "verified" ]; then
     local std3_re='depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]$'
+    local noax_re='does not depend on any axioms$'
     if grep -qE "_native_obs|_interp_obs|sorryAx" "$log"; then
       echo "FAIL [$label]: unexpected non-std3 axiom in verified mode" >&2; cat "$log" >&2; exit 1
     fi
-    grep -qE "$std3_re" "$log" || {
-      echo "FAIL [$label]: missing std3 axiom list" >&2; cat "$log" >&2; exit 1; }
+    grep -qE "(${std3_re}|${noax_re})" "$log" || {
+      echo "FAIL [$label]: missing std3/zero axiom list" >&2; cat "$log" >&2; exit 1; }
     if grep -E "depends on axioms: " "$log" | grep -qvE "$std3_re"; then
       echo "FAIL [$label]: non-std3 axiom in #print axioms output" >&2; cat "$log" >&2; exit 1
     fi
@@ -766,4 +767,64 @@ echo "== native_ci: 11. poly_denote (PolyDenote + PolyNorm + Demo in tier1/) =="
   timeout 300 "${RUN_SCOPE[@]}" lake lean Examples/PolyDenote/PolyNorm/Demo.lean
 )
 
-echo "== native_ci.sh: ALL PASSED ($ARCH, PAGESIZE=$PAGESIZE) =="
+if [ "$KERNEL_MODE" = "verified" ]; then
+  echo "== native_ci: 12. compiled .olean strict-std3 + LeanKernel replay gate (verified mode) =="
+  STD3_AUDIT_LEAN="$TMP/verified_examples_std3.lean"
+  python3 - "$ROOT/scripts/headlines.d/tier1/examples.txt" "$STD3_AUDIT_LEAN" <<'PY'
+import sys
+from pathlib import Path
+
+manifest, out_path = Path(sys.argv[1]), Path(sys.argv[2])
+mods, entries = [], []
+for raw in manifest.read_text(encoding="utf-8").splitlines():
+    ln = raw.strip()
+    if not ln or ln.startswith("#") or ln.startswith("GROUP "):
+        continue
+    mod, thm = ln.split()
+    if mod not in mods:
+        mods.append(mod)
+    entries.append((mod, thm))
+mod_arr = ", ".join(f"{{ module := `{m}, importAll := true }}" for m in mods)
+ent_arr = ", ".join(f"(`{m}, `{t})" for m, t in entries)
+src = f"""import Lean
+import LeanQbe.T.Native.Std3GuardElab
+
+open Lean in
+def main : IO Unit := do
+  initSearchPath (← findSysroot)
+  unsafe enableInitializersExecution
+  let env ← importModules #[{mod_arr}] {{}} (trustLevel := 0) (loadExts := true) (level := .private)
+  let pe := env.setExporting false
+  let ctx : Core.Context := {{ fileName := "<verified_examples_std3>", fileMap := default }}
+  let mut st : Core.State := {{ env }}
+  for (mod, thm) in #[{ent_arr}] do
+    let decl := if pe.contains thm then thm else mkPrivateNameCore mod thm
+    let ((), st') ← (LeanQbe.T.Native.Std3Guard.checkDeclStd3 decl).toIO ctx st
+    st := st'
+  IO.println "verified_examples_std3: OK ({len(entries)}/{len(entries)} <= std3)"
+"""
+out_path.write_text(src, encoding="utf-8")
+PY
+  log="$TMP/verified_examples_std3.log"
+  (
+    cd "$ROOT/tier1"
+    timeout 600 "${RUN_SCOPE[@]}" lake build --wfail \
+      Examples.NativeCollatz Examples.NativeLrat Examples.NativeLimbs PolyNorm.Demo
+    LK_SWAP_REPORT=1 timeout 300 "${RUN_SCOPE[@]}" lake env lean --run "$STD3_AUDIT_LEAN"
+  ) >"$log" 2>&1
+  cat "$log"
+  grep -qE "verified_examples_std3: OK \([1-9][0-9]*/[1-9][0-9]* <= std3\)" "$log" || {
+    echo "FAIL [verified_examples_std3]: missing strict-std3 OK line" >&2
+    exit 1
+  }
+  grep -qE "wp_jit_hits=[1-9][0-9]*.*wp_jit_rejects=0" "$log" || {
+    echo "FAIL [verified_examples_std3]: expected wp_jit_hits>=1 and wp_jit_rejects=0" >&2
+    exit 1
+  }
+  grep -q "fk_up_tc_calls=0" "$log" || {
+    echo "FAIL [verified_examples_std3]: unexpected upstream TC fallback (fk_up_tc_calls!=0)" >&2
+    exit 1
+  }
+fi
+
+echo "== native_ci.sh: ALL PASSED ($ARCH, PAGESIZE=$PAGESIZE, kernel=$KERNEL_MODE) =="

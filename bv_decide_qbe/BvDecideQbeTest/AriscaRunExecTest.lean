@@ -124,26 +124,6 @@ theorem bvdq_arisca_auto_mul_comm_16 (a b : BitVec 16) : a * b = b * a := by
 
 meta section
 
-private def assertNoPerGoalConclusionAxioms (thmName : Name) : CoreM Unit := do
-  assertOnlyAttestOrStd3Axioms thmName
-  let axs ← collectAxioms thmName
-  for ax in axs do
-    let s := ax.toString
-    assertTrue s!"{thmName}: forbidden per-goal conclusion axiom {ax}"
-      (!s.contains "_leanqbe.")
-
-private def assertHasInterpObs (thmName : Name) : CoreM Unit := do
-  assertNoPerGoalConclusionAxioms thmName
-  assertZeroSolverAxioms thmName
-
-private def assertHasNativeObs (thmName : Name) : CoreM Unit := do
-  assertNoPerGoalConclusionAxioms thmName
-  assertZeroSolverAxioms thmName
-
-private def assertHasAttestObs (thmName : Name) : CoreM Unit := do
-  assertNoPerGoalConclusionAxioms thmName
-  assertZeroSolverAxioms thmName
-
 private def runAllCore : CoreM Unit := do
   let vk ← isVerifiedKernelModeCore
   let hasNativeReal ← MetaM.run' hostHasNativeAriscaRealization

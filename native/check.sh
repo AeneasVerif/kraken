@@ -740,9 +740,14 @@ elif std3_guard_mod.is_file():
 
 # 6b. Qbe3WpElab & QbePhoasJitBridge* purity guard: zero `.axiomDecl`/axiom bypasses,
 # zero `@[extern]`/`@[implemented_by]`/`@[csimp]`, zero `unsafe`, zero `sorry`/`admit`,
-# zero `import all`.
+# zero programmatic overrides, zero `import all`, and <= 100 cols.
+qbe3wp_elab_rel = "LeanQbe/T/Native/Qbe3WpElab.lean"
+qbe3wp_elab_required = (
+    attest_mod.is_file()
+    and "LeanQbe.T.Native.Qbe3WpElab" in attest_mod.read_text(encoding="utf-8")
+)
 qbe3wp_guard_rels = [
-    "LeanQbe/T/Native/Qbe3WpElab.lean",
+    qbe3wp_elab_rel,
     "LeanQbe/T/Native/QbePhoasJitBridge.lean",
     "LeanQbe/T/Native/QbePhoasJitBridgeElab.lean",
     "LeanQbe/T/Amd64/Native/QbePhoasJitBridge.lean",
@@ -750,7 +755,9 @@ qbe3wp_guard_rels = [
 qbe3wp_guard_checked = 0
 qbe3wp_unsafe_re = _BannedTokenScanner(
     re.compile(
-        rf"\b(?:{_BANNED_CORE_WORDS_S})\b|(?<!\.)\bunsafe\b|{_NATIVE_CFG_RE_S}",
+        rf"\b(?:{_BANNED_CORE_WORDS_S})\b"
+        rf"|{_PROG_OVERRIDE_RE_S}"
+        rf"|(?<!\.)\bunsafe\b|{_NATIVE_CFG_RE_S}",
         re.MULTILINE,
     )
 )
@@ -760,12 +767,17 @@ qbe3wp_axiom_re = re.compile(
 qbe3wp_ml_tok_re = _BannedTokenScanner(
     re.compile(rf"{_NATIVE_CFG_RE_S}|\bimport\s+all\b", re.DOTALL | re.MULTILINE)
 )
+if qbe3wp_elab_required and not (repo_root / qbe3wp_elab_rel).is_file():
+    errs.append(f"missing {qbe3wp_elab_rel} (imported by {attest_rel})")
 for qrel in qbe3wp_guard_rels:
     qp = repo_root / qrel
     if not qp.is_file():
         continue
     qbe3wp_guard_checked += 1
     qraw = qp.read_text(encoding="utf-8")
+    for lineno, raw_ln in enumerate(qraw.splitlines(), 1):
+        if len(raw_ln) > 100:
+            errs.append(f"{qrel}:{lineno}: line width {len(raw_ln)} > 100")
     for imp_ln, mod, _is_pub, _is_meta, is_all in _safe_parse_imports(qrel, qraw):
         if is_all:
             errs.append(f"{qrel}:{imp_ln}: forbidden `import all {mod}`")
@@ -787,8 +799,8 @@ for qrel in qbe3wp_guard_rels:
     if any_banned_attr_re.search(qcode) or qbe3wp_ml_tok_re.search(qcode):
         errs.append(f"{qrel}: forbidden multi-line attr/`decide +native`/`import all`")
 qbe3wp_guard_summary = (
-    f"qbe3wp/phoas-jit guard: OK ({qbe3wp_guard_checked} files: 0 .axiomDecl, 0 @[extern], "
-    "0 @[implemented_by], 0 unsafe, 0 evalExpr/evalConst, 0 `import all`)"
+    f"qbe3wp/phoas-jit guard: OK ({qbe3wp_guard_checked} files: <=100c, 0 .axiomDecl, 0 @[extern], "
+    "0 @[implemented_by], 0 unsafe, 0 prog-override, 0 evalExpr/evalConst, 0 `import all`)"
 )
 
 # 7. Compiled Native/Interp runtime stack guard (G3): pure Lean modules executed directly by
@@ -1032,16 +1044,24 @@ if [ -f "$REPO_ROOT/scripts/common.sh" ]; then
   source "$REPO_ROOT/scripts/common.sh"
 fi
 
+LAKE_ENV_ARGS=(LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true LEAN_NUM_THREADS=2)
+if [ -n "${LAKE_CACHE_DIR:-}" ]; then
+  LAKE_ENV_ARGS=("LAKE_CACHE_DIR=$LAKE_CACHE_DIR" "${LAKE_ENV_ARGS[@]}")
+fi
+if [ -n "${LEANQBE_KERNEL_MODE:-}" ]; then
+  LAKE_ENV_ARGS=("LEANQBE_KERNEL_MODE=$LEANQBE_KERNEL_MODE" "${LAKE_ENV_ARGS[@]}")
+fi
+
 if declare -F leanqbe_scope_available >/dev/null 2>&1 && leanqbe_scope_available; then
   RUN_SCOPE=(
     systemd-run --user --scope --quiet
     --slice=leanqbe-builds.slice
     -p MemoryMax=14G -p MemorySwapMax=0 -p OOMPolicy=kill
-    env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true LEAN_NUM_THREADS=2
+    env "${LAKE_ENV_ARGS[@]}"
   )
 else
   RUN_SCOPE=(
-    env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true LEAN_NUM_THREADS=2
+    env "${LAKE_ENV_ARGS[@]}"
   )
 fi
 
@@ -1154,15 +1174,14 @@ if [ -f "$REPO_ROOT/attest/lakefile.toml" ]; then
       x86_64|amd64) WX_TEST="Test/AttestInterpX64Test.lean" ;;
       arm64|aarch64) WX_TEST="Test/AttestInterpArm64Test.lean" ;;
     esac
-    if [ -n "$WX_TEST" ]; then
+    if [ -n "$WX_TEST" ] && [ "${LEANQBE_KERNEL_MODE:-upstream}" != "verified" ]; then
       echo "== native/check: 8b. live W^X-denied .auto -> .interp fallback =="
       timeout 300 systemd-run --user --wait --pipe --quiet \
         --slice=leanqbe-builds.slice \
         -p MemoryMax=14G -p MemorySwapMax=0 -p OOMPolicy=kill \
         -p MemoryDenyWriteExecute=yes \
         -p "WorkingDirectory=$REPO_ROOT/attest" \
-        env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true \
-        LEAN_NUM_THREADS=2 LEANQBE_EXPECT_WX_FALLBACK=1 \
+        env "${LAKE_ENV_ARGS[@]}" LEANQBE_EXPECT_WX_FALLBACK=1 \
         lake lean "$WX_TEST"
     fi
   )

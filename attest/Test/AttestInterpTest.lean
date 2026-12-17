@@ -307,8 +307,14 @@ run_meta do
     unless axiomCount (← getEnv) == axBefore + 2 do
       throwError "expected 2 minted `_interp_obs` axioms in upstream mode"
     for prf in [hFast, hColIR] do
-      unless prf.getUsedConstants.any fun n => (n.toString.splitOn "_interp_obs").length > 1 do
-        throwError "expected `_interp_obs` constant in upstream proof"
+      let some ax := prf.getUsedConstants.find? fun n =>
+        (n.toString.splitOn "_interp_obs").length > 1
+        | throwError "expected `_interp_obs` constant in upstream proof"
+      let some ci := (← getEnv).find? ax | throwError "{ax}: missing axiom"
+      let (``Eq, #[_, lhs, _]) := ci.type.getAppFnArgs
+        | throwError "{ax}: expected Eq interp observation axiom, got {ci.type}"
+      unless ci.isAxiom && lhs.getAppFn.isConstOf ``interpFlatNatResult do
+        throwError "{ax}: expected interpFlatNatResult LHS, got {lhs}"
 
   -- `probeExec` (`0` axioms minted!) with dynamic scratch slices under `.interpOnly`, `.auto`,
   -- and `.kernelOnly`

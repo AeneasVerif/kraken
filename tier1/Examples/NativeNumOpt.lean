@@ -14,6 +14,7 @@ public import LeanQbe.T.Native.Qbe3WpDetFloatMod
 public import Tier1.Host.None
 public import Tier1.PostKit
 public import Bench.NumOpt.Cases
+public import Examples.NativeNumOptInterpLit
 import LeanQbe.T.FlatLemmas
 import Init.Grind
 public meta import Lean
@@ -25,6 +26,7 @@ public meta import LeanQbe.T.Examples.NumOpt.Proc.L0CardChecker
 public meta import Tier1.Host.None
 public meta import Tier1.PostKit
 public meta import Bench.NumOpt.Cases
+public meta import Examples.NativeNumOptInterpLit
 
 /-!
 # End-to-End Mechanism-Agnostic Verified NumOpt Showcase (`Examples.NativeNumOpt`)
@@ -1918,7 +1920,7 @@ def auditNumOptDemo (posThms rejThms : List Name) (expectNativeOnX64 : Bool := f
   let imgsAfter ← LeanQbe.Attest.loadedImages
   let expectNat := cMech matches .native _
   if expectNat then
-    unless imgsAfter == 2 && (vk || imgsBefore == 2) do
+    unless imgsBefore == 2 && imgsAfter == 2 do
       throwError "expected 2 shared W^X images (checker+vsolv): {imgsBefore} -> {imgsAfter}"
   else
     unless imgsBefore == 0 && imgsAfter == 0 do

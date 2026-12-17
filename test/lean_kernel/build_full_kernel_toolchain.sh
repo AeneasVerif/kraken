@@ -100,11 +100,13 @@ else
   OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 fi
 WORK_DIR="$OUT_DIR/.work"
-mkdir -p "$OUT_DIR/bin" "$WORK_DIR"
+[ -L "$OUT_DIR/lake" ] && rm -f "$OUT_DIR/lake"
+mkdir -p "$OUT_DIR/bin" "$OUT_DIR/lake" "$WORK_DIR"
 
 for entry in "$TC"/*; do
   base="$(basename "$entry")"
   [ "$base" = "bin" ] && continue
+  [ "$base" = "lake" ] && continue
   [ "$base" = ".work" ] && continue
   if [ ! -e "$OUT_DIR/$base" ]; then
     ln -s "$entry" "$OUT_DIR/$base"
@@ -114,6 +116,12 @@ for entry in "$TC"/bin/*; do
   base="$(basename "$entry")"
   [ "$base" = "leanchecker" ] && continue
   [ "$base" = "lean" ] && continue
+  if [ "$base" = "lake" ]; then
+    rm -f "$OUT_DIR/bin/lake"
+    cp -L "$entry" "$OUT_DIR/bin/lake"
+    chmod +x "$OUT_DIR/bin/lake"
+    continue
+  fi
   ln -sf "$entry" "$OUT_DIR/bin/$base"
 done
 
