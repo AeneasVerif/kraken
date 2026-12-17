@@ -557,13 +557,17 @@ syntax &"prefetcht1" : x64_prefetch_op
 syntax &"prefetcht2" : x64_prefetch_op
 syntax &"prefetchnta" : x64_prefetch_op
 
+/-- No-operation (`nop`, `nopw`, `nopl`, `nopq`) mnemonics. -/
+declare_syntax_cat x64_nop_op (behavior := both)
+/-- No operation. -/
+syntax_affixed (suffixes := wlq) "nop" : x64_nop_op
+
 -- ============================================================================
 -- Instruction, Directive & Program Syntax
 -- ============================================================================
 
 /-- X64 instruction statement with instruction-specific arity and operand categories. -/
 declare_syntax_cat x64_instr (behavior := both)
-syntax withPosition(".align" ppSpace lineEq num (", " lineEq num)?) : x64_instr
 syntax withPosition(x64_bin_op ppSpace lineEq x64_operand ", " lineEq x64_operand) : x64_instr
 syntax withPosition(x64_rm_reg_op ppSpace lineEq x64_operand ", " lineEq x64_reg) : x64_instr
 syntax withPosition(x64_cmov_op ppSpace lineEq x64_operand ", " lineEq x64_reg) : x64_instr
@@ -616,14 +620,14 @@ syntax withPosition(&"callq" ppSpace lineEq x64_operand) : x64_instr
 syntax withPosition(&"jmp"   ppSpace lineEq x64_operand) : x64_instr
 syntax withPosition(&"jmpq"  ppSpace lineEq x64_operand) : x64_instr
 syntax &"nop" : x64_instr
-syntax withPosition(&"nop" ppSpace lineEq num) : x64_instr
+syntax withPosition(x64_nop_op ppSpace lineEq x64_reg_or_mem) : x64_instr
 syntax withPosition(x64_prefetch_op ppSpace lineEq x64_mem) : x64_instr
 syntax withPosition(&"jrcxz" ppSpace lineEq x64_ident) : x64_instr
 syntax withPosition(&"jecxz" ppSpace lineEq x64_ident) : x64_instr
 syntax withPosition(&"jcxz"  ppSpace lineEq x64_ident) : x64_instr
 syntax withPosition(x64_jcc_op ppSpace lineEq x64_ident) : x64_instr
 
-/-- X64 directive (label declaration, instruction, data word, or Lean term antiquotation). -/
+/-- X64 directive (label declaration, instruction, data word, alignment, nop directive, or Lean term antiquotation). -/
 declare_syntax_cat x64_directive (behavior := both)
 syntax withPosition(atomic(x64_ident lineEq ":")) ";"? : x64_directive
 syntax x64_instr ";" : x64_directive
@@ -633,6 +637,14 @@ syntax "❰" term "❱" ";"? : x64_directive
 syntax withPosition(".short" ppSpace lineEq x64_const) ";"? : x64_directive
 syntax withPosition(".long"  ppSpace lineEq x64_const) ";"? : x64_directive
 syntax withPosition(".quad"  ppSpace lineEq x64_const) ";"? : x64_directive
+/-- Alignment directive: `.align alignment` or `.align alignment, pad`. -/
+syntax withPosition("." noWs &"align" ppSpace lineEq num (", " lineEq num)?) ";"? : x64_directive
+/-- Single-instruction or minimum-size nop directive: `.nop` or `.nop size`. -/
+syntax "." noWs &"nop" ";" : x64_directive
+syntax withPosition("." noWs &"nop" notFollowedBy(lineEq (x64_ident <|> "," <|> x64_operand))) : x64_directive
+syntax withPosition("." noWs &"nop" ppSpace lineEq num) ";"? : x64_directive
+/-- Multi-byte nop directive: `.nops bytes`. -/
+syntax withPosition("." noWs &"nops"  ppSpace lineEq num) ";"? : x64_directive
 
 /-- Embedding of directives -/
 syntax "⸨dir| " x64_directive " ⸩" : term

@@ -6,7 +6,7 @@ public import Kraken.X64.Syntax
 
 def ConstExpr.usedLabels : ConstExpr → List Label
   | .label l => [l]
-  | .int64 _ | .before_current_instruction | .after_current_instruction => []
+  | .int64 _ | .after_current_instruction => []
   | .add a b | .sub a b => a.usedLabels ++ b.usedLabels
 
 def AddrExpr.usedLabels (a : AddrExpr) : List Label := a.disp.usedLabels
@@ -53,7 +53,7 @@ def Operation.usedLabels {w} : Operation w → List Label
   | .shld d _ c | .shrd d _ c => d.usedLabels ++ c.usedLabels
   | .jcc _ l | .jrcxz l => [l]
   | .jmp t | .call t => t.usedLabels
-  | .movs _ | .stos _ | .bswap _ | .cld | .std | .ret | .nop _ | .nopalign _ _ => []
+  | .movs _ | .stos _ | .bswap _ | .cld | .std | .ret | .nop => []
 
 def AvxOperation.usedLabels {w} : AvxOperation w → List Label
   | .movups d m | .vmovups d m | .movaps d m | .vmovaps d m | .vmovdqa d m | .subps d m | .addps d m | .movdqu d m
@@ -82,6 +82,8 @@ def Instr.usedLabels : Instr → List Label
 def Directive.usedLabels : Directive → List Label
   | .instr i => i.usedLabels
   | .word _ e => e.usedLabels
-  | .label _ | .byteArray _ => []
+  | .label _ | .byteArray _ | .align _ _ | .nop _ | .nops _ => []
 
 def Program.usedLabels (p : Program) : List Label := p.flatMap Directive.usedLabels
+
+abbrev Program.LabelClosed (p : Program) : Prop := p.usedLabels ⊆ Kraken.Program.labels p

@@ -88,7 +88,7 @@ abbrev Label := String
 inductive ConstExpr
   | label (_ : Label)
   | int64 (_ : Int64)
-  | before_current_instruction | after_current_instruction
+  | after_current_instruction
   | add (_ _ : ConstExpr) | sub (_ _ : ConstExpr)
   -- Careful adding operations here! Need to match overflow behavior of all
   -- assemblers we want compatibility with. We assume oversized literals error;
@@ -254,10 +254,7 @@ inductive Operation (w : Width)
   | jmp (target : RelRegOrMem)
   | call (target : RelRegOrMem)
   | ret
-  | nop (length : Nat)
-  -- TODO: optiona third argument, with the caveat that `.align 16,,0` is valid
-  -- syntax
-  | nopalign (alignment : Nat) (pad : Option Nat)
+  | nop
   | prefetch (hint : PrefetchLevel) (src : AddrExpr)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 

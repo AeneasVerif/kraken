@@ -821,26 +821,9 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
       modify ({ · with hasAddrReg := true })
       `(x64_instr| jcxz $lbl:x64_ident)
     | _ => failure
-  | Operation.nop _ lenExpr =>
+  | Operation.nop _ =>
     unless w? == some .W64 do failure
-    let some len := evalNat? lenExpr | failure
-    if len == 1 then
-      `(x64_instr| nop)
-    else
-      let sz := Syntax.mkNumLit (toString len)
-      `(x64_instr| nop $sz:num)
-  | Operation.nopalign _ alignExpr padOpt =>
-    unless w? == some .W64 do failure
-    let some align := evalNat? alignExpr | failure
-    let alignStx := Syntax.mkNumLit (toString align)
-    match_expr padOpt with
-    | Option.none _ =>
-      `(x64_instr| .align $alignStx:num)
-    | Option.some _ padExpr =>
-      let some pad := evalNat? padExpr | failure
-      let padStx := Syntax.mkNumLit (toString pad)
-      `(x64_instr| .align $alignStx:num, $padStx:num)
-    | _ => failure
+    `(x64_instr| nop)
   | Operation.prefetch _ hintExpr _ =>
     unless w? == some .W64 do failure
     let op ← match_expr hintExpr with
@@ -1068,6 +1051,30 @@ private def delabDirectiveCore : DelabM (TSyntax `x64_directive) := do
     | 4 => annotateStx (← `(x64_directive| .long $c:x64_const))
     | 8 => annotateStx (← `(x64_directive| .quad $c:x64_const))
     | _ => failure
+  | Kraken.Directive.align _ _ alignExpr padOpt =>
+    let some align := evalNat? alignExpr | failure
+    let alignStx := Syntax.mkNumLit (toString align)
+    match_expr padOpt with
+    | Option.none _ =>
+      annotateStx (← `(x64_directive| .align $alignStx:num))
+    | Option.some _ padExpr =>
+      let some pad := evalNat? padExpr | failure
+      let padStx := Syntax.mkNumLit (toString pad)
+      annotateStx (← `(x64_directive| .align $alignStx:num, $padStx:num))
+    | _ => failure
+  | Kraken.Directive.nop _ _ szOpt =>
+    match_expr szOpt with
+    | Option.none _ =>
+      annotateStx (← `(x64_directive| .nop))
+    | Option.some _ szExpr =>
+      let some sz := evalNat? szExpr | failure
+      let szStx := Syntax.mkNumLit (toString sz)
+      annotateStx (← `(x64_directive| .nop $szStx:num))
+    | _ => failure
+  | Kraken.Directive.nops _ _ bytesExpr =>
+    let some bytes := evalNat? bytesExpr | failure
+    let bytesStx := Syntax.mkNumLit (toString bytes)
+    annotateStx (← `(x64_directive| .nops $bytesStx:num))
   | _ => failure
 
 /-- Delaborate a `Directive` into an `x64_directive`, falling back to `❰t❱` for open or non-canonical terms. -/
@@ -1091,7 +1098,9 @@ private partial def delabDirectiveListSpine :
   | _ =>
     return (#[], some (← delab))
 
-@[app_delab Kraken.Directive.instr, app_delab Kraken.Directive.label, app_delab Kraken.Directive.byteArray, app_delab Kraken.Directive.word]
+@[app_delab Kraken.Directive.instr, app_delab Kraken.Directive.label, app_delab Kraken.Directive.byteArray,
+  app_delab Kraken.Directive.word, app_delab Kraken.Directive.align, app_delab Kraken.Directive.nop,
+  app_delab Kraken.Directive.nops]
 def delabDirective' : Delab := do
   if ← getPPOption getPPExplicit then failure
   let stx ← delabDirectiveCore
