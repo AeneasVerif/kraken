@@ -55,155 +55,184 @@ public theorem bv64_mul8_toNat_of_lt {x : BitVec 64} (hx : 8 * x.toNat < 2 ^ 64)
 
 public theorem bv64_mul2_div2 {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
     (x * 2#64).toNat / 2 = x.toNat := by
-  rw [bv64_mul2_toNat_of_lt (by omega)]
-  omega
+  rw [bv64_mul2_toNat_of_lt (Nat.mul_lt_mul_of_pos_left hx (by decide : 0 < 2)),
+    Nat.mul_div_cancel_left _ (by decide : 0 < 2)]
 
 public theorem bv64_mul4_div4 {x : BitVec 64} (hx : x.toNat < 2 ^ 62) :
     (x * 4#64).toNat / 4 = x.toNat := by
-  rw [bv64_mul4_toNat_of_lt (by omega)]
-  omega
+  rw [bv64_mul4_toNat_of_lt (Nat.mul_lt_mul_of_pos_left hx (by decide : 0 < 4)),
+    Nat.mul_div_cancel_left _ (by decide : 0 < 4)]
 
 public theorem bv64_mul8_div8 {x : BitVec 64} (hx : x.toNat < 2 ^ 61) :
     (x * 8#64).toNat / 8 = x.toNat := by
-  rw [bv64_mul8_toNat_of_lt (by omega)]
-  omega
+  rw [bv64_mul8_toNat_of_lt (Nat.mul_lt_mul_of_pos_left hx (by decide : 0 < 8)),
+    Nat.mul_div_cancel_left _ (by decide : 0 < 8)]
 
 public theorem bv64_add_mul2_div2 {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 63) :
     ((a + b) * 2#64).toNat / 2 = a.toNat + b.toNat := by
-  have hab : (a + b).toNat = a.toNat + b.toNat := bv64_add_toNat (by omega)
-  rw [bv64_mul2_div2 (by omega), hab]
+  have hab : (a + b).toNat = a.toNat + b.toNat :=
+    bv64_add_toNat (Nat.lt_trans h (by decide))
+  rw [bv64_mul2_div2 (hab ▸ h), hab]
 
 public theorem bv64_add_mul4_div4 {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 62) :
     ((a + b) * 4#64).toNat / 4 = a.toNat + b.toNat := by
-  have hab : (a + b).toNat = a.toNat + b.toNat := bv64_add_toNat (by omega)
-  rw [bv64_mul4_div4 (by omega), hab]
+  have hab : (a + b).toNat = a.toNat + b.toNat :=
+    bv64_add_toNat (Nat.lt_trans h (by decide))
+  rw [bv64_mul4_div4 (hab ▸ h), hab]
 
 public theorem bv64_add_mul8_div8 {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 61) :
     ((a + b) * 8#64).toNat / 8 = a.toNat + b.toNat := by
-  have hab : (a + b).toNat = a.toNat + b.toNat := bv64_add_toNat (by omega)
-  rw [bv64_mul8_div8 (by omega), hab]
+  have hab : (a + b).toNat = a.toNat + b.toNat :=
+    bv64_add_toNat (Nat.lt_trans h (by decide))
+  rw [bv64_mul8_div8 (hab ▸ h), hab]
 
 public theorem bv64_add3_mul4_div4 {a b c : BitVec 64}
     (h : a.toNat + b.toNat + c.toNat < 2 ^ 62) :
     ((a + b + c) * 4#64).toNat / 4 = a.toNat + b.toNat + c.toNat := by
-  have hab : (a + b).toNat = a.toNat + b.toNat := bv64_add_toNat (by omega)
-  rw [bv64_add_mul4_div4 (by omega), hab]
+  have hab : (a + b).toNat = a.toNat + b.toNat :=
+    bv64_add_toNat (Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) h) (by decide))
+  rw [bv64_add_mul4_div4 (hab ▸ h), hab]
 
 public theorem bv64_add3_mul8_div8 {a b c : BitVec 64}
     (h : a.toNat + b.toNat + c.toNat < 2 ^ 61) :
     ((a + b + c) * 8#64).toNat / 8 = a.toNat + b.toNat + c.toNat := by
-  have hab : (a + b).toNat = a.toNat + b.toNat := bv64_add_toNat (by omega)
-  rw [bv64_add_mul8_div8 (by omega), hab]
+  have hab : (a + b).toNat = a.toNat + b.toNat :=
+    bv64_add_toNat (Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) h) (by decide))
+  rw [bv64_add_mul8_div8 (hab ▸ h), hab]
 
 public theorem bv64_add_ofNat_mul8_div8 {x : BitVec 64} {k : Nat}
     (h : x.toNat + k < 2 ^ 61) :
     ((x + BitVec.ofNat 64 k) * 8#64).toNat / 8 = x.toNat + k := by
-  have hk : (BitVec.ofNat 64 k).toNat = k := bv64_ofNat_toNat_of_lt (by omega)
-  rw [bv64_add_mul8_div8 (by omega), hk]
+  have hk : (BitVec.ofNat 64 k).toNat = k :=
+    bv64_ofNat_toNat_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) h) (by decide))
+  rw [bv64_add_mul8_div8 (by rw [hk]; exact h), hk]
 
 public theorem bv64_add_ofNat_mul4_div4 {x : BitVec 64} {k : Nat}
     (h : x.toNat + k < 2 ^ 62) :
     ((x + BitVec.ofNat 64 k) * 4#64).toNat / 4 = x.toNat + k := by
-  have hk : (BitVec.ofNat 64 k).toNat = k := bv64_ofNat_toNat_of_lt (by omega)
-  rw [bv64_add_mul4_div4 (by omega), hk]
+  have hk : (BitVec.ofNat 64 k).toNat = k :=
+    bv64_ofNat_toNat_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) h) (by decide))
+  rw [bv64_add_mul4_div4 (by rw [hk]; exact h), hk]
 
 public theorem bv64_add_ofNat_mul2_div2 {x : BitVec 64} {k : Nat}
     (h : x.toNat + k < 2 ^ 63) :
     ((x + BitVec.ofNat 64 k) * 2#64).toNat / 2 = x.toNat + k := by
-  have hk : (BitVec.ofNat 64 k).toNat = k := bv64_ofNat_toNat_of_lt (by omega)
-  rw [bv64_add_mul2_div2 (by omega), hk]
+  have hk : (BitVec.ofNat 64 k).toNat = k :=
+    bv64_ofNat_toNat_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) h) (by decide))
+  rw [bv64_add_mul2_div2 (by rw [hk]; exact h), hk]
 
 public theorem bv64_slot_idx_8 (c k : Nat) (sp : BitVec 64)
     (hk : k ≤ sp.toNat) (hfit : c + sp.toNat < 2 ^ 61) :
     ((BitVec.ofNat 64 c + sp - BitVec.ofNat 64 k) * 8#64).toNat / 8 = c + (sp.toNat - k) := by
-  have hc : (BitVec.ofNat 64 c).toNat = c := bv64_ofNat_toNat_of_lt (by omega)
-  have hkN : (BitVec.ofNat 64 k).toNat = k := bv64_ofNat_toNat_of_lt (by omega)
+  have hc : (BitVec.ofNat 64 c).toNat = c :=
+    bv64_ofNat_toNat_of_lt
+      (Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hfit) (by decide))
+  have hkN : (BitVec.ofNat 64 k).toNat = k :=
+    bv64_ofNat_toNat_of_lt (Nat.lt_trans
+      (Nat.lt_of_le_of_lt (Nat.le_trans hk (Nat.le_add_left _ _)) hfit) (by decide))
   have hadd : (BitVec.ofNat 64 c + sp).toNat = c + sp.toNat := by
-    rw [bv64_add_toNat (by omega), hc]
+    rw [bv64_add_toNat (by rw [hc]; exact Nat.lt_trans hfit (by decide)), hc]
   have hsub : (BitVec.ofNat 64 c + sp - BitVec.ofNat 64 k).toNat = c + (sp.toNat - k) := by
-    rw [bv64_sub_toNat (by omega), hadd, hkN]
-    omega
-  rw [bv64_mul8_div8 (by omega), hsub]
+    rw [bv64_sub_toNat (by rw [hadd, hkN]; exact Nat.le_trans hk (Nat.le_add_left _ _)),
+      hadd, hkN, Nat.add_sub_assoc hk]
+  have hlt : (BitVec.ofNat 64 c + sp - BitVec.ofNat 64 k).toNat < 2 ^ 61 := by
+    rw [hsub]; exact Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.sub_le _ _) c) hfit
+  rw [bv64_mul8_div8 hlt, hsub]
 
 public theorem bv64_slot_idx_4 (c k : Nat) (sp : BitVec 64)
     (hk : k ≤ sp.toNat) (hfit : c + sp.toNat < 2 ^ 62) :
     ((BitVec.ofNat 64 c + sp - BitVec.ofNat 64 k) * 4#64).toNat / 4 = c + (sp.toNat - k) := by
-  have hc : (BitVec.ofNat 64 c).toNat = c := bv64_ofNat_toNat_of_lt (by omega)
-  have hkN : (BitVec.ofNat 64 k).toNat = k := bv64_ofNat_toNat_of_lt (by omega)
+  have hc : (BitVec.ofNat 64 c).toNat = c :=
+    bv64_ofNat_toNat_of_lt
+      (Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hfit) (by decide))
+  have hkN : (BitVec.ofNat 64 k).toNat = k :=
+    bv64_ofNat_toNat_of_lt (Nat.lt_trans
+      (Nat.lt_of_le_of_lt (Nat.le_trans hk (Nat.le_add_left _ _)) hfit) (by decide))
   have hadd : (BitVec.ofNat 64 c + sp).toNat = c + sp.toNat := by
-    rw [bv64_add_toNat (by omega), hc]
+    rw [bv64_add_toNat (by rw [hc]; exact Nat.lt_trans hfit (by decide)), hc]
   have hsub : (BitVec.ofNat 64 c + sp - BitVec.ofNat 64 k).toNat = c + (sp.toNat - k) := by
-    rw [bv64_sub_toNat (by omega), hadd, hkN]
-    omega
-  rw [bv64_mul4_div4 (by omega), hsub]
+    rw [bv64_sub_toNat (by rw [hadd, hkN]; exact Nat.le_trans hk (Nat.le_add_left _ _)),
+      hadd, hkN, Nat.add_sub_assoc hk]
+  have hlt : (BitVec.ofNat 64 c + sp - BitVec.ofNat 64 k).toNat < 2 ^ 62 := by
+    rw [hsub]; exact Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.sub_le _ _) c) hfit
+  rw [bv64_mul4_div4 hlt, hsub]
 
 public theorem bv64_slot_idx_2 (c k : Nat) (sp : BitVec 64)
     (hk : k ≤ sp.toNat) (hfit : c + sp.toNat < 2 ^ 63) :
     ((BitVec.ofNat 64 c + sp - BitVec.ofNat 64 k) * 2#64).toNat / 2 = c + (sp.toNat - k) := by
-  have hc : (BitVec.ofNat 64 c).toNat = c := bv64_ofNat_toNat_of_lt (by omega)
-  have hkN : (BitVec.ofNat 64 k).toNat = k := bv64_ofNat_toNat_of_lt (by omega)
+  have hc : (BitVec.ofNat 64 c).toNat = c :=
+    bv64_ofNat_toNat_of_lt
+      (Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hfit) (by decide))
+  have hkN : (BitVec.ofNat 64 k).toNat = k :=
+    bv64_ofNat_toNat_of_lt (Nat.lt_trans
+      (Nat.lt_of_le_of_lt (Nat.le_trans hk (Nat.le_add_left _ _)) hfit) (by decide))
   have hadd : (BitVec.ofNat 64 c + sp).toNat = c + sp.toNat := by
-    rw [bv64_add_toNat (by omega), hc]
+    rw [bv64_add_toNat (by rw [hc]; exact Nat.lt_trans hfit (by decide)), hc]
   have hsub : (BitVec.ofNat 64 c + sp - BitVec.ofNat 64 k).toNat = c + (sp.toNat - k) := by
-    rw [bv64_sub_toNat (by omega), hadd, hkN]
-    omega
-  rw [bv64_mul2_div2 (by omega), hsub]
+    rw [bv64_sub_toNat (by rw [hadd, hkN]; exact Nat.le_trans hk (Nat.le_add_left _ _)),
+      hadd, hkN, Nat.add_sub_assoc hk]
+  have hlt : (BitVec.ofNat 64 c + sp - BitVec.ofNat 64 k).toNat < 2 ^ 63 := by
+    rw [hsub]; exact Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.sub_le _ _) c) hfit
+  rw [bv64_mul2_div2 hlt, hsub]
 
 /-! ## 2. Raw `C0Step`-Emitted Modulo-Div & Alignment Cancellations -/
 
 @[scoped grind =]
 public theorem raw_mul8_div8 {x : Nat} (hx : x < 2 ^ 61) :
     x * (8 % 2 ^ 64) % 2 ^ 64 / 8 = x := by
-  rw [show (8 : Nat) % 2 ^ 64 = 8 from rfl, Nat.mod_eq_of_lt (by omega)]
-  omega
+  rw [show (8 : Nat) % 2 ^ 64 = 8 from rfl,
+    Nat.mod_eq_of_lt (Nat.mul_lt_mul_of_pos_right hx (by decide : 0 < 8)),
+    Nat.mul_div_cancel _ (by decide : 0 < 8)]
 
 @[scoped grind =]
 public theorem raw_add_mul8_div8 {x k : Nat} (h : x + k < 2 ^ 61) :
     (x + k) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 = x + k := by
-  rw [Nat.mod_eq_of_lt (by omega : x + k < 2 ^ 64)]
+  rw [Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
   exact raw_mul8_div8 h
 
 @[scoped grind =]
 public theorem raw_mul4_div4 {x : Nat} (hx : x < 2 ^ 62) :
     x * (4 % 2 ^ 64) % 2 ^ 64 / 4 = x := by
-  rw [show (4 : Nat) % 2 ^ 64 = 4 from rfl, Nat.mod_eq_of_lt (by omega)]
-  omega
+  rw [show (4 : Nat) % 2 ^ 64 = 4 from rfl,
+    Nat.mod_eq_of_lt (Nat.mul_lt_mul_of_pos_right hx (by decide : 0 < 4)),
+    Nat.mul_div_cancel _ (by decide : 0 < 4)]
 
 @[scoped grind =]
 public theorem raw_add_mul4_div4 {x k : Nat} (h : x + k < 2 ^ 62) :
     (x + k) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = x + k := by
-  rw [Nat.mod_eq_of_lt (by omega : x + k < 2 ^ 64)]
+  rw [Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
   exact raw_mul4_div4 h
 
 @[scoped grind =]
 public theorem raw_mul2_div2 {x : Nat} (hx : x < 2 ^ 63) :
     x * (2 % 2 ^ 64) % 2 ^ 64 / 2 = x := by
-  rw [show (2 : Nat) % 2 ^ 64 = 2 from rfl, Nat.mod_eq_of_lt (by omega)]
-  omega
+  rw [show (2 : Nat) % 2 ^ 64 = 2 from rfl,
+    Nat.mod_eq_of_lt (Nat.mul_lt_mul_of_pos_right hx (by decide : 0 < 2)),
+    Nat.mul_div_cancel _ (by decide : 0 < 2)]
 
 @[scoped grind =]
 public theorem raw_add_mul2_div2 {x k : Nat} (h : x + k < 2 ^ 63) :
     (x + k) % 2 ^ 64 * (2 % 2 ^ 64) % 2 ^ 64 / 2 = x + k := by
-  rw [Nat.mod_eq_of_lt (by omega : x + k < 2 ^ 64)]
+  rw [Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
   exact raw_mul2_div2 h
 
 @[scoped grind =]
 public theorem mul8_mod64_div8 {x : Nat} (hx : x < 2 ^ 61) :
     (8 * x) % 2 ^ 64 / 8 = x := by
-  rw [Nat.mod_eq_of_lt (by omega)]
-  omega
+  rw [Nat.mod_eq_of_lt (Nat.mul_lt_mul_of_pos_left hx (by decide : 0 < 8)),
+    Nat.mul_div_cancel_left _ (by decide : 0 < 8)]
 
 @[scoped grind =]
 public theorem mul4_mod64_div4 {x : Nat} (hx : x < 2 ^ 62) :
     (4 * x) % 2 ^ 64 / 4 = x := by
-  rw [Nat.mod_eq_of_lt (by omega)]
-  omega
+  rw [Nat.mod_eq_of_lt (Nat.mul_lt_mul_of_pos_left hx (by decide : 0 < 4)),
+    Nat.mul_div_cancel_left _ (by decide : 0 < 4)]
 
 @[scoped grind =]
 public theorem mul2_mod64_div2 {x : Nat} (hx : x < 2 ^ 63) :
     (2 * x) % 2 ^ 64 / 2 = x := by
-  rw [Nat.mod_eq_of_lt (by omega)]
-  omega
+  rw [Nat.mod_eq_of_lt (Nat.mul_lt_mul_of_pos_left hx (by decide : 0 < 2)),
+    Nat.mul_div_cancel_left _ (by decide : 0 < 2)]
 
 public theorem bv64_mod4_of_and3 {n : BitVec 64} (h : n &&& 3#64 = 0#64) : n.toNat % 4 = 0 := by
   have h1 := congrArg BitVec.toNat h
@@ -211,7 +240,7 @@ public theorem bv64_mod4_of_and3 {n : BitVec 64} (h : n &&& 3#64 = 0#64) : n.toN
   rw [show (3 : Nat) % 2 ^ 64 = 3 from rfl, show (0 : Nat) % 2 ^ 64 = 0 from rfl] at h1
   have hmod : n.toNat &&& 3 = n.toNat % 4 := by
     simpa using Nat.and_two_pow_sub_one_eq_mod n.toNat 2
-  omega
+  exact hmod.symm.trans h1
 
 public theorem bv32_mod4_of_and3 {w : BitVec 32} (h : w &&& 3#32 = 0#32) : w.toNat % 4 = 0 := by
   have h1 := congrArg BitVec.toNat h
@@ -219,7 +248,7 @@ public theorem bv32_mod4_of_and3 {w : BitVec 32} (h : w &&& 3#32 = 0#32) : w.toN
   rw [show (3 : Nat) % 2 ^ 32 = 3 from rfl, show (0 : Nat) % 2 ^ 32 = 0 from rfl] at h1
   have hmod : w.toNat &&& 3 = w.toNat % 4 := by
     simpa using Nat.and_two_pow_sub_one_eq_mod w.toNat 2
-  omega
+  exact hmod.symm.trans h1
 
 @[scoped grind hom]
 public theorem bv64_shr2_nat_toNat (n : BitVec 64) : (n >>> (2 : Nat)).toNat = n.toNat / 4 := by
@@ -252,14 +281,16 @@ public theorem bv32_shr2_toNat (w : BitVec 32) : (w >>> 2#32).toNat = w.toNat / 
 public theorem bv32_sw64_mul48_toNat (x : BitVec 32) :
     (BitVec.setWidth 64 x * 48#64).toNat = 48 * x.toNat := by
   rw [BitVec.toNat_mul, LeanQbe.T.FC.bv32_setWidth64_toNat, BitVec.toNat_ofNat]
-  have := x.isLt
-  rw [show (48 : Nat) % 2 ^ 64 = 48 from rfl, Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
+  have hlt : 48 * x.toNat < 2 ^ 64 :=
+    Nat.lt_trans (Nat.mul_lt_mul_of_pos_left x.isLt (by decide : 0 < 48)) (by decide)
+  rw [show (48 : Nat) % 2 ^ 64 = 48 from rfl, Nat.mul_comm, Nat.mod_eq_of_lt hlt]
 
 public theorem bv32_sw64_mul48_eq (x : BitVec 32) :
     BitVec.setWidth 64 x * 48#64 = BitVec.ofNat 64 (48 * x.toNat) := by
   apply BitVec.eq_of_toNat_eq
-  have := x.isLt
-  rw [bv32_sw64_mul48_toNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hlt : 48 * x.toNat < 2 ^ 64 :=
+    Nat.lt_trans (Nat.mul_lt_mul_of_pos_left x.isLt (by decide : 0 < 48)) (by decide)
+  rw [bv32_sw64_mul48_toNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
 
 /-! ## 3. Polymorphic `List.getD` ↔ `List.getElem` / `List.set` / `List.take` Normalization -/
 
@@ -309,8 +340,9 @@ public theorem list_getD_set_ne {α : Type _} (xs : List α) {i j : Nat} (v d : 
   by_cases hj : j < xs.length
   · rw [list_getD_eq_getElem (xs.set i v) d (by simp [hj]),
       list_getD_eq_getElem xs d hj, List.getElem_set_ne hne]
-  · have h1 : xs[j]? = none := List.getElem?_eq_none (by omega)
-    have h2 : (xs.set i v)[j]? = none := List.getElem?_eq_none (by simp; omega)
+  · have hge : xs.length ≤ j := Nat.le_of_not_lt hj
+    have h1 : xs[j]? = none := List.getElem?_eq_none hge
+    have h2 : (xs.set i v)[j]? = none := List.getElem?_eq_none (by rw [List.length_set]; exact hge)
     simp [List.getD, h1, h2]
 
 public theorem list_take_set_of_le {α : Type _} (xs : List α) {n i : Nat} (v : α)
@@ -322,28 +354,14 @@ public theorem list_take_set_of_le {α : Type _} (xs : List α) {n i : Nat} (v :
     | zero => simp
     | succ n' =>
       cases i with
-      | zero => omega
+      | zero => exact absurd h (Nat.not_le.mpr (Nat.zero_lt_succ n'))
       | succ i' =>
         simp only [List.set_cons_succ, List.take_succ_cons]
-        rw [ih (by omega)]
+        rw [ih (Nat.le_of_succ_le_succ h)]
 
 public theorem list_getD_of_take_eq {α : Type _} {xs ys : List α} {n i : Nat} (d : α)
     (htk : xs.take n = ys.take n) (hi : i < n) : xs.getD i d = ys.getD i d := by
-  have h1 : (xs.take n).getD i d = xs.getD i d := by
-    by_cases hxi : i < xs.length
-    · rw [list_getD_eq_getElem (xs.take n) d (by simp; omega),
-        list_getD_eq_getElem xs d hxi, List.getElem_take]
-    · have ha : (xs.take n)[i]? = none := List.getElem?_eq_none (by simp; omega)
-      have hb : xs[i]? = none := List.getElem?_eq_none (by omega)
-      simp [List.getD, ha, hb]
-  have h2 : (ys.take n).getD i d = ys.getD i d := by
-    by_cases hyi : i < ys.length
-    · rw [list_getD_eq_getElem (ys.take n) d (by simp; omega),
-        list_getD_eq_getElem ys d hyi, List.getElem_take]
-    · have ha : (ys.take n)[i]? = none := List.getElem?_eq_none (by simp; omega)
-      have hb : ys[i]? = none := List.getElem?_eq_none (by omega)
-      simp [List.getD, ha, hb]
-  rw [← h1, htk, h2]
+  rw [← list_getD_take_eq xs d hi, htk, list_getD_take_eq ys d hi]
 
 public theorem list_take_cons_drop_eq_set {α : Type _} (xs : List α) (k : Nat) (v : α)
     (hk : k < xs.length) : xs.take k ++ [v] ++ xs.drop (k + 1) = xs.set k v := by
@@ -355,7 +373,7 @@ public theorem list_take_cons_drop_eq_set {α : Type _} (xs : List α) (k : Nat)
     | succ k' =>
       simp only [List.length_cons] at hk
       simp only [List.take_succ_cons, List.drop_succ_cons, List.set_cons_succ, List.cons_append]
-      exact congrArg (x :: ·) (ih k' (by omega))
+      exact congrArg (x :: ·) (ih k' (Nat.lt_of_succ_lt_succ hk))
 
 public theorem list_set_congr {α : Type _} {xs ys : List α} {i j : Nat} {v w : α}
     (hxy : xs = ys) (hij : i = j) (hvw : v = w) : xs.set i v = ys.set j w := by

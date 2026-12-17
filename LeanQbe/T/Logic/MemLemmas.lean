@@ -209,7 +209,8 @@ theorem array_append {t : Ty} (a : BitVec 64) (xs ys : List (Val t)) :
   | nil => simp [emp_sep]
   | cons x xs ih =>
     rw [List.cons_append, array_cons, array_cons, ih, ← sep_assoc, List.length_cons]
-    congr 2; exact BitVec.eq_of_toNat_eq (by grind)
+    congr 2
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.mul_succ, Nat.add_comm]
 
 /-- Element `i` of a typed array, and the rest. -/
 theorem array_focus {t : Ty} (a : BitVec 64) (xs : List (Val t)) {i : Nat} (hi : i < xs.length) :
@@ -375,7 +376,7 @@ private theorem toBytes_take_le : ∀ {b m : Nat} (v : Int),
   | b + 1, m + 1, v, h => by
     simp only [Int.toBytes, List.take_succ_cons]
     congr 1
-    exact toBytes_take_le (v / 256) (by omega)
+    exact toBytes_take_le (v / 256) (Nat.le_of_succ_le_succ h)
 
 /-- Reading a sub-word (`8/16/32/64` bits) from a 64-bit `cell64` yields `v64.setWidth n`. -/
 theorem loadVal_bits_of_cell64 {n : Nat} {a v64 : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
@@ -389,7 +390,9 @@ theorem loadVal_bits_of_cell64 {n : Nat} {a v64 : BitVec 64} {R : Mem 64 → Pro
   have hsplit : bs = Int.toBytes b v64.toInt ++ bs.drop b := by
     rw [← toBytes_take_le v64.toInt hb8, List.take_append_drop]
   have hlen : (Int.toBytes b v64.toInt).length + (bs.drop b).length ≤ 2 ^ 64 := by
-    simp only [Int.toBytes_length, List.length_drop, bs]; omega
+    rw [Int.toBytes_length, List.length_drop]
+    change b + (8 - b) ≤ 2 ^ 64
+    rw [Nat.add_sub_of_le hb8]; decide
   have heq : cell64 a v64 =
       (Eq ((Int.toBytes b v64.toInt).At a) ⋆
         Eq ((bs.drop b).At (a + BitVec.ofNat 64 b))) := by
@@ -477,11 +480,19 @@ theorem Mem.storeInt_frame {m M : Mem 64} {F : Mem 64 → Prop} (hM : (Eq m ⋆ 
     apply ExtHashMap.ext_getElem?
     intro k
     simp only [ExtHashMap.union_eq, ExtHashMap.getElem?_union]
-    grind
+    by_cases hk : k ∈ (Int.toBytes n v).At a
+    · have hkb : k ∉ b := hnb k (hsub k hk)
+      rw [ExtHashMap.getElem?_eq_none hkb]
+      cases ((Int.toBytes n v).At a)[k]? <;> simp
+    · rw [ExtHashMap.getElem?_eq_none hk]; simp
   · simp only [mem_storeInt_def, mem_storeBytes_def]
     apply ExtHashMap.eq_empty_iff_forall_not_mem.mpr
     intro k hk
-    open scoped MemGrind in grind
+    rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, ExtHashMap.union_eq,
+      ExtHashMap.mem_union_iff] at hk
+    rcases hk.1 with hkm | hka
+    · exact hnb k hkm hk.2
+    · exact hnb k (hsub k hka) hk.2
 
 theorem storeMem_frame {m M : Mem 64} {F : Mem 64 → Prop} (hM : (Eq m ⋆ F) M) {t : Ty}
     {a : BitVec 64} (h : storeOk m t a) (v : Val t) :
@@ -503,7 +514,7 @@ theorem bytes64_length (xs : List (BitVec 64)) : (bytes64 xs).length = 8 * xs.le
   | nil => rfl
   | cons x xs ih =>
     simp only [bytes64, List.flatMap_cons, List.length_append, Int.toBytes_length] at ih ⊢
-    rw [ih, List.length_cons]; omega
+    rw [ih, List.length_cons, Nat.mul_succ, Nat.add_comm]
 
 /-- Every 64-bit array that fits in the address space is satisfied by its bytes. -/
 theorem array64_bytes (a : BitVec 64) (xs : List (BitVec 64)) (h : 8 * xs.length ≤ 2 ^ 64) :
@@ -513,13 +524,15 @@ theorem array64_bytes (a : BitVec 64) (xs : List (BitVec 64)) (h : 8 * xs.length
     show (([] : List UInt8).At a) = ∅
     exact list_At_nil_eq_empty a
   | cons x xs ih =>
+    have hmul : 8 * xs.length + 8 ≤ 2 ^ 64 := by
+      rw [List.length_cons, Nat.mul_succ] at h; exact h
     have hl : (Int.toBytes 8 x.toInt).length + (bytes64 xs).length ≤ 2 ^ 64 := by
-      simp only [Int.toBytes_length, bytes64_length]; simp at h; omega
+      rw [Int.toBytes_length, bytes64_length, Nat.add_comm]; exact hmul
     have : bytes64 (x :: xs) = Int.toBytes 8 x.toInt ++ bytes64 xs := rfl
     have hd := List.disjoint_At_append _ _ a hl
     rw [array64_cons, this, List.At_append _ _ _ hl]
     rw [Int.toBytes_length] at hd ⊢
-    exact ⟨_, _, rfl, hd, rfl, ih _ (by simp at h; omega)⟩
+    exact ⟨_, _, rfl, hd, rfl, ih _ (Nat.le_trans (Nat.le_add_right _ _) hmul)⟩
 
 /-- The bytes of a list of typed values, `t.bytes` per element, little-endian. -/
 @[expose] def bytesOf {t : Ty} (xs : List (Val t)) : List UInt8 :=
@@ -531,7 +544,7 @@ theorem bytesOf_length {t : Ty} (xs : List (Val t)) :
   | nil => simp [bytesOf]
   | cons x xs ih =>
     simp only [bytesOf, List.flatMap_cons, List.length_append, Int.toBytes_length] at ih ⊢
-    rw [ih, List.length_cons, Nat.mul_succ]; omega
+    rw [ih, List.length_cons, Nat.mul_succ, Nat.add_comm]
 
 /-- Every typed array that fits in the address space is satisfied by its bytes. -/
 theorem array_bytes {t : Ty} (a : BitVec 64) (xs : List (Val t))
@@ -546,13 +559,13 @@ theorem array_bytes {t : Ty} (a : BitVec 64) (xs : List (Val t))
       rw [List.length_cons, Nat.mul_succ] at h; exact h
     have hl : (Int.toBytes t.bytes ((toBits t x).setWidth (8 * t.bytes)).toInt).length +
         (bytesOf xs).length ≤ 2 ^ 64 := by
-      simp only [Int.toBytes_length, bytesOf_length]; omega
+      rw [Int.toBytes_length, bytesOf_length, Nat.add_comm]; exact hmul
     have : bytesOf (x :: xs) =
         Int.toBytes t.bytes ((toBits t x).setWidth (8 * t.bytes)).toInt ++ bytesOf xs := rfl
     have hd := List.disjoint_At_append _ _ a hl
     rw [array_cons, this, List.At_append _ _ _ hl]
     rw [Int.toBytes_length] at hd ⊢
-    exact ⟨_, _, rfl, hd, rfl, ih _ (by omega)⟩
+    exact ⟨_, _, rfl, hd, rfl, ih _ (Nat.le_trans (Nat.le_add_right _ _) hmul)⟩
 
 /-- Converse of `array_bytes`: any heap satisfying `array a xs` equals `(bytesOf xs).At a`. -/
 theorem array_eq_bytesOf {t : Ty} (a : BitVec 64) (xs : List (Val t))
@@ -566,14 +579,15 @@ theorem array_eq_bytesOf {t : Ty} (a : BitVec 64) (xs : List (Val t))
   | cons x xs ih =>
     rw [array_cons] at hm
     obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := hm
+    have hmul : t.bytes * xs.length + t.bytes ≤ 2 ^ 64 := by
+      rw [List.length_cons, Nat.mul_succ] at h; exact h
     have h1' : m1 = (Int.toBytes t.bytes ((toBits t x).setWidth (8 * t.bytes)).toInt).At a :=
       h1.symm
     have h2' : m2 = (bytesOf xs).At (a + BitVec.ofNat 64 t.bytes) :=
-      ih _ (by simp only [List.length_cons, Nat.mul_succ] at h; omega) h2
+      ih _ (Nat.le_trans (Nat.le_add_right _ _) hmul) h2
     have hl : (Int.toBytes t.bytes ((toBits t x).setWidth (8 * t.bytes)).toInt).length +
         (bytesOf xs).length ≤ 2 ^ 64 := by
-      simp only [Int.toBytes_length, bytesOf_length]
-      simp only [List.length_cons, Nat.mul_succ] at h; omega
+      rw [Int.toBytes_length, bytesOf_length, Nat.add_comm]; exact hmul
     have hat := List.At_append
       (Int.toBytes t.bytes ((toBits t x).setWidth (8 * t.bytes)).toInt) (bytesOf xs) a hl
     rw [Int.toBytes_length] at hat
@@ -709,9 +723,13 @@ theorem region_to_array64 {a : BitVec 64} (k : Nat) (hk : 8 * k ≤ 2 ^ 64) {m :
     obtain ⟨bs, hlen, rfl⟩ := hm
     let bs1 := bs.take 8
     let bs2 := bs.drop 8
-    have h1 : bs1.length = 8 := List.length_take_of_le (by omega)
-    have h2 : bs2.length = 8 * k := by simp [bs2, hlen]; omega
-    have hlen12 : bs1.length + bs2.length ≤ 2 ^ 64 := by omega
+    have hmul : 8 * (k + 1) = 8 + 8 * k := by rw [Nat.mul_succ, Nat.add_comm]
+    have h1 : bs1.length = 8 :=
+      List.length_take_of_le (by rw [hlen, hmul]; exact Nat.le_add_right 8 (8 * k))
+    have h2 : bs2.length = 8 * k := by
+      rw [List.length_drop, hlen, hmul, Nat.add_sub_cancel_left]
+    have hlen12 : bs1.length + bs2.length ≤ 2 ^ 64 := by
+      rw [h1, h2, ← hmul]; exact hk
     have hsplit : bs = bs1 ++ bs2 := (List.take_append_drop 8 bs).symm
     have hsep := Mem.At_append_sep bs1 bs2 a hlen12
     rw [← hsplit] at hsep
@@ -726,7 +744,8 @@ theorem region_to_array64 {a : BitVec 64} (k : Nat) (hk : 8 * k ≤ 2 ^ 64) {m :
     have hcell : cell64 a v (bs1.At a) := by
       change (Int.toBytes 8 v.toInt).At a = bs1.At a
       rw [hv]
-    obtain ⟨xs, hxs_len, hxs_arr⟩ := ih (a := a + 8) (by omega) ⟨bs2, h2, rfl⟩
+    obtain ⟨xs, hxs_len, hxs_arr⟩ :=
+      ih (a := a + 8) (Nat.le_trans (Nat.le_add_left _ _) (hmul ▸ hk)) ⟨bs2, h2, rfl⟩
     refine ⟨v :: xs, by simp [hxs_len], ?_⟩
     rw [array64_cons]
     exact sep_iff.mpr ⟨bs1.At a, bs2.At (a + 8), hu, hd, hcell, hxs_arr⟩
@@ -754,7 +773,7 @@ private theorem mapM_id_append {α : Type} :
 private theorem loadBytes_take {m : Mem 64} {a : BitVec 64} {k n : Nat} {bs : List UInt8}
     (hk : k ≤ n) (h : m.loadBytes a n = some bs) : m.loadBytes a k = some (bs.take k) := by
   rw [mem_loadBytes_def] at h ⊢
-  rw [show n = k + (n - k) by omega, List.range_add, List.map_append] at h
+  rw [show n = k + (n - k) from (Nat.add_sub_of_le hk).symm, List.range_add, List.map_append] at h
   obtain ⟨bs1, bs2, h1, _, rfl⟩ := mapM_id_append h
   have hlen : bs1.length = k := (mapM_id_length h1).trans (by simp)
   rw [List.take_left' hlen]
@@ -767,7 +786,7 @@ private theorem ofBytes_take_mod : ∀ (k : Nat) (bs : List UInt8),
   | k + 1, b :: bs => by
     simp only [List.take_succ_cons, Int.ofBytes_cons]
     have hpow : (2 : Int) ^ (8 * (k + 1)) = (2 : Int) ^ (8 * k) * 256 := by
-      rw [show 8 * (k + 1) = 8 * k + 8 by omega, Int.pow_add]; rfl
+      rw [Nat.mul_succ, Int.pow_add]; rfl
     rw [hpow, Int.emod_eq_emod_iff_emod_sub_eq_zero]
     have hdvd : (2 : Int) ^ (8 * k) ∣ Int.ofBytes bs - Int.ofBytes (bs.take k) :=
       Int.dvd_of_emod_eq_zero (Int.emod_eq_emod_iff_emod_sub_eq_zero.mp (ofBytes_take_mod k bs))
@@ -775,7 +794,8 @@ private theorem ofBytes_take_mod : ∀ (k : Nat) (bs : List UInt8),
     have hsub : Int.ofBytes bs * 256 + ↑b.toNat - (Int.ofBytes (bs.take k) * 256 + ↑b.toNat) =
         ((2 : Int) ^ (8 * k) * 256) * q := by
       calc Int.ofBytes bs * 256 + ↑b.toNat - (Int.ofBytes (bs.take k) * 256 + ↑b.toNat)
-          = (Int.ofBytes bs - Int.ofBytes (bs.take k)) * 256 := by omega
+          = (Int.ofBytes bs - Int.ofBytes (bs.take k)) * 256 := by
+              rw [Int.add_sub_add_right, Int.sub_mul]
         _ = ((2 : Int) ^ (8 * k) * q) * 256 := by rw [hq]
         _ = ((2 : Int) ^ (8 * k) * 256) * q := Int.mul_right_comm _ q 256
     rw [hsub]
@@ -837,19 +857,25 @@ private theorem ofBytes_byte_div_mod :
     have hlt : b.toNat < 256 := UInt8.toNat_lt b
     have hnat : (Int.ofBytes bs * 256 + ↑b.toNat).toNat =
         (Int.ofBytes bs).toNat * 256 + b.toNat := by
-      omega
-    rw [hnat, List.getElem_cons_zero]
-    omega
+      conv => lhs; rw [← Int.toNat_of_nonneg hge]
+      rw [show (256 : Int) = ((256 : Nat) : Int) from rfl,
+        ← Int.natCast_mul, ← Int.natCast_add, Int.toNat_natCast]
+    rw [hnat, List.getElem_cons_zero, Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt hlt]
   | k + 1, b :: bs, hk => by
     have hk' : k < bs.length := by simpa using hk
     have hge := Int.ofBytes_ge_zero bs
     have hlt : b.toNat < 256 := UInt8.toNat_lt b
     have hnat : (Int.ofBytes (b :: bs)).toNat = (Int.ofBytes bs).toNat * 256 + b.toNat := by
-      simp only [Int.ofBytes_cons]; omega
+      simp only [Int.ofBytes_cons]
+      conv => lhs; rw [← Int.toNat_of_nonneg hge]
+      rw [show (256 : Int) = ((256 : Nat) : Int) from rfl,
+        ← Int.natCast_mul, ← Int.natCast_add, Int.toNat_natCast]
     have hpow : 2 ^ (8 * (k + 1)) = 256 * 2 ^ (8 * k) := by
-      rw [show 8 * (k + 1) = 8 + 8 * k by omega, Nat.pow_add]
+      rw [Nat.mul_succ, Nat.add_comm, Nat.pow_add]
     rw [hnat, hpow, ← Nat.div_div_eq_div_mul,
-      show ((Int.ofBytes bs).toNat * 256 + b.toNat) / 256 = (Int.ofBytes bs).toNat by omega]
+      show ((Int.ofBytes bs).toNat * 256 + b.toNat) / 256 = (Int.ofBytes bs).toNat by
+        rw [Nat.mul_comm, Nat.mul_add_div (by decide : 0 < 256), Nat.div_eq_of_lt hlt,
+          Nat.add_zero]]
     exact ofBytes_byte_div_mod k bs hk'
 
 /-- Extracting byte `k` from a `16`/`32`/`64`-bit load equals an 8-bit load at `a + k`. -/
