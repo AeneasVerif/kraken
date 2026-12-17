@@ -264,7 +264,7 @@ namespace FC
 open Lean Meta Elab Tactic
 open Lean.Elab.Tactic.Grind (GrindTacticM)
 open FC.MetaUtil (instExpr mvarType isAssignedMVar assignMVar arrFold arrAny arrFindSome
-  arrFoldMeta arrFindSomeMeta foldLCtxMeta)
+  arrFoldMeta arrFindSomeMeta foldLCtxMeta findLCtxMeta? isTracingCore finishTraceMeta)
 
 /-! ## Compact Monomorphic Helpers & Structural Loops -/
 
@@ -288,19 +288,6 @@ private def foldArrGCGo {α β : Type} (xs : Array α) (f : β → α → GrindC
     if h : i < xs.size then foldArrGCGo xs f (i + 1) r (← f acc xs[i]) else pure acc
 @[noinline] public def foldArrGC {α β : Type} (xs : Array α) (init : β)
     (f : β → α → GrindContextM β) : GrindContextM β := foldArrGCGo xs f 0 xs.size init
-private def findLCtxNodeM {α : Type} (f : LocalDecl → MetaM (Option α)) :
-    Nat → PersistentArrayNode (Option LocalDecl) → MetaM (Option α)
-  | 0, _ => pure none
-  | fuel + 1, .node cs => arrFindSomeMeta cs (findLCtxNodeM f fuel)
-  | _, .leaf vs =>
-    arrFindSomeMeta vs fun opt =>
-      match opt with
-      | some d => if d.isImplementationDetail then pure none else f d
-      | none => pure none
-@[noinline] private def findLCtxMeta? {α : Type} (lctx : LocalContext)
-    (f : LocalDecl → MetaM (Option α)) : MetaM (Option α) := do
-  if let some v ← findLCtxNodeM f 16 lctx.decls.root then return some v
-  findLCtxNodeM f 1 (.leaf lctx.decls.tail)
 @[noinline] private def instLCtx (lc : LocalContext) : MetaM LocalContext := do
   let step (acc : LocalContext) (d : LocalDecl) : MetaM LocalContext :=
     match d with
@@ -406,6 +393,77 @@ public def withSolverCaller {α} (c : SolverCaller) (k : GrindContextM α) : Gri
 @[noinline] public def withCtx {α} (k : GrindContextM α) : GrindContextM α := do
   let s ← get
   withLCtx s.lctx s.insts k
+
+/-- 1-arg `BaseIO` monad collapse for `GrindContextM`, shared across `FrameCalc` engines. -/
+public structure GCEnv where
+  fRef   : IO.Ref FrameState
+  gtCtx  : Lean.Elab.Tactic.Grind.Context
+  gtSt   : IO.Ref Lean.Elab.Tactic.Grind.State
+  tCtx   : Elab.Term.Context
+  tSt    : IO.Ref Elab.Term.State
+  mCtx   : Meta.Context
+  mSt    : IO.Ref Meta.State
+  cCtx   : Core.Context
+  cSt    : IO.Ref Core.State
+  errRef : IO.Ref (Option Exception)
+public abbrev GCFast := ReaderT GCEnv BaseIO
+@[noinline, nospecialize] public def withGCEnv {α : Type} (k : GCFast α) : GrindContextM α :=
+  fun fRef gtCtx gtSt tCtx tSt mCtx mSt cCtx cSt => do
+    let errRef ← IO.mkRef (none : Option Exception)
+    let res ← k { fRef, gtCtx, gtSt, tCtx, tSt, mCtx, mSt, cCtx, cSt, errRef }
+    if let some ex ← errRef.get then throw ex
+    return res
+@[noinline, nospecialize] public def catchGC {α : Type} (d : α) (k : GrindContextM α) :
+    GCFast α := fun e => do
+  if (← e.errRef.get).isSome then return d
+  match ← (k e.fRef e.gtCtx e.gtSt e.tCtx e.tSt e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
+  | .ok v => return v
+  | .error ex => e.errRef.set (some ex); return d
+@[noinline, nospecialize] public def catchCtxGC {α : Type} (d : α) (k : GrindContextM α) :
+    GCFast α := catchGC d (withCtx k)
+@[noinline, nospecialize] public def catchMetaGC {α : Type} (d : α) (k : MetaM α) : GCFast α :=
+  fun e => do
+    if (← e.errRef.get).isSome then return d
+    match ← (k e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
+    | .ok v => return v
+    | .error ex => e.errRef.set (some ex); return d
+@[noinline, nospecialize] public def catchCtxMetaGC {α : Type} (d : α) (k : MetaM α) : GCFast α :=
+  fun e => do
+    if (← e.errRef.get).isSome then return d
+    let s ← e.fRef.get
+    match ← (withLCtx s.lctx s.insts k e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
+    | .ok v => return v
+    | .error ex => e.errRef.set (some ex); return d
+@[noinline] public def instGCFast (e : Expr) : GCFast Expr := fun ev => do
+  if (← ev.errRef.get).isSome || !e.hasMVar then return e
+  let s ← ev.mSt.get
+  let (e', mctx') := Lean.instantiateMVarsCore s.mctx e
+  ev.mSt.set { s with mctx := mctx' }
+  return e'
+@[noinline] public def checkSysGC (tag : String) : GCFast Unit := fun e => do
+  if (← e.errRef.get).isSome then return ()
+  match ← (Core.checkSystem tag e.cCtx e.cSt).toBaseIO with
+  | .ok () => pure ()
+  | .error ex => e.errRef.set (some ex)
+@[noinline, nospecialize] public def traceNodeGCFn {α : Type} (cls : Name)
+    (header : Except Exception α → GCFast MessageData) (k : GCFast α) : GCFast α := fun ev => do
+  if (← ev.errRef.get).isSome then return ← k ev
+  let enabled ← match ← (isTracingCore cls ev.cCtx ev.cSt).toBaseIO with
+    | .ok b => pure b
+    | .error ex => ev.errRef.set (some ex); pure false
+  if !enabled then return ← k ev
+  let oldTraces := (← ev.cSt.get).traceState.traces
+  ev.cSt.modify fun s => { s with traceState := { s.traceState with traces := {} } }
+  let val ← k ev
+  let errSaved ← ev.errRef.get
+  let res : Except Exception α := match errSaved with | some ex => .error ex | none => .ok val
+  ev.errRef.set none
+  let msg ← header res ev
+  let s ← ev.fRef.get
+  let _ ← (withLCtx s.lctx s.insts (finishTraceMeta cls oldTraces msg)
+    ev.mCtx ev.mSt ev.cCtx ev.cSt).toBaseIO
+  if errSaved.isSome then ev.errRef.set errSaved
+  return val
 
 /-- Hash-cons `e` in the session's `Sym` table (§13). Structurally equal subterms become
 pointer-equal, so pointer-keyed caches (`instantiateMVars`, the kernel, `transform`, Grind's

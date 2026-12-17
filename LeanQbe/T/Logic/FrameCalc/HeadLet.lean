@@ -27,7 +27,7 @@ set_option genCtorIdx false
 namespace FC.Head
 
 open Lean Meta Elab Tactic
-open FC.MetaUtil (assignMVar withMVarCtx)
+open FC.MetaUtil (assignMVar withMVarCtx stripSyntaxInfoGo)
 
 meta section
 
@@ -92,20 +92,6 @@ private def unpackCmpCode? (code : Lean.Expr) : Option (Name × Lean.Expr) :=
       else if n == 1 && isStdCmpOp s then
         some (.str (.str (.str (.str .anonymous "LeanQbe") "T") "CmpOp") s, code.getArg! 0)
       else none
-
-private def mapSyntaxArrGo (f : Syntax → Syntax) (arr : Array Syntax) :
-    Nat → Nat → Array Syntax → Array Syntax
-  | 0, _, acc => acc
-  | rem + 1, i, acc => mapSyntaxArrGo f arr rem (i + 1) (acc.push (f arr[i]!))
-
-private def stripSyntaxInfoGo : Nat → Syntax → Syntax
-  | 0, s => s
-  | fuel + 1, .node _ k args =>
-    let args' := mapSyntaxArrGo (stripSyntaxInfoGo fuel) args args.size 0 (Array.mkEmpty args.size)
-    .node .none k args'
-  | _ + 1, .ident _ raw val pre => .ident .none raw val pre
-  | _ + 1, .atom _ val => .atom .none val
-  | _ + 1, .missing => .missing
 
 @[noinline] private def failTac {α : Type} (msg : String) : TacticM α := do
   throw (.error (← getRef) (MessageData.ofFormat msg))

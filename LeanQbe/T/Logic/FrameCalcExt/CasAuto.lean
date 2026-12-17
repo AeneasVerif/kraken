@@ -806,19 +806,6 @@ meta section
 
 open Lean Meta Elab Tactic
 
-private def matchSep? (e : Lean.Expr) : Option (Lean.Expr × Lean.Expr) :=
-  let e := e.cleanupAnnotations
-  if e.isAppOf ``Std.ExtHashMap.sep then
-    let args := e.getAppArgs
-    if args.size ≥ 2 then
-      some (args[args.size - 2]!, args[args.size - 1]!)
-    else none
-  else
-    none
-
-private def mem64Type : Lean.Expr :=
-  mkApp (mkConst ``Mem) (mkNatLit 64)
-
 private def bv64Type : Lean.Expr :=
   mkApp (mkConst ``BitVec) (mkNatLit 64)
 

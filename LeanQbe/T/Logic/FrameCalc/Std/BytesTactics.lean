@@ -33,7 +33,7 @@ namespace FC.Bytes
 
 open Lean Meta Elab Tactic
 open FC.MetaUtil (argAt instExpr mkHNatBin mkHNatAdd mkHNatSub mkHNatDiv mkHNatMod mkHNatRel
-  mkHNatLe mkHNatLt mkHNatEq mkListU8Eq mkPropHint)
+  mkHNatLe mkHNatLt mkHNatEq mkListU8Eq mkPropHint mkBv64Add)
 
 public def bytesView? (e : Expr) : Option (Expr × Expr) :=
   if e.isAppOfArity ``LeanQbe.T.bytes 2 then some (e.appFn!.appArg!, e.appArg!) else none
@@ -69,12 +69,6 @@ public def bytesView? (e : Expr) : Option (Expr × Expr) :=
   let inst := mkApp3 (mkConst ``instHPow [.zero, .zero]) n n
     (mkApp2 (mkConst ``instPowNat [.zero]) n (mkConst ``instNatPowNat))
   mkApp6 (mkConst ``HPow.hPow [.zero, .zero, .zero]) n n n inst (mkNatLit 2) (mkNatLit 64)
-
-@[noinline] private def mkBv64Add (a b : Expr) : Expr :=
-  let w := mkNatLit 64
-  let bv := mkApp (mkConst ``BitVec) w
-  let inst := mkApp2 (mkConst ``instHAdd [.zero]) bv (mkApp (mkConst ``BitVec.instAdd) w)
-  mkApp6 (mkConst ``HAdd.hAdd [.zero, .zero, .zero]) bv bv bv inst a b
 
 @[noinline] private def mkBvZero (wLit : Expr) : Expr :=
   let z := mkRawNatLit 0

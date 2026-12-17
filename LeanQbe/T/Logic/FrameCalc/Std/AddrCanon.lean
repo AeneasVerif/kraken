@@ -104,7 +104,7 @@ open Lean Meta
 open LeanQbe.T.FC
 open LeanQbe.T.FC.AddrCanon
 open FC.Addr (FocusIndexResult)
-open FC.MetaUtil (argAt instExpr arrFold arrAny arrFindSome natBinArgs? natSubArgs?)
+open FC.MetaUtil (argAt instExpr arrFold arrAny arrFindSome natBinArgs? natSubArgs? mkBv64Add)
 
 /-! ## Compact Zero-Specialization Helpers -/
 
@@ -137,9 +137,6 @@ open FC.MetaUtil (argAt instExpr arrFold arrAny arrFindSome natBinArgs? natSubAr
 @[noinline] private def mkHomBin (opNm instHNm : Name) (ty instVal a b : Expr) : Expr :=
   let inst := mkApp2 (mkConst instHNm [Level.zero]) ty instVal
   mkApp6 (mkConst opNm [Level.zero, Level.zero, Level.zero]) ty ty ty inst a b
-
-@[noinline] private def mkBv64Add (a b : Expr) : Expr :=
-  mkHomBin ``HAdd.hAdd ``instHAdd mkBv64Ty (mkApp (mkConst ``BitVec.instAdd) (mkSymNatLit 64)) a b
 
 @[noinline] private def mkBv64Sub (a b : Expr) : Expr :=
   mkHomBin ``HSub.hSub ``instHSub mkBv64Ty (mkApp (mkConst ``BitVec.instSub) (mkSymNatLit 64)) a b

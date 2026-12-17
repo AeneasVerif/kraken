@@ -107,44 +107,11 @@ meta section
 namespace FC
 
 open Lean Meta
-
-private structure LEnv where
-  fRef   : IO.Ref FrameState
-  gtCtx  : Lean.Elab.Tactic.Grind.Context
-  gtSt   : IO.Ref Lean.Elab.Tactic.Grind.State
-  tCtx   : Elab.Term.Context
-  tSt    : IO.Ref Elab.Term.State
-  mCtx   : Meta.Context
-  mSt    : IO.Ref Meta.State
-  cCtx   : Core.Context
-  cSt    : IO.Ref Core.State
-  errRef : IO.Ref (Option Exception)
-
-private abbrev ListM := ReaderT LEnv BaseIO
-
-@[noinline] private def withLEnv {α : Type} (k : ListM α) : FC.GrindContextM α :=
-  fun fRef gtCtx gtSt tCtx tSt mCtx mSt cCtx cSt => do
-    let errRef ← IO.mkRef (none : Option Exception)
-    let res ← k { fRef, gtCtx, gtSt, tCtx, tSt, mCtx, mSt, cCtx, cSt, errRef }
-    if let some ex ← errRef.get then throw ex
-    return res
-
-@[noinline] private def catchGC {α : Type} (d : α) (k : FC.GrindContextM α) : ListM α :=
-  fun e => do
-    if (← e.errRef.get).isSome then return d
-    match ← (k e.fRef e.gtCtx e.gtSt e.tCtx e.tSt e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
-    | .ok v => return v
-    | .error ex => e.errRef.set (some ex); return d
-
-@[noinline] private def catchCtxMeta {α : Type} (d : α) (k : MetaM α) : ListM α :=
-  fun e => do
-    if (← e.errRef.get).isSome then return d
-    let s ← e.fRef.get
-    match ← (withLCtx s.lctx s.insts k e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
-    | .ok v => return v
-    | .error ex => e.errRef.set (some ex); return d
-
 open FC.MetaUtil (instExpr)
+
+private abbrev ListM := GCFast
+private abbrev withLEnv := @withGCEnv
+private abbrev catchCtxMeta := @catchCtxMetaGC
 
 @[noinline] private def dischargeL (prop : Expr) : ListM (Option Expr) :=
   catchGC none (FC.discharge? prop)

@@ -32,20 +32,13 @@ namespace FC.C0Stepper
 open Lean Meta Elab Tactic
 open Lean.Elab.Tactic.Grind (GrindTacticM GrindTactic)
 open FC.MetaUtil (argAt instExpr assignMVar isAssignedMVar failMetaMsg failMetaStr
-  mkHNatBin mkHNatAdd mkHNatSub mkHNatMul mkHNatMod mkHNatRel mkHNatLe mkHNatLt mkHNatEq
-  mkListU8Eq mkPropHint mkNatRefl)
+  isDefEqRed isDefEqDef failExpr lctxDeclsOf MFast runMFast liftMFast instMFast assignMFast
+  isAssignedMFast failMFastMsg mkHNatBin mkHNatAdd mkHNatSub mkHNatMul mkHNatMod mkHNatRel
+  mkHNatLe mkHNatLt mkHNatEq mkListU8Eq mkPropHint mkNatRefl)
 open FC.Bytes (bwNm GEnv GFast gErrRef runGFast liftG)
 
 -- Compact pure `Expr` / `Meta` / error helpers (avoid `mkAppM` & `throwError` bloat)
 @[noinline] private def headNm (s : String) : Name := Name.str (Name.str `FC "Head") s
-@[noinline] private def isDefEqRed (a b : Expr) : MetaM Bool :=
-  if a == b then pure true else withNewMCtxDepth (withReducible (isDefEq a b))
-@[noinline] private def isDefEqDef (a b : Expr) : MetaM Bool :=
-  if a == b then pure true else withNewMCtxDepth (withDefault (isDefEq a b))
-@[noinline] private def failExpr {α : Type} (pfx : String) (e : Expr) (sfx : String := "") :
-    MetaM α :=
-  let m := MessageData.ofFormat pfx ++ MessageData.ofExpr e
-  failMetaMsg (if sfx.isEmpty then m else m ++ MessageData.ofFormat sfx)
 @[noinline] private def mkNatPow (a b : Expr) : Expr :=
   let n := mkConst ``Nat
   let inst := mkApp3 (mkConst ``instHPow [.zero, .zero]) n n
@@ -64,41 +57,12 @@ open FC.Bytes (bwNm GEnv GFast gErrRef runGFast liftG)
   | some (ro, none) => mkAppN (mkConst ``LeanQbe.T.wpRo) #[ro, Γ, rs, Q, X, e, m]
   | some (ro, some Ψ) => mkAppN (mkConst ``LeanQbe.T.wpRoInd) #[ro, Γ, Ψ, rs, Q, X, e, m]
 
--- 1-arg `BaseIO` monad compression for `MetaM` (`MFast`) and `GrindContextM` (`GFast`).
-private abbrev MEnv :=
-  Meta.Context × IO.Ref Meta.State × Core.Context × IO.Ref Core.State × IO.Ref (Option Exception)
-private abbrev MFast := ReaderT MEnv BaseIO
-@[inline] private def mCtx (e : MEnv) := e.1
-@[inline] private def mSt (e : MEnv) := e.2.1
-@[inline] private def mCCtx (e : MEnv) := e.2.2.1
-@[inline] private def mCSt (e : MEnv) := e.2.2.2.1
-@[inline] private def mErr (e : MEnv) := e.2.2.2.2
-@[noinline, nospecialize] private def runMFast {α : Type} (k : MFast α) : MetaM α :=
-  fun mc ms cc cs => do
-    let errRef ← IO.mkRef (none : Option Exception)
-    let r ← k (mc, ms, cc, cs, errRef)
-    if let some ex ← errRef.get then throw ex
-    return r
-@[noinline, nospecialize] private def liftMF {α : Type} [Inhabited α] (act : MetaM α) :
-    MFast α := fun e => do
-  if (← (mErr e).get).isSome then return default
-  match ← (act (mCtx e) (mSt e) (mCCtx e) (mCSt e)).toBaseIO with
-  | .ok a => return a
-  | .error ex => (mErr e).set (some ex); return default
-@[noinline] private def failMF {α : Type} [Inhabited α] (msg : MessageData) : MFast α := fun e => do
-  if (← (mErr e).get).isNone then (mErr e).set (some (.error (mCCtx e).ref msg))
-  return default
-@[noinline] private def instMF (x : Expr) : MFast Expr := fun e => do
-  if !x.hasMVar then return x
-  let ms ← (mSt e).get
-  let (r, mctx) := Lean.instantiateMVarsCore ms.mctx x
-  (mSt e).set { ms with mctx }; return r
-@[noinline] private def assignMF (id : MVarId) (val : Expr) : MFast Unit := fun e => do
-  if (← (mErr e).get).isSome then return ()
-  let ms ← (mSt e).get
-  (mSt e).set { ms with mctx := Lean.assignExp ms.mctx id val }
-@[noinline] private def isAssignedMF (id : MVarId) : MFast Bool := fun e => do
-  return ((← (mSt e).get).mctx.getExprAssignmentCore? id).isSome
+-- 1-arg `BaseIO` monad compression for `MetaM` (`FC.MetaUtil.MFast`).
+private abbrev liftMF := @liftMFast
+private abbrev failMF := @failMFastMsg
+private abbrev instMF := @instMFast
+private abbrev assignMF := @assignMFast
+private abbrev isAssignedMF := @isAssignedMFast
 @[noinline] private def inferTypeMF (x : Expr) : MFast Expr := liftMF (inferType x)
 @[noinline] private def isDefEqRedMF (a b : Expr) : MFast Bool := liftMF (isDefEqRed a b)
 @[noinline] private def isDefEqDefMF (a b : Expr) : MFast Bool := liftMF (isDefEqDef a b)
@@ -463,17 +427,7 @@ public def wpHead? (g : MVarId) : MetaM (Option (Array Expr × Expr)) := do
   let e'' ← if isExprHeadRo e' then pure e' else whnfR e'
   return some (args, e'')
 @[noinline] public def lctxDecls (lctx : LocalContext) : Array LocalDecl :=
-  let decls := lctx.decls
-  let rec go : Nat → Nat → Array LocalDecl → Array LocalDecl
-    | 0, _, acc => acc
-    | rem + 1, i, acc =>
-      if h : i < decls.size then
-        let acc' := match decls[i] with
-          | some d => if d.isImplementationDetail then acc else acc.push d
-          | none => acc
-        go rem (i + 1) acc'
-      else acc
-  go decls.size 0 #[]
+  lctxDeclsOf lctx false
 @[noinline] private def lctxExtends (parent sub : LocalContext) : Bool :=
   let decls := parent.decls
   let rec go : Nat → Nat → Bool
@@ -1325,7 +1279,7 @@ private def resolveJoinSubgoals (m : MVarId) (preMVars : Array MVarId)
   let gs ← filterUnassignedGo gs0
   if !unifyGhost then checkRem gs; return gs
   let freshMVs ← collectUnassignedNonPropMVarsGo gs #[]
-  let lctxArr := lctxDecls (mCtx (← read)).lctx
+  let lctxArr := lctxDecls (← read).mCtx.lctx
   let hyps ← collectSpatialHypsGo lctxArr lctxArr.size 0 #[]
   let gs1 ← runJoinUnifyRounds lctxArr hyps gs 4
   let gs2 ← if ← etaExpandFreshGo freshMVs freshMVs.size 0 false then
@@ -1694,7 +1648,7 @@ private def pruneDeadLivenessStep (decls : Array LocalDecl) (candConts : Array F
             scanDecls rem (i + 1) dc' dh' (ch || ch1 || ch2)
         else return (dc, dh, ch)
     let (dC1, dH1, ch1) ← scanDecls decls.size 0 dC dH false
-    let lctx := (mCtx (← read)).lctx
+    let lctx := (← read).mCtx.lctx
     let rec filterHyps : Nat → Nat → Array FVarId → Bool → MFast (Array FVarId × Bool)
       | 0, _, out, ch => return (out, ch)
       | rem + 1, i, out, ch => do
@@ -1722,7 +1676,7 @@ private def pruneDeadLivenessStep (decls : Array LocalDecl) (candConts : Array F
 /-- Prune dead join-continuation (`Cont`) local declarations and their companion guard hyps. -/
 public def pruneDeadContsOnGoal (mvarId : MVarId) (entryFVars : Std.HashSet FVarId) :
     MetaM (MVarId × Array FVarId) := mvarId.withContext <| runMFast do
-  let lctx := (mCtx (← read)).lctx
+  let lctx := (← read).mCtx.lctx
   let decls := lctxDecls lctx
   let tgt ← instMF (← liftMF mvarId.getType)
   let rec findConts : Nat → Nat → Array FVarId → MFast (Array FVarId)
@@ -2197,7 +2151,7 @@ public def tryPruneDeadGuardArm (arm : MVarId) (hcId : FVarId) (hcTy0 : Expr) : 
           liftMF (do assignFalseElim arm (mkApp hc (← mkEqRefl la))); return true
       if let some hNot ← liftMF (proveClosedDecideKernel? (mkNot hcTy)) then
         liftMF (assignFalseElim arm (mkApp hNot hc)); return true
-      let decls := lctxDecls (mCtx (← read)).lctx
+      let decls := lctxDecls (← read).mCtx.lctx
       if let some pfF ← findDirectLctxContraGo hcId hc hcTy decls decls.size 0 then
         liftMF (assignFalseElim arm pfF); return true
       let isArith := hcTy.eq?.isSome || (unwrapNe? hcTy).isSome ||

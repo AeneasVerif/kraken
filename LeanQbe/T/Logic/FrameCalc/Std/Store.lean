@@ -49,53 +49,13 @@ end
 
 meta section
 
-private structure StEnv where
-  fRef   : IO.Ref FC.FrameState
-  gtCtx  : Lean.Elab.Tactic.Grind.Context
-  gtSt   : IO.Ref Lean.Elab.Tactic.Grind.State
-  tCtx   : Elab.Term.Context
-  tSt    : IO.Ref Elab.Term.State
-  mCtx   : Meta.Context
-  mSt    : IO.Ref Meta.State
-  cCtx   : Core.Context
-  cSt    : IO.Ref Core.State
-  errRef : IO.Ref (Option Exception)
+open FC (GCFast withGCEnv catchGC)
+open FC.MetaUtil (isTracingCore addTraceMeta)
 
-private abbrev StoreM := ReaderT StEnv BaseIO
-
-@[noinline] private def withStEnv {α : Type} (k : StoreM α) : FC.GrindContextM α :=
-  fun fRef gtCtx gtSt tCtx tSt mCtx mSt cCtx cSt => do
-    let errRef ← IO.mkRef (none : Option Exception)
-    let res ← k { fRef, gtCtx, gtSt, tCtx, tSt, mCtx, mSt, cCtx, cSt, errRef }
-    if let some ex ← errRef.get then throw ex
-    return res
-
-@[noinline, nospecialize] private def catchGC {α : Type} (d : α) (k : FC.GrindContextM α) :
-    StoreM α := fun e => do
-  if (← e.errRef.get).isSome then return d
-  match ← (k e.fRef e.gtCtx e.gtSt e.tCtx e.tSt e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
-  | .ok v => return v
-  | .error ex => e.errRef.set (some ex); return d
-
-@[noinline, nospecialize] private def catchCtxMeta {α : Type} (d : α) (k : MetaM α) :
-    StoreM α := fun e => do
-  if (← e.errRef.get).isSome then return d
-  let s ← e.fRef.get
-  match ← (withLCtx s.lctx s.insts k e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
-  | .ok v => return v
-  | .error ex => e.errRef.set (some ex); return d
-
-@[noinline] private def instS (e : Expr) : StoreM Expr := fun ev => do
-  if (← ev.errRef.get).isSome || !e.hasMVar then return e
-  let s ← ev.mSt.get
-  let (e', mctx') := Lean.instantiateMVarsCore s.mctx e
-  ev.mSt.set { s with mctx := mctx' }
-  return e'
-
-open FC.MetaUtil (isTracingCore)
-
-@[noinline] private def addTraceCore (cls : Name) (msg : MessageData) : MetaM Unit :=
-  addTrace cls msg
+private abbrev StoreM := GCFast
+private abbrev withStEnv := @withGCEnv
+private abbrev catchCtxMeta := @FC.catchCtxMetaGC
+private abbrev instS := @FC.instGCFast
 
 @[noinline] private def traceMatchS (mkMsg : Unit → MessageData) : StoreM Unit := fun ev => do
   if (← ev.errRef.get).isSome then return ()
@@ -104,7 +64,7 @@ open FC.MetaUtil (isTracingCore)
     | .error _ => pure false
   if enabled then
     let s ← ev.fRef.get
-    let _ ← (withLCtx s.lctx s.insts (addTraceCore `framecalc.match (mkMsg ()))
+    let _ ← (withLCtx s.lctx s.insts (addTraceMeta `framecalc.match (mkMsg ()))
       ev.mCtx ev.mSt ev.cCtx ev.cSt).toBaseIO
 
 private def allStepsReplayable : List FC.Step → Bool

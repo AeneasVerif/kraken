@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 public meta import Lean.Elab.Tactic.Grind.Basic
 public meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 public meta import LeanQbe.T.Logic.FrameCalcExt.StateLensCmdTactics
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # `StateLens` Focus/Unfocus, Context Boxing, & `c0_state_lens!` Engine (`StateLensTactics`)
@@ -38,6 +39,11 @@ open Std Std.ExtHashMap LeanQbe.T
 meta section
 open Lean Elab Meta Tactic
 open Lean.Elab.Tactic.Grind (GrindTactic GrindTacticM)
+open FC.MetaUtil (argAt mkPropHint instExpr assignMVar isDefEqNew isDefEqRed isDefEqDef
+  failMetaMsg failMetaStr failExpr MFast runMFast liftMFast instMFast assignMFast failMFastStr
+  arrHas arrFoldIdxMeta arrFindIdxMeta arrFoldRevIdxMeta foldIdxMFast findIdxMFast
+  lctxDeclsOf splitSepAtomsGo)
+open FC.Bytes (GFast runGFast liftG)
 
 public def isWsProtectedName (n : Name) : Bool :=
   n == ``Ws.At || n == ``Ws.Rest || n == ``Ws.Sub || n == ``Ws.sepL
@@ -46,32 +52,22 @@ private def isPrimitiveHeadName (n : Name) : Bool :=
   n == `LeanQbe.T.cell64 || n == `LeanQbe.T.array || n == `LeanQbe.T.array64 ||
   n == ``Eq || n == ``Std.ExtHashMap.sep || n == ``Std.ExtHashMap.emp
 
--- Compact pure `Expr` / `Meta` / error helpers (avoid `throwError` & `PersistentHashMap` bloat)
-@[noinline] private def argAt (e : Lean.Expr) (i : Nat) : Lean.Expr := e.getArg! i
-@[noinline] private def mkPropHint (pf ty : Lean.Expr) : Lean.Expr :=
-  mkApp2 (mkConst ``id [.zero]) ty pf
-@[noinline] private def instM (e : Lean.Expr) : MetaM Lean.Expr := do
-  if !e.hasMVar then return e
-  modifyGet fun s => let (r, mctx) := Lean.instantiateMVarsCore s.mctx e; (r, { s with mctx })
-@[noinline] private def assignM (m : MVarId) (v : Lean.Expr) : MetaM Unit :=
-  modify fun s => { s with mctx := Lean.assignExp s.mctx m v }
-@[noinline] private def isDefEqNew (a b : Lean.Expr) : MetaM Bool :=
-  if a == b then pure true else withNewMCtxDepth (isDefEq a b)
-@[noinline] private def isDefEqRed (a b : Lean.Expr) : MetaM Bool :=
-  if a == b then pure true else withNewMCtxDepth (withReducible (isDefEq a b))
-@[noinline] private def isDefEqDef (a b : Lean.Expr) : MetaM Bool :=
-  if a == b then pure true else withNewMCtxDepth (withDefault (isDefEq a b))
-@[noinline] private def failMsg {α : Type} (msg : MessageData) : MetaM α := do
-  throw (.error (← getRef) msg)
-@[noinline] private def failStr {α : Type} (s : String) : MetaM α :=
-  failMsg (MessageData.ofFormat s)
-@[noinline] private def failExpr {α : Type} (p : String) (e : Lean.Expr) (s : String := "") :
-    MetaM α :=
-  let m := MessageData.ofFormat p ++ MessageData.ofExpr e
-  failMsg (if s.isEmpty then m else m ++ MessageData.ofFormat s)
+-- Compact local aliases & `Ws`-specific helpers
+private abbrev instM := @instExpr
+private abbrev assignM := @assignMVar
+private abbrev failMsg := @failMetaMsg
+private abbrev failStr := @failMetaStr
+private abbrev liftMF := @liftMFast
+private abbrev instMF := @instMFast
+private abbrev assignMF := @assignMFast
+private abbrev failMF := @failMFastStr
+private abbrev foldIdxM := @arrFoldIdxMeta
+private abbrev findIdxM := @arrFindIdxMeta
+private abbrev foldRevIdxM := @arrFoldRevIdxMeta
+private abbrev foldIdxMF := @foldIdxMFast
+private abbrev findIdxMF := @findIdxMFast
 @[noinline] private def failNm {α : Type} (p : String) (n : Name) (s : String := "") :
-    MetaM α :=
-  failStr (p ++ n.toString ++ s)
+    MetaM α := failStr (p ++ n.toString ++ s)
 @[noinline] private def optApp (fn : Name) (xs : Array Lean.Expr) : MetaM Lean.Expr :=
   mkAppOptM fn (xs.map some)
 @[noinline] private def mkHintEq (lhs rhs : Lean.Expr) : MetaM Lean.Expr := do
@@ -87,122 +83,19 @@ private def isPrimitiveHeadName (n : Name) : Bool :=
   let g ← Elab.Tactic.Grind.getMainGoal
   Elab.Tactic.Grind.replaceMainGoal (← FC.C0Stepper.childGoals g (← g.mvarId.getDecl).lctx
     [← k g.mvarId])
-
--- 1-arg `BaseIO` monad compression for `MetaM` (`MFast`) and `GrindContextM` (`GFast`).
-private abbrev MEnv :=
-  Meta.Context × IO.Ref Meta.State × Core.Context × IO.Ref Core.State × IO.Ref (Option Exception)
-private abbrev MFast := ReaderT MEnv BaseIO
-@[inline] private def mCtx (e : MEnv) := e.1
-@[inline] private def mSt (e : MEnv) := e.2.1
-@[inline] private def mCCtx (e : MEnv) := e.2.2.1
-@[inline] private def mCSt (e : MEnv) := e.2.2.2.1
-@[inline] private def mErr (e : MEnv) := e.2.2.2.2
-@[noinline, nospecialize] private def runMFast {α : Type} (k : MFast α) : MetaM α :=
-  fun mc ms cc cs => do
-    let errRef ← IO.mkRef (none : Option Exception)
-    let r ← k (mc, ms, cc, cs, errRef)
-    if let some ex ← errRef.get then throw ex
-    return r
-@[noinline, nospecialize] private def liftMF {α : Type} [Inhabited α] (act : MetaM α) :
-    MFast α := fun e => do
-  if (← (mErr e).get).isSome then return default
-  match ← (act (mCtx e) (mSt e) (mCCtx e) (mCSt e)).toBaseIO with
-  | .ok a => return a
-  | .error ex => (mErr e).set (some ex); return default
-@[noinline] private def instMF (x : Lean.Expr) : MFast Lean.Expr := fun e => do
-  if !x.hasMVar then return x
-  let ms ← (mSt e).get
-  let (r, mctx) := Lean.instantiateMVarsCore ms.mctx x
-  (mSt e).set { ms with mctx }; return r
-@[noinline] private def assignMF (id : MVarId) (val : Lean.Expr) : MFast Unit := fun e => do
-  if (← (mErr e).get).isSome then return ()
-  let ms ← (mSt e).get
-  (mSt e).set { ms with mctx := Lean.assignExp ms.mctx id val }
 @[noinline] private def optAppMF (fn : Name) (xs : Array Lean.Expr) : MFast Lean.Expr :=
   liftMF (optApp fn xs)
 @[noinline] private def isDefEqNewMF (a b : Lean.Expr) : MFast Bool := liftMF (isDefEqNew a b)
 @[noinline] private def isDefEqRedMF (a b : Lean.Expr) : MFast Bool := liftMF (isDefEqRed a b)
 @[noinline] private def isDefEqDefMF (a b : Lean.Expr) : MFast Bool := liftMF (isDefEqDef a b)
-@[noinline] private def failMF {α : Type} [Inhabited α] (s : String) : MFast α := fun e => do
-  if (← (mErr e).get).isNone then
-    (mErr e).set (some (.error (mCCtx e).ref (MessageData.ofFormat s)))
-  return default
-private abbrev GEnv :=
-  IO.Ref FC.FrameState × Elab.Tactic.Grind.Context × IO.Ref Elab.Tactic.Grind.State ×
-  Elab.Term.Context × IO.Ref Elab.Term.State × Meta.Context × IO.Ref Meta.State ×
-  Core.Context × IO.Ref Core.State × IO.Ref (Option Exception)
-private abbrev GFast := ReaderT GEnv BaseIO
-@[noinline, nospecialize] private def runGFast {α : Type} (k : GFast α) : FC.GrindContextM α :=
-  fun fsRef gCtx gSt tCtx tSt mCtx mSt cCtx cSt => do
-    let errRef ← IO.mkRef (none : Option Exception)
-    let r ← k (fsRef, gCtx, gSt, tCtx, tSt, mCtx, mSt, cCtx, cSt, errRef)
-    if let some ex ← errRef.get then throw ex
-    return r
-@[noinline, nospecialize] private def liftG {α : Type} [Inhabited α]
-    (act : FC.GrindContextM α) : GFast α := fun e => do
-  if (← e.2.2.2.2.2.2.2.2.2.get).isSome then return default
-  match ← (act e.1 e.2.1 e.2.2.1 e.2.2.2.1 e.2.2.2.2.1 e.2.2.2.2.2.1
-      e.2.2.2.2.2.2.1 e.2.2.2.2.2.2.2.1 e.2.2.2.2.2.2.2.2.1).toBaseIO with
-  | .ok a => return a
-  | .error ex => e.2.2.2.2.2.2.2.2.2.set (some ex); return default
 @[noinline, nospecialize] private def withCtxG {α : Type} [Inhabited α]
     (act : FC.GrindContextM α) : GFast α := liftG (FC.withCtx act)
-@[noinline] private def arrHas {α : Type} [BEq α] (arr : Array α) (x : α) : Bool :=
-  let rec go : Nat → Nat → Bool
-    | 0, _ => false
-    | rem + 1, i => if h : i < arr.size then (arr[i] == x) || go rem (i + 1) else false
-  go arr.size 0
-@[noinline, nospecialize] private def foldIdxM {α β : Type} (xs : Array α) (init : β)
-    (f : Nat → α → β → MetaM β) : MetaM β :=
-  let rec go : Nat → Nat → β → MetaM β
-    | 0, _, acc => return acc
-    | rem + 1, i, acc => do
-      if h : i < xs.size then go rem (i + 1) (← f i xs[i] acc) else return acc
-  go xs.size 0 init
-@[noinline, nospecialize] private def findIdxM {α β : Type} (xs : Array α)
-    (f : Nat → α → MetaM (Option β)) : MetaM (Option β) :=
-  let rec go : Nat → Nat → MetaM (Option β)
-    | 0, _ => return none
-    | rem + 1, i => do
-      if h : i < xs.size then
-        if let some r ← f i xs[i] then return some r else go rem (i + 1)
-      else return none
-  go xs.size 0
-@[noinline, nospecialize] private def foldRevIdxM {α β : Type} (xs : Array α) (init : β)
-    (f : Nat → α → β → MetaM β) : MetaM β :=
-  let rec go : Nat → β → MetaM β
-    | 0, acc => return acc
-    | rem + 1, acc => do
-      if h : rem < xs.size then go rem (← f rem xs[rem] acc) else return acc
-  go xs.size init
-@[noinline, nospecialize] private def foldIdxMF {α β : Type} (xs : Array α) (init : β)
-    (f : Nat → α → β → MFast β) : MFast β :=
-  let rec go : Nat → Nat → β → MFast β
-    | 0, _, acc => return acc
-    | rem + 1, i, acc => do
-      if h : i < xs.size then go rem (i + 1) (← f i xs[i] acc) else return acc
-  go xs.size 0 init
-@[noinline, nospecialize] private def findIdxMF {α β : Type} (xs : Array α)
-    (f : Nat → α → MFast (Option β)) : MFast (Option β) :=
-  let rec go : Nat → Nat → MFast (Option β)
-    | 0, _ => return none
-    | rem + 1, i => do
-      if h : i < xs.size then
-        if let some r ← f i xs[i] then return some r else go rem (i + 1)
-      else return none
-  go xs.size 0
 @[noinline] private def mkMemE (xs x : Lean.Expr) : MetaM Lean.Expr :=
   mkAppM ``Membership.mem #[xs, x]
 @[noinline] private def mkNotMemE (xs x : Lean.Expr) : MetaM Lean.Expr := do
   mkAppM ``Not #[← mkMemE xs x]
-private def splitSepTreeAtomsGo : Nat → Lean.Expr → Array Lean.Expr → Array Lean.Expr
-  | 0, e, acc => acc.push e
-  | fuel + 1, e, acc =>
-    let e := e.consumeMData
-    if e.getAppFn.isConstOf ``Std.ExtHashMap.sep && e.getAppNumArgs ≥ 2 then
-      splitSepTreeAtomsGo fuel e.appArg! (splitSepTreeAtomsGo fuel e.appFn!.appArg! acc)
-    else if e.getAppFn.isConstOf ``Std.ExtHashMap.emp then acc else acc.push e
-private def splitSepTreeAtoms (e : Lean.Expr) : Array Lean.Expr := splitSepTreeAtomsGo 64 e #[]
+private def splitSepTreeAtoms (e : Lean.Expr) : Array Lean.Expr :=
+  splitSepAtomsGo ``Std.ExtHashMap.sep ``Std.ExtHashMap.emp e #[]
 private def splitSepTreeAtomsMGo : Nat → Lean.Expr → Array Lean.Expr → MetaM (Array Lean.Expr)
   | 0, e, acc => return acc.push e
   | fuel + 1, e0, acc => do
@@ -234,18 +127,6 @@ private def treeContainsWs (wantRest : Bool) (e : Lean.Expr) : MetaM Bool := do
   let decl := if wantRest then ``Ws.Rest else ``Ws.At
   let arity := if wantRest then 6 else 4
   anyAtomM atoms (fun a => return (← matchWsExpr? decl arity a).isSome)
-@[noinline] private def lctxDeclsOf (lctx : LocalContext) : Array LocalDecl :=
-  let decls := lctx.decls
-  let rec go : Nat → Nat → Array LocalDecl → Array LocalDecl
-    | 0, _, acc => acc
-    | rem + 1, i, acc =>
-      if h : i < decls.size then
-        let acc' := match decls[i] with
-          | some d => if d.isImplementationDetail || d.isAuxDecl then acc else acc.push d
-          | none => acc
-        go rem (i + 1) acc'
-      else acc
-  go decls.size 0 #[]
 @[noinline] private def lctxDecls : MetaM (Array LocalDecl) := return lctxDeclsOf (← getLCtx)
 private def findWsHyp (mvarId : MVarId) (wantRest : Bool) (hIdent? : Option Ident) :
     MetaM LocalDecl := mvarId.withContext do
@@ -1708,7 +1589,7 @@ private def tryCloseAtomEqByAgree (g : MVarId) (lhs rhs : Lean.Expr) : MetaM Boo
       catch _ => pure none) | return false
     let tagsE ← optAppMF ``StateLens.tags #[ι, σ, L]
     let some hk ← liftMF (proveMem? tagsE t) | return false
-    let hit? ← findIdxMF (lctxDeclsOf (mCtx (← read)).lctx) fun _ d => do
+    let hit? ← findIdxMF (lctxDeclsOf (← read).mCtx.lctx) fun _ d => do
       let dty ← liftMF (do withReducible (whnf (← instM d.type)))
       if dty.isAppOfArity ``Ws.AgreeOutside 7 then
         let (dL, sub, a, b) := (argAt dty 3, argAt dty 4, argAt dty 5, argAt dty 6)
@@ -1773,7 +1654,7 @@ private def tryCloseSubByAgree (g : MVarId) (ty lS rS : Lean.Expr) : MetaM Bool 
       catch _ => pure none) | return false
     let tagsE ← optAppMF ``StateLens.tags #[ι, σ, L]
     let some hSub ← liftMF (proveSubset? ι sub tagsE) | return false
-    let hit? ← findIdxMF (lctxDeclsOf (mCtx (← read)).lctx) fun _ d => do
+    let hit? ← findIdxMF (lctxDeclsOf (← read).mCtx.lctx) fun _ d => do
       let dty ← liftMF (do withReducible (whnf (← instM d.type)))
       if dty.isAppOfArity ``Ws.AgreeOutside 7 then
         let (dL, sub2, a, b) := (argAt dty 3, argAt dty 4, argAt dty 5, argAt dty 6)
@@ -2256,7 +2137,7 @@ public def preStepWsFocusImpl (g : Meta.Grind.Goal) (mem addr0 : Lean.Expr) (isS
   let saved ← saveState
   try
     runMFast do
-      let active? ← findIdxMF (lctxDeclsOf (mCtx (← read)).lctx) fun _ d => do
+      let active? ← findIdxMF (lctxDeclsOf (← read).mCtx.lctx) fun _ d => do
         let dTy ← instMF d.type
         if dTy.isAppOf ``LeanQbe.T.FC.contains then return none
         let some (dPred, dMem) ← liftMF (FC.spatialView? dTy) | return none

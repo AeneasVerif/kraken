@@ -11,6 +11,7 @@ public meta import Lean.Elab.Command
 public meta import Lean.Elab.Tactic
 public meta import Lean.Elab.Tactic.Grind.Basic
 public meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+public import LeanQbe.T.Logic.FrameCalc.MetaUtil
 
 /-!
 # Structural Sub-AST Extractor & AST Equality Engine (`FrameCalcExt.SubExprTactics`)
@@ -34,94 +35,34 @@ meta section
 
 open Lean Elab Meta Command Tactic
 open LeanQbe.T
+open FC.MetaUtil (errMeta failMetaStr instExpr withMVarCtx isAssignedMVar assignMVar
+  withLocalD withLocalDeclMeta arrFold arrFindSome arrAny arrMap arrFoldMeta arrFindSomeMeta
+  filterUnassignedList hasMVarList)
 
 /-! ## 0. Compact Monomorphic Helpers & Structural Loops -/
+
+private abbrev errStrMeta := @failMetaStr
+private abbrev isAssignedMV := @isAssignedMVar
+private abbrev assignMV := @assignMVar
+private abbrev withLD := @withLocalDeclMeta
+private abbrev withLDD := @withLocalD
+private abbrev arrFind? := @arrFindSome
+private abbrev arrFindMeta? := @arrFindSomeMeta
+private abbrev listContainsMV := @hasMVarList
 
 @[noinline] private def errCmdAt {α : Type} (ref : Syntax) (msg : String) : CommandElabM α :=
   throw (.error ref (MessageData.ofFormat msg))
 
-@[noinline] private def errMeta {α : Type} (msg : MessageData) : MetaM α := do
-  throw (.error (← getRef) (← addMessageContext msg))
-
-@[noinline] private def errStrMeta {α : Type} (msg : String) : MetaM α := do
-  throw (.error (← getRef) (MessageData.ofFormat msg))
-
-@[noinline] private def instExpr (e : Lean.Expr) : MetaM Lean.Expr := do
-  if !e.hasMVar then return e
-  let (e', mctx') := Lean.instantiateMVarsCore (← getMCtx) e
-  modify fun s => { s with mctx := mctx' }
-  return e'
-
-@[noinline, nospecialize] private def withMVarCtx {α : Type} (m : MVarId) (x : MetaM α) :
-    MetaM α := m.withContext x
-
 @[noinline, nospecialize] private def withMVarCtxTerm {α : Type} (m : MVarId) (x : TermElabM α) :
     TermElabM α := m.withContext x
-
-@[noinline] private def isAssignedMV (m : MVarId) : MetaM Bool := do
-  return ((← getMCtx).getExprAssignmentCore? m).isSome
-
-@[noinline] private def assignMV (m : MVarId) (e : Lean.Expr) : MetaM Unit :=
-  modify fun s => { s with mctx := Lean.assignExp s.mctx m e }
 
 @[noinline] private def whnfDef (e : Lean.Expr) : MetaM Lean.Expr := withDefault (whnf e)
 
 @[noinline] private def unfoldDef? (e : Lean.Expr) : MetaM (Option Lean.Expr) :=
   withDefault (unfoldDefinition? e)
 
-@[noinline, nospecialize] private def withLD {α : Type} (n : Name) (bi : BinderInfo)
-    (ty : Lean.Expr) (k : Lean.Expr → MetaM α) : MetaM α := withLocalDecl n bi ty k
-
-@[noinline, nospecialize] private def withLDD {α : Type} (n : Name) (ty : Lean.Expr)
-    (k : Lean.Expr → MetaM α) : MetaM α := withLocalDeclD n ty k
-
-private def arrFoldGo {α β : Type} (xs : Array α) (f : β → α → β) (i : Nat) (acc : β) : Nat → β
-  | 0 => acc
-  | r + 1 => if h : i < xs.size then arrFoldGo xs f (i + 1) (f acc xs[i]) r else acc
-
-@[noinline, nospecialize] private def arrFold {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → β) : β := arrFoldGo xs f 0 init xs.size
-
-private def arrFindGo {α β : Type} (xs : Array α) (f : α → Option β) (i : Nat) : Nat → Option β
-  | 0 => none
-  | r + 1 =>
-    if h : i < xs.size then
-      match f xs[i] with | some v => some v | none => arrFindGo xs f (i + 1) r
-    else none
-
-@[noinline, nospecialize] private def arrFind? {α β : Type} (xs : Array α)
-    (f : α → Option β) : Option β := arrFindGo xs f 0 xs.size
-
-@[noinline, nospecialize] private def arrAny {α : Type} (xs : Array α) (p : α → Bool) : Bool :=
-  (arrFind? xs fun x => if p x then some () else none).isSome
-
-@[noinline, nospecialize] private def arrMap {α β : Type} (xs : Array α) (f : α → β) : Array β :=
-  arrFold xs #[] fun acc x => acc.push (f x)
-
 @[noinline, nospecialize] private def arrFilter {α : Type} (xs : Array α) (p : α → Bool) :
     Array α := arrFold xs #[] fun acc x => if p x then acc.push x else acc
-
-private def arrFoldMetaGo {α β : Type} (xs : Array α) (f : β → α → MetaM β) (i : Nat) (acc : β) :
-    Nat → MetaM β
-  | 0 => pure acc
-  | r + 1 => do
-    if h : i < xs.size then arrFoldMetaGo xs f (i + 1) (← f acc xs[i]) r else pure acc
-
-@[noinline, nospecialize] private def arrFoldMeta {α β : Type} (xs : Array α) (init : β)
-    (f : β → α → MetaM β) : MetaM β := arrFoldMetaGo xs f 0 init xs.size
-
-private def arrFindMetaGo {α β : Type} (xs : Array α) (f : α → MetaM (Option β)) (i : Nat) :
-    Nat → MetaM (Option β)
-  | 0 => pure none
-  | r + 1 => do
-    if h : i < xs.size then
-      match ← f xs[i] with
-      | some v => pure (some v)
-      | none => arrFindMetaGo xs f (i + 1) r
-    else pure none
-
-@[noinline, nospecialize] private def arrFindMeta? {α β : Type} (xs : Array α)
-    (f : α → MetaM (Option β)) : MetaM (Option β) := arrFindMetaGo xs f 0 xs.size
 
 private def arrMapCmdGo {α β : Type} (xs : Array α) (f : α → CommandElabM β) (i : Nat)
     (acc : Array β) : Nat → CommandElabM (Array β)
@@ -132,17 +73,6 @@ private def arrMapCmdGo {α β : Type} (xs : Array α) (f : α → CommandElabM 
 @[noinline, nospecialize] private def arrMapCmd {α β : Type} (xs : Array α)
     (f : α → CommandElabM β) : CommandElabM (List β) := do
   return (← arrMapCmdGo xs f 0 #[] xs.size).toList
-
-private def filterUnassignedList : List MVarId → MetaM (List MVarId)
-  | [] => pure []
-  | m :: ms => do
-    let rest ← filterUnassignedList ms
-    return if ← isAssignedMV m then rest else m :: rest
-
-private def listContainsMV (xs : List MVarId) (x : MVarId) : Bool :=
-  match xs with
-  | [] => false
-  | m :: ms => if m == x then true else listContainsMV ms x
 
 private def collectExprFVars (e : Lean.Expr) (acc : Array FVarId) : Array FVarId :=
   if !e.hasFVar then acc else
