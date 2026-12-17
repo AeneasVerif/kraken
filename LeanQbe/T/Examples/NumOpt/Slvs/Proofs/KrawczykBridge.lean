@@ -51,7 +51,7 @@ open LeanQbe.T.Examples.NumOpt.Slvs.Spec
 
 /-! ## 1. `InParamBox` / `InBox` ↔ `Slvs1Problem.boxXIv` Bridges -/
 
-private theorem inIv_of_cAbs_sub_le {x c r : CReal} {cq rq : Rat}
+public theorem inIv_of_cAbs_sub_le {x c r : CReal} {cq rq : Rat}
     (hc : c = CReal.ofRat cq) (hr : r = CReal.ofRat rq)
     (h : cAbs (x - c) ≤ r) : CReal.inIv x ⟨cq - rq, cq + rq⟩ := by
   have hb := cAbs_le_iff.mp h
@@ -61,7 +61,7 @@ private theorem inIv_of_cAbs_sub_le {x c r : CReal} {cq rq : Rat}
   have h1 := hb.1; have h2 := hb.2
   clear hc hr h hb; grind
 
-private theorem pos_of_rat_lo_lt {x : CReal} {lo : Rat}
+public theorem pos_of_rat_lo_lt {x : CReal} {lo : Rat}
     (hlo : (0 : Rat) < lo) (hx : CReal.ofRat lo ≤ x) : (0 : CReal) < x := by
   have h0 : (0 : CReal) < CReal.ofRat lo := (CReal.ofRat_lt_iff 0 lo).mpr hlo
   clear hlo; grind

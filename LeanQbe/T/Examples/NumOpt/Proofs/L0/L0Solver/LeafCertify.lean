@@ -56,6 +56,12 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.RelaxedComplete
 open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Specs
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers.Kit (bv64_add1_of_lt bv64_addr_idx
+  bv64_addr_zero bv64_mul8_eq l0StateMem_split_cert list_lt nat_lt_of_lt_succ_ne nat_sub_succ_lt
+  p2_4e_le p2_4u_le p2_4u_le_one p2_8e_le p2_8u_le p2_m p2_nat_le p2_s r_abs_of_nonneg r_abs_sub
+  r_add_le r_an r_ce_nn r_cu_nn r_eta_nn r_frac_le_nat r_frac_nn r_le_add_r r_mn r_mul_le_of_le_one
+  r_tr r_u64_nn wp_blocks_get_here wp_jnz_f wp_jnz_t wp_ld_f64 wp_ld_f64_eq wp_ld_i64_eq wp_st_f64
+  wp_st_f64_eq)
 
 /-! ## 0. Pure-Kernel `Rat` / `pow2Z` & Direct WP Combinator Micro-Kit -/
 
@@ -63,121 +69,13 @@ private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_ass
 private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
 private local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
 private local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
-private theorem r_mn {a b : Rat} (ha : 0 ≤ a) (hb : 0 ≤ b) : 0 ≤ a * b := Rat.mul_nonneg ha hb
-private theorem r_an {a b : Rat} (ha : 0 ≤ a) (hb : 0 ≤ b) : 0 ≤ a + b := Rat.add_nonneg ha hb
-private theorem r_tr {a b c : Rat} (h1 : a ≤ b) (h2 : b ≤ c) : a ≤ c := Rat.le_trans h1 h2
-private theorem r_add_le {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
-  r_tr (Rat.add_le_add_right.mpr h1) (Rat.add_le_add_left.mpr h2)
-private theorem r_le_add_r {a b : Rat} (hb : 0 ≤ b) : a ≤ a + b := by
-  have := Rat.add_le_add_left (c := a).mpr hb; rwa [Rat.add_zero] at this
-private theorem r_mul_le_of_le_one {c x : Rat} (hc : c ≤ 1) (hx : 0 ≤ x) : c * x ≤ x := by
-  have := Rat.mul_le_mul_of_nonneg_right hc hx; rwa [Rat.one_mul] at this
-private theorem r_frac_nn (a b : Nat) : (0 : Rat) ≤ OfNat.ofNat a / OfNat.ofNat b := by
-  change (0 : Rat) ≤ (a : Rat) / (b : Rat)
-  rcases Nat.eq_zero_or_pos b with rfl | hb
-  · rw [Rat.div_def, show ((0 : Nat) : Rat) = 0 from rfl, Rat.inv_zero, Rat.mul_zero]
-    exact Rat.le_refl
-  · exact rat_div_nonneg (Rat.natCast_nonneg (a := a)) (Rat.natCast_pos.mpr hb)
-private theorem r_frac_le_nat (a b c : Nat) (h : (Nat.ble 1 b && Nat.ble a (c * b)) = true) :
-    OfNat.ofNat (α := Rat) a / OfNat.ofNat b ≤ OfNat.ofNat c := by
-  have ⟨hb, hle⟩ := Bool.and_eq_true_iff.mp h; change (a : Rat) / (b : Rat) ≤ (c : Rat)
-  rw [rat_div_le_iff (Rat.natCast_pos.mpr (Nat.le_of_ble_eq_true hb)), ← Rat.natCast_mul]
-  exact Rat.natCast_le_natCast.mpr (Nat.le_of_ble_eq_true hle)
-private theorem r_u64_nn : 0 ≤ u64 := Rat.le_of_lt u64_pos
-private theorem r_eta_nn : 0 ≤ eta64 := Rat.le_of_lt eta64_pos
-private theorem r_cu_nn (c : Nat) : 0 ≤ OfNat.ofNat c * u64 :=
-  r_mn (Rat.natCast_nonneg (a := c)) r_u64_nn
-private theorem r_ce_nn (c : Nat) : 0 ≤ OfNat.ofNat c * eta64 :=
-  r_mn (Rat.natCast_nonneg (a := c)) r_eta_nn
-private theorem r_abs_of_nonneg {x : Rat} (hx : 0 ≤ x) : x.abs = x := by
-  rw [rat_abs_eq, ite_eq_left hx]
-private theorem r_abs_sub {x y a b : Rat} (hx : x.abs ≤ a) (hy : y.abs ≤ b) :
-    (x - y).abs ≤ a + b := by
-  rw [Rat.sub_eq_add_neg]; exact r_tr (rat_abs_add_le x (-y)) (r_add_le hx (by rwa [rat_abs_neg]))
-private theorem p2_nat_le (m k : Nat) (h : Nat.ble m (2 ^ k) = true) :
-    OfNat.ofNat (α := Rat) m ≤ pow2Z (k : Int) := by
-  change (m : Rat) ≤ pow2Z (k : Int)
-  rw [pow2Z_ofNat_eq k]; exact Rat.natCast_le_natCast.mpr (Nat.le_of_ble_eq_true h)
 private theorem p2_le {x : Rat} {a : Int} (hx : x ≤ pow2Z a) (b : Int)
     (h : decide (a ≤ b) = true) : x ≤ pow2Z b := r_tr hx (pow2Z_le_of_le (of_decide_eq_true h))
-private theorem p2_m {x y : Rat} {a b : Int} (hx0 : 0 ≤ x) (hy0 : 0 ≤ y) (hx : x ≤ pow2Z a)
-    (hy : y ≤ pow2Z b) (c : Int) (h : decide (a + b ≤ c) = true) : x * y ≤ pow2Z c :=
-  pow2Z_mul_le hx0 hy0 hx hy (c := c) (of_decide_eq_true h)
-private theorem p2_s {x y : Rat} {a b : Int} (hx : x ≤ pow2Z a) (hy : y ≤ pow2Z b) (c : Int)
-    (h : decide (a ≤ c - 1 ∧ b ≤ c - 1 ∧ (c - 1) + 1 ≤ c) = true) : x + y ≤ pow2Z c :=
-  have ⟨h1, h2, h3⟩ := of_decide_eq_true h; pow2Z_sum_le hx hy (k := c - 1) (c := c) h1 h2 h3
-private theorem p2_4u_le : 4 * u64 ≤ pow2Z (-51) := by rw [four_u64_eq]; exact Rat.le_refl
-private theorem p2_4e_le : 4 * eta64 ≤ pow2Z (-1073) := by rw [four_eta64_eq]; exact Rat.le_refl
-private theorem p2_8u_le : 8 * u64 ≤ pow2Z (-50) := by
-  unfold u64; rw [← pow2Z_3_eq, ← pow2Z_add]; exact Rat.le_refl
-private theorem p2_8e_le : 8 * eta64 ≤ pow2Z (-1072) := by
-  unfold eta64; rw [← pow2Z_3_eq, ← pow2Z_add]; exact Rat.le_refl
 private theorem p2_32u_le_one : 32 * u64 ≤ 1 := r_tr u64_mul_32_le_quarter (r_frac_le_nat 1 4 1 rfl)
 private theorem p2_16u_le_one : 16 * u64 ≤ 1 :=
   r_tr (Rat.mul_le_mul_of_nonneg_right (by decide : (16 : Rat) ≤ 32) r_u64_nn) p2_32u_le_one
-private theorem p2_4u_le_one : 4 * u64 ≤ 1 :=
-  r_tr (Rat.mul_le_mul_of_nonneg_right (by decide : (4 : Rat) ≤ 32) r_u64_nn) p2_32u_le_one
-private theorem wp_ld_i64_eq {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) (v : BitVec 64) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val i64 → Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hv : xs[i]'hi = v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 a k) m := ⟨v, hv ▸ ha ▸ loadVal_array64 hi hm, hk⟩
-private theorem wp_ld_f64_eq {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) (v : BitVec 64) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hv : xs[i]'hi = v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load f64 a k) m := ⟨v, hv ▸ ha ▸ loadVal_array64 hi hm, hk⟩
-private theorem wp_ld_f64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hk : wp Γ Q X (k (xs[i]'hi)) m) : wp Γ Q X (.load f64 a k) m :=
-  ⟨xs[i]'hi, ha ▸ loadVal_array64 hi hm, hk⟩
-private theorem wp_st_f64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {v : Arg Val f64} {a : Arg Val i64} {cont : Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hk : ∀ m', (array64 base (xs.set i v.val) ⋆ R) m' → wp Γ Q X cont m') :
-    wp Γ Q X (.store (t := f64) v a cont) m :=
-  let ⟨hok, hst⟩ := store_array64 v.val hi hm; ⟨ha ▸ hok, hk _ (ha ▸ hst)⟩
-private theorem wp_st_f64_eq {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs xs' : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {v : Arg Val f64} {a : Arg Val i64} {cont : Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hxs : xs.set i v.val = xs')
-    (hk : ∀ m', (array64 base xs' ⋆ R) m' → wp Γ Q X cont m') :
-    wp Γ Q X (.store (t := f64) v a cont) m :=
-  let ⟨hok, hst⟩ := store_array64 v.val hi hm; ⟨ha ▸ hok, hk _ (hxs ▸ ha ▸ hst)⟩
-private theorem wp_jnz_t {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs} (hc : c.val = true) (ht : wp Γ Q X t m) :
-    wp Γ Q X (.jnz c t e) m := ⟨fun _ => ht, fun h => nomatch hc.symm.trans h⟩
-private theorem wp_jnz_f {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs} (hc : c.val = false) (he : wp Γ Q X e m) :
-    wp Γ Q X (.jnz c t e) m := ⟨fun h => Bool.noConfusion (hc.symm.trans h), fun _ => he⟩
-private theorem wp_blocks_get_here {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {ts : List Ty} {ss : List (List Ty)} {b : Tup Val ts → Expr Val Cont rs}
-    {bs : Blocks Val Cont rs ss} {xs : Tup Val ts} (h : wp Γ Q X (b xs) m) :
-    wp Γ Q X ((Blocks.cons b bs).get Member.here xs) m := h
-private theorem list_lt {α : Type} {xs : List α} (n : Nat) {i : Nat}
-    (hlen : xs.length = n) (hi : i < n) : i < xs.length := hlen ▸ hi
 private theorem lt20 {xs : List (BitVec 64)} {i : Nat} (hl : xs.length = 20)
     (hi : Nat.ble (i + 1) 20 = true) : i < xs.length := hl ▸ Nat.le_of_ble_eq_true hi
-private theorem bv64_mul8_eq (j : BitVec 64) : j * 8#64 = BitVec.ofNat 64 (8 * j.toNat) := by
-  apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm]
-private theorem bv64_addr_idx (base j : BitVec 64) :
-    base + j * 8#64 = base + BitVec.ofNat 64 (8 * j.toNat) := congrArg (base + ·) (bv64_mul8_eq j)
-private theorem bv64_addr_zero (base : BitVec 64) : base = base + BitVec.ofNat 64 (8 * 0) := by simp
-private theorem bv64_add1_of_lt {a : BitVec 64} {bound lim : Nat}
-    (hlt : a.toNat < bound) (hb : bound ≤ lim) (hlim : lim < 2 ^ 64) :
-    (a + 1#64).toNat = a.toNat + 1 := by
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_trans hlt hb) hlim)
-private theorem nat_sub_succ_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a :=
-  Nat.sub_lt_sub_left h (Nat.lt_succ_self a)
-private theorem nat_lt_of_lt_succ_ne {a b : Nat} (hlt : a < b + 1) (hne : a ≠ b) : a < b :=
-  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hlt) hne
 private theorem bwenAlign8_ge (p : Nat) : p ≤ bwenAlign8 p := by
   unfold bwenAlign8; have h1 := Nat.div_add_mod (p + 7) 8
   have h3 : (p + 7) % 8 ≤ 7 := Nat.le_of_lt_succ (Nat.mod_lt (p + 7) (by decide : 0 < 8))
@@ -191,24 +89,6 @@ private theorem bwenAlign8_lt_2_58 {p : Nat} (hp : p ≤ l0VsolvMaxP) : bwenAlig
 
 /-! ## 1. Pure Regime & Objective Bridge Helpers (`<= std3`) -/
 
-private theorem lc_state_split_cert (stPtr : BitVec 64) (st : BwenL0VsolvStateStruct) :
-    BwenL0VsolvStateMem stPtr st = (BwenCertOutMem stPtr st.cert ⋆ array64 (stPtr + 72#64)
-          [st.pBetaBest, st.pBetaCand, st.pThetaCand, st.pRCand, st.pWork2n,
-           st.pCurAssign, st.pStackBuf, st.bestPHi, st.minDLo, st.maxGapHi,
-           st.nodesExplored]) := by
-  unfold BwenL0VsolvStateMem BwenL0VsolvStateStruct.toWords BwenCertOutMem
-  rw [array64_split_at stPtr _ 9 (by simp)]
-  have h1 : (st.cert.toWords ++ [st.pBetaBest, st.pBetaCand, st.pThetaCand, st.pRCand,
-      st.pWork2n, st.pCurAssign, st.pStackBuf, st.bestPHi, st.minDLo, st.maxGapHi,
-      st.nodesExplored]).take 9 = st.cert.toWords := by
-    rw [List.take_left' (by rfl)]
-  have h2 : (st.cert.toWords ++ [st.pBetaBest, st.pBetaCand, st.pThetaCand, st.pRCand,
-      st.pWork2n, st.pCurAssign, st.pStackBuf, st.bestPHi, st.minDLo, st.maxGapHi,
-      st.nodesExplored]).drop 9 = [st.pBetaBest, st.pBetaCand, st.pThetaCand, st.pRCand,
-      st.pWork2n, st.pCurAssign, st.pStackBuf, st.bestPHi, st.minDLo, st.maxGapHi,
-      st.nodesExplored] := by
-    rw [List.drop_left' (by rfl)]
-  rw [h1, h2]
 private def LcFlatMem (probPtr lam0Ptr stPtr : BitVec 64)
     (ps : BwenProbStruct) (pb : ProbBufs) (lam0Ws : List (BitVec 64))
     (st : BwenL0VsolvStateStruct) (sb : L0VsolvBufs) (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -451,7 +331,7 @@ private theorem lc_leaf_primal_call {probPtr lam0Ptr stPtr : BitVec 64}
       array64 st0.pRCand sbC.rCandWs ⋆ array64 st0.pWork2n sbC.w2nWs ⋆
       array (t := i8) st0.pCurAssign sbC.curAssignBs ⋆
       array (t := i8) st0.pStackBuf sbC.stackBs ⋆ R)) m1 := by
-  unfold L0VsolvStateMem at hm1Full; rw [lc_state_split_cert] at hm1Full
+  unfold L0VsolvStateMem at hm1Full; rw [l0StateMem_split_cert] at hm1Full
   exact sep_cast hm1Full (by ac_rfl)
 private theorem lc_primal_fallback_mem {probPtr lam0Ptr stPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {lam0Ws : List (BitVec 64)}
@@ -469,7 +349,7 @@ private theorem lc_primal_fallback_mem {probPtr lam0Ptr stPtr : BitVec 64}
       array64 st0.pRCand sbC.rCandWs ⋆
       array (t := i8) st0.pCurAssign sbC.curAssignBs ⋆
       array (t := i8) st0.pStackBuf sbC.stackBs ⋆ R)) m2 := by
-  unfold L0VsolvStateMem at hm2Full; rw [lc_state_split_cert] at hm2Full
+  unfold L0VsolvStateMem at hm2Full; rw [l0StateMem_split_cert] at hm2Full
   exact sep_cast hm2Full (by ac_rfl)
 private theorem lc_dual_call_mem {probPtr lam0Ptr stPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {lam0Ws : List (BitVec 64)}
@@ -486,7 +366,7 @@ private theorem lc_dual_call_mem {probPtr lam0Ptr stPtr : BitVec 64}
       array64 st1.pBetaBest sb1.betaBestWs ⋆ array64 st1.pBetaCand sb1.betaCandWs ⋆
       array64 st1.pRCand sb1.rCandWs ⋆ array64 st1.pWork2n sb1.w2nWs ⋆
       array (t := i8) st1.pStackBuf sb1.stackBs ⋆ R)) mJ := by
-  unfold L0VsolvStateMem at hmJ; rw [lc_state_split_cert] at hmJ; exact sep_cast hmJ (by ac_rfl)
+  unfold L0VsolvStateMem at hmJ; rw [l0StateMem_split_cert] at hmJ; exact sep_cast hmJ (by ac_rfl)
 private theorem lc_gap_bd_of_primal_dual {P : UnifiedProb} {lam0 loVal hiVal : RVec P.p}
     {hlo : ∀ j, P.lo j = some (loVal j)} {hhi : ∀ j, P.hi j = some (hiVal j)}
     {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
@@ -898,7 +778,7 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
         fun okP1 certP1 m2 hm2 hPS1 hPReg1 => ?_⟩)
   have hm2Full : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
       L0VsolvStateMem stPtr { st0 with cert := certP1 } sbC ⋆ R) m2 := by
-    unfold L0VsolvStateMem; rw [lc_state_split_cert]; exact sep_cast hm2 (by ac_rfl)
+    unfold L0VsolvStateMem; rw [l0StateMem_split_cert]; exact sep_cast hm2 (by ac_rfl)
   refine wp_join_group (ts := [.bool]) (P := fun (pOk, ()) mP =>
     ∃ (cert1 : BwenCertOutStruct) (w2n1 : List (BitVec 64)), w2n1.length = 2 * P.n ∧
       (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
@@ -960,7 +840,7 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
             fun okD1 certD1 mD1 hmD1 hDS1 hDReg1 hDEmpty1 => ?_⟩)
       have hmD1Full : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
           L0VsolvStateMem stPtr { st1 with cert := certD1 } sb1 ⋆ R) mD1 := by
-        unfold L0VsolvStateMem; rw [lc_state_split_cert]; exact sep_cast hmD1 (by fperm)
+        unfold L0VsolvStateMem; rw [l0StateMem_split_cert]; exact sep_cast hmD1 (by fperm)
       refine wp_join_group (ts := [.bool]) (P := fun (dOk, ()) mD => ∃ (cert2 : BwenCertOutStruct),
           (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
             L0VsolvStateMem stPtr { st1 with cert := cert2 } sb1 ⋆ R) mD ∧
@@ -1108,7 +988,7 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
                   fun certD2 mD2 hmD2 hdF2 hdAbs2 ⟨hCert2, hDTight2⟩ => ?_⟩))
             have hmD2Full : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
                 L0VsolvStateMem stPtr { st1 with cert := certD2 } sb1 ⋆ R) mD2 := by
-              unfold L0VsolvStateMem; rw [lc_state_split_cert]; exact sep_cast hmD2 (by fperm)
+              unfold L0VsolvStateMem; rw [l0StateMem_split_cert]; exact sep_cast hmD2 (by fperm)
             fsteps_straight; exact hJ_d (true, ()) mD2 ⟨certD2, hmD2Full,
               fun _ => ⟨hdF2, fun i => (hθA i).1, hCert2⟩,
               fun _ _ => ⟨rfl, hClose2 certD2.D_lo hdF2 hdAbs2 hDTight2⟩⟩
@@ -1120,7 +1000,7 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
                   fun okD2 certD2 mD2 hmD2 hDS2 => ?_⟩))
             have hmD2Full : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
                 L0VsolvStateMem stPtr { st1 with cert := certD2 } sb1 ⋆ R) mD2 := by
-              unfold L0VsolvStateMem; rw [lc_state_split_cert]; exact sep_cast hmD2 (by fperm)
+              unfold L0VsolvStateMem; rw [l0StateMem_split_cert]; exact sep_cast hmD2 (by fperm)
             fsteps_straight
             refine hJ_d (okD2, ()) mD2 ⟨certD2, hmD2Full, hDS2, fun hLeaf hAny => False.elim ?_⟩
             rcases hAny with hPos | hBox | hRsc
@@ -1240,7 +1120,7 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
       have hm2'Full : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
           L0VsolvStateMem stPtr { st0 with cert := certP2 }
             { sbC with w2nWs := w2n2 } ⋆ R) m2' := by
-        unfold L0VsolvStateMem; rw [lc_state_split_cert]; exact sep_cast hm2' (by ac_rfl)
+        unfold L0VsolvStateMem; rw [l0StateMem_split_cert]; exact sep_cast hm2' (by ac_rfl)
       fsteps_straight; exact hJ_p (okP2, ()) m2' ⟨certP2, w2n2, hw2n2, hm2'Full, hPS2,
         fun loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hFin hBox => False.elim (Bool.noConfusion
             (hPReg1 loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hFin hBox).1)⟩

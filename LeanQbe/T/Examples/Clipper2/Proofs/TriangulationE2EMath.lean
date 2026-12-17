@@ -1016,7 +1016,7 @@ private theorem e2e_triAccumPathArea2_192_exact (acc0 : Int192Acc) (path : Array
     (triAccumPathArea2_192 acc0 path).toInt =
       acc0.toInt + shoelace2 (path.map PointI64.toPoint64) ∧
     (triAccumPathArea2_192 acc0 path).toInt.natAbs ≤ (k0 + path.size) * 2 ^ 125 := by
-  unfold triAccumPathArea2_192; dsimp only
+  unfold triAccumPathArea2_192 accumPathArea2_192 accumCross192; dsimp only
   by_cases hlt3 : path.size < 3
   · rw [ite_eq_left hlt3]
     have hsh0 : shoelace2 (path.map PointI64.toPoint64) = 0 := by
@@ -1364,7 +1364,7 @@ theorem pathsArea2I64_192_exact (paths : List (Array PointI64))
         acc0.toInt + pathsArea2 (ps.map fun p => p.map PointI64.toPoint64) by
     have h := this paths {} 0 hvalid (by rw [e2e_int192Acc_empty_toInt]; exact Nat.le_refl 0)
       (by rwa [Nat.zero_add])
-    unfold pathsArea2I64_192 pathsArea2I64_192Acc
+    unfold pathsArea2I64_192 area2PathsI64_192 area2PathsI64_192Acc
     rwa [e2e_int192Acc_empty_toInt, Int.zero_add] at h
   intro ps; induction ps with
   | nil => intro acc0 _ _ _ _; rw [List.foldl_nil, List.map_nil]; exact (Int.add_zero _).symm

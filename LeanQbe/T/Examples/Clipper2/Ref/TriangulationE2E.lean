@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Clipper2.Ref.Core
 public import LeanQbe.T.Examples.Clipper2.Ref.CoreArith
+public import LeanQbe.T.Examples.Clipper2.Ref.CoreRobust
 public import LeanQbe.T.Examples.Clipper2.Ref.Triangulation
 
 /-!
@@ -191,32 +192,18 @@ def triangulateEarAndForceLegal (pts : Array Point64) : Option (TriMesh × List 
 /--
   Accumulate one `Array PointI64`'s `path[0]`-shifted 2× signed area into a shared 192-bit
   accumulator (`detail::AccumulatePathArea2_192`, `clipper.core.h:1068-1082`).
+  Delegates to `accumPathArea2_192` in `Ref.CoreRobust`.
 -/
 def triAccumPathArea2_192 (acc : Int192Acc) (path : Array PointI64) : Int192Acc :=
-  let n := path.size
-  if n < 3 then acc
-  else
-    let ox := path[0]!.x
-    let oy := path[0]!.y
-    (List.range (n - 2)).foldl (fun a k =>
-      let i := k + 1
-      let px := path[i]!.x - ox
-      let py := path[i]!.y - oy
-      let cx := path[i + 1]!.x - ox
-      let cy := path[i + 1]!.y - oy
-      let p1 := multiplyInt64Portable px cy
-      let p2 := multiplyInt64Portable py cx
-      let a1 := addInt128To192 a p1.lo p1.hi
-      let np2 := negInt128PartsBitwise p2
-      addInt128To192 a1 np2.lo np2.hi) acc
+  accumPathArea2_192 acc path
 
 /-- Shared-accumulator 192-bit doubled signed area across all paths (`Area(Paths64)`). -/
 def pathsArea2I64_192Acc (paths : List (Array PointI64)) : Int192Acc :=
-  paths.foldl triAccumPathArea2_192 {}
+  area2PathsI64_192Acc paths
 
 /-- Signed integer value of `pathsArea2I64_192Acc`. -/
 def pathsArea2I64_192 (paths : List (Array PointI64)) : Int :=
-  (pathsArea2I64_192Acc paths).toInt
+  area2PathsI64_192 paths
 
 /-- Total vertex count across a list of paths. -/
 def pathsTotalVerts (paths : List (Array PointI64)) : Nat :=

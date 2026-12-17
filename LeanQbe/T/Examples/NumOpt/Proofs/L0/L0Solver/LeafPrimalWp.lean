@@ -49,6 +49,9 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafMath
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafPrimalBound
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers.Kit (bv64_addr_idx bv64_addr_zero
+  bv64_mul8_eq list_lt rangeSum_full rangeSum_zero rat_abs_le_max_of_mem wp_blocks_get_here
+  wp_ld_f64 wp_ld_i64 wp_st_f64 wp_st_i64)
 
 /-! ## 1. Pure Soundness & Bitvector Index Helpers (`<= std3`) -/
 
@@ -75,15 +78,6 @@ private theorem lpu_res_row_eq {P : UnifiedProb} (β : RVec P.p) (i : Fin P.n) :
   unfold UnifiedProb.res vecSub UnifiedProb.matVec rangeSum
   congr 1; exact finSum_congr fun q => by
     have : 0 ≤ q.val ∧ q.val < P.p := ⟨Nat.zero_le _, q.isLt⟩; simp [this]
-
-private theorem lpu_rangeSum_zero {k : Nat} (f : Fin k → Rat) : rangeSum 0 0 f = 0 := by
-  unfold rangeSum
-  rw [finSum_congr (g := fun _ => (0 : Rat)) (fun q => by simp), finSum_zero]
-
-private theorem lpu_rangeSum_full {k : Nat} (f : Fin k → Rat) : rangeSum 0 k f = finSum f := by
-  unfold rangeSum
-  exact finSum_congr fun q => by
-    have : 0 ≤ q.val ∧ q.val < k := ⟨Nat.zero_le _, q.isLt⟩; simp [this]
 
 private theorem unpack_ne_ninf_ivNextUp (x : BitVec 64) :
     unpackFloat .d (ivNextUp x) ≠ .infinity .negative := by
@@ -258,10 +252,6 @@ private theorem f64IsFinite_rhs_of_nextUp_nonneg_mul {a b r : BitVec 64}
         rw [hpi] at hf; exact absurd hf (by decide)
     | zero _ | finite _ _ _ _ => rfl
 
-private theorem rat_abs_le_max_of_mem_wp {x lo hi : Rat} (hlo : lo ≤ x) (hhi : x ≤ hi) :
-    x.abs ≤ if lo.abs > hi.abs then lo.abs else hi.abs := by
-  rw [rat_abs_eq x, rat_abs_eq lo, rat_abs_eq hi]; split <;> split <;> split <;> grind
-
 /-- Unconditional soundness for one row `i` of `leaf_primal_upper`. -/
 private theorem lpu_fit_row_sound {rLo rHi fitHi rR2 rFit : BitVec 64} {resVal : Rat}
     (hrLoF : f64IsFinite rLo = true) (hrHiF : f64IsFinite rHi = true)
@@ -286,7 +276,7 @@ private theorem lpu_fit_row_sound {rLo rHi fitHi rR2 rFit : BitVec 64} {resVal :
   have hrAbsF : f64IsFinite rAbs = true := by dsimp only [rAbs]; split <;> assumption
   have hrAbsGe : resVal.abs ≤ f64ValRat rAbs := by
     have hloV := f64ValRat_fabs rLo; have hhiV := f64ValRat_fabs rHi
-    have hmax := rat_abs_le_max_of_mem_wp hrLoLe hrHiGe
+    have hmax := rat_abs_le_max_of_mem hrLoLe hrHiGe
     dsimp only [rAbs]; split
     · rename_i hgt
       have h := (fcmpLeaf_eq_rat_gt haLoF haHiF).mp hgt; rw [hloV, hhiV] at h
@@ -480,58 +470,6 @@ private theorem lpu_half_fit_finite {P : UnifiedProb} {lam0 : RVec P.p}
   exact (ivNextUp_fmul_tight LeafPrimalBound.f64IsFinite_half hfitF hHalf
     (Rat.le_trans hHalfBd (pow2Z_le_of_le (by decide)))).1
 
-private theorem wp_ld_i64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val i64 → Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hk : wp Γ Q X (k (xs[i]'hi)) m) : wp Γ Q X (.load i64 a k) m :=
-  ⟨xs[i]'hi, ha ▸ loadVal_array64 hi hm, hk⟩
-
-private theorem wp_ld_f64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hk : wp Γ Q X (k (xs[i]'hi)) m) : wp Γ Q X (.load f64 a k) m :=
-  ⟨xs[i]'hi, ha ▸ loadVal_array64 hi hm, hk⟩
-
-private theorem wp_st_i64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {v a : Arg Val i64} {cont : Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length)
-    (hk : ∀ m', (array64 base (xs.set i v.val) ⋆ R) m' → wp Γ Q X cont m') :
-    wp Γ Q X (.store (t := i64) v a cont) m :=
-  let ⟨hok, hst⟩ := store_array64 v.val hi hm
-  ⟨ha ▸ hok, hk _ (ha ▸ hst)⟩
-
-private theorem wp_st_f64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {v : Arg Val f64} {a : Arg Val i64} {cont : Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length)
-    (hk : ∀ m', (array64 base (xs.set i v.val) ⋆ R) m' → wp Γ Q X cont m') :
-    wp Γ Q X (.store (t := f64) v a cont) m :=
-  let ⟨hok, hst⟩ := store_array64 v.val hi hm
-  ⟨ha ▸ hok, hk _ (ha ▸ hst)⟩
-
-private theorem wp_blocks_get_here {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {ts : List Ty} {ss : List (List Ty)}
-    {b : Tup Val ts → Expr Val Cont rs} {bs : Blocks Val Cont rs ss}
-    {xs : Tup Val ts} (h : wp Γ Q X (b xs) m) :
-    wp Γ Q X ((Blocks.cons b bs).get Member.here xs) m := h
-
-private theorem bv64_mul8_eq (j : BitVec 64) : j * 8#64 = BitVec.ofNat 64 (8 * j.toNat) := by
-  apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm]
-
-private theorem bv64_addr_idx (base j : BitVec 64) :
-    base + j * 8#64 = base + BitVec.ofNat 64 (8 * j.toNat) := congrArg (base + ·) (bv64_mul8_eq j)
-
-private theorem bv64_addr_zero (base : BitVec 64) : base = base + BitVec.ofNat 64 (8 * 0) := by
-  simp
-
-private theorem list_lt {α : Type} {xs : List α} (n : Nat) {i : Nat}
-    (hlen : xs.length = n) (hi : i < n) : i < xs.length := hlen ▸ hi
-
 private theorem lpu_step_ok {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {probPtr lam0Ptr betaPtr outPtr : BitVec 64}
     {ps : BwenProbStruct} {pb : ProbBufs} {lam0Ws betaWs : List (BitVec 64)}
@@ -700,10 +638,10 @@ private theorem lpu_pen_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (fun J3 hJ3 => ?_) (fun J3 (j, penHi, ()) hinv3 ih3 => ?_)
   · fsteps_straight
     exact hJ3 (0#64, 0#64, ()) ⟨Nat.zero_le _, f64IsFinite_zero,
-      by rw [f64ValRat_zero, show (0#64 : BitVec 64).toNat = 0 from rfl, lpu_rangeSum_zero]
+      by rw [f64ValRat_zero, show (0#64 : BitVec 64).toNat = 0 from rfl, rangeSum_zero]
          exact Rat.le_refl,
       fun _ _ _ _ _ _ _ _ => by
-        rw [f64ValRat_zero, show (0#64 : BitVec 64).toNat = 0 from rfl, lpu_rangeSum_zero]
+        rw [f64ValRat_zero, show (0#64 : BitVec 64).toNat = 0 from rfl, rangeSum_zero]
         simp; grind⟩
   · rcases hinv3 with ⟨hjLe, hpenF, hpenL, hpenU⟩
     fsteps_straight; fguard => hjLtBv hjGeBv
@@ -859,7 +797,7 @@ private theorem lpu_pen_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       fsteps_straight; rename_i hTotRel; c0_hcall hUp; dsimp only [f64NextUpSpec]; fsteps_straight
       fguard => hpFinm hpInfm
       · fsteps_straight
-        rw [hjEq, lpu_rangeSum_full] at hpenL
+        rw [hjEq, rangeSum_full] at hpenL
         have hpHiF := (f64IsFinite_iff_expMask _).mpr hpFinm
         have hpGe := sound_nextUp_fadd hHalfF hpenF hTotRel hpHiF
         have hObjEq : unifiedL0Obj P lam0 β = (1 / 2) * normSq (P.res β) +
@@ -868,15 +806,15 @@ private theorem lpu_pen_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         refine lpu_step_ok hmExp rfl rfl fun m' hm' => hRetOk (ivNextUp _) m' hm' hpHiF
           (by rw [hObjEq]; grind) fun loVal hiVal hlo hhi hcurv Rg M_lam0 hReg => ?_
         have hPenU := hpenU loVal hiVal hlo hhi hcurv Rg M_lam0 hReg
-        rw [hjEq, lpu_rangeSum_full] at hPenU
+        rw [hjEq, rangeSum_full] at hPenU
         exact (leaf_primal_final_step hL0Val hReg hBoxFeas hfitF hpenF hHalfRel hTotRel hFitL
           (hFitU loVal hiVal hlo hhi hcurv Rg M_lam0 hReg) hpenL hPenU).2.2.2
       · fsteps_straight
         refine lpu_step_err hmExp rfl rfl rfl fun m' hm' => hRetErr bwenErrPrimalNonfin m' hm' ?_
         rintro ⟨loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hReg, _, _⟩
-        rw [hjEq, lpu_rangeSum_full] at hpenL
+        rw [hjEq, rangeSum_full] at hpenL
         have hPenU := hpenU loVal hiVal hlo hhi hcurv Rg M_lam0 hReg
-        rw [hjEq, lpu_rangeSum_full] at hPenU
+        rw [hjEq, rangeSum_full] at hPenU
         have hFin := leaf_primal_final_step hL0Val hReg hBoxFeas hfitF hpenF hHalfRel hTotRel hFitL
           (hFitU loVal hiVal hlo hhi hcurv Rg M_lam0 hReg) hpenL hPenU
         exact ((f64IsFinite_iff_expMask _).mp hFin.2.1) hpInfm
@@ -948,10 +886,10 @@ private theorem lpu_fit_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (fun J2 hJ2 => ?_) (fun J2 (_, fitHi, i, ()) hinv2 ih2 => ?_)
   · fsteps_straight
     exact hJ2 (jDead, 0#64, 0#64, ()) ⟨Nat.zero_le _, f64IsFinite_zero,
-      by rw [f64ValRat_zero, show (0#64 : BitVec 64).toNat = 0 from rfl, lpu_rangeSum_zero]
+      by rw [f64ValRat_zero, show (0#64 : BitVec 64).toNat = 0 from rfl, rangeSum_zero]
          exact Rat.le_refl,
       fun _ _ _ _ _ _ _ _ => by
-        rw [f64ValRat_zero, show (0#64 : BitVec 64).toNat = 0 from rfl, lpu_rangeSum_zero]
+        rw [f64ValRat_zero, show (0#64 : BitVec 64).toNat = 0 from rfl, rangeSum_zero]
         simp; grind⟩
   · rcases hinv2 with ⟨hiLe, hfitF, hfitL, hfitU⟩
     fsteps_straight; fguard => hiLtBv hiGeBv
@@ -987,9 +925,9 @@ private theorem lpu_fit_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         have hz0 : (0#64 : BitVec 64).toNat = 0 := rfl
         exact hJ2a (0#64, pb.yWs[i.toNat]'(by omega), pb.yWs[i.toNat]'(by omega), ())
           ⟨Nat.zero_le _, hyF, hyF,
-            by rw [hyV, hz0, lpu_rangeSum_zero]; grind,
-            by rw [hyV, hz0, lpu_rangeSum_zero]; grind,
-            fun _ _ _ _ _ _ _ _ => by rw [hyV, hz0, lpu_rangeSum_zero]; simp; grind⟩
+            by rw [hyV, hz0, rangeSum_zero]; grind,
+            by rw [hyV, hz0, rangeSum_zero]; grind,
+            fun _ _ _ _ _ _ _ _ => by rw [hyV, hz0, rangeSum_zero]; simp; grind⟩
       · rcases hinv2a with ⟨hjLe, hrLoF, hrHiF, hrLoU, hrHiL, hrTight⟩
         fsteps_straight; fguard => hjLtBv hjGeBv
         · have hjLt : j.toNat < P.p := hPp ▸ hjLtBv
@@ -1165,20 +1103,20 @@ private theorem lpu_fit_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     · have hiEq : i.toNat = P.n := Nat.le_antisymm hiLe (hPn ▸ hiGeBv)
       fsteps_straight; rename_i hHalfRel; c0_hcall hUp; dsimp only [f64NextUpSpec]; fsteps_straight
       fguard => hHalfFinm hHalfInfm
-      · rw [hiEq, lpu_rangeSum_full] at hfitL
+      · rw [hiEq, rangeSum_full] at hfitL
         have hHalfF := (f64IsFinite_iff_expMask _).mpr hHalfFinm
         exact lpu_pen_loop_wp hUp rfl hVal hL0Val hlamLen hbetaLen hlamVal hBetaFin hBoxFeas
           hfitF rfl hHalfF hHalfRel hfitL
           (fun loVal hiVal hlo hhi hcurv Rg M_lam0 hReg => by
             have hU := hfitU loVal hiVal hlo hhi hcurv Rg M_lam0 hReg
-            rw [hiEq, lpu_rangeSum_full] at hU; unfold normSq; dsimp only [β] at hU ⊢; grind)
+            rw [hiEq, rangeSum_full] at hU; unfold normSq; dsimp only [β] at hU ⊢; grind)
           hmExp hRetErr hRetOk
       · fsteps_straight
         refine lpu_step_err hmExp rfl rfl rfl fun m' hm' => hRetErr bwenErrPrimalNonfin m' hm' ?_
         rintro ⟨loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hReg, _, _⟩
-        rw [hiEq, lpu_rangeSum_full] at hfitL
+        rw [hiEq, rangeSum_full] at hfitL
         have hFitU := hfitU loVal hiVal hlo hhi hcurv Rg M_lam0 hReg
-        rw [hiEq, lpu_rangeSum_full] at hFitU
+        rw [hiEq, rangeSum_full] at hFitU
         exact ((f64IsFinite_iff_expMask _).mp
           (lpu_half_fit_finite hL0Val hReg hBoxFeas hfitF hHalfRel hfitL hFitU)) hHalfInfm
 

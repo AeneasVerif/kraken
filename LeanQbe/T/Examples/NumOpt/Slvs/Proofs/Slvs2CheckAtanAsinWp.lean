@@ -25,6 +25,7 @@ import Kraken.Separation
 import Init.Omega
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
+import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckHelpers
 
 /-!
 # `NumOpt.Slvs.Proofs.Slvs2CheckAtanAsinWp`: FrameCalc V2.10 WPs for `atan`, `asin`, `hull`, `acos`
@@ -62,33 +63,15 @@ open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2Helpers
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers.Kit (f64_one_bits_rat)
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2Helpers.Kit (fb64_exp_le_2p40 mem_cast_of
+  wp_join0_unit)
 
 /-! ## 1. Auxiliary Helpers (`iterHalve`, `f64` constants, `cAtanSumC` step, array unfoldings) -/
 
 private noncomputable def iterHalve : Nat → CReal → CReal
   | 0, t => t
   | n + 1, t => slvs2AtanHalve (iterHalve n t)
-
-private theorem f64_one_aa :
-    f64BitsIsFinite (4607182418800017408 : BitVec 64) = true ∧
-    f64BitsToRat (4607182418800017408 : BitVec 64) = 1 := by
-  refine ⟨by decide, ?_⟩
-  unfold f64BitsToRat f64SignBit f64ExpBits f64FracBits dyadicVal
-  have h1 : ((4607182418800017408 : BitVec 64) >>> 63 != 0#64) = false := by decide
-  have h3 : (((4607182418800017408 : BitVec 64) &&& 0xFFFFFFFFFFFFF#64).toNat) = 0 := by decide
-  have h4 : (((4607182418800017408 : BitVec 64) >>> 52) &&& 0x7FF#64).toNat = 1023 := by decide
-  simp only [h1, h3, h4, Bool.false_eq_true, ↓reduceIte]
-  have hneg : ¬ (0 : Int) ≤ Int.ofNat 1023 - 1075 := by decide
-  rw [ite_eq_right hneg]
-  have h52 : (-(Int.ofNat 1023 - 1075)).toNat = 52 := by decide
-  have h152 : (1 <<< 52 + 0 : Nat) = 2 ^ 52 := by decide
-  rw [h52]
-  change (Int.ofNat (1 <<< 52 + 0) : Rat) / (2 : Rat) ^ 52 = 1
-  have hpow2 : (Int.ofNat (2 ^ 52) : Rat) = (2 : Rat) ^ 52 := by
-    rw [Int.ofNat_eq_natCast, Rat.intCast_natCast, Rat.natCast_pow]; rfl
-  rw [h152, hpow2]
-  have hpos : (0 : Rat) < (2 : Rat) ^ 52 := Rat.pow_pos (by decide)
-  rw [Rat.div_def, Rat.mul_inv_cancel _ (Rat.ne_of_gt hpos)]
 
 private theorem f64_half_aa :
     f64BitsIsFinite (4602678819172646912 : BitVec 64) = true ∧
@@ -169,30 +152,6 @@ private theorem fb64_arr4_unfold (p : BitVec 64) (a0 a1 a2 a3 : Fb64Word) :
   rw [h1, h2]
   exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
 
-private theorem fb64_exp_bd_aa {w : Fb64Word} (hwf : w.Wf) (hfin : w.rad_m ≠ fb64IndetRad) :
-    Int.ofNat (w.exp.signExtend 64).toInt.natAbs ≤ 2 ^ 40 ∧
-    (w.exp.signExtend 64).toInt = w.exp.toInt := by
-  have hF := hwf.resolve_left hfin
-  have hse : (w.exp.signExtend 64).toInt = w.exp.toInt := BitVec.toInt_signExtend_of_le (by decide)
-  have he : w.exp.toInt.natAbs ≤ 2 ^ 29 := by
-    have h := hF.2.2; unfold fb64MaxExp at h
-    have h1 : (1 <<< 29 : Int) = 2 ^ 29 := by decide
-    rw [h1] at h; simp only [Int.ofNat_eq_natCast] at h; omega
-  exact ⟨by rw [hse]; simp only [Int.ofNat_eq_natCast]; omega, hse⟩
-
-private theorem mem_cast_of_aa {Q P : Mem 64 → Prop} {m1 m2 : Mem 64}
-    (_hsrc : Q m1) (h : P m1) (heq : m1 = m2 := by rfl) : P m2 := heq ▸ h
-
-private theorem wp_join0_unit_aa {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {bodies : Tup Cont [[]] → Blocks Val Cont rs [[]]}
-    {entry : Tup Cont [[]] → Expr Val Cont rs}
-    (hbody : ∀ J : Cont [], wp Γ Q X (Blocks.get (bodies (J, ())) .here ()) m)
-    (hentry : ∀ J : Cont [], wp Γ Q X (Expr.jump J ()) m → wp Γ Q X (entry (J, ())) m) :
-    wp Γ Q X (.group (sig := [[]]) bodies entry) m :=
-  wp_join_state0 (α := Unit) (Inv := fun _ m' => m' = m)
-    (fun J _ _ hEq => hEq ▸ hbody J)
-    (fun J hJ => hentry J (hJ () m rfl))
-
 /-! ## 2. WPs for Functions `31`–`37` -/
 
 public section
@@ -239,7 +198,7 @@ theorem slvs2_ball_atan_halve4_wp (Γ : Env)
     (μ := fun (step, ()) => 4 - step.toNat)
   · fjump
     refine ⟨by decide, wx, w1, w2, w3, w4, w5, w6, hWfX, fun t ht => ht,
-      mem_cast_of_aa hm1 (by fperm hm1)⟩
+      mem_cast_of hm1 (by fperm hm1)⟩
   · rename_i ih hStepLe a0 a1 a2 a3 a4 a5 a6 hwf0 h0Enc hml
     sym =>
       fsteps_nogrp
@@ -257,7 +216,7 @@ theorem slvs2_ball_atan_halve4_wp (Γ : Env)
           refine hFromF64 _ _ _ _ ⟨_, fb64WordAt_to_slot (by fperm hm1'),
             fun b2 m2 hwf2 h2F _ hm2' => ?_⟩
           have hOneEnc : b2.Encloses 1 := by
-            have h := h2F f64_one_aa.1; rwa [f64_one_aa.2, CReal.ofRat_one] at h
+            have h := h2F f64_one_bits_rat.1; rwa [f64_one_bits_rat.2, CReal.ofRat_one] at h
           sym => fsteps_nogrp; ftactic =>
           apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_3, mul16_2, mul16_1]
           refine hAdd _ _ _ _ ⟨b2, b1, _, fb64WordAt_reads hm2' hwf2,
@@ -336,7 +295,7 @@ theorem slvs2_ball_atan_halve4_wp (Γ : Env)
           rw [hzAdd]; refine ⟨_, l4, o4, ?_⟩; sym => fsteps_nogrp; ftactic =>
           rw [hzAdd]; refine ⟨_, l5, o5, ?_⟩
           refine hQ a0 [a0, a1, a2, a3, a4, a5, a6] _ hwf0 rfl h0Enc ?_
-          rw [fb64_arr7_unfold]; exact mem_cast_of_aa hmFin (by fperm hmFin)
+          rw [fb64_arr7_unfold]; exact mem_cast_of hmFin (by fperm hmFin)
 
 /-- WP for `slvs2_ball_atan_taylor` (fn 32): 10-term alternating Leibniz `atan` Taylor + `×16`. -/
 theorem slvs2_ball_atan_taylor_wp (Γ : Env)
@@ -381,7 +340,7 @@ theorem slvs2_ball_atan_taylor_wp (Γ : Env)
     refine hQ wRes [b0, b1, b2, w3, w4, w5, w6] m4 hwfR rfl (fun t _ => hRE _) ?_
     rw [fb64_arr7_unfold]; fperm hm4
   dsimp only
-  refine wp_join0_unit_aa (fun _ => hIndetExit) (fun J0 hJ0 => ?_)
+  refine wp_join0_unit (fun _ => hIndetExit) (fun J0 hJ0 => ?_)
   sym => fsteps_nogrp; ftactic =>
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_1]
   refine hSgn _ _ _ _ ⟨b1, _, fb64WordAt_reads (by fperm hm3) hwf1, hm3,
@@ -448,7 +407,7 @@ theorem slvs2_ball_atan_taylor_wp (Γ : Env)
                 (μ := fun (k, ()) => 10 - k.toNat)
               · fjump
                 refine ⟨by decide, by decide, ww, ww, w3, w4, w5, w6, hWfW, hWfW,
-                  fun t ht => ?_, mem_cast_of_aa hm6 (by fperm hm6)⟩
+                  fun t ht => ?_, mem_cast_of hm6 (by fperm hm6)⟩
                 rw [show (1 : BitVec 64).toNat = 1 from rfl, cAtanSumC_one,
                   show 2 * 1 - 1 = 1 by decide]
                 exact ⟨ht, by change ww.Encloses (t * 1); rwa [CReal.mul_one]⟩
@@ -498,7 +457,7 @@ theorem slvs2_ball_atan_taylor_wp (Γ : Env)
                       sym => fsteps_nogrp; ftactic =>
                       apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_4]
                       refine hFromI64 _ _ _ _ ⟨_,
-                        fb64WordAt_to_slot (mem_cast_of_aa hm8 (by fperm hm8)),
+                        fb64WordAt_to_slot (mem_cast_of hm8 (by fperm hm8)),
                         fun b4 m9 hwf4 h4Enc hm9 => ?_⟩
                       rw [hDenInt, Int.ofNat_eq_natCast, Rat.intCast_natCast] at h4Enc
                       sym => fsteps_nogrp; ftactic =>
@@ -729,7 +688,7 @@ theorem slvs2_ball_asin_point_wp (Γ : Env)
         refine hFromF64 _ _ _ _ ⟨_, fb64WordAt_to_slot (by fperm hMem),
           fun b0 m1 hwf0 h0F _ hm1 => ?_⟩
         have hOneEnc : b0.Encloses 1 := by
-          have h := h0F f64_one_aa.1; rwa [f64_one_aa.2, CReal.ofRat_one] at h
+          have h := h0F f64_one_bits_rat.1; rwa [f64_one_bits_rat.2, CReal.ofRat_one] at h
         sym => fsteps_nogrp; ftactic =>
         apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_1]
         refine hSub _ _ _ _ ⟨b0, wpt, _, fb64WordAt_reads hm1 hwf0,
@@ -748,7 +707,7 @@ theorem slvs2_ball_asin_point_wp (Γ : Env)
             (fun _ _ _ _ => hRE _) ?_
           rw [hArr12]; fperm hm4
         dsimp only
-        refine wp_join0_unit_aa (fun _ => hInd3) (fun J0 hJ0 => ?_)
+        refine wp_join0_unit (fun _ => hInd3) (fun J0 hJ0 => ?_)
         sym => fsteps_nogrp; ftactic =>
         apply wp_call_of_spec; dsimp only [vals, Arg.val]; rw [mul16_1]
         refine hSgn _ _ _ _ ⟨b1, _, fb64WordAt_reads (by fperm hm3) hwf1, hm3,
@@ -849,7 +808,7 @@ theorem slvs2_ball_hull_wp (Γ : Env)
     refine hIndet _ _ _ _ ⟨_, by fperm hMem, fun wRes m1 hwfR hRE hm1 =>
       hQ wRes [w0, w1, w2, w3] m1 hwfR rfl (fun _ _ _ _ _ _ _ => hRE _) (by fperm hm1)⟩
   unfold Func.wp slvs2_ball_hull_body
-  refine wp_join0_unit_aa (fun _ => hInd0) (fun J0 hJ0 => ?_)
+  refine wp_join0_unit (fun _ => hInd0) (fun J0 hJ0 => ?_)
   sym => fsteps_nogrp; ftactic =>
   refine ⟨_, hRLo.2.1, ?_⟩
   sym =>
@@ -953,7 +912,7 @@ theorem slvs2_ball_asin_wp (Γ : Env)
     · ftactic =>
         have hOkEq : ok = 1#64 := by rcases hOk01 with h0 | h1; exact absurd h0 hc; exact h1
         obtain ⟨haFin, _, _, haOpen⟩ := hOk1 hOkEq
-        obtain ⟨haExpBd, haExpSe⟩ := fb64_exp_bd_aa hWfA haFin
+        obtain ⟨haExpBd, haExpSe⟩ := fb64_exp_le_2p40 hWfA haFin
         have hRA1 := fb64WordAt_reads (by fperm hm1) hWfA
         refine ⟨_, hRA1.2.1, ?_⟩
         sym =>

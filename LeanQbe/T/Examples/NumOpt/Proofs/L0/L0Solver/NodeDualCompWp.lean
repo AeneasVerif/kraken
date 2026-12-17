@@ -52,23 +52,10 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafMath
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.RelaxedComplete
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers.Kit (bwenCertOutMem_split_tmp
+  col_take_len dot_col_eq_xtVec dot_eq_prob_y normSq_congr_dim rangeSum_full)
 
 /-! ## 1. Memory Framing & Pure Helpers -/
-
-private theorem bwenCertOutMem_split_tmp_c (p : BitVec 64) (s : BwenCertOutStruct) :
-    BwenCertOutMem p s =
-      (cell64 (p + 32#64) s.tmp_lo ⋆ cell64 (p + 40#64) s.tmp_hi ⋆
-        (array64 p [s.D_lo, s.P_hi, s.gap_hi, s.rad_hi] ⋆
-         array64 (p + 48#64) [s.certified, s.screenedCount, s.errCode])) := by
-  unfold BwenCertOutMem BwenCertOutStruct.toWords
-  rw [array64_split_at p _ 4 (by simp), array64_split_add p _ 4 2 (by simp)]
-  simp only [List.take_succ_cons, List.take_zero, List.drop_succ_cons, List.drop_zero]
-  change (array64 p [s.D_lo, s.P_hi, s.gap_hi, s.rad_hi] ⋆
-      ((cell64 (p + 32#64) s.tmp_lo ⋆
-        (cell64 (p + 32#64 + 8#64) s.tmp_hi ⋆ emp)) ⋆
-       array64 (p + 48#64) [s.certified, s.screenedCount, s.errCode])) = _
-  rw [show p + 32#64 + 8#64 = p + 40#64 by wnf_omega, sep_emp]
-  fperm
 
 private theorem array64_col_extract_c {pX : BitVec 64} {xWs : List (BitVec 64)}
     {n p : Nat} {jBV nBV : BitVec 64}
@@ -98,45 +85,6 @@ private theorem array64_col_extract_c {pX : BitVec 64} {xWs : List (BitVec 64)}
   exact ⟨array64 pX (xWs.take (jBV.toNat * n)) ⋆
     array64 (pX + jBV * nBV * 8#64 + BitVec.ofNat 64 (8 * n))
       ((xWs.drop (jBV.toNat * n)).drop n) ⋆ R, sep_cast hm (by fperm)⟩
-
-private theorem col_take_len_c {xWs : List (BitVec 64)} {n p j : Nat}
-    (hlen : xWs.length = n * p) (hj : j < p) :
-    ((xWs.drop (j * n)).take n).length = n := by
-  simp only [List.length_take, List.length_drop, hlen]
-  have h1 : j * n + n = (j + 1) * n := (Nat.succ_mul j n).symm
-  have h2 : (j + 1) * n ≤ p * n := Nat.mul_le_mul_right n hj
-  rw [Nat.mul_comm n p]; omega
-
-private theorem dot_eq_prob_y_c {n : Nat} {yWs thetaWs : List (BitVec 64)} {y : RVec n}
-    (hn : ∀ i : Fin n, f64ValRat (yWs.getD i.val 0#64) = y i)
-    {n' : Nat} (heq : n' = n) :
-    dot (fun i : Fin n' => f64ValRat (yWs.getD i.val 0#64))
-      (fun i : Fin n' => f64ValRat (thetaWs.getD i.val 0#64)) =
-      dot y (fun i : Fin n => f64ValRat (thetaWs.getD i.val 0#64)) := by
-  subst heq; unfold dot; exact finSum_congr fun i => by dsimp only; rw [hn i]
-
-private theorem normSq_congr_dim_c {n n' : Nat} (heq : n' = n) (thetaWs : List (BitVec 64)) :
-    normSq (fun i : Fin n' => f64ValRat (thetaWs.getD i.val 0#64)) =
-      normSq (fun i : Fin n => f64ValRat (thetaWs.getD i.val 0#64)) := by
-  subst heq; rfl
-
-private theorem dot_col_eq_xtVec_c {P : UnifiedProb} {xWs thetaWs : List (BitVec 64)}
-    {j : Fin P.p} {n' : Nat} (heq : n' = P.n)
-    (hx : ∀ i : Fin P.n, f64ValRat (xWs.getD (j.val * P.n + i.val) 0#64) = P.X i j) :
-    dot (fun i : Fin n' => f64ValRat (((xWs.drop (j.val * P.n)).take P.n).getD i.val 0#64))
-      (fun i : Fin n' => f64ValRat (thetaWs.getD i.val 0#64)) =
-    P.xtVec (fun i : Fin P.n => f64ValRat (thetaWs.getD i.val 0#64)) j := by
-  subst heq; unfold dot UnifiedProb.xtVec UnifiedProb.col
-  refine finSum_congr fun i => ?_; dsimp only
-  have hget : ((xWs.drop (j.val * P.n)).take P.n).getD i.val 0#64 =
-      xWs.getD (j.val * P.n + i.val) 0#64 := by
-    simp only [List.getD_eq_getElem?_getD, List.getElem?_take, List.getElem?_drop,
-      i.isLt, ↓reduceIte]
-  rw [hget, hx i]
-
-private theorem rangeSum_full_c {p : Nat} (f : Fin p → Rat) : rangeSum 0 p f = finSum f := by
-  unfold rangeSum; exact finSum_congr fun k => by
-    have hk : 0 ≤ k.val ∧ k.val < p := ⟨Nat.zero_le _, k.isLt⟩; simp [hk]
 
 private theorem ndl_dot_err_le_dual_v {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B) :
     32 * (n : Rat) * u64 * ((n : Rat) * R.M_X * R.M_rHat) + 32 * (n : Rat) * eta64 ≤
@@ -444,7 +392,7 @@ private theorem ndl_loop_comp_wp (Γ : Env)
                        array64 (outPtr + 48#64)
                          [outL.certified, outL.screenedCount, outL.errCode]) ⋆ R)) mL := by
                   have h1 := (hProbEq outL mL).mpr hmL
-                  rw [bwenCertOutMem_split_tmp_c] at h1
+                  rw [bwenCertOutMem_split_tmp] at h1
                   exact sep_cast h1 (by fperm)
                 have hColT : ∀ mR,
                     (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
@@ -472,7 +420,7 @@ private theorem ndl_loop_comp_wp (Γ : Env)
                     outPtr + 32#64, outPtr + 40#64, ()) mL _ X
                     ⟨(pb.xWs.drop (j.toNat * P.n)).take P.n, thetaWs, outL.tmp_lo, outL.tmp_hi,
                       _, Rg.M_X, Rg.M_rHat, hmDotJ, hColT,
-                      by rw [col_take_len_c hXLen hjLt, hPn], by omega,
+                      by rw [col_take_len hXLen hjLt, hPn], by omega,
                       by rw [hPn]; exact P.hn.1, by rw [hPn]; exact P.hn.2,
                       Rg.hMX, Rg.M_rHat_nonneg, by rw [hPn]; exact hDotBd,
                       fun i => by
@@ -488,9 +436,9 @@ private theorem ndl_loop_comp_wp (Γ : Env)
                       fun vLo vHi mD hmD hvLoF hvHiF hvLoGe hvLoLe hvHiGe hvHiLe => ?_⟩)
                 let outD : BwenCertOutStruct := { outL with tmp_lo := vLo, tmp_hi := vHi }
                 have hmDExp := (hProbEq outD mD).mp (by
-                  rw [bwenCertOutMem_split_tmp_c]; exact sep_cast hmD (by fperm))
+                  rw [bwenCertOutMem_split_tmp]; exact sep_cast hmD (by fperm))
                 clear hmD
-                have hDotEq := dot_col_eq_xtVec_c (P := P) (thetaWs := thetaWs) (j := jFin) hPn
+                have hDotEq := dot_col_eq_xtVec (P := P) (thetaWs := thetaWs) (j := jFin) hPn
                   (fun i => (hXVal i jFin).2)
                 rw [hDotEq] at hvLoGe hvLoLe hvHiGe hvHiLe
                 have hWidth : f64ValRat vHi - f64ValRat vLo ≤ 2 * Rg.δ_dual_v := by
@@ -666,7 +614,7 @@ private theorem ndl_loop_comp_wp (Γ : Env)
       · -- Exit loop (`j = p`): `base_lo = f64_add_lo(...)`, `D_lo = f64_sub_lo(...)`
         ftactic =>
           have hjEq : j.toNat = P.p := by omega
-          rw [hjEq, rangeSum_full_c] at hFlLo hFlHi hCjLo hCjUb hCjSound
+          rw [hjEq, rangeSum_full] at hFlLo hFlHi hCjLo hCjUb hCjSound
           have hFin := l0_node_dual_final_bounds hl0 hBaseReg hLeaf (fun i => (hThetaOk i).2)
             hdfUb hdfLo hdfAbs hFlLo hFlHi hCjLo hCjUb
           refine head_wp_call (vs := (dualFitLo, flLo, ())) rfl
@@ -781,7 +729,7 @@ public theorem bwen_l0_vsolv_node_dual_lower_comp_wp (Γ : Env)
                       array64 (outPtr + 48#64)
                         [out0.certified, out0.screenedCount, out0.errCode]) ⋆ R)) mem := by
                 have hm := (hProbEq out0 mem).mpr hm0
-                rw [bwenCertOutMem_split_tmp_c] at hm; exact sep_cast hm (by fperm)
+                rw [bwenCertOutMem_split_tmp] at hm; exact sep_cast hm (by fperm)
               have hYT : ∀ mR,
                   (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
                     array (t := i8) assignPtr assignBs ⋆ array64 thetaPtr thetaWs ⋆
@@ -806,9 +754,9 @@ public theorem bwen_l0_vsolv_node_dual_lower_comp_wp (Γ : Env)
                     fun lo1 hi1 m1 hm1 hlo1F _ hlo1Ge hlo1Le _ _ => ?_⟩)
               let out1 : BwenCertOutStruct := { out0 with tmp_lo := lo1, tmp_hi := hi1 }
               have hm1Exp := (hProbEq out1 m1).mp (by
-                rw [bwenCertOutMem_split_tmp_c]; exact sep_cast hm1 (by fperm))
+                rw [bwenCertOutMem_split_tmp]; exact sep_cast hm1 (by fperm))
               clear hm1; unfold NdlCompMem at hm1Exp
-              rw [dot_eq_prob_y_c (fun k => (hYVal k).2) hPn] at hlo1Ge hlo1Le
+              rw [dot_eq_prob_y (fun k => (hYVal k).2) hPn] at hlo1Ge hlo1Le
               rw [hPn] at hlo1Ge
               sym =>
                 fsteps_nogrp
@@ -823,7 +771,7 @@ public theorem bwen_l0_vsolv_node_dual_lower_comp_wp (Γ : Env)
                          array64 (outPtr + 48#64)
                            [out1.certified, out1.screenedCount, out1.errCode]) ⋆ R)) m1 := by
                     have hm1' := (hProbEq out1 m1).mpr hm1Exp
-                    rw [bwenCertOutMem_split_tmp_c] at hm1'; exact sep_cast hm1' (by fperm)
+                    rw [bwenCertOutMem_split_tmp] at hm1'; exact sep_cast hm1' (by fperm)
                   refine head_wp_call
                     (vs := (thetaPtr, ps.n, outPtr + 32#64, outPtr + 40#64, ())) rfl
                     (hNormC (thetaPtr, ps.n, outPtr + 32#64, outPtr + 40#64, ()) m1 _ X
@@ -836,9 +784,9 @@ public theorem bwen_l0_vsolv_node_dual_lower_comp_wp (Γ : Env)
                         fun lo2 hi2 m2 hm2 _ hhi2F _ _ hhi2Ge hhi2Le => ?_⟩)
                   let out2 : BwenCertOutStruct := { out1 with tmp_lo := lo2, tmp_hi := hi2 }
                   have hm2Exp := (hProbEq out2 m2).mp (by
-                    rw [bwenCertOutMem_split_tmp_c]; exact sep_cast hm2 (by fperm))
+                    rw [bwenCertOutMem_split_tmp]; exact sep_cast hm2 (by fperm))
                   clear hm2; unfold NdlCompMem at hm2Exp
-                  rw [normSq_congr_dim_c hPn thetaWs] at hhi2Ge hhi2Le
+                  rw [normSq_congr_dim hPn thetaWs] at hhi2Ge hhi2Le
                   rw [hPn] at hhi2Le
                   have hFit := dualLowerComp_fit_ub Rg (tauHi := 0#64) (fun k => (hThetaOk k).2)
                     hlo1Ge hlo1Le hhi2Ge hhi2Le

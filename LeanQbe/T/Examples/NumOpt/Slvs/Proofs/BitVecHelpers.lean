@@ -591,4 +591,21 @@ public theorem getD_set_self {α : Type} {xs : List α} {i : Nat} {v d : α} (hi
     (xs.set i v).getD i d = v := by
   simp [List.getD, hi]
 
+
+namespace Kit
+
+public theorem abs_bv64_clz_props {x : BitVec 64} (hne : x ≠ 0#64) :
+    let k := 63 - x.clz.toNat
+    x.clz.toNat ≤ 63 ∧ 2 ^ k ≤ x.toNat ∧ x.toNat < 2 ^ (k + 1) := by
+  have hxpos : x.toNat ≠ 0 := fun h0 => hne (BitVec.eq_of_toNat_eq h0)
+  have hclz : x.clz.toNat = 64 - (x.toNat.log2 + 1) := by
+    rw [BitVec.toNat_clz]; simp [hne]
+  have hlg : x.toNat.log2 < 64 := (Nat.log2_lt hxpos).mpr x.isLt
+  have hkEq : 63 - x.clz.toNat = x.toNat.log2 := by omega
+  refine ⟨by omega, ?_, ?_⟩
+  · rw [hkEq]; exact (Nat.le_log2 hxpos).mp (Nat.le_refl _)
+  · rw [hkEq]; exact (Nat.log2_lt hxpos).mp (Nat.lt_succ_self _)
+
+end Kit
+
 end LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
