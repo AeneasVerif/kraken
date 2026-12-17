@@ -16,6 +16,8 @@ import Init.Grind
 import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Proofs.CRealBridge
+import LeanQbe.T.Examples.BRep.Proofs.Set3Math
 
 /-!
 # Mathematical Soundness & Conditional Geometric Totality (`BRep/Proofs/AnalyticTotalMath.lean`)
@@ -47,6 +49,12 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (at_ball_mono at_ball_self at_ball_sub_ball
+  at_ball_triangle_half at_distSq_nonneg at_div_mul_cancel at_exists_min_pos at_half_pos at_inv_pos
+  at_lt_iff at_mul_lt_of_pos_left at_mul_lt_of_pos_right creal_div_pos creal_mul_pos)
+open LeanQbe.T.Examples.BRep.Proofs.Set3MathKit (at_closure_mono at_dense_agreement_imp
+  at_dense_agreement_uniqueness at_interior_idemp at_interior_mono at_interior_subset
+  at_isClosed3_closure at_isRegularClosed_regularize at_not_closure_iff at_subset_closure)
 
 /-! ## 0. Local `noncomputable` `Lean.Grind` Ordered-Field Setup (`0` `CReal.pow`) -/
 
@@ -121,10 +129,6 @@ private local instance : Std.IsLinearOrder CReal where
   le_antisymm _ _ := CReal.le_antisymm
   le_total := CReal.le_total
 
-private theorem at_lt_iff (a b : CReal) : a < b ↔ a ≤ b ∧ ¬ b ≤ a :=
-  ⟨fun ⟨h1, h2⟩ => ⟨h1, fun hba => h2 (CReal.le_antisymm h1 hba)⟩,
-   fun ⟨h1, h2⟩ => ⟨h1, fun heq => h2 (heq ▸ CReal.le_refl _)⟩⟩
-
 private theorem at_zero_lt_one : (0 : CReal) < (1 : CReal) :=
   ⟨(CReal.ofRat_le_iff 0 1).mpr (by decide), CReal.one_ne_zero.symm⟩
 
@@ -137,187 +141,10 @@ private local instance : Lean.Grind.OrderedAdd CReal where
     rwa [CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero,
       CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero] at h'⟩
 
-private theorem at_mul_lt_of_pos_left {a b c : CReal} (h : a < b) (hc : (0 : CReal) < c) :
-    c * a < c * b := by
-  refine ⟨CReal.mul_le_mul_of_nonneg_left h.1 hc.1, fun heq => ?_⟩
-  have h0 : c * (b - a) = 0 := by rw [CReal.mul_sub, heq, CReal.sub_self]
-  rcases CReal.mul_eq_zero_iff.mp h0 with hc0 | hba0
-  · exact hc.2 hc0.symm
-  · exact h.2 (CReal.sub_eq_zero_iff.mp hba0).symm
-
-private theorem at_mul_lt_of_pos_right {a b c : CReal} (h : a < b) (hc : (0 : CReal) < c) :
-    a * c < b * c := by
-  rw [CReal.mul_comm a c, CReal.mul_comm b c]
-  exact at_mul_lt_of_pos_left h hc
-
 private local instance : Lean.Grind.OrderedRing CReal where
   zero_lt_one := at_zero_lt_one
   mul_lt_mul_of_pos_left := at_mul_lt_of_pos_left
   mul_lt_mul_of_pos_right := at_mul_lt_of_pos_right
-
-private theorem at_mul_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    (0 : CReal) < a * b := by have := at_mul_lt_of_pos_right ha hb; grind
-
-private theorem at_half_pos {r : CReal} (hr : (0 : CReal) < r) : (0 : CReal) < r / (2 : CReal) := by
-  grind
-
-private theorem at_inv_pos {b : CReal} (hb : (0 : CReal) < b) : (0 : CReal) < b⁻¹ :=
-  (Lean.Grind.Field.IsOrdered.inv_pos_iff (a := b)).mpr hb
-
-private theorem at_div_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    (0 : CReal) < a / b := by rw [CReal.div_eq_mul_inv]; exact at_mul_pos ha (at_inv_pos hb)
-
-private theorem at_div_mul_cancel {a b : CReal} (hb : b ≠ 0) : a / b * b = a := by
-  rw [CReal.div_eq_mul_inv, CReal.mul_assoc, CReal.mul_comm b⁻¹ b, CReal.mul_inv_cancel hb,
-    CReal.mul_one]
-
-private theorem at_distSq_nonneg (p q : Pt3) : (0 : CReal) ≤ distSq p q := by
-  unfold distSq
-  have := CReal.sq_nonneg (p.1 - q.1); have := CReal.sq_nonneg (p.2.1 - q.2.1)
-  have := CReal.sq_nonneg (p.2.2 - q.2.2); grind
-
-private theorem at_ball_self {p : Pt3} {r : CReal} (hr : (0 : CReal) < r) : Ball p r p := by
-  unfold Ball distSq; have := at_mul_pos hr hr; grind
-
-private theorem at_ball_mono {p q : Pt3} {r1 r2 : CReal}
-    (hr1 : (0 : CReal) ≤ r1) (hle : r1 ≤ r2) (h : Ball p r1 q) : Ball p r2 q := by
-  unfold Ball at h ⊢
-  have := CReal.le_trans (CReal.mul_le_mul_of_nonneg_left hle hr1)
-    (CReal.mul_le_mul_of_nonneg_right hle (CReal.le_trans hr1 hle))
-  grind
-
-private theorem at_ball_triangle_half {p q z : Pt3} {r : CReal}
-    (_hr : (0 : CReal) < r) (hpq : Ball p (r / (2 : CReal)) q)
-    (hqz : Ball q (r / (2 : CReal)) z) : Ball p r z := by
-  unfold Ball distSq at hpq hqz ⊢
-  have := CReal.sq_nonneg ((p.1 - q.1) - (q.1 - z.1))
-  have := CReal.sq_nonneg ((p.2.1 - q.2.1) - (q.2.1 - z.2.1))
-  have := CReal.sq_nonneg ((p.2.2 - q.2.2) - (q.2.2 - z.2.2)); grind
-
-private theorem at_ball_sub_ball {p q : Pt3} {r : CReal}
-    (hr : (0 : CReal) < r) (hq : Ball p r q) :
-    ∃ δ : CReal, (0 : CReal) < δ ∧ ∀ z : Pt3, Ball q δ z → Ball p r z := by
-  unfold Ball at hq ⊢
-  by_cases hd0 : distSq p q = 0
-  · have hpq : p = q := by
-      unfold distSq at hd0
-      have := CReal.sq_nonneg (p.1 - q.1); have := CReal.sq_nonneg (p.2.1 - q.2.1)
-      have := CReal.sq_nonneg (p.2.2 - q.2.2)
-      have sq0 : ∀ x : CReal, x * x = 0 → x = 0 := fun _ hx =>
-        (CReal.mul_eq_zero_iff.mp hx).elim id id
-      have h1 := sq0 (p.1 - q.1) (by grind); have h2 := sq0 (p.2.1 - q.2.1) (by grind)
-      have h3 := sq0 (p.2.2 - q.2.2) (by grind)
-      rcases p with ⟨px, py, pz⟩; rcases q with ⟨qx, qy, qz⟩; simp only at h1 h2 h3
-      rw [show px = qx by grind, show py = qy by grind, show pz = qz by grind]
-    subst hpq; exact ⟨r, hr, fun _ hz => hz⟩
-  · have hdpos : (0 : CReal) < distSq p q := ⟨at_distSq_nonneg p q, fun h => hd0 h.symm⟩
-    let d := distSq p q; let gap := r * r - d
-    have hgap : (0 : CReal) < gap := by dsimp only [gap, d]; grind
-    let lam := gap / ((2 : CReal) * d)
-    have h2d : (0 : CReal) < (2 : CReal) * d := at_mul_pos (by grind) hdpos
-    have hlam : (0 : CReal) < lam := at_div_pos hgap h2d
-    let c2 : CReal := 1 + 1 / lam
-    have hc2 : (0 : CReal) < c2 := by
-      have := at_div_pos at_zero_lt_one hlam; dsimp [c2]; grind
-    let K := (gap / (2 : CReal)) / c2
-    have hK : (0 : CReal) < K := at_div_pos (at_half_pos hgap) hc2
-    obtain ⟨δ, hδpos, hδsq⟩ : ∃ δ : CReal, (0 : CReal) < δ ∧ δ * δ ≤ K := by
-      rcases CReal.le_total K 1 with hK1 | h1K
-      · refine ⟨K, hK, ?_⟩
-        have := CReal.mul_le_mul_of_nonneg_right hK1 hK.1; rwa [CReal.one_mul] at this
-      · exact ⟨1, at_zero_lt_one, by rwa [CReal.one_mul]⟩
-    refine ⟨δ, hδpos, fun z hz => ?_⟩
-    have hwt : ∀ a b : CReal, (a + b) * (a + b) ≤ (1 + lam) * (a * a) + c2 * (b * b) := by
-      intro a b
-      have hnn := CReal.mul_nonneg (CReal.sq_nonneg (lam * a - b)) (at_inv_pos hlam).1
-      have hcan : lam * lam⁻¹ = 1 := CReal.mul_inv_cancel hlam.2.symm
-      dsimp only [c2]; rw [CReal.div_eq_mul_inv, CReal.one_mul]
-      have hid : (1 + lam) * (a * a) + (1 + lam⁻¹) * (b * b) - (a + b) * (a + b) =
-          (lam * a - b) * (lam * a - b) * lam⁻¹ := by
-        calc (1 + lam) * (a * a) + (1 + lam⁻¹) * (b * b) - (a + b) * (a + b)
-            = (lam * lam⁻¹) * (lam * (a * a)) - (2 : CReal) * (lam * lam⁻¹) * (a * b) +
-              (b * b) * lam⁻¹ := by rw [hcan]; grind
-          _ = (lam * a - b) * (lam * a - b) * lam⁻¹ := by grind
-      grind
-    have htri : distSq p z ≤ (1 + lam) * d + c2 * distSq q z := by
-      dsimp only [d]; unfold distSq
-      have := hwt (p.1 - q.1) (q.1 - z.1); have := hwt (p.2.1 - q.2.1) (q.2.1 - z.2.1)
-      have := hwt (p.2.2 - q.2.2) (q.2.2 - z.2.2)
-      rw [show p.1 - z.1 = (p.1 - q.1) + (q.1 - z.1) by grind,
-        show p.2.1 - z.2.1 = (p.2.1 - q.2.1) + (q.2.1 - z.2.1) by grind,
-        show p.2.2 - z.2.2 = (p.2.2 - q.2.2) + (q.2.2 - z.2.2) by grind]; grind
-    have hlam_d : lam * d = gap / (2 : CReal) := by
-      have hcan := at_div_mul_cancel (a := gap) h2d.2.symm; dsimp only [lam] at hcan ⊢; grind
-    have hmul : c2 * distSq q z < c2 * K := at_mul_lt_of_pos_left (by grind) hc2
-    rw [show c2 * K = gap / (2 : CReal) by
-      dsimp only [K]; rw [CReal.mul_comm, at_div_mul_cancel hc2.2.symm]] at hmul
-    dsimp only [gap] at hlam_d hmul ⊢; grind
-
-private theorem at_exists_min_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    ∃ r : CReal, (0 : CReal) < r ∧ r ≤ a ∧ r ≤ b :=
-  (CReal.le_total a b).elim (fun h => ⟨a, ha, CReal.le_refl a, h⟩)
-    (fun h => ⟨b, hb, h, CReal.le_refl b⟩)
-
-private theorem at_not_closure_iff {K : Set3} {p : Pt3} :
-    ¬ Closure K p ↔ ∃ r : CReal, (0 : CReal) < r ∧ ∀ q : Pt3, Ball p r q → ¬ K q :=
-  ⟨fun hnc => Classical.byContradiction fun hno => hnc fun r hr => Classical.byContradiction
-    fun hnone => hno ⟨r, hr, fun q hq hKq => hnone ⟨q, hq, hKq⟩⟩,
-   fun ⟨r, hr, hout⟩ hc => let ⟨q, hq, hKq⟩ := hc r hr; hout q hq hKq⟩
-
-private theorem at_interior_subset {S : Set3} {p : Pt3} (h : Interior S p) : S p :=
-  let ⟨_, hr, hsub⟩ := h; hsub p (at_ball_self hr)
-
-private theorem at_subset_closure {S : Set3} {p : Pt3} (h : S p) : Closure S p :=
-  fun _ hr => ⟨p, at_ball_self hr, h⟩
-
-private theorem at_interior_mono {S T : Set3} (hsub : ∀ p, S p → T p) {p : Pt3}
-    (h : Interior S p) : Interior T p :=
-  let ⟨r, hr, hb⟩ := h; ⟨r, hr, fun q hq => hsub q (hb q hq)⟩
-
-private theorem at_closure_mono {S T : Set3} (hsub : ∀ p, S p → T p) {p : Pt3}
-    (h : Closure S p) : Closure T p :=
-  fun r hr => let ⟨q, hq, hSq⟩ := h r hr; ⟨q, hq, hsub q hSq⟩
-
-private theorem at_isClosed3_closure (S : Set3) : IsClosed3 (Closure S) := fun _ hp _ hr =>
-  let hr2 := at_half_pos hr; let ⟨_, hq, hCq⟩ := hp _ hr2; let ⟨z, hz, hSz⟩ := hCq _ hr2
-  ⟨z, at_ball_triangle_half hr hq hz, hSz⟩
-
-private theorem at_interior_idemp {S : Set3} {p : Pt3} (h : Interior S p) :
-    Interior (Interior S) p :=
-  let ⟨r, hr, hb⟩ := h
-  ⟨r, hr, fun _ hq => let ⟨δ, hδ, hs⟩ := at_ball_sub_ball hr hq
-    ⟨δ, hδ, fun z hz => hb z (hs z hz)⟩⟩
-
-private theorem at_isRegularClosed_regularize (S : Set3) : IsRegularClosed (Regularize S) :=
-  fun p => ⟨fun hp => at_closure_mono (fun _ hq =>
-      at_interior_mono (fun _ hz => at_subset_closure hz) (at_interior_idemp hq)) hp,
-    fun hp => at_isClosed3_closure (Interior S) p
-      (at_closure_mono (fun _ => at_interior_subset) hp)⟩
-
-private theorem at_dense_agreement_imp {S T K : Set3}
-    (hS : IsRegularClosed S) (hT : IsRegularClosed T)
-    (hKclosed : IsClosed3 K) (hKemp : EmptyInterior3 K)
-    (hAgree : ∀ p : Pt3, ¬ K p → S p → T p) : ∀ p : Pt3, S p → T p := by
-  intro p hSp; apply (hT p).mpr; intro r hr; have hr2 := at_half_pos hr
-  obtain ⟨q, hpq, r1, hr1, hBallS⟩ := ((hS p).mp hSp) (r / (2 : CReal)) hr2
-  obtain ⟨ρ, hρpos, hρ_le_r2, hρ_le_r1⟩ := at_exists_min_pos hr2 hr1
-  have hex_z : ∃ z : Pt3, Ball q ρ z ∧ ¬ K z := Classical.byContradiction fun hall =>
-    hKemp q ⟨ρ, hρpos, fun z hz => Classical.byContradiction fun hnKz => hall ⟨z, hz, hnKz⟩⟩
-  obtain ⟨z, hqz, hnKz⟩ := hex_z
-  obtain ⟨δ1, hδ1pos, hδ1sub⟩ := at_ball_sub_ball hρpos hqz
-  obtain ⟨δ2, hδ2pos, hδ2out⟩ := at_not_closure_iff.mp (fun hcl => hnKz (hKclosed z hcl))
-  obtain ⟨δ, hδpos, hδ_le1, hδ_le2⟩ := at_exists_min_pos hδ1pos hδ2pos
-  refine ⟨z, at_ball_triangle_half hr hpq (at_ball_mono hρpos.1 hρ_le_r2 hqz), δ, hδpos,
-    fun w hzw => hAgree w (hδ2out w (at_ball_mono hδpos.1 hδ_le2 hzw))
-      (hBallS w (at_ball_mono hρpos.1 hρ_le_r1 (hδ1sub w (at_ball_mono hδpos.1 hδ_le1 hzw))))⟩
-
-private theorem at_dense_agreement_uniqueness {S T K : Set3}
-    (hS : IsRegularClosed S) (hT : IsRegularClosed T)
-    (hKclosed : IsClosed3 K) (hKemp : EmptyInterior3 K)
-    (hAgree : ∀ p : Pt3, ¬ K p → (S p ↔ T p)) :
-    SetEq3 S T := fun p =>
-  ⟨at_dense_agreement_imp hS hT hKclosed hKemp (fun q hq h => (hAgree q hq).mp h) p,
-   at_dense_agreement_imp hT hS hKclosed hKemp (fun q hq h => (hAgree q hq).mpr h) p⟩
 
 /-! ## 1. Arbitrary-Order (`K ≤ 8`) Contact-Jet Strict Total Order -/
 

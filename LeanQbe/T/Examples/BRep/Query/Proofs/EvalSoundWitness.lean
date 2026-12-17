@@ -56,6 +56,7 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Proofs
 open LeanQbe.T.Examples.BRep.Query.Ref
 open LeanQbe.T.Examples.BRep.Query.Spec
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (sq_lt_sq_bounds_loc)
 
 /-! ## 1. `ListRel (EvalPred2D.Rel ratRepR)` Constraint-Solver Lifting (`[P1-1]`) -/
 
@@ -453,20 +454,6 @@ private theorem ball_coord_bounds_loc {p q : Pt3} {r : CReal} (hq : Ball p r q) 
   have hy := CReal.sq_nonneg (p.2.1 - q.2.1)
   have hz := CReal.sq_nonneg (p.2.2 - q.2.2)
   exact ⟨by grind, by grind, by grind⟩
-
-private theorem sq_lt_sq_bounds_loc {x r : CReal} (hr : (0 : CReal) < r) (h : x * x < r * r) :
-    -r < x ∧ x < r := by
-  constructor
-  · apply Classical.byContradiction; intro hle
-    have hnn : r ≤ -x := by grind
-    have h1 := CReal.mul_le_mul_of_nonneg_left hnn hr.1
-    have h2 := CReal.mul_le_mul_of_nonneg_right hnn (show (0 : CReal) ≤ -x by grind)
-    grind
-  · apply Classical.byContradiction; intro hge
-    have hnn : r ≤ x := by grind
-    have h1 := CReal.mul_le_mul_of_nonneg_left hnn hr.1
-    have h2 := CReal.mul_le_mul_of_nonneg_right hnn (show (0 : CReal) ≤ x by grind)
-    grind
 
 private theorem ball_subset_regularize_loc {p : Pt3} {r : CReal} {S : Set3}
     (hr : (0 : CReal) < r) (hsub : ∀ q : Pt3, Ball p r q → S q) :

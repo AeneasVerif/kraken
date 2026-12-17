@@ -20,6 +20,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2 WP Proofs — AABB, 14-DOP, and Exact 128-Bit `orient2d`
@@ -49,28 +50,10 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.Tier0
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (array64_six_eq bv64_zero_sub_ofInt_b3
+  umul128_hi_lo_eq wp_join1_pure)
 
 /-! ## Private Separation, Join & BitVec Helpers -/
-
-private theorem wp_join1_pure {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {bodies : Tup Cont [[t]] → Blocks Val Cont rs [[t]]}
-    {entry : Tup Cont [[t]] → Expr Val Cont rs} (v : Val t)
-    (hbody : ∀ J : Cont [t], wp Γ Q X (Blocks.get (bodies (J, ())) .here (v, ())) m)
-    (hentry : ∀ J : Cont [t], J (v, ()) m → wp Γ Q X (entry (J, ())) m) :
-    wp Γ Q X (.group (sig := [[t]]) bodies entry) m :=
-  wp_join_state_pure (α := Unit) (proj := fun _ => (v, ())) (Inv := fun _ => True)
-    (fun J _ _ => hbody J) (fun J hJ => hentry J (hJ () trivial))
-
-private theorem array64_six_eq (p w0 w1 w2 w3 w4 w5 : BitVec 64) :
-    array64 p [w0, w1, w2, w3, w4, w5] =
-      (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆
-       cell64 (p + 24#64) w3 ⋆ cell64 (p + 32#64) w4 ⋆ cell64 (p + 40#64) w5) := by
-  have h1 : p + 8 + 8 = p + 16#64 := by rw [BitVec.add_assoc]; rfl
-  have h2 : p + 16#64 + 8 = p + 24#64 := by rw [BitVec.add_assoc]; rfl
-  have h3 : p + 24#64 + 8 = p + 32#64 := by rw [BitVec.add_assoc]; rfl
-  have h4 : p + 32#64 + 8 = p + 40#64 := by rw [BitVec.add_assoc]; rfl
-  simp only [array64, h1, h2, h3, h4, sep_emp]
-  funext m; exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
 
 private theorem ivBox3At_unfold (p : BitVec 64) {b : IvBox3Keys} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (IvBox3At p b ⋆ R) m) :
@@ -501,24 +484,10 @@ private theorem bv64_abs_toNat_of_abs_lt {x : BitVec 64} (h : x.toInt.natAbs < 2
     have hlt := x.isLt
     split at hxt <;> omega
 
-private theorem umul128_hi_lo_eq (a b : BitVec 64) :
-    (BitVec.ofNat 64 (a.toNat * b.toNat / 2 ^ 64)).toNat * 2 ^ 64 +
-      (a * b).toNat = a.toNat * b.toNat := by
-  have ha := a.isLt; have hb := b.isLt
-  have hprod : a.toNat * b.toNat < 2 ^ 64 * 2 ^ 64 := Nat.mul_lt_mul'' ha hb
-  rw [BitVec.toNat_ofNat, BitVec.toNat_mul]
-  have hhi : a.toNat * b.toNat / 2 ^ 64 < 2 ^ 64 := Nat.div_lt_of_lt_mul hprod
-  rw [Nat.mod_eq_of_lt hhi]
-  exact Nat.div_add_mod' (a.toNat * b.toNat) (2 ^ 64)
-
 private theorem bv64_xor_01 (a b : Bool) :
     ((if a then 1#64 else 0#64) ^^^ (if b then 1#64 else 0#64)) =
       if (a ^^ b) then 1#64 else 0#64 := by
   cases a <;> cases b <;> decide
-
-private theorem bv64_neg_ofInt (z : Int) :
-    0#64 - BitVec.ofInt 64 z = BitVec.ofInt 64 (-z) := by
-  rw [BitVec.zero_sub, BitVec.ofInt_neg]
 
 public theorem brep_orient2d_i128_wp (Γ : Env) :
     ∀ xs m Q X, brepOrient2dI128Spec xs m Q X → Func.wp Γ brep_orient2d_i128.body xs m Q X := by
@@ -838,7 +807,7 @@ public theorem brep_orient2d_i128_wp (Γ : Env) :
       · tactic =>
           have hn1 : n1 = true := hn1_nz hc
           have hn2 : n2 = true := heqn.symm.trans hn1
-          rw [← hsign] at hQ; rw [bv64_neg_ofInt]; simpa [h1, h2, hn1, hn2, mcInt] using hQ
+          rw [← hsign] at hQ; rw [bv64_zero_sub_ofInt_b3]; simpa [h1, h2, hn1, hn2, mcInt] using hQ
       · tactic =>
           have hn1 : n1 = false := hn1_0 hc
           have hn2 : n2 = false := heqn.symm.trans hn1

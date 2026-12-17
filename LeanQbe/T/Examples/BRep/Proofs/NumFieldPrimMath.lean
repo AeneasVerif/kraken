@@ -21,6 +21,7 @@ import Init.Grind
 import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Proofs.CRealBridge
 
 /-!
 # Pure D5 Dynamic-Splitting & Squarefree Number-Field Algebra (`BRep/Proofs/NumFieldPrimMath.lean`)
@@ -44,6 +45,7 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (creal_mul_eq_zero_left creal_mul_eq_zero_right)
 
 /-! ## 1. Arbitrary-Degree Ring & Reduction Lemmas (No Irreducibility Required) -/
 
@@ -122,16 +124,6 @@ private theorem qPolyDivides_normalise_left {d a : FmpqPoly} :
   constructor <;> rintro ⟨q, hq⟩ <;> refine ⟨q, ?_⟩ <;> rw [hq] <;>
     apply qPoly_eq_of_normal_evalC (qPolyIsNormal_mul _ _) (qPolyIsNormal_mul _ _) <;>
     intro z <;> rw [evalQPolyComplex_mul, evalQPolyComplex_mul, evalQPolyComplex_normalise]
-
-private theorem creal_mul_eq_zero_left {a b : CReal} (hm : a * b = 0) (hb : b ≠ 0) : a = 0 := by
-  have h1 := congrArg (· * b⁻¹) hm
-  rw [CReal.mul_assoc, CReal.mul_inv_cancel hb, CReal.mul_one] at h1
-  have h0 : (0 : CReal) * b⁻¹ = 0 := by grind
-  exact h1.trans h0
-
-private theorem creal_mul_eq_zero_right {a b : CReal} (hm : a * b = 0) (ha : a ≠ 0) : b = 0 := by
-  rw [CReal.mul_comm] at hm
-  exact creal_mul_eq_zero_left hm ha
 
 public theorem nfp_monic_len1_eq_one {G : FmpqPoly}
     (hM : qPolyIsMonic G) (hLen : G.length = 1) : G = qPolyOne := by

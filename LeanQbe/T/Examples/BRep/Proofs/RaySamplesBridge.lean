@@ -22,6 +22,8 @@ import Init.Grind
 import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath
+import LeanQbe.T.Examples.BRep.Proofs.Set3Math
 
 /-!
 # Face-Side `±εn` Witness Checks & Mechanical `RaySamplesCoverSolids` Discharge Bridge
@@ -74,6 +76,18 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Proofs (evalPlaneReal_lipschitz)
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (at_ball_mono at_ball_self at_ball_sub_ball
+  at_ball_triangle_half at_distSq_nonneg at_div_mul_cancel at_exists_min_pos at_half_pos at_inv_pos
+  at_mul_lt_of_pos_left at_mul_lt_of_pos_right bsp_distSq_self bsp_inv_inv bsp_inv_one
+  bsp_mul_div_cancel cReal_abs_le_of_sq_lt creal_div_pos creal_mul_pos rs_exists_twoPowInv_creal_lt
+  rs_nat_lt_two_pow rs_ofRat_div rs_ofRat_inv rs_rat_abs_le_iff rs_twoPowInv_nonneg rs_twoPowInv_pos
+  rs_twoPowInv_succ twoPowInv_zero_eq)
+open LeanQbe.T.Examples.BRep.Proofs.Set3MathKit (at_closure_mono at_dense_agreement_imp
+  at_dense_agreement_uniqueness at_interior_idemp at_interior_mono at_interior_subset
+  at_isClosed3_closure at_isRegularClosed_regularize at_not_closure_iff at_subset_closure
+  emptyInterior3_union_closed_bsp isClosed3_union_bsp isRegularClosed_regOp_bsp
+  mem_iff_interior_off_boundary rs_isClosed3_of_isRegularClosed)
 
 /-! ## 0. Local `noncomputable` `Lean.Grind` Ordered-Field Setup (`0` `CReal.pow`) -/
 
@@ -88,26 +102,11 @@ private noncomputable def rsCRealZPowNC (x : CReal) : Int → CReal
 private noncomputable local instance : Pow CReal Nat := ⟨rsCRealPowNC⟩
 private noncomputable local instance : Pow CReal Int := ⟨rsCRealZPowNC⟩
 
-private theorem rs_inv_one : (1 : CReal)⁻¹ = 1 := by
-  have h := CReal.mul_inv_cancel CReal.one_ne_zero
-  rwa [CReal.one_mul] at h
-
-private theorem rs_inv_inv (a : CReal) : a⁻¹⁻¹ = a := by
-  by_cases ha : a = 0
-  · subst ha; rw [CReal.inv_zero, CReal.inv_zero]
-  · have hne : a⁻¹ ≠ 0 := fun h0 => by
-      have h := CReal.mul_inv_cancel ha
-      rw [h0, CReal.mul_zero] at h
-      exact CReal.one_ne_zero h.symm
-    have h1 := CReal.mul_inv_cancel hne
-    have h2 := congrArg (a * ·) h1
-    rwa [← CReal.mul_assoc, CReal.mul_inv_cancel ha, CReal.one_mul, CReal.mul_one] at h2
-
 private theorem rs_zpow_neg (a : CReal) (n : Int) :
     rsCRealZPowNC a (-n) = (rsCRealZPowNC a n)⁻¹ := by
   cases n with
-  | ofNat k => cases k with | zero => exact rs_inv_one.symm | succ _ => rfl
-  | negSucc j => exact (rs_inv_inv (rsCRealPowNC a (j + 1))).symm
+  | ofNat k => cases k with | zero => exact bsp_inv_one.symm | succ _ => rfl
+  | negSucc j => exact (bsp_inv_inv (rsCRealPowNC a (j + 1))).symm
 
 private noncomputable local instance : Lean.Grind.Field CReal where
   nsmul := ⟨fun (n : Nat) (a : CReal) => (n : CReal) * a⟩
@@ -170,304 +169,24 @@ private local instance : Lean.Grind.OrderedAdd CReal where
     rwa [CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero,
       CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero] at h'⟩
 
-private theorem rs_mul_lt_of_pos_left {a b c : CReal} (h : a < b) (hc : (0 : CReal) < c) :
-    c * a < c * b := by
-  refine ⟨CReal.mul_le_mul_of_nonneg_left h.1 hc.1, fun heq => ?_⟩
-  have h0 : c * (b - a) = 0 := by rw [CReal.mul_sub, heq, CReal.sub_self]
-  rcases CReal.mul_eq_zero_iff.mp h0 with hc0 | hba0
-  · exact hc.2 hc0.symm
-  · exact h.2 (CReal.sub_eq_zero_iff.mp hba0).symm
-
-private theorem rs_mul_lt_of_pos_right {a b c : CReal} (h : a < b) (hc : (0 : CReal) < c) :
-    a * c < b * c := by
-  rw [CReal.mul_comm a c, CReal.mul_comm b c]
-  exact rs_mul_lt_of_pos_left h hc
-
 private local instance : Lean.Grind.OrderedRing CReal where
   zero_lt_one := cReal_zero_lt_one
-  mul_lt_mul_of_pos_left := rs_mul_lt_of_pos_left
-  mul_lt_mul_of_pos_right := rs_mul_lt_of_pos_right
+  mul_lt_mul_of_pos_left := at_mul_lt_of_pos_left
+  mul_lt_mul_of_pos_right := at_mul_lt_of_pos_right
 
 attribute [local grind =] CReal.ofRat_add CReal.ofRat_sub CReal.ofRat_neg CReal.ofRat_mul
   CReal.ofRat_le_iff
 
-private theorem rs_mul_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    (0 : CReal) < a * b := by
-  have := rs_mul_lt_of_pos_right ha hb; grind
-
-private theorem rs_half_pos {r : CReal} (hr : (0 : CReal) < r) : (0 : CReal) < r / (2 : CReal) := by
-  grind
-
-private theorem rs_inv_pos {b : CReal} (hb : (0 : CReal) < b) : (0 : CReal) < b⁻¹ :=
-  (Lean.Grind.Field.IsOrdered.inv_pos_iff (a := b)).mpr hb
-
-private theorem rs_div_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    (0 : CReal) < a / b := by
-  rw [CReal.div_eq_mul_inv]; exact rs_mul_pos ha (rs_inv_pos hb)
-
-private theorem rs_div_mul_cancel {a b : CReal} (hb : b ≠ 0) : a / b * b = a := by
-  rw [CReal.div_eq_mul_inv, CReal.mul_assoc, CReal.mul_comm b⁻¹ b,
-    CReal.mul_inv_cancel hb, CReal.mul_one]
-
-private theorem rs_mul_div_cancel {a b : CReal} (hb : b ≠ 0) : b * (a / b) = a := by
-  rw [CReal.mul_comm, rs_div_mul_cancel hb]
-
-private theorem rs_ofRat_inv (q : Rat) : CReal.ofRat q⁻¹ = (CReal.ofRat q)⁻¹ := by
-  by_cases hq : q = 0
-  · subst hq; rw [Rat.inv_zero, CReal.ofRat_zero, CReal.inv_zero]
-  · have hne : CReal.ofRat q ≠ 0 := fun h => hq (CReal.ofRat_inj.mp h)
-    have hmul : CReal.ofRat q * CReal.ofRat q⁻¹ = 1 := by
-      rw [← CReal.ofRat_mul, Rat.mul_inv_cancel q hq]; rfl
-    have h2 : CReal.ofRat q * (CReal.ofRat q⁻¹ - (CReal.ofRat q)⁻¹) = 0 := by
-      rw [CReal.mul_sub, hmul, CReal.mul_inv_cancel hne, CReal.sub_self]
-    rcases CReal.mul_eq_zero_iff.mp h2 with h0 | hsub
-    · exact absurd h0 hne
-    · exact CReal.sub_eq_zero_iff.mp hsub
-
-private theorem rs_ofRat_div (p q : Rat) :
-    CReal.ofRat (p / q) = CReal.ofRat p / CReal.ofRat q := by
-  rw [Rat.div_def, CReal.ofRat_mul, rs_ofRat_inv, CReal.div_eq_mul_inv]
-
-private theorem rs_min_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    ∃ r : CReal, (0 : CReal) < r ∧ r ≤ a ∧ r ≤ b := by
-  rcases CReal.le_total a b with h | h
-  · exact ⟨a, ha, CReal.le_refl a, h⟩
-  · exact ⟨b, hb, h, CReal.le_refl b⟩
-
-private theorem rs_distSq_nonneg (p q : Pt3) : (0 : CReal) ≤ distSq p q := by
-  unfold distSq
-  have := CReal.sq_nonneg (p.1 - q.1)
-  have := CReal.sq_nonneg (p.2.1 - q.2.1)
-  have := CReal.sq_nonneg (p.2.2 - q.2.2)
-  grind
-
-private theorem rs_distSq_self (p : Pt3) : distSq p p = 0 := by unfold distSq; grind
-
-private theorem rs_ball_self {p : Pt3} {r : CReal} (hr : (0 : CReal) < r) : Ball p r p := by
-  unfold Ball; rw [rs_distSq_self]; exact rs_mul_pos hr hr
-
-private theorem rs_ball_mono {p q : Pt3} {r1 r2 : CReal}
-    (hr1 : (0 : CReal) ≤ r1) (hle : r1 ≤ r2) (h : Ball p r1 q) : Ball p r2 q := by
-  unfold Ball at h ⊢
-  have := CReal.le_trans (CReal.mul_le_mul_of_nonneg_left hle hr1)
-    (CReal.mul_le_mul_of_nonneg_right hle (CReal.le_trans hr1 hle))
-  grind
-
-private theorem rs_ball_triangle_half {p q z : Pt3} {r : CReal}
-    (_hr : (0 : CReal) < r) (hpq : Ball p (r / (2 : CReal)) q)
-    (hqz : Ball q (r / (2 : CReal)) z) : Ball p r z := by
-  unfold Ball distSq at hpq hqz ⊢
-  have := CReal.sq_nonneg ((p.1 - q.1) - (q.1 - z.1))
-  have := CReal.sq_nonneg ((p.2.1 - q.2.1) - (q.2.1 - z.2.1))
-  have := CReal.sq_nonneg ((p.2.2 - q.2.2) - (q.2.2 - z.2.2))
-  grind
-
-private theorem rs_ball_sub_ball {p q : Pt3} {r : CReal}
-    (hr : (0 : CReal) < r) (hq : Ball p r q) :
-    ∃ δ : CReal, (0 : CReal) < δ ∧ ∀ z : Pt3, Ball q δ z → Ball p r z := by
-  unfold Ball at hq ⊢
-  by_cases hd0 : distSq p q = 0
-  · have hpq : p = q := by
-      unfold distSq at hd0
-      have := CReal.sq_nonneg (p.1 - q.1)
-      have := CReal.sq_nonneg (p.2.1 - q.2.1)
-      have := CReal.sq_nonneg (p.2.2 - q.2.2)
-      have sq0 : ∀ x : CReal, x * x = 0 → x = 0 := fun x hx =>
-        (CReal.mul_eq_zero_iff.mp hx).elim id id
-      have h1 := sq0 (p.1 - q.1) (by grind)
-      have h2 := sq0 (p.2.1 - q.2.1) (by grind)
-      have h3 := sq0 (p.2.2 - q.2.2) (by grind)
-      rcases p with ⟨px, py, pz⟩; rcases q with ⟨qx, qy, qz⟩
-      simp only at h1 h2 h3
-      rw [show px = qx by grind, show py = qy by grind, show pz = qz by grind]
-    subst hpq; exact ⟨r, hr, fun _ hz => hz⟩
-  · have hdpos : (0 : CReal) < distSq p q := ⟨rs_distSq_nonneg p q, fun h => hd0 h.symm⟩
-    let d := distSq p q; let gap := r * r - d
-    have hgap : (0 : CReal) < gap := by dsimp only [gap, d]; grind
-    let lam := gap / ((2 : CReal) * d)
-    have h2d : (0 : CReal) < (2 : CReal) * d := rs_mul_pos (by grind) hdpos
-    have hlam : (0 : CReal) < lam := rs_div_pos hgap h2d
-    let c2 := 1 + 1 / lam
-    have hc2 : (0 : CReal) < c2 := by
-      have := rs_div_pos cReal_zero_lt_one hlam; dsimp [c2]; grind
-    let K := (gap / (2 : CReal)) / c2
-    have hK : (0 : CReal) < K := rs_div_pos (rs_half_pos hgap) hc2
-    obtain ⟨δ, hδpos, hδsq⟩ : ∃ δ : CReal, (0 : CReal) < δ ∧ δ * δ ≤ K := by
-      rcases CReal.le_total K 1 with hK1 | h1K
-      · refine ⟨K, hK, ?_⟩
-        have := CReal.mul_le_mul_of_nonneg_right hK1 hK.1; rwa [CReal.one_mul] at this
-      · exact ⟨1, cReal_zero_lt_one, by rwa [CReal.one_mul]⟩
-    refine ⟨δ, hδpos, fun z hz => ?_⟩
-    have hwt : ∀ a b : CReal,
-        (a + b) * (a + b) ≤ (1 + lam) * (a * a) + c2 * (b * b) := fun a b => by
-      have hinv := rs_inv_pos hlam
-      have hnn := CReal.mul_nonneg (CReal.sq_nonneg (lam * a - b)) hinv.1
-      have hcan : lam * lam⁻¹ = 1 := CReal.mul_inv_cancel hlam.2.symm
-      dsimp only [c2]; rw [CReal.div_eq_mul_inv, CReal.one_mul]
-      have hid : (1 + lam) * (a * a) + (1 + lam⁻¹) * (b * b) - (a + b) * (a + b) =
-          (lam * a - b) * (lam * a - b) * lam⁻¹ := by
-        calc
-          (1 + lam) * (a * a) + (1 + lam⁻¹) * (b * b) - (a + b) * (a + b)
-              = (lam * lam⁻¹) * (lam * (a * a)) - (2 : CReal) * (lam * lam⁻¹) * (a * b) +
-                (b * b) * lam⁻¹ := by rw [hcan]; grind
-          _ = (lam * a - b) * (lam * a - b) * lam⁻¹ := by grind
-      grind
-    have htri : distSq p z ≤ (1 + lam) * d + c2 * distSq q z := by
-      dsimp only [d]; unfold distSq
-      have hx := hwt (p.1 - q.1) (q.1 - z.1)
-      have hy := hwt (p.2.1 - q.2.1) (q.2.1 - z.2.1)
-      have hz' := hwt (p.2.2 - q.2.2) (q.2.2 - z.2.2)
-      have h1 : p.1 - z.1 = (p.1 - q.1) + (q.1 - z.1) := by grind
-      have h2 : p.2.1 - z.2.1 = (p.2.1 - q.2.1) + (q.2.1 - z.2.1) := by grind
-      have h3 : p.2.2 - z.2.2 = (p.2.2 - q.2.2) + (q.2.2 - z.2.2) := by grind
-      rw [h1, h2, h3]; grind
-    have hlam_d : lam * d = gap / (2 : CReal) := by
-      have hcan := rs_div_mul_cancel (a := gap) h2d.2.symm
-      dsimp only [lam] at hcan ⊢; grind
-    have hqlt : distSq q z < K := by grind
-    have hmul : c2 * distSq q z < c2 * K := rs_mul_lt_of_pos_left hqlt hc2
-    have hc2K : c2 * K = gap / (2 : CReal) := by
-      dsimp only [K]; exact rs_mul_div_cancel hc2.2.symm
-    rw [hc2K] at hmul
-    dsimp only [gap] at hlam_d hmul ⊢
-    grind
-
-private theorem rs_interior_subset {S : Set3} {p : Pt3} (h : Interior S p) : S p := by
-  obtain ⟨r, hr, hsub⟩ := h; exact hsub p (rs_ball_self hr)
-
-private theorem rs_subset_closure {S : Set3} {p : Pt3} (h : S p) : Closure S p :=
-  fun _ hr => ⟨p, rs_ball_self hr, h⟩
-
-private theorem rs_interior_mono {S T : Set3} (hsub : ∀ p, S p → T p) {p : Pt3}
-    (h : Interior S p) : Interior T p := by
-  obtain ⟨r, hr, hb⟩ := h; exact ⟨r, hr, fun q hq => hsub q (hb q hq)⟩
-
-private theorem rs_closure_mono {S T : Set3} (hsub : ∀ p, S p → T p) {p : Pt3}
-    (h : Closure S p) : Closure T p := by
-  intro r hr; obtain ⟨q, hq, hSq⟩ := h r hr; exact ⟨q, hq, hsub q hSq⟩
-
-private theorem rs_isClosed3_closure (S : Set3) : IsClosed3 (Closure S) := by
-  intro p hp r hr
-  have hr2 := rs_half_pos hr
-  obtain ⟨q, hq, hCq⟩ := hp (r / (2 : CReal)) hr2
-  obtain ⟨z, hz, hSz⟩ := hCq (r / (2 : CReal)) hr2
-  exact ⟨z, rs_ball_triangle_half hr hq hz, hSz⟩
-
-private theorem rs_isClosed3_of_isRegularClosed {S : Set3} (hS : IsRegularClosed S) :
-    IsClosed3 S := fun p hp =>
-  (hS p).mpr (rs_isClosed3_closure (Interior S) p
-    (rs_closure_mono (fun q hq => (hS q).mp hq) hp))
-
-private theorem rs_not_closure_iff {K : Set3} {p : Pt3} :
-    ¬ Closure K p ↔ ∃ r : CReal, (0 : CReal) < r ∧ ∀ q : Pt3, Ball p r q → ¬ K q := by
-  constructor
-  · intro hnc
-    apply Classical.byContradiction; intro hno; apply hnc; intro r hr
-    apply Classical.byContradiction; intro hnone; apply hno
-    exact ⟨r, hr, fun q hq hKq => hnone ⟨q, hq, hKq⟩⟩
-  · rintro ⟨r, hr, hout⟩ hc
-    obtain ⟨q, hq, hKq⟩ := hc r hr; exact hout q hq hKq
-
-private theorem rs_isClosed3_union {S T : Set3} (hS : IsClosed3 S) (hT : IsClosed3 T) :
-    IsClosed3 (fun p => S p ∨ T p) := by
-  intro p hcl
-  apply Classical.byContradiction; intro hn
-  obtain ⟨r1, hr1, h1⟩ := rs_not_closure_iff.mp (fun h => hn (Or.inl (hS p h)))
-  obtain ⟨r2, hr2, h2⟩ := rs_not_closure_iff.mp (fun h => hn (Or.inr (hT p h)))
-  obtain ⟨r, hr, hl1, hl2⟩ := rs_min_pos hr1 hr2
-  obtain ⟨q, hq, hSTq⟩ := hcl r hr
-  rcases hSTq with hSq | hTq
-  · exact h1 q (rs_ball_mono hr.1 hl1 hq) hSq
-  · exact h2 q (rs_ball_mono hr.1 hl2 hq) hTq
-
 private theorem rs_isClosed3_boundary (S : Set3) : IsClosed3 (Boundary S) := fun p hcl =>
-  ⟨rs_isClosed3_closure S p (rs_closure_mono (fun _ h => h.1) hcl),
-   rs_isClosed3_closure (fun q => ¬ S q) p (rs_closure_mono (fun _ h => h.2) hcl)⟩
+  ⟨at_isClosed3_closure S p (at_closure_mono (fun _ h => h.1) hcl),
+   at_isClosed3_closure (fun q => ¬ S q) p (at_closure_mono (fun _ h => h.2) hcl)⟩
 
 private theorem rs_emptyInterior3_boundary_of_isClosed3 {S : Set3} (hS : IsClosed3 S) :
     EmptyInterior3 (Boundary S) := by
   intro p ⟨r, hr, hball⟩
-  have hBp := hball p (rs_ball_self hr)
+  have hBp := hball p (at_ball_self hr)
   obtain ⟨q, hq, hnSq⟩ := hBp.2 r hr
   exact hnSq (hS q (hball q hq).1)
-
-private theorem rs_emptyInterior3_union_closed {K1 K2 : Set3}
-    (hK1c : IsClosed3 K1) (hK1e : EmptyInterior3 K1) (hK2e : EmptyInterior3 K2) :
-    EmptyInterior3 (fun p => K1 p ∨ K2 p) := by
-  intro p ⟨r, hr, hball⟩
-  have hex : ∃ q : Pt3, Ball p r q ∧ ¬ K1 q := by
-    apply Classical.byContradiction; intro hall; apply hK1e p
-    exact ⟨r, hr, fun q hq => Classical.byContradiction fun hn => hall ⟨q, hq, hn⟩⟩
-  obtain ⟨q, hq, hnK1q⟩ := hex
-  obtain ⟨δ1, hδ1, hout1⟩ := rs_not_closure_iff.mp (fun hcl => hnK1q (hK1c q hcl))
-  obtain ⟨δ2, hδ2, hsub2⟩ := rs_ball_sub_ball hr hq
-  obtain ⟨δ, hδ, hl1, hl2⟩ := rs_min_pos hδ1 hδ2
-  apply hK2e q
-  refine ⟨δ, hδ, fun w hw => ?_⟩
-  have h12 := hball w (hsub2 w (rs_ball_mono hδ.1 hl2 hw))
-  have hn1 := hout1 w (rs_ball_mono hδ.1 hl1 hw)
-  exact h12.elim (fun hk1 => absurd hk1 hn1) id
-
-private theorem rs_dense_agreement_imp {S T K : Set3}
-    (hS : IsRegularClosed S) (hT : IsRegularClosed T)
-    (hKc : IsClosed3 K) (hKe : EmptyInterior3 K)
-    (hAgree : ∀ p : Pt3, ¬ K p → S p → T p) :
-    ∀ p : Pt3, S p → T p := by
-  intro p hSp
-  have hClIntS := (hS p).mp hSp
-  apply (hT p).mpr
-  intro r hr
-  have hr2 := rs_half_pos hr
-  obtain ⟨q, hpq, ⟨r1, hr1, hBallS⟩⟩ := hClIntS (r / (2 : CReal)) hr2
-  obtain ⟨ρ, hρ, hρ2, hρ1⟩ := rs_min_pos hr2 hr1
-  have hex : ∃ z : Pt3, Ball q ρ z ∧ ¬ K z := by
-    apply Classical.byContradiction; intro hall; apply hKe q
-    exact ⟨ρ, hρ, fun z hz => Classical.byContradiction fun hn => hall ⟨z, hz, hn⟩⟩
-  obtain ⟨z, hqz, hnKz⟩ := hex
-  have hpz := rs_ball_triangle_half hr hpq (rs_ball_mono hρ.1 hρ2 hqz)
-  obtain ⟨δ1, hδ1, hsub1⟩ := rs_ball_sub_ball hρ hqz
-  obtain ⟨δ2, hδ2, hout2⟩ := rs_not_closure_iff.mp (fun hcl => hnKz (hKc z hcl))
-  obtain ⟨δ, hδ, hl1, hl2⟩ := rs_min_pos hδ1 hδ2
-  refine ⟨z, hpz, ⟨δ, hδ, fun w hzw => ?_⟩⟩
-  exact hAgree w (hout2 w (rs_ball_mono hδ.1 hl2 hzw))
-    (hBallS w (rs_ball_mono hρ.1 hρ1 (hsub1 w (rs_ball_mono hδ.1 hl1 hzw))))
-
-private theorem rs_dense_agreement_uniqueness {S T K : Set3}
-    (hS : IsRegularClosed S) (hT : IsRegularClosed T)
-    (hKc : IsClosed3 K) (hKe : EmptyInterior3 K)
-    (hAgree : ∀ p : Pt3, ¬ K p → (S p ↔ T p)) :
-    SetEq3 S T := fun p =>
-  ⟨rs_dense_agreement_imp hS hT hKc hKe (fun q hq h => (hAgree q hq).mp h) p,
-   rs_dense_agreement_imp hT hS hKc hKe (fun q hq h => (hAgree q hq).mpr h) p⟩
-
-private theorem rs_interior_open {U : Set3} {p : Pt3} (h : Interior U p) :
-    Interior (Interior U) p := by
-  obtain ⟨r, hr, hb⟩ := h
-  refine ⟨r, hr, fun q hq => ?_⟩
-  obtain ⟨δ, hδ, hsub⟩ := rs_ball_sub_ball hr hq
-  exact ⟨δ, hδ, fun z hz => hb z (hsub z hz)⟩
-
-private theorem rs_isRegularClosed_regularize (U : Set3) : IsRegularClosed (Regularize U) := by
-  intro p
-  constructor
-  · intro hp
-    exact rs_closure_mono
-      (fun q hq => rs_interior_mono (fun z hz => rs_subset_closure hz) (rs_interior_open hq)) hp
-  · intro hp
-    exact rs_isClosed3_closure (Interior U) p
-      (rs_closure_mono (fun q hq => rs_interior_subset hq) hp)
-
-private theorem rs_isRegularClosed_regOp (op : BoolOp) (S_A S_B : Set3) :
-    IsRegularClosed (RegOp op S_A S_B) := by
-  cases op <;> exact rs_isRegularClosed_regularize _
-
-private theorem rs_mem_iff_interior_off_boundary {S : Set3} {p : Pt3} (hnb : ¬ Boundary S p) :
-    S p ↔ Interior S p := by
-  constructor
-  · intro hSp
-    obtain ⟨r, hr, hb⟩ := rs_not_closure_iff.mp (fun h => hnb ⟨rs_subset_closure hSp, h⟩)
-    exact ⟨r, hr, fun q hq => Classical.byContradiction (hb q hq)⟩
-  · exact rs_interior_subset
 
 private theorem rs_regOp_off_boundary_iff {S_A S_B : Set3}
     (hA : IsRegularClosed S_A) (hB : IsRegularClosed S_B)
@@ -483,36 +202,36 @@ private theorem rs_regOp_off_boundary_iff {S_A S_B : Set3}
   | union =>
     constructor
     · intro hp
-      exact rs_isClosed3_union hAc hBc p (rs_closure_mono (fun _ h => rs_interior_subset h) hp)
+      exact isClosed3_union_bsp hAc hBc p (at_closure_mono (fun _ h => at_interior_subset h) hp)
     · rintro (hAp | hBp)
-      · exact rs_subset_closure (rs_interior_mono (fun _ h => Or.inl h)
-          ((rs_mem_iff_interior_off_boundary hnA).mp hAp))
-      · exact rs_subset_closure (rs_interior_mono (fun _ h => Or.inr h)
-          ((rs_mem_iff_interior_off_boundary hnB).mp hBp))
+      · exact at_subset_closure (at_interior_mono (fun _ h => Or.inl h)
+          ((mem_iff_interior_off_boundary hnA).mp hAp))
+      · exact at_subset_closure (at_interior_mono (fun _ h => Or.inr h)
+          ((mem_iff_interior_off_boundary hnB).mp hBp))
   | inter =>
     constructor
     · intro hp
-      exact ⟨hAc p (rs_closure_mono (fun _ h => (rs_interior_subset h).1) hp),
-        hBc p (rs_closure_mono (fun _ h => (rs_interior_subset h).2) hp)⟩
+      exact ⟨hAc p (at_closure_mono (fun _ h => (at_interior_subset h).1) hp),
+        hBc p (at_closure_mono (fun _ h => (at_interior_subset h).2) hp)⟩
     · rintro ⟨hAp, hBp⟩
-      obtain ⟨r1, hr1, hb1⟩ := (rs_mem_iff_interior_off_boundary hnA).mp hAp
-      obtain ⟨r2, hr2, hb2⟩ := (rs_mem_iff_interior_off_boundary hnB).mp hBp
-      obtain ⟨r, hr, hl1, hl2⟩ := rs_min_pos hr1 hr2
-      exact rs_subset_closure ⟨r, hr, fun q hq =>
-        ⟨hb1 q (rs_ball_mono hr.1 hl1 hq), hb2 q (rs_ball_mono hr.1 hl2 hq)⟩⟩
+      obtain ⟨r1, hr1, hb1⟩ := (mem_iff_interior_off_boundary hnA).mp hAp
+      obtain ⟨r2, hr2, hb2⟩ := (mem_iff_interior_off_boundary hnB).mp hBp
+      obtain ⟨r, hr, hl1, hl2⟩ := at_exists_min_pos hr1 hr2
+      exact at_subset_closure ⟨r, hr, fun q hq =>
+        ⟨hb1 q (at_ball_mono hr.1 hl1 hq), hb2 q (at_ball_mono hr.1 hl2 hq)⟩⟩
   | diff =>
     constructor
     · intro hp
-      refine ⟨hAc p (rs_closure_mono (fun _ h => (rs_interior_subset h).1) hp), fun hBp => ?_⟩
-      obtain ⟨r, hr, hbB⟩ := (rs_mem_iff_interior_off_boundary hnB).mp hBp
+      refine ⟨hAc p (at_closure_mono (fun _ h => (at_interior_subset h).1) hp), fun hBp => ?_⟩
+      obtain ⟨r, hr, hbB⟩ := (mem_iff_interior_off_boundary hnB).mp hBp
       obtain ⟨q, hq, hInt⟩ := hp r hr
-      exact (rs_interior_subset hInt).2 (hbB q hq)
+      exact (at_interior_subset hInt).2 (hbB q hq)
     · rintro ⟨hAp, hnBp⟩
-      obtain ⟨r1, hr1, hb1⟩ := (rs_mem_iff_interior_off_boundary hnA).mp hAp
-      obtain ⟨r2, hr2, hb2⟩ := rs_not_closure_iff.mp (fun hcl => hnBp (hBc p hcl))
-      obtain ⟨r, hr, hl1, hl2⟩ := rs_min_pos hr1 hr2
-      exact rs_subset_closure ⟨r, hr, fun q hq =>
-        ⟨hb1 q (rs_ball_mono hr.1 hl1 hq), hb2 q (rs_ball_mono hr.1 hl2 hq)⟩⟩
+      obtain ⟨r1, hr1, hb1⟩ := (mem_iff_interior_off_boundary hnA).mp hAp
+      obtain ⟨r2, hr2, hb2⟩ := at_not_closure_iff.mp (fun hcl => hnBp (hBc p hcl))
+      obtain ⟨r, hr, hl1, hl2⟩ := at_exists_min_pos hr1 hr2
+      exact at_subset_closure ⟨r, hr, fun q hq =>
+        ⟨hb1 q (at_ball_mono hr.1 hl1 hq), hb2 q (at_ball_mono hr.1 hl2 hq)⟩⟩
 
 private theorem rs_regOp_of_bit_parity {S_A S_B S_C : Set3}
     (hA : IsRegularClosed S_A) (hB : IsRegularClosed S_B)
@@ -528,49 +247,6 @@ private theorem rs_regOp_of_bit_parity {S_A S_B S_C : Set3}
 
 /-! ### Private `CReal` Dedekind Bisection (`Quotient.mk RegSeq.setoid`, Zero Mathlib) -/
 
-private theorem rs_twoPowInv_pos (n : Nat) : (0 : Rat) < twoPowInv n := by
-  unfold twoPowInv; rw [Rat.div_def, Rat.one_mul]
-  exact Rat.inv_pos.mpr (Rat.pow_pos (by decide))
-
-private theorem rs_rat_abs_le_iff {a b : Rat} : a.abs ≤ b ↔ -b ≤ a ∧ a ≤ b := by
-  unfold Rat.abs; split <;> grind
-
-private theorem rs_twoPowInv_nonneg (n : Nat) : (0 : Rat) ≤ twoPowInv n :=
-  Rat.le_of_lt (rs_twoPowInv_pos n)
-
-private theorem rs_twoPowInv_zero : twoPowInv 0 = 1 := by
-  unfold twoPowInv; rw [Rat.pow_zero, Rat.div_def, Rat.mul_inv_cancel 1 (by decide)]
-
-private theorem rs_twoPowInv_succ (n : Nat) : twoPowInv (n + 1) = twoPowInv n / 2 := by
-  unfold twoPowInv; rw [Rat.pow_succ]; grind
-
-private theorem rs_nat_lt_two_pow (n : Nat) : n < 2 ^ n := by
-  induction n with
-  | zero => decide
-  | succ k ih =>
-    have h1 : 1 ≤ 2 ^ k := Nat.one_le_pow k 2 (by decide)
-    rw [Nat.pow_succ]; omega
-
-private theorem rs_exists_twoPowInv_creal_lt {ε : CReal} (hε : (0 : CReal) < ε) :
-    ∃ k : Nat, CReal.ofRat (twoPowInv k) < ε := by
-  obtain ⟨N, hN⟩ := cReal_archimedean ((1 : CReal) / ε)
-  refine ⟨N, ?_⟩
-  have hltPow : (N : Rat) < (2 : Rat) ^ N := by
-    simpa [Rat.natCast_pow] using Rat.natCast_lt_natCast.mpr (rs_nat_lt_two_pow N)
-  have h2Pos : (0 : CReal) < CReal.ofRat ((2 : Rat) ^ N) :=
-    cReal_ofRat_lt_iff.mpr (Rat.pow_pos (by decide))
-  have h2 : (1 : CReal) < CReal.ofRat ((2 : Rat) ^ N) * ε := by
-    have hlt : (1 : CReal) / ε < CReal.ofRat ((2 : Rat) ^ N) :=
-      ⟨CReal.le_trans hN.1 (cReal_ofRat_lt_iff.mpr hltPow).1, fun heq =>
-        (cReal_ofRat_lt_iff.mpr hltPow).2 (CReal.le_antisymm
-          (cReal_ofRat_lt_iff.mpr hltPow).1 (heq ▸ hN.1))⟩
-    have hm := rs_mul_lt_of_pos_right hlt hε
-    rwa [rs_div_mul_cancel hε.2.symm] at hm
-  have hm := rs_mul_lt_of_pos_left h2 (rs_inv_pos h2Pos)
-  rw [← CReal.mul_assoc, CReal.mul_comm _ (CReal.ofRat _), CReal.mul_inv_cancel h2Pos.2.symm,
-    CReal.one_mul, CReal.mul_one] at hm
-  unfold twoPowInv; rwa [rs_ofRat_div, CReal.ofRat_one, CReal.div_eq_mul_inv, CReal.one_mul]
-
 private noncomputable def rsBisectStep (P : CReal → Prop) (iv : Rat × Rat) : Rat × Rat :=
   let m := (iv.1 + iv.2) / 2
   open Classical in if P (CReal.ofRat m) then (m, iv.2) else (iv.1, m)
@@ -582,7 +258,7 @@ private noncomputable def rsBisectIter (P : CReal → Prop) : Nat → Rat × Rat
 private theorem rsBisectIter_width (P : CReal → Prop) (n : Nat) :
     (rsBisectIter P n).2 - (rsBisectIter P n).1 = twoPowInv n := by
   induction n with
-  | zero => simp [rsBisectIter, rs_twoPowInv_zero]; grind
+  | zero => simp [rsBisectIter, twoPowInv_zero_eq]; grind
   | succ k ih =>
     simp only [rsBisectIter, rsBisectStep]; split
     · have : (rsBisectIter P k).2 - ((rsBisectIter P k).1 + (rsBisectIter P k).2) / 2 =
@@ -726,10 +402,11 @@ public theorem continuousPath3_lerp (p q : Pt3) : ContinuousPath3 (rsPt3Lerp p q
   intro t _ _ r hr
   let D : CReal := distSq p q + 1
   have hDpos : (0 : CReal) < D := by
-    have := rs_distSq_nonneg p q; dsimp only [D]; grind
-  have h2D : (0 : CReal) < (2 : CReal) * D := rs_mul_pos (by grind : (0 : CReal) < 2) hDpos
+    have := at_distSq_nonneg p q; dsimp only [D]; grind
+  have h2D : (0 : CReal) < (2 : CReal) * D := creal_mul_pos (by grind : (0 : CReal) < 2) hDpos
   obtain ⟨δ, hδpos, hδ1, hδB⟩ :=
-    rs_min_pos (show (0 : CReal) < 1 from cReal_zero_lt_one) (rs_div_pos (rs_mul_pos hr hr) h2D)
+    at_exists_min_pos (show (0 : CReal) < 1 from cReal_zero_lt_one) (creal_div_pos
+      (creal_mul_pos hr hr) h2D)
   refine ⟨δ, hδpos, fun s _ _ hlo hhi => ?_⟩
   unfold Ball
   have hdist : distSq (rsPt3Lerp p q t) (rsPt3Lerp p q s) =
@@ -743,11 +420,11 @@ public theorem continuousPath3_lerp (p q : Pt3) : ContinuousPath3 (rsPt3Lerp p q
   have hδSq : δ * δ ≤ δ := by
     have hm := CReal.mul_le_mul_of_nonneg_left hδ1 hδpos.1
     rwa [CReal.mul_one] at hm
-  have h1 := CReal.mul_le_mul_of_nonneg_right (CReal.le_trans hstSq hδSq) (rs_distSq_nonneg p q)
+  have h1 := CReal.mul_le_mul_of_nonneg_right (CReal.le_trans hstSq hδSq) (at_distSq_nonneg p q)
   have h2 : δ * distSq p q ≤ δ * D := by dsimp only [D]; grind
   have h3 := CReal.mul_le_mul_of_nonneg_right hδB h2D.1
-  rw [rs_div_mul_cancel h2D.2.symm] at h3
-  have hδDpos : (0 : CReal) < δ * D := rs_mul_pos hδpos hDpos
+  rw [at_div_mul_cancel h2D.2.symm] at h3
+  have hδDpos : (0 : CReal) < δ * D := creal_mul_pos hδpos hDpos
   grind
 
 /-- **Dedekind-Bisection Path-Connected Invariance (`continuousPath3_avoids_boundary_invariant`):**
@@ -785,7 +462,7 @@ public theorem continuousPath3_avoids_boundary_invariant {S : Set3} {γ : CReal 
     have hAvNeg : PathAvoids3 (Boundary (fun p => ¬ S p)) γ := by
       intro t ht0 ht1 ⟨h1, h2⟩
       apply hAvoid t ht0 ht1
-      refine ⟨rs_closure_mono (fun q hq => Classical.byContradiction hq) h2, h1⟩
+      refine ⟨at_closure_mono (fun q hq => Classical.byContradiction hq) h2, h1⟩
     exact hdir (fun p => ¬ S p) hAvNeg hnS0 hS1
 
 /-- Straight-segment boundary-avoidance invariance. -/
@@ -804,7 +481,7 @@ public theorem plPath3_avoids_boundary_invariant {S : Set3} :
 /-- `PathConnectedIn3 U` is reflexive on `U`. -/
 public theorem pathConnectedIn3_refl {U : Set3} {p : Pt3} (hp : U p) :
     PathConnectedIn3 U p p := by
-  refine ⟨fun _ => p, fun _ _ _ r hr => ⟨1, cReal_zero_lt_one, fun _ _ _ _ _ => rs_ball_self hr⟩,
+  refine ⟨fun _ => p, fun _ _ _ r hr => ⟨1, cReal_zero_lt_one, fun _ _ _ _ _ => at_ball_self hr⟩,
     rfl, rfl, fun _ _ _ => hp⟩
 
 /-- `PathConnectedIn3 U` is symmetric. -/
@@ -849,8 +526,8 @@ public theorem pathConnectedIn3_trans {U : Set3} {p q z : Pt3}
       · subst heq
         obtain ⟨δ1, hδ1, hb1⟩ := hc1 1 cReal_zero_lt_one.1 (CReal.le_refl 1) r hr
         obtain ⟨δ2, hδ2, hb2⟩ := hc2 0 (CReal.le_refl 0) cReal_zero_lt_one.1 r hr
-        obtain ⟨δm, hδm, hml1, hml2⟩ := rs_min_pos hδ1 hδ2
-        refine ⟨δm / (2 : CReal), rs_half_pos hδm, fun s hs0 hs1 hlo hhi => ?_⟩
+        obtain ⟨δm, hδm, hml1, hml2⟩ := at_exists_min_pos hδ1 hδ2
+        refine ⟨δm / (2 : CReal), at_half_pos hδm, fun s hs0 hs1 hlo hhi => ?_⟩
         rw [hγHalf]; dsimp only [γ]
         split
         · next hsle =>
@@ -863,7 +540,7 @@ public theorem pathConnectedIn3_trans {U : Set3} {p q z : Pt3}
         obtain ⟨δ1, hδ1, hb1⟩ :=
           hc1 ((2 : CReal) * t) (by grind) (by dsimp [half] at hle; grind) r hr
         obtain ⟨δ, hδ, hl1, hl2⟩ :=
-          rs_min_pos (rs_half_pos hδ1) (show (0 : CReal) < half - t by grind)
+          at_exists_min_pos (at_half_pos hδ1) (show (0 : CReal) < half - t by grind)
         refine ⟨δ, hδ, fun s hs0 _ hlo hhi => ?_⟩
         have hsle : s ≤ half := by grind
         dsimp only [γ]; simp only [hle, hsle, ↓reduceIte]
@@ -873,8 +550,8 @@ public theorem pathConnectedIn3_trans {U : Set3} {p q z : Pt3}
       · subst heq
         obtain ⟨δ1, hδ1, hb1⟩ := hc1 1 cReal_zero_lt_one.1 (CReal.le_refl 1) r hr
         obtain ⟨δ2, hδ2, hb2⟩ := hc2 0 (CReal.le_refl 0) cReal_zero_lt_one.1 r hr
-        obtain ⟨δm, hδm, hml1, hml2⟩ := rs_min_pos hδ1 hδ2
-        refine ⟨δm / (2 : CReal), rs_half_pos hδm, fun s hs0 hs1 hlo hhi => ?_⟩
+        obtain ⟨δm, hδm, hml1, hml2⟩ := at_exists_min_pos hδ1 hδ2
+        refine ⟨δm / (2 : CReal), at_half_pos hδm, fun s hs0 hs1 hlo hhi => ?_⟩
         rw [hγHalf]; dsimp only [γ]
         split
         · next hsle =>
@@ -886,8 +563,8 @@ public theorem pathConnectedIn3_trans {U : Set3} {p q z : Pt3}
       · have hgt : half < t := ⟨hge, fun h => heq h.symm⟩
         obtain ⟨δ2, hδ2, hb2⟩ := hc2 ((2 : CReal) * t - 1) (by dsimp [half] at hge; grind)
           (by grind) r hr
-        obtain ⟨δ, hδ, hl1, hl2⟩ := rs_min_pos (rs_half_pos hδ2)
-          (rs_half_pos (show (0 : CReal) < t - half by grind))
+        obtain ⟨δ, hδ, hl1, hl2⟩ := at_exists_min_pos (at_half_pos hδ2)
+          (at_half_pos (show (0 : CReal) < t - half by grind))
         refine ⟨δ, hδ, fun s _ hs1 hlo hhi => ?_⟩
         have hsnle : ¬ s ≤ half := by grind
         have htnle : ¬ t ≤ half := by grind
@@ -1068,9 +745,9 @@ public theorem setEq3_regOp_of_face_side_witnesses
   have hAe := rs_emptyInterior3_boundary_of_isClosed3 (rs_isClosed3_of_isRegularClosed hRegA)
   have hBe := rs_emptyInterior3_boundary_of_isClosed3 (rs_isClosed3_of_isRegularClosed hRegB)
   have hCe := rs_emptyInterior3_boundary_of_isClosed3 (rs_isClosed3_of_isRegularClosed hRegC)
-  refine rs_dense_agreement_uniqueness hRegC (rs_isRegularClosed_regOp op S_A S_B)
-    (rs_isClosed3_union hAc (rs_isClosed3_union hBc hCc))
-    (rs_emptyInterior3_union_closed hAc hAe (rs_emptyInterior3_union_closed hBc hBe hCe))
+  refine at_dense_agreement_uniqueness hRegC (isRegularClosed_regOp_bsp op S_A S_B)
+    (isClosed3_union_bsp hAc (isClosed3_union_bsp hBc hCc))
+    (emptyInterior3_union_closed_bsp hAc hAe (emptyInterior3_union_closed_bsp hBc hBe hCe))
     fun p hnU => ?_
   have hnA : ¬ Boundary S_A p := fun h => hnU (Or.inl h)
   have hnB : ¬ Boundary S_B p := fun h => hnU (Or.inr (Or.inl h))
@@ -1134,7 +811,7 @@ public theorem planar_face_side_evalPlane_signs {pl : Plane3D} (hNz : pl.NonZero
         CReal.ofRat (pl.b : Rat) * CReal.ofRat (pl.b : Rat) +
         CReal.ofRat (pl.c : Rat) * CReal.ofRat (pl.c : Rat)) := by
     unfold evalPlaneReal FaceSideNegPt rsPt3Add rsPt3Scale planeNormalPt3; simp only; grind
-  have hProd := rs_mul_pos hEps hN2
+  have hProd := creal_mul_pos hEps hN2
   have hOn0 : evalPlaneReal x pl = 0 := hOn
   refine ⟨?_, ?_, ?_⟩
   · unfold PlanePosOpen; rw [hPosVal, hOn0]; grind
@@ -1206,7 +883,7 @@ private theorem convex_comb_neg {a b t : CReal} (ha : a < 0) (hb : b < 0)
   · subst htz; grind
   · have htPos : (0 : CReal) < t := ⟨ht0, fun h => htz h.symm⟩
     have h1 := CReal.mul_le_mul_of_nonneg_left ha.1 (show (0 : CReal) ≤ 1 - t by grind)
-    have h2 := rs_mul_lt_of_pos_left hb htPos
+    have h2 := at_mul_lt_of_pos_left hb htPos
     rw [CReal.mul_zero] at h1 h2; grind
 
 private theorem convex_comb_pos {a b t : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b)
@@ -1215,7 +892,7 @@ private theorem convex_comb_pos {a b t : CReal} (ha : (0 : CReal) < a) (hb : (0 
   · subst htz; grind
   · have htPos : (0 : CReal) < t := ⟨ht0, fun h => htz h.symm⟩
     have h1 := CReal.mul_le_mul_of_nonneg_left ha.1 (show (0 : CReal) ≤ 1 - t by grind)
-    have h2 := rs_mul_lt_of_pos_left hb htPos
+    have h2 := at_mul_lt_of_pos_left hb htPos
     rw [CReal.mul_zero] at h1 h2; grind
 
 /-- **Open BSP Cell Convexity (`bsp3d_same_cell_segment_avoids_planes`):**
@@ -1260,65 +937,6 @@ public theorem bsp3d_same_cell_inOpenSet_iff :
         exact ⟨fun h => Or.inr ⟨hpq, ihp.mp (h.elim (fun hn => absurd hn.1 hpp') And.right)⟩,
                fun h => Or.inr ⟨hpp, ihp.mpr (h.elim (fun hn => absurd hn.1 hpq') And.right)⟩⟩
 
-private theorem rs_abs_le_of_sq_lt {x r : CReal} (hr : (0 : CReal) < r)
-    (hsq : x * x < r * r) : -r ≤ x ∧ x ≤ r := by
-  constructor
-  · apply Classical.byContradiction; intro hlt
-    have h1 : (0 : CReal) < -x - r := by grind
-    have h2 : (0 : CReal) < -x + r := by grind
-    have hm := rs_mul_pos h1 h2; grind
-  · apply Classical.byContradiction; intro hlt
-    have h1 : (0 : CReal) < x - r := by grind
-    have h2 : (0 : CReal) < x + r := by grind
-    have hm := rs_mul_pos h1 h2; grind
-
-private theorem rs_evalPlaneReal_lipschitz (pl : Plane3D) (p q : Pt3) {r : CReal}
-    (hr : (0 : CReal) < r) (hb : Ball p r q) :
-    -((CReal.ofRat (((pl.a.natAbs + pl.b.natAbs + pl.c.natAbs : Nat) : Rat)) + (1 : CReal)) * r) <
-      evalPlaneReal q pl - evalPlaneReal p pl ∧
-    evalPlaneReal q pl - evalPlaneReal p pl <
-      (CReal.ofRat (((pl.a.natAbs + pl.b.natAbs + pl.c.natAbs : Nat) : Rat)) +
-        (1 : CReal)) * r := by
-  unfold Ball distSq at hb
-  have h1 := CReal.sq_nonneg (p.1 - q.1)
-  have h2 := CReal.sq_nonneg (p.2.1 - q.2.1)
-  have h3 := CReal.sq_nonneg (p.2.2 - q.2.2)
-  have hx := rs_abs_le_of_sq_lt hr (by grind : (q.1 - p.1) * (q.1 - p.1) < r * r)
-  have hy := rs_abs_le_of_sq_lt hr (by grind : (q.2.1 - p.2.1) * (q.2.1 - p.2.1) < r * r)
-  have hz := rs_abs_le_of_sq_lt hr (by grind : (q.2.2 - p.2.2) * (q.2.2 - p.2.2) < r * r)
-  have hTerm : ∀ (z : Int) (d : CReal), -r ≤ d ∧ d ≤ r →
-      -(CReal.ofRat ((z.natAbs : Nat) : Rat) * r) ≤ CReal.ofRat (z : Rat) * d ∧
-      CReal.ofRat (z : Rat) * d ≤ CReal.ofRat ((z.natAbs : Nat) : Rat) * r := fun z d hd => by
-    have h1 : -((z.natAbs : Nat) : Rat) ≤ (z : Rat) := by
-      rw [← Rat.intCast_natCast, ← Rat.intCast_neg]; exact Rat.intCast_le_intCast.mpr (by omega)
-    have h2 : (z : Rat) ≤ ((z.natAbs : Nat) : Rat) := by
-      rw [← Rat.intCast_natCast]; exact Rat.intCast_le_intCast.mpr (by omega)
-    have hza1 : -(CReal.ofRat ((z.natAbs : Nat) : Rat)) ≤ CReal.ofRat (z : Rat) := by
-      rw [← CReal.ofRat_neg]; exact (CReal.ofRat_le_iff _ _).mpr h1
-    have hza2 : CReal.ofRat (z : Rat) ≤ CReal.ofRat ((z.natAbs : Nat) : Rat) :=
-      (CReal.ofRat_le_iff _ _).mpr h2
-    rcases CReal.le_total (0 : CReal) (CReal.ofRat (z : Rat)) with hzp | hzn
-    · have := CReal.mul_le_mul_of_nonneg_left hd.1 hzp
-      have := CReal.mul_le_mul_of_nonneg_left hd.2 hzp
-      have := CReal.mul_le_mul_of_nonneg_right hza2 hr.1; grind
-    · have hneg : (0 : CReal) ≤ -CReal.ofRat (z : Rat) := by grind
-      have := CReal.mul_le_mul_of_nonneg_left hd.1 hneg
-      have := CReal.mul_le_mul_of_nonneg_left hd.2 hneg
-      have := CReal.mul_le_mul_of_nonneg_right (show -CReal.ofRat (z : Rat) ≤
-        CReal.ofRat ((z.natAbs : Nat) : Rat) by grind) hr.1; grind
-  have htx := hTerm pl.a (q.1 - p.1) hx
-  have hty := hTerm pl.b (q.2.1 - p.2.1) hy
-  have htz := hTerm pl.c (q.2.2 - p.2.2) hz
-  have hdiff : evalPlaneReal q pl - evalPlaneReal p pl =
-      CReal.ofRat (pl.a : Rat) * (q.1 - p.1) +
-      CReal.ofRat (pl.b : Rat) * (q.2.1 - p.2.1) +
-      CReal.ofRat (pl.c : Rat) * (q.2.2 - p.2.2) := by unfold evalPlaneReal; grind
-  have hL : CReal.ofRat (((pl.a.natAbs + pl.b.natAbs + pl.c.natAbs : Nat) : Rat)) + (1 : CReal) =
-      CReal.ofRat ((pl.a.natAbs : Nat) : Rat) + CReal.ofRat ((pl.b.natAbs : Nat) : Rat) +
-      CReal.ofRat ((pl.c.natAbs : Nat) : Rat) + (1 : CReal) := by
-    rw [Rat.natCast_add, Rat.natCast_add, CReal.ofRat_add, CReal.ofRat_add]
-  rw [hdiff, hL]; grind
-
 private theorem rs_planeNegOpen_open (pl : Plane3D) {p : Pt3} (hp : PlaneNegOpen pl p) :
     Interior (PlaneNegOpen pl) p := by
   let L : CReal := CReal.ofRat (((pl.a.natAbs + pl.b.natAbs + pl.c.natAbs : Nat) : Rat)) + 1
@@ -1328,11 +946,11 @@ private theorem rs_planeNegOpen_open (pl : Plane3D) {p : Pt3} (hp : PlaneNegOpen
     dsimp only [L]; grind
   have hneg : (0 : CReal) < -evalPlaneReal p pl := by unfold PlaneNegOpen at hp; grind
   let r : CReal := (-evalPlaneReal p pl) / L
-  have hr := rs_div_pos hneg hLpos
+  have hr := creal_div_pos hneg hLpos
   refine ⟨r, hr, fun q hq => ?_⟩
-  have hlip := rs_evalPlaneReal_lipschitz pl p q hr hq
+  have hlip := evalPlaneReal_lipschitz pl p q hr hq
   have hLr : L * r = -evalPlaneReal p pl := by
-    dsimp only [r]; exact rs_mul_div_cancel hLpos.2.symm
+    dsimp only [r]; exact bsp_mul_div_cancel hLpos.2.symm
   unfold PlaneNegOpen; dsimp only [L] at hLr; grind
 
 private theorem rs_planePosOpen_open (pl : Plane3D) {p : Pt3} (hp : PlanePosOpen pl p) :
@@ -1344,11 +962,11 @@ private theorem rs_planePosOpen_open (pl : Plane3D) {p : Pt3} (hp : PlanePosOpen
     dsimp only [L]; grind
   have hpos : (0 : CReal) < evalPlaneReal p pl := hp
   let r : CReal := evalPlaneReal p pl / L
-  have hr := rs_div_pos hpos hLpos
+  have hr := creal_div_pos hpos hLpos
   refine ⟨r, hr, fun q hq => ?_⟩
-  have hlip := rs_evalPlaneReal_lipschitz pl p q hr hq
+  have hlip := evalPlaneReal_lipschitz pl p q hr hq
   have hLr : L * r = evalPlaneReal p pl := by
-    dsimp only [r]; exact rs_mul_div_cancel hLpos.2.symm
+    dsimp only [r]; exact bsp_mul_div_cancel hLpos.2.symm
   unfold PlanePosOpen; dsimp only [L] at hLr; grind
 
 private theorem rs_planeZeroSet_isClosed3 (pl : Plane3D) : IsClosed3 (PlaneZeroSet pl) := by
@@ -1365,16 +983,16 @@ private theorem rs_planeZeroSet_isClosed3 (pl : Plane3D) : IsClosed3 (PlaneZeroS
 private theorem rs_planeZeroSet_emptyInterior3 {pl : Plane3D} (hNz : pl.NonZero) :
     EmptyInterior3 (PlaneZeroSet pl) := by
   intro p ⟨r, hr, hb⟩
-  have hOn : PlaneZeroSet pl p := hb p (rs_ball_self hr)
+  have hOn : PlaneZeroSet pl p := hb p (at_ball_self hr)
   let N2 : CReal :=
     CReal.ofRat (pl.a : Rat) * CReal.ofRat (pl.a : Rat) +
     CReal.ofRat (pl.b : Rat) * CReal.ofRat (pl.b : Rat) +
     CReal.ofRat (pl.c : Rat) * CReal.ofRat (pl.c : Rat)
   have hN2pos : (0 : CReal) < N2 := planeNormal_normSq_pos hNz
   obtain ⟨eps, hEpsPos, hEps1, hEpsB⟩ :=
-    rs_min_pos (show (0 : CReal) < 1 from cReal_zero_lt_one)
-      (rs_div_pos (rs_mul_pos hr hr)
-        (rs_mul_pos (by grind : (0 : CReal) < 2) (by grind : (0 : CReal) < N2 + 1)))
+    at_exists_min_pos (show (0 : CReal) < 1 from cReal_zero_lt_one)
+      (creal_div_pos (creal_mul_pos hr hr)
+        (creal_mul_pos (by grind : (0 : CReal) < 2) (by grind : (0 : CReal) < N2 + 1)))
   let q := FaceSidePosPt p (planeNormalPt3 pl) eps
   have hqBall : Ball p r q := by
     unfold Ball
@@ -1385,10 +1003,10 @@ private theorem rs_planeZeroSet_emptyInterior3 {pl : Plane3D} (hNz : pl.NonZero)
       have := CReal.mul_le_mul_of_nonneg_left hEps1 hEpsPos.1; rwa [CReal.mul_one] at this
     have h1 := CReal.mul_le_mul_of_nonneg_right heSq hN2pos.1
     have h2 : eps * N2 ≤ eps * (N2 + 1) := by grind
-    have h2N : (0 : CReal) < (2 : CReal) * (N2 + 1) := rs_mul_pos (by grind) (by grind)
+    have h2N : (0 : CReal) < (2 : CReal) * (N2 + 1) := creal_mul_pos (by grind) (by grind)
     have h3 := CReal.mul_le_mul_of_nonneg_right hEpsB h2N.1
-    rw [rs_div_mul_cancel h2N.2.symm] at h3
-    have hENpos := rs_mul_pos hEpsPos (show (0 : CReal) < N2 + 1 by grind)
+    rw [at_div_mul_cancel h2N.2.symm] at h3
+    have hENpos := creal_mul_pos hEpsPos (show (0 : CReal) < N2 + 1 by grind)
     grind
   have hPos := (planar_face_side_evalPlane_signs hNz hOn hEpsPos).1
   exact hPos.2 (hb q hqBall).symm
@@ -1397,16 +1015,16 @@ private theorem rs_bspPlanesSet_isClosed3 : ∀ (t : BspTree), IsClosed3 t.plane
   | .leaf _ => fun p hcl => by
       obtain ⟨_, _, hF⟩ := hcl 1 cReal_zero_lt_one; exact hF
   | .node pl neg pos =>
-      rs_isClosed3_union (rs_planeZeroSet_isClosed3 pl)
-        (rs_isClosed3_union (rs_bspPlanesSet_isClosed3 neg) (rs_bspPlanesSet_isClosed3 pos))
+      isClosed3_union_bsp (rs_planeZeroSet_isClosed3 pl)
+        (isClosed3_union_bsp (rs_bspPlanesSet_isClosed3 neg) (rs_bspPlanesSet_isClosed3 pos))
 
 private theorem rs_bspPlanesSet_emptyInterior3 :
     ∀ {t : BspTree}, t.AllNonZero → EmptyInterior3 t.planesSet
-  | .leaf _, _ => fun p ⟨_, hr, hb⟩ => hb p (rs_ball_self hr)
+  | .leaf _, _ => fun p ⟨_, hr, hb⟩ => hb p (at_ball_self hr)
   | .node pl neg _, ⟨hNz, hN, hP⟩ =>
-      rs_emptyInterior3_union_closed (rs_planeZeroSet_isClosed3 pl)
+      emptyInterior3_union_closed_bsp (rs_planeZeroSet_isClosed3 pl)
         (rs_planeZeroSet_emptyInterior3 hNz)
-        (rs_emptyInterior3_union_closed (rs_bspPlanesSet_isClosed3 neg)
+        (emptyInterior3_union_closed_bsp (rs_bspPlanesSet_isClosed3 neg)
           (rs_bspPlanesSet_emptyInterior3 hN) (rs_bspPlanesSet_emptyInterior3 hP))
 
 private theorem rs_bspInOpenSet_open :
@@ -1416,14 +1034,14 @@ private theorem rs_bspInOpenSet_open :
       rcases hp with ⟨hneg, hN⟩ | ⟨hpos, hP⟩
       · obtain ⟨r1, hr1, hb1⟩ := rs_planeNegOpen_open pl hneg
         obtain ⟨r2, hr2, hb2⟩ := rs_bspInOpenSet_open neg hN
-        obtain ⟨r, hr, hl1, hl2⟩ := rs_min_pos hr1 hr2
+        obtain ⟨r, hr, hl1, hl2⟩ := at_exists_min_pos hr1 hr2
         exact ⟨r, hr, fun q hq => Or.inl
-          ⟨hb1 q (rs_ball_mono hr.1 hl1 hq), hb2 q (rs_ball_mono hr.1 hl2 hq)⟩⟩
+          ⟨hb1 q (at_ball_mono hr.1 hl1 hq), hb2 q (at_ball_mono hr.1 hl2 hq)⟩⟩
       · obtain ⟨r1, hr1, hb1⟩ := rs_planePosOpen_open pl hpos
         obtain ⟨r2, hr2, hb2⟩ := rs_bspInOpenSet_open pos hP
-        obtain ⟨r, hr, hl1, hl2⟩ := rs_min_pos hr1 hr2
+        obtain ⟨r, hr, hl1, hl2⟩ := at_exists_min_pos hr1 hr2
         exact ⟨r, hr, fun q hq => Or.inr
-          ⟨hb1 q (rs_ball_mono hr.1 hl1 hq), hb2 q (rs_ball_mono hr.1 hl2 hq)⟩⟩
+          ⟨hb1 q (at_ball_mono hr.1 hl1 hq), hb2 q (at_ball_mono hr.1 hl2 hq)⟩⟩
 
 private theorem rs_bspInOpenSet_neg_open :
     ∀ (t : BspTree) {p : Pt3}, ¬ t.planesSet p → ¬ t.InOpenSet p →
@@ -1438,22 +1056,22 @@ private theorem rs_bspInOpenSet_neg_open :
         have hnN : ¬ neg.InOpenSet p := fun h => hnp (Or.inl ⟨hneg, h⟩)
         obtain ⟨r1, hr1, hb1⟩ := rs_planeNegOpen_open pl hneg
         obtain ⟨r2, hr2, hb2⟩ := rs_bspInOpenSet_neg_open neg hOffN hnN
-        obtain ⟨r, hr, hl1, hl2⟩ := rs_min_pos hr1 hr2
+        obtain ⟨r, hr, hl1, hl2⟩ := at_exists_min_pos hr1 hr2
         refine ⟨r, hr, fun q hq hIn => ?_⟩
-        have hqn : PlaneNegOpen pl q := hb1 q (rs_ball_mono hr.1 hl1 hq)
+        have hqn : PlaneNegOpen pl q := hb1 q (at_ball_mono hr.1 hl1 hq)
         rcases hIn with ⟨_, hqN⟩ | ⟨hqP, _⟩
-        · exact hb2 q (rs_ball_mono hr.1 hl2 hq) hqN
+        · exact hb2 q (at_ball_mono hr.1 hl2 hq) hqN
         · exact hqn.2 (CReal.le_antisymm hqn.1 hqP.1)
       · have hpos : PlanePosOpen pl p := ⟨hge, fun h => hne h.symm⟩
         have hnP : ¬ pos.InOpenSet p := fun h => hnp (Or.inr ⟨hpos, h⟩)
         obtain ⟨r1, hr1, hb1⟩ := rs_planePosOpen_open pl hpos
         obtain ⟨r2, hr2, hb2⟩ := rs_bspInOpenSet_neg_open pos hOffP hnP
-        obtain ⟨r, hr, hl1, hl2⟩ := rs_min_pos hr1 hr2
+        obtain ⟨r, hr, hl1, hl2⟩ := at_exists_min_pos hr1 hr2
         refine ⟨r, hr, fun q hq hIn => ?_⟩
-        have hqp : PlanePosOpen pl q := hb1 q (rs_ball_mono hr.1 hl1 hq)
+        have hqp : PlanePosOpen pl q := hb1 q (at_ball_mono hr.1 hl1 hq)
         rcases hIn with ⟨hqN, _⟩ | ⟨_, hqP⟩
         · exact hqp.2 (CReal.le_antisymm hqp.1 hqN.1)
-        · exact hb2 q (rs_ball_mono hr.1 hl2 hq) hqP
+        · exact hb2 q (at_ball_mono hr.1 hl2 hq) hqP
 
 private theorem rs_bspToSet3_iff_inOpenSet_off_planes (t : BspTree) {p : Pt3}
     (hOff : ¬ t.planesSet p) : t.toSet3 p ↔ t.InOpenSet p := by
@@ -1462,9 +1080,9 @@ private theorem rs_bspToSet3_iff_inOpenSet_off_planes (t : BspTree) {p : Pt3}
     apply Classical.byContradiction; intro hn
     obtain ⟨r, hr, hb⟩ := rs_bspInOpenSet_neg_open t hOff hn
     obtain ⟨q, hq, hInt⟩ := hTo r hr
-    exact hb q hq (rs_interior_subset hInt)
+    exact hb q hq (at_interior_subset hInt)
   · intro hIn
-    exact rs_subset_closure (rs_bspInOpenSet_open t hIn)
+    exact at_subset_closure (rs_bspInOpenSet_open t hIn)
 
 private theorem rs_bspSameOpenCell_off_planes :
     ∀ {t : BspTree} {p q : Pt3}, BspSameOpenCell t p q → ¬ t.planesSet p ∧ ¬ t.planesSet q
@@ -1484,12 +1102,12 @@ private theorem rs_bspBoundary_sub_planes (t : BspTree) {p : Pt3} (hOff : ¬ t.p
   by_cases hIn : t.InOpenSet p
   · obtain ⟨r, hr, hb⟩ := rs_bspInOpenSet_open t hIn
     obtain ⟨q, hq, hnTo⟩ := hclOut r hr
-    exact hnTo (rs_subset_closure (rs_bspInOpenSet_open t (hb q hq)))
+    exact hnTo (at_subset_closure (rs_bspInOpenSet_open t (hb q hq)))
   · obtain ⟨r, hr, hb⟩ := rs_bspInOpenSet_neg_open t hOff hIn
     obtain ⟨q, hq, hTo⟩ := hclIn r hr
-    obtain ⟨δ, hδ, hsub⟩ := rs_ball_sub_ball hr hq
+    obtain ⟨δ, hδ, hsub⟩ := at_ball_sub_ball hr hq
     obtain ⟨z, hz, hInt⟩ := hTo δ hδ
-    exact hb z (hsub z hz) (rs_interior_subset hInt)
+    exact hb z (hsub z hz) (at_interior_subset hInt)
 
 /-- **Regularized BSP Cell Invariance (`bsp3d_same_cell_toSet3_iff`):**
 Any two points `p, q` in the same open polyhedral cell of `t : BspTree` have identical membership
@@ -1528,16 +1146,16 @@ public theorem bsp3d_face_side_witnesses_discharge_setEq3
       hMatch.2.1.trans (bsp3d_same_cell_toSet3_iff hCB).symm,
       hMatch.2.2.trans (bsp3d_same_cell_toSet3_iff hCC).symm⟩
   refine ⟨hCov, ?_⟩
-  have hRegA : IsRegularClosed tA.toSet3 := rs_isRegularClosed_regularize _
-  have hRegB : IsRegularClosed tB.toSet3 := rs_isRegularClosed_regularize _
-  have hRegC : IsRegularClosed tC.toSet3 := rs_isRegularClosed_regularize _
-  have hKc := rs_isClosed3_union (rs_bspPlanesSet_isClosed3 tA)
-    (rs_isClosed3_union (rs_bspPlanesSet_isClosed3 tB) (rs_bspPlanesSet_isClosed3 tC))
-  have hKe := rs_emptyInterior3_union_closed (rs_bspPlanesSet_isClosed3 tA)
+  have hRegA : IsRegularClosed tA.toSet3 := at_isRegularClosed_regularize _
+  have hRegB : IsRegularClosed tB.toSet3 := at_isRegularClosed_regularize _
+  have hRegC : IsRegularClosed tC.toSet3 := at_isRegularClosed_regularize _
+  have hKc := isClosed3_union_bsp (rs_bspPlanesSet_isClosed3 tA)
+    (isClosed3_union_bsp (rs_bspPlanesSet_isClosed3 tB) (rs_bspPlanesSet_isClosed3 tC))
+  have hKe := emptyInterior3_union_closed_bsp (rs_bspPlanesSet_isClosed3 tA)
     (rs_bspPlanesSet_emptyInterior3 hNzA)
-    (rs_emptyInterior3_union_closed (rs_bspPlanesSet_isClosed3 tB)
+    (emptyInterior3_union_closed_bsp (rs_bspPlanesSet_isClosed3 tB)
       (rs_bspPlanesSet_emptyInterior3 hNzB) (rs_bspPlanesSet_emptyInterior3 hNzC))
-  refine rs_dense_agreement_uniqueness hRegC (rs_isRegularClosed_regOp op tA.toSet3 tB.toSet3)
+  refine at_dense_agreement_uniqueness hRegC (isRegularClosed_regOp_bsp op tA.toSet3 tB.toSet3)
     hKc hKe fun p hnP => ?_
   have hnA : ¬ Boundary tA.toSet3 p := rs_bspBoundary_sub_planes tA (fun h => hnP (Or.inl h))
   have hnB : ¬ Boundary tB.toSet3 p :=

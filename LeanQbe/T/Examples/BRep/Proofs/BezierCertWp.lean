@@ -24,6 +24,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.8 WP Proofs & Closed `QbeUnit` for Phase-2 `BezierCert`
@@ -60,14 +61,10 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.BezierCert
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv64_mul32_bz bv64_ofInt_add_bz bv64_ofInt_mul_bz
+  bv64_ofInt_sub_bz bv_add1_toNat bv_ofNat_toNat_lt wp_load64_bz)
 
 /-! ## 1. Private Signed `BitVec 64`, Load, & Range-Check Helpers -/
-
-private theorem wp_load64_bz {Γ : Env} {rs : List Ty} {Q : Cont rs}
-    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {v : BitVec 64} {k : BitVec 64 → Expr Val Cont rs}
-    (h : loadVal m i64 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i64 (Arg.var a) k) m := ⟨v, h, hk⟩
 
 private theorem wp_load64_eq_bz {Γ : Env} {rs : List Ty} {Q : Cont rs}
     {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
@@ -75,18 +72,6 @@ private theorem wp_load64_eq_bz {Γ : Env} {rs : List Ty} {Q : Cont rs}
     (h : loadVal m i64 a = some v) (heq : a' = a) (hk : wp Γ Q X (k v) m) :
     wp Γ Q X (Expr.load i64 (Arg.var a') k) m := by
   rw [heq]; exact ⟨v, h, hk⟩
-
-private theorem bv64_mul32_bz (base i : BitVec 64) :
-    base + i * (32 : BitVec 64) = base + BitVec.ofNat 64 (32 * i.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq; c0_grind
-
-private theorem bv64_ofNat_toNat_bz {n : Nat} (hn : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
-
-private theorem bv64_add1_toNat_bz {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
 
 private theorem bv64_ofInt_toInt_bz {v : Int} (hv : bezierInI64Range v) :
     (BitVec.ofInt 64 v).toInt = v := by
@@ -152,7 +137,7 @@ private theorem bv64_pos_range_core {v : Int} {B : Nat}
     (hv : bezierInI64Range v) (hB1 : 1 ≤ B) (hB2 : B < 2 ^ 63) :
     ((2 ^ 64 - BitVec.toNat (1 : BitVec 64) + (BitVec.ofInt 64 v).toNat) % 2 ^ 64 <
       BitVec.toNat (BitVec.ofNat 64 B)) ↔ (1 ≤ v ∧ v ≤ (B : Int)) := by
-  rw [bv64_ofNat_toNat_bz (by omega), bv64_ofInt_toNat_bz hv]
+  rw [bv_ofNat_toNat_lt (by omega), bv64_ofInt_toNat_bz hv]
   have h1 : BitVec.toNat (1 : BitVec 64) = 1 := rfl
   rw [h1]
   rcases hv with ⟨hlo, hhi⟩
@@ -164,7 +149,7 @@ private theorem bv64_symm_range_core {v : Int} {B : Nat}
     (hv : bezierInI64Range v) (hB : 2 * B < 2 ^ 63) :
     (((BitVec.ofInt 64 v).toNat + BitVec.toNat (BitVec.ofNat 64 B)) % 2 ^ 64 ≤
       BitVec.toNat (BitVec.ofNat 64 (2 * B))) ↔ (-(B : Int) ≤ v ∧ v ≤ (B : Int)) := by
-  rw [bv64_ofNat_toNat_bz (by omega), bv64_ofNat_toNat_bz (by omega), bv64_ofInt_toNat_bz hv]
+  rw [bv_ofNat_toNat_lt (by omega), bv_ofNat_toNat_lt (by omega), bv64_ofInt_toNat_bz hv]
   rcases hv with ⟨hlo, hhi⟩
   by_cases h0 : 0 ≤ v
   · simp only [h0, ↓reduceIte]; constructor <;> omega
@@ -174,7 +159,7 @@ private theorem bv64_nonneg_range_core {v : Int} {B : Nat}
     (hv : bezierInI64Range v) (hB : B < 2 ^ 63) :
     ((BitVec.ofInt 64 v).toNat ≤ BitVec.toNat (BitVec.ofNat 64 B)) ↔
       (0 ≤ v ∧ v ≤ (B : Int)) := by
-  rw [bv64_ofNat_toNat_bz (by omega), bv64_ofInt_toNat_bz hv]
+  rw [bv_ofNat_toNat_lt (by omega), bv64_ofInt_toNat_bz hv]
   rcases hv with ⟨hlo, hhi⟩
   by_cases h0 : 0 ≤ v
   · have hite : (if 0 ≤ v then v.toNat else (2 ^ 64 + v).toNat) = v.toNat := by simp [h0]
@@ -277,18 +262,6 @@ private theorem ok_r30 {v : Int} (hv : bezierInI64Range v)
   (bv64_nonneg_range_core hv (B := 1073741824) (by omega)).mp (by
     change (BitVec.ofInt 64 v).toNat ≤ BitVec.toNat (1073741824 : BitVec 64); omega)
 
-private theorem bv64_ofInt_add_bz (a b : Int) :
-    BitVec.ofInt 64 a + BitVec.ofInt 64 b = BitVec.ofInt 64 (a + b) :=
-  (BitVec.ofInt_add (n := 64) a b).symm
-
-private theorem bv64_ofInt_sub_bz (a b : Int) :
-    BitVec.ofInt 64 a - BitVec.ofInt 64 b = BitVec.ofInt 64 (a - b) := by
-  rw [BitVec.sub_eq_add_neg, ← BitVec.ofInt_neg, ← BitVec.ofInt_add, Int.sub_eq_add_neg]
-
-private theorem bv64_ofInt_mul_bz (a b : Int) :
-    BitVec.ofInt 64 a * BitVec.ofInt 64 b = BitVec.ofInt 64 (a * b) :=
-  (BitVec.ofInt_mul (n := 64) a b).symm
-
 private theorem inI64_mul_bound_bz {a b : Int} {A B : Int}
     (hB : 0 ≤ B) (ha : -A ≤ a ∧ a ≤ A) (hb : -B ≤ b ∧ b ≤ B) :
     -(A * B) ≤ a * b ∧ a * b ≤ A * B := by
@@ -378,7 +351,7 @@ public theorem brep_bezier_check_ctrl_net_box_wp (Γ : Env) :
   rintro ⟨ptsPtr, nBv, boxPtr, ⟨⟩⟩ m Q X ⟨pts, box, rfl, ⟨hLen, hArr⟩, hBox, hQ⟩
   rcases hBox with ⟨hXminR, hXmaxR, hYminR, hYmaxR, hZminR, hZmaxR, hSR, _hPadR,
     lXmin, lXmax, lYmin, lYmax, lZmin, lZmax, lS, _lPad⟩
-  have hLen64 := bv64_ofNat_toNat_bz (n := pts.length) (by omega)
+  have hLen64 := bv_ofNat_toNat_lt (n := pts.length) (by omega)
   have hRet0 := bz_ret0 hQ
   have hRet1 := bz_ret1 hQ
   clear hQ
@@ -464,7 +437,7 @@ public theorem brep_bezier_check_ctrl_net_box_wp (Γ : Env) :
                             have hiLt : i.toNat < pts.length := by
                               have : i.toNat < (BitVec.ofNat 64 pts.length).toNat := by assumption
                               omega
-                            have hi1Nat := bv64_add1_toNat_bz (x := i) (by omega)
+                            have hi1Nat := bv_add1_toNat (x := i) (by omega)
                             let pt := pts[i.toNat]'hiLt
                             have hPtAt : RatCtrlPtAt (ptsPtr + i * (32 : BitVec 64)) pt m := by
                               rw [bv64_mul32_bz]; exact hArr i.toNat hiLt
@@ -1133,7 +1106,7 @@ public theorem brep_lathe_check_pinch_guard_wp (Γ : Env) :
       Func.wp Γ brep_lathe_check_pinch_guard.body xs m Q X := by
   dsimp [brep_lathe_check_pinch_guard]
   rintro ⟨profPtr, nBv, ⟨⟩⟩ m Q X ⟨pts, rfl, ⟨hLen, hArr⟩, hQ⟩
-  have hLen64 := bv64_ofNat_toNat_bz (n := pts.length) (by omega)
+  have hLen64 := bv_ofNat_toNat_lt (n := pts.length) (by omega)
   have hRet0 := lathe_ret0 hQ
   have hRet1 := lathe_ret1 hQ
   have hRet2 := lathe_ret2 hQ
@@ -1169,13 +1142,13 @@ public theorem brep_lathe_check_pinch_guard_wp (Γ : Env) :
               have hLastBv : BitVec.ofNat 64 pts.length - 1#64 =
                   BitVec.ofNat 64 (pts.length - 1) := by
                 apply BitVec.eq_of_toNat_eq
-                rw [BitVec.toNat_sub, hLen64, bv64_ofNat_toNat_bz (n := pts.length - 1) (by omega)]
+                rw [BitVec.toNat_sub, hLen64, bv_ofNat_toNat_lt (n := pts.length - 1) (by omega)]
                 change (2 ^ 64 - 1 + pts.length) % 2 ^ 64 = pts.length - 1
                 omega
               have hPtL : RatCtrlPtAt
                   (profPtr + (BitVec.ofNat 64 pts.length - 1#64) * (32 : BitVec 64))
                   (pts[pts.length - 1]'hLastLt) m := by
-                rw [hLastBv, bv64_mul32_bz, bv64_ofNat_toNat_bz (by omega)]
+                rw [hLastBv, bv64_mul32_bz, bv_ofNat_toNat_lt (by omega)]
                 exact hArr (pts.length - 1) hLastLt
               rcases hPtL with ⟨hrLR, _, _, hwLR, lrL, _, _, lwL⟩
               apply wp_load64_bz lrL; sym => fsteps_nogrp; ftactic =>
@@ -1278,7 +1251,7 @@ public theorem brep_lathe_check_pinch_guard_wp (Γ : Env) :
                               have h1 : BitVec.toNat (1 : BitVec 64) = 1 := rfl
                               omega
                             have hiLt : i.toNat < pts.length := by omega
-                            have hi1Nat := bv64_add1_toNat_bz (x := i) (by omega)
+                            have hi1Nat := bv_add1_toNat (x := i) (by omega)
                             let pt := pts[i.toNat]'hiLt
                             have hPtI : RatCtrlPtAt (profPtr + i * (32 : BitVec 64)) pt m := by
                               rw [bv64_mul32_bz]; exact hArr i.toNat hiLt

@@ -21,6 +21,8 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
+import LeanQbe.T.Examples.BRep.Proofs.BivPolyWallWp
 
 /-!
 # FrameCalc V2 WP Proofs — Cross-Pool Scalar/Ball Transfer & Scratch Reset
@@ -53,25 +55,26 @@ open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Src.PoolTransfer
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.BivPolyWallKit (nfp_arbAt_to_slot nfp_arfAt_mono
+  wall_arbAt_mono)
 
-/-! ## Private Monotonicity, Slot, & Arena-Reset Helpers -/
+namespace PoolTransferKit
 
-private theorem sep_apply {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m → Q m) (hp : P m) : Q m :=
-  h hp
+open LeanQbe.T LeanQbe.T.FC FC.Head
+open LeanQbe.T.Std.BigNum LeanQbe.T.Std.BigNum.Proofs
+open LeanQbe.T.Examples.Flint.Ref LeanQbe.T.Examples.Flint.Spec LeanQbe.T.Examples.Flint.Proofs
+open LeanQbe.T.Examples.BRep.Ref LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit
+open LeanQbe.T.Examples.BRep.Proofs.BivPolyWallKit
+open scoped LeanQbe.T.FC
 
-private theorem poolState_extends_refl (st : PoolState) : st.Extends st :=
-  ⟨rfl, rfl, rfl, rfl, Nat.le_refl _, rfl⟩
-
-private theorem poolState_extends_trans {s1 s2 s3 : PoolState}
-    (h12 : s1.Extends s2) (h23 : s2.Extends s3) : s1.Extends s3 := by
-  refine ⟨h23.1.trans h12.1, h23.2.1.trans h12.2.1, h23.2.2.1.trans h12.2.2.1,
-    h23.2.2.2.1.trans h12.2.2.2.1, Nat.le_trans h12.2.2.2.2.1 h23.2.2.2.2.1, ?_⟩
-  have h1 := congrArg (List.take s1.len) h23.2.2.2.2.2
-  rw [List.take_take, Nat.min_eq_left h12.2.2.2.2.1, List.take_take,
-    Nat.min_eq_left h12.2.2.2.2.1] at h1
-  exact h1.trans h12.2.2.2.2.2
-
-private theorem biDenotes_of_extends {s1 s2 : PoolState} {h : BitVec 64} {z : Int}
+public theorem arenaExt_refl_m (ar : ArenaState) : ar.Extends ar :=
+  ⟨rfl, rfl, Nat.le_refl _, fun _ h => h⟩
+public theorem arenaExt_trans_m {a1 a2 a3 : ArenaState}
+    (h12 : a1.Extends a2) (h23 : a2.Extends a3) : a1.Extends a3 :=
+  ⟨h23.1.trans h12.1, h23.2.1.trans h12.2.1, Nat.le_trans h12.2.2.1 h23.2.2.1,
+    fun k hk => h23.2.2.2 k (h12.2.2.2 k hk)⟩
+public theorem biDen_mono_m {s1 s2 : PoolState} {h : BitVec 64} {z : Int}
     (hext : s1.Extends s2) (hd : BigInt.Denotes s1 h z) : BigInt.Denotes s2 h z := by
   rcases hd with hinl | ⟨hni, hne, hand, hbound, h1n, hnmax, hheq, hhdr, hval, htop⟩
   · exact Or.inl hinl
@@ -79,8 +82,7 @@ private theorem biDenotes_of_extends {s1 s2 : PoolState} {h : BitVec 64} {z : In
     · have hlt : (h >>> 1).toNat - 1 < s1.len := by omega
       have htake := congrArg (fun l => l.getD ((h >>> 1).toNat - 1) 0#64) hext.2.2.2.2.2
       simp only [List.getD_eq_getElem?_getD, List.getElem?_take, ite_eq_left hlt] at htake
-      rw [List.getD_eq_getElem?_getD, htake, ← List.getD_eq_getElem?_getD]
-      exact hhdr
+      rw [List.getD_eq_getElem?_getD, htake, ← List.getD_eq_getElem?_getD]; exact hhdr
     · have hEq : (s2.limbs.drop ((h >>> 1).toNat - 1 + 1)).take (biLimbs z) =
           (s1.limbs.drop ((h >>> 1).toNat - 1 + 1)).take (biLimbs z) := by
         have htake := congrArg (fun l => (l.drop ((h >>> 1).toNat - 1 + 1)).take (biLimbs z))
@@ -92,8 +94,26 @@ private theorem biDenotes_of_extends {s1 s2 : PoolState} {h : BitVec 64} {z : In
     · have hlt : (h >>> 1).toNat - 1 + biLimbs z < s1.len := by omega
       have htake := congrArg (fun l => l.getD ((h >>> 1).toNat - 1 + biLimbs z) 0#64) hext.2.2.2.2.2
       simp only [List.getD_eq_getElem?_getD, List.getElem?_take, ite_eq_left hlt] at htake
-      rw [List.getD_eq_getElem?_getD, htake, ← List.getD_eq_getElem?_getD]
-      exact htop
+      rw [List.getD_eq_getElem?_getD, htake, ← List.getD_eq_getElem?_getD]; exact htop
+public theorem poolExt_trans_m {s1 s2 s3 : PoolState}
+    (h12 : s1.Extends s2) (h23 : s2.Extends s3) : s1.Extends s3 := by
+  refine ⟨h23.1.trans h12.1, h23.2.1.trans h12.2.1, h23.2.2.1.trans h12.2.2.1,
+    h23.2.2.2.1.trans h12.2.2.2.1, Nat.le_trans h12.2.2.2.2.1 h23.2.2.2.2.1, ?_⟩
+  have h1 := congrArg (List.take s1.len) h23.2.2.2.2.2
+  rw [List.take_take, Nat.min_eq_left h12.2.2.2.2.1, List.take_take,
+    Nat.min_eq_left h12.2.2.2.2.1] at h1
+  exact h1.trans h12.2.2.2.2.2
+public theorem poolState_extends_refl_bi (st : PoolState) : st.Extends st :=
+  ⟨rfl, rfl, rfl, rfl, Nat.le_refl _, rfl⟩
+public theorem sep_apply_m {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m → Q m) (hp : P m) : Q m :=
+  h hp
+
+end PoolTransferKit
+
+open LeanQbe.T.Examples.BRep.Proofs.PoolTransferKit (biDen_mono_m poolExt_trans_m
+  poolState_extends_refl_bi sep_apply_m)
+
+/-! ## Private Monotonicity, Slot, & Arena-Reset Helpers -/
 
 private theorem arfWord_wf_of_extends {s1 s2 : PoolState} {mant exp spec : BitVec 64} {v : ArfVal}
     (hext : s1.Extends s2) (hwf : ArfWord.Wf s1 mant exp spec v) :
@@ -101,28 +121,10 @@ private theorem arfWord_wf_of_extends {s1 s2 : PoolState} {mant exp spec : BitVe
   cases v with
   | finite q =>
     rcases hwf with ⟨hs, z, hz, hze, hlo, hhi, hq⟩
-    exact ⟨hs, z, biDenotes_of_extends hext hz, hze, hlo, hhi, hq⟩
+    exact ⟨hs, z, biDen_mono_m hext hz, hze, hlo, hhi, hq⟩
   | posInf => exact hwf
   | negInf => exact hwf
   | nan => exact hwf
-
-private theorem arfAt_of_extends {s1 s2 : PoolState} {p : BitVec 64} {v : ArfVal} {m : Mem 64}
-    (hext : s1.Extends s2) (hm : ArfAt s1 p v m) : ArfAt s2 p v m := by
-  rcases hm with ⟨mant, exp, spec, hwf, hcells⟩
-  exact ⟨mant, exp, spec, arfWord_wf_of_extends hext hwf, hcells⟩
-
-private theorem arbAt_of_extends {s1 s2 : PoolState} {p : BitVec 64} {v : ArbVal} {m : Mem 64}
-    (hext : s1.Extends s2) (hm : ArbAt s1 p v m) : ArbAt s2 p v m := by
-  rcases hm with ⟨mv, rv, hrel, hsep⟩
-  refine ⟨mv, rv, hrel, ?_⟩
-  rcases sep_iff.mp hsep with ⟨m1, m2, hu, hd, h1, h2⟩
-  exact sep_iff.mpr ⟨m1, m2, hu, hd, arfAt_of_extends hext h1, h2⟩
-
-private theorem arbAt_to_slot {st : PoolState} {p : BitVec 64} {v : ArbVal} {m : Mem 64}
-    (hm : ArbAt st p v m) : ArbSlot p m := by
-  rcases hm with ⟨mv, rv, _, hsep⟩
-  rcases sep_iff.mp hsep with ⟨m1, m2, hu, hd, ⟨mant, exp, spec, _, hm1⟩, ⟨man, e, _, _, hm2⟩⟩
-  exact sep_iff.mpr ⟨m1, m2, hu, hd, ⟨mant, exp, spec, hm1⟩, ⟨man, e, hm2⟩⟩
 
 /-! ## 1. `brep_scr_reset_wp` (`10`) -/
 
@@ -222,7 +224,7 @@ public theorem brep_br_transfer_wp (Γ : Env)
               cell64 dstR w0 ⋆ cell64 (dstR + 8#64) w1 ⋆ R, hst1Wf, hSrcWf, hDenDen,
               by fperm hm1', ?_⟩
             intro den' st2 m2 hst2Wf hext2 hDen2 hm2'
-            have hext12 := poolState_extends_trans hext1 hext2
+            have hext12 := poolExt_trans_m hext1 hext2
             sym =>
               fsteps_nogrp
               · ftactic =>
@@ -236,12 +238,12 @@ public theorem brep_br_transfer_wp (Γ : Env)
               · fsteps
                 tactic =>
                   apply (hQ 1#64 st2 _ (Or.inr rfl) hst2Wf hext12).1 rfl
-                  have hNum2 := biDenotes_of_extends hext2 (hNum1 (by assumption))
+                  have hNum2 := biDen_mono_m hext2 (hNum1 (by assumption))
                   have hDen2' := hDen2 (by assumption)
-                  apply sep_apply (P := BigRat.At st2 dstR q ⋆ (BigRat.At stSrc srcR q ⋆
+                  apply sep_apply_m (P := BigRat.At st2 dstR q ⋆ (BigRat.At stSrc srcR q ⋆
                     (BiPool.At dstP st2 ⋆ BiPool.At srcP stSrc ⋆ R))) (fun hS => by fperm hS)
                   apply bigRatAt_pack (st := st2) (p := dstR) hNum2 hDen2'
-                  apply sep_apply (P := BigRat.At stSrc srcR q ⋆
+                  apply sep_apply_m (P := BigRat.At stSrc srcR q ⋆
                     (cell64 dstR num' ⋆ cell64 (dstR + 8#64) den' ⋆
                      BiPool.At dstP st2 ⋆ BiPool.At srcP stSrc ⋆ R)) (fun hS2 => by fperm hS2)
                   apply bigRatAt_pack (st := stSrc) (p := srcR) hNumDen hDenDen
@@ -300,17 +302,17 @@ public theorem brep_arf_transfer_wp (Γ : Env)
     fsteps_nogrp
     · fsteps
       tactic =>
-        apply (hQ 1#64 stDst _ (Or.inr rfl) hDstWf (poolState_extends_refl stDst)).1 rfl
+        apply (hQ 1#64 stDst _ (Or.inr rfl) hDstWf (poolState_extends_refl_bi stDst)).1 rfl
         have hwfDst : ArfWord.Wf stDst 1#64 exp spec v := by
           cases v with
           | finite q => exact absurd hwfSrc.1 (by assumption)
           | posInf => exact ⟨hwfSrc.1, rfl, hwfSrc.2.2⟩
           | negInf => exact ⟨hwfSrc.1, rfl, hwfSrc.2.2⟩
           | nan => exact ⟨hwfSrc.1, rfl, hwfSrc.2.2⟩
-        apply sep_apply (P := ArfAt stDst dstA v ⋆ (ArfAt stSrc srcA v ⋆
+        apply sep_apply_m (P := ArfAt stDst dstA v ⋆ (ArfAt stSrc srcA v ⋆
           (BiPool.At dstP stDst ⋆ BiPool.At srcP stSrc ⋆ R))) (fun hS => by fperm hS)
         apply arfAt_pack (st := stDst) (p := dstA) (v := v) hwfDst
-        apply sep_apply (P := ArfAt stSrc srcA v ⋆
+        apply sep_apply_m (P := ArfAt stSrc srcA v ⋆
           (cell64 dstA 1#64 ⋆ cell64 (dstA + 8#64) exp ⋆ cell64 (dstA + 16#64) spec ⋆
            BiPool.At dstP stDst ⋆ BiPool.At srcP stSrc ⋆ R)) (fun hS2 => by fperm hS2)
         apply arfAt_pack (st := stSrc) (p := srcA) (v := v) hwfSrc
@@ -346,11 +348,11 @@ public theorem brep_arf_transfer_wp (Γ : Env)
               apply (hQ 1#64 st1 _ (Or.inr rfl) hst1Wf hext1).1 rfl
               have hwfDst : ArfWord.Wf st1 m' exp 0#64 (.finite q) :=
                 ⟨rfl, z, hmDen1 (by assumption), hze, hlo, hhi, hq⟩
-              apply sep_apply (P := ArfAt st1 dstA (.finite q) ⋆
+              apply sep_apply_m (P := ArfAt st1 dstA (.finite q) ⋆
                 (ArfAt stSrc srcA (.finite q) ⋆ (BiPool.At dstP st1 ⋆ BiPool.At srcP stSrc ⋆ R)))
                 (fun hS => by fperm hS)
               apply arfAt_pack (st := st1) (p := dstA) (v := .finite q) hwfDst
-              apply sep_apply (P := ArfAt stSrc srcA (.finite q) ⋆
+              apply sep_apply_m (P := ArfAt stSrc srcA (.finite q) ⋆
                 (cell64 dstA m' ⋆ cell64 (dstA + 8#64) exp ⋆ cell64 (dstA + 16#64) 0#64 ⋆
                  BiPool.At dstP st1 ⋆ BiPool.At srcP stSrc ⋆ R)) (fun hS2 => by fperm hS2)
               apply arfAt_pack (st := stSrc) (p := srcA) (v := .finite q) hwfSrc'
@@ -409,7 +411,7 @@ public theorem brep_arb_transfer_wp (Γ : Env)
                 apply (hQ 1#64 st1 _ (Or.inr rfl) hst1Wf hext1).1 rfl
                 have hadd1 : dstA + 24#64 + 8#64 = dstA + 32#64 := by bv_omega
                 have hadd2 : srcA + 24#64 + 8#64 = srcA + 32#64 := by bv_omega
-                apply sep_apply (P := (ArfAt st1 dstA mv ⋆ (cell64 (dstA + 24#64) man ⋆
+                apply sep_apply_m (P := (ArfAt st1 dstA mv ⋆ (cell64 (dstA + 24#64) man ⋆
                     cell64 (dstA + 24#64 + 8#64) exp)) ⋆ (BiPool.At dstP st1 ⋆
                     ((ArfAt stSrc srcA mv ⋆ (cell64 (srcA + 24#64) man ⋆
                     cell64 (srcA + 24#64 + 8#64) exp)) ⋆ (BiPool.At srcP stSrc ⋆ R))))
@@ -476,7 +478,7 @@ public theorem brep_acb_transfer_wp (Γ : Env)
             refine ⟨st1, stSrc, v.2, ArbAt st1 dstC v.1 ⋆ ArbAt stSrc srcC v.1 ⋆ R,
               hst1Wf, hSrcWf, by fperm hm1, ?_⟩
             intro rc2 st2 m2 _ hst2Wf hext2
-            have hext12 := poolState_extends_trans hext1 hext2
+            have hext12 := poolExt_trans_m hext1 hext2
             constructor
             · intro hok2 hm2
               subst hok2
@@ -487,7 +489,7 @@ public theorem brep_acb_transfer_wp (Γ : Env)
                       BiPool.At dstP st2 ⋆ ArbAt stSrc srcC v.1 ⋆ ArbAt stSrc (srcC + 40#64) v.2 ⋆
                       BiPool.At srcP stSrc ⋆ R)) m2 := by fperm hm2
                   rcases sep_iff.mp h0 with ⟨mA, mB, hu, hd, hmA, hmB⟩
-                  have hExt := sep_iff.mpr ⟨mA, mB, hu, hd, arbAt_of_extends hext2 hmA, hmB⟩
+                  have hExt := sep_iff.mpr ⟨mA, mB, hu, hd, wall_arbAt_mono hext2 hmA, hmB⟩
                   exact (hQ 1#64 st2 m2 (Or.inr rfl) hst2Wf hext12).1 rfl (by
                     rw [acbAt_eq, acbAt_eq]; fperm hExt)
             · intro hoom2 hm2
@@ -499,7 +501,7 @@ public theorem brep_acb_transfer_wp (Γ : Env)
                       BiPool.At dstP st2 ⋆ ArbAt stSrc srcC v.1 ⋆ ArbAt stSrc (srcC + 40#64) v.2 ⋆
                       BiPool.At srcP stSrc ⋆ R)) m2 := by fperm hm2
                   rcases sep_iff.mp h0 with ⟨mA, mB, hu, hd, hmA, hmB⟩
-                  have hSl := sep_iff.mpr ⟨mA, mB, hu, hd, arbAt_to_slot hmA, hmB⟩
+                  have hSl := sep_iff.mpr ⟨mA, mB, hu, hd, nfp_arbAt_to_slot hmA, hmB⟩
                   exact (hQ 0#64 st2 m2 (Or.inl rfl) hst2Wf hext12).2 rfl (by
                     rw [acbSlot_eq, acbAt_eq]; fperm hSl)
       · intro hoom1 hm1

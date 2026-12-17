@@ -20,6 +20,8 @@ import Init.Grind
 import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Proofs.CRealBridge
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # Exact Mathematical Soundness for Track `T2a` (`P6-5`) `QuadricCsgProd`
@@ -46,6 +48,9 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (at_lt_iff at_mul_lt_of_pos_left bsp_inv_inv
+  bsp_inv_one bsp_mul_div_cancel creal_mul_pos lb_zero_lt_one)
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (int_sq_nonneg)
 
 /-! ## 0. Local `noncomputable` `Lean.Grind` Ordered-Field Setup for `CReal` (`bad=0`) -/
 private noncomputable def qcsgPowNC (x : CReal) : Nat → CReal
@@ -56,16 +61,6 @@ private noncomputable def qcsgZPowNC (x : CReal) : Int → CReal
   | .negSucc n => (qcsgPowNC x (n + 1))⁻¹
 private noncomputable local instance : Pow CReal Nat := ⟨qcsgPowNC⟩
 private noncomputable local instance : Pow CReal Int := ⟨qcsgZPowNC⟩
-private theorem qc_inv_one : (1 : CReal)⁻¹ = 1 := by
-  have h := CReal.mul_inv_cancel CReal.one_ne_zero; rwa [CReal.one_mul] at h
-private theorem qc_inv_inv (a : CReal) : a⁻¹⁻¹ = a := by
-  by_cases ha : a = 0
-  · subst ha; rw [CReal.inv_zero, CReal.inv_zero]
-  · have hne : a⁻¹ ≠ 0 := fun h0 => by
-      have h := CReal.mul_inv_cancel ha; rw [h0, CReal.mul_zero] at h
-      exact CReal.one_ne_zero h.symm
-    have h2 := congrArg (a * ·) (CReal.mul_inv_cancel hne)
-    rwa [← CReal.mul_assoc, CReal.mul_inv_cancel ha, CReal.one_mul, CReal.mul_one] at h2
 private noncomputable local instance : Lean.Grind.Field CReal where
   nsmul := ⟨fun (n : Nat) (a : CReal) => (n : CReal) * a⟩
   zsmul := ⟨fun (i : Int) (a : CReal) => (i : CReal) * a⟩
@@ -90,8 +85,9 @@ private noncomputable local instance : Lean.Grind.Field CReal where
   zpow_succ a n := by rw [← Int.natCast_add_one]; exact CReal.mul_comm a (qcsgPowNC a n)
   zpow_neg a n := by
     cases n with
-    | ofNat k => cases k with | zero => exact qc_inv_one.symm | succ j => rfl
-    | negSucc j => change qcsgPowNC a (j + 1) = (qcsgPowNC a (j + 1))⁻¹⁻¹; exact (qc_inv_inv _).symm
+    | ofNat k => cases k with | zero => exact bsp_inv_one.symm | succ j => rfl
+    | negSucc j => change qcsgPowNC a (j + 1) = (qcsgPowNC a (j + 1))⁻¹⁻¹; exact
+      (bsp_inv_inv _).symm
 private local instance : Lean.Grind.IsCharP CReal 0 :=
   Lean.Grind.IsCharP.mk' 0 CReal fun x => by
     change CReal.ofRat (x : Rat) = CReal.ofRat 0 ↔ x % 0 = 0; rw [CReal.ofRat_inj, Nat.mod_zero]
@@ -105,31 +101,17 @@ private local instance : Lean.Grind.NoNatZeroDivisors CReal :=
 private local instance : Std.IsLinearOrder CReal where
   le_refl := CReal.le_refl; le_trans _ _ _ := CReal.le_trans
   le_antisymm _ _ := CReal.le_antisymm; le_total := CReal.le_total
-private theorem qc_lt_iff (a b : CReal) : a < b ↔ a ≤ b ∧ ¬ b ≤ a := by
-  change (a ≤ b ∧ a ≠ b) ↔ a ≤ b ∧ ¬ b ≤ a
-  constructor
-  · rintro ⟨hle, hne⟩; exact ⟨hle, fun hba => hne (CReal.le_antisymm hle hba)⟩
-  · rintro ⟨hle, hnle⟩; exact ⟨hle, fun heq => hnle (heq ▸ CReal.le_refl a)⟩
-private local instance : Std.LawfulOrderLT CReal where lt_iff := qc_lt_iff
+private local instance : Std.LawfulOrderLT CReal where lt_iff := at_lt_iff
 private local instance : Lean.Grind.OrderedAdd CReal where
   add_le_left_iff := fun {a b} c =>
     ⟨CReal.add_le_add_right c, fun h => by
       have h' := CReal.add_le_add_right (-c) h
       rwa [CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero,
         CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero] at h'⟩
-private theorem qc_zero_lt_one : (0 : CReal) < 1 :=
-  ⟨(CReal.ofRat_le_iff 0 1).mpr (by decide), CReal.one_ne_zero.symm⟩
-private theorem qc_mul_lt_of_pos_left {a b c : CReal} (h : a < b) (hc : (0 : CReal) < c) :
-    c * a < c * b := by
-  refine ⟨CReal.mul_le_mul_of_nonneg_left h.1 hc.1, fun heq => ?_⟩
-  have hprod : c * (b - a) = 0 := by rw [CReal.mul_sub, heq, CReal.sub_self]
-  rcases CReal.mul_eq_zero_iff.mp hprod with hc0 | hba0
-  · exact hc.2 hc0.symm
-  · exact h.2 (CReal.sub_eq_zero_iff.mp hba0).symm
 private local instance : Lean.Grind.OrderedRing CReal where
-  zero_lt_one := qc_zero_lt_one; mul_lt_mul_of_pos_left := qc_mul_lt_of_pos_left
+  zero_lt_one := lb_zero_lt_one; mul_lt_mul_of_pos_left := at_mul_lt_of_pos_left
   mul_lt_mul_of_pos_right := fun {a b c} h hc => by
-    rw [CReal.mul_comm a c, CReal.mul_comm b c]; exact qc_mul_lt_of_pos_left h hc
+    rw [CReal.mul_comm a c, CReal.mul_comm b c]; exact at_mul_lt_of_pos_left h hc
 private theorem qc_sq_nonneg (a : CReal) : (0 : CReal) ≤ a * a := by
   rcases CReal.le_total 0 a with h | h
   · have := CReal.mul_le_mul_of_nonneg_left h h; rwa [CReal.mul_zero] at this
@@ -140,12 +122,6 @@ private theorem qc_sq_nonneg (a : CReal) : (0 : CReal) ≤ a * a := by
 private theorem qc_mul_nonneg {a b : CReal} (ha : (0 : CReal) ≤ a) (hb : (0 : CReal) ≤ b) :
     (0 : CReal) ≤ a * b := by
   have := CReal.mul_le_mul_of_nonneg_left hb ha; rwa [CReal.mul_zero] at this
-private theorem qc_mul_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    (0 : CReal) < a * b := by
-  have := qc_mul_lt_of_pos_left hb ha; rwa [CReal.mul_zero] at this
-private theorem qc_mul_div_cancel {a b : CReal} (hb : b ≠ 0) : b * (a / b) = a := by
-  rw [CReal.div_eq_mul_inv, CReal.mul_comm a, ← CReal.mul_assoc,
-    CReal.mul_inv_cancel hb, CReal.one_mul]
 private noncomputable abbrev crI (z : Int) : CReal := CReal.ofRat (z : Rat)
 private theorem qc_ofInt_add (a b : Int) : crI (a + b) = crI a + crI b := by
   rw [crI, Rat.intCast_add, CReal.ofRat_add]
@@ -158,7 +134,7 @@ private theorem qc_ofInt_neg (a : Int) : crI (-a) = -crI a := by
 private theorem qc_ofInt_le_iff (a b : Int) : crI a ≤ crI b ↔ a ≤ b := by
   rw [crI, CReal.ofRat_le_iff, Rat.intCast_le_intCast]
 private theorem qc_ofInt_lt_iff (a b : Int) : crI a < crI b ↔ a < b := by
-  rw [qc_lt_iff, qc_ofInt_le_iff, qc_ofInt_le_iff]; omega
+  rw [at_lt_iff, qc_ofInt_le_iff, qc_ofInt_le_iff]; omega
 private theorem qc_ofInt_eq_iff (a b : Int) : crI a = crI b ↔ a = b :=
   ⟨fun h => by have := (qc_ofInt_le_iff a b).mp (h ▸ CReal.le_refl _)
                have := (qc_ofInt_le_iff b a).mp (h ▸ CReal.le_refl _); omega,
@@ -168,8 +144,6 @@ private theorem crI_pos {z : Int} (h : 0 < z) : (0 : CReal) < crI z := (qc_ofInt
 private theorem crI_nonneg {z : Int} (h : 0 ≤ z) : (0 : CReal) ≤ crI z :=
   (qc_ofInt_le_iff 0 z).mpr h
 /-! ## 1. Exact `i64` Overflow Safety Bounds -/
-private theorem int_sq_nonneg (a : Int) : 0 ≤ a * a :=
-  if h : 0 ≤ a then Int.mul_nonneg h h else Int.mul_nonneg_of_nonpos_of_nonpos (by omega) (by omega)
 private theorem int_mul_abs_le {a b A B : Int}
     (ha : -A ≤ a ∧ a ≤ A) (hb : -B ≤ b ∧ b ≤ B) (_hB : 0 ≤ B) :
     -(A * B) ≤ a * b ∧ a * b ≤ A * B := by
@@ -467,7 +441,7 @@ private theorem qcsg_primSolidSign_exact (s : QcsgSurfModel) (x y z : Int) :
     · intro hle; rcases hSgTri with h | h | h
       · omega
       · omega
-      · exact absurd hle ((qc_lt_iff _ _).mp (hSg.2.2.mp h)).2
+      · exact absurd hle ((at_lt_iff _ _).mp (hSg.2.2.mp h)).2
   unfold qcsgEvalPrimSolidSign qcsgPrimStrictInSet3 qcsgPrimClosedSet3
   by_cases hfl : s.flags = qcsgSurfFiniteSlabFlag
   · simp only [hfl, ↓reduceIte, forall_const]; unfold qcsgSurfSlabSign qcsgPtReal
@@ -581,7 +555,7 @@ private theorem qc_proj_perp_dot_orth (px py pz dx dy dz ux uy uz : CReal)
 private theorem qc_le_of_sq_le {x r : CReal} (hr : (0 : CReal) ≤ r) (hsq : x * x ≤ r * r) :
     x ≤ r := by
   apply Classical.byContradiction; intro hgt
-  have := qc_mul_pos (by grind : (0 : CReal) < x - r) (by grind : (0 : CReal) < x + r); grind
+  have := creal_mul_pos (by grind : (0 : CReal) < x - r) (by grind : (0 : CReal) < x + r); grind
 private theorem qc_tri_sq_bound {d2 r1 r2 : CReal} {a1 a2 a3 b1 b2 b3 : CReal}
     (ha : a1 * a1 + a2 * a2 + a3 * a3 ≤ r1 * r1) (hr1 : (0 : CReal) ≤ r1)
     (hb : b1 * b1 + b2 * b2 + b3 * b3 ≤ r2 * r2) (hr2 : (0 : CReal) ≤ r2)
@@ -613,7 +587,7 @@ private theorem qc_rev_tri_sq_lt {r1 r2 : CReal} {a1 a2 a3 b1 b2 b3 : CReal}
   have hP2 : ((a1 - b1) * (a1 - b1) + (a2 - b2) * (a2 - b2) + (a3 - b3) * (a3 - b3)) * (r2 * r2) <
       (r1 - r2) * (r1 - r2) * (r2 * r2) := by
     rw [CReal.mul_comm _ (r2 * r2), CReal.mul_comm ((r1 - r2) * _) _]
-    exact qc_mul_lt_of_pos_left hw (qc_mul_pos hr2 hr2)
+    exact at_mul_lt_of_pos_left hw (creal_mul_pos hr2 hr2)
   have hDotLt : (a1 - b1) * b1 + (a2 - b2) * b2 + (a3 - b3) * b3 < (r1 - r2) * r2 := by
     apply Classical.byContradiction; intro hge
     have hp0 : (0 : CReal) ≤ (r1 - r2) * r2 := qc_mul_nonneg hdif.1 hr2.1
@@ -661,17 +635,17 @@ private theorem qc_torus_sphere_shell {s : QcsgSurfModel} (hs : QcsgSurfOk s)
       (qc_sq_nonneg dot); grind
   have hrPos : (0 : CReal) < rMin := by rw [← qc_ofInt_zero, qc_ofInt_lt_iff]; omega
   have hRPos : (0 : CReal) < rMaj := by rw [← qc_ofInt_zero, qc_ofInt_lt_iff]; omega
-  have := qc_mul_pos (by grind : (0 : CReal) < 4) (qc_mul_pos hRPos hrPos)
+  have := creal_mul_pos (by grind : (0 : CReal) < 4) (creal_mul_pos hRPos hrPos)
   refine ⟨?_, ?_, ?_⟩
   · apply Classical.byContradiction; intro hlt
-    have := qc_mul_pos (by grind : (0 : CReal) < (rMaj - rMin) * (rMaj - rMin) - d2)
+    have := creal_mul_pos (by grind : (0 : CReal) < (rMaj - rMin) * (rMaj - rMin) - d2)
       (by grind : (0 : CReal) < (rMaj + rMin) * (rMaj + rMin) - d2); grind
   · apply Classical.byContradiction; intro hgt
-    have := qc_mul_pos (by grind : (0 : CReal) < d2 - (rMaj - rMin) * (rMaj - rMin))
+    have := creal_mul_pos (by grind : (0 : CReal) < d2 - (rMaj - rMin) * (rMaj - rMin))
       (by grind : (0 : CReal) < d2 - (rMaj + rMin) * (rMaj + rMin)); grind
-  · have := qc_sq_nonneg (d2 - dot * dot - rMaj * rMaj); have := qc_mul_pos hRPos hRPos
+  · have := qc_sq_nonneg (d2 - dot * dot - rMaj * rMaj); have := creal_mul_pos hRPos hRPos
     apply Classical.byContradiction; intro hgt
-    have := qc_mul_pos (by grind : (0 : CReal) < dot * dot - rMin * rMin)
+    have := creal_mul_pos (by grind : (0 : CReal) < dot * dot - rMin * rMin)
       (by grind : (0 : CReal) < dot * dot - rMin * rMin + 2 * (d2 - dot * dot + rMaj * rMaj))
     grind
 private theorem int_cross_zero_collinear {a1 a2 a3 b1 b2 b3 : Int}
@@ -780,8 +754,8 @@ private theorem qc_cyl_cyl_parallel_bounds
     (d1z - d2z) * (d1z - d2z)) * u1Sq - ((d1x - d2x) * u1x + (d1y - d2y) * u1y +
     (d1z - d2z) * u1z) * ((d1x - d2x) * u1x + (d1y - d2y) * u1y + (d1z - d2z) * u1z)
   refine ⟨Classical.byContradiction fun hlt => ?_, Classical.byContradiction fun hgt => ?_⟩
-  · have := qc_mul_lt_of_pos_left (by grind : r2n < (r1 - r2) * (r1 - r2) * u1Sq) hu1; grind
-  · have := qc_mul_lt_of_pos_left (by grind : (r1 + r2) * (r1 + r2) * u1Sq < r2n) hu1; grind
+  · have := at_mul_lt_of_pos_left (by grind : r2n < (r1 - r2) * (r1 - r2) * u1Sq) hu1; grind
+  · have := at_mul_lt_of_pos_left (by grind : (r1 + r2) * (r1 + r2) * u1Sq < r2n) hu1; grind
 private theorem qc_cyl_cyl_skew_bound
     (u1x u1y u1z u2x u2y u2z d1x d1y d1z d2x d2y d2z r1 r2 : CReal)
     (hr1 : (0 : CReal) < r1) (hr2 : (0 : CReal) < r2)
@@ -815,8 +789,8 @@ private theorem qc_cyl_cyl_skew_bound
     dsimp only at hD; rw [huD, hdotD] at hD; rw [hN, hD] at hcs
     have hOn' : (dx * dx + dy * dy + dz * dz) * uSq - dot * dot = r * r * uSq := by grind
     rw [hOn'] at hcs; apply Classical.byContradiction; intro hgt
-    have := qc_mul_lt_of_pos_left (by grind : r * r * (crx * crx + cry * cry + crz * crz) <
-      (dx * crx + dy * cry + dz * crz) * (dx * crx + dy * cry + dz * crz)) (qc_mul_pos hu hu)
+    have := at_mul_lt_of_pos_left (by grind : r * r * (crx * crx + cry * cry + crz * crz) <
+      (dx * crx + dy * cry + dz * crz) * (dx * crx + dy * cry + dz * crz)) (creal_mul_pos hu hu)
     grind
   have hs1 := h1 u1x u1y u1z d1x d1y d1z r1 (u1y * u2z - u1z * u2y) (u1z * u2x - u1x * u2z)
     (u1x * u2y - u1y * u2x) hu1 (by grind) hon1
@@ -836,8 +810,8 @@ private theorem qc_cyl_cyl_skew_bound
   have ht2 := qc_mul_nonneg (qc_mul_nonneg hr1.1 (by grind : (0 : CReal) ≤ r1 + r2))
     (by grind : (0 : CReal) ≤ r2 * r2 * cr2 - s2 * s2)
   apply Classical.byContradiction; intro hgt
-  have := qc_mul_lt_of_pos_left (by grind : (r1 + r2) * (r1 + r2) * cr2 < (s1 - s2) * (s1 - s2))
-    (qc_mul_pos hr1 hr2)
+  have := at_mul_lt_of_pos_left (by grind : (r1 + r2) * (r1 + r2) * cr2 < (s1 - s2) * (s1 - s2))
+    (creal_mul_pos hr1 hr2)
   grind
 private theorem qc_plane_sphere_id (nx ny nz e1x e1y e1z e2x e2y e2z hR t R X Y : CReal)
     (he1n : nx * e1x + ny * e1y + nz * e1z = 0)
@@ -956,7 +930,7 @@ private theorem qc_plane_quadric_empty_disjoint {pl q : QcsgSurfModel}
               -(pax * crI q.cx + pay * crI q.cy + paz * crI q.cz + crI pl.param1) := by grind
           rw [hOnC, hH] at hCS; have hlt := (qc_ofInt_lt_iff _ 0).mpr hgapLt
           simp only [qc_ofInt_zero, qc_ofInt_sub, qc_ofInt_add, qc_ofInt_mul] at hlt
-          have hMul := qc_mul_lt_of_pos_left hlt (qc_mul_pos hu2RPos hu2RPos)
+          have hMul := at_mul_lt_of_pos_left hlt (creal_mul_pos hu2RPos hu2RPos)
           rw [CReal.mul_zero] at hMul; grind
         · split at hemp <;> simp [qcsgSsiTangentLine, qcsgSsiLine, qcsgSsiEmpty] at hemp
       · dsimp only at hemp
@@ -1124,13 +1098,13 @@ private theorem qc_cyl_sph_empty_disjoint {p1 p2 : QcsgSurfModel} {origA origB :
         (qc_mul_nonneg hr2Pos.1 hu2Pos.1) (by grind)
       have h := (qc_ofInt_lt_iff _ _).mpr hGt
       simp only [qc_ofInt_add, qc_ofInt_sub, qc_ofInt_mul] at h
-      have := qc_mul_lt_of_pos_left h hu2Pos; grind
+      have := at_mul_lt_of_pos_left h hu2Pos; grind
     · have h := (qc_ofInt_lt_iff _ _).mpr hLt
       simp only [qc_ofInt_add, qc_ofInt_sub, qc_ofInt_mul] at h
-      have hR := (qc_ofInt_lt_iff _ _).mpr hRlt; have hm := qc_mul_lt_of_pos_left h hu2Pos
+      have hR := (qc_ofInt_lt_iff _ _).mpr hRlt; have hm := at_mul_lt_of_pos_left h hu2Pos
       have := qc_rev_tri_sq_lt (r1 := r1 * u2) (r2 := r2 * u2) (a1 := v1x) (a2 := v1y) (a3 := v1z)
-        (b1 := v2x) (b2 := v2y) (b3 := v2z) (qc_mul_pos hr2Pos hu2Pos)
-        (by have := qc_mul_pos (by grind : (0 : CReal) < r1 - r2) hu2Pos; grind)
+        (b1 := v2x) (b2 := v2y) (b3 := v2z) (creal_mul_pos hr2Pos hu2Pos)
+        (by have := creal_mul_pos (by grind : (0 : CReal) < r1 - r2) hu2Pos; grind)
         (by grind) hv2SqLe
       grind
   · split at hemp
@@ -1169,7 +1143,7 @@ private theorem qc_sph_tor_empty_disjoint {p1 p2 : QcsgSurfModel} {origA origB :
       have hr2Pos : (0 : CReal) < r2 :=
         crI_pos (by have := (h2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hs2).2.2.2.1; omega)
       have hCS := qc_cauchy_schwarz_3 d1x d1y d1z d2x d2y d2z
-      have h4r := qc_mul_pos (by grind : (0 : CReal) < 4) (qc_mul_pos hr1Pos hr2Pos)
+      have h4r := creal_mul_pos (by grind : (0 : CReal) < 4) (creal_mul_pos hr1Pos hr2Pos)
       have hProd : (d2R - (r1 + r2) * (r1 + r2)) * (d2R - (r1 - r2) * (r1 - r2)) ≤ 0 := by
         have hId : (d2R - (r1 + r2) * (r1 + r2)) * (d2R - (r1 - r2) * (r1 - r2)) =
             4 * ((d1x * d2x + d1y * d2y + d1z * d2z) * (d1x * d2x + d1y * d2y + d1z * d2z) -
@@ -1183,11 +1157,11 @@ private theorem qc_sph_tor_empty_disjoint {p1 p2 : QcsgSurfModel} {origA origB :
         · rename_i hOut; rcases hOut with hGt | hLt
           · have h := (qc_ofInt_lt_iff _ _).mpr hGt
             simp only [qc_ofInt_add, qc_ofInt_sub, qc_ofInt_mul] at h; rw [← hd2Eq] at h
-            have := qc_mul_pos (by grind : (0 : CReal) < d2R - (r1 + r2) * (r1 + r2))
+            have := creal_mul_pos (by grind : (0 : CReal) < d2R - (r1 + r2) * (r1 + r2))
               (by grind : (0 : CReal) < d2R - (r1 - r2) * (r1 - r2)); grind
           · have h := (qc_ofInt_lt_iff _ _).mpr hLt
             simp only [qc_ofInt_add, qc_ofInt_sub, qc_ofInt_mul] at h; rw [← hd2Eq] at h
-            have := qc_mul_pos (by grind : (0 : CReal) < (r1 + r2) * (r1 + r2) - d2R)
+            have := creal_mul_pos (by grind : (0 : CReal) < (r1 + r2) * (r1 + r2) - d2R)
               (by grind : (0 : CReal) < (r1 - r2) * (r1 - r2) - d2R); grind
         · split at hemp <;> simp [qcsgSsiTangentPt, qcsgSsiConicCircle, qcsgSsiEmpty] at hemp
     · simp only [hs1, ht2, show qssiSurfSphere ≠ qssiSurfCylinder by decide,
@@ -1390,7 +1364,7 @@ public theorem qcsg_classify_ssi_conic_exact {pl q : QcsgSurfModel}
           show qssiSurfSphere ≠ qssiSurfCylinder by decide,
           show qssiSurfSphere ≠ qssiSurfCone by decide, ↓reduceIte]
         let hR := nx * crI q.cx + ny * crI q.cy + nz * crI q.cz + pd
-        have ht : n2 * (hR / n2) = hR := qc_mul_div_cancel hN2Ne0; generalize hR / n2 = t at ht ⊢
+        have ht : n2 * (hR / n2) = hR := bsp_mul_div_cancel hN2Ne0; generalize hR / n2 = t at ht ⊢
         refine ⟨by grind, ?_⟩
         simp only [crI, qc_ofInt_neg, qc_ofInt_sub, qc_ofInt_add, qc_ofInt_mul, qc_ofInt_zero]
         have hId := qc_plane_sphere_id nx ny nz e1.1 e1.2.1 e1.2.2 e2.1 e2.2.1 e2.2.2
@@ -1427,7 +1401,7 @@ public theorem qcsg_classify_ssi_conic_exact {pl q : QcsgSurfModel}
       let ux := crI q.ax; let uy := crI q.ay; let uz := crI q.az
       let nu := nx * ux + ny * uy + nz * uz
       let hR := nx * crI q.cx + ny * crI q.cy + nz * crI q.cz + pd
-      have ht : nu * (hR / nu) = hR := qc_mul_div_cancel hNuRNe0; generalize hR / nu = t at ht ⊢
+      have ht : nu * (hR / nu) = hR := bsp_mul_div_cancel hNuRNe0; generalize hR / nu = t at ht ⊢
       refine ⟨by grind, ?_⟩
       simp only [crI, qc_ofInt_neg, qc_ofInt_add, qc_ofInt_mul, qc_ofInt_zero]
       have hId := qc_plane_cyl_id nx ny nz ux uy uz e1.1 e1.2.1 e1.2.2 e2.1 e2.2.1 e2.2.2
@@ -1473,7 +1447,7 @@ public theorem qcsg_classify_ssi_conic_exact {pl q : QcsgSurfModel}
           have heq : crI (pl.ax * q.cx + pl.ay * q.cy + pl.az * q.cz + pl.param1) = 0 := by
             simp only [crI, qc_ofInt_add, qc_ofInt_mul]; exact h0
           exact hHNe0 ((qc_ofInt_eq_iff _ 0).mp heq)
-        have ht : n2 * (hR / n2) = hR := qc_mul_div_cancel hN2Ne0; generalize hR / n2 = t at ht ⊢
+        have ht : n2 * (hR / n2) = hR := bsp_mul_div_cancel hN2Ne0; generalize hR / n2 = t at ht ⊢
         refine ⟨by grind, ?_⟩
         have hN2SqNe0 : n2 * n2 ≠ 0 := fun h =>
           (CReal.mul_eq_zero_iff.mp h).elim hN2Ne0 hN2Ne0
@@ -1943,7 +1917,7 @@ private theorem qcsgTwinLookup_inv_of_fresh {used : Nat → Prop} {ps : List Qcs
         have hjA : j ≠ pr.secA := fun h => hnj (Or.inr (Or.inl h))
         have hjB : j ≠ pr.secB := fun h => hnj (Or.inr (Or.inr h))
         exact ⟨fun h => hni (Or.inl h), fun h => hnj (Or.inl h), hji, by simp [hjA, hjB, hinv]⟩
-private theorem qcsgFindFirstEnter_spec (slice : List QcsgSectorModel) (cells : List QcsgCellModel)
+public theorem qcsgFindFirstEnter_spec (slice : List QcsgSectorModel) (cells : List QcsgCellModel)
     (m : Nat) (hm : m ≤ slice.length) :
     let st := qcsgFindFirstEnter slice cells m
     (st < m ∧ ∃ hst : st < slice.length, qcsgCellKept cells (slice[st]'hst).cellCw = 0 ∧

@@ -26,6 +26,7 @@ import Init.Grind
 import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Proofs.CRealBridge
 
 /-!
 # Live Silicon `uv_loops_ok` & `hBvhModels` Mechanical Discharge Bridge
@@ -71,6 +72,8 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (at_inv_pos at_lt_iff at_mul_lt_of_pos_left
+  bsp_inv_inv bsp_inv_one creal_mul_pos lb_zero_lt_one)
 
 /-! ## 0. Local `noncomputable` `Lean.Grind` Ordered-Field Setup for `CReal` (`0` `CReal.pow`) -/
 
@@ -84,22 +87,6 @@ private noncomputable def cRealZPowNC (x : CReal) : Int → CReal
 
 private noncomputable local instance : Pow CReal Nat := ⟨cRealPowNC⟩
 private noncomputable local instance : Pow CReal Int := ⟨cRealZPowNC⟩
-
-private theorem lb_inv_one : (1 : CReal)⁻¹ = 1 := by
-  have h := CReal.mul_inv_cancel CReal.one_ne_zero
-  rwa [CReal.one_mul] at h
-
-private theorem lb_inv_inv (a : CReal) : a⁻¹⁻¹ = a := by
-  by_cases ha : a = 0
-  · subst ha; rw [CReal.inv_zero, CReal.inv_zero]
-  · have hne : a⁻¹ ≠ 0 := fun h0 => by
-      have h := CReal.mul_inv_cancel ha
-      rw [h0, CReal.mul_zero] at h
-      exact CReal.one_ne_zero h.symm
-    have h1 := CReal.mul_inv_cancel hne
-    have h2 := congrArg (a * ·) h1
-    rw [← CReal.mul_assoc, CReal.mul_inv_cancel ha, CReal.one_mul, CReal.mul_one] at h2
-    exact h2
 
 private noncomputable local instance : Lean.Grind.Field CReal where
   nsmul := ⟨fun (n : Nat) (a : CReal) => (n : CReal) * a⟩
@@ -140,11 +127,11 @@ private noncomputable local instance : Lean.Grind.Field CReal where
     cases n with
     | ofNat k =>
       cases k with
-      | zero => exact lb_inv_one.symm
+      | zero => exact bsp_inv_one.symm
       | succ j => rfl
     | negSucc j =>
       change cRealPowNC a (j + 1) = (cRealPowNC a (j + 1))⁻¹⁻¹
-      exact (lb_inv_inv _).symm
+      exact (bsp_inv_inv _).symm
 
 private local instance : Lean.Grind.IsCharP CReal 0 :=
   Lean.Grind.IsCharP.mk' 0 CReal fun x => by
@@ -166,14 +153,8 @@ private local instance : Std.IsLinearOrder CReal where
   le_antisymm _ _ := CReal.le_antisymm
   le_total := CReal.le_total
 
-private theorem lb_lt_iff (a b : CReal) : a < b ↔ a ≤ b ∧ ¬ b ≤ a := by
-  change (a ≤ b ∧ a ≠ b) ↔ a ≤ b ∧ ¬ b ≤ a
-  constructor
-  · rintro ⟨hle, hne⟩; exact ⟨hle, fun hba => hne (CReal.le_antisymm hle hba)⟩
-  · rintro ⟨hle, hnle⟩; exact ⟨hle, fun heq => hnle (heq ▸ CReal.le_refl a)⟩
-
 private local instance : Std.LawfulOrderLT CReal where
-  lt_iff := lb_lt_iff
+  lt_iff := at_lt_iff
 
 private local instance : Lean.Grind.OrderedAdd CReal where
   add_le_left_iff := fun {a b} c => by
@@ -184,41 +165,11 @@ private local instance : Lean.Grind.OrderedAdd CReal where
       rwa [CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero,
         CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero] at h'
 
-private theorem lb_zero_lt_one : (0 : CReal) < 1 :=
-  ⟨(CReal.ofRat_le_iff 0 1).mpr (by decide), CReal.one_ne_zero.symm⟩
-
-private theorem lb_mul_lt_of_pos_left {a b c : CReal} (h : a < b) (hc : (0 : CReal) < c) :
-    c * a < c * b := by
-  refine ⟨CReal.mul_le_mul_of_nonneg_left h.1 hc.1, fun heq => ?_⟩
-  have hprod : c * (b - a) = 0 := by rw [CReal.mul_sub, heq, CReal.sub_self]
-  rcases CReal.mul_eq_zero_iff.mp hprod with hc0 | hba0
-  · exact hc.2 hc0.symm
-  · exact h.2 (CReal.sub_eq_zero_iff.mp hba0).symm
-
 private local instance : Lean.Grind.OrderedRing CReal where
   zero_lt_one := lb_zero_lt_one
-  mul_lt_mul_of_pos_left := lb_mul_lt_of_pos_left
+  mul_lt_mul_of_pos_left := at_mul_lt_of_pos_left
   mul_lt_mul_of_pos_right := fun {a b c} h hc => by
-    rw [CReal.mul_comm a c, CReal.mul_comm b c]; exact lb_mul_lt_of_pos_left h hc
-
-private theorem lb_mul_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    (0 : CReal) < a * b := by
-  have := lb_mul_lt_of_pos_left hb ha
-  rwa [CReal.mul_zero] at this
-
-private theorem lb_inv_pos {b : CReal} (hb : (0 : CReal) < b) : (0 : CReal) < b⁻¹ := by
-  apply Classical.byContradiction; intro hnp
-  have hle : b⁻¹ ≤ (0 : CReal) := by
-    rcases CReal.le_total b⁻¹ 0 with h | h
-    · exact h
-    · exfalso; apply hnp
-      refine ⟨h, fun h0 => ?_⟩
-      have hc := CReal.mul_inv_cancel hb.2.symm
-      rw [← h0, CReal.mul_zero] at hc
-      exact CReal.one_ne_zero hc.symm
-  have hm := CReal.mul_le_mul_of_nonneg_left hle hb.1
-  rw [CReal.mul_inv_cancel hb.2.symm, CReal.mul_zero] at hm
-  exact lb_zero_lt_one.2 (CReal.le_antisymm lb_zero_lt_one.1 hm)
+    rw [CReal.mul_comm a c, CReal.mul_comm b c]; exact at_mul_lt_of_pos_left h hc
 
 private theorem lb_div_le_iff {a b c : CReal} (hb : (0 : CReal) < b) :
     a / b ≤ c ↔ a ≤ c * b := by
@@ -230,7 +181,7 @@ private theorem lb_div_le_iff {a b c : CReal} (hb : (0 : CReal) < b) :
         CReal.mul_inv_cancel hb.2.symm, CReal.mul_one]
     rwa [hcan] at hm
   · intro h
-    have hinv := lb_inv_pos hb
+    have hinv := at_inv_pos hb
     have hm := CReal.mul_le_mul_of_nonneg_right h hinv.1
     rw [CReal.mul_assoc, CReal.mul_inv_cancel hb.2.symm, CReal.mul_one,
       ← CReal.div_eq_mul_inv] at hm
@@ -246,7 +197,7 @@ private theorem lb_le_div_iff {a b c : CReal} (hb : (0 : CReal) < b) :
         CReal.mul_inv_cancel hb.2.symm, CReal.mul_one]
     rwa [hcan] at hm
   · intro h
-    have hinv := lb_inv_pos hb
+    have hinv := at_inv_pos hb
     have hm := CReal.mul_le_mul_of_nonneg_right h hinv.1
     rw [CReal.mul_assoc, CReal.mul_inv_cancel hb.2.symm, CReal.mul_one,
       ← CReal.div_eq_mul_inv] at hm
@@ -528,7 +479,7 @@ public theorem bvh_enclosure_discharges_hBvhModels_plane (O e1 e2 : Pt3)
     rw [hSum1]
     have hdiv1 : ∀ x : CReal, x / (1 : CReal) = x := fun x => by
       rw [CReal.div_eq_mul_inv]
-      have h1 : (1 : CReal)⁻¹ = (1 : CReal) := lb_inv_one
+      have h1 : (1 : CReal)⁻¹ = (1 : CReal) := bsp_inv_one
       rw [h1, CReal.mul_one]
     simp only [hdiv1, ws, vs, List.map_cons, List.map_nil, cRealWeightedSum,
       planePatchEval, pt3Add, pt3Scale]
@@ -866,12 +817,12 @@ public theorem sphere_analytic_radius_inBox3 (O p : Pt3) {R : CReal} {box : Box3
     · apply Classical.byContradiction; intro hlt
       have h1 : R + d < (0 : CReal) := by grind
       have h2 : (0 : CReal) < R - d := by grind
-      have h3 : (R - d) * (-(R + d)) > (0 : CReal) := lb_mul_pos h2 (by grind)
+      have h3 : (R - d) * (-(R + d)) > (0 : CReal) := creal_mul_pos h2 (by grind)
       grind
     · apply Classical.byContradiction; intro hgt
       have h1 : R - d < (0 : CReal) := by grind
       have h2 : (0 : CReal) < R + d := by grind
-      have h3 : (-(R - d)) * (R + d) > (0 : CReal) := lb_mul_pos (by grind) h2
+      have h3 : (-(R - d)) * (R + d) > (0 : CReal) := creal_mul_pos (by grind) h2
       grind
   unfold distSq at hOn
   have hxSq := CReal.sq_nonneg (O.1 - p.1)

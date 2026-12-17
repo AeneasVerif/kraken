@@ -23,6 +23,7 @@ import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.8 WP Proofs & Closed `QbeUnit` for Phase-2 `MinkowskiCert`
@@ -54,20 +55,10 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.MinkowskiCert
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv32_zext64_toNat_m bv64_eq_const_iff_mc
+  wp_load32_m wp_load64_bz zext32_eq_const_iff)
 
 /-! ## 1. Private Load, Pointer, & Signed-Range Helpers -/
-
-private theorem wp_load32_mc {Γ : Env} {rs : List Ty} {Q : Cont rs}
-    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {v : BitVec 32} {k : BitVec 32 → Expr Val Cont rs}
-    (h : loadVal m i32 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i32 (Arg.var a) k) m := ⟨v, h, hk⟩
-
-private theorem wp_load64_mc {Γ : Env} {rs : List Ty} {Q : Cont rs}
-    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {v : BitVec 64} {k : BitVec 64 → Expr Val Cont rs}
-    (h : loadVal m i64 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i64 (Arg.var a) k) m := ⟨v, h, hk⟩
 
 private theorem wp_step_add_load64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {p off v : BitVec 64} {k : BitVec 64 → Expr Val Cont rs}
@@ -83,12 +74,6 @@ private theorem wp_step_add_load32_sext {Γ : Env} {rs : List Ty} {Q : Post rs} 
     wp Γ Q X (.let_ (ts := [i64]) ⟨.add i64, (.var p, .imm off, ())⟩
       fun r => .load i32 (.var r.1)
         fun w => .let_ (ts := [i64]) ⟨.sext 32 64, (.var w, ())⟩ k) m := ⟨v, h, hk⟩
-
-private theorem bv32_zext64_toNat_mc (n : Nat) (hn : n < 2 ^ 32) :
-    (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = n := by
-  have : (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = (n % 2 ^ 32) % 2 ^ 64 := by
-    simp [BitVec.zeroExtend, BitVec.toNat_setWidth]
-  rw [this, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (by omega)]
 
 private theorem bv64_mul128_eq (base i : BitVec 64) :
     base + i * (128 : BitVec 64) = base + BitVec.ofNat 64 (128 * i.toNat) := by
@@ -793,16 +778,6 @@ public theorem brep_mink_check_sphere_corner_wp (Γ : Env) :
 
 /-! ## 5. `brep_check_minkowski_offset_wp` (`4`) -/
 
-private theorem zext32_eq_const_iff_mc {a c : Nat} (ha : a < 2 ^ 32) (hc : c < 2 ^ 64) :
-    BitVec.zeroExtend 64 (BitVec.ofNat 32 a) = BitVec.ofNat 64 c ↔ a = c := by
-  constructor
-  · intro h
-    have h1 := congrArg BitVec.toNat h
-    rw [bv32_zext64_toNat_mc _ ha, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc] at h1
-    exact h1
-  · intro h; subst h; apply BitVec.eq_of_toNat_eq
-    rw [bv32_zext64_toNat_mc _ ha, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc]
-
 public theorem brep_check_minkowski_offset_wp (Γ : Env)
     (hPlane : Γ.Has "brep_mink_check_offset_plane" brepMinkCheckOffsetPlaneSpec)
     (hCyl : Γ.Has "brep_mink_check_cyl_edge" brepMinkCheckCylEdgeSpec)
@@ -856,12 +831,12 @@ public theorem brep_check_minkowski_offset_wp (Γ : Env)
                 have hKindLt : (certs[i.toNat]'hiLt).kind < 2 ^ 32 := hCi.1
                 have lKind : loadVal m i32 (certsPtr + i * (128 : BitVec 64)) =
                     some (BitVec.ofNat 32 (certs[i.toNat]'hiLt).kind) := hCi.2.2.2.2.2.2.1
-                apply wp_load32_mc lKind
+                apply wp_load32_m lKind
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
                       have hk0 : (certs[i.toNat]'hiLt).kind = 0 :=
-                        (zext32_eq_const_iff_mc hKindLt (by decide)).mp hc
+                        (zext32_eq_const_iff hKindLt (by decide)).mp hc
                       apply wp_call_of_spec; apply hPlane; dsimp only [vals, Arg.val]
                       refine ⟨certs[i.toNat]'hiLt, hCi, fun rc _ hIff => ?_⟩
                       sym =>
@@ -885,7 +860,7 @@ public theorem brep_check_minkowski_offset_wp (Γ : Env)
                             · exact hPrev j (by omega) hjL
                   · ftactic =>
                       have hk1 : (certs[i.toNat]'hiLt).kind = 1 :=
-                        (zext32_eq_const_iff_mc hKindLt (by decide)).mp hc
+                        (zext32_eq_const_iff hKindLt (by decide)).mp hc
                       apply wp_call_of_spec; apply hCyl; dsimp only [vals, Arg.val]
                       refine ⟨certs[i.toNat]'hiLt, hCi, fun rc _ hIff => ?_⟩
                       sym =>
@@ -909,7 +884,7 @@ public theorem brep_check_minkowski_offset_wp (Γ : Env)
                             · exact hPrev j (by omega) hjL
                   · ftactic =>
                       have hk2 : (certs[i.toNat]'hiLt).kind = 2 :=
-                        (zext32_eq_const_iff_mc hKindLt (by decide)).mp hc
+                        (zext32_eq_const_iff hKindLt (by decide)).mp hc
                       apply wp_call_of_spec; apply hSph; dsimp only [vals, Arg.val]
                       refine ⟨certs[i.toNat]'hiLt, hCi, fun rc _ hIff => ?_⟩
                       sym =>
@@ -934,11 +909,11 @@ public theorem brep_check_minkowski_offset_wp (Γ : Env)
                   · ftactic =>
                       rename_i hne0 hne1
                       have h0 : (certs[i.toNat]'hiLt).kind ≠ 0 :=
-                        fun h => hne0 ((zext32_eq_const_iff_mc hKindLt (by decide)).mpr h)
+                        fun h => hne0 ((zext32_eq_const_iff hKindLt (by decide)).mpr h)
                       have h1 : (certs[i.toNat]'hiLt).kind ≠ 1 :=
-                        fun h => hne1 ((zext32_eq_const_iff_mc hKindLt (by decide)).mpr h)
+                        fun h => hne1 ((zext32_eq_const_iff hKindLt (by decide)).mpr h)
                       have h2 : (certs[i.toNat]'hiLt).kind ≠ 2 :=
-                        fun h => hc ((zext32_eq_const_iff_mc hKindLt (by decide)).mpr h)
+                        fun h => hc ((zext32_eq_const_iff hKindLt (by decide)).mpr h)
                       exact hQ0 fun hAll => by
                         rcases hAll.2 i.toNat hiLt with ⟨hk, _⟩ | ⟨hk, _⟩ | ⟨hk, _⟩ <;> omega
             · ftactic =>
@@ -950,15 +925,6 @@ public theorem brep_check_minkowski_offset_wp (Γ : Env)
 #assert_std3 brep_check_minkowski_offset_wp
 
 /-! ## 6. `brep_mink_check_bounds_monotone_wp` (`5`) -/
-
-private theorem bv64_eq_const_iff_mc {a c : Nat} (ha : a < 2 ^ 64) (hc : c < 2 ^ 64) :
-    BitVec.ofNat 64 a = BitVec.ofNat 64 c ↔ a = c := by
-  constructor
-  · intro h
-    have h1 := congrArg BitVec.toNat h
-    rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hc] at h1
-    exact h1
-  · intro h; subst h; rfl
 
 private theorem bv64_aabb_add_toInt {a r : Int} (ha : inI64Range a) (hr : inI64Range r)
     (haB : inMinkAabbCoord (BitVec.ofInt 64 a).toInt)
@@ -1031,13 +997,13 @@ public theorem brep_mink_check_bounds_monotone_wp (Γ : Env) :
                       obtain ⟨hha64, lha⟩ := vec3I64At_axis_load hHiA k hkLt
                       obtain ⟨hlb64, llb⟩ := vec3I64At_axis_load hLoB k hkLt
                       obtain ⟨hhb64, lhb⟩ := vec3I64At_axis_load hHiB k hkLt
-                      apply wp_load64_mc lla
+                      apply wp_load64_bz lla
                       sym => fsteps_nogrp; ftactic =>
-                      apply wp_load64_mc lha
+                      apply wp_load64_bz lha
                       sym => fsteps_nogrp; ftactic =>
-                      apply wp_load64_mc llb
+                      apply wp_load64_bz llb
                       sym => fsteps_nogrp; ftactic =>
-                      apply wp_load64_mc lhb
+                      apply wp_load64_bz lhb
                       sym =>
                         fsteps_nogrp
                         · ftactic =>

@@ -11,6 +11,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Init.Grind
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Set3Math
 
 /-!
 # Mathematical Soundness Proofs for Phase 5a Verified 3D Polyhedral BSP/Nef Booleans
@@ -44,6 +45,14 @@ namespace LeanQbe.T.Examples.BRep.Proofs
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (at_ball_mono at_ball_self at_ball_sub_ball
+  at_ball_triangle_half at_distSq_nonneg at_div_mul_cancel at_exists_min_pos at_half_pos at_inv_pos
+  at_mul_lt_of_pos_left at_mul_lt_of_pos_right bsp_distSq_self bsp_inv_inv bsp_inv_one
+  bsp_mul_div_cancel bsp_ofRat_lt_iff cReal_abs_le_of_sq_lt creal_div_pos creal_mul_pos
+  int_mul_abs_bound)
+open LeanQbe.T.Examples.BRep.Proofs.Set3MathKit (at_dense_agreement_imp
+  at_dense_agreement_uniqueness at_interior_mono at_isClosed3_closure at_isRegularClosed_regularize
+  at_not_closure_iff emptyInterior3_union_closed_bsp isClosed3_union_bsp isRegularClosed_regOp_bsp)
 
 /-! ## 0. Local `noncomputable` `Lean.Grind` Ordered-Field Setup (`0` `CReal.pow`) -/
 
@@ -57,21 +66,6 @@ private noncomputable def bspCRealZPowNC (x : CReal) : Int → CReal
 
 private noncomputable local instance : Pow CReal Nat := ⟨bspCRealPowNC⟩
 private noncomputable local instance : Pow CReal Int := ⟨bspCRealZPowNC⟩
-
-private theorem bsp_inv_one : (1 : CReal)⁻¹ = 1 := by
-  have h := CReal.mul_inv_cancel CReal.one_ne_zero
-  rwa [CReal.one_mul] at h
-
-private theorem bsp_inv_inv (a : CReal) : a⁻¹⁻¹ = a := by
-  by_cases ha : a = 0
-  · subst ha; rw [CReal.inv_zero, CReal.inv_zero]
-  · have hne : a⁻¹ ≠ 0 := fun h0 => by
-      have h := CReal.mul_inv_cancel ha
-      rw [h0, CReal.mul_zero] at h
-      exact CReal.one_ne_zero h.symm
-    have h1 := CReal.mul_inv_cancel hne
-    have h2 := congrArg (a * ·) h1
-    rwa [← CReal.mul_assoc, CReal.mul_inv_cancel ha, CReal.one_mul, CReal.mul_one] at h2
 
 private theorem bsp_zpow_neg (a : CReal) (n : Int) :
     bspCRealZPowNC a (-n) = (bspCRealZPowNC a n)⁻¹ := by
@@ -140,162 +134,15 @@ private local instance : Lean.Grind.OrderedAdd CReal where
     rwa [CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero,
       CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero] at h'⟩
 
-private theorem bsp_mul_lt_of_pos_left {a b c : CReal} (h : a < b) (hc : (0 : CReal) < c) :
-    c * a < c * b := by
-  refine ⟨CReal.mul_le_mul_of_nonneg_left h.1 hc.1, fun heq => ?_⟩
-  have h0 : c * (b - a) = 0 := by rw [CReal.mul_sub, heq, CReal.sub_self]
-  rcases CReal.mul_eq_zero_iff.mp h0 with hc0 | hba0
-  · exact hc.2 hc0.symm
-  · exact h.2 (CReal.sub_eq_zero_iff.mp hba0).symm
-
-private theorem bsp_mul_lt_of_pos_right {a b c : CReal} (h : a < b) (hc : (0 : CReal) < c) :
-    a * c < b * c := by
-  rw [CReal.mul_comm a c, CReal.mul_comm b c]
-  exact bsp_mul_lt_of_pos_left h hc
-
 private local instance : Lean.Grind.OrderedRing CReal where
   zero_lt_one := cReal_zero_lt_one
-  mul_lt_mul_of_pos_left := bsp_mul_lt_of_pos_left
-  mul_lt_mul_of_pos_right := bsp_mul_lt_of_pos_right
-
-private theorem bsp_ofRat_lt_iff (p q : Rat) : CReal.ofRat p < CReal.ofRat q ↔ p < q := by
-  rw [cReal_lt_iff, CReal.ofRat_le_iff, CReal.ofRat_le_iff, Rat.not_le]
-  exact ⟨And.right, fun h => ⟨Rat.le_of_lt h, h⟩⟩
+  mul_lt_mul_of_pos_left := at_mul_lt_of_pos_left
+  mul_lt_mul_of_pos_right := at_mul_lt_of_pos_right
 
 attribute [local grind =] CReal.ofRat_add CReal.ofRat_sub CReal.ofRat_neg CReal.ofRat_mul
   CReal.ofRat_le_iff
 
-private theorem bsp_mul_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    (0 : CReal) < a * b := by
-  have := bsp_mul_lt_of_pos_right ha hb; grind
-
-private theorem bsp_half_pos {r : CReal} (hr : (0 : CReal) < r) :
-    (0 : CReal) < r / (2 : CReal) := by
-  grind
-
-private theorem bsp_inv_pos {b : CReal} (hb : (0 : CReal) < b) : (0 : CReal) < b⁻¹ :=
-  (Lean.Grind.Field.IsOrdered.inv_pos_iff (a := b)).mpr hb
-
-private theorem bsp_div_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    (0 : CReal) < a / b := by
-  rw [CReal.div_eq_mul_inv]; exact bsp_mul_pos ha (bsp_inv_pos hb)
-
-private theorem bsp_div_mul_cancel {a b : CReal} (hb : b ≠ 0) : a / b * b = a := by
-  rw [CReal.div_eq_mul_inv, CReal.mul_assoc, CReal.mul_comm b⁻¹ b,
-    CReal.mul_inv_cancel hb, CReal.mul_one]
-
-private theorem bsp_mul_div_cancel {a b : CReal} (hb : b ≠ 0) : b * (a / b) = a := by
-  rw [CReal.mul_comm, bsp_div_mul_cancel hb]
-
-private theorem bsp_distSq_nonneg (p q : Pt3) : (0 : CReal) ≤ distSq p q := by
-  unfold distSq
-  have := CReal.sq_nonneg (p.1 - q.1)
-  have := CReal.sq_nonneg (p.2.1 - q.2.1)
-  have := CReal.sq_nonneg (p.2.2 - q.2.2)
-  grind
-
-private theorem bsp_distSq_self (p : Pt3) : distSq p p = 0 := by unfold distSq; grind
-
-private theorem bsp_ball_self {p : Pt3} {r : CReal} (hr : (0 : CReal) < r) : Ball p r p := by
-  unfold Ball; rw [bsp_distSq_self]; exact bsp_mul_pos hr hr
-
-private theorem bsp_ball_mono {p q : Pt3} {r1 r2 : CReal}
-    (hr1 : (0 : CReal) ≤ r1) (hle : r1 ≤ r2) (h : Ball p r1 q) : Ball p r2 q := by
-  unfold Ball at h ⊢
-  have := CReal.le_trans (CReal.mul_le_mul_of_nonneg_left hle hr1)
-    (CReal.mul_le_mul_of_nonneg_right hle (CReal.le_trans hr1 hle))
-  grind
-
-private theorem bsp_ball_triangle_half {p q z : Pt3} {r : CReal}
-    (_hr : (0 : CReal) < r) (hpq : Ball p (r / (2 : CReal)) q)
-    (hqz : Ball q (r / (2 : CReal)) z) : Ball p r z := by
-  unfold Ball distSq at hpq hqz ⊢
-  have := CReal.sq_nonneg ((p.1 - q.1) - (q.1 - z.1))
-  have := CReal.sq_nonneg ((p.2.1 - q.2.1) - (q.2.1 - z.2.1))
-  have := CReal.sq_nonneg ((p.2.2 - q.2.2) - (q.2.2 - z.2.2))
-  grind
-
-private theorem bsp_ball_sub_ball {p q : Pt3} {r : CReal}
-    (hr : (0 : CReal) < r) (hq : Ball p r q) :
-    ∃ δ : CReal, (0 : CReal) < δ ∧ ∀ z : Pt3, Ball q δ z → Ball p r z := by
-  unfold Ball at hq ⊢
-  by_cases hd0 : distSq p q = 0
-  · have hpq : p = q := by
-      unfold distSq at hd0
-      have := CReal.sq_nonneg (p.1 - q.1)
-      have := CReal.sq_nonneg (p.2.1 - q.2.1)
-      have := CReal.sq_nonneg (p.2.2 - q.2.2)
-      have sq0 : ∀ x : CReal, x * x = 0 → x = 0 := fun x hx =>
-        (CReal.mul_eq_zero_iff.mp hx).elim id id
-      have h1 := sq0 (p.1 - q.1) (by grind)
-      have h2 := sq0 (p.2.1 - q.2.1) (by grind)
-      have h3 := sq0 (p.2.2 - q.2.2) (by grind)
-      rcases p with ⟨px, py, pz⟩; rcases q with ⟨qx, qy, qz⟩
-      simp only at h1 h2 h3
-      rw [show px = qx by grind, show py = qy by grind, show pz = qz by grind]
-    subst hpq; exact ⟨r, hr, fun _ hz => hz⟩
-  · have hdpos : (0 : CReal) < distSq p q := ⟨bsp_distSq_nonneg p q, fun h => hd0 h.symm⟩
-    let d := distSq p q; let gap := r * r - d
-    have hgap : (0 : CReal) < gap := by dsimp only [gap, d]; grind
-    let lam := gap / ((2 : CReal) * d)
-    have h2d : (0 : CReal) < (2 : CReal) * d := bsp_mul_pos (by grind) hdpos
-    have hlam : (0 : CReal) < lam := bsp_div_pos hgap h2d
-    let c2 : CReal := 1 + 1 / lam
-    have hc2 : (0 : CReal) < c2 := by
-      have h01 : (0 : CReal) < (1 : CReal) := cReal_zero_lt_one
-      have := bsp_div_pos h01 hlam; dsimp [c2]; grind
-    let K := (gap / (2 : CReal)) / c2
-    have hK : (0 : CReal) < K := bsp_div_pos (bsp_half_pos hgap) hc2
-    obtain ⟨δ, hδpos, hδsq⟩ : ∃ δ : CReal, (0 : CReal) < δ ∧ δ * δ ≤ K := by
-      rcases CReal.le_total K 1 with hK1 | h1K
-      · refine ⟨K, hK, ?_⟩
-        have := CReal.mul_le_mul_of_nonneg_right hK1 hK.1; rwa [CReal.one_mul] at this
-      · exact ⟨1, cReal_zero_lt_one, by rwa [CReal.one_mul]⟩
-    refine ⟨δ, hδpos, fun z hz => ?_⟩
-    have hwt : ∀ a b : CReal,
-        (a + b) * (a + b) ≤ (1 + lam) * (a * a) + c2 * (b * b) := fun a b => by
-      have hinv := bsp_inv_pos hlam
-      have hnn := CReal.mul_nonneg (CReal.sq_nonneg (lam * a - b)) hinv.1
-      have hcan : lam * lam⁻¹ = 1 := CReal.mul_inv_cancel hlam.2.symm
-      dsimp only [c2]; rw [CReal.div_eq_mul_inv, CReal.one_mul]
-      have hid : (1 + lam) * (a * a) + (1 + lam⁻¹) * (b * b) - (a + b) * (a + b) =
-          (lam * a - b) * (lam * a - b) * lam⁻¹ := by
-        calc
-          (1 + lam) * (a * a) + (1 + lam⁻¹) * (b * b) - (a + b) * (a + b)
-              = (lam * lam⁻¹) * (lam * (a * a)) - (2 : CReal) * (lam * lam⁻¹) * (a * b) +
-                (b * b) * lam⁻¹ := by rw [hcan]; grind
-          _ = (lam * a - b) * (lam * a - b) * lam⁻¹ := by grind
-      grind
-    have htri : distSq p z ≤ (1 + lam) * d + c2 * distSq q z := by
-      dsimp only [d]; unfold distSq
-      have hx := hwt (p.1 - q.1) (q.1 - z.1)
-      have hy := hwt (p.2.1 - q.2.1) (q.2.1 - z.2.1)
-      have hz' := hwt (p.2.2 - q.2.2) (q.2.2 - z.2.2)
-      have h1 : p.1 - z.1 = (p.1 - q.1) + (q.1 - z.1) := by grind
-      have h2 : p.2.1 - z.2.1 = (p.2.1 - q.2.1) + (q.2.1 - z.2.1) := by grind
-      have h3 : p.2.2 - z.2.2 = (p.2.2 - q.2.2) + (q.2.2 - z.2.2) := by grind
-      rw [h1, h2, h3]; grind
-    have hlam_d : lam * d = gap / (2 : CReal) := by
-      have hcan := bsp_div_mul_cancel (a := gap) h2d.2.symm
-      dsimp only [lam] at hcan ⊢; grind
-    have hqlt : distSq q z < K := by grind
-    have hmul : c2 * distSq q z < c2 * K := bsp_mul_lt_of_pos_left hqlt hc2
-    have hc2K : c2 * K = gap / (2 : CReal) := by
-      dsimp only [K]; exact bsp_mul_div_cancel hc2.2.symm
-    rw [hc2K] at hmul
-    dsimp only [gap] at hlam_d hmul ⊢
-    grind
-
 /-! ## 1. Exact `i64` Overflow Bounds & `CReal` Plane Continuity/Topology -/
-
-private theorem int_mul_abs_bound {a x B : Int}
-    (ha : -B ≤ a ∧ a ≤ B) (hx : -B ≤ x ∧ x ≤ B) :
-    -(B * B) ≤ a * x ∧ a * x ≤ B * B := by
-  have h1 : 0 ≤ (B - a) * (B - x) := Int.mul_nonneg (by omega) (by omega)
-  have h2 : 0 ≤ (B + a) * (B + x) := Int.mul_nonneg (by omega) (by omega)
-  have h3 : 0 ≤ (B - a) * (B + x) := Int.mul_nonneg (by omega) (by omega)
-  have h4 : 0 ≤ (B + a) * (B - x) := Int.mul_nonneg (by omega) (by omega)
-  constructor <;> grind
 
 /-- Exact signed `i64` overflow bound for `evalPlaneInt` and all intermediate partial sums
 under `|a,b,c,x,y,z| ≤ 2^18` and `|d| ≤ 2^38`. -/
@@ -415,26 +262,6 @@ private theorem cReal_ofInt_eq_zero_iff (z : Int) :
     omega
   · intro h; subst h; rfl
 
-private theorem cReal_abs_le_of_sq_lt {x r : CReal} (hr : (0 : CReal) < r)
-    (hsq : x * x < r * r) : -r ≤ x ∧ x ≤ r := by
-  constructor
-  · apply Classical.byContradiction
-    intro hlt
-    have hx : x < -r := by grind
-    have h1 : (0 : CReal) < -x - r := by grind
-    have h2 : (0 : CReal) < -x + r := by grind
-    have hmul := bsp_mul_pos h1 h2
-    have hid : (-x - r) * (-x + r) = x * x - r * r := by grind
-    grind
-  · apply Classical.byContradiction
-    intro hlt
-    have hx : r < x := by grind
-    have h1 : (0 : CReal) < x - r := by grind
-    have h2 : (0 : CReal) < x + r := by grind
-    have hmul := bsp_mul_pos h1 h2
-    have hid : (x - r) * (x + r) = x * x - r * r := by grind
-    grind
-
 private theorem ball_coord_bounds {p q : Pt3} {r : CReal} (hr : (0 : CReal) < r)
     (hb : Ball p r q) :
     (-r ≤ q.1 - p.1 ∧ q.1 - p.1 ≤ r) ∧
@@ -455,7 +282,7 @@ private theorem ball_coord_bounds {p q : Pt3} {r : CReal} (hr : (0 : CReal) < r)
     grind
   exact ⟨cReal_abs_le_of_sq_lt hr hx, cReal_abs_le_of_sq_lt hr hy, cReal_abs_le_of_sq_lt hr hz⟩
 
-private theorem evalPlaneReal_lipschitz (pl : Plane3D) (p q : Pt3) {r : CReal}
+public theorem evalPlaneReal_lipschitz (pl : Plane3D) (p q : Pt3) {r : CReal}
     (hr : (0 : CReal) < r) (hb : Ball p r q) :
     -((CReal.ofRat (((pl.a.natAbs + pl.b.natAbs + pl.c.natAbs : Nat) : Rat)) + (1 : CReal)) * r) <
       evalPlaneReal q pl - evalPlaneReal p pl ∧
@@ -519,7 +346,7 @@ public theorem planeNegOpen_open (pl : Plane3D) {p : Pt3} (hp : PlaneNegOpen pl 
     grind
   have hneg : (0 : CReal) < -evalPlaneReal p pl := by unfold PlaneNegOpen at hp; grind
   let r : CReal := (-evalPlaneReal p pl) / L
-  have hr : (0 : CReal) < r := bsp_div_pos hneg hLpos
+  have hr : (0 : CReal) < r := creal_div_pos hneg hLpos
   refine ⟨r, hr, fun q hq => ?_⟩
   have hlip := evalPlaneReal_lipschitz pl p q hr hq
   have hLr : L * r = -evalPlaneReal p pl := by
@@ -569,13 +396,13 @@ public theorem planeZeroSet_isClosed3 (pl : Plane3D) : IsClosed3 (PlaneZeroSet p
 public theorem planeZeroSet_emptyInterior3 {pl : Plane3D} (hnz : pl.NonZero) :
     EmptyInterior3 (PlaneZeroSet pl) := by
   intro p ⟨r, hr, hball⟩
-  have hp0 : evalPlaneReal p pl = 0 := hball p (bsp_ball_self hr)
+  have hp0 : evalPlaneReal p pl = 0 := hball p (at_ball_self hr)
   let h : CReal := r / (2 : CReal)
-  have hhpos : (0 : CReal) < h := bsp_half_pos hr
+  have hhpos : (0 : CReal) < h := at_half_pos hr
   have hhsq : h * h < r * r := by
     have hlt : h < r := by dsimp only [h]; grind
-    have h1 := bsp_mul_lt_of_pos_right hlt hhpos
-    have h2 := bsp_mul_lt_of_pos_left hlt hr
+    have h1 := at_mul_lt_of_pos_right hlt hhpos
+    have h2 := at_mul_lt_of_pos_left hlt hr
     grind
   rcases hnz with ha | hb | hc
   · let q : Pt3 := (p.1 + h, p.2.1, p.2.2)
@@ -631,129 +458,7 @@ private theorem isClosed3_false : IsClosed3 (fun _ : Pt3 => False) := by
 
 private theorem emptyInterior3_false : EmptyInterior3 (fun _ : Pt3 => False) := by
   intro p ⟨r, hr, hb⟩
-  exact hb p (bsp_ball_self hr)
-
-private theorem not_closure_iff_bsp {K : Set3} {p : Pt3} :
-    ¬ Closure K p ↔ ∃ r : CReal, (0 : CReal) < r ∧ ∀ q : Pt3, Ball p r q → ¬ K q := by
-  constructor
-  · intro hnc
-    apply Classical.byContradiction
-    intro hno
-    apply hnc
-    intro r hr
-    apply Classical.byContradiction
-    intro hnone
-    apply hno
-    exact ⟨r, hr, fun q hq hKq => hnone ⟨q, hq, hKq⟩⟩
-  · rintro ⟨r, hr, hout⟩ hc
-    obtain ⟨q, hq, hKq⟩ := hc r hr
-    exact hout q hq hKq
-
-private theorem exists_min_pos_bsp {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    ∃ r : CReal, (0 : CReal) < r ∧ r ≤ a ∧ r ≤ b := by
-  rcases CReal.le_total a b with h | h
-  · exact ⟨a, ha, CReal.le_refl a, h⟩
-  · exact ⟨b, hb, h, CReal.le_refl b⟩
-
-private theorem emptyInterior3_union_closed_bsp {K1 K2 : Set3}
-    (hK1c : IsClosed3 K1) (hK1e : EmptyInterior3 K1) (hK2e : EmptyInterior3 K2) :
-    EmptyInterior3 (fun p => K1 p ∨ K2 p) := by
-  intro p ⟨r, hr, hball⟩
-  have hex : ∃ q : Pt3, Ball p r q ∧ ¬ K1 q := by
-    apply Classical.byContradiction
-    intro hall
-    apply hK1e p
-    refine ⟨r, hr, fun q hq => Classical.byContradiction fun hn => hall ⟨q, hq, hn⟩⟩
-  obtain ⟨q, hq, hnK1q⟩ := hex
-  obtain ⟨δ1, hδ1, hout1⟩ := not_closure_iff_bsp.mp (fun hcl => hnK1q (hK1c q hcl))
-  obtain ⟨δ2, hδ2, hsub2⟩ := bsp_ball_sub_ball hr hq
-  obtain ⟨δ, hδ, hle1, hle2⟩ := exists_min_pos_bsp hδ1 hδ2
-  apply hK2e q
-  refine ⟨δ, hδ, fun w hw => ?_⟩
-  have h12 := hball w (hsub2 w (bsp_ball_mono hδ.1 hle2 hw))
-  have hn1 := hout1 w (bsp_ball_mono hδ.1 hle1 hw)
-  exact h12.elim (fun hk1 => absurd hk1 hn1) id
-
-private theorem isClosed3_closure_bsp (S : Set3) : IsClosed3 (Closure S) := by
-  intro p hp r hr
-  have hr2 : (0 : CReal) < r / (2 : CReal) := bsp_half_pos hr
-  obtain ⟨q, hq, hCq⟩ := hp (r / (2 : CReal)) hr2
-  obtain ⟨z, hz, hSz⟩ := hCq (r / (2 : CReal)) hr2
-  exact ⟨z, bsp_ball_triangle_half hr hq hz, hSz⟩
-
-private theorem isClosed3_union_bsp {S T : Set3} (hS : IsClosed3 S) (hT : IsClosed3 T) :
-    IsClosed3 (fun p => S p ∨ T p) := by
-  intro p hcl
-  apply Classical.byContradiction
-  intro hneither
-  have hnS : ¬ S p := fun h => hneither (Or.inl h)
-  have hnT : ¬ T p := fun h => hneither (Or.inr h)
-  obtain ⟨r1, hr1, h1⟩ := not_closure_iff_bsp.mp (fun h => hnS (hS p h))
-  obtain ⟨r2, hr2, h2⟩ := not_closure_iff_bsp.mp (fun h => hnT (hT p h))
-  obtain ⟨r, hrpos, hr_le1, hr_le2⟩ := exists_min_pos_bsp hr1 hr2
-  obtain ⟨q, hq, hSTq⟩ := hcl r hrpos
-  rcases hSTq with hSq | hTq
-  · exact h1 q (bsp_ball_mono hrpos.1 hr_le1 hq) hSq
-  · exact h2 q (bsp_ball_mono hrpos.1 hr_le2 hq) hTq
-
-private theorem dense_agreement_imp_bsp {S T K : Set3}
-    (hS : IsRegularClosed S) (hT : IsRegularClosed T)
-    (hKclosed : IsClosed3 K) (hKemp : EmptyInterior3 K)
-    (hAgree : ∀ p : Pt3, ¬ K p → S p → T p) :
-    ∀ p : Pt3, S p → T p := by
-  intro p hSp
-  have hClIntS : Closure (Interior S) p := (hS p).mp hSp
-  apply (hT p).mpr
-  intro r hr
-  have hr2 : (0 : CReal) < r / (2 : CReal) := bsp_half_pos hr
-  obtain ⟨q, hpq, hIntSq⟩ := hClIntS (r / (2 : CReal)) hr2
-  obtain ⟨r1, hr1, hBallS⟩ := hIntSq
-  obtain ⟨ρ, hρpos, hρ_le_r2, hρ_le_r1⟩ := exists_min_pos_bsp hr2 hr1
-  have hex_z : ∃ z : Pt3, Ball q ρ z ∧ ¬ K z := by
-    apply Classical.byContradiction
-    intro hall
-    apply hKemp q
-    refine ⟨ρ, hρpos, fun z hz => ?_⟩
-    apply Classical.byContradiction
-    intro hnKz
-    exact hall ⟨z, hz, hnKz⟩
-  obtain ⟨z, hqz, hnKz⟩ := hex_z
-  have hpz : Ball p r z :=
-    bsp_ball_triangle_half hr hpq (bsp_ball_mono hρpos.1 hρ_le_r2 hqz)
-  obtain ⟨δ1, hδ1pos, hδ1sub⟩ := bsp_ball_sub_ball hρpos hqz
-  obtain ⟨δ2, hδ2pos, hδ2out⟩ := not_closure_iff_bsp.mp (fun hcl => hnKz (hKclosed z hcl))
-  obtain ⟨δ, hδpos, hδ_le1, hδ_le2⟩ := exists_min_pos_bsp hδ1pos hδ2pos
-  refine ⟨z, hpz, ⟨δ, hδpos, fun w hzw => ?_⟩⟩
-  have hqw : Ball q ρ w := hδ1sub w (bsp_ball_mono hδpos.1 hδ_le1 hzw)
-  have hSw : S w := hBallS w (bsp_ball_mono hρpos.1 hρ_le_r1 hqw)
-  have hnKw : ¬ K w := hδ2out w (bsp_ball_mono hδpos.1 hδ_le2 hzw)
-  exact hAgree w hnKw hSw
-
-private theorem dense_agreement_uniqueness_bsp {S T K : Set3}
-    (hS : IsRegularClosed S) (hT : IsRegularClosed T)
-    (hKclosed : IsClosed3 K) (hKemp : EmptyInterior3 K)
-    (hAgree : ∀ p : Pt3, ¬ K p → (S p ↔ T p)) :
-    SetEq3 S T := fun p =>
-  ⟨dense_agreement_imp_bsp hS hT hKclosed hKemp (fun q hq h => (hAgree q hq).mp h) p,
-   dense_agreement_imp_bsp hT hS hKclosed hKemp (fun q hq h => (hAgree q hq).mpr h) p⟩
-
-private theorem isRegularClosed_regularize_bsp (U : Set3) : IsRegularClosed (Regularize U) := by
-  intro p
-  constructor
-  · intro hp r hr
-    obtain ⟨q, hq, ⟨rq, hrq, hqb⟩⟩ := hp r hr
-    refine ⟨q, hq, ⟨rq, hrq, fun z hz r2 hr2 => ?_⟩⟩
-    obtain ⟨δ, hδ, hsub⟩ := bsp_ball_sub_ball hrq hz
-    exact ⟨z, bsp_ball_self hr2, ⟨δ, hδ, fun w hw => hqb w (hsub w hw)⟩⟩
-  · intro hp
-    apply isClosed3_closure_bsp (Interior U) p
-    intro r hr
-    obtain ⟨q, hq, ⟨rq, hrq, hqb⟩⟩ := hp r hr
-    exact ⟨q, hq, hqb q (bsp_ball_self hrq)⟩
-
-private theorem isRegularClosed_regOp_bsp (op : BoolOp) (S_A S_B : Set3) :
-    IsRegularClosed (RegOp op S_A S_B) := by
-  cases op <;> exact isRegularClosed_regularize_bsp _
+  exact hb p (at_ball_self hr)
 
 /-- The union of all splitting planes in any `BspTree` is closed in `CReal³`. -/
 public theorem bspPlanesSet_isClosed3 : ∀ (t : BspTree), IsClosed3 t.planesSet
@@ -777,14 +482,9 @@ private theorem interior_inter_bsp {S T : Set3} {p : Pt3}
     (hS : Interior S p) (hT : Interior T p) : Interior (fun q => S q ∧ T q) p := by
   obtain ⟨r1, hr1, hb1⟩ := hS
   obtain ⟨r2, hr2, hb2⟩ := hT
-  obtain ⟨r, hr, hle1, hle2⟩ := exists_min_pos_bsp hr1 hr2
+  obtain ⟨r, hr, hle1, hle2⟩ := at_exists_min_pos hr1 hr2
   exact ⟨r, hr, fun q hq =>
-    ⟨hb1 q (bsp_ball_mono hr.1 hle1 hq), hb2 q (bsp_ball_mono hr.1 hle2 hq)⟩⟩
-
-private theorem interior_mono_bsp {S T : Set3} (hsub : ∀ p, S p → T p) {p : Pt3}
-    (h : Interior S p) : Interior T p := by
-  obtain ⟨r, hr, hb⟩ := h
-  exact ⟨r, hr, fun q hq => hsub q (hb q hq)⟩
+    ⟨hb1 q (at_ball_mono hr.1 hle1 hq), hb2 q (at_ball_mono hr.1 hle2 hq)⟩⟩
 
 /-- `t.InOpenSet` is an open set in `CReal³`. -/
 public theorem bspInOpenSet_open : ∀ (t : BspTree) {p : Pt3},
@@ -794,10 +494,10 @@ public theorem bspInOpenSet_open : ∀ (t : BspTree) {p : Pt3},
       rcases hp with ⟨hlt, hneg⟩ | ⟨hgt, hpos⟩
       · have h1 := planeNegOpen_open pl hlt
         have h2 := bspInOpenSet_open neg hneg
-        exact interior_mono_bsp (fun _ h => Or.inl h) (interior_inter_bsp h1 h2)
+        exact at_interior_mono (fun _ h => Or.inl h) (interior_inter_bsp h1 h2)
       · have h1 := planePosOpen_open pl hgt
         have h2 := bspInOpenSet_open pos hpos
-        exact interior_mono_bsp (fun _ h => Or.inr h) (interior_inter_bsp h1 h2)
+        exact at_interior_mono (fun _ h => Or.inr h) (interior_inter_bsp h1 h2)
 
 /-- Outside `t.planesSet`, the complement of `t.InOpenSet` is also open around `p`. -/
 public theorem bspInOpenSet_neg_open : ∀ (t : BspTree) {p : Pt3},
@@ -812,7 +512,7 @@ public theorem bspInOpenSet_neg_open : ∀ (t : BspTree) {p : Pt3},
         have hnNeg : ¬ neg.InOpenSet p := fun h => hout (Or.inl ⟨hlt, h⟩)
         have h1 := planeNegOpen_open pl hlt
         have h2 := bspInOpenSet_neg_open neg hoffNeg hnNeg
-        exact interior_mono_bsp (fun q ⟨hqlt, hqn⟩ hmem => by
+        exact at_interior_mono (fun q ⟨hqlt, hqn⟩ hmem => by
           rcases hmem with ⟨_, hmemN⟩ | ⟨hqgt, _⟩
           · exact hqn hmemN
           · unfold PlaneNegOpen at hqlt; grind) (interior_inter_bsp h1 h2)
@@ -820,14 +520,14 @@ public theorem bspInOpenSet_neg_open : ∀ (t : BspTree) {p : Pt3},
         have hnPos : ¬ pos.InOpenSet p := fun h => hout (Or.inr ⟨hgt, h⟩)
         have h1 := planePosOpen_open pl hgt
         have h2 := bspInOpenSet_neg_open pos hoffPos hnPos
-        exact interior_mono_bsp (fun q ⟨hqgt, hqp⟩ hmem => by
+        exact at_interior_mono (fun q ⟨hqgt, hqp⟩ hmem => by
           rcases hmem with ⟨hqlt, _⟩ | ⟨_, hmemP⟩
           · unfold PlanePosOpen at hqgt; grind
           · exact hqp hmemP) (interior_inter_bsp h1 h2)
 
 /-- Every `BspTree.toSet3` is regular closed in `CReal³`. -/
 public theorem bspToSet3_isRegularClosed (t : BspTree) : IsRegularClosed t.toSet3 :=
-  isRegularClosed_regularize_bsp t.InOpenSet
+  at_isRegularClosed_regularize t.InOpenSet
 
 /-- Outside `t.planesSet`, `t.toSet3` agrees identically with `t.InOpenSet`. -/
 public theorem bspToSet3_iff_inOpenSet_off_planes (t : BspTree) {p : Pt3}
@@ -839,9 +539,9 @@ public theorem bspToSet3_iff_inOpenSet_off_planes (t : BspTree) {p : Pt3}
     obtain ⟨r, hr, hball⟩ := bspInOpenSet_neg_open t hoff hout
     obtain ⟨q, hq, hint⟩ := hp r hr
     obtain ⟨rq, hrq, hqball⟩ := hint
-    exact hball q hq (hqball q (bsp_ball_self hrq))
+    exact hball q hq (hqball q (at_ball_self hrq))
   · intro hp r hr
-    exact ⟨p, bsp_ball_self hr, bspInOpenSet_open t hp⟩
+    exact ⟨p, at_ball_self hr, bspInOpenSet_open t hp⟩
 
 /-- `bspComplement` preserves `AllNonZero`. -/
 public theorem bspComplement_allNonZero : ∀ {t : BspTree}, t.AllNonZero →
@@ -1083,7 +783,7 @@ private theorem bspPrune_planesSet_sub : ∀ (t : BspTree) (p : Pt3),
 
 private theorem regularize_iff_of_open_local {U : Set3} {p : Pt3}
     (hopen : Interior U p) : Regularize U p :=
-  fun _ hr => ⟨p, bsp_ball_self hr, hopen⟩
+  fun _ hr => ⟨p, at_ball_self hr, hopen⟩
 
 private theorem not_regularize_of_open_comp {U : Set3} {p : Pt3}
     (hopen : Interior (fun q => ¬ U q) p) : ¬ Regularize U p := by
@@ -1091,7 +791,7 @@ private theorem not_regularize_of_open_comp {U : Set3} {p : Pt3}
   obtain ⟨r, hr, hball⟩ := hopen
   obtain ⟨q, hq, hint⟩ := hreg r hr
   obtain ⟨rq, hrq, hqball⟩ := hint
-  exact hball q hq (hqball q (bsp_ball_self hrq))
+  exact hball q hq (hqball q (at_ball_self hrq))
 
 private theorem regOp_iff_off_planes (op : BoolOp) (a b : BspTree) {p : Pt3}
     (hoffA : ¬ a.planesSet p) (hoffB : ¬ b.planesSet p) :
@@ -1103,35 +803,35 @@ private theorem regOp_iff_off_planes (op : BoolOp) (a b : BspTree) {p : Pt3}
   have hA_iff := bspToSet3_iff_inOpenSet_off_planes a hoffA
   have hB_iff := bspToSet3_iff_inOpenSet_off_planes b hoffB
   have hInA_open : a.InOpenSet p → Interior a.toSet3 p := fun h =>
-    interior_mono_bsp (fun q hq => fun _ hr => ⟨q, bsp_ball_self hr, bspInOpenSet_open a hq⟩)
+    at_interior_mono (fun q hq => fun _ hr => ⟨q, at_ball_self hr, bspInOpenSet_open a hq⟩)
       (bspInOpenSet_open a h)
   have hOutA_open : ¬ a.InOpenSet p → Interior (fun q => ¬ a.toSet3 q) p := fun h => by
     obtain ⟨r, hr, hb⟩ := bspInOpenSet_neg_open a hoffA h
     refine ⟨r, hr, fun q hq hAq => ?_⟩
-    obtain ⟨δ, hδ, hsub⟩ := bsp_ball_sub_ball hr hq
+    obtain ⟨δ, hδ, hsub⟩ := at_ball_sub_ball hr hq
     obtain ⟨z, hz, hint⟩ := hAq δ hδ
     obtain ⟨rz, hrz, hzb⟩ := hint
-    exact hb z (hsub z hz) (hzb z (bsp_ball_self hrz))
+    exact hb z (hsub z hz) (hzb z (at_ball_self hrz))
   have hInB_open : b.InOpenSet p → Interior b.toSet3 p := fun h =>
-    interior_mono_bsp (fun q hq => fun _ hr => ⟨q, bsp_ball_self hr, bspInOpenSet_open b hq⟩)
+    at_interior_mono (fun q hq => fun _ hr => ⟨q, at_ball_self hr, bspInOpenSet_open b hq⟩)
       (bspInOpenSet_open b h)
   have hOutB_open : ¬ b.InOpenSet p → Interior (fun q => ¬ b.toSet3 q) p := fun h => by
     obtain ⟨r, hr, hb⟩ := bspInOpenSet_neg_open b hoffB h
     refine ⟨r, hr, fun q hq hBq => ?_⟩
-    obtain ⟨δ, hδ, hsub⟩ := bsp_ball_sub_ball hr hq
+    obtain ⟨δ, hδ, hsub⟩ := at_ball_sub_ball hr hq
     obtain ⟨z, hz, hint⟩ := hBq δ hδ
     obtain ⟨rz, hrz, hzb⟩ := hint
-    exact hb z (hsub z hz) (hzb z (bsp_ball_self hrz))
+    exact hb z (hsub z hz) (hzb z (at_ball_self hrz))
   cases op
   · simp only [RegOp, RegUnion]
     by_cases hA : a.InOpenSet p
     · exact ⟨fun _ => Or.inl hA, fun _ =>
-        regularize_iff_of_open_local (interior_mono_bsp (fun _ h => Or.inl h) (hInA_open hA))⟩
+        regularize_iff_of_open_local (at_interior_mono (fun _ h => Or.inl h) (hInA_open hA))⟩
     · by_cases hB : b.InOpenSet p
       · exact ⟨fun _ => Or.inr hB, fun _ =>
-          regularize_iff_of_open_local (interior_mono_bsp (fun _ h => Or.inr h) (hInB_open hB))⟩
+          regularize_iff_of_open_local (at_interior_mono (fun _ h => Or.inr h) (hInB_open hB))⟩
       · have hboth : Interior (fun q => ¬ (a.toSet3 q ∨ b.toSet3 q)) p :=
-          interior_mono_bsp (fun _ ⟨hna, hnb⟩ h => h.elim hna hnb)
+          at_interior_mono (fun _ ⟨hna, hnb⟩ h => h.elim hna hnb)
             (interior_inter_bsp (hOutA_open hA) (hOutB_open hB))
         exact ⟨fun hr => False.elim (not_regularize_of_open_comp hboth hr),
                fun h => h.elim (fun x => False.elim (hA x)) (fun x => False.elim (hB x))⟩
@@ -1141,33 +841,33 @@ private theorem regOp_iff_off_planes (op : BoolOp) (a b : BspTree) {p : Pt3}
       · exact ⟨fun _ => ⟨hA, hB⟩, fun _ =>
           regularize_iff_of_open_local (interior_inter_bsp (hInA_open hA) (hInB_open hB))⟩
       · have hnot : Interior (fun q => ¬ (a.toSet3 q ∧ b.toSet3 q)) p :=
-          interior_mono_bsp (fun _ hnb ⟨_, hb⟩ => hnb hb) (hOutB_open hB)
+          at_interior_mono (fun _ hnb ⟨_, hb⟩ => hnb hb) (hOutB_open hB)
         exact ⟨fun hr => False.elim (not_regularize_of_open_comp hnot hr),
                fun ⟨_, hb⟩ => False.elim (hB hb)⟩
     · have hnot : Interior (fun q => ¬ (a.toSet3 q ∧ b.toSet3 q)) p :=
-        interior_mono_bsp (fun _ hna ⟨ha, _⟩ => hna ha) (hOutA_open hA)
+        at_interior_mono (fun _ hna ⟨ha, _⟩ => hna ha) (hOutA_open hA)
       exact ⟨fun hr => False.elim (not_regularize_of_open_comp hnot hr),
              fun ⟨ha, _⟩ => False.elim (hA ha)⟩
   · simp only [RegOp, RegDiff]
     by_cases hA : a.InOpenSet p
     · by_cases hB : b.InOpenSet p
       · have hnot : Interior (fun q => ¬ (a.toSet3 q ∧ ¬ b.toSet3 q)) p :=
-          interior_mono_bsp (fun _ hb ⟨_, hnb⟩ => hnb hb) (hInB_open hB)
+          at_interior_mono (fun _ hb ⟨_, hnb⟩ => hnb hb) (hInB_open hB)
         exact ⟨fun hr => False.elim (not_regularize_of_open_comp hnot hr),
                fun ⟨_, hnb⟩ => False.elim (hnb hB)⟩
       · exact ⟨fun _ => ⟨hA, hB⟩, fun _ =>
           regularize_iff_of_open_local (interior_inter_bsp (hInA_open hA) (hOutB_open hB))⟩
     · have hnot : Interior (fun q => ¬ (a.toSet3 q ∧ ¬ b.toSet3 q)) p :=
-        interior_mono_bsp (fun _ hna ⟨ha, _⟩ => hna ha) (hOutA_open hA)
+        at_interior_mono (fun _ hna ⟨ha, _⟩ => hna ha) (hOutA_open hA)
       exact ⟨fun hr => False.elim (not_regularize_of_open_comp hnot hr),
              fun ⟨ha, _⟩ => False.elim (hA ha)⟩
 
 /-- **Exact Full-`ℝ³` Regularized `Set3` Complement Homomorphism.** -/
 public theorem bspComplement_toSet3 {t : BspTree} (ht : t.AllNonZero) :
     SetEq3 (bspComplement t).toSet3 (Regularize (fun p => ¬ t.toSet3 p)) := by
-  refine dense_agreement_uniqueness_bsp
+  refine at_dense_agreement_uniqueness
     (bspToSet3_isRegularClosed (bspComplement t))
-    (isRegularClosed_regularize_bsp _)
+    (at_isRegularClosed_regularize _)
     (bspPlanesSet_isClosed3 t)
     (bspPlanesSet_emptyInterior3 ht) ?_
   intro p hoff
@@ -1176,18 +876,18 @@ public theorem bspComplement_toSet3 {t : BspTree} (ht : t.AllNonZero) :
   rw [bspToSet3_iff_inOpenSet_off_planes (bspComplement t) hoffC, bspComplement_eval t hoff]
   by_cases hIn : t.InOpenSet p
   · have hInOpen : Interior t.toSet3 p :=
-      interior_mono_bsp (fun q hq => fun _ hr => ⟨q, bsp_ball_self hr, bspInOpenSet_open t hq⟩)
+      at_interior_mono (fun q hq => fun _ hr => ⟨q, at_ball_self hr, bspInOpenSet_open t hq⟩)
         (bspInOpenSet_open t hIn)
     have hNot : ¬ Regularize (fun q => ¬ t.toSet3 q) p :=
-      not_regularize_of_open_comp (interior_mono_bsp (fun _ h hn => hn h) hInOpen)
+      not_regularize_of_open_comp (at_interior_mono (fun _ h hn => hn h) hInOpen)
     exact ⟨fun h => False.elim (h hIn), fun hr => False.elim (hNot hr)⟩
   · have hOutOpen : Interior (fun q => ¬ t.toSet3 q) p := by
       obtain ⟨r, hr, hb⟩ := bspInOpenSet_neg_open t hoff hIn
       refine ⟨r, hr, fun q hq hTq => ?_⟩
-      obtain ⟨δ, hδ, hsub⟩ := bsp_ball_sub_ball hr hq
+      obtain ⟨δ, hδ, hsub⟩ := at_ball_sub_ball hr hq
       obtain ⟨z, hz, hint⟩ := hTq δ hδ
       obtain ⟨rz, hrz, hzb⟩ := hint
-      exact hb z (hsub z hz) (hzb z (bsp_ball_self hrz))
+      exact hb z (hsub z hz) (hzb z (at_ball_self hrz))
     exact ⟨fun _ => regularize_iff_of_open_local hOutOpen, fun _ => hIn⟩
 
 /-- **Exact Full-`ℝ³` Regularized `Set3` Boolean Homomorphism (`bspApplyOp`).**
@@ -1198,7 +898,7 @@ public theorem bspApplyOp_toSet3 (op : BoolOp) {a b : BspTree}
     (ha : a.AllNonZero) (hb : b.AllNonZero) :
     SetEq3 (bspApplyOp op a b).toSet3 (RegOp op a.toSet3 b.toSet3) := by
   let K : Set3 := fun p => a.planesSet p ∨ b.planesSet p
-  refine dense_agreement_uniqueness_bsp
+  refine at_dense_agreement_uniqueness
     (bspToSet3_isRegularClosed (bspApplyOp op a b))
     (isRegularClosed_regOp_bsp op a.toSet3 b.toSet3)
     (isClosed3_union_bsp (bspPlanesSet_isClosed3 a) (bspPlanesSet_isClosed3 b))
@@ -1234,7 +934,7 @@ public theorem bspDiff_toSet3 {a b : BspTree} (ha : a.AllNonZero) (hb : b.AllNon
 /-- **Exact Full-`ℝ³` Regularized `Set3` Pruning Equivalence.** -/
 public theorem bspPrune_toSet3 {t : BspTree} (ht : t.AllNonZero) :
     SetEq3 (bspPrune t).toSet3 t.toSet3 := by
-  refine dense_agreement_uniqueness_bsp
+  refine at_dense_agreement_uniqueness
     (bspToSet3_isRegularClosed (bspPrune t))
     (bspToSet3_isRegularClosed t)
     (bspPlanesSet_isClosed3 t)
@@ -1254,14 +954,14 @@ public theorem bspDiff_self_empty {a : BspTree} (ha : a.AllNonZero) :
   constructor
   · intro hr
     obtain ⟨q, _, ⟨rq, hrq, hqb⟩⟩ := hr (1 : CReal) cReal_zero_lt_one
-    have ⟨hA, hnA⟩ := hqb q (bsp_ball_self hrq)
+    have ⟨hA, hnA⟩ := hqb q (at_ball_self hrq)
     exact hnA hA
   · intro hf; exact False.elim hf
 
 /-- Algebraic `Set3` identity: `A ∪ A = A` for every non-degenerate BSP solid `A`. -/
 public theorem bspUnion_self_idemp {a : BspTree} (ha : a.AllNonZero) :
     SetEq3 (bspUnion a a).toSet3 a.toSet3 := by
-  refine dense_agreement_uniqueness_bsp
+  refine at_dense_agreement_uniqueness
     (bspToSet3_isRegularClosed (bspUnion a a))
     (bspToSet3_isRegularClosed a)
     (bspPlanesSet_isClosed3 a)
@@ -1277,7 +977,7 @@ public theorem bspUnion_self_idemp {a : BspTree} (ha : a.AllNonZero) :
 /-- Algebraic `Set3` identity: `A ∩ A = A` for every non-degenerate BSP solid `A`. -/
 public theorem bspInter_self_idemp {a : BspTree} (ha : a.AllNonZero) :
     SetEq3 (bspInter a a).toSet3 a.toSet3 := by
-  refine dense_agreement_uniqueness_bsp
+  refine at_dense_agreement_uniqueness
     (bspToSet3_isRegularClosed (bspInter a a))
     (bspToSet3_isRegularClosed a)
     (bspPlanesSet_isClosed3 a)
@@ -1373,13 +1073,13 @@ public theorem bspTreeEvalInt_sound : ∀ (t : BspTree) (p : Pt3Int),
                 fun h => by simp [bspTreeEvalInt] at h, Or.inl rfl⟩
         refine ⟨by simp [BspTree.InOpenSet], fun hr => ?_⟩
         obtain ⟨q, _, ⟨rq, hrq, hqb⟩⟩ := hr (1 : CReal) cReal_zero_lt_one
-        have h := hqb q (bsp_ball_self hrq)
+        have h := hqb q (at_ball_self hrq)
         simp [BspTree.InOpenSet] at h
       · refine ⟨fun _ => ?_, fun h => by simp [bspTreeEvalInt] at h,
                 fun h => by simp [bspTreeEvalInt] at h, Or.inr (Or.inl rfl)⟩
         refine ⟨by simp [BspTree.InOpenSet],
                 ⟨(1 : CReal), cReal_zero_lt_one, fun q _ _ hr =>
-                  ⟨q, bsp_ball_self hr, (1 : CReal), cReal_zero_lt_one, fun _ _ => rfl⟩⟩⟩
+                  ⟨q, at_ball_self hr, (1 : CReal), cReal_zero_lt_one, fun _ _ => rfl⟩⟩⟩
   | .node pl neg pos, p => by
       have hEval := evalPlaneReal_pt3OfInt p pl
       have hNeg := bspTreeEvalInt_sound neg p
@@ -1395,8 +1095,8 @@ public theorem bspTreeEvalInt_sound : ∀ (t : BspTree) (p : Pt3Int),
         · obtain ⟨hIn, hInt⟩ := hNeg.1 h1
           have hOpen : (BspTree.node pl neg pos).InOpenSet (pt3OfInt p) := Or.inl ⟨hltR, hIn⟩
           refine ⟨hOpen, ?_⟩
-          exact interior_mono_bsp
-            (fun q hq _ hr => ⟨q, bsp_ball_self hr, bspInOpenSet_open _ hq⟩)
+          exact at_interior_mono
+            (fun q hq _ hr => ⟨q, at_ball_self hr, bspInOpenSet_open _ hq⟩)
             (bspInOpenSet_open _ hOpen)
         · obtain ⟨hOut, hNotSet⟩ := hNeg.2.1 h0
           refine ⟨fun hm => hm.elim (fun ⟨_, h⟩ => hOut h) (fun ⟨hgt, _⟩ => hngtR hgt), ?_⟩
@@ -1404,14 +1104,14 @@ public theorem bspTreeEvalInt_sound : ∀ (t : BspTree) (p : Pt3Int),
           obtain ⟨r1, hr1, hb1⟩ := planeNegOpen_open pl hltR
           apply hNotSet
           intro r hr
-          obtain ⟨ρ, hρ, hle1, hle2⟩ := exists_min_pos_bsp hr1 hr
+          obtain ⟨ρ, hρ, hle1, hle2⟩ := at_exists_min_pos hr1 hr
           obtain ⟨q, hq, ⟨rq, hrq, hqb⟩⟩ := hSet ρ hρ
-          obtain ⟨δ, hδ, hsub⟩ := bsp_ball_sub_ball hρ hq
-          obtain ⟨ε, hε, hleδ, hlerq⟩ := exists_min_pos_bsp hδ hrq
-          refine ⟨q, bsp_ball_mono hρ.1 hle2 hq, ⟨ε, hε, fun z hz => ?_⟩⟩
+          obtain ⟨δ, hδ, hsub⟩ := at_ball_sub_ball hρ hq
+          obtain ⟨ε, hε, hleδ, hlerq⟩ := at_exists_min_pos hδ hrq
+          refine ⟨q, at_ball_mono hρ.1 hle2 hq, ⟨ε, hε, fun z hz => ?_⟩⟩
           have hzNeg : evalPlaneReal z pl < (0 : CReal) :=
-            hb1 z (bsp_ball_mono hρ.1 hle1 (hsub z (bsp_ball_mono hε.1 hleδ hz)))
-          have hzIn := hqb z (bsp_ball_mono hε.1 hlerq hz)
+            hb1 z (at_ball_mono hρ.1 hle1 (hsub z (at_ball_mono hε.1 hleδ hz)))
+          have hzIn := hqb z (at_ball_mono hε.1 hlerq hz)
           rcases hzIn with ⟨_, hzN⟩ | ⟨hzGt, _⟩
           · exact hzN
           · grind
@@ -1426,8 +1126,8 @@ public theorem bspTreeEvalInt_sound : ∀ (t : BspTree) (p : Pt3Int),
           · obtain ⟨hIn, _⟩ := hPos.1 h1
             have hOpen : (BspTree.node pl neg pos).InOpenSet (pt3OfInt p) := Or.inr ⟨hgtR, hIn⟩
             refine ⟨hOpen, ?_⟩
-            exact interior_mono_bsp
-              (fun q hq _ hr => ⟨q, bsp_ball_self hr, bspInOpenSet_open _ hq⟩)
+            exact at_interior_mono
+              (fun q hq _ hr => ⟨q, at_ball_self hr, bspInOpenSet_open _ hq⟩)
               (bspInOpenSet_open _ hOpen)
           · obtain ⟨hOut, hNotSet⟩ := hPos.2.1 h0
             refine ⟨fun hm => hm.elim (fun ⟨hlt', _⟩ => hnltR hlt') (fun ⟨_, h⟩ => hOut h), ?_⟩
@@ -1435,14 +1135,14 @@ public theorem bspTreeEvalInt_sound : ∀ (t : BspTree) (p : Pt3Int),
             obtain ⟨r1, hr1, hb1⟩ := planePosOpen_open pl hgtR
             apply hNotSet
             intro r hr
-            obtain ⟨ρ, hρ, hle1, hle2⟩ := exists_min_pos_bsp hr1 hr
+            obtain ⟨ρ, hρ, hle1, hle2⟩ := at_exists_min_pos hr1 hr
             obtain ⟨q, hq, ⟨rq, hrq, hqb⟩⟩ := hSet ρ hρ
-            obtain ⟨δ, hδ, hsub⟩ := bsp_ball_sub_ball hρ hq
-            obtain ⟨ε, hε, hleδ, hlerq⟩ := exists_min_pos_bsp hδ hrq
-            refine ⟨q, bsp_ball_mono hρ.1 hle2 hq, ⟨ε, hε, fun z hz => ?_⟩⟩
+            obtain ⟨δ, hδ, hsub⟩ := at_ball_sub_ball hρ hq
+            obtain ⟨ε, hε, hleδ, hlerq⟩ := at_exists_min_pos hδ hrq
+            refine ⟨q, at_ball_mono hρ.1 hle2 hq, ⟨ε, hε, fun z hz => ?_⟩⟩
             have hzPos : (0 : CReal) < evalPlaneReal z pl :=
-              hb1 z (bsp_ball_mono hρ.1 hle1 (hsub z (bsp_ball_mono hε.1 hleδ hz)))
-            have hzIn := hqb z (bsp_ball_mono hε.1 hlerq hz)
+              hb1 z (at_ball_mono hρ.1 hle1 (hsub z (at_ball_mono hε.1 hleδ hz)))
+            have hzIn := hqb z (at_ball_mono hε.1 hlerq hz)
             rcases hzIn with ⟨hzLt, _⟩ | ⟨_, hzP⟩
             · grind
             · exact hzP
@@ -2086,7 +1786,7 @@ public theorem bsp3dPruneNodes_wf {nodes : List Bsp3DNodeModel} (hwf : Bsp3DFlat
 public theorem bsp3dPruneNodes_toSet3 {nodes : List Bsp3DNodeModel} (hwf : Bsp3DFlatWf nodes) :
     SetEq3 (flatToBspTree (bsp3dPruneNodes nodes) 0).toSet3 (flatToBspTree nodes 0).toSet3 := by
   have ⟨_, hwfP, hPl, hEv⟩ := bsp3dPruneDown_sound nodes.length nodes hwf
-  refine dense_agreement_uniqueness_bsp
+  refine at_dense_agreement_uniqueness
     (bspToSet3_isRegularClosed _)
     (bspToSet3_isRegularClosed _)
     (bspPlanesSet_isClosed3 (flatToBspTree nodes 0))
@@ -2279,19 +1979,19 @@ public theorem planeEdgeSplitParam_unit (pl : Plane3D) (p q : Pt3)
         exact this.symm
       rw [hinv]; grind
     rw [heq]
-    refine ⟨bsp_div_pos hnum hden, ?_⟩
+    refine ⟨creal_div_pos hnum hden, ?_⟩
     have hlt : -dp < dq - dp := by dsimp only [dp, dq]; grind
     have hinv : (0 : CReal) < (dq - dp)⁻¹ :=
       (Lean.Grind.Field.IsOrdered.inv_pos_iff (a := dq - dp)).mpr hden
-    have hm := bsp_mul_lt_of_pos_right hlt hinv
+    have hm := at_mul_lt_of_pos_right hlt hinv
     rw [CReal.mul_inv_cancel hden.2.symm, ← CReal.div_eq_mul_inv] at hm
     exact hm
   · have hden : (0 : CReal) < dp - dq := by dsimp only [dp, dq]; grind
-    refine ⟨bsp_div_pos h1 hden, ?_⟩
+    refine ⟨creal_div_pos h1 hden, ?_⟩
     have hlt : dp < dp - dq := by dsimp only [dp, dq]; grind
     have hinv : (0 : CReal) < (dp - dq)⁻¹ :=
       (Lean.Grind.Field.IsOrdered.inv_pos_iff (a := dp - dq)).mpr hden
-    have hm := bsp_mul_lt_of_pos_right hlt hinv
+    have hm := at_mul_lt_of_pos_right hlt hinv
     rw [CReal.mul_inv_cancel hden.2.symm, ← CReal.div_eq_mul_inv] at hm
     exact hm
 

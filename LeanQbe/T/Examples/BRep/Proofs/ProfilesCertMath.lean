@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.BRep.Ref.ProfilesCert
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # Pure Mathematical Soundness & Edge-TNP Theorems for Phase-2 `ProfilesCert`
@@ -35,17 +36,9 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.BRep.Proofs
 
 open LeanQbe.T.Examples.BRep.Ref
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (int_sq_nonneg)
 
 /-! ## 1. Elementary `Int` Square & Non-Zero Helpers -/
-
-private theorem int_mul_self_nonneg_prof (x : Int) : 0 ≤ x * x := by
-  by_cases hx : 0 ≤ x
-  · exact Int.mul_nonneg hx hx
-  · have hnx : 0 ≤ -x := by omega
-    have : x * x = (-x) * (-x) := by
-      rw [Int.neg_mul_neg]
-    rw [this]
-    exact Int.mul_nonneg hnx hnx
 
 private theorem int_mul_self_pos_of_ne_zero_prof {x : Int} (hx : x ≠ 0) : 0 < x * x := by
   by_cases hpos : 0 < x
@@ -107,8 +100,8 @@ public theorem arc2d_sqDist_bounds {px py cx cy : Int}
     0 ≤ arcSqDist px py cx cy ∧ arcSqDist px py cx cy ≤ 2 * (2097152 * 2097152) := by
   unfold arcCoordBounded profArcCoordBound at hpx hpy hcx hcy
   unfold arcSqDist
-  have hx0 : 0 ≤ (px - cx) * (px - cx) := int_mul_self_nonneg_prof _
-  have hy0 : 0 ≤ (py - cy) * (py - cy) := int_mul_self_nonneg_prof _
+  have hx0 : 0 ≤ (px - cx) * (px - cx) := int_sq_nonneg _
+  have hy0 : 0 ≤ (py - cy) * (py - cy) := int_sq_nonneg _
   have hx1 : (px - cx) * (px - cx) ≤ 2097152 * 2097152 :=
     int_sq_le_prof (by omega) (by omega)
   have hy1 : (py - cy) * (py - cy) ≤ 2097152 * 2097152 :=
@@ -178,8 +171,8 @@ public theorem revolve_profile_bounds_sound {pts : List RevolveProfilePtModel} {
       rcases hClose (by omega) (by omega) with hr | hz
       · left; simp only [hmod]; subst hiEq; exact hr.symm
       · right; simp only [hmod]; subst hiEq; exact hz.symm
-  have hr0 := int_mul_self_nonneg_prof ((pts[(i + 1) % pts.length]'hj).r - (pts[i]'hi).r)
-  have hz0 := int_mul_self_nonneg_prof ((pts[(i + 1) % pts.length]'hj).z - (pts[i]'hi).z)
+  have hr0 := int_sq_nonneg ((pts[(i + 1) % pts.length]'hj).r - (pts[i]'hi).r)
+  have hz0 := int_sq_nonneg ((pts[(i + 1) % pts.length]'hj).z - (pts[i]'hi).z)
   rcases hNe with hr | hz
   · have hpos := int_mul_self_pos_of_ne_zero_prof (x := (pts[(i + 1) % pts.length]'hj).r -
       (pts[i]'hi).r) (by omega)
@@ -258,9 +251,9 @@ public theorem profHouseholder_terms_bounds {n v r : ProfVec3}
     hnz1 hnz2 hnz1 hnz2
   have hn2_0 : 0 ≤ profVec3NormSq n := by
     unfold profVec3NormSq profVec3Dot
-    have := int_mul_self_nonneg_prof n.x
-    have := int_mul_self_nonneg_prof n.y
-    have := int_mul_self_nonneg_prof n.z
+    have := int_sq_nonneg n.x
+    have := int_sq_nonneg n.y
+    have := int_sq_nonneg n.z
     omega
   have hn2_u : profVec3NormSq n ≤ 3 * 16777216 := by
     unfold profVec3NormSq profVec3Dot; omega
