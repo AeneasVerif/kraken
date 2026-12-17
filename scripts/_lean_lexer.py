@@ -908,7 +908,11 @@ def _try_spec_interp_str(
 
 
 def scan_lean(
-    src: str, *, keep_strings: bool = False, track_states: bool = False
+    src: str,
+    *,
+    keep_strings: bool = False,
+    track_states: bool = False,
+    preserve_guillemets: bool = False,
 ) -> tuple[str, list[tuple[int, bool]], list[bool], str | None]:
     """Lex Lean 4 comments, normal/raw/interpolated strings, guillemets, and char literals."""
     out: list[str] = []
@@ -1211,7 +1215,11 @@ def scan_lean(
                 _record_newlines(nl_cnt)
                 if track_states and nl_cnt:
                     states.extend([(0, True)] * nl_cnt)
-                out.append("«" + _GUILLEMET_SANITIZE_RE.sub("_", inner) + "»")
+                out.append(
+                    "«"
+                    + (inner if preserve_guillemets else _GUILLEMET_SANITIZE_RE.sub("_", inner))
+                    + "»"
+                )
                 i = end_g + 1
         elif ch == "{":
             after_ident_apos = False
