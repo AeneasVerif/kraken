@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Interval.Float64ModelBridge2
-import Init.Grind
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -27,6 +26,71 @@ namespace LeanQbe.T.Examples.NumOpt.Spec
 
 open LeanQbe.T Float.Model
 
+private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
+private local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
+
+private theorem r_ne_of_gt {a b : Rat} (h : b < a) : a ≠ b :=
+  fun heq => Rat.not_le.mpr h (heq ▸ Rat.le_refl)
+
+private theorem r_lt_of_le_of_lt {a b c : Rat} (h1 : a ≤ b) (h2 : b < c) : a < c :=
+  Rat.not_le.mp fun h => Rat.not_le.mpr h2 (Rat.le_trans h h1)
+
+private theorem r_add_le {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
+  Rat.le_trans (Rat.add_le_add_right.mpr h1) (Rat.add_le_add_left.mpr h2)
+
+private theorem r_add_nn {a b : Rat} (ha : 0 ≤ a) (hb : 0 ≤ b) : 0 ≤ a + b := by
+  have h := r_add_le ha hb; rwa [Rat.zero_add] at h
+
+private theorem r_sub_add_cancel (a b : Rat) : a - b + b = a := by
+  rw [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero]
+
+private theorem r_sub_le {a b c d : Rat} (h1 : a ≤ b) (h2 : d ≤ c) : a - c ≤ b - d := by
+  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; exact r_add_le h1 (Rat.neg_le_neg h2)
+
+private theorem r_sub_nonneg {a b : Rat} (h : b ≤ a) : 0 ≤ a - b := by
+  have h1 := r_sub_le h (Rat.le_refl (a := b)); rwa [Rat.sub_self] at h1
+
+private theorem r_sub_pos {a b : Rat} (h : b < a) : 0 < a - b :=
+  Rat.not_le.mp fun hle => Rat.not_le.mpr h (by
+    have h1 := Rat.add_le_add_right (c := b).mpr hle
+    rwa [Rat.zero_add, r_sub_add_cancel] at h1)
+
+private theorem r_lt_of_sub_pos {a b : Rat} (h : 0 < a - b) : b < a :=
+  Rat.not_le.mp fun hle => Rat.not_le.mpr h (by
+    have h1 := r_sub_le hle (Rat.le_refl (a := b)); rwa [Rat.sub_self] at h1)
+
+private theorem r_neg_sub (a b : Rat) : -(a - b) = b - a := by
+  rw [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg, Rat.add_comm, ← Rat.sub_eq_add_neg]
+
+private theorem r_mul_one_div (a b : Rat) : a * (1 / b) = a / b := by
+  rw [Rat.div_def, Rat.div_def, Rat.one_mul]
+
+private theorem r_div_mul_assoc (a b c : Rat) : a / b * c = (a * c) / b := by
+  rw [Rat.div_def, Rat.div_def]; ac_rfl
+
+private theorem r_div_add_one {a b : Rat} (hb : b ≠ 0) : a / b + 1 = (a + b) / b := by
+  rw [Rat.div_def, Rat.div_def, Rat.add_mul, Rat.mul_inv_cancel b hb]
+
+private theorem r_bracket_of_abs {s x e v_lo v_hi : Rat}
+    (habs : (s - x).abs ≤ e) (hlo : v_lo ≤ s - e) (hhi : s + e ≤ v_hi) :
+    v_lo ≤ x ∧ x ≤ v_hi := by
+  have ⟨h1, h2⟩ := rat_abs_le_iff.mp habs
+  constructor
+  · have h3 : s - e ≤ x := by
+      have := r_sub_le (Rat.le_refl (a := s)) h2
+      rw [Rat.sub_eq_add_neg s (s - x), r_neg_sub, Rat.sub_eq_add_neg x s,
+        Rat.add_comm s (x + -s), Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero] at this
+      exact this
+    exact Rat.le_trans hlo h3
+  · have h3 : x ≤ s + e := by
+      have := Rat.add_le_add_left (c := s).mpr (Rat.neg_le_neg h1)
+      rw [Rat.neg_neg, r_neg_sub, Rat.sub_eq_add_neg, Rat.add_comm s (x + -s),
+        Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero] at this
+      exact this
+    exact Rat.le_trans h3 hhi
+
 public section
 
 /-! ## 1. Free `X`-Finiteness from Finite IEEE-754 Sum of Squares -/
@@ -42,10 +106,20 @@ public section
 public theorem isNearestF64_nonneg {y : Rat} {z : BitVec 64}
     (hy : 0 ≤ y) (hn : IsNearestF64 y z) : 0 ≤ f64ValRat z := by
   have hle := hn.2 0#64 f64IsFinite_zero
-  rw [f64ValRat_zero, show (0 : Rat) - y = -y by grind, rat_abs_neg,
-    rat_abs_eq y, ite_eq_left hy] at hle
+  rw [f64ValRat_zero, show (0 : Rat) - y = -y by rw [Rat.sub_eq_add_neg, Rat.zero_add],
+    rat_abs_neg, rat_abs_eq y, ite_eq_left hy] at hle
   rw [rat_abs_eq] at hle
-  split at hle <;> grind
+  split at hle
+  · rename_i hnn
+    have h1 := Rat.add_le_add_right (c := y).mpr hnn
+    rw [Rat.zero_add, r_sub_add_cancel] at h1
+    exact Rat.le_trans hy h1
+  · rename_i hneg
+    rw [r_neg_sub] at hle
+    have h1 := Rat.add_le_add_right (c := f64ValRat z).mpr hle
+    rw [r_sub_add_cancel] at h1
+    have h2 := Rat.add_le_add_left (c := -y).mpr h1
+    rwa [Rat.neg_add_cancel, ← Rat.add_assoc, Rat.neg_add_cancel, Rat.zero_add] at h2
 
 private theorem f64ValRat_nonneg_of_sign_false {b : BitVec 64} (hs : f64Sign b = false) :
     0 ≤ f64ValRat b := by
@@ -55,7 +129,8 @@ private theorem unpackSign_packComponents_b64 (s : UnpackedFloat.Sign)
     (e : BitVec 11) (m : BitVec 52) :
     UnpackedFloat.unpackSign (spec := .binary64)
       (UnpackedFloat.packComponents .binary64 s e m) = s.toBitVec := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi; obtain rfl : i = 0 := by omega
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  obtain rfl : i = 0 := Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ hi)
   dsimp only [UnpackedFloat.unpackSign, UnpackedFloat.packComponents]
   rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, BitVec.getLsbD_append]; simp
 
@@ -107,7 +182,10 @@ private theorem pack_finite_pos_nonneg_or_posInf (m : Nat) (e : Int) (hm : 0 < m
         rw [f64Exp_packComponents, BitVec.toNat_ofNat]
         change ((e + 1023 + 52).toNat) % 2048 < 2047
         change ¬(2048 ≤ (e + 1023 + 52).toNat + 1) at hno
-        rw [Nat.mod_eq_of_lt (by omega)]; omega
+        have hlt2047 : (e + 1023 + 52).toNat < 2047 :=
+          Nat.lt_of_succ_lt_succ (Nat.lt_of_not_ge hno)
+        rw [Nat.mod_eq_of_lt (Nat.lt_trans hlt2047 (by decide))]
+        exact hlt2047
       refine ⟨(f64IsFinite_iff_exp_lt _).mpr hexp, f64ValRat_nonneg_of_sign_false ?_⟩
       rw [f64Sign_packComponents]; rfl
     · left
@@ -133,7 +211,7 @@ private theorem pack_normalize_nonneg_or_posInf (m : Int) (e : Int) (hm : 0 ≤ 
   · subst h0; rw [show compare (0 : Int) 0 = .eq from rfl]
     left; exact ⟨(pack_zero_props .positive).1, by rw [(pack_zero_props .positive).2.1]; decide⟩
   · rw [show compare m 0 = .gt by
-      simp [Ord.compare, compareOfLessAndEq, show ¬(m < 0) by omega, h0]]
+      simp [Ord.compare, compareOfLessAndEq, Int.not_lt.mpr hm, h0]]
     unfold UnpackedFloat.round; dsimp only
     exact pack_roundWithAccuracy_pos_nonneg_or_posInf _ _ _
 
@@ -154,7 +232,10 @@ private theorem unpack_nonneg_cases {b : BitVec 64} (hb : f64IsNonnegOrPosInfOrN
       | negative =>
         rw [hu] at hvb; simp only [unpackedToRat?, Option.some.injEq] at hvb
         have hpos := rat_mul_pos (Rat.natCast_pos.mpr hm) (pow2Z_pos e)
-        rw [← hvb] at hnn; unfold signRat at hnn; grind
+        rw [← hvb] at hnn; unfold signRat at hnn
+        rw [Rat.mul_assoc, Rat.neg_mul, Rat.one_mul] at hnn
+        have hle := Rat.neg_le_neg hnn; rw [Rat.neg_neg, Rat.neg_zero] at hle
+        exact False.elim (Rat.not_le.mpr hpos hle)
   · exact Or.inr (Or.inr (Or.inl hinf))
   · exact Or.inr (Or.inr (Or.inr hnan))
 
@@ -629,8 +710,8 @@ public theorem finSum_abs_mul_le {n : Nat} {a b : RVec n} {c_a c_b : Rat}
   have hmul : normSq a * normSq b ≤ ratSq (c_a * c_b) := by
     have h1 := Rat.mul_le_mul_of_nonneg_right hca (normSq_nonneg b)
     have h2 := Rat.mul_le_mul_of_nonneg_left hcb (ratSq_nonneg c_a)
-    have heq : ratSq c_a * ratSq c_b = ratSq (c_a * c_b) := by unfold ratSq; grind
-    grind
+    have heq : ratSq c_a * ratSq c_b = ratSq (c_a * c_b) := by unfold ratSq; ac_rfl
+    rw [← heq]; exact Rat.le_trans h1 h2
   exact rat_le_of_sq_le (finSum_nonneg fun i => rat_abs_nonneg _)
     (Rat.mul_nonneg hca0 hcb0) (Rat.le_trans hcs hmul)
 
@@ -641,26 +722,35 @@ public theorem gamma_mul_one_add_add_u {u : Rat} (hu : 0 ≤ u) {n : Nat} (hn1 :
     highamGamma u (n - 1) * (1 + u) + u ≤ ((n : Rat) * u) / (1 - (n : Rat) * u) := by
   unfold highamGamma
   have hnm1 : ((n - 1 : Nat) : Rat) + 1 = (n : Rat) := by
-    rw [show (1 : Rat) = ((1 : Nat) : Rat) from rfl, ← Rat.natCast_add, show n - 1 + 1 = n by omega]
-  have hden_n : 0 < 1 - (n : Rat) * u := by grind
-  have hden_nm1 : 0 < 1 - ((n - 1 : Nat) : Rat) * u := by
-    have := Rat.mul_le_mul_of_nonneg_right (by grind : ((n - 1 : Nat) : Rat) ≤ (n : Rat)) hu
-    grind
+    rw [show (1 : Rat) = ((1 : Nat) : Rat) from rfl, ← Rat.natCast_add, Nat.sub_add_cancel hn1]
+  have hnm1_le : ((n - 1 : Nat) : Rat) ≤ (n : Rat) := Rat.natCast_le_natCast.mpr (Nat.sub_le n 1)
+  have hnm1_u_le : ((n - 1 : Nat) : Rat) * u ≤ (n : Rat) * u :=
+    Rat.mul_le_mul_of_nonneg_right hnm1_le hu
+  have hden_n : 0 < 1 - (n : Rat) * u := r_sub_pos hnu
+  have hden_nm1 : 0 < 1 - ((n - 1 : Nat) : Rat) * u := r_sub_pos (r_lt_of_le_of_lt hnm1_u_le hnu)
   have hcancel : (((n - 1 : Nat) : Rat) * u / (1 - ((n - 1 : Nat) : Rat) * u)) * (1 + u) + u =
       ((n : Rat) * u) / (1 - ((n - 1 : Nat) : Rat) * u) := by
-    have hne : 1 - ((n - 1 : Nat) : Rat) * u ≠ 0 := by grind
-    rw [← hnm1]; grind
+    have hne : 1 - ((n - 1 : Nat) : Rat) * u ≠ 0 := r_ne_of_gt hden_nm1
+    let a : Rat := ((n - 1 : Nat) : Rat) * u
+    change a / (1 - a) * (1 + u) + u = ((n : Rat) * u) / (1 - a)
+    have hnu_eq : (n : Rat) * u = a + u := by
+      dsimp only [a]; rw [← hnm1, Rat.add_mul, Rat.one_mul]
+    rw [hnu_eq, Rat.div_def, Rat.div_def]
+    have h1 : a * (1 - a)⁻¹ * (1 + u) + u =
+        (a * (1 + u) + u * (1 - a)) * (1 - a)⁻¹ := by
+      rw [Rat.add_mul, Rat.mul_assoc u (1 - a), Rat.mul_inv_cancel _ hne, Rat.mul_one]
+      congr 1; ac_rfl
+    have h2 : a * (1 + u) + u * (1 - a) = a + u := by
+      rw [Rat.mul_add, Rat.mul_one, Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_one, Rat.mul_neg]
+      calc a + a * u + (u + -(u * a))
+          = a + u + (a * u + -(a * u)) := by rw [Rat.mul_comm u a]; ac_rfl
+        _ = a + u := by rw [Rat.add_neg_cancel, Rat.add_zero]
+    rw [h1, h2]
   rw [hcancel]
-  have hinv := rat_one_div_le_one_div hden_n
-    (by have := Rat.mul_le_mul_of_nonneg_right (by grind : ((n - 1 : Nat) : Rat) ≤ (n : Rat)) hu
-        grind : 1 - (n : Rat) * u ≤ 1 - ((n - 1 : Nat) : Rat) * u)
+  have hinv := rat_one_div_le_one_div hden_n (r_sub_le Rat.le_refl hnm1_u_le)
   have hm := Rat.mul_le_mul_of_nonneg_left hinv
     (Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) hu)
-  have he1 : ((n : Rat) * u) * (1 / (1 - ((n - 1 : Nat) : Rat) * u)) =
-      ((n : Rat) * u) / (1 - ((n - 1 : Nat) : Rat) * u) := by grind
-  have he2 : ((n : Rat) * u) * (1 / (1 - (n : Rat) * u)) =
-      ((n : Rat) * u) / (1 - (n : Rat) * u) := by grind
-  grind
+  rwa [r_mul_one_div, r_mul_one_div] at hm
 
 /-- **Theorem 1 (Pure `Rat`, Mul+Add Tree, `<= std3`):** Zero-`abs_s` Cauchy–Schwarz dot enclosure.
 For any RN-even product sequence `p` and pure-relative-error summation tree of depth `≤ n - 1`,
@@ -677,25 +767,28 @@ public theorem iv_dot_norm_enclosure_rat {u eta : Rat} (hu : 0 ≤ u) (heta : 0 
       (((n : Rat) * u) / (1 - (n : Rat) * u)) * (c_a * c_b) +
       ((n : Rat) * eta) / (1 - (n : Rat) * u) := by
   have hcs := finSum_abs_mul_le hca0 hcb0 hca hcb
-  have hnm1 : ((n - 1 : Nat) : Rat) + 1 = (n : Rat) := by
-    rw [show (1 : Rat) = ((1 : Nat) : Rat) from rfl, ← Rat.natCast_add, show n - 1 + 1 = n by omega]
-  have hden_n : 0 < 1 - (n : Rat) * u := by grind
-  have hden_nm1 : 0 < 1 - ((n - 1 : Nat) : Rat) * u := by
-    have := Rat.mul_le_mul_of_nonneg_right (by grind : ((n - 1 : Nat) : Rat) ≤ (n : Rat)) hu
-    grind
-  have hgam_le := one_add_pow_sub_one_le_gamma hu (n - 1) (by grind)
+  have hnm1_le : ((n - 1 : Nat) : Rat) ≤ (n : Rat) := Rat.natCast_le_natCast.mpr (Nat.sub_le n 1)
+  have hnm1_u_le : ((n - 1 : Nat) : Rat) * u ≤ (n : Rat) * u :=
+    Rat.mul_le_mul_of_nonneg_right hnm1_le hu
+  have hden_n : 0 < 1 - (n : Rat) * u := r_sub_pos hnu
+  have hden_nm1 : 0 < 1 - ((n - 1 : Nat) : Rat) * u := r_sub_pos (r_lt_of_le_of_lt hnm1_u_le hnu)
+  have hgam_le := one_add_pow_sub_one_le_gamma hu (n - 1) (r_lt_of_le_of_lt hnm1_u_le hnu)
   have hgam_nn : 0 ≤ highamGamma u (n - 1) := by
     unfold highamGamma
     exact rat_div_nonneg (Rat.mul_nonneg Rat.natCast_nonneg hu) hden_nm1
   have hp_abs : ∀ i : Fin n, (p i).abs ≤ (1 + u) * (a i * b i).abs + eta := fun i => by
     have hmi := hp i; unfold MixedRnErr at hmi
     have htri := rat_abs_add_le (p i - a i * b i) (a i * b i)
-    rw [show p i - a i * b i + a i * b i = p i by grind] at htri; grind
+    rw [r_sub_add_cancel] at htri
+    have h2 := Rat.le_trans htri (Rat.add_le_add_right.mpr hmi)
+    have heq : u * (a i * b i).abs + eta + (a i * b i).abs = (1 + u) * (a i * b i).abs + eta := by
+      rw [Rat.add_mul, Rat.one_mul]; ac_rfl
+    rwa [heq] at h2
   have hP_le : finSum (fun i => (p i).abs) ≤ (1 + u) * (c_a * c_b) + (n : Rat) * eta := by
     have h1 := finSum_le hp_abs
     rw [finSum_add, finSum_mul_left, finSum_const] at h1
-    have h2 := Rat.mul_le_mul_of_nonneg_left hcs (by grind : 0 ≤ 1 + u)
-    grind
+    have h2 := Rat.mul_le_mul_of_nonneg_left hcs (r_add_nn (by decide : (0 : Rat) ≤ 1) hu)
+    exact Rat.le_trans h1 (Rat.add_le_add_right.mpr h2)
   have hSp_err : (finSum p - dot a b).abs ≤ u * (c_a * c_b) + (n : Rat) * eta := by
     unfold dot; rw [← finSum_sub]
     have h1 := finSum_abs_le_l1 (fun i => p i - a i * b i)
@@ -704,32 +797,41 @@ public theorem iv_dot_norm_enclosure_rat {u eta : Rat} (hu : 0 ≤ u) (heta : 0 
         finSum (fun i => u * (a i * b i).abs + eta) := finSum_le fun i => hp i
     rw [finSum_add, finSum_mul_left, finSum_const] at h2
     have h3 := Rat.mul_le_mul_of_nonneg_left hcs hu
-    grind
+    exact Rat.le_trans h1 (Rat.le_trans h2 (Rat.add_le_add_right.mpr h3))
   have htri : (s - dot a b).abs ≤ (s - finSum p).abs + (finSum p - dot a b).abs := by
     have h := rat_abs_add_le (s - finSum p) (finSum p - dot a b)
-    rwa [show s - finSum p + (finSum p - dot a b) = s - dot a b by grind] at h
+    have heq : s - finSum p + (finSum p - dot a b) = s - dot a b := by
+      simp only [Rat.sub_eq_add_neg]
+      calc s + -finSum p + (finSum p + -dot a b)
+          = s + -dot a b + (-finSum p + finSum p) := by ac_rfl
+        _ = s + -dot a b := by rw [Rat.neg_add_cancel, Rat.add_zero]
+    rwa [heq] at h
   have hsum_le : (s - finSum p).abs ≤
       highamGamma u (n - 1) * ((1 + u) * (c_a * c_b) + (n : Rat) * eta) := by
     have h1 := Rat.mul_le_mul_of_nonneg_right hgam_le (finSum_nonneg fun i => rat_abs_nonneg (p i))
     have h2 := Rat.mul_le_mul_of_nonneg_left hP_le hgam_nn
-    grind
+    exact Rat.le_trans hsum (Rat.le_trans h1 h2)
   have hcoeff_ab := gamma_mul_one_add_add_u hu hn1 hnu
   have hcoeff_eta : highamGamma u (n - 1) + 1 ≤ 1 / (1 - (n : Rat) * u) := by
     unfold highamGamma
     have heq : ((n - 1 : Nat) : Rat) * u / (1 - ((n - 1 : Nat) : Rat) * u) + 1 =
         1 / (1 - ((n - 1 : Nat) : Rat) * u) := by
-      have hne : 1 - ((n - 1 : Nat) : Rat) * u ≠ 0 := by grind
-      grind
+      rw [r_div_add_one (r_ne_of_gt hden_nm1), Rat.add_comm, r_sub_add_cancel]
     rw [heq]
-    exact rat_one_div_le_one_div hden_n
-      (by have := Rat.mul_le_mul_of_nonneg_right (by grind : ((n - 1 : Nat) : Rat) ≤ (n : Rat)) hu
-          grind)
+    exact rat_one_div_le_one_div hden_n (r_sub_le Rat.le_refl hnm1_u_le)
   have hterm1 := Rat.mul_le_mul_of_nonneg_right hcoeff_ab (Rat.mul_nonneg hca0 hcb0)
   have hterm2 := Rat.mul_le_mul_of_nonneg_right hcoeff_eta
     (Rat.mul_nonneg (Rat.natCast_nonneg (a := n)) heta)
-  have heta_eq : (1 / (1 - (n : Rat) * u)) * ((n : Rat) * eta) =
-      ((n : Rat) * eta) / (1 - (n : Rat) * u) := by grind
-  rw [heta_eq] at hterm2; grind
+  rw [Rat.mul_comm (1 / _), r_mul_one_div] at hterm2
+  have htot := Rat.le_trans htri (r_add_le hsum_le hSp_err)
+  have hre : highamGamma u (n - 1) * ((1 + u) * (c_a * c_b) + (n : Rat) * eta) +
+      (u * (c_a * c_b) + (n : Rat) * eta) =
+      (highamGamma u (n - 1) * (1 + u) + u) * (c_a * c_b) +
+      (highamGamma u (n - 1) + 1) * ((n : Rat) * eta) := by
+    rw [Rat.mul_add, Rat.add_mul (highamGamma u (n - 1) * (1 + u)) u,
+      Rat.add_mul (highamGamma u (n - 1)) 1, Rat.one_mul]; ac_rfl
+  rw [hre] at htot
+  exact Rat.le_trans htot (r_add_le hterm1 hterm2)
 
 /-- **Theorem 1 (Pure `Rat`, Hardware FMA Chain/Tree, `<= std3`):** Zero-`abs_s` Cauchy–Schwarz
 enclosure for an FMA accumulation of depth `d ≤ n` and `eta`-coeff `c_eta ≤ n (1 + u)^d`
@@ -746,33 +848,34 @@ public theorem iv_dot_norm_fma_enclosure_rat {u eta : Rat} (hu : 0 ≤ u) (heta 
       (((n : Rat) * u) / (1 - (n : Rat) * u)) * (c_a * c_b) +
       ((n : Rat) * eta) / (1 - (n : Rat) * u) := by
   have hcs := finSum_abs_mul_le hca0 hcb0 hca hcb
-  have hden : 0 < 1 - (n : Rat) * u := by grind
-  have hpow_d := ratPow_mono_of_ge_one (by grind : 1 ≤ 1 + u) hd
+  have hden : 0 < 1 - (n : Rat) * u := r_sub_pos hnu
+  have h1u_ge1 : (1 : Rat) ≤ 1 + u := by
+    have := Rat.add_le_add_left (c := (1 : Rat)).mpr hu; rwa [Rat.add_zero] at this
+  have hpow_d := ratPow_mono_of_ge_one h1u_ge1 hd
   have hgam := one_add_pow_sub_one_le_gamma hu n hnu
   unfold highamGamma at hgam
   have hpow_n : ratPow (1 + u) n ≤ 1 / (1 - (n : Rat) * u) := by
-    have heq : ((n : Rat) * u) / (1 - (n : Rat) * u) + 1 = 1 / (1 - (n : Rat) * u) := by
-      have hne : 1 - (n : Rat) * u ≠ 0 := by grind
-      grind
-    grind
+    have h1 := Rat.add_le_add_right (c := (1 : Rat)).mpr hgam
+    rw [r_sub_add_cancel, r_div_add_one (r_ne_of_gt hden),
+      Rat.add_comm ((n : Rat) * u) (1 - (n : Rat) * u), r_sub_add_cancel] at h1
+    exact h1
   have hge1 : 1 ≤ ratPow (1 + u) d := by
-    have := ratPow_mono_of_ge_one (by grind : 1 ≤ 1 + u) (Nat.zero_le d)
+    have := ratPow_mono_of_ge_one h1u_ge1 (Nat.zero_le d)
     rwa [ratPow_zero] at this
   have hterm1 : (ratPow (1 + u) d - 1) * finSum (fun i => (a i * b i).abs) ≤
       (((n : Rat) * u) / (1 - (n : Rat) * u)) * (c_a * c_b) := by
-    have h1 := Rat.mul_le_mul_of_nonneg_left hcs (by grind : 0 ≤ ratPow (1 + u) d - 1)
-    have h2 := Rat.mul_le_mul_of_nonneg_right (by grind : ratPow (1 + u) d - 1 ≤
-      ((n : Rat) * u) / (1 - (n : Rat) * u)) (Rat.mul_nonneg hca0 hcb0)
-    grind
+    have h1 := Rat.mul_le_mul_of_nonneg_left hcs (r_sub_nonneg hge1)
+    have h2 := Rat.mul_le_mul_of_nonneg_right
+      (Rat.le_trans (r_sub_le hpow_d Rat.le_refl) hgam) (Rat.mul_nonneg hca0 hcb0)
+    exact Rat.le_trans h1 h2
   have hc_le : c_eta ≤ (n : Rat) / (1 - (n : Rat) * u) := by
     have h1 := Rat.mul_le_mul_of_nonneg_left (Rat.le_trans hpow_d hpow_n)
       (Rat.natCast_nonneg (a := n))
-    have heq : (n : Rat) * (1 / (1 - (n : Rat) * u)) = (n : Rat) / (1 - (n : Rat) * u) := by grind
-    grind
+    rw [r_mul_one_div] at h1
+    exact Rat.le_trans hc h1
   have hterm2 := Rat.mul_le_mul_of_nonneg_right hc_le heta
-  have heta_eq : ((n : Rat) / (1 - (n : Rat) * u)) * eta =
-      ((n : Rat) * eta) / (1 - (n : Rat) * u) := by grind
-  rw [heta_eq] at hterm2; grind
+  rw [r_div_mul_assoc] at hterm2
+  exact Rat.le_trans hfma (r_add_le hterm1 hterm2)
 
 /-- Precomputed `(coeff_hi, denom_lo)` bound for `iv_dot_norm_f64` (`<= std3`):
 `n u64 < 1`, `n u64 / (1 - n u64) ≤ coeff_hi`, and `n eta64 / (1 - n u64) ≤ n eta64 / denom_lo`. -/
@@ -785,8 +888,9 @@ public theorem norm_coeff_hi_bound {n : Nat}
     (n : Rat) * u64 < 1 ∧
     ((n : Rat) * u64) / (1 - (n : Rat) * u64) ≤ f64ValRat coeff_hi ∧
     ((n : Rat) * eta64) / (1 - (n : Rat) * u64) ≤ ((n : Rat) * eta64) / f64ValRat denom_lo := by
-  have hden_le : f64ValRat denom_lo ≤ 1 - (n : Rat) * u64 := by grind
-  have hnu_lt1 : (n : Rat) * u64 < 1 := by grind
+  have hden_le : f64ValRat denom_lo ≤ 1 - (n : Rat) * u64 :=
+    Rat.le_trans hden (r_sub_le Rat.le_refl hnu)
+  have hnu_lt1 : (n : Rat) * u64 < 1 := r_lt_of_sub_pos (r_lt_of_lt_of_le_aux hden_pos hden_le)
   have hnu_nn : 0 ≤ (n : Rat) * u64 := Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos)
   have heta_nn : 0 ≤ (n : Rat) * eta64 :=
     Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt eta64_pos)
@@ -795,17 +899,11 @@ public theorem norm_coeff_hi_bound {n : Nat}
   have h2 := Rat.mul_le_mul_of_nonneg_right hnu
     (rat_div_nonneg (a := (1 : Rat)) (by decide) hden_pos)
   have h3 := Rat.mul_le_mul_of_nonneg_left hinv heta_nn
-  have he1 : ((n : Rat) * u64) * (1 / (1 - (n : Rat) * u64)) =
-      ((n : Rat) * u64) / (1 - (n : Rat) * u64) := by grind
-  have he2 : ((n : Rat) * u64) * (1 / f64ValRat denom_lo) =
-      ((n : Rat) * u64) / f64ValRat denom_lo := by grind
-  have he3 : f64ValRat nu_hi * (1 / f64ValRat denom_lo) =
-      f64ValRat nu_hi / f64ValRat denom_lo := by grind
-  have he4 : ((n : Rat) * eta64) * (1 / (1 - (n : Rat) * u64)) =
-      ((n : Rat) * eta64) / (1 - (n : Rat) * u64) := by grind
-  have he5 : ((n : Rat) * eta64) * (1 / f64ValRat denom_lo) =
-      ((n : Rat) * eta64) / f64ValRat denom_lo := by grind
-  refine ⟨hnu_lt1, ?_, ?_⟩ <;> grind
+  rw [r_mul_one_div, r_mul_one_div] at h1 h2 h3
+  exact ⟨hnu_lt1, Rat.le_trans h1 (Rat.le_trans h2 hcoeff), h3⟩
+where
+  r_lt_of_lt_of_le_aux {a b c : Rat} (h1 : a < b) (h2 : b ≤ c) : a < c :=
+    Rat.not_le.mp fun h => Rat.not_le.mpr h1 (Rat.le_trans h2 h)
 
 /-- **Theorem 1 (Concrete `BitVec 64` Corollary, Mul+Add Tree, `<= std3`):**
 Directly connects precomputed `(nu_hi, denom_lo, coeff_hi, eta_n)` and outward-rounded
@@ -833,8 +931,9 @@ public theorem iv_dot_norm_enclosure {n : Nat} (hn1 : 1 ≤ n)
   have hrat := iv_dot_norm_enclosure_rat (Rat.le_of_lt u64_pos) (Rat.le_of_lt eta64_pos)
     hn1 hnu_lt1 hca0 hcb0 hca hcb hp hsum
   have hmul := Rat.mul_le_mul_of_nonneg_right hcf (Rat.mul_nonneg hca0 hcb0)
-  have herr_bd : (f64ValRat s - dot a b).abs ≤ f64ValRat err_hi := by grind
-  rw [rat_abs_le_iff] at herr_bd; grind
+  have herr_bd : (f64ValRat s - dot a b).abs ≤ f64ValRat err_hi :=
+    Rat.le_trans hrat (Rat.le_trans (r_add_le hmul (Rat.le_trans heta_bd heta_n)) herr)
+  exact r_bracket_of_abs herr_bd hlo hhi
 
 /-- **Theorem 1 (Concrete `BitVec 64` Corollary, Hardware FMA Chain/Tree, `<= std3`):**
 Directly connects precomputed `(nu_hi, denom_lo, coeff_hi, eta_n)` and FMA accumulation bounds
@@ -861,8 +960,9 @@ public theorem iv_dot_norm_fma_enclosure {n d : Nat} (hd : d ≤ n)
   have hrat := iv_dot_norm_fma_enclosure_rat (Rat.le_of_lt u64_pos) (Rat.le_of_lt eta64_pos)
     hd hnu_lt1 hca0 hcb0 hca hcb hc hfma
   have hmul := Rat.mul_le_mul_of_nonneg_right hcf (Rat.mul_nonneg hca0 hcb0)
-  have herr_bd : (f64ValRat s - dot a b).abs ≤ f64ValRat err_hi := by grind
-  rw [rat_abs_le_iff] at herr_bd; grind
+  have herr_bd : (f64ValRat s - dot a b).abs ≤ f64ValRat err_hi :=
+    Rat.le_trans hrat (Rat.le_trans (r_add_le hmul (Rat.le_trans heta_bd heta_n)) herr)
+  exact r_bracket_of_abs herr_bd hlo hhi
 
 /-! ## 3. Theorem 2A — Certified Mixed-Precision `X_f32 + delta_j` Enclosure -/
 
@@ -885,8 +985,8 @@ public theorem iv_dot_f32_enclosure {n : Nat} {x_j xt_j theta : RVec n}
   have hsq : ratSq (dot (vecSub x_j xt_j) theta) ≤ ratSq (delta * tau) := by
     have h1 := Rat.mul_le_mul_of_nonneg_right hdelta (normSq_nonneg theta)
     have h2 := Rat.mul_le_mul_of_nonneg_left htau (ratSq_nonneg delta)
-    have heq : ratSq delta * ratSq tau = ratSq (delta * tau) := by unfold ratSq; grind
-    grind
+    have heq : ratSq delta * ratSq tau = ratSq (delta * tau) := by unfold ratSq; ac_rfl
+    rw [← heq]; exact Rat.le_trans hcs (Rat.le_trans h1 h2)
   have hq : (dot (vecSub x_j xt_j) theta).abs ≤ delta * tau :=
     rat_abs_le_of_sq_le (Rat.mul_nonneg hdelta0 htau0) hsq
   have htri : (s_hat - dot x_j theta).abs ≤
@@ -894,10 +994,14 @@ public theorem iv_dot_f32_enclosure {n : Nat} {x_j xt_j theta : RVec n}
     have h1 := rat_abs_add_le (s_hat - dot xt_j theta) (-dot (vecSub x_j xt_j) theta)
     rw [rat_abs_neg] at h1
     have heq : s_hat - dot xt_j theta + -dot (vecSub x_j xt_j) theta = s_hat - dot x_j theta := by
-      rw [dot_vecSub_left]; grind
+      rw [dot_vecSub_left, r_neg_sub, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]
+      calc s_hat + -dot xt_j theta + (dot xt_j theta + -dot x_j theta)
+          = s_hat + -dot x_j theta + (-dot xt_j theta + dot xt_j theta) := by ac_rfl
+        _ = s_hat + -dot x_j theta := by rw [Rat.neg_add_cancel, Rat.add_zero]
     rwa [heq] at h1
-  have herr_bd : (s_hat - dot x_j theta).abs ≤ err_tot := by grind
-  rw [rat_abs_le_iff] at herr_bd; grind
+  have herr_bd : (s_hat - dot x_j theta).abs ≤ err_tot :=
+    Rat.le_trans htri (Rat.le_trans (r_add_le hdot (Rat.le_trans hq herr_q)) herr_tot)
+  exact r_bracket_of_abs herr_bd hlo hhi
 
 end
 

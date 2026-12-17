@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Spec.WireShard
-import Init.Grind
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -32,6 +31,59 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.NumOpt.Spec
 
 open LeanQbe.T
+
+private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
+private local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
+private local instance : Std.Associative (α := Int) (· + ·) := ⟨Int.add_assoc⟩
+private local instance : Std.Commutative (α := Int) (· + ·) := ⟨Int.add_comm⟩
+
+private theorem r_add_le {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
+  Rat.le_trans (Rat.add_le_add_right.mpr h1) (Rat.add_le_add_left.mpr h2)
+
+private theorem r_sub_le {a b c d : Rat} (h1 : a ≤ b) (h2 : d ≤ c) : a - c ≤ b - d := by
+  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; exact r_add_le h1 (Rat.neg_le_neg h2)
+
+private theorem r_neg_nonneg {a : Rat} (h : a ≤ 0) : 0 ≤ -a := by
+  have h1 := Rat.neg_le_neg h; rwa [Rat.neg_zero] at h1
+
+private theorem r_neg_sub (a b : Rat) : -(a - b) = b - a := by
+  rw [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg, Rat.add_comm, ← Rat.sub_eq_add_neg]
+
+private theorem r_sub_zero (a : Rat) : a - 0 = a := by
+  rw [Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
+
+private theorem r_le_add_of_nn_right {a b : Rat} (hb : 0 ≤ b) : a ≤ a + b := by
+  have h := Rat.add_le_add_left (c := a).mpr hb; rwa [Rat.add_zero] at h
+
+private theorem r_le_add_of_sub_le {a b c : Rat} (h : a - b ≤ c) : a ≤ c + b := by
+  have h1 := Rat.add_le_add_right (c := b).mpr h
+  rwa [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero] at h1
+
+private theorem r_mul_sub (a b c : Rat) : a * (b - c) = a * b - a * c := by
+  rw [Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_neg, ← Rat.sub_eq_add_neg]
+
+private theorem r_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
+  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
+
+private theorem r_bracket_of_abs {s x e v_lo v_hi : Rat}
+    (habs : (s - x).abs ≤ e) (hlo : v_lo ≤ s - e) (hhi : s + e ≤ v_hi) :
+    v_lo ≤ x ∧ x ≤ v_hi := by
+  have ⟨h1, h2⟩ := rat_abs_le_iff.mp habs
+  constructor
+  · have h3 : s - e ≤ x := by
+      have := r_sub_le (Rat.le_refl (a := s)) h2
+      rw [Rat.sub_eq_add_neg s (s - x), r_neg_sub, Rat.sub_eq_add_neg x s,
+        Rat.add_comm s (x + -s), Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero] at this
+      exact this
+    exact Rat.le_trans hlo h3
+  · have h3 : x ≤ s + e := by
+      have := Rat.add_le_add_left (c := s).mpr (Rat.neg_le_neg h1)
+      rw [Rat.neg_neg, r_neg_sub, Rat.sub_eq_add_neg, Rat.add_comm s (x + -s),
+        Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero] at this
+      exact this
+    exact Rat.le_trans h3 hhi
 
 /-! ## 1. Exact IEEE-754 `binary32` → `binary64` Widening (`fcvt_s_to_d_exact`) -/
 
@@ -98,24 +150,23 @@ private theorem f64Exp_packF64Bits (s : Bool) {e m : Nat} (he : e < 2048) :
       BitVec.ofNat 64 e := by
     apply BitVec.eq_of_getLsbD_eq
     intro i hi
-    have hi64 : i < 64 := by omega
     simp only [BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append,
       BitVec.getLsbD_ofNat]
     by_cases h11 : i < 11
-    · have h52 : ¬(52 + i < 52) := by omega
+    · have h52 : ¬(52 + i < 52) := Nat.not_lt.mpr (Nat.le_add_right 52 i)
       have hmask : Nat.testBit 2047 i = true := by
         have : 2047 = 2 ^ 11 - 1 := rfl
         rw [this, Nat.testBit_two_pow_sub_one]; exact decide_eq_true h11
-      simp [h52, h11, hi64, hmask]
+      simp [h52, h11, hi, hmask]
     · have hmask : Nat.testBit 2047 i = false := by
         have : 2047 = 2 ^ 11 - 1 := rfl
         rw [this, Nat.testBit_two_pow_sub_one]; exact decide_eq_false h11
       have he_bit : Nat.testBit e i = false :=
-        nat_testBit_eq_false_of_lt (Nat.lt_of_lt_of_le (show e < 2 ^ 11 by omega)
-          (Nat.pow_le_pow_right (by omega) (by omega)))
+        nat_testBit_eq_false_of_lt (Nat.lt_of_lt_of_le he
+          (Nat.pow_le_pow_right (by decide : 0 < 2) (Nat.le_of_not_lt h11)))
       simp [hmask, he_bit]
   rw [hbv, BitVec.toNat_ofNat]
-  exact Nat.mod_eq_of_lt (by omega)
+  exact Nat.mod_eq_of_lt (Nat.lt_trans he (by decide))
 
 private theorem f64Mant_packF64Bits (s : Bool) (e : Nat) {m : Nat} (hm : m < 2 ^ 52) :
     f64Mant (packF64Bits s e m) = m := by
@@ -124,26 +175,26 @@ private theorem f64Mant_packF64Bits (s : Bool) (e : Nat) {m : Nat} (hm : m < 2 ^
       0x000FFFFFFFFFFFFF#64 = BitVec.ofNat 64 m := by
     apply BitVec.eq_of_getLsbD_eq
     intro i hi
-    have hi64 : i < 64 := by omega
     simp only [BitVec.getLsbD_and, BitVec.getLsbD_append, BitVec.getLsbD_ofNat]
     by_cases h52 : i < 52
     · have hmask : Nat.testBit 4503599627370495 i = true := by
         have : 4503599627370495 = 2 ^ 52 - 1 := rfl
         rw [this, Nat.testBit_two_pow_sub_one]; exact decide_eq_true h52
-      simp [h52, hi64, hmask]
+      simp [h52, hi, hmask]
     · have hmask : Nat.testBit 4503599627370495 i = false := by
         have : 4503599627370495 = 2 ^ 52 - 1 := rfl
         rw [this, Nat.testBit_two_pow_sub_one]; exact decide_eq_false h52
       have hm_bit : Nat.testBit m i = false :=
         nat_testBit_eq_false_of_lt
-          (Nat.lt_of_lt_of_le hm (Nat.pow_le_pow_right (by omega) (by omega)))
+          (Nat.lt_of_lt_of_le hm
+            (Nat.pow_le_pow_right (by decide : 0 < 2) (Nat.le_of_not_lt h52)))
       simp [hmask, hm_bit]
   rw [hbv, BitVec.toNat_ofNat]
-  exact Nat.mod_eq_of_lt (by omega)
+  exact Nat.mod_eq_of_lt (Nat.lt_trans hm (by decide))
 
 private theorem f64IsFinite_packF64Bits (s : Bool) {e m : Nat} (he : e < 2047) :
     f64IsFinite (packF64Bits s e m) = true := by
-  rw [f64IsFinite_iff_exp_lt, f64Exp_packF64Bits s (by omega)]
+  rw [f64IsFinite_iff_exp_lt, f64Exp_packF64Bits s (Nat.lt_trans he (by decide))]
   exact he
 
 private theorem f32Mant_lt (b : BitVec 32) : f32Mant b < 2 ^ 23 := by
@@ -179,7 +230,7 @@ public theorem fcvt_s_to_d_exact (x : BitVec 32) (hx : f32IsFinite x = true) :
     f64IsFinite (f32ToF64 x) = true ∧ f64ValRat (f32ToF64 x) = f32ValRat x := by
   have hexp_lt : f32Exp x < 255 := (f32IsFinite_iff_exp_lt x).mp hx
   have hmant_lt : f32Mant x < 2 ^ 23 := f32Mant_lt x
-  have hne255 : (f32Exp x == 255) = false := beq_false_of_ne (by omega)
+  have hne255 : (f32Exp x == 255) = false := beq_false_of_ne (Nat.ne_of_lt hexp_lt)
   have hmag : f64IsFinite (f32ToF64 x) = true ∧ f64MagRat (f32ToF64 x) = f32MagRat x := by
     unfold f32ToF64
     dsimp only
@@ -190,11 +241,11 @@ public theorem fcvt_s_to_d_exact (x : BitVec 32) (hx : f32IsFinite x = true) :
       by_cases hm0 : f32Mant x = 0
       · have hm0b : (f32Mant x == 0) = true := beq_iff_eq.mpr hm0
         simp only [hm0b, ↓reduceIte]
-        refine ⟨f64IsFinite_packF64Bits _ (by omega), ?_⟩
+        refine ⟨f64IsFinite_packF64Bits _ (by decide), ?_⟩
         unfold f64MagRat f32MagRat
         dsimp only
-        rw [f64Exp_packF64Bits _ (by omega), f64Mant_packF64Bits _ _ (by omega), he0, hm0]
-        simp only [beq_self_eq_true, ↓reduceIte]; grind
+        rw [f64Exp_packF64Bits _ (by decide), f64Mant_packF64Bits _ _ (by decide), he0, hm0]
+        simp only [beq_self_eq_true, ↓reduceIte, Rat.natCast_ofNat, Rat.zero_mul]
       · have hm0b : (f32Mant x == 0) = false := beq_false_of_ne hm0
         simp only [hm0b, Bool.false_eq_true, ↓reduceIte]
         have hlo : 2 ^ Nat.log2 (f32Mant x) ≤ f32Mant x := Nat.log2_self_le hm0
@@ -204,54 +255,73 @@ public theorem fcvt_s_to_d_exact (x : BitVec 32) (hx : f32IsFinite x = true) :
           · exact hk
           · exfalso
             have hp : 2 ^ 23 ≤ 2 ^ Nat.log2 (f32Mant x) :=
-              Nat.pow_le_pow_right (by omega) (by omega)
-            omega
+              Nat.pow_le_pow_right (by decide) (Nat.lt_of_not_ge hk)
+            exact Nat.not_lt.mpr (Nat.le_trans hp hlo) hmant_lt
+        have hk_le52 : Nat.log2 (f32Mant x) ≤ 52 := Nat.le_trans hk_le (by decide)
         have hm64_lt : (f32Mant x - 2 ^ Nat.log2 (f32Mant x)) *
             2 ^ (52 - Nat.log2 (f32Mant x)) < 2 ^ 52 := by
           have hsub : f32Mant x - 2 ^ Nat.log2 (f32Mant x) < 2 ^ Nat.log2 (f32Mant x) := by
-            rw [Nat.pow_succ] at hhi; omega
+            rw [Nat.pow_succ, Nat.mul_two] at hhi
+            exact Nat.sub_lt_left_of_lt_add hlo hhi
           have hmul : (f32Mant x - 2 ^ Nat.log2 (f32Mant x)) *
               2 ^ (52 - Nat.log2 (f32Mant x)) <
               2 ^ Nat.log2 (f32Mant x) * 2 ^ (52 - Nat.log2 (f32Mant x)) :=
-            Nat.mul_lt_mul_of_pos_right hsub (Nat.pow_pos (by omega))
-          rwa [← Nat.pow_add, show Nat.log2 (f32Mant x) + (52 - Nat.log2 (f32Mant x)) = 52 by
-            omega] at hmul
-        refine ⟨f64IsFinite_packF64Bits _ (by omega), ?_⟩
+            Nat.mul_lt_mul_of_pos_right hsub (Nat.pow_pos (by decide))
+          rwa [← Nat.pow_add, Nat.add_sub_of_le hk_le52] at hmul
+        have he64_lt : Nat.log2 (f32Mant x) + 874 < 2047 :=
+          Nat.lt_of_le_of_lt (Nat.add_le_add_right hk_le 874) (by decide)
+        refine ⟨f64IsFinite_packF64Bits _ he64_lt, ?_⟩
         unfold f64MagRat f32MagRat
         dsimp only
-        rw [f64Exp_packF64Bits _ (by omega), f64Mant_packF64Bits _ _ hm64_lt, he0b]
-        have he64_ne : (Nat.log2 (f32Mant x) + 874 == 0) = false := beq_false_of_ne (by omega)
+        rw [f64Exp_packF64Bits _ (Nat.lt_trans he64_lt (by decide)),
+          f64Mant_packF64Bits _ _ hm64_lt, he0b]
+        have he64_ne : (Nat.log2 (f32Mant x) + 874 == 0) = false :=
+          beq_false_of_ne (Nat.ne_of_gt (Nat.add_pos_right _ (by decide)))
         simp only [he64_ne, Bool.false_eq_true, ↓reduceIte]
         have hnat_eq : 2 ^ 52 + (f32Mant x - 2 ^ Nat.log2 (f32Mant x)) *
             2 ^ (52 - Nat.log2 (f32Mant x)) =
             f32Mant x * 2 ^ (52 - Nat.log2 (f32Mant x)) := by
           have h52 : 2 ^ 52 = 2 ^ Nat.log2 (f32Mant x) * 2 ^ (52 - Nat.log2 (f32Mant x)) := by
-            rw [← Nat.pow_add, show Nat.log2 (f32Mant x) + (52 - Nat.log2 (f32Mant x)) = 52 by
-              omega]
+            rw [← Nat.pow_add, Nat.add_sub_of_le hk_le52]
           rw [h52, ← Nat.add_mul, Nat.add_sub_of_le hlo]
         rw [hnat_eq, Rat.natCast_mul, natCast_two_pow, ← pow2Z_ofNat (52 - Nat.log2 (f32Mant x))]
         rw [Rat.mul_assoc, ← pow2Z_add]
         have hexp_eq : ((52 - Nat.log2 (f32Mant x) : Nat) : Int) +
-            (((Nat.log2 (f32Mant x) + 874 : Nat) : Int) - 1075) = -149 := by omega
+            (((Nat.log2 (f32Mant x) + 874 : Nat) : Int) - 1075) = -149 := by
+          rw [Int.ofNat_sub hk_le52, Int.natCast_add]
+          simp only [Int.sub_eq_add_neg]
+          calc (52 : Int) + -(Nat.log2 (f32Mant x) : Int) +
+                ((Nat.log2 (f32Mant x) : Int) + 874 + -1075)
+              = (-(Nat.log2 (f32Mant x) : Int) + (Nat.log2 (f32Mant x) : Int)) +
+                ((52 : Int) + 874 + -1075) := by ac_rfl
+            _ = -149 := by rw [Int.add_left_neg, Int.zero_add]; decide
         rw [hexp_eq]
     · have he0b : (f32Exp x == 0) = false := beq_false_of_ne he0
       simp only [he0b, Bool.false_eq_true, ↓reduceIte]
       have hm64_lt : f32Mant x * 2 ^ 29 < 2 ^ 52 := by
         have hmul : f32Mant x * 2 ^ 29 < 2 ^ 23 * 2 ^ 29 :=
-          Nat.mul_lt_mul_of_pos_right hmant_lt (Nat.pow_pos (by omega))
+          Nat.mul_lt_mul_of_pos_right hmant_lt (Nat.pow_pos (by decide))
         simpa using hmul
-      refine ⟨f64IsFinite_packF64Bits _ (by omega), ?_⟩
+      have he64_lt : f32Exp x + 896 < 2047 :=
+        Nat.lt_of_lt_of_le (Nat.add_lt_add_right hexp_lt 896) (by decide)
+      refine ⟨f64IsFinite_packF64Bits _ he64_lt, ?_⟩
       unfold f64MagRat f32MagRat
       dsimp only
-      rw [f64Exp_packF64Bits _ (by omega), f64Mant_packF64Bits _ _ hm64_lt, he0b]
-      have he64_ne : (f32Exp x + 896 == 0) = false := beq_false_of_ne (by omega)
+      rw [f64Exp_packF64Bits _ (Nat.lt_trans he64_lt (by decide)),
+        f64Mant_packF64Bits _ _ hm64_lt, he0b]
+      have he64_ne : (f32Exp x + 896 == 0) = false :=
+        beq_false_of_ne (Nat.ne_of_gt (Nat.add_pos_right _ (by decide)))
       simp only [he64_ne, Bool.false_eq_true, ↓reduceIte]
       have hnat_eq : 2 ^ 52 + f32Mant x * 2 ^ 29 = (2 ^ 23 + f32Mant x) * 2 ^ 29 := by
         rw [Nat.add_mul]
       rw [hnat_eq, Rat.natCast_mul, natCast_two_pow, ← pow2Z_ofNat 29]
       rw [Rat.mul_assoc, ← pow2Z_add]
       have hexp_eq : ((29 : Nat) : Int) + (((f32Exp x + 896 : Nat) : Int) - 1075) =
-          (f32Exp x : Int) - 150 := by omega
+          (f32Exp x : Int) - 150 := by
+        rw [Int.natCast_add]; simp only [Int.sub_eq_add_neg]
+        calc ((29 : Nat) : Int) + ((f32Exp x : Int) + ((896 : Nat) : Int) + -1075)
+            = (f32Exp x : Int) + (((29 : Nat) : Int) + ((896 : Nat) : Int) + -1075) := by ac_rfl
+          _ = (f32Exp x : Int) + -150 := rfl
       rw [hexp_eq]
   refine ⟨hmag.1, ?_⟩
   unfold f64ValRat f32ValRat
@@ -263,7 +333,7 @@ public theorem dot_vecScale_left {n : Nat} (c : Rat) (u v : RVec n) :
     dot (vecScale c u) v = c * dot u v := by
   unfold dot vecScale
   rw [← finSum_mul_left]
-  exact finSum_congr fun i => by grind
+  exact finSum_congr fun i => Rat.mul_assoc c (u i) (v i)
 
 public theorem pow2Z_abs (e : Int) : (pow2Z e).abs = pow2Z e := by
   rw [rat_abs_eq]
@@ -283,18 +353,24 @@ public theorem scaled_dot_f32_err {n : Nat} {x_j xt_j theta : RVec n}
   have hsq : ratSq (dot (vecSub x_j (vecScale s_j xt_j)) theta) ≤ ratSq (delta * tau) := by
     have h1 := Rat.mul_le_mul_of_nonneg_right hdelta (normSq_nonneg theta)
     have h2 := Rat.mul_le_mul_of_nonneg_left htau (ratSq_nonneg delta)
-    have heq : ratSq delta * ratSq tau = ratSq (delta * tau) := by unfold ratSq; grind
-    grind
+    have heq : ratSq delta * ratSq tau = ratSq (delta * tau) := by unfold ratSq; ac_rfl
+    rw [← heq]; exact Rat.le_trans hcs (Rat.le_trans h1 h2)
   have hq : (dot (vecSub x_j (vecScale s_j xt_j)) theta).abs ≤ delta * tau :=
     rat_abs_le_of_sq_le (Rat.mul_nonneg hdelta0 htau0) hsq
   have hsplit : s_j * s_hat - dot x_j theta =
       s_j * (s_hat - dot xt_j theta) + -dot (vecSub x_j (vecScale s_j xt_j)) theta := by
-    rw [dot_vecSub_left, dot_vecScale_left]; grind
+    rw [dot_vecSub_left, dot_vecScale_left, r_mul_sub, r_neg_sub, Rat.sub_eq_add_neg,
+      Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]
+    calc s_j * s_hat + -dot x_j theta
+        = s_j * s_hat + -dot x_j theta + (-(s_j * dot xt_j theta) + s_j * dot xt_j theta) := by
+            rw [Rat.neg_add_cancel, Rat.add_zero]
+      _ = s_j * s_hat + -(s_j * dot xt_j theta) + (s_j * dot xt_j theta + -dot x_j theta) := by
+            ac_rfl
   have htri := rat_abs_add_le (s_j * (s_hat - dot xt_j theta))
     (-dot (vecSub x_j (vecScale s_j xt_j)) theta)
   rw [← hsplit, rat_abs_mul, rat_abs_neg] at htri
   have hmul := Rat.mul_le_mul_of_nonneg_left hdot (rat_abs_nonneg s_j)
-  grind
+  exact Rat.le_trans htri (r_add_le hmul hq)
 
 /-- **Exact Power-of-2 Column Scaling (`pow2_scale_exact`, `<= std3`):**
 For an exact power-of-2 column scale `s_j = 2^{e_j}`, if `‖x_j - s_j • xt_j‖₂ ≤ δ_j`,
@@ -313,9 +389,8 @@ public theorem pow2_scale_exact {n : Nat} {x_j xt_j theta : RVec n}
     (pow2Z e_j * s_hat - dot x_j theta).abs ≤ (pow2Z e_j).abs * err_dot + delta * tau ∧
     v_lo ≤ dot x_j theta ∧ dot x_j theta ≤ v_hi := by
   have herr := scaled_dot_f32_err htau0 htau hdelta0 hdelta hdot
-  have hbd : (pow2Z e_j * s_hat - dot x_j theta).abs ≤ err_tot := by grind
-  rw [rat_abs_le_iff] at hbd
-  exact ⟨herr, by grind, by grind⟩
+  have hbd : (pow2Z e_j * s_hat - dot x_j theta).abs ≤ err_tot := Rat.le_trans herr herr_tot
+  exact ⟨herr, r_bracket_of_abs hbd hlo hhi⟩
 
 /-! ## 3. Two-Tier Soundness Theorems for All 3 Penalty Kinds -/
 
@@ -347,49 +422,58 @@ public theorem halfConjHi_sound {c c_hi rho a C : Rat} {b : Option Rat}
   by_cases hr0 : rho = 0
   · subst hr0
     simp only [beq_self_eq_true, ↓reduceIte] at hres
-    have hq0 : ((0 : Rat) / 2) * ratSq x = 0 := by grind
-    rw [hq0]
+    have hq0 : ((0 : Rat) / 2) * ratSq x = 0 := by
+      rw [Rat.div_def, Rat.zero_mul, Rat.zero_mul]
+    rw [hq0, r_sub_zero]
+    have hx0 : 0 ≤ x := Rat.le_trans ha hax
     cases b with
     | none =>
       by_cases hc0 : c_hi ≤ 0
       · simp only [hc0, ↓reduceIte, Option.some.injEq] at hres
         subst hres
-        have h1 := Rat.mul_le_mul_of_nonneg_right hc (by grind : 0 ≤ x)
-        have h2 := Rat.mul_le_mul_of_nonneg_left hax (by grind : 0 ≤ -c_hi)
-        grind
+        have h1 := Rat.mul_le_mul_of_nonneg_right hc hx0
+        have h2 := Rat.mul_le_mul_of_nonneg_left hax (r_neg_nonneg hc0)
+        rw [Rat.neg_mul, Rat.neg_mul] at h2
+        have h3 := Rat.neg_le_neg h2; rw [Rat.neg_neg, Rat.neg_neg] at h3
+        exact Rat.le_trans h1 h3
       · simp [hc0] at hres
     | some bVal =>
       dsimp only [hiSat] at hbx
       by_cases hc0 : 0 ≤ c_hi
       · simp only [hc0, ↓reduceIte, Option.some.injEq] at hres
         subst hres
-        have h1 := Rat.mul_le_mul_of_nonneg_right hc (by grind : 0 ≤ x)
+        have h1 := Rat.mul_le_mul_of_nonneg_right hc hx0
         have h2 := Rat.mul_le_mul_of_nonneg_left hbx hc0
-        grind
+        exact Rat.le_trans h1 h2
       · simp only [hc0, ↓reduceIte, Option.some.injEq] at hres
         subst hres
-        have h1 := Rat.mul_le_mul_of_nonneg_right hc (by grind : 0 ≤ x)
-        have h2 := Rat.mul_le_mul_of_nonneg_left hax (by grind : 0 ≤ -c_hi)
-        grind
+        have h1 := Rat.mul_le_mul_of_nonneg_right hc hx0
+        have h2 := Rat.mul_le_mul_of_nonneg_left hax
+          (r_neg_nonneg (Rat.le_of_lt (Rat.not_le.mp hc0)))
+        rw [Rat.neg_mul, Rat.neg_mul] at h2
+        have h3 := Rat.neg_le_neg h2; rw [Rat.neg_neg, Rat.neg_neg] at h3
+        exact Rat.le_trans h1 h3
   · have hr0b : (rho == 0) = false := beq_false_of_ne hr0
-    have hrpos : 0 < rho := by grind
+    have hrpos : 0 < rho := Rat.not_le.mp fun hle => hr0 (Rat.le_antisymm hle hrho)
     simp only [hr0b, Bool.false_eq_true, ↓reduceIte] at hres
     by_cases hlo : c_hi ≤ rho * a
     · simp only [hlo, ↓reduceIte, Option.some.injEq] at hres
       subst hres
       exact halfConj_fenchel_ineq_lo hrho hc ha hax hlo
     · simp only [hlo, ↓reduceIte] at hres
+      have hcpos : 0 ≤ c_hi :=
+        Rat.le_trans (Rat.mul_nonneg hrho ha) (Rat.le_of_lt (Rat.not_le.mp hlo))
       cases b with
       | none =>
         simp only [Option.some.injEq] at hres; subst hres
-        exact halfConj_fenchel_ineq_quad hrpos hc (by grind)
+        exact halfConj_fenchel_ineq_quad hrpos hc (Rat.le_trans ha hax)
       | some bVal =>
         dsimp only [hiSat] at hbx
         by_cases hhi : rho * bVal ≤ c_hi
         · simp only [hhi, ↓reduceIte, Option.some.injEq] at hres; subst hres
-          exact halfConj_fenchel_ineq_hi hrho hc (by grind) hbx hhi
+          exact halfConj_fenchel_ineq_hi hrho hc (Rat.le_trans ha hax) hbx hhi
         · simp only [hhi, ↓reduceIte, Option.some.injEq] at hres; subst hres
-          exact halfConj_fenchel_ineq_quad hrpos hc (by grind)
+          exact halfConj_fenchel_ineq_quad hrpos hc (Rat.le_trans ha hax)
 
 /-- Interval coordinate conjugate upper bound matching `bwen_coord_conj_hi_p`
 (`bwen_checker.h:270-301`) on an interval `[v_lo, v_hi]` enclosing `X_jᵀ θ`. Evaluates only
@@ -438,42 +522,61 @@ public theorem coordConjHi_sound (P : UnifiedProb) (j : Fin P.p) {v v_lo v_hi C 
   have haPos0 : 0 ≤ aPos := by
     dsimp only [aPos]; cases P.lo j with
     | none => decide
-    | some l => split <;> grind
+    | some l =>
+      by_cases h0 : 0 ≤ l
+      · simp only [h0, ↓reduceIte]
+      · simp only [h0, ↓reduceIte]; exact Rat.le_refl
   have haNeg0 : 0 ≤ aNeg := by
     dsimp only [aNeg]; cases P.hi j with
     | none => decide
-    | some h => split <;> grind
+    | some h =>
+      by_cases h0 : h ≤ 0
+      · simp only [h0, ↓reduceIte]; exact r_neg_nonneg h0
+      · simp only [h0, ↓reduceIte]; exact Rat.le_refl
   have haPos_le : ∀ z : Rat, 0 ≤ z → loSat (P.lo j) z → aPos ≤ z := by
     intro z hz hlo; dsimp only [aPos]
     cases hl : P.lo j with
     | none => exact hz
-    | some l => rw [hl] at hlo; dsimp only [loSat] at hlo; split <;> grind
+    | some l =>
+      rw [hl] at hlo; dsimp only [loSat] at hlo
+      by_cases h0 : 0 ≤ l
+      · simp only [h0, ↓reduceIte]; exact hlo
+      · simp only [h0, ↓reduceIte]; exact hz
   have haNeg_le : ∀ y : Rat, 0 ≤ y → hiSat (P.hi j) (-y) → aNeg ≤ y := by
     intro y hy hhi; dsimp only [aNeg]
     cases hh : P.hi j with
     | none => exact hy
-    | some h => rw [hh] at hhi; dsimp only [hiSat] at hhi; split <;> grind
+    | some h =>
+      rw [hh] at hhi; dsimp only [hiSat] at hhi
+      by_cases h0 : h ≤ 0
+      · simp only [h0, ↓reduceIte]
+        have := Rat.neg_le_neg hhi; rwa [Rat.neg_neg] at this
+      · simp only [h0, ↓reduceIte]; exact hy
   have hbNeg_sat : ∀ y : Rat, loSat (P.lo j) (-y) → hiSat bNeg y := by
     intro y hlo; dsimp only [bNeg]
     cases hl : P.lo j with
     | none => trivial
-    | some l => rw [hl] at hlo; dsimp only [loSat, hiSat] at hlo ⊢; grind
+    | some l =>
+      rw [hl] at hlo; dsimp only [loSat, hiSat] at hlo ⊢
+      have := Rat.neg_le_neg hlo; rwa [Rat.neg_neg] at this
   have hpos_empty : posNonEmpty = false → ∀ z : Rat, 0 ≤ z → hiSat (P.hi j) z → False := by
     intro hp z hz hhi; dsimp only [posNonEmpty] at hp
     cases hh : P.hi j with
     | none => simp [hh] at hp
     | some h =>
       rw [hh] at hp hhi; dsimp only [hiSat] at hhi
-      have : ¬(0 ≤ h) := of_decide_eq_false hp; grind
+      exact (of_decide_eq_false hp) (Rat.le_trans hz hhi)
   have hneg_empty : negNonEmpty = false → ∀ y : Rat, 0 ≤ y → loSat (P.lo j) (-y) → False := by
     intro hn y hy hlo; dsimp only [negNonEmpty] at hn
     cases hl : P.lo j with
     | none => simp [hl] at hn
     | some l =>
       rw [hl] at hn hlo; dsimp only [loSat] at hlo
-      have : ¬(l ≤ 0) := of_decide_eq_false hn; grind
-  have hcp_le : v - P.lamPos j ≤ v_hi - P.lamPos j := by grind
-  have hcn_le : -v - P.lamNeg j ≤ -v_lo - P.lamNeg j := by grind
+      have hny : -y ≤ 0 := by have := Rat.neg_le_neg hy; rwa [Rat.neg_zero] at this
+      exact (of_decide_eq_false hn) (Rat.le_trans hlo hny)
+  have hcp_le : v - P.lamPos j ≤ v_hi - P.lamPos j := r_sub_le hv_hi Rat.le_refl
+  have hcn_le : -v - P.lamNeg j ≤ -v_lo - P.lamNeg j :=
+    r_sub_le (Rat.neg_le_neg hv_lo) Rat.le_refl
   refine P.coordConj_split j v C ?_ ?_
   · intro z hz hlo hhi
     unfold coordConjHi at hres
@@ -498,7 +601,7 @@ public theorem coordConjHi_sound (P : UnifiedProb) (j : Fin P.p) {v v_lo v_hi C 
           | some cn =>
             simp only [hpo, hno, Option.some.injEq] at hres
             have h1 := halfConjHi_sound (P.hrho j) hcp_le haPos0 hpo z (haPos_le z hz hlo) hhi
-            have hle : cp ≤ C := by rw [← hres]; split <;> grind
+            have hle : cp ≤ C := by rw [← hres]; split; assumption; exact Rat.le_refl
             exact Rat.le_trans h1 hle
   · intro y hy hlo hhi
     unfold coordConjHi at hres
@@ -525,7 +628,10 @@ public theorem coordConjHi_sound (P : UnifiedProb) (j : Fin P.p) {v v_lo v_hi C 
             simp only [hpo, hno, Option.some.injEq] at hres
             have h1 := halfConjHi_sound (P.hrho j) hcn_le haNeg0 hno y
               (haNeg_le y hy hhi) (hbNeg_sat y hlo)
-            have hle : cn ≤ C := by rw [← hres]; split <;> grind
+            have hle : cn ≤ C := by
+              rw [← hres]; split
+              · exact Rat.le_refl
+              · exact Rat.le_of_lt (Rat.not_le.mp ‹_›)
             exact Rat.le_trans h1 hle
 
 /-- **Tier-1 `BWEN` Mixed-Precision Fast-Path Coordinate Soundness (`<= std3`):**
@@ -572,7 +678,8 @@ public theorem sgl_group_conj_x32_fast_sound (P : UnifiedProb) (θ : RVec P.n) (
   refine P.blockConj_groupSgl_pure g (P.xtVec θ) sHi hkind (fun j h1 h2 => ?_) hnorm
   have ⟨hlo, hhi⟩ := henc j h1 h2
   have ⟨h0, hp, hn⟩ := hsHi j h1 h2
-  exact ⟨h0, by grind, by grind⟩
+  exact ⟨h0, Rat.le_trans (r_sub_le hhi Rat.le_refl) hp,
+    Rat.le_trans (r_sub_le (Rat.neg_le_neg hlo) Rat.le_refl) hn⟩
 
 /-- **Tier-2 `ELITIST` Argmax Pruning Lemma (`<= std3`):**
 For an `ELITIST` block `g` with per-coordinate soft-thresholded magnitudes `s j ∈ [s_lo j, s_hi j]`,
@@ -588,27 +695,33 @@ public theorem elitist_argmax_prune_sound {p : Nat} {g0 g1 : Nat}
     (hkept : ∀ k : Fin p, g0 ≤ k.val → k.val < g1 → keep k = true → s k ≤ uMax) :
     ∀ j : Fin p, g0 ≤ j.val → j.val < g1 → s j ≤ uMax := by
   obtain ⟨k0, hk0_1, hk0_2, hk0_keep, hk0_lo⟩ := hwit
-  have hM_le : M_lo ≤ uMax := by
-    have h1 := (henc k0 hk0_1 hk0_2).1
-    have h2 := hkept k0 hk0_1 hk0_2 hk0_keep
-    grind
+  have hM_le : M_lo ≤ uMax :=
+    Rat.le_trans hk0_lo (Rat.le_trans (henc k0 hk0_1 hk0_2).1 (hkept k0 hk0_1 hk0_2 hk0_keep))
   intro j hj1 hj2
   cases hkj : keep j with
   | true => exact hkept j hj1 hj2 hkj
   | false =>
-    have h1 := (henc j hj1 hj2).2
-    have h2 := hprune j hj1 hj2 hkj
-    grind
+    exact Rat.le_trans (henc j hj1 hj2).2 (Rat.le_trans (hprune j hj1 hj2 hkj) hM_le)
 
 private theorem abs_ratSoftAsym_le_of_bounds {lp ln v s : Rat}
     (hs0 : 0 ≤ s) (hp : v - lp ≤ s) (hn : -v - ln ≤ s) :
     (ratSoftAsym lp ln v).abs ≤ s := by
   unfold ratSoftAsym
   by_cases hgt : lp < v
-  · simp only [hgt, ↓reduceIte, rat_abs_eq]; split <;> grind
+  · simp only [hgt, ↓reduceIte, rat_abs_eq]
+    have hnn : 0 ≤ v - lp := by
+      have := r_sub_le (Rat.le_of_lt hgt) (Rat.le_refl (a := lp)); rwa [Rat.sub_self] at this
+    rw [ite_eq_left hnn]; exact hp
   · by_cases hlt : v < -ln
-    · simp only [hgt, hlt, ↓reduceIte, rat_abs_eq]; split <;> grind
-    · simp only [hgt, hlt, ↓reduceIte, rat_abs_eq]; split <;> grind
+    · simp only [hgt, hlt, ↓reduceIte, rat_abs_eq]
+      have hneg : ¬(0 ≤ v + ln) := fun h => by
+        have h1 := r_sub_le h (Rat.le_refl (a := ln))
+        rw [Rat.sub_eq_add_neg, Rat.zero_add, Rat.sub_eq_add_neg, Rat.add_assoc,
+          Rat.add_neg_cancel, Rat.add_zero] at h1
+        exact Rat.not_le.mpr hlt h1
+      rw [ite_eq_right hneg, Rat.neg_add, ← Rat.sub_eq_add_neg]; exact hn
+    · simp only [hgt, hlt, ↓reduceIte, rat_abs_eq, ite_eq_left (Rat.le_refl (a := (0 : Rat)))]
+      exact hs0
 
 /-- **Block-Level `ELITIST` Mixed-Precision Pruned Soundness (`<= std3`):**
 Combines `elitist_argmax_prune_sound` with `UnifiedProb.blockConj_elitist`: pruned coordinates
@@ -640,22 +753,41 @@ public theorem elitist_block_x32_pruned_sound (P : UnifiedProb) (θ : RVec P.n) 
       have hvu : -P.lamNeg j ≤ P.xtVec θ j - u j ∧ P.xtVec θ j - u j ≤ P.lamPos j := by
         dsimp only [u]; unfold ratSoftAsym
         by_cases hgt : P.lamPos j < P.xtVec θ j
-        · simp only [hgt, ↓reduceIte]; grind
+        · simp only [hgt, ↓reduceIte]
+          have heq : P.xtVec θ j - (P.xtVec θ j - P.lamPos j) = P.lamPos j := by
+            rw [Rat.sub_eq_add_neg, r_neg_sub, Rat.sub_eq_add_neg, Rat.add_comm, Rat.add_assoc,
+              Rat.neg_add_cancel, Rat.add_zero]
+          rw [heq]
+          exact ⟨Rat.le_trans (by have := Rat.neg_le_neg hln; rwa [Rat.neg_zero] at this) hlp,
+            Rat.le_refl⟩
         · by_cases hlt : P.xtVec θ j < -P.lamNeg j
-          · simp only [hgt, hlt, ↓reduceIte]; grind
-          · simp only [hgt, hlt, ↓reduceIte]; grind
+          · simp only [hgt, hlt, ↓reduceIte]
+            have heq : P.xtVec θ j - (P.xtVec θ j + P.lamNeg j) = -P.lamNeg j := by
+              rw [Rat.sub_eq_add_neg, Rat.neg_add, ← Rat.add_assoc,
+                Rat.add_neg_cancel, Rat.zero_add]
+            rw [heq]
+            exact ⟨Rat.le_refl,
+              Rat.le_trans (by have := Rat.neg_le_neg hln; rwa [Rat.neg_zero] at this) hlp⟩
+          · simp only [hgt, hlt, ↓reduceIte, r_sub_zero]
+            exact ⟨Rat.not_lt.mp hlt, Rat.not_lt.mp hgt⟩
       unfold UnifiedProb.penCoord ratPosPart ratNegPart
       by_cases hz : 0 ≤ z
       · by_cases hz0 : z ≤ 0
-        · have : z = 0 := by grind
-          subst this; simp [ratSq]; grind
+        · have hzEq : z = 0 := Rat.le_antisymm hz0 hz
+          subst hzEq
+          simp only [ratSq, Rat.le_refl, ↓reduceIte, Rat.mul_zero, Rat.add_zero, Rat.neg_zero]
         · simp only [hz, hz0, ↓reduceIte]
-          have := Rat.mul_le_mul_of_nonneg_right hvu.2 hz; grind
-      · have hz' : z ≤ 0 := by grind
+          have h1 := Rat.mul_le_mul_of_nonneg_right hvu.2 hz
+          rw [Rat.mul_zero, Rat.add_zero, Rat.add_zero]
+          exact Rat.le_trans h1 (r_le_add_of_nn_right hrho_nn)
+      · have hz' : z ≤ 0 := Rat.le_of_lt (Rat.not_le.mp hz)
         simp only [hz, hz', ↓reduceIte]
-        have := Rat.mul_le_mul_of_nonneg_right (by grind : -(P.xtVec θ j - u j) ≤ P.lamNeg j)
-          (by grind : 0 ≤ -z)
-        grind
+        have hneg_vu : -(P.xtVec θ j - u j) ≤ P.lamNeg j := by
+          have := Rat.neg_le_neg hvu.1; rwa [Rat.neg_neg] at this
+        have h1 := Rat.mul_le_mul_of_nonneg_right hneg_vu (r_neg_nonneg hz')
+        rw [Rat.neg_mul, Rat.mul_neg, Rat.neg_neg] at h1
+        rw [Rat.mul_zero, Rat.zero_add, Rat.add_zero]
+        exact Rat.le_trans h1 (r_le_add_of_nn_right hrho_nn)
   rwa [h0sum, Rat.add_zero] at hbound
 
 /-- Helper linking an `X_f32 + delta_j` interval `[v_lo, v_hi]` directly to the upper bound
@@ -665,7 +797,9 @@ public theorem elitist_soft_abs_hi_of_enc (P : UnifiedProb) (θ : RVec P.n) (j :
     (henc : v_lo ≤ P.xtVec θ j ∧ P.xtVec θ j ≤ v_hi)
     (hs0 : 0 ≤ s_hi) (hp : v_hi - P.lamPos j ≤ s_hi) (hn : -v_lo - P.lamNeg j ≤ s_hi) :
     (ratSoftAsym (P.lamPos j) (P.lamNeg j) (P.xtVec θ j)).abs ≤ s_hi :=
-  abs_ratSoftAsym_le_of_bounds hs0 (by grind) (by grind)
+  abs_ratSoftAsym_le_of_bounds hs0
+    (Rat.le_trans (r_sub_le henc.2 Rat.le_refl) hp)
+    (Rat.le_trans (r_sub_le (Rat.neg_le_neg henc.1) Rat.le_refl) hn)
 
 /-! ## 4. Master Mixed-Precision Weak Duality (`unified_weak_duality_mixed_prec`) -/
 
@@ -693,15 +827,23 @@ public theorem unified_weak_duality_mixed_prec (P : UnifiedProb)
     cases hf : fastBlock g with
     | true => simp only [↓reduceIte]; exact hFast g hf
     | false => simp only [Bool.false_eq_true, ↓reduceIte]; exact hExact g hf
-  have hDlo_exact : D_lo ≤ dot P.y θ - (1 / 2) * normSq θ - finSum C_mix := by grind
+  have hDlo_exact : D_lo ≤ dot P.y θ - (1 / 2) * normSq θ - finSum C_mix :=
+    Rat.le_trans hDlo (r_sub_le hDualFit hCtot)
   refine ⟨hβ, hsβ, hPhi, hGap, ?_, ?_⟩
   · intro β' s' hβ' hs'
     have hwd := P.weak_duality hβ' hs' hC_mix
+    have hDle : D_lo ≤ P.unifiedObj β' s' := Rat.le_trans hDlo_exact hwd
     have hsph := P.dual_gap_sphere hβ' hs' hC_mix
-    exact ⟨by grind, by grind⟩
+    exact ⟨Rat.le_trans (r_sub_le hPhi hDle) hGap,
+      Rat.le_trans hsph (r_sub_le Rat.le_refl hDlo_exact)⟩
   · intro βstar sStar hstar hsStar hmin
     have hsph := P.dual_gap_sphere hstar hsStar hC_mix
-    grind
+    have hObjLe : P.unifiedObj βstar sStar ≤ P_hi := Rat.le_trans hmin hPhi
+    have hDiffLe : P.unifiedObj βstar sStar - (dot P.y θ - (1 / 2) * normSq θ - finSum C_mix) ≤
+        gap_hi := Rat.le_trans (r_sub_le hObjLe hDlo_exact) hGap
+    have h2 := Rat.mul_le_mul_of_nonneg_left (Rat.le_trans hsph hDiffLe) (by decide : (0 : Rat) ≤ 2)
+    rwa [Rat.div_def, Rat.one_mul, ← Rat.mul_assoc,
+      Rat.mul_inv_cancel 2 (by decide), Rat.one_mul] at h2
 
 /-- Multi-core sharded mixed-precision corollary: composes per-shard mixed-precision (`X_f32` fast
 blocks + `X_f64` fallback blocks) into `BwenProbOptCertified` via
