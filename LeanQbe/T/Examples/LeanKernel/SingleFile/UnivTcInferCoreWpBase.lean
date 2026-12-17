@@ -125,21 +125,32 @@ theorem listRel_getElem {α β : Type} {R : α → β → Prop} {as : List α} {
   | .mdata md e' => .mdata md (lkExprInstantiateLParamsRaw e' ps vs)
   | .proj sn idx e' => .proj sn idx (lkExprInstantiateLParamsRaw e' ps vs)
 
-/-- Semantic universe-level equivalence witnessing well-scopedness of `u2` in `lps`. -/
+/-- Semantic universe-level equivalence requiring BOTH sides to be well-scoped in `lps`
+(`lkLevelToVLevel lps u1 = some _` and `lkLevelToVLevel lps u2 = some _`), preventing illegal
+`.mvar` or undeclared `.param` levels inside `imax _ zero` from ever equating to `.zero`. -/
 @[expose] def LkLevelEquivIn (lps : List LkName) (u1 u2 : LkLevel) : Prop :=
-  u1 = u2 ∨ ((∀ ρ, u1.eval ρ = u2.eval ρ) ∧ ∃ u2', lkLevelToVLevel lps u2 = some u2')
+  u1 = u2 ∨
+    ((∀ ρ, u1.eval ρ = u2.eval ρ) ∧
+     (∃ u1', lkLevelToVLevel lps u1 = some u1') ∧
+     (∃ u2', lkLevelToVLevel lps u2 = some u2'))
 
 theorem lkLevelEquivIn_refl (lps : List LkName) (u : LkLevel) : LkLevelEquivIn lps u u :=
   Or.inl rfl
 
+theorem lkLevelEquivIn_symm {lps : List LkName} {u1 u2 : LkLevel}
+    (h : LkLevelEquivIn lps u1 u2) : LkLevelEquivIn lps u2 u1 := by
+  rcases h with rfl | ⟨he, h1, h2⟩
+  · exact Or.inl rfl
+  · exact Or.inr ⟨fun ρ => (he ρ).symm, h2, h1⟩
+
 theorem lkLevelEquivIn_trans {lps : List LkName} {u1 u2 u3 : LkLevel}
     (h12 : LkLevelEquivIn lps u1 u2) (h23 : LkLevelEquivIn lps u2 u3) :
     LkLevelEquivIn lps u1 u3 := by
-  rcases h12 with rfl | ⟨he12, hw2⟩
+  rcases h12 with rfl | ⟨he12, hw1, _⟩
   · exact h23
-  · rcases h23 with rfl | ⟨he23, hw3⟩
-    · exact Or.inr ⟨he12, hw2⟩
-    · exact Or.inr ⟨fun ρ => (he12 ρ).trans (he23 ρ), hw3⟩
+  · rcases h23 with rfl | ⟨he23, _, hw3⟩
+    · exact Or.inr ⟨he12, hw1, by assumption⟩
+    · exact Or.inr ⟨fun ρ => (he12 ρ).trans (he23 ρ), hw1, hw3⟩
 
 /-- Structural expression congruence allowing `LkLevelEquivIn lps` at every `.sort` / `.const`. -/
 inductive LkExprLevelEquiv (lps : List LkName) : LkExpr → LkExpr → Prop where
@@ -476,6 +487,92 @@ private theorem lkExprInstantiateLParamsRaw_nil_r (e : LkExpr) (ps : List LkName
   | mdata _ _ ih | proj _ _ _ ih => simp [lkExprInstantiateLParamsRaw, ih]
   | bvar _ | fvar _ | mvar _ | lit _ => rfl
 
+private theorem lkLevelToVLevel_mkMax {lps : List LkName} {u v : LkLevel} {u' v' : VLevel}
+    (hu : lkLevelToVLevel lps u = some u') (hv : lkLevelToVLevel lps v = some v') :
+    ∃ w', lkLevelToVLevel lps (LkLevel.mkMax u v) = some w' := by
+  unfold LkLevel.mkMax
+  split; · exact ⟨u', hu⟩
+  split; · exact ⟨v', hv⟩
+  split; · exact ⟨u', hu⟩
+  split; · exact ⟨u', hu⟩
+  split; · exact ⟨v', hv⟩
+  split
+  · split
+    · exact ⟨u', hu⟩
+    · exact ⟨v', hv⟩
+  · exact ⟨.max u' v', by simp [lkLevelToVLevel, hu, hv]⟩
+
+private theorem lkLevelToVLevel_mkIMax {lps : List LkName} {u v : LkLevel} {u' v' : VLevel}
+    (hu : lkLevelToVLevel lps u = some u') (hv : lkLevelToVLevel lps v = some v') :
+    ∃ w', lkLevelToVLevel lps (LkLevel.mkIMax u v) = some w' := by
+  unfold LkLevel.mkIMax
+  split; · exact lkLevelToVLevel_mkMax hu hv
+  split; · exact ⟨.zero, rfl⟩
+  split; · exact ⟨v', hv⟩
+  split; · exact ⟨u', hu⟩
+  exact ⟨.imax u' v', by simp [lkLevelToVLevel, hu, hv]⟩
+
+private theorem lkLevelToVLevel_substParams {ps lps : List LkName} {us : List LkLevel}
+    {us' : List VLevel} (hlen : us.length = ps.length) (hus : lkLevelsToVLevels lps us = some us') :
+    ∀ {u : LkLevel} {u' : VLevel}, lkLevelToVLevel ps u = some u' →
+      ∃ w', lkLevelToVLevel lps (u.substParams ps us) = some w' := by
+  have hcond_eq : ∀ v : LkLevel, (!v.structHasParam || ps.isEmpty || us.isEmpty) = true →
+      lkLevelSubstParamsRaw v ps us = v := fun v h => by
+    simp only [Bool.or_eq_true, Bool.not_eq_true'] at h
+    rcases h with (h1 | h2) | h3
+    · exact lkLevelSubstParamsRaw_of_noParam h1
+    · rw [List.isEmpty_iff.mp h2]; exact lkLevelSubstParamsRaw_nil_l _ _
+    · rw [List.isEmpty_iff.mp h3]; exact lkLevelSubstParamsRaw_nil_r _ _
+  intro u; induction u with
+  | zero => intro _ _; unfold LkLevel.substParams; split <;> exact ⟨.zero, rfl⟩
+  | mvar _ => intro _ h; cases h
+  | param n =>
+    intro u' h; unfold LkLevel.substParams
+    split
+    · rename_i hcond
+      have hraw := lkLevelToVLevel_substParamsRaw hlen hus h
+      rw [hcond_eq _ hcond] at hraw; exact ⟨_, hraw⟩
+    · have hraw := lkLevelToVLevel_substParamsRaw hlen hus h
+      simpa [lkLevelSubstParamsRaw] using ⟨u'.inst us', hraw⟩
+  | succ u ih =>
+    intro u' h; have h0 := h; simp only [lkLevelToVLevel] at h
+    cases hu : lkLevelToVLevel ps u with
+    | none => rw [hu] at h; cases h
+    | some a =>
+      unfold LkLevel.substParams; split
+      · rename_i hcond
+        have hraw := lkLevelToVLevel_substParamsRaw hlen hus h0
+        rw [hcond_eq _ hcond] at hraw; exact ⟨_, hraw⟩
+      · obtain ⟨w', hw'⟩ := ih hu; exact ⟨.succ w', by simp [lkLevelToVLevel, hw']⟩
+  | max a b iha ihb =>
+    intro u' h; have h0 := h; simp only [lkLevelToVLevel] at h
+    cases ha : lkLevelToVLevel ps a with
+    | none => rw [ha] at h; cases h
+    | some a' =>
+      cases hb : lkLevelToVLevel ps b with
+      | none => rw [ha, hb] at h; cases h
+      | some b' =>
+        unfold LkLevel.substParams; split
+        · rename_i hcond
+          have hraw := lkLevelToVLevel_substParamsRaw hlen hus h0
+          rw [hcond_eq _ hcond] at hraw; exact ⟨_, hraw⟩
+        · obtain ⟨wa, hwa⟩ := iha ha; obtain ⟨wb, hwb⟩ := ihb hb
+          exact lkLevelToVLevel_mkMax hwa hwb
+  | imax a b iha ihb =>
+    intro u' h; have h0 := h; simp only [lkLevelToVLevel] at h
+    cases ha : lkLevelToVLevel ps a with
+    | none => rw [ha] at h; cases h
+    | some a' =>
+      cases hb : lkLevelToVLevel ps b with
+      | none => rw [ha, hb] at h; cases h
+      | some b' =>
+        unfold LkLevel.substParams; split
+        · rename_i hcond
+          have hraw := lkLevelToVLevel_substParamsRaw hlen hus h0
+          rw [hcond_eq _ hcond] at hraw; exact ⟨_, hraw⟩
+        · obtain ⟨wa, hwa⟩ := iha ha; obtain ⟨wb, hwb⟩ := ihb hb
+          exact lkLevelToVLevel_mkIMax hwa hwb
+
 public section
 
 theorem lkExpr_instantiateLParamsPure_levelEquiv_raw {ps lps : List LkName} {us : List LkLevel}
@@ -499,6 +596,7 @@ theorem lkExpr_instantiateLParamsPure_levelEquiv_raw {ps lps : List LkName} {us 
       unfold LkExpr.instantiateLParamsPure; rw [ite_eq_right hne]
       obtain ⟨_, hu'⟩ := hv
       exact .sort (Or.inr ⟨fun ρ => lkLevel_substParams_eval_eq_raw ρ u ps us,
+        lkLevelToVLevel_substParams hlen hus hu',
         _, lkLevelToVLevel_substParamsRaw hlen hus hu'⟩)
     | const nm lvls =>
       unfold LkExpr.instantiateLParamsPure; rw [ite_eq_right hne]
@@ -515,6 +613,7 @@ theorem lkExpr_instantiateLParamsPure_levelEquiv_raw {ps lps : List LkName} {us 
           | some rest' =>
             rw [hu, hr] at hlvls; cases hlvls
             exact .cons (Or.inr ⟨fun ρ => lkLevel_substParams_eval_eq_raw ρ u ps us,
+              lkLevelToVLevel_substParams hlen hus hu,
               _, lkLevelToVLevel_substParamsRaw hlen hus hu⟩) (ih (lvls' := rest') hr)
     | app _ _ ihf iha =>
       unfold LkExpr.instantiateLParamsPure; rw [ite_eq_right hne]; exact .app (ihf hv.1) (iha hv.2)
@@ -977,86 +1076,86 @@ private theorem trProj_append_tail {env : SpecVEnv} {lkenv : LkEnv} {U : Nat}
 
 /-! ### `LkExpr` Operation Reduction Helpers (Private) -/
 
-private theorem liftB_zero (e : LkExpr) (s : Nat) : e.liftLooseBVarsPure s 0 = e := by
+public theorem liftB_zero (e : LkExpr) (s : Nat) : e.liftLooseBVarsPure s 0 = e := by
   unfold LkExpr.liftLooseBVarsPure; rfl
-private theorem liftB_app (f a : LkExpr) (s d : Nat) :
+public theorem liftB_app (f a : LkExpr) (s d : Nat) :
     (LkExpr.app f a).liftLooseBVarsPure s d =
       .app (f.liftLooseBVarsPure s d) (a.liftLooseBVarsPure s d) := by
   cases d with | zero => simp [liftB_zero] | succ _ => rfl
-private theorem liftB_lam (nm : LkName) (t b : LkExpr) (bi : LkBinderInfo) (s d : Nat) :
+public theorem liftB_lam (nm : LkName) (t b : LkExpr) (bi : LkBinderInfo) (s d : Nat) :
     (LkExpr.lam nm t b bi).liftLooseBVarsPure s d =
       .lam nm (t.liftLooseBVarsPure s d) (b.liftLooseBVarsPure (s + 1) d) bi := by
   cases d with | zero => simp [liftB_zero] | succ _ => rfl
-private theorem liftB_forallE (nm : LkName) (t b : LkExpr) (bi : LkBinderInfo) (s d : Nat) :
+public theorem liftB_forallE (nm : LkName) (t b : LkExpr) (bi : LkBinderInfo) (s d : Nat) :
     (LkExpr.forallE nm t b bi).liftLooseBVarsPure s d =
       .forallE nm (t.liftLooseBVarsPure s d) (b.liftLooseBVarsPure (s + 1) d) bi := by
   cases d with | zero => simp [liftB_zero] | succ _ => rfl
-private theorem liftB_letE (nm : LkName) (t v b : LkExpr) (nd : Bool) (s d : Nat) :
+public theorem liftB_letE (nm : LkName) (t v b : LkExpr) (nd : Bool) (s d : Nat) :
     (LkExpr.letE nm t v b nd).liftLooseBVarsPure s d =
       .letE nm (t.liftLooseBVarsPure s d) (v.liftLooseBVarsPure s d)
         (b.liftLooseBVarsPure (s + 1) d) nd := by
   cases d with | zero => simp [liftB_zero] | succ _ => rfl
-private theorem liftB_mdata (md : LkMData) (e : LkExpr) (s d : Nat) :
+public theorem liftB_mdata (md : LkMData) (e : LkExpr) (s d : Nat) :
     (LkExpr.mdata md e).liftLooseBVarsPure s d = .mdata md (e.liftLooseBVarsPure s d) := by
   cases d with | zero => simp [liftB_zero] | succ _ => rfl
-private theorem liftB_proj (sn : LkName) (idx : Nat) (e : LkExpr) (s d : Nat) :
+public theorem liftB_proj (sn : LkName) (idx : Nat) (e : LkExpr) (s d : Nat) :
     (LkExpr.proj sn idx e).liftLooseBVarsPure s d = .proj sn idx (e.liftLooseBVarsPure s d) := by
   cases d with | zero => simp [liftB_zero] | succ _ => rfl
 
 private theorem instP_nil (e : LkExpr) (o : Nat) (r : Bool) : e.instantiatePure o [] r = e := by
   unfold LkExpr.instantiatePure; rfl
-private theorem instP_app (f a : LkExpr) (o : Nat) (su : List LkExpr) (r : Bool) :
+public theorem instP_app (f a : LkExpr) (o : Nat) (su : List LkExpr) (r : Bool) :
     (LkExpr.app f a).instantiatePure o su r =
       .app (f.instantiatePure o su r) (a.instantiatePure o su r) := by
   cases su with | nil => simp [instP_nil] | cons _ _ => rfl
-private theorem instP_lam (nm : LkName) (t b : LkExpr) (bi : LkBinderInfo) (o : Nat)
+public theorem instP_lam (nm : LkName) (t b : LkExpr) (bi : LkBinderInfo) (o : Nat)
     (su : List LkExpr) (r : Bool) :
     (LkExpr.lam nm t b bi).instantiatePure o su r =
       .lam nm (t.instantiatePure o su r) (b.instantiatePure (o + 1) su r) bi := by
   cases su with | nil => simp [instP_nil] | cons _ _ => rfl
-private theorem instP_forallE (nm : LkName) (t b : LkExpr) (bi : LkBinderInfo) (o : Nat)
+public theorem instP_forallE (nm : LkName) (t b : LkExpr) (bi : LkBinderInfo) (o : Nat)
     (su : List LkExpr) (r : Bool) :
     (LkExpr.forallE nm t b bi).instantiatePure o su r =
       .forallE nm (t.instantiatePure o su r) (b.instantiatePure (o + 1) su r) bi := by
   cases su with | nil => simp [instP_nil] | cons _ _ => rfl
-private theorem instP_letE (nm : LkName) (t v b : LkExpr) (nd : Bool) (o : Nat)
+public theorem instP_letE (nm : LkName) (t v b : LkExpr) (nd : Bool) (o : Nat)
     (su : List LkExpr) (r : Bool) :
     (LkExpr.letE nm t v b nd).instantiatePure o su r =
       .letE nm (t.instantiatePure o su r) (v.instantiatePure o su r)
         (b.instantiatePure (o + 1) su r) nd := by
   cases su with | nil => simp [instP_nil] | cons _ _ => rfl
-private theorem instP_mdata (md : LkMData) (e : LkExpr) (o : Nat) (su : List LkExpr) (r : Bool) :
+public theorem instP_mdata (md : LkMData) (e : LkExpr) (o : Nat) (su : List LkExpr) (r : Bool) :
     (LkExpr.mdata md e).instantiatePure o su r = .mdata md (e.instantiatePure o su r) := by
   cases su with | nil => simp [instP_nil] | cons _ _ => rfl
-private theorem instP_proj (sn : LkName) (idx : Nat) (e : LkExpr) (o : Nat)
+public theorem instP_proj (sn : LkName) (idx : Nat) (e : LkExpr) (o : Nat)
     (su : List LkExpr) (r : Bool) :
     (LkExpr.proj sn idx e).instantiatePure o su r = .proj sn idx (e.instantiatePure o su r) := by
   cases su with | nil => simp [instP_nil] | cons _ _ => rfl
 
 private theorem absP_nil (e : LkExpr) (o : Nat) : e.abstractPure o [] = e := by
   unfold LkExpr.abstractPure; rfl
-private theorem absP_app (f a : LkExpr) (o : Nat) (su : List LkExpr) :
+public theorem absP_app (f a : LkExpr) (o : Nat) (su : List LkExpr) :
     (LkExpr.app f a).abstractPure o su = .app (f.abstractPure o su) (a.abstractPure o su) := by
   cases su with | nil => simp [absP_nil] | cons _ _ => rfl
-private theorem absP_lam (nm : LkName) (t b : LkExpr) (bi : LkBinderInfo) (o : Nat)
+public theorem absP_lam (nm : LkName) (t b : LkExpr) (bi : LkBinderInfo) (o : Nat)
     (su : List LkExpr) :
     (LkExpr.lam nm t b bi).abstractPure o su =
       .lam nm (t.abstractPure o su) (b.abstractPure (o + 1) su) bi := by
   cases su with | nil => simp [absP_nil] | cons _ _ => rfl
-private theorem absP_forallE (nm : LkName) (t b : LkExpr) (bi : LkBinderInfo) (o : Nat)
+public theorem absP_forallE (nm : LkName) (t b : LkExpr) (bi : LkBinderInfo) (o : Nat)
     (su : List LkExpr) :
     (LkExpr.forallE nm t b bi).abstractPure o su =
       .forallE nm (t.abstractPure o su) (b.abstractPure (o + 1) su) bi := by
   cases su with | nil => simp [absP_nil] | cons _ _ => rfl
-private theorem absP_letE (nm : LkName) (t v b : LkExpr) (nd : Bool) (o : Nat)
+public theorem absP_letE (nm : LkName) (t v b : LkExpr) (nd : Bool) (o : Nat)
     (su : List LkExpr) :
     (LkExpr.letE nm t v b nd).abstractPure o su =
       .letE nm (t.abstractPure o su) (v.abstractPure o su) (b.abstractPure (o + 1) su) nd := by
   cases su with | nil => simp [absP_nil] | cons _ _ => rfl
-private theorem absP_mdata (md : LkMData) (e : LkExpr) (o : Nat) (su : List LkExpr) :
+public theorem absP_mdata (md : LkMData) (e : LkExpr) (o : Nat) (su : List LkExpr) :
     (LkExpr.mdata md e).abstractPure o su = .mdata md (e.abstractPure o su) := by
   cases su with | nil => simp [absP_nil] | cons _ _ => rfl
-private theorem absP_proj (sn : LkName) (idx : Nat) (e : LkExpr) (o : Nat) (su : List LkExpr) :
+public theorem absP_proj (sn : LkName) (idx : Nat) (e : LkExpr) (o : Nat) (su : List LkExpr) :
     (LkExpr.proj sn idx e).abstractPure o su = .proj sn idx (e.abstractPure o su) := by
   cases su with | nil => simp [absP_nil] | cons _ _ => rfl
 
@@ -1088,7 +1187,7 @@ theorem vLCtxToVCtx_append (es1 es2 : List (Option LkName × VLocalDecl)) :
 
 end
 
-private theorem vLCtxLookupBVar_prefix_lt (esPre es1 es2 : List (Option LkName × VLocalDecl))
+public theorem vLCtxLookupBVar_prefix_lt (esPre es1 es2 : List (Option LkName × VLocalDecl))
     {i : Nat} (hlt : i < esPre.length) :
     vLCtxLookupBVar (esPre ++ es1) i = vLCtxLookupBVar (esPre ++ es2) i := by
   induction esPre generalizing i with
@@ -1099,7 +1198,7 @@ private theorem vLCtxLookupBVar_prefix_lt (esPre es1 es2 : List (Option LkName �
     | zero => rfl
     | succ j => simp only [List.cons_append, vLCtxLookupBVar]; rw [ih (Nat.lt_of_succ_lt_succ hlt)]
 
-private theorem vLCtxLookupBVar_skip_prefix (esPre esTail : List (Option LkName × VLocalDecl))
+public theorem vLCtxLookupBVar_skip_prefix (esPre esTail : List (Option LkName × VLocalDecl))
     (rel : Nat) :
     vLCtxLookupBVar (esPre ++ esTail) (esPre.length + rel) =
       (vLCtxLookupBVar esTail rel).map (fun e => e.liftN (vlamCount esPre) 0) := by
@@ -1123,7 +1222,7 @@ private theorem vLCtxLookupBVar_skip_prefix (esPre esTail : List (Option LkName 
       rw [List.length_cons, show rest.length + 1 + rel = (rest.length + rel) + 1 by omega]
       simpa [List.cons_append, vLCtxLookupBVar, vlamCount, vLCtxToVCtx] using ih
 
-private theorem vLCtxLookupFVar_skip_none_prefix (esPre esTail : List (Option LkName × VLocalDecl))
+public theorem vLCtxLookupFVar_skip_none_prefix (esPre esTail : List (Option LkName × VLocalDecl))
     (hn : ∀ entry ∈ esPre, entry.1 = none) (id : LkName) :
     vLCtxLookupFVar (esPre ++ esTail) id =
       (vLCtxLookupFVar esTail id).map (fun e => e.liftN (vlamCount esPre) 0) := by
@@ -1601,12 +1700,12 @@ theorem trExprS_instantiate1_lam {env : SpecVEnv} {lkenv : LkEnv} {lps : List Lk
 
 end
 
-private theorem vLCtxToVCtx_drop_let (esPre esTail : List (Option LkName × VLocalDecl))
+public theorem vLCtxToVCtx_drop_let (esPre esTail : List (Option LkName × VLocalDecl))
     (ty' val' : VExpr) :
     vLCtxToVCtx (esPre ++ (none, .vlet ty' val') :: esTail) = vLCtxToVCtx (esPre ++ esTail) := by
   rw [vLCtxToVCtx_append, vLCtxToVCtx_append]; rfl
 
-private theorem vLCtxLookupFVar_drop_let (esPre esTail : List (Option LkName × VLocalDecl))
+public theorem vLCtxLookupFVar_drop_let (esPre esTail : List (Option LkName × VLocalDecl))
     (ty' val' : VExpr) (id : LkName) :
     vLCtxLookupFVar (esPre ++ (none, .vlet ty' val') :: esTail) id =
       vLCtxLookupFVar (esPre ++ esTail) id := by
@@ -1834,592 +1933,10 @@ theorem trExprS_instantiateLParamsRaw {env : SpecVEnv} {lkenv : LkEnv} {ps lps :
   have h := trExprS_instL_raw_aux (Δtail := Δ) hlen hus hproj htr (fun _ hm => nomatch hm)
   simpa [VLCtx.empty, vLCtxMapInstL] using h
 
-/-! ### Algebraic `instantiatePure` & `lkApps` Spine Lemmas -/
-
-/-- Left-associated kernel application spine `lkApps f [a_0, ..., a_{n-1}]`. -/
-@[expose] def lkApps (f : LkExpr) (args : List LkExpr) : LkExpr :=
-  args.foldl LkExpr.app f
-
-theorem lkApps_nil (f : LkExpr) : lkApps f [] = f := rfl
-
-theorem lkApps_append (f : LkExpr) (as bs : List LkExpr) :
-    lkApps f (as ++ bs) = lkApps (lkApps f as) bs := by
-  simp [lkApps, List.foldl_append]
-
-theorem lkApps_snoc (f : LkExpr) (as : List LkExpr) (a : LkExpr) :
-    lkApps f (as ++ [a]) = .app (lkApps f as) a := by rw [lkApps_append]; rfl
-
-theorem trExprS_lkApps_iff {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName} {Δ : VLCtx}
-    {f : LkExpr} {args : List LkExpr} {e' : VExpr} :
-    TrExprS env lkenv lps Δ (lkApps f args) e' ↔
-      ∃ f' args', TrExprS env lkenv lps Δ f f' ∧
-        ListRel (TrExprS env lkenv lps Δ) args args' ∧ e' = VExpr.apps f' args' := by
-  induction args generalizing f with
-  | nil =>
-    constructor
-    · intro h; exact ⟨e', [], h, .nil, rfl⟩
-    · rintro ⟨_, _, hf, hfa, rfl⟩; cases hfa; exact hf
-  | cons a rest ih =>
-    constructor
-    · intro h
-      obtain ⟨fa', rest', hfa, hrel, rfl⟩ := ih.mp h
-      cases hfa with | app hf ha => exact ⟨_, _ :: rest', hf, .cons ha hrel, rfl⟩
-    · rintro ⟨f', args', hf, hrel, rfl⟩
-      cases hrel with | cons ha hrel' => exact ih.mpr ⟨.app f' _, _, .app hf ha, hrel', rfl⟩
-
-theorem lkExpr_instantiatePure_nil (e : LkExpr) (off : Nat) (rev : Bool) :
-    e.instantiatePure off [] rev = e := by unfold LkExpr.instantiatePure; rfl
-
-theorem lkExpr_instantiatePure_singleton_rev (e : LkExpr) (off : Nat) (a : LkExpr) :
-    e.instantiatePure off [a] true = e.instantiatePure off [a] false := by
-  induction e generalizing off with
-  | bvar i =>
-    simp only [LkExpr.instantiatePure, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
-      List.length_singleton]
-    by_cases h1 : i < off
-    · simp [h1]
-    · simp only [h1, ↓reduceIte]
-      by_cases h2 : i - off < 1
-      · simp [show i - off = 0 by omega]
-      · simp [h2]
-  | app _ _ ih1 ih2 | lam _ _ _ _ ih1 ih2 | forallE _ _ _ _ ih1 ih2 =>
-    simp [LkExpr.instantiatePure, ih1, ih2]
-  | letE _ _ _ _ _ ih1 ih2 ih3 => simp [LkExpr.instantiatePure, ih1, ih2, ih3]
-  | mdata _ _ ih | proj _ _ _ ih => simp [LkExpr.instantiatePure, ih]
-  | fvar _ | mvar _ | sort _ | const _ _ | lit _ => rfl
 
 end
 
-private theorem lkExpr_inst1_liftB (v a : LkExpr) (off : Nat) :
-    (v.liftLooseBVarsPure 0 (off + 1)).instantiatePure off [a] false =
-      if off = 0 then v else v.liftLooseBVarsPure 0 off := by
-  have aux : ∀ (e : LkExpr) (s off : Nat), s ≤ off →
-      (e.liftLooseBVarsPure s (off - s + 1)).instantiatePure off [a] false =
-        e.liftLooseBVarsPure s (off - s) := by
-    intro e; induction e with
-    | bvar i =>
-      intro s off hle; have hne1 : off - s + 1 ≠ 0 := Nat.succ_ne_zero _
-      unfold LkExpr.liftLooseBVarsPure; rw [ite_eq_right hne1]; dsimp only
-      by_cases hsi : s ≤ i
-      · rw [ite_eq_left hsi]
-        have h1 : ¬ (i + (off - s + 1) < off) := by omega
-        have h2 : ¬ (i + (off - s + 1) - off < 1) := by omega
-        have h3 : i + (off - s + 1) - 1 = i + (off - s) := by omega
-        simp only [LkExpr.instantiatePure, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
-          h1, List.length_singleton, h2, h3]
-        by_cases h0 : off - s = 0
-        · rw [ite_eq_left h0, h0, Nat.add_zero]
-        · rw [ite_eq_right h0, ite_eq_left hsi]
-      · rw [ite_eq_right hsi]
-        simp only [LkExpr.instantiatePure, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
-          show i < off by omega]
-        by_cases h0 : off - s = 0
-        · rw [ite_eq_left h0]
-        · rw [ite_eq_right h0, ite_eq_right hsi]
-    | app _ _ ih1 ih2 =>
-      intro s off hle; rw [liftB_app, instP_app, liftB_app, ih1 s off hle, ih2 s off hle]
-    | lam _ _ _ _ ih1 ih2 =>
-      intro s off hle; rw [liftB_lam, instP_lam, liftB_lam, ih1 s off hle]
-      have h2 := ih2 (s + 1) (off + 1) (Nat.succ_le_succ hle)
-      rw [show off + 1 - (s + 1) = off - s by omega] at h2; rw [h2]
-    | forallE _ _ _ _ ih1 ih2 =>
-      intro s off hle; rw [liftB_forallE, instP_forallE, liftB_forallE, ih1 s off hle]
-      have h2 := ih2 (s + 1) (off + 1) (Nat.succ_le_succ hle)
-      rw [show off + 1 - (s + 1) = off - s by omega] at h2; rw [h2]
-    | letE _ _ _ _ _ ih1 ih2 ih3 =>
-      intro s off hle; rw [liftB_letE, instP_letE, liftB_letE, ih1 s off hle, ih2 s off hle]
-      have h3 := ih3 (s + 1) (off + 1) (Nat.succ_le_succ hle)
-      rw [show off + 1 - (s + 1) = off - s by omega] at h3; rw [h3]
-    | mdata _ _ ih => intro s off hle; rw [liftB_mdata, instP_mdata, liftB_mdata, ih s off hle]
-    | proj _ _ _ ih => intro s off hle; rw [liftB_proj, instP_proj, liftB_proj, ih s off hle]
-    | fvar _ | mvar _ | sort _ | const _ _ | lit _ =>
-      intro s off _
-      by_cases h0 : off - s = 0 <;> simp [LkExpr.liftLooseBVarsPure, h0, LkExpr.instantiatePure]
-  have h := aux v 0 off (Nat.zero_le off); simp only [Nat.sub_zero] at h
-  by_cases h0 : off = 0
-  · subst h0; rw [ite_eq_left rfl]; simpa [liftB_zero] using h
-  · rw [ite_eq_right h0]; exact h
-
-public section
-
-/-- Exact algebraic spine-instantiation identity powering `lean__tc_infer_app` (`io = true`). -/
-theorem lkExpr_instantiatePure_rev_snoc (e : LkExpr) (off : Nat) (s : List LkExpr) (a : LkExpr) :
-    (e.instantiatePure (off + 1) s true).instantiatePure off [a] false =
-      e.instantiatePure off (s ++ [a]) true := by
-  by_cases hs : s.isEmpty = true
-  · rw [List.isEmpty_iff.mp hs, lkExpr_instantiatePure_nil, List.nil_append,
-      lkExpr_instantiatePure_singleton_rev]
-  · have hne : (s ++ [a]).isEmpty = false := by simp
-    induction e generalizing off with
-    | bvar i =>
-      simp only [LkExpr.instantiatePure, hs, hne, Bool.false_eq_true, ↓reduceIte,
-        List.length_append, List.length_singleton]
-      by_cases h1 : i < off
-      · simp [h1, show i < off + 1 by omega, LkExpr.instantiatePure]
-      · by_cases h2 : i = off
-        · subst h2
-          simp [show i < i + 1 by omega, Nat.lt_irrefl, LkExpr.instantiatePure, List.getD]
-        · have h1' : ¬ (i < off + 1) := by omega
-          simp only [h1, h1', ↓reduceIte]
-          by_cases hrel1 : i - (off + 1) < s.length
-          · have hrel2 : i - off < s.length + 1 := by omega
-            have hidx : s.length + 1 - 1 - (i - off) = s.length - 1 - (i - (off + 1)) := by omega
-            have hget : (s ++ [a]).getD (s.length - 1 - (i - (off + 1))) (.bvar 0) =
-                s.getD (s.length - 1 - (i - (off + 1))) (.bvar 0) := by
-              have hltS : s.length - 1 - (i - (off + 1)) < s.length := by omega
-              simp [List.getD, List.getElem?_append_left hltS]
-            simp only [hrel1, hrel2, ↓reduceIte, Nat.succ_ne_zero, hidx, hget]
-            exact lkExpr_inst1_liftB _ a off
-          · simp [hrel1, show ¬ (i - off < s.length + 1) by omega, LkExpr.instantiatePure,
-              show ¬ (i - s.length < off) by omega, show ¬ (i - s.length - off < 1) by omega,
-              show i - s.length - 1 = i - (s.length + 1) by omega]
-    | app _ _ ih1 ih2 => rw [instP_app, instP_app, instP_app, ih1 off, ih2 off]
-    | lam _ _ _ _ ih1 ih2 => rw [instP_lam, instP_lam, instP_lam, ih1 off, ih2 (off + 1)]
-    | forallE _ _ _ _ ih1 ih2 =>
-      rw [instP_forallE, instP_forallE, instP_forallE, ih1 off, ih2 (off + 1)]
-    | letE _ _ _ _ _ ih1 ih2 ih3 =>
-      rw [instP_letE, instP_letE, instP_letE, ih1 off, ih2 off, ih3 (off + 1)]
-    | mdata _ _ ih => rw [instP_mdata, instP_mdata, instP_mdata, ih off]
-    | proj _ _ _ ih => rw [instP_proj, instP_proj, instP_proj, ih off]
-    | fvar _ | mvar _ | sort _ | const _ _ | lit _ => simp [LkExpr.instantiatePure, hs, hne]
-
-/-! ### Multi-Binder Fresh-`fvar` Opening, Abstraction, & Dead-Let Lowering -/
-
-/-- Check that `fid` does not occur as any `.fvar fid` inside `e`. -/
-@[expose] def lkExprNoFVar (fid : LkName) : LkExpr → Prop
-  | .fvar id => id ≠ fid
-  | .app f a => lkExprNoFVar fid f ∧ lkExprNoFVar fid a
-  | .lam _ t b _ => lkExprNoFVar fid t ∧ lkExprNoFVar fid b
-  | .forallE _ t b _ => lkExprNoFVar fid t ∧ lkExprNoFVar fid b
-  | .letE _ t v b _ => lkExprNoFVar fid t ∧ lkExprNoFVar fid v ∧ lkExprNoFVar fid b
-  | .mdata _ e' => lkExprNoFVar fid e'
-  | .proj _ _ e' => lkExprNoFVar fid e'
-  | .bvar _ | .mvar _ | .sort _ | .const _ _ | .lit _ => True
-
-/-- Named `VLCtx` binder slice from outermost-first `bs`. -/
-@[expose] def vLCtxOfBinders (bs : List (LkName × VLocalDecl)) :
-    List (Option LkName × VLocalDecl) :=
-  bs.reverse.map fun p => (some p.1, p.2)
-
-/-- Anonymous counterpart of `vLCtxOfBinders bs`. -/
-@[expose] def vLCtxAnonOfBinders (bs : List (LkName × VLocalDecl)) :
-    List (Option LkName × VLocalDecl) :=
-  bs.reverse.map fun p => (none, p.2)
-
-theorem vLCtxToVCtx_ofBinders (bs : List (LkName × VLocalDecl)) :
-    vLCtxToVCtx (vLCtxOfBinders bs) = vLCtxToVCtx (vLCtxAnonOfBinders bs) := by
-  unfold vLCtxOfBinders vLCtxAnonOfBinders; generalize bs.reverse = bsR
-  induction bsR with
-  | nil => rfl
-  | cons entry _ ih => rcases entry with ⟨_, d⟩; cases d <;> simp [vLCtxToVCtx, ih]
-
-end
-
-private theorem vLCtxLookupFVar_ofBinders_eq_bvar (esTail : List (Option LkName × VLocalDecl)) :
-    ∀ (bsRev : List (LkName × VLocalDecl)), (bsRev.map Prod.fst).Nodup →
-      ∀ (rel : Nat) (hrel : rel < bsRev.length),
-        vLCtxLookupFVar ((bsRev.map fun p => (some p.1, p.2)) ++ esTail) bsRev[rel].1 =
-          vLCtxLookupBVar ((bsRev.map fun p => (none, p.2)) ++ esTail) rel
-  | [], _, _, hrel => absurd hrel (Nat.not_lt_zero _)
-  | (fid, d) :: rest, hnd, rel, hrel => by
-    simp only [List.map_cons, List.nodup_cons] at hnd
-    cases rel with
-    | zero => cases d <;> simp [vLCtxLookupFVar, vLCtxLookupBVar]
-    | succ j =>
-      have hj := Nat.lt_of_succ_lt_succ hrel
-      have hne : (fid == rest[j].1) = false := beq_eq_false_iff_ne.mpr
-        (fun heq => hnd.1 (heq ▸ List.mem_map.mpr ⟨rest[j], List.getElem_mem hj, rfl⟩))
-      have ih := vLCtxLookupFVar_ofBinders_eq_bvar esTail rest hnd.2 j hj
-      cases d <;> simp [vLCtxLookupFVar, vLCtxLookupBVar, hne, ih]
-
-private theorem vLCtxLookupFVar_ofBinders_other (esTail : List (Option LkName × VLocalDecl))
-    (bs : List (LkName × VLocalDecl)) (id : LkName) (hnot : ∀ p ∈ bs, p.1 ≠ id) :
-    vLCtxLookupFVar (vLCtxOfBinders bs ++ esTail) id =
-      vLCtxLookupFVar (vLCtxAnonOfBinders bs ++ esTail) id := by
-  unfold vLCtxOfBinders vLCtxAnonOfBinders
-  have hnotR : ∀ p ∈ bs.reverse, p.1 ≠ id := fun p hp => hnot p (List.mem_reverse.mp hp)
-  generalize bs.reverse = bsR at hnotR ⊢
-  induction bsR with
-  | nil => rfl
-  | cons entry _ ih =>
-    rcases entry with ⟨fid, d⟩
-    have hne : (fid == id) = false := beq_eq_false_iff_ne.mpr (hnotR (fid, d) List.mem_cons_self)
-    have hr := ih (fun x hx => hnotR x (List.mem_cons_of_mem _ hx))
-    cases d <;> simp [vLCtxLookupFVar, hne, hr]
-
-private theorem lkExpr_liftB_fvar (id : LkName) (s d : Nat) :
-    (LkExpr.fvar id).liftLooseBVarsPure s d = .fvar id := by
-  unfold LkExpr.liftLooseBVarsPure; split <;> rfl
-
-private theorem nodup_reverse {α : Type} : ∀ {xs : List α}, xs.Nodup → xs.reverse.Nodup
-  | [], _ => .nil
-  | a :: xs, h => by
-    simp only [List.nodup_cons] at h; rw [List.reverse_cons]
-    refine List.nodup_append.mpr ⟨nodup_reverse h.2, by simp, ?_⟩
-    intro x hx y hy heq
-    have hya : y = a := List.mem_singleton.mp hy
-    subst heq; subst hya; exact h.1 (List.mem_reverse.mp hx)
-
-public section
-
-/-- Multi-binder `instantiate_rev` soundness for `infer_{lambda,pi,let}`. -/
-theorem trExprS_instantiateRev_fvars {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName}
-    {Δ : VLCtx} {bs : List (LkName × VLocalDecl)} {e : LkExpr} {e' : VExpr}
-    (hnd : (bs.map Prod.fst).Nodup) (hfresh : ∀ p ∈ bs, lkExprNoFVar p.1 e)
-    (hbvr : e.structLooseBVarRange ≤ bs.length)
-    (htr : TrExprS env lkenv lps ⟨vLCtxAnonOfBinders bs ++ Δ.entries⟩ e e') :
-    TrExprS env lkenv lps ⟨vLCtxOfBinders bs ++ Δ.entries⟩
-      (e.instantiatePure 0 (bs.map (fun p => LkExpr.fvar p.1)) true) e' := by
-  let fvs := bs.map (fun p => LkExpr.fvar p.1)
-  have hndR : (bs.reverse.map Prod.fst).Nodup := by rw [List.map_reverse]; exact nodup_reverse hnd
-  have haux : ∀ {Δ0 : VLCtx} {x : LkExpr} {x' : VExpr}, TrExprS env lkenv lps Δ0 x x' →
-      ∀ (esPre : List (Option LkName × VLocalDecl)), (∀ y ∈ esPre, y.1 = none) →
-        Δ0 = ⟨esPre ++ vLCtxAnonOfBinders bs ++ Δ.entries⟩ →
-        (∀ p ∈ bs, lkExprNoFVar p.1 x) → x.structLooseBVarRange ≤ esPre.length + bs.length →
-        TrExprS env lkenv lps ⟨esPre ++ vLCtxOfBinders bs ++ Δ.entries⟩
-          (x.instantiatePure esPre.length fvs true) x' := by
-    intro Δ0 x x' hx; induction hx with
-    | @bvar _ i x' hlu =>
-      intro esPre hnone hΔ _ hb; subst hΔ
-      by_cases hEmpty : fvs.isEmpty = true
-      · have hnil : bs = [] := by simpa [fvs] using List.isEmpty_iff.mp hEmpty
-        subst hnil; simpa [LkExpr.instantiatePure, hEmpty, vLCtxOfBinders, vLCtxAnonOfBinders]
-          using TrExprS.bvar hlu
-      · unfold LkExpr.instantiatePure; rw [ite_eq_right hEmpty]; dsimp only
-        by_cases hlt : i < esPre.length
-        · rw [ite_eq_left hlt]; rw [VLCtx.lookupBVar, List.append_assoc] at hlu
-          rw [vLCtxLookupBVar_prefix_lt esPre (vLCtxAnonOfBinders bs ++ Δ.entries)
-            (vLCtxOfBinders bs ++ Δ.entries) hlt] at hlu
-          exact .bvar (by simpa [VLCtx.lookupBVar, List.append_assoc] using hlu)
-        · rw [ite_eq_right hlt]
-          have hfl : fvs.length = bs.length := by simp [fvs]
-          have hrel : i - esPre.length < fvs.length := by
-            have : i + 1 ≤ esPre.length + bs.length := hb; omega
-          rw [ite_eq_left hrel]; simp only [↓reduceIte]
-          have hidxLt : bs.length - 1 - (i - esPre.length) < bs.length := by omega
-          have hget : fvs.getD (fvs.length - 1 - (i - esPre.length)) (.bvar 0) =
-              .fvar (bs.reverse[i - esPre.length]'(by simp; omega)).1 := by
-            simp only [fvs, hfl, List.getD, List.getElem?_map,
-              List.getElem?_eq_getElem hidxLt, Option.map_some, Option.getD_some,
-              List.getElem_reverse]
-          rw [hget]
-          have hlfv : (if esPre.length = 0 then
-              LkExpr.fvar (bs.reverse[i - esPre.length]'(by simp; omega)).1
-            else (LkExpr.fvar (bs.reverse[i - esPre.length]'(by simp; omega)).1).liftLooseBVarsPure
-              0 esPre.length) = .fvar (bs.reverse[i - esPre.length]'(by simp; omega)).1 := by
-            split <;> simp [lkExpr_liftB_fvar]
-          rw [hlfv]; apply TrExprS.fvar
-          rw [VLCtx.lookupFVar, List.append_assoc, vLCtxLookupFVar_skip_none_prefix esPre _ hnone,
-            vLCtxOfBinders, vLCtxLookupFVar_ofBinders_eq_bvar Δ.entries bs.reverse hndR
-              (i - esPre.length) (by simp; omega)]
-          rw [VLCtx.lookupBVar, List.append_assoc] at hlu
-          rw [← show esPre.length + (i - esPre.length) = i by omega,
-            vLCtxLookupBVar_skip_prefix esPre] at hlu
-          exact hlu
-    | @fvar _ id x' hlu =>
-      intro esPre hnone hΔ hfr _; subst hΔ
-      have hsame : vLCtxLookupFVar (esPre ++ vLCtxOfBinders bs ++ Δ.entries) id =
-          vLCtxLookupFVar (esPre ++ vLCtxAnonOfBinders bs ++ Δ.entries) id := by
-        rw [List.append_assoc, List.append_assoc,
-          vLCtxLookupFVar_skip_none_prefix esPre _ hnone,
-          vLCtxLookupFVar_skip_none_prefix esPre _ hnone,
-          vLCtxLookupFVar_ofBinders_other Δ.entries bs id (fun p hp => Ne.symm (hfr p hp))]
-      have hres : TrExprS env lkenv lps ⟨esPre ++ vLCtxOfBinders bs ++ Δ.entries⟩ (.fvar id) x' :=
-        .fvar (by rw [VLCtx.lookupFVar, hsame]; exact hlu)
-      unfold LkExpr.instantiatePure; split <;> exact hres
-    | sort hu => intro _ _ _ _ _; unfold LkExpr.instantiatePure; split <;> exact .sort hu
-    | const hus => intro _ _ _ _ _; unfold LkExpr.instantiatePure; split <;> exact .const hus
-    | app _ _ ihf iha =>
-      intro esPre hnone hΔ hfr hb; simp only [LkExpr.structLooseBVarRange, Nat.max_le] at hb
-      rw [instP_app]
-      exact .app (ihf esPre hnone hΔ (fun p hp => (hfr p hp).1) hb.1)
-        (iha esPre hnone hΔ (fun p hp => (hfr p hp).2) hb.2)
-    | lam _ _ iht ihb =>
-      intro esPre hnone hΔ hfr hb; simp only [LkExpr.structLooseBVarRange, Nat.max_le] at hb
-      rw [instP_lam]
-      exact .lam (iht esPre hnone hΔ (fun p hp => (hfr p hp).1) hb.1)
-        (ihb ((none, .vlam _) :: esPre)
-          (fun y hy => (List.mem_cons.mp hy).elim (fun h => h ▸ rfl) (hnone y))
-          (by rw [hΔ]; rfl) (fun p hp => (hfr p hp).2) (by simp only [List.length_cons]; omega))
-    | forallE _ _ iht ihb =>
-      intro esPre hnone hΔ hfr hb; simp only [LkExpr.structLooseBVarRange, Nat.max_le] at hb
-      rw [instP_forallE]
-      exact .forallE (iht esPre hnone hΔ (fun p hp => (hfr p hp).1) hb.1)
-        (ihb ((none, .vlam _) :: esPre)
-          (fun y hy => (List.mem_cons.mp hy).elim (fun h => h ▸ rfl) (hnone y))
-          (by rw [hΔ]; rfl) (fun p hp => (hfr p hp).2) (by simp only [List.length_cons]; omega))
-    | letE _ _ htyT hvalT _ iht ihv ihb =>
-      intro esPre hnone hΔ hfr hb; subst hΔ; rw [instP_letE]
-      simp only [LkExpr.structLooseBVarRange, Nat.max_le] at hb
-      have hvEq : vLCtxToVCtx (esPre ++ vLCtxAnonOfBinders bs ++ Δ.entries) =
-          vLCtxToVCtx (esPre ++ vLCtxOfBinders bs ++ Δ.entries) := by
-        simp only [vLCtxToVCtx_append, vLCtxToVCtx_ofBinders]
-      rw [VLCtx.toVCtx, hvEq] at htyT hvalT
-      exact .letE (iht esPre hnone rfl (fun p hp => (hfr p hp).1) hb.1.1)
-        (ihv esPre hnone rfl (fun p hp => (hfr p hp).2.1) hb.1.2) htyT hvalT
-        (ihb ((none, .vlet _ _) :: esPre)
-          (fun y hy => (List.mem_cons.mp hy).elim (fun h => h ▸ rfl) (hnone y))
-          rfl (fun p hp => (hfr p hp).2.2) (by simp only [List.length_cons]; omega))
-    | lit => intro _ _ _ _ _; unfold LkExpr.instantiatePure; split <;> exact .lit
-    | mdata _ ih =>
-      intro esPre hnone hΔ hfr hb; rw [instP_mdata]; exact .mdata (ih esPre hnone hΔ hfr hb)
-    | proj _ heT htrP ih =>
-      intro esPre hnone hΔ hfr hb; subst hΔ; rw [instP_proj]
-      have hvEq : vLCtxToVCtx (esPre ++ vLCtxAnonOfBinders bs ++ Δ.entries) =
-          vLCtxToVCtx (esPre ++ vLCtxOfBinders bs ++ Δ.entries) := by
-        simp only [vLCtxToVCtx_append, vLCtxToVCtx_ofBinders]
-      rw [VLCtx.toVCtx, hvEq] at heT htrP
-      exact .proj (ih esPre hnone rfl hfr hb) heT htrP
-  exact haux htr [] (fun _ h => nomatch h) rfl hfresh (by simpa using hbvr)
-
-end
-
-private theorem lkAbstractScan_fvars_some (off n : Nat) (id : LkName) :
-    ∀ (bs : List (LkName × VLocalDecl)) (i : Nat),
-      (bs.map Prod.fst).Nodup → i + bs.length = n →
-      ∀ (j : Nat) (hj : j < bs.length), bs[j].1 = id →
-        lkAbstractScan off n (.fvar id) (bs.map fun p => LkExpr.fvar p.1) i =
-          some (off + n - (i + j) - 1)
-  | [], _, _, _, _, hj, _ => absurd hj (Nat.not_lt_zero _)
-  | (fid, _) :: rest, i, hnd, hlen, j, hj, hEq => by
-    simp only [List.map_cons, List.nodup_cons] at hnd
-    cases j with
-    | zero =>
-      simp only [List.getElem_cons_zero] at hEq; subst hEq
-      have hnone : lkAbstractScan off n (.fvar fid) (rest.map fun p => LkExpr.fvar p.1) (i + 1) =
-          none := by
-        have hnot : fid ∉ rest.map Prod.fst := hnd.1
-        clear hlen hj hnd; generalize i + 1 = k
-        induction rest generalizing k with
-        | nil => rfl
-        | cons q _ ihq =>
-          simp only [List.map_cons, List.mem_cons, not_or] at hnot
-          simp [lkAbstractScan, ihq hnot.2 (k + 1), beq_eq_false_iff_ne.mpr hnot.1]
-      simp [lkAbstractScan, hnone]
-    | succ k =>
-      simp only [List.getElem_cons_succ] at hEq
-      have hrec := lkAbstractScan_fvars_some off n id rest (i + 1) hnd.2 (by simp at hlen; omega)
-        k (Nat.lt_of_succ_lt_succ hj) hEq
-      simp [lkAbstractScan, hrec, show i + 1 + k = i + (k + 1) by omega]
-
-private theorem lkAbstractScan_fvars_none (off n : Nat) (id : LkName) :
-    ∀ (bs : List (LkName × VLocalDecl)) (i : Nat), (∀ p ∈ bs, p.1 ≠ id) →
-      lkAbstractScan off n (.fvar id) (bs.map fun p => LkExpr.fvar p.1) i = none
-  | [], _, _ => rfl
-  | (fid, _) :: rest, i, hnot => by
-    have hbf : (id == fid) = false :=
-      beq_eq_false_iff_ne.mpr (Ne.symm (hnot (fid, _) List.mem_cons_self))
-    simp [lkAbstractScan, lkAbstractScan_fvars_none off n id rest (i + 1)
-      (fun x hx => hnot x (List.mem_cons_of_mem _ hx)), hbf]
-
-public section
-
-/-- Multi-binder `abstract` soundness (powering `lk_lctx_mk_pi` in `infer_lambda`/`infer_let`). -/
-theorem trExprS_abstract_fvars {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName} {Δ : VLCtx}
-    {bs : List (LkName × VLocalDecl)} {e : LkExpr} {e' : VExpr}
-    (hnd : (bs.map Prod.fst).Nodup) (hbvr : e.structLooseBVarRange = 0)
-    (htr : TrExprS env lkenv lps ⟨vLCtxOfBinders bs ++ Δ.entries⟩ e e') :
-    TrExprS env lkenv lps ⟨vLCtxAnonOfBinders bs ++ Δ.entries⟩
-      (e.abstractPure 0 (bs.map (fun p => LkExpr.fvar p.1))) e' := by
-  let fvs := bs.map (fun p => LkExpr.fvar p.1)
-  have hndR : (bs.reverse.map Prod.fst).Nodup := by rw [List.map_reverse]; exact nodup_reverse hnd
-  have haux : ∀ {Δ0 : VLCtx} {x : LkExpr} {x' : VExpr}, TrExprS env lkenv lps Δ0 x x' →
-      ∀ (esPre : List (Option LkName × VLocalDecl)), (∀ y ∈ esPre, y.1 = none) →
-        Δ0 = ⟨esPre ++ vLCtxOfBinders bs ++ Δ.entries⟩ → x.structLooseBVarRange ≤ esPre.length →
-        TrExprS env lkenv lps ⟨esPre ++ vLCtxAnonOfBinders bs ++ Δ.entries⟩
-          (x.abstractPure esPre.length fvs) x' := by
-    intro Δ0 x x' hx; induction hx with
-    | @bvar _ i x' hlu =>
-      intro esPre _ hΔ hb; subst hΔ
-      rw [VLCtx.lookupBVar, List.append_assoc] at hlu
-      rw [vLCtxLookupBVar_prefix_lt esPre (vLCtxOfBinders bs ++ Δ.entries)
-        (vLCtxAnonOfBinders bs ++ Δ.entries) hb] at hlu
-      have hres : TrExprS env lkenv lps ⟨esPre ++ vLCtxAnonOfBinders bs ++ Δ.entries⟩
-          (.bvar i) x' := .bvar (by simpa [VLCtx.lookupBVar, List.append_assoc] using hlu)
-      unfold LkExpr.abstractPure; split <;> exact hres
-    | @fvar _ id x' hlu =>
-      intro esPre hnone hΔ _; subst hΔ
-      by_cases hEmpty : fvs.isEmpty = true
-      · have hnil : bs = [] := by simpa [fvs] using List.isEmpty_iff.mp hEmpty
-        subst hnil; simpa [LkExpr.abstractPure, hEmpty, vLCtxOfBinders, vLCtxAnonOfBinders]
-          using TrExprS.fvar hlu
-      · unfold LkExpr.abstractPure; rw [ite_eq_right hEmpty]; dsimp only
-        by_cases hmem : id ∈ bs.map Prod.fst
-        · obtain ⟨⟨p1, p2⟩, hp, hpid⟩ := List.mem_map.mp hmem
-          dsimp only at hpid; subst hpid
-          obtain ⟨j, hjB, hEq⟩ := List.mem_iff_getElem.mp hp
-          have hEqB : bs[j].1 = p1 := by rw [hEq]
-          rw [lkAbstractScan_fvars_some esPre.length fvs.length p1 bs 0 hnd (by simp [fvs])
-            j hjB hEqB]; dsimp only
-          apply TrExprS.bvar
-          have hfl : fvs.length = bs.length := by simp [fvs]
-          have hidxEq : esPre.length + fvs.length - (0 + j) - 1 =
-              esPre.length + (bs.length - 1 - j) := by rw [hfl]; omega
-          rw [hidxEq, VLCtx.lookupBVar, List.append_assoc, vLCtxLookupBVar_skip_prefix esPre]
-          have hrelLt : bs.length - 1 - j < bs.reverse.length := by simp; omega
-          have hrevEq : (bs.reverse[bs.length - 1 - j]'hrelLt).1 = p1 := by
-            simp only [List.getElem_reverse,
-              show bs.length - 1 - (bs.length - 1 - j) = j by omega, hEqB]
-          have hfv := vLCtxLookupFVar_ofBinders_eq_bvar Δ.entries bs.reverse hndR
-            (bs.length - 1 - j) hrelLt
-          rw [hrevEq] at hfv
-          rw [VLCtx.lookupFVar, List.append_assoc,
-            vLCtxLookupFVar_skip_none_prefix esPre _ hnone] at hlu
-          rw [vLCtxAnonOfBinders, ← hfv]; exact hlu
-        · have hnot : ∀ p ∈ bs, p.1 ≠ id := fun p hp heq =>
-            hmem (List.mem_map.mpr ⟨p, hp, heq⟩)
-          rw [lkAbstractScan_fvars_none esPre.length fvs.length id bs 0 hnot]; dsimp only
-          apply TrExprS.fvar
-          rw [VLCtx.lookupFVar, List.append_assoc, vLCtxLookupFVar_skip_none_prefix esPre _ hnone,
-            ← vLCtxLookupFVar_ofBinders_other Δ.entries bs id hnot]
-          rw [VLCtx.lookupFVar, List.append_assoc,
-            vLCtxLookupFVar_skip_none_prefix esPre _ hnone] at hlu
-          exact hlu
-    | sort hu => intro _ _ _ _; unfold LkExpr.abstractPure; split <;> exact .sort hu
-    | const hus => intro _ _ _ _; unfold LkExpr.abstractPure; split <;> exact .const hus
-    | app _ _ ihf iha =>
-      intro esPre hnone hΔ hb; simp only [LkExpr.structLooseBVarRange, Nat.max_le] at hb
-      rw [absP_app]; exact .app (ihf esPre hnone hΔ hb.1) (iha esPre hnone hΔ hb.2)
-    | lam _ _ iht ihb =>
-      intro esPre hnone hΔ hb; simp only [LkExpr.structLooseBVarRange, Nat.max_le] at hb
-      rw [absP_lam]
-      exact .lam (iht esPre hnone hΔ hb.1)
-        (ihb ((none, .vlam _) :: esPre)
-          (fun y hy => (List.mem_cons.mp hy).elim (fun h => h ▸ rfl) (hnone y))
-          (by rw [hΔ]; rfl) (by simp only [List.length_cons]; omega))
-    | forallE _ _ iht ihb =>
-      intro esPre hnone hΔ hb; simp only [LkExpr.structLooseBVarRange, Nat.max_le] at hb
-      rw [absP_forallE]
-      exact .forallE (iht esPre hnone hΔ hb.1)
-        (ihb ((none, .vlam _) :: esPre)
-          (fun y hy => (List.mem_cons.mp hy).elim (fun h => h ▸ rfl) (hnone y))
-          (by rw [hΔ]; rfl) (by simp only [List.length_cons]; omega))
-    | letE _ _ htyT hvalT _ iht ihv ihb =>
-      intro esPre hnone hΔ hb; subst hΔ; rw [absP_letE]
-      simp only [LkExpr.structLooseBVarRange, Nat.max_le] at hb
-      have hvEq : vLCtxToVCtx (esPre ++ vLCtxOfBinders bs ++ Δ.entries) =
-          vLCtxToVCtx (esPre ++ vLCtxAnonOfBinders bs ++ Δ.entries) := by
-        simp only [vLCtxToVCtx_append, vLCtxToVCtx_ofBinders]
-      rw [VLCtx.toVCtx, hvEq] at htyT hvalT
-      exact .letE (iht esPre hnone rfl hb.1.1) (ihv esPre hnone rfl hb.1.2) htyT hvalT
-        (ihb ((none, .vlet _ _) :: esPre)
-          (fun y hy => (List.mem_cons.mp hy).elim (fun h => h ▸ rfl) (hnone y))
-          rfl (by simp only [List.length_cons]; omega))
-    | lit => intro _ _ _ _; unfold LkExpr.abstractPure; split <;> exact .lit
-    | mdata _ ih => intro esPre hnone hΔ hb; rw [absP_mdata]; exact .mdata (ih esPre hnone hΔ hb)
-    | proj _ heT htrP ih =>
-      intro esPre hnone hΔ hb; subst hΔ; rw [absP_proj]
-      have hvEq : vLCtxToVCtx (esPre ++ vLCtxOfBinders bs ++ Δ.entries) =
-          vLCtxToVCtx (esPre ++ vLCtxAnonOfBinders bs ++ Δ.entries) := by
-        simp only [vLCtxToVCtx_append, vLCtxToVCtx_ofBinders]
-      rw [VLCtx.toVCtx, hvEq] at heT htrP
-      exact .proj (ih esPre hnone rfl hb) heT htrP
-  exact haux htr [] (fun _ h => nomatch h) rfl (by omega)
-
-/-- Dead-let lowering (`lk_lctx_mk_pi` with `remove_dead_let = 1`). -/
-theorem trExprS_lowerLooseBVars_deadLet {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName}
-    {Δ : VLCtx} {ty' val' e' : VExpr} {e : LkExpr} (hnb : e.hasLooseBVar 0 = false)
-    (htr : TrExprS env lkenv lps (Δ.pushLet none ty' val') e e') :
-    TrExprS env lkenv lps Δ (e.lowerLooseBVarsPure 1 1) e' := by
-  have haux : ∀ {Δ0 : VLCtx} {x : LkExpr} {x' : VExpr}, TrExprS env lkenv lps Δ0 x x' →
-      ∀ (esPre : List (Option LkName × VLocalDecl)),
-        Δ0 = ⟨esPre ++ (none, .vlet ty' val') :: Δ.entries⟩ →
-        x.hasLooseBVar esPre.length = false →
-        TrExprS env lkenv lps ⟨esPre ++ Δ.entries⟩
-          (x.lowerLooseBVarsPure (esPre.length + 1) 1) x' := by
-    have hc : ∀ n : Nat, ¬ ((1 : Nat) = 0 ∨ n + 1 < 1) := fun _ => by omega
-    intro Δ0 x x' hx; induction hx with
-    | @bvar _ i x' hlu =>
-      intro esPre hΔ hnb0; subst hΔ; simp only [LkExpr.hasLooseBVar, beq_eq_false_iff_ne] at hnb0
-      unfold LkExpr.lowerLooseBVarsPure; rw [ite_eq_right (hc _)]; dsimp only
-      by_cases hle : esPre.length + 1 ≤ i
-      · rw [ite_eq_left hle]; apply TrExprS.bvar
-        rw [VLCtx.lookupBVar, show i - 1 = esPre.length + ((i - 1) - esPre.length) by omega,
-          vLCtxLookupBVar_skip_prefix esPre]
-        rw [VLCtx.lookupBVar, show i = esPre.length + ((i - 1) - esPre.length + 1) by omega,
-          vLCtxLookupBVar_skip_prefix esPre] at hlu
-        simpa [vLCtxLookupBVar] using hlu
-      · rw [ite_eq_right hle]
-        rw [VLCtx.lookupBVar, vLCtxLookupBVar_prefix_lt esPre
-          ((none, .vlet ty' val') :: Δ.entries) Δ.entries (by omega)] at hlu
-        exact .bvar hlu
-    | fvar hlu =>
-      intro esPre hΔ _; subst hΔ; unfold LkExpr.lowerLooseBVarsPure; rw [ite_eq_right (hc _)]
-      rw [VLCtx.lookupFVar, vLCtxLookupFVar_drop_let] at hlu; exact .fvar hlu
-    | sort hu =>
-      intro _ _ _; unfold LkExpr.lowerLooseBVarsPure; rw [ite_eq_right (hc _)]; exact .sort hu
-    | const hus =>
-      intro _ _ _; unfold LkExpr.lowerLooseBVarsPure; rw [ite_eq_right (hc _)]; exact .const hus
-    | app _ _ ihf iha =>
-      intro esPre hΔ hnb0; simp only [LkExpr.hasLooseBVar, Bool.or_eq_false_iff] at hnb0
-      unfold LkExpr.lowerLooseBVarsPure; rw [ite_eq_right (hc _)]
-      exact .app (ihf esPre hΔ hnb0.1) (iha esPre hΔ hnb0.2)
-    | lam _ _ iht ihb =>
-      intro esPre hΔ hnb0; simp only [LkExpr.hasLooseBVar, Bool.or_eq_false_iff] at hnb0
-      unfold LkExpr.lowerLooseBVarsPure; rw [ite_eq_right (hc _)]
-      exact .lam (iht esPre hΔ hnb0.1) (ihb ((none, .vlam _) :: esPre) (by rw [hΔ]; rfl) hnb0.2)
-    | forallE _ _ iht ihb =>
-      intro esPre hΔ hnb0; simp only [LkExpr.hasLooseBVar, Bool.or_eq_false_iff] at hnb0
-      unfold LkExpr.lowerLooseBVarsPure; rw [ite_eq_right (hc _)]
-      exact .forallE (iht esPre hΔ hnb0.1) (ihb ((none, .vlam _) :: esPre) (by rw [hΔ]; rfl) hnb0.2)
-    | letE _ _ htyT hvalT _ iht ihv ihb =>
-      intro esPre hΔ hnb0; subst hΔ; simp only [LkExpr.hasLooseBVar, Bool.or_eq_false_iff] at hnb0
-      simp only [VLCtx.toVCtx, vLCtxToVCtx_drop_let] at htyT hvalT
-      unfold LkExpr.lowerLooseBVarsPure; rw [ite_eq_right (hc _)]
-      exact .letE (iht esPre rfl hnb0.1.1) (ihv esPre rfl hnb0.1.2) htyT hvalT
-        (ihb ((none, .vlet _ _) :: esPre) rfl hnb0.2)
-    | lit => intro _ _ _; unfold LkExpr.lowerLooseBVarsPure; rw [ite_eq_right (hc _)]; exact .lit
-    | mdata _ ih =>
-      intro esPre hΔ hnb0; unfold LkExpr.lowerLooseBVarsPure; rw [ite_eq_right (hc _)]
-      exact .mdata (ih esPre hΔ hnb0)
-    | proj _ heT htrP ih =>
-      intro esPre hΔ hnb0; subst hΔ; simp only [VLCtx.toVCtx, vLCtxToVCtx_drop_let] at heT htrP
-      unfold LkExpr.lowerLooseBVarsPure; rw [ite_eq_right (hc _)]
-      exact .proj (ih esPre rfl hnb0) heT htrP
-  exact haux htr [] (by cases Δ; rfl) hnb
-
-/-- If `e.structLooseBVarRange ≤ off`, `instantiatePure off subst rev` is the identity on `e`. -/
-theorem lkExpr_instantiatePure_of_bvr_le {e : LkExpr} {off : Nat} {subst : List LkExpr}
-    {rev : Bool} (hb : e.structLooseBVarRange ≤ off) :
-    e.instantiatePure off subst rev = e := by
-  by_cases hs : subst.isEmpty = true
-  · unfold LkExpr.instantiatePure; rw [ite_eq_left hs]
-  · induction e generalizing off with
-    | bvar idx =>
-      have hlt : idx < off := hb
-      unfold LkExpr.instantiatePure; rw [ite_eq_right hs]; dsimp only; rw [ite_eq_left hlt]
-    | app _ _ ih1 ih2 =>
-      simp only [LkExpr.structLooseBVarRange, Nat.max_le] at hb
-      rw [instP_app, ih1 hb.1, ih2 hb.2]
-    | lam _ _ _ _ ih1 ih2 =>
-      simp only [LkExpr.structLooseBVarRange, Nat.max_le] at hb
-      rw [instP_lam, ih1 hb.1, ih2 (by omega)]
-    | forallE _ _ _ _ ih1 ih2 =>
-      simp only [LkExpr.structLooseBVarRange, Nat.max_le] at hb
-      rw [instP_forallE, ih1 hb.1, ih2 (by omega)]
-    | letE _ _ _ _ _ ih1 ih2 ih3 =>
-      simp only [LkExpr.structLooseBVarRange, Nat.max_le] at hb
-      rw [instP_letE, ih1 hb.1.1, ih2 hb.1.2, ih3 (by omega)]
-    | mdata _ _ ih => rw [instP_mdata, ih hb]
-    | proj _ _ _ ih => rw [instP_proj, ih hb]
-    | fvar _ | mvar _ | sort _ | const _ _ | lit _ =>
-      unfold LkExpr.instantiatePure; rw [ite_eq_right hs]
-
-/-- For `infer_proj` non-dependent step: if `bodyE.structLooseBVarRange = 0`, `bodyE` translates
-in `Δ` directly to `B'.inst projCur 0`! -/
-theorem trExprS_noLooseBVar0_inst_eq {env : SpecVEnv} {lkenv : LkEnv} {lps : List LkName}
-    {Δ : VLCtx} {A' B' projCur : VExpr} {bodyE projE : LkExpr}
-    (hcl : env.Closed) (hb0 : bodyE.structLooseBVarRange = 0)
-    (htr : TrExprS env lkenv lps (Δ.pushLam none A') bodyE B')
-    (htrP : TrExprS env lkenv lps Δ projE projCur)
-    (hPT : env.HasType lps.length Δ.toVCtx projCur A') :
-    TrExprS env lkenv lps Δ bodyE (B'.inst projCur 0) := by
-  have h1 := trExprS_instantiate1_lam hcl htr htrP hPT
-  rwa [lkExpr_instantiatePure_of_bvr_le (by omega)] at h1
-
-end
-
-/-! ## 4. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
+/-! ## 3. `#assert_std3` Axiom Hygiene Guards (100% Direct Public Coverage) -/
 
 #assert_std3 ListRel
 #assert_std3 listRel_length
@@ -2430,6 +1947,7 @@ end
 #assert_std3 lkExprInstantiateLParamsRaw
 #assert_std3 LkLevelEquivIn
 #assert_std3 lkLevelEquivIn_refl
+#assert_std3 lkLevelEquivIn_symm
 #assert_std3 lkLevelEquivIn_trans
 #assert_std3 LkExprLevelEquiv
 #assert_std3 lkExprLevelEquiv_refl
@@ -2445,31 +1963,38 @@ end
 #assert_std3 lkExpr_instantiateLParamsPure_levelEquiv_raw
 #assert_std3 vExpr_inst_of_hasBVar_false
 #assert_std3 vEnv_isDefEq_append_tail
+#assert_std3 liftB_zero
+#assert_std3 liftB_app
+#assert_std3 liftB_lam
+#assert_std3 liftB_forallE
+#assert_std3 liftB_letE
+#assert_std3 liftB_mdata
+#assert_std3 liftB_proj
+#assert_std3 instP_app
+#assert_std3 instP_lam
+#assert_std3 instP_forallE
+#assert_std3 instP_letE
+#assert_std3 instP_mdata
+#assert_std3 instP_proj
+#assert_std3 absP_app
+#assert_std3 absP_lam
+#assert_std3 absP_forallE
+#assert_std3 absP_letE
+#assert_std3 absP_mdata
+#assert_std3 absP_proj
 #assert_std3 vlamCount
 #assert_std3 vLCtxToVCtx_append
 #assert_std3 LkExprFVarsDisj
+#assert_std3 vLCtxLookupBVar_prefix_lt
+#assert_std3 vLCtxLookupBVar_skip_prefix
+#assert_std3 vLCtxLookupFVar_skip_none_prefix
+#assert_std3 vLCtxToVCtx_drop_let
+#assert_std3 vLCtxLookupFVar_drop_let
 #assert_std3 trExprS_liftLooseBVars_prefix
 #assert_std3 trExprS_instantiate1_lam
 #assert_std3 trExprS_instantiate1_let
 #assert_std3 TrProjInstLSafe
 #assert_std3 trProj_instL_of_noCollapse
 #assert_std3 trExprS_instantiateLParamsRaw
-#assert_std3 lkApps
-#assert_std3 lkApps_nil
-#assert_std3 lkApps_append
-#assert_std3 lkApps_snoc
-#assert_std3 trExprS_lkApps_iff
-#assert_std3 lkExpr_instantiatePure_nil
-#assert_std3 lkExpr_instantiatePure_singleton_rev
-#assert_std3 lkExpr_instantiatePure_rev_snoc
-#assert_std3 lkExprNoFVar
-#assert_std3 vLCtxOfBinders
-#assert_std3 vLCtxAnonOfBinders
-#assert_std3 vLCtxToVCtx_ofBinders
-#assert_std3 trExprS_instantiateRev_fvars
-#assert_std3 trExprS_abstract_fvars
-#assert_std3 trExprS_lowerLooseBVars_deadLet
-#assert_std3 lkExpr_instantiatePure_of_bvr_le
-#assert_std3 trExprS_noLooseBVar0_inst_eq
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcInferCoreWpBase
