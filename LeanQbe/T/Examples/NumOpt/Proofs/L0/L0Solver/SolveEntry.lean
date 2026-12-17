@@ -46,6 +46,8 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0VerifiedSolverSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers.Kit (bv64_addr_zero list_lt wp_jnz_f
+  wp_jnz_t wp_ld_f64_eq wp_ld_i64_eq)
 
 /-! ## 1. Pure Byte/Word Framing & Work-Slab Split Helpers -/
 
@@ -580,28 +582,6 @@ private theorem parsedProbLayout_lens {bufPtr : BitVec 64} {pws : List (BitVec 6
 
 /-! ## 2. Structural Sub-AST (`l0PostSlabSub`) & Thin WP Helpers -/
 
-private theorem list_lt {α : Type} {xs : List α} (n : Nat) {i : Nat}
-    (hlen : xs.length = n) (hi : i < n) : i < xs.length := hlen ▸ hi
-
-private theorem bv64_addr_zero (base : BitVec 64) : base = base + BitVec.ofNat 64 (8 * 0) := by
-  simp
-
-private theorem wp_ld_i64_eq {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) (v : BitVec 64) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val i64 → Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hv : xs[i]'hi = v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 a k) m :=
-  ⟨v, hv ▸ ha ▸ loadVal_array64 hi hm, hk⟩
-
-private theorem wp_ld_f64_eq {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) (v : BitVec 64) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hv : xs[i]'hi = v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load f64 a k) m :=
-  ⟨v, hv ▸ ha ▸ loadVal_array64 hi hm, hk⟩
-
 private theorem wp_st_i64_len {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {base : BitVec 64} {xs : List (BitVec 64)} {R : Mem 64 → Prop} (n i : Nat)
     {v : Arg Val i64} {a : Arg Val i64} {cont : Expr Val Cont rs}
@@ -633,16 +613,6 @@ private theorem wp_st_i64_at {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
     wp Γ Q X (.store (t := i64) v a cont) m :=
   let ⟨hok, hst⟩ := store_array64 v.val hi hm
   ⟨ha ▸ hok, hk _ (ha ▸ hst)⟩
-
-private theorem wp_jnz_t {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs} (hc : c.val = true)
-    (ht : wp Γ Q X t m) : wp Γ Q X (.jnz c t e) m :=
-  ⟨fun _ => ht, fun h => Bool.noConfusion (hc.symm.trans h)⟩
-
-private theorem wp_jnz_f {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {t e : Expr Val Cont rs} (hc : c.val = false)
-    (he : wp Γ Q X e m) : wp Γ Q X (.jnz c t e) m :=
-  ⟨(fun h => Bool.noConfusion (hc.symm.trans h)), fun _ => he⟩
 
 private theorem wp_group_unit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {cont : Tup Val [] → Expr Val Cont rs}

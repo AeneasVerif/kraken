@@ -25,6 +25,7 @@ import Kraken.Separation
 import Init.Omega
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
+import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckHelpers
 
 /-!
 # `NumOpt.Slvs.Proofs.Slvs2CheckSinCosWp`: FrameCalc V2.10 WPs for Pure-GPR `sin` & `cos`
@@ -60,29 +61,11 @@ open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2Helpers
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers.Kit (f64_one_bits_rat)
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2Helpers.Kit (fb64_exp_le_2p40 mem_cast_of
+  wp_join0_unit)
 
 /-! ## 1. Auxiliary Taylor Recurrence, Constant, & Memory Helpers -/
-
-private theorem f64_one_enc :
-    f64BitsIsFinite (4607182418800017408 : BitVec 64) = true ∧
-    f64BitsToRat (4607182418800017408 : BitVec 64) = 1 := by
-  refine ⟨by decide, ?_⟩
-  unfold f64BitsToRat f64SignBit f64ExpBits f64FracBits dyadicVal
-  have h1 : ((4607182418800017408 : BitVec 64) >>> 63 != 0#64) = false := by decide
-  have h3 : (((4607182418800017408 : BitVec 64) &&& 0xFFFFFFFFFFFFF#64).toNat) = 0 := by decide
-  have h4 : (((4607182418800017408 : BitVec 64) >>> 52) &&& 0x7FF#64).toNat = 1023 := by decide
-  simp only [h1, h3, h4, Bool.false_eq_true, ↓reduceIte]
-  have hneg : ¬ (0 : Int) ≤ Int.ofNat 1023 - 1075 := by decide
-  rw [ite_eq_right hneg]
-  have h52 : (-(Int.ofNat 1023 - 1075)).toNat = 52 := by decide
-  have h152 : (1 <<< 52 + 0 : Nat) = 2 ^ 52 := by decide
-  rw [h52]
-  change (Int.ofNat (1 <<< 52 + 0) : Rat) / (2 : Rat) ^ 52 = 1
-  have hpow2 : (Int.ofNat (2 ^ 52) : Rat) = (2 : Rat) ^ 52 := by
-    rw [Int.ofNat_eq_natCast, Rat.intCast_natCast, Rat.natCast_pow]; rfl
-  rw [h152, hpow2]
-  have hpos : (0 : Rat) < (2 : Rat) ^ 52 := Rat.pow_pos (by decide)
-  rw [Rat.div_def, Rat.mul_inv_cancel _ (Rat.ne_of_gt hpos)]
 
 private theorem sin_term_step (u : Rat) (j : Nat) (hj : 1 ≤ j) :
     CReal.ofRat (u ^ (2 * j - 1) / (natFact (2 * j - 1) : Rat)) * CReal.ofRat (u * u) *
@@ -170,17 +153,6 @@ private theorem rtCosSum_succ_even (u : Rat) (j : Nat) (hev : j % 2 = 0) :
   have hne : ¬ j % 2 = 1 := by omega
   simp only [hne, ↓reduceIte]; grind
 
-private theorem fb64_exp_le_2p40 {w : Fb64Word} (hwf : w.Wf) (hfin : w.rad_m ≠ fb64IndetRad) :
-    Int.ofNat (w.exp.signExtend 64).toInt.natAbs ≤ 2 ^ 40 ∧
-    (w.exp.signExtend 64).toInt = w.exp.toInt := by
-  have hF := hwf.resolve_left hfin
-  have hse : (w.exp.signExtend 64).toInt = w.exp.toInt := BitVec.toInt_signExtend_of_le (by decide)
-  have he : w.exp.toInt.natAbs ≤ 2 ^ 29 := by
-    have h := hF.2.2; unfold fb64MaxExp at h
-    have h1 : (1 <<< 29 : Int) = 2 ^ 29 := by decide
-    rw [h1] at h; simp only [Int.ofNat_eq_natCast] at h; omega
-  exact ⟨by rw [hse]; simp only [Int.ofNat_eq_natCast]; omega, hse⟩
-
 private theorem fb64_arr3_unfold (p : BitVec 64) (w0 w1 w2 : Fb64Word) :
     Slvs2Fb64ArrayAt p [w0, w1, w2] =
       (Fb64WordAt p w0 ⋆ Fb64WordAt (p + 16#64) w1 ⋆ Fb64WordAt (p + 32#64) w2) := by
@@ -211,19 +183,6 @@ private theorem fb64_arr13_unfold (p : BitVec 64)
   have h12 : (16#64 : BitVec 64) + 176#64 = 192#64 := rfl
   rw [h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12]
   exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
-
-private theorem mem_cast_of {Q P : Mem 64 → Prop} {m1 m2 : Mem 64}
-    (_hsrc : Q m1) (h : P m1) (heq : m1 = m2 := by rfl) : P m2 := heq ▸ h
-
-private theorem wp_join0_unit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {bodies : Tup Cont [[]] → Blocks Val Cont rs [[]]}
-    {entry : Tup Cont [[]] → Expr Val Cont rs}
-    (hbody : ∀ J : Cont [], wp Γ Q X (Blocks.get (bodies (J, ())) .here ()) m)
-    (hentry : ∀ J : Cont [], wp Γ Q X (Expr.jump J ()) m → wp Γ Q X (entry (J, ())) m) :
-    wp Γ Q X (.group (sig := [[]]) bodies entry) m :=
-  wp_join_state0 (α := Unit) (Inv := fun _ m' => m' = m)
-    (fun J _ _ hEq => hEq ▸ hbody J)
-    (fun J hJ => hentry J (hJ () m rfl))
 
 private theorem wp_join0_ret {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
     {bodies : Tup Cont [[]] → Blocks Val Cont [] [[]]}
@@ -619,9 +578,9 @@ theorem slvs2_ball_cos_taylor_wp (Γ : Env)
           refine hFromF64 _ _ _ _ ⟨_, fb64WordAt_to_slot (by fperm hm1),
             fun wInitT m2 hwfIT hIT _ hm2 => ?_⟩
           have hOneR : wInitR.Encloses (CReal.ofRat 1) := by
-            have := hIR f64_one_enc.1; rwa [f64_one_enc.2] at this
+            have := hIR f64_one_bits_rat.1; rwa [f64_one_bits_rat.2] at this
           have hOneT : wInitT.Encloses (CReal.ofRat 1) := by
-            have := hIT f64_one_enc.1; rwa [f64_one_enc.2] at this
+            have := hIT f64_one_bits_rat.1; rwa [f64_one_bits_rat.2] at this
           dsimp only
           floop_inv
             (inv := fun (j, ()) ml =>

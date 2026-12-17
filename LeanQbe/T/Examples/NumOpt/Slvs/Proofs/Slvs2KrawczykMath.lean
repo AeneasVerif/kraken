@@ -47,18 +47,12 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.NumOpt.Slvs.Ref
 open LeanQbe.T.Examples.NumOpt.Slvs.Spec
-
-private theorem slvs2_cSqrt_pos_of_pos {u : CReal} (hu : (0 : CReal) < u) :
-    (0 : CReal) < cSqrt u := by
-  refine ⟨cSqrt_nonneg u, fun h0 => ?_⟩
-  have hsq := cSqrt_mul_self hu.1
-  rw [← h0, CReal.zero_mul] at hsq
-  exact hu.2 hsq
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs (cSqrt_pos_of_pos')
 
 private theorem slvs2_cSqrt_sub_id {u u' : CReal} (hu : (0 : CReal) < u) (hu' : (0 : CReal) < u') :
     cSqrt u' - cSqrt u = (u' - u) / (cSqrt u' + cSqrt u) := by
   have hs : (0 : CReal) < cSqrt u' + cSqrt u := by
-    have h1 := slvs2_cSqrt_pos_of_pos hu; have h2 := slvs2_cSqrt_pos_of_pos hu'; grind
+    have h1 := cSqrt_pos_of_pos' hu; have h2 := cSqrt_pos_of_pos' hu'; grind
   have hne : cSqrt u' + cSqrt u ≠ 0 := hs.2.symm
   have hdiff : (cSqrt u' - cSqrt u) * (cSqrt u' + cSqrt u) = u' - u := by
     have h1 := cSqrt_mul_self hu.1; have h2 := cSqrt_mul_self hu'.1

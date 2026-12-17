@@ -55,6 +55,9 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafCcdMath
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.RelaxedComplete
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers.Kit (bv64_addr_col_row bv64_addr_i8
+  bv64_addr_idx bv64_addr_zero bv64_mul8_eq lccd_decodeHi_some lccd_decodeLo_some rangeSum_zero
+  wp_blocks_get_here wp_ld_f64 wp_ld_i64 wp_ld_i8 wp_st_f64)
 
 /-! ## 1. Memory Layout & Pure Helpers (`<= std3`) -/
 
@@ -105,24 +108,6 @@ private theorem lccd_mem_equiv (probPtr assignPtr betaPtr thetaPtr rPtr : BitVec
   unfold ProbMem BwenProbMem BwenProbStruct.toWords LccdExpMem
   constructor <;> exact fun h => sep_cast h (by ac_rfl)
 
-private theorem lccd_rangeSum_zero {k : Nat} (f : Fin k → Rat) : rangeSum 0 0 f = 0 := by
-  unfold rangeSum
-  rw [finSum_congr (g := fun _ => (0 : Rat)) (fun _ => by simp), finSum_zero]
-
-private theorem lccd_decodeLo_some {loW : BitVec 64} {v : Rat}
-    (h : decodeLoBound loW = some (some v)) : f64IsFinite loW = true ∧ f64ValRat loW = v := by
-  unfold decodeLoBound at h
-  by_cases hf : f64IsFinite loW = true
-  · simp only [hf, ↓reduceIte, Option.some.injEq] at h; exact ⟨hf, h⟩
-  · simp only [hf, Bool.false_eq_true, ↓reduceIte] at h; split at h <;> cases h
-
-private theorem lccd_decodeHi_some {hiW : BitVec 64} {v : Rat}
-    (h : decodeHiBound hiW = some (some v)) : f64IsFinite hiW = true ∧ f64ValRat hiW = v := by
-  unfold decodeHiBound at h
-  by_cases hf : f64IsFinite hiW = true
-  · simp only [hf, ↓reduceIte, Option.some.injEq] at h; exact ⟨hf, h⟩
-  · simp only [hf, Bool.false_eq_true, ↓reduceIte] at h; split at h <;> cases h
-
 private theorem lccd_val_zero_of_not_ne {w : BitVec 64}
     (hf : f64IsFinite w = true) (hne : fcmpLeaf .ne .d w 0#64 = false) :
     f64ValRat w = 0 := by
@@ -152,66 +137,9 @@ private theorem lccd_partial_abs_le_Mr {n p : Nat} {B : BwenProblem n p} (R : Bw
   have htot := (regime_res_abs_le_Mr R hβ i).1
   grind
 
-private theorem wp_ld_i64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val i64 → Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hk : wp Γ Q X (k (xs[i]'hi)) m) : wp Γ Q X (.load i64 a k) m :=
-  ⟨xs[i]'hi, ha ▸ loadVal_array64 hi hm, hk⟩
-
-private theorem wp_ld_f64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length) (hk : wp Γ Q X (k (xs[i]'hi)) m) : wp Γ Q X (.load f64 a k) m :=
-  ⟨xs[i]'hi, ha ▸ loadVal_array64 hi hm, hk⟩
-
-private theorem wp_ld_i8 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 8)) (i : Nat) {R : Mem 64 → Prop}
-    {a : Arg Val i64} {k : Val i8 → Expr Val Cont rs}
-    (hm : (array (t := i8) base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (1 * i))
-    (hi : i < xs.length) (hk : wp Γ Q X (k (xs[i]'hi)) m) : wp Γ Q X (.load i8 a k) m :=
-  ⟨xs[i]'hi, ha ▸ loadVal_array (t := i8) (by decide) hi hm, hk⟩
-
-private theorem wp_st_f64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (base : BitVec 64) (xs : List (BitVec 64)) (i : Nat) {R : Mem 64 → Prop}
-    {v : Arg Val f64} {a : Arg Val i64} {cont : Expr Val Cont rs}
-    (hm : (array64 base xs ⋆ R) m) (ha : a.val = base + BitVec.ofNat 64 (8 * i))
-    (hi : i < xs.length)
-    (hk : ∀ m', (array64 base (xs.set i v.val) ⋆ R) m' → wp Γ Q X cont m') :
-    wp Γ Q X (.store (t := f64) v a cont) m :=
-  let ⟨hok, hst⟩ := store_array64 v.val hi hm
-  ⟨ha ▸ hok, hk _ (ha ▸ hst)⟩
-
-private theorem wp_blocks_get_here {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {ts : List Ty} {ss : List (List Ty)}
-    {b : Tup Val ts → Expr Val Cont rs} {bs : Blocks Val Cont rs ss}
-    {xs : Tup Val ts} (h : wp Γ Q X (b xs) m) :
-    wp Γ Q X ((Blocks.cons b bs).get Member.here xs) m := h
-
 private theorem list13_lt (x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 : BitVec 64)
     (i : Nat) (hi : i < 13) :
     i < [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12].length := hi
-
-private theorem bv64_mul8_eq (j : BitVec 64) : j * 8#64 = BitVec.ofNat 64 (8 * j.toNat) := by
-  apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm]
-
-private theorem bv64_addr_idx (base j : BitVec 64) :
-    base + j * 8#64 = base + BitVec.ofNat 64 (8 * j.toNat) := congrArg (base + ·) (bv64_mul8_eq j)
-
-private theorem bv64_addr_i8 (base j : BitVec 64) :
-    base + j = base + BitVec.ofNat 64 (1 * j.toNat) := by
-  rw [Nat.one_mul, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-
-private theorem bv64_addr_zero (base : BitVec 64) : base = base + BitVec.ofNat 64 (8 * 0) := by
-  simp
-
-private theorem bv64_addr_col_row (base j nB i : BitVec 64) {n : Nat} (hPn : nB.toNat = n) :
-    base + j * nB * 8#64 + i * 8#64 = base + BitVec.ofNat 64 (8 * (j.toNat * n + i.toNat)) := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, hPn,
-    Nat.add_mod_mod, Nat.mod_add_mod, Nat.mul_mod_mod, Nat.mod_mul_mod]
-  congr 1; grind
 
 private theorem bv64_addr_mul_add (base j nB i : BitVec 64) {n : Nat} (hPn : nB.toNat = n) :
     base + (j * nB + i) * 8#64 = base + BitVec.ofNat 64 (8 * (j.toNat * n + i.toNat)) := by
@@ -297,7 +225,7 @@ public theorem bwen_l0_vsolv_refresh_res_wp (Γ : Env) :
       · fsteps_straight
         refine hJi (pb.yWs[i.toNat]'(by omega), 0#64, ())
           ⟨Nat.zero_le _, fun loVal hiVal hlo hhi hcurv Rg _ _ => ⟨hyF, ?_⟩⟩
-        rw [show (0#64 : BitVec 64).toNat = 0 from rfl, lccd_rangeSum_zero, lccd_rangeSum_zero, hyV,
+        rw [show (0#64 : BitVec 64).toNat = 0 from rfl, rangeSum_zero, rangeSum_zero, hyV,
           show P.y iFin - (P.y iFin - 0) = 0 by grind, show (0 : Rat).abs = 0 by decide,
           ratPow_succ, ratPow_zero]
         have h1 := Rat.mul_nonneg (Rat.le_of_lt u64_pos) (rat_abs_nonneg (P.y iFin))
@@ -1088,7 +1016,7 @@ private theorem lccd_fixed1_step_wp {Γ : Env} {Q : Post []} {X : XPost}
       fun _ _ _ _ _ _ _ _ _ _ _ _ => ⟨f64IsFinite_zero, by rw [hz0]; exact Rat.le_refl,
         f64IsFinite_zero, ?_, ?_⟩⟩ <;>
     · have h0a : (0 : Rat).abs = 0 := by decide
-      rw [h0n, lccd_rangeSum_zero, lccd_rangeSum_zero, hz0, ratPow_zero, Rat.sub_self, h0a,
+      rw [h0n, rangeSum_zero, rangeSum_zero, hz0, ratPow_zero, Rat.sub_self, h0a,
         Rat.sub_self]
       change (0 : Rat) ≤ 0 * 0 + 0 * 1 * eta64
       rw [Rat.zero_mul, Rat.zero_mul, Rat.zero_mul, Rat.add_zero]; exact Rat.le_refl

@@ -22,6 +22,7 @@ import Kraken.Separation
 import Init.Omega
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
+import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckHelpers
 
 /-!
 # `NumOpt.Slvs.Proofs.KrawczykCheckBallWp`: FrameCalc V2.8 WPs for 8 New Pure-GPR Ball Primitives
@@ -54,6 +55,8 @@ open LeanQbe.T.Examples.NumOpt.Slvs.Proofs
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Specs
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers.Kit (abs_bv64_clz_props)
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers.Kit (wp_join1_pure)
 
 /-! ## 1. Private BitVec & Separation Helpers for Extended `SlvsBall` Primitives -/
 
@@ -96,18 +99,6 @@ private theorem slvs_bv32_setWidth64_toInt (r : BitVec 32) :
     simpa [hN, Int.ofNat_eq_natCast] using h
   exact ⟨hI, hN⟩
 
-private theorem slvs_bv64_clz_props {x : BitVec 64} (hne : x ≠ 0#64) :
-    let k := 63 - x.clz.toNat
-    x.clz.toNat ≤ 63 ∧ 2 ^ k ≤ x.toNat ∧ x.toNat < 2 ^ (k + 1) := by
-  have hxpos : x.toNat ≠ 0 := fun h0 => hne (BitVec.eq_of_toNat_eq h0)
-  have hclz : x.clz.toNat = 64 - (x.toNat.log2 + 1) := by
-    rw [BitVec.toNat_clz]; simp [hne]
-  have hlg : x.toNat.log2 < 64 := (Nat.log2_lt hxpos).mpr x.isLt
-  have hkEq : 63 - x.clz.toNat = x.toNat.log2 := by omega
-  refine ⟨by omega, ?_, ?_⟩
-  · rw [hkEq]; exact (Nat.le_log2 hxpos).mp (Nat.le_refl _)
-  · rw [hkEq]; exact (Nat.log2_lt hxpos).mp (Nat.lt_succ_self _)
-
 private theorem slvs_umul128_eq (a b : BitVec 64) :
     (BitVec.ofNat 64 (a.toNat * b.toNat / 2 ^ 64)).toNat * 2 ^ 64 + (a * b).toNat =
       a.toNat * b.toNat := by
@@ -136,15 +127,6 @@ private theorem slvs_u128_le_iff {ah al bh bl : BitVec 64} :
         have : (bh.toNat + 1) * 2 ^ 64 ≤ ah.toNat * 2 ^ 64 :=
           Nat.mul_le_mul_right _ (by omega)
         rw [Nat.add_mul, Nat.one_mul] at this; omega
-
-private theorem wp_join1_pure_ball {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {bodies : Tup Cont [[t]] → Blocks Val Cont rs [[t]]}
-    {entry : Tup Cont [[t]] → Expr Val Cont rs} (v : Val t)
-    (hbody : ∀ J : Cont [t], wp Γ Q X (Blocks.get (bodies (J, ())) .here (v, ())) m)
-    (hentry : ∀ J : Cont [t], J (v, ()) m → wp Γ Q X (entry (J, ())) m) :
-    wp Γ Q X (.group (sig := [[t]]) bodies entry) m :=
-  wp_join_state_pure (α := Unit) (proj := fun _ => (v, ())) (Inv := fun _ => True)
-    (fun J _ _ => hbody J) (fun J hJ => hentry J (hJ () trivial))
 
 private theorem wp_join2_pure_ball {Γ : Env} {rs : List Ty} {t1 t2 : Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {bodies : Tup Cont [[t1, t2]] → Blocks Val Cont rs [[t1, t2]]}
@@ -393,7 +375,7 @@ public theorem slvs_ball_abs_hi_wp (Γ : Env)
                     have huN : (amBV + wa.rad_m.setWidth 64).toNat =
                         wa.mid_m.toInt.natAbs + wa.rad_m.toNat := by
                       rw [BitVec.toNat_add, habsN, hrN, Nat.mod_eq_of_lt (by omega)]
-                    refine wp_join1_pure_ball amBV ?_ (fun J hJ => ?_)
+                    refine wp_join1_pure amBV ?_ (fun J hJ => ?_)
                     · intro _
                       sym =>
                         fsteps_nogrp
@@ -632,12 +614,12 @@ public theorem slvs_ball_inv_wp (Γ : Env)
                     let amBV : BitVec 64 := if wb.mid_m.toInt < 0 then 0#64 - wb.mid_m else wb.mid_m
                     have habsN : amBV.toNat = wb.mid_m.toInt.natAbs :=
                       slvs_bv64_abs_toNat wb.mid_m (by omega)
-                    refine wp_join1_pure_ball bnegBV ?_ (fun J hJ => ?_)
+                    refine wp_join1_pure bnegBV ?_ (fun J hJ => ?_)
                     · intro _
                       sym =>
                         fsteps_nogrp
                         ftactic =>
-                          refine wp_join1_pure_ball amBV ?_ (fun J2 hJ2 => ?_)
+                          refine wp_join1_pure amBV ?_ (fun J2 hJ2 => ?_)
                           · intro _
                             sym =>
                               fsteps_nogrp
@@ -660,7 +642,7 @@ public theorem slvs_ball_inv_wp (Γ : Env)
                                     have := congrArg BitVec.toNat h0; rw [hbloN] at this
                                     change wb.mid_m.toInt.natAbs - wb.rad_m.toNat = 0 at this
                                     omega
-                                  obtain ⟨hclzLe, hpowLo, _⟩ := slvs_bv64_clz_props hbloNe
+                                  obtain ⟨hclzLe, hpowLo, _⟩ := abs_bv64_clz_props hbloNe
                                   let kNat := 63 - (amBV - wb.rad_m.setWidth 64).clz.toNat
                                   have hkN : ((63 : BitVec 64) -
                                       (amBV - wb.rad_m.setWidth 64).clz).toNat = kNat := by
@@ -1166,12 +1148,12 @@ public theorem slvs_ball_sqrt_wp (Γ : Env)
                         have hdEq : diffBV.toInt = wa.exp.toInt - Int.ofNat shBV.toNat := hdiffI
                         rw [hdEq] at hdn ⊢
                         simp only [Int.ofNat_eq_natCast] at hParity hdn ⊢; omega
-                    refine wp_join1_pure_ball shBV ?_ (fun J1 hJ1 => ?_)
+                    refine wp_join1_pure shBV ?_ (fun J1 hJ1 => ?_)
                     · intro _
                       sym =>
                         fsteps_nogrp
                         ftactic =>
-                          refine wp_join1_pure_ball halfBV ?_ (fun J2 hJ2 => ?_)
+                          refine wp_join1_pure halfBV ?_ (fun J2 hJ2 => ?_)
                           · intro _
                             sym =>
                               fsteps_nogrp

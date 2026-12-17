@@ -20,6 +20,7 @@ import Init.Grind.Ordered.Rat
 import Init.Grind
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykBridge
 
 /-!
 # `NumOpt.Slvs.Proofs.Slvs2Bridge`: End-to-End `SLVS2` Wire-to-`CReal` Krawczyk & `#certifyBox`
@@ -44,21 +45,7 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.NumOpt.Slvs.Ref
 open LeanQbe.T.Examples.NumOpt.Slvs.Spec
-
-private theorem slvs2_inIv_of_cAbs_sub_le {x c r : CReal} {cq rq : Rat}
-    (hc : c = CReal.ofRat cq) (hr : r = CReal.ofRat rq)
-    (h : cAbs (x - c) ≤ r) : CReal.inIv x ⟨cq - rq, cq + rq⟩ := by
-  have hb := cAbs_le_iff.mp h
-  rw [hc, hr] at hb
-  unfold CReal.inIv
-  rw [CReal.ofRat_sub, CReal.ofRat_add]
-  have h1 := hb.1; have h2 := hb.2
-  clear hc hr h hb; grind
-
-private theorem slvs2_pos_of_rat_lo_lt {x : CReal} {lo : Rat}
-    (hlo : (0 : Rat) < lo) (hx : CReal.ofRat lo ≤ x) : (0 : CReal) < x := by
-  have h0 : (0 : CReal) < CReal.ofRat lo := (CReal.ofRat_lt_iff 0 lo).mpr hlo
-  clear hlo; grind
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs (inIv_of_cAbs_sub_le pos_of_rat_lo_lt)
 
 public section
 
@@ -74,7 +61,7 @@ theorem inParamBox_in_slvs2BoxXIv_false {P : Slvs2Problem} (hV : P.Valid) {p : V
     exact CReal.inIv_point (P.xStar (P.freeIdx c))
   · have hfix : ∀ c : Fin P.mEqs, P.freeIdx c ≠ k := fun c hc => hex ⟨c, hc⟩
     rw [slvs2BoxXIv_fixed P false k hfix]
-    exact slvs2_inIv_of_cAbs_sub_le rfl rfl (hp.2 k hex)
+    exact inIv_of_cAbs_sub_le rfl rfl (hp.2 k hex)
 
 /-- Combining any `p ∈ [P]` and `y ∈ [Y]` via `embedActive` lands inside `slvs2BoxXIv P true`. -/
 theorem embedActive_in_slvs2BoxXIv_true {P : Slvs2Problem} (hV : P.Valid)
@@ -88,10 +75,10 @@ theorem embedActive_in_slvs2BoxXIv_true {P : Slvs2Problem} (hV : P.Valid)
   by_cases hex : ∃ c : Fin P.mEqs, P.freeIdx c = k
   · obtain ⟨c, rfl⟩ := hex
     rw [slvs2BoxXIv_free hV.hfreeInj true c, embedActive_free p hV.hfreeInj y c]
-    exact slvs2_inIv_of_cAbs_sub_le rfl rfl (hy c)
+    exact inIv_of_cAbs_sub_le rfl rfl (hy c)
   · have hfix : ∀ c : Fin P.mEqs, P.freeIdx c ≠ k := fun c hc => hex ⟨c, hc⟩
     rw [slvs2BoxXIv_fixed P true k hfix, embedActive_fixed p P.freeIdx y hex]
-    exact slvs2_inIv_of_cAbs_sub_le rfl rfl (hp.2 k hex)
+    exact inIv_of_cAbs_sub_le rfl rfl (hp.2 k hex)
 
 /-- **Residual-Only Soundness (`SLVS1_OK_RESIDUAL`) for 13-Op `SLVS2` + `SLVS1` v1**. -/
 theorem slvs2ResidualWitness_sound {P : Slvs2Problem} {out : Slvs1CertOut}
@@ -115,7 +102,7 @@ theorem slvs2ResidualWitness_sound {P : Slvs2Problem} {out : Slvs1CertOut}
     have h2 := CReal.le_trans h1 ((CReal.ofRat_le_iff _ _).mpr (hResBd row))
     exact ⟨h2, CReal.le_trans h2 ((CReal.ofRat_le_iff _ _).mpr hW.maxResLeEps)⟩
   · by_cases hbg : P.boxGdt = true
-    · exact slvs2_pos_of_rat_lo_lt (hGuards hbg g) (hEval (P.guardRoots g)).1
+    · exact pos_of_rat_lo_lt (hGuards hbg g) (hEval (P.guardRoots g)).1
     · have hg0 : P.nGuards = 0 := hW.valid.hnGuards.2 (Bool.eq_false_iff.mpr hbg)
       exact False.elim (Nat.not_lt_zero g.val (hg0 ▸ g.isLt))
 

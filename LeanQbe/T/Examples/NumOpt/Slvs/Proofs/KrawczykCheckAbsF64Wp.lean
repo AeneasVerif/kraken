@@ -19,6 +19,7 @@ import Kraken.Separation
 import Init.Omega
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
+import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckHelpers
 
 /-!
 # `NumOpt.Slvs.Proofs.KrawczykCheckAbsF64Wp`: FrameCalc V2.8 WP for `slvs_ball_abs_hi_f64_bits`
@@ -49,20 +50,10 @@ open LeanQbe.T.Examples.NumOpt.Slvs.Proofs
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Specs
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.BitVecHelpers.Kit (abs_bv64_clz_props)
+open LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Helpers.Kit (wp_join1_pure)
 
 /-! ## 1. BitVec & IEEE-754 Outward-Ceiling Helpers -/
-
-private theorem abs_bv64_clz_props {x : BitVec 64} (hne : x ≠ 0#64) :
-    let k := 63 - x.clz.toNat
-    x.clz.toNat ≤ 63 ∧ 2 ^ k ≤ x.toNat ∧ x.toNat < 2 ^ (k + 1) := by
-  have hxpos : x.toNat ≠ 0 := fun h0 => hne (BitVec.eq_of_toNat_eq h0)
-  have hclz : x.clz.toNat = 64 - (x.toNat.log2 + 1) := by
-    rw [BitVec.toNat_clz]; simp [hne]
-  have hlg : x.toNat.log2 < 64 := (Nat.log2_lt hxpos).mpr x.isLt
-  have hkEq : 63 - x.clz.toNat = x.toNat.log2 := by omega
-  refine ⟨by omega, ?_, ?_⟩
-  · rw [hkEq]; exact (Nat.le_log2 hxpos).mp (Nat.le_refl _)
-  · rw [hkEq]; exact (Nat.log2_lt hxpos).mp (Nat.lt_succ_self _)
 
 private theorem f64_max_finite_bound {cap : BitVec 64}
     (hcapF : f64BitsIsFinite cap = true) (hcapS : cap >>> 63 = 0#64) :
@@ -951,15 +942,6 @@ private theorem slvsAbsHiModelQbe_eq {u e : BitVec 64}
 private theorem abs_hi_post_of_eq {u : Nat} {e : Int} {a b : BitVec 64}
     (heq : a = b) (hb : AbsHiPost u e b) : AbsHiPost u e a := heq ▸ hb
 
-private theorem wp_join1_pure_abs {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {bodies : Tup Cont [[t]] → Blocks Val Cont rs [[t]]}
-    {entry : Tup Cont [[t]] → Expr Val Cont rs} (v : Val t)
-    (hbody : ∀ J : Cont [t], wp Γ Q X (Blocks.get (bodies (J, ())) .here (v, ())) m)
-    (hentry : ∀ J : Cont [t], J (v, ()) m → wp Γ Q X (entry (J, ())) m) :
-    wp Γ Q X (.group (sig := [[t]]) bodies entry) m :=
-  wp_join_state_pure (α := Unit) (proj := fun _ => (v, ())) (Inv := fun _ => True)
-    (fun J _ _ => hbody J) (fun J hJ => hentry J (hJ () trivial))
-
 /-! ## 3. `slvs_ball_abs_hi_f64_bits_wp` (fn 17) -/
 
 public theorem slvs_ball_abs_hi_f64_bits_wp (Γ : Env) :
@@ -1018,7 +1000,7 @@ public theorem slvs_ball_abs_hi_f64_bits_wp (Γ : Env) :
                 sym =>
                   fsteps_nogrp
                   ftactic =>
-                    refine wp_join1_pure_abs amBV ?_ (fun J hJ => ?_)
+                    refine wp_join1_pure amBV ?_ (fun J hJ => ?_)
                     · intro _
                       sym =>
                         fsteps

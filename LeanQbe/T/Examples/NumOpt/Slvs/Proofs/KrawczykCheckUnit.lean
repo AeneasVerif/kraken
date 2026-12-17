@@ -234,7 +234,7 @@ private theorem slvs1KrawczykEnv_wp_check :
     has_of_own slvs1KrawczykEnv_sat (by simp [slvs1KrawczykSpecs]) (fun _ _ _ _ _ h => h)
   exact fun xs m Q X hs => hfn xs m Q X (hhas xs m Q X hs)
 
-private theorem slvs1_arenaMatchesScratch_two
+public theorem slvs1_arenaMatchesScratch_two
     {scrBufs : List (BitVec 64 × List UInt8)} {scr0 scr1 : Nat}
     (hscr : ArenaMatchesScratch scrBufs #[scr0, scr1]) :
     ∃ ps0 bs0 ps1 bs1, scrBufs = [(ps0, bs0), (ps1, bs1)] ∧
@@ -249,7 +249,7 @@ private theorem slvs1_arenaMatchesScratch_two
         by simpa using hscrEq 0 (by simp), by simpa using hscrEq 1 (by simp)⟩
     · simp at hlen2
 
-private theorem slvs1_elem0_le_sum {xs : List (List UInt8)} {b : List UInt8}
+public theorem slvs1_elem0_le_sum {xs : List (List UInt8)} {b : List UInt8}
     (h : xs = b :: xs.tail) : b.length ≤ (xs.map List.length).sum := by
   rw [h]; simp
 
