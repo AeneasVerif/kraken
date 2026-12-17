@@ -19,6 +19,7 @@ BORINGSSL_C0_FILES: tuple[str, ...] = (
     "Src/Crypto/Bio/BioMem.lean",
     "Src/Crypto/Curve25519/Curve25519.lean",
     "Src/Crypto/X509/X509.lean",
+    "Src/Crypto/X509/WebPki.lean",
     "Src/Crypto/Fipsmodule/Ecdsa/Ecdsa.lean",
     "Src/Crypto/Fipsmodule/Keccak/Keccak.lean",
     "Src/Crypto/Fipsmodule/MlKem/MlKem.lean",
@@ -33,10 +34,16 @@ BORINGSSL_C0_FILES: tuple[str, ...] = (
     "Src/Ssl/Handshake.lean",
     "Src/Ssl/HandshakeClient.lean",
     "Src/Ssl/Tls13Server.lean",
+    "Src/Ssl/TlsRecordM7b.lean",
+    "Src/Ssl/BioSsl.lean",
+    "Src/Ssl/SslLib.lean",
+    "Src/Ssl/Tls13PskMtls.lean",
 )
 
 BORINGSSL_ALL_CODE_FILES: tuple[str, ...] = (
     "Src/Header.lean",
+    "Src/WebPkiHeader.lean",
+    "Src/Ssl/HeaderM7b.lean",
     "Cert.lean",
     "CertNative.lean",
     "CertProtocol.lean",
