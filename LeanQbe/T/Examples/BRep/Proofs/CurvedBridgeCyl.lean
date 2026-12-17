@@ -36,6 +36,7 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (unit_interp_cb)
 
 /-! ## 3. Exact Right Circular Cylinder (`x² + y² ≤ R² ∧ z0 ≤ z ≤ z1`) -/
 
@@ -63,7 +64,6 @@ open LeanQbe.T.Examples.BRep.Spec
   { xmin := cx - R, xmax := cx + R
     ymin := cy - R, ymax := cy + R
     zmin := z0, zmax := z1 }
-
 
 /-- Pure-`ℚ` stereographic `(1, 1, 2)` bidegree-`(2, 1)` rational Bézier lateral cylinder quadrant
 patch (`(sx, sy) ∈ {±1}²`, zero `√2`!). -/
@@ -488,21 +488,6 @@ public theorem cylSolidSet3_boundary_eq {cx cy R z0 z1 : CReal}
     · refine ⟨(p.1, p.2.1, p.2.2 + r / (2 : CReal)), ?_, fun hq => by have := hq.2.2; grind⟩
       unfold Ball distSq; simp only; grind
 
-private theorem unit_interp_cb {lo hi x : CReal} (hlt : lo < hi) :
-    (∃ t : CReal, (0 : CReal) ≤ t ∧ t ≤ 1 ∧ lo + t * (hi - lo) = x) ↔ (lo ≤ x ∧ x ≤ hi) := by
-  have hd : (0 : CReal) < hi - lo := by grind
-  constructor
-  · rintro ⟨t, ht0, ht1, rfl⟩
-    have h1 := CReal.mul_nonneg ht0 hd.1
-    have h2 := CReal.mul_le_mul_of_nonneg_right ht1 hd.1
-    grind
-  · rintro ⟨hlo, hhi⟩
-    let t := (x - lo) / (hi - lo)
-    have h0 : (0 : CReal) ≤ t := by dsimp only [t]; rw [cReal_le_div_iff hd]; grind
-    have h1 : t ≤ 1 := by dsimp only [t]; rw [cReal_div_le_iff hd]; grind
-    have heq := cReal_div_cancel_right (a := x - lo) hd.2.symm
-    exact ⟨t, h0, h1, by dsimp only [t]; grind⟩
-
 private theorem cylCapFace_pointSet_iff {cx cy R zCap nrmZ : CReal}
     (hR : (0 : CReal) < R) (p : Pt3) :
     (cylCapFace cx cy R zCap nrmZ).PointSet p ↔
@@ -587,7 +572,7 @@ private theorem cylLatFace_pointSet_sub {cx cy R z0 z1 sx sy : CReal}
   have hy : p.2.1 - cy = sy * R * stereoSin u := by
     have := congrArg (fun q : Pt3 => q.2.1) hev; grind
   have hzp : z0 + v * (z1 - z0) = p.2.2 := by have := congrArg (fun q : Pt3 => q.2.2) hev; grind
-  have hzb := (unit_interp_cb hz).mp ⟨v, hv0, hv1, hzp⟩
+  have hzb := (unit_interp_cb hz).mpr ⟨v, hv0, hv1, hzp.symm⟩
   have hnorm := stereoArcPt2_normSq (R := R) (t := u) hsx hsy
   dsimp only [stereoArcPt2] at hnorm
   rw [hx, hy]
@@ -613,7 +598,8 @@ public theorem cylBRepRef_geomBoundary_eq {cx cy R z0 z1 : CReal}
     · exact Or.inl (cylLatFace_pointSet_sub (Or.inr rfl) (Or.inr rfl) hz p hq3)
     · exact Or.inl (cylLatFace_pointSet_sub (Or.inl rfl) (Or.inr rfl) hz p hq4)
   · rintro (⟨hRad, hz0, hz1⟩ | ⟨hRad, hz0 | hz1⟩)
-    · obtain ⟨v, hv0, hv1, hvEq⟩ := (unit_interp_cb hz).mpr ⟨hz0, hz1⟩
+    · obtain ⟨v, hv0, hv1, hvEq⟩ := (unit_interp_cb hz).mp ⟨hz0, hz1⟩
+      have hvEq := hvEq.symm
       rcases CReal.le_total 0 (p.1 - cx) with hxP | hxN <;>
         rcases CReal.le_total 0 (p.2.1 - cy) with hyP | hyN
       · obtain ⟨u, hu0, hu1, hcu, hsu⟩ := stereo_first_quadrant_surj hR hxP hyP hRad

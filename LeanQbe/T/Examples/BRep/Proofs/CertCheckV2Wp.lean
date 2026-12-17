@@ -21,6 +21,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2 WP Proofs & End-to-End `Set3` Regularized Boolean Soundness
@@ -46,19 +47,10 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.CertCheckV2
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv32_eq_nat bv32_zext64_eq_v2 bv32_zext64_toNat_m
+  bv64_op2_of_le2 nat_lt_of_lt_succ_ne_v2 nat_pos_of_bv64_ne_v2 nat_sub_succ_lt_v2 wp_load32_m)
 
 /-! ## Private Load & BitVec Helpers -/
-
-private theorem bv32_zext64_toNat_v2 (n : Nat) (hn : n < 2 ^ 32) :
-    (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = n := by
-  have : (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = (n % 2 ^ 32) % 2 ^ 64 := by
-    simp [BitVec.zeroExtend, BitVec.toNat_setWidth]
-  rw [this, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (Nat.lt_trans hn (by decide))]
-
-private theorem bv32_ofNat_eq_nat_v2 {n c : Nat} (hn : n < 2 ^ 32) (hc : c < 2 ^ 32)
-    (h : BitVec.ofNat 32 n = BitVec.ofNat 32 c) : n = c := by
-  have h1 := congrArg BitVec.toNat h
-  simpa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt hc] using h1
 
 private theorem bv32_zext64_lt_of_not_le_v2 {x bound : Nat} (hx : x < 2 ^ 32)
     (hge : ¬ bound ≤ x % 2 ^ 32 % 2 ^ 64) : x < bound := by
@@ -80,14 +72,6 @@ private theorem bv64_sub1_toNat_v2 {x : BitVec 64} {n : Nat}
   rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 1 ≤ x.toNat; omega),
     show (1#64 : BitVec 64).toNat = 1 from rfl, hx]
 
-private theorem nat_sub_succ_lt_v2 {i n : Nat} (h : i < n) : n - (i + 1) < n - i := by omega
-
-private theorem nat_lt_of_lt_succ_ne_v2 {j i : Nat} (hj : j < i + 1) (hne : j ≠ i) : j < i := by
-  omega
-
-private theorem nat_pos_of_bv64_ne_v2 {n : Nat} (h : BitVec.ofNat 64 n ≠ 0#64) : 0 < n :=
-  Nat.pos_of_ne_zero fun hz => h (by rw [hz])
-
 private theorem nat_pos_of_toNat_eq_ne_v2 {x : BitVec 64} {n : Nat}
     (hx : x.toNat = n) (hne : x ≠ 0#64) : 0 < n :=
   Nat.pos_of_ne_zero fun hz => hne (BitVec.eq_of_toNat_eq (hx.trans hz))
@@ -95,12 +79,6 @@ private theorem nat_pos_of_toNat_eq_ne_v2 {x : BitVec 64} {n : Nat}
 private theorem bv64_toNat_le_of_not_lt_v2 {x : BitVec 64} {c : Nat} (hc : c < 2 ^ 64)
     (h : ¬ (BitVec.ofNat 64 c).toNat < x.toNat) : x.toNat ≤ c := by
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc] at h; exact Nat.le_of_not_lt h
-
-private theorem wp_load32_v2 {Γ : Env} {rs : List Ty} {Q : Cont rs}
-    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {v : BitVec 32} {k : BitVec 32 → Expr Val Cont rs}
-    (h : loadVal m i32 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i32 (Arg.var a) k) m := ⟨v, h, hk⟩
 
 private theorem sepArrayAt_split {α : Type} (stride : Nat)
     (elemAt : BitVec 64 → α → Mem 64 → Prop)
@@ -193,13 +171,6 @@ private theorem bv64_bit_cases (x : BitVec 64) (hx : x.toNat ≤ 1) : x = 0#64 �
   · exact Or.inl (BitVec.eq_of_toNat_eq (by simpa using h0))
   · exact Or.inr (BitVec.eq_of_toNat_eq (by change x.toNat = 1; omega))
 
-private theorem bv64_eq_2_of_le2 {op : BitVec 64} (hle : op.toNat ≤ 2)
-    (hne0 : op ≠ 0#64) (hne1 : op ≠ 1#64) : op = 2#64 := by
-  apply BitVec.eq_of_toNat_eq
-  have h0 : op.toNat ≠ 0 := fun h => hne0 (BitVec.eq_of_toNat_eq (by simpa using h))
-  have h1 : op.toNat ≠ 1 := fun h => hne1 (BitVec.eq_of_toNat_eq (by simpa using h))
-  change op.toNat = 2; omega
-
 private theorem regop_bit_bad_iff {rc : BitVec 64} {P : Prop} (hrc : rc ≠ 1#64) (h : ¬ P) :
     rc = 1#64 ↔ P :=
   ⟨fun h0 => absurd h0 hrc, fun hp => absurd hp h⟩
@@ -274,7 +245,7 @@ public theorem brep_check_regop_bit_wp (Γ : Env) :
           (Or.inr (Or.inl ⟨by assumption, Or.inr ⟨rfl, by assumption⟩⟩))
     · tactic => exact Or.inl rfl
     · tactic =>
-        have hop2 := bv64_eq_2_of_le2 (bv64_toNat_le_of_not_lt_v2 (by decide) (by assumption))
+        have hop2 := bv64_op2_of_le2 (bv64_toNat_le_of_not_lt_v2 (by decide) (by assumption))
           (by assumption) (by assumption)
         exact regop_bit_ok_iff op inA inB inC 1#64
           (bv64_toNat_le_of_not_lt_v2 (by decide) (by assumption))
@@ -283,7 +254,7 @@ public theorem brep_check_regop_bit_wp (Γ : Env) :
           (Or.inr (Or.inr ⟨hop2, Or.inl ⟨rfl, by assumption⟩⟩))
     · tactic => exact Or.inr rfl
     · tactic =>
-        have hop2 := bv64_eq_2_of_le2 (bv64_toNat_le_of_not_lt_v2 (by decide) (by assumption))
+        have hop2 := bv64_op2_of_le2 (bv64_toNat_le_of_not_lt_v2 (by decide) (by assumption))
           (by assumption) (by assumption)
         exact regop_bit_ok_iff op inA inB inC 6#64
           (bv64_toNat_le_of_not_lt_v2 (by decide) (by assumption))
@@ -334,43 +305,43 @@ public theorem brep_check_ray_samples_all_wp (Γ : Env)
                 ⟨hA32, hB32, hC32, hTr32, hWA32, hWB32, hWC32,
                  hLdA, hLdB, hLdC, hLdTr, hLdWA, hLdWB, hLdWC⟩
               let s := samples[i.toNat]'hiLt
-              refine wp_load32_v2 hLdTr ?_
+              refine wp_load32_m hLdTr ?_
             fsteps_nogrp
             · tactic => exact Or.inr rfl
             · tactic => intro h; exact absurd h (by decide)
-            ftactic => refine wp_load32_v2 hLdWA ?_
+            ftactic => refine wp_load32_m hLdWA ?_
             fsteps_nogrp
             · tactic => exact Or.inr rfl
             · tactic => intro h; exact absurd h (by decide)
-            ftactic => refine wp_load32_v2 hLdWB ?_
+            ftactic => refine wp_load32_m hLdWB ?_
             fsteps_nogrp
             · tactic => exact Or.inr rfl
             · tactic => intro h; exact absurd h (by decide)
-            ftactic => refine wp_load32_v2 hLdWC ?_
+            ftactic => refine wp_load32_m hLdWC ?_
             fsteps_nogrp
             · tactic => exact Or.inr rfl
             · tactic => intro h; exact absurd h (by decide)
-            ftactic => refine wp_load32_v2 hLdA ?_
+            ftactic => refine wp_load32_m hLdA ?_
             fsteps_nogrp
-            ftactic => refine wp_load32_v2 hLdB ?_
+            ftactic => refine wp_load32_m hLdB ?_
             fsteps_nogrp
-            ftactic => refine wp_load32_v2 hLdC ?_
+            ftactic => refine wp_load32_m hLdC ?_
             fsteps_nogrp
             ftactic =>
               apply wp_call_of_spec; apply hBit; dsimp only [vals, Arg.val]
               intro rc hrc hiff
               rcases hrc with rfl | rfl
               · have hbitOk := hiff.mp rfl
-                rw [bv32_zext64_toNat_v2 _ hA32, bv32_zext64_toNat_v2 _ hB32,
-                  bv32_zext64_toNat_v2 _ hC32] at hbitOk
+                rw [bv32_zext64_toNat_m _ hA32, bv32_zext64_toNat_m _ hB32,
+                  bv32_zext64_toNat_m _ hC32] at hbitOk
                 have hTr1 : s.transverse = 1 :=
-                  bv32_ofNat_eq_nat_v2 hTr32 (by decide) (by assumption)
+                  bv32_eq_nat hTr32 (by decide) (by assumption)
                 have hWA0 : s.infWindA = 0 :=
-                  bv32_ofNat_eq_nat_v2 hWA32 (by decide) (by assumption)
+                  bv32_eq_nat hWA32 (by decide) (by assumption)
                 have hWB0 : s.infWindB = 0 :=
-                  bv32_ofNat_eq_nat_v2 hWB32 (by decide) (by assumption)
+                  bv32_eq_nat hWB32 (by decide) (by assumption)
                 have hWC0 : s.infWindC = 0 :=
-                  bv32_ofNat_eq_nat_v2 hWC32 (by decide) (by assumption)
+                  bv32_eq_nat hWC32 (by decide) (by assumption)
                 have hi1 := bv64_add1_toNat_v2 hiLt hLen56
                 sym =>
                   fsteps_nogrp
@@ -501,12 +472,6 @@ private theorem bvhNodeArrayAt_loads {p : BitVec 64} {surfs : List (Pt3 → CRea
   refine ⟨hL, hR, loadVal_cell (by decide) (by fperm hflat),
     loadVal_cell (by decide) (by fperm hflat), loadVal_cell (by decide) (by fperm hflat)⟩
 
-private theorem bv32_zext64_eq_v2 {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32)
-    (heq : BitVec.zeroExtend 64 (BitVec.ofNat 32 a) = BitVec.zeroExtend 64 (BitVec.ofNat 32 b)) :
-    a = b := by
-  have h1 := congrArg BitVec.toNat heq
-  rw [bv32_zext64_toNat_v2 _ ha, bv32_zext64_toNat_v2 _ hb] at h1; exact h1
-
 private theorem wp_bvh_load_internal {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {bvh idx : BitVec 64} {fl lv rv : BitVec 32}
     {k : Tup Val [i64] → Tup Val [i64] → Expr Val Cont [i64]}
@@ -548,11 +513,11 @@ private theorem wp_bvh_load_internal {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
           k pl pr)) m := by
   sym =>
     fsteps_nogrp
-    ftactic => refine wp_load32_v2 hFl ?_
+    ftactic => refine wp_load32_m hFl ?_
     fsteps_nogrp
-    ftactic => have hfl0 : fl &&& 1#32 = 0#32 := hc; refine wp_load32_v2 hL ?_
+    ftactic => have hfl0 : fl &&& 1#32 = 0#32 := hc; refine wp_load32_m hL ?_
     fsteps_nogrp
-    ftactic => refine wp_load32_v2 hR ?_
+    ftactic => refine wp_load32_m hR ?_
     fsteps_nogrp
     tactic => exact hk hfl0
 
@@ -576,7 +541,7 @@ private theorem wp_check_u32_zext_eq {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
        .jnz (.var cmp.1) (.ret (.imm 6, ())) k) m := by
   sym =>
     fsteps_nogrp
-    ftactic => refine wp_load32_v2 hLd ?_
+    ftactic => refine wp_load32_m hLd ?_
     fsteps_nogrp
     tactic => exact hk hc
 
@@ -675,11 +640,11 @@ public theorem brep_check_bvh_cover_tree_wp (Γ : Env) :
               rcases bvhCoverStepArrayAt_loads hmSteps k hkLt with
                 ⟨hNa32, hNb32, hC032, hC132, hLdKind, hLdNa, hLdNb, hLdC0, hLdC1⟩
               let st := steps[k.toNat]'hkLt
-              refine wp_load32_v2 hLdKind ?_
+              refine wp_load32_m hLdKind ?_
             fsteps_nogrp
-            ftactic => refine wp_load32_v2 hLdNa ?_
+            ftactic => refine wp_load32_m hLdNa ?_
             fsteps_nogrp
-            ftactic => refine wp_load32_v2 hLdNb ?_
+            ftactic => refine wp_load32_m hLdNb ?_
             fsteps_nogrp
             · tactic => exact Or.inr rfl
             · tactic => intro h; exact absurd h (by decide)
@@ -693,7 +658,7 @@ public theorem brep_check_bvh_cover_tree_wp (Γ : Env) :
               have hk1 := bv64_add1_toNat_v2 hkLt hSt56
             fsteps
             · -- BREP_COVER_LEAF (0)
-              ftactic => refine wp_load32_v2 hLdC0 ?_
+              ftactic => refine wp_load32_m hLdC0 ?_
               fsteps_nogrp
               · tactic => exact Or.inr rfl
               · tactic => intro h; exact absurd h (by decide)
@@ -701,14 +666,14 @@ public theorem brep_check_bvh_cover_tree_wp (Γ : Env) :
                 have hIdxLt : st.child0 < items.length :=
                   hItLen ▸ bv32_zext64_lt_of_not_le_v2 hC032 (by assumption)
                 let idxBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.child0)
-                have hIdxToNat : idxBv.toNat = st.child0 := bv32_zext64_toNat_v2 _ hC032
+                have hIdxToNat : idxBv.toNat = st.child0 := bv32_zext64_toNat_m _ hC032
                 rcases disjointItemArrayAt_loads hmItems idxBv (hIdxToNat.symm ▸ hIdxLt) with
                   ⟨hItA32, hItB32, hLdItA, hLdItB⟩
-                refine wp_load32_v2 hLdItA ?_
+                refine wp_load32_m hLdItA ?_
               fsteps_nogrp
               · tactic => exact Or.inr rfl
               · tactic => intro h; exact absurd h (by decide)
-              ftactic => refine wp_load32_v2 hLdItB ?_
+              ftactic => refine wp_load32_m hLdItB ?_
               fsteps_nogrp
               · tactic => exact Or.inr rfl
               · tactic => intro h; exact absurd h (by decide)
@@ -724,9 +689,9 @@ public theorem brep_check_bvh_cover_tree_wp (Γ : Env) :
                   exact bvh_inv_step hkLt hSt56 hna hnb
                     (by simpa [hEqA, hEqB] using hDisjI) hOkCur
             · -- SPLIT_A (1) or SPLIT_B (2) or invalid
-              ftactic => refine wp_load32_v2 hLdC0 ?_
+              ftactic => refine wp_load32_m hLdC0 ?_
               fsteps_nogrp
-              ftactic => refine wp_load32_v2 hLdC1 ?_
+              ftactic => refine wp_load32_m hLdC1 ?_
               fsteps_nogrp
               · tactic => exact Or.inr rfl
               · tactic => intro h; exact absurd h (by decide)
@@ -741,16 +706,16 @@ public theorem brep_check_bvh_cover_tree_wp (Γ : Env) :
                 have hC1St : st.child1 < steps.length := Nat.lt_trans hC1Lt hkLt
                 let c0Bv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.child0)
                 let c1Bv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.child1)
-                have hC0ToNat : c0Bv.toNat = st.child0 := bv32_zext64_toNat_v2 _ hC032
-                have hC1ToNat : c1Bv.toNat = st.child1 := bv32_zext64_toNat_v2 _ hC132
+                have hC0ToNat : c0Bv.toNat = st.child0 := bv32_zext64_toNat_m _ hC032
+                have hC1ToNat : c1Bv.toNat = st.child1 := bv32_zext64_toNat_m _ hC132
                 rcases bvhCoverStepArrayAt_loads hmSteps c0Bv (hC0ToNat.symm ▸ hC0St) with
                   ⟨hS0A32, hS0B32, _, _, _, hLdS0A, hLdS0B, _, _⟩
                 rcases bvhCoverStepArrayAt_loads hmSteps c1Bv (hC1ToNat.symm ▸ hC1St) with
                   ⟨hS1A32, hS1B32, _, _, _, hLdS1A, hLdS1B, _, _⟩
                 let naBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.nodeA)
                 let nbBv : BitVec 64 := BitVec.zeroExtend 64 (BitVec.ofNat 32 st.nodeB)
-                have hNaToNat : naBv.toNat = st.nodeA := bv32_zext64_toNat_v2 _ hNa32
-                have hNbToNat : nbBv.toNat = st.nodeB := bv32_zext64_toNat_v2 _ hNb32
+                have hNaToNat : naBv.toNat = st.nodeA := bv32_zext64_toNat_m _ hNa32
+                have hNbToNat : nbBv.toNat = st.nodeB := bv32_zext64_toNat_m _ hNb32
               fsteps
               · -- SPLIT_A (kind == 1)
                 ftactic =>
@@ -831,11 +796,11 @@ public theorem brep_check_bvh_cover_tree_wp (Γ : Env) :
               rcases bvhCoverStepArrayAt_loads hmSteps (nSteps - 1#64)
                   (hLastToNat.symm ▸ hLastLt) with
                 ⟨hLastA32, hLastB32, _, _, _, hLdLastA, hLdLastB, _, _⟩
-              refine wp_load32_v2 hLdLastA ?_
+              refine wp_load32_m hLdLastA ?_
             fsteps_nogrp
             · tactic => exact Or.inr rfl
             · tactic => intro h; exact absurd h (by decide)
-            ftactic => refine wp_load32_v2 hLdLastB ?_
+            ftactic => refine wp_load32_m hLdLastB ?_
             fsteps_nogrp
             · tactic => exact Or.inr rfl
             · tactic => intro h; exact absurd h (by decide)
@@ -846,12 +811,12 @@ public theorem brep_check_bvh_cover_tree_wp (Γ : Env) :
                   have h0 : BitVec.ofNat 32
                       (steps[(nSteps - 1#64).toNat]'(hLastToNat.symm ▸ hLastLt)).nodeA =
                       0#32 := by assumption
-                  simpa [hLastToNat] using bv32_ofNat_eq_nat_v2 hLastA32 (by decide) h0
+                  simpa [hLastToNat] using bv32_eq_nat hLastA32 (by decide) h0
                 have hLastB0 : (steps[steps.length - 1]'hLastLt).nodeB = 0 := by
                   have h0 : BitVec.ofNat 32
                       (steps[(nSteps - 1#64).toNat]'(hLastToNat.symm ▸ hLastLt)).nodeB =
                       0#32 := by assumption
-                  simpa [hLastToNat] using bv32_ofNat_eq_nat_v2 hLastB32 (by decide) h0
+                  simpa [hLastToNat] using bv32_eq_nat hLastB32 (by decide) h0
                 obtain ⟨_, _, hDisjRoot⟩ := hOkCur (steps.length - 1) (hkEq.symm ▸ hLastLt) hLastLt
                 exact ⟨hAPos, hBPos, by simpa [hLastA0, hLastB0] using hDisjRoot⟩
 

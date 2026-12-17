@@ -46,6 +46,9 @@ namespace LeanQbe.T.Examples.BRep.Proofs
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (at_inv_pos at_mul_lt_of_pos_left
+  at_mul_lt_of_pos_right bsp_inv_inv bsp_inv_one bsp_ofRat_lt_iff creal_div_pos mp_ofRat_int_add
+  mp_ofRat_int_mul pbt_ofInt_pos)
 
 /-! ## 0. Local `noncomputable` `Lean.Grind` Ordered-Field Setup (`0` `CReal.pow`) -/
 
@@ -60,26 +63,11 @@ private noncomputable def pbtCRealZPowNC (x : CReal) : Int → CReal
 private noncomputable local instance : Pow CReal Nat := ⟨pbtCRealPowNC⟩
 private noncomputable local instance : Pow CReal Int := ⟨pbtCRealZPowNC⟩
 
-private theorem pbt_inv_one : (1 : CReal)⁻¹ = 1 := by
-  have h := CReal.mul_inv_cancel CReal.one_ne_zero
-  rwa [CReal.one_mul] at h
-
-private theorem pbt_inv_inv (a : CReal) : a⁻¹⁻¹ = a := by
-  by_cases ha : a = 0
-  · subst ha; rw [CReal.inv_zero, CReal.inv_zero]
-  · have hne : a⁻¹ ≠ 0 := fun h0 => by
-      have h := CReal.mul_inv_cancel ha
-      rw [h0, CReal.mul_zero] at h
-      exact CReal.one_ne_zero h.symm
-    have h1 := CReal.mul_inv_cancel hne
-    have h2 := congrArg (a * ·) h1
-    rwa [← CReal.mul_assoc, CReal.mul_inv_cancel ha, CReal.one_mul, CReal.mul_one] at h2
-
 private theorem pbt_zpow_neg (a : CReal) (n : Int) :
     pbtCRealZPowNC a (-n) = (pbtCRealZPowNC a n)⁻¹ := by
   cases n with
-  | ofNat k => cases k with | zero => exact pbt_inv_one.symm | succ _ => rfl
-  | negSucc j => exact (pbt_inv_inv (pbtCRealPowNC a (j + 1))).symm
+  | ofNat k => cases k with | zero => exact bsp_inv_one.symm | succ _ => rfl
+  | negSucc j => exact (bsp_inv_inv (pbtCRealPowNC a (j + 1))).symm
 
 private noncomputable local instance : Lean.Grind.Field CReal where
   nsmul := ⟨fun (n : Nat) (a : CReal) => (n : CReal) * a⟩
@@ -142,32 +130,10 @@ private local instance : Lean.Grind.OrderedAdd CReal where
     rwa [CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero,
       CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero] at h'⟩
 
-private theorem pbt_mul_lt_of_pos_left {a b c : CReal} (h : a < b) (hc : (0 : CReal) < c) :
-    c * a < c * b := by
-  refine ⟨CReal.mul_le_mul_of_nonneg_left h.1 hc.1, fun heq => ?_⟩
-  have h0 : c * (b - a) = 0 := by rw [CReal.mul_sub, heq, CReal.sub_self]
-  rcases CReal.mul_eq_zero_iff.mp h0 with hc0 | hba0
-  · exact hc.2 hc0.symm
-  · exact h.2 (CReal.sub_eq_zero_iff.mp hba0).symm
-
-private theorem pbt_mul_lt_of_pos_right {a b c : CReal} (h : a < b) (hc : (0 : CReal) < c) :
-    a * c < b * c := by
-  rw [CReal.mul_comm a c, CReal.mul_comm b c]
-  exact pbt_mul_lt_of_pos_left h hc
-
 private local instance : Lean.Grind.OrderedRing CReal where
   zero_lt_one := cReal_zero_lt_one
-  mul_lt_mul_of_pos_left := pbt_mul_lt_of_pos_left
-  mul_lt_mul_of_pos_right := pbt_mul_lt_of_pos_right
-
-private theorem pbt_ofRat_lt_iff (p q : Rat) : CReal.ofRat p < CReal.ofRat q ↔ p < q := by
-  rw [cReal_lt_iff, CReal.ofRat_le_iff, CReal.ofRat_le_iff, Rat.not_le]
-  exact ⟨And.right, fun h => ⟨Rat.le_of_lt h, h⟩⟩
-
-private theorem pbt_ofInt_pos {z : Int} (hz : 0 < z) : (0 : CReal) < CReal.ofRat (z : Rat) := by
-  change CReal.ofRat ((0 : Int) : Rat) < CReal.ofRat (z : Rat)
-  rw [pbt_ofRat_lt_iff]
-  exact Rat.intCast_lt_intCast.mpr hz
+  mul_lt_mul_of_pos_left := at_mul_lt_of_pos_left
+  mul_lt_mul_of_pos_right := at_mul_lt_of_pos_right
 
 private theorem pbt_ofInt_ne_zero {z : Int} (hz : z ≠ 0) : CReal.ofRat (z : Rat) ≠ (0 : CReal) := by
   intro heq
@@ -175,37 +141,20 @@ private theorem pbt_ofInt_ne_zero {z : Int} (hz : z ≠ 0) : CReal.ofRat (z : Ra
   rw [CReal.ofRat_inj] at heq
   exact hz (Rat.intCast_inj.mp heq)
 
-private theorem pbt_ofInt_add (a b : Int) :
-    CReal.ofRat ((a + b : Int) : Rat) = CReal.ofRat (a : Rat) + CReal.ofRat (b : Rat) := by
-  rw [Rat.intCast_add, CReal.ofRat_add]
-
-private theorem pbt_ofInt_mul (a b : Int) :
-    CReal.ofRat ((a * b : Int) : Rat) = CReal.ofRat (a : Rat) * CReal.ofRat (b : Rat) := by
-  rw [Rat.intCast_mul, CReal.ofRat_mul]
-
 private theorem pbt_ofInt_le_iff (a b : Int) :
     CReal.ofRat (a : Rat) ≤ CReal.ofRat (b : Rat) ↔ a ≤ b := by
   rw [CReal.ofRat_le_iff]; exact Rat.intCast_le_intCast
 
-private theorem pbt_inv_pos {b : CReal} (hb : (0 : CReal) < b) : (0 : CReal) < b⁻¹ :=
-  (Lean.Grind.Field.IsOrdered.inv_pos_iff (a := b)).mpr hb
-
-private theorem pbt_div_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    (0 : CReal) < a / b := by
-  rw [CReal.div_eq_mul_inv]
-  have h := pbt_mul_lt_of_pos_right ha (pbt_inv_pos hb)
-  rwa [CReal.zero_mul] at h
-
 private theorem pbt_div_nonpos {a b : CReal} (ha : a ≤ (0 : CReal)) (hb : (0 : CReal) < b) :
     a / b ≤ (0 : CReal) := by
   rw [CReal.div_eq_mul_inv]
-  have h := CReal.mul_le_mul_of_nonneg_right ha (pbt_inv_pos hb).1
+  have h := CReal.mul_le_mul_of_nonneg_right ha (at_inv_pos hb).1
   rwa [CReal.zero_mul] at h
 
 private theorem pbt_div_nonneg {a b : CReal} (ha : (0 : CReal) ≤ a) (hb : (0 : CReal) < b) :
     (0 : CReal) ≤ a / b := by
   rw [CReal.div_eq_mul_inv]
-  have h := CReal.mul_le_mul_of_nonneg_right ha (pbt_inv_pos hb).1
+  have h := CReal.mul_le_mul_of_nonneg_right ha (at_inv_pos hb).1
   rwa [CReal.zero_mul] at h
 
 private theorem pbt_div_eq_iff {a b c : CReal} (hb : b ≠ (0 : CReal)) :
@@ -470,7 +419,7 @@ public theorem evalHomPlaneReal_homPtToPt3 (p : HomPt3) (pl : HomPlane3) (hp : p
   dsimp only
   symm
   rw [pbt_div_eq_iff hw0]
-  simp only [pbt_ofInt_add, pbt_ofInt_mul]
+  simp only [mp_ofRat_int_add, mp_ofRat_int_mul]
   have hcan : ∀ u : CReal,
       (u / CReal.ofRat (p.w : Rat)) * CReal.ofRat (p.w : Rat) = u := fun u => by
     rw [CReal.div_eq_mul_inv, CReal.mul_assoc, CReal.mul_comm _ (CReal.ofRat (p.w : Rat)),
@@ -491,7 +440,7 @@ public theorem homPtEq_iff_homPtToPt3_eq (p q : HomPt3) (hp : p.Valid) (hq : q.V
     · intro h
       have h1 := congrArg (· * (CReal.ofRat (p.w : Rat) * CReal.ofRat (q.w : Rat))) h
       have hmul : CReal.ofRat ((a * q.w : Int) : Rat) = CReal.ofRat ((b * p.w : Int) : Rat) := by
-        rw [pbt_ofInt_mul, pbt_ofInt_mul]
+        rw [mp_ofRat_int_mul, mp_ofRat_int_mul]
         have hl : CReal.ofRat (a : Rat) / CReal.ofRat (p.w : Rat) *
             (CReal.ofRat (p.w : Rat) * CReal.ofRat (q.w : Rat)) =
             CReal.ofRat (a : Rat) * CReal.ofRat (q.w : Rat) := by
@@ -508,7 +457,7 @@ public theorem homPtEq_iff_homPtToPt3_eq (p q : HomPt3) (hp : p.Valid) (hq : q.V
     · intro h
       have hm : CReal.ofRat (a : Rat) * CReal.ofRat (q.w : Rat) =
           CReal.ofRat (b : Rat) * CReal.ofRat (p.w : Rat) := by
-        rw [← pbt_ofInt_mul, ← pbt_ofInt_mul, h]
+        rw [← mp_ofRat_int_mul, ← mp_ofRat_int_mul, h]
       rw [pbt_div_eq_iff hwp, CReal.div_eq_mul_inv, CReal.mul_comm _ (CReal.ofRat (p.w : Rat)),
         ← CReal.mul_assoc, CReal.mul_comm (CReal.ofRat (p.w : Rat)), ← hm,
         CReal.mul_assoc, CReal.mul_inv_cancel hwq, CReal.mul_one]
@@ -603,21 +552,21 @@ public theorem pbt_hom_intersect_on_plane (p0 p1 : HomPt3) (pl : HomPlane3)
   have hw0 : (0 : CReal) < CReal.ofRat (p0.w : Rat) := pbt_ofInt_pos h0
   have hw1 : (0 : CReal) < CReal.ofRat (p1.w : Rat) := pbt_ofInt_pos h1
   have haPos : (0 : CReal) < CReal.ofRat ((e1.natAbs : Int) : Rat) * CReal.ofRat (p0.w : Rat) := by
-    have := pbt_mul_lt_of_pos_right hs0 hw0; rwa [CReal.zero_mul] at this
+    have := at_mul_lt_of_pos_right hs0 hw0; rwa [CReal.zero_mul] at this
   have hbPos : (0 : CReal) < CReal.ofRat ((e0.natAbs : Int) : Rat) * CReal.ofRat (p1.w : Rat) := by
-    have := pbt_mul_lt_of_pos_right hs1 hw1; rwa [CReal.zero_mul] at this
+    have := at_mul_lt_of_pos_right hs1 hw1; rwa [CReal.zero_mul] at this
   have hdenPos : (0 : CReal) <
       CReal.ofRat ((e1.natAbs : Int) : Rat) * CReal.ofRat (p0.w : Rat) +
       CReal.ofRat ((e0.natAbs : Int) : Rat) * CReal.ofRat (p1.w : Rat) := by grind
   have ht01 : (0 : CReal) < t ∧ t < (1 : CReal) := by
-    refine ⟨pbt_div_pos hbPos hdenPos, ?_⟩
+    refine ⟨creal_div_pos hbPos hdenPos, ?_⟩
     unfold t homEdgeIsectParam
     dsimp only
     have hlt : CReal.ofRat ((e0.natAbs : Int) : Rat) * CReal.ofRat (p1.w : Rat) <
         CReal.ofRat ((e1.natAbs : Int) : Rat) * CReal.ofRat (p0.w : Rat) +
         CReal.ofRat ((e0.natAbs : Int) : Rat) * CReal.ofRat (p1.w : Rat) := by grind
-    have hinv := pbt_inv_pos hdenPos
-    have hm := pbt_mul_lt_of_pos_right hlt hinv
+    have hinv := at_inv_pos hdenPos
+    have hm := at_mul_lt_of_pos_right hlt hinv
     rw [CReal.mul_inv_cancel hdenPos.2.symm, ← CReal.div_eq_mul_inv] at hm
     exact hm
   have hcoord : ∀ (c0 c1 : Int),
@@ -627,7 +576,8 @@ public theorem pbt_hom_intersect_on_plane (p0 p1 : HomPt3) (pl : HomPlane3)
         t * (CReal.ofRat (c1 : Rat) / CReal.ofRat (p1.w : Rat) -
              CReal.ofRat (c0 : Rat) / CReal.ofRat (p0.w : Rat)) := fun c0 c1 => by
     unfold t homEdgeIsectParam; dsimp only
-    rw [pbt_ofInt_add, pbt_ofInt_mul, pbt_ofInt_mul, pbt_ofInt_add, pbt_ofInt_mul, pbt_ofInt_mul]
+    rw [mp_ofRat_int_add, mp_ofRat_int_mul, mp_ofRat_int_mul, mp_ofRat_int_add, mp_ofRat_int_mul,
+      mp_ofRat_int_mul]
     let S0 := CReal.ofRat ((e1.natAbs : Int) : Rat)
     let S1 := CReal.ofRat ((e0.natAbs : Int) : Rat)
     let W0 := CReal.ofRat (p0.w : Rat)
@@ -1316,7 +1266,7 @@ public theorem pbt_parallel_planes_dot_ne_zero (p q : HomPlane3)
   have hcr : CReal.ofRat (homPlaneDot p q : Rat) = (0 : CReal) := by
     rw [h0]; rfl
   unfold homPlaneDot at hcr
-  simp only [pbt_ofInt_add, pbt_ofInt_mul, hqa, hqb, hqc] at hcr
+  simp only [mp_ofRat_int_add, mp_ofRat_int_mul, hqa, hqb, hqc] at hcr
   have hfac : lam * (CReal.ofRat (p.a : Rat) * CReal.ofRat (p.a : Rat) +
       CReal.ofRat (p.b : Rat) * CReal.ofRat (p.b : Rat) +
       CReal.ofRat (p.c : Rat) * CReal.ofRat (p.c : Rat)) = (0 : CReal) := by grind

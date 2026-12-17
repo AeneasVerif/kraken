@@ -50,17 +50,9 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.StepVerify
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.StepVerifyKit (bv64_add1_c bv64_maxLen_lt_c bv64_maxSlots_lt_f)
 
 /-! ## 1. Reusable `StepVStateAt` Descriptor & Slot WP Helpers -/
-
-private theorem bv64_add1_f {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
-    (x + 1).toNat = x.toNat + 1 := by c0_grind
-
-private theorem bv64_maxLen_lt_f : stepVMaxLen + 1024 < 2 ^ 64 := by
-  unfold stepVMaxLen; omega
-
-private theorem bv64_maxSlots_lt_f : stepVMaxSlots + 1024 < 2 ^ 64 := by
-  unfold stepVMaxSlots; omega
 
 public theorem bv64_eq_zext32_toNat {x : BitVec 64} {k : Nat} (hk : k < 2 ^ 32)
     (h : x = BitVec.setWidth 64 (BitVec.ofNat 32 k)) : x.toNat = k := by
@@ -479,7 +471,7 @@ public theorem stepv_in_of_chunk_f {raw : List UInt8} {p n r : BitVec 64} {pk : 
   rcases h with rfl | ⟨_, rfl, hm⟩
   · exact Or.inl rfl
   · right
-    have hLt := bv64_maxLen_lt_f
+    have hLt := bv64_maxLen_lt_c
     rw [bv64_ofNat_toNat_sv (by have := hm.2.1; omega)]
     exact hm.2.1
 
@@ -875,8 +867,8 @@ private theorem wp_fields_ax2_opt_arg {Γ : Env} {Q : Cont [i64]} {X : XPost} {m
     rw [hOf] at h2; exact h2
   dsimp only [wp, Op.wp]
   refine ⟨(raw[posBv.toNat]'hPLt).toBitVec, hLd, fun _ => ?_, fun _ => hElse⟩
-  have hLt64 := bv64_maxLen_lt_f
-  have h1 : (posBv + 1#64).toNat = posBv.toNat + 1 := bv64_add1_f (x := posBv) (by omega)
+  have hLt64 := bv64_maxLen_lt_c
+  have h1 : (posBv + 1#64).toNat = posBv.toNat + 1 := bv64_add1_c (x := posBv) (by omega)
   apply hJ (aPos.val + 1#64, PUnit.unit) m
   rw [hP]; exact hOk (posBv + 1#64) (by omega)
 
@@ -967,12 +959,12 @@ public theorem brep_stepv_parse_geom_fields_wp (Γ : Env)
   have ⟨hMax, hMsMax, hWsLen, _, _⟩ := stepv_state_props hm
   have hBuf := stepv_state_buf hm
   obtain ⟨RBuf, hBufR⟩ := stepv_state_as_buf hm
-  have hLt64 := bv64_maxLen_lt_f
+  have hLt64 := bv64_maxLen_lt_c
   have hMsLt64 := bv64_maxSlots_lt_f
   have hLenEq : (BitVec.ofNat 64 raw.length).toNat = raw.length := bv64_ofNat_toNat_sv (by omega)
   have hMsEq : (BitVec.ofNat 64 ms).toNat = ms := bv64_ofNat_toNat_sv (by omega)
   have hMsLe : (BitVec.ofNat 64 ms).toNat ≤ stepVMaxSlots := by rw [hMsEq]; exact hMsMax
-  have hArg1 : (argStBv + (1 : BitVec 64)).toNat = argStBv.toNat + 1 := bv64_add1_f (by omega)
+  have hArg1 : (argStBv + (1 : BitVec 64)).toNat = argStBv.toNat + 1 := bv64_add1_c (by omega)
   have hMask32 : ∀ (rf : BitVec 64), (rf &&& 0xFFFFFFFF#64).toNat < ms →
       ((rf &&& 0xFFFFFFFF#64).truncate 32).toNat < ms := by
     intro rf hlt
@@ -1058,7 +1050,7 @@ public theorem brep_stepv_parse_geom_fields_wp (Γ : Env)
                             omega
                           · exact hGe
                         have h1 : (p4 + 1#64).toNat = p4.toNat + 1 :=
-                          bv64_add1_f (x := p4) (by omega)
+                          bv64_add1_c (x := p4) (by omega)
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
@@ -1091,7 +1083,7 @@ public theorem brep_stepv_parse_geom_fields_wp (Γ : Env)
                 have h2 : (2 : BitVec 64).toNat = 2 := rfl
                 have h3 : (3 : BitVec 64).toNat = 3 := rfl
                 omega
-              have hp1 := bv64_add1_f (x := p) (by omega)
+              have hp1 := bv64_add1_c (x := p) (by omega)
               have hCpRet : (StepVStateAt descPtr bufPtr slotsPtr raw ms flags errCode
                   (ws.set (8 * idBv.toNat + 3) (cnt.truncate 32)) ⋆ R)
                   (storeMem m i32 (slotsPtr + idBv * 32#64 + 12#64) (cnt.truncate 32)) →
@@ -1195,7 +1187,7 @@ public theorem brep_stepv_parse_geom_fields_wp (Γ : Env)
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
-                          have h1 := bv64_add1_f (x := p8) (by omega)
+                          have h1 := bv64_add1_c (x := p8) (by omega)
                           apply wp_call_stepv_skip_ws (posBv := p8 + 1) hSkipWs hLenEq
                             (Or.inr (by omega)) hBufR; intro pb _
                           apply wp_call_stepv_bool_info (posBv := pb) hBool hLenEq
@@ -1276,7 +1268,7 @@ public theorem brep_stepv_parse_geom_fields_wp (Γ : Env)
                                           omega
                                         · exact hGe
                                       have h1 : (p3 + 1#64).toNat = p3.toNat + 1 :=
-                                        bv64_add1_f (x := p3) (by omega)
+                                        bv64_add1_c (x := p3) (by omega)
                                       sym =>
                                         fsteps_nogrp
                                         · ftactic =>
@@ -1302,7 +1294,7 @@ public theorem brep_stepv_parse_geom_fields_wp (Γ : Env)
                             · ftactic =>
                               have hpLt : p.toNat < raw.length :=
                                 hDnLt (hDn.resolve_left (by assumption))
-                              have hp1 := bv64_add1_f (x := p) (by omega)
+                              have hp1 := bv64_add1_c (x := p) (by omega)
                               apply wp_fields_close_paren hSkipWs hChunk hLenEq (posBv := p + 1)
                                 (Or.inr (by omega)) hBufR hRet0
                               exact hRet1NoRef hNeCp hNoRef
@@ -1328,12 +1320,12 @@ public theorem brep_stepv_parse_topo_fields_wp (Γ : Env)
   have ⟨hMax, hMsMax, hWsLen, _, _⟩ := stepv_state_props hm
   have hBuf := stepv_state_buf hm
   obtain ⟨RBuf, hBufR⟩ := stepv_state_as_buf hm
-  have hLt64 := bv64_maxLen_lt_f
+  have hLt64 := bv64_maxLen_lt_c
   have hMsLt64 := bv64_maxSlots_lt_f
   have hLenEq : (BitVec.ofNat 64 raw.length).toNat = raw.length := bv64_ofNat_toNat_sv (by omega)
   have hMsEq : (BitVec.ofNat 64 ms).toNat = ms := bv64_ofNat_toNat_sv (by omega)
   have hMsLe : (BitVec.ofNat 64 ms).toNat ≤ stepVMaxSlots := by rw [hMsEq]; exact hMsMax
-  have hArg1 : (argStBv + (1 : BitVec 64)).toNat = argStBv.toNat + 1 := bv64_add1_f (by omega)
+  have hArg1 : (argStBv + (1 : BitVec 64)).toNat = argStBv.toNat + 1 := bv64_add1_c (by omega)
   have hRet0 : Q (0#64, ()) m :=
     hQ 0#64 ws m (Or.inl rfl) hWsLen (fun _ _ => rfl) (fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩)
       rfl rfl rfl (fun h => by cases h) hm
@@ -1765,12 +1757,12 @@ public theorem brep_stepv_parse_root_fields_wp (Γ : Env)
   have ⟨hMax, hMsMax, hWsLen, _, _⟩ := stepv_state_props hm
   have hBuf := stepv_state_buf hm
   obtain ⟨RBuf, hBufR⟩ := stepv_state_as_buf hm
-  have hLt64 := bv64_maxLen_lt_f
+  have hLt64 := bv64_maxLen_lt_c
   have hMsLt64 := bv64_maxSlots_lt_f
   have hLenEq : (BitVec.ofNat 64 raw.length).toNat = raw.length := bv64_ofNat_toNat_sv (by omega)
   have hMsEq : (BitVec.ofNat 64 ms).toNat = ms := bv64_ofNat_toNat_sv (by omega)
   have hMsLe : (BitVec.ofNat 64 ms).toNat ≤ stepVMaxSlots := by rw [hMsEq]; exact hMsMax
-  have hArg1 : (argStBv + (1 : BitVec 64)).toNat = argStBv.toNat + 1 := bv64_add1_f (by omega)
+  have hArg1 : (argStBv + (1 : BitVec 64)).toNat = argStBv.toNat + 1 := bv64_add1_c (by omega)
   have hRet0 : Q (0#64, ()) m :=
     hQ 0#64 ws m (Or.inl rfl) hWsLen (fun _ _ => rfl) (fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩)
       rfl rfl rfl (fun h => by cases h) hm

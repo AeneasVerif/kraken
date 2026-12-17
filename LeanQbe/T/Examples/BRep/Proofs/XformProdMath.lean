@@ -22,6 +22,7 @@ import Init.Grind
 import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # Exact Linear Algebra, `Set3` Homomorphisms, & Watertight Topology Preservation for `XformProd`
@@ -61,6 +62,12 @@ namespace LeanQbe.T.Examples.BRep.Proofs
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (at_mul_lt_of_pos_left bsp_inv_inv bsp_inv_one
+  creal_mul_pos int_mul_le_mul_abs mp_ofRat_int_add mp_ofRat_int_mul mp_ofRat_int_neg
+  mp_ofRat_int_sub mp_ofRat_one ofRat_pos_ne0 pbt_ofInt_pos)
+open LeanQbe.T.Examples.BRep.Proofs.Set3MathKit (isRegularClosed_empty_loc
+  isRegularClosed_union_loc)
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (int_sq_nonneg)
 
 /-! ## 0. Private `noncomputable` `Lean.Grind.Field CReal` (`0` `CReal.pow` for `audit_axioms`) -/
 
@@ -74,20 +81,6 @@ private noncomputable def xpCRealZPowNC (x : CReal) : Int → CReal
 
 private noncomputable local instance : Pow CReal Nat := ⟨xpCRealPowNC⟩
 private noncomputable local instance : Pow CReal Int := ⟨xpCRealZPowNC⟩
-
-private theorem xp_inv_one : (1 : CReal)⁻¹ = 1 := by
-  have h := CReal.mul_inv_cancel CReal.one_ne_zero
-  rwa [CReal.one_mul] at h
-
-private theorem xp_inv_inv (a : CReal) : a⁻¹⁻¹ = a := by
-  by_cases ha : a = 0
-  · subst ha; rw [CReal.inv_zero, CReal.inv_zero]
-  · have hne : a⁻¹ ≠ 0 := fun h0 => by
-      have h := CReal.mul_inv_cancel ha
-      rw [h0, CReal.mul_zero] at h
-      exact CReal.one_ne_zero h.symm
-    have h2 := congrArg (a * ·) (CReal.mul_inv_cancel hne)
-    rwa [← CReal.mul_assoc, CReal.mul_inv_cancel ha, CReal.one_mul, CReal.mul_one] at h2
 
 private noncomputable local instance : Lean.Grind.Field CReal where
   nsmul := ⟨fun (n : Nat) (a : CReal) => (n : CReal) * a⟩
@@ -124,8 +117,8 @@ private noncomputable local instance : Lean.Grind.Field CReal where
   zpow_succ a n := by rw [← Int.natCast_add_one]; exact CReal.mul_comm a (xpCRealPowNC a n)
   zpow_neg a n := by
     cases n with
-    | ofNat k => cases k with | zero => exact xp_inv_one.symm | succ _ => rfl
-    | negSucc j => exact (xp_inv_inv (xpCRealPowNC a (j + 1))).symm
+    | ofNat k => cases k with | zero => exact bsp_inv_one.symm | succ _ => rfl
+    | negSucc j => exact (bsp_inv_inv (xpCRealPowNC a (j + 1))).symm
 
 private local instance : Lean.Grind.IsCharP CReal 0 :=
   Lean.Grind.IsCharP.mk' 0 CReal fun x => by
@@ -153,63 +146,20 @@ private local instance : Lean.Grind.OrderedAdd CReal where
     rwa [CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero,
       CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero] at h'⟩
 
-private theorem xp_mul_lt_left {a b c : CReal} (h : a < b) (hc : (0 : CReal) < c) :
-    c * a < c * b := by
-  refine ⟨CReal.mul_le_mul_of_nonneg_left h.1 hc.1, fun heq => ?_⟩
-  have h0 : c * (b - a) = 0 := by rw [CReal.mul_sub, heq, CReal.sub_self]
-  rcases CReal.mul_eq_zero_iff.mp h0 with hc0 | hba0
-  · exact hc.2 hc0.symm
-  · exact h.2 (CReal.sub_eq_zero_iff.mp hba0).symm
-
 private local instance : Lean.Grind.OrderedRing CReal where
   zero_lt_one := cReal_zero_lt_one
-  mul_lt_mul_of_pos_left := xp_mul_lt_left
+  mul_lt_mul_of_pos_left := at_mul_lt_of_pos_left
   mul_lt_mul_of_pos_right := fun {a b c} h hc => by
-    rw [CReal.mul_comm a c, CReal.mul_comm b c]; exact xp_mul_lt_left h hc
+    rw [CReal.mul_comm a c, CReal.mul_comm b c]; exact at_mul_lt_of_pos_left h hc
 
 attribute [local grind =] CReal.ofRat_add CReal.ofRat_sub CReal.ofRat_neg CReal.ofRat_mul
   CReal.ofRat_le_iff
-
-private theorem ofInt_cast_add (a b : Int) :
-    CReal.ofRat ((a + b : Int) : Rat) = CReal.ofRat (a : Rat) + CReal.ofRat (b : Rat) := by
-  rw [Rat.intCast_add, CReal.ofRat_add]
-
-private theorem ofInt_cast_sub (a b : Int) :
-    CReal.ofRat ((a - b : Int) : Rat) = CReal.ofRat (a : Rat) - CReal.ofRat (b : Rat) := by
-  rw [Rat.intCast_sub, CReal.ofRat_sub]
-
-private theorem ofInt_cast_mul (a b : Int) :
-    CReal.ofRat ((a * b : Int) : Rat) = CReal.ofRat (a : Rat) * CReal.ofRat (b : Rat) := by
-  rw [Rat.intCast_mul, CReal.ofRat_mul]
-
-private theorem ofInt_cast_neg (a : Int) :
-    CReal.ofRat ((-a : Int) : Rat) = -CReal.ofRat (a : Rat) := by
-  rw [Rat.intCast_neg, CReal.ofRat_neg]
-
-private theorem ofInt_pos_ne_zero {s : Int} (hs : 0 < s) : CReal.ofRat (s : Rat) ≠ (0 : CReal) := by
-  intro h0
-  have hlt : (0 : CReal) < CReal.ofRat (s : Rat) :=
-    (cReal_ofRat_lt_iff (p := (0 : Rat)) (q := (s : Rat))).mpr (Rat.intCast_pos.mpr hs)
-  exact hlt.2 h0.symm
-
-private theorem ofInt_pos {s : Int} (hs : 0 < s) : (0 : CReal) < CReal.ofRat (s : Rat) :=
-  (cReal_ofRat_lt_iff (p := (0 : Rat)) (q := (s : Rat))).mpr (Rat.intCast_pos.mpr hs)
-
-private theorem xp_mul_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    (0 : CReal) < a * b := by
-  have := xp_mul_lt_left hb ha; rwa [CReal.mul_zero] at this
-
-private theorem int_sq_nonneg (a : Int) : 0 ≤ a * a := by
-  by_cases ha : 0 ≤ a
-  · exact Int.mul_nonneg ha ha
-  · have := Int.mul_nonneg (a := -a) (b := -a) (by omega) (by omega); grind
 
 private theorem int_sq_ge_one {q : Int} (hq : 1 ≤ q) : 1 ≤ q * q := by
   have h1 : 1 * q ≤ q * q := Int.mul_le_mul_of_nonneg_right hq (by omega)
   omega
 
 private theorem ofInt_zero_eq : CReal.ofRat ((0 : Int) : Rat) = (0 : CReal) := rfl
-private theorem ofInt_one_eq : CReal.ofRat ((1 : Int) : Rat) = (1 : CReal) := rfl
 private theorem ofInt_two_eq : CReal.ofRat ((2 : Int) : Rat) = (2 : CReal) := rfl
 
 private theorem creal_div_sq_sum {a b c s : CReal} (hs : s ≠ 0)
@@ -269,21 +219,11 @@ private theorem creal_div_dot_eq_zero {a b c d e f s : CReal} (_hs : s ≠ 0)
 
 /-! ## 1. Exact `i64` Overflow-Safety Bounds -/
 
-private theorem abs_mul_le {a b A B : Int} (ha : -A ≤ a ∧ a ≤ A) (hb : -B ≤ b ∧ b ≤ B) :
-    -(A * B) ≤ a * b ∧ a * b ≤ A * B := by
-  have hA : 0 ≤ A := by omega
-  have hB : 0 ≤ B := by omega
-  have h1 : 0 ≤ (A - a) * (B - b) := Int.mul_nonneg (by omega) (by omega)
-  have h2 : 0 ≤ (A + a) * (B + b) := Int.mul_nonneg (by omega) (by omega)
-  have h3 : 0 ≤ (A - a) * (B + b) := Int.mul_nonneg (by omega) (by omega)
-  have h4 : 0 ≤ (A + a) * (B - b) := Int.mul_nonneg (by omega) (by omega)
-  grind
-
 /-- Exact product bound: `|a|, |b| ≤ 2^18 → |a * b| ≤ 2^36`. -/
 public theorem xform_coord_prod_bound {a b : Int}
     (ha : xformInCoordBound a) (hb : xformInCoordBound b) :
     -(68719476736 : Int) ≤ a * b ∧ a * b ≤ 68719476736 := by
-  have h := abs_mul_le ha hb
+  have h := int_mul_le_mul_abs ha hb
   simpa [xformCoordBound] using h
 
 /-- Exact 3-term dot product bound: `|a_i|, |b_i| ≤ 2^18 → |a·b| ≤ 3·2^36`. -/
@@ -308,15 +248,15 @@ public theorem xform_mat_det_in_i64 {M : XformMat3Model} (hB : M.Bounded) :
   have hc1b := xform_coord_prod_bound hm12 hm20
   have hc2a := xform_coord_prod_bound hm10 hm21
   have hc2b := xform_coord_prod_bound hm11 hm20
-  have ht0 := abs_mul_le hm00 (b := M.m11 * M.m22 - M.m12 * M.m21) (B := 137438953472)
+  have ht0 := int_mul_le_mul_abs hm00 (b := M.m11 * M.m22 - M.m12 * M.m21) (bb := 137438953472)
     ⟨by omega, by omega⟩
-  have ht1 := abs_mul_le hm01 (b := M.m10 * M.m22 - M.m12 * M.m20) (B := 137438953472)
+  have ht1 := int_mul_le_mul_abs hm01 (b := M.m10 * M.m22 - M.m12 * M.m20) (bb := 137438953472)
     ⟨by omega, by omega⟩
-  have ht2 := abs_mul_le hm02 (b := M.m10 * M.m21 - M.m11 * M.m20) (B := 137438953472)
+  have ht2 := int_mul_le_mul_abs hm02 (b := M.m10 * M.m21 - M.m11 * M.m20) (bb := 137438953472)
     ⟨by omega, by omega⟩
   have hsB : xformInCoordBound M.s := ⟨by unfold xformCoordBound; omega, hs2⟩
   have hs2B := xform_coord_prod_bound hsB hsB
-  have hs3B := abs_mul_le hs2B hsB
+  have hs3B := int_mul_le_mul_abs hs2B hsB
   unfold XformMat3Model.detInt xformCoordBound at *
   refine ⟨by omega, by omega, by omega, by omega⟩
 
@@ -352,9 +292,9 @@ public theorem xform_applyPlane_in_i64 {M : XformMat3Model} {pl : XformPlaneMode
   have hna := xform_dot3_bound hm00 hm01 hm02 hpa hpb hpc
   have hnb := xform_dot3_bound hm10 hm11 hm12 hpa hpb hpc
   have hnc := xform_dot3_bound hm20 hm21 hm22 hpa hpb hpc
-  have hnt0 := abs_mul_le hna htx
-  have hnt1 := abs_mul_le hnb hty
-  have hnt2 := abs_mul_le hnc htz
+  have hnt0 := int_mul_le_mul_abs hna htx
+  have hnt1 := int_mul_le_mul_abs hnb hty
+  have hnt2 := int_mul_le_mul_abs hnc htz
   have hsB : xformInCoordBound M.s := ⟨by unfold xformCoordBound; omega, hs2⟩
   have hs2B := xform_coord_prod_bound hsB hsB
   have hs2d : -(4611686018427387904 : Int) ≤ M.s * M.s * pl.d ∧
@@ -364,7 +304,7 @@ public theorem xform_applyPlane_in_i64 {M : XformMat3Model} {pl : XformPlaneMode
         at hpd
       rw [hsEq]; unfold xformInPlaneD38Bound xformPlaneD38Bound at hpd; omega
     · simp only [hsEq, ne_eq, not_false_eq_true, decide_true, ↓reduceIte] at hpd
-      have h := abs_mul_le hs2B hpd
+      have h := int_mul_le_mul_abs hs2B hpd
       simpa [xformPlaneD26Bound] using h
   dsimp only [pl', xformApplyPlane]; unfold xformCoordBound at *
   refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega,
@@ -411,7 +351,7 @@ public theorem xform_check_ortho_sound {M : XformMat3Model} (hOk : XformOrthoOk 
   have ⟨hB, hO⟩ : M.Bounded ∧ M.OrthoCols :=
     hOk.elim (fun h => ⟨h.1, h.2.1⟩) (fun h => ⟨h.1, h.2.1⟩)
   have hsPos : 0 < M.s := by have := hB.1; omega
-  have hsNe : CReal.ofRat (M.s : Rat) ≠ (0 : CReal) := ofInt_pos_ne_zero hsPos
+  have hsNe : CReal.ofRat (M.s : Rat) ≠ (0 : CReal) := ofRat_pos_ne0 hsPos
   have hOrtho : IsOrthogonal3 (xformMat3ToReal M) := by
     rcases hO with ⟨c00, c11, c22, c01, c02, c12⟩
     have r00 := congrArg (fun z : Int => CReal.ofRat (z : Rat)) c00
@@ -420,7 +360,7 @@ public theorem xform_check_ortho_sound {M : XformMat3Model} (hOk : XformOrthoOk 
     have r01 := congrArg (fun z : Int => CReal.ofRat (z : Rat)) c01
     have r02 := congrArg (fun z : Int => CReal.ofRat (z : Rat)) c02
     have r12 := congrArg (fun z : Int => CReal.ofRat (z : Rat)) c12
-    simp only [ofInt_cast_add, ofInt_cast_mul, ofInt_zero_eq] at r00 r11 r22 r01 r02 r12
+    simp only [mp_ofRat_int_add, mp_ofRat_int_mul, ofInt_zero_eq] at r00 r11 r22 r01 r02 r12
     unfold IsOrthogonal3 mat3Mul mat3Transpose xformMat3ToReal mat3Id
     rw [creal_div_sq_sum hsNe r00, creal_div_dot_zero hsNe r01, creal_div_dot_zero hsNe r02,
       creal_div_dot_zero_symm hsNe r01, creal_div_sq_sum hsNe r11,
@@ -431,14 +371,14 @@ public theorem xform_check_ortho_sound {M : XformMat3Model} (hOk : XformOrthoOk 
     intro hR
     have rd := congrArg (fun z : Int => CReal.ofRat (z : Rat)) hR.2.2
     unfold XformMat3Model.detInt at rd
-    simp only [ofInt_cast_add, ofInt_cast_sub, ofInt_cast_mul] at rd
+    simp only [mp_ofRat_int_add, mp_ofRat_int_sub, mp_ofRat_int_mul] at rd
     unfold mat3Det xformMat3ToReal
     grind
   have hDetM : XformOrthoMirror M → mat3Det (xformMat3ToReal M) = (-1 : CReal) := by
     intro hMir
     have rd := congrArg (fun z : Int => CReal.ofRat (z : Rat)) hMir.2.2
     unfold XformMat3Model.detInt at rd
-    simp only [ofInt_cast_add, ofInt_cast_sub, ofInt_cast_mul, ofInt_cast_neg] at rd
+    simp only [mp_ofRat_int_add, mp_ofRat_int_sub, mp_ofRat_int_mul, mp_ofRat_int_neg] at rd
     unfold mat3Det xformMat3ToReal
     grind
   have hIso : ∀ p q : Pt3Real, distSq (xformApplyReal M p) (xformApplyReal M q) = distSq p q :=
@@ -456,13 +396,13 @@ public theorem xform_cayley_rot_z_ortho {p q cx cy cz : Int}
       (CReal.ofRat (cx : Rat), CReal.ofRat (cy : Rat), CReal.ofRat (cz : Rat)) := by
   rcases hv with ⟨hp1, hp2, hq1, hq2, _, _, _, htx, hty⟩
   have hpp : 0 ≤ p * p ∧ p * p ≤ 65536 := by
-    have := abs_mul_le (A := 256) (B := 256) ⟨hp1, hp2⟩ ⟨hp1, hp2⟩
+    have := int_mul_le_mul_abs (ba := 256) (bb := 256) ⟨hp1, hp2⟩ ⟨hp1, hp2⟩
     exact ⟨int_sq_nonneg p, by omega⟩
   have hqq : 1 ≤ q * q ∧ q * q ≤ 65536 := by
-    have := abs_mul_le (A := 256) (B := 256) ⟨by omega, hq2⟩ ⟨by omega, hq2⟩
+    have := int_mul_le_mul_abs (ba := 256) (bb := 256) ⟨by omega, hq2⟩ ⟨by omega, hq2⟩
     exact ⟨int_sq_ge_one hq1, by omega⟩
   have hpq : -(65536 : Int) ≤ p * q ∧ p * q ≤ 65536 :=
-    abs_mul_le (A := 256) (B := 256) ⟨hp1, hp2⟩ ⟨by omega, hq2⟩
+    int_mul_le_mul_abs (ba := 256) (bb := 256) ⟨hp1, hp2⟩ ⟨by omega, hq2⟩
   have h2pq : -(131072 : Int) ≤ 2 * p * q ∧ 2 * p * q ≤ 131072 := by
     rw [Int.mul_assoc]; omega
   have hRigid : XformOrthoRigid (xformMakeCayleyRotZ p q cx cy cz) := by
@@ -482,10 +422,10 @@ public theorem xform_cayley_rot_z_ortho {p q cx cy cz : Int}
       (CReal.ofRat (cx : Rat), CReal.ofRat (cy : Rat), CReal.ofRat (cz : Rat)) =
       (CReal.ofRat (cx : Rat), CReal.ofRat (cy : Rat), CReal.ofRat (cz : Rat)) := by
     have hsNe : CReal.ofRat ((p * p + q * q : Int) : Rat) ≠ (0 : CReal) :=
-      ofInt_pos_ne_zero (by omega)
+      ofRat_pos_ne0 (by omega)
     dsimp only [xformApplyReal, affineApply3, pt3Add, mat3MulVec, xformMat3ToReal,
       xformTransToReal, xformMakeCayleyRotZ]
-    simp only [ofInt_cast_add, ofInt_cast_sub, ofInt_cast_mul, ofInt_cast_neg,
+    simp only [mp_ofRat_int_add, mp_ofRat_int_sub, mp_ofRat_int_mul, mp_ofRat_int_neg,
       ofInt_zero_eq, ofInt_two_eq] at hsNe ⊢
     refine Prod.ext (by grind) (Prod.ext (by grind) (by grind))
   exact ⟨hRigid, ⟨hSnd.1, hSnd.2.2.1 hRigid⟩, hFix⟩
@@ -497,16 +437,16 @@ public theorem xform_cayley_quat_ortho {w x y z : Int}
     let M := xformMakeCayleyQuat w x y z
     XformOrthoRigid M ∧ IsProperRotation3 (xformMat3ToReal M) := by
   rcases hv with ⟨hw1, hw2, hx1, hx2, hy1, hy2, hz1, hz2, hsPos⟩
-  have hww := abs_mul_le (A := 128) (B := 128) ⟨hw1, hw2⟩ ⟨hw1, hw2⟩
-  have hxx := abs_mul_le (A := 128) (B := 128) ⟨hx1, hx2⟩ ⟨hx1, hx2⟩
-  have hyy := abs_mul_le (A := 128) (B := 128) ⟨hy1, hy2⟩ ⟨hy1, hy2⟩
-  have hzz := abs_mul_le (A := 128) (B := 128) ⟨hz1, hz2⟩ ⟨hz1, hz2⟩
-  have hxy := abs_mul_le (A := 128) (B := 128) ⟨hx1, hx2⟩ ⟨hy1, hy2⟩
-  have hwz := abs_mul_le (A := 128) (B := 128) ⟨hw1, hw2⟩ ⟨hz1, hz2⟩
-  have hxz := abs_mul_le (A := 128) (B := 128) ⟨hx1, hx2⟩ ⟨hz1, hz2⟩
-  have hwy := abs_mul_le (A := 128) (B := 128) ⟨hw1, hw2⟩ ⟨hy1, hy2⟩
-  have hyz := abs_mul_le (A := 128) (B := 128) ⟨hy1, hy2⟩ ⟨hz1, hz2⟩
-  have hwx := abs_mul_le (A := 128) (B := 128) ⟨hw1, hw2⟩ ⟨hx1, hx2⟩
+  have hww := int_mul_le_mul_abs (ba := 128) (bb := 128) ⟨hw1, hw2⟩ ⟨hw1, hw2⟩
+  have hxx := int_mul_le_mul_abs (ba := 128) (bb := 128) ⟨hx1, hx2⟩ ⟨hx1, hx2⟩
+  have hyy := int_mul_le_mul_abs (ba := 128) (bb := 128) ⟨hy1, hy2⟩ ⟨hy1, hy2⟩
+  have hzz := int_mul_le_mul_abs (ba := 128) (bb := 128) ⟨hz1, hz2⟩ ⟨hz1, hz2⟩
+  have hxy := int_mul_le_mul_abs (ba := 128) (bb := 128) ⟨hx1, hx2⟩ ⟨hy1, hy2⟩
+  have hwz := int_mul_le_mul_abs (ba := 128) (bb := 128) ⟨hw1, hw2⟩ ⟨hz1, hz2⟩
+  have hxz := int_mul_le_mul_abs (ba := 128) (bb := 128) ⟨hx1, hx2⟩ ⟨hz1, hz2⟩
+  have hwy := int_mul_le_mul_abs (ba := 128) (bb := 128) ⟨hw1, hw2⟩ ⟨hy1, hy2⟩
+  have hyz := int_mul_le_mul_abs (ba := 128) (bb := 128) ⟨hy1, hy2⟩ ⟨hz1, hz2⟩
+  have hwx := int_mul_le_mul_abs (ba := 128) (bb := 128) ⟨hw1, hw2⟩ ⟨hx1, hx2⟩
   have hRigid : XformOrthoRigid (xformMakeCayleyQuat w x y z) := by
     refine ⟨?_, ?_, ?_⟩
     · dsimp only [XformMat3Model.Bounded, xformMakeCayleyQuat]
@@ -535,12 +475,12 @@ public theorem xform_mirror_plane_ortho {nx ny nz d : Int}
     mat3Mul (xformMat3ToReal M) (xformMat3ToReal M) = mat3Id ∧
     (∀ p : Pt3Real, xformApplyReal M (xformApplyReal M p) = p) := by
   rcases hv with ⟨hnx1, hnx2, hny1, hny2, hnz1, hnz2, hn2Pos, hn2Le, _, htx, hty, htz⟩
-  have hxx := abs_mul_le (A := 256) (B := 256) ⟨hnx1, hnx2⟩ ⟨hnx1, hnx2⟩
-  have hyy := abs_mul_le (A := 256) (B := 256) ⟨hny1, hny2⟩ ⟨hny1, hny2⟩
-  have hzz := abs_mul_le (A := 256) (B := 256) ⟨hnz1, hnz2⟩ ⟨hnz1, hnz2⟩
-  have hxy := abs_mul_le (A := 256) (B := 256) ⟨hnx1, hnx2⟩ ⟨hny1, hny2⟩
-  have hxz := abs_mul_le (A := 256) (B := 256) ⟨hnx1, hnx2⟩ ⟨hnz1, hnz2⟩
-  have hyz := abs_mul_le (A := 256) (B := 256) ⟨hny1, hny2⟩ ⟨hnz1, hnz2⟩
+  have hxx := int_mul_le_mul_abs (ba := 256) (bb := 256) ⟨hnx1, hnx2⟩ ⟨hnx1, hnx2⟩
+  have hyy := int_mul_le_mul_abs (ba := 256) (bb := 256) ⟨hny1, hny2⟩ ⟨hny1, hny2⟩
+  have hzz := int_mul_le_mul_abs (ba := 256) (bb := 256) ⟨hnz1, hnz2⟩ ⟨hnz1, hnz2⟩
+  have hxy := int_mul_le_mul_abs (ba := 256) (bb := 256) ⟨hnx1, hnx2⟩ ⟨hny1, hny2⟩
+  have hxz := int_mul_le_mul_abs (ba := 256) (bb := 256) ⟨hnx1, hnx2⟩ ⟨hnz1, hnz2⟩
+  have hyz := int_mul_le_mul_abs (ba := 256) (bb := 256) ⟨hny1, hny2⟩ ⟨hnz1, hnz2⟩
   have h2xx : 0 ≤ 2 * nx * nx ∧ 2 * nx * nx ≤ 131072 := by
     rw [Int.mul_assoc]; have := int_sq_nonneg nx; omega
   have h2yy : 0 ≤ 2 * ny * ny ∧ 2 * ny * ny ≤ 131072 := by
@@ -570,18 +510,18 @@ public theorem xform_mirror_plane_ortho {nx ny nz d : Int}
     · dsimp only [XformMat3Model.detInt, xformMakeMirrorPlane]; grind
   let nR : Pt3Real := (CReal.ofRat (nx : Rat), CReal.ofRat (ny : Rat), CReal.ofRat (nz : Rat))
   have hn2Ne : pt3NormSq nR ≠ (0 : CReal) := by
-    have hNe := ofInt_pos_ne_zero hn2Pos
-    simp only [ofInt_cast_add, ofInt_cast_mul] at hNe
+    have hNe := ofRat_pos_ne0 hn2Pos
+    simp only [mp_ofRat_int_add, mp_ofRat_int_mul] at hNe
     simpa [pt3NormSq, pt3Dot, nR] using hNe
   have hMatEq : xformMat3ToReal (xformMakeMirrorPlane nx ny nz d) = householderMat3Gen nR := by
     dsimp only [xformMat3ToReal, xformMakeMirrorPlane, householderMat3Gen, pt3NormSq, pt3Dot, nR]
-    simp only [ofInt_cast_add, ofInt_cast_sub, ofInt_cast_mul, ofInt_cast_neg, ofInt_two_eq]
+    simp only [mp_ofRat_int_add, mp_ofRat_int_sub, mp_ofRat_int_mul, mp_ofRat_int_neg, ofInt_two_eq]
     have hNe := hn2Ne; dsimp only [pt3NormSq, pt3Dot, nR] at hNe
     congr 1 <;> grind
   have hTransEq : xformTransToReal (xformMakeMirrorPlane nx ny nz d) =
       pt3Scale (((2 : CReal) * CReal.ofRat (d : Rat)) / pt3NormSq nR) nR := by
     dsimp only [xformTransToReal, xformMakeMirrorPlane, pt3Scale, pt3NormSq, pt3Dot, nR]
-    simp only [ofInt_cast_add, ofInt_cast_mul, ofInt_two_eq]
+    simp only [mp_ofRat_int_add, mp_ofRat_int_mul, ofInt_two_eq]
     have hNe := hn2Ne; dsimp only [pt3NormSq, pt3Dot, nR] at hNe
     refine Prod.ext (by grind) (Prod.ext (by grind) (by grind))
   have hSq : mat3Mul (xformMat3ToReal (xformMakeMirrorPlane nx ny nz d))
@@ -611,14 +551,14 @@ public theorem xform_compose_mat_ortho {a b : XformMat3Model} (hv : XformCompose
   have hBB : b.Bounded := hB.elim (·.1) (·.1)
   have hsaPos : 0 < a.s := by have := hBA.1; omega
   have hsbPos : 0 < b.s := by have := hBB.1; omega
-  have hsaNe : CReal.ofRat (a.s : Rat) ≠ (0 : CReal) := ofInt_pos_ne_zero hsaPos
-  have hsbNe : CReal.ofRat (b.s : Rat) ≠ (0 : CReal) := ofInt_pos_ne_zero hsbPos
+  have hsaNe : CReal.ofRat (a.s : Rat) ≠ (0 : CReal) := ofRat_pos_ne0 hsaPos
+  have hsbNe : CReal.ofRat (b.s : Rat) ≠ (0 : CReal) := ofRat_pos_ne0 hsbPos
   intro ds
   have hBdDs : (xformComposeMat a b ds).Bounded := hBd
   have hMatMul : xformMat3ToReal (xformComposeMat a b ds) =
       mat3Mul (xformMat3ToReal a) (xformMat3ToReal b) := by
     unfold xformMat3ToReal xformComposeMat mat3Mul
-    simp only [ofInt_cast_add, ofInt_cast_mul]
+    simp only [mp_ofRat_int_add, mp_ofRat_int_mul]
     congr 1 <;> grind
   have hOrthoA := (xform_check_ortho_sound hA).1
   have hOrthoB := (xform_check_ortho_sound hB).1
@@ -626,7 +566,7 @@ public theorem xform_compose_mat_ortho {a b : XformMat3Model} (hv : XformCompose
     rw [hMatMul]; exact isOrthogonal3_mul hOrthoA hOrthoB
   have hColsC : (xformComposeMat a b ds).OrthoCols := by
     have hsabNe : CReal.ofRat ((a.s * b.s : Int) : Rat) ≠ (0 : CReal) :=
-      ofInt_pos_ne_zero (Int.mul_pos hsaPos hsbPos)
+      ofRat_pos_ne0 (Int.mul_pos hsaPos hsbPos)
     have hO : mat3Mul (mat3Transpose (xformMat3ToReal (xformComposeMat a b ds)))
         (xformMat3ToReal (xformComposeMat a b ds)) = mat3Id := hOrthoC
     let C := xformComposeMat a b ds
@@ -641,14 +581,14 @@ public theorem xform_compose_mat_ortho {a b : XformMat3Model} (hv : XformCompose
     dsimp only [mat3Mul, mat3Transpose, xformMat3ToReal, mat3Id] at h00 h11 h22 h01 h02 h12
     refine ⟨hEqInt _ _ ?_, hEqInt _ _ ?_, hEqInt _ _ ?_,
             hEqInt _ _ ?_, hEqInt _ _ ?_, hEqInt _ _ ?_⟩
-    · simp only [ofInt_cast_add, ofInt_cast_mul]; exact creal_div_sq_eq hsabNe h00
-    · simp only [ofInt_cast_add, ofInt_cast_mul]; exact creal_div_sq_eq hsabNe h11
-    · simp only [ofInt_cast_add, ofInt_cast_mul]; exact creal_div_sq_eq hsabNe h22
-    · simp only [ofInt_cast_add, ofInt_cast_mul, ofInt_zero_eq]
+    · simp only [mp_ofRat_int_add, mp_ofRat_int_mul]; exact creal_div_sq_eq hsabNe h00
+    · simp only [mp_ofRat_int_add, mp_ofRat_int_mul]; exact creal_div_sq_eq hsabNe h11
+    · simp only [mp_ofRat_int_add, mp_ofRat_int_mul]; exact creal_div_sq_eq hsabNe h22
+    · simp only [mp_ofRat_int_add, mp_ofRat_int_mul, ofInt_zero_eq]
       exact creal_div_dot_eq_zero hsabNe h01
-    · simp only [ofInt_cast_add, ofInt_cast_mul, ofInt_zero_eq]
+    · simp only [mp_ofRat_int_add, mp_ofRat_int_mul, ofInt_zero_eq]
       exact creal_div_dot_eq_zero hsabNe h02
-    · simp only [ofInt_cast_add, ofInt_cast_mul, ofInt_zero_eq]
+    · simp only [mp_ofRat_int_add, mp_ofRat_int_mul, ofInt_zero_eq]
       exact creal_div_dot_eq_zero hsabNe h12
   have hDetMul : (xformComposeMat a b ds).detInt = a.detInt * b.detInt := by
     have hd := mat3Det_mul (xformMat3ToReal a) (xformMat3ToReal b)
@@ -658,7 +598,7 @@ public theorem xform_compose_mat_ortho {a b : XformMat3Model} (hv : XformCompose
     apply hEqInt
     dsimp only [mat3Det, xformMat3ToReal] at hd
     dsimp only [XformMat3Model.detInt, xformComposeMat] at hd ⊢
-    simp only [ofInt_cast_add, ofInt_cast_sub, ofInt_cast_mul] at hd ⊢
+    simp only [mp_ofRat_int_add, mp_ofRat_int_sub, mp_ofRat_int_mul] at hd ⊢
     grind
   have hRigid : (XformOrthoRigid a ∧ XformOrthoRigid b ∨ XformOrthoMirror a ∧ XformOrthoMirror b) →
       XformOrthoRigid (xformComposeMat a b ds) := fun h => by
@@ -680,7 +620,7 @@ public theorem xform_compose_mat_ortho {a b : XformMat3Model} (hv : XformCompose
     rcases p with ⟨px, py, pz⟩
     unfold xformApplyReal affineApply3 pt3Add mat3MulVec xformMat3ToReal xformTransToReal
       xformComposeMat
-    simp only [ofInt_cast_add, ofInt_cast_mul]
+    simp only [mp_ofRat_int_add, mp_ofRat_int_mul]
     refine Prod.ext (by grind) (Prod.ext (by grind) (by grind))
   exact ⟨hRigid, hMir, hMatMul, hAct⟩
 
@@ -691,12 +631,12 @@ public theorem xform_apply_vert_exact {M : XformMat3Model} {v : XformVertModel}
     (hOk : XformOrthoOk M) (hv : XformVertWf v) :
     xformVertToReal (xformApplyVert M v) = xformApplyReal M (xformVertToReal v) := by
   have hsPos : 0 < M.s := by rcases hOk with h | h <;> (have := h.1.1; omega)
-  have hsNe : CReal.ofRat (M.s : Rat) ≠ (0 : CReal) := ofInt_pos_ne_zero hsPos
+  have hsNe : CReal.ofRat (M.s : Rat) ≠ (0 : CReal) := ofRat_pos_ne0 hsPos
   have hw : v.w = 1 := hv.2.2.2
   unfold xformVertToReal xformApplyVert xformApplyReal affineApply3 pt3Add mat3MulVec
     xformMat3ToReal xformTransToReal
   rw [hw]
-  simp only [ofInt_cast_add, ofInt_cast_mul, ofInt_one_eq]
+  simp only [mp_ofRat_int_add, mp_ofRat_int_mul, mp_ofRat_one]
   refine Prod.ext (by grind) (Prod.ext (by grind) (by grind))
 
 /-- **Exact `CReal³` Plane Half-Space Homomorphism (BOTH `det = +1` AND `det = -1`!):**
@@ -707,7 +647,7 @@ public theorem xform_apply_plane_halfspace_exact {M : XformMat3Model} {pl : Xfor
       CReal.ofRat (M.s : Rat) * CReal.ofRat (M.s : Rat) * xformPlaneEvalReal pl p := by
   have ⟨hB, hO⟩ : M.Bounded ∧ M.OrthoCols :=
     hOk.elim (fun h => ⟨h.1, h.2.1⟩) (fun h => ⟨h.1, h.2.1⟩)
-  have hsNe : CReal.ofRat (M.s : Rat) ≠ (0 : CReal) := ofInt_pos_ne_zero (by have := hB.1; omega)
+  have hsNe : CReal.ofRat (M.s : Rat) ≠ (0 : CReal) := ofRat_pos_ne0 (by have := hB.1; omega)
   rcases hO with ⟨c00, c11, c22, c01, c02, c12⟩
   have r00 := congrArg (fun z : Int => CReal.ofRat (z : Rat)) c00
   have r11 := congrArg (fun z : Int => CReal.ofRat (z : Rat)) c11
@@ -715,12 +655,12 @@ public theorem xform_apply_plane_halfspace_exact {M : XformMat3Model} {pl : Xfor
   have r01 := congrArg (fun z : Int => CReal.ofRat (z : Rat)) c01
   have r02 := congrArg (fun z : Int => CReal.ofRat (z : Rat)) c02
   have r12 := congrArg (fun z : Int => CReal.ofRat (z : Rat)) c12
-  simp only [ofInt_cast_add, ofInt_cast_mul, ofInt_zero_eq] at r00 r11 r22 r01 r02 r12
+  simp only [mp_ofRat_int_add, mp_ofRat_int_mul, ofInt_zero_eq] at r00 r11 r22 r01 r02 r12
   rcases p with ⟨px, py, pz⟩
   unfold xformPlaneEvalReal xformApplyPlane xformApplyReal affineApply3 pt3Add mat3MulVec
     xformMat3ToReal xformTransToReal
   rw [hsc]
-  simp only [ofInt_cast_add, ofInt_cast_sub, ofInt_cast_mul, ofInt_one_eq]
+  simp only [mp_ofRat_int_add, mp_ofRat_int_sub, mp_ofRat_int_mul, mp_ofRat_one]
   rw [creal_mul_aff hsNe, creal_mul_aff hsNe, creal_mul_aff hsNe]
   have h1 : (1 : CReal) * px = px := CReal.one_mul px
   have h2 : (1 : CReal) * py = py := CReal.one_mul py
@@ -734,9 +674,9 @@ public theorem xform_apply_plane_set3_exact {M : XformMat3Model} {pl : XformPlan
     SetEq3 (XformHalfSpaceSet3 (xformApplyPlane M instId mir pl))
       (TransformSet3 (xformMat3ToReal M) (xformTransToReal M) (XformHalfSpaceSet3 pl)) := by
   have hsPos : 0 < M.s := by rcases hOk with h | h <;> (have := h.1.1; omega)
-  have hsRPos : (0 : CReal) < CReal.ofRat (M.s : Rat) := ofInt_pos hsPos
+  have hsRPos : (0 : CReal) < CReal.ofRat (M.s : Rat) := pbt_ofInt_pos hsPos
   have hs2Pos : (0 : CReal) < CReal.ofRat (M.s : Rat) * CReal.ofRat (M.s : Rat) :=
-    xp_mul_pos hsRPos hsRPos
+    creal_mul_pos hsRPos hsRPos
   have hOrtho := (xform_check_ortho_sound hOk).1
   intro p
   rw [transformSet3_iff_pullback hOrtho]
@@ -750,7 +690,7 @@ public theorem xform_apply_plane_set3_exact {M : XformMat3Model} {pl : XformPlan
   · intro hle
     apply Classical.byContradiction; intro hgt
     have hpos : (0 : CReal) < xformPlaneEvalReal pl q := by grind
-    have := xp_mul_pos hs2Pos hpos
+    have := creal_mul_pos hs2Pos hpos
     grind
   · intro hle
     have := CReal.mul_le_mul_of_nonneg_left hle hs2Pos.1
@@ -764,7 +704,7 @@ public theorem xform_shift_vert_exact {v : XformVertModel} (hv : XformVertWf v)
         (xformVertToReal v) := by
   have hw : v.w = 1 := hv.2.2.2
   unfold xformVertToReal xformShiftVert affineApply3 pt3Add mat3MulVec mat3Id
-  rw [hw]; simp only [ofInt_cast_add, ofInt_one_eq]
+  rw [hw]; simp only [mp_ofRat_int_add, mp_ofRat_one]
   refine Prod.ext (by grind) (Prod.ext (by grind) (by grind))
 
 /-- Exact linear-shift plane half-space homomorphism. -/
@@ -776,7 +716,7 @@ public theorem xform_shift_plane_halfspace_exact {pl : XformPlaneModel} (hsc : p
       xformPlaneEvalReal pl p := by
   rcases p with ⟨px, py, pz⟩
   unfold xformPlaneEvalReal xformShiftPlane affineApply3 pt3Add mat3MulVec mat3Id
-  rw [hsc]; simp only [ofInt_cast_add, ofInt_cast_sub, ofInt_cast_mul, ofInt_one_eq]; grind
+  rw [hsc]; simp only [mp_ofRat_int_add, mp_ofRat_int_sub, mp_ofRat_int_mul, mp_ofRat_one]; grind
 
 /-- **Exact `Set3` Rigid Transform Soundness** (lifting `XformOrthoRigid` via `SuperpowersSet3`). -/
 public theorem xform_rigid_set3_exact {M : XformMat3Model} (hR : XformOrthoRigid M)
@@ -807,8 +747,8 @@ public theorem xform_mirror_set3_exact {nx ny nz d : Int} (hv : XformMirrorPlane
   have hMir := xform_mirror_plane_ortho hv
   let nR : Pt3Real := (CReal.ofRat (nx : Rat), CReal.ofRat (ny : Rat), CReal.ofRat (nz : Rat))
   have hn2Ne : pt3NormSq nR ≠ (0 : CReal) := by
-    have hNe := ofInt_pos_ne_zero hv.2.2.2.2.2.2.1
-    simp only [ofInt_cast_add, ofInt_cast_mul] at hNe
+    have hNe := ofRat_pos_ne0 hv.2.2.2.2.2.2.1
+    simp only [mp_ofRat_int_add, mp_ofRat_int_mul] at hNe
     simpa [pt3NormSq, pt3Dot, nR] using hNe
   have hEq : SetEq3 (TransformSet3 (xformMat3ToReal (xformMakeMirrorPlane nx ny nz d))
       (xformTransToReal (xformMakeMirrorPlane nx ny nz d)) S)
@@ -830,72 +770,6 @@ public theorem xform_mirror_set3_exact {nx ny nz d : Int} (hv : XformMirrorPlane
       unfold MirrorSet3Gen; rw [hMir.2.1, hMir.2.2.1]
     exact (h1.trans h2).trans (mirrorSet3Gen_involutive hn2Ne (CReal.ofRat (d : Rat)) S p)
   exact ⟨hEq, hInv⟩
-
-private theorem xp_isRegularClosed_union_of_closed {A B : Set3}
-    (hA : IsRegularClosed A) (hB : IsRegularClosed B) :
-    IsRegularClosed (fun p => A p ∨ B p) := by
-  intro p
-  have hC : IsClosed3 A ∧ IsClosed3 B := by
-    have mkClosed : ∀ {S : Set3}, IsRegularClosed S → IsClosed3 S := fun hS q hq => by
-      apply (hS q).mpr; intro r hr
-      rcases hq (r / (2 : CReal)) (by grind) with ⟨y, hqy, hy⟩
-      rcases (hS y).mp hy (r / (2 : CReal)) (by grind) with ⟨z, hyz, hz⟩
-      refine ⟨z, ?_, hz⟩
-      unfold Ball distSq at hqy hyz ⊢
-      have := CReal.sq_nonneg ((q.1 - y.1) - (y.1 - z.1))
-      have := CReal.sq_nonneg ((q.2.1 - y.2.1) - (y.2.1 - z.2.1))
-      have := CReal.sq_nonneg ((q.2.2 - y.2.2) - (y.2.2 - z.2.2)); grind
-    exact ⟨mkClosed hA, mkClosed hB⟩
-  constructor
-  · intro hp r hr
-    rcases hp with hpa | hpb
-    · rcases (hA p).mp hpa r hr with ⟨q, hball, hq⟩
-      exact ⟨q, hball, by
-        rcases hq with ⟨δ, hδ, hsub⟩; exact ⟨δ, hδ, fun z hz => Or.inl (hsub z hz)⟩⟩
-    · rcases (hB p).mp hpb r hr with ⟨q, hball, hq⟩
-      exact ⟨q, hball, by
-        rcases hq with ⟨δ, hδ, hsub⟩; exact ⟨δ, hδ, fun z hz => Or.inr (hsub z hz)⟩⟩
-  · intro hreg
-    apply Classical.byContradiction; intro hnot
-    have hna : ¬ A p := fun ha => hnot (Or.inl ha)
-    have hnb : ¬ B p := fun hb => hnot (Or.inr hb)
-    have hca : ¬ Closure A p := fun hc => hna (hC.1 p hc)
-    have hcb : ¬ Closure B p := fun hc => hnb (hC.2 p hc)
-    have ⟨ra, hra, hmissA⟩ : ∃ ra : CReal, (0 : CReal) < ra ∧ ∀ q, Ball p ra q → ¬ A q := by
-      apply Classical.byContradiction; intro h; apply hca; intro r hr
-      apply Classical.byContradiction; intro h2; apply h
-      exact ⟨r, hr, fun q hq ha => h2 ⟨q, hq, ha⟩⟩
-    have ⟨rb, hrb, hmissB⟩ : ∃ rb : CReal, (0 : CReal) < rb ∧ ∀ q, Ball p rb q → ¬ B q := by
-      apply Classical.byContradiction; intro h; apply hcb; intro r hr
-      apply Classical.byContradiction; intro h2; apply h
-      exact ⟨r, hr, fun q hq hb => h2 ⟨q, hq, hb⟩⟩
-    have hPick : ∃ r : CReal, (0 : CReal) < r ∧ r ≤ ra ∧ r ≤ rb := by
-      rcases CReal.le_total ra rb with hle | hle
-      · exact ⟨ra, hra, CReal.le_refl ra, hle⟩
-      · exact ⟨rb, hrb, hle, CReal.le_refl rb⟩
-    rcases hPick with ⟨r, hrPos, hrLeA, hrLeB⟩
-    rcases hreg r hrPos with ⟨q, hball, hqInt⟩
-    rcases hqInt with ⟨δ, hδ, hsub⟩
-    have hqAB : A q ∨ B q := hsub q (by
-      have hsq := xp_mul_pos hδ hδ; unfold Ball distSq; grind)
-    have hballA : Ball p ra q := by
-      unfold Ball at hball ⊢
-      have := CReal.mul_le_mul_of_nonneg_left hrLeA hrPos.1
-      have := CReal.mul_le_mul_of_nonneg_right hrLeA (CReal.le_trans hrPos.1 hrLeA); grind
-    have hballB : Ball p rb q := by
-      unfold Ball at hball ⊢
-      have := CReal.mul_le_mul_of_nonneg_left hrLeB hrPos.1
-      have := CReal.mul_le_mul_of_nonneg_right hrLeB (CReal.le_trans hrPos.1 hrLeB); grind
-    rcases hqAB with hqa | hqb
-    · exact hmissA q hballA hqa
-    · exact hmissB q hballB hqb
-
-private theorem xp_isRegularClosed_empty : IsRegularClosed (fun _ => False) := by
-  intro p; constructor
-  · intro h; exact False.elim h
-  · intro h
-    rcases h 1 cReal_zero_lt_one with ⟨q, _, ⟨δ, hδ, hsub⟩⟩
-    exact hsub q (by have := xp_mul_pos hδ hδ; unfold Ball distSq; grind)
 
 /-- **Exact Linear-Array `Set3` Regularity & Inductive Union Theorem:**
 Every `nCopies`-fold linear array of a regular-closed solid `S` is regular-closed and equals the
@@ -924,12 +798,12 @@ public theorem xform_linear_array_set3_union (step : Pt3Real) {S : Set3}
     | zero =>
       have hEmp : SetEq3 (LinearArraySet3 step 0 S) (fun _ => False) := fun p =>
         ⟨fun ⟨k, hk, _⟩ => by omega, False.elim⟩
-      exact isRegularClosed_of_eq (setEq3_symm hEmp) xp_isRegularClosed_empty
+      exact isRegularClosed_of_eq (setEq3_symm hEmp) isRegularClosed_empty_loc
     | succ k ih =>
       have hT := transformSet3_preserves_regular isOrthogonal3_id
         (pt3Scale (CReal.ofRat (Int.ofNat k)) step) hReg
       exact isRegularClosed_of_eq (setEq3_symm (hStep k))
-        (xp_isRegularClosed_union_of_closed ih hT)
+        (isRegularClosed_union_loc ih hT)
   exact ⟨hRegAll n, hStep n⟩
 
 /-- **Exact Polar-Array `Set3` Regularity & Union Theorem:**
@@ -943,7 +817,7 @@ public theorem xform_polar_array_set3_union {mats : List XformMat3Model}
   | nil =>
     have hEmp : SetEq3 (PolarMatsArraySet3 [] S) (fun _ => False) := fun p =>
       ⟨fun ⟨k, hk, _⟩ => by simp at hk, False.elim⟩
-    exact isRegularClosed_of_eq (setEq3_symm hEmp) xp_isRegularClosed_empty
+    exact isRegularClosed_of_eq (setEq3_symm hEmp) isRegularClosed_empty_loc
   | cons m ms ih =>
     have hM0 : XformOrthoOk m := hMats 0 (by simp)
     have hTail : ∀ (k : Nat) (hk : k < ms.length), XformOrthoOk (ms[k]'hk) := fun k hk =>
@@ -962,7 +836,7 @@ public theorem xform_polar_array_set3_union {mats : List XformMat3Model}
       · rintro (hT | ⟨j, hj, hT⟩)
         · exact ⟨0, by simp, hT⟩
         · exact ⟨j + 1, by simp; omega, hT⟩
-    exact isRegularClosed_of_eq (setEq3_symm hEq) (xp_isRegularClosed_union_of_closed hReg0 hRegT)
+    exact isRegularClosed_of_eq (setEq3_symm hEq) (isRegularClosed_union_loc hReg0 hRegT)
 
 /-- **Bridge to `SuperpowersSet3.PolarArraySet3`:**
 When `mats[k]` realize exact powers `Rstep^k` around center `c`, `PolarMatsArraySet3 mats S`

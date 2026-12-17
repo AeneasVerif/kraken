@@ -11,6 +11,7 @@ import Init.Data.BitVec.Lemmas
 import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # Pure Mathematical Soundness Lemmas for Stage 2a 2D UV Arrangement
@@ -31,37 +32,11 @@ public theorem) mathematical lemmas supporting `BRep/Proofs/UvArrangeWp.lean`:
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.BRep.Proofs
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv64_and_msb_ne_zero_iff)
 
 open LeanQbe.T.Examples.BRep.Ref
 
 /-! ## 1. Order-Key Finiteness & Saturating Outward ULP Widening -/
-
-private theorem bv64_and_msb_ne_zero_iff_uv (k : BitVec 64) :
-    ((k &&& 0x8000000000000000#64) != 0#64) = decide (2 ^ 63 ≤ k.toNat) := by
-  have hlt := k.isLt
-  have hmsb : (0x8000000000000000#64 : BitVec 64).toNat = 2 ^ 63 := by decide
-  have hbit : ∀ i : Fin 64,
-      (0x8000000000000000#64 : BitVec 64).getLsbD i.val = decide (i.val = 63) := by decide
-  have h63 : k.getLsbD 63 = decide (2 ^ 63 ≤ k.toNat) := by
-    simp only [BitVec.getLsbD, Nat.testBit, Nat.shiftRight_eq_div_pow]
-    by_cases h : 2 ^ 63 ≤ k.toNat
-    · have hd : k.toNat / 2 ^ 63 = 1 := by omega
-      simp [h, hd]
-    · have hd : k.toNat / 2 ^ 63 = 0 := by omega
-      simp [h, hd]
-  by_cases h : 2 ^ 63 ≤ k.toNat
-  · simp only [h, decide_true, bne_iff_ne]
-    intro heq
-    have h63' := congrArg (fun x : BitVec 64 => x.getLsbD 63) heq
-    simp only [BitVec.getLsbD_and, hbit ⟨63, by decide⟩, decide_true, Bool.and_true,
-      h63, h] at h63'
-    exact absurd h63' (by decide)
-  · simp only [h, decide_false, bne_eq_false_iff_eq]
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [BitVec.getLsbD_and, hbit ⟨i, hi⟩]
-    by_cases hi63 : i = 63
-    · subst hi63; simp only [decide_true, Bool.and_true, h63, h, decide_false, BitVec.getLsbD_zero]
-    · simp only [hi63, decide_false, Bool.and_false, BitVec.getLsbD_zero]
 
 private theorem bv64_xor_msb_toNat_uv {k : BitVec 64} (hge : 2 ^ 63 ≤ k.toNat) :
     (k ^^^ 0x8000000000000000#64).toNat = k.toNat - 2 ^ 63 := by
@@ -139,7 +114,7 @@ public theorem keyIsFinite_iff_bounds (k : BitVec 64) :
   by_cases hmid : k == 0x8000000000000000#64
   · have hk : k = 0x8000000000000000#64 := eq_of_beq hmid
     subst hk; decide
-  · simp only [hmid, Bool.false_eq_true, ↓reduceIte, bv64_and_msb_ne_zero_iff_uv]
+  · simp only [hmid, Bool.false_eq_true, ↓reduceIte, bv64_and_msb_ne_zero_iff]
     by_cases hge : 2 ^ 63 ≤ k.toNat
     · simp only [hge, decide_true, ↓reduceIte, f64BitsIsFinite_iff_mod,
         bv64_xor_msb_toNat_uv hge, Nat.mod_eq_of_lt (show k.toNat - 2 ^ 63 < 2 ^ 63 by omega),

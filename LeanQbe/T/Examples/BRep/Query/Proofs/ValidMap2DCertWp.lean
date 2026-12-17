@@ -23,6 +23,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.8 WP Proofs, `ModuleOk`, `QbeUnit`, & Coverage Bridge for `#validMap2D` Verifier
@@ -49,6 +50,8 @@ set_option framecalc.check true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.BRep.Query.Proofs
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv32_zext64_eq_iff bv32_zext64_toNat_m wp_load32_m
+  zext32_eq_iff_prof)
 
 open Std.ExtHashMap
 open LeanQbe.T
@@ -60,39 +63,6 @@ open LeanQbe.T.Examples.BRep.Query.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 /-! ## 1. Private Load, BitVec, & Array-Split Helpers -/
-
-private theorem bv32_zext64_toNat_vm (n : Nat) (hn : n < 2 ^ 32) :
-    (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = n := by
-  have : (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)).toNat = (n % 2 ^ 32) % 2 ^ 64 := by
-    simp [BitVec.zeroExtend, BitVec.toNat_setWidth]
-  rw [this, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (by omega)]
-
-private theorem bv32_zext64_eq_iff_vm {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32) :
-    BitVec.zeroExtend 64 (BitVec.ofNat 32 a) = BitVec.zeroExtend 64 (BitVec.ofNat 32 b) ↔
-      a = b := by
-  constructor
-  · intro h
-    have h1 := congrArg BitVec.toNat h
-    rw [bv32_zext64_toNat_vm a ha, bv32_zext64_toNat_vm b hb] at h1
-    exact h1
-  · intro h; subst h; rfl
-
-private theorem bv32_zext64_eq_bv64_iff_vm {a : Nat} (ha : a < 2 ^ 32) (x : BitVec 64) :
-    BitVec.zeroExtend 64 (BitVec.ofNat 32 a) = x ↔ a = x.toNat := by
-  constructor
-  · intro h
-    have h1 := congrArg BitVec.toNat h
-    rw [bv32_zext64_toNat_vm a ha] at h1
-    exact h1
-  · intro h
-    apply BitVec.eq_of_toNat_eq
-    rw [bv32_zext64_toNat_vm a ha, h]
-
-private theorem wp_load32_vm {Γ : Env} {rs : List Ty} {Q : Cont rs}
-    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {v : BitVec 32} {k : BitVec 32 → Expr Val Cont rs}
-    (h : loadVal m i32 a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (Expr.load i32 (Arg.var a) k) m := ⟨v, h, hk⟩
 
 private theorem vm2dCellAt_loads {p : BitVec 64} {c : Vm2dCellModel}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (Vm2dCellAt p c ⋆ R) m) :
@@ -264,15 +234,15 @@ public theorem bq_check_vm2d_cell_bounds_wp (Γ : Env) :
   obtain ⟨huLo32, huHi32, hvLo32, hvHi32, huS32, hvS32, _, hSt32, hSv32, hBnz32,
     hLdULo, hLdUHi, hLdVLo, hLdVHi, hLdUS, hLdVS, _, hLdSt, hLdSv, hLdBnz⟩ := vm2dCellAt_loads hm
   unfold Func.wp bq_check_vm2d_cell_bounds_body
-  apply wp_load32_vm hLdULo; sym => fsteps_nogrp; ftactic =>
-  apply wp_load32_vm hLdUHi; sym => fsteps_nogrp; ftactic =>
-  apply wp_load32_vm hLdVLo; sym => fsteps_nogrp; ftactic =>
-  apply wp_load32_vm hLdVHi; sym => fsteps_nogrp; ftactic =>
-  apply wp_load32_vm hLdUS; sym => fsteps_nogrp; ftactic =>
-  apply wp_load32_vm hLdVS; sym => fsteps_nogrp; ftactic =>
-  apply wp_load32_vm hLdSt; sym => fsteps_nogrp; ftactic =>
-  apply wp_load32_vm hLdSv; sym => fsteps_nogrp; ftactic =>
-  apply wp_load32_vm hLdBnz
+  apply wp_load32_m hLdULo; sym => fsteps_nogrp; ftactic =>
+  apply wp_load32_m hLdUHi; sym => fsteps_nogrp; ftactic =>
+  apply wp_load32_m hLdVLo; sym => fsteps_nogrp; ftactic =>
+  apply wp_load32_m hLdVHi; sym => fsteps_nogrp; ftactic =>
+  apply wp_load32_m hLdUS; sym => fsteps_nogrp; ftactic =>
+  apply wp_load32_m hLdVS; sym => fsteps_nogrp; ftactic =>
+  apply wp_load32_m hLdSt; sym => fsteps_nogrp; ftactic =>
+  apply wp_load32_m hLdSv; sym => fsteps_nogrp; ftactic =>
+  apply wp_load32_m hLdBnz
   sym =>
     fsteps_nogrp
     · ftactic => exact Or.inr rfl
@@ -302,20 +272,20 @@ public theorem bq_check_vm2d_cell_bounds_wp (Γ : Env) :
         have h : BitVec.zeroExtend 64 (BitVec.ofNat 32 c.sampleValid) ≠
             BitVec.zeroExtend 64 (BitVec.ofNat 32 c.status) := by assumption
         exact ⟨fun h0 => absurd h0 (by decide), fun hOk =>
-          False.elim (h ((bv32_zext64_eq_iff_vm hSv32 hSt32).mpr hOk.2.2.2.2.2.2.2.1))⟩
+          False.elim (h ((zext32_eq_iff_prof hSv32 hSt32).mpr hOk.2.2.2.2.2.2.2.1))⟩
     · ftactic => exact Or.inr rfl
     · ftactic =>
         have h : BitVec.zeroExtend 64 (BitVec.ofNat 32 c.barriersNonzero) ≠ 1#64 := by assumption
         exact ⟨fun h0 => absurd h0 (by decide), fun hOk =>
-          False.elim (h ((bv32_zext64_eq_bv64_iff_vm hBnz32 1#64).mpr hOk.2.2.2.2.2.2.2.2))⟩
+          False.elim (h ((bv32_zext64_eq_iff hBnz32 1#64).mpr hOk.2.2.2.2.2.2.2.2))⟩
     · ftactic => exact Or.inl rfl
     · ftactic =>
         have h1nat : (1 : BitVec 64).toNat = 1 := rfl
         have h8 : BitVec.zeroExtend 64 (BitVec.ofNat 32 c.sampleValid) =
             BitVec.zeroExtend 64 (BitVec.ofNat 32 c.status) := by assumption
         have h9 : BitVec.zeroExtend 64 (BitVec.ofNat 32 c.barriersNonzero) = 1#64 := by assumption
-        have h8' := (bv32_zext64_eq_iff_vm hSv32 hSt32).mp h8
-        have h9' := (bv32_zext64_eq_bv64_iff_vm hBnz32 1#64).mp h9
+        have h8' := (zext32_eq_iff_prof hSv32 hSt32).mp h8
+        have h9' := (bv32_zext64_eq_iff hBnz32 1#64).mp h9
         exact ⟨fun _ => ⟨by omega, by omega, by omega, by omega, by omega, by omega,
           by omega, h8', h9'⟩, fun _ => rfl⟩
 
@@ -368,10 +338,10 @@ public theorem bq_check_vm2d_fiber_partition_wp (Γ : Env) :
               obtain ⟨hLo32, hHi32, hS32, hPnz32, hLdLo, hLdHi, hLdS, hLdPnz⟩ :=
                 vm2dFiberArrayAt_loads hm i hiLt
               let f := fibers[i.toNat]'hiLt
-              apply wp_load32_vm hLdLo; sym => fsteps_nogrp; ftactic =>
-              apply wp_load32_vm hLdHi; sym => fsteps_nogrp; ftactic =>
-              apply wp_load32_vm hLdS; sym => fsteps_nogrp; ftactic =>
-              apply wp_load32_vm hLdPnz
+              apply wp_load32_m hLdLo; sym => fsteps_nogrp; ftactic =>
+              apply wp_load32_m hLdHi; sym => fsteps_nogrp; ftactic =>
+              apply wp_load32_m hLdS; sym => fsteps_nogrp; ftactic =>
+              apply wp_load32_m hLdPnz
               sym =>
                 fsteps_nogrp
                 all_goals try (ftactic =>
@@ -384,12 +354,12 @@ public theorem bq_check_vm2d_fiber_partition_wp (Γ : Env) :
                     rw [hi1]; omega
                 · ftactic =>
                     have hLoEq : f.uLo = curU.toNat :=
-                      (bv32_zext64_eq_bv64_iff_vm hLo32 curU).mp (by assumption)
+                      (bv32_zext64_eq_iff hLo32 curU).mp (by assumption)
                     have hLoLtHi : f.uLo < f.uHi := by dsimp only [f]; omega
                     have hLoLtS : f.uLo < f.uSample := by dsimp only [f]; omega
                     have hSLtHi : f.uSample < f.uHi := by dsimp only [f]; omega
                     have hPnz1 : f.projNonzero = 1 :=
-                      (bv32_zext64_eq_bv64_iff_vm hPnz32 1#64).mp (by assumption)
+                      (bv32_zext64_eq_iff hPnz32 1#64).mp (by assumption)
                     have hi1 : (i + 1).toNat = i.toNat + 1 := by
                       change (i + 1#64).toNat = i.toNat + 1
                       rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
@@ -402,7 +372,7 @@ public theorem bq_check_vm2d_fiber_partition_wp (Γ : Env) :
                           rw [hcur] at hLoEq
                           simpa [f, hi0] using hLoEq
                         · exact (hPosInv (by omega) (by omega)).1
-                      · rw [bv32_zext64_toNat_vm _ hHi32]
+                      · rw [bv32_zext64_toNat_m _ hHi32]
                         have heqIdx : (i + 1).toNat - 1 = i.toNat := by rw [hi1]; omega
                         simp only [heqIdx]
                     · rw [hi1] at hj
@@ -511,7 +481,7 @@ public theorem bq_check_vm2d_cover_all_wp (Γ : Env)
               rcases hrc with rfl | rfl
               · have hcOk : Vm2dCellOk c := hiff.mp rfl
                 sym => fsteps_nogrp; ftactic =>
-                apply wp_load32_vm hLdFidx
+                apply wp_load32_m hLdFidx
                 apply wp_join_group (ts := [i64, i64])
                   (P := fun (curF', curV', ()) ml' =>
                     ml' = m ∧ curF'.toNat < fibers.length ∧
@@ -524,19 +494,19 @@ public theorem bq_check_vm2d_cover_all_wp (Γ : Env)
                         curV' = domVLo)))
                 · rintro _J0 ⟨curF', curV', ⟨⟩⟩ ml' ⟨hml', hCF'Lt, hCF'Eq, hJ0, hJPos⟩
                   subst hml'
-                  apply wp_load32_vm hLdCuLo; sym => fsteps_nogrp; ftactic =>
-                  apply wp_load32_vm hLdCuHi; sym => fsteps_nogrp; ftactic =>
+                  apply wp_load32_m hLdCuLo; sym => fsteps_nogrp; ftactic =>
+                  apply wp_load32_m hLdCuHi; sym => fsteps_nogrp; ftactic =>
                   obtain ⟨hFuLo32, hFuHi32, _, _, hLdFuLo, hLdFuHi, _, _⟩ :=
                     vm2dFiberArrayAt_loads hmFib curF' hCF'Lt
-                  apply wp_load32_vm hLdFuLo; sym => fsteps_nogrp; ftactic =>
-                  apply wp_load32_vm hLdFuHi
+                  apply wp_load32_m hLdFuLo; sym => fsteps_nogrp; ftactic =>
+                  apply wp_load32_m hLdFuHi
                   sym =>
                     fsteps_nogrp
                     all_goals try (ftactic =>
                       first | exact Or.inr rfl | (intro h; exact absurd h (by decide)))
                     ftactic =>
-                  apply wp_load32_vm hLdCvLo; sym => fsteps_nogrp; ftactic =>
-                  apply wp_load32_vm hLdCvHi
+                  apply wp_load32_m hLdCvLo; sym => fsteps_nogrp; ftactic =>
+                  apply wp_load32_m hLdCvHi
                   sym =>
                     fsteps_nogrp
                     all_goals try (ftactic =>
@@ -549,11 +519,11 @@ public theorem bq_check_vm2d_cover_all_wp (Γ : Env)
                         rw [hi1]; omega
                     · ftactic =>
                         have hCuEq : c.uLo = (fibers[curF'.toNat]'hCF'Lt).uLo :=
-                          (bv32_zext64_eq_iff_vm hCuLo32 hFuLo32).mp (by assumption)
+                          (zext32_eq_iff_prof hCuLo32 hFuLo32).mp (by assumption)
                         have hCuHiEq : c.uHi = (fibers[curF'.toNat]'hCF'Lt).uHi :=
-                          (bv32_zext64_eq_iff_vm hCuHi32 hFuHi32).mp (by assumption)
+                          (zext32_eq_iff_prof hCuHi32 hFuHi32).mp (by assumption)
                         have hCvLoEq : c.vLo = curV'.toNat :=
-                          (bv32_zext64_eq_bv64_iff_vm hCvLo32 curV').mp (by assumption)
+                          (bv32_zext64_eq_iff hCvLo32 curV').mp (by assumption)
                         have hi1 : (i + 1).toNat = i.toNat + 1 := by
                           change (i + 1#64).toNat = i.toNat + 1
                           rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
@@ -572,7 +542,7 @@ public theorem bq_check_vm2d_cover_all_wp (Γ : Env)
                             · exact (hPosInv (by omega) (by omega)).2.1
                           · have heqIdx : (i + 1).toNat - 1 = i.toNat := by rw [hi1]; omega
                             simp only [heqIdx]; exact hCF'Eq
-                          · rw [bv32_zext64_toNat_vm _ hCvHi32]
+                          · rw [bv32_zext64_toNat_m _ hCvHi32]
                             have heqIdx : (i + 1).toNat - 1 = i.toNat := by rw [hi1]; omega
                             simp only [heqIdx]
                         · rw [hi1] at hj
@@ -615,7 +585,7 @@ public theorem bq_check_vm2d_cover_all_wp (Γ : Env)
                             Nat.mod_eq_of_lt (by omega)]
                         have hNextLt : curF.toNat + 1 < fibers.length := by omega
                         have hFidxEq : c.fiberIdx = curF.toNat + 1 := by
-                          have h1 := (bv32_zext64_eq_bv64_iff_vm hFidx32 (curF + 1)).mp hNextF
+                          have h1 := (bv32_zext64_eq_iff hFidx32 (curF + 1)).mp hNextF
                           rwa [hNextToNat] at h1
                         refine ⟨rfl, by rw [hNextToNat]; exact hNextLt,
                           by rw [hNextToNat]; exact hFidxEq.symm, fun hi0 => ?_, fun hiPos => ?_⟩
@@ -630,7 +600,7 @@ public theorem bq_check_vm2d_cover_all_wp (Γ : Env)
                           exact ⟨by omega, hPrevVHi, rfl⟩
                     · ftactic =>
                         have hFidxEq : c.fiberIdx = curF.toNat :=
-                          (bv32_zext64_eq_bv64_iff_vm hFidx32 curF).mp (by assumption)
+                          (bv32_zext64_eq_iff hFidx32 curF).mp (by assumption)
                         refine ⟨rfl, hCurFLt, hFidxEq.symm, fun hi0 => ?_, fun hiPos => ?_⟩
                         · obtain ⟨hf0, hv0⟩ := hZero hi0
                           rw [hf0] at hFidxEq

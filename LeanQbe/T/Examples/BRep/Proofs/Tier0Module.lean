@@ -58,23 +58,16 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.Tier0
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (fb64WordAt_reads fb64WordAt_to_slot
+  fb64_exact_zero_eq_zero sep_mono_both sep_mono_right wp_load_of_loadVal)
 
 /-! ## 1. Private Address, Memory, Surface-Proxy, & Ball Helpers -/
 
 private theorem bv64_add_eq {a b c : BitVec 64} (h : b = c) : a + b = a + c :=
   congrArg (a + ·) h
 
-private theorem bv64_add2_eq {a b c d : BitVec 64} (h : b + c = d) : a + b + c = a + d := by
+private theorem bv64_add2_eq_symm {a b c d : BitVec 64} (h : b + c = d) : a + d = a + b + c := by
   rw [BitVec.add_assoc, h]
-
-private theorem bv64_add2_eq_symm {a b c d : BitVec 64} (h : b + c = d) : a + d = a + b + c :=
-  (bv64_add2_eq h).symm
-
-private theorem wp_load_of_loadVal {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {a : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs}
-    (h : loadVal m t a = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load t (.var a) k) m :=
-  ⟨v, h, hk⟩
 
 private theorem wp_load_of_loadVal_eq {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {a b : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs}
@@ -82,34 +75,8 @@ private theorem wp_load_of_loadVal_eq {Γ : Env} {rs : List Ty} {t : Ty} {Q : Po
     wp Γ Q X (.load t (.var a) k) m :=
   ⟨v, hab ▸ h, hk⟩
 
-private theorem fb64WordAt_to_slot {p : BitVec 64} {w : Fb64Word} {m : Mem 64}
-    (h : Fb64WordAt p w m) : Fb64Slot p m :=
-  ⟨w.mid_m, w.rad_m, w.exp, h⟩
-
-private theorem fb64WordAt_reads {p : BitVec 64} {w : Fb64Word} {R : Mem 64 → Prop} {m : Mem 64}
-    (hwf : w.Wf) (h : (Fb64WordAt p w ⋆ R) m) : Fb64Reads m p w := by
-  unfold Fb64WordAt at h
-  have h1 : (cell64 p w.mid_m ⋆
-      (cell (t := i32) (p + 8#64) w.rad_m ⋆ cell (t := i32) (p + 12#64) w.exp ⋆ R)) m := by
-    fperm h
-  have h2 : (cell (t := i32) (p + 8#64) w.rad_m ⋆
-      (cell64 p w.mid_m ⋆ cell (t := i32) (p + 12#64) w.exp ⋆ R)) m := by
-    fperm h
-  have h3 : (cell (t := i32) (p + 12#64) w.exp ⋆
-      (cell64 p w.mid_m ⋆ cell (t := i32) (p + 8#64) w.rad_m ⋆ R)) m := by
-    fperm h
-  exact ⟨loadVal_cell64 h1, loadVal_cell (by decide) h2, loadVal_cell (by decide) h3, hwf⟩
-
 private theorem fb64Reads_congr {m : Mem 64} {a b : BitVec 64} {w : Fb64Word}
     (hab : a = b) (h : Fb64Reads m a w) : Fb64Reads m b w := hab ▸ h
-
-private theorem sep_mono_r {P Q Q' : Mem 64 → Prop} {m : Mem 64}
-    (f : ∀ m', Q m' → Q' m') (h : (P ⋆ Q) m) : (P ⋆ Q') m := by
-  rw [sep_comm] at h ⊢; exact sep_mono f h
-
-private theorem sep_mono2 {P P' Q Q' : Mem 64 → Prop} {m : Mem 64}
-    (fp : ∀ m', P m' → P' m') (fq : ∀ m', Q m' → Q' m') (h : (P ⋆ Q) m) : (P' ⋆ Q') m :=
-  sep_mono fp (sep_mono_r fq h)
 
 private theorem sep_shift_r {L A R : Mem 64 → Prop} {m : Mem 64}
     (h : ((L ⋆ A) ⋆ R) m) : (L ⋆ (A ⋆ R)) m := by
@@ -182,22 +149,6 @@ private theorem slot_of_sep3_2 {p : BitVec 64} {w : Fb64Word} {A B D : Mem 64 �
 private theorem slot_of_flat4_0 {p : BitVec 64} {w : Fb64Word} {B C D : Mem 64 → Prop} {m : Mem 64}
     (h : (Fb64WordAt p w ⋆ B ⋆ C ⋆ D) m) : (Fb64Slot p ⋆ (B ⋆ C ⋆ D)) m :=
   sep_mono (fun _ hx => fb64WordAt_to_slot hx) (flat4_to_sep3 h)
-
-private theorem fb64_zero_word_eq_zero {w : Fb64Word} {c : CReal}
-    (henc : w.Encloses c) (hm0 : w.mid_m = 0#64) (hr0 : w.rad_m = 0#32) :
-    c = (0 : CReal) := by
-  have hfin : w.rad_m ≠ fb64IndetRad := by rw [hr0]; decide
-  have hb := henc.resolve_left hfin
-  rw [hm0, hr0] at hb
-  have hmI : (0#64 : BitVec 64).toInt = 0 := rfl
-  have hrN : (0#32 : BitVec 32).toNat = 0 := rfl
-  rw [hmI, hrN] at hb
-  have h0 : dyadicVal (0 - Int.ofNat 0) w.exp.toInt = 0 := by
-    change dyadicVal 0 w.exp.toInt = 0; exact dyadicVal_zero _
-  have h1 : dyadicVal (0 + Int.ofNat 0) w.exp.toInt = 0 := by
-    change dyadicVal 0 w.exp.toInt = 0; exact dyadicVal_zero _
-  rw [h0, h1] at hb
-  exact CReal.le_antisymm hb.2 hb.1
 
 private theorem fb64At_unpack {p : BitVec 64} {x : CReal} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (Fb64At p x ⋆ R) m) :
@@ -368,10 +319,10 @@ private theorem surfWordsAt_to_proxy {p kind flags : BitVec 64} {F : Pt3 → CRe
     (h : SurfWordsAt p kind flags wcx wcy wcz wc0 wc1 wc2 wc3 wc4 wc5 wc6 wc7 wc8 wc9 m) :
     SurfProxyAt p F m :=
   ⟨kind, flags, cx, cy, cz, c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, hPlane, hQuad,
-    sep_mono2 (fun _ => sep_mono2 (fun _ => sep_mono2 (fun _ => sep_mono2 (fun _ =>
-    sep_mono2 (fun _ => sep_mono2 (fun _ => sep_mono2 (fun _ => sep_mono2 (fun _ =>
-    sep_mono2 (fun _ => sep_mono2 (fun _ => sep_mono2 (fun _ => sep_mono2 (fun _ =>
-    sep_mono_r (fun _ => fb64WordAt_to_at hwfCx hencCx))
+    sep_mono_both (fun _ => sep_mono_both (fun _ => sep_mono_both (fun _ => sep_mono_both (fun _ =>
+    sep_mono_both (fun _ => sep_mono_both (fun _ => sep_mono_both (fun _ => sep_mono_both (fun _ =>
+    sep_mono_both (fun _ => sep_mono_both (fun _ => sep_mono_both (fun _ => sep_mono_both (fun _ =>
+    sep_mono_right (fun _ => fb64WordAt_to_at hwfCx hencCx))
       (fun _ => fb64WordAt_to_at hwfCy hencCy)) (fun _ => fb64WordAt_to_at hwfCz hencCz))
       (fun _ => fb64WordAt_to_at hwfC0 hencC0)) (fun _ => fb64WordAt_to_at hwfC1 hencC1))
       (fun _ => fb64WordAt_to_at hwfC2 hencC2)) (fun _ => fb64WordAt_to_at hwfC3 hencC3))
@@ -403,11 +354,11 @@ private theorem fb64ArraySlot10_eq (p : BitVec 64) :
       (Fb64Slot p ⋆ (Fb64Slot (p + 16#64) ⋆ (Fb64Slot (p + 32#64) ⋆
        (Fb64Slot (p + 48#64) ⋆ (Fb64Slot (p + 64#64) ⋆ (Fb64Slot (p + 80#64) ⋆
         Fb64ArraySlot (p + 96#64) 4)))))) := by
-  have h32 : p + 16#64 + 16#64 = p + 32#64 := bv64_add2_eq (by decide)
-  have h48 : p + 32#64 + 16#64 = p + 48#64 := bv64_add2_eq (by decide)
-  have h64 : p + 48#64 + 16#64 = p + 64#64 := bv64_add2_eq (by decide)
-  have h80 : p + 64#64 + 16#64 = p + 80#64 := bv64_add2_eq (by decide)
-  have h96 : p + 80#64 + 16#64 = p + 96#64 := bv64_add2_eq (by decide)
+  have h32 : p + 16#64 + 16#64 = p + 32#64 := (bv64_add2_eq_symm (by decide)).symm
+  have h48 : p + 32#64 + 16#64 = p + 48#64 := (bv64_add2_eq_symm (by decide)).symm
+  have h64 : p + 48#64 + 16#64 = p + 64#64 := (bv64_add2_eq_symm (by decide)).symm
+  have h80 : p + 64#64 + 16#64 = p + 80#64 := (bv64_add2_eq_symm (by decide)).symm
+  have h96 : p + 80#64 + 16#64 = p + 96#64 := (bv64_add2_eq_symm (by decide)).symm
   change (Fb64Slot p ⋆ (Fb64Slot (p + 16#64) ⋆ (Fb64Slot (p + 16#64 + 16#64) ⋆
     (Fb64Slot (p + 16#64 + 16#64 + 16#64) ⋆ (Fb64Slot (p + 16#64 + 16#64 + 16#64 + 16#64) ⋆
     (Fb64Slot (p + 16#64 + 16#64 + 16#64 + 16#64 + 16#64) ⋆
@@ -435,8 +386,8 @@ private theorem fb64Words3_to_slot10 {p : BitVec 64} {w0 w1 w2 : Fb64Word}
       Fb64ArraySlot (p + 96#64) 4 ⋆ R) m) :
     (Fb64ArraySlot p 10 ⋆ R) m :=
   fb64ArraySlot10_repack (sep_mono (fun _ => sep_mono (fun _ => sep_mono (fun _ =>
-    sep_mono (fun _ => sep_mono (fun _ => sep_mono2 (fun _ =>
-      sep_mono2 (fun _ => fb64WordAt_to_slot) (fun _ => fb64WordAt_to_slot))
+    sep_mono (fun _ => sep_mono (fun _ => sep_mono_both (fun _ =>
+      sep_mono_both (fun _ => fb64WordAt_to_slot) (fun _ => fb64WordAt_to_slot))
       (fun _ => fb64WordAt_to_slot)))))) h)
 
 private def FixFrame (scrPtr : BitVec 64) (wdx wdy wdz : Fb64Word) (HStatic : Mem 64 → Prop) :
@@ -721,18 +672,18 @@ private theorem wp_quad_opt_guard {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     rw [hkEq]; exact hoff
   sym =>
     fsteps_nogrp
-    ftactic => refine wp_load_of_loadVal_eq (bv64_add2_eq hOff') hldM ?_
+    ftactic => refine wp_load_of_loadVal_eq (bv64_add2_eq_symm hOff').symm hldM ?_
     fsteps_nogrp
     · tactic => exact trivial
     ftactic => have hm0 : wc.mid_m = 0#64 := hc
     fsteps_nogrp
     ftactic =>
-      refine wp_load_of_loadVal_eq (congrArg (· + 8#64) (bv64_add2_eq hOff')) hldR ?_
+      refine wp_load_of_loadVal_eq (congrArg (· + 8#64) (bv64_add2_eq_symm hOff').symm) hldR ?_
     fsteps_nogrp
     · tactic => exact trivial
     tactic =>
       have hr0 : wc.rad_m = 0#32 := hc
-      have hc0 : c = (0 : CReal) := fb64_zero_word_eq_zero hencC hm0 hr0
+      have hc0 : c = (0 : CReal) := fb64_exact_zero_eq_zero hencC hm0 hr0
       exact hJq wq m ⟨hwfQ, fun p hp => by
         rw [hc0, LeanQbe.T.Examples.Flint.Proofs.CReal.zero_mul, CReal.add_zero]
         exact hencQ p hp, hm⟩

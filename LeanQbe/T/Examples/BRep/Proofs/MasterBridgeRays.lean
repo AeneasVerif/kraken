@@ -47,6 +47,7 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (sq_lt_sq_bounds_loc unit_interp_cb)
 
 /-! ## 1. `Box3Rat` Topology: Closed, Open Interior, Regular-Closed, 6-Face Boundary -/
 
@@ -100,25 +101,6 @@ open LeanQbe.T.Examples.BRep.Spec
 public theorem boxStrictWf_to_wf {b : Box3Rat} (hb : boxStrictWf b) : b.Wf :=
   ⟨Rat.le_of_lt hb.1, Rat.le_of_lt hb.2.1, Rat.le_of_lt hb.2.2⟩
 
-private theorem cReal_sq_lt_imp_bounds {dx r : CReal} (hr : (0 : CReal) < r)
-    (hsq : dx * dx < r * r) : -r < dx ∧ dx < r := by
-  constructor
-  · apply Classical.byContradiction
-    intro h
-    have hle : r ≤ -dx := by grind
-    have hmul : r * r ≤ (-dx) * (-dx) :=
-      CReal.le_trans (CReal.mul_le_mul_of_nonneg_left hle hr.1)
-        (CReal.mul_le_mul_of_nonneg_right hle (CReal.le_trans hr.1 hle))
-    have heq : (-dx) * (-dx) = dx * dx := by grind
-    rw [heq] at hmul; grind
-  · apply Classical.byContradiction
-    intro h
-    have hle : r ≤ dx := by grind
-    have hmul : r * r ≤ dx * dx :=
-      CReal.le_trans (CReal.mul_le_mul_of_nonneg_left hle hr.1)
-        (CReal.mul_le_mul_of_nonneg_right hle (CReal.le_trans hr.1 hle))
-    grind
-
 private theorem ball_coord_bounds {p q : Pt3} {r : CReal} (hr : (0 : CReal) < r)
     (hb : Ball p r q) :
     p.1 - r < q.1 ∧ q.1 < p.1 + r ∧
@@ -128,9 +110,9 @@ private theorem ball_coord_bounds {p q : Pt3} {r : CReal} (hr : (0 : CReal) < r)
   have hx0 := CReal.sq_nonneg (p.1 - q.1)
   have hy0 := CReal.sq_nonneg (p.2.1 - q.2.1)
   have hz0 := CReal.sq_nonneg (p.2.2 - q.2.2)
-  have hx := cReal_sq_lt_imp_bounds hr (by grind : (p.1 - q.1) * (p.1 - q.1) < r * r)
-  have hy := cReal_sq_lt_imp_bounds hr (by grind : (p.2.1 - q.2.1) * (p.2.1 - q.2.1) < r * r)
-  have hz := cReal_sq_lt_imp_bounds hr (by grind : (p.2.2 - q.2.2) * (p.2.2 - q.2.2) < r * r)
+  have hx := sq_lt_sq_bounds_loc hr (by grind : (p.1 - q.1) * (p.1 - q.1) < r * r)
+  have hy := sq_lt_sq_bounds_loc hr (by grind : (p.2.1 - q.2.1) * (p.2.1 - q.2.1) < r * r)
+  have hz := sq_lt_sq_bounds_loc hr (by grind : (p.2.2 - q.2.2) * (p.2.2 - q.2.2) < r * r)
   grind
 
 private theorem exists_min2_pos_br {x y : CReal} (hx : (0 : CReal) < x) (hy : (0 : CReal) < y) :
@@ -466,26 +448,6 @@ private theorem rectPatch_eval (p00 p10 p01 p11 : Pt3) (u v : CReal) :
   rw [hdiv1, hdiv1, hdiv1]
   exact Prod.ext (by grind) (Prod.ext (by grind) (by grind))
 
-private theorem unit_interp_iff {lo hi x : CReal} (hlt : lo < hi) :
-    (∃ t : CReal, (0 : CReal) ≤ t ∧ t ≤ 1 ∧ lo + t * (hi - lo) = x) ↔ (lo ≤ x ∧ x ≤ hi) := by
-  have hd : (0 : CReal) < hi - lo := by grind
-  constructor
-  · rintro ⟨t, ht0, ht1, rfl⟩
-    have h1 : (0 : CReal) ≤ t * (hi - lo) := CReal.mul_nonneg ht0 hd.1
-    have h2 : t * (hi - lo) ≤ 1 * (hi - lo) := CReal.mul_le_mul_of_nonneg_right ht1 hd.1
-    grind
-  · rintro ⟨hlo, hhi⟩
-    let t := (x - lo) / (hi - lo)
-    have h0 : (0 : CReal) ≤ t := by
-      dsimp only [t]; rw [cReal_le_div_iff hd]; grind
-    have h1 : t ≤ 1 := by
-      dsimp only [t]; rw [cReal_div_le_iff hd]; grind
-    have heq : t * (hi - lo) = x - lo := by
-      dsimp only [t]
-      rw [CReal.div_eq_mul_inv, CReal.mul_assoc, CReal.mul_comm _ (hi - lo),
-        CReal.mul_inv_cancel hd.2.symm, CReal.mul_one]
-    exact ⟨t, h0, h1, by grind⟩
-
 @[expose] public def mkPlaneFace (p00 p10 p01 p11 : Pt3) (impl : Pt3 → CReal) (nrm : Pt3) :
     TrimmedFaceRef :=
   { patch := rectPatch p00 p10 p01 p11
@@ -633,12 +595,12 @@ private theorem faceZ_pointSet_iff {x0 x1 y0 y1 z0 : CReal}
       have := congrArg (fun q : Pt3 => q.2.1) hev; grind
     have hzEq : p.2.2 = z0 := by
       have := congrArg (fun q : Pt3 => q.2.2) hev; grind
-    have hxb := (unit_interp_iff hx).mp ⟨u, hu0, hu1, hxEq⟩
-    have hyb := (unit_interp_iff hy).mp ⟨v, hv0, hv1, hyEq⟩
+    have hxb := (unit_interp_cb hx).mpr ⟨u, hu0, hu1, hxEq.symm⟩
+    have hyb := (unit_interp_cb hy).mpr ⟨v, hv0, hv1, hyEq.symm⟩
     exact ⟨hxb.1, hxb.2, hyb.1, hyb.2, hzEq⟩
   · rintro ⟨hx0, hx1, hy0, hy1, hz0⟩
-    obtain ⟨u, hu0, hu1, huEq⟩ := (unit_interp_iff hx).mpr ⟨hx0, hx1⟩
-    obtain ⟨v, hv0, hv1, hvEq⟩ := (unit_interp_iff hy).mpr ⟨hy0, hy1⟩
+    obtain ⟨u, hu0, hu1, huEq⟩ := (unit_interp_cb hx).mp ⟨hx0, hx1⟩
+    obtain ⟨v, hv0, hv1, hvEq⟩ := (unit_interp_cb hy).mp ⟨hy0, hy1⟩
     refine ⟨u, v, hu0, hu1, hv0, hv1, Prod.ext ?_ (Prod.ext ?_ ?_)⟩ <;> grind
 
 private theorem faceY_pointSet_iff {x0 x1 y0 z0 z1 : CReal}
@@ -655,12 +617,12 @@ private theorem faceY_pointSet_iff {x0 x1 y0 z0 z1 : CReal}
       have := congrArg (fun q : Pt3 => q.2.1) hev; grind
     have hzEq : z0 + v * (z1 - z0) = p.2.2 := by
       have := congrArg (fun q : Pt3 => q.2.2) hev; grind
-    have hxb := (unit_interp_iff hx).mp ⟨u, hu0, hu1, hxEq⟩
-    have hzb := (unit_interp_iff hz).mp ⟨v, hv0, hv1, hzEq⟩
+    have hxb := (unit_interp_cb hx).mpr ⟨u, hu0, hu1, hxEq.symm⟩
+    have hzb := (unit_interp_cb hz).mpr ⟨v, hv0, hv1, hzEq.symm⟩
     exact ⟨hxb.1, hxb.2, hyEq, hzb.1, hzb.2⟩
   · rintro ⟨hx0, hx1, hy0, hz0, hz1⟩
-    obtain ⟨u, hu0, hu1, huEq⟩ := (unit_interp_iff hx).mpr ⟨hx0, hx1⟩
-    obtain ⟨v, hv0, hv1, hvEq⟩ := (unit_interp_iff hz).mpr ⟨hz0, hz1⟩
+    obtain ⟨u, hu0, hu1, huEq⟩ := (unit_interp_cb hx).mp ⟨hx0, hx1⟩
+    obtain ⟨v, hv0, hv1, hvEq⟩ := (unit_interp_cb hz).mp ⟨hz0, hz1⟩
     refine ⟨u, v, hu0, hu1, hv0, hv1, Prod.ext ?_ (Prod.ext ?_ ?_)⟩ <;> grind
 
 private theorem faceX_pointSet_iff {x0 y0 y1 z0 z1 : CReal}
@@ -677,12 +639,12 @@ private theorem faceX_pointSet_iff {x0 y0 y1 z0 z1 : CReal}
       have := congrArg (fun q : Pt3 => q.2.1) hev; grind
     have hzEq : z0 + v * (z1 - z0) = p.2.2 := by
       have := congrArg (fun q : Pt3 => q.2.2) hev; grind
-    have hyb := (unit_interp_iff hy).mp ⟨u, hu0, hu1, hyEq⟩
-    have hzb := (unit_interp_iff hz).mp ⟨v, hv0, hv1, hzEq⟩
+    have hyb := (unit_interp_cb hy).mpr ⟨u, hu0, hu1, hyEq.symm⟩
+    have hzb := (unit_interp_cb hz).mpr ⟨v, hv0, hv1, hzEq.symm⟩
     exact ⟨hxEq, hyb.1, hyb.2, hzb.1, hzb.2⟩
   · rintro ⟨hx0, hy0, hy1, hz0, hz1⟩
-    obtain ⟨u, hu0, hu1, huEq⟩ := (unit_interp_iff hy).mpr ⟨hy0, hy1⟩
-    obtain ⟨v, hv0, hv1, hvEq⟩ := (unit_interp_iff hz).mpr ⟨hz0, hz1⟩
+    obtain ⟨u, hu0, hu1, huEq⟩ := (unit_interp_cb hy).mp ⟨hy0, hy1⟩
+    obtain ⟨v, hv0, hv1, hvEq⟩ := (unit_interp_cb hz).mp ⟨hz0, hz1⟩
     refine ⟨u, v, hu0, hu1, hv0, hv1, Prod.ext ?_ (Prod.ext ?_ ?_)⟩ <;> grind
 
 public theorem boxBRepRef_geomBoundary_eq {b : Box3Rat} (hb : boxStrictWf b) :

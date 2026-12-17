@@ -22,6 +22,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.10 Core WP Proofs for Phase 5a 3D Polyhedral BSP/Nef (`BRep/Proofs/Bsp3DCoreWp.lean`)
@@ -50,6 +51,8 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.Bsp3D
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv64_eq0_nat_b3 bv64_ofInt_sub_bz
+  bv64_ofInt_toInt_eq_b3 bv64_or_eq_zero_iff_b3 bv64_zero_sub_ofInt_b3)
 
 /-! ## 1. Reusable Load/Store, BitVec, & Separation-Logic Array Helpers -/
 
@@ -139,17 +142,6 @@ public theorem bv64_ofInt_add_b3 (a b : Int) :
   rw [BitVec.toInt_add, BitVec.toInt_ofInt, BitVec.toInt_ofInt, BitVec.toInt_ofInt]
   simp only [Int.bmod_def]; omega
 
-private theorem bv64_ofInt_sub_b3 (a b : Int) :
-    BitVec.ofInt 64 a - BitVec.ofInt 64 b = BitVec.ofInt 64 (a - b) := by
-  apply BitVec.eq_of_toInt_eq
-  rw [BitVec.toInt_sub, BitVec.toInt_ofInt, BitVec.toInt_ofInt, BitVec.toInt_ofInt]
-  simp only [Int.bmod_def]; omega
-
-private theorem bv64_zero_sub_ofInt_b3 (a : Int) :
-    0#64 - BitVec.ofInt 64 a = BitVec.ofInt 64 (-a) := by
-  have h0 : (0#64 : BitVec 64) = BitVec.ofInt 64 0 := rfl
-  rw [h0, bv64_ofInt_sub_b3]; simp
-
 private theorem bv64_shift_le_iff_b3 {v : Int} (hv : bsp3dInI64Range v)
     {B : Nat} (hB : B < 2 ^ 60) :
     ((BitVec.ofInt 64 v).toNat + B) % 2 ^ 64 ≤ 2 * B ↔
@@ -227,27 +219,9 @@ public theorem bv64_planeD_fail_b3 {v : Int} (hv : bsp3dInI64Range v)
   have hle := (bv64_shift_le_iff_b3 hv (B := 274877906944) (by omega)).mpr hb
   omega
 
-private theorem bv64_or_eq_zero_iff_b3 (x y : BitVec 64) :
-    (x ||| y) = 0#64 ↔ x = 0#64 ∧ y = 0#64 := by
-  constructor
-  · intro h
-    constructor
-    · apply BitVec.eq_of_getElem_eq; intro k hk
-      have h1 := congrArg (fun b : BitVec 64 => b[k]'hk) h
-      simp only [BitVec.getElem_or, BitVec.getElem_zero, Bool.or_eq_false_iff] at h1 ⊢
-      exact h1.1
-    · apply BitVec.eq_of_getElem_eq; intro k hk
-      have h1 := congrArg (fun b : BitVec 64 => b[k]'hk) h
-      simp only [BitVec.getElem_or, BitVec.getElem_zero, Bool.or_eq_false_iff] at h1 ⊢
-      exact h1.2
-  · rintro ⟨rfl, rfl⟩; rfl
-
 public theorem bv64_or3_eq_zero_iff_b3 (x y z : BitVec 64) :
     ((x ||| y) ||| z) = 0#64 ↔ x = 0#64 ∧ y = 0#64 ∧ z = 0#64 := by
   rw [bv64_or_eq_zero_iff_b3, bv64_or_eq_zero_iff_b3, and_assoc]
-
-private theorem bv64_ofInt_toInt_eq_b3 (x : BitVec 64) :
-    BitVec.ofInt 64 x.toInt = x := BitVec.ofInt_toInt
 
 public theorem fail6_iff_b3 {P : Prop} (hNot : ¬ P) :
     (6#64 : BitVec 64) = 1#64 ↔ P :=
@@ -1639,10 +1613,6 @@ private theorem bsp3dNodeSlot_store_leaf {p : BitVec 64} {sol : Nat} (hSol : sol
   exact bsp3dNodeSlot_store
     { a := 0, b := 0, c := 0, d := 0, isLeaf := 1, solid := sol, childNeg := 0, childPos := 0 }
     h0R h0R h0R h0R (by dsimp; omega) hSol (by dsimp; omega) (by dsimp; omega) hm
-
-private theorem bv64_eq0_nat_b3 {n : Nat} (hn : n < 2 ^ 64)
-    (h : BitVec.ofNat 64 n = 0#64) : n = 0 := by
-  have h1 := congrArg BitVec.toNat h; rwa [bv64_ofNat_toNat_b3 hn] at h1
 
 private theorem bv64_eq1_nat_b3 {n : Nat} (hn : n < 2 ^ 64)
     (h : BitVec.ofNat 64 n = 1#64) : n = 1 := by

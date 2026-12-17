@@ -54,6 +54,9 @@ open LeanQbe.T.Examples.BRep.Spec
 open LeanQbe.T.Examples.BRep.Query.Src.RurCheck
 open LeanQbe.T.Examples.BRep.Query.Spec
 open LeanQbe.T.Examples.BRep.Query.Proofs
+open LeanQbe.T.Examples.BRep.Proofs (sat_nfpDeps_of_qqbarRoots)
+open LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckUnitKit (sat_rurDeps_of_qqbarRoots_comb
+  segCert_of_moduleOk tableImpl_of_moduleOk_aux)
 
 /-! ## 1. Private `ModuleOk` → `SegCert` & Dependency Extraction Helpers -/
 
@@ -66,75 +69,6 @@ private theorem rurnfp_ofTable_le_of_sat {Γ : Env} :
     · exact hSat e (List.mem_cons_self ..) xs m Q X he
     · exact rurnfp_ofTable_le_of_sat (fun e' he' => hSat e' (List.mem_cons_of_mem _ he'))
         f as bs xs m Q X hrest
-
-private theorem rurnfp_tableImpl_of_moduleOk_aux {Γ : Env} {tblAll : List SpecEntry}
-    {M : Module} (hOk : ModuleOk (Env.ofTable tblAll) M)
-    (hndTbl : (tblAll.map SpecEntry.name).Nodup)
-    (hLe : ∀ g as bs xs m Q X, Env.ofTable tblAll g as bs xs m Q X → Γ g as bs xs m Q X) :
-    ∀ (pre fs : List Fn) (es : List SpecEntry),
-      M.fns = pre ++ fs →
-      (∀ e ∈ es, e ∈ tblAll) →
-      es.map SpecEntry.sig = fs.map Fn.sig →
-      TableImpl Γ fs es
-  | _, [], [], _, _, _ => trivial
-  | _, _ :: _, [], _, _, hsigs => by simp at hsigs
-  | _, [], _ :: _, _, _, hsigs => by simp at hsigs
-  | pre, fn :: fs, e :: es, hsplit, hsub, hsigs => by
-    simp only [List.map_cons, List.cons.injEq, SpecEntry.sig, Fn.sig, Prod.mk.injEq] at hsigs
-    rcases hsigs with ⟨⟨hnm, has, hrs⟩, hsigs'⟩
-    have hMem : e ∈ tblAll := hsub e (List.mem_cons_self ..)
-    have hFnOk := hOk.fnsOk pre fn fs hsplit
-    refine ⟨⟨⟨hnm, has, hrs⟩, fun xs m Q X hs => ?_⟩,
-      rurnfp_tableImpl_of_moduleOk_aux hOk hndTbl hLe (pre ++ [fn]) fs es
-        (by simpa [List.append_assoc] using hsplit)
-        (fun e' he' => hsub e' (List.mem_cons_of_mem _ he')) hsigs'⟩
-    cases e with
-    | mk enm eas ers espec eno =>
-      dsimp only at hnm has hrs hs ⊢
-      subst hnm; subst has; subst hrs
-      have hOf : Env.ofTable tblAll fn.name fn.as fn.rs xs m Q X :=
-        Env.ofTable_of_mem hMem hndTbl hs
-      exact wp_env_mono hLe (fn.body Val Cont xs) m (hFnOk.2.2 xs m Q X hOf)
-
-private theorem rurnfp_segCert_of_moduleOk {M : Module} {tbl : List SpecEntry}
-    (hsigs : tbl.map SpecEntry.sig = M.fns.map Fn.sig)
-    (hOk : ModuleOk (Env.ofTable tbl) M) :
-    SegCert [] M.fns tbl := by
-  intro Γ _ hOwn
-  have hndFns : (M.fns.map Fn.name).Nodup := (List.nodup_append.mp hOk.nodup).1
-  have hndTbl : (tbl.map SpecEntry.name).Nodup := by
-    rw [names_eq_of_sigs_eq hsigs]; exact hndFns
-  exact rurnfp_tableImpl_of_moduleOk_aux hOk hndTbl (rurnfp_ofTable_le_of_sat hOwn)
-    [] M.fns tbl rfl (fun _ h => h) hsigs
-
-private theorem sat_rurDeps_of_qqbarRoots_comb {Γ : Env} (h : Γ.Sat flintQqbarRootsModSpecs) :
-    Γ.Sat brepRurCheckDepSpecs := by
-  have hPreQr := h.left
-  have hPreQp := hPreQr.left; have hQp := hPreQr.right
-  have hPreQb := hPreQp.left; have hQb := hPreQp.right
-  have hPreZp := hPreQb.left; have hZp := hPreQb.right
-  have hPreAcb := hPreZp.left; have hAcb := hPreZp.right
-  have hPreArb := hPreAcb.left; have hArb := hPreAcb.right
-  have hPreArf := hPreArb.left; have hQrBn := hPreArf.left
-  have hBnMat : Γ.Sat fmpqMatBigNumOomSpecs := sat_fmpqMat_of_qrBigNum hQrBn
-  have hQbFull : Γ.Sat flintQqbarFullSpecs := sat_qqbarFullSpecs_of_module hQb
-  exact ((((hBnMat.append hZp).append hQp).append hArb).append hAcb).append hQbFull
-
-private theorem sat_nfpDeps_of_qqbarRoots_comb {Γ : Env} (h : Γ.Sat flintQqbarRootsModSpecs) :
-    Γ.Sat (bigNumSpecs ++ flintFmpzPolyFullSpecs ++ flintFmpqPolyFullSpecs ++
-      flintArbFullSpecs ++ flintAcbFullSpecs ++ flintQqbarFullSpecs) := by
-  have hPreQr := h.left
-  have hPreQp := hPreQr.left; have hQp := hPreQr.right
-  have hPreQb := hPreQp.left; have hQb := hPreQp.right
-  have hPreZp := hPreQb.left; have hZp := hPreQb.right
-  have hPreAcb := hPreZp.left; have hAcb := hPreZp.right
-  have hPreArb := hPreAcb.left; have hArb := hPreAcb.right
-  have hPreArf := hPreArb.left; have hQrBn := hPreArf.left
-  have hBnMat : Γ.Sat fmpqMatBigNumOomSpecs := sat_fmpqMat_of_qrBigNum hQrBn
-  have hBn : Γ.Sat bigNumSpecs := sat_bigNumSpecs_of_oom (sat_bigNumOomSpecs_of_fmpqMat hBnMat)
-  have hZpFull : Γ.Sat flintFmpzPolyFullSpecs := sat_fmpzPolyFullSpecs_of_qqbar hZp
-  have hQbFull : Γ.Sat flintQqbarFullSpecs := sat_qqbarFullSpecs_of_module hQb
-  exact ((((hBn.append hZpFull).append hQp).append hArb).append hAcb).append hQbFull
 
 /-! ## 2. Closed Combined `349`-Fn Module, `ModuleOk`, & `QbeUnit` -/
 
@@ -187,10 +121,10 @@ public theorem brepRurNfpMod_ok :
   have hQr : Γ.Sat flintQqbarRootsModSpecs := hPreNfp.left
   have hRur : Γ.Sat brepRurCheckSpecs := hPreNfp.right
   have hNfp : Γ.Sat brepNumFieldPrimSpecs := hSat.right
-  have hBase := rurnfp_segCert_of_moduleOk flintQqbarRootsMod_sigs flintQqbarRootsMod_ok
+  have hBase := segCert_of_moduleOk flintQqbarRootsMod_sigs flintQqbarRootsMod_ok
     Γ (Env.Sat.nil Γ) hQr
   have hCheck := brepRurCheckSegCert Γ (sat_rurDeps_of_qqbarRoots_comb hQr) hRur
-  have hPrim := brepNumFieldPrimSegCert Γ (sat_nfpDeps_of_qqbarRoots_comb hQr) hNfp
+  have hPrim := brepNumFieldPrimSegCert Γ (sat_nfpDeps_of_qqbarRoots hQr) hNfp
   have hQrRur := TableImpl.append_sigs hBase flintQqbarRootsMod_sigs hCheck
   have hSigsQrRur : (flintQqbarRootsModSpecs ++ brepRurCheckSpecs).map SpecEntry.sig =
       (flintQqbarRootsMod.fns ++ brepRurCheck_fns).map Fn.sig := by

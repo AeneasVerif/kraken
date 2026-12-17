@@ -14,6 +14,7 @@ import Init.Grind
 import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.BRep.Proofs.CRealBridge
 
 /-!
 # Exact `CReal` Geometric Semantics & Knife-Edge Sector Order Proofs
@@ -45,34 +46,15 @@ open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Proofs.CRealBridgeKit (at_inv_pos creal_div_pos creal_lt_of_mul_pos
+  creal_mul_pos)
 
 /-! ## 1. `cRealSgn`, `BitVec 64` Encoding, & `ArbVal` Soundness Bridges -/
-
-private theorem creal_mul_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    (0 : CReal) < a * b := by
-  have h := CReal.mul_lt_mul_of_pos_right ha hb
-  grind
 
 private theorem creal_mul_neg_of_pos_neg {a b : CReal} (ha : (0 : CReal) < a)
     (hb : b < (0 : CReal)) : a * b < (0 : CReal) := by
   have h := CReal.mul_lt_mul_of_pos_left hb ha
   grind
-
-private theorem creal_inv_pos {a : CReal} (ha : (0 : CReal) < a) : (0 : CReal) < a⁻¹ :=
-  (Lean.Grind.Field.IsOrdered.inv_pos_iff (a := a)).mpr ha
-
-private theorem creal_div_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    (0 : CReal) < a / b := by
-  rw [CReal.div_eq_mul_inv]
-  exact creal_mul_pos ha (creal_inv_pos hb)
-
-private theorem creal_lt_of_mul_pos {a b : CReal} (ha : (0 : CReal) < a)
-    (hab : (0 : CReal) < a * b) : (0 : CReal) < b := by
-  have h1 := creal_mul_pos (creal_inv_pos ha) hab
-  have hne : a ≠ 0 := ha.2.symm
-  have hcan : a⁻¹ * (a * b) = b := by
-    rw [← CReal.mul_assoc, CReal.mul_comm a⁻¹ a, CReal.mul_inv_cancel hne, CReal.one_mul]
-  rwa [hcan] at h1
 
 private theorem creal_eq_zero_of_sq_eq_zero {x : CReal} (h : x * x = 0) : x = 0 :=
   (CReal.mul_eq_zero_iff.mp h).elim id id

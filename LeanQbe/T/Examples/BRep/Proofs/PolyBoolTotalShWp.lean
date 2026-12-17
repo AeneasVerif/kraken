@@ -27,6 +27,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.10 Top-Level WP Proofs & Closed `QbeUnit` (`BRep/Proofs/PolyBoolTotalWp.lean`)
@@ -51,6 +52,8 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.PolyBoolTotal
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (bv64_eq_ofNat_bv bv64_eq_ofNat_nat
+  bv64_shr1_toNat)
 
 local fc_simp_set! pbtWpU := [
   op1_eq_mk, op2_eq_mk, op3_eq_mk, wp_let_copy_eq, wp_let_add_eq, wp_let_sub_eq, wp_let_mul_eq,
@@ -420,10 +423,6 @@ private theorem pbt_perm_hole_fill {ord : List Nat} {deg j key : Nat}
       exact (hNoKey a ha haj).2
     · rw [List.getElem_set_ne (Ne.symm haj), List.getElem_set_ne (Ne.symm hbj)]
       exact hInj a b ha hb haj hbj hab
-
-private theorem bv64_shr1_toNat (x : BitVec 64) : (x >>> (1 : BitVec 64)).toNat = x.toNat / 2 := by
-  change (x >>> (1 : Nat)).toNat = x.toNat / 2
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
 private theorem bv64_shl1_toNat {x : BitVec 64} (hx : 2 * x.toNat < 2 ^ 64) :
     (x <<< (1 : BitVec 64)).toNat = 2 * x.toNat := by
@@ -925,14 +924,6 @@ private theorem pbt_cell_he_rel_loads {hesPtr : BitVec 64} {hes : List PbtCellHe
   rcases hRo.2 idx hLt with ⟨h0, h1, h2, h3, h4, h5, _, _, l0, l1, l2, l3, l4, l5, _, _⟩
   rw [← hMul] at l0 l1 l2 l3 l4 l5
   exact ⟨h0, h1, h2, h3, h4, h5, l0, l1, l2, l3, l4, l5⟩
-
-private theorem bv64_eq_ofNat_nat {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64)
-    (h : BitVec.ofNat 64 a = BitVec.ofNat 64 b) : a = b := by
-  have h1 := congrArg BitVec.toNat h; rwa [bv64_ofNat_toNat_pbt ha, bv64_ofNat_toNat_pbt hb] at h1
-
-private theorem bv64_eq_ofNat_bv {a : Nat} {b : BitVec 64} (ha : a < 2 ^ 64)
-    (h : BitVec.ofNat 64 a = b) : a = b.toNat := by
-  have h1 := congrArg BitVec.toNat h; rwa [bv64_ofNat_toNat_pbt ha] at h1
 
 /-! ## 2. `brep_pbt_extract_cellular_shells_wp` (`16`) -/
 
@@ -2004,8 +1995,6 @@ public theorem brep_pbt_pair_pinch_edge_wp (Γ : Env)
 
 #assert_std3 brep_pbt_pair_pinch_edge_wp
 
-
-
 public theorem pbtFilterWorkAux_ge_weight (nodes : List PbtBspNodeModel) (planes : List HomPlane3)
     (op : Nat) (hWf : ∀ (i : Nat) (hi : i < nodes.length),
       (nodes[i]'hi).isLeaf = 1 ∨
@@ -2138,7 +2127,6 @@ public theorem pbtFilterWorkAux_ge_weight (nodes : List PbtBspNodeModel) (planes
                 · rw [pbtWorkStackWeight_cons]; dsimp only; omega
                 · rw [pbtWorkStackWeight_cons]; dsimp only; omega
 
-
 public theorem pbt_verts_take_getD {v1 v2 : List PbtHomPtModel}
     (hTake : v2.take v1.length = v1) {i : Nat} (hi : i < v1.length) :
     v2.getD i default = v1.getD i default := by
@@ -2148,7 +2136,6 @@ public theorem pbt_verts_take_getD {v1 v2 : List PbtHomPtModel}
   simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi,
     List.getElem?_eq_getElem (show i < v2.length by omega), Option.getD_some] at hEq ⊢
   rw [← hEq, List.getElem?_take_of_lt hi, List.getElem?_eq_getElem (by omega), Option.getD_some]
-
 
 public theorem pbt_work_valid_extends {v1 v2 : List PbtHomPtModel}
     {nodes : List PbtBspNodeModel} {planes : List PbtHomPlaneModel} {w : PbtWorkItemModel}
@@ -2174,7 +2161,6 @@ public theorem pbt_ctxSplit_load_polyTmp {ctxPtr polyTmpPtr : BitVec 64} {st : P
   obtain ⟨m1, m2, hu, hdj, ⟨_, _, _, _, _, _, _, _, _, hArr⟩, h2⟩ := sep_iff.mp hm
   have hA : (array64 ctxPtr _ ⋆ _) m := fperm% (sep_iff.mpr ⟨m1, m2, hu, hdj, hArr, h2⟩)
   simpa using loadVal_array64 (i := 6) (by simp) hA
-
 
 public theorem pbt_ctx_open_split3 {ctxPtr : BitVec 64} {st : PbtArenaState}
     {verts : List PbtHomPtModel} {vCap evalCap : Nat} {P : Mem 64 → Prop} {m : Mem 64}
@@ -2249,7 +2235,6 @@ public theorem pbt_ctxSplit_open_arena {ctxPtr polyTmpPtr : BitVec 64} {st1 : Pb
   exact sep_iff.mpr ⟨mA, mB, huA, hdjA,
     ⟨arenaPtr1, vertsPtr1, evalPtr1, pad1, hVLe1, hVCap1, hECap1, hPad1, hVIn2, hA⟩, hB⟩
 
-
 public theorem list_dropLast_append_getLast {α : Type} :
     ∀ (l : List α) (h : l ≠ []), l = l.dropLast ++ [l.getLast h]
   | [], h => absurd rfl h
@@ -2298,7 +2283,6 @@ public theorem pbtFilterWorkAux_succ (nodes : List PbtBspNodeModel) (planes : Li
             let goPos := if 0 < ds then probePos else !probePos
             let nxt := if goPos then nd.childPos else nd.childNeg
             pbtFilterWorkAux nodes planes op fuel ((cur, nxt, stg) :: rest) acc := rfl
-
 
 #assert_std3 pbtFilterWorkAux_ge_weight
 #assert_std3 pbt_verts_take_getD

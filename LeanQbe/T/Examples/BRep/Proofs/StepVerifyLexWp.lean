@@ -21,6 +21,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Omega
+import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 
 /-!
 # FrameCalc V2.10 WP Proofs — Tier A Lexical Primitives (`1`–`10`) (`StepVerifyLexWp.lean`)
@@ -53,11 +54,52 @@ open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.StepVerify
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit (ofNat64_toNat_eq)
+
+namespace StepVerifyKit
+
+open LeanQbe.T LeanQbe.T.FC FC.Head
+open LeanQbe.T.Examples.BRep.Ref LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Proofs.Tier0BaseKit
+open scoped LeanQbe.T.FC
+
+public theorem bv64_add1_c {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
+    (x + 1).toNat = x.toNat + 1 := by c0_grind
+public theorem bv64_maxLen_lt_c : stepVMaxLen + 1024 < 2 ^ 64 := by
+  unfold stepVMaxLen; omega
+public theorem bv64_maxSlots_lt_f : stepVMaxSlots + 1024 < 2 ^ 64 := by
+  unfold stepVMaxSlots; omega
+public theorem raw_getD_eq_of_load {raw : List UInt8} {i : Nat} (hlt : i < raw.length) {v : Nat}
+    (hv : v < 256) (h : BitVec.setWidth 64 (raw[i]'hlt).toBitVec = BitVec.ofNat 64 v) :
+    raw.getD i 0 = UInt8.ofNat v := by
+  have hN := congrArg BitVec.toNat h
+  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := (raw[i]'hlt).toBitVec.isLt; omega),
+    UInt8.toNat_toBitVec, bv64_ofNat_toNat_sv (by omega)] at hN
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt, Option.getD_some]
+  apply UInt8.toBitVec_inj.mp; apply BitVec.eq_of_toNat_eq
+  rw [UInt8.toNat_toBitVec, UInt8.toNat_toBitVec, hN]
+  exact (show (UInt8.ofNat v).toNat = v by
+    simp [UInt8.ofNat, UInt8.toNat, Nat.mod_eq_of_lt hv]).symm
+public theorem slotKind_of_mod64 {ws : List (BitVec 32)} {x : BitVec 32} {k : Nat}
+    (h : ws.getD (8 * (x.toNat % 2 ^ 64)) 0#32 = BitVec.ofNat 32 k) (hk : k < 2 ^ 32) :
+    slotKind ws x.toNat = k := by
+  rw [Nat.mod_eq_of_lt (by have := x.isLt; omega)] at h
+  unfold slotKind; rw [h, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]
+public theorem wp_peel_fwd1_c {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost} {m : Mem 64}
+    {J : Cont [i64]} {body : Tup Cont [[i64]] → Expr Val Cont rs}
+    (hBody : ∀ (Js : Tup Cont [[i64]]),
+      (∀ (v : BitVec 64) (m' : Mem 64), J (v, PUnit.unit) m' → Js.1 (v, PUnit.unit) m') →
+      wp Γ Q X (body Js) m) :
+    wp Γ Q X (Expr.group (sig := [[i64]])
+      (fun _ => Blocks.cons (fun (p : Tup Val [i64]) => Expr.jump J (Arg.var p.1, PUnit.unit))
+        Blocks.nil) body) m :=
+  fun Js ⟨hJs, _⟩ => hBody Js (fun v m' h => hJs (v, PUnit.unit) m' h)
+
+end StepVerifyKit
+
+open LeanQbe.T.Examples.BRep.Proofs.StepVerifyKit (bv64_add1_c bv64_maxLen_lt_c)
 
 /-! ## 1. Reusable Call Combinators & BitVec Helpers for Tier A (`1`–`10`) -/
-
-private theorem bv64_add1_sv {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
-    (x + 1).toNat = x.toNat + 1 := by c0_grind
 
 private theorem bv64_add2_sv {x : BitVec 64} (h : x.toNat + 2 < 2 ^ 64) :
     (x + 2).toNat = x.toNat + 2 := by c0_grind
@@ -113,9 +155,6 @@ private theorem bv64_pack32o_shr_eq {x b : BitVec 64}
     ((x <<< (32 : BitVec 64) ||| b) >>> 32#64).toNat = x.toNat :=
   bv64_pack_shr_eq (s := 32) (by decide) x b hx hb
 
-private theorem bv64_maxLen_lt : stepVMaxLen + 1024 < 2 ^ 64 := by
-  unfold stepVMaxLen; omega
-
 private theorem byte_toNat_of_sw64 {raw : List UInt8} {i : Nat} (hi : i < raw.length) :
     (BitVec.setWidth 64 (raw[i]'hi).toBitVec).toNat = (raw.getD i 0).toNat := by
   have hgd : raw.getD i 0 = raw[i]'hi := by
@@ -126,9 +165,6 @@ private theorem byte_toNat_of_sw64_eq {raw : List UInt8} {i j : Nat}
     (hi : i < raw.length) (hij : i = j) :
     (BitVec.setWidth 64 (raw[i]'hi).toBitVec).toNat = (raw.getD j 0).toNat := by
   subst hij; exact byte_toNat_of_sw64 hi
-
-private theorem bv64_ofNat_toNat_self (x : BitVec 64) : BitVec.ofNat 64 x.toNat = x :=
-  BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt x.isLt])
 
 private theorem skipCmt_step_hit {raw : List UInt8} {pc : Nat}
     (hlt : pc + 1 < raw.length) (h42 : raw.getD pc 0 = 42) (h47 : raw.getD (pc + 1) 0 = 47) :
@@ -427,7 +463,7 @@ public theorem brep_stepv_skip_ws_wp (Γ : Env) :
   rintro ⟨bufPtr, lenBv, posBv, ⟨⟩⟩ m Q X ⟨raw, R, hLen, hPosIn, hm, hQ⟩
   have hBuf := stepv_buf_in_frame hm
   have hMax := hBuf.1
-  have hLt64 := bv64_maxLen_lt
+  have hLt64 := bv64_maxLen_lt_c
   unfold Func.wp brep_stepv_skip_ws_body
   sym => fsteps_nogrp; ftactic =>
   rcases hPosIn with rfl | hStart
@@ -485,7 +521,7 @@ public theorem brep_stepv_skip_ws_wp (Γ : Env) :
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  have hp1 := bv64_add1_sv (x := p) (by omega)
+                  have hp1 := bv64_add1_c (x := p) (by omega)
                   have hStep := stepVSkipWsFn_step_ws hLt hWsByte
                   exact ⟨rfl, by omega, by omega, hD, by rw [hp1]; exact hDet.trans hStep,
                     fun h => by rw [hd0] at h; exact absurd h (by decide),
@@ -541,7 +577,7 @@ public theorem brep_stepv_skip_ws_wp (Γ : Env) :
                           have h : BitVec.setWidth 64 (raw[p.toNat]'hLt).toBitVec = 47 :=
                             by assumption
                           rw [← hByteP, h]; rfl
-                        have hp1 := bv64_add1_sv (x := p) (by omega)
+                        have hp1 := bv64_add1_c (x := p) (by omega)
                         have hp1Lt : (p + 1).toNat < raw.length := by c0_grind
                         apply wp_load8_buf hBuf hp1Lt
                         sym =>
@@ -570,7 +606,7 @@ public theorem brep_stepv_skip_ws_wp (Γ : Env) :
                                 fsteps
                                 · ftactic =>
                                   have hcl0 : cl = 0 := by assumption
-                                  have hPc1 := bv64_add1_sv (x := pc) (by omega)
+                                  have hPc1 := bv64_add1_c (x := pc) (by omega)
                                   have hPc1Lt : (pc + 1).toNat < raw.length := by c0_grind
                                   have hPcLt : pc.toNat < raw.length := by omega
                                   apply wp_load8_buf hBuf hPcLt
@@ -675,7 +711,7 @@ public theorem brep_stepv_skip_ws_wp (Γ : Env) :
                             have hStop := stepVSkipWsFn_stop (raw := raw) (pos := p.toNat)
                               (Or.inr ⟨hNotWs, fun h => hNe42 h.2.2⟩)
                             refine ⟨rfl, hGe, hLe, Or.inr rfl, hDet,
-                              fun _ => hStop.trans (bv64_ofNat_toNat_self p), ?_, by rw [hd0]; simp⟩
+                              fun _ => hStop.trans (ofNat64_toNat_eq p), ?_, by rw [hd0]; simp⟩
                             intro _ h1l h47' h42'
                             by_cases hEqP : posBv.toNat = p.toNat
                             · exfalso; apply hNe42; rw [← hEqP, h42']; rfl
@@ -685,7 +721,7 @@ public theorem brep_stepv_skip_ws_wp (Γ : Env) :
                         have hStop := stepVSkipWsFn_stop (raw := raw) (pos := p.toNat)
                           (Or.inr ⟨hNotWs, fun h => hNlt1 h.2.1⟩)
                         refine ⟨rfl, hGe, hLe, Or.inr rfl, hDet,
-                          fun _ => hStop.trans (bv64_ofNat_toNat_self p), ?_, by rw [hd0]; simp⟩
+                          fun _ => hStop.trans (ofNat64_toNat_eq p), ?_, by rw [hd0]; simp⟩
                         intro _ h1l _ _
                         by_cases hEqP : posBv.toNat = p.toNat
                         · exfalso; apply hNlt1; omega
@@ -699,7 +735,7 @@ public theorem brep_stepv_skip_ws_wp (Γ : Env) :
                         have hStop := stepVSkipWsFn_stop (raw := raw) (pos := p.toNat)
                           (Or.inr ⟨hNotWs, fun h => hNe47 h.1⟩)
                         refine ⟨rfl, hGe, hLe, Or.inr rfl, hDet,
-                          fun _ => hStop.trans (bv64_ofNat_toNat_self p), ?_, by rw [hd0]; simp⟩
+                          fun _ => hStop.trans (ofNat64_toNat_eq p), ?_, by rw [hd0]; simp⟩
                         intro _ h1l h47' _
                         by_cases hEqP : posBv.toNat = p.toNat
                         · exfalso; apply hNe47; rw [← hEqP, h47']; rfl
@@ -714,7 +750,7 @@ public theorem brep_stepv_skip_ws_wp (Γ : Env) :
           exact Or.inr ⟨hGe, hLe, fun h1l h47 h42 => hCmt hdEq h1l h47 h42⟩
         · ftactic =>
           have hStop := stepVSkipWsFn_stop (raw := raw) (pos := p.toNat) (Or.inl (by omega))
-          exact fun _ => (hDet.trans (hStop.trans (bv64_ofNat_toNat_self p))).symm
+          exact fun _ => (hDet.trans (hStop.trans (ofNat64_toNat_eq p))).symm
         · ftactic =>
           exact Or.inr ⟨hGe, hLe, fun h1l _ _ => by omega⟩
 
@@ -726,7 +762,7 @@ public theorem brep_stepv_match_chunk_wp (Γ : Env) :
   rintro ⟨bufPtr, lenBv, posBv, pkBv, nBv, ⟨⟩⟩ m Q X ⟨raw, R, hLen, hm, hQ⟩
   have hBuf := stepv_buf_in_frame hm
   have hMax := hBuf.1
-  have hLt64 := bv64_maxLen_lt
+  have hLt64 := bv64_maxLen_lt_c
   unfold Func.wp brep_stepv_match_chunk_body
   sym =>
     fsteps_nogrp
@@ -757,10 +793,10 @@ public theorem brep_stepv_match_chunk_wp (Γ : Env) :
               fsteps_nogrp
               · ftactic => exact Or.inl rfl
               · ftactic =>
-                have hk1 := bv64_add1_sv (x := k) (by omega)
+                have hk1 := bv64_add1_c (x := k) (by omega)
                 change nBv.toNat - (k + 1).toNat < nBv.toNat - k.toNat; rw [hk1]; omega
               · ftactic =>
-                have hk1 := bv64_add1_sv (x := k) (by omega)
+                have hk1 := bv64_add1_c (x := k) (by omega)
                 have hv8 : (v >>> (8 : BitVec 64)).toNat = pkBv.toNat >>> (8 * (k.toNat + 1)) := by
                   rw [bv64_ushr8_toNat, hV, ← Nat.shiftRight_add,
                     show 8 * k.toNat + 8 = 8 * (k.toNat + 1) by omega]
@@ -800,7 +836,7 @@ public theorem brep_stepv_u64_end_wp (Γ : Env) :
   rintro ⟨bufPtr, lenBv, posBv, ⟨⟩⟩ m Q X ⟨raw, R, hLen, hm, hQ⟩
   have hBuf := stepv_buf_in_frame hm
   have hMax := hBuf.1
-  have hLt64 := bv64_maxLen_lt
+  have hLt64 := bv64_maxLen_lt_c
   unfold Func.wp brep_stepv_u64_end_body
   sym => fsteps_nogrp; ftactic =>
   floop_inv
@@ -839,7 +875,7 @@ public theorem brep_stepv_u64_end_wp (Γ : Env) :
               have h48 : (48 : BitVec 64).toNat = 48 := rfl
               have h57 : (57 : BitVec 64).toNat = 57 := rfl
               omega
-            have hp1 := bv64_add1_sv (x := p) (by omega)
+            have hp1 := bv64_add1_c (x := p) (by omega)
             have hGt18 : p.toNat + 1 - posBv.toNat > 18 := by
               have hc : (18 : BitVec 64).toNat < ((p + 1) - posBv).toNat := by c0_grind
               have hSub : ((p + 1) - posBv).toNat = p.toNat + 1 - posBv.toNat := by c0_grind
@@ -849,11 +885,11 @@ public theorem brep_stepv_u64_end_wp (Γ : Env) :
             exact hDet.symm
           · ftactic => exact Or.inl rfl
           · ftactic =>
-            have hp1 := bv64_add1_sv (x := p) (by omega)
+            have hp1 := bv64_add1_c (x := p) (by omega)
             change (if (p + 1).toNat ≤ raw.length then (raw.length - (p + 1).toNat) * 2 else 0) +
               (if d = 0 then 1 else 0) < _; rw [hp1]; split <;> split <;> omega
           · ftactic =>
-            have hp1 := bv64_add1_sv (x := p) (by omega)
+            have hp1 := bv64_add1_c (x := p) (by omega)
             have hDigP : 48 ≤ (raw.getD p.toNat 0).toNat ∧ (raw.getD p.toNat 0).toNat ≤ 57 := by
               rw [← hByteP]
               have h1 : ¬ (BitVec.setWidth 64 (raw[p.toNat]'hLt).toBitVec).toNat <
@@ -926,7 +962,7 @@ public theorem brep_stepv_u64_end_wp (Γ : Env) :
         rw [hFuel] at hDet; unfold stepVU64EndFuel at hDet
         simp only [hNotD, ↓reduceIte, show p.toNat ≠ posBv.toNat by
           intro heq; exact hNe (BitVec.eq_of_toNat_eq heq)] at hDet
-        exact (hDet.trans (bv64_ofNat_toNat_self p)).symm
+        exact (hDet.trans (ofNat64_toNat_eq p)).symm
       · ftactic =>
         have hNe : p ≠ posBv := by assumption
         have hLe : p.toNat ≤ raw.length := hBound.resolve_left hNe
@@ -953,7 +989,7 @@ public theorem brep_stepv_u64_end_wp (Γ : Env) :
         rw [hFuel] at hDet; unfold stepVU64EndFuel at hDet
         simp only [hNotD, ↓reduceIte, show p.toNat ≠ posBv.toNat by
           intro heq; exact hNe (BitVec.eq_of_toNat_eq heq)] at hDet
-        exact (hDet.trans (bv64_ofNat_toNat_self p)).symm
+        exact (hDet.trans (ofNat64_toNat_eq p)).symm
       · ftactic =>
         have hNe : p ≠ posBv := by assumption
         have hLe : p.toNat ≤ raw.length := hBound.resolve_left hNe
@@ -968,7 +1004,7 @@ public theorem brep_stepv_u64_val_wp (Γ : Env) :
   rintro ⟨bufPtr, stBv, enBv, ⟨⟩⟩ m Q X ⟨raw, R, hLe, hEn, hm, hQ⟩
   have hBuf := stepv_buf_in_frame hm
   have hMax := hBuf.1
-  have hLt64 := bv64_maxLen_lt
+  have hLt64 := bv64_maxLen_lt_c
   unfold Func.wp brep_stepv_u64_val_body
   sym => fsteps_nogrp; ftactic =>
   floop_inv
@@ -990,10 +1026,10 @@ public theorem brep_stepv_u64_val_wp (Γ : Env) :
         sym =>
           fsteps_nogrp
           · ftactic =>
-            have hi1 := bv64_add1_sv (x := i) (by omega)
+            have hi1 := bv64_add1_c (x := i) (by omega)
             change enBv.toNat - (i + 1).toNat < enBv.toNat - i.toNat; rw [hi1]; omega
           · ftactic =>
-            have hi1 := bv64_add1_sv (x := i) (by omega)
+            have hi1 := bv64_add1_c (x := i) (by omega)
             refine ⟨rfl, by omega, by omega, fun h18 hDig => ?_⟩
             rw [hi1, stepvU64ValPure_snoc raw hiGe hiLt]
             have hAccEq := hAcc h18 hDig
@@ -1023,7 +1059,7 @@ public theorem brep_stepv_skip_str_wp (Γ : Env) :
   rintro ⟨bufPtr, lenBv, posBv, ⟨⟩⟩ m Q X ⟨raw, R, hLen, hm, hQ⟩
   have hBuf := stepv_buf_in_frame hm
   have hMax := hBuf.1
-  have hLt64 := bv64_maxLen_lt
+  have hLt64 := bv64_maxLen_lt_c
   unfold Func.wp brep_stepv_skip_str_body
   sym =>
     fsteps_nogrp
@@ -1035,7 +1071,7 @@ public theorem brep_stepv_skip_str_wp (Γ : Env) :
         fsteps_nogrp
         · ftactic => exact Or.inl rfl
         · ftactic =>
-          have hp1 := bv64_add1_sv (x := posBv) (by omega)
+          have hp1 := bv64_add1_c (x := posBv) (by omega)
           floop_inv
             (inv := fun (p, ()) ml => ml = m ∧ posBv.toNat + 1 ≤ p.toNat ∧ p.toNat ≤ raw.length)
             (μ := fun (p, ()) => raw.length - p.toNat)
@@ -1049,7 +1085,7 @@ public theorem brep_stepv_skip_str_wp (Γ : Env) :
                 sym =>
                   fsteps
                   · ftactic =>
-                    have h1 := bv64_add1_sv (x := p) (by omega)
+                    have h1 := bv64_add1_c (x := p) (by omega)
                     have h1Lt : (p + 1).toNat < raw.length := by c0_grind
                     apply wp_load8_buf hBuf h1Lt
                     sym =>
@@ -1062,17 +1098,17 @@ public theorem brep_stepv_skip_str_wp (Γ : Env) :
                         have h2 := bv64_add2_sv (x := p) (by omega)
                         exact ⟨rfl, by omega, by omega⟩
                       · ftactic =>
-                        have h1 := bv64_add1_sv (x := p) (by omega)
+                        have h1 := bv64_add1_c (x := p) (by omega)
                         exact Or.inr ⟨by omega, by omega⟩
                   · ftactic =>
-                    have h1 := bv64_add1_sv (x := p) (by omega)
+                    have h1 := bv64_add1_c (x := p) (by omega)
                     exact Or.inr ⟨by omega, by omega⟩
                   · ftactic =>
-                    have h1 := bv64_add1_sv (x := p) (by omega)
+                    have h1 := bv64_add1_c (x := p) (by omega)
                     change raw.length - (p + 1).toNat < raw.length - p.toNat
                     rw [h1]; omega
                   · ftactic =>
-                    have h1 := bv64_add1_sv (x := p) (by omega)
+                    have h1 := bv64_add1_c (x := p) (by omega)
                     exact ⟨rfl, by omega, by omega⟩
               · ftactic => exact Or.inl rfl
 
@@ -1086,7 +1122,7 @@ public theorem brep_stepv_real_info_wp (Γ : Env)
   rintro ⟨bufPtr, lenBv, posBv, flBv, ⟨⟩⟩ m Q X ⟨raw, R, hLen, hm, hQ⟩
   have hBuf := stepv_buf_in_frame hm
   have hMax := hBuf.1
-  have hLt64 := bv64_maxLen_lt
+  have hLt64 := bv64_maxLen_lt_c
   unfold Func.wp brep_stepv_real_info_body
   sym =>
     fsteps_nogrp
@@ -1164,10 +1200,10 @@ public theorem brep_stepv_real_info_wp (Γ : Env)
                                   sym =>
                                     fsteps
                                     · ftactic =>
-                                      have hsc1 := bv64_add1_sv (x := sc3) (by omega)
+                                      have hsc1 := bv64_add1_c (x := sc3) (by omega)
                                       change 9 - (sc3 + 1).toNat < 9 - sc3.toNat; c0_grind
                                     · ftactic =>
-                                      have hsc1 := bv64_add1_sv (x := sc3) (by omega)
+                                      have hsc1 := bv64_add1_c (x := sc3) (by omega)
                                       exact ⟨rfl, by c0_grind⟩
                                     all_goals (ftactic =>
                                       have hPeLt : pe.toNat < 2 ^ 32 := by
@@ -1206,7 +1242,7 @@ public theorem brep_stepv_real_info_wp (Γ : Env)
                                             sym =>
                                               fsteps_nogrp
                                               · ftactic =>
-                                                have hp1 := bv64_add1_sv (x := pf) (by omega)
+                                                have hp1 := bv64_add1_c (x := pf) (by omega)
                                                 -- Join after optional exponent sign
                                                 apply wp_join_group (ts := [i64, i64])
                                                   (P := fun (ps, _eneg, ()) mls =>
@@ -1248,7 +1284,7 @@ public theorem brep_stepv_real_info_wp (Γ : Env)
                                                       sym =>
                                                         fsteps
                                                         all_goals try (ftactic =>
-                                                          have hp2 := bv64_add1_sv
+                                                          have hp2 := bv64_add1_c
                                                             (x := pf + 1) (by omega)
                                                           exact (⟨rfl, by omega, by omega⟩ :
                                                             m = m ∧
@@ -1265,7 +1301,7 @@ public theorem brep_stepv_real_info_wp (Γ : Env)
                                                           sym =>
                                                             fsteps
                                                             all_goals (ftactic =>
-                                                              have hp2 := bv64_add1_sv
+                                                              have hp2 := bv64_add1_c
                                                                 (x := pf + 1) (by omega)
                                                               exact ⟨rfl, by omega, by omega⟩)))
                                               · ftactic => exact ⟨rfl, hGtF, hLeF⟩
@@ -1285,10 +1321,10 @@ public theorem brep_stepv_real_info_wp (Γ : Env)
                                     fsteps
                                     all_goals (ftactic =>
                                       first
-                                      | (have hp1 := bv64_add1_sv (x := pf) (by omega)
+                                      | (have hp1 := bv64_add1_c (x := pf) (by omega)
                                          change (raw.length - (pf + 1).toNat) * 2 + _ < _
                                          rw [hp1, hd20]; simp; omega)
-                                      | (have hp1 := bv64_add1_sv (x := pf) (by omega)
+                                      | (have hp1 := bv64_add1_c (x := pf) (by omega)
                                          exact ⟨rfl, by omega, by omega,
                                            by first | exact hSc2 | c0_grind | omega,
                                            Or.inl hd20⟩)
@@ -1306,7 +1342,7 @@ public theorem brep_stepv_real_info_wp (Γ : Env)
                           sym =>
                             fsteps
                             · ftactic =>
-                              have hp1 := bv64_add1_sv (x := p) (by omega)
+                              have hp1 := bv64_add1_c (x := p) (by omega)
                               exact ⟨rfl, by omega, by omega⟩
                             · ftactic => exact Or.inl rfl
                             · ftactic => exact ⟨rfl, hGt1, hLe1⟩
@@ -1323,10 +1359,10 @@ public theorem brep_stepv_real_info_wp (Γ : Env)
                       fsteps
                       all_goals (ftactic =>
                         first
-                        | (have hp1 := bv64_add1_sv (x := p) (by omega)
+                        | (have hp1 := bv64_add1_c (x := p) (by omega)
                            change (raw.length - (p + 1).toNat) * 2 + _ < _
                            rw [hp1, hd10]; simp; omega)
-                        | (have hp1 := bv64_add1_sv (x := p) (by omega)
+                        | (have hp1 := bv64_add1_c (x := p) (by omega)
                            exact ⟨rfl, by omega, by omega, fun _ => by omega,
                              by first | exact hSc1 | c0_grind | omega,
                              Or.inl hd10⟩)
@@ -1339,7 +1375,7 @@ public theorem brep_stepv_real_info_wp (Γ : Env)
         sym =>
           fsteps
           all_goals (ftactic =>
-            have hp1 := bv64_add1_sv (x := posBv) (by omega)
+            have hp1 := bv64_add1_c (x := posBv) (by omega)
             exact ⟨rfl, by omega, by omega⟩)
 
 /-- 7. `brep_stepv_bool_info_wp`. -/
@@ -1350,7 +1386,7 @@ public theorem brep_stepv_bool_info_wp (Γ : Env) :
   rintro ⟨bufPtr, lenBv, posBv, ⟨⟩⟩ m Q X ⟨raw, R, hLen, hm, hQ⟩
   have hBuf := stepv_buf_in_frame hm
   have hMax := hBuf.1
-  have hLt64 := bv64_maxLen_lt
+  have hLt64 := bv64_maxLen_lt_c
   unfold Func.wp brep_stepv_bool_info_body
   sym =>
     fsteps_nogrp
@@ -1368,7 +1404,7 @@ public theorem brep_stepv_bool_info_wp (Γ : Env) :
             fsteps_nogrp
             · ftactic => exact Or.inl rfl
             · ftactic =>
-              have hP1 := bv64_add1_sv (x := posBv) (by omega)
+              have hP1 := bv64_add1_c (x := posBv) (by omega)
               apply wp_load8_buf hBuf (by omega)
               sym =>
                 fsteps_nogrp
@@ -1395,7 +1431,7 @@ public theorem brep_stepv_cmp_lex_wp (Γ : Env) :
   rintro ⟨bufPtr, s1Bv, l1Bv, s2Bv, l2Bv, ⟨⟩⟩ m Q X ⟨raw, R, hB1, hB2, hm, hQ⟩
   have hBuf := stepv_buf_in_frame hm
   have hMax := hBuf.1
-  have hLt64 := bv64_maxLen_lt
+  have hLt64 := bv64_maxLen_lt_c
   let xs := byteSlice raw s1Bv.toNat (s1Bv.toNat + l1Bv.toNat)
   let ys := byteSlice raw s2Bv.toNat (s2Bv.toNat + l2Bv.toNat)
   have hLx : xs.length = l1Bv.toNat := by
@@ -1472,10 +1508,10 @@ public theorem brep_stepv_cmp_lex_wp (Γ : Env) :
                   rw [ite_eq_right (by omega), ite_eq_left hgt] at hStep
                   exact ⟨fun h => absurd h (by decide), fun h => by rw [hStep] at h; cases h⟩
                 · ftactic =>
-                  have hk1 := bv64_add1_sv (x := k) (by omega)
+                  have hk1 := bv64_add1_c (x := k) (by omega)
                   change mv.toNat - (k + 1).toNat < mv.toNat - k.toNat; rw [hk1]; omega
                 · ftactic =>
-                  have hk1 := bv64_add1_sv (x := k) (by omega)
+                  have hk1 := bv64_add1_c (x := k) (by omega)
                   have heq : xs[k.toNat]'hkx = ys[k.toNat]'hky := by
                     rw [hxk, hyk]
                     have hlt1 := UInt8.toNat_lt (raw[(s1Bv + k).toNat]'h1Lt)
@@ -1531,7 +1567,7 @@ public theorem brep_stepv_pack_kw_wp (Γ : Env) :
   rintro ⟨bufPtr, stBv, klBv, wiBv, ⟨⟩⟩ m Q X ⟨raw, R, hBnd, hW, hm, hQ⟩
   have hBuf := stepv_buf_in_frame hm
   have hMax := hBuf.1
-  have hLt64 := bv64_maxLen_lt
+  have hLt64 := bv64_maxLen_lt_c
   unfold Func.wp brep_stepv_pack_kw_body
   sym =>
     fsteps_nogrp
@@ -1557,10 +1593,10 @@ public theorem brep_stepv_pack_kw_wp (Γ : Env) :
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                  have hk1 := bv64_add1_sv (x := k) (by omega)
+                  have hk1 := bv64_add1_c (x := k) (by omega)
                   change rem.toNat - (k + 1).toNat < rem.toNat - k.toNat; rw [hk1]; omega
                 · ftactic =>
-                  have hk1 := bv64_add1_sv (x := k) (by omega)
+                  have hk1 := bv64_add1_c (x := k) (by omega)
                   exact ⟨rfl, by omega⟩
       · intro J hJ
         sym =>
@@ -1575,7 +1611,7 @@ public theorem brep_stepv_kw_end_wp (Γ : Env) :
   rintro ⟨bufPtr, lenBv, posBv, ⟨⟩⟩ m Q X ⟨raw, R, hLen, hm, hQ⟩
   have hBuf := stepv_buf_in_frame hm
   have hMax := hBuf.1
-  have hLt64 := bv64_maxLen_lt
+  have hLt64 := bv64_maxLen_lt_c
   unfold Func.wp brep_stepv_kw_end_body
   sym =>
     fsteps_nogrp
@@ -1587,7 +1623,7 @@ public theorem brep_stepv_kw_end_wp (Γ : Env) :
         fsteps
         all_goals try (ftactic => exact Or.inl rfl)
         all_goals (ftactic =>
-          have hp1 := bv64_add1_sv (x := posBv) (by omega)
+          have hp1 := bv64_add1_c (x := posBv) (by omega)
           floop_inv
             (inv := fun (p, d, ()) ml =>
               ml = m ∧ posBv.toNat < p.toNat ∧ p.toNat ≤ raw.length ∧ (d = 0 ∨ d = 1))
@@ -1604,9 +1640,9 @@ public theorem brep_stepv_kw_end_wp (Γ : Env) :
                   fsteps
                   all_goals (ftactic =>
                     first
-                    | (have h1 := bv64_add1_sv (x := p) (by omega)
+                    | (have h1 := bv64_add1_c (x := p) (by omega)
                        change (raw.length - (p + 1).toNat) * 2 + _ < _; rw [h1]; omega)
-                    | (have h1 := bv64_add1_sv (x := p) (by omega)
+                    | (have h1 := bv64_add1_c (x := p) (by omega)
                        exact ⟨rfl, by omega, by omega, hD⟩)
                     | (have h01 : d = 0 := by assumption
                        change _ + (if (1 : BitVec 64) = 0 then 1 else 0) <
