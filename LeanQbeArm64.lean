@@ -265,6 +265,7 @@ public import LeanQbe.T.Arm64.TargLegal
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Arm64.UnionFind
 public import LeanQbe.T.Arm64.WasmBulkOracle
+public import LeanQbe.T.Arm64.WasmSfiOracle
 public import LeanQbe.T.Examples.Arisca.Build.Arm64.WasmFullWrappers
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.Ext
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.Hints

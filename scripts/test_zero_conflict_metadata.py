@@ -214,7 +214,7 @@ class TestZeroConflictMetadata(unittest.TestCase):
         # Transition R10 test: base_ref has legacy c0_legacy_baseline.json while HEAD uses .d/.
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            legacy_rel = "LeanQbe/T/Examples/Arisca/Proof/SynthLegacy.lean"
+            legacy_rel = "LeanQbe/T/Examples/Bitblast/Proof/SynthLegacy.lean"
             (root / legacy_rel).parent.mkdir(parents=True)
             (root / legacy_rel).write_text("module\ndef x : Nat := 1\n", encoding="utf-8")
             (root / "scripts").mkdir()
