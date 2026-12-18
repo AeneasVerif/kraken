@@ -1527,6 +1527,14 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpCore
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpH
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqStructWpInst
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpCic
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpDeep
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpDeepWhnf
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpDefEq
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpWitness2
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCastEnv
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCic

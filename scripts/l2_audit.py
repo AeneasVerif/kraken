@@ -665,6 +665,30 @@ def run_axiom_audit(
             )
             out_s = res.stdout.strip()
             err_s = res.stderr.strip()
+            # Lean 4.38 forbids `lean --run` on modules with `[init]` declarations
+            # (e.g. `scripts/AuditAxioms.lean`). Build & run compiled `audit_axioms`.
+            if res.returncode != 0 and "cannot evaluate `[init]` declaration" in err_s:
+                local_bin = wt / ".lake" / "build" / "bin" / "audit_axioms"
+                if not (local_bin.is_file() and os.access(local_bin, os.X_OK)):
+                    bcmd = wrap_build_cmd(
+                        ["lake", "build", "--wfail", "audit_axioms"],
+                        timeout_sec=300,
+                        use_systemd=use_systemd,
+                    )
+                    subprocess.run(
+                        bcmd, cwd=str(wt), capture_output=True, text=True, check=False
+                    )
+                if local_bin.is_file() and os.access(local_bin, os.X_OK):
+                    rcmd = wrap_build_cmd(
+                        ["lake", "env", str(local_bin), str(manifest_p)],
+                        timeout_sec=180,
+                        use_systemd=use_systemd,
+                    )
+                    res = subprocess.run(
+                        rcmd, cwd=str(wt), capture_output=True, text=True, check=False
+                    )
+                    out_s = res.stdout.strip()
+                    err_s = res.stderr.strip()
             if res.returncode != 0 and ir_src.is_file() and not ir_olean.is_file():
                 hint = (
                     f"missing {ir_olean}; build `lake build audit_axioms` "

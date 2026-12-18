@@ -421,7 +421,11 @@ def _build_clang_suite_objs(
     """Compile all selected C0 baselines with `clang -O3` / `aarch64-clang -O3`."""
     cc_bin = ac.find_cc(arch)
     c0_flags = cec0.c0_c99_flags(root)
-    drv_flags = ["-std=c99", "-O3", "-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument"]
+    drv_flags = [
+        "-std=c99", "-O3", "-Wall", "-Wextra", "-Werror",
+        "-Wno-unknown-warning-option", "-Wno-gcc-install-dir-libstdcxx",
+        "-Wno-unused-command-line-argument",
+    ]
     drv_c = root / "bench/fastinterp/c0_bench_driver.c"
     c_dir, ext_dir, ks_split = work_dir / f"clang_{arch}", work_dir / "c0_ext", work_dir / "kissat_split"
     c_dir.mkdir(parents=True, exist_ok=True)
