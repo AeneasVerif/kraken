@@ -69,6 +69,7 @@ open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpCore
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpDecOom
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpInstBase
 open scoped LeanQbe.T.FC
 
@@ -1143,7 +1144,7 @@ theorem tcConcreteInvH_box {i : BitVec 64} {m : Mem 64} {H : LkHeapMap} {Q : Pos
 structure LkWhnfRecCompiledSpecs (Γext : Env) : Prop where
   has_inc : Γext.Has "lk_inc" lkIncSpec
   has_dec : ∀ xs m Q X,
-    (lkDecCoreSpec xs m Q X ∨ lkDecExtSpec xs m Q X) → Γext "lk_dec" t2 [i32] xs m Q X
+    (lkDecCoreSpec xs m Q X ∨ lkDecExtUncondSpec xs m Q X) → Γext "lk_dec" t2 [i32] xs m Q X
   has_setErr : Γext.Has "lk_tc_set_err" lkTcSetErrSpec
   has_natSizeInBytes : Γext.Has "lk_nat_size_in_bytes" lkNatSizeInBytesSpec
   has_checkNatSize : Γext.Has "lk_tc_check_nat_size" lkTcCheckNatSizeSpec
@@ -1189,7 +1190,7 @@ structure WhnfRecAlgExt (cfg : WhnfRecCfg) (Γext : Env) : Prop where
   mapInsert_ok : ∀ H R A Δ lps k kE kEVal v vVal F m (Q : Post [i32]),
     LkExtFramed A F → (TcConcreteInvH cfg H R A Δ lps k ⋆ F) m →
     LiveExprIn H kE kEVal → LiveExprIn H v vVal →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (TcConcreteInvH cfg H' R A Δ lps k ⋆ F) m' → Q r m') →
     Γext "lk_expr_map_insert" t5 [i32] (cfg.rt, cfg.pool, cfg.st + 88#64, kE, v, ()) m Q
       (fun _ _ _ _ => False)
@@ -1201,7 +1202,7 @@ structure WhnfRecAlgExt (cfg : WhnfRecCfg) (Γext : Env) : Prop where
     (TcConcreteInvH cfg H R A Δ lps k ⋆ F) m → LiveNameIn H nm nmN →
     (∀ ci H' m', H ⊆_heap H' → (TcConcreteInvH cfg H' R A Δ lps k ⋆ F) m' →
       (ci ≠ 0#64 → ∃ ciV, LiveCInfoIn H' ci ciV ∧ ciV.name = nmN ∧
-        cfg.lkenv.find? nmN = some ciV ∧ HeapReach H' (rcSupp R) ci) →
+        cfg.lkenv.find? nmN = some ciV ∧ HeapReach H' (rcSupp cfg.R_env) ci) →
       Q (ci, ()) m') →
     Γext "lk_env_find_rt" t4 t1 (cfg.rt, cfg.pool, cfg.envP, nm, ()) m Q (fun _ _ _ _ => False)
   getRecRuleFor_ok : ∀ H R A Δ lps k rvP rv maj majE F m (Q : Post t1),
@@ -1241,7 +1242,7 @@ structure WhnfRecAlgExt (cfg : WhnfRecCfg) (Γext : Env) : Prop where
     Γext "lk_name_is_nat_op" t1 [i32] (fnm, ()) m Q (fun _ _ _ _ => False)
   reduceNatBinop_ok : ∀ H R A Δ lps k op v1 v2 n1 n2 F m (Q : Post t1),
     (TcConcreteInvH cfg H R A Δ lps k ⋆ F) m → LiveNatIn H v1 n1 → LiveNatIn H v2 n2 →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (TcConcreteInvH cfg H' R A Δ lps k ⋆ F) m') →
       (r ≠ 0#64 → (TcConcreteInvH cfg H' (rcAdd1 R r) A Δ lps k ⋆ F) m' ∧
         ((op = 2#32 ∨ op = 3#32 ∨ op = 4#32 ∨ op = 5#32 ∨ op = 6#32 ∨ op = 7#32 ∨
@@ -1254,28 +1255,28 @@ structure WhnfRecAlgExt (cfg : WhnfRecCfg) (Γext : Env) : Prop where
       (cfg.rt, cfg.pool, op, v1, v2, ()) m Q (fun _ _ _ _ => False)
   natSucc_ok : ∀ H R A Δ lps k v0 n F m (Q : Post t1),
     (TcConcreteInvH cfg H R A Δ lps k ⋆ F) m → LiveNatIn H v0 n →
-    (∀ v1 H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ v1 H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (v1 = 0#64 → (TcConcreteInvH cfg H' R A Δ lps k ⋆ F) m') →
       (v1 ≠ 0#64 → (TcConcreteInvH cfg H' (rcAdd1 R v1) A Δ lps k ⋆ F) m' ∧
         LiveNatIn H' v1 (n + 1)) → Q (v1, ()) m') →
     Γext "lk_nat_succ" t3 t1 (cfg.rt, cfg.pool, v0, ()) m Q (fun _ _ _ _ => False)
   litMkNat_ok : ∀ H R A Δ lps k v n F m (Q : Post t1),
     LkExtFramed A F → (TcConcreteInvH cfg H (rcAdd1 R v) A Δ lps k ⋆ F) m → LiveNatIn H v n →
-    (∀ lit H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ lit H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (lit = 0#64 → (TcConcreteInvH cfg H' R A Δ lps k ⋆ F) m') →
       (lit ≠ 0#64 → (TcConcreteInvH cfg H' (rcAdd1 R lit) A Δ lps k ⋆ F) m' ∧
         LiveLitIn H' lit (.natVal n)) → Q (lit, ()) m') →
     Γext "lk_lit_mk_nat" t2 t1 (cfg.rt, v, ()) m Q (fun _ _ _ _ => False)
   exprMkLit_ok : ∀ H R A Δ lps k lit l F m (Q : Post t1),
     LkExtFramed A F → (TcConcreteInvH cfg H (rcAdd1 R lit) A Δ lps k ⋆ F) m → LiveLitIn H lit l →
-    (∀ e H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ e H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (e = 0#64 → (TcConcreteInvH cfg H' R A Δ lps k ⋆ F) m') →
       (e ≠ 0#64 → (TcConcreteInvH cfg H' (rcAdd1 R e) A Δ lps k ⋆ F) m' ∧
         LiveExprIn H' e (.lit l)) → Q (e, ()) m') →
     Γext "lk_expr_mk_lit" t2 t1 (cfg.rt, lit, ()) m Q (fun _ _ _ _ => False)
   strLitToCtor_ok : ∀ H R A Δ lps k e eE F m (Q : Post t1),
     (TcConcreteInvH cfg H R A Δ lps k ⋆ F) m → LiveExprIn H e eE →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (TcConcreteInvH cfg H' R A Δ lps k ⋆ F) m') →
       (r ≠ 0#64 → (TcConcreteInvH cfg H' (rcAdd1 R r) A Δ lps k ⋆ F) m' ∧
         ∀ e' Aty, TrExprS cfg.env cfg.lkenv lps Δ eE e' →
@@ -1285,7 +1286,7 @@ structure WhnfRecAlgExt (cfg : WhnfRecCfg) (Γext : Env) : Prop where
     Γext "lk_str_lit_to_ctor" t2 t1 (cfg.rt, e, ()) m Q (fun _ _ _ _ => False)
   natLitToCtor_ok : ∀ H R A Δ lps k e eE F m (Q : Post t1),
     (TcConcreteInvH cfg H R A Δ lps k ⋆ F) m → LiveExprIn H e eE →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (TcConcreteInvH cfg H' R A Δ lps k ⋆ F) m') →
       (r ≠ 0#64 → (TcConcreteInvH cfg H' (rcAdd1 R r) A Δ lps k ⋆ F) m' ∧
         ∀ e' Aty, TrExprS cfg.env cfg.lkenv lps Δ eE e' →
@@ -1296,7 +1297,7 @@ structure WhnfRecAlgExt (cfg : WhnfRecCfg) (Γext : Env) : Prop where
   exprMkConst_ok : ∀ H R A Δ lps k nm nmN lvls us F m (Q : Post t1),
     LkExtFramed A F → (TcConcreteInvH cfg H (rcAdd1 (rcAdd1 R nm) lvls) A Δ lps k ⋆ F) m →
     LiveNameIn H nm nmN → LiveLvlsIn H lvls us →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (TcConcreteInvH cfg H' R A Δ lps k ⋆ F) m') →
       (r ≠ 0#64 → (TcConcreteInvH cfg H' (rcAdd1 R r) A Δ lps k ⋆ F) m' ∧
         LiveExprIn H' r (.const nmN us)) → Q (r, ()) m') →
@@ -1304,7 +1305,7 @@ structure WhnfRecAlgExt (cfg : WhnfRecCfg) (Γext : Env) : Prop where
   exprMkApp_ok : ∀ H R A Δ lps k f a fE aE F m (Q : Post t1),
     LkExtFramed A F → (TcConcreteInvH cfg H (rcAdd1 (rcAdd1 R f) a) A Δ lps k ⋆ F) m →
     LiveExprIn H f fE → LiveExprIn H a aE →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (TcConcreteInvH cfg H' R A Δ lps k ⋆ F) m') →
       (r ≠ 0#64 → (TcConcreteInvH cfg H' (rcAdd1 R r) A Δ lps k ⋆ F) m' ∧
         LiveExprIn H' r (.app fE aE)) → Q (r, ()) m') →
@@ -1313,7 +1314,7 @@ structure WhnfRecAlgExt (cfg : WhnfRecCfg) (Γext : Env) : Prop where
     LkExtFramed A F → (TcConcreteInvH cfg H (rcAdd1 (rcAdd1 R nm) e) A Δ lps k ⋆ F) m →
     LiveNameIn H nm nmN → LiveNatIn H idxP idx → isTaggedScalar idxP = true →
     LiveExprIn H e eE →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (TcConcreteInvH cfg H' R A Δ lps k ⋆ F) m') →
       (r ≠ 0#64 → (TcConcreteInvH cfg H' (rcAdd1 R r) A Δ lps k ⋆ F) m' ∧
         LiveExprIn H' r (.proj nmN idx eE)) → Q (r, ()) m') →
@@ -1326,7 +1327,7 @@ structure WhnfRecAlgExt (cfg : WhnfRecCfg) (Γext : Env) : Prop where
     (hplen : ptrs.length = argEs.length) →
     (∀ (i : Nat) (hi : i < argEs.length), LiveExprIn H (ptrs[i]'(hplen.symm ▸ hi)) argEs[i]) →
     start.toNat + cnt.toNat ≤ argEs.length →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (TcConcreteInvH cfg H' R A Δ lps k ⋆ bufF data capB ptrs F) m') →
       (r ≠ 0#64 → (TcConcreteInvH cfg H' (rcAdd1 R r) A Δ lps k ⋆ bufF data capB ptrs F) m' ∧
         LiveExprIn H' r (lkMkAppSpine fnE ((argEs.drop start.toNat).take cnt.toNat))) →
@@ -1341,7 +1342,7 @@ structure WhnfRecAlgExt (cfg : WhnfRecCfg) (Γext : Env) : Prop where
     (∀ (i : Nat) (hi : i < argEs.length),
       LiveExprIn H (revPtrs[argEs.length - 1 - i]'(by omega)) argEs[i]) →
     cnt.toNat ≤ argEs.length →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (TcConcreteInvH cfg H' R A Δ lps k ⋆ (u64VecMem data capB revPtrs ⋆ F)) m') →
       (r ≠ 0#64 → (TcConcreteInvH cfg H' (rcAdd1 R r) A Δ lps k ⋆
         (u64VecMem data capB revPtrs ⋆ F)) m' ∧
@@ -1359,7 +1360,7 @@ structure WhnfRecAlgExt (cfg : WhnfRecCfg) (Γext : Env) : Prop where
       LiveExprIn H (revPtrs[argEs.length - 1 - i]'(by omega)) argEs[i] ∧
       TrExprS cfg.env cfg.lkenv lps Δ argEs[i] (argVs[i]'(hvlen.symm ▸ hi))) →
     TrExprS cfg.env cfg.lkenv lps (doms.foldl (fun acc d => acc.pushLam none d) Δ) bodyE body' →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (TcConcreteInvH cfg H' R A Δ lps k ⋆ (u64VecMem data capB revPtrs ⋆ F)) m') →
       (r ≠ 0#64 → (TcConcreteInvH cfg H' (rcAdd1 R r) A Δ lps k ⋆
         (u64VecMem data capB revPtrs ⋆ F)) m' ∧
@@ -1373,7 +1374,7 @@ structure WhnfRecAlgExt (cfg : WhnfRecCfg) (Γext : Env) : Prop where
     LiveExprIn H e eE → LiveLpsIn H lpsP lps0 → LiveLvlsIn H usP us →
     lkExprLevelsReduced eE → lkExprLevelsDepthLt eE (2 ^ 63) →
     (∀ v ∈ us, v.getOffset < 2 ^ 63) →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (TcConcreteInvH cfg H' R A Δ lps k ⋆ F) m') →
       (r ≠ 0#64 → (TcConcreteInvH cfg H' (rcAdd1 R r) A Δ lps k ⋆ F) m' ∧
         LiveExprIn H' r (eE.instantiateLParamsPure lps0 us)) → Q (r, ()) m') →

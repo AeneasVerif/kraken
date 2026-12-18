@@ -36,10 +36,9 @@ executing the real verified `c0MultiHeapMod` allocator (`c0_mheap_init` -> `c0_m
      `Spec.Cert.envEq` (`0` hypotheses!).
 2. **Positive C0 Spec Execution on the Non-Empty Heap (`nv_positive_ops_and_fresh_alloc`):**
    - Executes `lkObjTagSpec` (`-> 3#32`), `lkCtorGetSpec` (`idx = 0 -> 1#64`), `lkIncSpec`,
-     `lkDecExtSpec`, non-OOM `lkTcU64VecAllocSpec` (`n = 2#64 -> raw ≠ 0#64`, `u64VecMem`) +
-     `lkTcU64VecFreeSpec`, AND allocates a 2nd distinct live object `p2 ≠ p1` (`rc = 1#32`,
-     `H2 = H1.insert p2 nvSort0Obj1`, proving `TcConcreteInvH` supports genuine fresh heap
-     allocation!) followed by a real last-ref `LkWorklistDrop` of `p2` preserving `p1`!
+     OOM-safe `lkDecExtUncondSpec`, non-OOM `lkTcU64VecAllocSpec` (`n = 2#64 -> raw ≠ 0#64`,
+     `u64VecMem`) + `lkTcU64VecFreeSpec`, AND allocates a 2-child `.app p1 p1` object `pApp ≠ p1`
+     (`rc = 1#32`, `delCap = 0`) discharged via OOM-safe `lkRcAcc_drop_oom_safe`!
 3. **Genuine `LkWhnfRecCompiledSpecs` (`40/40` real specs) + `WhnfRecAlgExt` (`0` `False.elim`
    mocks!)** inhabiting `WhnfRecLowerExtH nvCfg (TcConcreteInvH nvCfg) nvCompiledΓ`.
 -/
@@ -53,10 +52,12 @@ open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Spec.Slab
 open LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeap LeanQbe.T.Std.Alloc.Growable.Proofs.Cert
 open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj LeanQbe.T.Examples.LeanKernel.Runtime.Spec
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDec
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsTwoZoneExt
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsMpzBridge2
 open LeanQbe.T.Examples.LeanKernel.Core.Spec LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgCommon
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprMap
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgReplace
 open LeanQbe.T.Examples.LeanKernel.Env.Spec
@@ -69,6 +70,7 @@ open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpCore
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpDecOom
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpInstBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpInst
 open scoped LeanQbe.T.FC
@@ -100,17 +102,18 @@ public section
   st := nvSt
   pool := nvPool
   envP := nvEnvP
+  R_env := fun _ => 0
 
-/-- Live `.sort .zero` heap object (`rc = 2#32`, `tag = 3`, `objs = [1#64]`, `cap = 48`). -/
+/-- Live `.sort .zero` heap object (`rc = 2#32`, `tag = 3`, `objs = [1#64]`, `cap = 32`). -/
 @[expose] def nvSort0Obj : LkHeapObj where
   hdr := { (lkMkCtorHdr 3 1 8) with rc := 2#32 }
-  cap := 48
+  cap := 32
   pay := .ctor [1#64] (scalarToBytes i64 (LkExpr.sort .zero).data)
 
 /-- Freshly allocated `.sort .zero` heap object (`rc = 1#32`, last-ref droppable leaf). -/
 @[expose] def nvSort0Obj1 : LkHeapObj where
   hdr := lkMkCtorHdr 3 1 8
-  cap := 48
+  cap := 32
   pay := .ctor [1#64] (scalarToBytes i64 (LkExpr.sort .zero).data)
 
 private theorem c0MultiHeapMod_noStackAlloc : ModuleNoStackAlloc c0MultiHeapMod :=
@@ -160,12 +163,12 @@ private theorem region_replace {a : BitVec 64} {n : Nat} {P F : Mem 64 → Prop}
   exact ⟨bs2.At a ∪ m2, sep_iff.mpr ⟨bs2.At a, m2, rfl, hdisj, hNew, h2⟩⟩
 
 private theorem nvSort0Obj_mem_exists (p : BitVec 64) :
-    ∃ mObj : Mem 64, nvSort0Obj.atPtr p mObj ∧ region p 48 mObj := by
+    ∃ mObj : Mem 64, nvSort0Obj.atPtr p mObj ∧ region p 32 mObj := by
   let hdr := nvSort0Obj.hdr
   let bs : List UInt8 :=
     Int.toBytes 8 hdr.toWord.toInt ++ Int.toBytes 8 (1#64 : BitVec 64).toInt ++
-      scalarToBytes i64 (LkExpr.sort .zero).data ++ List.replicate 24 0
-  have hlen : bs.length = 48 := by
+      scalarToBytes i64 (LkExpr.sort .zero).data ++ List.replicate 8 0
+  have hlen : bs.length = 32 := by
     dsimp only [bs, scalarToBytes, Ty.bytes, Ty.size, toBits]
     simp only [List.length_append, Int.toBytes_length, List.length_replicate]
   refine ⟨bs.At p, ?_, ⟨bs, hlen, rfl⟩⟩
@@ -173,10 +176,9 @@ private theorem nvSort0Obj_mem_exists (p : BitVec 64) :
   have h8b : (Int.toBytes 8 (1#64 : BitVec 64).toInt).length = 8 := Int.toBytes_length 8 _
   have h8c : (scalarToBytes i64 (LkExpr.sort .zero).data).length = 8 := by
     dsimp only [scalarToBytes, Ty.bytes, Ty.size, toBits]; exact Int.toBytes_length 8 _
-  have h24 : (List.replicate 24 (0 : UInt8)).length = 24 := List.length_replicate
   have h1 : (LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) 1#64 ⋆
       bytes (p + 16#64) (scalarToBytes i64 (LkExpr.sort .zero).data) ⋆
-      bytes (p + 24#64) (List.replicate 24 0)) (bs.At p) := by
+      bytes (p + 24#64) (List.replicate 8 0)) (bs.At p) := by
     have ha : Eq (bs.At p) (bs.At p) := rfl
     dsimp only [bs] at ha
     rw [eq_append_At p _ _ (by simp [h8a, h8c])] at ha
@@ -188,20 +190,20 @@ private theorem nvSort0Obj_mem_exists (p : BitVec 64) :
     rw [o16, o24] at ha; exact ha
   unfold LkHeapObj.atPtr LkObjPayload.atPtr; dsimp only [nvSort0Obj]
   simp only [array64_cons, array64_nil, sep_emp, List.length_cons, List.length_nil]
-  have hreg : ∀ mr, bytes (p + 24#64) (List.replicate 24 0) mr → region (p + 24#64) 24 mr :=
-    fun mr hmr => ⟨List.replicate 24 0, List.length_replicate, hmr.symm⟩
+  have hreg : ∀ mr, bytes (p + 24#64) (List.replicate 8 0) mr → region (p + 24#64) 8 mr :=
+    fun mr hmr => ⟨List.replicate 8 0, List.length_replicate, hmr.symm⟩
   have h2 := sep_mono_r h1 hreg
   have h16c : BitVec.ofNat 64 (8 + (0 + 1) * 8) = 16#64 := rfl
   have h24c :
       BitVec.ofNat 64 (8 + (0 + 1) * 8 + (scalarToBytes i64 (LkExpr.sort .zero).data).length) =
       24#64 := by rw [h8c]
-  have h48c :
-      48 - (8 + (0 + 1) * 8 + (scalarToBytes i64 (LkExpr.sort .zero).data).length) = 24 := by
+  have h32c :
+      32 - (8 + (0 + 1) * 8 + (scalarToBytes i64 (LkExpr.sort .zero).data).length) = 8 := by
     rw [h8c]
-  rw [h16c, h24c, h48c]; dsimp only [hdr, nvSort0Obj] at h2; fperm h2
+  rw [h16c, h24c, h32c]; dsimp only [hdr, nvSort0Obj] at h2; fperm h2
 
 private theorem nvSort0Obj_wf :
-    nvSort0Obj.pay.Wf nvSort0Obj.hdr 48 ∧ LkObjCsSzWf nvSort0Obj := by
+    nvSort0Obj.pay.Wf nvSort0Obj.hdr 32 ∧ LkObjCsSzWf nvSort0Obj := by
   have hsc : (scalarToBytes i64 (LkExpr.sort .zero).data).length = 8 := by
     dsimp only [scalarToBytes, Ty.bytes, Ty.size, toBits]; exact Int.toBytes_length 8 _
   have hcs : nvSort0Obj.hdr.csSz.toNat = 24 := by decide
@@ -212,6 +214,94 @@ private theorem nvSort0Obj_wf :
     exact ⟨htag, hoth, by decide, by simp [hsc], by decide⟩
   · intro objs sc hpy; dsimp only [nvSort0Obj] at hpy; injection hpy with h1 h2; subst h1; subst h2
     exact ⟨by rw [hcs]; simp [hsc], by decide⟩
+
+/-- Every RC-variant / sub-heap of `H1 = { p1 ↦ nvSort0Obj }` (`cap = 32`, `tag = 3#8`) satisfies
+`LkHeapNoNonMissingSyntaxMData H1`: a 32-byte region `[p1, p1 + 32)` can only fit a 32-byte
+`.mdata` expression at `q = p1`, whose header tag is `3#8 ≠ 10#8`! -/
+private theorem nvSort0Obj_noNonMissingSyntax (p1 : BitVec 64) :
+    LkHeapNoNonMissingSyntaxMData (LkHeapMap.empty.insert p1 nvSort0Obj) := by
+  intro Hsub addrs mObjs hnd hdom hsub hmObjs q md e' k s hExpr _
+  rcases hExpr with ⟨_, hdr, mp, ep, R, ht10, _, hmdMem, _, _⟩
+  have hqMem : q ∈ mObjs := sep_mem_of_left (by fperm hmdMem :
+    (LeanObjHdr.bytesRep.atPtr q hdr ⋆
+      (cell64 (q + 8#64) mp ⋆ cell64 (q + 16#64) ep ⋆
+       cell64 (q + 24#64) (LkExpr.mdata md e').data ⋆ R)) mObjs) (fun _ => cell64_mem_base)
+  have hq31Mem : q + 31#64 ∈ mObjs := by
+    have hcell : (cell64 (q + 24#64) (LkExpr.mdata md e').data ⋆
+        (LeanObjHdr.bytesRep.atPtr q hdr ⋆ cell64 (q + 8#64) mp ⋆ cell64 (q + 16#64) ep ⋆ R))
+        mObjs := by fperm hmdMem
+    obtain ⟨mA, mB, hu, _, hA, _⟩ := sep_iff.mp hcell
+    have hA' : mA = (Int.toBytes 8 (LkExpr.mdata md e').data.toInt).At (q + 24#64) := hA.symm
+    have hm7 : q + 24#64 + 7#64 ∈ mA := by
+      rw [hA', mem_At_iff]; exact ⟨7, by simp [Int.toBytes_length], rfl⟩
+    have hadd31 : q + 24#64 + 7#64 = q + 31#64 := by rw [BitVec.add_assoc]; rfl
+    rw [hadd31] at hm7; rw [← hu]; exact Std.ExtHashMap.mem_union_iff.mpr (Or.inl hm7)
+  have hAddrsSub : ∀ a ∈ addrs, a = p1 := fun a ha => by
+    obtain ⟨o1, ho1⟩ := (hdom a).mpr ha
+    obtain ⟨o0, ho0, _⟩ := hsub a o1 ho1
+    by_cases hap : a = p1
+    · exact hap
+    · simp [LkHeapMap.insert, LkHeapMap.empty, hap] at ho0
+  cases addrs with
+  | nil =>
+    dsimp only [lkHeapObjsMem] at hmObjs; rw [emp_iff] at hmObjs; subst hmObjs
+    exact absurd hqMem (by simp)
+  | cons a rest =>
+    have haEq : a = p1 := hAddrsSub a List.mem_cons_self
+    subst haEq
+    have hrestNil : rest = [] := by
+      cases rest with
+      | nil => rfl
+      | cons b _ =>
+        have hbEq : b = a := hAddrsSub b (List.mem_cons_of_mem _ List.mem_cons_self)
+        subst hbEq
+        exact False.elim ((List.nodup_cons.mp hnd).1 List.mem_cons_self)
+    subst hrestNil
+    obtain ⟨o1, ho1⟩ := (hdom a).mpr List.mem_cons_self
+    obtain ⟨o0, ho0, hpay, htag, hoth, hcs, hcap⟩ := hsub a o1 ho1
+    simp only [LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at ho0; subst ho0
+    dsimp only [lkHeapObjsMem] at hmObjs; rw [ho1, sep_emp] at hmObjs
+    have hwf1 : o1.pay.Wf o1.hdr o1.cap := by
+      have hwf0 := nvSort0Obj_wf.1
+      rw [hpay, hcap]; unfold nvSort0Obj LkObjPayload.Wf at hwf0 ⊢
+      rcases hwf0 with ⟨h1, h2, h3, h4, h5⟩
+      exact ⟨htag.symm ▸ h1, hoth.symm ▸ h2, h3, h4, h5⟩
+    have hreg32 : region a 32 mObjs := by
+      unfold LkHeapObj.atPtr at hmObjs
+      have h1 : (region a 8 ⋆ region (a + 8#64) 24) mObjs := by
+        have h2 := sep_mono2 (fun _ => cell64_to_region8)
+          (fun _ hx => lkObjPayload_to_region (cap := 32) (hcap ▸ hwf1)
+            (by rw [hpay]; rfl) (hcap ▸ hx)) mObjs hmObjs
+        simpa using h2
+      exact (region_merge_eq (a := a) (n1 := 8) (n2 := 24) (n := 32) rfl (by decide)) ▸ h1
+    rcases hreg32 with ⟨bs, hlen, hbs⟩
+    rw [hbs, mem_At_iff] at hqMem hq31Mem
+    obtain ⟨i, hi, hqi⟩ := hqMem
+    obtain ⟨j, hj, hqj⟩ := hq31Mem
+    have hqEq : q = a := by
+      rw [hqi, BitVec.add_assoc] at hqj
+      have hsubEq : BitVec.ofNat 64 i + 31#64 = BitVec.ofNat 64 j := by
+        have := congrArg (fun x => x - a) hqj
+        simpa [BitVec.add_comm] using this
+      have htn := congrArg BitVec.toNat hsubEq
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at htn
+      have hi0 : i = 0 := by omega
+      subst hi0; simpa using hqi
+    subst hqEq
+    have hwEq : hdr.toWord = o1.hdr.toWord := by
+      unfold LkHeapObj.atPtr at hmObjs
+      have hmd' : (LeanObjHdr.bytesRep.atPtr q hdr ⋆ (cell64 (q + 8#64) mp ⋆
+          cell64 (q + 16#64) ep ⋆ cell64 (q + 24#64) (LkExpr.mdata md e').data ⋆ R)) mObjs := by
+        fperm hmdMem
+      have hl1 := loadVal_cell64 hmd'
+      have hl2 := loadVal_cell64 (R := o1.pay.atPtr q o1.cap) hmObjs
+      exact Option.some.inj (hl1.symm.trans hl2)
+    have ht1 := leanObjHdr_toWord_tag hdr
+    have ht2 := leanObjHdr_toWord_tag o1.hdr
+    rw [hwEq] at ht1
+    have hsw : hdr.tag.setWidth 64 = o1.hdr.tag.setWidth 64 := ht1.symm.trans ht2
+    rw [ht10, htag] at hsw
+    exact absurd hsw (by decide)
 
 private theorem region_to_mheapSlot_nv (mh : BitVec 64) {m : Mem 64}
     (hm : region mh 1552 m) : mheapSlot mh m := by
@@ -264,7 +354,7 @@ private theorem mheap_run_step {fn : Fn} (hfn : fn ∈ c0MultiHeapMod.fns)
   | exit _ _ _ => exact False.elim hok
   | ok r m' => exact ⟨r, m', hok⟩
 
-/-- Extract a real concrete `MultiHeapInv` with 2 registered regions (`r0` holding a live 48B
+/-- Extract a real concrete `MultiHeapInv` with 2 registered regions (`r0` holding a live 32B
 block `p1`, and `r1` completely empty so subsequent allocations are guaranteed non-OOM!) plus
 disjoint raw scratch memory `[0x0E10, 0x10000)` by running the verified `c0MultiHeapMod`! -/
 private theorem nv_extract_mheap_with_live_block :
@@ -272,8 +362,8 @@ private theorem nv_extract_mheap_with_live_block :
       p1 ≠ 0#64 ∧ p1.toNat % 16 = 0 ∧ isTaggedScalar p1 = false ∧
       (∃ r1 ∈ regs, r1.base = 0x20000#64 ∧ r1.cap = 33500 ∧ r1.live = AllocMap.empty ∧
         r1.h = 0x20000#64) ∧
-      (MultiHeapInv nvRt regs (AllocMap.empty.insert p1 48) ⋆
-       region p1 48 ⋆ region (nvRt + 1552#64) 61936) m4 := by
+      (MultiHeapInv nvRt regs (AllocMap.empty.insert p1 32) ⋆
+       region p1 32 ⋆ region (nvRt + 1552#64) 61936) m4 := by
   let slab0 : Mem 64 := (List.replicate 0x30000 (0 : UInt8)).At 0#64
   have h0 : region 0#64 0x30000 slab0 := ⟨List.replicate 0x30000 0, List.length_replicate, rfl⟩
   rw [show (0x30000 : Nat) = 0x0800 + (1552 + (61936 + (33500 + (32036 + (33500 + 32036))))) from
@@ -319,20 +409,20 @@ private theorem nv_extract_mheap_with_live_block :
             · rw [hcap33500, hpad1] at h4; unfold heapBytes pageStride at h4; omega
             · nomatch hm
           · rw [hcap33500] at hm2; exact ⟨rfl, hm2⟩⟩)
-  -- Step 3: `c0_mheap_malloc(nvRt, 48)` -> guaranteed non-OOM!
+  -- Step 3: `c0_mheap_malloc(nvRt, 32)` -> guaranteed non-OOM!
   obtain ⟨⟨p1, ⟨⟩⟩, m3, hp1Ne, hp1Al, regs1, hgeom1, hm3⟩ := mheap_run_step (fn := c0_mheap_malloc)
     (mem_c0Mheap (by simp [c0_mheap_fns]))
-    (has_c0_mheap_malloc hSat (nvRt, 48#64, ()) m2
+    (has_c0_mheap_malloc hSat (nvRt, 32#64, ()) m2
       (fun (p1, ()) m3 => p1 ≠ 0#64 ∧ p1.toNat % 16 = 0 ∧
         ∃ regs1, SameRegionsGeom [r0] regs1 ∧
-          (MultiHeapInv nvRt regs1 (AllocMap.empty.insert p1 48) ⋆
-           region p1 48 ⋆ (region 0x20000#64 33500 ⋆ Rrest)) m3) _
+          (MultiHeapInv nvRt regs1 (AllocMap.empty.insert p1 32) ⋆
+           region p1 32 ⋆ (region 0x20000#64 33500 ⋆ Rrest)) m3) _
       ⟨[r0], AllocMap.empty, region 0x20000#64 33500 ⋆ Rrest, hm2, fun p1 m3 hres => by
         rcases hres with ⟨_, hoom, _⟩ |
             ⟨regs1, cap1, hgeom, hp0, hpal, _, hcapAc, _, _, _, _, hm3⟩
         · exact False.elim (not_mayOom_small_empty (by decide) (hoom r0 List.mem_cons_self))
-        · have h48 : cap1 = 48 := hcapAc.trans (by decide)
-          subst h48; exact ⟨hp0, hpal, regs1, hgeom, hm3⟩⟩)
+        · have h32 : cap1 = 32 := hcapAc.trans (by decide)
+          subst h32; exact ⟨hp0, hpal, regs1, hgeom, hm3⟩⟩)
   -- Step 4: `c0_mheap_add_region(nvRt, 0x20000, 33500)` (empty 2nd region -> guaranteed non-OOM!)
   have hpad2 : initPad 0x20000#64 = 0 := by decide
   let r1 : RegionEntry :=
@@ -342,9 +432,9 @@ private theorem nv_extract_mheap_with_live_block :
     (mem_c0Mheap (by simp [c0_mheap_fns]))
     (has_c0_mheap_add_region hSat (nvRt, 0x20000#64, 33500#64, ()) m3
       (fun (ok2, ()) m4 => ok2 = 1#64 ∧
-        (MultiHeapInv nvRt (regs1 ++ [r1]) (AllocMap.empty.insert p1 48) ⋆
-         (region p1 48 ⋆ Rrest)) m4) _
-      ⟨regs1, AllocMap.empty.insert p1 48, region p1 48 ⋆ Rrest,
+        (MultiHeapInv nvRt (regs1 ++ [r1]) (AllocMap.empty.insert p1 32) ⋆
+         (region p1 32 ⋆ Rrest)) m4) _
+      ⟨regs1, AllocMap.empty.insert p1 32, region p1 32 ⋆ Rrest,
         by rw [hcap33500]; fperm hm3, fun ok2 m4 hres => by
           rcases hres with ⟨_, hbad, _⟩ | ⟨rfl, _, _, _, _, _, hm4⟩
           · exfalso; rcases hbad with h1 | h2 | h3 | h4 | ⟨r, hrm, hnd⟩
@@ -367,8 +457,8 @@ private theorem nv_extract_mheap_with_live_block :
     rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod]
     have : (0#64 : BitVec 64).toNat = 0 := rfl; omega
   obtain ⟨mA, _, _, _, hA, _⟩ := sep_iff.mp (show
-    ((MultiHeapInv nvRt (regs1 ++ [r1]) (AllocMap.empty.insert p1 48) ⋆
-      region p1 48 ⋆ region (nvRt + 1552#64) 61936) ⋆
+    ((MultiHeapInv nvRt (regs1 ++ [r1]) (AllocMap.empty.insert p1 32) ⋆
+      region p1 32 ⋆ region (nvRt + 1552#64) 61936) ⋆
      (region 0#64 0x0800 ⋆ region (0x10000#64 + BitVec.ofNat 64 33500) 32036 ⋆
       region (0x20000#64 + BitVec.ofNat 64 33500) 32036)) m4 by
       dsimp only [Rrest] at hm4; fperm hm4)
@@ -386,8 +476,8 @@ theorem nv_tcConcreteInvH_nonempty :
       TcConcreteInvH nvCfg H1 (rcAdd1 (fun _ => 0) p1) AllocMap.empty .empty [] 5 mLive := by
   obtain ⟨p1, regs, m0, hp1Ne, hp1Al, hp1Ns, _, hm0⟩ := nv_extract_mheap_with_live_block
   obtain ⟨mObj, hObj, hRegObj⟩ := nvSort0Obj_mem_exists p1
-  have hm0' : (region p1 48 ⋆
-      (MultiHeapInv nvRt regs (AllocMap.empty.insert p1 48) ⋆
+  have hm0' : (region p1 32 ⋆
+      (MultiHeapInv nvRt regs (AllocMap.empty.insert p1 32) ⋆
        region (nvRt + 1552#64) 61936)) m0 := by fperm hm0
   obtain ⟨m1, hm1⟩ := region_replace hm0' mObj hObj hRegObj
   -- Now carve `[nvRt + 1552, nvRt + 1552 + 61936)` to populate `lkRtMetaMem`, `lkTypeCheckerMem`,
@@ -482,18 +572,20 @@ theorem nv_tcConcreteInvH_nonempty :
     simp only [array64_cons, array64_nil, sep_emp] at h1
     have o16 : nvSt + 8 + 8 = nvSt + 16#64 := by decide
     rw [o16] at h1; exact ⟨by fperm h1, hr⟩
+  let H1 : LkHeapMap := LkHeapMap.empty.insert p1 nvSort0Obj
+  let Rloc1 : BitVec 64 → Nat := rcAdd1 (fun _ => 0) 1#64
   let mCache : Mem 64 := (bytes64 [0#64, 0#64, 0#64]).At (nvSt + 88#64)
-  have hCacheMem : lkExprMapHdrMem (nvSt + 88#64) 0#64 0#64 0#64 mCache ∧
+  have hCacheMem : lkWhnfCacheMem H1 Rloc1 (nvSt + 88#64) AllocMap.empty mCache ∧
       region (nvSt + 88#64) 24 mCache := by
     have h1 := array64_bytes (nvSt + 88#64) [0#64, 0#64, 0#64] (by decide)
     have hr : region (nvSt + 88#64) 24 mCache := array64_to_region (by decide) h1
     simp only [array64_cons, array64_nil, sep_emp] at h1
     have o16 : nvSt + 88#64 + 8 + 8 = nvSt + 88#64 + 16#64 := by decide
-    rw [o16] at h1; exact ⟨by unfold lkExprMapHdrMem; fperm h1, hr⟩
-  let H1 : LkHeapMap := LkHeapMap.empty.insert p1 nvSort0Obj
-  let Rtc1 : BitVec 64 → Nat := rcAdd1 (fun _ => 0) 1#64
+    rw [o16] at h1
+    refine ⟨⟨0#64, 0#64, 0#64, [], 0, Or.inl ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩, hr⟩
+    unfold lkExprMapHdrMem lkExprMapBufFoot; rw [ite_eq_left rfl, sep_emp]; fperm h1
   let mEnv : Mem 64 := (bytes64 [0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64]).At nvEnvP
-  have hEnvMem : lkEnvLiveMemCov H1 Rtc1 nvEnvP nvLkEnv0 mEnv ∧ region nvEnvP 64 mEnv := by
+  have hEnvMem : lkEnvLiveMemCov H1 nvCfg.R_env nvEnvP nvLkEnv0 mEnv ∧ region nvEnvP 64 mEnv := by
     have h1 := array64_bytes nvEnvP [0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64] (by decide)
     have hr : region nvEnvP 64 mEnv := array64_to_region (by decide) h1
     simp only [array64_cons, array64_nil, sep_emp] at h1
@@ -532,13 +624,13 @@ theorem nv_tcConcreteInvH_nonempty :
       (lkTypeCheckerMem nvTc nvSt 1#64 0#64 nvPool 0#32 0#32 1#64 0#64 100#64 5#64 0#32 0#32
          0#64 0#64 0#64 0#64 4096#64 ⋆
        cell64 nvSt nvRt ⋆ cell64 (nvSt + 8#64) nvPool ⋆ cell64 (nvSt + 16#64) nvEnvP ⋆
-       lkExprMapHdrMem (nvSt + 88#64) 0#64 0#64 0#64 ⋆
-       lkEnvLiveMemCov H1 Rtc1 nvEnvP nvLkEnv0 ⋆
+       lkWhnfCacheMem H1 Rloc1 (nvSt + 88#64) AllocMap.empty ⋆
+       lkEnvLiveMemCov H1 nvCfg.R_env nvEnvP nvLkEnv0 ⋆
        (region (nvRt + 1600#64) 448 ⋆ region (nvTc + 120#64) 136 ⋆
         region (nvSt + 24#64) 64 ⋆ region (nvSt + 112#64) 144 ⋆
         region (nvEnvP + 64#64) 60864))) mLive := by
     let w : LkZoneCoreData nvRt H1 [] LkHeapMap.empty 0 AllocMap.empty 0 :=
-      { regs := regs, live := AllocMap.empty.insert p1 48, rm := rm1, addrs := [p1],
+      { regs := regs, live := AllocMap.empty.insert p1 32, rm := rm1, addrs := [p1],
         dsRest := [], dsCapBytes := 0,
         nd := List.Pairwise.cons (fun _ h => by cases h) .nil, qnd := List.nodup_nil,
         disjHQ := fun _ => Or.inr rfl,
@@ -573,8 +665,8 @@ theorem nv_tcConcreteInvH_nonempty :
         (lkTypeCheckerMem nvTc nvSt 1#64 0#64 nvPool 0#32 0#32 1#64 0#64 100#64 5#64 0#32 0#32
            0#64 0#64 0#64 0#64 4096#64 ⋆
          cell64 nvSt nvRt ⋆ cell64 (nvSt + 8#64) nvPool ⋆ cell64 (nvSt + 16#64) nvEnvP ⋆
-         lkExprMapHdrMem (nvSt + 88#64) 0#64 0#64 0#64 ⋆
-         lkEnvLiveMemCov H1 Rtc1 nvEnvP nvLkEnv0 ⋆
+         lkWhnfCacheMem H1 Rloc1 (nvSt + 88#64) AllocMap.empty ⋆
+         lkEnvLiveMemCov H1 nvCfg.R_env nvEnvP nvLkEnv0 ⋆
          (region (nvRt + 1600#64) 448 ⋆ region (nvTc + 120#64) 136 ⋆
           region (nvSt + 24#64) 64 ⋆ region (nvSt + 112#64) 144 ⋆
           region (nvEnvP + 64#64) 60864)))) mLive := by
@@ -585,8 +677,8 @@ theorem nv_tcConcreteInvH_nonempty :
           (lkTypeCheckerMem nvTc nvSt 1#64 0#64 nvPool 0#32 0#32 1#64 0#64 100#64 5#64 0#32 0#32
              0#64 0#64 0#64 0#64 4096#64 ⋆
            cell64 nvSt nvRt ⋆ cell64 (nvSt + 8#64) nvPool ⋆ cell64 (nvSt + 16#64) nvEnvP ⋆
-           lkExprMapHdrMem (nvSt + 88#64) 0#64 0#64 0#64 ⋆
-           lkEnvLiveMemCov H1 Rtc1 nvEnvP nvLkEnv0 ⋆
+           lkWhnfCacheMem H1 Rloc1 (nvSt + 88#64) AllocMap.empty ⋆
+           lkEnvLiveMemCov H1 nvCfg.R_env nvEnvP nvLkEnv0 ⋆
            (region (nvRt + 1600#64) 448 ⋆ region (nvTc + 120#64) 136 ⋆
             region (nvSt + 24#64) 64 ⋆ region (nvSt + 112#64) 144 ⋆
             region (nvEnvP + 64#64) 60864)))) mLive := by
@@ -606,19 +698,15 @@ theorem nv_tcConcreteInvH_nonempty :
       exact Or.inr (Or.inl (by decide))),
     (fun p o _ _ _ _ _ ho hpy => by obtain ⟨rfl, rfl⟩ := hH1Only p o ho; cases hpy),
     (fun p o _ _ _ _ _ ho hpy => by obtain ⟨rfl, rfl⟩ := hH1Only p o ho; cases hpy),
+    nvSort0Obj_noNonMissingSyntax p1,
     (fun p o ho => by obtain ⟨rfl, rfl⟩ := hH1Only p o ho; exact hObjWf.2),
     (fun p hp => by
-      unfold rcSupp rcAdd1 at hp
+      unfold rcSupp rcFull nvCfg rcAdd1 at hp; dsimp only at hp
       by_cases hpp : p = p1
       · subst hpp; exact Or.inr (Or.inr ⟨nvSort0Obj, hH1p1⟩)
       · simp [hpp] at hp),
-    (fun o eo ho => by
-      obtain ⟨rfl, rfl⟩ := hH1Only o eo ho
-      exact Or.inl fun c hc => by
-        simp only [nvSort0Obj, LkObjPayload.children, List.mem_singleton] at hc; subst hc
-        exact Or.inr (by decide)),
-    Rtc1, 1#64, 0#64, 0#32, 0#32, 1#64, 0#64, 100#64, 5#64, 0#32, 0#32, 0#64, 0#64, 0#64,
-    0#64, 4096#64, 0#64, 0#64, 0#64, AllocMap.empty, _,
+    Rloc1, 1#64, 0#64, 0#32, 0#32, 1#64, 0#64, 100#64, 5#64, 0#32, 0#32, 0#64, 0#64, 0#64,
+    0#64, 4096#64, AllocMap.empty, _,
     ⟨[p1], List.Pairwise.cons (fun _ h => by cases h) .nil,
       (fun p => by
         by_cases h : p = p1
@@ -626,26 +714,26 @@ theorem nv_tcConcreteInvH_nonempty :
         · simp [LkHeapMap.insert, LkHeapMap.empty, h]),
       (fun p o ho => by
         obtain ⟨rfl, rfl⟩ := hH1Only p o ho
-        right; unfold lkInDeg Rtc1 rcAdd1
+        right; unfold lkInDeg Rloc1 rcFull nvCfg rcAdd1
         simp only [LkHeapMap.insert, ↓reduceIte, hp1Ne1, lkInDeg, nvSort0Obj,
           LkObjPayload.children]
         have hcnt : List.count p [1#64] = 0 := List.count_eq_zero.mpr (by simp [hp1Ne1])
         rw [hcnt]; decide)⟩,
     (fun p hp => by
-      unfold rcSupp Rtc1 rcAdd1 at hp
+      unfold rcSupp Rloc1 rcAdd1 at hp
       by_cases h1 : p = 1#64
       · subst h1; exact Or.inr (Or.inl (by decide))
       · simp [h1] at hp),
     by decide, rfl, TwoZoneReach.root (rcAdd1_self_pos _ 1#64),
     (by unfold VLCtx.empty LiveVLCtxChainIn; rfl), TwoZoneReach.root (rcAdd1_self_pos _ 1#64),
-    (fun _ => Or.inl rfl), lkExtFramed_empty _, by rw [allocMapUnion_empty_left]; fperm hTZ⟩
+    (fun _ => Or.inl rfl), by rw [allocMapUnion_empty_left]; fperm hTZ⟩
 
 /-- Positive compiled-C0 execution on our non-empty heap (`nv_tcConcreteInvH_nonempty`):
-runs `lkObjTagSpec` (`-> 3#32`), `lkCtorGetSpec` (`0 -> 1#64`), `lkIncSpec`, `lkDecExtSpec`,
-`lkTcU64VecAllocSpec` (`n = 2 -> raw ≠ 0` non-OOM via region 1!) + `lkTcU64VecFreeSpec`, AND
-allocates a 2nd live object `p2 ≠ p1` (`H2 = H1.insert p2 nvSort0Obj1`, proving genuine fresh
-allocation!) and drops `p2` via `lkRcAcc_drop_exists` preserving `LiveExprIn H' p1 (.sort .zero)`!
--/
+runs `lkObjTagSpec` (`-> 3#32`), `lkCtorGetSpec` (`0 -> 1#64`), `lkIncSpec`, OOM-safe
+`lkDecExtUncondSpec`, `lkTcU64VecAllocSpec` (`n = 2 -> raw ≠ 0` non-OOM via region 1!) +
+`lkTcU64VecFreeSpec`, AND allocates a 2-child `.app p1 p1` object `pApp ≠ p1` (`rc = 1#32`,
+dropping `p1` twice so it exercises `del_stack` push & OOM sticky-freeze even at `delCap = 0`,
+directly validating `[R2-P0-3]`!) via `lkRcAcc_drop_oom_safe`! -/
 theorem nv_positive_ops_and_fresh_alloc :
     ∃ (p1 : BitVec 64) (mLive : Mem 64),
       let H1 := LkHeapMap.empty.insert p1 nvSort0Obj
@@ -655,16 +743,16 @@ theorem nv_positive_ops_and_fresh_alloc :
       lkObjTagSpec (p1, ()) mLive (fun (t, ()) _ => t = 3#32) (fun _ _ _ _ => False) ∧
       -- 2. `lkCtorGetSpec` field 0 returns exact `Level.zero` (`1#64`)
       lkCtorGetSpec (p1, 0#32, ()) mLive (fun (u, ()) _ => u = 1#64) (fun _ _ _ _ => False) ∧
-      -- 3. `lkIncSpec` bumps `p1` and `lkDecExtSpec` decrements it back
+      -- 3. `lkIncSpec` bumps `p1` and OOM-safe `lkDecExtUncondSpec` decrements it back
       lkIncSpec (p1, ()) mLive (fun () m1 =>
         (lkDecCoreSpec (nvRt, p1, ()) m1
           (fun _ m2 => ∃ H2,
-            LkHeapLeOn (HeapReach (H1.incAtN p1 1) (rcSupp R1)) (H1.incAtN p1 1) H2 ∧
+            LkHeapLeOn (RcReach nvCfg (H1.incAtN p1 1) R1) (H1.incAtN p1 1) H2 ∧
             LiveExprIn H2 p1 (.sort .zero) ∧
             TcConcreteInvH nvCfg H2 R1 AllocMap.empty .empty [] 5 m2) (fun _ _ _ _ => False) ∨
-         lkDecExtSpec (nvRt, p1, ()) m1
+         lkDecExtUncondSpec (nvRt, p1, ()) m1
           (fun _ m2 => ∃ H2,
-            LkHeapLeOn (HeapReach (H1.incAtN p1 1) (rcSupp R1)) (H1.incAtN p1 1) H2 ∧
+            LkHeapLeOn (RcReach nvCfg (H1.incAtN p1 1) R1) (H1.incAtN p1 1) H2 ∧
             LiveExprIn H2 p1 (.sort .zero) ∧
             TcConcreteInvH nvCfg H2 R1 AllocMap.empty .empty [] 5 m2) (fun _ _ _ _ => False)))
         (fun _ _ _ _ => False) ∧
@@ -676,13 +764,13 @@ theorem nv_positive_ops_and_fresh_alloc :
             (fun () m2 => TcConcreteInvH nvCfg H1 R1 AllocMap.empty .empty [] 5 m2)
             (fun _ _ _ _ => False))
         (fun _ _ _ _ => False) ∧
-      -- 5. Genuine fresh heap object insertion `H2 = H1.insert p2 nvSort0Obj1` (`p2 ≠ p1`) +
-      --    last-ref worklist drop preserving `LiveExprIn H' p1 (.sort .zero)`!
-      (∃ (p2 : BitVec 64) (H2 H' : LkHeapMap) (addrs' : List (BitVec 64)) (ms : Nat),
-        p2 ≠ 0#64 ∧ p2 ≠ p1 ∧ H2 = H1.insert p2 nvSort0Obj1 ∧
-        LiveExprIn H2 p1 (.sort .zero) ∧ LiveExprIn H2 p2 (.sort .zero) ∧
-        LkWorklistDrop LkPersistMap.empty p2 nvSort0Obj1 (H2.erase p2) [] LkHeapMap.empty ms H' ∧
-        LkRcAcc H' addrs' R1 ∧ LiveExprIn H' p1 (.sort .zero)) := by
+      -- 5. Genuine fresh 2-child `.app p1 p1` allocation `pApp ≠ p1` + OOM-safe last-ref drop
+      --    (`delCap = 0`, `p1.rc = 2#32`, dropping `p1` twice -> requires `del_stack` push/freeze!)
+      (∃ (pApp : BitVec 64) (appObj : LkHeapObj) (HApp : LkHeapMap) (steps : Nat),
+        pApp ≠ 0#64 ∧ pApp ≠ p1 ∧ HApp = H1.insert pApp appObj ∧
+        LiveExprIn HApp p1 (.sort .zero) ∧ LiveExprIn HApp pApp (.app (.sort .zero) (.sort .zero)) ∧
+        LkWorklistDropOomSafe LkPersistMap.empty (LkRcDropPost HApp (fun _ => 0)) steps
+          pApp appObj (HApp.erase pApp) [] LkHeapMap.empty) := by
   obtain ⟨p1, mLive, hp1Ne, hH1p1, hLive1, hInv⟩ := nv_tcConcreteInvH_nonempty
   let H1 := LkHeapMap.empty.insert p1 nvSort0Obj
   let R1 := rcAdd1 (fun _ => 0) p1
@@ -698,8 +786,8 @@ theorem nv_positive_ops_and_fresh_alloc :
     exact tcConcreteInvH_dec (lkExtFramed_empty emp) hm1 (Or.inr (Or.inr ⟨_, hH1inc⟩))
       fun _ H2 m2 hle2 hm2 => by
         rw [sep_emp] at hm2
-        exact ⟨H2, hle2, liveExprIn_mono_on hle2 (heapClosed_reach _ _)
-          (TwoZoneReach.root (rcAdd1_self_pos _ p1))
+        exact ⟨H2, hle2, liveExprIn_mono_on hle2 (rcReach_closed nvCfg _ _)
+          (rcReach_self_add1 p1)
           (liveExprIn_mono (lkHeapLe_of_incAtN H1 p1 1) hLive1), hm2⟩
   · refine tcConcreteInvH_u64VecAlloc hInvE fun raw m1 h0 hok => ?_
     dsimp only
@@ -711,53 +799,80 @@ theorem nv_positive_ops_and_fresh_alloc :
           TcConcreteInvH nvCfg H1 R1 AllocMap.empty .empty [] 5 m2)
         (fun _ => ⟨hfresh, hcap16, holdLen.symm ▸ h8le, hcapLt⟩)
         (by simpa [bufA, bufF, hr0] using hm1) fun m2 hm2 => by rwa [sep_emp] at hm2
-  · -- Pick a concrete fresh aligned non-null address `p2 ≠ p1`!
-    let p2 : BitVec 64 := if p1 = 0x20000#64 then 0x20040#64 else 0x20000#64
-    have hp2Ne0 : p2 ≠ 0#64 := by dsimp only [p2]; split <;> decide
-    have hp2Ns : isTaggedScalar p2 = false := by dsimp only [p2]; split <;> decide
-    have hp2Ne1 : p2 ≠ p1 := by
-      dsimp only [p2]; split
+  · -- Construct the exact `[R2-P0-3]` 2-child `.app p1 p1` object at `pApp ≠ p1` (`p1.rc = 2#32`,
+    -- `R = 0`, `delCap = 0`) and discharge `LkWorklistDropOomSafe` via `lkRcAcc_drop_oom_safe`!
+    let pApp : BitVec 64 := if p1 = 0x20000#64 then 0x20040#64 else 0x20000#64
+    have hpAppNe0 : pApp ≠ 0#64 := by dsimp only [pApp]; split <;> decide
+    have hpAppNs : isTaggedScalar pApp = false := by dsimp only [pApp]; split <;> decide
+    have hpAppNe1 : pApp ≠ p1 := by
+      dsimp only [pApp]; split
       · next h => rw [h]; decide
       · next h => exact Ne.symm h
-    have hfresh2 : H1 p2 = none := by simp [H1, LkHeapMap.insert, LkHeapMap.empty, hp2Ne1]
+    have hfreshApp : H1 pApp = none := by simp [H1, LkHeapMap.insert, LkHeapMap.empty, hpAppNe1]
     have hwf1 := (tcConcreteInvH_wf hInvE).2.1
     have hnd1 := (tcConcreteInvH_wf hInvE).2.2.1
-    have ⟨addrs1, hacc1⟩ := (tcConcreteInvH_wf hInvE).2.2.2.2.1
-    have hR10 : R1 p2 = 0 := by unfold R1 rcAdd1; rw [ite_eq_right hp2Ne1]
-    have hacc2 : LkRcAcc (H1.insert p2 nvSort0Obj1) (p2 :: addrs1) (rcAdd1 R1 p2) :=
-      lkRcAcc_alloc_leaf hacc1 hnd1 hp2Ne0 hp2Ns hfresh2 rfl hR10 fun c hc => by
-        simp only [nvSort0Obj1, LkObjPayload.children, List.mem_singleton] at hc; subst hc
-        refine ⟨by dsimp only [p2]; split <;> decide, ?_⟩
-        cases h : H1 1#64 with
-        | none => rfl
-        | some o => exact False.elim (by
-            have hns := (hwf1 1#64 o h).2; exact absurd hns (by decide))
-    let H2 := H1.insert p2 nvSort0Obj1
-    have hwf2 : LkHeapWf H2 := fun p o ho => by
-      by_cases hpp : p = p2
-      · subst hpp; exact ⟨hp2Ne0, hp2Ns⟩
-      · simp only [H2, LkHeapMap.insert, hpp, ↓reduceIte] at ho; exact hwf1 p o ho
-    have hnd2 : LkHeapNoDanglingH H2 := fun p o ho c hc => by
-      by_cases hpp : p = p2
-      · subst hpp; simp only [H2, LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at ho; subst ho
-        simp only [nvSort0Obj1, LkObjPayload.children, List.mem_singleton] at hc; subst hc
-        exact Or.inr (Or.inl (by decide))
-      · simp only [H2, LkHeapMap.insert, hpp, ↓reduceIte] at ho
+    let appObj : LkHeapObj :=
+      { hdr := lkMkCtorHdr 5 2 8, cap := 32,
+        pay := .ctor [p1, p1] (scalarToBytes i64 (LkExpr.app (.sort .zero) (.sort .zero)).data) }
+    let HApp := H1.insert pApp appObj
+    have hwfApp : LkHeapWf HApp := fun p o ho => by
+      by_cases hpp : p = pApp
+      · subst hpp; exact ⟨hpAppNe0, hpAppNs⟩
+      · simp only [HApp, LkHeapMap.insert, hpp, ↓reduceIte] at ho; exact hwf1 p o ho
+    have hndApp : LkHeapNoDanglingH HApp := fun p o ho c hc => by
+      by_cases hpp : p = pApp
+      · subst hpp
+        simp only [HApp, LkHeapMap.insert, ↓reduceIte, Option.some.injEq] at ho; subst ho
+        simp only [appObj, LkObjPayload.children, List.mem_cons, List.not_mem_nil, or_false] at hc
+        have hcp1 : c = p1 := hc.elim id id; subst hcp1
+        exact Or.inr (Or.inr ⟨nvSort0Obj, by simp [HApp, H1, LkHeapMap.insert, Ne.symm hpAppNe1]⟩)
+      · simp only [HApp, LkHeapMap.insert, hpp, ↓reduceIte] at ho
         exact (hnd1 p o ho c hc).elim Or.inl fun h1 => h1.elim (Or.inr ∘ Or.inl) fun ⟨oc, hoc⟩ =>
           Or.inr (Or.inr ⟨oc, by
-            have hcn : c ≠ p2 := fun heq => by rw [heq, hfresh2] at hoc; cases hoc
-            simp [H2, LkHeapMap.insert, hcn, hoc]⟩)
-    have hH2p2 : H2 p2 = some nvSort0Obj1 := by simp [H2, LkHeapMap.insert]
-    have hle12 : H1 ⊆_heap H2 := lkHeapLe_of_alloc hfresh2
-    have hLive12 : LiveExprIn H2 p1 (.sort .zero) := liveExprIn_mono hle12 hLive1
-    have hLive22 : LiveExprIn H2 p2 (.sort .zero) :=
-      ⟨1#64, ⟨hp2Ne0, hp2Ns, Or.inl ⟨nvSort0Obj1, hH2p2, by decide, by decide, rfl⟩⟩, rfl,
-        show 0 ≤ lkLevelMaxDepth by decide⟩
-    obtain ⟨ms, H', addrs', hwl, _, _, hacc', _, hleReach⟩ :=
-      lkRcAcc_drop_exists hwf2 hnd2 hacc2 hH2p2 (by decide)
-    exact ⟨p2, H2, H', addrs', ms, hp2Ne0, hp2Ne1, rfl, hLive12, hLive22, hwl, hacc',
-      liveExprIn_mono_on hleReach (heapClosed_reach _ _) (TwoZoneReach.root (rcAdd1_self_pos _ p1))
-        hLive12⟩
+            have hcn : c ≠ pApp := fun heq => by rw [heq, hfreshApp] at hoc; cases hoc
+            simp [HApp, LkHeapMap.insert, hcn, hoc]⟩)
+    have hHApp_pApp : HApp pApp = some appObj := by simp [HApp, LkHeapMap.insert]
+    have hHApp_p1 : HApp p1 = some nvSort0Obj := by
+      simp [HApp, H1, LkHeapMap.insert, Ne.symm hpAppNe1]
+    have hp1Ne1 : p1 ≠ 1#64 := fun heq => by
+      have hns := (hwf1 p1 nvSort0Obj hH1p1).2; rw [heq] at hns; exact absurd hns (by decide)
+    have hpAppNe1s : pApp ≠ 1#64 := fun heq => by
+      rw [heq] at hpAppNs; exact absurd hpAppNs (by decide)
+    have haccApp : LkRcAcc HApp [pApp, p1] (rcAdd1 (fun _ => 0) pApp) := by
+      refine ⟨List.nodup_cons.mpr ⟨by simp [hpAppNe1],
+          List.Pairwise.cons (fun _ h => by cases h) .nil⟩,
+        fun p => by
+          by_cases ha : p = pApp
+          · subst ha; simp [hHApp_pApp]
+          · by_cases h1 : p = p1
+            · subst h1; simp [hHApp_p1]
+            · simp [HApp, H1, LkHeapMap.insert, LkHeapMap.empty, ha, h1],
+        fun p o ho => ?_⟩
+      by_cases ha : p = pApp
+      · subst ha; rw [hHApp_pApp] at ho; cases ho; right
+        simp only [lkInDeg, hHApp_pApp, hHApp_p1, appObj, nvSort0Obj, LkObjPayload.children, rcAdd1,
+          ↓reduceIte]
+        have hc1 : List.count pApp [p1, p1] = 0 := List.count_eq_zero.mpr (by simp [hpAppNe1])
+        have hc2 : List.count pApp [1#64] = 0 := List.count_eq_zero.mpr (by simp [hpAppNe1s])
+        rw [hc1, hc2]; decide
+      · by_cases h1 : p = p1
+        · subst h1; rw [hHApp_p1] at ho; cases ho; right
+          simp only [lkInDeg, hHApp_pApp, hHApp_p1, appObj, nvSort0Obj, LkObjPayload.children,
+            rcAdd1, Ne.symm hpAppNe1, ↓reduceIte]
+          have hc1 : List.count p [p, p] = 2 := by simp
+          have hc2 : List.count p [1#64] = 0 := List.count_eq_zero.mpr (by simp [hp1Ne1])
+          rw [hc1, hc2]; decide
+        · simp [HApp, H1, LkHeapMap.insert, LkHeapMap.empty, ha, h1] at ho
+    have hle1A : H1 ⊆_heap HApp := lkHeapLe_of_alloc hfreshApp
+    have hLive1A : LiveExprIn HApp p1 (.sort .zero) := liveExprIn_mono hle1A hLive1
+    have hLiveApp : LiveExprIn HApp pApp (.app (.sort .zero) (.sort .zero)) :=
+      ⟨p1, p1, ⟨hpAppNe0, hpAppNs, Or.inl ⟨appObj, hHApp_pApp,
+          by dsimp only [appObj]; decide,
+          by dsimp only [appObj]; simp [lkMkCtorHdr], rfl⟩⟩,
+        hLive1A, hLive1A⟩
+    exact ⟨pApp, appObj, HApp, ([pApp, p1].erase pApp).length, hpAppNe0, hpAppNe1, rfl, hLive1A,
+      hLiveApp, lkRcAcc_drop_oom_safe hwfApp hndApp haccApp hHApp_pApp
+        (by dsimp only [appObj]; decide)⟩
 
 /-- Concrete `TrEnvStd3 nvLkEnv0 envEq` (`VEnv.WFStd3 envEq`, zero hypotheses!). -/
 theorem nv_trEnvStd3_envEq : TrEnvStd3 nvLkEnv0 envEq where
@@ -768,13 +883,13 @@ theorem nv_trEnvStd3_envEq : TrEnvStd3 nvLkEnv0 envEq where
   defns_tr := fun _ _ h => by cases h
 
 /-- Concrete specification environment backing ALL **40** compiled C0 specs directly
-(`lkObjTagSpec`, `lkCtorGetSpec`, `lkIncSpec`, `lkDecCoreSpec ∨ lkDecExtSpec`,
+(`lkObjTagSpec`, `lkCtorGetSpec`, `lkIncSpec`, `lkDecCoreSpec ∨ lkDecExtUncondSpec`,
 `lkTcU64Vec{Alloc,Free,FillFwd,FillRev}Spec`, `lkRecValMajor{Idx,Induct}Spec`, `lkNameEqSpec`,
 etc.) PLUS positive-path algebraic handlers (ZERO `False.elim` mocks!). -/
 @[expose] def nvCompiledΓ : Env
   | "lk_inc", [.bits 64], [], xs, m, Q, X => lkIncSpec xs m Q X
   | "lk_dec", [.bits 64, .bits 64], [.bits 32], xs, m, Q, X =>
-    lkDecCoreSpec xs m Q X ∨ lkDecExtSpec xs m Q X
+    lkDecCoreSpec xs m Q X ∨ lkDecExtUncondSpec xs m Q X
   | "lk_tc_set_err", [.bits 64, .bits 32, .bits 64, .bits 64, .bits 64], [], xs, m, Q, X =>
     lkTcSetErrSpec xs m Q X
   | "lk_nat_size_in_bytes", [.bits 64], [.bits 64], xs, m, Q, X => lkNatSizeInBytesSpec xs m Q X
@@ -823,7 +938,7 @@ etc.) PLUS positive-path algebraic handlers (ZERO `False.elim` mocks!). -/
   | "lk_list_length", [.bits 64], [.bits 64], xs, m, Q, X => lkListLengthSpec xs m Q X
   | "lk_nat_to_u64_sat", [.bits 64], [.bits 64], xs, m, Q, X => lkNatToU64SatSpec xs m Q X
   | "lk_box", [.bits 64], [.bits 64], xs, m, Q, X => lkBoxSpec xs m Q X
-  -- Remaining 21 algebraic externs (using real `lkDecCoreSpec ∨ lkDecExtSpec` on stolen args!)
+  -- Remaining 21 algebraic externs (using real `lkDecCoreSpec ∨ lkDecExtUncondSpec`!)
   | "lk_expr_map_insert", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 32],
       _, m, Q, _ => Q (0#32, ()) m
   | "lk_expr_eqv", [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 32], _, m, Q, _ =>
@@ -841,36 +956,36 @@ etc.) PLUS positive-path algebraic handlers (ZERO `False.elim` mocks!). -/
   | "lk_nat_succ", [.bits 64, .bits 64, .bits 64], [.bits 64], _, m, Q, _ => Q (0#64, ()) m
   | "lk_lit_mk_nat", [.bits 64, .bits 64], [.bits 64], (rt, v, ()), m, Q, X =>
     lkDecCoreSpec (rt, v, ()) m (fun _ m' => Q (0#64, ()) m') X ∨
-    lkDecExtSpec (rt, v, ()) m (fun _ m' => Q (0#64, ()) m') X
+    lkDecExtUncondSpec (rt, v, ()) m (fun _ m' => Q (0#64, ()) m') X
   | "lk_expr_mk_lit", [.bits 64, .bits 64], [.bits 64], (rt, lit, ()), m, Q, X =>
     lkDecCoreSpec (rt, lit, ()) m (fun _ m' => Q (0#64, ()) m') X ∨
-    lkDecExtSpec (rt, lit, ()) m (fun _ m' => Q (0#64, ()) m') X
+    lkDecExtUncondSpec (rt, lit, ()) m (fun _ m' => Q (0#64, ()) m') X
   | "lk_str_lit_to_ctor", [.bits 64, .bits 64], [.bits 64], _, m, Q, _ => Q (0#64, ()) m
   | "lk_nat_lit_to_ctor", [.bits 64, .bits 64, .bits 64], [.bits 64], _, m, Q, _ => Q (0#64, ()) m
   | "lk_expr_mk_const", [.bits 64, .bits 64, .bits 64], [.bits 64], (rt, nm, lvls, ()), m, Q, X =>
     let K := fun _ m1 =>
       lkDecCoreSpec (rt, nm, ()) m1 (fun _ m2 => Q (0#64, ()) m2) X ∨
-      lkDecExtSpec (rt, nm, ()) m1 (fun _ m2 => Q (0#64, ()) m2) X
-    lkDecCoreSpec (rt, lvls, ()) m K X ∨ lkDecExtSpec (rt, lvls, ()) m K X
+      lkDecExtUncondSpec (rt, nm, ()) m1 (fun _ m2 => Q (0#64, ()) m2) X
+    lkDecCoreSpec (rt, lvls, ()) m K X ∨ lkDecExtUncondSpec (rt, lvls, ()) m K X
   | "lk_expr_mk_app", [.bits 64, .bits 64, .bits 64], [.bits 64], (rt, f, a, ()), m, Q, X =>
     let K := fun _ m1 =>
       lkDecCoreSpec (rt, f, ()) m1 (fun _ m2 => Q (0#64, ()) m2) X ∨
-      lkDecExtSpec (rt, f, ()) m1 (fun _ m2 => Q (0#64, ()) m2) X
-    lkDecCoreSpec (rt, a, ()) m K X ∨ lkDecExtSpec (rt, a, ()) m K X
+      lkDecExtUncondSpec (rt, f, ()) m1 (fun _ m2 => Q (0#64, ()) m2) X
+    lkDecCoreSpec (rt, a, ()) m K X ∨ lkDecExtUncondSpec (rt, a, ()) m K X
   | "lk_expr_mk_proj", [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64],
       (rt, nm, _, e, ()), m, Q, X =>
     let K := fun _ m1 =>
       lkDecCoreSpec (rt, nm, ()) m1 (fun _ m2 => Q (0#64, ()) m2) X ∨
-      lkDecExtSpec (rt, nm, ()) m1 (fun _ m2 => Q (0#64, ()) m2) X
-    lkDecCoreSpec (rt, e, ()) m K X ∨ lkDecExtSpec (rt, e, ()) m K X
+      lkDecExtUncondSpec (rt, nm, ()) m1 (fun _ m2 => Q (0#64, ()) m2) X
+    lkDecCoreSpec (rt, e, ()) m K X ∨ lkDecExtUncondSpec (rt, e, ()) m K X
   | "lk_tc_mk_app_slice", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64],
       (rt, fn, _, _, _, ()), m, Q, X =>
     lkDecCoreSpec (rt, fn, ()) m (fun _ m' => Q (0#64, ()) m') X ∨
-    lkDecExtSpec (rt, fn, ()) m (fun _ m' => Q (0#64, ()) m') X
+    lkDecExtUncondSpec (rt, fn, ()) m (fun _ m' => Q (0#64, ()) m') X
   | "lk_apply_rev_args", [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64],
       (rt, fn, _, _, ()), m, Q, X =>
     lkDecCoreSpec (rt, fn, ()) m (fun _ m' => Q (0#64, ()) m') X ∨
-    lkDecExtSpec (rt, fn, ()) m (fun _ m' => Q (0#64, ()) m') X
+    lkDecExtUncondSpec (rt, fn, ()) m (fun _ m' => Q (0#64, ()) m') X
   | "lk_expr_instantiate", [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64], _, m, Q, _ =>
     Q (0#64, ()) m
   | "lk_expr_instantiate_lparams", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64],
@@ -925,21 +1040,21 @@ private theorem tcConcreteInvH_dec2 {cfg H R A Δ lps k a b F m} {Q : Post t1} {
     (hFr : LkExtFramed A F)
     (hm : (TcConcreteInvH cfg H (rcAdd1 (rcAdd1 R a) b) A Δ lps k ⋆ F) m)
     (hla : LkLiveObjAtH H a) (hlb : LkLiveObjAtH H b)
-    (hQ : ∀ H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (hQ : ∀ H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (TcConcreteInvH cfg H' R A Δ lps k ⋆ F) m' → Q (0#64, ()) m') :
     let K := fun _ m1 =>
       lkDecCoreSpec (cfg.rt, a, ()) m1 (fun _ m2 => Q (0#64, ()) m2) X ∨
-      lkDecExtSpec (cfg.rt, a, ()) m1 (fun _ m2 => Q (0#64, ()) m2) X
-    lkDecCoreSpec (cfg.rt, b, ()) m K X ∨ lkDecExtSpec (cfg.rt, b, ()) m K X := by
+      lkDecExtUncondSpec (cfg.rt, a, ()) m1 (fun _ m2 => Q (0#64, ()) m2) X
+    lkDecCoreSpec (cfg.rt, b, ()) m K X ∨ lkDecExtUncondSpec (cfg.rt, b, ()) m K X := by
   have ⟨_, _, hnd, _, _, hR⟩ := tcConcreteInvH_wf hm
-  have hRBase : ∀ p, rcSupp R p → LkLiveObjAtH H p :=
-    fun p hp => hR p (rcSupp_sub_add1 _ b p (rcSupp_sub_add1 R a p hp))
+  have hRBase : ∀ p, rcSupp (rcFull cfg.R_env R) p → LkLiveObjAtH H p :=
+    fun p hp => hR p (rcFSub _ b p (rcFSub R a p hp))
   refine tcConcreteInvH_dec hFr hm hlb fun _ H1 m1 hle1 hm1 => ?_
-  have hle01 : LkHeapLeOn (HeapReach H (rcSupp R)) H H1 :=
-    lkHeapLeOn_reach_weaken (rc_le_add1 R a) hle1
+  have hle01 : LkHeapLeOn (RcReach cfg H R) H H1 :=
+    lkHeapLeOn_rcReach_weaken (rc_le_add1 R a) hle1
   have hla1 : LkLiveObjAtH H1 a :=
     hla.elim Or.inl fun h1 => h1.elim (Or.inr ∘ Or.inl) fun ⟨oa, hoa⟩ =>
-      let ⟨oa', hoa', _⟩ := hle1 a oa (TwoZoneReach.root (rcAdd1_self_pos R a)) hoa
+      let ⟨oa', hoa', _⟩ := hle1 a oa (rcReach_self_add1 a) hoa
       Or.inr (Or.inr ⟨oa', hoa'⟩)
   exact tcConcreteInvH_dec hFr hm1 hla1 fun _ H2 m2 hle2 hm2 =>
     hQ H2 m2 (lkHeapLeOn_reach_trans hnd hRBase hle01 hle2) hm2
@@ -966,7 +1081,7 @@ private theorem liveLvlsIn_liveObjAtH {H : LkHeapMap} {p : BitVec 64} {us : List
     · cases hp
 
 /-- Concrete `WhnfRecAlgExt nvCfg nvCompiledΓ` over `TcConcreteInvH nvCfg` with ZERO `False.elim`
-mocks (every stolen handle is genuinely dropped via real `lkDecCoreSpec ∨ lkDecExtSpec`!). -/
+mocks (every stolen handle is dropped via real `lkDecCoreSpec ∨ lkDecExtUncondSpec`!). -/
 theorem nv_algExt : WhnfRecAlgExt nvCfg nvCompiledΓ where
   mapInsert_ok := fun H _ _ _ _ _ _ _ _ _ _ _ _ _ hm _ _ hQ =>
     hQ (0#32, ()) H _ (LkHeapLeOn.refl _ H) hm

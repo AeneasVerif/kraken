@@ -70,13 +70,13 @@ private theorem reach_trans_sub {H : LkHeapMap} {R : BitVec 64 → Nat} {a b : B
     HeapReach H (rcSupp R) b :=
   heapReach_sub_of_closed (heapClosed_reach H (rcSupp R)) (fun p (h : p = a) => h ▸ ha) b hab
 
-private theorem reach_of_add1 {H : LkHeapMap} {R : BitVec 64 → Nat} {x p : BitVec 64}
-    (h : HeapReach H (rcSupp R) p) : HeapReach H (rcSupp (rcAdd1 R x)) p :=
-  heapReach_mono_root (rcSupp_sub_add1 R x) p h
+private theorem reach_of_add1 {cfg : WhnfRecCfg} {H : LkHeapMap} {R : BitVec 64 → Nat}
+    {x p : BitVec 64} (h : RcReach cfg H R p) : RcReach cfg H (rcAdd1 R x) p :=
+  rcReach_add1 h
 
-private theorem reach_add1_self {H : LkHeapMap} {R : BitVec 64 → Nat} (x : BitVec 64) :
-    HeapReach H (rcSupp (rcAdd1 R x)) x :=
-  TwoZoneReach.root (rcAdd1_self_pos R x)
+private theorem reach_add1_self {cfg : WhnfRecCfg} {H : LkHeapMap} {R : BitVec 64 → Nat}
+    (x : BitVec 64) : RcReach cfg H (rcAdd1 R x) x :=
+  rcReach_self_add1 x
 
 private theorem reach_mono_leOn {H H' : LkHeapMap} {R : BitVec 64 → Nat} {p : BitVec 64}
     (hnd : LkHeapNoDanglingH H) (hR : ∀ q, rcSupp R q → LkLiveObjAtH H q)
@@ -136,14 +136,14 @@ theorem wRecIsDefEqExtH {cfg invH Γext Γc} (hext : ExtSub Γext Γc)
     (hl : WhnfRecLowerExtH cfg invH Γext) {H R A Δ lps k t s t' s' T F m onErr onOk}
     (hm : (invH H R A Δ lps k ⋆ F) m)
     (hDefEq : ∀ {Q'}, (invH H R A Δ lps k ⋆ F) m →
-      (∀ res H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+      (∀ res H' m', LkHeapLeOn (RcReach cfg H R) H H' →
         (invH H' R A Δ lps k ⋆ F) m' →
         (res ≠ 2#32 → res ≠ 0#32 → cfg.env.IsDefEq lps.length Δ.toVCtx t' s' T) →
         Q' (res, ()) m') →
       Γc "lk_tc_is_def_eq" t3 [i32] (cfg.tc, t, s, ()) m Q' (fun _ _ _ _ => False))
-    (herr : ∀ ec H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (herr : ∀ ec H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (invH H' R A Δ lps k ⋆ F) m' → onErr ec m')
-    (hok : ∀ b H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (hok : ∀ b H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (invH H' R A Δ lps k ⋆ F) m' →
       (b = true → cfg.env.IsDefEq lps.length Δ.toVCtx t' s' T) → onOk b m') :
     recIsDefEqExt Γc cfg.tc t s onErr onOk m := by
@@ -161,12 +161,12 @@ theorem wRecIsPropExtH {cfg invH Γext Γc} (hext : ExtSub Γext Γc)
     (hl : WhnfRecLowerExtH cfg invH Γext) {H R A Δ lps k e F m onErr onOk}
     (hm : (invH H R A Δ lps k ⋆ F) m)
     (hIsProp : ∀ {Q'}, (invH H R A Δ lps k ⋆ F) m →
-      (∀ res H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+      (∀ res H' m', LkHeapLeOn (RcReach cfg H R) H H' →
         (invH H' R A Δ lps k ⋆ F) m' → Q' (res, ()) m') →
       Γc "lk_tc_is_prop" t2 [i32] (cfg.tc, e, ()) m Q' (fun _ _ _ _ => False))
-    (herr : ∀ ec H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (herr : ∀ ec H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (invH H' R A Δ lps k ⋆ F) m' → onErr ec m')
-    (hok : ∀ b H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (hok : ∀ b H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (invH H' R A Δ lps k ⋆ F) m' → onOk b m') :
     recIsPropExt Γc cfg.tc e onErr onOk m := by
   dsimp only [recIsPropExt]
@@ -182,14 +182,14 @@ theorem wRecInferExtH {cfg invH Γext Γc} (hext : ExtSub Γext Γc)
     (hl : WhnfRecLowerExtH cfg invH Γext) {H R A Δ lps k e eE F m onErr onOk}
     (hFr : LkExtFramed A F) (hm : (invH H R A Δ lps k ⋆ F) m)
     (hInf : ∀ {Q'}, (invH H R A Δ lps k ⋆ F) m →
-      (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+      (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
         (r = 0#64 → (invH H' R A Δ lps k ⋆ F) m') →
         (r ≠ 0#64 → (invH H' (rcAdd1 R r) A Δ lps k ⋆ F) m' ∧
           TcInferPostH cfg.env cfg.lkenv lps H' Δ eE r) → Q' (r, ()) m') →
       Γc "lk_tc_infer" t2 t1 (cfg.tc, e, ()) m Q' (fun _ _ _ _ => False))
-    (herr : ∀ ec H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (herr : ∀ ec H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (invH H' R A Δ lps k ⋆ F) m' → onErr ec m')
-    (hok : ∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (hok : ∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (invH H' (rcAdd1 R r) A Δ lps k ⋆ F) m' →
       TcInferPostH cfg.env cfg.lkenv lps H' Δ eE r → onOk r m') :
     recInferExt Γc cfg.rt cfg.tc e onErr onOk m := by
@@ -206,22 +206,22 @@ theorem wRecWhnfMajorH {cfg invH Γext Γc} (hext : ExtSub Γext Γc)
     (hl : WhnfRecLowerExtH cfg invH Γext) {H R A Δ lps k e flags e' T F m onErr onOk}
     (hFr : LkExtFramed A F) (hm : (invH H R A Δ lps k ⋆ F) m)
     (hWhnf : ∀ {Q'}, (invH H R A Δ lps k ⋆ F) m →
-      (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+      (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
         (r = 0#64 → (invH H' R A Δ lps k ⋆ F) m') →
         (r ≠ 0#64 → (invH H' (rcAdd1 R r) A Δ lps k ⋆ F) m' ∧
           ∃ r', denVOfH cfg.env cfg.lkenv lps H' Δ r r' ∧
             cfg.env.IsDefEq lps.length Δ.toVCtx e' r' T) → Q' (r, ()) m') →
       Γc "lk_tc_whnf" t2 t1 (cfg.tc, e, ()) m Q' (fun _ _ _ _ => False))
     (hWhnfC : ∀ {cr' cp' Q'}, (invH H R A Δ lps k ⋆ F) m →
-      (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+      (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
         (r = 0#64 → (invH H' R A Δ lps k ⋆ F) m') →
         (r ≠ 0#64 → (invH H' (rcAdd1 R r) A Δ lps k ⋆ F) m' ∧
           ∃ r', denVOfH cfg.env cfg.lkenv lps H' Δ r r' ∧
             cfg.env.IsDefEq lps.length Δ.toVCtx e' r' T) → Q' (r, ()) m') →
       Γc "lk_tc_whnf_core" t2ii t1 (cfg.tc, e, cr', cp', ()) m Q' (fun _ _ _ _ => False))
-    (herr : ∀ ec H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (herr : ∀ ec H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (invH H' R A Δ lps k ⋆ F) m' → onErr ec m')
-    (hok : ∀ r r' H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (hok : ∀ r r' H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (invH H' (rcAdd1 R r) A Δ lps k ⋆ F) m' →
       denVOfH cfg.env cfg.lkenv lps H' Δ r r' →
       cfg.env.IsDefEq lps.length Δ.toVCtx e' r' T → onOk r m') :
@@ -246,12 +246,12 @@ abbrev MkNullaryOkH (cfg : WhnfRecCfg)
     (invH : LkHeapMap → (BitVec 64 → Nat) → AllocMap → VLCtx → List LkName → Nat → Mem 64 → Prop)
     (Γc : Env) (k : Nat) (Δ : VLCtx) (lps : List LkName) : Prop :=
   ∀ {H R A iv' ty np' indV' ty' w F m' Q'}, LkExtFramed A F → (invH H R A Δ lps k ⋆ F) m' →
-    LiveInductValIn H iv' indV' → HeapReach H (rcSupp R) iv' →
+    LiveInductValIn H iv' indV' → RcReach cfg H R iv' →
     IsKTargetInEnv cfg.env cfg.lkenv indV' → np'.toNat = indV'.numParams →
     HeadIsConstH H ty indV'.toConstantVal.name →
-    denVOfH cfg.env cfg.lkenv lps H Δ ty ty' → HeapReach H (rcSupp R) ty →
+    denVOfH cfg.env cfg.lkenv lps H Δ ty ty' → RcReach cfg H R ty →
     cfg.env.HasType lps.length Δ.toVCtx ty' (.sort w) →
-    (∀ ok hv nc err H' m'', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ ok hv nc err H' m'', LkHeapLeOn (RcReach cfg H R) H H' →
       ((ok = false ∨ hv = false) → (invH H' R A Δ lps k ⋆ F) m'') →
       (ok = true → hv = true → (invH H' (rcAdd1 R nc) A Δ lps k ⋆ F) m'' ∧
         ∃ ncE nc' T, LiveExprIn H' nc ncE ∧ TrExprS cfg.env cfg.lkenv lps Δ ncE nc' ∧
@@ -267,11 +267,11 @@ abbrev ExpandEtaOkH (cfg : WhnfRecCfg)
     (invH : LkHeapMap → (BitVec 64 → Nat) → AllocMap → VLCtx → List LkName → Nat → Mem 64 → Prop)
     (Γc : Env) (k : Nat) (Δ : VLCtx) (lps : List LkName) : Prop :=
   ∀ {H R A iv' eTy x indV' eTy' x' T F m' Q'}, LkExtFramed A F → (invH H R A Δ lps k ⋆ F) m' →
-    LiveInductValIn H iv' indV' → HeapReach H (rcSupp R) iv' →
+    LiveInductValIn H iv' indV' → RcReach cfg H R iv' →
     IsEtaStructInEnv cfg.env cfg.lkenv indV' →
     HeadIsConstH H eTy indV'.toConstantVal.name →
-    denVOfH cfg.env cfg.lkenv lps H Δ eTy eTy' → HeapReach H (rcSupp R) eTy →
-    denVOfH cfg.env cfg.lkenv lps H Δ x x' → HeapReach H (rcSupp R) x →
+    denVOfH cfg.env cfg.lkenv lps H Δ eTy eTy' → RcReach cfg H R eTy →
+    denVOfH cfg.env cfg.lkenv lps H Δ x x' → RcReach cfg H R x →
     cfg.env.HasType lps.length Δ.toVCtx x' eTy' → cfg.env.HasType lps.length Δ.toVCtx x' T →
     ExpDefEqQH cfg invH H R A k Δ lps x' T F Q' →
     Γc "lean__tc_expand_eta_struct" t5 tExpE (cfg.rt, cfg.tc, iv', eTy, x, ()) m' Q'
@@ -281,9 +281,9 @@ abbrev ToCnstrWhenKOkH (cfg : WhnfRecCfg)
     (invH : LkHeapMap → (BitVec 64 → Nat) → AllocMap → VLCtx → List LkName → Nat → Mem 64 → Prop)
     (Γc : Env) (k : Nat) (Δ : VLCtx) (lps : List LkName) : Prop :=
   ∀ {H R A iv np x flags indV x' T F m' Q'}, LkExtFramed A F → (invH H R A Δ lps k ⋆ F) m' →
-    LiveInductValIn H iv indV → HeapReach H (rcSupp R) iv →
+    LiveInductValIn H iv indV → RcReach cfg H R iv →
     IsKTargetInEnv cfg.env cfg.lkenv indV → np.toNat = indV.numParams →
-    denVOfH cfg.env cfg.lkenv lps H Δ x x' → HeapReach H (rcSupp R) x →
+    denVOfH cfg.env cfg.lkenv lps H Δ x x' → RcReach cfg H R x →
     cfg.env.HasType lps.length Δ.toVCtx x' T →
     ExpDefEqQH cfg invH H R A k Δ lps x' T F Q' →
     Γc "lean__tc_to_cnstr_when_K" recT5i tExpE (cfg.rt, cfg.tc, iv, np, x, flags, ()) m' Q'
@@ -293,9 +293,9 @@ abbrev ToCnstrWhenStructOkH (cfg : WhnfRecCfg)
     (invH : LkHeapMap → (BitVec 64 → Nat) → AllocMap → VLCtx → List LkName → Nat → Mem 64 → Prop)
     (Γc : Env) (k : Nat) (Δ : VLCtx) (lps : List LkName) : Prop :=
   ∀ {H R A iv x flags indV x' T F m' Q'}, LkExtFramed A F → (invH H R A Δ lps k ⋆ F) m' →
-    LiveInductValIn H iv indV → HeapReach H (rcSupp R) iv →
+    LiveInductValIn H iv indV → RcReach cfg H R iv →
     cfg.lkenv.find? indV.toConstantVal.name = some (.inductInfo indV) →
-    denVOfH cfg.env cfg.lkenv lps H Δ x x' → HeapReach H (rcSupp R) x →
+    denVOfH cfg.env cfg.lkenv lps H Δ x x' → RcReach cfg H R x →
     cfg.env.HasType lps.length Δ.toVCtx x' T →
     ExpDefEqQH cfg invH H R A k Δ lps x' T F Q' →
     Γc "lean__tc_to_cnstr_when_structure" recT4i tExpE (cfg.rt, cfg.tc, iv, x, flags, ()) m' Q'
@@ -313,8 +313,8 @@ theorem reduce_proj_core_deep_wp {cfg invH Γext Γc}
     (hext : ExtSub Γext Γc)
     {H R A k Δ lps c sn idx snN idxN inner' innerTy c' proj' projTy Aty F m Q}
     (hFr : LkExtFramed A F) (hm : (invH H R A Δ lps k ⋆ F) m)
-    (hd : denVOfH cfg.env cfg.lkenv lps H Δ c c') (hrc : HeapReach H (rcSupp R) c)
-    (hsn : LiveNameIn H sn snN) (hrsn : HeapReach H (rcSupp R) sn) (hidx : idx.toNat = idxN)
+    (hd : denVOfH cfg.env cfg.lkenv lps H Δ c c') (hrc : RcReach cfg H R c)
+    (hsn : LiveNameIn H sn snN) (hrsn : RcReach cfg H R sn) (hidx : idx.toNat = idxN)
     (hdeqC : cfg.env.IsDefEq lps.length Δ.toVCtx inner' c' innerTy)
     (htrP : TrProj cfg.env cfg.lkenv lps.length Δ.toVCtx snN idxN inner' innerTy proj' projTy)
     (hprojT : cfg.env.HasType lps.length Δ.toVCtx proj' Aty)
@@ -325,11 +325,11 @@ theorem reduce_proj_core_deep_wp {cfg invH Γext Γc}
   have hBody : ∀ (ownC cur : BitVec 64) (cur' : VExpr) (H0 : LkHeapMap) (R0 : BitVec 64 → Nat)
       (m0 : Mem 64),
       (R0 = R ∧ ownC = 1#64 ∨ R0 = rcAdd1 R ownC) →
-      LkHeapLeOn (HeapReach H (rcSupp R)) H H0 →
+      LkHeapLeOn (RcReach cfg H R) H H0 →
       (invH H0 R0 A Δ lps k ⋆ F) m0 →
       LkLiveObjAtH H0 ownC →
       denVOfH cfg.env cfg.lkenv lps H0 Δ cur cur' →
-      HeapReach H0 (rcSupp R0) cur →
+      RcReach cfg H0 R0 cur →
       cfg.env.IsDefEq lps.length Δ.toVCtx inner' cur' innerTy →
       leanTcReduceProjCoreBody Γc cfg.rt cfg.tc sn idx ownC cur Q m0 := by
     intro ownC cur cur' H0 R0 m0 hR0eq hle0 hm0 hownLive ⟨curE, hdCur, htrCur⟩ hrCur hdeqCur
@@ -342,7 +342,7 @@ theorem reduce_proj_core_deep_wp {cfg invH Γext Γc}
         (R0 = R ∧ ownC = 1#64 → (invH H1 Rbase A Δ lps k ⋆ F) m1) →
         (R0 = rcAdd1 R ownC → (invH H1 (rcAdd1 Rbase ownC) A Δ lps k ⋆ F) m1 ∧
           LkLiveObjAtH H1 ownC) →
-        (∀ H2 m2, LkHeapLeOn (HeapReach H1 (rcSupp Rbase)) H1 H2 →
+        (∀ H2 m2, LkHeapLeOn (RcReach cfg H1 Rbase) H1 H2 →
           (invH H2 Rbase A Δ lps k ⋆ F) m2 → cont m2) →
         cDec Γc cfg.rt ownC cont m1 := by
       intro H1 Rbase m1 cont hcase1 hcase2 hcont
@@ -365,7 +365,8 @@ theorem reduce_proj_core_deep_wp {cfg invH Γext Γc}
           fun H2 m4 hle2 hm4 =>
             hQ false false 0#64 ec H2 m4
               (lkHeapLeOn_reach_trans hnd hR hle0 (lkHeapLeOn_reach_trans hnd0
-                (fun p hp => hR0 p (Nat.lt_of_lt_of_le hp (hRleR0 p))) hle1.to_on hle2))
+                (fun p hp => hR0 p (Nat.lt_of_lt_of_le hp (rcFull_le_of_le cfg.R_env hRleR0 p)))
+                hle1.to_on hle2))
               (fun _ => hm4) (fun hc => by cases hc)
         exact (liveFootprint_mono_on (liveFootprint_reach hnd0 hR0) hle1.to_on).1 ownC
           (by rw [h]; exact reach_add1_self ownC))
@@ -374,7 +375,7 @@ theorem reduce_proj_core_deep_wp {cfg invH Γext Γc}
     rw [ite_eq_right hmk0]
     let A1 := bufA A data capB
     let F1 := bufF data capB argPtrs F
-    have hCleanFail : ∀ ok ec H1 m2, LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H1 →
+    have hCleanFail : ∀ ok ec H1 m2, LkHeapLeOn (RcReach cfg H0 R0) H0 H1 →
         (invH H1 R0 A1 Δ lps k ⋆ F1) m2 →
         cCall0 Γc "lk_tc_u64_vec_free" t2 (cfg.rt, data, ())
           (cDec Γc cfg.rt ownC (fun m' => Q (ok, false, 0#64, ec, ()) m')) m2 :=
@@ -384,8 +385,8 @@ theorem reduce_proj_core_deep_wp {cfg invH Γext Γc}
         fun H2 m4 hle2 hm4 =>
           hQ ok false 0#64 ec H2 m4
             (lkHeapLeOn_reach_trans hnd hR hle0 (lkHeapLeOn_reach_trans hnd0
-              (fun p hp => hR0 p (Nat.lt_of_lt_of_le hp (hRleR0 p)))
-              (lkHeapLeOn_reach_weaken hRleR0 hle1) hle2))
+              (fun p hp => hR0 p (Nat.lt_of_lt_of_le hp (rcFull_le_of_le cfg.R_env hRleR0 p)))
+              (lkHeapLeOn_rcReach_weaken hRleR0 hle1) hle2))
             (fun _ => hm4) (fun _ hc => by cases hc)
       exact (liveFootprint_mono_on (liveFootprint_reach hnd0 hR0) hle1).1 ownC
         (by rw [h]; exact reach_add1_self ownC)
@@ -455,10 +456,11 @@ theorem reduce_proj_core_deep_wp {cfg invH Γext Γc}
               fun H2 m5 hleDec hm5 => ?_
             · exact (liveFootprint_mono_on (liveFootprint_reach hnd0 hR0) hleInc.to_on).1 ownC
                 (by rw [h]; exact reach_add1_self ownC)
-            · have hleTotal : LkHeapLeOn (HeapReach H (rcSupp R)) H H2 :=
+            · have hleTotal : LkHeapLeOn (RcReach cfg H R) H H2 :=
                 lkHeapLeOn_reach_trans hnd hR hle0 (lkHeapLeOn_reach_trans hnd0
-                  (fun p hp => hR0 p (Nat.lt_of_lt_of_le hp (hRleR0 p))) hleInc.to_on
-                  (lkHeapLeOn_reach_weaken (rc_le_add1 R argP) hleDec))
+                  (fun p hp => hR0 p (Nat.lt_of_lt_of_le hp (rcFull_le_of_le cfg.R_env hRleR0 p)))
+                  hleInc.to_on
+                  (lkHeapLeOn_rcReach_weaken (rc_le_add1 R argP) hleDec))
               refine hQ true true argP 0#32 H2 m5 hleTotal (fun hc => by cases hc <;> cases ‹_›)
                 fun _ _ => ⟨hm5, ?_⟩
               obtain ⟨hd', argVs, hlenV, htrHd, htrArgs, hcurEq⟩ :=
@@ -509,8 +511,8 @@ theorem reduce_proj_core_deep_wp {cfg invH Γext Γc}
         wcall hext (hl.dec_one_ok H3 R A Δ lps k F m3 _ hm3 fun _ m4 hm4 =>
           hQ false false 0#64 errW H3 m4
             (lkHeapLeOn_reach_trans hnd hR hle1 (lkHeapLeOn_reach_trans hnd1
-              (fun p hp => hR1 p (rcSupp_sub_add1 R scRaw p hp))
-              (lkHeapLeOn_reach_weaken (rc_le_add1 R scRaw) hle2) hle3))
+              (fun p hp => hR1 p (rcFSub R scRaw p hp))
+              (lkHeapLeOn_rcReach_weaken (rc_le_add1 R scRaw) hle2) hle3))
             (fun _ => hm4) (fun hc => by cases hc))
       · simp only [Bool.true_eq_false, ↓reduceIte]
         obtain ⟨hm2, wc', hdWc, hdeqWc⟩ := hokW rfl
@@ -524,13 +526,13 @@ theorem reduce_proj_core_deep_wp {cfg invH Γext Γc}
             (reach_add1_self scRaw)
         wcall hext (hl.dec_ok H2 (rcAdd1 R wc) A Δ lps k scRaw F m4 _ hFr hm4 hscLive2
           fun _ H3 m5 hle3 hm5 => ?_)
-        have hle03 : LkHeapLeOn (HeapReach H (rcSupp R)) H H3 :=
+        have hle03 : LkHeapLeOn (RcReach cfg H R) H H3 :=
           lkHeapLeOn_reach_trans hnd hR hle1 (lkHeapLeOn_reach_trans hnd1
-            (fun p hp => hR1 p (rcSupp_sub_add1 R scRaw p hp))
-            (lkHeapLeOn_reach_weaken (rc_le_add1 R scRaw) hle2)
-            (lkHeapLeOn_reach_weaken (rc_le_add1 R wc) hle3))
+            (fun p hp => hR1 p (rcFSub R scRaw p hp))
+            (lkHeapLeOn_rcReach_weaken (rc_le_add1 R scRaw) hle2)
+            (lkHeapLeOn_rcReach_weaken (rc_le_add1 R wc) hle3))
         have hdWc3 : denVOfH cfg.env cfg.lkenv lps H3 Δ wc wc' :=
-          denVOfH_mono_on hle3 (heapClosed_reach H2 (rcSupp (rcAdd1 R wc)))
+          denVOfH_mono_on hle3 (rcReach_closed cfg H2 (rcAdd1 R wc))
             (reach_add1_self wc) hdWc
         exact hBody wc wc wc' H3 (rcAdd1 R wc) m5 (Or.inr rfl) hle03 hm5
           (liveExprIn_liveObjAtH hdWc3.choose_spec.1) hdWc3 (reach_add1_self wc)
@@ -551,14 +553,14 @@ private theorem binNat_args_prefix {cfg invH Γext Γc}
     {H R A k Δ lps e fnm a1E a2E e' Aty F m} {Q : Post tExpOE}
     (hFr : LkExtFramed A F) (hm : (invH H R A Δ lps k ⋆ F) m)
     (hd : LiveExprIn H e (.app (.app (.const fnm []) a1E) a2E))
-    (hre : HeapReach H (rcSupp R) e)
+    (hre : RcReach cfg H R e)
     (htr : TrExprS cfg.env cfg.lkenv lps Δ (.app (.app (.const fnm []) a1E) a2E) e')
     (heT : cfg.env.HasType lps.length Δ.toVCtx e' Aty)
     (hWhnf : WhnfFnOkH cfg invH Γc k Δ lps)
     (hQ : OptDefEqQH cfg invH H R A k Δ lps e' Aty F Q)
     {cont : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop}
     (hcont : ∀ arg1 arg2 v1 v2 n1 n2 H2 m2,
-      LkHeapLeOn (HeapReach H (rcSupp R)) H H2 →
+      LkHeapLeOn (RcReach cfg H R) H H2 →
       (invH H2 (rcAdd1 (rcAdd1 R arg1) arg2) A Δ lps k ⋆ F) m2 →
       LkLiveObjAtH H2 arg1 → LkLiveObjAtH H2 arg2 →
       LiveNatIn H2 v1 n1 → LiveNatIn H2 v2 n2 →
@@ -592,7 +594,7 @@ private theorem binNat_args_prefix {cfg invH Γext Γc}
         obtain ⟨B1, _, _, ha1T, _⟩ := hmE.app_inv hwf hf1T
         refine wGetAppFnH hext hl hm hd fun ef hdEf href => ?_
         refine wGetAppArgH hext hl hm hdEf fun a1 hdA1 hra1 => ?_
-        have hra1R : HeapReach H (rcSupp R) a1 := reach_trans_sub (reach_trans_sub hre href) hra1
+        have hra1R : RcReach cfg H R a1 := reach_trans_sub (reach_trans_sub hre href) hra1
         refine cCall_intro (hWhnf hFr hm hdA1 hra1R htrA1 ha1T
           fun ok1 arg1 err1 H1 m1 hle1 hfail1 hok1 => ?_)
         dsimp only; cases ok1
@@ -614,10 +616,10 @@ private theorem binNat_args_prefix {cfg invH Γext Γc}
             have ha1Eq : a1' = trNatLit n1 := heq1 a1' htrA1'
             have hdE1 : LiveExprIn H1 e (.app (.app (.const fnm []) a1E) a2E) :=
               liveExpr_step hle1 hre hd
-            have hre1 : HeapReach H1 (rcSupp (rcAdd1 R arg1)) e :=
+            have hre1 : RcReach cfg H1 (rcAdd1 R arg1) e :=
               reach_of_add1 (reach_mono_leOn hnd hR hle1 hre)
             refine wGetAppArgH hext hl hm1 hdE1 fun a2 hdA2 hra2 => ?_
-            have hra2R : HeapReach H1 (rcSupp (rcAdd1 R arg1)) a2 := reach_trans_sub hre1 hra2
+            have hra2R : RcReach cfg H1 (rcAdd1 R arg1) a2 := reach_trans_sub hre1 hra2
             refine cCall_intro (hWhnf hFr hm1 hdA2 hra2R htrA2 ha2T
               fun ok2 arg2 err2 H2 m2 hle2 hfail2 hok2 => ?_)
             dsimp only; cases ok2
@@ -630,8 +632,8 @@ private theorem binNat_args_prefix {cfg invH Γext Γc}
                 fun _ H3 m3 hle3 hm3 =>
                   hQ false false 0#64 err2 H3 m3
                     (lkHeapLeOn_reach_trans hnd hR hle1 (lkHeapLeOn_reach_trans hnd1
-                      (fun p hp => hR1 p (rcSupp_sub_add1 R arg1 p hp))
-                      (lkHeapLeOn_reach_weaken (rc_le_add1 R arg1) hle2) hle3))
+                      (fun p hp => hR1 p (rcFSub R arg1 p hp))
+                      (lkHeapLeOn_rcReach_weaken (rc_le_add1 R arg1) hle2) hle3))
                     (fun _ => hm3) fun hc => by cases hc)
             · simp only [Bool.true_eq_false, ↓reduceIte]
               obtain ⟨hm2, a2', ⟨a2E', hdA2', htrA2'⟩, hdeq2⟩ := hok2 rfl
@@ -642,25 +644,25 @@ private theorem binNat_args_prefix {cfg invH Γext Γc}
               have harg1L2 : LkLiveObjAtH H2 arg1 :=
                 (liveFootprint_mono_on (liveFootprint_reach hnd1 hR1) hle2).1 arg1
                   (reach_add1_self arg1)
-              have hle02 : LkHeapLeOn (HeapReach H (rcSupp R)) H H2 :=
+              have hle02 : LkHeapLeOn (RcReach cfg H R) H H2 :=
                 lkHeapLeOn_reach_trans hnd hR hle1
-                  (lkHeapLeOn_reach_weaken (rc_le_add1 R arg1) hle2)
+                  (lkHeapLeOn_rcReach_weaken (rc_le_add1 R arg1) hle2)
               dsimp only; by_cases hv20 : v2 = 0#64
               · rw [ite_eq_left hv20]
                 wcall hext (hl.dec_ok H2 (rcAdd1 R arg1) A Δ lps k arg2 F m2 _ hFr hm2
                   (liveExprIn_liveObjAtH hdA2') fun _ H3 m3 hle3 hm3 => ?_)
                 have harg1L3 : LkLiveObjAtH H3 arg1 :=
                   (liveFootprint_mono_on (liveFootprint_reach hnd2
-                    (fun p hp => hR2 p (rcSupp_sub_add1 (rcAdd1 R arg1) arg2 p hp))) hle3).1 arg1
+                    (fun p hp => hR2 p (rcFSub (rcAdd1 R arg1) arg2 p hp))) hle3).1 arg1
                     (reach_add1_self arg1)
                 wcall hext (hl.dec_ok H3 R A Δ lps k arg1 F m3 _ hFr hm3 harg1L3
                   fun _ H4 m4 hle4 hm4 =>
                     hQ true false 0#64 0#32 H4 m4
                       (lkHeapLeOn_reach_trans hnd hR hle02
                         (lkHeapLeOn_reach_trans hnd2
-                          (fun p hp => hR2 p (rcSupp_sub_add1 (rcAdd1 R arg1) arg2 p
-                            (rcSupp_sub_add1 R arg1 p hp)))
-                          (lkHeapLeOn_reach_weaken (rc_le_add1 R arg1) hle3) hle4))
+                          (fun p hp => hR2 p (rcFSub (rcAdd1 R arg1) arg2 p
+                            (rcFSub R arg1 p hp)))
+                          (lkHeapLeOn_rcReach_weaken (rc_le_add1 R arg1) hle3) hle4))
                       (fun _ => hm4) fun _ hc => by cases hc)
               · rw [ite_eq_right hv20]
                 obtain ⟨n2, hdn2, _, heq2⟩ := hv2 hv20
@@ -675,8 +677,9 @@ private theorem binNat_args_prefix {cfg invH Γext Γc}
 private theorem binNat_drop2_fail {cfg invH Γext Γc}
     (hl : WhnfRecLowerExtH cfg invH Γext) (hext : ExtSub Γext Γc)
     {H H2 : LkHeapMap} {R : BitVec 64 → Nat} {A k Δ lps arg1 arg2 ec e' Aty F m2 Q}
-    (hFr : LkExtFramed A F) (hnd : LkHeapNoDanglingH H) (hR : ∀ p, rcSupp R p → LkLiveObjAtH H p)
-    (hle02 : LkHeapLeOn (HeapReach H (rcSupp R)) H H2)
+    (hFr : LkExtFramed A F) (hnd : LkHeapNoDanglingH H)
+    (hR : ∀ p, rcSupp (rcFull cfg.R_env R) p → LkLiveObjAtH H p)
+    (hle02 : LkHeapLeOn (RcReach cfg H R) H H2)
     (hm2 : (invH H2 (rcAdd1 (rcAdd1 R arg1) arg2) A Δ lps k ⋆ F) m2)
     (_h1L : LkLiveObjAtH H2 arg1) (h2L : LkLiveObjAtH H2 arg2)
     (hQ : OptDefEqQH cfg invH H R A k Δ lps e' Aty F Q) :
@@ -686,20 +689,21 @@ private theorem binNat_drop2_fail {cfg invH Γext Γc}
     fun _ H3 m3 hle3 hm3 => ?_)
   have h1L3 : LkLiveObjAtH H3 arg1 :=
     (liveFootprint_mono_on (liveFootprint_reach hnd2
-      (fun p hp => hR2 p (rcSupp_sub_add1 (rcAdd1 R arg1) arg2 p hp))) hle3).1 arg1
+      (fun p hp => hR2 p (rcFSub (rcAdd1 R arg1) arg2 p hp))) hle3).1 arg1
       (reach_add1_self arg1)
   wcall hext (hl.dec_ok H3 R A Δ lps k arg1 F m3 _ hFr hm3 h1L3 fun _ H4 m4 hle4 hm4 =>
     hQ false false 0#64 ec H4 m4
       (lkHeapLeOn_reach_trans hnd hR hle02 (lkHeapLeOn_reach_trans hnd2
-        (fun p hp => hR2 p (rcSupp_sub_add1 (rcAdd1 R arg1) arg2 p (rcSupp_sub_add1 R arg1 p hp)))
-        (lkHeapLeOn_reach_weaken (rc_le_add1 R arg1) hle3) hle4))
+        (fun p hp => hR2 p (rcFSub (rcAdd1 R arg1) arg2 p (rcFSub R arg1 p hp)))
+        (lkHeapLeOn_rcReach_weaken (rc_le_add1 R arg1) hle3) hle4))
       (fun _ => hm4) fun hc => by cases hc)
 
 private theorem binNat_drop2_ret {cfg invH Γext Γc}
     (hl : WhnfRecLowerExtH cfg invH Γext) (hext : ExtSub Γext Γc)
     {H H2 : LkHeapMap} {R : BitVec 64 → Nat} {A k Δ lps arg1 arg2 res rE r' e' Aty F m2 Q}
-    (hFr : LkExtFramed A F) (hnd : LkHeapNoDanglingH H) (hR : ∀ p, rcSupp R p → LkLiveObjAtH H p)
-    (hle02 : LkHeapLeOn (HeapReach H (rcSupp R)) H H2)
+    (hFr : LkExtFramed A F) (hnd : LkHeapNoDanglingH H)
+    (hR : ∀ p, rcSupp (rcFull cfg.R_env R) p → LkLiveObjAtH H p)
+    (hle02 : LkHeapLeOn (RcReach cfg H R) H H2)
     (hm2 : (invH H2 (rcAdd1 (rcAdd1 (rcAdd1 R arg1) arg2) res) A Δ lps k ⋆ F) m2)
     (_h1L : LkLiveObjAtH H2 arg1) (h2L : LkLiveObjAtH H2 arg2)
     (hdRes : LiveExprIn H2 res rE) (htrR : TrExprS cfg.env cfg.lkenv lps Δ rE r')
@@ -716,7 +720,7 @@ private theorem binNat_drop2_ret {cfg invH Γext Γc}
     fun _ H3 m3 hle3 hm3 => ?_)
   have h1L3 : LkLiveObjAtH H3 arg1 :=
     (liveFootprint_mono_on (liveFootprint_reach hnd2
-      (fun p hp => hR2 p (rcSupp_sub_add1 (rcAdd1 (rcAdd1 R res) arg1) arg2 p hp))) hle3).1 arg1
+      (fun p hp => hR2 p (rcFSub (rcAdd1 (rcAdd1 R res) arg1) arg2 p hp))) hle3).1 arg1
       (reach_add1_self arg1)
   have hdRes3 : LiveExprIn H3 res rE :=
     liveExpr_step hle3 (reach_of_add1 (reach_add1_self res)) hdRes
@@ -724,12 +728,12 @@ private theorem binNat_drop2_ret {cfg invH Γext Γc}
   wcall hext (hl.dec_ok H3 (rcAdd1 R res) A Δ lps k arg1 F m3 _ hFr hm3 h1L3
     fun _ H4 m4 hle4 hm4 => ?_)
   have hdRes4 : LiveExprIn H4 res rE := liveExpr_step hle4 (reach_add1_self res) hdRes3
-  have hle04 : LkHeapLeOn (HeapReach H (rcSupp R)) H H4 :=
+  have hle04 : LkHeapLeOn (RcReach cfg H R) H H4 :=
     lkHeapLeOn_reach_trans hnd hR hle02 (lkHeapLeOn_reach_trans hnd2
-      (fun p hp => hR2 p (rcSupp_sub_add1 _ arg2 p (rcSupp_sub_add1 _ arg1 p
-        (rcSupp_sub_add1 R res p hp))))
-      (lkHeapLeOn_reach_weaken (fun p => by unfold rcAdd1; omega) hle3)
-      (lkHeapLeOn_reach_weaken (rc_le_add1 R res) hle4))
+      (fun p hp => hR2 p (rcFSub _ arg2 p (rcFSub _ arg1 p
+        (rcFSub R res p hp))))
+      (lkHeapLeOn_rcReach_weaken (fun p => by unfold rcAdd1; omega) hle3)
+      (lkHeapLeOn_rcReach_weaken (rc_le_add1 R res) hle4))
   exact hQ true true res 0#32 H4 m4 hle04 (fun hc => by cases hc <;> cases ‹_›)
     fun _ _ => ⟨hm4, r', ⟨rE, hdRes4, htrR⟩, hdeq⟩
 
@@ -737,8 +741,9 @@ private theorem binNat_do_arith {cfg invH Γext Γc}
     (hmE : TcEnvMetaPure cfg.env cfg.lkenv)
     (hl : WhnfRecLowerExtH cfg invH Γext) (hext : ExtSub Γext Γc)
     {H H2 : LkHeapMap} {R : BitVec 64 → Nat} {A k Δ lps op arg1 arg2 v1 v2 n1 n2 fnm e' Aty F m2 Q}
-    (hFr : LkExtFramed A F) (hnd : LkHeapNoDanglingH H) (hR : ∀ p, rcSupp R p → LkLiveObjAtH H p)
-    (hle02 : LkHeapLeOn (HeapReach H (rcSupp R)) H H2)
+    (hFr : LkExtFramed A F) (hnd : LkHeapNoDanglingH H)
+    (hR : ∀ p, rcSupp (rcFull cfg.R_env R) p → LkLiveObjAtH H p)
+    (hle02 : LkHeapLeOn (RcReach cfg H R) H H2)
     (hm2 : (invH H2 (rcAdd1 (rcAdd1 R arg1) arg2) A Δ lps k ⋆ F) m2)
     (hdn1 : LiveNatIn H2 v1 n1) (hdn2 : LiveNatIn H2 v2 n2)
     (hop : op = 2#32 ∨ op = 3#32 ∨ op = 4#32 ∨ op = 5#32 ∨ op = 6#32 ∨ op = 7#32 ∨
@@ -768,9 +773,9 @@ private theorem binNat_do_arith {cfg invH Γext Γc}
       (reach_of_add1 (reach_add1_self arg1))
   have h2L3 : LkLiveObjAtH H3 arg2 :=
     (liveFootprint_mono_on (liveFootprint_reach hnd2 hR2) hle3).1 arg2 (reach_add1_self arg2)
-  have hle03 : LkHeapLeOn (HeapReach H (rcSupp R)) H H3 :=
+  have hle03 : LkHeapLeOn (RcReach cfg H R) H H3 :=
     lkHeapLeOn_reach_trans hnd hR hle02
-      (lkHeapLeOn_reach_weaken (fun p => by unfold rcAdd1; omega) hle3)
+      (lkHeapLeOn_rcReach_weaken (fun p => by unfold rcAdd1; omega) hle3)
   refine wAdoptExprH hext hl h0
     (fun ec H4 m4 hle4 hm4 =>
       binNat_drop2_fail hl hext hFr hnd hR
@@ -794,7 +799,7 @@ theorem reduce_bin_nat_op_deep_wp {cfg invH Γext Γc}
     {H R A k Δ lps op e cs fnm a1E a2E e' Aty F m Q}
     (hFr : LkExtFramed A F) (hm : (invH H R A Δ lps k ⋆ F) m)
     (hd : LiveExprIn H e (.app (.app (.const fnm []) a1E) a2E))
-    (hre : HeapReach H (rcSupp R) e)
+    (hre : RcReach cfg H R e)
     (hop : LkNatBinOpMatch fnm op)
     (htr : TrExprS cfg.env cfg.lkenv lps Δ (.app (.app (.const fnm []) a1E) a2E) e')
     (heT : cfg.env.HasType lps.length Δ.toVCtx e' Aty)
@@ -841,9 +846,9 @@ theorem reduce_bin_nat_op_deep_wp {cfg invH Γext Γc}
       (reach_of_add1 (reach_add1_self arg1))
   have h2L3 : LkLiveObjAtH H3 arg2 :=
     (liveFootprint_mono_on (liveFootprint_reach hnd2 hR2) hle3).1 arg2 (reach_add1_self arg2)
-  have hle03 : LkHeapLeOn (HeapReach H (rcSupp R)) H H3 :=
+  have hle03 : LkHeapLeOn (RcReach cfg H R) H H3 :=
     lkHeapLeOn_reach_trans hnd hR hle02
-      (lkHeapLeOn_reach_weaken (fun p => by unfold rcAdd1; omega) hle3)
+      (lkHeapLeOn_rcReach_weaken (fun p => by unfold rcAdd1; omega) hle3)
   refine wAdoptExprH hext hl h0
     (fun ec H4 m4 hle4 hm4 =>
       binNat_drop2_fail hl hext hFr hnd hR (lkHeapLeOn_reach_trans hnd hR hle03 hle4.to_on) hm4
@@ -880,12 +885,12 @@ theorem reduce_bin_nat_op_deep_wp {cfg invH Γext Γc}
         (liveExprIn_liveObjAtH hdRes) fun _ H4 m5 hle4 hm5 => ?_)
       exact binNat_drop2_fail hl hext hFr hnd hR
         (lkHeapLeOn_reach_trans hnd hR hle03
-          (lkHeapLeOn_reach_weaken (fun p => by unfold rcAdd1; omega) hle4)) hm5
+          (lkHeapLeOn_rcReach_weaken (fun p => by unfold rcAdd1; omega) hle4)) hm5
         ((liveFootprint_mono_on (liveFootprint_reach hnd3
-          (fun p hp => hR3 p (rcSupp_sub_add1 _ rRaw p hp))) hle4).1 arg1
+          (fun p hp => hR3 p (rcFSub _ rRaw p hp))) hle4).1 arg1
           (reach_of_add1 (reach_add1_self arg1)))
         ((liveFootprint_mono_on (liveFootprint_reach hnd3
-          (fun p hp => hR3 p (rcSupp_sub_add1 _ rRaw p hp))) hle4).1 arg2
+          (fun p hp => hR3 p (rcFSub _ rRaw p hp))) hle4).1 arg2
           (reach_add1_self arg2)) hQ
     · rw [ite_eq_right hok0]; exact hRetOk m4 hm4
 
@@ -898,7 +903,7 @@ theorem reduce_pow_deep_wp {cfg invH Γext Γc}
     {H R A k Δ lps e fnm a1E a2E e' Aty F m Q}
     (hFr : LkExtFramed A F) (hm : (invH H R A Δ lps k ⋆ F) m)
     (hd : LiveExprIn H e (.app (.app (.const fnm []) a1E) a2E))
-    (hre : HeapReach H (rcSupp R) e)
+    (hre : RcReach cfg H R e)
     (hfnm : fnm = lkStrName2 "Nat" "pow")
     (htr : TrExprS cfg.env cfg.lkenv lps Δ (.app (.app (.const fnm []) a1E) a2E) e')
     (heT : cfg.env.HasType lps.length Δ.toVCtx e' Aty)
@@ -981,7 +986,7 @@ theorem reduce_shiftLeft_deep_wp {cfg invH Γext Γc}
     {H R A k Δ lps e fnm a1E a2E e' Aty F m Q}
     (hFr : LkExtFramed A F) (hm : (invH H R A Δ lps k ⋆ F) m)
     (hd : LiveExprIn H e (.app (.app (.const fnm []) a1E) a2E))
-    (hre : HeapReach H (rcSupp R) e)
+    (hre : RcReach cfg H R e)
     (hfnm : fnm = lkStrName2 "Nat" "shiftLeft")
     (htr : TrExprS cfg.env cfg.lkenv lps Δ (.app (.app (.const fnm []) a1E) a2E) e')
     (heT : cfg.env.HasType lps.length Δ.toVCtx e' Aty)
@@ -1064,7 +1069,7 @@ theorem reduce_bin_nat_pred_deep_wp {cfg invH Γext Γc}
     {H R A k Δ lps op e fnm a1E a2E e' Aty F m Q}
     (hFr : LkExtFramed A F) (hm : (invH H R A Δ lps k ⋆ F) m)
     (hd : LiveExprIn H e (.app (.app (.const fnm []) a1E) a2E))
-    (hre : HeapReach H (rcSupp R) e)
+    (hre : RcReach cfg H R e)
     (hop : LkNatPredMatch fnm op)
     (htr : TrExprS cfg.env cfg.lkenv lps Δ (.app (.app (.const fnm []) a1E) a2E) e')
     (heT : cfg.env.HasType lps.length Δ.toVCtx e' Aty)
@@ -1096,9 +1101,9 @@ theorem reduce_bin_nat_pred_deep_wp {cfg invH Γext Γc}
       (reach_of_add1 (reach_add1_self arg1))
   have h2L3 : LkLiveObjAtH H3 arg2 :=
     (liveFootprint_mono_on (liveFootprint_reach hnd2 hR2) hle3).1 arg2 (reach_add1_self arg2)
-  have hle03 : LkHeapLeOn (HeapReach H (rcSupp R)) H H3 :=
+  have hle03 : LkHeapLeOn (RcReach cfg H R) H H3 :=
     lkHeapLeOn_reach_trans hnd hR hle02
-      (lkHeapLeOn_reach_weaken (fun p => by unfold rcAdd1; omega) hle3)
+      (lkHeapLeOn_rcReach_weaken (fun p => by unfold rcAdd1; omega) hle3)
   refine wAdoptExprH hext hl h0
     (fun ec H4 m4 hle4 hm4 =>
       binNat_drop2_fail hl hext hFr hnd hR (lkHeapLeOn_reach_trans hnd hR hle03 hle4.to_on) hm4
@@ -1129,12 +1134,12 @@ theorem reduce_nat_deep_wp {cfg invH Γext Γc}
     (hext : ExtSub Γext Γc)
     {H R A k Δ lps e e' Aty F m Q}
     (hFr : LkExtFramed A F) (hm : (invH H R A Δ lps k ⋆ F) m)
-    (hd : denVOfH cfg.env cfg.lkenv lps H Δ e e') (hre : HeapReach H (rcSupp R) e)
+    (hd : denVOfH cfg.env cfg.lkenv lps H Δ e e') (hre : RcReach cfg H R e)
     (heT : cfg.env.HasType lps.length Δ.toVCtx e' Aty)
     (hWhnf : WhnfFnOkH cfg invH Γc k Δ lps)
     (hBinNat : ∀ {H0 R0 A0 op x cs fnm a1E a2E x' T F0 m' Q'}, LkExtFramed A0 F0 →
       (invH H0 R0 A0 Δ lps k ⋆ F0) m' → LiveExprIn H0 x (.app (.app (.const fnm []) a1E) a2E) →
-      HeapReach H0 (rcSupp R0) x → LkNatBinOpMatch fnm op →
+      RcReach cfg H0 R0 x → LkNatBinOpMatch fnm op →
       TrExprS cfg.env cfg.lkenv lps Δ (.app (.app (.const fnm []) a1E) a2E) x' →
       cfg.env.HasType lps.length Δ.toVCtx x' T →
       OptDefEqQH cfg invH H0 R0 A0 k Δ lps x' T F0 Q' →
@@ -1142,21 +1147,21 @@ theorem reduce_nat_deep_wp {cfg invH Γext Γc}
         (fun _ _ _ _ => False))
     (hPow : ∀ {H0 R0 A0 x fnm a1E a2E x' T F0 m' Q'}, LkExtFramed A0 F0 →
       (invH H0 R0 A0 Δ lps k ⋆ F0) m' → LiveExprIn H0 x (.app (.app (.const fnm []) a1E) a2E) →
-      HeapReach H0 (rcSupp R0) x → fnm = lkStrName2 "Nat" "pow" →
+      RcReach cfg H0 R0 x → fnm = lkStrName2 "Nat" "pow" →
       TrExprS cfg.env cfg.lkenv lps Δ (.app (.app (.const fnm []) a1E) a2E) x' →
       cfg.env.HasType lps.length Δ.toVCtx x' T →
       OptDefEqQH cfg invH H0 R0 A0 k Δ lps x' T F0 Q' →
       Γc "lean__tc_reduce_pow" t3 tExpOE (cfg.rt, cfg.tc, x, ()) m' Q' (fun _ _ _ _ => False))
     (hShl : ∀ {H0 R0 A0 x fnm a1E a2E x' T F0 m' Q'}, LkExtFramed A0 F0 →
       (invH H0 R0 A0 Δ lps k ⋆ F0) m' → LiveExprIn H0 x (.app (.app (.const fnm []) a1E) a2E) →
-      HeapReach H0 (rcSupp R0) x → fnm = lkStrName2 "Nat" "shiftLeft" →
+      RcReach cfg H0 R0 x → fnm = lkStrName2 "Nat" "shiftLeft" →
       TrExprS cfg.env cfg.lkenv lps Δ (.app (.app (.const fnm []) a1E) a2E) x' →
       cfg.env.HasType lps.length Δ.toVCtx x' T →
       OptDefEqQH cfg invH H0 R0 A0 k Δ lps x' T F0 Q' →
       Γc "lean__tc_reduce_shiftLeft" t3 tExpOE (cfg.rt, cfg.tc, x, ()) m' Q' (fun _ _ _ _ => False))
     (hPred : ∀ {H0 R0 A0 op x fnm a1E a2E x' T F0 m' Q'}, LkExtFramed A0 F0 →
       (invH H0 R0 A0 Δ lps k ⋆ F0) m' → LiveExprIn H0 x (.app (.app (.const fnm []) a1E) a2E) →
-      HeapReach H0 (rcSupp R0) x → LkNatPredMatch fnm op →
+      RcReach cfg H0 R0 x → LkNatPredMatch fnm op →
       TrExprS cfg.env cfg.lkenv lps Δ (.app (.app (.const fnm []) a1E) a2E) x' →
       cfg.env.HasType lps.length Δ.toVCtx x' T →
       OptDefEqQH cfg invH H0 R0 A0 k Δ lps x' T F0 Q' →
@@ -1205,7 +1210,7 @@ theorem reduce_nat_deep_wp {cfg invH Γext Γc}
                 fun hc => by cases hc)
             (fun m7 hm7 => ?_)
           dsimp only [leanTcReduceNatSuccBody]
-          have hqExitFail : ∀ ok ec H1 m', LkHeapLeOn (HeapReach H (rcSupp R)) H H1 →
+          have hqExitFail : ∀ ok ec H1 m', LkHeapLeOn (RcReach cfg H R) H H1 →
               (invH H1 R A Δ lps k ⋆ F) m' →
               scopedNatDepthExit cfg.tc (fun m'' => Q (ok, false, 0#64, ec, ()) m'') m' :=
             fun ok ec H1 m' hle1 hm' => wNatDepthExitH hl hm' fun m'' hm'' =>
@@ -1242,9 +1247,9 @@ theorem reduce_nat_deep_wp {cfg invH Γext Γc}
                   have hargL2 : LkLiveObjAtH H2 arg :=
                     (liveFootprint_mono_on (liveFootprint_reach hnd1 hR1) hle2).1 arg
                       (reach_add1_self arg)
-                  have hle02 : LkHeapLeOn (HeapReach H (rcSupp R)) H H2 :=
+                  have hle02 : LkHeapLeOn (RcReach cfg H R) H H2 :=
                     lkHeapLeOn_reach_trans hnd hR hle1
-                      (lkHeapLeOn_reach_weaken (rc_le_add1 R arg) hle2)
+                      (lkHeapLeOn_rcReach_weaken (rc_le_add1 R arg) hle2)
                   refine wAdoptExprH hext hl hv0'
                     (fun ec H3 m12 hle3 hm12 => by
                       have hargL3 : LkLiveObjAtH H3 arg :=
@@ -1271,32 +1276,32 @@ theorem reduce_nat_deep_wp {cfg invH Γext Γc}
                       (liveNatIn_liveObjAtH hdn1) fun _ H3 m14 hle3 hm14 => ?_)
                     have hargL3 : LkLiveObjAtH H3 arg :=
                       (liveFootprint_mono_on (liveFootprint_reach hnd2
-                        (fun p hp => hR2 p (rcSupp_sub_add1 _ v1Raw p hp))) hle3).1 arg
+                        (fun p hp => hR2 p (rcFSub _ v1Raw p hp))) hle3).1 arg
                         (reach_add1_self arg)
                     wcall hext (hl.dec_ok H3 R A Δ lps k arg F m14 _ hFr hm14 hargL3
                       fun _ H4 m15 hle4 hm15 =>
                         hqExitFail false ec H4 m15
                           (lkHeapLeOn_reach_trans hnd hR hle02 (lkHeapLeOn_reach_trans hnd2
-                            (fun p hp => hR2 p (rcSupp_sub_add1 _ v1Raw p
-                              (rcSupp_sub_add1 R arg p hp)))
-                            (lkHeapLeOn_reach_weaken (rc_le_add1 R arg) hle3) hle4)) hm15)
+                            (fun p hp => hR2 p (rcFSub _ v1Raw p
+                              (rcFSub R arg p hp)))
+                            (lkHeapLeOn_rcReach_weaken (rc_le_add1 R arg) hle3) hle4)) hm15)
                   · rw [ite_eq_right hokS]
                     wcall hext (hl.litMkNat_ok H2 (rcAdd1 R arg) A Δ lps k v1Raw (n + 1) F m13 _
                       hFr hm13 hdn1 fun litRaw H3 m14 hle3 hlit0 hlit1 => ?_)
                     have hargL3 : LkLiveObjAtH H3 arg :=
                       (liveFootprint_mono_on (liveFootprint_reach hnd2
-                        (fun p hp => hR2 p (rcSupp_sub_add1 _ v1Raw p hp))) hle3).1 arg
+                        (fun p hp => hR2 p (rcFSub _ v1Raw p hp))) hle3).1 arg
                         (reach_add1_self arg)
-                    have hle03 : LkHeapLeOn (HeapReach H (rcSupp R)) H H3 :=
+                    have hle03 : LkHeapLeOn (RcReach cfg H R) H H3 :=
                       lkHeapLeOn_reach_trans hnd hR hle02
-                        (lkHeapLeOn_reach_weaken (rc_le_add1 R arg) hle3)
+                        (lkHeapLeOn_rcReach_weaken (rc_le_add1 R arg) hle3)
                     refine wAdoptExprH hext hl hlit0
                       (fun ec H4 m15 hle4 hm15 => by
                         wcall hext (hl.dec_one_ok H4 (rcAdd1 R arg) A Δ lps k F m15 _ hm15
                           fun _ m16 hm16 => ?_)
                         have hargL4 : LkLiveObjAtH H4 arg :=
                           (liveFootprint_mono_on (liveFootprint_reach hnd2
-                            (fun p hp => hR2 p (rcSupp_sub_add1 _ v1Raw p hp)))
+                            (fun p hp => hR2 p (rcFSub _ v1Raw p hp)))
                             (LkHeapLeOn.trans hle3 hle4.to_on)).1 arg (reach_add1_self arg)
                         wcall hext (hl.dec_ok H4 R A Δ lps k arg F m16 _ hFr hm16 hargL4
                           fun _ H5 m17 hle5 hm17 =>
@@ -1311,11 +1316,11 @@ theorem reduce_nat_deep_wp {cfg invH Γext Γc}
                       F m14 _ hFr hm14 hlitIn fun reRaw H4 m15 hle4 hre0 hre1 => ?_)
                     have hargL4 : LkLiveObjAtH H4 arg :=
                       (liveFootprint_mono_on (liveFootprint_reach hnd3
-                        (fun p hp => hR3 p (rcSupp_sub_add1 _ litRaw p hp))) hle4).1 arg
+                        (fun p hp => hR3 p (rcFSub _ litRaw p hp))) hle4).1 arg
                         (reach_add1_self arg)
-                    have hle04 : LkHeapLeOn (HeapReach H (rcSupp R)) H H4 :=
+                    have hle04 : LkHeapLeOn (RcReach cfg H R) H H4 :=
                       lkHeapLeOn_reach_trans hnd hR hle03
-                        (lkHeapLeOn_reach_weaken (rc_le_add1 R arg) hle4)
+                        (lkHeapLeOn_rcReach_weaken (rc_le_add1 R arg) hle4)
                     refine wAdoptExprH hext hl hre0
                       (fun ec H5 m16 hle5 hm16 => by
                         wcall hext (hl.dec_one_ok H5 (rcAdd1 R arg) A Δ lps k F m16 _ hm16
@@ -1324,7 +1329,7 @@ theorem reduce_nat_deep_wp {cfg invH Γext Γc}
                           fun _ m18 hm18 => ?_)
                         have hargL5 : LkLiveObjAtH H5 arg :=
                           (liveFootprint_mono_on (liveFootprint_reach hnd3
-                            (fun p hp => hR3 p (rcSupp_sub_add1 _ litRaw p hp)))
+                            (fun p hp => hR3 p (rcFSub _ litRaw p hp)))
                             (LkHeapLeOn.trans hle4 hle5.to_on)).1 arg (reach_add1_self arg)
                         wcall hext (hl.dec_ok H5 R A Δ lps k arg F m18 _ hFr hm18 hargL5
                           fun _ H6 m19 hle6 hm19 =>
@@ -1343,7 +1348,7 @@ theorem reduce_nat_deep_wp {cfg invH Γext Γc}
                     refine wNatDepthExitH hl hm18 fun m19 hm19 => ?_
                     refine hQ true true reRaw 0#32 H5 m19
                       (lkHeapLeOn_reach_trans hnd hR hle04
-                        (lkHeapLeOn_reach_weaken (rc_le_add1 R reRaw) hle5))
+                        (lkHeapLeOn_rcReach_weaken (rc_le_add1 R reRaw) hle5))
                       (fun hc => by cases hc <;> cases ‹_›) fun _ _ => ⟨hm19, ?_⟩
                     have hcongr : cfg.env.IsDefEq lps.length Δ.toVCtx
                         (.app (.const vNameNatSucc []) _)
@@ -1496,25 +1501,25 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
     (hext : ExtSub Γext Γc)
     {H R A k Δ lps e cr cp cache fE aE e' Aty F m Q}
     (hFr : LkExtFramed A F) (hm : (invH H R A Δ lps k ⋆ F) m)
-    (hd : LiveExprIn H e (.app fE aE)) (hre : HeapReach H (rcSupp R) e)
+    (hd : LiveExprIn H e (.app fE aE)) (hre : RcReach cfg H R e)
     (htr : TrExprS cfg.env cfg.lkenv lps Δ (.app fE aE) e')
     (heT : cfg.env.HasType lps.length Δ.toVCtx e' Aty)
     (hWhnfCore : ∀ {H0 R0 A0 x x' T cr' cp' F0 m' Q'}, LkExtFramed A0 F0 →
       (invH H0 R0 A0 Δ lps k ⋆ F0) m' → denVOfH cfg.env cfg.lkenv lps H0 Δ x x' →
-      HeapReach H0 (rcSupp R0) x → cfg.env.HasType lps.length Δ.toVCtx x' T →
+      RcReach cfg H0 R0 x → cfg.env.HasType lps.length Δ.toVCtx x' T →
       ExpDefEqQH cfg invH H0 R0 A0 k Δ lps x' T F0 Q' →
       Γc "lean__tc_whnf_core" t3bb tExpE (cfg.rt, cfg.tc, x, cr', cp', ()) m' Q'
         (fun _ _ _ _ => False))
     (hWhnfCoreC : ∀ {H0 R0 A0 x x' T cr' cp' ca' F0 m' Q'}, LkExtFramed A0 F0 →
       (invH H0 R0 A0 Δ lps k ⋆ F0) m' → denVOfH cfg.env cfg.lkenv lps H0 Δ x x' →
-      HeapReach H0 (rcSupp R0) x → cfg.env.HasType lps.length Δ.toVCtx x' T →
+      RcReach cfg H0 R0 x → cfg.env.HasType lps.length Δ.toVCtx x' T →
       ExpDefEqQH cfg invH H0 R0 A0 k Δ lps x' T F0 Q' →
       Γc "lean__tc_whnf_core_cached" t3bbb tExpE (cfg.rt, cfg.tc, x, cr', cp', ca', ()) m' Q'
         (fun _ _ _ _ => False))
     (hRedRec : ∀ {H0 R0 A0 x x' T cr' cp' F0 m' Q'}, LkExtFramed A0 F0 →
       (invH H0 R0 A0 Δ lps k ⋆ F0) m' → denVOfH cfg.env cfg.lkenv lps H0 Δ x x' →
-      HeapReach H0 (rcSupp R0) x → cfg.env.HasType lps.length Δ.toVCtx x' T →
-      (∀ r H' m'', LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H' →
+      RcReach cfg H0 R0 x → cfg.env.HasType lps.length Δ.toVCtx x' T →
+      (∀ r H' m'', LkHeapLeOn (RcReach cfg H0 R0) H0 H' →
         (r = 0#64 → (invH H' R0 A0 Δ lps k ⋆ F0) m'') →
         (r ≠ 0#64 → (invH H' (rcAdd1 R0 r) A0 Δ lps k ⋆ F0) m'' ∧
           ∃ r', denVOfH cfg.env cfg.lkenv lps H' Δ r r' ∧
@@ -1544,7 +1549,7 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
       cCall0 Γc "lk_tc_u64_vec_free" t2 (cfg.rt, data, ())
         (fun m'' => (invH H0 R0 A Δ lps k ⋆ F) m'') m' := fun {H0 R0 m'} hm' =>
     wVecFreeH hext hl htok (by simpa [bufA, bufF, hdata0] using hm') fun _ h => h
-  have hFreeErr : ∀ {H0} ec m', LkHeapLeOn (HeapReach H (rcSupp R)) H H0 →
+  have hFreeErr : ∀ {H0} ec m', LkHeapLeOn (RcReach cfg H R) H H0 →
       (invH H0 R A1 Δ lps k ⋆ F1) m' →
       cCall0 Γc "lk_tc_u64_vec_free" t2 (cfg.rt, data, ()) (cDec Γc cfg.rt 1#64
         (scopedRecDepthExit cfg.tc (fun m'' => Q (false, 0#64, ec, ()) m''))) m' :=
@@ -1552,7 +1557,7 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
       wcall hext (hl.dec_one_ok H0 R A Δ lps k F m2 _ hm2 fun _ m3 hm3 =>
         wRecDepthExitH hl hm3 fun m4 hm4 =>
           hQ false 0#64 ec H0 m4 hle0 (fun _ => hm4) fun hc => by cases hc)
-  have hStore : ∀ {H0} r r' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H0 →
+  have hStore : ∀ {H0} r r' m', LkHeapLeOn (RcReach cfg H R) H H0 →
       (invH H0 (rcAdd1 R r) A Δ lps k ⋆ F) m' →
       denVOfH cfg.env cfg.lkenv lps H0 Δ r r' → cfg.env.IsDefEq lps.length Δ.toVCtx e' r' Aty →
       leanTcWhnfCoreCacheStore Γc cfg.rt cfg.tc cfg.st cfg.pool e cr cp cache r Q m' :=
@@ -1563,8 +1568,8 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
       have ⟨_, _, hnd0, _, _, hR0⟩ := hl.inv_wf H0 (rcAdd1 R r) A Δ lps k F m' hm'
       wcall hext (hl.mapInsert_ok H0 (rcAdd1 R r) A Δ lps k e (.app fE aE) r rE F m' _ hFr hm'
         (liveExpr_step hle0 hre hd) hdR fun (ins, ()) H1 m2 hle1 hm2 => ?_); dsimp only
-      have hle01 : LkHeapLeOn (HeapReach H (rcSupp R)) H H1 :=
-        lkHeapLeOn_reach_trans hnd hR hle0 (lkHeapLeOn_reach_weaken (rc_le_add1 R r) hle1)
+      have hle01 : LkHeapLeOn (RcReach cfg H R) H H1 :=
+        lkHeapLeOn_reach_trans hnd hR hle0 (lkHeapLeOn_rcReach_weaken (rc_le_add1 R r) hle1)
       have hdR1 : LiveExprIn H1 r rE := liveExpr_step hle1 (reach_add1_self r) hdR
       by_cases hi2 : ins = 2#32
       · rw [ite_eq_left hi2]
@@ -1623,8 +1628,8 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
           fun instRaw H3 m3 hle3 hi0 hi1 => ?_)
         have hfL3 : LkLiveObjAtH H3 f :=
           (liveFootprint_mono_on (liveFootprint_reach hnd2 hR2) hle3).1 f (reach_add1_self f)
-        have hle03 : LkHeapLeOn (HeapReach H (rcSupp R)) H H3 :=
-          lkHeapLeOn_reach_trans hnd hR hle2 (lkHeapLeOn_reach_weaken (rc_le_add1 R f) hle3)
+        have hle03 : LkHeapLeOn (RcReach cfg H R) H H3 :=
+          lkHeapLeOn_reach_trans hnd hR hle2 (lkHeapLeOn_rcReach_weaken (rc_le_add1 R f) hle3)
         refine wAdoptExprH hext hl hi0
           (fun ec H4 m4 hle4 hm4 => by
             have hfL4 : LkLiveObjAtH H4 f :=
@@ -1649,15 +1654,15 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
           fun appRaw H4 m4 hle4 ha0 ha1 => ?_)
         have hfL4 : LkLiveObjAtH H4 f :=
           (liveFootprint_mono_on (liveFootprint_reach hnd3
-            (fun p hp => hR3 p (rcSupp_sub_add1 _ instRaw p hp))) hle4).1 f (reach_add1_self f)
-        have hle04 : LkHeapLeOn (HeapReach H (rcSupp R)) H H4 :=
-          lkHeapLeOn_reach_trans hnd hR hle03 (lkHeapLeOn_reach_weaken (rc_le_add1 R f) hle4)
+            (fun p hp => hR3 p (rcFSub _ instRaw p hp))) hle4).1 f (reach_add1_self f)
+        have hle04 : LkHeapLeOn (RcReach cfg H R) H H4 :=
+          lkHeapLeOn_reach_trans hnd hR hle03 (lkHeapLeOn_rcReach_weaken (rc_le_add1 R f) hle4)
         refine wAdoptExprH hext hl ha0
           (fun ec H5 m5 hle5 hm5 => by
             wcall hext (hl.dec_one_ok H5 (rcAdd1 R f) A1 Δ lps k F1 m5 _ hm5 fun _ m6 hm6 => ?_)
             have hfL5 : LkLiveObjAtH H5 f :=
               (liveFootprint_mono_on (liveFootprint_reach hnd3
-                (fun p hp => hR3 p (rcSupp_sub_add1 _ instRaw p hp)))
+                (fun p hp => hR3 p (rcFSub _ instRaw p hp)))
                 (LkHeapLeOn.trans hle4 hle5.to_on)).1 f (reach_add1_self f)
             wcall hext (hl.dec_ok H5 R A1 Δ lps k f F1 m6 _ hFr1 hm6 hfL5 fun _ H6 m7 hle6 hm7 =>
               hFreeErr ec m7 (lkHeapLeOn_reach_trans hnd hR
@@ -1689,9 +1694,9 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
           hl.inv_wf H4 (rcAdd1 (rcAdd1 R f) appRaw) A1 Δ lps k F1 m4 hm4
         refine cCall_intro (hWhnfCoreC hFr1 hm4 ⟨_, hdApp0, htrApp⟩ (reach_add1_self appRaw)
           heAppEq.refl_r fun okB rB errB H5 m5 hle5 hfailB hokB => ?_); dsimp only
-        have hle05 : LkHeapLeOn (HeapReach H (rcSupp R)) H H5 :=
+        have hle05 : LkHeapLeOn (RcReach cfg H R) H H5 :=
           lkHeapLeOn_reach_trans hnd hR hle04
-            (lkHeapLeOn_reach_weaken (fun p => by unfold rcAdd1; omega) hle5)
+            (lkHeapLeOn_rcReach_weaken (fun p => by unfold rcAdd1; omega) hle5)
         have happL5 : LkLiveObjAtH H5 appRaw :=
           (liveFootprint_mono_on (liveFootprint_reach hnd4 hR4) hle5).1 appRaw
             (reach_add1_self appRaw)
@@ -1708,10 +1713,11 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
           wcall hext (hl.dec_one_ok H6 (rcAdd1 R f) A1 Δ lps k F1 m6 _ hm6 fun _ m7 hm7 => ?_)
           have hfL6 : LkLiveObjAtH H6 f :=
             (liveFootprint_mono_on (liveFootprint_reach hnd5
-              (fun p hp => hR5 p (rcSupp_sub_add1 _ appRaw p hp))) hle6).1 f (reach_add1_self f)
+              (fun p hp => hR5 p (rcFSub _ appRaw p hp))) hle6).1 f (reach_add1_self f)
           wcall hext (hl.dec_ok H6 R A1 Δ lps k f F1 m7 _ hFr1 hm7 hfL6 fun _ H7 m8 hle7 hm8 =>
             hFreeErr errB m8 (lkHeapLeOn_reach_trans hnd hR
-              (lkHeapLeOn_reach_trans hnd hR hle05 (lkHeapLeOn_reach_weaken (rc_le_add1 R f) hle6))
+              (lkHeapLeOn_reach_trans hnd hR hle05
+                (lkHeapLeOn_rcReach_weaken (rc_le_add1 R f) hle6))
               hle7) hm8)
         · simp only [Bool.true_eq_false, ↓reduceIte]
           obtain ⟨hm5, rB', hdrB', hdeqB⟩ := hokB rfl
@@ -1729,19 +1735,19 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
             fun _ m9 hm9 => ?_)
           have hfL6 : LkLiveObjAtH H6 f :=
             (liveFootprint_mono_on (liveFootprint_reach hnd5
-              (fun p hp => hR5 p (rcSupp_sub_add1 _ appRaw p hp))) hle6).1 f (reach_add1_self f)
+              (fun p hp => hR5 p (rcFSub _ appRaw p hp))) hle6).1 f (reach_add1_self f)
           have hdrB6 : denVOfH cfg.env cfg.lkenv lps H6 Δ rB rB' :=
             denVOfH_mono_on hle6 (heapClosed_reach H5 _) (reach_of_add1 (reach_add1_self rB)) hdrB'
           wcall hext (hl.dec_ok H6 (rcAdd1 R rB) A1 Δ lps k f F1 m9 _ hFr1 hm9 hfL6
             fun _ H7 m10 hle7 hm10 => ?_)
           have hdrB7 : denVOfH cfg.env cfg.lkenv lps H7 Δ rB rB' :=
             denVOfH_mono_on hle7 (heapClosed_reach H6 _) (reach_add1_self rB) hdrB6
-          have hle07 : LkHeapLeOn (HeapReach H (rcSupp R)) H H7 :=
+          have hle07 : LkHeapLeOn (RcReach cfg H R) H H7 :=
             lkHeapLeOn_reach_trans hnd hR hle05 (lkHeapLeOn_reach_trans hnd5
-              (fun p hp => hR5 p (rcSupp_sub_add1 _ appRaw p (rcSupp_sub_add1 _ f p
-                (rcSupp_sub_add1 R rB p hp))))
-              (lkHeapLeOn_reach_weaken (fun p => by unfold rcAdd1; omega) hle6)
-              (lkHeapLeOn_reach_weaken (rc_le_add1 R rB) hle7))
+              (fun p hp => hR5 p (rcFSub _ appRaw p (rcFSub _ f p
+                (rcFSub R rB p hp))))
+              (lkHeapLeOn_rcReach_weaken (fun p => by unfold rcAdd1; omega) hle6)
+              (lkHeapLeOn_rcReach_weaken (rc_le_add1 R rB) hle7))
           exact cCall_mono (hFreeVec hm10) fun _ m11 hm11 =>
             hStore rB rB' m11 hle07 hm11 hdrB7 (.trans heAppEq hdeqB)
     · rw [ite_eq_right hft]
@@ -1760,14 +1766,14 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
         · rw [ite_eq_right hs2]; by_cases hs0 : same ≠ 0#32
           · rw [ite_eq_left hs0]
             have hdE2 : LiveExprIn H2 e (.app fE aE) := liveExpr_step hle2 hre hd
-            have hre2 : HeapReach H2 (rcSupp (rcAdd1 R f)) e :=
+            have hre2 : RcReach cfg H2 (rcAdd1 R f) e :=
               reach_of_add1 (reach_mono_leOn hnd hR hle2 hre)
             refine cCall_intro (hRedRec hFr1 hm4 ⟨.app fE aE, hdE2, htr⟩ hre2 heT
               fun rawRr H3 m5 hle3 hrr0 hrr1 => ?_)
             have hfL3 : LkLiveObjAtH H3 f :=
               (liveFootprint_mono_on (liveFootprint_reach hnd2 hR2) hle3).1 f (reach_add1_self f)
-            have hle03 : LkHeapLeOn (HeapReach H (rcSupp R)) H H3 :=
-              lkHeapLeOn_reach_trans hnd hR hle2 (lkHeapLeOn_reach_weaken (rc_le_add1 R f) hle3)
+            have hle03 : LkHeapLeOn (RcReach cfg H R) H H3 :=
+              lkHeapLeOn_reach_trans hnd hR hle2 (lkHeapLeOn_rcReach_weaken (rc_le_add1 R f) hle3)
             refine wAdoptTcOptResH hext hl hFr1 hrr0
               (fun hne => let ⟨hm5, _, hden, _⟩ := hrr1 hne
                 ⟨hm5, liveExprIn_liveObjAtH hden.choose_spec.1⟩)
@@ -1781,7 +1787,7 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
                   fun _ H5 m7 hle5 hm7 =>
                     hFreeErr ec m7 (lkHeapLeOn_reach_trans hnd hR
                       (lkHeapLeOn_reach_trans hnd hR hle03
-                        (lkHeapLeOn_reach_weaken (rc_le_add1 R f) hle4)) hle5) hm7))
+                        (lkHeapLeOn_rcReach_weaken (rc_le_add1 R f) hle4)) hle5) hm7))
               (fun h0 => by
                 have hm5 := hrr0 h0
                 have hdE3 : LiveExprIn H3 e (.app fE aE) := liveExpr_step hle03 hre hd
@@ -1796,13 +1802,13 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
                     exact Or.inr (Or.inr ⟨of1, hof1⟩)
                 wcall hext (hl.dec_ok (H3.incAtN e 1) (rcAdd1 R e) A1 Δ lps k f F1 m6 _ hFr1 hm6
                   hfInc fun _ H4 m7 hle4 hm7 => ?_)
-                have hle04 : LkHeapLeOn (HeapReach H (rcSupp R)) H H4 :=
+                have hle04 : LkHeapLeOn (RcReach cfg H R) H H4 :=
                   lkHeapLeOn_reach_trans hnd hR hle03 (lkHeapLeOn_reach_trans
                     (hl.inv_wf H3 (rcAdd1 R f) A1 Δ lps k F1 m5 hm5).2.2.1
                     (fun p hp => (hl.inv_wf H3 (rcAdd1 R f) A1 Δ lps k F1 m5 hm5).2.2.2.2.2 p
-                      (rcSupp_sub_add1 R f p hp))
+                      (rcFSub R f p hp))
                     (lkHeapLe_of_incAtN H3 e 1).to_on
-                    (lkHeapLeOn_reach_weaken (rc_le_add1 R e) hle4))
+                    (lkHeapLeOn_rcReach_weaken (rc_le_add1 R e) hle4))
                 refine cCall_mono (hFreeVec hm7) fun _ m8 hm8 => ?_
                 wcall hext (hl.dec_one_ok H4 (rcAdd1 R e) A Δ lps k F m8 _ hm8 fun _ m9 hm9 =>
                   wRecDepthExitH hl hm9 fun m10 hm10 =>
@@ -1814,9 +1820,9 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
               hl.inv_wf H3 (rcAdd1 (rcAdd1 R f) rawRr) A1 Δ lps k F1 m5 hm5
             refine cCall_intro (hWhnfCoreC hFr1 hm5 hdRr' (reach_add1_self rawRr) hdeqRr.refl_r
               fun okR rR errR H4 m6 hle4 hfailR hokR => ?_)
-            have hle04 : LkHeapLeOn (HeapReach H (rcSupp R)) H H4 :=
+            have hle04 : LkHeapLeOn (RcReach cfg H R) H H4 :=
               lkHeapLeOn_reach_trans hnd hR hle03
-                (lkHeapLeOn_reach_weaken (fun p => by unfold rcAdd1; omega) hle4)
+                (lkHeapLeOn_rcReach_weaken (fun p => by unfold rcAdd1; omega) hle4)
             have hrrL4 : LkLiveObjAtH H4 rawRr :=
               (liveFootprint_mono_on (liveFootprint_reach hnd3 hR3) hle4).1 rawRr
                 (reach_add1_self rawRr)
@@ -1831,7 +1837,7 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
                 fun _ H5 m7 hle5 hm7 => ?_)
               have hfL5 : LkLiveObjAtH H5 f :=
                 (liveFootprint_mono_on (liveFootprint_reach hnd4
-                  (fun p hp => hR4 p (rcSupp_sub_add1 _ rawRr p hp))) hle5).1 f (reach_add1_self f)
+                  (fun p hp => hR4 p (rcFSub _ rawRr p hp))) hle5).1 f (reach_add1_self f)
               wcall hext (hl.dec_ok H5 R A1 Δ lps k f F1 m7 _ hFr1 hm7 hfL5
                 fun _ H6 m8 hle6 hm8 => ?_)
               refine cCall_mono (hFreeVec hm8) fun _ m9 hm9 => ?_
@@ -1839,7 +1845,7 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
                 wRecDepthExitH hl hm10 fun m11 hm11 =>
                   hQ false rR errR H6 m11 (lkHeapLeOn_reach_trans hnd hR
                     (lkHeapLeOn_reach_trans hnd hR hle04
-                      (lkHeapLeOn_reach_weaken (rc_le_add1 R f) hle5)) hle6)
+                      (lkHeapLeOn_rcReach_weaken (rc_le_add1 R f) hle5)) hle6)
                     (fun _ => hm11) fun hc => by cases hc)
             · obtain ⟨hm6, rR', hdrR', hdeqR⟩ := hokR rfl
               have hcommR : rcAdd1 (rcAdd1 (rcAdd1 R f) rawRr) rR =
@@ -1852,7 +1858,7 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
                 hrrL4 fun _ H5 m7 hle5 hm7 => ?_)
               have hfL5 : LkLiveObjAtH H5 f :=
                 (liveFootprint_mono_on (liveFootprint_reach hnd4
-                  (fun p hp => hR4 p (rcSupp_sub_add1 _ rawRr p hp))) hle5).1 f (reach_add1_self f)
+                  (fun p hp => hR4 p (rcFSub _ rawRr p hp))) hle5).1 f (reach_add1_self f)
               have hdrR5 : denVOfH cfg.env cfg.lkenv lps H5 Δ rR rR' :=
                 denVOfH_mono_on hle5 (heapClosed_reach H4 _)
                   (reach_of_add1 (reach_add1_self rR)) hdrR'
@@ -1860,12 +1866,12 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
                 fun _ H6 m8 hle6 hm8 => ?_)
               have hdrR6 : denVOfH cfg.env cfg.lkenv lps H6 Δ rR rR' :=
                 denVOfH_mono_on hle6 (heapClosed_reach H5 _) (reach_add1_self rR) hdrR5
-              have hle06 : LkHeapLeOn (HeapReach H (rcSupp R)) H H6 :=
+              have hle06 : LkHeapLeOn (RcReach cfg H R) H H6 :=
                 lkHeapLeOn_reach_trans hnd hR hle04 (lkHeapLeOn_reach_trans hnd4
-                  (fun p hp => hR4 p (rcSupp_sub_add1 _ rawRr p (rcSupp_sub_add1 _ f p
-                    (rcSupp_sub_add1 R rR p hp))))
-                  (lkHeapLeOn_reach_weaken (fun p => by unfold rcAdd1; omega) hle5)
-                  (lkHeapLeOn_reach_weaken (rc_le_add1 R rR) hle6))
+                  (fun p hp => hR4 p (rcFSub _ rawRr p (rcFSub _ f p
+                    (rcFSub R rR p hp))))
+                  (lkHeapLeOn_rcReach_weaken (fun p => by unfold rcAdd1; omega) hle5)
+                  (lkHeapLeOn_rcReach_weaken (rc_le_add1 R rR) hle6))
               refine cCall_mono (hFreeVec hm8) fun _ m9 hm9 => ?_
               wcall hext (hl.dec_one_ok H6 (rcAdd1 R rR) A Δ lps k F m9 _ hm9 fun _ m10 hm10 =>
                 wRecDepthExitH hl hm10 fun m11 hm11 =>
@@ -1875,7 +1881,7 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
             wcall hext (hl.applyRevArgs_ok H2 R A1 Δ lps k f fE1 data capB revPtrs argEs sz F m4 _
               hFr1 hm4 hdF1 (hlenP.trans hlenE.symm) hargDen2 (by omega)
               fun appRaw H3 m5 hle3 ha0 ha1 => ?_)
-            have hle03 : LkHeapLeOn (HeapReach H (rcSupp R)) H H3 :=
+            have hle03 : LkHeapLeOn (RcReach cfg H R) H H3 :=
               lkHeapLeOn_reach_trans hnd hR hle2 hle3
             refine wAdoptExprH hext hl ha0
               (fun ec H4 m6 hle4 hm6 => by
@@ -1890,9 +1896,9 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
             have ⟨_, _, hnd3, _, _, hR3⟩ := hl.inv_wf H3 (rcAdd1 R appRaw) A1 Δ lps k F1 m5 hm5
             refine cCall_intro (hWhnfCoreC hFr1 hm5 ⟨_, hdApp, htrApp⟩ (reach_add1_self appRaw)
               happsEq.refl_r fun okA rA errA H4 m6 hle4 hfailA hokA => ?_); dsimp only
-            have hle04 : LkHeapLeOn (HeapReach H (rcSupp R)) H H4 :=
+            have hle04 : LkHeapLeOn (RcReach cfg H R) H H4 :=
               lkHeapLeOn_reach_trans hnd hR hle03
-                (lkHeapLeOn_reach_weaken (rc_le_add1 R appRaw) hle4)
+                (lkHeapLeOn_rcReach_weaken (rc_le_add1 R appRaw) hle4)
             have happL4 : LkLiveObjAtH H4 appRaw :=
               (liveFootprint_mono_on (liveFootprint_reach hnd3 hR3) hle4).1 appRaw
                 (reach_add1_self appRaw)
@@ -1913,8 +1919,9 @@ theorem whnf_core_app_deep_wp {cfg invH Γext Γc}
                 fun _ m10 hm10 => ?_)
               have hdrA5 : denVOfH cfg.env cfg.lkenv lps H5 Δ rA rA' :=
                 denVOfH_mono_on hle5 (heapClosed_reach H4 _) (reach_add1_self rA) hdrA'
-              have hle05 : LkHeapLeOn (HeapReach H (rcSupp R)) H H5 :=
-                lkHeapLeOn_reach_trans hnd hR hle04 (lkHeapLeOn_reach_weaken (rc_le_add1 R rA) hle5)
+              have hle05 : LkHeapLeOn (RcReach cfg H R) H H5 :=
+                lkHeapLeOn_reach_trans hnd hR hle04
+                  (lkHeapLeOn_rcReach_weaken (rc_le_add1 R rA) hle5)
               exact cCall_mono (hFreeVec hm10) fun _ m11 hm11 =>
                 hStore rA rA' m11 hle05 hm11 hdrA5 (.trans happsEq hdeqA)
       by_cases hfeq : f = f0
@@ -1936,7 +1943,7 @@ theorem quot_rec_deep_wp {cfg invH Γext Γc}
     (hext : ExtSub Γext Γc)
     {H R A k Δ lps e e' Aty F m Q}
     (hFr : LkExtFramed A F) (hm : (invH H R A Δ lps k ⋆ F) m)
-    (hd : denVOfH cfg.env cfg.lkenv lps H Δ e e') (hre : HeapReach H (rcSupp R) e)
+    (hd : denVOfH cfg.env cfg.lkenv lps H Δ e e') (hre : RcReach cfg H R e)
     (heT : cfg.env.HasType lps.length Δ.toVCtx e' Aty) (hq : cfg.lkenv.quotInit = true)
     (hWhnf : LkWhnfOkH cfg invH Γc k Δ lps)
     (hQ : OptDefEqQH cfg invH H R A k Δ lps e' Aty F Q) :
@@ -1979,7 +1986,7 @@ theorem quot_rec_deep_wp {cfg invH Γext Γc}
       let A1 := bufA A data capB
       let F1 := bufF data capB argPtrs F
       have hFr1 : LkExtFramed A1 F1 := lkExtFramed_bufF hFr htok
-      have hFreeFail : ∀ ok ec H1 m', LkHeapLeOn (HeapReach H (rcSupp R)) H H1 →
+      have hFreeFail : ∀ ok ec H1 m', LkHeapLeOn (RcReach cfg H R) H H1 →
           (invH H1 R A1 Δ lps k ⋆ F1) m' →
           cCall0 Γc "lk_tc_u64_vec_free" t2 (cfg.rt, data, ())
             (fun m'' => Q (ok, false, 0#64, ec, ()) m'') m' := fun ok ec H1 m' hle1 hm' =>
@@ -2024,7 +2031,7 @@ theorem quot_rec_deep_wp {cfg invH Γext Γc}
           obtain ⟨hm6, mk', ⟨mkE, hdMkE, htrMkE⟩, hdeqMk⟩ := hmk1 hmkNe
           have ⟨_, _, hnd1, _, _, hR1⟩ := hl.inv_wf H1 (rcAdd1 R rawMk) A1 Δ lps k F1 m6 hm6
           have hDecFreeFail : ∀ ok ec H2 m',
-              LkHeapLeOn (HeapReach H1 (rcSupp (rcAdd1 R rawMk))) H1 H2 →
+              LkHeapLeOn (RcReach cfg H1 (rcAdd1 R rawMk)) H1 H2 →
               (invH H2 (rcAdd1 R rawMk) A1 Δ lps k ⋆ F1) m' →
               cDec Γc cfg.rt rawMk (cCall0 Γc "lk_tc_u64_vec_free" t2 (cfg.rt, data, ())
                 (fun m'' => Q (ok, false, 0#64, ec, ()) m'')) m' := fun ok ec H2 m' hle2 hm' => by
@@ -2035,7 +2042,7 @@ theorem quot_rec_deep_wp {cfg invH Γext Γc}
               fun _ H3 m'' hle3 hm'' =>
                 hFreeFail ok ec H3 m'' (lkHeapLeOn_reach_trans hnd hR
                   (lkHeapLeOn_reach_trans hnd hR hle1
-                    (lkHeapLeOn_reach_weaken (rc_le_add1 R rawMk) hle2)) hle3) hm'')
+                    (lkHeapLeOn_rcReach_weaken (rc_le_add1 R rawMk) hle2)) hle3) hm'')
           wcall hext (hl.getAppFn_ok H1 (rcAdd1 R rawMk) A1 Δ lps k rawMk mkE F1 m6 _ hm6 hdMkE
             fun mkFn hmkFn => ?_)
           rcases hmkFn with ⟨mkHdE, mkArgs0, hmkSp0, hdMkFn, _, hmkNa0⟩
@@ -2087,11 +2094,11 @@ theorem quot_rec_deep_wp {cfg invH Γext Γc}
                   (argEs[3]'h3E) aME F1 m14 _ hFr1 hm14 (liveExprIn_mono hle1b hdF3_1)
                   (liveExprIn_mono (lkHeapLe_of_incAtN H1a aP 1) hdA_1a)
                   fun rRaw H2 m15 hle2 hr0 hr1 => ?_)
-                have hle1_2 : LkHeapLeOn (HeapReach H1 (rcSupp (rcAdd1 R rawMk))) H1 H2 :=
+                have hle1_2 : LkHeapLeOn (RcReach cfg H1 (rcAdd1 R rawMk)) H1 H2 :=
                   lkHeapLeOn_reach_trans hnd1 hR1 hle1b.to_on hle2
-                have hle02 : LkHeapLeOn (HeapReach H (rcSupp R)) H H2 :=
+                have hle02 : LkHeapLeOn (RcReach cfg H R) H H2 :=
                   lkHeapLeOn_reach_trans hnd hR hle1
-                    (lkHeapLeOn_reach_weaken (rc_le_add1 R rawMk) hle1_2)
+                    (lkHeapLeOn_rcReach_weaken (rc_le_add1 R rawMk) hle1_2)
                 refine wAdoptExprH hext hl hr0
                   (fun ec H3 m16 hle3 hm16 =>
                     hDecFreeFail false ec H3 m16 (LkHeapLeOn.trans hle1_2 hle3.to_on) hm16)
@@ -2161,7 +2168,7 @@ theorem quot_rec_deep_wp {cfg invH Γext Γc}
                   have heaEq : ea.toNat = mkPos.toNat + 1 :=
                     bv64_add_toNat mkPos 1#64 (by simp; omega)
                   have hDecFreeRet : ∀ {H3} res resE res' m',
-                      LkHeapLeOn (HeapReach H1 (rcSupp (rcAdd1 R rawMk))) H1 H3 →
+                      LkHeapLeOn (RcReach cfg H1 (rcAdd1 R rawMk)) H1 H3 →
                       (invH H3 (rcAdd1 (rcAdd1 R rawMk) res) A1 Δ lps k ⋆ F1) m' →
                       LiveExprIn H3 res resE → TrExprS cfg.env cfg.lkenv lps Δ resE res' →
                       cfg.env.IsDefEq lps.length Δ.toVCtx e' res' Aty →
@@ -2175,11 +2182,11 @@ theorem quot_rec_deep_wp {cfg invH Γext Γc}
                     wcall hext (hl.dec_ok H3 (rcAdd1 R res) A1 Δ lps k rawMk F1 m' _ hFr1 hm' hmkL3
                       fun _ H4 m'' hle4 hm'' => ?_)
                     refine wVecFreeH hext hl htok hm'' fun m''' hm''' => ?_
-                    have hle04 : LkHeapLeOn (HeapReach H (rcSupp R)) H H4 :=
+                    have hle04 : LkHeapLeOn (RcReach cfg H R) H H4 :=
                       lkHeapLeOn_reach_trans hnd hR hle1 (lkHeapLeOn_reach_trans hnd1
-                        (fun p hp => hR1 p (rcSupp_sub_add1 R rawMk p hp))
-                        (lkHeapLeOn_reach_weaken (rc_le_add1 R rawMk) hle3)
-                        (lkHeapLeOn_reach_weaken (rc_le_add1 R res) hle4))
+                        (fun p hp => hR1 p (rcFSub R rawMk p hp))
+                        (lkHeapLeOn_rcReach_weaken (rc_le_add1 R rawMk) hle3)
+                        (lkHeapLeOn_rcReach_weaken (rc_le_add1 R res) hle4))
                     exact hQ true true res 0#32 H4 m''' hle04 (fun hc => by cases hc <;> cases ‹_›)
                       fun _ _ => ⟨hm''', res',
                         ⟨resE, liveExpr_step hle4 (reach_add1_self res) hdRes, htrRes⟩, hdeqRes⟩
@@ -2195,7 +2202,7 @@ theorem quot_rec_deep_wp {cfg invH Γext Γc}
                         (reach_trans_sub hre (hdenArgs i (hlenE ▸ hi)).2)
                         (hdenArgs i (hlenE ▸ hi)).1) (by omega)
                       fun r2 H3 m16 hle3 hr20 hr21 => ?_)
-                    have hle1_3 : LkHeapLeOn (HeapReach H1 (rcSupp (rcAdd1 R rawMk))) H1 H3 :=
+                    have hle1_3 : LkHeapLeOn (RcReach cfg H1 (rcAdd1 R rawMk)) H1 H3 :=
                       lkHeapLeOn_reach_trans hnd1 hR1 hle1_2 hle3
                     dsimp only; by_cases hr2Eq : r2 = 0#64
                     · rw [ite_eq_left hr2Eq]

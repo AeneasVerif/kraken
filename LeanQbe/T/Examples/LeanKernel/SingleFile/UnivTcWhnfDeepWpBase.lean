@@ -469,7 +469,6 @@ theorem isDefEq_of_proofIrrel_nullary {env : SpecVEnv} {U : Nat} {Γ : List VExp
 binder-peel `lkRecMajorInductName rv` and explicit `< 2^64 - 1` / `lkExprLevelsReduced` bounds
 matching compiled `lkRecValMajor{Idx,Induct}Spec` and `lkExprInstantiateLParamsSpec`. -/
 structure WhnfRecCicRules (env : SpecVEnv) (lkenv : LkEnv) : Prop where
-  trEnv : TrEnv' lkenv env
   natOps : NatOpsDefEqSound env
   rec_idx_lt :
     ∀ {recNm : LkName} {rv : LkRecursorVal},
@@ -566,7 +565,8 @@ structure WhnfRecCicRules (env : SpecVEnv) (lkenv : LkEnv) : Prop where
 
 /-! ## 3. Heap-Indexed Tracked-`LkHeapMap` Denotations, RC Safety, & Scratch Buffers -/
 
-/-- Pinned static configuration of a TypeChecker session (`env, lkenv, rt, pool, st, envP, tc`). -/
+/-- Pinned static configuration of a TypeChecker session
+(`env, lkenv, rt, pool, st, envP, tc`, plus read-only environment root RC map `R_env`). -/
 structure WhnfRecCfg where
   env   : SpecVEnv
   lkenv : LkEnv
@@ -575,6 +575,7 @@ structure WhnfRecCfg where
   st    : BitVec 64
   envP  : BitVec 64
   tc    : BitVec 64
+  R_env : BitVec 64 → Nat
 
 /-- Tracked-heap shorthands for auxiliary `Level` lists and `ConstantInfo`/`*Val`/`RecRule`
 objects (all backed directly by `UnivHeapDen` `Realizes H LkPersistMap.empty`). -/
@@ -1070,6 +1071,61 @@ theorem lkLiveObjAtH_of_rcReach {H : LkHeapMap} {R : BitVec 64 → Nat}
     {p : BitVec 64} (hp : HeapReach H (rcSupp R) p) : LkLiveObjAtH H p :=
   (liveFootprint_reach hnd hR).1 p hp
 
+/-- Combined environment + caller root RC map (`R_env + R`), ensuring read-only `LkEnv` constant
+roots and caller-owned handles both survive every `lk_dec` and recursive call (`[R2-P0-1]`). -/
+@[expose] def rcFull (R_env R : BitVec 64 → Nat) : BitVec 64 → Nat :=
+  fun p => R_env p + R p
+
+/-- Reachability from combined environment (`cfg.R_env`) and caller (`R`) RC roots. -/
+@[expose] def RcReach (cfg : WhnfRecCfg) (H : LkHeapMap) (R : BitVec 64 → Nat) :
+    BitVec 64 → Prop :=
+  HeapReach H (rcSupp (rcFull cfg.R_env R))
+
+theorem rcFull_add1 (R_env R : BitVec 64 → Nat) (x : BitVec 64) :
+    rcFull R_env (rcAdd1 R x) = rcAdd1 (rcFull R_env R) x := by
+  funext p; unfold rcFull rcAdd1; dsimp only; split <;> omega
+
+theorem rcFull_le_of_le (R_env : BitVec 64 → Nat) {R1 R2 : BitVec 64 → Nat}
+    (h : ∀ p, R1 p ≤ R2 p) : ∀ p, rcFull R_env R1 p ≤ rcFull R_env R2 p :=
+  fun p => Nat.add_le_add_left (h p) (R_env p)
+
+theorem rcFSub {R_env : BitVec 64 → Nat} (R : BitVec 64 → Nat) (x : BitVec 64) :
+    ∀ p, rcSupp (rcFull R_env R) p → rcSupp (rcFull R_env (rcAdd1 R x)) p := by
+  intro p hp; rw [rcFull_add1]; exact rcSupp_sub_add1 (rcFull R_env R) x p hp
+
+theorem rcReach_closed (cfg : WhnfRecCfg) (H : LkHeapMap) (R : BitVec 64 → Nat) :
+    HeapClosed H (RcReach cfg H R) :=
+  heapClosed_reach H (rcSupp (rcFull cfg.R_env R))
+
+theorem rcReach_of_env {cfg : WhnfRecCfg} {H : LkHeapMap} {R : BitVec 64 → Nat} {p : BitVec 64}
+    (h : HeapReach H (rcSupp cfg.R_env) p) : RcReach cfg H R p :=
+  heapReach_mono_root (fun q hq => by unfold rcSupp rcFull at *; omega) p h
+
+theorem rcReach_of_R {cfg : WhnfRecCfg} {H : LkHeapMap} {R : BitVec 64 → Nat} {p : BitVec 64}
+    (h : HeapReach H (rcSupp R) p) : RcReach cfg H R p :=
+  heapReach_mono_root (fun q hq => by unfold rcSupp rcFull at *; omega) p h
+
+theorem rcReach_self_add1 {cfg : WhnfRecCfg} {H : LkHeapMap} {R : BitVec 64 → Nat} (x : BitVec 64) :
+    RcReach cfg H (rcAdd1 R x) x :=
+  rcReach_of_R (TwoZoneReach.root (rcAdd1_self_pos R x))
+
+theorem rcReach_add1 {cfg : WhnfRecCfg} {H : LkHeapMap} {R : BitVec 64 → Nat} {x p : BitVec 64}
+    (h : RcReach cfg H R p) : RcReach cfg H (rcAdd1 R x) p :=
+  heapReach_mono_root (fun q hq => by unfold rcSupp rcFull rcAdd1 at *; omega) p h
+
+theorem lkHeapLeOn_rcReach_weaken {cfg : WhnfRecCfg} {H H' : LkHeapMap} {R1 R2 : BitVec 64 → Nat}
+    (hle : ∀ p, R2 p ≤ R1 p) (hm : LkHeapLeOn (RcReach cfg H R1) H H') :
+    LkHeapLeOn (RcReach cfg H R2) H H' :=
+  lkHeapLeOn_reach_weaken (rcFull_le_of_le cfg.R_env hle) hm
+
+theorem lkHeapLeOn_rcReach_trans {cfg : WhnfRecCfg} {H1 H2 H3 : LkHeapMap} {R : BitVec 64 → Nat}
+    (hnd1 : LkHeapNoDanglingH H1)
+    (hR1 : ∀ p, rcSupp (rcFull cfg.R_env R) p → LkLiveObjAtH H1 p)
+    (h12 : LkHeapLeOn (RcReach cfg H1 R) H1 H2)
+    (h23 : LkHeapLeOn (RcReach cfg H2 R) H2 H3) :
+    LkHeapLeOn (RcReach cfg H1 R) H1 H3 :=
+  lkHeapLeOn_reach_trans hnd1 hR1 h12 h23
+
 /-! ## 4. Guarded Heap-Indexed Lower-Layer Extern Bundle (`WhnfRecLowerExtH`) & CPS Helpers -/
 
 /-- Core framed state, RC, tag/ctor, spine, and scratch-vector lower-layer externs (`Part 1`). -/
@@ -1079,7 +1135,7 @@ structure WhnfRecLowerCoreH (cfg : WhnfRecCfg)
   -- Framed structural state & heap well-formedness invariants
   inv_wf : ∀ H R A Δ lps k F m, (invH H R A Δ lps k ⋆ F) m →
     cfg.env.CtxWF lps.length Δ.toVCtx ∧ LkHeapWf H ∧ LkHeapNoDanglingH H ∧ LkHeapMpzWf H ∧
-    LkRcInv H R ∧ (∀ p, rcSupp R p → LkLiveObjAtH H p)
+    LkRcInv H (rcFull cfg.R_env R) ∧ (∀ p, rcSupp (rcFull cfg.R_env R) p → LkLiveObjAtH H p)
   inv_ptrs : ∀ H R A Δ lps k F m, (invH H R A Δ lps k ⋆ F) m →
     ∃ R1 R2 R3 R4,
       (cell64 cfg.tc cfg.st ⋆ R1) m ∧ (cell64 cfg.st cfg.rt ⋆ R2) m ∧
@@ -1102,7 +1158,7 @@ structure WhnfRecLowerCoreH (cfg : WhnfRecCfg)
     Γext "lk_inc" t1 [] (o, ()) m Q (fun _ _ _ _ => False)
   dec_ok : ∀ H R A Δ lps k o F m (Q : Post [i32]),
     LkExtFramed A F → (invH H (rcAdd1 R o) A Δ lps k ⋆ F) m → LkLiveObjAtH H o →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (invH H' R A Δ lps k ⋆ F) m' → Q r m') →
     Γext "lk_dec" t2 [i32] (cfg.rt, o, ()) m Q (fun _ _ _ _ => False)
   dec_one_ok : ∀ H R A Δ lps k F m (Q : Post [i32]),
@@ -1118,7 +1174,7 @@ structure WhnfRecLowerCoreH (cfg : WhnfRecCfg)
   mapInsert_ok : ∀ H R A Δ lps k kE kEVal v vVal F m (Q : Post [i32]),
     LkExtFramed A F → (invH H R A Δ lps k ⋆ F) m →
     LiveExprIn H kE kEVal → LiveExprIn H v vVal →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (invH H' R A Δ lps k ⋆ F) m' → Q r m') →
     Γext "lk_expr_map_insert" t5 [i32] (cfg.rt, cfg.pool, cfg.st + 88#64, kE, v, ()) m Q
       (fun _ _ _ _ => False)
@@ -1215,7 +1271,7 @@ structure WhnfRecLowerExtH (cfg : WhnfRecCfg)
     (invH H R A Δ lps k ⋆ F) m → LiveNameIn H nm nmN →
     (∀ ci H' m', H ⊆_heap H' → (invH H' R A Δ lps k ⋆ F) m' →
       (ci ≠ 0#64 → ∃ ciV, LiveCInfoIn H' ci ciV ∧ ciV.name = nmN ∧
-        cfg.lkenv.find? nmN = some ciV ∧ HeapReach H' (rcSupp R) ci) →
+        cfg.lkenv.find? nmN = some ciV ∧ HeapReach H' (rcSupp cfg.R_env) ci) →
       Q (ci, ()) m') →
     Γext "lk_env_find_rt" t4 t1 (cfg.rt, cfg.pool, cfg.envP, nm, ()) m Q (fun _ _ _ _ => False)
   nameEq_ok : ∀ H R A Δ lps k a b aN bN F m (Q : Post [i32]),
@@ -1376,7 +1432,7 @@ structure WhnfRecLowerExtH (cfg : WhnfRecCfg)
     Γext "lk_name_is_nat_op" t1 [i32] (fnm, ()) m Q (fun _ _ _ _ => False)
   reduceNatBinop_ok : ∀ H R A Δ lps k op v1 v2 n1 n2 F m (Q : Post t1),
     (invH H R A Δ lps k ⋆ F) m → LiveNatIn H v1 n1 → LiveNatIn H v2 n2 →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (invH H' R A Δ lps k ⋆ F) m') →
       (r ≠ 0#64 → (invH H' (rcAdd1 R r) A Δ lps k ⋆ F) m' ∧
         ((op = 2#32 ∨ op = 3#32 ∨ op = 4#32 ∨ op = 5#32 ∨ op = 6#32 ∨ op = 7#32 ∨
@@ -1389,28 +1445,28 @@ structure WhnfRecLowerExtH (cfg : WhnfRecCfg)
       (cfg.rt, cfg.pool, op, v1, v2, ()) m Q (fun _ _ _ _ => False)
   natSucc_ok : ∀ H R A Δ lps k v0 n F m (Q : Post t1),
     (invH H R A Δ lps k ⋆ F) m → LiveNatIn H v0 n →
-    (∀ v1 H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ v1 H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (v1 = 0#64 → (invH H' R A Δ lps k ⋆ F) m') →
       (v1 ≠ 0#64 → (invH H' (rcAdd1 R v1) A Δ lps k ⋆ F) m' ∧ LiveNatIn H' v1 (n + 1)) →
       Q (v1, ()) m') →
     Γext "lk_nat_succ" t3 t1 (cfg.rt, cfg.pool, v0, ()) m Q (fun _ _ _ _ => False)
   litMkNat_ok : ∀ H R A Δ lps k v n F m (Q : Post t1),
     LkExtFramed A F → (invH H (rcAdd1 R v) A Δ lps k ⋆ F) m → LiveNatIn H v n →
-    (∀ lit H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ lit H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (lit = 0#64 → (invH H' R A Δ lps k ⋆ F) m') →
       (lit ≠ 0#64 → (invH H' (rcAdd1 R lit) A Δ lps k ⋆ F) m' ∧ LiveLitIn H' lit (.natVal n)) →
       Q (lit, ()) m') →
     Γext "lk_lit_mk_nat" t2 t1 (cfg.rt, v, ()) m Q (fun _ _ _ _ => False)
   exprMkLit_ok : ∀ H R A Δ lps k lit l F m (Q : Post t1),
     LkExtFramed A F → (invH H (rcAdd1 R lit) A Δ lps k ⋆ F) m → LiveLitIn H lit l →
-    (∀ e H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ e H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (e = 0#64 → (invH H' R A Δ lps k ⋆ F) m') →
       (e ≠ 0#64 → (invH H' (rcAdd1 R e) A Δ lps k ⋆ F) m' ∧ LiveExprIn H' e (.lit l)) →
       Q (e, ()) m') →
     Γext "lk_expr_mk_lit" t2 t1 (cfg.rt, lit, ()) m Q (fun _ _ _ _ => False)
   strLitToCtor_ok : ∀ H R A Δ lps k e eE F m (Q : Post t1),
     (invH H R A Δ lps k ⋆ F) m → LiveExprIn H e eE →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (invH H' R A Δ lps k ⋆ F) m') →
       (r ≠ 0#64 → (invH H' (rcAdd1 R r) A Δ lps k ⋆ F) m' ∧
         ∀ e' Aty, TrExprS cfg.env cfg.lkenv lps Δ eE e' →
@@ -1421,7 +1477,7 @@ structure WhnfRecLowerExtH (cfg : WhnfRecCfg)
     Γext "lk_str_lit_to_ctor" t2 t1 (cfg.rt, e, ()) m Q (fun _ _ _ _ => False)
   natLitToCtor_ok : ∀ H R A Δ lps k e eE F m (Q : Post t1),
     (invH H R A Δ lps k ⋆ F) m → LiveExprIn H e eE →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (invH H' R A Δ lps k ⋆ F) m') →
       (r ≠ 0#64 → (invH H' (rcAdd1 R r) A Δ lps k ⋆ F) m' ∧
         ∀ e' Aty, TrExprS cfg.env cfg.lkenv lps Δ eE e' →
@@ -1433,7 +1489,7 @@ structure WhnfRecLowerExtH (cfg : WhnfRecCfg)
   exprMkConst_ok : ∀ H R A Δ lps k nm nmN lvls us F m (Q : Post t1),
     LkExtFramed A F → (invH H (rcAdd1 (rcAdd1 R nm) lvls) A Δ lps k ⋆ F) m →
     LiveNameIn H nm nmN → LiveLvlsIn H lvls us →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (invH H' R A Δ lps k ⋆ F) m') →
       (r ≠ 0#64 → (invH H' (rcAdd1 R r) A Δ lps k ⋆ F) m' ∧ LiveExprIn H' r (.const nmN us)) →
       Q (r, ()) m') →
@@ -1441,7 +1497,7 @@ structure WhnfRecLowerExtH (cfg : WhnfRecCfg)
   exprMkApp_ok : ∀ H R A Δ lps k f a fE aE F m (Q : Post t1),
     LkExtFramed A F → (invH H (rcAdd1 (rcAdd1 R f) a) A Δ lps k ⋆ F) m →
     LiveExprIn H f fE → LiveExprIn H a aE →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (invH H' R A Δ lps k ⋆ F) m') →
       (r ≠ 0#64 → (invH H' (rcAdd1 R r) A Δ lps k ⋆ F) m' ∧ LiveExprIn H' r (.app fE aE)) →
       Q (r, ()) m') →
@@ -1450,7 +1506,7 @@ structure WhnfRecLowerExtH (cfg : WhnfRecCfg)
     LkExtFramed A F → (invH H (rcAdd1 (rcAdd1 R nm) e) A Δ lps k ⋆ F) m →
     LiveNameIn H nm nmN → LiveNatIn H idxP idx → isTaggedScalar idxP = true →
     LiveExprIn H e eE →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (invH H' R A Δ lps k ⋆ F) m') →
       (r ≠ 0#64 → (invH H' (rcAdd1 R r) A Δ lps k ⋆ F) m' ∧
         LiveExprIn H' r (.proj nmN idx eE)) → Q (r, ()) m') →
@@ -1463,7 +1519,7 @@ structure WhnfRecLowerExtH (cfg : WhnfRecCfg)
     (hplen : ptrs.length = argEs.length) →
     (∀ (i : Nat) (hi : i < argEs.length), LiveExprIn H (ptrs[i]'(hplen.symm ▸ hi)) argEs[i]) →
     start.toNat + cnt.toNat ≤ argEs.length →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (invH H' R A Δ lps k ⋆ bufF data capB ptrs F) m') →
       (r ≠ 0#64 → (invH H' (rcAdd1 R r) A Δ lps k ⋆ bufF data capB ptrs F) m' ∧
         LiveExprIn H' r (lkMkAppSpine fnE ((argEs.drop start.toNat).take cnt.toNat))) →
@@ -1478,7 +1534,7 @@ structure WhnfRecLowerExtH (cfg : WhnfRecCfg)
     (∀ (i : Nat) (hi : i < argEs.length),
       LiveExprIn H (revPtrs[argEs.length - 1 - i]'(by omega)) argEs[i]) →
     cnt.toNat ≤ argEs.length →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (invH H' R A Δ lps k ⋆ (u64VecMem data capB revPtrs ⋆ F)) m') →
       (r ≠ 0#64 → (invH H' (rcAdd1 R r) A Δ lps k ⋆ (u64VecMem data capB revPtrs ⋆ F)) m' ∧
         LiveExprIn H' r (lkMkAppSpine fnE (argEs.drop (argEs.length - cnt.toNat)))) →
@@ -1495,7 +1551,7 @@ structure WhnfRecLowerExtH (cfg : WhnfRecCfg)
       LiveExprIn H (revPtrs[argEs.length - 1 - i]'(by omega)) argEs[i] ∧
       TrExprS cfg.env cfg.lkenv lps Δ argEs[i] (argVs[i]'(hvlen.symm ▸ hi))) →
     TrExprS cfg.env cfg.lkenv lps (doms.foldl (fun acc d => acc.pushLam none d) Δ) bodyE body' →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (invH H' R A Δ lps k ⋆ (u64VecMem data capB revPtrs ⋆ F)) m') →
       (r ≠ 0#64 → (invH H' (rcAdd1 R r) A Δ lps k ⋆ (u64VecMem data capB revPtrs ⋆ F)) m' ∧
         denVOfH cfg.env cfg.lkenv lps H' Δ r (body'.instList (argVs.take mCnt.toNat))) →
@@ -1508,7 +1564,7 @@ structure WhnfRecLowerExtH (cfg : WhnfRecCfg)
     LiveExprIn H e eE → LiveLpsIn H lpsP lps0 → LiveLvlsIn H usP us →
     lkExprLevelsReduced eE → lkExprLevelsDepthLt eE (2 ^ 63) →
     (∀ v ∈ us, v.getOffset < 2 ^ 63) →
-    (∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (invH H' R A Δ lps k ⋆ F) m') →
       (r ≠ 0#64 → (invH H' (rcAdd1 R r) A Δ lps k ⋆ F) m' ∧
         LiveExprIn H' r (eE.instantiateLParamsPure lps0 us)) → Q (r, ()) m') →
@@ -1766,7 +1822,7 @@ theorem wAdoptTcResH {cfg invH Γext Γc} (hext : ExtSub Γext Γc)
     (hFr : LkExtFramed A F)
     (h0 : raw = 0#64 → (invH H R A Δ lps k ⋆ F) m)
     (h1 : raw ≠ 0#64 → (invH H (rcAdd1 R raw) A Δ lps k ⋆ F) m ∧ LkLiveObjAtH H raw)
-    (herr : ∀ ec H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (herr : ∀ ec H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (invH H' R A Δ lps k ⋆ F) m' → onErr ec m')
     (hok : raw ≠ 0#64 → onOk raw m) :
     mAdoptTcRes Γc cfg.rt cfg.tc raw onErr onOk m := by
@@ -1796,7 +1852,7 @@ theorem wAdoptTcOptResH {cfg invH Γext Γc} (hext : ExtSub Γext Γc)
     (hFr : LkExtFramed A F)
     (h0 : raw = 0#64 → (invH H R A Δ lps k ⋆ F) m)
     (h1 : raw ≠ 0#64 → (invH H (rcAdd1 R raw) A Δ lps k ⋆ F) m ∧ LkLiveObjAtH H raw)
-    (herr : ∀ ec H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (herr : ∀ ec H' m', LkHeapLeOn (RcReach cfg H R) H H' →
       (invH H' R A Δ lps k ⋆ F) m' → onErr ec m')
     (hnone : raw = 0#64 → onNone m) (hsome : raw ≠ 0#64 → onSome raw m) :
     mAdoptTcOptRes Γc cfg.rt cfg.tc raw onErr onNone onSome m := by
@@ -1955,14 +2011,16 @@ theorem wTcFindCinfoH {cfg invH Γext Γc} (hext : ExtSub Γext Γc)
     (hm : (invH H R A Δ lps k ⋆ F) m) (hnm : LiveNameIn H nm nmN)
     (hc : ∀ ci H' m', H ⊆_heap H' → (invH H' R A Δ lps k ⋆ F) m' →
       (ci ≠ 0#64 → ∃ ciV, LiveCInfoIn H' ci ciV ∧ ciV.name = nmN ∧
-        cfg.lkenv.find? nmN = some ciV ∧ HeapReach H' (rcSupp R) ci) → cont ci m') :
+        cfg.lkenv.find? nmN = some ciV ∧ RcReach cfg H' R ci) → cont ci m') :
     whnfTcFindCinfo Γc cfg.tc nm cont m := by
   obtain ⟨R1, R2, R3, R4, h1, h2, h3, h4⟩ := hl.inv_ptrs H R A Δ lps k F m hm
   refine ⟨cfg.st, R1, h1, cfg.envP, R4, h4, ?_⟩; dsimp only
   by_cases henv : cfg.envP ≠ 0#64
   · rw [ite_eq_left henv]
     refine ⟨cfg.rt, R2, h2, cfg.pool, R3, h3, ?_⟩
-    exact cCall_of_extSub hext (hl.envFindRt_ok H R A Δ lps k nm nmN F m _ hm hnm hc) (by decide)
+    exact cCall_of_extSub hext (hl.envFindRt_ok H R A Δ lps k nm nmN F m _ hm hnm
+      fun ci H' m' hle hm' hci => hc ci H' m' hle hm' fun hne =>
+        let ⟨ciV, h1, h2, h3, h4⟩ := hci hne; ⟨ciV, h1, h2, h3, rcReach_of_env h4⟩) (by decide)
   · rw [ite_eq_right henv]; exact hc 0#64 H m (LkHeapLe.refl H) hm fun h => (h rfl).elim
 
 theorem wRecTcFindCinfoH {cfg invH Γext Γc} (hext : ExtSub Γext Γc)
@@ -1970,7 +2028,7 @@ theorem wRecTcFindCinfoH {cfg invH Γext Γc} (hext : ExtSub Γext Γc)
     (hm : (invH H R A Δ lps k ⋆ F) m) (hnm : LiveNameIn H nm nmN)
     (hc : ∀ ci H' m', H ⊆_heap H' → (invH H' R A Δ lps k ⋆ F) m' →
       (ci ≠ 0#64 → ∃ ciV, LiveCInfoIn H' ci ciV ∧ ciV.name = nmN ∧
-        cfg.lkenv.find? nmN = some ciV ∧ HeapReach H' (rcSupp R) ci) → cont ci m') :
+        cfg.lkenv.find? nmN = some ciV ∧ RcReach cfg H' R ci) → cont ci m') :
     recTcFindCinfo Γc cfg.tc nm cont m :=
   wTcFindCinfoH hext hl hm hnm hc
 
@@ -1980,7 +2038,7 @@ theorem wTcGetCinfoH {cfg invH Γext Γc} (hext : ExtSub Γext Γc)
     (herr : ∀ ec H' m', H ⊆_heap H' → (invH H' R A Δ lps k ⋆ F) m' → onErr ec m')
     (hok : ∀ ci ciV H' m', H ⊆_heap H' → (invH H' R A Δ lps k ⋆ F) m' →
       LiveCInfoIn H' ci ciV → cfg.lkenv.find? nmN = some ciV →
-      HeapReach H' (rcSupp R) ci → onOk ci m') :
+      RcReach cfg H' R ci → onOk ci m') :
     whnfTcGetCinfo Γc cfg.tc nm onErr onOk m := by
   refine wTcFindCinfoH hext hl hm hnm fun ci H1 m1 hle1 hm1 hci => ?_
   by_cases hc0 : ci = 0#64
@@ -2068,7 +2126,7 @@ abbrev OptDefEqQH (cfg : WhnfRecCfg)
     (invH : LkHeapMap → (BitVec 64 → Nat) → AllocMap → VLCtx → List LkName → Nat → Mem 64 → Prop)
     (H : LkHeapMap) (R : BitVec 64 → Nat) (A : AllocMap) (k : Nat) (Δ : VLCtx) (lps : List LkName)
     (e' Aty : VExpr) (F : Mem 64 → Prop) (Q : Post tExpOE) : Prop :=
-  ∀ ok hv r err H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+  ∀ ok hv r err H' m', LkHeapLeOn (RcReach cfg H R) H H' →
     ((ok = false ∨ hv = false) → (invH H' R A Δ lps k ⋆ F) m') →
     (ok = true → hv = true → (invH H' (rcAdd1 R r) A Δ lps k ⋆ F) m' ∧
       ∃ r', denVOfH cfg.env cfg.lkenv lps H' Δ r r' ∧
@@ -2079,7 +2137,7 @@ abbrev ExpDefEqQH (cfg : WhnfRecCfg)
     (invH : LkHeapMap → (BitVec 64 → Nat) → AllocMap → VLCtx → List LkName → Nat → Mem 64 → Prop)
     (H : LkHeapMap) (R : BitVec 64 → Nat) (A : AllocMap) (k : Nat) (Δ : VLCtx) (lps : List LkName)
     (e' Aty : VExpr) (F : Mem 64 → Prop) (Q : Post tExpE) : Prop :=
-  ∀ ok r err H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+  ∀ ok r err H' m', LkHeapLeOn (RcReach cfg H R) H H' →
     (ok = false → (invH H' R A Δ lps k ⋆ F) m') →
     (ok = true → (invH H' (rcAdd1 R r) A Δ lps k ⋆ F) m' ∧
       ∃ r', denVOfH cfg.env cfg.lkenv lps H' Δ r r' ∧
@@ -2090,7 +2148,7 @@ abbrev WhnfFnOkH (cfg : WhnfRecCfg)
     (invH : LkHeapMap → (BitVec 64 → Nat) → AllocMap → VLCtx → List LkName → Nat → Mem 64 → Prop)
     (Γc : Env) (k : Nat) (Δ : VLCtx) (lps : List LkName) : Prop :=
   ∀ {H R A x xE x' T F m' Q'}, LkExtFramed A F → (invH H R A Δ lps k ⋆ F) m' →
-    LiveExprIn H x xE → HeapReach H (rcSupp R) x →
+    LiveExprIn H x xE → RcReach cfg H R x →
     TrExprS cfg.env cfg.lkenv lps Δ xE x' → cfg.env.HasType lps.length Δ.toVCtx x' T →
     ExpDefEqQH cfg invH H R A k Δ lps x' T F Q' →
     Γc "lean__tc_whnf" t3 tExpE (cfg.rt, cfg.tc, x, ()) m' Q' (fun _ _ _ _ => False)
@@ -2099,9 +2157,9 @@ abbrev LkWhnfOkH (cfg : WhnfRecCfg)
     (invH : LkHeapMap → (BitVec 64 → Nat) → AllocMap → VLCtx → List LkName → Nat → Mem 64 → Prop)
     (Γc : Env) (k : Nat) (Δ : VLCtx) (lps : List LkName) : Prop :=
   ∀ {H R A x x' T F m' Q'}, LkExtFramed A F → (invH H R A Δ lps k ⋆ F) m' →
-    denVOfH cfg.env cfg.lkenv lps H Δ x x' → HeapReach H (rcSupp R) x →
+    denVOfH cfg.env cfg.lkenv lps H Δ x x' → RcReach cfg H R x →
     cfg.env.HasType lps.length Δ.toVCtx x' T →
-    (∀ r H' m'', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m'', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (invH H' R A Δ lps k ⋆ F) m'') →
       (r ≠ 0#64 → (invH H' (rcAdd1 R r) A Δ lps k ⋆ F) m'' ∧
         ∃ r', denVOfH cfg.env cfg.lkenv lps H' Δ r r' ∧
@@ -2112,9 +2170,9 @@ abbrev LkWhnfCoreOkH (cfg : WhnfRecCfg)
     (invH : LkHeapMap → (BitVec 64 → Nat) → AllocMap → VLCtx → List LkName → Nat → Mem 64 → Prop)
     (Γc : Env) (k : Nat) (Δ : VLCtx) (lps : List LkName) : Prop :=
   ∀ {H R A x x' T cr' cp' F m' Q'}, LkExtFramed A F → (invH H R A Δ lps k ⋆ F) m' →
-    denVOfH cfg.env cfg.lkenv lps H Δ x x' → HeapReach H (rcSupp R) x →
+    denVOfH cfg.env cfg.lkenv lps H Δ x x' → RcReach cfg H R x →
     cfg.env.HasType lps.length Δ.toVCtx x' T →
-    (∀ r H' m'', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ r H' m'', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (invH H' R A Δ lps k ⋆ F) m'') →
       (r ≠ 0#64 → (invH H' (rcAdd1 R r) A Δ lps k ⋆ F) m'' ∧
         ∃ r', denVOfH cfg.env cfg.lkenv lps H' Δ r r' ∧
@@ -2125,8 +2183,8 @@ abbrev LkInferOkH (cfg : WhnfRecCfg)
     (invH : LkHeapMap → (BitVec 64 → Nat) → AllocMap → VLCtx → List LkName → Nat → Mem 64 → Prop)
     (Γc : Env) (k : Nat) (Δ : VLCtx) (lps : List LkName) : Prop :=
   ∀ {H R A x xE F m' Q'}, LkExtFramed A F → (invH H R A Δ lps k ⋆ F) m' →
-    LiveExprIn H x xE → HeapReach H (rcSupp R) x → TcInferPre cfg.env cfg.lkenv lps Δ true xE →
-    (∀ r H' m'', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    LiveExprIn H x xE → RcReach cfg H R x → TcInferPre cfg.env cfg.lkenv lps Δ true xE →
+    (∀ r H' m'', LkHeapLeOn (RcReach cfg H R) H H' →
       (r = 0#64 → (invH H' R A Δ lps k ⋆ F) m'') →
       (r ≠ 0#64 → (invH H' (rcAdd1 R r) A Δ lps k ⋆ F) m'' ∧
         TcInferPostH cfg.env cfg.lkenv lps H' Δ xE r) → Q' (r, ()) m'') →
@@ -2137,9 +2195,9 @@ abbrev LkIsDefEqOkH (cfg : WhnfRecCfg)
     (Γc : Env) (k : Nat) (Δ : VLCtx) (lps : List LkName) : Prop :=
   ∀ {H R A t s t' s' T F m' Q'}, LkExtFramed A F → (invH H R A Δ lps k ⋆ F) m' →
     denVOfH cfg.env cfg.lkenv lps H Δ t t' → denVOfH cfg.env cfg.lkenv lps H Δ s s' →
-    HeapReach H (rcSupp R) t → HeapReach H (rcSupp R) s →
+    RcReach cfg H R t → RcReach cfg H R s →
     cfg.env.HasType lps.length Δ.toVCtx t' T → (∃ Ts, cfg.env.HasType lps.length Δ.toVCtx s' Ts) →
-    (∀ res H' m'', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    (∀ res H' m'', LkHeapLeOn (RcReach cfg H R) H H' →
       (invH H' R A Δ lps k ⋆ F) m'' →
       (res ≠ 2#32 → res ≠ 0#32 → cfg.env.IsDefEq lps.length Δ.toVCtx t' s' T) →
       Q' (res, ()) m'') →
@@ -2149,8 +2207,8 @@ abbrev LkIsPropOkH (cfg : WhnfRecCfg)
     (invH : LkHeapMap → (BitVec 64 → Nat) → AllocMap → VLCtx → List LkName → Nat → Mem 64 → Prop)
     (Γc : Env) (k : Nat) (Δ : VLCtx) (lps : List LkName) : Prop :=
   ∀ {H R A x xE F m' Q'}, LkExtFramed A F → (invH H R A Δ lps k ⋆ F) m' →
-    LiveExprIn H x xE → HeapReach H (rcSupp R) x → TcInferPre cfg.env cfg.lkenv lps Δ true xE →
-    (∀ res H' m'', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+    LiveExprIn H x xE → RcReach cfg H R x → TcInferPre cfg.env cfg.lkenv lps Δ true xE →
+    (∀ res H' m'', LkHeapLeOn (RcReach cfg H R) H H' →
       (invH H' R A Δ lps k ⋆ F) m'' → Q' (res, ()) m'') →
     Γc "lk_tc_is_prop" t2 [i32] (cfg.tc, x, ()) m' Q' (fun _ _ _ _ => False)
 
@@ -2254,6 +2312,18 @@ end
 #assert_std3 rcAdd1_le_of_le
 #assert_std3 rc_le_add1
 #assert_std3 lkLiveObjAtH_of_rcReach
+#assert_std3 rcFull
+#assert_std3 RcReach
+#assert_std3 rcFull_add1
+#assert_std3 rcFull_le_of_le
+#assert_std3 rcFSub
+#assert_std3 rcReach_closed
+#assert_std3 rcReach_of_env
+#assert_std3 rcReach_of_R
+#assert_std3 rcReach_self_add1
+#assert_std3 rcReach_add1
+#assert_std3 lkHeapLeOn_rcReach_weaken
+#assert_std3 lkHeapLeOn_rcReach_trans
 #assert_std3 WhnfRecLowerCoreH
 #assert_std3 WhnfRecLowerExtH
 #assert_std3 cCall_of_extSub
