@@ -15,8 +15,11 @@ script assembles the text at that address with GNU as and with clang (when insta
 address, and compares.
 
 Addresses are written as labels (`Lx<hex>` is at address `<hex>`), as a program writes them; the
-linker is given each label's address. A constant expression without a label is left out: an
-assembler reads it as an offset and Kraken as an address (`ASL_FINDINGS.md`, finding 16).
+linker is given each label's address. Targets outside Kraken's parser's forms
+(`ConstExpr.parserForm`: a label plus a constant, a label-free expression, `.` plus a constant, a
+difference of labels) are excluded from the theorems (`Instr.excluded`): an assembler reads them
+otherwise than Kraken (`ASL_FINDINGS.md`, finding 16). They are assembled too and reported apart,
+by shape, as evidence that the exclusion is needed; they never fail the check.
 
 Every class the encoder emits must be compared at least once (raise `--count` if not).
 
@@ -108,6 +111,17 @@ def assemble(kind, batch, tmp):
     return result
 
 
+def shape(text):
+    """The shape of an excluded target, from Kraken's printed text."""
+    if re.search(r"Lx[0-9a-f]+ - Lx", text):
+        return "label - label"
+    if "(." in text or "( ." in text:
+        return ". + constant"
+    if "Lx" in text:
+        return "label + constant"
+    return "no label"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--seed", type=int, default=1)
@@ -139,9 +153,21 @@ def main():
     notes = collections.Counter()
     compared = collections.Counter()
     bad = 0
+    excluded = collections.Counter()
     for n, t in enumerate(order):
         got = {k: words[k][n] for k in kinds}
         mn = t["asm"].split()[0]
+        if t.get("excluded"):
+            acc = [k for k in kinds if got[k] is not None]
+            if t["word"] is None:
+                v = "unencoded"
+            elif not acc:
+                v = "rejected by all"
+            else:
+                v = "; ".join(f"{k} {'agrees' if got[k] == t['word'] else 'DISAGREES'}"
+                              for k in acc)
+            excluded[f"{shape(t['asm'])}: {v}"] += 1
+            continue
         if t["word"] is None:
             if any(w is not None for w in got.values()):
                 counts["unencoded"] += 1
@@ -170,6 +196,10 @@ def main():
     print(f"[{'+'.join(kinds)}] tests {len(order)}; {dict(counts)}")
     for note, c in sorted(notes.items()):
         print(f"  {note}: {c}")
+    print("  excluded targets (not checked; ASL_FINDINGS.md, finding 16): "
+          f"{sum(excluded.values())}")
+    for note, c in sorted(excluded.items()):
+        print(f"    {note}: {c}")
     missing = [c for c in classes if compared[c] == 0]
     print(f"  classes compared: {len(classes) - len(missing)} of {len(classes)}" +
           (f"; least {min(compared.values())}" if compared else ""))

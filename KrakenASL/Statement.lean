@@ -405,11 +405,37 @@ def Imprecise (i : Instr) : Prop := imprecise i = true
 The headline `kraken_matches_asl` (`Proofs/Headline.lean`) holds for every instruction not listed
 here. -/
 
+/-- A branch or address target (`B`, `BL`, `B.cond`, `CBZ`, `CBNZ`, `TBZ`, `TBNZ`, `ADR`, `ADRP`)
+in a form Kraken's parser produces from text (`elabConst`, `Kraken/AArch64/Parser/Elab.lean`): a
+literal (`b #8`, an offset to Kraken and to assemblers) or a label (`b L`, an address to both); and,
+when `pgHi21` (for `ADRP`), the page of a label (`adrp x0, :pg_hi21:L`). The parser also builds
+`:lo12:` and `:pg_hi21:` of a label for the other targets, which GNU as rejects or reads otherwise,
+and never builds a sum or difference.
+
+Every other target is excluded (`GAPS.md`, "Excluded instructions"; `ASL_FINDINGS.md`, finding 16;
+Kraken issue: TBD). Kraken reads such a target as an address (`ConstExpr.evalBranchTarget`), and the
+encoder follows it (`branchOffset`), so the theorems hold of it; but the word is not the one an
+assembler gives for Kraken's printed text. Assemblers read a label-free expression as an offset
+(`b (4 + 4)`: the instruction's address plus 8; to Kraken, the address 8), read a difference of
+labels as an offset too when they can (GNU as: `b (M - L0)` with `M` 4 bytes after `L0` branches to
+the instruction's address plus 4; Kraken: the address 4), and read `.` as the address of the
+instruction, where Kraken's `.` is the address after it (`b (. + 8)`: the instruction plus 8 to GNU
+as and clang, plus 12 to Kraken). A label plus a constant is an address to both, but the parser does
+not produce it, so it is excluded too. -/
+def _root_.ConstExpr.parserForm (pgHi21 : Bool) : ConstExpr → Bool
+  | .int64 _ | .label _ => true
+  | .pg_hi21 (.label _) => pgHi21
+  | _ => false
+
 /-- Instructions the encoder accepts for which no theorem is claimed, because Kraken is unsound for
-them. Each entry needs a comment naming its `GAPS.md` entry and the Kraken issue that would remove
-it, and review by a person. Removing an entry makes the headline stronger, and the build then fails
-until that instruction's proof exists. -/
+them, or because the encoder's word for them is not what an assembler makes of Kraken's text (the
+branch and address targets not in `ConstExpr.parserForm`). Each entry needs a comment naming its
+`GAPS.md` entry and the Kraken issue that would remove it, and review by a person. Removing an entry
+makes the headline stronger, and the build then fails until that instruction's proof exists. -/
 def _root_.Instr.excluded : Instr → Bool
+  | ⟨_, .B t⟩ | ⟨_, .BL t⟩ | ⟨_, .B_cond _ t⟩ | ⟨_, .CBZ _ t⟩ | ⟨_, .CBNZ _ t⟩
+  | ⟨_, .TBZ _ _ t⟩ | ⟨_, .TBNZ _ _ t⟩ | ⟨_, .ADR _ t⟩ => !t.parserForm false
+  | ⟨_, .ADRP _ t⟩ => !t.parserForm true
   | _ => false
 
 /-- The per-instruction headline: Kraken's semantics of `i` agree with Arm's spec, up to `Rel` and

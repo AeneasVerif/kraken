@@ -25,6 +25,11 @@ on whether the instruction is in the encoder's scope: if not, the encoder has no
 `MatchesASL` holds vacuously (`matches_of_not_inScope`); if so, its shape is one proved in
 `Proofs/`. `encode_ne_nil_iff` ties `encode` to the reviewer-facing `Instr.inScope` and
 `Instr.isEncodable`, and `witness_ok` shows the hypotheses of the theorems can be met.
+
+The proof does not use the exclusion: the branch and address proofs hold for every target, with
+Kraken's reading of it. The excluded targets (`ConstExpr.parserForm`) are excluded because the
+encoder's word for them is not an assembler's, which no proof can see
+(`translate/check-encodings.py` shows it).
 -/
 
 @[expose] public section

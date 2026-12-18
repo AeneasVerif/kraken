@@ -94,6 +94,14 @@ read on every load and store with FEAT_LSE2) is 16 to 64 bytes; 16 is the spec's
 (`Devpage2OK`): the answer for a misaligned access split into bytes (`Unpredictable_DEVPAGE2`) is a
 fault or none, as the spec asserts; with Normal memory (GAP-10) it has no effect.
 
+**Excluded instructions.** `Instr.excluded`: a branch, `ADR` or `ADRP` whose target is not in a
+form Kraken's parser produces (`ConstExpr.parserForm`: a literal or a label, and for `ADRP` also
+`:pg_hi21:` of a label). Kraken reads any other target as an address; assemblers read label-free
+expressions, differences of labels and anything with `.` otherwise (`ASL_FINDINGS.md`, finding 16;
+Kraken issue: TBD). The proofs hold of these instructions with Kraken's reading, but the encoder's
+word is not what an assembler makes of Kraken's printed text, so no theorem is claimed. A program
+parsed from text never contains them; one built as a Lean term can.
+
 **Stack alignment (completeness only).** `kraken_complete` assumes `StackOK`: SP is 16-byte aligned,
 or the OS makes misaligned-SP accesses fault (`SA0` set, as Linux does). Kraken faults on every load
 or store through a misaligned SP. Soundness holds without the assumption (and requires that fault,

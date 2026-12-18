@@ -26,9 +26,10 @@ implementation choices the spec constrains only by an assertion, ...) are tabula
 
 In scope are 75 instruction classes: the integer data-processing instructions and the branches.
 [`RATCHET.md`](RATCHET.md) has the table. Loads and stores are not in scope yet. No instruction is
-listed as imprecise or excluded, and no disagreement between Kraken and the spec has been found for
-an instruction in scope. [`ASL_FINDINGS.md`](ASL_FINDINGS.md) records what was found in Arm's
-release, the tools, and Kraken's syntax (finding 16).
+listed as imprecise. Excluded are branches and `ADR`/`ADRP` whose target is in a form Kraken's
+parser never produces, which assemblers read differently (finding 16). No disagreement between
+Kraken and the spec has been found for an instruction in scope. [`ASL_FINDINGS.md`](ASL_FINDINGS.md)
+records what was found in Arm's release, the tools, and Kraken's syntax.
 
 ## Reading it
 
