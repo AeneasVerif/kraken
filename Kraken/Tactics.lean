@@ -377,7 +377,7 @@ partial def evalSymKStep : Grind.GrindTactic :=
     | .letE _ _ _ body _ => getEffectsState body
     | .mdata _ e => getEffectsState e
     | _ =>
-      let_expr Kraken.Effects.All _ _ eff := e | none
+      let_expr Kraken.Effects.All _ _ _ eff := e | none
       some eff
 
   let resolveLabel? (goal : Grind.Goal) : Grind.GrindTacticM (Option Grind.Goal) := do

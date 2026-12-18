@@ -18,31 +18,33 @@ instance : NondetSupportingType Bool where
 
 abbrev AddressBound := Fin (UInt64.size + 1)
 
-inductive Effects (Data : Type)
+inductive Effects (Data Ext : Type)
   | done (a : MachineState Data)
   | unimplemented (msg : String)
   | gp_unaligned (addr : BitVec 64) (w : Nat)
   | divide_error
   | unaligned_sp (sp : BitVec 64)
   | nonmem_load (dmem : DataMem) (addr : BitVec 64) (bits : Nat)
-      (ret : BitVec bits → DataMem → Effects Data)
+      (ret : BitVec bits → DataMem → Effects Data Ext)
   | nonmem_store (dmem : DataMem) (addr : BitVec 64) {bits : Nat}
-      (v : BitVec bits) (ret : DataMem → Effects Data)
+      (v : BitVec bits) (ret : DataMem → Effects Data Ext)
   -- An atomic read-modify-write outside the data memory. `op` is provided with the old value
   -- and returns the new value to write (or `none` if no value should be written). `ret` is
   -- always provided with the old value. We accept a `none` from `op` to model instructions
   -- like AArch64 `CAS` as not issuing writes when their comparisons fail. (In contrast,
   -- the x64 `xchg` always writes.)
   | nonmem_rmw (dmem : DataMem) (addr : BitVec 64) (bits : Nat)
-      (op : BitVec bits → Option (BitVec bits)) (ret : BitVec bits → DataMem → Effects Data)
-  | undefined {α : Type} [NondetSupportingType α] (ret : α → Effects Data)
-  | require_read_access (span : Std.Rco AddressBound) (ok : Unit → Effects Data)
-  | require_write_access (span : Std.Rco AddressBound) (ok : Unit → Effects Data)
-  | require_exec_access (p : Std.Rco Int64) (ok : Unit → Effects Data)
+      (op : BitVec bits → Option (BitVec bits)) (ret : BitVec bits → DataMem → Effects Data Ext)
+  | undefined {α : Type} [NondetSupportingType α] (ret : α → Effects Data Ext)
+  | require_read_access (span : Std.Rco AddressBound) (ok : Unit → Effects Data Ext)
+  | require_write_access (span : Std.Rco AddressBound) (ok : Unit → Effects Data Ext)
+  | require_exec_access (p : Std.Rco Int64) (ok : Unit → Effects Data Ext)
+  -- The instruction-set extensions an instruction needs: a processor that lacks one raises #UD.
+  | require_features (fs : List Ext) (ok : Unit → Effects Data Ext)
 
-def require_access {Data : Type}
-    (access : Std.Rco AddressBound → (Unit → Effects Data) → Effects Data)
-    (addr : BitVec 64) (bytes : UInt64) (ok : Unit → Effects Data) : Effects Data :=
+def require_access {Data Ext : Type}
+    (access : Std.Rco AddressBound → (Unit → Effects Data Ext) → Effects Data Ext)
+    (addr : BitVec 64) (bytes : UInt64) (ok : Unit → Effects Data Ext) : Effects Data Ext :=
   let start : AddressBound := addr.toFin.castSucc
   let stop := start.val + bytes.toNat
   if h : stop ≤ UInt64.size then
@@ -53,9 +55,9 @@ def require_access {Data : Type}
 
 -- An atomic read-modify-write of `bytes` bytes at `addr`: on the data memory it is a load and a
 -- store; anywhere else it is one `nonmem_rmw`.
-def Effects.rmw {Data : Type} (dmem : DataMem) (addr : BitVec 64) (bits bytes : Nat)
-    (op : BitVec bits → Option (BitVec bits)) (ret : BitVec bits → DataMem → Effects Data) :
-    Effects Data :=
+def Effects.rmw {Data Ext : Type} (dmem : DataMem) (addr : BitVec 64) (bits bytes : Nat)
+    (op : BitVec bits → Option (BitVec bits)) (ret : BitVec bits → DataMem → Effects Data Ext) :
+    Effects Data Ext :=
   require_access .require_read_access addr (UInt64.ofNat bytes) fun _ =>
   require_access .require_write_access addr (UInt64.ofNat bytes) fun _ =>
     match Mem.loadInt dmem addr bytes with
@@ -66,7 +68,9 @@ def Effects.rmw {Data : Type} (dmem : DataMem) (addr : BitVec 64) (bits bytes : 
       | none => ret old dmem
     | none => .nonmem_rmw dmem addr bits op ret
 
-def Effects.run {Data : Type} (h : UInt64) : Effects Data → Except String (MachineState Data)
+-- `hasFeature` is the processor's set of extensions, every one by default.
+def Effects.run {Data Ext : Type} [Repr Ext] (h : UInt64) (hasFeature : Ext → Bool := fun _ => true) :
+    Effects Data Ext → Except String (MachineState Data)
   | .done s => .ok s
   | .unimplemented msg => .error msg
   | .gp_unaligned addr w =>
@@ -74,16 +78,20 @@ def Effects.run {Data : Type} (h : UInt64) : Effects Data → Except String (Mac
   | .divide_error => .error "#DE: Divide error"
   | .unaligned_sp sp => .error s!"SP={sp} (is not 16-byte aligned)"
   | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
-    (ok ()).run h
+    (ok ()).run h hasFeature
+  | .require_features fs ok =>
+    match fs.find? (!hasFeature ·) with
+    | some f => .error s!"#UD: missing {repr f}"
+    | none => (ok ()).run h hasFeature
   | .nonmem_load _ addr _ _ => .error s!"Load at unmapped address {repr addr}"
   | .nonmem_store _ addr _ _ => .error s!"Store at unmapped address {repr addr}"
   | .nonmem_rmw _ addr _ _ _ => .error s!"Read-modify-write at unmapped address {repr addr}"
-  | @Effects.undefined _ _ t cont => (cont (t.from_hash h)).run h
+  | @Effects.undefined _ _ _ t cont => (cont (t.from_hash h)).run h hasFeature
 
-def Effects.deterministic {Data : Type} : Effects Data → Bool
-  | @Effects.undefined _ _ _ _ => false
-  | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
-    (ok ()).deterministic
+def Effects.deterministic {Data Ext : Type} : Effects Data Ext → Bool
+  | @Effects.undefined _ _ _ _ _ => false
+  | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok
+  | .require_features _ ok => (ok ()).deterministic
   | _ => true
 
 end Kraken

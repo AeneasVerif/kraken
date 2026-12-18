@@ -155,7 +155,8 @@ instance : NondetSupportingType StatusFlags where
 
 abbrev MachineState := Kraken.MachineState MachineData
 
-abbrev Effects := Kraken.Effects MachineData
+-- No instruction-set extension is modeled yet.
+abbrev Effects := Kraken.Effects MachineData Empty
 export Kraken.Effects (unimplemented nonmem_load nonmem_store undefined require_read_access require_write_access require_exec_access)
 
 -- the unused `Std.Rco Int64` argument and the unmodified `MachineData` return

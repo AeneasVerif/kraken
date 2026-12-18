@@ -29,7 +29,8 @@ abbrev Thread := Effects
 /-- Serve a thread's next request to the lock word: the new lock word, and the thread stopped at
 its following request. A finished thread has no request to serve. -/
 def serve (lock : BitVec 64) : Thread → Option (BitVec 64 × Thread)
-  | .require_read_access _ k | .require_write_access _ k | .require_exec_access _ k =>
+  | .require_read_access _ k | .require_write_access _ k | .require_exec_access _ k
+  | .require_features _ k =>
     serve lock (k ())
   | .nonmem_load dmem addr 64 k =>
     if addr = LOCK_ADDR then some (lock, k lock dmem) else none
