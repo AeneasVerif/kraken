@@ -47,7 +47,8 @@ seen only under QEMU is recorded in `ASL_FINDINGS.md` and nothing else changes.
 ## Current state
 
 `inScope`: `ADD_e`, `ADDS_e`, `SUB_e`, `SUBS_e` with an immediate operand (so `CMN` and `CMP`
-(immediate), `ADDS`/`SUBS` with `XZR` as the destination); the branches `B`, `BL`, `B.cond`, `CBZ`, `CBNZ`,
+(immediate), `ADDS`/`SUBS` with `XZR` as the destination) or an extended register (every extension,
+shift `#0` to `#4`, both widths; `CMN`/`CMP` (extended register) too); the branches `B`, `BL`, `B.cond`, `CBZ`, `CBNZ`,
 `TBZ`, `TBNZ`, `BR`, `BLR`, `RET`; the move-wide immediates `MOVZ`, `MOVN`, `MOVK` (both widths,
 every shift); the conditional selects `CSEL`, `CSINC`, `CSINV`, `CSNEG`; the PC-relative `ADR`,
 `ADRP`; the logical immediates `AND_i`, `ORR_i`, `EOR_i`, `ANDS_i`. `imprecise`: empty.
@@ -57,4 +58,7 @@ Assembler forms with no encoding (the headline holds vacuously for them; coverag
 an add/subtract immediate of 4096 or more without an explicit `LSL #12`, or a negative one, which
 GNU as and clang rewrite (to the shifted form, or to the opposite operation); move-wide, `ADR` and
 `ADRP` operands that are defined absolute symbols rather than literals are accepted by GNU as but
-encoded here by value, as for every other constant.
+encoded here by value, as for every other constant. Kraken's extended-register operand carries its
+register's width, which the spec does not read; the encoder accepts only the width assemblers
+require (`extRegFits`: `W` at 32 bits, and at 64 bits `X` exactly for `UXTX`/`SXTX`), so
+`add x0, x1, x2, uxtb` and the like have no encoding.
